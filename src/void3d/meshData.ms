@@ -13,7 +13,14 @@
 // arrays**. Reach one through its table by index (`context.meshData[i].bounds`) or take it by
 // `ref`; never `const data: MeshData = table[i]` (CODE-STYLE §5, the copy trap).
 
-import { Vec3, vec3 } from "../math/math3d";
+import {
+	Mat4,
+	Vec3,
+	vec3,
+	transformDirection,
+	normalMatrix,
+	determinant3x3,
+} from "../math/math3d";
 import { sinf, cosf } from "../math/mat4";
 import { Bounds3D, addPoint } from "./bounds";
 import { Ray } from "./ray";
@@ -86,6 +93,7 @@ export enum MeshError {
 	ScaleParameters,
 	UvBAdded,
 	UvBCount,
+	TransformParameters,
 }
 
 export function empty(this typeof MeshData): MeshData {
@@ -694,6 +702,79 @@ export function scaleUvs(ref data: MeshData, su: float32, sv: float32): Result<v
 		data.vertices[at + 7] = ((data.vertices[at + 7] as float64) * (sv as float64)) as float32;
 	}
 	return Result.ok(null);
+}
+
+// h3d.prim.Quads.transform over every vertex: positions as points, normals through the normal
+// matrix, tangents as directions. A mirroring matrix keeps front faces outward by reversing each
+// triangle and the bitangent sign.
+export function transform(ref data: MeshData, matrix: Mat4): Result<void, MeshError> {
+	const width: int32 = data.stride();
+	if (!data.validVertexStorage()) { return Result.err(MeshError.VertexStorage); }
+	if (!data.validIndexStorage()) { return Result.err(MeshError.IndexStorage); }
+	const determinant: float32 = matrix.determinant3x3();
+	if (!Number.isFinite(determinant) || determinant == 0.0 || matrix.m14 != 0.0
+		|| matrix.m24 != 0.0 || matrix.m34 != 0.0 || matrix.m44 != 1.0
+		|| !Number.isFinite(matrix.m41) || !Number.isFinite(matrix.m42)
+		|| !Number.isFinite(matrix.m43)) {
+		return Result.err(MeshError.TransformParameters);
+	}
+	const normals: Mat4 = matrix.normalMatrix();
+	const mirrored: boolean = determinant < 0.0;
+	let vertices: Vec<float32> = [...data.vertices];
+	for (let at = 0; at < vertices.length; at += width) {
+		const point: Vec3 = vec3(vertices[at], vertices[at + 1], vertices[at + 2]) * matrix;
+		if (!Number.isFinite(point.x) || !Number.isFinite(point.y)
+			|| !Number.isFinite(point.z)) {
+			return Result.err(MeshError.PositionRange);
+		}
+		const normal: Vec3 = vec3(vertices[at + 3], vertices[at + 4], vertices[at + 5])
+			.transformDirection(normals).normalized();
+		vertices[at] = point.x;
+		vertices[at + 1] = point.y;
+		vertices[at + 2] = point.z;
+		vertices[at + 3] = normal.x;
+		vertices[at + 4] = normal.y;
+		vertices[at + 5] = normal.z;
+		if (data.hasTangents) {
+			const tangent: Vec3 = vec3(vertices[at + 12], vertices[at + 13], vertices[at + 14])
+				.transformDirection(matrix).normalized();
+			vertices[at + 12] = tangent.x;
+			vertices[at + 13] = tangent.y;
+			vertices[at + 14] = tangent.z;
+			if (mirrored) { vertices[at + 15] = -vertices[at + 15]; }
+		}
+	}
+	data.vertices = move vertices;
+	if (mirrored) { reverseWinding(data); }
+	recomputeBounds(data);
+	return Result.ok(null);
+}
+
+function reverseWinding(ref data: MeshData): void {
+	if (data.isIndexed()) {
+		for (let corner = 0; corner + 2 < data.indexCount(); corner += 3) {
+			if (data.wideIndices !== null) {
+				const second: uint32 = data.wideIndices[corner + 1];
+				data.wideIndices[corner + 1] = data.wideIndices[corner + 2];
+				data.wideIndices[corner + 2] = second;
+			} else {
+				const second: uint16 = data.indices[corner + 1];
+				data.indices[corner + 1] = data.indices[corner + 2];
+				data.indices[corner + 2] = second;
+			}
+		}
+		return;
+	}
+	const width: int32 = data.stride();
+	for (let triangle = 0; triangle < data.triangleCount(); triangle++) {
+		const second: int32 = (triangle * 3 + 1) * width;
+		const third: int32 = second + width;
+		for (let k = 0; k < width; k++) {
+			const value: float32 = data.vertices[second + k];
+			data.vertices[second + k] = data.vertices[third + k];
+			data.vertices[third + k] = value;
+		}
+	}
 }
 
 // Recomputes the bounds from the vertices, h3d.prim.Polygon.getBounds. The builders keep the
