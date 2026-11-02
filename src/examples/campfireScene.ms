@@ -281,7 +281,7 @@ let plainStoneNode: NodeId3D = NO_NODE_ID;
 let fireLight: NodeId3D = NO_NODE_ID;
 let firstLogPiece: int32 = 0;
 let logSpinPerFrame: float32 = 0.0;
-const flameFrames: MeshFrameAnimation = {
+let flameFrames: MeshFrameAnimation = {
 	context: context,
 	clock: {
 		frameCount: 0,
@@ -300,7 +300,7 @@ const flameFrames: MeshFrameAnimation = {
 	closed: false,
 };
 let logSpin: ObjectAnimation = ObjectAnimation.forClock(flameFrames.clock);
-const stoneFrames: MeshFrameAnimation = flameFrames;
+let stoneFrames: MeshFrameAnimation = flameFrames;
 let stoneFrameMeshes: Vec<MeshId> = [];
 const NEVER_REBUILD: int32 = -1;
 let flameMeshes: Vec<MeshId> = [];
