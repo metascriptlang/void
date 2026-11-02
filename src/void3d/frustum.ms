@@ -1,6 +1,7 @@
-import { Mat4, Vec3, Vec4, vec4 } from "../math/math3d";
+import { Mat4, Vec3, Vec4, vec3, vec4 } from "../math/math3d";
 import { Bounds3D } from "./bounds";
 import { OrientedBounds3D, OrientedBoundsError, validateOrientedBounds } from "./orientedBounds";
+import { PlaneError, normalizePlane, planeCarrier } from "./plane";
 
 export struct Frustum3D {
 	left: Vec4;
@@ -104,4 +105,59 @@ export function intersectsOrientedBounds(
 		orientedInsidePlane(frustum.bottom, bounds) &&
 		orientedInsidePlane(frustum.nearPlane, bounds) &&
 		orientedInsidePlane(frustum.farPlane, bounds));
+}
+
+// The frustum carried through `matrix`, each plane normalized.
+export function transformed(
+	this frustum: Frustum3D, matrix: Mat4,
+): Result<Frustum3D, PlaneError> {
+	const carrier: Mat4 = try planeCarrier(matrix);
+	return Result.ok({
+		left: try normalizePlane(frustum.left * carrier),
+		right: try normalizePlane(frustum.right * carrier),
+		bottom: try normalizePlane(frustum.bottom * carrier),
+		top: try normalizePlane(frustum.top * carrier),
+		nearPlane: try normalizePlane(frustum.nearPlane * carrier),
+		farPlane: try normalizePlane(frustum.farPlane * carrier),
+	});
+}
+
+export enum FrustumContainment {
+	Outside,
+	Intersects,
+	Inside,
+}
+
+function cornerDistance(plane: Vec4, bounds: Bounds3D, towardNormal: boolean): float64 {
+	const x: float32 = (plane.x > 0.0) == towardNormal ? bounds.max.x : bounds.min.x;
+	const y: float32 = (plane.y > 0.0) == towardNormal ? bounds.max.y : bounds.min.y;
+	const z: float32 = (plane.z > 0.0) == towardNormal ? bounds.max.z : bounds.min.z;
+	return planeDistance(plane, vec3(x, y, z));
+}
+
+function planeContainment(plane: Vec4, bounds: Bounds3D): FrustumContainment {
+	if (cornerDistance(plane, bounds, true) < 0.0) { return FrustumContainment.Outside; }
+	if (cornerDistance(plane, bounds, false) < 0.0) { return FrustumContainment.Intersects; }
+	return FrustumContainment.Inside;
+}
+
+// Where an axis-aligned box in the frustum's space lies; `checkNearFar` false ignores the depth
+// planes. An empty box is outside.
+export function containment(
+	this frustum: Frustum3D, bounds: Bounds3D, checkNearFar: boolean,
+): FrustumContainment {
+	if (bounds.isEmpty()) { return FrustumContainment.Outside; }
+	const planes: Vec4[] = checkNearFar
+		? [
+			frustum.left, frustum.right, frustum.bottom, frustum.top,
+			frustum.nearPlane, frustum.farPlane,
+		]
+		: [frustum.left, frustum.right, frustum.bottom, frustum.top];
+	let result: FrustumContainment = FrustumContainment.Inside;
+	for (const plane of planes) {
+		const side: FrustumContainment = planeContainment(plane, bounds);
+		if (side == FrustumContainment.Outside) { return side; }
+		if (side == FrustumContainment.Intersects) { result = side; }
+	}
+	return result;
 }

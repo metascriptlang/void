@@ -1,6 +1,6 @@
 // Port of h3d.col.Ray: an origin and a unit direction.
 
-import { Vec3, Vec4, Mat4, vec3 } from "../math/math3d";
+import { Vec3, Vec4, Mat4, vec3, vec4 } from "../math/math3d";
 import { FLOAT32_LIMIT, finiteVec } from "./colliderMath";
 
 export struct Ray {
@@ -60,4 +60,34 @@ export function linePlaneIntersection(
 	}
 	const hit: Vec3 | null = vec3(x as float32, y as float32, z as float32);
 	return Result.ok(hit);
+}
+
+struct Reach {
+	near: float64;
+	far: float64;
+}
+
+// One clip-space half-space `start + t * step >= 0` narrows the reach along the ray.
+function bounded(reach: Reach, start: float64, step: float64): Reach {
+	if (step == 0.0) { return start < 0.0 ? { near: 1.0, far: 0.0 } : reach; }
+	const crossing: float64 = -start / step;
+	if (step > 0.0) { return { near: Math.max(reach.near, crossing), far: reach.far }; }
+	return { near: reach.near, far: Math.min(reach.far, crossing) };
+}
+
+// Whether the ray, from its origin onward, passes through the view volume of `viewProj`
+// (-w <= x, y <= w and 0 <= z <= w in clip space). Clipping before the divide by w keeps a ray
+// that starts behind the eye, or runs along a face, on the correct side.
+export function collideFrustum(this ray: Ray, viewProj: Mat4): boolean {
+	const start: Vec4 = vec4(ray.origin.x, ray.origin.y, ray.origin.z, 1.0) * viewProj;
+	const step: Vec4 =
+		vec4(ray.direction.x, ray.direction.y, ray.direction.z, 0.0) * viewProj;
+	let reach: Reach = { near: 0.0, far: Number.POSITIVE_INFINITY };
+	reach = bounded(reach, (start.w as float64) + start.x, (step.w as float64) + step.x);
+	reach = bounded(reach, (start.w as float64) - start.x, (step.w as float64) - step.x);
+	reach = bounded(reach, (start.w as float64) + start.y, (step.w as float64) + step.y);
+	reach = bounded(reach, (start.w as float64) - start.y, (step.w as float64) - step.y);
+	reach = bounded(reach, start.z as float64, step.z as float64);
+	reach = bounded(reach, (start.w as float64) - start.z, (step.w as float64) - step.z);
+	return reach.near <= reach.far;
 }

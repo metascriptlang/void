@@ -3,6 +3,7 @@
 
 import { Vec3, Mat4, vec3 } from "../math/math3d";
 import { Ray } from "./ray";
+import { Sphere3D } from "./sphere";
 import { FLOAT32_LIMIT, finiteVec } from "./colliderMath";
 
 export struct Bounds3D {
@@ -271,4 +272,37 @@ export function toString(this bounds: Bounds3D): string {
 	const extent: Vec3 = bounds.size();
 	return `Bounds{min=(${bounds.min.x}, ${bounds.min.y}, ${bounds.min.z}) ` +
 		`size=(${extent.x}, ${extent.y}, ${extent.z})}`;
+}
+
+// Overlap: the point of the box nearest the sphere's centre lies strictly inside the sphere.
+export function inSphere(this bounds: Bounds3D, sphere: Sphere3D): boolean {
+	if (bounds.isEmpty()) { return false; }
+	const nearest: Vec3 = bounds.closestPoint(sphere.center);
+	const dx: float64 = (nearest.x as float64) - (sphere.center.x as float64);
+	const dy: float64 = (nearest.y as float64) - (sphere.center.y as float64);
+	const dz: float64 = (nearest.z as float64) - (sphere.center.z as float64);
+	const r: float64 = sphere.radius as float64;
+	return dx * dx + dy * dy + dz * dz < r * r;
+}
+
+// The box grown or shrunk by `factor` about its centre; an empty box stays empty.
+export function scaledAboutCenter(this bounds: Bounds3D, factor: float32): Bounds3D {
+	if (bounds.isEmpty()) { return bounds; }
+	const k: float64 = (factor as float64) * 0.5;
+	const half: Vec3 = vec3(
+		(((bounds.max.x as float64) - bounds.min.x) * k) as float32,
+		(((bounds.max.y as float64) - bounds.min.y) * k) as float32,
+		(((bounds.max.z as float64) - bounds.min.z) * k) as float32,
+	);
+	const middle: Vec3 = bounds.center();
+	return { min: middle - half, max: middle + half };
+}
+
+export function volume(this bounds: Bounds3D): float64 {
+	const extent: Vec3 = bounds.size();
+	return (extent.x as float64) * (extent.y as float64) * (extent.z as float64);
+}
+
+export function toSphere(this bounds: Bounds3D): Sphere3D {
+	return { center: bounds.center(), radius: bounds.boundingSphereRadius() };
 }
