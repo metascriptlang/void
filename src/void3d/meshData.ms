@@ -370,11 +370,24 @@ export function addTexturedQuad(
 	normal: Vec3,
 	color: Rgba,
 ): Result<int32, MeshError> {
+	return addSpannedQuad(data, a, b, c, d, normal, color, { u: 1.0, v: 1.0 });
+}
+
+function addSpannedQuad(
+	ref data: MeshData,
+	a: Vec3,
+	b: Vec3,
+	c: Vec3,
+	d: Vec3,
+	normal: Vec3,
+	color: Rgba,
+	span: Uv,
+): Result<int32, MeshError> {
 	if (!data.hasUvs) { return Result.err(MeshError.UvMismatch); }
 	if (!data.hasRoomFor(4)) { return Result.err(MeshError.TooManyVertices); }
-	const first: int32 = try addTexturedVertex(data, a, normal, { u: 0.0, v: 1.0 }, color);
-	const second: int32 = try addTexturedVertex(data, b, normal, { u: 1.0, v: 1.0 }, color);
-	const third: int32 = try addTexturedVertex(data, c, normal, { u: 1.0, v: 0.0 }, color);
+	const first: int32 = try addTexturedVertex(data, a, normal, { u: 0.0, v: span.v }, color);
+	const second: int32 = try addTexturedVertex(data, b, normal, span, color);
+	const third: int32 = try addTexturedVertex(data, c, normal, { u: span.u, v: 0.0 }, color);
 	const fourth: int32 = try addTexturedVertex(data, d, normal, { u: 0.0, v: 0.0 }, color);
 	const _lower: int32 = try addTriangle(data, first, second, third);
 	const _upper: int32 = try addTriangle(data, first, third, fourth);
@@ -1321,6 +1334,39 @@ export function addTexturedCube(
 	centered: boolean,
 	color: Rgba,
 ): Result<int32, MeshError> {
+	return addCube(data, size, centered, color, null);
+}
+
+// h3d.prim.Cube with `addUniformUVs`: each face spans `scale` uv units per world unit.
+export function addUniformTexturedCube(
+	ref data: MeshData,
+	size: Vec3,
+	centered: boolean,
+	color: Rgba,
+	scale: float32 = 1.0,
+): Result<int32, MeshError> {
+	if (!(scale > 0.0) || !Number.isFinite(scale)) {
+		return Result.err(MeshError.UvScaleParameters);
+	}
+	const span: Vec3 = size.scaled(scale);
+	if (!Number.isFinite(span.x) || !Number.isFinite(span.y) || !Number.isFinite(span.z)) {
+		return Result.err(MeshError.UvRange);
+	}
+	return addCube(data, size, centered, color, scale);
+}
+
+function faceSpan(uvScale: float32 | null, width: float32, height: float32): Uv {
+	if (uvScale === null) { return { u: 1.0, v: 1.0 }; }
+	return { u: width * uvScale, v: height * uvScale };
+}
+
+function addCube(
+	ref data: MeshData,
+	size: Vec3,
+	centered: boolean,
+	color: Rgba,
+	uvScale: float32 | null,
+): Result<int32, MeshError> {
 	if (!data.hasUvs) { return Result.err(MeshError.UvMismatch); }
 	if (!data.hasRoomFor(CUBE_VERTICES)) { return Result.err(MeshError.TooManyVertices); }
 	const low: Vec3 = centered ? size.scaled(-0.5) : vec3(0.0, 0.0, 0.0);
@@ -1333,29 +1379,32 @@ export function addTexturedCube(
 	const rightBottomFront: Vec3 = vec3(high.x, low.y, high.z);
 	const leftTopFront: Vec3 = vec3(low.x, high.y, high.z);
 	const rightTopFront: Vec3 = vec3(high.x, high.y, high.z);
-	const first: int32 = try addTexturedQuad(
+	const facingZ: Uv = faceSpan(uvScale, size.x, size.y);
+	const facingX: Uv = faceSpan(uvScale, size.z, size.y);
+	const facingY: Uv = faceSpan(uvScale, size.x, size.z);
+	const first: int32 = try addSpannedQuad(
 		data, leftBottomFront, rightBottomFront, rightTopFront, leftTopFront,
-		vec3(0.0, 0.0, 1.0), color,
+		vec3(0.0, 0.0, 1.0), color, facingZ,
 	);
-	const _right: int32 = try addTexturedQuad(
+	const _right: int32 = try addSpannedQuad(
 		data, rightBottomFront, rightBottomBack, rightTopBack, rightTopFront,
-		vec3(1.0, 0.0, 0.0), color,
+		vec3(1.0, 0.0, 0.0), color, facingX,
 	);
-	const _back: int32 = try addTexturedQuad(
+	const _back: int32 = try addSpannedQuad(
 		data, rightBottomBack, leftBottomBack, leftTopBack, rightTopBack,
-		vec3(0.0, 0.0, -1.0), color,
+		vec3(0.0, 0.0, -1.0), color, facingZ,
 	);
-	const _left: int32 = try addTexturedQuad(
+	const _left: int32 = try addSpannedQuad(
 		data, leftBottomBack, leftBottomFront, leftTopFront, leftTopBack,
-		vec3(-1.0, 0.0, 0.0), color,
+		vec3(-1.0, 0.0, 0.0), color, facingX,
 	);
-	const _top: int32 = try addTexturedQuad(
+	const _top: int32 = try addSpannedQuad(
 		data, leftTopFront, rightTopFront, rightTopBack, leftTopBack,
-		vec3(0.0, 1.0, 0.0), color,
+		vec3(0.0, 1.0, 0.0), color, facingY,
 	);
-	const _bottom: int32 = try addTexturedQuad(
+	const _bottom: int32 = try addSpannedQuad(
 		data, leftBottomBack, rightBottomBack, rightBottomFront, leftBottomFront,
-		vec3(0.0, -1.0, 0.0), color,
+		vec3(0.0, -1.0, 0.0), color, facingY,
 	);
 	return Result.ok(first);
 }
