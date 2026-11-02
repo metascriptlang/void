@@ -1043,12 +1043,57 @@ export function addDisc(
 	return Result.ok(first);
 }
 
+export function addCapsuleX(
+	ref data: MeshData,
+	radius: float32,
+	length: float32,
+	color: Rgba,
+	segments: int32,
+): Result<int32, MeshError> {
+	return addCapsule(data, radius, length, color, segments, CapsuleAxis.X);
+}
+
 export function addCapsuleY(
 	ref data: MeshData,
 	radius: float32,
 	length: float32,
 	color: Rgba,
 	segments: int32,
+): Result<int32, MeshError> {
+	return addCapsule(data, radius, length, color, segments, CapsuleAxis.Y);
+}
+
+export function addCapsuleZ(
+	ref data: MeshData,
+	radius: float32,
+	length: float32,
+	color: Rgba,
+	segments: int32,
+): Result<int32, MeshError> {
+	return addCapsule(data, radius, length, color, segments, CapsuleAxis.Z);
+}
+
+enum CapsuleAxis {
+	X,
+	Y,
+	Z,
+}
+
+function fromVertical(this axis: CapsuleAxis, v: Vec3): Vec3 {
+	return match (axis) {
+		CapsuleAxis.X => vec3(-v.y, v.x, v.z),
+		CapsuleAxis.Y => v,
+		CapsuleAxis.Z => vec3(-v.z, v.x, -v.y),
+	};
+}
+
+function addCapsule(
+	ref data: MeshData,
+	radius: float32,
+	length: float32,
+	color: Rgba,
+	segments: int32,
+	axis: CapsuleAxis,
 ): Result<int32, MeshError> {
 	if (data.hasSkin) { return Result.err(MeshError.SkinAdded); }
 	if (data.hasUvs) { return Result.err(MeshError.UvMismatch); }
@@ -1094,7 +1139,8 @@ export function addCapsuleY(
 					: sinf(longitude);
 				const normal: Vec3 = vec3(vertical, -radial * c, radial * s);
 				const _vertex = try addVertex(data,
-					normal.scaled(radius) + vec3(0.0, offset, 0.0), normal, color);
+					axis.fromVertical(normal.scaled(radius) + vec3(0.0, offset, 0.0)),
+					axis.fromVertical(normal), color);
 			}
 		}
 		for (let y = 0; y < segments; y++) {
@@ -1113,10 +1159,13 @@ export function addCapsuleY(
 		const angle: float32 = y == segments * 2 ? 0.0
 			: pi * (y as float32) / (segments as float32);
 		const normal: Vec3 = vec3(cosf(angle), 0.0, sinf(angle));
+		const turned: Vec3 = axis.fromVertical(normal);
 		const _a = try addVertex(data,
-			vec3(normal.x * radius, halfLength, normal.z * radius), normal, color);
+			axis.fromVertical(vec3(normal.x * radius, halfLength, normal.z * radius)),
+			turned, color);
 		const _b = try addVertex(data,
-			vec3(normal.x * radius, -halfLength, normal.z * radius), normal, color);
+			axis.fromVertical(vec3(normal.x * radius, -halfLength, normal.z * radius)),
+			turned, color);
 	}
 	for (let y = 0; y < segments * 2; y++) {
 		const v0: int32 = base + y * 2;
