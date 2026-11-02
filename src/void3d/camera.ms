@@ -38,6 +38,11 @@ export struct Camera3D {
 	nearPlane: float32;
 	farPlane: float32;
 	projection: CameraProjection;
+	// Perspective only; null is 1. An orthographic camera scales by `worldPerTexel`.
+	zoom: float32 | null;
+	// Off-centre projection: the image moves by this much of normalized device space.
+	viewX: float32;
+	viewY: float32;
 }
 
 // The camera's own axes. With world up at +Y this is exactly Heaps' lookAt basis (`ax =
@@ -92,6 +97,7 @@ export enum CameraError {
 	StaleCameraNode,
 	AmbiguousOrientation,
 	DetachedCameraNode,
+	BadZoom,
 }
 
 // Where the eye landed and by how much it missed, in texels.
@@ -299,6 +305,14 @@ export function resolve(
 		camera.farPlane <= camera.nearPlane) {
 		return Result.err(CameraError.EmptyDepthRange);
 	}
+	if (!Number.isFinite(camera.viewX) || !Number.isFinite(camera.viewY)) {
+		return Result.err(CameraError.NonFiniteProjection);
+	}
+	const zoom: float32 | null = camera.zoom;
+	if (zoom !== null && (camera.projection.kind != ProjectionKind.Perspective ||
+		!Number.isFinite(zoom) || zoom <= 0.0)) {
+		return Result.err(CameraError.BadZoom);
+	}
 	const basis: CameraBasis = camera.basisOf();
 	let placed: SnappedEye = { eye: camera.position, remainderX: 0.0, remainderY: 0.0 };
 	let matrix: Mat4;
@@ -321,7 +335,8 @@ export function resolve(
 			if (camera.nearPlane <= 0.0) {
 				return Result.err(CameraError.EmptyDepthRange);
 			}
-			const scaleY: float32 = (1.0 / Math.tan(projection.fovY * 0.5)) as float32;
+			const scaleY: float32 =
+				((zoom ?? 1.0) as float64 / Math.tan(projection.fovY * 0.5)) as float32;
 			const scaleX: float32 = scaleY * (texelHeight as float32) / (texelWidth as float32);
 			const depth: float32 = camera.farPlane / (camera.farPlane - camera.nearPlane);
 			if (depth <= 1.0) {
@@ -335,6 +350,9 @@ export function resolve(
 				m41: 0.0, m42: 0.0, m43: offsetZ, m44: 0.0,
 			};
 		},
+	}
+	if (camera.viewX != 0.0 || camera.viewY != 0.0) {
+		matrix = matrix.offsetView(camera.viewX, camera.viewY);
 	}
 	if (!Number.isFinite(matrix.m11) || !Number.isFinite(matrix.m22) ||
 		!Number.isFinite(matrix.m33) || !Number.isFinite(matrix.m43)) {
@@ -359,6 +377,63 @@ export function resolve(
 		projectionY: matrix.m22,
 		nearPlane: camera.nearPlane,
 	});
+}
+
+// h3d.Camera.makeFrustumMatrix's view offset: clip x gains `viewX * w`, so after the divide every
+// point moves by `viewX` in normalized device space, under either projection.
+function offsetView(this m: Mat4, viewX: float32, viewY: float32): Mat4 {
+	return {
+		...m,
+		m11: m.m11 + viewX * m.m14, m21: m.m21 + viewX * m.m24,
+		m31: m.m31 + viewX * m.m34, m41: m.m41 + viewX * m.m44,
+		m12: m.m12 + viewY * m.m14, m22: m.m22 + viewY * m.m24,
+		m32: m.m32 + viewY * m.m34, m42: m.m42 + viewY * m.m44,
+	};
+}
+
+// h3d.Camera.setFovX: the vertical field of view that shows `fovX` across a target of width over
+// height `ratio`. Radians, as `fovY` is.
+export function fovYOfFovX(fovX: float32, ratio: float32): float32 {
+	return (2.0 * Math.atan(Math.tan(fovX * 0.5) / ratio)) as float32;
+}
+
+// h3d.Camera.distanceToDepth: the depth the pipeline stores for a point `distance` in front of
+// the eye, clamped to the depth range. The orthographic arm is its own linear map, not the
+// perspective curve.
+export function distanceToDepth(this camera: Camera3D, distance: float32): float32 {
+	const near: float32 = camera.nearPlane;
+	const far: float32 = camera.farPlane;
+	const clamped: float32 = Math.min(Math.max(distance, near), far) as float32;
+	if (camera.projection.kind == ProjectionKind.Orthographic) {
+		return (clamped - near) / (far - near);
+	}
+	const a: float32 = 1.0 - far / near;
+	return (far / a) * (1.0 / clamped - 1.0 / near);
+}
+
+// h3d.Camera.depthToDistance, the inverse of `distanceToDepth` with the depth clamped to [0, 1].
+export function depthToDistance(this camera: Camera3D, depth: float32): float32 {
+	const near: float32 = camera.nearPlane;
+	const far: float32 = camera.farPlane;
+	const clamped: float32 = Math.min(Math.max(depth, 0.0), 1.0) as float32;
+	if (camera.projection.kind == ProjectionKind.Orthographic) {
+		return near + clamped * (far - near);
+	}
+	const a: float32 = 1.0 - far / near;
+	return 1.0 / (a / far * clamped + 1.0 / near);
+}
+
+// h3d.Camera.getFrustumCorners: the world corners of the view between depths `zMin` and `zMax`,
+// each plane top-left, top-right, bottom-right, bottom-left, the near plane first.
+export function frustumCorners(this view: CameraView, zMax: float32, zMin: float32): Vec3[] {
+	const corners: Vec3[] = [];
+	for (const depth of [zMin, zMax]) {
+		corners.push(unproject({ x: -1.0, y: 1.0 }, depth, view.inverseViewProj));
+		corners.push(unproject({ x: 1.0, y: 1.0 }, depth, view.inverseViewProj));
+		corners.push(unproject({ x: 1.0, y: -1.0 }, depth, view.inverseViewProj));
+		corners.push(unproject({ x: -1.0, y: -1.0 }, depth, view.inverseViewProj));
+	}
+	return corners;
 }
 
 // The scene programs' camera block: viewProj in upload order, then the world-space right and up
