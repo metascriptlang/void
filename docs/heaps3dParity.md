@@ -61,6 +61,32 @@ multi-primitive loading are not new Geass gaps.
 | Remaining particle/geometry helpers | `parts/Data.hx`, `parts/Particles.hx`, `parts/GpuParticles.hx`, `scene/Trail.hx`, `scene/Graphics.hx`, `col/` | CPU particle curves/shapes/fade and rotation/aspect/atlas visuals exist (`9596ac70`, `3e4a5048`). `trail.ms` has CPU history/ribbon oracle coverage; upload/material/GPU integration is unverified. `Graphics` screen lines are built on Heaps' `LineShader` (`Program.Line`, [VOID3D.md](VOID3D.md#graphics3d-screen-lines-what-ports-traced-2026-10-28)), GPU-green on D3D11. `h3d.col` is ported and oracle-checked: bounds, ray, frustum, segment, capsule, cylinder, polygon, height map, transform, object, optimized and group colliders ([VOID3D.md](VOID3D.md#m5-end-game-stack-as-built-2026-10-23)). Trace particle collision/subemitters and GPU particles separately. A GPU-compute-only path cannot claim WebGL2 parity; controller/UI policy belongs above rendering. BVH and batching optimization wait for equivalent results. |
 | Acceptance and portability | existing `tests/integration`, `scripts/gate3d.sh`, `scripts/web3d.*`, compiler/Yoga inbox | Real exporter, WebGL2/WebGPU and physical GLES acceptance are independent work, not inferred from headless/native success. Preserve held-not-accepted captures and diagnose current cards on the installed compiler. No compiler/vendor edits from this session. |
 
+### Second wave, as built 2026-11-02
+
+An audit of `h3d/scene`, `h3d/pass`, `h3d/shader`, `h3d/mat`, `h3d/prim`, `h3d/anim`, `h3d/col` and
+the math types at Heaps `25f9a88f` found the rows above mostly built; nine path-disjoint lanes
+closed the CPU-buildable rest. Each is pinned by its own check in `src/test/index.ms`, each
+divergence by a row in `tests/PENDING3D.md`:
+
+| Lane | What it adds | Check |
+|---|---|---|
+| Math | Mat4/Quat euler extraction, `decomposed()` (glTF matrix nodes load through it), `lookAtX`, `directionQuat`, `normalQuat`, Quat `pow` and axes, `Vec3.reflected`, HSL/HSV, colour-matrix builders for `colorMatrixPass` | `math3dHeapsCheck` |
+| Primitives | sphere `portion`, disc sector, capsule along X and Z, `addUniformTexturedCube`, `transform(data, m)` with the normal matrix | `meshDataHeapsCheck` |
+| Animation | events and clip ends returned by `advance` (Heaps' `onEvent`/`onAnimEnd` order), `eventTime`, `seekWithEvents`, caller-held alpha, property and UV curves | `animationEventsCheck` |
+| Colliders | OBB from a matrix with ray, contains, closest point, sphere overlap and vertices; Plane from points or normal; Bounds sphere overlap, scale about centre, volume, bounding sphere; frustum transform and Outside/Intersects/Inside; `Ray.collideFrustum` | `colliderHeapsCheck` |
+| Scene | `subtreeBounds`, `globalToLocal`, `setIgnoreParentTransform`, `setFollow`/`setFollowPositionOnly`; a still tree's sync still does no work (flowCubes ABAB within noise) | `sceneHeapsCheck` |
+| Camera | `zoom`, `viewX`/`viewY`, `fovYOfFovX`, `frustumCorners`, `distanceToDepth`/`depthToDistance`; defaults bit-identical. An off-centre view is not reflected in `projectionX/Y` yet, so SAO must not combine with it | `cameraHeapsCheck` |
+| Debug lines | `debugShapes.ms`: wire box, sphere, capsule, skin joint lines, sphere/bounds collider lines, segments recorded from the reference code | `debugShapesCheck` |
+| Sun shadow range | `minDist`/`maxDist` and `autoHeightPlanes` (Heaps' `autoZPlanes`, world +Y up) on the single sun map; a cascaded sun refuses them. The per-frame wiring is type-checked only | `dirShadowRangeCheck` |
+| Textures | `textureGen.ms` (`fromColor`, checker, seeded noise, disc, default cube faces), `textureChannels.ms` (channel packing) | `textureGenCheck` |
+
+Still open after this wave, by owner: per-material shader features (specular, ColorAdd, outline
+extrude, cube reflection, material colour matrix) wait on the shader arc; float, array and 3D
+textures, `lodBias`, depth clamp and wireframe on gpu-ms; environment, sky, mips and the production
+PBR model on the person's HOLDs; static and mixed shadow modes, non-decal after-tone-map phases,
+material stencil, `cullingCollider`, animation instances sharing a clip and `retargetAnim` are
+buildable but touch the renderer or the pose files and were left for a serial lane.
+
 ### One concrete semantic trap
 
 Heaps `PropsTexture.hx` stores metalness in R, derives roughness as `1 - G*G`, and reads AO
