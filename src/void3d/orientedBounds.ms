@@ -1,5 +1,7 @@
-import { Vec3 } from "../math/math3d";
-import { finiteVec } from "./colliderMath";
+import { Mat4, Vec3, vec3 } from "../math/math3d";
+import { FLOAT32_LIMIT, finiteVec } from "./colliderMath";
+import { Ray } from "./ray";
+import { Sphere3D } from "./sphere";
 
 export struct OrientedBounds3D {
 	center: Vec3;
@@ -13,6 +15,8 @@ export enum OrientedBoundsError {
 	NonFinite,
 	NegativeHalfSize,
 	NonOrthonormalAxes,
+	ZeroScale,
+	OutOfRange,
 }
 
 function finiteBounds(b: OrientedBounds3D): boolean {
@@ -125,4 +129,182 @@ export function overlapsOrientedBounds(
 	radiusB = b.halfSize.x * abs21 + b.halfSize.y * abs20;
 	if (Math.abs(ty * r02 - tx * r12) > radiusA + radiusB) { return Result.ok(false); }
 	return Result.ok(true);
+}
+
+// The unit box placed by `matrix`: its rows' lengths are the box's size and their directions its
+// axes. A mirroring matrix keeps positive half sizes; the box is the same set of points.
+export function fromMatrix(
+	this typeof OrientedBounds3D, matrix: Mat4,
+): Result<OrientedBounds3D, OrientedBoundsError> {
+	const x: Vec3 = vec3(matrix.m11, matrix.m12, matrix.m13);
+	const y: Vec3 = vec3(matrix.m21, matrix.m22, matrix.m23);
+	const z: Vec3 = vec3(matrix.m31, matrix.m32, matrix.m33);
+	const center: Vec3 = vec3(matrix.m41, matrix.m42, matrix.m43);
+	if (!finiteVec(x) || !finiteVec(y) || !finiteVec(z) || !finiteVec(center)) {
+		return Result.err(OrientedBoundsError.NonFinite);
+	}
+	const lengthX: float64 = Math.sqrt(wideDot(x, x));
+	const lengthY: float64 = Math.sqrt(wideDot(y, y));
+	const lengthZ: float64 = Math.sqrt(wideDot(z, z));
+	if (lengthX == 0.0 || lengthY == 0.0 || lengthZ == 0.0) {
+		return Result.err(OrientedBoundsError.ZeroScale);
+	}
+	const bounds: OrientedBounds3D = {
+		center: center,
+		axisX: unitAxis(x, lengthX),
+		axisY: unitAxis(y, lengthY),
+		axisZ: unitAxis(z, lengthZ),
+		halfSize: vec3(
+			(lengthX * 0.5) as float32, (lengthY * 0.5) as float32, (lengthZ * 0.5) as float32,
+		),
+	};
+	const _valid: int32 = try validateOrientedBounds(bounds);
+	return Result.ok(bounds);
+}
+
+function unitAxis(axis: Vec3, length: float64): Vec3 {
+	return vec3(
+		((axis.x as float64) / length) as float32,
+		((axis.y as float64) / length) as float32,
+		((axis.z as float64) / length) as float32,
+	);
+}
+
+struct Local {
+	x: float64;
+	y: float64;
+	z: float64;
+}
+
+function intoBox(b: OrientedBounds3D, x: float64, y: float64, z: float64): Local {
+	return {
+		x: x * b.axisX.x + y * b.axisX.y + z * b.axisX.z,
+		y: x * b.axisY.x + y * b.axisY.y + z * b.axisY.z,
+		z: x * b.axisZ.x + y * b.axisZ.y + z * b.axisZ.z,
+	};
+}
+
+function localPoint(b: OrientedBounds3D, point: Vec3): Local {
+	return intoBox(b,
+		(point.x as float64) - b.center.x,
+		(point.y as float64) - b.center.y,
+		(point.z as float64) - b.center.z);
+}
+
+const PARALLEL: float64 = 1.0e-10;
+
+struct Span {
+	near: float64;
+	far: float64;
+}
+
+// One slab of the box narrows [near, far]; a ray parallel to it keeps the span when its origin
+// lies between the two faces and empties it otherwise.
+function slab(span: Span, origin: float64, direction: float64, half: float64): Span {
+	if (Math.abs(direction) < PARALLEL) {
+		if (origin < -half || origin > half) { return { near: 1.0, far: 0.0 }; }
+		return span;
+	}
+	let entry: float64 = (-half - origin) / direction;
+	let exit: float64 = (half - origin) / direction;
+	if (entry > exit) {
+		const swap: float64 = entry;
+		entry = exit;
+		exit = swap;
+	}
+	return { near: Math.max(span.near, entry), far: Math.min(span.far, exit) };
+}
+
+// The distance along the ray to where it enters the box, 0 when its origin is inside, or -1.
+export function rayIntersection(
+	this b: OrientedBounds3D, ray: Ray,
+): Result<float32, OrientedBoundsError> {
+	const _valid: int32 = try validateOrientedBounds(b);
+	if (!finiteVec(ray.origin) || !finiteVec(ray.direction)) {
+		return Result.err(OrientedBoundsError.NonFinite);
+	}
+	const origin: Local = localPoint(b, ray.origin);
+	const direction: Local = intoBox(b, ray.direction.x, ray.direction.y, ray.direction.z);
+	let span: Span = { near: 0.0, far: Number.POSITIVE_INFINITY };
+	span = slab(span, origin.x, direction.x, b.halfSize.x);
+	span = slab(span, origin.y, direction.y, b.halfSize.y);
+	span = slab(span, origin.z, direction.z, b.halfSize.z);
+	if (span.near > span.far) { return Result.ok(-1.0); }
+	if (span.near > FLOAT32_LIMIT) { return Result.err(OrientedBoundsError.OutOfRange); }
+	return Result.ok(span.near as float32);
+}
+
+// A point on a face counts as inside, within 1e-10 of it.
+export function contains(
+	this b: OrientedBounds3D, point: Vec3,
+): Result<boolean, OrientedBoundsError> {
+	const _valid: int32 = try validateOrientedBounds(b);
+	if (!finiteVec(point)) { return Result.err(OrientedBoundsError.NonFinite); }
+	const local: Local = localPoint(b, point);
+	return Result.ok(
+		(b.halfSize.x as float64) - Math.abs(local.x) > -PARALLEL &&
+		(b.halfSize.y as float64) - Math.abs(local.y) > -PARALLEL &&
+		(b.halfSize.z as float64) - Math.abs(local.z) > -PARALLEL,
+	);
+}
+
+function clampWide(value: float64, half: float64): float64 {
+	if (value < -half) { return -half; }
+	if (value > half) { return half; }
+	return value;
+}
+
+function closestWide(b: OrientedBounds3D, point: Vec3): Local {
+	const local: Local = localPoint(b, point);
+	const x: float64 = clampWide(local.x, b.halfSize.x);
+	const y: float64 = clampWide(local.y, b.halfSize.y);
+	const z: float64 = clampWide(local.z, b.halfSize.z);
+	return {
+		x: (b.center.x as float64) + x * b.axisX.x + y * b.axisY.x + z * b.axisZ.x,
+		y: (b.center.y as float64) + x * b.axisX.y + y * b.axisY.y + z * b.axisZ.y,
+		z: (b.center.z as float64) + x * b.axisX.z + y * b.axisY.z + z * b.axisZ.z,
+	};
+}
+
+// The point of the box nearest `point`: `point` itself when it is inside.
+export function closestPoint(
+	this b: OrientedBounds3D, point: Vec3,
+): Result<Vec3, OrientedBoundsError> {
+	const _valid: int32 = try validateOrientedBounds(b);
+	if (!finiteVec(point)) { return Result.err(OrientedBoundsError.NonFinite); }
+	const nearest: Local = closestWide(b, point);
+	if (Math.abs(nearest.x) > FLOAT32_LIMIT || Math.abs(nearest.y) > FLOAT32_LIMIT ||
+		Math.abs(nearest.z) > FLOAT32_LIMIT) {
+		return Result.err(OrientedBoundsError.OutOfRange);
+	}
+	return Result.ok(vec3(nearest.x as float32, nearest.y as float32, nearest.z as float32));
+}
+
+// True when the box and the sphere share a point other than a touching one, as for the axis-
+// aligned box: the nearest point of the box lies strictly inside the sphere.
+export function inSphere(
+	this b: OrientedBounds3D, sphere: Sphere3D,
+): Result<boolean, OrientedBoundsError> {
+	const _valid: int32 = try validateOrientedBounds(b);
+	if (!finiteVec(sphere.center) || !Number.isFinite(sphere.radius)) {
+		return Result.err(OrientedBoundsError.NonFinite);
+	}
+	const nearest: Local = closestWide(b, sphere.center);
+	const dx: float64 = nearest.x - sphere.center.x;
+	const dy: float64 = nearest.y - sphere.center.y;
+	const dz: float64 = nearest.z - sphere.center.z;
+	const r: float64 = sphere.radius as float64;
+	return Result.ok(dx * dx + dy * dy + dz * dz < r * r);
+}
+
+// The eight corners: bit 0 of the index picks the +x side, bit 1 +y, bit 2 +z.
+export function vertices(this b: OrientedBounds3D): Vec3[] {
+	const out: Vec3[] = [];
+	for (let i = 0; i < 8; i++) {
+		const sx: float32 = (i & 1) == 0 ? -b.halfSize.x : b.halfSize.x;
+		const sy: float32 = (i & 2) == 0 ? -b.halfSize.y : b.halfSize.y;
+		const sz: float32 = (i & 4) == 0 ? -b.halfSize.z : b.halfSize.z;
+		out.push(b.center + b.axisX.scaled(sx) + b.axisY.scaled(sy) + b.axisZ.scaled(sz));
+	}
+	return out;
 }
