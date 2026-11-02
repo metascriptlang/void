@@ -14,8 +14,8 @@ import { jsonNull } from "std/serialize/json/builder";
 import { asString, asNumber, at } from "std/serialize/json/accessors";
 import { JsonKind, JsonValue } from "std/serialize/json/types";
 import {
-	vec3, Vec3, Quat, Mat4, identity, identityQuat, linearToSrgb,
-	quatOfRotation, determinant3x3, toMatrix, writeTo,
+	vec3, Vec3, Quat, Mat4, Transform, identity, identityQuat, linearToSrgb,
+	decomposed, toMatrix, writeTo,
 } from "../math/math3d";
 import { decodeImage, imageFormatOf, ImageError, ImageFormat, Pixels } from "../assets/image";
 import { FilterMode, Wrap } from "../gpu/state";
@@ -1274,49 +1274,32 @@ function matrixTransform(value: JsonValue): Result<GltfTransform, GltfError> {
 	}
 	let values: Vec<float32> = [];
 	for (let i = 0; i < 16; i++) { values.push(try numberAt(value, i)); }
-	if (values[3] != 0 || values[7] != 0 || values[11] != 0 || values[15] != 1) {
-		return Result.err(GltfError.Unsupported);
-	}
-	let scales: Vec<float32> = [];
+	const matrix: Mat4 = {
+		m11: values[0], m12: values[1], m13: values[2], m14: values[3],
+		m21: values[4], m22: values[5], m23: values[6], m24: values[7],
+		m31: values[8], m32: values[9], m33: values[10], m34: values[11],
+		m41: values[12], m42: values[13], m43: values[14], m44: values[15],
+	};
+	const parts = matrix.decomposed();
+	if (!parts.ok) { return Result.err(GltfError.Unsupported); }
+	const local: Transform = parts.value;
+	const scales: Vec3 = local.scale;
+	if (scales.x <= 0) { return Result.err(GltfError.Unsupported); }
+	let rebuilt: Vec<float32> = new Array(16);
+	local.rotation.toMatrix().writeTo(rebuilt, 0);
+	const axisScales: float32[] = [scales.x, scales.y, scales.z];
 	for (let axis = 0; axis < 3; axis++) {
-		let squared: float64 = 0;
-		for (let component = 0; component < 3; component++) {
-			const element: float64 = values[axis * 4 + component] as float64;
-			squared += element * element;
-		}
-		const scale: float32 = Math.sqrt(squared) as float32;
-		if (!Number.isFinite(scale) || scale <= 0) {
-			return Result.err(GltfError.Unsupported);
-		}
-		scales.push(scale);
+		const scale: float32 = axisScales[axis];
 		for (let component = 0; component < 3; component++) {
 			const at: int32 = axis * 4 + component;
-			values[at] /= scale;
-		}
-	}
-	const scaleProduct: float32 = scales[0] * scales[1] * scales[2];
-	if (!Number.isFinite(scaleProduct) || scaleProduct <= 1e-10) {
-		return Result.err(GltfError.Unsupported);
-	}
-	const axes: Mat4 = {
-		m11: values[0], m12: values[1], m13: values[2], m14: 0,
-		m21: values[4], m22: values[5], m23: values[6], m24: 0,
-		m31: values[8], m32: values[9], m33: values[10], m34: 0,
-		m41: 0, m42: 0, m43: 0, m44: 1,
-	};
-	if (axes.determinant3x3() <= 0) { return Result.err(GltfError.Unsupported); }
-	const rotation = quatOfRotation(axes);
-	let rebuilt: Vec<float32> = new Array(16);
-	rotation.toMatrix().writeTo(rebuilt, 0);
-	for (let i = 0; i < 12; i++) {
-		if (!Number.isFinite(rebuilt[i]) ||
-			Math.abs(rebuilt[i] - values[i]) > MATRIX_ROUNDTRIP_TOLERANCE) {
-			return Result.err(GltfError.Unsupported);
+			if (!Number.isFinite(rebuilt[at]) ||
+				Math.abs(rebuilt[at] - values[at] / scale) > MATRIX_ROUNDTRIP_TOLERANCE) {
+				return Result.err(GltfError.Unsupported);
+			}
 		}
 	}
 	return Result.ok({
-		position: vec3(values[12], values[13], values[14]),
-		rotation: rotation, scale: vec3(scales[0], scales[1], scales[2]),
+		position: local.position, rotation: local.rotation, scale: scales,
 	});
 }
 
