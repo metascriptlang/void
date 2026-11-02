@@ -36,6 +36,7 @@ function sine(a: float32): float32 { return Math.sin(a) as float32; }
 function cosine(a: float32): float32 { return Math.cos(a) as float32; }
 function squareRoot(a: float32): float32 { return Math.sqrt(a) as float32; }
 function absolute(a: float32): float32 { return a < 0.0 ? -a : a; }
+function arcTangent(y: float32, x: float32): float32 { return Math.atan2(y, x) as float32; }
 
 // ---- Vec3 (h3d.Vector) ----
 
@@ -102,6 +103,10 @@ function absolute(a: float32): float32 { return a < 0.0 ? -a : a; }
 		y: d.x * m.m12 + d.y * m.m22 + d.z * m.m32,
 		z: d.x * m.m13 + d.y * m.m23 + d.z * m.m33,
 	};
+}
+
+@inline export function reflected(this v: Vec3, normal: Vec3): Vec3 {
+	return v - normal.scaled(2.0 * v.dot(normal));
 }
 
 // ---- Vec4 (h3d.Vector4) ----
@@ -258,6 +263,84 @@ export function colorSaturated(this m: Mat4, amount: float32): Mat4 {
 	};
 	return m.multiplyAffine(saturation);
 }
+
+const SQRT_ONE_THIRD: float32 = 0.57735026918962576;
+
+export function colorHueShifted(this m: Mat4, hue: float32): Mat4 {
+	if (hue == 0.0) { return m; }
+	const c: float32 = cosine(-hue);
+	const s: float32 = sine(-hue) * SQRT_ONE_THIRD;
+	const shared: float32 = (1.0 - c) / 3.0;
+	const rotation: Mat4 = {
+		m11: c + shared, m12: shared - s, m13: shared + s, m14: 0.0,
+		m21: shared + s, m22: c + shared, m23: shared - s, m24: 0.0,
+		m31: shared - s, m32: shared + s, m33: c + shared, m34: 0.0,
+		m41: 0.0, m42: 0.0, m43: 0.0, m44: 1.0,
+	};
+	return m.multiplyAffine(rotation);
+}
+
+export function colorContrasted(this m: Mat4, contrast: float32): Mat4 {
+	const keep: float32 = contrast + 1.0;
+	const shift: float32 = -contrast * 0.5;
+	const contrastMatrix: Mat4 = {
+		...scaling(keep, keep, keep),
+		m41: shift, m42: shift, m43: shift,
+	};
+	return m.multiplyAffine(contrastMatrix);
+}
+
+export function colorLightened(this m: Mat4, lightness: float32): Mat4 {
+	return {
+		...m,
+		m41: m.m41 + lightness, m42: m.m42 + lightness, m43: m.m43 + lightness,
+	};
+}
+
+function channelOf(color: uint32, shift: uint32): float32 {
+	return ((color >> shift) & 0xFF) as float32 / 255.0;
+}
+
+// `color` is 0xRRGGBB; the result mixes toward it by `alpha`.
+export function colorGained(this m: Mat4, color: uint32, alpha: float32): Mat4 {
+	const keep: float32 = 1.0 - alpha;
+	const gain: Mat4 = {
+		...scaling(keep, keep, keep),
+		m41: channelOf(color, 16) * alpha,
+		m42: channelOf(color, 8) * alpha,
+		m43: channelOf(color, 0) * alpha,
+	};
+	return m.multiplyAffine(gain);
+}
+
+export struct ColorGain {
+	color: uint32;
+	alpha: float32;
+}
+
+export struct ColorAdjust {
+	hue: float32 | null;
+	saturation: float32 | null;
+	contrast: float32 | null;
+	lightness: float32 | null;
+	gain: ColorGain | null;
+}
+
+export function colorAdjusted(this m: Mat4, adjust: ColorAdjust): Mat4 {
+	let out: Mat4 = m;
+	if (adjust.hue !== null) { out = out.colorHueShifted(adjust.hue); }
+	if (adjust.saturation !== null) {
+		out = out.colorSaturated(adjust.saturation);
+	}
+	if (adjust.contrast !== null) { out = out.colorContrasted(adjust.contrast); }
+	if (adjust.lightness !== null) {
+		out = out.colorLightened(adjust.lightness);
+	}
+	if (adjust.gain !== null) {
+		out = out.colorGained(adjust.gain.color, adjust.gain.alpha);
+	}
+	return out;
+}
 // h3d.shader.ColorSpaces' srgb2linear/linear2srgb (ColorSpaces.hx:56-76), one channel: the
 // exact piecewise curve. Colours cross the void3d API gamma-encoded; only lighting is linear.
 export function srgbToLinear(channel: float32): float32 {
@@ -283,6 +366,67 @@ export function linearToSrgb(channel: float32): float32 {
 	}
 	const curved: float32 = Math.pow(channel, exponent) as float32;
 	return curveFactor * curved - curveOffset;
+}
+
+const PI: float32 = 3.14159265358979;
+const TAU: float32 = 6.28318530717959;
+
+// Hue in radians, wrapped into [0, 2π); saturation and lightness in [0, 1].
+export function hslToRgb(
+	hue: float32,
+	saturation: float32 = 1.0,
+	lightness: float32 = 0.5,
+): Vec3 {
+	let wrapped: float32 = hue % TAU;
+	if (wrapped < 0.0) { wrapped += TAU; }
+	const sextant: float32 = wrapped * 3.0 / PI;
+	const chroma: float32 = (1.0 - absolute(2.0 * lightness - 1.0)) * saturation;
+	const middle: float32 = chroma * (1.0 - absolute(sextant % 2.0 - 1.0));
+	const rgb: Vec3 = match (sextant as int32) {
+		0 => vec3(chroma, middle, 0.0),
+		1 => vec3(middle, chroma, 0.0),
+		2 => vec3(0.0, chroma, middle),
+		3 => vec3(0.0, middle, chroma),
+		4 => vec3(middle, 0.0, chroma),
+		_ => vec3(chroma, 0.0, middle),
+	};
+	const floor: float32 = lightness - chroma * 0.5;
+	return vec3(rgb.x + floor, rgb.y + floor, rgb.z + floor);
+}
+
+function hueOf(rgb: Vec3, max: float32, spread: float32): float32 {
+	let sextant: float32 = 0.0;
+	if (max == rgb.x) {
+		const wrap: float32 = rgb.y < rgb.z ? 6.0 : 0.0;
+		sextant = (rgb.y - rgb.z) / spread + wrap;
+	} else if (max == rgb.y) {
+		sextant = (rgb.z - rgb.x) / spread + 2.0;
+	} else {
+		sextant = (rgb.x - rgb.y) / spread + 4.0;
+	}
+	return sextant * PI / 3.0;
+}
+
+// (hue in radians, saturation, lightness); a grey has hue and saturation 0.
+export function rgbToHsl(rgb: Vec3): Vec3 {
+	const max: float32 = Math.max(Math.max(rgb.x, rgb.y), rgb.z);
+	const min: float32 = Math.min(Math.min(rgb.x, rgb.y), rgb.z);
+	const lightness: float32 = (max + min) * 0.5;
+	if (max == min) { return vec3(0.0, 0.0, lightness); }
+	const spread: float32 = max - min;
+	const saturation: float32 = lightness > 0.5
+		? spread / (2.0 - max - min)
+		: spread / (max + min);
+	return vec3(hueOf(rgb, max, spread), saturation, lightness);
+}
+
+// (hue in radians, saturation, value); a grey has hue and saturation 0.
+export function rgbToHsv(rgb: Vec3): Vec3 {
+	const max: float32 = Math.max(Math.max(rgb.x, rgb.y), rgb.z);
+	const min: float32 = Math.min(Math.min(rgb.x, rgb.y), rgb.z);
+	if (max == min) { return vec3(0.0, 0.0, max); }
+	const spread: float32 = max - min;
+	return vec3(hueOf(rgb, max, spread), spread / max, max);
 }
 
 export function transposed(this m: Mat4): Mat4 {
@@ -418,6 +562,117 @@ export function composeTransform(position: Vec3, rotation: Quat, scale: Vec3): M
 		m21: r.m21 * scale.y, m22: r.m22 * scale.y, m23: r.m23 * scale.y, m24: 0.0,
 		m31: r.m31 * scale.z, m32: r.m32 * scale.z, m33: r.m33 * scale.z, m34: 0.0,
 		m41: position.x, m42: position.y, m43: position.z, m44: 1.0,
+	};
+}
+
+export struct Transform {
+	position: Vec3;
+	rotation: Quat;
+	scale: Vec3;
+}
+
+export enum DecomposeError {
+	NotAffine,
+	Singular,
+}
+
+// Row lengths; all three negated when the matrix mirrors, so the rest is a
+// proper rotation.
+function rowLength(x: float32, y: float32, z: float32): float32 {
+	const wideX: float64 = x as float64;
+	const wideY: float64 = y as float64;
+	const wideZ: float64 = z as float64;
+	return Math.sqrt(wideX * wideX + wideY * wideY + wideZ * wideZ) as float32;
+}
+
+function signedScale(this m: Mat4): Vec3 {
+	const scale: Vec3 = {
+		x: rowLength(m.m11, m.m12, m.m13),
+		y: rowLength(m.m21, m.m22, m.m23),
+		z: rowLength(m.m31, m.m32, m.m33),
+	};
+	return m.determinant3x3() < 0.0 ? scale.scaled(-1.0) : scale;
+}
+
+function inverseOrZero(a: float32): float32 { return a == 0.0 ? 0.0 : 1.0 / a; }
+
+function unscaledRotation(this m: Mat4, scale: Vec3): Mat4 {
+	const kx: float32 = inverseOrZero(scale.x);
+	const ky: float32 = inverseOrZero(scale.y);
+	const kz: float32 = inverseOrZero(scale.z);
+	return {
+		m11: m.m11 * kx, m12: m.m12 * kx, m13: m.m13 * kx, m14: 0.0,
+		m21: m.m21 * ky, m22: m.m22 * ky, m23: m.m23 * ky, m24: 0.0,
+		m31: m.m31 * kz, m32: m.m32 * kz, m33: m.m33 * kz, m34: 0.0,
+		m41: 0.0, m42: 0.0, m43: 0.0, m44: 1.0,
+	};
+}
+
+// The inverse of composeTransform. Shear has no slot in a Transform and is
+// dropped; compose the result again to detect it.
+export function decomposed(this m: Mat4): Result<Transform, DecomposeError> {
+	if (m.m14 != 0.0 || m.m24 != 0.0 || m.m34 != 0.0 || m.m44 != 1.0) {
+		return Result.err(DecomposeError.NotAffine);
+	}
+	const determinant: float32 = m.determinant3x3();
+	if (!Number.isFinite(determinant) || absolute(determinant) < EPSILON) {
+		return Result.err(DecomposeError.Singular);
+	}
+	const scale: Vec3 = m.signedScale();
+	return Result.ok({
+		position: m.position(),
+		rotation: quatOfRotation(m.unscaledRotation(scale)),
+		scale: scale,
+	});
+}
+
+const GIMBAL_COSINE: float32 = 0.01;
+
+// The angles rotationEuler takes, scale removed; of the two solutions the one
+// with the smaller angles. Near gimbal lock z is 0 and x carries the turn.
+export function eulerAngles(this m: Mat4): Vec3 {
+	const r: Mat4 = m.unscaledRotation(m.signedScale());
+	const cosineY: float32 = squareRoot(r.m11 * r.m11 + r.m12 * r.m12);
+	if (cosineY <= GIMBAL_COSINE) {
+		return vec3(arcTangent(-r.m32, r.m22), arcTangent(-r.m13, cosineY), 0.0);
+	}
+	const first: Vec3 = vec3(
+		arcTangent(r.m23, r.m33),
+		arcTangent(-r.m13, cosineY),
+		arcTangent(r.m12, r.m11),
+	);
+	const second: Vec3 = vec3(
+		arcTangent(-r.m23, -r.m33),
+		arcTangent(-r.m13, -cosineY),
+		arcTangent(-r.m12, -r.m11),
+	);
+	return first.lengthSquared() < second.lengthSquared() ? first : second;
+}
+
+// A unit vector perpendicular to `unit`, kept to (y, z, x) when that already is.
+function perpendicular(this unit: Vec3): Vec3 {
+	const turned: Vec3 = vec3(unit.y, unit.z, unit.x);
+	const side: Vec3 = (turned - unit.scaled(turned.dot(unit))).normalized();
+	if (side.lengthSquared() > 0.0) { return side; }
+	return vec3(-unit.y, unit.x, 0.0).normalized();
+}
+
+// Rows: X along `direction`, Y = up × X, Z = X × Y. A zero direction gives the
+// identity; an `up` parallel to it picks another perpendicular Y.
+export function lookAtX(
+	direction: Vec3,
+	up: Vec3 = vec3(0.0, 0.0, 1.0),
+): Mat4 {
+	const forward: Vec3 = direction.normalized();
+	if (forward.lengthSquared() == 0.0) { return identity(); }
+	let side: Vec3 = up.cross(forward).normalized();
+	if (side.lengthSquared() == 0.0) { side = forward.perpendicular(); }
+	const top: Vec3 = forward.cross(side);
+	return {
+		m11: forward.x, m12: forward.y, m13: forward.z, m14: 0.0,
+		m21: side.x, m22: side.y, m23: side.z, m24: 0.0,
+		m31: top.x, m32: top.y, m33: top.z, m34: 0.0,
+		m41: 0.0, m42: 0.0, m43: 0.0, m44: 1.0,
 	};
 }
 
@@ -592,5 +847,75 @@ export function slerp(this a: Quat, b: Quat, k: float32): Quat {
 		y: keep * a.y + toward * target.y,
 		z: keep * a.z + toward * target.z,
 		w: keep * a.w + toward * target.w,
+	};
+}
+
+export function eulerAngles(this q: Quat): Vec3 {
+	return q.toMatrix().eulerAngles();
+}
+
+export function directionQuat(
+	direction: Vec3,
+	up: Vec3 = vec3(0.0, 0.0, 1.0),
+): Quat {
+	return quatOfRotation(lookAtX(direction, up));
+}
+
+// The rotation whose up axis is `normal`, X down the slope, then turned by
+// `angle` about the normal. A horizontal normal takes X straight up.
+export function normalQuat(normal: Vec3, angle: float32 = 0.0): Quat {
+	const n: Vec3 = normal.normalized();
+	const vertical: float32 = n.z < 0.0 ? -1.0 : 1.0;
+	const up: Vec3 = vec3(0.0, 0.0, vertical);
+	const flat: Vec3 = vec3(n.x, n.y, 0.0).normalized();
+	const forward: Vec3 = n.cross(n.cross(flat));
+	let base: Quat = directionQuat(forward, up);
+	if (flat.lengthSquared() == 0.0) {
+		base = directionQuat(vec3(1.0, 0.0, 0.0), up);
+	} else if (forward.lengthSquared() < EPSILON) {
+		base = directionQuat(vec3(0.0, 0.0, 1.0), n);
+	}
+	if (angle == 0.0) { return base; }
+	return axisAngle(n, angle) * base;
+}
+
+// A unit quaternion to a real power: the same axis, the angle times `exponent`.
+export function pow(this q: Quat, exponent: float32): Quat {
+	const vectorLength: float32 = squareRoot(q.x * q.x + q.y * q.y + q.z * q.z);
+	const angle: float32 = vectorLength > EPSILON
+		? arcTangent(vectorLength, q.w) / vectorLength
+		: 0.0;
+	const logW: float32 = 0.5 * (Math.log(q.dot(q)) as float32) * exponent;
+	const k: float32 = angle * exponent;
+	const lx: float32 = q.x * k;
+	const ly: float32 = q.y * k;
+	const lz: float32 = q.z * k;
+	const turn: float32 = squareRoot(lx * lx + ly * ly + lz * lz);
+	const magnitude: float32 = Math.exp(logW) as float32;
+	const s: float32 = turn > EPSILON ? magnitude * sine(turn) / turn : 0.0;
+	return { x: lx * s, y: ly * s, z: lz * s, w: magnitude * cosine(turn) };
+}
+
+export function direction(this q: Quat): Vec3 {
+	return {
+		x: 1.0 - 2.0 * (q.y * q.y + q.z * q.z),
+		y: 2.0 * (q.x * q.y + q.z * q.w),
+		z: 2.0 * (q.x * q.z - q.y * q.w),
+	};
+}
+
+export function rightAxis(this q: Quat): Vec3 {
+	return {
+		x: 2.0 * (q.x * q.y - q.z * q.w),
+		y: 1.0 - 2.0 * (q.x * q.x + q.z * q.z),
+		z: 2.0 * (q.y * q.z + q.x * q.w),
+	};
+}
+
+export function upAxis(this q: Quat): Vec3 {
+	return {
+		x: 2.0 * (q.x * q.z + q.y * q.w),
+		y: 2.0 * (q.y * q.z - q.x * q.w),
+		z: 1.0 - 2.0 * (q.x * q.x + q.y * q.y),
 	};
 }
