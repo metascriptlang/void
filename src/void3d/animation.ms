@@ -217,6 +217,7 @@ export function empty(this typeof AnimationEvents): AnimationEvents {
 }
 
 // Heaps accepts any frame and never fires one outside the clip; this refuses it.
+// PENDING3D: anim-event-outside-clip-refused
 export function addEvent(
 	ref events: AnimationEvents,
 	clock: AnimationClock,
@@ -262,6 +263,7 @@ export function seekWithEvents(
 // `onEvent` and `onAnimEnd` recording what they are given and leaving the clock alone. A
 // negative speed reports nothing and moves as `update` does: Heaps' scan there fires only on a
 // step inside one frame and then sets the clock past the time that elapsed.
+// PENDING3D: anim-events-reverse-silent
 export function advance(
 	ref clock: AnimationClock,
 	ref events: AnimationEvents,

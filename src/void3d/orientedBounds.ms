@@ -133,6 +133,7 @@ export function overlapsOrientedBounds(
 
 // The unit box placed by `matrix`: its rows' lengths are the box's size and their directions its
 // axes. A mirroring matrix keeps positive half sizes; the box is the same set of points.
+// PENDING3D: obb-mirrored-half-size
 export function fromMatrix(
 	this typeof OrientedBounds3D, matrix: Mat4,
 ): Result<OrientedBounds3D, OrientedBoundsError> {
@@ -282,6 +283,7 @@ export function closestPoint(
 
 // True when the box and the sphere share a point other than a touching one, as for the axis-
 // aligned box: the nearest point of the box lies strictly inside the sphere.
+// PENDING3D: obb-in-sphere-overlap
 export function inSphere(
 	this b: OrientedBounds3D, sphere: Sphere3D,
 ): Result<boolean, OrientedBoundsError> {

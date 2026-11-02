@@ -66,6 +66,7 @@ export function planeFromNormalPoint(normal: Vec3, point: Vec3): Result<Vec4, Pl
 	return planeOf(n, -wideDot(n, wide(point)));
 }
 
+// PENDING3D: plane-degenerate-refused
 export function planeFromPoints(
 	first: Vec3, second: Vec3, third: Vec3,
 ): Result<Vec4, PlaneError> {

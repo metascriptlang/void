@@ -70,6 +70,7 @@ export function genChecker(
 	return Result.ok(move data);
 }
 
+// PENDING3D: texture-noise-seeded
 export function genNoise(
 	this typeof TextureData,
 	size: int32,

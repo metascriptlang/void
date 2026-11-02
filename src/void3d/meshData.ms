@@ -707,6 +707,7 @@ export function scaleUvs(ref data: MeshData, su: float32, sv: float32): Result<v
 // h3d.prim.Quads.transform over every vertex: positions as points, normals through the normal
 // matrix, tangents as directions. A mirroring matrix keeps front faces outward by reversing each
 // triangle and the bitangent sign.
+// PENDING3D: transform-normal-matrix
 export function transform(ref data: MeshData, matrix: Mat4): Result<void, MeshError> {
 	const width: int32 = data.stride();
 	if (!data.validVertexStorage()) { return Result.err(MeshError.VertexStorage); }
@@ -1097,6 +1098,7 @@ export function addCylinderSides(
 
 const FULL_TURN: float32 = 6.283185307179586;
 
+// PENDING3D: disc-sector-ends-at-angle
 export function addDisc(
 	ref data: MeshData,
 	radius: float32,

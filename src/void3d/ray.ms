@@ -78,6 +78,7 @@ function bounded(reach: Reach, start: float64, step: float64): Reach {
 // Whether the ray, from its origin onward, passes through the view volume of `viewProj`
 // (-w <= x, y <= w and 0 <= z <= w in clip space). Clipping before the divide by w keeps a ray
 // that starts behind the eye, or runs along a face, on the correct side.
+// PENDING3D: ray-frustum-clip-before-divide
 export function collideFrustum(this ray: Ray, viewProj: Mat4): boolean {
 	const start: Vec4 = vec4(ray.origin.x, ray.origin.y, ray.origin.z, 1.0) * viewProj;
 	const step: Vec4 =

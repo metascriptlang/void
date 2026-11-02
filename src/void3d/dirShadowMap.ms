@@ -416,6 +416,7 @@ function dropToTop(
 
 // calcShadowBounds, Dynamic mode with autoShrink: the casters' near side is kept so a caster
 // outside the view still shades what is in it.
+// PENDING3D: shadow-range-inverted-empty
 export function rangedShadowBounds(
 	basis: CameraBasis,
 	casters: Bounds3D,

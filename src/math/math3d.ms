@@ -659,6 +659,7 @@ function perpendicular(this unit: Vec3): Vec3 {
 
 // Rows: X along `direction`, Y = up × X, Z = X × Y. A zero direction gives the
 // identity; an `up` parallel to it picks another perpendicular Y.
+// PENDING3D: look-at-parallel-up-orthonormal
 export function lookAtX(
 	direction: Vec3,
 	up: Vec3 = vec3(0.0, 0.0, 1.0),
@@ -863,6 +864,7 @@ export function directionQuat(
 
 // The rotation whose up axis is `normal`, X down the slope, then turned by
 // `angle` about the normal. A horizontal normal takes X straight up.
+// PENDING3D: normal-quat-maps-up-to-normal
 export function normalQuat(normal: Vec3, angle: float32 = 0.0): Quat {
 	const n: Vec3 = normal.normalized();
 	const vertical: float32 = n.z < 0.0 ? -1.0 : 1.0;

@@ -1655,6 +1655,7 @@ export function setIgnoreParentTransform(scene: Scene3D, id: NodeId3D, ignore: b
 // h3d.scene.Object.follow (Object.hx:217, 724): `id` takes `target`'s world as its parent's from
 // the next sync; null ends it. A target that is `id`, under it, or follows something under it
 // would make the two wait on each other, and stops. Removing the target ends the follow.
+// PENDING3D: follow-ends-on-target-removal
 export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null): void {
 	scene.requireOpen("setFollow");
 	scene.requireOwn(id, "setFollow");

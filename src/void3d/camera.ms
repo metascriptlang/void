@@ -309,6 +309,7 @@ export function resolve(
 		return Result.err(CameraError.NonFiniteProjection);
 	}
 	const zoom: float32 | null = camera.zoom;
+	// PENDING3D: camera-zoom-ortho-refused
 	if (zoom !== null && (camera.projection.kind != ProjectionKind.Perspective ||
 		!Number.isFinite(zoom) || zoom <= 0.0)) {
 		return Result.err(CameraError.BadZoom);
@@ -412,6 +413,7 @@ export function distanceToDepth(this camera: Camera3D, distance: float32): float
 }
 
 // h3d.Camera.depthToDistance, the inverse of `distanceToDepth` with the depth clamped to [0, 1].
+// PENDING3D: camera-ortho-depth-linear
 export function depthToDistance(this camera: Camera3D, depth: float32): float32 {
 	const near: float32 = camera.nearPlane;
 	const far: float32 = camera.farPlane;
