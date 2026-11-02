@@ -1001,17 +1001,24 @@ export function addCylinderSides(
 	return Result.ok(first);
 }
 
+const FULL_TURN: float32 = 6.283185307179586;
+
 export function addDisc(
 	ref data: MeshData,
 	radius: float32,
 	color: Rgba,
 	segments: int32,
+	thetaStart: float32 = 0.0,
+	thetaLength: float32 = FULL_TURN,
 ): Result<int32, MeshError> {
 	const _appendable = try data.checkIndexedAppend();
-	if (radius <= 0.0 || !Number.isFinite(radius) || segments < 3) {
+	if (radius <= 0.0 || !Number.isFinite(radius) || segments < 3
+		|| !Number.isFinite(thetaStart) || !(thetaLength > 0.0 && thetaLength <= FULL_TURN)) {
 		return Result.err(MeshError.DiscParameters);
 	}
-	const vertices: int64 = (segments as int64) + 1;
+	const closed: boolean = thetaLength == FULL_TURN;
+	const rim: int32 = closed ? segments : segments + 1;
+	const vertices: int64 = (rim as int64) + 1;
 	if (vertices > (MAX_MESH_VERTICES as int64) || !data.hasRoomFor(vertices as int32)) {
 		return Result.err(MeshError.TooManyVertices);
 	}
@@ -1019,20 +1026,19 @@ export function addDisc(
 		return Result.err(MeshError.DrawRange);
 	}
 	const first: int32 = data.vertexCount();
-	const turn: float32 = 6.283185307179586;
 	const normal: Vec3 = vec3(0.0, 1.0, 0.0);
-	for (let i = 0; i <= segments; i++) {
-		const angle: float32 = turn * (i as float32) / (segments as float32);
-		const radial: float32 = i == segments ? 0.0 : radius;
-		const point: Vec3 = vec3(radial * cosf(angle), 0.0, radial * sinf(angle));
+	for (let i = 0; i <= rim; i++) {
+		const angle: float32 = thetaStart + thetaLength * (i as float32) / (segments as float32);
+		const point: Vec3 = i == rim ? vec3(0.0, 0.0, 0.0)
+			: vec3(radius * cosf(angle), 0.0, radius * sinf(angle));
 		const added = data.hasUvs ? addTexturedVertex(data, point, normal,
 			{ u: (point.x / radius + 1.0) * 0.5, v: (point.z / radius + 1.0) * 0.5 }, color)
 			: addVertex(data, point, normal, color);
 		if (!added.ok) { return Result.err(added.error); }
 	}
 	for (let i = 0; i < segments; i++) {
-		const _triangle = try addTriangle(data, first + i, first + segments,
-			first + (i + 1) % segments);
+		const _triangle = try addTriangle(data, first + i, first + rim,
+			first + (i + 1) % rim);
 	}
 	return Result.ok(first);
 }
