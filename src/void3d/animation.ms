@@ -150,8 +150,8 @@ export function keys(this clock: AnimationClock): KeyPair {
 	return { first: first, second: (first + 1) % count, weight: weight };
 }
 
-// Animation.update without events and `onAnimEnd`: a value clock has no callback to call. It
-// answers whether the sampled keys moved, which is what a host on demand pacing needs.
+// Animation.update without events and `onAnimEnd`, which `advance` reports. It answers whether
+// the sampled keys moved, which is what a host on demand pacing needs.
 export function update(ref clock: AnimationClock, dt: float64): Result<boolean, AnimationError> {
 	if (!clock.isPlaying()) { return Result.ok(false); }
 	const count: float64 = clock.frameCount as float64;
@@ -183,6 +183,215 @@ export function setFrame(
 	}
 	clock.frame = wrapped;
 	return Result.ok(wrapped);
+}
+
+export enum CrossingKind {
+	Event,
+	End,
+}
+
+// One `onEvent` or `onAnimEnd` call of Animation.update, in Heaps' order. An end carries the
+// frame the clock reached, with no name.
+export struct AnimationCrossing {
+	kind: CrossingKind;
+	frame: int32;
+	name: string;
+}
+
+export struct AnimationEvent {
+	frame: int32;
+	name: string;
+}
+
+// Animation's `events` and `lastEvent`, the last frame the event scan visited: an event fires
+// once each time the clock passes its frame.
+export struct AnimationEvents {
+	events: Vec<AnimationEvent>;
+	lastEvent: int32;
+}
+
+const NO_EVENT_FRAME: int32 = -1;
+
+export function empty(this typeof AnimationEvents): AnimationEvents {
+	return { events: [], lastEvent: NO_EVENT_FRAME };
+}
+
+// Heaps accepts any frame and never fires one outside the clip; this refuses it.
+export function addEvent(
+	ref events: AnimationEvents,
+	clock: AnimationClock,
+	frame: int32,
+	name: string,
+): Result<void, AnimationError> {
+	if (frame < 0 || frame >= clock.frameCount) {
+		return Result.err(AnimationError.BadFrame);
+	}
+	events.events.push({ frame: frame, name: name });
+	return Result.ok(null);
+}
+
+// Animation.getEventTime: the seconds from frame 0 to the first frame carrying `name`.
+export function eventTime(
+	this events: AnimationEvents,
+	clock: AnimationClock,
+	name: string,
+): float64 | null {
+	let first: int32 = NO_EVENT_FRAME;
+	for (const event of events.events) {
+		if (event.name == name && (first == NO_EVENT_FRAME || event.frame < first)) {
+			first = event.frame;
+		}
+	}
+	if (first == NO_EVENT_FRAME) { return null; }
+	return (first as float64) / (clock.sampling * clock.speed);
+}
+
+// Animation.setFrame, which also forgets the last event frame, so the event of the frame landed
+// on fires on the next advance.
+export function seekWithEvents(
+	ref clock: AnimationClock,
+	ref events: AnimationEvents,
+	frame: float64,
+): Result<float64, AnimationError> {
+	const landed: float64 = try setFrame(clock, frame);
+	events.lastEvent = NO_EVENT_FRAME;
+	return Result.ok(landed);
+}
+
+// Animation.update as `Object.syncRec` drives it, `while (dt > 0) dt = update(dt)`, with
+// `onEvent` and `onAnimEnd` recording what they are given and leaving the clock alone. A
+// negative speed reports nothing and moves as `update` does: Heaps' scan there fires only on a
+// step inside one frame and then sets the clock past the time that elapsed.
+export function advance(
+	ref clock: AnimationClock,
+	ref events: AnimationEvents,
+	dt: float64,
+): Result<Vec<AnimationCrossing>, AnimationError> {
+	if (!Number.isFinite(dt) || !Number.isFinite(clock.speed)) {
+		return Result.err(AnimationError.BadFrame);
+	}
+	let crossed: Vec<AnimationCrossing> = [];
+	let left: float64 = dt;
+	while (left > 0.0) { left = try advanceOnce(clock, events, left, crossed); }
+	return Result.ok(crossed);
+}
+
+// One call of Animation.update: it stops at the first event frame or at the end and returns
+// the time left.
+function advanceOnce(
+	ref clock: AnimationClock,
+	ref events: AnimationEvents,
+	dt: float64,
+	ref crossed: Vec<AnimationCrossing>,
+): Result<float64, AnimationError> {
+	const rate: float64 = clock.speed * clock.sampling;
+	if (!clock.isPlaying() || rate < 0.0) {
+		const _moved: boolean = try update(clock, dt);
+		return Result.ok(0.0);
+	}
+	const count: int32 = clock.frameCount;
+	const from: int32 = scanFrame(clock.frame, count);
+	let to: int32 = scanFrame(clock.frame + dt * rate, count);
+	if (to >= count) { to = count - 1; }
+	for (let frame = from; frame <= to; frame++) {
+		if (frame == events.lastEvent) { continue; }
+		events.lastEvent = frame;
+		if (!collectEvents(events, frame, crossed)) { continue; }
+		if (frame == count - 1) { break; }
+		const left: float64 = dt - ((frame as float64) - clock.frame) / rate;
+		clock.frame = frame as float64;
+		return Result.ok(left);
+	}
+	const end: int32 = clock.loop ? count : count - 1;
+	const untilEnd: float64 = ((end as float64) - clock.frame) / rate;
+	if (untilEnd <= dt && untilEnd > 0.0) {
+		crossed.push({ kind: CrossingKind.End, frame: end, name: "" });
+		if (!clock.loop) {
+			clock.frame = end as float64;
+			return Result.ok(0.0);
+		}
+		clock.frame = 0.0;
+		return Result.ok(dt - untilEnd);
+	}
+	const _moved: boolean = try update(clock, dt);
+	return Result.ok(0.0);
+}
+
+// `Std.int`, which truncates toward zero, kept inside [-1, count] so it cannot overflow int32.
+function scanFrame(at: float64, count: int32): int32 {
+	if (at <= -1.0) { return -1; }
+	if (at >= (count as float64)) { return count; }
+	return at as int32;
+}
+
+function collectEvents(
+	events: AnimationEvents,
+	frame: int32,
+	ref crossed: Vec<AnimationCrossing>,
+): boolean {
+	let found: boolean = false;
+	for (const event of events.events) {
+		if (event.frame != frame) { continue; }
+		crossed.push({ kind: CrossingKind.Event, frame: frame, name: event.name });
+		found = true;
+	}
+	return found;
+}
+
+// LinearAnimation.sync's alpha and property curves, one value per frame blended as
+// `values[frame1] * k1 + values[frame2] * k2` over the keys this clock samples.
+export function sampleCurve(
+	this clock: AnimationClock,
+	values: Readonly<Span<float32>>,
+): Result<float32, AnimationError> {
+	if (clock.frameCount < 1) { return Result.err(AnimationError.NoFrames); }
+	if ((values.length as int32) != clock.frameCount) {
+		return Result.err(AnimationError.TrackLength);
+	}
+	const pair: KeyPair = clock.keys();
+	const weight: float64 = pair.weight as float64;
+	const first: float64 = values[pair.first] as float64;
+	const second: float64 = values[pair.second] as float64;
+	return Result.ok((first * (1.0 - weight) + second * weight) as float32);
+}
+
+export struct UvOffset {
+	u: float32;
+	v: float32;
+}
+
+// LinearAnimation's UV curve: `uvs` holds u then v for each frame. At a whole frame the result
+// is that key's offset modulo 1, where Heaps may answer it plus or minus 1, the same texel under
+// the repeat wrap Heaps sets for it.
+export function sampleUvCurve(
+	this clock: AnimationClock,
+	uvs: Readonly<Span<float32>>,
+): Result<UvOffset, AnimationError> {
+	if (clock.frameCount < 1) { return Result.err(AnimationError.NoFrames); }
+	if ((uvs.length as int32) != clock.frameCount * 2) {
+		return Result.err(AnimationError.TrackLength);
+	}
+	const pair: KeyPair = clock.keys();
+	const weight: float64 = pair.weight as float64;
+	const first: int32 = pair.first * 2;
+	const second: int32 = pair.second * 2;
+	return Result.ok({
+		u: uvLerp(uvs[first], uvs[second], weight),
+		v: uvLerp(uvs[first + 1], uvs[second + 1], weight),
+	});
+}
+
+// LinearAnimation.uvLerp: both ends taken modulo 1, the first moved by one whole turn when that
+// brings it within half a turn of the second.
+function uvLerp(from: float32, to: float32, weight: float64): float32 {
+	let start: float64 = (from as float64) % 1.0;
+	const end: float64 = (to as float64) % 1.0;
+	if (start < end - 0.5) {
+		start = start + 1.0;
+	} else if (start > end + 0.5) {
+		start = start - 1.0;
+	}
+	return (start * (1.0 - weight) + end * weight) as float32;
 }
 
 // LinearAnimation.sync's blend: translation and scale as `f1 * k1 + f2 * k2`, rotation by
