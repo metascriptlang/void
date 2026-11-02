@@ -17,7 +17,7 @@
 //     scene graph is unfindable from the symptom it produces.
 import {
 	Vec3, vec3, Vec4, vec4, transformDirection, normalized, Quat, identityQuat, Mat4, identity,
-	composeTransform, multiplyAffine,
+	composeTransform, multiplyAffine, inverseAffine,
 } from "../math/math3d";
 import {
 	LIGHT_UNIFORM_LENGTH,
@@ -73,7 +73,7 @@ import {
 } from "./draw";
 import { Slots, LAST_GENERATION, claim, vacate } from "./slots";
 import { MeshLod, MeshLodRange, MeshLodRanges, MeshLodPick } from "./meshLod";
-import { boundingRadius } from "./bounds";
+import { Bounds3D, addBounds, transformed, boundingRadius } from "./bounds";
 import { Camera3D, CameraError, rotationOfBasis } from "./camera";
 import {
 	DEFAULT_LAYERS,
@@ -90,6 +90,9 @@ export enum NodeFlag {
 	Culled,
 	Pickable,
 	InheritCulled,
+	IgnoreParentTransform,
+	Follows,
+	FollowPositionOnly,
 }
 
 export const NO_NODE_3D: int32 = -1;
@@ -253,6 +256,15 @@ export struct MeshInstance {
 	itemDirty: boolean;
 }
 
+// One `setFollow`: `node` takes `target`'s world as its parent's each sync. `pass` is the sync
+// that last placed it and `visiting` is set while its targets are placed first.
+export struct FollowLink {
+	node: int32;
+	target: int32;
+	pass: uint64;
+	visiting: boolean;
+}
+
 // The morph state of one glTF node instance, shared by the mesh nodes of its primitives: weights
 // are set here and published once, each node mirrors its own primitive's published mesh into its
 // private dynamic mesh (`syncSceneMorphGeometry`). The skin idiom with the roles swapped: skin
@@ -302,6 +314,8 @@ export interface Scene3D {
 	// Rows a writer moved since the last `syncWorld`, in write order and possibly twice; the sync
 	// starts its descents here.
 	moved: Vec<int32>;
+	follows: Vec<FollowLink>;
+	followPass: uint64;
 	closed: boolean;
 }
 
@@ -464,6 +478,8 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		lightNodesRevision: 0,
 		posChanged: true,
 		moved: [],
+		follows: [],
+		followPass: 0,
 		closed: false,
 	};
 	const root: NodeId3D = newSlot(
@@ -1167,6 +1183,7 @@ function removeNode(scene: Scene3D, id: NodeId3D, call: string): int32 {
 		const index: int32 = scene.stack[k];
 		scene.nodes[index].children = [];
 		scene.nodes[index].parent = NO_NODE_3D;
+		if ((scene.follows.length as int32) > 0) { forgetFollows(scene, index); }
 		releasePayload(scene, index);
 		vacate(scene.slots, index);
 	}
@@ -1477,53 +1494,259 @@ export function worldOf(this scene: Scene3D, id: NodeId3D): Result<Mat4, SceneEr
 	return Result.ok(scene.nodes[id.index].world);
 }
 
-// h3d.scene.Object.syncRec, minus the animation, culling-collider and follow machinery M6 has no
-// use for. `calcAbsPos` is `local * parent` in row-vector order, Heaps' `multiply3x4inline`
+// h3d.scene.Object.syncRec, minus the animation and culling-collider machinery M6 has no use for.
+// `calcAbsPos` is `local * parent` in row-vector order, Heaps' `multiply3x4inline`
 // (Object.hx:772); a moved node propagates `posChanged` to its whole subtree and clears it on the
 // way down (Object.hx:833-841). Heaps visits every node; this starts at the moved rows and
 // descends only below the topmost one of each chain, as Bevy's `propagate_parent_transforms`
 // descends from the changed roots. A moved row with a moved ancestor is reached from that
 // ancestor, and one cut off from the scene root waits: `placeNode` lists it again on attach.
+// A node that ignores its parent is not reached through a parent's move, so a moved row under
+// it waits for the next round over the list. A follower is always moved, as h3d's `posChanged`
+// getter answers for one (Object.hx:269), and is placed after its target.
 //
 // Allocates nothing: the descent stack is `scene.stack`, sized when nodes were added.
 export function syncWorld(scene: Scene3D): int32 {
 	if (scene.closed) { stopOnClosed("syncWorld"); }
-	if (scene.root == NO_NODE_3D || !scene.posChanged) { return 0; }
+	const following: boolean = (scene.follows.length as int32) > 0;
+	if (scene.root == NO_NODE_3D || (!scene.posChanged && !following)) { return 0; }
 	scene.posChanged = false;
 	let synced: int32 = 0;
 	const listed: int32 = scene.moved.length as int32;
-	for (let k = 0; k < listed; k++) {
-		const row: int32 = scene.moved[k];
-		if (!scene.nodes[row].flags.has(NodeFlag.PosChanged)) { continue; }
-		let top: int32 = row;
-		let above: boolean = false;
-		for (let at = scene.nodes[row].parent; at != NO_NODE_3D; at = scene.nodes[at].parent) {
-			if (scene.nodes[at].flags.has(NodeFlag.PosChanged)) { above = true; break; }
-			top = at;
-		}
-		if (above || top != scene.root) { continue; }
-		let depth: int32 = 0;
-		scene.stack[depth] = row;
-		depth = depth + 1;
-		while (depth > 0) {
-			depth = depth - 1;
-			const index: int32 = scene.stack[depth];
-			const local: Mat4 = scene.nodes[index].local.toMatrix();
-			const parent: int32 = scene.nodes[index].parent;
-			const parentWorld: Mat4 = parent == NO_NODE_3D ? identity() : scene.nodes[parent].world;
-			scene.nodes[index].world =
-				parent == NO_NODE_3D ? local : local.multiplyAffine(parentWorld);
-			scene.nodes[index].flags = scene.nodes[index].flags.excl(NodeFlag.PosChanged);
-			synced = synced + 1;
-			scene.markItemDirty(index);
-			for (const child of scene.nodes[index].children) {
-				scene.stack[depth] = child;
-				depth = depth + 1;
+	let skipped: boolean = true;
+	while (skipped) {
+		skipped = false;
+		for (let k = 0; k < listed; k++) {
+			const row: int32 = scene.moved[k];
+			if (!scene.nodes[row].flags.has(NodeFlag.PosChanged)) { continue; }
+			let top: int32 = row;
+			let above: boolean = false;
+			for (let at = scene.nodes[row].parent; at != NO_NODE_3D; at = scene.nodes[at].parent) {
+				if (scene.nodes[at].flags.has(NodeFlag.PosChanged)) { above = true; break; }
+				top = at;
 			}
+			if (above || top != scene.root) { continue; }
+			synced = synced + descend(scene, row, skipped);
 		}
 	}
 	while ((scene.moved.length as int32) > 0) { scene.moved.pop(); }
+	if (following) {
+		scene.followPass = scene.followPass + 1;
+		for (let k = 0; k < (scene.follows.length as int32); k++) {
+			synced = synced + syncFollower(scene, k);
+		}
+	}
 	return synced;
+}
+
+// Recomputes `row` and its subtree. A node that ignores its parent and did not move itself keeps
+// its world and its subtree's, and sets `skipped`.
+function descend(scene: Scene3D, row: int32, ref skipped: boolean): int32 {
+	let synced: int32 = 0;
+	let depth: int32 = 0;
+	scene.stack[depth] = row;
+	depth = depth + 1;
+	while (depth > 0) {
+		depth = depth - 1;
+		const index: int32 = scene.stack[depth];
+		const flags: BitSet<NodeFlag> = scene.nodes[index].flags;
+		if (index != row && flags.has(NodeFlag.IgnoreParentTransform) &&
+			!flags.has(NodeFlag.PosChanged)) {
+			skipped = true;
+			continue;
+		}
+		const local: Mat4 = scene.nodes[index].local.toMatrix();
+		const parent: int32 = scene.nodes[index].parent;
+		if (flags.has(NodeFlag.Follows)) {
+			scene.nodes[index].world = followedWorld(scene, index, local);
+		} else if (parent == NO_NODE_3D || flags.has(NodeFlag.IgnoreParentTransform)) {
+			scene.nodes[index].world = local;
+		} else {
+			scene.nodes[index].world = local.multiplyAffine(scene.nodes[parent].world);
+		}
+		scene.nodes[index].flags = flags.excl(NodeFlag.PosChanged);
+		synced = synced + 1;
+		scene.markItemDirty(index);
+		for (const child of scene.nodes[index].children) {
+			scene.stack[depth] = child;
+			depth = depth + 1;
+		}
+	}
+	return synced;
+}
+
+// h3d.scene.Object.calcAbsPos under `follow` (Object.hx:762-770): the target's world stands for the
+// parent's, or with `followPositionOnly` the parent's world with the target's translation added
+// to the node's own position.
+function followedWorld(scene: Scene3D, index: int32, local: Mat4): Mat4 {
+	const target: Mat4 = scene.nodes[scene.follows[followAt(scene, index)].target].world;
+	if (!scene.nodes[index].flags.has(NodeFlag.FollowPositionOnly)) {
+		return local.multiplyAffine(target);
+	}
+	const parent: int32 = scene.nodes[index].parent;
+	const base: Mat4 =
+		parent == NO_NODE_3D ? local : local.multiplyAffine(scene.nodes[parent].world);
+	const own: Vec3 = scene.nodes[index].local.position;
+	return { ...base, m41: own.x + target.m41, m42: own.y + target.m42, m43: own.z + target.m43 };
+}
+
+function followAt(scene: Scene3D, node: int32): int32 {
+	const count: int32 = scene.follows.length as int32;
+	for (let k = 0; k < count; k++) {
+		if (scene.follows[k].node == node) { return k; }
+	}
+	console.log(`void3d: node ${node} is marked as following but has no follow link`);
+	unreachable;
+}
+
+function syncFollower(scene: Scene3D, k: int32): int32 {
+	if (scene.follows[k].pass == scene.followPass) { return 0; }
+	if (scene.follows[k].visiting) {
+		console.log("void3d: syncWorld found followers whose targets follow each other");
+		unreachable;
+	}
+	const node: int32 = scene.follows[k].node;
+	if (!connectedRow(scene, node)) { return 0; }
+	scene.follows[k].visiting = true;
+	let synced: int32 = syncFollowersAbove(scene, scene.follows[k].target);
+	synced = synced + syncFollowersAbove(scene, scene.nodes[node].parent);
+	scene.follows[k].visiting = false;
+	scene.follows[k].pass = scene.followPass;
+	let skipped: boolean = false;
+	scene.nodes[node].flags = scene.nodes[node].flags.incl(NodeFlag.PosChanged);
+	return synced + descend(scene, node, skipped);
+}
+
+function syncFollowersAbove(scene: Scene3D, row: int32): int32 {
+	let synced: int32 = 0;
+	for (let at = row; at != NO_NODE_3D; at = scene.nodes[at].parent) {
+		if (scene.nodes[at].flags.has(NodeFlag.Follows)) {
+			synced = synced + syncFollower(scene, followAt(scene, at));
+		}
+	}
+	return synced;
+}
+
+// True when `row`'s world is computed from `node`'s: `node` is `row` or above it, or above a
+// target that `row` or one of its ancestors follows.
+function dependsOn(scene: Scene3D, row: int32, node: int32): boolean {
+	for (let at = row; at != NO_NODE_3D; at = scene.nodes[at].parent) {
+		if (at == node) { return true; }
+		if (scene.nodes[at].flags.has(NodeFlag.Follows) &&
+			dependsOn(scene, scene.follows[followAt(scene, at)].target, node)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// h3d.scene.Object.ignoreParentTransform (Object.hx:134, 285): the node's world is its local
+// transform.
+export function setIgnoreParentTransform(scene: Scene3D, id: NodeId3D, ignore: boolean): void {
+	const row: int32 = scene.liveRow(id, "setIgnoreParentTransform");
+	if (scene.nodes[row].flags.has(NodeFlag.IgnoreParentTransform) == ignore) { return; }
+	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
+	scene.nodes[row].flags = ignore ?
+		flags.incl(NodeFlag.IgnoreParentTransform).incl(NodeFlag.PosChanged) :
+		flags.excl(NodeFlag.IgnoreParentTransform).incl(NodeFlag.PosChanged);
+	scene.markMoved(row);
+}
+
+// h3d.scene.Object.follow (Object.hx:217, 724): `id` takes `target`'s world as its parent's from
+// the next sync; null ends it. A target that is `id`, under it, or follows something under it
+// would make the two wait on each other, and stops. Removing the target ends the follow.
+export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null): void {
+	scene.requireOpen("setFollow");
+	scene.requireOwn(id, "setFollow");
+	const row: int32 = scene.liveRow(id, "setFollow");
+	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
+	if (flags.has(NodeFlag.Follows)) { dropFollow(scene, followAt(scene, row)); }
+	if (target !== null) {
+		scene.requireOwn(target, "setFollow");
+		const followed: int32 = scene.liveRow(target, "setFollow");
+		if (dependsOn(scene, followed, row)) {
+			console.log("void3d: setFollow asked a node to follow itself or a node placed by it");
+			unreachable;
+		}
+		scene.follows.push({ node: row, target: followed, pass: 0, visiting: false });
+		scene.nodes[row].flags = scene.nodes[row].flags.incl(NodeFlag.Follows);
+	}
+	scene.nodes[row].flags = scene.nodes[row].flags.incl(NodeFlag.PosChanged);
+	scene.markMoved(row);
+}
+
+// h3d.scene.Object.followPositionOnly (Object.hx:222): only the target's translation is taken,
+// and the rotation and scale stay the parent's.
+export function setFollowPositionOnly(scene: Scene3D, id: NodeId3D, positionOnly: boolean): void {
+	const row: int32 = scene.liveRow(id, "setFollowPositionOnly");
+	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
+	scene.nodes[row].flags = positionOnly ?
+		flags.incl(NodeFlag.FollowPositionOnly) : flags.excl(NodeFlag.FollowPositionOnly);
+}
+
+function dropFollow(scene: Scene3D, k: int32): void {
+	const node: int32 = scene.follows[k].node;
+	scene.nodes[node].flags = scene.nodes[node].flags.excl(NodeFlag.Follows);
+	const last: int32 = (scene.follows.length as int32) - 1;
+	scene.follows[k] = scene.follows[last];
+	scene.follows.pop();
+}
+
+// Ends every follow `index` is part of, before its row is freed.
+function forgetFollows(scene: Scene3D, index: int32): void {
+	let k: int32 = 0;
+	while (k < (scene.follows.length as int32)) {
+		const link: FollowLink = scene.follows[k];
+		if (link.node != index && link.target != index) {
+			k = k + 1;
+			continue;
+		}
+		if (link.node != index) {
+			scene.nodes[link.node].flags = scene.nodes[link.node].flags.incl(NodeFlag.PosChanged);
+			scene.markMoved(link.node);
+		}
+		dropFollow(scene, k);
+	}
+}
+
+// h3d.scene.Object.getBounds (Object.hx:447) with no `relativeTo`: the world box of every mesh in
+// `id`'s subtree, a hidden child's subtree left out, as of the last sync.
+export function subtreeBounds(this scene: Scene3D, id: NodeId3D): Result<Bounds3D, SceneError> {
+	if (!scene.isLive(id)) { return Result.err(SceneError.StaleNode); }
+	if (!connectedRow(scene, id.index)) { return Result.err(SceneError.DetachedNode); }
+	let bounds: Bounds3D = Bounds3D.empty();
+	let depth: int32 = 0;
+	scene.stack[depth] = id.index;
+	depth = depth + 1;
+	while (depth > 0) {
+		depth = depth - 1;
+		const index: int32 = scene.stack[depth];
+		if (scene.nodes[index].kind == NodeKind.Mesh) {
+			const instance: MeshInstance = scene.meshes[scene.nodes[index].payload];
+			const skin = instance.skinGeometry;
+			if (skin !== null) {
+				addBounds(bounds, skin.bounds);
+			} else {
+				const local: Bounds3D = scene.context.meshData[instance.mesh.index].bounds;
+				addBounds(bounds, local.transformed(scene.nodes[index].world));
+			}
+		}
+		for (const child of scene.nodes[index].children) {
+			if (!scene.nodes[child].flags.has(NodeFlag.Visible)) { continue; }
+			scene.stack[depth] = child;
+			depth = depth + 1;
+		}
+	}
+	return Result.ok(bounds);
+}
+
+// h3d.scene.Object.globalToLocal (Object.hx:424): a world point in `id`'s own space, as of the
+// last sync.
+export function globalToLocal(
+	this scene: Scene3D, id: NodeId3D, point: Vec3,
+): Result<Vec3, SceneError> {
+	const world: Mat4 = try scene.worldOf(id);
+	return Result.ok(point * world.inverseAffine());
 }
 
 // The walk h3d's `emitRec` does every frame, done here only when the structure changed. Writes
