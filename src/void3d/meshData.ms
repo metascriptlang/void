@@ -13,7 +13,14 @@
 // arrays**. Reach one through its table by index (`context.meshData[i].bounds`) or take it by
 // `ref`; never `const data: MeshData = table[i]` (CODE-STYLE §5, the copy trap).
 
-import { Vec3, vec3 } from "../math/math3d";
+import {
+	Mat4,
+	Vec3,
+	vec3,
+	transformDirection,
+	normalMatrix,
+	determinant3x3,
+} from "../math/math3d";
 import { sinf, cosf } from "../math/mat4";
 import { Bounds3D, addPoint } from "./bounds";
 import { Ray } from "./ray";
@@ -86,6 +93,7 @@ export enum MeshError {
 	ScaleParameters,
 	UvBAdded,
 	UvBCount,
+	TransformParameters,
 }
 
 export function empty(this typeof MeshData): MeshData {
@@ -370,11 +378,24 @@ export function addTexturedQuad(
 	normal: Vec3,
 	color: Rgba,
 ): Result<int32, MeshError> {
+	return addSpannedQuad(data, a, b, c, d, normal, color, { u: 1.0, v: 1.0 });
+}
+
+function addSpannedQuad(
+	ref data: MeshData,
+	a: Vec3,
+	b: Vec3,
+	c: Vec3,
+	d: Vec3,
+	normal: Vec3,
+	color: Rgba,
+	span: Uv,
+): Result<int32, MeshError> {
 	if (!data.hasUvs) { return Result.err(MeshError.UvMismatch); }
 	if (!data.hasRoomFor(4)) { return Result.err(MeshError.TooManyVertices); }
-	const first: int32 = try addTexturedVertex(data, a, normal, { u: 0.0, v: 1.0 }, color);
-	const second: int32 = try addTexturedVertex(data, b, normal, { u: 1.0, v: 1.0 }, color);
-	const third: int32 = try addTexturedVertex(data, c, normal, { u: 1.0, v: 0.0 }, color);
+	const first: int32 = try addTexturedVertex(data, a, normal, { u: 0.0, v: span.v }, color);
+	const second: int32 = try addTexturedVertex(data, b, normal, span, color);
+	const third: int32 = try addTexturedVertex(data, c, normal, { u: span.u, v: 0.0 }, color);
 	const fourth: int32 = try addTexturedVertex(data, d, normal, { u: 0.0, v: 0.0 }, color);
 	const _lower: int32 = try addTriangle(data, first, second, third);
 	const _upper: int32 = try addTriangle(data, first, third, fourth);
@@ -683,6 +704,79 @@ export function scaleUvs(ref data: MeshData, su: float32, sv: float32): Result<v
 	return Result.ok(null);
 }
 
+// h3d.prim.Quads.transform over every vertex: positions as points, normals through the normal
+// matrix, tangents as directions. A mirroring matrix keeps front faces outward by reversing each
+// triangle and the bitangent sign.
+export function transform(ref data: MeshData, matrix: Mat4): Result<void, MeshError> {
+	const width: int32 = data.stride();
+	if (!data.validVertexStorage()) { return Result.err(MeshError.VertexStorage); }
+	if (!data.validIndexStorage()) { return Result.err(MeshError.IndexStorage); }
+	const determinant: float32 = matrix.determinant3x3();
+	if (!Number.isFinite(determinant) || determinant == 0.0 || matrix.m14 != 0.0
+		|| matrix.m24 != 0.0 || matrix.m34 != 0.0 || matrix.m44 != 1.0
+		|| !Number.isFinite(matrix.m41) || !Number.isFinite(matrix.m42)
+		|| !Number.isFinite(matrix.m43)) {
+		return Result.err(MeshError.TransformParameters);
+	}
+	const normals: Mat4 = matrix.normalMatrix();
+	const mirrored: boolean = determinant < 0.0;
+	let vertices: Vec<float32> = [...data.vertices];
+	for (let at = 0; at < vertices.length; at += width) {
+		const point: Vec3 = vec3(vertices[at], vertices[at + 1], vertices[at + 2]) * matrix;
+		if (!Number.isFinite(point.x) || !Number.isFinite(point.y)
+			|| !Number.isFinite(point.z)) {
+			return Result.err(MeshError.PositionRange);
+		}
+		const normal: Vec3 = vec3(vertices[at + 3], vertices[at + 4], vertices[at + 5])
+			.transformDirection(normals).normalized();
+		vertices[at] = point.x;
+		vertices[at + 1] = point.y;
+		vertices[at + 2] = point.z;
+		vertices[at + 3] = normal.x;
+		vertices[at + 4] = normal.y;
+		vertices[at + 5] = normal.z;
+		if (data.hasTangents) {
+			const tangent: Vec3 = vec3(vertices[at + 12], vertices[at + 13], vertices[at + 14])
+				.transformDirection(matrix).normalized();
+			vertices[at + 12] = tangent.x;
+			vertices[at + 13] = tangent.y;
+			vertices[at + 14] = tangent.z;
+			if (mirrored) { vertices[at + 15] = -vertices[at + 15]; }
+		}
+	}
+	data.vertices = move vertices;
+	if (mirrored) { reverseWinding(data); }
+	recomputeBounds(data);
+	return Result.ok(null);
+}
+
+function reverseWinding(ref data: MeshData): void {
+	if (data.isIndexed()) {
+		for (let corner = 0; corner + 2 < data.indexCount(); corner += 3) {
+			if (data.wideIndices !== null) {
+				const second: uint32 = data.wideIndices[corner + 1];
+				data.wideIndices[corner + 1] = data.wideIndices[corner + 2];
+				data.wideIndices[corner + 2] = second;
+			} else {
+				const second: uint16 = data.indices[corner + 1];
+				data.indices[corner + 1] = data.indices[corner + 2];
+				data.indices[corner + 2] = second;
+			}
+		}
+		return;
+	}
+	const width: int32 = data.stride();
+	for (let triangle = 0; triangle < data.triangleCount(); triangle++) {
+		const second: int32 = (triangle * 3 + 1) * width;
+		const third: int32 = second + width;
+		for (let k = 0; k < width; k++) {
+			const value: float32 = data.vertices[second + k];
+			data.vertices[second + k] = data.vertices[third + k];
+			data.vertices[third + k] = value;
+		}
+	}
+}
+
 // Recomputes the bounds from the vertices, h3d.prim.Polygon.getBounds. The builders keep the
 // bounds current, so this is for a caller that edited `vertices` itself — a vertex-baked
 // animation frame (M9) swapping positions under a mesh that keeps its indices.
@@ -907,25 +1001,30 @@ export function addSphere(
 	color: Rgba,
 	sectors: int32,
 	stacks: int32,
+	portion: float32 = 1.0,
 ): Result<int32, MeshError> {
 	const _appendable = try data.checkIndexedAppend();
-	if (radius <= 0.0 || !Number.isFinite(radius) || sectors < 3 || stacks < 2) {
+	if (radius <= 0.0 || !Number.isFinite(radius) || sectors < 3 || stacks < 2
+		|| !(portion > 0.0 && portion <= 1.0)) {
 		return Result.err(MeshError.SphereParameters);
 	}
+	const closed: boolean = portion == 1.0;
 	const vertices: int64 = ((sectors as int64) + 1) * ((stacks as int64) + 1);
 	if (vertices > (MAX_MESH_VERTICES as int64) || !data.hasRoomFor(vertices as int32)) {
 		return Result.err(MeshError.TooManyVertices);
 	}
-	const corners: int64 = (sectors as int64) * ((stacks as int64) - 1) * 6;
+	const corners: int64 = closed ? (sectors as int64) * ((stacks as int64) - 1) * 6
+		: (sectors as int64) * ((stacks as int64) * 2 - 1) * 3;
 	if (corners > (0x7fffffff as int64) - (data.indexCount() as int64)) {
 		return Result.err(MeshError.DrawRange);
 	}
 	const first: int32 = data.vertexCount();
 	const pi: float32 = 3.141592653589793;
 	for (let y = 0; y <= stacks; y++) {
-		const latitude: float32 = pi * (y as float32) / (stacks as float32);
-		const radial: float32 = y == 0 || y == stacks ? 0.0 : sinf(latitude);
-		const vertical: float32 = y == 0 ? 1.0 : (y == stacks ? -1.0 : cosf(latitude));
+		const latitude: float32 = pi * portion * (y as float32) / (stacks as float32);
+		const bottomPole: boolean = closed && y == stacks;
+		const radial: float32 = y == 0 || bottomPole ? 0.0 : sinf(latitude);
+		const vertical: float32 = y == 0 ? 1.0 : (bottomPole ? -1.0 : cosf(latitude));
 		for (let x = 0; x <= sectors; x++) {
 			const longitude: float32 = x == sectors ? 0.0
 				: 2.0 * pi * (x as float32) / (sectors as float32);
@@ -944,7 +1043,9 @@ export function addSphere(
 			const v3: int32 = v2 + sectors + 1;
 			const v4: int32 = v3 + 1;
 			if (y != 0) { const _top = try addTriangle(data, v1, v4, v2); }
-			if (y != stacks - 1) { const _bottom = try addTriangle(data, v2, v4, v3); }
+			if (y != stacks - 1 || !closed) {
+				const _bottom = try addTriangle(data, v2, v4, v3);
+			}
 		}
 	}
 	return Result.ok(first);
@@ -994,17 +1095,24 @@ export function addCylinderSides(
 	return Result.ok(first);
 }
 
+const FULL_TURN: float32 = 6.283185307179586;
+
 export function addDisc(
 	ref data: MeshData,
 	radius: float32,
 	color: Rgba,
 	segments: int32,
+	thetaStart: float32 = 0.0,
+	thetaLength: float32 = FULL_TURN,
 ): Result<int32, MeshError> {
 	const _appendable = try data.checkIndexedAppend();
-	if (radius <= 0.0 || !Number.isFinite(radius) || segments < 3) {
+	if (radius <= 0.0 || !Number.isFinite(radius) || segments < 3
+		|| !Number.isFinite(thetaStart) || !(thetaLength > 0.0 && thetaLength <= FULL_TURN)) {
 		return Result.err(MeshError.DiscParameters);
 	}
-	const vertices: int64 = (segments as int64) + 1;
+	const closed: boolean = thetaLength == FULL_TURN;
+	const rim: int32 = closed ? segments : segments + 1;
+	const vertices: int64 = (rim as int64) + 1;
 	if (vertices > (MAX_MESH_VERTICES as int64) || !data.hasRoomFor(vertices as int32)) {
 		return Result.err(MeshError.TooManyVertices);
 	}
@@ -1012,22 +1120,31 @@ export function addDisc(
 		return Result.err(MeshError.DrawRange);
 	}
 	const first: int32 = data.vertexCount();
-	const turn: float32 = 6.283185307179586;
 	const normal: Vec3 = vec3(0.0, 1.0, 0.0);
-	for (let i = 0; i <= segments; i++) {
-		const angle: float32 = turn * (i as float32) / (segments as float32);
-		const radial: float32 = i == segments ? 0.0 : radius;
-		const point: Vec3 = vec3(radial * cosf(angle), 0.0, radial * sinf(angle));
+	for (let i = 0; i <= rim; i++) {
+		const angle: float32 = thetaStart + thetaLength * (i as float32) / (segments as float32);
+		const point: Vec3 = i == rim ? vec3(0.0, 0.0, 0.0)
+			: vec3(radius * cosf(angle), 0.0, radius * sinf(angle));
 		const added = data.hasUvs ? addTexturedVertex(data, point, normal,
 			{ u: (point.x / radius + 1.0) * 0.5, v: (point.z / radius + 1.0) * 0.5 }, color)
 			: addVertex(data, point, normal, color);
 		if (!added.ok) { return Result.err(added.error); }
 	}
 	for (let i = 0; i < segments; i++) {
-		const _triangle = try addTriangle(data, first + i, first + segments,
-			first + (i + 1) % segments);
+		const _triangle = try addTriangle(data, first + i, first + rim,
+			first + (i + 1) % rim);
 	}
 	return Result.ok(first);
+}
+
+export function addCapsuleX(
+	ref data: MeshData,
+	radius: float32,
+	length: float32,
+	color: Rgba,
+	segments: int32,
+): Result<int32, MeshError> {
+	return addCapsule(data, radius, length, color, segments, CapsuleAxis.X);
 }
 
 export function addCapsuleY(
@@ -1036,6 +1153,41 @@ export function addCapsuleY(
 	length: float32,
 	color: Rgba,
 	segments: int32,
+): Result<int32, MeshError> {
+	return addCapsule(data, radius, length, color, segments, CapsuleAxis.Y);
+}
+
+export function addCapsuleZ(
+	ref data: MeshData,
+	radius: float32,
+	length: float32,
+	color: Rgba,
+	segments: int32,
+): Result<int32, MeshError> {
+	return addCapsule(data, radius, length, color, segments, CapsuleAxis.Z);
+}
+
+enum CapsuleAxis {
+	X,
+	Y,
+	Z,
+}
+
+function fromVertical(this axis: CapsuleAxis, v: Vec3): Vec3 {
+	return match (axis) {
+		CapsuleAxis.X => vec3(-v.y, v.x, v.z),
+		CapsuleAxis.Y => v,
+		CapsuleAxis.Z => vec3(-v.z, v.x, -v.y),
+	};
+}
+
+function addCapsule(
+	ref data: MeshData,
+	radius: float32,
+	length: float32,
+	color: Rgba,
+	segments: int32,
+	axis: CapsuleAxis,
 ): Result<int32, MeshError> {
 	if (data.hasSkin) { return Result.err(MeshError.SkinAdded); }
 	if (data.hasUvs) { return Result.err(MeshError.UvMismatch); }
@@ -1081,7 +1233,8 @@ export function addCapsuleY(
 					: sinf(longitude);
 				const normal: Vec3 = vec3(vertical, -radial * c, radial * s);
 				const _vertex = try addVertex(data,
-					normal.scaled(radius) + vec3(0.0, offset, 0.0), normal, color);
+					axis.fromVertical(normal.scaled(radius) + vec3(0.0, offset, 0.0)),
+					axis.fromVertical(normal), color);
 			}
 		}
 		for (let y = 0; y < segments; y++) {
@@ -1100,10 +1253,13 @@ export function addCapsuleY(
 		const angle: float32 = y == segments * 2 ? 0.0
 			: pi * (y as float32) / (segments as float32);
 		const normal: Vec3 = vec3(cosf(angle), 0.0, sinf(angle));
+		const turned: Vec3 = axis.fromVertical(normal);
 		const _a = try addVertex(data,
-			vec3(normal.x * radius, halfLength, normal.z * radius), normal, color);
+			axis.fromVertical(vec3(normal.x * radius, halfLength, normal.z * radius)),
+			turned, color);
 		const _b = try addVertex(data,
-			vec3(normal.x * radius, -halfLength, normal.z * radius), normal, color);
+			axis.fromVertical(vec3(normal.x * radius, -halfLength, normal.z * radius)),
+			turned, color);
 	}
 	for (let y = 0; y < segments * 2; y++) {
 		const v0: int32 = base + y * 2;
@@ -1259,6 +1415,39 @@ export function addTexturedCube(
 	centered: boolean,
 	color: Rgba,
 ): Result<int32, MeshError> {
+	return addCube(data, size, centered, color, null);
+}
+
+// h3d.prim.Cube with `addUniformUVs`: each face spans `scale` uv units per world unit.
+export function addUniformTexturedCube(
+	ref data: MeshData,
+	size: Vec3,
+	centered: boolean,
+	color: Rgba,
+	scale: float32 = 1.0,
+): Result<int32, MeshError> {
+	if (!(scale > 0.0) || !Number.isFinite(scale)) {
+		return Result.err(MeshError.UvScaleParameters);
+	}
+	const span: Vec3 = size.scaled(scale);
+	if (!Number.isFinite(span.x) || !Number.isFinite(span.y) || !Number.isFinite(span.z)) {
+		return Result.err(MeshError.UvRange);
+	}
+	return addCube(data, size, centered, color, scale);
+}
+
+function faceSpan(uvScale: float32 | null, width: float32, height: float32): Uv {
+	if (uvScale === null) { return { u: 1.0, v: 1.0 }; }
+	return { u: width * uvScale, v: height * uvScale };
+}
+
+function addCube(
+	ref data: MeshData,
+	size: Vec3,
+	centered: boolean,
+	color: Rgba,
+	uvScale: float32 | null,
+): Result<int32, MeshError> {
 	if (!data.hasUvs) { return Result.err(MeshError.UvMismatch); }
 	if (!data.hasRoomFor(CUBE_VERTICES)) { return Result.err(MeshError.TooManyVertices); }
 	const low: Vec3 = centered ? size.scaled(-0.5) : vec3(0.0, 0.0, 0.0);
@@ -1271,29 +1460,32 @@ export function addTexturedCube(
 	const rightBottomFront: Vec3 = vec3(high.x, low.y, high.z);
 	const leftTopFront: Vec3 = vec3(low.x, high.y, high.z);
 	const rightTopFront: Vec3 = vec3(high.x, high.y, high.z);
-	const first: int32 = try addTexturedQuad(
+	const facingZ: Uv = faceSpan(uvScale, size.x, size.y);
+	const facingX: Uv = faceSpan(uvScale, size.z, size.y);
+	const facingY: Uv = faceSpan(uvScale, size.x, size.z);
+	const first: int32 = try addSpannedQuad(
 		data, leftBottomFront, rightBottomFront, rightTopFront, leftTopFront,
-		vec3(0.0, 0.0, 1.0), color,
+		vec3(0.0, 0.0, 1.0), color, facingZ,
 	);
-	const _right: int32 = try addTexturedQuad(
+	const _right: int32 = try addSpannedQuad(
 		data, rightBottomFront, rightBottomBack, rightTopBack, rightTopFront,
-		vec3(1.0, 0.0, 0.0), color,
+		vec3(1.0, 0.0, 0.0), color, facingX,
 	);
-	const _back: int32 = try addTexturedQuad(
+	const _back: int32 = try addSpannedQuad(
 		data, rightBottomBack, leftBottomBack, leftTopBack, rightTopBack,
-		vec3(0.0, 0.0, -1.0), color,
+		vec3(0.0, 0.0, -1.0), color, facingZ,
 	);
-	const _left: int32 = try addTexturedQuad(
+	const _left: int32 = try addSpannedQuad(
 		data, leftBottomBack, leftBottomFront, leftTopFront, leftTopBack,
-		vec3(-1.0, 0.0, 0.0), color,
+		vec3(-1.0, 0.0, 0.0), color, facingX,
 	);
-	const _top: int32 = try addTexturedQuad(
+	const _top: int32 = try addSpannedQuad(
 		data, leftTopFront, rightTopFront, rightTopBack, leftTopBack,
-		vec3(0.0, 1.0, 0.0), color,
+		vec3(0.0, 1.0, 0.0), color, facingY,
 	);
-	const _bottom: int32 = try addTexturedQuad(
+	const _bottom: int32 = try addSpannedQuad(
 		data, leftBottomBack, rightBottomBack, rightBottomFront, leftBottomFront,
-		vec3(0.0, -1.0, 0.0), color,
+		vec3(0.0, -1.0, 0.0), color, facingY,
 	);
 	return Result.ok(first);
 }
