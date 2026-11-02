@@ -1,13 +1,24 @@
 import { kbBeginCluster, kbEndCluster } from "./cluster";
 import { KB_GLYPH_SENTINEL, kbPopGlyphList, kbPushGlyphList } from "./glyph";
-import { kbBeginGsub, kbGposFeatures, kbGposMetrics, kbGsubFeatures, kbPostGposFixup } from "./ops";
+import {
+	kbBeginGsub,
+	kbGposFeatures,
+	kbGposMetrics,
+	kbGsubFeatures,
+	kbPostGposFixup,
+} from "./ops";
 import {
 	kbFlagJoiningLetters,
 	kbNormalize,
 	kbNormalizeHangul,
 	kbPreNormalizeDottedCircles,
 } from "./normalize";
-import { KbScratch, kbBucketGlyph, kbFreeGlyphBucket, kbUnbucketGlyph } from "./scratch";
+import {
+	KbScratch,
+	kbBucketGlyph,
+	kbFreeGlyphBucket,
+	kbUnbucketGlyph,
+} from "./scratch";
 import {
 	KB_OP_KIND_BEGIN_CLUSTER,
 	KB_OP_KIND_BEGIN_GSUB,
@@ -23,14 +34,8 @@ import {
 	KB_OP_KIND_NORMALIZE_HANGUL,
 	KB_OP_KIND_POST_GPOS_FIXUP,
 	KB_OP_KIND_PRE_NORMALIZE_DOTTED_CIRCLES,
-	KB_SHAPER_DEFAULT,
 	KB_UNICODE_FLAG_PART_OF_WORD,
 } from "./shapeTables";
-
-// A shaper other than DEFAULT shapes through clusters (kbts_ShapeDirect's complex path).
-export function kbShaperIsComplex(shaper: uint32): boolean {
-	return shaper != KB_SHAPER_DEFAULT;
-}
 
 function step(observe: ((s: KbScratch) => void) | null, s: KbScratch): void {
 	if (observe != null) {
@@ -49,8 +54,11 @@ function readOp(s: KbScratch, end: uint8): boolean {
 			let kind = ops[s.ip as int32];
 			s.ip += 1;
 
-			if (kind == KB_OP_KIND_GSUB_FEATURES_WITH_USER || kind == KB_OP_KIND_GSUB_FEATURES ||
-				kind == KB_OP_KIND_GPOS_FEATURES) {
+			if (
+				kind == KB_OP_KIND_GSUB_FEATURES_WITH_USER ||
+				kind == KB_OP_KIND_GSUB_FEATURES ||
+				kind == KB_OP_KIND_GPOS_FEATURES
+			) {
 				s.featureStagesRead += 1;
 
 				if (kind == KB_OP_KIND_GSUB_FEATURES_WITH_USER) {
@@ -72,30 +80,41 @@ function executeOp(s: KbScratch, m: Span<uint8>): void {
 		return;
 	}
 
-	const kind = s.opKind;
-	if (kind == KB_OP_KIND_PRE_NORMALIZE_DOTTED_CIRCLES) {
-		kbPreNormalizeDottedCircles(s, config);
-	} else if (kind == KB_OP_KIND_NORMALIZE) {
-		kbNormalize(s, config);
-	} else if (kind == KB_OP_KIND_NORMALIZE_HANGUL) {
-		kbNormalizeHangul(s, config);
-	} else if (kind == KB_OP_KIND_BEGIN_GSUB) {
-		kbBeginGsub(s);
-	} else if (kind == KB_OP_KIND_GSUB_FEATURES) {
-		kbGsubFeatures(s, m, config);
-	} else if (kind == KB_OP_KIND_FLAG_JOINING_LETTERS) {
-		kbFlagJoiningLetters(s);
-	} else if (kind == KB_OP_KIND_GPOS_METRICS) {
-		kbGposMetrics(s, m, config);
-	} else if (kind == KB_OP_KIND_GPOS_FEATURES) {
-		kbGposFeatures(s, m, config);
-	} else if (kind == KB_OP_KIND_POST_GPOS_FIXUP) {
-		kbPostGposFixup(s, config);
-	}
+	match (s.opKind) {
+		KB_OP_KIND_PRE_NORMALIZE_DOTTED_CIRCLES => {
+			kbPreNormalizeDottedCircles(s, config);
+		},
+		KB_OP_KIND_NORMALIZE => {
+			kbNormalize(s, config);
+		},
+		KB_OP_KIND_NORMALIZE_HANGUL => {
+			kbNormalizeHangul(s, config);
+		},
+		KB_OP_KIND_BEGIN_GSUB => {
+			kbBeginGsub(s);
+		},
+		KB_OP_KIND_GSUB_FEATURES => {
+			kbGsubFeatures(s, m, config);
+		},
+		KB_OP_KIND_FLAG_JOINING_LETTERS => {
+			kbFlagJoiningLetters(s);
+		},
+		KB_OP_KIND_GPOS_METRICS => {
+			kbGposMetrics(s, m, config);
+		},
+		KB_OP_KIND_GPOS_FEATURES => {
+			kbGposFeatures(s, m, config);
+		},
+		KB_OP_KIND_POST_GPOS_FIXUP => {
+			kbPostGposFixup(s, config);
+		},
+		_ => {
+		},
+	};
 }
 
-// kbts__ShapeDirect. The blob view is a parameter because the engine rewrites the scratch while it is
-// read, and the language refuses a view taken from the config inside the same function.
+// kbts__ShapeDirect. The blob view is a parameter because the engine rewrites the scratch while it
+// is read, and the language refuses a view taken from the config inside the same function.
 function shapeDirect(
 	s: KbScratch,
 	m: Span<uint8>,
@@ -105,12 +124,12 @@ function shapeDirect(
 ): void {
 	const config = s.config;
 	const storage = s.storage;
-	const g = storage.glyphs;
+	const glyphs = storage.glyphs;
 
 	s.variationVectorNormalized = variationVectorNormalized ?? [];
 	s.hasVariationVector = variationVectorNormalized != null;
 
-	if (config == null || g[KB_GLYPH_SENTINEL].next == KB_GLYPH_SENTINEL) {
+	if (config == null || glyphs[KB_GLYPH_SENTINEL].next == KB_GLYPH_SENTINEL) {
 		return;
 	}
 
@@ -121,7 +140,8 @@ function shapeDirect(
 	s.nextGlyphUid = 0;
 	s.sequentialLookupIndexIndex = 0;
 
-	for (let lookupIndex = 0; lookupIndex < s.sequentialLookupCount; lookupIndex++) {
+	for (let lookupIndex = 0; lookupIndex <
+	s.sequentialLookupCount; lookupIndex++) {
 		kbFreeGlyphBucket(s, lookupIndex);
 	}
 
@@ -134,10 +154,11 @@ function shapeDirect(
 		const beginClusterSequentialLookupIndexIndex = s.sequentialLookupIndexIndex;
 		const beginClusterIp = s.ip;
 		const beginClusterFeatureStagesRead = s.featureStagesRead;
-		let topLevelGlyph = g[KB_GLYPH_SENTINEL].next;
+		let topLevelGlyph = glyphs[KB_GLYPH_SENTINEL].next;
 
-		for (let lookupIndex = beginClusterSequentialLookupIndexIndex as int32; lookupIndex < s.sequentialLookupCount;
-			lookupIndex++) {
+		for (let lookupIndex =
+			beginClusterSequentialLookupIndexIndex as int32; lookupIndex <
+		s.sequentialLookupCount; lookupIndex++) {
 			kbFreeGlyphBucket(s, lookupIndex);
 		}
 
@@ -148,19 +169,38 @@ function shapeDirect(
 			s.featureStagesRead = beginClusterFeatureStagesRead;
 			s.sequentialLookupIndexIndex = beginClusterSequentialLookupIndexIndex;
 
-			const oneBeforeFirstClusterGlyph = g[topLevelGlyph].prev;
-			const onePastLastClusterGlyph = kbBeginCluster(s, m, config, topLevelGlyph);
+			const oneBeforeFirstClusterGlyph = glyphs[topLevelGlyph].prev;
+			const onePastLastClusterGlyph = kbBeginCluster(
+				s,
+				m,
+				config,
+				topLevelGlyph,
+			);
 			step(observe, s);
 
-			const wordBreak = (g[g[onePastLastClusterGlyph].prev].unicodeFlags & KB_UNICODE_FLAG_PART_OF_WORD) == 0;
-			s.cluster = kbPushGlyphList(storage, g[oneBeforeFirstClusterGlyph].next, g[onePastLastClusterGlyph].prev);
+			const lastClusterGlyph = glyphs[onePastLastClusterGlyph].prev;
+			const wordBreak =
+				(glyphs[lastClusterGlyph].unicodeFlags &
+					KB_UNICODE_FLAG_PART_OF_WORD) ==
+				0;
+			s.cluster = kbPushGlyphList(
+				storage,
+				glyphs[oneBeforeFirstClusterGlyph].next,
+				lastClusterGlyph,
+			);
 
-			let glyph = g[KB_GLYPH_SENTINEL].next;
+			let glyph = glyphs[KB_GLYPH_SENTINEL].next;
 			while (glyph != KB_GLYPH_SENTINEL) {
-				if (!kbBucketGlyph(s, glyph, beginClusterSequentialLookupIndexIndex as int32)) {
+				if (
+					!kbBucketGlyph(
+						s,
+						glyph,
+						beginClusterSequentialLookupIndexIndex as int32,
+					)
+				) {
 					kbUnbucketGlyph(s, glyph);
 				}
-				glyph = g[glyph].next;
+				glyph = glyphs[glyph].next;
 			}
 
 			while (readOp(s, KB_OP_KIND_END_CLUSTER)) {
@@ -176,8 +216,8 @@ function shapeDirect(
 				step(observe, s);
 			}
 
-			g[g[KB_GLYPH_SENTINEL].next].prev = s.cluster.oneBeforeFirst;
-			g[g[KB_GLYPH_SENTINEL].prev].next = s.cluster.onePastLast;
+			glyphs[glyphs[KB_GLYPH_SENTINEL].next].prev = s.cluster.oneBeforeFirst;
+			glyphs[glyphs[KB_GLYPH_SENTINEL].prev].next = s.cluster.onePastLast;
 			topLevelGlyph = s.cluster.onePastLast;
 
 			kbPopGlyphList(storage, s.cluster);
@@ -201,7 +241,8 @@ export function kbShapeDirect(
 	shapeDirect(s, m, runDirection, variationVectorNormalized, null);
 }
 
-// The same run, calling observe after every op and cluster step, so a test sees each intermediate state.
+// The same run, calling observe after every op and cluster step, so a test sees each intermediate
+// state.
 export function kbShapeDirectObserved(
 	s: KbScratch,
 	m: Span<uint8>,

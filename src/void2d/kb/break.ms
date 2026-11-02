@@ -92,11 +92,10 @@ import {
 	KB_UNICODE_FLAG_OPEN_BRACKET,
 } from "./shapeTables";
 
-export const KB_JAPANESE_LINE_BREAK_STYLE_STRICT: uint8 = 0;
+const KB_JAPANESE_LINE_BREAK_STYLE_STRICT: uint8 = 0;
 export const KB_JAPANESE_LINE_BREAK_STYLE_NORMAL: uint8 = 1;
-export const KB_JAPANESE_LINE_BREAK_STYLE_LOOSE: uint8 = 2;
 
-export const KB_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK: uint32 = 1;
+const KB_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK: uint32 = 1;
 
 const BREAK_STATE_FLAG_STARTED: uint32 = 1;
 const BREAK_STATE_FLAG_END: uint32 = 2;
@@ -232,7 +231,13 @@ function graphemeFlags(position: uint32): uint32 {
 }
 
 function emptyBreak(): KbBreak {
-	return { position: 0, flags: 0, direction: 0, paragraphDirection: 0, script: 0 };
+	return {
+		position: 0,
+		flags: 0,
+		direction: 0,
+		paragraphDirection: 0,
+		script: 0,
+	};
 }
 
 function doBreak(
@@ -244,7 +249,9 @@ function doBreak(
 	script: uint32,
 ): void {
 	const breakPosition: uint32 = state.currentPosition + (position as uint32);
-	if (flags == 0 || breakPosition > state.currentPosition) { return; }
+	if (flags == 0 || breakPosition > state.currentPosition) {
+		return;
+	}
 	let found: KbBreak = {
 		position: int32Of(breakPosition),
 		flags: flags,
@@ -269,7 +276,10 @@ function doBreak(
 		state.lastScriptBreakPosition = breakPosition;
 		state.lastScriptBreakScript = script as uint8;
 	}
-	if ((flags & KB_BREAK_FLAG_DIRECTION) != 0 && state.lastDirectionBreakDirection != 0) {
+	if (
+		(flags & KB_BREAK_FLAG_DIRECTION) != 0 &&
+		state.lastDirectionBreakDirection != 0
+	) {
 		const lastPosition = state.lastDirectionBreakPosition;
 		const lastDirection = state.lastDirectionBreakDirection;
 		let index = state.bracketCount as int32;
@@ -314,30 +324,53 @@ function doBreak(
 		}
 	}
 	if (state.breakCount >= BREAK_CAPACITY) {
-		throw new Error("kb break buffer is full: the caller must drain kbBreakNext after each codepoint");
+		throw new Error(
+			"kb break buffer is full: the caller must drain kbBreakNext after each codepoint",
+		);
 	}
 	state.breaks[state.breakCount as int32] = found;
-	if (!matched) { state.breakCount += 1; }
+	if (!matched) {
+		state.breakCount += 1;
+	}
 }
 
-function doLineBreak(this ref state: KbBreakState, position: int32, effective: uint64): void {
-	if ((effective & LINE_BREAK_MASK) == 0) { return; }
+function lineBreakFlags(effective: uint64): uint32 {
 	let flags: uint32 = 0;
-	if ((effective & LINE_BREAK_ALLOWED_MASK) != 0) { flags |= KB_BREAK_FLAG_LINE_SOFT; }
-	if ((effective & LINE_BREAK_REQUIRED_MASK) != 0) { flags |= KB_BREAK_FLAG_LINE_HARD; }
-	state.doBreak(position, flags, 0, 0, 0);
+	if ((effective & LINE_BREAK_ALLOWED_MASK) != 0) {
+		flags |= KB_BREAK_FLAG_LINE_SOFT;
+	}
+	if ((effective & LINE_BREAK_REQUIRED_MASK) != 0) {
+		flags |= KB_BREAK_FLAG_LINE_HARD;
+	}
+	return flags;
+}
+
+function doLineBreak(
+	this ref state: KbBreakState,
+	position: int32,
+	effective: uint64,
+): void {
+	if ((effective & LINE_BREAK_MASK) == 0) {
+		return;
+	}
+	state.doBreak(position, lineBreakFlags(effective), 0, 0, 0);
 }
 
 function startParagraph(this ref state: KbBreakState): void {
 	const direction = state.userParagraphDirection;
 	let startOfTextClass: uint8 = BIDI_NI;
 	let flags: uint32 = 0;
-	if (direction == KB_DIRECTION_LTR) {
-		startOfTextClass = BIDI_L;
-	} else if (direction == KB_DIRECTION_RTL) {
-		flags = BREAK_STATE_FLAG_SAW_R_AFTER_L;
-		startOfTextClass = BIDI_R;
-	}
+	match (direction) {
+		KB_DIRECTION_LTR => {
+			startOfTextClass = BIDI_L;
+		},
+		KB_DIRECTION_RTL => {
+			flags = BREAK_STATE_FLAG_SAW_R_AFTER_L;
+			startOfTextClass = BIDI_R;
+		},
+		_ => {
+		},
+	};
 	state.paragraphDirection = (direction & 0xFF) as uint32;
 	state.bidirectionalClass1 = startOfTextClass;
 	state.flags = flags;
@@ -367,15 +400,30 @@ function flushDirection(
 		BIDI_NI => {
 			breakFlags = KB_BREAK_FLAG_DIRECTION;
 		},
-		_ => {},
-	}
-	if ((breakFlags & KB_BREAK_FLAG_DIRECTION) != 0 && direction != (lastDirection as uint32)) {
+		_ => {
+		},
+	};
+	if (
+		(breakFlags & KB_BREAK_FLAG_DIRECTION) != 0 &&
+		direction != (lastDirection as uint32)
+	) {
 		lastDirection = direction as uint8;
 		state.doBreak(positionOffset, KB_BREAK_FLAG_DIRECTION, direction, 0, 0);
 	}
-	if ((breakFlags & KB_BREAK_FLAG_PARAGRAPH_DIRECTION) != 0 && state.paragraphDirection == 0) {
-		const startOfParagraphOffset = int16Of(state.paragraphStartPosition - state.currentPosition);
-		state.doBreak(startOfParagraphOffset, KB_BREAK_FLAG_PARAGRAPH_DIRECTION, 0, direction, 0);
+	if (
+		(breakFlags & KB_BREAK_FLAG_PARAGRAPH_DIRECTION) != 0 &&
+		state.paragraphDirection == 0
+	) {
+		const startOfParagraphOffset = int16Of(
+			state.paragraphStartPosition - state.currentPosition,
+		);
+		state.doBreak(
+			startOfParagraphOffset,
+			KB_BREAK_FLAG_PARAGRAPH_DIRECTION,
+			0,
+			direction,
+			0,
+		);
 		state.paragraphDirection = (direction & 0xFF) as uint32;
 	}
 }
@@ -398,49 +446,69 @@ function lineBreakStage(
 	if (pending.endOfText) {
 		lineBreakClass = KB_LINE_BREAK_CLASS_ONEA;
 	} else if (lineBreakClass > KB_LINE_BREAK_CLASS_COUNT) {
-		if (lineBreakClass == KB_LINE_BREAK_CLASS_CM || lineBreakClass == KB_LINE_BREAK_CLASS_ZWJ) {
-			if (lineBreakClass == KB_LINE_BREAK_CLASS_ZWJ) {
-				lineUnbreaksAsync |= kbLineRequired(3, 0);
-			}
-			match (lastLineBreakClass) {
-				KB_LINE_BREAK_CLASS_SOT | KB_LINE_BREAK_CLASS_BK | KB_LINE_BREAK_CLASS_CR |
-					KB_LINE_BREAK_CLASS_LF | KB_LINE_BREAK_CLASS_NL | KB_LINE_BREAK_CLASS_SP |
-					KB_LINE_BREAK_CLASS_ZW => {
-					lineBreakClass = KB_LINE_BREAK_CLASS_ALNEA;
-				},
-				_ => { absorb = true; },
-			}
-		} else if (lineBreakClass == KB_LINE_BREAK_CLASS_CJ) {
-			lineBreakClass = state.japaneseLineBreakStyle == KB_JAPANESE_LINE_BREAK_STYLE_STRICT ?
-				KB_LINE_BREAK_CLASS_NSEA : KB_LINE_BREAK_CLASS_IDEA;
-		}
+		match (lineBreakClass) {
+			KB_LINE_BREAK_CLASS_CM | KB_LINE_BREAK_CLASS_ZWJ => {
+				if (lineBreakClass == KB_LINE_BREAK_CLASS_ZWJ) {
+					lineUnbreaksAsync |= kbLineRequired(3, 0);
+				}
+				match (lastLineBreakClass) {
+					KB_LINE_BREAK_CLASS_SOT | KB_LINE_BREAK_CLASS_BK | KB_LINE_BREAK_CLASS_CR | KB_LINE_BREAK_CLASS_LF | KB_LINE_BREAK_CLASS_NL | KB_LINE_BREAK_CLASS_SP | KB_LINE_BREAK_CLASS_ZW => {
+						lineBreakClass = KB_LINE_BREAK_CLASS_ALNEA;
+					},
+					_ => {
+						absorb = true;
+					},
+				};
+			},
+			KB_LINE_BREAK_CLASS_CJ => {
+				lineBreakClass =
+					state.japaneseLineBreakStyle == KB_JAPANESE_LINE_BREAK_STYLE_STRICT
+						? KB_LINE_BREAK_CLASS_NSEA
+						: KB_LINE_BREAK_CLASS_IDEA;
+			},
+			_ => {
+			},
+		};
 	}
-	if (!absorb && lastLineBreakClass == lineBreakClass && lineBreakClass == KB_LINE_BREAK_CLASS_SP) {
+	if (
+		!absorb &&
+		lastLineBreakClass == lineBreakClass &&
+		lineBreakClass == KB_LINE_BREAK_CLASS_SP
+	) {
 		absorb = true;
 	}
 	if (absorb) {
-		state.lineBreak2PositionOffset = wrapInt16(state.lineBreak2PositionOffset + pending.positionOffset2);
+		state.lineBreak2PositionOffset = wrapInt16(
+			state.lineBreak2PositionOffset + pending.positionOffset2,
+		);
 		state.lineBreak3PositionOffset = wrapInt16(
-			state.lineBreak3PositionOffset + wrapInt16(pending.positionOffset3 - pending.positionOffset2),
+			state.lineBreak3PositionOffset +
+				wrapInt16(pending.positionOffset3 - pending.positionOffset2),
 		);
 		state.lineUnbreaksAsync = lineUnbreaksAsync;
 		return;
 	}
 	history = (history << 8) | (lineBreakClass as uint32);
-	if (pending.endOfText &&
-		(state.configFlags & KB_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK) != 0) {
+	if (
+		pending.endOfText &&
+		(state.configFlags &
+			KB_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK) !=
+			0
+	) {
 		lineBreaks |= kbLineRequired(5, 1);
-		if ((history & 0xFF00) == ((KB_LINE_BREAK_CLASS_QUPF as uint32) << 8)) {
+		if ((history & 0xFF00) == (KB_LINE_BREAK_CLASS_QUPF as uint32) << 8) {
 			lineUnbreaks |= kbLineRequired(3, 2);
 		}
 	}
 	lineBreaks |= kbLineAllowed(0, 0);
 	lineBreaks |= kbLineAllowed(0, 1);
 	match (lineBreakClass) {
-		KB_LINE_BREAK_CLASS_BK | KB_LINE_BREAK_CLASS_CR | KB_LINE_BREAK_CLASS_LF |
-			KB_LINE_BREAK_CLASS_NL => {
+		KB_LINE_BREAK_CLASS_BK | KB_LINE_BREAK_CLASS_CR | KB_LINE_BREAK_CLASS_LF | KB_LINE_BREAK_CLASS_NL => {
 			lineUnbreaks |= kbLineRequired(4, 1);
-			pending.flushFlags |= FLUSH_SCRIPT | FLUSH_DIRECTION_2 | FLUSH_DIRECTION_1 |
+			pending.flushFlags |=
+				FLUSH_SCRIPT |
+				FLUSH_DIRECTION_2 |
+				FLUSH_DIRECTION_1 |
 				FLUSH_DIRECTION_PARAGRAPH;
 			pending.scriptCount = 0;
 			pending.hardLineBreak = true;
@@ -453,17 +521,14 @@ function lineBreakStage(
 		KB_LINE_BREAK_CLASS_BB => {
 			lineUnbreaks |= kbLineRequired(0, 0);
 		},
-		KB_LINE_BREAK_CLASS_GLEA | KB_LINE_BREAK_CLASS_GLNEA | KB_LINE_BREAK_CLASS_OPEA |
-			KB_LINE_BREAK_CLASS_OPNEA => {
+		KB_LINE_BREAK_CLASS_GLEA | KB_LINE_BREAK_CLASS_GLNEA | KB_LINE_BREAK_CLASS_OPEA | KB_LINE_BREAK_CLASS_OPNEA => {
 			lineUnbreaks |= kbLineRequired(3, 0);
 		},
 		KB_LINE_BREAK_CLASS_WJ => {
 			lineUnbreaks |= kbLineRequired(3, 0);
 			lineUnbreaks |= kbLineRequired(3, 1);
 		},
-		KB_LINE_BREAK_CLASS_CLEA | KB_LINE_BREAK_CLASS_CLNEA | KB_LINE_BREAK_CLASS_CPEA |
-			KB_LINE_BREAK_CLASS_CPNEA | KB_LINE_BREAK_CLASS_EXEA | KB_LINE_BREAK_CLASS_EXNEA |
-			KB_LINE_BREAK_CLASS_SY => {
+		KB_LINE_BREAK_CLASS_CLEA | KB_LINE_BREAK_CLASS_CLNEA | KB_LINE_BREAK_CLASS_CPEA | KB_LINE_BREAK_CLASS_CPNEA | KB_LINE_BREAK_CLASS_EXEA | KB_LINE_BREAK_CLASS_EXNEA | KB_LINE_BREAK_CLASS_SY => {
 			lineUnbreaks |= kbLineRequired(3, 1);
 		},
 		KB_LINE_BREAK_CLASS_IS => {
@@ -487,14 +552,17 @@ function lineBreakStage(
 			lineBreaks |= kbLineAllowed(1, 0);
 			lineBreaks |= kbLineAllowed(1, 1);
 		},
-		KB_LINE_BREAK_CLASS_BANEA | KB_LINE_BREAK_CLASS_BAEA | KB_LINE_BREAK_CLASS_HYPHEN |
-			KB_LINE_BREAK_CLASS_HY | KB_LINE_BREAK_CLASS_NSNEA | KB_LINE_BREAK_CLASS_NSEA |
-			KB_LINE_BREAK_CLASS_INNEA | KB_LINE_BREAK_CLASS_INEA => {
+		KB_LINE_BREAK_CLASS_BANEA | KB_LINE_BREAK_CLASS_BAEA | KB_LINE_BREAK_CLASS_HYPHEN | KB_LINE_BREAK_CLASS_HY | KB_LINE_BREAK_CLASS_NSNEA | KB_LINE_BREAK_CLASS_NSEA | KB_LINE_BREAK_CLASS_INNEA | KB_LINE_BREAK_CLASS_INEA => {
 			lineUnbreaks |= kbLineRequired(0, 1);
 		},
-		_ => {},
-	}
-	let rules: KbLineRules = { breaks: lineBreaks, unbreaks: lineUnbreaks, history: history };
+		_ => {
+		},
+	};
+	let rules: KbLineRules = {
+		breaks: lineBreaks,
+		unbreaks: lineUnbreaks,
+		history: history,
+	};
 	kbLineRules2(rules);
 	kbLineRules3(rules);
 	kbLineRules4(rules);
@@ -515,10 +583,7 @@ function lineBreakStage(
 			pending.positionOffset2 + pending.lineBreak2PositionOffset,
 			effective >> 32,
 		);
-		let flushed: uint32 = 0;
-		if (((effective >> 16) & LINE_BREAK_ALLOWED_MASK) != 0) { flushed |= KB_BREAK_FLAG_LINE_SOFT; }
-		if (((effective >> 16) & LINE_BREAK_REQUIRED_MASK) != 0) { flushed |= KB_BREAK_FLAG_LINE_HARD; }
-		pending.flagState |= flushed << 8;
+		pending.flagState |= lineBreakFlags(effective >> 16) << 8;
 	}
 	state.lineBreaks = lineBreaks;
 	state.lineUnbreaks = lineUnbreaks;
@@ -540,7 +605,7 @@ function addCodepoint(
 	const matchingBracket = kbMirrorCodepoint(codepoint);
 	const graphemeBreakClass = kbGraphemeBreakClass(codepoint);
 	const lineBreakClass = kbLineBreakClass(codepoint);
-	let wordBreakClass = kbWordBreakClass(codepoint);
+	const wordBreakClass = kbWordBreakClass(codepoint);
 	const scriptExtension = kbScriptExtension(codepoint);
 	let codepointScriptCount = kbScriptExtensionCount(scriptExtension);
 	let codepointScriptOffset = kbScriptExtensionOffset(scriptExtension);
@@ -550,7 +615,8 @@ function addCodepoint(
 	let wordBreakHistory = state.wordBreakHistory;
 	let lastWordBreakClass = state.lastWordBreakClass;
 	let wordBreak2PositionOffset = state.wordBreak2PositionOffset;
-	const lastWordBreakClassIncludingIgnored = state.lastWordBreakClassIncludingIgnored;
+	const lastWordBreakClassIncludingIgnored =
+		state.lastWordBreakClassIncludingIgnored;
 	const positionOffset2 = state.positionOffset2;
 	const positionOffset3 = state.positionOffset3;
 	let flags = state.flags;
@@ -559,8 +625,8 @@ function addCodepoint(
 	let scriptCount = state.scriptCount;
 	const scriptCountAtBeginningOfUpdate = scriptCount;
 	const breakScript = state.scriptSet[0] as uint32;
-	let bidirectional1PositionOffset = state.bidirectional1PositionOffset;
-	let bidirectional2 = state.bidirectionalClass2;
+	const bidirectional1PositionOffset = state.bidirectional1PositionOffset;
+	const bidirectional2 = state.bidirectionalClass2;
 	let bidirectional1 = state.bidirectionalClass1;
 	let pending: Pending = {
 		flagState: state.flagState << 8,
@@ -579,53 +645,69 @@ function addCodepoint(
 		wordBreakHistory = KB_WORD_BREAK_CLASS_SOT as uint32;
 		lastWordBreakClass = KB_WORD_BREAK_CLASS_SOT;
 	}
-	if ((unicodeFlags & KB_UNICODE_FLAG_MIRRORED) == KB_UNICODE_FLAG_OPEN_BRACKET) {
-		if (state.bracketCount < BRACKET_CAPACITY) {
-			const slot = state.bracketCount as int32;
-			state.bracketCount += 1;
-			state.brackets[slot].codepoint = codepoint;
-			state.brackets[slot].position = state.currentPosition;
-			state.brackets[slot].direction = KB_DIRECTION_DONT_KNOW as uint8;
-			state.brackets[slot].script = KB_SCRIPT_DONT_KNOW as uint8;
-			if (scriptCount != 0) { state.brackets[slot].script = state.scriptSet[0]; }
-			state.flags |= BREAK_STATE_FLAG_LAST_WAS_BRACKET;
-		}
-	} else if ((unicodeFlags & KB_UNICODE_FLAG_MIRRORED) == KB_UNICODE_FLAG_CLOSE_BRACKET) {
-		if (state.bracketCount != 0) {
-			let found = -1;
-			for (let i: int32 = 0; i < (state.bracketCount as int32); i++) {
-				const at = (state.bracketCount as int32) - 1 - i;
-				if (state.brackets[at].codepoint == matchingBracket) {
-					found = at;
-					break;
+	match (unicodeFlags & KB_UNICODE_FLAG_MIRRORED) {
+		KB_UNICODE_FLAG_OPEN_BRACKET => {
+			if (state.bracketCount < BRACKET_CAPACITY) {
+				const slot = state.bracketCount as int32;
+				state.bracketCount += 1;
+				state.brackets[slot].codepoint = codepoint;
+				state.brackets[slot].position = state.currentPosition;
+				state.brackets[slot].direction = KB_DIRECTION_DONT_KNOW as uint8;
+				state.brackets[slot].script = KB_SCRIPT_DONT_KNOW as uint8;
+				if (scriptCount != 0) {
+					state.brackets[slot].script = state.scriptSet[0];
+				}
+				state.flags |= BREAK_STATE_FLAG_LAST_WAS_BRACKET;
+			}
+		},
+		KB_UNICODE_FLAG_CLOSE_BRACKET => {
+			if (state.bracketCount != 0) {
+				let found = -1;
+				for (let i: int32 = 0; i < (state.bracketCount as int32); i++) {
+					const at = (state.bracketCount as int32) - 1 - i;
+					if (state.brackets[at].codepoint == matchingBracket) {
+						found = at;
+						break;
+					}
+				}
+				if (found >= 0) {
+					let bracketScript = state.brackets[found].script;
+					if (bracketScript == 0 && scriptCount != 0) {
+						bracketScript = state.scriptSet[0];
+					}
+					bidirectionalClass = state.brackets[found].direction;
+					codepointScriptCount = 1;
+					codepointScriptOffset = bracketScript as uint32;
+					state.bracketCount = found as uint32;
 				}
 			}
-			if (found >= 0) {
-				let bracketScript = state.brackets[found].script;
-				if (bracketScript == 0 && scriptCount != 0) { bracketScript = state.scriptSet[0]; }
-				bidirectionalClass = state.brackets[found].direction;
-				codepointScriptCount = 1;
-				codepointScriptOffset = bracketScript as uint32;
-				state.bracketCount = found as uint32;
-			}
-		}
-	}
+		},
+		_ => {
+		},
+	};
 
 	state.lineBreakStage(pending, lineBreakClass, lastLineBreakClass);
 	scriptCount = pending.scriptCount;
 
-	if (endOfText) { pending.flushFlags |= FLUSH_SCRIPT; }
+	if (endOfText) {
+		pending.flushFlags |= FLUSH_SCRIPT;
+	}
 	if (codepointScriptCount < 2) {
 		const codepointScript = codepointScriptOffset as uint8;
-		const known = (codepointScript as uint32) != KB_SCRIPT_DONT_KNOW &&
+		const known =
+			(codepointScript as uint32) != KB_SCRIPT_DONT_KNOW &&
 			(codepointScript as uint32) != KB_SCRIPT_DEFAULT &&
 			(codepointScript as uint32) != KB_SCRIPT_DEFAULT2;
 		if (known) {
 			let scriptSetMatch = false;
 			for (let i: int32 = 0; i < (scriptCount as int32); i++) {
-				if (state.scriptSet[i] == codepointScript) { scriptSetMatch = true; }
+				if (state.scriptSet[i] == codepointScript) {
+					scriptSetMatch = true;
+				}
 			}
-			if (!scriptSetMatch) { pending.flushFlags |= FLUSH_SCRIPT; }
+			if (!scriptSetMatch) {
+				pending.flushFlags |= FLUSH_SCRIPT;
+			}
 			scriptCount = 1;
 			state.scriptSet[0] = codepointScript;
 		}
@@ -633,8 +715,13 @@ function addCodepoint(
 		let newScriptCount: int32 = 0;
 		let codepointScriptIndex: int32 = 0;
 		let scriptIndex: int32 = 0;
-		while (scriptIndex < (scriptCount as int32) && codepointScriptIndex < (codepointScriptCount as int32)) {
-			const codepointScript = KB_SCRIPT_EXTENSIONS[(codepointScriptOffset as int32) + codepointScriptIndex];
+		while (
+			scriptIndex < (scriptCount as int32) &&
+			codepointScriptIndex < (codepointScriptCount as int32)
+		) {
+			const codepointScript =
+				KB_SCRIPT_EXTENSIONS[(codepointScriptOffset as int32) +
+					codepointScriptIndex];
 			const script = state.scriptSet[scriptIndex];
 			if (codepointScript < script) {
 				codepointScriptIndex += 1;
@@ -650,7 +737,8 @@ function addCodepoint(
 		if (newScriptCount == 0) {
 			pending.flushFlags |= FLUSH_SCRIPT;
 			for (let i: int32 = 0; i < (codepointScriptCount as int32); i++) {
-				state.scriptSet[i] = KB_SCRIPT_EXTENSIONS[(codepointScriptOffset as int32) + i];
+				state.scriptSet[i] =
+					KB_SCRIPT_EXTENSIONS[(codepointScriptOffset as int32) + i];
 			}
 			scriptCount = codepointScriptCount;
 		} else {
@@ -658,21 +746,28 @@ function addCodepoint(
 		}
 	}
 
-	if (endOfText) { bidirectionalClass = BIDI_NI; }
+	if (endOfText) {
+		bidirectionalClass = BIDI_NI;
+	}
 	let skipDirection = bidirectionalClass == BIDI_BN;
 	if (!skipDirection) {
 		let treatAsAn = false;
 		match (bidirectionalClass) {
-			BIDI_NSM => { bidirectionalClass = bidirectional1; },
+			BIDI_NSM => {
+				bidirectionalClass = bidirectional1;
+			},
 			BIDI_L => {
-				flags &= 0xFFFFFFFF ^ (BREAK_STATE_FLAG_SAW_R_AFTER_L | BREAK_STATE_FLAG_SAW_AL_AFTER_LR);
+				flags &=
+					0xFFFFFFFF ^
+					(BREAK_STATE_FLAG_SAW_R_AFTER_L | BREAK_STATE_FLAG_SAW_AL_AFTER_LR);
 			},
 			BIDI_R => {
 				flags |= BREAK_STATE_FLAG_SAW_R_AFTER_L;
 				flags &= 0xFFFFFFFF ^ BREAK_STATE_FLAG_SAW_AL_AFTER_LR;
 			},
 			BIDI_AL => {
-				flags |= BREAK_STATE_FLAG_SAW_AL_AFTER_LR | BREAK_STATE_FLAG_SAW_R_AFTER_L;
+				flags |=
+					BREAK_STATE_FLAG_SAW_AL_AFTER_LR | BREAK_STATE_FLAG_SAW_R_AFTER_L;
 				bidirectionalClass = BIDI_R;
 			},
 			BIDI_EN => {
@@ -680,26 +775,41 @@ function addCodepoint(
 					bidirectionalClass = BIDI_AN;
 					treatAsAn = true;
 				} else {
-					if (bidirectional2 == BIDI_EN && (bidirectional1 == BIDI_ES || bidirectional1 == BIDI_CS)) {
+					if (
+						bidirectional2 == BIDI_EN &&
+						(bidirectional1 == BIDI_ES || bidirectional1 == BIDI_CS)
+					) {
 						bidirectional1 = BIDI_EN;
 					}
-					if (state.paragraphDirection != 0 && (flags & BREAK_STATE_FLAG_SAW_R_AFTER_L) == 0) {
+					if (
+						state.paragraphDirection != 0 &&
+						(flags & BREAK_STATE_FLAG_SAW_R_AFTER_L) == 0
+					) {
 						bidirectionalClass = BIDI_L;
 					}
 				}
 			},
-			BIDI_AN => { treatAsAn = true; },
-			BIDI_ET => {
-				if (bidirectional1 == BIDI_EN) { bidirectionalClass = BIDI_EN; }
+			BIDI_AN => {
+				treatAsAn = true;
 			},
-			_ => {},
-		}
+			BIDI_ET => {
+				if (bidirectional1 == BIDI_EN) {
+					bidirectionalClass = BIDI_EN;
+				}
+			},
+			_ => {
+			},
+		};
 		if (treatAsAn && bidirectional2 == BIDI_AN && bidirectional1 == BIDI_CS) {
 			bidirectional1 = BIDI_AN;
 		}
-		if (inSet(bidirectional1, SET_ET_ES_CS)) { bidirectional1 = BIDI_NI; }
+		if (inSet(bidirectional1, SET_ET_ES_CS)) {
+			bidirectional1 = BIDI_NI;
+		}
 		if (bidirectional1 == BIDI_NI) {
-			if (!pending.hardLineBreak && inSet(bidirectionalClass, SET_NI_ET_ES_CS)) {
+			if (
+				!pending.hardLineBreak && inSet(bidirectionalClass, SET_NI_ET_ES_CS)
+			) {
 				skipDirection = true;
 			} else if (
 				(bidirectional2 == BIDI_R || bidirectionalClass == BIDI_R) &&
@@ -717,7 +827,9 @@ function addCodepoint(
 		}
 		if (!skipDirection) {
 			pending.flushFlags |= FLUSH_DIRECTION_2 | FLUSH_DIRECTION_1;
-			if (endOfText) { pending.flushFlags |= FLUSH_DIRECTION_1; }
+			if (endOfText) {
+				pending.flushFlags |= FLUSH_DIRECTION_1;
+			}
 		}
 	}
 	if (skipDirection) {
@@ -730,55 +842,83 @@ function addCodepoint(
 		pending.flagState |= graphemeFlags(1);
 		state.graphemeBreakState = 0;
 	} else {
-		let next = KB_GRAPHEME_BREAK_TRANSITION[
-			(graphemeBreakClass as int32) * GRAPHEME_STATE_COUNT + (state.graphemeBreakState as int32)
-		];
-		if (next == GRAPHEME_STATE_B01) {
-			pending.flagState |= graphemeFlags(1) | graphemeFlags(0);
-			next = 0;
-		} else if (next == GRAPHEME_STATE_B0) {
-			pending.flagState |= graphemeFlags(0);
-			next = 0;
-		} else if (next >= GRAPHEME_STATE_B1 && next <= GRAPHEME_STATE_LAST) {
-			pending.flagState |= graphemeFlags(1);
-			next -= GRAPHEME_STATE_B1;
-		}
+		let next =
+			KB_GRAPHEME_BREAK_TRANSITION[(graphemeBreakClass as int32) *
+				GRAPHEME_STATE_COUNT +
+				(state.graphemeBreakState as int32)];
+		match (next) {
+			GRAPHEME_STATE_B01 => {
+				pending.flagState |= graphemeFlags(1) | graphemeFlags(0);
+				next = 0;
+			},
+			GRAPHEME_STATE_B0 => {
+				pending.flagState |= graphemeFlags(0);
+				next = 0;
+			},
+			_ => {
+				if (next >= GRAPHEME_STATE_B1 && next <= GRAPHEME_STATE_LAST) {
+					pending.flagState |= graphemeFlags(1);
+					next -= GRAPHEME_STATE_B1;
+				}
+			},
+		};
 		state.graphemeBreakState = next;
 	}
 
 	if (
-		(wordBreakClass == KB_WORD_BREAK_CLASS_EX || wordBreakClass == KB_WORD_BREAK_CLASS_FO ||
+		(wordBreakClass == KB_WORD_BREAK_CLASS_EX ||
+			wordBreakClass == KB_WORD_BREAK_CLASS_FO ||
 			wordBreakClass == KB_WORD_BREAK_CLASS_ZWJ) &&
-		!(lastWordBreakClass == KB_WORD_BREAK_CLASS_SOT || lastWordBreakClass == KB_WORD_BREAK_CLASS_CR ||
-			lastWordBreakClass == KB_WORD_BREAK_CLASS_LF || lastWordBreakClass == KB_WORD_BREAK_CLASS_NL)
+		!(
+			lastWordBreakClass == KB_WORD_BREAK_CLASS_SOT ||
+			lastWordBreakClass == KB_WORD_BREAK_CLASS_CR ||
+			lastWordBreakClass == KB_WORD_BREAK_CLASS_LF ||
+			lastWordBreakClass == KB_WORD_BREAK_CLASS_NL
+		)
 	) {
-		wordBreak2PositionOffset = wrapInt16(wordBreak2PositionOffset + positionOffset2);
+		wordBreak2PositionOffset = wrapInt16(
+			wordBreak2PositionOffset + positionOffset2,
+		);
 		state.wordBreak2PositionOffset = wordBreak2PositionOffset;
 	} else {
 		let wordBreaks: uint32 = (state.wordBreaks as uint32) << 4;
 		wordBreakHistory = (wordBreakHistory << 8) | (wordBreakClass as uint32);
 		wordBreaks |= kbWordBits(0, 1) | kbWordBits(0, 0);
-		if (startOfText) { wordBreaks |= kbWordBits(2, 1); }
+		if (startOfText) {
+			wordBreaks |= kbWordBits(2, 1);
+		}
 		let rules: KbWordRules = {
 			unbreaks: (state.wordUnbreaks as uint32) << 4,
 			history: wordBreakHistory,
 		};
-		if (wordBreakClass == KB_WORD_BREAK_CLASS_CR || wordBreakClass == KB_WORD_BREAK_CLASS_LF ||
-			wordBreakClass == KB_WORD_BREAK_CLASS_NL) {
-			wordBreaks |= kbWordBits(1, 1) | kbWordBits(1, 0);
-		} else if (wordBreakClass == KB_WORD_BREAK_CLASS_OEP || wordBreakClass == KB_WORD_BREAK_CLASS_ALEP) {
-			if (lastWordBreakClassIncludingIgnored == KB_WORD_BREAK_CLASS_ZWJ) {
-				rules.unbreaks |= kbWordBits(0, 1);
-			}
-		}
+		match (wordBreakClass) {
+			KB_WORD_BREAK_CLASS_CR | KB_WORD_BREAK_CLASS_LF | KB_WORD_BREAK_CLASS_NL => {
+				wordBreaks |= kbWordBits(1, 1) | kbWordBits(1, 0);
+			},
+			KB_WORD_BREAK_CLASS_OEP | KB_WORD_BREAK_CLASS_ALEP => {
+				if (lastWordBreakClassIncludingIgnored == KB_WORD_BREAK_CLASS_ZWJ) {
+					rules.unbreaks |= kbWordBits(0, 1);
+				}
+			},
+			_ => {
+			},
+		};
 		kbWordRules2(rules, wordBreak2PositionOffset);
 		kbWordRules3(rules);
 		wordBreakHistory = rules.history;
 		const effective = wordBreaks & (0xFFFFFFFF ^ rules.unbreaks);
 		if ((effective & kbWordBits(2, 2)) != 0) {
-			state.doBreak(positionOffset2 + wordBreak2PositionOffset, KB_BREAK_FLAG_WORD, 0, 0, 0);
+			state.doBreak(
+				positionOffset2 + wordBreak2PositionOffset,
+				KB_BREAK_FLAG_WORD,
+				0,
+				0,
+				0,
+			);
 		}
-		if (endOfText) { pending.flagState |= KB_BREAK_FLAG_WORD << 8; }
+		if (endOfText) {
+			pending.flagState |= KB_BREAK_FLAG_WORD << 8;
+		}
 		state.wordBreaks = wordBreaks as uint16;
 		state.wordUnbreaks = rules.unbreaks as uint16;
 		state.lastWordBreakClass = wordBreakClass;
@@ -789,14 +929,26 @@ function addCodepoint(
 
 	if ((pending.flushFlags & FLUSH_SCRIPT) != 0) {
 		if (scriptCountAtBeginningOfUpdate != 0) {
-			state.doBreak(scriptPositionOffset, KB_BREAK_FLAG_SCRIPT, 0, 0, breakScript);
+			state.doBreak(
+				scriptPositionOffset,
+				KB_BREAK_FLAG_SCRIPT,
+				0,
+				0,
+				breakScript,
+			);
 			scriptPositionOffset = 0;
 		}
-		if (pending.hardLineBreak) { scriptPositionOffset = int16Of(positionIncrement); }
+		if (pending.hardLineBreak) {
+			scriptPositionOffset = int16Of(positionIncrement);
+		}
 	}
 	if ((pending.flushFlags & FLUSH_DIRECTION_1) != 0) {
 		let direction = lastDirection;
-		state.flushDirection(direction, bidirectional1, bidirectional1PositionOffset);
+		state.flushDirection(
+			direction,
+			bidirectional1,
+			bidirectional1PositionOffset,
+		);
 		lastDirection = direction;
 	}
 	if ((pending.flushFlags & FLUSH_DIRECTION_PARAGRAPH) != 0) {
@@ -805,11 +957,19 @@ function addCodepoint(
 		state.paragraphStartPosition = state.currentPosition + 1;
 		state.startParagraph();
 		if (state.userParagraphDirection == KB_DIRECTION_DONT_KNOW) {
-			state.doBreak(1, KB_BREAK_FLAG_PARAGRAPH_DIRECTION, 0, KB_DIRECTION_DONT_KNOW, 0);
+			state.doBreak(
+				1,
+				KB_BREAK_FLAG_PARAGRAPH_DIRECTION,
+				0,
+				KB_DIRECTION_DONT_KNOW,
+				0,
+			);
 		}
 	}
 
-	scriptPositionOffset = wrapInt16(scriptPositionOffset - int16Of(positionIncrement));
+	scriptPositionOffset = wrapInt16(
+		scriptPositionOffset - int16Of(positionIncrement),
+	);
 
 	const flagState = pending.flagState;
 	state.doBreak(positionOffset3, (flagState >> 24) & 0xFF, 0, 0, 0);
@@ -820,15 +980,21 @@ function addCodepoint(
 	}
 	state.flagState = flagState;
 	flags |= BREAK_STATE_FLAG_STARTED;
-	if (endOfText) { flags |= BREAK_STATE_FLAG_END; }
+	if (endOfText) {
+		flags |= BREAK_STATE_FLAG_END;
+	}
 	state.flags = flags;
 	state.positionOffset2 = wrapInt16(0 - int16Of(positionIncrement));
-	state.positionOffset3 = wrapInt16(positionOffset2 - int16Of(positionIncrement));
+	state.positionOffset3 = wrapInt16(
+		positionOffset2 - int16Of(positionIncrement),
+	);
 	state.currentPosition += positionIncrement;
 	if ((pending.flushFlags & FLUSH_DIRECTION_2) != 0) {
 		state.bidirectionalClass2 = bidirectional1;
 		state.bidirectionalClass1 = bidirectionalClass;
-		state.bidirectional1PositionOffset = wrapInt16(0 - int16Of(positionIncrement));
+		state.bidirectional1PositionOffset = wrapInt16(
+			0 - int16Of(positionIncrement),
+		);
 	}
 	state.lastDirection = lastDirection;
 	state.scriptPositionOffset = scriptPositionOffset;
@@ -884,7 +1050,13 @@ export function kbBreakBegin(
 	};
 	state.startParagraph();
 	if (paragraphDirection != 0) {
-		state.doBreak(0, KB_BREAK_FLAG_PARAGRAPH_DIRECTION, 0, paragraphDirection, 0);
+		state.doBreak(
+			0,
+			KB_BREAK_FLAG_PARAGRAPH_DIRECTION,
+			0,
+			paragraphDirection,
+			0,
+		);
 	}
 	return state;
 }
@@ -900,10 +1072,15 @@ export function kbBreakAddCodepoint(
 	endOfText: boolean,
 ): void {
 	state.addCodepoint(codepoint as uint32, positionIncrement as uint32, false);
-	if (endOfText) { state.kbBreakEnd(); }
+	if (endOfText) {
+		state.kbBreakEnd();
+	}
 }
 
-export function kbBreakNext(this ref state: KbBreakState, out found: KbBreak): boolean {
+export function kbBreakNext(
+	this ref state: KbBreakState,
+	out found: KbBreak,
+): boolean {
 	if (state.breakCount == 0) {
 		found = emptyBreak();
 		return false;

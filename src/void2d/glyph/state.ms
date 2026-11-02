@@ -1,4 +1,4 @@
-import { FontInfo } from "../trueType";
+import { FontInfo, newBuf } from "../trueType";
 
 export const FACE_UNREADABLE: int32 = -1;
 export const FACE_NOT_A_FONT: int32 = -2;
@@ -35,7 +35,6 @@ export const SDF_BAD_HANDLE: int32 = 1;
 export const SDF_WRONG_PAGE_KIND: int32 = 2;
 export const SDF_OUTSIDE_PAGE: int32 = 3;
 export const SDF_BOX_MISMATCH: int32 = 4;
-export const SDF_NO_MEMORY: int32 = 5;
 
 export const ITALIC_SKEW: float32 = 0.21255656;
 
@@ -61,6 +60,7 @@ export class GlyphFace {
 	bytes: FaceBytes;
 	info: FontInfo;
 	kernLookups: int32[] = [];
+	kernUnits: Map<uint64, int32> = new Map<uint64, int32>();
 	emboldenUnits: float32 = 0.0;
 	skew: float32 = 0.0;
 	measured: boolean = false;
@@ -71,7 +71,15 @@ export class GlyphFace {
 	browser: boolean = false;
 	asciiUnits: float32 = 0.0;
 	glyphCount: int32 = 0;
-	heights: FaceHeights = { cap: 0, ex: 0, ic: 0, capEstimate: 0, exEstimate: 0, icEstimate: 0, lineHeight: 0 };
+	heights: FaceHeights = {
+		cap: 0,
+		ex: 0,
+		ic: 0,
+		capEstimate: 0,
+		exEstimate: 0,
+		icEstimate: 0,
+		lineHeight: 0,
+	};
 	underlineTop: float32 = 0.0;
 	underlineThickness: float32 = 0.0;
 	strikeTop: float32 = 0.0;
@@ -110,18 +118,27 @@ export class GlyphState {
 
 export const state: GlyphState = new GlyphState();
 
-
-
 export function blankInfo(data: Readonly<Span<uint8>>): FontInfo {
 	return {
-		data: data, fontstart: 0, numGlyphs: 0, loca: 0, head: 0, glyf: 0, hhea: 0, hmtx: 0,
-		kern: 0, gpos: 0, svg: 0, indexMap: 0, indexToLocFormat: 0,
-		cff: { data: data, base: 0, size: 0, cursor: 0 },
-		charstrings: { data: data, base: 0, size: 0, cursor: 0 },
-		gsubrs: { data: data, base: 0, size: 0, cursor: 0 },
-		subrs: { data: data, base: 0, size: 0, cursor: 0 },
-		fontdicts: { data: data, base: 0, size: 0, cursor: 0 },
-		fdselect: { data: data, base: 0, size: 0, cursor: 0 },
+		data: data,
+		fontstart: 0,
+		numGlyphs: 0,
+		loca: 0,
+		head: 0,
+		glyf: 0,
+		hhea: 0,
+		hmtx: 0,
+		kern: 0,
+		gpos: 0,
+		svg: 0,
+		indexMap: 0,
+		indexToLocFormat: 0,
+		cff: newBuf(data),
+		charstrings: newBuf(data),
+		gsubrs: newBuf(data),
+		subrs: newBuf(data),
+		fontdicts: newBuf(data),
+		fdselect: newBuf(data),
 	};
 }
 

@@ -47,7 +47,6 @@ import {
 	KB_USE_GLYPH_FEATURE_MASK,
 } from "./shapeTables";
 
-
 export function kbBeginGsub(s: KbScratch): void {
 	const storage = s.storage;
 	const sortKeyInterval: uint64 = 0x10000;
@@ -69,16 +68,50 @@ function currentFeatureStageIndex(s: KbScratch): int32 {
 	return (s.featureStagesRead as int32) - 1;
 }
 
-export function kbGsubFeatures(s: KbScratch, m: Span<uint8>, config: KbShapeConfig): void {
+// The GsubRebucketTouchedGlyphs block of kbts__GsubFeatures, repeated in kbts__GposFeatures.
+function rebucketTouchedGlyphs(
+	s: KbScratch,
+	first: int32,
+	onePastLast: int32,
+	sequentialLookupIndex: int32,
+): void {
 	const storage = s.storage;
-	const lookupList = kbGetLookupList(m, m.kbBlobTableData(KB_BLOB_TABLE_ID_GSUB));
+	let matched = first;
+	while (matched != onePastLast) {
+		if (
+			storage.glyphs[matched].bucketedPlusOne != 0 &&
+			(storage.glyphs[matched].bucketedBucketIndex as int32) ==
+				sequentialLookupIndex
+		) {
+			kbUnbucketGlyph(s, matched);
+			kbBucketGlyph(s, matched, sequentialLookupIndex + 1);
+		}
+		matched = storage.glyphs[matched].next;
+	}
+}
 
-	const filterMask = config.shaper == KB_SHAPER_USE ? KB_USE_GLYPH_FEATURE_MASK : KB_GLYPH_FEATURE_MASK;
+export function kbGsubFeatures(
+	s: KbScratch,
+	m: Span<uint8>,
+	config: KbShapeConfig,
+): void {
+	const storage = s.storage;
+	const lookupList = kbGetLookupList(
+		m,
+		m.kbBlobTableData(KB_BLOB_TABLE_ID_GSUB),
+	);
+
+	const filterMask =
+		config.shaper == KB_SHAPER_USE
+			? KB_USE_GLYPH_FEATURE_MASK
+			: KB_GLYPH_FEATURE_MASK;
 
 	const stageIndex = currentFeatureStageIndex(s);
 	const first = config.featureStageFirstLookupIndices[stageIndex] as int32;
-	const onePastLast = config.featureStageFirstLookupIndices[stageIndex + 1] as int32;
-	for (let sequentialLookupIndex = first; sequentialLookupIndex < onePastLast; sequentialLookupIndex++) {
+	const onePastLast = config.featureStageFirstLookupIndices[stageIndex +
+		1] as int32;
+	for (let sequentialLookupIndex = first; sequentialLookupIndex <
+	onePastLast; sequentialLookupIndex++) {
 		const sequentialLookup = config.sequentialLookups[sequentialLookupIndex];
 		const lookupIndex = sequentialLookup.lookupIndex as int32;
 		const skipFlags = sequentialLookup.skipFlags;
@@ -95,7 +128,8 @@ export function kbGsubFeatures(s: KbScratch, m: Span<uint8>, config: KbShapeConf
 
 			const count = kbBucketLength(s, sequentialLookupIndex);
 			for (let step = 0; step < count; step++) {
-				const entry = kbBucketEntry(s, sequentialLookupIndex, lookupTypeIs8 ? count - 1 - step : step);
+				const position = lookupTypeIs8 ? count - 1 - step : step;
+				const entry = kbBucketEntry(s, sequentialLookupIndex, position);
 
 				if (kbBucketedGlyphIsValid(entry)) {
 					const glyph = entry.glyph;
@@ -108,29 +142,38 @@ export function kbGsubFeatures(s: KbScratch, m: Span<uint8>, config: KbShapeConf
 
 					if ((glyphFlags & effectiveGlyphFilter) == effectiveGlyphFilter) {
 						s.frames[0] = {
-							inputGlyph: glyph, startIndex: 0, lookupIndex, subtableIndex: 0, records: 0,
-							recordCount: 0, recordIndex: 0,
+							inputGlyph: glyph,
+							startIndex: 0,
+							lookupIndex,
+							subtableIndex: 0,
+							records: 0,
+							recordCount: 0,
+							recordIndex: 0,
 						};
 						s.frameCount = 1;
 
 						while (s.frameCount != 0) {
-							const generatedGlyphFlags = glyphFilter & (KB_GLYPH_FLAG_RPHF | KB_GLYPH_FLAG_PREF);
-							kbDoSubstitution(s, lookupList, sequentialLookupIndex, featureValue as int32, false,
-								skipFlags, generatedGlyphFlags);
+							const generatedGlyphFlags =
+								glyphFilter & (KB_GLYPH_FLAG_RPHF | KB_GLYPH_FLAG_PREF);
+							kbDoSubstitution(
+								s,
+								lookupList,
+								sequentialLookupIndex,
+								featureValue as int32,
+								false,
+								skipFlags,
+								generatedGlyphFlags,
+							);
 						}
 					}
 
 					const end = kbEndLookupApplication(s);
-
-					let matched = storage.glyphs[prev].next;
-					while (matched != end) {
-						if (storage.glyphs[matched].bucketedPlusOne != 0 &&
-							(storage.glyphs[matched].bucketedBucketIndex as int32) == sequentialLookupIndex) {
-							kbUnbucketGlyph(s, matched);
-							kbBucketGlyph(s, matched, sequentialLookupIndex + 1);
-						}
-						matched = storage.glyphs[matched].next;
-					}
+					rebucketTouchedGlyphs(
+						s,
+						storage.glyphs[prev].next,
+						end,
+						sequentialLookupIndex,
+					);
 				}
 			}
 		}
@@ -141,9 +184,14 @@ export function kbGsubFeatures(s: KbScratch, m: Span<uint8>, config: KbShapeConf
 	s.sequentialLookupIndexIndex = onePastLast as uint32;
 }
 
-export function kbGposMetrics(s: KbScratch, m: Span<uint8>, config: KbShapeConfig): void {
+export function kbGposMetrics(
+	s: KbScratch,
+	m: Span<uint8>,
+	config: KbShapeConfig,
+): void {
 	const storage = s.storage;
-	const clearMarkAdvances = config.shaper == KB_SHAPER_MYANMAR || config.shaper == KB_SHAPER_USE;
+	const clearMarkAdvances =
+		config.shaper == KB_SHAPER_MYANMAR || config.shaper == KB_SHAPER_USE;
 
 	const hea = m.kbBlobTableData(KB_BLOB_TABLE_ID_HHEA);
 	const mtx = m.kbBlobTableData(KB_BLOB_TABLE_ID_HMTX);
@@ -167,8 +215,12 @@ export function kbGposMetrics(s: KbScratch, m: Span<uint8>, config: KbShapeConfi
 		if (hasLongMetrics) {
 			const id = storage.glyphs[glyph].id as int64;
 
-			if ((storage.glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
-				(storage.glyphs[glyph].unicodeFlags & KB_UNICODE_FLAG_DEFAULT_IGNORABLE) != 0) {
+			if (
+				(storage.glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
+				(storage.glyphs[glyph].unicodeFlags &
+					KB_UNICODE_FLAG_DEFAULT_IGNORABLE) !=
+					0
+			) {
 				advance = 0;
 			} else if (id < metricCount) {
 				advance = m.kbU16(mtx + id * 4);
@@ -187,42 +239,56 @@ export function kbGposMetrics(s: KbScratch, m: Span<uint8>, config: KbShapeConfi
 				let mapCount: int64 = 0;
 				let entries: int64 = 0;
 
-				const format = m.kbU8(map);
-				if (format == 0) {
-					mapCount = m.kbU16(map + 2);
-					entries = map + 4;
-				} else if (format == 1) {
-					mapCount = m.kbU32(map + 2);
-					entries = map + 6;
-				}
+				match (m.kbU8(map)) {
+					0 => {
+						mapCount = m.kbU16(map + 2);
+						entries = map + 4;
+					},
+					1 => {
+						mapCount = m.kbU32(map + 2);
+						entries = map + 6;
+					},
+					_ => {
+					},
+				};
 
 				if (mapCount != 0) {
-					const mapLookupIndex = innerIndex < mapCount ? innerIndex : mapCount - 1;
+					const mapLookupIndex =
+						innerIndex < mapCount ? innerIndex : mapCount - 1;
 					const entryFormat = m.kbU8(map + 1);
 					const bytesPerEntry = ((entryFormat >> 4) & 3) + 1;
 					const bitsPerInnerIndex = (entryFormat & 0xF) + 1;
 
 					const at = entries + mapLookupIndex * bytesPerEntry;
-					let lookupEntry: int64 = 0;
-					if (bytesPerEntry == 1) {
-						lookupEntry = m.kbU8(at);
-					} else if (bytesPerEntry == 2) {
-						lookupEntry = m.kbU16(at);
-					} else if (bytesPerEntry == 4) {
-						lookupEntry = m.kbU32(at);
-					}
+					const lookupEntry: int64 = match (bytesPerEntry) {
+						1 => m.kbU8(at) as int64,
+						2 => m.kbU16(at) as int64,
+						4 => m.kbU32(at),
+						_ => 0,
+					};
 
-					innerIndex = lookupEntry & (((1 as int64) << (bitsPerInnerIndex as int64)) - 1);
+					innerIndex =
+						lookupEntry & (((1 as int64) << (bitsPerInnerIndex as int64)) - 1);
 					outerIndex = lookupEntry >> (bitsPerInnerIndex as int64);
 				}
 			}
 
-			const delta: float32 = s.hasVariationVector ? kbItemVariationStoreDelta(m, hvarStore, outerIndex, innerIndex,
-				s.variationVectorNormalized) : 0;
+			const delta: float32 = s.hasVariationVector
+				? kbItemVariationStoreDelta(
+						m,
+						hvarStore,
+						outerIndex,
+						innerIndex,
+						s.variationVectorNormalized,
+					)
+				: 0;
 			advance = (advance + kbRound32(delta)) & 0xFFFF;
 		}
 
-		if (!clearMarkAdvances || (storage.glyphs[glyph].classValue as int32) != KB_GLYPH_CLASS_MARK) {
+		if (
+			!clearMarkAdvances ||
+			(storage.glyphs[glyph].classValue as int32) != KB_GLYPH_CLASS_MARK
+		) {
 			storage.glyphs[glyph].advanceX = advance;
 		}
 
@@ -230,16 +296,21 @@ export function kbGposMetrics(s: KbScratch, m: Span<uint8>, config: KbShapeConfi
 	}
 }
 
-export function kbGposFeatures(s: KbScratch, m: Span<uint8>, config: KbShapeConfig): void {
-	const storage = s.storage;
+export function kbGposFeatures(
+	s: KbScratch,
+	m: Span<uint8>,
+	config: KbShapeConfig,
+): void {
 	const gpos = m.kbBlobTableData(KB_BLOB_TABLE_ID_GPOS);
 	const gdef = m.kbBlobTableData(KB_BLOB_TABLE_ID_GDEF);
 	const lookupList = kbGetLookupList(m, gpos);
 
 	const stageIndex = currentFeatureStageIndex(s);
 	const first = config.featureStageFirstLookupIndices[stageIndex] as int32;
-	const onePastLast = config.featureStageFirstLookupIndices[stageIndex + 1] as int32;
-	for (let sequentialLookupIndex = first; sequentialLookupIndex < onePastLast; sequentialLookupIndex++) {
+	const onePastLast = config.featureStageFirstLookupIndices[stageIndex +
+		1] as int32;
+	for (let sequentialLookupIndex = first; sequentialLookupIndex <
+	onePastLast; sequentialLookupIndex++) {
 		const sequentialLookup = config.sequentialLookups[sequentialLookupIndex];
 		const lookupIndex = sequentialLookup.lookupIndex as int32;
 		const skipFlags = sequentialLookup.skipFlags;
@@ -260,25 +331,30 @@ export function kbGposFeatures(s: KbScratch, m: Span<uint8>, config: KbShapeConf
 					const glyph = entry.glyph;
 					kbBeginLookupApplication(s, glyph);
 
-					for (let subtableIndex = 0; subtableIndex < lookup.subtableCount; subtableIndex++) {
-						const subtable = packedLookup + m.kbU16(lookup.subtableOffsets + (subtableIndex as int64) * 2);
-						if (kbDoSingleAdjustment(s, lookupList, lookupIndex as int64, subtableIndex as int64,
-							lookup, subtable, glyph, 0, skipFlags)) {
+					for (let subtableIndex = 0; subtableIndex <
+					lookup.subtableCount; subtableIndex++) {
+						const subtableOffset =
+							lookup.subtableOffsets + (subtableIndex as int64) * 2;
+						const subtable = packedLookup + m.kbU16(subtableOffset);
+						if (
+							kbDoSingleAdjustment(
+								s,
+								lookupList,
+								lookupIndex as int64,
+								subtableIndex as int64,
+								lookup,
+								subtable,
+								glyph,
+								0,
+								skipFlags,
+							)
+						) {
 							break;
 						}
 					}
 
 					const end = kbEndLookupApplication(s);
-
-					let matched = glyph;
-					while (matched != end) {
-						if (storage.glyphs[matched].bucketedPlusOne != 0 &&
-							(storage.glyphs[matched].bucketedBucketIndex as int32) == sequentialLookupIndex) {
-							kbUnbucketGlyph(s, matched);
-							kbBucketGlyph(s, matched, sequentialLookupIndex + 1);
-						}
-						matched = storage.glyphs[matched].next;
-					}
+					rebucketTouchedGlyphs(s, glyph, end, sequentialLookupIndex);
 				}
 			}
 		}
@@ -290,7 +366,9 @@ export function kbGposFeatures(s: KbScratch, m: Span<uint8>, config: KbShapeConf
 export function kbPostGposFixup(s: KbScratch, config: KbShapeConfig): void {
 	const storage = s.storage;
 	const whitespace = config.whitespace;
-	const clearMarkAdvances = config.shaper == KB_SHAPER_ARABIC || config.shaper == KB_SHAPER_DEFAULT ||
+	const clearMarkAdvances =
+		config.shaper == KB_SHAPER_ARABIC ||
+		config.shaper == KB_SHAPER_DEFAULT ||
 		config.shaper == KB_SHAPER_HEBREW;
 
 	if (s.runDirection == KB_DIRECTION_RTL) {
@@ -303,7 +381,9 @@ export function kbPostGposFixup(s: KbScratch, config: KbShapeConfig): void {
 			if (attach != 0) {
 				let attachAdvanceX = markAttachAdvanceX;
 				let attachAdvanceY = markAttachAdvanceY;
-				if ((storage.glyphs[attach].classValue as int32) != KB_GLYPH_CLASS_MARK) {
+				if (
+					(storage.glyphs[attach].classValue as int32) != KB_GLYPH_CLASS_MARK
+				) {
 					attachAdvanceX = storage.glyphs[attach].advanceX;
 					attachAdvanceY = storage.glyphs[attach].advanceY;
 				}
@@ -323,8 +403,12 @@ export function kbPostGposFixup(s: KbScratch, config: KbShapeConfig): void {
 		const next = storage.glyphs[glyph].next;
 		let keep = false;
 
-		if ((storage.glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
-			(storage.glyphs[glyph].unicodeFlags & KB_UNICODE_FLAG_DEFAULT_IGNORABLE) != 0) {
+		if (
+			(storage.glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
+			(storage.glyphs[glyph].unicodeFlags &
+				KB_UNICODE_FLAG_DEFAULT_IGNORABLE) !=
+				0
+		) {
 			if (whitespace.id != 0) {
 				keep = true;
 
@@ -333,7 +417,10 @@ export function kbPostGposFixup(s: KbScratch, config: KbShapeConfig): void {
 				storage.glyphs[glyph].configPlusOne = glyphConfig;
 			}
 		} else {
-			if (clearMarkAdvances && (storage.glyphs[glyph].classValue as int32) == KB_GLYPH_CLASS_MARK) {
+			if (
+				clearMarkAdvances &&
+				(storage.glyphs[glyph].classValue as int32) == KB_GLYPH_CLASS_MARK
+			) {
 				storage.glyphs[glyph].advanceX = 0;
 				storage.glyphs[glyph].advanceY = 0;
 			}

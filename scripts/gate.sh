@@ -46,6 +46,12 @@ fail() { echo "FAIL  $1"; fails=$((fails + 1)); }
 skip() { echo "SKIP  $1"; skips=$((skips + 1)); }
 gate_start=$(date +%s)
 section() { echo "=== $1 === at $(( $(date +%s) - gate_start )) s"; }
+# A Mac with only the command line tools has no coreutils timeout; expiry exits 124 as timeout does.
+command -v timeout > /dev/null || timeout() {
+	perl -e 'my $s = shift; my $p = fork; defined $p or exit 125; if (!$p) { exec @ARGV; exit 127 }
+		$SIG{ALRM} = sub { kill "TERM", $p; waitpid $p, 0; exit 124 }; alarm $s; waitpid $p, 0;
+		exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+}
 
 section "0. the compiler under test"
 mscPath="$(command -v "$MSC" || true)"
@@ -1097,8 +1103,8 @@ else
 	grep -E '^FAIL' out/gate-bench-profiler-rows.log | sed 's/^/      /' || true
 fi
 # The counters cannot see an allocation that moves no length, so read the emitted C. It sees
-# array copies and fresh arrays; not aliases (`let b = vec` emits no copy on msc 0.2.55, card
-# 2026-09-23-vec-param-copy-corrupts-heap), not stream growth, not allocation inside C.
+# array copies and fresh arrays, and an alias `let b = vec` is a value copy now (card
+# 2026-09-23-vec-param-copy-corrupts-heap, fixed in msc c85d84fb8); not stream growth, not allocation inside C.
 FRAME_PATH="scene:tick scene:present scene:presentAt scene:prepare scene:drawScreen render:drawOrder render:drawRow
 	render:drawContent render:drawOwn render:pushMask render:syncOrder node:refreshOrder render:meshBounds render:emitNode render:emitLabel
 	render:emitStyledImage render:localBounds render:boxRenderBounds render:animFrame

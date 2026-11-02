@@ -1,14 +1,23 @@
 // Void GPU on the browser's JS target: gpu.wms's surface over the backend this bundle selects
-// (-d:webgl2 or -d:webgpu, one of them required), and the device and door its two drivers share, as bridgeWeb.c drives
-// them. The window driver is gpuWindow.jms (one canvas, the AppWindow events, the frame timing),
-// the views driver gpuViews.jms (a root per canvas, no AppWindow); an entry imports the one it
-// runs, so its bundle carries no other. A document uses one of the two.
+// (-d:webgl2 or -d:webgpu, one of them required), and the device and door its two drivers
+// share, as bridgeWeb.c drives them. The window driver is gpuWindow.jms (one canvas, the
+// AppWindow events, the frame timing), the views driver gpuViews.jms (a root per canvas, no
+// AppWindow); an entry imports the one it runs, so its bundle carries no other. A document uses
+// one of the two.
 
 import { requireBrowserBackend } from "./requireBackend";
 import { CanvasView, publishRun } from "../platform/web/window";
-import { PixelFormat, doorMakeImage, doorMakeTextureView, doorSetup, doorShutdown } from "../gpu/doorGpu";
+import {
+	PixelFormat,
+	doorMakeImage,
+	doorMakeTextureView,
+	doorSetup,
+	doorShutdown,
+} from "../gpu/doorGpu";
 
-extern function thrownText(error: Error): string from "((e)=>''+(e&&e.message||e))(#)";
+extern function thrownText(
+	error: Error,
+): string from "((e)=>''+(e&&e.message||e))(#)";
 
 when (!webgl2 && !webgpu) {
 	requireBrowserBackend();
@@ -18,12 +27,18 @@ when (webgl2) {
 	import { acquireContext } from "../webgpu/gl/glCalls";
 
 	export class GpuSurface {}
-	export function surfaceOpen(selector: string): GpuSurface { return new GpuSurface(); }
+	export function surfaceOpen(selector: string): GpuSurface {
+		return new GpuSurface();
+	}
 	export function surfaceReconfigure(surface: GpuSurface): void {}
 	export function surfaceClose(surface: GpuSurface): void {}
 	export function surfaceBind(surface: GpuSurface): void {}
-	export function doorDrop(): void { doorShutdown(); }
-	export function framesStopWhenLost(): boolean { return false; }
+	export function doorDrop(): void {
+		doorShutdown();
+	}
+	export function framesStopWhenLost(): boolean {
+		return false;
+	}
 } else {
 	import { acquireDevice } from "../webgpu/js/backend";
 	export {
@@ -35,17 +50,28 @@ when (webgl2) {
 	} from "../webgpu/js/backend";
 
 	export function doorDrop(): void {}
-	export function framesStopWhenLost(): boolean { return true; }
+	export function framesStopWhenLost(): boolean {
+		return true;
+	}
 }
 
 when (webgl2) {
-	function canvasColor(): PixelFormat { return PixelFormat.Rgba8; }
+	function canvasColor(): PixelFormat {
+		return PixelFormat.Rgba8;
+	}
 } else {
-	extern function prefersBgra(): boolean from "(navigator.gpu.getPreferredCanvasFormat()=='bgra8unorm')";
-	function canvasColor(): PixelFormat { return prefersBgra() ? PixelFormat.Bgra8 : PixelFormat.Rgba8; }
+	extern function prefersBgra(): boolean
+		from "(navigator.gpu.getPreferredCanvasFormat()=='bgra8unorm')";
+	function canvasColor(): PixelFormat {
+		return prefersBgra() ? PixelFormat.Bgra8 : PixelFormat.Rgba8;
+	}
 }
 
-export enum Driver { None, Window, Views }
+export enum Driver {
+	None,
+	Window,
+	Views,
+}
 
 export class Start {
 	canvas: CanvasView;
@@ -62,7 +88,9 @@ export class Start {
 	release(): void {}
 
 	stop(): void {
-		if (this.stopped) { return; }
+		if (this.stopped) {
+			return;
+		}
 		this.stopped = true;
 		starts.splice(starts.indexOf(this), 1);
 		this.release();
@@ -72,19 +100,35 @@ export class Start {
 export class HostDriver {
 	name: string;
 
-	constructor(name: string) { this.name = name; }
+	constructor(name: string) {
+		this.name = name;
+	}
 
 	absent(operation: string): never {
 		return fail(`${operation}: this bundle has no ${this.name}`);
 	}
 
-	live(): boolean { return this.absent("live"); }
-	sampleCount(): int32 { return this.absent("sampleCount"); }
-	fbWidth(): int32 { return this.absent("fbWidth"); }
-	fbHeight(): int32 { return this.absent("fbHeight"); }
-	dpiScale(): float32 { return this.absent("dpiScale"); }
-	keyDown(code: int32): boolean { return this.absent("keyDown"); }
-	present(): void { this.absent("present"); }
+	live(): boolean {
+		return this.absent("live");
+	}
+	sampleCount(): int32 {
+		return this.absent("sampleCount");
+	}
+	fbWidth(): int32 {
+		return this.absent("fbWidth");
+	}
+	fbHeight(): int32 {
+		return this.absent("fbHeight");
+	}
+	dpiScale(): float32 {
+		return this.absent("dpiScale");
+	}
+	keyDown(code: int32): boolean {
+		return this.absent("keyDown");
+	}
+	present(): void {
+		this.absent("present");
+	}
 }
 
 class GpuState {
@@ -97,13 +141,23 @@ class GpuState {
 export const gpuState = new GpuState();
 export const starts: Start[] = [];
 let driver = Driver.None;
-let windowDriver = new HostDriver("window driver; its entry imports src/host/gpuWindow");
-let viewsDriver = new HostDriver("views driver; its entry imports src/host/gpuViews");
+let windowDriver = new HostDriver(
+	"window driver; its entry imports src/host/gpuWindow",
+);
+let viewsDriver = new HostDriver(
+	"views driver; its entry imports src/host/gpuViews",
+);
 
-export function useWindowDriver(hooks: HostDriver): void { windowDriver = hooks; }
-export function useViewsDriver(hooks: HostDriver): void { viewsDriver = hooks; }
+export function useWindowDriver(hooks: HostDriver): void {
+	windowDriver = hooks;
+}
+export function useViewsDriver(hooks: HostDriver): void {
+	viewsDriver = hooks;
+}
 
-export function fail(message: string): never { throw new Error(`void: ${message}`); }
+export function fail(message: string): never {
+	throw new Error(`void: ${message}`);
+}
 
 function refuseBesideOther(kind: Driver): void {
 	if (kind == Driver.Views && driver == Driver.Window) {
@@ -120,7 +174,9 @@ export function claimDriver(kind: Driver): void {
 }
 
 function sampleCount(): int32 {
-	return driver == Driver.Window ? windowDriver.sampleCount() : viewsDriver.sampleCount();
+	return driver == Driver.Window
+		? windowDriver.sampleCount()
+		: viewsDriver.sampleCount();
 }
 
 function doorOpen(): void {
@@ -139,37 +195,54 @@ export function doorEnsure(): void {
 	when (webgl2) {
 		doorRestore();
 	} else {
-		if (!gpuState.doorUp || gpuState.doorStale) { doorRestore(); }
+		if (!gpuState.doorUp || gpuState.doorStale) {
+			doorRestore();
+		}
 	}
 }
 
 export function restoreStale(): void {
-	if (gpuState.doorStale) { doorRestore(); }
+	if (gpuState.doorStale) {
+		doorRestore();
+	}
 }
 
 function driverFor(operation: string): HostDriver {
-	if (driver == Driver.None || (driver == Driver.Views && !viewsDriver.live())) {
+	if (
+		driver == Driver.None || (driver == Driver.Views && !viewsDriver.live())
+	) {
 		fail(`${operation} before voidRun or voidViewCreate chose a driver`);
 	}
 	if (driver == Driver.Window && !windowDriver.live()) {
-		fail(`${operation}: the window does not exist; call it from the event handler or after init`);
+		fail(
+			`${operation}: the window does not exist; ` +
+				"call it from the event handler or after init",
+		);
 	}
 	return driver == Driver.Window ? windowDriver : viewsDriver;
 }
 
 function onLost(): void {
 	gpuState.doorUp = false;
-	if (starts.length == 0 || gpuState.lost) { return; }
+	if (starts.length == 0 || gpuState.lost) {
+		return;
+	}
 	gpuState.lost = true;
-	for (const start of starts.slice(0)) { start.suspend(); }
+	for (const start of starts.slice(0)) {
+		start.suspend();
+	}
 	recoverDevice(gpuState.runEpoch);
 }
 
 function onRestored(): void {
-	if (starts.length == 0) { return; }
+	if (starts.length == 0) {
+		return;
+	}
 	gpuState.lost = false;
 	gpuState.doorStale = true;
-	for (const start of starts.slice(0)) { start.resume(); }
+	for (const start of starts.slice(0)) {
+		start.resume();
+	}
 }
 
 when (webgl2) {
@@ -180,15 +253,25 @@ when (webgl2) {
 			await acquireDevice(onLost);
 		} catch (error) {
 			if (epoch == gpuState.runEpoch) {
-				for (const start of starts.slice(0)) { start.onError(`void: the WebGPU device was lost and a new one could not be made: ${thrownText(error)}`); }
+				for (const start of starts.slice(0)) {
+					start.onError(
+						"void: the WebGPU device was lost and a new one could not be made: " +
+							thrownText(error),
+					);
+				}
 			}
 			return;
 		}
-		if (epoch == gpuState.runEpoch) { onRestored(); }
+		if (epoch == gpuState.runEpoch) {
+			onRestored();
+		}
 	}
 }
 
-export async function acquire(canvas: CanvasView, start: Start): Promise<boolean> {
+export async function acquire(
+	canvas: CanvasView,
+	start: Start,
+): Promise<boolean> {
 	try {
 		when (webgl2) {
 			acquireContext(canvas.selector, sampleCount(), onLost, onRestored);
@@ -196,40 +279,74 @@ export async function acquire(canvas: CanvasView, start: Start): Promise<boolean
 			await acquireDevice(onLost);
 		}
 	} catch (error) {
-		if (!start.stopped) { start.onError(`void: this browser gave no GPU backend: ${thrownText(error)}`); }
+		if (!start.stopped) {
+			start.onError(
+				`void: this browser gave no GPU backend: ${thrownText(error)}`,
+			);
+		}
 		return false;
 	}
 	return !start.stopped;
 }
 
-function noWindowRun(width: int32, height: int32, init: () => void, frame: () => void): void {
+function noWindowRun(
+	width: int32,
+	height: int32,
+	init: () => void,
+	frame: () => void,
+): void {
 	refuseBesideOther(Driver.Window);
 	windowDriver.absent("voidRun");
 }
 
-function noWindowRunConfigured(width: int32, height: int32, samples: int32, highDpi: int32, init: () => void, frame: () => void): void {
+function noWindowRunConfigured(
+	width: int32,
+	height: int32,
+	samples: int32,
+	highDpi: int32,
+	init: () => void,
+	frame: () => void,
+): void {
 	refuseBesideOther(Driver.Window);
 	windowDriver.absent("voidRunConfigured");
 }
 
 publishRun(noWindowRun, noWindowRunConfigured);
 
-export function viewSampleCount(): int32 { return sampleCount(); }
+export function viewSampleCount(): int32 {
+	return sampleCount();
+}
 export function viewsPresent(): void {
-	if (driver == Driver.Views) { viewsDriver.present(); }
+	if (driver == Driver.Views) {
+		viewsDriver.present();
+	}
 }
 
 export function gfxSetup(): void {
 	driverFor("gfxSetup");
-	if (driver == Driver.Window) { doorOpen(); }
+	if (driver == Driver.Window) {
+		doorOpen();
+	}
 }
-export function fbWidth(): int32 { return driverFor("fbWidth").fbWidth(); }
-export function fbHeight(): int32 { return driverFor("fbHeight").fbHeight(); }
-export function dpiScale(): float32 { return driverFor("dpiScale").dpiScale(); }
-export function keyDown(code: int32): boolean { return driver == Driver.Window && windowDriver.keyDown(code); }
+export function fbWidth(): int32 {
+	return driverFor("fbWidth").fbWidth();
+}
+export function fbHeight(): int32 {
+	return driverFor("fbHeight").fbHeight();
+}
+export function dpiScale(): float32 {
+	return driverFor("dpiScale").dpiScale();
+}
+export function keyDown(code: int32): boolean {
+	return driver == Driver.Window && windowDriver.keyDown(code);
+}
 
-export function makeImage(rgba: Readonly<Span<uint32>>, w: int32, h: int32): uint32 {
-	return doorMakeImage(rgba, w, h);
+export function makeImage(
+	rgba: Readonly<Span<uint32>>,
+	width: int32,
+	height: int32,
+): uint32 {
+	return doorMakeImage(rgba, width, height);
 }
 export function makeView(image: uint32): uint32 {
 	return doorMakeTextureView(image);
