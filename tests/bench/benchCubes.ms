@@ -2,7 +2,9 @@
 // "Bevy comparison bench"): the same layouts, cube count, white material, light and camera
 // step, and frame_time lines in the format of Bevy's LogDiagnosticsPlugin, so one reader parses
 // both logs (scripts/frameTime.sh). BENCH_CUBES_LAYOUT is sphere (default), cube or dense;
-// BENCH_CUBES_COUNT the cube count; BENCH_CUBES_SECONDS how many lines to print before exiting.
+// BENCH_CUBES_COUNT the cube count; BENCH_CUBES_SECONDS how many lines to print before exiting;
+// BENCH_CUBES_SAMPLES the MSAA count (Bevy's 4 by default; the macOS window driver takes only 1,
+// so a Mac run is not the Bevy-comparable arm).
 
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick } from "./frameTimeLog";
@@ -44,7 +46,7 @@ extern function voidRunConfigured(
 // many_cubes.rs: a 1920x1080 window at scale factor 1, Bevy's default 4x MSAA.
 const WIDTH: int32 = 1920;
 const HEIGHT: int32 = 1080;
-const SAMPLES: int32 = 4;
+const SAMPLES: int32 = positiveEnv("BENCH_CUBES_SAMPLES", 4);
 // WIDTH and HEIGHT of many_cubes.rs, which size the sphere and the cube layout.
 const LAYOUT_WIDTH: float64 = 200.0;
 const LAYOUT_HEIGHT: float64 = 200.0;
