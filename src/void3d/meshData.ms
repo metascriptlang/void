@@ -907,25 +907,30 @@ export function addSphere(
 	color: Rgba,
 	sectors: int32,
 	stacks: int32,
+	portion: float32 = 1.0,
 ): Result<int32, MeshError> {
 	const _appendable = try data.checkIndexedAppend();
-	if (radius <= 0.0 || !Number.isFinite(radius) || sectors < 3 || stacks < 2) {
+	if (radius <= 0.0 || !Number.isFinite(radius) || sectors < 3 || stacks < 2
+		|| !(portion > 0.0 && portion <= 1.0)) {
 		return Result.err(MeshError.SphereParameters);
 	}
+	const closed: boolean = portion == 1.0;
 	const vertices: int64 = ((sectors as int64) + 1) * ((stacks as int64) + 1);
 	if (vertices > (MAX_MESH_VERTICES as int64) || !data.hasRoomFor(vertices as int32)) {
 		return Result.err(MeshError.TooManyVertices);
 	}
-	const corners: int64 = (sectors as int64) * ((stacks as int64) - 1) * 6;
+	const corners: int64 = closed ? (sectors as int64) * ((stacks as int64) - 1) * 6
+		: (sectors as int64) * ((stacks as int64) * 2 - 1) * 3;
 	if (corners > (0x7fffffff as int64) - (data.indexCount() as int64)) {
 		return Result.err(MeshError.DrawRange);
 	}
 	const first: int32 = data.vertexCount();
 	const pi: float32 = 3.141592653589793;
 	for (let y = 0; y <= stacks; y++) {
-		const latitude: float32 = pi * (y as float32) / (stacks as float32);
-		const radial: float32 = y == 0 || y == stacks ? 0.0 : sinf(latitude);
-		const vertical: float32 = y == 0 ? 1.0 : (y == stacks ? -1.0 : cosf(latitude));
+		const latitude: float32 = pi * portion * (y as float32) / (stacks as float32);
+		const bottomPole: boolean = closed && y == stacks;
+		const radial: float32 = y == 0 || bottomPole ? 0.0 : sinf(latitude);
+		const vertical: float32 = y == 0 ? 1.0 : (bottomPole ? -1.0 : cosf(latitude));
 		for (let x = 0; x <= sectors; x++) {
 			const longitude: float32 = x == sectors ? 0.0
 				: 2.0 * pi * (x as float32) / (sectors as float32);
@@ -944,7 +949,9 @@ export function addSphere(
 			const v3: int32 = v2 + sectors + 1;
 			const v4: int32 = v3 + 1;
 			if (y != 0) { const _top = try addTriangle(data, v1, v4, v2); }
-			if (y != stacks - 1) { const _bottom = try addTriangle(data, v2, v4, v3); }
+			if (y != stacks - 1 || !closed) {
+				const _bottom = try addTriangle(data, v2, v4, v3);
+			}
 		}
 	}
 	return Result.ok(first);
