@@ -118,8 +118,19 @@ export function validateSpot(this light: SpotLightShape): Result<ConeCosines, Li
 	if (light.cone.fullAngleRadians >= STRAIGHT_ANGLE) {
 		return Result.err(LightShapeError.BadAngle);
 	}
-	if (angles.inner <= angles.outer) { return Result.err(LightShapeError.SingularAngle); }
-	return Result.ok(angles);
+	if (angles.outer >= 1.0) { return Result.err(LightShapeError.SingularAngle); }
+	if (angles.inner > angles.outer) { return Result.ok(angles); }
+	return Result.ok({ outer: angles.outer, inner: nextAbove(angles.outer) });
+}
+
+// pbr/Light.hx divides by fallOff - angle, which a GPU reads as a step once fallOff reaches the
+// half angle; the float right above the outer cosine is that step with a divisor every backend
+// defines.
+function nextAbove(value: float32): float32 {
+	let step: float64 = Math.max(Math.abs(value) as float64 * 5.960464477539063e-8,
+		1.401298464324817e-45);
+	while (((value + step) as float32) <= value) { step = step * 2.0; }
+	return (value + step) as float32;
 }
 
 export function angularWeight(
