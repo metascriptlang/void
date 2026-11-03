@@ -6629,6 +6629,18 @@ which logs 1600001 meshes, 116950 visible. Medians of the per-second averages: v
 where the gap lies at this count. Bevy `2bddbdfd7` is not the comparable arm: its `many_cubes`
 has no `instance_count` and spawns 160000 cubes (4.3-5.2 ms on the same box).
 
+Where void3d's frame goes (`BENCH_CUBES_PHASES=1`, `de8d1825`, d87, msc `d4ff78eae73`): refresh
+and collectLights under 0.001 ms, `prepareFrame` 110.7 ms, `drawToScreen` 0.018 ms, `commit`
+0.001 ms; the door counts 3 draws, 2 pipeline changes and 6.97 MB of buffer writes a frame. The
+frame is CPU work before the first draw. A `sample` of the same bench on m1m (10 s, 1 sample MSAA)
+splits `prepareFrame`'s 3727 main-thread samples into `collectVisible` 1951 (`intersectsBounds`
+about 1700), `pickMeshLods` 1001 (741 of them in a destroy routine called at `renderer.ms:639`,
+`const pick = items[i].lod`, for every item although no bench item has a LOD), `sortByMaterial`
+865 (`ProgramKey.bits` 383) and `drawSceneLists` 973 (`stageListRows` 520). Skipping LOD-less
+items before that line and keying each material once per sort measured no change on d87
+(prepareFrame 106.3/107.4/107.9 ms before, 107.1/106.5/105.8 after), so the destroy call is not
+yet explained: read the C that `msc build --emit=c` writes for `pickMeshLods` before the next change.
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
