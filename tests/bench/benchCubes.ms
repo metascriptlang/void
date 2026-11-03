@@ -4,15 +4,21 @@
 // both logs (scripts/frameTime.sh). BENCH_CUBES_LAYOUT is sphere (default), cube or dense;
 // BENCH_CUBES_COUNT the cube count; BENCH_CUBES_SECONDS how many lines to print before exiting;
 // BENCH_CUBES_SAMPLES the MSAA count (Bevy's 4 by default; the macOS window driver takes only 1,
-// so a Mac run is not the Bevy-comparable arm).
+// so a Mac run is not the Bevy-comparable arm). BENCH_CUBES_PHASES=1 also prints, at exit, the
+// median CPU time of refresh, collectLights and renderFrame's steps (prepareFrame, drawToScreen and
+// commit, run one by one as renderFrame runs them) and the door's counts of the last frame.
 
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick } from "./frameTimeLog";
 import {
 	Mat4, Quat, Vec3, vec3, identity, quatBetween, quatOfRotation, rotationX, rotationZ,
-	identityQuat,
+	identityQuat, Vec4,
 } from "../../src/math/math3d";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
+import {
+	DOOR_STAT_DRAWS, DOOR_STAT_PIPELINE_CHANGES, DOOR_STAT_BUFFER_BYTES, DOOR_STAT_UNIFORM_APPLIES,
+	DOOR_STAT_UNIFORM_RING_BYTES, doorFrameStat,
+} from "../../src/gpu/doorGpu.ms";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { RenderState } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
@@ -34,8 +40,10 @@ import {
 	addMeshNode, addLightNode, refresh, collectLights,
 } from "../../src/void3d/scene";
 import {
-	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame,
+	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame, prepareFrame, drawToScreen,
 } from "../../src/void3d/forwardRenderer";
+import { endPass, commit } from "../../src/gpu/door";
+import { beginScreenPass } from "../../src/gpu/target";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -55,6 +63,8 @@ const LAYOUT_HEIGHT: float64 = 200.0;
 const HALF_SIZE: float32 = 0.5;
 // --benchmark: the camera turns by 0.15 rad per second at a fixed 1/60 s step.
 const CAMERA_STEP: float32 = 0.15 / 60.0;
+// forwardRenderer's SCREEN_CLEAR: renderFrame clears the screen pass to opaque black.
+const SCREEN_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 
 enum Layout {
@@ -74,6 +84,31 @@ let layout: Layout = layoutOf(env.get("BENCH_CUBES_LAYOUT"));
 let cameraRotation: Mat4 = identity();
 let cameraPosition: Vec3 = vec3(0.0, 0.0, 0.0);
 let frameLog: FrameTimeLog = startFrameTimeLog(1);
+const PHASES: boolean = env.get("BENCH_CUBES_PHASES") == "1";
+let refreshMs: Vec<float64> = [];
+let lightsMs: Vec<float64> = [];
+let prepareMs: Vec<float64> = [];
+let drawMs: Vec<float64> = [];
+let commitMs: Vec<float64> = [];
+
+function median(ref samples: Vec<float64>): float64 {
+	samples.sortBy((a: float64, b: float64): number => a - b);
+	return samples[(samples.length as int32) / 2];
+}
+
+function printPhases(): void {
+	console.log(`cubes.phase refresh ${median(refreshMs)} ms`);
+	console.log(`cubes.phase collectLights ${median(lightsMs)} ms`);
+	console.log(`cubes.phase prepareFrame ${median(prepareMs)} ms`);
+	console.log(`cubes.phase drawToScreen ${median(drawMs)} ms`);
+	console.log(`cubes.phase commit ${median(commitMs)} ms`);
+	console.log(
+		`cubes.door draws ${doorFrameStat(DOOR_STAT_DRAWS)} pipelineChanges ` +
+		`${doorFrameStat(DOOR_STAT_PIPELINE_CHANGES)} bufferBytes ${doorFrameStat(DOOR_STAT_BUFFER_BYTES)} ` +
+		`uniformApplies ${doorFrameStat(DOOR_STAT_UNIFORM_APPLIES)} uniformRingBytes ` +
+		`${doorFrameStat(DOOR_STAT_UNIFORM_RING_BYTES)}`,
+	);
+}
 
 function makeForward(): ForwardRenderer {
 	const made: Result<ForwardRenderer, ForwardError> =
@@ -275,26 +310,56 @@ function cameraView(): CameraView {
 function frame(): void {
 	if (tick(frameLog, performance.now())) {
 		console.log(`cubes.frames ${frameLog.frames}`);
+		if (PHASES) { printPhases(); }
 		exit(0);
 	}
 	// move_camera: rotate_z then rotate_x, both about the world axes, by the fixed step.
 	if (layout != Layout.Dense) {
 		cameraRotation = cameraRotation * rotationZ(CAMERA_STEP) * rotationX(CAMERA_STEP);
 	}
+	const t0: float64 = performance.now();
 	const _drawn: int32 = refresh(scene, items);
+	const t1: float64 = performance.now();
 	const lit: Result<int32, LightError> = collectLights(scene, lights);
+	const t2: float64 = performance.now();
 	if (!lit.ok) {
 		console.log(`benchCubes: the light was refused, ${lit.error.toString()}`);
 		unreachable;
 	}
 	setCameraPosition(forward.core, cameraPosition);
 	cameraView().writeCameraBlock(cameraValues);
+	if (PHASES) {
+		phasedFrame(t0, t1, t2);
+		return;
+	}
 	const drawn: Result<int32, ForwardError> =
 		renderFrame(forward, items, cameraValues, lights, fbWidth(), fbHeight());
 	if (!drawn.ok) {
 		console.log(`benchCubes: the frame was refused, ${drawn.error.toString()}`);
 		unreachable;
 	}
+}
+
+function phasedFrame(t0: float64, t1: float64, t2: float64): void {
+	const t3: float64 = performance.now();
+	const prepared: Result<int32, ForwardError> =
+		prepareFrame(forward, items, cameraValues, lights, fbWidth(), fbHeight());
+	if (!prepared.ok) {
+		console.log(`benchCubes: the frame was refused, ${prepared.error.toString()}`);
+		unreachable;
+	}
+	const t4: float64 = performance.now();
+	beginScreenPass(SCREEN_CLEAR);
+	drawToScreen(forward);
+	endPass();
+	const t5: float64 = performance.now();
+	commit();
+	const t6: float64 = performance.now();
+	refreshMs.push(t1 - t0);
+	lightsMs.push(t2 - t1);
+	prepareMs.push(t4 - t3);
+	drawMs.push(t5 - t4);
+	commitMs.push(t6 - t5);
 }
 
 setPresentMode(PresentMode.AutoNoVsync);
