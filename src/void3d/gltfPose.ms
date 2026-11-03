@@ -23,6 +23,7 @@ export interface GltfPose {
 	touched: Vec<boolean>;
 	trackTarget: Vec<int32>;
 	boundSources: Vec<int32>;
+	bindingsBuilt: int32;
 	seeded: Vec<AnimationTrsSample>;
 }
 
@@ -94,6 +95,7 @@ function boundTrackTargets(
 	}
 	for (let i = 0; i < targets.length; i++) { pose.boundSources.push(targets[i].sourceNode); }
 	pose.trackTarget = resolved;
+	pose.bindingsBuilt++;
 	return Result.ok(null);
 }
 
@@ -222,7 +224,7 @@ export function bind(
 	}
 	let pose: GltfPose = {
 		scene: scene, nodes: [], tracks: owned, pending: [], touched: [],
-		trackTarget: [], boundSources: [], seeded: [],
+		trackTarget: [], boundSources: [], bindingsBuilt: 0, seeded: [],
 	};
 	for (const node of nodes) {
 		pose.nodes.push(node);
