@@ -2246,7 +2246,6 @@ function pushQuad(ref out: Vec<float32>, v: Vec4): void {
 // lightShape.ms's, so a shape it refuses is refused here, and the node's own axes must stay
 // orthogonal (a shear is BadAxes). The half sizes take the node's scale as RectangleLight.hx:81
 // does; a capsule's length does not (CapsuleLight.hx:69).
-// PENDING3D: light-shape-spot-singular-cone
 function packShape(
 	ref out: Vec<float32>, light: LightInstance, world: Mat4,
 ): Result<void, LightShapeError> {

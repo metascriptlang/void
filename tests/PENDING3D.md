@@ -25,13 +25,13 @@ naming a sentinel nobody wrote fails rather than being skipped.
 
 **How far that reaches, measured rather than implied.** The `pending` stage observes that a
 **sentinel is present**, not that the **divergence still holds**. Those are different claims,
-and sixteen oracle rows below have the second one enforced: `bounds-transformed-or` and
+and fifteen oracle rows below have the second one enforced: `bounds-transformed-or` and
 `bounds-empty-size-zero` each carry a `diverges=` case in
 `tests/oracle/bounds3d.cases`, `anim-never-extrapolates` and `anim-pose-replaces-local` one in
 `tests/oracle/anim3d.cases`, `ray-bounds-parallel-on-face` two, and `pick-origin-inside-bounds`
 and `pick-culling-follows-material` one each in `tests/oracle/ray3d.cases`, and `particle-random-per-life` one in `tests/oracle/particles3d.cases`, and the six
 `capsule-*`, `cylinder-*`, `heightmap-*` and `transform-collider-*` rows theirs in the collider
-cases, `anim-frozen-rotation-unscaled` one in `tests/oracle/animSmoothTarget3d.cases`, `light-shape-spot-singular-cone` one in `tests/oracle/lights3d.cases`, which the `oracle`
+cases, `anim-frozen-rotation-unscaled` one in `tests/oracle/animSmoothTarget3d.cases`, which the `oracle`
 stage checks in both directions against real Heaps. The control: making `size()` answer
 Heaps' −2e20 while leaving its `// PENDING3D:` line
 untouched leaves `pending` **green** and turns `oracle` **red** with two GRADUATED lines.
@@ -53,7 +53,6 @@ for, and it is why the two bounds divergence rows are the ones to copy.
 | `mesh-node-name-collision` | The scene's mesh writer is `addMeshNode` rather than Heaps' name, because `draw.ms` exports a free `addMesh(context: DrawContext, ...)` and seven files import both, which TS refuses as a duplicate identifier (measured 2026-10-30 on msc 5abf8191d; the ref-receiver card it used to wait on is fixed). | `src/void3d/scene.ms` | when one of the two becomes an extension on its receiver, so both dispatch by receiver |
 | `light-params-divergence` | A light node carries `radius` and `power` where Heaps' fwd PointLight carries `params` (constant, linear, quadratic attenuation) and its DirLight folds intensity into color. The directional light's `power` is only a field Heaps does not have: `color × max(n·l, 0) × power` is Heaps' product with the power folded in. The point light is a different curve, not only a different field: `color × (1 − d/radius)² × facing × power`, the spike's window that reaches zero at `radius`, where Heaps' `PointLight.calcLighting` divides by `params · (d, d², d³)` and never reaches zero. The pixel-art preset also quantizes a point light's energy before it multiplies the colour (pixelArt3d.ms `toonPointLightAt`), and folding the power in would quantize at a different place. The block holds one directional and four point slots, and a scene past that is an error rather than the silent top-N drop fwd.LightSystem does. | `src/void3d/scene.ms` | deliberate |
 | `light-shape-range-window` | A spot, rectangle or capsule light fades by the block's `(1 − d/range)²` window, the point light's curve under `light-params-divergence`. Heaps' pbr lights use `saturate(1 − d⁴/r⁴)² / (d² + 1)` (`h3d/shader/pbr/Light.hx`) and square `power`. Kept so every positioned light shares one falloff and one `power` meaning. | `src/void3d/shader3d.ms` | deliberate |
-| `light-shape-spot-singular-cone` | A spot whose falloff is at least its half-angle is refused (`LightError.BadLightShape`). Heaps divides by `fallOff − angle` and gets an infinite or NaN cone. **Measured against real Heaps** (`tests/oracle/lights3d.cases`, `spot-falloff-wider-than-cone`): Heaps 0 for the cone width, the port refuses. | `src/void3d/scene.ms` | deliberate |
 | `light-shape-degenerate-black` | Inside the shader a shaped light with no defined direction (a rectangle seen edge-on, a ray in its plane, a receiver on the light, a capsule ray along its segment) contributes 0, or keeps the diffuse direction for specular. Heaps produces NaN there. A shader has no error path; the CPU `lightShape.ms` refuses the same shapes by name. | `src/void3d/shader3d.ms` | deliberate |
 | `obb-in-sphere-overlap` | `OrientedBounds3D.inSphere` answers overlap, as Sphere, Bounds and the collider contract do. Heaps' `OrientedBounds.inSphere` (`OrientedBounds.hx:351`) is true only when all eight corners lie inside the sphere. | `src/void3d/orientedBounds.ms` | deliberate |
 | `obb-mirrored-half-size` | `fromMatrix` keeps positive half sizes for a mirroring matrix. Heaps (`OrientedBounds.hx:27`) keeps the negative scale as a negative half size, and a ray parallel to a face then always misses. Corners and the other answers are the same. | `src/void3d/orientedBounds.ms` | deliberate |

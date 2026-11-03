@@ -59,7 +59,7 @@ haxe> emit("spot-no-falloff-is-inner-one", [p.angle, p.fallOff, p.range]);
 ms> const v2 = packed(LightKind.Spot, 3, vec3(1,1,1), shape(60*DEG,0,0,0,0,0,0));
 ms> emit3("spot-no-falloff-is-inner-one", at(v2,1,0), at(v2,1,1), rangeOf(v2));
 
-case spot-falloff-wider-than-cone tol=1e-6 diverges=light-shape-spot-singular-cone
+case spot-falloff-wider-than-cone tol=1e-6
 haxe> Headless.init();
 haxe> var p = Headless.spot(60, 40, 3);
 haxe> emit("spot-falloff-wider-than-cone", [p.angle - p.fallOff]);
