@@ -46,7 +46,11 @@ import {
 } from "./draw";
 import "./uniformPool";
 import { BloomSettings } from "./bloom";
-import { screenState } from "./screenFx";
+import {
+	ScaledCopy, screenState, drawScaledCopy, closeScaledCopy,
+} from "./screenFx";
+import { SkyMode, SkyPass, drawSky, writeSkyParams, closeSky } from "./sky";
+import { Environment } from "./environment";
 import {
 	ForwardOutlineSettings, ForwardOutlinePass, FORWARD_OUTLINE_PASS_UNIFORM_LENGTH,
 	FORWARD_OUTLINE_BLOCKS, OUTLINE_SCENE_LAYOUT,
@@ -63,7 +67,6 @@ import {
 	RendererError,
 	RENDERER_UNIFORM_LENGTH,
 	beginFrame,
-	drawPassLists,
 	drawPhase,
 	drawDecals,
 	drawScreen,
@@ -74,6 +77,7 @@ import {
 	drawShadowPass,
 	exposureMultiplier,
 	pickMeshLods,
+	keepPrepared,
 } from "./renderer";
 import { CameraView } from "./camera";
 
@@ -83,6 +87,10 @@ export interface ForwardRenderer {
 	colorTarget: RenderTarget;
 	depthTarget: RenderTarget;
 	sampler: Sampler;
+	// What a scaled copy to the screen reads its target through with a linear filter.
+	linearSampler: Sampler;
+	scaledCopy: ScaledCopy;
+	sky: SkyPass;
 	sceneColors: Vec<ColorAttachment>;
 	sceneDepth: DepthAttachment;
 	decalColors: Vec<ColorAttachment>;
@@ -149,6 +157,8 @@ export enum ForwardError {
 	ClusterUpload,
 	// The view set with setCameraView was resolved for another size than the scene target.
 	ClusterViewSize,
+	// setSky shows a sky and no environment is attached to draw it from.
+	SkyWithoutEnvironment,
 }
 
 // Floats of the uniform pool the preset needs: the core's blocks, and nothing of its own.
@@ -249,6 +259,9 @@ function make(
 		colorTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		depthTarget: RenderTarget.unallocated(PixelFormat.Depth, true),
 		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 },
+		linearSampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0 },
+		scaledCopy: ScaledCopy.empty(),
+		sky: SkyPass.hidden(),
 		sceneColors: new Array(1),
 		sceneDepth: NO_DEPTH,
 		decalColors: new Array(1),
@@ -310,6 +323,8 @@ function fromCore(error: RendererError): ForwardError {
 
 function adoptContext(renderer: ForwardRenderer): void {
 	renderer.sampler = Sampler.create(renderer.sampler.filter, renderer.sampler.wrap);
+	renderer.linearSampler =
+		Sampler.create(renderer.linearSampler.filter, renderer.linearSampler.wrap);
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap !== null) { toneMap.bloom.adoptContext(); }
 	const outline: ForwardOutlinePass | null = renderer.outline;
@@ -413,6 +428,10 @@ export function prepareFrame(
 		const phases: ForwardError | null = outlinePhases(renderer.core.context, items);
 		if (phases !== null) { return Result.err(phases); }
 	}
+	const environment: Environment | null = renderer.core.environment;
+	if (renderer.sky.shows() && environment === null) {
+		return Result.err(ForwardError.SkyWithoutEnvironment);
+	}
 	renderer.core.normalMrt = outlined;
 	const clusterView: CameraView | null = renderer.core.cameraView;
 	if (clusterView !== null &&
@@ -433,6 +452,11 @@ export function prepareFrame(
 		renderer.sceneColors[0].clear = toneMappedBackground(
 			renderer.background, exposureMultiplier(core.exposure), core.toneMode,
 		);
+	} else {
+		renderer.hdrColors[0].clear = linearBackground(renderer.background);
+	}
+	if (renderer.sky.shows() && environment !== null) {
+		writeSkyParams(renderer.sky, environment, camera, renderer.core.frameValues);
 	}
 	context.materials[renderer.copyMaterial.index].texture0 = renderer.colorTarget.asTexture();
 	context.materials[renderer.copyMaterial.index].sampler0 = renderer.sampler.asHandle();
@@ -450,7 +474,7 @@ export function prepareFrame(
 		drawOutlined(renderer, outline, items, width, height);
 	} else if (toneMap !== null) {
 		beginPass(renderer.hdrColors, renderer.sceneDepth);
-		drawPassLists(renderer.core, items, FORWARD_HDR_LAYOUT);
+		drawSceneLists(renderer, items, FORWARD_HDR_LAYOUT);
 		endPass();
 		drawSceneDecals(renderer, Phase.Decal, items, renderer.decalColors,
 			renderer.depthTarget.asTexture());
@@ -459,7 +483,7 @@ export function prepareFrame(
 			renderer.depthTarget.asTexture());
 	} else {
 		beginPass(renderer.sceneColors, renderer.sceneDepth);
-		drawPassLists(renderer.core, items, FORWARD_LAYOUT);
+		drawSceneLists(renderer, items, FORWARD_LAYOUT);
 		endPass();
 		drawSceneDecals(renderer, Phase.Decal, items, renderer.decalColors,
 			renderer.depthTarget.asTexture());
@@ -468,6 +492,30 @@ export function prepareFrame(
 	}
 	closePrepare(renderer.core);
 	return Result.ok((items.length as int32) - renderer.core.culledCount);
+}
+
+// The core's three lists, with the sky after the opaque one, so only what nothing opaque covered
+// shows it and translucent items blend over it.
+function drawSceneLists(
+	renderer: ForwardRenderer,
+	items: Readonly<Span<DrawItem>>,
+	layout: TargetLayout,
+): void {
+	drawPhase(renderer.core, Phase.Opaque, items, layout);
+	drawSkyPass(renderer, layout);
+	drawPhase(renderer.core, Phase.Alpha, items, layout);
+	drawPhase(renderer.core, Phase.Additive, items, layout);
+}
+
+function drawSkyPass(renderer: ForwardRenderer, layout: TargetLayout): void {
+	const environment: Environment | null = renderer.core.environment;
+	if (!renderer.sky.shows() || environment === null) { return; }
+	drawSky(renderer.sky, environment, screenTriangle(renderer), layout);
+}
+
+function screenTriangle(renderer: ForwardRenderer): uint32 {
+	const core: Renderer = renderer.core;
+	return core.context.meshes[core.screenMesh.index].vertexBuffer;
 }
 
 function stopOnScreenDraw(error: RendererError): void {
@@ -499,6 +547,75 @@ function copyToScreen(renderer: ForwardRenderer, material: MaterialId): void {
 	const copied: Result<int32, RendererError> =
 		drawScreen(renderer.core, material, SWAPCHAIN_LAYOUT);
 	if (!copied.ok) { stopOnScreenDraw(copied.error); }
+}
+
+// drawToScreen and drawOverScreen stretching the target over a screen pass of `screenWidth` x
+// `screenHeight` pixels, so a frame prepared at a fraction of the screen's size fills it; `filter`
+// is how the target is read between its texels.
+export function drawToScreenScaled(
+	renderer: ForwardRenderer,
+	screenWidth: int32,
+	screenHeight: int32,
+	filter: FilterMode,
+): void {
+	if (renderer.closed) { stopOnClosed("drawToScreenScaled"); }
+	scaledToScreen(renderer, screenWidth, screenHeight, filter, false);
+}
+
+export function drawOverScreenScaled(
+	renderer: ForwardRenderer,
+	screenWidth: int32,
+	screenHeight: int32,
+	filter: FilterMode,
+): void {
+	if (renderer.closed) { stopOnClosed("drawOverScreenScaled"); }
+	scaledToScreen(renderer, screenWidth, screenHeight, filter, true);
+}
+
+function scaledToScreen(
+	renderer: ForwardRenderer,
+	screenWidth: int32,
+	screenHeight: int32,
+	filter: FilterMode,
+	over: boolean,
+): void {
+	openScreen(renderer.core);
+	const sampler: Sampler =
+		filter == FilterMode.Linear ? renderer.linearSampler : renderer.sampler;
+	drawScaledCopy(renderer.scaledCopy, renderer.colorTarget.asTexture(), sampler.asHandle(),
+		screenTriangle(renderer), screenWidth, screenHeight, over, SWAPCHAIN_LAYOUT);
+}
+
+// Lets this sokol frame's drawToScreen or drawOverScreen draw the frame the last prepareFrame left
+// in `colorTarget`, without preparing again, when the target is still `width` x `height` on this
+// GPU context and nothing the prepare read has changed (needsFrame). False means call prepareFrame.
+export function recompose(renderer: ForwardRenderer, width: int32, height: int32): boolean {
+	if (renderer.closed) { stopOnClosed("recompose"); }
+	const target: RenderTarget = renderer.colorTarget;
+	const current: boolean = target.image != 0 && target.generation == contextGeneration() &&
+		target.width == width && target.height == height;
+	return current && keepPrepared(renderer.core);
+}
+
+// The clear colour of the next frame, as `background` at create.
+export function setBackground(renderer: ForwardRenderer, background: Vec4): void {
+	if (renderer.closed) { stopOnClosed("setBackground"); }
+	renderer.background = background;
+	renderer.core.changed = true;
+}
+
+// Draws the attached environment behind the scene: `mode` names its cube, `blur` in [0, 1] reads
+// the specular cube at that roughness instead of the sharp source. A frame showing a sky with no
+// environment attached is refused (ForwardError.SkyWithoutEnvironment).
+export function setSky(renderer: ForwardRenderer, mode: SkyMode, blur: float32 = 0.0): void {
+	if (renderer.closed) { stopOnClosed("setSky"); }
+	if (!Number.isFinite(blur) || blur < 0.0 || blur > 1.0) {
+		console.log("void3d: setSky needs a finite blur in [0,1]");
+		unreachable;
+	}
+	renderer.sky.mode = mode;
+	renderer.sky.blur = blur;
+	renderer.core.changed = true;
 }
 
 // Ends a prepared frame whose `colorTarget` the caller composites itself, in place of
@@ -534,6 +651,9 @@ export function closeForward(renderer: ForwardRenderer): void {
 	renderer.colorTarget.close();
 	renderer.depthTarget.close();
 	renderer.sampler = renderer.sampler.released();
+	renderer.linearSampler = renderer.linearSampler.released();
+	closeSky(renderer.sky);
+	closeScaledCopy(renderer.scaledCopy);
 	const outline: ForwardOutlinePass | null = renderer.outline;
 	if (outline !== null) { outline.close(renderer.core.context); }
 	const copy: Result<int32, HandleError> =
@@ -676,9 +796,11 @@ function drawOutlined(
 	beginPass(outline.sceneColors, outline.sceneDepth);
 	drawPhase(core, Phase.Opaque, items, opaqueLayout);
 	endPass();
-	if (core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0) {
+	if (core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0 ||
+		renderer.sky.shows()) {
 		beginPass(outline.translucentColors, outline.translucentDepth);
 		const layout: TargetLayout = hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
+		drawSkyPass(renderer, layout);
 		drawPhase(core, Phase.Alpha, items, layout);
 		drawPhase(core, Phase.Additive, items, layout);
 		endPass();
