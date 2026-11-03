@@ -109,6 +109,7 @@ import "./math3dHeapsCheck";
 import "./campfireImageCheck";
 import "./pickLodCheck";
 import "./crossfadeBindingCheck";
+import "./typedBlocksCheck";
 import "./planeProjectionCheck";
 import "./rayPlaneCheck";
 import "./boundsCheck";
