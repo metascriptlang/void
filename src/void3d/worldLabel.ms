@@ -8,6 +8,7 @@ import { Scene2D, NodeRef } from "../void2d/node";
 import "../void2d/scene";
 import { textWidth, textHeight } from "../void2d/render";
 import { Color } from "../void2d/types";
+import { FontId, DEFAULT_FONT } from "../void2d/font";
 import { Anchor, ANCHOR_CENTER } from "./billboard";
 import { CameraBasis, rotationOfBasis } from "./camera";
 import { Program, ProgramKey, MATERIAL_UNIFORM_SLOT } from "./gpu3d";
@@ -40,6 +41,7 @@ export enum WorldLabelError {
 }
 
 export struct WorldLabelStyle {
+	font: FontId;
 	fontSize: float32;
 	color: Color;
 	pixelsPerUnit: float32;
@@ -72,7 +74,7 @@ export interface WorldLabel {
 
 export function plainStyle(this typeof WorldLabelStyle, pixelsPerUnit: float32): WorldLabelStyle {
 	return {
-		fontSize: 16.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+		font: DEFAULT_FONT, fontSize: 16.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
 		pixelsPerUnit: pixelsPerUnit, anchor: ANCHOR_CENTER, filter: FilterMode.Linear,
 	};
 }
@@ -193,7 +195,9 @@ export function create(
 	const context: DrawContext = scene.context;
 	const ui: Scene2D = Scene2D.create(CLEAR);
 	const words: NodeRef =
-		ui.label(text, style.fontSize, style.color).at(LABEL_PAD as float32, LABEL_PAD as float32);
+		ui.label(text, style.fontSize, style.color)
+			.setFont(style.font)
+			.at(LABEL_PAD as float32, LABEL_PAD as float32);
 	ui.add(words);
 	const width: int32 = texelsAcross(words.textWidth(), 0.0);
 	const height: int32 = texelsAcross(words.textHeight(), 0.0);

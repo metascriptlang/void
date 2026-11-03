@@ -1,0 +1,87 @@
+// A label made with a caller's font never loads the default font, and a label that never faced
+// the camera resizes its quad when its text grows. Both make a label on a device: the dummy
+// device under -d:voidDummy.
+
+when (voidDummy) {
+	import { Vec3 } from "../math/math3d";
+	import { doorSetup } from "../gpu/doorGpu.ms";
+	import { FontId, FontError, addFont, defaultFaceLoads } from "../void2d/font";
+	import { MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH } from "../void3d/gpu3d";
+	import { DrawContext, closeContext } from "../void3d/draw";
+	import { Scene3D } from "../void3d/scene";
+	import {
+		WorldLabel, WorldLabelStyle, WorldLabelError, closeLabel, refreshLabel, setLabelText,
+	} from "../void3d/worldLabel";
+	import { textStyle } from "../void2d/node";
+	import { setup2d } from "../void2d/draw";
+	import { approx } from "./helpers";
+}
+
+const RGBA8 = 2;
+const NO_DEPTH = 0;
+const PIXELS_PER_UNIT: float32 = 10.0;
+
+let deviceOpen: boolean = false;
+
+when (voidDummy) {
+	function openDevice(): void {
+		if (deviceOpen) { return; }
+		doorSetup(null, null, RGBA8, NO_DEPTH, 1);
+		setup2d();
+		deviceOpen = true;
+	}
+
+	function labelFont(): FontId {
+		const added: Result<FontId, FontError> = addFont("assets/font.ttf");
+		if (!added.ok) { unreachable; }
+		return added.value;
+	}
+
+	function labelIn(scene: Scene3D, text: string, font: FontId): WorldLabel {
+		const style: WorldLabelStyle = { ...WorldLabelStyle.plainStyle(PIXELS_PER_UNIT), font: font };
+		const made: Result<WorldLabel, WorldLabelError> =
+			WorldLabel.create(scene, scene.rootId(), text, style);
+		if (!made.ok) { unreachable; }
+		return made.value;
+	}
+
+	function quadScaleOf(label: WorldLabel): Vec3 {
+		return label.scene.nodes[label.scene.liveRow(label.node, "test")].local.scale;
+	}
+
+	function fitsText(label: WorldLabel): boolean {
+		const scale: Vec3 = quadScaleOf(label);
+		return approx(scale.x, (label.width as float32) / PIXELS_PER_UNIT) &&
+			approx(scale.y, (label.height as float32) / PIXELS_PER_UNIT);
+	}
+
+	test "a label made in a caller's font shapes in it and never loads the default font" {
+		openDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH);
+		const scene: Scene3D = Scene3D.create(context);
+		const font: FontId = labelFont();
+		const label: WorldLabel = labelIn(scene, "Hello", font);
+		assert refreshLabel(label);
+		assert label.text.textStyle().font == font;
+		assert label.width > 0;
+		assert defaultFaceLoads() == 0;
+		closeLabel(label);
+		closeContext(context);
+	}
+
+	test "a label that never faced the camera widens its quad when its text grows" {
+		openDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH);
+		const scene: Scene3D = Scene3D.create(context);
+		const label: WorldLabel = labelIn(scene, "Hi", labelFont());
+		assert refreshLabel(label);
+		const before: float32 = quadScaleOf(label).x;
+		assert fitsText(label);
+		setLabelText(label, "Hello from Neon");
+		assert refreshLabel(label);
+		assert quadScaleOf(label).x > before;
+		assert fitsText(label);
+		closeLabel(label);
+		closeContext(context);
+	}
+}
