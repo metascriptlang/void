@@ -232,11 +232,8 @@ export function create(
 		dropMesh(context, ui, target, shown.value, uploaded.value);
 		return Result.err(WorldLabelError.Material);
 	}
-	const scale: Vec3 = vec3(
-		(width as float32) / style.pixelsPerUnit, (height as float32) / style.pixelsPerUnit, 1.0,
-	);
 	const placed: Result<NodeId3D, SceneError> = addMeshNode(
-		scene, parent, { ...Transform3D.identity(), scale: scale }, uploaded.value, material.value,
+		scene, parent, { ...Transform3D.identity(), scale: quadScale(width, height, style.pixelsPerUnit) }, uploaded.value, material.value,
 	);
 	if (!placed.ok) {
 		const _material: Result<int32, HandleError> = releaseMaterial(context, material.value);
@@ -272,7 +269,19 @@ export function redraw(this label: WorldLabel): void {
 		label.width, label.height, label.target.width, label.target.height, originTopLeft(),
 	);
 	label.writeParams();
-	if (label.posed) { label.place(); }
+	if (label.posed) { label.place(); } else { label.fitQuad(); }
+}
+
+function quadScale(width: int32, height: int32, pixelsPerUnit: float32): Vec3 {
+	return vec3((width as float32) / pixelsPerUnit, (height as float32) / pixelsPerUnit, 1.0);
+}
+
+function fitQuad(this label: WorldLabel): void {
+	const scene: Scene3D = label.scene;
+	const row: int32 = scene.liveRow(label.node, "refreshLabel");
+	setLocal(scene, label.node, {
+		...scene.nodes[row].local, scale: quadScale(label.width, label.height, label.pixelsPerUnit),
+	});
 }
 
 export function setLabelText(label: WorldLabel, text: string): void {
@@ -339,9 +348,9 @@ export function chainWorld(scene: Scene3D, row: int32): Mat4 {
 function place(this label: WorldLabel): void {
 	const scene: Scene3D = label.scene;
 	const row: int32 = scene.liveRow(label.node, "faceCamera");
-	const width: float32 = (label.width as float32) / label.pixelsPerUnit;
-	const height: float32 = (label.height as float32) / label.pixelsPerUnit;
-	const world: Mat4 = composeTransform(label.position, label.rotation, vec3(width, height, 1.0));
+	const world: Mat4 = composeTransform(
+		label.position, label.rotation, quadScale(label.width, label.height, label.pixelsPerUnit),
+	);
 	const parent: int32 = scene.nodes[row].parent;
 	if (parent == NO_NODE_3D) { stopOnMirroredParent(); }
 	const parentWorld: Mat4 = chainWorld(scene, parent);
