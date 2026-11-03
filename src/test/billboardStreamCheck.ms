@@ -2,25 +2,27 @@
 // never holds a buffer handle. It makes buffers on a device: the dummy device under -d:voidDummy.
 
 when (voidDummy) {
-	import { doorSetup } from "../gpu/doorGpu.ms";
+	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import { VertexLayout } from "../void3d/gpu3d";
 	import { BILLBOARD_INSTANCE_STRIDE } from "../void3d/billboard";
 	import {
 		DrawContext, MeshId, StreamError, addStreamMesh, writeStream, reserveStream, releaseMesh,
-		isQuadShaped,
+		isQuadShaped, closeContext,
 	} from "../void3d/draw";
 }
 
 const RGBA8 = 2;
 const NO_DEPTH = 0;
 
-let deviceOpen: boolean = false;
-
 when (voidDummy) {
-	function openDevice(): void {
-		if (deviceOpen) { return; }
+	function openDevice(): DrawContext {
 		doorSetup(null, null, RGBA8, NO_DEPTH, 1);
-		deviceOpen = true;
+		return DrawContext.withUniformCapacity(8);
+	}
+
+	function closeDevice(context: DrawContext): void {
+		closeContext(context);
+		doorShutdown();
 	}
 
 	function rows(count: int32): Vec<float32> {
@@ -40,8 +42,7 @@ when (voidDummy) {
 	}
 
 	test "a billboard stream takes fifteen floats a row and draws as quads" {
-		openDevice();
-		const context: DrawContext = DrawContext.withUniformCapacity(8);
+		const context: DrawContext = openDevice();
 		const stream: MeshId = streamOf(context, 4, VertexLayout.Billboard);
 		assert context.meshes[stream.index].layout == VertexLayout.Billboard;
 		assert context.meshes[stream.index].isQuadShaped();
@@ -51,11 +52,12 @@ when (voidDummy) {
 		const written: Result<int32, StreamError> = writeStream(context, stream, three, 3);
 		assert written.ok && written.value == 3;
 		assert context.meshes[stream.index].instanceCount == 3;
+		assert releaseMesh(context, stream).ok;
+		closeDevice(context);
 	}
 
 	test "a write past capacity is refused and reserveStream grows to the next power of two" {
-		openDevice();
-		const context: DrawContext = DrawContext.withUniformCapacity(8);
+		const context: DrawContext = openDevice();
 		const stream: MeshId = streamOf(context, 4, VertexLayout.Billboard);
 		const five: Vec<float32> = rows(5);
 		assert errorOf(writeStream(context, stream, five, 5)) == StreamError.OverCapacity;
@@ -69,11 +71,12 @@ when (voidDummy) {
 		const kept: Result<int32, StreamError> = reserveStream(context, stream, 6);
 		assert kept.ok && kept.value == 8;
 		assert errorOf(reserveStream(context, stream, 0)) == StreamError.OverCapacity;
+		assert releaseMesh(context, stream).ok;
+		closeDevice(context);
 	}
 
 	test "a reserve within capacity keeps a particle stream's buffer, a released one is stale" {
-		openDevice();
-		const context: DrawContext = DrawContext.withUniformCapacity(8);
+		const context: DrawContext = openDevice();
 		const particles: MeshId = streamOf(context, 16, VertexLayout.Particle);
 		const buffer: uint32 = context.meshes[particles.index].instanceBuffer;
 		const same: Result<int32, StreamError> = reserveStream(context, particles, 16);
@@ -81,5 +84,6 @@ when (voidDummy) {
 		assert context.meshes[particles.index].instanceBuffer == buffer;
 		assert releaseMesh(context, particles).ok;
 		assert errorOf(reserveStream(context, particles, 4)) == StreamError.StaleMesh;
+		closeDevice(context);
 	}
 }

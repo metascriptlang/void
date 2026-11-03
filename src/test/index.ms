@@ -115,7 +115,6 @@ import "./sceneMeshRangeCheck";
 import "./sceneLightSetterCheck";
 import "./skyCheck";
 import "./screenCopyCheck";
-import "./worldLabelInboxCheck";
 import "./billboardStreamCheck";
 import "./planeProjectionCheck";
 import "./rayPlaneCheck";
@@ -382,3 +381,5 @@ import "./imeInputCheck";
 import "./keyNamesCheck";
 import "./deviceLossCheck";
 import "./frameEndCheck";
+// Last: it sets up void2d on a device, and no teardown gives the next file a fresh void2d.
+import "./worldLabelInboxCheck";
