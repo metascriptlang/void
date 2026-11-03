@@ -5,7 +5,29 @@
 
 import { identity } from "../math/math3d";
 import { Program, makeVertexBuffer } from "./gpu3d";
-import { RenderState, Face, Compare } from "../gpu/state";
+import { RenderState, Face, Compare, BlendMode } from "../gpu/state";
+import { TargetLayout } from "../gpu/target";
+import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
+import { programLayout } from "../gpu/door";
+import {
+	BINDING_LENGTH,
+	BINDING_SAMPLER,
+	BINDING_VERTEX_BUFFER,
+	BINDING_VIEW,
+	applyBindings,
+	applyPipeline,
+	applyUniforms,
+	draw,
+} from "../gpu/draw";
+import { shaderProgram } from "../shader/program";
+import {
+	Sampler,
+	Texture2d,
+	Vec4f,
+	binding,
+	textureSampleLevel,
+} from "../shader/std";
+import { PostInput, fullscreenVs } from "./post3d";
 import { Material, Phase, TypedBlock, UniformBlock } from "./material";
 import {
 	GpuMesh, DrawItem, DrawContext, MeshId, MaterialId, MaterialError, addMaterial, reserveBlock,
@@ -62,5 +84,87 @@ export function addScreenMaterial(
 	});
 	if (added.ok) { return added.value; }
 	console.log(`void3d: ${call} could not add its screen material: ${added.error.toString()}`);
+	unreachable;
+}
+
+// scaledCopySize.xy: the pixel size of the pass the copy fills.
+export struct ScaledCopyParams {
+	scaledCopySize: Vec4f;
+}
+
+export struct ScaledCopyBindings {
+	@binding(0) scaledSource: Texture2d;
+	@binding(0) scaledSampler: Sampler;
+	@binding(0) scaledCopyParams: ScaledCopyParams;
+}
+
+// The copy that stretches its source over the whole pass, by UV, so a target of any size fills it.
+export function scaledCopyFs(input: PostInput, b: ScaledCopyBindings): Vec4f {
+	const size = b.scaledCopyParams.scaledCopySize;
+	return textureSampleLevel(b.scaledSource, b.scaledSampler, input.position.xy / size.xy, 0.0);
+}
+
+shaderProgram(scaledCopyProgram, fullscreenVs, scaledCopyFs);
+
+export interface ScaledCopy {
+	pipelines: PipelineCache;
+	params: Vec<float32>;
+	bindings: Vec<uint32>;
+	closed: boolean;
+}
+
+export function empty(this typeof ScaledCopy): ScaledCopy {
+	return {
+		pipelines: PipelineCache.empty(),
+		params: new Array(4),
+		bindings: new Array(BINDING_LENGTH),
+		closed: false,
+	};
+}
+
+// `source` stretched over the open pass of `width` x `height` pixels, read through `sampler`;
+// `over` blends it premultiplied over what the pass holds, else it replaces it.
+export function drawScaledCopy(
+	copy: ScaledCopy,
+	source: uint32,
+	sampler: uint32,
+	triangle: uint32,
+	width: int32,
+	height: int32,
+	over: boolean,
+	targets: TargetLayout,
+): void {
+	if (copy.closed) { stopOnClosedCopy("drawScaledCopy"); }
+	if (width <= 0 || height <= 0) {
+		console.log(`void3d: a scaled copy into a ${width}x${height} pass; ` +
+			"both sides must be positive");
+		unreachable;
+	}
+	const state: RenderState = over ?
+		screenState().withBlendMode(BlendMode.AlphaAdd) : screenState();
+	const pipeline: uint32 = pipelineFor(copy.pipelines, scaledCopyProgram,
+		programLayout(scaledCopyProgram), false, state, targets);
+	applyPipeline(pipeline);
+	for (let i = 0; i < BINDING_LENGTH; i++) { copy.bindings[i] = 0; }
+	copy.bindings[BINDING_VERTEX_BUFFER] = triangle;
+	copy.bindings[BINDING_VIEW] = source;
+	copy.bindings[BINDING_SAMPLER] = sampler;
+	applyBindings(copy.bindings);
+	copy.params[0] = width as float32;
+	copy.params[1] = height as float32;
+	copy.params[2] = 0.0;
+	copy.params[3] = 0.0;
+	applyUniforms(0, copy.params);
+	draw(0, 3, 1);
+}
+
+export function closeScaledCopy(copy: ScaledCopy): void {
+	if (copy.closed) { stopOnClosedCopy("closeScaledCopy"); }
+	closePipelines(copy.pipelines);
+	copy.closed = true;
+}
+
+function stopOnClosedCopy(call: string): void {
+	console.log(`void3d: ${call} on a scaled copy that was closed`);
 	unreachable;
 }

@@ -230,6 +230,8 @@ export interface Renderer {
 	changed: boolean;
 	prepared: boolean;
 	preparedFrame: uint32;
+	// A prepare finished, so its targets hold a frame a later screen half may draw again.
+	kept: boolean;
 	culledCount: int32;
 	meshLodScale: float64;
 	closed: boolean;
@@ -381,6 +383,7 @@ export function createDrawing(
 		changed: true,
 		prepared: false,
 		preparedFrame: 0,
+		kept: false,
 		culledCount: 0,
 		meshLodScale: 1.0,
 		closed: false,
@@ -1196,6 +1199,7 @@ export function openPrepare(this renderer: Renderer): void {
 		console.log("void3d: prepareFrame with a pass already open; it would nest inside it");
 		unreachable;
 	}
+	renderer.kept = false;
 }
 
 // The frame's inputs are taken here, so a change made before the screen half is kept.
@@ -1203,6 +1207,21 @@ export function closePrepare(renderer: Renderer): void {
 	renderer.prepared = true;
 	renderer.preparedFrame = frameIndex();
 	renderer.changed = false;
+	renderer.kept = true;
+}
+
+// Lets this sokol frame's screen half draw the targets the last prepare left, in place of a new
+// prepare, when nothing that prepare read has changed since; answers whether it may.
+export function keepPrepared(renderer: Renderer): boolean {
+	if (renderer.closed) { stopOnClosed("recompose"); }
+	if (renderer.prepared) {
+		console.log("void3d: recompose on a prepared frame no drawToScreen or endPrepared ended");
+		unreachable;
+	}
+	if (!renderer.kept || renderer.needsFrame()) { return false; }
+	renderer.prepared = true;
+	renderer.preparedFrame = frameIndex();
+	return true;
 }
 
 export function openScreen(renderer: Renderer): void {
