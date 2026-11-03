@@ -30,6 +30,8 @@ import {
 	LIGHT_COOKIE,
 	declares,
 	vertexLayoutOf,
+	readsInstanceRows,
+	VertexLayout,
 } from "./gpu3d";
 import { TextureId, NO_TEXTURE } from "./texture";
 import {
@@ -56,6 +58,7 @@ import {
 	DrawContext,
 	DrawItem,
 	DrawRange,
+	InstanceRun,
 	MeshId,
 	MaterialId,
 	HandleError,
@@ -171,6 +174,14 @@ export enum SceneError {
 	MeshLod,
 }
 
+export enum InstanceError {
+	StaleStream,
+	ForeignStream,
+	NotAStream,
+	PastCapacity,
+	RowlessProgram,
+}
+
 export enum MorphNodeError {
 	StaleMesh,
 	ForeignMesh,
@@ -250,6 +261,9 @@ export struct MeshInstance {
 	morphPrimitive: int32;
 	morphRevision: uint64;
 	lod: MeshLodPick | null;
+	// h3d.scene.MeshBatch's instanced primitive: rows of a MeshInstances stream the node pins and
+	// draws its mesh at, each row a world matrix, in place of the node's own world.
+	instances: InstanceRun | null;
 	// The item this mesh fills in the kept list, -1 when it has none, and whether that item
 	// waits in `dirtySlots`.
 	drawSlot: int32;
@@ -555,6 +569,7 @@ export function addMeshNode(
 		morphPrimitive: 0,
 		morphRevision: 0,
 		lod: null,
+		instances: null,
 		drawSlot: -1,
 		itemDirty: false,
 	});
@@ -1089,6 +1104,10 @@ function releasePayload(scene: Scene3D, index: int32): void {
 			if (context.hasMesh(instance.mesh) && !unpinMesh(context, instance.mesh).ok) {
 				unreachable;
 			}
+			const run = instance.instances;
+			if (run !== null && context.hasMesh(run.stream) && !unpinMesh(context, run.stream).ok) {
+				unreachable;
+			}
 			if (instance.morph !== null) {
 				scene.morphNodes -= 1;
 				if (context.hasMesh(instance.mesh) && !releaseMesh(context, instance.mesh).ok) {
@@ -1148,6 +1167,8 @@ function checkPins(scene: Scene3D, count: int32, call: string): void {
 		const instance: MeshInstance = scene.meshes[scene.nodes[node].payload];
 		if (!tallyMeshPin(context, instance.mesh)) { covered = false; }
 		if (!tallyMaterialPin(context, instance.material)) { covered = false; }
+		const run = instance.instances;
+		if (run !== null && !tallyMeshPin(context, run.stream)) { covered = false; }
 	}
 	for (let k = 0; k < count; k++) {
 		const node: int32 = scene.stack[k];
@@ -1155,6 +1176,8 @@ function checkPins(scene: Scene3D, count: int32, call: string): void {
 		const instance: MeshInstance = scene.meshes[scene.nodes[node].payload];
 		clearMeshTally(context, instance.mesh);
 		clearMaterialTally(context, instance.material);
+		const run = instance.instances;
+		if (run !== null) { clearMeshTally(context, run.stream); }
 	}
 	if (!covered) { stopOnPinTaken(call); }
 }
@@ -1321,6 +1344,11 @@ export function setMeshOf(scene: Scene3D, id: NodeId3D, mesh: MeshId): Result<in
 		const _valid: int32 = try validateSkinNode(scene, mesh, scene.meshes[row].material,
 			geometry, scene.meshes[row].skinPalette, scene.meshes[row].range, lod);
 	}
+	const range = scene.meshes[row].range;
+	if (geometry === null && lod === null && range !== null && context.hasMesh(mesh) &&
+		!rangeFits(context, mesh, range)) {
+		return Result.err(SceneError.DrawRange);
+	}
 	const holds: boolean = context.hasMesh(shown);
 	if (holds && context.meshPinned(shown) < 1) { stopOnPinTaken("setMeshOf"); }
 	if (!pinMesh(context, mesh).ok) { return Result.err(meshError(context, mesh)); }
@@ -1339,6 +1367,9 @@ export function setMaterialOf(
 	const row: int32 = scene.nodes[node].payload;
 	const shown: MaterialId = scene.meshes[row].material;
 	if (!context.hasMaterial(material)) { return Result.err(materialError(context, material)); }
+	if (scene.meshes[row].instances !== null && !takesInstances(context, material)) {
+		stopOnRowlessMaterial(node);
+	}
 	const geometry = scene.meshes[row].skinGeometry;
 	if (geometry !== null) {
 		const _valid: int32 = try validateSkinNode(scene, scene.meshes[row].mesh, material,
@@ -1352,6 +1383,87 @@ export function setMaterialOf(
 	scene.meshes[row].material = material;
 	scene.markItemDirty(node);
 	return Result.ok(node);
+}
+
+function rangeFits(context: DrawContext, mesh: MeshId, range: DrawRange): boolean {
+	const total: int32 = context.logicalElementCount(mesh.index);
+	return range.base >= 0 && range.count >= 0 && range.base <= total &&
+		range.count <= total - range.base;
+}
+
+// h3d.scene.Mesh's primitive range for a node whose LOD does not own it: `null` draws the whole
+// mesh. A skin node's range passes the skin's own checks.
+export function setMeshRange(
+	scene: Scene3D, id: NodeId3D, range: DrawRange | null,
+): Result<void, SceneError> {
+	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setMeshRange");
+	const context: DrawContext = scene.context;
+	context.requireOpen("setMeshRange");
+	const row: int32 = scene.nodes[node].payload;
+	if (scene.meshes[row].lod !== null) { return Result.err(SceneError.MeshLod); }
+	const mesh: MeshId = scene.meshes[row].mesh;
+	if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
+	const geometry = scene.meshes[row].skinGeometry;
+	if (geometry !== null) {
+		const _valid: int32 = try validateSkinMesh(scene, mesh, scene.meshes[row].material,
+			geometry, scene.meshes[row].skinPalette, range);
+	} else if (range !== null && !rangeFits(context, mesh, range)) {
+		return Result.err(SceneError.DrawRange);
+	}
+	scene.meshes[row].range = range;
+	scene.markItemDirty(node);
+	return Result.ok(null);
+}
+
+function stopOnRowlessMaterial(node: int32): void {
+	console.log(`void3d: setMaterialOf on instanced node ${node} with a program that reads no ` +
+		"instance rows; setMeshInstances(null) first");
+	unreachable;
+}
+
+function takesInstances(context: DrawContext, material: MaterialId): boolean {
+	const key = context.materials[material.index].program;
+	return !key.skinned && readsInstanceRows(vertexLayoutOf(key));
+}
+
+// MeshBatch's instanced draw: the node draws its mesh once per row of `run`, a MeshInstances
+// stream (draw.ms addStreamMesh, writeStream) whose rows hold world matrices, and pins the stream
+// until it lets go of the run. `null` draws the node at its own world again. The run's count is
+// the caller's to keep within what it wrote to the stream; culling keeps the node whole.
+export function setMeshInstances(
+	scene: Scene3D, id: NodeId3D, run: InstanceRun | null,
+): Result<void, InstanceError> {
+	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setMeshInstances");
+	const context: DrawContext = scene.context;
+	context.requireOpen("setMeshInstances");
+	const row: int32 = scene.nodes[node].payload;
+	if (run !== null) {
+		if (!context.hasMesh(run.stream)) {
+			return Result.err(context.issuedMesh(run.stream) ?
+				InstanceError.StaleStream : InstanceError.ForeignStream);
+		}
+		if (context.meshes[run.stream.index].layout != VertexLayout.MeshInstances) {
+			return Result.err(InstanceError.NotAStream);
+		}
+		if (scene.meshes[row].skinGeometry !== null ||
+			!takesInstances(context, scene.meshes[row].material)) {
+			return Result.err(InstanceError.RowlessProgram);
+		}
+		const capacity: int32 = context.meshes[run.stream.index].instanceCapacity;
+		if (run.first < 0 || run.count < 0 || run.first > capacity ||
+			run.count > capacity - run.first) {
+			return Result.err(InstanceError.PastCapacity);
+		}
+		if (!pinMesh(context, run.stream).ok) { unreachable; }
+	}
+	const shown = scene.meshes[row].instances;
+	if (shown !== null && context.hasMesh(shown.stream)) {
+		if (context.meshPinned(shown.stream) < 1) { stopOnPinTaken("setMeshInstances"); }
+		if (!unpinMesh(context, shown.stream).ok) { unreachable; }
+	}
+	scene.meshes[row].instances = run;
+	scene.markItemDirty(node);
+	return Result.ok(null);
 }
 
 // The flicker path: power moves every few frames, and `collectLights` re-reads it, so nothing
@@ -1374,6 +1486,19 @@ export function setLightRadius(scene: Scene3D, id: NodeId3D, radius: float32): v
 export function setLightPriority(scene: Scene3D, id: NodeId3D, priority: int32): void {
 	const node: int32 = scene.kindRow(id, NodeKind.Light, "setLightPriority");
 	scene.lights[scene.nodes[node].payload].priority = priority;
+}
+
+// SpotLight's angle and fallOff setters, RectangleLight's and CapsuleLight's sizes: read at the
+// next collectLights, which refuses a shape out of range as it does one addLightNode was given.
+export function setLightShape(scene: Scene3D, id: NodeId3D, shape: LightShape): void {
+	const node: int32 = scene.kindRow(id, NodeKind.Light, "setLightShape");
+	scene.lights[scene.nodes[node].payload].shape = shape;
+}
+
+// shadows.enabled's setter; collectLights keeps one caster per map.
+export function setLightShadows(scene: Scene3D, id: NodeId3D, shadows: boolean): void {
+	const node: int32 = scene.kindRow(id, NodeKind.Light, "setLightShadows");
+	scene.lights[scene.nodes[node].payload].shadows = shadows;
 }
 
 // SpotLight.cookie's setter; NO_TEXTURE takes it off.
@@ -1813,6 +1938,7 @@ function fillDrawList(
 				skin: null, skinGeometry: scene.meshes[payload].skinGeometry,
 				skinPalette: scene.meshes[payload].skinPalette, range: scene.meshes[payload].range,
 				lod: scene.meshes[payload].lod, lodSource: lodSourceOf(scene, payload, source),
+				instances: scene.meshes[payload].instances,
 			});
 			if (keep) { scene.drawNodes.push(index); }
 			source = ratioSourceBelow(scene, payload, at, source);
@@ -1973,6 +2099,7 @@ function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): 
 	}
 	items[at].skinPalette = scene.meshes[payload].skinPalette;
 	items[at].range = scene.meshes[payload].range;
+	items[at].instances = scene.meshes[payload].instances;
 	items[at].lodCulled = false;
 	if (items[at].lod !== scene.meshes[payload].lod) {
 		items[at].lod = scene.meshes[payload].lod;
