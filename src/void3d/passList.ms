@@ -200,6 +200,7 @@ function visibleIn(
 	frustum: Frustum3D,
 ): boolean {
 	const geometry = item.skinGeometry;
+	if (item.instances !== null) { return !item.lodCulled; }
 	return !item.lodCulled && (geometry === null ?
 		frustum.intersectsBounds(meshes[item.mesh.index].bounds, item.world) :
 		frustum.intersectsBounds(geometry.bounds, identity()));

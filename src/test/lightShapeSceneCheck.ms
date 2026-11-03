@@ -179,7 +179,7 @@ function refused(light: LightInstance, scale: Vec3, rotation: Quat): boolean {
 
 const UNIT: Vec3 = vec3(1, 1, 1);
 
-test "a spot whose angle, falloff or range cannot make a cone is refused by name" {
+test "a spot whose angle, falloff or range cannot make a cone is refused by name, a hard edge is not" {
 	assert !refused(lightOf(LightKind.Spot, SPOT), UNIT, identityQuat());
 	assert refused(lightOf(LightKind.Spot, NO_SHAPE), UNIT, identityQuat());
 	assert refused(lightOf(LightKind.Spot, { ...SPOT, angle: 3.141592653589793 }), UNIT,
@@ -187,7 +187,7 @@ test "a spot whose angle, falloff or range cannot make a cone is refused by name
 	assert refused(lightOf(LightKind.Spot, { ...SPOT, angle: 4.0 }), UNIT, identityQuat());
 	assert refused(lightOf(LightKind.Spot, { ...SPOT, angle: -1.0 }), UNIT, identityQuat());
 	assert refused(lightOf(LightKind.Spot, { ...SPOT, falloff: -0.1 }), UNIT, identityQuat());
-	assert refused(lightOf(LightKind.Spot, { ...SPOT, falloff: 0.9 }), UNIT, identityQuat());
+	assert !refused(lightOf(LightKind.Spot, { ...SPOT, falloff: 0.9 }), UNIT, identityQuat());
 	assert refused({ ...lightOf(LightKind.Spot, SPOT), radius: 0.0 }, UNIT, identityQuat());
 	assert refused({ ...lightOf(LightKind.Spot, SPOT), radius: -2.0 }, UNIT, identityQuat());
 	const notANumber: float32 = (0.0 / 0.0) as float32;

@@ -252,15 +252,19 @@ test "lightShape capsule radius clamps to range while zero radius stays finite o
 	}
 }
 
-test "lightShape singular queries refuse without repaired axes or guessed limits" {
+test "lightShape singular queries refuse without repaired axes or guessed limits; a hard spot edge is a step" {
 	let spot: SpotLightShape = spotX();
 	const coincident = spot.angularWeight(spot.position);
 	assert !coincident.ok;
 	if (!coincident.ok) { assert coincident.error == LightShapeError.UndefinedDirection; }
 	spot.cone.falloffRadians = 0.7853981634;
 	const hard = spot.angularWeight(vec3(8.0, -2.0, 5.0));
-	assert !hard.ok;
-	if (!hard.ok) { assert hard.error == LightShapeError.SingularAngle; }
+	assert hard.ok;
+	if (hard.ok) { assert hard.value == 1.0; }
+	spot.cone = { fullAngleRadians: 0.0001, falloffRadians: 0.0 };
+	const pinhole = spot.angularWeight(vec3(8.0, -2.0, 5.0));
+	assert !pinhole.ok;
+	if (!pinhole.ok) { assert pinhole.error == LightShapeError.SingularAngle; }
 	const badUp = spotX().perspectiveCamera(vec3(1.0, 0.0, 0.0));
 	assert !badUp.ok;
 	if (!badUp.ok) { assert badUp.error == LightShapeError.BadAxes; }
