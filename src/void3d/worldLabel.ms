@@ -8,6 +8,7 @@ import { Scene2D, NodeRef } from "../void2d/node";
 import "../void2d/scene";
 import { textWidth, textHeight } from "../void2d/render";
 import { Color } from "../void2d/types";
+import { FontId, DEFAULT_FONT } from "../void2d/font";
 import { Anchor, ANCHOR_CENTER } from "./billboard";
 import { CameraBasis, rotationOfBasis } from "./camera";
 import { Program, ProgramKey, MATERIAL_UNIFORM_SLOT } from "./gpu3d";
@@ -40,6 +41,7 @@ export enum WorldLabelError {
 }
 
 export struct WorldLabelStyle {
+	font: FontId;
 	fontSize: float32;
 	color: Color;
 	pixelsPerUnit: float32;
@@ -72,7 +74,7 @@ export interface WorldLabel {
 
 export function plainStyle(this typeof WorldLabelStyle, pixelsPerUnit: float32): WorldLabelStyle {
 	return {
-		fontSize: 16.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+		font: DEFAULT_FONT, fontSize: 16.0, color: { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
 		pixelsPerUnit: pixelsPerUnit, anchor: ANCHOR_CENTER, filter: FilterMode.Linear,
 	};
 }
@@ -193,7 +195,9 @@ export function create(
 	const context: DrawContext = scene.context;
 	const ui: Scene2D = Scene2D.create(CLEAR);
 	const words: NodeRef =
-		ui.label(text, style.fontSize, style.color).at(LABEL_PAD as float32, LABEL_PAD as float32);
+		ui.label(text, style.fontSize, style.color)
+			.setFont(style.font)
+			.at(LABEL_PAD as float32, LABEL_PAD as float32);
 	ui.add(words);
 	const width: int32 = texelsAcross(words.textWidth(), 0.0);
 	const height: int32 = texelsAcross(words.textHeight(), 0.0);
@@ -232,11 +236,8 @@ export function create(
 		dropMesh(context, ui, target, shown.value, uploaded.value);
 		return Result.err(WorldLabelError.Material);
 	}
-	const scale: Vec3 = vec3(
-		(width as float32) / style.pixelsPerUnit, (height as float32) / style.pixelsPerUnit, 1.0,
-	);
 	const placed: Result<NodeId3D, SceneError> = addMeshNode(
-		scene, parent, { ...Transform3D.identity(), scale: scale }, uploaded.value, material.value,
+		scene, parent, { ...Transform3D.identity(), scale: quadScale(width, height, style.pixelsPerUnit) }, uploaded.value, material.value,
 	);
 	if (!placed.ok) {
 		const _material: Result<int32, HandleError> = releaseMaterial(context, material.value);
@@ -272,7 +273,19 @@ export function redraw(this label: WorldLabel): void {
 		label.width, label.height, label.target.width, label.target.height, originTopLeft(),
 	);
 	label.writeParams();
-	if (label.posed) { label.place(); }
+	if (label.posed) { label.place(); } else { label.fitQuad(); }
+}
+
+function quadScale(width: int32, height: int32, pixelsPerUnit: float32): Vec3 {
+	return vec3((width as float32) / pixelsPerUnit, (height as float32) / pixelsPerUnit, 1.0);
+}
+
+function fitQuad(this label: WorldLabel): void {
+	const scene: Scene3D = label.scene;
+	const row: int32 = scene.liveRow(label.node, "refreshLabel");
+	setLocal(scene, label.node, {
+		...scene.nodes[row].local, scale: quadScale(label.width, label.height, label.pixelsPerUnit),
+	});
 }
 
 export function setLabelText(label: WorldLabel, text: string): void {
@@ -339,9 +352,9 @@ export function chainWorld(scene: Scene3D, row: int32): Mat4 {
 function place(this label: WorldLabel): void {
 	const scene: Scene3D = label.scene;
 	const row: int32 = scene.liveRow(label.node, "faceCamera");
-	const width: float32 = (label.width as float32) / label.pixelsPerUnit;
-	const height: float32 = (label.height as float32) / label.pixelsPerUnit;
-	const world: Mat4 = composeTransform(label.position, label.rotation, vec3(width, height, 1.0));
+	const world: Mat4 = composeTransform(
+		label.position, label.rotation, quadScale(label.width, label.height, label.pixelsPerUnit),
+	);
 	const parent: int32 = scene.nodes[row].parent;
 	if (parent == NO_NODE_3D) { stopOnMirroredParent(); }
 	const parentWorld: Mat4 = chainWorld(scene, parent);
