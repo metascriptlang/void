@@ -113,6 +113,8 @@ import "./typedBlocksCheck";
 import "./sceneInstancesCheck";
 import "./sceneMeshRangeCheck";
 import "./sceneLightSetterCheck";
+import "./skyCheck";
+import "./screenCopyCheck";
 import "./planeProjectionCheck";
 import "./rayPlaneCheck";
 import "./boundsCheck";
