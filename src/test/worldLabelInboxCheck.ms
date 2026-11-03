@@ -60,11 +60,12 @@ when (voidDummy) {
 		const context: DrawContext = DrawContext.withUniformCapacity(MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH);
 		const scene: Scene3D = Scene3D.create(context);
 		const font: FontId = labelFont();
+		const loadsBefore: int32 = defaultFaceLoads();
 		const label: WorldLabel = labelIn(scene, "Hello", font);
 		assert refreshLabel(label);
 		assert label.text.textStyle().font == font;
 		assert label.width > 0;
-		assert defaultFaceLoads() == 0;
+		assert defaultFaceLoads() == loadsBefore;
 		closeLabel(label);
 		closeContext(context);
 	}
