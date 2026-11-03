@@ -172,6 +172,7 @@ export function writeSkyParams(
 	writeSkyCamera(sky.params, camera);
 	sky.params[SKY_LOOK] = environment.power * environment.power;
 	sky.params[SKY_LOOK + 1] = lodOf(sky, environment);
+	// PENDING3D: sky-clamps-at-hdr-max
 	sky.params[SKY_LOOK + 2] = environment.hdrMax;
 	sky.params[SKY_LOOK + 3] = 0.0;
 	sky.params[SKY_TURN] = Math.cos(environment.rotation as float64) as float32;

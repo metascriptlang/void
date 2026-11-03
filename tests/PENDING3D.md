@@ -115,6 +115,7 @@ The original hashes in `docs/baselines3d.sha256` remain unchanged for these conf
 | `m16anchor_6.ppm` | `e28f212c0fea374bc15c2ddb83434c90bef930164d740b8a3a67522b0c9e4010` | `3024f73f0e4690b57688d066e19444f36622ed144b7065f4439bb4bb8a3fa82d` |
 | `m16anchor_11.ppm` | `c8afb551f907543a3640792f4a855dbb318ea0c8a9ad2063b68ce190576bd820` | `743a2608485f205ff1ac0e62de7731859dd49cf39de1b4b2dc6407a2b14085bb` |
 | `m16anchor_16.ppm` | `2413c186a2bd9f05c5d25cda8ffd56f11ac8edf6ecb24ce966393f9a28aa50aa` | `6e88de36a4a0ef5341fc9602dc51b6bc6b41ec345926906cb3c906b37be1041e` |
+| `sky-clamps-at-hdr-max` | The drawn sky clamps every mode at the environment's `hdrMax`. Heaps' `pbr/Renderer.hx` sky clamps the irradiance and specular modes at 1.0. Kept so the sky and the light it gives saturate at one level. | `src/void3d/sky.ms` | deliberate |
 
 ## Deferred measurement: generic rigid mesh instancing
 
