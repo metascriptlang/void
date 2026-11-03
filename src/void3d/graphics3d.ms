@@ -13,15 +13,8 @@ import {
 import { addPoint } from "./bounds";
 import { Camera3D, CameraView } from "./camera";
 import { finiteVec } from "./colliderMath";
-import {
-	LINE_COLOR,
-	LINE_FAR,
-	LINE_LENGTH_SCALE,
-	LINE_NEAR,
-	LINE_PIXEL_SIZE,
-	LINE_UNIFORM_LENGTH,
-	LINE_WIDTH,
-} from "./gpu3d";
+import { LineParams } from "./shader3d";
+import { writeUniform } from "../shader/uniform";
 
 export struct GraphicsPoint {
 	position: Vec3;
@@ -112,10 +105,26 @@ export function moveTo(
 	return Result.ok(null);
 }
 
-// The line program's block (gpu3d.ms LINE_*) for `graphics` drawn through `camera`'s `view`:
-// lineStyle's width as LineShader's, Graphics' lengthScale of 1, the view's target as pixelSize
-// (RenderContext's 2 / width, 2 / height) and the camera's near and far, then `color`, the
-// material colour the vertex colours multiply.
+// The line program's block for `graphics` drawn through `camera`'s `view`: lineStyle's width as
+// LineShader's, Graphics' lengthScale of 1, the view's target as pixelSize (RenderContext's
+// 2 / width, 2 / height) and the camera's near and far, then `color`, the material colour the
+// vertex colours multiply.
+export function lineParams(
+	graphics: Graphics3D,
+	camera: Camera3D,
+	view: CameraView,
+	color: Rgba,
+): LineParams {
+	return {
+		lineShape: {
+			x: graphics.width, y: 1.0,
+			z: 2.0 / (view.texelWidth as float32), w: 2.0 / (view.texelHeight as float32),
+		},
+		lineDepth: { x: camera.nearPlane, y: camera.farPlane, z: 0.0, w: 0.0 },
+		lineColor: { x: color.red, y: color.green, z: color.blue, w: color.alpha },
+	};
+}
+
 export function writeLineBlock(
 	graphics: Graphics3D,
 	camera: Camera3D,
@@ -123,17 +132,8 @@ export function writeLineBlock(
 	color: Rgba,
 	out: Span<float32>,
 ): void {
-	for (let i = 0; i < LINE_UNIFORM_LENGTH; i++) { out[i] = 0.0; }
-	out[LINE_WIDTH] = graphics.width;
-	out[LINE_LENGTH_SCALE] = 1.0;
-	out[LINE_PIXEL_SIZE] = 2.0 / (view.texelWidth as float32);
-	out[LINE_PIXEL_SIZE + 1] = 2.0 / (view.texelHeight as float32);
-	out[LINE_NEAR] = camera.nearPlane;
-	out[LINE_FAR] = camera.farPlane;
-	out[LINE_COLOR] = color.red;
-	out[LINE_COLOR + 1] = color.green;
-	out[LINE_COLOR + 2] = color.blue;
-	out[LINE_COLOR + 3] = color.alpha;
+	const params: LineParams = lineParams(graphics, camera, view, color);
+	writeUniform<LineParams>(out, 0, params);
 }
 
 export function clearGraphics(ref graphics: Graphics3D): void {
