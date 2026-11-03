@@ -106,6 +106,7 @@ import "./colliderHeapsCheck";
 import "./sceneHeapsCheck";
 import "./meshDataHeapsCheck";
 import "./math3dHeapsCheck";
+import "./campfireImageCheck";
 import "./planeProjectionCheck";
 import "./rayPlaneCheck";
 import "./boundsCheck";
