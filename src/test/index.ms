@@ -116,6 +116,7 @@ import "./sceneLightSetterCheck";
 import "./skyCheck";
 import "./screenCopyCheck";
 import "./worldLabelInboxCheck";
+import "./billboardStreamCheck";
 import "./planeProjectionCheck";
 import "./rayPlaneCheck";
 import "./boundsCheck";
