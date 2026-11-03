@@ -2,11 +2,9 @@
 // params and constants, written into the decal's block, and the pass a decal phase draws it with.
 
 import { RenderState, BlendMode, Compare, Face } from "../gpu/state";
-import {
-	Program, DECAL_UNIFORM_LENGTH, DECAL_COLOR, DECAL_FADE_START, DECAL_FADE_END, DECAL_FADE_POWER,
-	DECAL_EMISSIVE, DECAL_CENTERED, DECAL_GAMMA_CORRECT, DECAL_AUTO_ALPHA, DECAL_TONE_MAPPED,
-	DECAL_NORMAL_FADE_START, DECAL_NORMAL_FADE_END, DECAL_NORMAL_FADE,
-} from "./gpu3d";
+import { Program, DECAL_UNIFORM_LENGTH } from "./gpu3d";
+import { DecalParams } from "./shader3d";
+import { writeUniform } from "../shader/uniform";
 import { Material, Phase } from "./material";
 import { Rgba } from "./meshData";
 
@@ -67,32 +65,39 @@ function finiteOverlay(overlay: DecalOverlay): boolean {
 		Number.isFinite(overlay.fadeEnd) && Number.isFinite(overlay.fadePower) && normalFade;
 }
 
-export function decalBlock(
+export function decalParams(
 	overlay: DecalOverlay,
 	pass: DecalPass,
-): Result<Vec<float32>, DecalError> {
+): Result<DecalParams, DecalError> {
 	if (!finiteOverlay(overlay)) { return Result.err(DecalError.NonFinite); }
 	if (!(overlay.fadePower > 0.0)) { return Result.err(DecalError.FadePower); }
 	if (!(overlay.fadeEnd > overlay.fadeStart)) { return Result.err(DecalError.FadeRange); }
 	if (overlay.normalFade && !(overlay.normalFadeEnd > overlay.normalFadeStart)) {
 		return Result.err(DecalError.NormalFadeRange);
 	}
+	const color: Rgba = overlay.color;
+	return Result.ok({
+		decalColor: { x: color.red, y: color.green, z: color.blue, w: color.alpha },
+		decalFade: {
+			x: overlay.fadeStart, y: overlay.fadeEnd, z: overlay.fadePower, w: overlay.emissive,
+		},
+		decalMode: {
+			x: flag(overlay.centered), y: flag(overlay.gammaCorrect), z: flag(overlay.autoAlpha),
+			w: flag(pass == DecalPass.BeforeToneMap),
+		},
+		decalNormalFade: {
+			x: overlay.normalFadeStart, y: overlay.normalFadeEnd, z: flag(overlay.normalFade), w: 0.0,
+		},
+	});
+}
+
+export function decalBlock(
+	overlay: DecalOverlay,
+	pass: DecalPass,
+): Result<Vec<float32>, DecalError> {
+	const params: DecalParams = try decalParams(overlay, pass);
 	let block: Vec<float32> = new Array(DECAL_UNIFORM_LENGTH);
-	block[DECAL_COLOR] = overlay.color.red;
-	block[DECAL_COLOR + 1] = overlay.color.green;
-	block[DECAL_COLOR + 2] = overlay.color.blue;
-	block[DECAL_COLOR + 3] = overlay.color.alpha;
-	block[DECAL_FADE_START] = overlay.fadeStart;
-	block[DECAL_FADE_END] = overlay.fadeEnd;
-	block[DECAL_FADE_POWER] = overlay.fadePower;
-	block[DECAL_EMISSIVE] = overlay.emissive;
-	block[DECAL_CENTERED] = flag(overlay.centered);
-	block[DECAL_GAMMA_CORRECT] = flag(overlay.gammaCorrect);
-	block[DECAL_AUTO_ALPHA] = flag(overlay.autoAlpha);
-	block[DECAL_TONE_MAPPED] = flag(pass == DecalPass.BeforeToneMap);
-	block[DECAL_NORMAL_FADE_START] = overlay.normalFadeStart;
-	block[DECAL_NORMAL_FADE_END] = overlay.normalFadeEnd;
-	block[DECAL_NORMAL_FADE] = flag(overlay.normalFade);
+	writeUniform<DecalParams>(block, 0, params);
 	return Result.ok(block);
 }
 
