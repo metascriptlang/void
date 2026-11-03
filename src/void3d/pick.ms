@@ -2,8 +2,9 @@
 // non-physics branch): a ray against the visible meshes under pickable nodes, each tested
 // against its bounds and then its triangles, the nearest hit kept.
 
-import { Vec3, Mat4 } from "../math/math3d";
+import { Vec3, Mat4, vec3 } from "../math/math3d";
 import { Bounds3D } from "./bounds";
+import { Sphere3D } from "./sphere";
 import { MeshData, MeshRayHit, Uv } from "./meshData";
 import { rayIntersection, rayIntersectionElements, deformIfStale } from "./skinGeometry";
 import { DrawContext, DrawRange } from "./draw";
@@ -43,6 +44,8 @@ struct MeshHit {
 }
 
 const MESH_MISS: MeshRayHit = { distance: -1.0, uv: null };
+
+const SPHERE_REJECT_MARGIN: float32 = 1.001;
 
 const MISS: MeshHit = { distance: -1.0, point: { x: 0.0, y: 0.0, z: 0.0 }, uv: null };
 
@@ -151,6 +154,7 @@ function meshHit(
 ): MeshHit {
 	const box: Bounds3D = data.bounds;
 	if (box.isEmpty()) { return MISS; }
+	if (ray.missesWorldSphere(box, world)) { return MISS; }
 	const local: Ray = ray.transformed(world.inverseAffine());
 	if (box.rayIntersection(local) < 0.0 && !box.contains(local.origin)) { return MISS; }
 	const face: Face = seenThrough(culling, world);
@@ -164,6 +168,22 @@ function meshHit(
 	if (hit.distance < 0.0) { return MISS; }
 	const point: Vec3 = local.pointAt(hit.distance) * world;
 	return { distance: (point - ray.origin).length(), point: point, uv: hit.uv };
+}
+
+// The box's bounding sphere carried to world space, its radius grown by the longest scaled
+// axis and by a rounding margin, so a miss costs a point transform instead of the matrix inverse
+// and a ray grazing the box is never rejected. A test that cannot answer (a non-finite input)
+// rejects nothing; the exact test below still decides.
+function missesWorldSphere(this ray: Ray, box: Bounds3D, world: Mat4): boolean {
+	const local: Sphere3D = box.toSphere();
+	const scaleX: float32 = vec3(world.m11, world.m12, world.m13).length();
+	const scaleY: float32 = vec3(world.m21, world.m22, world.m23).length();
+	const scaleZ: float32 = vec3(world.m31, world.m32, world.m33).length();
+	const scale: float32 = Math.max(scaleX, Math.max(scaleY, scaleZ)) as float32;
+	const radius: float32 = local.radius * scale * SPHERE_REJECT_MARGIN;
+	const sphere: Sphere3D = { center: local.center * world, radius: radius };
+	const crossed = sphere.rayIntersection(ray);
+	return crossed.ok && crossed.value < 0.0;
 }
 
 // A mirroring world matrix turns the local winding over on screen, so the face the pass culls
