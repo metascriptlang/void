@@ -40,6 +40,7 @@ import {
 	texels,
 	uniformGroup,
 	vertexBuffer,
+	drawDirectRows,
 } from "./webgpuFixtures.ms";
 import { glWindowError, glWindowOpen, glWindowReadback } from "./glWindow.h";
 
@@ -48,8 +49,11 @@ import { glWindowError, glWindowOpen, glWindowReadback } from "./glWindow.h";
 @passL("-luser32");
 
 const WHITE: uint32 = 0xFFFFFFFF;
+const GLES3_FRAGMENT_UNIFORM_BYTES: int64 = 896 * 4;
 
 const VERTEX_GLSL = "#version 430\nlayout(location = 0) in vec2 position;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); }\n";
+const COLOURED_VERTEX_GLSL = "#version 430\nlayout(location = 0) in vec2 position;\nlayout(location = 1) in vec4 colour;\nout vec4 tint;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); tint = colour; }\n";
+const COLOURED_FRAGMENT_GLSL = "#version 430\nin vec4 tint;\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = tint; }\n";
 const FRAGMENT_GLSL = "#version 430\nuniform vec4 params[1];\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = params[0]; }\n";
 const TEXTURED_VERTEX_GLSL = "#version 430\nlayout(location = 0) in vec2 position;\nout vec2 uv;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); uv = position * 0.5 + 0.5; }\n";
 const TEXTURED_FRAGMENT_GLSL = "#version 430\nlayout(binding = 0) uniform sampler2D tex_smp;\nin vec2 uv;\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = texture(tex_smp, uv); }\n";
@@ -64,7 +68,7 @@ function stopOnGl(message: string): void {
 
 function openDevice(): GPUDevice {
 	if (glWindowOpen() != 1) {
-		const error: string = glWindowError();
+		const error: string = glWindowError() as string;
 		stopOnGl(error);
 	}
 	return requestDevice({
@@ -86,6 +90,19 @@ function flatShader(device: GPUDevice): GPUShaderModule {
 	};
 	descriptor.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: -1, nativeName: "params", textureBinding: -1 };
 	descriptor.attributes[0] = { location: 0, nativeName: "position", semanticIndex: 0 };
+	return device.createShaderModule(descriptor);
+}
+
+function colouredShader(device: GPUDevice): GPUShaderModule {
+	let descriptor: GPUShaderModuleDescriptor = {
+		label: "coloured",
+		vertexCode: COLOURED_VERTEX_GLSL,
+		vertexEntryPoint: "",
+		fragmentCode: COLOURED_FRAGMENT_GLSL,
+		fragmentEntryPoint: "",
+	};
+	descriptor.attributes[0] = { location: 0, nativeName: "position", semanticIndex: 0 };
+	descriptor.attributes[1] = { location: 1, nativeName: "colour", semanticIndex: 1 };
 	return device.createShaderModule(descriptor);
 }
 
@@ -188,6 +205,17 @@ test "a 4x multisampled target resolves into its single-sample resolve target" {
 	const pixels = drawTriangle(device, 4, 0);
 	assert pixel(pixels, 0, 0) == BLUE;
 	assert pixel(pixels, 32, 32) == RED;
+	device.destroy();
+}
+
+test "two direct indexed draws honour firstIndex, baseVertex and firstInstance" {
+	const device = openDevice();
+	const target = colourTarget(device, 1);
+	drawDirectRows(device, colouredShader(device), target);
+	const pixels = readPixelsBottomUp(target);
+	assert pixel(pixels, 2, 32) == GREEN;
+	assert pixel(pixels, 61, 32) == RED;
+	assert pixel(pixels, 32, 32) == BLUE;
 	device.destroy();
 }
 
@@ -916,6 +944,61 @@ test "a fragment shader reads a read-only storage buffer" {
 	device.destroy();
 }
 
+const STORAGE_VERTEX_GLSL = "#version 430\nlayout(location = 0) in vec2 position;\nlayout(std430, binding = 0) readonly buffer Tints { vec4 tints[]; };\nout vec4 tint;\nvoid main() { gl_Position = vec4(position, 0.0, 1.0); tint = tints[0]; }\n";
+
+test "a vertex shader reads a read-only storage buffer through a binding at an offset" {
+	const device = openDevice();
+	let descriptor: GPUShaderModuleDescriptor = {
+		label: "storage vertex",
+		vertexCode: STORAGE_VERTEX_GLSL,
+		vertexEntryPoint: "",
+		fragmentCode: COLOURED_FRAGMENT_GLSL,
+		fragmentEntryPoint: "",
+	};
+	descriptor.bindings[0] = {
+		group: 1,
+		binding: 0,
+		kind: "storage-buffer",
+		visibility: GPUShaderStage.VERTEX as int32,
+		bufferType: "read-only-storage",
+		nativeSlot: 0,
+	};
+	descriptor.attributes[0] = { location: 0, nativeName: "position", semanticIndex: 0 };
+	const module = device.createShaderModule(descriptor);
+	const pipeline = flatPipeline(device, module, 1);
+	const tints = device.createBuffer({
+		label: "tints",
+		size: 512,
+		usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32),
+	});
+	let words: Vec<float32> = new Array(128);
+	for (let i = 0; i < 128; i++) { words[i] = 0.0; }
+	words[1] = 1.0;
+	words[3] = 1.0;
+	words[64] = 1.0;
+	words[67] = 1.0;
+	device.queue.writeBuffer(tints, 0, words);
+	let group: GPUBindGroupDescriptor = { label: "tints", layout: pipeline.getBindGroupLayout(1) };
+	group.entries[0] = { binding: 0, buffer: tints, offset: 256, size: 16 };
+	const vertices = vertexBuffer(device, 24);
+	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
+	device.queue.writeBuffer(vertices, 0, triangle);
+	const target = colourTarget(device, 1);
+	const noOffsets: Vec<uint32> = [];
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
+	pass.setPipeline(pipeline);
+	pass.setVertexBuffer(0, vertices, 0);
+	pass.setBindGroup(1, device.createBindGroup(group), noOffsets);
+	pass.draw(3, 1, 0, 0);
+	pass.end();
+	device.queue.submit(encoder.finish());
+	const pixels = readPixelsBottomUp(target);
+	assert pixel(pixels, 0, 0) == BLUE;
+	assert pixel(pixels, 32, 32) == RED;
+	device.destroy();
+}
+
 test "the limits are the context's own and the features say what the context can do" {
 	const device = openDevice();
 	const limits = device.limits();
@@ -923,7 +1006,7 @@ test "the limits are the context's own and the features say what the context can
 	assert limits.maxTextureArrayLayers >= 256 && limits.maxBindGroups == 2;
 	assert limits.maxSampledTexturesPerShaderStage > 0 && limits.maxSamplersPerShaderStage > 0;
 	assert limits.maxStorageBuffersPerShaderStage > 0 && limits.maxStorageTexturesPerShaderStage > 0;
-	assert limits.maxUniformBuffersPerShaderStage > 0 && limits.maxUniformBufferBindingSize >= 16384;
+	assert limits.maxUniformBuffersPerShaderStage > 0 && limits.maxUniformBufferBindingSize >= GLES3_FRAGMENT_UNIFORM_BYTES;
 	assert limits.maxStorageBufferBindingSize > 0 && limits.maxVertexBuffers > 0 && limits.maxVertexAttributes >= 16;
 	assert limits.maxColorAttachments >= 4 && limits.maxComputeWorkgroupSizeX >= 1024 && limits.maxComputeWorkgroupSizeY >= 1024;
 	assert limits.maxComputeWorkgroupSizeZ >= 64 && limits.maxComputeInvocationsPerWorkgroup >= 1024;

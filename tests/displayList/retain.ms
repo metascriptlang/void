@@ -16,6 +16,7 @@ import {
 	effectField,
 	vertexField,
 	uiInstanceField,
+	uiInstanceWord,
 	spriteInstanceField,
 	COMMAND_FLOATS,
 	CMD_KIND,
@@ -40,16 +41,20 @@ import {
 	uploaded,
 } from "../../src/void2d/displayList";
 import {
-	REC_UI_FLOATS, REC_SPRITE_FLOATS, REC_UI_ORIGIN_SIZE, REC_SPRITE_ORIGIN_SIZE,
+	UI_WORDS, REC_SPRITE_FLOATS, WORD_UI_ORIGIN_SIZE, REC_SPRITE_ORIGIN_SIZE, WORD_UI_COLOR_FILL,
+	WORD_UI_CLIP_RECT,
 } from "../../src/void2d/instanceLayout";
-import { rgba, tile, identity2d, vec2, Tile, whiteTile } from "../../src/void2d/types";
+import { Color, rgba, tile, identity2d, vec2, Tile, whiteTile } from "../../src/void2d/types";
+import { TextRun, UnderlineStyle } from "../../src/void2d/textLayout";
+import { DEFAULT_FONT } from "../../src/void2d/font";
+import { CornerRadii } from "../../src/void2d/boxStyle";
 
 const W: float32 = 200.0;
 const H: float32 = 120.0;
 
 struct Recording {
 	counts: Vec<int32>;
-	floats: Vec<float32>;
+	floats: Vec<float64>;
 }
 
 function capture(): Recording {
@@ -57,7 +62,7 @@ function capture(): Recording {
 		commandCount(), effectCount(), vertexCount(), uiInstanceCount(), spriteInstanceCount(),
 		targetCommandCount(),
 	];
-	let floats: Vec<float32> = [];
+	let floats: Vec<float64> = [];
 	for (let i: int32 = 0; i < commandCount(); i++) {
 		for (let f: int32 = 0; f < COMMAND_FLOATS; f++) { floats.push(commandField(i, f)); }
 	}
@@ -68,7 +73,10 @@ function capture(): Recording {
 		for (let f: int32 = 0; f < VERTEX_FLOATS; f++) { floats.push(vertexField(i, f)); }
 	}
 	for (let i: int32 = 0; i < uiInstanceCount(); i++) {
-		for (let f: int32 = 0; f < REC_UI_FLOATS; f++) { floats.push(uiInstanceField(i, f)); }
+		for (let w: int32 = 0; w < WORD_UI_COLOR_FILL; w++) { floats.push(uiInstanceField(i, w)); }
+		for (let w: int32 = WORD_UI_COLOR_FILL; w < UI_WORDS; w++) {
+			floats.push(uiInstanceWord(i, w) as float64);
+		}
 	}
 	for (let i: int32 = 0; i < spriteInstanceCount(); i++) {
 		for (let f: int32 = 0; f < REC_SPRITE_FLOATS; f++) {
@@ -357,8 +365,8 @@ test "a card's colour rewrites its one UI record and nothing else" {
 	assert end.commands == start.commands;
 	const uiBase: int32 = before.counts[0] * COMMAND_FLOATS + before.counts[1] * EFFECT_FLOATS +
 		before.counts[2] * VERTEX_FLOATS;
-	const from: int32 = uiBase + start.uiInstances * REC_UI_FLOATS;
-	const to: int32 = from + REC_UI_FLOATS;
+	const from: int32 = uiBase + start.uiInstances * UI_WORDS;
+	const to: int32 = from + UI_WORDS;
 	let changed: int32 = 0;
 	for (let k: int32 = 0; k < (before.floats.length as int32); k++) {
 		if (before.floats[k] != after.floats[k]) {
@@ -546,6 +554,14 @@ test "a card's colour marks one UI range one record long, and an undone write ma
 	assert !s.context.dirtySprites && !s.context.dirtyVertices;
 }
 
+function plainRun(len: int32, color: Color): TextRun {
+	const clear: Color = rgba(0.0, 0.0, 0.0, 0.0);
+	return {
+		len: len, font: DEFAULT_FONT, color: color, background: clear, underline: clear,
+		underlineStyle: UnderlineStyle.Solid, strikethrough: clear, overline: clear,
+	};
+}
+
 function caretScene(): Scene2D {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const editor = s.label("caret", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
@@ -573,6 +589,109 @@ test "a caret blink writes the caret's instance and nothing else" {
 	assert s.context.dirtyUi[1] == end.uiInstances;
 	assert !s.context.dirtySprites && !s.context.dirtyVertices;
 	assert same(hidden, fullFrame(s));
+}
+
+test "an edit inside one line of a label writes that line and skips the lines it kept" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const editor = s.label("alpha\nbeta\ngamma", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
+	editor.setCursorIndex(2, rgba(1.0, 0.8, 0.3, 1.0));
+	editor.setCursorBlinkTime(0.0);
+	s.add(editor);
+	frame(s);
+	frame(s);
+	const skipped: int32 = s.context.uiSkipped;
+	editor.setText("alpha\nbexa\ngamma");
+	assert check(s, "one line edited", "patch");
+	assert s.context.uiSkipped - skipped == 10;
+	editor.setText("alpha\nbexa\ngammo");
+	assert check(s, "the last line edited", "patch");
+	assert s.context.uiSkipped - skipped == 19;
+	editor.setColor(rgba(0.5, 1.0, 1.0, 1.0));
+	assert check(s, "a colour", "patch");
+	assert s.context.uiSkipped - skipped == 19;
+	uploaded();
+	editor.setText("alpha\nbexy\ngammo");
+	const edited: Recording = frame(s);
+	const start: int32 = paintStartOf(editor.id.index).uiInstances;
+	assert s.context.dirtyUiTotal == 2;
+	assert s.context.dirtyUi[0] == start + 5 && s.context.dirtyUi[1] == start + 9;
+	assert s.context.dirtyUi[2] == start + 14 && s.context.dirtyUi[3] == start + 15;
+	assert !s.context.dirtySprites && !s.context.dirtyVertices;
+	assert same(edited, fullFrame(s));
+}
+
+test "a Mask resize writes its label's kept lines again under the new clip" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const m = s.mask(100.0, 40.0).at(10.0, 10.0);
+	const editor = s.label("alpha\nbeta\ngamma", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
+	editor.setCursorIndex(2, rgba(1.0, 0.8, 0.3, 1.0));
+	editor.setCursorBlinkTime(0.0);
+	m.addChild(editor);
+	s.add(m);
+	frame(s);
+	frame(s);
+	m.setSize(60.0, 40.0);
+	editor.setText("alpha\nbexa\ngamma");
+	s.paint(W, H, 1.0);
+	const start: int32 = paintStartOf(editor.id.index).uiInstances;
+	const right: float32 = uiInstanceField(start, WORD_UI_CLIP_RECT + 2);
+	frameEnd();
+	s.clearChanges();
+	s.retryRefused();
+	assert right == 70.0;
+	m.setSize(50.0, 40.0);
+	editor.setText("alpha\nbexy\ngamma");
+	assert check(s, "a Mask resize with one line edited", "splice");
+}
+
+test "a label carried into the spare context by a splice writes its lines again" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const title = s.label("ab", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
+	const editor = s.label("alpha\nbeta\ngamma", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 20.0);
+	editor.setCursorIndex(2, rgba(1.0, 0.8, 0.3, 1.0));
+	editor.setCursorBlinkTime(0.0);
+	s.add(title);
+	s.add(editor);
+	frame(s);
+	frame(s);
+	const splices: int32 = s.splices;
+	title.setText("abc");
+	frame(s);
+	assert s.splices == splices + 1;
+	editor.setText("alph\nbeta\ngammax");
+	assert check(s, "lines shifted back by the title's growth", "patch");
+}
+
+test "an edit that changes a label's glyph count copies its written lines into the new context" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const editor = s.label("alpha\nbeta\ngamma", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
+	editor.setCursorIndex(2, rgba(1.0, 0.8, 0.3, 1.0));
+	editor.setCursorBlinkTime(0.0);
+	s.add(editor);
+	frame(s);
+	frame(s);
+	const copied: int32 = s.context.uiCopied + s.spareContext.uiCopied;
+	editor.setText("alpha\nxbeta\ngamma");
+	assert check(s, "a glyph inserted in the middle line", "splice");
+	assert s.context.uiCopied + s.spareContext.uiCopied - copied == 10;
+	editor.setText("alpha\nxbeta\ngam");
+	assert check(s, "a shorter last line", "splice");
+	assert s.context.uiCopied + s.spareContext.uiCopied - copied == 23;
+}
+
+test "a styled label's run colour change writes every line again" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const editor = s.label("alpha\nbeta", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
+	editor.setTextRuns([plainRun(6, rgba(1.0, 0.0, 0.0, 1.0)), plainRun(4, rgba(0.0, 1.0, 0.0, 1.0))]);
+	s.add(editor);
+	frame(s);
+	frame(s);
+	editor.setText("alpha\nbexa");
+	assert check(s, "one line edited", "patch");
+	const skipped: int32 = s.context.uiSkipped;
+	editor.setTextRuns([plainRun(6, rgba(0.0, 0.0, 1.0, 1.0)), plainRun(4, rgba(0.0, 1.0, 0.0, 1.0))]);
+	assert check(s, "a run's colour", "patch");
+	assert s.context.uiSkipped == skipped;
 }
 
 test "a scene is dirty until a frame draws what changed, and a still frame leaves it clean" {
@@ -761,7 +880,7 @@ test "a tile's colour rewrites its one sprite record and nothing else" {
 	assert s.retiled == 1 && s.repainted == 0;
 	const start: PaintIndex = paintStartOf(t.map.id.index);
 	const spriteBase: int32 = before.counts[0] * COMMAND_FLOATS + before.counts[1] * EFFECT_FLOATS +
-		before.counts[2] * VERTEX_FLOATS + before.counts[3] * REC_UI_FLOATS;
+		before.counts[2] * VERTEX_FLOATS + before.counts[3] * UI_WORDS;
 	const from: int32 = spriteBase + (start.spriteInstances + 1) * REC_SPRITE_FLOATS;
 	const to: int32 = from + REC_SPRITE_FLOATS;
 	let changed: int32 = 0;
@@ -926,16 +1045,26 @@ test "a promise with nothing to gain records what no promise records, byte for b
 	assert same(without, promised);
 }
 
-test "a region holding a clip keeps painter's order, byte for byte" {
-	const plain = iconList(false, true);
-	const promised = iconList(true, true);
-	for (const s of [plain, promised]) {
-		const list = s.refOf(s.children[s.root][1]);
-		const clip = s.mask(40.0, 10.0).at(60.0, 2.0);
-		clip.addChild(s.rect(80.0, 20.0, rgba(0.0, 1.0, 0.0, 1.0)));
-		list.getChildAt(2).addChild(clip);
-	}
-	assert same(frame(plain), frame(promised));
+function clippedIconList(promise: boolean, radius: float32): Scene2D {
+	const s = iconList(promise, true);
+	const list = s.refOf(s.children[s.root][1]);
+	const clip = s.mask(40.0, 10.0).at(60.0, 2.0);
+	if (radius > 0.0) { clip.setMaskRadii(CornerRadii.uniform(radius)); }
+	clip.addChild(s.rect(80.0, 20.0, rgba(0.0, 1.0, 0.0, 1.0)));
+	list.getChildAt(2).addChild(clip);
+	return s;
+}
+
+test "a region holding a rounded clip keeps painter's order, byte for byte" {
+	assert same(frame(clippedIconList(false, 3.0)), frame(clippedIconList(true, 3.0)));
+}
+
+test "a region holding a rect clip still draws its lanes, since each instance clips itself" {
+	const painter: Recording = frame(clippedIconList(false, 0.0));
+	const lanes: Recording = frame(clippedIconList(true, 0.0));
+	assert draws(painter) == 13;
+	assert draws(lanes) == 3;
+	assert lanes.counts[3] == painter.counts[3] && lanes.counts[4] == painter.counts[4];
 }
 
 test "writes inside a list that promises no overlap record what a full frame records" {
@@ -984,7 +1113,7 @@ function drawnInstances(r: Recording): Map<string, int32> {
 	const out = new Map<string, int32>();
 	const vertexBase: int32 = r.counts[0] * COMMAND_FLOATS + r.counts[1] * EFFECT_FLOATS;
 	const uiBase: int32 = vertexBase + r.counts[2] * VERTEX_FLOATS;
-	const spriteBase: int32 = uiBase + r.counts[3] * REC_UI_FLOATS;
+	const spriteBase: int32 = uiBase + r.counts[3] * UI_WORDS;
 	for (let c: int32 = 0; c < r.counts[0]; c++) {
 		const base: int32 = c * COMMAND_FLOATS;
 		if (r.floats[base] != 0.0) { continue; }
@@ -994,7 +1123,7 @@ function drawnInstances(r: Recording): Map<string, int32> {
 			` ${r.floats[base + CMD_BLEND]} ${r.floats[base + CMD_SAMPLER]}`;
 		let first: int32 = r.floats[base + CMD_INSTANCE_OFFSET] as int32;
 		let count: int32 = r.floats[base + CMD_INSTANCE_COUNT] as int32;
-		let width: int32 = pipeline == 1 ? REC_SPRITE_FLOATS : REC_UI_FLOATS;
+		let width: int32 = pipeline == 1 ? REC_SPRITE_FLOATS : UI_WORDS;
 		let at: int32 = pipeline == 1 ? spriteBase : uiBase;
 		if (pipeline == 0) {
 			first = r.floats[base + CMD_VERTEX_OFFSET] as int32;
@@ -1026,20 +1155,20 @@ test "lanes draw every instance of painter's order under the same draw state, on
 function rowSequence(r: Recording, row: int32): string {
 	const vertexBase: int32 = r.counts[0] * COMMAND_FLOATS + r.counts[1] * EFFECT_FLOATS;
 	const uiBase: int32 = vertexBase + r.counts[2] * VERTEX_FLOATS;
-	const spriteBase: int32 = uiBase + r.counts[3] * REC_UI_FLOATS;
+	const spriteBase: int32 = uiBase + r.counts[3] * UI_WORDS;
 	let out: string = "";
 	for (let c: int32 = 0; c < r.counts[0]; c++) {
 		const base: int32 = c * COMMAND_FLOATS;
 		if (r.floats[base] != 0.0) { continue; }
 		const sprite: boolean = (r.floats[base + CMD_PIPELINE] as int32) == 1;
-		const width: int32 = sprite ? REC_SPRITE_FLOATS : REC_UI_FLOATS;
+		const width: int32 = sprite ? REC_SPRITE_FLOATS : UI_WORDS;
 		const at: int32 = sprite ? spriteBase : uiBase;
-		const origin: int32 = sprite ? REC_SPRITE_ORIGIN_SIZE : REC_UI_ORIGIN_SIZE;
+		const origin: int32 = sprite ? REC_SPRITE_ORIGIN_SIZE : WORD_UI_ORIGIN_SIZE;
 		const first: int32 = r.floats[base + CMD_INSTANCE_OFFSET] as int32;
 		const count: int32 = r.floats[base + CMD_INSTANCE_COUNT] as int32;
 		for (let k: int32 = first; k < first + count; k++) {
-			const x: float32 = r.floats[at + k * width + origin];
-			const y: float32 = r.floats[at + k * width + origin + 1];
+			const x: float32 = r.floats[at + k * width + origin] as float32;
+			const y: float32 = r.floats[at + k * width + origin + 1] as float32;
 			if (x > 150.0 || ((y - 4.0) / 18.0) as int32 != row) { continue; }
 			out = out + `${sprite ? "s" : "u"}(${x},${y}) `;
 		}
@@ -1081,7 +1210,7 @@ test "an Anim that changes frame rewrites one sprite record and a paused one rec
 	assert s.repainted == 1;
 	assert before.counts[4] == 1 && after.counts[4] == 1;
 	const base: int32 = before.counts[0] * COMMAND_FLOATS + before.counts[1] * EFFECT_FLOATS +
-		before.counts[2] * VERTEX_FLOATS + before.counts[3] * REC_UI_FLOATS;
+		before.counts[2] * VERTEX_FLOATS + before.counts[3] * UI_WORDS;
 	let changed: int32 = 0;
 	for (let k: int32 = 0; k < (before.floats.length as int32); k++) {
 		if (before.floats[k] != after.floats[k]) {
@@ -1173,4 +1302,41 @@ test "a layer slot ends the command before its node on a full, patched and splic
 	st.s.paint(W, H, 1.0);
 	assert uiDraws() == 1;
 	frameEnd();
+}
+
+struct Detached {
+	s: Scene2D;
+	head: NodeRef;
+	holder: NodeRef;
+	sub: NodeRef;
+}
+
+function detached(): Detached {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const head = s.label("ab", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
+	s.add(head);
+	const holder = s.group();
+	s.add(holder);
+	const sub = s.group().at(4.0, 30.0);
+	sub.addChild(s.rect(20.0, 20.0, rgba(0.0, 1.0, 0.0, 1.0)));
+	sub.addChild(s.rect(8.0, 8.0, rgba(1.0, 0.0, 0.0, 1.0)).at(2.0, 2.0));
+	s.add(sub);
+	frame(s);
+	sub.remove();
+	frame(s);
+	head.setText("abcd");
+	frame(s);
+	return { s: s, head: head, holder: holder, sub: sub };
+}
+
+test "a subtree added back records its rows again, not their range from an older recording" {
+	const d: Detached = detached();
+	d.s.add(d.sub);
+	assert check(d.s, "a subtree added back where it was", "splice");
+}
+
+test "a subtree added back under another parent records its rows again" {
+	const d: Detached = detached();
+	d.holder.addChild(d.sub);
+	assert check(d.s, "a subtree added back under another parent", "splice");
 }

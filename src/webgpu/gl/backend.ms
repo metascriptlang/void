@@ -53,6 +53,7 @@ import {
 	GPUShaderBinding,
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
+	GPUShaderStage,
 	GPUStencilFaceState,
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyBufferLayout,
@@ -71,6 +72,7 @@ import {
 	featureBit,
 	stopOnUnportedShaderBindings,
 	stopOnUnportedShaderBytecode,
+	stageStorageRefusal,
 	labelOf,
 } from "../types.ms";
 import {
@@ -441,6 +443,8 @@ const GL_MAX_FRAGMENT_UNIFORM_COMPONENTS = 0x8B49;
 const GL_MAX_COLOR_ATTACHMENTS = 0x8CDF;
 const GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS = 0x90DD;
 const GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS = 0x90DB;
+const GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS = 0x90D6;
+const GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS = 0x90DA;
 const GL_MAX_SHADER_STORAGE_BLOCK_SIZE = 0x90DE;
 const GL_MAX_IMAGE_UNITS = 0x8F38;
 const GL_MAX_COMPUTE_IMAGE_UNIFORMS = 0x91BD;
@@ -636,6 +640,8 @@ struct BoundState {
 	indexType: int32;
 	indexSize: int32;
 	stencilReference: int32;
+	baseVertex: int32;
+	firstInstance: int32;
 	vertexDirty: boolean;
 	indexDirty: boolean;
 	resourcesDirty: boolean;
@@ -696,6 +702,8 @@ let debugSupported = false;
 let timerSupported = false;
 let exactSamples = false;
 let maxStorageBindings: int32 = 0;
+let vertexStorageBlocks: int32 = 0;
+let fragmentStorageBlocks: int32 = 0;
 let maxImageUnits: int32 = 0;
 let deviceFeatures: GPUSupportedFeatures = { bits: 0 };
 export struct BindStats {
@@ -1162,6 +1170,8 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 		maxStorageBindings = oglGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
 		maxImageUnits = oglGetInteger(GL_MAX_IMAGE_UNITS);
 	}
+	vertexStorageBlocks = computeSupported ? oglGetInteger(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS) : 0;
+	fragmentStorageBlocks = computeSupported ? oglGetInteger(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS) : 0;
 	deviceFeatures = queryFeatures();
 	vertexArray = oglCreateVertexArray();
 	oglBindVertexArray(vertexArray);
@@ -1615,6 +1625,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		if (writable && !compute) {
 			stop(`shader binding ${binding} is writable storage in a render stage, which gl does not port: bind it read-only or write it from a compute pass`);
 		}
+		if (kind == BindingKind.StorageBuffer && !compute) { stopOnRenderStorage(descriptor.bindings[i]); }
 		if (kind == BindingKind.Uniform) {
 			if (compute) { stop(`uniform binding ${binding} in a compute stage is not ported to gl yet`); }
 			const size = descriptor.bindings[i].size;
@@ -2227,6 +2238,7 @@ export function setStencilReference(reference: uint32): void {
 
 export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
 	if (instanceCount == 0) { return; }
+	shiftVertexFetch(0, firstInstance);
 	flush(false);
 	const mode = pipelines[slotOf(boundFacts.pipeline)].primitive;
 	if (instanceCount > 1 || bound.instanced) {
@@ -2248,6 +2260,7 @@ export function drawIndexed(
 	firstInstance: int32,
 ): void {
 	if (instanceCount == 0) { return; }
+	shiftVertexFetch(baseVertex, firstInstance);
 	flush(true);
 	const mode = pipelines[slotOf(boundFacts.pipeline)].primitive;
 	const offset = (firstIndex as int64) * (bound.indexSize as int64) + boundFacts.indexOffset;
@@ -2450,8 +2463,17 @@ when (webgl2 || android || (linux && voidGles3)) {
 		if (info.depth) { stop("copyTextureToBuffer of a depth GPUTexture: GLES has no glReadPixels of GL_DEPTH_COMPONENT"); }
 	}
 
+	// GLES3 has no base vertex or base instance draw, so the attribute pointers start that many
+	// elements in instead (Dawn CommandBufferGL.cpp VertexStateBufferBindingTracker::Apply).
+	function shiftVertexFetch(baseVertex: int32, firstInstance: int32): void {
+		if (baseVertex == bound.baseVertex && firstInstance == bound.firstInstance) { return; }
+		bound.baseVertex = baseVertex;
+		bound.firstInstance = firstInstance;
+		bound.vertexDirty = true;
+	}
+
 	function drawArraysBaseInstance(mode: int32, firstVertex: int32, vertexCount: int32, instanceCount: int32, firstInstance: int32): void {
-		stop(`draw with firstInstance ${firstInstance}: GLES3 has no base instance`);
+		oglDrawArraysInstanced(mode, firstVertex, vertexCount, instanceCount);
 	}
 
 	function drawElementsBaseVertex(
@@ -2463,7 +2485,11 @@ when (webgl2 || android || (linux && voidGles3)) {
 		baseVertex: int32,
 		firstInstance: int32,
 	): void {
-		stop(`drawIndexed with baseVertex ${baseVertex} and firstInstance ${firstInstance}: GLES3 has neither`);
+		if (instanceCount > 1 || bound.instanced) {
+			oglDrawElementsInstanced(mode, indexCount, indexType, offset, instanceCount);
+		} else {
+			oglDrawElements(mode, indexCount, indexType, offset);
+		}
 	}
 
 	function indirectFeatureBits(): uint32 { return 0; }
@@ -2531,6 +2557,8 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	@inline function checkDepthReadback(info: FormatInfo): void {}
 
+	@inline function shiftVertexFetch(baseVertex: int32, firstInstance: int32): void {}
+
 	function drawArraysBaseInstance(mode: int32, firstVertex: int32, vertexCount: int32, instanceCount: int32, firstInstance: int32): void {
 		oglDrawArraysInstancedBaseInstance(mode, firstVertex, vertexCount, instanceCount, firstInstance);
 	}
@@ -2595,7 +2623,9 @@ function applyVertexBuffers(): void {
 		}
 		const b = bufferRecords.slotIndex(boundFacts.vertexBuffers[attribute.bufferSlot]);
 		const name = buffers[b].names[buffers[b].activeSlot];
-		const offset = boundFacts.vertexOffsets[attribute.bufferSlot] + (attribute.offset as int64);
+		const shift = attribute.divisor != 0 ? bound.firstInstance : bound.baseVertex;
+		const offset = boundFacts.vertexOffsets[attribute.bufferSlot] + (attribute.offset as int64) + (shift as int64) * (attribute.stride as int64);
+		if (offset < 0) { stop(`baseVertex ${bound.baseVertex} moves vertex attribute ${i} before the start of its buffer`); }
 		if (
 			name != cached.buffer ||
 			attribute.size != cached.size ||
@@ -2996,6 +3026,28 @@ export function endComputePass(): void {
 	}
 	if (computeBound.labeled) { endLabel(); }
 	computeBound = { dirty: false };
+}
+
+function contextName(): string {
+	when (webgl2) {
+		return "WebGL2";
+	} else when (android || (linux && voidGles3)) {
+		return `GLES context version ${contextVersion}`;
+	} else {
+		return `GL context version ${contextVersion}`;
+	}
+}
+
+@noinline function stopOnRenderStorage(binding: GPUShaderBinding): void {
+	const reads = binding.visibility;
+	let refusal = "";
+	if ((reads & (GPUShaderStage.VERTEX as int32)) != 0) {
+		refusal = stageStorageRefusal(binding.binding, "vertex", vertexStorageBlocks, contextName());
+	}
+	if (refusal == "" && (reads & (GPUShaderStage.FRAGMENT as int32)) != 0) {
+		refusal = stageStorageRefusal(binding.binding, "fragment", fragmentStorageBlocks, contextName());
+	}
+	if (refusal != "") { stop(refusal); }
 }
 
 @noinline function stopOnNoCompute(what: string): void {

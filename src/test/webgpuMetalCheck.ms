@@ -37,7 +37,7 @@ import {
 import { mkdir, readFileBytes, writeFile } from "std/fs";
 import { exec } from "std/process";
 import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
-import { bindStats, nativeQueue, nativeTexture } from "../webgpu/metal/backend.ms";
+import { bindStats, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
 import { glslComputeIr } from "../shader/emit";
 import { metalLabel, metalReadback, metalSystemDevice } from "./metalDevice.h";
@@ -211,6 +211,45 @@ test "a Metal triangle takes its colour from the uniform block at the dynamic of
 	assert pixel(pixels, 63, 63) == BLUE;
 	const live = device.liveCounts();
 	assert live.buffers == 2 && live.textures == 1 && live.views == 1 && live.shaderModules == 1 && live.pipelines == 1;
+	device.destroy();
+}
+
+function clearFrame(device: GPUDevice, view: GPUTextureView): void {
+	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass(clearingPass(view, { id: 0 })).end();
+	device.queue.submit(encoder.finish());
+}
+
+test "a buffer and a texture destroyed while a frame reads them are released once that frame completes" {
+	const device = openDevice();
+	const module = flatShader(device);
+	const pipeline = flatPipeline(device, module, 1);
+	const uniforms = colourUniforms(device);
+	const group = uniformGroup(device, pipeline, uniforms);
+	const vertices = vertexBuffer(device, 24);
+	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
+	device.queue.writeBuffer(vertices, 0, triangle);
+	const target = colourTarget(device, 1);
+	const scratch = colourTarget(device, 1);
+	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass(clearingPass(scratch.createView({ label: null }), { id: 0 })).end();
+	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
+	pass.setPipeline(pipeline);
+	pass.setVertexBuffer(0, vertices, 0);
+	const offsets: Vec<uint32> = [0];
+	pass.setBindGroup(0, group, offsets);
+	pass.draw(3, 1, 0, 0);
+	pass.end();
+	device.queue.submit(encoder.finish());
+	const before = pendingReleases();
+	vertices.destroy();
+	scratch.destroy();
+	assert pendingReleases() >= before + 2;
+	const later = colourTarget(device, 1).createView({ label: null });
+	for (let i = 0; i < 3; i++) { clearFrame(device, later); }
+	assert pendingReleases() == 0;
+	const pixels = readPixels(target);
+	assert pixel(pixels, 32, 32) == RED && pixel(pixels, 0, 0) == BLUE;
 	device.destroy();
 }
 
@@ -1684,6 +1723,7 @@ test "a draw with a nonzero firstInstance stops by name when the vertex stage re
 	}
 }
 
+const NAN_GUARD_MSL = "#include <metal_stdlib>\nusing namespace metal;\nkernel void _main(device uint* data [[buffer(0)]], uint id [[thread_position_in_grid]]) { float x = as_type<float>(data[id]); data[id] = uint(x == x ? clamp(x, 0.0, 9.0) : 7.0); }\n";
 const DOUBLE_MSL = "#include <metal_stdlib>\nusing namespace metal;\nkernel void _main(device uint* data [[buffer(0)]], uint id [[thread_position_in_grid]]) { data[id] = data[id] * 2; }\n";
 const HALVE_MSL = "#include <metal_stdlib>\nusing namespace metal;\nkernel void halve(const device float* source [[buffer(0)]], device float* result [[buffer(1)]], uint id [[thread_position_in_grid]]) { result[id] = source[id] * 0.5; }\n";
 const FILL_MSL = "#include <metal_stdlib>\nusing namespace metal;\nkernel void _main(texture2d<uint, access::write> image [[texture(0)]], uint2 id [[thread_position_in_grid]]) { image.write(uint4(id.x + id.y * 10), id); }\n";
@@ -1729,6 +1769,23 @@ function dispatchGroups(device: GPUDevice, encoder: GPUCommandEncoder, pipeline:
 	pass.setBindGroup(1, group, noOffsets);
 	pass.dispatchWorkgroups(x, 1, 1);
 	pass.end();
+}
+
+test "a shader compiled at load keeps the x == x guard of a NaN: fast math is off" {
+	const device = openDevice();
+	const module = storageBufferModule(device, NAN_GUARD_MSL, "", 4);
+	const storage = device.createBuffer({ label: "storage", size: 16, usage: STORAGE_BUFFER_USAGE });
+	device.queue.writeBuffer(storage, 0, [0x7fc00000, 0x40400000, 0x41a00000, 0xffc00001] as Vec<uint32>);
+	const pipeline = device.createComputePipeline({ label: "guard", compute: { module: module, entryPoint: "" } });
+	const group = computeGroup(device, pipeline, { binding: 0, buffer: storage }, noEntry());
+	const read = device.createBuffer({ label: "read", size: 16, usage: MAP_READ_USAGE });
+	const encoder = device.createCommandEncoder();
+	dispatchGroups(device, encoder, pipeline, group, 1);
+	encoder.copyBufferToBuffer(storage, 0, read, 0, 16);
+	device.queue.submit(encoder.finish());
+	const bytes = mappedRead(read, 0, 16);
+	assert bytes[0] == 7 && bytes[4] == 3 && bytes[8] == 9 && bytes[12] == 7;
+	device.destroy();
 }
 
 test "a compute pass doubles a storage buffer, then again through an indirect dispatch read at an offset" {

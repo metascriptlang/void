@@ -24,7 +24,7 @@ when (voidSprites) {
 	import { spriteInk } from "./faces";
 }
 
-when (macos || ios || emcc) {
+when (js || (c && (macos || ios || emcc))) {
 	import { platformFill } from "./platform";
 }
 
@@ -271,7 +271,7 @@ export function void2dGlyphRasterize(
 			}
 		}
 	}
-	when (macos || ios || emcc) {
+	when (js || (c && (macos || ios || emcc))) {
 		const platform = f.platform;
 		if (!handled && platform != null) {
 			handled = true;
@@ -465,7 +465,7 @@ when (voidSvg) {
 			return BLIT_BAD_HANDLE;
 		}
 		const p = state.pages[page];
-		if (p.kind != PAGE_MASK) {
+		if (p.kind != PAGE_MASK && p.kind != PAGE_COVERAGE) {
 			console.error(
 				`void2d: a mask tile was aimed at a ${pageKindName(p.kind)} page`,
 			);

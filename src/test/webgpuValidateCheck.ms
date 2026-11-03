@@ -22,6 +22,9 @@ import {
 	GPUVertexBufferLayout,
 	compareIndex,
 	blendFactorIndex,
+	bufferCopyRefusal,
+	dispatchIndirectRefusal,
+	stageStorageRefusal,
 	topologyIndex,
 } from "../webgpu/types";
 import {
@@ -40,6 +43,7 @@ import {
 	dynamicRoomRefusal,
 	groupOwnerRefusal,
 	markBindGroupSet,
+	bindGroupRedundant,
 	markVertexSet,
 	shaderBindingAt,
 	copyBufferRefusal,
@@ -113,7 +117,7 @@ import {
 	viewportRefusal,
 	writeBufferRefusal,
 } from "../webgpu/validate";
-import { BufferRecord, PipelineRecord, QuerySetRecord, QueryState, ShaderRecord, TextureRecord, VertexBufferRecord } from "../webgpu/pool";
+import { BufferRecord, PipelineRecord, QuerySetRecord, QueryState, ShaderRecord, TextureRecord, VertexBufferRecord, allocate, bindGroupRecords, free, store } from "../webgpu/pool";
 
 function openEncoder(): EncoderState {
 	let s: EncoderState = { open: false };
@@ -268,6 +272,27 @@ test "a draw or dispatch is refused for a vertex buffer or bind group its pipeli
 	assert boundRefusal(1, 0, false) == "the pipeline reads vertex buffer 0, which is not set";
 }
 
+test "a bind group set again with the same offsets is redundant while it lives" {
+	const id = allocate(bindGroupRecords);
+	store(bindGroupRecords, { id: id, group: 0, dynamicCount: 1 });
+	const offsets: Vec<uint32> = [256];
+	const moved: Vec<uint32> = [512];
+	const none: Vec<uint32> = [];
+	assert !bindGroupRedundant(0, id, offsets);
+	markBindGroupSet(0, id, offsets);
+	assert bindGroupRedundant(0, id, offsets);
+	assert !bindGroupRedundant(0, id, moved);
+	assert !bindGroupRedundant(1, id, none);
+	assert !bindGroupRedundant(0, 0, none);
+	markBindGroupSet(1, id, none);
+	assert bindGroupRedundant(1, id, none);
+	free(bindGroupRecords, id);
+	assert !bindGroupRedundant(0, id, offsets);
+	assert !bindGroupRedundant(1, id, none);
+	markBindGroupSet(0, 0, none);
+	markBindGroupSet(1, 0, none);
+}
+
 test "a draw needs every vertex buffer slot whose layout is not empty, attributes or not" {
 	let pipeline: GPURenderPipelineDescriptor = { vertex: { module: { id: 3 } }, fragment: { module: { id: 3 } } };
 	assert vertexSlotsOf(pipeline) == 0;
@@ -340,6 +365,29 @@ test "a copy reads a COPY_SRC buffer and writes a COPY_DST one, neither of them 
 	assert copyBufferRefusal("copyTextureToBuffer", written(VERTEX, -1, 0), true) == "copyTextureToBuffer source: GPUBuffer 7 was created without COPY_SRC";
 	buffer.mapMode = GPUMapMode.WRITE as int32;
 	assert copyBufferRefusal("copyBufferToBuffer", buffer, true) == "copyBufferToBuffer source: GPUBuffer 7 is mapped";
+}
+
+test "a buffer copy takes a 4-byte-aligned size and offsets inside both buffers and never overlaps itself" {
+	assert bufferCopyRefusal(1, 64, 8, 2, 64, 16, 8) == "";
+	assert bufferCopyRefusal(1, 64, 8, 2, 64, 16, 0) == "";
+	assert bufferCopyRefusal(1, 64, 2, 2, 64, 16, 8) == "copyBufferToBuffer sourceOffset 2 is not a non-negative multiple of 4";
+	assert bufferCopyRefusal(1, 64, 8, 2, 64, 6, 8) == "copyBufferToBuffer destinationOffset 6 is not a non-negative multiple of 4";
+	assert bufferCopyRefusal(1, 64, -4, 2, 64, 16, 8) == "copyBufferToBuffer sourceOffset -4 is not a non-negative multiple of 4";
+	assert bufferCopyRefusal(1, 64, 8, 2, 64, 16, 6) == "copyBufferToBuffer size 6 is not a non-negative multiple of 4";
+	assert bufferCopyRefusal(1, 64, 60, 2, 64, 0, 8) == "copyBufferToBuffer of 8 bytes at sourceOffset 60 overruns GPUBuffer 1 of 64";
+	assert bufferCopyRefusal(1, 64, 0, 2, 32, 28, 8) == "copyBufferToBuffer of 8 bytes at destinationOffset 28 overruns GPUBuffer 2 of 32";
+	assert bufferCopyRefusal(1, 64, 0, 1, 64, 4, 8) == "copyBufferToBuffer ranges overlap inside GPUBuffer 1";
+	assert bufferCopyRefusal(1, 64, 0, 1, 64, 8, 8) == "";
+}
+
+test "an indirect dispatch reads three counts of an INDIRECT buffer at a 4-byte offset" {
+	const indirect = GPUBufferUsage.INDIRECT as int32;
+	assert dispatchIndirectRefusal(5, indirect, 24, 0) == "";
+	assert dispatchIndirectRefusal(5, indirect, 24, 12) == "";
+	assert dispatchIndirectRefusal(5, STORAGE, 24, 0) == "dispatchWorkgroupsIndirect: GPUBuffer 5 was created without INDIRECT";
+	assert dispatchIndirectRefusal(5, indirect, 24, 2) == "dispatchWorkgroupsIndirect offset 2 is not a multiple of 4 with 12 bytes inside GPUBuffer 5 of 24";
+	assert dispatchIndirectRefusal(5, indirect, 24, 16) == "dispatchWorkgroupsIndirect offset 16 is not a multiple of 4 with 12 bytes inside GPUBuffer 5 of 24";
+	assert dispatchIndirectRefusal(5, indirect, 24, -4) == "dispatchWorkgroupsIndirect offset -4 is not a multiple of 4 with 12 bytes inside GPUBuffer 5 of 24";
 }
 
 test "a copy reads a COPY_SRC texture and writes a COPY_DST one, single-sampled unless it is the swapchain's" {
@@ -613,6 +661,32 @@ test "an integer texture pairs only with a non-filtering sampler" {
 	assert shaderModuleRefusal(module, limits) == "";
 }
 
+test "the vertex stage reads storage and never writes it, and the fragment stage may write it" {
+	const limits = computeLimits();
+	let module: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
+	module.bindings[0] = { binding: 3, kind: "storage-buffer", bufferType: "read-only-storage", group: 1, visibility: GPUShaderStage.VERTEX as int32 };
+	assert shaderModuleRefusal(module, limits) == "";
+	module.bindings[0].visibility = RENDER_STAGES;
+	assert shaderModuleRefusal(module, limits) == "";
+	module.bindings[0].bufferType = "storage";
+	assert shaderModuleRefusal(module, limits) == "shader binding 3 is writable storage in the vertex stage, which WebGPU does not allow";
+	module.bindings[0].visibility = GPUShaderStage.FRAGMENT as int32;
+	assert shaderModuleRefusal(module, limits) == "";
+	let image: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
+	image.bindings[0] = { binding: 1, kind: "storage-texture", storageAccess: "write-only", group: 1, visibility: GPUShaderStage.VERTEX as int32 };
+	assert shaderModuleRefusal(image, limits) == "shader binding 1 is writable storage in the vertex stage, which WebGPU does not allow";
+	image.bindings[0].storageAccess = "read-only";
+	assert shaderModuleRefusal(image, limits) == "";
+}
+
+test "a render-stage storage buffer on a GL context with no storage blocks in that stage is refused naming the stage and the context" {
+	assert stageStorageRefusal(0, "vertex", 16, "GL context version 460") == "";
+	assert stageStorageRefusal(0, "vertex", 0, "WebGL2") ==
+		"shader binding 0 is a storage buffer read in the vertex stage, and WebGL2 has no shader storage blocks there";
+	assert stageStorageRefusal(2, "fragment", 0, "GLES context version 300") ==
+		"shader binding 2 is a storage buffer read in the fragment stage, and GLES context version 300 has no shader storage blocks there";
+}
+
 test "a module with two faults is refused for its bindings' own rules first, then its sampler pairs, then its workgroup" {
 	const limits = computeLimits();
 	let module: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
@@ -707,6 +781,24 @@ test "a render pipeline blends only a target whose format is not an integer one"
 	assert renderPipelineRefusal(pipeline) == "";
 	pipeline.fragment.targets[2].blendEnabled = true;
 	assert renderPipelineRefusal(pipeline) == "fragment.targets[2] blends r32uint, an integer format";
+}
+
+test "a depth bias is taken on triangles only, with a finite slope and clamp" {
+	let pipeline: GPURenderPipelineDescriptor = { vertex: { module: { id: 3 } }, fragment: { module: { id: 3 } } };
+	pipeline.depthStencil = { format: "depth32float", depthBias: 2, depthBiasSlopeScale: 1.5 };
+	assert renderPipelineRefusal(pipeline) == "";
+	pipeline.primitive = { topology: "triangle-strip" };
+	assert renderPipelineRefusal(pipeline) == "";
+	pipeline.primitive = { topology: "line-list" };
+	assert renderPipelineRefusal(pipeline) == "a depth bias on primitive.topology 'line-list': only triangles take one";
+	pipeline.primitive = { topology: "point-list" };
+	pipeline.depthStencil = { format: "depth32float", depthBiasClamp: 0.5 };
+	assert renderPipelineRefusal(pipeline) == "a depth bias on primitive.topology 'point-list': only triangles take one";
+	pipeline.depthStencil = { format: "depth32float" };
+	assert renderPipelineRefusal(pipeline) == "";
+	pipeline.primitive = { topology: "triangle-list" };
+	pipeline.depthStencil = { format: "depth32float", depthBiasSlopeScale: (0.0 / 0.0) as float32 };
+	assert renderPipelineRefusal(pipeline) == "depthStencil.depthBiasSlopeScale NaN is not a finite number";
 }
 
 test "a stripIndexFormat needs a strip topology" {

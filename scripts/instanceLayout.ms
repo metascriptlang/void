@@ -21,6 +21,7 @@ const uiLanes: Lane[] = [
 	lane("borders", "iBorders", LaneKind.Float4, "BORDERS"),
 	lane("params0", "iParams0", LaneKind.Float4, "PARAMS0"),
 	lane("params1", "iParams1", LaneKind.Float4, "PARAMS1"),
+	lane("clipRect", "iClipRect", LaneKind.Float4, "CLIP_RECT"),
 	lane("colorFill", "iColorFill", LaneKind.Color, "COLOR_FILL"),
 	lane("colorBorder", "iColorBorder", LaneKind.Color, "COLOR_BORDER"),
 	lane("colorExtra", "iColorExtra", LaneKind.Color, "COLOR_EXTRA"),
@@ -47,6 +48,8 @@ function vertexFormat(kind: LaneKind): string {
 	}
 }
 
+function words(kind: LaneKind): int32 { return gpuBytes(kind) / 4; }
+
 function cField(l: Lane): string {
 	match (l.kind) {
 		LaneKind.Float4 => { return `\tfloat ${l.field}[4];\n`; },
@@ -60,18 +63,12 @@ const cornerLocation: int32 = 0;
 function msConstants(prefix: string, lanes: Lane[]): string {
 	let out: string = "";
 	let bytes: int32 = 0;
-	let floats: int32 = 0;
 	for (const l of lanes) {
 		out += `export const ${prefix}_${l.constant}: int32 = ${bytes};\n`;
 		bytes += gpuBytes(l.kind);
 	}
 	out += `export const ${prefix}_STRIDE: int32 = ${bytes};\n`;
 	out += `export const ${prefix}_ATTRIBUTES: int32 = ${lanes.length};\n`;
-	for (const l of lanes) {
-		out += `export const REC_${prefix}_${l.constant}: int32 = ${floats};\n`;
-		floats += 4;
-	}
-	out += `export const REC_${prefix}_FLOATS: int32 = ${floats};\n`;
 	out += `export const ${prefix}_FORMATS: GPUVertexFormat[${lanes.length}] = [`;
 	for (const l of lanes) { out += `"${vertexFormat(l.kind)}", `; }
 	out += "];\n";
@@ -82,6 +79,26 @@ function msConstants(prefix: string, lanes: Lane[]): string {
 	for (const l of lanes) { out += `"${l.attribute}", `; }
 	out += "];\n";
 	return out;
+}
+
+function msRecords(prefix: string, lanes: Lane[]): string {
+	let out: string = "";
+	let floats: int32 = 0;
+	for (const l of lanes) {
+		out += `export const REC_${prefix}_${l.constant}: int32 = ${floats};\n`;
+		floats += 4;
+	}
+	return out + `export const REC_${prefix}_FLOATS: int32 = ${floats};\n`;
+}
+
+function msWords(prefix: string, lanes: Lane[]): string {
+	let out: string = "";
+	let at: int32 = 0;
+	for (const l of lanes) {
+		out += `export const WORD_${prefix}_${l.constant}: int32 = ${at};\n`;
+		at += words(l.kind);
+	}
+	return out + `export const ${prefix}_WORDS: int32 = ${at};\n`;
 }
 
 function cStruct(name: string, lanes: Lane[]): string {
@@ -96,24 +113,6 @@ function cOffsets(name: string, lanes: Lane[]): string {
 	return out + "};\n";
 }
 
-function cPack(name: string, instance: string, lanes: Lane[]): string {
-	let out: string = `static inline void ${name}(\n`;
-	out += `\t${instance} *dst, const float *rec, uint32_t (*packColor)(const float *)) {\n`;
-	let floats: int32 = 0;
-	for (const l of lanes) {
-		match (l.kind) {
-			LaneKind.Float4 => {
-				out += `\tmemcpy(dst->${l.field}, rec + ${floats}, 4 * sizeof(float));\n`;
-			},
-			LaneKind.Color => {
-				out += `\tdst->${l.field} = packColor(rec + ${floats});\n`;
-			},
-		}
-		floats += 4;
-	}
-	return out + "}\n";
-}
-
 function recFloats(lanes: Lane[]): int32 { return (lanes.length as int32) * 4; }
 
 const dirSetting: string = env.get("INSTANCE_LAYOUT_DIR");
@@ -123,15 +122,15 @@ let ms: string = "import { GPUVertexFormat } from \"../webgpu/types.ms\";\n\n";
 ms += `export const INSTANCE_CORNER_LOCATION: int32 = ${cornerLocation};
 `;
 ms += msConstants("UI", uiLanes);
+ms += msWords("UI", uiLanes);
 ms += msConstants("SPRITE", spriteLanes);
+ms += msRecords("SPRITE", spriteLanes);
 writeFile(`${dir}/instanceLayout.ms`, ms);
 
-let h: string = "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n\n";
+let h: string = "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n\n";
 h += cStruct("void2dUiInstance", uiLanes) + "\n";
 h += cStruct("void2dSpriteInstance", spriteLanes) + "\n";
 h += cOffsets("void2dUiInstance", uiLanes) + "\n";
 h += cOffsets("void2dSpriteInstance", spriteLanes) + "\n";
-h += `#define VOID2D_UI_REC_FLOATS ${recFloats(uiLanes)}\n`;
-h += `#define VOID2D_SPRITE_REC_FLOATS ${recFloats(spriteLanes)}\n\n`;
-h += cPack("void2dPackUiInstance", "void2dUiInstance", uiLanes);
+h += `#define VOID2D_SPRITE_REC_FLOATS ${recFloats(spriteLanes)}\n`;
 writeFile(`${dir}/instanceLayout.h`, h);

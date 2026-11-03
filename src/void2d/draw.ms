@@ -45,7 +45,7 @@ import {
 	targetDepth, renderTargetScaleNow, beginTargetList, endTargetList,
 	pushVertex as pushVertexRaw, pushEffect, pushGradientEffect, recordDraw, recordClip, recordBlur,
 	Pipeline, NO_CLIP, Clip, MaskClip, NO_MASK_CLIP, NO_MASK, PaintIndex, pushMaskClip, maskClipAt,
-	RoundClip, NO_ROUND_CLIP,
+	RoundClip, NO_ROUND_CLIP, EMPTY_CLIP, instanceClipped, restateClip, scissorFormsDiffer,
 	ScopeRecord, NO_SCOPE, pushScope, scopeRow, resolveScopes,
 	pushSpriteInstance, putSpriteInstance, recordSpriteDraw, pipelineAt, runOffset, commandView,
 	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_SLOTS, pipelineWanted,
@@ -460,11 +460,18 @@ function useRun(pipeline: Pipeline, view: uint32, premultiplied: boolean, blend:
 		: (ctx.curPipeline != pipeline ? BreakReason.Pipeline
 		: (view != ctx.curView ? BreakReason.View
 		: (blend != ctx.curBlend ? BreakReason.Blend : BreakReason.Sampler)));
+	const before: int32 = commandCount();
+	const from: Pipeline = ctx.curPipeline;
 	closeRun();
 	ctx.curView = view;
 	ctx.curSampler = sampler;
 	ctx.curBlend = blend;
 	ctx.curPipeline = pipeline;
+	// With no draw recorded for the run just closed, the replay keeps the scissor that run's
+	// pipeline wanted, and a draw of the same pipeline id as the last one does not re-apply.
+	if (from != pipeline && commandCount() == before && scissorFormsDiffer(from, pipeline)) {
+		restateClip();
+	}
 	openRun(reason);
 }
 
@@ -717,13 +724,12 @@ function maxFour(a: float32, b: float32, c: float32, d: float32): float32 {
 }
 
 function clipOf(c: MaskClip): Clip {
+	if (c.x1 <= c.x0 || c.y1 <= c.y0) { return EMPTY_CLIP; }
 	const ctx: DrawContext2D = currentContext();
 	const ix: float32 = c.x0;
 	const iy: float32 = c.y0;
-	let iw: float32 = c.x1 - c.x0;
-	let ih: float32 = c.y1 - c.y0;
-	if (iw < 0.0) { iw = 0.0; }
-	if (ih < 0.0) { ih = 0.0; }
+	const iw: float32 = c.x1 - c.x0;
+	const ih: float32 = c.y1 - c.y0;
 	const uShift: float32 = ctx.originX * c.ux + ctx.originY * c.uy;
 	const vShift: float32 = ctx.originX * c.vx + ctx.originY * c.vy;
 	const r: RoundClip = c.round;
@@ -740,9 +746,19 @@ function clipOf(c: MaskClip): Clip {
 }
 
 function applyClip(d: int32): void {
+	moveClip(clipOf(currentContext().clipStack[d]));
+}
+
+// A UI run's instances carry their own rect clip, so a move between two such clips keeps the
+// run and its open scissor; any other move closes the run under a new scissor.
+function moveClip(next: Clip): void {
 	const ctx: DrawContext2D = currentContext();
+	if (ctx.curPipeline == Pipeline.Ui && instanceClipped(ctx.clip) && instanceClipped(next)) {
+		ctx.clip = next;
+		return;
+	}
 	closeRun();
-	recordClip(clipOf(ctx.clipStack[d]));
+	recordClip(next);
 	openRun(BreakReason.Clip);
 }
 
@@ -920,6 +936,10 @@ export function pushRoundedClip(
 				if (uMax < next.uMax) { next.uMax = uMax; }
 				if (vMin > next.vMin) { next.vMin = vMin; }
 				if (vMax < next.vMax) { next.vMax = vMax; }
+				if (next.uMax <= next.uMin || next.vMax <= next.vMin) {
+					x1 = x0;
+					y1 = y0;
+				}
 			}
 		} else {
 			const u0: float32 = tl.x * ux + tl.y * uy;
@@ -1024,9 +1044,7 @@ export function popClip(): void {
 	if (ctx.clipDepth > 0) {
 		applyClip(ctx.clipDepth - 1);
 	} else {
-		closeRun();
-		recordClip(NO_CLIP);
-		openRun(BreakReason.Clip);
+		moveClip(NO_CLIP);
 	}
 }
 
@@ -1487,6 +1505,10 @@ export function drawUiInstance(view: uint32, blend: BlendMode, inst: UiInstance)
 	pushUiInstance(inst, originXOffset(), originYOffset());
 }
 
+export function useGlyphRun(view: uint32, blend: BlendMode): void {
+	useRun(Pipeline.Ui, view == 0 ? void2dWhiteView() : view, false, blend);
+}
+
 export function uiInstancingAvailable(): boolean {
 	const ctx: DrawContext2D = currentContext();
 	return ctx.curEffect == NO_EFFECT;
@@ -1500,9 +1522,9 @@ export function recordedSpriteInstanceCount(): int32 { return spriteInstanceCoun
 // origin as each vertex is written. An instance carries its origin once, so the same
 // subtraction applies there - and it has to be the same two numbers, or a filtered sprite
 // lands somewhere else than a filtered anything else.
-function originXOffset(): float32 {
+export function originXOffset(): float32 {
 	const ctx: DrawContext2D = currentContext(); return ctx.originX; }
-function originYOffset(): float32 {
+export function originYOffset(): float32 {
 	const ctx: DrawContext2D = currentContext(); return ctx.originY; }
 
 // True when the instanced path is legal for the state the emitter is in. The only thing that

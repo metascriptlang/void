@@ -1,6 +1,8 @@
-import { Align, TextRun, Truncate, UnderlineStyle } from "../void2d/textLayout";
+import { Align, NO_GLYPH, TextRun, TextStyle, Truncate, UnderlineStyle } from "../void2d/textLayout";
 import { DEFAULT_FONT, FontId, addFont, fontFace } from "../void2d/font";
-import { decorationMetrics, faceMetrics, glyphAdvance, glyphIndex, glyphLookups } from "../void2d/face";
+import {
+	decorationMetrics, faceMetrics, glyphAdvance, glyphIndex, glyphInkBox, glyphLookups,
+} from "../void2d/face";
 
 when (voidSprites) {
 	import { spriteCellFor } from "../void2d/font";
@@ -177,7 +179,7 @@ const CLEAR = rgba(0.0, 0.0, 0.0, 0.0);
 function plainRun(len: int32): TextRun {
 	return {
 		len: len, font: DEFAULT_FONT, color: rgba(1.0, 1.0, 1.0, 1.0), background: CLEAR,
-		underline: CLEAR, wavy: false, strikethrough: CLEAR,
+		underline: CLEAR, strikethrough: CLEAR,
 	};
 }
 
@@ -238,11 +240,102 @@ test "an alike run update after reshaping stays paint only" {
 	releaseLabelText(index);
 }
 
+function samePlaced(a: int32, b: int32): boolean {
+	const x = labelTexts[a].placed;
+	const y = labelTexts[b].placed;
+	if (x.length != y.length) { return false; }
+	for (let i = 0; i < (x.length as int32); i++) {
+		if (x[i].tile != y[i].tile || x[i].x != y[i].x || x[i].y != y[i].y) { return false; }
+		if (x[i].w != y[i].w || x[i].h != y[i].h || x[i].run != y[i].run) { return false; }
+		if (x[i].u0 != y[i].u0 || x[i].v1 != y[i].v1) { return false; }
+	}
+	return true;
+}
+
+function placedFresh(text: string, runs: TextRun[], world: Transform2D, scale: float32): int32 {
+	const index = shaped(text);
+	setLabelRuns(index, runs);
+	shapeLabel(index, text, labelTexts[index].style);
+	placeLabel(index, world, scale);
+	return index;
+}
+
+function markPlaced(index: int32): void {
+	for (let i = 0; i < (labelTexts[index].placed.length as int32); i++) {
+		labelTexts[index].placed[i].u0 = -1.0;
+	}
+}
+
+function markedOf(index: int32): int32 {
+	let marked: int32 = 0;
+	for (const p of labelTexts[index].placed) {
+		if (p.u0 == -1.0) { marked = marked + 1; }
+	}
+	return marked;
+}
+
+test "an edit places only its line again and the placement equals a fresh one" {
+	const world: Transform2D = trs2d(4.25, 3.5, 0.0, 1.0, 1.0);
+	const index = placedFresh("alpha\nbeta\ngamma", [plainRun(16)], world, 1.25);
+	const gammaTile = labelTexts[index].placed[9].tile;
+	const held = glyphAtlas.tile(gammaTile).refs;
+	const betaTile = labelTexts[index].placed[5].tile;
+	const heldBeta = glyphAtlas.tile(betaTile).refs;
+	markPlaced(index);
+	const runs: TextRun[] = [plainRun(3), plainRun(14)];
+	setLabelRuns(index, runs);
+	shapeLabel(index, "alpha\nbetas\ngamma", labelTexts[index].style);
+	placeLabel(index, world, 1.25);
+	assert markedOf(index) == 5;
+	assert labelTexts[index].placed[10].u0 == -1.0 && labelTexts[index].placed[10].run == 1;
+	assert glyphAtlas.tile(gammaTile).refs == held;
+	const fresh = placedFresh("alpha\nbetas\ngamma", runs, world, 1.25);
+	for (let i = 10; i < 15; i++) { labelTexts[index].placed[i].u0 = labelTexts[fresh].placed[i].u0; }
+	assert samePlaced(index, fresh);
+	releaseLabelText(fresh);
+	releaseLabelText(index);
+	assert glyphAtlas.tile(gammaTile).refs == held - 1;
+	assert glyphAtlas.tile(betaTile).refs == heldBeta - 1;
+}
+
+test "a new line moves the lines below it and they are placed again where they now sit" {
+	const world: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
+	const index = placedFresh("alpha\nbeta\ngamma", [plainRun(16)], world, 1.0);
+	markPlaced(index);
+	setLabelRuns(index, [plainRun(20)]);
+	shapeLabel(index, "alpha\nbeta\nnew\ngamma", labelTexts[index].style);
+	placeLabel(index, world, 1.0);
+	assert markedOf(index) == 9;
+	const fresh = placedFresh("alpha\nbeta\nnew\ngamma", [plainRun(20)], world, 1.0);
+	for (let i = 0; i < 9; i++) { labelTexts[index].placed[i].u0 = labelTexts[fresh].placed[i].u0; }
+	assert samePlaced(index, fresh);
+	releaseLabelText(fresh);
+	releaseLabelText(index);
+}
+
+test "a line that wraps into more rows moves the next line down, which is placed again" {
+	const world: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
+	const index = shaped("alpha\nbeta");
+	const style: TextStyle = { ...labelTexts[index].style, maxWidth: 60.0 };
+	shapeLabel(index, "alpha\nbeta", style);
+	placeLabel(index, world, 1.0);
+	markPlaced(index);
+	shapeLabel(index, "alpha alpha alpha\nbeta", style);
+	placeLabel(index, world, 1.0);
+	assert markedOf(index) == 0;
+	const fresh = shaped("alpha alpha alpha\nbeta");
+	shapeLabel(fresh, "alpha alpha alpha\nbeta", style);
+	placeLabel(fresh, world, 1.0);
+	assert samePlaced(index, fresh);
+	releaseLabelText(fresh);
+	releaseLabelText(index);
+}
+
 test "run decorations: a background fills the line box, lines sit on the face's metrics" {
 	const index = allocateLabelText();
 	const runs: TextRun[] = [
 		{ ...plainRun(3), background: rgba(0.0, 0.0, 1.0, 1.0) },
-		{ ...plainRun(3), underline: rgba(0.0, 1.0, 0.0, 1.0), wavy: true },
+		{ ...plainRun(3), underline: rgba(0.0, 1.0, 0.0, 1.0), underlineStyle: UnderlineStyle.Wavy },
 		{ ...plainRun(2), strikethrough: rgba(1.0, 0.0, 0.0, 1.0) },
 	];
 	setLabelRuns(index, runs);
@@ -277,8 +370,8 @@ test "a decoration runs on across the runs that share it, as GPUI's does" {
 	const index = allocateLabelText();
 	const squiggle = rgba(1.0, 0.2, 0.2, 1.0);
 	const runs: TextRun[] = [
-		{ ...plainRun(2), color: rgba(0.8, 0.5, 1.0, 1.0), underline: squiggle, wavy: true },
-		{ ...plainRun(3), underline: squiggle, wavy: true },
+		{ ...plainRun(2), color: rgba(0.8, 0.5, 1.0, 1.0), underline: squiggle, underlineStyle: UnderlineStyle.Wavy },
+		{ ...plainRun(3), underline: squiggle, underlineStyle: UnderlineStyle.Wavy },
 		{ ...plainRun(2), underline: squiggle },
 		plainRun(1),
 	];
@@ -306,7 +399,7 @@ test "a styled underline keeps its kind and pattern cell, an overline sits on th
 	const runs: TextRun[] = [
 		{ ...plainRun(2), underline: ink, underlineStyle: UnderlineStyle.Double },
 		{ ...plainRun(2), underline: ink, underlineStyle: UnderlineStyle.Dotted },
-		{ ...plainRun(2), underline: ink, underlineStyle: UnderlineStyle.Dashed, wavy: true },
+		{ ...plainRun(2), underline: ink, underlineStyle: UnderlineStyle.Wavy },
 		{ ...plainRun(2), overline: ink },
 	];
 	setLabelRuns(index, runs);
@@ -475,6 +568,47 @@ test "a run change of a length or a font shapes the label again" {
 	const fonts: TextRun[] = [plainRun(1), { ...plainRun(3), font: hebrewFont() }];
 	n.setTextRuns(fonts);
 	assert labelTexts[payloadOf(n)].reshape && s.changed[n.id.index].has(Changed.Text);
+	n.dispose();
+}
+
+function inkHeld(n: NodeRef): boolean {
+	const layout = n.textLayout();
+	let xMin: float32 = 0.0;
+	let xMax: float32 = 0.0;
+	for (const line of layout.lines) {
+		if (line.x < xMin) { xMin = line.x; }
+		if (line.x + line.width > xMax) { xMax = line.x + line.width; }
+	}
+	let yMin: float32 = 0.0;
+	let yMax: float32 = layout.height;
+	for (const g of layout.glyphs) {
+		if (g.glyph == NO_GLYPH) { continue; }
+		const [left, top, right, bottom] = glyphInkBox(g.face, g.glyph, g.size);
+		if (right <= left || bottom <= top) { continue; }
+		const baseline: float32 = layout.lines[g.line].baseline + g.offsetY;
+		const penX: float32 = g.x + g.offsetX;
+		if (penX + left < xMin) { xMin = penX + left; }
+		if (penX + right > xMax) { xMax = penX + right; }
+		if (baseline + top < yMin) { yMin = baseline + top; }
+		if (baseline + bottom > yMax) { yMax = baseline + bottom; }
+	}
+	const b = n.scene.bounds[n.id.index];
+	return approx(b.xMin, xMin) && approx(b.yMin, yMin) && approx(b.xMax, xMax) &&
+		approx(b.yMax, yMax);
+}
+
+test "a label's bounds hold the ink of every glyph on its aligned rows, across an edit" {
+	const n = s.label("jolly\n\nzeta\nbeta gamma delta epsilon", 13.0, rgba(1.0, 1.0, 1.0, 1.0));
+	n.setTextAlign(Align.Center);
+	n.setMaxWidth(80.0);
+	n.sync(identity2d(), false);
+	assert inkHeld(n);
+	n.setText("jolly\n\nzeta\nbeta gamma delta epsilon eta theta");
+	n.sync(identity2d(), false);
+	assert inkHeld(n);
+	n.setText("jolly\nbeta\n\nzeta");
+	n.sync(identity2d(), false);
+	assert inkHeld(n);
 	n.dispose();
 }
 

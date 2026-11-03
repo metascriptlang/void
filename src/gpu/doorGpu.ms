@@ -7,6 +7,7 @@ import {
 	GPUBindGroup,
 	GPUAddressMode,
 	GPUBindGroupDescriptor,
+	GPUBindGroupLayout,
 	GPUBlendFactor,
 	GPUCanvasConfiguration,
 	GPUBlendOperation,
@@ -107,7 +108,9 @@ const VIEW_SLOTS: int32 = 15;
 export const DOOR_VIEW_SLOTS: int32 = VIEW_SLOTS;
 const PASS_VIEW_SLOTS: int32 = 5;
 const SAMPLER_SLOTS: int32 = 8;
+export const DOOR_SAMPLER_SLOTS: int32 = SAMPLER_SLOTS;
 const SAMPLER_BINDING_BASE: int32 = 32;
+export const DOOR_SAMPLER_BINDING_BASE: int32 = SAMPLER_BINDING_BASE;
 const UNIFORM_RING_BYTES: int64 = 4 * 1024 * 1024;
 const UNIFORM_ALIGNMENT: int64 = 256;
 const BIND_GROUP_CACHE: int32 = 1024;
@@ -201,7 +204,12 @@ export struct DoorProgram {
 	uniformBytes: int32[DOOR_UNIFORM_SLOTS];
 	textureMask: uint32;
 	samplerMask: uint32;
+	storageMask: uint32;
 }
+
+// A storage buffer bound to a render program's slot, as WebGPU's GPUBufferBinding: `size` 0 is the
+// rest of the buffer past `offset`.
+export struct DoorStorageBinding { buffer: uint32; offset: int64; size: int64; }
 
 struct PipelineRecord {
 	pipeline: GPURenderPipeline;
@@ -210,6 +218,7 @@ struct PipelineRecord {
 	uniformMask: uint32;
 	textureMask: uint32;
 	samplerMask: uint32;
+	storageMask: uint32;
 	uniformGroup: GPUBindGroup;
 	stenciled: boolean;
 }
@@ -220,6 +229,9 @@ struct BindKey {
 	pipeline: uint32;
 	views: uint32[VIEW_SLOTS];
 	samplers: uint32[SAMPLER_SLOTS];
+	storage: uint32;
+	offsets: int64[VIEW_SLOTS];
+	sizes: int64[VIEW_SLOTS];
 }
 
 struct BindEntry { key: BindKey; group: GPUBindGroup; }
@@ -342,6 +354,7 @@ export function doorSetup(
 	passViews = [0, 0, 0, 0, 0];
 	current = -1;
 	resetStats();
+	bindStats = { groupsMade: 0 };
 	featureSetup(device);
 	timerBuild(device);
 	if (everSetUp) { generation++; }
@@ -383,6 +396,15 @@ export function doorFrameStat(which: int32): int64 {
 	}
 	return which < DOOR_STAT_PER_FRAME_COUNT ? lastFrameStats[which] : frameStats[which];
 }
+
+export struct DoorBindStats {
+	groupsMade: int64;
+	bindCalls: int64;
+}
+
+let bindStats: DoorBindStats = { groupsMade: 0 };
+
+export function doorBindStats(): DoorBindStats { return bindStats; }
 
 function endFrameStats(): void {
 	lastFrameStats = frameStats;
@@ -546,6 +568,7 @@ export function doorRegisterPrograms(
 		let uniformMask: uint32 = 0;
 		let textureMask: uint32 = 0;
 		let samplerMask: uint32 = 0;
+		let storageMask: uint32 = 0;
 		let bytes: int32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
 		for (const binding of reflected.bindings) {
 			if (binding.kind == "uniform") {
@@ -556,6 +579,12 @@ export function doorRegisterPrograms(
 			} else if (binding.kind == "sampler" && binding.binding != DUMMY_SAMPLER_BINDING) {
 				const slot = binding.binding - SAMPLER_BINDING_BASE;
 				samplerMask |= (1 as uint32) << (slot as uint32);
+			} else if (binding.kind == "storage-buffer") {
+				if (binding.binding < 0 || binding.binding >= VIEW_SLOTS) {
+					stop(`program ${i} reads a storage buffer at binding ${binding.binding}; ` +
+						`the door takes slots 0..${VIEW_SLOTS - 1}`);
+				}
+				storageMask |= (1 as uint32) << (binding.binding as uint32);
 			}
 		}
 		programs.push({
@@ -566,6 +595,7 @@ export function doorRegisterPrograms(
 			uniformBytes: bytes,
 			textureMask,
 			samplerMask,
+			storageMask,
 		});
 	}
 	return base;
@@ -596,6 +626,9 @@ export function doorTextureSlotMask(program: int32): uint32 {
 }
 export function doorSamplerSlotMask(program: int32): uint32 {
 	return programAt(program).samplerMask;
+}
+export function doorStorageSlotMask(program: int32): uint32 {
+	return programAt(program).storageMask;
 }
 
 export function doorUniformBlockBytes(program: int32, slot: int32): int32 {
@@ -808,6 +841,8 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 			format: depthTextureFormat(depthFormat),
 			depthWriteEnabled: state.depthWrite,
 			depthCompare: COMPARE_FUNCTIONS[state.depthTest as int32],
+			depthBias: state.depthBias,
+			depthBiasSlopeScale: state.depthSlope,
 			stencilFront: stencilFaceOf(KEEP_STENCIL_FACE),
 			stencilBack: stencilFaceOf(KEEP_STENCIL_FACE),
 		};
@@ -835,21 +870,11 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 	if (pipeline.id == 0) { return 0; }
 	let uniformGroup: GPUBindGroup = { id: 0 };
 	if (reflected.uniformMask != 0) {
-		let entries = {
-			label: "makePipeline uniforms",
-			layout: pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP),
-		} as GPUBindGroupDescriptor;
-		let n = 0;
-		for (let slot = 0; slot < DOOR_UNIFORM_SLOTS; slot++) {
-			if ((reflected.uniformMask & ((1 as uint32) << (slot as uint32))) == 0) { continue; }
-			entries.entries[n] = {
-				binding: slot,
-				buffer: uniformRing,
-				size: reflected.uniformBytes[slot] as int64,
-			};
-			n++;
-		}
-		uniformGroup = device.createBindGroup(entries);
+		uniformGroup = doorUniformGroup(
+			pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP),
+			reflected.uniformMask,
+			reflected.uniformBytes,
+		);
 	}
 	pipelines.push({
 		pipeline,
@@ -858,6 +883,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 		uniformMask: reflected.uniformMask,
 		textureMask: reflected.textureMask,
 		samplerMask: reflected.samplerMask,
+		storageMask: reflected.storageMask,
 		uniformGroup,
 		stenciled: stencil != null,
 	});
@@ -1291,6 +1317,19 @@ export function doorUpdateBufferRangeOf<T>(id: uint32, byteOffset: int64, data: 
 	return 1;
 }
 
+export function doorCopyBuffer(
+	source: uint32,
+	sourceOffset: int64,
+	destination: uint32,
+	destinationOffset: int64,
+	size: int64,
+): void {
+	stopOnOpenPass("copyBuffer");
+	frameEncoder().copyBufferToBuffer(
+		{ id: source }, sourceOffset, { id: destination }, destinationOffset, size,
+	);
+}
+
 function appendCursorOf(id: uint32, frame: uint32): int32 {
 	const slot = slotOf(id);
 	while (appendCursors.length <= slot) {
@@ -1493,9 +1532,16 @@ export function doorUniformStamp(slot: int32): int32 {
 
 function sameKey(a: BindKey, b: BindKey): boolean {
 	if (a.pipeline != b.pipeline) { return false; }
-	for (let i = 0; i < VIEW_SLOTS; i++) { if (a.views[i] != b.views[i]) { return false; } }
+	for (let i = 0; i < VIEW_SLOTS; i++) {
+		if (a.views[i] != b.views[i]) { return false; }
+	}
 	for (let i = 0; i < SAMPLER_SLOTS; i++) {
 		if (a.samplers[i] != b.samplers[i]) { return false; }
+	}
+	if (a.storage != b.storage) { return false; }
+	if (a.storage == 0) { return true; }
+	for (let i = 0; i < VIEW_SLOTS; i++) {
+		if (a.offsets[i] != b.offsets[i] || a.sizes[i] != b.sizes[i]) { return false; }
 	}
 	return true;
 }
@@ -1504,6 +1550,10 @@ function keyHash(key: BindKey): int32 {
 	let h: uint32 = key.pipeline * 2654435761;
 	for (let i = 0; i < VIEW_SLOTS; i++) { h = (h ^ key.views[i]) * 16777619; }
 	for (let i = 0; i < SAMPLER_SLOTS; i++) { h = (h ^ key.samplers[i]) * 16777619; }
+	for (let i = 0; i < VIEW_SLOTS && key.storage != 0; i++) {
+		h = (h ^ (key.offsets[i] as uint32)) * 16777619;
+		h = (h ^ (key.sizes[i] as uint32)) * 16777619;
+	}
 	return (h & ((BIND_GROUP_CACHE - 1) as uint32)) as int32;
 }
 
@@ -1552,19 +1602,42 @@ function resourceGroup(key: BindKey): GPUBindGroup {
 		};
 		n++;
 	}
+	for (let i = 0; i < VIEW_SLOTS; i++) {
+		if ((key.storage & ((1 as uint32) << (i as uint32))) == 0) { continue; }
+		descriptor.entries[n] = {
+			binding: i,
+			buffer: { id: key.views[i] },
+			offset: key.offsets[i],
+			size: key.sizes[i],
+		};
+		n++;
+	}
 	const group = device.createBindGroup(descriptor);
+	bindStats.groupsMade++;
 	cacheGroup(key, group);
 	return group;
 }
 
-// The group-1 bind group of a compute pipeline whose storage slots are the bits of `slots`:
-// `buffers[slot]` fills slot `slot`, the same cache and key as a render pipeline's views.
 export function doorStorageGroup(
-	pipeline: GPUComputePipeline, slots: uint32, buffers: Readonly<Span<uint32>>,
+	pipeline: GPUComputePipeline,
+	buffers: uint32,
+	views: uint32,
+	samplerSlots: uint32,
+	resources: Readonly<Span<uint32>>,
+	offsets: Readonly<Span<int64>>,
+	sizes: Readonly<Span<int64>>,
+	samplers: Readonly<Span<uint32>>,
 ): GPUBindGroup {
-	let key: BindKey = { pipeline: pipeline.id };
+	let key: BindKey = { pipeline: pipeline.id, storage: buffers };
 	for (let i = 0; i < VIEW_SLOTS; i++) {
-		if ((slots & ((1 as uint32) << (i as uint32))) != 0) { key.views[i] = buffers[i]; }
+		const bit = (1 as uint32) << (i as uint32);
+		if (((buffers | views) & bit) != 0) { key.views[i] = resources[i]; }
+		if ((buffers & bit) == 0) { continue; }
+		if (i < offsets.length) { key.offsets[i] = offsets[i]; }
+		if (i < sizes.length) { key.sizes[i] = sizes[i]; }
+	}
+	for (let i = 0; i < SAMPLER_SLOTS; i++) {
+		if ((samplerSlots & ((1 as uint32) << (i as uint32))) != 0) { key.samplers[i] = samplers[i]; }
 	}
 	const held = cachedGroup(key);
 	if (held.id != 0) { return held; }
@@ -1574,11 +1647,30 @@ export function doorStorageGroup(
 	} as GPUBindGroupDescriptor;
 	let n = 0;
 	for (let i = 0; i < VIEW_SLOTS; i++) {
-		if ((slots & ((1 as uint32) << (i as uint32))) == 0) { continue; }
-		descriptor.entries[n] = { binding: i, buffer: { id: key.views[i] } };
+		const bit = (1 as uint32) << (i as uint32);
+		if ((buffers & bit) != 0) {
+			descriptor.entries[n] = {
+				binding: i,
+				buffer: { id: key.views[i] },
+				offset: key.offsets[i],
+				size: key.sizes[i],
+			};
+			n++;
+		} else if ((views & bit) != 0) {
+			descriptor.entries[n] = { binding: i, textureView: { id: key.views[i] } };
+			n++;
+		}
+	}
+	for (let i = 0; i < SAMPLER_SLOTS; i++) {
+		if ((samplerSlots & ((1 as uint32) << (i as uint32))) == 0) { continue; }
+		descriptor.entries[n] = {
+			binding: SAMPLER_BINDING_BASE + i,
+			sampler: { id: key.samplers[i] },
+		};
 		n++;
 	}
 	const group = device.createBindGroup(descriptor);
+	bindStats.groupsMade++;
 	cacheGroup(key, group);
 	return group;
 }
@@ -1587,6 +1679,15 @@ export function doorStorageGroup(
 export function doorApplyBindings(
 	bindings: Readonly<Span<uint32>>,
 	vertexOffsets: Readonly<Span<int32>>,
+): void {
+	doorApplyStorageBindings(bindings, vertexOffsets, []);
+}
+
+// `storage[slot]` fills each storage slot the applied program reads; a storage slot takes no view.
+export function doorApplyStorageBindings(
+	bindings: Readonly<Span<uint32>>,
+	vertexOffsets: Readonly<Span<int32>>,
+	storage: Readonly<Span<DoorStorageBinding>>,
 ): void {
 	stopInComputePass("applyBindings");
 	if (bindings.length < DOOR_BINDING_LENGTH) {
@@ -1599,6 +1700,7 @@ export function doorApplyBindings(
 		const offset = i < vertexOffsets.length ? vertexOffsets[i] : 0;
 		if (buffer != 0 && (!applied.valid || buffer != applied.words[i] || offset != applied.offsets[i])) {
 			pass.setVertexBuffer(i as int32, { id: buffer }, offset as int64);
+			bindStats.bindCalls++;
 		}
 		applied.words[i] = buffer;
 		applied.offsets[i] = offset;
@@ -1606,41 +1708,85 @@ export function doorApplyBindings(
 	const indexBuffer = bindings[DOOR_BINDING_INDEX_BUFFER];
 	if (pipelines[current].indexed && (!applied.valid || indexBuffer != applied.words[DOOR_BINDING_INDEX_BUFFER])) {
 		pass.setIndexBuffer({ id: indexBuffer }, pipelines[current].indexFormat, 0);
+		bindStats.bindCalls++;
 	}
 	applied.words[DOOR_BINDING_INDEX_BUFFER] = indexBuffer;
+	const record = pipelines[current];
 	let sameResources = applied.valid;
-	for (let i = DOOR_BINDING_VIEW; sameResources && i < DOOR_BINDING_LENGTH; i++) {
-		if (bindings[i] != applied.words[i]) { sameResources = false; }
+	for (let i = 0; sameResources && i < VIEW_SLOTS; i++) {
+		const at = DOOR_BINDING_VIEW + i;
+		const read = (pipelines[current].textureMask & ((1 as uint32) << (i as uint32))) != 0;
+		if (read && bindings[at] != applied.words[at]) { sameResources = false; }
 	}
-	if (pipelines[current].textureMask == 0 && pipelines[current].samplerMask == 0) {
+	for (let i = 0; sameResources && i < SAMPLER_SLOTS; i++) {
+		const at = DOOR_BINDING_SAMPLER + i;
+		const read = (pipelines[current].samplerMask & ((1 as uint32) << (i as uint32))) != 0;
+		if (read && bindings[at] != applied.words[at]) { sameResources = false; }
+	}
+	if (record.textureMask == 0 && record.samplerMask == 0 && record.storageMask == 0) {
 		applied.valid = true;
 		return;
 	}
-	if (sameResources) { return; }
-	let key: BindKey = { pipeline: pipelines[current].pipeline.id };
-	for (let i = 0; i < VIEW_SLOTS; i++) { key.views[i] = bindings[DOOR_BINDING_VIEW + i]; }
+	if (sameResources && record.storageMask == 0) { return; }
+	let key: BindKey = { pipeline: record.pipeline.id, storage: record.storageMask };
+	for (let i = 0; i < VIEW_SLOTS; i++) {
+		if ((record.textureMask & ((1 as uint32) << (i as uint32))) != 0) {
+			key.views[i] = bindings[DOOR_BINDING_VIEW + i];
+		}
+	}
 	for (let i = 0; i < SAMPLER_SLOTS; i++) {
-		key.samplers[i] = bindings[DOOR_BINDING_SAMPLER + i];
+		if ((pipelines[current].samplerMask & ((1 as uint32) << (i as uint32))) != 0) {
+			key.samplers[i] = bindings[DOOR_BINDING_SAMPLER + i];
+		}
+	}
+	for (let i = 0; i < VIEW_SLOTS; i++) {
+		if ((record.storageMask & ((1 as uint32) << (i as uint32))) == 0) { continue; }
+		if (i >= (storage.length as int32) || storage[i].buffer == 0) {
+			stop(`applyBindings holds no buffer for the storage slot ${i} pipeline ` +
+				`${record.pipeline.id} reads`);
+		}
+		key.views[i] = storage[i].buffer;
+		key.offsets[i] = storage[i].offset;
+		key.sizes[i] = storage[i].size;
 	}
 	pass.setBindGroup(GPU_RESOURCE_GROUP, resourceGroup(key), []);
+	bindStats.bindCalls++;
 	for (let i = DOOR_BINDING_VIEW; i < DOOR_BINDING_LENGTH; i++) { applied.words[i] = bindings[i]; }
 	applied.valid = true;
 }
 
-export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): void {
-	stopInComputePass("applyUniforms");
-	if (current < 0) { stop("applyUniforms before applyPipeline"); }
-	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop("applyUniforms to slot " + String(slot)); }
+export function doorStageUniformsOf<T>(data: Readonly<Span<T>>): uint32 {
 	const bytes = (data.length as int64) * (sizeof(T) as int64);
 	if (uniformCursor + bytes > UNIFORM_RING_BYTES) {
 		stop("uniform ring of 4 MiB is full this frame");
 	}
 	device.queue.writeBuffer(uniformRing, uniformCursor, data);
 	frameStats[DOOR_STAT_UNIFORM_APPLIES]++;
+	const offset = uniformCursor as uint32;
+	uniformCursor = (uniformCursor + bytes + (UNIFORM_ALIGNMENT - 1)) & ~(UNIFORM_ALIGNMENT - 1);
+	return offset;
+}
+
+export function doorUniformGroup(
+	layout: GPUBindGroupLayout, mask: uint32, blockBytes: Readonly<Span<int32>>,
+): GPUBindGroup {
+	let entries = { label: "uniforms", layout } as GPUBindGroupDescriptor;
+	let n = 0;
+	for (let slot = 0; slot < DOOR_UNIFORM_SLOTS; slot++) {
+		if ((mask & ((1 as uint32) << (slot as uint32))) == 0) { continue; }
+		entries.entries[n] = { binding: slot, buffer: uniformRing, size: blockBytes[slot] as int64 };
+		n++;
+	}
+	return device.createBindGroup(entries);
+}
+
+export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): void {
+	stopInComputePass("applyUniforms");
+	if (current < 0) { stop("applyUniforms before applyPipeline"); }
+	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop("applyUniforms to slot " + String(slot)); }
+	uniformOffsets[slot] = doorStageUniformsOf(data);
 	uniformStampCounter++;
 	uniformStamps[slot] = uniformStampCounter;
-	uniformOffsets[slot] = uniformCursor as uint32;
-	uniformCursor = (uniformCursor + bytes + (UNIFORM_ALIGNMENT - 1)) & ~(UNIFORM_ALIGNMENT - 1);
 	let n = 0;
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
 		if ((pipelines[current].uniformMask & ((1 as uint32) << (s as uint32))) == 0) { continue; }
@@ -1674,6 +1820,7 @@ export function doorDraw(base: int32, count: int32, instances: int32): void {
 // Heaps' drawInstanced with a command buffer: `drawCount` records of five uint32 (index count,
 // instance count, first index, base vertex, first instance) from byte `offset` of `buffer`.
 export function doorDrawIndirect(buffer: uint32, offset: int64, drawCount: int32): void {
+	stopInComputePass("drawIndirect");
 	frameStats[DOOR_STAT_DRAWS]++;
 	if (current < 0 || !pipelines[current].indexed) {
 		stop("doorDrawIndirect needs an applied pipeline with an index buffer");

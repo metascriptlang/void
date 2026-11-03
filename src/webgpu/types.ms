@@ -314,6 +314,21 @@ function visibilityRefusal(binding: GPUShaderBinding, compute: boolean): string 
 	return "";
 }
 
+function vertexWriteRefusal(binding: GPUShaderBinding): string {
+	if ((binding.visibility & (GPUShaderStage.VERTEX as int32)) == 0) { return ""; }
+	const kind = binding.kind;
+	const bufferType: string = binding.bufferType;
+	const access: string = binding.storageAccess;
+	const writes = kind == "storage-buffer" && bufferType == "storage" ||
+		kind == "storage-texture" && (access == "write-only" || access == "read-write");
+	return writes ? `shader binding ${binding.binding} is writable storage in the vertex stage, which WebGPU does not allow` : "";
+}
+
+export function stageStorageRefusal(binding: int32, stage: string, blocks: int32, context: string): string {
+	if (blocks > 0) { return ""; }
+	return `shader binding ${binding} is a storage buffer read in the ${stage} stage, and ${context} has no shader storage blocks there`;
+}
+
 // A uint or sint texture cannot be filtered (WebGPU's bind group layout rule, sokol's
 // VALIDATE_SHADERDESC_NONFILTERING_SAMPLER_REQUIRED), so a sampler paired with one must be non-filtering.
 function integerTexturePairRefusal(bindings: Readonly<Span<GPUShaderBinding>>): string {
@@ -347,6 +362,8 @@ export function shaderBindingsRefusal(bindings: Readonly<Span<GPUShaderBinding>>
 		if (kind == null) { continue; }
 		const visibility = visibilityRefusal(bindings[i], compute);
 		if (visibility != "") { return visibility; }
+		const vertexWrite = vertexWriteRefusal(bindings[i]);
+		if (vertexWrite != "") { return vertexWrite; }
 		const binding = bindings[i].binding;
 		const group = bindings[i].group;
 		const expected = kind == "uniform" ? GPU_UNIFORM_GROUP : GPU_RESOURCE_GROUP;
@@ -892,6 +909,32 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	return bytesPerRow;
 }
 
+export function bufferCopyRefusal(
+	sourceId: uint32,
+	sourceSize: int64,
+	sourceOffset: int64,
+	destinationId: uint32,
+	destinationSize: int64,
+	destinationOffset: int64,
+	size: int64,
+): string {
+	if (size < 0 || size % 4 != 0) { return `copyBufferToBuffer size ${size} is not a non-negative multiple of 4`; }
+	if (sourceOffset < 0 || sourceOffset % 4 != 0) { return `copyBufferToBuffer sourceOffset ${sourceOffset} is not a non-negative multiple of 4`; }
+	if (destinationOffset < 0 || destinationOffset % 4 != 0) {
+		return `copyBufferToBuffer destinationOffset ${destinationOffset} is not a non-negative multiple of 4`;
+	}
+	if (sourceOffset + size > sourceSize) {
+		return `copyBufferToBuffer of ${size} bytes at sourceOffset ${sourceOffset} overruns GPUBuffer ${sourceId} of ${sourceSize}`;
+	}
+	if (destinationOffset + size > destinationSize) {
+		return `copyBufferToBuffer of ${size} bytes at destinationOffset ${destinationOffset} overruns GPUBuffer ${destinationId} of ${destinationSize}`;
+	}
+	if (sourceId == destinationId && sourceOffset < destinationOffset + size && destinationOffset < sourceOffset + size) {
+		return `copyBufferToBuffer ranges overlap inside GPUBuffer ${sourceId}`;
+	}
+	return "";
+}
+
 @noinline export function checkedBufferCopy(
 	sourceId: uint32,
 	sourceSize: int64,
@@ -901,20 +944,7 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	destinationOffset: int64,
 	size: int64,
 ): void {
-	if (size < 0 || size % 4 != 0) { stop(`copyBufferToBuffer size ${size} is not a non-negative multiple of 4`); }
-	if (sourceOffset < 0 || sourceOffset % 4 != 0) { stop(`copyBufferToBuffer sourceOffset ${sourceOffset} is not a non-negative multiple of 4`); }
-	if (destinationOffset < 0 || destinationOffset % 4 != 0) {
-		stop(`copyBufferToBuffer destinationOffset ${destinationOffset} is not a non-negative multiple of 4`);
-	}
-	if (sourceOffset + size > sourceSize) {
-		stop(`copyBufferToBuffer of ${size} bytes at sourceOffset ${sourceOffset} overruns GPUBuffer ${sourceId} of ${sourceSize}`);
-	}
-	if (destinationOffset + size > destinationSize) {
-		stop(`copyBufferToBuffer of ${size} bytes at destinationOffset ${destinationOffset} overruns GPUBuffer ${destinationId} of ${destinationSize}`);
-	}
-	if (sourceId == destinationId && sourceOffset < destinationOffset + size && destinationOffset < sourceOffset + size) {
-		stop(`copyBufferToBuffer ranges overlap inside GPUBuffer ${sourceId}`);
-	}
+	refuse(bufferCopyRefusal(sourceId, sourceSize, sourceOffset, destinationId, destinationSize, destinationOffset, size));
 }
 
 // A size of 0 means the rest of the buffer, as WebGPU's omitted size does.
@@ -1177,11 +1207,16 @@ export function samplerMaxLod(lodMaxClamp: float32): float32 { return lodMaxClam
 
 export const GPU_DRAW_INDEXED_INDIRECT_STRIDE = 20;
 
-@noinline export function checkedDispatchIndirect(id: uint32, usage: int32, bufferSize: int64, offset: int64): void {
-	if ((usage & (GPUBufferUsage.INDIRECT as int32)) == 0) { stop(`dispatchWorkgroupsIndirect: GPUBuffer ${id} was created without INDIRECT`); }
+export function dispatchIndirectRefusal(id: uint32, usage: int32, bufferSize: int64, offset: int64): string {
+	if ((usage & (GPUBufferUsage.INDIRECT as int32)) == 0) { return `dispatchWorkgroupsIndirect: GPUBuffer ${id} was created without INDIRECT`; }
 	if (offset < 0 || offset % 4 != 0 || offset + 12 > bufferSize) {
-		stop(`dispatchWorkgroupsIndirect offset ${offset} is not a multiple of 4 with 12 bytes inside GPUBuffer ${id} of ${bufferSize}`);
+		return `dispatchWorkgroupsIndirect offset ${offset} is not a multiple of 4 with 12 bytes inside GPUBuffer ${id} of ${bufferSize}`;
 	}
+	return "";
+}
+
+@noinline export function checkedDispatchIndirect(id: uint32, usage: int32, bufferSize: int64, offset: int64): void {
+	refuse(dispatchIndirectRefusal(id, usage, bufferSize, offset));
 }
 
 // `count` is the query set's size; an occlusion set cannot take timestamp writes.

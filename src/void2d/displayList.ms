@@ -13,7 +13,7 @@
 //   - `uiInstances` and `spriteInstances`, P2's two instance streams, in LOCAL space with the
 //     affine carried per instance — which is what lets the SDF be re-derived in local space
 //     and survive rotation. Separate rather than one wide record, because guardrail 8 says a
-//     sprite must not pay for the UI pipeline, and 36 floats to record 16 is paying.
+//     sprite must not pay for the UI pipeline, and 31 words to record 16 is paying.
 //   - `commands`, COMMAND_FLOATS floats per command, fixed width. A fixed width costs a few
 //     zero fields on a scissor and buys an index that is arithmetic rather than a scan —
 //     and a snapshot whose lines are all the same shape.
@@ -24,7 +24,7 @@
 // intervals, a rounded Mask its own frame and four corner radii; axis-aligned clips stay in
 // the hardware scissor.
 
-import { Color, rgba } from "./types";
+import { Color, Transform2D, rgba } from "./types";
 import { Mat4 } from "../math/math3d";
 import { NO_COLOR_MATRIX, writeColorMatrix, readColorMatrix } from "./effect";
 import { BlendMode } from "../gpu/state";
@@ -73,13 +73,15 @@ import {
 	NO_SCOPE,
 } from "./commandFields";
 export * from "./commandFields";
-import { UI_PARAM_MODE, UiInstance } from "./instance";
+import { InstanceMode, UI_PARAM_MODE, UiInstance, packChannel } from "./instance";
+import { floatBits, floatOfBits } from "./floatBits";
+import { scissorMin, scissorMax } from "./coverage";
 import {
 	UI_STRIDE, SPRITE_STRIDE,
-	REC_UI_AFFINE, REC_UI_ORIGIN_SIZE, REC_UI_UV_RADII, REC_UI_BORDERS, REC_UI_PARAMS0,
-	REC_UI_PARAMS1, REC_UI_COLOR_FILL, REC_UI_COLOR_BORDER, REC_UI_COLOR_EXTRA,
-	REC_UI_FLOATS,
-	REC_SPRITE_AFFINE, REC_SPRITE_ORIGIN_SIZE, REC_SPRITE_UV, REC_SPRITE_COLOR,
+	WORD_UI_AFFINE, WORD_UI_ORIGIN_SIZE, WORD_UI_UV_RADII, WORD_UI_BORDERS, WORD_UI_PARAMS0,
+	WORD_UI_PARAMS1, WORD_UI_CLIP_RECT, WORD_UI_COLOR_FILL, WORD_UI_COLOR_BORDER,
+	WORD_UI_COLOR_EXTRA, UI_WORDS, REC_SPRITE_AFFINE, REC_SPRITE_ORIGIN_SIZE, REC_SPRITE_UV,
+	REC_SPRITE_COLOR,
 	REC_SPRITE_FLOATS,
 } from "./instanceLayout";
 
@@ -199,6 +201,8 @@ export const NO_CLIP: Clip = {
 	round: NO_ROUND_CLIP,
 };
 
+export const EMPTY_CLIP: Clip = { ...NO_CLIP, w: -1.0, h: -1.0 };
+
 export struct MaskClip {
 	x0: float32;
 	y0: float32;
@@ -276,7 +280,7 @@ export interface DrawContext2D {
 	commands: Vec<float32>;
 	effects: Vec<float32>;
 	vertices: Vec<float32>;
-	uiInstances: Vec<float32>;
+	uiInstances: Vec<uint32>;
 	spriteInstances: Vec<float32>;
 	targetCommands: Vec<float32>;
 	commandTotal: int32;
@@ -300,6 +304,7 @@ export interface DrawContext2D {
 	paintStarts: Vec<PaintIndex>;
 	paintEnds: Vec<PaintIndex>;
 	paintStates: Vec<PaintState>;
+	paintSerials: Vec<int32>;
 	paintEnd: PaintIndex;
 	painted: boolean;
 	paintedW: float32;
@@ -313,9 +318,15 @@ export interface DrawContext2D {
 	dirtySprites: boolean;
 	dirtyUi: Vec<int32>;
 	dirtyUiTotal: int32;
+	uiSkipped: int32;
+	uiCopied: int32;
+	resetSerial: int32;
+	segmented: boolean;
+	segmentStart: int32;
 	limited: boolean;
 	limit: PaintIndex;
 	spill: PaintIndex;
+	writesRefused: boolean;
 	scopes: Vec<ScopeRecord>;
 	scopeTotal: int32;
 	scopeNow: int32;
@@ -353,6 +364,7 @@ export interface DrawContext2D {
 	laneRunWasOpen: boolean;
 	scopeDepths: Vec<int32>;
 	saved: Vec<float32>;
+	savedUi: Vec<uint32>;
 	effectBase: int32;
 	laneOrder: Vec<int32>;
 	laneSourceOffsets: Vec<int32>;
@@ -361,6 +373,7 @@ export interface DrawContext2D {
 	laneOffsets: Vec<int32>;
 	laneOut: Vec<float32>;
 	laneScratch: Vec<float32>;
+	laneScratchUi: Vec<uint32>;
 	laneBySprite: Vec<int32>;
 	laneByUi: Vec<int32>;
 	laneByVertex: Vec<int32>;
@@ -392,7 +405,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		commands: new Array(COMMAND_FLOATS),
 		effects: new Array(EFFECT_FLOATS),
 		vertices: new Array(VERTEX_FLOATS),
-		uiInstances: new Array(REC_UI_FLOATS),
+		uiInstances: new Array(UI_WORDS),
 		spriteInstances: new Array(REC_SPRITE_FLOATS),
 		targetCommands: new Array(COMMAND_FLOATS),
 		commandTotal: 0,
@@ -414,6 +427,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		paintStarts: [],
 		paintEnds: [],
 		paintStates: [],
+		paintSerials: [],
 		paintEnd: NO_PAINT,
 		painted: false,
 		paintedW: 0.0,
@@ -427,9 +441,15 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		dirtySprites: false,
 		dirtyUi: new Array(2),
 		dirtyUiTotal: 0,
+		uiSkipped: 0,
+		uiCopied: 0,
+		resetSerial: 0,
+		segmented: false,
+		segmentStart: 0,
 		limited: false,
 		limit: NO_PAINT,
 		spill: NO_PAINT,
+		writesRefused: false,
 		scopes: [],
 		scopeTotal: 0,
 		scopeNow: NO_SCOPE,
@@ -467,6 +487,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		laneRunWasOpen: false,
 		scopeDepths: [],
 		saved: [],
+		savedUi: [],
 		effectBase: 0,
 		laneOrder: [],
 		laneSourceOffsets: [],
@@ -475,6 +496,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		laneOffsets: [],
 		laneOut: [],
 		laneScratch: [],
+		laneScratchUi: [],
 		laneBySprite: [],
 		laneByUi: [],
 		laneByVertex: [],
@@ -521,6 +543,7 @@ export function resetContext(): void {
 	activeContext.dirtySprites = false;
 	activeContext.dirtyUiTotal = 0;
 	serials[activeContext.id] = serials[activeContext.id] + 1;
+	activeContext.resetSerial = serials[activeContext.id];
 }
 
 export function contextSerial(id: int32): int32 { return serials[id]; }
@@ -602,6 +625,7 @@ function growPaint(row: int32): void {
 		activeContext.paintStarts.push(NO_PAINT);
 		activeContext.paintEnds.push(NO_PAINT);
 		activeContext.paintStates.push(PaintState.Unpainted);
+		activeContext.paintSerials.push(0);
 	}
 }
 
@@ -610,17 +634,23 @@ export function recordPaint(row: int32, start: PaintIndex, end: PaintIndex): voi
 	activeContext.paintStarts[row] = start;
 	activeContext.paintEnds[row] = end;
 	activeContext.paintStates[row] = PaintState.Painted;
+	activeContext.paintSerials[row] = activeContext.resetSerial;
 }
 
 export function markPaintState(row: int32, state: PaintState): void {
 	growPaint(row);
 	activeContext.paintStates[row] = state;
+	activeContext.paintSerials[row] = activeContext.resetSerial;
 }
 
-export function paintStateOf(row: int32): PaintState {
-	if (row >= (activeContext.paintStates.length as int32)) { return PaintState.Unpainted; }
-	return activeContext.paintStates[row];
+export function paintStateIn(l: DrawContext2D, row: int32): PaintState {
+	if (row >= (l.paintStates.length as int32) || l.paintSerials[row] != l.resetSerial) {
+		return PaintState.Unpainted;
+	}
+	return l.paintStates[row];
 }
+
+export function paintStateOf(row: int32): PaintState { return paintStateIn(activeContext, row); }
 
 export function paintStartOf(row: int32): PaintIndex { return activeContext.paintStarts[row]; }
 
@@ -632,29 +662,54 @@ export function uploaded(): void {
 }
 
 
-function keep(at: int32, value: float32): void {
-	if (at < (activeContext.saved.length as int32)) {
-		activeContext.saved[at] = value;
-	} else {
-		activeContext.saved.push(value);
+export function saveRange(a: PaintIndex, b: PaintIndex): void {
+	const ui: int32 = (b.uiInstances - a.uiInstances) * UI_WORDS;
+	const sprites: int32 = (b.spriteInstances - a.spriteInstances) * REC_SPRITE_FLOATS;
+	const vertices: int32 = (b.vertices - a.vertices) * VERTEX_FLOATS;
+	growWords(activeContext.savedUi, ui);
+	growTo(activeContext.saved, sprites + vertices);
+	if (ui > 0) {
+		copyWords(activeContext.savedUi, 0, activeContext.uiInstances, a.uiInstances * UI_WORDS,
+			ui);
+	}
+	if (sprites > 0) {
+		copyFloats(activeContext.saved, 0, activeContext.spriteInstances,
+			a.spriteInstances * REC_SPRITE_FLOATS, sprites);
+	}
+	if (vertices > 0) {
+		copyFloats(activeContext.saved, sprites, activeContext.vertices, a.vertices * VERTEX_FLOATS,
+			vertices);
 	}
 }
 
-export function saveRange(a: PaintIndex, b: PaintIndex): void {
-	let k: int32 = 0;
-	for (let i: int32 = a.uiInstances * REC_UI_FLOATS; i < b.uiInstances * REC_UI_FLOATS; i++) {
-		keep(k, activeContext.uiInstances[i]);
-		k = k + 1;
+function recordDiffers<T>(
+	a: Readonly<Span<T>>, aAt: int32, b: Readonly<Span<T>>, bAt: int32, stride: int32,
+): boolean {
+	for (let f: int32 = 0; f < stride; f++) {
+		if (a[aAt + f] != b[bAt + f]) { return true; }
 	}
-	for (let i: int32 = a.spriteInstances * REC_SPRITE_FLOATS;
-			i < b.spriteInstances * REC_SPRITE_FLOATS; i++) {
-		keep(k, activeContext.spriteInstances[i]);
-		k = k + 1;
+	return false;
+}
+
+function firstDiff<T>(
+	a: Readonly<Span<T>>, aAt: int32, b: Readonly<Span<T>>, bAt: int32, records: int32,
+	stride: int32,
+): int32 | null {
+	for (let r: int32 = 0; r < records; r++) {
+		if (recordDiffers(a, aAt + r * stride, b, bAt + r * stride, stride)) { return r; }
 	}
-	for (let i: int32 = a.vertices * VERTEX_FLOATS; i < b.vertices * VERTEX_FLOATS; i++) {
-		keep(k, activeContext.vertices[i]);
-		k = k + 1;
+	return null;
+}
+
+function lastDiff<T>(
+	a: Readonly<Span<T>>, aAt: int32, b: Readonly<Span<T>>, bAt: int32, records: int32,
+	stride: int32,
+): int32 {
+	for (let r: int32 = records - 1; r >= 0; r--) {
+		if (recordDiffers(a, aAt + r * stride, b, bAt + r * stride, stride)) { return r; }
 	}
+	console.log("void2d: lastDiff found no differing record after firstDiff found one");
+	unreachable;
 }
 
 function addDirtyUi(from: int32, to: int32): void {
@@ -671,48 +726,56 @@ function addDirtyUi(from: int32, to: int32): void {
 	activeContext.dirtyUiTotal = pairs + 1;
 }
 
-const NOTE_FLOAT_INDEX_MAX: int64 = 2147483647;
+const NOTE_WORD_INDEX_MAX: int64 = 2147483647;
+
+export function beginSegments(a: PaintIndex): void {
+	activeContext.segmented = true;
+	activeContext.segmentStart = a.uiInstances;
+}
+
+export function endSegments(a: PaintIndex, b: PaintIndex): void {
+	activeContext.segmented = false;
+	const written: int32 = Math.min(activeContext.uiInstanceTotal, b.uiInstances);
+	if (written > activeContext.segmentStart) {
+		addDirtyUi(activeContext.segmentStart, written);
+	}
+	if (b.spriteInstances > a.spriteInstances) { activeContext.dirtySprites = true; }
+	if (b.vertices > a.vertices) { activeContext.dirtyVertices = true; }
+}
 
 export function noteRange(a: PaintIndex, b: PaintIndex): void {
 	if (b.uiInstances > a.uiInstances) {
-		const uiEnd: int64 = (b.uiInstances as int64) * REC_UI_FLOATS;
+		const uiEnd: int64 = (b.uiInstances as int64) * UI_WORDS;
 		const savedUiEnd: int64 =
-			((b.uiInstances as int64) - (a.uiInstances as int64)) * REC_UI_FLOATS;
-		if (a.uiInstances < 0 || uiEnd > NOTE_FLOAT_INDEX_MAX ||
-			savedUiEnd > NOTE_FLOAT_INDEX_MAX || uiEnd > activeContext.uiInstances.length ||
-			savedUiEnd > activeContext.saved.length) {
+			((b.uiInstances as int64) - (a.uiInstances as int64)) * UI_WORDS;
+		if (a.uiInstances < 0 || uiEnd > NOTE_WORD_INDEX_MAX ||
+			savedUiEnd > NOTE_WORD_INDEX_MAX || uiEnd > activeContext.uiInstances.length ||
+			savedUiEnd > activeContext.savedUi.length) {
 			console.log("void2d: incomplete or unaddressable UI span in noteRange");
 			unreachable;
 		}
 	}
-	let k: int32 = 0;
-	let first: int32 = -1;
-	let last: int32 = -1;
-	for (let r: int32 = a.uiInstances; r < b.uiInstances; r++) {
-		for (let f: int32 = 0; f < REC_UI_FLOATS; f++) {
-			if (activeContext.saved[k] != activeContext.uiInstances[r * REC_UI_FLOATS + f]) {
-				if (first < 0) { first = r; }
-				last = r;
-				k = k + (REC_UI_FLOATS - f);
-				break;
-			}
-			k = k + 1;
+	const ui: int32 = b.uiInstances - a.uiInstances;
+	if (ui > 0) {
+		const live: int32 = a.uiInstances * UI_WORDS;
+		const first: int32 | null =
+			firstDiff(activeContext.savedUi, 0, activeContext.uiInstances, live, ui, UI_WORDS);
+		if (first !== null) {
+			const last: int32 =
+				lastDiff(activeContext.savedUi, 0, activeContext.uiInstances, live, ui, UI_WORDS);
+			addDirtyUi(a.uiInstances + first, a.uiInstances + last + 1);
 		}
 	}
-	if (first >= 0) { addDirtyUi(first, last + 1); }
-	let changed: boolean = false;
-	for (let i: int32 = a.spriteInstances * REC_SPRITE_FLOATS;
-			i < b.spriteInstances * REC_SPRITE_FLOATS; i++) {
-		if (activeContext.saved[k] != activeContext.spriteInstances[i]) { changed = true; }
-		k = k + 1;
+	const sprites: int32 = (b.spriteInstances - a.spriteInstances) * REC_SPRITE_FLOATS;
+	if (sprites > 0 && firstDiff(activeContext.saved, 0, activeContext.spriteInstances,
+		a.spriteInstances * REC_SPRITE_FLOATS, sprites, 1) !== null) {
+		activeContext.dirtySprites = true;
 	}
-	if (changed) { activeContext.dirtySprites = true; }
-	changed = false;
-	for (let i: int32 = a.vertices * VERTEX_FLOATS; i < b.vertices * VERTEX_FLOATS; i++) {
-		if (activeContext.saved[k] != activeContext.vertices[i]) { changed = true; }
-		k = k + 1;
+	const vertices: int32 = (b.vertices - a.vertices) * VERTEX_FLOATS;
+	if (vertices > 0 && firstDiff(activeContext.saved, sprites, activeContext.vertices,
+		a.vertices * VERTEX_FLOATS, vertices, 1) !== null) {
+		activeContext.dirtyVertices = true;
 	}
-	if (changed) { activeContext.dirtyVertices = true; }
 }
 export function paintEndOf(row: int32): PaintIndex { return activeContext.paintEnds[row]; }
 
@@ -767,15 +830,23 @@ export function vertexField(index: int32, field: int32): float32 {
 }
 
 // Grown in place and never shrunk, so a frame that peaked once does not reallocate again.
+let spliceSource: DrawContext2D | null = null;
+
+export function setSpliceSource(old: DrawContext2D | null): void { spliceSource = old; }
+
+export function currentSpliceSource(): DrawContext2D | null { return spliceSource; }
+
+export function copyUiInstances(old: DrawContext2D, first: int32, count: int32): void {
+	if (count <= 0) { return; }
+	const to: int32 = activeContext.uiInstanceTotal * UI_WORDS;
+	growWords(activeContext.uiInstances, to + count * UI_WORDS);
+	copyWords(activeContext.uiInstances, to, old.uiInstances, first * UI_WORDS, count * UI_WORDS);
+	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + count;
+	activeContext.uiCopied = activeContext.uiCopied + count;
+}
+
 export function copyPainted(old: DrawContext2D, a: PaintIndex, b: PaintIndex): void {
-	const ui: int32 = b.uiInstances - a.uiInstances;
-	if (ui > 0) {
-		const to: int32 = activeContext.uiInstanceTotal * REC_UI_FLOATS;
-		const from: int32 = a.uiInstances * REC_UI_FLOATS;
-		growTo(activeContext.uiInstances, to + ui * REC_UI_FLOATS);
-		copyFloats(activeContext.uiInstances, to, old.uiInstances, from, ui * REC_UI_FLOATS);
-		activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + ui;
-	}
+	copyUiInstances(old, a.uiInstances, b.uiInstances - a.uiInstances);
 	const sprites: int32 = b.spriteInstances - a.spriteInstances;
 	if (sprites > 0) {
 		const to: int32 = activeContext.spriteInstanceTotal * REC_SPRITE_FLOATS;
@@ -797,11 +868,36 @@ export function copyPainted(old: DrawContext2D, a: PaintIndex, b: PaintIndex): v
 
 export function limitWrites(end: PaintIndex): void {
 	activeContext.limited = true;
+	activeContext.writesRefused = false;
 	activeContext.limit = end;
 	activeContext.spill = activeContext.paintEnd;
 }
 
 export function unlimitWrites(): void { activeContext.limited = false; }
+
+export function writesLimited(): boolean { return activeContext.limited; }
+
+export function refuseWrites(): void { activeContext.writesRefused = true; }
+
+export function writesRefused(): boolean { return activeContext.writesRefused; }
+
+export function uiWritesSpilled(): boolean {
+	return activeContext.limited && activeContext.uiInstanceTotal > activeContext.limit.uiInstances;
+}
+
+export function skipUiInstances(count: int32): void {
+	const to: int32 = activeContext.uiInstanceTotal + count;
+	if (!activeContext.limited || to > activeContext.limit.uiInstances) {
+		console.log("void2d: UI records skipped outside a node's own range");
+		unreachable;
+	}
+	if (activeContext.segmented && activeContext.uiInstanceTotal > activeContext.segmentStart) {
+		addDirtyUi(activeContext.segmentStart, activeContext.uiInstanceTotal);
+	}
+	activeContext.uiInstanceTotal = to;
+	activeContext.uiSkipped = activeContext.uiSkipped + count;
+	activeContext.segmentStart = to;
+}
 
 function vertexSlot(): int32 {
 	if (!activeContext.limited || activeContext.vertexTotal < activeContext.limit.vertices) {
@@ -859,6 +955,55 @@ function growTo(ref stream: Vec<float32>, length: int32): void {
 	while ((stream.length as int32) < length) { stream.push(0.0 as float32); }
 }
 
+function copyWords(
+	ref to: Vec<uint32>, at: int32, from: Readonly<Span<uint32>>, start: int32, count: int32,
+): void {
+	for (let i: int32 = 0; i < count; i++) { to[at + i] = from[start + i]; }
+}
+
+function growWords(ref stream: Vec<uint32>, length: int32): void {
+	while ((stream.length as int32) < length) { stream.push(0); }
+}
+
+function putLane(
+	ref words: Vec<uint32>, at: int32, x: float32, y: float32, z: float32, w: float32,
+): void {
+	words[at] = floatBits(x);
+	words[at + 1] = floatBits(y);
+	words[at + 2] = floatBits(z);
+	words[at + 3] = floatBits(w);
+}
+
+export const NO_INSTANCE_CLIP: float32 = 1.0e9;
+
+// The scissor's rect as x0 y0 x1 y1, snapped outward to device pixels as scissorRectOf snaps it;
+// a scope's shift is whole device pixels, so snapping before it lands on the same edges.
+function putClipLane(ref words: Vec<uint32>, at: int32): void {
+	const c: Clip = activeContext.clip;
+	if (c.w < 0.0 || c.h < 0.0) {
+		putLane(words, at, 0.0, 0.0, 0.0, 0.0);
+		return;
+	}
+	if (c.w <= 0.0 || c.h <= 0.0) {
+		const far: float32 = NO_INSTANCE_CLIP;
+		putLane(words, at, -far, -far, far, far);
+		return;
+	}
+	const s: float32 = activeContext.renderTargetScale != 0.0
+		? activeContext.renderTargetScale
+		: activeContext.frameDpi;
+	putLane(words, at,
+		(scissorMin(c.x, s) as float32) / s, (scissorMin(c.y, s) as float32) / s,
+		(scissorMax(c.x + c.w, s) as float32) / s, (scissorMax(c.y + c.h, s) as float32) / s);
+}
+
+function packColor(c: Color): uint32 {
+	return (packChannel(c.r) as uint32) |
+		((packChannel(c.g) as uint32) << 8) |
+		((packChannel(c.b) as uint32) << 16) |
+		((packChannel(c.a) as uint32) << 24);
+}
+
 // Append one vertex to the frame's stream and answer nothing — the caller already knows
 // where it landed, because it asked for the offset before it started.
 export function pushVertex(
@@ -884,57 +1029,67 @@ export function pushVertex(
 	activeContext.vertexTotal = activeContext.vertexTotal + 1;
 }
 
-// Append one UI instance. The caller passes the six float4 lanes and three colours; the
-// packing to UBYTE4N happens in `batcher.c` on the way to the GPU (instance.ms, "the RECORD
-// layout").
+// Append one UI instance as the words the GPU reads: float lanes by their bits and colours
+// packed to UBYTE4N here, once, instead of on every upload.
 export function pushUiInstance(inst: UiInstance, originX: float32, originY: float32): void {
-	const base: int32 = uiSlot() * REC_UI_FLOATS;
-	growTo(activeContext.uiInstances, base + REC_UI_FLOATS);
+	const base: int32 = uiSlot() * UI_WORDS;
+	growWords(activeContext.uiInstances, base + UI_WORDS);
 	const [u0, u1, u2, u3] = inst.uvRadii;
 	const [bl, bt, br, bb] = inst.borders;
 	const [p1, p2, p3] = inst.params;
 	const [q0, q1, q2, q3] = inst.params1;
-	activeContext.uiInstances[base + REC_UI_AFFINE] = inst.affine.a;
-	activeContext.uiInstances[base + REC_UI_AFFINE + 1] = inst.affine.b;
-	activeContext.uiInstances[base + REC_UI_AFFINE + 2] = inst.affine.c;
-	activeContext.uiInstances[base + REC_UI_AFFINE + 3] = inst.affine.d;
-	activeContext.uiInstances[base + REC_UI_ORIGIN_SIZE] = inst.x - originX;
-	activeContext.uiInstances[base + REC_UI_ORIGIN_SIZE + 1] = inst.y - originY;
-	activeContext.uiInstances[base + REC_UI_ORIGIN_SIZE + 2] = inst.w;
-	activeContext.uiInstances[base + REC_UI_ORIGIN_SIZE + 3] = inst.h;
-	activeContext.uiInstances[base + REC_UI_UV_RADII] = u0;
-	activeContext.uiInstances[base + REC_UI_UV_RADII + 1] = u1;
-	activeContext.uiInstances[base + REC_UI_UV_RADII + 2] = u2;
-	activeContext.uiInstances[base + REC_UI_UV_RADII + 3] = u3;
-	activeContext.uiInstances[base + REC_UI_BORDERS] = bl;
-	activeContext.uiInstances[base + REC_UI_BORDERS + 1] = bt;
-	activeContext.uiInstances[base + REC_UI_BORDERS + 2] = br;
-	activeContext.uiInstances[base + REC_UI_BORDERS + 3] = bb;
-	activeContext.uiInstances[base + REC_UI_PARAMS0] = (inst.mode as int32) as float32;
-	activeContext.uiInstances[base + REC_UI_PARAMS0 + 1] = p1;
-	activeContext.uiInstances[base + REC_UI_PARAMS0 + 2] = p2;
-	activeContext.uiInstances[base + REC_UI_PARAMS0 + 3] = p3;
-	activeContext.uiInstances[base + REC_UI_PARAMS1] = q0;
-	activeContext.uiInstances[base + REC_UI_PARAMS1 + 1] = q1;
-	activeContext.uiInstances[base + REC_UI_PARAMS1 + 2] = q2;
-	activeContext.uiInstances[base + REC_UI_PARAMS1 + 3] = q3;
-	activeContext.uiInstances[base + REC_UI_COLOR_FILL] = inst.fill.r;
-	activeContext.uiInstances[base + REC_UI_COLOR_FILL + 1] = inst.fill.g;
-	activeContext.uiInstances[base + REC_UI_COLOR_FILL + 2] = inst.fill.b;
-	activeContext.uiInstances[base + REC_UI_COLOR_FILL + 3] = inst.fill.a;
-	activeContext.uiInstances[base + REC_UI_COLOR_BORDER] = inst.border.r;
-	activeContext.uiInstances[base + REC_UI_COLOR_BORDER + 1] = inst.border.g;
-	activeContext.uiInstances[base + REC_UI_COLOR_BORDER + 2] = inst.border.b;
-	activeContext.uiInstances[base + REC_UI_COLOR_BORDER + 3] = inst.border.a;
-	activeContext.uiInstances[base + REC_UI_COLOR_EXTRA] = inst.extra.r;
-	activeContext.uiInstances[base + REC_UI_COLOR_EXTRA + 1] = inst.extra.g;
-	activeContext.uiInstances[base + REC_UI_COLOR_EXTRA + 2] = inst.extra.b;
-	activeContext.uiInstances[base + REC_UI_COLOR_EXTRA + 3] = inst.extra.a;
+	const a: Transform2D = inst.affine;
+	putLane(activeContext.uiInstances, base + WORD_UI_AFFINE, a.a, a.b, a.c, a.d);
+	putLane(activeContext.uiInstances, base + WORD_UI_ORIGIN_SIZE, inst.x - originX,
+		inst.y - originY, inst.w, inst.h);
+	putLane(activeContext.uiInstances, base + WORD_UI_UV_RADII, u0, u1, u2, u3);
+	putLane(activeContext.uiInstances, base + WORD_UI_BORDERS, bl, bt, br, bb);
+	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS0, (inst.mode as int32) as float32,
+		p1, p2, p3);
+	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS1, q0, q1, q2, q3);
+	putClipLane(activeContext.uiInstances, base + WORD_UI_CLIP_RECT);
+	activeContext.uiInstances[base + WORD_UI_COLOR_FILL] = packColor(inst.fill);
+	activeContext.uiInstances[base + WORD_UI_COLOR_BORDER] = packColor(inst.border);
+	activeContext.uiInstances[base + WORD_UI_COLOR_EXTRA] = packColor(inst.extra);
+	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + 1;
+}
+
+export function pushGlyphInstance(
+	mode: InstanceMode,
+	flag: float32,
+	image: float32,
+	affine: Transform2D,
+	x: float32,
+	y: float32,
+	w: float32,
+	h: float32,
+	u0: float32,
+	v0: float32,
+	u1: float32,
+	v1: float32,
+	fill: Color,
+	originX: float32,
+	originY: float32,
+): void {
+	const base: int32 = uiSlot() * UI_WORDS;
+	growWords(activeContext.uiInstances, base + UI_WORDS);
+	putLane(activeContext.uiInstances, base + WORD_UI_AFFINE, affine.a, affine.b, affine.c,
+		affine.d);
+	putLane(activeContext.uiInstances, base + WORD_UI_ORIGIN_SIZE, x - originX, y - originY, w, h);
+	putLane(activeContext.uiInstances, base + WORD_UI_UV_RADII, u0, v0, u1, v1);
+	putLane(activeContext.uiInstances, base + WORD_UI_BORDERS, 0.0, 0.0, 0.0, 0.0);
+	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS0, (mode as int32) as float32, flag,
+		0.0, 0.0);
+	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS1, 0.0, image, 0.0, 0.0);
+	putClipLane(activeContext.uiInstances, base + WORD_UI_CLIP_RECT);
+	activeContext.uiInstances[base + WORD_UI_COLOR_FILL] = packColor(fill);
+	activeContext.uiInstances[base + WORD_UI_COLOR_BORDER] = 0;
+	activeContext.uiInstances[base + WORD_UI_COLOR_EXTRA] = 0;
 	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + 1;
 }
 
 // The sprite stream is separate rather than a wide record with unused lanes: guardrail 8
-// says a sprite-only scene must not pay for the UI pipeline, and paying 36 floats to record
+// says a sprite-only scene must not pay for the UI pipeline, and paying 31 words to record
 // 16 is exactly that. It is also what makes B5 assertable - a sprite-only frame has
 // uiInstanceCount() == 0, which no mode count could prove.
 export function pushSpriteInstance(
@@ -978,15 +1133,27 @@ export function putSpriteInstance(
 export function uiInstanceCount(): int32 { return activeContext.uiInstanceTotal; }
 export function spriteInstanceCount(): int32 { return activeContext.spriteInstanceTotal; }
 
-export function uiInstanceField(index: int32, field: int32): float32 {
-	return activeContext.uiInstances[index * REC_UI_FLOATS + field];
+export function uiInstanceWord(index: int32, word: int32): uint32 {
+	return activeContext.uiInstances[index * UI_WORDS + word];
+}
+
+export function uiInstanceField(index: int32, word: int32): float32 {
+	if (word >= WORD_UI_COLOR_FILL) {
+		console.log(`void2d: UI word ${word} is a packed colour, not a float lane`);
+		unreachable;
+	}
+	return floatOfBits(uiInstanceWord(index, word));
+}
+
+export function uiInstanceChannel(index: int32, word: int32, channel: int32): int32 {
+	return ((uiInstanceWord(index, word) >> ((channel * 8) as uint32)) & 0xFF) as int32;
 }
 
 export function spriteInstanceField(index: int32, field: int32): float32 {
 	return activeContext.spriteInstances[index * REC_SPRITE_FLOATS + field];
 }
 
-// What the frame will upload for its instances, in GPU bytes rather than record floats.
+// What the frame will upload for its instances, in GPU bytes.
 export function instanceUploadBytes(): int32 {
 	return activeContext.uiInstanceTotal * UI_STRIDE +
 		activeContext.spriteInstanceTotal * SPRITE_STRIDE;
@@ -997,8 +1164,7 @@ export function instanceUploadBytes(): int32 {
 export function uiModeCount(mode: int32): int32 {
 	let n: int32 = 0;
 	for (let i: int32 = 0; i < activeContext.uiInstanceTotal; i++) {
-		const m: float32 = activeContext.uiInstances[i * REC_UI_FLOATS + REC_UI_PARAMS0 + UI_PARAM_MODE];
-		if ((m as int32) == mode) { n = n + 1; }
+		if ((uiInstanceField(i, WORD_UI_PARAMS0 + UI_PARAM_MODE) as int32) == mode) { n = n + 1; }
 	}
 	return n;
 }
@@ -1065,25 +1231,44 @@ export function pushGradientEffect(
 }
 
 function startCommand(kind: CommandKind, reason: BreakReason): int32 {
+	return startCommandUnder(kind, reason, activeContext.clip);
+}
+
+// A rect clip with no rotated edges and no rounded corners, which each UI instance's clip
+// lane carries whole.
+export function instanceClipped(c: Clip): boolean {
+	const r: RoundClip = c.round;
+	return c.uMax <= c.uMin
+		&& r.topLeft <= 0.0 && r.topRight <= 0.0 && r.bottomRight <= 0.0 && r.bottomLeft <= 0.0;
+}
+
+// A UI run's instances cut themselves to an instance-clipped rect, so its scissor stays open
+// and rect Masks inside one run share a command.
+function scissorClipFor(pipeline: Pipeline): Clip {
+	const c: Clip = activeContext.clip;
+	return pipeline == Pipeline.Ui && instanceClipped(c) ? NO_CLIP : c;
+}
+
+function startCommandUnder(kind: CommandKind, reason: BreakReason, clip: Clip): int32 {
 	const base: int32 = commandSlot() * COMMAND_FLOATS;
 	growTo(activeContext.commands, base + COMMAND_FLOATS);
 	for (let i: int32 = 0; i < COMMAND_FLOATS; i++) { activeContext.commands[base + i] = 0.0; }
 	activeContext.commands[base + CMD_KIND] = (kind as int32) as float32;
 	activeContext.commands[base + CMD_EFFECT] = NO_EFFECT as float32;
 	activeContext.commands[base + CMD_BREAK] = (reason as int32) as float32;
-	activeContext.commands[base + CMD_CLIP_X] = activeContext.clip.x;
-	activeContext.commands[base + CMD_CLIP_Y] = activeContext.clip.y;
-	activeContext.commands[base + CMD_CLIP_W] = activeContext.clip.w;
-	activeContext.commands[base + CMD_CLIP_H] = activeContext.clip.h;
-	activeContext.commands[base + CMD_CLIP_U_X] = activeContext.clip.ux;
-	activeContext.commands[base + CMD_CLIP_U_Y] = activeContext.clip.uy;
-	activeContext.commands[base + CMD_CLIP_U_MIN] = activeContext.clip.uMin;
-	activeContext.commands[base + CMD_CLIP_U_MAX] = activeContext.clip.uMax;
-	activeContext.commands[base + CMD_CLIP_V_X] = activeContext.clip.vx;
-	activeContext.commands[base + CMD_CLIP_V_Y] = activeContext.clip.vy;
-	activeContext.commands[base + CMD_CLIP_V_MIN] = activeContext.clip.vMin;
-	activeContext.commands[base + CMD_CLIP_V_MAX] = activeContext.clip.vMax;
-	const round: RoundClip = activeContext.clip.round;
+	activeContext.commands[base + CMD_CLIP_X] = clip.x;
+	activeContext.commands[base + CMD_CLIP_Y] = clip.y;
+	activeContext.commands[base + CMD_CLIP_W] = clip.w;
+	activeContext.commands[base + CMD_CLIP_H] = clip.h;
+	activeContext.commands[base + CMD_CLIP_U_X] = clip.ux;
+	activeContext.commands[base + CMD_CLIP_U_Y] = clip.uy;
+	activeContext.commands[base + CMD_CLIP_U_MIN] = clip.uMin;
+	activeContext.commands[base + CMD_CLIP_U_MAX] = clip.uMax;
+	activeContext.commands[base + CMD_CLIP_V_X] = clip.vx;
+	activeContext.commands[base + CMD_CLIP_V_Y] = clip.vy;
+	activeContext.commands[base + CMD_CLIP_V_MIN] = clip.vMin;
+	activeContext.commands[base + CMD_CLIP_V_MAX] = clip.vMax;
+	const round: RoundClip = clip.round;
 	activeContext.commands[base + CMD_CLIP_ROUND_U] = round.ux;
 	activeContext.commands[base + CMD_CLIP_ROUND_U + 1] = round.uy;
 	activeContext.commands[base + CMD_CLIP_ROUND_U + 2] = round.uOffset;
@@ -1140,7 +1325,7 @@ export function recordUiDraw(
 	sampler: int32,
 	effect: int32,
 ): void {
-	const base: int32 = startCommand(CommandKind.Draw, reason);
+	const base: int32 = startCommandUnder(CommandKind.Draw, reason, scissorClipFor(Pipeline.Ui));
 	activeContext.commands[base + CMD_PIPELINE] = (Pipeline.Ui as int32) as float32;
 	wantPipeline(Program2D.Ui, blend);
 	activeContext.commands[base + CMD_INSTANCE_OFFSET] = instanceOffset as float32;
@@ -1247,8 +1432,20 @@ export function endTargetList(): boolean {
 export function recordClip(next: Clip): void {
 	if (activeContext.clipRecorded && next == activeContext.clip) { return; }
 	activeContext.clip = next;
+	restateClip();
+}
+
+// The scissor command for the run about to open, in the form that run's own draw will carry.
+export function restateClip(): void {
 	activeContext.clipRecorded = true;
-	startCommand(CommandKind.Scissor, BreakReason.Clip);
+	startCommandUnder(
+		CommandKind.Scissor, BreakReason.Clip, scissorClipFor(activeContext.curPipeline),
+	);
+}
+
+// Whether a pipeline change moves the scissor a recorded draw would leave behind.
+export function scissorFormsDiffer(from: Pipeline, to: Pipeline): boolean {
+	return scissorClipFor(from) != scissorClipFor(to);
 }
 
 export function recordBlur(view: uint32, dirX: float32, dirY: float32): void {
@@ -1331,10 +1528,10 @@ function breakBetween(
 	return next[nb + CMD_BREAK];
 }
 
-function floatsOf(pipeline: Pipeline): int32 {
+function recordWidth(pipeline: Pipeline): int32 {
 	return match (pipeline) {
 		Pipeline.Sprite => REC_SPRITE_FLOATS,
-		Pipeline.Ui => REC_UI_FLOATS,
+		Pipeline.Ui => UI_WORDS,
 		Pipeline.Vertex => VERTEX_FLOATS,
 	};
 }
@@ -1389,12 +1586,14 @@ function orderLanes(c0: int32, c1: int32, marks: Readonly<Span<int32>>, reorder:
 }
 
 function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
-	const width: int32 = floatsOf(pipeline);
+	const width: int32 = recordWidth(pipeline);
 	const total: int32 = streamTotal(pipeline);
 	if (total <= lo) { return; }
 	const span: int32 = (total - lo) * width;
-	while ((activeContext.laneScratch.length as int32) < span) {
-		activeContext.laneScratch.push(0.0 as float32);
+	if (pipeline == Pipeline.Ui) {
+		growWords(activeContext.laneScratchUi, span);
+	} else {
+		growTo(activeContext.laneScratch, span);
 	}
 	let covered: int32 = 0;
 	for (const src of activeContext.laneOrder) {
@@ -1414,7 +1613,7 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 			copyFloats(activeContext.laneScratch, 0, activeContext.spriteInstances, lo * width, span);
 		},
 		Pipeline.Ui => {
-			copyFloats(activeContext.laneScratch, 0, activeContext.uiInstances, lo * width, span);
+			copyWords(activeContext.laneScratchUi, 0, activeContext.uiInstances, lo * width, span);
 		},
 		Pipeline.Vertex => {
 			copyFloats(activeContext.laneScratch, 0, activeContext.vertices, lo * width, span);
@@ -1431,7 +1630,7 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 				copyFloats(activeContext.spriteInstances, to, activeContext.laneScratch, from, n);
 			},
 			Pipeline.Ui => {
-				copyFloats(activeContext.uiInstances, to, activeContext.laneScratch, from, n);
+				copyWords(activeContext.uiInstances, to, activeContext.laneScratchUi, from, n);
 			},
 			Pipeline.Vertex => {
 				copyFloats(activeContext.vertices, to, activeContext.laneScratch, from, n);

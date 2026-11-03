@@ -35,7 +35,15 @@ import {
 	growthTarget,
 	currentRenderScale,
 	setSceneSmooth,
+	pushClip,
+	pushRoundedClip,
+	popClip,
+	enterScope,
+	leaveScope,
+	roundClipOf,
 } from "../../src/void2d/draw";
+import { scissorRectOf, scopeAt, ScissorRect } from "../../src/void2d/coverage";
+import { COMMAND_FLOATS, SCOPE_FLOATS } from "../../src/void2d/commandFields";
 import {
 	commandCount, targetCommandCount, effectCount, vertexCount, drawCommandCount,
 	commandField, targetCommandField, effectField, vertexField, commandView,
@@ -49,12 +57,14 @@ import {
 	commandKindName, breakReasonName, SOURCE_PREMULTIPLIED,
 	Pipeline, BreakReason, CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT,
 	uiInstanceCount, spriteInstanceCount, spriteInstanceField, uiInstanceField, NO_EFFECT,
-	targetDepth,
+	uiInstanceWord, uiInstanceChannel, NO_INSTANCE_CLIP,
+	targetDepth, currentContext, resolveScopes, DrawContext2D,
 } from "../../src/void2d/displayList";
 import {
 	REC_SPRITE_AFFINE, REC_SPRITE_ORIGIN_SIZE, REC_SPRITE_UV, REC_SPRITE_COLOR,
-	REC_UI_AFFINE, REC_UI_ORIGIN_SIZE, REC_UI_UV_RADII, REC_UI_BORDERS, REC_UI_PARAMS0, REC_UI_PARAMS1,
-	REC_UI_COLOR_FILL, REC_UI_COLOR_BORDER, REC_UI_COLOR_EXTRA, REC_UI_FLOATS,
+	WORD_UI_AFFINE, WORD_UI_ORIGIN_SIZE, WORD_UI_UV_RADII, WORD_UI_BORDERS, WORD_UI_PARAMS0,
+	WORD_UI_PARAMS1, WORD_UI_CLIP_RECT,
+	WORD_UI_COLOR_FILL, WORD_UI_COLOR_BORDER, WORD_UI_COLOR_EXTRA, UI_WORDS,
 } from "../../src/void2d/instanceLayout";
 import { InstanceMode } from "../../src/void2d/instance";
 import {
@@ -101,6 +111,10 @@ when (voidProfiler) {
 }
 
 const SNAPSHOT_DIR: string = "tests/displayList";
+
+function unorm(i: int32, word: int32, channel: int32): float32 {
+	return (uiInstanceChannel(i, word, channel) as float32) / 255.0;
+}
 
 // Fixed precision, because a snapshot that moves when a float prints differently cries wolf.
 function f2(v: float32): string {
@@ -202,61 +216,69 @@ function formatStream(): string {
 	// label and an image differ by one float in one stream, so the float that says which is
 	// the one a snapshot must not leave out.
 	for (let i: int32 = 0; i < uiInstanceCount(); i++) {
-		out = out + `u ${i} mode ${uiInstanceField(i, REC_UI_PARAMS0) as int32}`;
+		out = out + `u ${i} mode ${uiInstanceField(i, WORD_UI_PARAMS0) as int32}`;
 		out = out + ` affine`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_AFFINE))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_AFFINE + 1))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_AFFINE + 2))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_AFFINE + 3))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_AFFINE))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_AFFINE + 1))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_AFFINE + 2))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_AFFINE + 3))}`;
 		out = out + ` at`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE + 1))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 1))}`;
 		out = out + ` size`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE + 2))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE + 3))}`;
-		if (uiInstanceField(i, REC_UI_PARAMS0) as int32 == InstanceMode.Glyph as int32) {
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 2))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 3))}`;
+		if (uiInstanceField(i, WORD_UI_PARAMS0) as int32 == InstanceMode.Glyph as int32) {
 			// A glyph's UV is where the atlas happened to pack it, which depends on every
 			// label the process shaped before; its extent in texels is what the display list owns.
 			const page: float32 = GLYPH_PAGE_SIZE as float32;
-			const u0: float32 = uiInstanceField(i, REC_UI_UV_RADII);
-			const v0: float32 = uiInstanceField(i, REC_UI_UV_RADII + 1);
-			const u1: float32 = uiInstanceField(i, REC_UI_UV_RADII + 2);
-			const v1: float32 = uiInstanceField(i, REC_UI_UV_RADII + 3);
+			const u0: float32 = uiInstanceField(i, WORD_UI_UV_RADII);
+			const v0: float32 = uiInstanceField(i, WORD_UI_UV_RADII + 1);
+			const u1: float32 = uiInstanceField(i, WORD_UI_UV_RADII + 2);
+			const v1: float32 = uiInstanceField(i, WORD_UI_UV_RADII + 3);
 			out = out + ` tile ${f2((u1 - u0) * page)} ${f2((v1 - v0) * page)}`;
 		} else {
 			out = out + ` uvr`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_UV_RADII))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_UV_RADII + 1))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_UV_RADII + 2))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_UV_RADII + 3))}`;
+			out = out + ` ${f2(uiInstanceField(i, WORD_UI_UV_RADII))}`;
+			out = out + ` ${f2(uiInstanceField(i, WORD_UI_UV_RADII + 1))}`;
+			out = out + ` ${f2(uiInstanceField(i, WORD_UI_UV_RADII + 2))}`;
+			out = out + ` ${f2(uiInstanceField(i, WORD_UI_UV_RADII + 3))}`;
 		}
 		out = out + ` border`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_BORDERS))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_BORDERS + 1))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_BORDERS + 2))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_BORDERS + 3))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_BORDERS))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_BORDERS + 1))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_BORDERS + 2))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_BORDERS + 3))}`;
 		// The two param lanes are where a mode's meaning lives - the shadow's half extents
 		// and blur in one, its offset in the other - and a lane swap here is invisible to
 		// every other field. The offset-lane swap shipped a golden whose shadow hugged the
 		// box un-offset; this line is what makes the next one a snapshot diff.
 		out = out + ` params`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_PARAMS0 + 1))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_PARAMS0 + 2))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_PARAMS0 + 3))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_PARAMS1))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_PARAMS1 + 1))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_PARAMS1 + 2))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_PARAMS1 + 3))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_PARAMS0 + 1))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_PARAMS0 + 2))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_PARAMS0 + 3))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_PARAMS1))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_PARAMS1 + 1))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_PARAMS1 + 2))}`;
+		out = out + ` ${f2(uiInstanceField(i, WORD_UI_PARAMS1 + 3))}`;
+		out = out + ` clip`;
+		if (uiInstanceField(i, WORD_UI_CLIP_RECT + 2) == NO_INSTANCE_CLIP) {
+			out = out + ` -`;
+		} else {
+			for (let k: int32 = 0; k < 4; k++) {
+				out = out + ` ${f2(uiInstanceField(i, WORD_UI_CLIP_RECT + k))}`;
+			}
+		}
 		out = out + ` fill`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_FILL))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_FILL + 1))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_FILL + 2))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_FILL + 3))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_FILL, 0))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_FILL, 1))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_FILL, 2))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_FILL, 3))}`;
 		out = out + ` edge`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_BORDER))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_BORDER + 1))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_BORDER + 2))}`;
-		out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_BORDER + 3))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_BORDER, 0))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_BORDER, 1))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_BORDER, 2))}`;
+		out = out + ` ${f2(unorm(i, WORD_UI_COLOR_BORDER, 3))}`;
 		out = out + "\n";
 	}
 	for (let i: int32 = 0; i < spriteInstanceCount(); i++) {
@@ -578,7 +600,7 @@ test "T1 production emitters reach every batch-break reason" {
 	assert breaks.indexOf("break:sampler") >= 0;
 	assert breaks.indexOf("break:pipeline") >= 0;
 	assert record(gradientScene(), 128.0, 64.0, 1.0).indexOf("break:effect") >= 0;
-	assert record(clipScene(), 128.0, 64.0, 1.0).indexOf("break:clip") >= 0;
+	assert record(rotatedClipScene(), 128.0, 64.0, 1.0).indexOf("break:clip") >= 0;
 
 	setSceneSmooth(true);
 	begin2d(16.0, 16.0, 1.5);
@@ -798,12 +820,8 @@ function leftMaskScene(): NodeRef {
 	return s.refOf(s.root);
 }
 
-function clipWidthOfDraws(): float32 {
-	let width: float32 = -1.0;
-	for (let i: int32 = 0; i < commandCount(); i++) {
-		if (commandField(i, CMD_INSTANCE_COUNT) > 0.0) { width = commandField(i, CMD_CLIP_W); }
-	}
-	return width;
+function clipWidthOfInstance(i: int32): float32 {
+	return uiInstanceField(i, WORD_UI_CLIP_RECT + 2) - uiInstanceField(i, WORD_UI_CLIP_RECT);
 }
 
 test "T1 a Mask nested outside its parent's clip draws none of its children" {
@@ -811,11 +829,111 @@ test "T1 a Mask nested outside its parent's clip draws none of its children" {
 	assert uiInstanceCount() == 0;
 }
 
+function scissoredDrawArea(fbW: float32, fbH: float32): int32 {
+	const l: DrawContext2D = currentContext();
+	resolveScopes();
+	const scopes: Readonly<Span<float32>> = l.scopeValues[0..l.scopeTotal * SCOPE_FLOATS];
+	let area: int32 = 0;
+	for (let i: int32 = 0; i < commandCount(); i++) {
+		if (commandField(i, CMD_VERTEX_COUNT) <= 0.0 && commandField(i, CMD_INSTANCE_COUNT) <= 0.0) {
+			continue;
+		}
+		const cmd: Readonly<Span<float32>> = l.commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
+		const r: ScissorRect = scissorRectOf(cmd, scopes, scopeAt(cmd, l.scopeTotal, l.scopeTotal > 0),
+			1.0, fbW, fbH);
+		area += (r.x1 - r.x0) * (r.y1 - r.y0);
+	}
+	return area;
+}
+
+function boxAt(x0: float32, y0: float32, x1: float32, y1: float32, rounding: float32): boolean {
+	const tl: Vec2 = vec2(x0, y0);
+	const tr: Vec2 = vec2(x1, y0);
+	const bl: Vec2 = vec2(x0, y1);
+	return pushRoundedClip(tl, tr, vec2(x1, y1), bl,
+		roundClipOf(tl, tr, bl, x1 - x0, y1 - y0, CornerRadii.uniform(rounding)));
+}
+
+function nestedClipArea(scoped: boolean, outer: float32[4], inner: float32[4], rounding: float32): int32 {
+	begin2d(64.0, 64.0, 1.0);
+	if (scoped) {
+		enterScope(0, vec2(0.0, 0.0), vec2(64.0, 0.0), vec2(64.0, 64.0), vec2(0.0, 64.0), 0.0, 0.0);
+	}
+	boxAt(outer[0], outer[1], outer[2], outer[3], rounding);
+	boxAt(inner[0], inner[1], inner[2], inner[3], rounding);
+	drawRect(vec2(0.0, 0.0), vec2(64.0, 64.0), rgba(1.0, 1.0, 1.0, 1.0), BlendMode.Alpha);
+	popClip();
+	popClip();
+	if (scoped) { leaveScope(); }
+	finishRecording();
+	const area: int32 = scissoredDrawArea(64.0, 64.0);
+	frameEnd();
+	return area;
+}
+
+test "T1 a draw under nested Masks that meet replays inside their overlap" {
+	for (const scoped of [false, true]) {
+		assert nestedClipArea(scoped, [0.0, 0.0, 30.0, 30.0], [10.0, 10.0, 40.0, 40.0], 0.0) == 400;
+	}
+}
+
+test "T1 a draw under nested Masks that do not meet replays no pixel" {
+	for (const scoped of [false, true]) {
+		const area: int32 = nestedClipArea(scoped, [0.0, 0.0, 20.0, 20.0], [40.0, 40.0, 60.0, 60.0], 0.0);
+		console.log(`disjoint Masks, scoped ${scoped}: ${area} px scissored`);
+		assert area == 0;
+	}
+}
+
+test "T1 a draw under nested rounded Masks that cross at a corner replays no pixel" {
+	for (const scoped of [false, true]) {
+		const area: int32 = nestedClipArea(scoped, [0.0, 0.0, 40.0, 40.0], [20.0, 20.0, 60.0, 60.0], 10.0);
+		console.log(`crossing rounded Masks, scoped ${scoped}: ${area} px scissored`);
+		assert area == 0;
+	}
+}
+
+function pushDiagonalStrip(cx: float32, cy: float32, length: float32, width: float32): void {
+	const half: float32 = 0.70710678;
+	const ex: float32 = half * length;
+	const fx: float32 = half * width;
+	const tl: Vec2 = vec2(cx - 0.5 * ex + 0.5 * fx, cy - 0.5 * ex - 0.5 * fx);
+	const tr: Vec2 = vec2(tl.x + ex, tl.y + ex);
+	const bl: Vec2 = vec2(tl.x - fx, tl.y + fx);
+	pushClip(tl, tr, vec2(tr.x - fx, tr.y + fx), bl);
+}
+
+function parallelStripsArea(scoped: boolean, apart: float32): int32 {
+	begin2d(64.0, 64.0, 1.0);
+	if (scoped) {
+		enterScope(0, vec2(0.0, 0.0), vec2(64.0, 0.0), vec2(64.0, 64.0), vec2(0.0, 64.0), 0.0, 0.0);
+	}
+	pushDiagonalStrip(32.0, 32.0, 60.0, 4.0);
+	pushDiagonalStrip(32.0 - apart * 0.70710678, 32.0 + apart * 0.70710678, 60.0, 4.0);
+	drawRect(vec2(0.0, 0.0), vec2(64.0, 64.0), rgba(1.0, 1.0, 1.0, 1.0), BlendMode.Alpha);
+	popClip();
+	popClip();
+	if (scoped) { leaveScope(); }
+	finishRecording();
+	const area: int32 = scissoredDrawArea(64.0, 64.0);
+	frameEnd();
+	return area;
+}
+
+test "T1 a draw under nested rotated Masks on one axis that do not meet replays no pixel" {
+	for (const scoped of [false, true]) {
+		assert parallelStripsArea(scoped, 2.0) > 0;
+		const area: int32 = parallelStripsArea(scoped, 20.0);
+		console.log(`parallel rotated Masks 20 apart, scoped ${scoped}: ${area} px scissored`);
+		assert area == 0;
+	}
+}
+
 test "T1 a Mask left of the viewport keeps its clip, so what it reaches on screen is cut" {
 	record(leftMaskScene(), 256.0, 150.0, 1.0);
 	assert uiInstanceCount() == 1;
-	const width: float32 = clipWidthOfDraws();
-	console.log(`the left Mask's draw carries a clip ${width} wide`);
+	const width: float32 = clipWidthOfInstance(0);
+	console.log(`the left Mask's instance carries a clip ${width} wide`);
 	assert width == 100.0;
 }
 
@@ -838,36 +956,36 @@ function boxFillScene(): NodeRef {
 test "T1 a box fill rides the box lanes, and a filled box draws its shadow as its own instance" {
 	record(boxFillScene(), 128.0, 64.0, 1.0);
 	assert uiInstanceCount() == 6;
-	assert uiInstanceField(0, REC_UI_PARAMS0) == 0.0;
-	assert uiInstanceField(0, REC_UI_PARAMS0 + 2) == 1.0;
-	assert uiInstanceField(0, REC_UI_PARAMS0 + 3) == 3.0;
-	assert uiInstanceField(0, REC_UI_PARAMS1) == 90.0;
-	assert approx(uiInstanceField(0, REC_UI_PARAMS1 + 1), 0.1);
-	assert approx(uiInstanceField(0, REC_UI_PARAMS1 + 2), 0.9);
-	assert uiInstanceField(0, REC_UI_COLOR_FILL) == 1.0;
-	assert uiInstanceField(0, REC_UI_COLOR_EXTRA + 2) == 1.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS0) == 0.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS0 + 2) == 1.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS0 + 3) == 3.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS1) == 90.0;
+	assert approx(uiInstanceField(0, WORD_UI_PARAMS1 + 1), 0.1);
+	assert approx(uiInstanceField(0, WORD_UI_PARAMS1 + 2), 0.9);
+	assert uiInstanceChannel(0, WORD_UI_COLOR_FILL, 0) == 255;
+	assert uiInstanceChannel(0, WORD_UI_COLOR_EXTRA, 2) == 255;
 
-	assert uiInstanceField(1, REC_UI_PARAMS0) == 1.0;
-	assert uiInstanceField(1, REC_UI_ORIGIN_SIZE + 2) > 30.0;
-	assert uiInstanceField(1, REC_UI_BORDERS) == 15.0;
-	assert uiInstanceField(1, REC_UI_BORDERS + 1) == 10.0;
-	assert uiInstanceField(1, REC_UI_COLOR_EXTRA + 3) == 0.5;
-	assert uiInstanceField(2, REC_UI_PARAMS0) == 0.0;
-	assert uiInstanceField(2, REC_UI_PARAMS0 + 2) == 2.0;
-	assert uiInstanceField(2, REC_UI_ORIGIN_SIZE) == 60.0;
-	assert uiInstanceField(2, REC_UI_ORIGIN_SIZE + 2) == 30.0;
-	assert uiInstanceField(2, REC_UI_COLOR_FILL + 3) == 1.0;
+	assert uiInstanceField(1, WORD_UI_PARAMS0) == 1.0;
+	assert uiInstanceField(1, WORD_UI_ORIGIN_SIZE + 2) > 30.0;
+	assert uiInstanceField(1, WORD_UI_BORDERS) == 15.0;
+	assert uiInstanceField(1, WORD_UI_BORDERS + 1) == 10.0;
+	assert uiInstanceChannel(1, WORD_UI_COLOR_EXTRA, 3) == 128;
+	assert uiInstanceField(2, WORD_UI_PARAMS0) == 0.0;
+	assert uiInstanceField(2, WORD_UI_PARAMS0 + 2) == 2.0;
+	assert uiInstanceField(2, WORD_UI_ORIGIN_SIZE) == 60.0;
+	assert uiInstanceField(2, WORD_UI_ORIGIN_SIZE + 2) == 30.0;
+	assert uiInstanceChannel(2, WORD_UI_COLOR_FILL, 3) == 255;
 
-	assert uiInstanceField(3, REC_UI_PARAMS0) == 0.0;
-	assert uiInstanceField(3, REC_UI_PARAMS0 + 2) == 3.0;
-	assert uiInstanceField(3, REC_UI_PARAMS1) == 4.0;
-	assert uiInstanceField(3, REC_UI_COLOR_BORDER + 3) == 0.0;
-	assert uiInstanceField(4, REC_UI_PARAMS0) == 1.0;
-	assert uiInstanceField(4, REC_UI_BORDERS + 3) == 1.0;
-	assert uiInstanceField(5, REC_UI_PARAMS0) == 0.0;
-	assert uiInstanceField(5, REC_UI_PARAMS0 + 2) == 0.0;
-	assert uiInstanceField(5, REC_UI_COLOR_FILL + 3) == 0.0;
-	assert uiInstanceField(5, REC_UI_COLOR_BORDER + 3) == 1.0;
+	assert uiInstanceField(3, WORD_UI_PARAMS0) == 0.0;
+	assert uiInstanceField(3, WORD_UI_PARAMS0 + 2) == 3.0;
+	assert uiInstanceField(3, WORD_UI_PARAMS1) == 4.0;
+	assert uiInstanceChannel(3, WORD_UI_COLOR_BORDER, 3) == 0;
+	assert uiInstanceField(4, WORD_UI_PARAMS0) == 1.0;
+	assert uiInstanceField(4, WORD_UI_BORDERS + 3) == 1.0;
+	assert uiInstanceField(5, WORD_UI_PARAMS0) == 0.0;
+	assert uiInstanceField(5, WORD_UI_PARAMS0 + 2) == 0.0;
+	assert uiInstanceChannel(5, WORD_UI_COLOR_FILL, 3) == 0;
+	assert uiInstanceChannel(5, WORD_UI_COLOR_BORDER, 3) == 255;
 }
 
 test "T1 a view painted only by a box fill draws the fill, not its transparent background" {
@@ -879,8 +997,8 @@ test "T1 a view painted only by a box fill draws the fill, not its transparent b
 			GradientSpace.Srgb));
 	record(s.refOf(s.root), 64.0, 32.0, 1.0);
 	assert uiInstanceCount() == 1;
-	assert uiInstanceField(0, REC_UI_COLOR_FILL + 3) == 1.0;
-	assert uiInstanceField(0, REC_UI_COLOR_EXTRA + 3) == 1.0;
+	assert uiInstanceChannel(0, WORD_UI_COLOR_FILL, 3) == 255;
+	assert uiInstanceChannel(0, WORD_UI_COLOR_EXTRA, 3) == 255;
 }
 
 function oneBox(style: BoxStyle): NodeRef {
@@ -896,15 +1014,15 @@ test "T1 a drop shadow's negative spread stops at the box's smaller half-extent"
 	];
 	record(oneBox(BoxStyle.create(CornerRadii.uniform(2.0), BorderWidths.uniform(0.0), rgba(0.0, 0.0, 0.0, 0.0))
 		.castShadows(shadows)), 128.0, 64.0, 1.0);
-	assert uiInstanceField(0, REC_UI_PARAMS0) == 1.0;
-	assert uiInstanceField(0, REC_UI_PARAMS1 + 2) == -10.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS0) == 1.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS1 + 2) == -10.0;
 }
 
 test "T1 ditheredFill before the fill it dithers still dithers it" {
 	const plain = BoxStyle.create(CornerRadii.uniform(2.0), BorderWidths.uniform(0.0), rgba(0.0, 0.0, 0.0, 0.0));
 	record(oneBox(plain.ditheredFill().linearFill(90.0, rgba(1.0, 0.0, 0.0, 1.0), 0.0,
 		rgba(0.0, 0.0, 1.0, 1.0), 1.0, GradientSpace.Srgb)), 128.0, 64.0, 1.0);
-	assert uiInstanceField(0, REC_UI_PARAMS0 + 3) == 2.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS0 + 3) == 2.0;
 }
 
 test "T1 an inset shadow over a border of no width draws no border instance" {
@@ -937,21 +1055,21 @@ function shadowListScene(): NodeRef {
 test "T1 a shadow list draws its drops in order, then the box, then its insets, with spread" {
 	record(shadowListScene(), 128.0, 64.0, 1.0);
 	assert uiInstanceCount() == 4;
-	assert uiInstanceField(0, REC_UI_PARAMS0) == 1.0;
-	assert uiInstanceField(0, REC_UI_PARAMS1 + 2) == 1.0;
-	assert uiInstanceField(1, REC_UI_PARAMS0) == 1.0;
-	assert uiInstanceField(1, REC_UI_PARAMS1 + 2) == -2.0;
-	assert uiInstanceField(0, REC_UI_BORDERS) == 20.0;
-	assert uiInstanceField(0, REC_UI_BORDERS + 1) == 12.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS0) == 1.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS1 + 2) == 1.0;
+	assert uiInstanceField(1, WORD_UI_PARAMS0) == 1.0;
+	assert uiInstanceField(1, WORD_UI_PARAMS1 + 2) == -2.0;
+	assert uiInstanceField(0, WORD_UI_BORDERS) == 20.0;
+	assert uiInstanceField(0, WORD_UI_BORDERS + 1) == 12.0;
 	const margin: float32 = 3.0 * 4.0 + 6.0;
-	assert uiInstanceField(0, REC_UI_ORIGIN_SIZE + 3) == 24.0 + 2.0 * margin;
-	assert uiInstanceField(2, REC_UI_PARAMS0) == 0.0;
-	assert uiInstanceField(2, REC_UI_ORIGIN_SIZE + 1) == 20.0;
-	assert uiInstanceField(2, REC_UI_ORIGIN_SIZE + 3) == 24.0;
-	assert uiInstanceField(3, REC_UI_PARAMS0) == 1.0;
-	assert uiInstanceField(3, REC_UI_BORDERS + 3) == 1.0;
-	assert uiInstanceField(3, REC_UI_PARAMS1 + 1) == 1.0;
-	assert uiInstanceField(3, REC_UI_PARAMS1 + 2) == 0.5;
+	assert uiInstanceField(0, WORD_UI_ORIGIN_SIZE + 3) == 24.0 + 2.0 * margin;
+	assert uiInstanceField(2, WORD_UI_PARAMS0) == 0.0;
+	assert uiInstanceField(2, WORD_UI_ORIGIN_SIZE + 1) == 20.0;
+	assert uiInstanceField(2, WORD_UI_ORIGIN_SIZE + 3) == 24.0;
+	assert uiInstanceField(3, WORD_UI_PARAMS0) == 1.0;
+	assert uiInstanceField(3, WORD_UI_BORDERS + 3) == 1.0;
+	assert uiInstanceField(3, WORD_UI_PARAMS1 + 1) == 1.0;
+	assert uiInstanceField(3, WORD_UI_PARAMS1 + 2) == 0.5;
 }
 
 test "T1 snapshot: dashed box style reaches the per-corner and per-side instance lanes" {
@@ -970,11 +1088,11 @@ test "T1 shadow inflation preserves the snapped visible box" {
 	// A fractional margin must not move the reconstructed fill edge off-grid.
 	const dpi: float32 = 1.25;
 	assert snapshot("boxShadow", record(boxShadowScene(), 128.0, 64.0, dpi));
-	const affineX: float32 = uiInstanceField(0, REC_UI_AFFINE);
-	const originX: float32 = uiInstanceField(0, REC_UI_ORIGIN_SIZE);
-	const quadWidth: float32 = uiInstanceField(0, REC_UI_ORIGIN_SIZE + 2);
-	const offsetX: float32 = uiInstanceField(0, REC_UI_PARAMS1);
-	const sigma: float32 = uiInstanceField(0, REC_UI_PARAMS1 + 2);
+	const affineX: float32 = uiInstanceField(0, WORD_UI_AFFINE);
+	const originX: float32 = uiInstanceField(0, WORD_UI_ORIGIN_SIZE);
+	const quadWidth: float32 = uiInstanceField(0, WORD_UI_ORIGIN_SIZE + 2);
+	const offsetX: float32 = uiInstanceField(0, WORD_UI_PARAMS1);
+	const sigma: float32 = uiInstanceField(0, WORD_UI_PARAMS1 + 2);
 	const margin: float32 = 3.0 * sigma + offsetX;
 	const visibleLeft: float32 = (originX + margin * affineX) * dpi;
 	const visibleRight: float32 = (originX + (quadWidth - margin) * affineX) * dpi;
@@ -1284,9 +1402,9 @@ test "T1 snapshot: image style reaches UV, radii, grayscale, and image mode lane
 test "an image style carries its tile's premultiplied bit into its instance" {
 	record(premultipliedStyleScene(), 96.0, 40.0, 1.0);
 	assert uiInstanceCount() == 2;
-	assert uiInstanceField(0, REC_UI_PARAMS1 + 1) == 0.0;
-	assert uiInstanceField(1, REC_UI_PARAMS1 + 1) == 1.0;
-	assert uiInstanceField(1, REC_UI_PARAMS1) == 1.0;
+	assert uiInstanceField(0, WORD_UI_PARAMS1 + 1) == 0.0;
+	assert uiInstanceField(1, WORD_UI_PARAMS1 + 1) == 1.0;
+	assert uiInstanceField(1, WORD_UI_PARAMS1) == 1.0;
 }
 test "T1 snapshot: retained underline and selection nodes reach their UI modes" {
 	assert snapshot("textPrimitives", record(textPrimitiveScene(), 160.0, 96.0, 1.0));
@@ -1297,17 +1415,17 @@ test "T1 a run's colour multiplies with its label's, as h2d's colour segments do
 	const clear = rgba(0.0, 0.0, 0.0, 0.0);
 	const runs: TextRun[] = [{
 		len: 2, font: DEFAULT_FONT, color: rgba(1.0, 0.5, 0.25, 1.0), background: clear,
-		underline: clear, wavy: false, strikethrough: clear,
+		underline: clear, strikethrough: clear,
 	}];
 	s.add(s.label("Hi", 12.0, rgba(0.5, 1.0, 1.0, 0.5)).setTextRuns(runs).at(4.0, 4.0));
 	record(s.refOf(s.root), 64.0, 32.0, 1.0);
 	let glyphs: int32 = 0;
 	for (let i: int32 = 0; i < uiInstanceCount(); i++) {
-		if (uiInstanceField(i, REC_UI_COLOR_FILL + 3) <= 0.0) { continue; }
-		assert uiInstanceField(i, REC_UI_COLOR_FILL) == 0.5;
-		assert uiInstanceField(i, REC_UI_COLOR_FILL + 1) == 0.5;
-		assert uiInstanceField(i, REC_UI_COLOR_FILL + 2) == 0.25;
-		assert uiInstanceField(i, REC_UI_COLOR_FILL + 3) == 0.5;
+		if (uiInstanceChannel(i, WORD_UI_COLOR_FILL, 3) <= 0) { continue; }
+		assert uiInstanceChannel(i, WORD_UI_COLOR_FILL, 0) == 128;
+		assert uiInstanceChannel(i, WORD_UI_COLOR_FILL, 1) == 128;
+		assert uiInstanceChannel(i, WORD_UI_COLOR_FILL, 2) == 64;
+		assert uiInstanceChannel(i, WORD_UI_COLOR_FILL, 3) == 128;
 		glyphs = glyphs + 1;
 	}
 	assert glyphs == 2;
@@ -1359,15 +1477,15 @@ test "the growth policy: max(2x, pow2), no shrink, and a drop past the cap" {
 	assert growthTarget(0, cap + 1) == 0;
 }
 
-function recordedInstances(root: NodeRef, w: float32, h: float32): Vec<float32> {
+function recordedInstances(root: NodeRef, w: float32, h: float32): Vec<uint32> {
 	setSceneSmooth(true);
 	begin2d(w, h, 1.0);
 	root.sync(identity2d(), true);
 	root.draw(1.0, w, h);
 	finishRecording();
-	let out: Vec<float32> = new Array(0);
+	let out: Vec<uint32> = new Array(0);
 	for (let i = 0; i < uiInstanceCount(); i++) {
-		for (let f = 0; f < REC_UI_FLOATS; f++) { out.push(uiInstanceField(i, f)); }
+		for (let w = 0; w < UI_WORDS; w++) { out.push(uiInstanceWord(i, w)); }
 	}
 	frameEnd();
 	return out;
@@ -1382,19 +1500,19 @@ test "a caret blink changes no instance but the caret's" {
 	s.tick(0.6);
 	const hidden = recordedInstances(s.refOf(s.root), 160.0, 64.0);
 	assert (shown.length as int32) == (hidden.length as int32);
-	const caretAlpha: int32 = (hidden.length as int32) - REC_UI_FLOATS + REC_UI_COLOR_FILL + 3;
+	const caretFill: int32 = (hidden.length as int32) - UI_WORDS + WORD_UI_COLOR_FILL;
 	let differing: int32 = 0;
 	for (let i = 0; i < (hidden.length as int32); i++) {
-		if (shown[i] != hidden[i] && i != caretAlpha) { differing = differing + 1; }
+		if (shown[i] != hidden[i] && i != caretFill) { differing = differing + 1; }
 	}
-	if (differing > 0) { console.log(`t1: ${differing} instance floats moved on a blink`); }
+	if (differing > 0) { console.log(`t1: ${differing} instance words moved on a blink`); }
 	assert differing == 0;
-	assert shown[caretAlpha] == 1.0;
-	assert hidden[caretAlpha] == 0.0;
+	assert (shown[caretFill] >> 24) == 255;
+	assert (hidden[caretFill] >> 24) == 0;
 	s.tick(0.5);
 	const back = recordedInstances(s.refOf(s.root), 160.0, 64.0);
 	assert (back.length as int32) == (shown.length as int32);
-	assert back[caretAlpha] == 1.0;
+	assert (back[caretFill] >> 24) == 255;
 }
 
 test "a ragged selection is one row quad per line, each carrying its neighbours" {
@@ -1409,17 +1527,17 @@ test "a ragged selection is one row quad per line, each carrying its neighbours"
 	let rows: int32 = 0;
 	let firstRow: int32 = -1;
 	for (let i = 0; i < uiInstanceCount(); i++) {
-		if (uiInstanceField(i, REC_UI_PARAMS0) == (InstanceMode.Selection as int32) as float32) {
+		if (uiInstanceField(i, WORD_UI_PARAMS0) == (InstanceMode.Selection as int32) as float32) {
 			if (firstRow < 0) { firstRow = i; }
 			rows = rows + 1;
 		}
 	}
 	assert rows == 3;
-	assert uiInstanceField(firstRow, REC_UI_PARAMS1 + 1) == 0.0;
-	assert uiInstanceField(firstRow, REC_UI_PARAMS1 + 3) > 0.0;
-	assert uiInstanceField(firstRow + 1, REC_UI_PARAMS1 + 1) > 0.0;
-	assert uiInstanceField(firstRow + 1, REC_UI_PARAMS1 + 3) > 0.0;
-	assert uiInstanceField(firstRow + 2, REC_UI_PARAMS1 + 3) == 0.0;
+	assert uiInstanceField(firstRow, WORD_UI_PARAMS1 + 1) == 0.0;
+	assert uiInstanceField(firstRow, WORD_UI_PARAMS1 + 3) > 0.0;
+	assert uiInstanceField(firstRow + 1, WORD_UI_PARAMS1 + 1) > 0.0;
+	assert uiInstanceField(firstRow + 1, WORD_UI_PARAMS1 + 3) > 0.0;
+	assert uiInstanceField(firstRow + 2, WORD_UI_PARAMS1 + 3) == 0.0;
 	frameEnd();
 }
 
@@ -1431,12 +1549,12 @@ function selectedSpans(root: NodeRef, w: float32, h: float32): Vec<float32> {
 	finishRecording();
 	let spans: Vec<float32> = new Array(0);
 	for (let i = 0; i < uiInstanceCount(); i++) {
-		if (uiInstanceField(i, REC_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
+		if (uiInstanceField(i, WORD_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
 			continue;
 		}
-		const x0: float32 = uiInstanceField(i, REC_UI_ORIGIN_SIZE) +
-			uiInstanceField(i, REC_UI_BORDERS + 3);
-		const x1: float32 = x0 + uiInstanceField(i, REC_UI_BORDERS) * 2.0;
+		const x0: float32 = uiInstanceField(i, WORD_UI_ORIGIN_SIZE) +
+			uiInstanceField(i, WORD_UI_BORDERS + 3);
+		const x1: float32 = x0 + uiInstanceField(i, WORD_UI_BORDERS) * 2.0;
 		spans.push(x0);
 		spans.push(x1);
 	}
@@ -1502,11 +1620,11 @@ test "selected rows meet across line spacing, half of it above each row and half
 	let tops: Vec<float32> = new Array(0);
 	let bottoms: Vec<float32> = new Array(0);
 	for (let i = 0; i < uiInstanceCount(); i++) {
-		if (uiInstanceField(i, REC_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
+		if (uiInstanceField(i, WORD_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
 			continue;
 		}
-		const top: float32 = uiInstanceField(i, REC_UI_ORIGIN_SIZE + 1);
-		const bottom: float32 = top + uiInstanceField(i, REC_UI_ORIGIN_SIZE + 3);
+		const top: float32 = uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 1);
+		const bottom: float32 = top + uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 3);
 		tops.push(top);
 		bottoms.push(bottom);
 	}
@@ -1541,12 +1659,12 @@ test "text query bounds exclude editing gloop while its visible selection still 
 	finishRecording();
 	let selections: int32 = 0;
 	for (let i = 0; i < uiInstanceCount(); i++) {
-		if (uiInstanceField(i, REC_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
+		if (uiInstanceField(i, WORD_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
 			continue;
 		}
 		selections = selections + 1;
-		const x: float32 = uiInstanceField(i, REC_UI_ORIGIN_SIZE);
-		const w: float32 = uiInstanceField(i, REC_UI_ORIGIN_SIZE + 2);
+		const x: float32 = uiInstanceField(i, WORD_UI_ORIGIN_SIZE);
+		const w: float32 = uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 2);
 		assert x < 0.0 && x + w > 0.0;
 	}
 	assert selections == 1;
@@ -1597,6 +1715,20 @@ when (voidSvg) {
 
 	test "T1 snapshot: icons are Glyph-mode UI instances, a tint and a turn included" {
 		assert snapshot("icon", record(iconScene(iconSheet()), 128.0, 64.0, 1.0));
+	}
+
+	function maskRunsScene(id: IconId): NodeRef {
+		const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+		for (let row: int32 = 0; row < 4; row++) {
+			const m = s.add(s.mask(120.0, 20.0).at(4.0, 4.0 + (row as float32) * 22.0));
+			m.addChild(s.icon(id, 16.0, 16.0, rgba(0.62, 0.70, 0.82, 1.0)).at(2.0, 2.0));
+			m.addChild(s.label(`row${row}.ms`, 13.0, rgba(0.86, 0.90, 0.98, 1.0)).at(22.0, 2.0));
+		}
+		return s.refOf(s.root);
+	}
+
+	test "T1 snapshot: rows of a rect Mask around an icon and a label" {
+		assert snapshot("maskRuns", record(maskRunsScene(iconSheet()), 128.0, 96.0, 1.0));
 	}
 
 	test "icons of one id at one raster size hold one tile, a turned one at its mean scale too" {
@@ -1694,15 +1826,15 @@ when (voidProfiler) {
 			out = out + line + "\n";
 		}
 		for (let i: int32 = 0; i < uiInstanceCount(); i++) {
-			out = out + `u ${i} mode ${uiInstanceField(i, REC_UI_PARAMS0) as int32}`;
-			out = out + ` at ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE + 1))}`;
-			out = out + ` size ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE + 2))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_ORIGIN_SIZE + 3))}`;
-			out = out + ` fill ${f2(uiInstanceField(i, REC_UI_COLOR_FILL))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_FILL + 1))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_FILL + 2))}`;
-			out = out + ` ${f2(uiInstanceField(i, REC_UI_COLOR_FILL + 3))}\n`;
+			out = out + `u ${i} mode ${uiInstanceField(i, WORD_UI_PARAMS0) as int32}`;
+			out = out + ` at ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE))}`;
+			out = out + ` ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 1))}`;
+			out = out + ` size ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 2))}`;
+			out = out + ` ${f2(uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 3))}`;
+			out = out + ` fill ${f2(unorm(i, WORD_UI_COLOR_FILL, 0))}`;
+			out = out + ` ${f2(unorm(i, WORD_UI_COLOR_FILL, 1))}`;
+			out = out + ` ${f2(unorm(i, WORD_UI_COLOR_FILL, 2))}`;
+			out = out + ` ${f2(unorm(i, WORD_UI_COLOR_FILL, 3))}\n`;
 		}
 		frameEnd();
 		return out;

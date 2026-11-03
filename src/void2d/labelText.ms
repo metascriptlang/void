@@ -5,6 +5,7 @@ import {
 	GlyphPage,
 	GlyphPageHandle,
 	PageKind,
+	NO_GLYPH_PAGE,
 	GLYPH_PAGE_SIZE,
 	quantizeX,
 	snapBaseline,
@@ -18,11 +19,14 @@ import {
 	UnderlineStyle,
 	LaidGlyph,
 	LineBox,
+	RunSegment,
 	LineOptions,
-	ShapedText,
+	LineShapes,
+	LineWrap,
 	TextError,
 	TextErrorKind,
 	describe,
+	emptyLineShapes,
 	lineIsBidi,
 	runSegments,
 	selectedExtents,
@@ -30,9 +34,9 @@ import {
 	NO_GLYPH,
 	NO_RUN,
 	PLAIN_LINES,
-	shapeText,
+	shapeLines,
 	textShapingOn,
-	wrapOnGrid,
+	wrapLines,
 } from "./textLayout";
 import {
 	ColourGlyph,
@@ -48,6 +52,7 @@ import {
 import { TextDirection } from "./textDirection";
 import { DEFAULT_FONT, fontFace } from "./font";
 import { Transform2D, Color } from "./types";
+import { Clip, NO_CLIP } from "./displayList";
 
 when (voidSdfText) {
 	import { acquireSdf } from "./glyphAtlas";
@@ -89,6 +94,42 @@ export struct PlacedGlyph {
 	v1: float32;
 	run: int32;
 }
+
+export struct PlacedLine {
+	wrap: LineWrap;
+	top: float32;
+	x: float32;
+	first: int32;
+	count: int32;
+	colour: int32;
+	emitAt: int32;
+	emitCount: int32;
+	emitPage: GlyphPage;
+}
+
+export const NOT_EMITTED: int32 = -1;
+
+export struct LineEmitKey {
+	world: Transform2D;
+	col: Color;
+	scale: float32;
+	shiftX: float32;
+	shiftY: float32;
+	context: int32;
+	serial: int32;
+	clip: Clip;
+}
+
+export const NO_LINE_EMIT_KEY: LineEmitKey = {
+	world: { a: 0.0, b: 0.0, c: 0.0, d: 0.0, tx: 0.0, ty: 0.0 },
+	col: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+	scale: 0.0,
+	shiftX: 0.0,
+	shiftY: 0.0,
+	context: -1,
+	serial: -1,
+	clip: NO_CLIP,
+};
 
 struct PlacementKey {
 	a: float32;
@@ -141,7 +182,7 @@ export interface LabelText {
 	refused: int32;
 	runs: Vec<TextRun>;
 	decorations: Vec<Decoration>;
-	shaped: ShapedText;
+	lineShapes: LineShapes;
 	shapedText: string;
 	shapedWithShaping: boolean;
 	reshape: boolean;
@@ -167,6 +208,9 @@ export interface LabelText {
 	outlineWidth: float32;
 	outlineColor: Color;
 	placedOutline: Vec<PlacedGlyph>;
+	placedLines: Vec<PlacedLine>;
+	emitKey: LineEmitKey;
+	emitRunColours: Vec<Color>;
 }
 
 export const NO_CURSOR: int32 = -1;
@@ -178,6 +222,9 @@ export let labelTexts: Vec<LabelText> = [];
 let freeLabelTexts: Vec<int32> = [];
 let refusedGlyphs: int32 = 0;
 let refusalReports: int32 = 0;
+let previousPlaced: Vec<PlacedGlyph> = [];
+let previousLines: Vec<PlacedLine> = [];
+const NOT_KEPT: int32 = -1;
 
 export function firstGlyphPageHandle(): GlyphPageHandle {
 	return glyphAtlas.ensurePage();
@@ -233,15 +280,6 @@ function emptyLayout(): TextLayout {
 	};
 }
 
-function emptyShaped(style: TextStyle): ShapedText {
-	const noRuns: Vec<TextRun> = new Array(0);
-	const noBreaks: Vec<int32> = new Array(0);
-	const shaped = shapeText("", style, noRuns, noBreaks);
-	if (shaped.ok) { return shaped.value; }
-	console.log(`void2d: the empty text was refused: ${shaped.error.describe()}`);
-	unreachable;
-}
-
 export function allocateLabelText(): int32 {
 	const style: TextStyle = {
 		font: DEFAULT_FONT,
@@ -266,13 +304,13 @@ export function allocateLabelText(): int32 {
 		refused: 0,
 		runs: new Array(0),
 		decorations: new Array(0),
-		shaped: emptyShaped(style),
+		lineShapes: emptyLineShapes(style),
 		shapedText: "",
 		shapedWithShaping: false,
 		reshape: true,
 		direction: TextDirection.Auto,
 		textRefused: false,
-		textRefusal: { kind: TextErrorKind.RightToLeftNeedsBidi, index: 0 },
+		textRefusal: { kind: TextErrorKind.ArabicNeedsShaper, index: 0 },
 		options: PLAIN_LINES,
 		shapingBreaks: new Array(0),
 		cellWidths: new Array(0),
@@ -292,6 +330,9 @@ export function allocateLabelText(): int32 {
 		outlineWidth: 0.0,
 		outlineColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
 		placedOutline: new Array(0),
+		placedLines: new Array(0),
+		emitKey: NO_LINE_EMIT_KEY,
+		emitRunColours: new Array(0),
 	};
 	if ((freeLabelTexts.length as int32) > 0) {
 		const index: int32 = freeLabelTexts.pop();
@@ -305,8 +346,9 @@ export function allocateLabelText(): int32 {
 function releasePlacement(entry: LabelText): void {
 	for (const p of entry.placed) { glyphAtlas.release(p.tile); }
 	for (const p of entry.placedOutline) { glyphAtlas.release(p.tile); }
-	entry.placed = new Array(0);
-	entry.placedOutline = new Array(0);
+	entry.placed.length = 0;
+	entry.placedOutline.length = 0;
+	entry.placedLines.length = 0;
 	entry.placedValid = false;
 	entry.placementRetryable = false;
 }
@@ -318,12 +360,14 @@ export function releaseLabelGlyphs(index: int32): void {
 export function releaseLabelText(index: int32): void {
 	releasePlacement(labelTexts[index]);
 	labelTexts[index].layout = emptyLayout();
+	labelTexts[index].lineShapes = emptyLineShapes(labelTexts[index].style);
 	freeLabelTexts.push(index);
 }
 
 function shapeStale(entry: LabelText, text: string, style: TextStyle): boolean {
-	const shapedWith: TextStyle = entry.shaped.style;
-	return entry.reshape || !text.equals(entry.shapedText) ||
+	const shapedWith: TextStyle = entry.lineShapes.style;
+	return entry.reshape || (entry.lineShapes.lines.length as int32) == 0 ||
+		!text.equals(entry.shapedText) ||
 		entry.shapedWithShaping != textShapingOn() || style.font != shapedWith.font ||
 		style.size != shapedWith.size || style.letterSpacing != shapedWith.letterSpacing;
 }
@@ -332,24 +376,33 @@ function shapeStale(entry: LabelText, text: string, style: TextStyle): boolean {
 // is shaped looks glyphs up (T1 "a width change lays out no glyph again").
 export function shapeLabel(index: int32, text: string, style: TextStyle): void {
 	const entry: LabelText = labelTexts[index];
-	releasePlacement(entry);
+	entry.placedValid = false;
 	if (shapeStale(entry, text, style)) {
-		const shaped = shapeText(text, style, entry.runs, entry.shapingBreaks, entry.direction);
+		const shaped = shapeLines(
+			text, style, entry.runs, entry.shapingBreaks, entry.direction, entry.lineShapes,
+		);
 		entry.shapedText = text;
 		entry.shapedWithShaping = textShapingOn();
 		entry.reshape = false;
 		entry.textRefused = !shaped.ok;
-		if (shaped.ok) {
-			entry.shaped = shaped.value;
-		} else {
+		if (!shaped.ok) {
 			entry.textRefusal = shaped.error;
-			entry.shaped = emptyShaped(style);
 			console.log(`void2d: label text is not drawn: ${shaped.error.describe()}`);
+			const noRuns: Vec<TextRun> = new Array(0);
+			const noBreaks: Vec<int32> = new Array(0);
+			entry.lineShapes = emptyLineShapes(style);
+			const empty = shapeLines("", style, noRuns, noBreaks, entry.direction, entry.lineShapes);
+			if (!empty.ok) {
+				console.log(`void2d: the empty text was refused: ${empty.error.describe()}`);
+				unreachable;
+			}
 		}
 	}
 	entry.style = style;
 	entry.selectionStale = true;
-	entry.layout = wrapOnGrid(entry.shaped, style, entry.options, entry.cellWidths, entry.constraintWidths);
+	wrapLines(
+		entry.lineShapes, style, entry.options, entry.cellWidths, entry.constraintWidths, entry.layout,
+	);
 	entry.decorations = entry.layout.runDecorations(entry.runs, style.size, entry.options.forceWidth);
 }
 
@@ -366,16 +419,17 @@ function runDecorations(
 	let out: Vec<Decoration> = new Array(0);
 	if ((runs.length as int32) == 0) { return out; }
 	for (let li = 0; li < (layout.lines.length as int32); li++) {
-		layout.lineDecorations(runs, size, gridCell, li, DecorationKind.Background, out);
-		layout.lineDecorations(runs, size, gridCell, li, DecorationKind.Underline, out);
-		layout.lineDecorations(runs, size, gridCell, li, DecorationKind.Strikethrough, out);
-		layout.lineDecorations(runs, size, gridCell, li, DecorationKind.Overline, out);
+		const segments: Vec<RunSegment> = layout.runSegments(li);
+		const line: LineBox = layout.lines[li];
+		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Background, out);
+		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Underline, out);
+		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Strikethrough, out);
+		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Overline, out);
 	}
 	return out;
 }
 
 function underlineKind(run: TextRun): DecorationKind {
-	if (run.wavy) { return DecorationKind.WavyUnderline; }
 	return match (run.underlineStyle) {
 		UnderlineStyle.Solid => DecorationKind.Underline,
 		UnderlineStyle.Double => DecorationKind.DoubleUnderline,
@@ -390,16 +444,28 @@ function cellOf(face: int32, size: float32, gridCell: float32): float32 {
 	return glyphAdvance(face, glyphIndex(face, "0".code), size);
 }
 
+function slotColor(run: TextRun, slot: DecorationKind): Color {
+	return match (slot) {
+		DecorationKind.Background => run.background,
+		DecorationKind.Underline => run.underline,
+		DecorationKind.Overline => run.overline,
+		DecorationKind.Strikethrough => run.strikethrough,
+		_ => {
+			console.log(`void2d: no run colour for decoration slot ${slot}`);
+			unreachable;
+		},
+	};
+}
+
 function lineDecorations(
-	this layout: TextLayout,
 	runs: Readonly<Span<TextRun>>,
 	size: float32,
 	gridCell: float32,
-	li: int32,
+	line: LineBox,
+	segments: Readonly<Span<RunSegment>>,
 	slot: DecorationKind,
 	ref out: Vec<Decoration>,
 ): void {
-	const line: LineBox = layout.lines[li];
 	let open: boolean = false;
 	let openKind: DecorationKind = slot;
 	let openX: float32 = 0.0;
@@ -408,7 +474,7 @@ function lineDecorations(
 	let openH: float32 = 0.0;
 	let openCell: float32 = 0.0;
 	let openColor: Color = { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
-	for (const segment of layout.runSegments(li)) {
+	for (const segment of segments) {
 		const run: int32 = segment.run;
 		const x0: float32 = segment.x0;
 		const right: float32 = segment.right;
@@ -418,13 +484,13 @@ function lineDecorations(
 		let h: float32 = line.height;
 		let cell: float32 = 0.0;
 		if (run != NO_RUN) {
+			color = slotColor(runs[run], slot);
+		}
+		if (color.a > 0.0 && slot != DecorationKind.Background) {
 			const style: TextRun = runs[run];
 			const face: int32 = fontFace(style.font);
 			const deco = decorationMetrics(face, size);
-			if (slot == DecorationKind.Background) {
-				color = style.background;
-			} else if (slot == DecorationKind.Underline) {
-				color = style.underline;
+			if (slot == DecorationKind.Underline) {
 				kind = underlineKind(style);
 				y = line.baseline + deco.underlineTop;
 				h = deco.underlineThickness;
@@ -436,11 +502,9 @@ function lineDecorations(
 					cell = cellOf(face, size, gridCell);
 				}
 			} else if (slot == DecorationKind.Overline) {
-				color = style.overline;
 				y = line.baseline - faceMetrics(face, size).ascent;
 				h = deco.underlineThickness;
 			} else {
-				color = style.strikethrough;
 				y = line.baseline + deco.strikethroughTop;
 				h = deco.strikethroughThickness;
 			}
@@ -718,6 +782,11 @@ function placementKey(
 	};
 }
 
+function sameKey(a: PlacementKey, b: PlacementKey): boolean {
+	return a.a == b.a && a.b == b.b && a.c == b.c && a.d == b.d && a.scale == b.scale &&
+		a.fracX == b.fracX && a.fracY == b.fracY && a.outline == b.outline;
+}
+
 // Early exits, not one struct compare: this runs for every label on every frame.
 function placementCurrent(entry: LabelText, world: Transform2D, scale: float32): boolean {
 	if (!entry.placedValid) { return false; }
@@ -970,7 +1039,6 @@ when (voidColourEmoji) {
 export function placeLabel(index: int32, world: Transform2D, scale: float32): LabelText {
 	const entry: LabelText = labelTexts[index];
 	if (placementCurrent(entry, world, scale)) { return entry; }
-	releasePlacement(entry);
 	const regime: TextRegime = regimeOf(world);
 	const pixelExact: boolean = regime == TextRegime.PixelExact;
 	const linear: float32 = pixelExact
@@ -979,8 +1047,6 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 	const devicePerLocal: float32 = linear * scale;
 	const fracX: float32 = fraction(world.tx * scale);
 	const fracY: float32 = fraction(world.ty * scale);
-	let placed: Vec<PlacedGlyph> = new Array(0);
-	let placedOutline: Vec<PlacedGlyph> = new Array(0);
 	let refused: int32 = 0;
 	let retryable: boolean = false;
 	let refusal: string = "";
@@ -990,131 +1056,201 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 	let coverageInSdf: boolean = false;
 	let colourGlyphs: int32 = 0;
 	const bucketed: boolean = !translationOnly(world);
+	const key: PlacementKey = placementKey(world, scale, regime, outlineWidth);
+	const keeps: boolean = entry.refused == 0 && regime != TextRegime.Sdf && outlineWidth == 0.0 &&
+		entry.regime == regime && sameKey(entry.key, key) && (entry.placedLines.length as int32) > 0;
+	if (keeps) {
+		previousPlaced.length = 0;
+		for (const p of entry.placed) { previousPlaced.push(p); }
+		previousLines.length = 0;
+		for (const l of entry.placedLines) { previousLines.push(l); }
+		entry.placed.length = 0;
+		entry.placedLines.length = 0;
+		entry.placedValid = false;
+	} else {
+		releasePlacement(entry);
+	}
 	if (devicePerLocal > 0.0 || regime == TextRegime.Sdf) {
-		for (const g of entry.layout.glyphs) {
-			if (g.glyph == NO_GLYPH) { continue; }
-			const baseline: float32 = entry.layout.lines[g.line].baseline;
-			if (devicePerLocal > 0.0) {
-				const sizePx: float32 = g.size * devicePerLocal;
-				let tileSize: float32 = colourTileSize(sizePx, bucketed);
-				let colourBox: ColourTileBox = colourBoxOf(g, tileSize);
-				if (colourBox.glyph == ColourGlyph.Refused && tileSize != sizePx) {
-					tileSize = sizePx;
-					colourBox = colourBoxOf(g, tileSize);
+		const shapes: LineShapes = entry.lineShapes;
+		const lineCount: int32 = shapes.glyphStarts.length as int32;
+		for (let li: int32 = 0; li < lineCount; li++) {
+			const glyphStart: int32 = shapes.glyphStarts[li];
+			const glyphEnd: int32 = li + 1 < lineCount
+				? shapes.glyphStarts[li + 1]
+				: entry.layout.glyphs.length as int32;
+			const rowStart: int32 = shapes.rowStarts[li];
+			const hasRow: boolean = rowStart < (entry.layout.lines.length as int32);
+			const top: float32 = hasRow ? entry.layout.lines[rowStart].top : 0.0;
+			const x: float32 = hasRow ? entry.layout.lines[rowStart].x : 0.0;
+			const wrap: LineWrap = shapes.lines[li].wrap;
+			const first: int32 = entry.placed.length as int32;
+			const colourBefore: int32 = colourGlyphs;
+			const old: PlacedLine = keeps && li < (previousLines.length as int32)
+				? previousLines[li]
+				: {
+					wrap: wrap, top: top, x: x, first: NOT_KEPT, count: 0, colour: 0,
+					emitAt: NOT_EMITTED, emitCount: 0, emitPage: NO_GLYPH_PAGE,
+				};
+			if (old.first != NOT_KEPT && old.wrap === wrap && old.top == top && old.x == x) {
+				let k: int32 = old.first;
+				for (let gi: int32 = glyphStart; gi < glyphEnd; gi++) {
+					if (entry.layout.glyphs[gi].glyph == NO_GLYPH) { continue; }
+					entry.placed.push({ ...previousPlaced[k], run: entry.layout.glyphs[gi].run });
+					k = k + 1;
 				}
-				if (colourBox.glyph == ColourGlyph.Refused) {
-					refused = refused + 1;
-					refusal = AtlasError.ColourRefused.toString();
-					continue;
-				}
-				if (colourBox.glyph == ColourGlyph.Present) {
-					let coloured = colourPlacedGlyph(
-						g, colourBox, tileSize, sizePx, baseline, devicePerLocal, pixelExact, fracX, fracY,
+				if (k != old.first + old.count) {
+					console.log(
+						`void2d: a kept line placed ${old.count} glyphs and now draws ${k - old.first}`,
 					);
-					if (!coloured.ok && coloured.error == AtlasError.TooLarge && tileSize != sizePx) {
-						tileSize = sizePx;
-						colourBox = colourBoxOf(g, tileSize);
-						coloured = colourPlacedGlyph(
-							g, colourBox, tileSize, sizePx, baseline, devicePerLocal, pixelExact, fracX,
-							fracY,
-						);
-					}
-					if (!coloured.ok) {
-						refused = refused + 1;
-						refusal = coloured.error.toString();
-						retryable = retryable || transientRefusal(coloured.error);
-						continue;
-					}
-					placed.push(coloured.value);
-					colourGlyphs = colourGlyphs + 1;
-					coverageInSdf = coverageInSdf || regime == TextRegime.Sdf;
-					continue;
+					unreachable;
 				}
-			}
-			if (regime == TextRegime.Sdf) {
-				const sdf = sdfPlacedGlyph(g, baseline);
-				if (sdf.ok) {
-					placed.push(sdf.value);
-					if (outlineWidth > 0.0) {
-						const outlined = sdfOutlinePlacedGlyph(g, baseline, outlineWidth);
-						if (!outlined.ok) {
-							refused = refused + 1;
-							refusal = outlined.error.toString();
-							retryable = retryable || transientRefusal(outlined.error);
-						} else if (outlined.value.w > 0.0) {
-							placedOutline.push(outlined.value);
-						} else {
-							glyphAtlas.release(outlined.value.tile);
-						}
-					}
-					continue;
-				}
-				if (sdf.error != AtlasError.SdfCubicOutline || devicePerLocal <= 0.0) {
-					refused = refused + 1;
-					refusal = sdf.error.toString();
-					retryable = retryable || transientRefusal(sdf.error);
-					continue;
-				}
-				coverageInSdf = true;
-			}
-			let variant: int32 = 0;
-			let whole: int32 = 0;
-			let baselineDevice: int32 = 0;
-			if (pixelExact) {
-				const penDevice: float32 = fracX + (g.x + g.offsetX) * devicePerLocal;
-				if (isSpriteFace(g.face)) {
-					whole = snapBaseline(penDevice);
-				} else {
-					const q = quantizeX(penDevice);
-					variant = q.variant;
-					whole = q.whole;
-				}
-				baselineDevice = snapBaseline(fracY + (baseline + g.offsetY) * devicePerLocal);
-			}
-			const acquired = glyphAtlas.acquire({
-				kind: PageKind.Coverage,
-				face: g.face, glyph: g.glyph, sizePx: g.size * devicePerLocal, variant: variant,
-				outline: 0,
-			});
-			if (!acquired.ok) {
-				refused = refused + 1;
-				refusal = acquired.error.toString();
-				retryable = retryable || transientRefusal(acquired.error);
+				colourGlyphs = colourGlyphs + old.colour;
+				previousLines[li].first = NOT_KEPT;
+				entry.placedLines.push({
+					wrap: wrap, top: top, x: x, first: first,
+					count: (entry.placed.length as int32) - first, colour: colourGlyphs - colourBefore,
+					emitAt: old.emitAt, emitCount: old.emitCount, emitPage: old.emitPage,
+				});
 				continue;
 			}
-			const tileIndex: int32 = acquired.value;
-			const t: GlyphTile = glyphAtlas.tile(tileIndex);
-			placed.push(placedGlyph(
-				g, tileIndex, t, baseline, devicePerLocal, pixelExact, whole, baselineDevice,
-			));
-			if (outlineWidth > 0.0 && !outlineLaneChecked) {
-				outlineLaneChecked = true;
-				const lane = outlineLaneFor(outlineWidth, devicePerLocal, pixelExact);
-				if (lane.ok) {
-					outlineLaneValue = lane.value;
-				} else {
+			for (let gi: int32 = glyphStart; gi < glyphEnd; gi++) {
+				const g: LaidGlyph = entry.layout.glyphs[gi];
+				if (g.glyph == NO_GLYPH) { continue; }
+				const baseline: float32 = entry.layout.lines[g.line].baseline;
+				if (devicePerLocal > 0.0) {
+					const sizePx: float32 = g.size * devicePerLocal;
+					let tileSize: float32 = colourTileSize(sizePx, bucketed);
+					let colourBox: ColourTileBox = colourBoxOf(g, tileSize);
+					if (colourBox.glyph == ColourGlyph.Refused && tileSize != sizePx) {
+						tileSize = sizePx;
+						colourBox = colourBoxOf(g, tileSize);
+					}
+					if (colourBox.glyph == ColourGlyph.Refused) {
+						refused = refused + 1;
+						refusal = AtlasError.ColourRefused.toString();
+						continue;
+					}
+					if (colourBox.glyph == ColourGlyph.Present) {
+						let coloured = colourPlacedGlyph(
+							g, colourBox, tileSize, sizePx, baseline, devicePerLocal, pixelExact, fracX, fracY,
+						);
+						if (!coloured.ok && coloured.error == AtlasError.TooLarge && tileSize != sizePx) {
+							tileSize = sizePx;
+							colourBox = colourBoxOf(g, tileSize);
+							coloured = colourPlacedGlyph(
+								g, colourBox, tileSize, sizePx, baseline, devicePerLocal, pixelExact, fracX,
+								fracY,
+							);
+						}
+						if (!coloured.ok) {
+							refused = refused + 1;
+							refusal = coloured.error.toString();
+							retryable = retryable || transientRefusal(coloured.error);
+							continue;
+						}
+						entry.placed.push(coloured.value);
+						colourGlyphs = colourGlyphs + 1;
+						coverageInSdf = coverageInSdf || regime == TextRegime.Sdf;
+						continue;
+					}
+				}
+				if (regime == TextRegime.Sdf) {
+					const sdf = sdfPlacedGlyph(g, baseline);
+					if (sdf.ok) {
+						entry.placed.push(sdf.value);
+						if (outlineWidth > 0.0) {
+							const outlined = sdfOutlinePlacedGlyph(g, baseline, outlineWidth);
+							if (!outlined.ok) {
+								refused = refused + 1;
+								refusal = outlined.error.toString();
+								retryable = retryable || transientRefusal(outlined.error);
+							} else if (outlined.value.w > 0.0) {
+								entry.placedOutline.push(outlined.value);
+							} else {
+								glyphAtlas.release(outlined.value.tile);
+							}
+						}
+						continue;
+					}
+					if (sdf.error != AtlasError.SdfCubicOutline || devicePerLocal <= 0.0) {
+						refused = refused + 1;
+						refusal = sdf.error.toString();
+						retryable = retryable || transientRefusal(sdf.error);
+						continue;
+					}
+					coverageInSdf = true;
+				}
+				let variant: int32 = 0;
+				let whole: int32 = 0;
+				let baselineDevice: int32 = 0;
+				if (pixelExact) {
+					const penDevice: float32 = fracX + (g.x + g.offsetX) * devicePerLocal;
+					if (isSpriteFace(g.face)) {
+						whole = snapBaseline(penDevice);
+					} else {
+						const q = quantizeX(penDevice);
+						variant = q.variant;
+						whole = q.whole;
+					}
+					baselineDevice = snapBaseline(fracY + (baseline + g.offsetY) * devicePerLocal);
+				}
+				const acquired = glyphAtlas.acquire({
+					kind: PageKind.Coverage,
+					face: g.face, glyph: g.glyph, sizePx: g.size * devicePerLocal, variant: variant,
+					outline: 0,
+				});
+				if (!acquired.ok) {
 					refused = refused + 1;
-					refusal = lane.error.toString();
-					retryable = retryable || transientRefusal(lane.error);
+					refusal = acquired.error.toString();
+					retryable = retryable || transientRefusal(acquired.error);
+					continue;
+				}
+				const tileIndex: int32 = acquired.value;
+				const t: GlyphTile = glyphAtlas.tile(tileIndex);
+				entry.placed.push(placedGlyph(
+					g, tileIndex, t, baseline, devicePerLocal, pixelExact, whole, baselineDevice,
+				));
+				if (outlineWidth > 0.0 && !outlineLaneChecked) {
+					outlineLaneChecked = true;
+					const lane = outlineLaneFor(outlineWidth, devicePerLocal, pixelExact);
+					if (lane.ok) {
+						outlineLaneValue = lane.value;
+					} else {
+						refused = refused + 1;
+						refusal = lane.error.toString();
+						retryable = retryable || transientRefusal(lane.error);
+					}
+				}
+				if (outlineLaneValue > 0 && !isSpriteFace(g.face)) {
+					const outlined = outlinePlacedGlyph(
+						g, baseline, devicePerLocal, pixelExact, outlineLaneValue, variant, whole,
+						baselineDevice,
+					);
+					if (!outlined.ok) {
+						refused = refused + 1;
+						refusal = outlined.error.toString();
+						retryable = retryable || transientRefusal(outlined.error);
+					} else if (outlined.value.w > 0.0) {
+						entry.placedOutline.push(outlined.value);
+					} else {
+						glyphAtlas.release(outlined.value.tile);
+					}
 				}
 			}
-			if (outlineLaneValue > 0 && !isSpriteFace(g.face)) {
-				const outlined = outlinePlacedGlyph(
-					g, baseline, devicePerLocal, pixelExact, outlineLaneValue, variant, whole,
-					baselineDevice,
-				);
-				if (!outlined.ok) {
-					refused = refused + 1;
-					refusal = outlined.error.toString();
-					retryable = retryable || transientRefusal(outlined.error);
-				} else if (outlined.value.w > 0.0) {
-					placedOutline.push(outlined.value);
-				} else {
-					glyphAtlas.release(outlined.value.tile);
-				}
-			}
+			entry.placedLines.push({
+				wrap: wrap, top: top, x: x, first: first,
+				count: (entry.placed.length as int32) - first, colour: colourGlyphs - colourBefore,
+				emitAt: NOT_EMITTED, emitCount: 0, emitPage: NO_GLYPH_PAGE,
+			});
 		}
 	}
+	for (const old of previousLines) {
+		if (old.first == NOT_KEPT) { continue; }
+		for (let k: int32 = old.first; k < old.first + old.count; k++) {
+			glyphAtlas.release(previousPlaced[k].tile);
+		}
+	}
+	previousLines.length = 0;
 	refusedGlyphs = refusedGlyphs + refused;
 	if (refused > 0 && refused != entry.refused) {
 		refusalReports = refusalReports + 1;
@@ -1124,13 +1260,11 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 		);
 	}
 	entry.refused = refused;
-	entry.placed = placed;
-	entry.placedOutline = placedOutline;
 	entry.placedValid = refused == 0;
 	entry.placementRetryable = retryable;
 	entry.coverageInSdf = coverageInSdf;
 	entry.colourGlyphs = colourGlyphs;
 	entry.regime = regime;
-	entry.key = placementKey(world, scale, regime, outlineWidth);
+	entry.key = key;
 	return entry;
 }

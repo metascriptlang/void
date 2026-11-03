@@ -10,6 +10,7 @@ import {
 	DrawContext2D,
 	currentContext,
 	contextSerial,
+	paintStateIn,
 	PaintIndex,
 	PaintState,
 	recordPaint,
@@ -20,6 +21,9 @@ import {
 	saveRange,
 	noteRange,
 	copyPainted,
+	copyUiInstances,
+	currentSpliceSource,
+	setSpliceSource,
 	limitWrites,
 	unlimitWrites,
 	layLanes,
@@ -43,6 +47,15 @@ import {
 	CMD_SAMPLER,
 	RoundClip,
 	NO_ROUND_CLIP,
+	pushGlyphInstance,
+	uiInstanceCount,
+	writesLimited,
+	skipUiInstances,
+	refuseWrites,
+	writesRefused,
+	uiWritesSpilled,
+	beginSegments,
+	endSegments,
 } from "./displayList";
 import {
 	fillQuad,
@@ -52,6 +65,9 @@ import {
 	rewriteSprite,
 	spriteInstancingAvailable,
 	drawUiInstance,
+	useGlyphRun,
+	originXOffset,
+	originYOffset,
 	uiInstancingAvailable,
 	imageQuad,
 	imageQuadUV,
@@ -95,6 +111,10 @@ import {
 	labelTexts,
 	LabelText,
 	PlacedGlyph,
+	PlacedLine,
+	LineEmitKey,
+	NO_LINE_EMIT_KEY,
+	NOT_EMITTED,
 	TextRegime,
 	translationOnly,
 	Decoration,
@@ -112,9 +132,10 @@ import {
 	TextStyle,
 	LineBox,
 	LineOptions,
+	LineShapes,
+	LineWrap,
 	TextRun,
 	PLAIN_LINES,
-	NO_GLYPH,
 	NO_RUN,
 	TextError,
 	shapeText,
@@ -123,7 +144,6 @@ import {
 import { TextDirection } from "./textDirection";
 import { GlyphPage, NO_GLYPH_PAGE, PageKind } from "./glyphAtlas";
 import { PlacedIcon, placeIcon } from "./icon";
-import { glyphInkBox } from "./face";
 import {
 	Vec2,
 	Color,
@@ -409,16 +429,21 @@ function shapeIfChanged(s: Scene2D, i: int32): void {
 	}
 	let yMin: float32 = 0.0;
 	let yMax: float32 = shaped.layout.height;
-	for (const g of shaped.layout.glyphs) {
-		if (g.glyph == NO_GLYPH) { continue; }
-		const [left, top, right, bottom] = glyphInkBox(g.face, g.glyph, g.size);
-		if (right <= left || bottom <= top) { continue; }
-		const baseline: float32 = shaped.layout.lines[g.line].baseline + g.offsetY;
-		const penX: float32 = g.x + g.offsetX;
-		if (penX + left < xMin) { xMin = penX + left; }
-		if (penX + right > xMax) { xMax = penX + right; }
-		if (baseline + top < yMin) { yMin = baseline + top; }
-		if (baseline + bottom > yMax) { yMax = baseline + bottom; }
+	const shapes: LineShapes = shaped.lineShapes;
+	for (let li: int32 = 0; li < (shapes.rowStarts.length as int32); li++) {
+		const wrap: LineWrap = shapes.lines[li].wrap;
+		const rowBase: int32 = shapes.rowStarts[li];
+		for (let r: int32 = 0; r < (wrap.rows.length as int32); r++) {
+			const k: int32 = 4 * r;
+			if (wrap.ink[k] > wrap.ink[k + 2]) { continue; }
+			const row: LineBox = shaped.layout.lines[rowBase + r];
+			const dx: float32 = row.x - wrap.rows[r].x;
+			const dy: float32 = row.top - wrap.rows[r].top;
+			if (wrap.ink[k] + dx < xMin) { xMin = wrap.ink[k] + dx; }
+			if (wrap.ink[k + 1] + dy < yMin) { yMin = wrap.ink[k + 1] + dy; }
+			if (wrap.ink[k + 2] + dx > xMax) { xMax = wrap.ink[k + 2] + dx; }
+			if (wrap.ink[k + 3] + dy > yMax) { yMax = wrap.ink[k + 3] + dy; }
+		}
 	}
 	let rowsXMax: float32 = xMax;
 	for (let li = 0; li < (shaped.layout.lines.length as int32); li++) {
@@ -669,6 +694,8 @@ struct GlyphSpace {
 	originX: float32;
 	originY: float32;
 	scale: float32;
+	shiftX: float32;
+	shiftY: float32;
 }
 
 function emitGlyph(
@@ -695,17 +722,15 @@ function emitGlyph(
 	const affine: Transform2D = space.affine;
 	const colour: boolean = kind == PageKind.Rgba;
 	if (space.instanced && colour) {
-		drawUiInstance(view, blend, {
-			...uiInstance(InstanceMode.Image, affine, x, y, w, h, fill),
-			uvRadii: [p.u0, p.v0, p.u1, p.v1],
-			params1: [0.0, 1.0, 0.0, 0.0],
-		});
+		pushGlyphInstance(
+			InstanceMode.Image, 0.0, 1.0, affine, x, y, w, h, p.u0, p.v0, p.u1, p.v1, fill,
+			space.shiftX, space.shiftY,
+		);
 	} else if (space.instanced) {
-		drawUiInstance(view, blend, {
-			...uiInstance(InstanceMode.Glyph, affine, x, y, w, h, fill),
-			uvRadii: [p.u0, p.v0, p.u1, p.v1],
-			params: [kind == PageKind.Sdf ? SDF_GLYPH_FLAG : 0.0, 0.0, 0.0],
-		});
+		pushGlyphInstance(
+			InstanceMode.Glyph, kind == PageKind.Sdf ? SDF_GLYPH_FLAG : 0.0, 0.0,
+			affine, x, y, w, h, p.u0, p.v0, p.u1, p.v1, fill, space.shiftX, space.shiftY,
+		);
 	} else {
 		const rx: float32 = affine.a * w;
 		const ry: float32 = affine.b * w;
@@ -734,6 +759,7 @@ when (voidTextOutline) {
 				view = glyphPageView(glyphPageHandle(p.page));
 				viewPage = p.page;
 				markGlyphPageDrawn(p.page);
+				if (space.instanced) { useGlyphRun(view, blend); }
 			}
 			emitGlyph(space, blend, view, p, kind, ink);
 		}
@@ -741,6 +767,23 @@ when (voidTextOutline) {
 } else {
 	function emitOutline(space: GlyphSpace, blend: BlendMode, text: LabelText, na: float32): void {
 	}
+}
+
+function forgetOverwrittenLines(text: LabelText, from: int32): void {
+	const written: int32 = uiInstanceCount();
+	for (let li: int32 = from; li < (text.placedLines.length as int32); li++) {
+		if (text.placedLines[li].emitAt != NOT_EMITTED && text.placedLines[li].emitAt < written) {
+			text.placedLines[li].emitAt = NOT_EMITTED;
+		}
+	}
+}
+
+function sameRunColours(text: LabelText): boolean {
+	if (text.runs.length != text.emitRunColours.length) { return false; }
+	for (let k: int32 = 0; k < (text.runs.length as int32); k++) {
+		if (text.runs[k].color != text.emitRunColours[k]) { return false; }
+	}
+	return true;
 }
 
 function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: float32): void {
@@ -772,33 +815,104 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 		originX: originX,
 		originY: originY,
 		scale: scale,
+		shiftX: originXOffset(),
+		shiftY: originYOffset(),
 	};
 	if (text.regime == TextRegime.Sdf) { setSampler(Smooth.On, false); }
 	emitOutline(space, blend, text, na);
 	const passes: int32 = text.colourGlyphs > 0 ? 2 : 1;
 	const scaled: boolean = !translationOnly(world);
+	const lineEmits: boolean = instanced && passes == 1 && (s.lanes.length as int32) == 0;
+	const key: LineEmitKey = {
+		world: world, col: col, scale: scale, shiftX: space.shiftX, shiftY: space.shiftY,
+		context: currentContext().id,
+		serial: currentContext().resetSerial,
+		clip: currentContext().clip,
+	};
+	const skips: boolean = lineEmits && writesLimited() && text.emitKey == key &&
+		sameRunColours(text);
+	const source: DrawContext2D | null = currentSpliceSource();
+	const sourceKey: LineEmitKey = {
+		world: world, col: col, scale: scale, shiftX: space.shiftX, shiftY: space.shiftY,
+		context: key.context, serial: source !== null ? (source as DrawContext2D).resetSerial : -1,
+		clip: key.clip,
+	};
+	const copies: boolean = lineEmits && source !== null && text.emitKey == sourceKey &&
+		sameRunColours(text);
+	const lineCount: int32 = text.placedLines.length as int32;
+	const placedEnd: int32 = lineCount > 0
+		? text.placedLines[lineCount - 1].first + text.placedLines[lineCount - 1].count
+		: 0;
+	if (placedEnd != (text.placed.length as int32)) {
+		console.log(`void2d: a label's lines hold ${placedEnd} of its ${text.placed.length} glyphs`);
+		unreachable;
+	}
 	for (let pass: int32 = 0; pass < passes; pass++) {
 		if (pass == 1 && scaled) { setSampler(Smooth.On, false); }
 		let seenPage: GlyphPage = NO_GLYPH_PAGE;
 		let kind: PageKind = PageKind.Coverage;
 		let viewPage: GlyphPage = NO_GLYPH_PAGE;
 		let view: uint32 = 0;
-		for (const p of text.placed) {
-			if (p.w <= 0.0 || p.h <= 0.0) { continue; }
-			if (p.page != seenPage) {
-				kind = glyphPageKind(p.page);
-				seenPage = p.page;
+		for (let li: int32 = 0; li < lineCount; li++) {
+			const line: PlacedLine = text.placedLines[li];
+			const kept: boolean = line.emitAt != NOT_EMITTED &&
+				(line.emitCount == 0 || line.emitPage != NO_GLYPH_PAGE);
+			const skipped: boolean = kept && skips && line.emitAt == uiInstanceCount();
+			if (kept && skips && !skipped) {
+				forgetOverwrittenLines(text, li);
+				refuseWrites();
+				return;
 			}
-			if (passes == 2 && (kind == PageKind.Rgba) != (pass == 1)) { continue; }
-			if (p.page != viewPage) {
-				view = glyphPageView(glyphPageHandle(p.page));
-				viewPage = p.page;
-				markGlyphPageDrawn(p.page);
+			if (skipped || (kept && copies)) {
+				if (line.emitCount > 0 && line.emitPage != viewPage) {
+					kind = glyphPageKind(line.emitPage);
+					seenPage = line.emitPage;
+					view = glyphPageView(glyphPageHandle(line.emitPage));
+					viewPage = line.emitPage;
+					markGlyphPageDrawn(line.emitPage);
+					useGlyphRun(view, blend);
+				}
+				if (skipped) {
+					skipUiInstances(line.emitCount);
+				} else {
+					const at: int32 = uiInstanceCount();
+					copyUiInstances(source as DrawContext2D, line.emitAt, line.emitCount);
+					text.placedLines[li].emitAt = at;
+				}
+				continue;
 			}
-			const run: Color = styled && p.run != NO_RUN ? text.runs[p.run].color.tinted(col) : col;
-			const fill: Color = kind == PageKind.Rgba ? rgba(1.0, 1.0, 1.0, run.a) : run;
-			emitGlyph(space, blend, view, p, kind, fill);
+			const at: int32 = uiInstanceCount();
+			let linePage: GlyphPage = NO_GLYPH_PAGE;
+			let mixed: boolean = false;
+			for (let k: int32 = line.first; k < line.first + line.count; k++) {
+				const p: PlacedGlyph = text.placed[k];
+				if (p.w <= 0.0 || p.h <= 0.0) { continue; }
+				if (p.page != seenPage) {
+					kind = glyphPageKind(p.page);
+					seenPage = p.page;
+				}
+				if (passes == 2 && (kind == PageKind.Rgba) != (pass == 1)) { continue; }
+				if (p.page != viewPage) {
+					view = glyphPageView(glyphPageHandle(p.page));
+					viewPage = p.page;
+					markGlyphPageDrawn(p.page);
+					if (space.instanced) { useGlyphRun(view, blend); }
+				}
+				if (linePage == NO_GLYPH_PAGE) { linePage = p.page; }
+				if (p.page != linePage) { mixed = true; }
+				const run: Color = styled && p.run != NO_RUN ? text.runs[p.run].color.tinted(col) : col;
+				const fill: Color = kind == PageKind.Rgba ? rgba(1.0, 1.0, 1.0, run.a) : run;
+				emitGlyph(space, blend, view, p, kind, fill);
+			}
+			text.placedLines[li].emitAt = lineEmits && !uiWritesSpilled() ? at : NOT_EMITTED;
+			text.placedLines[li].emitCount = uiInstanceCount() - at;
+			text.placedLines[li].emitPage = mixed ? NO_GLYPH_PAGE : linePage;
 		}
+	}
+	text.emitKey = lineEmits ? key : NO_LINE_EMIT_KEY;
+	if (lineEmits && !sameRunColours(text)) {
+		text.emitRunColours.length = 0;
+		for (const r of text.runs) { text.emitRunColours.push(r.color); }
 	}
 	if (styled) { emitDecorations(blend, text, world, na, false); }
 	if (instanced) { emitCaret(blend, text, world, na); }
@@ -819,11 +933,14 @@ function emitIcon(s: Scene2D, i: int32, world: Transform2D, col: Color): void {
 		originX: Math.floor(world.tx * scale) as float32,
 		originY: Math.floor(world.ty * scale) as float32,
 		scale: scale,
+		shiftX: originXOffset(),
+		shiftY: originYOffset(),
 	};
 	setSampler(Smooth.On, false);
 	markGlyphPageDrawn(placed.glyph.page);
 	const view: uint32 = glyphPageView(glyphPageHandle(placed.glyph.page));
-	emitGlyph(space, s.paints[i].blend, view, placed.glyph, PageKind.Mask, col);
+	if (space.instanced) { useGlyphRun(view, s.paints[i].blend); }
+	emitGlyph(space, s.paints[i].blend, view, placed.glyph, PageKind.Coverage, col);
 	setSampler(Smooth.Inherit, false);
 }
 
@@ -1478,9 +1595,7 @@ export function spliceOrder(this s: Scene2D, old: DrawContext2D, vw: float32, vh
 }
 
 function reusable(s: Scene2D, i: int32, old: DrawContext2D): boolean {
-	if (i >= (old.paintStates.length as int32) || old.paintStates[i] != PaintState.Painted) {
-		return false;
-	}
+	if (paintStateIn(old, i) != PaintState.Painted) { return false; }
 	if (s.queued[i] == s.patchSerial || !s.changed[i].isEmpty()) { return false; }
 	return continuesLike(old, old.paintStarts[i], old.paintEnds[i]);
 }
@@ -1650,6 +1765,7 @@ function remapLaneRows(s: Scene2D, parent: int32, c0: int32, c1: int32): void {
 }
 
 function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | null): void {
+	setSpliceSource(old);
 	s.reused = 0;
 	const n: int32 = s.order.length as int32;
 	let p: int32 = 0;
@@ -1729,6 +1845,7 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 		}
 	}
 	while ((s.maskEnds.length as int32) > 0) { closeEnclosure(s); }
+	setSpliceSource(null);
 }
 
 function joins(s: Scene2D, source: DrawContext2D, q: int32, last: PaintIndex): boolean {
@@ -1739,9 +1856,7 @@ function joins(s: Scene2D, source: DrawContext2D, q: int32, last: PaintIndex): b
 	if (s.kinds[j] === DrawKind.Mask || lanesFor(s, j) || s.parents[j] == laneParent(s)) {
 		return false;
 	}
-	if (j >= (source.paintStates.length as int32) || source.paintStates[j] != PaintState.Painted) {
-		return false;
-	}
+	if (paintStateIn(source, j) != PaintState.Painted) { return false; }
 	if (s.queued[j] == s.patchSerial || !s.changed[j].isEmpty()) { return false; }
 	const end: PaintIndex = source.paintEnds[j];
 	if (end.commands != last.commands || end.effects != last.effects || end.effect != NO_EFFECT) {
@@ -1843,6 +1958,12 @@ function descend(s: Scene2D, d: int32, overlapping: boolean): void {
 	}
 }
 
+function emitsLines(s: Scene2D, i: int32): boolean {
+	if (s.kinds[i] !== DrawKind.Label) { return false; }
+	const payload: int32 = s.payloads[i];
+	return payload != NO_LABEL_TEXT && labelTexts[payload].emitKey.context >= 0;
+}
+
 export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 	s.patchSerial = s.patchSerial + 1;
 	while ((s.repaint.length as int32) > 0) { s.repaint.pop(); }
@@ -1874,7 +1995,11 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 		}
 		// Parked at ~/metascript/.inbox/compiler/2026-10-31-vec-sort-increfs-a-stack-address-on-return.md:
 		// sort on a Vec field returns it with an incref that lands on the field before it.
-		s.dirtySlots.sortBy((a: float64, b: float64): number => a - b);
+		when (js) {
+			s.dirtySlots.sort();
+		} else {
+			s.dirtySlots.sortBy((a: float64, b: float64): number => a - b);
+		}
 		for (let k: int32 = 0; k < (s.dirtySlots.length as int32); k++) {
 			descend(s, s.order[s.dirtySlots[k] as int32], true);
 		}
@@ -1886,14 +2011,16 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 		const i: int32 = s.repaint[k];
 		const start: PaintIndex = paintStartOf(i);
 		const end: PaintIndex = paintEndOf(i);
-		saveRange(start, end);
+		const segmented: boolean = emitsLines(s, i);
+		if (segmented) { beginSegments(start); } else { saveRange(start, end); }
 		limitWrites(end);
 		resumePaint(start);
 		drawOwn(s, i, s.alphas[i], vw, vh);
-		const kept: boolean = paintIndex() == end;
+		const kept: boolean = paintIndex() == end && !writesRefused();
 		unlimitWrites();
+		if (segmented) { endSegments(start, end); }
 		if (!kept) { return false; }
-		noteRange(start, end);
+		if (!segmented) { noteRange(start, end); }
 	}
 	for (let k: int32 = 0; k < (s.retile.length as int32); k++) {
 		const i: int32 = s.retile[k];
