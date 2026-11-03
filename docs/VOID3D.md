@@ -6618,6 +6618,17 @@ by the 25% rule; leaving out pairs 4 and 5, whose load reached 49% and 99%, keep
 compiler, moved: built by the msc of that run (`f2debffda`) and by `c85d84fb8`, interleaved
 from the same tree, it took 484.2, 500.8 and 498.7 ms against 477.1, 468.3 and 458.8 ms.
 
+**Third run, against Bevy (2026-11-03).** d87 (i7-8700K, Radeon RX Vega, Windows 11), each
+window in the console session through `~/metascript/.gate-host/desk/desk.sh` under one quiet
+window, three rounds of void3d, `many_cubes --benchmark` and `many_cubes --benchmark
+--no-indirect-drawing`. void3d `65729234` (msc `a0f6f1be1e3`, D3D11); Bevy `84e2d2c` built with
+`cargo build --release --example many_cubes` on `stable-x86_64-pc-windows-gnu` (cargo 1.99.1),
+which logs 1600001 meshes, 116950 visible. Medians of the per-second averages: void3d 108.6,
+111.1 and 110.5 ms; Bevy 23.8, 24.1 and 23.9 ms; Bevy without indirect drawing 23.8, 23.7 and
+23.9 ms. void3d takes 4.6 times Bevy's frame, and Bevy's two arms tie, so indirect drawing is not
+where the gap lies at this count. Bevy `2bddbdfd7` is not the comparable arm: its `many_cubes`
+has no `instance_count` and spawns 160000 cubes (4.3-5.2 ms on the same box).
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
