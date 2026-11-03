@@ -122,6 +122,7 @@ import {
 	colorRole,
 } from "./material";
 import { MeshData } from "./meshData";
+import { BILLBOARD_INSTANCE_STRIDE } from "./billboard";
 import { PipelineCache, IndexType, closePipelines } from "../gpu/pipeline";
 import { pipelineFor } from "./gpu3d";
 import { TargetLayout, RenderTarget } from "../gpu/target";
@@ -854,6 +855,7 @@ function streamStride(layout: VertexLayout): int32 {
 	if (layout == VertexLayout.Particle) { return STREAM_INSTANCE_STRIDE; }
 	if (layout == VertexLayout.ParticleVisual) { return 36; }
 	if (layout == VertexLayout.MeshInstances) { return MESH_INSTANCE_STRIDE; }
+	if (layout == VertexLayout.Billboard) { return BILLBOARD_INSTANCE_STRIDE; }
 	console.error(`void3d: ${layout.toString()} is not a particle stream layout`);
 	unreachable;
 }
@@ -901,6 +903,36 @@ export function addStreamMesh(
 		return Result.err(made.error);
 	}
 	return Result.ok(id);
+}
+
+// Makes room for at least `capacity` instances: a larger stream is remade at the next power of
+// two and keeps nothing of its old contents, which the next writeStream fills; a stream that
+// already holds `capacity` is left as it is.
+export function reserveStream(
+	context: DrawContext,
+	id: MeshId,
+	capacity: int32,
+): Result<int32, StreamError> {
+	if (context.closed) { stopOnClosedContext("reserveStream"); }
+	if (!context.hasMesh(id)) {
+		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
+	}
+	const index: int32 = id.index;
+	if (!context.meshes[index].isStream()) { return Result.err(StreamError.NotAStream); }
+	const layout = context.meshes[index].layout;
+	if (capacity <= 0 || capacity > 2147483647 / streamStride(layout)) {
+		return Result.err(StreamError.OverCapacity);
+	}
+	const held: int32 = context.meshes[index].instanceCapacity;
+	if (capacity <= held) { return Result.ok(held); }
+	let grown: int32 = held;
+	while (grown < capacity) {
+		grown = grown > 1073741823 ? capacity : grown * 2;
+	}
+	if (grown > 2147483647 / streamStride(layout)) { grown = capacity; }
+	context.meshes[index].instanceCapacity = grown;
+	const _remade: int32 = try remakeStream(context, index);
+	return Result.ok(grown);
 }
 
 // A stream whose handles are from an older context is made again first: the write that follows
