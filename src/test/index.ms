@@ -227,6 +227,7 @@ import "./animationTransitionCheck";
 import "./animationSmoothTargetCheck";
 import "./animationBlendSpaceCheck";
 import "./pickCheck";
+import "./interactiveCheck";
 import "./layersCheck";
 import "./renderOrderCheck";
 import "./passListSortCheck";
