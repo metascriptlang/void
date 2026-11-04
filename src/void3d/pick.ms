@@ -60,13 +60,7 @@ export function pickNearestOn(
 	scene: Scene3D, ray: Ray, layers: uint32,
 ): Result<PickHit, PickError> {
 	scene.requireOpen("pickNearestOn");
-	const _synced: int32 = syncWorld(scene);
-	const synced = syncSceneGeometry(scene);
-	if (!synced.ok) {
-		return Result.err(synced.error == SceneSyncError.Skin
-			? PickError.SkinGeometry : PickError.MorphGeometry);
-	}
-	const context: DrawContext = scene.context;
+	const _synced: int32 = try syncForPick(scene);
 	let best: PickHit = {
 		owner: NO_NODE_ID,
 		mesh: NO_NODE_ID,
@@ -81,34 +75,9 @@ export function pickNearestOn(
 		top = top - 1;
 		const index: int32 = scene.stack[top];
 		if (!scene.nodes[index].flags.has(NodeFlag.Visible)) { continue; }
-		const seen: boolean = layersTest(scene.nodes[index].layers, layers);
-		const owner: int32 = seen && scene.nodes[index].kind == NodeKind.Mesh
-			? scene.pickableOwner(index)
-			: NO_NODE_3D;
+		const owner: int32 = scene.ownerOnLayers(index, layers);
 		if (owner != NO_NODE_3D) {
-			const instance = scene.meshes[scene.nodes[index].payload];
-			const geometry = instance.skinGeometry;
-			const face: Face = context.materials[instance.material.index].pass.culling;
-			let hit: MeshHit = MISS;
-			if (geometry !== null) {
-				if (!geometry.deformIfStale().ok) { return Result.err(PickError.SkinGeometry); }
-				const range = instance.range;
-				const posed = range === null ? geometry.rayIntersection(ray, face)
-					: geometry.rayIntersectionElements(ray, face, range.base, range.count);
-				if (!posed.ok) { return Result.err(PickError.SkinGeometry); }
-				if (posed.value.distance >= 0) {
-					const point: Vec3 = ray.pointAt(posed.value.distance);
-					hit = {
-						distance: (point - ray.origin).length(),
-						point: point,
-						uv: posed.value.uv,
-					};
-				}
-			} else {
-				hit = context.meshData[instance.mesh.index].meshHit(
-					face, scene.nodes[index].world, ray, instance.range,
-				);
-			}
+			const hit: MeshHit = try scene.nodeHit(index, ray);
 			const nearer: boolean = best.distance < 0.0 || hit.distance < best.distance;
 			if (hit.distance >= 0.0 && nearer) {
 				best = {
@@ -120,14 +89,105 @@ export function pickNearestOn(
 				};
 			}
 		}
-		const count: int32 = scene.nodes[index].children.length as int32;
-		for (let i = count - 1; i >= 0; i--) {
-			scene.stack[top] = scene.nodes[index].children[i];
-			top = top + 1;
-		}
+		top = scene.pushChildren(index, top);
 	}
 	if (best.distance < 0.0) { return Result.err(PickError.NothingHit); }
 	return Result.ok(best);
+}
+
+export function pickEachOn(
+	scene: Scene3D, ray: Ray, layers: uint32,
+): Result<Vec<PickHit>, PickError> {
+	scene.requireOpen("pickEachOn");
+	const _synced: int32 = try syncForPick(scene);
+	let hits: Vec<PickHit> = [];
+	let top: int32 = 0;
+	scene.stack[top] = scene.root;
+	top = top + 1;
+	while (top > 0) {
+		top = top - 1;
+		const index: int32 = scene.stack[top];
+		if (!scene.nodes[index].flags.has(NodeFlag.Visible)) { continue; }
+		const owner: int32 = scene.ownerOnLayers(index, layers);
+		if (owner != NO_NODE_3D) {
+			const hit: MeshHit = try scene.nodeHit(index, ray);
+			if (hit.distance >= 0.0) {
+				const found: PickHit = {
+					owner: scene.nodeIdAt(owner),
+					mesh: scene.nodeIdAt(index),
+					distance: hit.distance,
+					point: hit.point,
+					uv: hit.uv,
+				};
+				const at: int32 = indexOfOwner(hits, owner);
+				if (at < 0) {
+					hits.push(found);
+				} else if (hit.distance < hits[at].distance) {
+					hits[at] = found;
+				}
+			}
+		}
+		top = scene.pushChildren(index, top);
+	}
+	return Result.ok(move hits);
+}
+
+function indexOfOwner(hits: Readonly<Span<PickHit>>, owner: int32): int32 {
+	for (let i = 0; i < (hits.length as int32); i++) {
+		if (hits[i].owner.index == owner) { return i; }
+	}
+	return -1;
+}
+
+function syncForPick(scene: Scene3D): Result<int32, PickError> {
+	const synced: int32 = syncWorld(scene);
+	const geometry = syncSceneGeometry(scene);
+	if (!geometry.ok) {
+		return Result.err(geometry.error == SceneSyncError.Skin
+			? PickError.SkinGeometry : PickError.MorphGeometry);
+	}
+	return Result.ok(synced);
+}
+
+function ownerOnLayers(this scene: Scene3D, index: int32, layers: uint32): int32 {
+	const seen: boolean = layersTest(scene.nodes[index].layers, layers);
+	return seen && scene.nodes[index].kind == NodeKind.Mesh
+		? scene.pickableOwner(index)
+		: NO_NODE_3D;
+}
+
+function pushChildren(this scene: Scene3D, index: int32, top: int32): int32 {
+	let at: int32 = top;
+	const count: int32 = scene.nodes[index].children.length as int32;
+	for (let i = count - 1; i >= 0; i--) {
+		scene.stack[at] = scene.nodes[index].children[i];
+		at = at + 1;
+	}
+	return at;
+}
+
+function nodeHit(this scene: Scene3D, index: int32, ray: Ray): Result<MeshHit, PickError> {
+	const context: DrawContext = scene.context;
+	const instance = scene.meshes[scene.nodes[index].payload];
+	const geometry = instance.skinGeometry;
+	const face: Face = context.materials[instance.material.index].pass.culling;
+	if (geometry === null) {
+		return Result.ok(context.meshData[instance.mesh.index].meshHit(
+			face, scene.nodes[index].world, ray, instance.range,
+		));
+	}
+	if (!geometry.deformIfStale().ok) { return Result.err(PickError.SkinGeometry); }
+	const range = instance.range;
+	const posed = range === null ? geometry.rayIntersection(ray, face)
+		: geometry.rayIntersectionElements(ray, face, range.base, range.count);
+	if (!posed.ok) { return Result.err(PickError.SkinGeometry); }
+	if (posed.value.distance < 0) { return Result.ok(MISS); }
+	const point: Vec3 = ray.pointAt(posed.value.distance);
+	return Result.ok({
+		distance: (point - ray.origin).length(),
+		point: point,
+		uv: posed.value.uv,
+	});
 }
 
 function stopOnRange(range: Readonly<DrawRange>): void {
