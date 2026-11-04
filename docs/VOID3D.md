@@ -6673,7 +6673,21 @@ rounds, void3d tree `5b02584371d0d053758d1478e5befddfdbbf1c2e` (msc `10a28a971`,
 53.1, 53.0 and 52.7 ms; Bevy 23.9, 24.3 and 23.6 ms; Bevy without indirect drawing 24.1, 24.7 and
 23.9 ms. void3d went from 4.6 to 2.2 times Bevy's frame. Open: void3d's per-second average climbs
 in every round from about 47 ms after the warm-up to about 56-57 ms at 20 s (round 1: 47.3, 48.1,
-... 56.5, 57.3), while Bevy's stays flat; which step grows is not measured yet.
+... 56.5, 57.3), while Bevy's stays flat.
+
+**The climb is the camera's turn, not growth.** Per-second sub-steps (`cubes.window` lines of
+`BENCH_CUBES_PHASES=1`) on rtx, dummy backend, msc `1caa3622619`: the visible count stays
+117091-117225 and bins (2), pairs (2) and the row buffer stay put, while the visible items'
+index runs go from 26764 (36065 in a second run) to one run per item by about frame 330. The
+camera starts looking down the Fibonacci spiral's pole, where visible items sit in contiguous
+indices; turned, each visible item is alone among 1.6M, so every per-visible read (the box test,
+`sortByBins`' bin, the staged world row) misses cache: collectVisible 13.9 → 23.0 ms, sort 1.6 →
+3.4, stageCut 0.4 → 1.2, stageRows 2.1 → 3.7 over the first 10 s. `BENCH_CUBES_TURN=400`
+starts the camera already turned and is slow from its first second (collectVisible 21.1-22.5,
+stageRows 9.1-10.1 ms against 13.9 and 2.1 unturned). The box test now reads the row's kept
+world (`keptWorld`) and its order instead of the 184 B item: collectVisible unturned 14.0, 14.2,
+14.3 → 10.0, 10.2, 10.4 ms; turned 27.4, 28.2, 25.8 → 25.6, 23.0, 25.5 ms, within the host's
+noise. What remains turned is one cache miss per sphere survivor and per staged row.
 
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
