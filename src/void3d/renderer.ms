@@ -639,12 +639,21 @@ export function pickMeshLods(
 	renderer: Renderer,
 	items: Span<DrawItem>,
 	camera: Readonly<Span<float32>>,
+	culls: ItemCulls | null = null,
 ): Result<void, RendererError> {
 	if (renderer.closed) { stopOnClosed("pickMeshLods"); }
 	if ((camera.length as int32) != renderer.cameraBlock.length) {
 		return Result.err(RendererError.CameraBlockLength);
 	}
 	const eye: Vec3 = vec3(camera[CAMERA_EYE], camera[CAMERA_EYE + 1], camera[CAMERA_EYE + 2]);
+	if (culls !== null) {
+		for (const i of culls.lods) {
+			if (i >= (items.length as int32) || items[i].lod === null) { continue; }
+			const done: Result<void, RendererError> = pickMeshLod(renderer, items, i, eye, camera);
+			if (!done.ok) { return done; }
+		}
+		return Result.ok(null);
+	}
 	for (let i = 0; i < (items.length as int32); i++) {
 		if (items[i].lod === null) { continue; }
 		const done: Result<void, RendererError> = pickMeshLod(renderer, items, i, eye, camera);

@@ -442,7 +442,7 @@ export function prepareFrame(
 		return Result.err(ForwardError.ClusterViewSize);
 	}
 	const pickStart: float64 = stepClock();
-	const picked: Result<void, RendererError> = pickMeshLods(renderer.core, items, camera);
+	const picked: Result<void, RendererError> = pickMeshLods(renderer.core, items, camera, culls);
 	const _picked: float64 = endStep(STEP_PICK_LODS, pickStart);
 	if (!picked.ok) { return Result.err(fromCore(picked.error)); }
 	const began: Result<boolean, RendererError> =
