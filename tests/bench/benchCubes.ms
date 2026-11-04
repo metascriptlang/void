@@ -6,7 +6,8 @@
 // BENCH_CUBES_SAMPLES the MSAA count (Bevy's 4 by default; the macOS window driver takes only 1,
 // so a Mac run is not the Bevy-comparable arm). BENCH_CUBES_PHASES=1 also prints, at exit, the
 // median CPU time of refresh, collectLights and renderFrame's steps (prepareFrame, drawToScreen and
-// commit, run one by one as renderFrame runs them) and the door's counts of the last frame.
+// commit, run one by one as renderFrame runs them), prepareFrame's sub-steps (src/void3d/frameSteps.ms,
+// with `other` for the rest of prepareFrame) and the door's counts of the last frame.
 
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick } from "./frameTimeLog";
@@ -43,6 +44,9 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame, prepareFrame, drawToScreen,
 } from "../../src/void3d/forwardRenderer";
 import { endPass, commit } from "../../src/gpu/door";
+import {
+	STEP_COUNT, timeFrameSteps, clearFrameSteps, stepSpent,
+} from "../../src/void3d/frameSteps";
 import { beginScreenPass } from "../../src/gpu/target";
 
 @include("../../src/host/bridge.h");
@@ -90,6 +94,12 @@ let lightsMs: Vec<float64> = [];
 let prepareMs: Vec<float64> = [];
 let drawMs: Vec<float64> = [];
 let commitMs: Vec<float64> = [];
+let stepMs: Vec<Vec<float64>> = [];
+let otherMs: Vec<float64> = [];
+const STEP_NAMES: Vec<string> = [
+	"pickMeshLods", "checkItems", "frameBlocks", "collectVisible", "sortByMaterial",
+	"sortOthers", "stageCut", "stageRows", "appendRows", "drawLoop",
+];
 
 function median(ref samples: Vec<float64>): float64 {
 	samples.sortBy((a: float64, b: float64): number => a - b);
@@ -102,6 +112,10 @@ function printPhases(): void {
 	console.log(`cubes.phase prepareFrame ${median(prepareMs)} ms`);
 	console.log(`cubes.phase drawToScreen ${median(drawMs)} ms`);
 	console.log(`cubes.phase commit ${median(commitMs)} ms`);
+	for (let step = 0; step < STEP_COUNT; step++) {
+		console.log(`cubes.step ${STEP_NAMES[step]} ${median(stepMs[step])} ms`);
+	}
+	console.log(`cubes.step other ${median(otherMs)} ms`);
 	console.log(
 		`cubes.door draws ${doorFrameStat(DOOR_STAT_DRAWS)} pipelineChanges ` +
 		`${doorFrameStat(DOOR_STAT_PIPELINE_CHANGES)} bufferBytes ${doorFrameStat(DOOR_STAT_BUFFER_BYTES)} ` +
@@ -288,6 +302,10 @@ function init(): void {
 		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(0.0, -1.0, -1.0).normalized()),
 	}, sun);
 	console.log(`cubes.instances ${count}`);
+	if (PHASES) {
+		timeFrameSteps(true);
+		for (let step = 0; step < STEP_COUNT; step++) { stepMs.push([]); }
+	}
 	frameLog = startFrameTimeLog(positiveEnv("BENCH_CUBES_SECONDS", 30));
 }
 
@@ -341,6 +359,7 @@ function frame(): void {
 }
 
 function phasedFrame(t0: float64, t1: float64, t2: float64): void {
+	clearFrameSteps();
 	const t3: float64 = performance.now();
 	const prepared: Result<int32, ForwardError> =
 		prepareFrame(forward, items, cameraValues, lights, fbWidth(), fbHeight());
@@ -360,6 +379,12 @@ function phasedFrame(t0: float64, t1: float64, t2: float64): void {
 	prepareMs.push(t4 - t3);
 	drawMs.push(t5 - t4);
 	commitMs.push(t6 - t5);
+	let stepped: float64 = 0.0;
+	for (let step = 0; step < STEP_COUNT; step++) {
+		stepMs[step].push(stepSpent(step));
+		stepped = stepped + stepSpent(step);
+	}
+	otherMs.push(t4 - t3 - stepped);
 }
 
 setPresentMode(PresentMode.AutoNoVsync);
