@@ -10,7 +10,8 @@
 // allocates nothing.
 
 import {
-	DrawContext, DrawItem, SceneTexture, drawBatchWith, drawItemWith, stageListRows, endListRows,
+	DrawContext, DrawItem, SceneTexture, programOf, drawBatchWith, drawItemWith, stageListRows,
+	endListRows,
 } from "./draw";
 import { TargetLayout } from "../gpu/target";
 import { Material, Phase, UniformBlock, ShadowCasting } from "./material";
@@ -184,7 +185,7 @@ export function collectCasters(
 	let count: int32 = 0;
 	for (let i = 0; i < (items.length as int32); i++) {
 		const material: int32 = items[i].material.index;
-		if (materials[material].castShadows != ShadowCasting.Off) {
+		if (materials[material].castShadows != ShadowCasting.Off && !items[i].notShadowCaster) {
 			list.indices[count] = i;
 			list.layers[count] = materials[material].layer;
 			list.orders[count] = items[i].order;
@@ -384,7 +385,7 @@ export function sortByMaterial(
 		const state: RenderState = { ...materials[items[index].material.index].pass };
 		const image: TextureId = materials[items[index].material.index].texture;
 		const pipeline: uint64 =
-			(((drawn[items[index].material.index].bits() as uint32) as uint64) << 32) |
+			(((items[index].programOf(drawn).bits() as uint32) as uint64) << 32) |
 			(state.bits() as uint64);
 		const texture: uint64 = image.isTexture() ? ((image.index as uint32) as uint64) + 1 : 0;
 		list.highs[i] = layerOrderKey(list.layers[i], list.orders[i]);
@@ -396,7 +397,7 @@ export function sortByMaterial(
 }
 
 // Output.draw: the collected items, in the list's order, into the current pass, each with its
-// material's program in `drawn`, which is indexed like the context's materials, and its pass.
+// program (programOf over `drawn`, which is indexed like the context's materials) and its pass.
 // Neighbours that differ only in their world matrices draw as one batch, whose instances keep the
 // list's order.
 export function drawPassList(
@@ -413,7 +414,7 @@ export function drawPassList(
 	let i: int32 = 0;
 	while (i < count) {
 		const index: int32 = order[i];
-		const program: ProgramKey = drawn[items[index].material.index];
+		const program: ProgramKey = items[index].programOf(drawn);
 		const material: Material = context.materials[items[index].material.index];
 		let end: int32 = i + 1;
 		while (end < count && items[index].sameBatch(items[order[end]])) {

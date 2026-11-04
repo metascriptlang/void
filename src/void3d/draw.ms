@@ -226,6 +226,16 @@ export struct DrawItem {
 	lodCulled: boolean;
 	lodSource: int32 | null;
 	lodRatio: float64;
+	notShadowCaster: boolean;
+	notShadowReceiver: boolean;
+}
+
+export function programOf(
+	this item: Readonly<DrawItem>,
+	drawn: Readonly<Span<ProgramKey>>,
+): ProgramKey {
+	const key: ProgramKey = drawn[item.material.index];
+	return item.notShadowReceiver && key.shadowed ? { ...key, shadowed: false } : key;
 }
 
 // The instance rows a mesh item draws its mesh once each for, in place of the one row its world
@@ -2152,7 +2162,7 @@ export function sameBatch(this first: Readonly<DrawItem>, item: Readonly<DrawIte
 	return item.mesh.index == first.mesh.index && item.mesh.generation == first.mesh.generation &&
 		item.material.index == first.material.index &&
 		item.material.generation == first.material.generation && sameRange &&
-		alone(first) && alone(item);
+		item.notShadowReceiver == first.notShadowReceiver && alone(first) && alone(item);
 }
 
 function alone(item: Readonly<DrawItem>): boolean {

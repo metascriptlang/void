@@ -256,7 +256,9 @@ export function castsAll(
 	let count: int32 = 0;
 	for (let i = 0; i < (items.length as int32); i++) {
 		const at: int32 = items[i].material.index;
-		if (context.materials[at].castShadows == ShadowCasting.Off) { continue; }
+		if (context.materials[at].castShadows == ShadowCasting.Off || items[i].notShadowCaster) {
+			continue;
+		}
 		if (!shadow.castChecked[at]) {
 			const key: Result<ProgramKey, ProgramError> = castIn(context.materials[at].program);
 			if (!key.ok) { return Result.err(key.error); }
