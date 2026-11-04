@@ -7080,8 +7080,9 @@ walked the items once per phase (`collect`, then `filterFrustum`).
   casters filter with `filterFrustumInto`.
 - `scene.ms` `refreshItemsSynced` rewrites only the slots in `Scene3D.dirtySlots`, plus every LOD
   item (`lodSlots`), whose level is picked per frame. `syncWorld` queues a mesh's slot when it
-  recomputes its world matrix, and so do `setRenderOrder`, `setMeshOf` and `setMaterialOf`, the
-  setters of the fields an item copies (`markItemDirty`). This is Bevy's change-detected
+  recomputes its world matrix, and so do `setRenderOrder`, `setMeshOf`, `setMaterialOf`,
+  `setCastShadows` and `setReceiveShadows`, the setters of the fields an item copies
+  (`markItemDirty`). This is Bevy's change-detected
   extraction (`84e2d2c` `bevy_pbr/src/render/mesh.rs:1952-1975`,
   `extract_meshes_for_gpu_building`: only entities with a `Changed<GlobalTransform>`,
   `Changed<Mesh3d>`, ... are re-extracted). A new field an item copies needs its setter to call
@@ -7109,6 +7110,33 @@ Tree `a8abc2aa` (from the moved rows) against `bff1d6a4`, `--danger`, A B A B, b
 CPU: ten moved cubes flat under the root, 1.6M cubes, 7.8 and 11.7 ms before, 0.0003 ms after;
 10k cubes, 0.0067 and 0.0099 ms before, 0.0003 and 0.0004 ms after. Unchanged phases varied by
 about 30% between pairs.
+
+### Per-node shadow cast and receive (2026-11-04)
+
+A mesh node can stay out of the shadow pass, or out of the shadow lookup, while its material stays
+shared with nodes that keep both: `scene.ms` `setCastShadows(scene, node, false)` and
+`setReceiveShadows(scene, node, false)`. Heaps has these only on the material
+(`h3d/mat/Material.hx:27-28,83-105`), and a material owns its uniform range, so a second
+material on the same block is refused (`uniformPool.ms` `ownRange`); `true` hands the choice
+back to the material, so a node never makes a non-casting material cast.
+
+- The mechanism is Bevy's `NotShadowCaster` and `NotShadowReceiver` (`84e2d2c`
+  `bevy_pbr/src/render/mesh.rs:1179`, `:770-777`): the item carries `notShadowCaster` and
+  `notShadowReceiver`, copied by the walk and by `rewriteItem` (both setters call
+  `markItemDirty`).
+- Casting: `passList.ms` `collectCasters` and `dirShadowMap.ms` `castsAll` skip a
+  `notShadowCaster` item, as Bevy's `queue_shadows` skips an instance without `SHADOW_CASTER`
+  (`bevy_pbr/src/render/light.rs:2744`, after the material's `shadows_enabled`, `:2552`). One
+  filter serves the sun, spot and cube maps, and the sun's caster bounds shrink with it.
+- Receiving: Bevy branches on `MESH_FLAGS_SHADOW_RECEIVER_BIT` in the PBR fragment
+  (`pbr_functions.wesl:478,532,601`). A void3d instance row has no free lane (twelve affine
+  floats and a colour, `MESH_INSTANCE_STRIDE`) and a caller's `MeshInstances` stream fixes its
+  layout, so the item draws its material's key without `shadowed` instead (`draw.ms`
+  `programOf`), the program a frame with no shadow map already uses. Every program keeps the
+  same result; the cost is a pipeline group and a batch boundary (`sameBatch`) between
+  receivers and non-receivers of one material. `shadowFlagsCheck.ms` pins that every declared
+  shadowed key has its unshadowed twin, which a frame with no shadow map needs already.
+- Checked on the CPU only (`src/test/shadowFlagsCheck.ms`); a GPU readback golden is pending.
 
 ### Trail: CPU history and ribbon checkpoint
 
