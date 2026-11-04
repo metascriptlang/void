@@ -369,6 +369,7 @@ export struct SkinParams {
 export struct VertexBindings {
 	@binding(0) vertexParams: VertexParams;
 	@binding(7) skinParams: SkinParams;
+	@binding(3) outlineParams: OutlineParams;
 }
 
 export struct LitBindings {
@@ -1011,6 +1012,57 @@ export function lineVs(input: TexturedAttributes, b: LineVertexBindings): LineVa
 
 export function lineFs(input: LineFragmentInput, b: LineBindings): Vec4f {
 	return vec4f(toneMapped(input.baseColor.rgb, b.frameParams.frame), input.baseColor.a);
+}
+
+export struct OutlineParams {
+	outlineShape: Vec4f;
+	outlineColor: Vec4f;
+}
+
+export struct OutlineBindings {
+	@binding(6) frameParams: FrameParams;
+}
+
+export struct OutlineVaryings {
+	flatColor: Vec4f;
+	@builtin(position) clip: Vec4f;
+}
+
+export struct OutlineFragmentInput {
+	flatColor: Vec4f;
+}
+
+export function outlinePosition(world: Vec3f, normal: Vec3f, size: float32): Vec4f {
+	return vec4f(world + normalize(normal) * size, 1.0);
+}
+
+export function outlineDepth(clip: Vec4f, distance: float32): Vec4f {
+	return vec4f(clip.x, clip.y, clip.z - distance * clip.w, clip.w);
+}
+
+export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey): OutlineVaryings {
+	const shape = b.outlineParams.outlineShape;
+	if (key.skinned) {
+		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		const world = matrix * vec4f(input.position, 1.0);
+		const pushed = outlinePosition(world.xyz, skinNormal(matrix, input.normal), shape.x);
+		return {
+			flatColor: b.outlineParams.outlineColor,
+			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y),
+		};
+	} else {
+		const matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+		const world = matrix * vec4f(input.position, 1.0);
+		const pushed = outlinePosition(world.xyz, skinNormal(matrix, input.normal), shape.x);
+		return {
+			flatColor: b.outlineParams.outlineColor,
+			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y),
+		};
+	}
+}
+
+export function outlineFs(input: OutlineFragmentInput, b: OutlineBindings): Vec4f {
+	return vec4f(toneMapped(input.flatColor.rgb, b.frameParams.frame), input.flatColor.a);
 }
 
 // h3d.shader.ColorSpaces' exact pair (ColorSpaces.hx:56-76); bevy_color's gamma_function carries

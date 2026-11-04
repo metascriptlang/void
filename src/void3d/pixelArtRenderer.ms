@@ -797,6 +797,7 @@ function rampsHaveLevels(
 			Program.Billboard | Program.ParticleVisual =>
 				billboardLevels(context, material.uniforms),
 			Program.Particle | Program.UnlitTextured | Program.Decal | Program.Line => true,
+			Program.Outline => true,
 			Program.Copy | Program.Post | Program.Blit => true,
 			Program.BloomDownsampleFirst | Program.BloomDownsample |
 				Program.BloomUpsample => true,

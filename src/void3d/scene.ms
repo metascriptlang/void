@@ -801,6 +801,29 @@ export function addSkinMeshNode(
 	return Result.ok(node);
 }
 
+export function addOutlineNode(
+	scene: Scene3D, id: NodeId3D, material: MaterialId,
+): Result<NodeId3D, SceneError> {
+	scene.requireOpen("addOutlineNode");
+	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "addOutlineNode");
+	const shown: MeshInstance = scene.meshes[scene.nodes[node].payload];
+	if (shown.lod !== null) { return Result.err(SceneError.MeshLod); }
+	if (shown.morph !== null || shown.instances !== null) {
+		console.log(`void3d: addOutlineNode on node ${node}, which draws morphed or ` +
+			"instanced geometry its outline would not follow");
+		unreachable;
+	}
+	const geometry = shown.skinGeometry;
+	if (geometry !== null) {
+		return addSkinMeshNode(scene, id, Transform3D.identity(), shown.mesh, material, geometry,
+			shown.skinPalette, shown.range);
+	}
+	const child: NodeId3D =
+		try addMeshNode(scene, id, Transform3D.identity(), shown.mesh, material);
+	scene.meshes[scene.nodes[child.index].payload].range = shown.range;
+	return Result.ok(child);
+}
+
 // Weights start published, so a node never draws the base by accident.
 export function bindSceneMorph(
 	data: Readonly<MorphData>, weights: Readonly<Span<float32>>,

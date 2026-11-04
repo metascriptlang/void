@@ -78,6 +78,7 @@ export enum Program {
 	Fxaa,
 	// Heaps' ColorMatrix pass over a texture the target's size (colorMatrixPass.ms).
 	ColorMatrix,
+	Outline,
 }
 
 export enum Preset {
@@ -192,7 +193,9 @@ export function withEmissive(this key: ProgramKey): ProgramKey {
 
 export function withSkin(this key: ProgramKey): ProgramKey {
 	if (key.program != Program.Lit && key.program != Program.LitTextured &&
-		key.program != Program.UnlitTextured) { return key.stopOnFeature("skinning"); }
+		key.program != Program.UnlitTextured && key.program != Program.Outline) {
+		return key.stopOnFeature("skinning");
+	}
 	return { ...key, skinned: true };
 }
 
@@ -372,6 +375,7 @@ export function isScreenProgram(program: Program): boolean {
 	return match (program) {
 		Program.Lit | Program.Particle | Program.Billboard | Program.ParticleVisual => false,
 		Program.LitTextured | Program.UnlitTextured | Program.Decal | Program.Line => false,
+		Program.Outline => false,
 		Program.Copy | Program.Post | Program.Blit => true,
 		Program.BloomDownsampleFirst | Program.BloomDownsample | Program.BloomUpsample => true,
 		Program.OutlineMask | Program.OutlineMix | Program.OutlineWidth => true,
@@ -709,6 +713,13 @@ export const FRAME_ENV_POWER: int32 = 8;
 export const FRAME_ENV_LEVELS: int32 = 9;
 export const FRAME_ENV_COS: int32 = 10;
 export const FRAME_ENV_SIN: int32 = 11;
+
+// Read by the outline's vertex stage: size in world units along the normal, distance as a
+// fraction of clip w toward the camera, colour gamma-encoded rgba.
+export const OUTLINE_UNIFORM_LENGTH: int32 = 8;
+export const OUTLINE_SIZE: int32 = 0;
+export const OUTLINE_DISTANCE: int32 = 1;
+export const OUTLINE_COLOR: int32 = 4;
 
 // A pbr key's block (pbrMaterialParams in shader3d.ms): the lit block, then one vec4 holding
 // metalness, roughness and occlusion, all in 0..1, at PBR_VALUES = MATERIAL_UNIFORM_LENGTH for

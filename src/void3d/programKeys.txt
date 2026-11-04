@@ -400,3 +400,6 @@ pixelArtLitShadowedColorTransform LIT PIXEL_ART SHADOWED:COLOR_TRANSFORM litVs l
 pixelArtLitTexturedColorTransform LIT_TEXTURED PIXEL_ART COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
 pixelArtLitTexturedShadowedColorTransform LIT_TEXTURED PIXEL_ART SHADOWED:COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
 pixelArtUnlitTexturedColorTransform UNLIT_TEXTURED PIXEL_ART COLOR_TRANSFORM unlitTexturedVs unlitTexturedFs LIT_TEXTURED
+# A mesh pushed out along its normals in a flat colour (shader3d.ms outlineVs), plain and skinned.
+outline OUTLINE CORE - outlineVs outlineFs LIT
+skinOutline OUTLINE CORE SKINNED outlineVs outlineFs SKIN_LIT

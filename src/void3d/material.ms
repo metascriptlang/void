@@ -186,6 +186,7 @@ function cutoutOf(program: Program): ProgramKey {
 		Program.Line => stopOnNoCutout(program),
 		Program.Fxaa => stopOnNoCutout(program),
 		Program.ColorMatrix => stopOnNoCutout(program),
+		Program.Outline => stopOnNoCutout(program),
 	};
 }
 

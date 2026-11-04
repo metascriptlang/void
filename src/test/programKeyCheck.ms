@@ -214,7 +214,7 @@ const EVERY_PROGRAM: Vec<Program> = [
 	Program.LitTextured, Program.UnlitTextured, Program.BloomDownsampleFirst,
 	Program.BloomDownsample, Program.BloomUpsample, Program.OutlineMask, Program.OutlineMix,
 	Program.OutlineWidth, Program.ParticleVisual, Program.Decal, Program.Sao, Program.Blur,
-	Program.Line, Program.Fxaa, Program.ColorMatrix,
+	Program.Line, Program.Fxaa, Program.ColorMatrix, Program.Outline,
 ];
 
 const SCENE_PROGRAMS: Vec<Program> = [
@@ -225,7 +225,8 @@ const SCENE_PROGRAMS: Vec<Program> = [
 function layoutFor(key: ProgramKey): VertexLayout {
 	if (key.skinned) {
 		if (key.normalMap) { return VertexLayout.SkinLitTexturedTangent; }
-		return key.program == Program.Lit ? VertexLayout.SkinLit : VertexLayout.SkinLitTextured;
+		const lit: boolean = key.program == Program.Lit || key.program == Program.Outline;
+		return lit ? VertexLayout.SkinLit : VertexLayout.SkinLitTextured;
 	}
 	if (key.normalMap) { return VertexLayout.LitTexturedTangent; }
 	return match (key.program) {
@@ -250,6 +251,7 @@ function layoutFor(key: ProgramKey): VertexLayout {
 		Program.Line => VertexLayout.LitTextured,
 		Program.Fxaa => VertexLayout.Fullscreen,
 		Program.ColorMatrix => VertexLayout.Fullscreen,
+		Program.Outline => VertexLayout.Lit,
 	};
 }
 
@@ -291,7 +293,7 @@ test "every key packs to bits of its own, and each declared one reads its progra
 			assert vertexLayoutOf(key) == layoutFor(key);
 		}
 	}
-	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1;
+	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2;
 }
 
 test "every declared key finds its own row in the sorted table, and an undeclared key none" {
