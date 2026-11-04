@@ -1,5 +1,8 @@
 import { translation } from "../math/math3d";
-import { DrawItem, DrawRange, MeshId, MaterialId } from "../void3d/draw";
+import {
+	DrawContext, DrawItem, DrawRange, MeshId, MaterialId, MESH_INSTANCE_STRIDE, cutListRows,
+	endListRows,
+} from "../void3d/draw";
 import { Material, Phase, ShadowCasting } from "../void3d/material";
 import { TextureId } from "../void3d/texture";
 import { Program, ProgramKey } from "../void3d/gpu3d";
@@ -9,7 +12,7 @@ import { Frustum3D } from "../void3d/frustum";
 import { MeshData } from "../void3d/meshData";
 import {
 	PassList, collectCasters, filterFrustum, filterFrustumInto, sortBackToFront, sortByLayer,
-	sortByMaterial, sortCasters, sortByBins,
+	sortByMaterial, sortCasters, sortByBins, cutBinnedRows,
 } from "../void3d/passList";
 import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { Stencil } from "../gpu/state";
@@ -314,7 +317,8 @@ function randomItem(ref seed: int64): DrawItem {
 	seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
 	const pick: int64 = seed >> 4;
 	const ranges: Vec<DrawRange | null> = [null, null, { base: 0, count: 0 }, { base: 0, count: 3 }];
-	const item: DrawItem = itemOf((pick % 10) as int32, ((pick >> 4) % 3) as int32, 0.0);
+	const item: DrawItem =
+		itemOf((pick % 10) as int32, ((pick >> 4) % 3) as int32, ((pick >> 16) % 50) as float32);
 	return {
 		...item,
 		mesh: { store: 1, index: ((pick >> 6) % 2) as int32, generation: 1 + ((pick >> 8) % 2) as int32 },
@@ -377,6 +381,49 @@ test "the bins order a visible list as sortByMaterial does, across rewritten row
 		sortByMaterial(oracle, items, drawn, table);
 		sortByBins(binned, bins, culls, drawn, table);
 		assert sameLists(binned, oracle);
+		for (let k = 0; k < 300; k++) {
+			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+			const at: int32 = ((seed >> 8) % 3000) as int32;
+			items[at] = randomItem(seed);
+			culls.writeItemCull(at, items[at], meshes);
+		}
+	}
+}
+
+test "rows cut from the bins equal the item walk's cut and rows" {
+	const context: DrawContext = DrawContext.withUniformCapacity(0);
+	const table: Vec<Material> = binnedMaterials();
+	const drawn: Vec<ProgramKey> = programsOf(table);
+	const meshes: Vec<MeshData> = [];
+	let items: Vec<DrawItem> = [];
+	let culls: ItemCulls = ItemCulls.create();
+	let seed: int64 = 515;
+	for (let i = 0; i < 3000; i++) {
+		items.push(randomItem(seed));
+		culls.writeItemCull(i, items[i], meshes);
+	}
+	for (let frame = 0; frame < 4; frame++) {
+		let list: PassList = PassList.forPhase(Phase.Opaque);
+		collect(list, items, table);
+		thinned(list, seed);
+		sortByMaterial(list, items, drawn, table);
+		const floats: int32 = list.count * MESH_INSTANCE_STRIDE;
+		cutListRows(context, items, list.indices[0..list.count]);
+		let counts: Vec<int32> = [];
+		for (const n of context.listCounts) { counts.push(n); }
+		let expected: Vec<float32> = [];
+		for (let i = 0; i < floats; i++) { expected.push(context.rows[i]); }
+		endListRows(context);
+		cutBinnedRows(context, list.indices[0..list.count], culls);
+		let got: Vec<int32> = [];
+		for (const n of context.listCounts) { got.push(n); }
+		assert counts.length > 100 && same(got, counts);
+		let differing: int32 = 0;
+		for (let i = 0; i < floats; i++) {
+			if (context.rows[i] != expected[i]) { differing = differing + 1; }
+		}
+		assert differing == 0;
+		endListRows(context);
 		for (let k = 0; k < 300; k++) {
 			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
 			const at: int32 = ((seed >> 8) % 3000) as int32;
