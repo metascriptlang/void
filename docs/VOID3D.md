@@ -7265,6 +7265,88 @@ edge and the cutout.
   to the bit, a saturation matrix and an add match `materialColorMatrixRaw`; specular pins in
   `pbrLitCheck.ms`). A GPU readback of either is pending, and the web build has not run.
 
+### Mesh outline: Heaps' Outline as a second pass (2026-11-04)
+
+An outline is the mesh drawn again, pushed out along its normals, in one flat colour, with its
+front faces culled, so only the rim around the silhouette shows. Heaps writes it as a second pass
+of the material with `h3d/shader/Outline.hx:13-23` added (`transformedPosition +=
+transformedNormal * size`, `projectedPosition.z -= distance * projectedPosition.w`,
+`output.color = color`) and its culling set to Front. Bevy core has no counterpart, so this is a
+port of Heaps.
+
+```ms
+const block = outlineBlock({ size: 0.03, distance: 0.0005, color: black });
+const material = addMaterial(context, { ...Material.outline(false), uniforms: reserved });
+// write `block` into `reserved`, then:
+const rim = addOutlineNode(scene, meshNode, material.value);
+```
+
+- `Program.Outline` over the Lit layout (`shader3d.ms` `outlineVs`, `outlineFs`; block
+  `gpu3d.ms` `OUTLINE_*`, 8 floats at slot 3, read by the vertex stage as the line program's is).
+  `Material.outline(skinned)` is the opaque pass culling Front, depth written, no shadow cast.
+  `outlineKey(true)` is the skinned row on `SkinLit`: the vertex reads the palette as `litVs`
+  does, so a skinned node's outline follows its pose.
+- `scene.ms` `addOutlineNode(scene, node, material)` is Heaps' `addPass`: a child of the mesh node
+  that draws the same mesh, range, and for a skinned node the same skin geometry and palette.
+  Heaps keeps several passes on one material; a void3d material has one pass and one block, so
+  the second pass is a second node. A level-of-detail node is refused (`SceneError.MeshLod`), and
+  a morphed or instanced node stops by name, because the child would draw other geometry.
+- `distance` moves clip depth by a fraction of clip w, as Heaps does, rather than the render
+  state's depth bias, whose units depend on the depth format and backend.
+- The fragment writes the colour through the frame's tone map, as the line program does, so an
+  HDR target receives it linear.
+- Not built: an outline over the textured layouts (`LitTextured`, tangent, second uv set), where
+  `pairProgram` refuses the pair with `VertexLayout`; the pixel-art preset and the forward normal
+  target (`drawnIn` refuses both, `ProgramNotDrawn`). Each needs its rows in `programKeys.txt`.
+- Checked on the CPU (`src/test/meshOutlineCheck.ms`, 9 tests: the instanced and skinned vertex,
+  size and distance 0 against `litVs`, the tone-mapped colour, keys and layouts, the block, the
+  material, the child node). GPU readback is pending.
+
+### Per-material cube reflection: blocked on a view slot (2026-11-04)
+
+Heaps' `h3d/shader/CubeMap.hx:10-20` multiplies the surface colour by a cube texel along the
+normal, or along the reflected view. It needs a material view slot and a sampler slot. The door
+takes view slots 0 to 14 (`doorGpu.ms` `VIEW_SLOTS = 15`) and sampler slots 0 to 7
+(`SAMPLER_SLOTS = 8`), and `gpu3d.ms` names every one of them, so slot 15 does not exist yet.
+Not built until the door grows to WebGPU's 16 sampled textures and 16 samplers per stage
+(gpu-ms owns `src/gpu`), or a key shares a slot it never reads.
+
+### Static and mixed sun shadows (2026-11-04)
+
+A sun map can cache the shadows of what never moves and draw only what does, Heaps'
+`h3d/pass/Shadows.hx:3-8` `RenderMode` on `DirShadowMap` (`:255-360`). Bevy has no counterpart,
+so this is a port of Heaps.
+
+```ms
+const ground = Material.plain(Program.Lit, state, Phase.Opaque)
+	.withShadows(ShadowCasting.On, true).withStaticShadows(true);
+sun.setShadowMode(ShadowMode.Mixed);
+// after a static caster moved, or the light turned:
+sun.invalidateStatic();
+```
+
+- `Material.withStaticShadows(true)` is Heaps' `Material.staticShadows`, which marks the shadow
+  pass `isStatic` (`h3d/mat/Material.hx:29,88,108`). `passList.ms` `collectCasters` takes a
+  `CasterSet` (`All`, `StaticOnly`, `DynamicOnly`), Heaps' `filterPasses` (`Shadows.hx:98-140`).
+- `ShadowMode.Static` draws the static casters into a cached depth target (`staticTarget`) when
+  `redrawsStatic` (never drawn, `invalidateStatic`, a new mode, a new size, or a lost context),
+  and every frame samples it. `ShadowMode.Mixed` starts each frame's map from the cached one and
+  draws the other casters over it, from the cached light view. Heaps merges two maps with
+  `MinMaxShader` into a third; here the cached depth is drawn into the frame's map by a
+  fullscreen pass that writes depth from it (`shadowCopy.ms`, compare Always), and the dynamic
+  casters depth-test against it, the same minimum with one target fewer. The door has no
+  texture-to-texture copy (`src/gpu`, gpu-ms's); once it has one that WebGL2 also serves, the
+  pass can become a copy.
+- The cached light box fits every static caster whatever the camera sees
+  (`staticShadowBounds`), as Heaps' `calcShadowBounds` does outside Dynamic.
+- Heaps computes the cached part only when asked (`computeStatic`, `needStaticUpdate`); here the
+  first frame of a cached mode draws it, and `invalidateStatic` is `needStaticUpdate`. Heaps'
+  `None` is a map not attached. Spot and cube maps, and cascades, stop by name in a cached mode.
+- Checked on the CPU (`src/test/staticShadowCheck.ms`, 5 tests: the material flag, each caster
+  set with a non-casting control, the modes' frame casters, the redraw state, the cached box
+  against the view-fitted one). The depth-writing copy is the first program here with a
+  `fragDepth` output; GPU readback of both modes is pending.
+
 ### Trail: CPU history and ribbon checkpoint
 
 Apps sample a world pose/time into standalone `Trail` state and obtain `MeshData` through

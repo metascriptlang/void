@@ -81,13 +81,16 @@ divergence by a row in `tests/PENDING3D.md`:
 | Debug lines | `debugShapes.ms`: wire box, sphere, capsule, skin joint lines, sphere/bounds collider lines, segments recorded from the reference code | `debugShapesCheck` |
 | Sun shadow range | `minDist`/`maxDist` and `autoHeightPlanes` (Heaps' `autoZPlanes`, world +Y up) on the single sun map; a cascaded sun refuses them. The per-frame wiring is type-checked only | `dirShadowRangeCheck` |
 | Textures | `textureGen.ms` (`fromColor`, checker, seeded noise, disc, default cube faces), `textureChannels.ms` (channel packing) | `textureGenCheck` |
+| Mesh outline | Heaps' `Outline` shader as a second pass: `Material.outline`, `outlineBlock`, `addOutlineNode`; Lit layout plain and skinned, textured layouts refused ([VOID3D.md](VOID3D.md#mesh-outline-heaps-outline-as-a-second-pass-2026-11-04)); GPU readback pending | `meshOutlineCheck` |
+| Static and mixed sun shadows | `ShadowMode` Static and Mixed on the sun map, `Material.withStaticShadows`, `invalidateStatic`; a fullscreen depth-writing pass starts a Mixed frame from the cached map ([VOID3D.md](VOID3D.md#static-and-mixed-sun-shadows-2026-11-04)); spot, cube and cascades stay Dynamic; GPU readback pending | `staticShadowCheck` |
+| Cube reflection | Not built: the door's 15 view slots are all named ([VOID3D.md](VOID3D.md#per-material-cube-reflection-blocked-on-a-view-slot-2026-11-04)) | none |
 
 Specular response and the material colour transform (ColorMatrix, ColorAdd) are built
 ([VOID3D.md](VOID3D.md#pbr-specular-and-the-material-colour-transform-2026-11-04)). Still open after
-this wave, by owner: per-material shader features (outline extrude, cube reflection, Heaps'
-`SpecularTexture`) wait on the shader arc; float, array and 3D
+this wave, by owner: per-material cube reflection and Heaps' `SpecularTexture` wait on a view
+slot the door does not have yet (gpu-ms); float, array and 3D
 textures, `lodBias`, depth clamp and wireframe on gpu-ms; environment, sky, mips and the production
-PBR model on the person's HOLDs; static and mixed shadow modes, non-decal after-tone-map phases,
+PBR model on the person's HOLDs; non-decal after-tone-map phases,
 `cullingCollider` is
 buildable but touch the renderer or the pose files and were left for a serial lane.
 
