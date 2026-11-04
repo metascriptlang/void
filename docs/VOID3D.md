@@ -6638,8 +6638,42 @@ about 1700), `pickMeshLods` 1001 (741 of them in a destroy routine called at `re
 `const pick = items[i].lod`, for every item although no bench item has a LOD), `sortByMaterial`
 865 (`ProgramKey.bits` 383) and `drawSceneLists` 973 (`stageListRows` 520). Skipping LOD-less
 items before that line and keying each material once per sort measured no change on d87
-(prepareFrame 106.3/107.4/107.9 ms before, 107.1/106.5/105.8 after), so the destroy call is not
-yet explained: read the C that `msc build --emit=c` writes for `pickMeshLods` before the next change.
+(prepareFrame 106.3/107.4/107.9 ms before, 107.1/106.5/105.8 after). The emitted C of
+`pickMeshLods` explains it: an item with no LOD costs a nil compare and empty destroys, so the
+sample's "destroy" share at that line was a folded symbol, not work.
+
+**Why the frame was slow: bytes, not arithmetic.** Sub-step timers (`src/void3d/frameSteps.ms`,
+`BENCH_CUBES_PHASES=1`) on rtx, dummy backend, 1.6M cubes: of `prepareFrame`'s 53.5 ms, three
+walks over every item (LOD pick 5.7, per-item checks 8.7, `collectVisible` 23.7) took 38 ms, and
+sort, staging and draw over the ~117k visible items about 15 ms. A `DrawItem` is 184 B, so the
+three walks read about 700 MB a frame. The door's buffer write (`appendRows`) is at most 4.6 ms
+there, so the GPU layer under the door was never the gap. Bevy's sphere-first test computed per
+frame from the item measured slower (`collectVisible` 24.8/23.0/23.9 → 27.7/25.6/24.8 ms) and was
+dropped; it pays only over a compact column.
+
+What followed Bevy instead (84e2d2c, read at the anchors named): the scene writes a 28 B cull row
+per item when the slot is dirty (`src/void3d/itemCull.ms` `ItemCulls`; Bevy extracts only changed
+entities, `bevy_pbr/src/render/mesh.rs:1952`), the renderer culls the row's world sphere first and
+the box only on survivors (`bevy_camera/src/visibility/mod.rs:823-841`, `primitives.rs:252,269`),
+checks each (mesh, material) pair once instead of each item, walks only the rows' LOD list, orders
+the opaque list by retained bins whose members stay in item order (so the order equals
+`sortByMaterial`'s; Bevy's bins, `bevy_render/src/render_phase/mod.rs:1063,1430`), and stages
+instance rows kept per slot, cutting batches once. With `culls` null the renderer takes the old
+per-item path, which the pins compare against (`itemCullCheck.ms`, `passListSortCheck.ms`).
+Bevy's 24 ms arm is not a CPU-building path: `use_gpu_instance_buffer_builder` defaults on
+(`bevy_pbr/src/lib.rs:148`) and `--no-indirect-drawing` selects `PreprocessingOnly`
+(`bevy_core_pipeline/src/core_3d/mod.rs:521`), so a compute pass expands an 8 B work item per
+visible entity into its mesh uniform; its cull runs on about 24 threads. void3d still does all
+of it on one thread. Ceilings: bins and pairs only grow by distinct key, and the kept instance
+rows cost 64 B per slot (about 100 MB at 1.6M items).
+
+**Fourth run, against Bevy (2026-11-04).** d87 as the third run, one desk quiet window, three
+rounds, void3d tree `5b02584371d0d053758d1478e5befddfdbbf1c2e` (msc `10a28a971`, D3D11),
+`BENCH_CUBES_SECONDS=20`. Medians of the per-second averages (`scripts/frameTime.sh`): void3d
+53.1, 53.0 and 52.7 ms; Bevy 23.9, 24.3 and 23.6 ms; Bevy without indirect drawing 24.1, 24.7 and
+23.9 ms. void3d went from 4.6 to 2.2 times Bevy's frame. Open: void3d's per-second average climbs
+in every round from about 47 ms after the warm-up to about 56-57 ms at 20 s (round 1: 47.3, 48.1,
+... 56.5, 57.3), while Bevy's stays flat; which step grows is not measured yet.
 
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
