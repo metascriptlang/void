@@ -21,6 +21,9 @@ import {
 	symKind,
 	typeKind,
 } from "std/meta";
+import { hasEffect } from "./irWalk";
+import { workgroupBytes } from "./layout";
+import { readsFrom } from "./specialize";
 import {
 	AtomicExchangeI32,
 	AtomicExchangeU32,
@@ -82,6 +85,7 @@ import {
 	Vec4f,
 	Vec4i,
 	Vec4u,
+	hook,
 } from "./std";
 
 import {
@@ -126,6 +130,7 @@ import {
 	assignOf,
 	atomicType,
 	binaryOf,
+	definedUnsignedDivisor,
 	conditionOf,
 	exchangeResultType,
 	exprOf,
@@ -134,9 +139,13 @@ import {
 	hasOffset,
 	holds,
 	intrinsicOf,
-	irErrors,
+	shapeErrors,
 	isSampling,
 	literal,
+	maskedShiftAmount,
+	saturatingToInt,
+	uniformityErrors,
+	WORKGROUP_STORAGE_LIMIT,
 	matrixType,
 	modfResultType,
 	offsetRows,
@@ -410,6 +419,17 @@ export macro glslComputeAs(entry: Node, workgroupSize: Node, form: Node): Node {
 	}
 	return { kind: NodeKind.CallExpr, line: entry.line, column: entry.column,
 		callee: bindSym("glslStage"), arguments: [entry, workgroupSize, entry, form] };
+}
+
+export macro glslSegmentIr(segment: Node): Node {
+	return { kind: NodeKind.CallExpr, line: segment.line, column: segment.column,
+		callee: bindSym("glslStage"), arguments: [segment,
+			{ kind: NodeKind.ArrayLiteral, line: segment.line, column: segment.column,
+				elements: [] },
+			{ kind: NodeKind.ArrayLiteral, line: segment.line, column: segment.column,
+				elements: [] },
+			{ kind: NodeKind.StringLiteral, line: segment.line, column: segment.column,
+				value: "segment" }] };
 }
 
 function shaderField(name: string, type: ShaderType): ShaderField {
@@ -762,10 +782,17 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		error("glsl: " + msg, n);
 	}
 
+	const formName = form.kind == NodeKind.StringLiteral ? (form as StringLiteralData).value : "";
+	if (formName != "glsl" && formName != "ir" && formName != "segment") {
+		fail(form, "internal: the stage form is \"glsl\", \"ir\" or \"segment\"");
+	}
+	const segment = formName == "segment";
+
 	const typeNodes = shaderTypeNodes(getTypeImpl(ShaderTypeRegistry)!);
 	const stdModule = typeNodes.stdModule;
 	const textureNode = getTypeImpl(Texture2d);
 	const samplerNode = getTypeImpl(Sampler);
+	const hookDecl = getImpl(bindSym("hook"))!;
 	const storageTextureNodes = [getTypeImpl(StorageTexture2d),
 		getTypeImpl(StorageTexture2dArray), getTypeImpl(StorageTexture3d),
 		getTypeImpl(StorageTexture2dU32), getTypeImpl(StorageTexture2dArrayU32),
@@ -897,7 +924,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 
 	const outputType = signature.typExprReturn;
 	const vectorOutput = vectorTypes.some((v) => outputType != null && sameType(outputType, v));
-	const outputs = vectorOutput ? null : fieldsOf(outputType);
+	const outputs = vectorOutput || segment ? null : fieldsOf(outputType);
 	const vertex = outputs != null && hasPosition(outputs);
 	const computeBuiltins = ["globalInvocationId", "localInvocationId", "localInvocationIndex",
 		"workgroupId", "numWorkgroups"];
@@ -909,10 +936,47 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	let bindingsType: Node | null = null;
 	let uniformLoadSite: Node | null = null;
 	let keyType: Node | null = null;
+	let phaseType: Node | null = null;
+	let carriedType: Node | null = null;
+	let writtenType: Node | null = null;
+	let carriedName = "";
+
+	function typeName(t: Node | null): string {
+		const fields = fieldsOf(t);
+		if (fields != null) { return fields.typExprTypeName; }
+		return t != null && t.kind == NodeKind.Identifier ? t.name : "a value that is no struct";
+	}
+
 	for (let i = 0; i < signature.typExprParams.length; i++) {
 		const name = signature.typExprParamNames[i];
 		const t = signature.typExprParams[i];
 		const fields = fieldsOf(t);
+		if (segment) {
+			const what = "segment '" + fn.fnName + "'";
+			if (i == 0) {
+				if (!isAuthorStruct(t)) {
+					fail(fn, what + ": its first parameter '" + name + "' is the phase struct " +
+						"it reads and returns, and " + typeName(t) + " is no author struct");
+				}
+				phaseType = t;
+			} else if (keyType == null && fields != null &&
+				fields.typExprFieldNames.length > 0 && everyDecorated(fields, "feature")) {
+				keyType = t;
+			} else if (i == 1) {
+				if (fields == null) {
+					fail(fn, what + ": its second parameter '" + name + "' is its bindings " +
+						"struct");
+				}
+				bindingsType = t;
+			} else if (carriedType == null && isAuthorStruct(t)) {
+				carriedType = t;
+				carriedName = name;
+			} else {
+				fail(fn, what + " takes its phase struct, its bindings struct, a key and the " +
+					"carrier struct it reads, and '" + name + "' is none of them");
+			}
+			continue;
+		}
 		if (fields == null) {
 			fail(fn, "parameter '" + name + "' is not the input, bindings or program key struct");
 		}
@@ -936,6 +1000,18 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			inputType = t;
 		}
 	}
+	if (phaseType != null && (outputType == null || !sameType(outputType, phaseType))) {
+		if (carriedType != null || !isAuthorStruct(outputType)) {
+			fail(fn, "segment '" + fn.fnName + "' returns " + typeName(outputType) + ", and a " +
+				"segment returns its phase struct " + typeName(phaseType) + " or, reading no " +
+				"carrier, the carrier struct it writes");
+		}
+		writtenType = outputType;
+	}
+	if (phaseType != null && carriedType != null && sameType(carriedType, phaseType)) {
+		fail(fn, "segment '" + fn.fnName + "' reads its phase struct " + typeName(phaseType) +
+			" as its carrier");
+	}
 
 	function isType(n: Node, t: Node | null): boolean {
 		if (t == null) { return false; }
@@ -956,6 +1032,9 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	let storageResources: int32[] = [];
 	let storageElements: Node[] = [];
 	let storageSites: Node[] = [];
+	let hookedStructs: int32[] = [];
+	let authorFunctions: int32[] = [];
+	let authorSites: Node[] = [];
 	const resourceRead = 0;
 	const ioRead = 1;
 	const callRead = 2;
@@ -1092,11 +1171,16 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			const name = bindings.typExprFieldNames[f];
 			const t = bindings.typExprFieldTypes[f];
 			const decorators = bindings.typExprFieldDecorators[f];
-			const binding = decorator(decorators, "binding");
-			if (binding == null) {
+			const numbered = decorator(decorators, "binding");
+			if (segment && numbered != null) {
+				fail(numbered, "segment binding '" + name + "' carries @binding(n): the linker " +
+					"numbers a segment's bindings");
+			}
+			if (!segment && numbered == null) {
 				fail(fieldSite(decorators), "binding '" + name + "' has no @binding(n)");
 			}
-			const slot = argumentNumber(binding);
+			const binding = numbered == null ? fieldSite(decorators) : numbered;
+			const slot = numbered == null ? -1 : argumentNumber(numbered);
 			const sampleType = decorator(decorators, "sampleType");
 			const samplerKind = decorator(decorators, "samplerType");
 			const access = decorator(decorators, "access");
@@ -1323,7 +1407,12 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		if (sameType(t, samplerNode) || sameType(t, comparisonNode)) { return samplerType(); }
 		const predeclared = predeclaredType(t);
 		if (predeclared != null) { return predeclared; }
-		if (isAuthorStruct(t)) { return structType(knownStruct(t)); }
+		if (isAuthorStruct(t)) {
+			return structType(isInterface(t) ? knownStruct(t) : structIndex(t, t));
+		}
+		if (typeKind(t) != TypeKind.Void) {
+			fail(t, "a shader has no type for a " + typeKind(t).toString());
+		}
 		return new ShaderType();
 	}
 
@@ -1685,6 +1774,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		let f = new ShaderFunction();
 		f.name = helper.fnName;
 		const index = addFunction(f);
+		authorFunctions.push(index);
+		authorSites.push(callee);
 		functionKeys.push(key);
 		functionIndices.push(index);
 
@@ -1822,15 +1913,25 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			(t.scalar == ScalarKind.I32 || t.scalar == ScalarKind.U32);
 	}
 
+	function saturated(x: ShaderExpr, to: ScalarKind, at: Node): ShaderExpr {
+		let effects: int32[] = [];
+		for (const _f of m.functions) { effects.push(0); }
+		if (hasEffect(m, effects, x)) {
+			fail(at, "a float to integer conversion reads its operand three times to saturate " +
+				"it: bind an operand with an effect to a const first");
+		}
+		return saturatingToInt(x, to);
+	}
+
 	function shiftAmount(n: Node): ShaderExpr {
 		const e = lower(n);
 		if (e.kind == ExprKind.Literal) {
 			return literal(scalarType(ScalarKind.U32), ((e.value as int64) & 31) as float64);
 		}
-		if (e.type.scalar == ScalarKind.U32) { return e; }
+		if (e.type.scalar == ScalarKind.U32) { return maskedShiftAmount(e); }
 		const type = e.type.kind == ShaderTypeKind.Vector ?
 			vectorType(ScalarKind.U32, e.type.rows) : scalarType(ScalarKind.U32);
-		return exprOf(ExprKind.Convert, type, -1, [e]);
+		return maskedShiftAmount(exprOf(ExprKind.Convert, type, -1, [e]));
 	}
 
 	function condition(n: Node): ShaderExpr {
@@ -1876,16 +1977,54 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 				(op == "/" ? "division" : "remainder") +
 				" of const-expressions by zero is a shader-creation error in WGSL");
 		}
-		return binaryOf(binaryOps[binaryTexts.indexOf(op)], type, left, right);
+		const guarded = (op == "/" || op == "%") && type.scalar == ScalarKind.U32 &&
+			!(constantExpr(right) && !zeroComponent(right)) ? definedUnsignedDivisor(right) : right;
+		return binaryOf(binaryOps[binaryTexts.indexOf(op)], type, left, guarded);
+	}
+
+	function hookSite(n: Node, args: ShaderExpr[]): ShaderExpr {
+		if (segment) { fail(n, "hook: a segment is no base; an entry calls hook"); }
+		const type = valueType(getType(n), n);
+		if (type.kind != ShaderTypeKind.Struct) {
+			fail(n, "hook takes a phase struct, an author struct passed by value");
+		}
+		const phase = m.structs[type.structIndex].name;
+		if (hookedStructs.includes(type.structIndex)) {
+			fail(n, "hook: the base already hooks phase struct '" + phase +
+				"'; one hook site per phase struct");
+		}
+		hookedStructs.push(type.structIndex);
+		let f = new ShaderFunction();
+		f.name = phase;
+		f.params = [shaderField("phase", type)];
+		f.result = type;
+		f.body = [stmtOf(StmtKind.Return, exprOf(ExprKind.Param, type, 0, []), [])];
+		const index = addFunction(f);
+		use(callRead, index, n);
+		return exprOf(ExprKind.Call, type, index, args);
 	}
 
 	function builtinCall(n: Node, name: string): ShaderExpr {
 		let args: ShaderExpr[] = [];
 		for (const a of n.arguments) { args.push(lower(a)); }
+		const impl = getImpl(n.callee)!;
+		if (impl.line == hookDecl.line && impl.column == hookDecl.column) {
+			return hookSite(n, args);
+		}
 		const type = looseType(getType(n));
 		const made = constructors.indexOf(name);
 		if (name != "" && made >= 0) {
-			return exprOf(ExprKind.Construct, vectorAt(typeNodes, made), -1, args);
+			const madeType = vectorAt(typeNodes, made);
+			if (madeType.scalar == ScalarKind.I32 || madeType.scalar == ScalarKind.U32) {
+				const whole = args.length == 1 && args[0].type.scalar == ScalarKind.F32 &&
+					args[0].type.kind == madeType.kind && args[0].type.rows == madeType.rows;
+				if (whole && args[0].kind != ExprKind.Literal) {
+					return saturated(args[0], madeType.scalar, n.arguments[0]);
+				}
+				args = args.map((a, i) => a.type.scalar == ScalarKind.F32 && a.kind != ExprKind.Literal ?
+					saturated(a, madeType.scalar, n.arguments[i]) : a);
+			}
+			return exprOf(ExprKind.Construct, madeType, -1, args);
 		}
 		const direct = intrinsicNames.indexOf(name);
 		if (direct >= 0) { return intrinsicOf(intrinsics[direct], type, args); }
@@ -2071,7 +2210,10 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 					from == TypeKind.Uint32 && to == TypeKind.Float32;
 				if (exact) {
 					const type = glslType(getType(n), n);
-					return exprOf(ExprKind.Convert, type, -1, [lower(n.asExpr)]);
+					const operand = lower(n.asExpr);
+					return from == TypeKind.Float32 && operand.kind != ExprKind.Literal ?
+						saturated(operand, type.scalar, n.asExpr) :
+						exprOf(ExprKind.Convert, type, -1, [operand]);
 				}
 				if (to == TypeKind.Uint32 && n.asExpr.kind == NodeKind.NumberLiteral &&
 					from != TypeKind.Float32 && from != TypeKind.Float64 &&
@@ -2514,13 +2656,13 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	if (compute && !noOutput) { fail(fn, "a compute entry returns nothing"); }
 	if (noOutput) {
 		if (vertex) { fail(fn, "a vertex entry returns its outputs"); }
-	} else if (outputs == null) {
+	} else if (outputs == null && !segment) {
 		const colour = glslType(outputType, fn);
 		claim("fragColor", fn);
 		const io = addIo(stage, "fragColor", IoDirection.Out, colour, Builtin.None,
 			new FeatureCondition());
 		m.ios[io].location = 0;
-	} else {
+	} else if (outputs != null) {
 		for (let f = 0; f < outputs.typExprFieldNames.length; f++) {
 			const name = outputs.typExprFieldNames[f];
 			const decorators = outputs.typExprFieldDecorators[f];
@@ -2574,9 +2716,27 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	gather(fn.fnBody, entry.resolvedSym.modulePath, [], null);
 	let main = new ShaderFunction();
 	main.name = fn.fnName;
+	if (segment && phaseType == null) {
+		fail(fn, "segment '" + fn.fnName + "' takes its phase struct as its first parameter");
+	}
+	if (phaseType != null) {
+		checkName(fn.fnName, fn);
+		checkName(signature.typExprParamNames[0], fn);
+		main.params.push(shaderField(signature.typExprParamNames[0], valueType(phaseType, fn)));
+		main.result = valueType(writtenType ?? phaseType, fn);
+	}
+	if (carriedType != null) {
+		checkName(carriedName, fn);
+		main.params.push(shaderField(carriedName, valueType(carriedType, fn)));
+	}
 	const mainIndex = addFunction(main);
+	authorFunctions.push(mainIndex);
+	authorSites.push(fn);
 	enterScope(entry.resolvedSym.modulePath, main);
+	for (const p of main.params) { paramNames.push(p.name); }
+	inHelper = segment;
 	main.body = lowerBody(fn.fnBody);
+	inHelper = false;
 	if (m.workgroups.length > 0) { main.body = zeroedWorkgroups(main).concat(main.body); }
 	for (let s = 0; s < storageResources.length; s++) {
 		const element = storageElements[s];
@@ -2586,6 +2746,13 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		}
 		m.resources[storageResources[s]].type.element[0].structIndex =
 			structIndex(element, storageSites[s]);
+	}
+	for (let k = 0; k < authorFunctions.length; k++) {
+		const name = m.functions[authorFunctions[k]].name;
+		if (m.structs.some((s) => s.name == name)) {
+			fail(authorSites[k], "function '" + name + "' is named as the struct '" + name +
+				"'; a struct's name is its hook site's");
+		}
 	}
 	for (let r = 0; r < m.resources.length; r++) {
 		m.resources[r].condition = declarationCondition(resourceContexts[r]);
@@ -2608,15 +2775,29 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			stageEntry.workgroupSize[a] = n == null ? 1 : intValue(n) as int32;
 		}
 	}
-	m.entries.push(stageEntry);
-	const broken = irErrors(m);
+	if (!segment) { m.entries.push(stageEntry); }
+	const broken = shapeErrors(m);
 	if (broken.length > 0) {
 		fail(entry, "internal: the lowered module breaks the IR: " + broken[0]);
 	}
-	const formName = form.kind == NodeKind.StringLiteral ? (form as StringLiteralData).value : "";
-	if (formName != "glsl" && formName != "ir") {
-		fail(form, "internal: the stage form is \"glsl\" or \"ir\"");
+	const nonUniform = uniformityErrors(m);
+	if (nonUniform.length > 0) { fail(entry, nonUniform[0]); }
+	if (compute) {
+		const reads = readsFrom(m, stageEntry.functionIndex);
+		if (!reads.ok) { fail(entry, reads.error); }
+		let bytes: int32 = 0;
+		let names: string[] = [];
+		for (const w of reads.value.workgroups) {
+			bytes += workgroupBytes(m, m.workgroups[w].type);
+			names.push(m.workgroups[w].name);
+		}
+		if (bytes > WORKGROUP_STORAGE_LIMIT) {
+			fail(entry, "compute entry reads workgroup variables '" + names.join("', '") +
+				"' of " + String(bytes) + " bytes, past " + String(WORKGROUP_STORAGE_LIMIT) +
+				": WebGPU's default maxComputeWorkgroupStorageSize is 16384 (D3D11 and GL " +
+				"guarantee 32768), and a program must run on every backend");
+		}
 	}
 	return { kind: NodeKind.StringLiteral, line: entry.line, column: entry.column,
-		value: formName == "ir" ? irText(m) : printGlsl450(m) };
+		value: formName == "glsl" ? printGlsl450(m) : irText(m) };
 }

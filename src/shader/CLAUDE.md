@@ -19,9 +19,11 @@ later replaces the hand-written GLSL source of each base.
   oracle), GLSL 430, GLSL ES 300, HLSL SM5, WGSL and MSL from it, one file each, as Mach's
   `codegen/*.zig`. Slots and uniform buffer layout are fixed on the IR before any printer, and that
   pass produces the `GPUShaderModuleDescriptor` reflection (Heaps `Flatten`). A program key is a
-  `FeatureCondition` over feature names; per key, the IR is specialized and its unread declarations
-  dropped (Heaps `Eval` + `Dce`). Own backends, once rejected because shdc wrote every target, are
-  chosen because sokol is being replaced ([docs/GPU.md](../../docs/GPU.md)). sokol-shdc is on no
+  `FeatureCondition` over feature names; per key, the IR is specialized, keeping every declared
+  resource, linked, and only then are its unread declarations dropped (Heaps `Eval`, `Linker`,
+  `Dce` in that order), so an effect merges by name into a block the key no longer reads. Own
+  backends, once rejected because shdc wrote every target, are chosen because sokol is being
+  replaced ([docs/GPU.md](../../docs/GPU.md)). sokol-shdc is on no
   build or regeneration path. Its reflection matched the committed modules on all three while
   fetches still took a sampler (2026-10-23, BUILD `4b5816aea`); it refuses every stage that
   fetches without one (see "No fetch without a sampler" below), so the goldens replaced it as the
@@ -62,6 +64,64 @@ later replaces the hand-written GLSL source of each base.
   The return is the stage output: a fragment's vector is `fragColor`; a struct names each output
   `@location(n)`, and `@feature(NAME)` declares one only under that feature; `void` writes none.
   `discard()` is WGSL's. The stage and program name are the generator's (`@fs litFs`).
+- **A segment is an effect on a phase struct** (the person's decision 2026-10-29: typed phase
+  structs as hook points). `glslSegmentIr(f)` lowers `f(phase: P, b: OwnBindings): P` as an entry
+  is lowered, but its module has no entry and no io: the segment is its last function (helpers are
+  defined before it), taking `P` as a value and returning `P`, and its bindings are resources at
+  `binding` -1, which the linker numbers; `irErrors` never counts it as a collision and
+  refuses it in a module with an entry. So the
+  `irText` record stays the entry's. A program key struct after `P` lowers to feature branches
+  as an entry's does, and `linkedProgram` specializes each segment by the row's features before
+  `link`, also a feature the base never declares; `specialize` walks a module without entries
+  from its last function. `tools/irPrograms.ms` counts a row's feature as read when one of its
+  effects reads it. Refused at the declaration: a return other than `P` or a carrier struct
+  (below), a first parameter that is no author struct, a `@binding` on a bindings field, a
+  parameter after the bindings that is neither the key nor a carrier, a carrier that is `P`
+  (`tests/refusals/segment*.ms`). Pinned in `src/test/shaderSegmentCheck.ms` and,
+  for the per-row fold, `src/test/shaderLinkCheck.ms`.
+- **A base hooks each phase struct once, and `link` chains segments there.** `hook(phase)`
+  (`std.ms`) is the identity on the CPU, so a base without effects runs unchanged. The emitter
+  lowers it to a call of a placeholder function named after the phase struct, whose body
+  returns its argument; a second `hook` on one struct, a `hook` in a segment and an author
+  function named as a struct it reaches are refused (`tests/refusals/hookTwice.ms`,
+  `segmentHook.ms`, `functionNamedAsStruct.ms`), so a struct's name is its site's alone. `link` in
+  `link.ms` replaces each placeholder's body with `return e2(e1(phase))` over the effects on
+  that phase, in the order given, and merges as Heaps' `hxsl/Linker.hx` `allocVar` does: structs
+  and resources by name, refused when a struct's members or a resource's kind or type differ;
+  a function with the name and the IR of one already linked is that one, and other functions
+  and constants are renamed on a clash. An effect on a phase with no hook site is
+  refused. Once the unread declarations are dropped, `link` numbers every resource still at
+  binding -1 within its group (blocks, views, samplers) at the next binding past the highest one there, in link order, as
+  Heaps' `hxsl/Flatten.hx` `packTextures` and `packBuffers` give each var the next position of its
+  kind; a block stays its own block. A group past `slotLimit` (`layout.ms`: 8 blocks, 15 views,
+  8 samplers, the slots the door builds bind groups for) is refused, naming the effect and the resource. Then a member name one stage
+  reads from two blocks is refused unless they sit at one binding (HLSL prefixes each member,
+  GLSL 430/ES flattens a block into a vec4 array, WGSL and MSL name it through its block, and
+  GLSL 450, whose blocks are global, is printed only for unlinked stages, so a member the stage
+  does not read cannot clash), the base's rule for
+  alternatives, checked only here because a segment's blocks have no binding before link. Pinned in
+  `src/test/shaderLinkCheck.ms` with each target's reflection.
+- **A linked program carries only the varyings its fragment reads**, so attaching an effect
+  decides what crosses the stages. After chaining, `link` writes zero into each struct field of a
+  local that nothing reads (a hook site whose chain is empty passes its argument through), then
+  drops each vertex output and the fragment input at its position that the fragment no longer
+  reads, with the vertex's stores to it: Heaps' `hxsl/Splitter.hx` makes a vertex var a varying
+  only when the fragment reads it (:66-70), and `hxsl/Dce.hx` drops the dead stores (:347-348).
+  Builtins stay; a dropped store whose value has an effect is refused. The field liveness is per
+  function and flow-insensitive, and a struct passed to any other function keeps every field.
+  An unlinked program keeps every io (`specialize`), so its printed text does not move.
+- **An effect carries its own varyings in a carrier struct.** A vertex segment
+  `f(phase: P, b, key?): C` writes the carrier `C`; a fragment segment
+  `g(phase: Q, b, key?, carried: C): Q` reads it. `link` merges carriers by name, as structs
+  are, and gives each field read anywhere a vertex output and a fragment input appended after
+  the base's, in field order, on both sides; the vertex site stores the writer's result into
+  them and the fragment site builds `C` from them, zero for a field no reader reads, so the
+  varying pass drops that pair. The reference does the same with a `var` written in `vertex()`
+  and read in `fragment()` (`hxsl/Linker.hx:134-150` merge by name, `hxsl/Splitter.hx:66-70`).
+  A field a reader reads with no writer in the program is refused, naming the effect, field and
+  carrier (`hxsl/Splitter.hx:235`); a writer at a fragment site, a reader at a vertex site and a
+  field that is no numeric scalar or vector are refused too. Pinned in
+  `src/test/shaderLinkCheck.ms` (written and read, unread dropped, unwritten refused).
 - **Each declaration sits under the conditions its reads run under, and an unread one is left
   out.** A uniform or texture a variant does not read is still one its draw would have to bind, and
   shdc would reflect it. The condition is the `||` of every distinct context a read runs in,
@@ -133,15 +193,17 @@ later replaces the hand-written GLSL source of each base.
   specializes it per program (the rows of `src/void3d/programKeys.txt`, its `VOID2D_PROGRAMS` and
   `GPU_COPY_PROGRAMS`) and prints each target; `scripts/regen-shaders.sh` writes the results to
   `src/void3d/programModules.ms`, `src/void2d/shader2dModules.ms` and
-  `tests/integration/gpuCopyModules.ms`, and `src/void2d/shader2dSlots.h` from the void2d stages'
-  GLSL 450, with each HLSL stage's DXBC from `src/shader/dxbc/` (docs/SHADER-IR.md "The DXBC
+  `tests/integration/gpuCopyModules.ms`, with each HLSL stage's DXBC from `src/shader/dxbc/` (docs/SHADER-IR.md "The DXBC
   cache"); `--check` reports a stale file. The tool refuses a row whose stages never read one of
   its features, rows of one layout that read different attribute slots, a block shared by name
   with two sizes or slots, and an emissive dissolve block that is not the caster's block and then
   `emissive` (`src/void3d/draw.ms` `applyBlockHead`); each refusal was run by breaking its input
   (2026-10-23). No derivative runs on the CPU, so a fragment that takes `dpdx`
   (void2d's `fs` and `uiFs`) is checked through its helpers and pixel goldens, not as a whole. Runtime modules never
-  call `glsl`, so no binary carries GLSL text.
+  call `glsl`, so no binary carries GLSL text. Each generated module also carries one
+  `<block>Members()` per uniform block (`BlockMember`: block, member, float offset, float count),
+  read off `layout.ms` `blockMembers`, the layout the printers use; `src/test/shaderBlockMemberCheck.ms`
+  pins the hand-kept `MOVING_*` and `PBR_*` offsets of `src/void3d/gpu3d.ms` against it.
 - **An app's own program is built while msc compiles it** (`shaderProgram` in `program.ms`, the
   person's "viết → chạy", 2026-10-18). The statement splices one declaration, `const <name>:
   int32`, initialized by `shaderBuild`: in the macro VM it joins the two lowered stages
@@ -176,6 +238,21 @@ later replaces the hand-written GLSL source of each base.
   on the door path (2026-10-22, BUILD `afcd22f19`) and has not been drawn since; on the C path it
   passed D3D11 `forwardOutline` at framebuffer factor 1 and 2, 33 of 33 reference comparisons,
   and `scripts/web3d.sh` 27 of 27 on WebGL2 (2026-10-18, BUILD `4fe2a5eec`).
+- **`materialProgram(name, vs, fs, [e1, e2])` is `shaderProgram` with effects**: `shaderBuild`
+  lowers each element with `glslSegmentIr` and `link`s them onto the joined stages in the
+  macro VM, in the author's order, before the same print and register path; `materialModule`
+  declares the descriptor as `shaderModule` does. `[]` skips `link`, so it registers what
+  `shaderProgram` registers. `linkedProgram` (`link.ms`) is that path for `shaderBuild` and
+  `tools/irPrograms.ms` alike: specialize per key, link, then drop the unread declarations; a
+  row of the tool links each `src/void3d/programEffects.ms` row (`source`, `fragment`, `feature`,
+  `segmentIr`) whose source and fragment entry are the row's and whose feature it has, in table
+  order, so each pass names its own effects (CORE's `litTexturedFs` and `shadowLitTexturedFs`
+  today; `shadowLitTexturedFs` has no `LitShaded` site, and PIXEL_ART's stages have none).
+  A non-segment element is refused by its segment message at the function, a link refusal after "materialProgram '<name>': " at the name
+  (`tests/refusals/material*.ms`); pinned in `src/test/shaderMaterialProgramCheck.ms`. Cost
+  (2026-10-29, BUILD `df4c2416a`, Windows, `msc check`, three runs each): the file without
+  programs 1.5 s, with its two effect-free programs 3.0 to 3.3 s, and adding three two-effect
+  builds moves it by less than the run-to-run spread (3.0 to 3.2 s).
 - **`shaderCompute(name, kernel, [x, y, z])` is `shaderProgram` for one compute entry.** It splices
   `const <name>: int32` initialized by `shaderBuild`, which lowers with `glslComputeIr` (the
   workgroup size is written beside the kernel because the entry has nowhere to carry it), prints,
@@ -187,6 +264,14 @@ later replaces the hand-written GLSL source of each base.
   `src/test/shaderComputeProgramCheck.ms` reads the descriptor
   through `shaderBuild`'s `shaderComputeModule` product, since a registered program cannot be
   read back.
+- **A barrier is reached by every invocation of the workgroup**, as WGSL's uniformity analysis
+  needs (`irErrors`, `ir.ms` `uniformityErrors`): a `workgroupBarrier`, `storageBarrier`,
+  `textureBarrier` or `workgroupUniformLoad` under a condition that reads a per-invocation id,
+  `read_write` storage, workgroup or private memory, an atomic result, or a value derived from them
+  through locals, parameters and calls, or after a break, continue or return made in such a flow,
+  is refused at the entry for every target (`tests/refusals/barrierNonUniform.ms`). Pinned in
+  `src/test/shaderUniformityCheck.ms`. A workgroup variable is non-uniform unless read through
+  `workgroupUniformLoad`, which is a conservative ceiling for the spec's finer rules.
 - **A helper call costs a copy of each argument.** glslang passes every argument through a
   variable, and SPIRV-Cross prints it at each call (`highp vec4 param_1 = ui_params[1];`), where
   a GLSL builtin or code at the call site costs none. Neither shady nor TypeGPU inlines, so the

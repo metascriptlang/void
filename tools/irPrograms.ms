@@ -11,7 +11,6 @@ import {
 	armCondition,
 	descriptorSource,
 	isComputeSource,
-	programModule,
 	programSource,
 	quotedSource,
 	targetArms,
@@ -20,8 +19,14 @@ import {
 import { dxbcStage } from "../src/shader/dxbcCache";
 import { metalFlags, metallibStage } from "../src/shader/metallibCache";
 import { irFromText } from "../src/shader/irText";
+import { linkedProgram } from "../src/shader/link";
+import { programEffects } from "../src/void3d/programEffects";
 import { ResourceKind, ShaderModule, ShaderStage } from "../src/shader/ir";
-import { ShaderTarget, uniformBlockLayout } from "../src/shader/layout";
+import {
+	ShaderTarget,
+	blockMembers as blockMemberTable,
+	uniformBlockLayout,
+} from "../src/shader/layout";
 import { printGlsl450 } from "../src/shader/printGlsl450";
 import {
 	billboardFs,
@@ -246,11 +251,16 @@ function shdcText(source: string, programs: Program[]): string {
 	return out;
 }
 
+function effectsOf(program: Program): string[] {
+	return programEffects(program.source, program.fragment, program.features);
+}
+
 function linkedModule(program: Program): ShaderModule {
-	const result = programModule(
+	const result = linkedProgram(
 		stageText(program.source, program.vertex),
 		stageText(program.source, program.fragment),
 		program.features,
+		effectsOf(program),
 	);
 	if (!result.ok) { fail(program.name + ": " + result.error); }
 	return result.value;
@@ -262,16 +272,47 @@ function blockMembers(program: Program, block: string): string[] {
 	for (let resourceIndex = 0; resourceIndex < resources.length; resourceIndex++) {
 		const resource = resources[resourceIndex];
 		if (resource.kind != ResourceKind.UniformBlock || resource.name != block) { continue; }
-		const layout = uniformBlockLayout(shaderModule, resourceIndex);
-		if (!layout.ok) { fail(program.name + ": " + layout.error); }
-		const members = shaderModule.structs[resource.type.structIndex].members;
-		let out: string[] = [];
-		for (let i = 0; i < members.length; i++) {
-			out.push(members[i].name + "@" + String(layout.value.offsets[i]));
-		}
-		return out;
+		const members = blockMemberTable(shaderModule, resourceIndex);
+		if (!members.ok) { fail(program.name + ": " + members.error); }
+		return members.value.map((member) => member.name + "@" + String(member.offset * 4));
 	}
 	fail(program.name + " has no uniform block " + block);
+}
+
+function memberFunction(
+	shaderModule: ShaderModule,
+	resourceIndex: int32,
+	program: Program,
+): string {
+	const block = shaderModule.resources[resourceIndex].name;
+	const members = blockMemberTable(shaderModule, resourceIndex);
+	if (!members.ok) { fail(program.name + ": " + members.error); }
+	let rows = "";
+	for (const member of members.value) {
+		rows += "\t\t{ block: " + quotedSource(block) + ", name: " + quotedSource(member.name) +
+			", offset: " + String(member.offset) + ", count: " + String(member.count) + " },\n";
+	}
+	return "export function " + block + "Members(): BlockMember[] {\n\treturn [\n" + rows +
+		"\t];\n}\n";
+}
+
+// One function per uniform block, once however many programs hold it: the same block name must
+// have the same members everywhere, or the table would say two things.
+function collectMembers(tables: Map<string, string>, owners: Map<string, string>,
+	shaderModule: ShaderModule, program: Program): void {
+	for (let i = 0; i < shaderModule.resources.length; i++) {
+		const resource = shaderModule.resources[i];
+		if (resource.kind != ResourceKind.UniformBlock) { continue; }
+		const text = memberFunction(shaderModule, i, program);
+		const held = tables.get(resource.name);
+		if (held === undefined) {
+			tables.set(resource.name, text);
+			owners.set(resource.name, program.name);
+		} else if (held != text) {
+			fail(program.name + " lays out " + resource.name + " differently from " +
+				(owners.get(resource.name) ?? ""));
+		}
+	}
 }
 
 function checkFeaturesRead(program: Program): void {
@@ -279,12 +320,14 @@ function checkFeaturesRead(program: Program): void {
 	const fragmentText = stageText(program.source, program.fragment);
 	const lines = (printGlsl450(parsed(vertexText, program.vertex)) +
 		printGlsl450(parsed(fragmentText, program.fragment))).split("\n");
+	const effects = effectsOf(program).map((text) => parsed(text, program.name + " effect"));
 	for (const feature of program.features) {
 		const read = lines.some((line) => line == "#ifdef " + feature ||
-			(line.startsWith("#if ") && line.includes("defined(" + feature + ")")));
+			(line.startsWith("#if ") && line.includes("defined(" + feature + ")"))) ||
+			effects.some((effect) => effect.features.includes(feature));
 		if (!read) {
 			fail("programKeys.txt: row " + program.name + " asks for " + feature + ", which " +
-				program.vertex + " and " + program.fragment + " never read");
+				program.vertex + ", " + program.fragment + " and its effects never read");
 		}
 	}
 }
@@ -509,8 +552,11 @@ function moduleText(
 ): string {
 	let sources: ProgramSource[][] = [];
 	let agreement = new Agreement();
+	let memberTables: Map<string, string> = new Map();
+	let memberOwners: Map<string, string> = new Map();
 	for (const program of programs) {
 		const shaderModule = linkedModule(program);
+		collectMembers(memberTables, memberOwners, shaderModule, program);
 		counts.programs++;
 		let row: ProgramSource[] = [];
 		for (let a = 0; a < ARMS.length; a++) {
@@ -537,6 +583,12 @@ function moduleText(
 		"import { GPUShaderModuleDescriptor } from \"" + typesPath + "\";\n" +
 		"import { shaderBytecodeFromBase64 } from \"" +
 		typesPath.replace("webgpu/types.ms", "shader/dxbc.ms") + "\";\n";
+	let memberText = "";
+	for (const [_block, table] of memberTables) { memberText += "\n" + table; }
+	if (memberText != "") {
+		text += "import { BlockMember } from \"" +
+			typesPath.replace("webgpu/types.ms", "shader/blockMember.ms") + "\";\n" + memberText;
+	}
 	for (let targetIndex = 0; targetIndex < ARMS.length; targetIndex++) {
 		const language = ARMS[targetIndex].language;
 		const keepSource = language == "metal_ios";

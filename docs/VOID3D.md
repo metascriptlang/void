@@ -6970,6 +6970,11 @@ needs no new program key:
 - `shader3d.ms` `flipbookUvs` and `flipbookBlend` hold the vertex function's frame math. The
   base texture is read at that frame, and a second time at the next frame when the blend is
   above 0, in the lit, unlit and pixel-art programs.
+- The lit flipbook splits the stages as the reference does: the vertex segment `flipbookFrames`
+  computes both frames' cell offsets and the blend once per vertex into the carrier
+  `FlipbookFrames`, and `uvFlipbook` adds the cell UV and samples (`src/shader/CLAUDE.md`
+  carriers). fxc on `litTexturedUvTransform`: vertex 35 to 69 slots, fragment 481 to 451. The
+  unlit and pixel-art flipbooks stay inline in their fragment.
 - The frame count 0 is the off state, so a zero-filled moving block (glTF, world labels) reads
   its texture as before.
 - `renderer.ms` `readsFrameTime` wakes the core while a flipbook has frames and a speed.
@@ -6982,7 +6987,8 @@ needs no new program key:
 A pbr key has no flipbook: its block carries its own UV transform, and a pbr material with a UV
 transform is refused.
 
-Pinned on the CPU in `litShaderCheck.ms` (frame walk, wrap, hold, start frame and time, blend)
+Pinned on the CPU in `litShaderCheck.ms` (frame walk, wrap, hold, start frame and time, blend,
+and the split lit flipbook equal to the inline one within 1e-4)
 and `rendererCheck.ms` (wake). Making a non-looping flipbook loop turns the hold test red.
 
 `tests/integration/movingMaterial.ms` reads back a two-frame flipbook with and without the
@@ -7024,6 +7030,20 @@ in the lit, unlit and pixel-art programs:
 Pinned in `litShaderCheck.ms` (the threshold, alpha, the zero key). `movingMaterial.ms` keys the
 red half of a red and green texture away in both presets, GPU-green on D3D11; the featureless
 control draws the red half.
+
+### Sine wave: Heaps' SinusDeform, as built (2026-10-29)
+
+Heaps' `SinusDeform` (`h3d/shader/SinusDeform.hx`) moves u by `amplitude * sin(v * frequency +
+time * speed)`. void3d carries speed, frequency and amplitude as one more vec4 in the moving block
+of a UV-transform key (`gpu3d.ms` `MOVING_SINUS_*`), applied by `shader3d.ms` `sinusUv` to the
+moved UV in the lit, unlit and pixel-art programs, so the flipbook, normal and emissive maps read
+the waved UV as Heaps' textures read `calculatedUV`. An amplitude of 0 leaves u alone, and a
+material with an amplitude and a speed wakes the core while time passes (`renderer.ms`
+`readsFrameTime`).
+
+Pinned in `litShaderCheck.ms` (along v, along the time, no amplitude) and `rendererCheck.ms` (the
+wake). `movingMaterial.ms` reads the wave's crest at 1 s and its rest at 2 s in both presets,
+GPU-green on D3D11; the featureless control never moves u.
 
 ### FXAA and the colour matrix pass: Heaps' screen passes, as built (2026-10-29)
 

@@ -30,6 +30,7 @@ import {
 	feature,
 	floor,
 	fract,
+	hook,
 	inverse,
 	length,
 	location,
@@ -235,6 +236,7 @@ export struct MovingMaterialParams {
 	flipbookPlay: Vec4f;
 	distanceFade: Vec4f;
 	colorKey: Vec4f;
+	sinusDeform: Vec4f;
 }
 
 // gpu3d.ms PBR_*: materialParams, then metalness, roughness and occlusion in x, y and z, then the
@@ -278,6 +280,7 @@ export struct MovingEmissiveMaterialParams {
 	flipbookPlay: Vec4f;
 	distanceFade: Vec4f;
 	colorKey: Vec4f;
+	sinusDeform: Vec4f;
 	emissive: Vec4f;
 }
 
@@ -299,6 +302,7 @@ export struct MovingUnlitMaterialParams {
 	flipbookPlay: Vec4f;
 	distanceFade: Vec4f;
 	colorKey: Vec4f;
+	sinusDeform: Vec4f;
 }
 
 export struct LightParams {
@@ -407,6 +411,79 @@ export struct LitKey {
 export struct LitOutput {
 	@location(0) color: Vec4f;
 	@location(1) @feature(NORMAL_MRT) normal: Vec4f;
+}
+
+export struct SurfaceUv {
+	uv: Vec2f;
+}
+
+export struct VertexUv {
+	uv: Vec2f;
+}
+
+export struct FlipbookFrames {
+	animatedUv: Vec2f;
+	animatedUv2: Vec2f;
+	blend: float32;
+}
+
+export struct SampleUv {
+	baseUv: Vec2f;
+	nextUv: Vec2f;
+	blend: float32;
+}
+
+export struct SurfaceTexel {
+	texel: Vec4f;
+	surfaceUv: Vec2f;
+	noise: float32;
+}
+
+export struct LitShaded {
+	color: Vec4f;
+	uv: Vec2f;
+	noise: float32;
+}
+
+export struct LitFaded {
+	color: Vec4f;
+	worldPosition: Vec3f;
+}
+
+export struct EmissiveBindings {
+	emissiveMaterialParams: EmissiveMaterialParams;
+	movingEmissiveMaterialParams: MovingEmissiveMaterialParams;
+	pbrEmissiveMaterialParams: PbrEmissiveMaterialParams;
+	emissiveTexture: Texture2d;
+	baseSampler: Sampler;
+}
+
+export struct EmissiveKey {
+	@feature(PBR) pbr: boolean;
+	@feature(UV_TRANSFORM) uvTransform: boolean;
+	@feature(BACK_TEXTURE) backTexture: boolean;
+	@feature(DISSOLVE) dissolve: boolean;
+}
+
+export struct DissolveBindings {
+	movingMaterialParams: MovingMaterialParams;
+	movingEmissiveMaterialParams: MovingEmissiveMaterialParams;
+	dissolveTexture: Texture2d;
+	dissolveSampler: Sampler;
+}
+
+export struct DissolveKey {
+	@feature(EMISSIVE) emissive: boolean;
+}
+
+export struct UvTransformBindings {
+	movingMaterialParams: MovingMaterialParams;
+	movingEmissiveMaterialParams: MovingEmissiveMaterialParams;
+	frameParams: FrameParams;
+}
+
+export struct UvTransformKey {
+	@feature(EMISSIVE) emissive: boolean;
 }
 
 function skinRow(b: VertexBindings, joints: Vec4f, weights: Vec4f, column: int32): Vec4f {
@@ -774,6 +851,8 @@ export function handednessOf(matrix: Mat4x4f): float32 {
 export function litTexturedVs(
 	input: TexturedAttributes, b: VertexBindings, key: LitKey,
 ): LitTexturedVaryings {
+	const vertexUv: VertexUv = { uv: input.uv };
+	const surfaceUv = hook(vertexUv).uv;
 	if (key.skinned) {
 		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
 		const world = matrix * vec4f(input.position, 1.0);
@@ -783,7 +862,7 @@ export function litTexturedVs(
 			worldTangent: vec4f(
 				upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
 			),
-			surfaceUv: input.uv,
+			surfaceUv: surfaceUv,
 			surfaceUvB: input.uvB,
 			baseColor: input.color,
 			clip: b.vertexParams.viewProj * world,
@@ -797,7 +876,7 @@ export function litTexturedVs(
 			worldTangent: vec4f(
 				upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
 			),
-			surfaceUv: input.uv,
+			surfaceUv: surfaceUv,
 			surfaceUvB: input.uvB,
 			baseColor: input.color * input.instanceColor,
 			clip: b.vertexParams.viewProj * world,
@@ -1214,19 +1293,30 @@ export function movedUv(uv: Vec2f, matrix: Vec4f, motion: Vec4f, time: float32):
 	return mat2x2f(matrix.xy, matrix.zw) * uv + motion.xy + motion.zw * time;
 }
 
+// h3d.shader.SinusDeform on the moved UV, `deform` holding its speed, frequency and amplitude in
+// x, y and z (gpu3d.ms MOVING_SINUS_*).
+export function sinusUv(uv: Vec2f, deform: Vec4f, time: float32): Vec2f {
+	return vec2f(uv.x + sin(uv.y * deform.y + time * deform.x) * deform.z, uv.y);
+}
+
 // h3d.shader.AnimatedTexture over `uv`: the frame `grid.w` frames a second after `play.x`, from
 // frame `play.y`, looped over `grid.z` frames when `play.z` is 1, else held on the last, read
 // from a `grid.x` by `grid.y` grid; xy is that frame's UV and zw the next frame's.
 export function flipbookUvs(uv: Vec2f, grid: Vec4f, play: Vec4f, time: float32): Vec4f {
+	const cell = uv / grid.xy;
+	const cells = flipbookCells(grid, play, time);
+	return vec4f(cell + cells.xy, cell + cells.zw);
+}
+
+export function flipbookCells(grid: Vec4f, play: Vec4f, time: float32): Vec4f {
 	const frame = floor((time - play.x) * grid.w + trunc(play.y));
 	const looped = frame - grid.z * floor(frame / grid.z);
 	const nextLooped = (looped + 1.0) - grid.z * floor((looped + 1.0) / grid.z);
 	const at = play.z == 1.0 ? looped : min(frame, grid.z - 1.0);
 	const next = play.z == 1.0 ? nextLooped : min(frame + 1.0, grid.z - 1.0);
-	const cell = uv / grid.xy;
 	const atCell = vec2f(at - grid.x * floor(at / grid.x), trunc(at / grid.x)) / grid.xy;
 	const nextCell = vec2f(next - grid.x * floor(next / grid.x), trunc(next / grid.x)) / grid.xy;
-	return vec4f(cell + atCell, cell + nextCell);
+	return vec4f(atCell, nextCell);
 }
 
 // How far AnimatedTexture's blendBetweenFrames mixes the next frame in: the elapsed fraction of
@@ -1365,6 +1455,169 @@ export function emissiveOf(b: LitBindings, key: LitKey): Vec4f {
 	}
 }
 
+function emissionOf(b: EmissiveBindings, key: EmissiveKey): Vec4f {
+	if (key.pbr) {
+		return b.pbrEmissiveMaterialParams.emissive;
+	} else {
+		if (key.uvTransform || key.backTexture || key.dissolve) {
+			return b.movingEmissiveMaterialParams.emissive;
+		} else {
+			return b.emissiveMaterialParams.emissive;
+		}
+	}
+}
+
+export function emissive(lit: LitShaded, b: EmissiveBindings, key: EmissiveKey): LitShaded {
+	const glow = textureSample(b.emissiveTexture, b.baseSampler, lit.uv).rgb;
+	const color = emittedOver(lit.color, glow, emissionOf(b, key));
+	return { color: color, uv: lit.uv, noise: lit.noise };
+}
+
+function dissolveParamsOf(b: DissolveBindings, key: DissolveKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.dissolve;
+	} else {
+		return b.movingMaterialParams.dissolve;
+	}
+}
+
+function dissolveEdgeColorOf(b: DissolveBindings, key: DissolveKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.dissolveEdge;
+	} else {
+		return b.movingMaterialParams.dissolveEdge;
+	}
+}
+
+export function dissolveDiscard(
+	surface: SurfaceTexel,
+	b: DissolveBindings,
+	key: DissolveKey,
+): SurfaceTexel {
+	const noise = textureSample(b.dissolveTexture, b.dissolveSampler, surface.surfaceUv).x;
+	if (noise < dissolveParamsOf(b, key).x) {
+		discard();
+	}
+	return { texel: surface.texel, surfaceUv: surface.surfaceUv, noise: noise };
+}
+
+export function dissolveEdge(lit: LitShaded, b: DissolveBindings, key: DissolveKey): LitShaded {
+	const color = dissolveEdgeOver(lit.color, lit.noise, dissolveParamsOf(b, key),
+		dissolveEdgeColorOf(b, key));
+	return { color: color, uv: lit.uv, noise: lit.noise };
+}
+
+function uvSinusDeformOf(b: UvTransformBindings, key: UvTransformKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.sinusDeform;
+	} else {
+		return b.movingMaterialParams.sinusDeform;
+	}
+}
+
+function uvFlipbookGridOf(b: UvTransformBindings, key: UvTransformKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.flipbookGrid;
+	} else {
+		return b.movingMaterialParams.flipbookGrid;
+	}
+}
+
+function uvFlipbookPlayOf(b: UvTransformBindings, key: UvTransformKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.flipbookPlay;
+	} else {
+		return b.movingMaterialParams.flipbookPlay;
+	}
+}
+
+function uvColorKeyOf(b: UvTransformBindings, key: UvTransformKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.colorKey;
+	} else {
+		return b.movingMaterialParams.colorKey;
+	}
+}
+
+function uvDistanceFadeOf(b: UvTransformBindings, key: UvTransformKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.distanceFade;
+	} else {
+		return b.movingMaterialParams.distanceFade;
+	}
+}
+
+export function uvSinus(
+	surface: SurfaceUv,
+	b: UvTransformBindings,
+	key: UvTransformKey,
+): SurfaceUv {
+	return { uv: sinusUv(surface.uv, uvSinusDeformOf(b, key), b.frameParams.frame.x) };
+}
+
+export function flipbookFrames(
+	vertex: VertexUv,
+	b: UvTransformBindings,
+	key: UvTransformKey,
+): FlipbookFrames {
+	const grid = uvFlipbookGridOf(b, key);
+	const play = uvFlipbookPlayOf(b, key);
+	let frames: FlipbookFrames = { animatedUv: vec2f(0.0), animatedUv2: vec2f(0.0), blend: 0.0 };
+	if (grid.z > 0.0) {
+		const time = b.frameParams.frame.x;
+		const cells = flipbookCells(grid, play, time);
+		frames = {
+			animatedUv: cells.xy,
+			animatedUv2: cells.zw,
+			blend: flipbookBlend(grid, play, time),
+		};
+	}
+	return frames;
+}
+
+export function uvFlipbook(
+	sample: SampleUv,
+	b: UvTransformBindings,
+	key: UvTransformKey,
+	frames: FlipbookFrames,
+): SampleUv {
+	const grid = uvFlipbookGridOf(b, key);
+	let flipped = sample;
+	if (grid.z > 0.0) {
+		const cell = sample.baseUv / grid.xy;
+		flipped = {
+			baseUv: cell + frames.animatedUv,
+			nextUv: cell + frames.animatedUv2,
+			blend: frames.blend,
+		};
+	}
+	return flipped;
+}
+
+export function uvColorKey(
+	surface: SurfaceTexel,
+	b: UvTransformBindings,
+	key: UvTransformKey,
+): SurfaceTexel {
+	if (colorKeyed(surface.texel, uvColorKeyOf(b, key))) {
+		discard();
+	}
+	return surface;
+}
+
+export function uvDistanceFade(
+	faded: LitFaded,
+	b: UvTransformBindings,
+	key: UvTransformKey,
+): LitFaded {
+	const eye = b.frameParams.cameraPosition.xyz;
+	const fade = distanceFade(length(faded.worldPosition - eye), uvDistanceFadeOf(b, key));
+	return {
+		color: vec4f(faded.color.rgb, faded.color.a * fade),
+		worldPosition: faded.worldPosition,
+	};
+}
+
 export function pbrOf(b: LitBindings, key: LitKey): Vec4f {
 	if (key.emissive) {
 		return b.pbrEmissiveMaterialParams.pbr;
@@ -1458,6 +1711,14 @@ export function distanceFadeOf(b: LitBindings, key: LitKey): Vec4f {
 		return b.movingEmissiveMaterialParams.distanceFade;
 	} else {
 		return b.movingMaterialParams.distanceFade;
+	}
+}
+
+export function sinusDeformOf(b: LitBindings, key: LitKey): Vec4f {
+	if (key.emissive) {
+		return b.movingEmissiveMaterialParams.sinusDeform;
+	} else {
+		return b.movingMaterialParams.sinusDeform;
 	}
 }
 
@@ -1988,51 +2249,34 @@ export function litTexturedFs(
 	key: LitKey,
 ): LitOutput {
 	const params = materialOf(b, key);
-	let uv = input.surfaceUv;
+	let moved = input.surfaceUv;
 	if (key.uvTransform || key.pbr) {
 		const time = b.frameParams.frame.x;
-		uv = movedUv(input.surfaceUv, uvMatrixOf(b, key), uvMotionOf(b, key), time);
+		moved = movedUv(input.surfaceUv, uvMatrixOf(b, key), uvMotionOf(b, key), time);
 	}
+	const surfaceUv: SurfaceUv = { uv: moved };
+	let uv = hook(surfaceUv).uv;
 	if (key.normalMap && key.parallax) {
 		const view = normalize(b.frameParams.cameraPosition.xyz - input.worldPosition);
 		uv = parallaxUv(b, uv, view, normalize(input.worldNormal), input.worldTangent,
 			materialOf(b, key).x, parallaxStepsOf(b, key));
 	}
-	let baseUv = uv;
-	let nextUv = uv;
-	let blend: float32 = 0.0;
-	if (key.uvTransform) {
-		const grid = flipbookGridOf(b, key);
-		const play = flipbookPlayOf(b, key);
-		if (grid.z > 0.0) {
-			const time = b.frameParams.frame.x;
-			const frames = flipbookUvs(uv, grid, play, time);
-			baseUv = frames.xy;
-			nextUv = frames.zw;
-			blend = flipbookBlend(grid, play, time);
-		}
-	}
-	let texel = textureSample(b.baseTexture, b.baseSampler, baseUv);
-	if (blend > 0.0) {
-		texel = mix(texel, textureSample(b.baseTexture, b.baseSampler, nextUv), blend);
+	const sampleUv: SampleUv = { baseUv: uv, nextUv: uv, blend: 0.0 };
+	const sampled = hook(sampleUv);
+	let texel = textureSample(b.baseTexture, b.baseSampler, sampled.baseUv);
+	if (sampled.blend > 0.0) {
+		texel = mix(texel, textureSample(b.baseTexture, b.baseSampler, sampled.nextUv),
+			sampled.blend);
 	}
 	if (key.backTexture) {
 		const backAt = backUv(input.surfaceUv, backUvMatrixOf(b, key), backUvOffsetOf(b, key));
 		const backTexel = textureSample(b.backTexture, b.baseSampler, backAt);
 		texel = input.frontFacing ? texel : backTexel;
 	}
-	if (key.uvTransform) {
-		if (colorKeyed(texel, colorKeyOf(b, key))) {
-			discard();
-		}
-	}
-	let noise: float32 = 0.0;
-	if (key.dissolve) {
-		noise = textureSample(b.dissolveTexture, b.dissolveSampler, input.surfaceUv).x;
-		if (noise < dissolveOf(b, key).x) {
-			discard();
-		}
-	}
+	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
+	const surface = hook(surfaceTexel);
+	texel = surface.texel;
+	const noise = surface.noise;
 	if (key.premultiplied) {
 		texel = straightTexel(texel);
 	}
@@ -2063,23 +2307,17 @@ export function litTexturedFs(
 		shaded = litShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
 			surfaceColor, b, key);
 	}
-	if (key.emissive) {
-		const glow = textureSample(b.emissiveTexture, b.baseSampler, uv).rgb;
-		shaded = emittedOver(shaded, glow, emissiveOf(b, key));
-	}
-	if (key.dissolve) {
-		shaded = dissolveEdgeOver(shaded, noise, dissolveOf(b, key), dissolveEdgeOf(b, key));
-	}
+	const litShaded: LitShaded = { color: shaded, uv: uv, noise: noise };
+	const lit = hook(litShaded);
+	shaded = lit.color;
 	if (key.cutout) {
 		if (shaded.a < params.w) {
 			discard();
 		}
 	}
-	if (key.uvTransform) {
-		const eye = b.frameParams.cameraPosition.xyz;
-		const fade = distanceFade(length(input.worldPosition - eye), distanceFadeOf(b, key));
-		shaded = vec4f(shaded.rgb, shaded.a * fade);
-	}
+	const litFaded: LitFaded = { color: shaded, worldPosition: input.worldPosition };
+	const faded = hook(litFaded);
+	shaded = faded.color;
 	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a);
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
@@ -2092,16 +2330,15 @@ export function shadowLitTexturedFs(
 	b: LitBindings,
 	key: LitKey,
 ): void {
-	if (key.dissolve) {
-		const noise = textureSample(b.dissolveTexture, b.dissolveSampler, input.surfaceUv).x;
-		if (noise < dissolveOf(b, key).x) {
-			discard();
-		}
-	}
+	let texel = vec4f(1.0);
 	if (key.cutout) {
-		const texel = textureSample(b.baseTexture, b.baseSampler, input.surfaceUv);
+		texel = textureSample(b.baseTexture, b.baseSampler, input.surfaceUv);
+	}
+	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
+	const surface = hook(surfaceTexel);
+	if (key.cutout) {
 		const tint = materialColorOf(b, key);
-		if (input.baseColor.a * tint.a * texel.a < materialOf(b, key).w) {
+		if (input.baseColor.a * tint.a * surface.texel.a < materialOf(b, key).w) {
 			discard();
 		}
 	}
@@ -2146,6 +2383,7 @@ export function unlitTexturedFs(
 		const matrix = b.movingUnlitMaterialParams.uvMatrix;
 		const motion = b.movingUnlitMaterialParams.uvMotion;
 		uv = movedUv(input.surfaceUv, matrix, motion, b.frameParams.frame.x);
+		uv = sinusUv(uv, b.movingUnlitMaterialParams.sinusDeform, b.frameParams.frame.x);
 	}
 	let baseUv = uv;
 	let nextUv = uv;

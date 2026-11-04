@@ -48,7 +48,15 @@ import {
 
 when (voidShaper) {
 	import { glyphScale, glyphEmbolden } from "./face";
-	import { fontFeatures } from "./font";
+	import { FontFeature, fontFeatures } from "./font";
+	import {
+		SHAPE_BREAK,
+		ShapeKey,
+		ShapedRun,
+		shapeCacheGet,
+		shapeCachePut,
+		shapeKeyHash,
+	} from "./shapeCache";
 	import {
 		ShapeDirection,
 		ShapedGlyph,
@@ -719,6 +727,10 @@ when (voidShaper) {
 		return (level & 1) == 1 ? ShapeDirection.Rtl : ShapeDirection.Ltr;
 	}
 
+	function segmentStarts(cps: Readonly<Span<Codepoint>>, k: int32): boolean {
+		return cps[k].run != cps[k - 1].run || cps[k].shapingBreak;
+	}
+
 	function joins(cps: Readonly<Span<Codepoint>>, from: int32, to: int32): boolean {
 		for (let k = from; k < to; k++) {
 			if (cps[k].joining) { return true; }
@@ -734,33 +746,23 @@ when (voidShaper) {
 		};
 	}
 
-	function shapeGroup(
+	function shapeFresh(
 		cps: Readonly<Span<Codepoint>>,
 		from: int32,
-		to: int32,
-		style: TextStyle,
+		key: ShapeKey,
+		segmentOf: Readonly<Span<int32>>,
+		segments: int32,
 		bidi: BidiRuns,
-		ref cells: Vec<Cell>,
-		ref extras: Vec<Extra>,
-	): void {
-		const first: Codepoint = cps[from];
-		const direction: ShapeDirection = directionOf(levelAt(bidi, from));
-		if (!shaperTryBegin(first.face, direction)) { return; }
-		for (const feature of fontFeatures(first.font)) {
-			shaperFeature(feature.tag, feature.value);
-		}
-		if (style.letterSpacing != 0.0 && !joins(cps, from, to)) {
-			for (const tag of OPTIONAL_LIGATURES) { shaperFeature(tag, 0); }
-		}
-		let segmentOf: Vec<int32> = new Array(0);
-		let segments: int32 = 1;
-		for (let k = from; k < to; k++) {
-			if (k > from && (cps[k].run != cps[k - 1].run || cps[k].shapingBreak)) {
+	): Vec<ShapedGlyph> | null {
+		const direction: ShapeDirection = key.direction;
+		if (!shaperTryBegin(key.face, direction)) { return null; }
+		for (const feature of key.features) { shaperFeature(feature.tag, feature.value); }
+		for (const value of key.input) {
+			if (value == SHAPE_BREAK) {
 				shaperBreak();
-				segments = segments + 1;
+			} else {
+				shaperCodepoint(value);
 			}
-			segmentOf.push(segments - 1);
-			shaperCodepoint(cps[k].value);
 		}
 		const total: int32 = shaperEnd();
 		let order: Vec<int32> = new Array(0);
@@ -790,13 +792,66 @@ when (voidShaper) {
 			}
 			glyphs.push(g);
 		}
+		return glyphs;
+	}
+
+	function shapeGroup(
+		cps: Readonly<Span<Codepoint>>,
+		from: int32,
+		to: int32,
+		style: TextStyle,
+		bidi: BidiRuns,
+		ref cells: Vec<Cell>,
+		ref extras: Vec<Extra>,
+	): void {
+		const first: Codepoint = cps[from];
+		let features: Vec<FontFeature> = [...fontFeatures(first.font)];
+		if (style.letterSpacing != 0.0 && !joins(cps, from, to)) {
+			for (const tag of OPTIONAL_LIGATURES) { features.push({ tag: tag, value: 0 }); }
+		}
+		let breaks: int32 = 0;
+		for (let k = from + 1; k < to; k++) {
+			if (segmentStarts(cps, k)) { breaks = breaks + 1; }
+		}
+		let input: Vec<int32> = new Array<int32>(to - from + breaks);
+		let segmentOf: Vec<int32> = new Array<int32>(to - from);
+		let segments: int32 = 1;
+		let at: int32 = 0;
+		for (let k = from; k < to; k++) {
+			if (k > from && segmentStarts(cps, k)) {
+				input[at] = SHAPE_BREAK;
+				at = at + 1;
+				segments = segments + 1;
+			}
+			segmentOf[k - from] = segments - 1;
+			input[at] = cps[k].value;
+			at = at + 1;
+		}
+		const key: ShapeKey = {
+			face: first.face,
+			direction: directionOf(levelAt(bidi, from)),
+			features: features,
+			input: input,
+		};
+		const hash: int64 = shapeKeyHash(key);
+		let run: ShapedRun | null = shapeCacheGet(key, hash);
+		if (run == null) {
+			const fresh: Vec<ShapedGlyph> | null = shapeFresh(cps, from, key, segmentOf, segments, bidi);
+			if (fresh == null) { return; }
+			const made: ShapedRun = new ShapedRun();
+			made.glyphs = fresh;
+			shapeCachePut(key, hash, made);
+			run = made;
+		}
+		const glyphs: ShapedRun = run;
+		const total: int32 = glyphs.glyphs.length as int32;
 		for (let k = from; k < to; k++) {
 			cells[k] = { ...UNSHAPED, shaped: true, shapeStart: false };
 		}
-		let tail: Vec<int32> = new Array(0);
-		for (let j = 0; j <= total; j++) { tail.push(0x7fffffff); }
+		let tail: Vec<int32> = new Array<int32>(total + 1);
+		for (let j = 0; j <= total; j++) { tail[j] = 0x7fffffff; }
 		for (let j = total - 1; j >= 0; j--) {
-			tail[j] = Math.min(glyphs[j].index, tail[j + 1]);
+			tail[j] = Math.min(glyphs.glyphs[j].index, tail[j + 1]);
 		}
 		const size: float32 = style.size * first.scale;
 		const perUnit: float32 = glyphScale(first.face, size);
@@ -804,12 +859,12 @@ when (voidShaper) {
 		let clusterFirst: int32 = 0;
 		let highest: int32 = -1;
 		for (let j = 0; j < total; j++) {
-			highest = Math.max(highest, glyphs[j].index);
+			highest = Math.max(highest, glyphs.glyphs[j].index);
 			if (j + 1 < total && highest >= tail[j + 1]) { continue; }
 			const lo: int32 = clusterFirst == 0 ? 0 : tail[clusterFirst];
 			const hi: int32 = j + 1 == total ? to - from : tail[j + 1];
 			fillCluster(
-				cps, from, from + lo, from + hi, glyphs[clusterFirst..(j + 1)], perUnit, bold,
+				cps, from, from + lo, from + hi, glyphs.glyphs[clusterFirst..(j + 1)], perUnit, bold,
 				cells, extras,
 			);
 			clusterFirst = j + 1;
@@ -887,7 +942,8 @@ when (voidShaper) {
 	): void {
 		if (!textShaping) { return; }
 		const count: int32 = cps.length as int32;
-		for (let i = 0; i < count; i++) { cells.push(UNSHAPED); }
+		cells = new Array<Cell>(count);
+		for (let i = 0; i < count; i++) { cells[i] = UNSHAPED; }
 		let from: int32 = 0;
 		while (from < count) {
 			if (isControl(cps[from].value)) {

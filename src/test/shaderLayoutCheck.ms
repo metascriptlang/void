@@ -41,11 +41,15 @@ import {
 import {
 	BindingSlot,
 	DUMMY_SAMPLER,
+	MAX_UNIFORM_SLOTS,
+	MAX_VIEW_SLOTS,
 	ShaderTarget,
 	bindingSlots,
+	slotLimit,
 	storageElementLayout,
 	uniformBlockLayout,
 } from "../shader/layout";
+import { DOOR_UNIFORM_SLOTS, DOOR_VIEW_SLOTS } from "../gpu/doorGpu.ms";
 import { depthModule } from "./shaderProbeModules";
 
 function field(name: string, type: ShaderType): ShaderField {
@@ -305,6 +309,59 @@ test "two read views at one slot are refused by name" {
 	m.resources[4].binding = 1;
 	assert slots(m, ShaderTarget.Wgsl) ==
 		"resource 'detail': @binding(1) is also 'albedo', and this program reads both";
-	m.resources[4].binding = 32;
-	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(32) is outside 0..31";
+	m.resources[4].binding = 15;
+	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(15) is outside 0..14";
+}
+
+test "the binding limits equal the slots the door builds bind groups for" {
+	assert MAX_VIEW_SLOTS == DOOR_VIEW_SLOTS;
+	assert MAX_UNIFORM_SLOTS == DOOR_UNIFORM_SLOTS;
+	assert slotLimit(ResourceKind.Sampler) == 8;
+}
+
+test "GLSL ES refuses the blocks a stage reads past its uniform vector budget" {
+	let m = slotModule();
+	m.structs[0].members[1].type = arrayType(vectorType(ScalarKind.F32, 4), 300);
+	assert slots(m, ShaderTarget.Glsl300es) ==
+		"the vertex stage reads 307 uniform vec4s; GLSL ES 3.0 guarantees 256";
+	assert !slots(m, ShaderTarget.Wgsl).includes("uniform vec4s");
+}
+
+function storageText(structs: ShaderStruct[]): string {
+	let m = new ShaderModule();
+	m.structs = structs;
+	m.resources = [
+		resource(ResourceKind.StorageBuffer, "items", 0,
+			arrayType(structType(structs.length - 1), -1)),
+	];
+	const r = storageElementLayout(m, 0);
+	if (!r.ok) { throw new Error(r.error); }
+	return r.value.offsets.map((n) => String(n)).join(",") + " size " + String(r.value.size);
+}
+
+test "a storage struct puts a two-row matrix on eight and a three-row one on sixteen" {
+	const f32 = scalarType(ScalarKind.F32);
+	assert storageText([block("Mats", [
+		field("lead", f32),
+		field("two", matrixType(2, 2)),
+		field("three", matrixType(3, 3)),
+		field("tail", f32),
+	])]) == "0,8,32,80 size 96";
+}
+
+test "a storage array of vec3 steps sixteen bytes" {
+	const f32 = scalarType(ScalarKind.F32);
+	assert storageText([block("Points", [
+		field("lead", f32),
+		field("points", arrayType(vectorType(ScalarKind.F32, 3), 2)),
+		field("tail", f32),
+	])]) == "0,16,48 size 64";
+}
+
+test "a nested storage struct rounds its size up to its alignment" {
+	const f32 = scalarType(ScalarKind.F32);
+	assert storageText([
+		block("Inner", [field("v", vectorType(ScalarKind.F32, 4)), field("s", f32)]),
+		block("Outer", [field("lead", f32), field("inner", structType(0)), field("tail", f32)]),
+	]) == "0,16,48 size 64";
 }

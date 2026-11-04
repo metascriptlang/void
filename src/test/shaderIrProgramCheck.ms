@@ -3,12 +3,14 @@
 // for.
 
 import { glslIr, glslLinkedIr } from "../shader/emit";
-import { descriptorSource, programModule, programSource } from "../shader/descriptor";
+import { descriptorSource, programSource } from "../shader/descriptor";
+import { linkedProgram } from "../shader/link";
+import { programEffects } from "../void3d/programEffects";
 import { irErrors } from "../shader/ir";
 import { irFromText, irText } from "../shader/irText";
 import { ShaderTarget } from "../shader/layout";
 import { Reflection } from "../shader/reflect";
-import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
+import { GPU_MAX_SHADER_BINDINGS, GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import {
 	billboardFs,
 	billboardVs,
@@ -55,7 +57,7 @@ const FULLSCREEN_VS = glslIr(fullscreenVs);
 function mismatches(reflected: Reflection, committed: GPUShaderModuleDescriptor): string[] {
 	let out: string[] = [];
 	let committedCount = 0;
-	for (let i = 0; i < 24; i++) {
+	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
 		if (committed.bindings[i].kind != null) { committedCount++; }
 	}
 	if (committedCount != reflected.bindings.length) {
@@ -66,7 +68,8 @@ function mismatches(reflected: Reflection, committed: GPUShaderModuleDescriptor)
 		let found = -1;
 		for (let i = 0; i < committedCount; i++) {
 			const b = committed.bindings[i];
-			if (b.group == r.group && b.binding == r.binding) { found = i; }
+			if (b.group != r.group || b.binding != r.binding) { continue; }
+			if (found < 0 || (b.nativeName ?? "") == (r.nativeName ?? "")) { found = i; }
 		}
 		if (found < 0) {
 			out.push(at + "is not in the committed descriptor");
@@ -110,9 +113,10 @@ function mismatches(reflected: Reflection, committed: GPUShaderModuleDescriptor)
 	return out;
 }
 
-function matched(vertex: string, fragment: string, features: string[],
+function matched(source: string, entry: string, vertex: string, fragment: string,
+	features: string[],
 	committed: GPUShaderModuleDescriptor): string {
-	const m = programModule(vertex, fragment, features);
+	const m = linkedProgram(vertex, fragment, features, programEffects(source, entry, features));
 	if (!m.ok) { return m.error; }
 	const s = programSource(m.value, builtTarget());
 	if (!s.ok) { return s.error; }
@@ -132,41 +136,45 @@ test "a lowered stage reads back as the module it was" {
 }
 
 test "the plain lit program reflects as its committed descriptor" {
-	assert matched(LIT_VS, glslLinkedIr(litFs, litVs), [], litShaderModule()) == "";
+	assert matched("CORE", "litFs", LIT_VS, glslLinkedIr(litFs, litVs), [], litShaderModule()) == "";
 }
 
 test "a textured key with every texture reflects as its committed descriptor" {
-	assert matched(LIT_TEXTURED_VS, LIT_TEXTURED_FS,
+	assert matched("CORE", "litTexturedFs", LIT_TEXTURED_VS, LIT_TEXTURED_FS,
 		["EMISSIVE", "NORMAL_MAP", "SHADOWED", "NORMAL_MRT", "SKINNED"],
 		skinLitTexturedEmissiveNormalMapShadowedNormalMrtShaderModule()) == "";
-	assert matched(LIT_TEXTURED_VS, LIT_TEXTURED_FS, ["DISSOLVE", "EMISSIVE"],
-		litTexturedDissolveEmissiveShaderModule()) == "";
+	assert matched("CORE", "litTexturedFs", LIT_TEXTURED_VS, LIT_TEXTURED_FS,
+		["DISSOLVE", "EMISSIVE"], litTexturedDissolveEmissiveShaderModule()) == "";
 }
 
 test "a shadow caster reflects as its committed descriptor" {
-	assert matched(LIT_TEXTURED_VS, glslLinkedIr(shadowLitTexturedFs, litTexturedVs),
+	assert matched("CORE", "shadowLitTexturedFs", LIT_TEXTURED_VS,
+		glslLinkedIr(shadowLitTexturedFs, litTexturedVs),
 		["DISSOLVE"], shadowLitTexturedDissolveShaderModule()) == "";
 }
 
 test "a pixel-art key reflects as its committed descriptor" {
-	assert matched(glslIr(pixelArtLitTexturedVs),
+	assert matched("PIXEL_ART", "litTexturedFs", glslIr(pixelArtLitTexturedVs),
 		glslLinkedIr(pixelArtLitTexturedFs, pixelArtLitTexturedVs), ["CUTOUT", "SHADOWED"],
 		pixelArtLitTexturedCutoutShadowedShaderModule()) == "";
 }
 
 test "a fragment over another vertex entry reflects as its committed descriptor" {
-	assert matched(glslIr(particleVisualVs), glslLinkedIr(billboardFs, billboardVs), ["CUTOUT"],
-		particleVisualCutoutShaderModule()) == "";
+	assert matched("CORE", "billboardFs", glslIr(particleVisualVs),
+		glslLinkedIr(billboardFs, billboardVs), ["CUTOUT"], particleVisualCutoutShaderModule()) == "";
 }
 
 test "fullscreen passes reflect as their committed descriptors" {
-	assert matched(FULLSCREEN_VS, glslIr(copyFs), [], copyShaderModule()) == "";
-	assert matched(FULLSCREEN_VS, glslIr(outlineMixFs), [], outlineMixShaderModule()) == "";
+	assert matched("CORE", "copyFs", FULLSCREEN_VS, glslIr(copyFs), [], copyShaderModule()) == "";
+	assert matched("CORE", "outlineMixFs", FULLSCREEN_VS, glslIr(outlineMixFs), [],
+		outlineMixShaderModule()) == "";
 }
 
 test "void2d programs reflect as their committed descriptors" {
-	assert matched(glslIr(uiVs), glslLinkedIr(uiFs, uiVs), [], uiShaderModule()) == "";
-	assert matched(glslIr(blurVs), glslLinkedIr(blurFs, blurVs), [], blurShaderModule()) == "";
+	assert matched("VOID2D", "uiFs", glslIr(uiVs), glslLinkedIr(uiFs, uiVs), [],
+		uiShaderModule()) == "";
+	assert matched("VOID2D", "blurFs", glslIr(blurVs), glslLinkedIr(blurFs, blurVs), [],
+		blurShaderModule()) == "";
 }
 
 test "a field of the wrong JSON kind is an error, not a zero" {
@@ -176,9 +184,11 @@ test "a field of the wrong JSON kind is an error, not a zero" {
 }
 
 test "descriptorSource prints a binding's keys in the descriptor's order" {
-	const m = programModule(LIT_TEXTURED_VS, LIT_TEXTURED_FS, ["EMISSIVE", "NORMAL_MAP", "SHADOWED", "NORMAL_MRT", "SKINNED"]);
+	const features = ["EMISSIVE", "NORMAL_MAP", "SHADOWED", "NORMAL_MRT", "SKINNED"];
+	const m = linkedProgram(LIT_TEXTURED_VS, LIT_TEXTURED_FS, features,
+		programEffects("CORE", "litTexturedFs", features));
 	assert m.ok;
-	const s = programSource(m.value, builtTarget());
+	const s = programSource(m.value, ShaderTarget.Msl);
 	assert s.ok;
 	const text = descriptorSource("lit", s.value, ["c", "c"], ["[]", "[]"]);
 	assert text.includes("{ group: 1, binding: 4, kind: \"texture\", visibility: 2, size: 0, " +

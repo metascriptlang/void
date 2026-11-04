@@ -77,6 +77,20 @@ program refuses one uniform declared at two bindings.
   (`printWgsl.ms` `isHoisted`, `hoistReason`).
 - **An attribute, varying or output is a scalar or vector,** WGSL's user-defined IO: refused at
   the author's field and in `irErrors` (src/shader/CLAUDE.md, "An author struct is a GLSL struct").
+- **Integer operations have WGSL's result on every target.** `emit.ms` writes the rewrite into the
+  IR, so no printer carries one (`ir.ms` `maskedShiftAmount`, `saturatingToInt`,
+  `definedUnsignedDivisor`). A shift amount that is no literal is `amount & 31u`, as WGSL's
+  shift takes it. `float32 as int32` is `Convert(Select(0.0, Clamp(x, lo, hi), x == x))`: WGSL
+  saturates, and NaN is 0 here (the WGSL text was not read for NaN; the form is the one place to
+  change). A uint32 `/` or `%` whose divisor is not a nonzero constant divides by
+  `max(divisor, 1u)`, which is WGSL's `x / 0u == x` and `x % 0u == 0u` and evaluates the divisor
+  once. The cost is the longer text of each; `x == x` assumes the target's compiler keeps NaN
+  compares, which no run has measured.
+- **Every IR type comes from a mapped source type.** `emit.ms` `looseType` maps float32 and
+  float64 to f32 (a float literal and a constant fold of literals are float64 in the checker,
+  and real shaders hold such expressions), and refuses any other type it cannot map, naming its
+  kind; only a void call keeps the void type. `irErrors` refuses an expression of type void
+  anywhere but a call statement, as the backstop.
 - **A discard demotes the invocation to a helper,** WGSL's meaning: it runs on, so a derivative
   its quad takes afterwards stays defined. GLSL, HLSL and SPIR-V end the invocation instead, and
   the void2d checker's `fwidth` tie bias read undefined values beside a clipped neighbour on GL
@@ -102,8 +116,8 @@ and an app's program is printed by `shaderProgram` while msc compiles it, then c
 driver as any source. The gate's oracle step runs `regen-shaders.sh --check`, which leaves every
 stage of every program in `out/irPrograms/`, then fxc and naga over it: 518 HLSL stages in 26 s
 and 518 WGSL files in 18 s, the regen itself about 4 min (2026-10-24, Windows); a missing tool
-is a named SKIP. GLSL stays a SKIP: naga reads GL GLSL only after a rewrite to Vulkan 450
-(combined samplers split, locations added) that lives outside the repository. On a Mac
+is a named SKIP. glslang (`scripts/validateGlsl.sh`) compiles every GLSL 430 and ES 3.00 stage
+with GL semantics: 1528 stages in 4 s, batched 200 to a process (2026-10-31, Windows). On a Mac
 `scripts/validateMsl.sh` compiles every MSL stage with `xcrun metal -c`, the `_ios` ones against
 the iphoneos SDK, with no options, as `newLibraryWithSource` gets none: 1036 stages in 2.5 min,
 plus the shader checks' `out/mslProbe/` (2026-10-24). Other hosts have no Metal compiler and

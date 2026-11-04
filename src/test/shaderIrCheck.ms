@@ -245,6 +245,16 @@ test "resources of one kind may share a binding, two kinds may not" {
 	assert irErrors(m).includes("resource 'particles': binding 1 is also 'albedo'");
 }
 
+test "only a module without entries leaves a binding unnumbered" {
+	let m = texturedModule();
+	m.resources.push(resource(ResourceKind.Texture, "detail", -1,
+		textureType(TextureShape.D2, ScalarKind.F32)));
+	assert irErrors(m).includes(
+		"resource 'detail': an entry's binding is numbered; only a segment's waits for the linker");
+	m.entries = [];
+	assert !irErrors(m).some((e) => e.startsWith("resource 'detail'"));
+}
+
 test "a uniform block holds no struct and a sampler is typed a sampler" {
 	let m = texturedModule();
 	m.structs[0].members.push(field("inner", structType(0)));
@@ -386,4 +396,17 @@ test "a runtime array is a storage buffer's type and nothing else's" {
 	assert irErrors(read)[0] ==
 		"function 'commandsToImage': a runtime array is read only through its storage buffer";
 	assert irErrors(computeModule()).length == 0;
+}
+
+test "an expression of type void is held by a call statement only" {
+	const none = exprOf(ExprKind.Call, new ShaderType(), 0, []);
+	let m = texturedModule();
+	prepend(m.functions[0], stmtOf(StmtKind.Call, none, []));
+	assert !irErrors(m).some((e) => e.includes("type void"));
+	prepend(m.functions[0], stmtOf(StmtKind.Let, none, []));
+	assert irErrors(m).some((e) => e.includes("a Let statement holds an expression of type void"));
+	m = texturedModule();
+	prepend(m.functions[0], stmtOf(StmtKind.Call,
+		intrinsicOf(Intrinsic.Abs, scalarType(ScalarKind.F32), [none]), []));
+	assert irErrors(m).some((e) => e.includes("an operand has type void"));
 }

@@ -26,10 +26,10 @@ import { printMsl } from "./printMsl";
 import { printSpirv } from "./printSpirv";
 import { printWgsl } from "./printWgsl";
 import { Reflection, reflectCompute, reflectProgram } from "./reflect";
-import { specialize } from "./specialize";
+import { specialize, withoutUnread } from "./specialize";
 
-struct Offsets {
-	structs: int32;
+export struct Offsets {
+	structs: int32[];
 	constants: int32;
 	resources: int32[];
 	ios: int32[];
@@ -37,12 +37,12 @@ struct Offsets {
 	workgroups: int32;
 }
 
-function shiftType(o: Offsets, t: ShaderType): void {
-	if (t.kind == ShaderTypeKind.Struct) { t.structIndex += o.structs; }
+export function shiftType(o: Offsets, t: ShaderType): void {
+	if (t.kind == ShaderTypeKind.Struct) { t.structIndex = o.structs[t.structIndex]; }
 	for (const e of t.element) { shiftType(o, e); }
 }
 
-function shiftExpr(o: Offsets, e: ShaderExpr): void {
+export function shiftExpr(o: Offsets, e: ShaderExpr): void {
 	shiftType(o, e.type);
 	match (e.kind) {
 		ExprKind.Constant => { e.index += o.constants; },
@@ -55,7 +55,7 @@ function shiftExpr(o: Offsets, e: ShaderExpr): void {
 	for (const operand of e.operands) { shiftExpr(o, operand); }
 }
 
-function shiftStmts(o: Offsets, stmts: ShaderStmt[]): void {
+export function shiftStmts(o: Offsets, stmts: ShaderStmt[]): void {
 	for (const s of stmts) {
 		shiftExpr(o, s.target);
 		shiftExpr(o, s.expr);
@@ -91,8 +91,12 @@ function append(into: ShaderModule, from: ShaderModule): void {
 		ios.push(io.stage == stage ? next : -1);
 		if (io.stage == stage) { next++; }
 	}
+	let structs: int32[] = [];
+	for (let i = 0; i < from.structs.length; i++) {
+		structs.push((into.structs.length + i) as int32);
+	}
 	let o: Offsets = {
-		structs: into.structs.length as int32,
+		structs,
 		constants: into.constants.length as int32,
 		resources: [],
 		ios,
@@ -146,17 +150,18 @@ function append(into: ShaderModule, from: ShaderModule): void {
 		into.entries.push(e);
 	}
 	for (const d of from.declarations) {
-		d.index += match (d.kind) {
-			DeclarationKind.Struct => o.structs,
-			DeclarationKind.Constant => o.constants,
-			DeclarationKind.Function => o.functions,
-			DeclarationKind.Workgroup => o.workgroups,
+		d.index = match (d.kind) {
+			DeclarationKind.Struct => o.structs[d.index],
+			DeclarationKind.Constant => d.index + o.constants,
+			DeclarationKind.Function => d.index + o.functions,
+			DeclarationKind.Workgroup => d.index + o.workgroups,
 		};
 		into.declarations.push(d);
 	}
 }
 
-function stageModule(text: string, on: string[], what: string): Result<ShaderModule, string> {
+export function stageModule(text: string, on: string[], what: string):
+	Result<ShaderModule, string> {
 	const lowered = irFromText(text);
 	if (!lowered.ok) { return Result.err(what + ": " + lowered.error); }
 	const specialized = specialize(lowered.value, on);
@@ -195,14 +200,14 @@ function colourWritten(m: ShaderModule): void {
 	}
 }
 
-function checked(m: ShaderModule, what: string): Result<ShaderModule, string> {
-	colourWritten(m);
-	const broken = irErrors(m);
+export function checked(m: ShaderModule, what: string): Result<ShaderModule, string> {
+	const kept = try withoutUnread(m);
+	const broken = irErrors(kept);
 	if (broken.length > 0) { return Result.err(what + ": " + broken[0]); }
-	return Result.ok(m);
+	return Result.ok(kept);
 }
 
-export function programModule(vertexText: string, fragmentText: string, on: string[]):
+export function joinedProgram(vertexText: string, fragmentText: string, on: string[]):
 	Result<ShaderModule, string> {
 	let m = try stageModule(vertexText, on, "the vertex stage");
 	const fragment = try stageModule(fragmentText, on, "the fragment stage");
@@ -211,14 +216,21 @@ export function programModule(vertexText: string, fragmentText: string, on: stri
 		m.entries[1].stage != ShaderStage.Fragment) {
 		return Result.err("a program is one vertex and one fragment entry");
 	}
-	return checked(m, "the program");
+	colourWritten(m);
+	return Result.ok(m);
+}
+
+export function programModule(vertexText: string, fragmentText: string, on: string[]):
+	Result<ShaderModule, string> {
+	return checked(try joinedProgram(vertexText, fragmentText, on), "the program");
 }
 
 export function computeModule(text: string, on: string[]): Result<ShaderModule, string> {
-	const m = try stageModule(text, on, "the compute stage");
+	let m = try stageModule(text, on, "the compute stage");
 	if (m.entries.length != 1 || m.entries[0].stage != ShaderStage.Compute) {
 		return Result.err("a compute program is one compute entry");
 	}
+	colourWritten(m);
 	return checked(m, "the compute program");
 }
 
