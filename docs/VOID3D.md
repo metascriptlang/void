@@ -7161,7 +7161,9 @@ keep its own proportions under a clip made for another skeleton.
 - `scene.ms` `setRetargetAnim(scene, node, true)` is `h3d.anim.Skin.Joint.retargetAnim`
   (`h3d/anim/Skin.hx:22`, applied in `h3d/scene/Skin.hx:90-96`): the node's translation at that
   call is its default, and every animation write keeps it and takes the clip's rotation and
-  scale. Every animation writer goes through `setAnimatedLocal` (`syncPose`, `samplePose`, the
+  scale. Heaps reads the joint's bind pose (`defMat`) instead, so here the call belongs before a
+  clip moves the joint: called after, it records the animated translation. With no node
+  retargeted, `setAnimatedLocal` is `setLocal` with no lookup. Every animation writer goes through `setAnimatedLocal` (`syncPose`, `samplePose`, the
   glTF compose commit, `animationTransition.ms`), which is where Heaps' joint sync applies it, so
   blends and transitions honour it too. Heaps also gates it on `Skin.enableRetargeting`; the
   per-node flag is the only switch here.
