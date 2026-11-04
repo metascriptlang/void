@@ -230,6 +230,7 @@ import "./pickCheck";
 import "./layersCheck";
 import "./renderOrderCheck";
 import "./passListSortCheck";
+import "./residentRowsCheck";
 import "./particleFadeCheck";
 import "./trailCheck";
 import "./graphics3dCheck";

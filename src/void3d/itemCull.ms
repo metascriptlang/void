@@ -58,6 +58,8 @@ export struct ItemPair {
 // A row whose item is a plain mesh draw (no range, skin, instances or LOD) names its pair, whose
 // checks are the item's; `itemChecks` counts the other rows, which need the per-item checks.
 // `lods` lists, ascending, every row whose item was written with a LOD pick.
+// `changed` lists the slots whose world row was written since residentRows.ms last uploaded them,
+// each once (`marked`), in the order they were written.
 // `bins` holds every bin a row was ever written into, `binOf` the first of each mesh and material
 // index; like `pairs`, a bin no row names stays for the next row of its key.
 export interface ItemCulls {
@@ -71,12 +73,14 @@ export interface ItemCulls {
 	bins: Vec<ItemBin>;
 	binOf: Map<uint64, int32>;
 	worldRows: Vec<float32>;
+	changed: Vec<int32>;
+	marked: Vec<boolean>;
 }
 
 export function create(this typeof ItemCulls): ItemCulls {
 	return {
 		rows: [], spheres: [], bounds: [], pairs: [], pairOf: new Map<uint64, int32>(), itemChecks: 0, lods: [],
-		bins: [], binOf: new Map<uint64, int32>(), worldRows: [],
+		bins: [], binOf: new Map<uint64, int32>(), worldRows: [], changed: [], marked: [],
 	};
 }
 
@@ -258,6 +262,11 @@ export function writeItemCull(
 	const floats: int32 = (at + 1) * MESH_INSTANCE_STRIDE;
 	while ((culls.worldRows.length as int32) < floats) { culls.worldRows.push(0.0); }
 	writeWorldRow(culls.worldRows, at, item.world);
+	while ((culls.marked.length as int32) <= at) { culls.marked.push(false); }
+	if (!culls.marked[at]) {
+		culls.marked[at] = true;
+		culls.changed.push(at);
+	}
 }
 
 function listLod(culls: ItemCulls, at: int32): void {
