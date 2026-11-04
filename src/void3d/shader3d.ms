@@ -264,6 +264,26 @@ export struct PbrEmissiveMaterialParams {
 	emissive: Vec4f;
 }
 
+// gpu3d.ms COLOR_TRANSFORM_*: a colour-transform key's own block, then the transform's floats.
+export struct ColorTransformMaterialParams {
+	material: Vec4f;
+	materialColor: Vec4f;
+	colorMatrix: Mat4x4f;
+	colorAdd: Vec4f;
+}
+
+export struct PbrColorTransformMaterialParams {
+	material: Vec4f;
+	materialColor: Vec4f;
+	pbr: Vec4f;
+	uvMatrix: Vec4f;
+	uvMotion: Vec4f;
+	parallax: Vec4f;
+	specular: Vec4f;
+	colorMatrix: Mat4x4f;
+	colorAdd: Vec4f;
+}
+
 export struct EmissiveMaterialParams {
 	material: Vec4f;
 	materialColor: Vec4f;
@@ -358,6 +378,8 @@ export struct LitBindings {
 	@binding(3) movingEmissiveMaterialParams: MovingEmissiveMaterialParams;
 	@binding(3) pbrMaterialParams: PbrMaterialParams;
 	@binding(3) pbrEmissiveMaterialParams: PbrEmissiveMaterialParams;
+	@binding(3) colorTransformMaterialParams: ColorTransformMaterialParams;
+	@binding(3) pbrColorTransformMaterialParams: PbrColorTransformMaterialParams;
 	@binding(1) lightParams: LightParams;
 	@binding(6) frameParams: FrameParams;
 	@binding(5) shadowParams: ShadowParams;
@@ -386,6 +408,7 @@ export struct LitBindings {
 export struct UnlitBindings {
 	@binding(3) unlitMaterialParams: UnlitMaterialParams;
 	@binding(3) movingUnlitMaterialParams: MovingUnlitMaterialParams;
+	@binding(3) colorTransformUnlitMaterialParams: ColorTransformMaterialParams;
 	@binding(6) frameParams: FrameParams;
 	@binding(0) baseTexture: Texture2d;
 	@binding(0) baseSampler: Sampler;
@@ -409,6 +432,7 @@ export struct LitKey {
 	@feature(PBR_MAPS) pbrMaps: boolean;
 	@feature(OCCLUSION_UV_B) occlusionUvB: boolean;
 	@feature(PARALLAX) parallax: boolean;
+	@feature(COLOR_TRANSFORM) colorTransform: boolean;
 }
 
 export struct LitOutput {
@@ -1397,7 +1421,11 @@ export function materialOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.material;
 		} else {
-			return b.pbrMaterialParams.material;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.material;
+			} else {
+				return b.pbrMaterialParams.material;
+			}
 		}
 	} else {
 		if (key.uvTransform || key.backTexture || key.dissolve) {
@@ -1410,7 +1438,11 @@ export function materialOf(b: LitBindings, key: LitKey): Vec4f {
 			if (key.emissive) {
 				return b.emissiveMaterialParams.material;
 			} else {
-				return b.materialParams.material;
+				if (key.colorTransform) {
+					return b.colorTransformMaterialParams.material;
+				} else {
+					return b.materialParams.material;
+				}
 			}
 		}
 	}
@@ -1421,7 +1453,11 @@ export function materialColorOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.materialColor;
 		} else {
-			return b.pbrMaterialParams.materialColor;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.materialColor;
+			} else {
+				return b.pbrMaterialParams.materialColor;
+			}
 		}
 	} else {
 		if (key.uvTransform || key.backTexture || key.dissolve) {
@@ -1434,9 +1470,36 @@ export function materialColorOf(b: LitBindings, key: LitKey): Vec4f {
 			if (key.emissive) {
 				return b.emissiveMaterialParams.materialColor;
 			} else {
-				return b.materialParams.materialColor;
+				if (key.colorTransform) {
+					return b.colorTransformMaterialParams.materialColor;
+				} else {
+					return b.materialParams.materialColor;
+				}
 			}
 		}
+	}
+}
+
+// h3d.shader.ColorMatrix (ColorMatrix.hx:8-14) then h3d.shader.ColorAdd (ColorAdd.hx:8-12) on
+// the surface colour, before the lights multiply it in, where Heaps runs a pass's own shaders.
+export function colorTransformed(color: Vec4f, matrix: Mat4x4f, add: Vec4f): Vec4f {
+	const rgb = (matrix * vec4f(color.rgb, 1.0)).rgb + add.rgb;
+	return vec4f(rgb, (matrix * color).a);
+}
+
+export function colorMatrixOf(b: LitBindings, key: LitKey): Mat4x4f {
+	if (key.pbr) {
+		return b.pbrColorTransformMaterialParams.colorMatrix;
+	} else {
+		return b.colorTransformMaterialParams.colorMatrix;
+	}
+}
+
+export function colorAddOf(b: LitBindings, key: LitKey): Vec4f {
+	if (key.pbr) {
+		return b.pbrColorTransformMaterialParams.colorAdd;
+	} else {
+		return b.colorTransformMaterialParams.colorAdd;
 	}
 }
 
@@ -1625,7 +1688,11 @@ export function pbrOf(b: LitBindings, key: LitKey): Vec4f {
 	if (key.emissive) {
 		return b.pbrEmissiveMaterialParams.pbr;
 	} else {
-		return b.pbrMaterialParams.pbr;
+		if (key.colorTransform) {
+			return b.pbrColorTransformMaterialParams.pbr;
+		} else {
+			return b.pbrMaterialParams.pbr;
+		}
 	}
 }
 
@@ -1633,7 +1700,11 @@ export function specularOf(b: LitBindings, key: LitKey): Vec4f {
 	if (key.emissive) {
 		return b.pbrEmissiveMaterialParams.specular;
 	} else {
-		return b.pbrMaterialParams.specular;
+		if (key.colorTransform) {
+			return b.pbrColorTransformMaterialParams.specular;
+		} else {
+			return b.pbrMaterialParams.specular;
+		}
 	}
 }
 
@@ -1648,7 +1719,11 @@ export function parallaxStepsOf(b: LitBindings, key: LitKey): float32 {
 	if (key.emissive) {
 		return b.pbrEmissiveMaterialParams.parallax.x;
 	} else {
-		return b.pbrMaterialParams.parallax.x;
+		if (key.colorTransform) {
+			return b.pbrColorTransformMaterialParams.parallax.x;
+		} else {
+			return b.pbrMaterialParams.parallax.x;
+		}
 	}
 }
 
@@ -1657,7 +1732,11 @@ export function uvMatrixOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.uvMatrix;
 		} else {
-			return b.pbrMaterialParams.uvMatrix;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.uvMatrix;
+			} else {
+				return b.pbrMaterialParams.uvMatrix;
+			}
 		}
 	} else {
 		if (key.emissive) {
@@ -1673,7 +1752,11 @@ export function uvMotionOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.uvMotion;
 		} else {
-			return b.pbrMaterialParams.uvMotion;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.uvMotion;
+			} else {
+				return b.pbrMaterialParams.uvMotion;
+			}
 		}
 	} else {
 		if (key.emissive) {
@@ -2237,7 +2320,10 @@ export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Lit
 	const params = materialOf(b, key);
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
 	const surfaceNormal = n;
-	const surfaceColor = tintedSurface(b, key, input.baseColor);
+	let surfaceColor = tintedSurface(b, key, input.baseColor);
+	if (key.colorTransform) {
+		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
+	}
 	let shaded = vec4f(0.0);
 	if (key.pbr) {
 		const pbrValues = pbrOf(b, key).xyz;
@@ -2311,9 +2397,12 @@ export function litTexturedFs(
 		const face = faceOf(params.z, input.frontFacing);
 		n = mappedNormal(normalize(input.worldNormal), input.worldTangent, face, normalTexel);
 	}
-	const surfaceColor = tintedSurface(
+	let surfaceColor = tintedSurface(
 		b, key, vec4f(input.baseColor.rgb * texel.rgb, input.baseColor.a * texel.a),
 	);
+	if (key.colorTransform) {
+		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
+	}
 	let shaded = vec4f(0.0);
 	if (key.pbr) {
 		let pbrValues = pbrOf(b, key).xyz;
@@ -2372,7 +2461,11 @@ export function materialOf(b: UnlitBindings, key: LitKey): Vec4f {
 	if (key.uvTransform || key.backTexture || key.dissolve) {
 		return b.movingUnlitMaterialParams.material;
 	} else {
-		return b.unlitMaterialParams.material;
+		if (key.colorTransform) {
+			return b.colorTransformUnlitMaterialParams.material;
+		} else {
+			return b.unlitMaterialParams.material;
+		}
 	}
 }
 
@@ -2380,7 +2473,11 @@ export function materialColorOf(b: UnlitBindings, key: LitKey): Vec4f {
 	if (key.uvTransform || key.backTexture || key.dissolve) {
 		return b.movingUnlitMaterialParams.materialColor;
 	} else {
-		return b.unlitMaterialParams.materialColor;
+		if (key.colorTransform) {
+			return b.colorTransformUnlitMaterialParams.materialColor;
+		} else {
+			return b.unlitMaterialParams.materialColor;
+		}
 	}
 }
 
@@ -2450,6 +2547,10 @@ export function unlitTexturedFs(
 		texel = straightTexel(texel);
 	}
 	let shaded = unlitShade(texel, input.baseColor, materialColorOf(b, key));
+	if (key.colorTransform) {
+		shaded = colorTransformed(shaded, b.colorTransformUnlitMaterialParams.colorMatrix,
+			b.colorTransformUnlitMaterialParams.colorAdd);
+	}
 	if (key.dissolve) {
 		const edge = b.movingUnlitMaterialParams.dissolveEdge;
 		shaded = dissolveEdgeOver(shaded, noise, b.movingUnlitMaterialParams.dissolve, edge);

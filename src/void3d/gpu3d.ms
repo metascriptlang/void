@@ -117,6 +117,9 @@ export struct ProgramKey {
 	// Heaps' Parallax as PbrMaterial adds it: the UV steps along the view, in the normal map's
 	// tangent basis, until it passes the height in the pbr-maps texture's alpha.
 	parallax: boolean;
+	// Heaps' ColorMatrix then ColorAdd on the surface colour before lighting, from floats appended
+	// after the key's own block (COLOR_TRANSFORM_*), as Bevy's ExtendedMaterial appends its own.
+	colorTransform: boolean;
 }
 
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
@@ -124,7 +127,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
 		uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
 		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
-		parallax: false,
+		parallax: false, colorTransform: false,
 	};
 }
 
@@ -221,6 +224,13 @@ export function withParallax(this key: ProgramKey): ProgramKey {
 	return { ...key, parallax: true };
 }
 
+export function withColorTransform(this key: ProgramKey): ProgramKey {
+	const surface: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
+		key.program == Program.UnlitTextured;
+	if (!surface || key.moves() || key.emissive) { return key.stopOnFeature("colour transform"); }
+	return { ...key, colorTransform: true };
+}
+
 export function withNormalMrt(this key: ProgramKey): ProgramKey {
 	const mesh: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
 		key.program == Program.UnlitTextured;
@@ -246,7 +256,8 @@ export function bits(this key: ProgramKey): int32 {
 		((key.emissive ? 1 : 0) << 13) | ((key.normalMap ? 1 : 0) << 14) |
 		((key.skinned ? 1 : 0) << 15) | ((key.normalMrt ? 1 : 0) << 16) |
 		((key.pbr ? 1 : 0) << 17) | ((key.pbrMaps ? 1 : 0) << 18) |
-		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20);
+		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20) |
+		((key.colorTransform ? 1 : 0) << 21);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -262,9 +273,10 @@ export function describe(this key: ProgramKey): string {
 	const normalMrt: string = key.normalMrt ? " normal-MRT" : "";
 	const pbr: string = (key.pbr ? " pbr" : "") + (key.pbrMaps ? " pbr-maps" : "") +
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
+	const transform: string = key.colorTransform ? " colour-transform" : "";
 	const features: string =
 		`${premultiplied}${cutout}${shadowed}${uv}${back}${dissolve}${emissive}${normalMap}` +
-		skin + normalMrt + pbr;
+		skin + normalMrt + pbr + transform;
 	return `${key.preset.toString()} ${key.program.toString()}${features}`;
 }
 
@@ -398,7 +410,7 @@ export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 		...key.withPreset(Preset.Shadow), premultiplied: false, shadowed: false,
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
-		parallax: key.parallax && key.cutout,
+		parallax: key.parallax && key.cutout, colorTransform: false,
 	};
 	if (!declares(cast)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(cast);
@@ -734,6 +746,16 @@ export function movingBase(key: ProgramKey): int32 {
 }
 export function emissiveBase(key: ProgramKey): int32 {
 	return movingBase(key) + (key.moves() ? MOVING_LENGTH : 0);
+}
+
+// A colour-transform key's floats at colorTransformBase(key) plus these: Heaps' ColorMatrix
+// (ColorMatrix.hx:8-14) as Mat4.writeTo writes its rows, then ColorAdd's rgb (ColorAdd.hx:8-12).
+export const COLOR_TRANSFORM_MATRIX: int32 = 0;
+export const COLOR_TRANSFORM_ADD: int32 = 16;
+export const COLOR_TRANSFORM_LENGTH: int32 = 20;
+
+export function colorTransformBase(key: ProgramKey): int32 {
+	return emissiveBase(key) + (key.emissive ? EMISSIVE_LENGTH : 0);
 }
 
 // A billboard material's block (binding=2): its colour, then at BILLBOARD_LIGHT 0 to leave the

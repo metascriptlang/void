@@ -28,7 +28,12 @@ import {
 	PBR_UV_MATRIX,
 	PBR_SPECULAR,
 	PBR_REFLECTANCE,
+	COLOR_TRANSFORM_ADD,
+	COLOR_TRANSFORM_LENGTH,
+	COLOR_TRANSFORM_MATRIX,
+	colorTransformBase,
 } from "./gpu3d";
+import { Mat4, Vec3 } from "../math/math3d";
 import { PbrProperties, PbrResponseError, PBR_DEFAULT_REFLECTANCE } from "./pbrResponse";
 import { TextureId, NO_TEXTURE } from "./texture";
 
@@ -383,4 +388,25 @@ export function pbrBlock(
 	for (let i = 0; i < 3; i++) { values[PBR_SPECULAR + i] = 1.0; }
 	values[PBR_REFLECTANCE] = PBR_DEFAULT_REFLECTANCE;
 	return Result.ok(values);
+}
+
+// `values`, a colour-transform key's own block, with the transform appended after it
+// (gpu3d.ms COLOR_TRANSFORM_*): `matrix` on the surface colour, then `add` on its rgb.
+export function appendColorTransform(
+	ref values: Vec<float32>,
+	key: ProgramKey,
+	matrix: Mat4,
+	add: Vec3,
+): void {
+	const base: int32 = colorTransformBase(key);
+	if (!key.colorTransform || (values.length as int32) != base) {
+		console.log(`void3d: appendColorTransform for ${key.describe()} over ` +
+			`${values.length} floats, not its block of ${base}`);
+		unreachable;
+	}
+	for (let i = 0; i < COLOR_TRANSFORM_LENGTH; i++) { values.push(0.0); }
+	matrix.writeTo(values, base + COLOR_TRANSFORM_MATRIX);
+	values[base + COLOR_TRANSFORM_ADD] = add.x;
+	values[base + COLOR_TRANSFORM_ADD + 1] = add.y;
+	values[base + COLOR_TRANSFORM_ADD + 2] = add.z;
 }

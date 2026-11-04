@@ -54,6 +54,9 @@ import {
 	PBR_UV_SCROLL,
 	UNLIT_MATERIAL_COLOR,
 	UNLIT_MATERIAL_UNIFORM_LENGTH,
+	COLOR_TRANSFORM_ADD,
+	COLOR_TRANSFORM_LENGTH,
+	COLOR_TRANSFORM_MATRIX,
 } from "../void3d/gpu3d";
 import {
 	MovingEmissiveMaterialParams,
@@ -358,4 +361,23 @@ test "a PbrEmissiveMaterialParams write lands where the emissive pbr block lays 
 	};
 	assert writeDisagreements(litPbrEmissive(), PBR_FIELDS, value) == "",
 		"PbrEmissiveMaterialParams write layout";
+}
+
+function transformAt(members: BlockMember[], base: int32): boolean {
+	const matrix: int32 = indexOf(members, "colorMatrix");
+	const add: int32 = indexOf(members, "colorAdd");
+	return matrix >= 0 && add >= 0 && members[matrix].offset == base + COLOR_TRANSFORM_MATRIX &&
+		members[add].offset == base + COLOR_TRANSFORM_ADD &&
+		lengthOf(members) == base + COLOR_TRANSFORM_LENGTH;
+}
+
+test "a colour-transform block is the key's own block and then the transform's floats" {
+	assert transformAt(membersOf(LIT_TEXTURED_VS, LIT_TEXTURED_FS, "litTexturedFs",
+		["COLOR_TRANSFORM"], "colorTransformMaterialParams"), MATERIAL_UNIFORM_LENGTH), "lit";
+	assert transformAt(membersOf(LIT_TEXTURED_VS, LIT_TEXTURED_FS, "litTexturedFs",
+		["PBR", "COLOR_TRANSFORM"], "pbrColorTransformMaterialParams"),
+		PBR_MATERIAL_UNIFORM_LENGTH), "pbr";
+	assert transformAt(membersOf(UNLIT_TEXTURED_VS, UNLIT_TEXTURED_FS, "unlitTexturedFs",
+		["COLOR_TRANSFORM"], "colorTransformUnlitMaterialParams"),
+		UNLIT_MATERIAL_UNIFORM_LENGTH), "unlit";
 }
