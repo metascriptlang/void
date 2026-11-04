@@ -642,26 +642,39 @@ export function pickMeshLods(
 	}
 	const eye: Vec3 = vec3(camera[CAMERA_EYE], camera[CAMERA_EYE + 1], camera[CAMERA_EYE + 2]);
 	for (let i = 0; i < (items.length as int32); i++) {
-		const pick = items[i].lod;
-		if (pick === null) { continue; }
-		const source = items[i].lodSource;
-		if (source !== null) {
-			if (source >= i || items[source].lod === null) {
-				return Result.err(RendererError.MeshLod);
-			}
-			items[i].lodRatio = items[source].lodRatio;
-		} else {
-			const own = pick.screenRatioFor(items[i].world, eye, camera[CAMERA_PROJECTION_X],
-				camera[CAMERA_PROJECTION_Y], camera[CAMERA_NEAR], renderer.meshLodScale);
-			if (!own.ok) { return Result.err(RendererError.MeshLod); }
-			items[i].lodRatio = own.value;
-		}
-		const picked = pick.rangeFor(items[i].lodRatio);
-		if (!picked.ok) { return Result.err(RendererError.MeshLod); }
-		const range = picked.value;
-		items[i].lodCulled = range === null;
-		if (range !== null) { items[i].range = { base: range.base, count: range.count }; }
+		if (items[i].lod === null) { continue; }
+		const done: Result<void, RendererError> = pickMeshLod(renderer, items, i, eye, camera);
+		if (!done.ok) { return done; }
 	}
+	return Result.ok(null);
+}
+
+function pickMeshLod(
+	renderer: Renderer,
+	items: Span<DrawItem>,
+	i: int32,
+	eye: Vec3,
+	camera: Readonly<Span<float32>>,
+): Result<void, RendererError> {
+	const pick = items[i].lod;
+	if (pick === null) { return Result.ok(null); }
+	const source = items[i].lodSource;
+	if (source !== null) {
+		if (source >= i || items[source].lod === null) {
+			return Result.err(RendererError.MeshLod);
+		}
+		items[i].lodRatio = items[source].lodRatio;
+	} else {
+		const own = pick.screenRatioFor(items[i].world, eye, camera[CAMERA_PROJECTION_X],
+			camera[CAMERA_PROJECTION_Y], camera[CAMERA_NEAR], renderer.meshLodScale);
+		if (!own.ok) { return Result.err(RendererError.MeshLod); }
+		items[i].lodRatio = own.value;
+	}
+	const picked = pick.rangeFor(items[i].lodRatio);
+	if (!picked.ok) { return Result.err(RendererError.MeshLod); }
+	const range = picked.value;
+	items[i].lodCulled = range === null;
+	if (range !== null) { items[i].range = { base: range.base, count: range.count }; }
 	return Result.ok(null);
 }
 
