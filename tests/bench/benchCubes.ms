@@ -351,7 +351,9 @@ function frame(): void {
 		return;
 	}
 	const drawn: Result<int32, ForwardError> =
-		renderFrame(forward, items, cameraValues, lights, fbWidth(), fbHeight());
+		renderFrame(
+			forward, items, cameraValues, lights, fbWidth(), fbHeight(), scene.itemCulls,
+		);
 	if (!drawn.ok) {
 		console.log(`benchCubes: the frame was refused, ${drawn.error.toString()}`);
 		unreachable;
@@ -362,7 +364,9 @@ function phasedFrame(t0: float64, t1: float64, t2: float64): void {
 	clearFrameSteps();
 	const t3: float64 = performance.now();
 	const prepared: Result<int32, ForwardError> =
-		prepareFrame(forward, items, cameraValues, lights, fbWidth(), fbHeight());
+		prepareFrame(
+			forward, items, cameraValues, lights, fbWidth(), fbHeight(), scene.itemCulls,
+		);
 	if (!prepared.ok) {
 		console.log(`benchCubes: the frame was refused, ${prepared.error.toString()}`);
 		unreachable;
