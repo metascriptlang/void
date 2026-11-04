@@ -96,6 +96,7 @@ import {
 	drawShadowPass,
 	exposureMultiplier,
 	pickMeshLods,
+	sceneDepthFormat,
 } from "./renderer";
 import { CameraView } from "./camera";
 
@@ -221,6 +222,10 @@ export enum PixelArtError {
 	ClusterUpload,
 	// The view set with setCameraView was resolved for another size than the scene target.
 	ClusterViewSize,
+	// As ForwardError.StencilTarget and StencilDepthSampled; the post pass's DepthTexture source
+	// samples the scene depth.
+	StencilTarget,
+	StencilDepthSampled,
 }
 
 export interface PixelArtRenderer {
@@ -400,9 +405,10 @@ export function create(
 	context: DrawContext,
 	settings: PixelArtSettings,
 	look: PixelArtLook,
+	stencil: boolean = false,
 ): Result<PixelArtRenderer, PixelArtError> {
 	context.requireOpen("PixelArtRenderer.create");
-	return make(context, settings, look, false);
+	return make(context, settings, look, false, stencil);
 }
 
 // The same, drawing the scene into an Rgba16f target tone mapped into `colorTarget` before the
@@ -412,10 +418,11 @@ export function createHdr(
 	context: DrawContext,
 	settings: PixelArtSettings,
 	look: PixelArtLook,
+	stencil: boolean = false,
 ): Result<PixelArtRenderer, PixelArtError> {
 	context.requireOpen("PixelArtRenderer.createHdr");
 	return PixelArtRenderer.createHdrWhere(
-		context, settings, look, formatRenderable(PixelFormat.Rgba16f),
+		context, settings, look, formatRenderable(PixelFormat.Rgba16f), stencil,
 	);
 }
 
@@ -426,12 +433,13 @@ export function createHdrWhere(
 	settings: PixelArtSettings,
 	look: PixelArtLook,
 	rgba16fRenderable: boolean,
+	stencil: boolean = false,
 ): Result<PixelArtRenderer, PixelArtError> {
 	context.requireOpen("PixelArtRenderer.createHdrWhere");
 	if (!rgba16fRenderable) {
 		return Result.err(PixelArtError.HdrUnsupported);
 	}
-	return make(context, settings, look, true);
+	return make(context, settings, look, true, stencil);
 }
 
 function make(
@@ -439,6 +447,7 @@ function make(
 	settings: PixelArtSettings,
 	look: PixelArtLook,
 	hdr: boolean,
+	stencil: boolean,
 ): Result<PixelArtRenderer, PixelArtError> {
 	if (!look.fog.hasValidRange()) { return Result.err(PixelArtError.FogRange); }
 	let blocks: Vec<int32> = [
@@ -486,7 +495,7 @@ function make(
 		stages: planStages(settings, hdr),
 		colorTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		normalTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
-		depthTarget: RenderTarget.unallocated(PixelFormat.Depth, true),
+		depthTarget: RenderTarget.unallocated(sceneDepthFormat(stencil), true),
 		postTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 },
 		palette: palette.value,
@@ -508,7 +517,17 @@ function make(
 		closed: false,
 	};
 	made.core.linearOutput = hdr;
+	made.core.depthStencil = stencil;
 	return Result.ok(made);
+}
+
+// The scene or translucent pass's layout with the depth this renderer allocates.
+export function sceneLayout(this renderer: PixelArtRenderer, translucent: boolean): TargetLayout {
+	const hdr: boolean = renderer.toneMap !== null;
+	const layout: TargetLayout = translucent ?
+		(hdr ? HDR_TRANSLUCENT_LAYOUT : TRANSLUCENT_LAYOUT) :
+		(hdr ? HDR_SCENE_LAYOUT : SCENE_LAYOUT);
+	return { ...layout, depth: sceneDepthFormat(renderer.core.depthStencil) };
 }
 
 export function setSettings(renderer: PixelArtRenderer, settings: PixelArtSettings): void {
@@ -644,9 +663,8 @@ function drawScene(renderer: PixelArtRenderer, items: Readonly<Span<DrawItem>>):
 	const sampled: boolean = renderer.settings.postReadsDepth();
 	renderer.sceneDepth.store = storeWhen(translucent || sampled);
 	renderer.translucentDepth.store = storeWhen(sampled);
-	const hdr: boolean = renderer.toneMap !== null;
-	const scene: TargetLayout = hdr ? HDR_SCENE_LAYOUT : SCENE_LAYOUT;
-	const blended: TargetLayout = hdr ? HDR_TRANSLUCENT_LAYOUT : TRANSLUCENT_LAYOUT;
+	const scene: TargetLayout = renderer.sceneLayout(false);
+	const blended: TargetLayout = renderer.sceneLayout(true);
 	beginPass(renderer.sceneColors, renderer.sceneDepth);
 	drawPhase(core, Phase.Opaque, items, scene);
 	endPass();
@@ -717,6 +735,8 @@ function fromCore(error: RendererError): PixelArtError {
 		RendererError.ClusterViewStale => PixelArtError.ClusterViewStale,
 		RendererError.ClusterAssign => PixelArtError.ClusterAssign,
 		RendererError.ClusterUpload => PixelArtError.ClusterUpload,
+		RendererError.StencilTarget => PixelArtError.StencilTarget,
+		RendererError.StencilDepthSampled => PixelArtError.StencilDepthSampled,
 	};
 }
 
@@ -833,6 +853,9 @@ export function prepareFrame(
 		return Result.err(PixelArtError.RampLevels);
 	}
 	const _phases = try phasesFitTargets(context, items, renderer.settings.postReadsDepth());
+	if (renderer.core.depthStencil && renderer.settings.postReadsDepth()) {
+		return Result.err(PixelArtError.StencilDepthSampled);
+	}
 	const clusterView: CameraView | null = renderer.core.cameraView;
 	if (clusterView !== null &&
 		(clusterView.texelWidth != view.width || clusterView.texelHeight != view.height)) {

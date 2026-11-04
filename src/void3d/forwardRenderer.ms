@@ -78,6 +78,7 @@ import {
 	exposureMultiplier,
 	pickMeshLods,
 	keepPrepared,
+	sceneDepthFormat,
 } from "./renderer";
 import { CameraView } from "./camera";
 
@@ -159,6 +160,10 @@ export enum ForwardError {
 	ClusterViewSize,
 	// setSky shows a sky and no environment is attached to draw it from.
 	SkyWithoutEnvironment,
+	// RendererError.StencilTarget.
+	StencilTarget,
+	// RendererError.StencilDepthSampled, and the outline's mask, which samples the scene depth.
+	StencilDepthSampled,
 }
 
 // Floats of the uniform pool the preset needs: the core's blocks, and nothing of its own.
@@ -193,13 +198,15 @@ const SCREEN_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
 // Creates the core and adds the copy material to `context`. No GPU object is made here: the
 // first prepareFrame makes them.
+// `stencil` allocates the scene depth as DepthStencil, which a material's Pass.stencil needs.
 export function create(
 	this typeof ForwardRenderer,
 	context: DrawContext,
 	background: Vec4,
+	stencil: boolean = false,
 ): Result<ForwardRenderer, ForwardError> {
 	context.requireOpen("ForwardRenderer.create");
-	return make(context, background, false);
+	return make(context, background, false, stencil);
 }
 
 // The same, drawing the scene into an Rgba16f target the preset tone maps
@@ -210,10 +217,11 @@ export function createHdr(
 	this typeof ForwardRenderer,
 	context: DrawContext,
 	background: Vec4,
+	stencil: boolean = false,
 ): Result<ForwardRenderer, ForwardError> {
 	context.requireOpen("ForwardRenderer.createHdr");
 	return ForwardRenderer.createHdrWhere(
-		context, background, formatRenderable(PixelFormat.Rgba16f),
+		context, background, formatRenderable(PixelFormat.Rgba16f), stencil,
 	);
 }
 
@@ -223,18 +231,20 @@ export function createHdrWhere(
 	context: DrawContext,
 	background: Vec4,
 	rgba16fRenderable: boolean,
+	stencil: boolean = false,
 ): Result<ForwardRenderer, ForwardError> {
 	context.requireOpen("ForwardRenderer.createHdrWhere");
 	if (!rgba16fRenderable) {
 		return Result.err(ForwardError.HdrUnsupported);
 	}
-	return make(context, background, true);
+	return make(context, background, true, stencil);
 }
 
 function make(
 	context: DrawContext,
 	background: Vec4,
 	hdr: boolean,
+	stencil: boolean,
 ): Result<ForwardRenderer, ForwardError> {
 	let blocks: Vec<int32> = [VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, FRAME_UNIFORM_LENGTH];
 	for (const length of TONE_MAP_PASS_BLOCKS) { blocks.push(length); }
@@ -257,7 +267,7 @@ function make(
 		core: core.value,
 		background: background,
 		colorTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
-		depthTarget: RenderTarget.unallocated(PixelFormat.Depth, true),
+		depthTarget: RenderTarget.unallocated(sceneDepthFormat(stencil), true),
 		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 },
 		linearSampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0 },
 		scaledCopy: ScaledCopy.empty(),
@@ -278,7 +288,14 @@ function make(
 		closed: false,
 	};
 	made.core.linearOutput = hdr;
+	made.core.depthStencil = stencil;
 	return Result.ok(made);
+}
+
+// The scene pass's layout with the depth this renderer allocates.
+export function sceneLayout(this renderer: ForwardRenderer): TargetLayout {
+	const layout: TargetLayout = renderer.toneMap !== null ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
+	return { ...layout, depth: sceneDepthFormat(renderer.core.depthStencil) };
 }
 
 
@@ -318,6 +335,8 @@ function fromCore(error: RendererError): ForwardError {
 		RendererError.ClusterViewStale => ForwardError.ClusterViewStale,
 		RendererError.ClusterAssign => ForwardError.ClusterAssign,
 		RendererError.ClusterUpload => ForwardError.ClusterUpload,
+		RendererError.StencilTarget => ForwardError.StencilTarget,
+		RendererError.StencilDepthSampled => ForwardError.StencilDepthSampled,
 	};
 }
 
@@ -427,6 +446,7 @@ export function prepareFrame(
 		if (widthError !== null) { return Result.err(widthError); }
 		const phases: ForwardError | null = outlinePhases(renderer.core.context, items);
 		if (phases !== null) { return Result.err(phases); }
+		if (renderer.core.depthStencil) { return Result.err(ForwardError.StencilDepthSampled); }
 	}
 	const environment: Environment | null = renderer.core.environment;
 	if (renderer.sky.shows() && environment === null) {
@@ -474,7 +494,7 @@ export function prepareFrame(
 		drawOutlined(renderer, outline, items, width, height);
 	} else if (toneMap !== null) {
 		beginPass(renderer.hdrColors, renderer.sceneDepth);
-		drawSceneLists(renderer, items, FORWARD_HDR_LAYOUT);
+		drawSceneLists(renderer, items, renderer.sceneLayout());
 		endPass();
 		drawSceneDecals(renderer, Phase.Decal, items, renderer.decalColors,
 			renderer.depthTarget.asTexture());
@@ -483,7 +503,7 @@ export function prepareFrame(
 			renderer.depthTarget.asTexture());
 	} else {
 		beginPass(renderer.sceneColors, renderer.sceneDepth);
-		drawSceneLists(renderer, items, FORWARD_LAYOUT);
+		drawSceneLists(renderer, items, renderer.sceneLayout());
 		endPass();
 		drawSceneDecals(renderer, Phase.Decal, items, renderer.decalColors,
 			renderer.depthTarget.asTexture());
