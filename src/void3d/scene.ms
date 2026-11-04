@@ -264,6 +264,8 @@ export struct MeshInstance {
 	// h3d.scene.MeshBatch's instanced primitive: rows of a MeshInstances stream the node pins and
 	// draws its mesh at, each row a world matrix, in place of the node's own world.
 	instances: InstanceRun | null;
+	notShadowCaster: boolean;
+	notShadowReceiver: boolean;
 	// The item this mesh fills in the kept list, -1 when it has none, and whether that item
 	// waits in `dirtySlots`.
 	drawSlot: int32;
@@ -570,6 +572,8 @@ export function addMeshNode(
 		morphRevision: 0,
 		lod: null,
 		instances: null,
+		notShadowCaster: false,
+		notShadowReceiver: false,
 		drawSlot: -1,
 		itemDirty: false,
 	});
@@ -1403,6 +1407,21 @@ export function setMaterialOf(
 	return Result.ok(node);
 }
 
+// h3d.mat.Material's castShadows and receiveShadows for one mesh node: `false` keeps the node out
+// of the shadow pass, or out of the shadow lookup, while its material stays shared with nodes that
+// keep both. `true` leaves the choice to the material.
+export function setCastShadows(scene: Scene3D, id: NodeId3D, cast: boolean): void {
+	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setCastShadows");
+	scene.meshes[scene.nodes[node].payload].notShadowCaster = !cast;
+	scene.markItemDirty(node);
+}
+
+export function setReceiveShadows(scene: Scene3D, id: NodeId3D, receive: boolean): void {
+	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setReceiveShadows");
+	scene.meshes[scene.nodes[node].payload].notShadowReceiver = !receive;
+	scene.markItemDirty(node);
+}
+
 function rangeFits(context: DrawContext, mesh: MeshId, range: DrawRange): boolean {
 	const total: int32 = context.logicalElementCount(mesh.index);
 	return range.base >= 0 && range.count >= 0 && range.base <= total &&
@@ -1957,6 +1976,8 @@ function fillDrawList(
 				skinPalette: scene.meshes[payload].skinPalette, range: scene.meshes[payload].range,
 				lod: scene.meshes[payload].lod, lodSource: lodSourceOf(scene, payload, source),
 				instances: scene.meshes[payload].instances,
+				notShadowCaster: scene.meshes[payload].notShadowCaster,
+				notShadowReceiver: scene.meshes[payload].notShadowReceiver,
 			});
 			if (keep) { scene.drawNodes.push(index); }
 			source = ratioSourceBelow(scene, payload, at, source);
@@ -2118,6 +2139,8 @@ function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): 
 	items[at].skinPalette = scene.meshes[payload].skinPalette;
 	items[at].range = scene.meshes[payload].range;
 	items[at].instances = scene.meshes[payload].instances;
+	items[at].notShadowCaster = scene.meshes[payload].notShadowCaster;
+	items[at].notShadowReceiver = scene.meshes[payload].notShadowReceiver;
 	items[at].lodCulled = false;
 	if (items[at].lod !== scene.meshes[payload].lod) {
 		items[at].lod = scene.meshes[payload].lod;
