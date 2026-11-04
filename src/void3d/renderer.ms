@@ -129,11 +129,13 @@ import {
 } from "./draw";
 import { UniformError, ownRange, disownRange } from "./uniformPool";
 import {
-	PassList, collectVisible, sortBackToFront, sortByLayer, sortByMaterial, drawPassList,
+	PassList, collectVisible, collectVisibleCulled, sortBackToFront, sortByLayer, sortByMaterial,
+	drawPassList,
 } from "./passList";
 import { screenMesh, screenItem, makeScreenTriangle } from "./screenFx";
 import { Mat4 } from "../math/math3d";
 import { Frustum3D } from "./frustum";
+import { ItemCulls } from "./itemCull";
 import {
 	STEP_CHECK_ITEMS, STEP_FRAME_BLOCKS, STEP_COLLECT, STEP_SORT_OPAQUE, STEP_SORT_OTHERS,
 	stepClock, endStep,
@@ -210,6 +212,7 @@ export interface Renderer {
 	preset: Preset;
 	// Per material, the key the last accepted frame draws it with, indexed like the context's.
 	drawn: Vec<ProgramKey>;
+	cullTrusted: Vec<boolean>;
 	// The keys beginFrame's checks resolve, kept apart from `drawn` until the frame is accepted.
 	pairs: Vec<ProgramKey>;
 	shadow: DirShadowMap | null;
@@ -373,6 +376,7 @@ export function createDrawing(
 		readsTime: false,
 		preset: preset,
 		drawn: [],
+		cullTrusted: [],
 		pairs: [],
 		shadow: null,
 		spotShadow: null,
@@ -696,6 +700,7 @@ export function beginFrame(
 	items: Readonly<Span<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
+	culls: ItemCulls | null = null,
 ): Result<boolean, RendererError> {
 	if (renderer.closed) { stopOnClosed("beginFrame"); }
 	const context: DrawContext = renderer.context;
@@ -886,9 +891,13 @@ export function beginFrame(
 	};
 	let frustum: Frustum3D = Frustum3D.fromMatrix(viewProj);
 	stepStart = endStep(STEP_FRAME_BLOCKS, stepStart);
-	renderer.culledCount = collectVisible(
+	renderer.culledCount = culls === null ? collectVisible(
 		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
 		renderer.decalAfterToneMap, items, context.materials, context.meshData, frustum,
+	) : collectVisibleCulled(
+		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
+		renderer.decalAfterToneMap, items, context.materials, context.meshData, frustum, culls,
+		renderer.cullTrusted,
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
 	sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);

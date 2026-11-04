@@ -80,6 +80,7 @@ import {
 	keepPrepared,
 } from "./renderer";
 import { CameraView } from "./camera";
+import { ItemCulls } from "./itemCull";
 import { STEP_PICK_LODS, stepClock, endStep } from "./frameSteps";
 
 export interface ForwardRenderer {
@@ -382,6 +383,7 @@ export function prepareFrame(
 	lights: Readonly<Span<float32>>,
 	width: int32,
 	height: int32,
+	culls: ItemCulls | null = null,
 ): Result<int32, ForwardError> {
 	if (renderer.closed) { stopOnClosed("prepareFrame"); }
 	if (!Number.isFinite(renderer.outlineBlend) ||
@@ -444,7 +446,7 @@ export function prepareFrame(
 	const _picked: float64 = endStep(STEP_PICK_LODS, pickStart);
 	if (!picked.ok) { return Result.err(fromCore(picked.error)); }
 	const began: Result<boolean, RendererError> =
-		beginFrame(renderer.core, items, camera, lights);
+		beginFrame(renderer.core, items, camera, lights, culls);
 	if (!began.ok) { return Result.err(fromCore(began.error)); }
 	if (began.value) {
 		adoptContext(renderer);
@@ -635,9 +637,10 @@ export function renderFrame(
 	lights: Readonly<Span<float32>>,
 	width: int32,
 	height: int32,
+	culls: ItemCulls | null = null,
 ): Result<int32, ForwardError> {
 	const drawn: int32 =
-		try prepareFrame(renderer, items, camera, lights, width, height);
+		try prepareFrame(renderer, items, camera, lights, width, height, culls);
 	beginScreenPass(SCREEN_CLEAR);
 	drawToScreen(renderer);
 	endPass();
