@@ -1276,6 +1276,10 @@ export function setRetargetAnim(scene: Scene3D, id: NodeId3D, retarget: boolean)
 
 // setLocal for an animation's pose, which a retargeted node takes without its translation.
 export function setAnimatedLocal(scene: Scene3D, id: NodeId3D, pose: Transform3D): void {
+	if (scene.retargetRests.size == 0) {
+		setLocal(scene, id, pose);
+		return;
+	}
 	const row: int32 = scene.liveRow(id, "setAnimatedLocal");
 	const rest: Vec3 | null = scene.retargetRests.get(row);
 	setLocal(scene, id, rest === null ? pose : { ...pose, position: rest });
