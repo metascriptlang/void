@@ -342,7 +342,7 @@ export interface DrawContext {
 	doomed: Vec<DoomedBuffer>;
 	pipelines: PipelineCache;
 	bindings: Vec<uint32>;
-	// The rows of the draw being made (writeInstanceRow), and the stream buffer every draw of a
+	// The rows of the draw being made (writeWorldRow), and the stream buffer every draw of a
 	// frame appends its rows to, as Bevy's batches index one MeshUniform buffer: `rowFloats` is
 	// its size, `rowFrame` the frame whose appends `rowsUsed` counts.
 	rows: Vec<float32>;
@@ -2065,7 +2065,7 @@ export function drawItemWith(
 		rowOffset = context.takeListRows(1);
 	} else {
 		stageRows(context, 1);
-		writeInstanceRow(context, 0, item.world);
+		writeWorldRow(context.rows, 0, item.world);
 	}
 	drawStaged(context, item, 1, rowOffset, program, state, targets, globals, scene);
 }
@@ -2096,7 +2096,7 @@ export function drawBatchWith(
 	}
 	for (let i = 0; i < count; i++) {
 		if (!first.sameBatch(items[batch[i]])) { stopOnMixedBatch(i); }
-		if (rowOffset == NOT_STAGED) { writeInstanceRow(context, i, items[batch[i]].world); }
+		if (rowOffset == NOT_STAGED) { writeWorldRow(context.rows, i, items[batch[i]].world); }
 	}
 	drawStaged(context, first, count, rowOffset, program, state, targets, globals, scene);
 }
@@ -2111,8 +2111,16 @@ export function stageListRows(
 	items: Readonly<Span<DrawItem>>,
 	order: Readonly<Span<int32>>,
 ): void {
-	if (context.closed) { stopOnClosedContext("stageListRows"); }
-	if (context.listActive) { stopOnNestedList(); }
+	cutListRows(context, items, order);
+	appendListRows(context, order.length as int32);
+}
+
+export function cutListRows(
+	context: DrawContext,
+	items: Readonly<Span<DrawItem>>,
+	order: Readonly<Span<int32>>,
+): void {
+	context.requireNoList("stageListRows");
 	const count: int32 = order.length as int32;
 	let stepStart: float64 = stepClock();
 	let i: int32 = 0;
@@ -2123,10 +2131,21 @@ export function stageListRows(
 		i = end;
 	}
 	stepStart = endStep(STEP_STAGE_CUT, stepStart);
-	if (count == 0) { return; }
 	stageRows(context, count);
-	for (let row = 0; row < count; row++) { writeInstanceRow(context, row, items[order[row]].world); }
-	stepStart = endStep(STEP_STAGE_ROWS, stepStart);
+	for (let row = 0; row < count; row++) {
+		writeWorldRow(context.rows, row, items[order[row]].world);
+	}
+	const _rows: float64 = endStep(STEP_STAGE_ROWS, stepStart);
+}
+
+export function requireNoList(this context: DrawContext, call: string): void {
+	if (context.closed) { stopOnClosedContext(call); }
+	if (context.listActive) { stopOnNestedList(); }
+}
+
+export function appendListRows(context: DrawContext, count: int32): void {
+	if (count == 0) { return; }
+	const stepStart: float64 = stepClock();
 	const offset: int32 = appendRows(context, count);
 	const _appended: float64 = endStep(STEP_APPEND_ROWS, stepStart);
 	context.listBuffer = context.rowBuffer;
@@ -2186,28 +2205,28 @@ function stopOnMixedBatch(at: int32): void {
 	unreachable;
 }
 
-function stageRows(context: DrawContext, count: int32): void {
+export function stageRows(context: DrawContext, count: int32): void {
 	const floats: int32 = count * MESH_INSTANCE_STRIDE;
 	while ((context.rows.length as int32) < floats) { context.rows.push(0.0); }
 }
 
 // Heaps' Mat4 holds the translation in m41..m43, so row i of the affine is column i of the
 // fields; the colour is white.
-function writeInstanceRow(context: DrawContext, at: int32, world: Mat4): void {
+export function writeWorldRow(ref rows: Vec<float32>, at: int32, world: Mat4): void {
 	const base: int32 = at * MESH_INSTANCE_STRIDE;
-	context.rows[base] = world.m11;
-	context.rows[base + 1] = world.m21;
-	context.rows[base + 2] = world.m31;
-	context.rows[base + 3] = world.m41;
-	context.rows[base + 4] = world.m12;
-	context.rows[base + 5] = world.m22;
-	context.rows[base + 6] = world.m32;
-	context.rows[base + 7] = world.m42;
-	context.rows[base + 8] = world.m13;
-	context.rows[base + 9] = world.m23;
-	context.rows[base + 10] = world.m33;
-	context.rows[base + 11] = world.m43;
-	for (let i = 12; i < MESH_INSTANCE_STRIDE; i++) { context.rows[base + i] = 1.0; }
+	rows[base] = world.m11;
+	rows[base + 1] = world.m21;
+	rows[base + 2] = world.m31;
+	rows[base + 3] = world.m41;
+	rows[base + 4] = world.m12;
+	rows[base + 5] = world.m22;
+	rows[base + 6] = world.m32;
+	rows[base + 7] = world.m42;
+	rows[base + 8] = world.m13;
+	rows[base + 9] = world.m23;
+	rows[base + 10] = world.m33;
+	rows[base + 11] = world.m43;
+	for (let i = 12; i < MESH_INSTANCE_STRIDE; i++) { rows[base + i] = 1.0; }
 }
 
 const MIN_ROW_FLOATS: int32 = 1024 * MESH_INSTANCE_STRIDE;

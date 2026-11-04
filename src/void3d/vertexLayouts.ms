@@ -27,7 +27,7 @@ function packed(stepMode: GPUVertexStepMode, formats: GPUVertexFormat[]): GPUVer
 }
 
 // A mesh in buffer 0 and its instance row in buffer 1: the world affine's three rows and a
-// colour, at the shader slots after the mesh's (draw.ms writeInstanceRow, shader3d.ms
+// colour, at the shader slots after the mesh's (draw.ms writeWorldRow, shader3d.ms
 // instanceWorld).
 function mesh(vertex: GPUVertexFormat[]): GPUVertexBufferLayout[2] {
 	let buffers = packed("vertex", vertex);

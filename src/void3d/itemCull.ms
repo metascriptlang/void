@@ -4,7 +4,9 @@
 
 import { Mat4, Vec3, Vec4, vec3 } from "../math/math3d";
 import { Bounds3D, isEmpty, center } from "./bounds";
-import { DrawItem, MeshId, MaterialId, alone } from "./draw";
+import {
+	DrawItem, MeshId, MaterialId, MESH_INSTANCE_STRIDE, alone, writeWorldRow,
+} from "./draw";
 import { MeshData } from "./meshData";
 
 export struct ItemCull {
@@ -60,13 +62,24 @@ export interface ItemCulls {
 	lods: Vec<int32>;
 	bins: Vec<ItemBin>;
 	binOf: Map<uint64, int32>;
+	worldRows: Vec<float32>;
 }
 
 export function create(this typeof ItemCulls): ItemCulls {
 	return {
 		rows: [], bounds: [], pairs: [], pairOf: new Map<uint64, int32>(), itemChecks: 0, lods: [],
-		bins: [], binOf: new Map<uint64, int32>(),
+		bins: [], binOf: new Map<uint64, int32>(), worldRows: [],
 	};
+}
+
+export function sameBatchBins(this culls: ItemCulls, first: int32, bin: int32): boolean {
+	if (first == bin) { return culls.bins[bin].alone; }
+	const a: ItemBin = culls.bins[first];
+	const b: ItemBin = culls.bins[bin];
+	return a.alone && b.alone && a.mesh == b.mesh && a.meshGeneration == b.meshGeneration &&
+		a.material == b.material && a.materialGeneration == b.materialGeneration &&
+		a.ranged == b.ranged && a.base == b.base && a.count == b.count &&
+		a.notReceiver == b.notReceiver;
 }
 
 export function clearItemCulls(this culls: ItemCulls): void {
@@ -239,6 +252,9 @@ export function writeItemCull(
 	} else {
 		culls.rows[at] = row;
 	}
+	const floats: int32 = (at + 1) * MESH_INSTANCE_STRIDE;
+	while ((culls.worldRows.length as int32) < floats) { culls.worldRows.push(0.0); }
+	writeWorldRow(culls.worldRows, at, item.world);
 }
 
 function listLod(culls: ItemCulls, at: int32): void {
