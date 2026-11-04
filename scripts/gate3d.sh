@@ -1551,7 +1551,7 @@ run_pending() {
 		fi
 	done
 	rows=$(grep -oE '^\| `[a-z0-9-]+`' "$PENDING" | tr -d '|` ' | sort)
-	tags=$(grep -rhoE 'PENDING3D: [a-z0-9-]+' src/ | sed 's/PENDING3D: //' | sort -u)
+	tags=$(grep -rhoE 'PENDING3D: [a-z0-9-]+' src/ tests/integration/ | sed 's/PENDING3D: //' | sort -u)
 	graduated=""
 	for row in $rows; do
 		case "$row" in
@@ -2526,6 +2526,144 @@ run_moving_material() {
 	pass "moving-material: an affine UV transform, UV scroll on the frame time, a mirrored back texture, a dissolve with its edge band, a flipbook with and without its frame blend a distance fade, a colour key and a sine wave in both presets; the featureless control fails on each"
 }
 
+readback_build() {
+	exe="$WORK/$2.exe"
+	rm -f "$exe"
+	if ! msc build "tests/integration/$2.ms" --output="$exe" > "$WORK/$2.build.log" 2>&1; then
+		fail "$1: tests/integration/$2.ms does not build — see $WORK/$2.build.log"
+		return 1
+	fi
+}
+
+readback_run() {
+	rb_stage=$1 rb_program=$2 rb_tag=$3 rb_label=$4
+	shift 4
+	rb_log="$WORK/$rb_program.$rb_tag.log"
+	rb_status=0
+	env "$@" "$exe" > "$rb_log" 2>&1 || rb_status=$?
+	[ "$rb_status" -eq 3 ] && return 3
+	if [ "$rb_status" -ne 0 ] || ! grep -q "^PASS $rb_label: " "$rb_log"; then
+		fail "$rb_stage: $rb_tag (exit $rb_status) — see $rb_log"
+		return 1
+	fi
+}
+
+readback_control() {
+	rb_stage=$1 rb_program=$2 rb_tag=$3 rb_messages=$4
+	shift 4
+	rb_log="$WORK/$rb_program.$rb_tag.log"
+	rb_status=0
+	env "$@" "$exe" > "$rb_log" 2>&1 || rb_status=$?
+	rb_ifs=$IFS
+	IFS='|'
+	for rb_message in $rb_messages; do
+		if [ "$rb_status" -ne 1 ] || ! grep -q "$rb_message" "$rb_log"; then
+			IFS=$rb_ifs
+			fail "$rb_stage: the control $rb_tag did not fail on '$rb_message' (exit $rb_status) — see $rb_log"
+			return 1
+		fi
+	done
+	IFS=$rb_ifs
+}
+
+held_or_pass() {
+	rb_stage=$1
+	shift
+	if grep -q "^| \`readback-held-$rb_stage\`" "$PENDING"; then
+		skip "$rb_stage: held, not accepted — it passed here; delete readback-held-$rb_stage from $PENDING to accept: $*"
+	else
+		pass "$rb_stage: $*"
+	fi
+}
+
+readback_skipped() {
+	if [ "${GATE_SKIP_CAPTURE:-0}" = "1" ]; then
+		skip "$1: GATE_SKIP_CAPTURE=1 — nothing was read back"
+		return 0
+	fi
+	return 1
+}
+
+run_shadow_flags() {
+	readback_skipped shadow-flags && return
+	readback_build shadow-flags shadowFlags || return
+	readback_run shadow-flags shadowFlags run "shadow flags" || {
+		[ $? -eq 3 ] && skip "shadow-flags: no native readback backend"
+		return
+	}
+	readback_control shadow-flags shadowFlags control \
+		'the cast-off node still cast|the receive-off node took' VOID_SHADOW_FLAGS_CONTROL=1 ||
+		return
+	held_or_pass shadow-flags "of two nodes sharing a material, the one with setCastShadows off leaves its shadow's ground lit, and a setReceiveShadows-off platform stays lit under another's shadow; the control with the material's flags fails on both"
+}
+
+run_static_shadow() {
+	readback_skipped static-shadow && return
+	readback_build static-shadow staticShadow || return
+	for mixed in 0 1; do
+		readback_run static-shadow staticShadow "mode$mixed" "static shadow" \
+			VOID_STATIC_SHADOW_MIXED=$mixed || {
+			[ $? -eq 3 ] && skip "static-shadow: no native readback backend"
+			return
+		}
+		messages='did not stay at the caster|shadowed its new place before invalidateStatic'
+		[ "$mixed" = 0 ] && messages="$messages|a dynamic caster shadowed a Static map"
+		readback_control static-shadow staticShadow "control$mixed" "$messages" \
+			VOID_STATIC_SHADOW_MIXED=$mixed VOID_STATIC_SHADOW_CONTROL=1 || return
+	done
+	held_or_pass static-shadow "a Static and a Mixed sun map keep a moved static caster's shadow until invalidateStatic, Mixed through the depth copy (shadowCopy.ms) under a dynamic shadow that follows its caster; the Dynamic control fails on each"
+}
+
+run_material_stencil() {
+	readback_skipped material-stencil && return
+	readback_build material-stencil materialStencil || return
+	readback_run material-stencil materialStencil run "material stencil" || {
+		[ $? -eq 3 ] && skip "material-stencil: no native readback backend"
+		return
+	}
+	readback_control material-stencil materialStencil control \
+		"drew outside the writer's footprint" VOID_STENCIL_CONTROL=1 || return
+	held_or_pass material-stencil "on a stencilled forward renderer a writer's Replace masks a later Equal tester to its footprint; the unstencilled control fails"
+}
+
+run_pbr_specular() {
+	readback_skipped pbr-specular && return
+	readback_build pbr-specular pbrSpecular || return
+	readback_run pbr-specular pbrSpecular run "pbr specular" || {
+		[ $? -eq 3 ] && skip "pbr-specular: no native readback backend"
+		return
+	}
+	readback_control pbr-specular pbrSpecular control \
+		'the tinted specular drew|not materialColorMatrixRaw plus the add|drew the untransformed colour' \
+		VOID_PBR_CONTROL=1 || return
+	held_or_pass pbr-specular "a tinted reflectance and the default specular match the pbrResponse oracle within 4 levels, and a colour-transform key matches materialColorMatrixRaw plus the add within 3; the control fails on each"
+}
+
+run_mesh_outline() {
+	readback_skipped mesh-outline && return
+	readback_build mesh-outline meshOutline || return
+	readback_run mesh-outline meshOutline run "mesh outline" || {
+		[ $? -eq 3 ] && skip "mesh-outline: no native readback backend"
+		return
+	}
+	readback_control mesh-outline meshOutline control \
+		'no outline ring above|no outline ring below' VOID_OUTLINE_CONTROL=1 || return
+	held_or_pass mesh-outline "an outline node rings a cube beyond its silhouette and not over it; the control with no outline node fails"
+}
+
+run_trail_draw() {
+	readback_skipped trail-draw && return
+	readback_build trail-draw trailDraw || return
+	readback_run trail-draw trailDraw run "trail draw" || {
+		[ $? -eq 3 ] && skip "trail-draw: no native readback backend"
+		return
+	}
+	readback_control trail-draw trailDraw control \
+		'did not cover its first stretch|did not cover the stretch of its second write' \
+		VOID_TRAIL_CONTROL=1 || return
+	held_or_pass trail-draw "two writes of a trail node cover what it walked, one unit wide, through a grown mesh; the unwritten control fails"
+}
+
 run_map_material() {
 	if [ "${GATE_SKIP_CAPTURE:-0}" = "1" ]; then
 		skip "map-material: GATE_SKIP_CAPTURE=1 — no emissive or normal map was read back"
@@ -3082,6 +3220,12 @@ stage run_sort_layer
 stage run_render_order
 stage run_dir_shadow
 stage run_moving_material
+stage run_shadow_flags
+stage run_static_shadow
+stage run_material_stencil
+stage run_pbr_specular
+stage run_mesh_outline
+stage run_trail_draw
 stage run_map_material
 stage run_light_shadows
 stage run_parallax
