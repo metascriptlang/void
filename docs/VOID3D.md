@@ -7169,6 +7169,35 @@ keep its own proportions under a clip made for another skeleton.
   per-node flag is the only switch here.
 - Checked on the CPU only (`src/test/animationInstanceCheck.ms`).
 
+### Material stencil: a renderer opts into a DepthStencil scene depth (2026-11-04)
+
+A material keeps Heaps' author API, `Pass.stencil` (`h3d/mat/Pass.hx:53`), as
+`RenderState.withStencil` on its pass; the door already keys pipelines on it
+(`src/gpu/pipeline.ms`). The scene depth stays `Depth` unless the renderer is made with
+`stencil: true` (`ForwardRenderer.create`/`createHdr`/`createHdrWhere`,
+`PixelArtRenderer.create`/`createHdr`/`createHdrWhere`), which allocates it as `DepthStencil` and
+keys the scene passes on it (`sceneLayout`). Bevy's core 3D depth is `Depth32Float` with no
+stencil, so a default renderer keeps its depth format, and the goldens of apps that use no
+stencil do not move; Heaps' `Depth24Stencil8` default is a driver detail.
+
+- A stencilled material in a renderer without the option is refused by name when the frame
+  checks it, before anything is written: `RendererError.StencilTarget` (`renderer.ms`
+  `pairProgram`), surfaced as `ForwardError` / `PixelArtError.StencilTarget`.
+- Shadow maps stay `Depth`; a caster draws with `casterState` (`dirShadowMap.ms`), its culling
+  and no stencil.
+- The door makes no depth-only view of a `DepthStencil` target, and WebGPU binds a
+  depth-stencil texture only through a single-aspect view, so a frame that would sample the
+  stencilled scene depth is refused (`StencilDepthSampled`): a decal phase (core), the forward
+  outline (its mask reads the depth), and the pixel-art post pass with `DepthSource.DepthTexture`.
+  The upgrade is a depth-only aspect view in the door (gpu-ms), after which these refusals go.
+  The outline's own targets therefore stay `Depth`.
+- The screen: `SWAPCHAIN_LAYOUT` has `depth: Default`, which `stencilTargetRefusal` already
+  refuses for a stencil, and void3d draws only its own screen materials there. WebGL2 creates
+  its default framebuffer with neither depth nor stencil (`bridgeWeb.c:465-466`), WebGPU's
+  swapchain depth is `Depth32Float` (`src/platform/web/window.c:134`).
+- Checked on the CPU only (`src/test/materialStencilCheck.ms`); a GPU readback of a stencil mask
+  is pending.
+
 ### Trail: CPU history and ribbon checkpoint
 
 Apps sample a world pose/time into standalone `Trail` state and obtain `MeshData` through
