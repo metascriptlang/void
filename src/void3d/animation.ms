@@ -19,7 +19,7 @@ import {
 } from "./draw";
 import {
 	Scene3D, NodeId3D, NodeKind, Transform3D, SceneError, NO_NODE_ID,
-	setLocal, setMeshOf,
+	setMeshOf, setAnimatedLocal,
 } from "./scene";
 
 export enum Interpolation {
@@ -42,6 +42,7 @@ export enum AnimationError {
 	UploadRefused,
 	StaleMesh,
 	ForeignMesh,
+	Instance,
 }
 
 // Animation's `frameCount`, `sampling` (frames per second), `speed`, `frame`, `loop`, `pause`.
@@ -69,11 +70,12 @@ export struct ObjectTrack {
 }
 
 // LinearAnimation's per-object `frames`, stored track-major in one table:
-// `keys[track * frameCount + frame]`.
+// `keys[track * frameCount + frame]`. The table is shared: every instance reads its clip's.
 export struct ObjectAnimation {
 	clock: AnimationClock;
 	tracks: Vec<ObjectTrack>;
-	keys: Vec<Transform3D>;
+	keys: Transform3D[];
+	instance: boolean;
 	bound: boolean;
 	synced: KeyPair;
 	hasSynced: boolean;
@@ -420,6 +422,7 @@ export function forClock(this typeof ObjectAnimation, clock: AnimationClock): Ob
 		clock: clock,
 		tracks: [],
 		keys: [],
+		instance: false,
 		bound: false,
 		synced: HOLD_FIRST,
 		hasSynced: false,
@@ -431,6 +434,7 @@ export function addTrack(
 	name: string,
 	keys: Readonly<Span<Transform3D>>,
 ): Result<int32, AnimationError> {
+	if (animation.instance) { return Result.err(AnimationError.Instance); }
 	if (animation.clock.frameCount < 1) { return Result.err(AnimationError.NoFrames); }
 	if ((keys.length as int32) != animation.clock.frameCount) {
 		return Result.err(AnimationError.TrackLength);
@@ -466,6 +470,28 @@ export function bindTracks(
 	return Result.ok(count);
 }
 
+// Animation.createInstance: the clip's clock and tracks bound under `base`, reading the clip's
+// keys in place.
+export function createInstance(
+	this clip: ObjectAnimation,
+	scene: Scene3D,
+	base: NodeId3D,
+): Result<ObjectAnimation, AnimationError> {
+	let tracks: Vec<ObjectTrack> = [];
+	for (const track of clip.tracks) { tracks.push({ name: track.name, target: UNBOUND }); }
+	let instance: ObjectAnimation = {
+		clock: clip.clock,
+		tracks: tracks,
+		keys: clip.keys,
+		instance: true,
+		bound: false,
+		synced: HOLD_FIRST,
+		hasSynced: false,
+	};
+	const _bound: int32 = try bindTracks(instance, scene, base);
+	return Result.ok(instance);
+}
+
 // After something other than this animation wrote one of its nodes, the next sync must write
 // again even if the sampled keys have not moved.
 export function forgetSync(ref animation: ObjectAnimation): void {
@@ -497,7 +523,7 @@ export function syncPose(
 			animation.keys[base + pair.second],
 			pair.weight,
 		);
-		setLocal(scene, animation.tracks[track].target, pose);
+		setAnimatedLocal(scene, animation.tracks[track].target, pose);
 	}
 	animation.synced = pair;
 	animation.hasSynced = true;
