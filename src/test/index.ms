@@ -88,6 +88,7 @@ import "./gpuTimerRingCheck";
 import "./bloomKernelCheck";
 import "./dirShadowCheck";
 import "./shadowFlagsCheck";
+import "./materialStencilCheck";
 import "./cascadesCheck";
 import "./cascadeShadowCheck";
 import "./clusterAssignCheck";
