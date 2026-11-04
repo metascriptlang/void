@@ -211,6 +211,9 @@ export interface Renderer {
 	shadow: DirShadowMap | null;
 	spotShadow: DirShadowMap | null;
 	cubeShadow: DirShadowMap | null;
+	// Whether the scene depth the owning renderer allocates is DepthStencil, so a material's
+	// Pass.stencil can test it.
+	depthStencil: boolean;
 	// h3d.scene.pbr.Renderer's `env`: the image-based light of every pbr key (attachEnvironment).
 	environment: Environment | null;
 	// What a pbr key reads with no environment attached, made once per GPU context.
@@ -288,6 +291,16 @@ export enum RendererError {
 	BadCookieSpot,
 	// The cookie spot's texture is not a live one of this context: released, or another's.
 	StaleCookie,
+	// A material's pass has a stencil and the scene depth has no stencil bits (depthStencil).
+	StencilTarget,
+	// A decal samples the scene depth, and the door makes no depth-only view of a DepthStencil
+	// target to sample.
+	StencilDepthSampled,
+}
+
+// The scene depth a renderer allocates: DepthStencil only when it opted into stencils.
+export function sceneDepthFormat(stencil: boolean): PixelFormat {
+	return stencil ? PixelFormat.DepthStencil : PixelFormat.Depth;
 }
 
 // Floats of the uniform pool the core reserves: camera, lights and the frame block.
@@ -373,6 +386,7 @@ export function createDrawing(
 		shadow: null,
 		spotShadow: null,
 		cubeShadow: null,
+		depthStencil: false,
 		environment: null,
 		blackCube: 0,
 		blackCubeView: 0,
@@ -732,6 +746,9 @@ export function beginFrame(
 	if ((decal || decalAfterToneMap) && renderer.preset == Preset.PixelArt) {
 		return Result.err(RendererError.DecalPreset);
 	}
+	if ((decal || decalAfterToneMap) && renderer.depthStencil) {
+		return Result.err(RendererError.StencilDepthSampled);
+	}
 	if (shadow !== null) {
 		const cast: Result<int32, ProgramError> = shadow.castsAll(items);
 		if (!cast.ok) { return Result.err(castError(cast.error)); }
@@ -1088,6 +1105,9 @@ function pairProgram(
 	const context: DrawContext = renderer.context;
 	if (!context.hasMaterial(id)) { return Result.err(materialError(context, id)); }
 	const material: Material = context.materials[id.index];
+	if (material.pass.stencil !== null && !renderer.depthStencil) {
+		return Result.err(RendererError.StencilTarget);
+	}
 	const drawn: Result<ProgramKey, ProgramError> = drawnIn(material.program, renderer.preset,
 		shadowed, renderer.normalMrt && material.phase == Phase.Opaque);
 	if (!drawn.ok) { return Result.err(RendererError.ProgramNotDrawn); }
