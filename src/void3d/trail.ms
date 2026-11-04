@@ -1,8 +1,19 @@
 import { Mat4, Quat, Vec3, vec3, identityQuat, slerp, normalized } from "../math/math3d";
 import { cross, transformDirection, toMatrix } from "../math/math3d";
 import {
-	MeshData, addTexturedVertex, addTriangle, hasRoomFor, MAX_MESH_VERTICES,
+	MeshData, addTexturedVertex, addTriangle, hasRoomFor, MAX_MESH_VERTICES, vertexCount,
+	indexCount, indexAt,
 } from "./meshData";
+import { Face } from "../gpu/state";
+import { Program } from "./gpu3d";
+import { Material, MaterialKind, ShadowCasting } from "./material";
+import { TextureId } from "./texture";
+import {
+	DrawContext, MeshId, MaterialId, addDynamicMeshData, setMeshVertices, releaseMesh,
+} from "./draw";
+import {
+	Scene3D, NodeId3D, Transform3D, addMeshNode, setMeshOf, setMeshRange,
+} from "./scene";
 
 export struct TrailSettings {
 	duration: float64;
@@ -29,7 +40,7 @@ export struct Trail {
 	pending: TrailPoint;
 }
 
-export enum TrailError { Settings, Transform, Time, Capacity, Geometry }
+export enum TrailError { Settings, Transform, Time, Capacity, Geometry, Mesh }
 
 export function defaults(this typeof TrailSettings): TrailSettings {
 	return {
@@ -229,4 +240,124 @@ export function buildTrailMesh(
 		}
 	}
 	return Result.ok(mesh);
+}
+
+const RESERVED_FRAMES_PER_SECOND: float64 = 60;
+
+export function trailVertexReserve(settings: TrailSettings): Result<int32, TrailError> {
+	if (!validSettings(settings)) { return Result.err(TrailError.Settings); }
+	const points: float64 = Math.ceil(settings.duration * RESERVED_FRAMES_PER_SECOND);
+	if (points * 2 > 1073741824) { return Result.err(TrailError.Capacity); }
+	let vertices: int32 = 4;
+	while ((vertices as float64) < points * 2) { vertices = vertices * 2; }
+	return Result.ok(vertices);
+}
+
+export function trailMeshData(vertices: int32): Result<MeshData, TrailError> {
+	if (vertices < 4 || vertices % 2 != 0) { return Result.err(TrailError.Capacity); }
+	let mesh = MeshData.withUvs();
+	if (!mesh.hasRoomFor(vertices)) { return Result.err(TrailError.Capacity); }
+	const origin: Vec3 = vec3(0, 0, 0);
+	const facing: Vec3 = vec3(0, 0, 1);
+	for (let i = 0; i < vertices; i++) {
+		const added = addTexturedVertex(mesh, origin, facing, { u: 0, v: 0 },
+			{ red: 1, green: 1, blue: 1, alpha: 1 });
+		if (!added.ok) { return Result.err(TrailError.Capacity); }
+	}
+	for (let i = 0; i < vertices / 2 - 1; i++) {
+		const p: int32 = i * 2;
+		if (!addTriangle(mesh, p, p + 2, p + 1).ok ||
+			!addTriangle(mesh, p + 2, p + 3, p + 1).ok) {
+			return Result.err(TrailError.Capacity);
+		}
+	}
+	return Result.ok(mesh);
+}
+
+// PENDING3D: trail-texture-required
+export function trail(this typeof Material, texture: TextureId): Material {
+	const alpha: Material = Material.ofKind(Program.LitTextured, MaterialKind.Alpha)
+		.withShadows(ShadowCasting.Off, false);
+	return { ...alpha, pass: alpha.pass.withCulling(Face.None), texture: texture };
+}
+
+export struct TrailNode {
+	node: NodeId3D;
+	mesh: MeshId;
+	vertices: int32;
+	scratch: MeshData;
+}
+
+// `mesh` is a dynamic mesh of trailMeshData (draw.ms addDynamicMeshData) held once by the
+// caller; the node takes that hold, and lets go of the mesh when it is removed.
+export function addTrailNode(
+	scene: Scene3D, mesh: MeshId, material: MaterialId,
+): Result<TrailNode, TrailError> {
+	scene.requireOpen("addTrailNode");
+	const context: DrawContext = scene.context;
+	if (!context.hasMesh(mesh)) { return Result.err(TrailError.Mesh); }
+	const vertices: int32 = context.meshData[mesh.index].vertexCount();
+	const template = trailMeshData(vertices);
+	if (!template.ok || !samePattern(context.meshData[mesh.index], template.value)) {
+		return Result.err(TrailError.Mesh);
+	}
+	const added = addMeshNode(scene, scene.rootId(), Transform3D.identity(), mesh, material);
+	if (!added.ok) { return Result.err(TrailError.Mesh); }
+	if (!releaseMesh(context, mesh).ok) { unreachable; }
+	if (!setMeshRange(scene, added.value, { base: 0, count: 0 }).ok) { unreachable; }
+	return Result.ok({
+		node: added.value, mesh: mesh, vertices: vertices, scratch: template.value,
+	});
+}
+
+function samePattern(data: Readonly<MeshData>, template: Readonly<MeshData>): boolean {
+	if (!data.hasUvs || data.hasTangents || data.hasUvB || data.hasSkin ||
+		data.indexCount() != template.indexCount()) {
+		return false;
+	}
+	for (let i = 0; i < template.indexCount(); i++) {
+		if (data.indexAt(i) != template.indexAt(i)) { return false; }
+	}
+	return true;
+}
+
+export function writeTrailNode(
+	scene: Scene3D, ref drawn: TrailNode, source: Readonly<Trail>, time: float64,
+): Result<int32, TrailError> {
+	scene.requireOpen("writeTrailNode");
+	const ribbon: MeshData = try buildTrailMesh(source, time);
+	const needed: int32 = ribbon.vertexCount();
+	if (needed > drawn.vertices) {
+		const reserve: int32 = try trailVertexReserve(source.settings);
+		const _grown = try growTrailNode(scene, drawn, Math.max(reserve, needed));
+	}
+	if (needed > 0) {
+		for (let i = 0; i < ribbon.vertices.length; i++) {
+			drawn.scratch.vertices[i] = ribbon.vertices[i];
+		}
+		drawn.scratch.bounds = ribbon.bounds;
+		if (!setMeshVertices(scene.context, drawn.mesh, drawn.scratch).ok) {
+			return Result.err(TrailError.Mesh);
+		}
+	}
+	const elements: int32 = ribbon.indexCount();
+	if (!setMeshRange(scene, drawn.node, { base: 0, count: elements }).ok) {
+		return Result.err(TrailError.Mesh);
+	}
+	return Result.ok(elements);
+}
+
+function growTrailNode(
+	scene: Scene3D, ref drawn: TrailNode, vertices: int32,
+): Result<void, TrailError> {
+	const template: MeshData = try trailMeshData(vertices);
+	const made = addDynamicMeshData(scene.context, template);
+	if (!made.ok) { return Result.err(TrailError.Mesh); }
+	if (!setMeshRange(scene, drawn.node, { base: 0, count: 0 }).ok) { unreachable; }
+	if (!setMeshOf(scene, drawn.node, made.value).ok) { unreachable; }
+	if (!releaseMesh(scene.context, made.value).ok) { unreachable; }
+	drawn.mesh = made.value;
+	drawn.vertices = vertices;
+	drawn.scratch = template;
+	return Result.ok(null);
 }

@@ -233,6 +233,7 @@ import "./renderOrderCheck";
 import "./passListSortCheck";
 import "./particleFadeCheck";
 import "./trailCheck";
+import "./trailDrawCheck";
 import "./graphics3dCheck";
 import "./graphicsLineCheck";
 import "./worldGraphicsMiterCheck";
