@@ -615,16 +615,7 @@ export function cutBinnedRows(
 	context.requireNoList("stageBinnedRows");
 	const count: int32 = order.length as int32;
 	let stepStart: float64 = stepClock();
-	let i: int32 = 0;
-	while (i < count) {
-		const first: int32 = bins[i];
-		let end: int32 = i + 1;
-		while (end < count && culls.sameBatchBins(first, bins[end])) {
-			end = end + 1;
-		}
-		context.listCounts.push(end - i);
-		i = end;
-	}
+	cutBins(context, bins, culls);
 	stepStart = endStep(STEP_STAGE_CUT, stepStart);
 	stageRows(context, count);
 	let row: int32 = 0;
@@ -638,6 +629,37 @@ export function cutBinnedRows(
 		row = end;
 	}
 	const _rows: float64 = endStep(STEP_STAGE_ROWS, stepStart);
+}
+
+// The batches over `bins` into the context's listCounts: neighbours whose bins sameBatchBins pairs.
+function cutBins(context: DrawContext, bins: Readonly<Span<int32>>, culls: ItemCulls): void {
+	const count: int32 = bins.length as int32;
+	let i: int32 = 0;
+	while (i < count) {
+		const first: int32 = bins[i];
+		let end: int32 = i + 1;
+		while (end < count && culls.sameBatchBins(first, bins[end])) { end = end + 1; }
+		context.listCounts.push(end - i);
+		i = end;
+	}
+}
+
+// cutBinnedRows for rows kept on the GPU (residentRows.ms): the same batches, and in place of each
+// instance's 64-byte world row its row's index into the kept rows, which the vertex stage reads
+// (Bevy's 8-byte work item per visible entity, gpu_preprocessing.rs:2228-2310). `indices` is
+// the instance stream; endListRows ends the cut.
+export function cutBinnedIndices(
+	context: DrawContext,
+	order: Readonly<Span<int32>>,
+	bins: Readonly<Span<int32>>,
+	culls: ItemCulls,
+	ref indices: Vec<uint32>,
+): void {
+	context.requireNoList("cutBinnedIndices");
+	cutBins(context, bins, culls);
+	const count: int32 = order.length as int32;
+	while ((indices.length as int32) < count) { indices.push(0); }
+	for (let i = 0; i < count; i++) { indices[i] = order[i] as uint32; }
 }
 
 // Output.draw: the collected items, in the list's order, into the current pass, each with its

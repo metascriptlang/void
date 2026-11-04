@@ -12,7 +12,7 @@ import { Frustum3D } from "../void3d/frustum";
 import { MeshData } from "../void3d/meshData";
 import {
 	PassList, collectCasters, filterFrustum, filterFrustumInto, sortBackToFront, sortByLayer,
-	sortByMaterial, sortCasters, sortByBins, cutBinnedRows,
+	sortByMaterial, sortCasters, sortByBins, cutBinnedRows, cutBinnedIndices,
 } from "../void3d/passList";
 import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { Stencil } from "../gpu/state";
@@ -446,4 +446,44 @@ test "rows cut from the bins equal the item walk's cut and rows" {
 			culls.writeItemCull(at, items[at], meshes);
 		}
 	}
+}
+
+test "an index stream cut from the bins makes the staged rows' batches over the same worlds" {
+	const context: DrawContext = DrawContext.withUniformCapacity(0);
+	const table: Vec<Material> = binnedMaterials();
+	const meshes: Vec<MeshData> = [];
+	let items: Vec<DrawItem> = [];
+	let culls: ItemCulls = ItemCulls.create();
+	let seed: int64 = 77;
+	for (let i = 0; i < 3000; i++) {
+		items.push(randomItem(seed));
+		culls.writeItemCull(i, items[i], meshes);
+	}
+	let list: PassList = PassList.forPhase(Phase.Opaque);
+	collect(list, items, table);
+	thinned(list, seed);
+	sortByMaterial(list, items, programsOf(table), table);
+	placeBins(list, culls);
+	cutBinnedRows(context, list.indices[0..list.count], list.bins[0..list.count], culls);
+	let counts: Vec<int32> = [];
+	for (const n of context.listCounts) { counts.push(n); }
+	let rows: Vec<float32> = [];
+	for (let i = 0; i < list.count * MESH_INSTANCE_STRIDE; i++) { rows.push(context.rows[i]); }
+	endListRows(context);
+	let indices: Vec<uint32> = [];
+	cutBinnedIndices(context, list.indices[0..list.count], list.bins[0..list.count], culls, indices);
+	let got: Vec<int32> = [];
+	for (const n of context.listCounts) { got.push(n); }
+	endListRows(context);
+	assert counts.length > 100 && same(got, counts);
+	let differing: int32 = 0;
+	for (let p = 0; p < list.count; p++) {
+		const base: int32 = (indices[p] as int32) * MESH_INSTANCE_STRIDE;
+		for (let f = 0; f < MESH_INSTANCE_STRIDE; f++) {
+			if (culls.worldRows[base + f] != rows[p * MESH_INSTANCE_STRIDE + f]) {
+				differing = differing + 1;
+			}
+		}
+	}
+	assert differing == 0;
 }
