@@ -11,7 +11,7 @@
 
 import {
 	DrawContext, DrawItem, SceneTexture, programOf, receivedBy, drawBatchWith, drawItemWith,
-	stageListRows, endListRows,
+	stageListRows, endListRows, stageRows, appendListRows, requireNoList, MESH_INSTANCE_STRIDE,
 } from "./draw";
 import { TargetLayout } from "../gpu/target";
 import { Material, Phase, UniformBlock, ShadowCasting } from "./material";
@@ -23,8 +23,10 @@ import { MeshData } from "./meshData";
 import { Frustum3D } from "./frustum";
 import { identity } from "../math/math3d";
 import { center } from "./bounds";
-import { STEP_DRAW_LOOP, stepClock, endStep } from "./frameSteps";
-import { ItemCulls, trusts, sphereBehind } from "./itemCull";
+import {
+	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, stepClock, endStep,
+} from "./frameSteps";
+import { ItemCulls, trusts, sphereBehind, sameBatchBins } from "./itemCull";
 import { Vec4 } from "../math/math3d";
 
 // Float offsets of the view-projection column that yields clip z, in the camera block
@@ -480,12 +482,6 @@ function sameKeys(list: PassList, a: int32, b: int32): boolean {
 		list.tails[a] == list.tails[b] && list.ends[a] == list.ends[b];
 }
 
-// sortByMaterial's order from the bins `culls` rows name (itemCull.ms), whose keys the rows'
-// owner wrote: `bins` lists the bins with a member in `list`, first-seen first, so sortByMaterial
-// keys and ranks each by its first member and sorts the bins, not the items. Bins whose keys tie
-// (sortByMaterial reads neither generations nor `alone`) form one group, and one counting pass
-// places each item at its group's next position, so a group keeps item order as the stable sort
-// does (Bevy 84e2d2c bevy_render/src/render_phase/mod.rs:1063 bins, walked in key order).
 export function sortByBins(
 	ref list: PassList,
 	ref bins: PassList,
@@ -560,6 +556,48 @@ export function sortByBins(
 	}
 }
 
+export function stageBinnedRows(
+	context: DrawContext,
+	order: Readonly<Span<int32>>,
+	culls: ItemCulls,
+): void {
+	cutBinnedRows(context, order, culls);
+	appendListRows(context, order.length as int32);
+}
+
+export function cutBinnedRows(
+	context: DrawContext,
+	order: Readonly<Span<int32>>,
+	culls: ItemCulls,
+): void {
+	context.requireNoList("stageBinnedRows");
+	const count: int32 = order.length as int32;
+	let stepStart: float64 = stepClock();
+	let i: int32 = 0;
+	while (i < count) {
+		const first: int32 = culls.rows[order[i]].bin;
+		let end: int32 = i + 1;
+		while (end < count && culls.sameBatchBins(first, culls.rows[order[end]].bin)) {
+			end = end + 1;
+		}
+		context.listCounts.push(end - i);
+		i = end;
+	}
+	stepStart = endStep(STEP_STAGE_CUT, stepStart);
+	stageRows(context, count);
+	let row: int32 = 0;
+	while (row < count) {
+		let end: int32 = row + 1;
+		while (end < count && order[end] == order[end - 1] + 1) { end = end + 1; }
+		const from: int32 = order[row] * MESH_INSTANCE_STRIDE - row * MESH_INSTANCE_STRIDE;
+		for (let f = row * MESH_INSTANCE_STRIDE; f < end * MESH_INSTANCE_STRIDE; f++) {
+			context.rows[f] = culls.worldRows[from + f];
+		}
+		row = end;
+	}
+	const _rows: float64 = endStep(STEP_STAGE_ROWS, stepStart);
+}
+
 // Output.draw: the collected items, in the list's order, into the current pass, each with its
 // program (programOf over `drawn`, which is indexed like the context's materials) and its pass.
 // Neighbours that differ only in their world matrices draw as one batch, whose instances keep the
@@ -572,19 +610,20 @@ export function drawPassList(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
+	culls: ItemCulls | null = null,
 ): void {
-	const count: int32 = order.length as int32;
-	stageListRows(context, items, order);
+	if (culls === null) {
+		stageListRows(context, items, order);
+	} else {
+		stageBinnedRows(context, order, culls);
+	}
 	const drawStart: float64 = stepClock();
 	let i: int32 = 0;
-	while (i < count) {
+	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
 		const index: int32 = order[i];
 		const program: ProgramKey = items[index].programOf(drawn);
 		const material: Material = context.materials[items[index].material.index];
-		let end: int32 = i + 1;
-		while (end < count && items[index].sameBatch(items[order[end]])) {
-			end = end + 1;
-		}
+		const end: int32 = i + context.listCounts[batch];
 		if (end - i == 1) {
 			drawItemWith(context, items[index], program, material.pass, targets, globals, scene);
 		} else {

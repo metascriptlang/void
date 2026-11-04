@@ -169,7 +169,6 @@ import {
 export interface Renderer {
 	readonly context: DrawContext;
 	opaque: PassList;
-	// The bins sortByBins orders `opaque` by, a frame with cull rows.
 	opaqueBins: PassList;
 	alpha: PassList;
 	additive: PassList;
@@ -216,6 +215,7 @@ export interface Renderer {
 	// Per material, the key the last accepted frame draws it with, indexed like the context's.
 	drawn: Vec<ProgramKey>;
 	cullTrusted: Vec<boolean>;
+	frameCulls: ItemCulls | null;
 	// The keys beginFrame's checks resolve, kept apart from `drawn` until the frame is accepted.
 	pairs: Vec<ProgramKey>;
 	shadow: DirShadowMap | null;
@@ -394,6 +394,7 @@ export function createDrawing(
 		preset: preset,
 		drawn: [],
 		cullTrusted: [],
+		frameCulls: null,
 		pairs: [],
 		shadow: null,
 		spotShadow: null,
@@ -954,6 +955,7 @@ export function beginFrame(
 		renderer.cullTrusted,
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
+	renderer.frameCulls = culls;
 	if (culls === null) {
 		sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
 	} else {
@@ -1084,7 +1086,7 @@ export function drawPhase(
 		renderer.additive.indices[0..renderer.additive.count];
 	drawPassList(
 		renderer.context, list, items, renderer.drawn, targets, renderer.sceneGlobals,
-		sceneTextureOf(renderer),
+		sceneTextureOf(renderer), renderer.frameCulls,
 	);
 }
 
@@ -1129,7 +1131,7 @@ export function drawDecals(
 	const list: PassList = phase == Phase.Decal ? renderer.decal : renderer.decalAfterToneMap;
 	drawPassList(
 		renderer.context, list.indices[0..list.count], items, renderer.drawn, targets,
-		renderer.sceneGlobals, scene,
+		renderer.sceneGlobals, scene, renderer.frameCulls,
 	);
 }
 
