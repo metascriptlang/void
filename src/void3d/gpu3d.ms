@@ -119,8 +119,6 @@ export struct ProgramKey {
 	parallax: boolean;
 }
 
-const KEY_LIMIT: int32 = 2097152;
-
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
 	return {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
@@ -239,7 +237,7 @@ export function withPreset(this key: ProgramKey, preset: Preset): ProgramKey {
 	return { ...key, preset: preset };
 }
 
-// programTableData.ms's PROGRAM_KEYS are packed with the same bits.
+// programTableData.ms's PROGRAM_KEYS are packed with the same bits, up to bit 30 of the int32.
 export function bits(this key: ProgramKey): int32 {
 	return (key.program as int32) | ((key.preset as int32) << 5) |
 		((key.premultiplied ? 1 : 0) << 7) | ((key.cutout ? 1 : 0) << 8) |
@@ -270,27 +268,71 @@ export function describe(this key: ProgramKey): string {
 	return `${key.preset.toString()} ${key.program.toString()}${features}`;
 }
 
-function stopOnTable(message: string): Vec<int32> {
-	console.log(`void3d: programTableData.ms ${message}`);
+// The table's keys in ascending order beside the row each names, so a key finds its row by
+// binary search. A key is an int32 of ProgramKey.bits; a negative one has run past its width.
+export struct ProgramRows {
+	keys: Vec<int32>;
+	rows: Vec<int32>;
+}
+
+export struct ProgramTableFault {
+	key: int32;
+	twice: boolean;
+}
+
+// The position `key` has, or would take, in the ascending `keys`.
+function rankOf(keys: Readonly<Span<int32>>, key: int32): int32 {
+	let low: int32 = 0;
+	let high: int32 = keys.length as int32;
+	while (low < high) {
+		const middle: int32 = low + (high - low) / 2;
+		if (keys[middle] < key) { low = middle + 1; } else { high = middle; }
+	}
+	return low;
+}
+
+export function programRowsOf(
+	declared: Readonly<Span<int32>>,
+): Result<ProgramRows, ProgramTableFault> {
+	let sorted: ProgramRows = { keys: [], rows: [] };
+	for (let row = 0; row < (declared.length as int32); row++) {
+		const key: int32 = declared[row];
+		if (key < 0) { return Result.err({ key: key, twice: false }); }
+		const at: int32 = rankOf(sorted.keys, key);
+		if (at < (sorted.keys.length as int32) && sorted.keys[at] == key) {
+			return Result.err({ key: key, twice: true });
+		}
+		sorted.keys.push(key);
+		sorted.rows.push(row);
+		for (let i = (sorted.keys.length as int32) - 1; i > at; i--) {
+			sorted.keys[i] = sorted.keys[i - 1];
+			sorted.rows[i] = sorted.rows[i - 1];
+		}
+		sorted.keys[at] = key;
+		sorted.rows[at] = row;
+	}
+	return Result.ok(sorted);
+}
+
+// The row `key` names in `table`, -1 when it names none.
+export function rowOf(table: ProgramRows, key: int32): int32 {
+	const at: int32 = rankOf(table.keys, key);
+	if (at < (table.keys.length as int32) && table.keys[at] == key) { return table.rows[at]; }
+	return -1;
+}
+
+function indexPrograms(): ProgramRows {
+	const sorted: Result<ProgramRows, ProgramTableFault> = programRowsOf(PROGRAM_KEYS);
+	if (sorted.ok) { return sorted.value; }
+	const twice: string = sorted.error.twice ? " twice" : "";
+	console.log(`void3d: programTableData.ms declares key ${sorted.error.key}${twice}`);
 	unreachable;
 }
 
-function indexPrograms(): Vec<int32> {
-	let index: Vec<int32> = [];
-	for (let bits = 0; bits < KEY_LIMIT; bits++) { index.push(-1); }
-	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
-		const bits: int32 = PROGRAM_KEYS[i];
-		if (bits < 0 || bits >= KEY_LIMIT) { return stopOnTable(`declares key ${bits}`); }
-		if (index[bits] >= 0) { return stopOnTable(`declares key ${bits} twice`); }
-		index[bits] = i;
-	}
-	return index;
-}
-
-const programIndex: Vec<int32> = indexPrograms();
+const programRows: ProgramRows = indexPrograms();
 
 export function declares(key: ProgramKey): boolean {
-	return programIndex[key.bits()] >= 0;
+	return rowOf(programRows, key.bits()) >= 0;
 }
 
 function stopOnUndeclared(this key: ProgramKey): int32 {
@@ -301,7 +343,7 @@ function stopOnUndeclared(this key: ProgramKey): int32 {
 // The door id of one of void3d's programs / layouts.
 export function doorProgram(key: ProgramKey): int32 {
 	if (!declares(key)) { return key.stopOnUndeclared(); }
-	return programBase + programIndex[key.bits()];
+	return programBase + rowOf(programRows, key.bits());
 }
 
 export function doorLayout(layout: VertexLayout): int32 {
