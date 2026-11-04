@@ -6689,6 +6689,21 @@ world (`keptWorld`) and its order instead of the 184 B item: collectVisible untu
 14.3 → 10.0, 10.2, 10.4 ms; turned 27.4, 28.2, 25.8 → 25.6, 23.0, 25.5 ms, within the host's
 noise. What remains turned is one cache miss per sphere survivor and per staged row.
 
+**Turned, per-visible work, and the resident path (2026-11-04).** A 16 B sphere column and each
+visible item's bin carried next to its index (so `sortByBins` reads no row at random), plus no
+per-item `sameBatch` recheck inside a batch already cut by bins: rtx, dummy, `BENCH_CUBES_TURN=400`,
+six interleaved pairs, prepareFrame 39.5/41.0/29.7/30.0 → 28.3/28.6/23.5/23.5 ms (two loaded pairs
+left out), sortByBins 3.5-5.5 → 0.47, drawLoop 2.8-4.3 → 0.01; the sphere column alone barely moved
+collectVisible. The remaining staging (stageRows + appendRows, ~19 ms turned on a loaded rtx) is
+what Bevy does not pay on its GPU path: its mesh input is retained and the vertex stage reads it by
+index (`bevy_pbr/src/render/mesh_functions.wesl:15`). `src/void3d/residentRows.ms` keeps every
+world row in a storage buffer uploaded only for changed slots, and `passList.ms`
+`cutBinnedIndices` cuts each visible list into a 4 B index stream; their CPU work on the turned
+visible set measured 1.36/1.56/1.42 ms (a bench probe, not committed). The draw waits on two door
+calls (a vertex-storage capability, a uint32 instance attribute):
+`~/metascript/.inbox/void/2026-11-04-door-vertex-storage-and-uint-instance.md`. WebGL2 and GLES 3.0
+keep the 64 B row path, which is also the pins' oracle.
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
