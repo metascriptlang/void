@@ -1,5 +1,8 @@
 import { translation } from "../math/math3d";
-import { DrawItem, MeshId, MaterialId } from "../void3d/draw";
+import {
+	DrawContext, DrawItem, DrawRange, MeshId, MaterialId, MESH_INSTANCE_STRIDE, cutListRows,
+	endListRows,
+} from "../void3d/draw";
 import { Material, Phase, ShadowCasting } from "../void3d/material";
 import { TextureId } from "../void3d/texture";
 import { Program, ProgramKey } from "../void3d/gpu3d";
@@ -9,8 +12,10 @@ import { Frustum3D } from "../void3d/frustum";
 import { MeshData } from "../void3d/meshData";
 import {
 	PassList, collectCasters, filterFrustum, filterFrustumInto, sortBackToFront, sortByLayer,
-	sortByMaterial, sortCasters,
+	sortByMaterial, sortCasters, sortByBins, cutBinnedRows,
 } from "../void3d/passList";
+import { ItemCulls, writeItemCull } from "../void3d/itemCull";
+import { Stencil } from "../gpu/state";
 import { collect } from "./drawHelpers";
 
 const NONE: TextureId = { store: 0, index: 0, generation: 0 };
@@ -293,4 +298,137 @@ test "a layer and order sort keeps item order inside equal keys, over 3000 items
 	let flat: Vec<DrawItem> = [];
 	for (const item of items) { flat.push({ ...item, world: translation(0.0, 0.0, 0.0) }); }
 	assert same(indicesOf(list), insertionOracle(flat, table));
+}
+
+// Materials 7 and 8 receive shadows, so a non-receiver of theirs draws another pipeline; 8 and 9
+// hold a stencil, which no sort key reads.
+function binnedMaterials(): Vec<Material> {
+	let table: Vec<Material> = materials();
+	const lit: Material = materialOf(Program.Lit, Face.Back, NONE, 0);
+	const shadowed: ProgramKey = lit.program.withShadowed();
+	const stencilled: RenderState = lit.pass.withStencil(Stencil.defaults());
+	table.push({ ...lit, program: shadowed });
+	table.push({ ...lit, program: shadowed, pass: stencilled });
+	table.push({ ...lit, pass: stencilled });
+	return table;
+}
+
+function randomItem(ref seed: int64): DrawItem {
+	seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+	const pick: int64 = seed >> 4;
+	const ranges: Vec<DrawRange | null> = [null, null, { base: 0, count: 0 }, { base: 0, count: 3 }];
+	const item: DrawItem =
+		itemOf((pick % 10) as int32, ((pick >> 4) % 3) as int32, ((pick >> 16) % 50) as float32);
+	return {
+		...item,
+		mesh: { store: 1, index: ((pick >> 6) % 2) as int32, generation: 1 + ((pick >> 8) % 2) as int32 },
+		material: { ...item.material, generation: 1 + ((pick >> 9) % 2) as int32 },
+		range: ranges[((pick >> 10) % 4) as int32],
+		notShadowReceiver: ((pick >> 12) % 3) == 0,
+		instances: ((pick >> 14) % 9) == 0 ?
+			{ stream: { store: 1, index: 3, generation: 1 }, first: 0, count: 1 } : null,
+	};
+}
+
+// Keeps about two items in three of `list`, by `seed`, as a frustum would.
+function thinned(ref list: PassList, ref seed: int64): void {
+	let count: int32 = 0;
+	for (let i = 0; i < list.count; i++) {
+		seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+		if (((seed >> 8) % 3) == 0) { continue; }
+		list.indices[count] = list.indices[i];
+		list.layers[count] = list.layers[i];
+		list.orders[count] = list.orders[i];
+		count = count + 1;
+	}
+	list.count = count;
+}
+
+function sameLists(a: PassList, b: PassList): boolean {
+	if (a.count != b.count) { return false; }
+	for (let i = 0; i < a.count; i++) {
+		if (a.indices[i] != b.indices[i] || a.layers[i] != b.layers[i] ||
+			a.orders[i] != b.orders[i]) { return false; }
+	}
+	return true;
+}
+
+test "the bins order a visible list as sortByMaterial does, across rewritten rows" {
+	const table: Vec<Material> = binnedMaterials();
+	const drawn: Vec<ProgramKey> = programsOf(table);
+	const meshes: Vec<MeshData> = [];
+	let items: Vec<DrawItem> = [];
+	let culls: ItemCulls = ItemCulls.create();
+	let seed: int64 = 4242;
+	for (let i = 0; i < 3000; i++) {
+		items.push(randomItem(seed));
+		culls.writeItemCull(i, items[i], meshes);
+	}
+	let bins: PassList = PassList.forPhase(Phase.Opaque);
+	for (let frame = 0; frame < 6; frame++) {
+		let oracle: PassList = PassList.forPhase(Phase.Opaque);
+		collect(oracle, items, table);
+		thinned(oracle, seed);
+		let binned: PassList = PassList.forPhase(Phase.Opaque);
+		collect(binned, items, table);
+		binned.count = 0;
+		for (let i = 0; i < oracle.count; i++) {
+			binned.indices[i] = oracle.indices[i];
+			binned.layers[i] = oracle.layers[i];
+			binned.orders[i] = oracle.orders[i];
+			binned.count = binned.count + 1;
+		}
+		sortByMaterial(oracle, items, drawn, table);
+		sortByBins(binned, bins, culls, drawn, table);
+		assert sameLists(binned, oracle);
+		for (let k = 0; k < 300; k++) {
+			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+			const at: int32 = ((seed >> 8) % 3000) as int32;
+			items[at] = randomItem(seed);
+			culls.writeItemCull(at, items[at], meshes);
+		}
+	}
+}
+
+test "rows cut from the bins equal the item walk's cut and rows" {
+	const context: DrawContext = DrawContext.withUniformCapacity(0);
+	const table: Vec<Material> = binnedMaterials();
+	const drawn: Vec<ProgramKey> = programsOf(table);
+	const meshes: Vec<MeshData> = [];
+	let items: Vec<DrawItem> = [];
+	let culls: ItemCulls = ItemCulls.create();
+	let seed: int64 = 515;
+	for (let i = 0; i < 3000; i++) {
+		items.push(randomItem(seed));
+		culls.writeItemCull(i, items[i], meshes);
+	}
+	for (let frame = 0; frame < 4; frame++) {
+		let list: PassList = PassList.forPhase(Phase.Opaque);
+		collect(list, items, table);
+		thinned(list, seed);
+		sortByMaterial(list, items, drawn, table);
+		const floats: int32 = list.count * MESH_INSTANCE_STRIDE;
+		cutListRows(context, items, list.indices[0..list.count]);
+		let counts: Vec<int32> = [];
+		for (const n of context.listCounts) { counts.push(n); }
+		let expected: Vec<float32> = [];
+		for (let i = 0; i < floats; i++) { expected.push(context.rows[i]); }
+		endListRows(context);
+		cutBinnedRows(context, list.indices[0..list.count], culls);
+		let got: Vec<int32> = [];
+		for (const n of context.listCounts) { got.push(n); }
+		assert counts.length > 100 && same(got, counts);
+		let differing: int32 = 0;
+		for (let i = 0; i < floats; i++) {
+			if (context.rows[i] != expected[i]) { differing = differing + 1; }
+		}
+		assert differing == 0;
+		endListRows(context);
+		for (let k = 0; k < 300; k++) {
+			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+			const at: int32 = ((seed >> 8) % 3000) as int32;
+			items[at] = randomItem(seed);
+			culls.writeItemCull(at, items[at], meshes);
+		}
+	}
 }

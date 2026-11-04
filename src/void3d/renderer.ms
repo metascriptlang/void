@@ -130,6 +130,7 @@ import {
 import { UniformError, ownRange, disownRange } from "./uniformPool";
 import {
 	PassList, collectVisible, collectVisibleCulled, sortBackToFront, sortByLayer, sortByMaterial,
+	sortByBins,
 	drawPassList,
 } from "./passList";
 import { screenMesh, screenItem, makeScreenTriangle } from "./screenFx";
@@ -168,6 +169,7 @@ import {
 export interface Renderer {
 	readonly context: DrawContext;
 	opaque: PassList;
+	opaqueBins: PassList;
 	alpha: PassList;
 	additive: PassList;
 	decal: PassList;
@@ -213,6 +215,7 @@ export interface Renderer {
 	// Per material, the key the last accepted frame draws it with, indexed like the context's.
 	drawn: Vec<ProgramKey>;
 	cullTrusted: Vec<boolean>;
+	frameCulls: ItemCulls | null;
 	// The keys beginFrame's checks resolve, kept apart from `drawn` until the frame is accepted.
 	pairs: Vec<ProgramKey>;
 	shadow: DirShadowMap | null;
@@ -365,6 +368,7 @@ export function createDrawing(
 	return Result.ok({
 		context: context,
 		opaque: PassList.forPhase(Phase.Opaque),
+		opaqueBins: PassList.forPhase(Phase.Opaque),
 		alpha: PassList.forPhase(Phase.Alpha),
 		additive: PassList.forPhase(Phase.Additive),
 		decal: PassList.forPhase(Phase.Decal),
@@ -390,6 +394,7 @@ export function createDrawing(
 		preset: preset,
 		drawn: [],
 		cullTrusted: [],
+		frameCulls: null,
 		pairs: [],
 		shadow: null,
 		spotShadow: null,
@@ -950,7 +955,12 @@ export function beginFrame(
 		renderer.cullTrusted,
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
-	sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
+	renderer.frameCulls = culls;
+	if (culls === null) {
+		sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
+	} else {
+		sortByBins(renderer.opaque, renderer.opaqueBins, culls, renderer.drawn, context.materials);
+	}
 	stepStart = endStep(STEP_SORT_OPAQUE, stepStart);
 	sortBackToFront(renderer.alpha, items, camera);
 	sortByLayer(renderer.additive);
@@ -1076,7 +1086,7 @@ export function drawPhase(
 		renderer.additive.indices[0..renderer.additive.count];
 	drawPassList(
 		renderer.context, list, items, renderer.drawn, targets, renderer.sceneGlobals,
-		sceneTextureOf(renderer),
+		sceneTextureOf(renderer), renderer.frameCulls,
 	);
 }
 
@@ -1121,7 +1131,7 @@ export function drawDecals(
 	const list: PassList = phase == Phase.Decal ? renderer.decal : renderer.decalAfterToneMap;
 	drawPassList(
 		renderer.context, list.indices[0..list.count], items, renderer.drawn, targets,
-		renderer.sceneGlobals, scene,
+		renderer.sceneGlobals, scene, renderer.frameCulls,
 	);
 }
 

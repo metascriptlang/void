@@ -10,8 +10,8 @@
 // allocates nothing.
 
 import {
-	DrawContext, DrawItem, SceneTexture, programOf, drawBatchWith, drawItemWith, stageListRows,
-	endListRows,
+	DrawContext, DrawItem, SceneTexture, programOf, receivedBy, drawBatchWith, drawItemWith,
+	stageListRows, endListRows, stageRows, appendListRows, requireNoList, MESH_INSTANCE_STRIDE,
 } from "./draw";
 import { TargetLayout } from "../gpu/target";
 import { Material, Phase, UniformBlock, ShadowCasting } from "./material";
@@ -23,8 +23,10 @@ import { MeshData } from "./meshData";
 import { Frustum3D } from "./frustum";
 import { identity } from "../math/math3d";
 import { center } from "./bounds";
-import { STEP_DRAW_LOOP, stepClock, endStep } from "./frameSteps";
-import { ItemCulls, trusts, sphereBehind } from "./itemCull";
+import {
+	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, stepClock, endStep,
+} from "./frameSteps";
+import { ItemCulls, trusts, sphereBehind, sameBatchBins } from "./itemCull";
 import { Vec4 } from "../math/math3d";
 
 // Float offsets of the view-projection column that yields clip z, in the camera block
@@ -58,6 +60,9 @@ export struct PassList {
 	spareDepths: Vec<float32>;
 	pipelines: Ranks;
 	textures: Ranks;
+	binCounts: Vec<int32>;
+	binGroups: Vec<int32>;
+	groupEnds: Vec<int32>;
 }
 
 function noRanks(): Ranks {
@@ -68,7 +73,7 @@ export function forPhase(this typeof PassList, phase: Phase): PassList {
 	return {
 		phase: phase, indices: [], depths: [], layers: [], orders: [], count: 0,
 		highs: [], lows: [], tails: [], ends: [], positions: [], spare: [], spareDepths: [],
-		pipelines: noRanks(), textures: noRanks(),
+		pipelines: noRanks(), textures: noRanks(), binCounts: [], binGroups: [], groupEnds: [],
 	};
 }
 
@@ -472,6 +477,127 @@ export function sortByMaterial(
 	orderByKeys(list);
 }
 
+function sameKeys(list: PassList, a: int32, b: int32): boolean {
+	return list.highs[a] == list.highs[b] && list.lows[a] == list.lows[b] &&
+		list.tails[a] == list.tails[b] && list.ends[a] == list.ends[b];
+}
+
+export function sortByBins(
+	ref list: PassList,
+	ref bins: PassList,
+	culls: ItemCulls,
+	drawn: Readonly<Span<ProgramKey>>,
+	materials: Readonly<Span<Material>>,
+): void {
+	while ((bins.binCounts.length as int32) < (culls.bins.length as int32)) {
+		bins.binCounts.push(0);
+		bins.binGroups.push(0);
+	}
+	bins.count = 0;
+	for (let i = 0; i < list.count; i++) {
+		const bin: int32 = culls.rows[list.indices[i]].bin;
+		if (bins.binCounts[bin] == 0) { place(bins, bin, 0, 0); }
+		bins.binCounts[bin] = bins.binCounts[bin] + 1;
+	}
+	reserve(bins, bins.count);
+	clearRanks(bins.pipelines, bins.count);
+	clearRanks(bins.textures, bins.count);
+	for (let t = 0; t < bins.count; t++) {
+		const bin: int32 = bins.indices[t];
+		const m: int32 = culls.bins[bin].material;
+		const state: RenderState = { ...materials[m].pass };
+		const image: TextureId = materials[m].texture;
+		const program: ProgramKey = receivedBy(drawn[m], culls.bins[bin].notReceiver);
+		const pipeline: uint64 =
+			(((program.bits() as uint32) as uint64) << 32) | (state.bits() as uint64);
+		const texture: uint64 = image.isTexture() ? ((image.index as uint32) as uint64) + 1 : 0;
+		bins.layers[t] = materials[m].layer;
+		bins.orders[t] = culls.bins[bin].order;
+		bins.highs[t] = layerOrderKey(bins.layers[t], bins.orders[t]);
+		bins.lows[t] = (((rankOf(bins.pipelines, pipeline) as uint32) as uint64) << 32) |
+			((rankOf(bins.textures, texture) as uint32) as uint64);
+		bins.tails[t] = (((m as uint32) as uint64) << 32) |
+			((culls.bins[bin].mesh as uint32) as uint64);
+		bins.ends[t] = culls.bins[bin].ranged ?
+			(((culls.bins[bin].base as uint32) as uint64) << 32) |
+			((culls.bins[bin].count as uint32) as uint64) : 0;
+	}
+	orderByKeys(bins);
+	while ((bins.groupEnds.length as int32) < bins.count) { bins.groupEnds.push(0); }
+	let group: int32 = -1;
+	let next: int32 = 0;
+	for (let t = 0; t < bins.count; t++) {
+		if (t == 0 || !sameKeys(bins, bins.positions[t - 1], bins.positions[t])) {
+			group = group + 1;
+			bins.groupEnds[group] = next;
+		}
+		const bin: int32 = bins.indices[t];
+		bins.binGroups[bin] = group;
+		next = next + bins.binCounts[bin];
+		bins.binCounts[bin] = 0;
+	}
+	reserve(list, list.count);
+	for (let i = 0; i < list.count; i++) {
+		const index: int32 = list.indices[i];
+		const g: int32 = bins.binGroups[culls.rows[index].bin];
+		list.spare[bins.groupEnds[g]] = index;
+		bins.groupEnds[g] = bins.groupEnds[g] + 1;
+	}
+	for (let i = 0; i < list.count; i++) { list.indices[i] = list.spare[i]; }
+	let from: int32 = 0;
+	for (let t = 0; t < bins.count; t++) {
+		const g: int32 = bins.binGroups[bins.indices[t]];
+		if (t + 1 < bins.count && bins.binGroups[bins.indices[t + 1]] == g) { continue; }
+		for (let i = from; i < bins.groupEnds[g]; i++) {
+			list.layers[i] = bins.layers[t];
+			list.orders[i] = bins.orders[t];
+		}
+		from = bins.groupEnds[g];
+	}
+}
+
+export function stageBinnedRows(
+	context: DrawContext,
+	order: Readonly<Span<int32>>,
+	culls: ItemCulls,
+): void {
+	cutBinnedRows(context, order, culls);
+	appendListRows(context, order.length as int32);
+}
+
+export function cutBinnedRows(
+	context: DrawContext,
+	order: Readonly<Span<int32>>,
+	culls: ItemCulls,
+): void {
+	context.requireNoList("stageBinnedRows");
+	const count: int32 = order.length as int32;
+	let stepStart: float64 = stepClock();
+	let i: int32 = 0;
+	while (i < count) {
+		const first: int32 = culls.rows[order[i]].bin;
+		let end: int32 = i + 1;
+		while (end < count && culls.sameBatchBins(first, culls.rows[order[end]].bin)) {
+			end = end + 1;
+		}
+		context.listCounts.push(end - i);
+		i = end;
+	}
+	stepStart = endStep(STEP_STAGE_CUT, stepStart);
+	stageRows(context, count);
+	let row: int32 = 0;
+	while (row < count) {
+		let end: int32 = row + 1;
+		while (end < count && order[end] == order[end - 1] + 1) { end = end + 1; }
+		const from: int32 = order[row] * MESH_INSTANCE_STRIDE - row * MESH_INSTANCE_STRIDE;
+		for (let f = row * MESH_INSTANCE_STRIDE; f < end * MESH_INSTANCE_STRIDE; f++) {
+			context.rows[f] = culls.worldRows[from + f];
+		}
+		row = end;
+	}
+	const _rows: float64 = endStep(STEP_STAGE_ROWS, stepStart);
+}
+
 // Output.draw: the collected items, in the list's order, into the current pass, each with its
 // program (programOf over `drawn`, which is indexed like the context's materials) and its pass.
 // Neighbours that differ only in their world matrices draw as one batch, whose instances keep the
@@ -484,19 +610,20 @@ export function drawPassList(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
+	culls: ItemCulls | null = null,
 ): void {
-	const count: int32 = order.length as int32;
-	stageListRows(context, items, order);
+	if (culls === null) {
+		stageListRows(context, items, order);
+	} else {
+		stageBinnedRows(context, order, culls);
+	}
 	const drawStart: float64 = stepClock();
 	let i: int32 = 0;
-	while (i < count) {
+	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
 		const index: int32 = order[i];
 		const program: ProgramKey = items[index].programOf(drawn);
 		const material: Material = context.materials[items[index].material.index];
-		let end: int32 = i + 1;
-		while (end < count && items[index].sameBatch(items[order[end]])) {
-			end = end + 1;
-		}
+		const end: int32 = i + context.listCounts[batch];
 		if (end - i == 1) {
 			drawItemWith(context, items[index], program, material.pass, targets, globals, scene);
 		} else {
