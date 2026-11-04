@@ -184,16 +184,33 @@ function orderByKeys(ref list: PassList): void {
 }
 
 // The "shadow" pass list: the items whose material casts, in item order.
+// Which casters a shadow map's pass draws: every one, or by their material's staticShadows.
+export enum CasterSet {
+	All,
+	StaticOnly,
+	DynamicOnly,
+}
+
+function takes(set: CasterSet, isStatic: boolean): boolean {
+	return match (set) {
+		CasterSet.All => true,
+		CasterSet.StaticOnly => isStatic,
+		CasterSet.DynamicOnly => !isStatic,
+	};
+}
+
 export function collectCasters(
 	ref list: PassList,
 	items: Readonly<Span<DrawItem>>,
 	materials: Readonly<Span<Material>>,
+	set: CasterSet = CasterSet.All,
 ): void {
 	reserve(list, items.length as int32);
 	let count: int32 = 0;
 	for (let i = 0; i < (items.length as int32); i++) {
 		const material: int32 = items[i].material.index;
-		if (materials[material].castShadows != ShadowCasting.Off && !items[i].notShadowCaster) {
+		if (materials[material].castShadows != ShadowCasting.Off && !items[i].notShadowCaster &&
+			takes(set, materials[material].staticShadows)) {
 			list.indices[count] = i;
 			list.layers[count] = materials[material].layer;
 			list.orders[count] = items[i].order;

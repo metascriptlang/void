@@ -157,6 +157,8 @@ export struct Material {
 	layer: int32;
 	castShadows: ShadowCasting;
 	shadowCulling: ShadowCulling;
+	// Drawn into a Static or Mixed shadow map's cached part, not its per-frame one.
+	staticShadows: boolean;
 }
 
 export const NO_UNIFORMS: UniformBlock = { store: 0, slot: 0, offset: 0, length: 0, generation: 0 };
@@ -235,6 +237,10 @@ export function withShadows(
 	return { ...material, program: key, castShadows: cast };
 }
 
+export function withStaticShadows(this material: Material, isStatic: boolean): Material {
+	return { ...material, staticShadows: isStatic };
+}
+
 export function withShadowCulling(this material: Material, culling: ShadowCulling): Material {
 	return { ...material, shadowCulling: culling };
 }
@@ -288,6 +294,7 @@ export function keyed(
 		layer: 0,
 		castShadows: ShadowCasting.Off,
 		shadowCulling: ShadowCulling.Main,
+		staticShadows: false,
 	};
 }
 

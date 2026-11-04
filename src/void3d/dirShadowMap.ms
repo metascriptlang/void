@@ -68,7 +68,10 @@ import {
 	endListRows,
 } from "./draw";
 import { UniformError, ownRange, disownRange } from "./uniformPool";
-import { PassList, collectCasters, filterFrustumInto, sortCasters } from "./passList";
+import {
+	PassList, CasterSet, collectCasters, filterFrustumInto, sortCasters,
+} from "./passList";
+import { DepthCopy, drawDepthCopy, closeDepthCopy } from "./shadowCopy";
 import { Bounds3D, addPos, addBounds } from "./bounds";
 import { Frustum3D } from "./frustum";
 import { CameraBasis, CameraView, OrthoBounds } from "./camera";
@@ -93,6 +96,15 @@ export enum ShadowSamplingKind {
 	Pcf,
 }
 
+// Static draws the staticShadows casters once into a cached map and samples it until
+// invalidateStatic; Mixed starts each frame from that map and draws the other casters over it,
+// from the same light view.
+export enum ShadowMode {
+	Dynamic,
+	Static,
+	Mixed,
+}
+
 export interface DirShadowMap {
 	context: DrawContext;
 	size: int32;
@@ -113,6 +125,12 @@ export interface DirShadowMap {
 	// light looking down.
 	autoHeightPlanes: boolean;
 	depthTarget: ArrayTarget;
+	mode: ShadowMode;
+	staticTarget: ArrayTarget;
+	staticCurrent: boolean;
+	staticClip: Mat4;
+	staticRedraws: int32;
+	copy: DepthCopy;
 	sampler: Sampler;
 	casters: PassList;
 	layerCasters: PassList;
@@ -225,6 +243,12 @@ function buildMap(
 		maxDist: -1.0,
 		autoHeightPlanes: false,
 		depthTarget: ArrayTarget.unallocated(size, 1, PixelFormat.Depth),
+		mode: ShadowMode.Dynamic,
+		staticTarget: ArrayTarget.unallocated(size, 1, PixelFormat.Depth),
+		staticCurrent: false,
+		staticClip: identity(),
+		staticRedraws: 0,
+		copy: DepthCopy.empty(),
 		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0, generation: 0 },
 		casters: PassList.forPhase(Phase.Opaque),
 		layerCasters: PassList.forPhase(Phase.Opaque),
@@ -543,9 +567,61 @@ export function setCascades(
 		shadow.cascades = null;
 		return Result.ok(1);
 	}
+	if (shadow.mode != ShadowMode.Dynamic) { stopOnCachedCascades(shadow.mode); }
 	const count: int32 = try config.validate();
 	shadow.cascades = config;
 	return Result.ok(count);
+}
+
+function stopOnCachedCascades(mode: ShadowMode): void {
+	console.log(`void3d: a sun map with cascades in ${mode.toString()} mode; cascades follow ` +
+		"the camera every frame, so only Dynamic draws them");
+	unreachable;
+}
+
+export function setShadowMode(this shadow: DirShadowMap, mode: ShadowMode): void {
+	if (shadow.closed) { stopOnClosed("setShadowMode"); }
+	if (mode != ShadowMode.Dynamic) {
+		if (shadow.kind != ShadowKind.Sun) {
+			console.log(`void3d: setShadowMode ${mode.toString()} on a ` +
+				`${shadow.kind.toString()} map; only the sun's caches its static casters`);
+			unreachable;
+		}
+		if (shadow.cascades !== null) { stopOnCachedCascades(mode); }
+	}
+	if (mode != shadow.mode) { shadow.staticCurrent = false; }
+	shadow.mode = mode;
+}
+
+// The cached part is drawn again on the next drawShadows: call it after a static caster moved,
+// was added or removed, or the light turned.
+export function invalidateStatic(this shadow: DirShadowMap): void {
+	if (shadow.closed) { stopOnClosed("invalidateStatic"); }
+	shadow.staticCurrent = false;
+}
+
+export function redrawsStatic(this shadow: DirShadowMap): boolean {
+	if (shadow.mode == ShadowMode.Dynamic) { return false; }
+	return !shadow.staticCurrent || !shadow.staticTarget.isCurrent() ||
+		shadow.staticTarget.size != shadow.size;
+}
+
+// None when the frame samples the cached map as it is.
+export function frameCasters(mode: ShadowMode): CasterSet | null {
+	return match (mode) {
+		ShadowMode.Dynamic => CasterSet.All,
+		ShadowMode.Static => null,
+		ShadowMode.Mixed => CasterSet.DynamicOnly,
+	};
+}
+
+// A cached map fits every static caster, whatever the camera sees this frame.
+export function staticShadowBounds(casters: Bounds3D): Bounds3D {
+	if (casters.isEmpty()) { return casters; }
+	const x: Extent = widened(casters.min.x, casters.max.x, BOUNDS_SCALE);
+	const y: Extent = widened(casters.min.y, casters.max.y, BOUNDS_SCALE);
+	const z: Extent = widened(casters.min.z, casters.max.z, BOUNDS_SCALE);
+	return Bounds3D.fromPoints(vec3(x.min, y.min, z.min), vec3(x.max, y.max, z.max));
 }
 
 // DirShadowMap.draw, or SpotShadowMap.draw (SpotShadowMap.hx:107-171) for a map made with
@@ -581,6 +657,9 @@ function drawSunShadows(
 		m41: camera[12], m42: camera[13], m43: camera[14], m44: camera[15],
 	};
 	const cameraInverse: Mat4 = cameraViewProj.inverse();
+	if (shadow.mode != ShadowMode.Dynamic) {
+		return drawCachedSun(shadow, items, basis, viewForward(cameraInverse));
+	}
 	collectCasters(shadow.casters, items, context.materials);
 	const casters: Bounds3D = casterBounds(shadow, items, basis);
 	const range: ShadowRange =
@@ -590,7 +669,52 @@ function drawSunShadows(
 	shadow.packSun(layers, mapMatrix(), viewForward(cameraInverse));
 	let bases: Vec<CameraBasis> = [];
 	for (const _clip of layers.clips) { bases.push(basis); }
-	return drawLayers(shadow, items, bases, layers.clips);
+	return drawLayers(shadow, items, bases, layers.clips, false);
+}
+
+function drawCachedSun(
+	shadow: DirShadowMap,
+	items: Readonly<Span<DrawItem>>,
+	basis: CameraBasis,
+	forward: Vec3,
+): int32 {
+	let drawn: int32 = 0;
+	if (shadow.redrawsStatic()) {
+		collectCasters(shadow.casters, items, shadow.context.materials, CasterSet.StaticOnly);
+		const bounds: Bounds3D = staticShadowBounds(casterBounds(shadow, items, basis));
+		let box: OrthoBounds =
+			{ minX: -1.0, maxX: 1.0, minY: -1.0, maxY: 1.0, minZ: 0.0, maxZ: 1.0 };
+		if (!bounds.isEmpty()) {
+			box = {
+				minX: bounds.min.x, maxX: bounds.max.x,
+				minY: bounds.min.y, maxY: bounds.max.y,
+				minZ: bounds.min.z, maxZ: bounds.max.z,
+			};
+		} else {
+			shadow.casters.count = 0;
+		}
+		shadow.staticClip =
+			basis.makeCameraMatrix(vec3(0.0, 0.0, 0.0)) * box.projectionMatrix();
+		shadow.packSun({ clips: [shadow.staticClip], far: [ALL_DEPTHS] }, mapMatrix(), forward);
+		drawn = drawLayers(shadow, items, [basis], [shadow.staticClip], true);
+		shadow.staticCurrent = true;
+		shadow.staticRedraws = shadow.staticRedraws + 1;
+	}
+	shadow.viewProj = shadow.staticClip;
+	shadow.packSun({ clips: [shadow.staticClip], far: [ALL_DEPTHS] }, mapMatrix(), forward);
+	const casters: CasterSet | null = frameCasters(shadow.mode);
+	if (casters === null) {
+		const written: Result<int32, UniformError> =
+			writeUniforms(shadow.context, shadow.shadowBlock, shadow.shadowValues);
+		if (!written.ok) { stopOnLostBlocks(); }
+		shadow.casterCount = drawn;
+		return drawn;
+	}
+	collectCasters(shadow.casters, items, shadow.context.materials, casters);
+	const total: int32 =
+		drawn + drawLayers(shadow, items, [basis], [shadow.staticClip], false);
+	shadow.casterCount = total;
+	return total;
 }
 
 // The sun's part of the block: each layer's clip taken on to the map by `map`, its far bound,
@@ -728,7 +852,7 @@ function drawSpotShadows(
 	shadow.shadowValues[SHADOW_SPOT_POSITION] = eye.x;
 	shadow.shadowValues[SHADOW_SPOT_POSITION + 1] = eye.y;
 	shadow.shadowValues[SHADOW_SPOT_POSITION + 2] = eye.z;
-	return drawLayers(shadow, items, [basis], [shadow.viewProj]);
+	return drawLayers(shadow, items, [basis], [shadow.viewProj], false);
 }
 
 // CubeShadowMap.draw: the casting light's six faces, each a layer, or cleared layers with no
@@ -777,7 +901,7 @@ function drawCubeShadows(
 	}
 	shadow.viewProj = clips[0];
 	shadow.packCube(clips, mapMatrix(), position, opacity, near, far);
-	return drawLayers(shadow, items, bases, clips);
+	return drawLayers(shadow, items, bases, clips, false);
 }
 
 // The point's part of the block: each face's clip taken on to the map by `map`, the bias in world
@@ -836,12 +960,12 @@ export function carryShadows(
 
 // The array with one layer per clip, made again when the size or the layer count changed or its
 // context was lost.
-function targetFor(shadow: DirShadowMap, layers: int32): void {
-	const target: ArrayTarget = shadow.depthTarget;
-	if (target.isCurrent() && target.size == shadow.size && target.layers == layers) { return; }
+function fitted(target: ArrayTarget, size: int32, layers: int32): ArrayTarget {
+	if (target.isCurrent() && target.size == size && target.layers == layers) { return target; }
 	target.close();
-	shadow.depthTarget = ArrayTarget.unallocated(shadow.size, layers, PixelFormat.Depth);
-	shadow.depthTarget.allocate();
+	const made: ArrayTarget = ArrayTarget.unallocated(size, layers, PixelFormat.Depth);
+	made.allocate();
+	return made;
 }
 
 // The pass every layer takes in turn, depth only: the casters in that layer's frustum, drawn from
@@ -851,13 +975,21 @@ function drawLayers(
 	items: Readonly<Span<DrawItem>>,
 	bases: Readonly<Span<CameraBasis>>,
 	clips: Readonly<Span<Mat4>>,
+	intoStatic: boolean,
 ): int32 {
 	const context: DrawContext = shadow.context;
 	const shadowWritten: Result<int32, UniformError> =
 		writeUniforms(context, shadow.shadowBlock, shadow.shadowValues);
 	if (!shadowWritten.ok) { stopOnLostBlocks(); }
-	targetFor(shadow, clips.length as int32);
-	if (shadow.sampler.handle == 0 || shadow.sampler.generation != shadow.depthTarget.generation) {
+	const layers: int32 = clips.length as int32;
+	if (intoStatic) {
+		shadow.staticTarget = fitted(shadow.staticTarget, shadow.size, layers);
+	} else {
+		shadow.depthTarget = fitted(shadow.depthTarget, shadow.size, layers);
+	}
+	const target: ArrayTarget = intoStatic ? shadow.staticTarget : shadow.depthTarget;
+	const copied: boolean = !intoStatic && shadow.mode == ShadowMode.Mixed;
+	if (shadow.sampler.handle == 0 || shadow.sampler.generation != target.generation) {
 		shadow.sampler = Sampler.create(shadow.sampler.filter, shadow.sampler.wrap);
 	}
 	const anyCasters: boolean = shadow.casters.count > 0;
@@ -881,9 +1013,12 @@ function drawLayers(
 		const cameraWritten: Result<int32, UniformError> =
 			writeUniforms(context, shadow.cameraBlock, shadow.cameraValues);
 		if (!cameraWritten.ok) { stopOnLostBlocks(); }
-		beginPass(NO_COLORS, shadow.depthTarget.asDepth(
+		beginPass(NO_COLORS, target.asDepth(
 			layer, LoadAction.Clear, FAR_DEPTH, StoreAction.Store,
 		));
+		if (copied) {
+			drawDepthCopy(shadow.copy, shadow.staticTarget.asTexture(), SHADOW_LAYOUT);
+		}
 		drawCasters(shadow, items);
 		endPass();
 		drawn = drawn + shadow.layerCasters.count;
@@ -928,7 +1063,9 @@ function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): voi
 
 export function sceneTexture(this shadow: DirShadowMap): SceneTexture {
 	if (shadow.closed) { stopOnClosed("sceneTexture"); }
-	return { view: shadow.depthTarget.asTexture(), sampler: shadow.sampler.asHandle() };
+	const sampled: ArrayTarget =
+		shadow.mode == ShadowMode.Static ? shadow.staticTarget : shadow.depthTarget;
+	return { view: sampled.asTexture(), sampler: shadow.sampler.asHandle() };
 }
 
 function stopOnLostBlocks(): void {
@@ -943,6 +1080,8 @@ export function closeDirShadow(shadow: DirShadowMap): void {
 		unreachable;
 	}
 	shadow.depthTarget.close();
+	shadow.staticTarget.close();
+	closeDepthCopy(shadow.copy);
 	shadow.sampler = shadow.sampler.released();
 	const camera: Result<int32, UniformError> =
 		disownRange(shadow.context.uniforms, shadow.cameraBlock);
