@@ -1,7 +1,9 @@
 import { Vec4, vec3 } from "../math/math3d";
 import { GltfCurvePath, GltfPoseTrack, sample } from "./gltfCurve";
 export { GltfPoseTrack } from "./gltfCurve";
-import { Scene3D, NodeId3D, Transform3D, isLive, setLocal } from "./scene";
+import {
+	Scene3D, NodeId3D, Transform3D, SceneError, isLive, findByName, setAnimatedLocal,
+} from "./scene";
 import {
 	AnimationRestTarget, AnimationChildSample, AnimationCompose, AnimationTrsSample,
 	AnimationComponent, stageSmoothCompose, stageExclusiveCompose, checkedTargets, checkedRests,
@@ -58,7 +60,9 @@ function withSample(this local: Transform3D, path: GltfCurvePath, value: Vec4): 
 
 function committed(this compose: Readonly<AnimationCompose>, pose: GltfPose): int32 {
 	for (let i = 0; i < compose.targets.length; i++) {
-		setLocal(pose.scene, pose.nodes[compose.targets[i].sourceNode], compose.output[i].value);
+		setAnimatedLocal(
+			pose.scene, pose.nodes[compose.targets[i].sourceNode], compose.output[i].value,
+		);
 	}
 	return compose.targets.length as int32;
 }
@@ -234,6 +238,30 @@ export function bind(
 	return Result.ok(pose);
 }
 
+// Animation.bind by object name: track `sourceNode` i drives the first node under `base` named
+// `names[i]`, so a clip of one file plays on another file's hierarchy. A missing name is refused,
+// as bindTracks refuses it.
+export function bindByName(
+	this typeof GltfPose,
+	scene: Scene3D,
+	base: NodeId3D,
+	names: Readonly<Span<string>>,
+	tracks: Readonly<Span<GltfPoseTrack>>,
+): Result<GltfPose, GltfPoseError> {
+	let nodes: Vec<NodeId3D> = [];
+	for (let i = 0; i < names.length; i++) { nodes.push(base); }
+	for (const track of tracks) {
+		if (track.sourceNode < 0 || track.sourceNode >= names.length) {
+			return Result.err(GltfPoseError.Target);
+		}
+		const found: Result<NodeId3D, SceneError> =
+			scene.findByName(base, names[track.sourceNode]);
+		if (!found.ok) { return Result.err(GltfPoseError.Target); }
+		nodes[track.sourceNode] = found.value;
+	}
+	return GltfPose.bind(scene, nodes, tracks);
+}
+
 export function samplePose(this pose: GltfPose, seconds: float64): Result<int32, GltfPoseError> {
 	if (pose.pending.length != pose.nodes.length || pose.touched.length != pose.nodes.length) {
 		return Result.err(GltfPoseError.Shape);
@@ -256,7 +284,7 @@ export function samplePose(this pose: GltfPose, seconds: float64): Result<int32,
 	let written: int32 = 0;
 	for (let source = 0; source < pose.nodes.length; source++) {
 		if (!pose.touched[source]) { continue; }
-		setLocal(pose.scene, pose.nodes[source], pose.pending[source]);
+		setAnimatedLocal(pose.scene, pose.nodes[source], pose.pending[source]);
 		written++;
 	}
 	return Result.ok(written);

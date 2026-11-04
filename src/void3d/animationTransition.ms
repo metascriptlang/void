@@ -1,5 +1,5 @@
 import { vec3 } from "../math/math3d";
-import { Scene3D, NodeId3D, isLive, setLocal } from "./scene";
+import { Scene3D, NodeId3D, isLive, setAnimatedLocal } from "./scene";
 import {
 	GltfPoseTrack,
 	GltfWeightTrack,
@@ -384,7 +384,7 @@ export function commitCompose(
 		}
 	}
 	for (let i = 0; i < compose.targets.length; i++) {
-		setLocal(scene, nodes[compose.targets[i].sourceNode], compose.output[i].value);
+		setAnimatedLocal(scene, nodes[compose.targets[i].sourceNode], compose.output[i].value);
 	}
 	return Result.ok(compose.targets.length as int32);
 }

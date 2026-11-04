@@ -332,6 +332,8 @@ export interface Scene3D {
 	moved: Vec<int32>;
 	follows: Vec<FollowLink>;
 	followPass: uint64;
+	// h3d.anim.Skin.Joint.retargetAnim: each retargeted row's default translation.
+	retargetRests: Map<int32, Vec3>;
 	closed: boolean;
 }
 
@@ -496,6 +498,7 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		moved: [],
 		follows: [],
 		followPass: 0,
+		retargetRests: new Map<int32, Vec3>(),
 		closed: false,
 	};
 	const root: NodeId3D = newSlot(
@@ -1229,6 +1232,7 @@ function removeNode(scene: Scene3D, id: NodeId3D, call: string): int32 {
 		scene.nodes[index].children = [];
 		scene.nodes[index].parent = NO_NODE_3D;
 		if ((scene.follows.length as int32) > 0) { forgetFollows(scene, index); }
+		scene.retargetRests.delete(index);
 		releasePayload(scene, index);
 		vacate(scene.slots, index);
 	}
@@ -1256,6 +1260,25 @@ export function setLocal(scene: Scene3D, id: NodeId3D, local: Transform3D): void
 	scene.nodes[row].local = local;
 	scene.nodes[row].flags = scene.nodes[row].flags.incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
+}
+
+// h3d.anim.Skin.Joint.retargetAnim: an animation moves the node with the translation it has now,
+// its default, and takes only the clip's rotation and scale, so a clip made for one skeleton plays
+// on another of other proportions.
+export function setRetargetAnim(scene: Scene3D, id: NodeId3D, retarget: boolean): void {
+	const row: int32 = scene.liveRow(id, "setRetargetAnim");
+	if (retarget) {
+		scene.retargetRests.set(row, scene.nodes[row].local.position);
+	} else {
+		scene.retargetRests.delete(row);
+	}
+}
+
+// setLocal for an animation's pose, which a retargeted node takes without its translation.
+export function setAnimatedLocal(scene: Scene3D, id: NodeId3D, pose: Transform3D): void {
+	const row: int32 = scene.liveRow(id, "setAnimatedLocal");
+	const rest: Vec3 | null = scene.retargetRests.get(row);
+	setLocal(scene, id, rest === null ? pose : { ...pose, position: rest });
 }
 
 function markMoved(this scene: Scene3D, row: int32): void {
