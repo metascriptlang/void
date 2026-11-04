@@ -125,12 +125,11 @@ export struct Material {
 	program: ProgramKey;
 	pass: RenderState;
 	phase: Phase;
-	// Texture views for view slots 0 to 3 and samplers for sampler slots 0 and 1 (the
-	// `@binding` numbers in shader3d.ms); 0 where the program samples nothing.
 	texture0: uint32;
 	texture1: uint32;
 	texture2: uint32;
 	texture3: uint32;
+	texture5: uint32;
 	sampler0: uint32;
 	sampler1: uint32;
 	// Heaps' `Material.texture`: a context texture, bound at view and sampler 0 in their place.
@@ -266,6 +265,7 @@ export function keyed(
 		texture1: 0,
 		texture2: 0,
 		texture3: 0,
+		texture5: 0,
 		sampler0: 0,
 		sampler1: 0,
 		texture: NO_TEXTURE,
@@ -321,9 +321,8 @@ export function colorRole(role: int32): boolean {
 	return role != 2 && role < 4;
 }
 
-// The raw view a material binds at `slot` (texture0 to texture3, 0 past them), and its raw
-// sampler.
 export function rawView(this material: Material, slot: int32): uint32 {
+	if (slot == 5) { return material.texture5; }
 	if (slot > 3) { return 0; }
 	if (slot == 0) { return material.texture0; }
 	if (slot == 1) { return material.texture1; }

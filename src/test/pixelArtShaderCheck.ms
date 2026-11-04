@@ -96,6 +96,7 @@ function plainPost(): PostBindings {
 		normalTexture: grid(3, 3, vec4f(0.5, 1.0, 0.5, 0.5)),
 		depthTexture: grid(3, 3, none()),
 		paletteTexture: grid(4, 2, none()),
+		coverageTexture: grid(3, 3, vec4f(1.0)),
 	};
 }
 
@@ -168,6 +169,7 @@ test "pixel-art billboard lights by distance and writes cutout alpha 0" {
 	assert plain.normal.y == 1 && plain.normal.w == 0.5;
 	const cutout = pixelArtBillboardFs(input, b, { cutout: true, premultiplied: false });
 	assert cutout.color.x == 0.5 && cutout.color.w == 0.0;
+	assert cutout.coverage.x == 1 && plain.coverage.x == 1;
 	const premultiplied = pixelArtBillboardFs(input, b, { cutout: false, premultiplied: true });
 	assert within(premultiplied.color.x, 0.375) && premultiplied.color.w == 0.75;
 	b.billboardParams.billboard = vec4f(4, 1, 0, 0);
@@ -180,17 +182,18 @@ test "pixel-art particle writes cutout alpha 0 and a flat normal" {
 		{ frameParams: { frame: vec4f(0, 1, 0, 0) } }, { cutout: true });
 	assert shaded.color.x == 0.5 && shaded.color.w == 0.0;
 	assert shaded.normal.x == 0.5 && shaded.normal.y == 1 && shaded.normal.w == 0.125;
+	assert shaded.coverage.x == 1;
 }
 
 test "post darkens a depth edge, fogs by the unpacked depth and reads the palette" {
 	const centre = { position: vec4f(1.5, 1.5, 0.5, 1.0) };
 	let b = plainPost();
-	const plain = postFs(centre, b);
+	const plain = postFs(centre, b).color;
 	assert plain.x == 0.5 && plain.w == 1.0;
 	put(b.normalTexture, 1, 1, vec4f(0.5, 1.0, 0.5, 0.2));
 	b.postParams.features = vec4f(1, 0, 0, 0);
 	b.postParams.edge = vec4f(0.1, 0.5, 0.5, 1.0);
-	const outlined = postFs(centre, b);
+	const outlined = postFs(centre, b).color;
 	assert within(outlined.x, 0.25) && within(outlined.z, 0.25);
 	b = plainPost();
 	b.postParams.features = vec4f(0, 0, 1, 0);
@@ -198,12 +201,12 @@ test "post darkens a depth edge, fogs by the unpacked depth and reads the palett
 	b.postParams.depthUnpack = vec4f(2, 0, 0, 0);
 	b.postParams.fog = vec4f(0, 1, 1, 0);
 	b.postParams.fogColor = vec4f(1, 0, 0, 0);
-	const fogged = postFs(centre, b);
+	const fogged = postFs(centre, b).color;
 	assert within(fogged.x, 0.75) && within(fogged.y, 0.25);
 	b = plainPost();
 	b.postParams.features = vec4f(0, 1, 0, 2);
 	put(b.paletteTexture, 3, 1, vec4f(0, 1, 0, 1));
-	const quantized = postFs(centre, b);
+	const quantized = postFs(centre, b).color;
 	assert quantized.x == 0 && quantized.y == 1 && quantized.w == 1;
 }
 
@@ -212,17 +215,21 @@ test "transparent post distinguishes cutout coverage from the outline flag" {
 	let b = plainPost();
 	b.postParams.colorAdjust = vec4f(0, 1, 0, 0);
 	b.depthTexture = grid(3, 3, vec4f(1, 0, 0, 0));
+	b.coverageTexture = grid(3, 3, none());
 	put(b.normalTexture, 1, 1, vec4f(0.5, 1, 0.5, 1));
 	put(b.colorTexture, 1, 1, none());
 	b.postParams.fog = vec4f(0, 1, 1, 0);
 	b.postParams.fogColor = vec4f(1, 0, 0, 0);
-	const empty = postFs(centre, b);
+	const output = postFs(centre, b);
+	const empty = output.over;
 	assert empty.x == 0 && empty.y == 0 && empty.w == 0;
+	assert output.color.x == 1 && output.color.w == 1;
 	b.postParams.fog = vec4f(0, 1, 0, 0);
 	put(b.colorTexture, 1, 1, vec4f(0.2, 0.6, 0.3, 0));
-	for (const depth of [0.5 as float32, 0.9999 as float32]) {
+	put(b.coverageTexture, 1, 1, vec4f(1.0));
+	for (const depth of [0.5 as float32, 0.9999 as float32, 1.0 as float32]) {
 		put(b.depthTexture, 1, 1, vec4f(depth, 0, 0, 0));
-		const grass = postFs(centre, b);
+		const grass = postFs(centre, b).over;
 		assert within(grass.x, 0.2) && within(grass.y, 0.6);
 		assert grass.w == 1;
 	}
@@ -233,10 +240,11 @@ test "transparent post quantizes straight color and returns premultiplied alpha"
 	let b = plainPost();
 	b.postParams.colorAdjust = vec4f(0, 1, 0, 0);
 	b.depthTexture = grid(3, 3, vec4f(1, 0, 0, 0));
+	b.coverageTexture = grid(3, 3, none());
 	put(b.colorTexture, 1, 1, vec4f(0.125, 0.125, 0.125, 0.25));
 	b.postParams.features = vec4f(0, 1, 0, 2);
 	put(b.paletteTexture, 3, 1, vec4f(0, 1, 0, 1));
-	const quantized = postFs(centre, b);
+	const quantized = postFs(centre, b).over;
 	assert quantized.x == 0 && quantized.y == 0.25;
 	assert quantized.w == 0.25;
 }
@@ -251,7 +259,7 @@ test "blit reads the scene texel under the scaled fragment, clamped, alpha 1" {
 	let b: BlitBindings = {
 		blitParams: { pixel: vec4f(2, 2, 0, 0), coverage: none() },
 		sceneTexture: scene,
-		depthTexture: grid(4, 4, vec4f(1, 0, 0, 0)),
+		coverageTexture: grid(4, 4, none()),
 	};
 	const texel = blitFs({ position: vec4f(5.5, 3.5, 0.5, 1.0) }, b);
 	assert texel.x == 0.5 && texel.y == 0.25 && texel.w == 1.0;
@@ -264,17 +272,17 @@ test "transparent blit uses coverage without treating cutout alpha as empty" {
 	let b: BlitBindings = {
 		blitParams: { pixel: vec4f(2, 2, 0, 0), coverage: vec4f(1, 0, 0, 0) },
 		sceneTexture: grid(2, 2, none()),
-		depthTexture: grid(2, 2, vec4f(1, 0, 0, 0)),
+		coverageTexture: grid(2, 2, none()),
 	};
 	const input = { position: vec4f(2.5, 0.5, 0.5, 1) };
 	const empty = blitFs(input, b);
 	assert empty.x == 0 && empty.w == 0;
 	put(b.sceneTexture, 1, 0, vec4f(0.2, 0.6, 0.3, 0));
-	put(b.depthTexture, 1, 0, vec4f(0.9999, 0, 0, 0));
+	put(b.coverageTexture, 1, 0, vec4f(1.0));
 	const grass = blitFs(input, b);
 	assert within(grass.y, 0.6) && grass.w == 1;
 	put(b.sceneTexture, 1, 0, vec4f(0.1, 0.2, 0.3, 0.5));
-	put(b.depthTexture, 1, 0, vec4f(1, 0, 0, 0));
+	put(b.coverageTexture, 1, 0, none());
 	const translucent = blitFs(input, b);
 	assert within(translucent.y, 0.2) && translucent.w == 0.5;
 	b.blitParams.coverage = vec4f(1, 1, 0, 0);

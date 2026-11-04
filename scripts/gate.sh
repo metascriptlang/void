@@ -383,6 +383,20 @@ if "$MSC" build tests/integration/screenOver.ms --release --output=out/screenOve
 			fail "pixel-art over: post=$post control did not fail on a pixel — see $log.control"
 		fi
 	done
+	for post in 0 1; do
+		log="out/gate-pixel-art-over-no-depth-$post.log"
+		status=0
+		VOID_SCREEN_OVER_PIXEL_ART=1 VOID_PIXEL_ART_POST=$post \
+			VOID_PIXEL_ART_ZERO_ALPHA=1 VOID_PIXEL_ART_DEPTH_WRITE=0 \
+			VOID_PIXEL_ART_LESS_EQUAL=1 out/screenOver.exe > "$log" 2>&1 || status=$?
+		if [ "$status" -eq 3 ]; then
+			skip "pixel-art over: post=$post no-depth coverage needs readback"
+		elif [ "$status" -eq 0 ]; then
+			pass "pixel-art over: post=$post coverage survives zero alpha and no depth writes"
+		else
+			fail "pixel-art over: post=$post no-depth coverage — see $log"
+		fi
+	done
 else
 	fail "tests/integration/screenOver.ms does not build — see out/gate-screen-over.log"
 fi

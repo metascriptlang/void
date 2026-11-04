@@ -832,7 +832,7 @@ test "a billboard accepts zero ramp levels whether lit or unlit" {
 	}
 }
 
-test "transparent pixel-art coverage requires only opaque depth writes" {
+test "coverage does not restrict opaque depth writes or comparisons" {
 	for (const post of [false, true]) {
 		let context = DrawContext.withUniformCapacity(
 			PIXEL_ART_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH);
@@ -843,17 +843,21 @@ test "transparent pixel-art coverage requires only opaque depth writes" {
 		context.materials[material.index].pass.depthWrite = false;
 		let items: Vec<DrawItem> = [itemOnItsLayout(context, material)];
 		const refused = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
-		assert !refused.ok && refused.error == PixelArtError.OpaqueCoverageDepthWrite;
+		assert !refused.ok && refused.error == PixelArtError.CameraBlockLength;
 		context.materials[material.index].pass.depthWrite = true;
 		for (const compare of [Compare.LessEqual, Compare.Always]) {
 			context.materials[material.index].pass.depthTest = compare;
 			const ambiguous = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
-			assert !ambiguous.ok && ambiguous.error == PixelArtError.OpaqueCoverageDepthTest;
+			assert !ambiguous.ok && ambiguous.error == PixelArtError.CameraBlockLength;
 		}
 		context.materials[material.index].phase = Phase.Alpha;
 		context.materials[material.index].pass.depthWrite = true;
 		const translucent = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
-		assert !translucent.ok && translucent.error == PixelArtError.TranslucentDepthWrite;
+		assert !translucent.ok && translucent.error == PixelArtError.CameraBlockLength;
+		setSettings(renderer, { ...renderer.settings, postPass: true,
+			depthSource: DepthSource.DepthTexture });
+		const sampled = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
+		assert !sampled.ok && sampled.error == PixelArtError.TranslucentDepthWrite;
 		assert renderer.core.generation == 0 && !renderer.core.prepared;
 	}
 }

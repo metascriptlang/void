@@ -36,7 +36,7 @@ import {
 	passState,
 	contextGeneration,
 } from "../gpu/door";
-import { BlendMode, Compare, FilterMode, Wrap } from "../gpu/state";
+import { BlendMode, FilterMode, Wrap } from "../gpu/state";
 import { originTopLeft, depthZeroToOne, formatRenderable } from "../gpu/door";
 import { Material, Phase, UniformBlock } from "./material";
 import {
@@ -209,8 +209,6 @@ export enum PixelArtError {
 	RampLevels,
 	BlendedOpaque,
 	TranslucentDepthWrite,
-	OpaqueCoverageDepthWrite,
-	OpaqueCoverageDepthTest,
 	// As ForwardError.HdrUnsupported.
 	HdrUnsupported,
 	FogRange,
@@ -230,8 +228,10 @@ export interface PixelArtRenderer {
 	stages: Vec<Stage>;
 	colorTarget: RenderTarget;
 	normalTarget: RenderTarget;
+	coverageTarget: RenderTarget;
 	depthTarget: RenderTarget;
 	postTarget: RenderTarget;
+	overTarget: RenderTarget;
 	sampler: Sampler;
 	palette: PaletteLut;
 	sceneColors: Vec<ColorAttachment>;
@@ -269,7 +269,7 @@ export const PIXEL_ART_HDR_UNIFORM_LENGTH: int32 =
 export const SCENE_LAYOUT: TargetLayout = {
 	color0: PixelFormat.Rgba8,
 	color1: PixelFormat.Rgba8,
-	color2: PixelFormat.None,
+	color2: PixelFormat.Rgba8,
 	color3: PixelFormat.None,
 	depth: PixelFormat.Depth,
 	sampleCount: 1,
@@ -291,7 +291,7 @@ export const HDR_TRANSLUCENT_LAYOUT: TargetLayout =
 
 export const POST_LAYOUT: TargetLayout = {
 	color0: PixelFormat.Rgba8,
-	color1: PixelFormat.None,
+	color1: PixelFormat.Rgba8,
 	color2: PixelFormat.None,
 	color3: PixelFormat.None,
 	depth: PixelFormat.None,
@@ -497,15 +497,17 @@ function make(
 		stages: planStages(settings, hdr),
 		colorTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		normalTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
+		coverageTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		depthTarget: RenderTarget.unallocated(PixelFormat.Depth, true),
 		postTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
+		overTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 },
 		palette: palette.value,
-		sceneColors: new Array(2),
+		sceneColors: new Array(3),
 		sceneDepth: NO_DEPTH,
 		translucentColors: new Array(1),
 		translucentDepth: NO_DEPTH,
-		postColors: new Array(1),
+		postColors: new Array(2),
 		toneMap: toneMap,
 		toneMapColors: new Array(1),
 		targetEpoch: 0,
@@ -600,8 +602,10 @@ function resizeTargets(renderer: PixelArtRenderer, width: int32, height: int32):
 	}
 	renderer.colorTarget.resize(width, height);
 	renderer.normalTarget.resize(width, height);
+	renderer.coverageTarget.resize(width, height);
 	renderer.depthTarget.resize(width, height);
 	renderer.postTarget.resize(width, height);
+	renderer.overTarget.resize(width, height);
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap !== null) {
 		toneMap.target.resize(width, height);
@@ -612,12 +616,14 @@ function resizeTargets(renderer: PixelArtRenderer, width: int32, height: int32):
 	const background: Vec4 = renderer.look.background;
 	renderer.sceneColors[0] = sceneColor(renderer, LoadAction.Clear, background);
 	renderer.sceneColors[1] = renderer.normalTarget.asColor(LoadAction.Clear, NORMAL_CLEAR);
+	renderer.sceneColors[2] = renderer.coverageTarget.asColor(LoadAction.Clear, UNUSED_CLEAR);
 	renderer.sceneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare);
 	renderer.translucentColors[0] = sceneColor(renderer, LoadAction.Load, UNUSED_CLEAR);
 	renderer.translucentDepth =
 		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.DontCare);
 	renderer.postColors[0] = renderer.postTarget.asColor(LoadAction.DontCare, UNUSED_CLEAR);
+	renderer.postColors[1] = renderer.overTarget.asColor(LoadAction.DontCare, UNUSED_CLEAR);
 }
 
 // The screen materials sample the targets and the LUT, whose views change with a resize, a
@@ -625,8 +631,7 @@ function resizeTargets(renderer: PixelArtRenderer, width: int32, height: int32):
 function bindScreenTextures(renderer: PixelArtRenderer): void {
 	const context: DrawContext = renderer.core.context;
 	const sampler: uint32 = renderer.sampler.asHandle();
-	const packedDepth: boolean = renderer.settings.depthSource == DepthSource.NormalAlpha &&
-		renderer.look.background.w >= 1.0;
+	const packedDepth: boolean = renderer.settings.depthSource == DepthSource.NormalAlpha;
 	const post: int32 = renderer.postMaterial.index;
 	context.materials[post].texture0 = renderer.colorTarget.asTexture();
 	context.materials[post].texture1 = renderer.normalTarget.asTexture();
@@ -634,16 +639,18 @@ function bindScreenTextures(renderer: PixelArtRenderer): void {
 		renderer.normalTarget.asTexture() :
 		renderer.depthTarget.asTexture();
 	context.materials[post].texture3 = renderer.palette.texture;
+	context.materials[post].texture5 = renderer.coverageTarget.asTexture();
 	context.materials[post].sampler0 = sampler;
 	context.materials[post].sampler1 = sampler;
 	const blit: int32 = renderer.blitMaterial.index;
 	context.materials[blit].texture0 = renderer.settings.postPass ?
 		renderer.postTarget.asTexture() :
 		renderer.colorTarget.asTexture();
-	context.materials[blit].texture1 = renderer.depthTarget.asTexture();
+	context.materials[blit].texture1 = renderer.coverageTarget.asTexture();
 	context.materials[blit].sampler0 = sampler;
 	const over: int32 = renderer.overMaterial.index;
-	context.materials[over].texture0 = context.materials[blit].texture0;
+	context.materials[over].texture0 = renderer.settings.postPass ?
+		renderer.overTarget.asTexture() : renderer.colorTarget.asTexture();
 	context.materials[over].texture1 = context.materials[blit].texture1;
 	context.materials[over].sampler0 = sampler;
 }
@@ -656,8 +663,7 @@ function drawScene(renderer: PixelArtRenderer, items: Readonly<Span<DrawItem>>):
 	const core: Renderer = renderer.core;
 	const translucent: boolean =
 		core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0;
-	const sampled: boolean = postReadsDepth(renderer.settings) ||
-		renderer.look.background.w < 1.0;
+	const sampled: boolean = postReadsDepth(renderer.settings);
 	renderer.sceneDepth.store = storeWhen(translucent || sampled);
 	renderer.translucentDepth.store = storeWhen(sampled);
 	const hdr: boolean = renderer.toneMap !== null;
@@ -755,7 +761,6 @@ function phasesFitTargets(
 	context: DrawContext,
 	items: Readonly<Span<DrawItem>>,
 	depthTexture: boolean,
-	coverage: boolean,
 ): Result<boolean, PixelArtError> {
 	for (const item of items) {
 		if (!context.hasMaterial(item.material)) { continue; }
@@ -764,13 +769,7 @@ function phasesFitTargets(
 			if (context.materials[index].pass.blends()) {
 				return Result.err(PixelArtError.BlendedOpaque);
 			}
-			if (coverage && !context.materials[index].pass.depthWrite) {
-				return Result.err(PixelArtError.OpaqueCoverageDepthWrite);
-			}
-			if (coverage && context.materials[index].pass.depthTest != Compare.Less) {
-				return Result.err(PixelArtError.OpaqueCoverageDepthTest);
-			}
-		} else if ((depthTexture || coverage) && context.materials[index].pass.depthWrite) {
+		} else if (depthTexture && context.materials[index].pass.depthWrite) {
 			return Result.err(PixelArtError.TranslucentDepthWrite);
 		}
 	}
@@ -867,8 +866,7 @@ export function prepareFrame(
 		return Result.err(PixelArtError.RampLevels);
 	}
 	const phases: Result<boolean, PixelArtError> =
-		phasesFitTargets(context, items, postReadsDepth(renderer.settings),
-			renderer.look.background.w < 1.0);
+		phasesFitTargets(context, items, postReadsDepth(renderer.settings));
 	if (!phases.ok) { return Result.err(phases.error); }
 	const clusterView: CameraView | null = renderer.core.cameraView;
 	if (clusterView !== null &&
@@ -899,7 +897,7 @@ export function prepareFrame(
 		renderer.postValues,
 	);
 	view.writeBlitParams(renderer.blitValues);
-	renderer.blitValues[4] = flag(renderer.look.background.w < 1.0);
+	renderer.blitValues[4] = OFF;
 	renderer.blitValues[5] = flag(renderer.settings.postPass);
 	renderer.blitValues[6] = OFF;
 	renderer.blitValues[7] = OFF;
@@ -907,6 +905,7 @@ export function prepareFrame(
 		writeUniforms(context, renderer.postBlock, renderer.postValues);
 	const blit: Result<int32, UniformError> =
 		writeUniforms(context, renderer.blitBlock, renderer.blitValues);
+	renderer.blitValues[4] = flag(renderer.look.background.w < 1.0);
 	const over: Result<int32, UniformError> =
 		writeUniforms(context, renderer.overBlock, renderer.blitValues);
 	if (!post.ok || !blit.ok || !over.ok) {
@@ -985,8 +984,10 @@ export function closePixelArt(renderer: PixelArtRenderer): void {
 	}
 	renderer.colorTarget.close();
 	renderer.normalTarget.close();
+	renderer.coverageTarget.close();
 	renderer.depthTarget.close();
 	renderer.postTarget.close();
+	renderer.overTarget.close();
 	renderer.sampler = renderer.sampler.released();
 	const context: DrawContext = renderer.core.context;
 	const post: Result<int32, HandleError> = releaseMaterial(context, renderer.postMaterial);

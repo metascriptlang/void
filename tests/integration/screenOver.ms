@@ -1,7 +1,7 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
-import { RenderState } from "../../src/gpu/state";
+import { Compare, RenderState } from "../../src/gpu/state";
 import { Vec4, vec3 } from "../../src/math/math3d";
 import {
 	Program,
@@ -141,7 +141,14 @@ function litMaterial(): MaterialId {
 	const levels: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, levels);
 	if (!written.ok) { unreachable; }
-	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
+	let pass = RenderState.defaults();
+	if (voidCaptureEnvInt("VOID_SCREEN_OVER_PIXEL_ART", 0) != 0) {
+		pass.depthWrite = voidCaptureEnvInt("VOID_PIXEL_ART_DEPTH_WRITE", 1) != 0;
+		if (voidCaptureEnvInt("VOID_PIXEL_ART_LESS_EQUAL", 0) != 0) {
+			pass.depthTest = Compare.LessEqual;
+		}
+	}
+	const plain: Material = Material.plain(Program.Lit, pass, Phase.Opaque);
 	const added: Result<MaterialId, MaterialError> =
 		addMaterial(context, { ...plain, uniforms: reserved.value });
 	if (!added.ok) { unreachable; }
@@ -200,7 +207,9 @@ function writeCamera(): void {
 function init(): void {
 	gfxSetup();
 	buildScene(worldScene, worldItems, worldLights, -0.9, WORLD_BOX);
-	buildScene(overlayScene, overlayItems, overlayLights, 0.4, OVERLAY_BOX);
+	const overlayColor: Rgba = voidCaptureEnvInt("VOID_PIXEL_ART_ZERO_ALPHA", 0) != 0
+		? { ...OVERLAY_BOX, alpha: 0.0 } : OVERLAY_BOX;
+	buildScene(overlayScene, overlayItems, overlayLights, 0.4, overlayColor);
 	writeCamera();
 }
 

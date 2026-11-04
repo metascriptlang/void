@@ -1874,7 +1874,7 @@ function bindItem(
 	context.bindings[GPU3D_BINDING_VIEW + 3] = material.texture3;
 	context.bindings[GPU3D_BINDING_SAMPLER] = material.sampler0;
 	context.bindings[GPU3D_BINDING_SAMPLER + 1] = material.sampler1;
-	context.bindings[GPU3D_BINDING_VIEW + NORMAL_VIEW_SLOT] = 0;
+	context.bindings[GPU3D_BINDING_VIEW + NORMAL_VIEW_SLOT] = material.texture5;
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		const texture: TextureId = material.textureOf(role);
 		if (!texture.isTexture()) { continue; }
