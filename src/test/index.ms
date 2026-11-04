@@ -214,6 +214,7 @@ import "./sceneMeshesCheck";
 import "./sceneMaterialsCheck";
 import "./sceneContainsCheck";
 import "./animationCheck";
+import "./animationInstanceCheck";
 import "./motionCheck";
 import "./motionConformanceCheck";
 import "./animationComposeCheck";
