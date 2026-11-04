@@ -724,8 +724,32 @@ export function beginFrame(
 	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
 		renderer.pairs.push(ProgramKey.of(Program.Lit));
 	}
+	if (culls !== null && (culls.rows.length as int32) != (items.length as int32)) {
+		console.log(`void3d: beginFrame got ${culls.rows.length} cull rows for ${items.length} ` +
+			"items; the rows describe the items their owner's refresh wrote");
+		unreachable;
+	}
 	let stepStart: float64 = stepClock();
-	for (let i = 0; i < (items.length as int32); i++) {
+	const byPair: boolean = culls !== null && culls.itemChecks == 0;
+	if (culls !== null && byPair) {
+		for (let p = 0; p < (culls.pairs.length as int32); p++) {
+			if (culls.pairs[p].rows == 0) { continue; }
+			const mesh: MeshId = culls.pairs[p].mesh;
+			const material: MaterialId = culls.pairs[p].material;
+			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
+			const pair: Result<ProgramKey, RendererError> =
+				pairProgram(renderer, mesh, material, shadowed);
+			if (!pair.ok) { return Result.err(pair.error); }
+			renderer.pairs[material.index] = pair.value;
+			readsTime = readsTime || readsFrameTime(context, material.index, pair.value);
+			const phase: Phase = context.materials[material.index].phase;
+			decal = decal || phase == Phase.Decal;
+			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
+		}
+	}
+	const checkedItems: int32 = byPair ? 0 : items.length as int32;
+	for (let i = 0; i < checkedItems; i++) {
 		const mesh: MeshId = items[i].mesh;
 		const material: MaterialId = items[i].material;
 		const known: boolean = mesh == checkedMesh && material == checkedMaterial;

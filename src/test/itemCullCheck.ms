@@ -4,17 +4,25 @@ import {
 import { Bounds3D } from "../void3d/bounds";
 import { Frustum3D } from "../void3d/frustum";
 import {
-	DrawContext, DrawItem, GpuMesh, MeshId, addMaterial,
+	DrawContext, DrawItem, GpuMesh, MeshId, addMaterial, reserveUniforms,
 } from "../void3d/draw";
 import { Material, Phase } from "../void3d/material";
 import { RenderState } from "../gpu/state";
-import { Program } from "../void3d/gpu3d";
-import { RENDERER_UNIFORM_LENGTH } from "../void3d/renderer";
 import {
-	Scene3D, NodeId3D, Transform3D, addMeshNode, refresh, setLocal,
+	Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT,
+	MATERIAL_UNIFORM_LENGTH,
+} from "../void3d/gpu3d";
+import {
+	Renderer, RENDERER_UNIFORM_LENGTH, beginFrame,
+} from "../void3d/renderer";
+import {
+	Scene3D, NodeId3D, Transform3D, addMeshNode, refresh, setLocal, setMeshRange, setMaterialOf,
 } from "../void3d/scene";
 import { PassList, collectVisible, collectVisibleCulled } from "../void3d/passList";
-import { added } from "./drawHelpers";
+import { added, litShape } from "./drawHelpers";
+when (voidDummy) {
+	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+}
 
 function perspective(): Mat4 {
 	return {
@@ -131,4 +139,85 @@ test "rows of a moved node and of changed mesh bounds still answer as the per-it
 	setLocal(scene, moved, { ...Transform3D.identity(), position: vec3(30.0, 0.0, 0.5) });
 	const _third = refresh(scene, items);
 	assert agreed(scene, items, frustum) >= 0;
+}
+
+function rendererOf(context: DrawContext): Renderer {
+	const made = Renderer.create(context);
+	if (!made.ok) {
+		console.log(`itemCullCheck: Renderer.create refused, ${made.error.toString()}`);
+		unreachable;
+	}
+	return made.value;
+}
+
+// beginFrame on two renderers of one context, one checking item by item and one by the rows'
+// pairs: -2 when they disagree, else -1 for an accepted frame or the refusal's error.
+function framesAgree(scene: Scene3D, items: Vec<DrawItem>): int32 {
+	const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+	const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+	const perItem: Renderer = rendererOf(scene.context);
+	const byRows: Renderer = rendererOf(scene.context);
+	const expected = beginFrame(perItem, items, camera, lights);
+	const got = beginFrame(byRows, items, camera, lights, scene.itemCulls);
+	if (expected.ok != got.ok) { return -2; }
+	if (!expected.ok && !got.ok) {
+		return expected.error == got.error ? expected.error as int32 : -2;
+	}
+	if (perItem.readsTime != byRows.readsTime || perItem.drawn.length != byRows.drawn.length) {
+		return -2;
+	}
+	for (let i = 0; i < (perItem.drawn.length as int32); i++) {
+		if (perItem.drawn[i].bits() != byRows.drawn[i].bits()) { return -2; }
+	}
+	return -1;
+}
+
+function litScene(count: int32, ref nodes: Vec<NodeId3D>): Scene3D {
+	const context: DrawContext = DrawContext.withGrowingUniforms(RENDERER_UNIFORM_LENGTH);
+	const mesh: MeshId = added(context, litShape());
+	const state = RenderState.defaults();
+	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
+	if (!block.ok) {
+		console.log("itemCullCheck: the material block was refused");
+		unreachable;
+	}
+	const _lit = addMaterial(context, {
+		...Material.keyed(ProgramKey.of(Program.Lit), state, Phase.Opaque), uniforms: block.value,
+	});
+	const _copy = addMaterial(context, Material.plain(Program.Copy, state, Phase.Opaque));
+	const scene = Scene3D.create(context);
+	for (let at = 0; at < count; at++) {
+		const node = addMeshNode(scene, scene.rootId(), worldOf(at), mesh, context.materialAt(0));
+		if (!node.ok) { unreachable; }
+		nodes.push(node.value);
+	}
+	return scene;
+}
+
+// Accepted frames make the renderer's stand-in textures, so this runs on the dummy device.
+when (voidDummy) {
+	test "a frame checked by the rows' pairs accepts and refuses as the per-item frame" {
+		doorSetup(null, null, 2, 0, 1);
+		let nodes: Vec<NodeId3D> = [];
+		const scene = litScene(50, nodes);
+		let items: Vec<DrawItem> = [];
+		const _first = refresh(scene, items);
+		assert scene.itemCulls.itemChecks == 0;
+		const accepted: int32 = framesAgree(scene, items);
+		if (accepted != -1) { console.log(`itemCullCheck: the lit frame answered ${accepted}`); }
+		assert accepted == -1;
+		assert setMaterialOf(scene, nodes[17], scene.context.materialAt(1)).ok;
+		const _second = refresh(scene, items);
+		assert scene.itemCulls.itemChecks == 0;
+		const refused: int32 = framesAgree(scene, items);
+		assert refused >= 0;
+		assert setMaterialOf(scene, nodes[17], scene.context.materialAt(0)).ok;
+		const _third = refresh(scene, items);
+		assert framesAgree(scene, items) == -1;
+		assert setMeshRange(scene, nodes[3], { base: 0, count: 0 }).ok;
+		const _fourth = refresh(scene, items);
+		assert scene.itemCulls.itemChecks == 1;
+		assert framesAgree(scene, items) == -1;
+		doorShutdown();
+	}
 }
