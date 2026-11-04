@@ -120,16 +120,17 @@ test "a forward preset skips a core an alias already closed" {
 	assert forward.isClosed() && context.liveMeshes() == 0 && context.liveMaterials() == 0;
 }
 
-test "closing a pixel-art preset gives back both screen materials and closes its table and core" {
+test "closing a pixel-art preset gives back every screen material and closes its table and core" {
 	let context: DrawContext = DrawContext.withUniformCapacity(PIXEL_ART_UNIFORM_LENGTH);
 	let pixelArt: PixelArtRenderer = pixelArtOn(context);
-	assert context.liveMeshes() == 1 && context.liveMaterials() == 2;
+	assert context.liveMeshes() == 1 && context.liveMaterials() == 3;
 	let palette: PaletteLut = pixelArt.palette;
 	closePixelArt(pixelArt);
 	assert pixelArt.isClosed() && pixelArt.core.isClosed() && palette.isClosed();
 	assert context.liveMeshes() == 0 && context.liveMaterials() == 0;
 	assert !context.uniforms.holds(pixelArt.postBlock);
 	assert !context.uniforms.holds(pixelArt.blitBlock);
+	assert !context.uniforms.holds(pixelArt.overBlock);
 	let view: LowResView = { width: 32, height: 24, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 	assert !pixelArt.needsFrame(view);
 }

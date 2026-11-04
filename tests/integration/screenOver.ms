@@ -49,6 +49,17 @@ import {
 	drawOverScreen,
 } from "../../src/void3d/forwardRenderer";
 import {
+	PixelArtRenderer,
+	PixelArtSettings,
+	PixelArtError,
+	PIXEL_ART_UNIFORM_LENGTH,
+	full,
+	viewFor,
+	prepareFrame as preparePixelArt,
+	drawToScreen as replacePixelArt,
+	drawOverScreen as overPixelArt,
+} from "../../src/void3d/pixelArtRenderer";
+import {
 	voidCaptureBackend,
 	voidCaptureGrab,
 	voidCapturePixel,
@@ -80,10 +91,11 @@ const OVERLAY_ONLY: int32 = 1;
 const COMPOSITE: int32 = 2;
 
 let context: DrawContext = DrawContext.withUniformCapacity(
-	2 * (FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH),
+	2 * (FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH) + PIXEL_ART_UNIFORM_LENGTH,
 );
 let world: ForwardRenderer = createForward(WORLD_BACKGROUND);
 let overlay: ForwardRenderer = createForward(TRANSPARENT);
+let pixelArt: PixelArtRenderer = createPixelArt();
 let worldScene: Scene3D = Scene3D.create(context);
 let overlayScene: Scene3D = Scene3D.create(context);
 let worldItems: Vec<DrawItem> = [];
@@ -96,6 +108,23 @@ let stage: int32 = 0;
 function createForward(background: Vec4): ForwardRenderer {
 	const created: Result<ForwardRenderer, ForwardError> =
 		ForwardRenderer.create(context, background);
+	if (created.ok) { return created.value; }
+	unreachable;
+}
+
+function createPixelArt(): PixelArtRenderer {
+	const created = PixelArtRenderer.create(context, {
+		...PixelArtSettings.full(),
+		lowResShortSide: HEIGHT,
+		outline: false,
+		postPass: voidCaptureEnvInt("VOID_PIXEL_ART_POST", 1) != 0,
+	}, {
+		background: TRANSPARENT,
+		outline: { depthThreshold: 0.006, normalThreshold: 0.6,
+			depthShade: 0.55, normalShade: 1.35 },
+		fog: { start: 0.5, end: 0.8, strength: 0, color: TRANSPARENT },
+		saturation: 0,
+	});
 	if (created.ok) { return created.value; }
 	unreachable;
 }
@@ -186,11 +215,29 @@ function draw(slot: int32): void {
 	const withWorld: boolean = slot != OVERLAY_ONLY;
 	const withOverlay: boolean = slot != WORLD_ONLY;
 	if (withWorld) { prepare(world, worldItems, worldLights); }
-	if (withOverlay) { prepare(overlay, overlayItems, overlayLights); }
+	const pixel = voidCaptureEnvInt("VOID_SCREEN_OVER_PIXEL_ART", 0) != 0;
+	if (withOverlay) {
+		if (pixel) {
+			const view = pixelArt.viewFor(fbWidth(), fbHeight(), 0, 0);
+			if (!view.ok) { unreachable; }
+			const prepared: Result<int32, PixelArtError> = preparePixelArt(
+				pixelArt, overlayItems, camera, overlayLights, view.value);
+			if (!prepared.ok) { fail(`pixel-art frame refused: ${prepared.error.toString()}`); }
+			markChanged(pixelArt.core);
+		} else {
+			prepare(overlay, overlayItems, overlayLights);
+		}
+	}
 	beginScreenPass(SCREEN_CLEAR);
 	if (withWorld) { drawToScreen(world); }
 	if (withOverlay) {
-		if (voidCaptureEnvInt("VOID_SCREEN_OVER_REPLACE", 0) != 0) {
+		if (pixel) {
+			if (voidCaptureEnvInt("VOID_SCREEN_OVER_REPLACE", 0) != 0) {
+				replacePixelArt(pixelArt);
+			} else {
+				overPixelArt(pixelArt);
+			}
+		} else if (voidCaptureEnvInt("VOID_SCREEN_OVER_REPLACE", 0) != 0) {
 			drawToScreen(overlay);
 		} else {
 			drawOverScreen(overlay);
