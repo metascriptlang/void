@@ -14,10 +14,11 @@ export struct ItemCull {
 	radius: float32;
 	mesh: int32;
 	material: int32;
-	bySphere: boolean;
 	pair: int32;
-	listedLod: boolean;
 	bin: int32;
+	order: int32;
+	bySphere: boolean;
+	listedLod: boolean;
 }
 
 // Bevy's retained bin key (84e2d2c bevy_pbr/src/material.rs:1193-1388, Opaque3dBatchSetKey and
@@ -182,6 +183,7 @@ function perItem(item: Readonly<DrawItem>): ItemCull {
 	return {
 		center: vec3(0.0, 0.0, 0.0), radius: 0.0, mesh: item.mesh.index,
 		material: item.material.index, bySphere: false, pair: -1, listedLod: false, bin: -1,
+		order: item.order,
 	};
 }
 
@@ -215,6 +217,7 @@ function rowOf(
 	return {
 		center: bounds.center() * world, radius: radius as float32, mesh: m,
 		material: item.material.index, bySphere: true, pair: -1, listedLod: false, bin: -1,
+		order: item.order,
 	};
 }
 
@@ -276,4 +279,17 @@ export function sphereBehind(
 	const distance: float32 = plane.x * row.center.x + plane.y * row.center.y +
 		plane.z * row.center.z + plane.w;
 	return distance < -(row.radius * normalLength);
+}
+
+// The world matrix writeWorldRow kept for row `at`, its fourth column as Vec3 * Mat4 ignores it,
+// so a box test over it reads the kept rows and never the item.
+export function keptWorld(this culls: ItemCulls, at: int32): Mat4 {
+	const base: int32 = at * MESH_INSTANCE_STRIDE;
+	const rows: Vec<float32> = culls.worldRows;
+	return {
+		m11: rows[base], m21: rows[base + 1], m31: rows[base + 2], m41: rows[base + 3],
+		m12: rows[base + 4], m22: rows[base + 5], m32: rows[base + 6], m42: rows[base + 7],
+		m13: rows[base + 8], m23: rows[base + 9], m33: rows[base + 10], m43: rows[base + 11],
+		m14: 0.0, m24: 0.0, m34: 0.0, m44: 1.0,
+	};
 }

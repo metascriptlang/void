@@ -26,7 +26,7 @@ import { center } from "./bounds";
 import {
 	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, stepClock, endStep,
 } from "./frameSteps";
-import { ItemCulls, trusts, sphereBehind, sameBatchBins } from "./itemCull";
+import { ItemCulls, trusts, sphereBehind, sameBatchBins, keptWorld } from "./itemCull";
 import { Vec4 } from "../math/math3d";
 
 // Float offsets of the view-projection column that yields clip z, in the camera block
@@ -319,8 +319,9 @@ function normalLength(plane: Vec4): float32 {
 }
 
 // collectVisible over `culls`, the rows its items' owner wrote (itemCull.ms): a row with a sphere
-// of a trusted mesh is refused by its sphere first and reads its item only when the sphere
-// survives; any other row is culled as collectVisible culls it. `trusted` is scratch.
+// of a trusted mesh is refused by its sphere first and, when the sphere survives, by its box over
+// the world the rows kept (keptWorld), so it never reads its item; any other row is culled as
+// collectVisible culls it. `trusted` is scratch.
 export function collectVisibleCulled(
 	ref opaque: PassList,
 	ref alpha: PassList,
@@ -366,7 +367,7 @@ export function collectVisibleCulled(
 				!sphereBehind(frustum.top, top, culls.rows[i]) &&
 				!sphereBehind(frustum.nearPlane, near, culls.rows[i]) &&
 				!sphereBehind(frustum.farPlane, far, culls.rows[i]) &&
-				frustum.intersectsBounds(meshes[culls.rows[i].mesh].bounds, items[i].world);
+				frustum.intersectsBounds(meshes[culls.rows[i].mesh].bounds, culls.keptWorld(i));
 		} else {
 			visible = visibleIn(items[i], meshes, frustum);
 		}
@@ -375,7 +376,7 @@ export function collectVisibleCulled(
 			continue;
 		}
 		const layer: int32 = materials[material].layer;
-		const order: int32 = items[i].order;
+		const order: int32 = culls.rows[i].order;
 		match (materials[material].phase) {
 			Phase.Opaque => place(opaque, i, layer, order),
 			Phase.Alpha => place(alpha, i, layer, order),
