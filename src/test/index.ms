@@ -97,6 +97,7 @@ import "./clusterLookupCheck";
 import "./clusterFrameCheck";
 import "./cameraCheck";
 import "./frustumCheck";
+import "./itemCullCheck";
 import "./gpuCullCheck";
 import "./gpuWorkCheck";
 import "./cameraHeapsCheck";

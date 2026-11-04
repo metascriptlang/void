@@ -23,6 +23,9 @@ import { MeshData } from "./meshData";
 import { Frustum3D } from "./frustum";
 import { identity } from "../math/math3d";
 import { center } from "./bounds";
+import { STEP_DRAW_LOOP, stepClock, endStep } from "./frameSteps";
+import { ItemCulls, trusts, sphereBehind } from "./itemCull";
+import { Vec4 } from "../math/math3d";
 
 // Float offsets of the view-projection column that yields clip z, in the camera block
 // (shader3d.ms `VertexParams`, viewProj first): Heaps' cam._13, _23, _33, _43.
@@ -306,6 +309,79 @@ export function collectVisible(
 	return excluded;
 }
 
+function normalLength(plane: Vec4): float32 {
+	return Math.sqrt(plane.x * plane.x + plane.y * plane.y + plane.z * plane.z) as float32;
+}
+
+// collectVisible over `culls`, the rows its items' owner wrote (itemCull.ms): a row with a sphere
+// of a trusted mesh is refused by its sphere first and reads its item only when the sphere
+// survives; any other row is culled as collectVisible culls it. `trusted` is scratch.
+export function collectVisibleCulled(
+	ref opaque: PassList,
+	ref alpha: PassList,
+	ref additive: PassList,
+	ref decal: PassList,
+	ref decalAfterToneMap: PassList,
+	items: Readonly<Span<DrawItem>>,
+	materials: Readonly<Span<Material>>,
+	meshes: Readonly<Span<MeshData>>,
+	frustum: Frustum3D,
+	culls: ItemCulls,
+	ref trusted: Vec<boolean>,
+): int32 {
+	if ((culls.rows.length as int32) != (items.length as int32)) {
+		console.log(`void3d: ${culls.rows.length} cull rows for ${items.length} items; the ` +
+			"rows describe the items their owner's refresh wrote");
+		unreachable;
+	}
+	opaque.count = 0;
+	alpha.count = 0;
+	additive.count = 0;
+	decal.count = 0;
+	decalAfterToneMap.count = 0;
+	while ((trusted.length as int32) < (culls.bounds.length as int32)) { trusted.push(false); }
+	for (let m = 0; m < (culls.bounds.length as int32); m++) {
+		trusted[m] = culls.trusts(m, meshes);
+	}
+	const left: float32 = normalLength(frustum.left);
+	const right: float32 = normalLength(frustum.right);
+	const bottom: float32 = normalLength(frustum.bottom);
+	const top: float32 = normalLength(frustum.top);
+	const near: float32 = normalLength(frustum.nearPlane);
+	const far: float32 = normalLength(frustum.farPlane);
+	let excluded: int32 = 0;
+	for (let i = 0; i < (items.length as int32); i++) {
+		const material: int32 = culls.rows[i].material;
+		if (materials[material].castShadows == ShadowCasting.Only) { continue; }
+		let visible: boolean = false;
+		if (culls.rows[i].bySphere && trusted[culls.rows[i].mesh]) {
+			visible = !sphereBehind(frustum.left, left, culls.rows[i]) &&
+				!sphereBehind(frustum.right, right, culls.rows[i]) &&
+				!sphereBehind(frustum.bottom, bottom, culls.rows[i]) &&
+				!sphereBehind(frustum.top, top, culls.rows[i]) &&
+				!sphereBehind(frustum.nearPlane, near, culls.rows[i]) &&
+				!sphereBehind(frustum.farPlane, far, culls.rows[i]) &&
+				frustum.intersectsBounds(meshes[culls.rows[i].mesh].bounds, items[i].world);
+		} else {
+			visible = visibleIn(items[i], meshes, frustum);
+		}
+		if (!visible) {
+			excluded = excluded + 1;
+			continue;
+		}
+		const layer: int32 = materials[material].layer;
+		const order: int32 = items[i].order;
+		match (materials[material].phase) {
+			Phase.Opaque => place(opaque, i, layer, order),
+			Phase.Alpha => place(alpha, i, layer, order),
+			Phase.Additive => place(additive, i, layer, order),
+			Phase.Decal => place(decal, i, layer, order),
+			Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order),
+		};
+	}
+	return excluded;
+}
+
 function depthOf(item: Readonly<DrawItem>, camera: Readonly<Span<float32>>): float32 {
 	let x: float32 = item.world.m41;
 	let y: float32 = item.world.m42;
@@ -411,6 +487,7 @@ export function drawPassList(
 ): void {
 	const count: int32 = order.length as int32;
 	stageListRows(context, items, order);
+	const drawStart: float64 = stepClock();
 	let i: int32 = 0;
 	while (i < count) {
 		const index: int32 = order[i];
@@ -429,4 +506,5 @@ export function drawPassList(
 		i = end;
 	}
 	endListRows(context);
+	const _drawn: float64 = endStep(STEP_DRAW_LOOP, drawStart);
 }

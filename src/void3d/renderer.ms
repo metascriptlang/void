@@ -129,11 +129,17 @@ import {
 } from "./draw";
 import { UniformError, ownRange, disownRange } from "./uniformPool";
 import {
-	PassList, collectVisible, sortBackToFront, sortByLayer, sortByMaterial, drawPassList,
+	PassList, collectVisible, collectVisibleCulled, sortBackToFront, sortByLayer, sortByMaterial,
+	drawPassList,
 } from "./passList";
 import { screenMesh, screenItem, makeScreenTriangle } from "./screenFx";
 import { Mat4 } from "../math/math3d";
 import { Frustum3D } from "./frustum";
+import { ItemCulls } from "./itemCull";
+import {
+	STEP_CHECK_ITEMS, STEP_FRAME_BLOCKS, STEP_COLLECT, STEP_SORT_OPAQUE, STEP_SORT_OTHERS,
+	stepClock, endStep,
+} from "./frameSteps";
 import {
 	DirShadowMap, ShadowKind, castsAll, drawShadows, carryShadows, sceneTexture,
 } from "./dirShadowMap";
@@ -206,6 +212,7 @@ export interface Renderer {
 	preset: Preset;
 	// Per material, the key the last accepted frame draws it with, indexed like the context's.
 	drawn: Vec<ProgramKey>;
+	cullTrusted: Vec<boolean>;
 	// The keys beginFrame's checks resolve, kept apart from `drawn` until the frame is accepted.
 	pairs: Vec<ProgramKey>;
 	shadow: DirShadowMap | null;
@@ -382,6 +389,7 @@ export function createDrawing(
 		readsTime: false,
 		preset: preset,
 		drawn: [],
+		cullTrusted: [],
 		pairs: [],
 		shadow: null,
 		spotShadow: null,
@@ -645,33 +653,55 @@ export function pickMeshLods(
 	renderer: Renderer,
 	items: Span<DrawItem>,
 	camera: Readonly<Span<float32>>,
+	culls: ItemCulls | null = null,
 ): Result<void, RendererError> {
 	if (renderer.closed) { stopOnClosed("pickMeshLods"); }
 	if ((camera.length as int32) != renderer.cameraBlock.length) {
 		return Result.err(RendererError.CameraBlockLength);
 	}
 	const eye: Vec3 = vec3(camera[CAMERA_EYE], camera[CAMERA_EYE + 1], camera[CAMERA_EYE + 2]);
-	for (let i = 0; i < (items.length as int32); i++) {
-		const pick = items[i].lod;
-		if (pick === null) { continue; }
-		const source = items[i].lodSource;
-		if (source !== null) {
-			if (source >= i || items[source].lod === null) {
-				return Result.err(RendererError.MeshLod);
-			}
-			items[i].lodRatio = items[source].lodRatio;
-		} else {
-			const own = pick.screenRatioFor(items[i].world, eye, camera[CAMERA_PROJECTION_X],
-				camera[CAMERA_PROJECTION_Y], camera[CAMERA_NEAR], renderer.meshLodScale);
-			if (!own.ok) { return Result.err(RendererError.MeshLod); }
-			items[i].lodRatio = own.value;
+	if (culls !== null) {
+		for (const i of culls.lods) {
+			if (i >= (items.length as int32) || items[i].lod === null) { continue; }
+			const done: Result<void, RendererError> = pickMeshLod(renderer, items, i, eye, camera);
+			if (!done.ok) { return done; }
 		}
-		const picked = pick.rangeFor(items[i].lodRatio);
-		if (!picked.ok) { return Result.err(RendererError.MeshLod); }
-		const range = picked.value;
-		items[i].lodCulled = range === null;
-		if (range !== null) { items[i].range = { base: range.base, count: range.count }; }
+		return Result.ok(null);
 	}
+	for (let i = 0; i < (items.length as int32); i++) {
+		if (items[i].lod === null) { continue; }
+		const done: Result<void, RendererError> = pickMeshLod(renderer, items, i, eye, camera);
+		if (!done.ok) { return done; }
+	}
+	return Result.ok(null);
+}
+
+function pickMeshLod(
+	renderer: Renderer,
+	items: Span<DrawItem>,
+	i: int32,
+	eye: Vec3,
+	camera: Readonly<Span<float32>>,
+): Result<void, RendererError> {
+	const pick = items[i].lod;
+	if (pick === null) { return Result.ok(null); }
+	const source = items[i].lodSource;
+	if (source !== null) {
+		if (source >= i || items[source].lod === null) {
+			return Result.err(RendererError.MeshLod);
+		}
+		items[i].lodRatio = items[source].lodRatio;
+	} else {
+		const own = pick.screenRatioFor(items[i].world, eye, camera[CAMERA_PROJECTION_X],
+			camera[CAMERA_PROJECTION_Y], camera[CAMERA_NEAR], renderer.meshLodScale);
+		if (!own.ok) { return Result.err(RendererError.MeshLod); }
+		items[i].lodRatio = own.value;
+	}
+	const picked = pick.rangeFor(items[i].lodRatio);
+	if (!picked.ok) { return Result.err(RendererError.MeshLod); }
+	const range = picked.value;
+	items[i].lodCulled = range === null;
+	if (range !== null) { items[i].range = { base: range.base, count: range.count }; }
 	return Result.ok(null);
 }
 
@@ -693,6 +723,7 @@ export function beginFrame(
 	items: Readonly<Span<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
+	culls: ItemCulls | null = null,
 ): Result<boolean, RendererError> {
 	if (renderer.closed) { stopOnClosed("beginFrame"); }
 	const context: DrawContext = renderer.context;
@@ -716,7 +747,32 @@ export function beginFrame(
 	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
 		renderer.pairs.push(ProgramKey.of(Program.Lit));
 	}
-	for (let i = 0; i < (items.length as int32); i++) {
+	if (culls !== null && (culls.rows.length as int32) != (items.length as int32)) {
+		console.log(`void3d: beginFrame got ${culls.rows.length} cull rows for ${items.length} ` +
+			"items; the rows describe the items their owner's refresh wrote");
+		unreachable;
+	}
+	let stepStart: float64 = stepClock();
+	const byPair: boolean = culls !== null && culls.itemChecks == 0;
+	if (culls !== null && byPair) {
+		for (let p = 0; p < (culls.pairs.length as int32); p++) {
+			if (culls.pairs[p].rows == 0) { continue; }
+			const mesh: MeshId = culls.pairs[p].mesh;
+			const material: MaterialId = culls.pairs[p].material;
+			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
+			const pair: Result<ProgramKey, RendererError> =
+				pairProgram(renderer, mesh, material, shadowed);
+			if (!pair.ok) { return Result.err(pair.error); }
+			renderer.pairs[material.index] = pair.value;
+			readsTime = readsTime || readsFrameTime(context, material.index, pair.value);
+			const phase: Phase = context.materials[material.index].phase;
+			decal = decal || phase == Phase.Decal;
+			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
+		}
+	}
+	const checkedItems: int32 = byPair ? 0 : items.length as int32;
+	for (let i = 0; i < checkedItems; i++) {
 		const mesh: MeshId = items[i].mesh;
 		const material: MaterialId = items[i].material;
 		const known: boolean = mesh == checkedMesh && material == checkedMaterial;
@@ -743,6 +799,7 @@ export function beginFrame(
 			return Result.err(RendererError.Instances);
 		}
 	}
+	stepStart = endStep(STEP_CHECK_ITEMS, stepStart);
 	if ((decal || decalAfterToneMap) && renderer.preset == Preset.PixelArt) {
 		return Result.err(RendererError.DecalPreset);
 	}
@@ -883,15 +940,23 @@ export function beginFrame(
 		m41: camera[12], m42: camera[13], m43: camera[14], m44: camera[15],
 	};
 	let frustum: Frustum3D = Frustum3D.fromMatrix(viewProj);
-	renderer.culledCount = collectVisible(
+	stepStart = endStep(STEP_FRAME_BLOCKS, stepStart);
+	renderer.culledCount = culls === null ? collectVisible(
 		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
 		renderer.decalAfterToneMap, items, context.materials, context.meshData, frustum,
+	) : collectVisibleCulled(
+		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
+		renderer.decalAfterToneMap, items, context.materials, context.meshData, frustum, culls,
+		renderer.cullTrusted,
 	);
+	stepStart = endStep(STEP_COLLECT, stepStart);
 	sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
+	stepStart = endStep(STEP_SORT_OPAQUE, stepStart);
 	sortBackToFront(renderer.alpha, items, camera);
 	sortByLayer(renderer.additive);
 	sortByLayer(renderer.decal);
 	sortByLayer(renderer.decalAfterToneMap);
+	const _sorted: float64 = endStep(STEP_SORT_OTHERS, stepStart);
 	return Result.ok(fresh);
 }
 

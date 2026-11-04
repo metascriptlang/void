@@ -122,6 +122,9 @@ import {
 	colorRole,
 } from "./material";
 import { MeshData } from "./meshData";
+import {
+	STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
+} from "./frameSteps";
 import { BILLBOARD_INSTANCE_STRIDE } from "./billboard";
 import { PipelineCache, IndexType, closePipelines } from "../gpu/pipeline";
 import { pipelineFor } from "./gpu3d";
@@ -2107,6 +2110,7 @@ export function stageListRows(
 	if (context.closed) { stopOnClosedContext("stageListRows"); }
 	if (context.listActive) { stopOnNestedList(); }
 	const count: int32 = order.length as int32;
+	let stepStart: float64 = stepClock();
 	let i: int32 = 0;
 	while (i < count) {
 		let end: int32 = i + 1;
@@ -2114,10 +2118,13 @@ export function stageListRows(
 		context.listCounts.push(end - i);
 		i = end;
 	}
+	stepStart = endStep(STEP_STAGE_CUT, stepStart);
 	if (count == 0) { return; }
 	stageRows(context, count);
 	for (let row = 0; row < count; row++) { writeInstanceRow(context, row, items[order[row]].world); }
+	stepStart = endStep(STEP_STAGE_ROWS, stepStart);
 	const offset: int32 = appendRows(context, count);
+	const _appended: float64 = endStep(STEP_APPEND_ROWS, stepStart);
 	context.listBuffer = context.rowBuffer;
 	context.listOffset = offset;
 	context.listNext = 0;

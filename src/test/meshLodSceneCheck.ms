@@ -382,3 +382,35 @@ test "one walk lists what collect then filterFrustum leave, in every phase" {
 	assert fused[0].count == 1 && fused[0].indices[0] == 0 && fused[0].orders[0] == 4;
 	assert fused[1].count == 1 && fused[1].indices[0] == 1 && fused[3].count == 0;
 }
+
+function pickedEither(
+	scene: Scene3D, picker: Renderer, items: Span<DrawItem>, rows: boolean,
+): boolean {
+	let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+	viewOf({ ...perspective(), position: vec3(0.0, 0.0, 0.0) }).writeCameraBlock(camera);
+	return pickMeshLods(picker, items, camera, rows ? scene.itemCulls : null).ok;
+}
+
+test "picking over the cull rows' LOD list picks as over every item" {
+	const scene = Scene3D.create(shadowedContext());
+	const top = lodNode(scene, -3.0);
+	const middle = lodNode(scene, 2.0, top);
+	const _plain = addMeshNode(scene, middle, Transform3D.identity(),
+		scene.context.meshAt(0), scene.context.materialAt(0));
+	const _far = lodNode(scene, -40.0);
+	const _near = lodNode(scene, -1.0, middle);
+	assert setInheritLod(scene, top, true).ok;
+	let items: Vec<DrawItem> = [];
+	const _count = refresh(scene, items);
+	assert scene.itemCulls.lods.length == 4;
+	let every: Vec<DrawItem> = [];
+	for (const item of items) { every.push(item); }
+	const picker: Renderer = pickerOf(scene.context);
+	assert pickedEither(scene, picker, every, false) && pickedEither(scene, picker, items, true);
+	for (let i = 0; i < (items.length as int32); i++) {
+		const a = items[i].range;
+		const b = every[i].range;
+		assert items[i].lodCulled == every[i].lodCulled && items[i].lodRatio == every[i].lodRatio;
+		assert a === null ? b === null : b !== null && a.base == b.base && a.count == b.count;
+	}
+}

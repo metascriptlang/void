@@ -77,6 +77,7 @@ import {
 import { Slots, LAST_GENERATION, claim, vacate } from "./slots";
 import { MeshLod, MeshLodRange, MeshLodRanges, MeshLodPick } from "./meshLod";
 import { Bounds3D, addBounds, transformed, boundingRadius } from "./bounds";
+import { ItemCulls, clearItemCulls, writeItemCull } from "./itemCull";
 import { Camera3D, CameraError, rotationOfBasis } from "./camera";
 import {
 	DEFAULT_LAYERS,
@@ -319,6 +320,8 @@ export interface Scene3D {
 	// item's slot, so a frame rewrites only the queued items. LOD items are rewritten every frame.
 	dirtySlots: Vec<int32>;
 	lodSlots: Vec<int32>;
+	// The cull rows of the kept list, rewritten with its items; prepareFrame's `culls`.
+	readonly itemCulls: ItemCulls;
 	stackSources: Vec<int32>;
 	root: int32;
 	structureChanged: boolean;
@@ -488,6 +491,7 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		drawNodes: [],
 		dirtySlots: [],
 		lodSlots: [],
+		itemCulls: ItemCulls.create(),
 		stackSources: [],
 		root: NO_NODE_3D,
 		structureChanged: true,
@@ -1970,6 +1974,7 @@ function fillDrawList(
 		while ((scene.drawNodes.length as int32) > 0) { scene.drawNodes.pop(); }
 		while ((scene.dirtySlots.length as int32) > 0) { scene.dirtySlots.pop(); }
 		while ((scene.lodSlots.length as int32) > 0) { scene.lodSlots.pop(); }
+		scene.itemCulls.clearItemCulls();
 		for (let row = 0; row < (scene.meshes.length as int32); row++) {
 			scene.meshes[row].drawSlot = -1;
 			scene.meshes[row].itemDirty = false;
@@ -2006,7 +2011,10 @@ function fillDrawList(
 				notShadowCaster: scene.meshes[payload].notShadowCaster,
 				notShadowReceiver: scene.meshes[payload].notShadowReceiver,
 			});
-			if (keep) { scene.drawNodes.push(index); }
+			if (keep) {
+				scene.drawNodes.push(index);
+				scene.itemCulls.writeItemCull(at, items[at], scene.context.meshData);
+			}
 			source = ratioSourceBelow(scene, payload, at, source);
 		}
 		// Children are pushed in reverse so the stack pops them in declaration order: sibling
@@ -2172,6 +2180,7 @@ function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): 
 	if (items[at].lod !== scene.meshes[payload].lod) {
 		items[at].lod = scene.meshes[payload].lod;
 	}
+	scene.itemCulls.writeItemCull(at, items[at], scene.context.meshData);
 }
 
 export function refreshFor(scene: Scene3D, camera: NodeId3D, ref items: Vec<DrawItem>): int32 {
