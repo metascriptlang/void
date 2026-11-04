@@ -1080,12 +1080,10 @@ export function drawPhase(
 		stopOnColourSpace(renderer, targets);
 	}
 	if (isDecalPhase(phase)) { stopOnDecalPhase(phase); }
-	const list: Readonly<Span<int32>> = phase == Phase.Opaque ?
-		renderer.opaque.indices[0..renderer.opaque.count] : phase == Phase.Alpha ?
-		renderer.alpha.indices[0..renderer.alpha.count] :
-		renderer.additive.indices[0..renderer.additive.count];
+	const list: PassList = phase == Phase.Opaque ? renderer.opaque :
+		phase == Phase.Alpha ? renderer.alpha : renderer.additive;
 	drawPassList(
-		renderer.context, list, items, renderer.drawn, targets, renderer.sceneGlobals,
+		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items, renderer.drawn, targets, renderer.sceneGlobals,
 		sceneTextureOf(renderer), renderer.frameCulls,
 	);
 }
@@ -1130,7 +1128,8 @@ export function drawDecals(
 	};
 	const list: PassList = phase == Phase.Decal ? renderer.decal : renderer.decalAfterToneMap;
 	drawPassList(
-		renderer.context, list.indices[0..list.count], items, renderer.drawn, targets,
+		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items,
+		renderer.drawn, targets,
 		renderer.sceneGlobals, scene, renderer.frameCulls,
 	);
 }

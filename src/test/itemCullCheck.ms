@@ -6,7 +6,7 @@ import { Frustum3D } from "../void3d/frustum";
 import {
 	DrawContext, DrawItem, GpuMesh, MeshId, addMaterial, reserveUniforms,
 } from "../void3d/draw";
-import { Material, Phase } from "../void3d/material";
+import { Material, Phase, ShadowCasting } from "../void3d/material";
 import { RenderState } from "../gpu/state";
 import {
 	Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT,
@@ -65,6 +65,11 @@ function agreed(scene: Scene3D, items: Vec<DrawItem>, frustum: Frustum3D): int32
 		items, context.materials, context.meshData, frustum);
 	const got: int32 = collectVisibleCulled(culled[0], culled[1], culled[2], culled[3], culled[4],
 		items, context.materials, context.meshData, frustum, scene.itemCulls, trusted);
+	for (let p = 0; p < 5; p++) {
+		for (let i = 0; i < culled[p].count; i++) {
+			if (culled[p].bins[i] != scene.itemCulls.rows[culled[p].indices[i]].bin) { return -1; }
+		}
+	}
 	return got == expected && sameLists(culled, oracle) ? got : -1;
 }
 
@@ -139,6 +144,23 @@ test "rows of a moved node and of changed mesh bounds still answer as the per-it
 	setLocal(scene, moved, { ...Transform3D.identity(), position: vec3(30.0, 0.0, 0.5) });
 	const _third = refresh(scene, items);
 	assert agreed(scene, items, frustum) >= 0;
+}
+
+test "with a shadow-only material the rows still answer as the per-item walk" {
+	let nodes: Vec<NodeId3D> = [];
+	const scene = sweptScene(121 * 81, nodes);
+	let items: Vec<DrawItem> = [];
+	const _count = refresh(scene, items);
+	scene.context.materials[1] = {
+		...scene.context.materials[1], castShadows: ShadowCasting.Only,
+	};
+	const views: Vec<Mat4> = [
+		perspective(), translation(-1.0, 0.5, 0.5) * rotationY(0.4) * rotationX(0.2) * perspective(),
+	];
+	for (const view of views) {
+		const excluded: int32 = agreed(scene, items, Frustum3D.fromMatrix(view));
+		assert excluded > 500 && excluded < (items.length as int32) / 2;
+	}
 }
 
 function rendererOf(context: DrawContext): Renderer {

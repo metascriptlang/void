@@ -126,6 +126,7 @@ export function collect(
 ): void {
 	while ((list.indices.length as int32) < (items.length as int32)) {
 		list.indices.push(0);
+		list.bins.push(-1);
 		list.depths.push(0.0);
 		list.layers.push(0);
 		list.orders.push(0);

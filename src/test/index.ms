@@ -231,6 +231,7 @@ import "./interactiveCheck";
 import "./layersCheck";
 import "./renderOrderCheck";
 import "./passListSortCheck";
+import "./residentRowsCheck";
 import "./particleFadeCheck";
 import "./trailCheck";
 import "./trailDrawCheck";

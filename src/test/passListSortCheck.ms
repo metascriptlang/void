@@ -12,7 +12,7 @@ import { Frustum3D } from "../void3d/frustum";
 import { MeshData } from "../void3d/meshData";
 import {
 	PassList, collectCasters, filterFrustum, filterFrustumInto, sortBackToFront, sortByLayer,
-	sortByMaterial, sortCasters, sortByBins, cutBinnedRows,
+	sortByMaterial, sortCasters, sortByBins, cutBinnedRows, cutBinnedIndices,
 } from "../void3d/passList";
 import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { Stencil } from "../gpu/state";
@@ -344,6 +344,18 @@ function thinned(ref list: PassList, ref seed: int64): void {
 	list.count = count;
 }
 
+// Each index's row bin, as collectVisibleCulled places it.
+function placeBins(ref list: PassList, culls: ItemCulls): void {
+	for (let i = 0; i < list.count; i++) { list.bins[i] = culls.rows[list.indices[i]].bin; }
+}
+
+function binsFollow(list: PassList, culls: ItemCulls): boolean {
+	for (let i = 0; i < list.count; i++) {
+		if (list.bins[i] != culls.rows[list.indices[i]].bin) { return false; }
+	}
+	return true;
+}
+
 function sameLists(a: PassList, b: PassList): boolean {
 	if (a.count != b.count) { return false; }
 	for (let i = 0; i < a.count; i++) {
@@ -378,9 +390,11 @@ test "the bins order a visible list as sortByMaterial does, across rewritten row
 			binned.orders[i] = oracle.orders[i];
 			binned.count = binned.count + 1;
 		}
+		placeBins(binned, culls);
 		sortByMaterial(oracle, items, drawn, table);
 		sortByBins(binned, bins, culls, drawn, table);
 		assert sameLists(binned, oracle);
+		assert binsFollow(binned, culls);
 		for (let k = 0; k < 300; k++) {
 			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
 			const at: int32 = ((seed >> 8) % 3000) as int32;
@@ -414,7 +428,8 @@ test "rows cut from the bins equal the item walk's cut and rows" {
 		let expected: Vec<float32> = [];
 		for (let i = 0; i < floats; i++) { expected.push(context.rows[i]); }
 		endListRows(context);
-		cutBinnedRows(context, list.indices[0..list.count], culls);
+		placeBins(list, culls);
+		cutBinnedRows(context, list.indices[0..list.count], list.bins[0..list.count], culls);
 		let got: Vec<int32> = [];
 		for (const n of context.listCounts) { got.push(n); }
 		assert counts.length > 100 && same(got, counts);
@@ -431,4 +446,44 @@ test "rows cut from the bins equal the item walk's cut and rows" {
 			culls.writeItemCull(at, items[at], meshes);
 		}
 	}
+}
+
+test "an index stream cut from the bins makes the staged rows' batches over the same worlds" {
+	const context: DrawContext = DrawContext.withUniformCapacity(0);
+	const table: Vec<Material> = binnedMaterials();
+	const meshes: Vec<MeshData> = [];
+	let items: Vec<DrawItem> = [];
+	let culls: ItemCulls = ItemCulls.create();
+	let seed: int64 = 77;
+	for (let i = 0; i < 3000; i++) {
+		items.push(randomItem(seed));
+		culls.writeItemCull(i, items[i], meshes);
+	}
+	let list: PassList = PassList.forPhase(Phase.Opaque);
+	collect(list, items, table);
+	thinned(list, seed);
+	sortByMaterial(list, items, programsOf(table), table);
+	placeBins(list, culls);
+	cutBinnedRows(context, list.indices[0..list.count], list.bins[0..list.count], culls);
+	let counts: Vec<int32> = [];
+	for (const n of context.listCounts) { counts.push(n); }
+	let rows: Vec<float32> = [];
+	for (let i = 0; i < list.count * MESH_INSTANCE_STRIDE; i++) { rows.push(context.rows[i]); }
+	endListRows(context);
+	let indices: Vec<uint32> = [];
+	cutBinnedIndices(context, list.indices[0..list.count], list.bins[0..list.count], culls, indices);
+	let got: Vec<int32> = [];
+	for (const n of context.listCounts) { got.push(n); }
+	endListRows(context);
+	assert counts.length > 100 && same(got, counts);
+	let differing: int32 = 0;
+	for (let p = 0; p < list.count; p++) {
+		const base: int32 = (indices[p] as int32) * MESH_INSTANCE_STRIDE;
+		for (let f = 0; f < MESH_INSTANCE_STRIDE; f++) {
+			if (culls.worldRows[base + f] != rows[p * MESH_INSTANCE_STRIDE + f]) {
+				differing = differing + 1;
+			}
+		}
+	}
+	assert differing == 0;
 }
