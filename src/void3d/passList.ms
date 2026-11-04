@@ -26,7 +26,7 @@ import { center } from "./bounds";
 import {
 	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, stepClock, endStep,
 } from "./frameSteps";
-import { ItemCulls, trusts, sphereBehind, sameBatchBins, keptWorld } from "./itemCull";
+import { ItemCulls, trusts, sphereBehind, sameBatchBins, keptWorld, bySphere } from "./itemCull";
 import { Vec4 } from "../math/math3d";
 
 // Float offsets of the view-projection column that yields clip z, in the camera block
@@ -44,9 +44,12 @@ struct Ranks {
 	count: int32;
 }
 
+// `bins[i]` is the cull row's bin of `indices[i]` when collectVisibleCulled filled the list, so
+// the walks after it never read the row again; -1 otherwise.
 export struct PassList {
 	phase: Phase;
 	indices: Vec<int32>;
+	bins: Vec<int32>;
 	depths: Vec<float32>;
 	layers: Vec<int32>;
 	orders: Vec<int32>;
@@ -71,7 +74,7 @@ function noRanks(): Ranks {
 
 export function forPhase(this typeof PassList, phase: Phase): PassList {
 	return {
-		phase: phase, indices: [], depths: [], layers: [], orders: [], count: 0,
+		phase: phase, indices: [], bins: [], depths: [], layers: [], orders: [], count: 0,
 		highs: [], lows: [], tails: [], ends: [], positions: [], spare: [], spareDepths: [],
 		pipelines: noRanks(), textures: noRanks(), binCounts: [], binGroups: [], groupEnds: [],
 	};
@@ -79,6 +82,7 @@ export function forPhase(this typeof PassList, phase: Phase): PassList {
 
 function reserve(ref list: PassList, length: int32): void {
 	while ((list.indices.length as int32) < length) { list.indices.push(0); }
+	while ((list.bins.length as int32) < length) { list.bins.push(-1); }
 	while ((list.depths.length as int32) < length) { list.depths.push(0.0); }
 	while ((list.layers.length as int32) < length) { list.layers.push(0); }
 	while ((list.orders.length as int32) < length) { list.orders.push(0); }
@@ -175,6 +179,8 @@ function orderByKeys(ref list: PassList): void {
 	}
 	for (let i = 0; i < count; i++) { list.spare[i] = list.indices[list.positions[i]]; }
 	for (let i = 0; i < count; i++) { list.indices[i] = list.spare[i]; }
+	for (let i = 0; i < count; i++) { list.spare[i] = list.bins[list.positions[i]]; }
+	for (let i = 0; i < count; i++) { list.bins[i] = list.spare[i]; }
 	for (let i = 0; i < count; i++) { list.spareDepths[i] = list.depths[list.positions[i]]; }
 	for (let i = 0; i < count; i++) { list.depths[i] = list.spareDepths[i]; }
 	for (let i = 0; i < count; i++) { list.spare[i] = list.layers[list.positions[i]]; }
@@ -277,14 +283,16 @@ export function filterFrustumInto(
 	return from.count - count;
 }
 
-function place(ref list: PassList, index: int32, layer: int32, order: int32): void {
+function place(ref list: PassList, index: int32, layer: int32, order: int32, bin: int32): void {
 	if (list.count == (list.indices.length as int32)) {
 		list.indices.push(index);
+		list.bins.push(bin);
 		list.depths.push(0.0);
 		list.layers.push(layer);
 		list.orders.push(order);
 	} else {
 		list.indices[list.count] = index;
+		list.bins[list.count] = bin;
 		list.layers[list.count] = layer;
 		list.orders[list.count] = order;
 	}
@@ -321,11 +329,11 @@ export function collectVisible(
 		const layer: int32 = materials[material].layer;
 		const order: int32 = items[i].order;
 		match (materials[material].phase) {
-			Phase.Opaque => place(opaque, i, layer, order),
-			Phase.Alpha => place(alpha, i, layer, order),
-			Phase.Additive => place(additive, i, layer, order),
-			Phase.Decal => place(decal, i, layer, order),
-			Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order),
+			Phase.Opaque => place(opaque, i, layer, order, -1),
+			Phase.Alpha => place(alpha, i, layer, order, -1),
+			Phase.Additive => place(additive, i, layer, order, -1),
+			Phase.Decal => place(decal, i, layer, order, -1),
+			Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order, -1),
 		};
 	}
 	return excluded;
@@ -338,7 +346,9 @@ function normalLength(plane: Vec4): float32 {
 // collectVisible over `culls`, the rows its items' owner wrote (itemCull.ms): a row with a sphere
 // of a trusted mesh is refused by its sphere first and, when the sphere survives, by its box over
 // the world the rows kept (keptWorld), so it never reads its item; any other row is culled as
-// collectVisible culls it. `trusted` is scratch.
+// collectVisible culls it. When every sphere's mesh is trusted and no material is shadow-only, a
+// refused sphere counts as excluded before the rest of its row is read, so the walk over every
+// item reads 16 bytes of each. Each kept index carries its row's bin. `trusted` is scratch.
 export function collectVisibleCulled(
 	ref opaque: PassList,
 	ref alpha: PassList,
@@ -363,8 +373,13 @@ export function collectVisibleCulled(
 	decal.count = 0;
 	decalAfterToneMap.count = 0;
 	while ((trusted.length as int32) < (culls.bounds.length as int32)) { trusted.push(false); }
+	let early: boolean = true;
 	for (let m = 0; m < (culls.bounds.length as int32); m++) {
 		trusted[m] = culls.trusts(m, meshes);
+		if (!trusted[m] && !culls.bounds[m].isEmpty()) { early = false; }
+	}
+	for (let m = 0; m < (materials.length as int32); m++) {
+		if (materials[m].castShadows == ShadowCasting.Only) { early = false; }
 	}
 	const left: float32 = normalLength(frustum.left);
 	const right: float32 = normalLength(frustum.right);
@@ -374,32 +389,37 @@ export function collectVisibleCulled(
 	const far: float32 = normalLength(frustum.farPlane);
 	let excluded: int32 = 0;
 	for (let i = 0; i < (items.length as int32); i++) {
+		const sphere: Vec4 = culls.spheres[i];
+		const spherical: boolean = bySphere(sphere);
+		const inside: boolean = !spherical || (!sphereBehind(frustum.left, left, sphere) &&
+			!sphereBehind(frustum.right, right, sphere) &&
+			!sphereBehind(frustum.bottom, bottom, sphere) &&
+			!sphereBehind(frustum.top, top, sphere) &&
+			!sphereBehind(frustum.nearPlane, near, sphere) &&
+			!sphereBehind(frustum.farPlane, far, sphere));
+		if (early && !inside) {
+			excluded = excluded + 1;
+			continue;
+		}
 		const material: int32 = culls.rows[i].material;
 		if (materials[material].castShadows == ShadowCasting.Only) { continue; }
-		let visible: boolean = false;
-		if (culls.rows[i].bySphere && trusted[culls.rows[i].mesh]) {
-			visible = !sphereBehind(frustum.left, left, culls.rows[i]) &&
-				!sphereBehind(frustum.right, right, culls.rows[i]) &&
-				!sphereBehind(frustum.bottom, bottom, culls.rows[i]) &&
-				!sphereBehind(frustum.top, top, culls.rows[i]) &&
-				!sphereBehind(frustum.nearPlane, near, culls.rows[i]) &&
-				!sphereBehind(frustum.farPlane, far, culls.rows[i]) &&
-				frustum.intersectsBounds(meshes[culls.rows[i].mesh].bounds, culls.keptWorld(i));
-		} else {
-			visible = visibleIn(items[i], meshes, frustum);
-		}
+		const mesh: int32 = culls.rows[i].mesh;
+		const visible: boolean = spherical && trusted[mesh] ?
+			inside && frustum.intersectsBounds(meshes[mesh].bounds, culls.keptWorld(i)) :
+			visibleIn(items[i], meshes, frustum);
 		if (!visible) {
 			excluded = excluded + 1;
 			continue;
 		}
 		const layer: int32 = materials[material].layer;
 		const order: int32 = culls.rows[i].order;
+		const bin: int32 = culls.rows[i].bin;
 		match (materials[material].phase) {
-			Phase.Opaque => place(opaque, i, layer, order),
-			Phase.Alpha => place(alpha, i, layer, order),
-			Phase.Additive => place(additive, i, layer, order),
-			Phase.Decal => place(decal, i, layer, order),
-			Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order),
+			Phase.Opaque => place(opaque, i, layer, order, bin),
+			Phase.Alpha => place(alpha, i, layer, order, bin),
+			Phase.Additive => place(additive, i, layer, order, bin),
+			Phase.Decal => place(decal, i, layer, order, bin),
+			Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order, bin),
 		};
 	}
 	return excluded;
@@ -513,8 +533,8 @@ export function sortByBins(
 	}
 	bins.count = 0;
 	for (let i = 0; i < list.count; i++) {
-		const bin: int32 = culls.rows[list.indices[i]].bin;
-		if (bins.binCounts[bin] == 0) { place(bins, bin, 0, 0); }
+		const bin: int32 = list.bins[i];
+		if (bins.binCounts[bin] == 0) { place(bins, bin, 0, 0, -1); }
 		bins.binCounts[bin] = bins.binCounts[bin] + 1;
 	}
 	reserve(bins, bins.count);
@@ -556,12 +576,13 @@ export function sortByBins(
 	}
 	reserve(list, list.count);
 	for (let i = 0; i < list.count; i++) {
-		const index: int32 = list.indices[i];
-		const g: int32 = bins.binGroups[culls.rows[index].bin];
-		list.spare[bins.groupEnds[g]] = index;
+		const g: int32 = bins.binGroups[list.bins[i]];
+		list.spare[bins.groupEnds[g]] = list.indices[i];
+		list.positions[bins.groupEnds[g]] = list.bins[i];
 		bins.groupEnds[g] = bins.groupEnds[g] + 1;
 	}
 	for (let i = 0; i < list.count; i++) { list.indices[i] = list.spare[i]; }
+	for (let i = 0; i < list.count; i++) { list.bins[i] = list.positions[i]; }
 	let from: int32 = 0;
 	for (let t = 0; t < bins.count; t++) {
 		const g: int32 = bins.binGroups[bins.indices[t]];
@@ -577,15 +598,18 @@ export function sortByBins(
 export function stageBinnedRows(
 	context: DrawContext,
 	order: Readonly<Span<int32>>,
+	bins: Readonly<Span<int32>>,
 	culls: ItemCulls,
 ): void {
-	cutBinnedRows(context, order, culls);
+	cutBinnedRows(context, order, bins, culls);
 	appendListRows(context, order.length as int32);
 }
 
+// `bins[i]` is the bin of `order[i]`'s row, as collectVisibleCulled placed it.
 export function cutBinnedRows(
 	context: DrawContext,
 	order: Readonly<Span<int32>>,
+	bins: Readonly<Span<int32>>,
 	culls: ItemCulls,
 ): void {
 	context.requireNoList("stageBinnedRows");
@@ -593,9 +617,9 @@ export function cutBinnedRows(
 	let stepStart: float64 = stepClock();
 	let i: int32 = 0;
 	while (i < count) {
-		const first: int32 = culls.rows[order[i]].bin;
+		const first: int32 = bins[i];
 		let end: int32 = i + 1;
-		while (end < count && culls.sameBatchBins(first, culls.rows[order[end]].bin)) {
+		while (end < count && culls.sameBatchBins(first, bins[end])) {
 			end = end + 1;
 		}
 		context.listCounts.push(end - i);
@@ -619,10 +643,12 @@ export function cutBinnedRows(
 // Output.draw: the collected items, in the list's order, into the current pass, each with its
 // program (programOf over `drawn`, which is indexed like the context's materials) and its pass.
 // Neighbours that differ only in their world matrices draw as one batch, whose instances keep the
-// list's order.
+// list's order. With `culls`, `bins[i]` is the bin of `order[i]`'s row and the bins cut the
+// batches, so a batch's items are not read again to check it.
 export function drawPassList(
 	context: DrawContext,
 	order: Readonly<Span<int32>>,
+	bins: Readonly<Span<int32>>,
 	items: Readonly<Span<DrawItem>>,
 	drawn: Readonly<Span<ProgramKey>>,
 	targets: TargetLayout,
@@ -633,7 +659,7 @@ export function drawPassList(
 	if (culls === null) {
 		stageListRows(context, items, order);
 	} else {
-		stageBinnedRows(context, order, culls);
+		stageBinnedRows(context, order, bins, culls);
 	}
 	const drawStart: float64 = stepClock();
 	let i: int32 = 0;
@@ -646,7 +672,7 @@ export function drawPassList(
 			drawItemWith(context, items[index], program, material.pass, targets, globals, scene);
 		} else {
 			drawBatchWith(context, items, order[i..end], program, material.pass,
-				targets, globals, scene);
+				targets, globals, scene, culls !== null);
 		}
 		i = end;
 	}

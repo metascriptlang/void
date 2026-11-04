@@ -1,8 +1,9 @@
 // Bevy's extracted render-side record (84e2d2c bevy_pbr/src/render/mesh.rs:1952-1975, written only
 // for changed entities) for culling: one compact row per draw item, so the per-frame walk reads
-// 28 bytes an item instead of the 184-byte DrawItem. collectVisibleCulled reads it.
+// a 16-byte sphere an item instead of the 184-byte DrawItem, and the rest of the row only for
+// the items the sphere keeps. collectVisibleCulled reads it.
 
-import { Mat4, Vec3, Vec4, vec3 } from "../math/math3d";
+import { Mat4, Vec3, Vec4, vec4 } from "../math/math3d";
 import { Bounds3D, isEmpty, center } from "./bounds";
 import {
 	DrawItem, MeshId, MaterialId, MESH_INSTANCE_STRIDE, alone, writeWorldRow,
@@ -10,15 +11,20 @@ import {
 import { MeshData } from "./meshData";
 
 export struct ItemCull {
-	center: Vec3;
-	radius: float32;
 	mesh: int32;
 	material: int32;
 	pair: int32;
 	bin: int32;
 	order: int32;
-	bySphere: boolean;
 	listedLod: boolean;
+}
+
+// A row's world sphere: its centre in x, y, z and its radius in w; NO_SPHERE when the row is
+// culled item by item.
+const NO_SPHERE: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: -1.0 };
+
+export function bySphere(sphere: Vec4): boolean {
+	return sphere.w >= 0.0;
 }
 
 // Bevy's retained bin key (84e2d2c bevy_pbr/src/material.rs:1193-1388, Opaque3dBatchSetKey and
@@ -46,9 +52,9 @@ export struct ItemPair {
 	rows: int32;
 }
 
-// `rows[i]` describes item i as the owner last wrote it; `bounds[m]` is the bounds of mesh m every
-// row with `bySphere` was built from, so a frame whose mesh bounds differ culls those rows item by
-// item.
+// `rows[i]` describes item i as the owner last wrote it and `spheres[i]` its world sphere;
+// `bounds[m]` is the bounds of mesh m every row with a sphere was built from, so a frame whose
+// mesh bounds differ culls those rows item by item.
 // A row whose item is a plain mesh draw (no range, skin, instances or LOD) names its pair, whose
 // checks are the item's; `itemChecks` counts the other rows, which need the per-item checks.
 // `lods` lists, ascending, every row whose item was written with a LOD pick.
@@ -56,6 +62,7 @@ export struct ItemPair {
 // index; like `pairs`, a bin no row names stays for the next row of its key.
 export interface ItemCulls {
 	rows: Vec<ItemCull>;
+	spheres: Vec<Vec4>;
 	bounds: Vec<Bounds3D>;
 	pairs: Vec<ItemPair>;
 	pairOf: Map<uint64, int32>;
@@ -68,7 +75,7 @@ export interface ItemCulls {
 
 export function create(this typeof ItemCulls): ItemCulls {
 	return {
-		rows: [], bounds: [], pairs: [], pairOf: new Map<uint64, int32>(), itemChecks: 0, lods: [],
+		rows: [], spheres: [], bounds: [], pairs: [], pairOf: new Map<uint64, int32>(), itemChecks: 0, lods: [],
 		bins: [], binOf: new Map<uint64, int32>(), worldRows: [],
 	};
 }
@@ -85,6 +92,7 @@ export function sameBatchBins(this culls: ItemCulls, first: int32, bin: int32): 
 
 export function clearItemCulls(this culls: ItemCulls): void {
 	while ((culls.rows.length as int32) > 0) { culls.rows.pop(); }
+	while ((culls.spheres.length as int32) > 0) { culls.spheres.pop(); }
 	while ((culls.lods.length as int32) > 0) { culls.lods.pop(); }
 	for (let i = 0; i < (culls.bounds.length as int32); i++) { culls.bounds[i] = Bounds3D.empty(); }
 	for (let i = 0; i < (culls.pairs.length as int32); i++) { culls.pairs[i].rows = 0; }
@@ -179,32 +187,24 @@ export function trusts(
 		sameBounds(culls.bounds[m], meshes[m].bounds);
 }
 
-function perItem(item: Readonly<DrawItem>): ItemCull {
-	return {
-		center: vec3(0.0, 0.0, 0.0), radius: 0.0, mesh: item.mesh.index,
-		material: item.material.index, bySphere: false, pair: -1, listedLod: false, bin: -1,
-		order: item.order,
-	};
-}
-
 // The radius bounds every plane's box radius of frustum.ms intersectsPlane: by Cauchy-Schwarz
 // sum|n.c_i|h_i <= |n| |h| |M|_F, widened past float32 rounding, so a sphere refusal implies the
 // box test's and the culled set stays the box test's.
-function rowOf(
+function sphereOf(
 	culls: ItemCulls,
 	item: Readonly<DrawItem>,
 	meshes: Readonly<Span<MeshData>>,
-): ItemCull {
+): Vec4 {
 	const m: int32 = item.mesh.index;
 	if (item.lod !== null || item.skin !== null || item.skinGeometry !== null ||
 		item.instances !== null || m < 0 || m >= (meshes.length as int32)) {
-		return perItem(item);
+		return NO_SPHERE;
 	}
 	const bounds: Bounds3D = meshes[m].bounds;
-	if (bounds.isEmpty()) { return perItem(item); }
+	if (bounds.isEmpty()) { return NO_SPHERE; }
 	while ((culls.bounds.length as int32) <= m) { culls.bounds.push(Bounds3D.empty()); }
 	if (culls.bounds[m].isEmpty()) { culls.bounds[m] = bounds; }
-	if (!sameBounds(culls.bounds[m], bounds)) { return perItem(item); }
+	if (!sameBounds(culls.bounds[m], bounds)) { return NO_SPHERE; }
 	const world: Mat4 = item.world;
 	const half: Vec3 = (bounds.max - bounds.min).scaled(0.5);
 	const frobenius: float64 =
@@ -213,12 +213,9 @@ function rowOf(
 		world.m31 * world.m31 + world.m32 * world.m32 + world.m33 * world.m33) as float64;
 	const extent: float64 = (half.x * half.x + half.y * half.y + half.z * half.z) as float64;
 	const radius: float64 = Math.sqrt(extent * frobenius) * 1.001;
-	if (!Number.isFinite(radius) || radius > 1.0e30) { return perItem(item); }
-	return {
-		center: bounds.center() * world, radius: radius as float32, mesh: m,
-		material: item.material.index, bySphere: true, pair: -1, listedLod: false, bin: -1,
-		order: item.order,
-	};
+	if (!Number.isFinite(radius) || radius > 1.0e30) { return NO_SPHERE; }
+	const middle: Vec3 = bounds.center() * world;
+	return vec4(middle.x, middle.y, middle.z, radius as float32);
 }
 
 export function writeItemCull(
@@ -241,9 +238,10 @@ export function writeItemCull(
 		listLod(culls, at);
 		listed = true;
 	}
+	const sphere: Vec4 = sphereOf(culls, item, meshes);
 	const row: ItemCull = {
-		...rowOf(culls, item, meshes), pair: pairFor(culls, item), listedLod: listed,
-		bin: binFor(culls, item),
+		mesh: item.mesh.index, material: item.material.index, pair: pairFor(culls, item),
+		bin: binFor(culls, item), order: item.order, listedLod: listed,
 	};
 	if (row.pair < 0) {
 		culls.itemChecks = culls.itemChecks + 1;
@@ -252,8 +250,10 @@ export function writeItemCull(
 	}
 	if (at == (culls.rows.length as int32)) {
 		culls.rows.push(row);
+		culls.spheres.push(sphere);
 	} else {
 		culls.rows[at] = row;
+		culls.spheres[at] = sphere;
 	}
 	const floats: int32 = (at + 1) * MESH_INSTANCE_STRIDE;
 	while ((culls.worldRows.length as int32) < floats) { culls.worldRows.push(0.0); }
@@ -271,14 +271,10 @@ function listLod(culls: ItemCulls, at: int32): void {
 }
 
 // The sphere lies wholly behind `plane`, whose normal is `normalLength` long.
-export function sphereBehind(
-	plane: Vec4,
-	normalLength: float32,
-	row: Readonly<ItemCull>,
-): boolean {
-	const distance: float32 = plane.x * row.center.x + plane.y * row.center.y +
-		plane.z * row.center.z + plane.w;
-	return distance < -(row.radius * normalLength);
+export function sphereBehind(plane: Vec4, normalLength: float32, sphere: Vec4): boolean {
+	const distance: float32 = plane.x * sphere.x + plane.y * sphere.y + plane.z * sphere.z +
+		plane.w;
+	return distance < -(sphere.w * normalLength);
 }
 
 // The world matrix writeWorldRow kept for row `at`, its fourth column as Vec3 * Mat4 ignores it,

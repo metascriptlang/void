@@ -344,6 +344,18 @@ function thinned(ref list: PassList, ref seed: int64): void {
 	list.count = count;
 }
 
+// Each index's row bin, as collectVisibleCulled places it.
+function placeBins(ref list: PassList, culls: ItemCulls): void {
+	for (let i = 0; i < list.count; i++) { list.bins[i] = culls.rows[list.indices[i]].bin; }
+}
+
+function binsFollow(list: PassList, culls: ItemCulls): boolean {
+	for (let i = 0; i < list.count; i++) {
+		if (list.bins[i] != culls.rows[list.indices[i]].bin) { return false; }
+	}
+	return true;
+}
+
 function sameLists(a: PassList, b: PassList): boolean {
 	if (a.count != b.count) { return false; }
 	for (let i = 0; i < a.count; i++) {
@@ -378,9 +390,11 @@ test "the bins order a visible list as sortByMaterial does, across rewritten row
 			binned.orders[i] = oracle.orders[i];
 			binned.count = binned.count + 1;
 		}
+		placeBins(binned, culls);
 		sortByMaterial(oracle, items, drawn, table);
 		sortByBins(binned, bins, culls, drawn, table);
 		assert sameLists(binned, oracle);
+		assert binsFollow(binned, culls);
 		for (let k = 0; k < 300; k++) {
 			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
 			const at: int32 = ((seed >> 8) % 3000) as int32;
@@ -414,7 +428,8 @@ test "rows cut from the bins equal the item walk's cut and rows" {
 		let expected: Vec<float32> = [];
 		for (let i = 0; i < floats; i++) { expected.push(context.rows[i]); }
 		endListRows(context);
-		cutBinnedRows(context, list.indices[0..list.count], culls);
+		placeBins(list, culls);
+		cutBinnedRows(context, list.indices[0..list.count], list.bins[0..list.count], culls);
 		let got: Vec<int32> = [];
 		for (const n of context.listCounts) { got.push(n); }
 		assert counts.length > 100 && same(got, counts);
