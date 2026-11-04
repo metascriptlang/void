@@ -222,6 +222,7 @@ function spotLights(values: Vec<float32>): LitBindings {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 			pbr: vec4f(0.0, 0.7, 1.0, 0.0),
+			specular: vec4f(1.0, 1.0, 1.0, 0.5),
 		},
 		materialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),

@@ -46,7 +46,9 @@ import {
 	PBR_OCCLUSION,
 	PBR_OCCLUSION_STRENGTH,
 	PBR_PARALLAX_STEPS,
+	PBR_REFLECTANCE,
 	PBR_ROUGHNESS,
+	PBR_SPECULAR,
 	PBR_UV_MATRIX,
 	PBR_UV_OFFSET,
 	PBR_UV_SCROLL,
@@ -194,6 +196,8 @@ function pbrRows(): ConstantRow[] {
 		{ member: "uvMotion", constant: PBR_UV_OFFSET, component: 0 },
 		{ member: "uvMotion", constant: PBR_UV_SCROLL, component: 2 },
 		{ member: "parallax", constant: PBR_PARALLAX_STEPS, component: 0 },
+		{ member: "specular", constant: PBR_SPECULAR, component: 0 },
+		{ member: "specular", constant: PBR_REFLECTANCE, component: 3 },
 	];
 }
 
@@ -240,7 +244,7 @@ test "an emissive moving block is the moving block and then the emissive vec4" {
 
 test "a pbr key block holds the floats the PBR_ constants name" {
 	const members = litPbr();
-	assert members.length == 6, "pbr member count";
+	assert members.length == 7, "pbr member count";
 	assert disagreements(members, 0, headRows(MATERIAL_COLOR)) == "", "head constants";
 	assert disagreements(members, 0, pbrRows()) == "", "PBR_ constants";
 	assert lengthOf(members) == PBR_MATERIAL_UNIFORM_LENGTH, "pbr length";
@@ -270,7 +274,8 @@ const MOVING_FIELDS: string[] = [
 	"sinusDeform", "emissive",
 ];
 const PBR_FIELDS: string[] = [
-	"material", "materialColor", "pbr", "uvMatrix", "uvMotion", "parallax", "emissive",
+	"material", "materialColor", "pbr", "uvMatrix", "uvMotion", "parallax", "specular",
+	"emissive",
 ];
 
 function writeDisagreements<T>(members: BlockMember[], fields: string[], value: T): string {
@@ -340,7 +345,7 @@ test "a MovingEmissiveMaterialParams write lands where the emissive moving block
 test "a PbrMaterialParams write lands where the pbr block lays its members" {
 	const value: PbrMaterialParams = {
 		material: stamp(0), materialColor: stamp(1), pbr: stamp(2), uvMatrix: stamp(3),
-		uvMotion: stamp(4), parallax: stamp(5),
+		uvMotion: stamp(4), parallax: stamp(5), specular: stamp(6),
 	};
 	assert writeDisagreements(litPbr(), PBR_FIELDS, value) == "",
 		"PbrMaterialParams write layout";
@@ -349,7 +354,7 @@ test "a PbrMaterialParams write lands where the pbr block lays its members" {
 test "a PbrEmissiveMaterialParams write lands where the emissive pbr block lays its members" {
 	const value: PbrEmissiveMaterialParams = {
 		material: stamp(0), materialColor: stamp(1), pbr: stamp(2), uvMatrix: stamp(3),
-		uvMotion: stamp(4), parallax: stamp(5), emissive: stamp(6),
+		uvMotion: stamp(4), parallax: stamp(5), specular: stamp(6), emissive: stamp(7),
 	};
 	assert writeDisagreements(litPbrEmissive(), PBR_FIELDS, value) == "",
 		"PbrEmissiveMaterialParams write layout";

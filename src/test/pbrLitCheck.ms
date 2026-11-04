@@ -10,6 +10,9 @@ import {
 	ProgramKey,
 	PBR_METALNESS,
 	PBR_MATERIAL_UNIFORM_LENGTH,
+	PBR_PARALLAX_STEPS,
+	PBR_REFLECTANCE,
+	PBR_SPECULAR,
 	PBR_OCCLUSION,
 	PBR_ROUGHNESS,
 	MATERIAL_COLOR,
@@ -24,6 +27,8 @@ import {
 	PbrProperties,
 	PbrResponseError,
 	PbrSurface,
+	pbrDefaultDielectricF0,
+	pbrDielectricF0,
 } from "../void3d/pbrResponse";
 import {
 	LitBindings,
@@ -36,6 +41,7 @@ import {
 	litFs,
 	litTexturedFs,
 	litVs,
+	dielectricF0,
 	pbrDirect,
 	pbrEnvironmentLight,
 	splitSum,
@@ -57,6 +63,8 @@ function toVec3f(v: Vec3): Vec3f {
 }
 
 const ALBEDO: Vec3 = vec3(0.8, 0.2, 0.05);
+const F0: Vec3f = vec3f(0.04);
+const WHITE_SPECULAR: Vec4f = vec4f(1.0, 1.0, 1.0, 0.5);
 const RADIANCE: Vec3 = vec3(2.0, 0.5, 1.5);
 const UP: Vec3 = vec3(0.0, 0.0, 1.0);
 
@@ -64,10 +72,12 @@ function oracle(
 	metalness: float32, roughness: float32, view: Vec3, light: Vec3,
 	shadow: float32, occlusionFactor: float32, occlusion: float32,
 	albedo: Vec3 = ALBEDO, radiance: Vec3 = RADIANCE,
+	dielectric: Vec3 = pbrDefaultDielectricF0(),
 ): Vec3 {
 	const surface: PbrSurface = {
 		linearAlbedo: albedo,
 		properties: { metalness: metalness, roughness: roughness, occlusion: occlusion },
+		dielectricF0: dielectric,
 	};
 	const input: PbrDirectInput = {
 		normal: UP, view: view, light: light, radiance: radiance,
@@ -82,7 +92,7 @@ function shader(
 	metalness: float32, roughness: float32, view: Vec3, light: Vec3,
 	shadow: float32, occlusionFactor: float32, occlusion: float32,
 ): Vec3f {
-	return pbrDirect(toVec3f(ALBEDO), metalness, roughness, toVec3f(UP), toVec3f(view),
+	return pbrDirect(toVec3f(ALBEDO), metalness, F0, roughness, toVec3f(UP), toVec3f(view),
 		toVec3f(light), toVec3f(RADIANCE), shadow, occlusionFactor, occlusion);
 }
 
@@ -124,7 +134,7 @@ test "pbrDirect is black behind the surface and under dim radiance" {
 	const behind: Vec3f = shader(0.0, 0.5, vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0),
 		1.0, 0.0, 1.0);
 	assert behind.x == 0.0 && behind.y == 0.0 && behind.z == 0.0;
-	const dim: Vec3f = pbrDirect(toVec3f(ALBEDO), 0.0, 0.5, toVec3f(UP), toVec3f(UP),
+	const dim: Vec3f = pbrDirect(toVec3f(ALBEDO), 0.0, F0, 0.5, toVec3f(UP), toVec3f(UP),
 		toVec3f(UP), vec3f(0.01, 0.0, 0.0), 1.0, 0.0, 1.0);
 	assert dim.x == 0.0;
 }
@@ -166,6 +176,7 @@ const BASE: Vec4f = vec4f(0.9, 0.5, 0.25, 1.0);
 
 function bindingsAt(
 	camera: Vec3, metalness: float32, roughness: float32, occlusion: float32, depth: float32,
+	specular: Vec4f = WHITE_SPECULAR,
 ): LitBindings {
 	const lights: SceneLights = sceneLights(vec4f(SKY.x, SKY.y, SKY.z, 0.0),
 		vec4f(SUN.x, SUN.y, SUN.z, 1.0), vec4f(1.0, 1.0, 1.0, 1.0), []);
@@ -174,6 +185,7 @@ function bindingsAt(
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 			pbr: vec4f(metalness, roughness, occlusion, 0.0),
+			specular: specular,
 		},
 		lightParams: lights.lightParams,
 		lightRecords: lights.lightRecords,
@@ -204,6 +216,7 @@ function bindingsAt(
 // Lighting.hx:78-99 for one channel on float64, written apart from shader3d.ms.
 function ambientChannel(
 	albedo: float32, sky: float32, metalness: float32, roughness: float32, occlusion: float32,
+	dielectric: float32 = 0.04,
 ): float32 {
 	const toCamera: Vec3 = vec3(
 		CAMERA.x - POSITION.x,
@@ -212,7 +225,7 @@ function ambientChannel(
 	);
 	const nv: float64 = toCamera.z / Math.sqrt(toCamera.dot(toCamera));
 	const weight: float64 = Math.pow(2.0, (-5.55473 * nv - 6.98316) * nv);
-	const f0: float64 = (0.04 * (1.0 - metalness) + albedo * metalness) as float64;
+	const f0: float64 = (dielectric * (1.0 - metalness) + albedo * metalness) as float64;
 	const gloss: float64 = (1.0 - roughness) as float64;
 	const fresnel: float64 = f0 + (Math.max(gloss, f0) - f0) * weight;
 	return (sky * albedo * (1.0 - metalness) * (1.0 - fresnel) * occlusion) as float32;
@@ -220,19 +233,20 @@ function ambientChannel(
 
 function litColor(
 	key: LitKey, camera: Vec3, metalness: float32, roughness: float32, occlusion: float32,
-	depth: float32,
+	depth: float32, specular: Vec4f = WHITE_SPECULAR,
 ): Vec3f {
 	const out = litFs({
 		worldPosition: toVec3f(POSITION),
 		worldNormal: toVec3f(UP),
 		baseColor: BASE,
 		frontFacing: true,
-	}, bindingsAt(camera, metalness, roughness, occlusion, depth), key);
+	}, bindingsAt(camera, metalness, roughness, occlusion, depth, specular), key);
 	return out.color.rgb;
 }
 
 function expectedColor(
 	metalness: float32, roughness: float32, occlusion: float32, shadow: float32,
+	dielectric: Vec3 = pbrDefaultDielectricF0(),
 ): Vec3f {
 	const albedo: Vec3f = srgbToLinear(BASE.rgb);
 	const sky: Vec3f = srgbToLinear(vec3f(SKY.x, SKY.y, SKY.z));
@@ -242,11 +256,12 @@ function expectedColor(
 		CAMERA.z - POSITION.z,
 	);
 	const direct: Vec3 = oracle(metalness, roughness, toCamera, SUN, shadow, 0.0, occlusion,
-		vec3(albedo.x, albedo.y, albedo.z), vec3(1.0, 1.0, 1.0));
+		vec3(albedo.x, albedo.y, albedo.z), vec3(1.0, 1.0, 1.0), dielectric);
+	const f0: Vec3 = dielectric;
 	return linearToSrgb(vec3f(
-		ambientChannel(albedo.x, sky.x, metalness, roughness, occlusion) + direct.x,
-		ambientChannel(albedo.y, sky.y, metalness, roughness, occlusion) + direct.y,
-		ambientChannel(albedo.z, sky.z, metalness, roughness, occlusion) + direct.z,
+		ambientChannel(albedo.x, sky.x, metalness, roughness, occlusion, f0.x) + direct.x,
+		ambientChannel(albedo.y, sky.y, metalness, roughness, occlusion, f0.y) + direct.y,
+		ambientChannel(albedo.z, sky.z, metalness, roughness, occlusion, f0.z) + direct.z,
 	));
 }
 
@@ -259,6 +274,40 @@ test "litFs under a pbr key lights with the oracle's direct term and the ambient
 	const key: LitKey = { pbr: true };
 	assert nearColor(litColor(key, CAMERA, 0.0, 0.7, 1.0, 1.0), expectedColor(0.0, 0.7, 1.0, 1.0));
 	assert nearColor(litColor(key, CAMERA, 0.8, 0.3, 0.5, 1.0), expectedColor(0.8, 0.3, 0.5, 1.0));
+}
+
+function sameF0(a: Vec3f, b: Vec3): boolean {
+	return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+test "a default specular is Heaps' 0.04 to the bit, and tint and reflectance move it as Bevy's" {
+	const four: float32 = 0.04;
+	const white: Vec3f = dielectricF0(WHITE_SPECULAR);
+	assert white.x == four && white.y == four && white.z == four;
+	assert sameF0(white, pbrDefaultDielectricF0());
+	const tinted: Vec3f = dielectricF0(vec4f(0.5, 1.0, 0.25, 0.5));
+	assert near(tinted.x, 0.01) && near(tinted.y, 0.04) && near(tinted.z, 0.0025);
+	assert sameF0(tinted, pbrDielectricF0(vec3(0.5, 1.0, 0.25), 0.5));
+	const full: Vec3f = dielectricF0(vec4f(1.0, 1.0, 1.0, 1.0));
+	assert near(full.x, 0.16) && sameF0(full, pbrDielectricF0(vec3(1.0, 1.0, 1.0), 1.0));
+	const none: Vec3f = dielectricF0(vec4f(1.0, 1.0, 1.0, 0.0));
+	assert none.x == 0.0 && none.y == 0.0 && none.z == 0.0;
+}
+
+test "litFs lights a tinted or stronger specular as the oracle with that dielectric F0" {
+	const key: LitKey = { pbr: true };
+	const tint: Vec4f = vec4f(0.5, 1.0, 0.25, 0.5);
+	const tinted: Vec3f = litColor(key, CAMERA, 0.0, 0.3, 1.0, 1.0, tint);
+	assert nearColor(tinted, expectedColor(0.0, 0.3, 1.0, 1.0, pbrDielectricF0(vec3(0.5, 1.0, 0.25),
+		0.5)));
+	const strong: Vec4f = vec4f(1.0, 1.0, 1.0, 1.0);
+	const stronger: Vec3f = litColor(key, CAMERA, 0.0, 0.3, 1.0, 1.0, strong);
+	assert nearColor(stronger, expectedColor(0.0, 0.3, 1.0, 1.0, pbrDielectricF0(vec3(1.0, 1.0,
+		1.0), 1.0)));
+	const plain: Vec3f = litColor(key, CAMERA, 0.0, 0.3, 1.0, 1.0);
+	assert !nearColor(plain, tinted) && !nearColor(plain, stronger);
+	const metal: Vec3f = litColor(key, CAMERA, 1.0, 0.3, 1.0, 1.0, strong);
+	assert nearColor(metal, litColor(key, CAMERA, 1.0, 0.3, 1.0, 1.0));
 }
 
 test "a pbr key's occlusion dims the ambient and leaves the sun alone" {
@@ -317,6 +366,10 @@ test "pbrBlock holds the values at PBR_* after the lit block and refuses roughne
 	assert block.value[PBR_METALNESS] == 0.25 && block.value[PBR_ROUGHNESS] == 0.5 &&
 		block.value[PBR_OCCLUSION] == 0.75;
 	for (let i = 0; i < 4; i++) { assert block.value[MATERIAL_COLOR + i] == 1.0; }
+	assert PBR_SPECULAR == PBR_PARALLAX_STEPS + 4 && PBR_REFLECTANCE == PBR_SPECULAR + 3;
+	assert PBR_MATERIAL_UNIFORM_LENGTH == PBR_SPECULAR + 4;
+	for (let i = 0; i < 3; i++) { assert block.value[PBR_SPECULAR + i] == 1.0; }
+	assert block.value[PBR_REFLECTANCE] == 0.5;
 	const heaps = PbrProperties.heapsValues();
 	assert heaps.ok;
 	if (!heaps.ok) { unreachable; }
@@ -345,6 +398,7 @@ function emittingBindings(
 		material: vec4f(0.0, 0.0, 0.0, 0.5),
 		materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		pbr: vec4f(metalness, roughness, 1.0, 0.0),
+		specular: vec4f(1.0, 1.0, 1.0, 0.5),
 		emissive: emitted,
 	};
 	b.emissiveTexture = glow;
@@ -479,7 +533,8 @@ test "the environment light is pbrIndirect over the cubes' irradiance and radian
 			const b = environmentAt(
 				constantCube(irradiance), constantCube(radiance), 1.5, 9.0, 0.7,
 			);
-			const got = pbrEnvironmentLight(albedo, metalness, roughness, normal, view, 0.75, b);
+			const got = pbrEnvironmentLight(albedo, metalness, F0, roughness, normal, view, 0.75,
+				b);
 			const v = vec3(view.x, view.y, view.z).normalized();
 			const nv: float32 = Math.max(v.z, 0.0);
 			const lut = splitSumAnalytic(roughness, nv);
@@ -509,12 +564,13 @@ test "the environment turns about the up axis, +X reading +Z a quarter turn on" 
 	const black = constantCube(vec3f(0.0));
 	const normal = vec3f(1.0, 0.0, 0.0);
 	const albedo = vec3f(1.0);
-	const still = pbrEnvironmentLight(albedo, 0.0, 1.0, normal, normal, 1.0,
+	const still = pbrEnvironmentLight(albedo, 0.0, F0, 1.0, normal, normal, 1.0,
 		environmentAt(faces, black, 1.0, 9.0, 0.0));
-	const turned = pbrEnvironmentLight(albedo, 0.0, 1.0, normal, normal, 1.0,
+	const turned = pbrEnvironmentLight(albedo, 0.0, F0, 1.0, normal, normal, 1.0,
 		environmentAt(faces, black, 1.0, 9.0, 1.5707963267948966));
 	assert still.x > 0.0 && near(turned.x / still.x, 5.0);
-	const up = pbrEnvironmentLight(albedo, 0.0, 1.0, vec3f(0.0, 1.0, 0.0), vec3f(0.0, 1.0, 0.0),
+	const up = pbrEnvironmentLight(albedo, 0.0, F0, 1.0, vec3f(0.0, 1.0, 0.0),
+		vec3f(0.0, 1.0, 0.0),
 		1.0, environmentAt(faces, black, 1.0, 9.0, 1.5707963267948966));
 	assert near(up.x / still.x, 3.0);
 }

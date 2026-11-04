@@ -165,8 +165,8 @@ function expectedByte(power: float32): float32 {
 		clusterRecords: { width: 0, height: 0, texels: [] },
 		clusterIndices: { width: 0, height: 0, texels: [] },
 	};
-	const light = pbrEnvironmentLight(vec3f(1.0), METALNESS, ROUGHNESS, vec3f(0.0, 0.0, 1.0),
-		vec3f(0.0, 0.0, 4.0), 1.0, b);
+	const light = pbrEnvironmentLight(vec3f(1.0), METALNESS, vec3f(0.04), ROUGHNESS,
+		vec3f(0.0, 0.0, 1.0), vec3f(0.0, 0.0, 4.0), 1.0, b);
 	return linearToSrgb(light).x * 255.0;
 }
 

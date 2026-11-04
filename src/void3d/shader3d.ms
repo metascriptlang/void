@@ -240,7 +240,8 @@ export struct MovingMaterialParams {
 }
 
 // gpu3d.ms PBR_*: materialParams, then metalness, roughness and occlusion in x, y and z, then the
-// UV transform every pbr key reads, then a parallax key's step count in x.
+// UV transform every pbr key reads, then a parallax key's step count in x, then the specular tint
+// in rgb and the reflectance in w.
 export struct PbrMaterialParams {
 	material: Vec4f;
 	materialColor: Vec4f;
@@ -248,6 +249,7 @@ export struct PbrMaterialParams {
 	uvMatrix: Vec4f;
 	uvMotion: Vec4f;
 	parallax: Vec4f;
+	specular: Vec4f;
 }
 
 // gpu3d.ms PBR_* then EMISSIVE_*: a pbr key that emits holds the emissive vec4 after the pbr one.
@@ -258,6 +260,7 @@ export struct PbrEmissiveMaterialParams {
 	uvMatrix: Vec4f;
 	uvMotion: Vec4f;
 	parallax: Vec4f;
+	specular: Vec4f;
 	emissive: Vec4f;
 }
 
@@ -1626,6 +1629,21 @@ export function pbrOf(b: LitBindings, key: LitKey): Vec4f {
 	}
 }
 
+export function specularOf(b: LitBindings, key: LitKey): Vec4f {
+	if (key.emissive) {
+		return b.pbrEmissiveMaterialParams.specular;
+	} else {
+		return b.pbrMaterialParams.specular;
+	}
+}
+
+// Bevy's calculate_F0_dielectric (pbr_functions.wesl:278-280) over its reflectance uniform, the
+// specular tint times the reflectance (pbr_material.rs:1221): 0.04 at white and 0.5.
+export function dielectricF0(specular: Vec4f): Vec3f {
+	const reflectance = specular.rgb * specular.w;
+	return reflectance * reflectance * 0.16;
+}
+
 export function parallaxStepsOf(b: LitBindings, key: LitKey): float32 {
 	if (key.emissive) {
 		return b.pbrEmissiveMaterialParams.parallax.x;
@@ -1919,7 +1937,7 @@ export function billboardTexelOf(b: BillboardBindings, light: int32, texel: int3
 }
 
 // h3d.shader.pbr.Direct (Lighting.hx:125-145) for one light, in linear light: Cook-Torrance GGX
-// with Schlick-GGX visibility and the exp2 Fresnel (BRDF.hx:40-63), F0 = mix(0.04, albedo,
+// with Schlick-GGX visibility and the exp2 Fresnel (BRDF.hx:40-63), F0 = mix(dielectric, albedo,
 // metalness) (PropsImport.hx:74). `radiance` excludes N.L and the shadow; `occlusionFactor` is
 // pbrOcclusionFactor, whose Heaps default is 0 (Light.hx:10), so glTF's ambient-only occlusion
 // holds. pbrResponse.ms is its CPU oracle, minus the validation a shader cannot report: roughness 0
@@ -1927,6 +1945,7 @@ export function billboardTexelOf(b: BillboardBindings, light: int32, texel: int3
 export function pbrDirect(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -1936,8 +1955,8 @@ export function pbrDirect(
 	occlusionFactor: float32,
 	occlusion: float32,
 ): Vec3f {
-	return pbrDirectSpecular(albedo, metalness, roughness, normal, view, light, light, radiance,
-		shadow, occlusionFactor, occlusion);
+	return pbrDirectSpecular(albedo, metalness, dielectric, roughness, normal, view, light, light,
+		radiance, shadow, occlusionFactor, occlusion);
 }
 
 // pbrDirect with Direct's pbrSpecularLightDirection (Lighting.hx:119-121): `specularLight` only
@@ -1946,6 +1965,7 @@ export function pbrDirect(
 export function pbrDirectSpecular(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -1977,7 +1997,7 @@ export function pbrDirectSpecular(
 	const remapped = roughness + 1.0;
 	const k = remapped * remapped * 0.125;
 	const visibility = (1.0 / (nv * (1.0 - k) + k)) * (1.0 / (nl * (1.0 - k) + k)) * 0.25;
-	const f0 = mix(vec3f(0.04), albedo, metalness);
+	const f0 = mix(dielectric, albedo, metalness);
 	const fresnel = f0 + (1.0 - f0) * exp2((-5.55473 * vh - 6.98316) * vh);
 	const specular = max(fresnel * (distribution * visibility), vec3f(0.0));
 	const diffuse = albedo * (1.0 / 3.14159265358979) * (1.0 - metalness) * (1.0 - fresnel);
@@ -1990,6 +2010,7 @@ export function pbrDirectSpecular(
 export function pbrAmbient(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -1997,7 +2018,7 @@ export function pbrAmbient(
 	occlusion: float32,
 ): Vec3f {
 	const nv = max(dot(normalize(normal), normalize(view)), 0.0);
-	const f0 = mix(vec3f(0.04), albedo, metalness);
+	const f0 = mix(dielectric, albedo, metalness);
 	const fresnel =
 		f0 + (max(vec3f(1.0 - roughness), f0) - f0) * exp2((-5.55473 * nv - 6.98316) * nv);
 	return ambient * albedo * (1.0 - metalness) * (1.0 - fresnel) * occlusion;
@@ -2026,6 +2047,7 @@ function envTurned(d: Vec3f, turn: Vec4f): Vec3f {
 export function pbrEnvironmentLight(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -2035,7 +2057,7 @@ export function pbrEnvironmentLight(
 	const n = normalize(normal);
 	const v = normalize(view);
 	const nv = max(dot(n, v), 0.0);
-	const f0 = mix(vec3f(0.04), albedo, metalness);
+	const f0 = mix(dielectric, albedo, metalness);
 	const fresnel =
 		f0 + (max(vec3f(1.0 - roughness), f0) - f0) * exp2((-5.55473 * nv - 6.98316) * nv);
 	const turn = b.frameParams.envParams;
@@ -2118,6 +2140,7 @@ export function pbrShade(
 	values: Vec3f,
 ): Vec4f {
 	const albedo = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
+	const dielectric = dielectricF0(specularOf(b, key));
 	const view = b.frameParams.cameraPosition.xyz - position;
 	const dir = b.lightParams.dirLight;
 	let shadow: float32 = 1.0;
@@ -2127,13 +2150,14 @@ export function pbrShade(
 	const sun = srgbToLinear(b.lightParams.dirColor.rgb) * dir.w;
 	let light = vec3f(0.0);
 	if (b.frameParams.envParams.x > 0.0) {
-		light = pbrEnvironmentLight(albedo, values.x, values.y, n, view, values.z, b);
+		light = pbrEnvironmentLight(albedo, values.x, dielectric, values.y, n, view, values.z,
+			b);
 	} else {
-		light = pbrAmbient(albedo, values.x, values.y, n, view,
+		light = pbrAmbient(albedo, values.x, dielectric, values.y, n, view,
 			srgbToLinear(b.lightParams.ambient.rgb), values.z);
 	}
-	light = light +
-		pbrDirect(albedo, values.x, values.y, n, view, dir.xyz, sun, shadow, 0.0, values.z);
+	light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, dir.xyz, sun,
+		shadow, 0.0, values.z);
 	const eye = normalize(view);
 	const reflected = -eye - n * (2.0 * dot(-eye, n));
 	const cluster = litClusterOf(frag, position, b);
@@ -2147,23 +2171,23 @@ export function pbrShade(
 		if (cookie.w > 0.5) {
 			const sample = cookieSpotSample(position, at, tint);
 			const radiance = srgbToLinear(tint.rgb) * cookie.rgb * (sample.w * at.w);
-			light = light + pbrDirectSpecular(albedo, values.x, values.y, n, view, sample.xyz,
-				sample.xyz, radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0,
-				values.z);
+			light = light + pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view,
+				sample.xyz, sample.xyz, radiance,
+				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		} else if (a.w < 0.5) {
 			const toLight = at.xyz - position;
 			const falloff = clamp(1.0 - length(toLight) / tint.a, 0.0, 1.0);
 			const radiance = srgbToLinear(tint.rgb) * (falloff * falloff * at.w);
-			light = light + pbrDirect(albedo, values.x, values.y, n, view, toLight, radiance,
-				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
+			light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, toLight,
+				radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		} else {
 			const cc = litTexelOf(b, i, 4);
 			const sample = shapedSample(position, n, at, tint, a, bb, cc, litTexelOf(b, i, 5));
 			const radiance = srgbToLinear(tint.rgb) * (sample.w * at.w);
 			const specular = shapedSpecularDir(position, reflected, sample.xyz, at, a, bb, cc);
-			light = light + pbrDirectSpecular(albedo, values.x, values.y, n, view, sample.xyz,
-				specular, radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0,
-				values.z);
+			light = light + pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view,
+				sample.xyz, specular, radiance,
+				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		}
 	}
 	return vec4f(linearToSrgb(light), surfaceColor.a);

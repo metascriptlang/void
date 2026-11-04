@@ -27,6 +27,8 @@ import {
 import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
 
+const F0: Vec3f = vec3f(0.04);
+
 const QUARTER: float32 = 0.7853981633974483;
 
 function near(a: float32, b: float32, tolerance: float32 = 1e-4): boolean {
@@ -230,8 +232,9 @@ test "pbrDirectSpecular with one direction twice is pbrDirect to the bit" {
 	const light: Vec3f = vec3f(0.5, -0.1, 0.8);
 	const radiance: Vec3f = vec3f(2.0, 0.5, 1.5);
 	const normal: Vec3f = vec3f(0.0, 0.0, 1.0);
-	const direct: Vec3f = pbrDirect(albedo, 0.2, 0.6, normal, view, light, radiance, 1.0, 0.0, 1.0);
-	const twice: Vec3f = pbrDirectSpecular(albedo, 0.2, 0.6, normal, view, light, light, radiance,
+	const direct: Vec3f = pbrDirect(albedo, 0.2, F0, 0.6, normal, view, light, radiance, 1.0, 0.0,
+		1.0);
+	const twice: Vec3f = pbrDirectSpecular(albedo, 0.2, F0, 0.6, normal, view, light, light, radiance,
 		1.0, 0.0, 1.0);
 	assert direct.x == twice.x && direct.y == twice.y && direct.z == twice.z;
 }
@@ -244,12 +247,12 @@ test "the specular direction moves the highlight and leaves n.l alone" {
 	const radiance: Vec3f = vec3f(1.0, 1.0, 1.0);
 	const mirror: Vec3f = vec3f(0.0, -0.6, 0.8);
 	const moved: Vec3f = vec3f(0.0, 0.6, 0.8);
-	const peak: Vec3f = pbrDirectSpecular(albedo, 0.0, 0.2, normal, view, light, mirror, radiance,
+	const peak: Vec3f = pbrDirectSpecular(albedo, 0.0, F0, 0.2, normal, view, light, mirror, radiance,
 		1.0, 0.0, 1.0);
-	const off: Vec3f = pbrDirectSpecular(albedo, 0.0, 0.2, normal, view, light, moved, radiance,
+	const off: Vec3f = pbrDirectSpecular(albedo, 0.0, F0, 0.2, normal, view, light, moved, radiance,
 		1.0, 0.0, 1.0);
 	assert peak.x > off.x * 1.5;
-	const blind: Vec3f = pbrDirectSpecular(albedo, 0.0, 0.2, normal, view, vec3f(0.0, 0.0, -1.0),
+	const blind: Vec3f = pbrDirectSpecular(albedo, 0.0, F0, 0.2, normal, view, vec3f(0.0, 0.0, -1.0),
 		moved, radiance, 1.0, 0.0, 1.0);
 	assert blind.x == 0.0;
 }
@@ -264,6 +267,7 @@ function bindingsWith(
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 			pbr: vec4f(0.0, 0.7, 1.0, 0.0),
+			specular: vec4f(1.0, 1.0, 1.0, 0.5),
 		},
 		materialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
@@ -315,7 +319,7 @@ test "a pbr surface under a spot takes the direct brdf with the cone in its radi
 	const lit: LitBindings = bindingsWith(vec4f(0.0, 4.0, 0.0, 2.0), SPOT_TINT, DOWN, spotCone(0.0),
 		none(), none());
 	const radiance: float32 = 0.25 * 2.0;
-	const direct: Vec3f = pbrDirect(vec3f(1.0, 1.0, 1.0), 0.0, 0.7, vec3f(0.0, 1.0, 0.0),
+	const direct: Vec3f = pbrDirect(vec3f(1.0, 1.0, 1.0), 0.0, F0, 0.7, vec3f(0.0, 1.0, 0.0),
 		vec3f(0.0, 5.0, 1.0), vec3f(0.0, 4.0, 0.0), vec3f(radiance, radiance, radiance), 1.0, 0.0,
 		1.0);
 	assert near(surfaceColor(lit, true).x, linearToSrgb(direct).x);

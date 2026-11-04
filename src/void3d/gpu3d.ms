@@ -702,7 +702,7 @@ export const FRAME_ENV_SIN: int32 = 11;
 // metalness, roughness and occlusion, all in 0..1, at PBR_VALUES = MATERIAL_UNIFORM_LENGTH for
 // every pbr key, then the UV transform laid out as MOVING_UV_*, which every pbr key reads as
 // Bevy's StandardMaterial reads its uv_transform, then a parallax key's step count at
-// PBR_PARALLAX_STEPS. It is part of the key's own block, so
+// PBR_PARALLAX_STEPS, then the specular response at PBR_SPECULAR. It is part of the key's own block, so
 // emissiveBase starts after it: an emitting key adds the emissive vec4 at emissiveBase
 // (pbrEmissiveMaterialParams).
 // Heaps' defaults (PbrMaterial props): 0, 1 and 1; a block is zero-filled,
@@ -719,7 +719,12 @@ export const PBR_UV_SCROLL: int32 = PBR_VALUES + 10;
 // 24, a whole number up to the 255 its editor offers (PbrMaterial.hx:570). Heaps compiles a
 // program per count; a block float keeps one per key.
 export const PBR_PARALLAX_STEPS: int32 = PBR_VALUES + 12;
-export const PBR_MATERIAL_UNIFORM_LENGTH: int32 = MATERIAL_UNIFORM_LENGTH + 16;
+// Bevy's StandardMaterial specular_tint (linear rgb) at PBR_SPECULAR and reflectance at
+// PBR_REFLECTANCE: a dielectric reflects F0 = 0.16 * (tint * reflectance)^2 head-on
+// (pbr_functions.wesl:278-285), so white and 0.5, which pbrBlock writes, are Heaps' 0.04.
+export const PBR_SPECULAR: int32 = PBR_VALUES + 16;
+export const PBR_REFLECTANCE: int32 = PBR_VALUES + 19;
+export const PBR_MATERIAL_UNIFORM_LENGTH: int32 = MATERIAL_UNIFORM_LENGTH + 20;
 
 // Where a moving key's own floats start in its material block.
 export function movingBase(key: ProgramKey): int32 {
