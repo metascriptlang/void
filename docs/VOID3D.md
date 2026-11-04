@@ -7059,8 +7059,8 @@ size (`fxaa.ms` `FxaaPass`, `colorMatrixPass.ms` `ColorMatrixPass`); a size mism
   raised to `power`, which mixes the result toward the second matrix's, or toward the source
   when there is none; `invert` mixes the other way. A power of 0 or below is refused.
 - The material colour matrix (`h3d/shader/ColorMatrix.hx`, alpha kept, RGB through the matrix)
-  stays the CPU `materialColorMatrixRaw`; its program needs `shader3d.ms`, which is the shader
-  session's until its S6 lands.
+  is the `colorTransform` key feature (see the 2026-11-04 section below); `materialColorMatrixRaw`
+  is its CPU oracle.
 
 Pinned on the CPU in `post3dCheck.ms` (a flat colour stays, a staircase blends) and
 `colorMatrixPassCheck.ms` (the useAlpha pair, the mask mix and its invert, the mask UV, the
@@ -7197,6 +7197,39 @@ stencil do not move; Heaps' `Depth24Stencil8` default is a driver detail.
   swapchain depth is `Depth32Float` (`src/platform/web/window.c:134`).
 - Checked on the CPU only (`src/test/materialStencilCheck.ms`); a GPU readback of a stencil mask
   is pending.
+
+### PBR specular and the material colour transform (2026-11-04)
+
+**Specular.** A pbr block carries Bevy's `specular_tint` (linear rgb) and `reflectance` in one
+vec4 after the parallax steps (`gpu3d.ms` `PBR_SPECULAR`, `PBR_REFLECTANCE`; the block grows from
+24 to 28 floats). The dielectric F0 is Bevy's `0.16 * reflectance^2` over the tint times the
+reflectance (`pbr_functions.wesl:278-285`, `pbr_material.rs:1221`), and the three
+`mix(F0, albedo, metalness)` sites (direct, flat ambient, environment) take it. `pbrBlock` writes
+white and 0.5, so every existing material and glTF material reads 0.04 to the bit, Heaps' constant
+(`PropsImport.hx:74`). glTF `KHR_materials_specular` is not parsed, so the importer keeps the
+default. Not built: Heaps' `SpecularTexture`, a sampled map, because the door's 15 view slots
+(`doorGpu.ms` `VIEW_SLOTS`, under WebGPU's 16 sampled textures per stage) are all named by
+`gpu3d.ms`; it needs a slot freed or shared first.
+
+**Colour transform.** `ProgramKey.withColorTransform()` (bit 21) runs Heaps' `ColorMatrix`
+(`h3d/shader/ColorMatrix.hx:8-14`: the matrix on `vec4(rgb, 1)`, alpha from the whole colour)
+then `ColorAdd` (`h3d/shader/ColorAdd.hx:8-12`, rgb) on the surface colour. Its 20 floats are
+appended after the key's own block (`COLOR_TRANSFORM_*` at `colorTransformBase(key)`, written by
+`material.ms` `appendColorTransform`), Bevy's `ExtendedMaterial` shape: no existing offset moves
+and a material without the bit pays nothing. Where it runs follows hxsl's order: a pass's own
+shaders modify `pixelColor` in the order they were added, and the light shaders the forward
+`LightSystem.computeLight` prepends run after them (`hxsl/Linker.hx` `buildDependency`,
+`h3d/scene/fwd/LightSystem.hx:81-105`); the pbr renderer reads `pixelColor` as its albedo
+(`PropsImport.hx:41`). So the lit, pbr and pixel-art programs transform the tinted surface colour
+before lighting and saturation, and the unlit programs their shaded colour before the dissolve
+edge and the cutout.
+
+- Declared for Lit, LitTextured and UnlitTextured in the core (plain, shadowed, normal target),
+  the pbr plain and shadowed rows, and the pixel art's; a key that moves its UV or emits stops by
+  name (`withColorTransform`), and a caster drops the bit (`castIn`).
+- Checked on the CPU (`src/test/colorTransformCheck.ms`: identity and no add leave every program
+  to the bit, a saturation matrix and an add match `materialColorMatrixRaw`; specular pins in
+  `pbrLitCheck.ms`). A GPU readback of either is pending, and the web build has not run.
 
 ### Trail: CPU history and ribbon checkpoint
 

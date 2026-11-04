@@ -82,8 +82,10 @@ divergence by a row in `tests/PENDING3D.md`:
 | Sun shadow range | `minDist`/`maxDist` and `autoHeightPlanes` (Heaps' `autoZPlanes`, world +Y up) on the single sun map; a cascaded sun refuses them. The per-frame wiring is type-checked only | `dirShadowRangeCheck` |
 | Textures | `textureGen.ms` (`fromColor`, checker, seeded noise, disc, default cube faces), `textureChannels.ms` (channel packing) | `textureGenCheck` |
 
-Still open after this wave, by owner: per-material shader features (specular, ColorAdd, outline
-extrude, cube reflection, material colour matrix) wait on the shader arc; float, array and 3D
+Specular response and the material colour transform (ColorMatrix, ColorAdd) are built
+([VOID3D.md](VOID3D.md#pbr-specular-and-the-material-colour-transform-2026-11-04)). Still open after
+this wave, by owner: per-material shader features (outline extrude, cube reflection, Heaps'
+`SpecularTexture`) wait on the shader arc; float, array and 3D
 textures, `lodBias`, depth clamp and wireframe on gpu-ms; environment, sky, mips and the production
 PBR model on the person's HOLDs; static and mixed shadow modes, non-decal after-tone-map phases,
 `cullingCollider` is
