@@ -96,6 +96,7 @@ let drawMs: Vec<float64> = [];
 let commitMs: Vec<float64> = [];
 let stepMs: Vec<Vec<float64>> = [];
 let otherMs: Vec<float64> = [];
+let windowStart: int32 = 0;
 const STEP_NAMES: Vec<string> = [
 	"pickMeshLods", "checkItems", "frameBlocks", "collectVisible", "sortByMaterial",
 	"sortOthers", "stageCut", "stageRows", "appendRows", "drawLoop",
@@ -104,6 +105,34 @@ const STEP_NAMES: Vec<string> = [
 function median(ref samples: Vec<float64>): float64 {
 	samples.sortBy((a: float64, b: float64): number => a - b);
 	return samples[(samples.length as int32) / 2];
+}
+
+function windowMedian(samples: Readonly<Span<float64>>, from: int32): float64 {
+	let window: Vec<float64> = [];
+	for (let i = from; i < (samples.length as int32); i++) { window.push(samples[i]); }
+	if (window.length == 0) { return 0.0; }
+	return median(window);
+}
+
+// The medians of the second just logged, so a step whose cost drifts over the run shows as it
+// drifts, with the visible count the camera's turn gives that second.
+function printWindow(): void {
+	let line: string = `cubes.window ${frameLog.lines} frames ${(prepareMs.length as int32) - windowStart} ` +
+		`visible ${forward.core.opaque.count} prepareFrame ${windowMedian(prepareMs, windowStart)}`;
+	for (let step = 0; step < STEP_COUNT; step++) {
+		line = line + ` ${STEP_NAMES[step]} ${windowMedian(stepMs[step], windowStart)}`;
+	}
+	let runs: int32 = 0;
+	for (let i = 0; i < forward.core.opaque.count; i++) {
+		if (i == 0 || forward.core.opaque.indices[i] != forward.core.opaque.indices[i - 1] + 1) {
+			runs = runs + 1;
+		}
+	}
+	line = line + ` runs ${runs}`;
+	line = line + ` refresh ${windowMedian(refreshMs, windowStart)} bins ${scene.itemCulls.bins.length}` +
+		` pairs ${scene.itemCulls.pairs.length} rowFloats ${context.rows.length}`;
+	console.log(line);
+	windowStart = prepareMs.length as int32;
 }
 
 function printPhases(): void {
@@ -306,6 +335,12 @@ function init(): void {
 		timeFrameSteps(true);
 		for (let step = 0; step < STEP_COUNT; step++) { stepMs.push([]); }
 	}
+	// BENCH_CUBES_TURN: start the camera that many fixed steps into its turn.
+	if (layout != Layout.Dense && env.get("BENCH_CUBES_TURN") != "") {
+		for (let step = 0; step < positiveEnv("BENCH_CUBES_TURN", 1); step++) {
+			cameraRotation = cameraRotation * rotationZ(CAMERA_STEP) * rotationX(CAMERA_STEP);
+		}
+	}
 	frameLog = startFrameTimeLog(positiveEnv("BENCH_CUBES_SECONDS", 30));
 }
 
@@ -326,7 +361,10 @@ function cameraView(): CameraView {
 }
 
 function frame(): void {
-	if (tick(frameLog, performance.now())) {
+	const linesBefore: int32 = frameLog.lines;
+	const done: boolean = tick(frameLog, performance.now());
+	if (PHASES && frameLog.lines != linesBefore) { printWindow(); }
+	if (done) {
 		console.log(`cubes.frames ${frameLog.frames}`);
 		if (PHASES) { printPhases(); }
 		exit(0);
