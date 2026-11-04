@@ -345,7 +345,7 @@ row and two three-value port rows silently mismatch rather than failing usefully
 - **The mesh read is the node's current one.** `pickNearest(scene, meshData, materials, ray)` takes the DrawContext's two tables as spans and reads `scene.meshes[payload]` at the moment of the tap. A baked frame that `syncMeshFrame` swapped in is the geometry tested, and an external mesh (empty `MeshData`, empty bounds) is never hit. A mesh or material index outside the tables is `PickError.MeshOutOfRange` / `MaterialOutOfRange`, not a miss. `pickNearest` syncs world matrices first, as `collectLights` does.
 - **The box builders faced inward on three sides, and now face outward.** `addBox`'s top, right and left quads and `addPlane`'s quad were wound clockwise seen from outside, against the counter-clockwise front `gpu3d.c` sets. The front and back quads were already right. The campfire draws them with `Face.None`, so no image showed it; the triangle test found it. They are rewound by reversing each quad's corner order, and **all 28 capture frames stayed byte-identical**: a triangle's edges and its vertex attributes are the same in either order. "every face addBox and addPlane build faces outward" tests all five sides and the plane under both cullings.
 - **`ray-bounds-parallel-on-face`**, measured against real Heaps. A ray with a zero direction component on an axis, running along that axis's face plane, divides 0 by 0 in Heaps. `hxd.Math.min`/`max` return their first argument against a NaN, so on the max face every such ray misses and on the min face every one hits. The port counts both faces as inside the slab. `bounds-ray-on-max-face-crossing` gives Heaps 0 and the port 1; `bounds-ray-on-min-face-outside` gives Heaps 1 and the port 0.
-- **Not ported:** `Interactive`'s events, cursor, `priority`, `preciseShape`, `propagateEvents` and `showDebug`; the all-hits list `rayCastEventTargets` returns (only the nearest is kept, so nothing allocates); `bestMatch = false`; `Bounds.transform3x3` and `intersection`, which the pick path does not need; `Ray.collide`, `distance`, `intersect` and `collideFrustum`; `Polygon`/`TriPlane` (`PolygonBuffer` works on the index buffer directly and needs no per-triangle precompute); every collider but bounds and triangles; hlphysics.
+- **Not ported:** `Interactive`'s `preciseShape` and `showDebug` (its events, cursor, `priority` and `propagateEvents` came later, in [Interactive: pointer events over picking](#interactive-pointer-events-over-picking-2026-11-04), with the all-hits list as `pickEachOn`; `pickNearest` still keeps only the nearest and allocates nothing); `bestMatch = false`; `Bounds.transform3x3` and `intersection`, which the pick path does not need; `Ray.collide`, `distance`, `intersect` and `collideFrustum`; `Polygon`/`TriPlane` (`PolygonBuffer` works on the index buffer directly and needs no per-triangle precompute); every collider but bounds and triangles; hlphysics.
 - **No second screen mapping.** The campfire keeps the `CameraView` and the shifted `LowResView` the last frame was drawn with. `campfireTap(x, y)` takes host pixels, rows counted from the top as sokol_app and Android deliver them. It flips the row on GL, whose blit counts rows from the bottom, then calls `rayFromScreen` through that pair and `pickNearest`. `campfirePixelOf(node)` goes the other way, and is a `Result` that refuses a stale or non-mesh node.
 
 **Acceptance, at tree `25796ff5`** (*test(void3d): pin mirrored parents and two-sided picks against Heaps*). The gate is GREEN with 1 skip (device).
@@ -7392,6 +7392,90 @@ Receipts `out/m6Trail*Afcd22f1920261021*`, kept generated oracle packets under
 wraps using existing syntax, checked at <=100 columns; numerical evidence scope is unchanged.
 The writer currently allocates fresh CPU mesh arrays; no frame-cost/performance claim.
 No whole-index, gate3d, upload, GPU pixels, web/device or land acceptance for this row.
+
+### Trail drawn through a dynamic mesh (2026-11-04)
+
+A trail is now a scene node. Before, an app got a `MeshData` from `buildTrailMesh` and had to
+upload and draw it itself; now it samples as before and writes the ribbon into the node once a
+frame, and `beginFrame`'s existing `uploadDirtyMeshes` sends it to the GPU:
+
+```ms
+const reserve = try trailVertexReserve(trail.settings);
+const mesh = try addDynamicMeshData(context, try trailMeshData(reserve));
+const material = try addMaterial(context, Material.trail(texture));
+let drawn = try addTrailNode(scene, mesh, material);
+// each frame:
+const _points = try sampleTrail(trail, emitterWorld, time);
+const _elements = try writeTrailNode(scene, drawn, trail, time);
+```
+
+- The mesh is Heaps' `DynamicPrimitive`: `trailVertexReserve` is `Trail.sync`'s
+  `nextPOT(ceil(duration * 60) * 2)` vertices, and `trailMeshData` fills that many vertices with
+  `Trail.sync`'s index pattern over all of them. A ribbon of `n` points is then the first
+  `2(n - 1)` vertices and the first `6(n - 2)` indices, so a frame rewrites the vertex head
+  (`setMeshVertices`) and the node's draw range (`setMeshRange`), and the index buffer never
+  changes. Two points or fewer draw a range of 0, as Heaps disposes its buffer. A ribbon past the
+  mesh moves the node to a new dynamic mesh of `max(reserve, needed)` vertices, as
+  `DynamicPrimitive.flush` reallocates; this growth path makes a GPU buffer and is not run
+  headless.
+- The node sits under the root with an identity transform, because the ribbon is in world space
+  (`Trail.draw` sets `absPos.identity()`). It takes the caller's hold on the mesh, so removing
+  the node frees the mesh. Bounds, culling and picking read the ribbon, whose bounds the write
+  copies; the stale tail beyond the range is never drawn or picked.
+- `Material.trail(texture)` is `getDefaults("trail3D")`: alpha blended, both faces, lit, no
+  shadow cast or received, on the existing `litTextured` program (no new program, no regen). The
+  texture is sampled at (age, side), the ribbon's UVs. Heaps draws an untextured trail with the
+  colour alone; here a trail always names a texture, so pass `textureGen` `fromColor` white for
+  that look.
+- Checked on the CPU (`src/test/trailDrawCheck.ms`, 5 tests): reserve sizes, the template's
+  index pattern against `buildTrailMesh`, the mesh head and bounds equal to the ribbon after two
+  writes and stale after ageing, the draw range, a two-point trail leaving the mesh untouched
+  (negative control), the hold taken and released, a non-trail mesh refused, and the material
+  through `addMaterial`. A mutation that skips the vertex write turns the check red. GPU readback
+  and the growth path on a device are pending.
+
+### Interactive: pointer events over picking (2026-11-04)
+
+Before, an app had `pickNearest` and turned a hit into behaviour itself. Now it registers
+interactive nodes and hands each frame's pointer input to `dispatchPointers`, which answers the
+events Heaps' `Interactive` callbacks receive, in Heaps' order:
+
+```ms
+const interactives = Interactives.create();
+setInteractive(interactives, scene, door, { ...InteractiveSettings.defaults(), priority: 1 });
+// each frame, with the host's pointer input:
+const events = try dispatchPointers(interactives, scene, pointerCamera, inputs);
+for (const event of events) {
+	if (event.kind == InteractiveEventKind.Click && event.target.index == door.index) { open(); }
+}
+host.setCursor(interactives.cursorOf(0));
+```
+
+- The order is `hxd.SceneEvents.emitEvent` over `Scene.handleEvent`: the hits of the highest
+  `priority` only, nearest first (`pickEachOn`, the nearest hit per pickable owner); each is
+  delivered as `Interactive.handleEvent` does, and the walk stops at the first node that does not
+  set `propagateEvents`. A node with `cancelEvents` gets the event and is skipped as if not hit.
+  A move sends `Move`, then `Out` to nodes no longer under the pointer (last hovered first), then
+  `Over` to new ones. `Push` and `Release` honour `enableRightButton`; a release on the pressed
+  node adds `Click`, and every node pressed and released elsewhere gets `Release` with `outside`
+  set and then `ReleaseOutside`. A pointer that did not move this frame is checked again at its
+  place (`Check`), so a node moving under a still pointer gets `Over` and `Out`; `Leave` (the
+  window's out) sends `Out` to all.
+- State is per pointer, as bevy_picking keeps its hover map and button state per `PointerId`;
+  Heaps has one mouse. `propagateEvents` is Bevy's `!Pickable.should_block_lower`. The cursor is
+  the first hovered node's (`selectCursor`), from Void's own `MouseCursor`.
+- `InteractiveEvent.point` is the world hit point (Bevy's `HitData.position`); Heaps' `relX/Y/Z`
+  are that point in the interactive's space (`scene.globalToLocal`).
+- Not built: focus and key events, `startCapture` drags, `allowMultiClick` and the
+  one-click-per-frame guard, scene-wide listeners for unhandled events, `interactiveOffset`, a
+  collider shape other than the meshes under the node (`preciseShape`, `bestMatch`). Reading
+  window input stays the host's.
+- Checked on the CPU through a real camera ray (`src/test/interactiveCheck.ms`, 8 tests): over
+  and out on move, the still-pointer check and leave, click on one node against release elsewhere
+  (no click) and on nothing, the right button, a front node blocking the one behind against
+  propagate, cancel and priority, the wheel on a node and on nothing, two pointers' own hover and
+  press, a removed and a freed node leaving the lists without `Out`. Mutations that keep walking
+  past a blocking node, or that forget which node was pressed, turn it red.
 
 ### Retained light color: native/reference checkpoint
 
