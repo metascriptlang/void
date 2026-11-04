@@ -130,6 +130,7 @@ import {
 import { UniformError, ownRange, disownRange } from "./uniformPool";
 import {
 	PassList, collectVisible, collectVisibleCulled, sortBackToFront, sortByLayer, sortByMaterial,
+	sortByBins,
 	drawPassList,
 } from "./passList";
 import { screenMesh, screenItem, makeScreenTriangle } from "./screenFx";
@@ -168,6 +169,8 @@ import {
 export interface Renderer {
 	readonly context: DrawContext;
 	opaque: PassList;
+	// The bins sortByBins orders `opaque` by, a frame with cull rows.
+	opaqueBins: PassList;
 	alpha: PassList;
 	additive: PassList;
 	decal: PassList;
@@ -365,6 +368,7 @@ export function createDrawing(
 	return Result.ok({
 		context: context,
 		opaque: PassList.forPhase(Phase.Opaque),
+		opaqueBins: PassList.forPhase(Phase.Opaque),
 		alpha: PassList.forPhase(Phase.Alpha),
 		additive: PassList.forPhase(Phase.Additive),
 		decal: PassList.forPhase(Phase.Decal),
@@ -950,7 +954,11 @@ export function beginFrame(
 		renderer.cullTrusted,
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
-	sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
+	if (culls === null) {
+		sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
+	} else {
+		sortByBins(renderer.opaque, renderer.opaqueBins, culls, renderer.drawn, context.materials);
+	}
 	stepStart = endStep(STEP_SORT_OPAQUE, stepStart);
 	sortBackToFront(renderer.alpha, items, camera);
 	sortByLayer(renderer.additive);

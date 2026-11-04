@@ -10,8 +10,8 @@
 // allocates nothing.
 
 import {
-	DrawContext, DrawItem, SceneTexture, programOf, drawBatchWith, drawItemWith, stageListRows,
-	endListRows,
+	DrawContext, DrawItem, SceneTexture, programOf, receivedBy, drawBatchWith, drawItemWith,
+	stageListRows, endListRows,
 } from "./draw";
 import { TargetLayout } from "../gpu/target";
 import { Material, Phase, UniformBlock, ShadowCasting } from "./material";
@@ -58,6 +58,9 @@ export struct PassList {
 	spareDepths: Vec<float32>;
 	pipelines: Ranks;
 	textures: Ranks;
+	binCounts: Vec<int32>;
+	binGroups: Vec<int32>;
+	groupEnds: Vec<int32>;
 }
 
 function noRanks(): Ranks {
@@ -68,7 +71,7 @@ export function forPhase(this typeof PassList, phase: Phase): PassList {
 	return {
 		phase: phase, indices: [], depths: [], layers: [], orders: [], count: 0,
 		highs: [], lows: [], tails: [], ends: [], positions: [], spare: [], spareDepths: [],
-		pipelines: noRanks(), textures: noRanks(),
+		pipelines: noRanks(), textures: noRanks(), binCounts: [], binGroups: [], groupEnds: [],
 	};
 }
 
@@ -470,6 +473,91 @@ export function sortByMaterial(
 		groupKeys(list, i, items[index]);
 	}
 	orderByKeys(list);
+}
+
+function sameKeys(list: PassList, a: int32, b: int32): boolean {
+	return list.highs[a] == list.highs[b] && list.lows[a] == list.lows[b] &&
+		list.tails[a] == list.tails[b] && list.ends[a] == list.ends[b];
+}
+
+// sortByMaterial's order from the bins `culls` rows name (itemCull.ms), whose keys the rows'
+// owner wrote: `bins` lists the bins with a member in `list`, first-seen first, so sortByMaterial
+// keys and ranks each by its first member and sorts the bins, not the items. Bins whose keys tie
+// (sortByMaterial reads neither generations nor `alone`) form one group, and one counting pass
+// places each item at its group's next position, so a group keeps item order as the stable sort
+// does (Bevy 84e2d2c bevy_render/src/render_phase/mod.rs:1063 bins, walked in key order).
+export function sortByBins(
+	ref list: PassList,
+	ref bins: PassList,
+	culls: ItemCulls,
+	drawn: Readonly<Span<ProgramKey>>,
+	materials: Readonly<Span<Material>>,
+): void {
+	while ((bins.binCounts.length as int32) < (culls.bins.length as int32)) {
+		bins.binCounts.push(0);
+		bins.binGroups.push(0);
+	}
+	bins.count = 0;
+	for (let i = 0; i < list.count; i++) {
+		const bin: int32 = culls.rows[list.indices[i]].bin;
+		if (bins.binCounts[bin] == 0) { place(bins, bin, 0, 0); }
+		bins.binCounts[bin] = bins.binCounts[bin] + 1;
+	}
+	reserve(bins, bins.count);
+	clearRanks(bins.pipelines, bins.count);
+	clearRanks(bins.textures, bins.count);
+	for (let t = 0; t < bins.count; t++) {
+		const bin: int32 = bins.indices[t];
+		const m: int32 = culls.bins[bin].material;
+		const state: RenderState = { ...materials[m].pass };
+		const image: TextureId = materials[m].texture;
+		const program: ProgramKey = receivedBy(drawn[m], culls.bins[bin].notReceiver);
+		const pipeline: uint64 =
+			(((program.bits() as uint32) as uint64) << 32) | (state.bits() as uint64);
+		const texture: uint64 = image.isTexture() ? ((image.index as uint32) as uint64) + 1 : 0;
+		bins.layers[t] = materials[m].layer;
+		bins.orders[t] = culls.bins[bin].order;
+		bins.highs[t] = layerOrderKey(bins.layers[t], bins.orders[t]);
+		bins.lows[t] = (((rankOf(bins.pipelines, pipeline) as uint32) as uint64) << 32) |
+			((rankOf(bins.textures, texture) as uint32) as uint64);
+		bins.tails[t] = (((m as uint32) as uint64) << 32) |
+			((culls.bins[bin].mesh as uint32) as uint64);
+		bins.ends[t] = culls.bins[bin].ranged ?
+			(((culls.bins[bin].base as uint32) as uint64) << 32) |
+			((culls.bins[bin].count as uint32) as uint64) : 0;
+	}
+	orderByKeys(bins);
+	while ((bins.groupEnds.length as int32) < bins.count) { bins.groupEnds.push(0); }
+	let group: int32 = -1;
+	let next: int32 = 0;
+	for (let t = 0; t < bins.count; t++) {
+		if (t == 0 || !sameKeys(bins, bins.positions[t - 1], bins.positions[t])) {
+			group = group + 1;
+			bins.groupEnds[group] = next;
+		}
+		const bin: int32 = bins.indices[t];
+		bins.binGroups[bin] = group;
+		next = next + bins.binCounts[bin];
+		bins.binCounts[bin] = 0;
+	}
+	reserve(list, list.count);
+	for (let i = 0; i < list.count; i++) {
+		const index: int32 = list.indices[i];
+		const g: int32 = bins.binGroups[culls.rows[index].bin];
+		list.spare[bins.groupEnds[g]] = index;
+		bins.groupEnds[g] = bins.groupEnds[g] + 1;
+	}
+	for (let i = 0; i < list.count; i++) { list.indices[i] = list.spare[i]; }
+	let from: int32 = 0;
+	for (let t = 0; t < bins.count; t++) {
+		const g: int32 = bins.binGroups[bins.indices[t]];
+		if (t + 1 < bins.count && bins.binGroups[bins.indices[t + 1]] == g) { continue; }
+		for (let i = from; i < bins.groupEnds[g]; i++) {
+			list.layers[i] = bins.layers[t];
+			list.orders[i] = bins.orders[t];
+		}
+		from = bins.groupEnds[g];
+	}
 }
 
 // Output.draw: the collected items, in the list's order, into the current pass, each with its
