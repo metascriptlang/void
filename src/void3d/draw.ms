@@ -237,8 +237,12 @@ export function programOf(
 	this item: Readonly<DrawItem>,
 	drawn: Readonly<Span<ProgramKey>>,
 ): ProgramKey {
-	const key: ProgramKey = drawn[item.material.index];
-	return item.notShadowReceiver && key.shadowed ? { ...key, shadowed: false } : key;
+	return receivedBy(drawn[item.material.index], item.notShadowReceiver);
+}
+
+// The key a material's item draws with: a non-receiver draws it unshadowed.
+export function receivedBy(key: ProgramKey, notReceiver: boolean): ProgramKey {
+	return notReceiver && key.shadowed ? { ...key, shadowed: false } : key;
 }
 
 // The instance rows a mesh item draws its mesh once each for, in place of the one row its world
@@ -2172,7 +2176,7 @@ export function sameBatch(this first: Readonly<DrawItem>, item: Readonly<DrawIte
 		item.notShadowReceiver == first.notShadowReceiver && alone(first) && alone(item);
 }
 
-function alone(item: Readonly<DrawItem>): boolean {
+export function alone(item: Readonly<DrawItem>): boolean {
 	return item.skin === null && item.skinGeometry === null && item.instances === null;
 }
 

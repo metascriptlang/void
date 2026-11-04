@@ -4,7 +4,7 @@
 
 import { Mat4, Vec3, Vec4, vec3 } from "../math/math3d";
 import { Bounds3D, isEmpty, center } from "./bounds";
-import { DrawItem, MeshId, MaterialId } from "./draw";
+import { DrawItem, MeshId, MaterialId, alone } from "./draw";
 import { MeshData } from "./meshData";
 
 export struct ItemCull {
@@ -15,6 +15,25 @@ export struct ItemCull {
 	bySphere: boolean;
 	pair: int32;
 	listedLod: boolean;
+	bin: int32;
+}
+
+// Bevy's retained bin key (84e2d2c bevy_pbr/src/material.rs:1193-1388, Opaque3dBatchSetKey and
+// Opaque3dBinKey), made of what sortByMaterial and sameBatch read of an item: rows of one bin sort
+// together and, when `alone`, draw as one batch. Indices and generations, not stores, as
+// sameBatch compares them; `next` chains the bins of one mesh and material index.
+export struct ItemBin {
+	mesh: int32;
+	meshGeneration: int32;
+	material: int32;
+	materialGeneration: int32;
+	ranged: boolean;
+	base: int32;
+	count: int32;
+	order: int32;
+	notReceiver: boolean;
+	alone: boolean;
+	next: int32;
 }
 
 // A mesh and material some rows draw, checked once a frame for all of them; `rows` counts them.
@@ -30,6 +49,8 @@ export struct ItemPair {
 // A row whose item is a plain mesh draw (no range, skin, instances or LOD) names its pair, whose
 // checks are the item's; `itemChecks` counts the other rows, which need the per-item checks.
 // `lods` lists, ascending, every row whose item was written with a LOD pick.
+// `bins` holds every bin a row was ever written into, `binOf` the first of each mesh and material
+// index; like `pairs`, a bin no row names stays for the next row of its key.
 export interface ItemCulls {
 	rows: Vec<ItemCull>;
 	bounds: Vec<Bounds3D>;
@@ -37,11 +58,14 @@ export interface ItemCulls {
 	pairOf: Map<uint64, int32>;
 	itemChecks: int32;
 	lods: Vec<int32>;
+	bins: Vec<ItemBin>;
+	binOf: Map<uint64, int32>;
 }
 
 export function create(this typeof ItemCulls): ItemCulls {
 	return {
 		rows: [], bounds: [], pairs: [], pairOf: new Map<uint64, int32>(), itemChecks: 0, lods: [],
+		bins: [], binOf: new Map<uint64, int32>(),
 	};
 }
 
@@ -86,6 +110,46 @@ function pairFor(culls: ItemCulls, item: Readonly<DrawItem>): int32 {
 	return known;
 }
 
+function binKey(item: Readonly<DrawItem>): ItemBin {
+	const range = item.range;
+	return {
+		mesh: item.mesh.index, meshGeneration: item.mesh.generation,
+		material: item.material.index, materialGeneration: item.material.generation,
+		ranged: range !== null, base: range === null ? 0 : range.base,
+		count: range === null ? 0 : range.count, order: item.order,
+		notReceiver: item.notShadowReceiver, alone: alone(item), next: -1,
+	};
+}
+
+function sameBin(a: Readonly<ItemBin>, b: Readonly<ItemBin>): boolean {
+	return a.mesh == b.mesh && a.meshGeneration == b.meshGeneration && a.material == b.material &&
+		a.materialGeneration == b.materialGeneration && a.ranged == b.ranged && a.base == b.base &&
+		a.count == b.count && a.order == b.order && a.notReceiver == b.notReceiver &&
+		a.alone == b.alone;
+}
+
+function binFor(culls: ItemCulls, item: Readonly<DrawItem>): int32 {
+	const wanted: ItemBin = binKey(item);
+	const key: uint64 = (((item.material.index as uint32) as uint64) << 32) |
+		((item.mesh.index as uint32) as uint64);
+	const head = culls.binOf.get(key);
+	const at: int32 = culls.bins.length as int32;
+	if (head === null) {
+		culls.binOf.set(key, at);
+		culls.bins.push(wanted);
+		return at;
+	}
+	let bin: int32 = head;
+	while (true) {
+		if (sameBin(culls.bins[bin], wanted)) { return bin; }
+		if (culls.bins[bin].next < 0) { break; }
+		bin = culls.bins[bin].next;
+	}
+	culls.bins[bin].next = at;
+	culls.bins.push(wanted);
+	return at;
+}
+
 function sameBounds(a: Bounds3D, b: Bounds3D): boolean {
 	return a.min.x == b.min.x && a.min.y == b.min.y && a.min.z == b.min.z &&
 		a.max.x == b.max.x && a.max.y == b.max.y && a.max.z == b.max.z;
@@ -104,7 +168,7 @@ export function trusts(
 function perItem(item: Readonly<DrawItem>): ItemCull {
 	return {
 		center: vec3(0.0, 0.0, 0.0), radius: 0.0, mesh: item.mesh.index,
-		material: item.material.index, bySphere: false, pair: -1, listedLod: false,
+		material: item.material.index, bySphere: false, pair: -1, listedLod: false, bin: -1,
 	};
 }
 
@@ -137,7 +201,7 @@ function rowOf(
 	if (!Number.isFinite(radius) || radius > 1.0e30) { return perItem(item); }
 	return {
 		center: bounds.center() * world, radius: radius as float32, mesh: m,
-		material: item.material.index, bySphere: true, pair: -1, listedLod: false,
+		material: item.material.index, bySphere: true, pair: -1, listedLod: false, bin: -1,
 	};
 }
 
@@ -163,6 +227,7 @@ export function writeItemCull(
 	}
 	const row: ItemCull = {
 		...rowOf(culls, item, meshes), pair: pairFor(culls, item), listedLod: listed,
+		bin: binFor(culls, item),
 	};
 	if (row.pair < 0) {
 		culls.itemChecks = culls.itemChecks + 1;
