@@ -54,7 +54,7 @@ import {
 	beginPass,
 } from "../gpu/target";
 import { ArrayTarget } from "../gpu/arrayTarget";
-import { UniformBlock, Phase, ShadowCasting, shadowFace } from "./material";
+import { Material, UniformBlock, Phase, ShadowCasting, shadowFace } from "./material";
 import {
 	DrawContext,
 	DrawItem,
@@ -892,6 +892,12 @@ function drawLayers(
 	return drawn;
 }
 
+// A caster's state in the shadow pass: its own culling, and no stencil, which the Depth map has
+// no bits for.
+export function casterState(this material: Readonly<Material>): RenderState {
+	return RenderState.defaults().withCulling(material.shadowFace());
+}
+
 // The collected casters into the open pass, neighbours that differ only in world as one draw.
 function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): void {
 	const context: DrawContext = shadow.context;
@@ -900,8 +906,7 @@ function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): voi
 	while (i < shadow.layerCasters.count) {
 		const index: int32 = shadow.layerCasters.indices[i];
 		const at: int32 = items[index].material.index;
-		const state: RenderState =
-			RenderState.defaults().withCulling(context.materials[at].shadowFace());
+		const state: RenderState = context.materials[at].casterState();
 		let end: int32 = i + 1;
 		while (end < shadow.layerCasters.count &&
 			items[index].sameBatch(items[shadow.layerCasters.indices[end]])) {
