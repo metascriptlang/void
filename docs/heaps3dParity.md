@@ -73,6 +73,7 @@ divergence by a row in `tests/PENDING3D.md`:
 | Math | Mat4/Quat euler extraction, `decomposed()` (glTF matrix nodes load through it), `lookAtX`, `directionQuat`, `normalQuat`, Quat `pow` and axes, `Vec3.reflected`, HSL/HSV, colour-matrix builders for `colorMatrixPass` | `math3dHeapsCheck` |
 | Primitives | sphere `portion`, disc sector, capsule along X and Z, `addUniformTexturedCube`, `transform(data, m)` with the normal matrix | `meshDataHeapsCheck` |
 | Animation | events and clip ends returned by `advance` (Heaps' `onEvent`/`onAnimEnd` order), `eventTime`, `seekWithEvents`, caller-held alpha, property and UV curves | `animationEventsCheck` |
+| Animation instances | `createInstance` over a shared key table, `GltfPose.bindByName` onto another file's hierarchy, `setRetargetAnim` ([VOID3D.md](VOID3D.md#animation-instances-share-a-clip-retargeted-joints-2026-11-04)) | `animationInstanceCheck` |
 | Colliders | OBB from a matrix with ray, contains, closest point, sphere overlap and vertices; Plane from points or normal; Bounds sphere overlap, scale about centre, volume, bounding sphere; frustum transform and Outside/Intersects/Inside; `Ray.collideFrustum` | `colliderHeapsCheck` |
 | Scene | `subtreeBounds`, `globalToLocal`, `setIgnoreParentTransform`, `setFollow`/`setFollowPositionOnly`; a still tree's sync still does no work (flowCubes ABAB within noise) | `sceneHeapsCheck` |
 | Camera | `zoom`, `viewX`/`viewY`, `fovYOfFovX`, `frustumCorners`, `distanceToDepth`/`depthToDistance`; defaults bit-identical. An off-centre view is not reflected in `projectionX/Y` yet, so SAO must not combine with it | `cameraHeapsCheck` |
@@ -84,7 +85,7 @@ Still open after this wave, by owner: per-material shader features (specular, Co
 extrude, cube reflection, material colour matrix) wait on the shader arc; float, array and 3D
 textures, `lodBias`, depth clamp and wireframe on gpu-ms; environment, sky, mips and the production
 PBR model on the person's HOLDs; static and mixed shadow modes, non-decal after-tone-map phases,
-material stencil, `cullingCollider`, animation instances sharing a clip and `retargetAnim` are
+material stencil and `cullingCollider` are
 buildable but touch the renderer or the pose files and were left for a serial lane.
 
 ### One concrete semantic trap

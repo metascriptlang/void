@@ -7138,6 +7138,35 @@ back to the material, so a node never makes a non-casting material cast.
   shadowed key has its unshadowed twin, which a frame with no shadow map needs already.
 - Checked on the CPU only (`src/test/shadowFlagsCheck.ms`); a GPU readback golden is pending.
 
+### Animation instances share a clip; retargeted joints (2026-11-04)
+
+One clip plays on many hierarchies, each instance with its own clock and binding, and a joint can
+keep its own proportions under a clip made for another skeleton.
+
+- `animation.ms` `clip.createInstance(scene, base)` is Heaps' `Animation.createInstance`
+  (`h3d/anim/Animation.hx:152-159`): the clip's clock and track names, bound by name under
+  `base`, reading the clip's key table in place (`ObjectAnimation.keys` is a shared
+  `Transform3D[]`). An instance refuses `addTrack` (`AnimationError.Instance`), so the shared
+  table only grows through its clip. Bevy splits the same way: an `AnimationClip` asset behind a
+  handle, a player per entity (`84e2d2c` `bevy_animation/src/lib.rs:105,187`).
+- glTF clips already shared their keys: `GltfCurve.times` and `values` are `float32[]`, so
+  `GltfPose.bind` copies two handles per track, not the keys (`animationInstanceCheck.ms` pins it
+  by writing the curve after two binds). `GltfPose.bindByName(scene, base, names, tracks)` binds
+  a clip of one file onto another file's hierarchy: track `sourceNode` i drives the first node
+  under `base` named `names[i]`, Heaps' `bind` by `objectName` (`Animation.hx:165-190`). Bevy keys
+  targets by the name path from the root (`AnimationTargetId::from_names`, `lib.rs:1350-1355`);
+  the name is Heaps' and keeps `bindTracks`' lookup, so two joints of one name under `base` bind
+  the first. A name no track reads is not looked up and its slot holds `base`, which a compose
+  target naming that slot would then write.
+- `scene.ms` `setRetargetAnim(scene, node, true)` is `h3d.anim.Skin.Joint.retargetAnim`
+  (`h3d/anim/Skin.hx:22`, applied in `h3d/scene/Skin.hx:90-96`): the node's translation at that
+  call is its default, and every animation write keeps it and takes the clip's rotation and
+  scale. Every animation writer goes through `setAnimatedLocal` (`syncPose`, `samplePose`, the
+  glTF compose commit, `animationTransition.ms`), which is where Heaps' joint sync applies it, so
+  blends and transitions honour it too. Heaps also gates it on `Skin.enableRetargeting`; the
+  per-node flag is the only switch here.
+- Checked on the CPU only (`src/test/animationInstanceCheck.ms`).
+
 ### Trail: CPU history and ribbon checkpoint
 
 Apps sample a world pose/time into standalone `Trail` state and obtain `MeshData` through
