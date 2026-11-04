@@ -135,6 +135,10 @@ import { screenMesh, screenItem, makeScreenTriangle } from "./screenFx";
 import { Mat4 } from "../math/math3d";
 import { Frustum3D } from "./frustum";
 import {
+	STEP_CHECK_ITEMS, STEP_FRAME_BLOCKS, STEP_COLLECT, STEP_SORT_OPAQUE, STEP_SORT_OTHERS,
+	stepClock, endStep,
+} from "./frameSteps";
+import {
 	DirShadowMap, ShadowKind, castsAll, drawShadows, carryShadows, sceneTexture,
 } from "./dirShadowMap";
 import {
@@ -702,6 +706,7 @@ export function beginFrame(
 	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
 		renderer.pairs.push(ProgramKey.of(Program.Lit));
 	}
+	let stepStart: float64 = stepClock();
 	for (let i = 0; i < (items.length as int32); i++) {
 		const mesh: MeshId = items[i].mesh;
 		const material: MaterialId = items[i].material;
@@ -729,6 +734,7 @@ export function beginFrame(
 			return Result.err(RendererError.Instances);
 		}
 	}
+	stepStart = endStep(STEP_CHECK_ITEMS, stepStart);
 	if ((decal || decalAfterToneMap) && renderer.preset == Preset.PixelArt) {
 		return Result.err(RendererError.DecalPreset);
 	}
@@ -866,15 +872,19 @@ export function beginFrame(
 		m41: camera[12], m42: camera[13], m43: camera[14], m44: camera[15],
 	};
 	let frustum: Frustum3D = Frustum3D.fromMatrix(viewProj);
+	stepStart = endStep(STEP_FRAME_BLOCKS, stepStart);
 	renderer.culledCount = collectVisible(
 		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
 		renderer.decalAfterToneMap, items, context.materials, context.meshData, frustum,
 	);
+	stepStart = endStep(STEP_COLLECT, stepStart);
 	sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
+	stepStart = endStep(STEP_SORT_OPAQUE, stepStart);
 	sortBackToFront(renderer.alpha, items, camera);
 	sortByLayer(renderer.additive);
 	sortByLayer(renderer.decal);
 	sortByLayer(renderer.decalAfterToneMap);
+	const _sorted: float64 = endStep(STEP_SORT_OTHERS, stepStart);
 	return Result.ok(fresh);
 }
 

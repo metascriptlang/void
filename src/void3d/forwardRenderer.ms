@@ -80,6 +80,7 @@ import {
 	keepPrepared,
 } from "./renderer";
 import { CameraView } from "./camera";
+import { STEP_PICK_LODS, stepClock, endStep } from "./frameSteps";
 
 export interface ForwardRenderer {
 	core: Renderer;
@@ -438,7 +439,9 @@ export function prepareFrame(
 		(clusterView.texelWidth != width || clusterView.texelHeight != height)) {
 		return Result.err(ForwardError.ClusterViewSize);
 	}
+	const pickStart: float64 = stepClock();
 	const picked: Result<void, RendererError> = pickMeshLods(renderer.core, items, camera);
+	const _picked: float64 = endStep(STEP_PICK_LODS, pickStart);
 	if (!picked.ok) { return Result.err(fromCore(picked.error)); }
 	const began: Result<boolean, RendererError> =
 		beginFrame(renderer.core, items, camera, lights);

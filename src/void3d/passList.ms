@@ -22,6 +22,7 @@ import { MeshData } from "./meshData";
 import { Frustum3D } from "./frustum";
 import { identity } from "../math/math3d";
 import { center } from "./bounds";
+import { STEP_DRAW_LOOP, stepClock, endStep } from "./frameSteps";
 
 // Float offsets of the view-projection column that yields clip z, in the camera block
 // (shader3d.ms `VertexParams`, viewProj first): Heaps' cam._13, _23, _33, _43.
@@ -410,6 +411,7 @@ export function drawPassList(
 ): void {
 	const count: int32 = order.length as int32;
 	stageListRows(context, items, order);
+	const drawStart: float64 = stepClock();
 	let i: int32 = 0;
 	while (i < count) {
 		const index: int32 = order[i];
@@ -428,4 +430,5 @@ export function drawPassList(
 		i = end;
 	}
 	endListRows(context);
+	const _drawn: float64 = endStep(STEP_DRAW_LOOP, drawStart);
 }
