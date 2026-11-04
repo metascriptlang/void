@@ -240,7 +240,8 @@ export struct MovingMaterialParams {
 }
 
 // gpu3d.ms PBR_*: materialParams, then metalness, roughness and occlusion in x, y and z, then the
-// UV transform every pbr key reads, then a parallax key's step count in x.
+// UV transform every pbr key reads, then a parallax key's step count in x, then the specular tint
+// in rgb and the reflectance in w.
 export struct PbrMaterialParams {
 	material: Vec4f;
 	materialColor: Vec4f;
@@ -248,6 +249,7 @@ export struct PbrMaterialParams {
 	uvMatrix: Vec4f;
 	uvMotion: Vec4f;
 	parallax: Vec4f;
+	specular: Vec4f;
 }
 
 // gpu3d.ms PBR_* then EMISSIVE_*: a pbr key that emits holds the emissive vec4 after the pbr one.
@@ -258,7 +260,28 @@ export struct PbrEmissiveMaterialParams {
 	uvMatrix: Vec4f;
 	uvMotion: Vec4f;
 	parallax: Vec4f;
+	specular: Vec4f;
 	emissive: Vec4f;
+}
+
+// gpu3d.ms COLOR_TRANSFORM_*: a colour-transform key's own block, then the transform's floats.
+export struct ColorTransformMaterialParams {
+	material: Vec4f;
+	materialColor: Vec4f;
+	colorMatrix: Mat4x4f;
+	colorAdd: Vec4f;
+}
+
+export struct PbrColorTransformMaterialParams {
+	material: Vec4f;
+	materialColor: Vec4f;
+	pbr: Vec4f;
+	uvMatrix: Vec4f;
+	uvMotion: Vec4f;
+	parallax: Vec4f;
+	specular: Vec4f;
+	colorMatrix: Mat4x4f;
+	colorAdd: Vec4f;
 }
 
 export struct EmissiveMaterialParams {
@@ -355,6 +378,8 @@ export struct LitBindings {
 	@binding(3) movingEmissiveMaterialParams: MovingEmissiveMaterialParams;
 	@binding(3) pbrMaterialParams: PbrMaterialParams;
 	@binding(3) pbrEmissiveMaterialParams: PbrEmissiveMaterialParams;
+	@binding(3) colorTransformMaterialParams: ColorTransformMaterialParams;
+	@binding(3) pbrColorTransformMaterialParams: PbrColorTransformMaterialParams;
 	@binding(1) lightParams: LightParams;
 	@binding(6) frameParams: FrameParams;
 	@binding(5) shadowParams: ShadowParams;
@@ -383,6 +408,7 @@ export struct LitBindings {
 export struct UnlitBindings {
 	@binding(3) unlitMaterialParams: UnlitMaterialParams;
 	@binding(3) movingUnlitMaterialParams: MovingUnlitMaterialParams;
+	@binding(3) colorTransformUnlitMaterialParams: ColorTransformMaterialParams;
 	@binding(6) frameParams: FrameParams;
 	@binding(0) baseTexture: Texture2d;
 	@binding(0) baseSampler: Sampler;
@@ -406,6 +432,7 @@ export struct LitKey {
 	@feature(PBR_MAPS) pbrMaps: boolean;
 	@feature(OCCLUSION_UV_B) occlusionUvB: boolean;
 	@feature(PARALLAX) parallax: boolean;
+	@feature(COLOR_TRANSFORM) colorTransform: boolean;
 }
 
 export struct LitOutput {
@@ -1394,7 +1421,11 @@ export function materialOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.material;
 		} else {
-			return b.pbrMaterialParams.material;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.material;
+			} else {
+				return b.pbrMaterialParams.material;
+			}
 		}
 	} else {
 		if (key.uvTransform || key.backTexture || key.dissolve) {
@@ -1407,7 +1438,11 @@ export function materialOf(b: LitBindings, key: LitKey): Vec4f {
 			if (key.emissive) {
 				return b.emissiveMaterialParams.material;
 			} else {
-				return b.materialParams.material;
+				if (key.colorTransform) {
+					return b.colorTransformMaterialParams.material;
+				} else {
+					return b.materialParams.material;
+				}
 			}
 		}
 	}
@@ -1418,7 +1453,11 @@ export function materialColorOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.materialColor;
 		} else {
-			return b.pbrMaterialParams.materialColor;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.materialColor;
+			} else {
+				return b.pbrMaterialParams.materialColor;
+			}
 		}
 	} else {
 		if (key.uvTransform || key.backTexture || key.dissolve) {
@@ -1431,9 +1470,36 @@ export function materialColorOf(b: LitBindings, key: LitKey): Vec4f {
 			if (key.emissive) {
 				return b.emissiveMaterialParams.materialColor;
 			} else {
-				return b.materialParams.materialColor;
+				if (key.colorTransform) {
+					return b.colorTransformMaterialParams.materialColor;
+				} else {
+					return b.materialParams.materialColor;
+				}
 			}
 		}
+	}
+}
+
+// h3d.shader.ColorMatrix (ColorMatrix.hx:8-14) then h3d.shader.ColorAdd (ColorAdd.hx:8-12) on
+// the surface colour, before the lights multiply it in, where Heaps runs a pass's own shaders.
+export function colorTransformed(color: Vec4f, matrix: Mat4x4f, add: Vec4f): Vec4f {
+	const rgb = (matrix * vec4f(color.rgb, 1.0)).rgb + add.rgb;
+	return vec4f(rgb, (matrix * color).a);
+}
+
+export function colorMatrixOf(b: LitBindings, key: LitKey): Mat4x4f {
+	if (key.pbr) {
+		return b.pbrColorTransformMaterialParams.colorMatrix;
+	} else {
+		return b.colorTransformMaterialParams.colorMatrix;
+	}
+}
+
+export function colorAddOf(b: LitBindings, key: LitKey): Vec4f {
+	if (key.pbr) {
+		return b.pbrColorTransformMaterialParams.colorAdd;
+	} else {
+		return b.colorTransformMaterialParams.colorAdd;
 	}
 }
 
@@ -1622,15 +1688,42 @@ export function pbrOf(b: LitBindings, key: LitKey): Vec4f {
 	if (key.emissive) {
 		return b.pbrEmissiveMaterialParams.pbr;
 	} else {
-		return b.pbrMaterialParams.pbr;
+		if (key.colorTransform) {
+			return b.pbrColorTransformMaterialParams.pbr;
+		} else {
+			return b.pbrMaterialParams.pbr;
+		}
 	}
+}
+
+export function specularOf(b: LitBindings, key: LitKey): Vec4f {
+	if (key.emissive) {
+		return b.pbrEmissiveMaterialParams.specular;
+	} else {
+		if (key.colorTransform) {
+			return b.pbrColorTransformMaterialParams.specular;
+		} else {
+			return b.pbrMaterialParams.specular;
+		}
+	}
+}
+
+// Bevy's calculate_F0_dielectric (pbr_functions.wesl:278-280) over its reflectance uniform, the
+// specular tint times the reflectance (pbr_material.rs:1221): 0.04 at white and 0.5.
+export function dielectricF0(specular: Vec4f): Vec3f {
+	const reflectance = specular.rgb * specular.w;
+	return reflectance * reflectance * 0.16;
 }
 
 export function parallaxStepsOf(b: LitBindings, key: LitKey): float32 {
 	if (key.emissive) {
 		return b.pbrEmissiveMaterialParams.parallax.x;
 	} else {
-		return b.pbrMaterialParams.parallax.x;
+		if (key.colorTransform) {
+			return b.pbrColorTransformMaterialParams.parallax.x;
+		} else {
+			return b.pbrMaterialParams.parallax.x;
+		}
 	}
 }
 
@@ -1639,7 +1732,11 @@ export function uvMatrixOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.uvMatrix;
 		} else {
-			return b.pbrMaterialParams.uvMatrix;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.uvMatrix;
+			} else {
+				return b.pbrMaterialParams.uvMatrix;
+			}
 		}
 	} else {
 		if (key.emissive) {
@@ -1655,7 +1752,11 @@ export function uvMotionOf(b: LitBindings, key: LitKey): Vec4f {
 		if (key.emissive) {
 			return b.pbrEmissiveMaterialParams.uvMotion;
 		} else {
-			return b.pbrMaterialParams.uvMotion;
+			if (key.colorTransform) {
+				return b.pbrColorTransformMaterialParams.uvMotion;
+			} else {
+				return b.pbrMaterialParams.uvMotion;
+			}
 		}
 	} else {
 		if (key.emissive) {
@@ -1919,7 +2020,7 @@ export function billboardTexelOf(b: BillboardBindings, light: int32, texel: int3
 }
 
 // h3d.shader.pbr.Direct (Lighting.hx:125-145) for one light, in linear light: Cook-Torrance GGX
-// with Schlick-GGX visibility and the exp2 Fresnel (BRDF.hx:40-63), F0 = mix(0.04, albedo,
+// with Schlick-GGX visibility and the exp2 Fresnel (BRDF.hx:40-63), F0 = mix(dielectric, albedo,
 // metalness) (PropsImport.hx:74). `radiance` excludes N.L and the shadow; `occlusionFactor` is
 // pbrOcclusionFactor, whose Heaps default is 0 (Light.hx:10), so glTF's ambient-only occlusion
 // holds. pbrResponse.ms is its CPU oracle, minus the validation a shader cannot report: roughness 0
@@ -1927,6 +2028,7 @@ export function billboardTexelOf(b: BillboardBindings, light: int32, texel: int3
 export function pbrDirect(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -1936,8 +2038,8 @@ export function pbrDirect(
 	occlusionFactor: float32,
 	occlusion: float32,
 ): Vec3f {
-	return pbrDirectSpecular(albedo, metalness, roughness, normal, view, light, light, radiance,
-		shadow, occlusionFactor, occlusion);
+	return pbrDirectSpecular(albedo, metalness, dielectric, roughness, normal, view, light, light,
+		radiance, shadow, occlusionFactor, occlusion);
 }
 
 // pbrDirect with Direct's pbrSpecularLightDirection (Lighting.hx:119-121): `specularLight` only
@@ -1946,6 +2048,7 @@ export function pbrDirect(
 export function pbrDirectSpecular(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -1977,7 +2080,7 @@ export function pbrDirectSpecular(
 	const remapped = roughness + 1.0;
 	const k = remapped * remapped * 0.125;
 	const visibility = (1.0 / (nv * (1.0 - k) + k)) * (1.0 / (nl * (1.0 - k) + k)) * 0.25;
-	const f0 = mix(vec3f(0.04), albedo, metalness);
+	const f0 = mix(dielectric, albedo, metalness);
 	const fresnel = f0 + (1.0 - f0) * exp2((-5.55473 * vh - 6.98316) * vh);
 	const specular = max(fresnel * (distribution * visibility), vec3f(0.0));
 	const diffuse = albedo * (1.0 / 3.14159265358979) * (1.0 - metalness) * (1.0 - fresnel);
@@ -1990,6 +2093,7 @@ export function pbrDirectSpecular(
 export function pbrAmbient(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -1997,7 +2101,7 @@ export function pbrAmbient(
 	occlusion: float32,
 ): Vec3f {
 	const nv = max(dot(normalize(normal), normalize(view)), 0.0);
-	const f0 = mix(vec3f(0.04), albedo, metalness);
+	const f0 = mix(dielectric, albedo, metalness);
 	const fresnel =
 		f0 + (max(vec3f(1.0 - roughness), f0) - f0) * exp2((-5.55473 * nv - 6.98316) * nv);
 	return ambient * albedo * (1.0 - metalness) * (1.0 - fresnel) * occlusion;
@@ -2026,6 +2130,7 @@ function envTurned(d: Vec3f, turn: Vec4f): Vec3f {
 export function pbrEnvironmentLight(
 	albedo: Vec3f,
 	metalness: float32,
+	dielectric: Vec3f,
 	roughness: float32,
 	normal: Vec3f,
 	view: Vec3f,
@@ -2035,7 +2140,7 @@ export function pbrEnvironmentLight(
 	const n = normalize(normal);
 	const v = normalize(view);
 	const nv = max(dot(n, v), 0.0);
-	const f0 = mix(vec3f(0.04), albedo, metalness);
+	const f0 = mix(dielectric, albedo, metalness);
 	const fresnel =
 		f0 + (max(vec3f(1.0 - roughness), f0) - f0) * exp2((-5.55473 * nv - 6.98316) * nv);
 	const turn = b.frameParams.envParams;
@@ -2118,6 +2223,7 @@ export function pbrShade(
 	values: Vec3f,
 ): Vec4f {
 	const albedo = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
+	const dielectric = dielectricF0(specularOf(b, key));
 	const view = b.frameParams.cameraPosition.xyz - position;
 	const dir = b.lightParams.dirLight;
 	let shadow: float32 = 1.0;
@@ -2127,13 +2233,14 @@ export function pbrShade(
 	const sun = srgbToLinear(b.lightParams.dirColor.rgb) * dir.w;
 	let light = vec3f(0.0);
 	if (b.frameParams.envParams.x > 0.0) {
-		light = pbrEnvironmentLight(albedo, values.x, values.y, n, view, values.z, b);
+		light = pbrEnvironmentLight(albedo, values.x, dielectric, values.y, n, view, values.z,
+			b);
 	} else {
-		light = pbrAmbient(albedo, values.x, values.y, n, view,
+		light = pbrAmbient(albedo, values.x, dielectric, values.y, n, view,
 			srgbToLinear(b.lightParams.ambient.rgb), values.z);
 	}
-	light = light +
-		pbrDirect(albedo, values.x, values.y, n, view, dir.xyz, sun, shadow, 0.0, values.z);
+	light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, dir.xyz, sun,
+		shadow, 0.0, values.z);
 	const eye = normalize(view);
 	const reflected = -eye - n * (2.0 * dot(-eye, n));
 	const cluster = litClusterOf(frag, position, b);
@@ -2147,23 +2254,23 @@ export function pbrShade(
 		if (cookie.w > 0.5) {
 			const sample = cookieSpotSample(position, at, tint);
 			const radiance = srgbToLinear(tint.rgb) * cookie.rgb * (sample.w * at.w);
-			light = light + pbrDirectSpecular(albedo, values.x, values.y, n, view, sample.xyz,
-				sample.xyz, radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0,
-				values.z);
+			light = light + pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view,
+				sample.xyz, sample.xyz, radiance,
+				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		} else if (a.w < 0.5) {
 			const toLight = at.xyz - position;
 			const falloff = clamp(1.0 - length(toLight) / tint.a, 0.0, 1.0);
 			const radiance = srgbToLinear(tint.rgb) * (falloff * falloff * at.w);
-			light = light + pbrDirect(albedo, values.x, values.y, n, view, toLight, radiance,
-				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
+			light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, toLight,
+				radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		} else {
 			const cc = litTexelOf(b, i, 4);
 			const sample = shapedSample(position, n, at, tint, a, bb, cc, litTexelOf(b, i, 5));
 			const radiance = srgbToLinear(tint.rgb) * (sample.w * at.w);
 			const specular = shapedSpecularDir(position, reflected, sample.xyz, at, a, bb, cc);
-			light = light + pbrDirectSpecular(albedo, values.x, values.y, n, view, sample.xyz,
-				specular, radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0,
-				values.z);
+			light = light + pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view,
+				sample.xyz, specular, radiance,
+				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		}
 	}
 	return vec4f(linearToSrgb(light), surfaceColor.a);
@@ -2213,7 +2320,10 @@ export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Lit
 	const params = materialOf(b, key);
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
 	const surfaceNormal = n;
-	const surfaceColor = tintedSurface(b, key, input.baseColor);
+	let surfaceColor = tintedSurface(b, key, input.baseColor);
+	if (key.colorTransform) {
+		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
+	}
 	let shaded = vec4f(0.0);
 	if (key.pbr) {
 		const pbrValues = pbrOf(b, key).xyz;
@@ -2287,9 +2397,12 @@ export function litTexturedFs(
 		const face = faceOf(params.z, input.frontFacing);
 		n = mappedNormal(normalize(input.worldNormal), input.worldTangent, face, normalTexel);
 	}
-	const surfaceColor = tintedSurface(
+	let surfaceColor = tintedSurface(
 		b, key, vec4f(input.baseColor.rgb * texel.rgb, input.baseColor.a * texel.a),
 	);
+	if (key.colorTransform) {
+		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
+	}
 	let shaded = vec4f(0.0);
 	if (key.pbr) {
 		let pbrValues = pbrOf(b, key).xyz;
@@ -2348,7 +2461,11 @@ export function materialOf(b: UnlitBindings, key: LitKey): Vec4f {
 	if (key.uvTransform || key.backTexture || key.dissolve) {
 		return b.movingUnlitMaterialParams.material;
 	} else {
-		return b.unlitMaterialParams.material;
+		if (key.colorTransform) {
+			return b.colorTransformUnlitMaterialParams.material;
+		} else {
+			return b.unlitMaterialParams.material;
+		}
 	}
 }
 
@@ -2356,7 +2473,11 @@ export function materialColorOf(b: UnlitBindings, key: LitKey): Vec4f {
 	if (key.uvTransform || key.backTexture || key.dissolve) {
 		return b.movingUnlitMaterialParams.materialColor;
 	} else {
-		return b.unlitMaterialParams.materialColor;
+		if (key.colorTransform) {
+			return b.colorTransformUnlitMaterialParams.materialColor;
+		} else {
+			return b.unlitMaterialParams.materialColor;
+		}
 	}
 }
 
@@ -2426,6 +2547,10 @@ export function unlitTexturedFs(
 		texel = straightTexel(texel);
 	}
 	let shaded = unlitShade(texel, input.baseColor, materialColorOf(b, key));
+	if (key.colorTransform) {
+		shaded = colorTransformed(shaded, b.colorTransformUnlitMaterialParams.colorMatrix,
+			b.colorTransformUnlitMaterialParams.colorAdd);
+	}
 	if (key.dissolve) {
 		const edge = b.movingUnlitMaterialParams.dissolveEdge;
 		shaded = dissolveEdgeOver(shaded, noise, b.movingUnlitMaterialParams.dissolve, edge);

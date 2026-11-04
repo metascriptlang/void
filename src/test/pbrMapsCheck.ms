@@ -9,7 +9,7 @@ import {
 	LitBindings, LitKey, LitShaded, LitTexturedFragmentInput, emissive, linearToSrgb,
 	litTexturedFs, parallaxUv, parallaxLayers, parallaxStepsOf, srgbToLinear,
 } from "../void3d/shader3d";
-import { PbrDirectInput, PbrSurface } from "../void3d/pbrResponse";
+import { PbrDirectInput, PbrSurface, pbrDefaultDielectricF0 } from "../void3d/pbrResponse";
 import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
 
@@ -56,6 +56,7 @@ function bindingsOf(factors: Factors, packed: Texture2d, occlusion: Texture2d): 
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 			pbr: vec4f(factors.metalness, factors.roughness, 1.0, factors.strength),
+			specular: vec4f(1.0, 1.0, 1.0, 0.5),
 		},
 		lightParams: lights.lightParams,
 		lightRecords: lights.lightRecords,
@@ -120,6 +121,7 @@ function expectedColor(metalness: float32, roughness: float32, occlusion: float3
 	const surface: PbrSurface = {
 		linearAlbedo: vec3(albedo.x, albedo.y, albedo.z),
 		properties: { metalness: metalness, roughness: roughness, occlusion: occlusion },
+		dielectricF0: pbrDefaultDielectricF0(),
 	};
 	const input: PbrDirectInput = {
 		normal: UP, view: toCamera, light: SUN, radiance: vec3(1.0, 1.0, 1.0),
@@ -198,6 +200,7 @@ test "a pbr-maps key that emits reads its factors from the emissive layout" {
 		material: vec4f(0.0, 0.0, 0.0, 0.5),
 		materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		pbr: vec4f(0.5, 0.8, 1.0, 1.0),
+		specular: vec4f(1.0, 1.0, 1.0, 0.5),
 		emissive: vec4f(0.0, 0.0, 0.0, 1.0),
 	};
 	const base = litTexturedFs({

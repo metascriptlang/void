@@ -26,8 +26,15 @@ import {
 	PBR_OCCLUSION,
 	PBR_MATERIAL_UNIFORM_LENGTH,
 	PBR_UV_MATRIX,
+	PBR_SPECULAR,
+	PBR_REFLECTANCE,
+	COLOR_TRANSFORM_ADD,
+	COLOR_TRANSFORM_LENGTH,
+	COLOR_TRANSFORM_MATRIX,
+	colorTransformBase,
 } from "./gpu3d";
-import { PbrProperties, PbrResponseError } from "./pbrResponse";
+import { Mat4, Vec3 } from "../math/math3d";
+import { PbrProperties, PbrResponseError, PBR_DEFAULT_REFLECTANCE } from "./pbrResponse";
 import { TextureId, NO_TEXTURE } from "./texture";
 
 // Which of the renderer's pass lists draws the material: the passes h3d.scene.fwd.Renderer
@@ -354,8 +361,9 @@ export function movingDefaults(key: ProgramKey): Vec<float32> {
 	return values;
 }
 
-// The block of a pbr key (gpu3d.ms PBR_*) holding `properties`, the material colour white and the
-// identity UV transform, every other float 0 for the caller to set. Roughness 0 is refused:
+// The block of a pbr key (gpu3d.ms PBR_*) holding `properties`, the material colour white, the
+// identity UV transform and Bevy's default specular (white, reflectance 0.5), every other float 0
+// for the caller to set. Roughness 0 is refused:
 // Heaps' BRDF has no guard at that endpoint (BRDF.hx:48-53), and pbrResponse.ms reports it as
 // ZeroRoughness rather than invent a floor.
 export function pbrBlock(
@@ -377,5 +385,28 @@ export function pbrBlock(
 	for (let i = 0; i < 4; i++) { values[MATERIAL_COLOR + i] = 1.0; }
 	values[PBR_UV_MATRIX] = 1.0;
 	values[PBR_UV_MATRIX + 3] = 1.0;
+	for (let i = 0; i < 3; i++) { values[PBR_SPECULAR + i] = 1.0; }
+	values[PBR_REFLECTANCE] = PBR_DEFAULT_REFLECTANCE;
 	return Result.ok(values);
+}
+
+// `values`, a colour-transform key's own block, with the transform appended after it
+// (gpu3d.ms COLOR_TRANSFORM_*): `matrix` on the surface colour, then `add` on its rgb.
+export function appendColorTransform(
+	ref values: Vec<float32>,
+	key: ProgramKey,
+	matrix: Mat4,
+	add: Vec3,
+): void {
+	const base: int32 = colorTransformBase(key);
+	if (!key.colorTransform || (values.length as int32) != base) {
+		console.log(`void3d: appendColorTransform for ${key.describe()} over ` +
+			`${values.length} floats, not its block of ${base}`);
+		unreachable;
+	}
+	for (let i = 0; i < COLOR_TRANSFORM_LENGTH; i++) { values.push(0.0); }
+	matrix.writeTo(values, base + COLOR_TRANSFORM_MATRIX);
+	values[base + COLOR_TRANSFORM_ADD] = add.x;
+	values[base + COLOR_TRANSFORM_ADD + 1] = add.y;
+	values[base + COLOR_TRANSFORM_ADD + 2] = add.z;
 }

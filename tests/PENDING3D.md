@@ -140,7 +140,7 @@ The same tree's completed `gate.sh -> gate3d.sh -> web3d.sh` land on BUILD `8a9f
 particle/billboard work, not isolated per-draw cost, an instancing A/B, or Bevy parity.
 No additional GPU timing was run; zero compatible runs supplies no present saving to measure.
 
-Keep ProgramKey bit 16 and KEY_LIMIT expansion unimplemented. Upgrade trigger: a real scene
+Keep a ProgramKey instancing bit unimplemented. Upgrade trigger: a real scene
 (foliage, rigid crowds or debris) produces adjacent compatible runs of the same mesh/material/
 range after sorting and culling, and measured savings at run length N exceed collection,
 packing/upload and shader-variant costs. **N is unmeasured**, not an invented fixed threshold.

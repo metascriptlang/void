@@ -6,6 +6,7 @@ import {
 	PbrDirectInput,
 	PbrResponseError,
 	gltfLinearAlbedo,
+	pbrDefaultDielectricF0,
 } from "../void3d/pbrResponse";
 
 function close(actual: float32, expected: float64): boolean {
@@ -27,6 +28,7 @@ function surface(metalness: float32, roughness: float32): PbrSurface {
 	return {
 		linearAlbedo: vec3(0.8, 0.2, 0.05),
 		properties: { metalness: metalness, roughness: roughness, occlusion: 1.0 },
+		dielectricF0: pbrDefaultDielectricF0(),
 	};
 }
 

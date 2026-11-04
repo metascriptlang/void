@@ -379,3 +379,24 @@ blur BLUR CORE - fullscreenVs blurFs FULLSCREEN
 line LINE CORE - lineVs lineFs LIT_TEXTURED
 fxaa FXAA CORE - fullscreenVs fxaaFs FULLSCREEN
 colorMatrix COLOR_MATRIX CORE - fullscreenVs colorMatrixFs FULLSCREEN
+# Heaps' ColorMatrix and ColorAdd on a lit or unlit surface (shader3d.ms colorTransformed): the
+# plain, shadowed and normal-target rows of each surface program, the pbr ones, and the pixel art's.
+litColorTransform LIT CORE COLOR_TRANSFORM litVs litFs LIT
+litShadowedColorTransform LIT CORE SHADOWED:COLOR_TRANSFORM litVs litFs LIT
+litNormalMrtColorTransform LIT CORE NORMAL_MRT:COLOR_TRANSFORM litVs litFs LIT
+litShadowedNormalMrtColorTransform LIT CORE SHADOWED:NORMAL_MRT:COLOR_TRANSFORM litVs litFs LIT
+litTexturedColorTransform LIT_TEXTURED CORE COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedShadowedColorTransform LIT_TEXTURED CORE SHADOWED:COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedNormalMrtColorTransform LIT_TEXTURED CORE NORMAL_MRT:COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedShadowedNormalMrtColorTransform LIT_TEXTURED CORE SHADOWED:NORMAL_MRT:COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+unlitTexturedColorTransform UNLIT_TEXTURED CORE COLOR_TRANSFORM unlitTexturedVs unlitTexturedFs LIT_TEXTURED
+unlitTexturedNormalMrtColorTransform UNLIT_TEXTURED CORE NORMAL_MRT:COLOR_TRANSFORM unlitTexturedVs unlitTexturedFs LIT_TEXTURED
+litPbrColorTransform LIT CORE PBR:COLOR_TRANSFORM litVs litFs LIT
+litPbrShadowedColorTransform LIT CORE PBR:SHADOWED:COLOR_TRANSFORM litVs litFs LIT
+litTexturedPbrColorTransform LIT_TEXTURED CORE PBR:COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedPbrShadowedColorTransform LIT_TEXTURED CORE PBR:SHADOWED:COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+pixelArtLitColorTransform LIT PIXEL_ART COLOR_TRANSFORM litVs litFs LIT
+pixelArtLitShadowedColorTransform LIT PIXEL_ART SHADOWED:COLOR_TRANSFORM litVs litFs LIT
+pixelArtLitTexturedColorTransform LIT_TEXTURED PIXEL_ART COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+pixelArtLitTexturedShadowedColorTransform LIT_TEXTURED PIXEL_ART SHADOWED:COLOR_TRANSFORM litTexturedVs litTexturedFs LIT_TEXTURED
+pixelArtUnlitTexturedColorTransform UNLIT_TEXTURED PIXEL_ART COLOR_TRANSFORM unlitTexturedVs unlitTexturedFs LIT_TEXTURED

@@ -52,8 +52,11 @@ import {
 	backUvMatrixOf,
 	backUvOffsetOf,
 	billboardPoint,
+	colorAddOf,
 	colorKeyOf,
 	colorKeyed,
+	colorMatrixOf,
+	colorTransformed,
 	sinusDeformOf,
 	sinusUv,
 	dirShadowAt,
@@ -286,7 +289,10 @@ export function pixelArtLitFs(
 ): PixelArtOutput {
 	const params = materialOf(b, key);
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
-	const surfaceColor = tintedSurface(b, key, input.baseColor);
+	let surfaceColor = tintedSurface(b, key, input.baseColor);
+	if (key.colorTransform) {
+		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
+	}
 	const shaded = toonShade(n, n, input.worldPosition, input.fragCoord.xy, surfaceColor, b, key);
 	if (key.cutout) {
 		if (shaded.a < params.w) {
@@ -394,9 +400,12 @@ export function pixelArtLitTexturedFs(
 		const face = faceOf(params.z, input.frontFacing);
 		n = mappedNormal(normalize(input.worldNormal), input.worldTangent, face, normalTexel);
 	}
-	const surfaceColor = tintedSurface(
+	let surfaceColor = tintedSurface(
 		b, key, vec4f(input.baseColor.rgb * texel.rgb, input.baseColor.a * texel.a),
 	);
+	if (key.colorTransform) {
+		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
+	}
 	let shaded = toonShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
 		surfaceColor, b, key);
 	if (key.emissive) {
@@ -510,6 +519,10 @@ export function pixelArtUnlitTexturedFs(
 	}
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
 	let shaded = unlitShade(texel, input.baseColor, materialColorOf(b, key));
+	if (key.colorTransform) {
+		shaded = colorTransformed(shaded, b.colorTransformUnlitMaterialParams.colorMatrix,
+			b.colorTransformUnlitMaterialParams.colorAdd);
+	}
 	if (key.dissolve) {
 		const edge = b.movingUnlitMaterialParams.dissolveEdge;
 		shaded = dissolveEdgeOver(shaded, noise, b.movingUnlitMaterialParams.dissolve, edge);

@@ -205,6 +205,7 @@ import "./morphGeometryCheck";
 import "./morphSceneCheck";
 import "./gltfMorphImportCheck";
 import "./colorMatrixPassCheck";
+import "./colorTransformCheck";
 import "./imageDecodeCheck";
 import "./imagePortCheck";
 import "./coveragePortCheck";

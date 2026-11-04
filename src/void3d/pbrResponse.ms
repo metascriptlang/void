@@ -14,9 +14,24 @@ export struct PbrProperties {
 	occlusion: float32;
 }
 
+// Bevy's StandardMaterial reflectance default (pbr_material.rs:879), Heaps' 0.04 under a white tint.
+export const PBR_DEFAULT_REFLECTANCE: float32 = 0.5;
+
 export struct PbrSurface {
 	linearAlbedo: Vec3;
 	properties: PbrProperties;
+	dielectricF0: Vec3;
+}
+
+// Bevy's calculate_F0_dielectric (pbr_functions.wesl:278-280) over the specular tint (linear)
+// times the reflectance (pbr_material.rs:1221).
+export function pbrDielectricF0(tint: Vec3, reflectance: float32): Vec3 {
+	const r: Vec3 = tint.scaled(reflectance);
+	return vec3(r.x * r.x * 0.16, r.y * r.y * 0.16, r.z * r.z * 0.16);
+}
+
+export function pbrDefaultDielectricF0(): Vec3 {
+	return pbrDielectricF0(vec3(1.0, 1.0, 1.0), PBR_DEFAULT_REFLECTANCE);
 }
 
 // View/light point from surface toward camera/light; radiance excludes NdL and shadow.
@@ -134,11 +149,12 @@ function facing(value: float32): float32 {
 function channelResponse(
 	albedo: float32,
 	metalness: float32,
+	dielectric: float32,
 	distribution: float32,
 	visibility: float32,
 	fresnelWeight: float32,
 ): float32 {
-	const normalReflectance: float32 = 0.04 * (1.0 - metalness) + albedo * metalness;
+	const normalReflectance: float32 = dielectric * (1.0 - metalness) + albedo * metalness;
 	const fresnel: float32 = normalReflectance + (1.0 - normalReflectance) * fresnelWeight;
 	const diffuse: float32 = albedo / (Math.PI as float32);
 	return diffuse * (1.0 - metalness) * (1.0 - fresnel) +
@@ -153,12 +169,14 @@ export function direct(
 ): Result<Vec3, PbrResponseError> {
 	const properties: PbrProperties = surface.properties;
 	if (!surface.linearAlbedo.finiteVector() || !input.radiance.finiteVector() ||
+		!surface.dielectricF0.finiteVector() ||
 		!Number.isFinite(properties.metalness) || !Number.isFinite(properties.roughness) ||
 		!Number.isFinite(properties.occlusion) || !Number.isFinite(input.shadow) ||
 		!Number.isFinite(input.directOcclusionFactor)) {
 		return Result.err(PbrResponseError.NonFinite);
 	}
-	if (!surface.linearAlbedo.unitColor() || !unitInterval(properties.metalness) ||
+	if (!surface.linearAlbedo.unitColor() || !surface.dielectricF0.unitColor() ||
+		!unitInterval(properties.metalness) ||
 		!unitInterval(properties.roughness) || !unitInterval(properties.occlusion) ||
 		!unitInterval(input.shadow) || !unitInterval(input.directOcclusionFactor) ||
 		input.radiance.x < 0.0 || input.radiance.y < 0.0 || input.radiance.z < 0.0) {
@@ -198,12 +216,14 @@ export function direct(
 	const occlusion: float32 = 1.0 + input.directOcclusionFactor * (properties.occlusion - 1.0);
 	const attenuation: float32 = normalLight * input.shadow * occlusion;
 	const albedo: Vec3 = surface.linearAlbedo;
+	const f0: Vec3 = surface.dielectricF0;
+	const metalness: float32 = properties.metalness;
 	const result: Vec3 = vec3(
-		channelResponse(albedo.x, properties.metalness, distribution, visibility, fresnelWeight) *
+		channelResponse(albedo.x, metalness, f0.x, distribution, visibility, fresnelWeight) *
 			input.radiance.x * attenuation,
-		channelResponse(albedo.y, properties.metalness, distribution, visibility, fresnelWeight) *
+		channelResponse(albedo.y, metalness, f0.y, distribution, visibility, fresnelWeight) *
 			input.radiance.y * attenuation,
-		channelResponse(albedo.z, properties.metalness, distribution, visibility, fresnelWeight) *
+		channelResponse(albedo.z, metalness, f0.z, distribution, visibility, fresnelWeight) *
 			input.radiance.z * attenuation,
 	);
 	if (!Number.isFinite(distribution) || !Number.isFinite(visibility) || !result.finiteVector()) {

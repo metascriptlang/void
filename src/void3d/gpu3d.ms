@@ -117,16 +117,17 @@ export struct ProgramKey {
 	// Heaps' Parallax as PbrMaterial adds it: the UV steps along the view, in the normal map's
 	// tangent basis, until it passes the height in the pbr-maps texture's alpha.
 	parallax: boolean;
+	// Heaps' ColorMatrix then ColorAdd on the surface colour before lighting, from floats appended
+	// after the key's own block (COLOR_TRANSFORM_*), as Bevy's ExtendedMaterial appends its own.
+	colorTransform: boolean;
 }
-
-const KEY_LIMIT: int32 = 2097152;
 
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
 	return {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
 		uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
 		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
-		parallax: false,
+		parallax: false, colorTransform: false,
 	};
 }
 
@@ -223,6 +224,13 @@ export function withParallax(this key: ProgramKey): ProgramKey {
 	return { ...key, parallax: true };
 }
 
+export function withColorTransform(this key: ProgramKey): ProgramKey {
+	const surface: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
+		key.program == Program.UnlitTextured;
+	if (!surface || key.moves() || key.emissive) { return key.stopOnFeature("colour transform"); }
+	return { ...key, colorTransform: true };
+}
+
 export function withNormalMrt(this key: ProgramKey): ProgramKey {
 	const mesh: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
 		key.program == Program.UnlitTextured;
@@ -239,7 +247,7 @@ export function withPreset(this key: ProgramKey, preset: Preset): ProgramKey {
 	return { ...key, preset: preset };
 }
 
-// programTableData.ms's PROGRAM_KEYS are packed with the same bits.
+// programTableData.ms's PROGRAM_KEYS are packed with the same bits, up to bit 30 of the int32.
 export function bits(this key: ProgramKey): int32 {
 	return (key.program as int32) | ((key.preset as int32) << 5) |
 		((key.premultiplied ? 1 : 0) << 7) | ((key.cutout ? 1 : 0) << 8) |
@@ -248,7 +256,8 @@ export function bits(this key: ProgramKey): int32 {
 		((key.emissive ? 1 : 0) << 13) | ((key.normalMap ? 1 : 0) << 14) |
 		((key.skinned ? 1 : 0) << 15) | ((key.normalMrt ? 1 : 0) << 16) |
 		((key.pbr ? 1 : 0) << 17) | ((key.pbrMaps ? 1 : 0) << 18) |
-		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20);
+		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20) |
+		((key.colorTransform ? 1 : 0) << 21);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -264,33 +273,78 @@ export function describe(this key: ProgramKey): string {
 	const normalMrt: string = key.normalMrt ? " normal-MRT" : "";
 	const pbr: string = (key.pbr ? " pbr" : "") + (key.pbrMaps ? " pbr-maps" : "") +
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
+	const transform: string = key.colorTransform ? " colour-transform" : "";
 	const features: string =
 		`${premultiplied}${cutout}${shadowed}${uv}${back}${dissolve}${emissive}${normalMap}` +
-		skin + normalMrt + pbr;
+		skin + normalMrt + pbr + transform;
 	return `${key.preset.toString()} ${key.program.toString()}${features}`;
 }
 
-function stopOnTable(message: string): Vec<int32> {
-	console.log(`void3d: programTableData.ms ${message}`);
+// The table's keys in ascending order beside the row each names, so a key finds its row by
+// binary search. A key is an int32 of ProgramKey.bits; a negative one has run past its width.
+export struct ProgramRows {
+	keys: Vec<int32>;
+	rows: Vec<int32>;
+}
+
+export struct ProgramTableFault {
+	key: int32;
+	twice: boolean;
+}
+
+// The position `key` has, or would take, in the ascending `keys`.
+function rankOf(keys: Readonly<Span<int32>>, key: int32): int32 {
+	let low: int32 = 0;
+	let high: int32 = keys.length as int32;
+	while (low < high) {
+		const middle: int32 = low + (high - low) / 2;
+		if (keys[middle] < key) { low = middle + 1; } else { high = middle; }
+	}
+	return low;
+}
+
+export function programRowsOf(
+	declared: Readonly<Span<int32>>,
+): Result<ProgramRows, ProgramTableFault> {
+	let sorted: ProgramRows = { keys: [], rows: [] };
+	for (let row = 0; row < (declared.length as int32); row++) {
+		const key: int32 = declared[row];
+		if (key < 0) { return Result.err({ key: key, twice: false }); }
+		const at: int32 = rankOf(sorted.keys, key);
+		if (at < (sorted.keys.length as int32) && sorted.keys[at] == key) {
+			return Result.err({ key: key, twice: true });
+		}
+		sorted.keys.push(key);
+		sorted.rows.push(row);
+		for (let i = (sorted.keys.length as int32) - 1; i > at; i--) {
+			sorted.keys[i] = sorted.keys[i - 1];
+			sorted.rows[i] = sorted.rows[i - 1];
+		}
+		sorted.keys[at] = key;
+		sorted.rows[at] = row;
+	}
+	return Result.ok(sorted);
+}
+
+// The row `key` names in `table`, -1 when it names none.
+export function rowOf(table: ProgramRows, key: int32): int32 {
+	const at: int32 = rankOf(table.keys, key);
+	if (at < (table.keys.length as int32) && table.keys[at] == key) { return table.rows[at]; }
+	return -1;
+}
+
+function indexPrograms(): ProgramRows {
+	const sorted: Result<ProgramRows, ProgramTableFault> = programRowsOf(PROGRAM_KEYS);
+	if (sorted.ok) { return sorted.value; }
+	const twice: string = sorted.error.twice ? " twice" : "";
+	console.log(`void3d: programTableData.ms declares key ${sorted.error.key}${twice}`);
 	unreachable;
 }
 
-function indexPrograms(): Vec<int32> {
-	let index: Vec<int32> = [];
-	for (let bits = 0; bits < KEY_LIMIT; bits++) { index.push(-1); }
-	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
-		const bits: int32 = PROGRAM_KEYS[i];
-		if (bits < 0 || bits >= KEY_LIMIT) { return stopOnTable(`declares key ${bits}`); }
-		if (index[bits] >= 0) { return stopOnTable(`declares key ${bits} twice`); }
-		index[bits] = i;
-	}
-	return index;
-}
-
-const programIndex: Vec<int32> = indexPrograms();
+const programRows: ProgramRows = indexPrograms();
 
 export function declares(key: ProgramKey): boolean {
-	return programIndex[key.bits()] >= 0;
+	return rowOf(programRows, key.bits()) >= 0;
 }
 
 function stopOnUndeclared(this key: ProgramKey): int32 {
@@ -301,7 +355,7 @@ function stopOnUndeclared(this key: ProgramKey): int32 {
 // The door id of one of void3d's programs / layouts.
 export function doorProgram(key: ProgramKey): int32 {
 	if (!declares(key)) { return key.stopOnUndeclared(); }
-	return programBase + programIndex[key.bits()];
+	return programBase + rowOf(programRows, key.bits());
 }
 
 export function doorLayout(layout: VertexLayout): int32 {
@@ -356,7 +410,7 @@ export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 		...key.withPreset(Preset.Shadow), premultiplied: false, shadowed: false,
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
-		parallax: key.parallax && key.cutout,
+		parallax: key.parallax && key.cutout, colorTransform: false,
 	};
 	if (!declares(cast)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(cast);
@@ -660,7 +714,7 @@ export const FRAME_ENV_SIN: int32 = 11;
 // metalness, roughness and occlusion, all in 0..1, at PBR_VALUES = MATERIAL_UNIFORM_LENGTH for
 // every pbr key, then the UV transform laid out as MOVING_UV_*, which every pbr key reads as
 // Bevy's StandardMaterial reads its uv_transform, then a parallax key's step count at
-// PBR_PARALLAX_STEPS. It is part of the key's own block, so
+// PBR_PARALLAX_STEPS, then the specular response at PBR_SPECULAR. It is part of the key's own block, so
 // emissiveBase starts after it: an emitting key adds the emissive vec4 at emissiveBase
 // (pbrEmissiveMaterialParams).
 // Heaps' defaults (PbrMaterial props): 0, 1 and 1; a block is zero-filled,
@@ -677,7 +731,12 @@ export const PBR_UV_SCROLL: int32 = PBR_VALUES + 10;
 // 24, a whole number up to the 255 its editor offers (PbrMaterial.hx:570). Heaps compiles a
 // program per count; a block float keeps one per key.
 export const PBR_PARALLAX_STEPS: int32 = PBR_VALUES + 12;
-export const PBR_MATERIAL_UNIFORM_LENGTH: int32 = MATERIAL_UNIFORM_LENGTH + 16;
+// Bevy's StandardMaterial specular_tint (linear rgb) at PBR_SPECULAR and reflectance at
+// PBR_REFLECTANCE: a dielectric reflects F0 = 0.16 * (tint * reflectance)^2 head-on
+// (pbr_functions.wesl:278-285), so white and 0.5, which pbrBlock writes, are Heaps' 0.04.
+export const PBR_SPECULAR: int32 = PBR_VALUES + 16;
+export const PBR_REFLECTANCE: int32 = PBR_VALUES + 19;
+export const PBR_MATERIAL_UNIFORM_LENGTH: int32 = MATERIAL_UNIFORM_LENGTH + 20;
 
 // Where a moving key's own floats start in its material block.
 export function movingBase(key: ProgramKey): int32 {
@@ -687,6 +746,16 @@ export function movingBase(key: ProgramKey): int32 {
 }
 export function emissiveBase(key: ProgramKey): int32 {
 	return movingBase(key) + (key.moves() ? MOVING_LENGTH : 0);
+}
+
+// A colour-transform key's floats at colorTransformBase(key) plus these: Heaps' ColorMatrix
+// (ColorMatrix.hx:8-14) as Mat4.writeTo writes its rows, then ColorAdd's rgb (ColorAdd.hx:8-12).
+export const COLOR_TRANSFORM_MATRIX: int32 = 0;
+export const COLOR_TRANSFORM_ADD: int32 = 16;
+export const COLOR_TRANSFORM_LENGTH: int32 = 20;
+
+export function colorTransformBase(key: ProgramKey): int32 {
+	return emissiveBase(key) + (key.emissive ? EMISSIVE_LENGTH : 0);
 }
 
 // A billboard material's block (binding=2): its colour, then at BILLBOARD_LIGHT 0 to leave the

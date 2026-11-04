@@ -92,7 +92,12 @@ import {
 	SAO_NORMAL_VIEW_SLOT,
 	SAO_NOISE_VIEW_SLOT,
 	SAO_NOISE_SAMPLER_SLOT,
+	ProgramRows,
+	ProgramTableFault,
+	programRowsOf,
+	rowOf,
 } from "../void3d/gpu3d";
+import { GPU3D_PROGRAM_TABLE_LENGTH, PROGRAM_KEYS } from "../void3d/programTableData.ms";
 import { BLUR_UNIFORM_SLOT, BLUR_UNIFORM_LENGTH } from "../void3d/blur";
 import { COLOR_MATRIX_UNIFORM_SLOT, COLOR_MATRIX_UNIFORM_LENGTH } from "../void3d/colorMatrixPass";
 import { UNIFORM_SLOTS, contextGeneration } from "../gpu/door";
@@ -287,6 +292,25 @@ test "every key packs to bits of its own, and each declared one reads its progra
 		}
 	}
 	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1;
+}
+
+test "every declared key finds its own row in the sorted table, and an undeclared key none" {
+	const table: Result<ProgramRows, ProgramTableFault> = programRowsOf(PROGRAM_KEYS);
+	assert table.ok;
+	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
+		assert rowOf(table.value, PROGRAM_KEYS[i]) == i;
+	}
+	assert rowOf(table.value, 1 << 30) == -1;
+	assert !declares(ProgramKey.of(Program.Fxaa).withPreset(Preset.Shadow));
+}
+
+test "a table that declares a key twice, or one past the key's width, is refused by that key" {
+	const twice: Result<ProgramRows, ProgramTableFault> = programRowsOf([3, 1 << 25, 3]);
+	assert !twice.ok && twice.error.key == 3 && twice.error.twice;
+	const negative: Result<ProgramRows, ProgramTableFault> = programRowsOf([3, -8]);
+	assert !negative.ok && negative.error.key == -8 && !negative.error.twice;
+	const wide: Result<ProgramRows, ProgramTableFault> = programRowsOf([1 << 30, 0, 1 << 22]);
+	assert wide.ok && rowOf(wide.value, 1 << 22) == 2 && rowOf(wide.value, 1 << 30) == 0;
 }
 
 test "the FXAA program is a screen program of the core, with a view and a sampler and no block" {
