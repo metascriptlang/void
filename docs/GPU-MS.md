@@ -1400,3 +1400,52 @@ Then, same day, on the default path with no flag (msc 10a28a971 on d87):
   1377873 B on main, 1377993 B here, recorded 1353519 B), the gl430 runs (d87's AMD driver lacks `WGL_ARB_create_context_robustness`), and the
   `text/filteredDpi125` invariant (the AMD GPU draws the filtered copy one level off; D3D11 on d87
   captured the same bytes).
+
+### 2026-11-11, Windows: why `present.ms` is higher on D3D12, measured to the driver
+
+The `present.ms` row stops its timer before the swapchain's `Present`. D3D11 does almost nothing
+before that call and the rest inside it and on a driver thread; D3D12 has no driver thread and pays
+`ExecuteCommandLists`, the list reset and the clears on the calling thread, before `Present`. Two C
+programs with no Void code reproduce the whole gap, so it is the API on this driver, not the layer.
+
+Measured on d87 (Radeon RX Vega), msc `0e04806d3e52` on every side, quiet window
+(`desk.sh run --quiet 12`, 2026-11-10T17:05Z), six rounds with the side order rotating, 120 frames a
+run, medians, us a frame. A is sokol D3D11 (tree `361d2dc75786`), M is main's last D3D11
+(`aebeccb17cc1`), B is main D3D12 (`e7f91cf76349`). The original rows and timers are untouched; a
+probe adds `QueryPerformanceCounter` and `QueryThreadCycleTime` around the timed region and around
+the native `Present`, and `QueryProcessCycleTime` over the 120 frames.
+
+| scene | `present.ms` row A / M / B | through `Present`, wall A / M / B | through `Present`, calling-thread CPU A / M / B | process CPU a frame A / M / B |
+|---|---|---|---|---|
+| Ui | 38 / 44 / 160 | 407 / 508 / 227 | 155 / 153 / 228 | 596 / 586 / 579 |
+| Text | 46 / 59 / 180 | 363 / 377 / 253 | 165 / 176 / 254 | 287 / 297 / 287 |
+| Editor | 52 / 52 / 163 | 429 / 432 / 228 | 184 / 165 / 228 | 321 / 289 / 260 |
+| Sprites | 41 / 53 / 162 | 384 / 399 / 218 | 146 / 175 / 219 | 285 / 320 / 284 |
+| Scroll | 64 / 70 / 193 | 393 / 404 / 229 | 159 / 159 / 230 | 301 / 302 / 287 |
+
+So on the row B is 3.0 to 4.2 times A; through `Present` B returns 30 to 47% sooner; on the calling
+thread B spends 24 to 54% more CPU; over the process B spends the same or up to 19% less. The native
+`Present` alone: A 316 to 376 wall of which 106 to 131 is CPU on the calling thread (the rest is
+blocked), B 66 to 74. firstPaint is 26 to 71% higher on B (2.5 to 10 ms); this entry does not explain it.
+
+The floor (`floor12.c` and `floor11.c` in the rig's `floor/`, untracked, built with `zig cc -target x86_64-windows-gnu -O2 floor12.c -ld3d12
+-ldxgi -ldxguid -luser32`, `floor11.c` with `-ld3d11`): the same swapchain (FLIP_DISCARD, 2 buffers,
+latency waitable), one pass with colour and depth clears, one instanced draw, three runs each, medians:
+
+| | before `Present`, CPU | `Present` wall / CPU | through, wall / CPU | process CPU a frame |
+|---|---|---|---|---|
+| D3D11 | 15 | 312 / 131 | 327 / 144 | 243 (calling thread 155) |
+| D3D12 | 131 | 70 / 71 | 200 / 202 | 228 (calling thread 228) |
+
+D3D12's 131 us: `ExecuteCommandLists` 42, `OMSetRenderTargets` and two clears 32, allocator and list
+`Reset` 16, RTV and DSV creation 13, the first barrier 11, `Close` 6, state and draw 6, `Signal` 3.
+Void's B sits 18 to 46 us above that floor in the timed region, sokol's A 22 to 37 us above D3D11's,
+so the two layers cost about the same and the row's gap is the floors' (131 against 15).
+
+Tried on the floor and rejected, before-`Present` CPU against the base's 131 (runs differ by about
+10): RTV and DSV created once 143 (the views drop from 13 to 4, the total does not), `BeginRenderPass`
+in place of `OMSetRenderTargets` and clears 160, no depth attachment 134, a spinning wait in place of
+the latency wait 141 (so the cost is not a cold CPU). No per-call change moves the floor.
+
+Not measured: another GPU vendor's driver, Campfire and Particles, and D3D11 on a driver without a
+worker thread. Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`quiet-run1.log`).
