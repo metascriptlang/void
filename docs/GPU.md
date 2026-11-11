@@ -346,6 +346,87 @@ Where it differs from D3D11, and why:
   DXBC blobs, not `ID3D12Object`s, so labels reach only buffers, textures, pipelines and query
   heaps.
 
+## Threads and the frame
+
+Void's device is called from one thread, which records native commands as the calls come and submits
+and presents itself. Twelve projects were read for where they put that work (2026-11-11; Dawn
+`da6952f30`, wgpu `4fb3cca`, Bevy `2bddbdfd7`, bgfx `fddd700`, Filament `0c00399`, Godot `e7cfa29`,
+Flutter `b98afb5`, Zed `985bbf4`, O3DE `f3a23b1`, Diligent `2421a07`, The Forge `cd50468`, Heaps
+`25f9a88f`, sokol at the pin). They fall into four shapes:
+
+| shape | who | what crosses to the other thread |
+|---|---|---|
+| one thread records, submits and presents | sokol, Heaps, The Forge, Diligent's immediate context, Dawn native, wgpu, Zed gpui | nothing |
+| the whole renderer on its own thread, above the GPU layer | Flutter (raster thread), Bevy (render world) | the scene: Flutter's `LayerTree` through a `Pipeline` of depth 1 or 2 (`shell/common/animator.cc` `Animator` constructor), Bevy's render `SubApp` through two `bounded(1)` channels (`bevy_render/src/pipelined_rendering.rs`) |
+| the calling thread encodes a backend-neutral stream, a render thread replays it into native calls, submits and presents | bgfx (`src/bgfx.cpp` `Context::frame`, `Context::renderFrame`), Filament (`backend/include/private/backend/CommandStream.h` `DECL_DRIVER_API`), Godot's separate thread model (experimental, off by default) | the encoded frame; bgfx holds exactly one between two semaphores |
+| threads record native lists, the queue's own thread executes and presents | O3DE (`RHI/DX12/Code/Source/RHI/CommandQueue.cpp` `ExecuteWork`) | a closure holding the lists, the fence value and the swapchains to present |
+
+What they agree on, and where Void stands:
+- **Neither WebGPU implementation has a thread inside it.** Dawn replays its stream and calls
+  `ExecuteCommandLists` on the thread that called `submit` (`native/d3d12/QueueD3D12.cpp`
+  `SubmitImpl`, `SubmitPendingCommandsImpl`); wgpu does the same at `finish` and `submit`. Threads are
+  added above (Bevy) or around (Chromium's wire). Void's one-thread device is this shape, so the
+  direction of the layer stands; a thread is an addition per backend, not a redesign.
+- **A handle exists before its object** wherever creation is deferred (bgfx's handle index, Filament's
+  `createXS` then `createXR`). Void's handles are pool ids made in `device.ms`, so a deferred backend
+  would not change the surface.
+- **Destruction waits for a submission serial and a fence** in every project that defers it. Void's
+  `retire` and `collect` in `d3d12/frame.ms` are that. Diligent states the rule Void must keep once
+  submitting is on another thread: a release is stamped with the next submission number, and the
+  fence is signalled atomically with the execute (`GraphicsEngineD3D12/src/CommandQueueD3D12Impl.cpp`
+  `Submit`).
+- **Resize, readback, wait-idle and shutdown drain first.** Each one flushes what is pending, waits a
+  fence, drops the back-buffer references and only then calls `ResizeBuffers` (Dawn
+  `d3d/SwapChainD3D.cpp`, wgpu `wgpu-core/src/instance.rs`, O3DE `SwapChain_Windows.cpp`
+  `ResizeInternal` after `WaitForIdle`, Diligent `SwapChainD3D12Impl.cpp`).
+- **One code path serves threaded and unthreaded runs**: bgfx runs `renderFrame` inline from `swap`
+  when `m_singleThreaded`, Filament's `flush` calls `execute` when `UTILS_HAS_THREADING` is 0, Godot's
+  `draw` runs `_draw` inline.
+- **A frame does not compile.** Flutter and gpui ship compiled shaders and make their fixed pipelines
+  at start, Flutter on workers; Dawn's `CreateRenderPipelineAsync`, Godot and Filament compile on a
+  worker pool. Void
+  makes a PSO at `createRenderPipeline` on the calling thread, inside the first frame that asks.
+
+### The D3D12 submit thread
+
+Measured need and gain: `docs/GPU-MS.md`, the two 2026-11-11 entries. The design is O3DE's queue
+thread with bgfx's and Bevy's depth of one frame; it is not built yet.
+
+- The calling thread records and closes the list as today. A work item then crosses to the submit
+  thread, which runs `ExecuteCommandLists`, `Signal` and each surface's `Present` in that order, as
+  one O3DE item does. Work items are served first in, first out.
+- At most one frame waits. The calling thread waits for the submit thread to be idle when the next
+  frame acquires its back buffer; with vsync pacing it already is (2 us on the floor). O3DE waits at
+  the end of the frame instead (`CommandQueueContext::End` calls `FlushCommands`), which takes the
+  CPU off the frame thread but not the wall time; bgfx and Bevy let the caller build the next frame
+  meanwhile.
+- The list travels with its item and the next frame records into another, one list per ring slot.
+  The fence wait for a slot and its allocator and list `Reset` stay on the calling thread, before
+  recording (The Forge `01_Transformations.cpp` `Draw`, Diligent `CommandListManager.cpp`, O3DE
+  `ObjectPool.h`). The floor's variant reset on the submit thread; that is 16 us to measure after the
+  reference shape works, not the starting point.
+- `GetCurrentBackBufferIndex` is read only while the submit thread is idle. No project reads it with
+  a `Present` queued: The Forge and Diligent read it on the presenting thread, O3DE counts it itself.
+- `fitSurface`, `closeSurface`, `mapAsync`, `waitIdle` and `shutdown` drain the submit thread before
+  they do what they do today.
+- A failed `Present` or `Signal` is kept by the submit thread and read at the next drain, where the
+  backend marks the device removed; the host's next present then gets the code, the path
+  `presentSurface` already has. O3DE's handler is once-only under a mutex because several threads
+  report (`Device_Windows.cpp` `OnDeviceRemoved`).
+- A run without the thread executes the same item inline, for the checks and for the A/B.
+
+No project hands closed native lists to a thread that only submits while the caller runs a frame
+ahead; O3DE does the first half, bgfx and Bevy the second, each on its own kind of hand-off. The
+larger shape, a stream and a render thread as in bgfx and Filament, would also move the 60 us of
+native recording off the calling thread and is the only one that reaches GL, whose context belongs to
+one thread; it replaces the immediate backends, so it waits until a second backend shows the same
+loss.
+
+Not solid yet, found by this read: PSOs built inside the first frame that asks (whether that is
+firstPaint's 2.5 to 10 ms behind sokol is not measured); device removal recovered only when a submit reports it, and not for host views; the
+one-thread contract of the device is nowhere asserted (Filament asserts its single writer in
+`CommandStream.h`); every backend but D3D12 judged against sokol on `present.ms` alone.
+
 ## Coverage against sokol's pin
 
 The layer covers every backend and platform that sokol `2e75443d` covers, Vulkan included and
