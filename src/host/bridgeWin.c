@@ -13,6 +13,7 @@
 #include "viewsExports.h"
 #include "windowSurface.h"
 #include "../gpu/door.h"
+#include "../platform/clock.h"
 #include "../platform/swapchain.h"
 
 #include "appWindow.h"
@@ -155,6 +156,9 @@ static void _init(void) {
 	voidCallClosure(s_init);
 }
 static bool s_committed;
+static double s_frameWorkMs = -1.0;
+
+double voidFrameWorkMs(void) { return s_frameWorkMs; }
 
 static void _frame(void) {
 	voidRestoreContextIfLost(restoreDoor);
@@ -164,9 +168,12 @@ static void _frame(void) {
 	if (!s_sizeMove && !voidWindowAwaitFrame()) return;
 #endif
 	s_committed = false;
+	const int64_t started = voidPlatformClockNow();
 	voidCallClosure(s_frame);
-	if (s_committed) voidWindowPresent(s_sizeMove);
-	else if (!s_sizeMove) DwmFlush();
+	if (s_committed) {
+		voidWindowPresent(s_sizeMove);
+		s_frameWorkMs = (double)(voidPlatformClockNow() - started) / 1e6;
+	} else if (!s_sizeMove) DwmFlush();
 }
 
 static void _cleanup(void) {

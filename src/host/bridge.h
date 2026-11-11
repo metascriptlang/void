@@ -86,6 +86,10 @@ float voidKeyboardHeight(void);
 void voidRequestQuit(void);
 void voidCancelQuit(void);
 double voidFrameDuration(void);
+// The calling thread's wall time over the last presented frame, callback start to the swapchain's present
+// returning; negative before one. D3D11 and GL drivers do a frame's work inside present, so time taken
+// before it does not compare backends (docs/GPU-MS.md 2026-11-11). Windows only (bridgeWin.c).
+double voidFrameWorkMs(void);
 
 // The clipboard is UTF-8 text. voidClipboard is what the last ClipboardPasted event carried in
 // the browser; native it is the clipboard now. The browser can write only from an event handler.
