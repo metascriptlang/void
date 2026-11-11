@@ -1,3 +1,4 @@
+import { benchFrameWorkMs, benchProcessCpuMs, benchThreadCpuMs } from "./benchClock.h";
 import { Texture } from "../gpu/texture";
 import { DEFAULT_FONT, addFallbackFont } from "../void2d/font";
 // void2d frame budget (docs/TESTING.md "T4"): a UI scene of 10 000 cards, each a Rect with
@@ -227,6 +228,9 @@ let nodeCount: int32 = 0;
 let retainedNodeCount: int32 = 0;
 let frameIndex: int32 = 0;
 let presentMs: float64 = 0.0;
+let frameWorkMs: float64 = 0.0;
+let threadCpuStarted: float64 = 0.0;
+let processCpuStarted: float64 = 0.0;
 let firstPaintMs: float64 = 0.0;
 let firstPaintRasterizations: int32 = 0;
 let firstPaintUploadBytes: int32 = 0;
@@ -393,6 +397,15 @@ export function benchInit(kind: BenchKind): void {
 // all draw: `buffersAlive` is constant in the node count, because the whole frame shares one
 // growing vertex buffer instead of one per node, and `vertices` is what proves every label
 // emitted its geometry rather than being silently dropped by a full resource pool.
+function reportFrameCost(): void {
+	const frames = MEASURED_FRAMES as float64;
+	if (benchFrameWorkMs() >= 0.0) { console.log(`${benchName}.frameWork.ms ${frameWorkMs / frames}`); }
+	const threadCpu = benchThreadCpuMs();
+	if (threadCpu >= 0.0) { console.log(`${benchName}.frameThreadCpu.ms ${(threadCpu - threadCpuStarted) / frames}`); }
+	const processCpu = benchProcessCpuMs();
+	if (processCpu >= 0.0) { console.log(`${benchName}.frameProcessCpu.ms ${(processCpu - processCpuStarted) / frames}`); }
+}
+
 function report(): void {
 	console.log(`${benchName}.nodes ${nodeCount}`);
 	console.log(`${benchName}.retainedNodes ${retainedNodeCount}`);
@@ -433,6 +446,7 @@ function report(): void {
 	console.log(`${benchName}.sweepRasterizations ${swept}`);
 	console.log(`${benchName}.firstPaint.ms ${firstPaintMs}`);
 	console.log(`${benchName}.present.ms ${presentMs / (MEASURED_FRAMES as float64)}`);
+	reportFrameCost();
 	reportProfile();
 	if (codeBlock !== null) {
 		console.log(`${benchName}.measureGlyphLookups ${measureGlyphLookups()}`);
@@ -525,6 +539,15 @@ function edit(editor: NodeRef, flip: boolean): void {
 export function benchFrame(): void {
 	if (benchScene === null) { return; }
 	frameIndex = frameIndex + 1;
+	if (frameIndex > warmupFrames + 1) { frameWorkMs = frameWorkMs + benchFrameWorkMs(); }
+	if (frameIndex == warmupFrames + MEASURED_FRAMES + 1) {
+		report();
+		process.exit(0);
+	}
+	if (frameIndex == warmupFrames + 1) {
+		threadCpuStarted = benchThreadCpuMs();
+		processCpuStarted = benchProcessCpuMs();
+	}
 	if (frameIndex == 1) {
 		const firstStarted: float64 = performance.now();
 		benchScene.present();
@@ -554,8 +577,4 @@ export function benchFrame(): void {
 	const started: float64 = performance.now();
 	benchScene.present();
 	presentMs = presentMs + (performance.now() - started);
-	if (frameIndex == warmupFrames + MEASURED_FRAMES) {
-		report();
-		process.exit(0);
-	}
 }
