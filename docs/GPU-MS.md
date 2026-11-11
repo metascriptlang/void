@@ -1449,3 +1449,34 @@ the latency wait 141 (so the cost is not a cold CPU). No per-call change moves t
 
 Not measured: another GPU vendor's driver, Campfire and Particles, and D3D11 on a driver without a
 worker thread. Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`quiet-run1.log`).
+
+### 2026-11-11, Windows: the rows that compare backends, and a submit thread on the floor
+
+`present.ms` stays as a same-backend regression row. Three rows now say what a frame costs whatever the
+driver defers (`reportFrameCost` in `src/examples/bench2d.ms`, clocks in `src/examples/benchClock.c`):
+`frameThreadCpu.ms` and `frameProcessCpu.ms` are CPU over the 120 measured frame periods, the calling
+thread's and every thread's, and `frameWork.ms` is the calling thread's wall time from the frame
+callback's start until the swapchain's present returned (`voidFrameWorkMs`, measured by `bridgeWin.c`
+only; a host that does not measure it prints no row). They include the scene's own tick, so a side is
+compared with a side on the same scene. First run on d87, D3D12, not quiet, three runs, medians: Ui
+frameWork 0.711, frameThreadCpu 0.717, frameProcessCpu 0.717; Text 0.308, 0.309, 0.309 (thread and
+process agree because D3D12 has no driver thread). The sokol side of an A/B is an old tree and gets
+the same three rows from the rig's patch, not from this bench.
+
+What D3D12 still loses to sokol D3D11 is calling-thread CPU, and the floor says how to take it back:
+`floor12 --submitThread` records and closes the list on the calling thread and hands it to a thread
+that runs `ExecuteCommandLists`, `Signal`, `Present` and the allocator and list `Reset`. Quiet d87
+(`desk.sh run --quiet 5`, 2026-11-11T09:22Z), four runs, medians, us a frame:
+
+| floor | calling-thread CPU through present | wall through present | process CPU a frame |
+|---|---|---|---|
+| D3D11 | 151 | 334 | 341 |
+| D3D12, one thread (Void today) | 200 | 198 | 274 |
+| D3D12, submit thread | 77 | 75 | 292 |
+| D3D12, submit thread, RTV and DSV created once | 70 | 68 | 285 |
+
+The handoff costs the calling thread 3.5 us and the wait for the submit thread at the next frame's
+start 2.2. The submit thread adds 18 us of process CPU over one thread and stays 14% under D3D11.
+With the submit calls off the calling thread, creating the views once shows (11 to 2 us), which it did
+not on one thread. Not built in Void; no reference read yet (candidates: O3DE's DX12 `CommandQueue`
+thread, bgfx's and Filament's render thread). sokol_gfx cannot do this: its calls belong to one thread.
