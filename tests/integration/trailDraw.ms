@@ -1,4 +1,3 @@
-// PENDING3D: readback-held-trail-draw
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Mat4, Vec3, Vec4, vec3, identity } from "../../src/math/math3d";
 import { FilterMode, Wrap } from "../../src/gpu/state";

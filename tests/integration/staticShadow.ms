@@ -1,4 +1,3 @@
-// PENDING3D: readback-held-static-shadow
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
 import { Material, MaterialKind, ShadowCasting, UniformBlock } from "../../src/void3d/material";

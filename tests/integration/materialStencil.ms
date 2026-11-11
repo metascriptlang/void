@@ -1,4 +1,3 @@
-// PENDING3D: readback-held-material-stencil
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, Stencil, StencilOp, Compare } from "../../src/gpu/state";

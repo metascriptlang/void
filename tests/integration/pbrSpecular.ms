@@ -1,4 +1,3 @@
-// PENDING3D: readback-held-pbr-specular
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
 	Mat4, Vec3, Vec4, vec3, vec4, quatBetween, identity, linearToSrgb,
