@@ -7199,7 +7199,9 @@ back to the material, so a node never makes a non-casting material cast.
   same result; the cost is a pipeline group and a batch boundary (`sameBatch`) between
   receivers and non-receivers of one material. `shadowFlagsCheck.ms` pins that every declared
   shadowed key has its unshadowed twin, which a frame with no shadow map needs already.
-- Checked on the CPU only (`src/test/shadowFlagsCheck.ms`); a GPU readback golden is pending.
+- Checked on the CPU (`src/test/shadowFlagsCheck.ms`) and read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by
+  `tests/integration/shadowFlags.ms` (gate3d stage `shadow-flags`), whose control fails on both
+  named messages. D3D11, GL and the web builds have not run it.
 
 ### Animation instances share a clip; retargeted joints (2026-11-04)
 
@@ -7258,8 +7260,9 @@ stencil do not move; Heaps' `Depth24Stencil8` default is a driver detail.
   refuses for a stencil, and void3d draws only its own screen materials there. WebGL2 creates
   its default framebuffer with neither depth nor stencil (`bridgeWeb.c:465-466`), WebGPU's
   swapchain depth is `Depth32Float` (`src/platform/web/window.c:134`).
-- Checked on the CPU only (`src/test/materialStencilCheck.ms`); a GPU readback of a stencil mask
-  is pending.
+- Checked on the CPU (`src/test/materialStencilCheck.ms`) and read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by
+  `tests/integration/materialStencil.ms` (gate3d stage `material-stencil`), whose unstencilled
+  control fails. D3D11, GL and the web builds have not run it.
 
 ### PBR specular and the material colour transform (2026-11-04)
 
@@ -7292,7 +7295,9 @@ edge and the cutout.
   name (`withColorTransform`), and a caster drops the bit (`castIn`).
 - Checked on the CPU (`src/test/colorTransformCheck.ms`: identity and no add leave every program
   to the bit, a saturation matrix and an add match `materialColorMatrixRaw`; specular pins in
-  `pbrLitCheck.ms`). A GPU readback of either is pending, and the web build has not run.
+  `pbrLitCheck.ms`). Both read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by `tests/integration/pbrSpecular.ms`
+  (gate3d stage `pbr-specular`), whose control fails on each; D3D11, GL and the web builds have
+  not run it.
 
 ### Mesh outline: Heaps' Outline as a second pass (2026-11-04)
 
@@ -7329,7 +7334,8 @@ const rim = addOutlineNode(scene, meshNode, material.value);
   target (`drawnIn` refuses both, `ProgramNotDrawn`). Each needs its rows in `programKeys.txt`.
 - Checked on the CPU (`src/test/meshOutlineCheck.ms`, 9 tests: the instanced and skinned vertex,
   size and distance 0 against `litVs`, the tone-mapped colour, keys and layouts, the block, the
-  material, the child node). GPU readback is pending.
+  material, the child node). Read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by `tests/integration/meshOutline.ms`
+  (gate3d stage `mesh-outline`), whose no-outline control fails; other backends have not run it.
 
 ### Per-material cube reflection: blocked on a view slot (2026-11-04)
 
@@ -7374,7 +7380,9 @@ sun.invalidateStatic();
 - Checked on the CPU (`src/test/staticShadowCheck.ms`, 5 tests: the material flag, each caster
   set with a non-casting control, the modes' frame casters, the redraw state, the cached box
   against the view-fitted one). The depth-writing copy is the first program here with a
-  `fragDepth` output; GPU readback of both modes is pending.
+  `fragDepth` output. Both modes read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by `tests/integration/staticShadow.ms`
+  (gate3d stage `static-shadow`), whose Dynamic control fails on each; other backends have not
+  run it.
 
 ### Trail: CPU history and ribbon checkpoint
 
@@ -7446,8 +7454,9 @@ const _elements = try writeTrailNode(scene, drawn, trail, time);
   index pattern against `buildTrailMesh`, the mesh head and bounds equal to the ribbon after two
   writes and stale after ageing, the draw range, a two-point trail leaving the mesh untouched
   (negative control), the hold taken and released, a non-trail mesh refused, and the material
-  through `addMaterial`. A mutation that skips the vertex write turns the check red. GPU readback
-  and the growth path on a device are pending.
+  through `addMaterial`. A mutation that skips the vertex write turns the check red. Two writes, the
+  second through a grown mesh, read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by `tests/integration/trailDraw.ms`
+  (gate3d stage `trail-draw`), whose unwritten control fails; other backends have not run it.
 
 ### Interactive: pointer events over picking (2026-11-04)
 
