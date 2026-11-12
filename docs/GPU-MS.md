@@ -1738,8 +1738,8 @@ window was not clean: load read 52% as it opened and 8% after, and R's firstPain
   `prepareSlow.py`, eight runs a scene, not quiet) puts it in one call, `dx12SubmitDrain` at
   `getCurrentTexture`, 43 to 93 ms once near the 52nd to 58th present, and on both trees: one of
   sixteen runs of R (Editor, `present.ms` 0.95) and one of sixteen of H (Scroll, 0.59). So it is the
-  submit thread's wait for the previous present, not the heaps. Not traced further: what holds
-  that present, and whether sokol's build stalls there too.
+  submit thread's wait for the previous present, not the heaps. What holds it, and whether sokol's
+  build stalls there too: the 2026-11-13 entry (not the present; another session's job on the host).
 
 Checked on tree `74c5665039f0` (d87; H was built from `9dbc666523d8`, the same code with the GPU.md
 entry): `webgpuD3d12Check` 601/601 on WARP with the debug layer, with the submit thread and inline;
@@ -1762,3 +1762,63 @@ Not done:
 
 Rig: `quiet-run7-pooled-buffer-heaps.log`, `smoke7.log`, `slow1.log`, `benchChurn.ms`,
 `runChurn.sh`, `prepareSlow.py`, `runSlow.sh`, sides `EH`, `SH`, `SR`.
+
+### 2026-11-13, Windows: the 43 to 93 ms wait at `getCurrentTexture` is the host under another session's job
+
+The wait the entry above left open is not a blocked `Present` and not the frame design. It appears
+only while another session's job runs on d87, sokol's build stalls in the same moments, and on the
+empty host neither does.
+
+Read first, for where a project waits for its present: Dawn `da6952f30` and sokol at the pin call
+`Present` on the calling thread with two flip-discard buffers (`native/d3d/SwapChainD3D.cpp`
+`PresentModeToBufferCount`, `sokol_app.h` `_sapp_d3d11_present`); O3DE `f3a23b1` presents on its queue
+thread and waits for it at the end of the frame (`CommandQueueContext::End`); bgfx `0d1856c` is the
+one that uses the latency waitable, waiting on it right after `Present` (`renderer_d3d12.cpp`). In
+all four a slow present or a late thread lengthens the frame outside what `present.ms` times; in Void
+the next frame's `getCurrentTexture` waits for the submit thread, inside it.
+
+Probe (rig `prepareStall.py`, sides `SA` = sokol D3D11 `0cc6351b`, `SQ` = void `3075c9c0`, whose
+`d3d12.c` and `bridgeWin.c` equal `fc3f60ec`, `SQP` = `SQ` with the submit thread at
+`THREAD_PRIORITY_ABOVE_NORMAL`; msc `1b493b622aca`): the bench prints every gap of 30 ms or more
+between two frame callbacks, on both builds; the D3D12 build also keeps its last 128 events (wait on
+the latency waitable, frame callback, `dx12SubmitDrain`, `dx12FenceWait`, `ExecuteCommandLists`,
+`Present`, and for the last two the time from the call that queued the item to its start) and prints
+them around any event of 25 ms or more. Editor and Scroll, d87, 2026-11-12T16:15Z to 17:07Z. Runs
+with a gap of 40 ms or more after the third frame, over runs:
+
+| what ran beside the bench | sokol | D3D12, submit thread | D3D12, inline | D3D12, thread above normal |
+|---|---|---|---|---|
+| nothing (27 rounds of a quiet window) | 0 / 54 | 0 / 54 | | |
+| 12 spinning processes, load 100% | 0 / 24 | 0 / 24 | 0 / 24 | |
+| the rig's own build in a loop (side EH, three scenes; 8 rounds) | 0 / 16 | 0 / 16 | 0 / 16 | 0 / 16 |
+| another session's 8-core job on d87 (the ledger rows below) | 5 / 38 | 5 / 38 | 1 / 20 | 0 / 16 |
+
+- The last row is the rounds that overlap another session's 8-core job in
+  `~/metascript/.gate-host/ledger.tsv`: both smoke rounds (compiler-worker-B, from 16:13:41), the
+  first nine rounds of the quiet window (compiler-worker-B, 16:21:59 to 16:27:12; the window opened
+  at 16:25:14 beside it) and rounds 9 to 16 beside the looping build (managed-toolchain, from
+  17:02:36). Every stalled run is in those rounds and most of those rounds do not stall: beside the
+  last job the stalls came in its final minute only. Which part of such a job does it (the tree
+  copied over scp, a toolchain install, a test phase) was not traced, and the rig's own looping
+  build did not reproduce it.
+- sokol's largest gaps there are 4.4 and 9.5 s, D3D12's 0.9 and 1.9 s. The counts do not separate the
+  two builds, so nothing here says the submit thread makes Void stall more.
+- `Present` itself took 4.7 ms at most in a stalled run (0.1 ms otherwise). The time is in the
+  submit thread starting its item 10 to 66 ms after it was queued, in the wait on the latency waitable
+  (up to 340 ms) and in whole frames that do not run. The probe reads `GetFrameStatistics` after each
+  `Present` before the thread goes idle, so part of a long drain may be that call.
+- The two windows where the stall was first seen had the same cause: pixel-art-over-2's 8-core D3D12
+  gate ran on d87 from 08:18:44Z to 09:06:31Z, across the 08:29Z quiet window of the entry above and
+  the 08:43Z probe. The firstPaint and frame rows of that entry were taken beside it.
+- A stalled run reads differently on the two builds: sokol's `present.ms` stays at its usual value
+  (0.05 to 0.13) because its present is outside the timer, D3D12's rises (0.44 to 50). A `present.ms`
+  outlier on D3D12 is therefore checked against the frame gaps before it is read as a cost.
+- Above-normal priority for the submit thread (Flutter `b98afb5`,
+  `shell/platform/windows/flutter_windows_engine.h` `WindowsPlatformThreadPrioritySetter`, for its
+  raster thread) had no stalled run in 16, against 5 in 38 without it; the stalls cluster in time,
+  so that does not show an effect. Not adopted.
+
+Nothing in Void changed. Rig: `prepareStall.py`, `runStall.sh`, `stall2.sh`, `stall4.sh`,
+`tabStall.py`, `stall-smoke1.log`, `stall-quiet1.log`, `stall-load1.log`, `stall-build1.log`. The quiet
+window that opened beside a running job is reported in
+`~/metascript/.inbox/landing/2026-11-13-quiet-window-on-d87-opens-beside-a-running-job.md`.
