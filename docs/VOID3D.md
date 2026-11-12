@@ -6704,6 +6704,21 @@ calls (a vertex-storage capability, a uint32 instance attribute):
 `~/metascript/.inbox/void/2026-11-04-door-vertex-storage-and-uint-instance.md`. WebGL2 and GLES 3.0
 keep the 64 B row path, which is also the pins' oracle.
 
+**Fifth run, against Bevy on D3D12 (2026-11-12).** d87, one desk quiet window, three rounds of
+the third run's driver (`C:\Users\Phong\desk\cubesab.ps1`, `BENCH_CUBES_SECONDS=20`, Bevy 35 s a
+round). void3d tree `c046ab0a` (main `b5a0a693` merged: D3D12 default with its submit thread, the
+Win32 client-size fix), msc `e21c6e7c3666`, `--release`; Bevy `84e2d2c`, the same `many_cubes.exe`
+(SHA-256 `f0d51bf7…c7f2`). Medians of the per-second averages (`scripts/frameTime.sh`): void3d
+33.2, 27.6 and 27.4 ms; Bevy 25.5, 25.7 and 26.8 ms; Bevy without indirect drawing 27.7, 25.8 and
+24.0 ms. void3d went from 2.2 times Bevy's frame to about 1.07 times. Its framebuffer is now
+1920x1080 as requested (`cubes.framebuffer`, the client was 1724x1080 before the size fix); Bevy's
+window asks for 1920x1080 at scale factor 1 (`many_cubes.rs:136`), not measured. void3d's
+per-second average still climbs with the camera's turn, 20 to 32 ms in the clean round 2, and
+rounds 1 and 3 carry a 3-4 s stretch at 61-95 ms that round 2 does not; whether that stretch is
+the box or void3d is not known (`cubesab.ps1` prints no phase lines). An earlier non-quiet 8 s
+run with `BENCH_CUBES_PHASES=1` put prepareFrame at 19.0 ms of the frame, collectVisible 13.0,
+stageRows 3.1, appendRows 0.6: the frame is still the CPU cull on one thread.
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
