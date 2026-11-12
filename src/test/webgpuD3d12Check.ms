@@ -29,6 +29,7 @@ import {
 import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
 import {
 	adapterDescription,
+	bufferHeapCount,
 	closeSurface,
 	descriptorStats,
 	executedAllocator,
@@ -211,6 +212,66 @@ test "a buffer destroyed mid-frame is released only once its frame's serial comp
 	assert retiredCount() == 1;
 	submitEmpty(device);
 	assert idleSerial() == 1 && retiredCount() == 0;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+const PLACED_BYTES: int64 = 64 * 1024;
+const PLACED_PER_HEAP: int32 = 64;
+
+function fillOneHeap(device: GPUDevice): Vec<GPUBuffer> {
+	let filling: Vec<GPUBuffer> = [];
+	for (let i: int32 = 0; i < PLACED_PER_HEAP; i++) { filling.push(copyBuffer(device, PLACED_BYTES)); }
+	return filling;
+}
+
+function completeAndReclaim(device: GPUDevice): void {
+	submitEmpty(device);
+	idleSerial();
+	submitEmpty(device);
+}
+
+test "buffers up to a heap's 4 MB share one heap and a larger one gets a resource of its own" {
+	const device = openDevice();
+	assert bufferHeapCount() == 0;
+	for (let i: int32 = 0; i < 8; i++) { copyBuffer(device, PLACED_BYTES); }
+	copyBuffer(device, 2 * 1024 * 1024);
+	assert bufferHeapCount() == 1;
+	copyBuffer(device, 5 * 1024 * 1024);
+	assert bufferHeapCount() == 1;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "a destroyed buffer's range is handed out again only after its frame's serial completes, and the emptied heap is kept" {
+	const device = openDevice();
+	const filling = fillOneHeap(device);
+	assert bufferHeapCount() == 1;
+	for (const buffer of filling) { buffer.destroy(); }
+	copyBuffer(device, PLACED_BYTES);
+	assert bufferHeapCount() == 2;
+	completeAndReclaim(device);
+	for (let i: int32 = 0; i < 2 * PLACED_PER_HEAP - 1; i++) { copyBuffer(device, PLACED_BYTES); }
+	assert bufferHeapCount() == 2;
+	copyBuffer(device, PLACED_BYTES);
+	assert bufferHeapCount() == 3;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "a buffer placed where a destroyed one lived reads zero, not the destroyed one's bytes" {
+	const device = openDevice();
+	const filling = fillOneHeap(device);
+	const marks: Vec<uint8> = [171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171];
+	for (const buffer of filling) { device.queue.writeBuffer(buffer, 0, marks); }
+	for (const buffer of filling) { buffer.destroy(); }
+	completeAndReclaim(device);
+	const reused = copyBuffer(device, PLACED_BYTES);
+	assert bufferHeapCount() == 1;
+	const destination = readbackBuffer(device, 16);
+	copyAndSubmit(device, reused, 0, destination, 0, 16);
+	const read = readBack(destination);
+	for (let i = 0; i < 16; i++) { assert read[i] == 0; }
 	assert debugLayerMessages() == 0;
 	device.destroy();
 }
