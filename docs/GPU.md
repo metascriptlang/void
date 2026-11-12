@@ -253,8 +253,8 @@ hashlink `libs/directx/dx12.cpp` at `d7c31e6`. Dawn `native/d3d12` at `1716e88` 
 WebGPU facade asks for and Heaps' API never needed. The file split follows `vulkan/`: `frame`,
 `tracker`, `descriptor`, `resources`, `pipeline`, `pass`, `conv`, `surface` and `window` .ms
 files over a thin `d3d12.c`, where every call returns an `int32` status and native objects come
-back as `uint64` out-params. There is no `memory.ms`, because Heaps uses committed resources
-everywhere (`DX12Driver.hx:2245-2259`, `:2554`).
+back as `uint64` out-params. Heaps uses committed resources everywhere (`DX12Driver.hx:2245-2259`,
+`:2554`); `memory.ms` is the part taken from Dawn instead (below, "Buffers up to 4 MB").
 
 What it takes from Heaps:
 - **Frames.** Two frames in flight, each with its own command allocator. One fence carries a
@@ -294,6 +294,22 @@ Where it differs from Heaps, and why:
   `SamplerHeapCache` (groups with the same samplers share one sampler table; here each group
   copies its own, so many groups in a frame grow the sampler heap sooner), and its residency
   manager.
+- **Buffers up to 4 MB are placed in shared 4 MB heaps** (`allocateBuffer`, `releaseAfterUse`,
+  `reclaimMemory` in `d3d12/memory.ms`), the policy of Dawn `da6952f30`
+  `ResourceAllocatorManagerD3D12.cpp` (`AllocateMemory`, `CreatePlacedResource`, `DeallocateMemory`,
+  `Tick`, `kMinHeapSize`) with `PooledResourceMemoryAllocator.cpp`: a larger buffer is committed, a
+  destroyed buffer's range is free once the serial of the frame that could still read it completes,
+  and an emptied heap is kept for the next buffer until the device closes. Three differences:
+  - The ranges inside a heap come from the offset allocator the Vulkan backend already has
+    (`OffsetAllocator` in `vulkan/memory.ms`), not a port of Dawn's `BuddyAllocator.cpp`, so a size
+    is rounded to D3D12's 64 KB placement alignment and not to a power of two.
+  - Dawn tracks which bytes of a resource were written and clears the rest at first use. Void has
+    no such tracking and relied on a committed resource arriving zeroed, so a buffer placed on a
+    range that an earlier buffer used is written with zeros when it is created (`zeroBuffer` in
+    `d3d12/resources.ms`); a range never handed out is still the zeroed heap D3D12 made.
+  - Textures stay committed: a reused range would need the same zeroing for every mip and layer,
+    and a placed render target must be cleared or discarded before its first use. MAP_READ and
+    MAP_WRITE buffers stay committed too. Dawn's residency manager is not ported.
 - **Group 0 is root CBVs.** Uniform blocks bind as up to 8 root constant buffer views,
   addressed by buffer address plus dynamic offset (Dawn, `PipelineLayoutD3D12.cpp:61-64`,
   `CommandBufferD3D12.cpp:631-641`). Heaps copies its uniforms into root constants on every
