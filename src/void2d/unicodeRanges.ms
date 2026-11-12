@@ -10,7 +10,7 @@ export function unpackRanges(packed: string, shift: uint32): uint32[] {
 	let start: uint32 = 0;
 	let word: uint32 = 0;
 	let position: uint32 = 0;
-	for (let i = 0; i < bytes.byteLength(); i++) {
+	for (let i = 0; i < bytes.length; i++) {
 		const byte = bytes.byteAt(i) as uint32;
 		word |= (byte & 0x7F) << position;
 		if ((byte & 0x80) != 0) {
