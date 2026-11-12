@@ -18,6 +18,7 @@
 #define ALLOCATOR(a) ((ID3D12CommandAllocator *)(uintptr_t)(a))
 #define LIST(l) ((ID3D12GraphicsCommandList *)(uintptr_t)(l))
 #define RESOURCE(r) ((ID3D12Resource *)(uintptr_t)(r))
+#define HEAP(h) ((ID3D12Heap *)(uintptr_t)(h))
 #define HANDLE_OF(e) ((HANDLE)(uintptr_t)(e))
 #define NATIVE(p) ((uint64_t)(uintptr_t)(p))
 
@@ -242,10 +243,21 @@ int32_t dx12ListClose(uint64_t list) {
 	return FAILED(hr) ? failCall("ID3D12GraphicsCommandList::Close", hr) : DX12_OK;
 }
 
-int32_t dx12BufferCreate(uint64_t device, uint64_t size, int32_t heap, uint32_t state, int32_t unordered, uint64_t *resource) {
+int32_t dx12BufferHeapCreate(uint64_t device, uint64_t size, int32_t heapType, uint64_t *heap) {
+	*heap = 0;
+	D3D12_HEAP_DESC desc = {0};
+	desc.SizeInBytes = size;
+	desc.Properties.Type = (D3D12_HEAP_TYPE)heapType;
+	desc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+	ID3D12Heap *created = NULL;
+	HRESULT hr = ID3D12Device_CreateHeap(DEVICE(device), &desc, &IID_ID3D12Heap, (void **)&created);
+	if (FAILED(hr)) return failCall("ID3D12Device::CreateHeap", hr);
+	*heap = NATIVE(created);
+	return DX12_OK;
+}
+
+int32_t dx12BufferCreate(uint64_t device, uint64_t heap, uint64_t heapOffset, uint64_t size, int32_t heapType, uint32_t state, int32_t unordered, uint64_t *resource) {
 	*resource = 0;
-	D3D12_HEAP_PROPERTIES properties = {0};
-	properties.Type = (D3D12_HEAP_TYPE)heap;
 	D3D12_RESOURCE_DESC desc = {0};
 	desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
 	desc.Width = size;
@@ -256,9 +268,17 @@ int32_t dx12BufferCreate(uint64_t device, uint64_t size, int32_t heap, uint32_t 
 	desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 	desc.Flags = unordered ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
 	ID3D12Resource *created = NULL;
-	HRESULT hr = ID3D12Device_CreateCommittedResource(DEVICE(device), &properties, D3D12_HEAP_FLAG_NONE, &desc, (D3D12_RESOURCE_STATES)state, NULL,
-		&IID_ID3D12Resource, (void **)&created);
-	if (FAILED(hr)) return failCall("ID3D12Device::CreateCommittedResource for a buffer", hr);
+	if (heap != 0) {
+		HRESULT hr = ID3D12Device_CreatePlacedResource(DEVICE(device), HEAP(heap), heapOffset, &desc, (D3D12_RESOURCE_STATES)state, NULL,
+			&IID_ID3D12Resource, (void **)&created);
+		if (FAILED(hr)) return failCall("ID3D12Device::CreatePlacedResource for a buffer", hr);
+	} else {
+		D3D12_HEAP_PROPERTIES properties = {0};
+		properties.Type = (D3D12_HEAP_TYPE)heapType;
+		HRESULT hr = ID3D12Device_CreateCommittedResource(DEVICE(device), &properties, D3D12_HEAP_FLAG_NONE, &desc, (D3D12_RESOURCE_STATES)state, NULL,
+			&IID_ID3D12Resource, (void **)&created);
+		if (FAILED(hr)) return failCall("ID3D12Device::CreateCommittedResource for a buffer", hr);
+	}
 	*resource = NATIVE(created);
 	return DX12_OK;
 }
@@ -286,6 +306,11 @@ int32_t dx12ResourceUnmap(uint64_t resource, uint64_t writtenBegin, uint64_t wri
 
 int32_t dx12MemoryWrite(uint64_t pointer, void *data, uint64_t bytes) {
 	memcpy((void *)(uintptr_t)pointer, data, (size_t)bytes);
+	return DX12_OK;
+}
+
+int32_t dx12MemoryZero(uint64_t pointer, uint64_t bytes) {
+	memset((void *)(uintptr_t)pointer, 0, (size_t)bytes);
 	return DX12_OK;
 }
 

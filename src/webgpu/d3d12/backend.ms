@@ -70,6 +70,7 @@ import {
 	waitIdle,
 	waitSerial,
 } from "./frame.ms";
+import { HEAP_DEFAULT, heapCount } from "./memory.ms";
 import * as descriptor from "./descriptor.ms";
 import * as resources from "./resources.ms";
 import * as pipeline from "./pipeline.ms";
@@ -546,11 +547,12 @@ function submitted(call: string): void {
 	}
 	resources.resetUploads(r, ring.slot());
 	descriptor.beginFrame(d, ring);
+	resources.reclaim(r, ring.completed);
 	encoding = false;
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
-	ran("createBuffer", resources.createBuffer(r, id, descriptor, ring.allocators.length as int32));
+	ran("createBuffer", resources.createBuffer(r, ring, id, descriptor));
 	setLabel(r.buffers[slotOf(id)].native, descriptor.label);
 }
 
@@ -689,6 +691,8 @@ export function applyBindings(pipeline: uint32): void {
 }
 
 export function descriptorStats(): descriptor.DescriptorStats { return d.stats(); }
+
+export function bufferHeapCount(): int32 { return r.memory.heapCount(HEAP_DEFAULT); }
 
 export function createCommandEncoder(): GPUCommandEncoder {
 	encoding = true;
@@ -1121,7 +1125,7 @@ function makeQuerySet(timestamp: boolean, count: int32): Result<QuerySetNative, 
 	let heap: uint64 = 0;
 	try checked(dx12QueryHeapCreate(device, timestamp ? QUERY_HEAP_TIMESTAMP : QUERY_HEAP_OCCLUSION, count as uint32, heap));
 	let readback: uint64 = 0;
-	const created = checked(dx12BufferCreate(device, (count as uint64) * QUERY_BYTES, HEAP_READBACK, STATE_COPY_DEST, 0, readback));
+	const created = checked(dx12BufferCreate(device, 0, 0, (count as uint64) * QUERY_BYTES, HEAP_READBACK, STATE_COPY_DEST, 0, readback));
 	if (!created.ok) {
 		dx12Release(heap);
 		return Result.err(created.error);
