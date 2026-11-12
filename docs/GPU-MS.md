@@ -1844,8 +1844,30 @@ rotating, medians, not a quiet window (another session's jobs ran there; the two
   `hit`, `cstring` to `string`, a struct field holding a `Readonly<Span>`), and an older compiler
   would put its own change in the comparison.
 
-Not done: what inside `paint` (the layout and record walk over 20,000 nodes) holds the 7.6 ms; the
-next cut is timers around `refreshOrder`, the node walk and `openBracket` in both trees.
+Cut further, same sides and recipe, ten runs each, medians (2026-11-14; timers add about 2 ms on
+both sides):
 
-Rig: `uiRows.sh`, `uiBisect.sh`, `preparePhases.py`, `ui-rows1.log`, `ui-bisect1.log`,
-`ui-bisect2.log`, `ui-phases1.log`, `ui-phases2.log`, sides `EA`, `EH`, `Ec`, `Ed`, `TA`, `TH`.
+| inside `paint`, first frame | sokol `0cc6351b` | `fc3f60ec` |
+|---|---|---|
+| `syncOrder` | 14.3 | 20.1 |
+| of it: `shapeIfChanged`, 10,000 labels | 14.3 | 20.7 |
+| of it: world matrices, mesh bounds | 0.8 | 0.8 |
+| `drawOrder` | 15.7 | 18.1 |
+| `openBracket`, `refreshOrder`, `finishRecording` | 0.3 | 0.3 |
+| inside `shapeLabel`, 10,000 calls: the shaping call | 9.9 (`shapeText`) | 13.6 (`shapeLines`) |
+| the wrap call | 2.4 (`wrapOnGrid`) | 5.9 (`wrapLines`) |
+| `runDecorations` | 0.2 | 0.2 |
+
+- The labels are the numbers 0 to 9999, one line of 1 to 4 characters each, so the gap is a fixed
+  cost a label pays, about 0.7 us more: `shapeLines` and `wrapLines` (the per-hard-line shape,
+  wrap and kept lines of the keystroke work) against the whole-text `shapeText` and `wrapOnGrid`.
+  Read, not measured: `shapeLines` makes a `Map` (`byText`) and several `Vec`s on every call, also
+  for a one-line label that never uses them (`textLayout.ms` `shapeLines`).
+- `drawOrder`'s 2.4 ms was not cut.
+
+Not done: which allocations or steps inside `shapeLines` and `wrapLines` hold the 7 ms, and the
+fix; `syncOrder`, `shapeIfChanged` and `paint` are the same code in both trees, so the cost is below them.
+
+Rig: `uiRows.sh`, `uiBisect.sh`, `preparePhases.py`, `prepareShape.py`, `tabPhases.py`,
+`ui-rows1.log`, `ui-bisect1.log`, `ui-bisect2.log`, `ui-phases1.log` to `ui-phases5.log`, sides
+`EA`, `EH`, `Ec`, `Ed`, `TA`, `TH`.
