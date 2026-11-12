@@ -1154,8 +1154,7 @@ export function shapeLines(
 		cache.style.font == style.font && cache.style.size == style.size &&
 		cache.style.letterSpacing == style.letterSpacing;
 	const cached: int32 = reusable ? cache.lines.length as int32 : 0;
-	let byText: Map<string, int32> = new Map<string, int32>();
-	let indexed: boolean = false;
+	let byText: Map<string, int32> | null = null;
 	let shift: int32 = 0;
 	const bytes: Readonly<Span<uint8>> = text.asBytes();
 	const total: int32 = bytes.length as int32;
@@ -1174,14 +1173,17 @@ export function shapeLines(
 		let hit: int32 = (lines.length as int32) - shift;
 		if (hit < 0 || hit >= cached || !sameText(bytes, start, stop, cache.lines[hit].text)) {
 			hit = -1;
-			if (cached > 0 && !indexed) {
-				for (let k: int32 = 0; k < cached; k++) { byText.set(cache.lines[k].text, k); }
-				indexed = true;
-			}
-			const found = byText.get(text.byteSlice(start, stop));
-			if (found !== null) {
-				hit = found;
-				shift = (lines.length as int32) - hit;
+			if (cached > 0) {
+				if (byText === null) {
+					let index: Map<string, int32> = new Map<string, int32>();
+					for (let k: int32 = 0; k < cached; k++) { index.set(cache.lines[k].text, k); }
+					byText = index;
+				}
+				const found = byText.get(text.byteSlice(start, stop));
+				if (found !== null) {
+					hit = found;
+					shift = (lines.length as int32) - hit;
+				}
 			}
 		}
 		const mapStart: int32 = cache.runMap.length as int32;
@@ -1244,7 +1246,7 @@ export function shapeLines(
 			for (const b of shapingBreaks) {
 				if (b >= unitStart && b < unitEnd) { breaks.push(b - unitStart); }
 			}
-			const lineText: string = text.byteSlice(start, stop);
+			const lineText: string = start == 0 && stop == total ? text : text.byteSlice(start, stop);
 			const shaped = shapeText(lineText, style, lineRuns, breaks, direction);
 			if (!shaped.ok) {
 				return Result.err({ kind: shaped.error.kind, index: shaped.error.index + unitStart });
@@ -1761,11 +1763,12 @@ function emptyWrap(): LineWrap {
 }
 
 function rowInk(ref wrap: LineWrap): void {
+	wrap.ink.length = 4 * wrap.rows.length;
 	for (let r: int32 = 0; r < (wrap.rows.length as int32); r++) {
-		wrap.ink.push(NO_INK);
-		wrap.ink.push(NO_INK);
-		wrap.ink.push(-NO_INK);
-		wrap.ink.push(-NO_INK);
+		wrap.ink[4 * r] = NO_INK;
+		wrap.ink[4 * r + 1] = NO_INK;
+		wrap.ink[4 * r + 2] = -NO_INK;
+		wrap.ink[4 * r + 3] = -NO_INK;
 	}
 	for (const g of wrap.glyphs) {
 		if (g.glyph == NO_GLYPH) { continue; }
@@ -1935,7 +1938,8 @@ function wrapLine(
 	bidi: boolean,
 	direction: TextDirection,
 	primary: int32,
-): LineWrap {
+	rows: LineWrap,
+): void {
 	let held: BidiRuns = { levels: new Array(0), resets: new Array(0), paragraphs: new Array(0) };
 	if (bidi) {
 		let resolved: BidiRuns = { levels: new Array(0), resets: new Array(0), paragraphs: new Array(0) };
@@ -1945,7 +1949,15 @@ function wrapLine(
 		held = move shaped.bidi;
 		shaped.bidi = move resolved;
 	}
-	let rows: LineWrap = emptyWrap();
+	rows.glyphs.length = 0;
+	rows.bidi.levels.length = 0;
+	rows.bidi.resets.length = 0;
+	rows.bidi.logicalX.length = 0;
+	rows.bidi.lineLevels.length = 0;
+	rows.rows.length = 0;
+	rows.ink.length = 0;
+	rows.width = 0.0;
+	rows.top = 0.0;
 	const wrapping: boolean = wrapsAt(shaped, style, options, cells);
 	wrapParagraph(
 		shaped, 0, paragraphEndFrom(shaped, 0), style, options, cells, constraints,
@@ -1961,7 +1973,6 @@ function wrapLine(
 		cells: kept, constraints: keptConstraints, bidi: bidi,
 	};
 	rowInk(rows);
-	return rows;
 }
 
 // GPUI's WrappedLineLayout (line_layout.rs:277), cached with its wrap width per line
@@ -1987,8 +1998,6 @@ export function wrapLines(
 	const constrained: boolean = !mismatchedConstraints(total, constraintWidths) &&
 		(constraintWidths.length as int32) > 0;
 	const primary: int32 = fontFace(style.font);
-	out.glyphs.length = 0;
-	out.lines.length = 0;
 	out.bidi.levels.length = 0;
 	out.bidi.resets.length = 0;
 	out.bidi.logicalX.length = 0;
@@ -2001,6 +2010,8 @@ export function wrapLines(
 	let units: int32 = 0;
 	let bytes: int32 = 0;
 	let shapedBase: int32 = 0;
+	let glyphBase: int32 = 0;
+	let rowBase: int32 = 0;
 	for (let li: int32 = 0; li < count; li++) {
 		const shaped: ShapedText = shapes.lines[li].shaped;
 		const cells: Readonly<Span<uint8>> =
@@ -2009,17 +2020,21 @@ export function wrapLines(
 			constraintWidths[(constrained ? bytes : 0)..(constrained ? bytes + shaped.bytes : 0)];
 		const bidi: boolean = anyBidi && (shaped.bidi.paragraphs.length as int32) == 0;
 		if (!wrapHolds(shapes.lines[li].wrap.key, style, options, cells, constraints, bidi)) {
-			shapes.lines[li].wrap = wrapLine(
+			wrapLine(
 				shaped, style, options, cells, constraints, bidi, shapes.direction, primary,
+				shapes.lines[li].wrap,
 			);
 		}
 		const wrap: LineWrap = shapes.lines[li].wrap;
-		const glyphBase: int32 = out.glyphs.length as int32;
-		const rowBase: int32 = out.lines.length as int32;
 		shapes.glyphStarts.push(glyphBase);
 		shapes.rowStarts.push(rowBase);
-		for (const g of wrap.glyphs) {
-			out.glyphs.push({
+		const glyphEnd: int32 = glyphBase + (wrap.glyphs.length as int32);
+		const rowEnd: int32 = rowBase + (wrap.rows.length as int32);
+		if ((out.glyphs.length as int32) < glyphEnd) { out.glyphs.length = glyphEnd; }
+		if ((out.lines.length as int32) < rowEnd) { out.lines.length = rowEnd; }
+		for (let k: int32 = 0; k < (wrap.glyphs.length as int32); k++) {
+			const g: LaidGlyph = wrap.glyphs[k];
+			out.glyphs[glyphBase + k] = {
 				...g,
 				line: g.line + rowBase,
 				charIndex: g.charIndex + chars,
@@ -2027,10 +2042,11 @@ export function wrapLines(
 				byteStart: g.byteStart + bytes,
 				byteEnd: g.byteEnd + bytes,
 				run: g.run == NO_RUN ? NO_RUN : shapes.runMap[shapes.runMapStarts[li] + g.run],
-			});
+			};
 		}
-		for (const r of wrap.rows) {
-			out.lines.push({
+		for (let k: int32 = 0; k < (wrap.rows.length as int32); k++) {
+			const r: LineBox = wrap.rows[k];
+			out.lines[rowBase + k] = {
 				...r,
 				firstGlyph: r.firstGlyph + glyphBase,
 				top: r.top + top,
@@ -2041,7 +2057,7 @@ export function wrapLines(
 				indexEnd: r.indexEnd + units,
 				byteStart: r.byteStart + bytes,
 				byteEnd: r.byteEnd + bytes,
-			});
+			};
 		}
 		for (const level of wrap.bidi.levels) { out.bidi.levels.push(level); }
 		for (const reset of wrap.bidi.resets) { out.bidi.resets.push(reset); }
@@ -2054,7 +2070,11 @@ export function wrapLines(
 		units = units + shaped.units;
 		bytes = bytes + shaped.bytes;
 		shapedBase = shapedBase + (shaped.glyphs.length as int32);
+		glyphBase = glyphEnd;
+		rowBase = rowEnd;
 	}
+	out.glyphs.length = glyphBase;
+	out.lines.length = rowBase;
 	alignLines(out.glyphs, out.lines, style, out.width);
 	const metrics = faceMetrics(primary, style.size);
 	out.ascent = metrics.ascent;
