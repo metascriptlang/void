@@ -1691,3 +1691,74 @@ size (tree `a0fcdfe59852`, d87, not quiet), with its cost in milliseconds:
   copies of every such buffer are made at once.
 
 Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`, `runSizes.sh`, `sizes1.log`.
+
+### 2026-11-12, Windows: buffers up to 4 MB in shared heaps, and what a buffer made while running costs
+
+A buffer of 4 MB or less is now placed in a 4 MB heap that buffers share, instead of one committed
+resource each (design, Dawn anchors and what stays committed: GPU.md, "Where it differs from Heaps").
+The person's rule for the choice, 2026-11-12: follow an earlier design when its gain is larger or
+reaches further. Read for it: Dawn `da6952f30` places every resource up to 4 MB
+(`ResourceAllocatorManagerD3D12.cpp`, `BuddyMemoryAllocator.cpp`, `PooledResourceMemoryAllocator.cpp`);
+O3DE `f3a23b1` creates buffers through D3D12MA (`Device::CreateD3d12maBuffer`, `USE_AMD_D3D12MA` in
+`RHI/Device.h`) and commits images (`ImagePool.cpp`); bgfx `0d1856c` (`renderer_d3d12.cpp`) and Kore
+`b75594b` (`backends/gpu/direct3d12/sources/device.c`) commit everything, as Heaps does.
+
+What a buffer created while the app runs costs: a program with no window opens the real adapter,
+creates 64 vertex buffers of 64 KB, destroys them and submits six empty frames, twelve rounds
+(rig `benchChurn.ms`). d87 (AMD Vega), msc `e21c6e7c3666`, six runs a side interleaved, in the window
+below, microseconds for one `createBuffer`, median [lowest to highest]:
+
+| round | committed (tree `1319b2ed921b`) | shared heaps (tree `74c5665039f0`) |
+|---|---|---|
+| 0, the first heap is made | 330 [289 to 377] | 17.7 [16.6 to 20.3] |
+| 1, the first reused ranges, an upload heap for the zeros | 327 [305 to 380] | 26.7 [25.7 to 34.0] |
+| 2 to 11, every range reused and zeroed | 299 to 328 | 3.6 to 4.0 |
+
+The 2D benches, same window (2026-11-12T08:29Z to 08:35Z, six rounds, sides interleaved with the
+order rotating, medians). A is sokol D3D11 `0cc6351b`, R is tree `1319b2ed921b`, H is this tree. The
+window was not clean: load read 52% as it opened and 8% after, and R's firstPaint medians are 1.2 to
+4.9 ms above its own in the 06:23Z window, so read H against both.
+
+| scene | firstPaint ms A / R / H | R in the 06:23Z window | launch to first frame ms A / R / H | calling-thread CPU a frame ms R / H |
+|---|---|---|---|---|
+| Ui | 38.4 / 46.2 / 43.9 | 41.3 | 832 / 230 / 206 | 0.539 / 0.532 |
+| Text | 6.5 / 5.7 / 4.2 | 4.4 | 801 / 161 / 176 | 0.176 / 0.178 |
+| Editor | 12.6 / 14.5 / 11.4 | 11.7 | 833 / 202 / 178 | 0.174 / 0.175 |
+| Sprites | 4.5 / 5.5 / 3.1 | 3.7 | 775 / 203 / 170 | 0.191 / 0.192 |
+| Scroll | 12.9 / 13.3 / 11.1 | 11.6 | 766 / 193 / 177 | 0.199 / 0.190 |
+
+- firstPaint does not get worse: H is below R on every scene in this window and 0.2 to 0.6 ms below
+  R's cleaner 06:23Z medians on four, with Ui 2.6 ms above that one. The ranges of R and H overlap on
+  every scene, so the size of a gain at launch is not established; the earlier estimate of about
+  nothing stands.
+- The frame rows do not move: every H median of `frameThreadCpu.ms`, `frameWork.ms`,
+  `frameProcessCpu.ms` and `present.ms` lies inside R's range, except the two rounds below.
+- Editor's `present.ms` read 0.47 and 0.88 in two of H's six rounds (0.13 to 0.15 in the other four
+  and in all six of R). A probe of every `dx12*` call that takes 2 ms or more (rig sides `SR`, `SH`,
+  `prepareSlow.py`, eight runs a scene, not quiet) puts it in one call, `dx12SubmitDrain` at
+  `getCurrentTexture`, 43 to 93 ms once near the 52nd to 58th present, and on both trees: one of
+  sixteen runs of R (Editor, `present.ms` 0.95) and one of sixteen of H (Scroll, 0.59). So it is the
+  submit thread's wait for the previous present, not the heaps. Not traced further: what holds
+  that present, and whether sokol's build stalls there too.
+
+Checked on tree `74c5665039f0` (d87; H was built from `9dbc666523d8`, the same code with the GPU.md
+entry): `webgpuD3d12Check` 601/601 on WARP with the debug layer, with the submit thread and inline;
+three new tests (buffers up to 4 MB share one heap and a 5 MB one makes none; a destroyed buffer's
+range is handed out only after its serial completes and the emptied heap is reused; a buffer placed
+where a destroyed one lived reads zero). With the zero fill switched off the check stops at its
+first failing test, so the fill is what the third test observes. `deviceLoss`, `deviceLoss3d`
+forward, pixelArt and outlined, `twoViews`, `viewSamples` 1, 2 and 4, main2d and mainCampfire resize
+three times and close, both ways; `scripts/golden.sh` 123 pass. The index was not rerun: the change
+is in `d3d12/` and the checks above drive that backend.
+
+Not done:
+- Textures stay committed (0.4 to 1.0 ms each at creation). Placing them needs a zero fill of each
+  mip and layer of a reused range, and a placed render target needs a clear or discard first.
+- The Vulkan backend places buffers and textures in shared blocks (`vulkan/memory.ms`) and no code
+  there clears a reused range (read, `createBuffer` and `createImage` in `vulkan/resources.ms`; not
+  run), so a new Vulkan resource can show a destroyed one's bytes where D3D12 and Metal read zero.
+- An emptied heap is never released while the device lives; no measurement of an app that grows and
+  shrinks. One GPU vendor. No memory measurement.
+
+Rig: `quiet-run7-pooled-buffer-heaps.log`, `smoke7.log`, `slow1.log`, `benchChurn.ms`,
+`runChurn.sh`, `prepareSlow.py`, `runSlow.sh`, sides `EH`, `SH`, `SR`.
