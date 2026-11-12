@@ -1633,3 +1633,38 @@ three times and close, both ways. `scripts/golden.sh` 123 pass on tree `a0fcdfe5
 not rerun: only `d3d12/descriptor.ms` changed, and its consumers are the backend these checks drive.
 
 Rig: `quiet-run6-visible-heap-ring.log`, `tabE.py`, sides `ER`, `PR`, `runP2.sh`.
+
+### 2026-11-12, Windows: what creating a buffer or texture costs, committed against placed
+
+Before choosing how to stop paying one `CreateCommittedResource` per buffer and texture (4 to 7 ms
+of buffers and 2 to 3 ms of textures before the first present, probe side `PR`), a C program creates
+the sequence the 2D benches create and keeps it alive, one variant a process: committed as Void does
+now, committed with `D3D12_HEAP_FLAG_CREATE_NOT_ZEROED`, and placed in heaps of at least 4 MB per
+kind (buffers, upload, textures) with and without that flag, the shape of Dawn `da6952f30`
+`ResourceAllocatorManagerD3D12.cpp` (`CreatePlacedResource`, `kMinHeapSize`). d87 (AMD Vega), six
+rounds interleaved, medians in microseconds, not a quiet window:
+
+| created | committed | committed, not zeroed | placed | placed, not zeroed |
+|---|---|---|---|---|
+| upload buffer 2 MB (first in its heap) | 863 | 843 | 995 | 1047 |
+| texture 2048 x 2048 rgba8 (first, 16 MB) | 2754 | 2757 | 2762 | 2791 |
+| default buffer 64 KB, first | 814 | 762 | 1332 | 1337 |
+| default buffer 64 KB, next three | 450 to 525 | 423 to 466 | 1 to 4 | 1 to 2 |
+| texture 512 x 512, first | 624 | 564 | 1104 | 1112 |
+| texture 512 x 512, second | 555 | 512 | 12 | 11 |
+| upload buffer 1 MB, two | 500, 424 | 452, 393 | 3, 1 | 2, 1 |
+| all ten | 7994 | 7578 | 6244 | 6370 |
+
+- A committed resource costs 0.4 to 0.9 ms whatever its size up to 2 MB; the same resource placed in
+  a heap that already exists costs 1 to 12 us. The first placement of a kind pays for its heap (1.0
+  to 1.3 ms for 4 MB), more than the committed resource it replaces.
+- The 16 MB texture costs 2.75 ms every way: that is the memory, not the call, and pooling does not
+  touch it.
+- Skipping the zero fill is not where the time goes: 5% on the committed sequence and nothing on the
+  placed one, inside the rounds' ranges. Dawn sets the flag because it clears resources itself
+  (`Toggle::D3D12CreateNotZeroedHeap`); Void does not track initialisation, so the flag would show a
+  new texture the process's old memory for no measured gain. Rejected.
+- So pooled heaps are worth about 1.7 ms of this 8 ms sequence at launch, and their larger effect is
+  on a resource created while the app runs: 0.4 to 0.9 ms inside a frame becomes microseconds.
+
+Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`.
