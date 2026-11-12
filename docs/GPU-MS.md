@@ -1667,4 +1667,27 @@ rounds interleaved, medians in microseconds, not a quiet window:
 - So pooled heaps are worth about 1.7 ms of this 8 ms sequence at launch, and their larger effect is
   on a resource created while the app runs: 0.4 to 0.9 ms inside a frame becomes microseconds.
 
-Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`.
+What Void itself creates before the first present, one run a scene on the probe side `PR` printing each
+size (tree `a0fcdfe59852`, d87, not quiet), with its cost in milliseconds:
+
+| created (every 2D bench unless named) | size | ms |
+|---|---|---|
+| upload buffer, a transient buffer's three frame copies | 12 MB | 1.3 to 2.6 |
+| the canvas depth texture, 1280 x 720 | 3.5 MB | 1.4 to 2.1 |
+| upload buffers, three frame copies each | 3 MB, 2 MB | 0.5 to 0.8 each |
+| default buffers | 48 B, 96 B | 0.3 to 0.5 each |
+| textures | 1 x 1, then 1024 x 1024 r8 (Sprites 128 x 117) | 0.4, then 0.7 to 1.0 |
+| one or two more buffers, by scene | 1 MB to 8 MB (Ui 8 MB default and 6 MB upload) | 0.6 to 1.9 each |
+
+- Dawn places a resource only when its size, rounded up to a power of two, fits one 4 MB heap
+  (`BuddyMemoryAllocator::Allocate`), and commits the rest. Here that leaves the 12 MB, 8 MB and 6 MB
+  buffers committed, gives the 3 MB buffer and the depth texture a heap each, and shares heaps only
+  between the 48 B and 96 B buffers, the two textures and the 1 to 2 MB buffers. By the table above
+  the three first heaps (1.0 to 1.3 ms each against 0.4 to 0.9) cost what the three or four shared
+  creations save: about nothing at launch on these scenes, for 12 MB of heaps held. Estimated from
+  the two tables, not built.
+- The time before the first present follows the megabytes created (roughly 0.4 ms a resource plus
+  0.1 to 0.2 ms a megabyte), and most of them are the frame copies of transient buffers: three
+  copies of every such buffer are made at once.
+
+Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`, `runSizes.sh`, `sizes1.log`.
