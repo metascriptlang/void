@@ -1673,7 +1673,7 @@ size (tree `a0fcdfe59852`, d87, not quiet), with its cost in milliseconds:
 | created (every 2D bench unless named) | size | ms |
 |---|---|---|
 | upload buffer, a transient buffer's three frame copies | 12 MB | 1.3 to 2.6 |
-| the canvas depth texture, 1280 x 720 | 3.5 MB | 1.4 to 2.1 |
+| the canvas depth texture, 1280 x 720 | 3.7 MB | 1.4 to 2.1 |
 | upload buffers, three frame copies each | 3 MB, 2 MB | 0.5 to 0.8 each |
 | default buffers | 48 B, 96 B | 0.3 to 0.5 each |
 | textures | 1 x 1, then 1024 x 1024 r8 (Sprites 128 x 117) | 0.4, then 0.7 to 1.0 |
@@ -1687,7 +1687,7 @@ size (tree `a0fcdfe59852`, d87, not quiet), with its cost in milliseconds:
   creations save: about nothing at launch on these scenes, for 12 MB of heaps held. Estimated from
   the two tables, not built.
 - The time before the first present follows the megabytes created (roughly 0.4 ms a resource plus
-  0.1 to 0.2 ms a megabyte), and most of them are the frame copies of transient buffers: three
+  0.05 to 0.2 ms a megabyte), and most of them are the frame copies of transient buffers: three
   copies of every such buffer are made at once.
 
 Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`, `runSizes.sh`, `sizes1.log`.
