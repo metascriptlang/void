@@ -264,9 +264,8 @@ What it takes from Heaps:
   and only issued, as one batch, before the next clear, draw, copy or dispatch (`:1354-1431`);
   a dispatch queues a UAV barrier the same way (`:3693-3701`).
 - **Descriptors.** Persistent views and samplers live in CPU heaps (a block free list, samplers
-  deduplicated, `:531-571`, `:2909-2921`). Each frame has scratch shader-visible heaps, and a
-  bind group's descriptors are copied into them once per frame that uses the group (`:147-180`,
-  `:3592-3637`, `:2770-2773`).
+  deduplicated, `:531-571`, `:2909-2921`). A bind group's descriptors are copied into the
+  shader-visible heaps once per submit that uses the group (`:3592-3637`, `:2770-2773`).
 - **Uploads and readback.** Upload pages are 256-aligned and reset after the frame's fence
   (`:182-304`). A transient buffer that no shader writes and no copy targets lives in an
   upload heap with one copy per frame slot, so `writeBuffer` is a memcpy and a draw reads it in
@@ -281,6 +280,20 @@ Where it differs from Heaps, and why:
 - **The frame slot is not the back-buffer index** (Heaps `:1119`). Void submits without a
   window (tests, `mapAsync`) and to several surfaces, so frames go round a serial ring, as in
   `vulkan/frame.ms` and Dawn's allocator pool (`QueueD3D12.cpp:232-276`).
+- **One shader-visible heap of each kind for the device, handed out as a ring by submit serial**
+  (`VisibleHeap`, `allocate`, `reclaim`, `switchVisible` in `d3d12/descriptor.ms`), as Dawn
+  `da6952f30` does: `ShaderVisibleDescriptorAllocatorD3D12.cpp` (`AllocateGPUDescriptors`,
+  `AllocateAndSwitchShaderVisibleHeap`, `IsAllocationStillValid`), `RingBufferAllocator.cpp`
+  (`Allocate`, `Deallocate`) and `BindGroupStateTracker::Apply` in `CommandBufferD3D12.cpp`. Heaps
+  keeps scratch heaps per frame (`:147-180`); a pair made at each frame slot's first bind cost 1.3
+  to 2.0 ms in each of the first three frames (GPU-MS.md, 2026-11-12). The two heaps are made with
+  the device at Dawn's sizes (4096 views, 256 samplers). A range belongs to the submit that copied
+  it and is free once that serial completes. A full heap is replaced by one twice its size, up to
+  D3D12's limits (1,000,000 views at tier 1, 2048 samplers); at the limit full heaps wait in a pool
+  and the oldest is taken back once its serial completes. Two parts of Dawn are not ported: its
+  `SamplerHeapCache` (groups with the same samplers share one sampler table; here each group
+  copies its own, so many groups in a frame grow the sampler heap sooner), and its residency
+  manager.
 - **Group 0 is root CBVs.** Uniform blocks bind as up to 8 root constant buffer views,
   addressed by buffer address plus dynamic offset (Dawn, `PipelineLayoutD3D12.cpp:61-64`,
   `CommandBufferD3D12.cpp:631-641`). Heaps copies its uniforms into root constants on every
