@@ -136,6 +136,7 @@ function printWindow(): void {
 }
 
 function printPhases(): void {
+	console.log(`cubes.framebuffer ${fbWidth()}x${fbHeight()} requested ${WIDTH}x${HEIGHT}`);
 	console.log(`cubes.phase refresh ${median(refreshMs)} ms`);
 	console.log(`cubes.phase collectLights ${median(lightsMs)} ms`);
 	console.log(`cubes.phase prepareFrame ${median(prepareMs)} ms`);
