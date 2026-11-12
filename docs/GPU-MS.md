@@ -1866,7 +1866,8 @@ both sides):
 - `drawOrder`'s 2.4 ms was not cut.
 
 Not done: which allocations or steps inside `shapeLines` and `wrapLines` hold the 7 ms, and the
-fix; `syncOrder`, `shapeIfChanged` and `paint` are the same code in both trees, so the cost is below them.
+fix. `paint` and `syncOrder` are the same code in both trees; `shapeIfChanged` differs only in how it
+takes the ink box (per glyph against per wrapped row), which the rows above put under 1 ms.
 
 Rig: `uiRows.sh`, `uiBisect.sh`, `preparePhases.py`, `prepareShape.py`, `tabPhases.py`,
 `ui-rows1.log`, `ui-bisect1.log`, `ui-bisect2.log`, `ui-phases1.log` to `ui-phases5.log`, sides
