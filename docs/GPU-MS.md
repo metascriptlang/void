@@ -1529,3 +1529,65 @@ from a `Present` on another thread, and the drain blocks without pumping).
 
 Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`run2.sh`, side `T`, `quiet-run3-submit-thread.log`,
 `tab3.py`).
+
+### 2026-11-12, Windows: what firstPaint holds on D3D12, and the time to the first frame
+
+firstPaint is the first `benchScene.present()`. A probe that times every `dx12*` call on the calling
+thread (rig side `P`, `prepareP.py`) puts 4.3 to 7.9 ms of it in creation calls, three runs a scene,
+tree `15e5f866020d`, d87, not quiet:
+
+| inside the first present | ms |
+|---|---|
+| the swapchain depth, made at the first `getCurrentTexture` (`CreateCommittedResource`) | 1.6 to 1.8 |
+| the frame slot's shader-visible heap pair, made at the first bind (2048 views, 2048 samplers) | 1.4 to 1.7 |
+| buffers: upload pages and the scene's vertex and uniform buffers | 0.8 to 3.1 |
+| atlas textures | 0 to 1.0 |
+
+The pipelines are not in it: the bench makes them before the first present (2.7 ms with the driver's
+shader cache warm, 24 to 25 ms on the first run after a build), so "PSO creation inside the first
+frame" does not explain the row. Frames 1 and 2 each make their slot's heap pair again (1.3 to 2.0 ms)
+and frame 1 waits 1.3 to 1.6 ms for the submit thread to finish the first present. Before the first
+frame: `D3D12CreateDevice` 62 to 67 ms (103 to 119 on a first run), the queue 3 to 6, the swapchain 4.
+
+Fixed here: each surface keeps its own depth and multisample canvas, made when the surface opens
+or is fitted (`sizeCanvas` in `d3d12/backend.ms`), as sokol_app makes them with its swapchain
+(`_sapp_d3d11_create_default_render_target`, `sokol_app.h` at `2e75443d`). One canvas shared by
+every surface was also remade at each `getCurrentTexture` when two surfaces differ in size.
+
+Measured on d87, msc `e21c6e7c3666`, quiet windows 2026-11-12T04:58Z (six rounds: A, T, F) and
+05:08Z (three rounds: A, M, F), medians. A is sokol D3D11 `0cc6351b`, M is Void's own layer on D3D11
+(`5d02d3f0`), T is tree `15e5f866020d`, F is tree `b608378e3d1e` with the fix. "Launch to first
+frame" runs from just before the process starts to the end of the first present (`runE.sh`: the bench
+prints `Date.now()` there; the launch adds about 30 ms of noise).
+
+| scene | firstPaint ms A / M / T / F | launch to first frame ms A / M / T / F |
+|---|---|---|
+| Ui | 34.4 / 45.7 / 44.7 / 43.1 | 774 / 219 / 213 / 216 |
+| Text | 5.7 / 4.4 / 7.5 / 5.9 | 737 / 161 / 189 / 183 |
+| Editor | 12.9 / 10.6 / 15.2 / 13.8 | 735 / 165 / 178 / 196 |
+| Sprites | 4.3 / 3.5 / 7.2 / 5.5 | 742 / 203 / 190 / 198 |
+| Scroll | 12.1 / 10.9 / 15.2 / 13.3 | 742 / 160 / 209 / 173 |
+
+(M's column is from the second window, where A read 35.0, 5.8, 11.8, 4.2, 11.9 and 749, 743, 723, 719,
+736, and F 43.5, 6.1, 13.6, 5.3, 13.7 and 229, 202, 180, 214, 212.)
+
+- The fix takes 1.4 to 1.9 ms off firstPaint; it moves the work to the surface's opening, so the time
+  to the first frame does not change. F is 0.2 to 1.2 ms behind sokol on four scenes and 1.7 to 3 ms
+  behind Void's own D3D11; what is left is the heap pair and the committed resources above.
+- Ui's 9 ms is not the backend: Void's D3D11 has it too (45.7 against sokol's 34.4).
+- The window opens its first frame 540 to 570 ms sooner than the sokol build on every scene, on D3D11
+  and D3D12 alike, so that is the tree and its layer, not the API; where sokol's build spends it was
+  not profiled. D3D12 is 10 to 50 ms behind Void's D3D11 there, within three rounds' spread.
+
+Checked on tree `b608378e3d1e`, d87: `webgpuD3d12Check` 595/595 with the thread and inline (one new
+test: two surfaces of different sizes keep their depth handle across three frames, nothing retired),
+the window pins of the entry above both ways, `scripts/golden.sh` 123 pass, the index at its 37
+recorded reds.
+
+Not done, in the order the numbers suggest: one shader-visible heap pair bumped across frames and
+recycled by serial, as Dawn's `ShaderVisibleDescriptorAllocator` does (not read line by line yet),
+in place of a pair per frame slot; buffers and textures placed in pooled heaps instead of one
+committed resource each; `D3D12CreateDevice`'s 62 ms.
+
+Rig: `quiet-run4-first-frame.log`, `quiet-run5-first-frame-d3d11.log`, `probe1-first-frame-calls.log`,
+`probetab.py`, sides `EA`, `EM`, `ET`, `EF`.

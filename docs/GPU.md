@@ -439,8 +439,9 @@ native recording off the calling thread and is the only one that reaches GL, who
 one thread; it replaces the immediate backends, so it waits until a second backend shows the same
 loss.
 
-Not solid yet, found by this read: PSOs built inside the first frame that asks (whether that is
-firstPaint's 2.5 to 10 ms behind sokol is not measured); device removal recovered only when a submit reports it, and not for host views; the
+Not solid yet, found by this read: PSOs built inside the first frame that asks (the benches make
+theirs before the first present, so this is not what firstPaint measured: `docs/GPU-MS.md`, the second
+2026-11-12 entry); device removal recovered only when a submit reports it, and not for host views; the
 one-thread contract of the device is nowhere asserted (Filament asserts its single writer in
 `CommandStream.h`); every backend but D3D12 judged against sokol on `present.ms` alone.
 
