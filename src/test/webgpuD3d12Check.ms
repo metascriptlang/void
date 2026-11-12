@@ -26,7 +26,7 @@ import {
 	GPUTextureUsage,
 	GPUTextureView,
 } from "../webgpu/types.ms";
-import { getCurrentTexture, requestDevice } from "../webgpu/device.ms";
+import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
 import {
 	adapterDescription,
 	closeSurface,
@@ -2099,6 +2099,35 @@ test "queue idle covers Present work before swapchain resize and release" {
 	}
 	closeSurface(surface);
 	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "two surfaces of different sizes each keep their depth: acquiring them in turn retires nothing" {
+	const device = openDevice();
+	const small = openSurface(0, true, 8, 8, PRESENT_MODE_VSYNC);
+	const large = openSurface(0, true, 16, 16, PRESENT_MODE_VSYNC);
+	const sizes: int32[] = [8, 16];
+	const ids: uint32[] = [small, large];
+	let depths: uint64[] = [0, 0];
+	for (let frame: int32 = 0; frame < 3; frame++) {
+		for (let i: int32 = 0; i < 2; i++) {
+			const screen = getCurrentTexture({
+				width: sizes[i], height: sizes[i], sampleCount: 1, renderView: (ids[i] as uint64) as Ptr<void>,
+				resolveView: null, depthStencilView: null,
+			});
+			const depth = nativeTexture(getCurrentDepthTexture());
+			assert depth != 0 && (frame == 0 || depth == depths[i]);
+			depths[i] = depth;
+			const encoder = device.createCommandEncoder();
+			encoder.beginRenderPass(clearingPass(screen.createView({ label: null }), { id: 0 })).end();
+			device.queue.submit(encoder.finish());
+			assert presentSurface(ids[i], false) == 0;
+			assert retiredCount() == 0;
+		}
+	}
+	assert debugLayerMessages() == 0;
+	closeSurface(small);
+	closeSurface(large);
 	device.destroy();
 }
 
