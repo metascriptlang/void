@@ -13,10 +13,6 @@ when (voidVulkan && !voidDummy) {
 
 const VULKAN_POWER_HIGH: int32 = 2;
 
-when (windows && !voidDummy && !voidVulkan) {
-	import { warpDevice, warpContext } from "./d3d11Warp.h";
-	@passL("-ld3d11");
-}
 when (macos && !voidDummy) {
 	import { metalSystemDevice } from "./metalDevice.h";
 	@compile("./metalDevice.m");
@@ -43,13 +39,14 @@ export function openTestDevice(): GPUDevice {
 			depthFormat: "depth32float",
 			sampleCount: 1,
 		});
-	} else when (windows) {
+	} else when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
 		return requestDevice({
-			device: warpDevice(),
-			context: warpContext(),
+			device: null,
+			context: null,
 			colorFormat: "rgba8unorm",
 			depthFormat: "depth32float",
 			sampleCount: 1,
+			warp: true,
 		});
 	} else {
 		when (macos) {

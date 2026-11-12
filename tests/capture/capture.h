@@ -15,7 +15,8 @@
 
 #define VOID_CAPTURE_SLOTS 3
 
-// 0 = none (stub), 1 = D3D11, 2 = GLES3, 3 = WebGL2, 4 = GL core 4.3 desktop, 5 = Metal. Names the path
+// 0 = none (stub), 1 = D3D11, 2 = GLES3, 3 = WebGL2, 4 = GL core 4.3 desktop, 5 = Metal, 6 = Vulkan,
+// 7 = D3D12. Names the path
 // that voidCaptureGrab would take.
 int voidCaptureBackend(void);
 
@@ -26,7 +27,8 @@ const char *voidCaptureRenderer(void);
 // Returns 1 on success, 0 when this build has no readback path or the read failed.
 int voidCaptureGrab(int slot);
 
-// D3D11 only: read buffer `buffer` of an IDXGISwapChain1 the caller owns (a host view's).
+// D3D12 only: read the buffer `buffer` presents back (1 = the last presented) of a host view's
+// flip-sequential IDXGISwapChain3.
 int voidCaptureGrabSwapChain(int slot, long long swapChain, int buffer);
 
 // 0xRRGGBBAA of one pixel of `slot`, or -1 outside the capture.

@@ -171,7 +171,7 @@ when (voidDummy) {
 } else when (webgpu) {
 	import * as backend from "./wgpu/backend.ms";
 } else when (windows && !voidGlCore) {
-	import * as backend from "./d3d11/backend.ms";
+	import * as backend from "./d3d12/backend.ms";
 } else when (voidGlCore || webgl2 || android || linux) {
 	import * as backend from "./gl/backend.ms";
 } else when (macos || ios) {
@@ -266,6 +266,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 		compute: descriptor.computeCode != "" || descriptor.computeBytecode.length > 0,
 		readsInstanceIndex: descriptor.readsInstanceIndex,
 		readsVertexIndex: descriptor.readsVertexIndex,
+		attributes: descriptor.attributes,
 	};
 	for (let i = 0; i < descriptor.bindings.length; i++) {
 		const kind = descriptor.bindings[i].kind;

@@ -26,8 +26,11 @@ when (windows && voidVulkan && !voidDummy) {
 	@compile("./bridgeWin.c", "-DVOID_VULKAN");
 	@compile("./windowVulkan.c", "-DVOID_VULKAN");
 	import "../webgpu/vulkan/window";
+} else when (windows && voidGlCore && !voidDummy) {
+	@compile("./bridgeWin.c", "-DVOID_GLCORE");
 } else when (windows && !voidDummy) {
-	@compile("./bridgeWin.c");
+	@compile("./bridgeWin.c", "-DVOID_D3D12");
+	import "../webgpu/d3d12/window";
 }
 
 when (windows && !voidDummy) {
@@ -36,7 +39,6 @@ when (windows && !voidDummy) {
 	import "./appWindowExports";
 	import "./viewsExports";
 	@compile("./bridge.c");
-	@passL("-ld3d11");
 	@passL("-ldxgi");
 	@passL("-ldxguid");
 	@passL("-ldwmapi");
@@ -92,6 +94,7 @@ when (linux && !voidDummy) {
 	@compile("./bridgeLinux.c");
 	@compile("./appWindowPlatform.c");
 	import "./appWindowExports";
+	import "./viewsExports";
 	@compile("./bridge.c");
 	@passL("-lX11");
 	@passL("-ldl");
@@ -117,7 +120,7 @@ when (voidDummy) {
 	@compile("./bridge.c", "-DVOID_DUMMY");
 }
 
-when ((macos || (windows && !voidGlCore) || ios || android) && !voidDummy) {
+when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDummy) {
 	import {
 		exportCurrentView,
 		exportRegister,

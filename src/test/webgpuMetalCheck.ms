@@ -37,7 +37,7 @@ import {
 import { mkdir, readFileBytes, writeFile } from "std/fs";
 import { exec } from "std/process";
 import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
-import { bindStats, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
+import { bindStats, mapWaitedFrame, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
 import { glslComputeIr } from "../shader/emit";
 import { metalLabel, metalReadback, metalSystemDevice } from "./metalDevice.h";
@@ -1711,6 +1711,26 @@ test "a mapAsync that would wait behind the frame's open command buffer stops by
 	}
 }
 
+test "a mapAsync waits for the frame that last used the buffer, not for the frames submitted after it" {
+	const device = openDevice();
+	const source = device.createBuffer({ label: "source", size: 64, usage: COPY_BUFFER_USAGE });
+	device.queue.writeBuffer(source, 0, ramp(64, 7));
+	const early = device.createBuffer({ label: "early", size: 64, usage: MAP_READ_USAGE });
+	const late = device.createBuffer({ label: "late", size: 64, usage: MAP_READ_USAGE });
+	let frames: int64[] = [];
+	for (let i = 0; i < 3; i++) {
+		frames.push((device.frameIndex() as int64) - 1);
+		const encoder = device.createCommandEncoder();
+		encoder.copyBufferToBuffer(source, 0, i == 0 ? early : late, 0, 64);
+		device.queue.submit(encoder.finish());
+	}
+	assert same(mappedRead(early, 0, 64), ramp(64, 7));
+	assert mapWaitedFrame() == frames[0];
+	assert same(mappedRead(late, 0, 64), ramp(64, 7));
+	assert mapWaitedFrame() == frames[2];
+	device.destroy();
+}
+
 test "a draw with a nonzero firstInstance stops by name when the vertex stage reads instance_index, through draw and drawIndexed" {
 	for (const define of ["", "-d:firstInstanceIndexed"]) {
 		const run = exec(`timeout 120 msc run ${define} src/test/metalFirstInstanceProbe.ms 2>&1`);
@@ -2000,6 +2020,7 @@ test "the limits are the constants the backend enforces, and the features say wh
 	assert limits.maxTextureArrayLayers == 2048 && limits.maxBindGroups == 2;
 	assert limits.maxSampledTexturesPerShaderStage > 0 && limits.maxSamplersPerShaderStage > 0;
 	assert limits.maxStorageBuffersPerShaderStage > 0 && limits.maxStorageTexturesPerShaderStage > 0;
+	assert limits.maxStorageBuffersInVertexStage > 0 && limits.maxStorageBuffersInVertexStage <= limits.maxStorageBuffersPerShaderStage;
 	assert limits.maxUniformBuffersPerShaderStage > 0 && limits.maxUniformBufferBindingSize >= 65536;
 	assert limits.maxStorageBufferBindingSize >= 65536 && limits.maxVertexBuffers == 2 && limits.maxVertexAttributes == 16;
 	assert limits.maxColorAttachments == 4 && limits.maxComputeWorkgroupSizeX >= 256 && limits.maxComputeWorkgroupSizeY >= 256;

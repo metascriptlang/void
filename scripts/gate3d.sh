@@ -16,7 +16,7 @@
 # checkout needs nothing the gate does not generate: the readback harness is
 # tests/capture3d/, and the test and Android entries are written by `prepare`. A frame with no
 # hash fails. GATE_ADOPT=1 records the hashes the manifest lacks, from this run: deliberate
-# re-baselining only, in its own commit, with the reason written down. A hash is a D3D11 claim
+# re-baselining only, in its own commit, with the reason written down. A hash is a D3D12 claim
 # about this machine's driver; another GPU may render other bytes.
 #
 # Environment:
@@ -845,7 +845,7 @@ run_churn() {
 # skips do. GATE_DEVICE=1 builds, installs and runs it against whatever adb can see.
 run_device() {
 	if [ "${GATE_DEVICE:-0}" != "1" ]; then
-		skip "device: GATE_DEVICE=1 not set — no GLES3 run this gate; every pixel claim here is D3D11 only"
+		skip "device: GATE_DEVICE=1 not set — no GLES3 run this gate; every pixel claim here is D3D12 only"
 		return
 	fi
 	adb=${ADB:-$HOME/AppData/Local/Android/Sdk/platform-tools/adb.exe}
@@ -1463,7 +1463,7 @@ run_graphics_line() {
 
 # ---- gl core -------------------------------------------------------------------------------
 
-# The readback checks, each judged by its own thresholds rather than D3D11's bytes, built for
+# The readback checks, each judged by its own thresholds rather than D3D12's bytes, built for
 # VOID_GLCORE (glsl430) as void2d's golden.sh --backend gl builds: name, then the env that
 # selects the pixel-art preset, or - when the check has only the core run.
 GL_CHECKS="alphaKill:VOID_ALPHA_KILL_PIXEL_ART=1 billboardBlend:VOID_BILLBOARD_BLEND_PIXEL_ART=1
@@ -1677,13 +1677,13 @@ build_and_capture() {
 	return 0
 }
 
-# A backend other than D3D11 renders other bytes, so its frames are judged against the committed
-# D3D11 images by tests/capture3d/compare3d.ms, golden 2D's policy with `golden3d:` budget rows.
+# A backend other than D3D12 renders other bytes, so its frames are judged against the committed
+# D3D12 images by tests/capture3d/compare3d.ms, golden 2D's policy with `golden3d:` budget rows.
 case "$(uname -s)" in
 	Darwin) CROSS3D=metal ;;
 	*) CROSS3D="" ;;
 esac
-GOLDEN3D=tests/golden3d/d3d11
+GOLDEN3D=tests/golden3d/d3d12
 COMPARE3D=out/compare3d.exe
 
 run_capture_cross() {
@@ -1829,6 +1829,12 @@ run_look_restored() {
 	pass "capture look: frames 1 and 16 byte-identical to m3palette_*.ppm around the swap"
 }
 
+need_magick() {
+	command -v magick > /dev/null 2>&1 && return 0
+	skip "$1: ImageMagick is not on PATH — $2 not checked"
+	return 1
+}
+
 # M26: lighting is linear, so the greyed ground is the plain ground's linear light scaled by
 # the saturation ratios and encoded back; a bare per-channel ratio held while the frame was
 # gamma end to end.
@@ -1860,6 +1866,7 @@ count_off_ratio() {
 }
 
 run_light_multiplies() {
+	need_magick multiply "the greyed ground's linear light was" || return
 	ground=$(sed -n 's/^const GROUND: Rgba = { red: \([0-9.]*\), green: \([0-9.]*\), blue: \([0-9.]*\),.*/\1 \2 \3/p' \
 		src/examples/campfireScene.ms)
 	luma=$(sed -n 's/^const LUMA_[A-Z]*: float32 = \([0-9.]*\);/\1/p' src/math/math3d.ms | tr '\n' ' ')
@@ -1903,6 +1910,7 @@ run_light_multiplies() {
 # unchanged: each of its three colours must be there. None of them is in the forward frame
 # without billboards (measured on the pre-M15 m14forward frames: 0 pixels of each).
 run_unlit_billboard() {
+	need_magick billboard "the flame's atlas colours were" || return
 	colours=$(sed -n 's/.*setTexturePixel(width, cellLeft + x, y, \([0-9]*\), \([0-9]*\), \([0-9]*\));/\1,\2,\3/p' \
 		src/examples/campfireScene.ms)
 	if [ "$(echo $colours | wc -w)" -ne 3 ]; then
@@ -1947,6 +1955,7 @@ flame_box() {
 }
 
 run_anchor_moves_flame() {
+	need_magick anchor "the anchored flame's shift was" || return
 	colours=$(sed -n 's/.*setTexturePixel(width, cellLeft + x, y, \([0-9]*\), \([0-9]*\), \([0-9]*\));/\1,\2,\3/p' \
 		src/examples/campfireScene.ms)
 	shifts=""
@@ -2155,7 +2164,7 @@ run_unlit_textured() {
 		CAPTURE_PREFIX="$CAPTURE/gate/$entry" "$WORK/$entry.exe" \
 			> "$WORK/$entry.run.log" 2>&1 || status=$?
 		if [ "$status" -eq 3 ]; then
-			skip "unlit-textured: $entry requires the unrun D3D11 readback backend"
+			skip "unlit-textured: $entry requires the unrun D3D12 readback backend"
 			continue
 		fi
 		if [ "$status" -ne 0 ] ||
@@ -2955,7 +2964,7 @@ run_camera_rig() {
 		CAPTURE_PREFIX="$CAPTURE/gate/$entry" "$WORK/$entry.exe" \
 			> "$WORK/$entry.run.log" 2>&1 || status=$?
 		if [ "$status" -eq 3 ]; then
-			skip "camera-rig: $entry requires the unrun D3D11 readback backend"
+			skip "camera-rig: $entry requires the unrun D3D12 readback backend"
 			continue
 		fi
 		if [ "$status" -ne 0 ] ||

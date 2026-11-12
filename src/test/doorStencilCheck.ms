@@ -1,3 +1,4 @@
+import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 // Stencil through the door: a pipeline's stencil state reaches the device, the reference is set per
 // draw without making a pipeline, the pass clears the stencil to a value or loads it, and a stencil
 // on a target with no stencil bits is refused naming the pipeline.
@@ -140,9 +141,9 @@ when (voidDummy || (windows && !voidVulkan)) {
 	} from "../gpu/target";
 	import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
 }
-when (windows && !voidDummy && !voidVulkan) {
-	import { warpDevice, warpContext } from "./d3d11Warp.h";
-	@passL("-ld3d11");
+when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
+	import { doorSetupWith } from "../gpu/doorGpu.ms";
+	import { debugLayerMessages } from "./d3d12DebugLayer";
 }
 
 const RGBA8 = 2;
@@ -172,8 +173,8 @@ when (voidDummy || (windows && !voidVulkan)) {
 	function openScene(): Scene {
 		when (voidDummy) {
 			doorSetup(null, null, RGBA8, NO_DEPTH, 1);
-		} else {
-			doorSetup(warpDevice(), warpContext(), RGBA8, NO_DEPTH, 1);
+		} else when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
+			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
 		}
 		const color: RenderTarget = RenderTarget.allocate(SIZE, SIZE, PixelFormat.Rgba8, false);
 		const depth: RenderTarget = RenderTarget.allocate(SIZE, SIZE, PixelFormat.DepthStencil, false);
@@ -190,11 +191,14 @@ when (voidDummy || (windows && !voidVulkan)) {
 		};
 	}
 
-	function closeScene(scene: Scene): void {
+	function closeScene(scene: Scene): uint64 {
 		closePipelines(scene.cache);
 		scene.color.close();
 		scene.depth.close();
+		let messages: uint64 = 0;
+		when (windows && !voidDummy && !voidVulkan && !voidGlCore) { messages = debugLayerMessages(); }
 		doorShutdown();
+		return messages;
 	}
 
 	// The color is cleared to black on every pass; the stencil is cleared to `stencilClear`, or kept
@@ -346,7 +350,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		assert pipelineOf(scene, red, plain().withStencil(maskWriter(1, 0x0F))) != first;
 		assert pipelineOf(scene, red, plain()) != first;
 		assert livePipelines() == before + 3;
-		closeScene(scene);
+		assert closeScene(scene) == 0;
 	}
 
 	test "a depth bias makes its own pipeline and the same bias reuses it" {
@@ -410,7 +414,7 @@ when (windows && !voidDummy && !voidVulkan) {
 		endPass();
 		sides = leftAndRight(scene);
 		assert sides[0] == BLACK && sides[1] == BLACK;
-		closeScene(scene);
+		assert closeScene(scene) == 0;
 	}
 
 	test "a pass clears the stencil to the value it was given and loads it when it was given none" {
@@ -430,7 +434,7 @@ when (windows && !voidDummy && !voidVulkan) {
 		endPass();
 		sides = leftAndRight(scene);
 		assert sides[0] == BLACK && sides[1] == BLACK;
-		closeScene(scene);
+		assert closeScene(scene) == 0;
 	}
 
 	test "a write mask of zero keeps the stencil and a full one replaces it" {
@@ -453,6 +457,6 @@ when (windows && !voidDummy && !voidVulkan) {
 		endPass();
 		sides = leftAndRight(scene);
 		assert sides[0] == GREEN && sides[1] == GREEN;
-		closeScene(scene);
+		assert closeScene(scene) == 0;
 	}
 }

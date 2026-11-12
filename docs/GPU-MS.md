@@ -749,6 +749,9 @@ cross-backend bound, 4 of them pending at delta 1.
 - Attribute order against the writers is only checked in the GL build (where modules carry
   names); the goldens catch a reorder on the other backends.
 - Android: GLES 3.2's `glColorMaski` is refused today (one mask for all targets); MSAA 2/8 untested.
+- A fresh texture's contents differ per backend: WebGPU reads zero (the spec's lazy clear),
+  D3D11 reads undefined memory, GL is unchecked. sokol gives no guarantee either, so main never had
+  one; a test must not read a texel it did not write (`d5e49aeb` stopped the D3D11 check doing so).
 - Android: the app driver from `main` (`86425bf1`) delivers `VoidAppEvent` through `appWindow.c` and
   links with NDK 28 (`msc build src/examples/androidEntry.ms --os=android --app=lib --cc=<ndk>/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android26-clang.exe`);
   it has never run on a device. Its window features other than `requestQuit` and `frameDuration` stop by name.
@@ -1323,6 +1326,21 @@ The gl and d3d11 edits are only type-checked on the Mac. Please run them on Wind
 - Also on Windows: the d3d11 and gl goldens, and the 2D bench frame time, to judge
   `UpdateSubresource` against the old map-discard on a vertex buffer void2d rewrites.
 
+### 2026-10-30, Windows: gpu-ms landed; D3D12 is its own arc
+
+gpu-ms landed into main as `9255aa33` after a green gate: gate.sh, gate3d.sh, and web3d.sh with
+WebGL2 at 42/42 and the WebGPU campfire presenting. The card `~/metascript/.wt/gpu-ms.md` is
+closed. Open items stay under "Known follow-ups" above. The perf work after the land starts from
+the A/B section above, with main `0cc6351b` as the last sokol side.
+
+D3D12 runs on branch `wt/d3d12`, card `~/metascript/.wt/d3d12.md`. Two of the person's decisions
+from 2026-10-28 replace step 3 of the Mac's 2026-10-28 list:
+- D3D12 replaces D3D11 on Windows, and D3D11 is deleted once D3D12 covers it, not kept as the
+  default.
+- The port follows Heaps `h3d/impl/DX12Driver.hx` with hashlink `libs/directx/dx12.cpp`. Dawn
+  `native/d3d12` and wgpu-hal `dx12` are cross-read. Mach's `d3d12.zig` is not the reference.
+
+The Mac owns no D3D12 file.
 ### 2026-11-04, Windows: D3D11 uniforms per shader constant buffer, the offset ring removed
 
 Quiet d87 (AMD Vega, msc 10a28a971, 9 rounds, pacing 16.688 ms on both sides), present ms median,
@@ -1331,3 +1349,322 @@ A sokol 0cc6351b / main 658ad56a / `wt/d3d11-uniforms`: Ui 0.036 / 0.045 / 0.041
 Ui 59.6 / 76.3 / 75.0. drawScreen now matches sokol; the gap left is `beginPass` (+3 to +7 us per
 frame) and Ui's firstPaint (+26%). Rig: `~/metascript/.scratch/voidab-win` 9c3b318, `w3-run.log`.
 
+
+### 2026-11-08, Windows: D3D12 is the default backend, D3D11 is deleted
+
+The person's order (2026-11-06): switch once D3D12 is correct and the consumers build and run,
+then optimize. Beating sokol is milestone 2, not a condition of the switch. Measured on d87 (AMD
+Vega), msc 10a28a971:
+- Logic, `-d:voidD3d12` on 884d5907, WARP with the debug layer: index 3577/3581. The four reds
+  (sfntPort, trueTypePort, kbFontPort digests; motionConformance, inbox
+  `void/2026-11-06-pulse-on-interrupt`) fail the same way on D3D11. webgpuD3d12Check 493/493,
+  doorZeroHandle 417, pipelinePrewarm 429.
+- Pixels: D3D12 against D3D11 captured in the same run, 120 identical, 3 at max delta 1
+  (filter/dropShadow, prim/effectOnUi, prim/shadowStack), 0 fail. The committed D3D11 goldens had
+  been recorded on another GPU: D3D11 itself passed only 16/123 against them (max delta 1 in 73
+  scenes, 2 in 34, no structural change), so the goldens are re-recorded on D3D12.
+- Consumers: main2d, mainCampfire, mainCardTable and Neon voidWindow, voidDraw, voidInputs open,
+  resize three times, close and exit 0. Neon voidCanvas exits 1 on a double door destroy on D3D11
+  as well (inbox `neon/2026-11-07-voidcanvas-close-door-destroy-and-windowsnative-link`).
+- Default path, no flag, after the switch and deletion: index 3577/3581 with the same four reds,
+  doorZeroHandle 417, pipelinePrewarm 429, isolated 434/433, twoViews and viewSamples 1/2/4 pass.
+
+GL core and Vulkan on Windows keep their flags (`-d:voidGlCore`, `-d:voidVulkan`) and refuse a
+host view surface with an error. Speed, the baseline milestone 2 starts from (2026-11-04, quiet
+d87, before the switch; present us median, sokol 0cc6351b / main D3D11 / D3D12 with three frames
+in flight): Ui 24 / 52 / 104, Text 48 / 54 / 196, Editor 49 / 56 / 186, Sprites 31 / 41 / 143,
+Scroll 79 / 99 / 176. firstPaint D3D12 against D3D11 (before the frame-count fix): Ui +1%,
+Text +55%, Sprites +79%, Editor +27%, Scroll +23%. Where the time goes per frame on D3D12 (us):
+commit 77-89 (ExecuteCommandLists 30-54, allocator and list reset 10-19, close 5-8); beginPass
+OMSetRenderTargets and clears 24-25, barrier flush 8-10, RTV create 7-8, DSV create 3.5. That is
+where the cost sits, not yet why D3D12 is slower; the cause is unproved. Rig
+`~/metascript/.scratch/voidab-win`, logs `d7c-run*.log`.
+
+Then, same day, on the default path with no flag (msc 10a28a971 on d87):
+- Goldens re-authored on D3D12 (`96989a6e`): against the D3D11 set 16 scenes identical, 73 at max
+  delta 1, 33 at 2, `prim/shadowStack` at 3, no shape moved. Metal on a Mac against the D3D12 set:
+  17 identical, 106 within the bound or their budgets, 0 fail of 123.
+- gate3d (`8013406f`): main's D3D11 on the same d87 and msc is the control. All 108 frames of the
+  27 captures are byte-identical between D3D11 and D3D12, both fail the same stages, and both
+  differ from the manifest recorded on the old box, so the 16 baselines are re-adopted on D3D12. `m14forward` and
+  `m16anchor` stay on their held 0.3.0 rows (compiler card `2026-10-03`).
+- The gate on Windows found four D3D12-only reds, fixed and rerun: a forced context loss destroyed
+  the device with the window's swapchain open (`d7379419`, device loss 2D, colour and 3D pass);
+  the batcher pin set the device up twice without shutting it down (`6f8db24a`, 435/435);
+  corrupted DXBC is refused only at `CreateGraphicsPipelineState`, which now names the pipeline
+  and module (`b6e95a6d`, `2a53673e`); `gate.sh` and 13 readback tests still named D3D11
+  (`dd8d75e4`). webgpuD3d12Check 493, door checks 417/429/433/429, shaderBytecodeDeviceCheck 424.
+- Consumers: main2d, mainCampfire, mainCardTable and Neon voidWindow, voidDraw, voidInputs load
+  `d3d12.dll`, resize three times and exit 0; voidCanvas exits 1 as before.
+- Not D3D12: the four index reds (the same on D3D11), JS budgets (main is over them too: windowJsEntry
+  1377873 B on main, 1377993 B here, recorded 1353519 B), the gl430 runs (d87's AMD driver lacks `WGL_ARB_create_context_robustness`), and the
+  `text/filteredDpi125` invariant (the AMD GPU draws the filtered copy one level off; D3D11 on d87
+  captured the same bytes).
+
+### 2026-11-11, Windows: why `present.ms` is higher on D3D12, measured to the driver
+
+The `present.ms` row stops its timer before the swapchain's `Present`. D3D11 does almost nothing
+before that call and the rest inside it and on a driver thread; D3D12 has no driver thread and pays
+`ExecuteCommandLists`, the list reset and the clears on the calling thread, before `Present`. Two C
+programs with no Void code reproduce the whole gap, so it is the API on this driver, not the layer.
+
+Measured on d87 (Radeon RX Vega), msc `0e04806d3e52` on every side, quiet window
+(`desk.sh run --quiet 12`, 2026-11-10T17:05Z), six rounds with the side order rotating, 120 frames a
+run, medians, us a frame. A is sokol D3D11 (tree `361d2dc75786`), M is main's last D3D11
+(`aebeccb17cc1`), B is main D3D12 (`e7f91cf76349`). The original rows and timers are untouched; a
+probe adds `QueryPerformanceCounter` and `QueryThreadCycleTime` around the timed region and around
+the native `Present`, and `QueryProcessCycleTime` over the 120 frames.
+
+| scene | `present.ms` row A / M / B | through `Present`, wall A / M / B | through `Present`, calling-thread CPU A / M / B | process CPU a frame A / M / B |
+|---|---|---|---|---|
+| Ui | 38 / 44 / 160 | 407 / 508 / 227 | 155 / 153 / 228 | 596 / 586 / 579 |
+| Text | 46 / 59 / 180 | 363 / 377 / 253 | 165 / 176 / 254 | 287 / 297 / 287 |
+| Editor | 52 / 52 / 163 | 429 / 432 / 228 | 184 / 165 / 228 | 321 / 289 / 260 |
+| Sprites | 41 / 53 / 162 | 384 / 399 / 218 | 146 / 175 / 219 | 285 / 320 / 284 |
+| Scroll | 64 / 70 / 193 | 393 / 404 / 229 | 159 / 159 / 230 | 301 / 302 / 287 |
+
+So on the row B is 3.0 to 4.2 times A; through `Present` B returns 30 to 47% sooner; on the calling
+thread B spends 24 to 54% more CPU; over the process B spends the same or up to 19% less. The native
+`Present` alone: A 316 to 376 wall of which 106 to 131 is CPU on the calling thread (the rest is
+blocked), B 66 to 74. firstPaint is 26 to 71% higher on B (2.5 to 10 ms); this entry does not explain it.
+
+The floor (`floor12.c` and `floor11.c` in the rig's `floor/`, untracked, built with `zig cc -target x86_64-windows-gnu -O2 floor12.c -ld3d12
+-ldxgi -ldxguid -luser32`, `floor11.c` with `-ld3d11`): the same swapchain (FLIP_DISCARD, 2 buffers,
+latency waitable), one pass with colour and depth clears, one instanced draw, three runs each, medians:
+
+| | before `Present`, CPU | `Present` wall / CPU | through, wall / CPU | process CPU a frame |
+|---|---|---|---|---|
+| D3D11 | 15 | 312 / 131 | 327 / 144 | 243 (calling thread 155) |
+| D3D12 | 131 | 70 / 71 | 200 / 202 | 228 (calling thread 228) |
+
+D3D12's 131 us: `ExecuteCommandLists` 42, `OMSetRenderTargets` and two clears 32, allocator and list
+`Reset` 16, RTV and DSV creation 13, the first barrier 11, `Close` 6, state and draw 6, `Signal` 3.
+Void's B sits 18 to 46 us above that floor in the timed region, sokol's A 22 to 37 us above D3D11's,
+so the two layers cost about the same and the row's gap is the floors' (131 against 15).
+
+Tried on the floor and rejected, before-`Present` CPU against the base's 131 (runs differ by about
+10): RTV and DSV created once 143 (the views drop from 13 to 4, the total does not), `BeginRenderPass`
+in place of `OMSetRenderTargets` and clears 160, no depth attachment 134, a spinning wait in place of
+the latency wait 141 (so the cost is not a cold CPU). No per-call change moves the floor.
+
+Not measured: another GPU vendor's driver, Campfire and Particles, and D3D11 on a driver without a
+worker thread. Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`quiet-run1.log`).
+
+### 2026-11-11, Windows: the rows that compare backends, and a submit thread on the floor
+
+`present.ms` stays as a same-backend regression row. Three rows now say what a frame costs whatever the
+driver defers (`reportFrameCost` in `src/examples/bench2d.ms`, clocks in `src/examples/benchClock.c`):
+`frameThreadCpu.ms` and `frameProcessCpu.ms` are CPU over the 120 measured frame periods, the calling
+thread's and every thread's, and `frameWork.ms` is the calling thread's wall time from the frame
+callback's start until the swapchain's present returned (`voidFrameWorkMs`, measured by `bridgeWin.c`
+only; a host that does not measure it prints no row). They include the scene's own tick, so a side is
+compared with a side on the same scene. First run on d87, D3D12, not quiet, three runs, medians: Ui
+frameWork 0.711, frameThreadCpu 0.717, frameProcessCpu 0.717; Text 0.308, 0.309, 0.309 (thread and
+process agree because D3D12 has no driver thread). The sokol side of an A/B is an old tree and gets
+the same three rows from the rig's patch, not from this bench.
+
+What D3D12 still loses to sokol D3D11 is calling-thread CPU, and the floor says how to take it back:
+`floor12 --submitThread` records and closes the list on the calling thread and hands it to a thread
+that runs `ExecuteCommandLists`, `Signal`, `Present` and the allocator and list `Reset`. Quiet d87
+(`desk.sh run --quiet 5`, 2026-11-11T09:22Z), four runs, medians, us a frame:
+
+| floor | calling-thread CPU through present | wall through present | process CPU a frame |
+|---|---|---|---|
+| D3D11 | 151 | 334 | 341 |
+| D3D12, one thread (Void today) | 200 | 198 | 274 |
+| D3D12, submit thread | 77 | 75 | 292 |
+| D3D12, submit thread, RTV and DSV created once | 70 | 68 | 285 |
+
+The handoff costs the calling thread 3.5 us and the wait for the submit thread at the next frame's
+start 2.2. The submit thread adds 18 us of process CPU over one thread and stays 14% under D3D11.
+With the submit calls off the calling thread, creating the views once shows (11 to 2 us), which it did
+not on one thread. Not built in Void; no reference read yet (candidates: O3DE's DX12 `CommandQueue`
+thread, bgfx's and Filament's render thread). sokol_gfx cannot do this: its calls belong to one thread.
+
+### 2026-11-12, Windows: the submit thread in Void takes calling-thread CPU below sokol's
+
+Design and the reference it ports: `docs/GPU.md` "The D3D12 submit thread". The calling thread records
+and closes the list; a thread runs `ExecuteCommandLists`, `Signal` and `Present`.
+
+Measured on d87 (Radeon RX Vega, 60 Hz), msc `e21c6e7c3666` on every side, quiet window
+(`desk.sh run --quiet 12`, 2026-11-12T04:14Z to 04:19Z, round loads 1 to 15%), six rounds with the
+side order rotating, 120 frames a run, medians, us a frame. A is sokol D3D11 (tree `361d2dc75786`,
+rows from the rig's probe), T is tree `15e5f866020d` with the submit thread, I is T's exe with
+`VOID_D3D12_INLINE_SUBMIT=1`, which is the one-thread D3D12 of the entry above.
+
+| scene | calling-thread CPU a frame A / I / T | process CPU a frame A / I / T | calling thread's wall until present returns I / T | `present.ms` row A / I / T | firstPaint ms A / I / T |
+|---|---|---|---|---|---|
+| Ui | 603 / 614 / 509 | 734 / 614 / 700 | 608 / 496 | 39 / 163 / 127 | 34 / 44 / 44 |
+| Text | 261 / 319 / 160 | 389 / 320 / 338 | 307 / 147 | 42 / 179 / 127 | 6 / 8 / 8 |
+| Editor | 256 / 302 / 159 | 385 / 302 / 342 | 294 / 149 | 41 / 173 / 129 | 12 / 15 / 15 |
+| Sprites | 282 / 334 / 185 | 408 / 334 / 361 | 324 / 173 | 40 / 172 / 125 | 4 / 7 / 7 |
+| Scroll | 292 / 369 / 184 | 419 / 369 / 368 | 366 / 178 | 78 / 237 / 158 | 12 / 16 / 15 |
+
+The two CPU columns are the same quantity on every side: cycles over the 120 measured frame periods
+(`frameThreadCpu.ms`, `frameProcessCpu.ms`; on A the probe's `wf.batch.frame.*`). Against sokol the
+calling thread spends 16% (Ui) to 39% (Text) less CPU a frame with the thread, where one-thread D3D12
+spent 2 to 26% more, and the process spends 5 to 13% less. The thread itself costs the process 0 to
+14% over one-thread D3D12. The calling thread is free 112 to 188 us sooner (`frameWork.ms`); A's
+probe times from the scene's present, not from the frame callback, so A has no value in that column:
+its 394 to 444 us there exclude the scene's tick that I and T include. No dropped frame on any side;
+min-max per cell is in the log.
+
+Not moved: firstPaint is the same with and without the thread, 2 to 10 ms behind sokol, unexplained.
+`present.ms` stops before the present call and still holds the recording, the close, the hand-off and
+the next slot's fence wait and resets, so it stays 2 to 3.3 times A; it remains a same-backend row.
+
+Checked on tree `15e5f866020d`, d87, the thread and `VOID_D3D12_INLINE_SUBMIT=1` each:
+`webgpuD3d12Check` 594/594 on WARP with the debug layer; `deviceLoss` (`-d:voidSvg`), `deviceLoss3d`
+forward, pixelArt and outlined, `twoViews`, `viewSamples` 1, 2 and 4 pass; main2d and mainCampfire
+open, resize three times, close and exit 0. `scripts/golden.sh` with the thread: 123 pass, 0 fail.
+`src/test/index.ms` with the thread: 3645 of 3682 pass; the 37 reds are the recorded ones, the four
+of the 2026-11-08 entry and the 33 of `~/metascript/.inbox/void/2026-11-04-particle-checks-red-on-main.md`
+(particles2dCheck 32, particleTrailCheck 1, CPU checks with no device). `msc test` itself exits 127 on
+d87 with this msc before it runs the binary it built (compiler inbox
+`2026-11-12-msc-test-exits-127-on-windows`), so each check here is that binary, `out/debug/_test_*.exe`,
+run through Desk.
+Not run: a real device removal (the pins force a context loss), another GPU vendor, Campfire and
+Particles timings, exclusive fullscreen (Void opens none; DXGI may send the window thread a message
+from a `Present` on another thread, and the drain blocks without pumping).
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`run2.sh`, side `T`, `quiet-run3-submit-thread.log`,
+`tab3.py`).
+
+### 2026-11-12, Windows: what firstPaint holds on D3D12, and the time to the first frame
+
+firstPaint is the first `benchScene.present()`. A probe that times every `dx12*` call on the calling
+thread (rig side `P`, `prepareP.py`) puts 4.3 to 7.9 ms of it in creation calls, three runs a scene,
+tree `15e5f866020d`, d87, not quiet:
+
+| inside the first present | ms |
+|---|---|
+| the swapchain depth, made at the first `getCurrentTexture` (`CreateCommittedResource`) | 1.6 to 1.8 |
+| the frame slot's shader-visible heap pair, made at the first bind (2048 views, 2048 samplers) | 1.4 to 1.7 |
+| buffers: upload pages and the scene's vertex and uniform buffers | 0.8 to 3.1 |
+| atlas textures | 0 to 1.0 |
+
+The pipelines are not in it: the bench makes them before the first present (2.7 ms with the driver's
+shader cache warm, 24 to 25 ms on the first run after a build), so "PSO creation inside the first
+frame" does not explain the row. Frames 1 and 2 each make their slot's heap pair again (1.3 to 2.0 ms)
+and frame 1 waits 1.3 to 1.6 ms for the submit thread to finish the first present. Before the first
+frame: `D3D12CreateDevice` 62 to 67 ms (103 to 119 on a first run), the queue 3 to 6, the swapchain 4.
+
+Fixed here: each surface keeps its own depth and multisample canvas, made when the surface opens
+or is fitted (`sizeCanvas` in `d3d12/backend.ms`), as sokol_app makes them with its swapchain
+(`_sapp_d3d11_create_default_render_target`, `sokol_app.h` at `2e75443d`). One canvas shared by
+every surface was also remade at each `getCurrentTexture` when two surfaces differ in size.
+
+Measured on d87, msc `e21c6e7c3666`, quiet windows 2026-11-12T04:58Z (six rounds: A, T, F) and
+05:08Z (three rounds: A, M, F), medians. A is sokol D3D11 `0cc6351b`, M is Void's own layer on D3D11
+(`5d02d3f0`), T is tree `15e5f866020d`, F is tree `b608378e3d1e` with the fix. "Launch to first
+frame" runs from just before the process starts to the end of the first present (`runE.sh`: the bench
+prints `Date.now()` there; the launch adds about 30 ms of noise).
+
+| scene | firstPaint ms A / M / T / F | launch to first frame ms A / M / T / F |
+|---|---|---|
+| Ui | 34.4 / 45.7 / 44.7 / 43.1 | 774 / 219 / 213 / 216 |
+| Text | 5.7 / 4.4 / 7.5 / 5.9 | 737 / 161 / 189 / 183 |
+| Editor | 12.9 / 10.6 / 15.2 / 13.8 | 735 / 165 / 178 / 196 |
+| Sprites | 4.3 / 3.5 / 7.2 / 5.5 | 742 / 203 / 190 / 198 |
+| Scroll | 12.1 / 10.9 / 15.2 / 13.3 | 742 / 160 / 209 / 173 |
+
+(M's column is from the second window, where A read 35.0, 5.8, 11.8, 4.2, 11.9 and 749, 743, 723, 719,
+736, and F 43.5, 6.1, 13.6, 5.3, 13.7 and 229, 202, 180, 214, 212.)
+
+- The fix takes 1.4 to 1.9 ms off firstPaint; it moves the work to the surface's opening, so the time
+  to the first frame does not change. F is 0.2 to 1.2 ms behind sokol on four scenes and 1.7 to 3 ms
+  behind Void's own D3D11; what is left is the heap pair and the committed resources above.
+- Ui's 9 ms is not the backend: Void's D3D11 has it too (45.7 against sokol's 34.4).
+- The window opens its first frame 540 to 570 ms sooner than the sokol build on every scene, on D3D11
+  and D3D12 alike, so that is the tree and its layer, not the API; where sokol's build spends it was
+  not profiled. D3D12 is 10 to 50 ms behind Void's D3D11 there, within three rounds' spread.
+
+Checked on tree `b608378e3d1e`, d87: `webgpuD3d12Check` 595/595 with the thread and inline (one new
+test: two surfaces of different sizes keep their depth handle across three frames, nothing retired),
+the window pins of the entry above both ways, `scripts/golden.sh` 123 pass, the index at its 37
+recorded reds.
+
+Not done, in the order the numbers suggest: one shader-visible heap pair bumped across frames and
+recycled by serial, as Dawn's `ShaderVisibleDescriptorAllocator` does (not read line by line yet),
+in place of a pair per frame slot; buffers and textures placed in pooled heaps instead of one
+committed resource each; `D3D12CreateDevice`'s 62 ms.
+
+Rig: `quiet-run4-first-frame.log`, `quiet-run5-first-frame-d3d11.log`, `probe1-first-frame-calls.log`,
+`probetab.py`, sides `EA`, `EM`, `ET`, `EF`.
+
+### 2026-11-12, Windows: one shader-visible heap of each kind, handed out as a ring by submit serial
+
+The pair of shader-visible heaps a frame slot made at its first bind (the 1.4 to 1.7 ms row of the
+entry above, paid again in frames 1 and 2) is gone. The device makes one view heap (4096) and one
+sampler heap (256) when it opens and hands ranges out as a ring keyed by the submit serial, a port of
+Dawn `da6952f30` read line by line (anchors and what is not ported: GPU.md, "Where it differs from
+Heaps"). A probe of every `dx12*` call (rig side `PR`, three runs a scene, in the window below): the
+two heaps cost 0.95 to 1.27 ms together at device open, before the first present, and frames 1 and 2
+create no descriptor heap.
+
+Measured on d87, msc `e21c6e7c3666`, one quiet window 2026-11-12T06:23Z to 06:29Z (load 6% before, 0%
+after), six rounds, sides interleaved with the order rotating, medians. A is sokol D3D11 `0cc6351b`,
+F is tree `b608378e3d1e` (a pair per frame slot), R is tree `a0fcdfe59852`.
+
+| scene | firstPaint ms A / F / R | launch to first frame ms A / F / R | calling-thread CPU a frame ms F / R |
+|---|---|---|---|
+| Ui | 34.3 / 42.8 / 41.3 | 746 / 212 / 204 | 0.463 / 0.465 |
+| Text | 5.9 / 6.1 / 4.4 | 694 / 179 / 179 | 0.158 / 0.153 |
+| Editor | 11.8 / 13.4 / 11.7 | 726 / 191 / 187 | 0.156 / 0.159 |
+| Sprites | 4.3 / 5.5 / 3.7 | 723 / 190 / 187 | 0.171 / 0.172 |
+| Scroll | 11.8 / 13.5 / 11.6 | 736 / 188 / 177 | 0.178 / 0.184 |
+
+- firstPaint drops 1.4 to 1.9 ms on every scene; R's highest round is below F's lowest on four, and on
+  Ui the ranges overlap (40.7 to 42.9 against 42.1 to 44.9). Against sokol R is level on Editor and Scroll (0.1 and 0.2 ms ahead) and 0.6
+  and 1.5 ms ahead on Sprites and Text; Ui stays 7 ms behind, which Void's D3D11 had too.
+- The time to the first frame and the frame rows (`frameThreadCpu.ms`, `frameWork.ms`,
+  `frameProcessCpu.ms`, `present.ms`) do not move: every R median lies inside F's range.
+- Not measured: memory (three pairs of 2048 + 2048 descriptors became 4096 + 256, by the sizes
+  alone), and any scene that fills a heap. No bench does, so growth and the pool run only in the
+  checks below, on WARP.
+
+Checked on tree `1319b2ed921b` (R plus a counter of heaps made and its pin), d87:
+`webgpuD3d12Check` 598/598 with the submit thread and inline. Two ring tests replace the cursor
+test; 300 groups in a frame grow the sampler heap once and five such frames grow it at most twice;
+4200 groups a frame fill the 2048-sampler heap twice, the first frame makes five heaps and three more
+frames make at most three, where making two a frame would give eleven. `deviceLoss`, `deviceLoss3d`
+forward, pixelArt and outlined, `twoViews`, `viewSamples` 1, 2 and 4, main2d and mainCampfire resize
+three times and close, both ways. `scripts/golden.sh` 123 pass on tree `a0fcdfe59852`. The index was
+not rerun: only `d3d12/descriptor.ms` changed, and its consumers are the backend these checks drive.
+
+Rig: `quiet-run6-visible-heap-ring.log`, `tabE.py`, sides `ER`, `PR`, `runP2.sh`.
+
+### 2026-11-12, Windows: what creating a buffer or texture costs, committed against placed
+
+Before choosing how to stop paying one `CreateCommittedResource` per buffer and texture (4 to 7 ms
+of buffers and 2 to 3 ms of textures before the first present, probe side `PR`), a C program creates
+the sequence the 2D benches create and keeps it alive, one variant a process: committed as Void does
+now, committed with `D3D12_HEAP_FLAG_CREATE_NOT_ZEROED`, and placed in heaps of at least 4 MB per
+kind (buffers, upload, textures) with and without that flag, the shape of Dawn `da6952f30`
+`ResourceAllocatorManagerD3D12.cpp` (`CreatePlacedResource`, `kMinHeapSize`). d87 (AMD Vega), six
+rounds interleaved, medians in microseconds, not a quiet window:
+
+| created | committed | committed, not zeroed | placed | placed, not zeroed |
+|---|---|---|---|---|
+| upload buffer 2 MB (first in its heap) | 863 | 843 | 995 | 1047 |
+| texture 2048 x 2048 rgba8 (first, 16 MB) | 2754 | 2757 | 2762 | 2791 |
+| default buffer 64 KB, first | 814 | 762 | 1332 | 1337 |
+| default buffer 64 KB, next three | 450 to 525 | 423 to 466 | 1 to 4 | 1 to 2 |
+| texture 512 x 512, first | 624 | 564 | 1104 | 1112 |
+| texture 512 x 512, second | 555 | 512 | 12 | 11 |
+| upload buffer 1 MB, two | 500, 424 | 452, 393 | 3, 1 | 2, 1 |
+| all ten | 7994 | 7578 | 6244 | 6370 |
+
+- A committed resource costs 0.4 to 0.9 ms whatever its size up to 2 MB; the same resource placed in
+  a heap that already exists costs 1 to 12 us. The first placement of a kind pays for its heap (1.0
+  to 1.3 ms for 4 MB), more than the committed resource it replaces.
+- The 16 MB texture costs 2.75 ms every way: that is the memory, not the call, and pooling does not
+  touch it.
+- Skipping the zero fill is not where the time goes: 5% on the committed sequence and nothing on the
+  placed one, inside the rounds' ranges. Dawn sets the flag because it clears resources itself
+  (`Toggle::D3D12CreateNotZeroedHeap`); Void does not track initialisation, so the flag would show a
+  new texture the process's old memory for no measured gain. Rejected.
+- So pooled heaps are worth about 1.7 ms of this 8 ms sequence at launch, and their larger effect is
+  on a resource created while the app runs: 0.4 to 0.9 ms inside a frame becomes microseconds.
+
+Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`.

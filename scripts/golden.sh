@@ -7,7 +7,7 @@
 #   sh scripts/golden.sh --self-check    prove the verdict decision against known inputs
 #   sh scripts/golden.sh --update        capture, then copy out/golden -> tests/golden
 #   sh scripts/golden.sh --backend gl    the GL core 4.3 desktop build (glsl430), judged against
-#                                        the D3D11 goldens under the cross-backend bound
+#                                        the D3D12 goldens under the cross-backend bound
 #   sh scripts/golden.sh --backend metal the macOS Metal window, judged the same way
 #   sh scripts/golden.sh --backend vulkan the Windows Vulkan window, judged the same way
 #   sh scripts/golden.sh prim/ snap/x    only the rows whose name starts with one of these
@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.."
 export VOID_QUIET_WINDOW=1
 
 MSC="${MSC:-msc}"
-BACKEND_DIR=d3d11
+BACKEND_DIR=d3d12
 RUNNER=out/goldenRunner.exe
 COMPARE=out/goldenCompare.exe
 . scripts/goldenDefines.sh
@@ -31,7 +31,7 @@ BACKEND_FLAGS=""
 
 mode=all
 filters=""
-backend=d3d11
+backend=d3d12
 while [ $# -gt 0 ]; do
 	arg="$1"
 	shift
@@ -48,7 +48,7 @@ while [ $# -gt 0 ]; do
 done
 
 case "$backend" in
-	d3d11) ;;
+	d3d12) ;;
 	gl)
 		BACKEND_DIR=gl430
 		RUNNER=out/goldenRunnerGl.exe
@@ -63,11 +63,11 @@ case "$backend" in
 		RUNNER=out/goldenRunnerVulkan.exe
 		BACKEND_FLAGS="-d:voidVulkan --passC=-DVOID_VULKAN"
 		;;
-	*) echo "golden.sh: --backend is d3d11, gl, metal or vulkan, not '$backend'" >&2; exit 2 ;;
+	*) echo "golden.sh: --backend is d3d12, gl, metal or vulkan, not '$backend'" >&2; exit 2 ;;
 esac
-# The D3D11 set is the one authored golden set; another backend is only judged against it.
-if [ "$mode" = update ] && [ "$backend" != d3d11 ]; then
-	echo "golden.sh: --update writes the D3D11 goldens only; --backend $backend is judged against them" >&2
+# The D3D12 set is the one authored golden set; another backend is only judged against it.
+if [ "$mode" = update ] && [ "$backend" != d3d12 ]; then
+	echo "golden.sh: --update writes the D3D12 goldens only; --backend $backend is judged against them" >&2
 	exit 2
 fi
 
@@ -239,9 +239,9 @@ capture() {
 	[ "$failures" -eq 0 ]
 }
 
-# D3D11 is judged for byte identity; any other backend's captures under the cross-backend bound.
+# D3D12 is judged for byte identity; any other backend's captures under the cross-backend bound.
 compare() {
-	if [ "$BACKEND_DIR" = d3d11 ]; then
+	if [ "$BACKEND_DIR" = d3d12 ]; then
 		"$COMPARE"
 	else
 		VOID_CONFORM="$BACKEND_DIR" "$COMPARE"

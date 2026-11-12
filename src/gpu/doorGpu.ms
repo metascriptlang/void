@@ -328,6 +328,10 @@ export function doorSetup(
 	if ((depthFormat as PixelFormat) != PixelFormat.None) {
 		environment.depthFormat = textureFormatOf(depthFormat as PixelFormat);
 	}
+	doorSetupWith(environment);
+}
+
+export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	device = requestDevice(environment);
 	shaders.length = 0;
 	pipelines.length = 0;
@@ -515,7 +519,7 @@ export struct DoorAttribute {
 
 function formatBytes(format: GPUVertexFormat): int32 {
 	return match (format) {
-		"float32" | "unorm8x4" => 4,
+		"float32" | "unorm8x4" | "uint32" => 4,
 		"float32x2" => 8,
 		"float32x3" => 12,
 		"float32x4" => 16,

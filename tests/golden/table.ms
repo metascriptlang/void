@@ -595,11 +595,11 @@ export function sceneExclusion(directory: string, name: string): string {
 }
 
 export function backendDirectory(backend: int32): string {
-	if (backend == 1) { return "d3d11"; }
 	if (backend == 2) { return "gles3"; }
 	if (backend == 3) { return "webgl2"; }
 	if (backend == 4) { return "gl430"; }
 	if (backend == 5) { return "metal"; }
 	if (backend == 6) { return "vulkan"; }
+	if (backend == 7) { return "d3d12"; }
 	return "none";
 }

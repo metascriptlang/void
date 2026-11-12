@@ -1,4 +1,4 @@
-import { doorSetup, doorSubmitFrame, doorFrameStat, doorReadTexture, DOOR_STAT_COUNT } from "../../src/gpu/doorGpu";
+import { doorSetup, doorShutdown, doorSubmitFrame, doorFrameStat, doorReadTexture, DOOR_STAT_COUNT } from "../../src/gpu/doorGpu";
 import { RenderTarget } from "../../src/gpu/target";
 import { PixelFormat } from "../../src/gpu/door";
 import { Scene2D, NodeRef } from "../../src/void2d/node";
@@ -16,8 +16,8 @@ import { BlendMode } from "../../src/gpu/state";
 
 when (voidDummy) {
 } else when (windows) {
-	import { warpDevice, warpContext } from "../../src/test/d3d11Warp.h";
-	@passL("-ld3d11");
+	import { doorSetupWith } from "../../src/gpu/doorGpu.ms";
+	import { D3D12_DEBUG_LAYER } from "../../src/test/d3d12DebugLayer";
 } else when (macos) {
 	import { metalSystemDevice } from "../../src/test/metalDevice.h";
 	@compile("../../src/test/metalDevice.m");
@@ -79,7 +79,8 @@ function setupDevice(): void {
 	when (voidDummy) {
 		doorSetup(null, null, RGBA8, PixelFormat.Depth as int32, 1);
 	} else when (windows) {
-		doorSetup(warpDevice(), warpContext(), RGBA8, NO_DEPTH, 1);
+		doorShutdown();
+		doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
 	} else when (macos) {
 		doorSetup(metalSystemDevice(), null, RGBA8, NO_DEPTH, 1);
 	}

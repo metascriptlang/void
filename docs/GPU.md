@@ -245,6 +245,219 @@ The JS target calls `navigator.gpu` through `extern class` declarations in a `.j
 `Vec<float32>` is a plain JS Array there and only a fixed `float32[N]` is a `Float32Array`, so
 `writeBuffer` copies a growable array into a typed array on JS.
 
+## D3D12
+
+`src/webgpu/d3d12/` replaces `d3d11/` on Windows (arc `d3d12`, card `~/metascript/.wt/d3d12.md`).
+Its gold standard is Heaps `h3d/impl/DX12Driver.hx` at `b9aa6dcb` together with its C layer,
+hashlink `libs/directx/dx12.cpp` at `d7c31e6`. Dawn `native/d3d12` at `1716e88` covers what the
+WebGPU facade asks for and Heaps' API never needed. The file split follows `vulkan/`: `frame`,
+`tracker`, `descriptor`, `resources`, `pipeline`, `pass`, `conv`, `surface` and `window` .ms
+files over a thin `d3d12.c`, where every call returns an `int32` status and native objects come
+back as `uint64` out-params. There is no `memory.ms`, because Heaps uses committed resources
+everywhere (`DX12Driver.hx:2245-2259`, `:2554`).
+
+What it takes from Heaps:
+- **Frames.** Two frames in flight, each with its own command allocator. One fence carries a
+  serial per submit, and a resource destroyed during a frame is released once that frame's
+  serial completes (Heaps' `toRelease`, `:306-344`, `:1117-1176`, `:3639-3653`).
+- **Resource states.** Each resource has a state and a target state. A transition is queued
+  and only issued, as one batch, before the next clear, draw, copy or dispatch (`:1354-1431`);
+  a dispatch queues a UAV barrier the same way (`:3693-3701`).
+- **Descriptors.** Persistent views and samplers live in CPU heaps (a block free list, samplers
+  deduplicated, `:531-571`, `:2909-2921`). A bind group's descriptors are copied into the
+  shader-visible heaps once per submit that uses the group (`:3592-3637`, `:2770-2773`).
+- **Uploads and readback.** Upload pages are 256-aligned and reset after the frame's fence
+  (`:182-304`). A transient buffer that no shader writes and no copy targets lives in an
+  upload heap with one copy per frame slot, so `writeBuffer` is a memcpy and a draw reads it in
+  place, with no copy or barrier inside the pass (`:235-304`, `:2963-2976`); a copy into it stops,
+  as on D3D11. Textures are written through `GetCopyableFootprints` (`:2685-2707`). Readback
+  uses a READBACK resource and a wait (`:1693-1742`).
+- **Swapchain.** `CreateSwapChainForHwnd` on the direct queue, FLIP_DISCARD with tearing
+  allowed (`dx12.cpp:518-539`). Resize waits for the GPU, releases the back buffers and calls
+  `ResizeBuffers` (`:1230-1296`).
+
+Where it differs from Heaps, and why:
+- **The frame slot is not the back-buffer index** (Heaps `:1119`). Void submits without a
+  window (tests, `mapAsync`) and to several surfaces, so frames go round a serial ring, as in
+  `vulkan/frame.ms` and Dawn's allocator pool (`QueueD3D12.cpp:232-276`).
+- **One shader-visible heap of each kind for the device, handed out as a ring by submit serial**
+  (`VisibleHeap`, `allocate`, `reclaim`, `switchVisible` in `d3d12/descriptor.ms`), as Dawn
+  `da6952f30` does: `ShaderVisibleDescriptorAllocatorD3D12.cpp` (`AllocateGPUDescriptors`,
+  `AllocateAndSwitchShaderVisibleHeap`, `IsAllocationStillValid`), `RingBufferAllocator.cpp`
+  (`Allocate`, `Deallocate`) and `BindGroupStateTracker::Apply` in `CommandBufferD3D12.cpp`. Heaps
+  keeps scratch heaps per frame (`:147-180`); a pair made at each frame slot's first bind cost 1.3
+  to 2.0 ms in each of the first three frames (GPU-MS.md, 2026-11-12). The two heaps are made with
+  the device at Dawn's sizes (4096 views, 256 samplers). A range belongs to the submit that copied
+  it and is free once that serial completes. A full heap is replaced by one twice its size, up to
+  D3D12's limits (1,000,000 views at tier 1, 2048 samplers); at the limit full heaps wait in a pool
+  and the oldest is taken back once its serial completes. Two parts of Dawn are not ported: its
+  `SamplerHeapCache` (groups with the same samplers share one sampler table; here each group
+  copies its own, so many groups in a frame grow the sampler heap sooner), and its residency
+  manager.
+- **Group 0 is root CBVs.** Uniform blocks bind as up to 8 root constant buffer views,
+  addressed by buffer address plus dynamic offset (Dawn, `PipelineLayoutD3D12.cpp:61-64`,
+  `CommandBufferD3D12.cpp:631-641`). Heaps copies its uniforms into root constants on every
+  draw (`:1885-1906`, `:2955-3027`), because its shaders get their constants from the CPU. A
+  WebGPU uniform block is a GPU buffer at a dynamic offset, which root constants cannot carry
+  without a CPU copy. Group 1 uses Heaps' per-stage tables (SRV/UAV and samplers, `:1984-2036`),
+  because HLSL view registers are counted per stage (`shader/layout.ms:329-370`).
+- **Feature level 11_0** (Dawn, `BackendD3D12.cpp:86`), not Heaps' 12_0 (`dx12.cpp:434`).
+  Heaps needs 12_0 for DXIL at shader model 6; Void keeps DXBC from fxc, and the backend must
+  run on the D3D11 backend's hardware floor (`host/bridgeWin.c:283`).
+- **WARP is reachable.** Heaps skips software adapters (`dx12.cpp:423-428`), but the checks run
+  on WARP, so the backend takes `IDXGIFactory4::EnumWarpAdapter` when asked for it.
+- **A buffer's state decays to COMMON after a submit** (Dawn, `BufferD3D12.cpp:361-436`). Heaps
+  keeps the recorded state across `ExecuteCommandLists`. Once a promoted resource has decayed, a
+  barrier issued from that recorded state names the wrong before-state.
+- **PSOs are built at `createRenderPipeline`.** A WebGPU pipeline already names its formats,
+  layout and blend (Dawn, `RenderPipelineD3D12.cpp:414`), so Heaps' lazy pipeline cache
+  (`:3326-3451`) is not needed.
+- **From Dawn, because Heaps has none of it:** MSAA resolve, a copy splitter for buffer
+  offsets that are not 512-aligned (`TextureCopySplitter.cpp`; Void only asks for a texel
+  multiple), MAP_READ and MAP_WRITE buffers on READBACK and UPLOAD heaps, occlusion queries,
+  and `DEVICE_REMOVED` reported as device loss along with its reason
+  (`DeviceD3D12.cpp:777-783`).
+- `dx12.cpp:886` passes `&data` to `CheckFeatureSupport`, so the caller's buffer is never
+  written; the port passes `data`.
+- **Device removal.** Heaps treats every failed call as fatal (`dx12.cpp:57`) and Dawn loses the
+  device on any `DEVICE_REMOVED`. Void recovers only a removal that a submit reports after the
+  frame's fence signal was queued: the backend marks the device removed, the next Present
+  returns the code, and the host rebuilds through `deviceRemoved` in `host/bridgeWin.c` with the
+  action from `webgpu/dxgi/removal.ms`, as on D3D11. Any other removal stays fatal (`submitted`
+  in `d3d12/backend.ms`).
+- **Swapchains.** The window chain is Heaps' FLIP_DISCARD; a composition chain (host views)
+  keeps D3D11's FLIP_SEQUENTIAL with premultiplied alpha (`voidPlatformSurfaceCreate` in
+  `host/bridgeWin.c`). Both have 2 buffers, as Heaps on desktop (`DX12Driver.hx:845`); there is
+  no mailbox, which Dawn gives 3 (`d3d/SwapChainD3D.cpp:46-58`). Heaps sets ALLOW_TEARING on
+  every chain and on every Present at interval 0 (`dx12.cpp:522`, `:532`, `:1136`); Void sets it
+  as Dawn does, only under the immediate mode (`SwapChainD3D.cpp:72-80`, `:296-297`), and only
+  when DXGI reports `DXGI_FEATURE_PRESENT_ALLOW_TEARING`.
+- **The surface closes before `doorShutdown`.** The backend refuses to shut down with a surface
+  open, because a swapchain holds the queue and its back buffers; D3D11's `_cleanup` shut the
+  door first.
+
+Where it differs from Dawn, and why:
+- **One global UAV barrier after each dispatch**, as Heaps (`:1417-1421`, `:3693-3701`); Dawn
+  issues one per written resource (`BufferD3D12.cpp:395-397`, `TextureD3D12.cpp:510-512`).
+- **Occlusion queries count samples** (`D3D12_QUERY_TYPE_OCCLUSION`), the contract the D3D11
+  backend and its pins hold; Dawn uses `BINARY_OCCLUSION` (`CommandBufferD3D12.cpp:78-84`).
+  Heaps has no occlusion query (`:3471-3473`).
+- **Timestamps become nanoseconds on the CPU**, with Heaps' formula (`:3524`), after a blocking
+  wait; Dawn converts them in a compute pass on the GPU (`QueryHelper.cpp:193`). So
+  `resolveQuerySet` submits the encoder's work so far, waits for it, and writes the values into
+  the destination through `writeBuffer`, the same ceiling as D3D11's `resolveQuerySet`. The
+  upgrade, once a caller resolves every frame, is Dawn's `ResolveQueryData` into the destination
+  (`CommandBufferD3D12.cpp:1364`) followed by its conversion pass.
+
+Where it differs from D3D11, and why:
+- **A vertex shader that reads a binding visible only to the fragment stage fails PSO creation**,
+  where D3D11 reads zero (the second half of "a texture and sampler visible to vertex and
+  fragment are bound in both stages" in `test/webgpuD3d11Check.ms`). A root signature table
+  exists only for the stages its visibility names, so `webgpuD3d12Check.ms` does not port that
+  half.
+- **Views, samplers and shader modules carry no native name.** On D3D12 they are descriptors and
+  DXBC blobs, not `ID3D12Object`s, so labels reach only buffers, textures, pipelines and query
+  heaps.
+
+## Threads and the frame
+
+Void's device is called from one thread, which records native commands as the calls come and submits
+and presents itself. Twelve projects were read for where they put that work (2026-11-11; Dawn
+`da6952f30`, wgpu `4fb3cca`, Bevy `2bddbdfd7`, bgfx `fddd700`, Filament `0c00399`, Godot `e7cfa29`,
+Flutter `b98afb5`, Zed `985bbf4`, O3DE `f3a23b1`, Diligent `2421a07`, The Forge `cd50468`, Heaps
+`25f9a88f`, sokol at the pin). They fall into four shapes:
+
+| shape | who | what crosses to the other thread |
+|---|---|---|
+| one thread records, submits and presents | sokol, Heaps, The Forge, Diligent's immediate context, Dawn native, wgpu, Zed gpui | nothing |
+| the whole renderer on its own thread, above the GPU layer | Flutter (raster thread), Bevy (render world) | the scene: Flutter's `LayerTree` through a `Pipeline` of depth 1 or 2 (`shell/common/animator.cc` `Animator` constructor), Bevy's render `SubApp` through two `bounded(1)` channels (`bevy_render/src/pipelined_rendering.rs`) |
+| the calling thread encodes a backend-neutral stream, a render thread replays it into native calls, submits and presents | bgfx (`src/bgfx.cpp` `Context::frame`, `Context::renderFrame`), Filament (`backend/include/private/backend/CommandStream.h` `DECL_DRIVER_API`), Godot's separate thread model (experimental, off by default) | the encoded frame; bgfx holds exactly one between two semaphores |
+| threads record native lists, the queue's own thread executes and presents | O3DE (`RHI/DX12/Code/Source/RHI/CommandQueue.cpp` `ExecuteWork`) | a closure holding the lists, the fence value and the swapchains to present |
+
+What they agree on, and where Void stands:
+- **Neither WebGPU implementation has a thread inside it.** Dawn replays its stream and calls
+  `ExecuteCommandLists` on the thread that called `submit` (`native/d3d12/QueueD3D12.cpp`
+  `SubmitImpl`, `SubmitPendingCommandsImpl`); wgpu does the same at `finish` and `submit`. Threads are
+  added above (Bevy) or around (Chromium's wire). Void's one-thread device is this shape, so the
+  direction of the layer stands; a thread is an addition per backend, not a redesign.
+- **A handle exists before its object** wherever creation is deferred (bgfx's handle index, Filament's
+  `createXS` then `createXR`). Void's handles are pool ids made in `device.ms`, so a deferred backend
+  would not change the surface.
+- **Destruction waits for a submission serial and a fence** in every project that defers it. Void's
+  `retire` and `collect` in `d3d12/frame.ms` are that. Diligent states the rule Void must keep once
+  submitting is on another thread: a release is stamped with the next submission number, and the
+  fence is signalled atomically with the execute (`GraphicsEngineD3D12/src/CommandQueueD3D12Impl.cpp`
+  `Submit`).
+- **Resize, readback, wait-idle and shutdown drain first.** Each one flushes what is pending, waits a
+  fence, drops the back-buffer references and only then calls `ResizeBuffers` (Dawn
+  `d3d/SwapChainD3D.cpp`, wgpu `wgpu-core/src/instance.rs`, O3DE `SwapChain_Windows.cpp`
+  `ResizeInternal` after `WaitForIdle`, Diligent `SwapChainD3D12Impl.cpp`).
+- **One code path serves threaded and unthreaded runs**: bgfx runs `renderFrame` inline from `swap`
+  when `m_singleThreaded`, Filament's `flush` calls `execute` when `UTILS_HAS_THREADING` is 0, Godot's
+  `draw` runs `_draw` inline.
+- **A frame does not compile.** Flutter and gpui ship compiled shaders and make their fixed pipelines
+  at start, Flutter on workers; Dawn's `CreateRenderPipelineAsync`, Godot and Filament compile on a
+  worker pool. Void
+  makes a PSO at `createRenderPipeline` on the calling thread, inside the first frame that asks.
+
+### The D3D12 submit thread
+
+Measured need and gain: `docs/GPU-MS.md`, the two 2026-11-11 entries and the 2026-11-12 one. The
+design is O3DE's queue thread with bgfx's and Bevy's depth of one frame. The thread and its queue are
+`dx12Submit*` in `src/webgpu/d3d12/d3d12.c`, a port of O3DE's `CommandQueue::ProcessQueue`,
+`QueueCommand` and `FlushCommands` (`Gems/Atom/RHI/Code/Source/RHI/CommandQueue.cpp` at `f3a23b1`):
+one lock, one condition the thread sleeps on, one the callers sleep on, and idle meaning the queue
+is empty and no item runs.
+
+- The calling thread records and closes the list as before. Work items then cross to the submit
+  thread, served first in, first out: `submit` queues one that runs `ExecuteCommandLists` and
+  `Signal`, `presentSurface` queues one that runs `Present`. O3DE carries all three in one item
+  (`RHI/DX12/Code/Source/RHI/CommandQueue.cpp` `ExecuteWork`) because its frame graph knows the
+  swapchains at submit; Void's host presents in a call of its own, so the order is kept by the queue.
+  The queue holds 8 items and a caller waits when it is full; the fence wait on a slot's reuse holds
+  it to two submits, since reopening a slot waits for the submit two before.
+- At most one frame waits. The calling thread waits for the submit thread to be idle when the next
+  frame acquires its back buffer; with vsync pacing it already is (2 us on the floor). O3DE waits at
+  the end of the frame instead (`CommandQueueContext::End` calls `FlushCommands`), which takes the
+  CPU off the frame thread but not the wall time; bgfx and Bevy let the caller build the next frame
+  meanwhile.
+- The list travels with its item and the next frame records into another, one list per ring slot.
+  The fence wait for a slot and its allocator and list `Reset` stay on the calling thread, before
+  recording (The Forge `01_Transformations.cpp` `Draw`, Diligent `CommandListManager.cpp`, O3DE
+  `ObjectPool.h`). The floor's variant reset on the submit thread; that is 16 us to measure after the
+  reference shape works, not the starting point.
+- `GetCurrentBackBufferIndex` is read only while the submit thread is idle. No project reads it with
+  a `Present` queued: The Forge and Diligent read it on the presenting thread, O3DE counts it itself.
+- `getCurrentTexture`, `fitSurface`, `closeSurface`, `mapAsync`, `idleSerial` and `destroy` drain the
+  submit thread first (`drained` in `d3d12/backend.ms`).
+- The first failed `Present` or `Signal` is kept by the submit thread and read at the next drain, where
+  the backend marks the device removed; the host's next present then gets the code, the path
+  `presentSurface` already had. O3DE's handler is once-only under a mutex because several threads
+  report (`Device_Windows.cpp` `OnDeviceRemoved`). The frame between the failure and that present is
+  recorded on a removed device, where a creation call stops the process, as a creation after a removal
+  always did. No pin removes a real device (the device-loss pins force a context loss), so this path
+  is read against the code, not run.
+- The failure also sets an event the host waits on beside the swapchain's latency waitable
+  (`surfaceReady` and `voidWindowAwaitFrame` in `src/host/bridgeWin.c`). Without it the report depends
+  on the latency waitable being released after a `Present` that failed, which nothing here measured.
+- A removed device completes every fence value, so the fence wait that reopens a slot no longer proves
+  its list was executed; `reopen` in `d3d12/frame.ms` drains before it resets that list.
+- `VOID_D3D12_INLINE_SUBMIT=1` starts no thread and runs each item where it is queued, through the
+  same code and the same kept failure, for the checks and for the A/B.
+
+No project hands closed native lists to a thread that only submits while the caller runs a frame
+ahead; O3DE does the first half, bgfx and Bevy the second, each on its own kind of hand-off. The
+larger shape, a stream and a render thread as in bgfx and Filament, would also move the 60 us of
+native recording off the calling thread and is the only one that reaches GL, whose context belongs to
+one thread; it replaces the immediate backends, so it waits until a second backend shows the same
+loss.
+
+Not solid yet, found by this read: PSOs built inside the first frame that asks (the benches make
+theirs before the first present, so this is not what firstPaint measured: `docs/GPU-MS.md`, the second
+2026-11-12 entry); device removal recovered only when a submit reports it, and not for host views; the
+one-thread contract of the device is nowhere asserted (Filament asserts its single writer in
+`CommandStream.h`); every backend but D3D12 judged against sokol on `present.ms` alone.
+
 ## Coverage against sokol's pin
 
 The layer covers every backend and platform that sokol `2e75443d` covers, Vulkan included and
@@ -428,7 +641,7 @@ Each item is built once a probe shows the cost it removes; the A/B against main 
 
 ## Steps
 
-The card `~/metascript/.wt/gpu-ms.md` tracks where the branch is. The order: the API module
+The arc landed into main as `9255aa33`; D3D12 continues on the card `~/metascript/.wt/d3d12.md`. The order was: the API module
 and the D3D11 backend, then void2d, void3d and the door on it; WebGPU (C through
 `webgpu.h`, JS through `navigator.gpu`); GL; window and time; shader tables without
 `sokol_gfx.h`; Metal; delete every sokol include.
