@@ -6714,10 +6714,13 @@ Win32 client-size fix), msc `e21c6e7c3666`, `--release`; Bevy `84e2d2c`, the sam
 1920x1080 as requested (`cubes.framebuffer`, the client was 1724x1080 before the size fix); Bevy's
 window asks for 1920x1080 at scale factor 1 (`many_cubes.rs:136`), not measured. void3d's
 per-second average still climbs with the camera's turn, 20 to 32 ms in the clean round 2, and
-rounds 1 and 3 carry a 3-4 s stretch at 61-95 ms that round 2 does not; whether that stretch is
-the box or void3d is not known (`cubesab.ps1` prints no phase lines). An earlier non-quiet 8 s
-run with `BENCH_CUBES_PHASES=1` put prepareFrame at 19.0 ms of the frame, collectVisible 13.0,
-stageRows 3.1, appendRows 0.6: the frame is still the CPU cull on one thread.
+rounds 1 and 3 carry a 3-4 s stretch at 61-95 ms that round 2 does not. Three more void3d-only
+rounds in a second quiet window, `BENCH_CUBES_PHASES=1`, did not show it: each second's frame
+follows prepareFrame (18.2-18.9 ms at 3-4 s, 26.5-26.7 at 20 s), so the stretch was most likely
+the box, not proved. The climb is the turn's cost on one thread: collectVisible 12.3-12.5 →
+16.6-16.8 ms and stageRows 2.6 → 6.8-6.9 ms over the 20 s, sortByMaterial flat at 1.0, appendRows
+flat at 0.55-0.6. What is left against Bevy is the CPU cull and staging, which Bevy runs on about
+24 threads and its GPU preprocessing pass.
 
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
