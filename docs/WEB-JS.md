@@ -136,16 +136,22 @@ No metadata-stripping workaround or nonshipping removal control was used. The pr
 ## Remaining proof
 
 Compiler fixes for the three reproduced issues below are delivered in installed BUILD
-`56ad1fdf80f`. The new GL consumer check did **not** run: its provenance wrapper returned
-`REFUSED expected binary/support 56ad1fdf80f, got binary= support=` (rc 86) before build,
-despite printing the matching BUILD lines. No consumer success on the new compiler is
-claimed; the earlier measurements retain their named `f357ebc1c7a` scope.
+`56ad1fdf80f`. A `56ad` rerun refused itself before building because an ad-hoc provenance
+check parsed the host's BUILD file empty; `run-remote.sh` itself names the msc it provisions
+(`run-remote: msc e21c6e7c3666 on rtx`), and the host's own `~/.metascript/BUILD` is a different
+build, so that check read the wrong file. The earlier measurements keep their `f357ebc1c7a` scope.
 
-- **JS initialization:** on `f357ebc1c7a`, the exported-global/ref three-module repro and the real
-  WebGL2 frame stub still fail with unboxed `Pool.slots` reads. The stub reports the error in
-  `Pool_alive → Pool_slotIndex → Pool_record → adoptSwapchainTexture`; no draw submits.
-  Compiler-worker delivered the corresponding fix `9f367ef718f` in `56ad1fdf80f`; the real
-  Void consumer still needs its new-toolchain rerun.
+- **JS initialization:** on `e21c6e7c3666` (2026-11-12) `main2dWeb` builds on both backends
+  (192 modules, ~8 s each on rtx), and in the browser (Aside, the person's Mac, unminified) both
+  stop at the first sampler: an omitted literal-union field of `GPUSamplerDescriptor` is
+  `undefined` on JS (`mipmapFilter` on WebGL2, `addressModeW` on WebGPU) where C gives `""`, so
+  `linearFilter` / `addressModeIndex` reach `unreachable` from `doorMakeSampler`. Compiler card
+  `.inbox/compiler/2026-11-12-js-omitted-literal-union-field-is-undefined.md`; its fix (the union's
+  first member) is on `origin/wt/compiler-batch-1028` only. The `f357` error (`reading 'length'`
+  during init, unboxed `Pool.slots`) does not occur before this stop; code past the sampler is
+  not yet observed. The WebGL2 frame stub (`tests/js/webgl2FrameHarness.mjs`) stops on the same
+  bug at `GPUShaderBinding.sampleType`. On the same compiler the views harnesses pass (WebGL2
+  `ALL OK (6)`, WebGPU `ALL OK (22)`) and Campfire builds for JS WebGPU (191 modules; not run).
 - **3D/golden compilation:** the small macro `readFileBytes` repro now builds on JS and prints
   `yes`. Campfire instead stops with `MacroInvocation` unsupported at comptime. A scalar-Node
   macro calling `execFileResult("git", ["--version"])` checks on C and fails identically on JS;
@@ -153,6 +159,5 @@ claimed; the earlier measurements retain their named `f357ebc1c7a` scope.
   Its fix `dfc68046ca3` is delivered in `56ad1fdf80f`; macros reading platform/exec/env/cwd remain
   a separate open issue, not yet observed in a new Campfire run. No workaround was applied.
 - **Browser pixels and CPU per flow** (walk, layout, shaping, upload) against wasm on the editor
-  scene remain unmeasured. The current actual-browser smoke attempt did not start: Aside was
-  not running and this session had no linked Rexa terminal. No screenshot/render result is
-  claimed. The landed sprite timings in VOID2D.md are wasm-WebGL2, not pure-JS measurements.
+  scene remain unmeasured: no JS frame reaches a render pass yet (JS initialization above). The
+  landed sprite timings in VOID2D.md are wasm-WebGL2, not pure-JS measurements.
