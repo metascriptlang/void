@@ -1822,3 +1822,30 @@ Nothing in Void changed. Rig: `prepareStall.py`, `runStall.sh`, `stall2.sh`, `st
 `tabStall.py`, `stall-smoke1.log`, `stall-quiet1.log`, `stall-load1.log`, `stall-build1.log`. The quiet
 window that opened beside a running job is reported in
 `~/metascript/.inbox/landing/2026-11-13-quiet-window-on-d87-opens-beside-a-running-job.md`.
+
+### 2026-11-13, Windows: Ui's firstPaint gap to sokol is in `Scene2D.paint`, above every backend
+
+The Ui scene's firstPaint is 5 to 8 ms behind sokol's build on both D3D11 and D3D12 (the 2026-11-12
+firstPaint entry). Where it sits, d87, msc `1b493b622aca`, ten runs a side interleaved with the order
+rotating, medians, not a quiet window (another session's jobs ran there; the two sides share it):
+
+- Same work on both sides: 40 glyph rasterizations, 48,890 UI instances, 20,000 nodes. Upload bytes
+  differ, 5,280,120 against 6,062,360, by exactly 16 bytes an instance: the clip-rect lane of
+  `3a3794ae` (`UI_STRIDE` 108 to 124, `instanceLayout.ms`; VOID2D.md records it).
+- That lane is not the gap. `3a3794ae^` against `3a3794ae`, both built here, ten runs: firstPaint
+  50.2 against 50.9 ms, ranges 43.1 to 54.0 and 43.8 to 77.9.
+- Timers inside `Scene2D.presentAt` (rig `preparePhases.py`, sides `TA` = sokol `0cc6351b`, `TH` =
+  `fc3f60ec`; the first call only): `prepare` 34.2 against 40.9 ms, and the screen pass begin, draw,
+  end and commit together under 0.3 ms on both. The backend's part of firstPaint is not the gap.
+- Inside `prepare`: `paint` 29.3 against 36.9 ms (+7.6), `context.prepare` 5.1 against 3.8 (-1.4),
+  scopes, clear and retry 0.
+- A bisect of the 1,603 commits between `0cc6351b` and `3a3794ae^` was not possible: seven evenly
+  spaced points do not build with the current msc (type errors the compiler now reports: a nullable
+  `hit`, `cstring` to `string`, a struct field holding a `Readonly<Span>`), and an older compiler
+  would put its own change in the comparison.
+
+Not done: what inside `paint` (the layout and record walk over 20,000 nodes) holds the 7.6 ms; the
+next cut is timers around `refreshOrder`, the node walk and `openBracket` in both trees.
+
+Rig: `uiRows.sh`, `uiBisect.sh`, `preparePhases.py`, `ui-rows1.log`, `ui-bisect1.log`,
+`ui-bisect2.log`, `ui-phases1.log`, `ui-phases2.log`, sides `EA`, `EH`, `Ec`, `Ed`, `TA`, `TH`.
