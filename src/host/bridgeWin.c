@@ -222,6 +222,7 @@ int32_t voidD3d12SurfaceHeight(uint32_t surface);
 int32_t voidD3d12SurfacePresent(uint32_t surface, int32_t modal);
 void voidD3d12SurfaceClose(uint32_t surface);
 int32_t voidD3d12RemovedReason(void);
+uint64_t voidD3d12SubmitFailed(void);
 
 static void closeWindowSurface(void);
 #endif
@@ -251,15 +252,25 @@ static void setupDoor(int32_t depthFormat, int samples) {
 	s_doorSamples = samples;
 }
 
+// A frame is admitted by the swapchain's latency waitable or by the submit thread's failure event, so a
+// Present that failed off this thread still gets the frame whose present reports it.
+enum { ADMIT_LATENCY, ADMIT_SUBMIT_FAILED, ADMIT_COUNT };
+
 typedef struct {
 	uint32_t surface;
-	HANDLE frameLatency;
+	HANDLE admit[ADMIT_COUNT];
 	int samples;
 	bool admitted;
 } WinSurface;
 
+static void openSurfaceOn(WinSurface *s, HWND hwnd, int composition, int w, int h, int presentMode) {
+	s->surface = voidD3d12SurfaceOpen((uint64_t)(uintptr_t)hwnd, composition, w, h, presentMode);
+	s->admit[ADMIT_LATENCY] = (HANDLE)(uintptr_t)voidD3d12SurfaceWaitable(s->surface);
+	s->admit[ADMIT_SUBMIT_FAILED] = (HANDLE)(uintptr_t)voidD3d12SubmitFailed();
+}
+
 static int surfaceReady(WinSurface *s) {
-	if (!s->admitted) s->admitted = WaitForSingleObjectEx(s->frameLatency, 0, FALSE) == WAIT_OBJECT_0;
+	if (!s->admitted) s->admitted = WaitForMultipleObjectsEx(ADMIT_COUNT, s->admit, FALSE, 0, FALSE) < WAIT_OBJECT_0 + ADMIT_COUNT;
 	return s->admitted;
 }
 #endif
@@ -283,8 +294,7 @@ void *voidPlatformSurfaceCreate(const void *native, int w, int h) {
 	WinSurface *s = (WinSurface *)calloc(1, sizeof(WinSurface));
 	if (s == NULL) voidFail("voidViewCreate: out of memory for a D3D12 surface");
 	s->samples = voidViewsSampleCount();
-	s->surface = voidD3d12SurfaceOpen(0, 1, w, h, 0);
-	s->frameLatency = (HANDLE)(uintptr_t)voidD3d12SurfaceWaitable(s->surface);
+	openSurfaceOn(s, NULL, 1, w, h, 0);
 	return s;
 }
 
@@ -329,21 +339,21 @@ static void closeWindowSurface(void) {
 	if (s_window.surface == 0) return;
 	voidD3d12SurfaceClose(s_window.surface);
 	s_window.surface = 0;
-	s_window.frameLatency = NULL;
+	s_window.admit[ADMIT_LATENCY] = NULL;
+	s_window.admit[ADMIT_SUBMIT_FAILED] = NULL;
 	s_window.admitted = false;
 }
 
 void voidWindowDoorSetup(void) {
 	if (s_window.surface != 0) voidFail("voidWindowDoorSetup while the D3D12 window swapchain is open; the door is set up once per device");
 	setupDoor(DOOR_PIXEL_FORMAT_DEPTH, s_window.samples);
-	s_window.surface = voidD3d12SurfaceOpen((uint64_t)(uintptr_t)s_hwnd, 0, voidWindowWidth(), voidWindowHeight(), voidPresentMode());
-	s_window.frameLatency = (HANDLE)(uintptr_t)voidD3d12SurfaceWaitable(s_window.surface);
+	openSurfaceOn(&s_window, s_hwnd, 0, voidWindowWidth(), voidWindowHeight(), voidPresentMode());
 }
 
 bool voidWindowAwaitFrame(void) {
 	if (s_window.surface == 0 || surfaceReady(&s_window)) return true;
-	DWORD woke = MsgWaitForMultipleObjectsEx(1, &s_window.frameLatency, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-	s_window.admitted = woke == WAIT_OBJECT_0;
+	DWORD woke = MsgWaitForMultipleObjectsEx(ADMIT_COUNT, s_window.admit, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+	s_window.admitted = woke < WAIT_OBJECT_0 + ADMIT_COUNT;
 	return s_window.admitted;
 }
 

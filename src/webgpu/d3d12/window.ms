@@ -5,6 +5,7 @@ import {
 	openSurface,
 	presentSurface,
 	removedReason,
+	submitFailed,
 	surfaceHeight,
 	surfaceNative,
 	surfaceWaitable,
@@ -37,6 +38,9 @@ export function exportSurfacePresent(surface: uint32, modal: int32): int32 { ret
 
 @exportName("voidD3d12SurfaceClose")
 export function exportSurfaceClose(surface: uint32): void { closeSurface(surface); }
+
+@exportName("voidD3d12SubmitFailed")
+export function exportSubmitFailed(): uint64 { return submitFailed(); }
 
 @exportName("voidD3d12RemovedReason")
 export function exportRemovedReason(): int32 { return removedReason(); }
