@@ -54,7 +54,7 @@ import {
 import { splitTextureCopy } from "../webgpu/d3d12/resources.ms";
 import { FRAMES_IN_FLIGHT } from "../webgpu/d3d12/frame.ms";
 import { PRESENT_MODE_IMMEDIATE, PRESENT_MODE_VSYNC, flipFormat, planPresent, presentCall } from "../webgpu/d3d12/surface.ms";
-import { newCursor, nextPair, serializeRootSignature, shaderLayout, tableEntries } from "../webgpu/d3d12/descriptor.ms";
+import { RING_FULL, allocate, newRing, reclaim, serializeRootSignature, shaderLayout, tableEntries } from "../webgpu/d3d12/descriptor.ms";
 import { dx12CompileLog, dx12MemoryRead, dx12ObjectName, dx12Release, dx12ShaderCompile } from "../webgpu/d3d12/d3d12.h";
 import { DX12_OK } from "../webgpu/d3d12/frame.ms";
 import {
@@ -567,18 +567,27 @@ test "the root signature for two uniform blocks and a texture with its sampler s
 	dx12Release(serialized.value.blob);
 }
 
-test "five groups of 3 views and a sampler switch to a fresh visible heap pair 3 times when a pair holds 8 views" {
-	let cursor = newCursor(8, 4);
-	let switches: int32 = 0;
-	for (let group: int32 = 0; group < 5; group++) {
-		if (!cursor.fits(3, 1)) {
-			nextPair(cursor, 3, 1);
-			switches += 1;
-		}
-		cursor.views += 3;
-		cursor.samplers += 1;
-	}
-	assert switches == 3 && cursor.pair == 2;
+test "a descriptor ring hands out consecutive ranges, refuses what is in flight and reuses what a completed serial frees" {
+	let ring = newRing(8);
+	assert allocate(ring, 3, 1) == 0 && allocate(ring, 3, 1) == 3;
+	assert allocate(ring, 3, 2) == RING_FULL;
+	assert allocate(ring, 2, 2) == 6;
+	assert allocate(ring, 1, 3) == RING_FULL;
+	reclaim(ring, 1);
+	assert allocate(ring, 3, 3) == 0 && allocate(ring, 3, 3) == 3;
+	assert allocate(ring, 1, 3) == RING_FULL;
+	reclaim(ring, 3);
+	assert ring.used == 0 && allocate(ring, 2, 4) == 6;
+}
+
+test "a range that does not fit before the end of a descriptor ring starts at the front, and the skipped tail stays counted until its serial completes" {
+	let ring = newRing(8);
+	assert allocate(ring, 5, 1) == 0;
+	reclaim(ring, 1);
+	assert allocate(ring, 4, 2) == 0 && ring.used == 7;
+	assert allocate(ring, 2, 3) == RING_FULL;
+	reclaim(ring, 2);
+	assert ring.used == 0 && allocate(ring, 4, 3) == 4;
 }
 
 const VERTEX_HLSL = "float4 main(float2 position : TEXCOORD0) : SV_Position { return float4(position, 0.0, 1.0); }";
@@ -1617,6 +1626,40 @@ test "a resource group bound again in one frame copies no descriptors, another g
 	pass.end();
 	device.queue.submit(encoder.finish());
 	assert descriptorStats().tableCopies - start == 6;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "300 groups in a frame grow the visible sampler heap once, and five such frames recycle it by serial instead of growing a third time" {
+	const device = openDevice();
+	const pipeline = flatPipeline(device, texturedShader(device), 1);
+	const sampler = device.createSampler({ label: "nearest", magFilter: "nearest", minFilter: "nearest" });
+	const texture = sampledTexture(device);
+	device.queue.writeTexture({ texture: texture }, texels(255, 0, 0, 4), { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
+	const view = texture.createView({ label: null });
+	let groups: Vec<GPUBindGroup> = [];
+	for (let i: int32 = 0; i < 300; i++) { groups.push(resourceGroup(device, pipeline, view, sampler)); }
+	const quad = quadBuffers(device);
+	const target = colourTarget(device, 1);
+	const targetView = target.createView({ label: null });
+	const noOffsets: Vec<uint32> = [];
+	const start = descriptorStats().heapSwitches;
+	for (let frame: int32 = 0; frame < 5; frame++) {
+		const encoder = device.createCommandEncoder();
+		const pass = encoder.beginRenderPass(clearingPass(targetView, { id: 0 }));
+		pass.setPipeline(pipeline);
+		pass.setVertexBuffer(0, quad[0], 0);
+		pass.setIndexBuffer(quad[1], "uint16", 0);
+		for (const group of groups) {
+			pass.setBindGroup(1, group, noOffsets);
+			pass.drawIndexed(6, 1, 0, 0, 0);
+		}
+		pass.end();
+		device.queue.submit(encoder.finish());
+		assert texelAt(readTarget(device, target), 256, 32, 32) == RED;
+		if (frame == 0) { assert descriptorStats().heapSwitches - start == 1; }
+	}
+	assert descriptorStats().heapSwitches - start <= 2;
 	assert debugLayerMessages() == 0;
 	device.destroy();
 }

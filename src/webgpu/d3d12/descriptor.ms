@@ -47,8 +47,11 @@ const INITIAL_VIEW_COUNT: int32 = 1024;
 const INITIAL_SAMPLER_COUNT: int32 = 1024;
 const INITIAL_TARGET_COUNT: int32 = 1024;
 const MAX_SAMPLER_COUNT: int32 = 2048;
-const VISIBLE_VIEW_COUNT: int32 = 2048;
-const VISIBLE_SAMPLER_COUNT: int32 = 2048;
+const VISIBLE_VIEW_MINIMUM: int32 = 4096;
+const VISIBLE_VIEW_MAXIMUM: int32 = 1000000;
+const VISIBLE_SAMPLER_MINIMUM: int32 = 256;
+const VISIBLE_SAMPLER_MAXIMUM: int32 = 2048;
+export const RING_FULL: int32 = -1;
 const NO_DESCRIPTOR: int32 = -1;
 
 const VIEW_2D: int32 = 0;
@@ -124,21 +127,31 @@ export struct SamplerKey {
 	maxLod: float32;
 }
 
-struct VisiblePair {
-	views: DescriptorHeap;
-	samplers: DescriptorHeap;
+struct RingRequest {
+	serial: uint64;
+	end: int32;
+	size: int32;
 }
 
-struct VisibleSlot {
-	pairs: Vec<VisiblePair>;
+export struct DescriptorRing {
+	capacity: int32;
+	start: int32;
+	end: int32;
+	used: int32;
+	inFlight: Vec<RingRequest>;
 }
 
-export struct VisibleCursor {
-	viewCapacity: int32;
-	samplerCapacity: int32;
-	pair: int32;
-	views: int32;
-	samplers: int32;
+struct PooledHeap {
+	lastUse: uint64;
+	heap: DescriptorHeap;
+}
+
+struct VisibleHeap {
+	heap: DescriptorHeap;
+	ring: DescriptorRing;
+	generation: uint64;
+	maximum: int32;
+	pool: Vec<PooledHeap>;
 }
 
 export struct ViewNative {
@@ -235,9 +248,9 @@ export struct Descriptors {
 	targetCursor: int32;
 	depths: DescriptorHeap;
 	depthCursor: int32;
-	visible: Vec<VisibleSlot>;
-	cursor: VisibleCursor;
-	generation: uint64;
+	visibleViews: VisibleHeap;
+	visibleSamplers: VisibleHeap;
+	heapsSet: boolean;
 	viewNatives: Vec<ViewNative>;
 	samplerNatives: Vec<int32>;
 	groups: Vec<GroupNative>;
@@ -265,9 +278,9 @@ export function closedDescriptors(): Descriptors {
 		targetCursor: 0,
 		depths: NO_HEAP,
 		depthCursor: 0,
-		visible: [],
-		cursor: newCursor(VISIBLE_VIEW_COUNT, VISIBLE_SAMPLER_COUNT),
-		generation: 1,
+		visibleViews: closedVisible(),
+		visibleSamplers: closedVisible(),
+		heapsSet: false,
 		viewNatives: [NO_VIEW],
 		samplerNatives: [NO_DESCRIPTOR],
 		groups: [NO_GROUP],
@@ -289,10 +302,90 @@ function handleAt(heap: DescriptorHeap, index: int32): uint64 {
 	return heap.start + (index as uint64) * (heap.increment as uint64);
 }
 
-export function openDescriptors(device: uint64, frames: int32): Result<Descriptors, NativeError> {
+export function newRing(capacity: int32): DescriptorRing {
+	return { capacity: capacity, start: 0, end: 0, used: 0, inFlight: [] };
+}
+
+export function allocate(ref ring: DescriptorRing, count: int32, serial: uint64): int32 {
+	if (count > ring.capacity - ring.used) { return RING_FULL; }
+	let first = RING_FULL;
+	let size = count;
+	if (ring.start <= ring.end) {
+		if (ring.end + count <= ring.capacity) {
+			first = ring.end;
+		} else if (count <= ring.start) {
+			first = 0;
+			size = ring.capacity - ring.end + count;
+		}
+	} else if (ring.end + count <= ring.start) {
+		first = ring.end;
+	}
+	if (first == RING_FULL) { return RING_FULL; }
+	ring.end = first + count;
+	ring.used += size;
+	const last = (ring.inFlight.length as int32) - 1;
+	if (last >= 0 && ring.inFlight[last].serial == serial) {
+		ring.inFlight[last].end = ring.end;
+		ring.inFlight[last].size += size;
+	} else {
+		ring.inFlight.push({ serial: serial, end: ring.end, size: size });
+	}
+	return first;
+}
+
+export function reclaim(ref ring: DescriptorRing, completed: uint64): void {
+	let done: int32 = 0;
+	while (done < ring.inFlight.length && ring.inFlight[done].serial <= completed) {
+		ring.start = ring.inFlight[done].end;
+		ring.used -= ring.inFlight[done].size;
+		done += 1;
+	}
+	if (done > 0) { ring.inFlight.splice(0, done); }
+}
+
+function closedVisible(): VisibleHeap {
+	return { heap: NO_HEAP, ring: newRing(0), generation: 1, maximum: 0, pool: [] };
+}
+
+function openVisible(device: uint64, kind: int32, minimum: int32, maximum: int32): Result<VisibleHeap, NativeError> {
+	const heap = try descriptorHeap(device, kind, minimum, true);
+	return Result.ok({ heap: heap, ring: newRing(minimum), generation: 1, maximum: maximum, pool: [] });
+}
+
+function switchVisible(device: uint64, ref frames: FrameRing, ref visible: VisibleHeap, needed: int32): Result<void, NativeError> {
+	if (needed > visible.maximum) {
+		stop(`one bind group needs ${needed} descriptors, over the ${visible.maximum} a shader-visible heap of kind ${visible.heap.kind} holds`);
+	}
+	let capacity = visible.heap.capacity * 2;
+	if (capacity < needed) { capacity = needed; }
+	if (capacity > visible.maximum) { capacity = visible.maximum; }
+	let next = NO_HEAP;
+	if (capacity == visible.maximum && visible.pool.length > 0 && visible.pool[0].lastUse <= frames.completed) {
+		next = visible.pool[0].heap;
+		visible.pool.splice(0, 1);
+	} else {
+		next = try descriptorHeap(device, visible.heap.kind, capacity, true);
+	}
+	if (visible.heap.capacity == visible.maximum) {
+		visible.pool.push({ lastUse: frames.recording(), heap: visible.heap });
+	} else {
+		retire(frames, visible.heap.native);
+	}
+	visible.heap = next;
+	visible.ring = newRing(capacity);
+	visible.generation += 1;
+	return Result.ok(null);
+}
+
+function releaseVisible(visible: VisibleHeap): void {
+	dx12Release(visible.heap.native);
+	for (const pooled of visible.pool) { dx12Release(pooled.heap.native); }
+}
+
+export function openDescriptors(device: uint64): Result<Descriptors, NativeError> {
 	let d = closedDescriptors();
 	d.device = device;
-	const made = makeHeaps(d, frames);
+	const made = makeHeaps(d);
 	if (!made.ok) {
 		closeDescriptors(d);
 		return Result.err(made.error);
@@ -300,13 +393,14 @@ export function openDescriptors(device: uint64, frames: int32): Result<Descripto
 	return Result.ok(d);
 }
 
-function makeHeaps(ref d: Descriptors, frames: int32): Result<void, NativeError> {
+function makeHeaps(ref d: Descriptors): Result<void, NativeError> {
 	d.views = try descriptorHeap(d.device, HEAP_VIEWS, INITIAL_VIEW_COUNT, false);
 	for (let i = INITIAL_VIEW_COUNT - 1; i >= 0; i--) { d.freeViews.push(i); }
 	d.samplers = try descriptorHeap(d.device, HEAP_SAMPLERS, INITIAL_SAMPLER_COUNT, false);
 	d.targets = try descriptorHeap(d.device, HEAP_TARGETS, INITIAL_TARGET_COUNT, false);
 	d.depths = try descriptorHeap(d.device, HEAP_DEPTHS, INITIAL_TARGET_COUNT, false);
-	for (let i: int32 = 0; i < frames; i++) { d.visible.push({ pairs: [] }); }
+	d.visibleViews = try openVisible(d.device, HEAP_VIEWS, VISIBLE_VIEW_MINIMUM, VISIBLE_VIEW_MAXIMUM);
+	d.visibleSamplers = try openVisible(d.device, HEAP_SAMPLERS, VISIBLE_SAMPLER_MINIMUM, VISIBLE_SAMPLER_MAXIMUM);
 	return Result.ok(null);
 }
 
@@ -315,12 +409,8 @@ export function closeDescriptors(ref d: Descriptors): void {
 	dx12Release(d.samplers.native);
 	dx12Release(d.targets.native);
 	dx12Release(d.depths.native);
-	for (const slot of d.visible) {
-		for (const pair of slot.pairs) {
-			dx12Release(pair.views.native);
-			dx12Release(pair.samplers.native);
-		}
-	}
+	releaseVisible(d.visibleViews);
+	releaseVisible(d.visibleSamplers);
 	d = closedDescriptors();
 }
 
@@ -376,8 +466,11 @@ export function depthStencilHandle(ref d: Descriptors, ref ring: FrameRing): Res
 export function beginFrame(ref d: Descriptors, ref ring: FrameRing): void {
 	d.targetCursor = 0;
 	d.depthCursor = 0;
-	d.cursor = newCursor(d.cursor.viewCapacity, d.cursor.samplerCapacity);
-	d.generation += 1;
+	d.heapsSet = false;
+	d.visibleViews.generation += 1;
+	d.visibleSamplers.generation += 1;
+	reclaim(d.visibleViews.ring, ring.completed);
+	reclaim(d.visibleSamplers.ring, ring.completed);
 	d.bound = { signature: 0 };
 	let kept: Vec<RetiredDescriptor> = [];
 	for (const retired of d.retiredViews) {
@@ -816,66 +909,52 @@ export function setGroup(ref d: Descriptors, index: int32, id: uint32, offsets: 
 	}
 }
 
-export function newCursor(viewCapacity: int32, samplerCapacity: int32): VisibleCursor {
-	return { viewCapacity: viewCapacity, samplerCapacity: samplerCapacity, pair: -1, views: 0, samplers: 0 };
-}
-
-export function fits(this cursor: VisibleCursor, views: int32, samplers: int32): boolean {
-	return cursor.pair >= 0 && cursor.views + views <= cursor.viewCapacity && cursor.samplers + samplers <= cursor.samplerCapacity;
-}
-
-export function nextPair(ref cursor: VisibleCursor, views: int32, samplers: int32): void {
-	if (views > cursor.viewCapacity || samplers > cursor.samplerCapacity) {
-		stop(`one bind group needs ${views} views and ${samplers} samplers, over a visible heap of ${cursor.viewCapacity} and ${cursor.samplerCapacity}`);
-	}
-	cursor.pair += 1;
-	cursor.views = 0;
-	cursor.samplers = 0;
-}
-
-function visiblePair(ref d: Descriptors, frame: int32, pair: int32): Result<VisiblePair, NativeError> {
-	if (pair < d.visible[frame].pairs.length) { return Result.ok(d.visible[frame].pairs[pair]); }
-	const views = try descriptorHeap(d.device, HEAP_VIEWS, d.cursor.viewCapacity, true);
-	const samplers = descriptorHeap(d.device, HEAP_SAMPLERS, d.cursor.samplerCapacity, true);
-	if (!samplers.ok) {
-		dx12Release(views.native);
-		return Result.err(samplers.error);
-	}
-	const created: VisiblePair = { views: views, samplers: samplers.value };
-	d.visible[frame].pairs.push(created);
-	return Result.ok(created);
-}
-
 struct Counts {
 	views: int32;
 	samplers: int32;
 }
 
-function staleCounts(d: Descriptors, native: GroupNative, layout: ShaderLayout, all: boolean): Counts {
+function tableCounts(native: GroupNative, layout: ShaderLayout): Counts {
 	let counts: Counts = { views: 0, samplers: 0 };
 	for (let t: int32 = 0; t < layout.tables.length; t++) {
-		if (!all && native.tables[t].generation == d.generation) { continue; }
 		const count = native.tables[t].descriptors.length as int32;
 		if (layout.tables[t].samplers) { counts.samplers += count; } else { counts.views += count; }
 	}
 	return counts;
 }
 
-function copyTable(ref d: Descriptors, pair: VisiblePair, ref native: GroupNative, t: int32, samplers: boolean): Result<void, NativeError> {
-	const kind = samplers ? HEAP_SAMPLERS : HEAP_VIEWS;
-	const source = samplers ? d.samplers : d.views;
-	const target = samplers ? pair.samplers : pair.views;
-	const first = samplers ? d.cursor.samplers : d.cursor.views;
-	const count = native.tables[t].descriptors.length as int32;
-	if (count > 0) {
-		try checked(dx12DescriptorsGather(d.device, count as uint32, handleAt(target, first), source.start, source.increment as uint32, native.tables[t].descriptors[0], kind));
+function placeTable(device: uint64, ref visible: VisibleHeap, source: DescriptorHeap, ref stats: DescriptorStats, ref table: GroupTable, serial: uint64): Result<boolean, NativeError> {
+	if (table.generation == visible.generation) { return Result.ok(true); }
+	const count = table.descriptors.length as int32;
+	const first = allocate(visible.ring, count, serial);
+	if (first == RING_FULL) { return Result.ok(false); }
+	try checked(dx12DescriptorsGather(device, count as uint32, handleAt(visible.heap, first), source.start, source.increment as uint32, table.descriptors[0], visible.heap.kind));
+	table.gpu = visible.heap.gpu + (first as uint64) * (visible.heap.increment as uint64);
+	table.generation = visible.generation;
+	stats.tableCopies += 1;
+	stats.descriptorCopies += count;
+	return Result.ok(true);
+}
+
+struct HeapsFull {
+	views: boolean;
+	samplers: boolean;
+}
+
+function placeTables(ref d: Descriptors, g: int32, layout: ShaderLayout, serial: uint64): Result<HeapsFull, NativeError> {
+	let full: HeapsFull = { views: false, samplers: false };
+	for (let t: int32 = 0; t < layout.tables.length; t++) {
+		if (layout.tables[t].samplers) {
+			if (full.samplers) { continue; }
+			const placed = try placeTable(d.device, d.visibleSamplers, d.samplers, d.stats, d.groups[g].tables[t], serial);
+			full.samplers = !placed;
+		} else {
+			if (full.views) { continue; }
+			const placed = try placeTable(d.device, d.visibleViews, d.views, d.stats, d.groups[g].tables[t], serial);
+			full.views = !placed;
+		}
 	}
-	native.tables[t].gpu = target.gpu + (first as uint64) * (target.increment as uint64);
-	native.tables[t].generation = d.generation;
-	if (samplers) { d.cursor.samplers += count; } else { d.cursor.views += count; }
-	d.stats.tableCopies += 1;
-	d.stats.descriptorCopies += count;
-	return Result.ok(null);
+	return Result.ok(full);
 }
 
 function useGroup(ref d: Descriptors, ref r: Resources, ref ring: FrameRing, uses: Readonly<Span<GroupUse>>): void {
@@ -915,20 +994,24 @@ function applyTables(ref d: Descriptors, ref r: Resources, ref ring: FrameRing, 
 	const id = d.bound.groups[GPU_RESOURCE_GROUP];
 	if (id == 0) { stopOnUnsetGroup(GPU_RESOURCE_GROUP); }
 	const g = bindGroupRecords.slotIndex(id);
-	const stale = staleCounts(d, d.groups[g], layout.shader, false);
-	if (!d.cursor.fits(stale.views, stale.samplers)) {
-		const all = staleCounts(d, d.groups[g], layout.shader, true);
-		nextPair(d.cursor, all.views, all.samplers);
-		d.generation += 1;
-		const switched = try visiblePair(d, ring.slot(), d.cursor.pair);
-		try checked(dx12SetDescriptorHeaps(ring.list, switched.views.native, switched.samplers.native));
+	const serial = ring.recording();
+	const full = try placeTables(d, g, layout.shader, serial);
+	if (full.views || full.samplers) {
+		const all = tableCounts(d.groups[g], layout.shader);
+		if (full.views) { try switchVisible(d.device, ring, d.visibleViews, all.views); }
+		if (full.samplers) { try switchVisible(d.device, ring, d.visibleSamplers, all.samplers); }
 		d.stats.heapSwitches += 1;
+		d.heapsSet = false;
+		const again = try placeTables(d, g, layout.shader, serial);
+		if (again.views || again.samplers) { stop("a shader-visible heap sized for a bind group did not hold it"); }
 	}
-	const pair = d.visible[ring.slot()].pairs[d.cursor.pair];
+	if (!d.heapsSet) {
+		try checked(dx12SetDescriptorHeaps(ring.list, d.visibleViews.heap.native, d.visibleSamplers.heap.native));
+		d.heapsSet = true;
+	}
 	const compute = layout.shader.compute ? 1 : 0;
 	const first = layout.shader.uniforms.length as int32;
 	for (let t: int32 = 0; t < layout.shader.tables.length; t++) {
-		if (d.groups[g].tables[t].generation != d.generation) { try copyTable(d, pair, d.groups[g], t, layout.shader.tables[t].samplers); }
 		try checked(dx12SetRootDescriptorTable(ring.list, compute, (first + t) as uint32, d.groups[g].tables[t].gpu));
 	}
 	useGroup(d, r, ring, d.groups[g].uses);

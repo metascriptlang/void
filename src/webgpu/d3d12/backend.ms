@@ -286,7 +286,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	if (!frames.ok) { stopOnFrame("requestDevice", frames.error); }
 	ring = frames.value;
 	r = resources.openResources(device, FRAMES_IN_FLIGHT);
-	const heaps = descriptor.openDescriptors(device, FRAMES_IN_FLIGHT);
+	const heaps = descriptor.openDescriptors(device);
 	if (!heaps.ok) { stopOnFrame("requestDevice", heaps.error); }
 	d = heaps.value;
 	drawIndexedSignature = commandSignature(ARGUMENT_DRAW_INDEXED, GPU_DRAW_INDEXED_INDIRECT_STRIDE as uint32);
