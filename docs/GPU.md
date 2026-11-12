@@ -389,12 +389,20 @@ What they agree on, and where Void stands:
 
 ### The D3D12 submit thread
 
-Measured need and gain: `docs/GPU-MS.md`, the two 2026-11-11 entries. The design is O3DE's queue
-thread with bgfx's and Bevy's depth of one frame; it is not built yet.
+Measured need and gain: `docs/GPU-MS.md`, the two 2026-11-11 entries and the 2026-11-12 one. The
+design is O3DE's queue thread with bgfx's and Bevy's depth of one frame. The thread and its queue are
+`dx12Submit*` in `src/webgpu/d3d12/d3d12.c`, a port of O3DE's `CommandQueue::ProcessQueue`,
+`QueueCommand` and `FlushCommands` (`Gems/Atom/RHI/Code/Source/RHI/CommandQueue.cpp` at `f3a23b1`):
+one lock, one condition the thread sleeps on, one the callers sleep on, and idle meaning the queue
+is empty and no item runs.
 
-- The calling thread records and closes the list as today. A work item then crosses to the submit
-  thread, which runs `ExecuteCommandLists`, `Signal` and each surface's `Present` in that order, as
-  one O3DE item does. Work items are served first in, first out.
+- The calling thread records and closes the list as before. Work items then cross to the submit
+  thread, served first in, first out: `submit` queues one that runs `ExecuteCommandLists` and
+  `Signal`, `presentSurface` queues one that runs `Present`. O3DE carries all three in one item
+  (`RHI/DX12/Code/Source/RHI/CommandQueue.cpp` `ExecuteWork`) because its frame graph knows the
+  swapchains at submit; Void's host presents in a call of its own, so the order is kept by the queue.
+  The queue holds 8 items and a caller waits when it is full; the fence wait on a slot's reuse holds
+  it to two submits, since reopening a slot waits for the submit two before.
 - At most one frame waits. The calling thread waits for the submit thread to be idle when the next
   frame acquires its back buffer; with vsync pacing it already is (2 us on the floor). O3DE waits at
   the end of the frame instead (`CommandQueueContext::End` calls `FlushCommands`), which takes the
@@ -407,13 +415,22 @@ thread with bgfx's and Bevy's depth of one frame; it is not built yet.
   reference shape works, not the starting point.
 - `GetCurrentBackBufferIndex` is read only while the submit thread is idle. No project reads it with
   a `Present` queued: The Forge and Diligent read it on the presenting thread, O3DE counts it itself.
-- `fitSurface`, `closeSurface`, `mapAsync`, `waitIdle` and `shutdown` drain the submit thread before
-  they do what they do today.
-- A failed `Present` or `Signal` is kept by the submit thread and read at the next drain, where the
-  backend marks the device removed; the host's next present then gets the code, the path
-  `presentSurface` already has. O3DE's handler is once-only under a mutex because several threads
-  report (`Device_Windows.cpp` `OnDeviceRemoved`).
-- A run without the thread executes the same item inline, for the checks and for the A/B.
+- `getCurrentTexture`, `fitSurface`, `closeSurface`, `mapAsync`, `idleSerial` and `destroy` drain the
+  submit thread first (`drained` in `d3d12/backend.ms`).
+- The first failed `Present` or `Signal` is kept by the submit thread and read at the next drain, where
+  the backend marks the device removed; the host's next present then gets the code, the path
+  `presentSurface` already had. O3DE's handler is once-only under a mutex because several threads
+  report (`Device_Windows.cpp` `OnDeviceRemoved`). The frame between the failure and that present is
+  recorded on a removed device, where a creation call stops the process, as a creation after a removal
+  always did. No pin removes a real device (the device-loss pins force a context loss), so this path
+  is read against the code, not run.
+- The failure also sets an event the host waits on beside the swapchain's latency waitable
+  (`surfaceReady` and `voidWindowAwaitFrame` in `src/host/bridgeWin.c`). Without it the report depends
+  on the latency waitable being released after a `Present` that failed, which nothing here measured.
+- A removed device completes every fence value, so the fence wait that reopens a slot no longer proves
+  its list was executed; `reopen` in `d3d12/frame.ms` drains before it resets that list.
+- `VOID_D3D12_INLINE_SUBMIT=1` starts no thread and runs each item where it is queued, through the
+  same code and the same kept failure, for the checks and for the A/B.
 
 No project hands closed native lists to a thread that only submits while the caller runs a frame
 ahead; O3DE does the first half, bgfx and Bevy the second, each on its own kind of hand-off. The

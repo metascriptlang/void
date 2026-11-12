@@ -1480,3 +1480,52 @@ start 2.2. The submit thread adds 18 us of process CPU over one thread and stays
 With the submit calls off the calling thread, creating the views once shows (11 to 2 us), which it did
 not on one thread. Not built in Void; no reference read yet (candidates: O3DE's DX12 `CommandQueue`
 thread, bgfx's and Filament's render thread). sokol_gfx cannot do this: its calls belong to one thread.
+
+### 2026-11-12, Windows: the submit thread in Void takes calling-thread CPU below sokol's
+
+Design and the reference it ports: `docs/GPU.md` "The D3D12 submit thread". The calling thread records
+and closes the list; a thread runs `ExecuteCommandLists`, `Signal` and `Present`.
+
+Measured on d87 (Radeon RX Vega, 60 Hz), msc `e21c6e7c3666` on every side, quiet window
+(`desk.sh run --quiet 12`, 2026-11-12T04:14Z to 04:19Z, round loads 1 to 15%), six rounds with the
+side order rotating, 120 frames a run, medians, us a frame. A is sokol D3D11 (tree `361d2dc75786`,
+rows from the rig's probe), T is tree `15e5f866020d` with the submit thread, I is T's exe with
+`VOID_D3D12_INLINE_SUBMIT=1`, which is the one-thread D3D12 of the entry above.
+
+| scene | calling-thread CPU a frame A / I / T | process CPU a frame A / I / T | calling thread's wall until present returns I / T | `present.ms` row A / I / T | firstPaint ms A / I / T |
+|---|---|---|---|---|---|
+| Ui | 603 / 614 / 509 | 734 / 614 / 700 | 608 / 496 | 39 / 163 / 127 | 34 / 44 / 44 |
+| Text | 261 / 319 / 160 | 389 / 320 / 338 | 307 / 147 | 42 / 179 / 127 | 6 / 8 / 8 |
+| Editor | 256 / 302 / 159 | 385 / 302 / 342 | 294 / 149 | 41 / 173 / 129 | 12 / 15 / 15 |
+| Sprites | 282 / 334 / 185 | 408 / 334 / 361 | 324 / 173 | 40 / 172 / 125 | 4 / 7 / 7 |
+| Scroll | 292 / 369 / 184 | 419 / 369 / 368 | 366 / 178 | 78 / 237 / 158 | 12 / 16 / 15 |
+
+The two CPU columns are the same quantity on every side: cycles over the 120 measured frame periods
+(`frameThreadCpu.ms`, `frameProcessCpu.ms`; on A the probe's `wf.batch.frame.*`). Against sokol the
+calling thread spends 16% (Ui) to 39% (Text) less CPU a frame with the thread, where one-thread D3D12
+spent 2 to 26% more, and the process spends 5 to 13% less. The thread itself costs the process 0 to
+14% over one-thread D3D12. The calling thread is free 112 to 188 us sooner (`frameWork.ms`); A's
+probe times from the scene's present, not from the frame callback, so A has no value in that column:
+its 394 to 444 us there exclude the scene's tick that I and T include. No dropped frame on any side;
+min-max per cell is in the log.
+
+Not moved: firstPaint is the same with and without the thread, 2 to 10 ms behind sokol, unexplained.
+`present.ms` stops before the present call and still holds the recording, the close, the hand-off and
+the next slot's fence wait and resets, so it stays 2 to 3.3 times A; it remains a same-backend row.
+
+Checked on tree `15e5f866020d`, d87, the thread and `VOID_D3D12_INLINE_SUBMIT=1` each:
+`webgpuD3d12Check` 594/594 on WARP with the debug layer; `deviceLoss` (`-d:voidSvg`), `deviceLoss3d`
+forward, pixelArt and outlined, `twoViews`, `viewSamples` 1, 2 and 4 pass; main2d and mainCampfire
+open, resize three times, close and exit 0. `scripts/golden.sh` with the thread: 123 pass, 0 fail.
+`src/test/index.ms` with the thread: 3645 of 3682 pass; the 37 reds are the recorded ones, the four
+of the 2026-11-08 entry and the 33 of `~/metascript/.inbox/void/2026-11-04-particle-checks-red-on-main.md`
+(particles2dCheck 32, particleTrailCheck 1, CPU checks with no device). `msc test` itself exits 127 on
+d87 with this msc before it runs the binary it built (compiler inbox
+`2026-11-12-msc-test-exits-127-on-windows`), so each check here is that binary, `out/debug/_test_*.exe`,
+run through Desk.
+Not run: a real device removal (the pins force a context loss), another GPU vendor, Campfire and
+Particles timings, exclusive fullscreen (Void opens none; DXGI may send the window thread a message
+from a `Present` on another thread, and the drain blocks without pumping).
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`run2.sh`, side `T`, `quiet-run3-submit-thread.log`,
+`tab3.py`).
