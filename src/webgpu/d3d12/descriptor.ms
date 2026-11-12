@@ -233,6 +233,7 @@ struct Bound {
 
 export struct DescriptorStats {
 	heapSwitches: int32;
+	visibleHeapsMade: int32;
 	tableCopies: int32;
 	descriptorCopies: int32;
 }
@@ -285,7 +286,7 @@ export function closedDescriptors(): Descriptors {
 		samplerNatives: [NO_DESCRIPTOR],
 		groups: [NO_GROUP],
 		bound: { signature: 0 },
-		stats: { heapSwitches: 0, tableCopies: 0, descriptorCopies: 0 },
+		stats: { heapSwitches: 0, visibleHeapsMade: 0, tableCopies: 0, descriptorCopies: 0 },
 	};
 }
 
@@ -352,7 +353,7 @@ function openVisible(device: uint64, kind: int32, minimum: int32, maximum: int32
 	return Result.ok({ heap: heap, ring: newRing(minimum), generation: 1, maximum: maximum, pool: [] });
 }
 
-function switchVisible(device: uint64, ref frames: FrameRing, ref visible: VisibleHeap, needed: int32): Result<void, NativeError> {
+function switchVisible(device: uint64, ref frames: FrameRing, ref visible: VisibleHeap, ref stats: DescriptorStats, needed: int32): Result<void, NativeError> {
 	if (needed > visible.maximum) {
 		stop(`one bind group needs ${needed} descriptors, over the ${visible.maximum} a shader-visible heap of kind ${visible.heap.kind} holds`);
 	}
@@ -365,6 +366,7 @@ function switchVisible(device: uint64, ref frames: FrameRing, ref visible: Visib
 		visible.pool.splice(0, 1);
 	} else {
 		next = try descriptorHeap(device, visible.heap.kind, capacity, true);
+		stats.visibleHeapsMade += 1;
 	}
 	if (visible.heap.capacity == visible.maximum) {
 		visible.pool.push({ lastUse: frames.recording(), heap: visible.heap });
@@ -998,8 +1000,8 @@ function applyTables(ref d: Descriptors, ref r: Resources, ref ring: FrameRing, 
 	const full = try placeTables(d, g, layout.shader, serial);
 	if (full.views || full.samplers) {
 		const all = tableCounts(d.groups[g], layout.shader);
-		if (full.views) { try switchVisible(d.device, ring, d.visibleViews, all.views); }
-		if (full.samplers) { try switchVisible(d.device, ring, d.visibleSamplers, all.samplers); }
+		if (full.views) { try switchVisible(d.device, ring, d.visibleViews, d.stats, all.views); }
+		if (full.samplers) { try switchVisible(d.device, ring, d.visibleSamplers, d.stats, all.samplers); }
 		d.stats.heapSwitches += 1;
 		d.heapsSet = false;
 		const again = try placeTables(d, g, layout.shader, serial);

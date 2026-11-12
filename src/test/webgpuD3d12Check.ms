@@ -1630,36 +1630,59 @@ test "a resource group bound again in one frame copies no descriptors, another g
 	device.destroy();
 }
 
-test "300 groups in a frame grow the visible sampler heap once, and five such frames recycle it by serial instead of growing a third time" {
-	const device = openDevice();
-	const pipeline = flatPipeline(device, texturedShader(device), 1);
+function drawGroupsAndRead(device: GPUDevice, pipeline: GPURenderPipeline, groups: Vec<GPUBindGroup>, quad: GPUBuffer[], target: GPUTexture): uint32 {
+	const noOffsets: Vec<uint32> = [];
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
+	pass.setPipeline(pipeline);
+	pass.setVertexBuffer(0, quad[0], 0);
+	pass.setIndexBuffer(quad[1], "uint16", 0);
+	for (const group of groups) {
+		pass.setBindGroup(1, group, noOffsets);
+		pass.drawIndexed(6, 1, 0, 0, 0);
+	}
+	pass.end();
+	device.queue.submit(encoder.finish());
+	return texelAt(readTarget(device, target), 256, 32, 32);
+}
+
+function redGroups(device: GPUDevice, pipeline: GPURenderPipeline, count: int32): Vec<GPUBindGroup> {
 	const sampler = device.createSampler({ label: "nearest", magFilter: "nearest", minFilter: "nearest" });
 	const texture = sampledTexture(device);
 	device.queue.writeTexture({ texture: texture }, texels(255, 0, 0, 4), { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
 	const view = texture.createView({ label: null });
 	let groups: Vec<GPUBindGroup> = [];
-	for (let i: int32 = 0; i < 300; i++) { groups.push(resourceGroup(device, pipeline, view, sampler)); }
+	for (let i: int32 = 0; i < count; i++) { groups.push(resourceGroup(device, pipeline, view, sampler)); }
+	return groups;
+}
+
+test "300 groups in a frame grow the visible sampler heap once, and five such frames recycle it by serial instead of growing a third time" {
+	const device = openDevice();
+	const pipeline = flatPipeline(device, texturedShader(device), 1);
+	const groups = redGroups(device, pipeline, 300);
 	const quad = quadBuffers(device);
 	const target = colourTarget(device, 1);
-	const targetView = target.createView({ label: null });
-	const noOffsets: Vec<uint32> = [];
 	const start = descriptorStats().heapSwitches;
 	for (let frame: int32 = 0; frame < 5; frame++) {
-		const encoder = device.createCommandEncoder();
-		const pass = encoder.beginRenderPass(clearingPass(targetView, { id: 0 }));
-		pass.setPipeline(pipeline);
-		pass.setVertexBuffer(0, quad[0], 0);
-		pass.setIndexBuffer(quad[1], "uint16", 0);
-		for (const group of groups) {
-			pass.setBindGroup(1, group, noOffsets);
-			pass.drawIndexed(6, 1, 0, 0, 0);
-		}
-		pass.end();
-		device.queue.submit(encoder.finish());
-		assert texelAt(readTarget(device, target), 256, 32, 32) == RED;
+		assert drawGroupsAndRead(device, pipeline, groups, quad, target) == RED;
 		if (frame == 0) { assert descriptorStats().heapSwitches - start == 1; }
 	}
 	assert descriptorStats().heapSwitches - start <= 2;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "4200 groups a frame fill the largest sampler heap twice: the first frame makes five heaps and three more frames take full ones back from the pool instead of making two each" {
+	const device = openDevice();
+	const pipeline = flatPipeline(device, texturedShader(device), 1);
+	const groups = redGroups(device, pipeline, 4200);
+	const quad = quadBuffers(device);
+	const target = colourTarget(device, 1);
+	const start = descriptorStats().visibleHeapsMade;
+	assert drawGroupsAndRead(device, pipeline, groups, quad, target) == RED;
+	assert descriptorStats().visibleHeapsMade - start == 5;
+	for (let frame: int32 = 1; frame < 4; frame++) { assert drawGroupsAndRead(device, pipeline, groups, quad, target) == RED; }
+	assert descriptorStats().visibleHeapsMade - start <= 8;
 	assert debugLayerMessages() == 0;
 	device.destroy();
 }
