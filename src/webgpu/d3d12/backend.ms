@@ -36,7 +36,7 @@ import {
 	dx12SetStencilReference,
 	dx12SetVertexBuffer,
 	dx12SetViewport,
-	dx12SwapchainPresent,
+	dx12SubmitPresent,
 	dx12TearingSupported,
 	dx12TimestampFrequency,
 } from "./d3d12.h";
@@ -61,7 +61,7 @@ import {
 	checked,
 	closeFrames,
 	closedFrames,
-	failure,
+	drainSubmits,
 	openFrames,
 	retire,
 	stop,
@@ -374,17 +374,15 @@ export function presentSurface(id: uint32, modal: boolean): int32 {
 	if (removed) { return DXGI_ERROR_DEVICE_REMOVED; }
 	checkSubmitted(surfaces[at], "presentSurface");
 	const call = surface.presentCall(surfaces[at].plan, modal);
-	let result: int32 = 0;
-	const code = dx12SwapchainPresent(surfaces[at].native, call.interval, call.flags, result);
-	if (code == DX12_OK) { return 0; }
-	const error = failure(code);
-	if (error != NativeError.DeviceRemoved) { stopOnFrame("presentSurface", error); }
-	removed = true;
-	return result;
+	commanded(dx12SubmitPresent(surfaces[at].native, call.interval, call.flags));
+	return 0;
 }
+
+export function submitFailed(): uint64 { return ring.submitFailed; }
 
 export function closeSurface(id: uint32): void {
 	const at = surfaceAt(id, "closeSurface");
+	drained("closeSurface");
 	if (!removed) {
 		checkSubmitted(surfaces[at], "closeSurface");
 		idleSerial();
@@ -449,6 +447,7 @@ export function shutdown(): void {
 	if (swapchainColor != 0) { releaseCanvas(); }
 	swapchainColor = 0;
 	swapchainDepth = 0;
+	drained("destroy");
 	const closed = closeFrames(ring, device);
 	ring = closedFrames();
 	if (!closed.ok && !(removed && closed.error == NativeError.DeviceRemoved)) { stopOnFrame("destroy", closed.error); }
@@ -485,6 +484,7 @@ export function adapterDescription(): string {
 }
 
 export function idleSerial(): uint64 {
+	drained("idleSerial");
 	const idle = waitIdle(ring, device);
 	if (!idle.ok) { stopOnFrame("idleSerial", idle.error); }
 	return idle.value;
@@ -504,6 +504,13 @@ export function drainDebugMessages(): uint64 {
 
 function ran(call: string, result: Result<void, NativeError>): void {
 	if (!result.ok) { stopOnFrame(call, result.error); }
+}
+
+function drained(call: string): void {
+	const settled = drainSubmits();
+	if (settled.ok) { return; }
+	if (settled.error != NativeError.DeviceRemoved) { stopOnFrame(call, settled.error); }
+	removed = true;
 }
 
 function submitted(call: string): void {
@@ -585,6 +592,7 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (!surface.fits(chain, swapchain.width, swapchain.height)) {
 		stop(`getCurrentTexture at ${swapchain.width}x${swapchain.height} on surface ${id} of ${chain.width}x${chain.height}; fit the surface first`);
 	}
+	drained("getCurrentTexture");
 	const index = surface.currentBuffer(chain);
 	const color = slotOf(swapchainColor);
 	const bound = r.textures[color].tracked;
@@ -959,6 +967,7 @@ export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: 
 		submitted("mapAsync");
 	}
 	if (lastUse == 0) { return; }
+	drained("mapAsync");
 	const waited = waitSerial(ring, lastUse);
 	if (!waited.ok) { stopOnFrame("mapAsync", waited.error); }
 }

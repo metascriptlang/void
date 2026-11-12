@@ -21,7 +21,6 @@ const char *dx12AdapterDescription(void);
 
 int32_t dx12QueueCreate(uint64_t device, uint64_t *queue);
 int32_t dx12QueueSignal(uint64_t queue, uint64_t fence, uint64_t value);
-int32_t dx12QueueExecute(uint64_t queue, uint64_t list);
 
 int32_t dx12FenceCreate(uint64_t device, uint64_t *fence, uint64_t *event);
 int32_t dx12FenceCompleted(uint64_t fence, uint64_t *value);
@@ -103,7 +102,11 @@ int32_t dx12SwapchainCreate(uint64_t adapter, uint64_t queue, uint64_t window, i
 int32_t dx12SwapchainBuffer(uint64_t swapchain, uint32_t index, uint64_t *resource);
 int32_t dx12SwapchainCurrent(uint64_t swapchain, uint32_t *index);
 int32_t dx12SwapchainResize(uint64_t swapchain, uint32_t bufferCount, uint32_t width, uint32_t height, uint32_t flags);
-int32_t dx12SwapchainPresent(uint64_t swapchain, uint32_t interval, uint32_t flags, int32_t *result);
+int32_t dx12SubmitOpen(uint64_t *failed);
+int32_t dx12SubmitExecute(uint64_t queue, uint64_t list, uint64_t fence, uint64_t serial);
+int32_t dx12SubmitPresent(uint64_t swapchain, uint32_t interval, uint32_t flags);
+int32_t dx12SubmitDrain(void);
+int32_t dx12SubmitClose(void);
 int32_t dx12SwapchainRelease(uint64_t swapchain, uint64_t waitable);
 int32_t dx12RemovedReason(uint64_t device, int32_t *reason);
 int32_t dx12PointerBits(void *pointer, uint64_t *bits);

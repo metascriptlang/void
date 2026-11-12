@@ -9,9 +9,12 @@ import {
 	dx12ListClose,
 	dx12ListCreate,
 	dx12ListReset,
-	dx12QueueExecute,
 	dx12QueueSignal,
 	dx12Release,
+	dx12SubmitClose,
+	dx12SubmitDrain,
+	dx12SubmitExecute,
+	dx12SubmitOpen,
 } from "./d3d12.h";
 import { StateTracker, decay, flushTransitions } from "./tracker.ms";
 
@@ -42,6 +45,7 @@ export struct FrameRing {
 	fence: uint64;
 	event: uint64;
 	list: uint64;
+	lists: Vec<uint64>;
 	allocators: Vec<uint64>;
 	serials: Vec<uint64>;
 	next: uint64;
@@ -50,6 +54,7 @@ export struct FrameRing {
 	completed: uint64;
 	retired: Vec<Retired>;
 	frames: uint64;
+	submitFailed: uint64;
 }
 
 @noinline export function stop(message: string): never {
@@ -79,7 +84,10 @@ export function checkedFor(code: int32, what: string): Result<void, NativeError>
 }
 
 export function closedFrames(): FrameRing {
-	return { queue: 0, fence: 0, event: 0, list: 0, allocators: [], serials: [], next: 0, submitted: 0, executed: 0, completed: 0, retired: [], frames: 0 };
+	return {
+		queue: 0, fence: 0, event: 0, list: 0, lists: [], allocators: [], serials: [],
+		next: 0, submitted: 0, executed: 0, completed: 0, retired: [], frames: 0, submitFailed: 0,
+	};
 }
 
 export function slot(this ring: FrameRing): int32 {
@@ -109,25 +117,29 @@ function makeFrames(ref ring: FrameRing, device: uint64, count: int32): Result<v
 	try checked(dx12FenceCreate(device, fence, event));
 	ring.fence = fence;
 	ring.event = event;
+	let submitFailed: uint64 = 0;
+	try checked(dx12SubmitOpen(submitFailed));
+	ring.submitFailed = submitFailed;
 	for (let i: int32 = 0; i < count; i++) {
 		let allocator: uint64 = 0;
 		try checked(dx12AllocatorCreate(device, allocator));
 		ring.allocators.push(allocator);
 		ring.serials.push(0);
+		let list: uint64 = 0;
+		try checked(dx12ListCreate(device, allocator, list));
+		ring.lists.push(list);
+		if (i > 0) { try checked(dx12ListClose(list)); }
 	}
-	let list: uint64 = 0;
-	try checked(dx12ListCreate(device, ring.allocators[0], list));
-	ring.list = list;
+	ring.list = ring.lists[0];
 	return Result.ok(null);
 }
 
 export function submit(ref ring: FrameRing, ref tracker: StateTracker): Result<uint64, NativeError> {
 	try checked(flushTransitions(tracker, ring.list));
 	try checked(dx12ListClose(ring.list));
-	try checked(dx12QueueExecute(ring.queue, ring.list));
-	decay(tracker);
 	const serial = ring.submitted + 1;
-	try checked(dx12QueueSignal(ring.queue, ring.fence, serial));
+	try checked(dx12SubmitExecute(ring.queue, ring.list, ring.fence, serial));
+	decay(tracker);
 	ring.submitted = serial;
 	ring.executed = ring.allocators[ring.slot()];
 	ring.serials[ring.slot()] = serial;
@@ -139,12 +151,23 @@ export function submit(ref ring: FrameRing, ref tracker: StateTracker): Result<u
 function reopen(ref ring: FrameRing): Result<void, NativeError> {
 	const s = ring.slot();
 	const waited = checked(dx12FenceWait(ring.fence, ring.event, ring.serials[s]));
-	if (!waited.ok && waited.error != NativeError.DeviceRemoved) { return waited; }
+	if (!waited.ok) {
+		if (waited.error != NativeError.DeviceRemoved) { return waited; }
+		// A removed device completes every fence value (ID3D12Fence::GetCompletedValue returns UINT64_MAX),
+		// so this slot's list may still wait to execute: drain before resetting it.
+		const drained = drainSubmits();
+		if (!drained.ok && drained.error != NativeError.DeviceRemoved) { return drained; }
+	}
+	ring.list = ring.lists[s];
 	try checked(dx12AllocatorReset(ring.allocators[s]));
 	try checked(dx12ListReset(ring.list, ring.allocators[s]));
 	if (!waited.ok) { return waited; }
 	try collect(ring);
 	return Result.ok(null);
+}
+
+export function drainSubmits(): Result<void, NativeError> {
+	return checked(dx12SubmitDrain());
 }
 
 export function recording(this ring: FrameRing): uint64 { return ring.submitted + 1; }
@@ -196,8 +219,9 @@ export function closeFrames(ref ring: FrameRing, device: uint64): Result<void, N
 }
 
 function releaseFrames(ref ring: FrameRing): void {
+	if (dx12SubmitClose() != DX12_OK) { stopOnNative(); }
 	for (const retired of ring.retired) { dx12Release(retired.native); }
-	dx12Release(ring.list);
+	for (const list of ring.lists) { dx12Release(list); }
 	for (const allocator of ring.allocators) { dx12Release(allocator); }
 	dx12Release(ring.fence);
 	if (ring.event != 0 && dx12EventClose(ring.event) != DX12_OK) { stopOnNative(); }

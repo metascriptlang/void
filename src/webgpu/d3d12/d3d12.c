@@ -174,12 +174,6 @@ int32_t dx12QueueSignal(uint64_t queue, uint64_t fence, uint64_t value) {
 	return FAILED(hr) ? failCall("ID3D12CommandQueue::Signal", hr) : DX12_OK;
 }
 
-int32_t dx12QueueExecute(uint64_t queue, uint64_t list) {
-	ID3D12CommandList *lists[] = { (ID3D12CommandList *)LIST(list) };
-	ID3D12CommandQueue_ExecuteCommandLists(QUEUE(queue), 1, lists);
-	return DX12_OK;
-}
-
 int32_t dx12FenceCreate(uint64_t device, uint64_t *fence, uint64_t *event) {
 	*fence = 0;
 	*event = 0;
@@ -1192,11 +1186,146 @@ int32_t dx12SwapchainResize(uint64_t swapchain, uint32_t bufferCount, uint32_t w
 	return FAILED(hr) ? failCall("IDXGISwapChain3::ResizeBuffers", hr) : DX12_OK;
 }
 
-int32_t dx12SwapchainPresent(uint64_t swapchain, uint32_t interval, uint32_t flags, int32_t *result) {
-	HRESULT hr = IDXGISwapChain3_Present(SWAPCHAIN(swapchain), interval, flags);
-	*result = (int32_t)hr;
-	if (SUCCEEDED(hr) || (hr == DXGI_ERROR_WAS_STILL_DRAWING && (flags & DXGI_PRESENT_DO_NOT_WAIT))) return DX12_OK;
-	return failCall("IDXGISwapChain3::Present", hr);
+#define DX12_SUBMIT_DEPTH 8
+#define DX12_SUBMIT_EXECUTE 0
+#define DX12_SUBMIT_PRESENT 1
+
+typedef struct {
+	int32_t kind;
+	uint64_t target;
+	uint64_t list;
+	uint64_t fence;
+	uint64_t serial;
+	uint32_t interval;
+	uint32_t flags;
+} SubmitItem;
+
+static SRWLOCK s_submitLock = SRWLOCK_INIT;
+static CONDITION_VARIABLE s_submitWork = CONDITION_VARIABLE_INIT;
+static CONDITION_VARIABLE s_submitMoved = CONDITION_VARIABLE_INIT;
+static SubmitItem s_submitItems[DX12_SUBMIT_DEPTH];
+static uint32_t s_submitHead;
+static uint32_t s_submitCount;
+static int32_t s_submitRunning;
+static int32_t s_submitQuitting;
+static HANDLE s_submitThread;
+static HANDLE s_submitFailed;
+static const char *s_submitFailedCall;
+static HRESULT s_submitFailedResult;
+
+static void keepSubmitFailure(const char *call, HRESULT hr) {
+	AcquireSRWLockExclusive(&s_submitLock);
+	if (s_submitFailedCall == NULL) {
+		s_submitFailedCall = call;
+		s_submitFailedResult = hr;
+	}
+	ReleaseSRWLockExclusive(&s_submitLock);
+	SetEvent(s_submitFailed);
+}
+
+static void runSubmitItem(const SubmitItem *item) {
+	if (item->kind == DX12_SUBMIT_EXECUTE) {
+		ID3D12CommandList *lists[] = { (ID3D12CommandList *)LIST(item->list) };
+		ID3D12CommandQueue_ExecuteCommandLists(QUEUE(item->target), 1, lists);
+		HRESULT hr = ID3D12CommandQueue_Signal(QUEUE(item->target), FENCE(item->fence), item->serial);
+		if (FAILED(hr)) keepSubmitFailure("ID3D12CommandQueue::Signal", hr);
+		return;
+	}
+	HRESULT hr = IDXGISwapChain3_Present(SWAPCHAIN(item->target), item->interval, item->flags);
+	if (SUCCEEDED(hr) || (hr == DXGI_ERROR_WAS_STILL_DRAWING && (item->flags & DXGI_PRESENT_DO_NOT_WAIT))) return;
+	keepSubmitFailure("IDXGISwapChain3::Present", hr);
+}
+
+static DWORD WINAPI submitLoop(LPVOID unused) {
+	(void)unused;
+	AcquireSRWLockExclusive(&s_submitLock);
+	for (;;) {
+		while (s_submitCount == 0 && !s_submitQuitting) SleepConditionVariableSRW(&s_submitWork, &s_submitLock, INFINITE, 0);
+		if (s_submitCount == 0) break;
+		SubmitItem item = s_submitItems[s_submitHead];
+		s_submitHead = (s_submitHead + 1) % DX12_SUBMIT_DEPTH;
+		s_submitCount--;
+		s_submitRunning = 1;
+		ReleaseSRWLockExclusive(&s_submitLock);
+		runSubmitItem(&item);
+		AcquireSRWLockExclusive(&s_submitLock);
+		s_submitRunning = 0;
+		WakeAllConditionVariable(&s_submitMoved);
+	}
+	ReleaseSRWLockExclusive(&s_submitLock);
+	return 0;
+}
+
+static int32_t submitItem(const SubmitItem *item) {
+	if (s_submitThread == NULL) {
+		runSubmitItem(item);
+		return DX12_OK;
+	}
+	AcquireSRWLockExclusive(&s_submitLock);
+	while (s_submitCount == DX12_SUBMIT_DEPTH) SleepConditionVariableSRW(&s_submitMoved, &s_submitLock, INFINITE, 0);
+	s_submitItems[(s_submitHead + s_submitCount) % DX12_SUBMIT_DEPTH] = *item;
+	s_submitCount++;
+	ReleaseSRWLockExclusive(&s_submitLock);
+	WakeConditionVariable(&s_submitWork);
+	return DX12_OK;
+}
+
+int32_t dx12SubmitOpen(uint64_t *failed) {
+	*failed = 0;
+	if (s_submitFailed != NULL) return fail(DX12_ERROR_CALL, "dx12SubmitOpen while a submit queue is open");
+	s_submitHead = 0;
+	s_submitCount = 0;
+	s_submitRunning = 0;
+	s_submitQuitting = 0;
+	s_submitFailedCall = NULL;
+	s_submitFailed = CreateEventA(NULL, TRUE, FALSE, NULL);
+	if (s_submitFailed == NULL) return fail(DX12_ERROR_CALL, "CreateEvent for the submit failure failed with error %lu", GetLastError());
+	*failed = NATIVE(s_submitFailed);
+	const char *runInline = getenv("VOID_D3D12_INLINE_SUBMIT");
+	if (runInline != NULL && runInline[0] != 0) return DX12_OK;
+	s_submitThread = CreateThread(NULL, 0, submitLoop, NULL, 0, NULL);
+	if (s_submitThread == NULL) return fail(DX12_ERROR_CALL, "CreateThread for the submit thread failed with error %lu", GetLastError());
+	return DX12_OK;
+}
+
+int32_t dx12SubmitExecute(uint64_t queue, uint64_t list, uint64_t fence, uint64_t serial) {
+	SubmitItem item = { DX12_SUBMIT_EXECUTE, queue, list, fence, serial, 0, 0 };
+	return submitItem(&item);
+}
+
+int32_t dx12SubmitPresent(uint64_t swapchain, uint32_t interval, uint32_t flags) {
+	SubmitItem item = { DX12_SUBMIT_PRESENT, swapchain, 0, 0, 0, interval, flags };
+	return submitItem(&item);
+}
+
+int32_t dx12SubmitDrain(void) {
+	AcquireSRWLockExclusive(&s_submitLock);
+	while (s_submitCount != 0 || s_submitRunning) SleepConditionVariableSRW(&s_submitMoved, &s_submitLock, INFINITE, 0);
+	const char *call = s_submitFailedCall;
+	HRESULT hr = s_submitFailedResult;
+	s_submitFailedCall = NULL;
+	ReleaseSRWLockExclusive(&s_submitLock);
+	if (call == NULL) return DX12_OK;
+	ResetEvent(s_submitFailed);
+	return failCall(call, hr);
+}
+
+int32_t dx12SubmitClose(void) {
+	if (s_submitThread != NULL) {
+		AcquireSRWLockExclusive(&s_submitLock);
+		s_submitQuitting = 1;
+		ReleaseSRWLockExclusive(&s_submitLock);
+		WakeConditionVariable(&s_submitWork);
+		if (WaitForSingleObject(s_submitThread, INFINITE) != WAIT_OBJECT_0 || !CloseHandle(s_submitThread)) {
+			return fail(DX12_ERROR_CALL, "joining the submit thread failed with error %lu", GetLastError());
+		}
+		s_submitThread = NULL;
+	}
+	if (s_submitFailed != NULL && !CloseHandle(s_submitFailed)) {
+		return fail(DX12_ERROR_CALL, "CloseHandle on the submit failure event failed with error %lu", GetLastError());
+	}
+	s_submitFailed = NULL;
+	return DX12_OK;
 }
 
 int32_t dx12SwapchainRelease(uint64_t swapchain, uint64_t waitable) {
