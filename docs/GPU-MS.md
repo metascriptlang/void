@@ -1591,3 +1591,45 @@ committed resource each; `D3D12CreateDevice`'s 62 ms.
 
 Rig: `quiet-run4-first-frame.log`, `quiet-run5-first-frame-d3d11.log`, `probe1-first-frame-calls.log`,
 `probetab.py`, sides `EA`, `EM`, `ET`, `EF`.
+
+### 2026-11-12, Windows: one shader-visible heap of each kind, handed out as a ring by submit serial
+
+The pair of shader-visible heaps a frame slot made at its first bind (the 1.4 to 1.7 ms row of the
+entry above, paid again in frames 1 and 2) is gone. The device makes one view heap (4096) and one
+sampler heap (256) when it opens and hands ranges out as a ring keyed by the submit serial, a port of
+Dawn `da6952f30` read line by line (anchors and what is not ported: GPU.md, "Where it differs from
+Heaps"). A probe of every `dx12*` call (rig side `PR`, three runs a scene, in the window below): the
+two heaps cost 0.95 to 1.27 ms together at device open, before the first present, and frames 1 and 2
+create no descriptor heap.
+
+Measured on d87, msc `e21c6e7c3666`, one quiet window 2026-11-12T06:23Z to 06:29Z (load 6% before, 0%
+after), six rounds, sides interleaved with the order rotating, medians. A is sokol D3D11 `0cc6351b`,
+F is tree `b608378e3d1e` (a pair per frame slot), R is tree `a0fcdfe59852`.
+
+| scene | firstPaint ms A / F / R | launch to first frame ms A / F / R | calling-thread CPU a frame ms F / R |
+|---|---|---|---|
+| Ui | 34.3 / 42.8 / 41.3 | 746 / 212 / 204 | 0.463 / 0.465 |
+| Text | 5.9 / 6.1 / 4.4 | 694 / 179 / 179 | 0.158 / 0.153 |
+| Editor | 11.8 / 13.4 / 11.7 | 726 / 191 / 187 | 0.156 / 0.159 |
+| Sprites | 4.3 / 5.5 / 3.7 | 723 / 190 / 187 | 0.171 / 0.172 |
+| Scroll | 11.8 / 13.5 / 11.6 | 736 / 188 / 177 | 0.178 / 0.184 |
+
+- firstPaint drops 1.4 to 1.9 ms on every scene; R's highest round is below F's lowest on four, and on
+  Ui the ranges overlap (40.7 to 42.9 against 42.1 to 44.9). Against sokol R is level on Editor and Scroll (0.1 and 0.2 ms ahead) and 0.6
+  and 1.5 ms ahead on Sprites and Text; Ui stays 7 ms behind, which Void's D3D11 had too.
+- The time to the first frame and the frame rows (`frameThreadCpu.ms`, `frameWork.ms`,
+  `frameProcessCpu.ms`, `present.ms`) do not move: every R median lies inside F's range.
+- Not measured: memory (three pairs of 2048 + 2048 descriptors became 4096 + 256, by the sizes
+  alone), and any scene that fills a heap. No bench does, so growth and the pool run only in the
+  checks below, on WARP.
+
+Checked on tree `1319b2ed921b` (R plus a counter of heaps made and its pin), d87:
+`webgpuD3d12Check` 598/598 with the submit thread and inline. Two ring tests replace the cursor
+test; 300 groups in a frame grow the sampler heap once and five such frames grow it at most twice;
+4200 groups a frame fill the 2048-sampler heap twice, the first frame makes five heaps and three more
+frames make at most three, where making two a frame would give eleven. `deviceLoss`, `deviceLoss3d`
+forward, pixelArt and outlined, `twoViews`, `viewSamples` 1, 2 and 4, main2d and mainCampfire resize
+three times and close, both ways. `scripts/golden.sh` 123 pass on tree `a0fcdfe59852`. The index was
+not rerun: only `d3d12/descriptor.ms` changed, and its consumers are the backend these checks drive.
+
+Rig: `quiet-run6-visible-heap-ring.log`, `tabE.py`, sides `ER`, `PR`, `runP2.sh`.
