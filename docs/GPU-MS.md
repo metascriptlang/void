@@ -1873,3 +1873,49 @@ takes the ink box (per glyph against per wrapped row), and that rest of it (ink 
 Rig: `uiRows.sh`, `uiBisect.sh`, `preparePhases.py`, `prepareShape.py`, `tabPhases.py`,
 `ui-rows1.log`, `ui-bisect1.log`, `ui-bisect2.log`, `ui-phases1.log` to `ui-phases5.log`, sides
 `EA`, `EH`, `Ec`, `Ed`, `TA`, `TH`.
+
+### 2026-11-14, any platform: a label's first shape and wrap allocate less
+
+The 7 ms of the entry above is the fixed cost per label of `shapeLines` and `wrapLines` against the
+older `shapeText` and `wrapOnGrid`, and most of it is allocation. A CPU bench of 10,000 one-line
+labels `0` to `9999` through both paths (rig `~/metascript/.scratch/gpu-ms-shape`, `shapeMicro.ms`),
+same binary, the old path as its control:
+
+- The gap reproduces off Windows: rtx, shape 5.4 against 6.7 ms, wrap 2.4 against 4.9; on d87 the
+  same bench gives +2.3 and +3.4, larger where an allocation costs more.
+- DRC counters (`-DMS_DRC_STAT`, exact): 2 objects a label on the old path, 9 on the new (the
+  bench's own empty layout per label included). They do
+  not count Vec buffers: a Vec's first `push` allocates room for 1 and grows to 2 and 4
+  (`msArrayPrepareAdd`, `msArrayResizeCap`, as Nim's seq), so a label's `ink` row (4 floats) took
+  3 allocations and its copy into the flat layout another 3 to 4. Reference counting adds 13
+  operations a label and no cycle collection.
+- Not the cause, measured: `perf` is closed on rtx (`perf_event_paranoid` 4) and valgrind is not
+  installed; cuts were placed by `performance.now()` timers and then confirmed by A/B.
+
+Changed in `textLayout.ms`, each without a change in result: `shapeLines` builds its by-text `Map`
+and slices the line's text for it only when the cache holds lines; a one-line text keeps the
+caller's string; `wrapLine` fills the line's own `LineWrap` instead of replacing it; `rowInk` sizes
+`ink` once; `wrapLines` overwrites the flat glyphs and rows in place, grows them only when short and
+truncates at the end. The last is the second try: sizing the flat arrays with `length =` after
+clearing them zero-filled every glyph on each keystroke, and EditorTyping's `frameWork` rose 1.97 to
+2.07 ms.
+
+| d87, msc `1b493b622aca`, ten runs a side interleaved, medians | sokol `0cc6351b` | `5410e3af` | this change |
+|---|---|---|---|
+| `ui.firstPaint.ms` | 35.4 | 42.3 | 40.4 |
+| `editorTyping.frameWork.ms` | | 1.75 | 1.76 |
+| `editor.firstPaint.ms`, `scroll.firstPaint.ms` | | 11.3, 11.3 | 10.9, 11.1 |
+| `ui.frameWork.ms` | | 0.45 | 0.44 |
+
+Checks on rtx, `-d:voidDummy`: the text index (lineShapes, textLayout, labelText, bidi layout, caret
+and selection, node, metrics, nerd font) 763/763, and with `-d:voidShaper -d:voidTextOutline`
+(shapedLayout, textCache, bidiShaped, labelOutline) 597/597.
+
+Left of the Ui gap, 5 ms: per label still about 7 allocations the old path did not make (the line's
+`ShapedLine` and `LineWrap`, `lines`, the three per-line start arrays, `ink`, the flat glyphs and
+rows), and `drawOrder`'s 2.4 ms, not traced. Not available to a void module: Vec `reserve` is
+private to std (`std/core/array/iteratorBase.ms`).
+
+Rig: `shapeMicro.ms`, `instrument.py`, `ab.sh`, `shapeMicroAb.sh`, `shapeMicroStat.sh`, `tab.py`,
+`timers1.log`, `ab1.log`, `ab-d87-1.log`, `ab-d87-2.log`, `stat1.log`; whole-frame rig
+`sceneRows.sh`, `tabRows.py`, `shape-rows1.log`, `shape-rows2.log`, sides `UH`, `UF`.
