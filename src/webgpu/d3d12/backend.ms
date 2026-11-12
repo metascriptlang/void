@@ -214,10 +214,18 @@ let drawIndexedSignature: uint64 = 0;
 let dispatchSignature: uint64 = 0;
 let surfaces: Vec<surface.Swapchain> = [];
 let surfaceCount: uint32 = 0;
+struct Canvas {
+	depth: resources.TextureNative;
+	msaa: resources.TextureNative;
+	width: int32;
+	height: int32;
+	samples: int32;
+}
+
+const NO_CANVAS: Canvas = { depth: resources.NO_TEXTURE, msaa: resources.NO_TEXTURE, width: 0, height: 0, samples: 0 };
+let canvases: Vec<Canvas> = [];
 let canvasMsaa: resources.TextureNative = resources.NO_TEXTURE;
-let canvasWidth: int32 = 0;
-let canvasHeight: int32 = 0;
-let canvasSamples: int32 = 0;
+let setupSamples: int32 = 1;
 let removed = false;
 
 struct QuerySetNative {
@@ -270,6 +278,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	device = opened;
 	adapter = chosen;
 	removed = false;
+	setupSamples = environment.sampleCount == 0 ? 1 : environment.sampleCount;
 	let direct: uint64 = 0;
 	commanded(dx12QueueCreate(device, direct));
 	queue = direct;
@@ -332,6 +341,8 @@ export function openSurface(window: uint64, composition: boolean, width: int32, 
 	let chain = opened.value;
 	chain.id = surfaceCount;
 	surfaces.push(chain);
+	canvases.push(NO_CANVAS);
+	ran("openSurface", sizeCanvas(surfaces.length - 1, width, height, setupSamples));
 	return chain.id;
 }
 
@@ -367,6 +378,7 @@ export function fitSurface(id: uint32, width: int32, height: int32): void {
 	unbindBackBuffer();
 	idleSerial();
 	ran("fitSurface", surface.resizeSwapchain(r.tracker, surfaces[at], width, height));
+	ran("fitSurface", sizeCanvas(at, width, height, canvases[at].samples));
 }
 
 export function presentSurface(id: uint32, modal: boolean): int32 {
@@ -388,45 +400,54 @@ export function closeSurface(id: uint32): void {
 		idleSerial();
 	}
 	unbindBackBuffer();
+	releaseCanvas(at);
 	surface.closeSwapchain(r.tracker, surfaces[at]);
 	surfaces.splice(at, 1);
+	canvases.splice(at, 1);
 }
 
-function releaseCanvas(): void {
-	if (swapchainDepth != 0) {
-		const depth = r.textures[slotOf(swapchainDepth)];
-		if (depth.native != 0) {
-			retire(ring, depth.native);
-			untrack(r.tracker, depth.tracked);
-		}
-		put(r.textures, swapchainDepth, resources.NO_TEXTURE);
+function releaseCanvas(at: int32): void {
+	const canvas = canvases[at];
+	if (canvas.depth.native != 0) {
+		if (r.textures[slotOf(swapchainDepth)].native == canvas.depth.native) { put(r.textures, swapchainDepth, resources.NO_TEXTURE); }
+		retire(ring, canvas.depth.native);
+		untrack(r.tracker, canvas.depth.tracked);
 	}
-	if (canvasMsaa.native != 0) {
-		retire(ring, canvasMsaa.native);
-		untrack(r.tracker, canvasMsaa.tracked);
+	if (canvas.msaa.native != 0) {
+		if (canvasMsaa.native == canvas.msaa.native) { canvasMsaa = resources.NO_TEXTURE; }
+		retire(ring, canvas.msaa.native);
+		untrack(r.tracker, canvas.msaa.tracked);
 	}
-	canvasMsaa = resources.NO_TEXTURE;
-	canvasWidth = 0;
-	canvasHeight = 0;
-	canvasSamples = 0;
+	canvases[at] = NO_CANVAS;
 }
 
-function sizeCanvas(width: int32, height: int32, samples: int32): Result<void, NativeError> {
-	if (canvasWidth == width && canvasHeight == height && canvasSamples == samples) { return Result.ok(null); }
-	releaseCanvas();
+function sizeCanvas(at: int32, width: int32, height: int32, samples: int32): Result<void, NativeError> {
+	if (canvases[at].width == width && canvases[at].height == height && canvases[at].samples == samples) { return Result.ok(null); }
+	releaseCanvas(at);
 	if (swapchainDepth != 0) {
-		const depth = try resources.makeTexture(r, textureRecords.record(swapchainDepth));
-		put(r.textures, swapchainDepth, depth);
+		let record: TextureRecord = textureRecords.record(swapchainDepth);
+		record.width = width;
+		record.height = height;
+		record.sampleCount = samples;
+		canvases[at].depth = try resources.makeTexture(r, record);
 	}
 	if (samples > 1) {
 		let record: TextureRecord = textureRecords.record(swapchainColor);
+		record.width = width;
+		record.height = height;
+		record.sampleCount = samples;
 		record.usage = GPUTextureUsage.RENDER_ATTACHMENT as int32;
-		canvasMsaa = try resources.makeTexture(r, record);
+		canvases[at].msaa = try resources.makeTexture(r, record);
 	}
-	canvasWidth = width;
-	canvasHeight = height;
-	canvasSamples = samples;
+	canvases[at].width = width;
+	canvases[at].height = height;
+	canvases[at].samples = samples;
 	return Result.ok(null);
+}
+
+function bindCanvas(at: int32): void {
+	if (swapchainDepth != 0) { put(r.textures, swapchainDepth, canvases[at].depth); }
+	canvasMsaa = canvases[at].msaa;
 }
 
 function formatSupport(format: int32): uint32 {
@@ -444,7 +465,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 
 export function shutdown(): void {
 	if (surfaces.length > 0) { stop(`destroy while d3d12 surface ${surfaces[0].id} is open; close every surface first`); }
-	if (swapchainColor != 0) { releaseCanvas(); }
+	canvasMsaa = resources.NO_TEXTURE;
 	swapchainColor = 0;
 	swapchainDepth = 0;
 	drained("destroy");
@@ -588,7 +609,8 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.renderView === null) { stop("NativeSwapchain.renderView is null; it carries the d3d12 surface id"); }
 	let id: uint64 = 0;
 	commanded(dx12PointerBits(swapchain.renderView, id));
-	const chain = surfaces[surfaceAt(id as uint32, "getCurrentTexture")];
+	const at = surfaceAt(id as uint32, "getCurrentTexture");
+	const chain = surfaces[at];
 	if (!surface.fits(chain, swapchain.width, swapchain.height)) {
 		stop(`getCurrentTexture at ${swapchain.width}x${swapchain.height} on surface ${id} of ${chain.width}x${chain.height}; fit the surface first`);
 	}
@@ -605,7 +627,8 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	r.textures[color].native = chain.buffers[index];
 	r.textures[color].tracked = chain.tracked[index];
 	transition(r.tracker, chain.tracked[index], STATE_RENDER_TARGET);
-	ran("getCurrentTexture", sizeCanvas(swapchain.width, swapchain.height, swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount));
+	ran("getCurrentTexture", sizeCanvas(at, swapchain.width, swapchain.height, swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount));
+	bindCanvas(at);
 }
 
 export function createSampler(id: uint32, samplerDescriptor: GPUSamplerDescriptor): void {
