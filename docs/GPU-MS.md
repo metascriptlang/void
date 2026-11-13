@@ -1911,10 +1911,25 @@ Checks on rtx, `-d:voidDummy`: the text index (lineShapes, textLayout, labelText
 and selection, node, metrics, nerd font) 763/763, and with `-d:voidShaper -d:voidTextOutline`
 (shapedLayout, textCache, bidiShaped, labelOutline) 597/597.
 
-Left of the Ui gap, 5 ms: per label still about 7 allocations the old path did not make (the line's
-`ShapedLine` and `LineWrap`, `lines`, the three per-line start arrays, `ink`, the flat glyphs and
-rows), and `drawOrder`'s 2.4 ms, not traced. Not available to a void module: Vec `reserve` is
-private to std (`std/core/array/iteratorBase.ms`).
+Left of the Ui gap, 5 ms, located but not cut (2026-11-14, same rig):
+
+- Allocation calls a label, counted with the runtime heap routed to malloc (`-DMS_HEAP_USE_MALLOC=1`,
+  an LD_PRELOAD counter, rtx; `allocCount.c`, `allocRun.sh`): shape 11 against 17, wrap 5 against 9,
+  26 against 16 in all; 8 of the old path's 16 are `realloc` from Vec growth, in code both trees
+  share.
+- Rejected, measured: one Vec of per-line starts in place of `runMapStarts`, `glyphStarts` and
+  `rowStarts` took two of those calls off a label and moved nothing: Ui firstPaint 40.36 against
+  40.32 ms, EditorTyping `frameWork` 1.71 against 1.75, a d87 quiet window, ten runs a side
+  (`quiet-rows4.log`). A small allocation from the runtime heap is cheap; what the cut above
+  recovered came with the growth chains, zero fills and the `Map`, so a count of calls does not
+  predict time and a public Vec `reserve` is not argued by it.
+- `drawOrder`, timers on both trees (rig `prepareDraw.py`, `prepareLabel.py`, sides `DA` = sokol,
+  `DF` = this change; `draw-phases1.log`, `draw-phases2.log`): `drawOwn` 16.3 against 18.5 ms, of it
+  `emitLabel` 11.6 against 13.4 and `emitBox` 2.5 against 2.7. Inside `emitLabel`, `placeLabel` 3.7
+  against 4.8 (its per-line `placedLines` and the kept-line check), the glyph emits 6.5 against 5.9,
+  and the line-emit keys of the keystroke work 0.3 plus 0.2, timer cost included.
+- Not traced further: no sampling profiler on the hosts (rtx `perf_event_paranoid` 4, no valgrind;
+  d87 none installed), and the timers' own cost is near the per-label differences left.
 
 Rig: `shapeMicro.ms`, `instrument.py`, `ab.sh`, `shapeMicroAb.sh`, `shapeMicroStat.sh`, `tab.py`,
 `timers1.log`, `ab1.log`, `ab-d87-1.log`, `ab-d87-2.log`, `stat1.log`; whole-frame rig
