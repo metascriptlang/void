@@ -148,7 +148,13 @@ function findGlyph(face: GlyphFace, codepoint: int32): int32 {
 			return browserGlyph(platform, codepoint);
 		}
 	}
-	return findGlyphIndex(face.info, codepoint);
+	const hit = face.glyphIndices.get(codepoint);
+	if (hit !== null) {
+		return hit;
+	}
+	const glyph = findGlyphIndex(face.info, codepoint);
+	face.glyphIndices.set(codepoint, glyph);
+	return glyph;
 }
 
 struct VMetrics {
