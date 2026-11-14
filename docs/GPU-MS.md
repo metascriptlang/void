@@ -1975,3 +1975,24 @@ Left of the Ui gap, 2.1 ms. Next in the profile: `void2dGlyphAdvance` 4.9% and
 
 Rig: `sampler.c`, `symbolize.py`, `profRun.sh`, `abFiles.sh`, `prof1.log`, `prof1-callers.log`,
 `glyphcache1.log`; whole-frame rig `quiet-rows5.log` (discarded), `quiet-rows6.log`, side `UC`.
+
+### 2026-11-15, any platform: a face's scale, advances and vertical metrics read once
+
+The profile after the glyph cache put `void2dGlyphAdvance` at 4.9% and `void2dGlyphFaceMetrics` at
+2.9% of the bench, and `fontOver` at 2.8%: `void2dGlyphScale` rebuilt a whole `FontInfo` on every
+call to read `unitsPerEm` from `head`, and advances and `hhea` were read again per glyph and per
+wrap. `GlyphFace` now keeps `unitsPerEm`, the advance per glyph (`advanceUnits`, as `kernUnits`) and
+the vertical metrics after their first read; the scale stays `sizePx / unitsPerEm`, so every result
+is the same float. Afterwards `fontOver` and `void2dGlyphAdvance` leave the profile's top entries.
+
+| d87 quiet window, msc `1b493b622aca`, ten runs a side, medians | sokol `0cc6351b` | `13f7b394` | this change |
+|---|---|---|---|
+| `ui.firstPaint.ms` | 38.0 | 40.6 | 39.6 |
+| `editorTyping.firstPaint.ms` | | 11.1 | 10.1 |
+| `editor.firstPaint.ms` | | 10.4 | 10.2 |
+| `editorTyping.frameWork.ms` | | 2.06 | 2.07 |
+
+The whole host ran slower in this window than in the one before (sokol 38.0 against 35.0, no other
+job in the ledger), so compare the columns of one table only. Checks on rtx: the text index
+764/764, with `-d:voidShaper -d:voidTextOutline` 598/598. Rig: `metrics1.log`, `quiet-rows7.log`,
+side `UM`.
