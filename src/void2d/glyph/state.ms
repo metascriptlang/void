@@ -64,6 +64,12 @@ export class GlyphFace {
 	kernLookups: int32[] = [];
 	kernUnits: Map<uint64, int32> = new Map<uint64, int32>();
 	glyphIndices: Map<int32, int32> = new Map<int32, int32>();
+	advanceUnits: Map<int32, int32> = new Map<int32, int32>();
+	unitsPerEm: int32 = -1;
+	verticalRead: boolean = false;
+	ascentUnits: int32 = 0;
+	descentUnits: int32 = 0;
+	lineGapUnits: int32 = 0;
 	emboldenUnits: float32 = 0.0;
 	skew: float32 = 0.0;
 	measured: boolean = false;
