@@ -1934,3 +1934,44 @@ Left of the Ui gap, 5 ms, located but not cut (2026-11-14, same rig):
 Rig: `shapeMicro.ms`, `instrument.py`, `ab.sh`, `shapeMicroAb.sh`, `shapeMicroStat.sh`, `tab.py`,
 `timers1.log`, `ab1.log`, `ab-d87-1.log`, `ab-d87-2.log`, `stat1.log`; whole-frame rig
 `sceneRows.sh`, `tabRows.py`, `shape-rows1.log`, `shape-rows2.log`, sides `UH`, `UF`.
+
+### 2026-11-15, any platform: a sampling profile of label shaping, and glyph indices cached per face
+
+A sampler of our own (rig `~/metascript/.scratch/gpu-ms-shape`, `sampler.c`, an LD_PRELOAD
+CLOCK_MONOTONIC timer at 20 kHz walking frame pointers, `symbolize.py`; `perf` stays closed on rtx)
+over the 10,000-label bench, 17,000 to 21,000 samples a path:
+
+- `findGlyphIndex`, stb_truetype's cmap search (`trueType.ms`), held 18.5% of the old path and 15.6%
+  of the new, all of it called from `shapeText`: about two searches a codepoint (`coversGrapheme`
+  choosing the cluster's face, then the glyph), with no cache. Both trees pay it.
+- Vec growth (`msArrayPrepareAdd`) 12 to 13%, most of it inside `shapeText`; `ensureDefaultFont`
+  4.3% inclusive, of which a `FontEntry` destroy on its early return: compiler inbox
+  `2026-11-15-early-return-destroys-an-unbuilt-call-temp`.
+
+Changed: `findGlyph` (`glyph/faces.ms`) keeps each face's codepoint to glyph answers in
+`GlyphFace.glyphIndices`, as the face already keeps `kernUnits`; the colour and browser paths are
+not cached. A face's bytes and layout are set before it enters `state.faces` (`copyFace` builds a
+new face), so an answer cannot outlive its table. Prior art for caching per-codepoint answers,
+misses included: Ghostty `src/font/SharedGrid.zig:139-180` (765ee6842), which void already follows
+for the face (`faceSlotFor`'s `resolved`).
+
+| d87 quiet window, msc `1b493b622aca`, ten runs a side, medians | sokol `0cc6351b` | `4680151b` | this change |
+|---|---|---|---|
+| `ui.firstPaint.ms` | 35.0 | 40.1 | 37.1 |
+| `editor.firstPaint.ms` | | 10.95 | 9.95 |
+| `editorTyping.firstPaint.ms` | | 11.05 | 10.20 |
+| `editorTyping.frameWork.ms` | | 1.65 | 1.64 |
+| `ui.frameWork.ms` | | 0.41 | 0.42 |
+
+On rtx the bench's shape step fell 4.85 to 3.30 ms (old path) and 6.08 to 4.34 (new). Checks on
+rtx: the text index 764/764, with `-d:voidShaper -d:voidTextOutline` 598/598.
+
+A first quiet window was discarded: another session's 2-core job ran on d87 through it (ledger
+20:22:23 to 20:32:03Z against the window 20:24:34 to 20:31:37Z; `.inbox/landing/2026-11-13-quiet-window-on-d87-opens-beside-a-running-job.md`).
+
+Left of the Ui gap, 2.1 ms. Next in the profile: `void2dGlyphAdvance` 4.9% and
+`void2dGlyphFaceMetrics` 2.9% (each call rebuilds a `FontInfo` through `fontOver` and reads `hmtx`,
+`hhea` and `head` again), and the `ensureDefaultFont` destroy above.
+
+Rig: `sampler.c`, `symbolize.py`, `profRun.sh`, `abFiles.sh`, `prof1.log`, `prof1-callers.log`,
+`glyphcache1.log`; whole-frame rig `quiet-rows5.log` (discarded), `quiet-rows6.log`, side `UC`.
