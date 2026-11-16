@@ -15,8 +15,13 @@
 // expect vertexBufferDestroyed: GPUBuffer
 // expect writeAfterRead: after a command this frame read it: write it before its first use in the frame, or create it transient
 // expect transientUnwritten: is read in a frame that has not written it
+// expect offThread: ; the device is called only from thread
 // expect uintIntoFloatInput: vertex.buffers[0].attributes[0] feeds uint32 (uint) to shader location 0, which the vertex stage reads as float
 import { argv } from "std/process";
+
+@include("./otherThread.h");
+@compile("./otherThread.c");
+extern function onOtherThread(run: () => void): void;
 import {
 	GPUBindGroupDescriptor,
 	GPUBufferUsage,
@@ -37,6 +42,11 @@ import {
 
 function run(name: string): void {
 	const device = openTestDevice();
+	if (name == "offThread") {
+		onOtherThread(() => { device.createCommandEncoder(); });
+		console.log("createCommandEncoder from another thread returned");
+		return;
+	}
 	const encoder = device.createCommandEncoder();
 	if (name == "indirectWithoutUsage") {
 		let kd: GPUShaderModuleDescriptor = {
