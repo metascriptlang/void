@@ -799,6 +799,35 @@ test "a pass that clears an rgba8 target reads back the clear colour" {
 	device.destroy();
 }
 
+function clearTo(device: GPUDevice, target: GPUTexture, red: int32): void {
+	let pass = clearingPass(target.createView({ label: null }), { id: 0 });
+	pass.colorAttachments[0].clearValue = { r: (red as float64) / 255.0, g: 0.0, b: 1.0, a: 1.0 };
+	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass(pass).end();
+	device.queue.submit(encoder.finish());
+}
+
+function clearedTo(device: GPUDevice, target: GPUTexture, red: int32): boolean {
+	return texelAt(readTarget(device, target), 256, SIZE - 1, SIZE - 1) == (((red as uint32) << 24) | 0x0000FFFF);
+}
+
+test "seventy render targets alive at once keep their views past the first 64, and a target made in a destroyed one's place clears its own" {
+	const device = openDevice();
+	let targets: Vec<GPUTexture> = [];
+	for (let i: int32 = 0; i < 70; i++) {
+		targets.push(colourTarget(device, 1));
+		clearTo(device, targets[i], i);
+	}
+	assert clearedTo(device, targets[0], 0) && clearedTo(device, targets[63], 63) && clearedTo(device, targets[69], 69);
+	targets[5].destroy();
+	const replaced = colourTarget(device, 1);
+	clearTo(device, replaced, 200);
+	clearTo(device, targets[6], 201);
+	assert clearedTo(device, replaced, 200) && clearedTo(device, targets[6], 201) && clearedTo(device, targets[0], 0);
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
 test "a depth32float clear to 0.5 reads back as 0.5 in every texel" {
 	const device = openDevice();
 	const depth = device.createTexture({
