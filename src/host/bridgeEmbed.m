@@ -34,7 +34,9 @@ static void tick(void) {
 	s_window.drawable = (__bridge void *)drawable;
 	voidPresentGateTrack(g_gate, s_window.drawable);
 	mtlSetDrawable(s_window.drawable);
+	const int64_t started = voidFrameWorkStart();
 	voidCallClosure(s_frame);
+	voidFrameWorkEnd(started);
 	s_frames++;
 	s_window.drawable = NULL;
 }

@@ -1,11 +1,11 @@
 #include "benchClock.h"
+#include "../host/bridge.h"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <intrin.h>
 #include <stdint.h>
-#include "../host/bridge.h"
 
 // Cycle counters tick at the TSC's rate, which QueryPerformanceCounter over a 2 ms spin measures to 1 in 20000.
 static double msPerCycle(void) {
@@ -34,14 +34,11 @@ double benchProcessCpuMs(void) {
 	return (double)cycles * rate;
 }
 
-double benchFrameWorkMs(void) { return voidFrameWorkMs(); }
-
 #elif defined(__EMSCRIPTEN__)
 
 // emscripten's CPU-time clocks return time since start, not CPU, so the browser reports none.
 double benchThreadCpuMs(void) { return -1.0; }
 double benchProcessCpuMs(void) { return -1.0; }
-double benchFrameWorkMs(void) { return -1.0; }
 
 #else
 #include <time.h>
@@ -54,6 +51,7 @@ static double cpuMs(clockid_t clock) {
 
 double benchThreadCpuMs(void) { return cpuMs(CLOCK_THREAD_CPUTIME_ID); }
 double benchProcessCpuMs(void) { return cpuMs(CLOCK_PROCESS_CPUTIME_ID); }
-double benchFrameWorkMs(void) { return -1.0; }
 
 #endif
+
+double benchFrameWorkMs(void) { return voidFrameWorkMs(); }
