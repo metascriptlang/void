@@ -1996,3 +1996,59 @@ The whole host ran slower in this window than in the one before (sokol 38.0 agai
 job in the ledger), so compare the columns of one table only. Checks on rtx: the text index
 764/764, with `-d:voidShaper -d:voidTextOutline` 598/598. Rig: `metrics1.log`, `quiet-rows7.log`,
 side `UM`.
+
+### 2026-11-17, Windows: textures that are not render targets in shared heaps; Vulkan zeroes every new resource
+
+A single-sampled color texture of 4 MB or less that is neither a render target nor a depth target is
+now placed in a 4 MB heap that such textures share (`ALLOW_ONLY_NON_RT_DS_TEXTURES`, Dawn
+`da6952f30` `Default_OnlyNonRenderableOrDepthTextures`), instead of one committed resource each. A
+texture placed on a range an earlier one used is written with zeros in every mip, layer and slice
+from one zeroed upload of its largest mip, as Dawn's `ClearTexture` copies (design and what stays
+committed: GPU.md, "Where it differs from Heaps"). Render targets, depth and multisampled textures
+stay committed: a placed render target must be cleared before its first use, and the canvas depth
+of a window above about 1365 x 768 does not fit a 4 MB heap anyway.
+
+d87 (AMD Vega), msc `2e3db04cfb2` on both sides, quiet windows 2026-11-16T19:02Z (six rounds),
+19:16Z (six) and 19:19Z (ten), sides interleaved with the order rotating, no other d87 job in the
+ledger inside any window. `UM` is main `42f804a7`, `TH` this change; `EUM` and `ETH` the same with
+the launch epoch printed. Medians [lowest to highest]:
+
+| | `UM` / `EUM` | `TH` / `ETH` |
+|---|---|---|
+| `createTexture` 64 KB while running (`benchChurnTex.ms`: 64 a round, destroyed, six frames), rounds 2 to 11, us | 290 to 310 | 13.7 to 16.3 |
+| the same, round 0 (first heap) and round 1 (first reused ranges, an upload page for the zeros), us | 312, 312 | 27.0, 40.8 |
+| `text.firstPaint.ms`, 19:19Z | 3.35 [3.10-3.48] | 2.71 [2.57-2.78] |
+| `editor.firstPaint.ms`, 19:19Z | 9.47 [9.20-9.59] | 8.59 [8.42-8.97] |
+| `ui.firstPaint.ms`, 19:19Z | 35.9 [35.0-37.8] | 33.9 [33.2-36.4] |
+| `sprites.firstPaint.ms`, 19:19Z | 2.68 [2.60-3.32] | 2.77 [2.67-3.15] |
+
+- Text and Editor drop 0.6 to 0.9 ms with disjoint ranges, Ui 2.0 ms with overlapping ones; the 19:02Z
+  window agrees (Text 3.54 to 2.82, Editor 9.76 to 9.26, Ui 37.4 to 35.9). Sprites is 0.08 to 0.16 ms
+  slower in all three windows, inside the ranges: its one texture now pays for the texture heap.
+- Launch to first frame does not move: over 16 rounds the medians differ by -11.5 to +9.5 ms with
+  the signs mixed across scenes, inside the 135 to 456 ms ranges. The frame rows (`frameThreadCpu`,
+  `frameWork`, `present`) are equal within 0.006 ms.
+
+Vulkan: every new image went from `LAYOUT_UNDEFINED` straight to its resting layout and no new
+buffer was filled, and Vulkan promises no zeroed memory from `vkAllocateMemory`, so a new resource
+could show any bytes, not only a destroyed one's (the finding of the 2026-11-12 entry, wider than
+read then). Now, as Dawn does at first use (`ClearTexture` in `TextureVk.cpp`, `InitializeToZero`
+in `BufferVk.cpp`), every image is created with `TRANSFER_DST` and cleared to zero
+(`vkCmdClearColorImage`, `vkCmdClearDepthStencilImage`) before it reaches its resting layout, every
+device-local buffer is filled with `vkCmdFillBuffer` (its size rounded up to 4) and a mappable one is
+zeroed through its mapping. Not measured: what the clear costs per creation.
+
+Checked on d87: `webgpuD3d12Check` 604/604 on WARP with the debug layer, with the submit thread and
+inline; two new tests (textures share one heap while a render target and a 16 MB texture are
+committed; a texture placed where 64 destroyed ones lived reads zero in every mip, layer and slice
+of a 2D array and a 3D texture) and the second goes red with the zero fill turned off.
+`webgpuVulkanCheck` (`-d:voidVulkan`, AMD) 19 tests in the file, 512 with its imports, pass; its new
+test (buffers and textures made where destroyed ones lived read zero) goes red with both fills
+turned off. rtx cannot build the Vulkan check (no `X11/Xlib.h`). `scripts/golden.sh` 123/123 on D3D12.
+
+Not done: render targets and depth in heaps (each needs a clear at creation); a heap larger than
+4 MB for larger resources (the size is the person's call); textures for Metal and GL are untouched.
+
+Rig: `quiet-run8-texture-heaps.log`, `quiet-run9-texture-heaps-launch.log`,
+`quiet-run10-texture-heaps-launch.log`, `benchChurnTex.ms`, `runChurn.sh` (`BENCH=ChurnTex`), sides
+`UM`, `TH`, `EUM`, `ETH`.
