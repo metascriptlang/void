@@ -535,6 +535,11 @@ The port leaves Mach where Mach's code is wrong, each case pinned by `vulkanReso
   its own present semaphore (Dawn `SwapChainVk.cpp:233-235`), where Mach transitions images at
   creation, before any acquire, and shares one semaphore;
 - an integer target clears with integer values, where Mach clears every format as float;
+- every new image is cleared to zero and every new buffer filled with zeros at creation, as Dawn
+  does at first use (`ClearTexture` in `TextureVk.cpp`, `InitializeToZero` in `BufferVk.cpp`), so
+  every image carries `TRANSFER_DST` and a buffer's size is rounded up to 4; Vulkan does not zero
+  what `vkAllocateMemory` returns, and an image taken from `UNDEFINED` keeps no contents (Mach's
+  code for this was not read);
 - a viewport flips to `y + height` with a negative height, as Dawn does
   (`CommandBufferVk.cpp:2066-2069`), where Mach's `setViewport` flips to `extent.height - y`
   (vulkan.zig:3459-3466), which is right only for a viewport that reaches the bottom edge;
