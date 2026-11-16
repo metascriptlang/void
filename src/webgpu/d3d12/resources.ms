@@ -88,6 +88,7 @@ export struct TextureNative {
 	placement: Placement;
 	info: FormatInfo;
 	tracked: int32;
+	target: int32;
 }
 
 export struct CopySplit {
@@ -145,7 +146,8 @@ const NO_FORMAT: FormatInfo = {
 	depth: false,
 	stencil: false,
 };
-export const NO_TEXTURE: TextureNative = { native: 0, placement: COMMITTED, info: NO_FORMAT, tracked: NO_TRACKING };
+export const NO_TARGET: int32 = -1;
+export const NO_TEXTURE: TextureNative = { native: 0, placement: COMMITTED, info: NO_FORMAT, tracked: NO_TRACKING, target: NO_TARGET };
 
 @inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
@@ -409,7 +411,7 @@ function placeTexture(ref r: Resources, texture: TextureRecord, info: FormatInfo
 	);
 	const layers = texture.volume ? 1 : texture.layers;
 	const tracked = trackTexture(r.tracker, made.native, texture.mipLevels, layers, info.stencil ? 2 : 1);
-	return Result.ok({ texture: { native: made.native, placement: made.placement, info: info, tracked: tracked }, holdsOldBytes: made.holdsOldBytes });
+	return Result.ok({ texture: { native: made.native, placement: made.placement, info: info, tracked: tracked, target: NO_TARGET }, holdsOldBytes: made.holdsOldBytes });
 }
 
 function zeroTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {

@@ -38,6 +38,7 @@ export struct Swapchain {
 	plan: PresentPlan;
 	buffers: Vec<uint64>;
 	tracked: Vec<int32>;
+	targets: Vec<int32>;
 }
 
 @noinline function stopOnPresentMode(mode: int32): never {
@@ -112,6 +113,7 @@ export function openSwapchain(
 		plan: plan,
 		buffers: [],
 		tracked: [],
+		targets: [],
 	};
 	const collected = collectBuffers(tracker, chain);
 	if (!collected.ok) {
