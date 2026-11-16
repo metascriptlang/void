@@ -476,11 +476,17 @@ native recording off the calling thread and is the only one that reaches GL, who
 one thread; it replaces the immediate backends, so it waits until a second backend shows the same
 loss.
 
+The one-thread contract is asserted as Filament asserts its single writer (`CommandStream.h`
+`allocateCommand`, `assert_invariant(isThisThread(mThreadId))`): `requestDevice` keeps its thread and
+every call in `src/webgpu/device.ms` stops, naming itself, on any other (`onDeviceThread`; pin:
+`tests/aborts/cases/webgpuDummyCases.ms` `offThread`). Filament checks in debug builds only; Void checks
+in every build, as every other refusal in `validate.ms` does.
+
 Not solid yet, found by this read: PSOs built inside the first frame that asks (the benches make
 theirs before the first present, so this is not what firstPaint measured: `docs/GPU-MS.md`, the second
-2026-11-12 entry); device removal recovered only when a submit reports it, and not for host views; the
-one-thread contract of the device is nowhere asserted (Filament asserts its single writer in
-`CommandStream.h`); every backend but D3D12 judged against sokol on `present.ms` alone.
+2026-11-12 entry); device removal recovered only when a submit reports it, and not for host views;
+every backend but D3D12 judged against sokol on `present.ms` alone (each host now prints
+`frameWork.ms`, `voidFrameWorkMs` in `src/host/bridge.h`; no A/B taken with it yet).
 
 ## Coverage against sokol's pin
 
