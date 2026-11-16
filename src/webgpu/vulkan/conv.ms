@@ -108,10 +108,11 @@ export function formatInfo(format: GPUTextureFormat, depthStencil: int32, member
 	return { native: native, texelBytes: facts.bytesPerPixel, aspect: facts.depth ? ASPECT_DEPTH : ASPECT_COLOR, depth: facts.depth };
 }
 
+const TRANSFER_DST: uint32 = 0x2;
+
 export function bufferUsageFlags(usage: int32): uint32 {
-	let flags: uint32 = 0;
+	let flags: uint32 = TRANSFER_DST;
 	if (has(usage, GPUBufferUsage.COPY_SRC as int32)) { flags |= 0x1; }
-	if (has(usage, GPUBufferUsage.COPY_DST as int32) || has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)) { flags |= 0x2; }
 	if (has(usage, GPUBufferUsage.UNIFORM as int32)) { flags |= 0x10; }
 	if (has(usage, GPUBufferUsage.STORAGE as int32)) { flags |= 0x20; }
 	if (has(usage, GPUBufferUsage.INDEX as int32)) { flags |= 0x40; }
@@ -121,9 +122,8 @@ export function bufferUsageFlags(usage: int32): uint32 {
 }
 
 export function imageUsageFlags(usage: int32, depth: boolean): uint32 {
-	let flags: uint32 = 0;
+	let flags: uint32 = TRANSFER_DST;
 	if (has(usage, GPUTextureUsage.COPY_SRC as int32)) { flags |= 0x1; }
-	if (has(usage, GPUTextureUsage.COPY_DST as int32)) { flags |= 0x2; }
 	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= 0x4; }
 	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= 0x8; }
 	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { flags |= (depth ? 0x20 : 0x10) as uint32; }

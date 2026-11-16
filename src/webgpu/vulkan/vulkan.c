@@ -149,6 +149,9 @@
 	X(vkCmdDispatch) \
 	X(vkCmdDispatchIndirect) \
 	X(vkCmdCopyBuffer) \
+	X(vkCmdFillBuffer) \
+	X(vkCmdClearColorImage) \
+	X(vkCmdClearDepthStencilImage) \
 	X(vkCmdCopyBufferToImage) \
 	X(vkCmdCopyImageToBuffer) \
 	X(vkCmdCopyImage) \
@@ -1077,6 +1080,15 @@ int32_t vulkanMappedWrite(
 	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkFlushMappedMemoryRanges", result);
 }
 
+int32_t vulkanMappedZero(uint64_t memory, uint64_t address, uint64_t offset, uint64_t bytes, uint64_t flushOffset, uint64_t flushSize) {
+	if (address == 0) return fail(VULKAN_ERROR_ORDER, "vulkanMappedZero on memory that is not mapped");
+	memset((uint8_t *)(uintptr_t)address + offset, 0, bytes);
+	if (flushSize == 0) return VULKAN_OK;
+	VkMappedMemoryRange range = mappedRange(memory, flushOffset, flushSize);
+	VkResult result = vkd.vkFlushMappedMemoryRanges(s_vk.device, 1, &range);
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkFlushMappedMemoryRanges", result);
+}
+
 int32_t vulkanMappedRead(
 	uint64_t memory,
 	uint64_t address,
@@ -1397,6 +1409,29 @@ int32_t vulkanCopyBuffer(uint64_t source, uint64_t sourceOffset, uint64_t target
 	if (status != VULKAN_OK) return status;
 	VkBufferCopy region = { .srcOffset = sourceOffset, .dstOffset = targetOffset, .size = bytes };
 	vkd.vkCmdCopyBuffer(commands, HANDLE_IN(VkBuffer, source), HANDLE_IN(VkBuffer, target), 1, &region);
+	return VULKAN_OK;
+}
+
+int32_t vulkanBufferZero(uint64_t buffer, uint64_t bytes) {
+	VkCommandBuffer commands = NULL;
+	int32_t status = streamed("vulkanBufferZero", &commands);
+	if (status != VULKAN_OK) return status;
+	vkd.vkCmdFillBuffer(commands, HANDLE_IN(VkBuffer, buffer), 0, bytes, 0);
+	return VULKAN_OK;
+}
+
+int32_t vulkanImageZero(uint64_t image, uint32_t aspect) {
+	VkCommandBuffer commands = NULL;
+	int32_t status = streamed("vulkanImageZero", &commands);
+	if (status != VULKAN_OK) return status;
+	VkImageSubresourceRange range = { .aspectMask = aspect, .baseMipLevel = 0, .levelCount = VK_REMAINING_MIP_LEVELS, .baseArrayLayer = 0, .layerCount = VK_REMAINING_ARRAY_LAYERS };
+	if (aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
+		VkClearDepthStencilValue zero = { 0.0f, 0 };
+		vkd.vkCmdClearDepthStencilImage(commands, HANDLE_IN(VkImage, image), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+	} else {
+		VkClearColorValue zero = {{ 0.0f, 0.0f, 0.0f, 0.0f }};
+		vkd.vkCmdClearColorImage(commands, HANDLE_IN(VkImage, image), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+	}
 	return VULKAN_OK;
 }
 

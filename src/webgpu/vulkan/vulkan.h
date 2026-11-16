@@ -123,6 +123,7 @@ int32_t vulkanMappedWrite(
 	uint32_t rows,
 	uint64_t flushOffset,
 	uint64_t flushSize);
+int32_t vulkanMappedZero(uint64_t memory, uint64_t address, uint64_t offset, uint64_t bytes, uint64_t flushOffset, uint64_t flushSize);
 int32_t vulkanMappedRead(
 	uint64_t memory,
 	uint64_t address,
@@ -182,6 +183,8 @@ void vulkanSamplerDestroy(uint64_t sampler);
 int32_t vulkanBarrierImage(uint64_t image, uint32_t aspect, uint32_t sourceAccess, uint32_t targetAccess, int32_t oldLayout, int32_t newLayout);
 int32_t vulkanBarrierFlush(uint32_t sourceStages, uint32_t targetStages, uint32_t sourceAccess, uint32_t targetAccess);
 int32_t vulkanQueueStream(uint32_t on);
+int32_t vulkanBufferZero(uint64_t buffer, uint64_t bytes);
+int32_t vulkanImageZero(uint64_t image, uint32_t aspect);
 int32_t vulkanCopyBuffer(uint64_t source, uint64_t sourceOffset, uint64_t target, uint64_t targetOffset, uint64_t bytes);
 int32_t vulkanCopyBufferToImage(
 	uint64_t buffer,
