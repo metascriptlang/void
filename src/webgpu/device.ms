@@ -159,6 +159,7 @@ import {
 	cachedCanvas,
 	currentFrame,
 } from "./validate.ms";
+import { currentThread } from "./thread";
 
 when (voidDummy) {
 	import * as backend from "./dummy/backend.ms";
@@ -184,7 +185,18 @@ export type GPUNativeSwapchain = backend.NativeSwapchain;
 let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;
 
+let deviceThread: uint64 = 0;
+
+@noinline function stopOffThread(call: string): never {
+	stop(`${call} on thread ${currentThread()}; the device is called only from thread ${deviceThread}, where requestDevice ran`);
+}
+
+@inline function onDeviceThread(call: string): void {
+	if (currentThread() != deviceThread) { stopOffThread(call); }
+}
+
 export function requestDevice(environment: GPUNativeEnvironment): GPUDevice {
+	deviceThread = currentThread();
 	resetEncoder();
 	resetFrame();
 	resetRecords(backend.BACKEND);
@@ -209,6 +221,7 @@ function reserveSwapchainTexture(format: GPUTextureFormat, usage: int32): uint32
 }
 
 export function destroy(this self: GPUDevice): void {
+	onDeviceThread("GPUDevice.destroy");
 	checkedShutdown();
 	for (const id of querySetRecords.liveIds()) { destroy({ id: id } as GPUQuerySet); }
 	for (const id of bindGroupRecords.liveIds()) { destroy({ id: id } as GPUBindGroup); }
@@ -232,9 +245,10 @@ function discardTexture(id: uint32): void {
 	free(textureRecords, id);
 }
 
-export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return backend.adapterInfo(); }
+export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { onDeviceThread("GPUDevice.getAdapterInfo"); return backend.adapterInfo(); }
 
 @inline export function createBuffer(this self: GPUDevice, descriptor: GPUBufferDescriptor): GPUBuffer {
+	onDeviceThread("GPUDevice.createBuffer");
 	checkedBuffer(descriptor.size, descriptor.usage);
 	const id = allocate(bufferRecords);
 	store(bufferRecords, { id: id, size: descriptor.size, usage: descriptor.usage, writtenFrame: -1, usedFrame: -1, transient: descriptor.transient });
@@ -243,6 +257,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 }
 
 @inline export function createTexture(this self: GPUDevice, descriptor: GPUTextureDescriptor): GPUTexture {
+	onDeviceThread("GPUDevice.createTexture");
 	checkedTexture(descriptor, cachedLimits());
 	const id = allocate(textureRecords);
 	store(textureRecords, textureRecordOf(id, descriptor));
@@ -251,6 +266,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 }
 
 @inline export function createSampler(this self: GPUDevice, descriptor: GPUSamplerDescriptor): GPUSampler {
+	onDeviceThread("GPUDevice.createSampler");
 	checkedSampler(descriptor);
 	const id = allocate(samplerRecords);
 	store(samplerRecords, { id: id });
@@ -259,6 +275,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 }
 
 @inline export function createShaderModule(this self: GPUDevice, descriptor: GPUShaderModuleDescriptor): GPUShaderModule {
+	onDeviceThread("GPUDevice.createShaderModule");
 	checkedShaderModule(descriptor, cachedLimits());
 	const id = allocate(shaderRecords);
 	let record: ShaderRecord = {
@@ -286,6 +303,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 }
 
 @inline export function createRenderPipeline(this self: GPUDevice, descriptor: GPURenderPipelineDescriptor): GPURenderPipeline {
+	onDeviceThread("GPUDevice.createRenderPipeline");
 	checkedRenderPipeline(descriptor);
 	const shader = shaderRecords.record(descriptor.vertex.module.id);
 	const id = allocate(pipelineRecords);
@@ -307,6 +325,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 }
 
 @inline export function createComputePipeline(this self: GPUDevice, descriptor: GPUComputePipelineDescriptor): GPUComputePipeline {
+	onDeviceThread("GPUDevice.createComputePipeline");
 	const id = allocate(pipelineRecords);
 	store(pipelineRecords, {
 		id: id,
@@ -320,6 +339,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 }
 
 @inline export function createBindGroup(this self: GPUDevice, descriptor: GPUBindGroupDescriptor): GPUBindGroup {
+	onDeviceThread("GPUDevice.createBindGroup");
 	const layout = layoutRecords.record(descriptor.layout.id);
 	const group = layout.group;
 	const shader = shaderRecords.record(pipelineRecords.slots[pipelineRecords.slotIndex(layout.pipeline)].shader);
@@ -342,11 +362,13 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 }
 
 @inline export function createCommandEncoder(this self: GPUDevice): GPUCommandEncoder {
+	onDeviceThread("GPUDevice.createCommandEncoder");
 	checkedCreateEncoder();
 	return backend.createCommandEncoder();
 }
 
 @inline export function createQuerySet(this self: GPUDevice, descriptor: GPUQuerySetDescriptor): GPUQuerySet {
+	onDeviceThread("GPUDevice.createQuerySet");
 	checkedQuerySet(descriptor, backend.features().has("timestamp-query"));
 	const id = allocate(querySetRecords);
 	const kind: string = descriptor.type ?? "";
@@ -355,11 +377,12 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { return ba
 	return { id: id };
 }
 
-@inline export function limits(this self: GPUDevice): GPUSupportedLimits { return cachedLimits(); }
-@inline export function features(this self: GPUDevice): GPUSupportedFeatures { return backend.features(); }
+@inline export function limits(this self: GPUDevice): GPUSupportedLimits { onDeviceThread("GPUDevice.limits"); return cachedLimits(); }
+@inline export function features(this self: GPUDevice): GPUSupportedFeatures { onDeviceThread("GPUDevice.features"); return backend.features(); }
 @inline export function has(this self: GPUSupportedFeatures, name: GPUFeatureName): boolean { return (self.bits & featureBit(name)) != 0; }
 
 export function createView(this self: GPUTexture, descriptor: GPUTextureViewDescriptor): GPUTextureView {
+	onDeviceThread("GPUTexture.createView");
 	const t = textureRecords.slotIndex(self.id);
 	if (textureRecords.slots[t].swapchainView != 0) { return { id: textureRecords.slots[t].swapchainView }; }
 	const range = checkedViewRange(descriptor, self.id, textureRecords.slots[t].mipLevels, textureRecords.slots[t].layers, textureRecords.slots[t].volume, textureRecords.slots[t].cube);
@@ -379,8 +402,8 @@ export function createView(this self: GPUTexture, descriptor: GPUTextureViewDesc
 	return { id: id };
 }
 
-@inline export function getBindGroupLayout(this self: GPURenderPipeline, index: int32): GPUBindGroupLayout { return layoutOf(self.id, index); }
-@inline export function getBindGroupLayout(this self: GPUComputePipeline, index: int32): GPUBindGroupLayout { return layoutOf(self.id, index); }
+@inline export function getBindGroupLayout(this self: GPURenderPipeline, index: int32): GPUBindGroupLayout { onDeviceThread("GPURenderPipeline.getBindGroupLayout"); return layoutOf(self.id, index); }
+@inline export function getBindGroupLayout(this self: GPUComputePipeline, index: int32): GPUBindGroupLayout { onDeviceThread("GPUComputePipeline.getBindGroupLayout"); return layoutOf(self.id, index); }
 
 function checkedBoundGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
 	if (bindGroup.id == 0) { return; }
@@ -405,48 +428,56 @@ function destroyPipeline(pipeline: uint32): void {
 	free(pipelineRecords, pipeline);
 }
 
-@inline export function destroy(this self: GPUComputePipeline): void { destroyPipeline(self.id); }
-@inline export function destroy(this self: GPURenderPipeline): void { destroyPipeline(self.id); }
+@inline export function destroy(this self: GPUComputePipeline): void { onDeviceThread("GPUComputePipeline.destroy"); destroyPipeline(self.id); }
+@inline export function destroy(this self: GPURenderPipeline): void { onDeviceThread("GPURenderPipeline.destroy"); destroyPipeline(self.id); }
 @inline export function destroy(this self: GPUQuerySet): void {
+	onDeviceThread("GPUQuerySet.destroy");
 	backend.destroyQuerySet(self);
 	free(querySetRecords, self.id);
 }
 @inline export function destroy(this self: GPUBuffer): void {
+	onDeviceThread("GPUBuffer.destroy");
 	backend.destroyBuffer(self);
 	free(bufferRecords, self.id);
 }
 @inline export function destroy(this self: GPUTexture): void {
+	onDeviceThread("GPUTexture.destroy");
 	if (textureRecords.slots[textureRecords.slotIndex(self.id)].swapchainView != 0) { stop("the swapchain texture belongs to the platform"); }
 	backend.destroyTexture(self);
 	free(textureRecords, self.id);
 }
 @inline export function destroy(this self: GPUTextureView): void {
+	onDeviceThread("GPUTextureView.destroy");
 	if (viewRecords.slots[viewRecords.slotIndex(self.id)].swapchain) { return; }
 	backend.destroyView(self);
 	free(viewRecords, self.id);
 }
 @inline export function destroy(this self: GPUSampler): void {
+	onDeviceThread("GPUSampler.destroy");
 	backend.destroySampler(self);
 	free(samplerRecords, self.id);
 }
 @inline export function destroy(this self: GPUShaderModule): void {
+	onDeviceThread("GPUShaderModule.destroy");
 	backend.destroyShaderModule(self);
 	free(shaderRecords, self.id);
 }
 @inline export function destroy(this self: GPUBindGroup): void {
+	onDeviceThread("GPUBindGroup.destroy");
 	backend.destroyBindGroup(self);
 	free(bindGroupRecords, self.id);
 }
 
-@inline export function size(this self: GPUBuffer): int64 { return bufferRecords.slots[bufferRecords.slotIndex(self.id)].size; }
-@inline export function width(this self: GPUTexture): int32 { return textureRecords.slots[textureRecords.slotIndex(self.id)].width; }
-@inline export function height(this self: GPUTexture): int32 { return textureRecords.slots[textureRecords.slotIndex(self.id)].height; }
-@inline export function usage(this self: GPUTexture): int32 { return textureRecords.slots[textureRecords.slotIndex(self.id)].usage; }
-@inline export function format(this self: GPUTexture): GPUTextureFormat { return textureRecords.slots[textureRecords.slotIndex(self.id)].format; }
-@inline export function texture(this self: GPUTextureView): GPUTexture { return { id: viewRecords.slots[viewRecords.slotIndex(self.id)].texture }; }
-@inline export function baseMipLevel(this self: GPUTextureView): int32 { return viewRecords.slots[viewRecords.slotIndex(self.id)].baseMip; }
+@inline export function size(this self: GPUBuffer): int64 { onDeviceThread("GPUBuffer.size"); return bufferRecords.slots[bufferRecords.slotIndex(self.id)].size; }
+@inline export function width(this self: GPUTexture): int32 { onDeviceThread("GPUTexture.width"); return textureRecords.slots[textureRecords.slotIndex(self.id)].width; }
+@inline export function height(this self: GPUTexture): int32 { onDeviceThread("GPUTexture.height"); return textureRecords.slots[textureRecords.slotIndex(self.id)].height; }
+@inline export function usage(this self: GPUTexture): int32 { onDeviceThread("GPUTexture.usage"); return textureRecords.slots[textureRecords.slotIndex(self.id)].usage; }
+@inline export function format(this self: GPUTexture): GPUTextureFormat { onDeviceThread("GPUTexture.format"); return textureRecords.slots[textureRecords.slotIndex(self.id)].format; }
+@inline export function texture(this self: GPUTextureView): GPUTexture { onDeviceThread("GPUTextureView.texture"); return { id: viewRecords.slots[viewRecords.slotIndex(self.id)].texture }; }
+@inline export function baseMipLevel(this self: GPUTextureView): int32 { onDeviceThread("GPUTextureView.baseMipLevel"); return viewRecords.slots[viewRecords.slotIndex(self.id)].baseMip; }
 
 @inline export function writeBuffer<T>(this self: GPUQueue, buffer: GPUBuffer, bufferOffset: int64, data: Readonly<Span<T>>): void {
+	onDeviceThread("GPUQueue.writeBuffer");
 	if (data.length == 0) { return; }
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	const index = bufferRecords.slotIndex(buffer.id);
@@ -466,11 +497,13 @@ function destroyPipeline(pipeline: uint32): void {
 }
 
 @inline export function submit(this self: GPUQueue, commandBuffer: GPUCommandBuffer): void {
+	onDeviceThread("GPUQueue.submit");
 	backend.submit(commandBuffer);
 	advanceFrame();
 }
 
 @inline export function beginRenderPass(this self: GPUCommandEncoder, descriptor: GPURenderPassDescriptor): GPURenderPassEncoder {
+	onDeviceThread("GPUCommandEncoder.beginRenderPass");
 	checkedBeginPass(PASS_RENDER);
 	attachOcclusionSet(descriptor.occlusionQuerySet.id);
 	checkedPassQueries("GPURenderPassDescriptor.timestampWrites", descriptor.timestampWrites, descriptor.occlusionQuerySet.id);
@@ -498,6 +531,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 }
 
 @inline export function beginComputePass(this self: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+	onDeviceThread("GPUCommandEncoder.beginComputePass");
 	checkedBeginPass(PASS_COMPUTE);
 	checkedPassQueries("GPUComputePassDescriptor.timestampWrites", descriptor.timestampWrites, 0);
 	const pass = backend.beginComputePass(self, descriptor);
@@ -506,6 +540,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 }
 
 @inline export function setPipeline(this self: GPUComputePassEncoder, pipeline: GPUComputePipeline): void {
+	onDeviceThread("GPUComputePassEncoder.setPipeline");
 	checkedInPass(PASS_COMPUTE, "setPipeline");
 	checkedComputePipeline(pipeline.id, pipelineRecords.slots[pipelineRecords.slotIndex(pipeline.id)].compute);
 	markPipelineSet(pipeline.id);
@@ -513,6 +548,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 }
 
 @inline export function setBindGroup(this self: GPUComputePassEncoder, index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+	onDeviceThread("GPUComputePassEncoder.setBindGroup");
 	checkedInPass(PASS_COMPUTE, "setBindGroup");
 	checkedBindGroupIndex(index);
 	if (bindGroupRedundant(index, bindGroup.id, dynamicOffsets)) { return; }
@@ -522,6 +558,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 }
 
 @inline export function dispatchWorkgroups(this self: GPUComputePassEncoder, x: int32, y: int32, z: int32): void {
+	onDeviceThread("GPUComputePassEncoder.dispatchWorkgroups");
 	checkedInPass(PASS_COMPUTE, "dispatchWorkgroups");
 	checkedPipelineSet("dispatchWorkgroups");
 	checkedDispatchBound();
@@ -530,6 +567,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 }
 
 @inline export function dispatchWorkgroupsIndirect(this self: GPUComputePassEncoder, buffer: GPUBuffer, offset: int64): void {
+	onDeviceThread("GPUComputePassEncoder.dispatchWorkgroupsIndirect");
 	checkedInPass(PASS_COMPUTE, "dispatchWorkgroupsIndirect");
 	checkedPipelineSet("dispatchWorkgroupsIndirect");
 	checkedDispatchBound();
@@ -540,6 +578,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 }
 
 @inline export function end(this self: GPUComputePassEncoder): void {
+	onDeviceThread("GPUComputePassEncoder.end");
 	checkedEndPass(PASS_COMPUTE);
 	backend.endComputePass();
 }
@@ -614,43 +653,53 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 }
 
 @inline export function pushDebugGroup(this self: GPUCommandEncoder, label: string): void {
+	onDeviceThread("GPUCommandEncoder.pushDebugGroup");
 	checkedPushGroup();
 	backend.pushDebugGroup(label);
 }
 @inline export function popDebugGroup(this self: GPUCommandEncoder): void {
+	onDeviceThread("GPUCommandEncoder.popDebugGroup");
 	checkedPopGroup();
 	backend.popDebugGroup();
 }
 @inline export function insertDebugMarker(this self: GPUCommandEncoder, label: string): void {
+	onDeviceThread("GPUCommandEncoder.insertDebugMarker");
 	checkedMarker();
 	backend.insertDebugMarker(label);
 }
 @inline export function pushDebugGroup(this self: GPURenderPassEncoder, label: string): void {
+	onDeviceThread("GPURenderPassEncoder.pushDebugGroup");
 	checkedPushGroup();
 	backend.pushDebugGroup(label);
 }
 @inline export function popDebugGroup(this self: GPURenderPassEncoder): void {
+	onDeviceThread("GPURenderPassEncoder.popDebugGroup");
 	checkedPopGroup();
 	backend.popDebugGroup();
 }
 @inline export function insertDebugMarker(this self: GPURenderPassEncoder, label: string): void {
+	onDeviceThread("GPURenderPassEncoder.insertDebugMarker");
 	checkedMarker();
 	backend.insertDebugMarker(label);
 }
 @inline export function pushDebugGroup(this self: GPUComputePassEncoder, label: string): void {
+	onDeviceThread("GPUComputePassEncoder.pushDebugGroup");
 	checkedPushGroup();
 	backend.pushDebugGroup(label);
 }
 @inline export function popDebugGroup(this self: GPUComputePassEncoder): void {
+	onDeviceThread("GPUComputePassEncoder.popDebugGroup");
 	checkedPopGroup();
 	backend.popDebugGroup();
 }
 @inline export function insertDebugMarker(this self: GPUComputePassEncoder, label: string): void {
+	onDeviceThread("GPUComputePassEncoder.insertDebugMarker");
 	checkedMarker();
 	backend.insertDebugMarker(label);
 }
 
 @inline export function beginOcclusionQuery(this self: GPURenderPassEncoder, queryIndex: int32): void {
+	onDeviceThread("GPURenderPassEncoder.beginOcclusionQuery");
 	checkedInPass(PASS_RENDER, "beginOcclusionQuery");
 	checkedBeginOcclusion(queryIndex);
 	checkedOcclusionQuery(queryIndex);
@@ -658,6 +707,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	markOcclusionBegun(queryIndex);
 }
 @inline export function endOcclusionQuery(this self: GPURenderPassEncoder): void {
+	onDeviceThread("GPURenderPassEncoder.endOcclusionQuery");
 	checkedEndOcclusion();
 	backend.endOcclusionQuery();
 	markOcclusionEnded();
@@ -665,6 +715,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 
 // mapAsync blocks on native: the buffer is readable or writable on return. `size` 0 maps to the end.
 @inline export function mapAsync(this self: GPUBuffer, mode: int32, offset: int64, size: int64): void {
+	onDeviceThread("GPUBuffer.mapAsync");
 	const index = bufferRecords.slotIndex(self.id);
 	const record = bufferRecords.slots[index];
 	const length = checkedMapAsync(self.id, record.usage, record.mapMode, record.size, mode, offset, size);
@@ -681,27 +732,32 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 
 // A copy of the mapped bytes, not WebGPU's live ArrayBuffer view; a MAP_WRITE buffer takes writeMappedRange instead.
 @inline export function getMappedRange(this self: GPUBuffer, offset: int64, size: int64): Vec<uint8> {
+	onDeviceThread("GPUBuffer.getMappedRange");
 	return backend.getMappedRange(self, offset, mappedLength("getMappedRange", self, GPUMapMode.READ, offset, size));
 }
 
 @inline export function writeMappedRange<T>(this self: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
+	onDeviceThread("GPUBuffer.writeMappedRange");
 	if (data.length == 0) { return; }
 	mappedLength("writeMappedRange", self, GPUMapMode.WRITE, offset, (data.length as int64) * (sizeof T as int64));
 	backend.writeMappedRange(self, offset, data);
 }
 
 @inline export function unmap(this self: GPUBuffer): void {
+	onDeviceThread("GPUBuffer.unmap");
 	const index = bufferRecords.slotIndex(self.id);
 	checkedUnmap(self.id, bufferRecords.slots[index].mapMode);
 	bufferRecords.slots[index].mapMode = 0;
 }
 
 @inline export function finish(this self: GPUCommandEncoder): GPUCommandBuffer {
+	onDeviceThread("GPUCommandEncoder.finish");
 	checkedFinish();
 	return backend.finish(self);
 }
 
 @inline export function setPipeline(this self: GPURenderPassEncoder, pipeline: GPURenderPipeline): void {
+	onDeviceThread("GPURenderPassEncoder.setPipeline");
 	checkedInPass(PASS_RENDER, "setPipeline");
 	checkedRenderPassPipeline(pipeline.id, pipelineRecords.slots[pipelineRecords.slotIndex(pipeline.id)].compute);
 	markPipelineSet(pipeline.id);
@@ -709,18 +765,21 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 }
 
 @inline export function setVertexBuffer(this self: GPURenderPassEncoder, slot: int32, buffer: GPUBuffer, offset: int64): void {
+	onDeviceThread("GPURenderPassEncoder.setVertexBuffer");
 	checkedInPass(PASS_RENDER, "setVertexBuffer");
 	markVertexSet(slot, buffer.id, offset);
 	backend.setVertexBuffer(slot, buffer, offset);
 }
 
 @inline export function setIndexBuffer(this self: GPURenderPassEncoder, buffer: GPUBuffer, indexFormat: GPUIndexFormat, offset: int64): void {
+	onDeviceThread("GPURenderPassEncoder.setIndexBuffer");
 	checkedInPass(PASS_RENDER, "setIndexBuffer");
 	markIndexSet(buffer.id, indexFormat, offset);
 	backend.setIndexBuffer(buffer, indexFormat, offset);
 }
 
 @inline export function setBindGroup(this self: GPURenderPassEncoder, index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+	onDeviceThread("GPURenderPassEncoder.setBindGroup");
 	checkedInPass(PASS_RENDER, "setBindGroup");
 	checkedBindGroupIndex(index);
 	if (bindGroupRedundant(index, bindGroup.id, dynamicOffsets)) { return; }
@@ -730,6 +789,7 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 }
 
 @inline export function setScissorRect(this self: GPURenderPassEncoder, x: int32, y: int32, width: int32, height: int32): void {
+	onDeviceThread("GPURenderPassEncoder.setScissorRect");
 	checkedInPass(PASS_RENDER, "setScissorRect");
 	checkedScissor(x, y, width, height);
 	backend.setScissorRect(x, y, width, height);
@@ -750,16 +810,19 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 }
 
 @inline export function setBlendConstant(this self: GPURenderPassEncoder, color: GPUColor): void {
+	onDeviceThread("GPURenderPassEncoder.setBlendConstant");
 	checkedInPass(PASS_RENDER, "setBlendConstant");
 	backend.setBlendConstant(color);
 }
 
 @inline export function setStencilReference(this self: GPURenderPassEncoder, reference: uint32): void {
+	onDeviceThread("GPURenderPassEncoder.setStencilReference");
 	checkedInPass(PASS_RENDER, "setStencilReference");
 	backend.setStencilReference(reference);
 }
 
 @inline export function draw(this self: GPURenderPassEncoder, vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
+	onDeviceThread("GPURenderPassEncoder.draw");
 	checkedInPass(PASS_RENDER, "draw");
 	checkedDrawState("draw", false);
 	checkedDrawRange("draw", false, vertexCount, instanceCount, firstVertex, firstInstance);
@@ -783,6 +846,7 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 }
 
 @inline export function drawIndexedIndirect(this self: GPURenderPassEncoder, indirectBuffer: GPUBuffer, indirectOffset: int64): void {
+	onDeviceThread("GPURenderPassEncoder.drawIndexedIndirect");
 	checkedInPass(PASS_RENDER, "drawIndexedIndirect");
 	checkedDrawIndirect("drawIndexedIndirect", indirectBuffer.id, indirectOffset, 1);
 	markBufferRead(indirectBuffer.id);
@@ -790,6 +854,7 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 }
 
 @inline export function multiDrawIndexedIndirect(this self: GPURenderPassEncoder, indirectBuffer: GPUBuffer, indirectOffset: int64, maxDrawCount: int32): void {
+	onDeviceThread("GPURenderPassEncoder.multiDrawIndexedIndirect");
 	checkedInPass(PASS_RENDER, "multiDrawIndexedIndirect");
 	checkedDrawIndirect("multiDrawIndexedIndirect", indirectBuffer.id, indirectOffset, maxDrawCount);
 	markBufferRead(indirectBuffer.id);
@@ -798,11 +863,13 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 }
 
 @inline export function end(this self: GPURenderPassEncoder): void {
+	onDeviceThread("GPURenderPassEncoder.end");
 	checkedEndPass(PASS_RENDER);
 	backend.endPass();
 }
 
 export function getCurrentTexture(swapchain: GPUNativeSwapchain): GPUTexture {
+	onDeviceThread("getCurrentTexture");
 	updateSwapchainTexture(swapchainColor, swapchain);
 	if (swapchainDepth != 0) { updateSwapchainTexture(swapchainDepth, swapchain); }
 	backend.acquireSwapchain(swapchain);
@@ -817,19 +884,22 @@ function updateSwapchainTexture(id: uint32, swapchain: GPUNativeSwapchain): void
 }
 
 // The depth attachment the window adds to the canvas; valid after getCurrentTexture this frame.
-export function getCurrentDepthTexture(): GPUTexture { return { id: swapchainDepth }; }
+export function getCurrentDepthTexture(): GPUTexture { onDeviceThread("getCurrentDepthTexture"); return { id: swapchainDepth }; }
 
 export function getCanvasConfiguration(this self: GPUDevice): GPUCanvasConfiguration {
+	onDeviceThread("GPUDevice.getCanvasConfiguration");
 	return cachedCanvas();
 }
 
 export function isRenderable(this self: GPUDevice, format: GPUTextureFormat): boolean {
+	onDeviceThread("GPUDevice.isRenderable");
 	return backend.formatRenderable(format);
 }
 
-export function frameIndex(this self: GPUDevice): uint32 { return (currentFrame() + 1) as uint32; }
+export function frameIndex(this self: GPUDevice): uint32 { onDeviceThread("GPUDevice.frameIndex"); return (currentFrame() + 1) as uint32; }
 
 export function liveCounts(this self: GPUDevice): GPULiveCounts {
+	onDeviceThread("GPUDevice.liveCounts");
 	let counts: GPULiveCounts = { buffers: bufferRecords.live() };
 	for (const id of textureRecords.liveIds()) { if (textureRecords.slots[textureRecords.slotIndex(id)].swapchainView == 0) { counts.textures += 1; } }
 	for (const id of viewRecords.liveIds()) { if (!viewRecords.slots[viewRecords.slotIndex(id)].swapchain) { counts.views += 1; } }
@@ -839,7 +909,7 @@ export function liveCounts(this self: GPUDevice): GPULiveCounts {
 	return counts;
 }
 
-@inline export function isAlive(this self: GPUBuffer): boolean { return bufferRecords.alive(self.id); }
-@inline export function isAlive(this self: GPUTexture): boolean { return textureRecords.alive(self.id); }
-@inline export function isAlive(this self: GPUTextureView): boolean { return viewRecords.alive(self.id); }
-@inline export function isAlive(this self: GPUSampler): boolean { return samplerRecords.alive(self.id); }
+@inline export function isAlive(this self: GPUBuffer): boolean { onDeviceThread("GPUBuffer.isAlive"); return bufferRecords.alive(self.id); }
+@inline export function isAlive(this self: GPUTexture): boolean { onDeviceThread("GPUTexture.isAlive"); return textureRecords.alive(self.id); }
+@inline export function isAlive(this self: GPUTextureView): boolean { onDeviceThread("GPUTextureView.isAlive"); return viewRecords.alive(self.id); }
+@inline export function isAlive(this self: GPUSampler): boolean { onDeviceThread("GPUSampler.isAlive"); return samplerRecords.alive(self.id); }
