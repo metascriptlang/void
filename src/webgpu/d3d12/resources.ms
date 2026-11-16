@@ -10,10 +10,9 @@ import {
 	dx12ResourceAddress,
 	dx12ResourceMap,
 	dx12ResourceUnmap,
-	dx12TextureCreate,
 } from "./d3d12.h";
 import { FormatInfo, copyableFormat, formatInfo } from "./conv.ms";
-import { FrameRing, NativeError, checked, retire, stop } from "./frame.ms";
+import { FrameRing, NativeError, checked, stop } from "./frame.ms";
 import {
 	COMMITTED,
 	HEAP_DEFAULT,
@@ -22,6 +21,7 @@ import {
 	Memory,
 	Placement,
 	allocateBuffer,
+	allocateTexture,
 	closeMemory,
 	closedMemory,
 	openMemory,
@@ -85,6 +85,7 @@ export struct BufferNative {
 
 export struct TextureNative {
 	native: uint64;
+	placement: Placement;
 	info: FormatInfo;
 	tracked: int32;
 }
@@ -144,7 +145,7 @@ const NO_FORMAT: FormatInfo = {
 	depth: false,
 	stencil: false,
 };
-export const NO_TEXTURE: TextureNative = { native: 0, info: NO_FORMAT, tracked: NO_TRACKING };
+export const NO_TEXTURE: TextureNative = { native: 0, placement: COMMITTED, info: NO_FORMAT, tracked: NO_TRACKING };
 
 @inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
@@ -372,34 +373,86 @@ function textureFlags(texture: TextureRecord, info: FormatInfo): uint32 {
 	return flags;
 }
 
-export function createTexture(ref r: Resources, texture: TextureRecord): Result<void, NativeError> {
-	put(r.textures, texture.id, try makeTexture(r, texture));
+export function createTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
+	const flags = textureFlags(texture, info);
+	const pooled = flags == 0 && !info.depth && texture.sampleCount == 1;
+	const made = try placeTexture(r, texture, info, flags, pooled);
+	put(r.textures, texture.id, made.texture);
+	if (made.holdsOldBytes) { return zeroTexture(r, ring, texture); }
 	return Result.ok(null);
 }
 
 export function makeTexture(ref r: Resources, texture: TextureRecord): Result<TextureNative, NativeError> {
 	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
-	let native: uint64 = 0;
-	try checked(dx12TextureCreate(
-		r.device,
-		texture.volume ? 1 : 0,
+	const made = try placeTexture(r, texture, info, textureFlags(texture, info), false);
+	return Result.ok(made.texture);
+}
+
+struct PlacedTexture {
+	texture: TextureNative;
+	holdsOldBytes: boolean;
+}
+
+function placeTexture(ref r: Resources, texture: TextureRecord, info: FormatInfo, flags: uint32, pooled: boolean): Result<PlacedTexture, NativeError> {
+	const made = try allocateTexture(
+		r.memory,
+		texture.volume,
 		texture.width as uint32,
 		texture.height as uint32,
 		texture.layers as uint32,
 		texture.mipLevels as uint32,
 		info.texture,
 		texture.sampleCount as uint32,
-		textureFlags(texture, info),
-		native,
-	));
+		flags,
+		pooled,
+	);
 	const layers = texture.volume ? 1 : texture.layers;
-	const tracked = trackTexture(r.tracker, native, texture.mipLevels, layers, info.stencil ? 2 : 1);
-	return Result.ok({ native: native, info: info, tracked: tracked });
+	const tracked = trackTexture(r.tracker, made.native, texture.mipLevels, layers, info.stencil ? 2 : 1);
+	return Result.ok({ texture: { native: made.native, placement: made.placement, info: info, tracked: tracked }, holdsOldBytes: made.holdsOldBytes });
+}
+
+function zeroTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+	const index = slotOf(texture.id);
+	const format = copyableFormat(r.textures[index].info);
+	const footprint = try footprintOf(r, format, texture.width, texture.height);
+	const staged = try upload(r, ring.slot(), footprint.bytes, TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+	try checked(dx12MemoryZero(staged.pointer, footprint.bytes));
+	const layers = texture.volume ? 1 : texture.layers;
+	useSubresources(r, texture, { baseMip: 0, mips: texture.mipLevels, baseLayer: 0, layers: layers }, STATE_COPY_DEST);
+	try checked(flushTransitions(r.tracker, ring.list));
+	for (let mip: int32 = 0; mip < texture.mipLevels; mip++) {
+		const width = Math.max(1, texture.width >> mip) as uint32;
+		const height = Math.max(1, texture.height >> mip) as uint32;
+		const images = texture.volume ? Math.max(1, texture.layers >> mip) : texture.layers;
+		for (let z: int32 = 0; z < images; z++) {
+			try checked(dx12CopyBufferTexture(
+				ring.list,
+				1,
+				r.textures[index].native,
+				subresourceOf(texture, mip, z),
+				0,
+				0,
+				sliceOf(texture, z),
+				staged.native,
+				staged.offset,
+				format,
+				width,
+				height,
+				footprint.rowPitch,
+				0,
+				0,
+				width,
+				height,
+			));
+		}
+	}
+	return Result.ok(null);
 }
 
 export function destroyTexture(ref r: Resources, ref ring: FrameRing, id: uint32): void {
 	const index = textureRecords.slotIndex(id);
-	retire(ring, r.textures[index].native);
+	releaseAfterUse(r.memory, ring, r.textures[index].native, r.textures[index].placement);
 	untrack(r.tracker, r.textures[index].tracked);
 	vacate(r.textures, id);
 }

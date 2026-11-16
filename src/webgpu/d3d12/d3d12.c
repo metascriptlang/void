@@ -243,12 +243,12 @@ int32_t dx12ListClose(uint64_t list) {
 	return FAILED(hr) ? failCall("ID3D12GraphicsCommandList::Close", hr) : DX12_OK;
 }
 
-int32_t dx12BufferHeapCreate(uint64_t device, uint64_t size, int32_t heapType, uint64_t *heap) {
+int32_t dx12HeapCreate(uint64_t device, uint64_t size, int32_t heapType, uint32_t heapFlags, uint64_t *heap) {
 	*heap = 0;
 	D3D12_HEAP_DESC desc = {0};
 	desc.SizeInBytes = size;
 	desc.Properties.Type = (D3D12_HEAP_TYPE)heapType;
-	desc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+	desc.Flags = (D3D12_HEAP_FLAGS)heapFlags;
 	ID3D12Heap *created = NULL;
 	HRESULT hr = ID3D12Device_CreateHeap(DEVICE(device), &desc, &IID_ID3D12Heap, (void **)&created);
 	if (FAILED(hr)) return failCall("ID3D12Device::CreateHeap", hr);
@@ -326,10 +326,7 @@ int32_t dx12MemoryWriteRows(uint64_t pointer, void *data, uint64_t dataOffset, u
 	return DX12_OK;
 }
 
-int32_t dx12TextureCreate(uint64_t device, int32_t volume, uint32_t width, uint32_t height, uint32_t depthOrArraySize, uint32_t mipLevels, int32_t format, uint32_t sampleCount, uint32_t flags, uint64_t *resource) {
-	*resource = 0;
-	D3D12_HEAP_PROPERTIES properties = {0};
-	properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+static D3D12_RESOURCE_DESC textureDesc(int32_t volume, uint32_t width, uint32_t height, uint32_t depthOrArraySize, uint32_t mipLevels, int32_t format, uint32_t sampleCount, uint32_t flags) {
 	D3D12_RESOURCE_DESC desc = {0};
 	desc.Dimension = volume ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 	desc.Width = width;
@@ -340,10 +337,34 @@ int32_t dx12TextureCreate(uint64_t device, int32_t volume, uint32_t width, uint3
 	desc.SampleDesc.Count = sampleCount;
 	desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 	desc.Flags = (D3D12_RESOURCE_FLAGS)flags;
+	return desc;
+}
+
+int32_t dx12TextureAllocationInfo(uint64_t device, int32_t volume, uint32_t width, uint32_t height, uint32_t depthOrArraySize, uint32_t mipLevels, int32_t format, uint32_t sampleCount, uint32_t flags, uint64_t *size, uint64_t *alignment) {
+	D3D12_RESOURCE_DESC desc = textureDesc(volume, width, height, depthOrArraySize, mipLevels, format, sampleCount, flags);
+	D3D12_RESOURCE_ALLOCATION_INFO info;
+	DEVICE(device)->lpVtbl->GetResourceAllocationInfo(DEVICE(device), &info, 0, 1, &desc);
+	if (info.SizeInBytes == 0 || info.SizeInBytes == UINT64_MAX) return fail(DX12_ERROR_CALL, "ID3D12Device::GetResourceAllocationInfo refused a %ux%ux%u texture of DXGI format %d", width, height, depthOrArraySize, format);
+	*size = info.SizeInBytes;
+	*alignment = info.Alignment;
+	return DX12_OK;
+}
+
+int32_t dx12TextureCreate(uint64_t device, uint64_t heap, uint64_t heapOffset, int32_t volume, uint32_t width, uint32_t height, uint32_t depthOrArraySize, uint32_t mipLevels, int32_t format, uint32_t sampleCount, uint32_t flags, uint64_t *resource) {
+	*resource = 0;
+	D3D12_RESOURCE_DESC desc = textureDesc(volume, width, height, depthOrArraySize, mipLevels, format, sampleCount, flags);
 	ID3D12Resource *created = NULL;
-	HRESULT hr = ID3D12Device_CreateCommittedResource(DEVICE(device), &properties, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, NULL,
-		&IID_ID3D12Resource, (void **)&created);
-	if (FAILED(hr)) return failCall("ID3D12Device::CreateCommittedResource for a texture", hr);
+	if (heap != 0) {
+		HRESULT hr = ID3D12Device_CreatePlacedResource(DEVICE(device), HEAP(heap), heapOffset, &desc, D3D12_RESOURCE_STATE_COMMON, NULL,
+			&IID_ID3D12Resource, (void **)&created);
+		if (FAILED(hr)) return failCall("ID3D12Device::CreatePlacedResource for a texture", hr);
+	} else {
+		D3D12_HEAP_PROPERTIES properties = {0};
+		properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+		HRESULT hr = ID3D12Device_CreateCommittedResource(DEVICE(device), &properties, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, NULL,
+			&IID_ID3D12Resource, (void **)&created);
+		if (FAILED(hr)) return failCall("ID3D12Device::CreateCommittedResource for a texture", hr);
+	}
 	*resource = NATIVE(created);
 	return DX12_OK;
 }

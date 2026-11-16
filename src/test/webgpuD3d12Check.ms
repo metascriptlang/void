@@ -41,6 +41,7 @@ import {
 	presentSurface,
 	retiredCount,
 	samplerDescriptor,
+	textureHeapCount,
 	viewDescriptor,
 } from "../webgpu/d3d12/backend.ms";
 import {
@@ -272,6 +273,75 @@ test "a buffer placed where a destroyed one lived reads zero, not the destroyed 
 	copyAndSubmit(device, reused, 0, destination, 0, 16);
 	const read = readBack(destination);
 	for (let i = 0; i < 16; i++) { assert read[i] == 0; }
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+function marked(count: int32): Vec<uint8> {
+	let bytes: Vec<uint8> = [];
+	for (let i: int32 = 0; i < count; i++) { bytes.push(171); }
+	return bytes;
+}
+
+function zeroRows(read: Vec<uint8>, rowBytes: int32, rows: int32): boolean {
+	for (let y = 0; y < rows; y++) {
+		for (let x = 0; x < rowBytes; x++) {
+			if (read[y * 256 + x] != 0) { return false; }
+		}
+	}
+	return true;
+}
+
+test "textures that are not render targets share one 4 MB heap, and a render target and a larger texture are committed" {
+	const device = openDevice();
+	assert textureHeapCount() == 0;
+	copyTexture(device, 1, 1, 1, 1, "rgba8unorm");
+	copyTexture(device, 1024, 1024, 1, 1, "r8unorm");
+	copyTexture(device, 256, 256, 2, 9, "rgba8unorm");
+	assert textureHeapCount() == 1;
+	copyTexture(device, 2048, 2048, 1, 1, "rgba8unorm");
+	device.createTexture({
+		label: "target",
+		size: { width: 64, height: 64, depthOrArrayLayers: 1 },
+		format: "rgba8unorm",
+		usage: GPUTextureUsage.RENDER_ATTACHMENT as int32,
+		sampleCount: 1,
+		mipLevelCount: 1,
+	});
+	assert textureHeapCount() == 1;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "a texture placed where destroyed ones lived reads zero in every mip, layer and slice" {
+	const device = openDevice();
+	let filling: Vec<GPUTexture> = [];
+	for (let i: int32 = 0; i < PLACED_PER_HEAP; i++) {
+		const texture = copyTexture(device, 64, 64, 2, 2, "rgba8unorm");
+		device.queue.writeTexture({ texture: texture }, marked(256 * 64 * 2), { offset: 0, bytesPerRow: 256, rowsPerImage: 64 }, { width: 64, height: 64, depthOrArrayLayers: 2 });
+		device.queue.writeTexture({ texture: texture, mipLevel: 1 }, marked(128 * 32 * 2), { offset: 0, bytesPerRow: 128, rowsPerImage: 32 }, { width: 32, height: 32, depthOrArrayLayers: 2 });
+		filling.push(texture);
+	}
+	assert textureHeapCount() == 1;
+	for (const texture of filling) { texture.destroy(); }
+	completeAndReclaim(device);
+	const reused = copyTexture(device, 64, 64, 2, 2, "rgba8unorm");
+	const volume = device.createTexture({
+		label: "volume",
+		size: { width: 16, height: 16, depthOrArrayLayers: 4 },
+		format: "rgba8unorm",
+		usage: (GPUTextureUsage.COPY_SRC as int32) | (GPUTextureUsage.COPY_DST as int32),
+		sampleCount: 1,
+		dimension: "3d",
+		mipLevelCount: 2,
+	});
+	assert textureHeapCount() == 1;
+	for (let layer: int32 = 0; layer < 2; layer++) {
+		assert zeroRows(readTexture(device, reused, 0, layer, 64, 64), 256, 64);
+		assert zeroRows(readTexture(device, reused, 1, layer, 32, 32), 128, 32);
+	}
+	assert zeroRows(readTexture(device, volume, 0, 3, 16, 16), 64, 16);
+	assert zeroRows(readTexture(device, volume, 1, 1, 8, 8), 32, 8);
 	assert debugLayerMessages() == 0;
 	device.destroy();
 }

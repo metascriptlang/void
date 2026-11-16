@@ -70,7 +70,7 @@ import {
 	waitIdle,
 	waitSerial,
 } from "./frame.ms";
-import { HEAP_DEFAULT, heapCount } from "./memory.ms";
+import { COMMITTED, HeapKind, heapCount } from "./memory.ms";
 import * as descriptor from "./descriptor.ms";
 import * as resources from "./resources.ms";
 import * as pipeline from "./pipeline.ms";
@@ -305,7 +305,7 @@ export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainColor = color;
 	swapchainDepth = depth;
 	const info = formatInfo(textureRecords.record(color).format, "NativeEnvironment.colorFormat");
-	put(r.textures, color, { native: 0, info: info, tracked: resources.NO_TRACKING });
+	put(r.textures, color, { native: 0, placement: COMMITTED, info: info, tracked: resources.NO_TRACKING });
 	if (depth != 0) { put(r.textures, depth, resources.NO_TEXTURE); }
 }
 
@@ -571,7 +571,7 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 }
 
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
-	ran("createTexture", resources.createTexture(r, texture));
+	ran("createTexture", resources.createTexture(r, ring, texture));
 	setLabel(r.textures[slotOf(texture.id)].native, descriptor.label);
 }
 
@@ -692,7 +692,8 @@ export function applyBindings(pipeline: uint32): void {
 
 export function descriptorStats(): descriptor.DescriptorStats { return d.stats(); }
 
-export function bufferHeapCount(): int32 { return r.memory.heapCount(HEAP_DEFAULT); }
+export function bufferHeapCount(): int32 { return r.memory.heapCount(HeapKind.Buffers); }
+export function textureHeapCount(): int32 { return r.memory.heapCount(HeapKind.Textures); }
 
 export function createCommandEncoder(): GPUCommandEncoder {
 	encoding = true;
