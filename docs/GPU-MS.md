@@ -2052,3 +2052,39 @@ Not done: render targets and depth in heaps (each needs a clear at creation); a 
 Rig: `quiet-run8-texture-heaps.log`, `quiet-run9-texture-heaps-launch.log`,
 `quiet-run10-texture-heaps-launch.log`, `benchChurnTex.ms`, `runChurn.sh` (`BENCH=ChurnTex`), sides
 `UM`, `TH`, `EUM`, `ETH`.
+
+### 2026-11-19, Windows: render target and depth views made once
+
+A texture with one subresource and `RENDER_ATTACHMENT` (a 2D render target, each swapchain back
+buffer, the canvas depth and MSAA textures) gets its RTV or DSV when it is made, as O3DE makes them
+in `ImageView::InitInternal` (`RHI/DX12/Code/Source/RHI/ImageView.cpp` at `f3a23b1`), in a CPU heap
+with a free list (`makeAttachment` in `src/webgpu/d3d12/descriptor.ms`). A pass no longer writes
+them, which on the floor took 11 us to 2 (the 2026-11-11 entry). A texture with mips, layers or depth
+slices keeps the per-pass views; Dawn writes every view per pass (`CommandBufferD3D12.cpp`
+`AllocateTransientCPUDescriptors`), and its views reach every subresource.
+
+Quiet d87 (`desk.sh run --quiet 15`, 2026-11-19T09:27Z), six rounds with the side order rotating,
+msc `eb182f146fe` on both sides, medians and ranges, us a frame. TH is main 0fd37459's D3D12 code,
+TV the same with this change (void tree `788c6566627d`):
+
+| scene | `frameThreadCpu` TH / TV | `frameProcessCpu` TH / TV | `frameWork` TH / TV | firstPaint ms TH / TV |
+|---|---|---|---|---|
+| Ui | 483 [470-530] / 481 [460-500] | 599 / 599 | 476 / 475 | 34.9 [34.0-41.2] / 35.6 [35.2-41.3] |
+| Text | 162 [160-160] / 154 [150-160] | 282 / 273 | 154 / 147 | 2.78 / 2.77 |
+| Editor | 161 [160-160] / 158 [150-160] | 282 / 280 | 153 / 149 | 8.74 / 8.87 |
+| Sprites | 177 [160-190] / 171 [170-170] | 296 / 288 | 170 / 165 | 2.93 / 2.79 |
+
+The calling thread spends 3 to 8 us less a frame in the three small scenes, short of the floor's 9;
+Ui does not move beyond its range. firstPaint stays inside each side's range. No dropped frame.
+
+The allocator and list `Reset` stay on the calling thread, before recording: every project read
+resets where the list is recorded (O3DE `ObjectPool::Allocate` through `CommandAllocatorFactory::ResetObject`,
+Dawn `Queue::RecycleUnusedCommandLists` in `QueueD3D12.cpp`, bgfx `CommandQueueD3D12::alloc` in
+`renderer_d3d12.cpp`, The Forge, Diligent). Moving them to the submit thread took 16 us on the floor
+and is left to the person.
+
+Checked on d87, the final tree: `webgpuD3d12Check` 609/609 on WARP with the debug layer, with the
+submit thread and inline (a new test keeps 70 render targets alive past the heap's first 64 views
+and clears one made where a destroyed one lived); `scripts/golden.sh` 123/123.
+
+Rig: `quiet-run11-attachment-views.log`, sides `TH`, `TV`.
