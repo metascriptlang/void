@@ -2089,3 +2089,72 @@ submit thread and inline (a new test keeps 70 render targets alive past the heap
 and clears one made where a destroyed one lived); `scripts/golden.sh` 123/123.
 
 Rig: `quiet-run11-attachment-views.log`, sides `TH`, `TV`.
+
+### 2026-11-19, Mac: Metal against sokol Metal, and where the GPU time goes
+
+On CPU Void's Metal is on par with sokol or better; on the GPU a frame takes 33 to 54% longer, and
+almost all of that is void2d's shaders, not the backend. Measured on m1m (M1 Pro, 1280x720 window,
+60 Hz), msc `eb182f146fe` on every side, NOT quiet (Spotlight indexing, loadavg 15 to 27 on 8
+cores; run-remote's `nice 10` puts the bench where macOS sends low-priority threads when cores are
+busy, so a side's CPU rows moved twofold between runs while its GPU rows stayed within 5%), three
+rounds with the side order rotating, 120 frames a run, medians, us a frame. MA is sokol Metal (tree
+`361d2dc75786` with the rig's patch: font and glyph-atlas `Map.get` for this msc, and the three
+frame-cost rows of `bench2d.ms` timed at the same boundaries as main's `src/host/bridgeEmbed.m`
+`tick`); MV is main (tree `d62c9958c201`). Rig probes on both sides add the frame semaphore wait,
+the wall time of `[MTLCommandBuffer commit]`, encoder counts and `GPUEndTime - GPUStartTime` from
+the frame command buffer's completion handler.
+
+| scene | `frameThreadCpu` MA / MV | `frameProcessCpu` MA / MV | GPU MA / MV |
+|---|---|---|---|
+| Ui | 2466 / 2075 | 3614 / 2943 | 3507 / 5395 |
+| Text | 672 / 632 | 1723 / 1493 | 386 / 512 |
+| Editor | 596 / 600 | 1668 / 1456 | 831 / 1130 |
+| Sprites | 784 / 610 | 1992 / 1437 | 524 / 755 |
+| Scroll | 681 / 541 | 1765 / 1321 | 747 / 1030 |
+
+CPU columns from `mac-quiet1.log`, GPU from `mac-clip1.log`. Both sides: one command buffer and one
+render encoder a frame, 1280x720, one sample, no depth attachment, no upload command buffer, no
+staging buffer, no blit, the semaphore wait under 1 us. The wall time some runs showed above sokol
+in `present.ms` (Text +40 to +76%) was inside `commit` (Text 441 to 489 us against 118 to 133,
+with the thread's CPU lower): commit hands the queue's work thread a wake (`kevent_id` under
+`commitCommandBuffer:wake:` in a wall-clock `sample`), and it tracked load; in the least loaded run
+(`mac-math3.log`) MV's `present.ms` was below MA's in four scenes.
+
+Where the GPU time goes, by changing one thing at a time on MV (GPU us a frame, `mac-clip1.log`):
+
+| scene | MA | MV | MR: relaxed math | MC: MR without the rounded-clip coverage |
+|---|---|---|---|---|
+| Ui | 3507 | 5395 | 5436 | 5094 |
+| Text | 386 | 512 | 465 | 408 |
+| Editor | 831 | 1130 | 1034 | 896 |
+| Sprites | 524 | 755 | 765 | 546 |
+| Scroll | 747 | 1030 | 980 | 847 |
+
+- Math mode. Void compiles MSL with safe math (`metalFlags` in `src/shader/metallibCache.ms`,
+  `-fno-fast-math`, and `mtlNewLibrary` in `src/webgpu/metal/metal.m`), chosen so the IR's NaN guard
+  (`x == x` before a float-to-int conversion) holds on Metal as elsewhere. sokol loads MSL with
+  `options:nil`, fast math (`_sg_mtl_compile_library`, sokol_gfx.h 2e75443d). Dawn da6952f3
+  (`ShaderModuleMTL.mm`, the `math_mode` pragma and `fastMathEnabled = !GetStrictMath()`) defaults
+  to relaxed unless the module asks for strict math; Apple's `MTLMathModeRelaxed` "allows
+  aggressive, unsafe floating-point optimizations but preserves infs and nans". Relaxed
+  (`-fmetal-math-mode=relaxed`) and fast (`-ffast-math`) measured the same (`mac-math3.log`), 4 to
+  10% off Text, Editor and Scroll, nothing on Sprites. Not changed: it alters what a shader computes
+  on Metal and is the person's decision; the guard's GPU pin is `webgpuMetalCheck.ms` "a shader
+  compiled at load keeps the x == x guard of a NaN".
+- The rounded clip. void2d's sprite, ui and void2d fragment stages run `roundClipCoverage` (Mask
+  `setMaskRadii`, added after the sokol tree) on every fragment, with two more varyings, whether
+  or not any rounded mask is drawn. MC replaces its result with 1.0 (a measurement, never a change
+  to ship) and brings Text, Editor and Sprites within 4 to 8% of sokol and Scroll within 13%.
+- Ui keeps 45% after both; not traced. Its uber fragment stage has the same functions as sokol's
+  printed one plus the rounded clip; the vertex stage changed with the clip carried per instance
+  (`3a3794ae`).
+
+Rejected: sokol's `[cmd_buffer enqueue]` right after the command buffer is made (`_sg_mtl_begin_pass`)
+made commit slower, Text 555 us against 485 (`mac-enqueue1.log`); and it would order Void's
+separate upload command buffer behind the frame's.
+
+Not measured: a quiet window (m1m never fell below loadavg 12 in 30 minutes), iOS, another Apple
+GPU generation, firstPaint beyond its row (MV within -20 to +5% of MA in every run).
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`macBuild.sh`, `macRun.sh`, `macMathSides.sh`,
+`macClipSide.sh`, `tabMac.py`; sides `MA`, `MV`; `MR`, `MF`, `MC` are made on the Mac by the scripts).
