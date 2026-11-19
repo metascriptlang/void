@@ -448,8 +448,8 @@ is empty and no item runs.
 - The list travels with its item and the next frame records into another, one list per ring slot.
   The fence wait for a slot and its allocator and list `Reset` stay on the calling thread, before
   recording (The Forge `01_Transformations.cpp` `Draw`, Diligent `CommandListManager.cpp`, O3DE
-  `ObjectPool.h`). The floor's variant reset on the submit thread; that is 16 us to measure after the
-  reference shape works, not the starting point.
+  `ObjectPool.h`). The floor's variant reset on the submit thread (16 us of the calling thread's
+  CPU); no project read does that, so the resets stay (`docs/GPU-MS.md`, 2026-11-19).
 - `GetCurrentBackBufferIndex` is read only while the submit thread is idle. No project reads it with
   a `Present` queued: The Forge and Diligent read it on the presenting thread, O3DE counts it itself.
 - `getCurrentTexture`, `fitSurface`, `closeSurface`, `mapAsync`, `idleSerial` and `destroy` drain the

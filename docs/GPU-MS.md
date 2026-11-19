@@ -2081,7 +2081,8 @@ The allocator and list `Reset` stay on the calling thread, before recording: eve
 resets where the list is recorded (O3DE `ObjectPool::Allocate` through `CommandAllocatorFactory::ResetObject`,
 Dawn `Queue::RecycleUnusedCommandLists` in `QueueD3D12.cpp`, bgfx `CommandQueueD3D12::alloc` in
 `renderer_d3d12.cpp`, The Forge, Diligent). Moving them to the submit thread took 16 us on the floor
-and is left to the person.
+and is not done: no reference does it, and the shape that does take that work off the calling thread
+(bgfx's and Filament's render thread, which records too) replaces the immediate backends.
 
 Checked on d87, the final tree: `webgpuD3d12Check` 609/609 on WARP with the debug layer, with the
 submit thread and inline (a new test keeps 70 render targets alive past the heap's first 64 views
