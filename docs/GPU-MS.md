@@ -2158,3 +2158,86 @@ GPU generation, firstPaint beyond its row (MV within -20 to +5% of MA in every r
 
 Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`macBuild.sh`, `macRun.sh`, `macMathSides.sh`,
 `macClipSide.sh`, `tabMac.py`; sides `MA`, `MV`; `MR`, `MF`, `MC` are made on the Mac by the scripts).
+
+### 2026-11-20, web: WebGPU and WebGL2 against sokol's web builds
+
+On the web Void draws a steady frame at sokol's cost or close to it, but shows its first frame 6 to
+43 ms later on every scene and both backends, and that gap is web-only: on the Mac the same
+`firstPaint` row is on par (Sprites 2.21 / 2.33 ms, Text 2.45 / 2.29, `mac-quiet1.log`). Measured on
+m1m (M1 Pro), headless Chrome 149 on the GPU with vsync and the frame limit off, as `bench/web/run.mjs`
+runs it, msc `042e4d5e23e`, emscripten 5.0.5, `--release`, the five bench2d scenes of the Mac entry
+(`tests/bench/bench<scene>.ms`, 1280x720, one sample). WA is sokol (`git archive 0cc6351b` plus the
+font and glyph-atlas `Map.get` patch of the Mac entry's MA, nothing else); WV is main `45776cee`.
+Both pages load the same preload (`assets/test.png`, `assets/font.ttf`) and the same driver, a copy of
+`bench/web/driver.js` that wraps `requestAnimationFrame`, so no side carries a probe. NOT quiet:
+loadavg 12 to 328 (Spotlight indexing the per-run Chrome profiles until they moved under a
+`.noindex` directory); the GPU-paced rows stayed within 5 to 10% across rounds at every load.
+
+| scene | backend | CPU/frame us WA / WV | GPU-paced frame ms WA / WV | firstDraw ms WA / WV | firstPaint ms WA / WV |
+|---|---|---|---|---|---|
+| Ui | WebGPU | 85 / 110 | 2.81 / 3.10 (+11%) | 142 / 185 | 49.5 / 65.7 |
+| Ui | WebGL2 | 65 / 95 | 2.92 / 3.09 (+6%) | 160 / 183 | 46.0 / 66.0 |
+| Text | WebGPU | 35 / 40 | 0.90 / 0.88 (-3%) | 96 / 134 | 10.5 / 20.1 |
+| Text | WebGL2 | 10 / 15 | 0.83 / 0.88 (+6%) | 113 / 132 | 10.2 / 18.6 |
+| Editor | WebGPU | 30 / 35 | 1.55 / 1.60 (+4%) | 112 / 119 | 20.8 / 27.1 |
+| Editor | WebGL2 | 10 / 20 | 1.46 / 1.55 (+7%) | 124 / 141 | 20.1 / 27.9 |
+| Sprites | WebGPU | 50 / 50 | 1.00 / 1.29 (+29%) | 106 / 112 | 9.2 / 15.7 |
+| Sprites | WebGL2 | 30 / 40 | 1.18 / 1.31 (+11%) | 121 / 141 | 8.7 / 17.3 |
+| Scroll | WebGPU | 35 / 45 | 1.50 / 1.50 (0%) | 112 / 126 | 21.7 / 27.4 |
+| Scroll | WebGL2 | 15 / 20 | 1.43 / 1.51 (+6%) | 128 / 148 | 20.9 / 28.9 |
+
+Medians: CPU and GPU of five rounds with the side order rotating (`web-ab1.log`), firstDraw of three
+(`web-first2.log`), firstPaint of ten. The quantities:
+- CPU/frame: time inside the frame's animation-frame callbacks, median of bench2d's 120 measured
+  frames. Main-thread JS and wasm only.
+- GPU-paced frame: the same frames with the next frame held until the GPU finished this one (WebGPU
+  awaits `queue.onSubmittedWorkDone()` of the last queue that submitted, WebGL2 reads one pixel back;
+  Chrome's `gl.finish()` returned in 5 us and does not wait). Unpaced, headless Chrome runs frames
+  every 0.1 ms without waiting for the GPU, so the frame interval measures nothing there.
+- firstDraw: from navigation start to the end of the first frame whose callbacks drew (a WebGPU
+  `queue.submit` or a WebGL2 draw call). The first callback on WebGPU draws nothing, so "first frame"
+  alone reads 1 ms there.
+- firstPaint: bench2d's own row, the first `Scene2D.present`, timed at the same lines in both trees.
+- Pixels: each scene's last-frame screenshot is byte-identical between WA and WV on both backends.
+- Size: WV's wasm is 1.19 MB against 0.57 to 0.60 MB (Ui), the same on both backends.
+
+Where the first frame goes, from a sampling profile (`console.profile` from driver load to the end
+of the first drawn frame, `--profiling-funcs` builds, six pages a cell, `profFirstDraw.py`):
+- void2d's text path on wasm. Text and Ui spend 6 to 17 ms more in `shapeLines` (absent from the
+  sokol tree), `codepointFaceFor` (Ui 0.8 to 3.9 ms), `assignGrapheme`, `fontFace` and
+  `shapeIfChanged`, and Void's own `rasterize` costs 15 to 16 ms of self time over the warm-up
+  sweep against stb_truetype's 10.8. Routed to void2d with the numbers.
+- Backend and door on WebGL2. Each create and copy read `glGetError` at once: fifteen synchronous
+  GPU-process round trips in the first frame, 5.3 ms of WebGL calls (`GL_CALLS=1`). sokol never
+  reads it on emscripten (`_SG_GL_CHECK_ERROR`, sokol_gfx.h 2e75443d: "a too big performance hit").
+  Now a create or copy only records its name and `submit` reads the error once
+  (`readDeferredGlError`; `mapAsync` reads at once, it returns the bytes): two reads in the first frame,
+  0.9 to 1.7 ms; firstDraw 2 to 4 ms earlier over five rounds (Ui 185.6 to 183.1, Text 136.3 to
+  132.0, Sprites 143.2 to 141.4). firstPaint did not move: the remaining read waits for the
+  GPU-process work the earlier reads waited for. A GL error still stops the program, now naming the
+  creates and copies since the last read (checked by raising INVALID_ENUM after the first
+  `bufferData` in the page: WV stopped at `createBuffer of 'makeBuffer vertex'`, the change at the
+  next submit, naming the 14 creates and copies since the last read with that create first). Screenshots byte-identical to WV's. Native GL
+  was not built; the code has no per-platform branch.
+- Also in WV's first frame on WebGL2: 12 MB of CPU shadow zeroed for the door's uniform ring
+  (`__memset` 1.8 to 3.4 ms, the open uniform-ring decision), `bufferData` 3.2 ms (Ui), and
+  `resolvePipelines` 1.2 to 1.5 ms of self time against 0.2. On WebGPU, `doorUpdateBufferRangeOf`'s
+  `writeBuffer` takes 3.1 ms of Ui's first frame. Void's PNG decoder (`parsePngFile`) adds about 2
+  ms to init where sokol's tree used stb_image. None traced further yet.
+- The link-status wait (`glGetProgramiv`) took 8 or 78 ms per page on either side at random; it is
+  the driver's link, not a side.
+
+The GPU rows against the Mac entry: Sprites keeps its gap on the web (+29% WebGPU, +11% WebGL2),
+as the rounded-clip coverage explains on Metal. Ui is +6 to +11% here against +54% on native Metal,
+on the same GPU with the same scene and void2d shader logic. Only the shader printer and its
+compile options differ: Tint prints the MSL from Void's WGSL for WebGPU, ANGLE from Void's GLSL for
+WebGL2, while native Metal runs Void's own MSL printer with safe math. Relaxed math did not move Ui
+on Metal (MR 5436 us), so Ui's residual on Metal points at Void's MSL output or the native Metal
+backend, not at void2d's shader. Not traced yet.
+
+Not measured: another browser, a discrete GPU, the `--target=js` builds, WebGPU timestamp queries
+(the paced wait includes Chrome's IPC on both sides), a quiet window.
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`webSides.sh`, `webBuild.sh`, `webDriver.js`,
+`webRun.mjs` with `PACE`, `PROF`, `GL_CALLS`, `GL_INJECT`; `tabWeb.py`, `profFirstDraw.py`;
+sides `WA`, `WV`, `WG` = WV with the deferred GL error read).
