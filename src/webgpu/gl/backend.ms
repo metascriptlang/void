@@ -759,9 +759,33 @@ function checkError(what: string): void {
 	if (error != 0) { stop(`${what} raised GL error 0x${error.toString(16)}`); }
 }
 
-function checkErrorOf(what: string, label: string | null): void {
+const UNCHECKED_NAMED: int32 = 8;
+let uncheckedCount: int32 = 0;
+const uncheckedWhat: string[] = [];
+const uncheckedLabels: (string | null)[] = [];
+
+function deferGlErrorCheck(what: string, label: string | null): void {
+	if (uncheckedCount < UNCHECKED_NAMED) {
+		uncheckedWhat.push(what);
+		uncheckedLabels.push(label);
+	}
+	uncheckedCount += 1;
+}
+
+function readDeferredGlError(): void {
+	if (uncheckedCount == 0) { return; }
 	const error = oglGetError();
-	if (error != 0) { stop(`${what} of ${labelOf(label)} raised GL error 0x${error.toString(16)}`); }
+	if (error != 0) {
+		let named = "";
+		for (let i = 0; i < uncheckedWhat.length; i++) {
+			named += `${i == 0 ? "" : ", "}${uncheckedWhat[i]} of ${labelOf(uncheckedLabels[i])}`;
+		}
+		const more = uncheckedCount - (uncheckedWhat.length as int32);
+		stop(`GL error 0x${error.toString(16)} raised by one of the ${uncheckedCount} creates and copies since the last read: ${named}${more > 0 ? ` and ${more} more` : ""}`);
+	}
+	uncheckedCount = 0;
+	uncheckedWhat.length = 0;
+	uncheckedLabels.length = 0;
 }
 
 @inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
@@ -1277,7 +1301,7 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 			cacheRestoreBuffer(slot.target);
 			nameObject(GL_BUFFER, name, descriptor.label);
 		}
-		checkErrorOf("createBuffer", descriptor.label);
+		deferGlErrorCheck("createBuffer", descriptor.label);
 	}
 	put(buffers, id, slot);
 }
@@ -1395,7 +1419,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	for (let s = 0; s < slot.slotCount; s++) {
 		nameObject(slot.target == GL_RENDERBUFFER ? GL_RENDERBUFFER : GL_TEXTURE, slot.names[s], descriptor.label);
 	}
-	checkErrorOf("createTexture", descriptor.label);
+	deferGlErrorCheck("createTexture", descriptor.label);
 	put(textures, id, slot);
 }
 
@@ -1583,7 +1607,7 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 	}
 	setSamplerAnisotropy(native, clampedAnisotropy(descriptor.maxAnisotropy));
 	nameObject(GL_SAMPLER, native, descriptor.label);
-	checkErrorOf("createSampler", descriptor.label);
+	deferGlErrorCheck("createSampler", descriptor.label);
 	const slot: SamplerSlot = { native: native };
 	put(samplers, id, slot);
 }
@@ -1692,7 +1716,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	resolveUniforms(slot, descriptor);
 	resolveTextureUnits(slot, descriptor);
 	nameObject(GL_PROGRAM, slot.program, descriptor.label);
-	checkErrorOf("createShaderModule", descriptor.label);
+	deferGlErrorCheck("createShaderModule", descriptor.label);
 	put(shaders, id, slot);
 }
 
@@ -1956,6 +1980,7 @@ export function finish(encoder: GPUCommandEncoder): GPUCommandBuffer {
 }
 
 export function submit(commandBuffer: GPUCommandBuffer): void {
+	readDeferredGlError();
 	cacheClearBuffers(false);
 	cacheClearUnits(false);
 	bound.vertexDirty = true;
@@ -2770,7 +2795,7 @@ export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, desti
 	if (from == to) { stop(`copyBufferToBuffer inside GPUBuffer ${source.id} is not ported to gl yet: a written buffer rotates its in-flight copies`); }
 	claimBufferCopy(to, destinationOffset, size, "copyBufferToBuffer");
 	oglCopyBufferDataUncached(bufferName(from), sourceOffset, bufferName(to), destinationOffset, size);
-	checkError("copyBufferToBuffer");
+	deferGlErrorCheck("copyBufferToBuffer", null);
 }
 
 function flipBufferRows(index: int32, offset: int64, span: int64, rowStride: int32, rowBytes: int32, rows: int32): void {
@@ -2805,7 +2830,7 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (bytesPerRow as int64) * ((size.height - 1) as int64)
 		+ ((size.width * info.bytesPerPixel) as int64);
 	claimBufferCopy(to, destination.offset, span, "copyTextureToBuffer");
-	checkError("copyTextureToBuffer");
+	deferGlErrorCheck("copyTextureToBuffer", null);
 	if (textureRecords.slots[from].swapchainView != 0) {
 		const format: string = textureRecords.slots[from].format;
 		if (format != "rgba8unorm") { stop(`copyTextureToBuffer: the default framebuffer reads as RGBA bytes, which the canvas format ${format} would mislabel`); }
@@ -2897,7 +2922,7 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 		);
 	}
 	cacheRestoreUnit0();
-	checkError("copyBufferToTexture");
+	deferGlErrorCheck("copyBufferToTexture", null);
 }
 
 export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
@@ -2907,7 +2932,7 @@ export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destinatio
 	if (textureRecords.slots[from].swapchainView != 0) { stop("copyTextureToTexture from the swapchain texture: the default framebuffer reads only into a buffer on gl"); }
 	if (from != to) { rotateOnWholeWrite(to, size); }
 	const fromFormat: string = textureRecords.slots[from].format;
-	checkError("copyTextureToTexture");
+	deferGlErrorCheck("copyTextureToTexture", null);
 	cacheStoreUnit0();
 	cacheBindTextureSampler(0, textures[to].target, textureName(to), 0);
 	const copied = oglCopyTexels(
@@ -2938,7 +2963,8 @@ export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: 
 		if (oglGetBufferDataUncached(bufferName(index), offset, buffers[index].shadow[offset], length) == 0) {
 			stop(`mapAsync READ of GPUBuffer ${buffer.id}: this GL target cannot read a buffer back`);
 		}
-		checkError("mapAsync");
+		deferGlErrorCheck("mapAsync", null);
+		readDeferredGlError();
 	}
 }
 
@@ -3008,7 +3034,7 @@ export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 	const s = applyCompute();
 	oglDispatchCompute(x, y, z);
 	if (shaders[s].writes) { computeBound.pendingBarrier = true; }
-	checkError("dispatchWorkgroups");
+	deferGlErrorCheck("dispatchWorkgroups", null);
 }
 
 export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): void {
@@ -3016,7 +3042,7 @@ export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): vo
 	const s = applyCompute();
 	oglDispatchComputeIndirectUncached(bufferName(b), offset);
 	if (shaders[s].writes) { computeBound.pendingBarrier = true; }
-	checkError("dispatchWorkgroupsIndirect");
+	deferGlErrorCheck("dispatchWorkgroupsIndirect", null);
 }
 
 export function endComputePass(): void {
@@ -3145,7 +3171,7 @@ function endLabel(): void {
 export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): void {
 	let slot: QuerySetSlot = { names: [] };
 	for (let i = 0; i < descriptor.count; i++) { slot.names.push(oglCreateQuery()); }
-	checkErrorOf("createQuerySet", descriptor.label);
+	deferGlErrorCheck("createQuerySet", descriptor.label);
 	put(querySets, id, slot);
 }
 
@@ -3179,7 +3205,7 @@ export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryC
 	cacheBindBuffer(target, bufferName(b));
 	oglBufferSubData(target, destinationOffset, values[0], bytes);
 	cacheRestoreBuffer(target);
-	checkError("resolveQuerySet");
+	deferGlErrorCheck("resolveQuerySet", null);
 }
 
 function occlusionTarget(): int32 {
