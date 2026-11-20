@@ -124,9 +124,14 @@ pass descriptors, a flat bindings descriptor, `uint32` ids, programs and layouts
 contract onto the WebGPU-shaped API, adding the two things WebGPU leaves to its caller and
 sokol's WebGPU backend does for it:
 
-- **Uniforms** go to one 4 MiB uniform buffer at 256-aligned offsets, rewound at commit, and
+- **Uniforms** go to one uniform buffer at 256-aligned offsets, rewound at commit, and
   reach the shader through the pipeline's group 0 with one dynamic offset per block (sokol's
-  uniform system, `_sg_wgpu_uniform_system_*`, `sokol_gfx.h:18387`).
+  uniform system, `_sg_wgpu_uniform_system_*`, `sokol_gfx.h:18387`). sokol sizes it once
+  (`sg_desc.uniform_buffer_size`, 4 MiB); Void starts it at 64 KiB and doubles it when a frame
+  fills it (`growUniformRing` in `src/gpu/doorGpu.ms`), because its three frame copies of 4 MiB
+  cost 1.3 to 2.6 ms before the first present on D3D12 (`docs/GPU-MS.md`, the creation-cost table
+  of 2026-11-12). A block applied before a growth stays in the old buffer until the frame's
+  submit, and a draw whose blocks sit in both binds a group made for that frame.
 - **Textures and samplers** of a draw become a group 1 bind group looked up in a cache keyed
   by the pipeline and the bound ids; a collision replaces the entry, as sokol's
   `_sg_wgpu_bindgroups_cache` does (`:18462-18763`).
