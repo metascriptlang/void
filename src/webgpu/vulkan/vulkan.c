@@ -237,6 +237,7 @@ typedef struct {
 typedef struct {
 	VkCommandPool pool;
 	VkCommandBuffer commands;
+	VkCommandBuffer transfer;
 	VkFence fence;
 	VkSemaphore acquired;
 	uint64_t serial;
@@ -1337,6 +1338,13 @@ static int32_t recording(const char *caller, VkCommandBuffer *commands) {
 
 static int32_t streamed(const char *caller, VkCommandBuffer *commands) {
 	if (!s_queueStream) return recording(caller, commands);
+	if (s_transfer == NULL && s_frameOpen >= 0) {
+		VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		VkResult result = vkd.vkBeginCommandBuffer(s_frames[s_frameOpen].transfer, &begin);
+		if (result != VK_SUCCESS) return failCall("vkBeginCommandBuffer", result);
+		s_transfer = s_frames[s_frameOpen].transfer;
+	}
 	int32_t status = commandsOpen(caller, &s_transfer);
 	*commands = s_transfer;
 	return status;
@@ -2577,6 +2585,8 @@ static int32_t frameMake(VulkanFrame *frame) {
 	commands.commandBufferCount = 1;
 	result = vkd.vkAllocateCommandBuffers(s_vk.device, &commands, &frame->commands);
 	if (result != VK_SUCCESS) return failCall("vkAllocateCommandBuffers", result);
+	result = vkd.vkAllocateCommandBuffers(s_vk.device, &commands, &frame->transfer);
+	if (result != VK_SUCCESS) return failCall("vkAllocateCommandBuffers", result);
 	VkFenceCreateInfo fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
 	result = vkd.vkCreateFence(s_vk.device, &fence, NULL, &frame->fence);
 	if (result != VK_SUCCESS) return failCall("vkCreateFence", result);
@@ -2639,7 +2649,9 @@ static int32_t submissionRoom(void) {
 
 static void recordingDrop(VkCommandBuffer commands, VkCommandBuffer transfer, VulkanFrame *frame) {
 	if (frame == NULL && commands != NULL) vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &commands);
-	if (transfer != NULL) vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &transfer);
+	if (transfer != NULL && (frame == NULL || transfer != frame->transfer)) {
+		vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &transfer);
+	}
 	framebuffersDestroy(s_framebuffers, s_framebufferCount);
 	s_framebufferCount = 0;
 }
@@ -2716,7 +2728,7 @@ int32_t vulkanSubmit(uint64_t *serial) {
 	s_submissions[s_submissionCount++] = (VulkanSubmission){
 		.fence = fence,
 		.commands = commands,
-		.transfer = transfer,
+		.transfer = frame != NULL && transfer == frame->transfer ? NULL : transfer,
 		.serial = s_submitted,
 		.owned = frame == NULL,
 		.framebuffers = framebuffers,
