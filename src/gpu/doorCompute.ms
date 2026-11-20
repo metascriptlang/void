@@ -28,9 +28,13 @@ import {
 	doorMakeBufferOf,
 	doorOpenComputePass,
 	doorRequireComputePass,
+	doorRetireUniformGroup,
 	doorStageUniformsOf,
 	doorStorageGroup,
 	doorUniformGroup,
+	doorUniformGroupThisFrame,
+	doorUniformRingId,
+	doorUniformRingsMixed,
 	frameEncoder,
 } from "./doorGpu.ms";
 
@@ -44,6 +48,7 @@ struct ComputeProgram {
 	uniformBytes: int32[DOOR_UNIFORM_SLOTS];
 	pipeline: GPUComputePipeline;
 	uniformGroup: GPUBindGroup;
+	groupRing: uint32;
 }
 
 let programs: Vec<ComputeProgram> = [];
@@ -55,6 +60,7 @@ let applied: int32 = -1;
 let bound = false;
 let appliedBlocks: uint32 = 0;
 let uniformOffsets: uint32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
+let uniformRings: uint32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
 
 function bitOf(slot: int32): uint32 { return (1 as uint32) << (slot as uint32); }
 
@@ -84,6 +90,7 @@ export function registerComputePrograms(
 			index: i,
 			pipeline: { id: 0 },
 			uniformGroup: { id: 0 },
+			groupRing: 0,
 		};
 		for (const binding of reflected.bindings) {
 			const kind = binding.kind;
@@ -177,6 +184,7 @@ export function computePipelineFor(program: int32): uint32 {
 			record.uniforms,
 			record.uniformBytes,
 		);
+		programs[program].groupRing = doorUniformRingId();
 	}
 	return pipeline.id;
 }
@@ -210,6 +218,7 @@ export function applyComputePipeline(pipeline: uint32): void {
 	bound = (record.slots | record.views | record.samplers) == 0;
 	appliedBlocks = 0;
 	uniformOffsets = [0, 0, 0, 0, 0, 0, 0, 0];
+	uniformRings = [0, 0, 0, 0, 0, 0, 0, 0];
 }
 
 // `buffers[slot]` is the storage buffer of each slot the applied program binds.
@@ -263,6 +272,7 @@ export function applyComputeUniformsOf<T>(slot: int32, data: Readonly<Span<T>>):
 		stop(`applyComputeUniforms to slot ${slot}, where the program reads no uniform block`);
 	}
 	uniformOffsets[slot] = doorStageUniformsOf(data);
+	uniformRings[slot] = doorUniformRingId();
 	appliedBlocks |= bitOf(slot);
 	let offsets: uint32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
 	let n = 0;
@@ -271,7 +281,19 @@ export function applyComputeUniformsOf<T>(slot: int32, data: Readonly<Span<T>>):
 		offsets[n] = uniformOffsets[s];
 		n++;
 	}
-	computePass.setBindGroup(GPU_UNIFORM_GROUP, record.uniformGroup, offsets[0..n]);
+	computePass.setBindGroup(GPU_UNIFORM_GROUP, appliedUniformGroup(), offsets[0..n]);
+}
+
+function appliedUniformGroup(): GPUBindGroup {
+	const mask = programs[applied].uniforms;
+	const mixed = doorUniformRingsMixed(mask, uniformRings);
+	if (!mixed && programs[applied].groupRing == doorUniformRingId()) { return programs[applied].uniformGroup; }
+	const layout = programs[applied].pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP);
+	if (mixed) { return doorUniformGroupThisFrame(layout, mask, programs[applied].uniformBytes, uniformRings); }
+	doorRetireUniformGroup(programs[applied].uniformGroup);
+	programs[applied].uniformGroup = doorUniformGroup(layout, mask, programs[applied].uniformBytes);
+	programs[applied].groupRing = doorUniformRingId();
+	return programs[applied].uniformGroup;
 }
 
 function requireReady(call: string): void {

@@ -238,6 +238,56 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 				two, 0);
 		}
 	}
+
+	test "a block applied before the uniform ring grows inside a frame still draws beside one applied after" {
+		when (macos) { doorSetup(metalSystemDevice(), null, 2, 0, 1); }
+		else {
+			doorSetupWith({
+				device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1,
+				warp: true, debug: D3D12_DEBUG_LAYER,
+			});
+		}
+		defer doorShutdown();
+		const target = RenderTarget.allocate(SIZE, SIZE, PixelFormat.Rgba8, false);
+		defer target.close();
+		const layout = layoutOf([target.asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
+		const cache = PipelineCache.empty();
+		defer closePipelines(cache);
+		const state = RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
+		const pipeline = pipelineFor(cache, snapshotTwo, programLayout(snapshotTwo), false, state, layout);
+		const vertices: Vec<float32> = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
+		let words: Vec<uint32> = new Array(DOOR_BINDING_LENGTH);
+		words[0] = doorMakeBufferOf(DOOR_BUFFER_VERTEX, vertices);
+		const a: Vec<uint32> = [0xA5C30001, 0xC0000000, 0xFFFFFFFF, 0x3F000000];
+		const b: Vec<uint32> = [0xD5C30002, 0x40000000, 0x7FFFFFFF, 0xBF000000];
+		const appliesPastTheFirstRing: int32 = 300;
+		for (let frame: int32 = 0; frame < 2; frame++) {
+			let expectedA: Vec<ExpectedBits> = [{
+				bits: { x: 0xA5C30001, y: 0xC0000000, z: 0xFFFFFFFF, w: 0x3F000000 },
+				color: { x: 1.0, y: 0.0, z: 0.0, w: 1.0 },
+			}];
+			let expectedB: Vec<ExpectedBits> = [{
+				bits: { x: 0xD5C30002, y: 0x40000000, z: 0x7FFFFFFF, w: 0xBF000000 },
+				color: { x: 0.0, y: 1.0, z: 0.0, w: 1.0 },
+			}];
+			beginPass([target.asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
+			doorApplyPipeline(pipeline);
+			doorApplyBindings(words, [0]);
+			doorApplyUniformsOf(0, a);
+			for (let i: int32 = 0; i < appliesPastTheFirstRing; i++) { doorApplyUniformsOf(1, expectedB); }
+			doorApplyUniformsOf(1, expectedA);
+			consume(0, 0, 0, 0);
+			doorApplyUniformsOf(0, b);
+			doorApplyUniformsOf(1, expectedB);
+			consume(0, 0, SIZE / 2, SIZE / 2);
+			endPass();
+			let bytes: Vec<uint8> = new Array(SIZE * SIZE * 4);
+			assert doorReadTexture(target.image, 0, 0, SIZE, SIZE, bytes) == 1;
+			assert pixel(bytes, 1, 1) == RED;
+			assert pixel(bytes, 6, 6) == GREEN;
+			doorSubmitFrame();
+		}
+	}
 } else {
 	test "uniform snapshot readback requires Metal or D3D12 WARP" {
 		console.log("doorUniformCheck: needs native Metal or D3D12 WARP, not dummy");

@@ -111,7 +111,7 @@ const SAMPLER_SLOTS: int32 = 8;
 export const DOOR_SAMPLER_SLOTS: int32 = SAMPLER_SLOTS;
 const SAMPLER_BINDING_BASE: int32 = 32;
 export const DOOR_SAMPLER_BINDING_BASE: int32 = SAMPLER_BINDING_BASE;
-const UNIFORM_RING_BYTES: int64 = 4 * 1024 * 1024;
+const UNIFORM_RING_FIRST_BYTES: int64 = 64 * 1024;
 const UNIFORM_ALIGNMENT: int64 = 256;
 const BIND_GROUP_CACHE: int32 = 1024;
 const CUBE_FACES: int32 = 6;
@@ -219,7 +219,9 @@ struct PipelineRecord {
 	textureMask: uint32;
 	samplerMask: uint32;
 	storageMask: uint32;
+	uniformBytes: int32[DOOR_UNIFORM_SLOTS];
 	uniformGroup: GPUBindGroup;
+	groupRing: uint32;
 	stenciled: boolean;
 }
 
@@ -271,7 +273,11 @@ let screenDepth: uint32 = 0;
 let generation: int32 = 1;
 let everSetUp = false;
 let uniformRing: GPUBuffer = { id: 0 };
+let uniformRingBytes: int64 = 0;
 let uniformCursor: int64 = 0;
+let uniformSlotRings: uint32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
+const retiredUniformRings: uint32[] = [];
+const retiredUniformGroups: uint32[] = [];
 let uniformOffsets: uint32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
 // Per slot, which apply last wrote it (counted from 1) and 0 when none has since the pipeline last
 // changed: a block applied once stays bound for every draw of that pipeline.
@@ -283,6 +289,7 @@ function clearUniformSlots(): void {
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
 		uniformOffsets[s] = 0;
 		uniformStamps[s] = 0;
+		uniformSlotRings[s] = 0;
 	}
 }
 let encoder: GPUCommandEncoder = { id: 0 };
@@ -331,6 +338,15 @@ export function doorSetup(
 	doorSetupWith(environment);
 }
 
+function makeUniformRing(size: int64): GPUBuffer {
+	return device.createBuffer({
+		label: "uniforms",
+		size,
+		usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+		transient: true,
+	});
+}
+
 export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	device = requestDevice(environment);
 	shaders.length = 0;
@@ -344,13 +360,12 @@ export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	cubeImages.length = 0;
 	arrayImages.length = 0;
 	dataImages.length = 0;
-	uniformRing = device.createBuffer({
-		label: "uniforms",
-		size: UNIFORM_RING_BYTES,
-		usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-		transient: true,
-	});
+	uniformRingBytes = UNIFORM_RING_FIRST_BYTES;
+	uniformRing = makeUniformRing(uniformRingBytes);
 	uniformCursor = 0;
+	uniformSlotRings = [0, 0, 0, 0, 0, 0, 0, 0];
+	retiredUniformRings.length = 0;
+	retiredUniformGroups.length = 0;
 	uniformStamps = [0, 0, 0, 0, 0, 0, 0, 0];
 	encoder = { id: 0 };
 	pass = { id: 0 };
@@ -881,6 +896,8 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 		);
 	}
 	pipelines.push({
+		uniformBytes: reflected.uniformBytes,
+		groupRing: uniformRing.id,
 		pipeline,
 		indexFormat: indexType == IndexType.Uint32 ? "uint32" : "uint16",
 		indexed: indexType != IndexType.None,
@@ -1759,11 +1776,20 @@ export function doorApplyStorageBindings(
 	applied.valid = true;
 }
 
+export function doorUniformRingId(): uint32 { return uniformRing.id; }
+
+function growUniformRing(bytes: int64): void {
+	let size = uniformRingBytes * 2;
+	while (size < bytes) { size = size * 2; }
+	retiredUniformRings.push(uniformRing.id);
+	uniformRing = makeUniformRing(size);
+	uniformRingBytes = size;
+	uniformCursor = 0;
+}
+
 export function doorStageUniformsOf<T>(data: Readonly<Span<T>>): uint32 {
 	const bytes = (data.length as int64) * (sizeof(T) as int64);
-	if (uniformCursor + bytes > UNIFORM_RING_BYTES) {
-		stop("uniform ring of 4 MiB is full this frame");
-	}
+	if (uniformCursor + bytes > uniformRingBytes) { growUniformRing(bytes); }
 	device.queue.writeBuffer(uniformRing, uniformCursor, data);
 	frameStats[DOOR_STAT_UNIFORM_APPLIES]++;
 	const offset = uniformCursor as uint32;
@@ -1774,14 +1800,53 @@ export function doorStageUniformsOf<T>(data: Readonly<Span<T>>): uint32 {
 export function doorUniformGroup(
 	layout: GPUBindGroupLayout, mask: uint32, blockBytes: Readonly<Span<int32>>,
 ): GPUBindGroup {
+	return uniformGroupOn(layout, mask, blockBytes, [0, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+function uniformGroupOn(
+	layout: GPUBindGroupLayout, mask: uint32, blockBytes: Readonly<Span<int32>>, rings: Readonly<Span<uint32>>,
+): GPUBindGroup {
 	let entries = { label: "uniforms", layout } as GPUBindGroupDescriptor;
 	let n = 0;
 	for (let slot = 0; slot < DOOR_UNIFORM_SLOTS; slot++) {
 		if ((mask & ((1 as uint32) << (slot as uint32))) == 0) { continue; }
-		entries.entries[n] = { binding: slot, buffer: uniformRing, size: blockBytes[slot] as int64 };
+		const ring: GPUBuffer = { id: rings[slot] != 0 ? rings[slot] : uniformRing.id };
+		entries.entries[n] = { binding: slot, buffer: ring, size: blockBytes[slot] as int64 };
 		n++;
 	}
 	return device.createBindGroup(entries);
+}
+
+export function doorUniformRingsMixed(mask: uint32, rings: Readonly<Span<uint32>>): boolean {
+	for (let slot = 0; slot < DOOR_UNIFORM_SLOTS; slot++) {
+		if ((mask & ((1 as uint32) << (slot as uint32))) == 0) { continue; }
+		if (rings[slot] != 0 && rings[slot] != uniformRing.id) { return true; }
+	}
+	return false;
+}
+
+export function doorUniformGroupThisFrame(
+	layout: GPUBindGroupLayout, mask: uint32, blockBytes: Readonly<Span<int32>>, rings: Readonly<Span<uint32>>,
+): GPUBindGroup {
+	const group = uniformGroupOn(layout, mask, blockBytes, rings);
+	retiredUniformGroups.push(group.id);
+	return group;
+}
+
+export function doorRetireUniformGroup(group: GPUBindGroup): void {
+	if (group.id != 0) { retiredUniformGroups.push(group.id); }
+}
+
+function currentUniformGroup(): GPUBindGroup {
+	const mask = pipelines[current].uniformMask;
+	const mixed = doorUniformRingsMixed(mask, uniformSlotRings);
+	if (!mixed && pipelines[current].groupRing == uniformRing.id) { return pipelines[current].uniformGroup; }
+	const layout = pipelines[current].pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP);
+	if (mixed) { return doorUniformGroupThisFrame(layout, mask, pipelines[current].uniformBytes, uniformSlotRings); }
+	doorRetireUniformGroup(pipelines[current].uniformGroup);
+	pipelines[current].uniformGroup = doorUniformGroup(layout, mask, pipelines[current].uniformBytes);
+	pipelines[current].groupRing = uniformRing.id;
+	return pipelines[current].uniformGroup;
 }
 
 export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): void {
@@ -1789,6 +1854,7 @@ export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): vo
 	if (current < 0) { stop("applyUniforms before applyPipeline"); }
 	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop("applyUniforms to slot " + String(slot)); }
 	uniformOffsets[slot] = doorStageUniformsOf(data);
+	uniformSlotRings[slot] = uniformRing.id;
 	uniformStampCounter++;
 	uniformStamps[slot] = uniformStampCounter;
 	let n = 0;
@@ -1797,7 +1863,7 @@ export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): vo
 		dynamicOffsets[n] = uniformOffsets[s];
 		n++;
 	}
-	pass.setBindGroup(GPU_UNIFORM_GROUP, pipelines[current].uniformGroup, dynamicOffsets[0..n]);
+	pass.setBindGroup(GPU_UNIFORM_GROUP, currentUniformGroup(), dynamicOffsets[0..n]);
 }
 
 function requireAppliedBlocks(): void {
@@ -2216,6 +2282,11 @@ export function doorSubmitFrame(): void {
 	if (timerState() == GPU_TIMER_ON) { timerFrameEnd(frameEncoder()); }
 	device.queue.submit(frameEncoder().finish());
 	encoder = { id: 0 };
+	for (const id of retiredUniformGroups) { ({ id } as GPUBindGroup).destroy(); }
+	retiredUniformGroups.length = 0;
+	for (const id of retiredUniformRings) { ({ id } as GPUBuffer).destroy(); }
+	retiredUniformRings.length = 0;
+	uniformSlotRings = [0, 0, 0, 0, 0, 0, 0, 0];
 	frameStats[DOOR_STAT_UNIFORM_RING_BYTES] = uniformCursor;
 	uniformCursor = 0;
 	endFrameStats();
