@@ -1288,9 +1288,7 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 		slotCount: writable && !mapRead && !storage && !indirect && !resolve ? INFLIGHT_SLOTS : 1,
 		activeSlot: 0,
 	};
-	if (uniform) {
-		slot.shadow = new Array(roundUp16(descriptor.size));
-	} else {
+	if (!uniform) {
 		if (mapRead) { slot.shadow = new Array(descriptor.size); }
 		for (let s = 0; s < slot.slotCount; s++) {
 			const name = oglCreateBuffer();
@@ -1317,11 +1315,20 @@ export function destroyBuffer(buffer: GPUBuffer): void {
 	vacate(buffers, buffer.id);
 }
 
+function growUniformShadowTo(index: int32, end: int64): void {
+	const have = buffers[index].shadow.length as int64;
+	if (have >= end) { return; }
+	const whole = roundUp16(bufferRecords.slots[index].size);
+	const doubled = have * 2 < whole ? have * 2 : whole;
+	buffers[index].shadow.length = roundUp16(end > doubled ? end : doubled) as int32;
+}
+
 export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	const index = bufferRecords.slotIndex(buffer.id);
 	if (bufferRecords.slots[index].transient || replacesWrittenBytes(index, offset, bytes)) { rotateOnFirstWrite(index); }
 	if (buffers[index].uniform) {
+		growUniformShadowTo(index, offset + bytes);
 		oglCopyBytes(buffers[index].shadow[0], offset, data[0], bytes);
 		bound.uniformsDirty = true;
 		return;
@@ -2766,6 +2773,7 @@ function applyUniforms(): void {
 		const offset = (boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]] as int64) + bindGroups[g].entries[e].offset;
 		const b = bufferRecords.slotIndex(bindGroups[g].entries[e].buffer.id);
 		if (uniform.location == -1) { continue; }
+		growUniformShadowTo(b, offset + (uniform.count as int64) * 16);
 		oglUniform4fv(uniform.location, uniform.count, buffers[b].shadow[0], offset);
 	}
 }
