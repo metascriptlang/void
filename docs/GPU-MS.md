@@ -2329,8 +2329,29 @@ Vulkan spends 8 to 26% more calling-thread CPU than D3D12 (26 to 57% before the 
 27 to 48% more process CPU; its `present.ms` is D3D12's within -11 to +18%, and its firstPaint is sokol's or
 lower except Ui (+3%). Against sokol D3D11 on the calling thread this puts Vulkan at about 0.76 to 1.03 of it,
 taking D3D12's 16 to 39% below sokol from the 2026-11-12 entry: a judgment across runs, not one measurement.
-The remainder is the calls in the profile above, which a C program on this driver would bound (as `floor12.c`
-does for D3D12); not written.
+The floor bounds the remainder. `floorVk.c` (rig `floor/`, built as `floor12.c` with
+`-I deps/vulkan-headers/include -luser32`) makes Void's Vulkan calls for one pass and one instanced draw and
+nothing else: slot fence wait, `vkResetFences`, `vkResetCommandPool`, begin, acquire, barrier, a framebuffer
+and `vkCmdBeginRenderPass`, dynamic state, draw, end, barrier, submit, the empty signal submit, present, fence
+poll (FIFO, 2 images, 2 slots, colour and depth cleared). On d87 one desk job ran each floor beside its Void
+side, six reps, order rotating (`vk-matched1.log`), medians, us a frame:
+
+| | calling-thread CPU | process CPU |
+|---|---|---|
+| `floorVk` | 196 | 461 |
+| VT Text / Ui | 243 / 590 | 501 / 881 |
+| `floor12` | 263 | 263 |
+| VD Text / Ui | 175 / 618 | 322 / 774 |
+
+So on Text Void's Vulkan frame is 48 us of calling-thread CPU and 40 us of process CPU above a program that
+draws once; that is the scene's own draws and uploads, not attributed further. The process-CPU gap to D3D12 is
+the driver's: AMD's Vulkan driver spends about 265 us a frame on its own threads with one draw (461 against 196),
+where D3D12 spends none (263 against 263). `floor12` is Void's D3D12 sequence of 2026-11-11, since changed by the
+texture heaps and attachment views, which is why VD sits below it. On the floor, framebuffers kept per image,
+one submit and no depth attachment each move nothing beyond the run spread (190 to 212 us, `vk-floor1.log`),
+and `vkCmdBeginRenderPass` alone is about 43 us with or without a kept framebuffer. Not built: a sokol Vulkan
+side. It would differ from this floor only by its call shape, whose one difference that Void could take
+(dynamic rendering in place of the render pass and framebuffer) needs Vulkan 1.3; not measured on the floor.
 
 **GL native: still no verdict.** d87's AMD driver has no `WGL_ARB_create_context_robustness`, so every GL core
 program stops at context creation, and `src/test/webgpuGlCheck.ms` opens its context through `src/test/glWindow.c`,
