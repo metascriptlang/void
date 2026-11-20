@@ -43,8 +43,12 @@ static void _init(void) { voidCallClosure(s_init); }
 static void _frame(void) {
 	voidRestoreContextIfLost(voidWindowDoorSetup);
 	s_committed = false;
+	const int64_t started = voidFrameWorkStart();
 	voidCallClosure(s_frame);
-	if (s_committed) voidLinuxSwapBuffers();
+	if (s_committed) {
+		voidLinuxSwapBuffers();
+		voidFrameWorkEnd(started);
+	}
 }
 
 static void _cleanup(void) { doorShutdown(); }

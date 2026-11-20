@@ -180,6 +180,9 @@ static VoidAppView *s_view;
 	self.smartQuotesType = UITextSmartQuotesTypeNo;
 	self.smartDashesType = UITextSmartDashesTypeNo;
 	self.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
+	// iPadOS draws its shortcut bar over the canvas for any text-input first responder with groups (iOS 26.5 simulator).
+	self.inputAssistantItem.leadingBarButtonGroups = @[];
+	self.inputAssistantItem.trailingBarButtonGroups = @[];
 	NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
 	[center addObserver:self selector:@selector(keyboardFrame:) name:UIKeyboardWillChangeFrameNotification object:nil];
 	[center addObserver:self selector:@selector(keyboardHidden:) name:UIKeyboardWillHideNotification object:nil];

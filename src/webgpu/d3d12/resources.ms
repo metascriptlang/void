@@ -1,5 +1,4 @@
 import {
-	dx12BufferCreate,
 	dx12CopyBufferRegion,
 	dx12CopyBufferTexture,
 	dx12CopyTexture,
@@ -7,14 +6,29 @@ import {
 	dx12MemoryRead,
 	dx12MemoryWrite,
 	dx12MemoryWriteRows,
-	dx12Release,
+	dx12MemoryZero,
 	dx12ResourceAddress,
 	dx12ResourceMap,
 	dx12ResourceUnmap,
-	dx12TextureCreate,
 } from "./d3d12.h";
 import { FormatInfo, copyableFormat, formatInfo } from "./conv.ms";
-import { FrameRing, NativeError, checked, retire, stop } from "./frame.ms";
+import { FrameRing, NativeError, checked, stop } from "./frame.ms";
+import {
+	COMMITTED,
+	HEAP_DEFAULT,
+	HEAP_READBACK,
+	HEAP_UPLOAD,
+	Memory,
+	Placement,
+	allocateBuffer,
+	allocateTexture,
+	closeMemory,
+	closedMemory,
+	openMemory,
+	reclaimMemory,
+	releaseAfterUse,
+	releaseNow,
+} from "./memory.ms";
 import {
 	STATE_COMMON,
 	STATE_COPY_DEST,
@@ -46,9 +60,6 @@ import {
 } from "../types.ms";
 import { TextureRecord, bufferRecords, put, slotOf, textureRecords, vacate } from "../pool.ms";
 
-const HEAP_DEFAULT: int32 = 1;
-const HEAP_UPLOAD: int32 = 2;
-const HEAP_READBACK: int32 = 3;
 export const NO_TRACKING: int32 = -1;
 const CONSTANT_BUFFER_ALIGNMENT: uint64 = 256;
 const UPLOAD_ALIGNMENT: uint64 = 256;
@@ -63,6 +74,7 @@ const UPLOAD_DISPOSE_ALL_BYTES: uint64 = 512 * 1024 * 1024;
 
 export struct BufferNative {
 	native: uint64;
+	placement: Placement;
 	address: uint64;
 	heap: int32;
 	tracked: int32;
@@ -73,8 +85,10 @@ export struct BufferNative {
 
 export struct TextureNative {
 	native: uint64;
+	placement: Placement;
 	info: FormatInfo;
 	tracked: int32;
+	target: int32;
 }
 
 export struct CopySplit {
@@ -96,6 +110,7 @@ struct Footprint {
 
 struct UploadPage {
 	native: uint64;
+	placement: Placement;
 	pointer: uint64;
 	capacity: uint64;
 	offset: uint64;
@@ -114,13 +129,14 @@ struct Staged {
 
 export struct Resources {
 	device: uint64;
+	memory: Memory;
 	tracker: StateTracker;
 	buffers: Vec<BufferNative>;
 	textures: Vec<TextureNative>;
 	uploads: Vec<UploadPages>;
 }
 
-const NO_BUFFER: BufferNative = { native: 0, address: 0, heap: 0, tracked: NO_TRACKING, lastUse: 0, slice: 0, pointer: 0 };
+const NO_BUFFER: BufferNative = { native: 0, placement: COMMITTED, address: 0, heap: 0, tracked: NO_TRACKING, lastUse: 0, slice: 0, pointer: 0 };
 const NO_FORMAT: FormatInfo = {
 	texture: 0,
 	shaderResource: 0,
@@ -130,7 +146,8 @@ const NO_FORMAT: FormatInfo = {
 	depth: false,
 	stencil: false,
 };
-export const NO_TEXTURE: TextureNative = { native: 0, info: NO_FORMAT, tracked: NO_TRACKING };
+export const NO_TARGET: int32 = -1;
+export const NO_TEXTURE: TextureNative = { native: 0, placement: COMMITTED, info: NO_FORMAT, tracked: NO_TRACKING, target: NO_TARGET };
 
 @inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
@@ -139,12 +156,13 @@ function alignUp(value: uint64, alignment: uint64): uint64 {
 }
 
 export function closedResources(): Resources {
-	return { device: 0, tracker: newTracker(), buffers: [NO_BUFFER], textures: [NO_TEXTURE], uploads: [] };
+	return { device: 0, memory: closedMemory(), tracker: newTracker(), buffers: [NO_BUFFER], textures: [NO_TEXTURE], uploads: [] };
 }
 
 export function openResources(device: uint64, frames: int32): Resources {
 	let r = closedResources();
 	r.device = device;
+	r.memory = openMemory(device);
 	for (let i: int32 = 0; i < frames; i++) { r.uploads.push({ pages: [] }); }
 	return r;
 }
@@ -167,40 +185,48 @@ function rotates(descriptor: GPUBufferDescriptor): boolean {
 		&& !has(usage, GPUBufferUsage.STORAGE as int32) && !has(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
 }
 
-export function createBuffer(ref r: Resources, id: uint32, descriptor: GPUBufferDescriptor, frames: int32): Result<void, NativeError> {
+function zeroBuffer(ref r: Resources, ref ring: FrameRing, id: uint32, bytes: uint64): Result<void, NativeError> {
+	const staged = try upload(r, ring.slot(), bytes, UPLOAD_ALIGNMENT);
+	try checked(dx12MemoryZero(staged.pointer, bytes));
+	useBuffer(r, id, slotOf(id), STATE_COPY_DEST);
+	return copyRegion(r, ring, slotOf(id), 0, staged.native, staged.offset, bytes);
+}
+
+export function createBuffer(ref r: Resources, ref ring: FrameRing, id: uint32, descriptor: GPUBufferDescriptor): Result<void, NativeError> {
+	const frames = ring.allocators.length as uint64;
 	const size = has(descriptor.usage, GPUBufferUsage.UNIFORM as int32)
 		? alignUp(descriptor.size as uint64, CONSTANT_BUFFER_ALIGNMENT)
 		: descriptor.size as uint64;
 	if (rotates(descriptor)) {
 		const slice = alignUp(size, CONSTANT_BUFFER_ALIGNMENT);
-		let ringed: uint64 = 0;
-		try checked(dx12BufferCreate(r.device, slice * (frames as uint64), HEAP_UPLOAD, STATE_GENERIC_READ, 0, ringed));
+		const ringed = try allocateBuffer(r.memory, slice * frames, HEAP_UPLOAD, STATE_GENERIC_READ, false, true);
 		let base: uint64 = 0;
 		let pointer: uint64 = 0;
-		const mapped = checked(dx12ResourceMap(ringed, 0, 0, pointer));
+		const mapped = checked(dx12ResourceMap(ringed.native, 0, 0, pointer));
 		if (!mapped.ok) {
-			dx12Release(ringed);
+			releaseNow(r.memory, ringed.native, ringed.placement);
 			return mapped;
 		}
-		try checked(dx12ResourceAddress(ringed, base));
-		put(r.buffers, id, { native: ringed, address: base, heap: HEAP_UPLOAD, tracked: NO_TRACKING, lastUse: 0, slice: slice, pointer: pointer });
+		try checked(dx12ResourceAddress(ringed.native, base));
+		put(r.buffers, id, { native: ringed.native, placement: ringed.placement, address: base, heap: HEAP_UPLOAD, tracked: NO_TRACKING, lastUse: 0, slice: slice, pointer: pointer });
 		return Result.ok(null);
 	}
 	const heap = heapOf(descriptor.usage);
 	const unordered = heap == HEAP_DEFAULT && has(descriptor.usage, GPUBufferUsage.STORAGE as int32);
 	const state = heap == HEAP_DEFAULT ? STATE_COMMON : fixedState(heap);
-	let native: uint64 = 0;
-	try checked(dx12BufferCreate(r.device, size, heap, state, unordered ? 1 : 0, native));
+	const made = try allocateBuffer(r.memory, size, heap, state, unordered, heap == HEAP_DEFAULT);
+	const native = made.native;
 	let address: uint64 = 0;
 	try checked(dx12ResourceAddress(native, address));
 	const tracked = heap == HEAP_DEFAULT ? track(r.tracker, native, state, Tracking.Buffer) : NO_TRACKING;
-	put(r.buffers, id, { native: native, address: address, heap: heap, tracked: tracked, lastUse: 0, slice: 0, pointer: 0 });
+	put(r.buffers, id, { native: native, placement: made.placement, address: address, heap: heap, tracked: tracked, lastUse: 0, slice: 0, pointer: 0 });
+	if (made.holdsOldBytes) { return zeroBuffer(r, ring, id, size); }
 	return Result.ok(null);
 }
 
 export function destroyBuffer(ref r: Resources, ref ring: FrameRing, id: uint32): void {
 	const index = bufferRecords.slotIndex(id);
-	retire(ring, r.buffers[index].native);
+	releaseAfterUse(r.memory, ring, r.buffers[index].native, r.buffers[index].placement);
 	if (r.buffers[index].tracked != NO_TRACKING) { untrack(r.tracker, r.buffers[index].tracked); }
 	vacate(r.buffers, id);
 }
@@ -238,15 +264,14 @@ function copyRegion(
 }
 
 function uploadPage(ref r: Resources, capacity: uint64): Result<UploadPage, NativeError> {
-	let native: uint64 = 0;
-	try checked(dx12BufferCreate(r.device, capacity, HEAP_UPLOAD, STATE_GENERIC_READ, 0, native));
+	const made = try allocateBuffer(r.memory, capacity, HEAP_UPLOAD, STATE_GENERIC_READ, false, true);
 	let pointer: uint64 = 0;
-	const mapped = checked(dx12ResourceMap(native, 0, 0, pointer));
+	const mapped = checked(dx12ResourceMap(made.native, 0, 0, pointer));
 	if (!mapped.ok) {
-		dx12Release(native);
+		releaseNow(r.memory, made.native, made.placement);
 		return Result.err(mapped.error);
 	}
-	return Result.ok({ native: native, pointer: pointer, capacity: capacity, offset: 0, unusedFrames: 0 });
+	return Result.ok({ native: made.native, placement: made.placement, pointer: pointer, capacity: capacity, offset: 0, unusedFrames: 0 });
 }
 
 function upload(ref r: Resources, frame: int32, bytes: uint64, alignment: uint64): Result<Staged, NativeError> {
@@ -276,9 +301,9 @@ export function resetUploads(ref r: Resources, frame: int32): void {
 	for (const page of r.uploads[frame].pages) {
 		const unusedFrames = page.offset == 0 ? page.unusedFrames + 1 : 0;
 		if (kept.length > 0 && (unusedFrames > UPLOAD_KEEP_UNUSED_FRAMES || disposeAll)) {
-			dx12Release(page.native);
+			releaseNow(r.memory, page.native, page.placement);
 		} else {
-			kept.push({ native: page.native, pointer: page.pointer, capacity: page.capacity, offset: 0, unusedFrames: unusedFrames });
+			kept.push({ native: page.native, placement: page.placement, pointer: page.pointer, capacity: page.capacity, offset: 0, unusedFrames: unusedFrames });
 		}
 	}
 	r.uploads[frame].pages = kept;
@@ -350,36 +375,92 @@ function textureFlags(texture: TextureRecord, info: FormatInfo): uint32 {
 	return flags;
 }
 
-export function createTexture(ref r: Resources, texture: TextureRecord): Result<void, NativeError> {
-	put(r.textures, texture.id, try makeTexture(r, texture));
+export function createTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
+	const flags = textureFlags(texture, info);
+	const pooled = flags == 0 && !info.depth && texture.sampleCount == 1;
+	const made = try placeTexture(r, texture, info, flags, pooled);
+	put(r.textures, texture.id, made.texture);
+	if (made.holdsOldBytes) { return zeroTexture(r, ring, texture); }
 	return Result.ok(null);
 }
 
 export function makeTexture(ref r: Resources, texture: TextureRecord): Result<TextureNative, NativeError> {
 	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
-	let native: uint64 = 0;
-	try checked(dx12TextureCreate(
-		r.device,
-		texture.volume ? 1 : 0,
+	const made = try placeTexture(r, texture, info, textureFlags(texture, info), false);
+	return Result.ok(made.texture);
+}
+
+struct PlacedTexture {
+	texture: TextureNative;
+	holdsOldBytes: boolean;
+}
+
+function placeTexture(ref r: Resources, texture: TextureRecord, info: FormatInfo, flags: uint32, pooled: boolean): Result<PlacedTexture, NativeError> {
+	const made = try allocateTexture(
+		r.memory,
+		texture.volume,
 		texture.width as uint32,
 		texture.height as uint32,
 		texture.layers as uint32,
 		texture.mipLevels as uint32,
 		info.texture,
 		texture.sampleCount as uint32,
-		textureFlags(texture, info),
-		native,
-	));
+		flags,
+		pooled,
+	);
 	const layers = texture.volume ? 1 : texture.layers;
-	const tracked = trackTexture(r.tracker, native, texture.mipLevels, layers, info.stencil ? 2 : 1);
-	return Result.ok({ native: native, info: info, tracked: tracked });
+	const tracked = trackTexture(r.tracker, made.native, texture.mipLevels, layers, info.stencil ? 2 : 1);
+	return Result.ok({ texture: { native: made.native, placement: made.placement, info: info, tracked: tracked, target: NO_TARGET }, holdsOldBytes: made.holdsOldBytes });
+}
+
+function zeroTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+	const index = slotOf(texture.id);
+	const format = copyableFormat(r.textures[index].info);
+	const footprint = try footprintOf(r, format, texture.width, texture.height);
+	const staged = try upload(r, ring.slot(), footprint.bytes, TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+	try checked(dx12MemoryZero(staged.pointer, footprint.bytes));
+	const layers = texture.volume ? 1 : texture.layers;
+	useSubresources(r, texture, { baseMip: 0, mips: texture.mipLevels, baseLayer: 0, layers: layers }, STATE_COPY_DEST);
+	try checked(flushTransitions(r.tracker, ring.list));
+	for (let mip: int32 = 0; mip < texture.mipLevels; mip++) {
+		const width = Math.max(1, texture.width >> mip) as uint32;
+		const height = Math.max(1, texture.height >> mip) as uint32;
+		const images = texture.volume ? Math.max(1, texture.layers >> mip) : texture.layers;
+		for (let z: int32 = 0; z < images; z++) {
+			try checked(dx12CopyBufferTexture(
+				ring.list,
+				1,
+				r.textures[index].native,
+				subresourceOf(texture, mip, z),
+				0,
+				0,
+				sliceOf(texture, z),
+				staged.native,
+				staged.offset,
+				format,
+				width,
+				height,
+				footprint.rowPitch,
+				0,
+				0,
+				width,
+				height,
+			));
+		}
+	}
+	return Result.ok(null);
 }
 
 export function destroyTexture(ref r: Resources, ref ring: FrameRing, id: uint32): void {
 	const index = textureRecords.slotIndex(id);
-	retire(ring, r.textures[index].native);
+	releaseAfterUse(r.memory, ring, r.textures[index].native, r.textures[index].placement);
 	untrack(r.tracker, r.textures[index].tracked);
 	vacate(r.textures, id);
+}
+
+export function reclaim(ref r: Resources, completed: uint64): void {
+	reclaimMemory(r.memory, completed);
 }
 
 function rangeOf(texture: TextureRecord, mipLevel: int32, z: int32, images: int32): SubresourceRange {
@@ -698,7 +779,8 @@ export function copyTextureToTexture(
 
 export function closeResources(ref r: Resources): void {
 	for (const frame of r.uploads) {
-		for (const page of frame.pages) { dx12Release(page.native); }
+		for (const page of frame.pages) { releaseNow(r.memory, page.native, page.placement); }
 	}
+	closeMemory(r.memory);
 	r = closedResources();
 }

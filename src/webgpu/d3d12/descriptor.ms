@@ -4,7 +4,9 @@ import {
 	dx12DescriptorHeapCreate,
 	dx12DescriptorsCopy,
 	dx12DescriptorsGather,
+	dx12DepthStencilView,
 	dx12Release,
+	dx12RenderTargetView,
 	dx12RootSignatureCreate,
 	dx12RootSignatureSerialize,
 	dx12SamplerCreate,
@@ -15,6 +17,7 @@ import {
 	dx12TextureSrv,
 	dx12TextureUav,
 } from "./d3d12.h";
+import { FormatInfo } from "./conv.ms";
 import { FrameRing, NativeError, checked, retire, stop } from "./frame.ms";
 import { Resources, useBuffer } from "./resources.ms";
 import { STATE_UNORDERED_ACCESS, SubresourceRange, transitionRange } from "./tracker.ms";
@@ -46,6 +49,7 @@ const HEAP_DEPTHS: int32 = 3;
 const INITIAL_VIEW_COUNT: int32 = 1024;
 const INITIAL_SAMPLER_COUNT: int32 = 1024;
 const INITIAL_TARGET_COUNT: int32 = 1024;
+const INITIAL_ATTACHMENT_COUNT: int32 = 64;
 const MAX_SAMPLER_COUNT: int32 = 2048;
 const VISIBLE_VIEW_MINIMUM: int32 = 4096;
 const VISIBLE_VIEW_MAXIMUM: int32 = 1000000;
@@ -249,6 +253,10 @@ export struct Descriptors {
 	targetCursor: int32;
 	depths: DescriptorHeap;
 	depthCursor: int32;
+	attachments: DescriptorHeap;
+	freeAttachments: Vec<int32>;
+	depthAttachments: DescriptorHeap;
+	freeDepthAttachments: Vec<int32>;
 	visibleViews: VisibleHeap;
 	visibleSamplers: VisibleHeap;
 	heapsSet: boolean;
@@ -279,6 +287,10 @@ export function closedDescriptors(): Descriptors {
 		targetCursor: 0,
 		depths: NO_HEAP,
 		depthCursor: 0,
+		attachments: NO_HEAP,
+		freeAttachments: [],
+		depthAttachments: NO_HEAP,
+		freeDepthAttachments: [],
 		visibleViews: closedVisible(),
 		visibleSamplers: closedVisible(),
 		heapsSet: false,
@@ -397,10 +409,14 @@ export function openDescriptors(device: uint64): Result<Descriptors, NativeError
 
 function makeHeaps(ref d: Descriptors): Result<void, NativeError> {
 	d.views = try descriptorHeap(d.device, HEAP_VIEWS, INITIAL_VIEW_COUNT, false);
-	for (let i = INITIAL_VIEW_COUNT - 1; i >= 0; i--) { d.freeViews.push(i); }
+	freeAll(d.views, 0, d.freeViews);
 	d.samplers = try descriptorHeap(d.device, HEAP_SAMPLERS, INITIAL_SAMPLER_COUNT, false);
 	d.targets = try descriptorHeap(d.device, HEAP_TARGETS, INITIAL_TARGET_COUNT, false);
 	d.depths = try descriptorHeap(d.device, HEAP_DEPTHS, INITIAL_TARGET_COUNT, false);
+	d.attachments = try descriptorHeap(d.device, HEAP_TARGETS, INITIAL_ATTACHMENT_COUNT, false);
+	freeAll(d.attachments, 0, d.freeAttachments);
+	d.depthAttachments = try descriptorHeap(d.device, HEAP_DEPTHS, INITIAL_ATTACHMENT_COUNT, false);
+	freeAll(d.depthAttachments, 0, d.freeDepthAttachments);
 	d.visibleViews = try openVisible(d.device, HEAP_VIEWS, VISIBLE_VIEW_MINIMUM, VISIBLE_VIEW_MAXIMUM);
 	d.visibleSamplers = try openVisible(d.device, HEAP_SAMPLERS, VISIBLE_SAMPLER_MINIMUM, VISIBLE_SAMPLER_MAXIMUM);
 	return Result.ok(null);
@@ -411,27 +427,58 @@ export function closeDescriptors(ref d: Descriptors): void {
 	dx12Release(d.samplers.native);
 	dx12Release(d.targets.native);
 	dx12Release(d.depths.native);
+	dx12Release(d.attachments.native);
+	dx12Release(d.depthAttachments.native);
 	releaseVisible(d.visibleViews);
 	releaseVisible(d.visibleSamplers);
 	d = closedDescriptors();
 }
 
-function grownCopy(ref d: Descriptors, heap: DescriptorHeap, kept: int32): Result<DescriptorHeap, NativeError> {
-	const grown = try descriptorHeap(d.device, heap.kind, (heap.capacity * 3) >> 1, false);
-	try checked(dx12DescriptorsCopy(d.device, kept as uint32, grown.start, heap.start, heap.kind));
+function grownCopy(device: uint64, heap: DescriptorHeap, kept: int32): Result<DescriptorHeap, NativeError> {
+	const grown = try descriptorHeap(device, heap.kind, (heap.capacity * 3) >> 1, false);
+	try checked(dx12DescriptorsCopy(device, kept as uint32, grown.start, heap.start, heap.kind));
 	dx12Release(heap.native);
 	return Result.ok(grown);
 }
 
-function allocateView(ref d: Descriptors): Result<int32, NativeError> {
-	if (d.freeViews.length == 0) {
-		const previous = d.views.capacity;
-		d.views = try grownCopy(d, d.views, previous);
-		for (let i = d.views.capacity - 1; i >= previous; i--) { d.freeViews.push(i); }
+function freeAll(heap: DescriptorHeap, from: int32, ref free: Vec<int32>): void {
+	for (let i = heap.capacity - 1; i >= from; i--) { free.push(i); }
+}
+
+function allocateIn(device: uint64, ref heap: DescriptorHeap, ref free: Vec<int32>): Result<int32, NativeError> {
+	if (free.length == 0) {
+		const previous = heap.capacity;
+		heap = try grownCopy(device, heap, previous);
+		freeAll(heap, previous, free);
 	}
-	const index = d.freeViews[d.freeViews.length - 1];
-	d.freeViews.pop();
+	const index = free[free.length - 1];
+	free.pop();
 	return Result.ok(index);
+}
+
+function allocateView(ref d: Descriptors): Result<int32, NativeError> {
+	return allocateIn(d.device, d.views, d.freeViews);
+}
+
+// D3D12 reads a render target or depth stencil descriptor when `OMSetRenderTargets` and the clears are recorded,
+// not when the GPU runs them, so a freed index is reused at once without waiting on a fence.
+export function makeAttachment(ref d: Descriptors, resource: uint64, info: FormatInfo, multisampled: boolean): Result<int32, NativeError> {
+	if (info.depth) {
+		const index = try allocateIn(d.device, d.depthAttachments, d.freeDepthAttachments);
+		try checked(dx12DepthStencilView(d.device, resource, info.depthStencil, VIEW_2D, multisampled ? 1 : 0, 0, 0, handleAt(d.depthAttachments, index)));
+		return Result.ok(index);
+	}
+	const index = try allocateIn(d.device, d.attachments, d.freeAttachments);
+	try checked(dx12RenderTargetView(d.device, resource, info.renderTarget, VIEW_2D, multisampled ? 1 : 0, 0, 0, handleAt(d.attachments, index)));
+	return Result.ok(index);
+}
+
+export function freeAttachment(ref d: Descriptors, depth: boolean, index: int32): void {
+	if (depth) { d.freeDepthAttachments.push(index); } else { d.freeAttachments.push(index); }
+}
+
+export function attachmentHandle(this d: Descriptors, depth: boolean, index: int32): uint64 {
+	return handleAt(depth ? d.depthAttachments : d.attachments, index);
 }
 
 function retireView(ref d: Descriptors, ref ring: FrameRing, index: int32): void {
@@ -598,7 +645,7 @@ function samplerIndex(ref d: Descriptors, key: SamplerKey): Result<int32, Native
 	}
 	const index = d.samplerKeys.length as int32;
 	if (index == MAX_SAMPLER_COUNT) { stop(`more than ${MAX_SAMPLER_COUNT} distinct samplers`); }
-	if (index == d.samplers.capacity) { d.samplers = try grownCopy(d, d.samplers, index); }
+	if (index == d.samplers.capacity) { d.samplers = try grownCopy(d.device, d.samplers, index); }
 	try checked(dx12SamplerCreate(
 		d.device,
 		key.filter,

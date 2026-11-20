@@ -7,6 +7,7 @@
 #include "viewsExports.h"
 #include "appWindow.h"
 #include "../gpu/door.h"
+#include "../platform/clock.h"
 #if defined(VOID_D3D12)
 #include "windowSurface.h"
 #endif
@@ -41,6 +42,12 @@ uint32_t voidMakeImage(const void *rgba, int w, int h) {
 uint32_t voidMakeView(uint32_t image) {
 	return doorMakeTextureView(image);
 }
+
+static double s_frameWorkMs = -1.0;
+
+int64_t voidFrameWorkStart(void) { return voidPlatformClockNow(); }
+void voidFrameWorkEnd(int64_t started) { s_frameWorkMs = (double)(voidPlatformClockNow() - started) / 1e6; }
+double voidFrameWorkMs(void) { return s_frameWorkMs; }
 
 // --- Driver ---
 

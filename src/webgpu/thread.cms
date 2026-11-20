@@ -1,0 +1,3 @@
+import { voidThreadId } from "./threadId.h";
+
+export function currentThread(): uint64 { return voidThreadId(); }

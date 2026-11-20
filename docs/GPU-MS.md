@@ -1667,4 +1667,696 @@ rounds interleaved, medians in microseconds, not a quiet window:
 - So pooled heaps are worth about 1.7 ms of this 8 ms sequence at launch, and their larger effect is
   on a resource created while the app runs: 0.4 to 0.9 ms inside a frame becomes microseconds.
 
-Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`.
+What Void itself creates before the first present, one run a scene on the probe side `PR` printing each
+size (tree `a0fcdfe59852`, d87, not quiet), with its cost in milliseconds:
+
+| created (every 2D bench unless named) | size | ms |
+|---|---|---|
+| upload buffer, a transient buffer's three frame copies | 12 MB | 1.3 to 2.6 |
+| the canvas depth texture, 1280 x 720 | 3.7 MB | 1.4 to 2.1 |
+| upload buffers, three frame copies each | 3 MB, 2 MB | 0.5 to 0.8 each |
+| default buffers | 48 B, 96 B | 0.3 to 0.5 each |
+| textures | 1 x 1, then 1024 x 1024 r8 (Sprites 128 x 117) | 0.4, then 0.7 to 1.0 |
+| one or two more buffers, by scene | 1 MB to 8 MB (Ui 8 MB default and 6 MB upload) | 0.6 to 1.9 each |
+
+- Dawn places a resource only when its size, rounded up to a power of two, fits one 4 MB heap
+  (`BuddyMemoryAllocator::Allocate`), and commits the rest. Here that leaves the 12 MB, 8 MB and 6 MB
+  buffers committed, gives the 3 MB buffer and the depth texture a heap each, and shares heaps only
+  between the 48 B and 96 B buffers, the two textures and the 1 to 2 MB buffers. By the table above
+  the three first heaps (1.0 to 1.3 ms each against 0.4 to 0.9) cost what the three or four shared
+  creations save: about nothing at launch on these scenes, for 12 MB of heaps held. Estimated from
+  the two tables, not built.
+- The time before the first present follows the megabytes created (roughly 0.4 ms a resource plus
+  0.05 to 0.2 ms a megabyte), and most of them are the frame copies of transient buffers: three
+  copies of every such buffer are made at once.
+
+Rig: `floor/create12.c`, `floor/runCreate.sh`, `create1.log`, `runSizes.sh`, `sizes1.log`.
+
+### 2026-11-12, Windows: buffers up to 4 MB in shared heaps, and what a buffer made while running costs
+
+A buffer of 4 MB or less is now placed in a 4 MB heap that buffers share, instead of one committed
+resource each (design, Dawn anchors and what stays committed: GPU.md, "Where it differs from Heaps").
+The person's rule for the choice, 2026-11-12: follow an earlier design when its gain is larger or
+reaches further. Read for it: Dawn `da6952f30` places every resource up to 4 MB
+(`ResourceAllocatorManagerD3D12.cpp`, `BuddyMemoryAllocator.cpp`, `PooledResourceMemoryAllocator.cpp`);
+O3DE `f3a23b1` creates buffers through D3D12MA (`Device::CreateD3d12maBuffer`, `USE_AMD_D3D12MA` in
+`RHI/Device.h`) and commits images (`ImagePool.cpp`); bgfx `0d1856c` (`renderer_d3d12.cpp`) and Kore
+`b75594b` (`backends/gpu/direct3d12/sources/device.c`) commit everything, as Heaps does.
+
+What a buffer created while the app runs costs: a program with no window opens the real adapter,
+creates 64 vertex buffers of 64 KB, destroys them and submits six empty frames, twelve rounds
+(rig `benchChurn.ms`). d87 (AMD Vega), msc `e21c6e7c3666`, six runs a side interleaved, in the window
+below, microseconds for one `createBuffer`, median [lowest to highest]:
+
+| round | committed (tree `1319b2ed921b`) | shared heaps (tree `74c5665039f0`) |
+|---|---|---|
+| 0, the first heap is made | 330 [289 to 377] | 17.7 [16.6 to 20.3] |
+| 1, the first reused ranges, an upload heap for the zeros | 327 [305 to 380] | 26.7 [25.7 to 34.0] |
+| 2 to 11, every range reused and zeroed | 299 to 328 | 3.6 to 4.0 |
+
+The 2D benches, same window (2026-11-12T08:29Z to 08:35Z, six rounds, sides interleaved with the
+order rotating, medians). A is sokol D3D11 `0cc6351b`, R is tree `1319b2ed921b`, H is this tree. The
+window was not clean: load read 52% as it opened and 8% after, and R's firstPaint medians are 1.2 to
+4.9 ms above its own in the 06:23Z window, so read H against both.
+
+| scene | firstPaint ms A / R / H | R in the 06:23Z window | launch to first frame ms A / R / H | calling-thread CPU a frame ms R / H |
+|---|---|---|---|---|
+| Ui | 38.4 / 46.2 / 43.9 | 41.3 | 832 / 230 / 206 | 0.539 / 0.532 |
+| Text | 6.5 / 5.7 / 4.2 | 4.4 | 801 / 161 / 176 | 0.176 / 0.178 |
+| Editor | 12.6 / 14.5 / 11.4 | 11.7 | 833 / 202 / 178 | 0.174 / 0.175 |
+| Sprites | 4.5 / 5.5 / 3.1 | 3.7 | 775 / 203 / 170 | 0.191 / 0.192 |
+| Scroll | 12.9 / 13.3 / 11.1 | 11.6 | 766 / 193 / 177 | 0.199 / 0.190 |
+
+- firstPaint does not get worse: H is below R on every scene in this window and 0.2 to 0.6 ms below
+  R's cleaner 06:23Z medians on four, with Ui 2.6 ms above that one. The ranges of R and H overlap on
+  every scene, so the size of a gain at launch is not established; the earlier estimate of about
+  nothing stands.
+- The frame rows do not move: every H median of `frameThreadCpu.ms`, `frameWork.ms`,
+  `frameProcessCpu.ms` and `present.ms` lies inside R's range, except the two rounds below.
+- Editor's `present.ms` read 0.47 and 0.88 in two of H's six rounds (0.13 to 0.15 in the other four
+  and in all six of R). A probe of every `dx12*` call that takes 2 ms or more (rig sides `SR`, `SH`,
+  `prepareSlow.py`, eight runs a scene, not quiet) puts it in one call, `dx12SubmitDrain` at
+  `getCurrentTexture`, 43 to 93 ms once near the 52nd to 58th present, and on both trees: one of
+  sixteen runs of R (Editor, `present.ms` 0.95) and one of sixteen of H (Scroll, 0.59). So it is the
+  submit thread's wait for the previous present, not the heaps. What holds it, and whether sokol's
+  build stalls there too: the 2026-11-13 entry (not the present; another session's job on the host).
+
+Checked on tree `74c5665039f0` (d87; H was built from `9dbc666523d8`, the same code with the GPU.md
+entry): `webgpuD3d12Check` 601/601 on WARP with the debug layer, with the submit thread and inline;
+three new tests (buffers up to 4 MB share one heap and a 5 MB one makes none; a destroyed buffer's
+range is handed out only after its serial completes and the emptied heap is reused; a buffer placed
+where a destroyed one lived reads zero). With the zero fill switched off the check stops at its
+first failing test, so the fill is what the third test observes. `deviceLoss`, `deviceLoss3d`
+forward, pixelArt and outlined, `twoViews`, `viewSamples` 1, 2 and 4, main2d and mainCampfire resize
+three times and close, both ways; `scripts/golden.sh` 123 pass. The index was not rerun: the change
+is in `d3d12/` and the checks above drive that backend.
+
+Not done:
+- Textures stay committed (0.4 to 1.0 ms each at creation). Placing them needs a zero fill of each
+  mip and layer of a reused range, and a placed render target needs a clear or discard first.
+- The Vulkan backend places buffers and textures in shared blocks (`vulkan/memory.ms`) and no code
+  there clears a reused range (read, `createBuffer` and `createImage` in `vulkan/resources.ms`; not
+  run), so a new Vulkan resource can show a destroyed one's bytes where D3D12 and Metal read zero.
+- An emptied heap is never released while the device lives; no measurement of an app that grows and
+  shrinks. One GPU vendor. No memory measurement.
+
+Rig: `quiet-run7-pooled-buffer-heaps.log`, `smoke7.log`, `slow1.log`, `benchChurn.ms`,
+`runChurn.sh`, `prepareSlow.py`, `runSlow.sh`, sides `EH`, `SH`, `SR`.
+
+### 2026-11-13, Windows: the 43 to 93 ms wait at `getCurrentTexture` is the host under another session's job
+
+The wait the entry above left open is not a blocked `Present` and not the frame design. It appears
+only while another session's job runs on d87, sokol's build stalls in the same moments, and on the
+empty host neither does.
+
+Read first, for where a project waits for its present: Dawn `da6952f30` and sokol at the pin call
+`Present` on the calling thread with two flip-discard buffers (`native/d3d/SwapChainD3D.cpp`
+`PresentModeToBufferCount`, `sokol_app.h` `_sapp_d3d11_present`); O3DE `f3a23b1` presents on its queue
+thread and waits for it at the end of the frame (`CommandQueueContext::End`); bgfx `0d1856c` is the
+one that uses the latency waitable, waiting on it right after `Present` (`renderer_d3d12.cpp`). In
+all four a slow present or a late thread lengthens the frame outside what `present.ms` times; in Void
+the next frame's `getCurrentTexture` waits for the submit thread, inside it.
+
+Probe (rig `prepareStall.py`, sides `SA` = sokol D3D11 `0cc6351b`, `SQ` = void `3075c9c0`, whose
+`d3d12.c` and `bridgeWin.c` equal `fc3f60ec`, `SQP` = `SQ` with the submit thread at
+`THREAD_PRIORITY_ABOVE_NORMAL`; msc `1b493b622aca`): the bench prints every gap of 30 ms or more
+between two frame callbacks, on both builds; the D3D12 build also keeps its last 128 events (wait on
+the latency waitable, frame callback, `dx12SubmitDrain`, `dx12FenceWait`, `ExecuteCommandLists`,
+`Present`, and for the last two the time from the call that queued the item to its start) and prints
+them around any event of 25 ms or more. Editor and Scroll, d87, 2026-11-12T16:15Z to 17:07Z. Runs
+with a gap of 40 ms or more after the third frame, over runs:
+
+| what ran beside the bench | sokol | D3D12, submit thread | D3D12, inline | D3D12, thread above normal |
+|---|---|---|---|---|
+| nothing (27 rounds of a quiet window) | 0 / 54 | 0 / 54 | | |
+| 12 spinning processes, load 100% | 0 / 24 | 0 / 24 | 0 / 24 | |
+| the rig's own build in a loop (side EH, three scenes; 8 rounds) | 0 / 16 | 0 / 16 | 0 / 16 | 0 / 16 |
+| another session's 8-core job on d87 (the ledger rows below) | 5 / 38 | 5 / 38 | 1 / 20 | 0 / 16 |
+
+- The last row is the rounds that overlap another session's 8-core job in
+  `~/metascript/.gate-host/ledger.tsv`: both smoke rounds (compiler-worker-B, from 16:13:41), the
+  first nine rounds of the quiet window (compiler-worker-B, 16:21:59 to 16:27:12; the window opened
+  at 16:25:14 beside it) and rounds 9 to 16 beside the looping build (managed-toolchain, from
+  17:02:36). Every stalled run is in those rounds and most of those rounds do not stall: beside the
+  last job the stalls came in its final minute only. Which part of such a job does it (the tree
+  copied over scp, a toolchain install, a test phase) was not traced, and the rig's own looping
+  build did not reproduce it.
+- sokol's largest gaps there are 4.4 and 9.5 s, D3D12's 0.9 and 1.9 s. The counts do not separate the
+  two builds, so nothing here says the submit thread makes Void stall more.
+- `Present` itself took 4.7 ms at most in a stalled run (0.1 ms otherwise). The time is in the
+  submit thread starting its item 10 to 66 ms after it was queued, in the wait on the latency waitable
+  (up to 340 ms) and in whole frames that do not run. The probe reads `GetFrameStatistics` after each
+  `Present` before the thread goes idle, so part of a long drain may be that call.
+- The two windows where the stall was first seen had the same cause: pixel-art-over-2's 8-core D3D12
+  gate ran on d87 from 08:18:44Z to 09:06:31Z, across the 08:29Z quiet window of the entry above and
+  the 08:43Z probe. The firstPaint and frame rows of that entry were taken beside it.
+- A stalled run reads differently on the two builds: sokol's `present.ms` stays at its usual value
+  (0.05 to 0.13) because its present is outside the timer, D3D12's rises (0.44 to 50). A `present.ms`
+  outlier on D3D12 is therefore checked against the frame gaps before it is read as a cost.
+- Above-normal priority for the submit thread (Flutter `b98afb5`,
+  `shell/platform/windows/flutter_windows_engine.h` `WindowsPlatformThreadPrioritySetter`, for its
+  raster thread) had no stalled run in 16, against 5 in 38 without it; the stalls cluster in time,
+  so that does not show an effect. Not adopted.
+
+Nothing in Void changed. Rig: `prepareStall.py`, `runStall.sh`, `stall2.sh`, `stall4.sh`,
+`tabStall.py`, `stall-smoke1.log`, `stall-quiet1.log`, `stall-load1.log`, `stall-build1.log`. The quiet
+window that opened beside a running job is reported in
+`~/metascript/.inbox/landing/2026-11-13-quiet-window-on-d87-opens-beside-a-running-job.md`.
+
+### 2026-11-13, Windows: Ui's firstPaint gap to sokol is in `Scene2D.paint`, above every backend
+
+The Ui scene's firstPaint is 5 to 8 ms behind sokol's build on both D3D11 and D3D12 (the 2026-11-12
+firstPaint entry). Where it sits, d87, msc `1b493b622aca`, ten runs a side interleaved with the order
+rotating, medians, not a quiet window (another session's jobs ran there; the two sides share it):
+
+- Same work on both sides: 40 glyph rasterizations, 48,890 UI instances, 20,000 nodes. Upload bytes
+  differ, 5,280,120 against 6,062,360, by exactly 16 bytes an instance: the clip-rect lane of
+  `3a3794ae` (`UI_STRIDE` 108 to 124, `instanceLayout.ms`; VOID2D.md records it).
+- That lane is not the gap. `3a3794ae^` against `3a3794ae`, both built here, ten runs: firstPaint
+  50.2 against 50.9 ms, ranges 43.1 to 54.0 and 43.8 to 77.9.
+- Timers inside `Scene2D.presentAt` (rig `preparePhases.py`, sides `TA` = sokol `0cc6351b`, `TH` =
+  `fc3f60ec`; the first call only): `prepare` 34.2 against 40.9 ms, and the screen pass begin, draw,
+  end and commit together under 0.3 ms on both. The backend's part of firstPaint is not the gap.
+- Inside `prepare`: `paint` 29.3 against 36.9 ms (+7.6), `context.prepare` 5.1 against 3.8 (-1.4),
+  scopes, clear and retry 0.
+- A bisect of the 1,603 commits between `0cc6351b` and `3a3794ae^` was not possible: seven evenly
+  spaced points do not build with the current msc (type errors the compiler now reports: a nullable
+  `hit`, `cstring` to `string`, a struct field holding a `Readonly<Span>`), and an older compiler
+  would put its own change in the comparison.
+
+Cut further, same sides and recipe, ten runs each, medians (2026-11-14; timers add about 2 ms on
+both sides):
+
+| inside `paint`, first frame | sokol `0cc6351b` | `fc3f60ec` |
+|---|---|---|
+| `syncOrder` | 14.3 | 20.1 |
+| of it: `shapeIfChanged`, 10,000 labels | 14.3 | 20.7 |
+| of it: world matrices, mesh bounds | 0.8 | 0.8 |
+| `drawOrder` | 15.7 | 18.1 |
+| `openBracket`, `refreshOrder`, `finishRecording` | 0.3 | 0.3 |
+| inside `shapeLabel`, 10,000 calls: the shaping call | 9.9 (`shapeText`) | 13.6 (`shapeLines`) |
+| the wrap call | 2.4 (`wrapOnGrid`) | 5.9 (`wrapLines`) |
+| `runDecorations` | 0.2 | 0.2 |
+
+- The labels are the numbers 0 to 9999, one line of 1 to 4 characters each, so the gap is a fixed
+  cost a label pays, about 0.7 us more: `shapeLines` and `wrapLines` (the per-hard-line shape,
+  wrap and kept lines of the keystroke work) against the whole-text `shapeText` and `wrapOnGrid`.
+  Read, not measured: `shapeLines` makes a `Map` (`byText`) and several `Vec`s on every call, also
+  for a one-line label that never uses them (`textLayout.ms` `shapeLines`).
+- `drawOrder`'s 2.4 ms was not cut.
+
+Not done: which allocations or steps inside `shapeLines` and `wrapLines` hold the 7 ms, and the
+fix. `paint` and `syncOrder` are the same code in both trees; `shapeIfChanged` differs only in how it
+takes the ink box (per glyph against per wrapped row), and that rest of it (ink box, selection) is
+3.3 ms against 2.0, faster here (`ui-phases5.log`: `shapeIfChanged` less the three calls above).
+
+Rig: `uiRows.sh`, `uiBisect.sh`, `preparePhases.py`, `prepareShape.py`, `tabPhases.py`,
+`ui-rows1.log`, `ui-bisect1.log`, `ui-bisect2.log`, `ui-phases1.log` to `ui-phases5.log`, sides
+`EA`, `EH`, `Ec`, `Ed`, `TA`, `TH`.
+
+### 2026-11-14, any platform: a label's first shape and wrap allocate less
+
+The 7 ms of the entry above is the fixed cost per label of `shapeLines` and `wrapLines` against the
+older `shapeText` and `wrapOnGrid`, and most of it is allocation. A CPU bench of 10,000 one-line
+labels `0` to `9999` through both paths (rig `~/metascript/.scratch/gpu-ms-shape`, `shapeMicro.ms`),
+same binary, the old path as its control:
+
+- The gap reproduces off Windows: rtx, shape 5.4 against 6.7 ms, wrap 2.4 against 4.9; on d87 the
+  same bench gives +2.3 and +3.4, larger where an allocation costs more.
+- DRC counters (`-DMS_DRC_STAT`, exact): 2 objects a label on the old path, 9 on the new (the
+  bench's own empty layout per label included). They do
+  not count Vec buffers: a Vec's first `push` allocates room for 1 and grows to 2 and 4
+  (`msArrayPrepareAdd`, `msArrayResizeCap`, as Nim's seq), so a label's `ink` row (4 floats) took
+  3 allocations and its copy into the flat layout another 3 to 4. Reference counting adds 13
+  operations a label and no cycle collection.
+- Not the cause, measured: `perf` is closed on rtx (`perf_event_paranoid` 4) and valgrind is not
+  installed; cuts were placed by `performance.now()` timers and then confirmed by A/B.
+
+Changed in `textLayout.ms`, each without a change in result: `shapeLines` builds its by-text `Map`
+and slices the line's text for it only when the cache holds lines; a one-line text keeps the
+caller's string; `wrapLine` fills the line's own `LineWrap` instead of replacing it; `rowInk` sizes
+`ink` once; `wrapLines` overwrites the flat glyphs and rows in place, grows them only when short and
+truncates at the end. The last is the second try: sizing the flat arrays with `length =` after
+clearing them zero-filled every glyph on each keystroke, and EditorTyping's `frameWork` rose 1.97 to
+2.07 ms.
+
+| d87, msc `1b493b622aca`, ten runs a side interleaved, medians | sokol `0cc6351b` | `5410e3af` | this change |
+|---|---|---|---|
+| `ui.firstPaint.ms` | 35.4 | 42.3 | 40.4 |
+| `editorTyping.frameWork.ms` | | 1.75 | 1.76 |
+| `editor.firstPaint.ms`, `scroll.firstPaint.ms` | | 11.3, 11.3 | 10.9, 11.1 |
+| `ui.frameWork.ms` | | 0.45 | 0.44 |
+
+Checks on rtx, `-d:voidDummy`: the text index (lineShapes, textLayout, labelText, bidi layout, caret
+and selection, node, metrics, nerd font) 763/763, and with `-d:voidShaper -d:voidTextOutline`
+(shapedLayout, textCache, bidiShaped, labelOutline) 597/597.
+
+Left of the Ui gap, 5 ms, located but not cut (2026-11-14, same rig):
+
+- Allocation calls a label, counted with the runtime heap routed to malloc (`-DMS_HEAP_USE_MALLOC=1`,
+  an LD_PRELOAD counter, rtx; `allocCount.c`, `allocRun.sh`): shape 11 against 17, wrap 5 against 9,
+  26 against 16 in all; 8 of the old path's 16 are `realloc` from Vec growth, in code both trees
+  share.
+- Rejected, measured: one Vec of per-line starts in place of `runMapStarts`, `glyphStarts` and
+  `rowStarts` took two of those calls off a label and moved nothing: Ui firstPaint 40.36 against
+  40.32 ms, EditorTyping `frameWork` 1.71 against 1.75, a d87 quiet window, ten runs a side
+  (`quiet-rows4.log`). A small allocation from the runtime heap is cheap; what the cut above
+  recovered came with the growth chains, zero fills and the `Map`, so a count of calls does not
+  predict time and a public Vec `reserve` is not argued by it.
+- `drawOrder`, timers on both trees (rig `prepareDraw.py`, `prepareLabel.py`, sides `DA` = sokol,
+  `DF` = this change; `draw-phases1.log`, `draw-phases2.log`): `drawOwn` 16.3 against 18.5 ms, of it
+  `emitLabel` 11.6 against 13.4 and `emitBox` 2.5 against 2.7. Inside `emitLabel`, `placeLabel` 3.7
+  against 4.8 (its per-line `placedLines` and the kept-line check), the glyph emits 6.5 against 5.9,
+  and the line-emit keys of the keystroke work 0.3 plus 0.2, timer cost included.
+- Not traced further: no sampling profiler on the hosts (rtx `perf_event_paranoid` 4, no valgrind;
+  d87 none installed), and the timers' own cost is near the per-label differences left.
+
+Rig: `shapeMicro.ms`, `instrument.py`, `ab.sh`, `shapeMicroAb.sh`, `shapeMicroStat.sh`, `tab.py`,
+`timers1.log`, `ab1.log`, `ab-d87-1.log`, `ab-d87-2.log`, `stat1.log`; whole-frame rig
+`sceneRows.sh`, `tabRows.py`, `shape-rows1.log`, `shape-rows2.log`, sides `UH`, `UF`.
+
+### 2026-11-15, any platform: a sampling profile of label shaping, and glyph indices cached per face
+
+A sampler of our own (rig `~/metascript/.scratch/gpu-ms-shape`, `sampler.c`, an LD_PRELOAD
+CLOCK_MONOTONIC timer at 20 kHz walking frame pointers, `symbolize.py`; `perf` stays closed on rtx)
+over the 10,000-label bench, 17,000 to 21,000 samples a path:
+
+- `findGlyphIndex`, stb_truetype's cmap search (`trueType.ms`), held 18.5% of the old path and 15.6%
+  of the new, all of it called from `shapeText`: about two searches a codepoint (`coversGrapheme`
+  choosing the cluster's face, then the glyph), with no cache. Both trees pay it.
+- Vec growth (`msArrayPrepareAdd`) 12 to 13%, most of it inside `shapeText`; `ensureDefaultFont`
+  4.3% inclusive, of which a `FontEntry` destroy on its early return: compiler inbox
+  `2026-11-15-early-return-destroys-an-unbuilt-call-temp`.
+
+Changed: `findGlyph` (`glyph/faces.ms`) keeps each face's codepoint to glyph answers in
+`GlyphFace.glyphIndices`, as the face already keeps `kernUnits`; the colour and browser paths are
+not cached. A face's bytes and layout are set before it enters `state.faces` (`copyFace` builds a
+new face), so an answer cannot outlive its table. Prior art for caching per-codepoint answers,
+misses included: Ghostty `src/font/SharedGrid.zig:139-180` (765ee6842), which void already follows
+for the face (`faceSlotFor`'s `resolved`).
+
+| d87 quiet window, msc `1b493b622aca`, ten runs a side, medians | sokol `0cc6351b` | `4680151b` | this change |
+|---|---|---|---|
+| `ui.firstPaint.ms` | 35.0 | 40.1 | 37.1 |
+| `editor.firstPaint.ms` | | 10.95 | 9.95 |
+| `editorTyping.firstPaint.ms` | | 11.05 | 10.20 |
+| `editorTyping.frameWork.ms` | | 1.65 | 1.64 |
+| `ui.frameWork.ms` | | 0.41 | 0.42 |
+
+On rtx the bench's shape step fell 4.85 to 3.30 ms (old path) and 6.08 to 4.34 (new). Checks on
+rtx: the text index 764/764, with `-d:voidShaper -d:voidTextOutline` 598/598.
+
+A first quiet window was discarded: another session's 2-core job ran on d87 through it (ledger
+20:22:23 to 20:32:03Z against the window 20:24:34 to 20:31:37Z; `.inbox/landing/2026-11-13-quiet-window-on-d87-opens-beside-a-running-job.md`).
+
+Left of the Ui gap, 2.1 ms. Next in the profile: `void2dGlyphAdvance` 4.9% and
+`void2dGlyphFaceMetrics` 2.9% (each call rebuilds a `FontInfo` through `fontOver` and reads `hmtx`,
+`hhea` and `head` again), and the `ensureDefaultFont` destroy above.
+
+Rig: `sampler.c`, `symbolize.py`, `profRun.sh`, `abFiles.sh`, `prof1.log`, `prof1-callers.log`,
+`glyphcache1.log`; whole-frame rig `quiet-rows5.log` (discarded), `quiet-rows6.log`, side `UC`.
+
+### 2026-11-15, any platform: a face's scale, advances and vertical metrics read once
+
+The profile after the glyph cache put `void2dGlyphAdvance` at 4.9% and `void2dGlyphFaceMetrics` at
+2.9% of the bench, and `fontOver` at 2.8%: `void2dGlyphScale` rebuilt a whole `FontInfo` on every
+call to read `unitsPerEm` from `head`, and advances and `hhea` were read again per glyph and per
+wrap. `GlyphFace` now keeps `unitsPerEm`, the advance per glyph (`advanceUnits`, as `kernUnits`) and
+the vertical metrics after their first read; the scale stays `sizePx / unitsPerEm`, so every result
+is the same float. Afterwards `fontOver` and `void2dGlyphAdvance` leave the profile's top entries.
+
+| d87 quiet window, msc `1b493b622aca`, ten runs a side, medians | sokol `0cc6351b` | `13f7b394` | this change |
+|---|---|---|---|
+| `ui.firstPaint.ms` | 38.0 | 40.6 | 39.6 |
+| `editorTyping.firstPaint.ms` | | 11.1 | 10.1 |
+| `editor.firstPaint.ms` | | 10.4 | 10.2 |
+| `editorTyping.frameWork.ms` | | 2.06 | 2.07 |
+
+The whole host ran slower in this window than in the one before (sokol 38.0 against 35.0, no other
+job in the ledger), so compare the columns of one table only. Checks on rtx: the text index
+764/764, with `-d:voidShaper -d:voidTextOutline` 598/598. Rig: `metrics1.log`, `quiet-rows7.log`,
+side `UM`.
+
+### 2026-11-17, Windows: textures that are not render targets in shared heaps; Vulkan zeroes every new resource
+
+A single-sampled color texture of 4 MB or less that is neither a render target nor a depth target is
+now placed in a 4 MB heap that such textures share (`ALLOW_ONLY_NON_RT_DS_TEXTURES`, Dawn
+`da6952f30` `Default_OnlyNonRenderableOrDepthTextures`), instead of one committed resource each. A
+texture placed on a range an earlier one used is written with zeros in every mip, layer and slice
+from one zeroed upload of its largest mip, as Dawn's `ClearTexture` copies (design and what stays
+committed: GPU.md, "Where it differs from Heaps"). Render targets, depth and multisampled textures
+stay committed: a placed render target must be cleared before its first use, and the canvas depth
+of a window above about 1365 x 768 does not fit a 4 MB heap anyway.
+
+d87 (AMD Vega), msc `2e3db04cfb2` on both sides, quiet windows 2026-11-16T19:02Z (six rounds),
+19:16Z (six) and 19:19Z (ten), sides interleaved with the order rotating, no other d87 job in the
+ledger inside any window. `UM` is main `42f804a7`, `TH` this change; `EUM` and `ETH` the same with
+the launch epoch printed. Medians [lowest to highest]:
+
+| | `UM` / `EUM` | `TH` / `ETH` |
+|---|---|---|
+| `createTexture` 64 KB while running (`benchChurnTex.ms`: 64 a round, destroyed, six frames), rounds 2 to 11, us | 290 to 310 | 13.7 to 16.3 |
+| the same, round 0 (first heap) and round 1 (first reused ranges, an upload page for the zeros), us | 312, 312 | 27.0, 40.8 |
+| `text.firstPaint.ms`, 19:19Z | 3.35 [3.10-3.48] | 2.71 [2.57-2.78] |
+| `editor.firstPaint.ms`, 19:19Z | 9.47 [9.20-9.59] | 8.59 [8.42-8.97] |
+| `ui.firstPaint.ms`, 19:19Z | 35.9 [35.0-37.8] | 33.9 [33.2-36.4] |
+| `sprites.firstPaint.ms`, 19:19Z | 2.68 [2.60-3.32] | 2.77 [2.67-3.15] |
+
+- Text and Editor drop 0.6 to 0.9 ms with disjoint ranges, Ui 2.0 ms with overlapping ones; the 19:02Z
+  window agrees (Text 3.54 to 2.82, Editor 9.76 to 9.26, Ui 37.4 to 35.9). Sprites is 0.08 to 0.16 ms
+  slower in all three windows, inside the ranges: its one texture now pays for the texture heap.
+- Launch to first frame does not move: over 16 rounds the medians differ by -11.5 to +9.5 ms with
+  the signs mixed across scenes, inside the 135 to 456 ms ranges. The frame rows (`frameThreadCpu`,
+  `frameWork`, `present`) are equal within 0.006 ms.
+
+Vulkan: every new image went from `LAYOUT_UNDEFINED` straight to its resting layout and no new
+buffer was filled, and Vulkan promises no zeroed memory from `vkAllocateMemory`, so a new resource
+could show any bytes, not only a destroyed one's (the finding of the 2026-11-12 entry, wider than
+read then). Now, as Dawn does at first use (`ClearTexture` in `TextureVk.cpp`, `InitializeToZero`
+in `BufferVk.cpp`), every image is created with `TRANSFER_DST` and cleared to zero
+(`vkCmdClearColorImage`, `vkCmdClearDepthStencilImage`) before it reaches its resting layout, every
+device-local buffer is filled with `vkCmdFillBuffer` (its size rounded up to 4) and a mappable one is
+zeroed through its mapping. Not measured: what the clear costs per creation.
+
+Checked on d87: `webgpuD3d12Check` 604/604 on WARP with the debug layer, with the submit thread and
+inline; two new tests (textures share one heap while a render target and a 16 MB texture are
+committed; a texture placed where 64 destroyed ones lived reads zero in every mip, layer and slice
+of a 2D array and a 3D texture) and the second goes red with the zero fill turned off.
+`webgpuVulkanCheck` (`-d:voidVulkan`, AMD) 19 tests in the file, 512 with its imports, pass; its new
+test (buffers and textures made where destroyed ones lived read zero) goes red with both fills
+turned off. rtx cannot build the Vulkan check (no `X11/Xlib.h`). `scripts/golden.sh` 123/123 on D3D12.
+
+Not done: render targets and depth in heaps (each needs a clear at creation); a heap larger than
+4 MB for larger resources (the size is the person's call); textures for Metal and GL are untouched.
+
+Rig: `quiet-run8-texture-heaps.log`, `quiet-run9-texture-heaps-launch.log`,
+`quiet-run10-texture-heaps-launch.log`, `benchChurnTex.ms`, `runChurn.sh` (`BENCH=ChurnTex`), sides
+`UM`, `TH`, `EUM`, `ETH`.
+
+### 2026-11-19, Windows: render target and depth views made once
+
+A texture with one subresource and `RENDER_ATTACHMENT` (a 2D render target, each swapchain back
+buffer, the canvas depth and MSAA textures) gets its RTV or DSV when it is made, as O3DE makes them
+in `ImageView::InitInternal` (`RHI/DX12/Code/Source/RHI/ImageView.cpp` at `f3a23b1`), in a CPU heap
+with a free list (`makeAttachment` in `src/webgpu/d3d12/descriptor.ms`). A pass no longer writes
+them, which on the floor took 11 us to 2 (the 2026-11-11 entry). A texture with mips, layers or depth
+slices keeps the per-pass views; Dawn writes every view per pass (`CommandBufferD3D12.cpp`
+`AllocateTransientCPUDescriptors`), and its views reach every subresource.
+
+Quiet d87 (`desk.sh run --quiet 15`, 2026-11-19T09:27Z), six rounds with the side order rotating,
+msc `eb182f146fe` on both sides, medians and ranges, us a frame. TH is main 0fd37459's D3D12 code,
+TV the same with this change (void tree `788c6566627d`):
+
+| scene | `frameThreadCpu` TH / TV | `frameProcessCpu` TH / TV | `frameWork` TH / TV | firstPaint ms TH / TV |
+|---|---|---|---|---|
+| Ui | 483 [470-530] / 481 [460-500] | 599 / 599 | 476 / 475 | 34.9 [34.0-41.2] / 35.6 [35.2-41.3] |
+| Text | 162 [160-160] / 154 [150-160] | 282 / 273 | 154 / 147 | 2.78 / 2.77 |
+| Editor | 161 [160-160] / 158 [150-160] | 282 / 280 | 153 / 149 | 8.74 / 8.87 |
+| Sprites | 177 [160-190] / 171 [170-170] | 296 / 288 | 170 / 165 | 2.93 / 2.79 |
+
+The calling thread spends 3 to 8 us less a frame in the three small scenes, short of the floor's 9;
+Ui does not move beyond its range. firstPaint stays inside each side's range. No dropped frame.
+
+The allocator and list `Reset` stay on the calling thread, before recording: every project read
+resets where the list is recorded (O3DE `ObjectPool::Allocate` through `CommandAllocatorFactory::ResetObject`,
+Dawn `Queue::RecycleUnusedCommandLists` in `QueueD3D12.cpp`, bgfx `CommandQueueD3D12::alloc` in
+`renderer_d3d12.cpp`, The Forge, Diligent). Moving them to the submit thread took 16 us on the floor
+and is not done: no reference does it, and the shape that does take that work off the calling thread
+(bgfx's and Filament's render thread, which records too) replaces the immediate backends.
+
+Checked on d87, the final tree: `webgpuD3d12Check` 609/609 on WARP with the debug layer, with the
+submit thread and inline (a new test keeps 70 render targets alive past the heap's first 64 views
+and clears one made where a destroyed one lived); `scripts/golden.sh` 123/123.
+
+Rig: `quiet-run11-attachment-views.log`, sides `TH`, `TV`.
+
+### 2026-11-19, Mac: Metal against sokol Metal, and where the GPU time goes
+
+On CPU Void's Metal is on par with sokol or better; on the GPU a frame takes 33 to 54% longer, and
+almost all of that is void2d's shaders, not the backend. Measured on m1m (M1 Pro, 1280x720 window,
+60 Hz), msc `eb182f146fe` on every side, NOT quiet (Spotlight indexing, loadavg 15 to 27 on 8
+cores; run-remote's `nice 10` puts the bench where macOS sends low-priority threads when cores are
+busy, so a side's CPU rows moved twofold between runs while its GPU rows stayed within 5%), three
+rounds with the side order rotating, 120 frames a run, medians, us a frame. MA is sokol Metal (tree
+`361d2dc75786` with the rig's patch: font and glyph-atlas `Map.get` for this msc, and the three
+frame-cost rows of `bench2d.ms` timed at the same boundaries as main's `src/host/bridgeEmbed.m`
+`tick`); MV is main (tree `d62c9958c201`). Rig probes on both sides add the frame semaphore wait,
+the wall time of `[MTLCommandBuffer commit]`, encoder counts and `GPUEndTime - GPUStartTime` from
+the frame command buffer's completion handler.
+
+| scene | `frameThreadCpu` MA / MV | `frameProcessCpu` MA / MV | GPU MA / MV |
+|---|---|---|---|
+| Ui | 2466 / 2075 | 3614 / 2943 | 3507 / 5395 |
+| Text | 672 / 632 | 1723 / 1493 | 386 / 512 |
+| Editor | 596 / 600 | 1668 / 1456 | 831 / 1130 |
+| Sprites | 784 / 610 | 1992 / 1437 | 524 / 755 |
+| Scroll | 681 / 541 | 1765 / 1321 | 747 / 1030 |
+
+CPU columns from `mac-quiet1.log`, GPU from `mac-clip1.log`. Both sides: one command buffer and one
+render encoder a frame, 1280x720, one sample, no depth attachment, no upload command buffer, no
+staging buffer, no blit, the semaphore wait under 1 us. The wall time some runs showed above sokol
+in `present.ms` (Text +40 to +76%) was inside `commit` (Text 441 to 489 us against 118 to 133,
+with the thread's CPU lower): commit hands the queue's work thread a wake (`kevent_id` under
+`commitCommandBuffer:wake:` in a wall-clock `sample`), and it tracked load; in the least loaded run
+(`mac-math3.log`) MV's `present.ms` was below MA's in four scenes.
+
+Where the GPU time goes, by changing one thing at a time on MV (GPU us a frame, `mac-clip1.log`):
+
+| scene | MA | MV | MR: relaxed math | MC: MR without the rounded-clip coverage |
+|---|---|---|---|---|
+| Ui | 3507 | 5395 | 5436 | 5094 |
+| Text | 386 | 512 | 465 | 408 |
+| Editor | 831 | 1130 | 1034 | 896 |
+| Sprites | 524 | 755 | 765 | 546 |
+| Scroll | 747 | 1030 | 980 | 847 |
+
+- Math mode. Void compiles MSL with safe math (`metalFlags` in `src/shader/metallibCache.ms`,
+  `-fno-fast-math`, and `mtlNewLibrary` in `src/webgpu/metal/metal.m`), chosen so the IR's NaN guard
+  (`x == x` before a float-to-int conversion) holds on Metal as elsewhere. sokol loads MSL with
+  `options:nil`, fast math (`_sg_mtl_compile_library`, sokol_gfx.h 2e75443d). Dawn da6952f3
+  (`ShaderModuleMTL.mm`, the `math_mode` pragma and `fastMathEnabled = !GetStrictMath()`) defaults
+  to relaxed unless the module asks for strict math; Apple's `MTLMathModeRelaxed` "allows
+  aggressive, unsafe floating-point optimizations but preserves infs and nans". Relaxed
+  (`-fmetal-math-mode=relaxed`) and fast (`-ffast-math`) measured the same (`mac-math3.log`), 4 to
+  10% off Text, Editor and Scroll, nothing on Sprites. Not changed: it alters what a shader computes
+  on Metal and is the person's decision; the guard's GPU pin is `webgpuMetalCheck.ms` "a shader
+  compiled at load keeps the x == x guard of a NaN".
+- The rounded clip. void2d's sprite, ui and void2d fragment stages run `roundClipCoverage` (Mask
+  `setMaskRadii`, added after the sokol tree) on every fragment, with two more varyings, whether
+  or not any rounded mask is drawn. MC replaces its result with 1.0 (a measurement, never a change
+  to ship) and brings Text, Editor and Sprites within 4 to 8% of sokol and Scroll within 13%.
+- Ui keeps 45% after both; not traced. Its uber fragment stage has the same functions as sokol's
+  printed one plus the rounded clip; the vertex stage changed with the clip carried per instance
+  (`3a3794ae`).
+
+Rejected: sokol's `[cmd_buffer enqueue]` right after the command buffer is made (`_sg_mtl_begin_pass`)
+made commit slower, Text 555 us against 485 (`mac-enqueue1.log`); and it would order Void's
+separate upload command buffer behind the frame's.
+
+Not measured: a quiet window (m1m never fell below loadavg 12 in 30 minutes), iOS, another Apple
+GPU generation, firstPaint beyond its row (MV within -20 to +5% of MA in every run).
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`macBuild.sh`, `macRun.sh`, `macMathSides.sh`,
+`macClipSide.sh`, `tabMac.py`; sides `MA`, `MV`; `MR`, `MF`, `MC` are made on the Mac by the scripts).
+
+### 2026-11-20, web: WebGPU and WebGL2 against sokol's web builds
+
+On the web Void draws a steady frame at sokol's cost or close to it, but shows its first frame 6 to
+43 ms later on every scene and both backends, and that gap is web-only: on the Mac the same
+`firstPaint` row is on par (Sprites 2.21 / 2.33 ms, Text 2.45 / 2.29, `mac-quiet1.log`). Measured on
+m1m (M1 Pro), headless Chrome 149 on the GPU with vsync and the frame limit off, as `bench/web/run.mjs`
+runs it, msc `042e4d5e23e`, emscripten 5.0.5, `--release`, the five bench2d scenes of the Mac entry
+(`tests/bench/bench<scene>.ms`, 1280x720, one sample). WA is sokol (`git archive 0cc6351b` plus the
+font and glyph-atlas `Map.get` patch of the Mac entry's MA, nothing else); WV is main `45776cee`.
+Both pages load the same preload (`assets/test.png`, `assets/font.ttf`) and the same driver, a copy of
+`bench/web/driver.js` that wraps `requestAnimationFrame`, so no side carries a probe. NOT quiet:
+loadavg 12 to 328 (Spotlight indexing the per-run Chrome profiles until they moved under a
+`.noindex` directory); the GPU-paced rows stayed within 5 to 10% across rounds at every load.
+
+| scene | backend | CPU/frame us WA / WV | GPU-paced frame ms WA / WV | firstDraw ms WA / WV | firstPaint ms WA / WV |
+|---|---|---|---|---|---|
+| Ui | WebGPU | 85 / 110 | 2.81 / 3.10 (+11%) | 142 / 185 | 49.5 / 65.7 |
+| Ui | WebGL2 | 65 / 95 | 2.92 / 3.09 (+6%) | 160 / 183 | 46.0 / 66.0 |
+| Text | WebGPU | 35 / 40 | 0.90 / 0.88 (-3%) | 96 / 134 | 10.5 / 20.1 |
+| Text | WebGL2 | 10 / 15 | 0.83 / 0.88 (+6%) | 113 / 132 | 10.2 / 18.6 |
+| Editor | WebGPU | 30 / 35 | 1.55 / 1.60 (+4%) | 112 / 119 | 20.8 / 27.1 |
+| Editor | WebGL2 | 10 / 20 | 1.46 / 1.55 (+7%) | 124 / 141 | 20.1 / 27.9 |
+| Sprites | WebGPU | 50 / 50 | 1.00 / 1.29 (+29%) | 106 / 112 | 9.2 / 15.7 |
+| Sprites | WebGL2 | 30 / 40 | 1.18 / 1.31 (+11%) | 121 / 141 | 8.7 / 17.3 |
+| Scroll | WebGPU | 35 / 45 | 1.50 / 1.50 (0%) | 112 / 126 | 21.7 / 27.4 |
+| Scroll | WebGL2 | 15 / 20 | 1.43 / 1.51 (+6%) | 128 / 148 | 20.9 / 28.9 |
+
+Medians: CPU and GPU of five rounds with the side order rotating (`web-ab1.log`), firstDraw of three
+(`web-first2.log`), firstPaint of ten. The quantities:
+- CPU/frame: time inside the frame's animation-frame callbacks, median of bench2d's 120 measured
+  frames. Main-thread JS and wasm only.
+- GPU-paced frame: the same frames with the next frame held until the GPU finished this one (WebGPU
+  awaits `queue.onSubmittedWorkDone()` of the last queue that submitted, WebGL2 reads one pixel back;
+  Chrome's `gl.finish()` returned in 5 us and does not wait). Unpaced, headless Chrome runs frames
+  every 0.1 ms without waiting for the GPU, so the frame interval measures nothing there.
+- firstDraw: from navigation start to the end of the first frame whose callbacks drew (a WebGPU
+  `queue.submit` or a WebGL2 draw call). The first callback on WebGPU draws nothing, so "first frame"
+  alone reads 1 ms there.
+- firstPaint: bench2d's own row, the first `Scene2D.present`, timed at the same lines in both trees.
+- Pixels: each scene's last-frame screenshot is byte-identical between WA and WV on both backends.
+- Size: WV's wasm is 1.19 MB against 0.57 to 0.60 MB (Ui), the same on both backends.
+
+Where the first frame goes, from a sampling profile (`console.profile` from driver load to the end
+of the first drawn frame, `--profiling-funcs` builds, six pages a cell, `profFirstDraw.py`):
+- void2d's text path on wasm. Text and Ui spend 6 to 17 ms more in `shapeLines` (absent from the
+  sokol tree), `codepointFaceFor` (Ui 0.8 to 3.9 ms), `assignGrapheme`, `fontFace` and
+  `shapeIfChanged`, and Void's own `rasterize` costs 15 to 16 ms of self time over the warm-up
+  sweep against stb_truetype's 10.8. Routed to void2d with the numbers.
+- Backend and door on WebGL2. Each create and copy read `glGetError` at once: fifteen synchronous
+  GPU-process round trips in the first frame, 5.3 ms of WebGL calls (`GL_CALLS=1`). sokol never
+  reads it on emscripten (`_SG_GL_CHECK_ERROR`, sokol_gfx.h 2e75443d: "a too big performance hit").
+  Now a create or copy only records its name and `submit` reads the error once
+  (`readDeferredGlError`; `mapAsync` reads at once, it returns the bytes): two reads in the first frame,
+  0.9 to 1.7 ms; firstDraw 2 to 4 ms earlier over five rounds (Ui 185.6 to 183.1, Text 136.3 to
+  132.0, Sprites 143.2 to 141.4). firstPaint did not move: the remaining read waits for the
+  GPU-process work the earlier reads waited for. A GL error still stops the program, now naming the
+  creates and copies since the last read (checked by raising INVALID_ENUM after the first
+  `bufferData` in the page: WV stopped at `createBuffer of 'makeBuffer vertex'`, the change at the
+  next submit, naming the 14 creates and copies since the last read with that create first). Screenshots byte-identical to WV's. Native GL
+  was not built; the code has no per-platform branch.
+- Also in WV's first frame on WebGL2: 12 MB of CPU shadow zeroed for the door's uniform ring
+  (`__memset` 1.8 to 3.4 ms, the open uniform-ring decision), `bufferData` 3.2 ms (Ui), and
+  `resolvePipelines` 1.2 to 1.5 ms of self time against 0.2. On WebGPU, `doorUpdateBufferRangeOf`'s
+  `writeBuffer` takes 3.1 ms of Ui's first frame. Void's PNG decoder (`parsePngFile`) adds about 2
+  ms to init where sokol's tree used stb_image. None traced further yet.
+- The link-status wait (`glGetProgramiv`) took 8 or 78 ms per page on either side at random; it is
+  the driver's link, not a side.
+
+The GPU rows against the Mac entry: Sprites keeps its gap on the web (+29% WebGPU, +11% WebGL2),
+as the rounded-clip coverage explains on Metal. Ui is +6 to +11% here against +54% on native Metal,
+on the same GPU with the same scene and void2d shader logic. Only the shader printer and its
+compile options differ: Tint prints the MSL from Void's WGSL for WebGPU, ANGLE from Void's GLSL for
+WebGL2, while native Metal runs Void's own MSL printer with safe math. Relaxed math did not move Ui
+on Metal (MR 5436 us), so Ui's residual on Metal points at Void's MSL output or the native Metal
+backend, not at void2d's shader. Not traced yet.
+
+Not measured: another browser, a discrete GPU, the `--target=js` builds, WebGPU timestamp queries
+(the paced wait includes Chrome's IPC on both sides), a quiet window.
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`webSides.sh`, `webBuild.sh`, `webDriver.js`,
+`webRun.mjs` with `PACE`, `PROF`, `GL_CALLS`, `GL_INJECT`; `tabWeb.py`, `profFirstDraw.py`;
+sides `WA`, `WV`, `WG` = WV with the deferred GL error read).
+
+### 2026-11-20, Metal, WebGL2, Vulkan: what the Ui residual is, two web first-frame costs, Vulkan's per-frame calls
+
+**Metal, Ui's +45%: Void's printed MSL, not the backend.** Measured on m1m (Apple M1 Pro, the Mac entry's
+1280x720 bench, NOT quiet, loadavg 14 to 30), the main side `MV` rebuilt with msc `042e4d5e23e`, and the ui
+program's two stages replaced at load by MSL text from a file (`RIG_MSL_FS`, `RIG_MSL_VS`, `macMslRun.sh`),
+each variant a single change, sides rotating, medians of the GPU time a frame (`GPUEndTime - GPUStartTime`),
+us. `nil` is sokol's `newLibraryWithSource` with `options:nil` (fast math), `safe` is main's options.
+
+| variant | run 1 (`mac-msl2.log`, 3 rounds) | run 2 (`mac-msl3.log`, 5 rounds) |
+|---|---|---|
+| MA, sokol Metal | 4174 | 3527 |
+| MV, main as built | 5448 | 5260 |
+| Void's MSL at load, safe | 5431 | 5273 |
+| Void's MSL, `nil` | 4943 | |
+| sokol-shdc's MSL for both stages under Void's layout, `nil` | 4098 | |
+| sokol-shdc's fragment, Void's vertex, `nil` | 4202 | |
+| Void's MSL with every helper `always_inline`, safe | | 4648 |
+| the same, relaxed | | 4588 |
+| the same, `nil` | 4190 | 4311 |
+| Void's MSL, `fast::` min/max/clamp only, safe | | 5280 |
+| Void's MSL without the rounded clip, `nil` | 4778 | |
+| Void's MSL without the NaN guards on float-to-int, `nil` | 4900 | |
+
+So with sokol-shdc's text the Metal backend draws Ui at sokol's cost (4098 against 4174), and the one change
+that moves Void's own text is `static inline __attribute__((always_inline))` on every helper function: 12%
+under safe math, and with fast math the whole gap (4190 against 4174). That is how SPIRV-Cross, the printer
+inside sokol-shdc, writes every MSL helper (`force_inline`, `spirv_msl.cpp:37`, bgfx's copy at `0d1856c`); Tint
+(Dawn `da6952f30`) does not, and Dawn compiles its text with relaxed math (`math_mode` pragma,
+`ShaderModuleMTL.mm`); why Ui is only 6 to 11% behind on the web with that text is not traced. Under safe math 7% of Ui stays with the math mode (4648 safe, 4311 `nil`); relaxed takes only 1%
+of it. The printer change (`FORCE_INLINE` in `src/shader/printMsl.ms`, the three MSL text pins updated, 501 tests
+pass on rtx) waits on branch `park/msl-always-inline`: msc `f4731dcbe68` segfaults on every `glslStage`
+expansion, so no module can be regenerated (`.inbox/compiler/2026-11-20-every-glslstage-macro-call-segfaults-the-checker.md`).
+Not measured: the always_inline modules as shipped (they cannot be generated yet), the other four scenes, iOS.
+
+**WebGL2, the first frame.** Two costs sokol never pays, both in the GL backend:
+- A new buffer was created with a `calloc`ed block of zeros (`oglBufferData`, added for WebGPU's zeroed new
+  buffer). WebGL already zero-fills `bufferData(target, size, usage)`, and sokol passes no data
+  (`glBufferData(gl_target, buf->cmn.size, 0, gl_usage)`, sokol_gfx.h 2e75443d:11169), so on emscripten the
+  data is now NULL. Checked in the page: 24 new buffers made by size over Ui, Text and Sprites read back all
+  zero (`GL_ZERO=1`, `getBufferSubData` right after each `bufferData`). Native GL keeps the zeros.
+- The door's 4 MB uniform ring was a 4 MB CPU shadow on GL, zeroed when made. The shadow now grows to the bytes
+  written or bound (`growUniformShadowTo`), doubling, at most the buffer's size; bytes never written read zero
+  as before.
+
+Main `WM` against `WH` (both changes), m1m, headless Chrome on the GPU, `--release`, msc `f4731dcbe68`, five
+rounds, medians, ms: first frame's callbacks 116.0 to 111.8 (Ui), 61.3 to 59.7 (Text), 67.2 to 65.8
+(Sprites); `firstPaint` 66.9 to 64.2 (Ui), Text and Sprites within 0.3. Screenshots byte-identical on the three
+scenes; `scripts/golden-web.sh` on m1m (ANGLE on Metal, run with `CHROME` set to the Mac's Chrome) gives WM and
+WH the same 17 pass, 99 pending, 7 fail of 123, with the failing scenes' captures byte-identical, so the 7 are
+ANGLE-Metal against the Windows goldens, not this change. Not run: native GL (below).
+
+**Vulkan on Windows: the frame is the driver's calls.** d87 (Radeon RX Vega), not quiet, `-d:voidVulkan`, the
+five scenes. A probe side swaps 29 entries of the device dispatch table for wrappers that time each call
+(`QueryThreadCycleTime`, `VP` in the rig). Text, per frame: `vkQueuePresentKHR` about 50 us of CPU, two
+`vkQueueSubmit` about 40, `vkCmdBeginRenderPass` about 40, `vkAllocateCommandBuffers` plus
+`vkFreeCommandBuffers` plus `vkResetCommandPool` about 40, six to seven barriers 17, `vkAcquireNextImageKHR` 33
+of CPU (16 ms of wall, vsync); together about the whole 243 us the thread spends. Void's own code is the rest.
+
+- Kept: the queue-stream command buffer (uploads through `writeBuffer`) was allocated from the shared pool for
+  each frame and freed when its submit finished. Each frame slot now allocates one beside its frame commands
+  and begins it at the first upload of the frame; the slot's `vkResetCommandPool` resets it, as sokol keeps a
+  `stream_command_buffer` per frame slot (`_sg_vk_acquire_frame_command_buffers`, sokol_gfx.h 2e75443d:22026).
+  Calling-thread CPU 5 to 9% lower (13 to 31 us a frame), `present.ms` 4 to 14% lower, firstPaint unchanged
+  (`win-vt1.log`, four reps). `webgpuVulkanCheck` on d87: 41 files, 516 tests pass.
+- Rejected, no change outside the noise (`win-vfs1.log`, four reps, -5 to +7% with mixed signs): keeping
+  framebuffers by attachments instead of making one per pass (Filament's `VulkanFboCache` shape; Dawn makes one
+  per pass too), and signalling the present semaphore from the frame's submit instead of a second, empty
+  submit (sokol's shape; Dawn submits again at present, as Void does).
+- Not taken: sokol's dynamic rendering (`vkCmdBeginRendering`) needs Vulkan 1.3, and Void asks for 1.1.
+
+There is no sokol Vulkan side: the sokol tree `0cc6351b` never built `SOKOL_VULKAN` (no SPIR-V in its generated
+shaders, D3D11 and GL only in its Windows bridge), so Vulkan is compared with Void's D3D12 and sokol's D3D11 on
+the same machine: A sokol D3D11 (rig tree of `0cc6351b`), VD main D3D12, VT main Vulkan with the per-slot
+stream buffer, four reps rotating, medians (`win-final1.log`); A prints no CPU rows.
+
+| scene | calling-thread CPU us VD / VT | process CPU us VD / VT | `present.ms` us A / VD / VT | firstPaint ms A / VD / VT |
+|---|---|---|---|---|
+| Ui | 395 / 425 | 500 / 637 | 26 / 84 / 99 | 34.0 / 36.1 / 35.0 |
+| Text | 141 / 171 | 259 / 358 | 45 / 115 / 102 | 5.6 / 2.6 / 3.8 |
+| Editor | 135 / 170 | 253 / 365 | 42 / 112 / 100 | 11.5 / 8.5 / 8.6 |
+| Sprites | 151 / 180 | 261 / 370 | 37 / 103 / 97 | 4.3 / 2.8 / 4.3 |
+| Scroll | 147 / 186 | 255 / 377 | 66 / 125 / 118 | 12.0 / 8.5 / 8.6 |
+
+Vulkan spends 8 to 26% more calling-thread CPU than D3D12 (26 to 57% before the stream buffer, `win-vk1.log`) and
+27 to 48% more process CPU; its `present.ms` is D3D12's within -11 to +18%, and its firstPaint is sokol's or
+lower except Ui (+3%). Against sokol D3D11 on the calling thread this puts Vulkan at about 0.76 to 1.03 of it,
+taking D3D12's 16 to 39% below sokol from the 2026-11-12 entry: a judgment across runs, not one measurement.
+The floor bounds the remainder. `floorVk.c` (rig `floor/`, built as `floor12.c` with
+`-I deps/vulkan-headers/include -luser32`) makes Void's Vulkan calls for one pass and one instanced draw and
+nothing else: slot fence wait, `vkResetFences`, `vkResetCommandPool`, begin, acquire, barrier, a framebuffer
+and `vkCmdBeginRenderPass`, dynamic state, draw, end, barrier, submit, the empty signal submit, present, fence
+poll (FIFO, 2 images, 2 slots, colour and depth cleared). On d87 one desk job ran each floor beside its Void
+side, six reps, order rotating (`vk-matched1.log`), medians, us a frame:
+
+| | calling-thread CPU | process CPU |
+|---|---|---|
+| `floorVk` | 196 | 461 |
+| VT Text / Ui | 243 / 590 | 501 / 881 |
+| `floor12` | 263 | 263 |
+| VD Text / Ui | 175 / 618 | 322 / 774 |
+
+So on Text Void's Vulkan frame is 48 us of calling-thread CPU and 40 us of process CPU above a program that
+draws once; that is the scene's own draws and uploads, not attributed further. The process-CPU gap to D3D12 is
+the driver's: AMD's Vulkan driver spends about 265 us a frame on its own threads with one draw (461 against 196),
+where D3D12 spends none (263 against 263). `floor12` is Void's D3D12 sequence of 2026-11-11, since changed by the
+texture heaps and attachment views, which is why VD sits below it. On the floor, framebuffers kept per image,
+one submit and no depth attachment each move nothing beyond the run spread (190 to 212 us, `vk-floor1.log`),
+and `vkCmdBeginRenderPass` alone is about 43 us with or without a kept framebuffer. Not built: a sokol Vulkan
+side. It would differ from this floor only by its call shape, whose one difference that Void could take
+(dynamic rendering in place of the render pass and framebuffer) needs Vulkan 1.3; not measured on the floor.
+
+**GL native: still no verdict.** d87's AMD driver has no `WGL_ARB_create_context_robustness`, so every GL core
+program stops at context creation, and `src/test/webgpuGlCheck.ms` opens its context through `src/test/glWindow.c`,
+which is Windows only; rtx's Xvfb serves GLES3 to `-d:voidGles3` programs (EMBED.md) but not that check. The GL
+backend's code runs on WebGL2 above; the native-only path changed by nothing here but the shadow's growth.
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`macMslRun.sh` and `msl/`; `webSides.sh` sides `WM`, `WH`,
+`webRun.mjs` `GL_ZERO`; `winRows.sh`, sides `VD`, `VK`, `VG`, `VP`, `VT`, `VF`, `VS` with their `MSCFLAGS`).

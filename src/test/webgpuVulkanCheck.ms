@@ -368,6 +368,74 @@ test "a MAP_WRITE buffer filled through a mapped range copies to a MAP_READ buff
 	assert validationErrorsAfterClose(device) == 0;
 }
 
+const MARKED = 16;
+
+function marked(count: int32): Vec<uint8> {
+	let bytes: Vec<uint8> = [];
+	for (let i: int32 = 0; i < count; i++) { bytes.push(171); }
+	return bytes;
+}
+
+function copyable(device: GPUDevice): GPUTexture {
+	return device.createTexture({
+		label: "copyable",
+		size: { width: SIZE, height: SIZE, depthOrArrayLayers: 1 },
+		format: "rgba8unorm",
+		usage: (GPUTextureUsage.COPY_SRC as int32) | (GPUTextureUsage.COPY_DST as int32),
+		sampleCount: 1,
+		mipLevelCount: 1,
+	});
+}
+
+function copyableBuffer(device: GPUDevice): GPUBuffer {
+	return device.createBuffer({
+		label: "copyable",
+		size: ROW * SIZE,
+		usage: (GPUBufferUsage.COPY_SRC as int32) | (GPUBufferUsage.COPY_DST as int32),
+	});
+}
+
+function readBuffer(device: GPUDevice, buffer: GPUBuffer): Vec<uint8> {
+	const destination = readbackBuffer(device, ROW * SIZE);
+	const encoder = device.createCommandEncoder();
+	encoder.copyBufferToBuffer(buffer, 0, destination, 0, ROW * SIZE);
+	device.queue.submit(encoder.finish());
+	return readBack(destination);
+}
+
+function allZero(bytes: Vec<uint8>): boolean {
+	for (const byte of bytes) {
+		if (byte != 0) { return false; }
+	}
+	return true;
+}
+
+test "buffers and textures made where destroyed ones lived read zero" {
+	const device = openDevice();
+	const keptBuffer = copyableBuffer(device);
+	const keptTexture = copyable(device);
+	let buffers: Vec<GPUBuffer> = [];
+	let textures: Vec<GPUTexture> = [];
+	const marks = marked(ROW * SIZE);
+	for (let i: int32 = 0; i < MARKED; i++) {
+		const buffer = copyableBuffer(device);
+		device.queue.writeBuffer(buffer, 0, marks);
+		buffers.push(buffer);
+		const texture = copyable(device);
+		device.queue.writeTexture({ texture: texture }, marks, { offset: 0, bytesPerRow: ROW, rowsPerImage: SIZE }, { width: SIZE, height: SIZE, depthOrArrayLayers: 1 });
+		textures.push(texture);
+	}
+	assert !allZero(readBuffer(device, buffers[0])) && !allZero(readTexture(device, textures[0]));
+	for (const buffer of buffers) { buffer.destroy(); }
+	for (const texture of textures) { texture.destroy(); }
+	assert allZero(readBuffer(device, keptBuffer)) && allZero(readTexture(device, keptTexture));
+	for (let i: int32 = 0; i < MARKED; i++) {
+		assert allZero(readBuffer(device, copyableBuffer(device)));
+		assert allZero(readTexture(device, copyable(device)));
+	}
+	assert validationErrorsAfterClose(device) == 0;
+}
+
 test "a 1000-byte buffer and a 13x7 texture written at a 56-byte pitch round trip byte for byte" {
 	const device = openDevice();
 	let bufferBytes: Vec<uint8> = new Array(1000);

@@ -12,7 +12,7 @@ import {
 	getGlyphShape,
 	initFont,
 	i16At,
-	scaleForMappingEmToPixels,
+	unitsPerEm,
 	u16At,
 	u32At,
 } from "../trueType";
@@ -148,7 +148,13 @@ function findGlyph(face: GlyphFace, codepoint: int32): int32 {
 			return browserGlyph(platform, codepoint);
 		}
 	}
-	return findGlyphIndex(face.info, codepoint);
+	const hit = face.glyphIndices.get(codepoint);
+	if (hit !== null) {
+		return hit;
+	}
+	const glyph = findGlyphIndex(face.info, codepoint);
+	face.glyphIndices.set(codepoint, glyph);
+	return glyph;
 }
 
 struct VMetrics {
@@ -173,11 +179,17 @@ function faceVMetrics(face: GlyphFace): VMetrics {
 			};
 		}
 	}
-	const vertical = getFontVMetrics(face.info);
+	if (!face.verticalRead) {
+		const vertical = getFontVMetrics(face.info);
+		face.ascentUnits = vertical.ascent;
+		face.descentUnits = vertical.descent;
+		face.lineGapUnits = vertical.lineGap;
+		face.verticalRead = true;
+	}
 	return {
-		ascent: vertical.ascent,
-		descent: vertical.descent,
-		lineGap: vertical.lineGap,
+		ascent: face.ascentUnits,
+		descent: face.descentUnits,
+		lineGap: face.lineGapUnits,
 	};
 }
 
@@ -188,7 +200,13 @@ function advanceUnits(face: GlyphFace, glyph: int32): int32 {
 			return browserAdvance(platform, glyph);
 		}
 	}
-	return getGlyphHMetrics(face.info, glyph).advance;
+	const hit = face.advanceUnits.get(glyph);
+	if (hit !== null) {
+		return hit;
+	}
+	const advance = getGlyphHMetrics(face.info, glyph).advance;
+	face.advanceUnits.set(glyph, advance);
+	return advance;
 }
 
 export function void2dGlyphLookups(): uint32 {
@@ -355,7 +373,11 @@ export function void2dGlyphScale(face: int32, sizePx: float32): float32 {
 			return sizePx / BROWSER_UNITS_PER_EM;
 		}
 	}
-	return scaleForMappingEmToPixels(state.faces[face].info, sizePx);
+	const f = state.faces[face];
+	if (f.unitsPerEm < 0) {
+		f.unitsPerEm = unitsPerEm(f.info);
+	}
+	return sizePx / (f.unitsPerEm as float32);
 }
 
 export function void2dGlyphFaceHeights(face: int32, out: Span<float32>): void {

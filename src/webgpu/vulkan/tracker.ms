@@ -255,9 +255,10 @@ export function acquireTexture(ref t: StateTracker, id: uint64, rest: TextureRes
 	t.writtenTextures.push({ id: id, stages: rest.stages, access: 0, layout: LAYOUT_UNDEFINED, rest: rest });
 }
 
-export function initTexture(ref t: StateTracker, id: uint64, rest: TextureRest): void {
-	t.targetStages |= rest.stages;
-	addImageBarrier(t, id, rest.aspect, 0, rest.access, LAYOUT_UNDEFINED, rest.layout);
+export function initTexture(ref t: StateTracker, id: uint64, rest: TextureRest, stages: uint32, access: uint32, layout: int32): void {
+	t.targetStages |= stages;
+	addImageBarrier(t, id, rest.aspect, 0, access, LAYOUT_UNDEFINED, layout);
+	t.writtenTextures.push({ id: id, stages: stages, access: access, layout: layout, rest: rest });
 }
 
 export function pending(this t: StateTracker): boolean {

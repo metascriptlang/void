@@ -1,0 +1,1 @@
+export function currentThread(): uint64 { return 1; }

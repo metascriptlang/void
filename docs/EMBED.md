@@ -169,7 +169,10 @@ driver in `bridgeIos.m`: its one `UIView` calls `viewCreate`, `viewResize` and `
   software keyboard covers the view (0 hidden or floating), both changing with a `Resized` event.
 - A hardware key gives `KeyDown`/`KeyUp`; Backspace repeats while held. Typed text gives `Char`
   per codepoint while text input is off, and `TextInput` plus `Preedit` for marked text while
-  `setTextInput(true)`; only then does the software keyboard show.
+  `setTextInput(true)`; only then does the software keyboard show. The view stays first responder
+  for those `Char` events, so its input assistant has no button groups: with any, iPadOS draws its
+  shortcut bar across the bottom of the canvas (iOS 26.5 simulator, a `UITextView` probe with and
+  without them; inbox `void/2026-11-19-ipad-assistant-bar-over-a-canvas-with-no-text-focus`).
 - Demo: `src/examples/iosApp.ms` logs every event; a tap toggles text input.
 - `voidRunConfigured(w, h, samples, 0, …)`, highDpi 0, is the capture configuration: the
   framebuffer is `w`x`h` pixels, as a desktop window gives it, and the screen shows it scaled

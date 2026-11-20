@@ -253,8 +253,8 @@ hashlink `libs/directx/dx12.cpp` at `d7c31e6`. Dawn `native/d3d12` at `1716e88` 
 WebGPU facade asks for and Heaps' API never needed. The file split follows `vulkan/`: `frame`,
 `tracker`, `descriptor`, `resources`, `pipeline`, `pass`, `conv`, `surface` and `window` .ms
 files over a thin `d3d12.c`, where every call returns an `int32` status and native objects come
-back as `uint64` out-params. There is no `memory.ms`, because Heaps uses committed resources
-everywhere (`DX12Driver.hx:2245-2259`, `:2554`).
+back as `uint64` out-params. Heaps uses committed resources everywhere (`DX12Driver.hx:2245-2259`,
+`:2554`); `memory.ms` is the part taken from Dawn instead (below, "Buffers and textures up to 4 MB").
 
 What it takes from Heaps:
 - **Frames.** Two frames in flight, each with its own command allocator. One fence carries a
@@ -294,6 +294,30 @@ Where it differs from Heaps, and why:
   `SamplerHeapCache` (groups with the same samplers share one sampler table; here each group
   copies its own, so many groups in a frame grow the sampler heap sooner), and its residency
   manager.
+- **Buffers and textures up to 4 MB are placed in shared 4 MB heaps** (`allocateBuffer`,
+  `allocateTexture`, `releaseAfterUse`, `reclaimMemory` in `d3d12/memory.ms`), the policy of Dawn
+  `da6952f30` `ResourceAllocatorManagerD3D12.cpp` (`AllocateMemory`, `CreatePlacedResource`,
+  `DeallocateMemory`, `Tick`, `kMinHeapSize`) with `PooledResourceMemoryAllocator.cpp`: a larger
+  resource is committed, a destroyed resource's range is free once the serial of the frame that
+  could still read it completes, and an emptied heap is kept for the next resource until the device
+  closes. Buffers and textures take separate heaps, as Dawn's resource heap tier 1 kinds do
+  (`GetResourceHeapKind` in `BufferD3D12.cpp` and `TextureD3D12.cpp`). Three differences:
+  - The ranges inside a heap come from the offset allocator the Vulkan backend already has
+    (`OffsetAllocator` in `vulkan/memory.ms`), not a port of Dawn's `BuddyAllocator.cpp`, so a size
+    is rounded to D3D12's 64 KB placement alignment and not to a power of two.
+  - Dawn tracks which bytes of a resource were written and clears the rest at first use
+    (`EnsureSubresourceContentInitialized` and `ClearTexture` in `TextureD3D12.cpp`). Void has no
+    such tracking and relied on a committed resource arriving zeroed, so a resource placed on a
+    range that an earlier one used is written with zeros when it is created (`zeroBuffer`, and
+    `zeroTexture` for every mip, layer and slice from one zeroed upload of the largest mip, as
+    `ClearTexture` copies); a range never handed out is still the zeroed heap D3D12 made.
+  - Only textures that are neither render targets nor depth targets are placed, in heaps made with
+    `ALLOW_ONLY_NON_RT_DS_TEXTURES` (Dawn's `Default_OnlyNonRenderableOrDepthTextures`), and only
+    single-sampled color ones at D3D12's default 64 KB alignment; Dawn's 4 KB small-resource
+    alignment is not tried, so a small texture takes 64 KB of its heap. A placed render target must
+    be cleared, discarded or copied over before its first use, so render targets, depth textures
+    and multisampled ones stay committed, and MAP_READ and MAP_WRITE buffers too. Dawn's
+    residency manager is not ported.
 - **Group 0 is root CBVs.** Uniform blocks bind as up to 8 root constant buffer views,
   addressed by buffer address plus dynamic offset (Dawn, `PipelineLayoutD3D12.cpp:61-64`,
   `CommandBufferD3D12.cpp:631-641`). Heaps copies its uniforms into root constants on every
@@ -424,8 +448,8 @@ is empty and no item runs.
 - The list travels with its item and the next frame records into another, one list per ring slot.
   The fence wait for a slot and its allocator and list `Reset` stay on the calling thread, before
   recording (The Forge `01_Transformations.cpp` `Draw`, Diligent `CommandListManager.cpp`, O3DE
-  `ObjectPool.h`). The floor's variant reset on the submit thread; that is 16 us to measure after the
-  reference shape works, not the starting point.
+  `ObjectPool.h`). The floor's variant reset on the submit thread (16 us of the calling thread's
+  CPU); no project read does that, so the resets stay (`docs/GPU-MS.md`, 2026-11-19).
 - `GetCurrentBackBufferIndex` is read only while the submit thread is idle. No project reads it with
   a `Present` queued: The Forge and Diligent read it on the presenting thread, O3DE counts it itself.
 - `getCurrentTexture`, `fitSurface`, `closeSurface`, `mapAsync`, `idleSerial` and `destroy` drain the
@@ -452,11 +476,17 @@ native recording off the calling thread and is the only one that reaches GL, who
 one thread; it replaces the immediate backends, so it waits until a second backend shows the same
 loss.
 
+The one-thread contract is asserted as Filament asserts its single writer (`CommandStream.h`
+`allocateCommand`, `assert_invariant(isThisThread(mThreadId))`): `requestDevice` keeps its thread and
+every call in `src/webgpu/device.ms` stops, naming itself, on any other (`onDeviceThread`; pin:
+`tests/aborts/cases/webgpuDummyCases.ms` `offThread`). Filament checks in debug builds only; Void checks
+in every build, as every other refusal in `validate.ms` does.
+
 Not solid yet, found by this read: PSOs built inside the first frame that asks (the benches make
 theirs before the first present, so this is not what firstPaint measured: `docs/GPU-MS.md`, the second
-2026-11-12 entry); device removal recovered only when a submit reports it, and not for host views; the
-one-thread contract of the device is nowhere asserted (Filament asserts its single writer in
-`CommandStream.h`); every backend but D3D12 judged against sokol on `present.ms` alone.
+2026-11-12 entry); device removal recovered only when a submit reports it, and not for host views;
+every backend but D3D12 judged against sokol on `present.ms` alone (each host now prints
+`frameWork.ms`, `voidFrameWorkMs` in `src/host/bridge.h`; no A/B taken with it yet).
 
 ## Coverage against sokol's pin
 
@@ -511,6 +541,11 @@ The port leaves Mach where Mach's code is wrong, each case pinned by `vulkanReso
   its own present semaphore (Dawn `SwapChainVk.cpp:233-235`), where Mach transitions images at
   creation, before any acquire, and shares one semaphore;
 - an integer target clears with integer values, where Mach clears every format as float;
+- every new image is cleared to zero and every new buffer filled with zeros at creation, as Dawn
+  does at first use (`ClearTexture` in `TextureVk.cpp`, `InitializeToZero` in `BufferVk.cpp`), so
+  every image carries `TRANSFER_DST` and a buffer's size is rounded up to 4; Vulkan does not zero
+  what `vkAllocateMemory` returns, and an image taken from `UNDEFINED` keeps no contents (Mach's
+  code for this was not read);
 - a viewport flips to `y + height` with a negative height, as Dawn does
   (`CommandBufferVk.cpp:2066-2069`), where Mach's `setViewport` flips to `extent.height - y`
   (vulkan.zig:3459-3466), which is right only for a viewport that reaches the bottom edge;

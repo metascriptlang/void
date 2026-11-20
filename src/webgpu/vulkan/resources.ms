@@ -7,6 +7,7 @@ import {
 	vulkanBufferDestroy,
 	vulkanBufferRequirements,
 	vulkanCompletedSerial,
+	vulkanBufferZero,
 	vulkanCopyBuffer,
 	vulkanCopyBufferToImage,
 	vulkanCopyImage,
@@ -18,7 +19,9 @@ import {
 	vulkanImageDestroy,
 	vulkanImageRequirements,
 	vulkanMappedRead,
+	vulkanImageZero,
 	vulkanMappedWrite,
+	vulkanMappedZero,
 	vulkanMemoryAllocate,
 	vulkanMemoryFree,
 	vulkanMemoryHeapCount,
@@ -142,6 +145,7 @@ const LIMIT_NON_COHERENT_ATOM_SIZE: int32 = 22;
 const LIMIT_MEMORY_ALLOCATION_COUNT: int32 = 23;
 const UPLOAD_PAGE_SIZE: uint64 = 64 * 1024 * 1024;
 const UPLOAD_ALIGNMENT: uint64 = 256;
+const FILL_ALIGNMENT: uint64 = 4;
 
 export struct BufferNative {
 	native: uint64;
@@ -459,15 +463,32 @@ function queued(ref r: VulkanResources, recorded: Result<void, ResourceError>): 
 }
 
 export function createBuffer(ref r: VulkanResources, id: uint32, descriptor: GPUBufferDescriptor): Result<void, ResourceError> {
-	const size = Math.max(descriptor.size, 4 as int64);
+	const size = alignUp(Math.max(descriptor.size, 4 as int64) as uint64, FILL_ALIGNMENT);
+	const kind = bufferMemoryKind(descriptor.usage);
 	let native: uint64 = 0;
-	try checked(vulkanBufferCreate(size as uint64, bufferUsageFlags(descriptor.usage), native));
-	const placed = placeBuffer(r, native, bufferMemoryKind(descriptor.usage));
+	try checked(vulkanBufferCreate(size, bufferUsageFlags(descriptor.usage), native));
+	const placed = placeBuffer(r, native, kind);
 	if (!placed.ok) {
 		vulkanBufferDestroy(native);
 		return Result.err(placed.error);
 	}
 	put(r.buffers, id, { native: native, rest: bufferRest(descriptor.usage), memory: placed.value, lastUse: 0 });
+	return zeroBuffer(r, id, kind, size);
+}
+
+function zeroBuffer(ref r: VulkanResources, id: uint32, kind: MemoryKind, size: uint64): Result<void, ResourceError> {
+	const index = bufferRecords.slotIndex(id);
+	const memory = r.buffers[index].memory;
+	if (kind != MemoryKind.DeviceLocal) {
+		const range = r.memory.mappedRange(memory, 0, size);
+		return checked(vulkanMappedZero(memory.memory, memory.mapped, memory.offset, size, range.offset, range.size));
+	}
+	try checked(vulkanQueueStream(1));
+	writeToBuffer(r.queue, r.buffers[index].native, r.buffers[index].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
+	let zeroed = flushTracker(r.queue);
+	if (zeroed.ok) { zeroed = checked(vulkanBufferZero(r.buffers[index].native, size)); }
+	try queued(r, zeroed);
+	r.buffers[index].lastUse = vulkanRecordingSerial();
 	return Result.ok(null);
 }
 
@@ -500,8 +521,10 @@ function createImage(
 	const rest = textureRest(texture.usage, info.aspect);
 	let initialized = checked(vulkanQueueStream(1));
 	if (initialized.ok) {
-		initTexture(r.queue, native, rest);
-		initialized = queued(r, Result.ok(null));
+		initTexture(r.queue, native, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
+		let zeroed = flushTracker(r.queue);
+		if (zeroed.ok) { zeroed = checked(vulkanImageZero(native, rest.aspect)); }
+		initialized = queued(r, zeroed);
 	}
 	if (!initialized.ok) {
 		freeMemory(r, placed.value);

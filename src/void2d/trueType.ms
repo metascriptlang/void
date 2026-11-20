@@ -540,8 +540,11 @@ export function getFontVMetrics(info: FontInfo): VMetrics {
 }
 
 export function scaleForMappingEmToPixels(info: FontInfo, pixels: float32): float32 {
-	const unitsPerEm = info.data.u16At((info.head as int64) + 18);
-	return pixels / (unitsPerEm as float32);
+	return pixels / (unitsPerEm(info) as float32);
+}
+
+export function unitsPerEm(info: FontInfo): int32 {
+	return info.data.u16At((info.head as int64) + 18);
 }
 
 // stbtt__GetGlyphKernInfoAdvance: the first horizontal format-0 `kern` subtable.

@@ -29,6 +29,7 @@ import {
 import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
 import {
 	adapterDescription,
+	bufferHeapCount,
 	closeSurface,
 	descriptorStats,
 	executedAllocator,
@@ -40,6 +41,7 @@ import {
 	presentSurface,
 	retiredCount,
 	samplerDescriptor,
+	textureHeapCount,
 	viewDescriptor,
 } from "../webgpu/d3d12/backend.ms";
 import {
@@ -211,6 +213,135 @@ test "a buffer destroyed mid-frame is released only once its frame's serial comp
 	assert retiredCount() == 1;
 	submitEmpty(device);
 	assert idleSerial() == 1 && retiredCount() == 0;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+const PLACED_BYTES: int64 = 64 * 1024;
+const PLACED_PER_HEAP: int32 = 64;
+
+function fillOneHeap(device: GPUDevice): Vec<GPUBuffer> {
+	let filling: Vec<GPUBuffer> = [];
+	for (let i: int32 = 0; i < PLACED_PER_HEAP; i++) { filling.push(copyBuffer(device, PLACED_BYTES)); }
+	return filling;
+}
+
+function completeAndReclaim(device: GPUDevice): void {
+	submitEmpty(device);
+	idleSerial();
+	submitEmpty(device);
+}
+
+test "buffers up to a heap's 4 MB share one heap and a larger one gets a resource of its own" {
+	const device = openDevice();
+	assert bufferHeapCount() == 0;
+	for (let i: int32 = 0; i < 8; i++) { copyBuffer(device, PLACED_BYTES); }
+	copyBuffer(device, 2 * 1024 * 1024);
+	assert bufferHeapCount() == 1;
+	copyBuffer(device, 5 * 1024 * 1024);
+	assert bufferHeapCount() == 1;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "a destroyed buffer's range is handed out again only after its frame's serial completes, and the emptied heap is kept" {
+	const device = openDevice();
+	const filling = fillOneHeap(device);
+	assert bufferHeapCount() == 1;
+	for (const buffer of filling) { buffer.destroy(); }
+	copyBuffer(device, PLACED_BYTES);
+	assert bufferHeapCount() == 2;
+	completeAndReclaim(device);
+	for (let i: int32 = 0; i < 2 * PLACED_PER_HEAP - 1; i++) { copyBuffer(device, PLACED_BYTES); }
+	assert bufferHeapCount() == 2;
+	copyBuffer(device, PLACED_BYTES);
+	assert bufferHeapCount() == 3;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "a buffer placed where a destroyed one lived reads zero, not the destroyed one's bytes" {
+	const device = openDevice();
+	const filling = fillOneHeap(device);
+	const marks: Vec<uint8> = [171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171];
+	for (const buffer of filling) { device.queue.writeBuffer(buffer, 0, marks); }
+	for (const buffer of filling) { buffer.destroy(); }
+	completeAndReclaim(device);
+	const reused = copyBuffer(device, PLACED_BYTES);
+	assert bufferHeapCount() == 1;
+	const destination = readbackBuffer(device, 16);
+	copyAndSubmit(device, reused, 0, destination, 0, 16);
+	const read = readBack(destination);
+	for (let i = 0; i < 16; i++) { assert read[i] == 0; }
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+function marked(count: int32): Vec<uint8> {
+	let bytes: Vec<uint8> = [];
+	for (let i: int32 = 0; i < count; i++) { bytes.push(171); }
+	return bytes;
+}
+
+function zeroRows(read: Vec<uint8>, rowBytes: int32, rows: int32): boolean {
+	for (let y = 0; y < rows; y++) {
+		for (let x = 0; x < rowBytes; x++) {
+			if (read[y * 256 + x] != 0) { return false; }
+		}
+	}
+	return true;
+}
+
+test "textures that are not render targets share one 4 MB heap, and a render target and a larger texture are committed" {
+	const device = openDevice();
+	assert textureHeapCount() == 0;
+	copyTexture(device, 1, 1, 1, 1, "rgba8unorm");
+	copyTexture(device, 1024, 1024, 1, 1, "r8unorm");
+	copyTexture(device, 256, 256, 2, 9, "rgba8unorm");
+	assert textureHeapCount() == 1;
+	copyTexture(device, 2048, 2048, 1, 1, "rgba8unorm");
+	device.createTexture({
+		label: "target",
+		size: { width: 64, height: 64, depthOrArrayLayers: 1 },
+		format: "rgba8unorm",
+		usage: GPUTextureUsage.RENDER_ATTACHMENT as int32,
+		sampleCount: 1,
+		mipLevelCount: 1,
+	});
+	assert textureHeapCount() == 1;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+test "a texture placed where destroyed ones lived reads zero in every mip, layer and slice" {
+	const device = openDevice();
+	let filling: Vec<GPUTexture> = [];
+	for (let i: int32 = 0; i < PLACED_PER_HEAP; i++) {
+		const texture = copyTexture(device, 64, 64, 2, 2, "rgba8unorm");
+		device.queue.writeTexture({ texture: texture }, marked(256 * 64 * 2), { offset: 0, bytesPerRow: 256, rowsPerImage: 64 }, { width: 64, height: 64, depthOrArrayLayers: 2 });
+		device.queue.writeTexture({ texture: texture, mipLevel: 1 }, marked(128 * 32 * 2), { offset: 0, bytesPerRow: 128, rowsPerImage: 32 }, { width: 32, height: 32, depthOrArrayLayers: 2 });
+		filling.push(texture);
+	}
+	assert textureHeapCount() == 1;
+	for (const texture of filling) { texture.destroy(); }
+	completeAndReclaim(device);
+	const reused = copyTexture(device, 64, 64, 2, 2, "rgba8unorm");
+	const volume = device.createTexture({
+		label: "volume",
+		size: { width: 16, height: 16, depthOrArrayLayers: 4 },
+		format: "rgba8unorm",
+		usage: (GPUTextureUsage.COPY_SRC as int32) | (GPUTextureUsage.COPY_DST as int32),
+		sampleCount: 1,
+		dimension: "3d",
+		mipLevelCount: 2,
+	});
+	assert textureHeapCount() == 1;
+	for (let layer: int32 = 0; layer < 2; layer++) {
+		assert zeroRows(readTexture(device, reused, 0, layer, 64, 64), 256, 64);
+		assert zeroRows(readTexture(device, reused, 1, layer, 32, 32), 128, 32);
+	}
+	assert zeroRows(readTexture(device, volume, 0, 3, 16, 16), 64, 16);
+	assert zeroRows(readTexture(device, volume, 1, 1, 8, 8), 32, 8);
 	assert debugLayerMessages() == 0;
 	device.destroy();
 }
@@ -664,6 +795,35 @@ test "a pass that clears an rgba8 target reads back the clear colour" {
 	device.queue.submit(encoder.finish());
 	const read = readTarget(device, target);
 	assert texelAt(read, 256, 0, 0) == BLUE && texelAt(read, 256, 10, 10) == BLUE && texelAt(read, 256, SIZE - 1, SIZE - 1) == BLUE;
+	assert debugLayerMessages() == 0;
+	device.destroy();
+}
+
+function clearTo(device: GPUDevice, target: GPUTexture, red: int32): void {
+	let pass = clearingPass(target.createView({ label: null }), { id: 0 });
+	pass.colorAttachments[0].clearValue = { r: (red as float64) / 255.0, g: 0.0, b: 1.0, a: 1.0 };
+	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass(pass).end();
+	device.queue.submit(encoder.finish());
+}
+
+function clearedTo(device: GPUDevice, target: GPUTexture, red: int32): boolean {
+	return texelAt(readTarget(device, target), 256, SIZE - 1, SIZE - 1) == (((red as uint32) << 24) | 0x0000FFFF);
+}
+
+test "seventy render targets alive at once keep their views past the first 64, and a target made in a destroyed one's place clears its own" {
+	const device = openDevice();
+	let targets: Vec<GPUTexture> = [];
+	for (let i: int32 = 0; i < 70; i++) {
+		targets.push(colourTarget(device, 1));
+		clearTo(device, targets[i], i);
+	}
+	assert clearedTo(device, targets[0], 0) && clearedTo(device, targets[63], 63) && clearedTo(device, targets[69], 69);
+	targets[5].destroy();
+	const replaced = colourTarget(device, 1);
+	clearTo(device, replaced, 200);
+	clearTo(device, targets[6], 201);
+	assert clearedTo(device, replaced, 200) && clearedTo(device, targets[6], 201) && clearedTo(device, targets[0], 0);
 	assert debugLayerMessages() == 0;
 	device.destroy();
 }

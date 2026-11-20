@@ -97,19 +97,15 @@ test "a second write to one buffer is a write-after-write on the first" {
 	assert t.writtenBuffers.length == 1;
 }
 
-test "a new texture leaves undefined for its resting layout, then a write waits on that rest" {
+test "a new texture goes from undefined to transfer-dst for its zero fill, and a copy from it waits on that write" {
 	let t = newTracker();
 	const rest = textureRest(sampled(), ASPECT_COLOR);
-	initTexture(t, 5, rest);
+	initTexture(t, 5, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
 	assert t.images.length == 1;
-	assert t.images[0].oldLayout == LAYOUT_UNDEFINED && t.images[0].newLayout == LAYOUT_SHADER_READ_ONLY;
-	assert t.sourceStages == 0 && t.targetStages == rest.stages;
-	cleared(t);
-	writeToTexture(t, 5, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
-	assert t.sourceStages == rest.stages;
-	assert t.images.length == 1;
-	assert t.images[0].oldLayout == LAYOUT_SHADER_READ_ONLY && t.images[0].newLayout == LAYOUT_TRANSFER_DST;
+	assert t.images[0].oldLayout == LAYOUT_UNDEFINED && t.images[0].newLayout == LAYOUT_TRANSFER_DST;
 	assert t.images[0].sourceAccess == 0 && t.images[0].targetAccess == ACCESS_TRANSFER_WRITE;
+	assert t.sourceStages == 0 && t.targetStages == STAGE_TRANSFER;
+	assert t.writtenTextures.length == 1;
 	cleared(t);
 	copyFromTexture(t, 5, rest);
 	assert t.sourceStages == STAGE_TRANSFER;

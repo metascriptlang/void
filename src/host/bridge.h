@@ -88,7 +88,10 @@ void voidCancelQuit(void);
 double voidFrameDuration(void);
 // The calling thread's wall time over the last presented frame, callback start to the swapchain's present
 // returning; negative before one. D3D11 and GL drivers do a frame's work inside present, so time taken
-// before it does not compare backends (docs/GPU-MS.md 2026-11-11). Windows only (bridgeWin.c).
+// before it does not compare backends (docs/GPU-MS.md 2026-11-11). Windows, Linux and macOS time through
+// their present; the browser presents after the callback returns, so there it stops at the callback's end.
+int64_t voidFrameWorkStart(void);
+void voidFrameWorkEnd(int64_t started);
 double voidFrameWorkMs(void);
 
 // The clipboard is UTF-8 text. voidClipboard is what the last ClipboardPasted event carried in

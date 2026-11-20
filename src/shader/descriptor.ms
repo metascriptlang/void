@@ -328,9 +328,9 @@ export function wordsBase64(words: uint32[]): string {
 	return base64Of(bytes);
 }
 
-export function bytesBase64(blob: uint8[]): string {
+export function bytesBase64(blob: Readonly<Span<uint8>>): string {
 	let bytes: int32[] = [];
-	for (const b of blob) { bytes.push(b as int32); }
+	for (let i = 0; i < blob.length; i++) { bytes.push(blob[i] as int32); }
 	return base64Of(bytes);
 }
 
