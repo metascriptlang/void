@@ -2241,3 +2241,101 @@ Not measured: another browser, a discrete GPU, the `--target=js` builds, WebGPU 
 Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`webSides.sh`, `webBuild.sh`, `webDriver.js`,
 `webRun.mjs` with `PACE`, `PROF`, `GL_CALLS`, `GL_INJECT`; `tabWeb.py`, `profFirstDraw.py`;
 sides `WA`, `WV`, `WG` = WV with the deferred GL error read).
+
+### 2026-11-20, Metal, WebGL2, Vulkan: what the Ui residual is, two web first-frame costs, Vulkan's per-frame calls
+
+**Metal, Ui's +45%: Void's printed MSL, not the backend.** Measured on m1m (Apple M1 Pro, the Mac entry's
+1280x720 bench, NOT quiet, loadavg 14 to 30), the main side `MV` rebuilt with msc `042e4d5e23e`, and the ui
+program's two stages replaced at load by MSL text from a file (`RIG_MSL_FS`, `RIG_MSL_VS`, `macMslRun.sh`),
+each variant a single change, sides rotating, medians of the GPU time a frame (`GPUEndTime - GPUStartTime`),
+us. `nil` is sokol's `newLibraryWithSource` with `options:nil` (fast math), `safe` is main's options.
+
+| variant | run 1 (`mac-msl2.log`, 3 rounds) | run 2 (`mac-msl3.log`, 5 rounds) |
+|---|---|---|
+| MA, sokol Metal | 4174 | 3527 |
+| MV, main as built | 5448 | 5260 |
+| Void's MSL at load, safe | 5431 | 5273 |
+| Void's MSL, `nil` | 4943 | |
+| sokol-shdc's MSL for both stages under Void's layout, `nil` | 4098 | |
+| sokol-shdc's fragment, Void's vertex, `nil` | 4202 | |
+| Void's MSL with every helper `always_inline`, safe | | 4648 |
+| the same, relaxed | | 4588 |
+| the same, `nil` | 4190 | 4311 |
+| Void's MSL, `fast::` min/max/clamp only, safe | | 5280 |
+| Void's MSL without the rounded clip, `nil` | 4778 | |
+| Void's MSL without the NaN guards on float-to-int, `nil` | 4900 | |
+
+So with sokol-shdc's text the Metal backend draws Ui at sokol's cost (4098 against 4174), and the one change
+that moves Void's own text is `static inline __attribute__((always_inline))` on every helper function: 12%
+under safe math, and with fast math the whole gap (4190 against 4174). That is how SPIRV-Cross, the printer
+inside sokol-shdc, writes every MSL helper (`force_inline`, `spirv_msl.cpp:37`, bgfx's copy at `0d1856c`); Tint
+(Dawn `da6952f30`) does not, and Dawn compiles its text with relaxed math (`math_mode` pragma,
+`ShaderModuleMTL.mm`); why Ui is only 6 to 11% behind on the web with that text is not traced. Under safe math 7% of Ui stays with the math mode (4648 safe, 4311 `nil`); relaxed takes only 1%
+of it. The printer change (`FORCE_INLINE` in `src/shader/printMsl.ms`, the three MSL text pins updated, 501 tests
+pass on rtx) waits on branch `park/msl-always-inline`: msc `f4731dcbe68` segfaults on every `glslStage`
+expansion, so no module can be regenerated (`.inbox/compiler/2026-11-20-every-glslstage-macro-call-segfaults-the-checker.md`).
+Not measured: the always_inline modules as shipped (they cannot be generated yet), the other four scenes, iOS.
+
+**WebGL2, the first frame.** Two costs sokol never pays, both in the GL backend:
+- A new buffer was created with a `calloc`ed block of zeros (`oglBufferData`, added for WebGPU's zeroed new
+  buffer). WebGL already zero-fills `bufferData(target, size, usage)`, and sokol passes no data
+  (`glBufferData(gl_target, buf->cmn.size, 0, gl_usage)`, sokol_gfx.h 2e75443d:11169), so on emscripten the
+  data is now NULL. Checked in the page: 24 new buffers made by size over Ui, Text and Sprites read back all
+  zero (`GL_ZERO=1`, `getBufferSubData` right after each `bufferData`). Native GL keeps the zeros.
+- The door's 4 MB uniform ring was a 4 MB CPU shadow on GL, zeroed when made. The shadow now grows to the bytes
+  written or bound (`growUniformShadowTo`), doubling, at most the buffer's size; bytes never written read zero
+  as before.
+
+Main `WM` against `WH` (both changes), m1m, headless Chrome on the GPU, `--release`, msc `f4731dcbe68`, five
+rounds, medians, ms: first frame's callbacks 116.0 to 111.8 (Ui), 61.3 to 59.7 (Text), 67.2 to 65.8
+(Sprites); `firstPaint` 66.9 to 64.2 (Ui), Text and Sprites within 0.3. Screenshots byte-identical on the three
+scenes; `scripts/golden-web.sh` on m1m (ANGLE on Metal, run with `CHROME` set to the Mac's Chrome) gives WM and
+WH the same 17 pass, 99 pending, 7 fail of 123, with the failing scenes' captures byte-identical, so the 7 are
+ANGLE-Metal against the Windows goldens, not this change. Not run: native GL (below).
+
+**Vulkan on Windows: the frame is the driver's calls.** d87 (Radeon RX Vega), not quiet, `-d:voidVulkan`, the
+five scenes. A probe side swaps 29 entries of the device dispatch table for wrappers that time each call
+(`QueryThreadCycleTime`, `VP` in the rig). Text, per frame: `vkQueuePresentKHR` about 50 us of CPU, two
+`vkQueueSubmit` about 40, `vkCmdBeginRenderPass` about 40, `vkAllocateCommandBuffers` plus
+`vkFreeCommandBuffers` plus `vkResetCommandPool` about 40, six to seven barriers 17, `vkAcquireNextImageKHR` 33
+of CPU (16 ms of wall, vsync); together about the whole 243 us the thread spends. Void's own code is the rest.
+
+- Kept: the queue-stream command buffer (uploads through `writeBuffer`) was allocated from the shared pool for
+  each frame and freed when its submit finished. Each frame slot now allocates one beside its frame commands
+  and begins it at the first upload of the frame; the slot's `vkResetCommandPool` resets it, as sokol keeps a
+  `stream_command_buffer` per frame slot (`_sg_vk_acquire_frame_command_buffers`, sokol_gfx.h 2e75443d:22026).
+  Calling-thread CPU 5 to 9% lower (13 to 31 us a frame), `present.ms` 4 to 14% lower, firstPaint unchanged
+  (`win-vt1.log`, four reps). `webgpuVulkanCheck` on d87: 41 files, 516 tests pass.
+- Rejected, no change outside the noise (`win-vfs1.log`, four reps, -5 to +7% with mixed signs): keeping
+  framebuffers by attachments instead of making one per pass (Filament's `VulkanFboCache` shape; Dawn makes one
+  per pass too), and signalling the present semaphore from the frame's submit instead of a second, empty
+  submit (sokol's shape; Dawn submits again at present, as Void does).
+- Not taken: sokol's dynamic rendering (`vkCmdBeginRendering`) needs Vulkan 1.3, and Void asks for 1.1.
+
+There is no sokol Vulkan side: the sokol tree `0cc6351b` never built `SOKOL_VULKAN` (no SPIR-V in its generated
+shaders, D3D11 and GL only in its Windows bridge), so Vulkan is compared with Void's D3D12 and sokol's D3D11 on
+the same machine: A sokol D3D11 (rig tree of `0cc6351b`), VD main D3D12, VT main Vulkan with the per-slot
+stream buffer, four reps rotating, medians (`win-final1.log`); A prints no CPU rows.
+
+| scene | calling-thread CPU us VD / VT | process CPU us VD / VT | `present.ms` us A / VD / VT | firstPaint ms A / VD / VT |
+|---|---|---|---|---|
+| Ui | 395 / 425 | 500 / 637 | 26 / 84 / 99 | 34.0 / 36.1 / 35.0 |
+| Text | 141 / 171 | 259 / 358 | 45 / 115 / 102 | 5.6 / 2.6 / 3.8 |
+| Editor | 135 / 170 | 253 / 365 | 42 / 112 / 100 | 11.5 / 8.5 / 8.6 |
+| Sprites | 151 / 180 | 261 / 370 | 37 / 103 / 97 | 4.3 / 2.8 / 4.3 |
+| Scroll | 147 / 186 | 255 / 377 | 66 / 125 / 118 | 12.0 / 8.5 / 8.6 |
+
+Vulkan spends 8 to 26% more calling-thread CPU than D3D12 (26 to 57% before the stream buffer, `win-vk1.log`) and
+27 to 48% more process CPU; its `present.ms` is D3D12's within -11 to +18%, and its firstPaint is sokol's or
+lower except Ui (+3%). Against sokol D3D11 on the calling thread this puts Vulkan at about 0.76 to 1.03 of it,
+taking D3D12's 16 to 39% below sokol from the 2026-11-12 entry: a judgment across runs, not one measurement.
+The remainder is the calls in the profile above, which a C program on this driver would bound (as `floor12.c`
+does for D3D12); not written.
+
+**GL native: still no verdict.** d87's AMD driver has no `WGL_ARB_create_context_robustness`, so every GL core
+program stops at context creation, and `src/test/webgpuGlCheck.ms` opens its context through `src/test/glWindow.c`,
+which is Windows only; rtx's Xvfb serves GLES3 to `-d:voidGles3` programs (EMBED.md) but not that check. The GL
+backend's code runs on WebGL2 above; the native-only path changed by nothing here but the shadow's growth.
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`macMslRun.sh` and `msl/`; `webSides.sh` sides `WM`, `WH`,
+`webRun.mjs` `GL_ZERO`; `winRows.sh`, sides `VD`, `VK`, `VG`, `VP`, `VT`, `VF`, `VS` with their `MSCFLAGS`).
