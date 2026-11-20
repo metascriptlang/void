@@ -1,4 +1,6 @@
-import { Align, NO_GLYPH, TextRun, TextStyle, Truncate, UnderlineStyle } from "../void2d/textLayout";
+import {
+	Align, LineOptions, NO_GLYPH, PLAIN_LINES, TextRun, TextStyle, Truncate, UnderlineStyle,
+} from "../void2d/textLayout";
 import { DEFAULT_FONT, FontId, addFont, fontFace } from "../void2d/font";
 import {
 	decorationMetrics, faceMetrics, glyphAdvance, glyphIndex, glyphInkBox, glyphLookups,
@@ -610,6 +612,39 @@ test "a label's bounds hold the ink of every glyph on its aligned rows, across a
 	n.sync(identity2d(), false);
 	assert inkHeld(n);
 	n.dispose();
+}
+
+function narrowsLikeFresh(text: string, options: LineOptions): int32 {
+	const world: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
+	const index = shaped(text);
+	setLabelLines(index, options);
+	for (let w: int32 = 120; w >= 20; w--) {
+		const style: TextStyle = { ...labelTexts[index].style, maxWidth: w as float32 };
+		shapeLabel(index, text, style);
+		placeLabel(index, world, 1.0);
+		const fresh = shaped(text);
+		setLabelLines(fresh, options);
+		shapeLabel(fresh, text, style);
+		placeLabel(fresh, world, 1.0);
+		const same = samePlaced(index, fresh);
+		releaseLabelText(fresh);
+		if (!same) {
+			releaseLabelText(index);
+			return w;
+		}
+	}
+	releaseLabelText(index);
+	return 0;
+}
+
+test "a line whose break moves as its box narrows is placed again, not kept" {
+	assert narrowsLikeFresh("Claude Code", PLAIN_LINES) == 0;
+}
+
+test "a truncated line whose ellipsis moves as its box narrows is placed again, not kept" {
+	assert narrowsLikeFresh(
+		"workspace/src/app/components", { ...PLAIN_LINES, truncate: Truncate.End },
+	) == 0;
 }
 
 test "a label wraps again on a width change without looking a glyph up" {
