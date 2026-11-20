@@ -146,8 +146,9 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   stop at the first sampler: an omitted literal-union field of `GPUSamplerDescriptor` is
   `undefined` on JS (`mipmapFilter` on WebGL2, `addressModeW` on WebGPU) where C gives `""`, so
   `linearFilter` / `addressModeIndex` reach `unreachable` from `doorMakeSampler`. Compiler card
-  `.inbox/compiler/2026-11-12-js-omitted-literal-union-field-is-undefined.md`; its fix (the union's
-  first member) is on `origin/wt/compiler-batch-1028` only. The `f357` error (`reading 'length'`
+  `.inbox/compiler/2026-10-27-js-omitted-literal-union-field-is-undefined.md`, still open on
+  `26f8f1c3374` (2026-11-21); whether an omitted field takes the union's first member or is refused
+  at the literal is open there, and the second would make these Void literals name every member. The `f357` error (`reading 'length'`
   during init, unboxed `Pool.slots`) does not occur before this stop; code past the sampler is
   not yet observed. The WebGL2 frame stub (`tests/js/webgl2FrameHarness.mjs`) stops on the same
   bug at `GPUShaderBinding.sampleType`. On the same compiler the views harnesses pass (WebGL2
