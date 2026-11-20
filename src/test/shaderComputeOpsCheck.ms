@@ -270,7 +270,7 @@ test "every target declares workgroup memory, zeroed by one invocation behind a 
 	assert gl.includes("shared float tile[64];\nshared float scale;\n");
 	assert gl.includes("    if (gl_LocalInvocationIndex == 0u)\n");
 	const msl = printedFor(m, ShaderTarget.Msl, "tile");
-	assert msl.includes("static inline float mirrored(uint i, threadgroup float (&tile)[64], " +
+	assert msl.includes("static inline __attribute__((always_inline)) float mirrored(uint i, threadgroup float (&tile)[64], " +
 		"threadgroup float& scale) {\n");
 	assert msl.includes("  threadgroup float tile[64];\n  threadgroup float scale;\n" +
 		"  tileCs(id, local, image, tile, scale);\n");

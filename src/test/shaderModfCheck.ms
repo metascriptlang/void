@@ -263,14 +263,14 @@ test "HLSL writes the struct and a helper, and signs frexp's mantissa by hand" {
 test "MSL writes the struct and a static helper over metal's modf and frexp" {
 	const modf = printedFor(modfProgram(), 1, ShaderTarget.Msl, "splitModf");
 	assert modf.includes("struct ModfResultVec3f {\n  float3 fract;\n  float3 whole;\n};\n\n" +
-		"static inline ModfResultVec3f modfVec3f(float3 arg) {\n  float3 other;\n" +
+		"static inline __attribute__((always_inline)) ModfResultVec3f modfVec3f(float3 arg) {\n  float3 other;\n" +
 		"  float3 part = modf(arg, other);\n  return ModfResultVec3f{part, other};\n}\n");
 	assert modf.includes("  ModfResultF32 one = modfF32(in.amount.x);\n");
 	const frexp = printedFor(frexpProgram(), 1, ShaderTarget.Msl, "splitFrexp");
 	assert frexp.includes("struct FrexpResultVec2f {\n  float2 fract;\n  int2 exp;\n};\n\n" +
-		"static inline FrexpResultVec2f frexpVec2f(float2 arg) {\n  int2 other;\n" +
+		"static inline __attribute__((always_inline)) FrexpResultVec2f frexpVec2f(float2 arg) {\n  int2 other;\n" +
 		"  float2 part = frexp(arg, other);\n  return FrexpResultVec2f{part, other};\n}\n");
-	assert frexp.indexOf("struct FrexpResultF32") < frexp.indexOf("static inline void frexpFs");
+	assert frexp.indexOf("struct FrexpResultF32") < frexp.indexOf("static inline __attribute__((always_inline)) void frexpFs");
 }
 
 function opcodes(words: uint32[][], opcode: int32): int32 {

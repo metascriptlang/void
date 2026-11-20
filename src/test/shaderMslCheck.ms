@@ -154,7 +154,7 @@ test "blur prints the bindings, stage_in attributes and entry of the committed M
 	assert vs.includes("vertex main0_out main0(main0_in in [[stage_in]]) {\n" +
 		"  main0_out out = {};\n  blurVs(in, out);\n  return out;\n}\n");
 	assert vs.includes("  out.clip = float4(in.pos, 0.0, 1.0);\n");
-	assert fs.includes("static inline void blurFs(thread main0_in& in, thread main0_out& out, " +
+	assert fs.includes("static inline __attribute__((always_inline)) void blurFs(thread main0_in& in, thread main0_out& out, " +
 		"texture2d<float> srcTex, sampler srcSmp, constant BlurParams& blur_params) {\n" +
 		"  out.fragColor = (srcTex.sample(srcSmp, in.uv) * blur_params.dir);\n");
 	assert fs.includes("  blurFs(in, out, srcTex, srcSmp, blur_params);\n");
@@ -197,7 +197,7 @@ test "every intrinsic and statement prints" {
 	assert vs.includes("struct main0_out {\n  float4 clip [[position]];\n" +
 		"  float2 uv [[user(locn0)]];\n  float4 tint [[user(locn1)]];\n  uint id " +
 		"[[user(locn2)]];\n};\n");
-	assert vs.includes("static inline void everyVs(thread main0_in& in, thread main0_out& out, " +
+	assert vs.includes("static inline __attribute__((always_inline)) void everyVs(thread main0_in& in, thread main0_out& out, " +
 		"thread uint& vertexIndex, thread uint& instance, texture2d<float> heightMap, " +
 		"sampler heightSampler) {\n");
 	assert fs.includes("struct main0_in {\n  float2 uv [[user(locn0), sample_perspective]];\n" +
@@ -213,12 +213,12 @@ test "every intrinsic and statement prints" {
 		"struct Params {\n  float4 tint;\n  float4x4 model;\n  float4 rows[2];\n};\n",
 		"constant float SCALE = 2.0;\n",
 		"constant int loop = 3;\n",
-		"static inline float3 shade(Light light, float gain) {\n  gain *= SCALE;\n",
-		"static inline float3x3 upperLeft3x3(float4x4 m) {\n",
-		"static inline float2x2 inverse2x2(float2x2 m) {\n  float k = 1.0 / determinant(m);\n",
-		"static inline float3x3 inverse3x3(float3x3 m) {\n",
-		"static inline float4x4 inverse4x4(float4x4 m) {\n  float3 a = m[0].xyz;\n",
-		"static inline void everyFs(thread main0_in& in, thread main0_out& out, thread float4& " +
+		"static inline __attribute__((always_inline)) float3 shade(Light light, float gain) {\n  gain *= SCALE;\n",
+		"static inline __attribute__((always_inline)) float3x3 upperLeft3x3(float4x4 m) {\n",
+		"static inline __attribute__((always_inline)) float2x2 inverse2x2(float2x2 m) {\n  float k = 1.0 / determinant(m);\n",
+		"static inline __attribute__((always_inline)) float3x3 inverse3x3(float3x3 m) {\n",
+		"static inline __attribute__((always_inline)) float4x4 inverse4x4(float4x4 m) {\n  float3 a = m[0].xyz;\n",
+		"static inline __attribute__((always_inline)) void everyFs(thread main0_in& in, thread main0_out& out, thread float4& " +
 			"coord, thread bool& facing, constant Params& params, texture2d<float> albedo, " +
 			"sampler " +
 			"albedoSampler, texture2d<float> texel, texture2d_array<float> layers) {\n",
