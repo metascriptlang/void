@@ -2414,3 +2414,37 @@ is void2d's text path (`.inbox/void/2026-11-20-web-first-paint-text-path.md`).
   for checks every backend shares, kept.
 - `parsePngFile` (Sprites): 0.8 to 1.9 ms against stb_image's 0.2 to 0.3, also eager: execution of its checked
   indexing on unoptimized wasm (`.inbox/void/2026-11-21-png-decoder-first-frame-on-wasm.md`).
+
+### 2026-11-21, Windows: native GL against sokol GL
+
+Native GL is on par with sokol GL on d87 (AMD Vega) after one change: a new desktop GL buffer is zeroed by
+the GPU instead of uploaded from a calloc'd copy. Void still refuses a GL context without robust buffer
+access (Dawn `opengl/BackendGL.cpp:94`, da6952f30); d87's driver has none, so the Void sides are rig copies
+with that requirement removed for measurement only, which changes behaviour only on out-of-bounds access.
+Both sides make the same context, 4.3 core forward-compatible (sokol_app.h 2e75443d:3570, :9377-9386). AG =
+sokol tree `0cc6351b` with `-d:voidGlCore --passC=-DSOKOL_GLCORE`, VGR = main `4c9b599d`, VGRF = VGR with the
+change; msc `26f8f1c3374`; four reps rotating, not quiet; medians.
+
+| scene | firstPaint ms AG / VGR / VGRF | thread CPU us AG / VGR (`gl2-rows2.log`) | process CPU us AG / VGR |
+|---|---|---|---|
+| Ui | 31.7 / 40.1 / 32.9 | 341 / 329 | 1381 / 1333 |
+| Text | 2.81 / 3.94 / 3.12 | 96 / 103 | 1151 / 1137 |
+| Editor | 8.98 / 9.47 / 7.96 | 91 / 92 | 1140 / 1110 |
+| Sprites | 2.64 / 3.69 / 2.73 | 96 / 107 | 1097 / 1121 |
+| Scroll | 8.70 / 9.34 / 7.92 | 105 / 106 | 1103 / 1101 |
+
+firstPaint from `gl2-rows3.log`, CPU from the quieter `gl2-rows2.log` (in rows3 process CPU swung 1.1 to 2.4
+ms on every side). The calling thread is on par (0.97 to 1.11); AMD's GL driver spends about 1.1 ms a frame on
+its own threads on both sides. `present.ms` is timed at different points in the two trees and is not compared.
+
+- The firstPaint gap was buffers made inside the first frame (two a scene, 1 MB, or 8 MB for Ui): zeroing them
+  through a calloc'd upload took 0.85 ms (Text, Sprites) and 9.3 ms (Ui), the gap. Shader compile and link were
+  measured equal (four programs a side, about 77 ms each, at init). sokol passes no data
+  (`_sg_gl_create_buffer`, 2e75443d) and zeroes nothing; Dawn passes none (`opengl/BufferGL.cpp:84`) and zeroes
+  lazily at first use (`InitializeToZero` :184), skipped when the first write covers the buffer (:144). Void keeps
+  WebGPU's zeroed new buffer: `glBufferData(NULL)` then `glClearBufferData(GL_R8)` on desktop GL, which Void
+  requires at 4.3 where that call exists. GLES (Android, Linux GLES3) keeps the calloc upload; WebGL2 zeroes by
+  itself. Checked: `webgpuGlCheck` with `-d:voidGlCore` on d87 (robustness removed as above), 41 files, 529
+  tests, including a new one that a fresh 1 MiB buffer reads zero where four marked buffers lived.
+- After it, firstPaint is on par or lower except Text, 0.3 ms (11%) above, not traced. Not measured: pixels (no
+  GL capture in the rig), a quiet window, Linux desktop GL.
