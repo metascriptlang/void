@@ -213,7 +213,7 @@ test "the reflection names a depth texture and a comparison sampler" {
 	assert reflected.ok;
 	const texture = reflected.value.bindings.filter((b) => b.kind == "texture");
 	assert texture.length == 4 && texture.filter((b) => b.sampleType == "depth").length == 4;
-	assert texture.map((b) => b.viewDimension).join("|") == "|2d-array|cube|";
+	assert texture.map((b) => b.viewDimension ?? "").join("|") == "|2d-array|cube|";
 	const samplers = reflected.value.bindings.filter((b) => b.kind == "sampler");
 	assert samplers.length == 2 &&
 		samplers.filter((b) => b.samplerType == "comparison").length == 2;
