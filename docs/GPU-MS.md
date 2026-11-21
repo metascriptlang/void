@@ -2381,3 +2381,36 @@ not ahead. Both sides' Ui is about 20 ms above the non-quiet runs of 2026-11-20 
 36.1), not explained. `present.ms` stays a same-backend row: D3D11 returns from `Present` before its driver
 thread has done the work (2026-11-11 entry on `present.ms`), so A's 0.05 to 0.10 against VD's 0.17 to 0.21 says nothing about
 cost; the calling-thread CPU rows of the 2026-11-12 entry do.
+
+### 2026-11-21, web: what the backend and door add to the first frame
+
+Most of the web first-frame gap is V8 compiling wasm lazily, on each function's first call, so it scales
+with code size; the backend and door add no avoidable work. m1m, headless Chrome, msc `26f8f1c3374`, emcc
+5.0.5, `--profiling-funcs`, WA = sokol tree `0cc6351b`, WM = main `4c9b599d`, three pages a cell, not quiet
+(rig `web2/`, `web2-run2.log`, `web2-run3.log`). firstPaint gap WM - WA, medians, ms:
+
+| scene | backend | Chrome default (lazy) | `--js-flags=--no-wasm-lazy-compilation` |
+|---|---|---|---|
+| Text | WebGPU | +7.4 | +0.9 |
+| Text | WebGL2 | +9.3 | +3.1 |
+| Ui | WebGPU | +15.3 | +9.9 |
+| Ui | WebGL2 | +26.0 | +14.8 |
+
+Eager compilation is a control, not a fix: it moves the compile into instantiation and firstDraw does not
+improve consistently. With it, init is on par (WebGPU 3.05 / 3.21 ms, WebGL2 35.3 / 34.5) and Ui's remainder
+is void2d's text path (`.inbox/void/2026-11-20-web-first-paint-text-path.md`).
+
+- `resolvePipelines`: 0.96 to 1.49 ms self lazy, 0.00 to 0.25 eager (WA 0.16 to 0.42, then about 0). Binaryen
+  inlines single-caller functions, so the cache miss path (`buildPipeline`, `doorMakePipeline`, `@noinline` in
+  the C) is compiled inside it: 55.6 KB against WA's 22 KB. Compile cost, no repeated work.
+- WebGPU `writeBuffer` in Ui's first frame: 2.94 ms against 2.63, the same call as sokol's
+  (`_sg_wgpu_update_buffer` -> `_sg_wgpu_copy_buffer_data`, sokol_gfx.h 2e75443d:19929); the 12% matches the UI
+  instance stride, 124 B against 108 B (void2d's).
+- Size, Ui WebGPU: 1,233 KB against 628 KB, code section 1,010 against 462. By function name: the device and
+  door about +200 KB (door 48, device 38, types 30, validate 15, wgpu backend 13, void2d batcher 32, which was C
+  in sokol's tree, pipelines, programs and views 21) plus the inlined pipeline creation; void2d's text stack about
+  +300 KB; the web host's `translateKey` 12.6 KB (compiled only at the first key event); runtime +8 KB. The
+  shared `validate.ms` also runs over the browser's WebGPU, which validates again; it is the design's one place
+  for checks every backend shares, kept.
+- `parsePngFile` (Sprites): 0.8 to 1.9 ms against stb_image's 0.2 to 0.3, also eager: execution of its checked
+  indexing on unoptimized wasm (`.inbox/void/2026-11-21-png-decoder-first-frame-on-wasm.md`).
