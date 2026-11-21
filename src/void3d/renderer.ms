@@ -137,6 +137,8 @@ import { screenMesh, screenItem, makeScreenTriangle } from "./screenFx";
 import { Mat4 } from "../math/math3d";
 import { Frustum3D } from "./frustum";
 import { ItemCulls } from "./itemCull";
+import { ResidentRows, releaseResidentRows, uploadResidentRows } from "./residentRows";
+import { Feature, hasFeature } from "../gpu/feature";
 import {
 	STEP_CHECK_ITEMS, STEP_FRAME_BLOCKS, STEP_COLLECT, STEP_SORT_OPAQUE, STEP_SORT_OTHERS,
 	stepClock, endStep,
@@ -216,6 +218,7 @@ export interface Renderer {
 	drawn: Vec<ProgramKey>;
 	cullTrusted: Vec<boolean>;
 	frameCulls: ItemCulls | null;
+	resident: ResidentRows;
 	// The keys beginFrame's checks resolve, kept apart from `drawn` until the frame is accepted.
 	pairs: Vec<ProgramKey>;
 	shadow: DirShadowMap | null;
@@ -395,6 +398,7 @@ export function createDrawing(
 		drawn: [],
 		cullTrusted: [],
 		frameCulls: null,
+		resident: ResidentRows.empty(),
 		pairs: [],
 		shadow: null,
 		spotShadow: null,
@@ -956,6 +960,9 @@ export function beginFrame(
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
 	renderer.frameCulls = culls;
+	if (culls !== null && hasFeature(Feature.VertexStorage)) {
+		const _uploaded: int64 = uploadResidentRows(renderer.resident, culls);
+	}
 	if (culls === null) {
 		sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
 	} else {
@@ -1084,7 +1091,7 @@ export function drawPhase(
 		phase == Phase.Alpha ? renderer.alpha : renderer.additive;
 	drawPassList(
 		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items, renderer.drawn, targets, renderer.sceneGlobals,
-		sceneTextureOf(renderer), renderer.frameCulls,
+		sceneTextureOf(renderer), renderer.frameCulls, renderer.resident,
 	);
 }
 
@@ -1130,7 +1137,7 @@ export function drawDecals(
 	drawPassList(
 		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items,
 		renderer.drawn, targets,
-		renderer.sceneGlobals, scene, renderer.frameCulls,
+		renderer.sceneGlobals, scene, renderer.frameCulls, renderer.resident,
 	);
 }
 
@@ -1380,6 +1387,7 @@ export function closeRenderer(renderer: Renderer): void {
 	renderer.clearTexel = 0;
 	renderer.clearTexelView = 0;
 	closeClusterFrame(renderer.clusters);
+	releaseResidentRows(renderer.resident);
 	context.meshes[screen].vertexBuffer = 0;
 	const released: Result<int32, HandleError> = releaseMesh(context, renderer.screenMesh);
 	if (!released.ok) { stopOnLostScreenMesh(context, renderer); }

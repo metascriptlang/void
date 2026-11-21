@@ -15,15 +15,24 @@ const ROW_BYTES: int64 = (MESH_INSTANCE_STRIDE as int64) * 4;
 const MIN_ROWS: int32 = 1024;
 
 // `ranges` is scratch: a first slot and a slot count per upload.
-export struct ResidentRows {
+export interface ResidentRows {
 	buffer: uint32;
 	capacity: int32;
 	generation: int32;
 	ranges: Vec<int32>;
+	slots: Vec<uint32>;
 }
 
 export function empty(this typeof ResidentRows): ResidentRows {
-	return { buffer: 0, capacity: 0, generation: 0, ranges: [] };
+	return { buffer: 0, capacity: 0, generation: 0, ranges: [], slots: [] };
+}
+
+export function releaseResidentRows(resident: ResidentRows): void {
+	if (resident.buffer != 0 && resident.generation == contextGeneration()) {
+		destroyBuffer(resident.buffer);
+	}
+	resident.buffer = 0;
+	resident.capacity = 0;
 }
 
 // The runs of consecutive slots `culls` changed below `count`, as first and count pairs into
@@ -62,7 +71,7 @@ function writeRows(resident: ResidentRows, culls: ItemCulls, first: int32, count
 // Brings the buffer up to `culls`' rows and answers the bytes written: the changed slots' rows,
 // or every row when the buffer was made again (more rows than it holds, a lost context) or too
 // many changed.
-export function uploadResidentRows(ref resident: ResidentRows, culls: ItemCulls): int64 {
+export function uploadResidentRows(resident: ResidentRows, culls: ItemCulls): int64 {
 	const count: int32 = culls.rows.length as int32;
 	const sparse: boolean = takeRowRanges(culls, count, resident.ranges);
 	if (count == 0) { return 0; }

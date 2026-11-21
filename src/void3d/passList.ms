@@ -12,7 +12,10 @@
 import {
 	DrawContext, DrawItem, SceneTexture, programOf, receivedBy, drawBatchWith, drawItemWith,
 	stageListRows, endListRows, stageRows, appendListRows, requireNoList, MESH_INSTANCE_STRIDE,
+	appendSlots, drawKeptBatch, alone,
 } from "./draw";
+import { ResidentRows } from "./residentRows";
+import { Feature, hasFeature } from "../gpu/feature";
 import { TargetLayout } from "../gpu/target";
 import { Material, Phase, UniformBlock, ShadowCasting } from "./material";
 import { ProgramKey } from "./gpu3d";
@@ -24,7 +27,7 @@ import { Frustum3D } from "./frustum";
 import { identity } from "../math/math3d";
 import { center } from "./bounds";
 import {
-	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, stepClock, endStep,
+	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
 } from "./frameSteps";
 import { ItemCulls, trusts, sphereBehind, sameBatchBins, keptWorld, bySphere } from "./itemCull";
 import { Vec4 } from "../math/math3d";
@@ -677,7 +680,12 @@ export function drawPassList(
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
 	culls: ItemCulls | null = null,
+	resident: ResidentRows | null = null,
 ): void {
+	if (culls !== null && resident !== null && hasFeature(Feature.VertexStorage)) {
+		drawKeptList(context, order, bins, items, drawn, targets, globals, scene, culls, resident);
+		return;
+	}
 	if (culls === null) {
 		stageListRows(context, items, order);
 	} else {
@@ -700,4 +708,51 @@ export function drawPassList(
 	}
 	endListRows(context);
 	const _drawn: float64 = endStep(STEP_DRAW_LOOP, drawStart);
+}
+
+// drawPassList over the rows kept on the GPU: one slot per instance in place of its row, each
+// batch drawn by its key's LitResident program; a key with none keeps its rows.
+function drawKeptList(
+	context: DrawContext,
+	order: Readonly<Span<int32>>,
+	bins: Readonly<Span<int32>>,
+	items: Readonly<Span<DrawItem>>,
+	drawn: Readonly<Span<ProgramKey>>,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+	culls: ItemCulls,
+	resident: ResidentRows,
+): void {
+	if (resident.buffer == 0 || resident.capacity < (culls.rows.length as int32)) {
+		console.log(`void3d: ${culls.rows.length} cull rows and ${resident.capacity} kept rows; ` +
+			"prepareFrame uploads every row before the lists draw");
+		unreachable;
+	}
+	let stepStart: float64 = stepClock();
+	cutBinnedIndices(context, order, bins, culls, resident.slots);
+	stepStart = endStep(STEP_STAGE_ROWS, stepStart);
+	const count: int32 = order.length as int32;
+	const base: int32 = count == 0 ? 0 : appendSlots(context, resident.slots[0..count]);
+	stepStart = endStep(STEP_APPEND_ROWS, stepStart);
+	let i: int32 = 0;
+	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
+		const index: int32 = order[i];
+		const program: ProgramKey = items[index].programOf(drawn);
+		const material: Material = context.materials[items[index].material.index];
+		const end: int32 = i + context.listCounts[batch];
+		const kept: ProgramKey | null = alone(items[index]) ? program.residentOf() : null;
+		if (kept !== null) {
+			drawKeptBatch(context, items[index], end - i, base + i * 4, kept, material.pass,
+				targets, globals, scene, resident.buffer);
+		} else if (end - i == 1) {
+			drawItemWith(context, items[index], program, material.pass, targets, globals, scene);
+		} else {
+			drawBatchWith(context, items, order[i..end], program, material.pass,
+				targets, globals, scene, true);
+		}
+		i = end;
+	}
+	endListRows(context);
+	const _drawn: float64 = endStep(STEP_DRAW_LOOP, stepStart);
 }

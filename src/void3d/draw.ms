@@ -127,6 +127,8 @@ import {
 } from "./frameSteps";
 import { BILLBOARD_INSTANCE_STRIDE } from "./billboard";
 import { PipelineCache, IndexType, closePipelines } from "../gpu/pipeline";
+import { DoorStorageBinding, doorAppendBufferOf } from "../gpu/doorGpu.ms";
+import { applyStorageBindings } from "../gpu/draw";
 import { pipelineFor } from "./gpu3d";
 import { TargetLayout, RenderTarget } from "../gpu/target";
 import {
@@ -360,6 +362,7 @@ export interface DrawContext {
 	listCounts: Vec<int32>;
 	listNext: int32;
 	listCursor: int32;
+	storage: Vec<DoorStorageBinding>;
 	closed: boolean;
 }
 
@@ -492,8 +495,17 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		listCounts: [],
 		listNext: 0,
 		listCursor: 0,
+		storage: keptStorage(),
 		closed: false,
 	};
+}
+
+export const KEPT_ROWS_SLOT: int32 = 14;
+
+function keptStorage(): Vec<DoorStorageBinding> {
+	let storage: Vec<DoorStorageBinding> = [];
+	for (let i = 0; i <= KEPT_ROWS_SLOT; i++) { storage.push({ buffer: 0, offset: 0, size: 0 }); }
+	return storage;
 }
 
 export function issuedMesh(this context: DrawContext, id: MeshId): boolean {
@@ -1911,6 +1923,7 @@ function bindItem(
 	rowOffset: int32,
 	material: Material,
 	scene: SceneTexture,
+	kept: uint32 = 0,
 ): void {
 	context.bindings[GPU3D_BINDING_VERTEX_BUFFER] =
 		drawsQuads(mesh.layout) ? mesh.instanceBuffer : mesh.vertexBuffer;
@@ -1950,7 +1963,12 @@ function bindItem(
 	context.bindings[GPU3D_BINDING_SAMPLER + COOKIE_SAMPLER_SLOT] = scene.cookieSampler;
 	context.bindings[GPU3D_BINDING_VIEW + SCENE_DEPTH_VIEW_SLOT] = scene.depthView;
 	context.bindings[GPU3D_BINDING_SAMPLER + SCENE_DEPTH_SAMPLER_SLOT] = scene.depthSampler;
-	applyBindings(context.bindings);
+	if (kept == 0) {
+		applyBindings(context.bindings);
+		return;
+	}
+	context.storage[KEPT_ROWS_SLOT] = { buffer: kept, offset: 0, size: 0 };
+	applyStorageBindings(context.bindings, context.storage);
 }
 
 // The view and sampler a context texture binds at, for a slot past a material's (the cookie's).
@@ -2107,6 +2125,23 @@ export function drawBatchWith(
 
 const NOT_STAGED: int32 = -1;
 
+export function drawKeptBatch(
+	context: DrawContext,
+	first: Readonly<DrawItem>,
+	count: int32,
+	slotOffset: int32,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+	kept: uint32,
+): void {
+	if (context.closed) { stopOnClosedContext("drawKeptBatch"); }
+	if (count == 0) { return; }
+	drawStaged(context, first, count, slotOffset, program, state, targets, globals, scene, kept);
+}
+
 // The rows of every draw drawPassList or drawCasters will make over `order`, in one append: the
 // batches are cut as those loops cut them, and each draw takes its rows by its place in the list
 // (Bevy's one MeshUniform buffer per phase, each batch reading its range). endListRows ends it.
@@ -2240,6 +2275,34 @@ const MIN_ROW_FLOATS: int32 = 1024 * MESH_INSTANCE_STRIDE;
 // reading the old one, which goes at the next buryDoomed.
 function appendRows(context: DrawContext, count: int32): int32 {
 	const floats: int32 = count * MESH_INSTANCE_STRIDE;
+	reserveStream(context, floats);
+	const offset: int32 = appendBuffer(context.rowBuffer, context.rows[0..floats]);
+	if (offset < 0) {
+		console.log(`void3d: drawItem appended ${floats} row floats past the ` +
+			`${context.rowFloats} its buffer holds`);
+		unreachable;
+	}
+	context.rowsUsed = context.rowsUsed + floats;
+	return offset;
+}
+
+// The byte offset of `slots` in the frame's stream buffer, which the draws of the list read
+// until it ends (a later append may move the stream to a new buffer: `listBuffer` keeps this one).
+export function appendSlots(context: DrawContext, slots: Readonly<Span<uint32>>): int32 {
+	const count: int32 = slots.length as int32;
+	reserveStream(context, count);
+	const offset: int64 = doorAppendBufferOf(context.rowBuffer, slots);
+	if (offset < 0) {
+		console.log(`void3d: appendSlots appended ${count} slots past the ` +
+			`${context.rowFloats} words its buffer holds`);
+		unreachable;
+	}
+	context.rowsUsed = context.rowsUsed + count;
+	context.listBuffer = context.rowBuffer;
+	return offset as int32;
+}
+
+function reserveStream(context: DrawContext, floats: int32): void {
 	const generation: int32 = contextGeneration();
 	if (context.rowBuffer != 0 && context.rowGeneration != generation) { context.rowBuffer = 0; }
 	const frame: uint32 = frameIndex();
@@ -2260,14 +2323,6 @@ function appendRows(context: DrawContext, count: int32): int32 {
 		context.rowFloats = size;
 		context.rowsUsed = 0;
 	}
-	const offset: int32 = appendBuffer(context.rowBuffer, context.rows[0..floats]);
-	if (offset < 0) {
-		console.log(`void3d: drawItem appended ${floats} row floats past the ` +
-			`${context.rowFloats} its buffer holds`);
-		unreachable;
-	}
-	context.rowsUsed = context.rowsUsed + floats;
-	return offset;
 }
 
 // The pipeline the last draw got, and every input its key was made of, with the context and its
@@ -2303,12 +2358,13 @@ function pipelineOf(
 	program: ProgramKey,
 	doorId: int32,
 	mesh: GpuMesh,
+	layout: VertexLayout,
 	state: RenderState,
 	targets: TargetLayout,
 ): uint32 {
 	const asked: PipelineMemo = {
 		serial: context.serial, generation: contextGeneration(), program: doorId,
-		layout: mesh.layout, indexed: mesh.isIndexed(), format: mesh.indexType(), state: state,
+		layout: layout, indexed: mesh.isIndexed(), format: mesh.indexType(), state: state,
 		targets: targets.resolved(), pipeline: 0,
 	};
 	const memo = pipelineMemo;
@@ -2335,6 +2391,7 @@ function drawStaged(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
+	kept: uint32 = 0,
 ): void {
 	if (!context.hasMesh(item.mesh) || !context.hasMaterial(item.material)) { stopOnUnheldItem(); }
 	for (const block of globals) {
@@ -2376,9 +2433,13 @@ function drawStaged(
 		if (!context.textureReady(texture.index)) { return; }
 	}
 	const globalProgram: int32 = doorProgram(program);
-	const pipeline: uint32 = context.pipelineOf(program, globalProgram, mesh, state, targets);
+	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
+	const pipeline: uint32 =
+		context.pipelineOf(program, globalProgram, mesh, layout, state, targets);
 	applyPipeline(pipeline);
-	if (run !== null) {
+	if (kept != 0) {
+		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, kept);
+	} else if (run !== null) {
 		const stream: GpuMesh = context.meshes[run.stream.index];
 		bindItem(context, mesh, stream.instanceBuffer, run.first * MESH_INSTANCE_STRIDE * 4,
 			material, scene);
