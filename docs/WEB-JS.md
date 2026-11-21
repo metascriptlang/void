@@ -141,18 +141,18 @@ check parsed the host's BUILD file empty; `run-remote.sh` itself names the msc i
 (`run-remote: msc e21c6e7c3666 on rtx`), and the host's own `~/.metascript/BUILD` is a different
 build, so that check read the wrong file. The earlier measurements keep their `f357ebc1c7a` scope.
 
-- **JS initialization:** on `e21c6e7c3666` (2026-11-12) `main2dWeb` builds on both backends
-  (192 modules, ~8 s each on rtx), and in the browser (Aside, the person's Mac, unminified) both
-  stop at the first sampler: an omitted literal-union field of `GPUSamplerDescriptor` is
-  `undefined` on JS (`mipmapFilter` on WebGL2, `addressModeW` on WebGPU) where C gives `""`, so
-  `linearFilter` / `addressModeIndex` reach `unreachable` from `doorMakeSampler`. Compiler card
-  `.inbox/compiler/2026-10-27-js-omitted-literal-union-field-is-undefined.md`, still open on
-  `26f8f1c3374` (2026-11-21); whether an omitted field takes the union's first member or is refused
-  at the literal is open there, and the second would make these Void literals name every member. The `f357` error (`reading 'length'`
-  during init, unboxed `Pool.slots`) does not occur before this stop; code past the sampler is
-  not yet observed. The WebGL2 frame stub (`tests/js/webgl2FrameHarness.mjs`) stops on the same
-  bug at `GPUShaderBinding.sampleType`. On the same compiler the views harnesses pass (WebGL2
-  `ALL OK (6)`, WebGPU `ALL OK (22)`) and Campfire builds for JS WebGPU (191 modules; not run).
+- **JS initialization:** `main2dWeb` draws the whole void2d demo on both backends in pure JS
+  (2026-11-22, installed msc `ff8e3b18286`, void main `2fae25df` + this branch, unminified,
+  headless Chrome on macOS with SwiftShader WebGL2 and WebGPU): no uncaught error, and both
+  screenshots show the demo's shapes, gradients, images, text and clipping; they were not
+  compared with the wasm build. The person's own browser and GPU did not take the run:
+  Aside quit during the first attempt, with no crash dump. What stood in the way: an omitted
+  literal-union descriptor member read `undefined` on JS and `""` on C (compiler card
+  `2026-10-27-js-omitted-literal-union-field-is-undefined.md`; recompiler `c5b9d56fb79` now refuses
+  the omission, and Void declares the members WebGPU leaves optional as `T | null` since
+  `2fae25df`). The WebGL2 frame stub (`tests/js/webgl2FrameHarness.mjs`) passes: one draw over
+  244 GL calls. The views harnesses pass (WebGL2 `ALL OK (6)`, WebGPU `ALL OK (22)` on
+  `e21c6e7c3666`), and Campfire builds for JS WebGPU (191 modules; not run).
 - **3D/golden compilation:** the small macro `readFileBytes` repro now builds on JS and prints
   `yes`. Campfire instead stops with `MacroInvocation` unsupported at comptime. A scalar-Node
   macro calling `execFileResult("git", ["--version"])` checks on C and fails identically on JS;
@@ -160,5 +160,6 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   Its fix `dfc68046ca3` is delivered in `56ad1fdf80f`; macros reading platform/exec/env/cwd remain
   a separate open issue, not yet observed in a new Campfire run. No workaround was applied.
 - **Browser pixels and CPU per flow** (walk, layout, shaping, upload) against wasm on the editor
-  scene remain unmeasured: no JS frame reaches a render pass yet (JS initialization above). The
-  landed sprite timings in VOID2D.md are wasm-WebGL2, not pure-JS measurements.
+  scene remain unmeasured, and no JS page has been compared with wasm through
+  `scripts/webGolden.mjs` yet. The landed sprite timings in VOID2D.md are wasm-WebGL2, not
+  pure-JS measurements.
