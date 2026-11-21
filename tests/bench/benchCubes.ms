@@ -26,7 +26,8 @@ import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
+	VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
@@ -199,12 +200,15 @@ function cuboid(half: Vec3): MeshId {
 
 // StandardMaterial::from(Color::WHITE): metallic 0, perceptual roughness 0.5.
 function whiteMaterial(): MaterialId {
-	const key: ProgramKey = ProgramKey.of(Program.Lit).withPbr();
-	const values: Result<Vec<float32>, PbrResponseError> =
+	const plain: boolean = env.get("BENCH_CUBES_MATERIAL") == "lit";
+	const key: ProgramKey = plain ? ProgramKey.of(Program.Lit) : ProgramKey.of(Program.Lit).withPbr();
+	const values: Result<Vec<float32>, PbrResponseError> = plain ?
+		Result.ok([4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]) :
 		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
 	if (!values.ok) { unreachable; }
+	const length: int32 = plain ? MATERIAL_UNIFORM_LENGTH : PBR_MATERIAL_UNIFORM_LENGTH;
 	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, PBR_MATERIAL_UNIFORM_LENGTH);
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, length);
 	if (!reserved.ok) { unreachable; }
 	if (!writeUniforms(context, reserved.value, values.value).ok) { unreachable; }
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
