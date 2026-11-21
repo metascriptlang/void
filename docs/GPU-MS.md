@@ -2446,5 +2446,10 @@ its own threads on both sides. `present.ms` is timed at different points in the 
   requires at 4.3 where that call exists. GLES (Android, Linux GLES3) keeps the calloc upload; WebGL2 zeroes by
   itself. Checked: `webgpuGlCheck` with `-d:voidGlCore` on d87 (robustness removed as above), 41 files, 529
   tests, including a new one that a fresh 1 MiB buffer reads zero where four marked buffers lived.
-- After it, firstPaint is on par or lower except Text, 0.3 ms (11%) above, not traced. Not measured: pixels (no
+- After it, firstPaint is on par or lower except Text, 0.3 ms (11%) above. Traced with every GL call timed on both
+  sides (rig copies AGP and VGRP, six reps, `gl2-prof2.log`, medians): the first frame's GL calls take the same time
+  (1334 / 1336 us from the first call to the last, 489 / 463 us inside GL, 95 / 97 calls), and Void's excess is the
+  146 us before the first GL call, void2d recording the scene and laying out its text (63 glyphs rasterized on
+  both). Sprites, without text, is 110 us faster there. The text path is void2d's
+  (`.inbox/void/2026-11-20-web-first-paint-text-path.md`). Not measured: pixels (no
   GL capture in the rig), a quiet window, Linux desktop GL.
