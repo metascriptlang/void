@@ -40,6 +40,7 @@ import {
 	litTexturedFs,
 	litTexturedVs,
 	litVs,
+	litResidentVs,
 	outlineFs,
 	outlineVs,
 	particleFs,
@@ -111,6 +112,8 @@ const STAGES: string[][] = [
 	["CORE", "litVs", glslIr(litVs)],
 	["CORE", "litFs", glslLinkedIr(litFs, litVs)],
 	["CORE", "shadowLitFs", glslLinkedIr(shadowLitFs, litVs)],
+	["CORE", "litResidentVs", glslIr(litResidentVs)],
+	["CORE", "litResidentFs", glslLinkedIr(litFs, litResidentVs)],
 	["CORE", "litTexturedVs", glslIr(litTexturedVs)],
 	["CORE", "litTexturedFs", glslLinkedIr(litTexturedFs, litTexturedVs)],
 	["CORE", "shadowLitTexturedFs", glslLinkedIr(shadowLitTexturedFs, litTexturedVs)],
@@ -188,6 +191,7 @@ class Program {
 	fragment: string = "";
 	features: string[] = [];
 	layout: string = "";
+	needsVertexStorage: boolean = false;
 }
 
 function lines(path: string): string[] {
@@ -201,8 +205,9 @@ function keyedPrograms(): Program[] {
 	for (const line of lines("src/void3d/programKeys.txt")) {
 		const columns = line.trim().split(" ").filter((c) => c != "");
 		if (columns.length == 0 || columns[0].startsWith("#")) { continue; }
-		if (columns.length != 7) {
-			fail("programKeys.txt: row " + columns[0] + " is not seven columns");
+		if (columns.length != 7 && !(columns.length == 8 && columns[7] == "VERTEX_STORAGE")) {
+			fail("programKeys.txt: row " + columns[0] + " is not seven columns and an optional " +
+				"VERTEX_STORAGE");
 		}
 		let program = new Program();
 		program.name = columns[0];
@@ -211,6 +216,7 @@ function keyedPrograms(): Program[] {
 		program.vertex = columns[4];
 		program.fragment = columns[5];
 		program.layout = columns[6];
+		program.needsVertexStorage = columns.length == 8;
 		out.push(program);
 	}
 	return out;
@@ -539,11 +545,20 @@ function textShared(texts: Map<string, string>, code: string, bytecode: string,
 	return "TEXT_" + key;
 }
 
-function freshSource(name: string, language: string, m: ShaderModule, target: ShaderTarget):
+function sourceOrAbsent(program: Program, language: string, m: ShaderModule, target: ShaderTarget):
 	ProgramSource {
 	const fresh = programSource(m, target);
-	if (!fresh.ok) { fail(name + " " + language + ": " + fresh.error); }
-	return fresh.value;
+	if (fresh.ok) { return fresh.value; }
+	if (!program.needsVertexStorage || target != ShaderTarget.Glsl300es ||
+		!fresh.error.includes("no storage")) {
+		fail(program.name + " " + language + ": " + fresh.error);
+	}
+	const bindings = programSource(m, ShaderTarget.Glsl430);
+	if (!bindings.ok) { fail(program.name + " glsl430: " + bindings.error); }
+	return {
+		...bindings.value, vertexCode: "", fragmentCode: "", computeCode: "", vertexWords: [],
+		fragmentWords: [], computeWords: [], refusal: fresh.error,
+	};
 }
 
 function moduleText(
@@ -567,14 +582,18 @@ function moduleText(
 			const language = ARMS[a].language;
 			const earlier = ARMS.findIndex((other) => other.target == ARMS[a].target);
 			const printed = earlier < a ? row[earlier] :
-				freshSource(program.name, language, shaderModule, ARMS[a].target);
-			if (printed.refusal != "") {
+				sourceOrAbsent(program, language, shaderModule, ARMS[a].target);
+			const withoutStorage: boolean = program.needsVertexStorage &&
+				ARMS[a].target == ShaderTarget.Glsl300es && printed.refusal.includes("no storage");
+			if (printed.refusal != "" && !withoutStorage) {
 				fail(program.name + " " + language + ": " + printed.refusal);
 			}
-			const files = stageFiles(language);
-			keepStage("out/irPrograms/" + program.name + files[0], language, printed.vertexWords, printed.vertexCode);
-			keepStage("out/irPrograms/" + program.name + files[1], language, printed.fragmentWords, printed.fragmentCode);
-			counts.printed += 2;
+			if (!withoutStorage) {
+				const files = stageFiles(language);
+				keepStage("out/irPrograms/" + program.name + files[0], language, printed.vertexWords, printed.vertexCode);
+				keepStage("out/irPrograms/" + program.name + files[1], language, printed.fragmentWords, printed.fragmentCode);
+				counts.printed += 2;
+			}
 			row.push(printed);
 		}
 		if (program.layout != "") {

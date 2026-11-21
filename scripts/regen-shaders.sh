@@ -66,11 +66,12 @@ programTable() {
 	presetShift=$(tr -d "\r" < src/void3d/gpu3d.ms |
 		grep -oE 'key\.preset as int32\) << [0-9]+' | grep -oE '[0-9]+$') ||
 		{ echo "src/void3d/gpu3d.ms ProgramKey.bits has no preset shift"; exit 1; }
-	while read -r module program preset features vs fs layout extra; do
+	while read -r module program preset features vs fs layout needs extra; do
 		case "$module" in ''|'#'*) continue ;; esac
 		if [ -z "$layout" ] || [ -n "$extra" ]; then
-			echo "programKeys.txt: row $module does not have seven columns"; exit 1
+			echo "programKeys.txt: row $module does not have seven columns and an optional need"; exit 1
 		fi
+		case "$needs" in ''|VERTEX_STORAGE) ;; *) echo "programKeys.txt: row $module needs $needs"; exit 1 ;; esac
 		bits=$(featureBits "$features") || { echo "programKeys.txt: row $module"; exit 1; }
 		echo "	$(ordinal VertexLayout "$layout")," >> "$work/dataLayouts"
 		programOrdinal=$(ordinal Program "$program")
