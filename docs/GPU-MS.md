@@ -2360,3 +2360,24 @@ backend's code runs on WebGL2 above; the native-only path changed by nothing her
 
 Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`macMslRun.sh` and `msl/`; `webSides.sh` sides `WM`, `WH`,
 `webRun.mjs` `GL_ZERO`; `winRows.sh`, sides `VD`, `VK`, `VG`, `VP`, `VT`, `VF`, `VS` with their `MSCFLAGS`).
+
+### 2026-11-21, Windows: firstPaint beside sokol in a quiet window
+
+A sokol D3D11 (rig tree of `0cc6351b`) and VD Void D3D12 (rig copy of main `9a249319`; main has since changed
+only GL, Vulkan, one line of `src/void2d/textLayout.ms` and tests), both built by msc `26f8f1c3374` `--release`,
+run on d87 in one quiet window (`desk.sh run --quiet 15`, 2026-11-21T00:59Z to 01:03Z), six reps, side order
+rotating, medians with the range (`win-firstpaint2.log`), ms:
+
+| scene | firstPaint A | firstPaint VD | VD / A |
+|---|---|---|---|
+| Ui | 55.6 (46.2 to 67.3) | 53.3 (43.9 to 63.4) | 0.96 |
+| Text | 7.5 (6.7 to 8.5) | 3.5 (2.9 to 8.3) | 0.47 |
+| Editor | 16.8 (14.6 to 18.4) | 13.3 (12.3 to 21.0) | 0.79 |
+| Sprites | 6.1 (4.7 to 7.0) | 4.9 (4.1 to 5.4) | 0.80 |
+| Scroll | 17.9 (14.8 to 20.5) | 13.4 (9.1 to 14.7) | 0.75 |
+
+D3D12 reaches the first frame sooner than sokol D3D11 on every scene; on Ui the ranges overlap, so Ui is on par,
+not ahead. Both sides' Ui is about 20 ms above the non-quiet runs of 2026-11-20 (`win-final1.log`, A 34.0, VD
+36.1), not explained. `present.ms` stays a same-backend row: D3D11 returns from `Present` before its driver
+thread has done the work (2026-11-10 entry), so A's 0.05 to 0.10 against VD's 0.17 to 0.21 says nothing about
+cost; the calling-thread CPU rows of the 2026-11-12 entry do.
