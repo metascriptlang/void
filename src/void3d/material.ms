@@ -187,6 +187,7 @@ function cutoutOf(program: Program): ProgramKey {
 		Program.Fxaa => stopOnNoCutout(program),
 		Program.ColorMatrix => stopOnNoCutout(program),
 		Program.Outline => stopOnNoCutout(program),
+		Program.LitResident => ProgramKey.of(program).withCutout(),
 	};
 }
 

@@ -3,7 +3,7 @@
 # row's features, into programModules.ms and programTableData.ms, the table gpu3d.ms registers with
 # the GPU door in this order.
 #
-# module                                program         preset    features                                     vs              fs                    layout
+# module                                program         preset    features                                     vs              fs                    layout  [needs]
 lit                                     LIT             CORE      -                                            litVs           litFs                 LIT
 particle                                PARTICLE        CORE      -                                            particleVs      particleFs            PARTICLE
 particleCutout                          PARTICLE        CORE      CUTOUT                                       particleVs      particleFs            PARTICLE
@@ -403,3 +403,13 @@ pixelArtUnlitTexturedColorTransform UNLIT_TEXTURED PIXEL_ART COLOR_TRANSFORM unl
 # A mesh pushed out along its normals in a flat colour (shader3d.ms outlineVs), plain and skinned.
 outline OUTLINE CORE - outlineVs outlineFs LIT
 skinOutline OUTLINE CORE SKINNED outlineVs outlineFs SKIN_LIT
+# Lit drawn from the kept world rows (residentRows.ms), chosen per draw by ProgramKey.residentOf;
+# VERTEX_STORAGE: absent where the vertex stage has no storage (GLSL ES 3.0), never drawn there.
+litResident LIT_RESIDENT CORE - litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litResidentCutout LIT_RESIDENT CORE CUTOUT litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litResidentShadowed LIT_RESIDENT CORE SHADOWED litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litResidentCutoutShadowed LIT_RESIDENT CORE CUTOUT:SHADOWED litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litResidentPbr LIT_RESIDENT CORE PBR litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litResidentPbrShadowed LIT_RESIDENT CORE PBR:SHADOWED litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litResidentPbrCutout LIT_RESIDENT CORE PBR:CUTOUT litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litResidentPbrCutoutShadowed LIT_RESIDENT CORE PBR:CUTOUT:SHADOWED litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE

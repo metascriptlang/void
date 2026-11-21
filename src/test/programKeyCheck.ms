@@ -100,7 +100,9 @@ import {
 import { GPU3D_PROGRAM_TABLE_LENGTH, PROGRAM_KEYS } from "../void3d/programTableData.ms";
 import { BLUR_UNIFORM_SLOT, BLUR_UNIFORM_LENGTH } from "../void3d/blur";
 import { COLOR_MATRIX_UNIFORM_SLOT, COLOR_MATRIX_UNIFORM_LENGTH } from "../void3d/colorMatrixPass";
-import { UNIFORM_SLOTS, contextGeneration } from "../gpu/door";
+import { UNIFORM_SLOTS, contextGeneration, storageSlotMask } from "../gpu/door";
+import { KEPT_ROWS_SLOT } from "../void3d/draw";
+import { doorProgram, residentOf, withCutout } from "../void3d/gpu3d";
 import { BINDING_VIEW, BINDING_SAMPLER, BINDING_VERTEX_OFFSET } from "../gpu/draw";
 import { RenderState, Blend, BlendMode, Face } from "../gpu/state";
 import { MeshData } from "../void3d/meshData";
@@ -214,7 +216,7 @@ const EVERY_PROGRAM: Vec<Program> = [
 	Program.LitTextured, Program.UnlitTextured, Program.BloomDownsampleFirst,
 	Program.BloomDownsample, Program.BloomUpsample, Program.OutlineMask, Program.OutlineMix,
 	Program.OutlineWidth, Program.ParticleVisual, Program.Decal, Program.Sao, Program.Blur,
-	Program.Line, Program.Fxaa, Program.ColorMatrix, Program.Outline,
+	Program.Line, Program.Fxaa, Program.ColorMatrix, Program.Outline, Program.LitResident,
 ];
 
 const SCENE_PROGRAMS: Vec<Program> = [
@@ -231,6 +233,7 @@ function layoutFor(key: ProgramKey): VertexLayout {
 	if (key.normalMap) { return VertexLayout.LitTexturedTangent; }
 	return match (key.program) {
 		Program.Lit => VertexLayout.Lit,
+		Program.LitResident => VertexLayout.LitResident,
 		Program.Particle => VertexLayout.Particle,
 		Program.Billboard => VertexLayout.Billboard,
 		Program.ParticleVisual => VertexLayout.ParticleVisual,
@@ -293,7 +296,7 @@ test "every key packs to bits of its own, and each declared one reads its progra
 			assert vertexLayoutOf(key) == layoutFor(key);
 		}
 	}
-	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2;
+	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4;
 }
 
 test "every declared key finds its own row in the sorted table, and an undeclared key none" {
@@ -1582,4 +1585,27 @@ test "every pbr block holds the UV transform, as its shader declares it" {
 	assert PBR_UV_SCROLL - PBR_UV_MATRIX == MOVING_UV_SCROLL - MOVING_UV_MATRIX;
 	assert PBR_UV_SCROLL + 2 <= PBR_PARALLAX_STEPS;
 	assert PBR_PARALLAX_STEPS < PBR_MATERIAL_UNIFORM_LENGTH;
+}
+
+test "a Lit key draws from the kept rows through its LitResident twin, which reads storage slot 14" {
+	const plain: ProgramKey = ProgramKey.of(Program.Lit);
+	for (const key of [plain, plain.withCutout(), plain.withPbr(), plain.withPbr().withCutout()]) {
+		const kept: ProgramKey | null = key.residentOf();
+		assert kept !== null;
+		if (kept === null) { continue; }
+		assert kept.program == Program.LitResident && kept.pbr == key.pbr && kept.cutout == key.cutout;
+		assert vertexLayoutOf(kept) == VertexLayout.LitResident;
+		assert storageSlotMask(doorProgram(kept)) == ((1 as uint32) << (KEPT_ROWS_SLOT as uint32));
+		assert storageSlotMask(doorProgram(key)) == 0;
+		assert uniformBlockLength(kept, MATERIAL_UNIFORM_SLOT) ==
+			uniformBlockLength(key, MATERIAL_UNIFORM_SLOT);
+		assert textureSlotMask(kept) == textureSlotMask(key);
+		assert samplerSlotMask(kept) == samplerSlotMask(key);
+	}
+	assert layoutPerInstance(VertexLayout.LitResident, 1);
+	assert layoutFloats(VertexLayout.LitResident, 0) == layoutFloats(VertexLayout.Lit, 0);
+	assert plain.withSkin().residentOf() === null;
+	assert ProgramKey.of(Program.LitTextured).residentOf() === null;
+	const normalMrt: ProgramKey = { ...plain, normalMrt: true };
+	assert normalMrt.residentOf() === null;
 }

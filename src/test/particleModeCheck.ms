@@ -168,6 +168,7 @@ function bindingsOf(view: CameraView): VertexBindings {
 	let b: Vec<float32> = new Array(28);
 	view.writeCameraBlock(b);
 	return {
+		keptRows: [],
 		vertexParams: {
 			viewProj: mat4x4f(vec4f(b[0], b[1], b[2], b[3]), vec4f(b[4], b[5], b[6], b[7]),
 				vec4f(b[8], b[9], b[10], b[11]), vec4f(b[12], b[13], b[14], b[15])),

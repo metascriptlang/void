@@ -14,6 +14,7 @@ import {
 	Vec4f,
 	Vec4i,
 	abs,
+	access,
 	acos,
 	atan2,
 	binding,
@@ -140,6 +141,13 @@ export struct LitAttributes {
 	instanceRow1: Vec4f;
 	instanceRow2: Vec4f;
 	instanceColor: Vec4f;
+}
+
+export struct LitResidentAttributes {
+	position: Vec3f;
+	normal: Vec3f;
+	color: Vec4f;
+	rowSlot: uint32;
 }
 
 export struct LitVaryings {
@@ -366,10 +374,18 @@ export struct SkinParams {
 	skinRows: Vec4f[192];
 }
 
+export struct KeptRow {
+	row0: Vec4f;
+	row1: Vec4f;
+	row2: Vec4f;
+	color: Vec4f;
+}
+
 export struct VertexBindings {
 	@binding(0) vertexParams: VertexParams;
 	@binding(7) skinParams: SkinParams;
 	@binding(3) outlineParams: OutlineParams;
+	@binding(14) @access(read) keptRows: KeptRow[];
 }
 
 export struct LitBindings {
@@ -869,6 +885,18 @@ export function litVs(input: LitAttributes, b: VertexBindings, key: LitKey): Lit
 			clip: b.vertexParams.viewProj * world,
 		};
 	}
+}
+
+export function litResidentVs(input: LitResidentAttributes, b: VertexBindings): LitVaryings {
+	const row = b.keptRows[input.rowSlot];
+	const matrix = instanceWorld(row.row0, row.row1, row.row2);
+	const world = matrix * vec4f(input.position, 1.0);
+	return {
+		worldPosition: world.xyz,
+		worldNormal: skinNormal(matrix, input.normal),
+		baseColor: input.color * row.color,
+		clip: b.vertexParams.viewProj * world,
+	};
 }
 
 // -1 for a world matrix that mirrors, whose tangent frame flips with it.

@@ -451,6 +451,7 @@ function skinnedPosition(x: float32, y: float32, z: float32): Vec3f {
 	rows[1] = vec4f(0.0, 1.0, 0.0, y);
 	rows[2] = vec4f(0.0, 0.0, 1.0, z);
 	const b: VertexBindings = {
+		keptRows: [],
 		vertexParams: { viewProj: identity(), cameraRight: none(), cameraUp: none() },
 		skinParams: { skinRows: rows },
 	};

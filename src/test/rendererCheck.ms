@@ -139,7 +139,7 @@ function itemAt(context: DrawContext, material: int32, depth: float32): DrawItem
 function itemOnItsLayout(context: DrawContext, material: MaterialId): DrawItem {
 	const program: ProgramKey = context.materials[material.index].program;
 	const mesh: GpuMesh = match (vertexLayoutOf(program)) {
-		VertexLayout.Lit => litShape(),
+		VertexLayout.Lit | VertexLayout.LitResident => litShape(),
 		VertexLayout.Particle => GpuMesh.streamMesh(1, 0, 0),
 		VertexLayout.ParticleVisual => GpuMesh.streamMesh(1, 0, 0, VertexLayout.ParticleVisual),
 		VertexLayout.Billboard => GpuMesh.billboards(0, 0),

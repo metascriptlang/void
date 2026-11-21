@@ -79,6 +79,7 @@ export enum Program {
 	// Heaps' ColorMatrix pass over a texture the target's size (colorMatrixPass.ms).
 	ColorMatrix,
 	Outline,
+	LitResident,
 }
 
 export enum Preset {
@@ -370,12 +371,18 @@ export enum ProgramError {
 	BlockShort,
 }
 
+export function residentOf(this key: ProgramKey): ProgramKey | null {
+	if (key.program != Program.Lit || key.skinned) { return null; }
+	const resident: ProgramKey = { ...key, program: Program.LitResident };
+	return declares(resident) ? resident : null;
+}
+
 // Drawn only by drawScreen, through its own material, over a whole target.
 export function isScreenProgram(program: Program): boolean {
 	return match (program) {
 		Program.Lit | Program.Particle | Program.Billboard | Program.ParticleVisual => false,
 		Program.LitTextured | Program.UnlitTextured | Program.Decal | Program.Line => false,
-		Program.Outline => false,
+		Program.Outline | Program.LitResident => false,
 		Program.Copy | Program.Post | Program.Blit => true,
 		Program.BloomDownsampleFirst | Program.BloomDownsample | Program.BloomUpsample => true,
 		Program.OutlineMask | Program.OutlineMix | Program.OutlineWidth => true,
@@ -437,6 +444,7 @@ export enum VertexLayout {
 	LitTexturedTangentUvB,
 	SkinLitTexturedUvB,
 	SkinLitTexturedTangentUvB,
+	LitResident,
 	MeshInstances,
 }
 
@@ -453,7 +461,7 @@ export function drawsQuads(layout: VertexLayout): boolean {
 		VertexLayout.Fullscreen => false,
 		VertexLayout.LitTextured => false,
 		VertexLayout.LitTexturedTangent => false,
-		VertexLayout.MeshInstances => false,
+		VertexLayout.MeshInstances | VertexLayout.LitResident => false,
 		VertexLayout.SkinLit | VertexLayout.SkinLitTextured |
 			VertexLayout.SkinLitTexturedTangent => false,
 		VertexLayout.LitTexturedUvB | VertexLayout.LitTexturedTangentUvB |
@@ -466,6 +474,7 @@ export function drawsQuads(layout: VertexLayout): boolean {
 export function readsInstanceRows(layout: VertexLayout): boolean {
 	return match (layout) {
 		VertexLayout.Lit | VertexLayout.LitTextured | VertexLayout.LitTexturedTangent => true,
+		VertexLayout.LitResident => true,
 		VertexLayout.SkinLit | VertexLayout.SkinLitTextured |
 			VertexLayout.SkinLitTexturedTangent => true,
 		VertexLayout.LitTexturedUvB | VertexLayout.LitTexturedTangentUvB |

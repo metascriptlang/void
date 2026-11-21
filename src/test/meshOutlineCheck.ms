@@ -63,6 +63,7 @@ function bindings(size: float32, distance: float32, viewProj: Mat4x4f): VertexBi
 	rows[1] = vec4f(0.0, 2.0, 0.0, 0.0);
 	rows[2] = vec4f(0.0, 0.0, 2.0, 0.0);
 	return {
+		keptRows: [],
 		vertexParams: {
 			viewProj: viewProj, cameraRight: vec4f(0.0), cameraUp: vec4f(0.0),
 			cameraPosition: vec4f(0.0),

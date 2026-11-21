@@ -9,7 +9,7 @@ import {
 	vertexFormatSize,
 } from "../webgpu/types.ms";
 
-export const LAYOUT_COUNT: int32 = 14;
+export const LAYOUT_COUNT: int32 = 15;
 
 function packed(stepMode: GPUVertexStepMode, formats: GPUVertexFormat[]): GPUVertexBufferLayout[2] {
 	let buffers: GPUVertexBufferLayout[2] = [{ arrayStride: 0, stepMode: stepMode }];
@@ -41,6 +41,14 @@ function mesh(vertex: GPUVertexFormat[]): GPUVertexBufferLayout[2] {
 	return buffers;
 }
 
+function resident(vertex: GPUVertexFormat[]): GPUVertexBufferLayout[2] {
+	let buffers = packed("vertex", vertex);
+	buffers[1].stepMode = "instance";
+	buffers[1].attributes[0] = { format: "uint32", offset: 0, shaderLocation: vertex.length };
+	buffers[1].arrayStride = 4;
+	return buffers;
+}
+
 export function gpu3dVertexLayout(layout: int32): GPUVertexBufferLayout[2] {
 	if (layout < 0 || layout >= LAYOUT_COUNT) {
 		console.error(`gpu3dVertexLayout: no vertex layout ${layout}`);
@@ -69,9 +77,10 @@ export function gpu3dVertexLayout(layout: int32): GPUVertexBufferLayout[2] {
 			"float32x3", "float32x3", "float32x2", "float32x4", "float32x2", "float32x4",
 			"float32x4",
 		]),
-		_ => mesh([
+		13 => mesh([
 			"float32x3", "float32x3", "float32x2", "float32x4",
 			"float32x4", "float32x2", "float32x4", "float32x4",
 		]),
+		_ => resident(["float32x3", "float32x3", "float32x4"]),
 	};
 }

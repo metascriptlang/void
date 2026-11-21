@@ -155,6 +155,7 @@ test "a vertex under identity matrices lands where it is, its normal and colour 
 			instanceRow2: vec4f(0.0, 0.0, 1.0, 0.0), instanceColor: vec4f(1.0),
 		},
 		{
+			keptRows: [],
 			vertexParams: { viewProj: identity(), cameraRight: none(), cameraUp: none(), cameraPosition: none() },
 		},
 		plainKey(),
@@ -370,6 +371,7 @@ function skinBindings(): VertexBindings {
 	rows[4] = vec4f(0.0, 3.0, 0.0, 1.0);
 	rows[5] = vec4f(0.0, 0.0, 4.0, -2.0);
 	return {
+		keptRows: [],
 		vertexParams: { viewProj: identity(), cameraRight: none(), cameraUp: none(), cameraPosition: none() },
 		skinParams: { skinRows: rows },
 	};
@@ -382,6 +384,7 @@ test "a vertex takes its world from the instance row and its colour times the ro
 		instanceRow0: vec4f(-1.0, 0.0, 0.0, 10.0), instanceRow1: vec4f(0.0, 2.0, 0.0, 20.0),
 		instanceRow2: vec4f(0.0, 0.0, 1.0, 30.0), instanceColor: vec4f(0.5, 1.0, 1.0, 0.5),
 	}, {
+		keptRows: [],
 		vertexParams: {
 			viewProj: identity(), cameraRight: none(), cameraUp: none(), cameraPosition: none(),
 		},

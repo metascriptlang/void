@@ -793,7 +793,8 @@ function rampsHaveLevels(
 			drawnIn(material.program, preset, shadowed);
 		if (!drawn.ok) { continue; }
 		const held: boolean = match (drawn.value.program) {
-			Program.Lit | Program.LitTextured => levelsAt(context, material.uniforms, RAMP_LEVELS),
+			Program.Lit | Program.LitTextured | Program.LitResident =>
+				levelsAt(context, material.uniforms, RAMP_LEVELS),
 			Program.Billboard | Program.ParticleVisual =>
 				billboardLevels(context, material.uniforms),
 			Program.Particle | Program.UnlitTextured | Program.Decal | Program.Line => true,

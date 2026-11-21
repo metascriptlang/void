@@ -112,6 +112,7 @@ test "the toon ramp steps a point light's energy into bands" {
 
 test "pixel-art lit stages carry the clip depth into the normal target" {
 	let bindings: VertexBindings = {
+		keptRows: [],
 		vertexParams: {
 			viewProj: mat4x4f(vec4f(1, 0, 0, 0), vec4f(0, 1, 0, 0),
 				vec4f(0, 0, 0.5, 0), vec4f(0, 0, 0, 1)),
