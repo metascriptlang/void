@@ -427,11 +427,11 @@ function textField(key: string, value: string): BindingField {
 
 export function bindingFields(b: GPUShaderBinding): BindingField[] {
 	const kind: string = b.kind ?? "";
-	const sampleType: string = b.sampleType;
+	const sampleType: string = b.sampleType ?? "";
 	const samplerType: string | null = b.samplerType;
-	const bufferType: string = b.bufferType;
-	const viewDimension: string = b.viewDimension;
-	const storageAccess: string = b.storageAccess;
+	const bufferType: string = b.bufferType ?? "";
+	const viewDimension: string = b.viewDimension ?? "";
+	const storageAccess: string = b.storageAccess ?? "";
 	const storageFormat: string | null = b.storageFormat;
 	const name = b.nativeName;
 	let out: BindingField[] = [

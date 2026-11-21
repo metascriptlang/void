@@ -228,9 +228,9 @@ function semanticIndexOf(shader: ShaderNative, location: int32): int32 {
 }
 
 function stencilFace(ref words: int32[PIPELINE_WORDS], at: int32, face: GPUStencilFaceState, side: string): void {
-	words[at] = stencilOperationNative(STENCIL_OPERATIONS, face.failOp, `depthStencil.${side}.failOp`, "d3d12");
-	words[at + 1] = stencilOperationNative(STENCIL_OPERATIONS, face.depthFailOp, `depthStencil.${side}.depthFailOp`, "d3d12");
-	words[at + 2] = stencilOperationNative(STENCIL_OPERATIONS, face.passOp, `depthStencil.${side}.passOp`, "d3d12");
+	words[at] = stencilOperationNative(STENCIL_OPERATIONS, face.failOp ?? "", `depthStencil.${side}.failOp`, "d3d12");
+	words[at + 1] = stencilOperationNative(STENCIL_OPERATIONS, face.depthFailOp ?? "", `depthStencil.${side}.depthFailOp`, "d3d12");
+	words[at + 2] = stencilOperationNative(STENCIL_OPERATIONS, face.passOp ?? "", `depthStencil.${side}.passOp`, "d3d12");
 	words[at + 3] = compareNative(COMPARE_FUNCTIONS, face.compare, `depthStencil.${side}.compare`, "d3d12");
 }
 
@@ -303,10 +303,10 @@ export function createRenderPipeline(
 		targets[t + 1] = target.blendEnabled ? 1 : 0;
 		targets[t + 2] = blendFactor(color.srcFactor, false, "blend.color.srcFactor");
 		targets[t + 3] = destinationFactor(color.dstFactor, false, "blend.color.dstFactor");
-		targets[t + 4] = blendOperationNative(BLEND_OPERATIONS, color.operation, "blend.color.operation", "d3d12");
+		targets[t + 4] = blendOperationNative(BLEND_OPERATIONS, color.operation ?? "", "blend.color.operation", "d3d12");
 		targets[t + 5] = blendFactor(alpha.srcFactor, true, "blend.alpha.srcFactor");
 		targets[t + 6] = destinationFactor(alpha.dstFactor, true, "blend.alpha.dstFactor");
-		targets[t + 7] = blendOperationNative(BLEND_OPERATIONS, alpha.operation, "blend.alpha.operation", "d3d12");
+		targets[t + 7] = blendOperationNative(BLEND_OPERATIONS, alpha.operation ?? "", "blend.alpha.operation", "d3d12");
 		targets[t + 8] = colorWriteBits(target.writeMask);
 		targets[t + 9] = formatInfo(format, `fragment.targets[${i}].format`).renderTarget;
 		targetCount += 1;

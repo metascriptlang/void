@@ -932,9 +932,9 @@ function stencilOperation(operation: string, member: string): int32 { return ste
 function stencilFace(face: GPUStencilFaceState, member: string): StencilFace {
 	return {
 		compare: compareFunction(face.compare, `${member}.compare`),
-		failOp: stencilOperation(face.failOp, `${member}.failOp`),
-		depthFailOp: stencilOperation(face.depthFailOp, `${member}.depthFailOp`),
-		passOp: stencilOperation(face.passOp, `${member}.passOp`),
+		failOp: stencilOperation(face.failOp ?? "", `${member}.failOp`),
+		depthFailOp: stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`),
+		passOp: stencilOperation(face.passOp ?? "", `${member}.passOp`),
 	};
 }
 
@@ -1590,9 +1590,9 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 }
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	const minLinear = linearFilter(descriptor.minFilter, "GPUSamplerDescriptor.minFilter", "gl");
-	const magLinear = linearFilter(descriptor.magFilter, "GPUSamplerDescriptor.magFilter", "gl");
-	const mipLinear = linearFilter(descriptor.mipmapFilter, "GPUSamplerDescriptor.mipmapFilter", "gl");
+	const minLinear = linearFilter(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter", "gl");
+	const magLinear = linearFilter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter", "gl");
+	const mipLinear = linearFilter(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter", "gl");
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
 	const native = oglCreateSampler();
 	let minFilter = minLinear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
@@ -1601,9 +1601,9 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 	oglSamplerParameteri(native, GL_TEXTURE_MAG_FILTER, magLinear ? GL_LINEAR : GL_NEAREST);
 	oglSamplerParameterf(native, GL_TEXTURE_MIN_LOD, descriptor.lodMinClamp);
 	oglSamplerParameterf(native, GL_TEXTURE_MAX_LOD, maxLod);
-	oglSamplerParameteri(native, GL_TEXTURE_WRAP_S, addressMode(descriptor.addressModeU, "GPUSamplerDescriptor.addressModeU"));
-	oglSamplerParameteri(native, GL_TEXTURE_WRAP_T, addressMode(descriptor.addressModeV, "GPUSamplerDescriptor.addressModeV"));
-	oglSamplerParameteri(native, GL_TEXTURE_WRAP_R, addressMode(descriptor.addressModeW, "GPUSamplerDescriptor.addressModeW"));
+	oglSamplerParameteri(native, GL_TEXTURE_WRAP_S, addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"));
+	oglSamplerParameteri(native, GL_TEXTURE_WRAP_T, addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"));
+	oglSamplerParameteri(native, GL_TEXTURE_WRAP_R, addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"));
 	setSamplerBorderColor(native);
 	const compare = descriptor.compare;
 	if (compare == null) {
@@ -1678,7 +1678,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 				}
 			}
 			if (kind == BindingKind.StorageTexture) {
-				const accessName: string = descriptor.bindings[i].storageAccess;
+				const accessName: string = descriptor.bindings[i].storageAccess ?? "";
 				resource.access = match (accessName) {
 					"write-only" => GL_WRITE_ONLY,
 					"read-write" => GL_READ_WRITE,
@@ -1730,13 +1730,13 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 function bindingWritable(binding: GPUShaderBinding): boolean {
 	const kind = binding.kind;
 	if (kind == "storage-buffer") {
-		const bufferType: string = binding.bufferType;
+		const bufferType: string = binding.bufferType ?? "";
 		if (bufferType == "storage") { return true; }
 		if (bufferType == "read-only-storage") { return false; }
 		return stopOnMember("GPUShaderBinding.bufferType", bufferType) == 0;
 	}
 	if (kind == "storage-texture") {
-		const access: string = binding.storageAccess;
+		const access: string = binding.storageAccess ?? "";
 		if (access == "write-only" || access == "read-write") { return true; }
 		if (access == "read-only") { return false; }
 		return stopOnMember("GPUShaderBinding.storageAccess", access) == 0;
@@ -1907,10 +1907,10 @@ function describeBlend(descriptor: GPURenderPipelineDescriptor, ref slot: Pipeli
 			enabled: enabled,
 			sourceColor: blendFactor(color.srcFactor, "blend.color.srcFactor"),
 			destinationColor: destinationFactor(color.dstFactor, "blend.color.dstFactor"),
-			operationColor: blendOperation(color.operation, "blend.color.operation"),
+			operationColor: blendOperation(color.operation ?? "", "blend.color.operation"),
 			sourceAlpha: blendFactor(alpha.srcFactor, "blend.alpha.srcFactor"),
 			destinationAlpha: destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor"),
-			operationAlpha: blendOperation(alpha.operation, "blend.alpha.operation"),
+			operationAlpha: blendOperation(alpha.operation ?? "", "blend.alpha.operation"),
 		};
 		checkTargetsAlike(slot, i, first);
 		if (first == -1) { first = i; }

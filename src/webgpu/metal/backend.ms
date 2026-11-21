@@ -1156,9 +1156,9 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 }
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	const minFilter = filterMode(descriptor.minFilter, "GPUSamplerDescriptor.minFilter");
-	const magFilter = filterMode(descriptor.magFilter, "GPUSamplerDescriptor.magFilter");
-	const mipFilter = mipFilterMode(descriptor.mipmapFilter, "GPUSamplerDescriptor.mipmapFilter");
+	const minFilter = filterMode(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter");
+	const magFilter = filterMode(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter");
+	const mipFilter = mipFilterMode(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter");
 	const maxAnisotropy = clampedAnisotropy(descriptor.maxAnisotropy);
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
 	const compare = descriptor.compare;
@@ -1167,9 +1167,9 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 		minFilter,
 		magFilter,
 		mipFilter,
-		addressMode(descriptor.addressModeU, "GPUSamplerDescriptor.addressModeU"),
-		addressMode(descriptor.addressModeV, "GPUSamplerDescriptor.addressModeV"),
-		addressMode(descriptor.addressModeW, "GPUSamplerDescriptor.addressModeW"),
+		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
+		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
+		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
 		descriptor.lodMinClamp,
 		maxLod,
 		maxAnisotropy,
@@ -1262,13 +1262,13 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 function bindingWritable(binding: GPUShaderBinding): boolean {
 	const kind = binding.kind;
 	if (kind == "storage-buffer") {
-		const bufferType: string = binding.bufferType;
+		const bufferType: string = binding.bufferType ?? "";
 		if (bufferType == "storage") { return true; }
 		if (bufferType == "read-only-storage") { return false; }
 		return stopOnMember("GPUShaderBinding.bufferType", bufferType) == 0;
 	}
 	if (kind == "storage-texture") {
-		const access: string = binding.storageAccess;
+		const access: string = binding.storageAccess ?? "";
 		if (access == "write-only" || access == "read-write") { return true; }
 		if (access == "read-only") { return false; }
 		return stopOnMember("GPUShaderBinding.storageAccess", access) == 0;
@@ -1351,13 +1351,13 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		stencil ? 1 : 0,
 		readMask,
 		writeMask,
-		stencilOperation(front.failOp, "depthStencil.stencilFront.failOp"),
-		stencilOperation(front.depthFailOp, "depthStencil.stencilFront.depthFailOp"),
-		stencilOperation(front.passOp, "depthStencil.stencilFront.passOp"),
+		stencilOperation(front.failOp ?? "", "depthStencil.stencilFront.failOp"),
+		stencilOperation(front.depthFailOp ?? "", "depthStencil.stencilFront.depthFailOp"),
+		stencilOperation(front.passOp ?? "", "depthStencil.stencilFront.passOp"),
 		compareFunction(front.compare, "depthStencil.stencilFront.compare"),
-		stencilOperation(back.failOp, "depthStencil.stencilBack.failOp"),
-		stencilOperation(back.depthFailOp, "depthStencil.stencilBack.depthFailOp"),
-		stencilOperation(back.passOp, "depthStencil.stencilBack.passOp"),
+		stencilOperation(back.failOp ?? "", "depthStencil.stencilBack.failOp"),
+		stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp"),
+		stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp"),
 		compareFunction(back.compare, "depthStencil.stencilBack.compare"),
 	);
 	if (slot.depth == null) { stop(`newDepthStencilStateWithDescriptor failed for ${labelOf(descriptor.label)}`); }
@@ -1407,10 +1407,10 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor): void {
 			descriptor.fragment.targets[i].blendEnabled ? 1 : 0,
 			blendFactor(color.srcFactor, "blend.color.srcFactor"),
 			destinationFactor(color.dstFactor, "blend.color.dstFactor"),
-			blendOperation(color.operation, "blend.color.operation"),
+			blendOperation(color.operation ?? "", "blend.color.operation"),
 			blendFactor(alpha.srcFactor, "blend.alpha.srcFactor"),
 			destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor"),
-			blendOperation(alpha.operation, "blend.alpha.operation"),
+			blendOperation(alpha.operation ?? "", "blend.alpha.operation"),
 			colorWriteMask(descriptor.fragment.targets[i].writeMask),
 		);
 	}

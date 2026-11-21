@@ -970,7 +970,7 @@ function prepareDraw(indexed: boolean): void {
 	if (indexed && pass.indexDirty) {
 		const used = usedBuffer(boundFacts.indexBuffer, STATE_INDEX_BUFFER);
 		const offset = boundFacts.indexOffset;
-		commanded(dx12SetIndexBuffer(ring.list, used.address + (offset as uint64), (used.size - offset) as uint32, indexFormat(boundFacts.indexFormat)));
+		commanded(dx12SetIndexBuffer(ring.list, used.address + (offset as uint64), (used.size - offset) as uint32, indexFormat(boundFacts.indexFormat!)));
 		pass.indexDirty = false;
 	}
 	applyBindings(boundFacts.pipeline);

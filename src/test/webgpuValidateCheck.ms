@@ -448,6 +448,7 @@ test "a draw fetches only the vertices and indices inside the range bound to eac
 	assert indexRangeRefusal("drawIndexed", "uint16", 16, 0, 8) == "";
 	assert indexRangeRefusal("drawIndexed", "uint16", 16, 1, 8) == "drawIndexed index range (first 1, count 8, uint16) needs 18 bytes of the index buffer, which has 16 bound";
 	assert indexRangeRefusal("drawIndexed", "uint32", 16, 0, 5) == "drawIndexed index range (first 0, count 5, uint32) needs 20 bytes of the index buffer, which has 16 bound";
+	assert indexRangeRefusal("drawIndexed", null, 16, 0, 8) == "drawIndexed has no index buffer bound";
 	assert drawSignRefusal("draw", false, 3, 1, 0, 0) == "";
 	assert drawSignRefusal("draw", false, -1, 1, 0, 0) == "draw with vertexCount -1: WebGPU takes it as unsigned";
 	assert drawSignRefusal("drawIndexed", true, 3, 1, -2, 0) == "drawIndexed with firstIndex -2: WebGPU takes it as unsigned";

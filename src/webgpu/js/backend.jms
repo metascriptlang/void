@@ -1057,27 +1057,27 @@ export function createSampler(
 ): void {
 	const native = jsNew();
 	const addressModeU = addressMode(
-		descriptor.addressModeU,
+		descriptor.addressModeU ?? "",
 		"GPUSamplerDescriptor.addressModeU",
 	);
 	const addressModeV = addressMode(
-		descriptor.addressModeV,
+		descriptor.addressModeV ?? "",
 		"GPUSamplerDescriptor.addressModeV",
 	);
 	const addressModeW = addressMode(
-		descriptor.addressModeW,
+		descriptor.addressModeW ?? "",
 		"GPUSamplerDescriptor.addressModeW",
 	);
 	const magFilter = filterMode(
-		descriptor.magFilter,
+		descriptor.magFilter ?? "",
 		"GPUSamplerDescriptor.magFilter",
 	);
 	const minFilter = filterMode(
-		descriptor.minFilter,
+		descriptor.minFilter ?? "",
 		"GPUSamplerDescriptor.minFilter",
 	);
 	const mipmapFilter = filterMode(
-		descriptor.mipmapFilter,
+		descriptor.mipmapFilter ?? "",
 		"GPUSamplerDescriptor.mipmapFilter",
 	);
 	setText(native, "addressModeU", addressModeU);
@@ -1164,10 +1164,10 @@ function bindingType(
 ): string {
 	return match (kind) {
 		BindingKind.Uniform => "uniform",
-		BindingKind.Texture => sampleType(binding.sampleType),
+		BindingKind.Texture => sampleType(binding.sampleType ?? ""),
 		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering"),
-		BindingKind.StorageBuffer => storageBufferType(binding.bufferType),
-		BindingKind.StorageTexture => storageAccess(binding.storageAccess),
+		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? ""),
+		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? ""),
 	};
 }
 
@@ -1310,7 +1310,7 @@ export function createShaderModule(
 			kind: kind,
 			visibility: source.visibility,
 			bindingType: type,
-			viewDimension: bindingViewDimension(source.viewDimension),
+			viewDimension: bindingViewDimension(source.viewDimension ?? ""),
 			storageFormat:
 				kind == BindingKind.StorageTexture
 					? storageFormatOf(
@@ -1374,13 +1374,13 @@ function toJs(this face: GPUStencilFaceState, member: string): Js {
 		"compare",
 		compareFunction(face.compare, `${member}.compare`),
 	);
-	setText(native, "failOp", stencilOperation(face.failOp, `${member}.failOp`));
+	setText(native, "failOp", stencilOperation(face.failOp ?? "", `${member}.failOp`));
 	setText(
 		native,
 		"depthFailOp",
-		stencilOperation(face.depthFailOp, `${member}.depthFailOp`),
+		stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`),
 	);
-	setText(native, "passOp", stencilOperation(face.passOp, `${member}.passOp`));
+	setText(native, "passOp", stencilOperation(face.passOp ?? "", `${member}.passOp`));
 	return native;
 }
 
@@ -1442,7 +1442,7 @@ function toJs(this component: GPUBlendComponent, member: string): Js {
 	setText(
 		native,
 		"operation",
-		blendOperation(component.operation, `${member}.operation`),
+		blendOperation(component.operation ?? "", `${member}.operation`),
 	);
 	setText(
 		native,

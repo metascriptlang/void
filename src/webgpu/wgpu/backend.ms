@@ -712,10 +712,10 @@ function storageAccess(access: string): int32 {
 function bindingType(binding: GPUShaderBinding, kind: BindingKind): int32 {
 	return match (kind) {
 		BindingKind.Uniform => 0,
-		BindingKind.Texture => sampleType(binding.sampleType),
+		BindingKind.Texture => sampleType(binding.sampleType ?? ""),
 		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering"),
-		BindingKind.StorageBuffer => storageBufferType(binding.bufferType),
-		BindingKind.StorageTexture => storageAccess(binding.storageAccess),
+		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? ""),
+		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? ""),
 	};
 }
 
@@ -1152,15 +1152,15 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 }
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	const magFilter = filterMode(descriptor.magFilter, "GPUSamplerDescriptor.magFilter");
-	const minFilter = filterMode(descriptor.minFilter, "GPUSamplerDescriptor.minFilter");
-	const mipmapFilter = mipmapFilterMode(descriptor.mipmapFilter);
+	const magFilter = filterMode(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter");
+	const minFilter = filterMode(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter");
+	const mipmapFilter = mipmapFilterMode(descriptor.mipmapFilter ?? "");
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
 	const compare = descriptor.compare;
 	const native = wgCreateSampler(
-		addressMode(descriptor.addressModeU, "GPUSamplerDescriptor.addressModeU"),
-		addressMode(descriptor.addressModeV, "GPUSamplerDescriptor.addressModeV"),
-		addressMode(descriptor.addressModeW, "GPUSamplerDescriptor.addressModeW"),
+		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
+		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
+		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
 		magFilter,
 		minFilter,
 		mipmapFilter,
@@ -1202,7 +1202,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 			kind: kind,
 			visibility: descriptor.bindings[i].visibility,
 			bindingType: bindingType(descriptor.bindings[i], kind),
-			viewDimension: bindingViewDimension(descriptor.bindings[i].viewDimension),
+			viewDimension: bindingViewDimension(descriptor.bindings[i].viewDimension ?? ""),
 			storageFormat: kind == BindingKind.StorageTexture ? storageFormatOf(descriptor.bindings[i].storageFormat, "GPUShaderBinding.storageFormat") : 0,
 			size: descriptor.bindings[i].size,
 			format: descriptor.bindings[i].storageFormat,
@@ -1352,9 +1352,9 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 
 function packStencilFace(state: int32[], at: int32, face: GPUStencilFaceState, member: string): void {
 	state[at] = compareFunction(face.compare, `${member}.compare`);
-	state[at + 1] = stencilOperation(face.failOp, `${member}.failOp`);
-	state[at + 2] = stencilOperation(face.depthFailOp, `${member}.depthFailOp`);
-	state[at + 3] = stencilOperation(face.passOp, `${member}.passOp`);
+	state[at + 1] = stencilOperation(face.failOp ?? "", `${member}.failOp`);
+	state[at + 2] = stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`);
+	state[at + 3] = stencilOperation(face.passOp ?? "", `${member}.passOp`);
 }
 
 function stripIndexFormatOf(state: GPUPrimitiveState): int32 {
@@ -1409,10 +1409,10 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor, state: in
 		const at = PL_TARGETS + i * PL_TARGET_STRIDE;
 		state[at] = info.native;
 		state[at + 1] = descriptor.fragment.targets[i].blendEnabled ? 1 : 0;
-		state[at + 2] = blendOperation(color.operation, "blend.color.operation");
+		state[at + 2] = blendOperation(color.operation ?? "", "blend.color.operation");
 		state[at + 3] = blendFactor(color.srcFactor, "blend.color.srcFactor");
 		state[at + 4] = destinationFactor(color.dstFactor, "blend.color.dstFactor");
-		state[at + 5] = blendOperation(alpha.operation, "blend.alpha.operation");
+		state[at + 5] = blendOperation(alpha.operation ?? "", "blend.alpha.operation");
 		state[at + 6] = blendFactor(alpha.srcFactor, "blend.alpha.srcFactor");
 		state[at + 7] = destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor");
 		state[at + 9] = colorWriteBits(writeMask);

@@ -78,8 +78,8 @@ function mismatches(reflected: Reflection, committed: GPUShaderModuleDescriptor)
 		const c = committed.bindings[found];
 		const ckind: string = c.kind ?? "";
 		const rkind: string = r.kind ?? "";
-		const rsample: string = r.sampleType;
-		const csample: string = c.sampleType;
+		const rsample: string = r.sampleType ?? "";
+		const csample: string = c.sampleType ?? "";
 		const rsampler: string = r.samplerType ?? "";
 		const csampler: string = c.samplerType ?? "";
 		const rname = r.nativeName ?? "";
