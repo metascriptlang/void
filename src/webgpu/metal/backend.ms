@@ -32,6 +32,7 @@ import {
 	textureFormatFacts,
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_COLOR_ATTACHMENTS,
+	GPU_MAX_SHADER_BINDINGS,
 	GPU_MAX_UNIFORM_BLOCKS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
@@ -395,9 +396,9 @@ struct ShaderSlot {
 	compute: Ptr<MtlFunctionImpl>;
 	computeEntry: string;
 	workgroup: int32[3];
-	uniforms: NativeBinding[8];
+	uniforms: NativeBinding[GPU_MAX_SHADER_BINDINGS];
 	uniformCount: int32;
-	resources: NativeBinding[8];
+	resources: NativeBinding[GPU_MAX_SHADER_BINDINGS];
 	resourceCount: int32;
 	attributes: GPUShaderAttribute[16];
 }
@@ -431,9 +432,9 @@ struct ResolvedBinding {
 
 struct BindGroupSlot {
 	group: int32;
-	entries: GPUBindGroupEntry[8];
+	entries: GPUBindGroupEntry[GPU_MAX_BIND_GROUP_ENTRIES];
 	entryCount: int32;
-	resolved: ResolvedBinding[8];
+	resolved: ResolvedBinding[GPU_MAX_SHADER_BINDINGS];
 	resolvedCount: int32;
 }
 
