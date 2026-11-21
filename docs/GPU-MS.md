@@ -2379,5 +2379,5 @@ rotating, medians with the range (`win-firstpaint2.log`), ms:
 D3D12 reaches the first frame sooner than sokol D3D11 on every scene; on Ui the ranges overlap, so Ui is on par,
 not ahead. Both sides' Ui is about 20 ms above the non-quiet runs of 2026-11-20 (`win-final1.log`, A 34.0, VD
 36.1), not explained. `present.ms` stays a same-backend row: D3D11 returns from `Present` before its driver
-thread has done the work (2026-11-10 entry), so A's 0.05 to 0.10 against VD's 0.17 to 0.21 says nothing about
+thread has done the work (2026-11-11 entry on `present.ms`), so A's 0.05 to 0.10 against VD's 0.17 to 0.21 says nothing about
 cost; the calling-thread CPU rows of the 2026-11-12 entry do.
