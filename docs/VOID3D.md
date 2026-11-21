@@ -6722,6 +6722,31 @@ the box, not proved. The climb is the turn's cost on one thread: collectVisible 
 flat at 0.55-0.6. What is left against Bevy is the CPU cull and staging, which Bevy runs on about
 24 threads and its GPU preprocessing pass.
 
+**Rows kept on the GPU (2026-11-21).** Bevy (`84e2d2cc5`) keeps each mesh's input in a GPU buffer
+written only for changed entities, and per visible entity the CPU pushes one 8 B
+`PreprocessWorkItem` (`bevy_render/src/batching/gpu_preprocessing.rs:786`, `:2244`); the vertex
+stage reads by index (`bevy_pbr/src/render/mesh_functions.wesl`). void3d now does the same with
+what the door already offered (storage bindings `969919c3`, a uint32 instance attribute
+`2649e194`): `prepareFrame` uploads the changed cull rows to `ResidentRows`, and `drawPassList`
+hands each batch a 4 B slot per instance to `Program.LitResident` (`shader3d.ms` `litResidentVs`,
+storage binding 14), whose rows in `programKeys.txt` are marked `VERTEX_STORAGE`: GLSL ES 3.0 has
+no storage, so there they are absent and never drawn, and a key without such a row keeps the 64 B
+rows. The slot index is not clamped in the shader: MSL has no buffer length without a sizes buffer
+the host fills (`printMsl` refuses `ArrayLength`), so the CPU stops on a stream whose rows exceed
+the kept buffer (`passList.ms` `drawKeptList`). `tests/integration/keptRows.ms` reads back the
+kept frames pixel for pixel against the staged frame on m1m (Metal), 36 against 576 buffer bytes
+for nine cubes; its control, a moved cube, fails.
+
+Measured on m1m, Metal, 1 sample, 1.6M sphere layout, `BENCH_CUBES_MATERIAL=lit`, three
+interleaved pairs of 12 s, both arms built in one call by recompiler main `74ae464d8f4`'s msc
+(`--release`; the installed `26f8f1c3374` crashes on every shader macro, compiler inbox
+2026-11-20): the last per-second average 17.18 / 17.25 / 17.22 ms with staged rows against
+11.39 / 11.30 / 11.55 ms kept; stageRows 4.34 → 0.21 ms, appendRows 0.16 → 0.01 ms, buffer bytes
+a frame 7.18 MB → 0.45 MB. The PBR material does not draw kept on Metal yet: `litResidentPbr`'s
+nine group-1 resources pass the device's 16 (`types.ms` `GPU_MAX_BIND_GROUP_ENTRIES`) and stop in
+the Metal backend's arrays of 8 (`.inbox/void/2026-11-21-metal-backend-caps-bind-groups-at-8-entries.md`).
+Not measured: D3D12 against Bevy (the Windows msc has the same crash), and the PBR arm.
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
