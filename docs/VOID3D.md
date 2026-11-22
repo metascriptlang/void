@@ -6778,6 +6778,20 @@ collectVisible 6.0-7.5 ms on 12 threads (12.3-16.8 on one in the fifth run), sor
 1.1 ms, stageRows 0.29 ms. The frame follows prepareFrame, so it is still the CPU's. Not checked
 in this run: the picture (the screenshot was taken before the job started), Bevy's backend.
 
+**Where the batched cull's time goes, open (2026-11-22).** `flowCubes` (`b69c3358`) times
+`flow.collectVisibleCulled` and its batches alone, `flow.cullRanges`; its view keeps all 1.6M
+rows, so it magnifies what is placed per kept row. m1m, `-d:voidDummy`, three runs each:
+the whole walk 11.0-11.4 ms against 1.04-1.12 ms of batches. With the placing loop's body cut
+to a no-op over `range.kept` the walk still took 7.7-7.8 ms, and with `place` but no reads of the
+rows and materials 9.3 ms; the emitted C of that loop is plain (an index check and a store per
+element, no counts or copies). So most of the 10 ms is neither `place` nor the lookups; not yet
+located (`perf` is refused on rtx and oci-u, `perf_event_paranoid` 4; `sample` over ssh on m1m
+wrote nothing). d87: 38-40 ms against 3.8-3.9 ms. Two attempts measured worse and were reverted:
+writing each kept row's phase, layer, order and bin into per-phase arrays inside the batch
+(batches 3.9 → 11.7 ms on d87, walk 38 → 50 ms), and keeping each batch's `kept` storage across
+frames by moving it into the task and back, as Bevy's `Local<Parallel<…>>` queues persist (walk
+38 → 49-55 ms on d87).
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
