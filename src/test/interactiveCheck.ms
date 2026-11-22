@@ -3,7 +3,16 @@ import { MeshData, Rgba, addBox } from "../void3d/meshData";
 import { Material, Phase } from "../void3d/material";
 import { RenderState, Face } from "../gpu/state";
 import { Program } from "../void3d/gpu3d";
-import { Scene3D, NodeId3D, Transform3D, addMeshNode, setLocal, remove } from "../void3d/scene";
+import {
+	Scene3D,
+	NodeId3D,
+	Transform3D,
+	addMeshNode,
+	addGroup,
+	setLocal,
+	setVisible,
+	remove,
+} from "../void3d/scene";
 import { Camera3D, ProjectionKind } from "../void3d/camera";
 import { MouseButton, MouseCursor } from "../platform/appEvent";
 import {
@@ -14,11 +23,21 @@ import {
 	PointerAction,
 	PointerCamera,
 	PointerInput,
+	KeyAction,
+	KeyInput,
+	ANY_POINTER,
 	setInteractive,
 	removeInteractive,
 	dispatchPointers,
+	dispatchKeys,
 	cursorOf,
 	isOver,
+	focus,
+	blur,
+	hasFocus,
+	startCapture,
+	stopCapture,
+	isCapturing,
 } from "../void3d/interactive";
 import { contextOf, writeTables } from "./drawHelpers";
 import { DrawContext } from "../void3d/draw";
@@ -26,6 +45,7 @@ import { DrawContext } from "../void3d/draw";
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 
 struct Fixture {
+	context: DrawContext;
 	scene: Scene3D;
 	camera: PointerCamera;
 	interactives: Interactives;
@@ -75,6 +95,7 @@ function fixture(): Fixture {
 	};
 	const interactives = Interactives.create();
 	const made: Fixture = {
+		context: context,
 		scene: scene,
 		camera: camera,
 		interactives: interactives,
@@ -133,7 +154,7 @@ function told(fixture: Fixture, events: Readonly<Span<InteractiveEvent>>, checks
 	for (const event of events) {
 		if (event.kind == InteractiveEventKind.Check && !checks) { continue; }
 		const star: string = event.outside ? "*" : "";
-		const who: string = event.pointer == 0 ? "" : `@${event.pointer}`;
+		const who: string = event.pointer <= 0 ? "" : `@${event.pointer}`;
 		const word: string = `${event.kind.toString()}${star}:${nameOf(fixture, event.target)}${who}`;
 		words = words.length == 0 ? word : `${words} ${word}`;
 	}
@@ -254,4 +275,226 @@ test "a removed or freed interactive leaves the lists without an Out" {
 	const _removed: int32 = remove(fx.scene, fx.b);
 	const after = dispatchPointers(fx.interactives, fx.scene, fx.camera, []);
 	assert after.ok && after.value.length == 0;
+}
+
+function key(
+	fixture: Fixture, pointer: int32, action: KeyAction, x: float32, code: int32,
+): KeyInput {
+	const pixel: Vec3 = pixelOf(fixture, x);
+	return { pointer: pointer, action: action, x: pixel.x, y: pixel.y, keyCode: code, charCode: 0 };
+}
+
+function keyAt(fixture: Fixture, action: KeyAction, x: float32): KeyInput {
+	return key(fixture, 0, action, x, 65);
+}
+
+function runKeys(fixture: Fixture, inputs: Readonly<Span<KeyInput>>): string {
+	const events = dispatchKeys(fixture.interactives, fixture.scene, fixture.camera, inputs);
+	if (!events.ok) { return "error"; }
+	return told(fixture, events.value, false);
+}
+
+function focusOn(fixture: Fixture, node: NodeId3D): string {
+	return told(fixture, focus(fixture.interactives, fixture.scene, node), false);
+}
+
+function blurNow(fixture: Fixture): string {
+	return told(fixture, blur(fixture.interactives), false);
+}
+
+function propagating(fixture: Fixture, node: NodeId3D): void {
+	setInteractive(fixture.interactives, fixture.scene, node,
+		{ ...InteractiveSettings.defaults(), propagateEvents: true });
+}
+
+test "focus sends Focus, and moving it sends FocusLost to the old node before Focus to the new" {
+	const fx = fixture();
+	assert focusOn(fx, fx.a) == "Focus:A";
+	assert hasFocus(fx.interactives, fx.a) && !hasFocus(fx.interactives, fx.b);
+	assert focusOn(fx, fx.a) == "";
+	assert focusOn(fx, fx.b) == "FocusLost:A Focus:B";
+	assert hasFocus(fx.interactives, fx.b) && !hasFocus(fx.interactives, fx.a);
+	assert blurNow(fx) == "FocusLost:B";
+	assert !hasFocus(fx.interactives, fx.b);
+	assert blurNow(fx) == "";
+}
+
+test "a node that cancels events refuses focus and refuses to give it up" {
+	const fx = fixture();
+	setInteractive(fx.interactives, fx.scene, fx.f,
+		{ ...InteractiveSettings.defaults(), cancelEvents: true });
+	assert focusOn(fx, fx.f) == "Focus:F";
+	assert !hasFocus(fx.interactives, fx.f);
+	assert focusOn(fx, fx.a) == "Focus:A";
+	setInteractive(fx.interactives, fx.scene, fx.a,
+		{ ...InteractiveSettings.defaults(), cancelEvents: true });
+	assert focusOn(fx, fx.b) == "FocusLost:A";
+	assert hasFocus(fx.interactives, fx.a) && !hasFocus(fx.interactives, fx.b);
+	assert blurNow(fx) == "FocusLost:A";
+	assert hasFocus(fx.interactives, fx.a);
+}
+
+test "a node that is not an interactive takes no focus" {
+	const fx = fixture();
+	removeInteractive(fx.interactives, fx.scene, fx.a);
+	assert focusOn(fx, fx.a) == "";
+	assert !hasFocus(fx.interactives, fx.a);
+}
+
+test "a push anywhere but on the focused node blurs it, per pointer push" {
+	const fx = fixture();
+	assert focusOn(fx, fx.a) == "Focus:A";
+	assert run(fx, [at(fx, PointerAction.Push, -2.0)]) == "Push:A Over:A";
+	assert hasFocus(fx.interactives, fx.a);
+	assert run(fx, [second(fx, PointerAction.Push, -2.0)]) == "Push:A@1 Over:A@1";
+	assert hasFocus(fx.interactives, fx.a);
+	assert run(fx, [at(fx, PointerAction.Release, 2.0)]) == "Release:B Release*:A ReleaseOutside:A Out:A Over:B";
+	assert hasFocus(fx.interactives, fx.a);
+	assert run(fx, [second(fx, PointerAction.Push, 2.0)]) == "Push:B@1 FocusLost:A Out:A@1 Over:B@1";
+	assert !hasFocus(fx.interactives, fx.a);
+	assert focusOn(fx, fx.a) == "Focus:A";
+	assert run(fx, [at(fx, PointerAction.Push, 4.0)]) == "FocusLost:A Out:B";
+	assert !hasFocus(fx.interactives, fx.a);
+}
+
+test "key and text events go to the focused node wherever the pointer is" {
+	const fx = fixture();
+	assert focusOn(fx, fx.a) == "Focus:A";
+	const events = dispatchKeys(fx.interactives, fx.scene, fx.camera, [
+		key(fx, 0, KeyAction.Down, 2.0, 65),
+		key(fx, 0, KeyAction.Text, 2.0, 0),
+		key(fx, 1, KeyAction.Up, 4.0, 66),
+	]);
+	assert events.ok;
+	if (!events.ok) { return; }
+	assert told(fx, events.value, false) == "KeyDown:A TextInput:A KeyUp:A@1";
+	assert events.value[0].keyCode == 65 && events.value[2].keyCode == 66;
+}
+
+test "with no focus a key goes through picking at the pointer, and nowhere over nothing" {
+	const fx = fixture();
+	assert runKeys(fx, [keyAt(fx, KeyAction.Down, 2.0)]) == "KeyDown:B";
+	assert runKeys(fx, [keyAt(fx, KeyAction.Up, 4.0)]) == "";
+	assert runKeys(fx, [key(fx, 1, KeyAction.Text, -2.0, 0)]) == "TextInput:A@1";
+}
+
+test "a focused node that propagates lets the key and the wheel on to picking" {
+	const fx = fixture();
+	assert focusOn(fx, fx.a) == "Focus:A";
+	propagating(fx, fx.a);
+	assert runKeys(fx, [keyAt(fx, KeyAction.Down, 2.0)]) == "KeyDown:A KeyDown:B";
+	assert run(fx, [at(fx, PointerAction.Wheel, 2.0)]) == "Wheel:A Wheel:B";
+	setInteractive(fx.interactives, fx.scene, fx.a, InteractiveSettings.defaults());
+	assert run(fx, [at(fx, PointerAction.Wheel, 2.0)]) == "Wheel:A";
+}
+
+test "the wheel goes to the focused node, and a hidden focus is lost before it" {
+	const fx = fixture();
+	assert focusOn(fx, fx.a) == "Focus:A";
+	const wheel = dispatchPointers(fx.interactives, fx.scene, fx.camera,
+		[at(fx, PointerAction.Wheel, 2.0)]);
+	assert wheel.ok;
+	if (!wheel.ok) { return; }
+	assert told(fx, wheel.value, false) == "Wheel:A";
+	assert wheel.value[0].wheelDelta == 2.5;
+	setVisible(fx.scene, fx.a, false);
+	assert run(fx, [at(fx, PointerAction.Wheel, 2.0)]) == "FocusLost:A Wheel:B";
+	assert !hasFocus(fx.interactives, fx.a);
+}
+
+test "focus is lost when the node is hidden, also through a hidden parent" {
+	const fx = fixture();
+	assert focusOn(fx, fx.a) == "Focus:A";
+	setVisible(fx.scene, fx.a, false);
+	assert run(fx, []) == "FocusLost:A";
+	assert !hasFocus(fx.interactives, fx.a);
+	const group: NodeId3D = addGroup(fx.scene, fx.scene.rootId(), Transform3D.identity());
+	const added = addMeshNode(fx.scene, group, Transform3D.fromTranslation(vec3(-6.0, 0.0, 0.0)),
+		fx.context.meshAt(0), fx.context.materialAt(0));
+	if (!added.ok) { unreachable; }
+	setInteractive(fx.interactives, fx.scene, added.value, InteractiveSettings.defaults());
+	assert told(fx, focus(fx.interactives, fx.scene, added.value), false) == "Focus:?";
+	assert runKeys(fx, []) == "";
+	assert hasFocus(fx.interactives, added.value);
+	setVisible(fx.scene, group, false);
+	assert runKeys(fx, [keyAt(fx, KeyAction.Down, 4.0)]) == "FocusLost:?";
+	assert !hasFocus(fx.interactives, added.value);
+}
+
+test "a removed or freed focused node drops focus without FocusLost" {
+	const fx = fixture();
+	assert focusOn(fx, fx.a) == "Focus:A";
+	removeInteractive(fx.interactives, fx.scene, fx.a);
+	assert !hasFocus(fx.interactives, fx.a);
+	assert runKeys(fx, [keyAt(fx, KeyAction.Down, 2.0)]) == "KeyDown:B";
+	assert focusOn(fx, fx.b) == "Focus:B";
+	const _removed: int32 = remove(fx.scene, fx.b);
+	assert runKeys(fx, []) == "";
+	assert !hasFocus(fx.interactives, fx.b);
+	assert run(fx, [at(fx, PointerAction.Push, 4.0)]) == "";
+}
+
+test "a captured pointer sends raw events to the capturing node and not through picking" {
+	const fx = fixture();
+	assert run(fx, [at(fx, PointerAction.Move, 2.0)]) == "Move:B Over:B";
+	assert told(fx, startCapture(fx.interactives, fx.scene, fx.a, ANY_POINTER), false) == "";
+	assert isCapturing(fx.interactives, fx.a) && !isCapturing(fx.interactives, fx.b);
+	const events = dispatchPointers(fx.interactives, fx.scene, fx.camera, [
+		at(fx, PointerAction.Move, -2.0),
+		at(fx, PointerAction.Push, 2.0),
+		at(fx, PointerAction.Release, 2.0),
+		at(fx, PointerAction.Wheel, 2.0),
+	]);
+	assert events.ok;
+	if (!events.ok) { return; }
+	assert told(fx, events.value, true) == "Move:A Push:A Release:A Wheel:A";
+	assert Math.abs(events.value[1].screenX - pixelOf(fx, 2.0).x) < 0.01;
+	assert isOver(fx.interactives, 0, fx.b);
+	const still = dispatchPointers(fx.interactives, fx.scene, fx.camera, []);
+	assert still.ok && still.value.length == 0;
+	assert told(fx, stopCapture(fx.interactives), false) == "CaptureCancel:A";
+	assert !isCapturing(fx.interactives, fx.a);
+	assert stopCapture(fx.interactives).length == 0;
+	assert run(fx, [at(fx, PointerAction.Move, -2.0)]) == "Move:A Out:B Over:A";
+}
+
+test "a capture replaced by another cancels the first, and leaving the window still sends Out" {
+	const fx = fixture();
+	assert run(fx, [at(fx, PointerAction.Move, 2.0)]) == "Move:B Over:B";
+	assert told(fx, startCapture(fx.interactives, fx.scene, fx.a, ANY_POINTER), false) == "";
+	assert told(fx, startCapture(fx.interactives, fx.scene, fx.f, ANY_POINTER), false) ==
+		"CaptureCancel:A";
+	assert run(fx, [at(fx, PointerAction.Leave, 2.0)]) == "Out:B";
+	assert isCapturing(fx.interactives, fx.f);
+}
+
+test "a capture bound to one pointer leaves the other pointer to picking" {
+	const fx = fixture();
+	assert told(fx, startCapture(fx.interactives, fx.scene, fx.a, 1), false) == "";
+	assert run(fx, [at(fx, PointerAction.Move, 2.0), second(fx, PointerAction.Move, 2.0)]) ==
+		"Move:B Over:B Move:A@1";
+	assert runKeys(fx, [key(fx, 1, KeyAction.Down, 2.0, 7), key(fx, 0, KeyAction.Down, 2.0, 8)]) ==
+		"KeyDown:A@1 KeyDown:B";
+}
+
+test "a capturing node that propagates lets the event on to picking; the capture beats focus" {
+	const fx = fixture();
+	assert focusOn(fx, fx.b) == "Focus:B";
+	assert told(fx, startCapture(fx.interactives, fx.scene, fx.a, ANY_POINTER), false) == "";
+	assert runKeys(fx, [keyAt(fx, KeyAction.Down, 2.0)]) == "KeyDown:A";
+	propagating(fx, fx.a);
+	assert runKeys(fx, [keyAt(fx, KeyAction.Down, -2.0)]) == "KeyDown:A KeyDown:B";
+	assert run(fx, [at(fx, PointerAction.Move, 2.0)]) == "Move:A Move:B Over:B";
+}
+
+test "a removed capturing node ends the capture without CaptureCancel" {
+	const fx = fixture();
+	assert told(fx, startCapture(fx.interactives, fx.scene, fx.a, ANY_POINTER), false) == "";
+	removeInteractive(fx.interactives, fx.scene, fx.a);
+	assert !isCapturing(fx.interactives, fx.a);
+	assert run(fx, [at(fx, PointerAction.Move, 2.0)]) == "Move:B Over:B";
+	assert told(fx, startCapture(fx.interactives, fx.scene, fx.b, ANY_POINTER), false) == "";
+	const _removed: int32 = remove(fx.scene, fx.b);
+	assert run(fx, [at(fx, PointerAction.Move, 4.0)]) == "";
+	assert !isCapturing(fx.interactives, fx.b);
 }
