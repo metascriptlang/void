@@ -6767,6 +6767,17 @@ Measured on m1m (Metal, 8 cores), PBR, 1.6M sphere layout, three interleaved pai
 batches wait on the slowest. flowCubes times `collectVisible`, the walk without cull rows, so it
 does not see the change.
 
+**Sixth run, against Bevy on d87 (2026-11-22).** Kept rows and the batched cull, tree `3a773ba5`
+less the camera fix (`bd97bb14` plus the Interactive lane), msc `746ddd7bf0c` built on d87,
+`--release`, D3D12, the fifth run's driver and Bevy binary, one quiet window, three rounds:
+medians of the per-second averages void3d 9.69, 7.95 and 7.87 ms; Bevy 22.73 and 21.87 ms (its
+third round stopped on `DeviceLost`); Bevy without indirect drawing 21.88, 22.10 and 21.79 ms.
+A void3d-only round with `BENCH_CUBES_PHASES=1` read `cubes.framebuffer 1920x1080 requested
+1920x1080`, about 117,200 visible cubes a frame at 4 samples, prepareFrame 8.6-10.5 ms of which
+collectVisible 6.0-7.5 ms on 12 threads (12.3-16.8 on one in the fifth run), sortByMaterial
+1.1 ms, stageRows 0.29 ms. The frame follows prepareFrame, so it is still the CPU's. Not checked
+in this run: the picture (the screenshot was taken before the job started), Bevy's backend.
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
