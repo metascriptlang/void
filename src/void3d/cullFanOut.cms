@@ -1,0 +1,28 @@
+// Bevy's par_iter_mut over the cull rows (84e2d2c bevy_ecs/src/batching.rs calc_batch_size): one
+// batch a pool thread, each ceil(rows / threads) long, read in parallel; the caller places the
+// batches' rows in batch order, so the lists equal one walk's.
+
+import { availableParallelism } from "std/os";
+import { Frustum3D } from "./frustum";
+import { ItemCulls } from "./itemCull";
+import { VisibleRange, cullRange } from "./visibleRange";
+
+const THREADS: int32 = availableParallelism();
+
+export function cullRanges(
+	culls: Readonly<ItemCulls>,
+	frustum: Frustum3D,
+	trusted: Readonly<Vec<boolean>>,
+	shadowOnly: Readonly<Vec<boolean>>,
+	early: boolean,
+): VisibleRange[] {
+	const count: int32 = culls.rows.length as int32;
+	const size: int32 = Math.max(1, (count + THREADS - 1) / THREADS) as int32;
+	let handles: Promise<VisibleRange>[] = [];
+	for (let first = 0; first < count; first += size) {
+		const start: int32 = first;
+		const end: int32 = Math.min(count, first + size) as int32;
+		handles.push(spawn(() => cullRange(culls, frustum, trusted, shadowOnly, early, start, end)));
+	}
+	return await Promise.all(handles);
+}

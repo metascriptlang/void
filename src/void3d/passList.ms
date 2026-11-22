@@ -29,8 +29,9 @@ import { center } from "./bounds";
 import {
 	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
 } from "./frameSteps";
-import { ItemCulls, trusts, sphereBehind, sameBatchBins, keptWorld, bySphere } from "./itemCull";
-import { Vec4 } from "../math/math3d";
+import { ItemCulls, trusts, sameBatchBins } from "./itemCull";
+import { VisibleRange } from "./visibleRange";
+import { cullRanges } from "./cullFanOut";
 
 // Float offsets of the view-projection column that yields clip z, in the camera block
 // (shader3d.ms `VertexParams`, viewProj first): Heaps' cam._13, _23, _33, _43.
@@ -342,10 +343,6 @@ export function collectVisible(
 	return excluded;
 }
 
-function normalLength(plane: Vec4): float32 {
-	return Math.sqrt(plane.x * plane.x + plane.y * plane.y + plane.z * plane.z) as float32;
-}
-
 // collectVisible over `culls`, the rows its items' owner wrote (itemCull.ms): a row with a sphere
 // of a trusted mesh is refused by its sphere first and, when the sphere survives, by its box over
 // the world the rows kept (keptWorld), so it never reads its item; any other row is culled as
@@ -384,46 +381,32 @@ export function collectVisibleCulled(
 	for (let m = 0; m < (materials.length as int32); m++) {
 		if (materials[m].castShadows == ShadowCasting.Only) { early = false; }
 	}
-	const left: float32 = normalLength(frustum.left);
-	const right: float32 = normalLength(frustum.right);
-	const bottom: float32 = normalLength(frustum.bottom);
-	const top: float32 = normalLength(frustum.top);
-	const near: float32 = normalLength(frustum.nearPlane);
-	const far: float32 = normalLength(frustum.farPlane);
+	let shadowOnly: Vec<boolean> = [];
+	for (let m = 0; m < (materials.length as int32); m++) {
+		shadowOnly.push(materials[m].castShadows == ShadowCasting.Only);
+	}
 	let excluded: int32 = 0;
-	for (let i = 0; i < (items.length as int32); i++) {
-		const sphere: Vec4 = culls.spheres[i];
-		const spherical: boolean = bySphere(sphere);
-		const inside: boolean = !spherical || (!sphereBehind(frustum.left, left, sphere) &&
-			!sphereBehind(frustum.right, right, sphere) &&
-			!sphereBehind(frustum.bottom, bottom, sphere) &&
-			!sphereBehind(frustum.top, top, sphere) &&
-			!sphereBehind(frustum.nearPlane, near, sphere) &&
-			!sphereBehind(frustum.farPlane, far, sphere));
-		if (early && !inside) {
-			excluded = excluded + 1;
-			continue;
+	const ranges: VisibleRange[] = cullRanges(culls, frustum, trusted, shadowOnly, early);
+	for (const range of ranges) {
+		excluded = excluded + range.excluded;
+		for (const entry of range.kept) {
+			const i: int32 = entry < 0 ? -entry - 1 : entry;
+			if (entry < 0 && !visibleIn(items[i], meshes, frustum)) {
+				excluded = excluded + 1;
+				continue;
+			}
+			const material: int32 = culls.rows[i].material;
+			const layer: int32 = materials[material].layer;
+			const order: int32 = culls.rows[i].order;
+			const bin: int32 = culls.rows[i].bin;
+			match (materials[material].phase) {
+				Phase.Opaque => place(opaque, i, layer, order, bin),
+				Phase.Alpha => place(alpha, i, layer, order, bin),
+				Phase.Additive => place(additive, i, layer, order, bin),
+				Phase.Decal => place(decal, i, layer, order, bin),
+				Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order, bin),
+			};
 		}
-		const material: int32 = culls.rows[i].material;
-		if (materials[material].castShadows == ShadowCasting.Only) { continue; }
-		const mesh: int32 = culls.rows[i].mesh;
-		const visible: boolean = spherical && trusted[mesh] ?
-			inside && frustum.intersectsBounds(meshes[mesh].bounds, culls.keptWorld(i)) :
-			visibleIn(items[i], meshes, frustum);
-		if (!visible) {
-			excluded = excluded + 1;
-			continue;
-		}
-		const layer: int32 = materials[material].layer;
-		const order: int32 = culls.rows[i].order;
-		const bin: int32 = culls.rows[i].bin;
-		match (materials[material].phase) {
-			Phase.Opaque => place(opaque, i, layer, order, bin),
-			Phase.Alpha => place(alpha, i, layer, order, bin),
-			Phase.Additive => place(additive, i, layer, order, bin),
-			Phase.Decal => place(decal, i, layer, order, bin),
-			Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order, bin),
-		};
 	}
 	return excluded;
 }
