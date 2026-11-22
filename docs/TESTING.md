@@ -605,6 +605,11 @@ timestamp. Demo all-off was a new consumer: 974297 B WebGPU, 869347 B WebGL2.
 | Outline | 14359 | 14361 |
 
 All 24 experiment/demo rows, including on/off byte counts, are in `tests/bench/wasmBudget.txt`.
+The tables above are their first measurement. Re-recorded 2026-11-23 on BUILD `f73aad09e81`, after
+the compiler emitted module `const` literal tables as static data instead of init code: the
+shaper module's linked cost on the experiment entry fell from 950 327 to 534 312 B on WebGPU, and
+from 951 808 to 534 926 B on WebGL2. The void tree changed over the same span too, so not all of
+that drop is the compiler's.
 The existing experiment script compares linked artifacts with those budgets. A malformed numeric
 row used to emit an arithmetic diagnostic but return success; full-row validation now refuses
 it before arithmetic. `scripts/wasmBudget.test.sh` holds wrong-byte/malformed-row controls and
