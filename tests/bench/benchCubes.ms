@@ -12,7 +12,10 @@
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick } from "./frameTimeLog";
 import {
-	Mat4, Quat, Vec3, vec3, identity, quatBetween, quatOfRotation, rotationX, rotationZ,
+	LAYOUT_WIDTH, LAYOUT_HEIGHT, SPHERE_RADIUS, cubesCamera, lookingAt, placed, spherePlacement,
+} from "./cubesLayout";
+import {
+	Mat4, Vec3, vec3, identity, quatBetween, rotationX, rotationZ,
 	identityQuat, Vec4,
 } from "../../src/math/math3d";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
@@ -35,7 +38,7 @@ import {
 	addMeshData, addMaterial, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { setCameraPosition } from "../../src/void3d/renderer";
 import {
 	Scene3D, NodeId3D, SceneError, Transform3D, LightInstance, LightKind, LightError,
@@ -60,9 +63,6 @@ extern function voidRunConfigured(
 const WIDTH: int32 = 1920;
 const HEIGHT: int32 = 1080;
 const SAMPLES: int32 = positiveEnv("BENCH_CUBES_SAMPLES", 4);
-// WIDTH and HEIGHT of many_cubes.rs, which size the sphere and the cube layout.
-const LAYOUT_WIDTH: float64 = 200.0;
-const LAYOUT_HEIGHT: float64 = 200.0;
 // Bevy draws the one mesh's half size from a seeded rng in [0.25, 0.75]; the centre stands in
 // until that value is read from a Bevy run.
 const HALF_SIZE: float32 = 0.5;
@@ -219,27 +219,6 @@ function whiteMaterial(): MaterialId {
 	unreachable;
 }
 
-// Transform::looking_at(target, Vec3::Y): -Z faces the target, +X is up crossed with +Z.
-function lookingAt(eye: Vec3, target: Vec3): Mat4 {
-	const back: Vec3 = (eye - target).normalized();
-	const across: Vec3 = vec3(0.0, 1.0, 0.0).cross(back);
-	if (across.lengthSquared() == 0.0) {
-		return { ...identity(), m41: eye.x, m42: eye.y, m43: eye.z };
-	}
-	const right: Vec3 = across.normalized();
-	const up: Vec3 = back.cross(right);
-	return {
-		m11: right.x, m12: right.y, m13: right.z, m14: 0.0,
-		m21: up.x, m22: up.y, m23: up.z, m24: 0.0,
-		m31: back.x, m32: back.y, m33: back.z, m34: 0.0,
-		m41: eye.x, m42: eye.y, m43: eye.z, m44: 1.0,
-	};
-}
-
-function placed(position: Vec3, rotation: Quat, scale: float32): Transform3D {
-	return { position: position, rotation: rotation, scale: vec3(scale, scale, scale) };
-}
-
 function addCube(mesh: MeshId, material: MaterialId, local: Transform3D): void {
 	const added: Result<NodeId3D, SceneError> =
 		addMeshNode(scene, scene.rootId(), local, mesh, material);
@@ -249,26 +228,10 @@ function addCube(mesh: MeshId, material: MaterialId, local: Transform3D): void {
 	}
 }
 
-// many_cubes.rs Layout::Sphere: a Fibonacci spiral on a sphere of radius WIDTH * 2.5, each cube
-// looking at the centre, inside an inverted box of side radius * 2.2.
+// many_cubes.rs Layout::Sphere (cubesLayout.ms), inside an inverted box of side radius * 2.2.
 function sphereLayout(count: int32, mesh: MeshId, material: MaterialId): void {
-	const radius: float64 = LAYOUT_WIDTH * 2.5;
-	const golden: float64 = 0.5 * (1.0 + Math.sqrt(5.0));
-	const epsilon: float64 = 0.36;
-	for (let i = 0; i < count; i++) {
-		const at: float64 = i as float64;
-		const theta: float64 = Math.PI * 2.0 * (at / golden);
-		const phi: float64 = Math.acos(
-			1.0 - 2.0 * (at + epsilon) / ((count as float64) - 1.0 + 2.0 * epsilon),
-		);
-		const p: Vec3 = vec3(
-			(radius * Math.cos(theta) * Math.sin(phi)) as float32,
-			(radius * Math.sin(theta) * Math.sin(phi)) as float32,
-			(radius * Math.cos(phi)) as float32,
-		);
-		addCube(mesh, material, placed(p, quatOfRotation(lookingAt(p, vec3(0.0, 0.0, 0.0))), 1.0));
-	}
-	const side: float32 = (radius * 2.2) as float32;
+	for (let i = 0; i < count; i++) { addCube(mesh, material, spherePlacement(i, count)); }
+	const side: float32 = (SPHERE_RADIUS * 2.2) as float32;
 	addCube(cuboid(vec3(side * 0.5, side * 0.5, side * 0.5)), whiteMaterial(),
 		placed(vec3(0.0, 0.0, 0.0), identityQuat(), -1.0));
 }
@@ -350,19 +313,7 @@ function init(): void {
 }
 
 function cameraView(): CameraView {
-	const world: Mat4 = {
-		...cameraRotation, m41: cameraPosition.x, m42: cameraPosition.y, m43: cameraPosition.z,
-	};
-	const request: Camera3D = {
-		position: cameraPosition, yaw: 0.0, pitch: 0.0, orientation: null,
-		nearPlane: 0.1, farPlane: 1000.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: (Math.PI / 4.0) as float32 },
-	};
-	const camera: Result<Camera3D, CameraError> = Camera3D.fromWorld(world, request);
-	if (!camera.ok) { unreachable; }
-	const view: Result<CameraView, CameraError> = camera.value.resolve(fbWidth(), fbHeight());
-	if (view.ok) { return view.value; }
-	unreachable;
+	return cubesCamera(cameraRotation, cameraPosition, fbWidth(), fbHeight());
 }
 
 function frame(): void {
