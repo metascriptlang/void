@@ -46,7 +46,8 @@ function session(url) {
 		} else if (msg.method === 'Runtime.consoleAPICalled') {
 			logs.push(msg.params.args.map((a) => a.value ?? '').join(' '));
 		} else if (msg.method === 'Runtime.exceptionThrown') {
-			logs.push(`EXCEPTION ${msg.params.exceptionDetails.text}`);
+			const d = msg.params.exceptionDetails;
+			logs.push(`EXCEPTION ${d.exception?.description ?? d.text}`);
 		}
 	};
 	const send = (method, params = {}) => new Promise((resolve) => {
