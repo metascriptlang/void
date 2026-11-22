@@ -29,11 +29,19 @@ fi
 
 if [ "${1:-}" != "--compare" ]; then
 	rm -rf "$SERVE" "out/golden/$CAPTURED"
-	if [ "$JS" = 1 ]; then
+	if [ "$JS" = 1 ] && [ -n "${VOID_GOLDEN_JS_BUNDLE:-}" ]; then
+		# msc's bundle of the runner emitted elsewhere, by a compiler this host does not have; shipped as
+		# build-web.sh ships one.
+		mkdir -p "$SERVE"
+		sh scripts/jsMinify.sh "$VOID_GOLDEN_JS_BUNDLE" "$SERVE/runnerWeb.js" > out/golden-web-js-build.log 2>&1 \
+			|| { echo "FAIL the JS runner does not minify — see out/golden-web-js-build.log"; exit 1; }
+	elif [ "$JS" = 1 ]; then
 		VOID_WEB_JS_ENTRY=tests/golden/runnerWeb.jms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS=js-gl \
 			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" VOID_WEB_JS_ASSETS="" \
 			sh scripts/build-web.sh > out/golden-web-js-build.log 2>&1 \
 			|| { echo "FAIL the JS runner does not build — see out/golden-web-js-build.log"; exit 1; }
+	fi
+	if [ "$JS" = 1 ]; then
 		# The page fetches every file a scene may read, at the path the scene names.
 		files="$(find assets tests/fonts -type f \( -name '*.ttf' -o -name '*.otf' -o -name '*.png' \) | sort)"
 		for f in $files; do mkdir -p "$SERVE/$(dirname "$f")"; cp "$f" "$SERVE/$f"; done
