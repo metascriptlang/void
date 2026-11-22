@@ -1,6 +1,14 @@
 // benchClock.h on the browser's JS target: like the emscripten build, a page has no CPU-time
-// clock, and the JS host does not time a frame's work, so every reading is absent (negative).
+// clock, and the JS host does not time a frame's work, so every reading is absent (negative). A page
+// has no process either: the end of a run is told to the page as voidExit, as the emscripten
+// build's onExit does.
 
 export function benchThreadCpuMs(): float64 { return -1.0; }
 export function benchProcessCpuMs(): float64 { return -1.0; }
 export function benchFrameWorkMs(): float64 { return -1.0; }
+
+extern function pageExit(code: int32): void from "((c)=>{globalThis.voidExit=c;})(#)";
+
+export function benchExit(code: int32): void {
+	pageExit(code);
+}

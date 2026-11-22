@@ -1,1 +1,5 @@
 export { benchFrameWorkMs, benchProcessCpuMs, benchThreadCpuMs } from "./benchClock.h";
+
+export function benchExit(code: int32): void {
+	process.exit(code);
+}

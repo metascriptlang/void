@@ -1,4 +1,4 @@
-import { benchFrameWorkMs, benchProcessCpuMs, benchThreadCpuMs } from "./benchClock";
+import { benchExit, benchFrameWorkMs, benchProcessCpuMs, benchThreadCpuMs } from "./benchClock";
 import { Texture } from "../gpu/texture";
 import { DEFAULT_FONT, addFallbackFont } from "../void2d/font";
 // void2d frame budget (docs/TESTING.md "T4"): a UI scene of 10 000 cards, each a Rect with
@@ -542,7 +542,7 @@ export function benchFrame(): void {
 	if (frameIndex > warmupFrames + 1) { frameWorkMs = frameWorkMs + benchFrameWorkMs(); }
 	if (frameIndex == warmupFrames + MEASURED_FRAMES + 1) {
 		report();
-		process.exit(0);
+		benchExit(0);
 	}
 	if (frameIndex == warmupFrames + 1) {
 		threadCpuStarted = benchThreadCpuMs();
