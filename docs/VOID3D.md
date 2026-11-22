@@ -6742,10 +6742,13 @@ interleaved pairs of 12 s, both arms built in one call by recompiler main `74ae4
 (`--release`; the installed `26f8f1c3374` crashes on every shader macro, compiler inbox
 2026-11-20): the last per-second average 17.18 / 17.25 / 17.22 ms with staged rows against
 11.39 / 11.30 / 11.55 ms kept; stageRows 4.34 → 0.21 ms, appendRows 0.16 → 0.01 ms, buffer bytes
-a frame 7.18 MB → 0.45 MB. The PBR material does not draw kept on Metal yet: `litResidentPbr`'s
-nine group-1 resources pass the device's 16 (`types.ms` `GPU_MAX_BIND_GROUP_ENTRIES`) and stop in
-the Metal backend's arrays of 8 (`.inbox/void/2026-11-21-metal-backend-caps-bind-groups-at-8-entries.md`).
-Not measured: D3D12 against Bevy (the Windows msc has the same crash), and the PBR arm.
+a frame 7.18 MB → 0.45 MB. The PBR material draws kept on Metal since the backend sizes bind
+groups by the device's 16 entries (`d3773a31`); `VOID_KEPT_ROWS_PBR=1` runs `keptRows.ms` on the
+PBR key, PASS on m1m with its control failing. Same host and layout, default PBR material, the
+installed msc `45ec4b08095`, three interleaved pairs of 12 s, the staged arm built with
+`residentOf` returning null: medians 18.67 / 19.28 / 19.12 ms staged against 16.67 / 16.67 /
+16.09 ms kept, prepareFrame ~19.5 → ~11.6 ms, 7.63 MB → 0.45 MB a frame; collectVisible stays
+~9 ms of it in both arms. Not measured: D3D12 against Bevy.
 
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
