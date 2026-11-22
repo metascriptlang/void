@@ -79,10 +79,13 @@ function judge(
 	budgets: PendingBudget[],
 	backend: string,
 	captured: string,
+	sameAs: string,
 ): Verdict {
-	const goldenPath: string = `${GOLDEN_ROOT}/${backend}/${row.name}.png`;
+	const goldenPath: string = sameAs.length > 0
+		? `${ACTUAL_ROOT}/${sameAs}/${row.name}.png`
+		: `${GOLDEN_ROOT}/${backend}/${row.name}.png`;
 	const actualPath: string = `${ACTUAL_ROOT}/${captured}/${row.name}.png`;
-	const cross: boolean = !captured.equals(backend);
+	const cross: boolean = sameAs.length == 0 && !captured.equals(backend);
 
 	if (voidPngLoad(1, actualPath) == 0) {
 		console.log(`FAIL ${row.name} was not captured (${actualPath} is missing)`);
@@ -105,7 +108,7 @@ function judge(
 	}
 
 	// The deliberately wrong golden: the comparator has to report it, or it cannot fail at all.
-	if (row.name.equals(MUST_FAIL_SCENE)) {
+	if (sameAs.length == 0 && row.name.equals(MUST_FAIL_SCENE)) {
 		const differ: int32 = voidPngDiff();
 		if (differ > 0) {
 			reportDiff(row.name, differ);
@@ -129,8 +132,11 @@ function runComparison(): int32 {
 	// under the cross-backend bound instead of byte identity.
 	const conform: string = env.get("VOID_CONFORM");
 	const captured: string = conform.length > 0 ? conform : backend;
+	// VOID_SAME_AS names a captured set the VOID_CONFORM captures must equal byte for byte, with no
+	// budget: the same renderer reached another way (a --target=js build against its wasm twin).
+	const sameAs: string = env.get("VOID_SAME_AS");
 	const read = readPendingBudgets("golden:");
-	const budgets = read.rows;
+	const budgets: PendingBudget[] = sameAs.length > 0 ? [] : read.rows;
 	const rows = sceneRows();
 	let passed: int32 = 0;
 	let pending: int32 = 0;
@@ -138,13 +144,13 @@ function runComparison(): int32 {
 	let excluded: int32 = 0;
 
 	for (const row of rows) {
-		const why: string = sceneExclusion(captured, row.name);
+		const why: string = sceneExclusion(sameAs.length > 0 ? sameAs : captured, row.name);
 		if (why.length > 0) {
 			console.log(`EXCLUDED ${row.name} ${why}`);
 			excluded = excluded + 1;
 			continue;
 		}
-		const verdict = judge(row, budgets, backend, captured);
+		const verdict = judge(row, budgets, backend, captured, sameAs);
 		if (verdict === Verdict.Pass) { passed = passed + 1; }
 		else if (verdict === Verdict.PassPending) { pending = pending + 1; }
 		else { failed = failed + 1; }
@@ -155,7 +161,8 @@ function runComparison(): int32 {
 	if (read.malformed > 0) {
 		console.log(`golden ${captured}: ${read.malformed} unreadable ${PENDING_PATH} budget row(s)`);
 	}
-	console.log(`golden ${captured}: ${passed} pass, ${pending} pending, ${failed} fail of ${total}`
+	const label: string = sameAs.length > 0 ? `${captured} = ${sameAs}` : captured;
+	console.log(`golden ${label}: ${passed} pass, ${pending} pending, ${failed} fail of ${total}`
 		+ (excluded > 0 ? ` (${excluded} excluded)` : ""));
 	console.log(`pass rate ${(passed + pending) * 100 / total}%`);
 	return failed == 0 && read.malformed == 0 ? 0 : 1;
