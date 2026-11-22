@@ -7536,16 +7536,47 @@ host.setCursor(interactives.cursorOf(0));
   the first hovered node's (`selectCursor`), from Void's own `MouseCursor`.
 - `InteractiveEvent.point` is the world hit point (Bevy's `HitData.position`); Heaps' `relX/Y/Z`
   are that point in the interactive's space (`scene.globalToLocal`).
-- Not built: focus and key events, `startCapture` drags, `allowMultiClick` and the
-  one-click-per-frame guard, scene-wide listeners for unhandled events, `interactiveOffset`, a
-  collider shape other than the meshes under the node (`preciseShape`, `bestMatch`). Reading
-  window input stays the host's.
-- Checked on the CPU through a real camera ray (`src/test/interactiveCheck.ms`, 8 tests): over
+- Focus (`focus`, `blur`, `hasFocus`; `SceneEvents.hx:105-139`, `Interactive.hx:210-226`): `focus`
+  answers `Focus`, and when another node holds focus first `FocusLost` to it, then `Focus` to the
+  new one; a node with `cancelEvents` refuses both (Heaps reads `e.cancel`, which
+  `Interactive.hx:154-155` sets from `cancelEvents`), so it neither takes focus nor gives it up.
+  A node that is not a live interactive takes no focus, as an `Interactive` without a scene
+  does (`Interactive.hx:211`). A push that reaches no focused node blurs (`SceneEvents.hx:151,
+  228, 247`), so a push on the focused node keeps focus. Focus is one per `Interactives`, not per
+  pointer, because a key belongs to no pointer. A removed or freed focused node loses focus with
+  no `FocusLost` (`SceneEvents.hx:74-76`); a node hidden, or under a hidden parent below the root,
+  is blurred with `FocusLost` at the start of the next dispatch that carries a key or wheel, or at
+  its end (`SceneEvents.hx:131-139, 331-335`, `Scene.hx:122-129`).
+- Keys: `dispatchKeys` takes `KeyInput` (`KeyDown`, `KeyUp`, `Text` with a pointer's last
+  position) and answers `KeyDown`, `KeyUp` and `TextInput` events with `keyCode` and `charCode`.
+  Key, text and wheel go to the focused node first (`SceneEvents.hx:153-161`); it consumes them
+  unless its settings have `propagateEvents` or `cancelEvents`, which let the event on. With no
+  focus a key takes the picking path at the input's position, as Heaps' events carry the mouse
+  position (`Window.hl.hx:476`) and `Scene.handleEvent` does not look at the kind.
+- Capture (`startCapture(interactives, scene, node, pointer)`, `stopCapture`, `isCapturing`;
+  `SceneEvents.hx:357-366, 385-395`): Heaps takes a callback; here the capturing interactive is
+  the callback and receives the raw `Move`, `Push`, `Release`, `Wheel`, key and text events with
+  `screenX`/`screenY`, with no click, release-outside or hover work. The capture runs before focus
+  and picking, and it consumes an event unless the node's `propagateEvents` is set (Heaps: the
+  callback leaves `e.propagate` set). `pointer` is Heaps' `touchId`, `ANY_POINTER` its null; the
+  window-out `Leave` is not offered to a capture. While a capture is set no `Check` runs.
+  `startCapture` over another capture and `stopCapture` answer `CaptureCancel` for the old one
+  (Heaps' `onCancel`); a release does not end a capture. A removed or freed capturing node ends the
+  capture without `CaptureCancel` where Heaps keeps its callback; starting a capture on a node
+  that is not a live interactive stops with an error naming the call.
+- Not built: `allowMultiClick` and the one-click-per-frame guard, scene-wide listeners for
+  unhandled events, `interactiveOffset`, a collider shape other than the meshes under the node
+  (`preciseShape`, `bestMatch`). Reading window input stays the host's.
+- Checked on the CPU through a real camera ray (`src/test/interactiveCheck.ms`, 23 tests): over
   and out on move, the still-pointer check and leave, click on one node against release elsewhere
   (no click) and on nothing, the right button, a front node blocking the one behind against
   propagate, cancel and priority, the wheel on a node and on nothing, two pointers' own hover and
-  press, a removed and a freed node leaving the lists without `Out`. Mutations that keep walking
-  past a blocking node, or that forget which node was pressed, turn it red.
+  press, a removed and a freed node leaving the lists without `Out`, then focus and blur (order,
+  refusal by `cancelEvents`, a push on and off the focused node under two pointers, hidden and
+  removed focus), key and wheel routing with and without focus, and capture (raw events, no
+  `Check`, replaced and stopped, one pointer, propagate, removed node). Mutations that keep
+  walking past a blocking node, that forget which node was pressed, or that break any of those
+  orders turn it red.
 
 ### Retained light color: native/reference checkpoint
 
