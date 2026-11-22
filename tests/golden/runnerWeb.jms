@@ -1,0 +1,5 @@
+// The golden runner on the browser's JS target: the page's files first, then the runner.
+
+import "./webAssets";
+import "./runner";
+import "../../src/host/gpuWindow";

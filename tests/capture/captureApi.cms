@@ -1,0 +1,12 @@
+export {
+	voidCaptureBackend,
+	voidCaptureRenderer,
+	voidCaptureGrab,
+	voidCaptureWidth,
+	voidCaptureHeight,
+	voidCaptureSlotsDiffer,
+	voidCaptureUniform,
+	voidCaptureWritePng,
+	voidCaptureEnvInt,
+	voidCaptureExit,
+} from "./capture.h";

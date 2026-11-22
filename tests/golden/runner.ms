@@ -49,7 +49,7 @@ import {
 	voidCaptureWritePng,
 	voidCaptureEnvInt,
 	voidCaptureExit,
-} from "../capture/capture.h";
+} from "../capture/captureApi";
 
 @include("../../src/host/bridge.h");
 
