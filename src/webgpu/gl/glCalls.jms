@@ -373,6 +373,22 @@ function unavailable(what: string): never {
 
 const KIND_SIZES: int32[] = [4, 8, 1, 1, 2, 2, 4, 4, 8, 8];
 
+// The typed view WebGL2 takes pixels of each type through, as emscripten's heapObjectForWebGLType
+// (src/lib/libwebgl.js) picks the heap the wasm build hands over: a view of another type is
+// INVALID_OPERATION. Returned as an elementKind.
+function pixelViewKind(type: int32): int32 {
+	return match (type) {
+		0x1400 => 2,
+		0x1401 => 3,
+		0x1402 => 4,
+		0x1404 => 6,
+		0x1406 => 0,
+		0x1405 | 0x84FA | 0x8368 | 0x8C3B | 0x8C3E => 7,
+		0x1403 | 0x140B | 0x8033 | 0x8034 | 0x8363 | 0x8D61 => 5,
+		_ => stop(`pixel type 0x${type.toString(16)} has no typed view in WebGL2`),
+	};
+}
+
 extern function typedOf(
 	items: Js,
 	kind: int32,
@@ -700,7 +716,14 @@ export function oglTexSubImage<T>(
 			`oglTexSubImage: byte offset ${offset} must be a multiple of the ${size}-byte element`,
 		);
 	}
-	const pixels = asBytes(typedOf(tailAt(data), kind));
+	const pixelKind = pixelViewKind(type);
+	const pixelSize = KIND_SIZES[pixelKind] as int64;
+	if (offset % pixelSize != 0) {
+		stop(
+			`oglTexSubImage: byte offset ${offset} must be a multiple of the ${pixelSize}-byte pixel element`,
+		);
+	}
+	const pixels = typedOver(asBytes(typedOf(tailAt(data), kind)), pixelKind);
 	texSubImageView(
 		context,
 		target,
@@ -714,7 +737,7 @@ export function oglTexSubImage<T>(
 		format,
 		type,
 		pixels,
-		offset,
+		offset / pixelSize,
 	);
 }
 
