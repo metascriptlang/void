@@ -824,22 +824,21 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 	const passes: int32 = text.colourGlyphs > 0 ? 2 : 1;
 	const scaled: boolean = !translationOnly(world);
 	const lineEmits: boolean = instanced && passes == 1 && (s.lanes.length as int32) == 0;
+	const context = currentContext();
 	const key: LineEmitKey = {
 		world: world, col: col, scale: scale, shiftX: space.shiftX, shiftY: space.shiftY,
-		context: currentContext().id,
-		serial: currentContext().resetSerial,
-		clip: currentContext().clip,
+		context: context.id,
+		serial: context.resetSerial,
+		clip: context.clip,
 	};
 	const skips: boolean = lineEmits && writesLimited() && text.emitKey == key &&
 		sameRunColours(text);
 	const source: DrawContext2D | null = currentSpliceSource();
-	const sourceKey: LineEmitKey = {
-		world: world, col: col, scale: scale, shiftX: space.shiftX, shiftY: space.shiftY,
-		context: key.context, serial: source !== null ? (source as DrawContext2D).resetSerial : -1,
-		clip: key.clip,
-	};
-	const copies: boolean = lineEmits && source !== null && text.emitKey == sourceKey &&
-		sameRunColours(text);
+	let copies: boolean = false;
+	if (lineEmits && source !== null) {
+		const sourceKey: LineEmitKey = { ...key, serial: (source as DrawContext2D).resetSerial };
+		copies = text.emitKey == sourceKey && sameRunColours(text);
+	}
 	const lineCount: int32 = text.placedLines.length as int32;
 	const placedEnd: int32 = lineCount > 0
 		? text.placedLines[lineCount - 1].first + text.placedLines[lineCount - 1].count
