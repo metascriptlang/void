@@ -1,13 +1,13 @@
 #!/bin/sh
 # Guardrail 9 for WebGL2 (docs/TESTING.md): the golden runner built for the browser, every scene
 # captured in headless Chrome through scripts/webGolden.mjs, judged against the D3D11 goldens
-# under the cross-backend bound. --js builds the --target=js runner instead (tests/golden/runnerWeb.jms),
-# captures into out/golden/js-webgl2 and judges it equal, byte for byte, to the wasm captures in
-# out/golden/webgl2, so run the wasm pass first.
+# under the cross-backend bound. --wgpu does the same on WebGPU (out/golden/webgpu). --js builds
+# the --target=js runner instead (tests/golden/runnerWeb.jms), captures into out/golden/js-<api>
+# and judges it equal, byte for byte, to the wasm captures of the same API, so run the wasm pass first.
 #
-#   sh scripts/golden-web.sh                  build, capture, compare
-#   sh scripts/golden-web.sh --compare        compare what is already in out/golden/webgl2/
-#   sh scripts/golden-web.sh --js [--compare] the same for the JS runner against the wasm captures
+#   sh scripts/golden-web.sh [--wgpu]                  build, capture, compare
+#   sh scripts/golden-web.sh [--wgpu] --compare        compare what is already captured
+#   sh scripts/golden-web.sh [--wgpu] --js [--compare] the same for the JS runner against the wasm captures
 set -e
 cd "$(dirname "$0")/.."
 MSC="${MSC:-msc}"
@@ -15,15 +15,18 @@ MSC="${MSC:-msc}"
 PORT="${VOID_WEB_PORT:-8741}"
 OUT=out/web-golden
 
+API=webgl2
+WEB=gl
+[ "${1:-}" = "--wgpu" ] && { API=webgpu; WEB=wgpu; shift; }
 JS=0
 [ "${1:-}" = "--js" ] && { JS=1; shift; }
 if [ "$JS" = 1 ]; then
-	CAPTURED=js-webgl2
-	SERVE="$OUT/js-gl"
+	CAPTURED="js-$API"
+	SERVE="$OUT/js-$WEB"
 	PAGE=runnerJs.html
 else
-	CAPTURED=webgl2
-	SERVE="$OUT/gl"
+	CAPTURED="$API"
+	SERVE="$OUT/$WEB"
 	PAGE=runner.html
 fi
 
@@ -36,7 +39,7 @@ if [ "${1:-}" != "--compare" ]; then
 		sh scripts/jsMinify.sh "$VOID_GOLDEN_JS_BUNDLE" "$SERVE/runnerWeb.js" > out/golden-web-js-build.log 2>&1 \
 			|| { echo "FAIL the JS runner does not minify — see out/golden-web-js-build.log"; exit 1; }
 	elif [ "$JS" = 1 ]; then
-		VOID_WEB_JS_ENTRY=tests/golden/runnerWeb.jms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS=js-gl \
+		VOID_WEB_JS_ENTRY=tests/golden/runnerWeb.jms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS="js-$WEB" \
 			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" VOID_WEB_JS_ASSETS="" \
 			sh scripts/build-web.sh > out/golden-web-js-build.log 2>&1 \
 			|| { echo "FAIL the JS runner does not build — see out/golden-web-js-build.log"; exit 1; }
@@ -48,7 +51,7 @@ if [ "${1:-}" != "--compare" ]; then
 		printf '%s\n' $files | node -e 'process.stdout.write(JSON.stringify(require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean)))' \
 			> "$SERVE/assets.json"
 	else
-		VOID_WEB_ENTRY=tests/golden/runner.ms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS=gl \
+		VOID_WEB_ENTRY=tests/golden/runner.ms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS="$WEB" \
 			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" \
 			VOID_WEB_PRELOAD="--preload-file assets --preload-file tests/fonts" \
 			sh scripts/build-web.sh > out/golden-web-build.log 2>&1 \
@@ -72,7 +75,7 @@ rm -f out/goldenCompare.exe
 "$MSC" build tests/golden/compare.ms --output=out/goldenCompare.exe > out/golden-web-compare-build.log 2>&1 \
 	|| { echo "FAIL the comparator does not build — see out/golden-web-compare-build.log"; exit 1; }
 if [ "$JS" = 1 ]; then
-	VOID_CONFORM="$CAPTURED" VOID_SAME_AS=webgl2 out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
+	VOID_CONFORM="$CAPTURED" VOID_SAME_AS="$API" out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
 else
 	VOID_CONFORM="$CAPTURED" out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
 fi

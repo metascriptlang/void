@@ -16,7 +16,7 @@ const scenes = readFileSync(listPath, 'utf8').split(/\r?\n/).filter(Boolean).map
 
 const profile = mkdtempSync(join(tmpdir(), 'void-cdp-'));
 const browser = spawn(chrome, [
-	'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+	'--headless=new', '--enable-unsafe-webgpu', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
 	'--force-device-scale-factor=1', '--window-size=1024,768', '--no-first-run', 'about:blank',
 ], { stdio: 'ignore' });
 
