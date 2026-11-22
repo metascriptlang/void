@@ -220,6 +220,23 @@ test "refresh keeps the layer test on the steady path, and a layer change rebuil
 	assert refresh(scene, items) == 1;
 }
 
+test "selecting the active camera again leaves the draw list as it is" {
+	const context: DrawContext = contextOf(1, 1);
+	const scene: Scene3D = Scene3D.create(context);
+	const _mesh: NodeId3D = meshUnder(scene, context, scene.rootId(), 0);
+	const camera: NodeId3D = addCameraNode(scene, null, Transform3D.identity(), request());
+	setActiveCamera(scene, camera);
+	let items: Vec<DrawItem> = [];
+	assert refresh(scene, items) == 1;
+	setActiveCamera(scene, camera);
+	assert !scene.structureChanged;
+	setActiveCamera(scene, null);
+	assert scene.structureChanged;
+	assert refresh(scene, items) == 1;
+	setActiveCamera(scene, null);
+	assert !scene.structureChanged;
+}
+
 test "a second camera collects its own list and leaves the first one's alone" {
 	const context: DrawContext = contextOf(3, 1);
 	const scene: Scene3D = Scene3D.create(context);
