@@ -1,10 +1,13 @@
 #!/bin/sh
 # Guardrail 9 for WebGL2 (docs/TESTING.md): the golden runner built for the browser, every scene
 # captured in headless Chrome through scripts/webGolden.mjs, judged against the D3D11 goldens
-# under the cross-backend bound.
+# under the cross-backend bound. --js builds the --target=js runner instead (tests/golden/runnerWeb.jms),
+# captures into out/golden/js-webgl2 and judges it equal, byte for byte, to the wasm captures in
+# out/golden/webgl2, so run the wasm pass first.
 #
-#   sh scripts/golden-web.sh            build, capture, compare
-#   sh scripts/golden-web.sh --compare  compare what is already in out/golden/webgl2/
+#   sh scripts/golden-web.sh                  build, capture, compare
+#   sh scripts/golden-web.sh --compare        compare what is already in out/golden/webgl2/
+#   sh scripts/golden-web.sh --js [--compare] the same for the JS runner against the wasm captures
 set -e
 cd "$(dirname "$0")/.."
 MSC="${MSC:-msc}"
@@ -12,29 +15,57 @@ MSC="${MSC:-msc}"
 PORT="${VOID_WEB_PORT:-8741}"
 OUT=out/web-golden
 
+JS=0
+[ "${1:-}" = "--js" ] && { JS=1; shift; }
+if [ "$JS" = 1 ]; then
+	CAPTURED=js-webgl2
+	SERVE="$OUT/js-gl"
+	PAGE=runnerJs.html
+else
+	CAPTURED=webgl2
+	SERVE="$OUT/gl"
+	PAGE=runner.html
+fi
+
 if [ "${1:-}" != "--compare" ]; then
-	rm -rf "$OUT" out/golden/webgl2
-	VOID_WEB_ENTRY=tests/golden/runner.ms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS=gl \
-		VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" \
-		VOID_WEB_PRELOAD="--preload-file assets --preload-file tests/fonts" \
-		sh scripts/build-web.sh > out/golden-web-build.log 2>&1 \
-		|| { echo "FAIL the web runner does not build — see out/golden-web-build.log"; exit 1; }
-	cp tests/golden/web/runner.html "$OUT/gl/runner.html"
+	rm -rf "$SERVE" "out/golden/$CAPTURED"
+	if [ "$JS" = 1 ]; then
+		VOID_WEB_JS_ENTRY=tests/golden/runnerWeb.jms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS=js-gl \
+			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" VOID_WEB_JS_ASSETS="" \
+			sh scripts/build-web.sh > out/golden-web-js-build.log 2>&1 \
+			|| { echo "FAIL the JS runner does not build — see out/golden-web-js-build.log"; exit 1; }
+		# The page fetches every file a scene may read, at the path the scene names.
+		files="$(find assets tests/fonts -type f \( -name '*.ttf' -o -name '*.otf' -o -name '*.png' \) | sort)"
+		for f in $files; do mkdir -p "$SERVE/$(dirname "$f")"; cp "$f" "$SERVE/$f"; done
+		printf '%s\n' $files | node -e 'process.stdout.write(JSON.stringify(require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean)))' \
+			> "$SERVE/assets.json"
+	else
+		VOID_WEB_ENTRY=tests/golden/runner.ms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS=gl \
+			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" \
+			VOID_WEB_PRELOAD="--preload-file assets --preload-file tests/fonts" \
+			sh scripts/build-web.sh > out/golden-web-build.log 2>&1 \
+			|| { echo "FAIL the web runner does not build — see out/golden-web-build.log"; exit 1; }
+	fi
+	cp "tests/golden/web/$PAGE" "$SERVE/$PAGE"
 
 	[ -x out/goldenRunner.exe ] || "$MSC" build $GOLDEN_DEFINES tests/golden/runner.ms --release --output=out/goldenRunner.exe > /dev/null 2>&1
-	VOID_SCENE_LIST=1 out/goldenRunner.exe > out/web-golden/scenes.tsv
+	VOID_SCENE_LIST=1 out/goldenRunner.exe > "$OUT/scenes.tsv"
 
-	( cd "$OUT/gl" && exec python -m http.server "$PORT" > /dev/null 2>&1 ) &
+	( cd "$SERVE" && exec python -m http.server "$PORT" > /dev/null 2>&1 ) &
 	server=$!
 	trap 'kill "$server" 2>/dev/null || true' EXIT
 	sleep 2
-	node scripts/webGolden.mjs "http://127.0.0.1:$PORT/runner.html" out/web-golden/scenes.tsv webgl2 \
-		| tee out/golden-web-capture.log | grep -E '^(RENDERER|FAIL|SKIP|EXCEPTION)' || true
-	echo "captured $(grep -c '^CAPTURED' out/golden-web-capture.log) of $(wc -l < out/web-golden/scenes.tsv) scenes"
+	node scripts/webGolden.mjs "http://127.0.0.1:$PORT/$PAGE" "$OUT/scenes.tsv" "$CAPTURED" \
+		| tee "out/golden-web-$CAPTURED-capture.log" | grep -E '^(RENDERER|FAIL|SKIP|EXCEPTION)' || true
+	echo "captured $(grep -c '^CAPTURED' "out/golden-web-$CAPTURED-capture.log") of $(wc -l < "$OUT/scenes.tsv") scenes"
 fi
 
 rm -f out/goldenCompare.exe
 "$MSC" build tests/golden/compare.ms --output=out/goldenCompare.exe > out/golden-web-compare-build.log 2>&1 \
 	|| { echo "FAIL the comparator does not build — see out/golden-web-compare-build.log"; exit 1; }
-VOID_CONFORM=webgl2 out/goldenCompare.exe > out/golden-web-compare.log 2>&1 || true
-grep -E '^(FAIL|golden webgl2|pass rate)' out/golden-web-compare.log
+if [ "$JS" = 1 ]; then
+	VOID_CONFORM="$CAPTURED" VOID_SAME_AS=webgl2 out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
+else
+	VOID_CONFORM="$CAPTURED" out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
+fi
+grep -E '^(FAIL|golden |pass rate)' "out/golden-web-$CAPTURED-compare.log"
