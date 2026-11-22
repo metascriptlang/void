@@ -166,8 +166,10 @@ there JS takes half the bytes.
 
 **CPU, 10 000 moving sprites** (`bench/web`, `--only void-js-*,void-wasm-*`, m1m, Chrome 149,
 3 runs, `bench/web/baseline/sprites-m1m-2026-11-22.json`). m1m's 1-minute load stood at 183-233 on
-8 cores during the run, with no process using much CPU; the ratios hold within the run, the
-absolute numbers do not:
+8 cores during the run, with no process using much CPU: after a crash at 01:01Z over a hundred
+system daemons sat runnable (gpu-ms, 2026-11-22). Its GPU rows held steady, its CPU and wall-time
+rows did not, so every m1m CPU row in this section is provisional until a healthy host repeats it;
+the causes below were confirmed separately, by A/B probes on the person's Mac:
 
 | implementation | gzip KB | CPU/frame ms (p95) | JS heap MB |
 |---|---:|---:|---:|
@@ -186,8 +188,8 @@ compiler-worker. The rest of the gap is mostly copies of struct locals and terna
 or aliases, compiler card `2026-10-28-js-copies-where-c-moves` (a design decision for the person).
 Aliasing `Math.fround` showed no gain beyond run-to-run spread.
 
-**CPU per flow, editor scenes** (`sh scripts/webFlows.sh`, m1m, load 147-193, headless Chrome, one
-run each). Each page is sampled whole, first paint included; a function's self time goes to the flow
+**CPU per flow, editor scenes** (`sh scripts/webFlows.sh`, m1m, load 147-193 on the unhealthy host
+above, so provisional; headless Chrome, one run each). Each page is sampled whole, first paint included; a function's self time goes to the flow
 of the module msc names it after (`scripts/webBench.mjs` `flowOf`: walk = the void2d tree and emit,
 layout = text layout, line break and bidi, shaping = font, glyph and raster, upload = batcher and
 the GPU layer, other = std, runtime, browser and GC). ms over the whole run:
