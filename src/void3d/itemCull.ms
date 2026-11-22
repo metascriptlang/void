@@ -288,9 +288,9 @@ export function sphereBehind(plane: Vec4, normalLength: float32, sphere: Vec4): 
 
 // The world matrix writeWorldRow kept for row `at`, its fourth column as Vec3 * Mat4 ignores it,
 // so a box test over it reads the kept rows and never the item.
-export function keptWorld(this culls: ItemCulls, at: int32): Mat4 {
+export function keptWorld(this culls: Readonly<ItemCulls>, at: int32): Mat4 {
 	const base: int32 = at * MESH_INSTANCE_STRIDE;
-	const rows: Vec<float32> = culls.worldRows;
+	const rows: Readonly<Vec<float32>> = culls.worldRows;
 	return {
 		m11: rows[base], m21: rows[base + 1], m31: rows[base + 2], m41: rows[base + 3],
 		m12: rows[base + 4], m22: rows[base + 5], m32: rows[base + 6], m42: rows[base + 7],
