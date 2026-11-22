@@ -234,12 +234,20 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   `2fae25df`). The WebGL2 frame stub (`tests/js/webgl2FrameHarness.mjs`) passes: one draw over
   244 GL calls. The views harnesses pass (WebGL2 `ALL OK (6)`, WebGPU `ALL OK (22)` on
   `e21c6e7c3666`), and Campfire builds for JS WebGPU (191 modules; not run).
-- **3D and goldens:** on installed `45ec4b08095` every void3d entry exits 139 at `msc check
-  --target=js` (Campfire, CardTable; C checks pass), compiler card
-  `2026-11-20-every-glslstage-macro-call-segfaults-the-checker`, whose fix is in compiler-worker's
-  gate. The golden runner reaches void3d through `tests/golden/scenes.ms`, so the JS golden
-  harness (`tests/capture/captureApi.cms` / `.jms`, `tests/golden/runnerWeb.jms`; its C side built
-  and listed scenes on the Mac) waits on branch `wip/void-js-golden` for that fix. No JS page has
-  been compared with wasm pixel by pixel yet.
+- **Goldens, WebGL2: JS = wasm on 123 of 123 scenes, byte for byte** (2026-11-22, tree
+  `6bcbbe85`, headless Chrome on the person's Mac, ANGLE on Metal, both captures in one run of
+  `sh scripts/golden-web.sh` then `--js`): `golden js-webgl2 = webgl2: 123 pass, 0 pending, 0 fail
+  of 123`. Three conditions limit it. The JS runner was emitted by candidate msc `20c2fd8fa6d`,
+  which carries the fix for compiler card `2026-11-20-every-glslstage-macro-call-segfaults-the-checker`;
+  the installed build still exits 139 (`VOID_GOLDEN_JS_BUNDLE` hands such a bundle to the script).
+  The page ran only with a probe that defines `globalThis.process` before the bundle, because
+  `src/shader/program.ms` reaches `std/process` only from the `shaderBuild` macro and the JS
+  backend still emits that module whole; its top-level `process.argv` throws in a browser (compiler
+  card `2026-10-22-js-comptime-only-import-emits-node-fs`). Every void3d page on JS needs that card
+  before it runs in a browser. And WebGPU has no capture yet, on JS or on wasm. The run found one
+  Void bug: `oglTexSubImage` (`src/webgpu/gl/glCalls.jms`) handed `texSubImage2D` a `Uint8Array`
+  for every pixel type, which WebGL2 refuses for `FLOAT` with `INVALID_OPERATION` (both
+  `mixed/void3d*Target` scenes). It now takes the view emscripten's `heapObjectForWebGLType`
+  (`src/lib/libwebgl.js`) picks for the wasm build.
 - **CPU per flow** is measured above; every row is to be taken again once the param-copy fix is
   installed.
