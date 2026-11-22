@@ -6750,6 +6750,23 @@ installed msc `45ec4b08095`, three interleaved pairs of 12 s, the staged arm bui
 16.09 ms kept, prepareFrame ~19.5 → ~11.6 ms, 7.63 MB → 0.45 MB a frame; collectVisible stays
 ~9 ms of it in both arms. Not measured: D3D12 against Bevy.
 
+**The cull in one batch per pool thread (2026-11-22).** Bevy's `check_visibility_cpu_culling`
+walks the entities with `par_iter_mut` (`bevy_camera/src/visibility/mod.rs:786`, `84e2d2cc5`),
+one batch of `ceil(n / threads)` per compute thread (`bevy_ecs/src/batching.rs`
+`calc_batch_size`), each into its own queue, drained after. `collectVisibleCulled` does the same
+over the cull rows with `spawn`: `cullFanOut.cms` lends the rows, the trusted-mesh flags and a
+per-material shadow-only flag to one task per `availableParallelism()` batch
+(`visibleRange.ms` `cullRange`), and places the batches' rows in batch order, so the lists equal
+one walk's. A task reads only what the rows own (a `Span` of items cannot be lent: it does not
+own its storage), so a row that needs its item is handed back as `-i - 1` and culled by the
+caller. Emscripten and JS run the one range inline (`cullFanOut.wms`, `.ms`). Pinned by
+`itemCullCheck`'s per-item oracle, red (3 of 528) when the batches are placed in reverse.
+Measured on m1m (Metal, 8 cores), PBR, 1.6M sphere layout, three interleaved pairs of 12 s on
+`45ec4b08095`: collectVisible 8.75 / 8.79 / 8.78 → 4.04 / 4.03 / 4.25 ms, frame medians 16.18 /
+16.59 / 16.56 → 13.19 / 13.17 / 13.83 ms. Four of m1m's cores are efficiency cores, and equal
+batches wait on the slowest. flowCubes times `collectVisible`, the walk without cull rows, so it
+does not see the change.
+
 ## AUDIT: corpus, oracle, QC and architecture at `07bff24` + M8 delta `d5d6c3b`
 
 The M1–M7 audit freezes tree `4db2a22e451bd783cdad6f58c0548cd9464cd335`.
