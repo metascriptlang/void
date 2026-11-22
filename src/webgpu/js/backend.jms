@@ -267,7 +267,7 @@ extern function padded(
 extern function typedElements<T>(
 	data: Readonly<Span<T>>,
 	kind: int32,
-): Js from "((d,k)=>{const a=d.base.slice(d.off,d.off+d.len);switch(k){case 0:return Float32Array.from(a);case 1:return Float64Array.from(a);case 2:return Int8Array.from(a);case 3:return Uint8Array.from(a);case 4:return Int16Array.from(a);case 5:return Uint16Array.from(a);case 6:return Int32Array.from(a);case 7:return Uint32Array.from(a);case 8:return BigInt64Array.from(a,(v)=>BigInt.asIntN(64,BigInt(v)));default:return BigUint64Array.from(a,(v)=>BigInt.asUintN(64,BigInt(v)));}})(#,#)";
+): Js from "((d,k)=>{const b=d.base,o=d.off,n=d.len,K=[Float32Array,Float64Array,Int8Array,Uint8Array,Int16Array,Uint16Array,Int32Array,Uint32Array,BigInt64Array,BigUint64Array][k];if(b instanceof K)return new K(b.buffer,b.byteOffset+o*K.BYTES_PER_ELEMENT,n);const f=k===8?(v)=>BigInt.asIntN(64,BigInt(v)):k===9?(v)=>BigInt.asUintN(64,BigInt(v)):(v)=>v;return ArrayBuffer.isView(b)?K.from(b.subarray(o,o+n),f):K.from({length:n},(_,i)=>f(b[o+i]));})(#,#)";
 
 const NONE: Js = jsNull();
 
@@ -1057,27 +1057,27 @@ export function createSampler(
 ): void {
 	const native = jsNew();
 	const addressModeU = addressMode(
-		descriptor.addressModeU,
+		descriptor.addressModeU ?? "",
 		"GPUSamplerDescriptor.addressModeU",
 	);
 	const addressModeV = addressMode(
-		descriptor.addressModeV,
+		descriptor.addressModeV ?? "",
 		"GPUSamplerDescriptor.addressModeV",
 	);
 	const addressModeW = addressMode(
-		descriptor.addressModeW,
+		descriptor.addressModeW ?? "",
 		"GPUSamplerDescriptor.addressModeW",
 	);
 	const magFilter = filterMode(
-		descriptor.magFilter,
+		descriptor.magFilter ?? "",
 		"GPUSamplerDescriptor.magFilter",
 	);
 	const minFilter = filterMode(
-		descriptor.minFilter,
+		descriptor.minFilter ?? "",
 		"GPUSamplerDescriptor.minFilter",
 	);
 	const mipmapFilter = filterMode(
-		descriptor.mipmapFilter,
+		descriptor.mipmapFilter ?? "",
 		"GPUSamplerDescriptor.mipmapFilter",
 	);
 	setText(native, "addressModeU", addressModeU);
@@ -1164,10 +1164,10 @@ function bindingType(
 ): string {
 	return match (kind) {
 		BindingKind.Uniform => "uniform",
-		BindingKind.Texture => sampleType(binding.sampleType),
+		BindingKind.Texture => sampleType(binding.sampleType ?? ""),
 		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering"),
-		BindingKind.StorageBuffer => storageBufferType(binding.bufferType),
-		BindingKind.StorageTexture => storageAccess(binding.storageAccess),
+		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? ""),
+		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? ""),
 	};
 }
 
@@ -1310,7 +1310,7 @@ export function createShaderModule(
 			kind: kind,
 			visibility: source.visibility,
 			bindingType: type,
-			viewDimension: bindingViewDimension(source.viewDimension),
+			viewDimension: bindingViewDimension(source.viewDimension ?? ""),
 			storageFormat:
 				kind == BindingKind.StorageTexture
 					? storageFormatOf(
@@ -1374,13 +1374,13 @@ function toJs(this face: GPUStencilFaceState, member: string): Js {
 		"compare",
 		compareFunction(face.compare, `${member}.compare`),
 	);
-	setText(native, "failOp", stencilOperation(face.failOp, `${member}.failOp`));
+	setText(native, "failOp", stencilOperation(face.failOp ?? "", `${member}.failOp`));
 	setText(
 		native,
 		"depthFailOp",
-		stencilOperation(face.depthFailOp, `${member}.depthFailOp`),
+		stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`),
 	);
-	setText(native, "passOp", stencilOperation(face.passOp, `${member}.passOp`));
+	setText(native, "passOp", stencilOperation(face.passOp ?? "", `${member}.passOp`));
 	return native;
 }
 
@@ -1442,7 +1442,7 @@ function toJs(this component: GPUBlendComponent, member: string): Js {
 	setText(
 		native,
 		"operation",
-		blendOperation(component.operation, `${member}.operation`),
+		blendOperation(component.operation ?? "", `${member}.operation`),
 	);
 	setText(
 		native,

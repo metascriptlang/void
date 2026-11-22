@@ -1,4 +1,5 @@
 import {
+	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_NO_QUERY_INDEX,
 	GPUBindGroup,
 	GPUBindGroupDescriptor,
@@ -1860,6 +1861,40 @@ test "a compute pass reads a read-only float buffer and writes a read-write one 
 	const bytes = mappedRead(read, 0, 64);
 	assert bytes[3] == 0 && bytes[31] == 0;
 	assert bytes[34] == 0x80 && bytes[35] == 0x3F && bytes[39] == 0x40 && bytes[42] == 0x40 && bytes[43] == 0x40 && bytes[46] == 0x80 && bytes[47] == 0x40;
+	device.destroy();
+}
+
+test "a bind group holds the device's 16 resources: fifteen read buffers summed into the sixteenth" {
+	const device = openDevice();
+	let parameters = "";
+	let sum = "0";
+	for (let i = 0; i < 15; i++) {
+		parameters = `${parameters}const device uint* b${i} [[buffer(${i})]], `;
+		sum = `${sum} + b${i}[0]`;
+	}
+	const code = `#include <metal_stdlib>\nusing namespace metal;\nkernel void sum16(${parameters}device uint* total [[buffer(15)]]) { total[0] = ${sum}; }\n`;
+	let descriptor = computeDescriptor(code, "sum16", 1, 1);
+	let group: GPUBindGroupDescriptor = { label: "sixteen" };
+	let buffers: GPUBuffer[] = [];
+	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
+		const read = i < 15;
+		descriptor.bindings[i] = { group: 1, binding: i, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: read ? "read-only-storage" : "storage", nativeSlot: i };
+		const buffer = device.createBuffer({ label: "slot", size: 16, usage: STORAGE_BUFFER_USAGE });
+		device.queue.writeBuffer(buffer, 0, [read ? (1 as uint32) << (i as uint32) : 0] as Vec<uint32>);
+		buffers.push(buffer);
+	}
+	const module = device.createShaderModule(descriptor);
+	const pipeline = device.createComputePipeline({ label: "sum16", compute: { module: module, entryPoint: "sum16" } });
+	group.layout = pipeline.getBindGroupLayout(1);
+	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) { group.entries[i] = { binding: i, buffer: buffers[i] }; }
+	const bound = device.createBindGroup(group);
+	const read = device.createBuffer({ label: "read", size: 16, usage: MAP_READ_USAGE });
+	const encoder = device.createCommandEncoder();
+	dispatchGroups(device, encoder, pipeline, bound, 1);
+	encoder.copyBufferToBuffer(buffers[15], 0, read, 0, 16);
+	device.queue.submit(encoder.finish());
+	const bytes = mappedRead(read, 0, 4);
+	assert bytes[0] == 0xFF && bytes[1] == 0x7F && bytes[2] == 0 && bytes[3] == 0;
 	device.destroy();
 }
 

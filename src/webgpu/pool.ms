@@ -224,7 +224,7 @@ export struct QuerySetRecord {
 }
 
 export let bufferRecords: Pool<BufferRecord> = newPool<BufferRecord>("", "GPUBuffer", "buffer", { id: 0 });
-export let textureRecords: Pool<TextureRecord> = newPool<TextureRecord>("", "GPUTexture", "texture", { id: 0 });
+export let textureRecords: Pool<TextureRecord> = newPool<TextureRecord>("", "GPUTexture", "texture", { id: 0, format: "rgba8unorm" });
 export let viewRecords: Pool<ViewRecord> = newPool<ViewRecord>("", "GPUTextureView", "view", { id: 0 });
 export let samplerRecords: Pool<IdRecord> = newPool<IdRecord>("", "GPUSampler", "sampler", { id: 0 });
 export let shaderRecords: Pool<ShaderRecord> = newPool<ShaderRecord>("", "GPUShaderModule", "shader module", { id: 0 });

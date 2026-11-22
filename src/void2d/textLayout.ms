@@ -2020,6 +2020,7 @@ export function wrapLines(
 			constraintWidths[(constrained ? bytes : 0)..(constrained ? bytes + shaped.bytes : 0)];
 		const bidi: boolean = anyBidi && (shaped.bidi.paragraphs.length as int32) == 0;
 		if (!wrapHolds(shapes.lines[li].wrap.key, style, options, cells, constraints, bidi)) {
+			shapes.lines[li].wrap = emptyWrap();
 			wrapLine(
 				shaped, style, options, cells, constraints, bidi, shapes.direction, primary,
 				shapes.lines[li].wrap,

@@ -193,7 +193,7 @@ test "reflection reports the sample type and view dimension of each integer text
 	const r = reflectProgram(programOf(), 0, 1, ShaderTarget.Wgsl);
 	assert r.ok;
 	const textures = r.value.bindings.filter((b) => b.kind == "texture");
-	assert textures.map((b) => b.viewDimension + ":" + b.sampleType).join("|") ==
+	assert textures.map((b) => (b.viewDimension ?? "") + ":" + (b.sampleType ?? "")).join("|") ==
 		":uint|2d-array:uint|2d-array:sint|3d:uint|3d:sint";
 }
 

@@ -2,12 +2,16 @@ import { GPUBufferUsage, GPUTextureUsage } from "../webgpu/types.ms";
 import { requestDevice } from "../webgpu/device.ms";
 import { acquireContext } from "../webgpu/gl/glCalls";
 
-const SHADER = `
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-	var p = array<vec2f, 3>(vec2f(-0.5, -0.5), vec2f(0.0, 0.5), vec2f(0.5, -0.5));
-	return vec4f(p[i], 0.0, 1.0);
+const VERTEX_GLSL = `#version 300 es
+void main() {
+	vec2 p[3] = vec2[3](vec2(-0.5, -0.5), vec2(0.0, 0.5), vec2(0.5, -0.5));
+	gl_Position = vec4(p[gl_VertexID], 0.0, 1.0);
 }
-@fragment fn fs() -> @location(0) vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }
+`;
+const FRAGMENT_GLSL = `#version 300 es
+precision highp float;
+layout(location = 0) out vec4 fragColor;
+void main() { fragColor = vec4(1.0, 0.0, 0.0, 1.0); }
 `;
 
 async function main(): Promise<void> {
@@ -36,10 +40,10 @@ async function main(): Promise<void> {
 	});
 	const module = device.createShaderModule({
 		label: "triangle",
-		vertexCode: SHADER,
-		vertexEntryPoint: "vs",
-		fragmentCode: SHADER,
-		fragmentEntryPoint: "fs",
+		vertexCode: VERTEX_GLSL,
+		vertexEntryPoint: "main",
+		fragmentCode: FRAGMENT_GLSL,
+		fragmentEntryPoint: "main",
 		readsVertexIndex: true,
 	});
 	const pipeline = device.createRenderPipeline({

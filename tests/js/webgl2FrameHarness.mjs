@@ -6,12 +6,15 @@ if (!bundlePath) {
 }
 
 const calls = [];
+const [MAX_TEXTURE_SIZE, MAX_3D_TEXTURE_SIZE, MAX_ARRAY_TEXTURE_LAYERS] = [0x0d33, 0x8073, 0x88ff];
+const CURRENT_PROGRAM = 0x8b8d;
+const WEBGL2_MINIMUM_SIZES = { [MAX_TEXTURE_SIZE]: 2048, [MAX_3D_TEXTURE_SIZE]: 256, [MAX_ARRAY_TEXTURE_LAYERS]: 256 };
 const results = {
 	getShaderParameter: true,
 	getProgramParameter: true,
 	getError: 0,
 	getUniformLocation: { uniform: true },
-	getParameter: 16,
+	getParameter: (name) => (name === CURRENT_PROGRAM ? null : WEBGL2_MINIMUM_SIZES[name] ?? 16),
 	checkFramebufferStatus: 0x8cd5,
 	getExtension: {},
 };
@@ -21,7 +24,8 @@ const context = new Proxy({}, {
 		if (/^[A-Z_0-9]+$/.test(name)) return 0;
 		return (...args) => {
 			calls.push(name);
-			return name in results ? results[name] : { handle: name };
+			const result = results[name];
+			return typeof result === "function" ? result(...args) : name in results ? result : { handle: name };
 		};
 	},
 });

@@ -608,9 +608,9 @@ export function viewHandle(this d: Descriptors, id: uint32): uint64 {
 }
 
 export function samplerKeyOf(descriptor: GPUSamplerDescriptor): SamplerKey {
-	const magLinear = linearFilter(descriptor.magFilter, "GPUSamplerDescriptor.magFilter", "d3d12");
-	const minLinear = linearFilter(descriptor.minFilter, "GPUSamplerDescriptor.minFilter", "d3d12");
-	const mipLinear = linearFilter(descriptor.mipmapFilter, "GPUSamplerDescriptor.mipmapFilter", "d3d12");
+	const magLinear = linearFilter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter", "d3d12");
+	const minLinear = linearFilter(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter", "d3d12");
+	const mipLinear = linearFilter(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter", "d3d12");
 	const compare = descriptor.compare;
 	const maxAnisotropy = clampedAnisotropy(descriptor.maxAnisotropy);
 	let filter: int32 = 0;
@@ -624,9 +624,9 @@ export function samplerKeyOf(descriptor: GPUSamplerDescriptor): SamplerKey {
 	if (compare != null) { filter |= FILTER_COMPARISON; }
 	return {
 		filter: filter,
-		addressU: addressModeNative(ADDRESS_MODES, descriptor.addressModeU, "GPUSamplerDescriptor.addressModeU", "d3d12"),
-		addressV: addressModeNative(ADDRESS_MODES, descriptor.addressModeV, "GPUSamplerDescriptor.addressModeV", "d3d12"),
-		addressW: addressModeNative(ADDRESS_MODES, descriptor.addressModeW, "GPUSamplerDescriptor.addressModeW", "d3d12"),
+		addressU: addressModeNative(ADDRESS_MODES, descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU", "d3d12"),
+		addressV: addressModeNative(ADDRESS_MODES, descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV", "d3d12"),
+		addressW: addressModeNative(ADDRESS_MODES, descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW", "d3d12"),
 		maxAnisotropy: maxAnisotropy,
 		compare: compare == null ? COMPARISON_NEVER : compareNative(COMPARE_FUNCTIONS, compare, "GPUSamplerDescriptor.compare", "d3d12"),
 		minLod: descriptor.lodMinClamp,
@@ -685,7 +685,7 @@ function writable(binding: GPUShaderBinding, kind: BindingKind): boolean {
 }
 
 function storageBufferWritable(binding: GPUShaderBinding): boolean {
-	const bufferType: string = binding.bufferType;
+	const bufferType: string = binding.bufferType ?? "";
 	if (bufferType == "storage") { return true; }
 	if (bufferType != "read-only-storage") { stop(`shader binding ${binding.binding} has GPUShaderBinding.bufferType '${bufferType}'`); }
 	return false;

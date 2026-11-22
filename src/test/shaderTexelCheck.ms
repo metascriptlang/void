@@ -201,7 +201,7 @@ test "the reflection names a 3D view and a sint texture" {
 	const reflected = reflectProgram(programOf(), 0, 1, ShaderTarget.Wgsl);
 	assert reflected.ok;
 	const texture = reflected.value.bindings.filter((b) => b.kind == "texture");
-	assert texture.map((b) => b.viewDimension + ":" + b.sampleType).join("|") == "3d:float|:sint";
+	assert texture.map((b) => (b.viewDimension ?? "") + ":" + (b.sampleType ?? "")).join("|") == "3d:float|:sint";
 }
 
 test "SPIR-V declares the 3D image and the signed int image, and samples, fetches and sizes them" {

@@ -128,7 +128,7 @@ struct ShaderBinding {
 	stages: uint32;
 	writable: boolean;
 	size: int32;
-	viewDimension: GPUTextureViewDimension;
+	viewDimension: GPUTextureViewDimension | null;
 }
 
 struct ShaderNative {
@@ -189,13 +189,13 @@ export function openPipelines(): VulkanPipelines {
 function bindingWritable(binding: GPUShaderBinding): boolean {
 	const kind = binding.kind;
 	if (kind == "storage-buffer") {
-		const bufferType: string = binding.bufferType;
+		const bufferType: string = binding.bufferType ?? "";
 		if (bufferType == "storage") { return true; }
 		if (bufferType == "read-only-storage") { return false; }
 		stop(`vulkan: GPUShaderBinding.bufferType '${bufferType}' is not a storage type`);
 	}
 	if (kind == "storage-texture") {
-		const access: string = binding.storageAccess;
+		const access: string = binding.storageAccess ?? "";
 		if (access == "write-only" || access == "read-write") { return true; }
 		if (access == "read-only") { return false; }
 		stop(`vulkan: GPUShaderBinding.storageAccess '${access}' is not supported`);
@@ -330,10 +330,10 @@ function colorTargetWords(ref words: Vec<uint32>, descriptor: GPURenderPipelineD
 	words.push(target.blendEnabled ? 1 : 0);
 	words.push(sourceFactor(target.blend.color.srcFactor, `${member}.blend.color.srcFactor`));
 	words.push(destinationFactor(target.blend.color.dstFactor, `${member}.blend.color.dstFactor`));
-	words.push(blendOp(target.blend.color.operation, `${member}.blend.color.operation`));
+	words.push(blendOp(target.blend.color.operation ?? "add", `${member}.blend.color.operation`));
 	words.push(sourceFactor(target.blend.alpha.srcFactor, `${member}.blend.alpha.srcFactor`));
 	words.push(destinationFactor(target.blend.alpha.dstFactor, `${member}.blend.alpha.dstFactor`));
-	words.push(blendOp(target.blend.alpha.operation, `${member}.blend.alpha.operation`));
+	words.push(blendOp(target.blend.alpha.operation ?? "add", `${member}.blend.alpha.operation`));
 	words.push(colorWriteBits(target.writeMask) as uint32);
 }
 
@@ -349,9 +349,9 @@ function unusedTargetWords(ref words: Vec<uint32>): void {
 }
 
 function stencilFaceWords(ref words: Vec<uint32>, face: GPUStencilFaceState, member: string): void {
-	words.push(stencilOp(face.failOp, `${member}.failOp`));
-	words.push(stencilOp(face.passOp, `${member}.passOp`));
-	words.push(stencilOp(face.depthFailOp, `${member}.depthFailOp`));
+	words.push(stencilOp(face.failOp ?? "keep", `${member}.failOp`));
+	words.push(stencilOp(face.passOp ?? "keep", `${member}.passOp`));
+	words.push(stencilOp(face.depthFailOp ?? "keep", `${member}.depthFailOp`));
 	words.push(pipelineCompare(face.compare, `${member}.compare`));
 }
 
@@ -568,7 +568,7 @@ export function createBindGroup(
 			handle = r.samplers[slotOf(entry.sampler.id)];
 		} else {
 			const view = viewRecords.record(entry.textureView.id);
-			const wanted = viewDimensionOf(binding.viewDimension);
+			const wanted = viewDimensionOf(binding.viewDimension ?? "2d");
 			if (wanted != view.dimension) { refuseEntry(group, entry, `a ${wanted} view, not ${view.dimension}`); }
 			imageLayout = binding.kind == BindingKind.Texture ? LAYOUT_SHADER_READ_ONLY : LAYOUT_GENERAL;
 			handle = r.views[slotOf(entry.textureView.id)].binding;

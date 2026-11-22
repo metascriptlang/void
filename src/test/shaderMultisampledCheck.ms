@@ -162,7 +162,7 @@ test "reflection reports the multisampled texture as unfilterable-float and mult
 	assert r.ok;
 	const b = r.value.bindings.filter((x) => x.kind == "texture")[0];
 	assert b.multisampled;
-	const sampleType: string = b.sampleType;
+	const sampleType: string = b.sampleType ?? "";
 	assert sampleType == "unfilterable-float", sampleType;
 }
 

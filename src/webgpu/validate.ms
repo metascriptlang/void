@@ -237,7 +237,7 @@ export struct BoundFacts {
 	vertexOffsets: int64[GPU_MAX_VERTEX_BUFFERS];
 	indexBuffer: uint32;
 	indexOffset: int64;
-	indexFormat: GPUIndexFormat;
+	indexFormat: GPUIndexFormat | null;
 	bindGroups: uint32[2];
 	dynamicOffsets: uint32[GPU_MAX_BIND_GROUP_ENTRIES];
 	vertexSet: int32;
@@ -384,7 +384,8 @@ export function vertexRangeRefusal(call: string, slot: int32, layout: VertexBuff
 	return `${call} ${step} range (first ${first}, count ${count}) needs ${required} bytes of the vertex buffer at slot ${slot}, which has ${boundSize} bound`;
 }
 
-export function indexRangeRefusal(call: string, format: GPUIndexFormat, boundSize: int64, firstIndex: int32, indexCount: int32): string {
+export function indexRangeRefusal(call: string, format: GPUIndexFormat | null, boundSize: int64, firstIndex: int32, indexCount: int32): string {
+	if (format == null) { return `${call} has no index buffer bound`; }
 	const required = ((firstIndex as int64) + (indexCount as int64)) * (format == "uint32" ? 4 : 2);
 	if (required <= boundSize) { return ""; }
 	return `${call} index range (first ${firstIndex}, count ${indexCount}, ${format}) needs ${required} bytes of the index buffer, which has ${boundSize} bound`;
@@ -868,9 +869,9 @@ export function stripDrawRefusal(strip: boolean, matches: boolean): string {
 }
 
 export function samplerRefusal(descriptor: GPUSamplerDescriptor): string {
-	const mag: string = descriptor.magFilter;
-	const min: string = descriptor.minFilter;
-	const mip: string = descriptor.mipmapFilter;
+	const mag: string = descriptor.magFilter ?? "";
+	const min: string = descriptor.minFilter ?? "";
+	const mip: string = descriptor.mipmapFilter ?? "";
 	if (descriptor.maxAnisotropy < 0) { return `GPUSamplerDescriptor.maxAnisotropy ${descriptor.maxAnisotropy} is below 1`; }
 	if (descriptor.maxAnisotropy > 1 && (mag != "linear" || min != "linear" || mip != "linear")) {
 		return "GPUSamplerDescriptor.maxAnisotropy above 1 needs linear magFilter, minFilter and mipmapFilter";

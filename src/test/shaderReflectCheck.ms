@@ -156,11 +156,11 @@ function visibilityName(mask: int32): string {
 
 function describeBinding(b: GPUShaderBinding): string {
 	const kind: string = b.kind ?? "";
-	const sampleType: string = b.sampleType;
+	const sampleType: string = b.sampleType ?? "";
 	const samplerType: string = b.samplerType ?? "";
-	const bufferType: string = b.bufferType;
-	const viewDimension: string = b.viewDimension;
-	const storageAccess: string = b.storageAccess;
+	const bufferType: string = b.bufferType ?? "";
+	const viewDimension: string = b.viewDimension ?? "";
+	const storageAccess: string = b.storageAccess ?? "";
 	const storageFormat: string = b.storageFormat ?? "";
 	const name = b.nativeName;
 	return kind + " " + visibilityName(b.visibility) + " " + String(b.group) + "/" +

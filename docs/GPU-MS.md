@@ -2360,3 +2360,96 @@ backend's code runs on WebGL2 above; the native-only path changed by nothing her
 
 Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`macMslRun.sh` and `msl/`; `webSides.sh` sides `WM`, `WH`,
 `webRun.mjs` `GL_ZERO`; `winRows.sh`, sides `VD`, `VK`, `VG`, `VP`, `VT`, `VF`, `VS` with their `MSCFLAGS`).
+
+### 2026-11-21, Windows: firstPaint beside sokol in a quiet window
+
+A sokol D3D11 (rig tree of `0cc6351b`) and VD Void D3D12 (rig copy of main `9a249319`; main has since changed
+only GL, Vulkan, one line of `src/void2d/textLayout.ms` and tests), both built by msc `26f8f1c3374` `--release`,
+run on d87 in one quiet window (`desk.sh run --quiet 15`, 2026-11-21T00:59Z to 01:03Z), six reps, side order
+rotating, medians with the range (`win-firstpaint2.log`), ms:
+
+| scene | firstPaint A | firstPaint VD | VD / A |
+|---|---|---|---|
+| Ui | 55.6 (46.2 to 67.3) | 53.3 (43.9 to 63.4) | 0.96 |
+| Text | 7.5 (6.7 to 8.5) | 3.5 (2.9 to 8.3) | 0.47 |
+| Editor | 16.8 (14.6 to 18.4) | 13.3 (12.3 to 21.0) | 0.79 |
+| Sprites | 6.1 (4.7 to 7.0) | 4.9 (4.1 to 5.4) | 0.80 |
+| Scroll | 17.9 (14.8 to 20.5) | 13.4 (9.1 to 14.7) | 0.75 |
+
+D3D12 reaches the first frame sooner than sokol D3D11 on every scene; on Ui the ranges overlap, so Ui is on par,
+not ahead. Both sides' Ui is about 20 ms above the non-quiet runs of 2026-11-20 (`win-final1.log`, A 34.0, VD
+36.1), not explained. `present.ms` stays a same-backend row: D3D11 returns from `Present` before its driver
+thread has done the work (2026-11-11 entry on `present.ms`), so A's 0.05 to 0.10 against VD's 0.17 to 0.21 says nothing about
+cost; the calling-thread CPU rows of the 2026-11-12 entry do.
+
+### 2026-11-21, web: what the backend and door add to the first frame
+
+Most of the web first-frame gap is V8 compiling wasm lazily, on each function's first call, so it scales
+with code size; the backend and door add no avoidable work. m1m, headless Chrome, msc `26f8f1c3374`, emcc
+5.0.5, `--profiling-funcs`, WA = sokol tree `0cc6351b`, WM = main `4c9b599d`, three pages a cell, not quiet
+(rig `web2/`, `web2-run2.log`, `web2-run3.log`). firstPaint gap WM - WA, medians, ms:
+
+| scene | backend | Chrome default (lazy) | `--js-flags=--no-wasm-lazy-compilation` |
+|---|---|---|---|
+| Text | WebGPU | +7.4 | +0.9 |
+| Text | WebGL2 | +9.3 | +3.1 |
+| Ui | WebGPU | +15.3 | +9.9 |
+| Ui | WebGL2 | +26.0 | +14.8 |
+
+Eager compilation is a control, not a fix: it moves the compile into instantiation and firstDraw does not
+improve consistently. With it, init is on par (WebGPU 3.05 / 3.21 ms, WebGL2 35.3 / 34.5) and Ui's remainder
+is void2d's text path (`.inbox/void/2026-11-20-web-first-paint-text-path.md`).
+
+- `resolvePipelines`: 0.96 to 1.49 ms self lazy, 0.00 to 0.25 eager (WA 0.16 to 0.42, then about 0). Binaryen
+  inlines single-caller functions, so the cache miss path (`buildPipeline`, `doorMakePipeline`, `@noinline` in
+  the C) is compiled inside it: 55.6 KB against WA's 22 KB. Compile cost, no repeated work.
+- WebGPU `writeBuffer` in Ui's first frame: 2.94 ms against 2.63, the same call as sokol's
+  (`_sg_wgpu_update_buffer` -> `_sg_wgpu_copy_buffer_data`, sokol_gfx.h 2e75443d:19929); the 12% matches the UI
+  instance stride, 124 B against 108 B (void2d's).
+- Size, Ui WebGPU: 1,233 KB against 628 KB, code section 1,010 against 462. By function name: the device and
+  door about +200 KB (door 48, device 38, types 30, validate 15, wgpu backend 13, void2d batcher 32, which was C
+  in sokol's tree, pipelines, programs and views 21) plus the inlined pipeline creation; void2d's text stack about
+  +300 KB; the web host's `translateKey` 12.6 KB (compiled only at the first key event); runtime +8 KB. The
+  shared `validate.ms` also runs over the browser's WebGPU, which validates again; it is the design's one place
+  for checks every backend shares, kept.
+- `parsePngFile` (Sprites): 0.8 to 1.9 ms against stb_image's 0.2 to 0.3, also eager: execution of its checked
+  indexing on unoptimized wasm (`.inbox/void/2026-11-21-png-decoder-first-frame-on-wasm.md`).
+
+### 2026-11-21, Windows: native GL against sokol GL
+
+Native GL is on par with sokol GL on d87 (AMD Vega) after one change: a new desktop GL buffer is zeroed by
+the GPU instead of uploaded from a calloc'd copy. Void still refuses a GL context without robust buffer
+access (Dawn `opengl/BackendGL.cpp:94`, da6952f30); d87's driver has none, so the Void sides are rig copies
+with that requirement removed for measurement only, which changes behaviour only on out-of-bounds access.
+Both sides make the same context, 4.3 core forward-compatible (sokol_app.h 2e75443d:3570, :9377-9386). AG =
+sokol tree `0cc6351b` with `-d:voidGlCore --passC=-DSOKOL_GLCORE`, VGR = main `4c9b599d`, VGRF = VGR with the
+change; msc `26f8f1c3374`; four reps rotating, not quiet; medians.
+
+| scene | firstPaint ms AG / VGR / VGRF | thread CPU us AG / VGR (`gl2-rows2.log`) | process CPU us AG / VGR |
+|---|---|---|---|
+| Ui | 31.7 / 40.1 / 32.9 | 341 / 329 | 1381 / 1333 |
+| Text | 2.81 / 3.94 / 3.12 | 96 / 103 | 1151 / 1137 |
+| Editor | 8.98 / 9.47 / 7.96 | 91 / 92 | 1140 / 1110 |
+| Sprites | 2.64 / 3.69 / 2.73 | 96 / 107 | 1097 / 1121 |
+| Scroll | 8.70 / 9.34 / 7.92 | 105 / 106 | 1103 / 1101 |
+
+firstPaint from `gl2-rows3.log`, CPU from the quieter `gl2-rows2.log` (in rows3 process CPU swung 1.1 to 2.4
+ms on every side). The calling thread is on par (0.97 to 1.11); AMD's GL driver spends about 1.1 ms a frame on
+its own threads on both sides. `present.ms` is timed at different points in the two trees and is not compared.
+
+- The firstPaint gap was buffers made inside the first frame (two a scene, 1 MB, or 8 MB for Ui): zeroing them
+  through a calloc'd upload took 0.85 ms (Text, Sprites) and 9.3 ms (Ui), the gap. Shader compile and link were
+  measured equal (four programs a side, about 77 ms each, at init). sokol passes no data
+  (`_sg_gl_create_buffer`, 2e75443d) and zeroes nothing; Dawn passes none (`opengl/BufferGL.cpp:84`) and zeroes
+  lazily at first use (`InitializeToZero` :184), skipped when the first write covers the buffer (:144). Void keeps
+  WebGPU's zeroed new buffer: `glBufferData(NULL)` then `glClearBufferData(GL_R8)` on desktop GL, which Void
+  requires at 4.3 where that call exists. GLES (Android, Linux GLES3) keeps the calloc upload; WebGL2 zeroes by
+  itself. Checked: `webgpuGlCheck` with `-d:voidGlCore` on d87 (robustness removed as above), 41 files, 529
+  tests, including a new one that a fresh 1 MiB buffer reads zero where four marked buffers lived.
+- After it, firstPaint is on par or lower except Text, 0.3 ms (11%) above. Traced with every GL call timed on both
+  sides (rig copies AGP and VGRP, six reps, `gl2-prof2.log`, medians): the first frame's GL calls take the same time
+  (1334 / 1336 us from the first call to the last, 489 / 463 us inside GL, 95 / 97 calls), and Void's excess is the
+  146 us before the first GL call, void2d recording the scene and laying out its text (63 glyphs rasterized on
+  both). Sprites, without text, is 110 us faster there. The text path is void2d's
+  (`.inbox/void/2026-11-20-web-first-paint-text-path.md`). Not measured: pixels (no
+  GL capture in the rig), a quiet window, Linux desktop GL.

@@ -136,16 +136,23 @@ No metadata-stripping workaround or nonshipping removal control was used. The pr
 ## Remaining proof
 
 Compiler fixes for the three reproduced issues below are delivered in installed BUILD
-`56ad1fdf80f`. The new GL consumer check did **not** run: its provenance wrapper returned
-`REFUSED expected binary/support 56ad1fdf80f, got binary= support=` (rc 86) before build,
-despite printing the matching BUILD lines. No consumer success on the new compiler is
-claimed; the earlier measurements retain their named `f357ebc1c7a` scope.
+`56ad1fdf80f`. A `56ad` rerun refused itself before building because an ad-hoc provenance
+check parsed the host's BUILD file empty; `run-remote.sh` itself names the msc it provisions
+(`run-remote: msc e21c6e7c3666 on rtx`), and the host's own `~/.metascript/BUILD` is a different
+build, so that check read the wrong file. The earlier measurements keep their `f357ebc1c7a` scope.
 
-- **JS initialization:** on `f357ebc1c7a`, the exported-global/ref three-module repro and the real
-  WebGL2 frame stub still fail with unboxed `Pool.slots` reads. The stub reports the error in
-  `Pool_alive → Pool_slotIndex → Pool_record → adoptSwapchainTexture`; no draw submits.
-  Compiler-worker delivered the corresponding fix `9f367ef718f` in `56ad1fdf80f`; the real
-  Void consumer still needs its new-toolchain rerun.
+- **JS initialization:** `main2dWeb` draws the whole void2d demo on both backends in pure JS
+  (2026-11-22, installed msc `ff8e3b18286`, void main `2fae25df` + this branch, unminified,
+  headless Chrome on macOS with SwiftShader WebGL2 and WebGPU): no uncaught error, and both
+  screenshots show the demo's shapes, gradients, images, text and clipping; they were not
+  compared with the wasm build. The person's own browser and GPU did not take the run:
+  Aside quit during the first attempt, with no crash dump. What stood in the way: an omitted
+  literal-union descriptor member read `undefined` on JS and `""` on C (compiler card
+  `2026-10-27-js-omitted-literal-union-field-is-undefined.md`; recompiler `c5b9d56fb79` now refuses
+  the omission, and Void declares the members WebGPU leaves optional as `T | null` since
+  `2fae25df`). The WebGL2 frame stub (`tests/js/webgl2FrameHarness.mjs`) passes: one draw over
+  244 GL calls. The views harnesses pass (WebGL2 `ALL OK (6)`, WebGPU `ALL OK (22)` on
+  `e21c6e7c3666`), and Campfire builds for JS WebGPU (191 modules; not run).
 - **3D/golden compilation:** the small macro `readFileBytes` repro now builds on JS and prints
   `yes`. Campfire instead stops with `MacroInvocation` unsupported at comptime. A scalar-Node
   macro calling `execFileResult("git", ["--version"])` checks on C and fails identically on JS;
@@ -153,6 +160,6 @@ claimed; the earlier measurements retain their named `f357ebc1c7a` scope.
   Its fix `dfc68046ca3` is delivered in `56ad1fdf80f`; macros reading platform/exec/env/cwd remain
   a separate open issue, not yet observed in a new Campfire run. No workaround was applied.
 - **Browser pixels and CPU per flow** (walk, layout, shaping, upload) against wasm on the editor
-  scene remain unmeasured. The current actual-browser smoke attempt did not start: Aside was
-  not running and this session had no linked Rexa terminal. No screenshot/render result is
-  claimed. The landed sprite timings in VOID2D.md are wasm-WebGL2, not pure-JS measurements.
+  scene remain unmeasured, and no JS page has been compared with wasm through
+  `scripts/webGolden.mjs` yet. The landed sprite timings in VOID2D.md are wasm-WebGL2, not
+  pure-JS measurements.

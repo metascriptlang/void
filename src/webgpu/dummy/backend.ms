@@ -361,12 +361,12 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 }
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	const minLinear = linearFilter(descriptor.minFilter, "GPUSamplerDescriptor.minFilter", "dummy");
-	const magLinear = linearFilter(descriptor.magFilter, "GPUSamplerDescriptor.magFilter", "dummy");
-	const mipLinear = linearFilter(descriptor.mipmapFilter, "GPUSamplerDescriptor.mipmapFilter", "dummy");
-	addressMode(descriptor.addressModeU, "GPUSamplerDescriptor.addressModeU");
-	addressMode(descriptor.addressModeV, "GPUSamplerDescriptor.addressModeV");
-	addressMode(descriptor.addressModeW, "GPUSamplerDescriptor.addressModeW");
+	const minLinear = linearFilter(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter", "dummy");
+	const magLinear = linearFilter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter", "dummy");
+	const mipLinear = linearFilter(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter", "dummy");
+	addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU");
+	addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV");
+	addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW");
 	if (descriptor.compare != null) { compareFunction(descriptor.compare, "GPUSamplerDescriptor.compare"); }
 }
 
@@ -404,13 +404,13 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 function bindingWritable(binding: GPUShaderBinding): boolean {
 	const kind = binding.kind;
 	if (kind == "storage-buffer") {
-		const bufferType: string = binding.bufferType;
+		const bufferType: string = binding.bufferType ?? "";
 		if (bufferType == "storage") { return true; }
 		if (bufferType == "read-only-storage") { return false; }
 		return stopOnMember("GPUShaderBinding.bufferType", bufferType) == 0;
 	}
 	if (kind == "storage-texture") {
-		const access: string = binding.storageAccess;
+		const access: string = binding.storageAccess ?? "";
 		if (access == "write-only" || access == "read-write") { return true; }
 		if (access == "read-only") { return false; }
 		return stopOnMember("GPUShaderBinding.storageAccess", access) == 0;
@@ -514,10 +514,10 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor): void {
 		const alpha: GPUBlendComponent = descriptor.fragment.targets[i].blend.alpha;
 		blendFactor(color.srcFactor, "blend.color.srcFactor");
 		blendFactor(color.dstFactor, "blend.color.dstFactor");
-		blendOperation(color.operation, "blend.color.operation");
+		blendOperation(color.operation ?? "", "blend.color.operation");
 		blendFactor(alpha.srcFactor, "blend.alpha.srcFactor");
 		blendFactor(alpha.dstFactor, "blend.alpha.dstFactor");
-		blendOperation(alpha.operation, "blend.alpha.operation");
+		blendOperation(alpha.operation ?? "", "blend.alpha.operation");
 	}
 }
 
@@ -529,13 +529,13 @@ function describeDepthStencil(descriptor: GPURenderPipelineDescriptor): void {
 	compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare");
 	const front: GPUStencilFaceState = descriptor.depthStencil.stencilFront;
 	const back: GPUStencilFaceState = descriptor.depthStencil.stencilBack;
-	stencilOperation(front.failOp, "depthStencil.stencilFront.failOp");
-	stencilOperation(front.depthFailOp, "depthStencil.stencilFront.depthFailOp");
-	stencilOperation(front.passOp, "depthStencil.stencilFront.passOp");
+	stencilOperation(front.failOp ?? "", "depthStencil.stencilFront.failOp");
+	stencilOperation(front.depthFailOp ?? "", "depthStencil.stencilFront.depthFailOp");
+	stencilOperation(front.passOp ?? "", "depthStencil.stencilFront.passOp");
 	compareFunction(front.compare, "depthStencil.stencilFront.compare");
-	stencilOperation(back.failOp, "depthStencil.stencilBack.failOp");
-	stencilOperation(back.depthFailOp, "depthStencil.stencilBack.depthFailOp");
-	stencilOperation(back.passOp, "depthStencil.stencilBack.passOp");
+	stencilOperation(back.failOp ?? "", "depthStencil.stencilBack.failOp");
+	stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp");
+	stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp");
 	compareFunction(back.compare, "depthStencil.stencilBack.compare");
 }
 

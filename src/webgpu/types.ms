@@ -233,7 +233,7 @@ export struct GPUTextureDescriptor {
 	sampleCount: int32;
 	dimension: GPUTextureDimension | null;
 	mipLevelCount: int32;
-	textureBindingViewDimension: GPUTextureViewDimension;
+	textureBindingViewDimension: GPUTextureViewDimension | null;
 }
 
 export struct GPUTextureViewDescriptor {
@@ -247,12 +247,12 @@ export struct GPUTextureViewDescriptor {
 
 export struct GPUSamplerDescriptor {
 	label: string | null;
-	addressModeU: GPUAddressMode;
-	addressModeV: GPUAddressMode;
-	addressModeW: GPUAddressMode;
-	magFilter: GPUFilterMode;
-	minFilter: GPUFilterMode;
-	mipmapFilter: GPUMipmapFilterMode;
+	addressModeU: GPUAddressMode | null;
+	addressModeV: GPUAddressMode | null;
+	addressModeW: GPUAddressMode | null;
+	magFilter: GPUFilterMode | null;
+	minFilter: GPUFilterMode | null;
+	mipmapFilter: GPUMipmapFilterMode | null;
 	lodMinClamp: float32;
 	lodMaxClamp: float32;
 	compare: GPUCompareFunction | null;
@@ -273,12 +273,12 @@ export struct GPUShaderBinding {
 	kind: GPUShaderBindingKind | null;
 	visibility: int32;
 	size: int32;
-	sampleType: GPUTextureSampleType;
+	sampleType: GPUTextureSampleType | null;
 	samplerType: GPUSamplerBindingType | null;
-	bufferType: GPUBufferBindingType;
-	viewDimension: GPUTextureViewDimension;
+	bufferType: GPUBufferBindingType | null;
+	viewDimension: GPUTextureViewDimension | null;
 	multisampled: boolean;
-	storageAccess: GPUStorageTextureAccess;
+	storageAccess: GPUStorageTextureAccess | null;
 	storageFormat: GPUTextureFormat | null;
 	nativeSlot: int32;
 	nativeName: string | null;
@@ -332,8 +332,8 @@ function visibilityRefusal(binding: GPUShaderBinding, compute: boolean): string 
 function vertexWriteRefusal(binding: GPUShaderBinding): string {
 	if ((binding.visibility & (GPUShaderStage.VERTEX as int32)) == 0) { return ""; }
 	const kind = binding.kind;
-	const bufferType: string = binding.bufferType;
-	const access: string = binding.storageAccess;
+	const bufferType: string = binding.bufferType ?? "";
+	const access: string = binding.storageAccess ?? "";
 	const writes = kind == "storage-buffer" && bufferType == "storage" ||
 		kind == "storage-texture" && (access == "write-only" || access == "read-write");
 	return writes ? `shader binding ${binding.binding} is writable storage in the vertex stage, which WebGPU does not allow` : "";
@@ -353,7 +353,7 @@ function integerTexturePairRefusal(bindings: Readonly<Span<GPUShaderBinding>>): 
 		if (kind != "sampler" || bindings[i].textureBinding < 0 || samplerType == "non-filtering") { continue; }
 		for (let j = 0; j < bindings.length; j++) {
 			const textureKind = bindings[j].kind;
-			const sampleType: string = bindings[j].sampleType;
+			const sampleType: string = bindings[j].sampleType ?? "";
 			if (textureKind == "texture" && bindings[j].binding == bindings[i].textureBinding && (sampleType == "uint" || sampleType == "sint")) {
 				return `sampler binding ${bindings[i].binding} is '${samplerType ?? "filtering"}' but pairs with the ${sampleType} texture binding ${bindings[j].binding}; an integer texture needs a non-filtering sampler`;
 			}
@@ -417,7 +417,7 @@ export struct GPUVertexState {
 }
 
 export struct GPUBlendComponent {
-	operation: GPUBlendOperation;
+	operation: GPUBlendOperation | null;
 	srcFactor: GPUBlendFactor | null;
 	dstFactor: GPUBlendFactor | null;
 }
@@ -450,15 +450,15 @@ export struct GPUPrimitiveState {
 
 export struct GPUStencilFaceState {
 	compare: GPUCompareFunction | null;
-	failOp: GPUStencilOperation;
-	depthFailOp: GPUStencilOperation;
-	passOp: GPUStencilOperation;
+	failOp: GPUStencilOperation | null;
+	depthFailOp: GPUStencilOperation | null;
+	passOp: GPUStencilOperation | null;
 }
 
 export struct GPUDepthStencilState {
 	format: GPUTextureFormat | null;
 	depthWriteEnabled: boolean;
-	depthCompare: GPUCompareFunction;
+	depthCompare: GPUCompareFunction | null;
 	stencilFront: GPUStencilFaceState;
 	stencilBack: GPUStencilFaceState;
 	stencilReadMask: uint32 | null;
@@ -805,8 +805,8 @@ export struct GPURenderPassColorAttachment {
 	view: GPUTextureView;
 	resolveTarget: GPUTextureView;
 	clearValue: GPUColor;
-	loadOp: GPULoadOp;
-	storeOp: GPUStoreOp;
+	loadOp: GPULoadOp | null;
+	storeOp: GPUStoreOp | null;
 	depthSlice: int32;
 }
 
@@ -866,7 +866,7 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 @noinline export function stopOnUnportedShaderBindings(backend: string, descriptor: GPUShaderModuleDescriptor): void {
 	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
 		const b = descriptor.bindings[i];
-		const sampleType: string = b.sampleType;
+		const sampleType: string = b.sampleType ?? "";
 		if (sampleType != "" && sampleType != "float" && sampleType != "unfilterable-float" && sampleType != "uint" && sampleType != "sint") {
 			stopOnUnported(backend, `GPUShaderBinding.sampleType '${sampleType}'`);
 		}

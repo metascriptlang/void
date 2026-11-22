@@ -675,12 +675,12 @@ export function settle(ref r: VulkanResources): void {
 export function createSampler(ref r: VulkanResources, id: uint32, descriptor: GPUSamplerDescriptor): Result<void, ResourceError> {
 	let native: uint64 = 0;
 	try checked(vulkanSamplerCreate(
-		filter(descriptor.magFilter, "GPUSamplerDescriptor.magFilter"),
-		filter(descriptor.minFilter, "GPUSamplerDescriptor.minFilter"),
-		filter(descriptor.mipmapFilter, "GPUSamplerDescriptor.mipmapFilter"),
-		addressMode(descriptor.addressModeU, "GPUSamplerDescriptor.addressModeU"),
-		addressMode(descriptor.addressModeV, "GPUSamplerDescriptor.addressModeV"),
-		addressMode(descriptor.addressModeW, "GPUSamplerDescriptor.addressModeW"),
+		filter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter"),
+		filter(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter"),
+		filter(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter"),
+		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
+		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
+		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
 		descriptor.lodMinClamp,
 		samplerMaxLod(descriptor.lodMaxClamp),
 		compareOp(descriptor.compare, "GPUSamplerDescriptor.compare"),

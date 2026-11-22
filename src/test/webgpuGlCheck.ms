@@ -607,6 +607,38 @@ test "a buffer range copies to a MAP_READ buffer and a mapped range reads it bac
 	device.destroy();
 }
 
+test "a new buffer reads zero, also one made where marked and destroyed buffers lived" {
+	const device = openDevice();
+	const BYTES: int32 = 1024 * 1024;
+	let marks: Vec<uint8> = [];
+	for (let i: int32 = 0; i < BYTES; i++) { marks.push(171); }
+	for (let round: int32 = 0; round < 4; round++) {
+		const marked = device.createBuffer({
+			label: "marked",
+			size: BYTES,
+			usage: (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.COPY_DST as int32),
+		});
+		device.queue.writeBuffer(marked, 0, marks);
+		device.queue.submit(device.createCommandEncoder().finish());
+		marked.destroy();
+	}
+	const fresh = device.createBuffer({
+		label: "fresh",
+		size: BYTES,
+		usage: (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.COPY_SRC as int32),
+	});
+	const destination = readbackBuffer(device, BYTES);
+	const encoder = device.createCommandEncoder();
+	encoder.copyBufferToBuffer(fresh, 0, destination, 0, BYTES);
+	device.queue.submit(encoder.finish());
+	const read = readBack(destination);
+	assert read.length == BYTES;
+	let nonzero: int32 = 0;
+	for (let i: int32 = 0; i < BYTES; i++) { if (read[i] != 0) { nonzero += 1; } }
+	assert nonzero == 0;
+	device.destroy();
+}
+
 test "a later frame's first writeBuffer of a range keeps the bytes around it" {
 	const device = openDevice();
 	const vertices = device.createBuffer({
