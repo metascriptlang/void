@@ -1,6 +1,9 @@
-// Bevy's par_iter_mut over the cull rows (84e2d2c bevy_ecs/src/batching.rs calc_batch_size): one
-// batch a pool thread, each ceil(rows / threads) long, read in parallel; the caller places the
-// batches' rows in batch order, so the lists equal one walk's.
+// Bevy's par_iter_mut over the cull rows (84e2d2c bevy_ecs/src/batching.rs calc_batch_size):
+// batches of ceil(rows / (threads * batches_per_thread)) rows, read in parallel by the pool; the
+// caller places the batches' rows in batch order, so the lists equal one walk's. The rows a view
+// keeps sit together in item order, so with one batch a thread the others wait on the batch
+// that holds them; docs/VOID3D.md "Where the batched cull's time goes" measures
+// BATCHES_PER_THREAD.
 
 import { availableParallelism } from "std/os";
 import { Frustum3D } from "./frustum";
@@ -8,6 +11,7 @@ import { ItemCulls } from "./itemCull";
 import { VisibleRange, cullRange } from "./visibleRange";
 
 const THREADS: int32 = availableParallelism();
+const BATCHES_PER_THREAD: int32 = 16;
 
 export function cullRanges(
 	culls: Readonly<ItemCulls>,
@@ -17,7 +21,8 @@ export function cullRanges(
 	early: boolean,
 ): VisibleRange[] {
 	const count: int32 = culls.rows.length as int32;
-	const size: int32 = Math.max(1, (count + THREADS - 1) / THREADS) as int32;
+	const batches: int32 = THREADS * BATCHES_PER_THREAD;
+	const size: int32 = Math.max(1, (count + batches - 1) / batches) as int32;
 	let handles: Promise<VisibleRange>[] = [];
 	for (let first = 0; first < count; first += size) {
 		const start: int32 = first;
