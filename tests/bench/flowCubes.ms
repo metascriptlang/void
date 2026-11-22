@@ -11,6 +11,8 @@
 // `flow.shadowLayers`, a four-cascade sun's CPU work per frame (collectCasters and sortCasters
 // once, then filterFrustumInto per layer, as drawLayers runs them, with no pass) and, once,
 // `flow.shadowLayer<i> <casters>` for each layer's caster count.
+// `flow.collectVisibleCulled <opaque>` times the same walk over the scene's cull rows, and
+// `flow.cullRanges` its batches alone, so the rest is placing the kept rows.
 
 import { env, exit } from "std/process";
 import { Mat4, vec3, identityQuat, quatBetween } from "../../src/math/math3d";
@@ -34,8 +36,11 @@ import {
 	Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame, setCameraPosition,
 } from "../../src/void3d/renderer";
 import {
-	PassList, collectVisible, collectCasters, filterFrustumInto, sortCasters, sortByMaterial,
+	PassList, collectVisible, collectVisibleCulled, collectCasters, filterFrustumInto, sortCasters,
+	sortByMaterial,
 } from "../../src/void3d/passList";
+import { cullRanges } from "../../src/void3d/cullFanOut";
+import { VisibleRange } from "../../src/void3d/visibleRange";
 import {
 	CascadeConfig, CascadeError, Cascade, cascadeBounds, cascadesOf,
 } from "../../src/void3d/cascades";
@@ -213,6 +218,13 @@ function cpuFlows(): void {
 	let refreshed: Vec<float64> = [];
 	let lit: Vec<float64> = [];
 	let collected: Vec<float64> = [];
+	let culledRows: Vec<float64> = [];
+	let batched: Vec<float64> = [];
+	let trusted: Vec<boolean> = [];
+	let shadowOnly: Vec<boolean> = [];
+	for (const material of context.materials) {
+		shadowOnly.push(material.castShadows == ShadowCasting.Only);
+	}
 	for (let frame = 0; frame <= frames; frame++) {
 		const t0: float64 = performance.now();
 		const _drawn: int32 = refresh(scene, items);
@@ -223,15 +235,24 @@ function cpuFlows(): void {
 		const _culled: int32 = collectVisible(opaque, alpha, additive, decal, toneMapped, items,
 			context.materials, context.meshData, frustum);
 		const t3: float64 = performance.now();
+		const _rowsCulled: int32 = collectVisibleCulled(opaque, alpha, additive, decal, toneMapped,
+			items, context.materials, context.meshData, frustum, scene.itemCulls, trusted);
+		const t4: float64 = performance.now();
+		const ranges: VisibleRange[] = cullRanges(scene.itemCulls, frustum, trusted, shadowOnly, true);
+		const t5: float64 = performance.now();
 		if (frame == 0) { continue; }
 		refreshed.push(t1 - t0);
 		lit.push(t2 - t1);
 		collected.push(t3 - t2);
+		culledRows.push(t4 - t3);
+		batched.push(t5 - t4);
 	}
 	console.log(`flow.items ${items.length}`);
 	console.log(`flow.refresh ${median(refreshed)} ms`);
 	console.log(`flow.collectLights ${median(lit)} ms`);
 	console.log(`flow.collectVisible ${median(collected)} ms`);
+	console.log(`flow.collectVisibleCulled ${opaque.count} ${median(culledRows)} ms`);
+	console.log(`flow.cullRanges ${median(batched)} ms`);
 	let moved: Vec<float64> = [];
 	for (let frame = 0; frame <= frames; frame++) {
 		for (const mover of movers) {
