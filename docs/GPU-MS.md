@@ -2453,3 +2453,42 @@ its own threads on both sides. `present.ms` is timed at different points in the 
   both). Sprites, without text, is 110 us faster there. The text path is void2d's
   (`.inbox/void/2026-11-20-web-first-paint-text-path.md`). Not measured: pixels (no
   GL capture in the rig), a quiet window, Linux desktop GL.
+
+### 2026-11-22, D3D12 and Metal: a growing uniform ring, relaxed Metal math, always_inline MSL helpers
+
+Three changes, measured beside main `136b98fa` and the sokol tree `0cc6351b`, msc `746ddd7bf0c` on every side.
+
+**The uniform ring starts at 64 KiB and doubles when a frame fills it** (`growUniformRing` in `src/gpu/doorGpu.ms`).
+On D3D12 a transient uniform buffer gets one upload-heap copy per frame slot when it is made
+(`createBuffer` in `src/webgpu/d3d12/resources.ms`), inside `doorSetup`, so the ring costs nothing inside
+firstPaint and a firstPaint A/B cannot see it (`win-ring1.log`: every row of VM = main and VR = the change inside
+the other's range). Timed around the ring's creation (rig `6eeec3c`, `win-ring2.log`, d87 quiet window
+2026-11-22T03:42Z, six reps rotating), ms, VM / VR medians: Ui 1.57 / 0.72, Text 1.43 / 0.72, Editor 1.35 / 0.76,
+Sprites 1.35 / 0.77, Scroll 1.71 / 0.74; the ranges do not overlap (1.30-2.32 against 0.66-1.19). The upload heap
+the ring holds goes from 12 MiB to 192 KiB. No scene filled 64 KiB in a frame (no growth in 60 runs). A ring
+retired by a growth is destroyed after the frame's submit and lives until the GPU is done through each
+backend's deferred release (`metal.m` serial garbage, d3d12 and vulkan `retire`, GL's own object lifetime,
+the browser's WebGPU); the growth itself runs in `doorUniformCheck` on Metal and on D3D12 WARP only.
+
+**Metal compiles MSL with relaxed math**, Dawn's default (`-fmetal-math-mode=relaxed` in
+`src/shader/metallibCache.ms`, `MTLMathModeRelaxed` at load), and **every MSL helper is
+`always_inline`**, as SPIRV-Cross prints it. GPU time a frame on m1m (rig `25cbbb1`, `mac-park1.log`), us, MA
+sokol / MM main / MQ the three changes: Ui 3799 / 5626 / 4534, Text 414 / 583 / 491, Editor 874 / 1203 / 1063,
+Sprites 543 / 805 / 815, Scroll 827 / 1131 / 1025. Ui comes down 19% and the small scenes 6 to 16%, except
+Sprites. That run had loadavg 150 to 180 (system daemons after the host restarted); its MA / MM ratios match
+the 2026-11-19 entry's within a few percent. Golden metal 17 pass, 0 fail (106 pending), so relaxed math keeps
+every captured scene inside the cross-backend bound.
+
+**Where Ui's remaining GPU time is.** Variants of park's own ui fragment stage loaded into MQ at runtime
+(`macMslRun.sh`, `msl/q*.fs.metal`, each differing from the shipped text by one change; m1m quiet, loadavg 10
+to 15, 5 and 8 rounds, `mac-park-msl2.log`, `mac-park-msl3.log`), us: the shipped text compiled at load 5089,
+with fast math 4818, without the rounded clip 4313, without the float-to-int NaN guards 5035, without clip and
+guards 4459, without the two clip varyings as well 4462; sokol's own fragment text in MQ 4470 relaxed, 4233
+fast; MA 3299. The rounded clip costs 12 to 15% (ranges disjoint), math mode about 5% (ranges overlap), the
+guards nothing measurable. Sokol's fragment text in Void's pipeline is as slow as Void's, so what remains is
+outside the fragment text: Void's vertex stage or the backend. On 2026-11-20 sokol's fragment text was on par
+with Void's vertex stage compiled from source with fast math; here the vertex stage is the shipped metallib.
+A run-to-run move of MA's own median (3299 to 4358 across runs) means only comparisons inside one run count.
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`winRows.sh`, `tabRows.py`, sides `VM`, `VR`; `macBuild.sh`,
+`macRun.sh`, `macMslRun.sh` with `VDIR`, sides `MA`, `MM`, `MQ`, `msl/`).
