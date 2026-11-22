@@ -778,6 +778,7 @@ case "$(uname -s)" in
 		backend_check "d3d12 backend on WARP with the debug layer" webgpu-d3d12 src/test/webgpuD3d12Check.ms
 		backend_check "door handle 0 on WARP" door-zero-handle src/test/doorZeroHandleCheck.ms
 		backend_check "door compute on WARP" door-compute src/test/doorComputeCheck.ms
+		backend_check "door uniform ring on WARP" door-uniform src/test/doorUniformCheck.ms
 		backend_check "door stencil on WARP" door-stencil src/test/doorStencilCheck.ms
 		backend_check "pipeline prewarm on WARP" pipeline-prewarm src/test/pipelinePrewarmCheck.ms
 		backend_check "corrupted embedded DXBC on WARP" dxbc-refusal src/test/shaderBytecodeRefusalCheck.ms
@@ -787,6 +788,7 @@ case "$(uname -s)" in
 esac
 if [ "$(uname -s)" = Darwin ]; then
 	backend_check "metal backend on the system device" webgpu-metal src/test/webgpuMetalCheck.ms
+	backend_check "door uniform ring on the system device" door-uniform src/test/doorUniformCheck.ms
 	window_tests="framePacing macWindow macWindowEscape macWindowFps"
 	if [ "$WINDOW" -eq 1 ]; then
 		for test in $window_tests; do
