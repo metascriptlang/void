@@ -1,9 +1,11 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween, scaled, cross } from "../../src/math/math3d";
-import { Material, MaterialKind } from "../../src/void3d/material";
+import { Material, MaterialKind, pbrBlock } from "../../src/void3d/material";
+import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
+	VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
@@ -20,6 +22,7 @@ import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/voi
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame,
 } from "../../src/void3d/forwardRenderer";
+import { setCameraPosition } from "../../src/void3d/renderer";
 import { DOOR_STAT_BUFFER_BYTES, doorFrameStat } from "../../src/gpu/doorGpu.ms";
 import { Feature, hasFeature } from "../../src/gpu/feature";
 import {
@@ -37,12 +40,14 @@ const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
 const SIDE: int32 = 3;
 const HALF: float32 = 0.5;
+const EYE: Vec3 = { x: 0.0, y: 5.0, z: 5.0 };
 const CUBES: int32 = SIDE * SIDE;
 const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const control: boolean = voidCaptureEnvInt("VOID_KEPT_ROWS_CONTROL", 0) != 0;
+const pbr: boolean = voidCaptureEnvInt("VOID_KEPT_ROWS_PBR", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
-	FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
+	FORWARD_UNIFORM_LENGTH + PBR_MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
 const forward: ForwardRenderer = makeForward();
@@ -66,13 +71,18 @@ function makeForward(): ForwardRenderer {
 }
 
 function litMaterial(): MaterialId {
+	const key: ProgramKey = pbr ? ProgramKey.of(Program.Lit).withPbr() : ProgramKey.of(Program.Lit);
+	const values: Result<Vec<float32>, PbrResponseError> = pbr ?
+		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 }) :
+		Result.ok([4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+	if (!values.ok) { unreachable; }
+	const length: int32 = pbr ? PBR_MATERIAL_UNIFORM_LENGTH : MATERIAL_UNIFORM_LENGTH;
 	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, length);
 	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	if (!writeUniforms(context, reserved.value, values.value).ok) { unreachable; }
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.ofKind(Program.Lit, MaterialKind.Opaque), uniforms: reserved.value,
+		...Material.ofKind(Program.Lit, MaterialKind.Opaque), program: key, uniforms: reserved.value,
 	});
 	if (added.ok) { return added.value; }
 	console.log(`FAIL kept rows: the material was refused: ${added.error.toString()}`);
@@ -135,7 +145,7 @@ function init(): void {
 
 function viewOf(): CameraView {
 	const camera: Camera3D = {
-		position: vec3(0.0, 5.0, 5.0), yaw: 0.0, pitch: 0.785398, orientation: null,
+		position: EYE, yaw: 0.0, pitch: 0.785398, orientation: null,
 		nearPlane: 0.1, farPlane: 30.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 0.9 },
 	};
@@ -151,6 +161,7 @@ function frame(): void {
 	const collected: Result<int32, LightError> = collectLights(scene, lights);
 	if (!collected.ok) { unreachable; }
 	viewOf().writeCameraBlock(cameraValues);
+	setCameraPosition(forward.core, EYE);
 	const kept: boolean = stage != 1;
 	const drawn: Result<int32, ForwardError> = renderFrame(
 		forward, items, cameraValues, lights, WIDTH, HEIGHT, kept ? scene.itemCulls : null,
