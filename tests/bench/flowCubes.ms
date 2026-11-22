@@ -3,11 +3,13 @@
 // FLOW_CUBES_BEGIN=1 then opens a 64x64 window that draws nothing and times the core renderer's
 // beginFrame, which needs a device for its stand-in and cluster textures. Each prints its median
 // over FLOW_CUBES_FRAMES frames, so a change to one flow is proven by its own number before the
-// windowed A/B. The meshes are external, so no vertex buffer is made; FLOW_CUBES_COUNT sets the
-// cube count (1.6M, as benchCubes). `flow.refreshMoving` times refresh on frames where ten
-// cubes move; FLOW_CUBES_GROUP=n puts the cubes under groups of n, so the move descends into one
-// group instead of the root's every child. FLOW_CUBES_SORT=1 adds `flow.sortByMaterial`, the
-// opaque list's sort after collectVisible; FLOW_CUBES_SHADOW=1 makes the cubes cast and adds
+// windowed A/B. The scene and camera are benchCubes' sphere layout (cubesLayout.ms); the mesh is
+// external, so no vertex buffer is made, and carries the bounds of benchCubes' cube, so the rows
+// are culled as that frame culls them. FLOW_CUBES_COUNT sets the cube count (1.6M, as
+// benchCubes). `flow.refreshMoving` times refresh on frames where ten cubes move;
+// FLOW_CUBES_GROUP=n puts the cubes under groups of n, so the move descends into one group
+// instead of the root's every child. FLOW_CUBES_SORT=1 adds `flow.sortByMaterial`, the opaque
+// list's sort after collectVisible; FLOW_CUBES_SHADOW=1 makes the cubes cast and adds
 // `flow.shadowLayers`, a four-cascade sun's CPU work per frame (collectCasters and sortCasters
 // once, then filterFrustumInto per layer, as drawLayers runs them, with no pass) and, once,
 // `flow.shadowLayer<i> <casters>` for each layer's caster count.
@@ -15,8 +17,9 @@
 // `flow.cullRanges` its batches alone, so the rest is placing the kept rows.
 
 import { env, exit } from "std/process";
-import { Mat4, vec3, identityQuat, quatBetween } from "../../src/math/math3d";
+import { Mat4, Vec3, vec3, identity, identityQuat, quatBetween } from "../../src/math/math3d";
 import { Frustum3D } from "../../src/void3d/frustum";
+import { Bounds3D } from "../../src/void3d/bounds";
 import { gfxSetup } from "../../src/host/gpu";
 import { commit } from "../../src/gpu/door";
 import { RenderState } from "../../src/gpu/state";
@@ -31,7 +34,7 @@ import {
 	writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import {
 	Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame, setCameraPosition,
 } from "../../src/void3d/renderer";
@@ -51,6 +54,7 @@ import {
 } from "../../src/void3d/scene";
 import { added, litShape } from "../../src/test/drawHelpers";
 import { positiveEnv } from "./frameTimeLog";
+import { SPHERE_RADIUS, cubesCamera, placed, spherePlacement } from "./cubesLayout";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -101,37 +105,31 @@ function median(ref samples: Vec<float64>): float64 {
 	return samples[(samples.length as int32) / 2];
 }
 
-const SUN_EYE = vec3(0.0, 40.0, -40.0);
+const CAMERA_POSITION: Vec3 = vec3(0.0, 0.0, 0.0);
 
 function benchCamera(): CameraView {
-	const camera: Camera3D = {
-		position: SUN_EYE, yaw: 0.0, pitch: 0.6, nearPlane: 0.1, farPlane: 1000.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 0.785398 },
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(1920, 1080);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return cubesCamera(identity(), CAMERA_POSITION, 1920, 1080);
 }
 
 function buildScene(count: int32): void {
 	const mesh = added(context, litShape());
+	context.meshData[mesh.index].bounds =
+		Bounds3D.fromPoints(vec3(-0.5, -0.5, -0.5), vec3(0.5, 0.5, 0.5));
 	const material: MaterialId = whiteMaterial();
-	const side: int32 = Math.ceil(Math.sqrt(count as float64)) as int32;
 	const group: int32 = positiveEnv("FLOW_CUBES_GROUP", count);
 	let under: NodeId3D = scene.rootId();
 	for (let i = 0; i < count; i++) {
 		if (group < count && i % group == 0) {
 			under = addGroup(scene, scene.rootId(), Transform3D.identity());
 		}
-		const local: Transform3D = {
-			position: vec3(((i % side) as float32) * 2.0, 0.0, ((i / side) as float32) * 2.0),
-			rotation: identityQuat(), scale: vec3(1.0, 1.0, 1.0),
-		};
 		const node: Result<NodeId3D, SceneError> =
-			addMeshNode(scene, under, local, mesh, material);
+			addMeshNode(scene, under, spherePlacement(i, count), mesh, material);
 		if (!node.ok) { unreachable; }
 		if (i < 10) { movers.push(node.value); }
 	}
+	const box: Result<NodeId3D, SceneError> = addMeshNode(scene, scene.rootId(),
+		placed(CAMERA_POSITION, identityQuat(), -(SPHERE_RADIUS * 2.2) as float32), mesh, material);
+	if (!box.ok) { unreachable; }
 	const sun: LightInstance = {
 		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
 		radius: 0.0, power: 1.0, priority: 0,
@@ -141,7 +139,7 @@ function buildScene(count: int32): void {
 		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(0.0, -1.0, -1.0).normalized()),
 	}, sun);
 	benchCamera().writeCameraBlock(cameraValues);
-	setCameraPosition(renderer, SUN_EYE);
+	setCameraPosition(renderer, CAMERA_POSITION);
 }
 
 function sortFlow(
@@ -169,12 +167,13 @@ function shadowFlow(): void {
 	const view: CameraView = benchCamera();
 	const toLight = vec3(0.0, 1.0, 1.0).normalized();
 	const basis = lightBasis(toLight);
-	const side: float32 = Math.ceil(Math.sqrt((items.length as int32) as float64)) as float32;
+	const half: float32 = (SPHERE_RADIUS * 1.1) as float32;
 	let casterNear: float32 = 1.0e30;
-	for (let corner = 0; corner < 4; corner++) {
-		const x: float32 = (corner & 1) == 0 ? -1.0 : side * 2.0;
-		const z: float32 = (corner & 2) == 0 ? -1.0 : side * 2.0;
-		casterNear = Math.min(casterNear, vec3(x, -1.0, z).dot(basis.forward));
+	for (let corner = 0; corner < 8; corner++) {
+		const x: float32 = (corner & 1) == 0 ? -half : half;
+		const y: float32 = (corner & 2) == 0 ? -half : half;
+		const z: float32 = (corner & 4) == 0 ? -half : half;
+		casterNear = Math.min(casterNear, vec3(x, y, z).dot(basis.forward));
 	}
 	const config: CascadeConfig =
 		{ bounds: cascadeBounds(4, 10.0, 150.0), overlap: 0.2, minimumDistance: 0.1 };
