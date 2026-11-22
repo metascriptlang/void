@@ -269,6 +269,7 @@ extern function enableExtensions(
 	context: Js,
 ): void from "((g)=>{for(const n of ['EXT_color_buffer_float','EXT_color_buffer_half_float','EXT_float_blend','EXT_texture_norm16','OES_texture_float_linear','EXT_texture_filter_anisotropic','EXT_texture_compression_bptc','EXT_texture_compression_rgtc','WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_etc1','WEBGL_compressed_texture_s3tc','WEBGL_compressed_texture_s3tc_srgb'])g.getExtension(n);})(#)";
 extern function isNone(value: Js): boolean from "(# == null)";
+extern function loseContext(gl: Js): void from "((g)=>{const l=g.getExtension('WEBGL_lose_context');if(l)l.loseContext();})(#)";
 extern function jsNull(): Js from "(null)";
 extern function jsList(): Js from "([])";
 extern function emptyTable(): Js from "([null])";
@@ -486,6 +487,15 @@ export function acquireContext(
 		enableExtensions(opened);
 		onRestored();
 	});
+}
+
+export function releaseContext(): void {
+	if (isNone(context)) { return; }
+	unwatch();
+	unwatch = (): void => {};
+	loseContext(context);
+	context = NONE;
+	objects = emptyTable();
 }
 
 export function oglLoad(): int32 {

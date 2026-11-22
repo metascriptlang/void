@@ -106,7 +106,7 @@ const canvas = Object.assign(target(), {
 	getContext(kind) {
 		contextCount++;
 		if (kind === "webgpu") return { configure() {}, unconfigure() {} };
-		return new Proxy({}, { get: (_, n) => (n === "getExtension" ? () => ({}) : () => 0) });
+		return new Proxy({}, { get: (_, n) => (n === "getExtension" ? (name) => (name === "WEBGL_lose_context" ? { loseContext() {} } : {}) : () => 0) });
 	},
 });
 globalThis.document = Object.assign(target(), {

@@ -89,13 +89,14 @@ function makeCanvas(name, width, height) {
 	const attrs = new Map();
 	const context = { name, configures: [], unconfigures: 0, configure(c) { this.configures.push(c); }, unconfigure() { this.unconfigures++; } };
 	const canvas = Object.assign(target(), {
-		name, attrs, context, clientWidth: width, clientHeight: height, width: 0, height: 0, style: {},
+		name, attrs, context, clientWidth: width, clientHeight: height, width: 0, height: 0, style: {}, lostContexts: 0,
 		setAttribute: (k, v) => attrs.set(k, v),
 		removeAttribute: (k) => attrs.delete(k),
 		getBoundingClientRect: () => ({ left: 0, top: 0 }),
 		getContext(kind) {
 			if (kind === "webgpu") return context;
-			return new Proxy({}, { get: (_, n) => (n === "getExtension" ? () => ({}) : () => 0) });
+			const lose = { loseContext: () => { canvas.lostContexts++; } };
+			return new Proxy({}, { get: (_, n) => (n === "getExtension" ? (name) => (name === "WEBGL_lose_context" ? lose : {}) : () => 0) });
 		},
 	});
 	canvases.push(canvas);
@@ -157,6 +158,7 @@ if (backend === "gl") {
 	check("a refused start takes its canvas attribute back", `${a.attrs.get("data-void-view")} ${b.attrs.size}`, "1 0");
 	check("the refusal leaves the live view drawing", tick(), "doorBeginScreenPass,doorCommit 300x150");
 	stopA();
+	check("a stopped view loses its WebGL2 context, as the emscripten build does", a.lostContexts, 1);
 	const stopB = globalThis.voidStart(b, onError);
 	await settle();
 	check("a view started after the stop draws", tick(), "doorBeginScreenPass,doorCommit 200x100");
