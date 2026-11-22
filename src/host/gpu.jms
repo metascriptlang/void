@@ -269,6 +269,12 @@ when (webgl2) {
 	}
 }
 
+when (webgl2) {
+	const BACKEND_NAME = "WebGL2 context";
+} else {
+	const BACKEND_NAME = "WebGPU device";
+}
+
 export async function acquire(
 	canvas: CanvasView,
 	start: Start,
@@ -282,7 +288,7 @@ export async function acquire(
 	} catch (error) {
 		if (!start.stopped) {
 			start.onError(
-				`void: this browser gave no GPU backend: ${thrownText(error)}`,
+				`void: this browser gave no ${BACKEND_NAME}: ${thrownText(error)}`,
 			);
 		}
 		return false;
