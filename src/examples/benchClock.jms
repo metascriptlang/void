@@ -1,0 +1,6 @@
+// benchClock.h on the browser's JS target: like the emscripten build, a page has no CPU-time
+// clock, and the JS host does not time a frame's work, so every reading is absent (negative).
+
+export function benchThreadCpuMs(): float64 { return -1.0; }
+export function benchProcessCpuMs(): float64 { return -1.0; }
+export function benchFrameWorkMs(): float64 { return -1.0; }

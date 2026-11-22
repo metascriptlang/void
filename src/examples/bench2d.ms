@@ -1,4 +1,4 @@
-import { benchFrameWorkMs, benchProcessCpuMs, benchThreadCpuMs } from "./benchClock.h";
+import { benchFrameWorkMs, benchProcessCpuMs, benchThreadCpuMs } from "./benchClock";
 import { Texture } from "../gpu/texture";
 import { DEFAULT_FONT, addFallbackFont } from "../void2d/font";
 // void2d frame budget (docs/TESTING.md "T4"): a UI scene of 10 000 cards, each a Rect with

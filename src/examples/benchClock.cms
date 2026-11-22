@@ -1,0 +1,1 @@
+export { benchFrameWorkMs, benchProcessCpuMs, benchThreadCpuMs } from "./benchClock.h";
