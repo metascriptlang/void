@@ -31,7 +31,9 @@
     document.body.appendChild(canvas);
     return canvas;
   };
-  window.Module = { onVoidReady: () => { window.voidReady = true; } };
+  // The emscripten build installs Module.voidStart, the --target=js build globalThis.voidStart.
+  window.onVoidReady = () => { window.voidReady = true; };
+  window.Module = { onVoidReady: () => { window.voidStart = Module.voidStart; window.voidReady = true; } };
 </script>
 <script src="webViews.js"></script>
 </body>
