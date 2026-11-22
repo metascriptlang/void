@@ -11,6 +11,8 @@ const SLOTS: int32 = 3;
 
 when (webgl2) {
 	const BACKEND: int32 = 3;
+} else when (webgpu) {
+	const BACKEND: int32 = 8;
 } else {
 	const BACKEND: int32 = 0;
 }
@@ -31,6 +33,12 @@ extern function pageEnv(name: string): string from "String(globalThis.voidEnv?.[
 extern function pageHandCapture(path: string, width: int32, height: int32, rgba: Vec<uint8>): void
 	from "((p,w,h,b)=>{(globalThis.voidCaptures??={})[p]={width:w,height:h,rgba:Uint8Array.from(b)};})(#,#,#,#)";
 extern function pageDone(code: int32): void from "((c)=>{globalThis.voidDone=c;})(#)";
+extern function canvasWidth(): int32 from "document.getElementById('canvas').width";
+extern function canvasHeight(): int32 from "document.getElementById('canvas').height";
+// A WebGPU canvas keeps nothing a page can copy once the frame's task ends, so the frame just
+// submitted is drawn onto a 2D canvas in the same task, as capture.c reads the wasm build.
+extern function readCanvas(rgba: Vec<uint8>): void
+	from "((b)=>{const s=document.getElementById('canvas'),c=document.createElement('canvas');c.width=s.width;c.height=s.height;const g=c.getContext('2d');g.drawImage(s,0,0);const d=g.getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i++)b[i]=d[i];})(#)";
 
 function slotAt(slot: int32): Slot {
 	if (slot < 0 || slot >= SLOTS) { throw new Error(`capture: slot ${slot} is outside the ${SLOTS} capture slots`); }
@@ -44,11 +52,13 @@ export function voidCaptureRenderer(): string { return ""; }
 export function voidCaptureGrab(slot: int32): int32 {
 	const s = slotAt(slot);
 	if (BACKEND == 0) { return 0; }
-	const width = voidSwapchainWidth();
-	const height = voidSwapchainHeight();
+	const canvas = BACKEND == 8;
+	const width = canvas ? canvasWidth() : voidSwapchainWidth();
+	const height = canvas ? canvasHeight() : voidSwapchainHeight();
 	if (width <= 0 || height <= 0) { return 0; }
 	let rgba: Vec<uint8> = new Array<uint8>(width * height * 4);
-	const read = doorReadScreen(rgba);
+	let read: int32 = 1;
+	if (canvas) { readCanvas(rgba); } else { read = doorReadScreen(rgba); }
 	slots[slot] = { width: width, height: height, rgba: rgba };
 	return read;
 }

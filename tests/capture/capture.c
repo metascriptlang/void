@@ -10,7 +10,9 @@
 	#include <emscripten.h>
 #endif
 
-#if defined(VOID_GLES3) || defined(VOID_GLCORE)
+#if defined(VOID_WGPU) && defined(__EMSCRIPTEN__)
+	#define VOID_CAPTURE_CANVAS 1
+#elif defined(VOID_GLES3) || defined(VOID_GLCORE)
 	#define VOID_CAPTURE_GL 1
 #elif defined(VOID_VULKAN)
 	#define VOID_CAPTURE_VULKAN 1
@@ -74,7 +76,9 @@ static uint8_t *slotResize(int slot, int width, int height) {
 }
 
 int voidCaptureBackend(void) {
-#if defined(VOID_CAPTURE_GL) && defined(__EMSCRIPTEN__)
+#if defined(VOID_CAPTURE_CANVAS)
+	return 8;
+#elif defined(VOID_CAPTURE_GL) && defined(__EMSCRIPTEN__)
 	return 3;
 #elif defined(VOID_GLCORE)
 	return 4;
@@ -126,7 +130,26 @@ int voidCaptureGrab(int slot) {
 		exit(1);
 	}
 	stopOnClampedWindow();
-#if defined(VOID_CAPTURE_GL) || defined(VOID_CAPTURE_METAL) || defined(VOID_CAPTURE_VULKAN) || defined(VOID_CAPTURE_D3D12)
+#if defined(VOID_CAPTURE_CANVAS)
+	// A WebGPU canvas keeps nothing a page can copy once the frame's task ends, so the frame just
+	// submitted is drawn onto a 2D canvas here, in the same task (tests/capture/captureApi.jms
+	// reads the JS build the same way).
+	int width = EM_ASM_INT({ return Module.canvas.width; });
+	int height = EM_ASM_INT({ return Module.canvas.height; });
+	if (width <= 0 || height <= 0) return 0;
+	uint8_t *out = slotResize(slot, width, height);
+	if (out == NULL) return 0;
+	return EM_ASM_INT({
+		const source = Module.canvas;
+		const copy = document.createElement('canvas');
+		copy.width = source.width;
+		copy.height = source.height;
+		const g = copy.getContext('2d');
+		g.drawImage(source, 0, 0);
+		HEAPU8.set(g.getImageData(0, 0, copy.width, copy.height).data, $0);
+		return 1;
+	}, out);
+#elif defined(VOID_CAPTURE_GL) || defined(VOID_CAPTURE_METAL) || defined(VOID_CAPTURE_VULKAN) || defined(VOID_CAPTURE_D3D12)
 	int width = voidSwapchainWidth();
 	int height = voidSwapchainHeight();
 	if (width <= 0 || height <= 0) return 0;
