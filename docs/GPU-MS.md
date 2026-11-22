@@ -2489,6 +2489,42 @@ guards nothing measurable. Sokol's fragment text in Void's pipeline is as slow a
 outside the fragment text: Void's vertex stage or the backend. On 2026-11-20 sokol's fragment text was on par
 with Void's vertex stage compiled from source with fast math; here the vertex stage is the shipped metallib.
 A run-to-run move of MA's own median (3299 to 4358 across runs) means only comparisons inside one run count.
+Superseded by the 2026-11-23 entry: every Metal GPU row above was paced 60 Hz on the sokol side against 120 Hz
+on Void's, and that alone moves the per-frame GPU time.
 
 Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`winRows.sh`, `tabRows.py`, sides `VM`, `VR`; `macBuild.sh`,
 `macRun.sh`, `macMslRun.sh` with `VDIR`, sides `MA`, `MM`, `MQ`, `msl/`).
+
+### 2026-11-23, Metal: the Ui residual was pacing; at matched pacing the backend is on par with sokol
+
+Park tree `d09906caeb11b0124839023144eeee95a5f9b560` (park/msl-always-inline 25dd97f0), main `136b98fa` as MM,
+sokol `0cc6351b` as MA (sokol_gfx.h pin `2e75443d`), m1m with a 120 Hz panel. One msc on every side of a run:
+`746ddd7bf0c` for `mac-dump2.log` and `mac-60hz1.log`, `589c3698053` for `mac-stride1.log` and `mac-stage2/3/4.log`.
+
+**The two sides were not paced alike.** sokol_app's MA presents every 16.68 ms (60 Hz); Void's display link asks for
+the screen's maximum (`startDisplayLink` in `src/platform/macos/window.m`, `maximumFramesPerSecond`), 8.34 ms on
+this panel (rig `macStageRun.sh`, per-pass CPU intervals in `mac-stage3.log`). The GPU runs the same pass in two
+clock states: stage-boundary timestamps (start of vertex to end of fragment, `MTLCounterSamplingPointAtStageBoundary`,
+`rigDump.h` `rigStagePass`) cluster at about 2.4 ms and 4.6 ms. In the slow state MA takes 4566 to 4579 us and
+sokol's own ui text loaded into park's pipeline 4580 to 4590 us, the same work; at its own pacing MA spends about
+half its passes in the fast state, Void about 14% at 120 Hz (`mac-stage2.log`, 6 rounds). Every earlier Metal GPU
+comparison here mixed 60 against 120 Hz.
+
+**At matched 60 Hz** (rig `RIG_FPS=60` holds Void's display link, `mac-60hz1.log`, 8 rounds, quiet window), GPU us a
+frame, Ui scene: MA 3485; main 4726; park as shipped 3748 (+8%); park's backend with sokol's text for both ui
+stages 3328 (-5%); park's text compiled at load with Metal's default (fast) math 3725, with relaxed math 3922
+(ranges 3587-4487 and 3773-4094 overlap). Park is 21% below main at matched pacing, as the 120 Hz rows said.
+What park still spends over sokol is its ui text: the rounded clip (12 to 15%, 2026-11-22 entry) and relaxed math
+over sokol's fast math (about 5%), both kept on purpose, the clip as a void2d feature and relaxed math for the
+NaN behaviour the relaxed-math pin in `webgpuMetalCheck` holds.
+
+**Ruled out on the way**, each by a run where only that state differed: the ui draw is the same on both sides by a
+state dump (`RIG_DUMP`, `mac-dump1.log`, `mac-dump2.log`, `mac-uniforms1.log`: instance bytes equal by
+per-attribute checksum, uniforms, blend, pass target, texture, sampler, one draw of 6 x 48890); the 124-byte ui
+instance against sokol's 108 (sokol padded to 124 runs as fast as unpadded, `mac-stride1.log`); the declared but
+unread `iClipRect` attribute (same run); vertex buffers marked `MTLMutabilityImmutable` as
+`_sg_mtl_create_pipeline` does at sokol_gfx.h:16829 (no change, `mac-immutable1.log`); the vertex stage text
+(`mac-park-msl4.log`).
+
+Measuring Metal GPU time against sokol needs matched pacing on a ProMotion panel: `RIG_FPS=60` for Void, or
+sokol held at 120. A per-frame GPU time taken at different refresh rates compares clock states, not work.
