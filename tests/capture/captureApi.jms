@@ -5,6 +5,7 @@
 
 import { doorReadScreen } from "../../src/gpu/doorGpu";
 import { voidSwapchainWidth, voidSwapchainHeight } from "../../src/platform/swapchainFrame";
+import { parseInt32, NOT_A_NUMBER } from "../harness/parse";
 
 const SLOTS: int32 = 3;
 
@@ -83,10 +84,8 @@ export function voidCaptureWritePng(slot: int32, path: string): int32 {
 }
 
 export function voidCaptureEnvInt(name: string, fallback: int32): int32 {
-	const text = pageEnv(name);
-	if (text.length == 0) { return fallback; }
-	const value = parseInt(text);
-	return Number.isNaN(value) ? fallback : value as int32;
+	const value: int32 = parseInt32(pageEnv(name));
+	return value == NOT_A_NUMBER ? fallback : value;
 }
 
 export function voidCaptureExit(code: int32): void {
