@@ -3,7 +3,7 @@ import { InstanceMode, uiInstance } from "../void2d/instance";
 import { UI_WORDS, WORD_UI_CLIP_RECT, WORD_UI_COLOR_FILL } from "../void2d/instanceLayout";
 import { floatBits } from "../void2d/floatBits";
 import {
-	resetContext, pushUiInstance, pushGlyphInstance, uiInstanceCount,
+	resetContext, pushUiInstance, pushPlainInstance, uiInstanceCount,
 	uiInstanceWord, NO_INSTANCE_CLIP,
 } from "../void2d/displayList";
 import { Scene2D } from "../void2d/node";
@@ -75,7 +75,7 @@ function pushEdgeRecords(): void {
 	}
 	for (let k: int32 = 0; k < 8; k++) {
 		const f: float32 = k as float32;
-		pushGlyphInstance(
+		pushPlainInstance(
 			k % 2 == 0 ? InstanceMode.Glyph : InstanceMode.Image, k % 3 == 0 ? 1.0 : 0.0,
 			k % 2 == 0 ? 0.0 : 1.0, k % 2 == 0 ? turned : identity2d(), 9.0 + f, 11.0 - f, 3.0,
 			4.0, 0.125 * f, 0.25, 0.375, 0.5 * f, colorAt(k + 2), 5.0, 7.0,

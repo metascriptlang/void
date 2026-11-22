@@ -1054,7 +1054,7 @@ export function pushUiInstance(inst: UiInstance, originX: float32, originY: floa
 	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + 1;
 }
 
-export function pushGlyphInstance(
+export function pushPlainInstance(
 	mode: InstanceMode,
 	flag: float32,
 	image: float32,
