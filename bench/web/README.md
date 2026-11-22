@@ -41,6 +41,15 @@ version and the msc build.
   - Three: one `InstancedMesh` of textured quads, written with `setMatrixAt`. Three has no batching
     2D sprite path; `THREE.Sprite` would make 10 000 draw calls.
 
+### `spritesMixed`
+
+- The `sprites` scene with four 32×32 checkers of different colours: sprite `i` samples texture `i % 4`, so
+  neighbours in painter's order never share a texture. It measures what a texture change costs each library.
+- Each page prints `bench.scene spritesMixed count=… size=… textures=4`.
+- Fast paths: Void, one sprite node per sprite as in `sprites`; Pixi, one `Sprite` per sprite, its batcher
+  binding several textures per draw; Three, one `InstancedMesh` per texture, which draws the sprites grouped by
+  texture rather than in painter's order.
+
 ## What is measured, and how to read it
 
 `driver.js` loads before any library. It wraps `requestAnimationFrame`, so one clock measures

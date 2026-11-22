@@ -12,12 +12,16 @@ import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { COUNT, SIZE } from './cases/sprites/scene.js';
+import { TEXTURES } from './cases/spritesMixed/scene.js';
 
 const benchDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(benchDir, '..', '..');
 const outDir = join(root, 'out', 'bench');
 const runTimeoutMs = 90000;
-const scenes = { sprites: `bench.scene sprites count=${COUNT} size=${SIZE}` };
+const scenes = {
+	sprites: `bench.scene sprites count=${COUNT} size=${SIZE}`,
+	spritesMixed: `bench.scene spritesMixed count=${COUNT} size=${SIZE} textures=${TEXTURES}`,
+};
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args[i + 1]; };

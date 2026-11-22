@@ -7,7 +7,7 @@ export const SIZE = 16;
 export const TEXTURE_SIZE = 32;
 const CHECKER = 8;
 
-export function sprites() {
+export function sprites(row = `sprites count=${COUNT} size=${SIZE}`) {
 	let seed = 1;
 	const random = () => {
 		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -21,7 +21,7 @@ export function sprites() {
 		vx[i] = (random() * 2 - 1) * 2;
 		vy[i] = (random() * 2 - 1) * 2;
 	}
-	console.log(`bench.scene sprites count=${COUNT} size=${SIZE}`);
+	console.log(`bench.scene ${row}`);
 	return { x, y, vx, vy };
 }
 
@@ -37,13 +37,15 @@ export function step(s) {
 	}
 }
 
-// RGBA bytes of the 32x32 checker Void builds as packed 0xAABBGGRR words.
-export function checkerPixels() {
+// RGBA bytes of the 32x32 checkers Void builds as packed 0xAABBGGRR words; palette 0 is the sprites scene's.
+const WARM = [[0xff, 0xc8, 0x40, 0xff], [0xff, 0x40, 0x40, 0xff], [0x40, 0xff, 0x40, 0xff], [0xc8, 0x40, 0xff, 0xff]];
+const COOL = [[0x40, 0xa0, 0xff, 0xff], [0xff, 0xff, 0x40, 0xff], [0xa0, 0x40, 0xff, 0xff], [0x40, 0x80, 0x40, 0xff]];
+export function checkerPixels(palette = 0) {
 	const pixels = new Uint8Array(TEXTURE_SIZE * TEXTURE_SIZE * 4);
 	for (let y = 0; y < TEXTURE_SIZE; y++) {
 		for (let x = 0; x < TEXTURE_SIZE; x++) {
 			const warm = ((x / CHECKER | 0) + (y / CHECKER | 0)) % 2 === 0;
-			pixels.set(warm ? [0xff, 0xc8, 0x40, 0xff] : [0x40, 0xa0, 0xff, 0xff], (y * TEXTURE_SIZE + x) * 4);
+			pixels.set(warm ? WARM[palette] : COOL[palette], (y * TEXTURE_SIZE + x) * 4);
 		}
 	}
 	return pixels;
