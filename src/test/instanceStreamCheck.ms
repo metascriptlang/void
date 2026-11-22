@@ -13,7 +13,7 @@ import {
 	UI_WORDS, UI_STRIDE, SPRITE_STRIDE,
 } from "../void2d/instanceLayout";
 import {
-	resetContext, pushUiInstance, pushPlainInstance, pushSpriteInstance,
+	resetContext, pushUiInstance, pushGlyphInstance, pushSpriteInstance,
 	uiInstanceCount, spriteInstanceCount, uiInstanceField, spriteInstanceField,
 	uiInstanceWord, uiInstanceChannel,
 	uiModeCount, instanceUploadBytes,
@@ -71,7 +71,7 @@ test "a glyph instance records every lane as the general UI instance would" {
 			params: [flag, 0.0, 0.0],
 			params1: [0.0, image, 0.0, 0.0],
 		}, 5.0, 7.0);
-		pushPlainInstance(
+		pushGlyphInstance(
 			mode, flag, image, affine, 9.0, 11.0, 3.0, 4.0, 0.125, 0.25, 0.375, 0.5, fill, 5.0, 7.0,
 		);
 		assert uiInstanceCount() == 2;

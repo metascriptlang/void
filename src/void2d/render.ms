@@ -47,7 +47,7 @@ import {
 	CMD_SAMPLER,
 	RoundClip,
 	NO_ROUND_CLIP,
-	pushPlainInstance,
+	pushGlyphInstance,
 	uiInstanceCount,
 	writesLimited,
 	skipUiInstances,
@@ -723,12 +723,12 @@ function emitGlyph(
 	const affine: Transform2D = space.affine;
 	const colour: boolean = kind == PageKind.Rgba;
 	if (space.instanced && colour) {
-		pushPlainInstance(
+		pushGlyphInstance(
 			InstanceMode.Image, 0.0, 1.0, affine, x, y, w, h, p.u0, p.v0, p.u1, p.v1, fill,
 			space.shiftX, space.shiftY,
 		);
 	} else if (space.instanced) {
-		pushPlainInstance(
+		pushGlyphInstance(
 			InstanceMode.Glyph, kind == PageKind.Sdf ? SDF_GLYPH_FLAG : 0.0, 0.0,
 			affine, x, y, w, h, p.u0, p.v0, p.u1, p.v1, fill, space.shiftX, space.shiftY,
 		);
@@ -1124,11 +1124,8 @@ function emitBox(
 	const h: float32 = quad.yMax - quad.yMin;
 	const payload: int32 = s.payloads[i];
 	if (payload == NO_BOX_STYLE) {
-		useGlyphRun(sharedGlyphView(), blend);
-		pushPlainInstance(
-			InstanceMode.Box, 0.0, 0.0, world, at.x, at.y, w, h, 0.0, 0.0, 0.0, 0.0, col,
-			originXOffset(), originYOffset(),
-		);
+		drawUiInstance(sharedGlyphView(), blend,
+			uiInstance(InstanceMode.Box, world, at.x, at.y, w, h, col));
 		return;
 	}
 	const aligned: boolean = axisAligned(world.a, world.b, world.c, world.d);
