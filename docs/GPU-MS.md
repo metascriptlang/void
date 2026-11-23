@@ -2532,6 +2532,14 @@ it without losing the contract means NaN tests that survive relaxed math in plac
 with `(as_type<uint>(x) & 0x7fffffffu) <= 0x7f800000u` returns 7 3 9 7 under all six settings (M3 Max only);
 not done.
 
+**The verdict, park as it lands** (safe math, rebased on main `c8f34a4b`, rig side `MF`; `mac-60hz-final1.log`,
+60 Hz, 8 rounds, quiet window, msc `f66a1b9997f` on every side), GPU us a frame, Ui: MA sokol 3470; main 4689
+(+35%); park with relaxed math on the older base 3777 (+9%); park as it lands 4099 (+18%, range 3891-4858);
+park's backend with sokol's ui text 3433 (-1%). The backend does sokol's work in sokol's time; park lands 13%
+below main; the 18% over sokol is Void's ui text, the rounded clip and safe math, both kept. Between the two
+park rows only the math mode and main's 35 newer commits differ, and those touch no source on the ui path
+(regenerated blobs and `src/webgpu/gl/glCalls.jms`).
+
 **Ruled out on the way**, each by a run where only that state differed: the ui draw is the same on both sides by a
 state dump (`RIG_DUMP`, `mac-dump1.log`, `mac-dump2.log`, `mac-uniforms1.log`: instance bytes equal by
 per-attribute checksum, uniforms, blend, pass target, texture, sampler, one draw of 6 x 48890); the 124-byte ui
