@@ -2477,7 +2477,8 @@ sokol / MM main / MQ the three changes: Ui 3799 / 5626 / 4534, Text 414 / 583 / 
 Sprites 543 / 805 / 815, Scroll 827 / 1131 / 1025. Ui comes down 19% and the small scenes 6 to 16%, except
 Sprites. That run had loadavg 150 to 180 (system daemons after the host restarted); its MA / MM ratios match
 the 2026-11-19 entry's within a few percent. Golden metal 17 pass, 0 fail (106 pending), so relaxed math keeps
-every captured scene inside the cross-backend bound.
+every captured scene inside the cross-backend bound. Relaxed math was taken back out on 2026-11-23 (next entry):
+it folds `x == x`, so a NaN compare no longer gives the other backends' result.
 
 **Where Ui's remaining GPU time is.** Variants of park's own ui fragment stage loaded into MQ at runtime
 (`macMslRun.sh`, `msl/q*.fs.metal`, each differing from the shipped text by one change; m1m quiet, loadavg 10
@@ -2514,9 +2515,22 @@ comparison here mixed 60 against 120 Hz.
 frame, Ui scene: MA 3485; main 4726; park as shipped 3748 (+8%); park's backend with sokol's text for both ui
 stages 3328 (-5%); park's text compiled at load with Metal's default (fast) math 3725, with relaxed math 3922
 (ranges 3587-4487 and 3773-4094 overlap). Park is 21% below main at matched pacing, as the 120 Hz rows said.
-What park still spends over sokol is its ui text: the rounded clip (12 to 15%, 2026-11-22 entry) and relaxed math
-over sokol's fast math (about 5%), both kept on purpose, the clip as a void2d feature and relaxed math for the
-NaN behaviour the relaxed-math pin in `webgpuMetalCheck` holds.
+What park still spends over sokol is its ui text: the rounded clip (12 to 15%, 2026-11-22 entry) and its math mode.
+
+**Metal compiles with safe math, not relaxed.** Relaxed math, Dawn's default (`#pragma METAL fp math_mode(relaxed)`
+unless `strictMath`, `ShaderModuleMTL.mm` in `~/projects/dawn` at `da6952f30`, lines 446-450), folds `x == x`
+to true: the kernel `uint(x == x ? clamp(x, 0.0, 9.0) : 7.0)` over NaN, 3, 20, -NaN returns 0 3 9 0 under
+`MTLMathModeRelaxed`, `MTLMathModeFast` and nil options, and 7 3 9 7 under `MTLMathModeSafe` or
+`fastMathEnabled = NO` (probe on an M3 Max, macOS 26.6.2; `webgpuMetalCheck` fails the same way on m1m's M1
+Pro, macOS 26.5.1, msc `f66a1b9997f`). WGSL lets an implementation assume no NaN, which is why Dawn may; Void
+keeps the stronger contract `metalFlags` in `src/shader/metallibCache.ms` states, a NaN compare giving the
+result the other backends give, so Metal stays on `-fno-fast-math` and `fastMathEnabled = NO`, and the pin
+"keeps the x == x guard of a NaN: fast math is off" holds it. What that costs, same ui text compiled at load at
+60 Hz (`mac-60hz-math1.log`, 8 rounds, msc `f66a1b9997f`), GPU us: safe 3991, relaxed 3862, fast 3757, MA 3351;
+safe is about 3% over relaxed (ranges 3876-4156 and 3789-3960 overlap) and 6% over sokol's fast math. Recovering
+it without losing the contract means NaN tests that survive relaxed math in place of `x == x`: the same probe
+with `(as_type<uint>(x) & 0x7fffffffu) <= 0x7f800000u` returns 7 3 9 7 under all six settings (M3 Max only);
+not done.
 
 **Ruled out on the way**, each by a run where only that state differed: the ui draw is the same on both sides by a
 state dump (`RIG_DUMP`, `mac-dump1.log`, `mac-dump2.log`, `mac-uniforms1.log`: instance bytes equal by
