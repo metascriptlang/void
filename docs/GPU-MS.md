@@ -2550,3 +2550,35 @@ unread `iClipRect` attribute (same run); vertex buffers marked `MTLMutabilityImm
 
 Measuring Metal GPU time against sokol needs matched pacing on a ProMotion panel: `RIG_FPS=60` for Void, or
 sokol held at 120. A per-frame GPU time taken at different refresh rates compares clock states, not work.
+
+### 2026-11-24, any platform: the arc closes; WebGPU judged against the goldens; what stays open
+
+**WebGPU in the browser now has a golden verdict.** `sh scripts/golden-web.sh --wgpu` on main `23c4ca74`
+(msc `f66a1b9997f`, headless Chrome on this Mac's Apple M3 Max, since no remote Mac had the cores):
+`golden webgpu: 17 pass, 99 pending, 7 fail of 123`. The 7 are WebGL2's seven, and each sits inside
+its `@metal` budget in both pixels and delta, so they are the Apple GPU floor, not the backend
+(pixels at max delta, WebGPU against the `@metal` budget): `filter/blur` 4481 at 2 / 7861 at 2,
+`demo/frame001` 29358 at 3 / 36914 at 3, `frame030` 29821 / 37182, `frame090` 30484 / 37979,
+`frame200` 29753 / 37281, `text/sdfZoom4` 736 at 3 / 1244 at 4, `text/outlineSdfZoom4` 851 at 4 / 2365
+at 4. No `@webgpu` rows were added: the `@webgl2` rows for the same scenes are on `wt/void2d-gpui`
+(`0f3bd13a`, measured on m1m), so the WebGPU rows go beside them from an m1m run
+(`.inbox/void/2026-11-24-webgpu-goldens-share-the-webgl2-floor.md`). `docs/GPU.md` "Coverage against
+sokol's pin", `docs/TESTING.md` "Guardrail 9" and the README now name D3D12 and the current verdicts.
+
+**Not run on the installed msc:** `webgpuD3d12Check` (609/609 on WARP on 2026-11-19), because it opens
+swapchains on the d87 console and the console was in use (`desk.sh status`: session active, idle
+none). It runs through `desk.sh run` once the console is free.
+
+**Open, none blocking the arc:**
+- Metal on relaxed math once the NaN guards test bits rather than `x == x` (about 3% of Ui GPU at
+  load; "Metal compiles with safe math, not relaxed" above). The relaxed-math history was on
+  `park/msl-always-inline-pre-safe` `ea78fe9d` and `-pre-rebase` `e010103b`, deleted 2026-11-24.
+- The GPU layer's wasm size: about 240 KB against sokol's 55 KB (void2d-gpui's measurement,
+  2026-11-23), 37 KB of it string-enum compares inlined as `memcmp` chains (`src/webgpu/types.ms`
+  `featureBit`, `textureFormatFacts`, `vertexFormatBaseType`, `vertexFormatIndex`;
+  `src/platform/web/keyNames.ms` `translateKey`). `docs/GPU.md` "String enums cost a compare"
+  weighed only time; how a string `match` lowers is the compiler's, so it starts with a trace.
+- The rounded clip's 12-15% of Metal Ui GPU belongs to void2d (`.inbox/void/2026-11-19-rounded-clip-gpu-cost.md`).
+- Coverage cells never run: GLES3 and Vulkan on an Android device (the person's, `docs/TESTING.md`
+  T5), WebGPU native on the desktop. GL core on Windows, Vulkan, GLX on Linux and Metal on iOS were
+  last judged against the D3D11 set.
