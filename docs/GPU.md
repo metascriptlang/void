@@ -58,8 +58,9 @@ uses each; a call with no caller is listed there too and is a backend-coverage i
   profile ever shows it.
 - **Native backends run pass commands immediately, as sokol does.** WebGPU records commands
   and runs them at `submit`, and orders `queue.writeBuffer` before the commands it submits.
-  Two rules keep the two orders drawing the same frame, so D3D11, GL and Metal execute each call
-  as it comes and only the WebGPU backends record: each buffer region is written once per frame,
+  Two rules keep the two orders drawing the same frame, so D3D12, GL and Metal take each call in
+  the order it comes (D3D12 records a write's copy into the command list between the draws around
+  it) and only the WebGPU backends reorder: each buffer region is written once per frame,
   in rising offsets, and a `writeBuffer` after a command of the frame read the buffer stops,
   unless the buffer is transient (`validate.ms` `markBufferRead`).
 - **Two kinds of buffer.** A buffer keeps every byte no write replaced, as WebGPU says, on every
@@ -83,7 +84,7 @@ samplers, `:7263`). Each backend maps it with sokol's mechanism for that backend
 |---|---|---|---|
 | WebGPU | real buffer, 256-aligned offsets | `setBindGroup` with dynamic offsets | 18387, 19882 |
 | Metal | real buffer, 256 macOS / 16 iOS alignment | `setVertexBufferOffset` | 16958, 17557 |
-| D3D11 | CPU shadow only | `UpdateSubresource` of the shader's per-slot cbuffer from the bound range | 15170 |
+| D3D12 | real buffer, 256-aligned offsets | `SetGraphicsRootConstantBufferView` at the block's address, up to 8 root views | none: sokol has no D3D12 |
 | GL | CPU shadow only | `glUniform4fv` of the flattened FLOAT4 array | 12687 |
 
 A binding number reaches a register through the shader module's reflection, which shdc
@@ -92,15 +93,16 @@ already emits per language (`hlsl_register_b/t/s_n`, `msl_buffer/texture/sampler
 
 Per-draw texture bindings (glyph pages, render targets) become bind groups through a cache
 keyed by their contents, which is how sokol's WebGPU backend meets the same need
-(`_sg_wgpu_bindgroups_cache`, `sokol_gfx.h:18462-18763`). On D3D11, GL and Metal a bind group
-is its slot list and costs no driver object.
+(`_sg_wgpu_bindgroups_cache`, `sokol_gfx.h:18462-18763`). On GL and Metal a bind group is its
+slot list and costs no driver object; on D3D12 its descriptors are copied into the shader-visible
+heap once per submit that uses it ("D3D12" below).
 
 ## Shaders
 
 Void's own printers write each language from the shader IR (`src/shader/CLAUDE.md`), with the
 reflection `sokol-shdc` used to give, which `scripts/regen-shaders.sh --oracle-shdc` still compares.
-The generated table is Void's `GPUShaderModule` descriptor, so nothing includes `sokol_gfx.h`. D3D11 compiles HLSL
-source at load with `D3DCompile`, as sokol does (`sokol_gfx.h:14127`, `:14143`), only for a
+The generated table is Void's `GPUShaderModule` descriptor, so nothing includes `sokol_gfx.h`. D3D12 compiles HLSL
+source at load with `D3DCompile`, as sokol's D3D11 backend does (`sokol_gfx.h:14127`, `:14143`), only for a
 program built without fxc: a stage with precompiled DXBC skips it (`docs/SHADER-IR.md` "A program
 the app builds").
 
@@ -147,17 +149,17 @@ includes `sokol_gfx.h`. Programs register with a function from index to
 ## Control sokol refuses
 
 Each row is a WebGPU-shaped call Void uses where `deps/sokol/sokol_gfx.h` refuses or lacks it
-(lines are in the vendored header). The pin is the check file's test title: `D3D11` is
-`src/test/webgpuD3d11Check.ms` (WARP), `GL` is `src/test/webgpuGlCheck.ms`.
+(lines are in the vendored header). The pin is the check file's test title: `D3D12` is
+`src/test/webgpuD3d12Check.ms` (WARP), `GL` is `src/test/webgpuGlCheck.ms`, `Metal` is
+`src/test/webgpuMetalCheck.ms`, `Vulkan` is `src/test/webgpuVulkanCheck.ms`.
 
 | call | sokol | caller | pin |
 |---|---|---|---|
-| `queue.writeTexture` with `origin` and a sub-rect `size` | `sg_update_image` takes whole mips: `VALIDATE_IMAGEDATA_DATA_SIZE` `:24035` through `_sg_validate_update_image` `:25492`; the D3D11 path maps and rewrites every mip `:15249` | glyph page dirty rect: `batcher.c` `doorUpdateTextureRect` → `doorGpu.ms` `doorUpdateTextureRect` | D3D11 and GL "a partial writeTexture changes only its sub-rect…"; Metal "writeTexture writes a sub-rectangle in place over a whole write of the same frame…" |
-| `queue.writeBuffer(buffer, offset)` beside other writes in a frame | `sg_update_buffer` writes from 0 once per frame `:25468`, and refuses an append in the same frame `:25487` | `doorGpu.ms` `doorAppendBuffer`, the uniform ring in `doorApplyUniformsOf` | D3D11 and GL "an indexed uint16 quad draws from a vertex buffer written twice in one frame" |
-| `copyTextureToBuffer` + `mapAsync`/`getMappedRange`: GPU→CPU readback | no readback or copy function; `readback`, `ReadPixels`, `CopyResource`, `CopySubresourceRegion` and `D3D11_MAP_READ` have no match | `doorGpu.ms` `readTexture` behind `doorReadScreen`: `tests/capture/capture.c`, `tests/capture3d/capture3d.c` | D3D11 and GL "a writeTexture sub-rect reads back through copyTextureToBuffer…", "a cleared render target copies to a buffer…"; D3D11 "the door reads a cleared bgra8 target back as RGBA…" |
-| `setBindGroup(group, bindGroup, dynamicOffsets)` on a uniform ring | `sg_apply_uniforms` copies the block into the shader's own constant buffer on every call `:15170` | `doorGpu.ms` `doorApplyUniformsOf` | D3D11 "a WARP triangle takes its colour from the uniform block at the dynamic offset", "a bind group entry offset selects the second uniform block"; GL "a GL triangle takes its colour from the uniform block at the dynamic offset" |
-| uniform blocks uploaded only when their bytes changed (D3D11) | every applied block is uploaded `:15170` | same | D3D11 "a WARP triangle takes its colour from the uniform block at the dynamic offset", "a bind group entry offset selects the second uniform block" |
-| a bind the context already holds is not issued again (D3D11); `bindStats()` counts native binds | `_sg_d3d11_apply_bindings` clears its bind cache and re-issues all `:15035-15053` | `doorGpu.ms` `doorApplyBindings`, every draw | D3D11 "a bind that did not change issues no native call…"; GL same count pinned (GL already caches as sokol does) |
+| `queue.writeTexture` with `origin` and a sub-rect `size` | `sg_update_image` takes whole mips: `VALIDATE_IMAGEDATA_DATA_SIZE` `:24035` through `_sg_validate_update_image` `:25492`; the D3D11 path maps and rewrites every mip `:15249` | glyph page dirty rect: `batcher.c` `doorUpdateTextureRect` → `doorGpu.ms` `doorUpdateTextureRect` | D3D12 "a 3x2 writeTexture at 2,1 from a data offset fills that rectangle…"; GL "a partial writeTexture changes only its sub-rect…"; Metal "writeTexture writes a sub-rectangle in place over a whole write of the same frame…" |
+| `queue.writeBuffer(buffer, offset)` beside other writes in a frame | `sg_update_buffer` writes from 0 once per frame `:25468`, and refuses an append in the same frame `:25487` | `doorGpu.ms` `doorAppendBuffer`, the uniform ring in `doorApplyUniformsOf` | D3D12 "two writes of 300 and 40 bytes at offsets 20 and 400 copy back through one upload page"; GL and Metal "an indexed uint16 quad draws from a vertex buffer written twice in one frame" |
+| `copyTextureToBuffer` + `mapAsync`/`getMappedRange`: GPU→CPU readback | no readback or copy function; `readback`, `ReadPixels`, `CopyResource`, `CopySubresourceRegion` and `D3D11_MAP_READ` have no match | `doorGpu.ms` `readTexture` behind `doorReadScreen`: `tests/capture/capture.c`, `tests/capture3d/capture3d.c` | D3D12, GL and Vulkan "a writeTexture sub-rect reads back through copyTextureToBuffer…"; GL "a cleared render target copies to a buffer…"; D3D12 "a pass that clears an rgba8 target reads back the clear colour", "the door reads a cleared bgra8 target back as RGBA…" |
+| `setBindGroup(group, bindGroup, dynamicOffsets)` on a uniform ring | `sg_apply_uniforms` copies the block into the shader's own constant buffer on every call `:15170` | `doorGpu.ms` `doorApplyUniformsOf` | D3D12 "two draws with group 0 at dynamic offsets 0 and 256 take two colours"; D3D12 and Metal "a bind group entry offset selects the second uniform block"; GL, Metal and Vulkan "a … triangle takes its colour from the uniform block at the dynamic offset" |
+| a bind the backend already holds is not issued again; on D3D12 a group already copied for this submit is not copied again; `bindStats()` counts native binds | `_sg_d3d11_apply_bindings` clears its bind cache and re-issues all `:15035-15053`; sokol has no D3D12 | `doorGpu.ms` `doorApplyBindings`, every draw | D3D12 "a resource group bound again in one frame copies no descriptors…"; GL and Metal "a bind that did not change issues no native call…" |
 
 A bind skip saves time and adds no capability; it is here because the end-game's performance
 clause reads it. `bindStats()` has no reader but the check files.
@@ -174,13 +176,13 @@ them. A caller that arrives gets a row above.
 
 | call | sokol | pin |
 |---|---|---|
-| `depthSlice` of a colour attachment on a 3D texture | slice must be 0 on a 3D image `:24734` | D3D11 "a colour attachment with depthSlice 2 clears that slice of a 3d texture alone" |
-| copy of a depth texture, and of the swapchain texture, to a buffer | no copy (see readback) | D3D11 "a depth16unorm texture round-trips a buffer copy…", "the swapchain texture copies out of the back buffer…" |
-| `copyBufferToBuffer`, `copyBufferToTexture`, `copyTextureToTexture`, `writeMappedRange` | no copy | D3D11 and GL "a buffer range copies to a MAP_READ buffer…", "a MAP_WRITE buffer filled through a mapped range…", "copyTextureToTexture copies mip 1…", "a buffer region at an offset…" |
-| `dispatchWorkgroupsIndirect` | `sg_dispatch` `:27469` only; `indirect` has no match | D3D11 and GL "a compute pass doubles a storage buffer, directly and through an indirect dispatch" |
-| `drawIndexedIndirect`, `multiDrawIndexedIndirect`, `doorDrawIndirect` | `indirect` has no match | D3D11 and Vulkan "two indexed indirect records in one call honour firstIndex, baseVertex and firstInstance" |
-| timestamp writes, occlusion queries, `resolveQuerySet` | `timestamp`, `occlusion` have no match | D3D11 and GL "two timestamps around a render pass…", "an occlusion query counts samples…" |
-| `doorReadTexture` (any texture, door level) | no readback | D3D11 "the door reads a cleared bgra8 target back as RGBA…" |
+| `depthSlice` of a colour attachment on a 3D texture | slice must be 0 on a 3D image `:24734` | D3D12 "a colour attachment with depthSlice 2 clears that slice of a 3d texture alone" |
+| copy of a depth texture, and of the swapchain texture, to a buffer | no copy (see readback) | D3D12 "a depth16unorm texture round-trips a buffer copy…", "the swapchain texture copies out of a composition back buffer…" |
+| `copyBufferToBuffer`, `copyBufferToTexture`, `copyTextureToTexture`, `writeMappedRange` | no copy | GL and Vulkan "a buffer range copies to a MAP_READ buffer…", "a MAP_WRITE buffer filled through a mapped range…", "a buffer region at an offset…"; D3D12, GL and Vulkan "copyTextureToTexture copies mip 1…"; D3D12 "a MAP_WRITE buffer filled through writeMappedRange copies to a MAP_READ buffer", "copyBufferToTexture from offsets 4 and 504…" |
+| `dispatchWorkgroupsIndirect` | `sg_dispatch` `:27469` only; `indirect` has no match | D3D12, GL and Metal "a compute pass doubles a storage buffer, directly and through an indirect dispatch" |
+| `drawIndexedIndirect`, `multiDrawIndexedIndirect`, `doorDrawIndirect` | `indirect` has no match | D3D12, Vulkan and Metal "two indexed indirect records in one call honour firstIndex, baseVertex and firstInstance" |
+| timestamp writes, occlusion queries, `resolveQuerySet` | `timestamp`, `occlusion` have no match | D3D12 and GL "two timestamps around a render pass…"; D3D12, GL and Metal "an occlusion query counts samples…" |
+| `doorReadTexture` (any texture, door level) | no readback | D3D12 "the door reads a cleared bgra8 target back as RGBA…" |
 
 ## Native calls
 
@@ -189,8 +191,8 @@ The driver call goes through a thin C file, one function per driver method, beca
 Objective-C methods cannot be called from MetaScript directly (measured 2026-10-22: a COM
 vtable call emits an `msClosure` call; importing `d3d11.h` by absolute path makes `msc check`
 exit 127 with no message). The pattern: a `.h` with opaque typedefs and plain prototypes, a
-`.c` with `#define COBJMACROS` and `#include <d3d11.h>`, and `import {…} from "./x.h"` in the
-backend module. Metal follows it with a `.m`.
+`.c` with `#define COBJMACROS` and `#include <d3d12.h>` (`d3d12/d3d12.c`), and
+`import {…} from "./x.h"` in the backend module. Metal follows it with a `.m`.
 
 ## Metal
 
@@ -252,7 +254,7 @@ The JS target calls `navigator.gpu` through `extern class` declarations in a `.j
 
 ## D3D12
 
-`src/webgpu/d3d12/` replaces `d3d11/` on Windows (arc `d3d12`, card `~/metascript/.wt/d3d12.md`).
+`src/webgpu/d3d12/` replaced `d3d11/` on Windows in main `6fa8e13e` (2026-11-08, `docs/GPU-MS.md`).
 Its gold standard is Heaps `h3d/impl/DX12Driver.hx` at `b9aa6dcb` together with its C layer,
 hashlink `libs/directx/dx12.cpp` at `d7c31e6`. Dawn `native/d3d12` at `1716e88` covers what the
 WebGPU facade asks for and Heaps' API never needed. The file split follows `vulkan/`: `frame`,
@@ -497,21 +499,29 @@ every backend but D3D12 judged against sokol on `present.ms` alone (each host no
 
 The layer covers every backend and platform that sokol `2e75443d` covers, Vulkan included and
 supported in full rather than as sokol's experimental backend. A cell counts once goldens run
-on it. As of `932a1562`:
+on it. Each cell names its last run; the entries of `docs/GPU-MS.md` carry the tree and toolchain.
+Goldens are the 123-scene set authored on D3D12 since `96989a6e` (2026-11-08) unless the cell
+names the D3D11 set it replaced.
 
 | backend | platform | state |
 |---|---|---|
-| D3D11 | Windows | goldens 119/120 (`prim/boxFills` red) |
-| GL core | Windows (WGL) | goldens 94 pass, 26 pending |
-| GL core | Linux X11 (GLX) | demo in WSLg at `4b66e809`, no goldens |
-| GLES3 | Android | links, never run on a device |
-| GLES3 | Linux (EGL) | missing |
-| WebGL2, WebGPU | browser | demo in headless Chrome, no goldens on this branch |
-| Metal | macOS, iOS | goldens 120/120 |
+| D3D12 | Windows | goldens 123/123 (2026-11-19); `webgpuD3d12Check` 609/609 on WARP with the debug layer (2026-11-19) |
+| GL core 4.3 | Windows (WGL) | goldens 96 pass, 27 within the cross-backend bound, 0 fail of 123, D3D11 set (2026-10-28) |
+| GL core | Linux X11 (GLX) | captures 120/120 on llvmpipe in WSLg; on the GPU (Mesa d3d12) 16 pass, 90 pending, 14 fail at delta 2 or less, D3D11 set (2026-10-26) |
+| GLES3 | Linux (EGL) | captures 120/120 on llvmpipe in WSLg, byte-identical to GLX (2026-10-26) |
+| GLES3 | Android | links with NDK 28, never run on a device (`docs/TESTING.md` T5: a device's first run is the person's) |
+| Vulkan | Windows | goldens 119 pass, 4 pending of 123, D3D11 set (2026-10-28); `webgpuVulkanCheck` on AMD and NVIDIA |
+| Vulkan | Linux X11 | device, copy, clear, draw, compute and swapchain tests on lavapipe with sync validation; no goldens |
+| Vulkan | Android | links with NDK clang, never run on a device |
+| WebGL2 | browser | goldens 17 pass, 99 pending, 7 fail of 123, ANGLE on Metal (2026-11-20; the 7 are the Apple GPU floor Metal budgets, whose `@webgl2` rows wait on `wt/void2d-gpui`); JS equals wasm on 123/123 (2026-11-22, `docs/WEB-JS.md`) |
+| WebGPU | browser | goldens 17 pass, 99 pending, 7 fail of 123, Chrome on an Apple M3 Max (2026-11-24, main `23c4ca74`); the 7 are WebGL2's seven, each inside its `@metal` budget, so the same Apple GPU floor; JS equals wasm on 123/123, Dawn on Metal (2026-11-22, `docs/WEB-JS.md`) |
+| Metal | macOS | goldens 17 identical, 106 within the bound or their budgets, 0 fail of 123 (2026-11-22), 0 fail again at the 2026-11-23 land; `webgpuMetalCheck` 591/591 (2026-11-23) |
+| Metal | iOS device | goldens 0 fail of 120 on an iPhone 13 Pro and an iPad Pro, D3D11 set (2026-10-25) |
 | Metal | iOS simulator | demo only |
 | WebGPU native | desktop | missing (sokol: experimental) |
-| dummy | any | missing |
-| Vulkan | Windows, Linux X11 | device, copy, clear, draw, compute and swapchain tests on NVIDIA and AMD, and on lavapipe with sync validation; no goldens until `backend.ms` |
+| dummy | any | `-d:voidDummy`: the index's checks without a GPU; draws nothing, so no goldens |
+
+Beyond sokol: the JS target (`src/webgpu/js/`, `navigator.gpu`) draws the browser goldens byte for byte as the wasm build does.
 
 GL core on macOS is deprecated by Apple and stays out unless asked. Wayland is beyond sokol,
 whose `sokol_app.h` has no Wayland path.
@@ -652,19 +662,20 @@ Each item is built once a probe shows the cost it removes; the A/B against main 
 - **Bindings:** compared against the last applied set, and work is done only on a change.
   Views and samplers are cached per resource rather than as whole groups (DirectXDriver.hx
   1336-1394, DX12Driver.hx 2770-2783). There is no hashed key per apply.
-- **D3D11 state:** native state persists across passes with no `ClearState`, as in Heaps,
-  whose DirectXDriver has none. Before a texture is set as a target, its shader-resource view
-  is unbound from both stages (`DirectXDriver.hx:969-980`). A test binds a texture, then renders
-  into it in the next pass.
-- **Pass begin:** D3D11 caches render-target views per texture and subresource (Heaps
-  `DirectXDriver.hx:943-1015`). GL uses one shared framebuffer, re-attached on each target
-  change (`GlDriver.hx:1842-1867`). Vulkan caches the render pass by key (Mach).
+- **D3D12 state:** each resource keeps a state and a target state, and the transitions a pass
+  needs go out as one batch before its next clear, draw, copy or dispatch (Heaps
+  `DX12Driver.hx:1354-1431`; "D3D12" above).
+- **Pass begin:** D3D12 makes a render target's view once, when a single-layer, single-mip
+  target texture is created (`attachTexture` in `d3d12/backend.ms`; `docs/GPU-MS.md`
+  2026-11-19). GL uses one shared framebuffer, re-attached on each target change
+  (`GlDriver.hx:1842-1867`). Vulkan caches the render pass by key (Mach).
 - **Draw order:** void3d sorts opaque draws by layer, shader and texture, using ids renumbered
   each frame. Alpha draws sort by layer, then depth back to front (Heaps `SortByMaterial.hx:15-29`,
   `scene/Renderer.hx:104-131`). Neither reference packs a radix key.
 - **Indirect draws:** `doorDrawIndirect` is Heaps' `drawInstanced` with a command buffer, records
-  of 20 bytes read on the GPU. D3D11 issues one `DrawIndexedInstancedIndirect` per record
-  (`DirectXDriver.hx:1426-1443`) and GL one `glMultiDrawElementsIndirect` for all of them
+  of 20 bytes read on the GPU. D3D12 takes all of them in one `ExecuteIndirect`
+  (`d3d12/backend.ms`), where Heaps' D3D11 issues one `DrawIndexedInstancedIndirect` per record
+  (`DirectXDriver.hx:1426-1443`), and GL one `glMultiDrawElementsIndirect` for all of them
   (`GlDriver.hx:1664-1701`). Vulkan takes them in one `vkCmdDrawIndexedIndirect` when the device
   has `multiDrawIndirect`, else one call per record. The surface is Dawn's
   `multiDrawIndexedIndirect` without its count buffer.
@@ -681,7 +692,9 @@ Each item is built once a probe shows the cost it removes; the A/B against main 
 
 ## Steps
 
-The arc landed into main as `9255aa33`; D3D12 continues on the card `~/metascript/.wt/d3d12.md`. The order was: the API module
+The arc landed into main as `9255aa33`. D3D12 replaced D3D11 in `6fa8e13e` (2026-11-08), and
+each backend's verdict against sokol closed the arc in `23c4ca74` (2026-11-23); both are in
+`docs/GPU-MS.md`. The order was: the API module
 and the D3D11 backend, then void2d, void3d and the door on it; WebGPU (C through
 `webgpu.h`, JS through `navigator.gpu`); GL; window and time; shader tables without
 `sokol_gfx.h`; Metal; delete every sokol include.
