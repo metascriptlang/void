@@ -12,12 +12,16 @@ import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { COUNT, SIZE } from './cases/sprites/scene.js';
+import { TEXTURES } from './cases/spritesMixed/scene.js';
 
 const benchDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(benchDir, '..', '..');
 const outDir = join(root, 'out', 'bench');
 const runTimeoutMs = 90000;
-const scenes = { sprites: `bench.scene sprites count=${COUNT} size=${SIZE}` };
+const scenes = {
+	sprites: `bench.scene sprites count=${COUNT} size=${SIZE}`,
+	spritesMixed: `bench.scene spritesMixed count=${COUNT} size=${SIZE} textures=${TEXTURES}`,
+};
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args[i + 1]; };
@@ -163,9 +167,17 @@ async function runOnce(impl) {
 		const send = (method, params = {}) => new Promise((done) => { const id = next++; pending.set(id, done); ws.send(JSON.stringify({ id, method, params })); });
 		await new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; });
 		await send('Runtime.enable');
+		const profileMs = Number(process.env.BENCH_PROFILE_MS || 0);
+		if (profileMs > 0) { await send('Profiler.enable'); await send('Profiler.start'); }
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
 		const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
 		const started = Date.now();
+		if (profileMs > 0) {
+			await sleep(profileMs);
+			const { profile: cpu } = (await send('Profiler.stop')).result;
+			mkdirSync(join(outDir, 'profiles'), { recursive: true });
+			writeFileSync(join(outDir, 'profiles', `${scene}-${impl.name}.cpuprofile`), JSON.stringify(cpu));
+		}
 		let result = null;
 		while (result === null && Date.now() - started < runTimeoutMs) {
 			await sleep(250);
@@ -174,7 +186,10 @@ async function runOnce(impl) {
 			const thrown = logs.filter((l) => l.startsWith('EXCEPTION'));
 			if (errors.length > 0 || thrown.length > 0) return { stopped: [...errors, ...thrown][0].split('\n').slice(0, 3).join(' | ') };
 		}
-		if (result === null) return { stopped: `no result after ${runTimeoutMs} ms; console: ${logs.slice(-3).join(' | ')}` };
+		if (result === null) {
+			const progress = await evaluate('JSON.stringify(window.benchProgress())');
+			return { stopped: `no result after ${runTimeoutMs} ms, progress ${progress}; console: ${logs.slice(-3).join(' | ')}` };
+		}
 		const shot = (await send('Page.captureScreenshot', { format: 'png' })).result?.data;
 		if (shot) { mkdirSync(join(outDir, 'shots'), { recursive: true }); writeFileSync(join(outDir, 'shots', `${impl.name}.png`), Buffer.from(shot, 'base64')); }
 		if (!logs.includes(scenes[scene])) return { stopped: `scene row missing or different; want "${scenes[scene]}", console: ${logs.filter((l) => l.startsWith('bench.')).join(' | ')}` };

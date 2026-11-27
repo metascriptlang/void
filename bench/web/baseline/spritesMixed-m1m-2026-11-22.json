@@ -1,0 +1,126 @@
+{
+	"scene": "spritesMixed",
+	"date": "2026-11-22T23:43:59.715Z",
+	"host": "m1m",
+	"cores": 8,
+	"chrome": "Chrome/149.0.7827.114",
+	"runs": 3,
+	"void": "0f3bd13a+spritesMixed",
+	"msc": "f73aad09e81",
+	"three": "0.187.0",
+	"pixi": "8.22.0",
+	"rows": [
+		{
+			"implementation": "void-wasm-webgpu",
+			"bytes": {
+				"raw": 1294709,
+				"gzip": 439486
+			},
+			"stopped": null,
+			"firstFrameMs": 76.94499999284744,
+			"cpuMedianMs": 7.744999974966049,
+			"cpuP95Ms": 8.104999989271164,
+			"intervalMedianMs": 7.889999999999873,
+			"intervalP95Ms": 8.24499999999989,
+			"jsHeapMB": 4.764325141906738,
+			"isolated": true,
+			"loadMax": 17.8828125
+		},
+		{
+			"implementation": "void-js-webgpu",
+			"bytes": {
+				"raw": 936896,
+				"gzip": 214313
+			},
+			"stopped": "no result after 90000 ms, progress {\"frames\":143,\"cpuMedianMs\":629.5400000214577}; console: bench.scene spritesMixed count=10000 size=16 textures=4"
+		},
+		{
+			"implementation": "pixi-webgpu",
+			"bytes": {
+				"raw": 529910,
+				"gzip": 153787
+			},
+			"stopped": null,
+			"firstFrameMs": 60.735000014305115,
+			"cpuMedianMs": 1.149999976158142,
+			"cpuP95Ms": 1.2599999904632568,
+			"intervalMedianMs": 1.2649999999999864,
+			"intervalP95Ms": 1.3949999999999818,
+			"jsHeapMB": 21.642860412597656,
+			"isolated": true,
+			"loadMax": 12.556640625
+		},
+		{
+			"implementation": "three-webgpu",
+			"bytes": {
+				"raw": 823221,
+				"gzip": 223997
+			},
+			"stopped": null,
+			"firstFrameMs": 93.89499998092651,
+			"cpuMedianMs": 0.2150000035762787,
+			"cpuP95Ms": 0.320000022649765,
+			"intervalMedianMs": 0.28999999999999204,
+			"intervalP95Ms": 0.4849999999999852,
+			"jsHeapMB": 7.139331817626953,
+			"isolated": true,
+			"loadMax": 12.6689453125
+		},
+		{
+			"implementation": "void-wasm-webgl",
+			"bytes": {
+				"raw": 1299348,
+				"gzip": 443459
+			},
+			"stopped": null,
+			"firstFrameMs": 153.66499999165535,
+			"cpuMedianMs": 10.680000007152557,
+			"cpuP95Ms": 11.205000013113022,
+			"intervalMedianMs": 10.80999999999949,
+			"intervalP95Ms": 11.319999999999709,
+			"jsHeapMB": 2.08785343170166,
+			"isolated": true,
+			"loadMax": 17.11572265625
+		},
+		{
+			"implementation": "void-js-webgl",
+			"bytes": {
+				"raw": 980878,
+				"gzip": 224839
+			},
+			"stopped": "no result after 90000 ms, progress {\"frames\":131,\"cpuMedianMs\":695.2100000083447}; console: bench.scene spritesMixed count=10000 size=16 textures=4"
+		},
+		{
+			"implementation": "pixi-webgl",
+			"bytes": {
+				"raw": 529907,
+				"gzip": 153787
+			},
+			"stopped": null,
+			"firstFrameMs": 95.56000000238419,
+			"cpuMedianMs": 1.030000001192093,
+			"cpuP95Ms": 1.1850000023841858,
+			"intervalMedianMs": 1.125,
+			"intervalP95Ms": 1.3249999999999886,
+			"jsHeapMB": 18.854251861572266,
+			"isolated": true,
+			"loadMax": 16.87353515625
+		},
+		{
+			"implementation": "three-webgl",
+			"bytes": {
+				"raw": 536943,
+				"gzip": 134390
+			},
+			"stopped": null,
+			"firstFrameMs": 75.26500001549721,
+			"cpuMedianMs": 1.9200000166893005,
+			"cpuP95Ms": 2.5750000178813934,
+			"intervalMedianMs": 1.9399999999999977,
+			"intervalP95Ms": 2.6450000000000102,
+			"jsHeapMB": 4.697169303894043,
+			"isolated": true,
+			"loadMax": 18.00439453125
+		}
+	]
+}

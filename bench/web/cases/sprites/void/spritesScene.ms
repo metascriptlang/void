@@ -1,4 +1,5 @@
 // The sprites scene of bench/web/README.md for Void: the same workload ../pixi.js and ../three.js run.
+// spritesMixed (../../spritesMixed/) runs it with sprite i on texture i % 4.
 
 import { Texture } from "../../../../../src/gpu/texture";
 import { gfxSetup, makeImage, makeView } from "../../../../../src/host/gpu";
@@ -28,12 +29,15 @@ function random(): float32 {
 	return ((seed as float64) / 4294967296.0) as float32;
 }
 
-function checker(): Vec<uint32> {
+const WARM: uint32[] = [0xff40c8ff, 0xff4040ff, 0xff40ff40, 0xffff40c8];
+const COOL: uint32[] = [0xffffa040, 0xff40ffff, 0xffff40a0, 0xff408040];
+
+function checker(palette: int32): Vec<uint32> {
 	let pixels: Vec<uint32> = [];
 	for (let y: int32 = 0; y < TEXTURE_SIZE; y++) {
 		for (let x: int32 = 0; x < TEXTURE_SIZE; x++) {
 			const warm = ((x / CHECKER) + (y / CHECKER)) % 2 == 0;
-			pixels.push(warm ? 0xff40c8ff : 0xffffa040);
+			pixels.push(warm ? WARM[palette] : COOL[palette]);
 		}
 	}
 	return pixels;
@@ -50,14 +54,19 @@ function bounce(p: float32, v: float32, limit: float32): [float32, float32] {
 	return [q, v];
 }
 
-export function spritesInit(): void {
+export function spritesInit(): void { spritesInitWith("sprites", 1); }
+
+export function spritesInitWith(name: string, textures: int32): void {
 	gfxSetup();
 	setup2d();
 	const prepared: Vec<BlendMode> = [BlendMode.Alpha];
 	preparePipelines(prepared);
 	const s = Scene2D.create(rgba(0.08, 0.09, 0.11, 1.0));
-	const image: uint32 = makeImage(checker() as Span<uint32>, TEXTURE_SIZE, TEXTURE_SIZE);
-	const view: Texture = Texture.adopt(image, makeView(image), TEXTURE_SIZE, TEXTURE_SIZE);
+	let views: Vec<Texture> = [];
+	for (let k: int32 = 0; k < textures; k++) {
+		const image: uint32 = makeImage(checker(k) as Span<uint32>, TEXTURE_SIZE, TEXTURE_SIZE);
+		views.push(Texture.adopt(image, makeView(image), TEXTURE_SIZE, TEXTURE_SIZE));
+	}
 	for (let i: int32 = 0; i < COUNT; i++) {
 		const x = random() * (WIDTH - SIZE);
 		const y = random() * (HEIGHT - SIZE);
@@ -65,10 +74,10 @@ export function spritesInit(): void {
 		vys.push((random() * 2.0 - 1.0) * 2.0);
 		xs.push(x);
 		ys.push(y);
-		nodes.push(s.add(s.sprite(tile(view, SIZE, SIZE)).at(x, y)));
+		nodes.push(s.add(s.sprite(tile(views[i % textures], SIZE, SIZE)).at(x, y)));
 	}
 	scene = s;
-	console.log(`bench.scene sprites count=${COUNT} size=${SIZE}`);
+	console.log(textures == 1 ? `bench.scene ${name} count=${COUNT} size=${SIZE}` : `bench.scene ${name} count=${COUNT} size=${SIZE} textures=${textures}`);
 }
 
 export function spritesFrame(): void {

@@ -11,6 +11,7 @@
 	let firstFrameMs = null;
 	window.benchResult = null;
 	window.benchErrors = [];
+	window.benchProgress = () => ({ frames: frames.length, cpuMedianMs: frames.length ? median(frames.map((f) => f.cpu)) : null });
 	window.addEventListener('error', (e) => window.benchErrors.push(String(e.error?.stack ?? e.message)));
 	window.addEventListener('unhandledrejection', (e) => window.benchErrors.push(String(e.reason?.stack ?? e.reason)));
 	const median = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };

@@ -62,7 +62,8 @@ last two columns of those. Everything else on this page is for a reader.
 On D3D11 none: every scene in `tests/golden/table.ms` is byte-identical to its golden, across
 runs and across processes. The `@metal` rows hold Metal captures judged against the D3D11 set
 (`scripts/golden.sh --backend metal`) at exactly the pixels and delta measured, so any change
-to those scenes on the Apple GPU shows.
+to those scenes on the Apple GPU shows. The `@webgl2` rows do the same for the WebGL2 captures
+of `scripts/golden-web.sh` in Chrome on the Apple GPU.
 
 | id | tier | reason | phase | date | maxPixels | maxDelta |
 |---|---|---|---|---|---|---|
@@ -84,6 +85,13 @@ to those scenes on the Apple GPU shows.
 | golden:text/outlineAlpha@metal | T2 | the Apple GPU rasterizes and filters a few levels off the D3D11 golden; sokol Metal at `6d577fd` captured it byte-identical to this backend (2026-10-22) | declared, D3D11 stays the authored set | 2026-10-23 | 5773 | 2 |
 | golden:text/outlineSdfZoom4@metal | T2 | the Apple GPU rasterizes and filters a few levels off the D3D11 golden; sokol Metal at `6d577fd` captured it byte-identical to this backend (2026-10-22) | declared, D3D11 stays the authored set | 2026-10-23 | 2365 | 4 |
 | golden:text/outlineSdfScaleDown@metal | T2 | the Apple GPU rasterizes and filters a few levels off the D3D11 golden; sokol Metal at `6d577fd` captured it byte-identical to this backend (2026-10-22) | declared, D3D11 stays the authored set | 2026-10-23 | 1391 | 2 |
+| golden:filter/blur@webgl2 | T2 | Chrome's WebGL2 runs on ANGLE over Metal on the Apple GPU, which rasterizes and filters a few levels off the D3D11 golden; on m1m (Chrome, msc f73aad09e81) this capture is byte-identical to this tree's Metal capture for blur and both sdfZoom4 scenes, and within 2 levels on about 50 pixels for the demo frames (2026-11-23) | declared, D3D11 stays the authored set | 2026-11-23 | 4481 | 2 |
+| golden:demo/frame001@webgl2 | T2 | Chrome's WebGL2 runs on ANGLE over Metal on the Apple GPU, which rasterizes and filters a few levels off the D3D11 golden; on m1m (Chrome, msc f73aad09e81) this capture is byte-identical to this tree's Metal capture for blur and both sdfZoom4 scenes, and within 2 levels on about 50 pixels for the demo frames (2026-11-23) | declared, D3D11 stays the authored set | 2026-11-23 | 29329 | 3 |
+| golden:demo/frame030@webgl2 | T2 | Chrome's WebGL2 runs on ANGLE over Metal on the Apple GPU, which rasterizes and filters a few levels off the D3D11 golden; on m1m (Chrome, msc f73aad09e81) this capture is byte-identical to this tree's Metal capture for blur and both sdfZoom4 scenes, and within 2 levels on about 50 pixels for the demo frames (2026-11-23) | declared, D3D11 stays the authored set | 2026-11-23 | 29792 | 3 |
+| golden:demo/frame090@webgl2 | T2 | Chrome's WebGL2 runs on ANGLE over Metal on the Apple GPU, which rasterizes and filters a few levels off the D3D11 golden; on m1m (Chrome, msc f73aad09e81) this capture is byte-identical to this tree's Metal capture for blur and both sdfZoom4 scenes, and within 2 levels on about 50 pixels for the demo frames (2026-11-23) | declared, D3D11 stays the authored set | 2026-11-23 | 30455 | 3 |
+| golden:demo/frame200@webgl2 | T2 | Chrome's WebGL2 runs on ANGLE over Metal on the Apple GPU, which rasterizes and filters a few levels off the D3D11 golden; on m1m (Chrome, msc f73aad09e81) this capture is byte-identical to this tree's Metal capture for blur and both sdfZoom4 scenes, and within 2 levels on about 50 pixels for the demo frames (2026-11-23) | declared, D3D11 stays the authored set | 2026-11-23 | 29725 | 3 |
+| golden:text/sdfZoom4@webgl2 | T2 | Chrome's WebGL2 runs on ANGLE over Metal on the Apple GPU, which rasterizes and filters a few levels off the D3D11 golden; on m1m (Chrome, msc f73aad09e81) this capture is byte-identical to this tree's Metal capture for blur and both sdfZoom4 scenes, and within 2 levels on about 50 pixels for the demo frames (2026-11-23) | declared, D3D11 stays the authored set | 2026-11-23 | 736 | 3 |
+| golden:text/outlineSdfZoom4@webgl2 | T2 | Chrome's WebGL2 runs on ANGLE over Metal on the Apple GPU, which rasterizes and filters a few levels off the D3D11 golden; on m1m (Chrome, msc f73aad09e81) this capture is byte-identical to this tree's Metal capture for blur and both sdfZoom4 scenes, and within 2 levels on about 50 pixels for the demo frames (2026-11-23) | declared, D3D11 stays the authored set | 2026-11-23 | 851 | 4 |
 
 An empty table means the graduation rule has nothing to run on, so it was exercised by hand
 at P0 and the result is written down here rather than described. Add a row to the table

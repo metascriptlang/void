@@ -41,6 +41,15 @@ version and the msc build.
   - Three: one `InstancedMesh` of textured quads, written with `setMatrixAt`. Three has no batching
     2D sprite path; `THREE.Sprite` would make 10 000 draw calls.
 
+### `spritesMixed`
+
+- The `sprites` scene with four 32×32 checkers of different colours: sprite `i` samples texture `i % 4`, so
+  neighbours in painter's order never share a texture. It measures what a texture change costs each library.
+- Each page prints `bench.scene spritesMixed count=… size=… textures=4`.
+- Fast paths: Void, one sprite node per sprite as in `sprites`; Pixi, one `Sprite` per sprite, its batcher
+  binding several textures per draw; Three, one `InstancedMesh` per texture, which draws the sprites grouped by
+  texture rather than in painter's order.
+
 ## What is measured, and how to read it
 
 `driver.js` loads before any library. It wraps `requestAnimationFrame`, so one clock measures
@@ -78,6 +87,9 @@ the Mac the person works on:
 
 - `--only void-js-webgpu,pixi-webgl` picks implementations.
 - `--no-build` reuses `out/bench/`.
+- `BENCH_PROFILE_MS=<ms>` records a DevTools CPU profile of each page's first `<ms>` into
+  `out/bench/profiles/<scene>-<implementation>.cpuprofile`. A page that times out reports how many frames ran
+  and their median CPU.
 - `BENCH_VOID_COMMIT` and `BENCH_MSC` name the tree and the msc build in the result, because a remote
   copy has no `.git`.
 

@@ -952,7 +952,7 @@ function copyFloats(
 }
 
 function growTo(ref stream: Vec<float32>, length: int32): void {
-	while ((stream.length as int32) < length) { stream.push(0.0 as float32); }
+	if ((stream.length as int32) < length) { stream.length = length; }
 }
 
 function copyWords(
@@ -962,7 +962,7 @@ function copyWords(
 }
 
 function growWords(ref stream: Vec<uint32>, length: int32): void {
-	while ((stream.length as int32) < length) { stream.push(0); }
+	if ((stream.length as int32) < length) { stream.length = length; }
 }
 
 function putLane(
