@@ -14,6 +14,7 @@ MSC="${MSC:-msc}"
 . scripts/goldenDefines.sh
 PORT="${VOID_WEB_PORT:-8741}"
 OUT=out/web-golden
+mkdir -p "$OUT"
 
 API=webgl2
 WEB=gl
