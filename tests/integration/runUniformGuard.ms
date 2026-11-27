@@ -32,7 +32,7 @@ function fail(message: string): void {
 
 function twoViews(): Texture[] {
 	const sheet = loadImageFile("assets/test.png");
-	const image: uint32 = makeImage(sheet.pixels as Span<uint32>, sheet.width, sheet.height);
+	const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
 	const first: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	const second: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	return [first, second];
