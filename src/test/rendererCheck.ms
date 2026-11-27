@@ -405,7 +405,17 @@ test "post parameters carry the look, the switches and the depth unpack" {
 	assert values[20] == 0.0;
 	const grey: PixelArtLook = { ...look(), saturation: -0.75 };
 	grey.writePostParams(every, 32, false, values);
-	assert values[20] == -0.75 && values[21] == 0.0 && values[23] == 0.0;
+	assert values[20] == -0.75 && values[21] == 1.0 && values[23] == 0.0;
+	const transparent: PixelArtLook = {
+		...look(), background: { x: 0, y: 0, z: 0, w: 0 },
+	};
+	transparent.writePostParams(every, 32, false, values);
+	assert values[21] == 1.0;
+	const opaque: PixelArtLook = {
+		...look(), background: { x: 0, y: 0, z: 0, w: 1 },
+	};
+	opaque.writePostParams(every, 32, false, values);
+	assert values[21] == 0.0;
 }
 
 test "an HDR pixel-art preset is refused by name without Rgba16f, and tone maps before post" {
@@ -426,7 +436,7 @@ test "an HDR pixel-art preset is refused by name without Rgba16f, and tone maps 
 		const renderer: PixelArtRenderer = created.value;
 		assert renderer.toneMap !== null && renderer.core.linearOutput;
 		assert context.uniforms.used == PIXEL_ART_HDR_UNIFORM_LENGTH;
-		assert context.liveMaterials() == 6;
+		assert context.liveMaterials() == 7;
 		const toneMapped: Vec<Stage> = [Stage.Scene, Stage.ToneMap, Stage.Post, Stage.Blit];
 		assert sameStages(renderer.stages, toneMapped);
 		setSettings(renderer, { ...PixelArtSettings.full(), postPass: false });
@@ -464,7 +474,9 @@ test "a renderer needs a frame until one is drawn, then only when something chan
 	assert created.ok;
 	if (created.ok) {
 		const renderer: PixelArtRenderer = created.value;
-		assert (context.materials.length as int32) == 2 && (context.meshes.length as int32) == 1;
+		assert (context.materials.length as int32) == 3 && (context.meshes.length as int32) == 1;
+		assert !context.materials[renderer.blitMaterial.index].pass.blends();
+		assert context.materials[renderer.overMaterial.index].pass.blends();
 		assert context.uniforms.used == PIXEL_ART_UNIFORM_LENGTH;
 		const drawn: LowResView = view(1080, 2400, 360, 1, 0);
 		assert renderer.needsFrame(drawn);
@@ -726,7 +738,7 @@ test "the pixel-art preset refuses a material naming a program it does not draw"
 	assert renderer.core.generation == 0 && renderer.view.width == 0;
 }
 
-test "a lit or textured lit material without ramp levels or its block refuses the pixel-art frame" {
+test "zero ramp levels pass validation while a missing block or NaN refuses" {
 	const capacity: int32 = PIXEL_ART_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH;
 	const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 	const shortCamera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH - 1);
@@ -736,16 +748,16 @@ test "a lit or textured lit material without ramp levels or its block refuses th
 	const atZero: PixelArtRenderer = presetOver(zero, Program.Lit, 0.0);
 	let zeroItems: Vec<DrawItem> = [itemOnItsLayout(zero, zero.lastMaterial())];
 	const noLevels: Result<int32, PixelArtError> =
-		renderFrame(atZero, zeroItems, camera, lights, drawn);
-	assert !noLevels.ok && noLevels.error == PixelArtError.RampLevels;
+		renderFrame(atZero, zeroItems, shortCamera, lights, drawn);
+	assert !noLevels.ok && noLevels.error == PixelArtError.CameraBlockLength;
 	const texturedZero: DrawContext = DrawContext.withUniformCapacity(capacity);
 	const texturedAtZero: PixelArtRenderer = presetOver(texturedZero, Program.LitTextured, 0.0);
 	let texturedItems: Vec<DrawItem> = [
 		itemOnItsLayout(texturedZero, texturedZero.lastMaterial()),
 	];
 	let texturedLevels: Result<int32, PixelArtError> =
-		renderFrame(texturedAtZero, texturedItems, camera, lights, drawn);
-	assert !texturedLevels.ok && texturedLevels.error == PixelArtError.RampLevels;
+		renderFrame(texturedAtZero, texturedItems, shortCamera, lights, drawn);
+	assert !texturedLevels.ok && texturedLevels.error == PixelArtError.CameraBlockLength;
 	const bare: DrawContext = DrawContext.withUniformCapacity(capacity);
 	const withoutBlock: PixelArtRenderer = presetOver(bare, Program.Lit, -1.0);
 	let bareItems: Vec<DrawItem> = [itemOnItsLayout(bare, bare.lastMaterial())];
@@ -765,6 +777,11 @@ test "a lit or textured lit material without ramp levels or its block refuses th
 	const nanLevels: Result<int32, PixelArtError> =
 		renderFrame(atNaN, nanItems, camera, lights, drawn);
 	assert !nanLevels.ok && nanLevels.error == PixelArtError.RampLevels;
+	for (const invalid of [-1.0 as float32, Infinity as float32]) {
+		notANumber.uniforms.values[levelsAt] = invalid;
+		const refused = renderFrame(atNaN, nanItems, camera, lights, drawn);
+		assert !refused.ok && refused.error == PixelArtError.RampLevels;
+	}
 	const four: DrawContext = DrawContext.withUniformCapacity(capacity);
 	const atFour: PixelArtRenderer = presetOver(four, Program.Lit, 4.0);
 	let fourItems: Vec<DrawItem> = [itemOnItsLayout(four, four.lastMaterial())];
@@ -774,7 +791,7 @@ test "a lit or textured lit material without ramp levels or its block refuses th
 	assert atZero.core.generation == 0 && withoutBlock.core.generation == 0;
 }
 
-test "a lit billboard without ramp levels refuses the pixel-art frame; unlit, or with them, not" {
+test "a billboard accepts zero ramp levels whether lit or unlit" {
 	const capacity: int32 = PIXEL_ART_UNIFORM_LENGTH + BILLBOARD_UNIFORM_LENGTH;
 	const shortCamera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH - 1);
 	const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -805,12 +822,39 @@ test "a lit billboard without ramp levels refuses the pixel-art frame; unlit, or
 				let items: Vec<DrawItem> = [itemOnItsLayout(context, material.value)];
 				const result: Result<int32, PixelArtError> =
 					renderFrame(renderer, items, shortCamera, lights, drawn);
-				const stepped: boolean = light != 0.0 && levels == 0.0;
-				const expected: PixelArtError =
-					stepped ? PixelArtError.RampLevels : PixelArtError.CameraBlockLength;
-				assert !result.ok && result.error == expected;
+				assert !result.ok && result.error == PixelArtError.CameraBlockLength;
 			}
 		}
+	}
+}
+
+test "coverage does not restrict opaque depth writes or comparisons" {
+	for (const post of [false, true]) {
+		let context = DrawContext.withUniformCapacity(
+			PIXEL_ART_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH);
+		let renderer = presetOver(context, Program.Lit, 4.0);
+		setLook(renderer, { ...look(), background: { x: 0, y: 0, z: 0, w: 0 } });
+		setSettings(renderer, { ...renderer.settings, postPass: post });
+		const material = context.lastMaterial();
+		context.materials[material.index].pass.depthWrite = false;
+		let items: Vec<DrawItem> = [itemOnItsLayout(context, material)];
+		const refused = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
+		assert !refused.ok && refused.error == PixelArtError.CameraBlockLength;
+		context.materials[material.index].pass.depthWrite = true;
+		for (const compare of [Compare.LessEqual, Compare.Always]) {
+			context.materials[material.index].pass.depthTest = compare;
+			const ambiguous = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
+			assert !ambiguous.ok && ambiguous.error == PixelArtError.CameraBlockLength;
+		}
+		context.materials[material.index].phase = Phase.Alpha;
+		context.materials[material.index].pass.depthWrite = true;
+		const translucent = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
+		assert !translucent.ok && translucent.error == PixelArtError.CameraBlockLength;
+		setSettings(renderer, { ...renderer.settings, postPass: true,
+			depthSource: DepthSource.DepthTexture });
+		const sampled = renderFrame(renderer, items, [], [], view(320, 240, 120, 1, 0));
+		assert !sampled.ok && sampled.error == PixelArtError.TranslucentDepthWrite;
+		assert renderer.core.generation == 0 && !renderer.core.prepared;
 	}
 }
 

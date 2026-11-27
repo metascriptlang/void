@@ -121,6 +121,9 @@ async function centre(s, left) {
 // src/examples/webViews.ms clears every view to (0.1, 0.4, 0.9).
 const cleared = ([r, g, b]) => r <= 40 && Math.abs(g - 102) <= 8 && b >= 220;
 
+// A js- backend is the --target=js build on the same browser API.
+const api = (backend) => backend.replace(/^js-/, '');
+
 const multisampled = {
 	gl: (id) => `document.getElementById('${id}').getContext('webgl2').getContextAttributes().antialias`,
 	wgpu: () => 'window.msaaTargets > 0',
@@ -141,7 +144,7 @@ async function run(backend) {
 	try {
 		await s.send('Page.navigate', { url: `${baseUrl}/${backend}/views.html` });
 		await sleep(200);
-		if (backend === 'wgpu') {
+		if (api(backend) === 'wgpu') {
 			const adapter = await evaluate(s, `navigator.gpu ? navigator.gpu.requestAdapter().then((a) => !!a) : false`);
 			if (!adapter) { console.log(`SKIP ${backend}: this Chrome hands WebGPU no adapter`); return; }
 		}
@@ -153,7 +156,7 @@ async function run(backend) {
 		if (!ready) return fail('Module.voidStart was never installed');
 
 		for (const [id, left] of [['first', 0], ['second', 220]]) {
-			await evaluate(s, `window.rafAtStart = window.rafCalls; window.stop = Module.voidStart(place('${id}', ${left})); true`);
+			await evaluate(s, `window.rafAtStart = window.rafCalls; window.stop = voidStart(place('${id}', ${left})); true`);
 			// A WebGPU view starts once its device arrives, which SwiftShader takes seconds to hand out.
 			let frames = 0;
 			for (let waited = 0; waited < 30000 && frames < 10; waited += 100) {
@@ -164,7 +167,7 @@ async function run(backend) {
 			const pixel = await centre(s, left);
 			if (cleared(pixel)) console.log(`PASS ${backend} ${id} view shows its clear colour ${pixel}`);
 			else fail(`${id} view shows ${pixel}, not its clear colour`);
-			if (await evaluate(s, multisampled[backend](id))) console.log(`PASS ${backend} ${id} view renders multisampled`);
+			if (await evaluate(s, multisampled[api(backend)](id))) console.log(`PASS ${backend} ${id} view renders multisampled`);
 			else fail(`${id} view renders at 1 sample`);
 
 			await evaluate(s, `window.stop(); window.rafAtStop = window.rafCalls; true`);
@@ -172,7 +175,7 @@ async function run(backend) {
 			const after = await evaluate(s, 'window.rafCalls - window.rafAtStop');
 			if (after === 0) console.log(`PASS ${backend} ${id} stop leaves no animation frame scheduled`);
 			else fail(`${id} stop left ${after} animation frames requested in 300 ms`);
-			if (await evaluate(s, released[backend](id))) console.log(`PASS ${backend} ${id} stop releases the context`);
+			if (await evaluate(s, released[api(backend)](id))) console.log(`PASS ${backend} ${id} stop releases the context`);
 			else fail(`${id} stop still holds the canvas context`);
 		}
 	} finally {
@@ -186,14 +189,14 @@ async function run(backend) {
 
 // Chrome on some Macs rejects requestDevice (docs/EMBED.md "Web"); voidStart must hand that to
 // its caller and start no view.
-async function refused() {
+async function refused(backend) {
 	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
 	const s = session(created.webSocketDebuggerUrl);
 	await s.open;
 	await s.send('Runtime.enable');
-	const fail = (what) => { console.log(`FAIL wgpu refused device: ${what}`); process.exitCode = 1; };
+	const fail = (what) => { console.log(`FAIL ${backend} refused device: ${what}`); process.exitCode = 1; };
 	try {
-		await s.send('Page.navigate', { url: `${baseUrl}/wgpu/views.html` });
+		await s.send('Page.navigate', { url: `${baseUrl}/${backend}/views.html` });
 		let ready = false;
 		for (let waited = 0; waited < 30000 && !ready; waited += 100) {
 			await sleep(100);
@@ -202,20 +205,20 @@ async function refused() {
 		if (!ready) return fail('Module.voidStart was never installed');
 		await evaluate(s, `GPUAdapter.prototype.requestDevice = () => Promise.reject(new Error('Failed to create MTLSharedEvent'));
 			window.rafAtStart = window.rafCalls;
-			Module.voidStart(place('refused', 0), (e) => { window.refusal = e.message; }); true`);
+			voidStart(place('refused', 0), (e) => { window.refusal = e.message; }); true`);
 		let refusal = null;
 		for (let waited = 0; waited < 10000 && refusal === null; waited += 100) {
 			await sleep(100);
 			refusal = await evaluate(s, 'window.refusal ?? null');
 		}
-		if (refusal && refusal.includes('Failed to create MTLSharedEvent')) console.log(`PASS wgpu refused device reaches onError: ${refusal}`);
+		if (refusal && refusal.includes('Failed to create MTLSharedEvent')) console.log(`PASS ${backend} refused device reaches onError: ${refusal}`);
 		else fail(`onError got ${refusal}`);
 		const frames = await evaluate(s, 'window.rafCalls - window.rafAtStart');
-		if (frames === 0) console.log('PASS wgpu refused device starts no view');
+		if (frames === 0) console.log(`PASS ${backend} refused device starts no view`);
 		else fail(`${frames} animation frames requested`);
-		await evaluate(s, `Module.voidStart(place('unhandled', 220)); true`);
+		await evaluate(s, `voidStart(place('unhandled', 220)); true`);
 		await sleep(500);
-		if (s.logs.some((line) => line.startsWith('void: this browser gave no WebGPU device'))) console.log('PASS wgpu refused device without onError is logged');
+		if (s.logs.some((line) => line.startsWith('void: this browser gave no WebGPU device'))) console.log(`PASS ${backend} refused device without onError is logged`);
 		else fail('nothing logged without onError');
 	} finally {
 		s.close();
@@ -226,7 +229,7 @@ async function refused() {
 try {
 	await waitForBrowser();
 	for (const backend of backends) await run(backend);
-	if (backends.includes('wgpu')) await refused();
+	for (const backend of backends.filter((b) => api(b) === 'wgpu')) await refused(backend);
 } catch (error) {
 	console.log(`FAIL webViews: ${error.message}`);
 	process.exitCode = 1;

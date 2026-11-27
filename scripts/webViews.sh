@@ -1,6 +1,6 @@
 #!/bin/sh
 # Void's web host views (docs/EMBED.md "Web"): src/examples/webViews.ms built for both browser
-# backends, then started, stopped and started again on a second canvas in one document by
+# backends, and its --target=js twin webViewsWeb.jms for both, then started, stopped and started again on a second canvas in one document by
 # scripts/webViews.mjs in headless Chrome.
 #
 #   sh scripts/webViews.sh          build, then run both backends
@@ -17,12 +17,15 @@ command -v python >/dev/null || { echo "SKIP webViews: no python to serve $OUT";
 
 mkdir -p out
 if [ "${1:-}" != "--run" ]; then
-	VOID_WEB_ENTRY=src/examples/webViews.ms VOID_WEB_DEST="$OUT" \
-		VOID_WEB_PRELOAD="--preload-file assets/test.png" \
+	VOID_WEB_ENTRY=src/examples/webViews.ms VOID_WEB_JS_ENTRY=src/examples/webViewsWeb.jms VOID_WEB_DEST="$OUT" \
+		VOID_WEB_PRELOAD="--preload-file assets/test.png" VOID_WEB_JS_ASSETS= \
 		sh scripts/build-web.sh > "$OUT.build.log" 2>&1 \
 		|| { echo "FAIL webViews: the entry does not build — see $OUT.build.log"; exit 1; }
-	cp tests/web/views.html "$OUT/wgpu/views.html"
-	cp tests/web/views.html "$OUT/gl/views.html"
+	for backend in wgpu gl; do cp tests/web/views.html "$OUT/$backend/views.html"; done
+	for backend in js-wgpu js-gl; do
+		cp tests/web/views.html "$OUT/$backend/views.html"
+		mv "$OUT/$backend/webViewsWeb.js" "$OUT/$backend/webViews.js"
+	done
 	root=$(pwd)
 	outside=$(mktemp -d)
 	if (cd "$outside" && "${MSC:-msc}" build "$root/src/examples/webViews.ms" --os=emcc -d:webgl2 \
@@ -38,4 +41,4 @@ fi
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 sleep 2
-node scripts/webViews.mjs "http://127.0.0.1:$PORT" wgpu gl
+node scripts/webViews.mjs "http://127.0.0.1:$PORT" wgpu gl js-wgpu js-gl

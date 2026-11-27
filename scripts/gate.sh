@@ -142,7 +142,7 @@ for jsDriver in views window; do
 		if node tests/js/gpuLostHarness.mjs "out/tmp/js-$jsDriver-$jsBackend.js" "$jsBackend" "$jsDriver" --minify > "out/gate-js-min-$jsDriver-$jsBackend.log" 2>&1; then
 			pass "JS $jsDriver driver on $jsBackend, minified and renamed: the loss harness passes"
 		else
-			fail "JS $jsDriver driver on $jsBackend, minified and renamed: tests/js/gpuLostHarness.mjs --minify � see out/gate-js-min-$jsDriver-$jsBackend.log"
+			fail "JS $jsDriver driver on $jsBackend, minified and renamed: tests/js/gpuLostHarness.mjs --minify � see out/gate-js-min-$jsDriver-$jsBackend.log"
 		fi
 	done
 done
@@ -150,7 +150,7 @@ for jsBackend in gl gpu; do
 	if node tests/js/gpuViewsHarness.mjs "out/tmp/js-views-$jsBackend.js" "$jsBackend" --minify > "out/gate-js-min-views-harness-$jsBackend.log" 2>&1; then
 		pass "JS views on $jsBackend, minified and renamed: tests/js/gpuViewsHarness.mjs passes"
 	else
-		fail "JS views on $jsBackend, minified and renamed: tests/js/gpuViewsHarness.mjs --minify � see out/gate-js-min-views-harness-$jsBackend.log"
+		fail "JS views on $jsBackend, minified and renamed: tests/js/gpuViewsHarness.mjs --minify � see out/gate-js-min-views-harness-$jsBackend.log"
 	fi
 done
 for target in "--os=windows" "--os=windows -d:voidGlCore" "--os=linux" "--os=android" "--os=ios" \
@@ -360,6 +360,43 @@ if "$MSC" build tests/integration/screenOver.ms --release --output=out/screenOve
 	else
 		fail "screen over: the control did not fail on a pixel (exit $status) — see out/gate-screen-over-replace.log"
 	fi
+	for post in 0 1; do
+		log="out/gate-pixel-art-over-$post.log"
+		status=0
+		VOID_SCREEN_OVER_PIXEL_ART=1 VOID_PIXEL_ART_POST=$post \
+			out/screenOver.exe > "$log" 2>&1 || status=$?
+		if [ "$status" -eq 3 ]; then
+			skip "pixel-art over: post=$post needs readback"
+		elif [ "$status" -eq 0 ]; then
+			pass "pixel-art over: post=$post preserves the earlier layer"
+		else
+			fail "pixel-art over: post=$post — see $log"
+		fi
+		status=0
+		VOID_SCREEN_OVER_PIXEL_ART=1 VOID_PIXEL_ART_POST=$post \
+			VOID_SCREEN_OVER_REPLACE=1 out/screenOver.exe > "$log.control" 2>&1 || status=$?
+		if [ "$status" -eq 3 ]; then
+			skip "pixel-art over: post=$post replacement control needs readback"
+		elif [ "$status" -eq 1 ] && grep -q '^FAIL screen over: pixel' "$log.control"; then
+			pass "pixel-art over: post=$post replacement control erases the earlier layer"
+		else
+			fail "pixel-art over: post=$post control did not fail on a pixel — see $log.control"
+		fi
+	done
+	for post in 0 1; do
+		log="out/gate-pixel-art-over-no-depth-$post.log"
+		status=0
+		VOID_SCREEN_OVER_PIXEL_ART=1 VOID_PIXEL_ART_POST=$post \
+			VOID_PIXEL_ART_ZERO_ALPHA=1 VOID_PIXEL_ART_DEPTH_WRITE=0 \
+			VOID_PIXEL_ART_LESS_EQUAL=1 out/screenOver.exe > "$log" 2>&1 || status=$?
+		if [ "$status" -eq 3 ]; then
+			skip "pixel-art over: post=$post no-depth coverage needs readback"
+		elif [ "$status" -eq 0 ]; then
+			pass "pixel-art over: post=$post coverage survives zero alpha and no depth writes"
+		else
+			fail "pixel-art over: post=$post no-depth coverage — see $log"
+		fi
+	done
 else
 	fail "tests/integration/screenOver.ms does not build — see out/gate-screen-over.log"
 fi
@@ -741,6 +778,7 @@ case "$(uname -s)" in
 		backend_check "d3d12 backend on WARP with the debug layer" webgpu-d3d12 src/test/webgpuD3d12Check.ms
 		backend_check "door handle 0 on WARP" door-zero-handle src/test/doorZeroHandleCheck.ms
 		backend_check "door compute on WARP" door-compute src/test/doorComputeCheck.ms
+		backend_check "door uniform ring on WARP" door-uniform src/test/doorUniformCheck.ms
 		backend_check "door stencil on WARP" door-stencil src/test/doorStencilCheck.ms
 		backend_check "pipeline prewarm on WARP" pipeline-prewarm src/test/pipelinePrewarmCheck.ms
 		backend_check "corrupted embedded DXBC on WARP" dxbc-refusal src/test/shaderBytecodeRefusalCheck.ms
@@ -750,6 +788,7 @@ case "$(uname -s)" in
 esac
 if [ "$(uname -s)" = Darwin ]; then
 	backend_check "metal backend on the system device" webgpu-metal src/test/webgpuMetalCheck.ms
+	backend_check "door uniform ring on the system device" door-uniform src/test/doorUniformCheck.ms
 	window_tests="framePacing macWindow macWindowEscape macWindowFps"
 	if [ "$WINDOW" -eq 1 ]; then
 		for test in $window_tests; do

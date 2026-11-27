@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 
 const [runnerUrl, listPath, backend] = process.argv.slice(2);
 const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -15,7 +16,7 @@ const scenes = readFileSync(listPath, 'utf8').split(/\r?\n/).filter(Boolean).map
 
 const profile = mkdtempSync(join(tmpdir(), 'void-cdp-'));
 const browser = spawn(chrome, [
-	'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+	'--headless=new', '--enable-unsafe-webgpu', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
 	'--force-device-scale-factor=1', '--window-size=1024,768', '--no-first-run', 'about:blank',
 ], { stdio: 'ignore' });
 
@@ -45,7 +46,8 @@ function session(url) {
 		} else if (msg.method === 'Runtime.consoleAPICalled') {
 			logs.push(msg.params.args.map((a) => a.value ?? '').join(' '));
 		} else if (msg.method === 'Runtime.exceptionThrown') {
-			logs.push(`EXCEPTION ${msg.params.exceptionDetails.text}`);
+			const d = msg.params.exceptionDetails;
+			logs.push(`EXCEPTION ${d.exception?.description ?? d.text}`);
 		}
 	};
 	const send = (method, params = {}) => new Promise((resolve) => {
@@ -55,6 +57,33 @@ function session(url) {
 	});
 	const open = new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
 	return { open, send, logs, close: () => ws.close() };
+}
+
+// The PNG capture.c writes (8-bit RGB, alpha dropped) from the RGBA a --target=js runner hands over.
+function encodePng(width, height, rgba) {
+	const stride = width * 3 + 1;
+	const rows = Buffer.alloc(stride * height);
+	for (let i = 0; i < width * height; i++) {
+		const at = Math.floor(i / width) * stride + 1 + (i % width) * 3;
+		rows[at] = rgba[i * 4];
+		rows[at + 1] = rgba[i * 4 + 1];
+		rows[at + 2] = rgba[i * 4 + 2];
+	}
+	const chunk = (name, data) => {
+		const body = Buffer.concat([Buffer.from(name, 'latin1'), data]);
+		const out = Buffer.alloc(body.length + 8);
+		out.writeUInt32BE(data.length, 0);
+		body.copy(out, 4);
+		out.writeUInt32BE(crc32(body), body.length + 4);
+		return out;
+	};
+	const header = Buffer.alloc(13);
+	header.writeUInt32BE(width, 0);
+	header.writeUInt32BE(height, 4);
+	header[8] = 8;
+	header[9] = 2;
+	return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+		chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 async function evaluate(s, expression) {
@@ -92,11 +121,17 @@ async function capture(scene) {
 	const path = `${dir}/${scene.name.split('/').pop()}.png`;
 	let wrote = false;
 	if (done === 0) {
-		const b64 = await evaluate(s, `(() => { const b = FS.readFile(${JSON.stringify(path)}); let t = '';
-			for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i]); return btoa(t); })()`);
-		if (b64) {
+		// An emscripten runner wrote the PNG into its file system; a --target=js runner handed its one
+		// capture over as voidCaptures (tests/capture/captureApi.jms), keyed by the path it would write.
+		const read = await evaluate(s, `(() => {
+			const b64 = (b) => { let t = ''; for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i]); return btoa(t); };
+			if (typeof FS !== 'undefined') return { png: b64(FS.readFile(${JSON.stringify(path)})) };
+			const c = Object.values(window.voidCaptures ?? {});
+			return c.length === 1 ? { width: c[0].width, height: c[0].height, rgba: b64(c[0].rgba) } : null; })()`);
+		if (read) {
 			mkdirSync(dir, { recursive: true });
-			writeFileSync(path, Buffer.from(b64, 'base64'));
+			writeFileSync(path, read.png ? Buffer.from(read.png, 'base64')
+				: encodePng(read.width, read.height, Buffer.from(read.rgba, 'base64')));
 			wrote = true;
 		}
 	}

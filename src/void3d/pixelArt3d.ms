@@ -174,6 +174,7 @@ export struct PixelArtParticleFragmentInput {
 export struct PixelArtOutput {
 	@location(0) color: Vec4f;
 	@location(1) normal: Vec4f;
+	@location(2) coverage: Vec4f;
 }
 
 export struct PostParams {
@@ -191,15 +192,18 @@ export struct PostBindings {
 	@binding(1) normalTexture: Texture2d;
 	@binding(2) @sampleType(unfilterable_float) depthTexture: Texture2d;
 	@binding(3) paletteTexture: Texture2d;
+	@binding(5) coverageTexture: Texture2d;
 }
 
 export struct BlitParams {
 	pixel: Vec4f;
+	coverage: Vec4f;
 }
 
 export struct BlitBindings {
 	@binding(0) blitParams: BlitParams;
 	@binding(0) sceneTexture: Texture2d;
+	@binding(1) coverageTexture: Texture2d;
 }
 
 // The toon ramp: the point light's energy stepped into `levels` bands. normalWeight 0 lights a
@@ -217,7 +221,10 @@ export function toonPointLightAt(
 	const falloff = clamp(1.0 - distance / tint.a, 0.0, 1.0);
 	const facing = mix(1.0, max(dot(normal, toLight / max(distance, 0.0001)), 0.0), normalWeight);
 	const energy = falloff * falloff * facing * at.w;
-	const level = floor(energy * levels + 0.35) / levels;
+	let level = energy;
+	if (levels > 0.0) {
+		level = floor(energy * levels + 0.35) / levels;
+	}
 	return srgbToLinear(tint.rgb) * level;
 }
 
@@ -301,6 +308,7 @@ export function pixelArtLitFs(
 	return {
 		color: vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a),
 		normal: vec4f(n * 0.5 + 0.5, input.depth01),
+		coverage: vec4f(1.0),
 	};
 }
 
@@ -428,7 +436,8 @@ export function pixelArtLitTexturedFs(
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}
-	return { color: color, normal: vec4f(n * 0.5 + 0.5, input.depth01) };
+	return { color: color, normal: vec4f(n * 0.5 + 0.5, input.depth01),
+		coverage: vec4f(1.0) };
 }
 
 export function pixelArtUnlitTexturedVs(
@@ -541,7 +550,8 @@ export function pixelArtUnlitTexturedFs(
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}
-	return { color: color, normal: vec4f(n * 0.5 + 0.5, input.depth01) };
+	return { color: color, normal: vec4f(n * 0.5 + 0.5, input.depth01),
+		coverage: vec4f(1.0) };
 }
 
 export function pixelArtBillboardVs(
@@ -602,7 +612,8 @@ export function pixelArtBillboardFs(
 	if (key.premultiplied) {
 		color = vec4f(rgb * alpha, alpha);
 	}
-	return { color: color, normal: vec4f(0.5, 1.0, 0.5, input.depth01) };
+	return { color: color, normal: vec4f(0.5, 1.0, 0.5, input.depth01),
+		coverage: vec4f(1.0) };
 }
 
 export function pixelArtParticleVs(
@@ -632,6 +643,7 @@ export function pixelArtParticleFs(
 	return {
 		color: vec4f(toneMapped(color.rgb, b.frameParams.frame), color.a),
 		normal: vec4f(0.5, 1.0, 0.5, input.depth01),
+		coverage: vec4f(1.0),
 	};
 }
 
@@ -659,16 +671,20 @@ function paletteColor(b: PostBindings, rgb: Vec3f): Vec3f {
 	return textureLoad(b.paletteTexture, vec2i(q.x + q.z * levels, q.y), 0).rgb;
 }
 
+function sceneCoverage(color: Vec4f, opaqueCoverage: float32): float32 {
+	return opaqueCoverage > 0.5 ? 1.0 : clamp(color.a, 0.0, 1.0);
+}
+
 // Outline from depth and normal edges, fog by depth, then palette quantization through a LUT:
 // one pass, because the palette only needs this pixel's outlined colour (docs/VOID3D.md, M3).
-export function postFs(input: PostInput, b: PostBindings): Vec4f {
+function postRgb(input: PostInput, b: PostBindings, straight: Vec3f): Vec3f {
 	const size = textureDimensions(b.colorTexture, 0);
 	const p = vec2i(input.position.xy);
 	const color = textureLoad(b.colorTexture, p, 0);
 	const center = postNormalAt(b, p, size);
 	const centerDepth = postDepthAt(b, center, p, size);
 	const edge = b.postParams.edge;
-	let rgb = color.rgb;
+	let rgb = straight;
 	if (b.postParams.features.x > 0.5) {
 		const n = center.xyz * 2.0 - 1.0;
 		let depthEdge: float32 = 0.0;
@@ -694,14 +710,44 @@ export function postFs(input: PostInput, b: PostBindings): Vec4f {
 	if (b.postParams.features.y > 0.5) {
 		rgb = paletteColor(b, rgb);
 	}
-	return vec4f(rgb, 1.0);
+	return rgb;
 }
 
-// pixel = (scale, scale, offset x, offset y) in framebuffer pixels (blit.ms). Alpha is 1 so that
-// blitting the scene colour directly (no post stage) never shows through the surface.
+export struct PixelArtPostOutput {
+	@location(0) color: Vec4f;
+	@location(1) over: Vec4f;
+}
+
+export function postFs(input: PostInput, b: PostBindings): PixelArtPostOutput {
+	const p = vec2i(input.position.xy);
+	const color = textureLoad(b.colorTexture, p, 0);
+	const legacy = postRgb(input, b, color.rgb);
+	let coverage: float32 = 1.0;
+	if (b.postParams.colorAdjust.y > 0.5) {
+		coverage = sceneCoverage(color, textureLoad(b.coverageTexture, p, 0).x);
+	}
+	let straight = color.rgb;
+	if (coverage > 0.0 && coverage < 1.0) {
+		straight = straight / coverage;
+	}
+	const over = postRgb(input, b, straight);
+	return {
+		color: vec4f(legacy, 1.0),
+		over: vec4f(over * coverage, coverage),
+	};
+}
+
 export function blitFs(input: PostInput, b: BlitBindings): Vec4f {
 	const size = textureDimensions(b.sceneTexture, 0);
 	const p = vec2i(floor((input.position.xy + b.blitParams.pixel.zw) / b.blitParams.pixel.x));
-	const texel = textureLoad(b.sceneTexture, clamp(p, vec2i(0, 0), size - vec2i(1, 1)), 0);
-	return vec4f(texel.rgb, 1.0);
+	const q = clamp(p, vec2i(0, 0), size - vec2i(1, 1));
+	const texel = textureLoad(b.sceneTexture, q, 0);
+	if (b.blitParams.coverage.x < 0.5) {
+		return vec4f(texel.rgb, 1.0);
+	}
+	if (b.blitParams.coverage.y > 0.5) {
+		return texel;
+	}
+	const coverage = sceneCoverage(texel, textureLoad(b.coverageTexture, q, 0).x);
+	return vec4f(texel.rgb, coverage);
 }

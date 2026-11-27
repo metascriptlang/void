@@ -1,0 +1,6 @@
+// The files the golden scenes read from disk, handed over by the page before the runner starts.
+// A module of its own so the import order in runnerWeb.jms runs it first.
+
+import { holdPageAssets } from "../../src/examples/pageAssets";
+
+holdPageAssets("golden runner");

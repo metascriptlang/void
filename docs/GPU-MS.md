@@ -2453,3 +2453,132 @@ its own threads on both sides. `present.ms` is timed at different points in the 
   both). Sprites, without text, is 110 us faster there. The text path is void2d's
   (`.inbox/void/2026-11-20-web-first-paint-text-path.md`). Not measured: pixels (no
   GL capture in the rig), a quiet window, Linux desktop GL.
+
+### 2026-11-22, D3D12 and Metal: a growing uniform ring, relaxed Metal math, always_inline MSL helpers
+
+Three changes, measured beside main `136b98fa` and the sokol tree `0cc6351b`, msc `746ddd7bf0c` on every side.
+
+**The uniform ring starts at 64 KiB and doubles when a frame fills it** (`growUniformRing` in `src/gpu/doorGpu.ms`).
+On D3D12 a transient uniform buffer gets one upload-heap copy per frame slot when it is made
+(`createBuffer` in `src/webgpu/d3d12/resources.ms`), inside `doorSetup`, so the ring costs nothing inside
+firstPaint and a firstPaint A/B cannot see it (`win-ring1.log`: every row of VM = main and VR = the change inside
+the other's range). Timed around the ring's creation (rig `6eeec3c`, `win-ring2.log`, d87 quiet window
+2026-11-22T03:42Z, six reps rotating), ms, VM / VR medians: Ui 1.57 / 0.72, Text 1.43 / 0.72, Editor 1.35 / 0.76,
+Sprites 1.35 / 0.77, Scroll 1.71 / 0.74; the ranges do not overlap (1.30-2.32 against 0.66-1.19). The upload heap
+the ring holds goes from 12 MiB to 192 KiB. No scene filled 64 KiB in a frame (no growth in 60 runs). A ring
+retired by a growth is destroyed after the frame's submit and lives until the GPU is done through each
+backend's deferred release (`metal.m` serial garbage, d3d12 and vulkan `retire`, GL's own object lifetime,
+the browser's WebGPU); the growth itself runs in `doorUniformCheck` on Metal and on D3D12 WARP only.
+
+**Metal compiles MSL with relaxed math**, Dawn's default (`-fmetal-math-mode=relaxed` in
+`src/shader/metallibCache.ms`, `MTLMathModeRelaxed` at load), and **every MSL helper is
+`always_inline`**, as SPIRV-Cross prints it. GPU time a frame on m1m (rig `25cbbb1`, `mac-park1.log`), us, MA
+sokol / MM main / MQ the three changes: Ui 3799 / 5626 / 4534, Text 414 / 583 / 491, Editor 874 / 1203 / 1063,
+Sprites 543 / 805 / 815, Scroll 827 / 1131 / 1025. Ui comes down 19% and the small scenes 6 to 16%, except
+Sprites. That run had loadavg 150 to 180 (system daemons after the host restarted); its MA / MM ratios match
+the 2026-11-19 entry's within a few percent. Golden metal 17 pass, 0 fail (106 pending), so relaxed math keeps
+every captured scene inside the cross-backend bound. Relaxed math was taken back out on 2026-11-23 (next entry):
+it folds `x == x`, so a NaN compare no longer gives the other backends' result.
+
+**Where Ui's remaining GPU time is.** Variants of park's own ui fragment stage loaded into MQ at runtime
+(`macMslRun.sh`, `msl/q*.fs.metal`, each differing from the shipped text by one change; m1m quiet, loadavg 10
+to 15, 5 and 8 rounds, `mac-park-msl2.log`, `mac-park-msl3.log`), us: the shipped text compiled at load 5089,
+with fast math 4818, without the rounded clip 4313, without the float-to-int NaN guards 5035, without clip and
+guards 4459, without the two clip varyings as well 4462; sokol's own fragment text in MQ 4470 relaxed, 4233
+fast; MA 3299. The rounded clip costs 12 to 15% (ranges disjoint), math mode about 5% (ranges overlap), the
+guards nothing measurable. Sokol's fragment text in Void's pipeline is as slow as Void's, so what remains is
+outside the fragment text: Void's vertex stage or the backend. On 2026-11-20 sokol's fragment text was on par
+with Void's vertex stage compiled from source with fast math; here the vertex stage is the shipped metallib.
+A run-to-run move of MA's own median (3299 to 4358 across runs) means only comparisons inside one run count.
+Superseded by the 2026-11-23 entry: every Metal GPU row above was paced 60 Hz on the sokol side against 120 Hz
+on Void's, and that alone moves the per-frame GPU time.
+
+Rig: `~/metascript/.scratch/gpu-ms-wholeframe` (`winRows.sh`, `tabRows.py`, sides `VM`, `VR`; `macBuild.sh`,
+`macRun.sh`, `macMslRun.sh` with `VDIR`, sides `MA`, `MM`, `MQ`, `msl/`).
+
+### 2026-11-23, Metal: the Ui residual was pacing; at matched pacing the backend is on par with sokol
+
+Park tree `d09906caeb11b0124839023144eeee95a5f9b560` (park/msl-always-inline 25dd97f0), main `136b98fa` as MM,
+sokol `0cc6351b` as MA (sokol_gfx.h pin `2e75443d`), m1m with a 120 Hz panel. One msc on every side of a run:
+`746ddd7bf0c` for `mac-dump2.log` and `mac-60hz1.log`, `589c3698053` for `mac-stride1.log` and `mac-stage2/3/4.log`.
+
+**The two sides were not paced alike.** sokol_app's MA presents every 16.68 ms (60 Hz); Void's display link asks for
+the screen's maximum (`startDisplayLink` in `src/platform/macos/window.m`, `maximumFramesPerSecond`), 8.34 ms on
+this panel (rig `macStageRun.sh`, per-pass CPU intervals in `mac-stage3.log`). The GPU runs the same pass in two
+clock states: stage-boundary timestamps (start of vertex to end of fragment, `MTLCounterSamplingPointAtStageBoundary`,
+`rigDump.h` `rigStagePass`) cluster at about 2.4 ms and 4.6 ms. In the slow state MA takes 4566 to 4579 us and
+sokol's own ui text loaded into park's pipeline 4580 to 4590 us, the same work; at its own pacing MA spends about
+half its passes in the fast state, Void about 14% at 120 Hz (`mac-stage2.log`, 6 rounds). Every earlier Metal GPU
+comparison here mixed 60 against 120 Hz.
+
+**At matched 60 Hz** (rig `RIG_FPS=60` holds Void's display link, `mac-60hz1.log`, 8 rounds, quiet window), GPU us a
+frame, Ui scene: MA 3485; main 4726; park as shipped 3748 (+8%); park's backend with sokol's text for both ui
+stages 3328 (-5%); park's text compiled at load with Metal's default (fast) math 3725, with relaxed math 3922
+(ranges 3587-4487 and 3773-4094 overlap). Park is 21% below main at matched pacing, as the 120 Hz rows said.
+What park still spends over sokol is its ui text: the rounded clip (12 to 15%, 2026-11-22 entry) and its math mode.
+
+**Metal compiles with safe math, not relaxed.** Relaxed math, Dawn's default (`#pragma METAL fp math_mode(relaxed)`
+unless `strictMath`, `ShaderModuleMTL.mm` in `~/projects/dawn` at `da6952f30`, lines 446-450), folds `x == x`
+to true: the kernel `uint(x == x ? clamp(x, 0.0, 9.0) : 7.0)` over NaN, 3, 20, -NaN returns 0 3 9 0 under
+`MTLMathModeRelaxed`, `MTLMathModeFast` and nil options, and 7 3 9 7 under `MTLMathModeSafe` or
+`fastMathEnabled = NO` (probe on an M3 Max, macOS 26.6.2; `webgpuMetalCheck` fails the same way on m1m's M1
+Pro, macOS 26.5.1, msc `f66a1b9997f`). WGSL lets an implementation assume no NaN, which is why Dawn may; Void
+keeps the stronger contract `metalFlags` in `src/shader/metallibCache.ms` states, a NaN compare giving the
+result the other backends give, so Metal stays on `-fno-fast-math` and `fastMathEnabled = NO`, and the pin
+"keeps the x == x guard of a NaN: fast math is off" holds it. What that costs, same ui text compiled at load at
+60 Hz (`mac-60hz-math1.log`, 8 rounds, msc `f66a1b9997f`), GPU us: safe 3991, relaxed 3862, fast 3757, MA 3351;
+safe is about 3% over relaxed (ranges 3876-4156 and 3789-3960 overlap) and 6% over sokol's fast math. Recovering
+it without losing the contract means NaN tests that survive relaxed math in place of `x == x`: the same probe
+with `(as_type<uint>(x) & 0x7fffffffu) <= 0x7f800000u` returns 7 3 9 7 under all six settings (M3 Max only);
+not done.
+
+**The verdict, park as it lands** (safe math, rebased on main `c8f34a4b`, rig side `MF`; `mac-60hz-final1.log`,
+60 Hz, 8 rounds, quiet window, msc `f66a1b9997f` on every side), GPU us a frame, Ui: MA sokol 3470; main 4689
+(+35%); park with relaxed math on the older base 3777 (+9%); park as it lands 4099 (+18%, range 3891-4858);
+park's backend with sokol's ui text 3433 (-1%). The backend does sokol's work in sokol's time; park lands 13%
+below main; the 18% over sokol is Void's ui text, the rounded clip and safe math, both kept. Between the two
+park rows only the math mode and main's 35 newer commits differ, and those touch no source on the ui path
+(regenerated blobs and `src/webgpu/gl/glCalls.jms`).
+
+**Ruled out on the way**, each by a run where only that state differed: the ui draw is the same on both sides by a
+state dump (`RIG_DUMP`, `mac-dump1.log`, `mac-dump2.log`, `mac-uniforms1.log`: instance bytes equal by
+per-attribute checksum, uniforms, blend, pass target, texture, sampler, one draw of 6 x 48890); the 124-byte ui
+instance against sokol's 108 (sokol padded to 124 runs as fast as unpadded, `mac-stride1.log`); the declared but
+unread `iClipRect` attribute (same run); vertex buffers marked `MTLMutabilityImmutable` as
+`_sg_mtl_create_pipeline` does at sokol_gfx.h:16829 (no change, `mac-immutable1.log`); the vertex stage text
+(`mac-park-msl4.log`).
+
+Measuring Metal GPU time against sokol needs matched pacing on a ProMotion panel: `RIG_FPS=60` for Void, or
+sokol held at 120. A per-frame GPU time taken at different refresh rates compares clock states, not work.
+
+### 2026-11-24, any platform: the arc closes; WebGPU judged against the goldens; what stays open
+
+**WebGPU in the browser now has a golden verdict.** `sh scripts/golden-web.sh --wgpu` on main `23c4ca74`
+(msc `f66a1b9997f`, headless Chrome on this Mac's Apple M3 Max, since no remote Mac had the cores):
+`golden webgpu: 17 pass, 99 pending, 7 fail of 123`. The 7 are WebGL2's seven, and each sits inside
+its `@metal` budget in both pixels and delta, so they are the Apple GPU floor, not the backend
+(pixels at max delta, WebGPU against the `@metal` budget): `filter/blur` 4481 at 2 / 7861 at 2,
+`demo/frame001` 29358 at 3 / 36914 at 3, `frame030` 29821 / 37182, `frame090` 30484 / 37979,
+`frame200` 29753 / 37281, `text/sdfZoom4` 736 at 3 / 1244 at 4, `text/outlineSdfZoom4` 851 at 4 / 2365
+at 4. No `@webgpu` rows were added: the `@webgl2` rows for the same scenes are on `wt/void2d-gpui`
+(`0f3bd13a`, measured on m1m), so the WebGPU rows go beside them from an m1m run
+(`.inbox/void/2026-11-24-webgpu-goldens-share-the-webgl2-floor.md`). `docs/GPU.md` "Coverage against
+sokol's pin", `docs/TESTING.md` "Guardrail 9" and the README now name D3D12 and the current verdicts.
+
+**Not run on the installed msc:** `webgpuD3d12Check` (609/609 on WARP on 2026-11-19), because it opens
+swapchains on the d87 console and the console was in use (`desk.sh status`: session active, idle
+none). It runs through `desk.sh run` once the console is free.
+
+**Open, none blocking the arc:**
+- Metal on relaxed math once the NaN guards test bits rather than `x == x` (about 3% of Ui GPU at
+  load; "Metal compiles with safe math, not relaxed" above). The relaxed-math history was on
+  `park/msl-always-inline-pre-safe` `ea78fe9d` and `-pre-rebase` `e010103b`, deleted 2026-11-24.
+- The GPU layer's wasm size: about 240 KB against sokol's 55 KB (void2d-gpui's measurement,
+  2026-11-23), 37 KB of it string-enum compares inlined as `memcmp` chains (`src/webgpu/types.ms`
+  `featureBit`, `textureFormatFacts`, `vertexFormatBaseType`, `vertexFormatIndex`;
+  `src/platform/web/keyNames.ms` `translateKey`). `docs/GPU.md` "String enums cost a compare"
+  weighed only time; how a string `match` lowers is the compiler's, so it starts with a trace.
+- The rounded clip's 12-15% of Metal Ui GPU belongs to void2d (`.inbox/void/2026-11-19-rounded-clip-gpu-cost.md`).
+- Coverage cells never run: GLES3 and Vulkan on an Android device (the person's, `docs/TESTING.md`
+  T5), WebGPU native on the desktop. GL core on Windows, Vulkan, GLX on Linux and Metal on iOS were
+  last judged against the D3D11 set.

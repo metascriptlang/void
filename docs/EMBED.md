@@ -241,6 +241,14 @@ second runtime per mount, which none of R3F, Three.js or Heaps does.
 - `embedRegister` does not return on the web. Like `voidRun`, it ends in
   `emscripten_exit_with_live_runtime()`: a `main` that returns destroys the program's module
   globals before the first `voidStart`, and the first `init` that touches one fails.
+- On the `--target=js` build the entry imports `embedRegister` from `host/gpuViews`, the module
+  that carries the views driver, because a JS entry imports only the driver it uses
+  (`src/examples/webViewsWeb.jms`, the twin of `webViews.ms`). It defines `globalThis.voidStart`
+  and calls `globalThis.onVoidReady`; the rest above holds as written, including the context a
+  WebGL2 `stop` loses and the `Error` a refused WebGPU device hands to `onError`.
+- Neon has no DOM host yet: its void areas run on the native and Ion platforms only
+  (`neon/src/platform/native/voidArea.ms`, `neon/src/platform/ion/window.ms`), so no Neon page
+  calls `voidStart` on either web build. That consumer is parked until Neon has a web platform.
 
 ## What proves it
 
@@ -275,6 +283,11 @@ second runtime per mount, which none of R3F, Three.js or Heaps does.
   `embedRegister` returning (both backends end in `Uncaught ExitStatus` before the first frame); the
   WebGPU resolve view dropped (both views white); WebGL2 `antialias` off (both views at 1 sample).
   The pixels of an edge drawn at 4 samples are not checked: the views only clear.
+  Since 2026-11-22 it also runs the `--target=js` twin on both backends (`js-wgpu`, `js-gl`):
+  38 of 38 passed (msc BUILD `45ec4b08095`, emscripten 5.0.5, headless Chrome on macOS,
+  SwiftShader). The first JS run failed two checks the emscripten build passes, both fixed: a JS
+  WebGL2 `stop` kept its context, and a refused JS WebGPU device was logged under another
+  sentence.
 
 Not verified:
 

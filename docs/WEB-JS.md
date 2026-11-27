@@ -133,6 +133,87 @@ This reproduces the existing class-display-name DCE issue, not a measured saving
 No metadata-stripping workaround or nonshipping removal control was used. The pre-bundle
 44-module size does not mean all those bytes reach the browser.
 
+## Bytes and CPU, current (2026-11-22)
+
+msc BUILD `45ec4b08095`, emscripten 5.0.5, gzip `-9`; void tree at `17bbe77d` plus the bench
+tooling of `55cf4b21`.
+
+**Bytes, main2d.** `VOID_WEB_DEST=out/sizeShip sh scripts/build-web.sh` (all four), measured on the
+person's Mac:
+
+| backend | wasm + glue, gzip | JS shipped, gzip | JS / wasm |
+|---|---:|---:|---:|
+| WebGPU | 485 234 + 33 773 = 519 007 | 260 215 | 50 % |
+| WebGL2 | 484 929 + 34 032 = 518 961 | 271 134 | 52 % |
+
+Since 2026-11-03 the JS page grew by 50 KB gzip and the wasm page by 34 KB; the JS split puts the
+growth in `src/void2d` (235 → 265 KB gzip before minification) and `src/assets` (32 → 39 KB),
+which both builds carry. The JS split (gzip each module adds before minification) next to the
+wasm split (raw code bytes per module, `--profiling-funcs` build, `llvm-nm`):
+
+| share | JS-WebGPU gzip | JS-WebGL2 gzip | wasm-WebGPU raw |
+|---|---:|---:|---:|
+| `src/void2d` | 265 355 | 264 463 | 616 527 |
+| GPU layer (`src/webgpu`, `src/gpu`, `src/host`, `src/platform`) | 110 202 | 132 387 | 156 387 |
+| `src/assets` | 39 451 | 39 583 | 63 599 |
+| `std` | 15 991 | 16 068 | 12 088 |
+| `src/examples`, `src/shader`, `src/math`, yoga | 7 714 | 7 624 | 70 129 |
+| C runtime, libc, emscripten / data segments | 78 | 78 | 180 310 / 170 232 |
+
+The two columns are in different units (JS gzip before minification, wasm raw code), so they say
+where each page's bytes sit, not which share wins; the page totals above are the comparison, and
+there JS takes half the bytes.
+
+**CPU, 10 000 moving sprites** (`bench/web`, `--only void-js-*,void-wasm-*`, m1m, Chrome 149,
+3 runs, `bench/web/baseline/sprites-m1m-2026-11-22.json`). m1m's 1-minute load stood at 183-233 on
+8 cores during the run, with no process using much CPU: after a crash at 01:01Z over a hundred
+system daemons sat runnable (gpu-ms, 2026-11-22). Its GPU rows held steady, its CPU and wall-time
+rows did not, so every m1m CPU row in this section is provisional until a healthy host repeats it;
+the causes below were confirmed separately, by A/B probes on the person's Mac:
+
+| implementation | gzip KB | CPU/frame ms (p95) | JS heap MB |
+|---|---:|---:|---:|
+| void-js-webgpu | 209.2 | 11.94 (13.45) | 41.9 |
+| void-js-webgl | 219.5 | 7.28 (8.16) | 31.6 |
+| void-wasm-webgpu | 427.0 | 1.57 (1.72) | 2.1 |
+| void-wasm-webgl | 430.6 | 1.56 (1.72) | 1.6 |
+
+JS takes 5-8x wasm's main-thread time on this page. Chrome's profiler on the JS-WebGL2 page
+(headless, the person's Mac, 4 s windows) puts 86 % of busy time in void2d's tree walk
+(`drawOwn`, `emitNode`, `emitPlainImage`, `Vec2 * Transform2D`). Its measured cause: msc's JS
+backend deep-copies every struct parameter of a function whose body makes any call (822 copies in
+the bundle); deleting them by hand halved busy time (2781 / 2321 → 1408 / 1491 ms per 4 s). Compiler
+card `2026-11-22-js-copies-every-struct-param-of-a-function-that-calls-anything`, claimed by
+compiler-worker. The rest of the gap is mostly copies of struct locals and ternaries that C moves
+or aliases, compiler card `2026-10-28-js-copies-where-c-moves` (a design decision for the person).
+Aliasing `Math.fround` showed no gain beyond run-to-run spread.
+
+**CPU per flow, editor scenes** (`sh scripts/webFlows.sh`, m1m, load 147-193 on the unhealthy host
+above, so provisional; headless Chrome, one run each). Each page is sampled whole, first paint included; a function's self time goes to the flow
+of the module msc names it after (`scripts/webBench.mjs` `flowOf`: walk = the void2d tree and emit,
+layout = text layout, line break and bidi, shaping = font, glyph and raster, upload = batcher and
+the GPU layer, other = std, runtime, browser and GC). ms over the whole run:
+
+| scene, backend | build | first paint | present/frame | walk | layout | shaping | upload | other |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Editor, WebGPU | wasm | 27.9 | 0.16 | 14.9 | 6.4 | 3.2 | 4.8 | 84.6 |
+| Editor, WebGPU | JS | 567.5 | 0.37 | 25.9 | 36.1 | 53.5 | 50.0 | 542.7 |
+| Editor, WebGL2 | wasm | 32.8 | 0.07 | 14.7 | 4.4 | 1.6 | 6.4 | 134.1 |
+| Editor, WebGL2 | JS | 531.7 | 0.41 | 28.4 | 28.8 | 56.1 | 81.4 | 514.8 |
+| EditorTyping, WebGPU | wasm | 27.7 | 1.48 | 138.4 | 25.5 | 5.0 | 2.5 | 114.5 |
+| EditorTyping, WebGPU | JS | 550.5 | 269.84 | 340.4 | 203.8 | 49.6 | 50.6 | 33 013.3 |
+| EditorTyping, WebGL2 | wasm | 27.4 | 1.34 | 129.8 | 20.0 | 6.4 | 6.2 | 115.6 |
+| EditorTyping, WebGL2 | JS | 528.6 | 259.99 | 369.1 | 229.1 | 64.3 | 81.3 | 31 752.0 |
+
+Every flow loses on JS, and "other" loses most. Its measured cause on the typing page: 25 of the
+32 s are `msValCopy` of `LaidGlyph` arrays and 6 s GC, because `rowEnd`, `lineIsBidi`, `isBidiLine`
+and `runSegments` take the whole `TextLayout` and the JS backend copies it on entry once per line;
+the same compiler card as the sprites page. With those entry copies deleted from the bundle by hand,
+typing's `present` fell from 367.6 to 8.4 ms and first paint from 688 to 181 ms (headless Chrome,
+the person's Mac). The rest, 8.4 against wasm's ~1.4 ms, is not attributed yet; on the sprites page the remainder's
+largest items are copies of struct locals and ternaries (card `2026-10-28-js-copies-where-c-moves`).
+Re-measure all rows once the param-copy fix reaches the installed msc.
+
 ## Remaining proof
 
 Compiler fixes for the three reproduced issues below are delivered in installed BUILD
@@ -153,13 +234,26 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   `2fae25df`). The WebGL2 frame stub (`tests/js/webgl2FrameHarness.mjs`) passes: one draw over
   244 GL calls. The views harnesses pass (WebGL2 `ALL OK (6)`, WebGPU `ALL OK (22)` on
   `e21c6e7c3666`), and Campfire builds for JS WebGPU (191 modules; not run).
-- **3D/golden compilation:** the small macro `readFileBytes` repro now builds on JS and prints
-  `yes`. Campfire instead stops with `MacroInvocation` unsupported at comptime. A scalar-Node
-  macro calling `execFileResult("git", ["--version"])` checks on C and fails identically on JS;
-  this followed the macro-on-JS / execFileResult issue, not the old two-Error-class diagnosis.
-  Its fix `dfc68046ca3` is delivered in `56ad1fdf80f`; macros reading platform/exec/env/cwd remain
-  a separate open issue, not yet observed in a new Campfire run. No workaround was applied.
-- **Browser pixels and CPU per flow** (walk, layout, shaping, upload) against wasm on the editor
-  scene remain unmeasured, and no JS page has been compared with wasm through
-  `scripts/webGolden.mjs` yet. The landed sprite timings in VOID2D.md are wasm-WebGL2, not
-  pure-JS measurements.
+- **Goldens: JS = wasm on 123 of 123 scenes, byte for byte, on WebGL2 and on WebGPU** (2026-11-22,
+  headless Chrome on the person's Mac, ANGLE on Metal for WebGL2 and Dawn on Metal for WebGPU, each
+  pair captured in one run of `sh scripts/golden-web.sh [--wgpu]` then `[--wgpu] --js`):
+  `golden js-webgl2 = webgl2: 123 pass, 0 pending, 0 fail of 123` (tree `6bcbbe85`) and
+  `golden js-webgpu = webgpu: 123 pass, 0 pending, 0 fail of 123`. A WebGPU frame is read from its
+  canvas in the frame's task (`tests/capture/capture.c` for wasm, `tests/capture/captureApi.jms`
+  for JS), because a WebGPU canvas keeps nothing a page can copy after that task: a copy taken
+  later read transparent black in the same browser. The WebGPU captures are WebGPU's own: against the
+  WebGL2 ones they differ by one level in gradient and border pixels. Two conditions limit it. The
+  JS runner was emitted by candidate msc `20c2fd8fa6d`,
+  which carries the fix for compiler card `2026-11-20-every-glslstage-macro-call-segfaults-the-checker`;
+  the installed build still exits 139 (`VOID_GOLDEN_JS_BUNDLE` hands such a bundle to the script).
+  The page ran only with a probe that defines `globalThis.process` before the bundle, because
+  `src/shader/program.ms` reaches `std/process` only from the `shaderBuild` macro and the JS
+  backend still emits that module whole; its top-level `process.argv` throws in a browser (compiler
+  card `2026-10-22-js-comptime-only-import-emits-node-fs`). Every void3d page on JS needs that card
+  before it runs in a browser. The WebGL2 run found one
+  Void bug: `oglTexSubImage` (`src/webgpu/gl/glCalls.jms`) handed `texSubImage2D` a `Uint8Array`
+  for every pixel type, which WebGL2 refuses for `FLOAT` with `INVALID_OPERATION` (both
+  `mixed/void3d*Target` scenes). It now takes the view emscripten's `heapObjectForWebGLType`
+  (`src/lib/libwebgl.js`) picks for the wasm build.
+- **CPU per flow** is measured above; every row is to be taken again once the param-copy fix is
+  installed.

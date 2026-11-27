@@ -174,3 +174,32 @@ base64, and the base64 (`bytesBase64`, run in the macro VM) is what a cached 25 
 sokol-shdc is on no build or regeneration path, and `deps/sokol-tools-bin` is not fetched. The
 golden captures (`docs/baselines3d.sha256`, `scripts/web3d.sh`) drawn from the IR-printed modules
 are the oracle; the GLSL 450 printer's text is only a regression pin.
+
+## Decided at the arc's reviews
+
+- **Three references, and the rest yield.** The person, 2026-10-23, after a four-agent survey:
+  shady owns the author side (a function read through `getImpl`, `Uniform[T]` an alias so the CPU
+  oracle runs), Mach sysgpu the backend (one IR, one printer per language), Heaps layout and
+  caching (`hxsl/Flatten.hx`, `hxsl/CacheFile.hx`). TypeGPU (vocabulary), Makepad, naga, Tint,
+  SPIRV-Cross and Slang are prior art. naga, glslang, fxc and `xcrun metal` validate printed text
+  in CI and never run in the app or the author's build. Survey sizes by `wc -l`: Mach glsl 1001,
+  hlsl 1213, msl 1244, spirv 2877; Makepad hlsl 606, metal 722, glsl 1147, wgsl 1236; Heaps
+  HlslOut 1223, GlslOut 928. shdc's own code is slot tables, validation and YAML; its hard parts
+  are glslang, SPIRV-Tools, SPIRV-Cross and Tint, about 500k lines of C++.
+- **Rejected at the 2026-10-24 design review** (three read-only reference passes over Heaps,
+  Godot, Bevy, three, Mach, Makepad, TypeGPU, shady, sokol and Zed GPUI): specialization constants
+  and an ubershader (no D3D11 or GLES path), a runtime linker (it serves open-set materials only;
+  composition links at compile time instead), persisted pipeline caches, one shared C-family
+  printer core (it would leave Mach's split), f16 or mediump (no measured need) and deflated stage
+  text. Text dedupe saves source size only: one arm held 652 stage texts, 199 distinct, and the
+  linker already merges identical literals (`goldenRunnerGl.exe`, 167 strings = 159 + 8 distinct).
+- **Dropped as a NEW MECHANISM no consumer needs.** A shared effect hoist for HLSL and GLSL: the
+  IR has no statement-insertion slot and void2d's real arms would change bytes on every target,
+  so HLSL keeps its refusal. A CPU grid-dispatch helper (shady's `runComputeOnCpu`): honouring
+  barriers across invocations needs a phased scheduler, and no test hand-rolls a grid loop.
+- **The first vertex and instance are refused, not emulated.** WGSL's `instance_index` includes
+  `firstInstance`; HLSL, GLSL and MSL spell it without it (Mach `codegen/hlsl.zig:270`, shady
+  likewise). D3D11's `SV_VertexID` excludes the start and base vertex while WGSL, GL and MSL
+  include them (gpu-ms WARP probe `c1c34ffa`, 2026-10-25). A hidden offset constant would be a new
+  mechanism, so reflection marks a stage that reads either builtin (`readsInstanceIndex`,
+  `readsVertexIndex` on the descriptor) and the device stops a draw whose first one is not 0.

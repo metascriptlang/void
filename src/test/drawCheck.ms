@@ -9,7 +9,7 @@ import { SWAPCHAIN_LAYOUT } from "../gpu/target";
 import { Vec3, vec3, identity, translation } from "../math/math3d";
 import {
 	VertexLayout, layoutFloats, layoutPerInstance, drawsQuads, readsInstanceRows,
-	ProgramKey, Program,
+	ProgramKey, Program, NORMAL_VIEW_SLOT,
 } from "../void3d/gpu3d";
 import {
 	PARTICLE_INSTANCE_STRIDE, PARTICLE_VISUAL_INSTANCE_STRIDE,
@@ -25,7 +25,7 @@ import {
 } from "../void3d/meshData";
 import { BILLBOARD_INSTANCE_STRIDE } from "../void3d/billboard";
 import { added } from "./drawHelpers";
-import { NO_UNIFORMS, UniformBlock } from "../void3d/material";
+import { Material, Phase, NO_UNIFORMS, UniformBlock, rawView } from "../void3d/material";
 import {
 	DrawContext,
 	GpuMesh,
@@ -66,6 +66,15 @@ function triangleData(): MeshData {
 	const _b: Result<int32, MeshError> = addVertex(data, vec3(1.0, 0.0, 0.0), UP, WHITE);
 	const _c: Result<int32, MeshError> = addVertex(data, vec3(0.0, 0.0, 1.0), UP, WHITE);
 	return data;
+}
+
+test "a raw normal-slot view leaves the scene shadow slot reserved" {
+	let material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
+	assert material.rawView(NORMAL_VIEW_SLOT) == 0;
+	material.texture5 = 17;
+	material.texture0 = 11;
+	assert material.rawView(NORMAL_VIEW_SLOT) == (17 as uint32);
+	assert material.rawView(0) == (11 as uint32) && material.rawView(4) == 0;
 }
 
 test "a mesh built from MeshData is indexed and counts its own elements" {

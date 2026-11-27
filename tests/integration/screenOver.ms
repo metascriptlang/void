@@ -1,7 +1,7 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
-import { RenderState } from "../../src/gpu/state";
+import { Compare, RenderState } from "../../src/gpu/state";
 import { Vec4, vec3 } from "../../src/math/math3d";
 import {
 	Program,
@@ -49,6 +49,17 @@ import {
 	drawOverScreen,
 } from "../../src/void3d/forwardRenderer";
 import {
+	PixelArtRenderer,
+	PixelArtSettings,
+	PixelArtError,
+	PIXEL_ART_UNIFORM_LENGTH,
+	full,
+	viewFor,
+	prepareFrame as preparePixelArt,
+	drawToScreen as replacePixelArt,
+	drawOverScreen as overPixelArt,
+} from "../../src/void3d/pixelArtRenderer";
+import {
 	voidCaptureBackend,
 	voidCaptureGrab,
 	voidCapturePixel,
@@ -80,10 +91,11 @@ const OVERLAY_ONLY: int32 = 1;
 const COMPOSITE: int32 = 2;
 
 const context: DrawContext = DrawContext.withUniformCapacity(
-	2 * (FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH),
+	2 * (FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH) + PIXEL_ART_UNIFORM_LENGTH,
 );
 const world: ForwardRenderer = createForward(WORLD_BACKGROUND);
 const overlay: ForwardRenderer = createForward(TRANSPARENT);
+const pixelArt: PixelArtRenderer = createPixelArt();
 const worldScene: Scene3D = Scene3D.create(context);
 const overlayScene: Scene3D = Scene3D.create(context);
 let worldItems: Vec<DrawItem> = [];
@@ -100,6 +112,23 @@ function createForward(background: Vec4): ForwardRenderer {
 	unreachable;
 }
 
+function createPixelArt(): PixelArtRenderer {
+	const created = PixelArtRenderer.create(context, {
+		...PixelArtSettings.full(),
+		lowResShortSide: HEIGHT,
+		outline: false,
+		postPass: voidCaptureEnvInt("VOID_PIXEL_ART_POST", 1) != 0,
+	}, {
+		background: TRANSPARENT,
+		outline: { depthThreshold: 0.006, normalThreshold: 0.6,
+			depthShade: 0.55, normalShade: 1.35 },
+		fog: { start: 0.5, end: 0.8, strength: 0, color: TRANSPARENT },
+		saturation: 0,
+	});
+	if (created.ok) { return created.value; }
+	unreachable;
+}
+
 function fail(message: string): void {
 	console.log(`FAIL screen over: ${message}`);
 	voidCaptureExit(1);
@@ -112,7 +141,14 @@ function litMaterial(): MaterialId {
 	const levels: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, levels);
 	if (!written.ok) { unreachable; }
-	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
+	let pass = RenderState.defaults();
+	if (voidCaptureEnvInt("VOID_SCREEN_OVER_PIXEL_ART", 0) != 0) {
+		pass.depthWrite = voidCaptureEnvInt("VOID_PIXEL_ART_DEPTH_WRITE", 1) != 0;
+		if (voidCaptureEnvInt("VOID_PIXEL_ART_LESS_EQUAL", 0) != 0) {
+			pass.depthTest = Compare.LessEqual;
+		}
+	}
+	const plain: Material = Material.plain(Program.Lit, pass, Phase.Opaque);
 	const added: Result<MaterialId, MaterialError> =
 		addMaterial(context, { ...plain, uniforms: reserved.value });
 	if (!added.ok) { unreachable; }
@@ -171,7 +207,9 @@ function writeCamera(): void {
 function init(): void {
 	gfxSetup();
 	buildScene(worldScene, worldItems, worldLights, -0.9, WORLD_BOX);
-	buildScene(overlayScene, overlayItems, overlayLights, 0.4, OVERLAY_BOX);
+	const overlayColor: Rgba = voidCaptureEnvInt("VOID_PIXEL_ART_ZERO_ALPHA", 0) != 0
+		? { ...OVERLAY_BOX, alpha: 0.0 } : OVERLAY_BOX;
+	buildScene(overlayScene, overlayItems, overlayLights, 0.4, overlayColor);
 	writeCamera();
 }
 
@@ -186,11 +224,29 @@ function draw(slot: int32): void {
 	const withWorld: boolean = slot != OVERLAY_ONLY;
 	const withOverlay: boolean = slot != WORLD_ONLY;
 	if (withWorld) { prepare(world, worldItems, worldLights); }
-	if (withOverlay) { prepare(overlay, overlayItems, overlayLights); }
+	const pixel = voidCaptureEnvInt("VOID_SCREEN_OVER_PIXEL_ART", 0) != 0;
+	if (withOverlay) {
+		if (pixel) {
+			const view = pixelArt.viewFor(fbWidth(), fbHeight(), 0, 0);
+			if (!view.ok) { unreachable; }
+			const prepared: Result<int32, PixelArtError> = preparePixelArt(
+				pixelArt, overlayItems, camera, overlayLights, view.value);
+			if (!prepared.ok) { fail(`pixel-art frame refused: ${prepared.error.toString()}`); }
+			markChanged(pixelArt.core);
+		} else {
+			prepare(overlay, overlayItems, overlayLights);
+		}
+	}
 	beginScreenPass(SCREEN_CLEAR);
 	if (withWorld) { drawToScreen(world); }
 	if (withOverlay) {
-		if (voidCaptureEnvInt("VOID_SCREEN_OVER_REPLACE", 0) != 0) {
+		if (pixel) {
+			if (voidCaptureEnvInt("VOID_SCREEN_OVER_REPLACE", 0) != 0) {
+				replacePixelArt(pixelArt);
+			} else {
+				overPixelArt(pixelArt);
+			}
+		} else if (voidCaptureEnvInt("VOID_SCREEN_OVER_REPLACE", 0) != 0) {
 			drawToScreen(overlay);
 		} else {
 			drawOverScreen(overlay);

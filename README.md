@@ -1,6 +1,6 @@
 # Void
 
-A thin cross-platform GPU layer, written in [MetaScript](https://github.com/metascriptlang) on top of [Sokol](https://github.com/floooh/sokol).
+A thin cross-platform GPU layer, written in [MetaScript](https://github.com/metascriptlang) on its own WebGPU-shaped layer, with each backend ported from [sokol](https://github.com/floooh/sokol).
 
 Write rendering code once, run it on desktop, mobile and the browser — including browsers without WebGPU.
 
@@ -17,17 +17,20 @@ Void is the narrow waist between your code and the GPU: buffers, pipelines, pass
 | Platform | Backend |
 | --- | --- |
 | macOS, iOS | Metal |
-| Windows | D3D11 |
-| Linux | GL |
-| Android | GLES3 |
+| Windows | D3D12; GL core or Vulkan when asked |
+| Linux | GL; Vulkan when asked |
+| Android | GLES3; Vulkan when asked |
 | Browser | WebGPU, plus a WebGL2 build for older browsers |
 
-sokol picks its backend at compile time, so the web ships two wasm artifacts and a loader that feature-detects `navigator.gpu`. The floor is GLES3 / WebGL2 — roughly 97-98% of browsers.
+The backend is chosen at compile time, so the web ships two wasm artifacts and a loader that feature-detects `navigator.gpu`. The floor is GLES3 / WebGL2 — roughly 97-98% of browsers.
 
 ## Layout
 
 ```
-src/host/      GPU bridge — sokol_gfx + sokol_app primitives
+src/webgpu/     the WebGPU-shaped device, one directory per backend
+src/gpu/        the door: the calls void2d and void3d make
+src/host/       per-platform host: window, frame loop, embedding
+src/platform/   window core ported from sokol_app
 src/void2d/     2D layer — batcher, Node2D tree, text
 src/void3d/     3D layer — camera, mesh, fixed pipelines
 src/examples/   thin entries: voidRun(w, h, init, frame)
@@ -46,7 +49,7 @@ scripts/build-android.sh                # arm64 .so for android/; ENTRY= picks t
 
 ## Docs
 
-[sokol](docs/SOKOL.md) · [void2d](docs/VOID2D.md) · [void3d](docs/VOID3D.md) · [shaders](docs/SHADER.md) · [C interop](docs/CINTEROP.md)
+[GPU layer](docs/GPU.md) · [void2d](docs/VOID2D.md) · [void3d](docs/VOID3D.md) · [shaders](docs/SHADER.md) · [C interop](docs/CINTEROP.md)
 
 ## License
 

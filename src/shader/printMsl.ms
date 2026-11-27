@@ -127,6 +127,7 @@ function builtinName(op: Intrinsic): string {
 }
 
 const UPPER_LEFT = "upperLeft3x3";
+const FORCE_INLINE = "static inline __attribute__((always_inline))";
 
 function inverseName(n: int32): string { return "inverse" + String(n) + "x" + String(n); }
 
@@ -136,7 +137,7 @@ function exchangeText(slot: int32): string {
 	const scalar = slot == 0 ? "int" : "uint";
 	const result = "AtomicExchange" + exchangeSuffix(slot);
 	return "struct " + result + " {\n  " + scalar + " old_value;\n  bool exchanged;\n};\n\n" +
-		"template <typename A>\nstatic inline " + result + " atomicCompareExchangeWeak" +
+		"template <typename A>\n" + FORCE_INLINE + " " + result + " atomicCompareExchangeWeak" +
 		exchangeSuffix(slot) + "(A place, " + scalar + " compare, " + scalar + " value) {\n" +
 		"  bool exchanged = atomic_compare_exchange_weak_explicit(place, &compare, value, " +
 		"memory_order_relaxed, memory_order_relaxed);\n  return " + result +
@@ -172,7 +173,7 @@ function inverseText(n: int32): string {
 			"  float4(cross(u * k, c) - s * k * m[2].w, dot(c, s * k))));",
 		],
 	};
-	return "static inline " + mat + " " + inverseName(n) + "(" + mat + " m) {\n" +
+	return FORCE_INLINE + " " + mat + " " + inverseName(n) + "(" + mat + " m) {\n" +
 		body.map((line) => "  " + line + "\n").join("") + "}";
 }
 
@@ -301,7 +302,7 @@ function splitText(t: ShaderType): string {
 	const result = splitStructName(t);
 	const call = t.kind == ShaderTypeKind.ModfResult ? "modf" : "frexp";
 	return "struct " + result + " {\n  " + types[0] + " " + splitMember(t, 0) + ";\n  " + types[1] +
-		" " + splitMember(t, 1) + ";\n};\n\nstatic inline " + result + " " + splitHelperName(t) +
+		" " + splitMember(t, 1) + ";\n};\n\n" + FORCE_INLINE + " " + result + " " + splitHelperName(t) +
 		"(" + types[0] + " arg) {\n  " + types[1] + " other;\n  " + types[0] + " part = " + call +
 		"(arg, other);\n  return " + result + "{part, other};\n}";
 }
@@ -952,7 +953,7 @@ function functionText(p: Printer, index: int32): string {
 	for (const extra of threadedParams(p, index)) { header.push(extra); }
 	p.lines = [];
 	stmtsText(p, f.body, 1);
-	return "static inline " + typeText(p, f.result) + " " + p.functions[index] + "(" +
+	return FORCE_INLINE + " " + typeText(p, f.result) + " " + p.functions[index] + "(" +
 		header.join(", ") + ") {\n" + p.lines.map((l) => l + "\n").join("") + "}";
 }
 
@@ -1253,7 +1254,7 @@ export function printMsl(m: ShaderModule, entry: int32, bindings: BindingSlot[])
 	if (inputs.length > 0) { decls.push("struct main0_in {\n" + inputs.join("") + "};"); }
 	if (outputs.length > 0) { decls.push("struct main0_out {\n" + outputs.join("") + "};"); }
 	if (p.upperLeft) {
-		decls.push("static inline float3x3 " + UPPER_LEFT + "(float4x4 m) {\n" +
+		decls.push(FORCE_INLINE + " float3x3 " + UPPER_LEFT + "(float4x4 m) {\n" +
 			"  return float3x3(m[0].xyz, m[1].xyz, m[2].xyz);\n}");
 	}
 	for (let n = 2; n <= 4; n++) {

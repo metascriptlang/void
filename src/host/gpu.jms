@@ -24,7 +24,7 @@ when (!webgl2 && !webgpu) {
 }
 
 when (webgl2) {
-	import { acquireContext } from "../webgpu/gl/glCalls";
+	import { acquireContext, releaseContext } from "../webgpu/gl/glCalls";
 
 	export class GpuSurface {}
 	export function surfaceOpen(selector: string): GpuSurface {
@@ -35,6 +35,7 @@ when (webgl2) {
 	export function surfaceBind(surface: GpuSurface): void {}
 	export function doorDrop(): void {
 		doorShutdown();
+		releaseContext();
 	}
 	export function framesStopWhenLost(): boolean {
 		return false;
@@ -268,6 +269,12 @@ when (webgl2) {
 	}
 }
 
+when (webgl2) {
+	const BACKEND_NAME = "WebGL2 context";
+} else {
+	const BACKEND_NAME = "WebGPU device";
+}
+
 export async function acquire(
 	canvas: CanvasView,
 	start: Start,
@@ -281,7 +288,7 @@ export async function acquire(
 	} catch (error) {
 		if (!start.stopped) {
 			start.onError(
-				`void: this browser gave no GPU backend: ${thrownText(error)}`,
+				`void: this browser gave no ${BACKEND_NAME}: ${thrownText(error)}`,
 			);
 		}
 		return false;

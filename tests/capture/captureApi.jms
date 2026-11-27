@@ -1,0 +1,104 @@
+// The capture signature of capture.h on the browser's JS target: the same door readback the
+// emscripten build takes (doorReadScreen), with the page in place of a file system. A grab of
+// slot 0 and slot 1 is compared here, and a written slot is handed to the page as
+// voidCaptures[path] for scripts/webGolden.mjs to encode.
+
+import { doorReadScreen } from "../../src/gpu/doorGpu";
+import { voidSwapchainWidth, voidSwapchainHeight } from "../../src/platform/swapchainFrame";
+import { parseInt32, NOT_A_NUMBER } from "../harness/parse";
+
+const SLOTS: int32 = 3;
+
+when (webgl2) {
+	const BACKEND: int32 = 3;
+} else when (webgpu) {
+	const BACKEND: int32 = 8;
+} else {
+	const BACKEND: int32 = 0;
+}
+
+struct Slot {
+	width: int32;
+	height: int32;
+	rgba: Vec<uint8>;
+}
+
+const slots: Slot[] = [
+	{ width: 0, height: 0, rgba: [] },
+	{ width: 0, height: 0, rgba: [] },
+	{ width: 0, height: 0, rgba: [] },
+];
+
+extern function pageEnv(name: string): string from "String(globalThis.voidEnv?.[#] ?? '')";
+extern function pageHandCapture(path: string, width: int32, height: int32, rgba: Vec<uint8>): void
+	from "((p,w,h,b)=>{(globalThis.voidCaptures??={})[p]={width:w,height:h,rgba:Uint8Array.from(b)};})(#,#,#,#)";
+extern function pageDone(code: int32): void from "((c)=>{globalThis.voidDone=c;})(#)";
+extern function canvasWidth(): int32 from "document.getElementById('canvas').width";
+extern function canvasHeight(): int32 from "document.getElementById('canvas').height";
+// A WebGPU canvas keeps nothing a page can copy once the frame's task ends, so the frame just
+// submitted is drawn onto a 2D canvas in the same task, as capture.c reads the wasm build.
+extern function readCanvas(rgba: Vec<uint8>): void
+	from "((b)=>{const s=document.getElementById('canvas'),c=document.createElement('canvas');c.width=s.width;c.height=s.height;const g=c.getContext('2d');g.drawImage(s,0,0);const d=g.getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i++)b[i]=d[i];})(#)";
+
+function slotAt(slot: int32): Slot {
+	if (slot < 0 || slot >= SLOTS) { throw new Error(`capture: slot ${slot} is outside the ${SLOTS} capture slots`); }
+	return slots[slot];
+}
+
+export function voidCaptureBackend(): int32 { return BACKEND; }
+
+export function voidCaptureRenderer(): string { return ""; }
+
+export function voidCaptureGrab(slot: int32): int32 {
+	const s = slotAt(slot);
+	if (BACKEND == 0) { return 0; }
+	const canvas = BACKEND == 8;
+	const width = canvas ? canvasWidth() : voidSwapchainWidth();
+	const height = canvas ? canvasHeight() : voidSwapchainHeight();
+	if (width <= 0 || height <= 0) { return 0; }
+	let rgba: Vec<uint8> = new Array<uint8>(width * height * 4);
+	let read: int32 = 1;
+	if (canvas) { readCanvas(rgba); } else { read = doorReadScreen(rgba); }
+	slots[slot] = { width: width, height: height, rgba: rgba };
+	return read;
+}
+
+export function voidCaptureWidth(slot: int32): int32 { return slotAt(slot).width; }
+
+export function voidCaptureHeight(slot: int32): int32 { return slotAt(slot).height; }
+
+export function voidCaptureSlotsDiffer(): int32 {
+	const a = slots[0];
+	const b = slots[1];
+	if (a.width != b.width || a.height != b.height || a.rgba.length != b.rgba.length) { return 1; }
+	for (let i = 0; i < a.rgba.length; i++) {
+		if (a.rgba[i] != b.rgba[i]) { return 1; }
+	}
+	return 0;
+}
+
+export function voidCaptureUniform(slot: int32): int32 {
+	const s = slotAt(slot);
+	if (s.rgba.length < 4) { return 1; }
+	for (let i = 4; i < s.rgba.length; i++) {
+		if (s.rgba[i] != s.rgba[i % 4]) { return 0; }
+	}
+	return 1;
+}
+
+export function voidCaptureWritePng(slot: int32, path: string): int32 {
+	const s = slotAt(slot);
+	if (s.width <= 0 || s.height <= 0) { return 0; }
+	pageHandCapture(path, s.width, s.height, s.rgba);
+	return 1;
+}
+
+export function voidCaptureEnvInt(name: string, fallback: int32): int32 {
+	const value: int32 = parseInt32(pageEnv(name));
+	return value == NOT_A_NUMBER ? fallback : value;
+}
+
+export function voidCaptureExit(code: int32): void {
+	pageDone(code);
+	throw new Error(`capture: exit ${code}`);
+}

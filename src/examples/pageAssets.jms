@@ -1,0 +1,15 @@
+// The files an entry reads from disk on native, handed over by the page as voidAssets before a
+// --target=js bundle runs, because a browser has no files.
+
+import { fontBytesAdd } from "../void2d/fontBytes";
+
+extern function pageAssetPaths(): string[] from "Object.keys(globalThis.voidAssets??{})";
+extern function pageAsset(path: string): uint8[] from "Array.from(globalThis.voidAssets[#])";
+
+export function holdPageAssets(entry: string): void {
+	for (const path of pageAssetPaths()) {
+		if (!fontBytesAdd(path, pageAsset(path))) {
+			throw new Error(`${entry}: ${path} is held with other bytes`);
+		}
+	}
+}

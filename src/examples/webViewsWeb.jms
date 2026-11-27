@@ -1,0 +1,21 @@
+// The browser host-view entry on the JS target, the twin of webViews.ms: each view clears to a
+// colour whose last channel only init writes, and the page starts and stops views through
+// voidStart(canvas).
+
+import { embedRegister, setViewSampleCount } from "../host/gpuViews";
+import { beginScreenPassWith, endPass, commit } from "../gpu/door";
+
+let clear: Vec<float32> = [0.1, 0.4];
+
+function init(): void {
+	if (clear.length == 2) clear.push(0.9);
+}
+
+function frame(): void {
+	beginScreenPassWith(clear[0], clear[1], clear[2], 1.0);
+	endPass();
+	commit();
+}
+
+setViewSampleCount(4);
+embedRegister(init, frame);
