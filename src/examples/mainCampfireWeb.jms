@@ -1,0 +1,11 @@
+// The campfire scene on the browser's JS target, the twin of mainCampfire.ms: the page hands over
+// the files the scene reads as voidAssets before this bundle runs.
+
+import { initCampfire, frameCampfire } from "./campfireScene";
+import { holdPageAssets } from "./pageAssets";
+import "../host/gpuWindow";
+
+extern function voidRun(width: int32, height: int32, init: () => void, frame: () => void): void;
+
+holdPageAssets("mainCampfireWeb");
+voidRun(1280, 720, initCampfire, frameCampfire);
