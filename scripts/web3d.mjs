@@ -5,9 +5,10 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chromePath } from './chromePath.mjs';
 
 const [baseUrl, ...runs] = process.argv.slice(2);
-const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = chromePath();
 const port = Number(process.env.VOID_CDP_PORT || 9338);
 const runTimeoutMs = 60000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

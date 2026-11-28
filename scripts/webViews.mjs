@@ -7,9 +7,10 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
+import { chromePath } from './chromePath.mjs';
 
 const [baseUrl, ...backends] = process.argv.slice(2);
-const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = chromePath();
 const port = Number(process.env.VOID_CDP_PORT || 9339);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

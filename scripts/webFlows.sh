@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 MSC="${MSC:-msc}"
 OUT=out/flows
 SCENES="${*:-Editor EditorTyping}"
-export CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+export CHROME="${CHROME:-$(node scripts/chromePath.mjs)}"
 mkdir -p "$OUT/logs"
 
 for scene in $SCENES; do

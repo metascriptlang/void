@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
+import { chromePath } from './chromePath.mjs';
 
 const framesWanted = 3;
 const presentTimeoutMs = 30000;
@@ -133,7 +134,7 @@ export function verdict({ label, backend, presented, adapter, errors, share }) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function look(label, pageUrl, png) {
-	const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+	const chrome = chromePath();
 	const port = Number(process.env.VOID_CDP_PORT || 9339);
 	const profile = mkdtempSync(join(tmpdir(), 'void-present-'));
 	const browser = spawn(chrome, [

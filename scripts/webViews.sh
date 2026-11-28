@@ -9,7 +9,7 @@ set -e
 cd "$(dirname "$0")/.."
 PORT="${VOID_WEB_PORT:-8761}"
 OUT=out/webViews
-CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+CHROME="${CHROME:-$(node scripts/chromePath.mjs)}"
 export CHROME
 
 [ -x "$CHROME" ] || { echo "SKIP webViews: no Chrome at $CHROME"; exit 0; }

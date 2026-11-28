@@ -3,9 +3,10 @@ import { mkdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
+import { chromePath } from './chromePath.mjs';
 
 const [runnerUrl, listPath, backend] = process.argv.slice(2);
-const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const chrome = chromePath();
 const port = Number(process.env.VOID_CDP_PORT || 9337);
 const sceneTimeoutMs = 30000;
 

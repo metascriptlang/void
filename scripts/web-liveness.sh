@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 PORT="${VOID_WEB_PORT:-8731}"
 SHOTS=out/webshot
-CHROME="${CHROME:-/c/Program Files/Google/Chrome/Application/chrome.exe}"
+CHROME="${CHROME:-$(node scripts/chromePath.mjs)}"
 
 [ -f web/gl/main2d.wasm ] || { echo "SKIP web liveness: run scripts/build-web.sh first"; exit 0; }
 [ -x "$CHROME" ] || { echo "SKIP web liveness: no Chrome at $CHROME"; exit 0; }

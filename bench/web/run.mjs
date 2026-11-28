@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { COUNT, SIZE } from './cases/sprites/scene.js';
 import { TEXTURES } from './cases/spritesMixed/scene.js';
+import { chromePath } from '../../scripts/chromePath.mjs';
 
 const benchDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(benchDir, '..', '..');
@@ -132,7 +133,7 @@ function serve(impl) {
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const chromePath = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chromeBinary = chromePath();
 let chromeVersion = null;
 
 async function runOnce(impl) {
@@ -140,7 +141,7 @@ async function runOnce(impl) {
 	const server = await serve(impl);
 	const port = 9400 + Math.floor(Math.random() * 500);
 	const profile = mkdtempSync(join(tmpdir(), 'void-bench-'));
-	const chrome = spawn(chromePath, [
+	const chrome = spawn(chromeBinary, [
 		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
 		'--force-device-scale-factor=1', '--window-size=1280,720', '--enable-precise-memory-info',
 		'--disable-gpu-vsync', '--disable-frame-rate-limit', 'about:blank',

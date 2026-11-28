@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { chromePath } from './chromePath.mjs';
 
 const rowPattern = /^[A-Za-z0-9]+\.[A-Za-z0-9.]+ -?[0-9.eE+-]+$/;
 const runTimeoutMs = 180000;
@@ -121,7 +122,7 @@ async function run(backend, dir, scene, js, profilePath) {
 		createReadStream(file).pipe(res);
 	});
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+	const chrome = chromePath();
 	const port = Number(process.env.VOID_CDP_PORT || 9341);
 	const profile = mkdtempSync(join(tmpdir(), 'void-webbench-'));
 	const browser = spawn(chrome, [
