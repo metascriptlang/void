@@ -221,7 +221,21 @@ the same compiler card as the sprites page. With those entry copies deleted from
 typing's `present` fell from 367.6 to 8.4 ms and first paint from 688 to 181 ms (headless Chrome,
 the person's Mac). The rest, 8.4 against wasm's ~1.4 ms, is not attributed yet; on the sprites page the remainder's
 largest items are copies of struct locals and ternaries (card `2026-10-28-js-copies-where-c-moves`).
-Re-measure all rows once the param-copy fix reaches the installed msc.
+
+**Re-measured 2026-11-29** on BUILD `8f13e64429a`, void main `cb6d5e15`, m1m healthy again (1-minute
+load about 2 before the run, 12 during it with Chrome running), `bench/web` sprites 3 runs and `sh scripts/webFlows.sh EditorTyping`:
+
+| page, backend | wasm | JS |
+|---|---:|---:|
+| Sprites CPU/frame, WebGPU (p95) | 1.61 (1.67) | 10.45 (11.29) |
+| Sprites CPU/frame, WebGL2 (p95) | 1.59 (1.66) | 5.85 (6.44) |
+| EditorTyping present/frame, WebGPU | 1.35 | 19.49 |
+| EditorTyping present/frame, WebGL2 | 1.28 | 6.61 |
+| EditorTyping first paint, WebGPU / WebGL2 | 27 / 27 | 177 / 132 |
+
+The JS entry copies of the `TextLayout` readers are gone: typing's "other" flow fell from 33 s to 2.1 s
+(WebGPU) and 0.47 s (WebGL2). The sprites page is unchanged: its bundle still holds 302 (WebGL2) / 273
+(WebGPU) entry copies, and JS takes 3.7-6.5x wasm's time there.
 
 ## Remaining proof
 
