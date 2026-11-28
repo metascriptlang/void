@@ -146,6 +146,15 @@ person's Mac:
 | WebGPU | 485 234 + 33 773 = 519 007 | 260 215 | 50 % |
 | WebGL2 | 484 929 + 34 032 = 518 961 | 271 134 | 52 % |
 
+Re-measured 2026-11-28 on BUILD `91f039d23c1`, void main `63cb5fde`, same command (on m1m; bytes do not
+depend on the host): WebGPU 498 049 + 33 773 = 531 822 against JS 255 196 (48 %), WebGL2
+497 796 + 34 032 = 531 828 against JS 266 851 (50 %). The two JS-only harness entries fell from
+1 353 519 to 390 581 B raw before minification once the bundle stopped emitting host imports that only
+compile-time code names (`tests/bench/jsBudget.txt`); shipped, they moved from 131 107 to 124 927 B.
+The CPU rows below were not re-measured on that build. Three compiler cards open on 2026-11-28 change
+them: entry copies of read-only `TextLayout` readers on JS, a whole-array copy before every
+`copyUiInstances` on C, and colour glyph boxes lost on C.
+
 Since 2026-11-03 the JS page grew by 50 KB gzip and the wasm page by 34 KB; the JS split puts the
 growth in `src/void2d` (235 → 265 KB gzip before minification) and `src/assets` (32 → 39 KB),
 which both builds carry. The JS split (gzip each module adds before minification) next to the
