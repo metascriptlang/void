@@ -71,7 +71,7 @@ JS_ENTRY="${VOID_WEB_JS_ENTRY:-src/examples/main2dWeb.jms}"
 JS_ASSETS="${VOID_WEB_JS_ASSETS-assets/test.png assets/font.ttf}"
 buildJs() {
 	target="$1"; api="$2"; dest="$3"
-	jsName="$(basename "$JS_ENTRY" .jms)"
+	jsName="$(basename "$JS_ENTRY")"; jsName="${jsName%.*}"
 	"$MSC" build $MSC_FLAGS "$JS_ENTRY" --target=js "-d:$api" --output="out/release/$jsName-$target.js" \
 		>"$LOG_DIR/void_web_$target.log" 2>&1 \
 		|| { echo "$target FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
