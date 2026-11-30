@@ -1,6 +1,7 @@
 #!/bin/sh
 # The shipped form of a --target=js bundle: node: imports stripped, dead code dropped (msc's JS codegen does not
 # yet; inbox card js-bundle-carries-all-std), whitespace and syntax minified, identifiers renamed.
+# VOID_JS_KEEP_NAMES=1 keeps identifiers, so a CPU profile of the shipped page names its functions.
 #
 #   sh scripts/jsMinify.sh <in.js> <out.js>
 set -eu
@@ -16,6 +17,8 @@ if grep -q 'from "node:' "$stripped"; then
 	echo "jsMinify: $in still has a node: import after stripping" >&2
 	exit 1
 fi
+idents=--minify-identifiers
+[ -z "${VOID_JS_KEEP_NAMES:-}" ] || idents=
 npx --yes "esbuild@$ESBUILD_VERSION" "$stripped" --bundle --format=iife --target=es2022 \
-	--minify-whitespace --minify-syntax --minify-identifiers --log-level=warning --outfile="$out"
+	--minify-whitespace --minify-syntax $idents --log-level=warning --outfile="$out"
 rm -f "$stripped"
