@@ -9,6 +9,7 @@ import { Mat4 } from "../math/math3d";
 import { SkinPose } from "./skinPose";
 import { SkinGeometry, boundsCurrent } from "./skinGeometry";
 import { MeshLodPick } from "./meshLod";
+import { CullingCollider } from "./frustum";
 import { isLive } from "./scene";
 import {
 	VertexLayout,
@@ -233,6 +234,9 @@ export struct DrawItem {
 	lodRatio: float64;
 	notShadowCaster: boolean;
 	notShadowReceiver: boolean;
+	// The shape the item is culled by in place of its mesh bounds (scene.ms setCullingCollider);
+	// null culls by the bounds.
+	collider: CullingCollider | null;
 }
 
 export function programOf(

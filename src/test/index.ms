@@ -103,6 +103,7 @@ import "./clusterFrameCheck";
 import "./cameraCheck";
 import "./frustumCheck";
 import "./itemCullCheck";
+import "./cullingColliderCheck";
 import "./gpuCullCheck";
 import "./gpuWorkCheck";
 import "./cameraHeapsCheck";

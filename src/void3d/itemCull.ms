@@ -201,7 +201,7 @@ function sphereOf(
 ): Vec4 {
 	const m: int32 = item.mesh.index;
 	if (item.lod !== null || item.skin !== null || item.skinGeometry !== null ||
-		item.instances !== null || m < 0 || m >= (meshes.length as int32)) {
+		item.instances !== null || item.collider !== null || m < 0 || m >= (meshes.length as int32)) {
 		return NO_SPHERE;
 	}
 	const bounds: Bounds3D = meshes[m].bounds;

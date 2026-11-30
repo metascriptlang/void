@@ -1,5 +1,7 @@
 import { Mat4, Vec3, Vec4, vec3, vec4 } from "../math/math3d";
 import { Bounds3D } from "./bounds";
+import { Sphere3D } from "./sphere";
+import { finiteVec } from "./colliderMath";
 import { OrientedBounds3D, OrientedBoundsError, validateOrientedBounds } from "./orientedBounds";
 import { PlaneError, normalizePlane, planeCarrier } from "./plane";
 
@@ -160,4 +162,69 @@ export function containment(
 		if (side == FrustumContainment.Intersects) { result = side; }
 	}
 	return result;
+}
+
+export enum ColliderShape {
+	Sphere,
+	Box,
+	OrientedBox,
+}
+
+export enum CullingColliderError {
+	NonFinite,
+	NegativeRadius,
+	EmptyBox,
+	OrientedBounds,
+}
+
+// h3d.scene.Object.cullingCollider (Object.hx:165) in world space: the shape a draw item is culled
+// by in place of its mesh bounds. Collider.inFrustum, Collider.hx:11, over the shapes that have a
+// frustum test here: Sphere.inFrustum (hasSphere), Bounds.inFrustum (hasBounds, Bounds.hx:21-25)
+// and Frustum.hasOrientedBounds.
+export struct CullingCollider = match (shape: ColliderShape) {
+	ColliderShape.Sphere => { sphere: Sphere3D },
+	ColliderShape.Box => { box: Bounds3D },
+	ColliderShape.OrientedBox => { oriented: OrientedBounds3D },
+};
+
+export function validateCullingCollider(
+	collider: CullingCollider,
+): Result<int32, CullingColliderError> {
+	return match (collider.shape) {
+		ColliderShape.Sphere => {
+			if (!finiteVec(collider.sphere.center) || !Number.isFinite(collider.sphere.radius)) {
+				return Result.err(CullingColliderError.NonFinite);
+			}
+			if (collider.sphere.radius < 0.0) { return Result.err(CullingColliderError.NegativeRadius); }
+			return Result.ok(0);
+		},
+		ColliderShape.Box => {
+			if (!finiteVec(collider.box.min) || !finiteVec(collider.box.max)) {
+				return Result.err(CullingColliderError.NonFinite);
+			}
+			if (collider.box.isEmpty()) { return Result.err(CullingColliderError.EmptyBox); }
+			return Result.ok(0);
+		},
+		ColliderShape.OrientedBox => {
+			if (!validateOrientedBounds(collider.oriented).ok) {
+				return Result.err(CullingColliderError.OrientedBounds);
+			}
+			return Result.ok(0);
+		},
+	};
+}
+
+export function inFrustum(this collider: CullingCollider, frustum: Frustum3D): boolean {
+	return match (collider.shape) {
+		ColliderShape.Sphere => frustum.intersectsSphere(collider.sphere.center, collider.sphere.radius),
+		ColliderShape.Box => frustum.containment(collider.box, true) != FrustumContainment.Outside,
+		ColliderShape.OrientedBox => {
+			const inside = frustum.intersectsOrientedBounds(collider.oriented);
+			if (!inside.ok) {
+				console.log("void3d: a culling collider's oriented box is invalid; setCullingCollider refuses it");
+				unreachable;
+			}
+			inside.value
+		},
+	};
 }

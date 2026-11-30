@@ -23,7 +23,7 @@ import { sortKeyOf } from "./sortKey";
 import { RenderState, bits } from "../gpu/state";
 import { TextureId, isTexture } from "./texture";
 import { MeshData } from "./meshData";
-import { Frustum3D } from "./frustum";
+import { Frustum3D, inFrustum } from "./frustum";
 import { identity } from "../math/math3d";
 import { center } from "./bounds";
 import {
@@ -236,6 +236,8 @@ function visibleIn(
 	frustum: Frustum3D,
 ): boolean {
 	const geometry = item.skinGeometry;
+	const collider = item.collider;
+	if (collider !== null) { return !item.lodCulled && collider.inFrustum(frustum); }
 	if (item.instances !== null) { return !item.lodCulled; }
 	return !item.lodCulled && (geometry === null ?
 		frustum.intersectsBounds(meshes[item.mesh.index].bounds, item.world) :

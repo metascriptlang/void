@@ -76,6 +76,7 @@ import {
 } from "./draw";
 import { Slots, LAST_GENERATION, claim, vacate } from "./slots";
 import { MeshLod, MeshLodRange, MeshLodRanges, MeshLodPick } from "./meshLod";
+import { CullingCollider, CullingColliderError, validateCullingCollider } from "./frustum";
 import { Bounds3D, addBounds, transformed, boundingRadius } from "./bounds";
 import { ItemCulls, clearItemCulls, writeItemCull } from "./itemCull";
 import { Camera3D, CameraError, rotationOfBasis } from "./camera";
@@ -337,6 +338,9 @@ export interface Scene3D {
 	followPass: uint64;
 	// h3d.anim.Skin.Joint.retargetAnim: each retargeted row's default translation.
 	retargetRests: Map<int32, Vec3>;
+	// h3d.scene.Object.cullingCollider (Object.hx:165): the collider each node was given. What a
+	// draw item is culled by is `cullingColliderFor`'s, which adds what a node inherits.
+	cullingColliders: Map<int32, CullingCollider>;
 	closed: boolean;
 }
 
@@ -503,6 +507,7 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		follows: [],
 		followPass: 0,
 		retargetRests: new Map<int32, Vec3>(),
+		cullingColliders: new Map<int32, CullingCollider>(),
 		closed: false,
 	};
 	const root: NodeId3D = newSlot(
@@ -1265,6 +1270,7 @@ function removeNode(scene: Scene3D, id: NodeId3D, call: string): int32 {
 		scene.nodes[index].parent = NO_NODE_3D;
 		if ((scene.follows.length as int32) > 0) { forgetFollows(scene, index); }
 		scene.retargetRests.delete(index);
+		scene.cullingColliders.delete(index);
 		releasePayload(scene, index);
 		vacate(scene.slots, index);
 	}
@@ -1352,6 +1358,52 @@ export function setInheritCulled(scene: Scene3D, id: NodeId3D, inherit: boolean)
 		flags.incl(NodeFlag.InheritCulled) :
 		flags.excl(NodeFlag.InheritCulled);
 	markStructureChanged(scene);
+}
+
+// h3d.scene.Object.cullingCollider's setter (Object.hx:165-170), in world space: the shape the
+// node's draw items, and the draw items of the descendants that inherit it, are culled by in place
+// of their mesh bounds, against the camera and every light frustum. `null` clears it. The
+// collider is the author's to keep in step with the node's motion.
+export function setCullingCollider(
+	scene: Scene3D, id: NodeId3D, collider: CullingCollider | null,
+): void {
+	const row: int32 = scene.liveRow(id, "setCullingCollider");
+	if (collider === null) {
+		scene.cullingColliders.delete(row);
+	} else {
+		const valid = validateCullingCollider(collider);
+		if (!valid.ok) { stopOnBadCollider(valid.error); }
+		scene.cullingColliders.set(row, collider);
+	}
+	const count: int32 = collectSubtree(scene, row);
+	for (let k = 0; k < count; k++) { scene.markItemDirty(scene.stack[k]); }
+}
+
+function stopOnBadCollider(error: CullingColliderError): void {
+	console.log(`void3d: setCullingCollider refuses a ${error.toString()} collider`);
+	unreachable;
+}
+
+export function cullingColliderOf(this scene: Scene3D, id: NodeId3D): CullingCollider | null {
+	return scene.cullingColliders.get(scene.liveRow(id, "cullingColliderOf"));
+}
+
+// Object.syncRec's rule (Object.hx:802-811) as a function of the tree: a node's own collider
+// wins; otherwise it takes the one its nearest ancestor with a collider passes down, and an
+// ancestor passes its collider down only while inheritCulled is set (Object.hx:109, 163).
+function cullingColliderFor(this scene: Scene3D, index: int32): CullingCollider | null {
+	if (scene.cullingColliders.size == 0) { return null; }
+	const own: CullingCollider | null = scene.cullingColliders.get(index);
+	if (own !== null) { return own; }
+	let at: int32 = scene.nodes[index].parent;
+	while (at != NO_NODE_3D) {
+		if (scene.nodes[at].flags.has(NodeFlag.InheritCulled)) {
+			const passed: CullingCollider | null = scene.cullingColliders.get(at);
+			if (passed !== null) { return passed; }
+		}
+		at = scene.nodes[at].parent;
+	}
+	return null;
 }
 
 export function setLayers(scene: Scene3D, id: NodeId3D, layers: uint32): void {
@@ -2038,6 +2090,7 @@ function fillDrawList(
 				instances: scene.meshes[payload].instances,
 				notShadowCaster: scene.meshes[payload].notShadowCaster,
 				notShadowReceiver: scene.meshes[payload].notShadowReceiver,
+				collider: scene.cullingColliderFor(index),
 			});
 			if (keep) {
 				scene.drawNodes.push(index);
@@ -2204,6 +2257,7 @@ function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): 
 	items[at].instances = scene.meshes[payload].instances;
 	items[at].notShadowCaster = scene.meshes[payload].notShadowCaster;
 	items[at].notShadowReceiver = scene.meshes[payload].notShadowReceiver;
+	items[at].collider = scene.cullingColliderFor(index);
 	items[at].lodCulled = false;
 	if (items[at].lod !== scene.meshes[payload].lod) {
 		items[at].lod = scene.meshes[payload].lod;
