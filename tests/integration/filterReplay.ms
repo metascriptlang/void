@@ -1,5 +1,6 @@
 import { gfxSetup } from "../../src/host/gpu";
 import { DOOR_STAT_PASSES, doorFrameStat } from "../../src/gpu/doorGpu";
+import { contextGeneration, loseContext } from "../../src/gpu/door";
 import { setup2d } from "../../src/void2d/draw";
 import {
 	Scene2D, rect, at, setVisible, setFilter, asMaskFilter, setColor, setSize,
@@ -19,9 +20,12 @@ extern function voidRunConfigured(
 
 struct Phase {
 	name: string;
-	passes: int64;
+	full: boolean;
+	px: int32;
+	leftRgb: int32;
 	rightRgb: int32;
 	siblingRgb: int32;
+	extraRgb: int32;
 }
 
 const WIDTH: int32 = 256;
@@ -29,23 +33,38 @@ const HEIGHT: int32 = 160;
 const RED: int32 = 0xFF0000;
 const GREEN: int32 = 0x00FF00;
 const BLUE: int32 = 0x0000FF;
+const YELLOW: int32 = 0xFFFF00;
 const BLACK: int32 = 0x000000;
 const PHASES: Phase[] = [
-	{ name: "initial", passes: 4, rightRgb: BLACK, siblingRgb: BLUE },
-	{ name: "clean", passes: 1, rightRgb: BLACK, siblingRgb: BLUE },
-	{ name: "sibling", passes: 1, rightRgb: BLACK, siblingRgb: GREEN },
-	{ name: "mask", passes: 4, rightRgb: RED, siblingRgb: GREEN },
+	{ name: "initial", full: true, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: BLUE, extraRgb: BLACK },
+	{ name: "clean", full: false, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: BLUE, extraRgb: BLACK },
+	{ name: "sibling", full: false, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "mask", full: true, px: 1, leftRgb: RED, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "maskClean", full: false, px: 1, leftRgb: RED, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "content", full: true, px: 1, leftRgb: GREEN, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "contentClean", full: false, px: 1, leftRgb: GREEN, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "size", full: true, px: 1, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "sizeClean", full: false, px: 1, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "dpi", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "dpiClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "context", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "contextClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
+	{ name: "splice", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
+	{ name: "spliceClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
 ];
 
 const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 const mask = scene.add(scene.rect(10.0, 20.0, rgba(1.0, 1.0, 1.0, 1.0))
 	.at(20.0, 20.0).setVisible(false));
-scene.add(scene.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0))
+const filtered = scene.add(scene.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0))
 	.at(20.0, 20.0).setFilter(mask.asMaskFilter(false)));
+const inner = filtered.addChild(scene.rect(10.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0)));
 const sibling = scene.add(scene.rect(20.0, 20.0, rgba(0.0, 0.0, 1.0, 1.0))
 	.at(60.0, 20.0));
 let stage: int32 = 0;
-let initialTargetCommands: int32 = 0;
+let fullPasses: int64 = 0;
+let lastTargets: int32 = 0;
+let generationBefore: int32 = 0;
 
 function fail(message: string): never {
 	console.log(`FAIL filterReplay stage ${stage}: ${message}`);
@@ -71,31 +90,51 @@ function init(): void {
 	setup2d();
 }
 
+function edit(name: string): void {
+	if (name.equals("sibling")) { sibling.setColor(rgba(0.0, 1.0, 0.0, 1.0)); }
+	if (name.equals("mask")) { mask.setSize(20.0, 20.0); }
+	if (name.equals("content")) { inner.setColor(rgba(0.0, 1.0, 0.0, 1.0)); }
+	if (name.equals("size")) { filtered.setSize(10.0, 20.0); }
+	if (name.equals("splice")) {
+		scene.add(scene.rect(20.0, 20.0, rgba(1.0, 1.0, 0.0, 1.0)).at(100.0, 20.0));
+	}
+}
+
 function frame(): void {
 	if (stage < 0 || stage >= (PHASES.length as int32)) {
 		fail("unexpected frame");
 	}
 	const phase = PHASES[stage];
-	if (stage == 2) { sibling.setColor(rgba(0.0, 1.0, 0.0, 1.0)); }
-	if (stage == 3) { mask.setSize(20.0, 20.0); }
-	scene.presentAt(1.0);
+	edit(phase.name);
+	if (stage == 0) { generationBefore = contextGeneration(); }
+	scene.presentAt(phase.px as float32);
 	const passes = doorFrameStat(DOOR_STAT_PASSES);
-	if (passes != phase.passes) {
-		fail(`${phase.name} executed ${passes} passes, expected ${phase.passes}`);
+	if (stage == 0) {
+		fullPasses = passes;
+		if (fullPasses < 2) { fail(`initial executed ${passes} passes, no filter target ran`); }
+	}
+	const expected = phase.full ? fullPasses : 1;
+	if (passes != expected) {
+		fail(`${phase.name} executed ${passes} passes, expected ${expected}`);
+	}
+	if (phase.name.equals("context") && contextGeneration() != generationBefore + 1) {
+		fail("the context generation did not advance");
 	}
 	const targets = scene.context.targetCommandTotal;
 	if (targets <= 0) { fail("filtered recording lost its target commands"); }
-	if (stage == 0) { initialTargetCommands = targets; }
-	if ((stage == 1 || stage == 2) && targets != initialTargetCommands) {
+	if (!phase.full && targets != lastTargets) {
 		fail("retained frame replaced the recorded target commands");
 	}
+	lastTargets = targets;
 	if (voidCaptureGrab(0) != 1) { fail("capture after commit failed"); }
 	if (voidCaptureWidth(0) != WIDTH || voidCaptureHeight(0) != HEIGHT) {
 		fail("captured framebuffer differs from configured dimensions");
 	}
-	checkRgb(25, 30, RED);
-	checkRgb(35, 30, phase.rightRgb);
-	checkRgb(65, 30, phase.siblingRgb);
+	const k = phase.px;
+	checkRgb(25 * k, 30 * k, phase.leftRgb);
+	checkRgb(35 * k, 30 * k, phase.rightRgb);
+	checkRgb(65 * k, 30 * k, phase.siblingRgb);
+	checkRgb(110 * k, 30 * k, phase.extraRgb);
 	checkRgb(0, 0, BLACK);
 	if (stage == 0) {
 		if (voidCaptureGrab(1) != 1 || voidCaptureSlotsDiffer() != 0) {
@@ -107,10 +146,12 @@ function frame(): void {
 	}
 	console.log(`PASS filterReplay ${phase.name} passes=${passes} ` +
 		`recordedTargets=${targets}`);
+	if (phase.name.equals("dpiClean")) { loseContext(); }
 	stage++;
 	if (stage == (PHASES.length as int32)) {
 		scene.close();
-		console.log("PASS filterReplay: clean/sibling reuse and mask invalidation");
+		console.log("PASS filterReplay: reuse after clean, sibling, mask, content, size, dpi, " +
+			"context and splice edits");
 		voidCaptureExit(0);
 	}
 }
