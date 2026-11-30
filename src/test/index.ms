@@ -32,6 +32,7 @@ import "./syntheticFaceCheck";
 when (voidSprites) {
 	import "./spriteOracleCheck";
 	import "./spritePortCheck";
+	import "./spriteMultiCheck";
 } else {
 	import "./spriteOffCheck";
 }
