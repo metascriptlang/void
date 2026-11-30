@@ -6959,6 +6959,30 @@ of multiplying campfire configurations.
 
 ## Open questions
 
+- **What a web page pays for the shader programs, open (2026-11-30).** Campfire's JS bundle
+  (`msc build src/examples/mainCampfireWeb.jms --target=js -d:webgpu`, msc `8c8e59c52f5`, m1m)
+  was 17,788,817 B, of which `src/void3d/programModules` was 13,636,800 B: 4,420,820 B of WGSL
+  (273 `TEXT_*` constants) and 9,184,966 B of descriptor functions, about 23 KB each, because the
+  JS emit writes every `GPUShaderBinding` literal with all its fields; 158 of the 393 binding
+  lists are distinct. Every program is reachable: `gpu3d.ms` `registerPrograms` runs at module
+  init and `doorGpu.ms` `doorRegisterPrograms` calls `source(i)` for each program to derive its
+  masks, and `programModules.ms` `gpu3dShaderModule` names every function in one `match`.
+  Campfire draws about five programs (pixelArtLit, pixelArtBillboardCutout,
+  pixelArtParticleCutout, pixelArtPost, pixelArtBlit; read from the source, not instrumented),
+  about 0.15 MB of the 13.6 MB. The references ship one source per shader and specialize at use:
+  Heaps keeps a serialized hxsl AST per shader class (`hxsl/Macros.hx:400-420`), instantiates by
+  constant bits (`hxsl/SharedShader.hx:73`) and prints GLSL at first use, on JS too
+  (`h3d/impl/GlDriver.hx:308`, `:462-474`), with a precompiled cache only under `sys || nodejs`
+  (`hxsl/CacheFile.hx:4`); Bevy embeds each plugin's shader files (`bevy_render/src/lib.rs:127-140`,
+  `load_shader_library!`) and composes variants from `shader_defs` when a pipeline is
+  specialized (`render_resource/pipeline_specializer.rs:21-45`, `pipeline_cache.rs:335-415`), both
+  at 25f9a88f / 2bddbdfd7. Direction: on the web arms, ship the stage IR and link, print and
+  reflect a program at its first pipeline (`src/shader/link.ms` `linkedProgram`,
+  `descriptor.ms` `programSource`), with registration made lazy. Measured on a debug native
+  build, linking and printing Campfire's five programs took about 0.1 s (pixelArtLit 49.5 +
+  7.5 ms); the JS cost and the wasm bundle are not measured. Rejected: an app-declared list of
+  program keys, which neither reference has; fetching WGSL as page assets, which needs that list
+  or asynchronous pipelines.
 - **Per-attachment blend for MRT passes, answered at M32.** The pixel-art preset draws
   translucent lists in a pass of their own over colour and depth (Heaps' fwd.Renderer), so no
   blend reaches its normal/depth attachment; a door mask was rejected because WebGL2 has none.
