@@ -956,7 +956,22 @@ The control fails where the fire lights the ground and holds elsewhere, which is
   with the same compiler. Timing is report-only, not a controlled performance lane.
   The fresh design re-review is **SHIP** after the numeric repairs; landing is not implied.
 - **Deliberately not included.** Automatic mesh-bounds culling is Bevy's shape; Heaps'
-  optional collider and inherited group-collider interfaces are not ported.
+  optional collider and inherited group-collider interfaces were not ported at M21. They are
+  now (2026-11-30, `setCullingCollider` in `src/void3d/scene.ms`, `CullingCollider` in
+  `frustum.ms`): a node's world-space Sphere, Box or OrientedBox decides its items'
+  visibility alone, `!lodCulled && collider.inFrustum(frustum)`, the mesh bounds unread,
+  because Heaps culls by the collider and by nothing automatic (`h3d/scene/Object.hx:165-175`,
+  `h3d/scene/pbr/Renderer.hx:211-221` at 25f9a88f; its `Mesh.hx` has no cull of its own) and
+  Bevy's author-set `Aabb` likewise replaces the computed one. A descendant takes the nearest
+  ancestor's collider when that ancestor has `inheritCulled`, its own collider winning
+  (`Object.hx:802-811`); nothing is copied down, so clearing needs no un-inheriting. Shadow
+  casters are culled by the same collider against each light frustum through
+  `filterFrustumInto` (`h3d/pass/Shadows.hx:156-165`, `CascadeShadowMap.hx:259-266`). A row
+  with a collider takes no cull sphere and is culled item by item in the batched walk. The
+  author keeps the collider in step with the node's motion, as in Heaps. `gpuWork.ms` and
+  `gpuCull.ms` still cull by mesh bounds (not wired into the renderer). Pinned by
+  `src/test/cullingColliderCheck.ms`: 7 of its 8 cases red with the collider line removed
+  from `visibleIn`; the eighth pins that clearing restores bounds culling.
   Empty CPU bounds mean unavailable, so external GPU-only meshes, particle and billboard
   streams remain drawn, as Bevy's no-Aabb branch does. Their shader still clips geometry.
   No hierarchical/group culling, dynamic stream bounds, textured meshes, shader changes
