@@ -144,7 +144,7 @@ function printPhases(): void {
 	console.log(`cubes.phase drawToScreen ${median(drawMs)} ms`);
 	console.log(`cubes.phase commit ${median(commitMs)} ms`);
 	for (let step = 0; step < STEP_COUNT; step++) {
-		console.log(`cubes.step ${STEP_NAMES[step]} ${median(stepMs[step])} ms`);
+		console.log(`cubes.step ${STEP_NAMES[step]} ${windowMedian(stepMs[step], 0)} ms`);
 	}
 	console.log(`cubes.step other ${median(otherMs)} ms`);
 	console.log(
