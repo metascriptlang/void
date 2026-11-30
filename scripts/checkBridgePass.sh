@@ -2,23 +2,9 @@ set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
-zig=""
-if [ -z "${CC:-}" ]; then
-	if [ -x "$HOME/.metascript/zig/zig.exe" ]; then
-		zig="$HOME/.metascript/zig/zig.exe"
-	elif [ -x "$HOME/.metascript/zig/zig" ]; then
-		zig="$HOME/.metascript/zig/zig"
-	fi
-fi
 compile() {
 	rm -f "$work/probe.o"
-	if [ -n "$zig" ]; then
-		"$zig" cc -std=c11 -c -Isrc/host -Isrc/gpu "$@" tests/compile/bridgePass.c \
-			-o "$work/probe.o"
-	else
-		${CC:-cc} -std=c11 -c -Isrc/host -Isrc/gpu "$@" tests/compile/bridgePass.c \
-			-o "$work/probe.o"
-	fi
+	${CC:-msc cc} -std=c11 -c -Isrc/host -Isrc/gpu "$@" tests/compile/bridgePass.c -o "$work/probe.o"
 }
 if ! compile -DPROBE_DOOR > "$work/door.log" 2>&1; then
 	cat "$work/door.log"
