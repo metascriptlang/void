@@ -533,7 +533,7 @@ wgpu ran nowhere, so each item below names what to run on your side.
     body by its old name), style (15069 long lines), the six oracle `.cases` files, and the
     same index test.
 - **Linux build in WSL:** `msc` there is synced to `4b5816aea`. Yoga has no linux branch, so
-  build `libyoga.a` from `yoga/deps/yoga/yoga/**/*.cpp` with `zig c++ -std=c++20 -O2 -fPIC`
+  build `libyoga.a` from `yoga/deps/yoga/yoga/**/*.cpp` with `msc c++ -std=c++20 -O2 -fPIC`
   (libc++, as msc links) and pass it with `--passL`.
 
 ### 2026-10-26, Windows answers the research round
