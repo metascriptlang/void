@@ -202,6 +202,142 @@ export function spriteFs(input: SpriteInput, b: SpriteBindings): Vec4f {
 	return mix(premult, straight, input.srcPremult) * clipCoverage;
 }
 
+export const SPRITE_MULTI_SLOTS: int32 = 15;
+
+// The sprite program over SPRITE_MULTI_SLOTS textures: iSlot, one float per instance at the next
+// location after iColor, picks the texture; the sampler is shared by every slot.
+export struct SpriteMultiAttributes {
+	corner: Vec2f;
+	iAffine: Vec4f;
+	iOriginSize: Vec4f;
+	iUv: Vec4f;
+	iColor: Vec4f;
+	iSlot: float32;
+}
+
+export struct SpriteMultiVaryings {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	clipDistance: Vec4f;
+	clipRound: Vec4f;
+	clipCorners: Vec4f;
+	slot: int32;
+	@builtin(position) clip: Vec4f;
+}
+
+export struct SpriteMultiInput {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	clipDistance: Vec4f;
+	clipRound: Vec4f;
+	clipCorners: Vec4f;
+	slot: int32;
+}
+
+export struct SpriteMultiBindings {
+	@binding(0) spriteTex0: Texture2d;
+	@binding(1) spriteTex1: Texture2d;
+	@binding(2) spriteTex2: Texture2d;
+	@binding(3) spriteTex3: Texture2d;
+	@binding(4) spriteTex4: Texture2d;
+	@binding(5) spriteTex5: Texture2d;
+	@binding(6) spriteTex6: Texture2d;
+	@binding(7) spriteTex7: Texture2d;
+	@binding(8) spriteTex8: Texture2d;
+	@binding(9) spriteTex9: Texture2d;
+	@binding(10) spriteTex10: Texture2d;
+	@binding(11) spriteTex11: Texture2d;
+	@binding(12) spriteTex12: Texture2d;
+	@binding(13) spriteTex13: Texture2d;
+	@binding(14) spriteTex14: Texture2d;
+	@binding(0) spriteSmp: Sampler;
+}
+
+export function spriteMultiVs(input: SpriteMultiAttributes, b: SpriteVertexBindings): SpriteMultiVaryings {
+	const v = spriteVs({
+		corner: input.corner,
+		iAffine: input.iAffine,
+		iOriginSize: input.iOriginSize,
+		iUv: input.iUv,
+		iColor: input.iColor,
+	}, b);
+	return {
+		uv: v.uv,
+		color: v.color,
+		srcPremult: v.srcPremult,
+		clipDistance: v.clipDistance,
+		clipRound: v.clipRound,
+		clipCorners: v.clipCorners,
+		slot: (input.iSlot + 0.5) as int32,
+		clip: v.clip,
+	};
+}
+
+export function spriteMultiFs(input: SpriteMultiInput, b: SpriteMultiBindings): Vec4f {
+	const d = input.clipDistance;
+	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
+		discard();
+	}
+	const clipCoverage = roundClipCoverage(input.clipRound, input.clipCorners);
+	if (clipCoverage <= 0.0) {
+		discard();
+	}
+	let sampled = vec4f(0.0);
+	switch (input.slot) {
+		case 0:
+			sampled = textureSample(b.spriteTex0, b.spriteSmp, input.uv);
+			break;
+		case 1:
+			sampled = textureSample(b.spriteTex1, b.spriteSmp, input.uv);
+			break;
+		case 2:
+			sampled = textureSample(b.spriteTex2, b.spriteSmp, input.uv);
+			break;
+		case 3:
+			sampled = textureSample(b.spriteTex3, b.spriteSmp, input.uv);
+			break;
+		case 4:
+			sampled = textureSample(b.spriteTex4, b.spriteSmp, input.uv);
+			break;
+		case 5:
+			sampled = textureSample(b.spriteTex5, b.spriteSmp, input.uv);
+			break;
+		case 6:
+			sampled = textureSample(b.spriteTex6, b.spriteSmp, input.uv);
+			break;
+		case 7:
+			sampled = textureSample(b.spriteTex7, b.spriteSmp, input.uv);
+			break;
+		case 8:
+			sampled = textureSample(b.spriteTex8, b.spriteSmp, input.uv);
+			break;
+		case 9:
+			sampled = textureSample(b.spriteTex9, b.spriteSmp, input.uv);
+			break;
+		case 10:
+			sampled = textureSample(b.spriteTex10, b.spriteSmp, input.uv);
+			break;
+		case 11:
+			sampled = textureSample(b.spriteTex11, b.spriteSmp, input.uv);
+			break;
+		case 12:
+			sampled = textureSample(b.spriteTex12, b.spriteSmp, input.uv);
+			break;
+		case 13:
+			sampled = textureSample(b.spriteTex13, b.spriteSmp, input.uv);
+			break;
+		default:
+			sampled = textureSample(b.spriteTex14, b.spriteSmp, input.uv);
+			break;
+	}
+	const c = sampled * input.color;
+	const straight = vec4f(mix(c.xyz, c.xyz * input.color.w, input.srcPremult), c.w);
+	const premult = vec4f(straight.xyz * straight.w, straight.w);
+	return mix(premult, straight, input.srcPremult) * clipCoverage;
+}
+
 export const PATTERN_TIE_BIAS: float32 = 1.0 / 64.0;
 export const SDF_EDGE: float32 = 191.0 / 255.0;
 export const SDF_RADIUS: float32 = 8.0;

@@ -87,6 +87,8 @@ import {
 	blurVs,
 	fs,
 	spriteFs,
+	spriteMultiFs,
+	spriteMultiVs,
 	spriteVs,
 	uiFs,
 	uiVs,
@@ -150,6 +152,8 @@ const STAGES: string[][] = [
 	["VOID2D", "fs", glslLinkedIr(fs, vs)],
 	["VOID2D", "spriteVs", glslIr(spriteVs)],
 	["VOID2D", "spriteFs", glslLinkedIr(spriteFs, spriteVs)],
+	["VOID2D", "spriteMultiVs", glslIr(spriteMultiVs)],
+	["VOID2D", "spriteMultiFs", glslLinkedIr(spriteMultiFs, spriteMultiVs)],
 	["VOID2D", "uiVs", glslIr(uiVs)],
 	["VOID2D", "uiFs", glslLinkedIr(uiFs, uiVs)],
 	["VOID2D", "blurVs", glslIr(blurVs)],
@@ -225,6 +229,7 @@ function keyedPrograms(): Program[] {
 const VOID2D_PROGRAMS: string[][] = [
 	["blur", "blurVs", "blurFs"],
 	["sprite", "spriteVs", "spriteFs"],
+	["spriteMulti", "spriteMultiVs", "spriteMultiFs"],
 	["ui", "uiVs", "uiFs"],
 	["void2d", "vs", "fs"],
 ];
