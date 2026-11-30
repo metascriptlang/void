@@ -33,14 +33,6 @@ function perspective(): Mat4 {
 	};
 }
 
-function phaseLists(): Vec<PassList> {
-	return [
-		PassList.forPhase(Phase.Opaque), PassList.forPhase(Phase.Alpha),
-		PassList.forPhase(Phase.Additive), PassList.forPhase(Phase.Decal),
-		PassList.forPhase(Phase.DecalAfterToneMap),
-	];
-}
-
 function sameLists(a: Vec<PassList>, b: Vec<PassList>): boolean {
 	for (let p = 0; p < 5; p++) {
 		if (a[p].count != b[p].count) { return false; }
@@ -58,13 +50,23 @@ function sameLists(a: Vec<PassList>, b: Vec<PassList>): boolean {
 // frustum excluded, or -1 when the lists or counts differ.
 function agreed(scene: Scene3D, items: Vec<DrawItem>, frustum: Frustum3D): int32 {
 	const context: DrawContext = scene.context;
-	let oracle: Vec<PassList> = phaseLists();
-	let culled: Vec<PassList> = phaseLists();
+	let o0: PassList = PassList.forPhase(Phase.Opaque);
+	let o1: PassList = PassList.forPhase(Phase.Alpha);
+	let o2: PassList = PassList.forPhase(Phase.Additive);
+	let o3: PassList = PassList.forPhase(Phase.Decal);
+	let o4: PassList = PassList.forPhase(Phase.DecalAfterToneMap);
+	let c0: PassList = PassList.forPhase(Phase.Opaque);
+	let c1: PassList = PassList.forPhase(Phase.Alpha);
+	let c2: PassList = PassList.forPhase(Phase.Additive);
+	let c3: PassList = PassList.forPhase(Phase.Decal);
+	let c4: PassList = PassList.forPhase(Phase.DecalAfterToneMap);
 	let trusted: Vec<boolean> = [];
-	const expected: int32 = collectVisible(oracle[0], oracle[1], oracle[2], oracle[3], oracle[4],
+	const expected: int32 = collectVisible(o0, o1, o2, o3, o4,
 		items, context.materials, context.meshData, frustum);
-	const got: int32 = collectVisibleCulled(culled[0], culled[1], culled[2], culled[3], culled[4],
+	const got: int32 = collectVisibleCulled(c0, c1, c2, c3, c4,
 		items, context.materials, context.meshData, frustum, scene.itemCulls, trusted);
+	const oracle: Vec<PassList> = [o0, o1, o2, o3, o4];
+	const culled: Vec<PassList> = [c0, c1, c2, c3, c4];
 	for (let p = 0; p < 5; p++) {
 		for (let i = 0; i < culled[p].count; i++) {
 			if (culled[p].bins[i] != scene.itemCulls.rows[culled[p].indices[i]].bin) { return -1; }
