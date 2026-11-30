@@ -6817,6 +6817,31 @@ collectVisible 6.0-7.5 ms on 12 threads (12.3-16.8 on one in the fifth run), sor
 1.1 ms, stageRows 0.29 ms. The frame follows prepareFrame, so it is still the CPU's. Not checked
 in this run: the picture (the screenshot was taken before the job started), Bevy's backend.
 
+**many_lights and many_foxes, void3d side alone (2026-11-30).** Both are ported as benches:
+`tests/bench/benchLights.ms` (rows 6, `many_lights.rs:50-140`: 100k point lights of range 0.3 on
+a Fibonacci sphere of radius 50 inside an inverted sphere, the camera turning 0.15 rad per
+second of real frame time, so its view differs between arms) and `tests/bench/benchFoxes.ms`
+(row 4, `many_foxes.rs:19-257`: 1000 `Fox.glb` in rings, clip Run, seek by index unless
+`BENCH_FOXES_SYNC`, a sun with 4 cascades at 2048; `Fox.glb` is not committed and is read from
+`BENCH_FOXES_GLB`). Bevy has photometric units and void3d does not: light power and ambient
+carry the default exposure `2^-9.7 / 1.2` (`bevy_camera` `camera.rs:227`), which changes the
+picture, not the cost. m1m, Metal, release, 1 sample, framebuffer 1800x1080 (the host gives
+1800 for a 1920 request), msc `8c8e59c52f5`/`2146a812ad9`, three 12-s runs each with phases:
+- benchLights: frame about 41 ms (EMA settled 41.2-45.7); collectLights 7.66-7.96 ms,
+  prepareFrame 7.53-7.73 ms of which frameBlocks (cluster assignment and upload of 100k
+  records) 7.03-7.26 ms; about 7,150 lights reach a cluster of the view; 2 draws. CPU about
+  15.5 of 41 ms, so the frame is likely GPU bound; GPU time not measured.
+- benchFoxes: CPU frame 9.79-9.97 ms = samplePose 1.72-1.79 + syncWorld 0.96-0.97 + skinSync
+  3.16-3.23 + prepareFrame 3.55-3.58 (shadow cascades about 2.0 of it) + 0.32; 4,016 draws and
+  12.3 MB of per-draw palette uniforms a frame; 1000 of 1000 foxes in view, 24 joints each. The
+  frame reads 16.6 ms because the Metal host does not honour AutoNoVsync.
+Gaps the ports show: no `receiveShadows` on `GltfMaterialSetup` (benchFoxes rewrites each
+fox material's program key to its shadowed form), no frame step for the skin sync or the
+palette upload, the cluster assignment not kept for a light count, and the Metal host's present
+mode. Not measured: 4x MSAA, D3D12, the Bevy arms (`cargo run --profile stress-test --example
+many_lights` / `many_foxes -- --count 1000 [--sync]` at `2bddbdfd7`, both logging
+`frame_time` once a second through `LogDiagnosticsPlugin`).
+
 **Where the batched cull's time goes (2026-11-23).** The walk's 10 ms that `b69c3358` could not
 place was the bench's view, not the merge. flowCubes' mesh was external with empty bounds, so no
 cull row had a sphere, every kept entry came back as `-i - 1` and the caller culled it through
