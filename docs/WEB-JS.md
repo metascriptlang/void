@@ -278,5 +278,15 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   for every pixel type, which WebGL2 refuses for `FLOAT` with `INVALID_OPERATION` (both
   `mixed/void3d*Target` scenes). It now takes the view emscripten's `heapObjectForWebGLType`
   (`src/lib/libwebgl.js`) picks for the wasm build.
+- **Rerun with no `process` probe, 2026-12-01** (m1m, Apple M1 Pro, installed msc `ebd3d53b875`,
+  which carries recompiler `7b8e0a9a3db`: `std/process`'s top level reads browser values without
+  a Node `process`; void `fe7fd5f0`; each pair in one run-remote call): `golden js-webgpu = webgpu:
+  123 pass, 0 pending, 0 fail of 123` and `golden js-webgl2 = webgl2: 123 pass, 0 pending, 0 fail of
+  123`, the wasm side `17 pass, 106 pending, 0 fail` on both. A first WebGL2 run lost one scene
+  (`prim/dropShadow`, "the page could not load its assets: Failed to fetch") and passed on the
+  rerun. Campfire on JS WebGPU (`VOID_WEB_JS_ENTRY=src/examples/mainCampfireWeb.jms`,
+  `void2d.html?wgpu&js&entry=mainCampfireWeb`) passes `scripts/webPresent.mjs`: 4 frames presented,
+  90.8 % of pixels differ from the clear colour, no exception. Its bundle is 13.1 MB unzipped
+  (every WGSL program; inbox `2026-11-28-campfire-js-bundle-carries-every-wgsl-program`).
 - **CPU per flow** is measured above; every row is to be taken again once the param-copy fix is
   installed.
