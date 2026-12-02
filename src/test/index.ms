@@ -115,6 +115,7 @@ import "./dirShadowRangeCheck";
 import "./animationEventsCheck";
 import "./colliderHeapsCheck";
 import "./sceneHeapsCheck";
+import "./sceneSyncReferenceCheck";
 import "./meshDataHeapsCheck";
 import "./math3dHeapsCheck";
 import "./campfireImageCheck";
