@@ -34,6 +34,7 @@ import {
 	NO_GLYPH,
 	NO_RUN,
 	PLAIN_LINES,
+	advanceShapeFrame,
 	shapeLines,
 	textShapingOn,
 	wrapLines,
@@ -240,6 +241,7 @@ export function glyphPageKind(page: GlyphPage): PageKind {
 
 export function beginGlyphFrame(frame: int32): void {
 	glyphAtlas.beginFrame(frame);
+	advanceShapeFrame(frame);
 }
 
 export function markGlyphPageDrawn(page: GlyphPage): void {

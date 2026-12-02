@@ -22,6 +22,7 @@ import {
 	codepointFaceFor,
 	fontFace,
 	fontKerns,
+	fontResolutionEpoch,
 	isFontFace,
 } from "./font";
 import { Color } from "./types";
@@ -954,6 +955,12 @@ when (voidShaper) {
 	): void {}
 }
 
+let shapeCalls: int32 = 0;
+
+export function shapeTextCalls(): int32 {
+	return shapeCalls;
+}
+
 // Shapes once: one slot per codepoint, x measured from the start of its paragraph. A width,
 // alignment or truncation change wraps these again without a glyph lookup (GPUI.md:49).
 export function shapeText(
@@ -963,6 +970,7 @@ export function shapeText(
 	shapingBreaks: Readonly<Span<int32>>,
 	direction: TextDirection = TextDirection.Auto,
 ): Result<ShapedText, TextError> {
+	shapeCalls = shapeCalls + 1;
 	let cps: Vec<Codepoint> = decodeUtf8(text, style.font);
 	const accepted = try refusedText(cps, direction);
 	const count: int32 = cps.length as int32;
@@ -1123,6 +1131,115 @@ function lineValues(shaped: Readonly<ShapedText>): Vec<int32> {
 	return out;
 }
 
+interface CachedShape {
+	font: FontId;
+	size: float32;
+	letterSpacing: float32;
+	direction: TextDirection;
+	shaping: boolean;
+	runLens: Vec<int32>;
+	runFonts: Vec<FontId>;
+	breaks: Vec<int32>;
+	shaped: ShapedText;
+}
+
+let shapesThisFrame: Map<string, CachedShape[]> = new Map<string, CachedShape[]>();
+let shapesLastFrame: Map<string, CachedShape[]> = new Map<string, CachedShape[]>();
+
+// GPUI's finish_frame (line_layout.rs:584-594): last frame's table is dropped, this frame's
+// becomes the previous one.
+let shapeFrame: int32 = -1;
+let shapeEpoch: int32 = 0;
+
+export function advanceShapeFrame(frame: int32): void {
+	if (frame == shapeFrame) { return; }
+	shapeFrame = frame;
+	shapesLastFrame = shapesThisFrame;
+	shapesThisFrame = new Map<string, CachedShape[]>();
+}
+
+export function clearShapeCache(): void {
+	shapesLastFrame = new Map<string, CachedShape[]>();
+	shapesThisFrame = new Map<string, CachedShape[]>();
+}
+
+function sameInts(a: Readonly<Span<int32>>, b: Readonly<Span<int32>>): boolean {
+	if (a.length != b.length) { return false; }
+	for (let k: int32 = 0; k < (a.length as int32); k++) {
+		if (a[k] != b[k]) { return false; }
+	}
+	return true;
+}
+
+function sameFonts(a: Readonly<Span<FontId>>, b: Readonly<Span<FontId>>): boolean {
+	if (a.length != b.length) { return false; }
+	for (let k: int32 = 0; k < (a.length as int32); k++) {
+		if ((a[k] as int32) != (b[k] as int32)) { return false; }
+	}
+	return true;
+}
+
+function findShape(
+	table: Map<string, CachedShape[]>,
+	lineText: string,
+	style: TextStyle,
+	runLens: Readonly<Span<int32>>,
+	runFonts: Readonly<Span<FontId>>,
+	breaks: Readonly<Span<int32>>,
+	direction: TextDirection,
+	shaping: boolean,
+): CachedShape | null {
+	const bucket = table.get(lineText);
+	if (bucket === null) { return null; }
+	for (const c of bucket) {
+		if ((c.font as int32) == (style.font as int32) && c.size == style.size &&
+			c.letterSpacing == style.letterSpacing && c.direction == direction &&
+			c.shaping == shaping && sameInts(c.runLens, runLens) && sameFonts(c.runFonts, runFonts) &&
+			sameInts(c.breaks, breaks)) {
+			return c;
+		}
+	}
+	return null;
+}
+
+function keepShape(lineText: string, entry: CachedShape): void {
+	const held = shapesThisFrame.get(lineText);
+	let bucket: CachedShape[] = held === null ? new Array(0) : held;
+	bucket.push(entry);
+	shapesThisFrame.set(lineText, bucket);
+}
+
+function shapedLine(
+	lineText: string,
+	style: TextStyle,
+	lineRuns: Readonly<Span<TextRun>>,
+	runLens: Readonly<Span<int32>>,
+	runFonts: Readonly<Span<FontId>>,
+	breaks: Readonly<Span<int32>>,
+	direction: TextDirection,
+	shaping: boolean,
+): Result<ShapedText, TextError> {
+	if (fontResolutionEpoch() != shapeEpoch) {
+		clearShapeCache();
+		shapeEpoch = fontResolutionEpoch();
+	}
+	const now = findShape(shapesThisFrame, lineText, style, runLens, runFonts, breaks, direction, shaping);
+	if (now !== null) { return Result.ok(now.shaped); }
+	const before = findShape(shapesLastFrame, lineText, style, runLens, runFonts, breaks, direction, shaping);
+	if (before !== null) {
+		keepShape(lineText, before);
+		return Result.ok(before.shaped);
+	}
+	const shaped = shapeText(lineText, style, lineRuns, breaks, direction);
+	if (!shaped.ok) { return shaped; }
+	keepShape(lineText, {
+		font: style.font, size: style.size, letterSpacing: style.letterSpacing, direction: direction,
+		shaping: shaping, runLens: [...runLens], runFonts: [...runFonts], breaks: [...breaks],
+		shaped: shaped.value,
+	});
+	return shaped;
+}
+
 // GPUI's LineLayoutCache (line_layout.rs:457-719, shape_text text_system.rs:750): the text is
 // shaped one hard line at a time and a line whose text, run slice, shaping breaks and style are
 // unchanged keeps its shape, so an edit shapes only the lines it touched.
@@ -1232,7 +1349,7 @@ export function shapeLines(
 				if (b >= unitStart && b < unitEnd) { breaks.push(b - unitStart); }
 			}
 			const lineText: string = start == 0 && stop == total ? text : text.byteSlice(start, stop);
-			const shaped = shapeText(lineText, style, lineRuns, breaks, direction);
+			const shaped = shapedLine(lineText, style, lineRuns, runLens, runFonts, breaks, direction, shaping);
 			if (!shaped.ok) {
 				return Result.err({ kind: shaped.error.kind, index: shaped.error.index + unitStart });
 			}
