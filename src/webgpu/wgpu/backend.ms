@@ -470,9 +470,9 @@ struct ShaderSlot {
 	fragmentEntry: string;
 	computeEntry: string;
 	groupLayouts: Ptr<WgLayoutImpl>[2];
-	uniforms: ShaderBinding[8];
+	uniforms: ShaderBinding[GPU_MAX_UNIFORM_BLOCKS];
 	uniformCount: int32;
-	resources: ShaderBinding[8];
+	resources: ShaderBinding[GPU_MAX_BIND_GROUP_ENTRIES];
 	resourceCount: int32;
 }
 
