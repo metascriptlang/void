@@ -120,12 +120,12 @@ test "the vertex stage rounds the per-instance slot and keeps the sprite program
 	}, vertexBindings);
 	for (const slot of [0, 7, 14]) {
 		const multi = spriteMultiVs({
-			corner: vec2f(1.0, 0.0),
 			iAffine: vec4f(1.0, 0.0, 0.0, 1.0),
 			iOriginSize: vec4f(10.0, 20.0, 30.0, 40.0),
 			iUv: vec4f(0.0, 0.0, 1.0, 1.0),
 			iColor: TINT,
 			iSlot: slot as float32,
+			index: 7,
 		}, vertexBindings);
 		assert multi.slot == slot;
 		assert near(multi.clip, single.clip);

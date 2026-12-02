@@ -204,15 +204,23 @@ export function spriteFs(input: SpriteInput, b: SpriteBindings): Vec4f {
 
 export const SPRITE_MULTI_SLOTS: int32 = 15;
 
-// The sprite program over SPRITE_MULTI_SLOTS textures: iSlot, one float per instance at the next
-// location after iColor, picks the texture; the sampler is shared by every slot.
+// The unit quad the sprite program reads from its per-vertex stream, by vertex index.
+export const SPRITE_CORNERS: Vec2f[6] = [
+	vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(1.0, 1.0),
+	vec2f(0.0, 0.0), vec2f(1.0, 1.0), vec2f(0.0, 1.0),
+];
+
+// The sprite program over SPRITE_MULTI_SLOTS textures: iSlot, one float per instance in its own
+// stream (vertex buffer 0), picks the texture; the sprite lanes keep their locations in vertex
+// buffer 1, and the corner comes from the vertex index because the door has two vertex buffers.
+// The sampler is shared by every slot.
 export struct SpriteMultiAttributes {
-	corner: Vec2f;
+	iSlot: float32;
 	iAffine: Vec4f;
 	iOriginSize: Vec4f;
 	iUv: Vec4f;
 	iColor: Vec4f;
-	iSlot: float32;
+	@builtin(vertexIndex) index: uint32;
 }
 
 export struct SpriteMultiVaryings {
@@ -257,7 +265,7 @@ export struct SpriteMultiBindings {
 
 export function spriteMultiVs(input: SpriteMultiAttributes, b: SpriteVertexBindings): SpriteMultiVaryings {
 	const v = spriteVs({
-		corner: input.corner,
+		corner: SPRITE_CORNERS[input.index % 6],
 		iAffine: input.iAffine,
 		iOriginSize: input.iOriginSize,
 		iUv: input.iUv,
