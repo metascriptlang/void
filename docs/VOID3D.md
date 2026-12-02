@@ -6191,6 +6191,31 @@ The overlay ports in steps, each with its own check:
    before, 127.5 after, LDR and HDR) and for the normal fade (full along the box's z, half
    across it).
 
+### Tone-map phases, as built (2026-12-02)
+
+Heaps' `beforeTonemapping`, `afterTonemapping` and `overlay` passes (`h3d/scene/pbr/Renderer.hx:702-717`
+at `25f9a88f`) are `Phase.BeforeToneMap`, `AfterToneMap` and `Overlay`: three more pass lists, filled
+by the same visibility walk and sorted as Heaps' `draw` sorts (SortByMaterial, `Output.hx:91-94`).
+The forward preset draws its tail in `tailStages` order: Decal, BeforeToneMap, the tone map (HDR
+only), DecalAfterToneMap, AfterToneMap, Overlay. Heaps' hdr and ldr targets share the engine's
+default depth buffer (`impl/TextureCache.hx:100`), so these passes test and write the scene depth;
+void attaches the stored scene depth with Load, and the scene pass stores depth whenever a decal or
+tone-map list has items. BeforeToneMap draws with the scene frame block. AfterToneMap and Overlay
+draw with `Renderer.lateFrameBlock` (exposure 1, `FRAME_LINEAR` 0, the linear curve), under which
+`toneMapped` returns the colour unchanged, so a scene program writes encoded, unexposed colour onto
+the tone-mapped target, as a Heaps material in those passes does by lacking the tone map shader.
+The block costs `FRAME_UNIFORM_LENGTH` floats of pool (`RENDERER_UNIFORM_LENGTH`). The pixel-art
+preset refuses these phases (`RendererError.TonePhasePreset`, `PixelArtError.TonePhase`). On the
+outline path they draw before the mask, where the depth-write refusal for non-opaque items already
+holds. `volumetricOverlay` is not ported: void has no volumetric feature to feed it.
+
+Pinned by `src/test/tonePhaseCheck.ms` (lists through both walks, tail order for HDR and LDR, counts
+and culling, the late block's values, the pixel-art refusal; 3 of 5 red with Overlay placed in the
+AfterToneMap list and the last two stages swapped), rtx, msc `1ba31510767`, `-d:voidDummy`. GPU
+readback: seven stages in `tests/integration/decal.ms` (an unlit half-red quad in each phase, LDR
+and HDR at exposure 2, and a quad behind the backdrop that must stay hidden), **not run**: m1m was
+down. The outline path with these phases is not exercised.
+
 ### Ambient occlusion: what ports, traced (2026-10-27)
 
 Heaps' `ScalableAO` (`h3d/pass/ScalableAO.hx`, shader `h3d/shader/SAO.hx`, McGuire's Scalable
