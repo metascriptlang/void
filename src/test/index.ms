@@ -100,6 +100,7 @@ import "./clusterAssignCheck";
 import "./clusterTexturesCheck";
 import "./clusterLookupCheck";
 import "./clusterFrameCheck";
+import "./collectVisibleLightsCheck";
 import "./cameraCheck";
 import "./frustumCheck";
 import "./itemCullCheck";
