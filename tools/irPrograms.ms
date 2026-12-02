@@ -11,7 +11,7 @@ import {
 	armCondition,
 	descriptorSource,
 	isComputeSource,
-	programSource,
+	programSourceOrAbsent,
 	quotedSource,
 	targetArms,
 	wordsBase64,
@@ -21,6 +21,8 @@ import { metalFlags, metallibStage } from "../src/shader/metallibCache";
 import { irFromText } from "../src/shader/irText";
 import { linkedProgram } from "../src/shader/link";
 import { programEffects } from "../src/void3d/programEffects";
+import { fullscreenVs } from "../src/void3d/post3d";
+import { PROGRAM_STAGES } from "../src/void3d/programStages";
 import { ResourceKind, ShaderModule, ShaderStage } from "../src/shader/ir";
 import {
 	ShaderTarget,
@@ -28,60 +30,6 @@ import {
 	uniformBlockLayout,
 } from "../src/shader/layout";
 import { printGlsl450 } from "../src/shader/printGlsl450";
-import {
-	billboardFs,
-	billboardVs,
-	copyFs,
-	decalFs,
-	decalVs,
-	lineFs,
-	lineVs,
-	litFs,
-	litTexturedFs,
-	litTexturedVs,
-	litVs,
-	litResidentVs,
-	outlineFs,
-	outlineVs,
-	particleFs,
-	particleVs,
-	particleVisualPixelArtVs,
-	particleVisualVs,
-	shadowLitFs,
-	shadowLitTexturedFs,
-	shadowUnlitTexturedFs,
-	unlitTexturedFs,
-	unlitTexturedVs,
-} from "../src/void3d/shader3d";
-import {
-	bloomDownsampleFirstFs,
-	bloomDownsampleFs,
-	bloomUpsampleFs,
-	blurFs as postBlurFs,
-	colorMatrixFs,
-	fullscreenVs,
-	fxaaFs,
-	outlineMaskFs,
-	outlineMixFs,
-	outlineWidthFs,
-	saoFs,
-	saoVs,
-	toneMapFs,
-} from "../src/void3d/post3d";
-import {
-	blitFs,
-	pixelArtBillboardFs,
-	pixelArtBillboardVs,
-	pixelArtLitFs,
-	pixelArtLitTexturedFs,
-	pixelArtLitTexturedVs,
-	pixelArtLitVs,
-	pixelArtParticleFs,
-	pixelArtParticleVs,
-	pixelArtUnlitTexturedFs,
-	pixelArtUnlitTexturedVs,
-	postFs,
-} from "../src/void3d/pixelArt3d";
 import {
 	blurFs,
 	blurVs,
@@ -96,58 +44,7 @@ import {
 } from "../src/void2d/shader2d";
 import { gpuCopyFs } from "../tests/integration/gpuCopyShader";
 
-const STAGES: string[][] = [
-	["CORE", "fullscreenVs", glslIr(fullscreenVs)],
-	["CORE", "copyFs", glslIr(copyFs)],
-	["CORE", "toneMapFs", glslIr(toneMapFs)],
-	["CORE", "bloomDownsampleFirstFs", glslIr(bloomDownsampleFirstFs)],
-	["CORE", "bloomDownsampleFs", glslIr(bloomDownsampleFs)],
-	["CORE", "bloomUpsampleFs", glslIr(bloomUpsampleFs)],
-	["CORE", "outlineMaskFs", glslIr(outlineMaskFs)],
-	["CORE", "outlineMixFs", glslIr(outlineMixFs)],
-	["CORE", "outlineWidthFs", glslIr(outlineWidthFs)],
-	["CORE", "particleVisualVs", glslIr(particleVisualVs)],
-	["CORE", "particleVs", glslIr(particleVs)],
-	["CORE", "particleFs", glslLinkedIr(particleFs, particleVs)],
-	["CORE", "billboardVs", glslIr(billboardVs)],
-	["CORE", "billboardFs", glslLinkedIr(billboardFs, billboardVs)],
-	["CORE", "litVs", glslIr(litVs)],
-	["CORE", "litFs", glslLinkedIr(litFs, litVs)],
-	["CORE", "shadowLitFs", glslLinkedIr(shadowLitFs, litVs)],
-	["CORE", "litResidentVs", glslIr(litResidentVs)],
-	["CORE", "litResidentFs", glslLinkedIr(litFs, litResidentVs)],
-	["CORE", "litTexturedVs", glslIr(litTexturedVs)],
-	["CORE", "litTexturedFs", glslLinkedIr(litTexturedFs, litTexturedVs)],
-	["CORE", "shadowLitTexturedFs", glslLinkedIr(shadowLitTexturedFs, litTexturedVs)],
-	["CORE", "unlitTexturedVs", glslIr(unlitTexturedVs)],
-	["CORE", "unlitTexturedFs", glslLinkedIr(unlitTexturedFs, unlitTexturedVs)],
-	["CORE", "shadowUnlitTexturedFs", glslLinkedIr(shadowUnlitTexturedFs, unlitTexturedVs)],
-	["CORE", "saoVs", glslIr(saoVs)],
-	["CORE", "saoFs", glslLinkedIr(saoFs, saoVs)],
-	["CORE", "blurFs", glslIr(postBlurFs)],
-	["CORE", "fxaaFs", glslIr(fxaaFs)],
-	["CORE", "colorMatrixFs", glslIr(colorMatrixFs)],
-	["CORE", "decalVs", glslIr(decalVs)],
-	["CORE", "decalFs", glslLinkedIr(decalFs, decalVs)],
-	["CORE", "lineVs", glslIr(lineVs)],
-	["CORE", "lineFs", glslLinkedIr(lineFs, lineVs)],
-	["CORE", "outlineVs", glslIr(outlineVs)],
-	["CORE", "outlineFs", glslLinkedIr(outlineFs, outlineVs)],
-	["PIXEL_ART", "fullscreenVs", glslIr(fullscreenVs)],
-	["PIXEL_ART", "postFs", glslIr(postFs)],
-	["PIXEL_ART", "blitFs", glslIr(blitFs)],
-	["PIXEL_ART", "particleVisualPixelArtVs", glslIr(particleVisualPixelArtVs)],
-	["PIXEL_ART", "billboardVs", glslIr(pixelArtBillboardVs)],
-	["PIXEL_ART", "billboardFs", glslLinkedIr(pixelArtBillboardFs, pixelArtBillboardVs)],
-	["PIXEL_ART", "particleVs", glslIr(pixelArtParticleVs)],
-	["PIXEL_ART", "particleFs", glslLinkedIr(pixelArtParticleFs, pixelArtParticleVs)],
-	["PIXEL_ART", "litVs", glslIr(pixelArtLitVs)],
-	["PIXEL_ART", "litFs", glslLinkedIr(pixelArtLitFs, pixelArtLitVs)],
-	["PIXEL_ART", "litTexturedVs", glslIr(pixelArtLitTexturedVs)],
-	["PIXEL_ART", "litTexturedFs", glslLinkedIr(pixelArtLitTexturedFs, pixelArtLitTexturedVs)],
-	["PIXEL_ART", "unlitTexturedVs", glslIr(pixelArtUnlitTexturedVs)],
-	["PIXEL_ART", "unlitTexturedFs", glslLinkedIr(pixelArtUnlitTexturedFs,
-		pixelArtUnlitTexturedVs)],
+const STAGES: string[][] = PROGRAM_STAGES.concat([
 	["VOID2D", "vs", glslIr(vs)],
 	["VOID2D", "fs", glslLinkedIr(fs, vs)],
 	["VOID2D", "spriteVs", glslIr(spriteVs)],
@@ -160,7 +57,7 @@ const STAGES: string[][] = [
 	["VOID2D", "blurFs", glslLinkedIr(blurFs, blurVs)],
 	["GPU_COPY", "gpuCopyVs", glslIr(fullscreenVs)],
 	["GPU_COPY", "gpuCopyFs", glslIr(gpuCopyFs)],
-];
+]);
 
 const ARMS = targetArms();
 
@@ -552,18 +449,9 @@ function textShared(texts: Map<string, string>, code: string, bytecode: string,
 
 function sourceOrAbsent(program: Program, language: string, m: ShaderModule, target: ShaderTarget):
 	ProgramSource {
-	const fresh = programSource(m, target);
-	if (fresh.ok) { return fresh.value; }
-	if (!program.needsVertexStorage || target != ShaderTarget.Glsl300es ||
-		!fresh.error.includes("no storage")) {
-		fail(program.name + " " + language + ": " + fresh.error);
-	}
-	const bindings = programSource(m, ShaderTarget.Glsl430);
-	if (!bindings.ok) { fail(program.name + " glsl430: " + bindings.error); }
-	return {
-		...bindings.value, vertexCode: "", fragmentCode: "", computeCode: "", vertexWords: [],
-		fragmentWords: [], computeWords: [], refusal: fresh.error,
-	};
+	const fresh = programSourceOrAbsent(m, target, program.needsVertexStorage);
+	if (!fresh.ok) { fail(program.name + " " + language + ": " + fresh.error); }
+	return fresh.value;
 }
 
 function moduleText(
@@ -611,14 +499,27 @@ function moduleText(
 		"import { GPUShaderModuleDescriptor } from \"" + typesPath + "\";\n" +
 		"import { shaderBytecodeFromBase64 } from \"" +
 		typesPath.replace("webgpu/types.ms", "shader/dxbc.ms") + "\";\n";
+	if (dispatcher != "") { text += "import { irProgramModule } from \"./programIr.ms\";\n"; }
 	let memberText = "";
 	for (const [_block, table] of memberTables) { memberText += "\n" + table; }
 	if (memberText != "") {
 		text += "import { BlockMember } from \"" +
 			typesPath.replace("webgpu/types.ms", "shader/blockMember.ms") + "\";\n" + memberText;
 	}
+	const keyed = dispatcher != "";
+	if (keyed) {
+		text += "\nwhen (webgpu || webgl2) {\n" +
+			"\texport function " + dispatcher + "(index: int32): GPUShaderModuleDescriptor {\n" +
+			"\t\treturn irProgramModule(index);\n\t}\n} else {\n";
+	}
+	let armsWritten = 0;
 	for (let targetIndex = 0; targetIndex < ARMS.length; targetIndex++) {
 		const language = ARMS[targetIndex].language;
+		const anyOfAll = keyed ?
+			ARMS[targetIndex].anyOfAll.filter((all) => !(all.length == 1 &&
+				(all[0] == "webgpu" || all[0] == "webgl2"))) :
+			ARMS[targetIndex].anyOfAll;
+		if (anyOfAll.length == 0) { continue; }
 		const keepSource = language == "metal_ios";
 		let texts: Map<string, string> = new Map();
 		let constants: Map<string, string> = new Map();
@@ -654,9 +555,11 @@ function moduleText(
 			blobs += "\tconst " + blobPrefix(language) + key + " = \"" +
 				base64 + "\";\n";
 		}
-		text += (targetIndex == 0 ? "\nwhen (" : " else when (") + armCondition(ARMS[targetIndex]) +
+		text += (armsWritten == 0 ? "\nwhen (" : " else when (") +
+			armCondition({ ...ARMS[targetIndex], anyOfAll }) +
 			") {\n" +
 			(blobs != "" ? blobs + "\n" : "") + functions.join("\n") + "}";
+		armsWritten++;
 	}
 	if (dispatcher != "") {
 		let arms = "";
@@ -671,7 +574,24 @@ function moduleText(
 			"\t\tunreachable;\n\t}\n" +
 			"\treturn match (index) {\n" + arms + "\t};\n}";
 	}
-	return text + "\n";
+	return text + (keyed ? "\n}\n" : "\n");
+}
+
+function irRowsText(programs: Program[]): string {
+	let rows = "";
+	for (const program of programs) {
+		rows += "\t" + quotedSource([
+			program.name,
+			program.source,
+			program.vertex,
+			program.fragment,
+			program.features.length == 0 ? "-" : program.features.join(":"),
+			program.needsVertexStorage ? "VERTEX_STORAGE" : "-",
+		].join(" ")) + ",\n";
+	}
+	return "// Generated by tools/irPrograms.ms from programKeys.txt; do not edit.\n// One row per " +
+		"keyed program, in door order: name, preset, vertex, fragment, features, need.\n\n" +
+		"export const PROGRAM_IR_ROWS: string[] = [\n" + rows + "];\n";
 }
 
 function main(): void {
@@ -711,6 +631,7 @@ function main(): void {
 		out + "/programModules.ms",
 		moduleText(keyed, "../webgpu/types.ms", "gpu3dShaderModule", counts, dxbc, metallib),
 	);
+	keep(out + "/programIrRows.ms", irRowsText(keyed));
 	keep(
 		out + "/shader2dModules.ms",
 		moduleText(void2d, "../webgpu/types.ms", "", counts, dxbc, metallib),

@@ -269,6 +269,7 @@ import "./shaderStatementCheck";
 import "./shaderProgramCheck";
 import "./shaderModuleCheck";
 import "./void3dModuleCheck";
+import "./programIrCheck";
 import "./shaderComputeCheck";
 import "./shaderComputeProgramCheck";
 import "./shaderComputeOpsCheck";
