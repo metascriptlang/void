@@ -7419,6 +7419,31 @@ back to the material, so a node never makes a non-casting material cast.
   `tests/integration/shadowFlags.ms` (gate3d stage `shadow-flags`), whose control fails on both
   named messages. D3D11, GL and the web builds have not run it.
 
+### Pulse against syncPose, per joint (2026-12-02)
+
+Asked by the Pulse arc (Pulse `docs/ANIMATION.md` milestone I: a skinned glTF driven by the core
+matches today's crossfade, cost per joint measured against `syncPose`).
+
+**Rotation as a quaternion.** Pulse has only Number and Color values (`pulse/src/document.ms:3-6`), so
+`src/motion/bindings.ms` binds `quatX`, `quatY`, `quatZ`, `quatW` as four Number tracks on one
+object slot. The adapter keeps the raw components and writes the normalised quaternion on every
+component write, so the pose is the component lerp normalised, as `AnimationClock`'s `blendTo`
+interpolates (`animation.ms:403`, `Quat.nlerp`). The adapter sees one component at a time, so a
+document carries its quaternion keys in one hemisphere (a key whose dot with the previous one is
+negative is negated, the loop's closing key included); binding `quat*` and `rotation*` on one slot,
+and writing a zero quaternion, fail by name.
+
+**Result.** `tests/bench/benchPulseJoints.ms` on Fox.glb's Run clip baked to 35 frames at 30 fps,
+20 animated joints, 500 instances, 300 ticks of 1/50 s (C release, `-d:voidDummy`): the worst
+joint-local deviation between the two paths is 3.8e-6 against Pulse's 0.01 tolerance
+(`ANIMATION.md:358`), and 2.695 with Pulse started one frame ahead. `src/test/pulseJointsCheck.ms`
+pins it on a 12-frame synthetic clip: red at 0.0110 when the write does not normalise. Cost, rtx
+(Ryzen 9950X), msc `ef8b28e0fdf`, in a quiet window, six interleaved pairs, load 0-3%: `syncPose`
+11.8-12.3 ns per joint per frame, Pulse 883-958 ns, about 78 times. Pulse runs 10 Number tracks a
+joint (translation and scale through the adapter's x/y/z and scaleX/Y/Z, rotation through the four
+quaternion tracks), and each quaternion component write is a `setLocal`, four a joint a frame. An
+earlier run under load (34-67%) read 1,500-2,800 ns; it is superseded.
+
 ### Animation instances share a clip; retargeted joints (2026-11-04)
 
 One clip plays on many hierarchies, each instance with its own clock and binding, and a joint can
