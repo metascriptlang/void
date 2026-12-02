@@ -77,6 +77,7 @@ import "./coverageOracleCheck";
 import "./gradientCheck";
 import "./imageStyleCheck";
 import "./uiPipelineCheck";
+import "./clipVariantCheck";
 import "./snapCheck";
 import "./rendererCheck";
 import "./rendererAdoptCheck";
