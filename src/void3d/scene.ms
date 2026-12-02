@@ -1805,7 +1805,7 @@ export function syncWorld(scene: Scene3D): int32 {
 			synced = synced + descend(scene, row, skipped);
 		}
 	}
-	while ((scene.moved.length as int32) > 0) { scene.moved.pop(); }
+	scene.moved.length = 0;
 	if (following) {
 		scene.followPass = scene.followPass + 1;
 		for (let k = 0; k < (scene.follows.length as int32); k++) {
