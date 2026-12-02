@@ -239,7 +239,7 @@ The JS entry copies of the `TextLayout` readers are gone: typing's "other" flow 
 
 ### Sprites gap, attributed (2026-12-02)
 
-These were measured on m1m with msc `ef8b28e0fdf` on void `1ef02abe` (tree `0710f801`), `bench/web` sprites, 3 runs
+These were measured on m1m with msc `ef8b28e0fdf` on void main `d5e6eef8` plus the fix below (tree `0710f801`), `bench/web` sprites, 3 runs
 (`baseline/sprites-m1m-2026-12-02.json`). The 1-minute load was 19-29 during the run, from other jobs
 and Chrome. The JS medians held across three separate runs that day: 5.83-5.94 ms on WebGPU and
 5.92-5.98 ms on WebGL2.
@@ -249,7 +249,7 @@ and Chrome. The JS medians held across three separate runs that day: 5.83-5.94 m
 | WebGPU | 1.62 (1.68) | 5.94 (6.56) | 1.12 (1.22) |
 | WebGL2 | 1.60 (1.66) | 5.98 (6.38) | 1.06 (1.19) |
 
-**Fixed in Void at `1ef02abe`.** On WebGPU, `writeBuffer` turned a plain-array span into its typed
+**Fixed in Void at `bccfa140`.** On WebGPU, `writeBuffer` turned a plain-array span into its typed
 array with `TypedArray.from({ length }, closure)`, one closure call per float (`typedElements`,
 `src/webgpu/js/backend.jms`). That took 30.4 % of the JS-WebGPU page. A loop gives the same values
 (84 element-kind, base and offset cases compared in node) at about 20x the speed.
