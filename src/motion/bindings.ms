@@ -48,6 +48,10 @@ export enum ObjectProperty {
 	ScaleX,
 	ScaleY,
 	ScaleZ,
+	QuatX,
+	QuatY,
+	QuatZ,
+	QuatW,
 }
 
 function nodeProperty(slot: string, name: string): NodeProperty {
@@ -78,6 +82,10 @@ function objectProperty(slot: string, name: string): ObjectProperty {
 		case "scaleX": return ObjectProperty.ScaleX;
 		case "scaleY": return ObjectProperty.ScaleY;
 		case "scaleZ": return ObjectProperty.ScaleZ;
+		case "quatX": return ObjectProperty.QuatX;
+		case "quatY": return ObjectProperty.QuatY;
+		case "quatZ": return ObjectProperty.QuatZ;
+		case "quatW": return ObjectProperty.QuatW;
 		default: fail(slot + "." + name + " is not a Void 3D object property");
 	}
 }
@@ -89,6 +97,14 @@ function uniformScale(slot: string, axes: float32[]): float64 {
 		}
 	}
 	return axes[0];
+}
+
+function refuseRotationOverlap(slot: string, properties: string[]): void {
+	const quaternion = properties.some((p: string): boolean => p.startsWith("quat"));
+	const euler = properties.some((p: string): boolean => p.startsWith("rotation"));
+	if (quaternion && euler) {
+		fail(slot + " binds a quaternion rotation and Euler rotation angles; both write one rotation");
+	}
 }
 
 function refuseScaleOverlap(slot: string, properties: string[]): void {
@@ -186,6 +202,8 @@ export class ObjectRotation {
 	written: Quat = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 	source: Quat = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 	sourceAngles: Euler = { x: 0.0, y: 0.0, z: 0.0 };
+	raw: Quat = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+	rawWritten: Quat = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
 	constructor(scene: Scene3D, id: NodeId3D) {
 		this.scene = scene;
@@ -200,6 +218,14 @@ export class ObjectRotation {
 			this.sourceAngles = this.angles;
 		}
 		return this.angles;
+	}
+
+	// The four components the quaternion bindings animate, kept unnormalised: each component is
+	// interpolated on its own and only the written rotation is a unit quaternion, so the pose is
+	// the component lerp normalised.
+	components(rotation: Quat): Quat {
+		if (!sameQuat(rotation, this.rawWritten)) { this.raw = rotation; }
+		return this.raw;
 	}
 }
 
@@ -225,6 +251,16 @@ function rotate(b: ObjectBinding, t: Transform3D, angles: Euler): void {
 	setLocal(b.scene, b.id, { ...t, rotation: b.rotation.written });
 }
 
+function rotateQuat(b: ObjectBinding, t: Transform3D, raw: Quat): void {
+	if (raw.x * raw.x + raw.y * raw.y + raw.z * raw.z + raw.w * raw.w === 0.0) {
+		fail(b.slot + "." + b.name + " writes a zero quaternion");
+	}
+	const r = b.rotation;
+	r.raw = raw;
+	r.rawWritten = raw.normalized();
+	setLocal(b.scene, b.id, { ...t, rotation: r.rawWritten });
+}
+
 export function writeObject(b: ObjectBinding, value: MotionValue): void {
 	const v = numberOf(b.slot, b.name, value);
 	if (!b.scene.isLive(b.id)) { return; }
@@ -236,6 +272,10 @@ export function writeObject(b: ObjectBinding, value: MotionValue): void {
 		case ObjectProperty.RotationX: rotate(b, t, { ...b.rotation.held(t.rotation), x: v }); break;
 		case ObjectProperty.RotationY: rotate(b, t, { ...b.rotation.held(t.rotation), y: v }); break;
 		case ObjectProperty.RotationZ: rotate(b, t, { ...b.rotation.held(t.rotation), z: v }); break;
+		case ObjectProperty.QuatX: rotateQuat(b, t, { ...b.rotation.components(t.rotation), x: v }); break;
+		case ObjectProperty.QuatY: rotateQuat(b, t, { ...b.rotation.components(t.rotation), y: v }); break;
+		case ObjectProperty.QuatZ: rotateQuat(b, t, { ...b.rotation.components(t.rotation), z: v }); break;
+		case ObjectProperty.QuatW: rotateQuat(b, t, { ...b.rotation.components(t.rotation), w: v }); break;
 		case ObjectProperty.Scale: setLocal(b.scene, b.id, { ...t, scale: { x: v, y: v, z: v } }); break;
 		case ObjectProperty.ScaleX: setLocal(b.scene, b.id, { ...t, scale: { ...t.scale, x: v } }); break;
 		case ObjectProperty.ScaleY: setLocal(b.scene, b.id, { ...t, scale: { ...t.scale, y: v } }); break;
@@ -252,6 +292,10 @@ export function readObject(b: ObjectBinding): MotionValue {
 		case ObjectProperty.RotationX: return numberValue(b.rotation.held(t.rotation).x);
 		case ObjectProperty.RotationY: return numberValue(b.rotation.held(t.rotation).y);
 		case ObjectProperty.RotationZ: return numberValue(b.rotation.held(t.rotation).z);
+		case ObjectProperty.QuatX: return numberValue(b.rotation.components(t.rotation).x);
+		case ObjectProperty.QuatY: return numberValue(b.rotation.components(t.rotation).y);
+		case ObjectProperty.QuatZ: return numberValue(b.rotation.components(t.rotation).z);
+		case ObjectProperty.QuatW: return numberValue(b.rotation.components(t.rotation).w);
 		case ObjectProperty.Scale: return numberValue(uniformScale(b.slot, [t.scale.x, t.scale.y, t.scale.z]));
 		case ObjectProperty.ScaleX: return numberValue(t.scale.x);
 		case ObjectProperty.ScaleY: return numberValue(t.scale.y);
@@ -395,6 +439,7 @@ export class VoidBindings {
 
 	object(slot: string, scene: Scene3D, id: NodeId3D, properties: string[]): void {
 		refuseScaleOverlap(slot, properties);
+		refuseRotationOverlap(slot, properties);
 		const rotation = objectRotation(scene, id);
 		for (const name of properties) {
 			const b: ObjectBinding = { slot, name, scene, id, property: objectProperty(slot, name), rotation };
