@@ -19,6 +19,7 @@ import "./textLayoutCheck";
 import "./nerdFontCheck";
 import "./lineShapesCheck";
 import "./labelTextCheck";
+import "./shapeCacheCheck";
 import "./glyphRetryCheck";
 import "./textMetricsCheck";
 import "./textGammaCheck";
