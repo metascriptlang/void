@@ -237,6 +237,59 @@ The JS entry copies of the `TextLayout` readers are gone: typing's "other" flow 
 (WebGPU) and 0.47 s (WebGL2). The sprites page is unchanged: its bundle still holds 302 (WebGL2) / 273
 (WebGPU) entry copies, and JS takes 3.7-6.5x wasm's time there.
 
+### Sprites gap, attributed (2026-12-02)
+
+These were measured on m1m with msc `ef8b28e0fdf` on void `1ef02abe` (tree `0710f801`), `bench/web` sprites, 3 runs
+(`baseline/sprites-m1m-2026-12-02.json`). The 1-minute load was 19-29 during the run, from other jobs
+and Chrome. The JS medians held across three separate runs that day: 5.83-5.94 ms on WebGPU and
+5.92-5.98 ms on WebGL2.
+
+| CPU/frame ms (p95) | wasm | JS | Pixi |
+|---|---:|---:|---:|
+| WebGPU | 1.62 (1.68) | 5.94 (6.56) | 1.12 (1.22) |
+| WebGL2 | 1.60 (1.66) | 5.98 (6.38) | 1.06 (1.19) |
+
+**Fixed in Void at `1ef02abe`.** On WebGPU, `writeBuffer` turned a plain-array span into its typed
+array with `TypedArray.from({ length }, closure)`, one closure call per float (`typedElements`,
+`src/webgpu/js/backend.jms`). That took 30.4 % of the JS-WebGPU page. A loop gives the same values
+(84 element-kind, base and offset cases compared in node) at about 20x the speed.
+
+- JS-WebGPU sprites fell from 10.50 to 5.83-5.94 ms.
+- JS-WebGPU EditorTyping `present` fell from 19.86 to 5.99 ms.
+- JS-WebGPU goldens stayed equal to wasm, 123 of 123.
+
+WebGL2 already used `Float32Array.from(array)` (`typedOf`, `src/webgpu/gl/glCalls.jms`).
+
+**Where the remaining JS time goes.** Chrome's profiler sampled each page's first 4 s on the same tree,
+with identifiers kept (`VOID_JS_KEEP_NAMES=1 BENCH_PROFILE_MS=4000`). Shares are of busy time:
+
+| share | WebGL2 | WebGPU | how it was measured | owner |
+|---|---:|---:|---|---|
+| struct copies (`msValCopy_*`) | 21.8 % | 22.0 % | profile self time. Before the fix, deleting the 302 / 273 entry copies from the bundle by hand saved 1.2 ms on both backends (5.87 → 4.67, 10.50 → 9.28) | compiler card `2026-12-02-js-struct-copy-kept-for-a-write-that-cannot-reach-it`, fixed on wt/fix-js-copy-unreachable-write and waiting for its gate. The local and ternary copies: `2026-10-28-js-copies-where-c-moves`, design |
+| small struct helpers (`vec2`, `rgba`, `trs2d`, `star_`) | 13.5 % | 15.5 % | profile self time. In node, a helper V8 does not inline costs about 40 % more than its inlined form, from one object per result | compiler card `2026-12-02-js-small-struct-results-allocate-where-c-keeps-them-in-registers`, design |
+| GC | 5.4 % | 6.4 % | profile | garbage from the two rows above |
+| Void's walk and record (`scanOrder`, `drawOwn`, `emitNode`, `putSpriteInstance`, ...) | 51.6 % | 45.0 % | profile. Deleting 1927 of the 2915 bounds checks by hand changed nothing: 5.81 / 6.06 ms against 5.94 / 5.98 | the code wasm runs in 1.6 ms for the whole frame, spread over about 20 functions with none above 7 %. V8's JIT against ahead-of-time wasm; nothing cheaper to remove was found |
+| browser, GPU calls, rest of upload | 7.6 % | 11.0 % | profile | browser |
+
+**CPU per flow, editor scenes, again** (`sh scripts/webFlows.sh`, the same day, host and msc, the fix in the tree,
+load 17-20). Total ms over the run, as in the table further up:
+
+| scene, backend | build | first paint | present/frame | walk | layout | shaping | upload | other |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Editor, WebGPU | wasm | 30.7 | 0.08 | 11.9 | 4.2 | 2.0 | 3.3 | 105.1 |
+| Editor, WebGPU | JS | 141.2 | 0.18 | 20.8 | 24.1 | 56.6 | 44.8 | 96.5 |
+| Editor, WebGL2 | wasm | 27.3 | 0.04 | 12.9 | 5.6 | 1.1 | 4.6 | 108.0 |
+| Editor, WebGL2 | JS | 133.7 | 0.17 | 19.8 | 26.1 | 51.5 | 72.3 | 104.1 |
+| EditorTyping, WebGPU | wasm | 28.8 | 1.26 | 125.7 | 19.3 | 6.0 | 4.7 | 80.3 |
+| EditorTyping, WebGPU | JS | 132.4 | 5.99 | 331.6 | 171.7 | 60.1 | 48.7 | 378.6 |
+| EditorTyping, WebGL2 | wasm | 28.3 | 1.19 | 125.3 | 16.8 | 6.8 | 3.6 | 99.5 |
+| EditorTyping, WebGL2 | JS | 133.9 | 6.91 | 344.9 | 192.3 | 64.0 | 79.8 | 496.0 |
+
+The Editor at rest presents in under 0.2 ms on every build. Typing on JS costs 5-6x wasm, the same
+ratio as the sprites page. The typing page was not profiled by cause this time. Its walk and layout
+flows run the same struct-heavy void2d and text code, so the owners in the table above are the
+expected ones there too; that is a judgment, not a measurement.
+
 ## Remaining proof
 
 Compiler fixes for the three reproduced issues below are delivered in installed BUILD
@@ -288,5 +341,5 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   `void2d.html?wgpu&js&entry=mainCampfireWeb`) passes `scripts/webPresent.mjs`: 4 frames presented,
   90.8 % of pixels differ from the clear colour, no exception. Its bundle is 13.1 MB unzipped
   (every WGSL program; inbox `2026-11-28-campfire-js-bundle-carries-every-wgsl-program`).
-- **CPU per flow** is measured above; every row is to be taken again once the param-copy fix is
-  installed.
+- **CPU per flow** was taken again on 2026-12-02 ("Sprites gap, attributed" above). Take it again
+  when compiler card `2026-12-02-js-struct-copy-kept-for-a-write-that-cannot-reach-it` syncs.
