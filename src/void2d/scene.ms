@@ -17,7 +17,7 @@ when (voidProfiler) {
 	import { profilerPolledDirty } from "./frameMarks";
 	import { profilerPrepare, profilerDraw } from "./profilerOverlay";
 }
-import { advanceBlink, cursorShown, labelTexts, NO_LABEL_TEXT } from "./labelText";
+import { advanceBlink, blinkDueSeconds, cursorShown, labelTexts, NO_LABEL_TEXT } from "./labelText";
 import {
 	Color,
 	Transform2D,
@@ -120,6 +120,26 @@ export function tick(this s: Scene2D, dt: float32): void {
 			_ => {},
 		}
 	}
+}
+
+// Seconds until tick next changes a pixel, the soonest caret flip or Anim frame; Infinity when
+// none is due, so a host can sleep until then (Flutter blinks its caret on a timer, not frames).
+export function nextChangeSeconds(this s: Scene2D): float32 {
+	s.requireOpen("nextChangeSeconds");
+	let soonest: float32 = Infinity as float32;
+	for (let i: int32 = 0; i < (s.kinds.length as int32); i++) {
+		const payload: int32 = s.payloads[i];
+		let due: float32 = Infinity as float32;
+		match (s.kinds[i]) {
+			DrawKind.Anim => { due = s.anims[payload].animDueSeconds(); },
+			DrawKind.Label => {
+				if (payload != NO_LABEL_TEXT) { due = blinkDueSeconds(labelTexts[payload]); }
+			},
+			_ => {},
+		}
+		if (due < soonest) { soonest = due; }
+	}
+	return soonest;
 }
 
 function wholeSceneUnits(window: float32, design: float32, zoom: float64): float32 {

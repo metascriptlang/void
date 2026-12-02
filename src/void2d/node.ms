@@ -344,32 +344,64 @@ export function advanceAnim(this s: Scene2D, payload: int32, dt: float32): void 
 		console.log(`void2d: an Anim was advanced by ${dt} s; time only moves forward`);
 		unreachable;
 	}
-	const len: int32 = s.anims[payload].frames.length as int32;
-	if (s.anims[payload].paused || len == 0) { return; }
-	const step: float32 = dt * s.anims[payload].speed;
-	s.anims[payload].clock = s.anims[payload].clock + step;
-	const total: float32 = cycleMs(s.anims[payload]);
-	if (total <= 0.0) { return; }
-	const looping: boolean = s.anims[payload].looping;
-	let wide: float64 = (s.anims[payload].carryMs as float64) + (step as float64) * 1000.0;
-	if (looping) { wide = wide - Math.floor(wide / (total as float64)) * (total as float64); }
+	if (s.anims[payload].paused || (s.anims[payload].frames.length as int32) == 0) { return; }
+	s.anims[payload].clock = s.anims[payload].clock + dt * s.anims[payload].speed;
+	const landed: AnimLanding = s.anims[payload].landing(dt);
+	s.anims[payload].current = landed.current;
+	s.anims[payload].carryMs = landed.carryMs;
+}
+
+struct AnimLanding {
+	current: int32;
+	carryMs: float32;
+}
+
+// The frame a playing Anim shows after dt more seconds, and the milliseconds carried into it.
+function landing(this a: AnimFrames, dt: float32): AnimLanding {
+	const len: int32 = a.frames.length as int32;
+	const total: float32 = cycleMs(a);
+	if (total <= 0.0) { return { current: a.current, carryMs: a.carryMs }; }
+	const step: float32 = dt * a.speed;
+	let wide: float64 = (a.carryMs as float64) + (step as float64) * 1000.0;
+	if (a.looping) { wide = wide - Math.floor(wide / (total as float64)) * (total as float64); }
 	let carry: float32 = wide as float32;
-	let current: int32 = s.anims[payload].current;
-	let delay: float32 = s.anims[payload].frameDelayMs(current);
+	let current: int32 = a.current;
+	let delay: float32 = a.frameDelayMs(current);
 	while (carry >= delay) {
 		carry = carry - delay;
 		if (current + 1 < len) {
 			current = current + 1;
-		} else if (looping) {
+		} else if (a.looping) {
 			current = 0;
 		} else {
 			carry = 0.0;
 			break;
 		}
-		delay = s.anims[payload].frameDelayMs(current);
+		delay = a.frameDelayMs(current);
 	}
-	s.anims[payload].current = current;
-	s.anims[payload].carryMs = carry;
+	return { current: current, carryMs: carry };
+}
+
+// Seconds of advanceAnim after which the shown frame changes; Infinity when it never will:
+// paused, still, one frame, a stopped one-shot, or a loop whose other frames all last 0 ms.
+export function animDueSeconds(this a: AnimFrames): float32 {
+	const len: int32 = a.frames.length as int32;
+	const total: float32 = cycleMs(a);
+	if (a.paused || a.speed <= 0.0 || len < 2 || total <= 0.0) { return Infinity as float32; }
+	const delay: float32 = a.frameDelayMs(a.current);
+	if (a.looping ? delay >= total : a.current == len - 1) { return Infinity as float32; }
+	const left: float32 = delay > a.carryMs ? delay - a.carryMs : 0.0;
+	let due: float32 = (((left as float64) / 1000.0) / (a.speed as float64)) as float32;
+	let nudge: float32 = (due > 0.000001 ? due : 0.000001) * 0.0000001;
+	for (let k: int32 = 0; a.landing(due).current == a.current; k++) {
+		if (k == 64) {
+			console.log(`void2d: an Anim on frame ${a.current} with ${a.carryMs} ms carried never changes frame`);
+			unreachable;
+		}
+		due = due + nudge;
+		nudge = nudge * 2.0;
+	}
+	return due;
 }
 
 function freshBits(): BitSet<Changed> {
