@@ -196,10 +196,15 @@ export function spriteFs(input: SpriteInput, b: SpriteBindings): Vec4f {
 	if (clipCoverage <= 0.0) {
 		discard();
 	}
-	const c = textureSample(b.spriteTex, b.spriteSmp, input.uv) * input.color;
-	const straight = vec4f(mix(c.xyz, c.xyz * input.color.w, input.srcPremult), c.w);
+	return spriteShade(textureSample(b.spriteTex, b.spriteSmp, input.uv), input.color,
+		input.srcPremult) * clipCoverage;
+}
+
+function spriteShade(sampled: Vec4f, tint: Vec4f, srcPremult: float32): Vec4f {
+	const c = sampled * tint;
+	const straight = vec4f(mix(c.xyz, c.xyz * tint.w, srcPremult), c.w);
 	const premult = vec4f(straight.xyz * straight.w, straight.w);
-	return mix(premult, straight, input.srcPremult) * clipCoverage;
+	return mix(premult, straight, srcPremult);
 }
 
 export const SPRITE_MULTI_SLOTS: int32 = 15;
@@ -292,58 +297,60 @@ export function spriteMultiFs(input: SpriteMultiInput, b: SpriteMultiBindings): 
 	if (clipCoverage <= 0.0) {
 		discard();
 	}
+	return spriteShade(spriteMultiSample(input.slot, input.uv, b), input.color, input.srcPremult) *
+		clipCoverage;
+}
+
+function spriteMultiSample(slot: int32, uv: Vec2f, b: SpriteMultiBindings): Vec4f {
 	let sampled = vec4f(0.0);
-	switch (input.slot) {
+	switch (slot) {
 		case 0:
-			sampled = textureSample(b.spriteTex0, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex0, b.spriteSmp, uv);
 			break;
 		case 1:
-			sampled = textureSample(b.spriteTex1, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex1, b.spriteSmp, uv);
 			break;
 		case 2:
-			sampled = textureSample(b.spriteTex2, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex2, b.spriteSmp, uv);
 			break;
 		case 3:
-			sampled = textureSample(b.spriteTex3, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex3, b.spriteSmp, uv);
 			break;
 		case 4:
-			sampled = textureSample(b.spriteTex4, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex4, b.spriteSmp, uv);
 			break;
 		case 5:
-			sampled = textureSample(b.spriteTex5, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex5, b.spriteSmp, uv);
 			break;
 		case 6:
-			sampled = textureSample(b.spriteTex6, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex6, b.spriteSmp, uv);
 			break;
 		case 7:
-			sampled = textureSample(b.spriteTex7, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex7, b.spriteSmp, uv);
 			break;
 		case 8:
-			sampled = textureSample(b.spriteTex8, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex8, b.spriteSmp, uv);
 			break;
 		case 9:
-			sampled = textureSample(b.spriteTex9, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex9, b.spriteSmp, uv);
 			break;
 		case 10:
-			sampled = textureSample(b.spriteTex10, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex10, b.spriteSmp, uv);
 			break;
 		case 11:
-			sampled = textureSample(b.spriteTex11, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex11, b.spriteSmp, uv);
 			break;
 		case 12:
-			sampled = textureSample(b.spriteTex12, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex12, b.spriteSmp, uv);
 			break;
 		case 13:
-			sampled = textureSample(b.spriteTex13, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex13, b.spriteSmp, uv);
 			break;
 		default:
-			sampled = textureSample(b.spriteTex14, b.spriteSmp, input.uv);
+			sampled = textureSample(b.spriteTex14, b.spriteSmp, uv);
 			break;
 	}
-	const c = sampled * input.color;
-	const straight = vec4f(mix(c.xyz, c.xyz * input.color.w, input.srcPremult), c.w);
-	const premult = vec4f(straight.xyz * straight.w, straight.w);
-	return mix(premult, straight, input.srcPremult) * clipCoverage;
+	return sampled;
 }
 
 export const PATTERN_TIE_BIAS: float32 = 1.0 / 64.0;
@@ -1290,4 +1297,203 @@ function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f
 		alpha = alpha + sAlpha * (1.0 - alpha);
 	}
 	return withEffect(b, vec4f(rgb, alpha), vec3f(1.0));
+}
+
+// The same four programs without the rounded clip, for a draw whose clip radii are all zero: no
+// clipRound or clipCorners varyings and no roundClipCoverage. Each vertex stage is its program's
+// own with those two outputs dropped, each fragment stage its program's with them zero.
+export struct SpritePlainVaryings {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	clipDistance: Vec4f;
+	@builtin(position) clip: Vec4f;
+}
+
+export struct SpritePlainInput {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	clipDistance: Vec4f;
+}
+
+export function spritePlainVs(input: SpriteAttributes, b: SpriteVertexBindings): SpritePlainVaryings {
+	const v = spriteVs(input, b);
+	return {
+		uv: v.uv,
+		color: v.color,
+		srcPremult: v.srcPremult,
+		clipDistance: v.clipDistance,
+		clip: v.clip,
+	};
+}
+
+export function spritePlainFs(input: SpritePlainInput, b: SpriteBindings): Vec4f {
+	const d = input.clipDistance;
+	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
+		discard();
+	}
+	return spriteShade(textureSample(b.spriteTex, b.spriteSmp, input.uv), input.color,
+		input.srcPremult);
+}
+
+export struct SpriteMultiPlainVaryings {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	clipDistance: Vec4f;
+	slot: int32;
+	@builtin(position) clip: Vec4f;
+}
+
+export struct SpriteMultiPlainInput {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	clipDistance: Vec4f;
+	slot: int32;
+}
+
+export function spriteMultiPlainVs(
+	input: SpriteMultiAttributes, b: SpriteVertexBindings,
+): SpriteMultiPlainVaryings {
+	const v = spriteMultiVs(input, b);
+	return {
+		uv: v.uv,
+		color: v.color,
+		srcPremult: v.srcPremult,
+		clipDistance: v.clipDistance,
+		slot: v.slot,
+		clip: v.clip,
+	};
+}
+
+export function spriteMultiPlainFs(input: SpriteMultiPlainInput, b: SpriteMultiBindings): Vec4f {
+	const d = input.clipDistance;
+	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
+		discard();
+	}
+	return spriteShade(spriteMultiSample(input.slot, input.uv, b), input.color, input.srcPremult);
+}
+
+export struct BatchPlainVaryings {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	coverageTexture: float32;
+	clipDistance: Vec4f;
+	pixel: Vec2f;
+	@builtin(position) clip: Vec4f;
+}
+
+export struct BatchPlainInput {
+	uv: Vec2f;
+	color: Vec4f;
+	srcPremult: float32;
+	coverageTexture: float32;
+	clipDistance: Vec4f;
+	pixel: Vec2f;
+}
+
+export function plainVs(input: BatchAttributes, b: BatchVertexBindings): BatchPlainVaryings {
+	const v = vs(input, b);
+	return {
+		uv: v.uv,
+		color: v.color,
+		srcPremult: v.srcPremult,
+		coverageTexture: v.coverageTexture,
+		clipDistance: v.clipDistance,
+		pixel: v.pixel,
+		clip: v.clip,
+	};
+}
+
+export function plainFs(input: BatchPlainInput, b: BatchBindings): Vec4f {
+	const uvDx = dpdx(input.uv);
+	const uvDy = dpdy(input.uv);
+	const d = input.clipDistance;
+	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
+		discard();
+	}
+	return batchColor({
+		uv: input.uv,
+		color: input.color,
+		srcPremult: input.srcPremult,
+		coverageTexture: input.coverageTexture,
+		clipDistance: d,
+		clipRound: vec4f(0.0),
+		clipCorners: vec4f(0.0),
+		pixel: input.pixel,
+	}, b, uvDx, uvDy);
+}
+
+export struct UiPlainVaryings {
+	vLocalHalf: Vec4f;
+	vUvAa: Vec4f;
+	vRadii: Vec4f;
+	vBorders: Vec4f;
+	vParams0: Vec3f;
+	vParams1: Vec4f;
+	vFill: Vec4f;
+	vBorder: Vec4f;
+	vExtra: Vec4f;
+	clipDistance: Vec4f;
+	vPixel: Vec2f;
+	@builtin(position) clip: Vec4f;
+}
+
+export struct UiPlainInput {
+	vLocalHalf: Vec4f;
+	vUvAa: Vec4f;
+	vRadii: Vec4f;
+	vBorders: Vec4f;
+	vParams0: Vec3f;
+	vParams1: Vec4f;
+	vFill: Vec4f;
+	vBorder: Vec4f;
+	vExtra: Vec4f;
+	clipDistance: Vec4f;
+	vPixel: Vec2f;
+}
+
+export function uiPlainVs(input: UiAttributes, b: UiVertexBindings): UiPlainVaryings {
+	const v = uiVs(input, b);
+	return {
+		vLocalHalf: v.vLocalHalf,
+		vUvAa: v.vUvAa,
+		vRadii: v.vRadii,
+		vBorders: v.vBorders,
+		vParams0: v.vParams0,
+		vParams1: v.vParams1,
+		vFill: v.vFill,
+		vBorder: v.vBorder,
+		vExtra: v.vExtra,
+		clipDistance: v.clipDistance,
+		vPixel: v.vPixel,
+		clip: v.clip,
+	};
+}
+
+export function uiPlainFs(input: UiPlainInput, b: UiBindings): Vec4f {
+	const uvDx = dpdx(input.vUvAa.xy);
+	const uvDy = dpdy(input.vUvAa.xy);
+	const d = input.clipDistance;
+	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
+		discard();
+	}
+	return uiColor({
+		vLocalHalf: input.vLocalHalf,
+		vUvAa: input.vUvAa,
+		vRadii: input.vRadii,
+		vBorders: input.vBorders,
+		vParams0: input.vParams0,
+		vParams1: input.vParams1,
+		vFill: input.vFill,
+		vBorder: input.vBorder,
+		vExtra: input.vExtra,
+		clipDistance: d,
+		clipRound: vec4f(0.0),
+		clipCorners: vec4f(0.0),
+		vPixel: input.vPixel,
+	}, b, uvDx, uvDy);
 }
