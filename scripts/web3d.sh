@@ -10,6 +10,7 @@ set -e
 cd "$(dirname "$0")/.."
 PORT="${VOID_WEB_PORT:-8751}"
 OUT=out/web3d
+mkdir -p out
 CHROME="${CHROME:-$(node scripts/chromePath.mjs)}"
 
 # name:pixel-art setting, or name:- for a check with only the core run.
