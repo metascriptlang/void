@@ -4,25 +4,16 @@
 import { sinf, cosf } from "../math/mat4";
 import { Texture } from "../gpu/texture";
 import { RenderTarget } from "../gpu/target";
+import { Color, rgba } from "./color";
+export { Color, rgba } from "./color";
 
 export struct Vec2 {
 	x: float32;
 	y: float32;
 }
 
-export struct Color {
-	r: float32;
-	g: float32;
-	b: float32;
-	a: float32;
-}
-
 export function vec2(x: float32, y: float32): Vec2 {
 	return { x: x, y: y };
-}
-
-export function rgba(r: float32, g: float32, b: float32, a: float32): Color {
-	return { r: r, g: g, b: b, a: a };
 }
 
 // h2d.Drawable.smooth is `Null<Bool>`: null means "whatever the scene says". There is no
