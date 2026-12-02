@@ -196,8 +196,8 @@ function writeQuad(
 	out[at + 3] = w;
 }
 
-// Keeps the records some cluster lists, as Bevy's prepare_lights writes only the lights its
-// assignment found in view: `keptRecords` names them in record order, and the index lists and the
+// Keeps the records some cluster lists, as the reference writes only the lights its assignment
+// found in view: `keptRecords` names them in record order, and the index lists and the
 // block's shadow and cookie ids, which name a record, are renumbered to the kept ones. A named
 // record no cluster lists is no longer a record, so its id becomes 0, which no record matches.
 function keepListedRecords(
