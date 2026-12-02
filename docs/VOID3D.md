@@ -6852,9 +6852,19 @@ light block's caster and cookie ids, and the record texture holds the kept recor
 `clusterFrameCheck` against the full assignment. Measured on m1m (Metal, 1 sample, 1800x1080, msc
 `ef8b28e0fdf`, three interleaved pairs of 12 s, load average 10-13): `frameBlocks` 2.35-2.46 ms in both
 arms, `prepareFrame` 2.78-2.89 ms in both, `collectLights` 8.7-13.8 ms in both, about 260-280 frames per
-run in either arm. So the frame on this host does not move. The cost left on the CPU is
-`collectLights`, which still writes all 100k lights each frame where the reference extracts only the
-visible ones (`light.rs:297-330`); it needs the view, which `collectLights` does not take. Not
+run in either arm. So the frame on this host does not move: the cost was in `collectLights`,
+which wrote all 100k lights each frame. `collectLights` and `collectLightsFor` now take the view
+(optional; without it every light is collected as before) and write records only for the lights
+whose range sphere meets its frustum, as the reference tests every light's sphere against the
+frustum and extracts only the visible ones (`bevy_light` `cluster/assign.rs:541-556`, `bevy_pbr`
+`render/light.rs:324,388`); a shadow caster outside the frustum gets no record and no map, as there.
+A grown record writes every slot, so the JS build holds numbers where the C build holds zeros
+(compiler card `2026-12-02-js-growing-a-scalar-vec-by-length-leaves-undefined-where-c-leaves-zero`).
+m1m, three interleaved pairs, old arm from `23ecff15`: `collectLights` 12.3-12.5 ms (one pair 4.8)
+-> 2.4-2.8 ms, `prepareFrame` 2.6 -> 1.3-1.5 ms, `frameBlocks` 2.2 -> 1.2 ms; frames 298-300 in both
+(vsync). Pinned by `collectVisibleLightsCheck` against the full collection (red with the rejection
+removed or a visible light rejected; on JS, red without the zeroing: `value undefined not in range`).
+Not
 measured: the GPU. `BENCH_LIGHTS_GPU=1` reads the door's timer, and on Metal it reports a median of
 130-155 ms a frame with both passes equal, longer than the 46 ms between frames, so the timer is not
 read as GPU time here; the frame interval is vsync-quantized on this host (the Metal host ignores
