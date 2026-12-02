@@ -222,7 +222,7 @@ export function `*`(this a: Mat4, b: Mat4): Mat4 {
 }
 
 // h3d.Matrix.multiply3x4: both operands affine, the 4th column is forced to (0, 0, 0, 1).
-export function multiplyAffine(this a: Mat4, b: Mat4): Mat4 {
+@inline export function multiplyAffine(this a: Mat4, b: Mat4): Mat4 {
 	return {
 		m11: a.m11 * b.m11 + a.m12 * b.m21 + a.m13 * b.m31,
 		m12: a.m11 * b.m12 + a.m12 * b.m22 + a.m13 * b.m32,
@@ -555,7 +555,7 @@ export function normalMatrix(this m: Mat4): Mat4 {
 }
 
 // Local transform of h3d.scene.Object: scale, then rotate, then translate.
-export function composeTransform(position: Vec3, rotation: Quat, scale: Vec3): Mat4 {
+@inline export function composeTransform(position: Vec3, rotation: Quat, scale: Vec3): Mat4 {
 	const r: Mat4 = rotation.toMatrix();
 	return {
 		m11: r.m11 * scale.x, m12: r.m12 * scale.x, m13: r.m13 * scale.x, m14: 0.0,
@@ -795,7 +795,7 @@ export function `*`(this a: Quat, b: Quat): Quat {
 	};
 }
 
-export function toMatrix(this q: Quat): Mat4 {
+@inline export function toMatrix(this q: Quat): Mat4 {
 	const xx: float32 = q.x * q.x;
 	const xy: float32 = q.x * q.y;
 	const xz: float32 = q.x * q.z;
