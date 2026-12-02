@@ -267,7 +267,7 @@ extern function padded(
 extern function typedElements<T>(
 	data: Readonly<Span<T>>,
 	kind: int32,
-): Js from "((d,k)=>{const b=d.base,o=d.off,n=d.len,K=[Float32Array,Float64Array,Int8Array,Uint8Array,Int16Array,Uint16Array,Int32Array,Uint32Array,BigInt64Array,BigUint64Array][k];if(b instanceof K)return new K(b.buffer,b.byteOffset+o*K.BYTES_PER_ELEMENT,n);const f=k===8?(v)=>BigInt.asIntN(64,BigInt(v)):k===9?(v)=>BigInt.asUintN(64,BigInt(v)):(v)=>v;return ArrayBuffer.isView(b)?K.from(b.subarray(o,o+n),f):K.from({length:n},(_,i)=>f(b[o+i]));})(#,#)";
+): Js from "((d,k)=>{const b=d.base,o=d.off,n=d.len,K=[Float32Array,Float64Array,Int8Array,Uint8Array,Int16Array,Uint16Array,Int32Array,Uint32Array,BigInt64Array,BigUint64Array][k];if(b instanceof K)return new K(b.buffer,b.byteOffset+o*K.BYTES_PER_ELEMENT,n);const t=new K(n);if(k<8){for(let i=0;i<n;i++)t[i]=b[o+i];return t;}const f=k===8?(v)=>BigInt.asIntN(64,BigInt(v)):(v)=>BigInt.asUintN(64,BigInt(v));for(let i=0;i<n;i++)t[i]=f(b[o+i]);return t;})(#,#)";
 
 const NONE: Js = jsNull();
 
