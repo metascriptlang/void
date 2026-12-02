@@ -6871,6 +6871,23 @@ the six presets with many moving nodes, by 1.3-2.9 times: Bevy propagates on eve
 `CHUNK_SIZE` batches, skipping trees `mark_dirty_trees` (`:46`) left clean), and `syncWorld` walks on
 one.
 
+Propagating on the pool the way void lends work, measured worse and not kept (2026-12-03). The
+reference's workers write each entity's `GlobalTransform` in place, disjoint entities on different
+threads (`systems.rs:422-500`, `unsafe`). void's pool idiom is `cullFanOut`'s: a task reads lent,
+read-only rows and returns its result, and the caller places it. Built that way (`syncWorld` placing
+the changed roots and their first levels, `spawn`ing the subtrees below as row ranges that return
+rows and world matrices, the caller writing them back in batch order), it agreed with a plain
+recursive computation (`sceneSyncReferenceCheck`, red when a batch is dropped) and was slower on
+every preset: rtx, quiet, 16 cores, three interleaved rounds, ms a frame one thread -> fanned out:
+large_tree 15.4-15.7 -> 24.6-29.7, deep_tree 21.5-21.9 -> 29.7-32.0, humanoids_active 14.7-15.1 ->
+25.1-26.5, humanoids_mixed 5.1 -> 16.7-16.8, wide_tree 6.9-7.1 -> 20.6-21.7, update_shallow 4.9-5.0
+-> 15.3-15.6, update_leaves 3.9 -> 4.9, chain 0.062 -> 0.096. The write-back on one thread, the
+per-frame vectors and the result copies cost more than the propagation they share out. The patch is
+kept at `~/metascript/.scratch/void3d-m5-f4/fanOutPropagation.patch`. Matching the reference here
+needs tasks that write disjoint rows of a shared table in place, which void's pool does not lend
+today; until then the lever is the one-thread cost per node (`perf` cannot open the cycles event on
+rtx; not measured yet).
+
 **many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
 clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
 `cluster/assign.rs:546-700` at `2bddbdfd7`; `clusters.ms:606-675`), and writes GPU records only for
