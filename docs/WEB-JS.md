@@ -173,6 +173,28 @@ The two columns are in different units (JS gzip before minification, wasm raw co
 where each page's bytes sit, not which share wins; the page totals above are the comparison, and
 there JS takes half the bytes.
 
+**Re-measured 2026-12-02.** Same command, run on m1m with msc `ef8b28e0fdf`, void main `480dd45c`
+(tree `b1570c79`). The page totals:
+
+| backend | wasm + glue | JS shipped | JS / wasm |
+|---|---:|---:|---:|
+| WebGPU | 485 473 + 33 773 = 519 246 | 257 036 | 49.5 % |
+| WebGL2 | 485 562 + 34 032 = 519 594 | 268 393 | 51.7 % |
+
+The JS split, in gzip bytes before minification:
+
+| share | WebGPU | WebGL2 |
+|---|---:|---:|
+| `src/void2d` | 259 326 | 258 110 |
+| GPU layer | 104 464 | 127 236 |
+| `src/assets` | 39 323 | 39 288 |
+| `std` | 14 824 | 14 901 |
+| `src/examples`, `src/shader`, `src/math`, yoga | 7 501 | 7 557 |
+| runtime | 78 | 78 |
+
+The wasm split was not taken again, because m1m has no `llvm-nm`. Every JS share has shrunk since
+2026-11-22, by 0.3 % (`src/assets`) up to 7 % (`std`).
+
 **CPU, 10 000 moving sprites** (`bench/web`, `--only void-js-*,void-wasm-*`, m1m, Chrome 149,
 3 runs, `bench/web/baseline/sprites-m1m-2026-11-22.json`). m1m's 1-minute load stood at 183-233 on
 8 cores during the run, with no process using much CPU: after a crash at 01:01Z over a hundred
