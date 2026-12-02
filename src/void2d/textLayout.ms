@@ -25,6 +25,8 @@ import {
 	isFontFace,
 } from "./font";
 import { Color } from "./types";
+import { Align, TextStyle } from "./textStyle";
+export { Align, TextStyle } from "./textStyle";
 import { CellMetrics, InkBox, cellConstraint, constrainInk, uniformEquivalent } from "./nerdFont";
 import { GraphemeCursor, startGraphemes, breaksBefore } from "./grapheme";
 import { lineBreaks } from "./lineBreak";
@@ -117,23 +119,6 @@ export const PLAIN_LINES: LineOptions = {
 	hangingIndent: 0.0,
 	forceWidth: 0.0,
 };
-
-export enum Align {
-	Left,
-	Right,
-	Center,
-	MultilineRight,
-	MultilineCenter,
-}
-
-export struct TextStyle {
-	font: FontId;
-	size: float32;
-	letterSpacing: float32;
-	lineSpacing: float32;
-	maxWidth: float32;
-	align: Align;
-}
 
 export struct LaidGlyph {
 	face: int32;

@@ -15,6 +15,8 @@ import {
 } from "./face";
 import { graphemeProperty } from "./grapheme";
 import { fontBytesFind } from "./fontBytes";
+import { FontId, DEFAULT_FONT } from "./textStyle";
+export { FontId, DEFAULT_FONT } from "./textStyle";
 
 when (voidSprites) {
 	import { spriteFace, spriteCell, SpriteCell } from "./face";
@@ -56,10 +58,6 @@ export struct FaceCandidate {
 }
 
 export type FaceResolver = (query: FaceQuery) => FaceCandidate[];
-
-export type FontId = distinct int32;
-@delegate export function `==`(this a: FontId, b: FontId): boolean;
-export const DEFAULT_FONT: FontId = 0 as FontId;
 
 export enum FontError {
 	NoFamily,
