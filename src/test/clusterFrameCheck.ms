@@ -1,20 +1,23 @@
 import { Vec3, vec3, axisAngle } from "../math/math3d";
 import { Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
 import {
-	ClusterAssignment, ClusterConfig, ClusterLight, ClusterLightKind,
+	ClusterAssignment, ClusterConfig, ClusterError, ClusterLight, ClusterLightKind, assignLights,
 } from "../void3d/clusters";
 import {
 	ClusterFrame, ClusterFrameError, assignFrame, clusterLightsOf, fillClusterLights, recordCountOf,
 } from "../void3d/clusterFrame";
 import { clusterIndexOf } from "../void3d/clusterLookup";
-import { RecordTexture, recordTexture } from "../void3d/clusterTextures";
+import { RecordTexture, fillRecordTexture, recordTexture } from "../void3d/clusterTextures";
 import { DrawContext, DrawItem } from "../void3d/draw";
 import {
 	LIGHT_CLUSTER_FACTORS,
 	LIGHT_CLUSTER_GRID,
 	LIGHT_CLUSTER_SCREEN,
 	LIGHT_CLUSTER_VIEW,
+	LIGHT_COOKIE,
+	LIGHT_CUBE_CASTER,
 	LIGHT_RECORD_LENGTH,
+	LIGHT_SPOT_CASTER,
 	LIGHT_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
@@ -131,7 +134,7 @@ test "a rectangle clusters by its range plus the distance to its corner" {
 
 test "the record texture starts at the first record, past the header" {
 	const lights: Vec<float32> = lightsOf();
-	const texture: RecordTexture = recordTexture(lights, LIGHT_UNIFORM_LENGTH);
+	const texture: RecordTexture = recordTexture(lights, LIGHT_UNIFORM_LENGTH, [0, 1]);
 	for (let i = 0; i < 2 * LIGHT_RECORD_LENGTH; i++) {
 		assert texture.floats[i] == lights[LIGHT_UNIFORM_LENGTH + i];
 	}
@@ -254,4 +257,80 @@ test "a frame after the depth range settled grows none of the frame's scratch" {
 	assert frame.clusterLights.length == 2;
 	assert sameInts(first.value.lightIndices, second.value.lightIndices);
 	assert sameInts(first.value.offsets, second.value.offsets);
+}
+
+let seed: uint32 = 0x2545f491;
+
+function nextUnit(): float32 {
+	seed = seed ^ (seed << 13);
+	seed = seed ^ (seed >> 17);
+	seed = seed ^ (seed << 5);
+	return ((seed >> 8) as float32) / 16777216.0;
+}
+
+const SCATTERED: int32 = 400;
+
+function scatteredLights(): Vec<float32> {
+	const scene: Scene3D = Scene3D.create(DrawContext.withUniformCapacity(0));
+	for (let i = 0; i < SCATTERED; i++) {
+		const at: Vec3 = vec3(nextUnit() * 80.0 - 40.0, nextUnit() * 20.0 - 10.0, nextUnit() * 80.0 - 60.0);
+		const light: LightInstance = i % 7 == 3
+			? { ...POINT, kind: LightKind.Spot, radius: 2.0 + nextUnit() * 4.0,
+				shape: { ...POINT.shape, angle: 0.8, falloff: 0.1 } }
+			: { ...POINT, radius: 1.0 + nextUnit() * 3.0 };
+		const _added = addLightNode(scene, scene.rootId(), Transform3D.fromTranslation(at), light);
+	}
+	let lights: Vec<float32> = [];
+	const collected: Result<int32, LightError> = collectLights(scene, lights);
+	if (!collected.ok || collected.value != SCATTERED) { unreachable; }
+	return move lights;
+}
+
+function recordAt(lights: Readonly<Span<float32>>, record: int32, k: int32): float32 {
+	return lights[LIGHT_UNIFORM_LENGTH + record * LIGHT_RECORD_LENGTH + k];
+}
+
+test "the records kept are the ones the clusters list, each cluster listing the same lights" {
+	const lights: Vec<float32> = scatteredLights();
+	const view: CameraView = viewOf(false, 0.5);
+	const config: ClusterConfig = ClusterConfig.defaults();
+	const oracle: Result<ClusterAssignment, ClusterError> =
+		assignLights(config, view, view.texelWidth, view.texelHeight, null,
+			clusterLightsOf(lights, SCATTERED));
+	assert oracle.ok;
+	if (!oracle.ok) { return; }
+	const frame: ClusterFrame = ClusterFrame.create(config);
+	let block: Vec<float32> = headerOnly();
+	const listed: int32 = oracle.value.lightIndices[0];
+	let unlisted: int32 = -1;
+	for (let i = 0; i < SCATTERED && unlisted < 0; i++) {
+		let found: boolean = false;
+		for (const index of oracle.value.lightIndices) { if (index == i) { found = true; } }
+		if (!found) { unlisted = i; }
+	}
+	assert unlisted >= 0;
+	block[LIGHT_SPOT_CASTER] = (listed + 1) as float32;
+	block[LIGHT_CUBE_CASTER] = (unlisted + 1) as float32;
+	block[LIGHT_COOKIE] = (listed + 1) as float32;
+	const assigned = assignFrame(frame, lights, view, false, block);
+	assert assigned.ok;
+	if (!assigned.ok) { return; }
+	const got: ClusterAssignment = assigned.value;
+	assert sameInts(got.offsets, oracle.value.offsets) && sameInts(got.counts, oracle.value.counts);
+	assert sameInts(got.pointCounts, oracle.value.pointCounts);
+	assert got.lightIndices.length == oracle.value.lightIndices.length;
+	let staged: RecordTexture = { width: 256, height: 0, floats: [] };
+	fillRecordTexture(staged, lights, LIGHT_UNIFORM_LENGTH, frame.keptRecords);
+	for (let i = 0; i < got.lightIndices.length; i++) {
+		const kept: int32 = got.lightIndices[i];
+		const was: int32 = oracle.value.lightIndices[i];
+		for (let k = 0; k < LIGHT_RECORD_LENGTH; k++) {
+			assert staged.floats[kept * LIGHT_RECORD_LENGTH + k] == recordAt(lights, was, k);
+		}
+	}
+	assert frame.keptRecords.length < SCATTERED && frame.keptRecords.length > 0;
+	assert block[LIGHT_CLUSTER_SCREEN + 2] == (frame.keptRecords.length as float32);
+	assert block[LIGHT_SPOT_CASTER] == (got.lightIndices[0] + 1) as float32;
+	assert block[LIGHT_COOKIE] == block[LIGHT_SPOT_CASTER];
+	assert block[LIGHT_CUBE_CASTER] == 0.0;
 }

@@ -77,7 +77,7 @@ export function sceneLights(
 		pointCounts: [count],
 		lightIndices: indices,
 	};
-	const recordData = recordTexture(floats, 0);
+	const recordData = recordTexture(floats, 0, indices);
 	const clusterData = clusterTexture(one);
 	const indexData = indexTexture(one);
 	return {

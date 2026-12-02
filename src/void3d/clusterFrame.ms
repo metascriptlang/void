@@ -42,12 +42,14 @@ import {
 	LIGHT_CLUSTER_GRID,
 	LIGHT_CLUSTER_SCREEN,
 	LIGHT_CLUSTER_VIEW,
+	LIGHT_CUBE_CASTER,
 	LIGHT_KIND_CAPSULE,
 	LIGHT_KIND_RECTANGLE,
 	LIGHT_KIND_SPOT,
 	LIGHT_RECORD_COLOR,
 	LIGHT_RECORD_LENGTH,
 	LIGHT_RECORD_SHAPE,
+	LIGHT_SPOT_CASTER,
 	LIGHT_UNIFORM_LENGTH,
 } from "./gpu3d";
 
@@ -65,6 +67,7 @@ struct DataImage {
 }
 
 const NO_IMAGE: DataImage = { image: 0, view: 0, height: 0 };
+const NOT_KEPT: int32 = -1;
 
 // With no view the depth is 0, which the perspective slice would take the log of.
 const EMPTY_GRID_SLICES_LINEARLY: float32 = 1.0;
@@ -81,6 +84,8 @@ export interface ClusterFrame {
 	closed: boolean;
 	scratch: ClusterScratch;
 	clusterLights: Vec<ClusterLight>;
+	keptRecords: Vec<int32>;
+	keptIndex: Vec<int32>;
 	recordStaging: RecordTexture;
 	clusterStaging: DataTexture;
 	indexStaging: DataTexture;
@@ -99,6 +104,8 @@ export function create(this typeof ClusterFrame, config: ClusterConfig): Cluster
 		closed: false,
 		scratch: ClusterScratch.create(),
 		clusterLights: [],
+		keptRecords: [],
+		keptIndex: [],
 		recordStaging: { width: DATA_TEXTURE_WIDTH, height: 0, floats: [] },
 		clusterStaging: { width: DATA_TEXTURE_WIDTH, height: 0, words: [] },
 		indexStaging: { width: DATA_TEXTURE_WIDTH, height: 0, words: [] },
@@ -189,6 +196,40 @@ function writeQuad(
 	out[at + 3] = w;
 }
 
+// Keeps the records some cluster lists, as Bevy's prepare_lights writes only the lights its
+// assignment found in view: `keptRecords` names them in record order, and the index lists and the
+// block's shadow and cookie ids, which name a record, are renumbered to the kept ones. A named
+// record no cluster lists is no longer a record, so its id becomes 0, which no record matches.
+function keepListedRecords(
+	ref frame: ClusterFrame,
+	ref assignment: ClusterAssignment,
+	count: int32,
+	block: Span<float32>,
+): void {
+	while ((frame.keptIndex.length as int32) < count) { frame.keptIndex.push(NOT_KEPT); }
+	for (let i = 0; i < count; i++) { frame.keptIndex[i] = NOT_KEPT; }
+	for (const listed of assignment.lightIndices) { frame.keptIndex[listed] = 0; }
+	while ((frame.keptRecords.length as int32) > 0) { const _dropped = frame.keptRecords.pop(); }
+	for (let i = 0; i < count; i++) {
+		if (frame.keptIndex[i] == NOT_KEPT) { continue; }
+		frame.keptIndex[i] = frame.keptRecords.length as int32;
+		frame.keptRecords.push(i);
+	}
+	for (let at = 0; at < (assignment.lightIndices.length as int32); at++) {
+		assignment.lightIndices[at] = frame.keptIndex[assignment.lightIndices[at]];
+	}
+	renumberRecordId(frame, block, LIGHT_SPOT_CASTER, count);
+	renumberRecordId(frame, block, LIGHT_CUBE_CASTER, count);
+	renumberRecordId(frame, block, LIGHT_COOKIE, count);
+}
+
+function renumberRecordId(frame: ClusterFrame, block: Span<float32>, at: int32, count: int32): void {
+	const named: int32 = block[at] as int32;
+	if (named < 1 || named > count) { return; }
+	const kept: int32 = frame.keptIndex[named - 1];
+	block[at] = kept == NOT_KEPT ? 0.0 : (kept + 1) as float32;
+}
+
 // The frame's assignment of `lights` (collectLights' span) to `view`'s clusters, with the light
 // block's cluster fields written into `block`. A frame with no positioned light needs no view: its
 // one cluster lists nothing. `rowsFromBottom` is the backend's (door.ms originTopLeft negated).
@@ -205,6 +246,7 @@ export function assignFrame(
 	const count: int32 = counted.value;
 	const bottom: float32 = rowsFromBottom ? 1.0 : 0.0;
 	if (count == 0) {
+		while ((frame.keptRecords.length as int32) > 0) { const _dropped = frame.keptRecords.pop(); }
 		writeQuad(block, LIGHT_CLUSTER_GRID, 1.0, 1.0, 1.0, EMPTY_GRID_SLICES_LINEARLY);
 		writeQuad(block, LIGHT_CLUSTER_FACTORS, 0.0, 0.0, 0.0, 0.0);
 		writeQuad(block, LIGHT_CLUSTER_VIEW, 0.0, 0.0, 0.0, 0.0);
@@ -217,7 +259,7 @@ export function assignFrame(
 		frame.config, view, view.texelWidth, view.texelHeight, frame.farthestZ,
 		frame.clusterLights);
 	if (!assigned.ok) { return Result.err(ClusterFrameError.Clusters); }
-	const assignment: ClusterAssignment = assigned.value;
+	let assignment: ClusterAssignment = assigned.value;
 	frame.farthestZ = assignment.farthestZ;
 	const viewFromWorld: Mat4 = view.basis.makeCameraMatrix(view.eye);
 	const clipFromView: Mat4 = viewFromWorld.inverseAffine() * view.viewProj;
@@ -226,11 +268,12 @@ export function assignFrame(
 	const grid = params.clusterGrid;
 	const factors = params.clusterFactors;
 	const forward = view.basis.forward;
+	keepListedRecords(frame, assignment, count, block);
 	writeQuad(block, LIGHT_CLUSTER_GRID, grid.x, grid.y, grid.z, grid.w);
 	writeQuad(block, LIGHT_CLUSTER_FACTORS, factors.x, factors.y, factors.z, factors.w);
 	writeQuad(block, LIGHT_CLUSTER_VIEW, forward.x, forward.y, forward.z, -forward.dot(view.eye));
 	writeQuad(block, LIGHT_CLUSTER_SCREEN, bottom, view.texelHeight as float32,
-		count as float32, 0.0);
+		(frame.keptRecords.length as int32) as float32, 0.0);
 	return Result.ok(assignment);
 }
 
@@ -273,7 +316,7 @@ export function uploadFrame(
 	if (frame.closed) { stopOnClosed("uploadFrame"); }
 	const now: uint32 = frameIndex();
 	const rewrite: boolean = frame.writtenFrame == now;
-	fillRecordTexture(frame.recordStaging, lights, LIGHT_UNIFORM_LENGTH);
+	fillRecordTexture(frame.recordStaging, lights, LIGHT_UNIFORM_LENGTH, frame.keptRecords);
 	fillClusterTexture(frame.clusterStaging, assignment);
 	fillIndexTexture(frame.indexStaging, assignment);
 	if (frame.generation != contextGeneration()) { frame.sampler = 0; }

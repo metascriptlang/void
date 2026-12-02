@@ -8,6 +8,7 @@
 import { vec4f } from "../shader/std";
 import { ClusterParams } from "./clusterLookup";
 import { ClusterAssignment, clusterFactors } from "./clusters";
+import { LIGHT_RECORD_LENGTH } from "./gpu3d";
 
 export const DATA_TEXTURE_WIDTH: int32 = 256;
 
@@ -94,30 +95,39 @@ export struct RecordTexture {
 	floats: Vec<float32>;
 }
 
-// The light records texture: `lights` from `first` on (gpu3d.ms LIGHT_RECORD_LENGTH floats a
-// light) in rows of DATA_TEXTURE_WIDTH texels, so texel t sits at (t % width, t / width) as
-// clusterLookup.ms reads. Reuses `texture`'s floats when the size is unchanged.
+// The light records texture: the records of `lights` (gpu3d.ms LIGHT_RECORD_LENGTH floats a
+// light, from `first` on) named by `kept`, in that order, in rows of DATA_TEXTURE_WIDTH texels, so
+// texel t sits at (t % width, t / width) as clusterLookup.ms reads. Reuses `texture`'s floats when
+// the size is unchanged.
 export function fillRecordTexture(
 	ref texture: RecordTexture,
 	lights: Readonly<Span<float32>>,
 	first: int32,
+	kept: Readonly<Span<int32>>,
 ): void {
-	const length: int32 = (lights.length as int32) - first;
+	const length: int32 = (kept.length as int32) * LIGHT_RECORD_LENGTH;
 	const height: int32 = rowsFor(Math.ceil((length as float64) / 4.0) as int32);
 	const size: int32 = DATA_TEXTURE_WIDTH * height * 4;
 	if ((texture.floats.length as int32) != size) {
 		texture.floats = [];
 		for (let i = 0; i < size; i++) { texture.floats.push(0.0); }
 	}
-	for (let i = 0; i < size; i++) {
-		texture.floats[i] = i < length ? lights[first + i] : 0.0;
+	for (let record = 0; record < (kept.length as int32); record++) {
+		const from: int32 = first + kept[record] * LIGHT_RECORD_LENGTH;
+		const to: int32 = record * LIGHT_RECORD_LENGTH;
+		for (let i = 0; i < LIGHT_RECORD_LENGTH; i++) { texture.floats[to + i] = lights[from + i]; }
 	}
+	for (let i = length; i < size; i++) { texture.floats[i] = 0.0; }
 	texture.width = DATA_TEXTURE_WIDTH;
 	texture.height = height;
 }
 
-export function recordTexture(lights: Readonly<Span<float32>>, first: int32): RecordTexture {
+export function recordTexture(
+	lights: Readonly<Span<float32>>,
+	first: int32,
+	kept: Readonly<Span<int32>>,
+): RecordTexture {
 	let texture: RecordTexture = { width: DATA_TEXTURE_WIDTH, height: 0, floats: [] };
-	fillRecordTexture(texture, lights, first);
+	fillRecordTexture(texture, lights, first, kept);
 	return texture;
 }
