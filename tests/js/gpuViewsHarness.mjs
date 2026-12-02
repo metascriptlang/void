@@ -128,6 +128,7 @@ function step() { const q = rafQueue; rafQueue = []; clock += 16; q.forEach((f) 
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const errors = [];
 const onError = (e) => errors.push(e.message);
+const canvasesDrawn = () => logs.filter((l) => l.startsWith("void js view canvas ")).map((l) => l.slice("void js view canvas ".length)).join(",");
 const drawn = () => logs.filter((l) => l.startsWith("void js view frame")).map((l) => l.slice("void js view frame ".length));
 const trace = (from) => globalThis.__door.slice(from).filter((n) => n !== "doorSetup" && n !== "doorShutdown");
 const door = () => globalThis.__door.filter((n) => n === "doorSetup" || n === "doorShutdown").join(",");
@@ -154,6 +155,7 @@ if (backend === "gl") {
 	const stopA = globalThis.voidStart(a, onError);
 	await settle();
 	check("the first view draws", tick(), "doorBeginScreenPass,doorCommit 300x150");
+	check("currentCanvas in the frame callback is the canvas voidStart was given", canvasesDrawn(), "a");
 	check("a second WebGL2 view is refused, naming the case", refusal(() => globalThis.voidStart(b, onError)), "void: voidViewCreate: WebGL2 runs one view at a time; stop view 1 first");
 	check("a refused start takes its canvas attribute back", `${a.attrs.get("data-void-view")} ${b.attrs.size}`, "1 0");
 	check("the refusal leaves the live view drawing", tick(), "doorBeginScreenPass,doorCommit 300x150");
@@ -172,6 +174,7 @@ if (backend === "gl") {
 	check("the door is set up once for both", door(), "doorShutdown,doorSetup");
 	check("each view's canvas is configured once, on that device", `${a.context.configures.length} ${b.context.configures.length} ${a.context.configures[0].device === devices[0] && b.context.configures[0].device === devices[0]}`, "1 1 true");
 	check("both views draw each tick in insertion order, each on its own surface", tick(), "use:a,doorBeginScreenPass,doorCommit,use:b,doorBeginScreenPass,doorCommit 300x150,200x100");
+	check("currentCanvas in each frame callback is that view's canvas", canvasesDrawn(), "a,b");
 	check("the loop is one frame callback", rafQueue.length, 1);
 
 	a.clientWidth = 400;

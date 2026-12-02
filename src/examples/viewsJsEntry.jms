@@ -1,12 +1,16 @@
 import { doorBeginScreenPass, doorCommit } from "../gpu/doorGpu";
 import { fbHeight, fbWidth } from "../host/gpu";
-import { embedRegister } from "../host/gpuViews";
+import { currentCanvas, embedRegister } from "../host/gpuViews";
+import { Js } from "../platform/web/window";
+
+extern function canvasName(canvas: Js): string from "((c)=>String(c.name??c.id))(#)";
 
 function init(): void {
 	console.log("void js view init");
 }
 
 function frame(): void {
+	console.log(`void js view canvas ${canvasName(currentCanvas())}`);
 	console.log(`void js view frame ${fbWidth()}x${fbHeight()}`);
 	doorBeginScreenPass(0.1, 0.2, 0.3, 1.0);
 	doorCommit();
