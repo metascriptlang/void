@@ -3,16 +3,15 @@ import { GltfData } from "../../src/void3d/gltf";
 import { GltfCurvePath, sample } from "../../src/void3d/gltfCurve";
 import { DrawContext } from "../../src/void3d/draw";
 import {
-	Scene3D, NodeId3D, Transform3D, addGroup, closeScene, setName, setAnimatedLocal,
+	Scene3D, NodeId3D, Transform3D, addGroup, closeScene, setName,
 } from "../../src/void3d/scene";
 import {
 	AnimationClock, Interpolation, ObjectAnimation, addTrack, createInstance, syncPose, update,
 } from "../../src/void3d/animation";
 import { VoidClock } from "../../src/motion/clock";
 import { VoidBindings } from "../../src/motion/bindings";
-import { MotionDocument, MotionKeyframe, MotionTrack, MotionValue, ValueKind, linearKeyframe, numberValue } from "pulse/src/document";
-import { MotionBinding, MotionPlayer, motionOptions } from "pulse/src/player";
-import { MotionTarget } from "pulse/src/target";
+import { MotionDocument, MotionKeyframe, MotionTrack, ValueKind, linearKeyframe } from "pulse/src/document";
+import { MotionPlayer, motionOptions } from "pulse/src/player";
 
 export const POSE_TOLERANCE: float64 = 0.01;
 export const SAMPLING: float64 = 30.0;
@@ -178,7 +177,7 @@ export function syncInstances(
 	return out;
 }
 
-const CHANNELS: Vec<string> = ["x", "y", "z", "qx", "qy", "qz", "qw", "scaleX", "scaleY", "scaleZ"];
+const CHANNELS: string[] = ["x", "y", "z", "quatX", "quatY", "quatZ", "quatW", "scaleX", "scaleY", "scaleZ"];
 
 function channelOf(t: Transform3D, channel: int32): float64 {
 	return match (channel) {
@@ -195,13 +194,28 @@ function channelOf(t: Transform3D, channel: int32): float64 {
 	};
 }
 
-function track(slot: string, channel: int32, baked: BakedClip, joint: int32): MotionTrack {
+// Pulse lerps each component on its own, so a key whose quaternion is in the far hemisphere of
+// the previous one is negated first, as the nearest-hemisphere lerp of syncPose does; the loop's
+// closing key is the first one aligned the same way.
+function alignedColumn(baked: BakedClip, joint: int32): Vec<Transform3D> {
+	let column: Vec<Transform3D> = [];
+	for (let f = 0; f <= baked.frames; f++) {
+		const key: Transform3D = baked.keys[joint][f == baked.frames ? 0 : f];
+		if (f == 0 || column[f - 1].rotation.dot(key.rotation) >= 0.0) {
+			column.push(key);
+		} else {
+			const q: Quat = key.rotation;
+			column.push({ ...key, rotation: { x: -q.x, y: -q.y, z: -q.z, w: -q.w } });
+		}
+	}
+	return column;
+}
+
+function track(slot: string, channel: int32, baked: BakedClip, column: Vec<Transform3D>): MotionTrack {
 	let keyframes: MotionKeyframe[] = [];
-	const frames: int32 = baked.frames;
-	for (let f = 0; f <= frames; f++) {
-		const source: int32 = f == frames ? 0 : f;
+	for (let f = 0; f <= baked.frames; f++) {
 		keyframes.push(linearKeyframe(
-			f.toString(), (f as float64) * 1000.0 / SAMPLING, channelOf(baked.keys[joint][source], channel),
+			f.toString(), (f as float64) * 1000.0 / SAMPLING, channelOf(column[f], channel),
 		));
 	}
 	return { slot: slot, property: CHANNELS[channel], kind: ValueKind.Number, keyframes: keyframes };
@@ -211,45 +225,13 @@ export function pulseDocument(baked: BakedClip): MotionDocument {
 	let tracks: MotionTrack[] = [];
 	for (let j = 0; j < baked.joints.length; j++) {
 		const slot: string = "j" + baked.joints[j].toString();
-		for (let c = 0; c < 10; c++) { tracks.push(track(slot, c as int32, baked, j as int32)); }
+		const column: Vec<Transform3D> = alignedColumn(baked, j as int32);
+		for (let c = 0; c < 10; c++) { tracks.push(track(slot, c as int32, baked, column)); }
 	}
 	return {
 		version: 1,
 		root: "main",
 		clips: [{ id: "main", duration: (baked.frames as float64) * 1000.0 / SAMPLING, tracks: tracks, placements: [], labels: [] }],
-	};
-}
-
-struct QuatBinding {
-	scene: Scene3D;
-	id: NodeId3D;
-	channel: int32;
-}
-
-function writeQuat(b: QuatBinding, value: MotionValue): void {
-	if (!b.scene.isLive(b.id)) { return; }
-	const t: Transform3D = b.scene.nodes[b.id.index].local;
-	const v: float32 = value.number as float32;
-	switch (b.channel) {
-		case 3: setAnimatedLocal(b.scene, b.id, { ...t, rotation: { ...t.rotation, x: v } }); break;
-		case 4: setAnimatedLocal(b.scene, b.id, { ...t, rotation: { ...t.rotation, y: v } }); break;
-		case 5: setAnimatedLocal(b.scene, b.id, { ...t, rotation: { ...t.rotation, z: v } }); break;
-		default: setAnimatedLocal(b.scene, b.id, { ...t, rotation: { ...t.rotation, w: v } }); break;
-	}
-}
-
-function readQuat(b: QuatBinding): MotionValue {
-	return numberValue(channelOf(b.scene.nodes[b.id.index].local, b.channel));
-}
-
-function quatBinding(scene: Scene3D, id: NodeId3D, slot: string, channel: int32): MotionBinding {
-	const b: QuatBinding = { scene: scene, id: id, channel: channel };
-	return {
-		slot: slot,
-		property: CHANNELS[channel],
-		write: (value: MotionValue): void => { writeQuat(b, value); },
-		read: (): MotionValue => readQuat(b),
-		target: new MotionTarget((): MotionValue => readQuat(b), (value: MotionValue): void => { writeQuat(b, value); }),
 	};
 }
 
@@ -278,8 +260,7 @@ export function pulseInstances(
 		const bindings = new VoidBindings();
 		for (const joint of baked.joints) {
 			const slot: string = "j" + joint.toString();
-			bindings.object(slot, scene, ids[joint], ["x", "y", "z", "scaleX", "scaleY", "scaleZ"]);
-			for (let c = 3; c < 7; c++) { bindings.bindings.push(quatBinding(scene, ids[joint], slot, c as int32)); }
+			bindings.object(slot, scene, ids[joint], CHANNELS);
 		}
 		let options = motionOptions(clock.clock);
 		options.repeat = -1;

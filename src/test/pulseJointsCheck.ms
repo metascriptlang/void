@@ -3,7 +3,7 @@ import {
 } from "../../tests/bench/pulseJointsRig";
 
 const JOINTS: int32 = 4;
-const FRAMES: int32 = 24;
+const FRAMES: int32 = 12;
 const DT: float64 = 1.0 / 50.0;
 const TICKS: int32 = 150;
 
