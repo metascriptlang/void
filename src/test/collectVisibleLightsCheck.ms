@@ -151,3 +151,13 @@ test "a vector reused across frames of different counts holds exactly the frame'
 	const _once = frameOf(scene, viewAt(), fresh);
 	assert sameFloats(reused, fresh);
 }
+
+test "every float of a collected frame is a number, the slots a record leaves unset included" {
+	const scene: Scene3D = seededScene();
+	let seen: Vec<float32> = [];
+	const _seen = frameOf(scene, viewAt(), seen);
+	for (let i = 0; i < seen.length; i++) {
+		const f: float32 = seen[i];
+		assert Number.isFinite(f), `float ${i} is ${f}`;
+	}
+}
