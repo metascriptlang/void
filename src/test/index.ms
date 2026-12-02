@@ -229,6 +229,7 @@ import "./animationCheck";
 import "./animationInstanceCheck";
 import "./motionCheck";
 import "./motionConformanceCheck";
+import "./pulseJointsCheck";
 import "./animationComposeCheck";
 import "./animationTransitionCheck";
 import "./animationSmoothTargetCheck";
