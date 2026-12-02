@@ -144,7 +144,8 @@ function buildScene(count: int32): void {
 
 function sortFlow(
 	ref opaque: PassList, ref alpha: PassList, ref additive: PassList, ref decal: PassList,
-	ref toneMapped: PassList,
+	ref toneMapped: PassList, ref beforeToneMap: PassList, ref afterToneMap: PassList,
+	ref overlay: PassList,
 	frustum: Frustum3D,
 ): void {
 	let drawn: Vec<ProgramKey> = [];
@@ -153,7 +154,8 @@ function sortFlow(
 	}
 	let sorted: Vec<float64> = [];
 	for (let frame = 0; frame <= frames; frame++) {
-		const _culled: int32 = collectVisible(opaque, alpha, additive, decal, toneMapped, items,
+		const _culled: int32 = collectVisible(opaque, alpha, additive, decal, toneMapped, beforeToneMap,
+			afterToneMap, overlay, items,
 			context.materials, context.meshData, frustum);
 		const t0: float64 = performance.now();
 		sortByMaterial(opaque, items, drawn, context.materials);
@@ -206,6 +208,9 @@ function cpuFlows(): void {
 	let additive: PassList = PassList.forPhase(Phase.Additive);
 	let decal: PassList = PassList.forPhase(Phase.Decal);
 	let toneMapped: PassList = PassList.forPhase(Phase.DecalAfterToneMap);
+	let beforeToneMap: PassList = PassList.forPhase(Phase.BeforeToneMap);
+	let afterToneMap: PassList = PassList.forPhase(Phase.AfterToneMap);
+	let overlay: PassList = PassList.forPhase(Phase.Overlay);
 	const camera: Vec<float32> = cameraValues;
 	const viewProj: Mat4 = {
 		m11: camera[0], m12: camera[1], m13: camera[2], m14: camera[3],
@@ -231,10 +236,12 @@ function cpuFlows(): void {
 		const light: Result<int32, LightError> = collectLights(scene, lights);
 		if (!light.ok) { unreachable; }
 		const t2: float64 = performance.now();
-		const _culled: int32 = collectVisible(opaque, alpha, additive, decal, toneMapped, items,
+		const _culled: int32 = collectVisible(opaque, alpha, additive, decal, toneMapped, beforeToneMap,
+			afterToneMap, overlay, items,
 			context.materials, context.meshData, frustum);
 		const t3: float64 = performance.now();
 		const _rowsCulled: int32 = collectVisibleCulled(opaque, alpha, additive, decal, toneMapped,
+			beforeToneMap, afterToneMap, overlay,
 			items, context.materials, context.meshData, frustum, scene.itemCulls, trusted);
 		const t4: float64 = performance.now();
 		const ranges: VisibleRange[] = cullRanges(scene.itemCulls, frustum, trusted, shadowOnly, true);
@@ -264,7 +271,8 @@ function cpuFlows(): void {
 	}
 	console.log(`flow.refreshMoving ${movers.length} ${median(moved)} ms`);
 	if (env.get("FLOW_CUBES_SORT") == "1") {
-		sortFlow(opaque, alpha, additive, decal, toneMapped, frustum);
+		sortFlow(opaque, alpha, additive, decal, toneMapped, beforeToneMap, afterToneMap, overlay,
+			frustum);
 	}
 	if (env.get("FLOW_CUBES_SHADOW") == "1") { shadowFlow(); }
 }
