@@ -49,7 +49,7 @@ import {
 	ScopeRecord, NO_SCOPE, pushScope, scopeRow, resolveScopes,
 	pushSpriteInstance, putSpriteInstance, recordSpriteDraw, pipelineAt, runOffset, commandView,
 	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_SLOTS, pipelineWanted,
-	pipelineSlot, wantPipelineSlot,
+	pipelineSlot, wantPipelineSlot, wantJoinedSprites,
 } from "./displayList";
 import { Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
 import { zeroFlags } from "./zeros";
@@ -544,13 +544,15 @@ export function flushTargets(): void {
 	finishRecording();
 	const l: DrawContext2D = currentContext();
 	resolveScopes();
+	const targets: int32 = l.targetsPending ? targetCommandCount() : 0;
+	wantJoinedSprites(l.commands, commandCount(), -1);
+	wantJoinedSprites(l.targetCommands, targets, -1);
 	resolvePipelines();
 	void2dSetDpiScale(l.frameDpi);
-	const targets: int32 = l.targetsPending ? targetCommandCount() : 0;
 	l.targetsPending = false;
 	if (isDefaultContext(l)) {
 		ctx.frameLive = void2dReplayTargets(
-			l.targetCommands, targets,
+			l.commands, commandCount(), l.targetCommands, targets,
 			l.effects, effectCount(),
 			l.scopeValues, l.scopeTotal,
 			l.vertices, vertexCount(),
@@ -559,7 +561,7 @@ export function flushTargets(): void {
 		);
 	} else {
 		ctx.frameLive = void2dReplayList(
-			l.id, l.targetCommands, targets,
+			l.id, l.commands, commandCount(), l.targetCommands, targets,
 			l.effects, effectCount(),
 			l.scopeValues, l.scopeTotal,
 			l.vertices, vertexCount(), l.uploadAll || l.dirtyVertices,
@@ -675,6 +677,7 @@ export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear:
 		const blend: int32 = ctx.commands[base + CMD_BLEND] as int32;
 		wantPipelineSlot(pipelineSlot(program, 1, blend));
 	}
+	wantJoinedSprites(ctx.commands, ctx.commandTotal, 1);
 	resolvePipelines();
 	ctx.prepared = false;
 	useContext(ctx);
@@ -699,7 +702,7 @@ function replayScreen(l: DrawContext2D, from: int32, to: int32): void {
 	void2dSetDpiScale(l.frameDpi);
 	if (!void2dActivateContext(l.id)) { return; }
 	void2dReplay(
-		l.commands[from * COMMAND_FLOATS..to * COMMAND_FLOATS], to - from,
+		l.commands[from * COMMAND_FLOATS..to * COMMAND_FLOATS], to - from, from,
 		l.effects, effectCount(),
 		l.scopeValues, l.scopeTotal,
 		l.vertices, l.spriteInstances, l.uiInstances,

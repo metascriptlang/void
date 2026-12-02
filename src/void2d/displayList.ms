@@ -133,9 +133,10 @@ export enum Program2D {
 	Sprite,
 	Ui,
 	Blur,
+	SpriteMulti,
 }
 
-export const PROGRAMS_2D: int32 = (Program2D.Blur as int32) + 1;
+export const PROGRAMS_2D: int32 = (Program2D.SpriteMulti as int32) + 1;
 export const BLEND_MODES: int32 = (BlendMode.Min as int32) + 1;
 export const PIPELINE_SLOTS: int32 = PROGRAMS_2D * 2 * BLEND_MODES;
 
@@ -1526,6 +1527,39 @@ function breakBetween(
 		return (BreakReason.Sampler as int32) as float32;
 	}
 	return next[nb + CMD_BREAK];
+}
+
+// Two sprite runs in a row that differ only in their view and whose instances are adjacent draw
+// as one spriteMulti draw, PixiJS's Batcher.break over runs instead of elements: every other
+// field, clip and scope included, must match, so the joined draw keeps painter's order.
+export function spriteRunsJoin(cmds: Readonly<Span<float32>>, a: int32, b: int32): boolean {
+	if (!isDraw(cmds, a) || !isDraw(cmds, b) || pipelineAt(cmds, a) != Pipeline.Sprite ||
+		pipelineAt(cmds, b) != Pipeline.Sprite) {
+		return false;
+	}
+	if (cmds[a + CMD_INSTANCE_OFFSET] + cmds[a + CMD_INSTANCE_COUNT] != cmds[b + CMD_INSTANCE_OFFSET]) {
+		return false;
+	}
+	for (let f: int32 = 0; f < COMMAND_FLOATS; f++) {
+		if (f == CMD_BREAK || f == CMD_VIEW || f == CMD_VIEW_HIGH || f == CMD_INSTANCE_OFFSET ||
+			f == CMD_INSTANCE_COUNT) {
+			continue;
+		}
+		if (cmds[a + f] != cmds[b + f]) { return false; }
+	}
+	return true;
+}
+
+// Wants the spriteMulti pipeline of every joined pair, on its recorded target or on `target`
+// when it is 0 or 1.
+export function wantJoinedSprites(cmds: Readonly<Span<float32>>, count: int32, target: int32): void {
+	for (let i: int32 = 1; i < count; i++) {
+		const base: int32 = i * COMMAND_FLOATS;
+		if (!spriteRunsJoin(cmds, base - COMMAND_FLOATS, base)) { continue; }
+		const on: int32 = target >= 0 ? target : (cmds[base + CMD_RT_MODE] != 0.0 ? 1 : 0);
+		wantedPipelines[pipelineSlot(Program2D.SpriteMulti as int32, on,
+			cmds[base + CMD_BLEND] as int32)] = true;
+	}
 }
 
 function recordWidth(pipeline: Pipeline): int32 {

@@ -17,7 +17,7 @@ import {
 } from "./commandFields";
 import {
 	CommandKind, Pipeline, Program2D, PROGRAMS_2D, BLEND_MODES, EFFECT_FLOATS, VERTEX_FLOATS,
-	contextCount, setContextIssuedHook,
+	contextCount, setContextIssuedHook, spriteRunsJoin,
 } from "./displayList";
 import {
 	INITIAL_BUFFER_BYTES, MAX_BUFFER_BYTES, ScissorRect, truncated, deviceScaleOf,
@@ -28,10 +28,11 @@ import {
 } from "./instanceLayout";
 import { floatBits } from "./floatBits";
 import { zeroFloats, zeroWords } from "./zeros";
-import { Mat4x4f, Vec4f, mat4x4f, vec4f } from "../shader/std";
+import { Mat4x4f, Vec2f, Vec4f, mat4x4f, vec4f } from "../shader/std";
 import { uniformSize, writeUniform } from "../shader/uniform";
 import {
-	BatchEffect, BatchParams, BlurParams, SpriteParams, UiEffect, UiParams,
+	BatchEffect, BatchParams, BlurParams, SPRITE_CORNERS, SPRITE_MULTI_SLOTS, SpriteParams, UiEffect,
+	UiParams,
 } from "./shader2d";
 import {
 	MAX_GLYPH_PAGES, PAGE_COVERAGE, PAGE_SDF, PAGE_RGBA, PAGE_MASK, state,
@@ -74,6 +75,7 @@ const PROGRAM_VERTEX: int32 = Program2D.Vertex as int32;
 const PROGRAM_SPRITE: int32 = Program2D.Sprite as int32;
 const PROGRAM_UI: int32 = Program2D.Ui as int32;
 const PROGRAM_BLUR: int32 = Program2D.Blur as int32;
+const PROGRAM_SPRITE_MULTI: int32 = Program2D.SpriteMulti as int32;
 
 const SAMPLER_NEAREST: int32 = 0;
 const SAMPLER_LINEAR: int32 = 1;
@@ -88,18 +90,41 @@ const BLEND_ALPHA: int32 = 1;
 const LIST_VERTEX: int32 = 0;
 const LIST_SPRITE: int32 = 1;
 const LIST_UI: int32 = 2;
+const LIST_SLOT: int32 = 3;
+const LIST_BUFFERS: int32 = 4;
 
-const UNIT_QUAD: float32[] = [
-	0.0, 0.0, 1.0, 0.0, 1.0, 1.0,
-	0.0, 0.0, 1.0, 1.0, 0.0, 1.0,
-];
+function cornerFloats(corners: Readonly<Span<Vec2f>>): float32[] {
+	const out: float32[] = [];
+	for (const c of corners) {
+		out.push(c.x);
+		out.push(c.y);
+	}
+	return out;
+}
+
+const UNIT_QUAD: float32[] = cornerFloats(SPRITE_CORNERS);
 const FULLSCREEN_QUAD: float32[] = [
 	-1.0, -1.0, 0.0, 0.0, 1.0, -1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0,
 	-1.0, -1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, 0.0, 1.0,
 ];
 const WHITE_TEXEL: uint8[] = [255, 255, 255, 255];
 
+// spriteMulti joins of one command list (spriteRunsJoin): end[c] is the last command drawn with c,
+// and every command of a joined group holds the group's views at tableAt, tableCount; tableCount
+// is zero for a command drawn alone. A group cuts where a render target's flip changes or a
+// sixteenth view would enter.
+class JoinPlan {
+	end: Vec<int32> = [];
+	tableAt: Vec<int32> = [];
+	tableCount: Vec<int32> = [];
+	views: Vec<uint32> = [];
+	joined: int32 = 0;
+}
+
 class PreparedContext {
+	plan: JoinPlan = new JoinPlan();
+	srcSlot: uint32 = 0;
+	srcSlotBase: int32 = 0;
 	srcVertex: uint32 = 0;
 	srcSprite: uint32 = 0;
 	srcUi: uint32 = 0;
@@ -115,8 +140,9 @@ class PreparedContext {
 }
 
 class DisplayList {
-	buf: uint32[] = [0, 0, 0];
-	cap: int32[] = [0, 0, 0];
+	buf: uint32[] = [0, 0, 0, 0];
+	cap: int32[] = [0, 0, 0, 0];
+	slots: Vec<float32> = [];
 	updatedFrame: int32 = -1;
 	stale: boolean = false;
 }
@@ -140,6 +166,12 @@ let unitQuad: uint32 = 0;
 let spriteInstanceBase: int32 = 0;
 let spriteInstanceCount: int32 = 0;
 let srcVertex: uint32 = 0;
+let srcSlot: uint32 = 0;
+let srcSlotBase: int32 = 0;
+let screenPlan: JoinPlan = new JoinPlan();
+let pendingPlan: JoinPlan = new JoinPlan();
+const targetPlan: JoinPlan = new JoinPlan();
+let slotScratch: Vec<float32> = [];
 let srcSprite: uint32 = 0;
 let srcUi: uint32 = 0;
 let srcVertexBase: int32 = 0;
@@ -624,6 +656,11 @@ function contextAt(id: int32): PreparedContext {
 export function void2dRememberContext(id: int32, live: boolean): void {
 	if (id < 0) { fail(`void2d: cannot remember context ${id} — invalid id`); }
 	const c: PreparedContext = contextAt(id);
+	const held: JoinPlan = c.plan;
+	c.plan = pendingPlan;
+	pendingPlan = held;
+	c.srcSlot = srcSlot;
+	c.srcSlotBase = srcSlotBase;
 	c.srcVertex = srcVertex;
 	c.srcSprite = srcSprite;
 	c.srcUi = srcUi;
@@ -652,6 +689,9 @@ export function void2dActivateContext(id: int32): boolean {
 	if (c.live && !c.frameUploaded) {
 		fail(`void2d: cannot activate context ${id} — prepared draw has no uploaded sources`);
 	}
+	screenPlan = c.plan;
+	srcSlot = c.srcSlot;
+	srcSlotBase = c.srcSlotBase;
 	srcVertex = c.srcVertex;
 	srcSprite = c.srcSprite;
 	srcUi = c.srcUi;
@@ -725,7 +765,95 @@ function appendFrame<T>(data: Readonly<Span<T>>): int64 {
 	return at;
 }
 
+function replayView(cmds: Readonly<Span<float32>>, base: int32): uint32 {
+	const view: uint32 = commandViewOf(cmds[base..base + COMMAND_FLOATS]);
+	return view == 0 ? whiteView : view;
+}
+
+function slotIn(views: Readonly<Span<uint32>>, from: int32, view: uint32): int32 {
+	for (let k: int32 = from; k < (views.length as int32); k++) {
+		if (views[k] == view) { return k - from; }
+	}
+	return -1;
+}
+
+function isSpriteDraw(cmds: Readonly<Span<float32>>, base: int32): boolean {
+	return field(cmds[base..base + COMMAND_FLOATS], CMD_KIND) == KIND_DRAW &&
+		field(cmds[base..base + COMMAND_FLOATS], CMD_PIPELINE) == PIPELINE_SPRITE;
+}
+
+// Fills `plan` for `count` commands and writes each joined instance's slot into slotScratch,
+// which holds one float per instance of the sprite stream; an instance drawn alone keeps whatever
+// its float held, because only spriteMulti reads the stream.
+function planJoins(cmds: Readonly<Span<float32>>, count: int32, plan: JoinPlan, sprites: int32): void {
+	plan.end.length = 0;
+	plan.tableAt.length = 0;
+	plan.tableCount.length = 0;
+	plan.views.length = 0;
+	plan.joined = 0;
+	let i: int32 = 0;
+	while (i < count) {
+		let j: int32 = i;
+		const at: int32 = plan.views.length as int32;
+		if (isSpriteDraw(cmds, i * COMMAND_FLOATS)) {
+			const first: uint32 = replayView(cmds, i * COMMAND_FLOATS);
+			const flipped: boolean = sampledTarget(first);
+			plan.views.push(first);
+			while (j + 1 < count && spriteRunsJoin(cmds, j * COMMAND_FLOATS, (j + 1) * COMMAND_FLOATS)) {
+				const next: uint32 = replayView(cmds, (j + 1) * COMMAND_FLOATS);
+				if (sampledTarget(next) != flipped) { break; }
+				if (slotIn(plan.views, at, next) < 0) {
+					if ((plan.views.length as int32) - at == SPRITE_MULTI_SLOTS) { break; }
+					plan.views.push(next);
+				}
+				j++;
+			}
+			if (j == i) { plan.views.length = at; }
+		}
+		const n: int32 = (plan.views.length as int32) - at;
+		for (let c: int32 = i; c <= j; c++) {
+			plan.end.push(j);
+			plan.tableAt.push(at);
+			plan.tableCount.push(n);
+			if (n == 0) { continue; }
+			const base: int32 = c * COMMAND_FLOATS;
+			const offset: int32 = field(cmds[base..base + COMMAND_FLOATS], CMD_INSTANCE_OFFSET);
+			const instances: int32 = field(cmds[base..base + COMMAND_FLOATS], CMD_INSTANCE_COUNT);
+			if (offset < 0 || offset + instances > sprites) {
+				fail(`void2d: sprite run ${c} reads instances ${offset}..${offset + instances} of ${sprites}`);
+			}
+			while ((slotScratch.length as int32) < sprites) { slotScratch.push(0.0); }
+			const slot: float32 = slotIn(plan.views, at, replayView(cmds, base)) as float32;
+			for (let k: int32 = offset; k < offset + instances; k++) { slotScratch[k] = slot; }
+			plan.joined += instances;
+		}
+		i = j + 1;
+	}
+}
+
+function planFrame(
+	screen: Readonly<Span<float32>>, screenCount: int32,
+	targets: Readonly<Span<float32>>, targetCount: int32, sprites: int32,
+): int64 {
+	planJoins(screen, screenCount, pendingPlan, sprites);
+	planJoins(targets, targetCount, targetPlan, sprites);
+	srcSlot = 0;
+	srcSlotBase = 0;
+	return pendingPlan.joined + targetPlan.joined > 0 ? (sprites as int64) * 4 : 0;
+}
+
+function uploadSlots(sprites: int32): boolean {
+	const at: int64 = appendFrame(slotScratch[0..sprites]);
+	if (at < 0) { return false; }
+	srcSlot = vbuf;
+	srcSlotBase = at as int32;
+	uploadCount++;
+	uploadBytes += sprites * 4;
+	return true;
+}
+
 export function void2dReplayTargets(
+	screenCommands: Readonly<Span<float32>>, screenCommandCount: int32,
 	targetCommands: Readonly<Span<float32>>, targetCommandCount: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
@@ -743,7 +871,11 @@ export function void2dReplayTargets(
 	const vertexBytes: int64 = (vertexCount as int64) * VERTEX_FLOATS * 4;
 	const spriteBytes: int64 = (spriteCount as int64) * SPRITE_STRIDE;
 	const uiBytes: int64 = (uiCount as int64) * UI_STRIDE;
-	const frameBytes: int64 = (frameVertexBytes as int64) + vertexBytes + spriteBytes + uiBytes;
+	const slotBytes: int64 = planFrame(
+		screenCommands, screenCommandCount, targetCommands, targetCommandCount, spriteCount,
+	);
+	const frameBytes: int64 = (frameVertexBytes as int64) + vertexBytes + spriteBytes + uiBytes +
+		slotBytes;
 	if (frameBytes > (MAX_BUFFER_BYTES as int64)) {
 		droppedFrames++;
 		console.error(
@@ -779,7 +911,10 @@ export function void2dReplayTargets(
 		uploadCount++;
 		uploadBytes += uiBytes as int32;
 	}
-	if (vertexBytes > 0 || spriteBytes > 0 || uiBytes > 0) { frameVertexBytes = frameBytes as int32; }
+	if (slotBytes > 0 && !uploadSlots(spriteCount)) { return false; }
+	if (vertexBytes > 0 || spriteBytes > 0 || uiBytes > 0 || slotBytes > 0) {
+		frameVertexBytes = frameBytes as int32;
+	}
 	srcVertex = vbuf;
 	srcSprite = vbuf;
 	srcUi = vbuf;
@@ -789,8 +924,8 @@ export function void2dReplayTargets(
 	frameUploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, effects, effectCount, scopes, scopeCount, vertices,
-			spriteInstances, uiInstances, 0.0, 0.0,
+			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, scopes,
+			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
 		);
 	}
 	return true;
@@ -806,7 +941,7 @@ export function void2dReleaseList(id: int32): void {
 	if (id < (contexts.length as int32)) { contexts[id] = new PreparedContext(); }
 	if (id >= (lists.length as int32)) { return; }
 	const l: DisplayList = lists[id];
-	for (let i: int32 = 0; i < 3; i++) {
+	for (let i: int32 = 0; i < LIST_BUFFERS; i++) {
 		if (l.buf[i] == 0) { continue; }
 		if (frameOpen) {
 			closedBuf.push(l.buf[i]);
@@ -829,7 +964,7 @@ function forgetContextResources(): void {
 	clearWords(retiredBuf);
 	clearWords(closedBuf);
 	for (let i: int32 = 0; i < (lists.length as int32); i++) {
-		for (let which: int32 = 0; which < 3; which++) {
+		for (let which: int32 = 0; which < LIST_BUFFERS; which++) {
 			lists[i].buf[which] = 0;
 			lists[i].cap[which] = 0;
 		}
@@ -838,6 +973,7 @@ function forgetContextResources(): void {
 	for (let i: int32 = 0; i < (contexts.length as int32); i++) {
 		contexts[i].srcVertex = 0;
 		contexts[i].srcSprite = 0;
+		contexts[i].srcSlot = 0;
 		contexts[i].srcUi = 0;
 		contexts[i].prepared = false;
 	}
@@ -912,8 +1048,24 @@ function writeUiRanges(
 	return true;
 }
 
+// A retained list keeps its slot stream in its own buffer and rewrites it only when the slots
+// differ from the ones it holds, so a clean frame uploads nothing.
+function writeListSlots(l: DisplayList, sprites: int32, stale: boolean): boolean {
+	let same: boolean = !stale && l.buf[LIST_SLOT] != 0 && (l.slots.length as int32) == sprites;
+	for (let i: int32 = 0; same && i < sprites; i++) { same = l.slots[i] == slotScratch[i]; }
+	if (!same) {
+		if (!writeListBuffer(l, LIST_SLOT, slotScratch[0..sprites])) { return false; }
+		l.slots.length = 0;
+		for (let i: int32 = 0; i < sprites; i++) { l.slots.push(slotScratch[i]); }
+	}
+	srcSlot = l.buf[LIST_SLOT];
+	srcSlotBase = 0;
+	return true;
+}
+
 export function void2dReplayList(
 	list: int32,
+	screenCommands: Readonly<Span<float32>>, screenCommandCount: int32,
 	targetCommands: Readonly<Span<float32>>, targetCommandCount: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
@@ -935,13 +1087,21 @@ export function void2dReplayList(
 	if (dirty && l.updatedFrame == frameSerial) {
 		l.stale = true;
 		return void2dReplayTargets(
-			targetCommands, targetCommandCount, effects, effectCount, scopes, scopeCount, vertices,
+			screenCommands, screenCommandCount, targetCommands, targetCommandCount, effects, effectCount, scopes, scopeCount, vertices,
 			vertexCount, spriteInstances, spriteCount, uiInstances, uiCount,
 		);
 	}
 	frameUploaded = false;
 	spriteInstanceCount = spriteCount;
 	uiInstanceCount = uiCount;
+	const slotBytes: int64 = planFrame(
+		screenCommands, screenCommandCount, targetCommands, targetCommandCount, spriteCount,
+	);
+	if (slotBytes > 0 && !writeListSlots(l, spriteCount, l.stale)) {
+		l.stale = true;
+		droppedFrames++;
+		return false;
+	}
 	uploadGlyphPages();
 	if (vertexDirty && !writeListBuffer(l, LIST_VERTEX, vertices[0..vertexCount * VERTEX_FLOATS])) {
 		l.stale = true;
@@ -979,15 +1139,15 @@ export function void2dReplayList(
 	frameUploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, effects, effectCount, scopes, scopeCount, vertices,
-			spriteInstances, uiInstances, 0.0, 0.0,
+			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, scopes,
+			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
 		);
 	}
 	return true;
 }
 
 export function void2dReplay(
-	commands: Readonly<Span<float32>>, commandCount: int32,
+	commands: Readonly<Span<float32>>, commandCount: int32, first: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	vertices: Readonly<Span<float32>>,
@@ -997,8 +1157,8 @@ export function void2dReplay(
 ): void {
 	if (commandCount <= 0 || !frameUploaded) { return; }
 	runCommands(
-		commands, commandCount, effects, effectCount, scopes, scopeCount, vertices, spriteInstances,
-		uiInstances, fbW, fbH,
+		commands, commandCount, screenPlan, first, effects, effectCount, scopes, scopeCount,
+		vertices, spriteInstances, uiInstances, fbW, fbH,
 	);
 }
 
@@ -1048,6 +1208,62 @@ function drawSpriteRun(
 		unitQuad, srcSprite, 0, srcSpriteBase + field(cmd, CMD_INSTANCE_OFFSET) * SPRITE_STRIDE,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
 	);
+	applySpriteState(cmd, view, fbW, fbH, scopes, scopeCount);
+	doorDraw(0, 6, count);
+	drawCallCount++;
+	when (voidProfiler) {
+		frameSpriteInstances += count;
+		coverSpriteRun(cmd, count, blend, fbW, fbH, scopes, scopeCount, cpuSprites);
+	}
+}
+
+// Commands first..last of `commands` as one spriteMulti draw over `plan`'s views at `at`, the
+// group's table; unused slots repeat its first view, because every slot the program declares is
+// bound.
+function drawSpriteGroup(
+	commands: Readonly<Span<float32>>, first: int32, last: int32, plan: JoinPlan, at: int32,
+	blend: int32, rt: boolean, fbW: float32, fbH: float32, scopes: Readonly<Span<float32>>,
+	scopeCount: int32, cpuSprites: Readonly<Span<float32>>,
+): void {
+	const cmd: Readonly<Span<float32>> = commands[first * COMMAND_FLOATS..(first + 1) * COMMAND_FLOATS];
+	const offset: int32 = field(cmd, CMD_INSTANCE_OFFSET);
+	let count: int32 = 0;
+	for (let c: int32 = first; c <= last; c++) {
+		count += field(commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS], CMD_INSTANCE_COUNT);
+	}
+	if (count <= 0) { return; }
+	if (srcSlot == 0) { fail("void2d: a joined sprite run reached the replay with no slot stream"); }
+	pipelineChanged(pipelineAt(PROGRAM_SPRITE_MULTI, rt ? 1 : 0, blend));
+	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
+	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
+	bindOffsets[0] = srcSlotBase + offset * 4;
+	bindOffsets[1] = srcSpriteBase + offset * SPRITE_STRIDE;
+	bindWords[0] = srcSlot;
+	bindWords[1] = srcSprite;
+	const n: int32 = plan.tableCount[at];
+	const table: int32 = plan.tableAt[at];
+	for (let k: int32 = 0; k < SPRITE_MULTI_SLOTS; k++) {
+		bindWords[DOOR_BINDING_VIEW + k] = plan.views[table + (k < n ? k : 0)];
+	}
+	bindWords[DOOR_BINDING_SAMPLER + SAMPLER_SLOT] = samplers[samplerOf(cmd)];
+	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
+	applySpriteState(cmd, plan.views[table], fbW, fbH, scopes, scopeCount);
+	doorDraw(0, 6, count);
+	drawCallCount++;
+	when (voidProfiler) {
+		frameSpriteInstances += count;
+		for (let c: int32 = first; c <= last; c++) {
+			const member: Readonly<Span<float32>> = commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS];
+			coverSpriteRun(member, field(member, CMD_INSTANCE_COUNT), blend, fbW, fbH, scopes,
+				scopeCount, cpuSprites);
+		}
+	}
+}
+
+function applySpriteState(
+	cmd: Readonly<Span<float32>>, view: uint32, fbW: float32, fbH: float32,
+	scopes: Readonly<Span<float32>>, scopeCount: int32,
+): void {
 	if (!scissorApplied) {
 		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
 		scissorApplied = true;
@@ -1070,12 +1286,6 @@ function drawSpriteRun(
 		doorApplyUniformsOf(PARAMS_SLOT, spriteParams[0..SPRITE_PARAMS_FLOATS]);
 		copyFloats(lastSpriteParams, spriteParams);
 		paramsValid = true;
-	}
-	doorDraw(0, 6, count);
-	drawCallCount++;
-	when (voidProfiler) {
-		frameSpriteInstances += count;
-		coverSpriteRun(cmd, count, blend, fbW, fbH, scopes, scopeCount, cpuSprites);
 	}
 }
 
@@ -1249,7 +1459,7 @@ function resetBound(): void {
 }
 
 function runCommands(
-	commands: Readonly<Span<float32>>, commandCount: int32,
+	commands: Readonly<Span<float32>>, commandCount: int32, plan: JoinPlan, first: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	cpuVertices: Readonly<Span<float32>>,
@@ -1329,6 +1539,18 @@ function runCommands(
 		const rt: boolean = baseTarget || cmd[CMD_RT_MODE] != 0.0;
 		const pipeline: int32 = field(cmd, CMD_PIPELINE);
 		if (pipeline == PIPELINE_SPRITE) {
+			const at: int32 = first + i;
+			if (at >= (plan.tableCount.length as int32)) {
+				fail(`void2d: replay reached command ${at}, past the ${plan.tableCount.length} the frame planned`);
+			}
+			if (plan.tableCount[at] > 0) {
+				const last: int32 = Math.min(plan.end[at] - first, commandCount - 1);
+				drawSpriteGroup(
+					commands, i, last, plan, at, blend, rt, fbW, fbH, scopes, scopeCount, cpuSprites,
+				);
+				i = last;
+				continue;
+			}
 			drawSpriteRun(cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, cpuSprites);
 			continue;
 		}
