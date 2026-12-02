@@ -6888,6 +6888,21 @@ needs tasks that write disjoint rows of a shared table in place, which void's po
 today; until then the lever is the one-thread cost per node (`perf` cannot open the cycles event on
 rtx; not measured yet).
 
+One thread, the cost of a node (2026-12-03). A phase split on rtx put `syncWorld` at 81 / 97 / 80 /
+34 ns a synced node on large / deep / humanoids_active / wide, of which `toMatrix`, `multiplyAffine`
+and reading the children measured about 15 ns in isolation; `markItemDirty` cost nothing measurable.
+The emitted C of the descent has no rc op, no copy of a node row and no allocation: the cost was
+`composeTransform`, `Quat.toMatrix` and `multiplyAffine` called out of line across modules in a
+`--release` build, each returning a 64-byte `Mat4` through memory. They are `@inline` now (LANG.md
+"@inline": each calling module gets its own `static inline` copy). rtx, quiet, 16 cores, three
+interleaved rounds, ms a frame before -> after: large_tree 15.4 -> 12.6, wide_tree 7.0 -> 5.5 (Bevy
+5.6-6.0), deep_tree 21.3 -> 17.2, humanoids_active 14.7 -> 12.4, humanoids_mixed 5.0 -> 3.6,
+update_shallow 5.2 -> 2.5, update_leaves 3.9 -> 3.2, chain 0.061 -> 0.037, humanoids_inactive 0.022
+-> 0.015. `sceneSyncReferenceCheck` stays green. large_tree, deep_tree and humanoids_active are
+still about twice Bevy's frame: about 56 ns a node against Bevy's about 24 in large_tree, which the
+split puts in memory (a 170-byte node row with a heap `children` vector per node, against the
+reference's per-component tables and its 48-byte `Affine3A` world).
+
 **many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
 clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
 `cluster/assign.rs:546-700` at `2bddbdfd7`; `clusters.ms:606-675`), and writes GPU records only for
