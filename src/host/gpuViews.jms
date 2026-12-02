@@ -5,6 +5,7 @@
 import {
 	CanvasSize,
 	CanvasView,
+	Js,
 	enter,
 	installStart,
 	leave,
@@ -201,4 +202,15 @@ export function setViewSampleCount(count: int32): void {
 }
 export function currentView(): ViewId {
 	return views.currentView;
+}
+
+// The canvas element the page handed voidStart for the view the frame callback is drawing.
+export function currentCanvas(): Js {
+	const view = views.currentView;
+	for (const start of starts) {
+		if (start instanceof ViewStart && start.view == view) {
+			return start.canvas.canvas;
+		}
+	}
+	return fail(`currentCanvas: view ${view} is not drawing; call it from the frame callback`);
 }
