@@ -314,6 +314,9 @@ export function collectVisible(
 	ref additive: PassList,
 	ref decal: PassList,
 	ref decalAfterToneMap: PassList,
+	ref beforeToneMap: PassList,
+	ref afterToneMap: PassList,
+	ref overlay: PassList,
 	items: Readonly<Span<DrawItem>>,
 	materials: Readonly<Span<Material>>,
 	meshes: Readonly<Span<MeshData>>,
@@ -324,6 +327,9 @@ export function collectVisible(
 	additive.count = 0;
 	decal.count = 0;
 	decalAfterToneMap.count = 0;
+	beforeToneMap.count = 0;
+	afterToneMap.count = 0;
+	overlay.count = 0;
 	let excluded: int32 = 0;
 	for (let i = 0; i < (items.length as int32); i++) {
 		const material: int32 = items[i].material.index;
@@ -340,6 +346,9 @@ export function collectVisible(
 			Phase.Additive => place(additive, i, layer, order, -1),
 			Phase.Decal => place(decal, i, layer, order, -1),
 			Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order, -1),
+			Phase.BeforeToneMap => place(beforeToneMap, i, layer, order, -1),
+			Phase.AfterToneMap => place(afterToneMap, i, layer, order, -1),
+			Phase.Overlay => place(overlay, i, layer, order, -1),
 		};
 	}
 	return excluded;
@@ -357,6 +366,9 @@ export function collectVisibleCulled(
 	ref additive: PassList,
 	ref decal: PassList,
 	ref decalAfterToneMap: PassList,
+	ref beforeToneMap: PassList,
+	ref afterToneMap: PassList,
+	ref overlay: PassList,
 	items: Readonly<Span<DrawItem>>,
 	materials: Readonly<Span<Material>>,
 	meshes: Readonly<Span<MeshData>>,
@@ -374,6 +386,9 @@ export function collectVisibleCulled(
 	additive.count = 0;
 	decal.count = 0;
 	decalAfterToneMap.count = 0;
+	beforeToneMap.count = 0;
+	afterToneMap.count = 0;
+	overlay.count = 0;
 	while ((trusted.length as int32) < (culls.bounds.length as int32)) { trusted.push(false); }
 	let early: boolean = true;
 	for (let m = 0; m < (culls.bounds.length as int32); m++) {
@@ -407,6 +422,9 @@ export function collectVisibleCulled(
 				Phase.Additive => place(additive, i, layer, order, bin),
 				Phase.Decal => place(decal, i, layer, order, bin),
 				Phase.DecalAfterToneMap => place(decalAfterToneMap, i, layer, order, bin),
+				Phase.BeforeToneMap => place(beforeToneMap, i, layer, order, bin),
+				Phase.AfterToneMap => place(afterToneMap, i, layer, order, bin),
+				Phase.Overlay => place(overlay, i, layer, order, bin),
 			};
 		}
 	}

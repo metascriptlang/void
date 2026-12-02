@@ -96,6 +96,8 @@ export interface ForwardRenderer {
 	sky: SkyPass;
 	sceneColors: Vec<ColorAttachment>;
 	sceneDepth: DepthAttachment;
+	// The scene depth the stored pass left, loaded for the tone-map phases, which test it.
+	toneDepth: DepthAttachment;
 	decalColors: Vec<ColorAttachment>;
 	toneMappedColors: Vec<ColorAttachment>;
 	copyMaterial: MaterialId;
@@ -248,7 +250,8 @@ function make(
 	hdr: boolean,
 	stencil: boolean,
 ): Result<ForwardRenderer, ForwardError> {
-	let blocks: Vec<int32> = [VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, FRAME_UNIFORM_LENGTH];
+	let blocks: Vec<int32> =
+		[VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, FRAME_UNIFORM_LENGTH, FRAME_UNIFORM_LENGTH];
 	for (const length of TONE_MAP_PASS_BLOCKS) { blocks.push(length); }
 	if (hdr && !context.uniforms.fits(blocks).ok) {
 		return Result.err(ForwardError.UniformPoolFull);
@@ -276,6 +279,7 @@ function make(
 		sky: SkyPass.hidden(),
 		sceneColors: new Array(1),
 		sceneDepth: NO_DEPTH,
+		toneDepth: NO_DEPTH,
 		decalColors: new Array(1),
 		toneMappedColors: new Array(1),
 		copyMaterial: copy.value,
@@ -327,6 +331,7 @@ function fromCore(error: RendererError): ForwardError {
 		RendererError.MeshWrite => ForwardError.MeshWrite,
 		RendererError.ShapedLightPreset => { unreachable; },
 		RendererError.DecalPreset => { unreachable; },
+		RendererError.TonePhasePreset => { unreachable; },
 		RendererError.BadShadowSpot => ForwardError.BadShadowSpot,
 		RendererError.SpotShadowUnattached => ForwardError.SpotShadowUnattached,
 		RendererError.BadCubeShadow => ForwardError.BadCubeShadow,
@@ -364,6 +369,8 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 	renderer.sceneColors[0] = renderer.colorTarget.asColor(LoadAction.Clear, renderer.background);
 	renderer.sceneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare);
+	renderer.toneDepth =
+		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store);
 	renderer.decalColors[0] = renderer.colorTarget.asColor(LoadAction.Load, SCREEN_CLEAR);
 	renderer.toneMappedColors[0] = renderer.colorTarget.asColor(LoadAction.Load, SCREEN_CLEAR);
 	const toneMap: ToneMapPass | null = renderer.toneMap;
@@ -492,28 +499,24 @@ export function prepareFrame(
 	}
 
 	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
-	const decals: boolean = renderer.core.phaseCount(Phase.Decal) +
-		renderer.core.phaseCount(Phase.DecalAfterToneMap) > 0;
-	renderer.sceneDepth.store = decals ? StoreAction.Store : StoreAction.DontCare;
+	const keepsDepth: boolean = renderer.core.phaseCount(Phase.Decal) +
+		renderer.core.phaseCount(Phase.DecalAfterToneMap) + renderer.core.phaseCount(Phase.BeforeToneMap) +
+		renderer.core.phaseCount(Phase.AfterToneMap) + renderer.core.phaseCount(Phase.Overlay) > 0;
+	renderer.sceneDepth.store = keepsDepth ? StoreAction.Store : StoreAction.DontCare;
 	if (outlined && outline !== null) {
 		drawOutlined(renderer, outline, items, width, height);
 	} else if (toneMap !== null) {
 		beginPass(renderer.hdrColors, renderer.sceneDepth);
 		drawSceneLists(renderer, items, renderer.sceneLayout());
 		endPass();
-		drawSceneDecals(renderer, Phase.Decal, items, renderer.decalColors,
-			renderer.depthTarget.asTexture());
-		toneMap.draw(renderer.core, renderer.toneMapColors);
-		drawSceneDecals(renderer, Phase.DecalAfterToneMap, items, renderer.toneMappedColors,
-			renderer.depthTarget.asTexture());
+		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
+			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
 	} else {
 		beginPass(renderer.sceneColors, renderer.sceneDepth);
 		drawSceneLists(renderer, items, renderer.sceneLayout());
 		endPass();
-		drawSceneDecals(renderer, Phase.Decal, items, renderer.decalColors,
-			renderer.depthTarget.asTexture());
-		drawSceneDecals(renderer, Phase.DecalAfterToneMap, items, renderer.toneMappedColors,
-			renderer.depthTarget.asTexture());
+		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
+			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
 	}
 	closePrepare(renderer.core);
 	return Result.ok((items.length as int32) - renderer.core.culledCount);
@@ -798,6 +801,84 @@ function drawSceneDecals(
 	endPass();
 }
 
+// The steps after the scene lists, in pbr.Renderer's order (Renderer.hx:702-717): the decals and
+// the items of BeforeToneMap over the lit colour, the tone map when the scene was drawn into an
+// HDR target, then the decals, the items of AfterToneMap and the Overlay over the tone-mapped
+// colour, which a preset with no tone map pass leaves in the scene colour itself.
+export enum TailStage {
+	Decal,
+	BeforeToneMap,
+	ToneMap,
+	DecalAfterToneMap,
+	AfterToneMap,
+	Overlay,
+}
+
+const HDR_TAIL: Vec<TailStage> = [
+	TailStage.Decal, TailStage.BeforeToneMap, TailStage.ToneMap, TailStage.DecalAfterToneMap,
+	TailStage.AfterToneMap, TailStage.Overlay,
+];
+const LDR_TAIL: Vec<TailStage> = [
+	TailStage.Decal, TailStage.BeforeToneMap, TailStage.DecalAfterToneMap,
+	TailStage.AfterToneMap, TailStage.Overlay,
+];
+
+export function tailStages(hdr: boolean): Vec<TailStage> {
+	return hdr ? HDR_TAIL : LDR_TAIL;
+}
+
+// Each stage into the colour it belongs to: `before` the lit one, `toneMapped` what the tone map
+// writes, `after` the tone-mapped one; `depth` is the scene depth the scene pass stored, loaded for
+// the items that test it, and `depthView` the same depth sampled by the decals.
+function drawTail(
+	renderer: ForwardRenderer,
+	items: Readonly<Span<DrawItem>>,
+	before: Readonly<Span<ColorAttachment>>,
+	toneMapped: Readonly<Span<ColorAttachment>>,
+	after: Readonly<Span<ColorAttachment>>,
+	depth: DepthAttachment,
+	depthView: uint32,
+): void {
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	for (const stage of tailStages(toneMap !== null)) {
+		match (stage) {
+			TailStage.Decal => drawSceneDecals(renderer, Phase.Decal, items, before, depthView),
+			TailStage.BeforeToneMap =>
+				drawToneMapPhase(renderer, Phase.BeforeToneMap, items, before, depth),
+			TailStage.ToneMap => {
+				if (toneMap === null) { unreachable; }
+				toneMap.draw(renderer.core, toneMapped);
+			},
+			TailStage.DecalAfterToneMap =>
+				drawSceneDecals(renderer, Phase.DecalAfterToneMap, items, after, depthView),
+			TailStage.AfterToneMap =>
+				drawToneMapPhase(renderer, Phase.AfterToneMap, items, after, depth),
+			TailStage.Overlay => drawToneMapPhase(renderer, Phase.Overlay, items, after, depth),
+		};
+	}
+}
+
+// The list of `phase` (BeforeToneMap, AfterToneMap or Overlay) over the colour `colors` keeps,
+// with `depth`, the scene depth the scene pass stored, attached and loaded.
+function drawToneMapPhase(
+	renderer: ForwardRenderer,
+	phase: Phase,
+	items: Readonly<Span<DrawItem>>,
+	colors: Readonly<Span<ColorAttachment>>,
+	depth: DepthAttachment,
+): void {
+	const core: Renderer = renderer.core;
+	if (core.phaseCount(phase) == 0) { return; }
+	const linear: boolean = phase == Phase.BeforeToneMap && core.linearOutput;
+	const layout: TargetLayout = {
+		...(linear ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT),
+		depth: sceneDepthFormat(core.depthStencil),
+	};
+	beginPass(colors, depth);
+	drawPhase(core, phase, items, layout);
+	endPass();
+}
+
 function drawOutlined(
 	renderer: ForwardRenderer,
 	outline: ForwardOutlinePass,
@@ -831,14 +912,11 @@ function drawOutlined(
 		drawPhase(core, Phase.Additive, items, layout);
 		endPass();
 	}
-	drawSceneDecals(renderer, Phase.Decal, items, outline.translucentColors,
-		outline.depth.asTexture());
-	if (toneMap !== null) {
-		outline.translucentColors[0] = outline.lit.asColor(LoadAction.DontCare, SCREEN_CLEAR);
-		toneMap.draw(core, outline.translucentColors);
-		outline.translucentColors[0] = outline.lit.asColor(LoadAction.Load, SCREEN_CLEAR);
-	}
-	drawSceneDecals(renderer, Phase.DecalAfterToneMap, items, outline.translucentColors,
+	const litColors: Vec<ColorAttachment> = [outline.lit.asColor(LoadAction.Load, SCREEN_CLEAR)];
+	const toneColors: Vec<ColorAttachment> =
+		[outline.lit.asColor(LoadAction.DontCare, SCREEN_CLEAR)];
+	drawTail(renderer, items, outline.translucentColors, toneColors,
+		hdr ? litColors : outline.translucentColors, outline.translucentDepth,
 		outline.depth.asTexture());
 	outline.prepare(core.context, renderer.outlineSettings, renderer.outlineBlend,
 		depthZeroToOne(), renderer.sampler.asHandle());

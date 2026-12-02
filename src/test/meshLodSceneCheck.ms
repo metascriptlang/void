@@ -334,7 +334,8 @@ function phaseLists(): Vec<PassList> {
 	return [
 		PassList.forPhase(Phase.Opaque), PassList.forPhase(Phase.Alpha),
 		PassList.forPhase(Phase.Additive), PassList.forPhase(Phase.Decal),
-		PassList.forPhase(Phase.DecalAfterToneMap),
+		PassList.forPhase(Phase.DecalAfterToneMap), PassList.forPhase(Phase.BeforeToneMap),
+		PassList.forPhase(Phase.AfterToneMap), PassList.forPhase(Phase.Overlay),
 	];
 }
 
@@ -342,7 +343,7 @@ function walked(
 	ref lists: Vec<PassList>, items: Vec<DrawItem>, materials: Vec<Material>,
 	meshes: Vec<MeshData>, frustum: Frustum3D,
 ): int32 {
-	return collectVisible(lists[0], lists[1], lists[2], lists[3], lists[4],
+	return collectVisible(lists[0], lists[1], lists[2], lists[3], lists[4], lists[5], lists[6], lists[7],
 		items, materials, meshes, frustum);
 }
 
@@ -367,13 +368,13 @@ test "one walk lists what collect then filterFrustum leave, in every phase" {
 	const frustum: Frustum3D = Frustum3D.fromMatrix(identity());
 	let old: Vec<PassList> = phaseLists();
 	let oldExcluded: int32 = 0;
-	for (let p = 0; p < 5; p++) {
+	for (let p = 0; p < 8; p++) {
 		collect(old[p], items, materials);
 		oldExcluded = oldExcluded + filterFrustum(old[p], items, meshes, frustum);
 	}
 	let fused: Vec<PassList> = phaseLists();
 	assert walked(fused, items, materials, meshes, frustum) == oldExcluded && oldExcluded == 3;
-	for (let p = 0; p < 5; p++) { assert sameList(fused[p], old[p]); }
+	for (let p = 0; p < 8; p++) { assert sameList(fused[p], old[p]); }
 	assert fused[0].count == 2 && fused[0].indices[1] == 7 && fused[0].orders[1] == 4;
 	assert fused[1].count == 1 && fused[1].layers[0] == 2 && fused[2].count == 0;
 	assert fused[3].indices[0] == 5 && fused[4].indices[0] == 6;

@@ -43,17 +43,32 @@ import { TextureId, NO_TEXTURE } from "./texture";
 // draws, in this order ("default", "alpha" back to front, "additive"), then the decals of
 // h3d.scene.pbr.Renderer, drawn by drawDecals with the scene depth as a texture and no depth
 // attachment: Decal, "beforeTonemappingDecal" over the lit colour (Renderer.hx:864), and
-// DecalAfterToneMap, "afterTonemappingDecal" over the tone-mapped one (Renderer.hx:873).
+// DecalAfterToneMap, "afterTonemappingDecal" over the tone-mapped one (Renderer.hx:873). Then the
+// lists drawn with the scene depth attached and tested: BeforeToneMap, "beforeTonemapping" over the
+// lit colour, AfterToneMap, "afterTonemapping" over the tone-mapped one, and Overlay, "overlay"
+// last (Renderer.hx:702-717).
 export enum Phase {
 	Opaque,
 	Alpha,
 	Additive,
 	Decal,
 	DecalAfterToneMap,
+	BeforeToneMap,
+	AfterToneMap,
+	Overlay,
 }
 
 export function isDecalPhase(phase: Phase): boolean {
 	return phase == Phase.Decal || phase == Phase.DecalAfterToneMap;
+}
+
+export function isTonePhase(phase: Phase): boolean {
+	return phase == Phase.BeforeToneMap || isLatePhase(phase);
+}
+
+// The phases drawn onto the tone-mapped colour, which a scene program writes encoded and unexposed.
+export function isLatePhase(phase: Phase): boolean {
+	return phase == Phase.AfterToneMap || phase == Phase.Overlay;
 }
 
 // Whether the shadow pass draws the material (h3d.mat.Material.castShadows), and Only for a

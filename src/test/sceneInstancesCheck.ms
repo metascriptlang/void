@@ -124,7 +124,11 @@ test "an instanced node is kept whole by the frustum, whose rows its own world d
 	let additive = PassList.forPhase(Phase.Additive);
 	let decal = PassList.forPhase(Phase.Decal);
 	let late = PassList.forPhase(Phase.DecalAfterToneMap);
-	const excluded = collectVisible(opaque, alpha, additive, decal, late, items,
+	let before = PassList.forPhase(Phase.BeforeToneMap);
+	let after = PassList.forPhase(Phase.AfterToneMap);
+	let overlay = PassList.forPhase(Phase.Overlay);
+	const excluded = collectVisible(opaque, alpha, additive, decal, late, before, after, overlay,
+		items,
 		scene.context.materials, scene.context.meshData, frustum);
 	assert excluded == 1 && opaque.count == 1 && opaque.indices[0] == 1;
 	assert plain.index != forest.index;

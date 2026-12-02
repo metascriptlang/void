@@ -64,7 +64,8 @@ function phaseLists(): Vec<PassList> {
 	return [
 		PassList.forPhase(Phase.Opaque), PassList.forPhase(Phase.Alpha),
 		PassList.forPhase(Phase.Additive), PassList.forPhase(Phase.Decal),
-		PassList.forPhase(Phase.DecalAfterToneMap),
+		PassList.forPhase(Phase.DecalAfterToneMap), PassList.forPhase(Phase.BeforeToneMap),
+		PassList.forPhase(Phase.AfterToneMap), PassList.forPhase(Phase.Overlay),
 	];
 }
 
@@ -76,7 +77,11 @@ function seen(scene: Scene3D, ref items: Vec<DrawItem>, frustum: Frustum3D): int
 	let additive = PassList.forPhase(Phase.Additive);
 	let decal = PassList.forPhase(Phase.Decal);
 	let late = PassList.forPhase(Phase.DecalAfterToneMap);
-	const excluded = collectVisible(opaque, alpha, additive, decal, late, items,
+	let before = PassList.forPhase(Phase.BeforeToneMap);
+	let after = PassList.forPhase(Phase.AfterToneMap);
+	let overlay = PassList.forPhase(Phase.Overlay);
+	const excluded = collectVisible(opaque, alpha, additive, decal, late, before, after, overlay,
+		items,
 		scene.context.materials, scene.context.meshData, frustum);
 	return (items.length as int32) - excluded;
 }
@@ -210,15 +215,21 @@ function agreed(scene: Scene3D, items: Vec<DrawItem>, frustum: Frustum3D): int32
 	let a2 = PassList.forPhase(Phase.Additive);
 	let a3 = PassList.forPhase(Phase.Decal);
 	let a4 = PassList.forPhase(Phase.DecalAfterToneMap);
+	let a5 = PassList.forPhase(Phase.BeforeToneMap);
+	let a6 = PassList.forPhase(Phase.AfterToneMap);
+	let a7 = PassList.forPhase(Phase.Overlay);
 	let b0 = PassList.forPhase(Phase.Opaque);
 	let b1 = PassList.forPhase(Phase.Alpha);
 	let b2 = PassList.forPhase(Phase.Additive);
 	let b3 = PassList.forPhase(Phase.Decal);
 	let b4 = PassList.forPhase(Phase.DecalAfterToneMap);
+	let b5 = PassList.forPhase(Phase.BeforeToneMap);
+	let b6 = PassList.forPhase(Phase.AfterToneMap);
+	let b7 = PassList.forPhase(Phase.Overlay);
 	let trusted: Vec<boolean> = [];
-	const expected: int32 = collectVisible(a0, a1, a2, a3, a4, items, context.materials,
+	const expected: int32 = collectVisible(a0, a1, a2, a3, a4, a5, a6, a7, items, context.materials,
 		context.meshData, frustum);
-	const got: int32 = collectVisibleCulled(b0, b1, b2, b3, b4, items, context.materials,
+	const got: int32 = collectVisibleCulled(b0, b1, b2, b3, b4, b5, b6, b7, items, context.materials,
 		context.meshData, frustum, scene.itemCulls, trusted);
 	if (got != expected || a0.count != b0.count) { return -1; }
 	for (let i = 0; i < a0.count; i++) {

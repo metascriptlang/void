@@ -209,6 +209,8 @@ export enum PixelArtError {
 	ShapedLight,
 	// RendererError.DecalPreset.
 	Decal,
+	// RendererError.TonePhasePreset.
+	TonePhase,
 	RampLevels,
 	BlendedOpaque,
 	TranslucentDepthWrite,
@@ -457,6 +459,7 @@ function make(
 	let blocks: Vec<int32> = [
 		VERTEX_UNIFORM_LENGTH,
 		LIGHT_UNIFORM_LENGTH,
+		FRAME_UNIFORM_LENGTH,
 		FRAME_UNIFORM_LENGTH,
 		POST_UNIFORM_LENGTH,
 		BLIT_UNIFORM_LENGTH,
@@ -754,6 +757,7 @@ function fromCore(error: RendererError): PixelArtError {
 		RendererError.CameraPosition => PixelArtError.CameraPosition,
 		RendererError.MeshWrite => PixelArtError.MeshWrite,
 		RendererError.DecalPreset => PixelArtError.Decal,
+		RendererError.TonePhasePreset => PixelArtError.TonePhase,
 		RendererError.ShapedLightPreset | RendererError.BadShadowSpot |
 			RendererError.SpotShadowUnattached | RendererError.BadCubeShadow |
 			RendererError.CubeShadowUnattached | RendererError.BadCookieSpot |

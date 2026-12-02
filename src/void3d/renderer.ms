@@ -75,6 +75,8 @@ import {
 	Material,
 	Phase,
 	isDecalPhase,
+	isLatePhase,
+	isTonePhase,
 	UniformBlock,
 	MATERIAL_TEXTURE_ROLES,
 	viewSlotOf,
@@ -176,10 +178,19 @@ export interface Renderer {
 	additive: PassList;
 	decal: PassList;
 	decalAfterToneMap: PassList;
+	beforeToneMap: PassList;
+	afterToneMap: PassList;
+	overlay: PassList;
 	cameraBlock: UniformBlock;
 	lightBlock: UniformBlock;
 	frameBlock: UniformBlock;
 	sceneGlobals: Vec<UniformBlock>;
+	// The frame block of the passes onto the tone-mapped colour: the colour a scene program writes
+	// there is encoded and unexposed (FRAME_LINEAR 0, exposure 1, the linear curve), and
+	// lateGlobals is sceneGlobals with it in the frame block's place.
+	lateFrameBlock: UniformBlock;
+	lateGlobals: Vec<UniformBlock>;
+	lateFrameValues: Vec<float32>;
 	// h3d.scene.RenderContext's `time` and `elapsedTime`, in seconds and 64-bit as Haxe's Float:
 	// each beginFrame adds the elapsed time to the time, then writes the time into the frame
 	// block as a float32. Void keeps no clock, so the elapsed time stays 0 until the caller sets
@@ -283,6 +294,8 @@ export enum RendererError {
 	ShapedLightPreset,
 	// The pixel-art preset has no decal pass, so a Decal-phase item would not be drawn.
 	DecalPreset,
+	// The pixel-art preset draws none of the tone-map phases (BeforeToneMap, AfterToneMap, Overlay).
+	TonePhasePreset,
 	// The light block's spot caster is no spot record of it, or makes no camera
 	// (lightShape.ms perspectiveCamera).
 	BadShadowSpot,
@@ -316,9 +329,9 @@ export function sceneDepthFormat(stencil: boolean): PixelFormat {
 	return stencil ? PixelFormat.DepthStencil : PixelFormat.Depth;
 }
 
-// Floats of the uniform pool the core reserves: camera, lights and the frame block.
+// Floats of the uniform pool the core reserves: camera, lights, the frame block and the late one.
 export const RENDERER_UNIFORM_LENGTH: int32 =
-	VERTEX_UNIFORM_LENGTH + LIGHT_UNIFORM_LENGTH + FRAME_UNIFORM_LENGTH;
+	VERTEX_UNIFORM_LENGTH + LIGHT_UNIFORM_LENGTH + FRAME_UNIFORM_LENGTH + FRAME_UNIFORM_LENGTH;
 
 const NO_GLOBALS: Vec<UniformBlock> = [];
 
@@ -356,7 +369,7 @@ export function createDrawing(
 ): Result<Renderer, RendererError> {
 	context.requireOpen("Renderer.createDrawing");
 	const blocks: Vec<int32> =
-		[VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, FRAME_UNIFORM_LENGTH];
+		[VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, FRAME_UNIFORM_LENGTH, FRAME_UNIFORM_LENGTH];
 	if (!context.uniforms.fits(blocks).ok) {
 		return Result.err(RendererError.UniformPoolFull);
 	}
@@ -365,6 +378,8 @@ export function createDrawing(
 	const lightBlock: UniformBlock =
 		reserveOwned(context, LIGHT_UNIFORM_SLOT, LIGHT_UNIFORM_LENGTH);
 	const frameBlock: UniformBlock =
+		reserveOwned(context, FRAME_UNIFORM_SLOT, FRAME_UNIFORM_LENGTH);
+	const lateFrameBlock: UniformBlock =
 		reserveOwned(context, FRAME_UNIFORM_SLOT, FRAME_UNIFORM_LENGTH);
 	const screen: Result<MeshId, MeshUploadError> = addMesh(context, screenMesh(0));
 	if (!screen.ok) { unreachable; }
@@ -376,10 +391,16 @@ export function createDrawing(
 		additive: PassList.forPhase(Phase.Additive),
 		decal: PassList.forPhase(Phase.Decal),
 		decalAfterToneMap: PassList.forPhase(Phase.DecalAfterToneMap),
+		beforeToneMap: PassList.forPhase(Phase.BeforeToneMap),
+		afterToneMap: PassList.forPhase(Phase.AfterToneMap),
+		overlay: PassList.forPhase(Phase.Overlay),
 		cameraBlock: cameraBlock,
 		lightBlock: lightBlock,
 		frameBlock: frameBlock,
 		sceneGlobals: [cameraBlock, lightBlock, frameBlock],
+		lateFrameBlock: lateFrameBlock,
+		lateGlobals: [cameraBlock, lightBlock, lateFrameBlock],
+		lateFrameValues: new Array(FRAME_UNIFORM_LENGTH),
 		time: 0.0,
 		elapsedTime: 0.0,
 		timeWrap: 0.0,
@@ -447,7 +468,7 @@ export function attachShadow(renderer: Renderer, shadow: DirShadowMap | null): v
 		stopOnWrongShadow("attachShadow", shadow.kind);
 	}
 	renderer.shadow = shadow;
-	renderer.sceneGlobals = shadowGlobals(renderer);
+	refreshGlobals(renderer);
 	renderer.changed = true;
 }
 
@@ -459,7 +480,7 @@ export function attachSpotShadow(renderer: Renderer, shadow: DirShadowMap | null
 		stopOnWrongShadow("attachSpotShadow", shadow.kind);
 	}
 	renderer.spotShadow = shadow;
-	renderer.sceneGlobals = shadowGlobals(renderer);
+	refreshGlobals(renderer);
 	renderer.changed = true;
 }
 
@@ -471,7 +492,7 @@ export function attachCubeShadow(renderer: Renderer, shadow: DirShadowMap | null
 		stopOnWrongShadow("attachCubeShadow", shadow.kind);
 	}
 	renderer.cubeShadow = shadow;
-	renderer.sceneGlobals = shadowGlobals(renderer);
+	refreshGlobals(renderer);
 	renderer.changed = true;
 }
 
@@ -557,12 +578,17 @@ function shadowOwner(renderer: Renderer): DirShadowMap | null {
 	return renderer.cubeShadow;
 }
 
-function shadowGlobals(renderer: Renderer): Vec<UniformBlock> {
+function shadowGlobals(renderer: Renderer, frame: UniformBlock): Vec<UniformBlock> {
 	const owner: DirShadowMap | null = shadowOwner(renderer);
 	if (owner !== null) {
-		return [renderer.cameraBlock, renderer.lightBlock, renderer.frameBlock, owner.shadowBlock];
+		return [renderer.cameraBlock, renderer.lightBlock, frame, owner.shadowBlock];
 	}
-	return [renderer.cameraBlock, renderer.lightBlock, renderer.frameBlock];
+	return [renderer.cameraBlock, renderer.lightBlock, frame];
+}
+
+function refreshGlobals(renderer: Renderer): void {
+	renderer.sceneGlobals = shadowGlobals(renderer, renderer.frameBlock);
+	renderer.lateGlobals = shadowGlobals(renderer, renderer.lateFrameBlock);
 }
 
 // h3d.scene.Scene.setElapsedTime: what the next beginFrame adds to the time.
@@ -753,6 +779,7 @@ export function beginFrame(
 	let readsTime: boolean = false;
 	let decal: boolean = false;
 	let decalAfterToneMap: boolean = false;
+	let tonePhase: boolean = false;
 	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
 		renderer.pairs.push(ProgramKey.of(Program.Lit));
 	}
@@ -777,6 +804,7 @@ export function beginFrame(
 			const phase: Phase = context.materials[material.index].phase;
 			decal = decal || phase == Phase.Decal;
 			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			tonePhase = tonePhase || isTonePhase(phase);
 			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
 		}
 	}
@@ -802,6 +830,7 @@ export function beginFrame(
 			const phase: Phase = context.materials[material.index].phase;
 			decal = decal || phase == Phase.Decal;
 			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			tonePhase = tonePhase || isTonePhase(phase);
 		}
 		if (!items[i].validSkin(checked)) { return Result.err(RendererError.SkinPose); }
 		if (!items[i].validInstances(context, checked)) {
@@ -811,6 +840,9 @@ export function beginFrame(
 	stepStart = endStep(STEP_CHECK_ITEMS, stepStart);
 	if ((decal || decalAfterToneMap) && renderer.preset == Preset.PixelArt) {
 		return Result.err(RendererError.DecalPreset);
+	}
+	if (tonePhase && renderer.preset == Preset.PixelArt) {
+		return Result.err(RendererError.TonePhasePreset);
 	}
 	if ((decal || decalAfterToneMap) && renderer.depthStencil) {
 		return Result.err(RendererError.StencilDepthSampled);
@@ -916,6 +948,15 @@ export function beginFrame(
 	}
 	writeEnvironment(renderer);
 	if (!writeUniforms(context, renderer.frameBlock, renderer.frameValues).ok) { unreachable; }
+	for (let i = 0; i < FRAME_UNIFORM_LENGTH; i++) {
+		renderer.lateFrameValues[i] = renderer.frameValues[i];
+	}
+	renderer.lateFrameValues[FRAME_EXPOSURE] = 1.0;
+	renderer.lateFrameValues[FRAME_LINEAR] = 0.0;
+	renderer.lateFrameValues[FRAME_TONE_MODE] = ToneMode.Linear as float32;
+	if (!writeUniforms(context, renderer.lateFrameBlock, renderer.lateFrameValues).ok) {
+		unreachable;
+	}
 	while ((renderer.drawn.length as int32) < (renderer.pairs.length as int32)) {
 		renderer.drawn.push(ProgramKey.of(Program.Lit));
 	}
@@ -952,11 +993,12 @@ export function beginFrame(
 	stepStart = endStep(STEP_FRAME_BLOCKS, stepStart);
 	renderer.culledCount = culls === null ? collectVisible(
 		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
-		renderer.decalAfterToneMap, items, context.materials, context.meshData, frustum,
+		renderer.decalAfterToneMap, renderer.beforeToneMap, renderer.afterToneMap, renderer.overlay,
+		items, context.materials, context.meshData, frustum,
 	) : collectVisibleCulled(
 		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
-		renderer.decalAfterToneMap, items, context.materials, context.meshData, frustum, culls,
-		renderer.cullTrusted,
+		renderer.decalAfterToneMap, renderer.beforeToneMap, renderer.afterToneMap, renderer.overlay,
+		items, context.materials, context.meshData, frustum, culls, renderer.cullTrusted,
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
 	renderer.frameCulls = culls;
@@ -973,6 +1015,9 @@ export function beginFrame(
 	sortByLayer(renderer.additive);
 	sortByLayer(renderer.decal);
 	sortByLayer(renderer.decalAfterToneMap);
+	sortByMaterial(renderer.beforeToneMap, items, renderer.drawn, context.materials);
+	sortByMaterial(renderer.afterToneMap, items, renderer.drawn, context.materials);
+	sortByMaterial(renderer.overlay, items, renderer.drawn, context.materials);
 	const _sorted: float64 = endStep(STEP_SORT_OTHERS, stepStart);
 	return Result.ok(fresh);
 }
@@ -1075,7 +1120,12 @@ function stopOnColourSpace(renderer: Renderer, targets: TargetLayout): void {
 }
 
 // fwd.Renderer's renderPass(output, get(name)): one of the lists into the current pass, for a
-// preset that sends its lists to different targets.
+// preset that sends its lists to different targets. The tone-map phases are pbr.Renderer's
+// draw("beforeTonemapping"), draw("afterTonemapping") and draw("overlay") (Renderer.hx:704,713,717):
+// BeforeToneMap into the colour the scene passes write, AfterToneMap and Overlay into the
+// tone-mapped one, which is encoded, never Rgba16f; each with the scene depth attached, which they
+// test and write as a mesh drawn into the pass does (the targets carry the depth the scene
+// pass stored).
 export function drawPhase(
 	renderer: Renderer,
 	phase: Phase,
@@ -1083,14 +1133,34 @@ export function drawPhase(
 	targets: TargetLayout,
 ): void {
 	if (renderer.closed) { stopOnClosed("drawPhase"); }
-	if ((targets.color0 == PixelFormat.Rgba16f) != renderer.linearOutput) {
+	if (isDecalPhase(phase)) { stopOnDecalPhase(phase); }
+	const late: boolean = isLatePhase(phase);
+	if (late) {
+		if (targets.color0 == PixelFormat.Rgba16f) {
+			console.log(`void3d: drawPhase(${phase.toString()}) into a ${targets.color0.toString()} ` +
+				"target; the tone-mapped colour is encoded");
+			unreachable;
+		}
+	} else if ((targets.color0 == PixelFormat.Rgba16f) != renderer.linearOutput) {
 		stopOnColourSpace(renderer, targets);
 	}
-	if (isDecalPhase(phase)) { stopOnDecalPhase(phase); }
-	const list: PassList = phase == Phase.Opaque ? renderer.opaque :
-		phase == Phase.Alpha ? renderer.alpha : renderer.additive;
+	if (isTonePhase(phase) && targets.depth == PixelFormat.None) {
+		console.log(`void3d: drawPhase(${phase.toString()}) into a pass with no depth attachment; ` +
+			"the scene depth is what it tests");
+		unreachable;
+	}
+	const list: PassList = match (phase) {
+		Phase.Opaque => renderer.opaque,
+		Phase.Alpha => renderer.alpha,
+		Phase.Additive => renderer.additive,
+		Phase.BeforeToneMap => renderer.beforeToneMap,
+		Phase.AfterToneMap => renderer.afterToneMap,
+		Phase.Overlay => renderer.overlay,
+		Phase.Decal | Phase.DecalAfterToneMap => { unreachable; },
+	};
 	drawPassList(
-		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items, renderer.drawn, targets, renderer.sceneGlobals,
+		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items,
+		renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
 		sceneTextureOf(renderer), renderer.frameCulls, renderer.resident,
 	);
 }
@@ -1150,6 +1220,9 @@ export function phaseCount(this renderer: Renderer, phase: Phase): int32 {
 		Phase.Additive => renderer.additive.count,
 		Phase.Decal => renderer.decal.count,
 		Phase.DecalAfterToneMap => renderer.decalAfterToneMap.count,
+		Phase.BeforeToneMap => renderer.beforeToneMap.count,
+		Phase.AfterToneMap => renderer.afterToneMap.count,
+		Phase.Overlay => renderer.overlay.count,
 	};
 }
 
@@ -1394,7 +1467,9 @@ export function closeRenderer(renderer: Renderer): void {
 	const camera: Result<int32, UniformError> = disownRange(context.uniforms, renderer.cameraBlock);
 	const light: Result<int32, UniformError> = disownRange(context.uniforms, renderer.lightBlock);
 	const frame: Result<int32, UniformError> = disownRange(context.uniforms, renderer.frameBlock);
-	if (!camera.ok || !light.ok || !frame.ok) {
+	const late: Result<int32, UniformError> =
+		disownRange(context.uniforms, renderer.lateFrameBlock);
+	if (!camera.ok || !light.ok || !frame.ok || !late.ok) {
 		console.log("void3d: closeRenderer found a block of its own already given back");
 		unreachable;
 	}
