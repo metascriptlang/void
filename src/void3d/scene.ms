@@ -28,6 +28,8 @@ import {
 	LIGHT_KIND_RECTANGLE,
 	LIGHT_KIND_CAPSULE,
 	LIGHT_COOKIE,
+	LIGHT_SPOT_CASTER,
+	LIGHT_CUBE_CASTER,
 	declares,
 	vertexLayoutOf,
 	readsInstanceRows,
@@ -76,10 +78,11 @@ import {
 } from "./draw";
 import { Slots, LAST_GENERATION, claim, vacate } from "./slots";
 import { MeshLod, MeshLodRange, MeshLodRanges, MeshLodPick } from "./meshLod";
-import { CullingCollider, CullingColliderError, validateCullingCollider } from "./frustum";
+import { CullingCollider, CullingColliderError, Frustum3D, validateCullingCollider } from "./frustum";
+import { recordRange } from "./clusterFrame";
 import { Bounds3D, addBounds, transformed, boundingRadius } from "./bounds";
 import { ItemCulls, clearItemCulls, writeItemCull } from "./itemCull";
-import { Camera3D, CameraError, rotationOfBasis } from "./camera";
+import { Camera3D, CameraError, CameraView, rotationOfBasis } from "./camera";
 import {
 	DEFAULT_LAYERS,
 	layerBit,
@@ -2276,9 +2279,14 @@ export function refreshFor(scene: Scene3D, camera: NodeId3D, ref items: Vec<Draw
 // rectangle and capsule alike), which the renderer clusters. `out` is resized to hold them all.
 // A second visible directional is an error rather than a silent drop: the block cannot express
 // it. Syncs first, so a light moved this frame is read at its new place whatever called this.
-export function collectLights(scene: Scene3D, ref out: Vec<float32>): Result<int32, LightError> {
+// With a `view`, only the positioned lights whose sphere meets its frustum get a record, as the
+// reference extracts only the lights its frustum test found; the result is that count, and the
+// block's shadow and cookie ids name records. Without one every positioned light is collected.
+export function collectLights(
+	scene: Scene3D, ref out: Vec<float32>, view: CameraView | null = null,
+): Result<int32, LightError> {
 	if (scene.closed) { stopOnClosed("collectLights"); }
-	return collectLightsFor(scene, activeLayers(scene), out);
+	return collectLightsFor(scene, activeLayers(scene), out, view);
 }
 
 // The visible light nodes in tree order, whatever their layers: only a structural change moves
@@ -2306,11 +2314,11 @@ function keepLightNodes(scene: Scene3D): void {
 }
 
 export function collectLightsFor(
-	scene: Scene3D, layers: uint32, ref out: Vec<float32>,
+	scene: Scene3D, layers: uint32, ref out: Vec<float32>, view: CameraView | null = null,
 ): Result<int32, LightError> {
 	if (scene.closed) { stopOnClosed("collectLightsFor"); }
 	const _synced: int32 = syncWorld(scene);
-	while ((out.length as int32) > 0) { out.pop(); }
+	out.length = 0;
 	while ((scene.lightOrder.length as int32) > 0) { scene.lightOrder.pop(); }
 	let seenDirectional: boolean = false;
 	let toward: Vec3 = vec3(0.0, 0.0, 0.0);
@@ -2365,48 +2373,65 @@ export function collectLightsFor(
 		}
 	}
 	const ambient: Vec3 = scene.ambientLight;
-	pushQuad(out, vec4(ambient.x, ambient.y, ambient.z, (spotCaster + 1) as float32));
-	pushQuad(out, vec4(toward.x, toward.y, toward.z, sunPower));
-	pushQuad(out, vec4(sunColor.x, sunColor.y, sunColor.z, (cubeCaster + 1) as float32));
-	while ((out.length as int32) < LIGHT_UNIFORM_LENGTH) { out.push(0.0); }
-	out[LIGHT_COOKIE] = (cookieSpot + 1) as float32;
+	out.length = LIGHT_UNIFORM_LENGTH;
+	putQuad(out, 0, vec4(ambient.x, ambient.y, ambient.z, 0.0));
+	putQuad(out, 4, vec4(toward.x, toward.y, toward.z, sunPower));
+	putQuad(out, 8, vec4(sunColor.x, sunColor.y, sunColor.z, 0.0));
 	out[LIGHT_COOKIE + 1] = cookie.store as float32;
 	out[LIGHT_COOKIE + 2] = cookie.index as float32;
 	out[LIGHT_COOKIE + 3] = cookie.generation as float32;
+	const frustum: Frustum3D | null = view === null ? null : Frustum3D.fromMatrix(view.viewProj);
+	let written: int32 = 0;
 	for (let i = 0; i < found; i++) {
 		const index: int32 = scene.lightOrder[i];
 		const light: LightInstance = scene.lights[scene.nodes[index].payload];
 		const world: Mat4 = scene.nodes[index].world;
-		pushQuad(out, vec4(world.m41, world.m42, world.m43, light.power));
-		pushQuad(out, vec4(light.color.x, light.color.y, light.color.z, light.radius));
-		if (light.kind == LightKind.Point) {
-			pushQuad(out, vec4(0.0, 0.0, 0.0, LIGHT_KIND_POINT));
-			for (let k = 4; k < LIGHT_RECORD_LENGTH - LIGHT_RECORD_SHAPE; k++) { out.push(0.0); }
-		} else if (!packShape(out, light, world).ok) {
-			return Result.err(LightError.BadLightShape);
+		const position: Vec3 = vec3(world.m41, world.m42, world.m43);
+		const point: boolean = light.kind == LightKind.Point;
+		if (point && frustum !== null && !frustum.intersectsSphere(position, light.radius)) {
+			continue;
 		}
+		const at: int32 = out.length as int32;
+		out.length = at + LIGHT_RECORD_LENGTH;
+		putQuad(out, at, vec4(position.x, position.y, position.z, light.power));
+		putQuad(out, at + 4, vec4(light.color.x, light.color.y, light.color.z, light.radius));
+		if (point) {
+			out[at + LIGHT_RECORD_SHAPE + 3] = LIGHT_KIND_POINT;
+		} else {
+			if (!packShape(out, at + LIGHT_RECORD_SHAPE, light, world).ok) {
+				return Result.err(LightError.BadLightShape);
+			}
+			if (frustum !== null && !frustum.intersectsSphere(position, recordRange(out, at))) {
+				out.length = at;
+				continue;
+			}
+		}
+		written = written + 1;
+		if (i == spotCaster) { out[LIGHT_SPOT_CASTER] = written as float32; }
+		if (i == cubeCaster) { out[LIGHT_CUBE_CASTER] = written as float32; }
+		if (i == cookieSpot) { out[LIGHT_COOKIE] = written as float32; }
 	}
-	return Result.ok(found);
+	return Result.ok(written);
 }
 
 function floatExact(value: int32): boolean {
 	return value >= 0 && value <= 16777216;
 }
 
-function pushQuad(ref out: Vec<float32>, v: Vec4): void {
-	out.push(v.x);
-	out.push(v.y);
-	out.push(v.z);
-	out.push(v.w);
+function putQuad(ref out: Vec<float32>, at: int32, v: Vec4): void {
+	out[at] = v.x;
+	out[at + 1] = v.y;
+	out[at + 2] = v.z;
+	out[at + 3] = v.w;
 }
 
-// One record's shapes, pushed onto `out` (gpu3d.ms LIGHT_RECORD_SHAPE): shapeA the forward or axis
+// One record's shapes, written into `out` at `at` (gpu3d.ms LIGHT_RECORD_SHAPE): shapeA the forward or axis
 // and the kind, B, C and D what shader3d.ms's samplers read. The cosines are
 // lightShape.ms's, so a shape it refuses is refused here, and the node's own axes must stay
 // orthogonal (a shear is BadAxes). The half sizes take the node's scale as RectangleLight.hx:81
 // does; a capsule's length does not (CapsuleLight.hx:69).
 function packShape(
-	ref out: Vec<float32>, light: LightInstance, world: Mat4,
+	ref out: Vec<float32>, at: int32, light: LightInstance, world: Mat4,
 ): Result<void, LightShapeError> {
 	const position: Vec3 = vec3(world.m41, world.m42, world.m43);
 	const zAxis: Vec3 = transformDirection(vec3(0.0, 0.0, 1.0), world);
@@ -2456,10 +2481,10 @@ function packShape(
 			b = vec4(capsule.halfLength, reach, 0.0, 0.0);
 		},
 	};
-	pushQuad(out, vec4(forward.x, forward.y, forward.z, kind));
-	pushQuad(out, b);
-	pushQuad(out, c);
-	pushQuad(out, d);
+	putQuad(out, at, vec4(forward.x, forward.y, forward.z, kind));
+	putQuad(out, at + 4, b);
+	putQuad(out, at + 8, c);
+	putQuad(out, at + 12, d);
 	return Result.ok(null);
 }
 

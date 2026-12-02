@@ -145,7 +145,7 @@ export function fillClusterLights(
 		const light: ClusterLight = {
 			kind: spot ? ClusterLightKind.Spot : ClusterLightKind.Point,
 			position: vec3(lights[at], lights[at + 1], lights[at + 2]),
-			range: lights[at + LIGHT_RECORD_COLOR + 3] + shapeReach(lights, shape, kind),
+			range: recordRange(lights, at),
 			direction: spot ? vec3(lights[shape], lights[shape + 1], lights[shape + 2])
 				: vec3(0.0, 0.0, 1.0),
 			outerHalfAngle: !spot ? 0.0 : cookie ? cornerHalfAngle(lights[shape + 7]) :
@@ -154,6 +154,13 @@ export function fillClusterLights(
 		if (i < (out.length as int32)) { out[i] = light; } else { out.push(light); }
 	}
 	while ((out.length as int32) > count) { const _dropped = out.pop(); }
+}
+
+// How far a record lights from its position: its range plus its shape's reach. collectLights asks
+// the same question of a record it just wrote, so the frustum test of the two agrees.
+export function recordRange(lights: Readonly<Span<float32>>, at: int32): float32 {
+	const shape: int32 = at + LIGHT_RECORD_SHAPE;
+	return lights[at + LIGHT_RECORD_COLOR + 3] + shapeReach(lights, shape, lights[shape + 3]);
 }
 
 function shapeReach(lights: Readonly<Span<float32>>, shape: int32, kind: float32): float32 {
