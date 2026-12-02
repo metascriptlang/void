@@ -523,8 +523,19 @@ export function resolveFont(font: Font): Result<FontId, FontError> {
 			scale: 1.0,
 		});
 	}
-	resolved = new Map<uint64, int32>();
+	forgetResolutions();
 	return Result.ok(id);
+}
+
+let resolutionEpoch: int32 = 0;
+
+// Bumped whenever face resolution may answer differently, so a shape cached under the old
+// answer is dropped (textLayout.ms shapedLine).
+export function fontResolutionEpoch(): int32 { return resolutionEpoch; }
+
+function forgetResolutions(): void {
+	resolved = new Map<uint64, int32>();
+	resolutionEpoch = resolutionEpoch + 1;
 }
 
 export function addFallbackFont(font: FontId, path: string): void {
@@ -537,14 +548,14 @@ export function addFallbackFont(font: FontId, path: string): void {
 		face: NOT_LOADED,
 		scale: 1.0,
 	});
-	resolved = new Map<uint64, int32>();
+	forgetResolutions();
 }
 
 export function setFaceResolver(resolver: FaceResolver | null): void {
 	faceResolver = resolver;
 	discovered = new Map<uint64, int32>();
 	discoveries = [];
-	resolved = new Map<uint64, int32>();
+	forgetResolutions();
 }
 
 export function faceDiscoveryAsks(): int32 {
