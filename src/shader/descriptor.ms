@@ -18,7 +18,10 @@ import {
 	stmtOf,
 } from "./ir";
 import { irFromText } from "./irText";
-import { GPUShaderBinding } from "../webgpu/types.ms";
+import {
+	GPUShaderBinding,
+	GPUShaderModuleDescriptor,
+} from "../webgpu/types.ms";
 import { ShaderTarget, bindingSlots } from "./layout";
 import { GlslTarget, printGlsl } from "./printGlsl";
 import { printHlsl } from "./printHlsl";
@@ -395,6 +398,23 @@ export function programSource(m: ShaderModule, target: ShaderTarget):
 	return Result.ok(out);
 }
 
+// A program that needs vertex storage has no GLSL ES 3.00 print: its bindings come from the GLSL
+// 4.30 print and the refusal stays in `refusal`, with no code.
+export function programSourceOrAbsent(m: ShaderModule, target: ShaderTarget,
+	needsVertexStorage: boolean): Result<ProgramSource, string> {
+	const fresh = programSource(m, target);
+	if (fresh.ok) { return fresh; }
+	if (!needsVertexStorage || target != ShaderTarget.Glsl300es ||
+		!fresh.error.includes("no storage")) {
+		return fresh;
+	}
+	const bindings = try programSource(m, ShaderTarget.Glsl430);
+	return Result.ok({
+		...bindings, vertexCode: "", fragmentCode: "", computeCode: "", vertexWords: [],
+		fragmentWords: [], computeWords: [], refusal: fresh.error,
+	});
+}
+
 export function quotedSource(text: string): string {
 	let out = "\"";
 	for (let i = 0; i < text.length; i++) {
@@ -508,4 +528,30 @@ export function descriptorSource(
 		"\t\t\tattributes: [\n\t\t\t\t" + attributeSource(s.reflection).join(",\n\t\t\t\t") +
 		",\n\t\t\t],\n" +
 		"\t\t};\n\t}\n";
+}
+
+// What the generated modules' `descriptorSource` writes as text, built as a value, with no bytecode.
+export function shaderModuleDescriptor(name: string, s: ProgramSource): GPUShaderModuleDescriptor {
+	let out: GPUShaderModuleDescriptor = { label: name };
+	if (isComputeSource(s)) {
+		out.computeCode = s.computeCode;
+		out.computeEntryPoint = s.entryPoint;
+		for (let i = 0; i < 3 && i < s.reflection.workgroupSize.length; i++) {
+			out.workgroupSize[i] = s.reflection.workgroupSize[i];
+		}
+	} else {
+		out.vertexCode = s.vertexCode;
+		out.vertexEntryPoint = s.entryPoint;
+		out.fragmentCode = s.fragmentCode;
+		out.fragmentEntryPoint = s.entryPoint;
+		out.readsVertexIndex = s.reflection.readsVertexIndex;
+		out.readsInstanceIndex = s.reflection.readsInstanceIndex;
+	}
+	for (let i = 0; i < s.reflection.bindings.length; i++) {
+		out.bindings[i] = s.reflection.bindings[i];
+	}
+	for (let i = 0; i < s.reflection.attributes.length; i++) {
+		out.attributes[i] = s.reflection.attributes[i];
+	}
+	return out;
 }
