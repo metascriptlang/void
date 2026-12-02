@@ -115,10 +115,11 @@ export struct GltfNodeBinding {
 }
 
 // `block` is the lit block every material starts from, a preset's floats included (RAMP_LEVELS);
-// `pass` gives culling, depth test and colour mask, the material's kind its blend and depth write.
-export struct GltfMaterialSetup {
+// `pass` gives culling, depth test and colour mask, the material's kind its blend and depth write;
+export interface GltfMaterialSetup {
 	pass: RenderState;
 	block: Vec<float32>;
+	receiveShadows?: boolean;
 }
 
 // Every id is held once, until closeGltfAssets.
@@ -212,10 +213,11 @@ function kindOf(mode: GltfAlphaMode): MaterialKind {
 // and normal-map keys when it emits or has a normal map. A kind or feature pair the build
 // declares no program for is refused by addGltfAssets before anything is made
 // (UndeclaredProgram).
-export function gltfProgramOf(source: GltfMaterial): ProgramKey {
+export function gltfProgramOf(source: GltfMaterial, receiveShadows: boolean = true): ProgramKey {
 	const lit: Program =
 		source.texture != NO_TEXTURE_INDEX ? Program.LitTextured : Program.Lit;
-	const plain: ProgramKey = Material.ofKind(lit, kindOf(source.alphaMode)).program;
+	const received: ProgramKey = Material.ofKind(lit, kindOf(source.alphaMode)).program;
+	const plain: ProgramKey = receiveShadows ? received : { ...received, shadowed: false };
 	const pbrKey: ProgramKey = source.pbr !== null ? plain.withPbr() : plain;
 	const maps = source.pbrMaps;
 	const key: ProgramKey =
@@ -348,7 +350,7 @@ function madeMaterial(
 	roles: GltfTextureRoles,
 	skinned: boolean = false,
 ): Result<MaterialId, GltfSceneError> {
-	let program: ProgramKey = gltfProgramOf(source);
+	let program: ProgramKey = gltfProgramOf(source, (setup.receiveShadows ?? true));
 	if (skinned) { program = program.withSkin(); }
 	const doubleSided: boolean = source.doubleSided;
 	const reserved: Result<UniformBlock, UniformError> =
@@ -430,7 +432,7 @@ export function addGltfAssets(
 		const material: int32 = data.meshMaterials[mesh];
 		const source: GltfMaterial = material == DEFAULT_MATERIAL
 			? DEFAULT_SOURCE : data.materials[material];
-		const skinned: ProgramKey = gltfProgramOf(source).withSkin();
+		const skinned: ProgramKey = gltfProgramOf(source, (setup.receiveShadows ?? true)).withSkin();
 		if (skinned.pbr) {
 			if (!declaresPbr(skinned)) { return Result.err(GltfSceneError.PbrFeatureRefused); }
 		} else if (!declares(skinned)) {
@@ -438,7 +440,7 @@ export function addGltfAssets(
 		}
 	}
 	for (const material of data.materials) {
-		const key: ProgramKey = gltfProgramOf(material);
+		const key: ProgramKey = gltfProgramOf(material, (setup.receiveShadows ?? true));
 		if (key.pbr) {
 			if (!declaresPbr(key)) { return Result.err(GltfSceneError.PbrFeatureRefused); }
 			if (!pbrValuesOf(material, key).ok) {

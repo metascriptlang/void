@@ -30,7 +30,7 @@ import { Material, Phase, ShadowCasting, UniformBlock, pbrBlock } from "../../sr
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
 	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, PBR_MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, declares, withShadowed,
+	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError,
@@ -272,20 +272,6 @@ function planeMaterial(): MaterialId {
 	unreachable;
 }
 
-// addGltfAssets keys a material without `shadowed`, so a fox would cast and never receive; where
-// the build declares the shadowed key, the material is rewritten to receive as Bevy's does.
-function receiveShadows(assets: GltfAssets): void {
-	let received: int32 = 0;
-	for (const id of assets.materials) {
-		const key: ProgramKey = context.materials[id.index].program.withShadowed();
-		if (declares(key)) {
-			context.materials[id.index].program = key;
-			received = received + 1;
-		}
-	}
-	console.log(`foxes.materials ${assets.materials.length} receiving ${received}`);
-}
-
 function addFox(
 	data: GltfData,
 	assets: GltfAssets,
@@ -377,7 +363,6 @@ function init(): void {
 		context, data, { pass: RenderState.defaults(), block: [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0] },
 	);
 	if (!loaded.ok) { stop(`the file's assets were refused, ${loaded.error.toString()}`); unreachable; }
-	receiveShadows(loaded.value);
 	const radius: float64 = spawnFoxes(data, loaded.value);
 	const ground: Result<NodeId3D, SceneError> = addMeshNode(
 		scene, scene.rootId(), Transform3D.identity(), planeMesh(), planeMaterial(),

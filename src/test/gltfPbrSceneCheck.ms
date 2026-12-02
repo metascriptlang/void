@@ -338,3 +338,23 @@ test "texture roles follow the material's indices, one texture may fill both map
 	const plain = gltfTextureRoles(pbrMaterial(0.5, 0.5, 0), [a, b]);
 	assert plain.metalRough.index == 0 && plain.occlusion.index == 0 && plain.texture == a;
 }
+
+test "a setup's receiveShadows picks the shadowed key, on by default" {
+	const lit: ProgramKey = gltfProgramOf(pbrMaterial(0.5, 0.5, 0));
+	assert lit.shadowed && !gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).shadowed;
+	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withShadowed() == lit;
+	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withSkin().skinned;
+	for (const receives of [true, false]) {
+		let context: DrawContext = DrawContext.withUniformCapacity(256);
+		const setup: GltfMaterialSetup = {
+			pass: RenderState.defaults(), block: setupOf().block, receiveShadows: receives,
+		};
+		const added: Result<GltfAssets, GltfSceneError> =
+			addGltfAssets(context, materialsOnly([pbrMaterial(0.5, 0.5, 0)], true), setup);
+		if (!added.ok) { unreachable; }
+		for (const id of added.value.materials) {
+			assert context.materials[id.index].program.shadowed == receives;
+		}
+	}
+	assert (setupOf().receiveShadows ?? true);
+}
