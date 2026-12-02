@@ -5,6 +5,8 @@
 // a material holds the block's position in it, so materials stay plain values in a table.
 
 import { RenderState, BlendMode, Face } from "../gpu/state";
+import { MaterialKind } from "./materialKind";
+export { MaterialKind } from "./materialKind";
 import {
 	Program,
 	ProgramKey,
@@ -52,15 +54,6 @@ export enum Phase {
 
 export function isDecalPhase(phase: Phase): boolean {
 	return phase == Phase.Decal || phase == Phase.DecalAfterToneMap;
-}
-
-// h3d.mat.Material's DefaultKind without Hidden.
-export enum MaterialKind {
-	Opaque,
-	Alpha,
-	AlphaKill,
-	Add,
-	SoftAdd,
 }
 
 // Whether the shadow pass draws the material (h3d.mat.Material.castShadows), and Only for a
