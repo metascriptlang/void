@@ -49,7 +49,7 @@ import {
 	ScopeRecord, NO_SCOPE, pushScope, scopeRow, resolveScopes,
 	pushSpriteInstance, putSpriteInstance, recordSpriteDraw, pipelineAt, runOffset, commandView,
 	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_SLOTS, pipelineWanted,
-	pipelineSlot, wantPipelineSlot, wantJoinedSprites,
+	pipelineSlot, wantPipelineSlot, wantJoinedSprites, commandProgram,
 } from "./displayList";
 import { Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
 import { zeroFlags } from "./zeros";
@@ -675,7 +675,7 @@ export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear:
 		if ((ctx.commands[base + CMD_KIND] as int32) != (CommandKind.Draw as int32)) { continue; }
 		const program: int32 = ctx.commands[base + CMD_PIPELINE] as int32;
 		const blend: int32 = ctx.commands[base + CMD_BLEND] as int32;
-		wantPipelineSlot(pipelineSlot(program, 1, blend));
+		wantPipelineSlot(pipelineSlot(commandProgram(program, ctx.commands, base), 1, blend));
 	}
 	wantJoinedSprites(ctx.commands, ctx.commandTotal, 1);
 	resolvePipelines();

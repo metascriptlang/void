@@ -134,9 +134,13 @@ export enum Program2D {
 	Ui,
 	Blur,
 	SpriteMulti,
+	VertexPlain,
+	SpritePlain,
+	UiPlain,
+	SpriteMultiPlain,
 }
 
-export const PROGRAMS_2D: int32 = (Program2D.SpriteMulti as int32) + 1;
+export const PROGRAMS_2D: int32 = (Program2D.SpriteMultiPlain as int32) + 1;
 export const BLEND_MODES: int32 = (BlendMode.Min as int32) + 1;
 export const PIPELINE_SLOTS: int32 = PROGRAMS_2D * 2 * BLEND_MODES;
 
@@ -150,9 +154,31 @@ export function pipelineWanted(slot: int32): boolean { return wantedPipelines[sl
 
 export function wantPipelineSlot(slot: int32): void { wantedPipelines[slot] = true; }
 
-function wantPipeline(program: Program2D, blend: BlendMode): void {
+function wantPipeline(program: Program2D, blend: BlendMode, base: int32): void {
 	const target: int32 = activeContext.renderTargetScale != 0.0 ? 1 : 0;
-	wantedPipelines[pipelineSlot(program as int32, target, blend as int32)] = true;
+	const used: int32 = commandProgram(program as int32, activeContext.commands, base);
+	wantedPipelines[pipelineSlot(used, target, blend as int32)] = true;
+}
+
+// A draw whose clip radii are all zero has no rounded mask, so it takes the program without the
+// rounded clip. The radii are the command's own, so a switch between the two programs happens
+// only where the clip already differs and breaks the run.
+export function commandProgram(program: int32, cmds: Readonly<Span<float32>>, base: int32): int32 {
+	const r: int32 = base + CMD_CLIP_RADII;
+	if (cmds[r] > 0.0 || cmds[r + 1] > 0.0 || cmds[r + 2] > 0.0 || cmds[r + 3] > 0.0) {
+		return program;
+	}
+	return match (program as Program2D) {
+		Program2D.Vertex => Program2D.VertexPlain as int32,
+		Program2D.Sprite => Program2D.SpritePlain as int32,
+		Program2D.Ui => Program2D.UiPlain as int32,
+		Program2D.SpriteMulti => Program2D.SpriteMultiPlain as int32,
+		Program2D.Blur => program,
+		Program2D.VertexPlain => program,
+		Program2D.SpritePlain => program,
+		Program2D.UiPlain => program,
+		Program2D.SpriteMultiPlain => program,
+	};
 }
 
 // A rounded Mask in its own frame: a world point P sits at (dot(P, (ux, uy)) - uOffset,
@@ -1310,7 +1336,7 @@ export function recordDraw(
 	activeContext.commands[base + CMD_BLEND] = (blend as int32) as float32;
 	activeContext.commands[base + CMD_SAMPLER] = sampler as float32;
 	activeContext.commands[base + CMD_EFFECT] = effectIndex as float32;
-	wantPipeline(Program2D.Vertex, blend);
+	wantPipeline(Program2D.Vertex, blend, base);
 }
 
 // A run of unified-UI instances. Same shape as a sprite run - an instance range and a zero
@@ -1328,7 +1354,7 @@ export function recordUiDraw(
 ): void {
 	const base: int32 = startCommandUnder(CommandKind.Draw, reason, scissorClipFor(Pipeline.Ui));
 	activeContext.commands[base + CMD_PIPELINE] = (Pipeline.Ui as int32) as float32;
-	wantPipeline(Program2D.Ui, blend);
+	wantPipeline(Program2D.Ui, blend, base);
 	activeContext.commands[base + CMD_INSTANCE_OFFSET] = instanceOffset as float32;
 	activeContext.commands[base + CMD_INSTANCE_COUNT] = count as float32;
 	activeContext.commands[base + CMD_VERTEX_COUNT] = 0.0;
@@ -1351,7 +1377,7 @@ export function recordSpriteDraw(
 ): void {
 	const base: int32 = startCommand(CommandKind.Draw, reason);
 	activeContext.commands[base + CMD_PIPELINE] = (Pipeline.Sprite as int32) as float32;
-	wantPipeline(Program2D.Sprite, blend);
+	wantPipeline(Program2D.Sprite, blend, base);
 	activeContext.commands[base + CMD_INSTANCE_OFFSET] = instanceOffset as float32;
 	activeContext.commands[base + CMD_INSTANCE_COUNT] = count as float32;
 	activeContext.commands[base + CMD_VERTEX_COUNT] = 0.0;
@@ -1557,7 +1583,8 @@ export function wantJoinedSprites(cmds: Readonly<Span<float32>>, count: int32, t
 		const base: int32 = i * COMMAND_FLOATS;
 		if (!spriteRunsJoin(cmds, base - COMMAND_FLOATS, base)) { continue; }
 		const on: int32 = target >= 0 ? target : (cmds[base + CMD_RT_MODE] != 0.0 ? 1 : 0);
-		wantedPipelines[pipelineSlot(Program2D.SpriteMulti as int32, on,
+		wantedPipelines[pipelineSlot(
+			commandProgram(Program2D.SpriteMulti as int32, cmds, base), on,
 			cmds[base + CMD_BLEND] as int32)] = true;
 	}
 }

@@ -1,9 +1,12 @@
 // void2d's programs and their vertex layouts registered with the door, in the order
-// Program2D numbers them (displayList.ms): vertex, sprite, ui, blur, spriteMulti. Locations are the
+// Program2D numbers them (displayList.ms): vertex, sprite, ui, blur, spriteMulti, then the
+// clip-free variants of vertex, sprite, ui and spriteMulti, which reuse those layouts. Locations are the
 // attribute locations shader2dModules.ms reflects.
 import { DoorAttribute, doorLayout, doorRegisterLayouts, doorRegisterPrograms } from "../gpu/doorGpu.ms";
 import {
-	blurShaderModule, spriteMultiShaderModule, spriteShaderModule, uiShaderModule, void2dShaderModule,
+	blurShaderModule, spriteMultiPlainShaderModule, spriteMultiShaderModule, spritePlainShaderModule,
+	spriteShaderModule, uiPlainShaderModule, uiShaderModule, void2dPlainShaderModule,
+	void2dShaderModule,
 } from "./shader2dModules.ms";
 import {
 	INSTANCE_CORNER_LOCATION, SPRITE_FORMATS, SPRITE_LOCATIONS, UI_FORMATS, UI_LOCATIONS,
@@ -61,10 +64,14 @@ export const layoutBase: int32 = doorRegisterLayouts([
 	doorLayout(uiAttributes(), ["vertex", "instance"]),
 	doorLayout(BLUR, ["vertex"]),
 	doorLayout(spriteMultiAttributes(), ["instance", "instance"]),
+	doorLayout(VERTEX, ["vertex"]),
+	doorLayout(spriteAttributes(), ["vertex", "instance"]),
+	doorLayout(uiAttributes(), ["vertex", "instance"]),
+	doorLayout(spriteMultiAttributes(), ["instance", "instance"]),
 ]);
 
 function void2dModule(index: int32): GPUShaderModuleDescriptor {
-	if (index < 0 || index > 4) {
+	if (index < 0 || index > 8) {
 		console.error(`void2dModule: no program ${index}`);
 		unreachable;
 	}
@@ -73,11 +80,18 @@ function void2dModule(index: int32): GPUShaderModuleDescriptor {
 		1 => spriteShaderModule(),
 		2 => uiShaderModule(),
 		3 => blurShaderModule(),
-		_ => spriteMultiShaderModule(), // 4
+		4 => spriteMultiShaderModule(),
+		5 => void2dPlainShaderModule(),
+		6 => spritePlainShaderModule(),
+		7 => uiPlainShaderModule(),
+		_ => spriteMultiPlainShaderModule(), // 8
 	};
 }
 
 export const programBase: int32 = doorRegisterPrograms(
 	void2dModule,
-	[layoutBase, layoutBase + 1, layoutBase + 2, layoutBase + 3, layoutBase + 4],
+	[
+		layoutBase, layoutBase + 1, layoutBase + 2, layoutBase + 3, layoutBase + 4, layoutBase + 5,
+		layoutBase + 6, layoutBase + 7, layoutBase + 8,
+	],
 );

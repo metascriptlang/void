@@ -17,7 +17,7 @@ import {
 } from "./commandFields";
 import {
 	CommandKind, Pipeline, Program2D, PROGRAMS_2D, BLEND_MODES, EFFECT_FLOATS, VERTEX_FLOATS,
-	contextCount, setContextIssuedHook, spriteRunsJoin,
+	contextCount, setContextIssuedHook, spriteRunsJoin, commandProgram,
 } from "./displayList";
 import {
 	INITIAL_BUFFER_BYTES, MAX_BUFFER_BYTES, ScissorRect, truncated, deviceScaleOf,
@@ -1203,7 +1203,7 @@ function drawSpriteRun(
 ): void {
 	const count: int32 = field(cmd, CMD_INSTANCE_COUNT);
 	if (count <= 0) { return; }
-	pipelineChanged(pipelineAt(PROGRAM_SPRITE, rt ? 1 : 0, blend));
+	pipelineChanged(pipelineAt(commandProgram(PROGRAM_SPRITE, cmd, 0), rt ? 1 : 0, blend));
 	applyBindings(
 		unitQuad, srcSprite, 0, srcSpriteBase + field(cmd, CMD_INSTANCE_OFFSET) * SPRITE_STRIDE,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
@@ -1233,7 +1233,7 @@ function drawSpriteGroup(
 	}
 	if (count <= 0) { return; }
 	if (srcSlot == 0) { fail("void2d: a joined sprite run reached the replay with no slot stream"); }
-	pipelineChanged(pipelineAt(PROGRAM_SPRITE_MULTI, rt ? 1 : 0, blend));
+	pipelineChanged(pipelineAt(commandProgram(PROGRAM_SPRITE_MULTI, cmd, 0), rt ? 1 : 0, blend));
 	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
 	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
 	bindOffsets[0] = srcSlotBase + offset * 4;
@@ -1296,7 +1296,7 @@ function drawUiRun(
 ): void {
 	const count: int32 = field(cmd, CMD_INSTANCE_COUNT);
 	if (count <= 0) { return; }
-	pipelineChanged(pipelineAt(PROGRAM_UI, rt ? 1 : 0, blend));
+	pipelineChanged(pipelineAt(commandProgram(PROGRAM_UI, cmd, 0), rt ? 1 : 0, blend));
 	applyBindings(
 		unitQuad, srcUi, 0, srcUiBase + field(cmd, CMD_INSTANCE_OFFSET) * UI_STRIDE,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
@@ -1377,7 +1377,7 @@ function drawVertexRun(
 ): void {
 	const count: int32 = field(cmd, CMD_VERTEX_COUNT);
 	if (count <= 0) { return; }
-	pipelineChanged(pipelineAt(PROGRAM_VERTEX, rt ? 1 : 0, blend));
+	pipelineChanged(pipelineAt(commandProgram(PROGRAM_VERTEX, cmd, 0), rt ? 1 : 0, blend));
 	applyBindings(
 		srcVertex, 0, srcVertexBase + field(cmd, CMD_VERTEX_OFFSET) * VERTEX_FLOATS * 4, 0,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
