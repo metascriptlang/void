@@ -6842,6 +6842,24 @@ mode. Not measured: 4x MSAA, D3D12, the Bevy arms (`cargo run --profile stress-t
 many_lights` / `many_foxes -- --count 1000 [--sync]` at `2bddbdfd7`, both logging
 `frame_time` once a second through `LogDiagnosticsPlugin`).
 
+**many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
+clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
+`cluster/assign.rs:546-700` at `2bddbdfd7`; `clusters.ms:606-675`), and writes GPU records only for
+the lights its visibility found (`bevy_pbr` `render/light.rs:297-330`, `:830-919`, `cluster.rs:290-330`).
+void built and uploaded all 100k records (9.6 MB a frame) for about 7,150 listed ones, so `assignFrame`
+now keeps the records some cluster lists (`keepListedRecords`), renumbers the index lists and the
+light block's caster and cookie ids, and the record texture holds the kept records only; pinned by
+`clusterFrameCheck` against the full assignment. Measured on m1m (Metal, 1 sample, 1800x1080, msc
+`ef8b28e0fdf`, three interleaved pairs of 12 s, load average 10-13): `frameBlocks` 2.35-2.46 ms in both
+arms, `prepareFrame` 2.78-2.89 ms in both, `collectLights` 8.7-13.8 ms in both, about 260-280 frames per
+run in either arm. So the frame on this host does not move. The cost left on the CPU is
+`collectLights`, which still writes all 100k lights each frame where the reference extracts only the
+visible ones (`light.rs:297-330`); it needs the view, which `collectLights` does not take. Not
+measured: the GPU. `BENCH_LIGHTS_GPU=1` reads the door's timer, and on Metal it reports a median of
+130-155 ms a frame with both passes equal, longer than the 46 ms between frames, so the timer is not
+read as GPU time here; the frame interval is vsync-quantized on this host (the Metal host ignores
+AutoNoVsync). The upload saving belongs on d87.
+
 **Where the batched cull's time goes (2026-11-23).** The walk's 10 ms that `b69c3358` could not
 place was the bench's view, not the merge. flowCubes' mesh was external with empty bounds, so no
 cull row had a sphere, every kept entry came back as `-i - 1` and the caller culled it through
