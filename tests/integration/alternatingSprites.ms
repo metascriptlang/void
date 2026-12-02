@@ -13,7 +13,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	} from "../../src/void2d/draw";
 	import { currentContext } from "../../src/void2d/displayList";
 	import {
-		void2dFrameEnd, void2dReleaseList,
+		void2dDrawCallCount, void2dFrameEnd, void2dReleaseList,
 	} from "../../src/void2d/batcher";
 	import { Scene2D } from "../../src/void2d/node";
 	import {
@@ -63,6 +63,13 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 			throw new Error(`READBACK failed: ${stage}`);
 		}
 		return bytes;
+	}
+
+	// Red, green, red differ only in their view, so they draw as one spriteMulti draw.
+	function checkDraws(stage: string): void {
+		const draws = void2dDrawCallCount();
+		console.log(`DRAWS ${stage} ${draws} expected=1`);
+		if (draws != 1) { throw new Error(`DRAWS mismatch: ${stage} drew ${draws}`); }
 	}
 
 	function paint(
@@ -121,6 +128,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		}
 		prepareContext(immediate);
 		drawContextTarget(immediate, target, CLEAR);
+		checkDraws("immediate");
 		const direct = readSubmitted(target, "immediate");
 		checkAba(direct, "immediate");
 		checkPixel(direct, "immediate", 10, 3, 128, 0, 0);
@@ -138,7 +146,10 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		mask.addChild(first);
 		mask.addChild(middle);
 		mask.addChild(last);
-		const initial = paint(scene, target, "retained-initial");
+		scene.prepare(WIDTH as float32, HEIGHT as float32, 1.0);
+		scene.drawTarget(target);
+		checkDraws("retained-initial");
+		const initial = readSubmitted(target, "retained-initial");
 		checkAba(initial, "retained-initial");
 		checkPixel(initial, "retained-initial", 10, 3, 0, 0, 0);
 		if (scene.isDirty()) { throw new Error("Prepared scene stayed dirty"); }

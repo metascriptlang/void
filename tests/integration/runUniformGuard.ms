@@ -3,7 +3,7 @@ import { BlendMode } from "../../src/gpu/state";
 import { setup2d, preparePipelines, drawCallCount } from "../../src/void2d/draw";
 import { Scene2D } from "../../src/void2d/node";
 import { add, present } from "../../src/void2d/scene";
-import { rgba, tile } from "../../src/void2d/types";
+import { Smooth, rgba, tile } from "../../src/void2d/types";
 import { Texture } from "../../src/gpu/texture";
 import { loadImageFile } from "../../src/assets/imageFile";
 import { doorFrameStat, DOOR_STAT_UNIFORM_APPLIES } from "../../src/gpu/doorGpu.ms";
@@ -15,9 +15,9 @@ extern function voidRunConfigured(
 	init: () => void, frame: () => void,
 ): void;
 
-// One pipeline, runs split by the texture view: the params block is equal for every run, so a
-// run applies it only when the previous run's block is not the one bound. A scroll scope per run
-// shifts the block, so those runs apply it each time.
+// One pipeline, runs split by the sampler (runs split only by the view join into one draw): the
+// params block is equal for every run, so a run applies it only when the previous run's block is
+// not the one bound. A scroll scope per run shifts the block, so those runs apply it each time.
 const RUNS: int32 = 6;
 let sameScene: Scene2D | null = null;
 let clippedScene: Scene2D | null = null;
@@ -48,7 +48,8 @@ function init(): void {
 	const clipped = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	for (let i: int32 = 0; i < RUNS; i++) {
 		const x: float32 = (i as float32) * 40.0;
-		plain.add(plain.sprite(tile(views[i % 2], 32.0, 32.0)).at(x, 8.0));
+		plain.add(plain.sprite(tile(views[0], 32.0, 32.0)).at(x, 8.0)
+			.setSmooth(i % 2 == 0 ? Smooth.On : Smooth.Off));
 		const area = clipped.mask(24.0, 24.0).at(x, 8.0);
 		area.addChild(clipped.sprite(tile(views[i % 2], 32.0, 32.0)));
 		area.scrollTo(0.0, (i as float32) * 3.0);
