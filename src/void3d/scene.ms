@@ -2373,7 +2373,7 @@ export function collectLightsFor(
 		}
 	}
 	const ambient: Vec3 = scene.ambientLight;
-	out.length = LIGHT_UNIFORM_LENGTH;
+	growZeroed(out, LIGHT_UNIFORM_LENGTH);
 	putQuad(out, 0, vec4(ambient.x, ambient.y, ambient.z, 0.0));
 	putQuad(out, 4, vec4(toward.x, toward.y, toward.z, sunPower));
 	putQuad(out, 8, vec4(sunColor.x, sunColor.y, sunColor.z, 0.0));
@@ -2392,7 +2392,7 @@ export function collectLightsFor(
 			continue;
 		}
 		const at: int32 = out.length as int32;
-		out.length = at + LIGHT_RECORD_LENGTH;
+		growZeroed(out, at + LIGHT_RECORD_LENGTH);
 		putQuad(out, at, vec4(position.x, position.y, position.z, light.power));
 		putQuad(out, at + 4, vec4(light.color.x, light.color.y, light.color.z, light.radius));
 		if (point) {
@@ -2416,6 +2416,12 @@ export function collectLightsFor(
 
 function floatExact(value: int32): boolean {
 	return value >= 0 && value <= 16777216;
+}
+
+function growZeroed(ref out: Vec<float32>, length: int32): void {
+	const from: int32 = out.length as int32;
+	out.length = length;
+	for (let i = from; i < length; i++) { out[i] = 0.0; }
 }
 
 function putQuad(ref out: Vec<float32>, at: int32, v: Vec4): void {
