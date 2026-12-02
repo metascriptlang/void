@@ -100,6 +100,8 @@ export interface ForwardRenderer {
 	toneDepth: DepthAttachment;
 	decalColors: Vec<ColorAttachment>;
 	toneMappedColors: Vec<ColorAttachment>;
+	outlineLitColors: Vec<ColorAttachment>;
+	outlineToneColors: Vec<ColorAttachment>;
 	copyMaterial: MaterialId;
 	overMaterial: MaterialId;
 	outlineBlend: float32;
@@ -282,6 +284,8 @@ function make(
 		toneDepth: NO_DEPTH,
 		decalColors: new Array(1),
 		toneMappedColors: new Array(1),
+		outlineLitColors: new Array(1),
+		outlineToneColors: new Array(1),
 		copyMaterial: copy.value,
 		overMaterial: over.value,
 		outlineBlend: 0.0,
@@ -823,8 +827,12 @@ const LDR_TAIL: Vec<TailStage> = [
 	TailStage.AfterToneMap, TailStage.Overlay,
 ];
 
-export function tailStages(hdr: boolean): Vec<TailStage> {
-	return hdr ? HDR_TAIL : LDR_TAIL;
+export function tailStageCount(hdr: boolean): int32 {
+	return (hdr ? HDR_TAIL.length : LDR_TAIL.length) as int32;
+}
+
+export function tailStageAt(hdr: boolean, at: int32): TailStage {
+	return hdr ? HDR_TAIL[at] : LDR_TAIL[at];
 }
 
 // Each stage into the colour it belongs to: `before` the lit one, `toneMapped` what the tone map
@@ -840,8 +848,9 @@ function drawTail(
 	depthView: uint32,
 ): void {
 	const toneMap: ToneMapPass | null = renderer.toneMap;
-	for (const stage of tailStages(toneMap !== null)) {
-		match (stage) {
+	const hdr: boolean = toneMap !== null;
+	for (let at = 0; at < tailStageCount(hdr); at++) {
+		match (tailStageAt(hdr, at)) {
 			TailStage.Decal => drawSceneDecals(renderer, Phase.Decal, items, before, depthView),
 			TailStage.BeforeToneMap =>
 				drawToneMapPhase(renderer, Phase.BeforeToneMap, items, before, depth),
@@ -912,11 +921,10 @@ function drawOutlined(
 		drawPhase(core, Phase.Additive, items, layout);
 		endPass();
 	}
-	const litColors: Vec<ColorAttachment> = [outline.lit.asColor(LoadAction.Load, SCREEN_CLEAR)];
-	const toneColors: Vec<ColorAttachment> =
-		[outline.lit.asColor(LoadAction.DontCare, SCREEN_CLEAR)];
-	drawTail(renderer, items, outline.translucentColors, toneColors,
-		hdr ? litColors : outline.translucentColors, outline.translucentDepth,
+	renderer.outlineLitColors[0] = outline.lit.asColor(LoadAction.Load, SCREEN_CLEAR);
+	renderer.outlineToneColors[0] = outline.lit.asColor(LoadAction.DontCare, SCREEN_CLEAR);
+	drawTail(renderer, items, outline.translucentColors, renderer.outlineToneColors,
+		hdr ? renderer.outlineLitColors : outline.translucentColors, outline.translucentDepth,
 		outline.depth.asTexture());
 	outline.prepare(core.context, renderer.outlineSettings, renderer.outlineBlend,
 		depthZeroToOne(), renderer.sampler.asHandle());

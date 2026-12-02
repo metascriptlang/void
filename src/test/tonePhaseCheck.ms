@@ -14,7 +14,7 @@ import {
 	Renderer, RendererError, RENDERER_UNIFORM_LENGTH, ToneMode, beginFrame, phaseCount,
 	setExposure, setToneMode,
 } from "../void3d/renderer";
-import { TailStage, tailStages } from "../void3d/forwardRenderer";
+import { TailStage, tailStageAt, tailStageCount } from "../void3d/forwardRenderer";
 import {
 	Scene3D, Transform3D, addMeshNode, refresh,
 } from "../void3d/scene";
@@ -104,17 +104,19 @@ test "a material in each tone-map phase lands in its own list, whichever walk fi
 	assert walkedBoth(scene, items) == 6;
 }
 
-test "the tail draws in the order of the Heaps renderer, with the tone map only for HDR" {
-	const hdr: Vec<TailStage> = tailStages(true);
-	const expected: Vec<TailStage> = [
+test "the tail draws in the order of the reference renderer, with the tone map only for HDR" {
+	const hdr: Vec<TailStage> = [
 		TailStage.Decal, TailStage.BeforeToneMap, TailStage.ToneMap, TailStage.DecalAfterToneMap,
 		TailStage.AfterToneMap, TailStage.Overlay,
 	];
-	assert hdr.length == expected.length;
-	for (let i = 0; i < (expected.length as int32); i++) { assert hdr[i] == expected[i]; }
-	const ldr: Vec<TailStage> = tailStages(false);
-	assert ldr.length == 5 && ldr[1] == TailStage.BeforeToneMap && ldr[2] == TailStage.DecalAfterToneMap;
-	assert ldr[3] == TailStage.AfterToneMap && ldr[4] == TailStage.Overlay;
+	assert tailStageCount(true) == (hdr.length as int32);
+	for (let i = 0; i < (hdr.length as int32); i++) { assert tailStageAt(true, i) == hdr[i]; }
+	const ldr: Vec<TailStage> = [
+		TailStage.Decal, TailStage.BeforeToneMap, TailStage.DecalAfterToneMap,
+		TailStage.AfterToneMap, TailStage.Overlay,
+	];
+	assert tailStageCount(false) == (ldr.length as int32);
+	for (let i = 0; i < (ldr.length as int32); i++) { assert tailStageAt(false, i) == ldr[i]; }
 }
 
 test "a material in a tone-map phase may test and write depth, as the scene lists do" {
