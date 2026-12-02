@@ -6842,6 +6842,35 @@ mode. Not measured: 4x MSAA, D3D12, the Bevy arms (`cargo run --profile stress-t
 many_lights` / `many_foxes -- --count 1000 [--sync]` at `2bddbdfd7`, both logging
 `frame_time` once a second through `LogDiagnosticsPlugin`).
 
+**transform_hierarchy against Bevy (2026-12-02).** rtx (Ryzen 9950X, 32 threads), one quiet window,
+load 0-2%, three interleaved rounds of 20 s a preset, `scripts/frameTime.sh` with 3 warm-up lines;
+void `tests/bench/benchHierarchy.ms` `--release`, msc `ef8b28e0fdf`; Bevy `2bddbdfd7`
+`transform_hierarchy`, `--profile stress-test`, with two local edits: the default features without
+`bevy_gilrs` (rtx lacks the libudev dev package; gamepads do not touch propagation) and
+`WinitSettings` set to `UpdateMode::reactive(Duration::ZERO)` for both modes. Stock, the example has
+no window, so `WinitSettings::game()` treats it as unfocused and paces it at 60 Hz
+(`bevy_winit/src/winit_config.rs:18-21`): every preset, `chain` included, read 16.7 ms; and
+`Continuous` never updates on Linux x11 without a window (`state.rs:691-700`). Medians, ms a frame:
+
+| preset | void | Bevy |
+|---|---|---|
+| large_tree | 17.6-18.9 | 6.2-6.4 |
+| wide_tree | 7.3-7.5 | 5.6-6.0 |
+| deep_tree | 23.5-25.0 | 9.3 |
+| chain | 0.062 | 0.54 |
+| update_leaves | 4.4 | 5.5-5.7 |
+| update_shallow | 5.2-5.5 | 3.8-3.9 |
+| humanoids_active | 16.1-18.2 | 6.6-6.7 |
+| humanoids_inactive | 0.022 | 0.56-0.75 |
+| humanoids_mixed | 5.9-6.1 | 3.6-3.7 |
+
+Bevy's frame carries its whole schedule (about 0.55 ms with nothing moving, `chain` and
+`humanoids_inactive`); void's is `setLocal` on the moving nodes and `syncWorld`. void is behind on
+the six presets with many moving nodes, by 1.3-2.9 times: Bevy propagates on every thread
+(`bevy_transform/src/systems.rs:269-334`, roots in parallel, then a shared `WorkQueue` of
+`CHUNK_SIZE` batches, skipping trees `mark_dirty_trees` (`:46`) left clean), and `syncWorld` walks on
+one.
+
 **many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
 clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
 `cluster/assign.rs:546-700` at `2bddbdfd7`; `clusters.ms:606-675`), and writes GPU records only for
