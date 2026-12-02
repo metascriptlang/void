@@ -363,17 +363,17 @@ function frame(): void {
 	}
 	const step: float32 = (lastFrameSeconds(frameLog) * TURN_PER_SECOND) as float32;
 	cameraRotation = cameraRotation * rotationZ(step) * rotationX(step);
+	const view: CameraView = cameraView();
 	const t0: float64 = performance.now();
 	const _drawn: int32 = refresh(scene, items);
 	const t1: float64 = performance.now();
-	const lit: Result<int32, LightError> = collectLights(scene, lights);
+	const lit: Result<int32, LightError> = collectLights(scene, lights, view);
 	const t2: float64 = performance.now();
 	if (!lit.ok) {
 		console.log(`benchLights: a light was refused, ${lit.error.toString()}`);
 		unreachable;
 	}
 	setCameraPosition(forward.core, CAMERA_POSITION);
-	const view: CameraView = cameraView();
 	setCameraView(forward.core, view);
 	view.writeCameraBlock(cameraValues);
 	if (PHASES) {
