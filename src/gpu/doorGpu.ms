@@ -200,6 +200,7 @@ export struct DoorProgram {
 	source: (index: int32) => GPUShaderModuleDescriptor;
 	index: int32;
 	layout: int32;
+	derived: boolean;
 	uniformMask: uint32;
 	uniformBytes: int32[DOOR_UNIFORM_SLOTS];
 	textureMask: uint32;
@@ -576,55 +577,72 @@ export function doorRegisterLayouts(entries: Readonly<Span<DoorLayout>>): int32 
 	return base;
 }
 
-// `source(i)` builds the module of program i for i in 0..layoutIds.length.
+// `source(i)` builds the module of program i for i in 0..layoutIds.length; its masks are read from
+// that module at the program's first use, so a program no pipeline asks for is never built.
 export function doorRegisterPrograms(
 	source: (index: int32) => GPUShaderModuleDescriptor,
 	layoutIds: Readonly<Span<int32>>,
 ): int32 {
 	const base = programs.length as int32;
 	for (let i = 0; i < layoutIds.length; i++) {
-		const reflected = source(i as int32);
-		let uniformMask: uint32 = 0;
-		let textureMask: uint32 = 0;
-		let samplerMask: uint32 = 0;
-		let storageMask: uint32 = 0;
-		let bytes: int32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
-		for (const binding of reflected.bindings) {
-			if (binding.kind == "uniform") {
-				uniformMask |= (1 as uint32) << (binding.binding as uint32);
-				bytes[binding.binding] = binding.size;
-			} else if (binding.kind == "texture") {
-				textureMask |= (1 as uint32) << (binding.binding as uint32);
-			} else if (binding.kind == "sampler" && binding.binding != DUMMY_SAMPLER_BINDING) {
-				const slot = binding.binding - SAMPLER_BINDING_BASE;
-				samplerMask |= (1 as uint32) << (slot as uint32);
-			} else if (binding.kind == "storage-buffer") {
-				if (binding.binding < 0 || binding.binding >= VIEW_SLOTS) {
-					stop(`program ${i} reads a storage buffer at binding ${binding.binding}; ` +
-						`the door takes slots 0..${VIEW_SLOTS - 1}`);
-				}
-				storageMask |= (1 as uint32) << (binding.binding as uint32);
-			}
-		}
 		programs.push({
 			source,
 			index: i as int32,
 			layout: layoutIds[i],
-			uniformMask,
-			uniformBytes: bytes,
-			textureMask,
-			samplerMask,
-			storageMask,
+			derived: false,
+			uniformMask: 0,
+			uniformBytes: [0, 0, 0, 0, 0, 0, 0, 0],
+			textureMask: 0,
+			samplerMask: 0,
+			storageMask: 0,
 		});
 	}
 	return base;
+}
+
+function derivedProgram(program: int32, record: DoorProgram): DoorProgram {
+	const reflected = record.source(record.index);
+	let uniformMask: uint32 = 0;
+	let textureMask: uint32 = 0;
+	let samplerMask: uint32 = 0;
+	let storageMask: uint32 = 0;
+	let bytes: int32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
+	for (const binding of reflected.bindings) {
+		if (binding.kind == "uniform") {
+			uniformMask |= (1 as uint32) << (binding.binding as uint32);
+			bytes[binding.binding] = binding.size;
+		} else if (binding.kind == "texture") {
+			textureMask |= (1 as uint32) << (binding.binding as uint32);
+		} else if (binding.kind == "sampler" && binding.binding != DUMMY_SAMPLER_BINDING) {
+			const slot = binding.binding - SAMPLER_BINDING_BASE;
+			samplerMask |= (1 as uint32) << (slot as uint32);
+		} else if (binding.kind == "storage-buffer") {
+			if (binding.binding < 0 || binding.binding >= VIEW_SLOTS) {
+				stop(`program ${record.index} reads a storage buffer at binding ${binding.binding}; ` +
+					`the door takes slots 0..${VIEW_SLOTS - 1}`);
+			}
+			storageMask |= (1 as uint32) << (binding.binding as uint32);
+		}
+	}
+	const out: DoorProgram = {
+		...record,
+		derived: true,
+		uniformMask,
+		uniformBytes: bytes,
+		textureMask,
+		samplerMask,
+		storageMask,
+	};
+	programs[program] = out;
+	return out;
 }
 
 function programAt(program: int32): DoorProgram {
 	if (program < 0 || program >= (programs.length as int32)) {
 		stop("unregistered program id " + String(program));
 	}
-	return programs[program];
+	const record = programs[program];
+	return record.derived ? record : derivedProgram(program, record);
 }
 
 function layoutAt(layout: int32): DoorLayout {
