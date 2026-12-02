@@ -11,7 +11,7 @@ import {
 	DECAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, NO_MESH,
 	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
@@ -64,18 +64,25 @@ struct Stage {
 	multiplier: float32;
 	hdr: boolean;
 	name: string;
+	// An unlit half-red quad in this tone-map phase at `quadZ`, drawn in place of the decal.
+	phase: Phase | null;
+	quadZ: float32;
 }
 
 const OUTSIDE: Stage = {
 	centerZ: BACKDROP_Z, depth: 4.0, turned: false, fade: 1.0, red: 1.0, autoAlpha: true,
 	fadeStart: 0.0, normalFade: false, pass: DecalPass.BeforeToneMap, multiplier: 1.0,
-	hdr: false, name: "camera outside the box",
+	hdr: false, name: "camera outside the box", phase: null, quadZ: 0.0,
 };
 const BEFORE: Stage = {
 	...OUTSIDE, red: HALF, autoAlpha: false, multiplier: 2.0,
 	name: "before the tone map, exposed",
 };
 const AFTER: Stage = { ...BEFORE, pass: DecalPass.AfterToneMap, name: "after the tone map, as is" };
+
+const TONE: Stage = {
+	...BEFORE, phase: Phase.BeforeToneMap, name: "an item before the tone map, exposed",
+};
 
 const STAGES: Vec<Stage> = [
 	OUTSIDE,
@@ -90,10 +97,26 @@ const STAGES: Vec<Stage> = [
 		...OUTSIDE, turned: true, fade: 0.5, fadeStart: 0.5, normalFade: true,
 		name: "the normal fade across the box's z",
 	},
+	TONE,
+	{ ...TONE, phase: Phase.AfterToneMap, name: "an item after the tone map, as is" },
+	{ ...TONE, phase: Phase.Overlay, name: "an overlay item, as is" },
+	{ ...TONE, quadZ: -2.0, name: "an item behind the scene depth stays hidden" },
+	{ ...TONE, hdr: true, name: "an item before the HDR tone map, exposed" },
+	{
+		...TONE, hdr: true, phase: Phase.AfterToneMap, name: "an item after the HDR tone map, as is",
+	},
+	{ ...TONE, hdr: true, quadZ: -2.0, name: "an item behind the scene depth stays hidden, HDR" },
 ];
 
+function toneStages(): int32 {
+	let count: int32 = 0;
+	for (const at of STAGES) { if (at.phase !== null) { count = count + 1; } }
+	return count;
+}
+
 const context: DrawContext = DrawContext.withUniformCapacity(
-	FORWARD_UNIFORM_LENGTH + FORWARD_HDR_UNIFORM_LENGTH + UNLIT_MATERIAL_UNIFORM_LENGTH +
+	FORWARD_UNIFORM_LENGTH + FORWARD_HDR_UNIFORM_LENGTH +
+		(1 + toneStages()) * UNLIT_MATERIAL_UNIFORM_LENGTH +
 		(STAGES.length as int32) * DECAL_UNIFORM_LENGTH,
 );
 const forward: ForwardRenderer = makeForward();
@@ -103,6 +126,7 @@ let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let stage: int32 = 0;
+let box: MeshId = NO_MESH;
 let hdrSkipped: boolean = false;
 
 function fail(message: string): void {
@@ -189,6 +213,16 @@ function backdrop(texture: TextureId): MaterialId {
 	});
 }
 
+function toneItem(texture: TextureId, at: Stage, phase: Phase): MaterialId {
+	let values: Vec<float32> = new Array(UNLIT_MATERIAL_UNIFORM_LENGTH);
+	values[UNLIT_MATERIAL_COLOR] = at.red;
+	values[UNLIT_MATERIAL_COLOR + 3] = 1.0;
+	return added({
+		...Material.plain(Program.UnlitTextured, RenderState.defaults(), phase),
+		texture: texture, uniforms: reserved(UNLIT_MATERIAL_UNIFORM_LENGTH, values),
+	});
+}
+
 function decal(texture: TextureId, at: Stage): MaterialId {
 	const overlay: DecalOverlay = {
 		...DecalOverlay.defaults(), color: { ...RED, red: at.red }, autoAlpha: at.autoAlpha,
@@ -222,13 +256,17 @@ function init(): void {
 	gfxSetup();
 	makeHdr();
 	const texture: TextureId = white();
-	for (const at of STAGES) { decals.push(decal(texture, at)); }
+	for (const at of STAGES) {
+		const phase: Phase | null = at.phase;
+		decals.push(phase === null ? decal(texture, at) : toneItem(texture, at, phase));
+	}
 	items.push({
 		mesh: unitQuad(), material: backdrop(texture),
 		world: scaling(8.0, 8.0, 1.0) * translation(0.0, 0.0, BACKDROP_Z), order: 0,
 	});
+	box = unitBox();
 	items.push({
-		mesh: unitBox(), material: decals[0], world: scaling(1.0, 1.0, 1.0), order: 0,
+		mesh: box, material: decals[0], world: scaling(1.0, 1.0, 1.0), order: 0,
 	});
 }
 
@@ -266,6 +304,23 @@ function decalRed(at: Stage): float32 {
 
 // The box spans two world units across, 100 texels about the centre; the backdrop is the same
 // grey everywhere, so the pixel outside the box gives the byte the decal blends over.
+// The quad's centre: exposed with the backdrop before the tone map, as is after it, and green 0
+// where it draws; behind the backdrop the depth test hides it and the centre keeps the backdrop.
+function checkTone(at: Stage): void {
+	const back: float32 = channel(20, 20, 16);
+	if (back < 20.0) { fail(`the backdrop drew ${back}, too dark to see a blend over`); }
+	expectAt(20, 20, back, back, "outside the quad");
+	const hidden: boolean = at.quadZ < BACKDROP_Z;
+	const phase: Phase | null = at.phase;
+	if (phase === null) { unreachable; }
+	const red: float32 = hidden ? back :
+		(phase == Phase.BeforeToneMap ? decalRed({ ...at, pass: DecalPass.BeforeToneMap }) :
+			at.red * 255.0);
+	expectAt(WIDTH / 2, HEIGHT / 2, red, hidden ? back : 0.0, "the quad's centre");
+	console.log(`decal: ${at.name}: backdrop ${back}, centre red ${channel(160, 120, 24)} ` +
+		`(want ${red})`);
+}
+
 function check(at: Stage): void {
 	const back: float32 = channel(20, 20, 16);
 	if (back < 20.0) { fail(`the backdrop drew ${back}, too dark to see a blend over`); }
@@ -293,10 +348,13 @@ function frame(): void {
 	}
 	if (stage < (STAGES.length as int32)) {
 		const at: Stage = STAGES[stage];
-		items[1] = {
-			...items[1], material: decals[stage],
+		items[1] = at.phase === null ? {
+			...items[1], mesh: box, material: decals[stage],
 			world: scaling(2.0, 2.0, at.depth) * rotationX(at.turned ? HALF_TURN : 0.0) *
 				translation(0.0, 0.0, at.centerZ),
+		} : {
+			...items[1], mesh: items[0].mesh, material: decals[stage],
+			world: scaling(2.0, 2.0, 1.0) * translation(0.0, 0.0, at.quadZ),
 		};
 		const view: CameraView = viewOf();
 		view.writeCameraBlock(cameraValues);
@@ -306,7 +364,7 @@ function frame(): void {
 			renderFrame(renderer, items, cameraValues, lights, WIDTH, HEIGHT);
 		if (!drawn.ok) { fail(`forward refused: ${drawn.error.toString()}`); }
 		if (voidCaptureGrab(0) == 0) { fail("readback failed"); }
-		check(at);
+		if (at.phase === null) { check(at); } else { checkTone(at); }
 		stage = stage + 1;
 		return;
 	}
