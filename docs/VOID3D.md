@@ -6903,6 +6903,20 @@ still about twice Bevy's frame: about 56 ns a node against Bevy's about 24 in la
 split puts in memory (a 170-byte node row with a heap `children` vector per node, against the
 reference's per-component tables and its 48-byte `Affine3A` world).
 
+Node layout (2026-12-03). A copy of the descent measured the layouts first (rtx, quiet, large_tree,
+ratio to the row layout): a hot/cold split 0.59, parent/flags/local/world as parallel arrays 0.38,
+children kept as a vector per node 0.39 (so children stay where they are), an affine 3x4 world 0.79,
+breadth-first order 0.79. `Scene3D` now keeps `parents`, `flags`, `locals` and `worlds` beside
+`nodes`, one slot per row, as the reference keeps each component in a column of its own; `Object3D`
+keeps kind, layers, renderOrder, payload, name and children. rtx, quiet, 16 cores, three interleaved
+rounds, ms a frame old -> new (Bevy): large_tree 12.2-12.5 -> 6.0-6.2 (6.2-6.4), wide_tree 5.5 ->
+3.6 (5.6-6.0), deep_tree 17.2-17.5 -> 14.5 (9.3), humanoids_active 12.5-12.6 -> 11.0-11.1
+(6.6-6.7), humanoids_mixed 3.6-3.7 -> 3.5-3.6 (3.6-3.7), update_leaves 3.2 -> 2.2 (5.5-5.7),
+update_shallow 2.5 -> 2.3-2.5 (3.8-3.9), chain and humanoids_inactive unchanged. void is at or under
+Bevy's frame on seven presets; deep_tree and humanoids_active stay about 1.6-1.7 times behind. Full
+index green against the known reds; the scene checks green on `--target=js -d:webgl2` too.
+flowCubes' collectVisible did not move.
+
 **many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
 clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
 `cluster/assign.rs:546-700` at `2bddbdfd7`; `clusters.ms:606-675`), and writes GPU records only for
