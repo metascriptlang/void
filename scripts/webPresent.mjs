@@ -5,7 +5,7 @@
 //
 //   node scripts/webPresent.mjs <label> <pageUrl> <png>
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,10 +14,11 @@ import { chromePath } from './chromePath.mjs';
 
 const framesWanted = 3;
 const presentTimeoutMs = 30000;
+const commandTimeoutMs = 20000;
 const minDifferingShare = 0.005;
 
 const countPresents = `(() => {
-	const state = { presented: 0, adapter: null, errors: [] };
+	const state = { presented: 0, adapter: null, gpu: !!navigator.gpu, errors: [] };
 	window.__voidPresent = state;
 	let acquired = false, submitted = false, drew = false, defaultBound = true;
 	const raf = window.requestAnimationFrame.bind(window);
@@ -118,7 +119,8 @@ export function differingShare({ width, height, channels, pixels }) {
 	return width * height === 0 ? 0 : 1 - top / (width * height);
 }
 
-export function verdict({ label, backend, presented, adapter, errors, share }) {
+export function verdict({ label, backend, presented, adapter, gpu, errors, share }) {
+	if (backend === 'wgpu' && gpu === false) return `SKIP  ${label}: this Chrome has no navigator.gpu`;
 	if (backend === 'wgpu' && adapter === false) return `SKIP  ${label}: this Chrome hands WebGPU no adapter`;
 	if (errors.length > 0) return `FAIL  ${label}: ${errors[0]}`;
 	if (presented < framesWanted) {
@@ -135,16 +137,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function look(label, pageUrl, png) {
 	const chrome = chromePath();
-	const port = Number(process.env.VOID_CDP_PORT || 9339);
 	const profile = mkdtempSync(join(tmpdir(), 'void-present-'));
 	const browser = spawn(chrome, [
-		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+		'--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
 		'--force-device-scale-factor=1', '--window-size=800,600', '--no-first-run', 'about:blank',
 	], { stdio: 'ignore' });
 	try {
-		let page = null;
+		let page = null, port = null;
 		for (let i = 0; i < 100 && page === null; i++) {
+			if (browser.exitCode !== null) throw new Error(`Chrome exited with code ${browser.exitCode} before opening its DevTools port`);
 			try {
+				port ??= Number(readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
 				page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page') ?? null;
 			} catch {}
 			if (page === null) await sleep(100);
@@ -165,9 +168,18 @@ async function look(label, pageUrl, png) {
 				if (!text.includes('ExitStatus')) exceptions.push(text);
 			}
 		};
-		const send = (method, params = {}) => new Promise((resolve) => {
+		const pageNote = () => (exceptions.length ? `; page ${exceptions.join('; ')}` : '');
+		ws.onclose = () => {
+			for (const answer of pending.values()) answer.reject(new Error(`the page's DevTools socket closed${pageNote()}`));
+			pending.clear();
+		};
+		const send = (method, params = {}) => new Promise((resolve, reject) => {
 			const id = next++;
-			pending.set(id, resolve);
+			const timer = setTimeout(() => {
+				pending.delete(id);
+				reject(new Error(`no answer to ${method} in ${commandTimeoutMs / 1000} s${pageNote()}`));
+			}, commandTimeoutMs);
+			pending.set(id, Object.assign((msg) => { clearTimeout(timer); resolve(msg); }, { reject: (e) => { clearTimeout(timer); reject(e); } }));
 			ws.send(JSON.stringify({ id, method, params }));
 		});
 		const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
@@ -192,7 +204,7 @@ async function look(label, pageUrl, png) {
 		const bytes = Buffer.from(shot.result.data, 'base64');
 		writeFileSync(png, bytes);
 		const backend = new URL(pageUrl).searchParams.has('wgpu') ? 'wgpu' : 'gl';
-		await send('Browser.close');
+		await send('Browser.close').catch(() => {});
 		ws.close();
 		return verdict({ label, backend, ...state, errors: [...state.errors, ...exceptions], share: differingShare(decodePng(bytes)) });
 	} finally {
