@@ -300,8 +300,8 @@ export interface Scene3D {
 	readonly serial: int32;
 	readonly context: DrawContext;
 	nodes: Vec<Object3D>;
-	// Bevy keeps Transform, GlobalTransform and ChildOf in columns of their own: the descent reads
-	// these four per node and nothing else, so they sit beside `nodes`, one slot per row.
+	// The descent reads these four per node and nothing else, so they sit beside `nodes`, one slot
+	// per row, as the reference keeps each component in a column of its own.
 	parents: Vec<int32>;
 	flags: Vec<BitSet<NodeFlag>>;
 	locals: Vec<Transform3D>;
