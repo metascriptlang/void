@@ -475,9 +475,13 @@ function checkSkins(view: CameraView): void {
 		if ((top >> 16) < 200 || green(top) > 60) {
 			fail(`skinned colour did not match actor ${actor}: ${top}`);
 		}
-		const bounds = skinGeometries[actor].mesh.bounds;
-		if (Math.abs(bounds.max.x - x - SKIN_HALF) > 0.0001 || bounds.max.y != 1.0) {
-			fail(`skinned bounds did not match actor ${actor}`);
+		const geometry = skinGeometries[actor];
+		const bounds = geometry.bounds;
+		if (!geometry.boundsCurrent() || bounds.min.x > x - SKIN_HALF + 0.0001 ||
+			bounds.max.x < x + SKIN_HALF - 0.0001 || bounds.min.y > 1.0 + 0.0001 ||
+			bounds.max.y < 1.0 - 0.0001 || bounds.min.z > -SKIN_HALF + 0.0001 ||
+			bounds.max.z < SKIN_HALF - 0.0001) {
+			fail(`skinned bounds did not hold actor ${actor}`);
 		}
 	}
 	if (stage > 0 && green(rgbAt(view, vec3(0.5, 0, 0))) < 240) {
