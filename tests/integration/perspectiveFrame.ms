@@ -262,7 +262,7 @@ export function framePerspective(frameIndex: int32): void {
 		fail("prepareFrame reported input length rather than the frustum-filtered count");
 	}
 	for (let node of nodes) {
-		if (scene.nodes[node.index].flags.has(NodeFlag.Culled)) {
+		if (scene.flags[node.index].has(NodeFlag.Culled)) {
 			fail("per-view culling changed a retained scene flag");
 		}
 	}

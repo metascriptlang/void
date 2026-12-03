@@ -1292,7 +1292,7 @@ export function campfirePixelOf(id: NodeId3D): Result<Vec3, PixelOfError> {
 		return Result.err(PixelOfError.NoMeshData);
 	}
 	const box: Bounds3D = context.meshData[mesh].bounds;
-	const centre: Vec3 = box.center() * tree.nodes[id.index].world;
+	const centre: Vec3 = box.center() * tree.worlds[id.index];
 	const pixel: Vec3 = shownView.project(centre, shownBlit, originTopLeft());
 	return Result.ok(vec3(pixel.x, flipRowIfGl(pixel.y), pixel.z));
 }
