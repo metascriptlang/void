@@ -287,7 +287,7 @@ with identifiers kept (`VOID_JS_KEEP_NAMES=1 BENCH_PROFILE_MS=4000`). Shares are
 
 | share | WebGL2 | WebGPU | how it was measured | owner |
 |---|---:|---:|---|---|
-| struct copies (`msValCopy_*`) | 21.8 % | 22.0 % | profile self time. Before the fix, deleting the 302 / 273 entry copies from the bundle by hand saved 1.2 ms on both backends (5.87 → 4.67, 10.50 → 9.28) | compiler card `2026-12-02-js-struct-copy-kept-for-a-write-that-cannot-reach-it`, fixed on wt/fix-js-copy-unreachable-write and waiting for its gate. The local and ternary copies: `2026-10-28-js-copies-where-c-moves`, design |
+| struct copies (`msValCopy_*`) | 21.8 % | 22.0 % | profile self time. Before the fix, deleting the 302 / 273 entry copies from the bundle by hand saved 1.2 ms on both backends (5.87 → 4.67, 10.50 → 9.28) | compiler fix `743c3d4e595`, re-measured below. The local and ternary copies: `2026-10-28-js-copies-where-c-moves`, design |
 | small struct helpers (`vec2`, `rgba`, `trs2d`, `star_`) | 13.5 % | 15.5 % | profile self time. In node, a helper V8 does not inline costs about 40 % more than its inlined form, from one object per result | compiler card `2026-12-02-js-small-struct-results-allocate-where-c-keeps-them-in-registers`, design |
 | GC | 5.4 % | 6.4 % | profile | garbage from the two rows above |
 | Void's walk and record (`scanOrder`, `drawOwn`, `emitNode`, `putSpriteInstance`, ...) | 51.6 % | 45.0 % | profile. Deleting 1927 of the 2915 bounds checks by hand changed nothing: 5.81 / 6.06 ms against 5.94 / 5.98 | the code wasm runs in 1.6 ms for the whole frame, spread over about 20 functions with none above 7 %. V8's JIT against ahead-of-time wasm; nothing cheaper to remove was found |
@@ -311,6 +311,56 @@ The Editor at rest presents in under 0.2 ms on every build. Typing on JS costs 5
 ratio as the sprites page. The typing page was not profiled by cause this time. Its walk and layout
 flows run the same struct-heavy void2d and text code, so the owners in the table above are the
 expected ones there too; that is a judgment, not a measurement.
+
+### After the struct-copy fix (2026-12-04)
+
+msc `0edda49e39f` carries compiler fix `743c3d4e595`. It stops the JS backend from copying a struct
+when a callee's write cannot reach it. Measured on m1m on void main `90d379e7` (tree `4fb2b148`), 3 runs
+(`baseline/sprites-m1m-2026-12-03.json`; the file name is the UTC date), load 15-18:
+
+| CPU/frame ms (p95) | wasm | JS | Pixi |
+|---|---:|---:|---:|
+| WebGPU | 1.63 (1.70) | 5.28 (5.94) | 1.13 (1.22) |
+| WebGL2 | 1.60 (1.67) | 5.30 (5.69) | 1.03 (1.19) |
+
+JS fell by 0.66 ms on both backends. The bundle's entry copies fell from 302 to 235 (WebGL2) and from
+273 to 220 (WebGPU). The per-sprite path (`emitPlainImage`, `drawSpriteAffine`, `appendSprite`,
+`pushSpriteInstance`) has none left. A profile of the same build, with shares as in the table above:
+
+| share | WebGL2 | WebGPU |
+|---|---:|---:|
+| struct copies | 15.8 % | 17.2 % |
+| small struct helpers | 14.3 % | 13.9 % |
+| GC | 4.3 % | 6.4 % |
+| Void's walk and record | 56.6 % | 50.1 % |
+| browser, GPU calls, rest of upload | 9.0 % | 12.5 % |
+
+The copies that are left are copies of struct locals and ternaries (`drawOwn`), plus entry copies in
+routines whose callee assigns a struct of the same type in place. For example, `setEffect` assigns
+into `ctx.curAdd` through `msValAssign`, so a `Color` argument could be that same object and the copy
+is needed on JS. Both follow from struct values being shared objects on JS. The owners are compiler
+cards `2026-10-28-js-copies-where-c-moves` and
+`2026-12-02-js-small-struct-results-allocate-where-c-keeps-them-in-registers`, both design.
+
+The entry-copy count is printed by
+`perl -ne '$t++ while /msValCopy\w*\(/g; if (/^\s*(?:async\s+)?function\*?\s*[\w\$]+\s*\(([^)]*)\)\s*\{\s*$/) { %p=map{s/\s|=.*//gr=>1} split /,/, $1; $in=1; next } if ($in && /^\s*(\w+) = msValCopy\w*\(\1\);/ && $p{$1}) { $e++; next } $in=0; END{print "entry=$e total=$t\n"}' bundle.js`.
+It runs on the bundle from `msc build --release bench/web/cases/sprites/void/spritesWeb.jms --target=js -d:<webgl2|webgpu>`.
+
+Editor flows on the same build, total ms over the run:
+
+| scene, backend | build | first paint | present/frame | walk | layout | shaping | upload | other |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Editor, WebGPU | wasm | 28.8 | 0.05 | 13.5 | 8.5 | 2.3 | 3.9 | 57.4 |
+| Editor, WebGPU | JS | 129.3 | 0.13 | 20.1 | 29.6 | 54.1 | 32.4 | 87.2 |
+| Editor, WebGL2 | wasm | 27.9 | 0.02 | 12.4 | 6.9 | 1.5 | 4.3 | 82.2 |
+| Editor, WebGL2 | JS | 132.9 | 0.12 | 18.2 | 25.6 | 52.0 | 60.3 | 95.7 |
+| EditorTyping, WebGPU | wasm | 26.6 | 1.20 | 124.1 | 14.8 | 2.2 | 3.4 | 77.7 |
+| EditorTyping, WebGPU | JS | 129.9 | 6.32 | 334.5 | 175.3 | 59.5 | 46.7 | 405.2 |
+| EditorTyping, WebGL2 | wasm | 28.3 | 1.17 | 126.2 | 17.1 | 1.8 | 5.3 | 102.2 |
+| EditorTyping, WebGL2 | JS | 133.4 | 6.57 | 340.0 | 180.9 | 60.0 | 76.0 | 470.9 |
+
+Typing on JS still costs 5x wasm. The fix moved typing within run-to-run spread
+(6.32 against 5.99 ms on WebGPU), because the text path keeps its copies for the in-place reason above.
 
 ## Remaining proof
 
@@ -363,5 +413,4 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   `void2d.html?wgpu&js&entry=mainCampfireWeb`) passes `scripts/webPresent.mjs`: 4 frames presented,
   90.8 % of pixels differ from the clear colour, no exception. Its bundle is 13.1 MB unzipped
   (every WGSL program; inbox `2026-11-28-campfire-js-bundle-carries-every-wgsl-program`).
-- **CPU per flow** was taken again on 2026-12-02 ("Sprites gap, attributed" above). Take it again
-  when compiler card `2026-12-02-js-struct-copy-kept-for-a-write-that-cannot-reach-it` syncs.
+- **CPU per flow** was taken again on 2026-12-04, after compiler fix `743c3d4e595` ("After the struct-copy fix" above).
