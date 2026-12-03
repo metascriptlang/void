@@ -6839,6 +6839,15 @@ validate pass of the same length, so the kept bins were not built; the two attem
 below are the shapes that remove the scatter, and both measured worse. The dummy backend runs one
 frame unless `VOID_DUMMY_FRAMES` is set (`src/host/bridgeDummy.c`), and in these runs
 prepareFrame read about 59 ms of which 56.7 ms belongs to no named step (`cubes.step other`).
+That part is not renderer work: the bench keeps `items` in a module-level `Vec`, and because
+msc cannot prove `prepareFrame` leaves that `Vec` alone (the card's repro reaches the copy through
+one closure call), the emitted C deep-copies the whole `Vec`
+into a temporary before each call and hands the callee a view of the copy (`DrawItem…ArrayCopy`
+before `prepareFrame` in the emitted bench; 24-28 ms of a 33-40 ms prepareFrame on Metal). Writes
+the callee makes to the items land in the copy on C and not on JS. Compiler card
+`~/metascript/.inbox/compiler/2026-11-25-a-span-whose-source-the-callee-grows-loses-the-write-on-c.md`
+(second sighting); `src/examples/campfireScene.ms` passes its module-level `sceneItems` the same
+way. Until it is delivered, only the named steps of a benchCubes prepareFrame are a measurement.
 
 **many_lights and many_foxes, void3d side alone (2026-11-30).** Both are ported as benches:
 `tests/bench/benchLights.ms` (rows 6, `many_lights.rs:50-140`: 100k point lights of range 0.3 on
