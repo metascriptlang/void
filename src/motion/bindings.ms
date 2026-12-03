@@ -239,8 +239,8 @@ export struct ObjectBinding {
 }
 
 function current(b: ObjectBinding): Transform3D {
-	if (b.scene.isLive(b.id)) { return b.scene.nodes[b.id.index].local; }
-	return b.scene.nodes[b.scene.liveRow(b.id, "motion " + b.slot + "." + b.name)].local;
+	if (b.scene.isLive(b.id)) { return b.scene.locals[b.id.index]; }
+	return b.scene.locals[b.scene.liveRow(b.id, "motion " + b.slot + "." + b.name)];
 }
 
 function rotate(b: ObjectBinding, t: Transform3D, angles: Euler): void {

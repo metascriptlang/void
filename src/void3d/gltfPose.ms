@@ -271,7 +271,7 @@ export function samplePose(this pose: GltfPose, seconds: float64): Result<int32,
 		const source: int32 = pose.tracks[i].sourceNode;
 		if (source < 0 || source >= pose.nodes.length ||
 			!pose.scene.isLive(pose.nodes[source])) { return Result.err(GltfPoseError.Target); }
-		pose.pending[source] = pose.scene.nodes[pose.nodes[source].index].local;
+		pose.pending[source] = pose.scene.locals[pose.nodes[source].index];
 	}
 	for (let i = 0; i < pose.tracks.length; i++) {
 		const sampled = pose.tracks[i].curve.sample(seconds);

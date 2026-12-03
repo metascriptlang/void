@@ -500,9 +500,9 @@ function checkFocus(
 
 function shownUnderRoot(scene: Scene3D, node: NodeId3D): boolean {
 	let at: int32 = node.index;
-	while (scene.nodes[at].parent != NO_NODE_3D) {
-		if (!scene.nodes[at].flags.has(NodeFlag.Visible)) { return false; }
-		at = scene.nodes[at].parent;
+	while (scene.parents[at] != NO_NODE_3D) {
+		if (!scene.flags[at].has(NodeFlag.Visible)) { return false; }
+		at = scene.parents[at];
 	}
 	return true;
 }
@@ -702,7 +702,7 @@ function forgetGone(this state: PointerState, scene: Scene3D): void {
 }
 
 function stillPickable(scene: Scene3D, node: NodeId3D): boolean {
-	return scene.isLive(node) && scene.nodes[node.index].flags.has(NodeFlag.Pickable);
+	return scene.isLive(node) && scene.flags[node.index].has(NodeFlag.Pickable);
 }
 
 function indexOfNode(nodes: Readonly<Span<NodeId3D>>, node: NodeId3D): int32 {

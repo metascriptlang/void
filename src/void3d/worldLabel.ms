@@ -284,7 +284,7 @@ function fitQuad(this label: WorldLabel): void {
 	const scene: Scene3D = label.scene;
 	const row: int32 = scene.liveRow(label.node, "refreshLabel");
 	setLocal(scene, label.node, {
-		...scene.nodes[row].local, scale: quadScale(label.width, label.height, label.pixelsPerUnit),
+		...scene.locals[row], scale: quadScale(label.width, label.height, label.pixelsPerUnit),
 	});
 }
 
@@ -344,8 +344,8 @@ function stopOnMirroredParent(): void {
 // the way Object.syncPos reads a parent. syncWorld would walk every dirty sibling the labels
 // just marked, once for each label.
 export function chainWorld(scene: Scene3D, row: int32): Mat4 {
-	const local: Mat4 = scene.nodes[row].local.toMatrix();
-	const parent: int32 = scene.nodes[row].parent;
+	const local: Mat4 = scene.locals[row].toMatrix();
+	const parent: int32 = scene.parents[row];
 	return parent == NO_NODE_3D ? local : local.multiplyAffine(chainWorld(scene, parent));
 }
 
@@ -355,7 +355,7 @@ function place(this label: WorldLabel): void {
 	const world: Mat4 = composeTransform(
 		label.position, label.rotation, quadScale(label.width, label.height, label.pixelsPerUnit),
 	);
-	const parent: int32 = scene.nodes[row].parent;
+	const parent: int32 = scene.parents[row];
 	if (parent == NO_NODE_3D) { stopOnMirroredParent(); }
 	const parentWorld: Mat4 = chainWorld(scene, parent);
 	if (parentWorld.determinant3x3() < 0.0) { stopOnMirroredParent(); }

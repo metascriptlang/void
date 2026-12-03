@@ -286,8 +286,8 @@ export function poseDeviation(
 ): float64 {
 	let worst: float64 = 0.0;
 	for (const joint of joints) {
-		const x: Transform3D = scene.nodes[a[joint].index].local;
-		const y: Transform3D = scene.nodes[b[joint].index].local;
+		const x: Transform3D = scene.locals[a[joint].index];
+		const y: Transform3D = scene.locals[b[joint].index];
 		worst = Math.max(worst, vecDeviation(x.position, y.position));
 		worst = Math.max(worst, vecDeviation(x.scale, y.scale));
 		worst = Math.max(worst, quatDeviation(x.rotation, y.rotation));

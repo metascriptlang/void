@@ -184,13 +184,13 @@ test "a document drives a 3D object's position, rotation and scale, and revert r
 	]);
 	const player = new MotionPlayer(doc, bindings.bindings, motionOptions(clock.clock));
 	clock.tick(0.125);
-	const t = scene.nodes[id.index].local;
+	const t = scene.locals[id.index];
 	assert near(t.position.x, 2) && near(t.position.z, -1) && t.position.y === 0.0;
 	assert near(t.scale.x, 2) && near(t.scale.y, 2) && near(t.scale.z, 2);
 	const q = eulerQuat(0.0, 0.5, 0.25);
 	assert near(t.rotation.x, q.x) && near(t.rotation.y, q.y) && near(t.rotation.z, q.z) && near(t.rotation.w, q.w);
 	player.revert();
-	const back = scene.nodes[id.index].local;
+	const back = scene.locals[id.index];
 	const start = eulerQuat(0.0, 0.0, 0.25);
 	assert back.position.x === 0.0 && back.position.z === 0.0 && back.scale.x === 1.0;
 	assert near(back.rotation.y, start.y) && near(back.rotation.z, start.z) && near(back.rotation.w, start.w);
@@ -234,7 +234,7 @@ test "rotation axes animated together past a quarter turn compose without flippi
 		clock.tick(0.025);
 		const t = (frame as float32) / 10.0;
 		const want = eulerQuat(0.5 * t, 2.5 * t, 0.25);
-		const q = scene.nodes[id.index].local.rotation;
+		const q = scene.locals[id.index].rotation;
 		assert near(q.x, want.x) && near(q.y, want.y) && near(q.z, want.z) && near(q.w, want.w),
 			"frame " + frame.toString();
 	}
@@ -247,11 +247,11 @@ test "a rotation set outside the bindings is read back before the next axis writ
 	const bindings = new VoidBindings();
 	bindings.object("cube", scene, id, ["rotationY", "rotationZ"]);
 	bindings.bindings[0].write(numberValue(0.5));
-	setLocal(scene, id, { ...scene.nodes[id.index].local, rotation: eulerQuat(0.0, 0.5, 1.0) });
+	setLocal(scene, id, { ...scene.locals[id.index], rotation: eulerQuat(0.0, 0.5, 1.0) });
 	assert near(bindings.bindings[1].read!().number, 1.0);
 	bindings.bindings[0].write(numberValue(0.75));
 	const want = eulerQuat(0.0, 0.75, 1.0);
-	const q = scene.nodes[id.index].local.rotation;
+	const q = scene.locals[id.index].rotation;
 	assert near(q.x, want.x) && near(q.y, want.y) && near(q.z, want.z) && near(q.w, want.w);
 }
 
@@ -294,6 +294,6 @@ test "revert of a rotation writes back the exact quaternion the object held" {
 	);
 	clock.tick(0.125);
 	player.revert();
-	const q = scene.nodes[id.index].local.rotation;
+	const q = scene.locals[id.index].rotation;
 	assert q.x === start.rotation.x && q.y === start.rotation.y && q.z === start.rotation.z && q.w === start.rotation.w;
 }

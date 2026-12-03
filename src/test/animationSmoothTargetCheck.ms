@@ -235,8 +235,8 @@ test "animationSmoothTarget commit writes the eased pose to the bound nodes" {
 	let s = fixture(2.0, 0.0, false);
 	assert advanceSmoothTarget(s, 0.5).ok && evaluateSmoothTarget(s).ok;
 	assert s.commitSmoothTarget(scene, nodes).ok;
-	assert close(scene.nodes[nodes[3].index].local.position.x, 4.0);
-	assert close(scene.nodes[nodes[5].index].local.scale.x, 2.25);
+	assert close(scene.locals[nodes[3].index].position.x, 4.0);
+	assert close(scene.locals[nodes[5].index].scale.x, 2.25);
 	assert !s.commitSmoothTarget(scene, [nodes[0]]).ok;
 }
 

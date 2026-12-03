@@ -60,10 +60,10 @@ test "glTF channels have independent times and combine TRS without overwriting e
 	const sampled = pose.value.samplePose(2.0);
 	assert sampled.ok;
 	if (sampled.ok) { assert sampled.value == 1; }
-	assert approx(scene.nodes[node.index].local.position.x, 4.0);
-	assert approx(scene.nodes[node.index].local.scale.x, 2.0);
+	assert approx(scene.locals[node.index].position.x, 4.0);
+	assert approx(scene.locals[node.index].scale.x, 2.0);
 	const _world: int32 = syncWorld(scene);
-	assert approx(scene.nodes[node.index].world.m41, 4.0);
+	assert approx(scene.worlds[node.index].m41, 4.0);
 }
 
 test "two instances share clip values, not target ids, pose scratch or sample time" {
@@ -82,8 +82,8 @@ test "two instances share clip values, not target ids, pose scratch or sample ti
 	if (!a.ok || !b.ok) { return; }
 	assert a.value.samplePose(1.0).ok;
 	assert b.value.samplePose(3.0).ok;
-	assert approx(scene.nodes[first.index].local.position.x, 2.0);
-	assert approx(scene.nodes[second.index].local.position.x, 6.0);
+	assert approx(scene.locals[first.index].position.x, 2.0);
+	assert approx(scene.locals[second.index].position.x, 6.0);
 }
 
 test "poses bound from one clip alias its curve storage and sample the same values" {
@@ -104,7 +104,7 @@ test "poses bound from one clip alias its curve storage and sample the same valu
 	assert a.value.tracks[0].curve.values === b.value.tracks[0].curve.values;
 	assert a.value.tracks[0].curve.times === curve.value.times;
 	assert a.value.samplePose(1.0).ok;
-	assert approx(scene.nodes[first.index].local.position.x, 2.0);
+	assert approx(scene.locals[first.index].position.x, 2.0);
 }
 
 test "stale recycled joint ids reject atomically rather than animating replacement nodes" {
@@ -127,8 +127,8 @@ test "stale recycled joint ids reject atomically rather than animating replaceme
 	const sampled = pose.value.samplePose(2.0);
 	assert !sampled.ok;
 	if (!sampled.ok) { assert sampled.error == GltfPoseError.Target; }
-	assert scene.nodes[first.index].local.position.x == 0.0;
-	assert scene.nodes[replacement.index].local.position.x == 0.0;
+	assert scene.locals[first.index].position.x == 0.0;
+	assert scene.locals[replacement.index].position.x == 0.0;
 }
 
 test "a late invalid quaternion leaves the whole scene pose unchanged" {
@@ -155,8 +155,8 @@ test "a late invalid quaternion leaves the whole scene pose unchanged" {
 	const sampled = pose.value.samplePose(1.0);
 	assert !sampled.ok;
 	if (!sampled.ok) { assert sampled.error == GltfPoseError.Curve; }
-	assert scene.nodes[node.index].local.position.x == 0.0;
-	assert scene.nodes[node.index].local.rotation.w == 1.0;
+	assert scene.locals[node.index].position.x == 0.0;
+	assert scene.locals[node.index].rotation.w == 1.0;
 	assert pose.value.samplePose(0.0).ok;
 }
 

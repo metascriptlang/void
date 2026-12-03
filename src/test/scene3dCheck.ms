@@ -79,7 +79,7 @@ test "a new scene is one root group and nothing else" {
 	assert scene.root != NO_NODE_3D;
 	assert scene.isLive(scene.rootId());
 	assert scene.nodes[scene.root].kind == NodeKind.Group;
-	assert scene.nodes[scene.root].parent == NO_NODE_3D;
+	assert scene.parents[scene.root] == NO_NODE_3D;
 }
 
 test "a child is parented both ways, and the structure is marked" {
@@ -87,7 +87,7 @@ test "a child is parented both ways, and the structure is marked" {
 	const scene: Scene3D = Scene3D.create(context);
 	const child: NodeId3D = oneMesh(scene, context, vec3(1.0, 0.0, 0.0), 7);
 	assert scene.nodeCount() == 2;
-	assert scene.nodes[child.index].parent == scene.root;
+	assert scene.parents[child.index] == scene.root;
 	assert (scene.nodes[scene.root].children.length as int32) == 1;
 	assert scene.nodes[scene.root].children[0] == child.index;
 	assert scene.structureChanged;
@@ -157,7 +157,7 @@ test "a sync after no setter ran skips the walk, and the next setter brings it b
 	const scene: Scene3D = Scene3D.create(context);
 	const child: NodeId3D = oneMesh(scene, context, vec3(1.0, 0.0, 0.0), 0);
 	assert scene.posChanged && syncWorld(scene) == 2 && !scene.posChanged;
-	scene.nodes[child.index].flags = scene.nodes[child.index].flags.incl(NodeFlag.PosChanged);
+	scene.flags[child.index] = scene.flags[child.index].incl(NodeFlag.PosChanged);
 	assert syncWorld(scene) == 0;
 	setLocal(scene, child, Transform3D.fromTranslation(vec3(3.0, 0.0, 0.0)));
 	assert scene.posChanged && syncWorld(scene) == 1;
@@ -177,8 +177,8 @@ test "a move descends only into the subtrees a moved node is under" {
 	if (!below.ok) { return; }
 	assert syncWorld(scene) == 4;
 	// A flag no setter raised is read only where the walk descends.
-	scene.nodes[below.value.index].flags =
-		scene.nodes[below.value.index].flags.incl(NodeFlag.PosChanged);
+	scene.flags[below.value.index] =
+		scene.flags[below.value.index].incl(NodeFlag.PosChanged);
 	setLocal(scene, moved, Transform3D.fromTranslation(vec3(3.0, 0.0, 0.0)));
 	assert syncWorld(scene) == 1;
 	setLocal(scene, still, Transform3D.fromTranslation(vec3(5.0, 0.0, 0.0)));
@@ -1228,7 +1228,7 @@ test "detach takes a subtree out of the drawn tree without freeing it, and attac
 	let items: Vec<DrawItem> = [];
 	assert refresh(scene, items) == 1;
 	detach(scene, group);
-	assert scene.nodes[group.index].parent == NO_NODE_3D;
+	assert scene.parents[group.index] == NO_NODE_3D;
 	assert scene.isLive(group) && scene.isLive(mesh);
 	assert refresh(scene, items) == 0;
 	const gone: Result<Mat4, SceneError> = scene.worldOf(mesh);

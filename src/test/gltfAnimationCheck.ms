@@ -160,8 +160,8 @@ test "sparse outputs publish independent bound poses" {
 		assert a.ok && b.ok;
 		if (!a.ok || !b.ok) { continue; }
 		assert a.value.samplePose(0.5).ok && b.value.samplePose(1.5).ok;
-		assert scene.nodes[first.value.nodes[1].index].local.position.x == 1.25;
-		assert scene.nodes[second.value.nodes[1].index].local.position.x == 1.75;
+		assert scene.locals[first.value.nodes[1].index].position.x == 1.25;
+		assert scene.locals[second.value.nodes[1].index].position.x == 1.75;
 	}
 }
 
@@ -223,8 +223,8 @@ test "glTF animation default LINEAR retains source ids and drives a real bound s
 	assert pose.ok;
 	if (!pose.ok) { return; }
 	assert pose.value.samplePose(0.25).ok;
-	assert scene.nodes[bound.value.nodes[1].index].local.position.x == 0.25;
-	assert scene.nodes[bound.value.nodes[0].index].local.position.x == 0.0;
+	assert scene.locals[bound.value.nodes[1].index].position.x == 0.25;
+	assert scene.locals[bound.value.nodes[0].index].position.x == 0.0;
 }
 
 test "glTF animation STEP is exact and endpoints clamp" {

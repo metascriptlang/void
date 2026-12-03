@@ -46,7 +46,7 @@ when (voidDummy) {
 	}
 
 	function quadScaleOf(label: WorldLabel): Vec3 {
-		return label.scene.nodes[label.scene.liveRow(label.node, "test")].local.scale;
+		return label.scene.locals[label.scene.liveRow(label.node, "test")].scale;
 	}
 
 	function fitsText(label: WorldLabel): boolean {

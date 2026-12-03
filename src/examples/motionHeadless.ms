@@ -46,7 +46,7 @@ let frames: int32 = 0;
 while (clock.pending() > 0) {
 	clock.tick(0.1);
 	frames += 1;
-	const t = world.nodes[cube.index].local;
+	const t = world.locals[cube.index];
 	console.log(`frame ${frames}: x ${node.local().x} alpha ${node.paint().alpha} cube y ${t.position.y} rotation y ${t.rotation.y}`);
 }
 player.dispose();

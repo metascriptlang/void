@@ -242,8 +242,8 @@ test "a parent's world read along its chain is the synced one, and syncs nothing
 	setLocal(scene, outer, Transform3D.fromTranslation(vec3(7.0, 0.0, -1.0)));
 	setLocal(scene, sibling, Transform3D.fromTranslation(vec3(0.0, 9.0, 0.0)));
 	const chained: Mat4 = chainWorld(scene, inner.index);
-	assert scene.posChanged && scene.nodes[outer.index].flags.has(NodeFlag.PosChanged);
+	assert scene.posChanged && scene.flags[outer.index].has(NodeFlag.PosChanged);
 	const _second: int32 = syncWorld(scene);
-	assert sameMatrix(chained, scene.nodes[inner.index].world);
+	assert sameMatrix(chained, scene.worlds[inner.index]);
 	assert chained.m41 == 8.0 && chained.m42 == 2.0 && chained.m43 == 2.0;
 }

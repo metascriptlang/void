@@ -240,16 +240,12 @@ export const NO_NODE_ID: NodeId3D = { scene: 0, index: NO_NODE_3D, generation: 0
 // The opposite of Node2D's 71 fields. Anything only one kind reads belongs in a side table.
 export struct Object3D {
 	kind: NodeKind;
-	flags: BitSet<NodeFlag>;
 	layers: uint32;
 	renderOrder: int32;
-	parent: int32;
 	payload: int32;
 	// h3d.scene.Object.name (default null there, "" here): glTF nodes are name-keyed, and
 	// `findByName` is this port's getObjectByName.
 	name: string;
-	local: Transform3D;
-	world: Mat4;
 	children: Vec<int32>;
 }
 
@@ -304,6 +300,12 @@ export interface Scene3D {
 	readonly serial: int32;
 	readonly context: DrawContext;
 	nodes: Vec<Object3D>;
+	// Bevy keeps Transform, GlobalTransform and ChildOf in columns of their own: the descent reads
+	// these four per node and nothing else, so they sit beside `nodes`, one slot per row.
+	parents: Vec<int32>;
+	flags: Vec<BitSet<NodeFlag>>;
+	locals: Vec<Transform3D>;
+	worlds: Vec<Mat4>;
 	slots: Slots;
 	meshes: Vec<MeshInstance>;
 	skinNodes: int32;
@@ -366,32 +368,19 @@ function markStructureChanged(scene: Scene3D): void {
 	scene.structureRevision = scene.structureRevision + 1;
 }
 
-function freshNode(kind: NodeKind, parent: int32, payload: int32, local: Transform3D): Object3D {
-	return {
-		kind: kind,
-		flags: (0 as BitSet<NodeFlag>).incl(NodeFlag.Visible).incl(NodeFlag.PosChanged),
-		layers: DEFAULT_LAYERS,
-		renderOrder: 0,
-		parent: parent,
-		payload: payload,
-		name: "",
-		local: local,
-		world: identity(),
-		children: [],
-	};
+function freshNode(kind: NodeKind, payload: int32): Object3D {
+	return { kind: kind, layers: DEFAULT_LAYERS, renderOrder: 0, payload: payload, name: "", children: [] };
 }
 
-export function isVisible(this node: Object3D): boolean {
-	return node.flags.has(NodeFlag.Visible) && !node.flags.has(NodeFlag.Culled);
+const FRESH_FLAGS: BitSet<NodeFlag> = (0 as BitSet<NodeFlag>).incl(NodeFlag.Visible).incl(NodeFlag.PosChanged);
+
+export function endsSubtree(this flags: BitSet<NodeFlag>): boolean {
+	return !flags.has(NodeFlag.Visible) ||
+		(flags.has(NodeFlag.Culled) && flags.has(NodeFlag.InheritCulled));
 }
 
-export function endsSubtree(this node: Object3D): boolean {
-	return !node.flags.has(NodeFlag.Visible) ||
-		(node.flags.has(NodeFlag.Culled) && node.flags.has(NodeFlag.InheritCulled));
-}
-
-export function emitsSelf(this node: Object3D): boolean {
-	return !node.flags.has(NodeFlag.Culled);
+export function emitsSelf(this flags: BitSet<NodeFlag>): boolean {
+	return !flags.has(NodeFlag.Culled);
 }
 
 export function nodeCount(this scene: Scene3D): int32 {
@@ -457,14 +446,25 @@ function stopOnWrongKind(this scene: Scene3D, row: int32, kind: NodeKind, call: 
 	unreachable;
 }
 
-function newSlot(scene: Scene3D, node: Object3D): NodeId3D {
+function newSlot(
+	scene: Scene3D, kind: NodeKind, parent: int32, payload: int32, local: Transform3D,
+): NodeId3D {
+	const node: Object3D = freshNode(kind, payload);
 	const index: int32 = claim(scene.slots);
 	if (index == (scene.nodes.length as int32)) {
 		scene.nodes.push(node);
+		scene.parents.push(parent);
+		scene.flags.push(FRESH_FLAGS);
+		scene.locals.push(local);
+		scene.worlds.push(identity());
 		scene.stack.push(NO_NODE_3D);
 		scene.stackSources.push(NO_RATIO_SOURCE);
 	} else {
 		scene.nodes[index] = node;
+		scene.parents[index] = parent;
+		scene.flags[index] = FRESH_FLAGS;
+		scene.locals[index] = local;
+		scene.worlds[index] = identity();
 	}
 	scene.markMoved(index);
 	return scene.nodeIdAt(index);
@@ -483,6 +483,10 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		serial: sceneSerials,
 		context: context,
 		nodes: [],
+		parents: [],
+		flags: [],
+		locals: [],
+		worlds: [],
 		slots: Slots.empty(),
 		meshes: [],
 		skinNodes: 0,
@@ -514,7 +518,7 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		closed: false,
 	};
 	const root: NodeId3D = newSlot(
-		scene, freshNode(NodeKind.Group, NO_NODE_3D, NO_NODE_3D, Transform3D.identity()),
+		scene, NodeKind.Group, NO_NODE_3D, NO_NODE_3D, Transform3D.identity(),
 	);
 	scene.root = root.index;
 	return scene;
@@ -540,7 +544,7 @@ function connectedRow(scene: Scene3D, index: int32): boolean {
 	let at: int32 = index;
 	while (at != NO_NODE_3D) {
 		if (at == scene.root) { return true; }
-		at = scene.nodes[at].parent;
+		at = scene.parents[at];
 	}
 	return false;
 }
@@ -549,7 +553,7 @@ export function addGroup(
 	scene: Scene3D, parent: NodeId3D | null, local: Transform3D,
 ): NodeId3D {
 	const under: int32 = parentRow(scene, parent, "addGroup");
-	const id: NodeId3D = newSlot(scene, freshNode(NodeKind.Group, under, NO_NODE_3D, local));
+	const id: NodeId3D = newSlot(scene, NodeKind.Group, under, NO_NODE_3D, local);
 	linkChild(scene, under, id.index);
 	return id;
 }
@@ -592,7 +596,7 @@ export function addMeshNode(
 		drawSlot: -1,
 		itemDirty: false,
 	});
-	const id: NodeId3D = newSlot(scene, freshNode(NodeKind.Mesh, under, payload, local));
+	const id: NodeId3D = newSlot(scene, NodeKind.Mesh, under, payload, local);
 	scene.meshOwners.push(id.index);
 	linkChild(scene, under, id.index);
 	return Result.ok(id);
@@ -951,7 +955,7 @@ export function addLightNode(
 	const under: int32 = parentRow(scene, parent, "addLightNode");
 	const payload: int32 = scene.lights.length as int32;
 	scene.lights.push(light);
-	const id: NodeId3D = newSlot(scene, freshNode(NodeKind.Light, under, payload, local));
+	const id: NodeId3D = newSlot(scene, NodeKind.Light, under, payload, local);
 	scene.lightOwners.push(id.index);
 	linkChild(scene, under, id.index);
 	return id;
@@ -964,7 +968,7 @@ export function addCameraNode(
 	camera: Camera3D,
 ): NodeId3D {
 	const under: int32 = parentRow(scene, parent, "addCameraNode");
-	const id: NodeId3D = newSlot(scene, freshNode(NodeKind.Group, under, NO_NODE_3D, local));
+	const id: NodeId3D = newSlot(scene, NodeKind.Group, under, NO_NODE_3D, local);
 	scene.cameras.push({ node: id, camera: camera, layers: DEFAULT_LAYERS });
 	linkChild(scene, under, id.index);
 	return id;
@@ -1034,7 +1038,7 @@ export function cameraViewOf(scene: Scene3D, id: NodeId3D): Result<Camera3D, Cam
 	if (!connectedRow(scene, id.index)) { return Result.err(CameraError.DetachedCameraNode); }
 	const _synced: int32 = syncWorld(scene);
 	const row: int32 = cameraRow(scene, id, "cameraViewOf");
-	return Camera3D.fromWorld(scene.nodes[id.index].world, scene.cameras[row].camera);
+	return Camera3D.fromWorld(scene.worlds[id.index], scene.cameras[row].camera);
 }
 
 export function setCameraLayers(scene: Scene3D, id: NodeId3D, layers: uint32): void {
@@ -1063,7 +1067,7 @@ function forgetCamera(scene: Scene3D, index: int32): void {
 }
 
 function unlink(scene: Scene3D, index: int32): void {
-	const parent: int32 = scene.nodes[index].parent;
+	const parent: int32 = scene.parents[index];
 	if (parent == NO_NODE_3D) { return; }
 	const count: int32 = scene.nodes[parent].children.length as int32;
 	for (let i = 0; i < count; i++) {
@@ -1074,7 +1078,7 @@ function unlink(scene: Scene3D, index: int32): void {
 		scene.nodes[parent].children.pop();
 		break;
 	}
-	scene.nodes[index].parent = NO_NODE_3D;
+	scene.parents[index] = NO_NODE_3D;
 }
 
 function stopOnMove(call: string, reason: string): void {
@@ -1091,13 +1095,13 @@ function placeNode(
 	const under: int32 = scene.liveRow(parent, call);
 	const row: int32 = scene.liveRow(node, call);
 	if (row == scene.root) { stopOnMove(call, "asked to attach the scene root"); }
-	for (let at = under; at != NO_NODE_3D; at = scene.nodes[at].parent) {
+	for (let at = under; at != NO_NODE_3D; at = scene.parents[at]) {
 		if (at == row) { stopOnMove(call, "would form a cycle"); }
 	}
 	if (before !== null) {
 		scene.requireOwn(before, call);
 		const target: int32 = scene.liveRow(before, call);
-		if (scene.nodes[target].parent != under) {
+		if (scene.parents[target] != under) {
 			stopOnMove(call, "before node has another parent");
 		}
 		if (target == row) { return; }
@@ -1115,15 +1119,15 @@ function placeNode(
 		scene.nodes[under].children[i] = scene.nodes[under].children[i - 1];
 	}
 	scene.nodes[under].children[position] = row;
-	scene.nodes[row].parent = under;
-	scene.nodes[row].flags = scene.nodes[row].flags.incl(NodeFlag.PosChanged);
+	scene.parents[row] = under;
+	scene.flags[row] = scene.flags[row].incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
 	if (!connectedRow(scene, under)) {
 		const count: int32 = collectSubtree(scene, row);
 		for (let i = 0; i < count; i++) {
 			const child: int32 = scene.stack[i];
-			scene.nodes[child].world = identity();
-			scene.nodes[child].flags = scene.nodes[child].flags.incl(NodeFlag.PosChanged);
+			scene.worlds[child] = identity();
+			scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
 		}
 	}
 	markStructureChanged(scene);
@@ -1139,13 +1143,13 @@ export function detach(scene: Scene3D, id: NodeId3D): void {
 	scene.requireOwn(id, "detach");
 	const row: int32 = scene.liveRow(id, "detach");
 	if (row == scene.root) { stopOnMove("detach", "asked to detach the scene root"); }
-	if (scene.nodes[row].parent == NO_NODE_3D) { return; }
+	if (scene.parents[row] == NO_NODE_3D) { return; }
 	unlink(scene, row);
 	const count: int32 = collectSubtree(scene, row);
 	for (let i = 0; i < count; i++) {
 		const child: int32 = scene.stack[i];
-		scene.nodes[child].world = identity();
-		scene.nodes[child].flags = scene.nodes[child].flags.incl(NodeFlag.PosChanged);
+		scene.worlds[child] = identity();
+		scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
 	}
 	scene.posChanged = true;
 	scene.structureChanged = true;
@@ -1270,7 +1274,7 @@ function removeNode(scene: Scene3D, id: NodeId3D, call: string): int32 {
 	for (let k = 0; k < count; k++) {
 		const index: int32 = scene.stack[k];
 		scene.nodes[index].children = [];
-		scene.nodes[index].parent = NO_NODE_3D;
+		scene.parents[index] = NO_NODE_3D;
 		if ((scene.follows.length as int32) > 0) { forgetFollows(scene, index); }
 		scene.retargetRests.delete(index);
 		scene.cullingColliders.delete(index);
@@ -1298,8 +1302,8 @@ function emptyRow(scene: Scene3D, row: int32, call: string): int32 {
 // Heaps' `posChanged`: writing a transform marks only this node, and the descent propagates it.
 export function setLocal(scene: Scene3D, id: NodeId3D, local: Transform3D): void {
 	const row: int32 = scene.liveRow(id, "setLocal");
-	scene.nodes[row].local = local;
-	scene.nodes[row].flags = scene.nodes[row].flags.incl(NodeFlag.PosChanged);
+	scene.locals[row] = local;
+	scene.flags[row] = scene.flags[row].incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
 }
 
@@ -1309,7 +1313,7 @@ export function setLocal(scene: Scene3D, id: NodeId3D, local: Transform3D): void
 export function setRetargetAnim(scene: Scene3D, id: NodeId3D, retarget: boolean): void {
 	const row: int32 = scene.liveRow(id, "setRetargetAnim");
 	if (retarget) {
-		scene.retargetRests.set(row, scene.nodes[row].local.position);
+		scene.retargetRests.set(row, scene.locals[row].position);
 	} else {
 		scene.retargetRests.delete(row);
 	}
@@ -1333,8 +1337,8 @@ function markMoved(this scene: Scene3D, row: int32): void {
 
 export function setVisible(scene: Scene3D, id: NodeId3D, visible: boolean): void {
 	const row: int32 = scene.liveRow(id, "setVisible");
-	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
-	scene.nodes[row].flags = visible ?
+	const flags: BitSet<NodeFlag> = scene.flags[row];
+	scene.flags[row] = visible ?
 		flags.incl(NodeFlag.Visible) :
 		flags.excl(NodeFlag.Visible);
 	// Visibility does not move anything, so the world matrices stay valid; only the draw list
@@ -1347,17 +1351,17 @@ export function setVisible(scene: Scene3D, id: NodeId3D, visible: boolean): void
 // node emits nothing itself and its children are still walked, unless `setInheritCulled`.
 export function setCulled(scene: Scene3D, id: NodeId3D, culled: boolean): void {
 	const row: int32 = scene.liveRow(id, "setCulled");
-	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
+	const flags: BitSet<NodeFlag> = scene.flags[row];
 	if (flags.has(NodeFlag.Culled) == culled) { return; }
-	scene.nodes[row].flags = culled ? flags.incl(NodeFlag.Culled) : flags.excl(NodeFlag.Culled);
+	scene.flags[row] = culled ? flags.incl(NodeFlag.Culled) : flags.excl(NodeFlag.Culled);
 	markStructureChanged(scene);
 }
 
 export function setInheritCulled(scene: Scene3D, id: NodeId3D, inherit: boolean): void {
 	const row: int32 = scene.liveRow(id, "setInheritCulled");
-	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
+	const flags: BitSet<NodeFlag> = scene.flags[row];
 	if (flags.has(NodeFlag.InheritCulled) == inherit) { return; }
-	scene.nodes[row].flags = inherit ?
+	scene.flags[row] = inherit ?
 		flags.incl(NodeFlag.InheritCulled) :
 		flags.excl(NodeFlag.InheritCulled);
 	markStructureChanged(scene);
@@ -1398,13 +1402,13 @@ function cullingColliderFor(this scene: Scene3D, index: int32): CullingCollider 
 	if (scene.cullingColliders.size == 0) { return null; }
 	const own: CullingCollider | null = scene.cullingColliders.get(index);
 	if (own !== null) { return own; }
-	let at: int32 = scene.nodes[index].parent;
+	let at: int32 = scene.parents[index];
 	while (at != NO_NODE_3D) {
-		if (scene.nodes[at].flags.has(NodeFlag.InheritCulled)) {
+		if (scene.flags[at].has(NodeFlag.InheritCulled)) {
 			const passed: CullingCollider | null = scene.cullingColliders.get(at);
 			if (passed !== null) { return passed; }
 		}
-		at = scene.nodes[at].parent;
+		at = scene.parents[at];
 	}
 	return null;
 }
@@ -1450,8 +1454,8 @@ export function layersOf(this scene: Scene3D, id: NodeId3D): uint32 {
 // h3d.scene.Interactive cut to a flag: a pickable node owns every hit on the meshes under it.
 export function setPickable(scene: Scene3D, id: NodeId3D, pickable: boolean): void {
 	const row: int32 = scene.liveRow(id, "setPickable");
-	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
-	scene.nodes[row].flags = pickable ?
+	const flags: BitSet<NodeFlag> = scene.flags[row];
+	scene.flags[row] = pickable ?
 		flags.incl(NodeFlag.Pickable) :
 		flags.excl(NodeFlag.Pickable);
 }
@@ -1756,10 +1760,10 @@ export function containsNode(
 	if (!scene.isLive(ancestor) || !scene.isLive(node)) {
 		return Result.err(SceneError.StaleNode);
 	}
-	let at: int32 = scene.nodes[node.index].parent;
+	let at: int32 = scene.parents[node.index];
 	while (at != NO_NODE_3D) {
 		if (at == ancestor.index) { return Result.ok(true); }
-		at = scene.nodes[at].parent;
+		at = scene.parents[at];
 	}
 	return Result.ok(false);
 }
@@ -1767,7 +1771,7 @@ export function containsNode(
 export function worldOf(this scene: Scene3D, id: NodeId3D): Result<Mat4, SceneError> {
 	if (!scene.isLive(id)) { return Result.err(SceneError.StaleNode); }
 	if (!connectedRow(scene, id.index)) { return Result.err(SceneError.DetachedNode); }
-	return Result.ok(scene.nodes[id.index].world);
+	return Result.ok(scene.worlds[id.index]);
 }
 
 // h3d.scene.Object.syncRec, minus the animation and culling-collider machinery M6 has no use for.
@@ -1794,11 +1798,11 @@ export function syncWorld(scene: Scene3D): int32 {
 		skipped = false;
 		for (let k = 0; k < listed; k++) {
 			const row: int32 = scene.moved[k];
-			if (!scene.nodes[row].flags.has(NodeFlag.PosChanged)) { continue; }
+			if (!scene.flags[row].has(NodeFlag.PosChanged)) { continue; }
 			let top: int32 = row;
 			let above: boolean = false;
-			for (let at = scene.nodes[row].parent; at != NO_NODE_3D; at = scene.nodes[at].parent) {
-				if (scene.nodes[at].flags.has(NodeFlag.PosChanged)) { above = true; break; }
+			for (let at = scene.parents[row]; at != NO_NODE_3D; at = scene.parents[at]) {
+				if (scene.flags[at].has(NodeFlag.PosChanged)) { above = true; break; }
 				top = at;
 			}
 			if (above || top != scene.root) { continue; }
@@ -1825,22 +1829,22 @@ function descend(scene: Scene3D, row: int32, ref skipped: boolean): int32 {
 	while (depth > 0) {
 		depth = depth - 1;
 		const index: int32 = scene.stack[depth];
-		const flags: BitSet<NodeFlag> = scene.nodes[index].flags;
+		const flags: BitSet<NodeFlag> = scene.flags[index];
 		if (index != row && flags.has(NodeFlag.IgnoreParentTransform) &&
 			!flags.has(NodeFlag.PosChanged)) {
 			skipped = true;
 			continue;
 		}
-		const local: Mat4 = scene.nodes[index].local.toMatrix();
-		const parent: int32 = scene.nodes[index].parent;
+		const local: Mat4 = scene.locals[index].toMatrix();
+		const parent: int32 = scene.parents[index];
 		if (flags.has(NodeFlag.Follows)) {
-			scene.nodes[index].world = followedWorld(scene, index, local);
+			scene.worlds[index] = followedWorld(scene, index, local);
 		} else if (parent == NO_NODE_3D || flags.has(NodeFlag.IgnoreParentTransform)) {
-			scene.nodes[index].world = local;
+			scene.worlds[index] = local;
 		} else {
-			scene.nodes[index].world = local.multiplyAffine(scene.nodes[parent].world);
+			scene.worlds[index] = local.multiplyAffine(scene.worlds[parent]);
 		}
-		scene.nodes[index].flags = flags.excl(NodeFlag.PosChanged);
+		scene.flags[index] = flags.excl(NodeFlag.PosChanged);
 		synced = synced + 1;
 		scene.markItemDirty(index);
 		for (const child of scene.nodes[index].children) {
@@ -1855,14 +1859,14 @@ function descend(scene: Scene3D, row: int32, ref skipped: boolean): int32 {
 // parent's, or with `followPositionOnly` the parent's world with the target's translation added
 // to the node's own position.
 function followedWorld(scene: Scene3D, index: int32, local: Mat4): Mat4 {
-	const target: Mat4 = scene.nodes[scene.follows[followAt(scene, index)].target].world;
-	if (!scene.nodes[index].flags.has(NodeFlag.FollowPositionOnly)) {
+	const target: Mat4 = scene.worlds[scene.follows[followAt(scene, index)].target];
+	if (!scene.flags[index].has(NodeFlag.FollowPositionOnly)) {
 		return local.multiplyAffine(target);
 	}
-	const parent: int32 = scene.nodes[index].parent;
+	const parent: int32 = scene.parents[index];
 	const base: Mat4 =
-		parent == NO_NODE_3D ? local : local.multiplyAffine(scene.nodes[parent].world);
-	const own: Vec3 = scene.nodes[index].local.position;
+		parent == NO_NODE_3D ? local : local.multiplyAffine(scene.worlds[parent]);
+	const own: Vec3 = scene.locals[index].position;
 	return { ...base, m41: own.x + target.m41, m42: own.y + target.m42, m43: own.z + target.m43 };
 }
 
@@ -1885,18 +1889,18 @@ function syncFollower(scene: Scene3D, k: int32): int32 {
 	if (!connectedRow(scene, node)) { return 0; }
 	scene.follows[k].visiting = true;
 	let synced: int32 = syncFollowersAbove(scene, scene.follows[k].target);
-	synced = synced + syncFollowersAbove(scene, scene.nodes[node].parent);
+	synced = synced + syncFollowersAbove(scene, scene.parents[node]);
 	scene.follows[k].visiting = false;
 	scene.follows[k].pass = scene.followPass;
 	let skipped: boolean = false;
-	scene.nodes[node].flags = scene.nodes[node].flags.incl(NodeFlag.PosChanged);
+	scene.flags[node] = scene.flags[node].incl(NodeFlag.PosChanged);
 	return synced + descend(scene, node, skipped);
 }
 
 function syncFollowersAbove(scene: Scene3D, row: int32): int32 {
 	let synced: int32 = 0;
-	for (let at = row; at != NO_NODE_3D; at = scene.nodes[at].parent) {
-		if (scene.nodes[at].flags.has(NodeFlag.Follows)) {
+	for (let at = row; at != NO_NODE_3D; at = scene.parents[at]) {
+		if (scene.flags[at].has(NodeFlag.Follows)) {
 			synced = synced + syncFollower(scene, followAt(scene, at));
 		}
 	}
@@ -1906,9 +1910,9 @@ function syncFollowersAbove(scene: Scene3D, row: int32): int32 {
 // True when `row`'s world is computed from `node`'s: `node` is `row` or above it, or above a
 // target that `row` or one of its ancestors follows.
 function dependsOn(scene: Scene3D, row: int32, node: int32): boolean {
-	for (let at = row; at != NO_NODE_3D; at = scene.nodes[at].parent) {
+	for (let at = row; at != NO_NODE_3D; at = scene.parents[at]) {
 		if (at == node) { return true; }
-		if (scene.nodes[at].flags.has(NodeFlag.Follows) &&
+		if (scene.flags[at].has(NodeFlag.Follows) &&
 			dependsOn(scene, scene.follows[followAt(scene, at)].target, node)) {
 			return true;
 		}
@@ -1920,9 +1924,9 @@ function dependsOn(scene: Scene3D, row: int32, node: int32): boolean {
 // transform.
 export function setIgnoreParentTransform(scene: Scene3D, id: NodeId3D, ignore: boolean): void {
 	const row: int32 = scene.liveRow(id, "setIgnoreParentTransform");
-	if (scene.nodes[row].flags.has(NodeFlag.IgnoreParentTransform) == ignore) { return; }
-	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
-	scene.nodes[row].flags = ignore ?
+	if (scene.flags[row].has(NodeFlag.IgnoreParentTransform) == ignore) { return; }
+	const flags: BitSet<NodeFlag> = scene.flags[row];
+	scene.flags[row] = ignore ?
 		flags.incl(NodeFlag.IgnoreParentTransform).incl(NodeFlag.PosChanged) :
 		flags.excl(NodeFlag.IgnoreParentTransform).incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
@@ -1936,7 +1940,7 @@ export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null)
 	scene.requireOpen("setFollow");
 	scene.requireOwn(id, "setFollow");
 	const row: int32 = scene.liveRow(id, "setFollow");
-	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
+	const flags: BitSet<NodeFlag> = scene.flags[row];
 	if (flags.has(NodeFlag.Follows)) { dropFollow(scene, followAt(scene, row)); }
 	if (target !== null) {
 		scene.requireOwn(target, "setFollow");
@@ -1946,9 +1950,9 @@ export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null)
 			unreachable;
 		}
 		scene.follows.push({ node: row, target: followed, pass: 0, visiting: false });
-		scene.nodes[row].flags = scene.nodes[row].flags.incl(NodeFlag.Follows);
+		scene.flags[row] = scene.flags[row].incl(NodeFlag.Follows);
 	}
-	scene.nodes[row].flags = scene.nodes[row].flags.incl(NodeFlag.PosChanged);
+	scene.flags[row] = scene.flags[row].incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
 }
 
@@ -1956,14 +1960,14 @@ export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null)
 // and the rotation and scale stay the parent's.
 export function setFollowPositionOnly(scene: Scene3D, id: NodeId3D, positionOnly: boolean): void {
 	const row: int32 = scene.liveRow(id, "setFollowPositionOnly");
-	const flags: BitSet<NodeFlag> = scene.nodes[row].flags;
-	scene.nodes[row].flags = positionOnly ?
+	const flags: BitSet<NodeFlag> = scene.flags[row];
+	scene.flags[row] = positionOnly ?
 		flags.incl(NodeFlag.FollowPositionOnly) : flags.excl(NodeFlag.FollowPositionOnly);
 }
 
 function dropFollow(scene: Scene3D, k: int32): void {
 	const node: int32 = scene.follows[k].node;
-	scene.nodes[node].flags = scene.nodes[node].flags.excl(NodeFlag.Follows);
+	scene.flags[node] = scene.flags[node].excl(NodeFlag.Follows);
 	const last: int32 = (scene.follows.length as int32) - 1;
 	scene.follows[k] = scene.follows[last];
 	scene.follows.pop();
@@ -1979,7 +1983,7 @@ function forgetFollows(scene: Scene3D, index: int32): void {
 			continue;
 		}
 		if (link.node != index) {
-			scene.nodes[link.node].flags = scene.nodes[link.node].flags.incl(NodeFlag.PosChanged);
+			scene.flags[link.node] = scene.flags[link.node].incl(NodeFlag.PosChanged);
 			scene.markMoved(link.node);
 		}
 		dropFollow(scene, k);
@@ -2005,11 +2009,11 @@ export function subtreeBounds(this scene: Scene3D, id: NodeId3D): Result<Bounds3
 				addBounds(bounds, skin.bounds);
 			} else {
 				const local: Bounds3D = scene.context.meshData[instance.mesh.index].bounds;
-				addBounds(bounds, local.transformed(scene.nodes[index].world));
+				addBounds(bounds, local.transformed(scene.worlds[index]));
 			}
 		}
 		for (const child of scene.nodes[index].children) {
-			if (!scene.nodes[child].flags.has(NodeFlag.Visible)) { continue; }
+			if (!scene.flags[child].has(NodeFlag.Visible)) { continue; }
 			scene.stack[depth] = child;
 			depth = depth + 1;
 		}
@@ -2072,8 +2076,8 @@ function fillDrawList(
 		top = top - 1;
 		const index: int32 = scene.stack[top];
 		let source: int32 = scene.stackSources[top];
-		if (scene.nodes[index].endsSubtree()) { continue; }
-		const shown: boolean = scene.nodes[index].emitsSelf() &&
+		if (scene.flags[index].endsSubtree()) { continue; }
+		const shown: boolean = scene.flags[index].emitsSelf() &&
 			layersTest(scene.nodes[index].layers, layers);
 		if (shown && scene.nodes[index].kind == NodeKind.Mesh) {
 			const payload: int32 = scene.nodes[index].payload;
@@ -2085,7 +2089,7 @@ function fillDrawList(
 			items.push({
 				mesh: scene.meshes[payload].mesh,
 				material: scene.meshes[payload].material,
-				world: scene.nodes[index].world,
+				world: scene.worlds[index],
 				order: scene.nodes[index].renderOrder,
 				skin: null, skinGeometry: scene.meshes[payload].skinGeometry,
 				skinPalette: scene.meshes[payload].skinPalette, range: scene.meshes[payload].range,
@@ -2247,7 +2251,7 @@ function markItemDirty(this scene: Scene3D, index: int32): void {
 function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): void {
 	const index: int32 = scene.drawNodes[at];
 	const payload: int32 = scene.nodes[index].payload;
-	items[at].world = scene.nodes[index].world;
+	items[at].world = scene.worlds[index];
 	items[at].mesh = scene.meshes[payload].mesh;
 	items[at].material = scene.meshes[payload].material;
 	items[at].order = scene.nodes[index].renderOrder;
@@ -2301,8 +2305,8 @@ function keepLightNodes(scene: Scene3D): void {
 	while (top > 0) {
 		top = top - 1;
 		const index: int32 = scene.stack[top];
-		if (scene.nodes[index].endsSubtree()) { continue; }
-		if (scene.nodes[index].kind == NodeKind.Light && scene.nodes[index].emitsSelf()) {
+		if (scene.flags[index].endsSubtree()) { continue; }
+		if (scene.nodes[index].kind == NodeKind.Light && scene.flags[index].emitsSelf()) {
 			scene.lightNodes.push(index);
 		}
 		const count: int32 = scene.nodes[index].children.length as int32;
@@ -2338,7 +2342,7 @@ export function collectLightsFor(
 			// fwd.DirLight.emit reads absPos.front() normalized; the shader wants the vector
 			// pointing at the light, which is the front vector negated.
 			const forward: Vec3 = vec3(0.0, 0.0, 1.0);
-			const front: Vec3 = transformDirection(forward, scene.nodes[index].world);
+			const front: Vec3 = transformDirection(forward, scene.worlds[index]);
 			toward = front.scaled(-1.0).normalized();
 			sunPower = light.power;
 			sunColor = light.color;
@@ -2385,7 +2389,7 @@ export function collectLightsFor(
 	for (let i = 0; i < found; i++) {
 		const index: int32 = scene.lightOrder[i];
 		const light: LightInstance = scene.lights[scene.nodes[index].payload];
-		const world: Mat4 = scene.nodes[index].world;
+		const world: Mat4 = scene.worlds[index];
 		const position: Vec3 = vec3(world.m41, world.m42, world.m43);
 		const point: boolean = light.kind == LightKind.Point;
 		if (point && frustum !== null && !frustum.intersectsSphere(position, light.radius)) {
@@ -2520,8 +2524,8 @@ export function closeScene(scene: Scene3D): void {
 	for (let i = 0; i < count; i++) {
 		const index: int32 = scene.stack[i];
 		scene.nodes[index].children = [];
-		scene.nodes[index].parent = NO_NODE_3D;
-		scene.nodes[index].world = identity();
+		scene.parents[index] = NO_NODE_3D;
+		scene.worlds[index] = identity();
 		releasePayload(scene, index);
 		vacate(scene.slots, index);
 	}

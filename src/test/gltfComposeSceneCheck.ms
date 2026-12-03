@@ -38,8 +38,8 @@ function capturedTargets(
 	nodes: Readonly<Span<NodeId3D>>,
 ): Vec<AnimationRestTarget> {
 	return [
-		{ sourceNode: 0, rest: scene.nodes[nodes[0].index].local },
-		{ sourceNode: 2, rest: scene.nodes[nodes[2].index].local },
+		{ sourceNode: 0, rest: scene.locals[nodes[0].index] },
+		{ sourceNode: 2, rest: scene.locals[nodes[2].index] },
 	];
 }
 
@@ -78,7 +78,7 @@ function sameLocals(
 ): boolean {
 	if (scene.nodes.length != locals.length || locals.length != flags.length) { return false; }
 	for (let i = 0; i < locals.length; i++) {
-		if (scene.nodes[i].local != locals[i] || scene.nodes[i].flags != flags[i]) {
+		if (scene.locals[i] != locals[i] || scene.flags[i] != flags[i]) {
 			return false;
 		}
 	}
@@ -87,13 +87,13 @@ function sameLocals(
 
 function localSnapshot(scene: Scene3D): Vec<Transform3D> {
 	let locals: Vec<Transform3D> = [];
-	for (const node of scene.nodes) { locals.push(node.local); }
+	for (const local of scene.locals) { locals.push(local); }
 	return locals;
 }
 
 function flagSnapshot(scene: Scene3D): Vec<BitSet<NodeFlag>> {
 	let flags: Vec<BitSet<NodeFlag>> = [];
-	for (const node of scene.nodes) { flags.push(node.flags); }
+	for (const row of scene.flags) { flags.push(row); }
 	return flags;
 }
 
@@ -126,7 +126,7 @@ test "TRS Scene smooth publication keeps source holes, actor rest and independen
 	assert actorA.value.nodes[2].index < actorA.value.nodes[0].index;
 	assert actorA.value.nodes[0] != actorB.value.nodes[0];
 	const restA = capturedTargets(scene, actorA.value.nodes);
-	const capturedB = scene.nodes[actorB.value.nodes[0].index].local;
+	const capturedB = scene.locals[actorB.value.nodes[0].index];
 	setLocal(scene, actorB.value.nodes[0], {
 		...capturedB, scale: { x: 10.0, y: 13.0, z: 17.0 },
 	});
@@ -143,32 +143,32 @@ test "TRS Scene smooth publication keeps source holes, actor rest and independen
 	}
 	let composeA = madeA.value;
 	let composeB = madeB.value;
-	const unowned = scene.nodes[actorA.value.nodes[3].index].local;
+	const unowned = scene.locals[actorA.value.nodes[3].index];
 	const committed = commitSmoothTrs(composeA, firstA.value, secondA.value, 2.0, 0.5, 0.75);
 	assert committed.ok;
 	if (committed.ok) { assert committed.value == 2; }
-	const child = scene.nodes[actorA.value.nodes[0].index].local;
-	const parent = scene.nodes[actorA.value.nodes[2].index].local;
+	const child = scene.locals[actorA.value.nodes[0].index];
+	const parent = scene.locals[actorA.value.nodes[2].index];
 	assert approx(child.position.x, 3.0);
 	assert approx(child.scale.x, 2.75) && approx(child.scale.y, 6.0);
 	assert approx(child.scale.z, 9.5) && child.rotation == restA[0].rest.rotation;
 	assert approx(parent.rotation.z, 0.24019223) && approx(parent.rotation.w, 0.97072534);
 	assert parent.position == restA[1].rest.position && parent.scale == restA[1].rest.scale;
 	assert composeA.firstSeconds == 2.0 && composeA.secondSeconds == 0.5;
-	assert scene.nodes[actorA.value.nodes[3].index].local == unowned;
+	assert scene.locals[actorA.value.nodes[3].index] == unowned;
 	assert commitSmoothTrs(composeB, firstB.value, secondB.value, 0.0, 2.0, 0.75).ok;
-	const childB = scene.nodes[actorB.value.nodes[0].index].local;
+	const childB = scene.locals[actorB.value.nodes[0].index];
 	assert approx(childB.scale.x, 7.0) && approx(childB.scale.y, 10.75);
 	assert approx(childB.scale.z, 14.75) && childB.rotation == restB[0].rest.rotation;
-	assert scene.nodes[actorA.value.nodes[0].index].local == child;
+	assert scene.locals[actorA.value.nodes[0].index] == child;
 	const accepted = composeA;
 	assert commitSmoothTrs(composeA, firstA.value, secondA.value, 2.0, 0.5, 0.75).ok;
-	assert scene.nodes[actorA.value.nodes[0].index].local == child;
-	assert scene.nodes[actorA.value.nodes[2].index].local == parent;
+	assert scene.locals[actorA.value.nodes[0].index] == child;
+	assert scene.locals[actorA.value.nodes[2].index] == parent;
 	assert composeA.sameAccepted(accepted);
 	const synced = syncWorld(scene);
 	assert synced > 0;
-	assert scene.nodes[actorA.value.nodes[0].index].world ==
+	assert scene.worlds[actorA.value.nodes[0].index] ==
 		child.toMatrix().multiplyAffine(parent.toMatrix());
 }
 
@@ -193,8 +193,8 @@ test "TRS child staging owns samples without Scene writes or legacy fallback cha
 	live.scale = { x: 19.0, y: 23.0, z: 29.0 };
 	setLocal(scene, node, live);
 	assert bound.value.samplePose(1.0).ok;
-	assert approx(scene.nodes[node.index].local.position.x, 5.0);
-	assert scene.nodes[node.index].local.scale == live.scale;
+	assert approx(scene.locals[node.index].position.x, 5.0);
+	assert scene.locals[node.index].scale == live.scale;
 	const locals = localSnapshot(scene);
 	const flags = flagSnapshot(scene);
 	const staged = bound.value.stageTrsChild(targets, 2.0);
@@ -304,13 +304,13 @@ test "TRS Scene exclusive selects whole source and restores absent captured rest
 	assert made.ok && first.ok && second.ok;
 	if (!made.ok || !first.ok || !second.ok) { return; }
 	let compose = made.value;
-	const unowned = scene.nodes[actor.value.nodes[3].index].local;
+	const unowned = scene.locals[actor.value.nodes[3].index];
 	assert commitExclusiveTrs(compose, first.value, second.value, 2.0, 0.5, []).ok;
-	assert approx(scene.nodes[actor.value.nodes[0].index].local.position.x, 9.0);
+	assert approx(scene.locals[actor.value.nodes[0].index].position.x, 9.0);
 	assert commitExclusiveTrs(compose, first.value, second.value, 2.0, 0.5, [0]).ok;
-	assert scene.nodes[actor.value.nodes[0].index].local == targets[0].rest;
-	assert approx(scene.nodes[actor.value.nodes[2].index].local.rotation.z, 0.8660254);
-	assert scene.nodes[actor.value.nodes[3].index].local == unowned;
+	assert scene.locals[actor.value.nodes[0].index] == targets[0].rest;
+	assert approx(scene.locals[actor.value.nodes[2].index].rotation.z, 0.8660254);
+	assert scene.locals[actor.value.nodes[3].index] == unowned;
 	assert compose.firstSeconds == 2.0 && compose.secondSeconds == 0.5;
 }
 

@@ -94,7 +94,7 @@ function turn(angle: float32): Transform3D {
 }
 
 function localX(scene: Scene3D, id: NodeId3D): float32 {
-	return scene.nodes[id.index].local.position.x;
+	return scene.locals[id.index].position.x;
 }
 
 test "a clock needs at least one frame and a positive finite sampling rate" {
@@ -270,7 +270,7 @@ test "syncPose writes the sampled pose into the node and its world follows" {
 	if (written.ok) { assert written.value == 1; }
 	assert approx(localX(scene, arm), 3.0);
 	const _synced: int32 = syncWorld(scene);
-	assert approx(scene.nodes[arm.index].world.m41, 3.0);
+	assert approx(scene.worlds[arm.index].m41, 3.0);
 }
 
 test "syncPose writes nothing while the sampled keys have not moved" {

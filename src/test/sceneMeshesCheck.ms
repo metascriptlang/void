@@ -48,9 +48,9 @@ test "mesh enumeration ignores render visibility layers and world synchronizatio
 	setVisible(scene, group, false);
 	setVisible(scene, second, false);
 	setLayers(scene, first, 0);
-	assert scene.nodes[first.index].flags.has(NodeFlag.PosChanged);
+	assert scene.flags[first.index].has(NodeFlag.PosChanged);
 	assert matches(scene.getMeshes(scene.rootId()), [first, second]);
-	assert scene.nodes[first.index].flags.has(NodeFlag.PosChanged);
+	assert scene.flags[first.index].has(NodeFlag.PosChanged);
 }
 
 test "mesh enumeration follows insertion and reparenting without changing old results" {

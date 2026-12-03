@@ -74,7 +74,7 @@ export function pickNearestOn(
 	while (top > 0) {
 		top = top - 1;
 		const index: int32 = scene.stack[top];
-		if (!scene.nodes[index].flags.has(NodeFlag.Visible)) { continue; }
+		if (!scene.flags[index].has(NodeFlag.Visible)) { continue; }
 		const owner: int32 = scene.ownerOnLayers(index, layers);
 		if (owner != NO_NODE_3D) {
 			const hit: MeshHit = try scene.nodeHit(index, ray);
@@ -107,7 +107,7 @@ export function pickEachOn(
 	while (top > 0) {
 		top = top - 1;
 		const index: int32 = scene.stack[top];
-		if (!scene.nodes[index].flags.has(NodeFlag.Visible)) { continue; }
+		if (!scene.flags[index].has(NodeFlag.Visible)) { continue; }
 		const owner: int32 = scene.ownerOnLayers(index, layers);
 		if (owner != NO_NODE_3D) {
 			const hit: MeshHit = try scene.nodeHit(index, ray);
@@ -173,7 +173,7 @@ function nodeHit(this scene: Scene3D, index: int32, ray: Ray): Result<MeshHit, P
 	const face: Face = context.materials[instance.material.index].pass.culling;
 	if (geometry === null) {
 		return Result.ok(context.meshData[instance.mesh.index].meshHit(
-			face, scene.nodes[index].world, ray, instance.range,
+			face, scene.worlds[index], ray, instance.range,
 		));
 	}
 	if (!geometry.deformIfStale().ok) { return Result.err(PickError.SkinGeometry); }
@@ -199,8 +199,8 @@ function stopOnRange(range: Readonly<DrawRange>): void {
 function pickableOwner(this scene: Scene3D, index: int32): int32 {
 	let at: int32 = index;
 	while (at != NO_NODE_3D) {
-		if (scene.nodes[at].flags.has(NodeFlag.Pickable)) { return at; }
-		at = scene.nodes[at].parent;
+		if (scene.flags[at].has(NodeFlag.Pickable)) { return at; }
+		at = scene.parents[at];
 	}
 	return NO_NODE_3D;
 }

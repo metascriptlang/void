@@ -83,7 +83,7 @@ export function jointsMoved(this pose: SkinPose): boolean {
 	if (!pose.ready || pose.worlds.length != pose.joints.length) { return true; }
 	for (let i = 0; i < pose.joints.length; i++) {
 		if (!isLive(pose.scene, pose.joints[i])) { return true; }
-		if (!sameWorld(pose.scene.nodes[pose.joints[i].index].world, pose.worlds[i])) {
+		if (!sameWorld(pose.scene.worlds[pose.joints[i].index], pose.worlds[i])) {
 			return true;
 		}
 	}
@@ -107,7 +107,7 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 	}
 	const _synced: int32 = syncWorld(pose.scene);
 	for (let i = 0; i < count; i++) {
-		pose.pendingWorlds[i] = pose.scene.nodes[pose.joints[i].index].world;
+		pose.pendingWorlds[i] = pose.scene.worlds[pose.joints[i].index];
 	}
 	for (let part = 0; part < pose.palettes.length; part++) {
 		if (pose.blocks[part].length != SKIN_PALETTE_FLOATS ||

@@ -187,14 +187,14 @@ function translationOf(matrix: Mat4): Vec3 {
 }
 
 function parentJoint(pose: SkinPose, joint: int32): int32 {
-	let row: int32 = pose.scene.nodes[pose.joints[joint].index].parent;
+	let row: int32 = pose.scene.parents[pose.joints[joint].index];
 	while (row != NO_NODE_3D) {
 		for (let k = 0; k < pose.joints.length; k++) {
 			if (pose.joints[k].index == row) {
 				return k;
 			}
 		}
-		row = pose.scene.nodes[row].parent;
+		row = pose.scene.parents[row];
 	}
 	return -1;
 }

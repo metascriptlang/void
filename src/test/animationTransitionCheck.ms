@@ -186,9 +186,9 @@ test "animationTransition commit writes the blended pose to the bound nodes" {
 	const written = t.commit(scene, nodes);
 	assert written.ok;
 	if (written.ok) { assert written.value == 2; }
-	assert close(scene.nodes[nodes[3].index].local.position.x, 3.25);
-	assert close(scene.nodes[nodes[5].index].local.scale.x, 2.5);
-	assert scene.nodes[nodes[4].index].local.position == vec3(0.0, 0.0, 0.0);
+	assert close(scene.locals[nodes[3].index].position.x, 3.25);
+	assert close(scene.locals[nodes[5].index].scale.x, 2.5);
+	assert scene.locals[nodes[4].index].position == vec3(0.0, 0.0, 0.0);
 	assert !t.commit(scene, [nodes[0]]).ok;
 }
 

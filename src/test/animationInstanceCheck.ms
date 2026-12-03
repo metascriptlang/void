@@ -28,7 +28,7 @@ function slide(x: float32): Transform3D {
 }
 
 function localOf(scene: Scene3D, id: NodeId3D): Transform3D {
-	return scene.nodes[id.index].local;
+	return scene.locals[id.index];
 }
 
 function walkClip(joint: string): ObjectAnimation {

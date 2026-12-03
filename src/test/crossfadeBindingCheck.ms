@@ -69,8 +69,8 @@ function restOf(
 	nodes: Readonly<Span<NodeId3D>>,
 ): Vec<AnimationRestTarget> {
 	return [
-		{ sourceNode: 0, rest: scene.nodes[nodes[0].index].local },
-		{ sourceNode: 1, rest: scene.nodes[nodes[1].index].local },
+		{ sourceNode: 0, rest: scene.locals[nodes[0].index] },
+		{ sourceNode: 1, rest: scene.locals[nodes[1].index] },
 	];
 }
 
