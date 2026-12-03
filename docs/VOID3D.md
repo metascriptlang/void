@@ -5588,6 +5588,16 @@ independent u16/u32 actors across colour, shadow, bounds and buffer reupload, wi
 intended negative controls. Reupload is not device loss; no physical GLES/Metal, heap/fence
 or current performance acceptance follows. Gate log: `out/m5SkinShadowLand20261019.log`.
 
+**Skinned bounds, as checked since 2026-12-04.** A skinned mesh's bounds are `geometry.bounds`,
+a sphere around each joint posed by the palette (Heaps `h3d/scene/Skin.hx:352-376`
+`addBoundsRec`); `geometry.mesh.bounds` stays the bind mesh's until a pick deforms it on the CPU
+(`012b0d11`). So `dirShadow` cases 14 and 15 assert that `geometry.bounds` is current and holds
+the posed quad, not that it equals it. They were red on native Metal and WebGL2 alike before
+(`35304566`). `screenColour` reads a 64x64 framebuffer, and on the web the page sizes the canvas,
+so `tests/integration/web/runner3d.html` sizes it 64x64 (`00adc806`). `scripts/web3d.sh`: 43 of
+43 WebGL2 runs pass on the local Mac (m1m had no free core); the WebGPU campfire look in the same
+script stopped on "Detected unsettled top-level await" there, not traced.
+
 **Historical foundation follows.** Refusals, incomplete verdicts and NOTRUN statements below
 belong to their recorded trees, not the current importer. The original foundation follows
 Heaps' LBS and material-preserving palette splitting, with a per-draw palette rather than
@@ -6816,6 +6826,19 @@ A void3d-only round with `BENCH_CUBES_PHASES=1` read `cubes.framebuffer 1920x108
 collectVisible 6.0-7.5 ms on 12 threads (12.3-16.8 on one in the fifth run), sortByMaterial
 1.1 ms, stageRows 0.29 ms. The frame follows prepareFrame, so it is still the CPU's. Not checked
 in this run: the picture (the screenshot was taken before the job started), Bevy's backend.
+
+**Bins kept across frames: not built (2026-12-04).** rtx, quiet, 16 cores, dummy backend,
+`--release`, msc `0edda49e39f`, 1.6M cubes, three rounds each turned (`BENCH_CUBES_TURN=400`) and
+unturned: the opaque sort (`sortByBins`, timed as `sortByMaterial`) read 0.449-0.453 ms in every
+round, collectVisible 1.86-1.90 unturned and 2.72-2.87 turned. Bevy's retained bins
+(`bevy_render/src/render_phase/mod.rs:179-197`, `:875-960` at `2bddbdfd7`) still visit every
+visible entity each frame to validate its cached bin key, and its bins are unordered; void's cull
+already writes each row's bin id once, and `sortByBins` (`passList.ms`) orders the bins and makes
+one counting scatter over the visible rows. A retained set would trade that scatter for a
+validate pass of the same length, so the kept bins were not built; the two attempts recorded
+below are the shapes that remove the scatter, and both measured worse. The dummy backend runs one
+frame unless `VOID_DUMMY_FRAMES` is set (`src/host/bridgeDummy.c`), and in these runs
+prepareFrame read about 59 ms of which 56.7 ms belongs to no named step (`cubes.step other`).
 
 **many_lights and many_foxes, void3d side alone (2026-11-30).** Both are ported as benches:
 `tests/bench/benchLights.ms` (rows 6, `many_lights.rs:50-140`: 100k point lights of range 0.3 on
