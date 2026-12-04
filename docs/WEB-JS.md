@@ -337,10 +337,20 @@ JS fell by 0.66 ms on both backends. The bundle's entry copies fell from 302 to 
 
 The copies that are left are copies of struct locals and ternaries (`drawOwn`), plus entry copies in
 routines whose callee assigns a struct of the same type in place. For example, `setEffect` assigns
-into `ctx.curAdd` through `msValAssign`, so a `Color` argument could be that same object and the copy
-is needed on JS. Both follow from struct values being shared objects on JS. The owners are compiler
-cards `2026-10-28-js-copies-where-c-moves` and
-`2026-12-02-js-small-struct-results-allocate-where-c-keeps-them-in-registers`, both design.
+into `ctx.curAdd` through `msValAssign`, so a `Color` argument could be that same object.
+
+That copy is the language rule, not slack in the analysis. A struct parameter keeps its value when
+the call writes its source, on every backend (recompiler `docs/LANG.md` §Struct Parameter Passing;
+`paper/NIM-REF.md` AN-36, an intentional divergence the person approved on 2026-10-21; corpus
+`structParameterKeepsItsValueWhenTheCallWritesItsSource`). The reference's JS backend passes the
+object by reference (`jsgen.nim` `genArg`) and assigns into it in place (`genAsgnAux`,
+`$1 = nimCopy($1, …)`; `jssys.nim` `nimCopy` keeps `dest`, nim `15dd34468`), so the alias shows
+there. A probe that passes `ctx.curAdd` itself prints `1` on C and on JS with the copy, and `9` on
+JS with the copy deleted by hand.
+
+So only the local and ternary copies are open, under compiler card
+`2026-10-28-js-copies-where-c-moves` (design). The small struct helpers are owned by
+`2026-12-02-js-small-struct-results-allocate-where-c-keeps-them-in-registers` (design).
 
 The entry-copy count is printed by
 `perl -ne '$t++ while /msValCopy\w*\(/g; if (/^\s*(?:async\s+)?function\*?\s*[\w\$]+\s*\(([^)]*)\)\s*\{\s*$/) { %p=map{s/\s|=.*//gr=>1} split /,/, $1; $in=1; next } if ($in && /^\s*(\w+) = msValCopy\w*\(\1\);/ && $p{$1}) { $e++; next } $in=0; END{print "entry=$e total=$t\n"}' bundle.js`.
