@@ -170,6 +170,7 @@ export struct TableSlot {
 	kind: BindingKind;
 	writable: boolean;
 	register: int32;
+	stride: int32;
 }
 
 export struct RootTable {
@@ -718,7 +719,7 @@ function stageTable(bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean
 		if (kindName == null || (binding.visibility & stage) == 0) { continue; }
 		const kind = bindingKind(kindName, "d3d12");
 		if (kind == BindingKind.Uniform || (kind == BindingKind.Sampler) != samplers) { continue; }
-		slots.push({ binding: binding.binding, kind: kind, writable: writable(binding, kind), register: binding.nativeSlot });
+		slots.push({ binding: binding.binding, kind: kind, writable: writable(binding, kind), register: binding.nativeSlot, stride: binding.size });
 	}
 	slots.sort((a, b) => a.writable != b.writable ? (a.writable ? 1 : -1) : a.register - b.register);
 	return { stage: stage, samplers: samplers, slots: slots };
@@ -864,14 +865,20 @@ function readState(stage: int32): uint32 {
 	return stage == (GPUShaderStage.FRAGMENT as int32) ? STATE_PIXEL_SHADER_RESOURCE : STATE_NON_PIXEL_SHADER_RESOURCE;
 }
 
-function storageBufferView(ref d: Descriptors, ref r: Resources, entry: GPUBindGroupEntry, isWritable: boolean): Result<int32, NativeError> {
+// HLSL declares every storage buffer as a StructuredBuffer of its element struct, so the view carries the
+// element's std430 size as its stride (D3D12: a structured buffer view needs DXGI_FORMAT_UNKNOWN and a
+// StructureByteStride, and a raw view under a StructuredBuffer declaration reads every element at byte 0).
+function storageBufferView(ref d: Descriptors, ref r: Resources, entry: GPUBindGroupEntry, isWritable: boolean, stride: int32): Result<int32, NativeError> {
+	if (stride <= 0 || entry.offset % stride != 0) {
+		stop(`storage buffer binding ${entry.binding} at offset ${entry.offset} is not a multiple of its ${stride} byte element`);
+	}
 	const b = bufferRecords.slotIndex(entry.buffer.id);
 	const bytes = entryBytes(entry, bufferRecords.slots[b].size) as uint64;
 	const index = try allocateView(d);
 	const handle = handleAt(d.views, index);
 	const native = r.buffers[b].native;
 	const offset = entry.offset as uint64;
-	try checked(isWritable ? dx12BufferUav(d.device, native, offset, bytes, handle) : dx12BufferSrv(d.device, native, offset, bytes, handle));
+	try checked(isWritable ? dx12BufferUav(d.device, native, offset, bytes, stride as uint32, handle) : dx12BufferSrv(d.device, native, offset, bytes, stride as uint32, handle));
 	return Result.ok(index);
 }
 
@@ -881,7 +888,7 @@ function slotDescriptor(ref d: Descriptors, ref r: Resources, ref owned: int32[G
 		BindingKind.StorageTexture => Result.ok(viewDescriptor(d, entry, true)),
 		BindingKind.Sampler => Result.ok(d.samplerNatives[samplerSlot(entry)]),
 		BindingKind.StorageBuffer => {
-			if (owned[e] == NO_DESCRIPTOR) { owned[e] = try storageBufferView(d, r, entry, slot.writable); }
+			if (owned[e] == NO_DESCRIPTOR) { owned[e] = try storageBufferView(d, r, entry, slot.writable, slot.stride); }
 			return Result.ok(owned[e]);
 		},
 		BindingKind.Uniform => stopOnTableUniform(slot),

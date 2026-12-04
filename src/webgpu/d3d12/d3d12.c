@@ -604,25 +604,27 @@ int32_t dx12TextureUav(uint64_t device, uint64_t resource, int32_t format, int32
 	return DX12_OK;
 }
 
-int32_t dx12BufferSrv(uint64_t device, uint64_t resource, uint64_t offset, uint64_t bytes, uint64_t handle) {
+int32_t dx12BufferSrv(uint64_t device, uint64_t resource, uint64_t offset, uint64_t bytes, uint32_t stride, uint64_t handle) {
+	if (stride == 0 || offset % stride != 0) return DX12_ERROR_CALL;
 	D3D12_SHADER_RESOURCE_VIEW_DESC desc = {0};
-	desc.Format = DXGI_FORMAT_R32_TYPELESS;
+	desc.Format = DXGI_FORMAT_UNKNOWN;
 	desc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
 	desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	desc.Buffer.FirstElement = offset / 4;
-	desc.Buffer.NumElements = (UINT)(bytes / 4);
-	desc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
+	desc.Buffer.FirstElement = offset / stride;
+	desc.Buffer.NumElements = (UINT)(bytes / stride);
+	desc.Buffer.StructureByteStride = stride;
 	ID3D12Device_CreateShaderResourceView(DEVICE(device), RESOURCE(resource), &desc, cpuHandle(handle));
 	return DX12_OK;
 }
 
-int32_t dx12BufferUav(uint64_t device, uint64_t resource, uint64_t offset, uint64_t bytes, uint64_t handle) {
+int32_t dx12BufferUav(uint64_t device, uint64_t resource, uint64_t offset, uint64_t bytes, uint32_t stride, uint64_t handle) {
+	if (stride == 0 || offset % stride != 0) return DX12_ERROR_CALL;
 	D3D12_UNORDERED_ACCESS_VIEW_DESC desc = {0};
-	desc.Format = DXGI_FORMAT_R32_TYPELESS;
+	desc.Format = DXGI_FORMAT_UNKNOWN;
 	desc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-	desc.Buffer.FirstElement = offset / 4;
-	desc.Buffer.NumElements = (UINT)(bytes / 4);
-	desc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+	desc.Buffer.FirstElement = offset / stride;
+	desc.Buffer.NumElements = (UINT)(bytes / stride);
+	desc.Buffer.StructureByteStride = stride;
 	ID3D12Device_CreateUnorderedAccessView(DEVICE(device), RESOURCE(resource), NULL, &desc, cpuHandle(handle));
 	return DX12_OK;
 }
