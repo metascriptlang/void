@@ -1,5 +1,5 @@
 import {
-	Scene2D, NodeRef, setFilter, rect, addChild, addChildAt, remove, at, setColor, refOf,
+	Scene2D, NodeRef, setFilter, group, move, rect, addChild, addChildAt, remove, at, setColor, refOf,
 	clearChanges, retryRefused,
 } from "../void2d/node";
 import { add, paint, close } from "../void2d/scene";
@@ -17,17 +17,22 @@ when (voidDummy) {
 		scene: Scene2D;
 		filtered: NodeRef;
 		inner: NodeRef;
+		holder: NodeRef;
+		other: NodeRef;
 	}
 
 	function held(): Held {
 		doorSetup(null, null, 2, 0, 1);
 		const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 		scene.add(scene.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0)).at(0.0, 0.0));
-		const filtered = scene.add(scene.rect(30.0, 30.0, rgba(0.0, 1.0, 0.0, 1.0))
+		const holder = scene.add(scene.group());
+		const filtered = holder.addChild(scene.rect(30.0, 30.0, rgba(0.0, 1.0, 0.0, 1.0))
 			.at(40.0, 20.0).setFilter(blurFilter(2.0)));
+		const other = scene.add(scene.group());
+		other.addChild(scene.rect(10.0, 10.0, rgba(1.0, 0.0, 1.0, 1.0)).at(150.0, 50.0));
 		const inner = filtered.addChild(scene.rect(10.0, 10.0, rgba(0.0, 0.0, 1.0, 1.0)));
 		scene.add(scene.rect(20.0, 20.0, rgba(1.0, 1.0, 0.0, 1.0)).at(120.0, 20.0));
-		return { scene: scene, filtered: filtered, inner: inner };
+		return { scene: scene, filtered: filtered, inner: inner, holder: holder, other: other };
 	}
 
 	function retire(h: Held): void {
@@ -120,6 +125,28 @@ when (voidDummy) {
 		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.context.targetsPending;
+		retire(h);
+	}
+
+	test "a sibling added in the frame an ancestor of the filtered subtree moves replays its target passes" {
+		const h = held();
+		settle(h.scene);
+		h.holder.move(30.0, 0.0);
+		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
+		h.scene.paint(W, H, 1.0);
+		assert h.scene.context.targetsPending;
+		retire(h);
+	}
+
+	test "a sibling added in the frame an unrelated group moves replays no target pass" {
+		const h = held();
+		settle(h.scene);
+		const splices: int32 = h.scene.splices;
+		h.other.move(10.0, 0.0);
+		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
+		h.scene.paint(W, H, 1.0);
+		assert h.scene.splices == splices + 1;
+		assert !h.scene.context.targetsPending;
 		retire(h);
 	}
 }
