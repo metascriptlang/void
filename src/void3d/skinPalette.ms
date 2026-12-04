@@ -1,4 +1,4 @@
-import { Mat4, identity, multiplyAffine } from "../math/math3d";
+import { Mat4 } from "../math/math3d";
 
 export const MAX_SKIN_PALETTE_JOINTS: int32 = 64;
 export const SKIN_JOINT_FLOATS: int32 = 12;
@@ -60,10 +60,25 @@ function writeAffineColumns(this matrix: Mat4, output: Span<float32>): void {
 	output[10] = matrix.m33; output[11] = matrix.m43;
 }
 
+// A block whose slots past a palette's joints stay identity for good: writePalette writes only the
+// palette's own slots, as a skin's joint buffer holds only its joints.
+export function paletteBlock(): Vec<float32> {
+	let block: Vec<float32> = [];
+	for (let slot = 0; slot < MAX_SKIN_PALETTE_JOINTS; slot++) {
+		for (let field = 0; field < SKIN_JOINT_FLOATS; field++) {
+			block.push(field == 0 || field == 5 || field == 10 ? 1.0 : 0.0);
+		}
+	}
+	return move block;
+}
+
+// `jointMatrices[joint]` is `inverseBindMatrices[joint] * jointWorlds[joint]`, computed once per
+// joint by the caller; the palette's slots copy it in the joint-map order.
 export function writePalette(
 	this palette: SkinPalette,
 	jointWorlds: Readonly<Span<Mat4>>,
 	inverseBindMatrices: Readonly<Span<Mat4>>,
+	jointMatrices: Readonly<Span<Mat4>>,
 	output: Span<float32>,
 ): Result<void, SkinPaletteError> {
 	if (palette.joints.length < 1) { return Result.err(SkinPaletteError.Empty); }
@@ -71,7 +86,8 @@ export function writePalette(
 		return Result.err(SkinPaletteError.PaletteTooLarge);
 	}
 	const count: int32 = palette.joints.length as int32;
-	if (jointWorlds.length != inverseBindMatrices.length) {
+	if (jointWorlds.length != inverseBindMatrices.length ||
+		jointMatrices.length != jointWorlds.length) {
 		return Result.err(SkinPaletteError.PoseLength);
 	}
 	if (output.length != SKIN_PALETTE_FLOATS) {
@@ -87,17 +103,13 @@ export function writePalette(
 		if (!jointWorlds[joint].isAffine() || !inverseBindMatrices[joint].isAffine()) {
 			return Result.err(SkinPaletteError.NotAffine);
 		}
-		const posed: Mat4 = inverseBindMatrices[joint].multiplyAffine(jointWorlds[joint]);
-		if (!posed.isFinite()) { return Result.err(SkinPaletteError.NonFinite); }
+		if (!jointMatrices[joint].isFinite()) { return Result.err(SkinPaletteError.NonFinite); }
 	}
-	for (let slot = 0; slot < MAX_SKIN_PALETTE_JOINTS; slot++) {
-		let posed: Mat4 = identity();
-		if (slot < count) {
-			const joint: int32 = palette.joints[slot];
-			posed = inverseBindMatrices[joint].multiplyAffine(jointWorlds[joint]);
-		}
+	for (let slot = 0; slot < count; slot++) {
 		const start: int32 = slot * SKIN_JOINT_FLOATS;
-		posed.writeAffineColumns(output[start..start + SKIN_JOINT_FLOATS]);
+		jointMatrices[palette.joints[slot]].writeAffineColumns(
+			output[start..start + SKIN_JOINT_FLOATS],
+		);
 	}
 	return Result.ok(null);
 }

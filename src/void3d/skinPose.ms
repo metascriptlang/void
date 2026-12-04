@@ -1,6 +1,6 @@
 import { Mat4, identity, multiplyAffine } from "../math/math3d";
 import { Scene3D, NodeId3D, isLive, syncWorld, worldOf } from "./scene";
-import { SkinPalette, SKIN_PALETTE_FLOATS, create, writePalette } from "./skinPalette";
+import { SkinPalette, SKIN_PALETTE_FLOATS, create, paletteBlock, writePalette } from "./skinPalette";
 
 export enum SkinPoseError {
 	Shape,
@@ -21,12 +21,6 @@ export interface SkinPose {
 	pendingBlocks: Vec<Vec<float32>>;
 	ready: boolean;
 	revision: uint64;
-}
-
-function paletteBlock(): Vec<float32> {
-	let block: Vec<float32> = [];
-	for (let i = 0; i < SKIN_PALETTE_FLOATS; i++) { block.push(0.0); }
-	return move block;
 }
 
 export function bind(
@@ -109,20 +103,21 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 	for (let i = 0; i < count; i++) {
 		pose.pendingWorlds[i] = pose.scene.worlds[pose.joints[i].index];
 	}
+	for (let joint = 0; joint < count; joint++) {
+		pose.pendingJointMatrices[joint] = pose.inverseBindMatrices[joint].multiplyAffine(
+			pose.pendingWorlds[joint],
+		);
+	}
 	for (let part = 0; part < pose.palettes.length; part++) {
 		if (pose.blocks[part].length != SKIN_PALETTE_FLOATS ||
 			pose.pendingBlocks[part].length != SKIN_PALETTE_FLOATS) {
 			return Result.err(SkinPoseError.Shape);
 		}
 		const written = pose.palettes[part].writePalette(
-			pose.pendingWorlds, pose.inverseBindMatrices, pose.pendingBlocks[part],
+			pose.pendingWorlds, pose.inverseBindMatrices, pose.pendingJointMatrices,
+			pose.pendingBlocks[part],
 		);
 		if (!written.ok) { return Result.err(SkinPoseError.Palette); }
-	}
-	for (let joint = 0; joint < count; joint++) {
-		pose.pendingJointMatrices[joint] = pose.inverseBindMatrices[joint].multiplyAffine(
-			pose.pendingWorlds[joint],
-		);
 	}
 	const oldMatrices = move pose.jointMatrices;
 	pose.jointMatrices = move pose.pendingJointMatrices;

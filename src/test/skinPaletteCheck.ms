@@ -15,6 +15,7 @@ import {
 	SKIN_PALETTE_FLOATS,
 	SKIN_PALETTE_BYTES,
 	create,
+	paletteBlock,
 	writePalette,
 } from "../void3d/skinPalette";
 
@@ -22,6 +23,12 @@ function paletteScratch(length: int32 = SKIN_PALETTE_FLOATS): Vec<float32> {
 	let result: Vec<float32> = [];
 	for (let i = 0; i < length; i++) { result.push(99.0); }
 	return result;
+}
+
+function posed(worlds: Readonly<Span<Mat4>>, inverses: Readonly<Span<Mat4>>): Vec<Mat4> {
+	let result: Vec<Mat4> = [];
+	for (let i = 0; i < worlds.length; i++) { result.push(inverses[i].multiplyAffine(worlds[i])); }
+	return move result;
 }
 
 test "a skin palette has 64 affine joints, 768 floats and 3072 bytes, not a rig limit" {
@@ -58,7 +65,7 @@ test "palette packs IBM before joint world in the joint-map order" {
 	];
 	const inverses: Vec<Mat4> = [identity(), translation(-2.0, 0.0, 0.0)];
 	let packed = paletteScratch();
-	const written = made.value.writePalette(worlds, inverses, packed);
+	const written = made.value.writePalette(worlds, inverses, posed(worlds, inverses), packed);
 	assert written.ok;
 	const point = vec3(2.0, 0.0, 0.0).project(inverses[1].multiplyAffine(worlds[1]));
 	assert approx(packed[0] * 2.0 + packed[3], point.x);
@@ -68,18 +75,23 @@ test "palette packs IBM before joint world in the joint-map order" {
 	assert approx(packed[12 + 11], 7.0);
 }
 
-test "palette padding removes the former actor's matrices from a reused range" {
+test "a palette block is identity past the joints a write fills, and a write leaves those slots alone" {
 	const made = SkinPalette.create([0]);
 	assert made.ok;
 	if (!made.ok) { return; }
-	let packed = paletteScratch();
-	assert made.value.writePalette([translation(1.0, 2.0, 3.0)], [identity()], packed).ok;
+	let packed = paletteBlock();
+	const moved: Vec<Mat4> = [translation(1.0, 2.0, 3.0)];
+	assert made.value.writePalette(moved, [identity()], posed(moved, [identity()]), packed).ok;
+	assert approx(packed[11], 3.0);
 	for (let joint = 1; joint < 64; joint++) {
 		for (let field = 0; field < 12; field++) {
 			const expected: float32 = field == 0 || field == 5 || field == 10 ? 1.0 : 0.0;
 			assert approx(packed[joint * 12 + field], expected);
 		}
 	}
+	packed[5 * 12 + 3] = 7.0;
+	assert made.value.writePalette(moved, [identity()], posed(moved, [identity()]), packed).ok;
+	assert packed[5 * 12 + 3] == 7.0;
 }
 
 test "a global joint index outside the pose refuses without a partial palette write" {
@@ -87,7 +99,7 @@ test "a global joint index outside the pose refuses without a partial palette wr
 	assert made.ok;
 	if (!made.ok) { return; }
 	let packed = paletteScratch();
-	const written = made.value.writePalette([identity()], [identity()], packed);
+	const written = made.value.writePalette([identity()], [identity()], [identity()], packed);
 	assert !written.ok;
 	if (!written.ok) { assert written.error == SkinPaletteError.JointOutOfRange; }
 	for (const field of packed) { assert field == 99.0; }
@@ -99,11 +111,11 @@ test "affine pose validation and declared output length happen before mutation" 
 	if (!made.ok) { return; }
 	let packed = paletteScratch();
 	const projective: Mat4 = { ...identity(), m14: 1.0 };
-	const badMatrix = made.value.writePalette([projective], [identity()], packed);
+	const badMatrix = made.value.writePalette([projective], [identity()], [identity()], packed);
 	assert !badMatrix.ok;
 	if (!badMatrix.ok) { assert badMatrix.error == SkinPaletteError.NotAffine; }
 	for (const field of packed) { assert field == 99.0; }
-	const short = made.value.writePalette([identity()], [identity()], packed[0..12]);
+	const short = made.value.writePalette([identity()], [identity()], [identity()], packed[0..12]);
 	assert !short.ok;
 	if (!short.ok) { assert short.error == SkinPaletteError.OutputLength; }
 }
@@ -113,13 +125,12 @@ test "palette validation rejects a mismatched pose and overflow before writing" 
 	assert made.ok;
 	if (!made.ok) { return; }
 	let packed = paletteScratch();
-	const mismatch = made.value.writePalette([identity()], [], packed);
+	const mismatch = made.value.writePalette([identity()], [], [identity()], packed);
 	assert !mismatch.ok;
 	if (!mismatch.ok) { assert mismatch.error == SkinPaletteError.PoseLength; }
 	const large: float32 = 1e20;
-	const overflow = made.value.writePalette(
-		[scaling(large, large, large)], [scaling(large, large, large)], packed,
-	);
+	const huge: Vec<Mat4> = [scaling(large, large, large)];
+	const overflow = made.value.writePalette(huge, huge, posed(huge, huge), packed);
 	assert !overflow.ok;
 	if (!overflow.ok) { assert overflow.error == SkinPaletteError.NonFinite; }
 	for (const field of packed) { assert field == 99.0; }
@@ -133,9 +144,8 @@ test "palette map may repeat a joint to fill the reference splitter's index hole
 	assert made.ok;
 	if (!made.ok) { return; }
 	let packed = paletteScratch();
-	assert made.value.writePalette(
-		[translation(2.0, 0.0, 0.0), translation(3.0, 0.0, 0.0)],
-		[identity(), identity()], packed,
-	).ok;
+	const shifted: Vec<Mat4> = [translation(2.0, 0.0, 0.0), translation(3.0, 0.0, 0.0)];
+	const bind: Vec<Mat4> = [identity(), identity()];
+	assert made.value.writePalette(shifted, bind, posed(shifted, bind), packed).ok;
 	assert approx(packed[3], 2.0) && approx(packed[15], 3.0) && approx(packed[27], 2.0);
 }
