@@ -478,13 +478,18 @@ static void transitionToVisible(void) {
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-	NSPasteboard *pboard = [sender draggingPasteboard];
-	if (![pboard.types containsObject:NSPasteboardTypeFileURL]) return NO;
-	const int count = (int)pboard.pasteboardItems.count;
+	NSArray<NSURL *> *urls = [[sender draggingPasteboard] readObjectsForClasses:@[NSURL.class]
+		options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+	NSMutableArray<NSString *> *paths = [NSMutableArray array];
+	for (NSURL *url in urls) {
+		NSString *path = url.filePathURL.standardizedURL.path;
+		if (path != nil) [paths addObject:path];
+	}
+	if (paths.count == 0) return NO;
+	const int count = (int)paths.count;
 	voidWindowBeginDrop((size_t)count);
 	for (int i = 0; i < count; i++) {
-		NSURL *url = [NSURL fileURLWithPath:[pboard.pasteboardItems[(NSUInteger)i] stringForType:NSPasteboardTypeFileURL]];
-		voidWindow.droppedPaths[i] = strdup(url.standardizedURL.path.UTF8String);
+		voidWindow.droppedPaths[i] = strdup(paths[(NSUInteger)i].UTF8String);
 		if (voidWindow.droppedPaths[i] == NULL) fail("strdup for a dropped file path");
 	}
 	voidWindow.droppedCount = count;
