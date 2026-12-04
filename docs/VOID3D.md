@@ -7770,6 +7770,22 @@ limit) go red on the old rule; `tests/integration/pbrCrowdedKey.ms` draws a 17-r
 Metal. The wgpu and js backends' per-shader resource arrays were also written past their 8 slots
 unchecked; they are sized by the bound and stop naming the shader.
 
+### Float, array and 3D images in the door (2026-12-05)
+
+`PixelFormat` gains R16f, R32f, Rg16f, Rg32f, Rgb10a2 and Rg11b10 as render targets; a target in
+a format the device cannot render stops by name (`requireRenderable`; GLES3 needs
+`EXT_color_buffer_float`, folded into the GL backend's renderability, D3D12 asks
+`CheckFeatureSupport`). `makeArrayImage` and `makeVolumeImage` upload a 2d-array or 3d image and
+give its view; a 3d render target is not offered, as Vulkan refuses a 3d slice attachment
+(`vulkan/pass.ms`). Like `makeDataImage`, a size or format the call cannot make returns 0. A
+filtering (`float`) binding over an r32/rg32/rgba32 float view is refused on a device without
+`float32-filterable`, as wgpu-core does (`device/resource.rs:4136-4180`); declare it
+`unfilterable_float` with a non-filtering sampler or check `Feature.Float32Filterable`. Pinned by
+`doorFloatTargetCheck` (Metal readback of R32f, Rg16f, Rg32f and R16f values),
+`doorArrayImageCheck`, `doorVolumeImageCheck` and `tests/integration/doorImages.ms` (Metal, control
+fails); web3d stays 44 of 44 with the rule. Not run: D3D12, GL native and Vulkan readbacks of the new
+formats; uploaded 2D R32f/Rg32f data images (`makeDataImage` still takes Rgba32f and Rgba32ui).
+
 ### Static and mixed sun shadows (2026-11-04)
 
 A sun map can cache the shadows of what never moves and draw only what does, Heaps'

@@ -92,9 +92,11 @@ Specular response and the material colour transform (ColorMatrix, ColorAdd) are 
 this wave: Heaps' `SpecularTexture` waits on a view slot (all 16 are named); environment, sky, mips and the production PBR model on the person's HOLDs.
 The door items are this arc's since gpu-ms closed (2026-11-24). Traced 2026-12-04: sampled
 `Rgba16f`/`Rgba32f` data images and array and cube render targets exist, and every backend
-advertises `float32-filterable`; still open are R/RG float and `Rgb10a2` formats in the door's
-`PixelFormat`, uploaded array and 3D images with their views (the device and the shader IR carry
-both), `lodBias` (WebGPU has no sampler bias, so it is a per-material `textureSampleBias` as
+advertises `float32-filterable`; R/RG float, `Rgb10a2` and `Rg11b10` targets (refused by name where
+the device cannot render them) and uploaded array and 3D images (`makeArrayImage`,
+`makeVolumeImage`, sampled only: Vulkan refuses a 3D slice as an attachment) are built
+(2026-12-05, `doorFloatTargetCheck`, `doorArrayImageCheck`, `doorVolumeImageCheck`,
+`tests/integration/doorImages.ms` on Metal); still open are `lodBias` (WebGPU has no sampler bias, so it is a per-material `textureSampleBias` as
 Bevy's prepass does), depth clamp (`unclippedDepth` behind `depth-clip-control`, with a
 `frag_depth` fallback on GLES3/WebGL2 as Bevy's prepass) and wireframe (`polygonMode` behind a
 native-only feature, as wgpu and Bevy's `wireframe.rs`, refused on the web). Storage buffers,
