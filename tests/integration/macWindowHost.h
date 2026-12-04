@@ -28,7 +28,7 @@ void macHostSetContentSize(int w, int h);
 int macHostContentWidth(void);
 int macHostLayerDrawableWidth(void);
 int macHostLayerDrawableHeight(void);
-int macHostDrop(const char *path);
+int macHostDrop(const char *paths, int reference);
 float macHostScale(void);
 int macHostMaxFps(void);
 double macHostNowMs(void);

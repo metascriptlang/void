@@ -27,7 +27,7 @@ extern function macHostFullscreenStyle(): int32;
 extern function macHostSetContentSize(w: int32, h: int32): void;
 extern function macHostLayerDrawableWidth(): int32;
 extern function macHostLayerDrawableHeight(): int32;
-extern function macHostDrop(path: cstring): int32;
+extern function macHostDrop(paths: cstring, reference: int32): int32;
 extern function macHostScale(): float32;
 
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
@@ -314,10 +314,14 @@ function stepRestoreWait(): void {
 
 function stepDrop(): void {
 	log = [];
-	check(macHostDrop("/usr/bin/true") === 1, "performDragOperation refused a file drop");
+	check(macHostDrop("/usr/bin/true\n/tmp/void drop/My File.png\n/tmp/void drop/ảnh.png", 0) === 1, "performDragOperation refused a file drop");
 	check(count(AppEventType.FilesDropped) === 1, "no FilesDropped event");
 	const files: string[] = droppedFiles();
-	check(files.length === 1 && files[0] === "/usr/bin/true", `dropped files ${files.join(",")}`);
+	check(files.length === 3 && files[0] === "/usr/bin/true" && files[1] === "/tmp/void drop/My File.png" &&
+		files[2] === "/tmp/void drop/a\u0309nh.png", `dropped files ${files.join(",")}`);
+	check(macHostDrop("/usr/bin/true", 1) === 1, "performDragOperation refused a file reference drop");
+	const referenced: string[] = droppedFiles();
+	check(referenced.length === 1 && referenced[0] === "/usr/bin/true", `dropped file reference ${referenced.join(",")}`);
 	step = step + 1;
 }
 

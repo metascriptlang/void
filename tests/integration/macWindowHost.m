@@ -132,9 +132,17 @@ double macHostNowMs(void) { return CACurrentMediaTime() * 1000.0; }
 }
 @end
 
-int macHostDrop(const char *path) {
+// One pasteboard item per newline-separated path; a path that exists is written as its file
+// reference URL (file:///.file/id=...) when `reference` is set, as Finder writes some drags.
+int macHostDrop(const char *paths, int reference) {
 	HostDrag *drag = [HostDrag new];
 	drag.board = [NSPasteboard pasteboardWithUniqueName];
-	[drag.board writeObjects:@[[NSURL fileURLWithPath:@(path)]]];
+	NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+	for (NSString *path in [@(paths) componentsSeparatedByString:@"\n"]) {
+		NSURL *url = [NSURL fileURLWithPath:path];
+		NSURL *ref = reference ? url.fileReferenceURL : nil;
+		[urls addObject:ref != nil ? ref : url];
+	}
+	[drag.board writeObjects:urls];
 	return [(id)window() performDragOperation:drag] ? 1 : 0;
 }
