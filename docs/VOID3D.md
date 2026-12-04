@@ -6945,9 +6945,25 @@ rounds, ms a frame old -> new (Bevy): large_tree 12.2-12.5 -> 6.0-6.2 (6.2-6.4),
 3.6 (5.6-6.0), deep_tree 17.2-17.5 -> 14.5 (9.3), humanoids_active 12.5-12.6 -> 11.0-11.1
 (6.6-6.7), humanoids_mixed 3.6-3.7 -> 3.5-3.6 (3.6-3.7), update_leaves 3.2 -> 2.2 (5.5-5.7),
 update_shallow 2.5 -> 2.3-2.5 (3.8-3.9), chain and humanoids_inactive unchanged. void is at or under
-Bevy's frame on seven presets; deep_tree and humanoids_active stay about 1.6-1.7 times behind. Full
+Bevy's frame on seven presets; deep_tree and humanoids_active stay about 1.6-1.7 times behind (closed by the descent order below). Full
 index green against the known reds; the scene checks green on `--target=js -d:webgl2` too.
 flowCubes' collectVisible did not move.
+
+Descent order (2026-12-04). A phase split on rtx put `syncWorld` at 41 ns a synced node in
+deep_tree against 17 in large_tree and about 15 for a chain that stays in cache, so deep_tree's
+cost was memory. `descend` pushed a node's children first to last and so popped the last child
+first: it walked the node columns backward through rows made parent first. It now pushes them last
+to first, so the first child's subtree comes next and the columns are read forward, as `collect`
+already did. `benchHierarchy` matches `transform_hierarchy.rs` in tree shape, moved set and update
+filter, and neither side skips a descendant of a moved node on these presets. rtx, quiet window,
+16 cores, msc `55a80831e16`, three interleaved rounds of three arms, medians ms a frame, old ->
+new (Bevy): deep_tree 15.0-15.1 -> 4.7-4.8 (9.3), humanoids_active 11.2-11.3 -> 6.2-6.3 (6.6-6.7),
+large_tree 6.2 -> 3.9 (6.2-6.4), humanoids_mixed 3.5-3.6 -> 3.1 (3.6-3.7), wide_tree 3.6 -> 3.5
+(5.6-6.0), update_leaves 2.2 -> 2.1-2.2 (5.5-5.7), update_shallow 2.3-2.4 -> 2.3 (3.8-3.9), chain
+and humanoids_inactive unchanged. void's frame is at or under Bevy's on all nine presets, on one
+thread against Bevy's propagation on every thread. The third arm, placing all of a parent's
+children before pushing only those with children, read deep_tree 6.7-6.8, humanoids_active
+7.6-7.9 and large_tree 6.0, so the order is the change.
 
 **many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
 clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
