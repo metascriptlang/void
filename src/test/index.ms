@@ -321,6 +321,7 @@ import "./shaderMaterialProgramCheck";
 import "./shaderWgslCheck";
 import "./shaderIrProgramCheck";
 import "./shaderBlockMemberCheck";
+import "./materialLodBiasCheck";
 import "./composedMaterialCheck";
 import "./shaderGlslCheck";
 import "./shaderMslCheck";
