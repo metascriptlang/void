@@ -1241,7 +1241,9 @@ export function checkedBindGroupEntry(entry: GPUBindGroupEntry, group: int32, sh
 		const v = viewRecords.slotIndex(entry.textureView.id);
 		const t = shaderBindingAt(shader, group, entry.binding, BindingKind.Texture);
 		if (t >= 0) {
-			checkedSampledView(entry.binding, (textureRecords.slots[textureRecords.slotIndex(viewRecords.slots[v].texture)].usage & (GPUTextureUsage.TEXTURE_BINDING as int32)) != 0);
+			const sampled = textureRecords.record(viewRecords.slots[v].texture);
+			checkedSampledView(entry.binding, (sampled.usage & (GPUTextureUsage.TEXTURE_BINDING as int32)) != 0);
+			refuse(float32FilterableRefusal(entry.binding, shader.bindings[t].sampleType ?? "", sampled.format, (deviceFeatures.bits & featureBit("float32-filterable")) != 0));
 			return t;
 		}
 		const s = shaderBindingAt(shader, group, entry.binding, BindingKind.StorageTexture);
@@ -1253,6 +1255,20 @@ export function checkedBindGroupEntry(entry: GPUBindGroupEntry, group: int32, sh
 	const s = shaderBindingAt(shader, group, entry.binding, BindingKind.Sampler);
 	if (s < 0) { notABinding(group, entry, "sampler"); }
 	return s;
+}
+
+// WebGPU "Texture Format Capabilities": r32float, rg32float and rgba32float sample as
+// unfilterable-float unless the device has float32-filterable, and "createBindGroup" requires a
+// view's format to match the layout's sample type, so a 'float' binding (the one a filtering
+// sampler pairs with) refuses such a view. Follows wgpu-core device/resource.rs
+// texture_use_parameters (the Float { filterable: true } arm) and wgpu-types
+// TextureFormat::sample_type.
+export function float32FilterableRefusal(
+	binding: int32, sampleType: string, format: GPUTextureFormat, float32Filterable: boolean,
+): string {
+	if (sampleType != "float" || float32Filterable) { return ""; }
+	if (format != "r32float" && format != "rg32float" && format != "rgba32float") { return ""; }
+	return `bind group entry ${binding}: the shader binding samples '${format}' as 'float', which a filtering sampler needs, and this device lacks float32-filterable; declare the binding unfilterable_float with a non-filtering sampler`;
 }
 
 export function checkedSampledView(binding: int32, textureIsSampled: boolean): void { refuse(sampledViewRefusal(binding, textureIsSampled)); }

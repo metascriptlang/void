@@ -292,6 +292,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { onDeviceT
 			binding: descriptor.bindings[i].binding,
 			kind: bindingKind(kind, shaderRecords.core.backend),
 			size: descriptor.bindings[i].size,
+			sampleType: descriptor.bindings[i].sampleType,
 			storageFormat: descriptor.bindings[i].storageFormat,
 		};
 		record.bindingCount += 1;

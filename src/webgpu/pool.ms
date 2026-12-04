@@ -1,4 +1,4 @@
-import { BindingKind, GPUIndexFormat, GPUShaderAttribute, GPUTextureFormat, GPU_MAX_BIND_GROUP_ENTRIES, GPU_MAX_DYNAMIC_OFFSETS, GPU_MAX_SHADER_BINDINGS, GPU_MAX_VERTEX_ATTRIBUTES, GPU_MAX_VERTEX_BUFFERS } from "./types.ms";
+import { BindingKind, GPUIndexFormat, GPUShaderAttribute, GPUTextureFormat, GPUTextureSampleType, GPU_MAX_BIND_GROUP_ENTRIES, GPU_MAX_DYNAMIC_OFFSETS, GPU_MAX_SHADER_BINDINGS, GPU_MAX_VERTEX_ATTRIBUTES, GPU_MAX_VERTEX_BUFFERS } from "./types.ms";
 
 export const SLOT_SHIFT = 16;
 export const SLOT_MASK = 0xFFFF;
@@ -177,6 +177,7 @@ export struct ShaderBindingRecord {
 	binding: int32;
 	kind: BindingKind;
 	size: int32;
+	sampleType: GPUTextureSampleType | null;
 	storageFormat: GPUTextureFormat | null;
 }
 

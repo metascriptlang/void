@@ -5,12 +5,14 @@ import "../webgpu/device.ms";
 // h3d.impl.Driver.Feature, with the members a reader here asks about. Heaps compiles compute out
 // of its GL driver, so the device's own limits answer Compute and StorageBuffers. StorageBuffers
 // means some stage reads one (GL counts the compute stage); a vertex stage reading one also needs
-// VertexStorage, which GLES 3.1 may lack while it has StorageBuffers.
+// VertexStorage, which GLES 3.1 may lack while it has StorageBuffers. Float32Filterable is
+// WebGPU's float32-filterable: without it a filtering sampler cannot read R32f, Rg32f or Rgba32f.
 export enum Feature {
 	Compute,
 	StorageBuffers,
 	TimestampQuery,
 	VertexStorage,
+	Float32Filterable,
 }
 
 let current: GPUDevice = { id: 0, queue: { id: 0 } };
@@ -27,6 +29,7 @@ export function featureName(feature: Feature): string {
 		Feature.StorageBuffers => "StorageBuffers",
 		Feature.TimestampQuery => "TimestampQuery",
 		Feature.VertexStorage => "VertexStorage",
+		Feature.Float32Filterable => "Float32Filterable",
 	};
 }
 
@@ -38,6 +41,7 @@ export function featureOn(
 		Feature.StorageBuffers => limits.maxStorageBuffersPerShaderStage > 0,
 		Feature.TimestampQuery => features.has("timestamp-query"),
 		Feature.VertexStorage => limits.maxStorageBuffersInVertexStage > 0,
+		Feature.Float32Filterable => features.has("float32-filterable"),
 	};
 }
 

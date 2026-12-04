@@ -129,6 +129,12 @@ export enum PixelFormat {
 	R8,
 	Rgba32f,
 	Rgba32ui,
+	R16f,
+	R32f,
+	Rg16f,
+	Rg32f,
+	Rgb10a2,
+	Rg11b10,
 }
 
 export enum LoadAction {
@@ -489,8 +495,11 @@ export function untrackTexture(id: uint32): void {
 export function texelBytes(format: GPUTextureFormat): int64 {
 	if (format == "rgba8unorm" || format == "bgra8unorm" || format == "depth32float" ||
 		format == "depth24plus-stencil8") { return 4; }
-	if (format == "rgba16float") { return 8; }
+	if (format == "rgba16float" || format == "rg32float") { return 8; }
 	if (format == "r8unorm") { return 1; }
+	if (format == "r16float") { return 2; }
+	if (format == "rg16float" || format == "r32float" || format == "rgb10a2unorm" ||
+		format == "rg11b10ufloat") { return 4; }
 	if (format == "rgba32float" || format == "rgba32uint") { return 16; }
 	stop("no texel size for texture format " + format);
 }
@@ -815,6 +824,12 @@ function textureFormatOf(format: PixelFormat): GPUTextureFormat {
 	if (format == PixelFormat.R8) { return "r8unorm"; }
 	if (format == PixelFormat.Rgba32f) { return "rgba32float"; }
 	if (format == PixelFormat.Rgba32ui) { return "rgba32uint"; }
+	if (format == PixelFormat.R16f) { return "r16float"; }
+	if (format == PixelFormat.R32f) { return "r32float"; }
+	if (format == PixelFormat.Rg16f) { return "rg16float"; }
+	if (format == PixelFormat.Rg32f) { return "rg32float"; }
+	if (format == PixelFormat.Rgb10a2) { return "rgb10a2unorm"; }
+	if (format == PixelFormat.Rg11b10) { return "rg11b10ufloat"; }
 	stop("PixelFormat " + format.toString() + " names no texture format");
 }
 
@@ -1040,11 +1055,23 @@ export function doorMakeCubeImage(rgba: Readonly<Span<uint32>>, size: int32): ui
 	return texture.id;
 }
 
+// A colour target in a format the device cannot render to is a caller error with a query to ask
+// first (formatRenderable), so it stops naming the format; GLES3 and WebGL2 render to the float
+// formats only with EXT_color_buffer_float, which isRenderable already folds in.
+function requireRenderable(call: string, format: PixelFormat): void {
+	if (format == PixelFormat.Default || isDepthFormat(format)) { return; }
+	const name = textureFormatOf(format);
+	if (!device.isRenderable(name)) {
+		stop(call + " of " + format.toString() + " (" + name + "), which this device cannot render to");
+	}
+}
+
 export function doorMakeCubeTargetImage(size: int32, levels: int32, format: int32): uint32 {
 	const pixelFormat = format as PixelFormat;
 	if (size <= 0 || levels < 1 || levels > fullMipChain(size) || isDepthFormat(pixelFormat)) {
 		return 0;
 	}
+	requireRenderable("makeCubeTargetImage", pixelFormat);
 	const texture = makeTexture({
 		label: "makeCubeTargetImage",
 		size: cubeSize(size),
@@ -1075,6 +1102,7 @@ export function doorMakeCubeAttachmentView(image: uint32, face: int32, level: in
 export function doorMakeTargetImage(width: int32, height: int32, format: int32): uint32 {
 	if (width <= 0 || height <= 0) { return 0; }
 	const pixelFormat = format as PixelFormat;
+	requireRenderable("makeTargetImage", pixelFormat);
 	return makeTexture({
 		label: isDepthFormat(pixelFormat) ? "makeTargetImage depth" : "makeTargetImage color",
 		size: texture2dSize(width, height),
@@ -1935,25 +1963,12 @@ function measurePass(view: uint32): void {
 
 const READBACK_ROW_ALIGNMENT = 256;
 
-// Tightly packed RGBA8 rows, top row first, of a w x h rectangle at (x, y) of an RGBA8 or BGRA8
-// texture. The copy rides the frame's encoder and submits it, so earlier passes have run.
-// 0 when `out` is not exactly w * h * 4 bytes.
-function readTexture(
-	texture: GPUTexture,
-	x: int32,
-	y: int32,
-	width: int32,
-	height: int32,
-	out: Span<uint8>,
-): int32 {
-	stopOnOpenPass("readTexture");
-	const expectedBytes = (width as int64) * (height as int64) * 4;
-	if (width <= 0 || height <= 0 || (out.length as int64) != expectedBytes) { return 0; }
-	const format = texture.format();
-	if (format != "rgba8unorm" && format != "bgra8unorm") {
-		stop("readTexture of " + format + ", which is neither rgba8unorm nor bgra8unorm");
-	}
-	const rowBytes = width * 4;
+// The rows of a w x h rectangle at (x, y) of mip 0, layer 0, tightly packed, top row first, in the
+// texture's own texels. The copy rides the frame's encoder and submits it, so earlier passes have run.
+function readTexelRows(
+	texture: GPUTexture, x: int32, y: int32, width: int32, height: int32, texel: int32, out: Span<uint8>,
+): void {
+	const rowBytes = width * texel;
 	const bytesPerRow = (rowBytes + READBACK_ROW_ALIGNMENT - 1) & ~(READBACK_ROW_ALIGNMENT - 1);
 	const staging = device.createBuffer({
 		label: "readTexture",
@@ -1969,19 +1984,61 @@ function readTexture(
 	encoder = { id: 0 };
 	staging.mapAsync(GPUMapMode.READ as int32, 0, 0);
 	const mapped = staging.getMappedRange(0, 0);
-	const swizzle = format == "bgra8unorm";
 	for (let row = 0; row < height; row++) {
-		for (let column = 0; column < width; column++) {
-			const from = row * bytesPerRow + column * 4;
-			const to = row * rowBytes + column * 4;
-			out[to] = mapped[swizzle ? from + 2 : from];
-			out[to + 1] = mapped[from + 1];
-			out[to + 2] = mapped[swizzle ? from : from + 2];
-			out[to + 3] = mapped[from + 3];
-		}
+		for (let byte = 0; byte < rowBytes; byte++) { out[row * rowBytes + byte] = mapped[row * bytesPerRow + byte]; }
 	}
 	staging.unmap();
 	staging.destroy();
+}
+
+// Tightly packed RGBA8 rows, top row first, of a w x h rectangle at (x, y) of an RGBA8 or BGRA8
+// texture. 0 when `out` is not exactly w * h * 4 bytes.
+function readTexture(
+	texture: GPUTexture,
+	x: int32,
+	y: int32,
+	width: int32,
+	height: int32,
+	out: Span<uint8>,
+): int32 {
+	stopOnOpenPass("readTexture");
+	const expectedBytes = (width as int64) * (height as int64) * 4;
+	if (width <= 0 || height <= 0 || (out.length as int64) != expectedBytes) { return 0; }
+	const format = texture.format();
+	if (format != "rgba8unorm" && format != "bgra8unorm") {
+		stop("readTexture of " + format + ", which is neither rgba8unorm nor bgra8unorm");
+	}
+	readTexelRows(texture, x, y, width, height, 4, out);
+	if (format == "bgra8unorm") {
+		for (let at = 0; at < out.length; at += 4) {
+			const blue = out[at];
+			out[at] = out[at + 2];
+			out[at + 2] = blue;
+		}
+	}
+	return 1;
+}
+
+// The rectangle's texels as the texture stores them, for a float or other colour format
+// (doorReadTexture swizzles to RGBA8 and takes only RGBA8 and BGRA8). 0 when `out` is not exactly
+// w * h * texelBytes(format) bytes.
+export function doorReadTextureTexels(
+	image: uint32, x: int32, y: int32, width: int32, height: int32, out: Span<uint8>,
+): int32 {
+	const texture: GPUTexture = { id: image };
+	if (!texture.isAlive()) {
+		stop("readTextureTexels of image " + String(image) + ", which is not alive");
+	}
+	stopOnOpenPass("readTextureTexels");
+	const format = texture.format();
+	if (format == "depth32float" || format == "depth24plus-stencil8") {
+		stop("readTextureTexels of " + format + ", a depth format");
+	}
+	const texel = texelBytes(format) as int32;
+	if (width <= 0 || height <= 0 || (out.length as int64) != (width as int64) * (height as int64) * (texel as int64)) {
+		return 0;
+	}
+	readTexelRows(texture, x, y, width, height, texel, out);
 	return 1;
 }
 

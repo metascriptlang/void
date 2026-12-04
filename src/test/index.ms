@@ -87,6 +87,7 @@ import "./doorResidentCheck";
 import "./doorComputeCheck";
 import "./doorStencilCheck";
 import "./doorStorageCheck";
+import "./doorFloatTargetCheck";
 import "./doorVertexStorageCheck";
 import "./doorBindCheck";
 import "./doorLastSlotCheck";
