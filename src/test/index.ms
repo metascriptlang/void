@@ -6,6 +6,7 @@ import "./graphicsCheck";
 import "./sceneExclusionCheck";
 import "./nodeCheck";
 import "./nextChangeCheck";
+import "./animCyclesCheck";
 import "./tileGroupCheck";
 import "./sceneCheck";
 import "./effectCheck";
