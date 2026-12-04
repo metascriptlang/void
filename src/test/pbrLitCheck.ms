@@ -210,6 +210,7 @@ function bindingsAt(
 		metalRoughTexture: texture(1.0),
 		occlusionTexture: texture(1.0),
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
+		reflectionTexture: { size: 0, texels: [] },
 	};
 }
 

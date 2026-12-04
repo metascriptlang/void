@@ -50,6 +50,8 @@ import {
 	FRAME_ENV_COS,
 	FRAME_ENV_SIN,
 	ENV_SCENE_VIEWS,
+	REFLECTION_SAMPLER_SLOT,
+	REFLECTION_VIEW_SLOT,
 	ENV_SCENE_SAMPLERS,
 	MOVING_UV_SCROLL,
 	MOVING_FLIPBOOK_FRAMES,
@@ -1349,6 +1351,12 @@ function texturesFit(program: ProgramKey, material: Material): boolean {
 	}
 	for (let slot = 0; slot < 2; slot++) {
 		if (material.rawSampler(slot) != 0) { boundSamplers = boundSamplers | slotBit(slot); }
+	}
+	if (material.rawView(REFLECTION_VIEW_SLOT) != 0) {
+		boundViews = boundViews | slotBit(REFLECTION_VIEW_SLOT);
+	}
+	if (material.rawSampler(REFLECTION_SAMPLER_SLOT) != 0) {
+		boundSamplers = boundSamplers | slotBit(REFLECTION_SAMPLER_SLOT);
 	}
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		if (!material.textureOf(role).isTexture()) { continue; }

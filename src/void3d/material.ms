@@ -20,6 +20,8 @@ import {
 	NORMAL_VIEW_SLOT,
 	METAL_ROUGH_VIEW_SLOT,
 	OCCLUSION_VIEW_SLOT,
+	REFLECTION_SAMPLER_SLOT,
+	REFLECTION_VIEW_SLOT,
 	movingBase,
 	uniformBlockLength,
 	MATERIAL_UNIFORM_SLOT,
@@ -145,8 +147,12 @@ export struct Material {
 	texture2: uint32;
 	texture3: uint32;
 	texture5: uint32;
+	// Heaps' CubeMap `texture`: a cube view at REFLECTION_VIEW_SLOT, read with sampler8 at
+	// REFLECTION_SAMPLER_SLOT, by a key with cubeMap.
+	texture15: uint32;
 	sampler0: uint32;
 	sampler1: uint32;
+	sampler8: uint32;
 	// Heaps' `Material.texture`: a context texture, bound at view and sampler 0 in their place.
 	texture: TextureId;
 	// Context textures of the moving features (M36), as Bevy's StandardMaterial names each map
@@ -291,8 +297,10 @@ export function keyed(
 		texture2: 0,
 		texture3: 0,
 		texture5: 0,
+		texture15: 0,
 		sampler0: 0,
 		sampler1: 0,
+		sampler8: 0,
 		texture: NO_TEXTURE,
 		backTexture: NO_TEXTURE,
 		dissolveTexture: NO_TEXTURE,
@@ -348,6 +356,7 @@ export function colorRole(role: int32): boolean {
 }
 
 export function rawView(this material: Material, slot: int32): uint32 {
+	if (slot == REFLECTION_VIEW_SLOT) { return material.texture15; }
 	if (slot == 5) { return material.texture5; }
 	if (slot > 3) { return 0; }
 	if (slot == 0) { return material.texture0; }
@@ -356,6 +365,7 @@ export function rawView(this material: Material, slot: int32): uint32 {
 }
 
 export function rawSampler(this material: Material, slot: int32): uint32 {
+	if (slot == REFLECTION_SAMPLER_SLOT) { return material.sampler8; }
 	return slot == 0 ? material.sampler0 : material.sampler1;
 }
 

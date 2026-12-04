@@ -420,6 +420,8 @@ export struct LitBindings {
 	@binding(9) @sampleType(unfilterable_float) lightRecords: Texture2d;
 	@binding(10) clusterRecords: Texture2dU32;
 	@binding(11) clusterIndices: Texture2dU32;
+	@binding(15) reflectionTexture: TextureCube;
+	@binding(8) reflectionSampler: Sampler;
 }
 
 export struct UnlitBindings {
@@ -450,6 +452,8 @@ export struct LitKey {
 	@feature(OCCLUSION_UV_B) occlusionUvB: boolean;
 	@feature(PARALLAX) parallax: boolean;
 	@feature(COLOR_TRANSFORM) colorTransform: boolean;
+	@feature(CUBE_MAP) cubeMap: boolean;
+	@feature(CUBE_REFLECTION) cubeReflection: boolean;
 }
 
 export struct LitOutput {
@@ -2395,12 +2399,32 @@ export function litShade(
 	return vec4f(linearToSrgb(surface * light), surfaceColor.a);
 }
 
+// Heaps' CubeMap (h3d/shader/CubeMap.hx:10-20): the colour's rgb times the material's cube texel
+// along the normal, or along the view reflected in it.
+export function cubeMapped(
+	b: LitBindings,
+	key: LitKey,
+	color: Vec4f,
+	n: Vec3f,
+	position: Vec3f,
+): Vec4f {
+	let at = n;
+	if (key.cubeReflection) {
+		at = reflect(-normalize(b.frameParams.cameraPosition.xyz - position), n);
+	}
+	return vec4f(color.rgb * textureSample(b.reflectionTexture, b.reflectionSampler, at).rgb,
+		color.a);
+}
+
 // PENDING3D: material-saturation-only
 export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): LitOutput {
 	const params = materialOf(b, key);
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
 	const surfaceNormal = n;
 	let surfaceColor = tintedSurface(b, key, input.baseColor);
+	if (key.cubeMap) {
+		surfaceColor = cubeMapped(b, key, surfaceColor, n, input.worldPosition);
+	}
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}
@@ -2480,6 +2504,9 @@ export function litTexturedFs(
 	let surfaceColor = tintedSurface(
 		b, key, vec4f(input.baseColor.rgb * texel.rgb, input.baseColor.a * texel.a),
 	);
+	if (key.cubeMap) {
+		surfaceColor = cubeMapped(b, key, surfaceColor, n, input.worldPosition);
+	}
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}

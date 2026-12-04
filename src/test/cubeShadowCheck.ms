@@ -267,6 +267,7 @@ function pointBindings(
 		metalRoughTexture: white(),
 		occlusionTexture: white(),
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
+		reflectionTexture: { size: 0, texels: [] },
 	};
 }
 

@@ -90,6 +90,7 @@ import "./doorStorageCheck";
 import "./doorVertexStorageCheck";
 import "./doorBindCheck";
 import "./doorLastSlotCheck";
+import "./cubeReflectionCheck";
 import "./gpuTimerRingCheck";
 import "./bloomKernelCheck";
 import "./dirShadowCheck";

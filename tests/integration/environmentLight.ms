@@ -150,6 +150,7 @@ function expectedByte(power: float32): float32 {
 		frameParams: { envParams: vec4f(power * power, 5.0, 1.0, 0.0) },
 		envDiffuse: constantCube(value),
 		envSpecular: constantCube(value),
+		reflectionTexture: constantCube(value),
 		shadowMap: { width: 0, height: 0, layers: 1, texels: [] },
 		spotShadowMap: { width: 0, height: 0, layers: 1, texels: [] },
 		cubeShadowMap: { width: 0, height: 0, layers: 1, texels: [] },

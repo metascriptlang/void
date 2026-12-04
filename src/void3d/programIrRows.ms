@@ -395,4 +395,12 @@ export const PROGRAM_IR_ROWS: string[] = [
 	"litResidentPbrShadowed CORE litResidentVs litResidentFs PBR:SHADOWED VERTEX_STORAGE",
 	"litResidentPbrCutout CORE litResidentVs litResidentFs PBR:CUTOUT VERTEX_STORAGE",
 	"litResidentPbrCutoutShadowed CORE litResidentVs litResidentFs PBR:CUTOUT:SHADOWED VERTEX_STORAGE",
+	"litCubeMap CORE litVs litFs CUBE_MAP -",
+	"litCubeReflection CORE litVs litFs CUBE_MAP:CUBE_REFLECTION -",
+	"litShadowedCubeMap CORE litVs litFs SHADOWED:CUBE_MAP -",
+	"litShadowedCubeReflection CORE litVs litFs SHADOWED:CUBE_MAP:CUBE_REFLECTION -",
+	"litTexturedCubeMap CORE litTexturedVs litTexturedFs CUBE_MAP -",
+	"litTexturedCubeReflection CORE litTexturedVs litTexturedFs CUBE_MAP:CUBE_REFLECTION -",
+	"litTexturedShadowedCubeMap CORE litTexturedVs litTexturedFs SHADOWED:CUBE_MAP -",
+	"litTexturedShadowedCubeReflection CORE litTexturedVs litTexturedFs SHADOWED:CUBE_MAP:CUBE_REFLECTION -",
 ];

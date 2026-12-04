@@ -206,6 +206,7 @@ function cookieLights(values: Vec<float32>, cookie: Texture2d): LitBindings {
 		cookieTexture: cookie,
 		cookieSampler: { nearest: true },
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
+		reflectionTexture: { size: 0, texels: [] },
 	};
 }
 

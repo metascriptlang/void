@@ -122,6 +122,11 @@ export struct ProgramKey {
 	// Heaps' ColorMatrix then ColorAdd on the surface colour before lighting, from floats appended
 	// after the key's own block (COLOR_TRANSFORM_*), as Bevy's ExtendedMaterial appends its own.
 	colorTransform: boolean;
+	// Heaps' CubeMap: the surface colour times a cube texel read along the normal, or with
+	// `cubeReflection` along the view reflected in it, from the material's cube at
+	// REFLECTION_VIEW_SLOT and sampler REFLECTION_SAMPLER_SLOT.
+	cubeMap: boolean;
+	cubeReflection: boolean;
 }
 
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
@@ -129,7 +134,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
 		uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
 		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
-		parallax: false, colorTransform: false,
+		parallax: false, colorTransform: false, cubeMap: false, cubeReflection: false,
 	};
 }
 
@@ -235,6 +240,12 @@ export function withColorTransform(this key: ProgramKey): ProgramKey {
 	return { ...key, colorTransform: true };
 }
 
+export function withCubeMap(this key: ProgramKey, reflection: boolean): ProgramKey {
+	const surface: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
+	if (!surface || key.pbr || key.colorTransform) { return key.stopOnFeature("cube map"); }
+	return { ...key, cubeMap: true, cubeReflection: reflection };
+}
+
 export function withNormalMrt(this key: ProgramKey): ProgramKey {
 	const mesh: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
 		key.program == Program.UnlitTextured;
@@ -261,7 +272,8 @@ export function bits(this key: ProgramKey): int32 {
 		((key.skinned ? 1 : 0) << 15) | ((key.normalMrt ? 1 : 0) << 16) |
 		((key.pbr ? 1 : 0) << 17) | ((key.pbrMaps ? 1 : 0) << 18) |
 		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20) |
-		((key.colorTransform ? 1 : 0) << 21);
+		((key.colorTransform ? 1 : 0) << 21) | ((key.cubeMap ? 1 : 0) << 22) |
+		((key.cubeReflection ? 1 : 0) << 23);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -277,7 +289,8 @@ export function describe(this key: ProgramKey): string {
 	const normalMrt: string = key.normalMrt ? " normal-MRT" : "";
 	const pbr: string = (key.pbr ? " pbr" : "") + (key.pbrMaps ? " pbr-maps" : "") +
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
-	const transform: string = key.colorTransform ? " colour-transform" : "";
+	const transform: string = (key.colorTransform ? " colour-transform" : "") +
+		(key.cubeMap ? (key.cubeReflection ? " cube-reflection" : " cube-map") : "");
 	const features: string =
 		`${premultiplied}${cutout}${shadowed}${uv}${back}${dissolve}${emissive}${normalMap}` +
 		skin + normalMrt + pbr + transform;
@@ -421,7 +434,8 @@ export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 		...key.withPreset(Preset.Shadow), premultiplied: false, shadowed: false,
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
-		parallax: key.parallax && key.cutout, colorTransform: false,
+		parallax: key.parallax && key.cutout, colorTransform: false, cubeMap: false,
+		cubeReflection: false,
 	};
 	if (!declares(cast)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(cast);
@@ -575,6 +589,10 @@ export const CLUSTER_SCENE_SAMPLERS: uint32 =
 // The scene's depth as a texture (Heaps' `depthMap` global), bound only while the decals draw.
 export const SCENE_DEPTH_VIEW_SLOT: int32 = 14;
 export const SCENE_DEPTH_SAMPLER_SLOT: int32 = 7;
+// A material's cube (Heaps' CubeMap `texture`), a raw view and sampler of the material, past the
+// slots the scene binds.
+export const REFLECTION_VIEW_SLOT: int32 = 15;
+export const REFLECTION_SAMPLER_SLOT: int32 = 8;
 export const SCENE_DEPTH_SCENE_VIEWS: uint32 = 1 << (SCENE_DEPTH_VIEW_SLOT as uint32);
 export const SCENE_DEPTH_SCENE_SAMPLERS: uint32 = 1 << (SCENE_DEPTH_SAMPLER_SLOT as uint32);
 // A decal's block (decalParams in shader3d.ms): the tint (gamma-encoded rgba), then

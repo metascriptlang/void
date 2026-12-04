@@ -47,6 +47,8 @@ import {
 	SPOT_SHADOW_SAMPLER_SLOT,
 	CUBE_SHADOW_VIEW_SLOT,
 	ENV_DIFFUSE_VIEW_SLOT,
+	REFLECTION_SAMPLER_SLOT,
+	REFLECTION_VIEW_SLOT,
 	ENV_SPECULAR_VIEW_SLOT,
 	ENV_SAMPLER_SLOT,
 	LIGHT_RECORDS_VIEW_SLOT,
@@ -1941,6 +1943,8 @@ function bindItem(
 	context.bindings[GPU3D_BINDING_SAMPLER] = material.sampler0;
 	context.bindings[GPU3D_BINDING_SAMPLER + 1] = material.sampler1;
 	context.bindings[GPU3D_BINDING_VIEW + NORMAL_VIEW_SLOT] = material.texture5;
+	context.bindings[GPU3D_BINDING_VIEW + REFLECTION_VIEW_SLOT] = material.texture15;
+	context.bindings[GPU3D_BINDING_SAMPLER + REFLECTION_SAMPLER_SLOT] = material.sampler8;
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		const texture: TextureId = material.textureOf(role);
 		if (!texture.isTexture()) { continue; }

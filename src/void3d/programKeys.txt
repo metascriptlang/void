@@ -413,3 +413,11 @@ litResidentPbr LIT_RESIDENT CORE PBR litResidentVs litResidentFs LIT_RESIDENT VE
 litResidentPbrShadowed LIT_RESIDENT CORE PBR:SHADOWED litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
 litResidentPbrCutout LIT_RESIDENT CORE PBR:CUTOUT litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
 litResidentPbrCutoutShadowed LIT_RESIDENT CORE PBR:CUTOUT:SHADOWED litResidentVs litResidentFs LIT_RESIDENT VERTEX_STORAGE
+litCubeMap LIT CORE CUBE_MAP litVs litFs LIT
+litCubeReflection LIT CORE CUBE_MAP:CUBE_REFLECTION litVs litFs LIT
+litShadowedCubeMap LIT CORE SHADOWED:CUBE_MAP litVs litFs LIT
+litShadowedCubeReflection LIT CORE SHADOWED:CUBE_MAP:CUBE_REFLECTION litVs litFs LIT
+litTexturedCubeMap LIT_TEXTURED CORE CUBE_MAP litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedCubeReflection LIT_TEXTURED CORE CUBE_MAP:CUBE_REFLECTION litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedShadowedCubeMap LIT_TEXTURED CORE SHADOWED:CUBE_MAP litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedShadowedCubeReflection LIT_TEXTURED CORE SHADOWED:CUBE_MAP:CUBE_REFLECTION litTexturedVs litTexturedFs LIT_TEXTURED
