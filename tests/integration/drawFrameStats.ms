@@ -208,13 +208,17 @@ function report(): void {
 	console.log(`draw frame stats: applies per added quad ${slopes[0]} / ${slopes[1]} / ` +
 		`${slopes[2]}, pipeline changes per row ${switches[0]} / ${switches[1]} / ${switches[2]}, ` +
 		`ring bytes of the full rows ${ringBytes[1]} / ${ringBytes[3]} / ${ringBytes[5]}`);
-	if (slopes[SAME_ROW] != 2) {
-		fail(`a quad in one pipeline applied ${slopes[SAME_ROW]} blocks; its model and material ` +
-			"only are two, the globals belong to the pipeline change");
+	if (slopes[SAME_ROW] != 0) {
+		fail(`a quad sharing the material still bound applied ${slopes[SAME_ROW]} blocks; its ` +
+			"world matrix rides the instance row and its material block is already bound");
 	}
-	if (slopes[ALTERNATING_ROW] <= slopes[SAME_ROW]) {
+	if (slopes[MIXED_ROW] != 1) {
+		fail(`the grouped row applied ${slopes[MIXED_ROW]} blocks per added quad; each quad has ` +
+			"its own material, so its material block only is one");
+	}
+	if (slopes[ALTERNATING_ROW] <= slopes[MIXED_ROW]) {
 		fail(`alternating pipelines applied ${slopes[ALTERNATING_ROW]} blocks per quad, no more ` +
-			`than ${slopes[SAME_ROW]}: a pipeline change must apply the globals again`);
+			`than ${slopes[MIXED_ROW]}: a pipeline change must apply the globals again`);
 	}
 	if (switches[SAME_ROW] != 0 || switches[ALTERNATING_ROW] != quads) {
 		fail("one pipeline changed with its quad count, or the alternating row did not change " +
@@ -223,10 +227,6 @@ function report(): void {
 	if (switches[MIXED_ROW] != 0) {
 		fail(`two interleaved pipelines in one layer changed pipeline ${switches[MIXED_ROW]} ` +
 			"more times with six more quads; a sort by pipeline groups them");
-	}
-	if (slopes[MIXED_ROW] != slopes[SAME_ROW]) {
-		fail(`the grouped row applied ${slopes[MIXED_ROW]} blocks per added quad, not ` +
-			`${slopes[SAME_ROW]}`);
 	}
 }
 
