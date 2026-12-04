@@ -53,6 +53,7 @@ static void windowInit(void) {
 	g_layer.device = voidMetalDevice();
 	g_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 	g_layer.framebufferOnly = NO;
+	g_layer.displaySyncEnabled = voidPresentMode() != 1;
 	g_layer.frame = view.bounds;
 	g_layer.contentsScale = (CGFloat)voidWindowDpiScale();
 	s_window.w = voidWindowWidth();

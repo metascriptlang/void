@@ -58,8 +58,13 @@ static void makeMsaa(VoidMetalSurface *s) {
 	s->msaa = (void *)CFBridgingRetain(texture);
 }
 
+int voidPresentMode(void);
+
 VoidMetalSurface *voidMetalSurfaceMake(void *native, int w, int h) {
 	CAMetalLayer *layer = (__bridge CAMetalLayer *)native;
+#if !TARGET_OS_IOS
+	layer.displaySyncEnabled = voidPresentMode() != 1;
+#endif
 	layer.device = s_device;
 	layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 	layer.framebufferOnly = NO;

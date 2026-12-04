@@ -7,6 +7,8 @@
 
 #include "window.h"
 
+int voidPresentMode(void);
+
 #if !__has_feature(objc_arc)
 #error "window.m is written for ARC"
 #endif
@@ -289,7 +291,7 @@ static bool displayLinkActive(void) { return s_displayLink != nil && !s_displayL
 
 static void startFrameTimer(void) {
 	if (s_frameTimer != nil) return;
-	s_frameTimer = [NSTimer timerWithTimeInterval:1.0 / 60.0 repeats:YES block:^(NSTimer *t) { (void)t; frame(); }];
+	s_frameTimer = [NSTimer timerWithTimeInterval:voidPresentMode() == 1 ? 0.0 : 1.0 / 60.0 repeats:YES block:^(NSTimer *t) { (void)t; frame(); }];
 	[[NSRunLoop currentRunLoop] addTimer:s_frameTimer forMode:NSRunLoopCommonModes];
 }
 
@@ -310,7 +312,8 @@ static void startDisplayLink(void) {
 }
 
 static void startFrames(void) {
-	if (@available(macOS 14.0, *)) startDisplayLink();
+	if (voidPresentMode() == 1) startFrameTimer();
+	else if (@available(macOS 14.0, *)) startDisplayLink();
 	else startFrameTimer();
 }
 
