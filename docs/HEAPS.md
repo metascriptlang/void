@@ -337,6 +337,11 @@ Read against Heaps at `25f9a88f` and void2d at `ba6d38a2`; ranked by how often a
 7. **Sprite-sheet helpers** (`h2d/Tile.hx` `split`, `grid`, `gridFlatten`) and animation end callbacks (`h2d/Anim.hx` `onAnimEnd`).
 8. **Named layers** (`h2d/Layers.hx`): ordering exists as `zIndex`; shear, `Video` and `h2d/col/` geometry are rarely reached.
 
+Disposition under VOID2D.md "The rule" (2026-12-04; the person asked the arc to decide): a capability void2d lacks is built, a convenience over a reachable capability is cut.
+- Built: (2) an app shader on a drawable and as a filter; (3) several views of one tree; (7, the capability half) an Anim's completed cycles and a one-shot's end as data (`AnimFrames.cycles`, `ended`), which keeps every loop h2d's `onAnimEnd` drops on a long tick (`h2d/Anim.hx:116-121` fires once per sync).
+- Cut, reachable today: (1) capture, through `beginTarget`/`drawTarget` and the door's `doorReadTexture`; (5) text drop shadow, a second label (its shape is shared by the cross-label cache); (4) the five filters, an app filter shader once (2) exists; (7, the convenience half) `Tile.split`/`grid`, over `tile.sub`; (8) named layers, `zIndex`.
+- Neon's (N): (6) markup text with inline images.
+
 ### Do not copy from h2d
 
 - **Its whole font pipeline**: offline or canvas-baked atlases with a fixed charset (`hxd/res/FontBuilder.hx:26-146`, JS only), one texture page (`hxd/fmt/bfnt/FontParser.hx:10`), **Int metrics** for advance and kerning (`:68-73`), accent-stripping as "fallback" (`hxd/Charset.hx:53-72`), one sub-font per Text, per-code-unit iteration (`Text.hx:455`). Keep the interface, replace everything under it.
