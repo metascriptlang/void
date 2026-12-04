@@ -2131,6 +2131,25 @@ function keepWrap(cached: CachedShape, wrap: LineWrap): void {
 	cached.wraps.push({ wrap: wrap, generation: shapeGeneration });
 }
 
+@noinline function missedWrap(
+	cached: CachedShape,
+	shaped: ShapedText,
+	style: TextStyle,
+	options: LineOptions,
+	cells: Readonly<Span<uint8>>,
+	constraints: Readonly<Span<uint8>>,
+	bidi: boolean,
+	direction: TextDirection,
+	primary: int32,
+): LineWrap {
+	const shared: LineWrap | null = sharedWrap(cached, style, options, cells, constraints, bidi);
+	if (shared !== null) { return shared; }
+	const fresh: LineWrap = emptyWrap();
+	wrapLine(shaped, style, options, cells, constraints, bidi, direction, primary, fresh);
+	keepWrap(cached, fresh);
+	return fresh;
+}
+
 // GPUI's WrappedLineLayout (line_layout.rs:277), cached with its wrap width per line
 // (line_layout.rs:457-719): each hard line wraps on its own and keeps its rows while its shape,
 // width, options and cells hold.
@@ -2176,16 +2195,10 @@ export function wrapLines(
 			constraintWidths[(constrained ? bytes : 0)..(constrained ? bytes + shaped.bytes : 0)];
 		const bidi: boolean = anyBidi && (shaped.bidi.paragraphs.length as int32) == 0;
 		if (!wrapHolds(shapes.lines[li].wrap.key, style, options, cells, constraints, bidi)) {
-			const cached: CachedShape = shapes.lines[li].cached;
-			const shared: LineWrap | null = sharedWrap(cached, style, options, cells, constraints, bidi);
-			if (shared !== null) {
-				shapes.lines[li].wrap = shared;
-			} else {
-				const fresh: LineWrap = emptyWrap();
-				wrapLine(shaped, style, options, cells, constraints, bidi, shapes.direction, primary, fresh);
-				keepWrap(cached, fresh);
-				shapes.lines[li].wrap = fresh;
-			}
+			shapes.lines[li].wrap = missedWrap(
+				shapes.lines[li].cached, shaped, style, options, cells, constraints, bidi, shapes.direction,
+				primary,
+			);
 		}
 		const wrap: LineWrap = shapes.lines[li].wrap;
 		shapes.glyphStarts.push(glyphBase);
