@@ -312,7 +312,7 @@ function runsOf(text: string, n: int32): Vec<TextRun> {
 	return runs;
 }
 
-const NOT_WHOLE_ON_BASE: int32[] = [21, 24, 67];
+const ONE_ULP_BASELINE_OFF_THE_WHOLE_ON_BASE: int32[] = [21, 24, 67];
 
 function laysOutAsWhole(
 	text: string, style: TextStyle, options: LineOptions, runs: Readonly<Span<TextRun>>,
@@ -356,7 +356,7 @@ test "labels sharing a wrap lay out as the whole text does across widths, alignm
 					letterSpacing: n % 2 == 0 ? 1.5 : 0.0, lineSpacing: n % 3 == 0 ? 3.0 : 0.0,
 				};
 				const runs: Vec<TextRun> = runsOf(text, n);
-				const againstWhole: boolean = !NOT_WHOLE_ON_BASE.includes(n);
+				const againstWhole: boolean = !ONE_ULP_BASELINE_OFF_THE_WHOLE_ON_BASE.includes(n);
 				if (!laysOutAsWhole(text, style, optionsOf(n), runs, DIRECTIONS[n % 3], againstWhole)) {
 					console.log(`wrapShareCheck: case ${n} (width ${width}, align ${align}) differs`);
 					failed = failed + 1;
