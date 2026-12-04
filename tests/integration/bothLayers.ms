@@ -1,3 +1,4 @@
+import "../../src/host/gpu";
 import { Vec3, vec3 } from "../../src/math/math3d";
 import { NodeRef, Scene2D } from "../../src/void2d/node";
 import { tick } from "../../src/void2d/scene";
