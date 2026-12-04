@@ -21,6 +21,7 @@ import {
 	exp,
 	floor,
 	fwidth,
+	hook,
 	le,
 	length,
 	max,
@@ -187,6 +188,11 @@ export function spriteVs(input: SpriteAttributes, b: SpriteVertexBindings): Spri
 	};
 }
 
+export struct PixelColor {
+	color: Vec4f;
+	uv: Vec2f;
+}
+
 export function spriteFs(input: SpriteInput, b: SpriteBindings): Vec4f {
 	const d = input.clipDistance;
 	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
@@ -196,8 +202,12 @@ export function spriteFs(input: SpriteInput, b: SpriteBindings): Vec4f {
 	if (clipCoverage <= 0.0) {
 		discard();
 	}
-	return spriteShade(textureSample(b.spriteTex, b.spriteSmp, input.uv), input.color,
-		input.srcPremult) * clipCoverage;
+	const shaded: PixelColor = {
+		color: spriteShade(textureSample(b.spriteTex, b.spriteSmp, input.uv), input.color,
+			input.srcPremult),
+		uv: input.uv,
+	};
+	return hook(shaded).color * clipCoverage;
 }
 
 function spriteShade(sampled: Vec4f, tint: Vec4f, srcPremult: float32): Vec4f {
@@ -297,8 +307,12 @@ export function spriteMultiFs(input: SpriteMultiInput, b: SpriteMultiBindings): 
 	if (clipCoverage <= 0.0) {
 		discard();
 	}
-	return spriteShade(spriteMultiSample(input.slot, input.uv, b), input.color, input.srcPremult) *
-		clipCoverage;
+	const shaded: PixelColor = {
+		color: spriteShade(spriteMultiSample(input.slot, input.uv, b), input.color,
+			input.srcPremult),
+		uv: input.uv,
+	};
+	return hook(shaded).color * clipCoverage;
 }
 
 function spriteMultiSample(slot: int32, uv: Vec2f, b: SpriteMultiBindings): Vec4f {
@@ -600,7 +614,8 @@ export function fs(input: BatchInput, b: BatchBindings): Vec4f {
 	if (clipCoverage <= 0.0) {
 		discard();
 	}
-	return batchColor(input, b, uvDx, uvDy) * clipCoverage;
+	const shaded: PixelColor = { color: batchColor(input, b, uvDx, uvDy), uv: input.uv };
+	return hook(shaded).color * clipCoverage;
 }
 
 function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
@@ -1158,7 +1173,8 @@ export function uiFs(input: UiInput, b: UiBindings): Vec4f {
 	if (clipCoverage <= 0.0) {
 		discard();
 	}
-	return uiColor(input, b, uvDx, uvDy) * clipCoverage;
+	const shaded: PixelColor = { color: uiColor(input, b, uvDx, uvDy), uv: input.vUvAa.xy };
+	return hook(shaded).color * clipCoverage;
 }
 
 function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
@@ -1333,8 +1349,12 @@ export function spritePlainFs(input: SpritePlainInput, b: SpriteBindings): Vec4f
 	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
 		discard();
 	}
-	return spriteShade(textureSample(b.spriteTex, b.spriteSmp, input.uv), input.color,
-		input.srcPremult);
+	const shaded: PixelColor = {
+		color: spriteShade(textureSample(b.spriteTex, b.spriteSmp, input.uv), input.color,
+			input.srcPremult),
+		uv: input.uv,
+	};
+	return hook(shaded).color;
 }
 
 export struct SpriteMultiPlainVaryings {
@@ -1373,7 +1393,12 @@ export function spriteMultiPlainFs(input: SpriteMultiPlainInput, b: SpriteMultiB
 	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
 		discard();
 	}
-	return spriteShade(spriteMultiSample(input.slot, input.uv, b), input.color, input.srcPremult);
+	const shaded: PixelColor = {
+		color: spriteShade(spriteMultiSample(input.slot, input.uv, b), input.color,
+			input.srcPremult),
+		uv: input.uv,
+	};
+	return hook(shaded).color;
 }
 
 export struct BatchPlainVaryings {
@@ -1415,7 +1440,7 @@ export function plainFs(input: BatchPlainInput, b: BatchBindings): Vec4f {
 	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
 		discard();
 	}
-	return batchColor({
+	const shaded: PixelColor = { color: batchColor({
 		uv: input.uv,
 		color: input.color,
 		srcPremult: input.srcPremult,
@@ -1424,7 +1449,8 @@ export function plainFs(input: BatchPlainInput, b: BatchBindings): Vec4f {
 		clipRound: vec4f(0.0),
 		clipCorners: vec4f(0.0),
 		pixel: input.pixel,
-	}, b, uvDx, uvDy);
+	}, b, uvDx, uvDy), uv: input.uv };
+	return hook(shaded).color;
 }
 
 export struct UiPlainVaryings {
@@ -1481,7 +1507,7 @@ export function uiPlainFs(input: UiPlainInput, b: UiBindings): Vec4f {
 	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
 		discard();
 	}
-	return uiColor({
+	const shaded: PixelColor = { color: uiColor({
 		vLocalHalf: input.vLocalHalf,
 		vUvAa: input.vUvAa,
 		vRadii: input.vRadii,
@@ -1495,5 +1521,6 @@ export function uiPlainFs(input: UiPlainInput, b: UiBindings): Vec4f {
 		clipRound: vec4f(0.0),
 		clipCorners: vec4f(0.0),
 		vPixel: input.vPixel,
-	}, b, uvDx, uvDy);
+	}, b, uvDx, uvDy), uv: input.vUvAa.xy };
+	return hook(shaded).color;
 }
