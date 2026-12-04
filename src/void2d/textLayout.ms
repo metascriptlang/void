@@ -1082,6 +1082,7 @@ export interface ShapedLine {
 	runFonts: Vec<FontId>;
 	breaks: Vec<int32>;
 	shaped: ShapedText;
+	cached: CachedShape;
 	wrap: LineWrap;
 }
 
@@ -1131,7 +1132,12 @@ function lineValues(shaped: Readonly<ShapedText>): Vec<int32> {
 	return out;
 }
 
-interface CachedShape {
+struct WrapSlot {
+	wrap: LineWrap;
+	generation: int32;
+}
+
+export interface CachedShape {
 	font: FontId;
 	size: float32;
 	letterSpacing: float32;
@@ -1141,6 +1147,7 @@ interface CachedShape {
 	runFonts: Vec<FontId>;
 	breaks: Vec<int32>;
 	shaped: ShapedText;
+	wraps: Vec<WrapSlot>;
 }
 
 let shapesThisFrame: Map<string, CachedShape[]> = new Map<string, CachedShape[]>();
@@ -1150,17 +1157,27 @@ let shapesLastFrame: Map<string, CachedShape[]> = new Map<string, CachedShape[]>
 // becomes the previous one.
 let shapeFrame: int32 = -1;
 let shapeEpoch: int32 = 0;
+let shapeGeneration: int32 = 0;
 
 export function advanceShapeFrame(frame: int32): void {
 	if (frame == shapeFrame) { return; }
 	shapeFrame = frame;
+	shapeGeneration = shapeGeneration + 1;
 	shapesLastFrame = shapesThisFrame;
 	shapesThisFrame = new Map<string, CachedShape[]>();
 }
 
 export function clearShapeCache(): void {
+	shapeGeneration = shapeGeneration + 2;
 	shapesLastFrame = new Map<string, CachedShape[]>();
 	shapesThisFrame = new Map<string, CachedShape[]>();
+}
+
+function syncShapeEpoch(): void {
+	if (fontResolutionEpoch() != shapeEpoch) {
+		clearShapeCache();
+		shapeEpoch = fontResolutionEpoch();
+	}
 }
 
 function sameInts(a: Readonly<Span<int32>>, b: Readonly<Span<int32>>): boolean {
@@ -1218,26 +1235,24 @@ function shapedLine(
 	breaks: Readonly<Span<int32>>,
 	direction: TextDirection,
 	shaping: boolean,
-): Result<ShapedText, TextError> {
-	if (fontResolutionEpoch() != shapeEpoch) {
-		clearShapeCache();
-		shapeEpoch = fontResolutionEpoch();
-	}
+): Result<CachedShape, TextError> {
+	syncShapeEpoch();
 	const now = findShape(shapesThisFrame, lineText, style, runLens, runFonts, breaks, direction, shaping);
-	if (now !== null) { return Result.ok(now.shaped); }
+	if (now !== null) { return Result.ok(now); }
 	const before = findShape(shapesLastFrame, lineText, style, runLens, runFonts, breaks, direction, shaping);
 	if (before !== null) {
 		keepShape(lineText, before);
-		return Result.ok(before.shaped);
+		return Result.ok(before);
 	}
 	const shaped = shapeText(lineText, style, lineRuns, breaks, direction);
-	if (!shaped.ok) { return shaped; }
-	keepShape(lineText, {
+	if (!shaped.ok) { return Result.err(shaped.error); }
+	const entry: CachedShape = {
 		font: style.font, size: style.size, letterSpacing: style.letterSpacing, direction: direction,
 		shaping: shaping, runLens: [...runLens], runFonts: [...runFonts], breaks: [...breaks],
-		shaped: shaped.value,
-	});
-	return shaped;
+		shaped: shaped.value, wraps: new Array(0),
+	};
+	keepShape(lineText, entry);
+	return Result.ok(entry);
 }
 
 // GPUI's LineLayoutCache (line_layout.rs:457-719, shape_text text_system.rs:750): the text is
@@ -1355,7 +1370,7 @@ export function shapeLines(
 			}
 			lines.push({
 				text: lineText, runLens: runLens, runFonts: runFonts, breaks: breaks,
-				shaped: shaped.value, wrap: emptyWrap(),
+				shaped: shaped.value.shaped, cached: shaped.value, wrap: UNWRAPPED,
 			});
 		}
 		if (newline < 0) { break; }
@@ -1846,6 +1861,8 @@ export interface LineWrap {
 
 export const NO_INK: float32 = 1e30;
 
+const UNWRAPPED: LineWrap = emptyWrap();
+
 function emptyWrap(): LineWrap {
 	return {
 		key: {
@@ -2077,6 +2094,43 @@ function wrapLine(
 	rowInk(rows);
 }
 
+function liveWrap(slot: WrapSlot): boolean {
+	return shapeGeneration - slot.generation <= 1;
+}
+
+// GPUI's layout_wrapped_line (line_layout.rs:597-650): a wrap is kept with its shape for the
+// frame that made it and the next.
+function sharedWrap(
+	cached: CachedShape,
+	style: TextStyle,
+	options: LineOptions,
+	cells: Readonly<Span<uint8>>,
+	constraints: Readonly<Span<uint8>>,
+	bidi: boolean,
+): LineWrap | null {
+	syncShapeEpoch();
+	for (let k: int32 = 0; k < (cached.wraps.length as int32); k++) {
+		const slot: WrapSlot = cached.wraps[k];
+		if (liveWrap(slot) && wrapHolds(slot.wrap.key, style, options, cells, constraints, bidi)) {
+			cached.wraps[k].generation = shapeGeneration;
+			return slot.wrap;
+		}
+	}
+	return null;
+}
+
+function keepWrap(cached: CachedShape, wrap: LineWrap): void {
+	let live: int32 = 0;
+	for (let k: int32 = 0; k < (cached.wraps.length as int32); k++) {
+		if (liveWrap(cached.wraps[k])) {
+			cached.wraps[live] = cached.wraps[k];
+			live = live + 1;
+		}
+	}
+	cached.wraps.shrink(live);
+	cached.wraps.push({ wrap: wrap, generation: shapeGeneration });
+}
+
 // GPUI's WrappedLineLayout (line_layout.rs:277), cached with its wrap width per line
 // (line_layout.rs:457-719): each hard line wraps on its own and keeps its rows while its shape,
 // width, options and cells hold.
@@ -2122,11 +2176,16 @@ export function wrapLines(
 			constraintWidths[(constrained ? bytes : 0)..(constrained ? bytes + shaped.bytes : 0)];
 		const bidi: boolean = anyBidi && (shaped.bidi.paragraphs.length as int32) == 0;
 		if (!wrapHolds(shapes.lines[li].wrap.key, style, options, cells, constraints, bidi)) {
-			if (shapes.lines[li].wrap.key.valid) { shapes.lines[li].wrap = emptyWrap(); }
-			wrapLine(
-				shaped, style, options, cells, constraints, bidi, shapes.direction, primary,
-				shapes.lines[li].wrap,
-			);
+			const cached: CachedShape = shapes.lines[li].cached;
+			const shared: LineWrap | null = sharedWrap(cached, style, options, cells, constraints, bidi);
+			if (shared !== null) {
+				shapes.lines[li].wrap = shared;
+			} else {
+				const fresh: LineWrap = emptyWrap();
+				wrapLine(shaped, style, options, cells, constraints, bidi, shapes.direction, primary, fresh);
+				keepWrap(cached, fresh);
+				shapes.lines[li].wrap = fresh;
+			}
 		}
 		const wrap: LineWrap = shapes.lines[li].wrap;
 		shapes.glyphStarts.push(glyphBase);
