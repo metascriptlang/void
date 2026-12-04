@@ -1,8 +1,8 @@
 import { gfxSetup } from "../../src/host/gpu";
-import { exit } from "std/process";
 import { RenderState, BlendMode } from "../../src/gpu/state";
 import { SWAPCHAIN_LAYOUT, TargetLayout } from "../../src/gpu/target";
 import { PipelineCache } from "../../src/gpu/pipeline";
+import { voidCaptureExit } from "../capture/capture.h";
 import { Program, VertexLayout, pipelineFor, ProgramKey } from "../../src/void3d/gpu3d";
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -22,7 +22,7 @@ function modes(): Vec<BlendMode> {
 
 function fail(message: string): void {
 	console.log(`FAIL door blend modes: ${message}`);
-	exit(1);
+	voidCaptureExit(1);
 }
 
 function init(): void {
@@ -59,7 +59,7 @@ function init(): void {
 		fail(`the environment's own formats (${environment.toString()}) made a second screen pipeline`);
 	}
 	console.log(`PASS door screen layout: SWAPCHAIN_LAYOUT keys as ${environment.toString()}`);
-	exit(0);
+	voidCaptureExit(0);
 }
 
 function frame(): void { fail("init did not stop"); }

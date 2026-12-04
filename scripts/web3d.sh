@@ -28,7 +28,8 @@ VOID_DIR_SHADOW_CASE=15&VOID_DIR_SHADOW_PERSPECTIVE=1
 	copyAlpha:- decal:- sao:- screenColour:- graphicsLine:- forwardOutline:VOID_OUTLINE_FRAMEBUFFER_FACTOR=2
 	particleVisual:VOID_PARTICLE_VISUAL_PIXEL_ART=1 particleMesh:VOID_PARTICLE_MESH_PIXEL_ART=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
-VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1"
+VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
+	doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:-"
 
 [ -x "$CHROME" ] || { echo "SKIP web3d: no Chrome at $CHROME"; exit 0; }
 command -v python >/dev/null || { echo "SKIP web3d: no python to serve $OUT"; exit 0; }
