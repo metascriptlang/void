@@ -89,6 +89,7 @@ import "./doorStencilCheck";
 import "./doorStorageCheck";
 import "./doorVertexStorageCheck";
 import "./doorBindCheck";
+import "./doorLastSlotCheck";
 import "./gpuTimerRingCheck";
 import "./bloomKernelCheck";
 import "./dirShadowCheck";

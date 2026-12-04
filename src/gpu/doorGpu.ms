@@ -104,10 +104,10 @@ import {
 
 export const DOOR_UNIFORM_SLOTS: int32 = 8;
 export const DOOR_MAX_COLOR_ATTACHMENTS: int32 = 4;
-const VIEW_SLOTS: int32 = 15;
+const VIEW_SLOTS: int32 = 16;
 export const DOOR_VIEW_SLOTS: int32 = VIEW_SLOTS;
 const PASS_VIEW_SLOTS: int32 = 5;
-const SAMPLER_SLOTS: int32 = 8;
+const SAMPLER_SLOTS: int32 = 16;
 export const DOOR_SAMPLER_SLOTS: int32 = SAMPLER_SLOTS;
 const SAMPLER_BINDING_BASE: int32 = 32;
 export const DOOR_SAMPLER_BINDING_BASE: int32 = SAMPLER_BINDING_BASE;

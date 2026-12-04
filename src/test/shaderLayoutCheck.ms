@@ -309,14 +309,14 @@ test "two read views at one slot are refused by name" {
 	m.resources[4].binding = 1;
 	assert slots(m, ShaderTarget.Wgsl) ==
 		"resource 'detail': @binding(1) is also 'albedo', and this program reads both";
-	m.resources[4].binding = 15;
-	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(15) is outside 0..14";
+	m.resources[4].binding = 16;
+	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(16) is outside 0..15";
 }
 
 test "the binding limits equal the slots the door builds bind groups for" {
 	assert MAX_VIEW_SLOTS == DOOR_VIEW_SLOTS;
 	assert MAX_UNIFORM_SLOTS == DOOR_UNIFORM_SLOTS;
-	assert slotLimit(ResourceKind.Sampler) == 8;
+	assert slotLimit(ResourceKind.Sampler) == 16;
 }
 
 test "GLSL ES refuses the blocks a stage reads past its uniform vector budget" {

@@ -38,8 +38,8 @@ export struct StructLayout {
 }
 
 export const MAX_UNIFORM_SLOTS = 8;
-export const MAX_VIEW_SLOTS = 15;
-export const MAX_SAMPLER_SLOTS = 8;
+export const MAX_VIEW_SLOTS = 16;
+export const MAX_SAMPLER_SLOTS = 16;
 const SAMPLER_BINDING_BASE = 32;
 const MAX_UNIFORM_BLOCK_BYTES = 65536;
 const ES_VERTEX_UNIFORM_VECTORS = 256;
