@@ -15,7 +15,7 @@
   const factor = query.get('VOID_OUTLINE_FRAMEBUFFER_FACTOR');
   const canvas = document.getElementById('canvas');
   const framebufferFactor = factor === '2' ? 2 : 1;
-  const sizes = { copyAlpha: [160, 120], cardTable: [640, 480], screenColour: [64, 64] };
+  const sizes = { copyAlpha: [160, 120], cardTable: [640, 480], screenColour: [64, 64], environmentLight: [160, 120], skyScreen: [160, 120] };
   const [width, height] = sizes[query.get('entry')] ?? [320 * framebufferFactor, 240 * framebufferFactor];
   canvas.width = width;
   canvas.height = height;
