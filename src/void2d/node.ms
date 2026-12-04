@@ -207,6 +207,8 @@ export struct AnimFrames {
 	paused: boolean;
 	current: int32;
 	carryMs: float32;
+	cycles: int32;
+	ended: boolean;
 }
 
 export interface GraphicsMesh {
@@ -349,37 +351,52 @@ export function advanceAnim(this s: Scene2D, payload: int32, dt: float32): void 
 	const landed: AnimLanding = s.anims[payload].landing(dt);
 	s.anims[payload].current = landed.current;
 	s.anims[payload].carryMs = landed.carryMs;
+	s.anims[payload].cycles = s.anims[payload].cycles + landed.cycles;
+	if (landed.ended) { s.anims[payload].ended = true; }
 }
 
 struct AnimLanding {
 	current: int32;
 	carryMs: float32;
+	cycles: int32;
+	ended: boolean;
 }
 
 // The frame a playing Anim shows after dt more seconds, and the milliseconds carried into it.
 function landing(this a: AnimFrames, dt: float32): AnimLanding {
 	const len: int32 = a.frames.length as int32;
 	const total: float32 = cycleMs(a);
-	if (total <= 0.0) { return { current: a.current, carryMs: a.carryMs }; }
+	if (total <= 0.0 || a.ended) {
+		return { current: a.current, carryMs: a.carryMs, cycles: 0, ended: a.ended };
+	}
 	const step: float32 = dt * a.speed;
 	let wide: float64 = (a.carryMs as float64) + (step as float64) * 1000.0;
-	if (a.looping) { wide = wide - Math.floor(wide / (total as float64)) * (total as float64); }
+	let cycles: int32 = 0;
+	if (a.looping) {
+		const whole: float64 = Math.floor(wide / (total as float64));
+		cycles = whole as int32;
+		wide = wide - whole * (total as float64);
+	}
 	let carry: float32 = wide as float32;
 	let current: int32 = a.current;
 	let delay: float32 = a.frameDelayMs(current);
+	let ended: boolean = false;
 	while (carry >= delay) {
 		carry = carry - delay;
 		if (current + 1 < len) {
 			current = current + 1;
 		} else if (a.looping) {
 			current = 0;
+			cycles = cycles + 1;
 		} else {
 			carry = 0.0;
+			cycles = cycles + 1;
+			ended = true;
 			break;
 		}
 		delay = a.frameDelayMs(current);
 	}
-	return { current: current, carryMs: carry };
+	return { current: current, carryMs: carry, cycles: cycles, ended: ended };
 }
 
 // Seconds of advanceAnim after which the shown frame changes; Infinity when it never will:
@@ -1008,6 +1025,7 @@ export function anim(this s: Scene2D, frames: Tile[], fps: float32): NodeRef {
 	const row: AnimFrames = {
 		frames: frames, fps: fps, clock: 0.0, imageStyle: NO_IMAGE_STYLE,
 		delaysMs: [], speed: 1.0, looping: true, paused: false, current: 0, carryMs: 0.0,
+		cycles: 0, ended: false,
 	};
 	let payload: int32 = s.anims.length as int32;
 	if ((s.freeAnims.length as int32) > 0) {
@@ -1400,7 +1418,7 @@ export function setFrame(this n: NodeRef, index: int32): NodeRef {
 		unreachable;
 	}
 	const shown: int32 = row.frameIndex();
-	s.anims[s.payloads[i]] = { ...row, current: index, carryMs: 0.0 };
+	s.anims[s.payloads[i]] = { ...row, current: index, carryMs: 0.0, ended: false };
 	if (index != shown) { s.markChanged(i, Changed.Content); }
 	return n;
 }
@@ -1437,7 +1455,7 @@ export function setFrames(this n: NodeRef, frames: Tile[]): NodeRef {
 		console.log(`void2d: setFrames got ${len} frames for an Anim holding ${delays} frame delays`);
 		unreachable;
 	}
-	s.anims[s.payloads[i]] = { ...row, frames: frames, current: 0, carryMs: 0.0 };
+	s.anims[s.payloads[i]] = { ...row, frames: frames, current: 0, carryMs: 0.0, ended: false };
 	s.markChanged(i, Changed.Content);
 	return n;
 }
@@ -1470,7 +1488,7 @@ export function setLooping(this n: NodeRef, looping: boolean): NodeRef {
 	const i: int32 = n.liveRow("setLooping");
 	requireKind(n, i, DrawKind.Anim, "setLooping", "frames");
 	const s: Scene2D = n.scene;
-	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], looping: looping };
+	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], looping: looping, ended: false };
 	return n;
 }
 
