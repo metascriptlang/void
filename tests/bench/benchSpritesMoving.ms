@@ -1,0 +1,113 @@
+// Void's counterpart of Bevy's bevymark `--benchmark --waves 1 --per-wave N` (docs/VOID2D.md
+// "Bevy baseline"): N birds of one 256x256 texture drawn at 0.15 scale (38.4 px), thrown from the
+// top-left corner with a random horizontal speed in [-375, 375] px/s under gravity 980 px/s^2,
+// bouncing off the window's sides and floor (y down, so gravity adds), stepped by a fixed 1/60 s each frame as bevymark does
+// in benchmark mode. Window 1920x1080 at scale 1. The birds' positions are written from
+// MetaScript every frame, so the frame pays the update, the record and the submit.
+//
+// BENCH_COUNT (default 10000), BENCH_SECONDS (30), BENCH_SAMPLES (4: Bevy's default MSAA),
+// BENCH_IMAGE (the texture file, Bevy's assets/branding/icon.png). bevyBase/probe.m prints the
+// per-second CPU and GPU lines; this entry only runs the scene and exits.
+
+import { env, exit } from "std/process";
+import { gfxSetup, makeImage, makeView } from "../../src/host/gpu";
+import { BlendMode } from "../../src/gpu/state";
+import { Texture } from "../../src/gpu/texture";
+import { setup2d, preparePipelines } from "../../src/void2d/draw";
+import { NodeRef, Scene2D } from "../../src/void2d/node";
+import { add, create, present, tick } from "../../src/void2d/scene";
+import { rgba, tile } from "../../src/void2d/types";
+import { loadImageFile } from "../../src/assets/imageFile";
+import { positiveEnv } from "./frameTimeLog";
+
+@include("../../src/host/bridge.h");
+
+extern function voidRunConfigured(
+	w: int32,
+	h: int32,
+	sampleCount: int32,
+	highDpi: int32,
+	init: () => void,
+	frame: () => void,
+): void;
+
+const WIDTH: int32 = 1920;
+const HEIGHT: int32 = 1080;
+const BIRD: float32 = 38.4;
+const HALF: float32 = 19.2;
+const GRAVITY: float32 = 980.0;
+const MAX_VELOCITY: float32 = 750.0;
+const DT: float32 = (1.0 / 60.0) as float32;
+
+let scene: Scene2D | null = null;
+let birds: Vec<NodeRef> = [];
+let xs: Vec<float32> = [];
+let ys: Vec<float32> = [];
+let vxs: Vec<float32> = [];
+let vys: Vec<float32> = [];
+let count: int32 = 0;
+let seconds: float64 = 30.0;
+let started: float64 = 0.0;
+let seed: uint32 = 42;
+
+function unit(): float32 {
+	seed = seed ^ (seed << 13);
+	seed = seed ^ (seed >> 17);
+	seed = seed ^ (seed << 5);
+	return ((seed >> 8) as float32) / 16777216.0;
+}
+
+function init(): void {
+	gfxSetup();
+	setup2d();
+	const prepared: Vec<BlendMode> = [BlendMode.Alpha];
+	preparePipelines(prepared);
+	const s = Scene2D.create(rgba(0.08, 0.09, 0.11, 1.0));
+	let path: string = env.get("BENCH_IMAGE");
+	if (path == "") { path = "assets/test.png"; }
+	const sheet = loadImageFile(path);
+	const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
+	const view: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
+	count = positiveEnv("BENCH_COUNT", 10000);
+	seconds = (positiveEnv("BENCH_SECONDS", 30) as float64) * 1000.0;
+	for (let k: int32 = 0; k < count; k++) {
+		const bird = s.add(s.sprite(tile(view, BIRD, BIRD)).at(0.0, 0.0));
+		birds.push(bird);
+		xs.push(HALF);
+		ys.push(HALF);
+		vxs.push(MAX_VELOCITY * (unit() - 0.5));
+		vys.push(0.0);
+	}
+	console.log(`bench: ${count} birds, ${sheet.width}x${sheet.height} texture`);
+	scene = s;
+	started = performance.now();
+}
+
+function frame(): void {
+	if (scene === null) { return; }
+	const w: float32 = WIDTH as float32;
+	const h: float32 = HEIGHT as float32;
+	for (let k: int32 = 0; k < count; k++) {
+		let x: float32 = xs[k];
+		let y: float32 = ys[k];
+		let vx: float32 = vxs[k];
+		let vy: float32 = vys[k];
+		x = x + vx * DT;
+		y = y + vy * DT;
+		vy = vy + GRAVITY * DT;
+		const top: float32 = y - HALF;
+		if ((vx > 0.0 && x + HALF > w) || (vx <= 0.0 && x - HALF < 0.0)) { vx = -vx; }
+		if (vy > 0.0 && y + HALF > h) { vy = -vy; }
+		if (top < 0.0 && vy < 0.0) { vy = 0.0; }
+		xs[k] = x;
+		ys[k] = y;
+		vxs[k] = vx;
+		vys[k] = vy;
+		birds[k].setPosition(x - HALF, y - HALF);
+	}
+	scene.tick(DT);
+	scene.present();
+	if (performance.now() - started >= seconds) { exit(0); }
+}
+
+voidRunConfigured(WIDTH, HEIGHT, positiveEnv("BENCH_SAMPLES", 4), 0, init, frame);

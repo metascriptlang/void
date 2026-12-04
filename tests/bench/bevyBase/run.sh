@@ -1,0 +1,53 @@
+#!/bin/bash
+# The matched Bevy / void2d rounds of docs/VOID2D.md "Bevy baseline", run from the void tree root on
+# a Mac (a run-remote --mac job). Every arm is one process under probe.m; the sides of a round run
+# one after the other and the order rotates by round.
+#   BEVY=<bevy checkout with target/release/examples built> sh tests/bench/bevyBase/run.sh <rounds> <seconds> [arm...]
+# Prints one "RESULT round arm n cpu_ms gpu_ms wall_ms drawable" line per run (summary.awk).
+set -eu
+ROUNDS="$1"; SECONDS_PER_RUN="$2"; shift 2
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="$PWD/out/bevyBase"
+mkdir -p "$OUT"
+clang -dynamiclib -fobjc-arc -framework Foundation -framework Metal -framework QuartzCore "$HERE/probe.m" -o "$OUT/probe.dylib"
+ICON="$BEVY/assets/branding/icon.png"
+EX="$BEVY/target/release/examples"
+WARM="${WARM:-10}"
+ARMS="${*:-void-sprites10k bevy-sprites10k void-sprites100k bevy-sprites100k void-uiStatic void-uiTouch bevy-ui bevy-uiDefault}"
+
+for f in benchSpritesMoving benchUiGrid; do
+	[ -x "$OUT/$f" ] || msc build "tests/bench/$f.ms" --release --output="$OUT/$f" >"$OUT/build-$f.log" 2>&1 || { tail -20 "$OUT/build-$f.log"; exit 1; }
+done
+
+armCommand() {
+	case "$1" in
+	void-sprites10k)   echo "env BENCH_COUNT=10000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
+	void-sprites100k)  echo "env BENCH_COUNT=100000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
+	void-uiStatic)     echo "env BENCH_MODE=static BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
+	void-uiTouch)      echo "env BENCH_MODE=touch BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
+	bevy-sprites10k)   echo "env BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000" ;;
+	bevy-sprites100k)  echo "env BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
+	bevy-ui)           echo "env BEVY_ASSET_ROOT=$BEVY $EX/many_buttons --no-borders --image-freq 0" ;;
+	bevy-uiDefault)    echo "env BEVY_ASSET_ROOT=$BEVY $EX/many_buttons" ;;
+	*) echo "run.sh: unknown arm $1" >&2; exit 2 ;;
+	esac
+}
+
+round=1
+while [ "$round" -le "$ROUNDS" ]; do
+	set -- $ARMS
+	shift_by=$(( (round - 1) % $# ))
+	ordered=""; i=0
+	for a in "$@"; do ordered="$ordered $(( (i + $# - shift_by) % $# )):$a"; i=$((i + 1)); done
+	for entry in $(echo $ordered | tr ' ' '\n' | sort -n | cut -d: -f2); do
+		log="$OUT/$entry-r$round.log"
+		cmd="$(armCommand "$entry")"
+		DYLD_INSERT_LIBRARIES="$OUT/probe.dylib" $cmd >"$log" 2>&1 &
+		pid=$!
+		sleep "$SECONDS_PER_RUN"
+		kill "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+		echo "RESULT $round $entry $(awk -v warm=$WARM -f "$HERE/summary.awk" "$log" 2>&1)"
+	done
+	round=$((round + 1))
+done

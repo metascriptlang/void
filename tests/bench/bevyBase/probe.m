@@ -1,0 +1,80 @@
+// A dylib for DYLD_INSERT_LIBRARIES that measures one process the same way whichever engine drew
+// it (docs/VOID2D.md "Bevy baseline"): once a second it prints, to stderr,
+//   probe t=<s> frames=<n> cpu_ms=<ms> gpu_ms=<ms> cbs=<n> drawable=<w>x<h>
+// all cumulative since load. frames counts CAMetalLayer nextDrawable calls (one a presented frame
+// in void and in wgpu); cpu_ms is getrusage RUSAGE_SELF user+system over every thread, so time a
+// thread spends blocked in the present wait is not in it; gpu_ms sums GPUEndTime - GPUStartTime
+// over every committed command buffer, a span that includes any wait for the drawable inside the
+// GPU timeline. tests/bench/bevyBase/summary.awk turns the lines into per-frame medians.
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+#import <objc/runtime.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+static _Atomic long s_frames;
+static _Atomic long s_cbs;
+static _Atomic long s_gpuNs;
+static _Atomic long s_width, s_height;
+static IMP s_commit;
+static IMP s_nextDrawable;
+
+static id probeNextDrawable(id self, SEL cmd) {
+	id drawable = ((id (*)(id, SEL))s_nextDrawable)(self, cmd);
+	if (drawable) {
+		atomic_fetch_add(&s_frames, 1);
+		id<MTLTexture> texture = [(id<CAMetalDrawable>)drawable texture];
+		atomic_store(&s_width, (long)texture.width);
+		atomic_store(&s_height, (long)texture.height);
+	}
+	return drawable;
+}
+
+static void probeCommit(id self, SEL cmd) {
+	[(id<MTLCommandBuffer>)self addCompletedHandler:^(id<MTLCommandBuffer> done) {
+		const double span = done.GPUEndTime - done.GPUStartTime;
+		if (span > 0.0) atomic_fetch_add(&s_gpuNs, (long)(span * 1e9));
+		atomic_fetch_add(&s_cbs, 1);
+	}];
+	((void (*)(id, SEL))s_commit)(self, cmd);
+}
+
+static double cpuMs(void) {
+	struct rusage usage;
+	getrusage(RUSAGE_SELF, &usage);
+	return (double)(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000.0 +
+		(double)(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000.0;
+}
+
+static void *report(void *unused) {
+	(void)unused;
+	for (int second = 1;; second++) {
+		sleep(1);
+		fprintf(stderr, "probe t=%d frames=%ld cpu_ms=%.3f gpu_ms=%.3f cbs=%ld drawable=%ldx%ld\n", second,
+			atomic_load(&s_frames), cpuMs(), (double)atomic_load(&s_gpuNs) / 1e6, atomic_load(&s_cbs),
+			atomic_load(&s_width), atomic_load(&s_height));
+	}
+	return NULL;
+}
+
+__attribute__((constructor)) static void probeLoad(void) {
+	@autoreleasepool {
+		Method next = class_getInstanceMethod([CAMetalLayer class], @selector(nextDrawable));
+		s_nextDrawable = method_setImplementation(next, (IMP)probeNextDrawable);
+		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+		id<MTLCommandQueue> queue = [device newCommandQueue];
+		id<MTLCommandBuffer> buffer = [queue commandBuffer];
+		Method commit = class_getInstanceMethod(object_getClass(buffer), @selector(commit));
+		s_commit = method_setImplementation(commit, (IMP)probeCommit);
+		[buffer commit];
+		[buffer waitUntilCompleted];
+		atomic_store(&s_cbs, 0);
+		atomic_store(&s_gpuNs, 0);
+	}
+	pthread_t thread;
+	pthread_create(&thread, NULL, report, NULL);
+	pthread_detach(thread);
+}
