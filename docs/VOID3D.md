@@ -6967,6 +6967,25 @@ children before pushing only those with children, read deep_tree 6.7-6.8, humano
 
 **many_lights and many_foxes against Bevy on d87 (2026-12-04).** d87 (i7-8700K, Radeon RX Vega), one desk quiet window, three interleaved rounds of 20 s, `scripts/frameTime.sh` with 3 warm-up lines; void `benchLights.ms` / `benchFoxes.ms` `--release` at `4ea04bd3`, msc `fda8720ede2`, D3D12, 4 samples, framebuffer 1920x1080 requested 1920x1080; Bevy `2bddbdfd7` `many_lights` and `many_foxes --count 1000`, `--profile stress-test` built with `--offline` on `stable-x86_64-pc-windows-gnu` (adapter log: Vulkan; its framebuffer not logged). Medians of the per-second averages: many_lights void 5.02, 5.00, 5.22 ms against Bevy 24.29, 24.75, 24.22; many_foxes void 16.38, 15.92, 16.00 ms against Bevy 5.24, 5.22, 5.27. void3d is about 4.8 times faster on 100k lights and about 3.1 times slower on 1000 foxes. A void-only phase run: lights is GPU bound (GPU 5.89 ms, 5.67 in the target pass; prepareFrame 1.63 ms of which frameBlocks 1.42); foxes is CPU bound (cpuFrame 14.0 of about 15.8 ms: samplePose 2.21, syncWorld 0.91, skinSync 3.86, refreshRest 0.65, prepareFrame 6.21 of which drawLoop 1.29 and 3.78 ms in no named step; 4,039 draws and 12.4 MB of palette uniforms a frame). The bench's module-level `items` (1001) is deep-copied before `prepareFrame` too (`DrawItem…ArrayCopy` in the emitted C, compiler card 2026-11-25), but at the 18-35 ns an item benchCubes paid that is about 0.04 ms, so the unnamed 3.78 ms is something else, not traced yet. Not measured: Bevy's framebuffer and GPU/CPU split, the picture, `--sync`, foxes GPU time. Lights differ in unit (Bevy photometric exposure) and the camera's turn follows real time.
 
+**many_foxes, where the CPU frame goes (2026-12-04).** rtx, dummy backend, `--release`, 1000
+foxes, new frame steps (`BENCH_FOXES_PHASES=1`): cpuFrame 13.5 ms = samplePose 1.4 + syncWorld
+0.4 + skinSync 2.8 + refreshRest 0.4 + prepareFrame 8.5, the same order as d87's. Of prepareFrame
+the shadow pass is 5.7-6.0 ms, nearly all of it its caster draws (about 3,000 cascade draws at
+about 2 us each; cascade setup 0.03, caster sort and cull 0.16), so d87's unnamed 3.78 ms is the
+shadow casters. About half of a skinned draw is applying its 3,072 B palette block
+(`draw.ms` `applyUniforms` through `doorApplyUniformsOf`). The skin sync posed each joint three
+times and rewrote 40 identity slots of every 64-slot palette; the reference poses each joint once
+and writes only the skin's joints (`bevy_pbr/src/render/skin.rs` `extract_joints_for_skin`,
+`add_skin`, at `2bddbdfd7`). It now does the same, the padding written once as identity when a
+block is made (`skinPaletteCheck` red when a write touches a padding slot): skinSync 2.82 ->
+2.08 ms, cpuFrame 13.53 -> 12.89 ms, three interleaved rounds on rtx outside a quiet window (they
+agree within 0.1 ms). What is left of the gap to Bevy's 5.2 ms is the per-draw palette upload,
+which the reference replaces by one joint buffer per frame bound at an offset (parked F1,
+`park/void3d-m5-f1-joints`, compiler card 2026-12-02), and animation sampling and propagation on
+one thread, which the reference runs with `par_iter_mut` (`bevy_animation/src/lib.rs:1029`;
+compiler design card 2026-12-03). `syncBounds` (0.7 ms, joint-sphere bounds) has no counterpart
+in the reference and stays for its result.
+
 **many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
 clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
 `cluster/assign.rs:546-700` at `2bddbdfd7`; `clusters.ms:606-675`), and writes GPU records only for
