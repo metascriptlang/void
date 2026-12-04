@@ -14,6 +14,7 @@ import {
 	textureFormatFacts,
 	stopOnFormat,
 	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_MAX_STAGE_BINDINGS,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_UNIFORM_BLOCKS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
@@ -3100,7 +3101,7 @@ function nameObject(identifier: int32, name: uint32, label: string | null): void
 
 export function limits(): GPUSupportedLimits {
 	const textureSize = oglGetInteger(GL_MAX_TEXTURE_SIZE);
-	const units = smaller(smaller(oglGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS), maxTextureUnits), GPU_MAX_BIND_GROUP_ENTRIES);
+	const units = smaller(smaller(oglGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS), maxTextureUnits), GPU_MAX_STAGE_BINDINGS);
 	const uniformComponents = smaller(oglGetInteger(GL_MAX_VERTEX_UNIFORM_COMPONENTS), oglGetInteger(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS));
 	let value: GPUSupportedLimits = {
 		maxTextureDimension1D: textureSize,
@@ -3128,8 +3129,8 @@ export function limits(): GPUSupportedLimits {
 		minStorageBufferOffsetAlignment: STORAGE_OFFSET_ALIGNMENT,
 	};
 	if (!computeSupported) { return value; }
-	value.maxStorageBuffersPerShaderStage = smaller(smaller(oglGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), maxStorageBindings), GPU_MAX_BIND_GROUP_ENTRIES);
-	value.maxStorageTexturesPerShaderStage = smaller(smaller(oglGetInteger(GL_MAX_COMPUTE_IMAGE_UNIFORMS), maxImageUnits), GPU_MAX_BIND_GROUP_ENTRIES);
+	value.maxStorageBuffersPerShaderStage = smaller(smaller(oglGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), maxStorageBindings), GPU_MAX_STAGE_BINDINGS);
+	value.maxStorageTexturesPerShaderStage = smaller(smaller(oglGetInteger(GL_MAX_COMPUTE_IMAGE_UNIFORMS), maxImageUnits), GPU_MAX_STAGE_BINDINGS);
 	value.maxStorageBuffersInVertexStage = smaller(vertexStorageBlocks, value.maxStorageBuffersPerShaderStage);
 	value.maxStorageBufferBindingSize = oglGetInteger64(GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
 	value.maxComputeWorkgroupSizeX = oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0);

@@ -78,7 +78,7 @@ import * as surface from "./surface.ms";
 import { SubresourceRange, flushTransitions, queueUavBarrier, settledAt, transition, transitionRange, untrack } from "./tracker.ms";
 import { boundFacts, occlusionQueryIndex, occlusionSetId, renderPassOpen } from "../validate.ms";
 import {
-	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_MAX_STAGE_BINDINGS,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_UNIFORM_BLOCKS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
@@ -1098,11 +1098,11 @@ export function limits(): GPUSupportedLimits {
 		maxTextureDimension3D: MAX_TEXTURE_DIMENSION_3D,
 		maxTextureArrayLayers: MAX_TEXTURE_ARRAY_LAYERS,
 		maxBindGroups: GPU_RESOURCE_GROUP + 1,
-		maxSampledTexturesPerShaderStage: Math.min(MAX_STAGE_SHADER_RESOURCES, GPU_MAX_BIND_GROUP_ENTRIES),
-		maxSamplersPerShaderStage: Math.min(MAX_STAGE_SAMPLERS, GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageBuffersPerShaderStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageBuffersInVertexStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageTexturesPerShaderStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_BIND_GROUP_ENTRIES),
+		maxSampledTexturesPerShaderStage: Math.min(MAX_STAGE_SHADER_RESOURCES, GPU_MAX_STAGE_BINDINGS),
+		maxSamplersPerShaderStage: Math.min(MAX_STAGE_SAMPLERS, GPU_MAX_STAGE_BINDINGS),
+		maxStorageBuffersPerShaderStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_STAGE_BINDINGS),
+		maxStorageBuffersInVertexStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_STAGE_BINDINGS),
+		maxStorageTexturesPerShaderStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_STAGE_BINDINGS),
 		maxUniformBuffersPerShaderStage: Math.min(MAX_ROOT_CONSTANT_BUFFERS, GPU_MAX_UNIFORM_BLOCKS),
 		maxUniformBufferBindingSize: MAX_UNIFORM_BUFFER_BINDING_SIZE,
 		maxStorageBufferBindingSize: MAX_STORAGE_BUFFER_BINDING_SIZE,

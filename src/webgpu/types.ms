@@ -22,7 +22,9 @@ export struct GPUQuerySet { id: uint32; }
 export const GPU_MAX_COLOR_ATTACHMENTS: int32 = 4;
 export const GPU_MAX_VERTEX_BUFFERS: int32 = 2;
 export const GPU_MAX_VERTEX_ATTRIBUTES: int32 = 16;
-export const GPU_MAX_BIND_GROUP_ENTRIES: int32 = 16;
+export const GPU_MAX_STAGE_BINDINGS: int32 = 16;
+export const GPU_MAX_BIND_GROUP_ENTRIES: int32 = 64;
+export const GPU_MAX_DYNAMIC_OFFSETS: int32 = 16;
 export const GPU_MAX_UNIFORM_BLOCKS: int32 = 8;
 // sokol_gfx.h SG_MAX_*_BINDSLOTS per shader: 8 uniform blocks, 32 views, 12 samplers, 32 texture-sampler pairs.
 export const GPU_MAX_SHADER_BINDINGS: int32 = 84;
@@ -369,6 +371,47 @@ function boundBefore(bindings: Readonly<Span<GPUShaderBinding>>, i: int32): bool
 	return false;
 }
 
+function stageRefusal(bindings: Readonly<Span<GPUShaderBinding>>, stage: GPUShaderStage, stageName: string, limits: GPUSupportedLimits): string {
+	let textures = 0;
+	let samplers = 0;
+	let storageBuffers = 0;
+	let storageTextures = 0;
+	for (let i = 0; i < bindings.length; i++) {
+		const kind = bindings[i].kind;
+		if (kind == null || (bindings[i].visibility & (stage as int32)) == 0) { continue; }
+		if (bindings[i].binding == DUMMY_SAMPLER_BINDING || boundBefore(bindings, i)) { continue; }
+		if (kind == "texture") { textures += 1; }
+		if (kind == "sampler") { samplers += 1; }
+		if (kind == "storage-buffer") { storageBuffers += 1; }
+		if (kind == "storage-texture") { storageTextures += 1; }
+	}
+	const storageBufferLimit = stage == GPUShaderStage.VERTEX ? limits.maxStorageBuffersInVertexStage : limits.maxStorageBuffersPerShaderStage;
+	const storageBufferName = stage == GPUShaderStage.VERTEX ? "maxStorageBuffersInVertexStage" : "maxStorageBuffersPerShaderStage";
+	if (textures > limits.maxSampledTexturesPerShaderStage) {
+		return `the ${stageName} stage binds ${textures} sampled textures, over maxSampledTexturesPerShaderStage ${limits.maxSampledTexturesPerShaderStage}`;
+	}
+	if (samplers > limits.maxSamplersPerShaderStage) {
+		return `the ${stageName} stage binds ${samplers} samplers, over maxSamplersPerShaderStage ${limits.maxSamplersPerShaderStage}`;
+	}
+	if (storageBuffers > storageBufferLimit) {
+		return `the ${stageName} stage binds ${storageBuffers} storage buffers, over ${storageBufferName} ${storageBufferLimit}`;
+	}
+	if (storageTextures > limits.maxStorageTexturesPerShaderStage) {
+		return `the ${stageName} stage binds ${storageTextures} storage textures, over maxStorageTexturesPerShaderStage ${limits.maxStorageTexturesPerShaderStage}`;
+	}
+	return "";
+}
+
+export function shaderStageRefusal(bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean, limits: GPUSupportedLimits): string {
+	const stages: GPUShaderStage[] = compute ? [GPUShaderStage.COMPUTE] : [GPUShaderStage.VERTEX, GPUShaderStage.FRAGMENT];
+	for (const stage of stages) {
+		const stageName = stage == GPUShaderStage.COMPUTE ? "compute" : stage == GPUShaderStage.VERTEX ? "vertex" : "fragment";
+		const refusal = stageRefusal(bindings, stage, stageName, limits);
+		if (refusal != "") { return refusal; }
+	}
+	return "";
+}
+
 export function shaderBindingsRefusal(bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean, maxUniformBytes: int64): string {
 	let uniforms = 0;
 	let resources = 0;
@@ -393,7 +436,7 @@ export function shaderBindingsRefusal(bindings: Readonly<Span<GPUShaderBinding>>
 			if (uniforms > GPU_MAX_UNIFORM_BLOCKS) { return `a shader module has over ${GPU_MAX_UNIFORM_BLOCKS} uniform blocks`; }
 		} else if (binding != DUMMY_SAMPLER_BINDING && !boundBefore(bindings, i)) {
 			resources += 1;
-			if (resources > GPU_MAX_BIND_GROUP_ENTRIES) { return `a shader module has over ${GPU_MAX_BIND_GROUP_ENTRIES} resources`; }
+			if (resources > GPU_MAX_BIND_GROUP_ENTRIES) { return `a shader module has over ${GPU_MAX_BIND_GROUP_ENTRIES} resources, the entries one bind group holds`; }
 		}
 	}
 	return integerTexturePairRefusal(bindings);

@@ -26,6 +26,7 @@ import {
 	GPU_DRAW_INDEXED_INDIRECT_STRIDE,
 	GPU_MAX_ANISOTROPY,
 	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_MAX_DYNAMIC_OFFSETS,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
@@ -48,6 +49,7 @@ import {
 	singleSubresourceRefusal,
 	samplerMaxLod,
 	shaderBindingsRefusal,
+	shaderStageRefusal,
 	stop,
 	vertexFormatBaseType,
 	vertexFormatSize,
@@ -239,7 +241,7 @@ export struct BoundFacts {
 	indexOffset: int64;
 	indexFormat: GPUIndexFormat | null;
 	bindGroups: uint32[2];
-	dynamicOffsets: uint32[GPU_MAX_BIND_GROUP_ENTRIES];
+	dynamicOffsets: uint32[GPU_MAX_DYNAMIC_OFFSETS];
 	vertexSet: int32;
 	groupSet: int32;
 	stale: int32;
@@ -742,6 +744,8 @@ export function shaderModuleRefusal(descriptor: GPUShaderModuleDescriptor, limit
 	}
 	const bindings = shaderBindingsRefusal(descriptor.bindings, compute, limits.maxUniformBufferBindingSize);
 	if (bindings != "") { return bindings; }
+	const stages = shaderStageRefusal(descriptor.bindings, compute, limits);
+	if (stages != "") { return stages; }
 	const x = descriptor.workgroupSize[0];
 	const y = descriptor.workgroupSize[1];
 	const z = descriptor.workgroupSize[2];
@@ -1131,8 +1135,8 @@ function dynamicRankOf(descriptor: GPUBindGroupDescriptor, binding: int32): int3
 
 // The most each dynamic offset may add, by dynamic rank: what is left of the entry's buffer past
 // its offset and the shader's uniform block, which setBindGroup holds the offset to.
-export function dynamicRoomOf(descriptor: GPUBindGroupDescriptor, shader: ShaderRecord): int64[GPU_MAX_BIND_GROUP_ENTRIES] {
-	let room: int64[GPU_MAX_BIND_GROUP_ENTRIES] = [0];
+export function dynamicRoomOf(descriptor: GPUBindGroupDescriptor, shader: ShaderRecord): int64[GPU_MAX_DYNAMIC_OFFSETS] {
+	let room: int64[GPU_MAX_DYNAMIC_OFFSETS] = [0];
 	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
 		const buffer = descriptor.entries[i].buffer.id;
 		if (buffer == 0) { continue; }
@@ -1146,7 +1150,7 @@ export function dynamicRoomOf(descriptor: GPUBindGroupDescriptor, shader: Shader
 
 // WebGPU (GPURenderCommandsMixin.setBindGroup, "dynamic offset + binding size <= buffer size"):
 // the offset is held to its entry's buffer when it is set, so a draw or dispatch need not look again.
-export function dynamicRoomRefusal(room: int64[GPU_MAX_BIND_GROUP_ENTRIES], dynamicCount: int32, dynamicOffsets: Readonly<Span<uint32>>): string {
+export function dynamicRoomRefusal(room: int64[GPU_MAX_DYNAMIC_OFFSETS], dynamicCount: int32, dynamicOffsets: Readonly<Span<uint32>>): string {
 	for (let i = 0; i < dynamicCount; i++) {
 		if ((dynamicOffsets[i] as int64) > room[i]) { return `dynamic offset ${dynamicOffsets[i]} at index ${i} overruns its uniform buffer`; }
 	}

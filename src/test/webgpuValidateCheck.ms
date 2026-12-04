@@ -5,7 +5,7 @@ import {
 	GPUBufferUsage,
 	GPUCanvasConfiguration,
 	GPUDepthStencilState,
-	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_MAX_DYNAMIC_OFFSETS,
 	GPUMapMode,
 	GPUPrimitiveState,
 	GPURenderPassDescriptor,
@@ -553,6 +553,11 @@ test "a depth or stencil format is a 2d texture only" {
 function computeLimits(): GPUSupportedLimits {
 	return {
 		maxUniformBufferBindingSize: 65536,
+		maxSampledTexturesPerShaderStage: 16,
+		maxSamplersPerShaderStage: 16,
+		maxStorageBuffersPerShaderStage: 8,
+		maxStorageBuffersInVertexStage: 8,
+		maxStorageTexturesPerShaderStage: 4,
 		maxComputeWorkgroupSizeX: 1024,
 		maxComputeWorkgroupSizeY: 1024,
 		maxComputeWorkgroupSizeZ: 64,
@@ -608,21 +613,18 @@ test "a GL module's combined pairs count each sampler binding once and its dummy
 	}
 	assert shaderModuleRefusal(pairs, limits) == "";
 	pairs.bindings[30] = { binding: 15, kind: "texture", group: 1, visibility: RENDER_STAGES };
-	assert shaderModuleRefusal(pairs, limits) == "a shader module has over 16 resources";
+	assert shaderModuleRefusal(pairs, limits) == "";
+	pairs.bindings[31] = { binding: 16, kind: "texture", group: 1, visibility: RENDER_STAGES };
+	assert shaderModuleRefusal(pairs, limits) == "the vertex stage binds 17 sampled textures, over maxSampledTexturesPerShaderStage 16";
 }
 
-test "a shader module holds at most 8 uniform blocks and 16 resources, and a block has a size inside the limit" {
+test "a shader module holds at most 8 uniform blocks, and a block has a size inside the limit" {
 	const limits = computeLimits();
 	let blocks: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
 	for (let i = 0; i < 8; i++) { blocks.bindings[i] = { binding: i, kind: "uniform", size: 16, visibility: RENDER_STAGES }; }
 	assert shaderModuleRefusal(blocks, limits) == "";
 	blocks.bindings[8] = { binding: 8, kind: "uniform", size: 16, visibility: RENDER_STAGES };
 	assert shaderModuleRefusal(blocks, limits) == "a shader module has over 8 uniform blocks";
-	let resources: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	for (let i = 0; i < 16; i++) { resources.bindings[i] = { binding: i, kind: "texture", group: 1, visibility: RENDER_STAGES }; }
-	assert shaderModuleRefusal(resources, limits) == "";
-	resources.bindings[16] = { binding: 16, kind: "sampler", group: 1, visibility: RENDER_STAGES };
-	assert shaderModuleRefusal(resources, limits) == "a shader module has over 16 resources";
 	let sized: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
 	sized.bindings[0] = { binding: 3, kind: "uniform", size: 0, visibility: RENDER_STAGES };
 	assert shaderModuleRefusal(sized, limits) == "uniform binding 3 needs its block size";
@@ -630,6 +632,32 @@ test "a shader module holds at most 8 uniform blocks and 16 resources, and a blo
 	assert shaderModuleRefusal(sized, limits) == "";
 	sized.bindings[0].size = 65552;
 	assert shaderModuleRefusal(sized, limits) == "uniform binding 3 of 65552 bytes is over the limit of 65536";
+}
+
+test "a shader module counts views, samplers and storage per stage against the device's limits, not together" {
+	const limits = computeLimits();
+	let resources: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
+	for (let i = 0; i < 16; i++) {
+		resources.bindings[i] = { binding: i, kind: "texture", group: 1, visibility: RENDER_STAGES };
+		resources.bindings[16 + i] = { binding: 32 + i, kind: "sampler", group: 1, visibility: RENDER_STAGES };
+	}
+	assert shaderModuleRefusal(resources, limits) == "";
+	resources.bindings[32] = { binding: 16, kind: "texture", group: 1, visibility: RENDER_STAGES };
+	assert shaderModuleRefusal(resources, limits) == "the vertex stage binds 17 sampled textures, over maxSampledTexturesPerShaderStage 16";
+	resources.bindings[32].visibility = GPUShaderStage.FRAGMENT as int32;
+	resources.bindings[0].visibility = GPUShaderStage.VERTEX as int32;
+	assert shaderModuleRefusal(resources, limits) == "";
+	resources.bindings[32] = { binding: 48, kind: "sampler", group: 1, visibility: RENDER_STAGES };
+	assert shaderModuleRefusal(resources, limits) == "the vertex stage binds 17 samplers, over maxSamplersPerShaderStage 16";
+	let narrow = computeLimits();
+	narrow.maxSampledTexturesPerShaderStage = 8;
+	resources.bindings[32] = {};
+	assert shaderModuleRefusal(resources, narrow) == "the vertex stage binds 16 sampled textures, over maxSampledTexturesPerShaderStage 8";
+	let storage: GPUShaderModuleDescriptor = { computeCode: "kernel", workgroupSize: [1, 1, 1] };
+	for (let i = 0; i < 9; i++) {
+		storage.bindings[i] = { binding: i, kind: "storage-buffer", group: 1, visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage" };
+	}
+	assert shaderModuleRefusal(storage, limits) == "the compute stage binds 9 storage buffers, over maxStorageBuffersPerShaderStage 8";
 }
 
 test "a shader binding is visible only to its module's stages and lives in its kind's group" {
@@ -989,7 +1017,7 @@ test "a texture can take a cube view when square, sampled, single-sample and a m
 }
 
 test "a dynamic offset stops at the room its entry's buffer leaves past its offset and block" {
-	const room: int64[GPU_MAX_BIND_GROUP_ENTRIES] = [256, 0];
+	const room: int64[GPU_MAX_DYNAMIC_OFFSETS] = [256, 0];
 	const within: Vec<uint32> = [256, 0];
 	const past: Vec<uint32> = [0, 256];
 	assert dynamicRoomRefusal(room, 2, within) == "";

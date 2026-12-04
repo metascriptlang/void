@@ -15,7 +15,7 @@ import * as pipelines from "./pipeline";
 import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFrames } from "./frame";
 import { formatInfo } from "./conv";
 import {
-	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_MAX_STAGE_BINDINGS,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_UNIFORM_BLOCKS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
@@ -405,11 +405,11 @@ export function limits(): GPUSupportedLimits {
 		maxTextureDimension3D: capped(LIMIT_TEXTURE_DIMENSION_3D, INT32_LIMIT),
 		maxTextureArrayLayers: capped(LIMIT_TEXTURE_ARRAY_LAYERS, INT32_LIMIT),
 		maxBindGroups: capped(LIMIT_BIND_GROUPS, (GPU_RESOURCE_GROUP + 1) as int64),
-		maxSampledTexturesPerShaderStage: capped(LIMIT_SAMPLED_TEXTURES_PER_STAGE, GPU_MAX_BIND_GROUP_ENTRIES as int64),
-		maxSamplersPerShaderStage: capped(LIMIT_SAMPLERS_PER_STAGE, GPU_MAX_BIND_GROUP_ENTRIES as int64),
-		maxStorageBuffersPerShaderStage: capped(LIMIT_STORAGE_BUFFERS_PER_STAGE, GPU_MAX_BIND_GROUP_ENTRIES as int64),
-		maxStorageBuffersInVertexStage: capped(LIMIT_STORAGE_BUFFERS_PER_STAGE, GPU_MAX_BIND_GROUP_ENTRIES as int64),
-		maxStorageTexturesPerShaderStage: capped(LIMIT_STORAGE_TEXTURES_PER_STAGE, GPU_MAX_BIND_GROUP_ENTRIES as int64),
+		maxSampledTexturesPerShaderStage: capped(LIMIT_SAMPLED_TEXTURES_PER_STAGE, GPU_MAX_STAGE_BINDINGS as int64),
+		maxSamplersPerShaderStage: capped(LIMIT_SAMPLERS_PER_STAGE, GPU_MAX_STAGE_BINDINGS as int64),
+		maxStorageBuffersPerShaderStage: capped(LIMIT_STORAGE_BUFFERS_PER_STAGE, GPU_MAX_STAGE_BINDINGS as int64),
+		maxStorageBuffersInVertexStage: capped(LIMIT_STORAGE_BUFFERS_PER_STAGE, GPU_MAX_STAGE_BINDINGS as int64),
+		maxStorageTexturesPerShaderStage: capped(LIMIT_STORAGE_TEXTURES_PER_STAGE, GPU_MAX_STAGE_BINDINGS as int64),
 		maxUniformBuffersPerShaderStage: capped(LIMIT_UNIFORM_BUFFERS_PER_STAGE, GPU_MAX_UNIFORM_BLOCKS as int64),
 		maxUniformBufferBindingSize: vulkanAdapterLimit(LIMIT_UNIFORM_BUFFER_BINDING_SIZE),
 		maxStorageBufferBindingSize: vulkanAdapterLimit(LIMIT_STORAGE_BUFFER_BINDING_SIZE),

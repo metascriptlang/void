@@ -31,6 +31,8 @@ import {
 	nativeAt,
 	textureFormatFacts,
 	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_MAX_DYNAMIC_OFFSETS,
+	GPU_MAX_STAGE_BINDINGS,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_SHADER_BINDINGS,
 	GPU_MAX_UNIFORM_BLOCKS,
@@ -470,7 +472,7 @@ struct BoundState {
 	vertexIds: uint32[GPU_MAX_VERTEX_BUFFERS];
 	vertexOffsets: int64[GPU_MAX_VERTEX_BUFFERS];
 	groupIds: uint32[2];
-	dynamicOffsets: uint32[GPU_MAX_BIND_GROUP_ENTRIES];
+	dynamicOffsets: uint32[GPU_MAX_DYNAMIC_OFFSETS];
 }
 
 let device: Ptr<MtlDeviceImpl> = null as unknown as Ptr<MtlDeviceImpl>;
@@ -2051,11 +2053,11 @@ export function limits(): GPUSupportedLimits {
 		maxTextureDimension3D: MAX_TEXTURE_DIMENSION_3D,
 		maxTextureArrayLayers: MAX_TEXTURE_ARRAY_LAYERS,
 		maxBindGroups: GPU_RESOURCE_GROUP + 1,
-		maxSampledTexturesPerShaderStage: Math.min(MAX_STAGE_TEXTURES, GPU_MAX_BIND_GROUP_ENTRIES),
-		maxSamplersPerShaderStage: Math.min(MAX_STAGE_SAMPLERS, GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageBuffersPerShaderStage: GPU_MAX_BIND_GROUP_ENTRIES,
-		maxStorageBuffersInVertexStage: GPU_MAX_BIND_GROUP_ENTRIES,
-		maxStorageTexturesPerShaderStage: GPU_MAX_BIND_GROUP_ENTRIES,
+		maxSampledTexturesPerShaderStage: Math.min(MAX_STAGE_TEXTURES, GPU_MAX_STAGE_BINDINGS),
+		maxSamplersPerShaderStage: Math.min(MAX_STAGE_SAMPLERS, GPU_MAX_STAGE_BINDINGS),
+		maxStorageBuffersPerShaderStage: GPU_MAX_STAGE_BINDINGS,
+		maxStorageBuffersInVertexStage: GPU_MAX_STAGE_BINDINGS,
+		maxStorageTexturesPerShaderStage: GPU_MAX_STAGE_BINDINGS,
 		maxUniformBuffersPerShaderStage: Math.min(MAX_STAGE_UNIFORM_BUFFERS, GPU_MAX_UNIFORM_BLOCKS),
 		maxUniformBufferBindingSize: maxBuffer,
 		maxStorageBufferBindingSize: maxBuffer,

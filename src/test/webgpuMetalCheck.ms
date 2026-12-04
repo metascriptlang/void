@@ -1,5 +1,5 @@
 import {
-	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_MAX_STAGE_BINDINGS,
 	GPU_NO_QUERY_INDEX,
 	GPUBindGroup,
 	GPUBindGroupDescriptor,
@@ -1876,7 +1876,7 @@ test "a bind group holds the device's 16 resources: fifteen read buffers summed 
 	let descriptor = computeDescriptor(code, "sum16", 1, 1);
 	let group: GPUBindGroupDescriptor = { label: "sixteen" };
 	let buffers: GPUBuffer[] = [];
-	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
+	for (let i = 0; i < GPU_MAX_STAGE_BINDINGS; i++) {
 		const read = i < 15;
 		descriptor.bindings[i] = { group: 1, binding: i, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: read ? "read-only-storage" : "storage", nativeSlot: i };
 		const buffer = device.createBuffer({ label: "slot", size: 16, usage: STORAGE_BUFFER_USAGE });
@@ -1886,7 +1886,7 @@ test "a bind group holds the device's 16 resources: fifteen read buffers summed 
 	const module = device.createShaderModule(descriptor);
 	const pipeline = device.createComputePipeline({ label: "sum16", compute: { module: module, entryPoint: "sum16" } });
 	group.layout = pipeline.getBindGroupLayout(1);
-	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) { group.entries[i] = { binding: i, buffer: buffers[i] }; }
+	for (let i = 0; i < GPU_MAX_STAGE_BINDINGS; i++) { group.entries[i] = { binding: i, buffer: buffers[i] }; }
 	const bound = device.createBindGroup(group);
 	const read = device.createBuffer({ label: "read", size: 16, usage: MAP_READ_USAGE });
 	const encoder = device.createCommandEncoder();
