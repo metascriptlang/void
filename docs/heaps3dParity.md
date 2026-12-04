@@ -83,14 +83,13 @@ divergence by a row in `tests/PENDING3D.md`:
 | Textures | `textureGen.ms` (`fromColor`, checker, seeded noise, disc, default cube faces), `textureChannels.ms` (channel packing) | `textureGenCheck` |
 | Mesh outline | Heaps' `Outline` shader as a second pass: `Material.outline`, `outlineBlock`, `addOutlineNode`; Lit layout plain and skinned, textured layouts refused ([VOID3D.md](VOID3D.md#mesh-outline-heaps-outline-as-a-second-pass-2026-11-04)); Metal readback passes | `meshOutlineCheck` |
 | Static and mixed sun shadows | `ShadowMode` Static and Mixed on the sun map, `Material.withStaticShadows`, `invalidateStatic`; a fullscreen depth-writing pass starts a Mixed frame from the cached map ([VOID3D.md](VOID3D.md#static-and-mixed-sun-shadows-2026-11-04)); spot, cube and cascades stay Dynamic; Metal readback passes | `staticShadowCheck` |
-| Cube reflection | Not built: the door's 15 view slots are all named ([VOID3D.md](VOID3D.md#per-material-cube-reflection-blocked-on-a-view-slot-2026-11-04)) | none |
+| Cube reflection | Heaps' `CubeMap` as `ProgramKey.withCubeMap(reflection)` on Lit and LitTextured, the cube at the door's 16th view slot ([VOID3D.md](VOID3D.md#per-material-cube-reflection-as-built-2026-12-05)); Metal, D3D12 and WebGL2 readbacks pass. Unlit, pbr and pixel-art rows not built | `cubeReflectionCheck` |
 | Interactive | `h3d.scene.Interactive` and `hxd.SceneEvents` over picking: Over/Out/Push/Release/ReleaseOutside/Click/Move/Wheel/Check in Heaps' order, priority, propagate, cancel, right button, cursor; state per pointer as bevy_picking keeps it ([VOID3D.md](VOID3D.md#interactive-pointer-events-over-picking-2026-11-04)). Focus and blur, key/text/wheel routed to the focused node, and pointer capture follow `SceneEvents`; per-pointer state, one focus | `interactiveCheck` |
 | Trail drawing | `Trail.sync`'s DynamicPrimitive as a dynamic mesh: `trailMeshData`, `addTrailNode`, `writeTrailNode` (vertex head and draw range per frame), `Material.trail` on `litTextured` ([VOID3D.md](VOID3D.md#trail-drawn-through-a-dynamic-mesh-2026-11-04)); Metal readback passes | `trailDrawCheck` |
 
 Specular response and the material colour transform (ColorMatrix, ColorAdd) are built
 ([VOID3D.md](VOID3D.md#pbr-specular-and-the-material-colour-transform-2026-11-04)). Still open after
-this wave: per-material cube reflection and Heaps' `SpecularTexture` wait on a 16th view slot
-(this arc, in work); environment, sky, mips and the production PBR model on the person's HOLDs.
+this wave: Heaps' `SpecularTexture` waits on a view slot (all 16 are named); environment, sky, mips and the production PBR model on the person's HOLDs.
 The door items are this arc's since gpu-ms closed (2026-11-24). Traced 2026-12-04: sampled
 `Rgba16f`/`Rgba32f` data images and array and cube render targets exist, and every backend
 advertises `float32-filterable`; still open are R/RG float and `Rgb10a2` formats in the door's

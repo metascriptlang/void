@@ -7735,14 +7735,40 @@ const rim = addOutlineNode(scene, meshNode, material.value);
   material, the child node). Read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by `tests/integration/meshOutline.ms`
   (gate3d stage `mesh-outline`), whose no-outline control fails; other backends have not run it.
 
-### Per-material cube reflection: blocked on a view slot (2026-11-04)
+### Per-material cube reflection, as built (2026-12-05)
 
 Heaps' `h3d/shader/CubeMap.hx:10-20` multiplies the surface colour by a cube texel along the
-normal, or along the reflected view. It needs a material view slot and a sampler slot. The door
-takes view slots 0 to 14 (`doorGpu.ms` `VIEW_SLOTS = 15`) and sampler slots 0 to 7
-(`SAMPLER_SLOTS = 8`), and `gpu3d.ms` names every one of them, so slot 15 does not exist yet.
-Not built until the door grows to WebGPU's 16 sampled textures and 16 samplers per stage
-(gpu-ms owns `src/gpu`), or a key shares a slot it never reads.
+normal, or along the reflected view. It needed a material view slot and a sampler slot, and the
+door stopped at 15 views and 8 samplers. Only the door's own constants did (`doorGpu.ms`,
+`doorWords.ms`, `shader/layout.ms`); sokol at `2e75443d` has 32 view and 12 sampler slots
+(`sokol_gfx.h:2184-2185`), and WebGPU's default per-stage limits are 16 sampled textures and 16
+samplers. The door now has 16 and 16; Metal's stage samplers went from sokol's 12 to Metal's 16.
+`ProgramKey.withCubeMap(reflection)` on Lit and LitTextured multiplies the tinted surface colour,
+before the colour transform and lighting, by the material's cube (`Material.texture15` view,
+`sampler8`) along `n` or `reflect(-normalize(camera - position), n)`, with plain and shadowed rows;
+it stops by name on pbr and on the colour transform. Pinned by `cubeReflectionCheck` and
+`doorLastSlotCheck` (red with the limit back at 15), and read back by
+`tests/integration/cubeReflection.ms` on Metal (m1m), D3D12 (d87) and WebGL2 (headless Chrome, in
+the web3d matrix): normal and reflected colours equal their references, and the control fails on
+each. Not built: unlit, pbr, normal-MRT and pixel-art rows. Heaps' `SpecularTexture` still has no
+slot, as all 16 views are named.
+
+**A shader's resources counted per kind (2026-12-05).** The device refused a shader module with
+more than 16 resources in all, views, samplers and storage together, so eight keyed programs
+(`litTexturedPbrEmissiveMapsNormalMap{,Cutout}Shadowed{,UvB}{,Parallax}`, 17 resources) were
+refused when a material selected one. WebGPU counts per kind and per stage (Dawn
+`src/dawn/native/BindingInfo.cpp:174-235` `ValidateBindingCounts`; `Limits.cpp:76-79`: 16 sampled
+textures, 16 samplers, 8 storage buffers, 4 storage textures; `:133`: 1000 bindings a group).
+`shaderStageRefusal` (`webgpu/types.ms`) now counts each kind per visible stage against the
+device's reported limits and names the one passed; a bind group holds up to 64 entries
+(`GPU_MAX_BIND_GROUP_ENTRIES`, void's own bound under 1000), each backend reports 16 per kind
+(`GPU_MAX_STAGE_BINDINGS`), and the wgpu and Vulkan natives hold 64 entries and refuse more by
+name. Backend caps read: Metal 128 textures, 16 samplers, 31 buffers; D3D12 128 SRV, 16 samplers,
+8 UAV; GL 16 units and 16 pairs. `programResourceCountCheck` (no keyed program refused) and
+`webgpuValidateCheck` (16 textures plus 16 samplers accepted, a 17th texture refused naming its
+limit) go red on the old rule; `tests/integration/pbrCrowdedKey.ms` draws a 17-resource key on
+Metal. The wgpu and js backends' per-shader resource arrays were also written past their 8 slots
+unchecked; they are sized by the bound and stop naming the shader.
 
 ### Static and mixed sun shadows (2026-11-04)
 
