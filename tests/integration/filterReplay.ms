@@ -26,6 +26,7 @@ struct Phase {
 	rightRgb: int32;
 	siblingRgb: int32;
 	extraRgb: int32;
+	shiftRgb: int32;
 }
 
 const WIDTH: int32 = 256;
@@ -36,31 +37,38 @@ const BLUE: int32 = 0x0000FF;
 const YELLOW: int32 = 0xFFFF00;
 const BLACK: int32 = 0x000000;
 const PHASES: Phase[] = [
-	{ name: "initial", full: true, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: BLUE, extraRgb: BLACK },
-	{ name: "clean", full: false, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: BLUE, extraRgb: BLACK },
-	{ name: "sibling", full: false, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "mask", full: true, px: 1, leftRgb: RED, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "maskClean", full: false, px: 1, leftRgb: RED, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "content", full: true, px: 1, leftRgb: GREEN, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "contentClean", full: false, px: 1, leftRgb: GREEN, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "size", full: true, px: 1, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "sizeClean", full: false, px: 1, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "dpi", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "dpiClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "context", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "contextClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "splice", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
-	{ name: "spliceClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
-	{ name: "inside", full: true, px: 2, leftRgb: YELLOW, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
-	{ name: "insideClean", full: false, px: 2, leftRgb: YELLOW, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
+	{ name: "initial", full: true, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: BLUE, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "clean", full: false, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: BLUE, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "sibling", full: false, px: 1, leftRgb: RED, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "mask", full: true, px: 1, leftRgb: RED, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "maskClean", full: false, px: 1, leftRgb: RED, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "content", full: true, px: 1, leftRgb: GREEN, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "contentClean", full: false, px: 1, leftRgb: GREEN, rightRgb: RED, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "size", full: true, px: 1, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "sizeClean", full: false, px: 1, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "dpi", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "dpiClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "context", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "contextClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK, shiftRgb: BLACK },
+	{ name: "splice", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: BLACK },
+	{ name: "spliceClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: BLACK },
+	{ name: "inside", full: true, px: 2, leftRgb: YELLOW, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: BLACK },
+	{ name: "insideClean", full: false, px: 2, leftRgb: YELLOW, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: BLACK },
+	{ name: "ancestor", full: true, px: 2, leftRgb: BLACK, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: YELLOW },
+	{ name: "ancestorClean", full: false, px: 2, leftRgb: BLACK, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: YELLOW },
+	{ name: "far", full: false, px: 2, leftRgb: BLACK, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: YELLOW },
+	{ name: "farClean", full: false, px: 2, leftRgb: BLACK, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW, shiftRgb: YELLOW },
 ];
 
 const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
-const mask = scene.add(scene.rect(10.0, 20.0, rgba(1.0, 1.0, 1.0, 1.0))
+const holder = scene.add(scene.group());
+const mask = holder.addChild(scene.rect(10.0, 20.0, rgba(1.0, 1.0, 1.0, 1.0))
 	.at(20.0, 20.0).setVisible(false));
-const filtered = scene.add(scene.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0))
+const filtered = holder.addChild(scene.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0))
 	.at(20.0, 20.0).setFilter(mask.asMaskFilter(false)));
 const inner = filtered.addChild(scene.rect(10.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0)));
+const other = scene.add(scene.group());
+other.addChild(scene.rect(15.0, 15.0, rgba(1.0, 0.0, 1.0, 1.0)).at(100.0, 50.0));
 const sibling = scene.add(scene.rect(20.0, 20.0, rgba(0.0, 0.0, 1.0, 1.0))
 	.at(60.0, 20.0));
 let stage: int32 = 0;
@@ -99,6 +107,14 @@ function edit(name: string): void {
 	if (name.equals("size")) { filtered.setSize(10.0, 20.0); }
 	if (name.equals("inside")) {
 		filtered.addChild(scene.rect(10.0, 20.0, rgba(1.0, 1.0, 0.0, 1.0)));
+	}
+	if (name.equals("ancestor")) {
+		holder.move(30.0, 0.0);
+		scene.add(scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(5.0, 60.0));
+	}
+	if (name.equals("far")) {
+		other.move(10.0, 0.0);
+		scene.add(scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(20.0, 60.0));
 	}
 	if (name.equals("splice")) {
 		scene.add(scene.rect(20.0, 20.0, rgba(1.0, 1.0, 0.0, 1.0)).at(100.0, 20.0));
@@ -140,6 +156,7 @@ function frame(): void {
 	checkRgb(35 * k, 30 * k, phase.rightRgb);
 	checkRgb(65 * k, 30 * k, phase.siblingRgb);
 	checkRgb(110 * k, 30 * k, phase.extraRgb);
+	checkRgb(55 * k, 30 * k, phase.shiftRgb);
 	checkRgb(0, 0, BLACK);
 	if (stage == 0) {
 		if (voidCaptureGrab(1) != 1 || voidCaptureSlotsDiffer() != 0) {
@@ -156,7 +173,7 @@ function frame(): void {
 	if (stage == (PHASES.length as int32)) {
 		scene.close();
 		console.log("PASS filterReplay: reuse after clean, sibling, mask, content, size, dpi, " +
-			"context, splice and inside edits");
+			"context, splice, inside, ancestor and far edits");
 		voidCaptureExit(0);
 	}
 }
