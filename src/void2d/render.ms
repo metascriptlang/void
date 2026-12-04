@@ -1346,6 +1346,14 @@ const transparent: Color = rgba(0.0, 0.0, 0.0, 0.0);
 let poolTargets: Vec<RenderTarget> = [];
 let poolOwner: Vec<int32> = [];
 let poolSerial: Vec<int32> = [];
+let poolRow: Vec<int32> = [];
+let poolSeq: Vec<int32> = [];
+let poolClock: int32 = 0;
+let heldRow: int32 = NO_NODE_2D;
+let adoptFrom: int32 = -1;
+let adoptSerial: int32 = 0;
+let adoptMissed: boolean = false;
+let freshFilters: int32 = 0;
 
 export function acquireFrameTarget(w: int32, h: int32): RenderTarget { return acquireTarget(w, h); }
 export function renderTargetsAlive(): int32 { return poolTargets.length as int32; }
@@ -1362,9 +1370,13 @@ export function closeContextTargets(id: int32): void {
 		poolTargets[i] = poolTargets[last];
 		poolOwner[i] = poolOwner[last];
 		poolSerial[i] = poolSerial[last];
+		poolRow[i] = poolRow[last];
+		poolSeq[i] = poolSeq[last];
 		poolTargets.pop();
 		poolOwner.pop();
 		poolSerial.pop();
+		poolRow.pop();
+		poolSeq.pop();
 	}
 }
 
@@ -1376,14 +1388,35 @@ function adoptPoolContext(): void {
 	}
 }
 
+function oldestHeld(): int32 {
+	let best: int32 = -1;
+	for (let i: int32 = 0; i < (poolTargets.length as int32); i++) {
+		if (poolOwner[i] != adoptFrom || poolSerial[i] != adoptSerial) { continue; }
+		if (poolRow[i] == heldRow && (best < 0 || poolSeq[i] < poolSeq[best])) { best = i; }
+	}
+	return best;
+}
+
 function acquireTarget(w: int32, h: int32): RenderTarget {
 	adoptPoolContext();
 	const owner: DrawContext2D = currentContext();
+	if (adoptFrom >= 0) {
+		const held: int32 = oldestHeld();
+		if (held >= 0 && poolTargets[held].width == w && poolTargets[held].height == h) {
+			poolOwner[held] = owner.id;
+			poolSerial[held] = contextSerial(owner.id);
+			return poolTargets[held];
+		}
+		adoptMissed = true;
+	}
 	for (let i: int32 = 0; i < (poolTargets.length as int32); i++) {
 		const free: boolean = contextSerial(poolOwner[i]) != poolSerial[i];
 		if (free && poolTargets[i].width == w && poolTargets[i].height == h) {
 			poolOwner[i] = owner.id;
 			poolSerial[i] = contextSerial(owner.id);
+			poolRow[i] = heldRow;
+			poolSeq[i] = poolClock;
+			poolClock = poolClock + 1;
 			return poolTargets[i];
 		}
 	}
@@ -1391,6 +1424,9 @@ function acquireTarget(w: int32, h: int32): RenderTarget {
 	poolTargets.push(target);
 	poolOwner.push(owner.id);
 	poolSerial.push(contextSerial(owner.id));
+	poolRow.push(heldRow);
+	poolSeq.push(poolClock);
+	poolClock = poolClock + 1;
 	return target;
 }
 
@@ -1783,9 +1819,33 @@ function remapLaneRows(s: Scene2D, parent: int32, c0: int32, c1: int32): void {
 	}
 }
 
+function rowsTouched(s: Scene2D, slot: int32): boolean {
+	for (let p: int32 = slot; p < s.orderEnd[slot]; p++) {
+		const r: int32 = s.order[p];
+		if (s.queued[r] == s.patchSerial || !s.changed[r].isEmpty()) { return true; }
+	}
+	return false;
+}
+
+function filterClean(s: Scene2D, i: int32, old: DrawContext2D): boolean {
+	if (old.targetsPending || !old.frameLive || paintStateIn(old, i) != PaintState.InTarget) {
+		return false;
+	}
+	if (inScope() || s.viewShift != s.culledShift || rowsTouched(s, s.slots[i])) { return false; }
+	for (let k: int32 = 0; k < (s.filters[i].steps.length as int32); k++) {
+		const step: Filter = s.filters[i].steps[k];
+		if (step.kind !== FilterKind.Mask) { continue; }
+		const m: int32 = step.mask;
+		if (m < 0 || m >= (s.generations.length as int32) || s.generations[m] != step.maskGeneration
+			|| s.slots[m] == NO_SLOT || rowsTouched(s, s.slots[m])) { return false; }
+	}
+	return true;
+}
+
 function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | null): void {
 	setSpliceSource(old);
 	s.reused = 0;
+	freshFilters = 0;
 	const n: int32 = s.order.length as int32;
 	let p: int32 = 0;
 	while (p < n) {
@@ -1804,7 +1864,15 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 			p = end;
 		} else if (filtered(s, i)) {
 			markRows(s, p, end, PaintState.InTarget);
+			const keep: boolean = old !== null && filterClean(s, i, old as DrawContext2D);
+			heldRow = i;
+			adoptFrom = keep ? (old as DrawContext2D).id : -1;
+			adoptSerial = keep ? (old as DrawContext2D).resetSerial : 0;
+			adoptMissed = false;
 			drawFiltered(s, i, a, vw, vh);
+			adoptFrom = -1;
+			heldRow = NO_NODE_2D;
+			if (!keep || adoptMissed) { freshFilters = freshFilters + 1; }
 			p = end;
 		} else {
 			const na: float32 = a * s.paints[i].alpha;
@@ -1864,6 +1932,10 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 		}
 	}
 	while ((s.maskEnds.length as int32) > 0) { closeEnclosure(s); }
+	if (old !== null && freshFilters == 0 && !(old as DrawContext2D).targetsPending
+		&& (old as DrawContext2D).frameLive) {
+		currentContext().targetsPending = false;
+	}
 	setSpliceSource(null);
 }
 
@@ -1958,6 +2030,7 @@ function descend(s: Scene2D, d: int32, overlapping: boolean): void {
 			if (overlapping) { s.propagated[i] = s.patchSerial; }
 			const state: PaintState = paintStateOf(i);
 			if (state == PaintState.InTarget || state == PaintState.InLanes) { s.scanNeeded = true; }
+			if (state == PaintState.InTarget) { s.queued[i] = s.patchSerial; }
 			if (moved && s.kinds[i] === DrawKind.Mask) { s.scanNeeded = true; }
 			const faded: boolean = alpha != s.alphas[i];
 			s.worlds[i] = world;
