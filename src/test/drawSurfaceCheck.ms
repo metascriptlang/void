@@ -12,12 +12,12 @@ import {
 	updateBuffer,
 } from "../gpu/draw";
 
-test "the draw surface binds two vertex buffers, the index buffer, nine views, five samplers and the instance offset" {
+test "the draw surface binds two vertex buffers, the index buffer, sixteen views, sixteen samplers and the instance offset" {
 	assert BINDING_VERTEX_BUFFER == 0;
 	assert BINDING_INDEX_BUFFER == 2;
 	assert BINDING_VIEW == 3;
-	assert BINDING_SAMPLER == BINDING_VIEW + 15;
-	assert BINDING_VERTEX_OFFSET == BINDING_SAMPLER + 8;
+	assert BINDING_SAMPLER == BINDING_VIEW + 16;
+	assert BINDING_VERTEX_OFFSET == BINDING_SAMPLER + 16;
 	assert BINDING_LENGTH == BINDING_VERTEX_OFFSET + 1;
 }
 
