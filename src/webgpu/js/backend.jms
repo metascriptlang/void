@@ -5,6 +5,7 @@ import {
 	BindingKind,
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_COLOR_ATTACHMENTS,
+	GPU_MAX_SHADER_BINDINGS,
 	GPU_MAX_UNIFORM_BLOCKS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
@@ -311,7 +312,7 @@ struct ShaderSlot {
 	resourceLayout: Js;
 	uniforms: ShaderBinding[8];
 	uniformCount: int32;
-	resources: ShaderBinding[8];
+	resources: ShaderBinding[GPU_MAX_SHADER_BINDINGS];
 	resourceCount: int32;
 }
 
@@ -1268,7 +1269,7 @@ function layoutEntry(this binding: ShaderBinding): Js {
 }
 
 function layoutOf(
-	bindings: ShaderBinding[8],
+	bindings: Readonly<Span<ShaderBinding>>,
 	count: int32,
 	label: string | null,
 ): Js {
@@ -1328,6 +1329,9 @@ export function createShaderModule(
 			slot.uniforms[slot.uniformCount] = native;
 			slot.uniformCount += 1;
 		} else {
+			if (slot.resourceCount == GPU_MAX_SHADER_BINDINGS) {
+				stop(`shader '${descriptor.label ?? ""}' has over ${GPU_MAX_SHADER_BINDINGS} resource bindings (binding ${native.binding})`);
+			}
 			slot.resources[slot.resourceCount] = native;
 			slot.resourceCount += 1;
 		}

@@ -1690,12 +1690,12 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 			if (writable) { slot.writes = true; }
 		}
 		const dummy = kind == BindingKind.Sampler && binding == DUMMY_SAMPLER_BINDING;
-		if (!dummy) { addResource(slot, resource); }
+		if (!dummy) { addResource(slot, resource, descriptor.label); }
 		if (kind == BindingKind.Sampler) {
 			if (descriptor.bindings[i].textureBinding < 0) {
 				stop(`sampler binding ${binding} names no texture binding; GL samples through combined pairs`);
 			}
-			if (slot.pairCount == MAX_TEXTURE_PAIRS) { stop("a shader module has over 16 texture-sampler pairs"); }
+			if (slot.pairCount == MAX_TEXTURE_PAIRS) { stop(`shader ${labelOf(descriptor.label)} has over ${MAX_TEXTURE_PAIRS} texture-sampler pairs (sampler binding ${binding})`); }
 			slot.pairs[slot.pairCount] = {
 				samplerBinding: binding,
 				textureBinding: descriptor.bindings[i].textureBinding,
@@ -1744,11 +1744,11 @@ function bindingWritable(binding: GPUShaderBinding): boolean {
 	return false;
 }
 
-function addResource(ref slot: ShaderSlot, resource: ResourceBinding): void {
+function addResource(ref slot: ShaderSlot, resource: ResourceBinding, label: string | null): void {
 	for (let r = 0; r < slot.resourceCount; r++) {
 		if (slot.resources[r].binding == resource.binding && slot.resources[r].kind == resource.kind) { return; }
 	}
-	if (slot.resourceCount == MAX_SHADER_RESOURCES) { stop("a shader module has over 24 resources"); }
+	if (slot.resourceCount == MAX_SHADER_RESOURCES) { stop(`shader ${labelOf(label)} has over ${MAX_SHADER_RESOURCES} resources (binding ${resource.binding})`); }
 	slot.resources[slot.resourceCount] = resource;
 	slot.resourceCount += 1;
 }

@@ -1212,6 +1212,9 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 			slot.uniforms[slot.uniformCount] = native;
 			slot.uniformCount += 1;
 		} else {
+			if (slot.resourceCount == GPU_MAX_BIND_GROUP_ENTRIES) {
+				stop(`shader ${labelOf(descriptor.label)} has over ${GPU_MAX_BIND_GROUP_ENTRIES} resource bindings (binding ${native.binding})`);
+			}
 			slot.resources[slot.resourceCount] = native;
 			slot.resourceCount += 1;
 		}
