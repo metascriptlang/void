@@ -35,6 +35,7 @@ extern function voidRunConfigured(
 	init: () => void, frame: () => void,
 ): void;
 
+// VOID_LOD_LIT=1 draws a LitTextured biased program under full ambient light instead of the unlit one.
 // A 64 by 64 texture whose seven mip levels are each a flat colour (level 0 red, 1 green,
 // 2 blue, then yellow, magenta, cyan, white), drawn one texel per pixel: the sampled level is the
 // material's mip bias, rounded, so a bias of 2 must show level 2's blue where a bias of 0 shows
@@ -52,6 +53,7 @@ const COLOURS: Vec<uint32> = [
 	0xFF0000FF, 0xFF00FF00, 0xFFFF0000, 0xFF00FFFF, 0xFFFF00FF, 0xFFFFFF00, 0xFFFFFFFF,
 ];
 const FRAMES: int32 = 3;
+const lit: boolean = voidCaptureEnvInt("VOID_LOD_LIT", 0) != 0;
 const bias: int32 = voidCaptureEnvInt("VOID_LOD_BIAS", 0);
 const expected: int32 = voidCaptureEnvInt("VOID_LOD_EXPECT", bias);
 const context: DrawContext = DrawContext.withUniformCapacity(
@@ -65,7 +67,7 @@ let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let stage: int32 = 0;
 
 function fail(message: string): void {
-	console.log(`FAIL lod bias ${bias}: stage ${stage}: ${message}`);
+	console.log(`FAIL lod bias ${bias} lit ${lit}: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
 }
 
@@ -101,7 +103,8 @@ function chain(): TextureId {
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
-	const key: ProgramKey = ProgramKey.of(Program.UnlitTextured).withLodBias();
+	const key: ProgramKey =
+		ProgramKey.of(lit ? Program.LitTextured : Program.UnlitTextured).withLodBias();
 	let values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	appendLodBias(values, key, bias as float32);
 	const reserved: Result<UniformBlock, UniformError> =
@@ -125,7 +128,7 @@ function init(): void {
 		scene, scene.rootId(), Transform3D.identity(), uploaded.value, added.value,
 	);
 	if (!placed.ok) { unreachable; }
-	setAmbient(scene, vec3(0.5, 0.5, 0.5));
+	setAmbient(scene, lit ? vec3(1.0, 1.0, 1.0) : vec3(0.5, 0.5, 0.5));
 }
 
 function viewOf(): CameraView {
@@ -152,7 +155,7 @@ function check(view: CameraView): void {
 	const red: int64 = word & 0xFF;
 	const green: int64 = (word >> 8) & 0xFF;
 	const blue: int64 = (word >> 16) & 0xFF;
-	console.log(`lod bias ${bias}: centre ${rgb}, level ${expected} is r${red} g${green} b${blue}`);
+	console.log(`lod bias ${bias} lit ${lit}: centre ${rgb}, level ${expected} is r${red} g${green} b${blue}`);
 	if (!near((rgb >> 16) & 0xFF, red) || !near((rgb >> 8) & 0xFF, green) ||
 		!near(rgb & 0xFF, blue)) {
 		fail(`the centre drew ${rgb}, not level ${expected}`);
@@ -173,7 +176,7 @@ function frame(): void {
 	check(view);
 	stage = stage + 1;
 	if (stage < FRAMES) { return; }
-	console.log(`PASS lod bias ${bias}: the centre is mip level ${expected}'s colour`);
+	console.log(`PASS lod bias ${bias} lit ${lit}: the centre is mip level ${expected}'s colour`);
 	voidCaptureExit(0);
 }
 
