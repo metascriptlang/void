@@ -48,6 +48,7 @@ import {
 	textureDimensions,
 	textureLoad,
 	textureSample,
+	textureSampleBias,
 	textureSampleLevel,
 	transpose,
 	trunc,
@@ -272,6 +273,13 @@ export struct PbrEmissiveMaterialParams {
 	emissive: Vec4f;
 }
 
+// gpu3d.ms LOD_BIAS_*: a mip-bias key's block, the plain one and then the bias.
+export struct LodBiasMaterialParams {
+	material: Vec4f;
+	materialColor: Vec4f;
+	lodBias: Vec4f;
+}
+
 // gpu3d.ms COLOR_TRANSFORM_*: a colour-transform key's own block, then the transform's floats.
 export struct ColorTransformMaterialParams {
 	material: Vec4f;
@@ -397,6 +405,7 @@ export struct LitBindings {
 	@binding(3) pbrEmissiveMaterialParams: PbrEmissiveMaterialParams;
 	@binding(3) colorTransformMaterialParams: ColorTransformMaterialParams;
 	@binding(3) pbrColorTransformMaterialParams: PbrColorTransformMaterialParams;
+	@binding(3) lodBiasMaterialParams: LodBiasMaterialParams;
 	@binding(1) lightParams: LightParams;
 	@binding(6) frameParams: FrameParams;
 	@binding(5) shadowParams: ShadowParams;
@@ -428,6 +437,7 @@ export struct UnlitBindings {
 	@binding(3) unlitMaterialParams: UnlitMaterialParams;
 	@binding(3) movingUnlitMaterialParams: MovingUnlitMaterialParams;
 	@binding(3) colorTransformUnlitMaterialParams: ColorTransformMaterialParams;
+	@binding(3) lodBiasUnlitMaterialParams: LodBiasMaterialParams;
 	@binding(6) frameParams: FrameParams;
 	@binding(0) baseTexture: Texture2d;
 	@binding(0) baseSampler: Sampler;
@@ -454,6 +464,7 @@ export struct LitKey {
 	@feature(COLOR_TRANSFORM) colorTransform: boolean;
 	@feature(CUBE_MAP) cubeMap: boolean;
 	@feature(CUBE_REFLECTION) cubeReflection: boolean;
+	@feature(LOD_BIAS) lodBias: boolean;
 }
 
 export struct LitOutput {
@@ -1501,31 +1512,35 @@ function moving(b: LitBindings, key: LitKey): boolean {
 // texture or a dissolve reads them, the emissive ones when the key emits. Each reader below
 // picks the member from the block the program declares.
 export function materialOf(b: LitBindings, key: LitKey): Vec4f {
-	if (key.pbr) {
-		if (key.emissive) {
-			return b.pbrEmissiveMaterialParams.material;
-		} else {
-			if (key.colorTransform) {
-				return b.pbrColorTransformMaterialParams.material;
-			} else {
-				return b.pbrMaterialParams.material;
-			}
-		}
+	if (key.lodBias) {
+		return b.lodBiasMaterialParams.material;
 	} else {
-		if (key.uvTransform || key.backTexture || key.dissolve) {
+		if (key.pbr) {
 			if (key.emissive) {
-				return b.movingEmissiveMaterialParams.material;
-			} else {
-				return b.movingMaterialParams.material;
-			}
-		} else {
-			if (key.emissive) {
-				return b.emissiveMaterialParams.material;
+				return b.pbrEmissiveMaterialParams.material;
 			} else {
 				if (key.colorTransform) {
-					return b.colorTransformMaterialParams.material;
+					return b.pbrColorTransformMaterialParams.material;
 				} else {
-					return b.materialParams.material;
+					return b.pbrMaterialParams.material;
+				}
+			}
+		} else {
+			if (key.uvTransform || key.backTexture || key.dissolve) {
+				if (key.emissive) {
+					return b.movingEmissiveMaterialParams.material;
+				} else {
+					return b.movingMaterialParams.material;
+				}
+			} else {
+				if (key.emissive) {
+					return b.emissiveMaterialParams.material;
+				} else {
+					if (key.colorTransform) {
+						return b.colorTransformMaterialParams.material;
+					} else {
+						return b.materialParams.material;
+					}
 				}
 			}
 		}
@@ -1533,31 +1548,35 @@ export function materialOf(b: LitBindings, key: LitKey): Vec4f {
 }
 
 export function materialColorOf(b: LitBindings, key: LitKey): Vec4f {
-	if (key.pbr) {
-		if (key.emissive) {
-			return b.pbrEmissiveMaterialParams.materialColor;
-		} else {
-			if (key.colorTransform) {
-				return b.pbrColorTransformMaterialParams.materialColor;
-			} else {
-				return b.pbrMaterialParams.materialColor;
-			}
-		}
+	if (key.lodBias) {
+		return b.lodBiasMaterialParams.materialColor;
 	} else {
-		if (key.uvTransform || key.backTexture || key.dissolve) {
+		if (key.pbr) {
 			if (key.emissive) {
-				return b.movingEmissiveMaterialParams.materialColor;
-			} else {
-				return b.movingMaterialParams.materialColor;
-			}
-		} else {
-			if (key.emissive) {
-				return b.emissiveMaterialParams.materialColor;
+				return b.pbrEmissiveMaterialParams.materialColor;
 			} else {
 				if (key.colorTransform) {
-					return b.colorTransformMaterialParams.materialColor;
+					return b.pbrColorTransformMaterialParams.materialColor;
 				} else {
-					return b.materialParams.materialColor;
+					return b.pbrMaterialParams.materialColor;
+				}
+			}
+		} else {
+			if (key.uvTransform || key.backTexture || key.dissolve) {
+				if (key.emissive) {
+					return b.movingEmissiveMaterialParams.materialColor;
+				} else {
+					return b.movingMaterialParams.materialColor;
+				}
+			} else {
+				if (key.emissive) {
+					return b.emissiveMaterialParams.materialColor;
+				} else {
+					if (key.colorTransform) {
+						return b.colorTransformMaterialParams.materialColor;
+					} else {
+						return b.materialParams.materialColor;
+					}
 				}
 			}
 		}
@@ -2478,6 +2497,10 @@ export function litTexturedFs(
 	const sampleUv: SampleUv = { baseUv: uv, nextUv: uv, blend: 0.0 };
 	const sampled = hook(sampleUv);
 	let texel = textureSample(b.baseTexture, b.baseSampler, sampled.baseUv);
+	if (key.lodBias) {
+		texel = textureSampleBias(b.baseTexture, b.baseSampler, sampled.baseUv,
+			b.lodBiasMaterialParams.lodBias.x);
+	}
 	if (sampled.blend > 0.0) {
 		texel = mix(texel, textureSample(b.baseTexture, b.baseSampler, sampled.nextUv),
 			sampled.blend);
@@ -2497,7 +2520,11 @@ export function litTexturedFs(
 	const surfaceNormal = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
 	let n = surfaceNormal;
 	if (key.normalMap) {
-		const normalTexel = textureSample(b.normalTexture, b.baseSampler, uv).rgb;
+		let normalTexel = textureSample(b.normalTexture, b.baseSampler, uv).rgb;
+		if (key.lodBias) {
+			normalTexel = textureSampleBias(b.normalTexture, b.baseSampler, uv,
+				b.lodBiasMaterialParams.lodBias.x).rgb;
+		}
 		const face = faceOf(params.z, input.frontFacing);
 		n = mappedNormal(normalize(input.worldNormal), input.worldTangent, face, normalTexel);
 	}
@@ -2565,25 +2592,33 @@ export function shadowLitTexturedFs(
 }
 
 export function materialOf(b: UnlitBindings, key: LitKey): Vec4f {
-	if (key.uvTransform || key.backTexture || key.dissolve) {
-		return b.movingUnlitMaterialParams.material;
+	if (key.lodBias) {
+		return b.lodBiasUnlitMaterialParams.material;
 	} else {
-		if (key.colorTransform) {
-			return b.colorTransformUnlitMaterialParams.material;
+		if (key.uvTransform || key.backTexture || key.dissolve) {
+			return b.movingUnlitMaterialParams.material;
 		} else {
-			return b.unlitMaterialParams.material;
+			if (key.colorTransform) {
+				return b.colorTransformUnlitMaterialParams.material;
+			} else {
+				return b.unlitMaterialParams.material;
+			}
 		}
 	}
 }
 
 export function materialColorOf(b: UnlitBindings, key: LitKey): Vec4f {
-	if (key.uvTransform || key.backTexture || key.dissolve) {
-		return b.movingUnlitMaterialParams.materialColor;
+	if (key.lodBias) {
+		return b.lodBiasUnlitMaterialParams.materialColor;
 	} else {
-		if (key.colorTransform) {
-			return b.colorTransformUnlitMaterialParams.materialColor;
+		if (key.uvTransform || key.backTexture || key.dissolve) {
+			return b.movingUnlitMaterialParams.materialColor;
 		} else {
-			return b.unlitMaterialParams.materialColor;
+			if (key.colorTransform) {
+				return b.colorTransformUnlitMaterialParams.materialColor;
+			} else {
+				return b.unlitMaterialParams.materialColor;
+			}
 		}
 	}
 }
@@ -2628,6 +2663,10 @@ export function unlitTexturedFs(
 		}
 	}
 	let texel = textureSample(b.baseTexture, b.baseSampler, baseUv);
+	if (key.lodBias) {
+		texel = textureSampleBias(b.baseTexture, b.baseSampler, baseUv,
+			b.lodBiasUnlitMaterialParams.lodBias.x);
+	}
 	if (blend > 0.0) {
 		texel = mix(texel, textureSample(b.baseTexture, b.baseSampler, nextUv), blend);
 	}

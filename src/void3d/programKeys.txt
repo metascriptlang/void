@@ -421,3 +421,15 @@ litTexturedCubeMap LIT_TEXTURED CORE CUBE_MAP litTexturedVs litTexturedFs LIT_TE
 litTexturedCubeReflection LIT_TEXTURED CORE CUBE_MAP:CUBE_REFLECTION litTexturedVs litTexturedFs LIT_TEXTURED
 litTexturedShadowedCubeMap LIT_TEXTURED CORE SHADOWED:CUBE_MAP litTexturedVs litTexturedFs LIT_TEXTURED
 litTexturedShadowedCubeReflection LIT_TEXTURED CORE SHADOWED:CUBE_MAP:CUBE_REFLECTION litTexturedVs litTexturedFs LIT_TEXTURED
+# A mip bias on the base and normal textures of a plain textured surface (shader3d.ms sampleBase):
+# one vec4 after the key's own block, gpu3d.ms LOD_BIAS_*.
+litTexturedLodBias LIT_TEXTURED CORE LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedShadowedLodBias LIT_TEXTURED CORE SHADOWED:LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedNormalMrtLodBias LIT_TEXTURED CORE NORMAL_MRT:LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedShadowedNormalMrtLodBias LIT_TEXTURED CORE SHADOWED:NORMAL_MRT:LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED
+litTexturedNormalMapLodBias LIT_TEXTURED CORE NORMAL_MAP:LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED_TANGENT
+litTexturedNormalMapShadowedLodBias LIT_TEXTURED CORE NORMAL_MAP:SHADOWED:LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED_TANGENT
+litTexturedNormalMapNormalMrtLodBias LIT_TEXTURED CORE NORMAL_MAP:NORMAL_MRT:LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED_TANGENT
+litTexturedNormalMapShadowedNormalMrtLodBias LIT_TEXTURED CORE NORMAL_MAP:SHADOWED:NORMAL_MRT:LOD_BIAS litTexturedVs litTexturedFs LIT_TEXTURED_TANGENT
+unlitTexturedLodBias UNLIT_TEXTURED CORE LOD_BIAS unlitTexturedVs unlitTexturedFs LIT_TEXTURED
+unlitTexturedNormalMrtLodBias UNLIT_TEXTURED CORE NORMAL_MRT:LOD_BIAS unlitTexturedVs unlitTexturedFs LIT_TEXTURED

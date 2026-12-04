@@ -36,6 +36,9 @@ import {
 	COLOR_TRANSFORM_LENGTH,
 	COLOR_TRANSFORM_MATRIX,
 	colorTransformBase,
+	LOD_BIAS_LENGTH,
+	LOD_BIAS_VALUE,
+	lodBiasBase,
 } from "./gpu3d";
 import { Mat4, Vec3 } from "../math/math3d";
 import { PbrProperties, PbrResponseError, PBR_DEFAULT_REFLECTANCE } from "./pbrResponse";
@@ -435,4 +438,18 @@ export function appendColorTransform(
 	values[base + COLOR_TRANSFORM_ADD] = add.x;
 	values[base + COLOR_TRANSFORM_ADD + 1] = add.y;
 	values[base + COLOR_TRANSFORM_ADD + 2] = add.z;
+}
+
+// `values`, a mip-bias key's plain block, with the bias appended after it (gpu3d.ms LOD_BIAS_*):
+// `levels` added to the mip level every sample of the base and normal textures picks, so 0 changes
+// nothing and +2 reads two levels coarser.
+export function appendLodBias(ref values: Vec<float32>, key: ProgramKey, levels: float32): void {
+	const base: int32 = lodBiasBase(key);
+	if (!key.lodBias || (values.length as int32) != base) {
+		console.log(`void3d: appendLodBias for ${key.describe()} over ` +
+			`${values.length} floats, not its block of ${base}`);
+		unreachable;
+	}
+	for (let i = 0; i < LOD_BIAS_LENGTH; i++) { values.push(0.0); }
+	values[base + LOD_BIAS_VALUE] = levels;
 }

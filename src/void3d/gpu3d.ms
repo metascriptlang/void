@@ -127,6 +127,10 @@ export struct ProgramKey {
 	// REFLECTION_VIEW_SLOT and sampler REFLECTION_SAMPLER_SLOT.
 	cubeMap: boolean;
 	cubeReflection: boolean;
+	// A mip bias on the base and normal textures, from one float appended after the key's own block
+	// (LOD_BIAS_*): Bevy's `mip_bias` read by `textureSampleBias`, Heaps' Texture.lodBias held per
+	// material.
+	lodBias: boolean;
 }
 
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
@@ -135,6 +139,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
 		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: false, colorTransform: false, cubeMap: false, cubeReflection: false,
+		lodBias: false,
 	};
 }
 
@@ -240,6 +245,19 @@ export function withColorTransform(this key: ProgramKey): ProgramKey {
 	return { ...key, colorTransform: true };
 }
 
+// Only the plain textured lit and unlit programs in the colour pass: the pbr, moving, emissive and
+// colour-transform blocks have no variant that carries the bias, and a cutout's caster would cut at
+// another level than the colour pass.
+export function withLodBias(this key: ProgramKey): ProgramKey {
+	const textured: boolean = key.program == Program.LitTextured ||
+		key.program == Program.UnlitTextured;
+	if (!textured || key.preset != Preset.Core || key.pbr || key.moves() || key.emissive ||
+		key.colorTransform || key.cutout || key.cubeMap || key.premultiplied || key.skinned) {
+		return key.stopOnFeature("mip bias");
+	}
+	return { ...key, lodBias: true };
+}
+
 export function withCubeMap(this key: ProgramKey, reflection: boolean): ProgramKey {
 	const surface: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
 	if (!surface || key.pbr || key.colorTransform) { return key.stopOnFeature("cube map"); }
@@ -273,7 +291,7 @@ export function bits(this key: ProgramKey): int32 {
 		((key.pbr ? 1 : 0) << 17) | ((key.pbrMaps ? 1 : 0) << 18) |
 		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20) |
 		((key.colorTransform ? 1 : 0) << 21) | ((key.cubeMap ? 1 : 0) << 22) |
-		((key.cubeReflection ? 1 : 0) << 23);
+		((key.cubeReflection ? 1 : 0) << 23) | ((key.lodBias ? 1 : 0) << 24);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -290,7 +308,8 @@ export function describe(this key: ProgramKey): string {
 	const pbr: string = (key.pbr ? " pbr" : "") + (key.pbrMaps ? " pbr-maps" : "") +
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
 	const transform: string = (key.colorTransform ? " colour-transform" : "") +
-		(key.cubeMap ? (key.cubeReflection ? " cube-reflection" : " cube-map") : "");
+		(key.cubeMap ? (key.cubeReflection ? " cube-reflection" : " cube-map") : "") +
+		(key.lodBias ? " lod-bias" : "");
 	const features: string =
 		`${premultiplied}${cutout}${shadowed}${uv}${back}${dissolve}${emissive}${normalMap}` +
 		skin + normalMrt + pbr + transform;
@@ -435,7 +454,7 @@ export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: key.parallax && key.cutout, colorTransform: false, cubeMap: false,
-		cubeReflection: false,
+		cubeReflection: false, lodBias: false,
 	};
 	if (!declares(cast)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(cast);
@@ -794,6 +813,16 @@ export const COLOR_TRANSFORM_LENGTH: int32 = 20;
 
 export function colorTransformBase(key: ProgramKey): int32 {
 	return emissiveBase(key) + (key.emissive ? EMISSIVE_LENGTH : 0);
+}
+
+// A mip-bias key's one vec4 at lodBiasBase(key): the bias in levels in x, 0 sampling as
+// `textureSample` does and +2 reading two levels coarser. A key with the bias has none of the
+// features that append before it, so it follows the plain block.
+export const LOD_BIAS_VALUE: int32 = 0;
+export const LOD_BIAS_LENGTH: int32 = 4;
+
+export function lodBiasBase(key: ProgramKey): int32 {
+	return colorTransformBase(key) + (key.colorTransform ? COLOR_TRANSFORM_LENGTH : 0);
 }
 
 // A billboard material's block (binding=2): its colour, then at BILLBOARD_LIGHT 0 to leave the
