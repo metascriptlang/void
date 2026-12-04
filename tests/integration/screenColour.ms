@@ -46,6 +46,10 @@ extern function voidRunConfigured(
 ): void;
 
 const SIZE: int32 = 64;
+// Windows gives no client area under 120 pixels wide (measured on d87: 120x64 for a 64x64 request),
+// so the window is asked for a width it can have; the stairs and every check stay in the SIZE square.
+const WIDTH: int32 = 128;
+const HEIGHT: int32 = SIZE;
 // FXAA samples up to its span of 8 texels away; past it a stair sees only the staircase.
 const MARGIN: int32 = 10;
 const STEP: float32 = 0.813443 * 255.0;
@@ -137,10 +141,10 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
 	let stairs: Vec<uint32> = [];
-	for (let y = 0; y < SIZE; y++) {
-		for (let x = 0; x < SIZE; x++) { stairs.push(x > y ? 0xFFFFFFFF : 0xFF000000); }
+	for (let y = 0; y < HEIGHT; y++) {
+		for (let x = 0; x < WIDTH; x++) { stairs.push(x > y ? 0xFFFFFFFF : 0xFF000000); }
 	}
-	stairsCopy = copyOf(texture(stairs, SIZE, SIZE));
+	stairsCopy = copyOf(texture(stairs, WIDTH, HEIGHT));
 	flatCopy = copyOf(texture([SOURCE_PIXEL], 1, 1));
 	maskCopy = copyOf(texture([MASK_PIXEL], 1, 1));
 	const added: Result<MaterialId, MaterialError> =
@@ -240,7 +244,9 @@ function checkMatrix(): void {
 }
 
 function frame(): void {
-	if (fbWidth() != SIZE || fbHeight() != SIZE) { fail("the framebuffer size changed"); }
+	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) {
+		fail(`the framebuffer size changed: ${fbWidth()}x${fbHeight()}`);
+	}
 	core.openPrepare();
 	const began: Result<boolean, RendererError> = beginFrame(core, empty, camera, lights);
 	if (!began.ok) {
@@ -252,9 +258,9 @@ function frame(): void {
 		colorMatrix.adoptContext();
 	}
 	closePrepare(core);
-	source.resize(SIZE, SIZE);
-	maskTarget.resize(SIZE, SIZE);
-	result.resize(SIZE, SIZE);
+	source.resize(WIDTH, HEIGHT);
+	maskTarget.resize(WIDTH, HEIGHT);
+	result.resize(WIDTH, HEIGHT);
 	if (frames == 0) {
 		drawInto(source, stairsCopy);
 		fxaa.draw(core, source, result);
@@ -285,4 +291,4 @@ function frame(): void {
 	voidCaptureExit(0);
 }
 
-voidRunConfigured(SIZE, SIZE, 1, 0, init, frame);
+voidRunConfigured(WIDTH, HEIGHT, 1, 0, init, frame);
