@@ -1847,8 +1847,8 @@ function descend(scene: Scene3D, row: int32, ref skipped: boolean): int32 {
 		scene.flags[index] = flags.excl(NodeFlag.PosChanged);
 		synced = synced + 1;
 		scene.markItemDirty(index);
-		for (const child of scene.nodes[index].children) {
-			scene.stack[depth] = child;
+		for (let at = (scene.nodes[index].children.length as int32) - 1; at >= 0; at--) {
+			scene.stack[depth] = scene.nodes[index].children[at];
 			depth = depth + 1;
 		}
 	}
