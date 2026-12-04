@@ -6866,7 +6866,7 @@ picture, not the cost. m1m, Metal, release, 1 sample, framebuffer 1800x1080 (the
 - benchFoxes: CPU frame 9.79-9.97 ms = samplePose 1.72-1.79 + syncWorld 0.96-0.97 + skinSync
   3.16-3.23 + prepareFrame 3.55-3.58 (shadow cascades about 2.0 of it) + 0.32; 4,016 draws and
   12.3 MB of per-draw palette uniforms a frame; 1000 of 1000 foxes in view, 24 joints each. The
-  frame reads 16.6 ms because the Metal host does not honour AutoNoVsync.
+  frame read 16.6 ms because the Metal host did not honour AutoNoVsync then (fixed 2026-12-04, below).
 Gaps the ports show: no `receiveShadows` on `GltfMaterialSetup` (benchFoxes rewrites each
 fox material's program key to its shadowed form), no frame step for the skin sync or the
 palette upload, the cluster assignment not kept for a light count, and the Metal host's present
@@ -7013,6 +7013,19 @@ measured: the GPU. `BENCH_LIGHTS_GPU=1` reads the door's timer, and on Metal it 
 130-155 ms a frame with both passes equal, longer than the 46 ms between frames, so the timer is not
 read as GPU time here; the frame interval is vsync-quantized on this host (the Metal host ignores
 AutoNoVsync). The upload saving belongs on d87.
+
+**The Metal host honours AutoNoVsync (2026-12-04).** Nothing on macOS read `voidPresentMode()`:
+the window's `CAMetalLayer` kept `displaySyncEnabled` on and the frames came from the display link.
+The layer is now made with `displaySyncEnabled = voidPresentMode() != 1` (`bridgeEmbed.m`, and
+`metalSurface.m` for the other views) and mode 1 drives frames from a zero-interval timer, as
+wgpu-hal's Immediate mode turns display sync off (`metal/surface.rs:268-271`); sokol only turns
+display sync off and keeps the display link. m1m, `benchCubes` 2000 cubes, 1 sample, mode 1:
+13.61 / 13.69 -> 6.77 / 6.78 ms a frame. With it, the GPU timer reads below the frame interval:
+`BENCH_LIGHTS_GPU=1` at 2000 lights 6.02 ms GPU in a 6.68 ms frame, and at 100k lights 24.4 ms GPU
+in a 126.8 ms frame (on the local Mac, no remote Mac free). `sampleTimestamps` on m1m gives equal CPU
+and GPU deltas, so its ticks are nanoseconds and the timer needs no calibration there; an M3-class
+device was not checked. The 130-155 ms above was read under the display-synced host and did not
+reproduce.
 
 **Where the batched cull's time goes (2026-11-23).** The walk's 10 ms that `b69c3358` could not
 place was the bench's view, not the merge. flowCubes' mesh was external with empty bounds, so no
