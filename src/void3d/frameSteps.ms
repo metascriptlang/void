@@ -11,7 +11,15 @@ export const STEP_STAGE_CUT: int32 = 6;
 export const STEP_STAGE_ROWS: int32 = 7;
 export const STEP_APPEND_ROWS: int32 = 8;
 export const STEP_DRAW_LOOP: int32 = 9;
-export const STEP_COUNT: int32 = 10;
+export const STEP_SHADOW_PASS: int32 = 10;
+export const STEP_SHADOW_SETUP: int32 = 11;
+export const STEP_SHADOW_CASTERS: int32 = 12;
+export const STEP_BEGIN_FRAME: int32 = 13;
+export const STEP_SHADOW_CULL: int32 = 14;
+export const STEP_SKIN_MOVED: int32 = 15;
+export const STEP_SKIN_POSE: int32 = 16;
+export const STEP_SKIN_BOUNDS: int32 = 17;
+export const STEP_COUNT: int32 = 18;
 
 let timing: boolean = false;
 let spent: Vec<float64> = [];

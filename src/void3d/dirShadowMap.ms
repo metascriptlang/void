@@ -6,6 +6,7 @@
 // face (shader3d.ms cubeShadowAt).
 
 import { Vec3, Mat4, vec3, identity } from "../math/math3d";
+import { STEP_SHADOW_SETUP, STEP_SHADOW_CASTERS, STEP_SHADOW_CULL, stepClock, endStep } from "./frameSteps";
 import {
 	Program,
 	ProgramKey,
@@ -660,6 +661,7 @@ function drawSunShadows(
 	if (shadow.mode != ShadowMode.Dynamic) {
 		return drawCachedSun(shadow, items, basis, viewForward(cameraInverse));
 	}
+	const setupStart: float64 = stepClock();
 	collectCasters(shadow.casters, items, context.materials);
 	const casters: Bounds3D = casterBounds(shadow, items, basis);
 	const range: ShadowRange =
@@ -667,6 +669,7 @@ function drawSunShadows(
 	const layers: SunLayers = sunLayers(shadow, casters, basis, cameraInverse, range);
 	shadow.viewProj = layers.clips[0];
 	shadow.packSun(layers, mapMatrix(), viewForward(cameraInverse));
+	const _setup: float64 = endStep(STEP_SHADOW_SETUP, setupStart);
 	let bases: Vec<CameraBasis> = [];
 	for (const _clip of layers.clips) { bases.push(basis); }
 	return drawLayers(shadow, items, bases, layers.clips, false);
@@ -993,16 +996,20 @@ function drawLayers(
 		shadow.sampler = Sampler.create(shadow.sampler.filter, shadow.sampler.wrap);
 	}
 	const anyCasters: boolean = shadow.casters.count > 0;
+	let cullStart: float64 = stepClock();
 	if (anyCasters) { sortCasters(shadow.casters, items); }
+	cullStart = endStep(STEP_SHADOW_CULL, cullStart);
 	shadow.layerCasters.count = 0;
 	let drawn: int32 = 0;
 	for (let layer = 0; layer < (clips.length as int32); layer++) {
+		cullStart = stepClock();
 		if (anyCasters) {
 			const _culled: int32 = filterFrustumInto(
 				shadow.layerCasters, shadow.casters, items, context.meshData,
 				Frustum3D.fromMatrix(clips[layer]),
 			);
 		}
+		const _filtered: float64 = endStep(STEP_SHADOW_CULL, cullStart);
 		clips[layer].writeTo(shadow.cameraValues[0..16], 0);
 		shadow.cameraValues[16] = bases[layer].right.x;
 		shadow.cameraValues[17] = bases[layer].right.y;
@@ -1019,7 +1026,9 @@ function drawLayers(
 		if (copied) {
 			drawDepthCopy(shadow.copy, shadow.staticTarget.asTexture(), SHADOW_LAYOUT);
 		}
+		const castStart: float64 = stepClock();
 		drawCasters(shadow, items);
+		const _cast: float64 = endStep(STEP_SHADOW_CASTERS, castStart);
 		endPass();
 		drawn = drawn + shadow.layerCasters.count;
 	}

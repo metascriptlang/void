@@ -82,7 +82,7 @@ import {
 } from "./renderer";
 import { CameraView } from "./camera";
 import { ItemCulls } from "./itemCull";
-import { STEP_PICK_LODS, stepClock, endStep } from "./frameSteps";
+import { STEP_PICK_LODS, STEP_SHADOW_PASS, STEP_BEGIN_FRAME, stepClock, endStep } from "./frameSteps";
 
 export interface ForwardRenderer {
 	core: Renderer;
@@ -476,8 +476,10 @@ export function prepareFrame(
 	const picked: Result<void, RendererError> = pickMeshLods(renderer.core, items, camera, culls);
 	const _picked: float64 = endStep(STEP_PICK_LODS, pickStart);
 	if (!picked.ok) { return Result.err(fromCore(picked.error)); }
+	const beginStart: float64 = stepClock();
 	const began: Result<boolean, RendererError> =
 		beginFrame(renderer.core, items, camera, lights, culls);
+	const _begun: float64 = endStep(STEP_BEGIN_FRAME, beginStart);
 	if (!began.ok) { return Result.err(fromCore(began.error)); }
 	if (began.value) {
 		adoptContext(renderer);
@@ -502,7 +504,9 @@ export function prepareFrame(
 		toneMap.prepare(renderer.core, renderer.sampler.asHandle());
 	}
 
+	const shadowStart: float64 = stepClock();
 	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
+	const _shadowed: float64 = endStep(STEP_SHADOW_PASS, shadowStart);
 	const keepsDepth: boolean = renderer.core.phaseCount(Phase.Decal) +
 		renderer.core.phaseCount(Phase.DecalAfterToneMap) + renderer.core.phaseCount(Phase.BeforeToneMap) +
 		renderer.core.phaseCount(Phase.AfterToneMap) + renderer.core.phaseCount(Phase.Overlay) > 0;

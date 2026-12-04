@@ -51,6 +51,7 @@ import {
 	setSourceVertices,
 } from "./skinGeometry";
 import { syncSkinPose, jointsMoved } from "./skinPose";
+import { STEP_SKIN_MOVED, STEP_SKIN_POSE, STEP_SKIN_BOUNDS, stepClock, endStep } from "./frameSteps";
 import {
 	MorphData, MorphGeometry, MorphGeometryError, bind as bindMorphGeometry, publishMorphGeometry,
 } from "./morphGeometry";
@@ -2136,10 +2137,15 @@ export function syncSceneSkinGeometry(scene: Scene3D): Result<int32, SkinGeometr
 		if (geometry.pose.scene.serial != scene.serial) {
 			return Result.err(SkinGeometryError.Pose);
 		}
-		if (geometry.pose.jointsMoved() && !geometry.pose.syncSkinPose().ok) {
+		let moveStart: float64 = stepClock();
+		const moved: boolean = geometry.pose.jointsMoved();
+		moveStart = endStep(STEP_SKIN_MOVED, moveStart);
+		if (moved && !geometry.pose.syncSkinPose().ok) {
 			return Result.err(SkinGeometryError.Pose);
 		}
+		const _posed: float64 = endStep(STEP_SKIN_POSE, moveStart);
 	}
+	const boundsStart: float64 = stepClock();
 	let published: int32 = 0;
 	for (const instance of scene.meshes) {
 		const geometry = instance.skinGeometry;
@@ -2148,6 +2154,7 @@ export function syncSceneSkinGeometry(scene: Scene3D): Result<int32, SkinGeometr
 		const _joints: int32 = try geometry.syncBounds();
 		published += 1;
 	}
+	const _bounded: float64 = endStep(STEP_SKIN_BOUNDS, boundsStart);
 	return Result.ok(published);
 }
 

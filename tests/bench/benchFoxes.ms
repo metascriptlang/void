@@ -54,7 +54,7 @@ import {
 } from "../../src/void3d/forwardRenderer";
 import { endPass, commit } from "../../src/gpu/door";
 import {
-	STEP_COUNT, timeFrameSteps, clearFrameSteps, stepSpent,
+	STEP_COUNT, STEP_SHADOW_PASS, timeFrameSteps, clearFrameSteps, stepSpent,
 } from "../../src/void3d/frameSteps";
 import { beginScreenPass } from "../../src/gpu/target";
 import { GltfData, GltfDiagnostic, loadGlbDetailed, describe } from "../../src/void3d/gltf";
@@ -131,6 +131,7 @@ let windowStart: int32 = 0;
 const STEP_NAMES: Vec<string> = [
 	"pickMeshLods", "checkItems", "frameBlocks", "collectVisible", "sortByMaterial",
 	"sortOthers", "stageCut", "stageRows", "appendRows", "drawLoop",
+	"shadowPass", "shadowSetup", "shadowCasters", "beginFrame", "shadowCull", "skinMoved", "skinPose", "skinBounds",
 ];
 
 function stop(message: string): void {
@@ -456,6 +457,7 @@ function frame(): void {
 // The scene's sync split into its parts before refresh, so the skin's palette work reads apart
 // from the draw list's; refresh then finds the matrices and palettes current.
 function phasedFrame(t0: float64, t1: float64, t2: float64): void {
+	clearFrameSteps();
 	const _moved: int32 = syncWorld(scene);
 	const t3: float64 = performance.now();
 	const geometry: Result<int32, SceneSyncError> = syncSceneGeometry(scene);
@@ -470,7 +472,6 @@ function phasedFrame(t0: float64, t1: float64, t2: float64): void {
 	const view: CameraView = cameraView();
 	setCameraView(forward.core, view);
 	view.writeCameraBlock(cameraValues);
-	clearFrameSteps();
 	const t7: float64 = performance.now();
 	const prepared: Result<int32, ForwardError> =
 		prepareFrame(forward, items, cameraValues, lights, fbWidth(), fbHeight(), scene.itemCulls);
@@ -495,7 +496,7 @@ function phasedFrame(t0: float64, t1: float64, t2: float64): void {
 	let stepped: float64 = 0.0;
 	for (let step = 0; step < STEP_COUNT; step++) {
 		stepMs[step].push(stepSpent(step));
-		stepped = stepped + stepSpent(step);
+		if (step < STEP_SHADOW_PASS) { stepped = stepped + stepSpent(step); }
 	}
 	otherMs.push(t8 - t7 - stepped);
 }
