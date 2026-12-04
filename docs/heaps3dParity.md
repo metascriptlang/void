@@ -89,10 +89,18 @@ divergence by a row in `tests/PENDING3D.md`:
 
 Specular response and the material colour transform (ColorMatrix, ColorAdd) are built
 ([VOID3D.md](VOID3D.md#pbr-specular-and-the-material-colour-transform-2026-11-04)). Still open after
-this wave, by owner: per-material cube reflection and Heaps' `SpecularTexture` wait on a view
-slot the door does not have yet (gpu-ms); float, array and 3D
-textures, `lodBias`, depth clamp and wireframe on gpu-ms; environment, sky, mips and the production
-PBR model on the person's HOLDs (gpu-ms is closed, so the door items wait on a new owner). Built
+this wave: per-material cube reflection and Heaps' `SpecularTexture` wait on a 16th view slot
+(this arc, in work); environment, sky, mips and the production PBR model on the person's HOLDs.
+The door items are this arc's since gpu-ms closed (2026-11-24). Traced 2026-12-04: sampled
+`Rgba16f`/`Rgba32f` data images and array and cube render targets exist, and every backend
+advertises `float32-filterable`; still open are R/RG float and `Rgb10a2` formats in the door's
+`PixelFormat`, uploaded array and 3D images with their views (the device and the shader IR carry
+both), `lodBias` (WebGPU has no sampler bias, so it is a per-material `textureSampleBias` as
+Bevy's prepass does), depth clamp (`unclippedDepth` behind `depth-clip-control`, with a
+`frag_depth` fallback on GLES3/WebGL2 as Bevy's prepass) and wireframe (`polygonMode` behind a
+native-only feature, as wgpu and Bevy's `wireframe.rs`, refused on the web). Storage buffers,
+compute passes and indirect draws exist in the door; the GPU cull kernels are not wired into the
+renderer. Built
 since in serial lanes: `Object.cullingCollider` (`setCullingCollider`, `cullingColliderCheck`) and
 Heaps' `beforeTonemapping`, `afterTonemapping` and `overlay` passes
 ([VOID3D.md](VOID3D.md#tone-map-phases-as-built-2026-12-02), `tonePhaseCheck`, GPU readback not
