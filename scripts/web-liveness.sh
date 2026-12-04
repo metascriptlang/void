@@ -23,7 +23,7 @@ node --test scripts/webPresent.test.mjs > out/webPresent.test.log 2>&1 \
 	|| { echo "FAIL  web liveness: scripts/webPresent.test.mjs — see out/webPresent.test.log"; exit 1; }
 
 mkdir -p "$SHOTS"
-( cd web && exec python -m http.server "$PORT" >/dev/null 2>&1 ) &
+( exec python scripts/serveDir.py "$PORT" web >/dev/null 2>&1 ) &
 server=$!
 # Before the sleep, not after: a Ctrl-C in that window would otherwise leave the server
 # bound to the port and the next run would talk to the orphan.

@@ -37,7 +37,7 @@ if [ "${1:-}" != "--run" ]; then
 	rm -rf "$outside"
 fi
 
-( cd "$OUT" && exec python -m http.server "$PORT" > /dev/null 2>&1 ) &
+( exec python scripts/serveDir.py "$PORT" "$OUT" > /dev/null 2>&1 ) &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 sleep 2

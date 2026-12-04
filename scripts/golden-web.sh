@@ -63,7 +63,7 @@ if [ "${1:-}" != "--compare" ]; then
 	[ -x out/goldenRunner.exe ] || "$MSC" build $GOLDEN_DEFINES tests/golden/runner.ms --release --output=out/goldenRunner.exe > /dev/null 2>&1
 	VOID_SCENE_LIST=1 out/goldenRunner.exe > "$OUT/scenes.tsv"
 
-	( cd "$SERVE" && exec python -m http.server "$PORT" > /dev/null 2>&1 ) &
+	( exec python scripts/serveDir.py "$PORT" "$SERVE" > /dev/null 2>&1 ) &
 	server=$!
 	trap 'kill "$server" 2>/dev/null || true' EXIT
 	sleep 2
