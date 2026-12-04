@@ -28,6 +28,8 @@ import {
 	doorMakeCubeAttachmentView,
 	doorMakeArrayTargetImage,
 	doorMakeArrayAttachmentView,
+	doorMakeArrayImage,
+	doorMakeVolumeImage,
 	doorMakeDataImage,
 	doorUpdateDataFloats,
 	doorUpdateDataWords,
@@ -167,6 +169,18 @@ export function updateDataWords(image: uint32, data: Readonly<Span<uint32>>): bo
 
 export function makeArrayTargetImage(size: int32, layers: int32, format: PixelFormat): uint32 {
 	return doorMakeArrayTargetImage(size, layers, format as int32);
+}
+
+export function makeArrayImage<T>(
+	width: int32, height: int32, layers: int32, format: PixelFormat, data: Readonly<Span<T>>,
+): uint32 {
+	return doorMakeArrayImage(width, height, layers, format as int32, data);
+}
+
+export function makeVolumeImage<T>(
+	width: int32, height: int32, depth: int32, format: PixelFormat, data: Readonly<Span<T>>,
+): uint32 {
+	return doorMakeVolumeImage(width, height, depth, format as int32, data);
 }
 
 export function makeArrayAttachmentView(image: uint32, layer: int32): uint32 {

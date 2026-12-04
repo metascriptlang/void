@@ -88,6 +88,8 @@ import "./doorComputeCheck";
 import "./doorStencilCheck";
 import "./doorStorageCheck";
 import "./doorFloatTargetCheck";
+import "./doorArrayImageCheck";
+import "./doorVolumeImageCheck";
 import "./doorVertexStorageCheck";
 import "./doorBindCheck";
 import "./doorLastSlotCheck";

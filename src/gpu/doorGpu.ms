@@ -1175,6 +1175,72 @@ export function doorMakeArrayTargetImage(size: int32, layers: int32, format: int
 	return texture.id;
 }
 
+function layerBytes(width: int32, height: int32, depth: int32, format: GPUTextureFormat): int64 {
+	return (width as int64) * (height as int64) * (depth as int64) * texelBytes(format);
+}
+
+// Layers of one size uploaded as a 2d-array image, sampled as texture_2d_array. `data` is every
+// layer's rows, layer 0 first, tightly packed in `format`'s texels; 0 when it is not exactly that.
+export function doorMakeArrayImage<T>(
+	width: int32, height: int32, layers: int32, format: int32, data: Readonly<Span<T>>,
+): uint32 {
+	const pixelFormat = format as PixelFormat;
+	if (width <= 0 || height <= 0 || layers < 1 || isDepthFormat(pixelFormat)) { return 0; }
+	const textureFormat = textureFormatOf(pixelFormat);
+	if ((data.length as int64) * (sizeof(T) as int64) != layerBytes(width, height, layers, textureFormat)) {
+		return 0;
+	}
+	const size: GPUExtent3D = { width, height, depthOrArrayLayers: layers };
+	const texture = makeTexture({
+		label: "makeArrayImage",
+		size,
+		format: textureFormat,
+		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+		sampleCount: 1,
+		textureBindingViewDimension: "2d-array",
+	}, false);
+	if (texture.id == 0) { return 0; }
+	device.queue.writeTexture(
+		{ texture },
+		data,
+		{ offset: 0, bytesPerRow: width * (texelBytes(textureFormat) as int32), rowsPerImage: height },
+		size,
+	);
+	arrayImages.push(texture.id);
+	return texture.id;
+}
+
+// A width x height x depth volume uploaded as a 3d image, sampled as texture_3d; `data` is slice 0
+// first, tightly packed. Only sampling is exposed: a 3d slice as a render attachment is refused by
+// name on Vulkan (vulkan/pass.ms), so no volume target exists to differ per backend.
+export function doorMakeVolumeImage<T>(
+	width: int32, height: int32, depth: int32, format: int32, data: Readonly<Span<T>>,
+): uint32 {
+	const pixelFormat = format as PixelFormat;
+	if (width <= 0 || height <= 0 || depth < 1 || isDepthFormat(pixelFormat)) { return 0; }
+	const textureFormat = textureFormatOf(pixelFormat);
+	if ((data.length as int64) * (sizeof(T) as int64) != layerBytes(width, height, depth, textureFormat)) {
+		return 0;
+	}
+	const size: GPUExtent3D = { width, height, depthOrArrayLayers: depth };
+	const texture = makeTexture({
+		label: "makeVolumeImage",
+		size,
+		format: textureFormat,
+		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+		sampleCount: 1,
+		dimension: "3d",
+	}, false);
+	if (texture.id == 0) { return 0; }
+	device.queue.writeTexture(
+		{ texture },
+		data,
+		{ offset: 0, bytesPerRow: width * (texelBytes(textureFormat) as int32), rowsPerImage: height },
+		size,
+	);
+	return texture.id;
+}
+
 export function doorMakeArrayAttachmentView(image: uint32, layer: int32): uint32 {
 	if (layer < 0) { return 0; }
 	const texture: GPUTexture = { id: image };
