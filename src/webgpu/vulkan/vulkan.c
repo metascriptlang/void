@@ -1837,7 +1837,7 @@ int32_t vulkanPassEnd(void) {
 #define SPIRV_MAGIC 0x07230203u
 #define SET_LAYOUT_ENTRY_WORDS 3
 #define SET_WRITE_WORDS 3
-#define MAX_SET_BINDINGS 32
+#define MAX_SET_BINDINGS 64
 #define MAX_PIPELINE_SETS 4
 #define MAX_POOL_SIZES 11
 #define MAX_POOL_SETS 512

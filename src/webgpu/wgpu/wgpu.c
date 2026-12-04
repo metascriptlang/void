@@ -3,7 +3,7 @@
 #include <webgpu/webgpu.h>
 #include "wgpu.h"
 
-#define MAX_ENTRIES 24
+#define MAX_ENTRIES 64
 #define MAX_BUFFERS 2
 #define MAX_ATTRIBUTES 16
 #define MAX_TARGETS 4
@@ -354,6 +354,7 @@ void wgReleaseModule(WgModule module) {
 enum { LAYOUT_UNIFORM, LAYOUT_TEXTURE, LAYOUT_SAMPLER, LAYOUT_STORAGE_BUFFER, LAYOUT_STORAGE_TEXTURE };
 
 WgLayout wgCreateLayout(const int32_t *entries, int32_t count, const char *label) {
+	if (count > MAX_ENTRIES) return NULL;
 	WGPUBindGroupLayoutEntry layoutEntries[MAX_ENTRIES];
 	for (int32_t i = 0; i < count; i++) {
 		const int32_t *e = entries + i * LAYOUT_STRIDE;
@@ -561,6 +562,7 @@ WgBindGroup wgCreateBindGroup(
 	const WgView *views,
 	const WgSampler *samplers,
 	const char *label) {
+	if (count > MAX_ENTRIES) return NULL;
 	WGPUBindGroupEntry entries[MAX_ENTRIES];
 	for (int32_t i = 0; i < count; i++) {
 		WGPUBindGroupEntry entry = WGPU_BIND_GROUP_ENTRY_INIT;
