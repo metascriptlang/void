@@ -2317,7 +2317,9 @@ export function pbrMapped(b: LitBindings, key: LitKey, uv: Vec2f, occlusionUv: V
 // The lit surface under the PBR path: the material's albedo (linear, saturated as the material
 // says) under the same ambient, directional and point lights litShade reads, from the camera
 // frame.cameraPosition names. The sun is shadowed, as Heaps' `shadow` scales every light of a
-// pass; a point light has no shadow here, and one spot may (recordShadowAt).
+// pass; a point light has no shadow here, and one spot may (recordShadowAt). `specular` is the
+// material's specular tint and reflectance, its tint times the texel under Heaps' SpecularTexture
+// (h3d/shader/SpecularTexture.hx:11), as Bevy carries one specular_tint (pbr_fragment.wgsl:300-325).
 export function pbrShade(
 	n: Vec3f,
 	surfaceNormal: Vec3f,
@@ -2327,77 +2329,10 @@ export function pbrShade(
 	b: LitBindings,
 	key: LitKey,
 	values: Vec3f,
+	specular: Vec4f,
 ): Vec4f {
 	const albedo = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
-	const dielectric = dielectricF0(specularOf(b, key));
-	const view = b.frameParams.cameraPosition.xyz - position;
-	const dir = b.lightParams.dirLight;
-	let shadow: float32 = 1.0;
-	if (key.shadowed) {
-		shadow = dirShadowAt(position, surfaceNormal, b);
-	}
-	const sun = srgbToLinear(b.lightParams.dirColor.rgb) * dir.w;
-	let light = vec3f(0.0);
-	if (b.frameParams.envParams.x > 0.0) {
-		light = pbrEnvironmentLight(albedo, values.x, dielectric, values.y, n, view, values.z,
-			b);
-	} else {
-		light = pbrAmbient(albedo, values.x, dielectric, values.y, n, view,
-			srgbToLinear(b.lightParams.ambient.rgb), values.z);
-	}
-	light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, dir.xyz, sun,
-		shadow, 0.0, values.z);
-	const eye = normalize(view);
-	const reflected = -eye - n * (2.0 * dot(-eye, n));
-	const cluster = litClusterOf(frag, position, b);
-	for (let k = 0; k < cluster.y + cluster.z; k++) {
-		const i = litLightOf(b, cluster, k);
-		const at = litTexelOf(b, i, 0);
-		const tint = litTexelOf(b, i, 1);
-		const a = litTexelOf(b, i, 2);
-		const bb = litTexelOf(b, i, 3);
-		const cookie = recordCookieAt(position, b, i);
-		if (cookie.w > 0.5) {
-			const sample = cookieSpotSample(position, at, tint);
-			const radiance = srgbToLinear(tint.rgb) * cookie.rgb * (sample.w * at.w);
-			light = light + pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view,
-				sample.xyz, sample.xyz, radiance,
-				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
-		} else if (a.w < 0.5) {
-			const toLight = at.xyz - position;
-			const falloff = clamp(1.0 - length(toLight) / tint.a, 0.0, 1.0);
-			const radiance = srgbToLinear(tint.rgb) * (falloff * falloff * at.w);
-			light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, toLight,
-				radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
-		} else {
-			const cc = litTexelOf(b, i, 4);
-			const sample = shapedSample(position, n, at, tint, a, bb, cc, litTexelOf(b, i, 5));
-			const radiance = srgbToLinear(tint.rgb) * (sample.w * at.w);
-			const specular = shapedSpecularDir(position, reflected, sample.xyz, at, a, bb, cc);
-			light = light + pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view,
-				sample.xyz, specular, radiance,
-				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
-		}
-	}
-	return vec4f(linearToSrgb(light), surfaceColor.a);
-}
-
-// Heaps' SpecularTexture (h3d/shader/SpecularTexture.hx:11) on the pbr path: the specular tint times
-// a texel, as Bevy's pbr_fragment.wgsl multiplies the reflectance by its specular tint texel.
-export function pbrShadeSpecularTextured(
-	n: Vec3f,
-	surfaceNormal: Vec3f,
-	position: Vec3f,
-	frag: Vec2f,
-	surfaceColor: Vec4f,
-	b: LitBindings,
-	key: LitKey,
-	values: Vec3f,
-	specularTint: Vec3f,
-): Vec4f {
-	const albedo = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
-	const specular = specularOf(b, key);
-	const dielectric = dielectricF0(vec4f(specular.rgb * specularTint, specular.w));
+	const dielectric = dielectricF0(specular);
 	const view = b.frameParams.cameraPosition.xyz - position;
 	const dir = b.lightParams.dirLight;
 	let shadow: float32 = 1.0;
@@ -2522,7 +2457,7 @@ export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Lit
 	if (key.pbr) {
 		const pbrValues = pbrOf(b, key).xyz;
 		shaded = pbrShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
-			surfaceColor, b, key, pbrValues);
+			surfaceColor, b, key, pbrValues, specularOf(b, key));
 	} else {
 		shaded = litShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
 			surfaceColor, b, key);
@@ -2619,14 +2554,13 @@ export function litTexturedFs(
 			}
 			pbrValues = pbrMapped(b, key, uv, occlusionUv);
 		}
+		let specular = specularOf(b, key);
 		if (key.specularTexture) {
-			shaded = pbrShadeSpecularTextured(n, surfaceNormal, input.worldPosition,
-				input.fragCoord.xy, surfaceColor, b, key, pbrValues,
-				textureSample(b.specularTexture, b.reflectionSampler, uv).rgb);
-		} else {
-			shaded = pbrShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
-				surfaceColor, b, key, pbrValues);
+			specular = vec4f(specular.rgb * textureSample(b.specularTexture, b.reflectionSampler, uv).rgb,
+				specular.w);
 		}
+		shaded = pbrShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
+			surfaceColor, b, key, pbrValues, specular);
 	} else {
 		shaded = litShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
 			surfaceColor, b, key);
