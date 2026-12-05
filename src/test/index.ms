@@ -101,6 +101,7 @@ import "./doorBindCheck";
 import "./doorLastSlotCheck";
 import "./programResourceCountCheck";
 import "./cubeReflectionCheck";
+import "./specularTextureCheck";
 import "./gpuTimerRingCheck";
 import "./bloomKernelCheck";
 import "./dirShadowCheck";
