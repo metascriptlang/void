@@ -14,7 +14,7 @@ import {
 	vulkanSwapchainPresent,
 	vulkanSwapchainView,
 } from "./vulkan.h";
-import { formatInfo, imageUsageFlags } from "./conv";
+import { formatInfo, imageUsageBits } from "./conv";
 import { ResourceError, VULKAN_OK, failure } from "./resources";
 import { GPUTextureFormat, stop } from "../types.ms";
 
@@ -193,7 +193,7 @@ export function chooseCompositeAlpha(supported: uint32): uint32 {
 export function planSwapchain(info: SurfaceInfo, config: SurfaceConfig): Result<SwapchainPlan, SurfaceError> {
 	const caps = info.caps;
 	const format = chooseFormat(info.formats, config.format);
-	const usage = imageUsageFlags(config.usage, false);
+	const usage = imageUsageBits(config.usage, false);
 	if ((usage & ~caps.usage) != 0) {
 		stop(`GPUCanvasConfiguration.usage ${config.usage} needs image usage ${usage}, beyond the surface's ${caps.usage}`);
 	}

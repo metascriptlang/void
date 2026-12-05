@@ -121,13 +121,18 @@ export function bufferUsageFlags(usage: int32): uint32 {
 	return flags;
 }
 
-export function imageUsageFlags(usage: int32, depth: boolean): uint32 {
-	let flags: uint32 = TRANSFER_DST;
+export function imageUsageBits(usage: int32, depth: boolean): uint32 {
+	let flags: uint32 = 0;
 	if (has(usage, GPUTextureUsage.COPY_SRC as int32)) { flags |= 0x1; }
+	if (has(usage, GPUTextureUsage.COPY_DST as int32)) { flags |= TRANSFER_DST; }
 	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= 0x4; }
 	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= 0x8; }
 	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { flags |= (depth ? 0x20 : 0x10) as uint32; }
 	return flags;
+}
+
+export function imageUsageFlags(usage: int32, depth: boolean): uint32 {
+	return imageUsageBits(usage, depth) | TRANSFER_DST;
 }
 
 export function bufferMemoryKind(usage: int32): MemoryKind {
