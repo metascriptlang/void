@@ -59,6 +59,7 @@ typedef int GLint;
 #define GL_DEPTH_COMPONENT 0x1902
 #define GL_DEPTH_ATTACHMENT 0x8D00
 #define GL_BACK 0x0405
+#define GL_FRONT_AND_BACK 0x0408
 #define GL_COLOR_BUFFER_BIT 0x00004000
 #define GL_FRAMEBUFFER 0x8D40
 #define GL_READ_FRAMEBUFFER 0x8CA8
@@ -176,6 +177,7 @@ typedef int GLint;
 	OGL_XMACRO(glBlendColor,               void, (GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)) \
 	OGL_XMACRO(glColorMask,                void, (GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha)) \
 	OGL_XMACRO(glColorMaski,               void, (GLuint buf, GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha)) \
+	OGL_XMACRO(glPolygonMode,              void, (GLenum face, GLenum mode)) \
 	OGL_XMACRO(glPolygonOffset,            void, (GLfloat factor, GLfloat units)) \
 	OGL_XMACRO(glCullFace,                 void, (GLenum mode)) \
 	OGL_XMACRO(glFrontFace,                void, (GLenum mode)) \
@@ -614,6 +616,10 @@ void oglColorMask(int32_t mask) {
 void oglColorMaski(int32_t index, int32_t mask) {
 	glColorMaski((GLuint)index, (mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0);
 }
+#endif
+
+#if !defined(OGL_GLES)
+void oglPolygonMode(int32_t mode) { glPolygonMode(GL_FRONT_AND_BACK, (GLenum)mode); }
 #endif
 
 void oglPolygonOffset(double factor, double units) { glPolygonOffset((GLfloat)factor, (GLfloat)units); }

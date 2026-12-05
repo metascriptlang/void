@@ -132,6 +132,7 @@ void oglBlendEquationSeparatei(int32_t index, int32_t color, int32_t alpha);
 void oglBlendColor(double r, double g, double b, double a);
 void oglColorMask(int32_t mask);
 void oglColorMaski(int32_t index, int32_t mask);
+void oglPolygonMode(int32_t mode);
 void oglPolygonOffset(double factor, double units);
 void oglCullFace(int32_t face);
 void oglFrontFace(int32_t winding);

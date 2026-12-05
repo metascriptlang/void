@@ -243,6 +243,7 @@ when (webgl2 || android || (linux && voidGles3)) {
 		oglDrawElementsInstancedBaseVertexBaseInstance,
 		oglEnablei,
 		oglMultiDrawElementsIndirectUncached,
+		oglPolygonMode,
 		oglSamplerBorderColor,
 		oglTexStorage2DMultisample,
 	} from "./glCalls";
@@ -362,6 +363,8 @@ const GL_BLEND = 0x0BE2;
 const GL_SCISSOR_TEST = 0x0C11;
 const GL_POLYGON_OFFSET_FILL = 0x8037;
 const GL_DEPTH_CLAMP = 0x864F;
+const GL_FILL = 0x1B02;
+const GL_LINE = 0x1B01;
 const GL_MULTISAMPLE = 0x809D;
 const GL_SAMPLE_ALPHA_TO_COVERAGE = 0x809E;
 const GL_PROGRAM_POINT_SIZE = 0x8642;
@@ -591,6 +594,7 @@ struct PipelineSlot {
 	depthBias: int32;
 	depthSlope: float64;
 	unclippedDepth: boolean;
+	wireframe: boolean;
 	stencil: boolean;
 	stencilReadMask: int32;
 	stencilWriteMask: int32;
@@ -687,6 +691,7 @@ struct StateCache {
 	primitiveRestart: boolean;
 	polygonOffset: boolean;
 	depthClamp: boolean;
+	wireframe: boolean;
 	offsetFactor: float64;
 	offsetUnits: float64;
 	writeMasks: int32[4];
@@ -1822,6 +1827,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	describeAttributes(s, descriptor, slot);
 	describePrimitive(descriptor, slot);
 	slot.unclippedDepth = unclippedDepthOf(descriptor);
+	slot.wireframe = descriptor.primitive.polygonMode == "line";
 	describeDepthStencil(descriptor, slot);
 	describeBlend(descriptor, slot);
 	slot.cullFace = cullFace(descriptor.primitive.cullMode ?? "none");
@@ -2369,6 +2375,10 @@ function applyPipeline(): void {
 		cache.depthClamp = pipelines[p].unclippedDepth;
 		setDepthClamp(cache.depthClamp);
 	}
+	if (pipelines[p].wireframe != cache.wireframe) {
+		cache.wireframe = pipelines[p].wireframe;
+		setPolygonLine(cache.wireframe);
+	}
 	if (pipelines[p].sampleCount != cache.sampleCount) {
 		cache.sampleCount = pipelines[p].sampleCount;
 		setMultisample(cache.sampleCount);
@@ -2489,6 +2499,12 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	@inline function setDepthClamp(on: boolean): void {}
 
+	@inline function polygonModeFeatureBits(): uint32 { return 0; }
+
+	function setPolygonLine(on: boolean): void {
+		if (on) { stop("primitive.polygonMode 'line' needs glPolygonMode, which GLES3 and WebGL2 lack"); }
+	}
+
 	@inline function enableSeamlessCubemaps(): void {}
 
 	@inline function unbindMultisampleTexture(): void {}
@@ -2581,6 +2597,7 @@ when (webgl2 || android || (linux && voidGles3)) {
 		oglEnable(GL_MULTISAMPLE);
 		oglEnable(GL_PROGRAM_POINT_SIZE);
 		oglDisable(GL_DEPTH_CLAMP);
+		oglPolygonMode(GL_FILL);
 	}
 
 	function depthClipFeatureBits(): uint32 { return featureBit("depth-clip-control"); }
@@ -2588,6 +2605,10 @@ when (webgl2 || android || (linux && voidGles3)) {
 	function setDepthClamp(on: boolean): void {
 		if (on) { oglEnable(GL_DEPTH_CLAMP); } else { oglDisable(GL_DEPTH_CLAMP); }
 	}
+
+	function polygonModeFeatureBits(): uint32 { return featureBit("polygon-mode-line"); }
+
+	function setPolygonLine(on: boolean): void { oglPolygonMode(on ? GL_LINE : GL_FILL); }
 
 	function enableSeamlessCubemaps(): void { oglEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS); }
 
@@ -3176,6 +3197,7 @@ function queryFeatures(): GPUSupportedFeatures {
 	if (timerSupported) { bits |= featureBit("timestamp-query"); }
 	bits |= floatFeatureBits();
 	bits |= depthClipFeatureBits();
+	bits |= polygonModeFeatureBits();
 	if (computeSupported) { bits |= indirectFeatureBits(); }
 	return { bits: bits };
 }
