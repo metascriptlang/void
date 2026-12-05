@@ -1388,7 +1388,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	if (attachment && lacksColorBufferFloat(info)) {
 		stop(`${descriptor.format} as RENDER_ATTACHMENT needs EXT_color_buffer_float, which the GLES backend does not query yet`);
 	}
-	const cubeMap = texture.cube && layers == 6;
+	const cubeMap = texture.cube && layers == 6 && !texture.arrayBinding;
 	let target = GL_TEXTURE_2D;
 	if (volume) {
 		target = GL_TEXTURE_3D;
