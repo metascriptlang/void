@@ -7866,7 +7866,10 @@ mode; it rides `primitive.polygonMode = "line"` behind the native-only feature
 `polygon-mode-line`, as wgpu's `POLYGON_MODE_LINE` that Bevy's wireframe plugin uses
 (`bevy_pbr/src/wireframe.rs:355`): Metal `setTriangleFillMode`, D3D12 `FillMode = WIREFRAME`
 (Heaps' DX12 driver stays solid; void draws lines), Vulkan `VK_POLYGON_MODE_LINE` with
-`fillModeNonSolid`. Browser WebGPU, GLES3 and WebGL2 do not advertise it, and a pipeline made with
+`fillModeNonSolid`, desktop GL core `glPolygonMode(GL_FRONT_AND_BACK, GL_LINE)` set per pipeline
+when it changes (wgpu-hal `gles/queue.rs:1510`, advertised only when not ES, `adapter.rs:638-640`;
+`wireframeGlCheck`, gate `wireframe-gl`, red with the mode forced to fill on d87 GL core). Browser
+WebGPU, GLES3 and WebGL2 do not advertise it, and a pipeline made with
 it there stops naming the feature; there is no filled fallback. The prewarm key text is
 `pipelines-4` with a `wireframe` field. `wireframeCheck` reads back a triangle on Metal and D3D12
 (WARP): the centre keeps the clear colour and the edges are coloured, and a filled control colours

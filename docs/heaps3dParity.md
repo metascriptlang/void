@@ -105,7 +105,7 @@ GL core included (`GL_DEPTH_CLAMP`); Bevy's `frag_depth` fallback on GLES3/WebGL
 so the web keeps the reach-back box; still
 built is wireframe (`Material.withWireframe`, Heaps' `mainPass.wireframe`, as
 `primitive.polygonMode = "line"` behind the native-only `polygon-mode-line`, as wgpu and Bevy's
-`wireframe.rs`; Metal, D3D12, Vulkan; refused by name on the web; `wireframeCheck`). Storage buffers,
+`wireframe.rs`; Metal, D3D12, Vulkan, desktop GL; refused by name on the web; `wireframeCheck`). Storage buffers,
 compute passes and indirect draws exist in the door; the GPU cull kernels are not wired into the
 renderer. Built
 since in serial lanes: `Object.cullingCollider` (`setCullingCollider`, `cullingColliderCheck`) and
