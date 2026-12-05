@@ -22,6 +22,7 @@ import {
 	gltfTextureRoles,
 } from "../void3d/gltfScene";
 import { DrawContext } from "../void3d/draw";
+import { openTestDevice, closeTestDevice } from "./drawHelpers";
 import { TextureData, TextureId } from "../void3d/texture";
 import {
 	Program,
@@ -344,6 +345,7 @@ test "a setup's receiveShadows picks the shadowed key, on by default" {
 	assert lit.shadowed && !gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).shadowed;
 	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withShadowed() == lit;
 	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withSkin().skinned;
+	openTestDevice();
 	for (const receives of [true, false]) {
 		let context: DrawContext = DrawContext.withUniformCapacity(256);
 		const setup: GltfMaterialSetup = {
@@ -356,5 +358,6 @@ test "a setup's receiveShadows picks the shadowed key, on by default" {
 			assert context.materials[id.index].program.shadowed == receives;
 		}
 	}
+	closeTestDevice();
 	assert (setupOf().receiveShadows ?? true);
 }

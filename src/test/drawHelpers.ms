@@ -20,6 +20,25 @@ import {
 	addMaterial,
 } from "../void3d/draw";
 
+when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
+	import { doorSetupWith, doorShutdown } from "../gpu/doorGpu.ms";
+	import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
+
+	// D3D12 has no device until requestDevice opens one, so a check that uploads a texture or a
+	// buffer opens WARP first and closes it after; the dummy and Metal builds need neither.
+	export function openTestDevice(): void {
+		doorSetupWith({
+			device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1,
+			warp: true, debug: D3D12_DEBUG_LAYER,
+		});
+	}
+
+	export function closeTestDevice(): void { doorShutdown(); }
+} else {
+	export function openTestDevice(): void {}
+	export function closeTestDevice(): void {}
+}
+
 // `meshes` meshes and `materials` materials that draw nothing and make no GPU object, each held
 // once, at the index of its position, so a scene test tells its nodes apart by the mesh they draw.
 export function contextOf(meshes: int32, materials: int32): DrawContext {
