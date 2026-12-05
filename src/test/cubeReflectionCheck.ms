@@ -88,6 +88,7 @@ function litBindings(): LitBindings {
 		occlusionTexture: white(),
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
 		reflectionTexture: CUBE,
+		specularTexture: { width: 0, height: 0, texels: [] },
 		reflectionSampler: { nearest: true },
 	};
 }

@@ -131,6 +131,10 @@ export struct ProgramKey {
 	// (LOD_BIAS_*): Bevy's `mip_bias` read by `textureSampleBias`, Heaps' Texture.lodBias held per
 	// material.
 	lodBias: boolean;
+	// Heaps' SpecularTexture on a textured pbr key: the specular tint times a texel of the
+	// material's 2d texture at SPECULAR_VIEW_SLOT and sampler SPECULAR_SAMPLER_SLOT, the slots a
+	// cube map reads; a cube map is never pbr, so no key reads both.
+	specularTexture: boolean;
 }
 
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
@@ -139,7 +143,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
 		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: false, colorTransform: false, cubeMap: false, cubeReflection: false,
-		lodBias: false,
+		lodBias: false, specularTexture: false,
 	};
 }
 
@@ -260,8 +264,17 @@ export function withLodBias(this key: ProgramKey): ProgramKey {
 
 export function withCubeMap(this key: ProgramKey, reflection: boolean): ProgramKey {
 	const surface: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
-	if (!surface || key.pbr || key.colorTransform) { return key.stopOnFeature("cube map"); }
+	if (!surface || key.pbr || key.colorTransform || key.specularTexture) {
+		return key.stopOnFeature("cube map");
+	}
 	return { ...key, cubeMap: true, cubeReflection: reflection };
+}
+
+export function withSpecularTexture(this key: ProgramKey): ProgramKey {
+	if (!key.pbr || key.program != Program.LitTextured || key.cubeMap) {
+		return key.stopOnFeature("specular texture");
+	}
+	return { ...key, specularTexture: true };
 }
 
 export function withNormalMrt(this key: ProgramKey): ProgramKey {
@@ -291,7 +304,8 @@ export function bits(this key: ProgramKey): int32 {
 		((key.pbr ? 1 : 0) << 17) | ((key.pbrMaps ? 1 : 0) << 18) |
 		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20) |
 		((key.colorTransform ? 1 : 0) << 21) | ((key.cubeMap ? 1 : 0) << 22) |
-		((key.cubeReflection ? 1 : 0) << 23) | ((key.lodBias ? 1 : 0) << 24);
+		((key.cubeReflection ? 1 : 0) << 23) | ((key.lodBias ? 1 : 0) << 24) |
+		((key.specularTexture ? 1 : 0) << 25);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -309,7 +323,7 @@ export function describe(this key: ProgramKey): string {
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
 	const transform: string = (key.colorTransform ? " colour-transform" : "") +
 		(key.cubeMap ? (key.cubeReflection ? " cube-reflection" : " cube-map") : "") +
-		(key.lodBias ? " lod-bias" : "");
+		(key.lodBias ? " lod-bias" : "") + (key.specularTexture ? " specular-texture" : "");
 	const features: string =
 		`${premultiplied}${cutout}${shadowed}${uv}${back}${dissolve}${emissive}${normalMap}` +
 		skin + normalMrt + pbr + transform;
@@ -454,7 +468,7 @@ export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: key.parallax && key.cutout, colorTransform: false, cubeMap: false,
-		cubeReflection: false, lodBias: false,
+		cubeReflection: false, lodBias: false, specularTexture: false,
 	};
 	if (!declares(cast)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(cast);
@@ -612,6 +626,8 @@ export const SCENE_DEPTH_SAMPLER_SLOT: int32 = 7;
 // slots the scene binds.
 export const REFLECTION_VIEW_SLOT: int32 = 15;
 export const REFLECTION_SAMPLER_SLOT: int32 = 8;
+export const SPECULAR_VIEW_SLOT: int32 = REFLECTION_VIEW_SLOT;
+export const SPECULAR_SAMPLER_SLOT: int32 = REFLECTION_SAMPLER_SLOT;
 export const SCENE_DEPTH_SCENE_VIEWS: uint32 = 1 << (SCENE_DEPTH_VIEW_SLOT as uint32);
 export const SCENE_DEPTH_SCENE_SAMPLERS: uint32 = 1 << (SCENE_DEPTH_SAMPLER_SLOT as uint32);
 // A decal's block (decalParams in shader3d.ms): the tint (gamma-encoded rgba), then

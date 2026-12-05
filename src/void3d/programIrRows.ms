@@ -413,4 +413,8 @@ export const PROGRAM_IR_ROWS: string[] = [
 	"litTexturedNormalMapShadowedNormalMrtLodBias CORE litTexturedVs litTexturedFs NORMAL_MAP:SHADOWED:NORMAL_MRT:LOD_BIAS -",
 	"unlitTexturedLodBias CORE unlitTexturedVs unlitTexturedFs LOD_BIAS -",
 	"unlitTexturedNormalMrtLodBias CORE unlitTexturedVs unlitTexturedFs NORMAL_MRT:LOD_BIAS -",
+	"litTexturedPbrSpecular CORE litTexturedVs litTexturedFs PBR:SPECULAR_TEXTURE -",
+	"litTexturedPbrSpecularShadowed CORE litTexturedVs litTexturedFs PBR:SHADOWED:SPECULAR_TEXTURE -",
+	"litTexturedPbrSpecularCutout CORE litTexturedVs litTexturedFs PBR:CUTOUT:SPECULAR_TEXTURE -",
+	"litTexturedPbrSpecularCutoutShadowed CORE litTexturedVs litTexturedFs PBR:CUTOUT:SHADOWED:SPECULAR_TEXTURE -",
 ];
