@@ -7836,14 +7836,20 @@ changing every textured program's text, and the plain sample is dead code a shad
 Every void3d program under `tests/integration` was built `--release` and run once on Metal (a2be085d;
 the capture entries on m1m) and on D3D12 (d87, windowed), in its pixel-art and preset variants with
 each control failing; the six frame programs through generated capture entries; web is the web3d
-matrix (52 WebGL2 runs and the WebGPU campfire since 2026-12-05) plus a WebGL2 run of 26 more. The
+matrix (57 WebGL2 runs and the WebGPU campfire since 2026-12-05) plus a WebGL2 run of 26 more. The
 reds it found are fixed and landed the same day: keptRows on D3D12 (structured buffer views),
 materialStencil on D3D12 and WebGL2 (reference and clear), drawFrameStats (its expectation predated
 the skip of a still-bound material block, `d56d2ec5`), bothLayers on Windows (it imports the host),
 screenColour on Windows (a 64x64 request gives 120x64, as sokol_app, so it asks 128x64), and five web
-programs that timed out or exited unseen (canvas sizes, `voidCaptureExit`). Still red or never run,
-by name: lightShadows on WebGL2 (a cube shadow sampled through a 2d-array view, which GLES3 cannot
-make; in work); viewSamples, deviceLoss3d (native only); gltfColour, gltfFrame, viewTeardown, the
+programs that timed out or exited unseen (canvas sizes, `voidCaptureExit`). lightShadows on WebGL2 failed twice
+over: the GL backend made any square six-layer texture a cube map although it was declared a
+2d-array (GLES3 has no texture views, so a texture keeps one target), and the cube lookup read GL's
+stored `(z + 1) / 2` as 0..1; void draws six 2d-array layers and picks the face itself
+(`cubeFaceOf`), so Bevy's `texture_depth_cube` fallback for a missing cube array does not apply.
+The GL texture keeps its declared target and the lookup undoes the mapping with `ndcDepthOf`, as
+decals and SAO do (`cubeShadowCheck` pins the GL-mapped case); WebGL2, Metal and D3D12 read back
+spot, point, rectangle and capsule shadows and PCF. Still red or never run,
+by name: viewSamples, deviceLoss3d (native only); gltfColour, gltfFrame, viewTeardown, the
 six frame programs and bothLayers on the web (need a file or a native entry); `-d:voidGlCore`
 integration builds on Windows (they do not link: `capture.c` needs `voidD3d12WaitIdle`); the gate3d
 capture baselines; mixedFrame's `VOID_GPU_REGISTRATION` variant; Vulkan and native GL readbacks.
