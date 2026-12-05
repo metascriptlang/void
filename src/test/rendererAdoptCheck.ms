@@ -1,22 +1,19 @@
 // beginFrame's answer that the GPU context is new, through a frame the renderer refuses after
-// adopting it. Adopting rebuilds GPU buffers, so this runs on a device: WARP on Windows, the
+// adopting it. Adopting rebuilds GPU buffers, so this runs on a device: D3D12 WARP on Windows, the
 // dummy device under -d:voidDummy.
 
 when (voidDummy || (windows && !voidVulkan)) {
-	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+	import { doorSetup, doorSetupWith, doorShutdown } from "../gpu/doorGpu.ms";
 	import { frameIndex } from "../gpu/door";
 	import {
 		DrawContext, DrawItem, MeshId, VertexStorage, closeContext, releaseMesh,
 	} from "../void3d/draw";
+	import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 	import { added, litShape } from "./drawHelpers";
 	import { LIGHT_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH } from "../void3d/gpu3d";
 	import {
 		Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame, closeRenderer,
 	} from "../void3d/renderer";
-}
-when (windows && !voidDummy && !voidVulkan) {
-	import { warpDevice, warpContext } from "./d3d11Warp.h";
-	@passL("-ld3d11");
 }
 
 const RGBA8 = 2;
@@ -27,7 +24,10 @@ when (voidDummy || (windows && !voidVulkan)) {
 		when (voidDummy) {
 			doorSetup(null, null, RGBA8, NO_DEPTH, 1);
 		} else {
-			doorSetup(warpDevice(), warpContext(), RGBA8, NO_DEPTH, 1);
+			doorSetupWith({
+				device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1,
+				warp: true, debug: D3D12_DEBUG_LAYER,
+			});
 		}
 		const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH);
 		const made: Result<Renderer, RendererError> = Renderer.create(context);
