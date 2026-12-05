@@ -96,8 +96,10 @@ advertises `float32-filterable`; R/RG float, `Rgb10a2` and `Rg11b10` targets (re
 the device cannot render them) and uploaded array and 3D images (`makeArrayImage`,
 `makeVolumeImage`, sampled only: Vulkan refuses a 3D slice as an attachment) are built
 (2026-12-05, `doorFloatTargetCheck`, `doorArrayImageCheck`, `doorVolumeImageCheck`,
-`tests/integration/doorImages.ms` on Metal); still open are `lodBias` (WebGPU has no sampler bias, so it is a per-material `textureSampleBias` as
-Bevy's prepass does), depth clamp (`unclippedDepth` behind `depth-clip-control`, with a
+`tests/integration/doorImages.ms` on Metal); `lodBias` is built as a per-material mip bias, since WebGPU has no
+sampler bias (`ProgramKey.withLodBias()`, `textureSampleBias` as Bevy's `mip_bias`; plain textured
+lit and unlit programs, refused by name elsewhere; `materialLodBiasCheck`, readbacks on Metal,
+D3D12 and WebGL2); still open are depth clamp (`unclippedDepth` behind `depth-clip-control`, with a
 `frag_depth` fallback on GLES3/WebGL2 as Bevy's prepass) and wireframe (`polygonMode` behind a
 native-only feature, as wgpu and Bevy's `wireframe.rs`, refused on the web). Storage buffers,
 compute passes and indirect draws exist in the door; the GPU cull kernels are not wired into the

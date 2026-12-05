@@ -6816,6 +6816,13 @@ Measured on m1m (Metal, 8 cores), PBR, 1.6M sphere layout, three interleaved pai
 batches wait on the slowest. flowCubes times `collectVisible`, the walk without cull rows, so it
 does not see the change.
 
+**Kept rows on D3D12 (2026-12-05).** `keptRows.ms` read back on d87: the D3D12 backend viewed
+every storage buffer as a raw `R32_TYPELESS` buffer while `printHlsl` declares it
+`StructuredBuffer<T>`, so each structured load had stride 0 and every instance read row 0. The
+view is now `DXGI_FORMAT_UNKNOWN` with `StructureByteStride` set to the element's std430 size and
+`FirstElement = offset / stride` (an offset off the element size stops by name). keptRows and its
+PBR variant pass on d87 with their controls failing.
+
 **Sixth run, against Bevy on d87 (2026-11-22).** Kept rows and the batched cull, tree `3a773ba5`
 less the camera fix (`bd97bb14` plus the Interactive lane), msc `746ddd7bf0c` built on d87,
 `--release`, D3D12, the fifth run's driver and Bevy binary, one quiet window, three rounds:
@@ -7660,7 +7667,16 @@ stencil do not move; Heaps' `Depth24Stencil8` default is a driver detail.
   swapchain depth is `Depth32Float` (`src/platform/web/window.c:134`).
 - Checked on the CPU (`src/test/materialStencilCheck.ms`) and read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by
   `tests/integration/materialStencil.ms` (gate3d stage `material-stencil`), whose unstencilled
-  control fails. D3D11, GL and the web builds have not run it.
+  control fails.
+- Read back on Metal, D3D12 (d87) and WebGL2 (m1m headless Chrome, in the web3d matrix) on
+  2026-12-05, each with `VOID_STENCIL_CONTROL=1` failing. Before that the reference was never
+  applied and the scene pass never cleared the stencil, so Metal passed on an undefined initial
+  stencil while D3D12 and WebGL2 failed. The reference is pass state outside the pipeline key, as
+  WebGPU's `setStencilReference` and Heaps' `selectMaterial` (`DX12Driver.hx:2516-2518`) keep it:
+  `draw.ms` applies the state's reference after its pipeline (the door skips an unchanged value
+  and resets it to 0 at each pass begin), and the forward and pixel-art scene passes clear the
+  stencil to 0 when their depth is DepthStencil. Pinned on the dummy device by
+  `materialStencilApplyCheck`. The pixel-art renderer's stencil is not read back.
 
 ### PBR specular and the material colour transform (2026-11-04)
 
@@ -7785,6 +7801,40 @@ filtering (`float`) binding over an r32/rg32/rgba32 float view is refused on a d
 `doorArrayImageCheck`, `doorVolumeImageCheck` and `tests/integration/doorImages.ms` (Metal, control
 fails); web3d stays 44 of 44 with the rule. Not run: D3D12, GL native and Vulkan readbacks of the new
 formats; uploaded 2D R32f/Rg32f data images (`makeDataImage` still takes Rgba32f and Rgba32ui).
+
+### Mip bias per material: Heaps' lodBias (2026-12-05)
+
+Heaps sets `Texture.lodBias` per texture and forwards it into sampler state (`Texture.hx:46,101-109`,
+`GlDriver.hx:748`); WebGPU's sampler has only `lodMinClamp` and `lodMaxClamp`, and sokol has no bias.
+Bevy carries a mip bias as a uniform and samples with `textureSampleBias` (`view.wgsl:64`,
+`pbr_fragment.wgsl:212`). void does the same per material: `ProgramKey.withLodBias()` (key bit 24)
+appends one vec4 after the material block (`appendLodBias` in `material.ms`), and the lit programs
+sample the base texture and normal map, the unlit ones the base texture, with the bias. A key
+without the bit keeps its block and program text byte for byte. It is refused by name on pbr,
+moving, emissive, colour-transform, cutout (its shadow caster would cut at another level),
+cube-map, premultiplied, skinned and untextured keys. Pinned by `materialLodBiasCheck`; read back
+by `tests/integration/materialLodBias.ms`, unlit and lit (`VOID_LOD_LIT=1`), on Metal, D3D12 (d87)
+and WebGL2: bias 0 draws mip 0, bias 2 draws mip 2, and the control fails on each. A biased program
+samples once plainly and then with the bias; the shader macros cannot pick the call by key without
+changing every textured program's text, and the plain sample is dead code a shader compiler drops
+(judgment, not measured).
+
+### GPU acceptance of the built features (2026-12-05)
+
+Every void3d program under `tests/integration` was built `--release` and run once on Metal (a2be085d;
+the capture entries on m1m) and on D3D12 (d87, windowed), in its pixel-art and preset variants with
+each control failing; the six frame programs through generated capture entries; web is the web3d
+matrix (52 WebGL2 runs and the WebGPU campfire since 2026-12-05) plus a WebGL2 run of 26 more. The
+reds it found are fixed and landed the same day: keptRows on D3D12 (structured buffer views),
+materialStencil on D3D12 and WebGL2 (reference and clear), drawFrameStats (its expectation predated
+the skip of a still-bound material block, `d56d2ec5`), bothLayers on Windows (it imports the host),
+screenColour on Windows (a 64x64 request gives 120x64, as sokol_app, so it asks 128x64), and five web
+programs that timed out or exited unseen (canvas sizes, `voidCaptureExit`). Still red or never run,
+by name: lightShadows on WebGL2 (a cube shadow sampled through a 2d-array view, which GLES3 cannot
+make; in work); viewSamples, deviceLoss3d (native only); gltfColour, gltfFrame, viewTeardown, the
+six frame programs and bothLayers on the web (need a file or a native entry); `-d:voidGlCore`
+integration builds on Windows (they do not link: `capture.c` needs `voidD3d12WaitIdle`); the gate3d
+capture baselines; mixedFrame's `VOID_GPU_REGISTRATION` variant; Vulkan and native GL readbacks.
 
 ### Static and mixed sun shadows (2026-11-04)
 
