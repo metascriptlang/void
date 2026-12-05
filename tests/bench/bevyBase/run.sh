@@ -2,7 +2,7 @@
 # The matched Bevy / void2d rounds of docs/VOID2D.md "Bevy baseline", run from the void tree root on
 # a Mac (a run-remote --mac job). Every arm is one process under probe.m; the sides of a round run
 # one after the other and the order rotates by round.
-#   BEVY=<bevy checkout with target/release/examples built> sh tests/bench/bevyBase/run.sh <rounds> <seconds> [arm...]
+#   BEVY=<dir holding assets/branding/icon.png> [BEVY_BIN=<dir of the patched bevymark and many_buttons>] sh tests/bench/bevyBase/run.sh <rounds> <seconds> [arm...]
 # Prints one "RESULT round arm n cpu_ms gpu_ms wall_ms drawable" line per run (summary.awk).
 set -eu
 ROUNDS="$1"; SECONDS_PER_RUN="$2"; shift 2
@@ -11,7 +11,7 @@ OUT="$PWD/out/bevyBase"
 mkdir -p "$OUT"
 clang -dynamiclib -fobjc-arc -framework Foundation -framework Metal -framework QuartzCore "$HERE/probe.m" -o "$OUT/probe.dylib"
 ICON="$BEVY/assets/branding/icon.png"
-EX="$BEVY/target/release/examples"
+EX="${BEVY_BIN:-$BEVY/target/release/examples}"
 WARM="${WARM:-10}"
 ARMS="${*:-void-sprites10k bevy-sprites10k void-sprites100k bevy-sprites100k void-uiStatic void-uiTouch bevy-ui bevy-uiDefault}"
 
