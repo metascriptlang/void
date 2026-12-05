@@ -384,6 +384,7 @@ function makeContextResources(): void {
 export function void2dSetup(): void {
 	setContextIssuedHook(reserveContext);
 	reserveContext(contextCount() - 1);
+	if (generation != 0) { forgetContextResources(); }
 	makeContextResources();
 }
 
