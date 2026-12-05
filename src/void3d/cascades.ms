@@ -105,8 +105,9 @@ export function viewForward(cameraInverse: Mat4): Vec3 {
 // calculate_cascade, in void3d's light space (lightBasis: +z away from the light, the light's
 // origin at the world's). The box's width is the slice's larger diagonal, rounded up, so it does
 // not change as the view turns, and its centre sits on a texel multiple, so it moves a whole texel
-// at a time. Bevy keeps the slice's near side and draws casters before it with depth clamping;
-// sokol has none, so the box reaches back to `casterNear`, the nearest caster's light depth.
+// at a time. The box keeps the slice's near side as Bevy's does when `casterNear` is Infinity,
+// the casters then drawing clamped; a finite `casterNear` (a device without depth clamp) reaches
+// the box back to the nearest caster's light depth.
 export function cascadeOf(
 	corners: Readonly<Span<Vec3>>,
 	mapSize: int32,
