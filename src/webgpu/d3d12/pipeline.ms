@@ -115,7 +115,8 @@ const PIPELINE_FRONT_FACE: int32 = 12;
 const PIPELINE_BACK_FACE: int32 = 16;
 const PIPELINE_STRIP_CUT: int32 = 20;
 const PIPELINE_DEPTH_CLAMP: int32 = 21;
-const PIPELINE_WORDS: int32 = 22;
+const PIPELINE_WIREFRAME: int32 = 22;
+const PIPELINE_WORDS: int32 = 23;
 const COMPARE_ALWAYS = 8;
 
 export struct ShaderNative {
@@ -244,6 +245,7 @@ function pipelineWords(descriptor: GPURenderPipelineDescriptor, topology: int32)
 	words[PIPELINE_DEPTH_BIAS] = descriptor.depthStencil.depthBias;
 	words[PIPELINE_STRIP_CUT] = stripCut(topology, descriptor.primitive.stripIndexFormat);
 	words[PIPELINE_DEPTH_CLAMP] = descriptor.primitive.unclippedDepth ? 1 : 0;
+	words[PIPELINE_WIREFRAME] = descriptor.primitive.polygonMode == "line" ? 1 : 0;
 	words[PIPELINE_STENCIL_READ_MASK] = stencil8Mask(descriptor.depthStencil.stencilReadMask);
 	words[PIPELINE_STENCIL_WRITE_MASK] = stencil8Mask(descriptor.depthStencil.stencilWriteMask);
 	stencilFace(words, PIPELINE_FRONT_FACE, descriptor.depthStencil.stencilFront, "stencilFront");

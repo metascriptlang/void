@@ -162,6 +162,7 @@ import {
 	mtlSupportsFloat32Filtering,
 	mtlSupportsIndirectBaseInstance,
 	mtlSupportsDepthClipControl,
+	mtlSupportsPolygonModeLine,
 	mtlSupportsRg11b10Render,
 	mtlSupportsTimestamps,
 	mtlNewStagingBuffer,
@@ -418,6 +419,7 @@ struct PipelineSlot {
 	depthBiasSlope: float32;
 	depthBiasClamp: float32;
 	depthClamp: int32;
+	wireframe: int32;
 	primitive: int32;
 	strides: int32[2];
 }
@@ -1372,6 +1374,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	slot.cullMode = cullMode(descriptor.primitive.cullMode ?? "none");
 	slot.winding = winding(descriptor.primitive.frontFace ?? "ccw");
 	slot.depthClamp = descriptor.primitive.unclippedDepth ? 1 : 0;
+	slot.wireframe = descriptor.primitive.polygonMode == "line" ? 1 : 0;
 	put(pipelines, id, slot);
 }
 
@@ -1712,7 +1715,7 @@ function flush(): void {
 
 function applyPipeline(): void {
 	const p = slotOf(boundFacts.pipeline);
-	mtlSetPipeline(encoder, pipelines[p].state, pipelines[p].depth, pipelines[p].cullMode, pipelines[p].winding, pipelines[p].depthBias, pipelines[p].depthBiasSlope, pipelines[p].depthBiasClamp, pipelines[p].depthClamp);
+	mtlSetPipeline(encoder, pipelines[p].state, pipelines[p].depth, pipelines[p].cullMode, pipelines[p].winding, pipelines[p].depthBias, pipelines[p].depthBiasSlope, pipelines[p].depthBiasClamp, pipelines[p].depthClamp, pipelines[p].wireframe);
 	bound.appliedPipeline = boundFacts.pipeline;
 	bound.vertexDirty = true;
 	bound.resourcesDirty = true;
@@ -2084,6 +2087,7 @@ export function features(): GPUSupportedFeatures {
 	if (mtlSupportsRg11b10Render(device) == 1) { bits |= featureBit("rg11b10ufloat-renderable"); }
 	if (mtlSupportsIndirectBaseInstance(device) == 1) { bits |= featureBit("indirect-first-instance"); }
 	if (mtlSupportsDepthClipControl(device) == 1) { bits |= featureBit("depth-clip-control"); }
+	if (mtlSupportsPolygonModeLine(device) == 1) { bits |= featureBit("polygon-mode-line"); }
 	return { bits: bits };
 }
 

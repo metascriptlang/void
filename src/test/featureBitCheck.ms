@@ -14,6 +14,7 @@ const FEATURE_NAMES: GPUFeatureName[] = [
 	"indirect-first-instance",
 	"shader-f16",
 	"dual-source-blending",
+	"polygon-mode-line",
 ];
 
 test "every feature name maps to its own single bit" {

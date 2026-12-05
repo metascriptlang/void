@@ -117,7 +117,7 @@ const GROUPS: int32 = 2;
 const VERTEX_BUFFER_WORDS: int32 = 3;
 const VERTEX_ATTRIBUTE_WORDS: int32 = 4;
 const COLOR_TARGET_WORDS: int32 = 8;
-const RENDER_STATE_WORDS: int32 = 21;
+const RENDER_STATE_WORDS: int32 = 22;
 const BLEND_ONE: uint32 = 1;
 const BLEND_OP_ADD: uint32 = 0;
 
@@ -374,6 +374,7 @@ function stateWords(descriptor: GPURenderPipelineDescriptor, depth: boolean, ste
 	words.push(stencilMask(ds.stencilWriteMask));
 	words.push(ds.depthBias as uint32);
 	words.push(descriptor.primitive.unclippedDepth ? 1 : 0);
+	words.push(descriptor.primitive.polygonMode == "line" ? 1 : 0);
 	if (words.length != RENDER_STATE_WORDS) { stop(`vulkan: render state has ${words.length} words, not ${RENDER_STATE_WORDS}`); }
 	return words;
 }

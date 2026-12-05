@@ -765,6 +765,7 @@ enum {
 	PIPELINE_BACK_FUNC,
 	PIPELINE_STRIP_CUT,
 	PIPELINE_DEPTH_CLAMP,
+	PIPELINE_WIREFRAME,
 	PIPELINE_WORDS,
 };
 
@@ -817,7 +818,7 @@ int32_t dx12RenderPipelineCreate(uint64_t device, uint64_t signature, const uint
 		if ((UINT)t[0] + 1 > desc.NumRenderTargets) desc.NumRenderTargets = (UINT)t[0] + 1;
 	}
 	desc.SampleMask = UINT_MAX;
-	desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+	desc.RasterizerState.FillMode = words[PIPELINE_WIREFRAME] ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
 	desc.RasterizerState.CullMode = (D3D12_CULL_MODE)words[PIPELINE_CULL];
 	desc.RasterizerState.FrontCounterClockwise = words[PIPELINE_FRONT_CCW] ? TRUE : FALSE;
 	desc.RasterizerState.DepthBias = (INT)words[PIPELINE_DEPTH_BIAS];

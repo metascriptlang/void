@@ -1133,6 +1133,7 @@ export function features(): GPUSupportedFeatures {
 	if ((sampledSupport("rg11b10ufloat") & FORMAT_SUPPORT1_RENDER_TARGET) != 0) { bits |= featureBit("rg11b10ufloat-renderable"); }
 	bits |= featureBit("indirect-first-instance");
 	bits |= featureBit("depth-clip-control");
+	bits |= featureBit("polygon-mode-line");
 	return { bits: bits };
 }
 

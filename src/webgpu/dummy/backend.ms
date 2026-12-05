@@ -162,6 +162,7 @@ struct PipelineSlot {
 	compute: boolean;
 	strides: int32[2];
 	unclippedDepth: boolean;
+	wireframe: boolean;
 }
 
 struct BindGroupSlot {
@@ -476,6 +477,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	const face: string | null = descriptor.primitive.frontFace;
 	if (face != null && face != "ccw" && face != "cw") { stopOnMember("primitive.frontFace", face); }
 	slot.unclippedDepth = descriptor.primitive.unclippedDepth;
+	slot.wireframe = descriptor.primitive.polygonMode == "line";
 	const sampleCount = descriptor.multisample.count;
 	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("multisample.count", `${sampleCount}`); }
 	put(pipelines, id, slot);
@@ -539,6 +541,11 @@ function describeDepthStencil(descriptor: GPURenderPipelineDescriptor): void {
 	stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp");
 	stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp");
 	compareFunction(back.compare, "depthStencil.stencilBack.compare");
+}
+
+// Whether a render pipeline was made with primitive.polygonMode "line".
+export function pipelineWireframe(id: uint32): boolean {
+	return pipelines[slotOf(id)].wireframe;
 }
 
 // The primitive.unclippedDepth a render pipeline was made with.
@@ -827,7 +834,8 @@ export function features(): GPUSupportedFeatures {
 		| featureBit("float32-blendable")
 		| featureBit("rg11b10ufloat-renderable")
 		| featureBit("indirect-first-instance")
-		| featureBit("depth-clip-control");
+		| featureBit("depth-clip-control")
+		| featureBit("polygon-mode-line");
 	return { bits: bits };
 }
 

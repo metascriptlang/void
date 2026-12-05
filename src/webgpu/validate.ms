@@ -768,6 +768,18 @@ export function unclippedDepthRefusal(primitive: GPUPrimitiveState, depthClipCon
 	return "";
 }
 
+// createRenderPipeline: polygonMode "line" is valid only on a device with "polygon-mode-line".
+export function polygonModeRefusal(primitive: GPUPrimitiveState, polygonModeLine: boolean): string {
+	const mode: string = primitive.polygonMode ?? "fill";
+	if (mode != "fill" && mode != "line") {
+		return `primitive.polygonMode '${mode}' is not supported`;
+	}
+	if (mode == "line" && !polygonModeLine) {
+		return "primitive.polygonMode 'line' needs the 'polygon-mode-line' feature, which this device does not have";
+	}
+	return "";
+}
+
 export function primitiveRefusal(primitive: GPUPrimitiveState): string {
 	const format = primitive.stripIndexFormat;
 	if (format != null && !isStripTopology(primitive.topology)) {
@@ -812,6 +824,8 @@ export function renderPipelineRefusal(descriptor: GPURenderPipelineDescriptor): 
 	if (bias != "") { return bias; }
 	const clip = unclippedDepthRefusal(descriptor.primitive, (deviceFeatures.bits & featureBit("depth-clip-control")) != 0);
 	if (clip != "") { return clip; }
+	const polygon = polygonModeRefusal(descriptor.primitive, (deviceFeatures.bits & featureBit("polygon-mode-line")) != 0);
+	if (polygon != "") { return polygon; }
 	return primitiveRefusal(descriptor.primitive);
 }
 

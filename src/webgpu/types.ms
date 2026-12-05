@@ -112,6 +112,8 @@ export type GPUCompareFunction =
 	| "always";
 export type GPUCullMode = "none" | "front" | "back";
 export type GPUFrontFace = "ccw" | "cw";
+// wgpu's PolygonMode, native only: "line" needs the "polygon-mode-line" feature.
+export type GPUPolygonMode = "fill" | "line";
 export type GPUPrimitiveTopology = "point-list" | "line-list" | "line-strip" | "triangle-list" | "triangle-strip";
 export type GPUStencilOperation =
 	| "keep"
@@ -192,7 +194,8 @@ export type GPUFeatureName =
 	| "bgra8unorm-storage"
 	| "indirect-first-instance"
 	| "shader-f16"
-	| "dual-source-blending";
+	| "dual-source-blending"
+	| "polygon-mode-line";
 export type GPUBackend = "d3d12" | "metal" | "vulkan" | "glcore" | "gles3" | "webgpu" | "dummy";
 
 export function vertexFormatSize(format: GPUVertexFormat): int32 {
@@ -490,6 +493,7 @@ export struct GPUPrimitiveState {
 	frontFace: GPUFrontFace | null;
 	cullMode: GPUCullMode | null;
 	unclippedDepth: boolean;
+	polygonMode: GPUPolygonMode | null;
 }
 
 export struct GPUStencilFaceState {
@@ -598,6 +602,7 @@ export function featureBit(name: GPUFeatureName): uint32 {
 		"indirect-first-instance" => 0x400,
 		"shader-f16" => 0x800,
 		"dual-source-blending" => 0x1000,
+		"polygon-mode-line" => 0x2000,
 	};
 }
 
