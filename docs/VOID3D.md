@@ -6326,9 +6326,21 @@ is a new mechanism.
 - `cascadeOf` is `calculate_cascade`. The slice's eight corners go to light space; the diameter is
   the larger of the body and far-face diagonals, rounded up, so it holds whatever the view turns;
   the centre is snapped to whole texels so the shadow does not shimmer as the view moves. One
-  difference: Bevy keeps the box's near side at the slice and draws casters in front of it with
-  depth clamping, which sokol does not expose, so the box reaches back to the nearest caster's
-  light depth (`casterNear`) instead.
+  difference was that Bevy keeps the box's near side at the slice and draws casters in front of it
+  with depth clamping. Since 2026-12-05 void does the same on a device with `depth-clip-control`:
+  sun casters draw with `RenderState.depthClamp` (WebGPU `primitive.unclippedDepth`: Metal
+  `setDepthClipMode`, D3D12 `DepthClipEnable = FALSE`, Vulkan `depthClampEnable`, wgpu and JS where
+  the adapter has it), and they are culled without the layer's near plane, as Bevy's
+  `intersects_obb(.., false, true)` (`bevy_light/src/lib.rs:401-402`); a pipeline asking for the
+  clamp on a device without the feature is refused by name. Without the feature (GLES3, WebGL2,
+  desktop GL until it gets `GL_DEPTH_CLAMP`) the box still reaches back to the nearest caster's light
+  depth (`casterNear`). `tests/integration/cascadeClamp.ms` (gate3d stage `cascade-clamp`) reads
+  back a caster above the first cascade's near side shadowing the ground on Metal and D3D12, with
+  the clamp and on the reach-back path; its control, unclamped with the box at the slice, loses
+  the shadow. Before the culling change the clamped run lost it too. `depthClampCheck` reads back
+  a quad before the near plane and one past the far plane, drawn with the clamp and clipped
+  without it. Vulkan's clamp is compiled and its key checks pass on d87; no Vulkan readback ran
+  (`tests/capture/capture.c` does not link with `-d:voidVulkan`).
 - `cascadesOf` starts cascade i at the previous far bound times (1 - overlap), the first at the
   minimum distance, as `build_directional_light_cascades` does; the receiver blends the two across
   that overlap (Bevy `shadows.wesl:134-262`).

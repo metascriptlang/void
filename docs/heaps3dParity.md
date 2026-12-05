@@ -99,8 +99,10 @@ the device cannot render them) and uploaded array and 3D images (`makeArrayImage
 `tests/integration/doorImages.ms` on Metal); `lodBias` is built as a per-material mip bias, since WebGPU has no
 sampler bias (`ProgramKey.withLodBias()`, `textureSampleBias` as Bevy's `mip_bias`; plain textured
 lit and unlit programs, refused by name elsewhere; `materialLodBiasCheck`, readbacks on Metal,
-D3D12 and WebGL2); still open are depth clamp (`unclippedDepth` behind `depth-clip-control`, with a
-`frag_depth` fallback on GLES3/WebGL2 as Bevy's prepass) and wireframe (`polygonMode` behind a
+D3D12 and WebGL2); depth clamp is built for sun shadow casters (`unclippedDepth` behind
+`depth-clip-control` on Metal, D3D12, Vulkan, wgpu and JS; `cascadeClamp`, `depthClampCheck`), with
+desktop GL's `GL_DEPTH_CLAMP` and Bevy's `frag_depth` fallback on GLES3/WebGL2 still open; still
+open is wireframe (`polygonMode` behind a
 native-only feature, as wgpu and Bevy's `wireframe.rs`, refused on the web). Storage buffers,
 compute passes and indirect draws exist in the door; the GPU cull kernels are not wired into the
 renderer. Built
