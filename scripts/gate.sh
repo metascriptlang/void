@@ -788,6 +788,7 @@ case "$(uname -s)" in
 		backend_check "pipeline prewarm on WARP" pipeline-prewarm src/test/pipelinePrewarmCheck.ms
 		backend_check "corrupted embedded DXBC on WARP" dxbc-refusal src/test/shaderBytecodeRefusalCheck.ms
 		backend_check "gl core backend on the system device" webgpu-gl -d:voidGlCore src/test/webgpuGlCheck.ms
+		backend_check "gl depth clamp on the system device" depth-clamp-gl -d:voidGlCore src/test/depthClampGlCheck.ms
 		backend_check "vulkan backend on the system device" webgpu-vulkan -d:voidVulkan src/test/webgpuVulkanCheck.ms
 		;;
 esac
