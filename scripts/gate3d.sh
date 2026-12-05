@@ -2807,6 +2807,37 @@ DIR_SHADOW_CASES="0 2 3 4 5 6 8 9 14 15"
 # is the control of 10 (CutCard), 12 an emissive dissolve and 13 a premultiplied one.
 DIR_SHADOW_CORE_CASES="10 12 13"
 
+run_cascade_clamp() {
+	if [ "${GATE_SKIP_CAPTURE:-0}" = "1" ]; then
+		skip "cascade-clamp: GATE_SKIP_CAPTURE=1 — no shadow was read back"
+		return
+	fi
+	exe="$WORK/cascadeClamp.exe"
+	if ! msc build tests/integration/cascadeClamp.ms --output="$exe" > "$WORK/cascadeClamp.build.log" 2>&1; then
+		fail "cascade-clamp: tests/integration/cascadeClamp.ms does not build — see $WORK/cascadeClamp.build.log"
+		return
+	fi
+	for mode in 0 1; do
+		status=0
+		VOID_CASCADE_CLAMP_MODE=$mode "$exe" > "$WORK/cascadeClamp.$mode.log" 2>&1 || status=$?
+		if [ "$status" -eq 3 ]; then
+			skip "cascade-clamp: no native readback backend"
+			return
+		fi
+		if [ "$status" -ne 0 ] || ! grep -q '^PASS cascade clamp: ' "$WORK/cascadeClamp.$mode.log"; then
+			fail "cascade-clamp: mode $mode (exit $status) — see $WORK/cascadeClamp.$mode.log"
+			return
+		fi
+	done
+	status=0
+	VOID_CASCADE_CLAMP_MODE=2 "$exe" > "$WORK/cascadeClamp.control.log" 2>&1 || status=$?
+	if [ "$status" -ne 1 ] || ! grep -q 'no shadow under the caster' "$WORK/cascadeClamp.control.log"; then
+		fail "cascade-clamp: the unclamped control at the slice's near side cast a shadow (exit $status)"
+		return
+	fi
+	pass "cascade-clamp: a caster before the cascade's near side casts with the clamp; the unclamped control loses it"
+}
+
 run_dir_shadow() {
 	if [ "${GATE_SKIP_CAPTURE:-0}" = "1" ]; then
 		skip "dir-shadow: GATE_SKIP_CAPTURE=1 — no shadow was read back"
@@ -3228,6 +3259,7 @@ stage run_billboard_blend
 stage run_sort_layer
 stage run_render_order
 stage run_dir_shadow
+stage run_cascade_clamp
 stage run_moving_material
 stage run_shadow_flags
 stage run_static_shadow
