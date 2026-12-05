@@ -2,7 +2,7 @@
 // "Bevy baseline"): N birds of one 256x256 texture drawn at 0.15 scale (38.4 px), thrown from the
 // top-left corner with a random horizontal speed in [-375, 375] px/s under gravity 980 px/s^2,
 // bouncing off the window's sides and floor (y down, so gravity adds), stepped by a fixed 1/60 s each frame as bevymark does
-// in benchmark mode. Window 1920x1080 at scale 1. The birds' positions are written from
+// in benchmark mode. Window 1800x1080 at scale 1. The birds' positions are written from
 // MetaScript every frame, so the frame pays the update, the record and the submit.
 //
 // BENCH_COUNT (default 10000), BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more),
@@ -31,7 +31,9 @@ extern function voidRunConfigured(
 	frame: () => void,
 ): void;
 
-const WIDTH: int32 = 1920;
+// 1800, not Bevy's 1920: the macOS window driver on m1m clamps a 1920-wide window to 1800 (the
+// drawable reads 1800x1080), and the Bevy side is patched to the same size.
+const WIDTH: int32 = 1800;
 const HEIGHT: int32 = 1080;
 const BIRD: float32 = 38.4;
 const HALF: float32 = 19.2;

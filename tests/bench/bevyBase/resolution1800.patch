@@ -1,0 +1,22 @@
+--- a/examples/stress_tests/bevymark.rs	2026-12-05 08:37:12
++++ b/examples/stress_tests/bevymark.rs	2026-12-05 09:18:18
+@@ -135,7 +135,7 @@
+             DefaultPlugins.set(WindowPlugin {
+                 primary_window: Some(Window {
+                     title: "BevyMark".into(),
+-                    resolution: WindowResolution::new(1920.0, 1080.0)
++                    resolution: WindowResolution::new(1800.0, 1080.0)
+                         .with_scale_factor_override(1.0),
+                     present_mode: PresentMode::AutoNoVsync,
+                     ..default()
+--- a/examples/stress_tests/many_buttons.rs	2026-12-05 08:37:12
++++ b/examples/stress_tests/many_buttons.rs	2026-12-05 09:18:18
+@@ -76,7 +76,7 @@
+         DefaultPlugins.set(WindowPlugin {
+             primary_window: Some(Window {
+                 present_mode: PresentMode::AutoNoVsync,
+-                resolution: WindowResolution::new(1920.0, 1080.0).with_scale_factor_override(1.0),
++                resolution: WindowResolution::new(1800.0, 1080.0).with_scale_factor_override(1.0),
+                 ..default()
+             }),
+             ..default()

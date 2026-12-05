@@ -1,7 +1,7 @@
 // Void's counterpart of Bevy's many_buttons `--no-borders --image-freq 0` (docs/VOID2D.md "Bevy
 // baseline"): a 110x110 grid of flat coloured boxes, each with a 7 px two-colour label "column, row"
 // (Bevy's two text spans), the box 90%/110 of the window wide and high with a 5% margin each side,
-// the rainbow hsl(row % column / 110 * 360, 0.9, 0.8), centred in a 1920x1080 window at scale 1.
+// the rainbow hsl(row % column / 110 * 360, 0.9, 0.8), centred in an 1800x1080 window at scale 1.
 // BENCH_MODE=static leaves the scene alone after the first frame (Bevy's layout and text are
 // unchanged, but its `set_text_colors_changed` marks every text colour changed each frame);
 // BENCH_MODE=touch rewrites every label's colours each frame, alternating two values, which is that
@@ -29,7 +29,9 @@ extern function voidRunConfigured(
 	frame: () => void,
 ): void;
 
-const WIDTH: int32 = 1920;
+// 1800, not Bevy's 1920: the macOS window driver on m1m clamps a 1920-wide window to 1800 (the
+// drawable reads 1800x1080), and the Bevy side is patched to the same size.
+const WIDTH: int32 = 1800;
 const HEIGHT: int32 = 1080;
 const BUTTONS: int32 = 110;
 const FONT_SIZE: float32 = 7.0;

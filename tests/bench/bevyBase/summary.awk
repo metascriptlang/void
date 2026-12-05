@@ -13,12 +13,13 @@ function median(a, n,   i, j, t) {
 		n++
 		cpu[n] = (v["cpu_ms"] - pc) / frames
 		gpu[n] = (v["gpu_ms"] - pg) / frames
+		busy[n] = (v["busy_ms"] - pb) / frames
 		wall[n] = 1000.0 / frames
 		drawable = v["drawable"]
 	}
-	pf = v["frames"]; pc = v["cpu_ms"]; pg = v["gpu_ms"]
+	pf = v["frames"]; pc = v["cpu_ms"]; pg = v["gpu_ms"]; pb = v["busy_ms"]
 }
 END {
 	if (n == 0) { print "summary: no probe seconds after the warm-up" > "/dev/stderr"; exit 1 }
-	printf "n %d cpu_ms %.4f gpu_ms %.4f wall_ms %.4f drawable %s\n", n, median(cpu, n), median(gpu, n), median(wall, n), drawable
+	printf "n %d cpu_ms %.4f gpu_ms %.4f busy_ms %.4f wall_ms %.4f drawable %s\n", n, median(cpu, n), median(gpu, n), median(busy, n), median(wall, n), drawable
 }
