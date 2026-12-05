@@ -361,6 +361,7 @@ const GL_DITHER = 0x0BD0;
 const GL_BLEND = 0x0BE2;
 const GL_SCISSOR_TEST = 0x0C11;
 const GL_POLYGON_OFFSET_FILL = 0x8037;
+const GL_DEPTH_CLAMP = 0x864F;
 const GL_MULTISAMPLE = 0x809D;
 const GL_SAMPLE_ALPHA_TO_COVERAGE = 0x809E;
 const GL_PROGRAM_POINT_SIZE = 0x8642;
@@ -589,6 +590,7 @@ struct PipelineSlot {
 	depthWrite: boolean;
 	depthBias: int32;
 	depthSlope: float64;
+	unclippedDepth: boolean;
 	stencil: boolean;
 	stencilReadMask: int32;
 	stencilWriteMask: int32;
@@ -684,6 +686,7 @@ struct StateCache {
 	depthRangeSet: boolean;
 	primitiveRestart: boolean;
 	polygonOffset: boolean;
+	depthClamp: boolean;
 	offsetFactor: float64;
 	offsetUnits: float64;
 	writeMasks: int32[4];
@@ -1818,6 +1821,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) { slot.blends[i] = defaultBlend(); }
 	describeAttributes(s, descriptor, slot);
 	describePrimitive(descriptor, slot);
+	slot.unclippedDepth = unclippedDepthOf(descriptor);
 	describeDepthStencil(descriptor, slot);
 	describeBlend(descriptor, slot);
 	slot.cullFace = cullFace(descriptor.primitive.cullMode ?? "none");
@@ -1830,6 +1834,14 @@ function describePrimitive(descriptor: GPURenderPipelineDescriptor, ref slot: Pi
 	slot.primitive = primitiveMode(descriptor.primitive.topology);
 	const strip = slot.primitive == GL_LINE_STRIP || slot.primitive == GL_TRIANGLE_STRIP;
 	slot.stripRestart = strip;
+}
+
+function unclippedDepthOf(descriptor: GPURenderPipelineDescriptor): boolean {
+	const unclipped = descriptor.primitive.unclippedDepth;
+	when (webgl2 || android || (linux && voidGles3)) {
+		if (unclipped) { stop("primitive.unclippedDepth needs GL_DEPTH_CLAMP, which GLES3 and WebGL2 lack"); }
+	}
+	return unclipped;
 }
 
 function describeDepthStencil(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
@@ -2353,6 +2365,10 @@ function applyPipeline(): void {
 		cache.frontFace = pipelines[p].frontFace;
 		oglFrontFace(cache.frontFace);
 	}
+	if (pipelines[p].unclippedDepth != cache.depthClamp) {
+		cache.depthClamp = pipelines[p].unclippedDepth;
+		setDepthClamp(cache.depthClamp);
+	}
 	if (pipelines[p].sampleCount != cache.sampleCount) {
 		cache.sampleCount = pipelines[p].sampleCount;
 		setMultisample(cache.sampleCount);
@@ -2469,6 +2485,10 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	@inline function resetDesktopState(): void {}
 
+	@inline function depthClipFeatureBits(): uint32 { return 0; }
+
+	@inline function setDepthClamp(on: boolean): void {}
+
 	@inline function enableSeamlessCubemaps(): void {}
 
 	@inline function unbindMultisampleTexture(): void {}
@@ -2560,6 +2580,13 @@ when (webgl2 || android || (linux && voidGles3)) {
 	function resetDesktopState(): void {
 		oglEnable(GL_MULTISAMPLE);
 		oglEnable(GL_PROGRAM_POINT_SIZE);
+		oglDisable(GL_DEPTH_CLAMP);
+	}
+
+	function depthClipFeatureBits(): uint32 { return featureBit("depth-clip-control"); }
+
+	function setDepthClamp(on: boolean): void {
+		if (on) { oglEnable(GL_DEPTH_CLAMP); } else { oglDisable(GL_DEPTH_CLAMP); }
 	}
 
 	function enableSeamlessCubemaps(): void { oglEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS); }
@@ -3148,6 +3175,7 @@ function queryFeatures(): GPUSupportedFeatures {
 	let bits: uint32 = 0;
 	if (timerSupported) { bits |= featureBit("timestamp-query"); }
 	bits |= floatFeatureBits();
+	bits |= depthClipFeatureBits();
 	if (computeSupported) { bits |= indirectFeatureBits(); }
 	return { bits: bits };
 }
