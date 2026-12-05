@@ -926,6 +926,18 @@ export function skipUiInstances(count: int32): void {
 	activeContext.segmentStart = to;
 }
 
+export function recolourUiInstance(index: int32, fill: Color): void {
+	if (index < 0 || index >= activeContext.uiInstanceTotal) {
+		console.log(`void2d: recolour of UI record ${index} outside the ${activeContext.uiInstanceTotal} written`);
+		unreachable;
+	}
+	const at: int32 = index * UI_WORDS + WORD_UI_COLOR_FILL;
+	const packed: uint32 = packColor(fill);
+	if (activeContext.uiInstances[at] == packed) { return; }
+	activeContext.uiInstances[at] = packed;
+	addDirtyUi(index, index + 1);
+}
+
 function vertexSlot(): int32 {
 	if (!activeContext.limited || activeContext.vertexTotal < activeContext.limit.vertices) {
 		return activeContext.vertexTotal;

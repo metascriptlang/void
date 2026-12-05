@@ -211,6 +211,7 @@ export interface LabelText {
 	placedOutline: Vec<PlacedGlyph>;
 	placedLines: Vec<PlacedLine>;
 	emitKey: LineEmitKey;
+	linesEmitted: boolean;
 	emitRunColours: Vec<Color>;
 }
 
@@ -334,6 +335,7 @@ export function allocateLabelText(): int32 {
 		placedOutline: new Array(0),
 		placedLines: new Array(0),
 		emitKey: NO_LINE_EMIT_KEY,
+		linesEmitted: false,
 		emitRunColours: new Array(0),
 	};
 	if ((freeLabelTexts.length as int32) > 0) {

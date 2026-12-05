@@ -48,6 +48,7 @@ import {
 	RoundClip,
 	NO_ROUND_CLIP,
 	pushGlyphInstance,
+	recolourUiInstance,
 	uiInstanceCount,
 	writesLimited,
 	skipUiInstances,
@@ -787,6 +788,23 @@ function sameRunColours(text: LabelText): boolean {
 	return true;
 }
 
+function recolourLine(
+	text: LabelText, line: PlacedLine, first: int32, col: Color, styled: boolean,
+): void {
+	let written: int32 = 0;
+	for (let k: int32 = line.first; k < line.first + line.count; k++) {
+		const p: PlacedGlyph = text.placed[k];
+		if (p.w <= 0.0 || p.h <= 0.0) { continue; }
+		const run: Color = styled && p.run != NO_RUN ? text.runs[p.run].color.tinted(col) : col;
+		recolourUiInstance(first + written, run);
+		written++;
+	}
+	if (written != line.emitCount) {
+		console.log(`void2d: a recoloured line holds ${written} glyph records, not ${line.emitCount}`);
+		unreachable;
+	}
+}
+
 function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: float32): void {
 	const payload: int32 = s.payloads[i];
 	if (payload == NO_LABEL_TEXT) { return; }
@@ -830,16 +848,18 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 		serial: currentContext().resetSerial,
 		clip: currentContext().clip,
 	};
-	const skips: boolean = lineEmits && writesLimited() && text.emitKey == key &&
-		sameRunColours(text);
+	const keyed: boolean = lineEmits && writesLimited() && text.emitKey == key;
+	const sameColours: boolean = sameRunColours(text);
+	const recolours: boolean = keyed && !sameColours;
 	const source: DrawContext2D | null = currentSpliceSource();
-	const sourceKey: LineEmitKey = {
-		world: world, col: col, scale: scale, shiftX: space.shiftX, shiftY: space.shiftY,
-		context: key.context, serial: source !== null ? (source as DrawContext2D).resetSerial : -1,
-		clip: key.clip,
-	};
-	const copies: boolean = lineEmits && source !== null && text.emitKey == sourceKey &&
-		sameRunColours(text);
+	let copies: boolean = false;
+	if (lineEmits && source !== null && sameColours) {
+		const sourceKey: LineEmitKey = {
+			world: world, col: col, scale: scale, shiftX: space.shiftX, shiftY: space.shiftY,
+			context: key.context, serial: (source as DrawContext2D).resetSerial, clip: key.clip,
+		};
+		copies = text.emitKey == sourceKey;
+	}
 	const lineCount: int32 = text.placedLines.length as int32;
 	const placedEnd: int32 = lineCount > 0
 		? text.placedLines[lineCount - 1].first + text.placedLines[lineCount - 1].count
@@ -858,8 +878,8 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 			const line: PlacedLine = text.placedLines[li];
 			const kept: boolean = line.emitAt != NOT_EMITTED &&
 				(line.emitCount == 0 || line.emitPage != NO_GLYPH_PAGE);
-			const skipped: boolean = kept && skips && line.emitAt == uiInstanceCount();
-			if (kept && skips && !skipped) {
+			const skipped: boolean = kept && keyed && line.emitAt == uiInstanceCount();
+			if (kept && keyed && !skipped) {
 				forgetOverwrittenLines(text, li);
 				refuseWrites();
 				return;
@@ -874,7 +894,9 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 					useGlyphRun(view, blend);
 				}
 				if (skipped) {
+					const first: int32 = uiInstanceCount();
 					skipUiInstances(line.emitCount);
+					if (recolours) { recolourLine(text, line, first, col, styled); }
 				} else {
 					const at: int32 = uiInstanceCount();
 					copyUiInstances(source as DrawContext2D, line.emitAt, line.emitCount);
@@ -911,7 +933,8 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 		}
 	}
 	text.emitKey = lineEmits ? key : NO_LINE_EMIT_KEY;
-	if (lineEmits && !sameRunColours(text)) {
+	text.linesEmitted = lineEmits;
+	if (lineEmits && !sameColours) {
 		text.emitRunColours.length = 0;
 		for (const r of text.runs) { text.emitRunColours.push(r.color); }
 	}
@@ -2053,7 +2076,7 @@ function descend(s: Scene2D, d: int32, overlapping: boolean): void {
 function emitsLines(s: Scene2D, i: int32): boolean {
 	if (s.kinds[i] !== DrawKind.Label) { return false; }
 	const payload: int32 = s.payloads[i];
-	return payload != NO_LABEL_TEXT && labelTexts[payload].emitKey.context >= 0;
+	return payload != NO_LABEL_TEXT && labelTexts[payload].linesEmitted;
 }
 
 export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {

@@ -679,7 +679,7 @@ test "an edit that changes a label's glyph count copies its written lines into t
 	assert s.context.uiCopied + s.spareContext.uiCopied - copied == 23;
 }
 
-test "a styled label's run colour change writes every line again" {
+test "a styled label's run colour change recolours its kept lines in place" {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const editor = s.label("alpha\nbeta", 8.0, rgba(1.0, 1.0, 1.0, 1.0)).at(4.0, 4.0);
 	editor.setTextRuns([plainRun(6, rgba(1.0, 0.0, 0.0, 1.0)), plainRun(4, rgba(0.0, 1.0, 0.0, 1.0))]);
@@ -691,7 +691,7 @@ test "a styled label's run colour change writes every line again" {
 	const skipped: int32 = s.context.uiSkipped;
 	editor.setTextRuns([plainRun(6, rgba(0.0, 0.0, 1.0, 1.0)), plainRun(4, rgba(0.0, 1.0, 0.0, 1.0))]);
 	assert check(s, "a run's colour", "patch");
-	assert s.context.uiSkipped == skipped;
+	assert s.context.uiSkipped - skipped == 9;
 }
 
 test "a scene is dirty until a frame draws what changed, and a still frame leaves it clean" {
