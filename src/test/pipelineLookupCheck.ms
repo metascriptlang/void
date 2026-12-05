@@ -12,6 +12,7 @@ function keyOf(n: int32): PipelineKey {
 		stencilMasks: (n % 5) as uint32,
 		depthBias: 0,
 		depthSlope: 0.0,
+		depthClamp: n % 7 == 0,
 	};
 }
 

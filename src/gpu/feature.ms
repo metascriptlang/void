@@ -7,12 +7,14 @@ import "../webgpu/device.ms";
 // means some stage reads one (GL counts the compute stage); a vertex stage reading one also needs
 // VertexStorage, which GLES 3.1 may lack while it has StorageBuffers. Float32Filterable is
 // WebGPU's float32-filterable: without it a filtering sampler cannot read R32f, Rg32f or Rgba32f.
+// DepthClipControl is depth-clip-control: without it no pipeline takes RenderState.depthClamp.
 export enum Feature {
 	Compute,
 	StorageBuffers,
 	TimestampQuery,
 	VertexStorage,
 	Float32Filterable,
+	DepthClipControl,
 }
 
 let current: GPUDevice = { id: 0, queue: { id: 0 } };
@@ -30,6 +32,7 @@ export function featureName(feature: Feature): string {
 		Feature.TimestampQuery => "TimestampQuery",
 		Feature.VertexStorage => "VertexStorage",
 		Feature.Float32Filterable => "Float32Filterable",
+		Feature.DepthClipControl => "DepthClipControl",
 	};
 }
 
@@ -42,6 +45,7 @@ export function featureOn(
 		Feature.TimestampQuery => features.has("timestamp-query"),
 		Feature.VertexStorage => limits.maxStorageBuffersInVertexStage > 0,
 		Feature.Float32Filterable => features.has("float32-filterable"),
+		Feature.DepthClipControl => features.has("depth-clip-control"),
 	};
 }
 

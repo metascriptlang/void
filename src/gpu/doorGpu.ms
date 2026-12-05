@@ -875,6 +875,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 		depthFormat == PixelFormat.Default ? doorEnvironmentDepthFormat() : depthFormat,
 	);
 	if (stencilRefusal != "") { stop("makePipeline: " + stencilRefusal); }
+	if (state.depthClamp) { requireFeature(Feature.DepthClipControl, "makePipeline with depthClamp"); }
 	const indexType = description.indexType;
 	const module: GPUShaderModule = { id: description.shader };
 	let descriptor = {
@@ -884,6 +885,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 			topology: "triangle-list",
 			frontFace: "ccw",
 			cullMode: CULL_MODES[state.culling as int32],
+			unclippedDepth: state.depthClamp,
 		},
 		multisample: { count: description.targets.sampleCount },
 		fragment: { module },

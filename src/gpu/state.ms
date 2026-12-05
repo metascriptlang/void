@@ -117,6 +117,9 @@ export struct RenderState {
 	// implementation defined), so only the slope scale means the same on every backend.
 	depthBias: int32;
 	depthSlope: float32;
+	// Pass.depthClamp: outside `bits()`, keyed on its own. A clamped primitive past the near or far
+	// plane still writes its depth, at the plane (WebGPU primitive.unclippedDepth).
+	depthClamp: boolean;
 }
 
 // One face of h3d.mat.Stencil: frontTest/frontSTfail/frontDPfail/frontPass.
@@ -220,6 +223,7 @@ export function defaults(this typeof RenderState): RenderState {
 		stencil: null,
 		depthBias: 0,
 		depthSlope: 0.0,
+		depthClamp: false,
 	};
 }
 
@@ -231,6 +235,10 @@ export function withDepth(this state: RenderState, write: boolean, test: Compare
 export function withDepthBias(this state: RenderState, bias: int32, slope: float32): RenderState {
 	if (!Number.isFinite(slope)) { stop(`depth bias slope ${slope} is not a finite number`); }
 	return { ...state, depthBias: bias, depthSlope: slope };
+}
+
+export function withDepthClamp(this state: RenderState, clamp: boolean): RenderState {
+	return { ...state, depthClamp: clamp };
 }
 
 export function withStencil(this state: RenderState, stencil: Stencil | null): RenderState {
@@ -349,7 +357,8 @@ export function toString(this state: RenderState): string {
 		` colorMask=${state.colorMask as uint32}` +
 		(state.stencil == null ? "" : ` stencil=${state.stencil.toString()}`) +
 		(state.depthBias == 0 && state.depthSlope == 0.0 ? "" :
-			` depthBias=${state.depthBias},${state.depthSlope}`);
+			` depthBias=${state.depthBias},${state.depthSlope}`) +
+		(state.depthClamp ? " depthClamp" : "");
 }
 
 function faceToString(face: StencilFace): string {
@@ -378,6 +387,7 @@ export function fromBits(this typeof RenderState, bits: uint32): RenderState {
 		stencil: null,
 		depthBias: 0,
 		depthSlope: 0.0,
+		depthClamp: false,
 	};
 }
 

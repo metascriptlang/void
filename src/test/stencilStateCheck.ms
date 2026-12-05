@@ -30,6 +30,7 @@ test "a state without a stencil keys as the key built before stencil existed" {
 		stencilMasks: 0,
 		depthBias: 0,
 		depthSlope: 0.0,
+		depthClamp: false,
 	};
 	assert keyFor(state) == expected;
 	assert keyFor(state.withStencil(null)) == expected;
