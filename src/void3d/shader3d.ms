@@ -2035,14 +2035,15 @@ function cubeTapAt(position: Vec3f, b: LitBindings): float32 {
 		return 1.0;
 	}
 	const size = (b.shadowParams.cubeShadow.z + 0.5) as int32;
-	const depth = textureLoad(b.cubeShadowMap, pcfTexelOf(p, size, vec2f(0.0)), face, 0).x;
+	const stored = textureLoad(b.cubeShadowMap, pcfTexelOf(p, size, vec2f(0.0)), face, 0).x;
+	const depth = ndcDepthOf(stored, b.frameParams.cameraPosition.w);
 	const near = b.shadowParams.cubeRange.x;
 	const far = b.shadowParams.cubeRange.y;
 	const axes = abs(toPosition);
 	const axis = max(axes.x, max(axes.y, axes.z));
 	const distance = length(toPosition);
-	const stored = near * far / (far - depth * (far - near)) * (distance / axis);
-	return mapLit(distance / far, stored / far, b.shadowParams.cubeShadow.x / far,
+	const along = near * far / (far - depth * (far - near)) * (distance / axis);
+	return mapLit(distance / far, along / far, b.shadowParams.cubeShadow.x / far,
 		b.shadowParams.cubeShadow.y);
 }
 
