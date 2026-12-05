@@ -5,7 +5,7 @@
 // (shader3d.ms spotShadowAt), and with createCube h3d.pass.PointShadowMap's, one layer per cube
 // face (shader3d.ms cubeShadowAt).
 
-import { Vec3, Mat4, vec3, identity } from "../math/math3d";
+import { Vec3, Mat4, vec3, vec4, identity } from "../math/math3d";
 import { STEP_SHADOW_SETUP, STEP_SHADOW_CASTERS, STEP_SHADOW_CULL, stepClock, endStep } from "./frameSteps";
 import {
 	Program,
@@ -120,6 +120,11 @@ export interface DirShadowMap {
 	pcfScale: float32;
 	// Bevy's CascadeShadowConfig for the sun; null keeps one map fitted to the casters in view.
 	cascades: CascadeConfig | null;
+	// Off draws the sun's casters unclamped even where the device could clamp them.
+	clampCasters: boolean;
+	// Where a cascade's box starts: Auto keeps the slice's near side when casters clamp and
+	// reaches back to the nearest caster otherwise.
+	boxNear: CascadeBoxNear;
 	// View distances the single map is fitted between; below 0 keeps the camera's near or far.
 	minDist: float32;
 	maxDist: float32;
@@ -241,6 +246,8 @@ function buildMap(
 		samplingKind: ShadowSamplingKind.None,
 		pcfScale: 1.0,
 		cascades: null,
+		clampCasters: true,
+		boxNear: CascadeBoxNear.Auto,
 		minDist: -1.0,
 		maxDist: -1.0,
 		autoHeightPlanes: false,
@@ -545,6 +552,12 @@ function stopOnPassOpen(): void {
 	unreachable;
 }
 
+export enum CascadeBoxNear {
+	Auto,
+	Slice,
+	Casters,
+}
+
 // The sun's cascades: each layer's clip-from-world and far bound in view depth.
 export struct SunLayers {
 	clips: Vec<Mat4>;
@@ -796,7 +809,12 @@ function sunLayers(
 			far: [ALL_DEPTHS],
 		};
 	}
-	const casterNear: float32 = castersClamp(shadow) ? (Infinity as float32) :
+	const keepsSliceNear: boolean = match (shadow.boxNear) {
+		CascadeBoxNear.Auto => castersClamp(shadow),
+		CascadeBoxNear.Slice => true,
+		CascadeBoxNear.Casters => false,
+	};
+	const casterNear: float32 = keepsSliceNear ? (Infinity as float32) :
 		casters.isEmpty() ? 0.0 : casters.min.z;
 	const made: Result<Vec<Cascade>, CascadeError> =
 		cascadesOf(config, cameraInverse, range.eye, basis, shadow.size, casterNear);
@@ -1008,7 +1026,7 @@ function drawLayers(
 		if (anyCasters) {
 			const _culled: int32 = filterFrustumInto(
 				shadow.layerCasters, shadow.casters, items, context.meshData,
-				Frustum3D.fromMatrix(clips[layer]),
+				casterFrustum(shadow, clips[layer]),
 			);
 		}
 		const _filtered: float64 = endStep(STEP_SHADOW_CULL, cullStart);
@@ -1042,7 +1060,15 @@ function drawLayers(
 // Heaps' setDepthClamp in CascadeShadowMap), so a caster in front of a layer's near plane still
 // writes its depth at the plane. Without it a cascade's box reaches back to the nearest caster.
 export function castersClamp(shadow: DirShadowMap): boolean {
-	return shadow.kind == ShadowKind.Sun && hasFeature(Feature.DepthClipControl);
+	return shadow.kind == ShadowKind.Sun && shadow.clampCasters &&
+		hasFeature(Feature.DepthClipControl);
+}
+
+// The layer's frustum for culling casters; clamped casters ignore its near plane, as Bevy
+// culls them with intersects_obb(.., false, true), because one in front of it still shades.
+function casterFrustum(shadow: DirShadowMap, clip: Mat4): Frustum3D {
+	const frustum: Frustum3D = Frustum3D.fromMatrix(clip);
+	return castersClamp(shadow) ? { ...frustum, nearPlane: vec4(0.0, 0.0, 0.0, 1.0) } : frustum;
 }
 
 // A caster's state in the shadow pass: its own culling, and no stencil, which the Depth map has
