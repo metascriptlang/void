@@ -1,7 +1,7 @@
 // Run in a process of its own (tests/isolated): it sets the door's device up.
 //
 // A retained scene that edits some UI instances uploads those instances' bytes and no others, in
-// ascending order with touching ranges merged, and a grown buffer is written whole. On Vulkan, whose
+// ascending order with touching and near ranges merged, and a grown buffer is written whole. On Vulkan, whose
 // range writes are not pinned yet, every edit writes the whole stream and draws the same pixels.
 
 import { doorSetup, doorSubmitFrame, doorReadTexture } from "../../src/gpu/doorGpu";
@@ -119,7 +119,7 @@ test "an edited UI instance uploads its own bytes, and touching edits merge into
 		assert pixelOf(target, 8) == untouched;
 	}
 
-	nodes[20].setColor(NEW);
+	nodes[44].setColor(NEW);
 	nodes[3].setColor(NEW);
 	nodes[4].setColor(NEW);
 	frame(s, target);
@@ -128,8 +128,34 @@ test "an edited UI instance uploads its own bytes, and touching edits merge into
 	frameEnd();
 	assert merged == threeBytes && mergedWrites == threeWrites;
 	when (!voidDummy) {
-		assert pixelOf(target, 3) == 0xFF0000FF && pixelOf(target, 4) == 0xFF0000FF && pixelOf(target, 20) == 0xFF0000FF;
+		assert pixelOf(target, 3) == 0xFF0000FF && pixelOf(target, 4) == 0xFF0000FF && pixelOf(target, 44) == 0xFF0000FF;
 		assert pixelOf(target, 7) == 0xFF0000FF && pixelOf(target, 5) == untouched;
+	}
+	s.close();
+}
+
+test "dirty ranges a few instances apart upload as one write over the clean instances between them" {
+	setupDevice();
+	setup2d();
+	const target = RenderTarget.allocate(W, H, PixelFormat.Rgba8, true);
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const nodes = boxes(s);
+	frame(s, target);
+	frameEnd();
+	frame(s, target);
+	frameEnd();
+
+	for (let i: int32 = 0; i < COUNT; i += 2) { nodes[i].setColor(NEW); }
+	frame(s, target);
+	const bytes: int32 = uploadBytes();
+	const writes: int32 = uploadCount();
+	frameEnd();
+	assert writes == 1;
+	assert bytes >= (COUNT - 1) * UI_STRIDE && bytes <= COUNT * UI_STRIDE;
+	when (!voidDummy) {
+		for (let i: int32 = 0; i < COUNT; i++) {
+			assert pixelOf(target, i) == (i % 2 == 0 ? 0xFF0000FF : pixelOf(target, 1));
+		}
 	}
 	s.close();
 }

@@ -1016,6 +1016,10 @@ function writeListBuffer<T>(l: DisplayList, which: int32, data: Readonly<Span<T>
 
 let uiRangeOrder: Vec<int32> = [];
 
+// Two dirty ranges closer than this many instances upload as one write: a write costs a staging
+// buffer and a blit on Metal (3.3 us measured), the clean instances between copy in well under one.
+const UI_RANGE_MERGE_GAP: int32 = 32;
+
 function writeUiRanges(
 	l: DisplayList, uiInstances: Readonly<Span<uint32>>, ranges: Readonly<Span<int32>>, count: int32,
 	uiCount: int32,
@@ -1035,7 +1039,7 @@ function writeUiRanges(
 		const from: int32 = ranges[uiRangeOrder[r] * 2];
 		let to: int32 = ranges[uiRangeOrder[r] * 2 + 1];
 		r++;
-		while (r < count && ranges[uiRangeOrder[r] * 2] <= to) {
+		while (r < count && ranges[uiRangeOrder[r] * 2] <= to + UI_RANGE_MERGE_GAP) {
 			to = Math.max(to, ranges[uiRangeOrder[r] * 2 + 1]);
 			r++;
 		}
