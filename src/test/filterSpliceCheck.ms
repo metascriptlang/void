@@ -3,7 +3,9 @@ import {
 	clearChanges, retryRefused,
 } from "../void2d/node";
 import { add, paint, close } from "../void2d/scene";
-import { frameEnd } from "../void2d/draw";
+import { frameEnd, setup2d } from "../void2d/draw";
+import { void2dGlyphPageView } from "../void2d/batcher";
+import { viewAlive } from "../gpu/door";
 import { targetCommandCount, COMMAND_FLOATS } from "../void2d/displayList";
 import { rgba, blurFilter } from "../void2d/types";
 
@@ -23,6 +25,7 @@ when (voidDummy) {
 
 	function held(): Held {
 		doorSetup(null, null, 2, 0, 1);
+		setup2d();
 		const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 		scene.add(scene.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0)).at(0.0, 0.0));
 		const holder = scene.add(scene.group());
@@ -148,5 +151,16 @@ when (voidDummy) {
 		assert h.scene.splices == splices + 1;
 		assert !h.scene.context.targetsPending;
 		retire(h);
+	}
+
+	test "setup2d on a new device drops the glyph page view the old device made" {
+		const h = held();
+		settle(h.scene);
+		retire(h);
+		doorSetup(null, null, 2, 0, 1);
+		setup2d();
+		const view = void2dGlyphPageView(0);
+		assert view == 0 || viewAlive(view);
+		doorShutdown();
 	}
 }
