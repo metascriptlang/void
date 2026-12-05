@@ -103,8 +103,9 @@ D3D12 and WebGL2); depth clamp is built for sun shadow casters (`unclippedDepth`
 `depth-clip-control` on Metal, D3D12, Vulkan, wgpu and JS; `cascadeClamp`, `depthClampCheck`), desktop
 GL core included (`GL_DEPTH_CLAMP`); Bevy's `frag_depth` fallback on GLES3/WebGL2 is not built,
 so the web keeps the reach-back box; still
-open is wireframe (`polygonMode` behind a
-native-only feature, as wgpu and Bevy's `wireframe.rs`, refused on the web). Storage buffers,
+built is wireframe (`Material.withWireframe`, Heaps' `mainPass.wireframe`, as
+`primitive.polygonMode = "line"` behind the native-only `polygon-mode-line`, as wgpu and Bevy's
+`wireframe.rs`; Metal, D3D12, Vulkan; refused by name on the web; `wireframeCheck`). Storage buffers,
 compute passes and indirect draws exist in the door; the GPU cull kernels are not wired into the
 renderer. Built
 since in serial lanes: `Object.cullingCollider` (`setCullingCollider`, `cullingColliderCheck`) and

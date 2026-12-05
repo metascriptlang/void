@@ -7858,6 +7858,20 @@ six frame programs and bothLayers on the web (need a file or a native entry); `-
 integration builds on Windows (they do not link: `capture.c` needs `voidD3d12WaitIdle`); the gate3d
 capture baselines; mixedFrame's `VOID_GPU_REGISTRATION` variant; Vulkan and native GL readbacks.
 
+### Wireframe (2026-12-05)
+
+`Material.withWireframe(true)` sets the main pass's `RenderState.wireframe`, as Heaps sets
+`mainPass.wireframe` (`h3d/mat/Pass.hx:49`); the shadow pass stays filled. WebGPU has no polygon
+mode; it rides `primitive.polygonMode = "line"` behind the native-only feature
+`polygon-mode-line`, as wgpu's `POLYGON_MODE_LINE` that Bevy's wireframe plugin uses
+(`bevy_pbr/src/wireframe.rs:355`): Metal `setTriangleFillMode`, D3D12 `FillMode = WIREFRAME`
+(Heaps' DX12 driver stays solid; void draws lines), Vulkan `VK_POLYGON_MODE_LINE` with
+`fillModeNonSolid`. Browser WebGPU, GLES3 and WebGL2 do not advertise it, and a pipeline made with
+it there stops naming the feature; there is no filled fallback. The prewarm key text is
+`pipelines-4` with a `wireframe` field. `wireframeCheck` reads back a triangle on Metal and D3D12
+(WARP): the centre keeps the clear colour and the edges are coloured, and a filled control colours
+both. Not run: a Vulkan readback, and a void3d frame drawing a wireframe material.
+
 ### Static and mixed sun shadows (2026-11-04)
 
 A sun map can cache the shadows of what never moves and draw only what does, Heaps'
