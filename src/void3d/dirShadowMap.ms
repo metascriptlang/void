@@ -48,6 +48,7 @@ import {
 	depthZeroToOne,
 } from "../gpu/door";
 import { FilterMode, Wrap, RenderState } from "../gpu/state";
+import { Feature, hasFeature } from "../gpu/feature";
 import {
 	ColorAttachment,
 	TargetLayout,
@@ -795,7 +796,8 @@ function sunLayers(
 			far: [ALL_DEPTHS],
 		};
 	}
-	const casterNear: float32 = casters.isEmpty() ? 0.0 : casters.min.z;
+	const casterNear: float32 = castersClamp(shadow) ? (Infinity as float32) :
+		casters.isEmpty() ? 0.0 : casters.min.z;
 	const made: Result<Vec<Cascade>, CascadeError> =
 		cascadesOf(config, cameraInverse, range.eye, basis, shadow.size, casterNear);
 	if (!made.ok) {
@@ -1036,6 +1038,13 @@ function drawLayers(
 	return drawn;
 }
 
+// The sun's casters draw with depth clamp where the device has it (Bevy's UNCLIPPED_DEPTH_ORTHO,
+// Heaps' setDepthClamp in CascadeShadowMap), so a caster in front of a layer's near plane still
+// writes its depth at the plane. Without it a cascade's box reaches back to the nearest caster.
+export function castersClamp(shadow: DirShadowMap): boolean {
+	return shadow.kind == ShadowKind.Sun && hasFeature(Feature.DepthClipControl);
+}
+
 // A caster's state in the shadow pass: its own culling, and no stencil, which the Depth map has
 // no bits for.
 export function casterState(this material: Readonly<Material>): RenderState {
@@ -1045,12 +1054,13 @@ export function casterState(this material: Readonly<Material>): RenderState {
 // The collected casters into the open pass, neighbours that differ only in world as one draw.
 function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): void {
 	const context: DrawContext = shadow.context;
+	const clamp: boolean = castersClamp(shadow);
 	stageListRows(context, items, shadow.casters.indices[0..shadow.casters.count]);
 	let i: int32 = 0;
 	while (i < shadow.layerCasters.count) {
 		const index: int32 = shadow.layerCasters.indices[i];
 		const at: int32 = items[index].material.index;
-		const state: RenderState = context.materials[at].casterState();
+		const state: RenderState = context.materials[at].casterState().withDepthClamp(clamp);
 		let end: int32 = i + 1;
 		while (end < shadow.layerCasters.count &&
 			items[index].sameBatch(items[shadow.layerCasters.indices[end]])) {
