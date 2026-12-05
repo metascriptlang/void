@@ -89,7 +89,7 @@ divergence by a row in `tests/PENDING3D.md`:
 
 Specular response and the material colour transform (ColorMatrix, ColorAdd) are built
 ([VOID3D.md](VOID3D.md#pbr-specular-and-the-material-colour-transform-2026-11-04)). Still open after
-this wave: Heaps' `SpecularTexture` waits on a view slot (all 16 are named); environment, sky, mips and the production PBR model on the person's HOLDs.
+this wave: Heaps' `SpecularTexture` is built on the cube-map slots (pbr keys, `specularTextureCheck`); environment, sky, mips and the production PBR model on the person's HOLDs.
 The door items are this arc's since gpu-ms closed (2026-11-24). Traced 2026-12-04: sampled
 `Rgba16f`/`Rgba32f` data images and array and cube render targets exist, and every backend
 advertises `float32-filterable`; R/RG float, `Rgb10a2` and `Rg11b10` targets (refused by name where

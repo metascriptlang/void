@@ -7782,8 +7782,21 @@ it stops by name on pbr and on the colour transform. Pinned by `cubeReflectionCh
 `doorLastSlotCheck` (red with the limit back at 15), and read back by
 `tests/integration/cubeReflection.ms` on Metal (m1m), D3D12 (d87) and WebGL2 (headless Chrome, in
 the web3d matrix): normal and reflected colours equal their references, and the control fails on
-each. Not built: unlit, pbr, normal-MRT and pixel-art rows. Heaps' `SpecularTexture` still has no
-slot, as all 16 views are named.
+each. Not built: unlit, pbr, normal-MRT and pixel-art rows. Heaps' `SpecularTexture` takes the same slots (below).
+
+**Specular texture (2026-12-05).** `ProgramKey.withSpecularTexture()` (bit 25) scales a textured pbr
+key's specular tint by a texel of the material's 2d texture at view slot 15 and sampler 8, the
+cube-map slots (`material.texture15`, `sampler8`): Heaps' `SpecularTexture` is
+`specColor *= texture.get(calculatedUV).rgb` (`SpecularTexture.hx:11`), and void has no legacy
+specular, so the texel scales the tint that feeds the dielectric F0, as Bevy's
+`reflectance *= specular_tint` (`pbr_fragment.wgsl:300-325`). `pbrShade` carries that one tint and
+reflectance; the plain pbr programs pass the material's. `withCubeMap` refuses pbr, so no key reads
+both uses of the slot, and each option refuses the other by name. Declared on LitTextured pbr,
+plain, shadowed, cutout and cutout-shadowed; Heaps' PbrMaterial reuses `specularTexture` as the
+metal/rough map, which is `withPbrMaps`. Pinned by `specularTextureCheck` and
+`tests/aborts3d/cases/specularTextureCases.ms`; `tests/integration/specularTexture.ms` reads back a
+black/white texture on Metal, D3D12 and WebGL2 (the black half has no highlight; the control without
+the texture draws both). Not built: skinned, normal-map, pbr-maps and emissive specular rows.
 
 **A shader's resources counted per kind (2026-12-05).** The device refused a shader module with
 more than 16 resources in all, views, samplers and storage together, so eight keyed programs
