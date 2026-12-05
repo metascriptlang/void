@@ -13,6 +13,7 @@ function keyOf(n: int32): PipelineKey {
 		depthBias: 0,
 		depthSlope: 0.0,
 		depthClamp: n % 7 == 0,
+		wireframe: n % 5 == 0,
 	};
 }
 

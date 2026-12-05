@@ -876,6 +876,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 	);
 	if (stencilRefusal != "") { stop("makePipeline: " + stencilRefusal); }
 	if (state.depthClamp) { requireFeature(Feature.DepthClipControl, "makePipeline with depthClamp"); }
+	if (state.wireframe) { requireFeature(Feature.PolygonModeLine, "makePipeline with wireframe"); }
 	const indexType = description.indexType;
 	const module: GPUShaderModule = { id: description.shader };
 	let descriptor = {
@@ -886,6 +887,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 			frontFace: "ccw",
 			cullMode: CULL_MODES[state.culling as int32],
 			unclippedDepth: state.depthClamp,
+			polygonMode: state.wireframe ? "line" : "fill",
 		},
 		multisample: { count: description.targets.sampleCount },
 		fragment: { module },

@@ -120,6 +120,9 @@ export struct RenderState {
 	// Pass.depthClamp: outside `bits()`, keyed on its own. A clamped primitive past the near or far
 	// plane still writes its depth, at the plane (WebGPU primitive.unclippedDepth).
 	depthClamp: boolean;
+	// Pass.wireframe: outside `bits()`, keyed on its own. Triangles draw as their edges (WebGPU has
+	// no polygon mode; wgpu's PolygonMode::Line behind polygon-mode-line, native only).
+	wireframe: boolean;
 }
 
 // One face of h3d.mat.Stencil: frontTest/frontSTfail/frontDPfail/frontPass.
@@ -224,6 +227,7 @@ export function defaults(this typeof RenderState): RenderState {
 		depthBias: 0,
 		depthSlope: 0.0,
 		depthClamp: false,
+		wireframe: false,
 	};
 }
 
@@ -239,6 +243,10 @@ export function withDepthBias(this state: RenderState, bias: int32, slope: float
 
 export function withDepthClamp(this state: RenderState, clamp: boolean): RenderState {
 	return { ...state, depthClamp: clamp };
+}
+
+export function withWireframe(this state: RenderState, wireframe: boolean): RenderState {
+	return { ...state, wireframe: wireframe };
 }
 
 export function withStencil(this state: RenderState, stencil: Stencil | null): RenderState {
@@ -358,7 +366,8 @@ export function toString(this state: RenderState): string {
 		(state.stencil == null ? "" : ` stencil=${state.stencil.toString()}`) +
 		(state.depthBias == 0 && state.depthSlope == 0.0 ? "" :
 			` depthBias=${state.depthBias},${state.depthSlope}`) +
-		(state.depthClamp ? " depthClamp" : "");
+		(state.depthClamp ? " depthClamp" : "") +
+		(state.wireframe ? " wireframe" : "");
 }
 
 function faceToString(face: StencilFace): string {
@@ -388,6 +397,7 @@ export function fromBits(this typeof RenderState, bits: uint32): RenderState {
 		depthBias: 0,
 		depthSlope: 0.0,
 		depthClamp: false,
+		wireframe: false,
 	};
 }
 

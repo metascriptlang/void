@@ -33,7 +33,7 @@ when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
 
 const RGBA8 = 2;
 const DEPTH_STENCIL = 5;
-const GOOD = "program=1 layout=2 indexType=1 state=3 targets=4 stencilOps=0 stencilMasks=0 depthBias=0 depthSlope=0 depthClamp=0";
+const GOOD = "program=1 layout=2 indexType=1 state=3 targets=4 stencilOps=0 stencilMasks=0 depthBias=0 depthSlope=0 depthClamp=0 wireframe=0";
 
 function maskWriter(): Stencil {
 	return Stencil.defaults().withFunc(Compare.Always, 0xF0, 0x0F).withOps(
@@ -55,10 +55,11 @@ function sampleKey(n: int32): PipelineKey {
 		depthBias: n - 20,
 		depthSlope: (n as float32) * 0.25,
 		depthClamp: n % 3 == 0,
+		wireframe: n % 4 == 0,
 	};
 }
 
-test "a key's text names its ten fields and reads back the same key" {
+test "a key's text names its eleven fields and reads back the same key" {
 	const key: PipelineKey = {
 		program: 12,
 		layout: 3,
@@ -70,10 +71,11 @@ test "a key's text names its ten fields and reads back the same key" {
 		depthBias: -2,
 		depthSlope: 1.5,
 		depthClamp: true,
+		wireframe: true,
 	};
 	assert keyText(key) ==
 		"program=12 layout=3 indexType=2 state=4294967295 targets=65537 stencilOps=0 stencilMasks=255" +
-		" depthBias=4294967294 depthSlope=1069547520 depthClamp=1";
+		" depthBias=4294967294 depthSlope=1069547520 depthClamp=1 wireframe=1";
 	assert keyFromText(keyText(key)) == key;
 	for (let n = 0; n < 40; n++) { assert keyFromText(keyText(sampleKey(n))) == sampleKey(n); }
 }
@@ -121,13 +123,13 @@ function badNumber(text: string, name: string, digits: string, limit: string): s
 
 test "text that is not a key is refused naming the field and the text" {
 	assert refusal(GOOD) == "";
-	assert refusal("") == "pipeline key text \"\" has 1 fields, a key has 10";
+	assert refusal("") == "pipeline key text \"\" has 1 fields, a key has 11";
 	assert refusal("program=1 layout=2") ==
-		"pipeline key text \"program=1 layout=2\" has 2 fields, a key has 10";
+		"pipeline key text \"program=1 layout=2\" has 2 fields, a key has 11";
 	assert refusal(GOOD + " extra=1") ==
-		`pipeline key text "${GOOD} extra=1" has 11 fields, a key has 10`;
+		`pipeline key text "${GOOD} extra=1" has 12 fields, a key has 11`;
 	assert refusal(mutated(" layout", "  layout")) ==
-		`pipeline key text "${mutated(" layout", "  layout")}" has 11 fields, a key has 10`;
+		`pipeline key text "${mutated(" layout", "  layout")}" has 12 fields, a key has 11`;
 	assert refusal(mutated("layout=2", "layer=2")) ==
 		`pipeline key text "${mutated("layout=2", "layer=2")}": field 2 is "layer=2", expected layout=<number>`;
 	assert refusal(mutated("state=3", "state=")) ==
@@ -142,6 +144,8 @@ test "text that is not a key is refused naming the field and the text" {
 		badNumber(mutated("indexType=1", "indexType=3"), "indexType", "3", "2");
 	assert refusal(mutated("depthClamp=0", "depthClamp=2")) ==
 		badNumber(mutated("depthClamp=0", "depthClamp=2"), "depthClamp", "2", "1");
+	assert refusal(mutated("wireframe=0", "wireframe=2")) ==
+		badNumber(mutated("wireframe=0", "wireframe=2"), "wireframe", "2", "1");
 	assert refusal(mutated("program=1", "program=2147483648")) ==
 		badNumber(mutated("program=1", "program=2147483648"), "program", "2147483648", "2147483647");
 }
@@ -149,7 +153,7 @@ test "text that is not a key is refused naming the field and the text" {
 test "a set of keys is a magic line then one key per line, and reads back in order" {
 	const keys: PipelineKey[] = [sampleKey(1), sampleKey(2), sampleKey(3)];
 	const text = keysText(keys);
-	assert text == `pipelines-3\n${keyText(sampleKey(1))}\n${keyText(sampleKey(2))}\n${keyText(sampleKey(3))}\n`;
+	assert text == `pipelines-4\n${keyText(sampleKey(1))}\n${keyText(sampleKey(2))}\n${keyText(sampleKey(3))}\n`;
 	const back = keysFromText(text);
 	assert back.length == 3;
 	for (let i = 0; i < 3; i++) { assert back[i] == keys[i]; }
@@ -162,16 +166,16 @@ function keysRefusal(text: string): string {
 }
 
 test "a set of keys that is not one is refused naming the line" {
-	const one = `pipelines-3\n${GOOD}\n`;
+	const one = `pipelines-4\n${GOOD}\n`;
 	assert keysRefusal(one) == "";
-	assert keysRefusal("") == "pipeline keys text starts with \"\", expected \"pipelines-3\"";
+	assert keysRefusal("") == "pipeline keys text starts with \"\", expected \"pipelines-4\"";
 	assert keysRefusal(`pipelines-1\n${GOOD}\n`) ==
-		"pipeline keys text starts with \"pipelines-1\", expected \"pipelines-3\"";
-	assert keysRefusal(`pipelines-3\n${GOOD}`) == "pipeline keys text does not end with a newline";
-	assert keysRefusal(`pipelines-3\n${GOOD}\n\n${GOOD}\n`) ==
-		`line 3: pipeline key text "" has 1 fields, a key has 10`;
-	assert keysRefusal(`pipelines-3\n${GOOD}\nprogram=1\n`) ==
-		"line 3: pipeline key text \"program=1\" has 1 fields, a key has 10";
+		"pipeline keys text starts with \"pipelines-1\", expected \"pipelines-4\"";
+	assert keysRefusal(`pipelines-4\n${GOOD}`) == "pipeline keys text does not end with a newline";
+	assert keysRefusal(`pipelines-4\n${GOOD}\n\n${GOOD}\n`) ==
+		`line 3: pipeline key text "" has 1 fields, a key has 11`;
+	assert keysRefusal(`pipelines-4\n${GOOD}\nprogram=1\n`) ==
+		"line 3: pipeline key text \"program=1\" has 1 fields, a key has 11";
 }
 
 test "keysOf answers the keys the cache holds, in the order they were recorded" {

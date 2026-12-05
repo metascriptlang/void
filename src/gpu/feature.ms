@@ -8,6 +8,7 @@ import "../webgpu/device.ms";
 // VertexStorage, which GLES 3.1 may lack while it has StorageBuffers. Float32Filterable is
 // WebGPU's float32-filterable: without it a filtering sampler cannot read R32f, Rg32f or Rgba32f.
 // DepthClipControl is depth-clip-control: without it no pipeline takes RenderState.depthClamp.
+// PolygonModeLine is polygon-mode-line, native only: without it no pipeline takes RenderState.wireframe.
 export enum Feature {
 	Compute,
 	StorageBuffers,
@@ -15,6 +16,7 @@ export enum Feature {
 	VertexStorage,
 	Float32Filterable,
 	DepthClipControl,
+	PolygonModeLine,
 }
 
 let current: GPUDevice = { id: 0, queue: { id: 0 } };
@@ -33,6 +35,7 @@ export function featureName(feature: Feature): string {
 		Feature.VertexStorage => "VertexStorage",
 		Feature.Float32Filterable => "Float32Filterable",
 		Feature.DepthClipControl => "DepthClipControl",
+		Feature.PolygonModeLine => "PolygonModeLine",
 	};
 }
 
@@ -46,6 +49,7 @@ export function featureOn(
 		Feature.VertexStorage => limits.maxStorageBuffersInVertexStage > 0,
 		Feature.Float32Filterable => features.has("float32-filterable"),
 		Feature.DepthClipControl => features.has("depth-clip-control"),
+		Feature.PolygonModeLine => features.has("polygon-mode-line"),
 	};
 }
 

@@ -35,6 +35,7 @@ export struct PipelineKey {
 	depthBias: int32;
 	depthSlope: float32;
 	depthClamp: boolean;
+	wireframe: boolean;
 }
 
 export struct PipelineEntry {
@@ -92,6 +93,7 @@ export function pipelineKey(
 		depthBias: state.depthBias,
 		depthSlope: state.depthSlope,
 		depthClamp: state.depthClamp,
+		wireframe: state.wireframe,
 	};
 }
 
@@ -103,7 +105,8 @@ export function renderState(this key: PipelineKey): RenderState {
 	return RenderState.fromBits(key.state)
 		.withStencil(RenderState.fromStencilWords(key.stencilOps, key.stencilMasks))
 		.withDepthBias(key.depthBias, key.depthSlope)
-		.withDepthClamp(key.depthClamp);
+		.withDepthClamp(key.depthClamp)
+		.withWireframe(key.wireframe);
 }
 
 // `program=<id> layout=<id> colors=… depth=… sampleCount=… culling=…`: which pipeline a cache
@@ -129,6 +132,7 @@ export function keyHash(key: PipelineKey): uint32 {
 	h = (h ^ (key.depthBias as uint32)) * 16777619;
 	h = (h ^ ((key.depthSlope * 1024.0) as int32 as uint32)) * 16777619;
 	h = (h ^ ((key.depthClamp ? 1 : 0) as uint32)) * 16777619;
+	h = (h ^ ((key.wireframe ? 1 : 0) as uint32)) * 16777619;
 	return h ^ (h >> 15);
 }
 
@@ -289,10 +293,10 @@ export function pipelineFor(
 // by the same makePipeline a miss uses
 // (h3d/impl/DX12Driver.hx PSOConfigCache :22-145, :76-91, :3427).
 
-const KEYS_MAGIC: string = "pipelines-3";
+const KEYS_MAGIC: string = "pipelines-4";
 const KEY_FIELDS: Vec<string> = [
 	"program", "layout", "indexType", "state", "targets", "stencilOps", "stencilMasks",
-	"depthBias", "depthSlope", "depthClamp",
+	"depthBias", "depthSlope", "depthClamp", "wireframe",
 ];
 const INT32_MAX: int64 = 2147483647;
 const UINT32_MAX: int64 = 4294967295;
@@ -300,7 +304,7 @@ const INDEX_TYPE_MAX: int64 = 2;
 
 function fieldLimit(field: int32): int64 {
 	if (field < 2) { return INT32_MAX; }
-	if (field == 9) { return 1; }
+	if (field == 9 || field == 10) { return 1; }
 	return field == 2 ? INDEX_TYPE_MAX : UINT32_MAX;
 }
 
@@ -328,13 +332,14 @@ function slopeOfBits(bits: uint32): float32 {
 }
 
 // `program=3 layout=1 indexType=2 state=… targets=… stencilOps=… stencilMasks=… depthBias=…
-// depthSlope=… depthClamp=0|1`, every field a decimal number: the program and layout are door registry ids, so
+// depthSlope=… depthClamp=0|1 wireframe=0|1`, every field a decimal number: the program and layout are door registry ids, so
 // the text belongs to the build whose registrations made it.
 export function keyText(key: PipelineKey): string {
 	return `program=${key.program} layout=${key.layout} indexType=${key.indexType as int32} ` +
 		`state=${key.state} targets=${key.targets} stencilOps=${key.stencilOps} ` +
 		`stencilMasks=${key.stencilMasks} depthBias=${key.depthBias as uint32} ` +
-		`depthSlope=${slopeBits(key.depthSlope)} depthClamp=${key.depthClamp ? 1 : 0}`;
+		`depthSlope=${slopeBits(key.depthSlope)} depthClamp=${key.depthClamp ? 1 : 0} ` +
+		`wireframe=${key.wireframe ? 1 : 0}`;
 }
 
 // A decimal number of at most `limit`, -1 for anything else: empty, a sign, a prefix, a trailing
@@ -387,6 +392,7 @@ export function parseKey(text: string): Result<PipelineKey, string> {
 		depthBias: (values[7] >= 0x80000000 ? values[7] - 0x100000000 : values[7]) as int32,
 		depthSlope: slope,
 		depthClamp: values[9] == 1,
+		wireframe: values[10] == 1,
 	});
 }
 
