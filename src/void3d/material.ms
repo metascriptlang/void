@@ -263,6 +263,13 @@ export function withShadowCulling(this material: Material, culling: ShadowCullin
 	return { ...material, shadowCulling: culling };
 }
 
+// h3d.mat.Pass.wireframe on the material's main pass: its triangles draw as their edges. The
+// shadow pass keeps its own state (`casterState`). A device without polygon-mode-line refuses the
+// pipeline by name at the door (makePipeline with wireframe); there is no filled fallback.
+export function withWireframe(this material: Material, wireframe: boolean): Material {
+	return { ...material, pass: material.pass.withWireframe(wireframe) };
+}
+
 // The culling the shadow pass draws the material with.
 export function shadowFace(this material: Material): Face {
 	return match (material.shadowCulling) {
