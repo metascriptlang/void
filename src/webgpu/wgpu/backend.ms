@@ -396,7 +396,8 @@ const PL_STENCIL_WRITE_MASK = 11;
 const PL_DEPTH_BIAS = 12;
 const PL_STENCIL_FRONT = 13;
 const PL_STENCIL_BACK = 17;
-const PL_BUFFERS = 21;
+const PL_UNCLIPPED_DEPTH = 21;
+const PL_BUFFERS = 22;
 const PL_BUFFER_STRIDE = 3 + GPU_MAX_VERTEX_ATTRIBUTES * 3;
 const PL_TARGETS = PL_BUFFERS + GPU_MAX_VERTEX_BUFFERS * PL_BUFFER_STRIDE;
 const PL_TARGET_STRIDE = 10;
@@ -924,6 +925,7 @@ function checkMirroredConstants(): void {
 		PL_DEPTH_BIAS,
 		PL_STENCIL_FRONT,
 		PL_STENCIL_BACK,
+		PL_UNCLIPPED_DEPTH,
 		PL_BUFFERS,
 		PL_TARGET_STRIDE,
 		PASS_COLOR_COUNT,
@@ -1331,6 +1333,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	state[PL_STRIP_INDEX_FORMAT] = stripIndexFormat;
 	state[PL_CULL_MODE] = cullMode(descriptor.primitive.cullMode ?? "none");
 	state[PL_FRONT_FACE] = frontFace(descriptor.primitive.frontFace ?? "ccw");
+	state[PL_UNCLIPPED_DEPTH] = descriptor.primitive.unclippedDepth ? 1 : 0;
 	state[PL_SAMPLE_COUNT] = descriptor.multisample.count;
 	const native = wgCreatePipeline(
 		shaders[s].vertex,

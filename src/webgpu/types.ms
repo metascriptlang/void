@@ -489,6 +489,7 @@ export struct GPUPrimitiveState {
 	stripIndexFormat: GPUIndexFormat | null;
 	frontFace: GPUFrontFace | null;
 	cullMode: GPUCullMode | null;
+	unclippedDepth: boolean;
 }
 
 export struct GPUStencilFaceState {

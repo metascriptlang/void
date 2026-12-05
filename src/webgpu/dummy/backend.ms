@@ -161,6 +161,7 @@ struct PipelineSlot {
 	shader: uint32;
 	compute: boolean;
 	strides: int32[2];
+	unclippedDepth: boolean;
 }
 
 struct BindGroupSlot {
@@ -474,6 +475,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	if (cull != null && cull != "none" && cull != "front" && cull != "back") { stopOnMember("primitive.cullMode", cull); }
 	const face: string | null = descriptor.primitive.frontFace;
 	if (face != null && face != "ccw" && face != "cw") { stopOnMember("primitive.frontFace", face); }
+	slot.unclippedDepth = descriptor.primitive.unclippedDepth;
 	const sampleCount = descriptor.multisample.count;
 	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("multisample.count", `${sampleCount}`); }
 	put(pipelines, id, slot);
@@ -537,6 +539,11 @@ function describeDepthStencil(descriptor: GPURenderPipelineDescriptor): void {
 	stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp");
 	stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp");
 	compareFunction(back.compare, "depthStencil.stencilBack.compare");
+}
+
+// The primitive.unclippedDepth a render pipeline was made with.
+export function pipelineUnclippedDepth(id: uint32): boolean {
+	return pipelines[slotOf(id)].unclippedDepth;
 }
 
 export function destroyRenderPipeline(pipeline: GPURenderPipeline): void {
@@ -819,7 +826,8 @@ export function features(): GPUSupportedFeatures {
 		| featureBit("float32-filterable")
 		| featureBit("float32-blendable")
 		| featureBit("rg11b10ufloat-renderable")
-		| featureBit("indirect-first-instance");
+		| featureBit("indirect-first-instance")
+		| featureBit("depth-clip-control");
 	return { bits: bits };
 }
 

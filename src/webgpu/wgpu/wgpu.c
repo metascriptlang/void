@@ -407,7 +407,8 @@ enum {
 	PL_DEPTH_BIAS,
 	PL_STENCIL_FRONT,
 	PL_STENCIL_BACK = PL_STENCIL_FRONT + 4,
-	PL_BUFFERS = PL_STENCIL_BACK + 4,
+	PL_UNCLIPPED_DEPTH = PL_STENCIL_BACK + 4,
+	PL_BUFFERS,
 	PL_BUFFER_STRIDE = 3 + MAX_ATTRIBUTES * 3,
 	PL_TARGETS = PL_BUFFERS + MAX_BUFFERS * PL_BUFFER_STRIDE,
 	PL_TARGET_STRIDE = 10
@@ -495,6 +496,7 @@ WgPipeline wgCreatePipeline(
 		desc.primitive.stripIndexFormat = (WGPUIndexFormat)state[PL_STRIP_INDEX_FORMAT];
 		desc.primitive.cullMode = (WGPUCullMode)state[PL_CULL_MODE];
 		desc.primitive.frontFace = (WGPUFrontFace)state[PL_FRONT_FACE];
+		desc.primitive.unclippedDepth = state[PL_UNCLIPPED_DEPTH] != 0;
 		if (state[PL_DEPTH_FORMAT] != WGPUTextureFormat_Undefined) {
 			depthStencil = (WGPUDepthStencilState)WGPU_DEPTH_STENCIL_STATE_INIT;
 			depthStencil.format = (WGPUTextureFormat)state[PL_DEPTH_FORMAT];
@@ -1061,6 +1063,7 @@ const char *wgConstantsDisagreement(const int32_t *values, int32_t count) {
 		DRIVER(PL_DEPTH_BIAS),
 		DRIVER(PL_STENCIL_FRONT),
 		DRIVER(PL_STENCIL_BACK),
+		DRIVER(PL_UNCLIPPED_DEPTH),
 		DRIVER(PL_BUFFERS),
 		DRIVER(PL_TARGET_STRIDE),
 		DRIVER(PASS_COLOR_COUNT),

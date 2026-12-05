@@ -1132,6 +1132,7 @@ export function features(): GPUSupportedFeatures {
 	if ((float32 & FORMAT_SUPPORT1_BLENDABLE) != 0) { bits |= featureBit("float32-blendable"); }
 	if ((sampledSupport("rg11b10ufloat") & FORMAT_SUPPORT1_RENDER_TARGET) != 0) { bits |= featureBit("rg11b10ufloat-renderable"); }
 	bits |= featureBit("indirect-first-instance");
+	bits |= featureBit("depth-clip-control");
 	return { bits: bits };
 }
 

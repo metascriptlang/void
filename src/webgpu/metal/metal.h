@@ -227,7 +227,8 @@ void mtlSetPipeline(
 	int32_t winding,
 	float depthBias,
 	float depthBiasSlope,
-	float depthBiasClamp);
+	float depthBiasClamp,
+	int32_t depthClamp);
 void mtlSetStencilReference(MtlEncoder encoder, uint32_t reference);
 void mtlSetVertexBuffer(MtlEncoder encoder, MtlBuffer buffer, int64_t offset, int32_t index);
 void mtlSetFragmentBuffer(MtlEncoder encoder, MtlBuffer buffer, int64_t offset, int32_t index);
@@ -269,6 +270,7 @@ int32_t mtlMaxThreadsPerThreadgroup(MtlDevice device, int32_t axis);
 int32_t mtlSupportsFloat32Filtering(MtlDevice device);
 int32_t mtlSupportsRg11b10Render(MtlDevice device);
 int32_t mtlSupportsIndirectBaseInstance(MtlDevice device);
+int32_t mtlSupportsDepthClipControl(MtlDevice device);
 int32_t mtlSupportsTimestamps(MtlDevice device);
 
 MtlComputePipeline mtlNewComputePipeline(MtlDevice device, MtlFunction compute, const char *label);

@@ -689,8 +689,10 @@ void mtlSetPipeline(
 	int32_t winding,
 	float depthBias,
 	float depthBiasSlope,
-	float depthBiasClamp) {
+	float depthBiasClamp,
+	int32_t depthClamp) {
 	id<MTLRenderCommandEncoder> e = (id<MTLRenderCommandEncoder>)encoder;
+	[e setDepthClipMode:depthClamp != 0 ? MTLDepthClipModeClamp : MTLDepthClipModeClip];
 	[e setCullMode:(MTLCullMode)cullMode];
 	[e setFrontFacingWinding:(MTLWinding)winding];
 	[e setDepthBias:depthBias slopeScale:depthBiasSlope clamp:depthBiasClamp];
@@ -821,6 +823,15 @@ int32_t mtlSupportsFloat32Filtering(MtlDevice device) {
 	return 1;
 #else
 	return [(id<MTLDevice>)device supports32BitFloatFiltering] ? 1 : 0;
+#endif
+}
+
+int32_t mtlSupportsDepthClipControl(MtlDevice device) {
+#if TARGET_OS_OSX
+	(void)device;
+	return 1;
+#else
+	return [(id<MTLDevice>)device supportsFamily:MTLGPUFamilyApple4] ? 1 : 0;
 #endif
 }
 

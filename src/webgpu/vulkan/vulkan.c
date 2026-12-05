@@ -911,6 +911,10 @@ int32_t vulkanDeviceCreate(void) {
 	enabled.samplerAnisotropy = VK_TRUE;
 	enabled.multiDrawIndirect = s_vk.supported.multiDrawIndirect;
 	uint32_t features = 0;
+	if (s_vk.supported.depthClamp) {
+		enabled.depthClamp = VK_TRUE;
+		features |= VULKAN_FEATURE_DEPTH_CLIP_CONTROL;
+	}
 	if (s_vk.supported.drawIndirectFirstInstance) {
 		enabled.drawIndirectFirstInstance = VK_TRUE;
 		features |= VULKAN_FEATURE_INDIRECT_FIRST_INSTANCE;
@@ -1846,7 +1850,7 @@ int32_t vulkanPassEnd(void) {
 #define MAX_VERTEX_BUFFERS 8
 #define MAX_VERTEX_ATTRIBUTES 16
 #define COLOR_TARGET_WORDS 8
-#define RENDER_STATE_WORDS 20
+#define RENDER_STATE_WORDS 21
 
 static VkDescriptorSet s_poolSets[MAX_POOL_SETS];
 static uint32_t s_poolSetCount;
@@ -2087,6 +2091,7 @@ int32_t vulkanRenderPipelineCreate(
 
 	float depthBias = (float)(int32_t)state[19];
 	VkPipelineRasterizationStateCreateInfo rasterization = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
+	rasterization.depthClampEnable = state[20] ? VK_TRUE : VK_FALSE;
 	rasterization.polygonMode = VK_POLYGON_MODE_FILL;
 	rasterization.cullMode = state[2];
 	rasterization.frontFace = (VkFrontFace)state[3];

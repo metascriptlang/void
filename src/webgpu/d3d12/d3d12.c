@@ -764,6 +764,7 @@ enum {
 	PIPELINE_BACK_PASS,
 	PIPELINE_BACK_FUNC,
 	PIPELINE_STRIP_CUT,
+	PIPELINE_DEPTH_CLAMP,
 	PIPELINE_WORDS,
 };
 
@@ -822,7 +823,7 @@ int32_t dx12RenderPipelineCreate(uint64_t device, uint64_t signature, const uint
 	desc.RasterizerState.DepthBias = (INT)words[PIPELINE_DEPTH_BIAS];
 	desc.RasterizerState.DepthBiasClamp = (FLOAT)depthBiasClamp;
 	desc.RasterizerState.SlopeScaledDepthBias = (FLOAT)depthBiasSlopeScale;
-	desc.RasterizerState.DepthClipEnable = TRUE;
+	desc.RasterizerState.DepthClipEnable = words[PIPELINE_DEPTH_CLAMP] == 0;
 	desc.RasterizerState.MultisampleEnable = words[PIPELINE_SAMPLE_COUNT] > 1 ? TRUE : FALSE;
 	desc.DepthStencilState.DepthEnable = words[PIPELINE_DEPTH_ENABLE] ? TRUE : FALSE;
 	desc.DepthStencilState.DepthWriteMask = words[PIPELINE_DEPTH_WRITE] ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;

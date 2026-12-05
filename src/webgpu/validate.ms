@@ -760,6 +760,14 @@ export function isStripTopology(topology: string | null): boolean {
 	return topology == "line-strip" || topology == "triangle-strip";
 }
 
+// createRenderPipeline: unclippedDepth is valid only on a device with "depth-clip-control".
+export function unclippedDepthRefusal(primitive: GPUPrimitiveState, depthClipControl: boolean): string {
+	if (primitive.unclippedDepth && !depthClipControl) {
+		return "primitive.unclippedDepth needs the 'depth-clip-control' feature, which this device does not have";
+	}
+	return "";
+}
+
 export function primitiveRefusal(primitive: GPUPrimitiveState): string {
 	const format = primitive.stripIndexFormat;
 	if (format != null && !isStripTopology(primitive.topology)) {
@@ -802,6 +810,8 @@ export function renderPipelineRefusal(descriptor: GPURenderPipelineDescriptor): 
 	}
 	const bias = depthBiasRefusal(descriptor);
 	if (bias != "") { return bias; }
+	const clip = unclippedDepthRefusal(descriptor.primitive, (deviceFeatures.bits & featureBit("depth-clip-control")) != 0);
+	if (clip != "") { return clip; }
 	return primitiveRefusal(descriptor.primitive);
 }
 

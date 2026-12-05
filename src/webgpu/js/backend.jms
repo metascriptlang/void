@@ -254,7 +254,7 @@ extern function offsetsOf(
 ): Js from "((s,n)=>s.base.slice(s.off,s.off+n))(#,#)";
 extern function deviceDescriptor(
 	adapter: Js,
-): Js from "((a)=>({requiredFeatures:['depth32float-stencil8','texture-compression-bc','texture-compression-etc2','texture-compression-astc','dual-source-blending','shader-f16','float32-filterable','float32-blendable','texture-formats-tier2','timestamp-query','rg11b10ufloat-renderable','bgra8unorm-storage'].filter((f)=>f==='depth32float-stencil8'||a.features.has(f)),requiredLimits:{maxColorAttachments:a.limits.maxColorAttachments,maxSampledTexturesPerShaderStage:a.limits.maxSampledTexturesPerShaderStage,maxStorageBuffersPerShaderStage:a.limits.maxStorageBuffersPerShaderStage,maxStorageTexturesPerShaderStage:a.limits.maxStorageTexturesPerShaderStage}}))(#)";
+): Js from "((a)=>({requiredFeatures:['depth32float-stencil8','texture-compression-bc','texture-compression-etc2','texture-compression-astc','dual-source-blending','shader-f16','float32-filterable','float32-blendable','texture-formats-tier2','timestamp-query','rg11b10ufloat-renderable','bgra8unorm-storage','depth-clip-control'].filter((f)=>f==='depth32float-stencil8'||a.features.has(f)),requiredLimits:{maxColorAttachments:a.limits.maxColorAttachments,maxSampledTexturesPerShaderStage:a.limits.maxSampledTexturesPerShaderStage,maxStorageBuffersPerShaderStage:a.limits.maxStorageBuffersPerShaderStage,maxStorageTexturesPerShaderStage:a.limits.maxStorageTexturesPerShaderStage}}))(#)";
 extern function watchDevice(
 	device: Js,
 	onLost: (reason: int32, message: string) => void,
@@ -1555,6 +1555,7 @@ export function createRenderPipeline(
 		"frontFace",
 		frontFace(descriptor.primitive.frontFace ?? "ccw"),
 	);
+	setFlag(primitive, "unclippedDepth", descriptor.primitive.unclippedDepth);
 	setObject(native, "primitive", primitive);
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat != null) {
