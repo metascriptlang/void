@@ -66,7 +66,7 @@ shaderModule(tinted, pointVs, tintFs);
 const counted = shaderBuild("counted", glslComputeIr(countCs, [64, 1, 1]), "", "",
 	"shaderComputeModule", []);
 
-when (windows && !voidVulkan) {
+when (windows && !voidVulkan && !voidDummy) {
 	import { GPUDevice } from "../webgpu/types.ms";
 	import { readBack, readbackBuffer, SIZE, clearingPass, colourTarget, colourUniforms, texelAt, uniformGroup, vertexBuffer, RED, BLUE } from "./webgpuFixtures.ms";
 	import "../webgpu/device.ms";
