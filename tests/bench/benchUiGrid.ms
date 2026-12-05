@@ -16,6 +16,7 @@ import { add, create, present, tick } from "../../src/void2d/scene";
 import { Color, rgba } from "../../src/void2d/types";
 import { TextRun } from "../../src/void2d/textLayout";
 import { DEFAULT_FONT } from "../../src/void2d/font";
+import { PresentMode, setPresentMode } from "../../src/host/window";
 import { positiveEnv } from "./frameTimeLog";
 
 @include("../../src/host/bridge.h");
@@ -128,4 +129,5 @@ function frame(): void {
 	if (performance.now() - started >= seconds) { exit(0); }
 }
 
+setPresentMode(PresentMode.AutoNoVsync);
 voidRunConfigured(WIDTH, HEIGHT, positiveEnv("BENCH_SAMPLES", 1), 0, init, frame);

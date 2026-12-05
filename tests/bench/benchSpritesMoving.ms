@@ -18,6 +18,7 @@ import { NodeRef, Scene2D } from "../../src/void2d/node";
 import { add, create, present, tick } from "../../src/void2d/scene";
 import { rgba, tile } from "../../src/void2d/types";
 import { loadImageFile } from "../../src/assets/imageFile";
+import { PresentMode, setPresentMode } from "../../src/host/window";
 import { positiveEnv } from "./frameTimeLog";
 
 @include("../../src/host/bridge.h");
@@ -112,4 +113,5 @@ function frame(): void {
 	if (performance.now() - started >= seconds) { exit(0); }
 }
 
+setPresentMode(PresentMode.AutoNoVsync);
 voidRunConfigured(WIDTH, HEIGHT, positiveEnv("BENCH_SAMPLES", 1), 0, init, frame);
