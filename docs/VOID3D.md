@@ -6333,8 +6333,12 @@ is a new mechanism.
   the adapter has it), and they are culled without the layer's near plane, as Bevy's
   `intersects_obb(.., false, true)` (`bevy_light/src/lib.rs:401-402`); a pipeline asking for the
   clamp on a device without the feature is refused by name. Without the feature (GLES3, WebGL2,
-  desktop GL until it gets `GL_DEPTH_CLAMP`) the box still reaches back to the nearest caster's light
-  depth (`casterNear`). `tests/integration/cascadeClamp.ms` (gate3d stage `cascade-clamp`) reads
+  or desktop GL older than 3.2) the box still reaches back to the nearest caster's light
+  depth (`casterNear`). Desktop GL core carries the clamp as `GL_DEPTH_CLAMP`, toggled per pipeline
+  when it changes (wgpu-hal `gles/queue.rs:1499-1506`); void advertises it on its core context,
+  which needs GL 4.3, rather than querying `GL_ARB_depth_clamp` (`adapter.rs:504-507`), as the
+  enum is core since 3.2. `depthClampGlCheck` (gate `depth-clamp-gl`, d87 GL core) goes red with
+  the clamp forced off; GLES3 and WebGL2 leave it unadvertised. `tests/integration/cascadeClamp.ms` (gate3d stage `cascade-clamp`) reads
   back a caster above the first cascade's near side shadowing the ground on Metal and D3D12, with
   the clamp and on the reach-back path; its control, unclamped with the box at the slice, loses
   the shadow. Before the culling change the clamped run lost it too. `depthClampCheck` reads back

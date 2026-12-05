@@ -100,8 +100,9 @@ the device cannot render them) and uploaded array and 3D images (`makeArrayImage
 sampler bias (`ProgramKey.withLodBias()`, `textureSampleBias` as Bevy's `mip_bias`; plain textured
 lit and unlit programs, refused by name elsewhere; `materialLodBiasCheck`, readbacks on Metal,
 D3D12 and WebGL2); depth clamp is built for sun shadow casters (`unclippedDepth` behind
-`depth-clip-control` on Metal, D3D12, Vulkan, wgpu and JS; `cascadeClamp`, `depthClampCheck`), with
-desktop GL's `GL_DEPTH_CLAMP` and Bevy's `frag_depth` fallback on GLES3/WebGL2 still open; still
+`depth-clip-control` on Metal, D3D12, Vulkan, wgpu and JS; `cascadeClamp`, `depthClampCheck`), desktop
+GL core included (`GL_DEPTH_CLAMP`); Bevy's `frag_depth` fallback on GLES3/WebGL2 is not built,
+so the web keeps the reach-back box; still
 open is wireframe (`polygonMode` behind a
 native-only feature, as wgpu and Bevy's `wireframe.rs`, refused on the web). Storage buffers,
 compute passes and indirect draws exist in the door; the GPU cull kernels are not wired into the
