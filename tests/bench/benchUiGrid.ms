@@ -5,7 +5,7 @@
 // BENCH_MODE=static leaves the scene alone after the first frame (Bevy's layout and text are
 // unchanged, but its `set_text_colors_changed` marks every text colour changed each frame);
 // BENCH_MODE=touch rewrites every label's colours each frame, alternating two values, which is that
-// system's work. BENCH_SECONDS (30), BENCH_SAMPLES (4: Bevy's default MSAA).
+// system's work. BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more).
 
 import { env, exit } from "std/process";
 import { gfxSetup } from "../../src/host/gpu";
@@ -126,4 +126,4 @@ function frame(): void {
 	if (performance.now() - started >= seconds) { exit(0); }
 }
 
-voidRunConfigured(WIDTH, HEIGHT, positiveEnv("BENCH_SAMPLES", 4), 0, init, frame);
+voidRunConfigured(WIDTH, HEIGHT, positiveEnv("BENCH_SAMPLES", 1), 0, init, frame);

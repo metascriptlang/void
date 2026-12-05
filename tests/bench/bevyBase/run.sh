@@ -16,19 +16,19 @@ WARM="${WARM:-10}"
 ARMS="${*:-void-sprites10k bevy-sprites10k void-sprites100k bevy-sprites100k void-uiStatic void-uiTouch bevy-ui bevy-uiDefault}"
 
 for f in benchSpritesMoving benchUiGrid; do
-	[ -x "$OUT/$f" ] || msc build "tests/bench/$f.ms" --release --output="$OUT/$f" >"$OUT/build-$f.log" 2>&1 || { tail -20 "$OUT/build-$f.log"; exit 1; }
+	msc build "tests/bench/$f.ms" --release --output="$OUT/$f" >"$OUT/build-$f.log" 2>&1 || { tail -20 "$OUT/build-$f.log"; exit 1; }
 done
 
 armCommand() {
 	case "$1" in
-	void-sprites10k)   echo "env BENCH_COUNT=10000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
-	void-sprites100k)  echo "env BENCH_COUNT=100000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
-	void-uiStatic)     echo "env BENCH_MODE=static BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
-	void-uiTouch)      echo "env BENCH_MODE=touch BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
-	bevy-sprites10k)   echo "env BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000" ;;
-	bevy-sprites100k)  echo "env BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
-	bevy-ui)           echo "env BEVY_ASSET_ROOT=$BEVY $EX/many_buttons --no-borders --image-freq 0" ;;
-	bevy-uiDefault)    echo "env BEVY_ASSET_ROOT=$BEVY $EX/many_buttons" ;;
+	void-sprites10k)   echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_COUNT=10000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
+	void-sprites100k)  echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_COUNT=100000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
+	void-uiStatic)     echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_MODE=static BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
+	void-uiTouch)      echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_MODE=touch BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
+	bevy-sprites10k)   echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000" ;;
+	bevy-sprites100k)  echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
+	bevy-ui)           echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_buttons --no-borders --image-freq 0" ;;
+	bevy-uiDefault)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_buttons" ;;
 	*) echo "run.sh: unknown arm $1" >&2; exit 2 ;;
 	esac
 }
@@ -42,7 +42,7 @@ while [ "$round" -le "$ROUNDS" ]; do
 	for entry in $(echo $ordered | tr ' ' '\n' | sort -n | cut -d: -f2); do
 		log="$OUT/$entry-r$round.log"
 		cmd="$(armCommand "$entry")"
-		DYLD_INSERT_LIBRARIES="$OUT/probe.dylib" $cmd >"$log" 2>&1 &
+		$cmd >"$log" 2>&1 &
 		pid=$!
 		sleep "$SECONDS_PER_RUN"
 		kill "$pid" 2>/dev/null || true

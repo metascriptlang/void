@@ -5,7 +5,7 @@
 // in benchmark mode. Window 1920x1080 at scale 1. The birds' positions are written from
 // MetaScript every frame, so the frame pays the update, the record and the submit.
 //
-// BENCH_COUNT (default 10000), BENCH_SECONDS (30), BENCH_SAMPLES (4: Bevy's default MSAA),
+// BENCH_COUNT (default 10000), BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more),
 // BENCH_IMAGE (the texture file, Bevy's assets/branding/icon.png). bevyBase/probe.m prints the
 // per-second CPU and GPU lines; this entry only runs the scene and exits.
 
@@ -110,4 +110,4 @@ function frame(): void {
 	if (performance.now() - started >= seconds) { exit(0); }
 }
 
-voidRunConfigured(WIDTH, HEIGHT, positiveEnv("BENCH_SAMPLES", 4), 0, init, frame);
+voidRunConfigured(WIDTH, HEIGHT, positiveEnv("BENCH_SAMPLES", 1), 0, init, frame);

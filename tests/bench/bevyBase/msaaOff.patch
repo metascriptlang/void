@@ -1,0 +1,22 @@
+--- a/examples/stress_tests/bevymark.rs	2026-12-05 08:37:12
++++ b/examples/stress_tests/bevymark.rs	2026-12-05 08:37:12
+@@ -257,7 +257,7 @@
+         ..Default::default()
+     };
+ 
+-    commands.spawn(Camera2d);
++    commands.spawn((Camera2d, bevy::render::view::Msaa::Off));
+     commands
+         .spawn((
+             Node {
+--- a/examples/stress_tests/many_buttons.rs	2026-12-05 08:37:12
++++ b/examples/stress_tests/many_buttons.rs	2026-12-05 08:37:12
+@@ -92,7 +92,7 @@
+ 
+     if !args.no_camera {
+         app.add_systems(Startup, |mut commands: Commands| {
+-            commands.spawn(Camera2d);
++            commands.spawn((Camera2d, bevy::render::view::Msaa::Off));
+         });
+     }
+ 
