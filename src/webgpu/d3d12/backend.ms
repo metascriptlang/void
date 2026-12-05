@@ -268,6 +268,10 @@ function commanded(code: int32): void {
 	if (code != DX12_OK) { stopOnNative(); }
 }
 
+function opened(call: string): void {
+	if (device == 0) { stop(`${call} before requestDevice opened the D3D12 device`); }
+}
+
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device !== null || environment.context !== null) {
 		stop("requestDevice opens its own ID3D12Device; NativeEnvironment.device and .context stay null");
@@ -576,6 +580,7 @@ function submitted(call: string): void {
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
+	opened("createBuffer");
 	ran("createBuffer", resources.createBuffer(r, ring, id, descriptor));
 	setLabel(r.buffers[slotOf(id)].native, descriptor.label);
 }
@@ -595,6 +600,7 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 }
 
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
+	opened("createTexture");
 	ran("createTexture", resources.createTexture(r, ring, texture));
 	const slot = slotOf(texture.id);
 	setLabel(r.textures[slot].native, descriptor.label);
@@ -626,6 +632,7 @@ export function writeTexture<T>(
 }
 
 export function createView(view: ViewRecord, viewDescriptor: GPUTextureViewDescriptor): void {
+	opened("createView");
 	ran("createView", descriptor.createView(d, r, view));
 }
 
@@ -669,6 +676,7 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 }
 
 export function createSampler(id: uint32, samplerDescriptor: GPUSamplerDescriptor): void {
+	opened("createSampler");
 	ran("createSampler", descriptor.createSampler(d, id, samplerDescriptor));
 }
 
@@ -687,6 +695,7 @@ export function destroyShaderModule(module: GPUShaderModule): void {
 }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
+	opened("createRenderPipeline");
 	const shader = shaders[slotOf(descriptor.vertex.module.id)];
 	adoptPipelineLayout(id, shader.bindings, false);
 	ran("createRenderPipeline", pipeline.createRenderPipeline(pipelines, device, layouts[slotOf(id)].signature, shader, id, descriptor));
@@ -700,6 +709,7 @@ export function destroyRenderPipeline(destroyed: GPURenderPipeline): void {
 }
 
 export function adoptPipelineLayout(pipeline: uint32, bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean): void {
+	opened("createPipelineLayout");
 	const layout = descriptor.createPipelineLayout(d, bindings, compute);
 	if (!layout.ok) { stopOnFrame("createPipelineLayout", layout.error); }
 	put(layouts, pipeline, layout.value);
@@ -711,6 +721,7 @@ export function releasePipelineLayout(pipeline: uint32): void {
 }
 
 export function createBindGroup(id: uint32, groupDescriptor: GPUBindGroupDescriptor): void {
+	opened("createBindGroup");
 	const pipeline = bindGroupRecords.record(id).pipeline;
 	const layout = layouts[slotOf(pipeline)];
 	if (layout.signature == 0) { stop(`createBindGroup: pipeline ${pipeline} has no d3d12 root signature`); }
@@ -731,6 +742,7 @@ export function bufferHeapCount(): int32 { return r.memory.heapCount(HeapKind.Bu
 export function textureHeapCount(): int32 { return r.memory.heapCount(HeapKind.Textures); }
 
 export function createCommandEncoder(): GPUCommandEncoder {
+	opened("createCommandEncoder");
 	encoding = true;
 	return { id: 1 };
 }
