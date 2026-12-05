@@ -90,6 +90,7 @@ import "./doorResidentCheck";
 import "./doorComputeCheck";
 import "./doorStencilCheck";
 import "./depthClampCheck";
+import "./wireframeCheck";
 import "./doorStorageCheck";
 import "./doorFloatTargetCheck";
 import "./doorArrayImageCheck";
