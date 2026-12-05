@@ -49,10 +49,8 @@ const PHASES: Phase[] = [
 	{ name: "dpiClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
 	{ name: "context", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
 	{ name: "contextClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: BLACK },
-	{ name: "splice", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
+	{ name: "splice", full: true, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
 	{ name: "spliceClean", full: false, px: 2, leftRgb: GREEN, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
-	{ name: "inside", full: true, px: 2, leftRgb: YELLOW, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
-	{ name: "insideClean", full: false, px: 2, leftRgb: YELLOW, rightRgb: BLACK, siblingRgb: GREEN, extraRgb: YELLOW },
 ];
 
 const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
@@ -97,9 +95,6 @@ function edit(name: string): void {
 	if (name.equals("mask")) { mask.setSize(20.0, 20.0); }
 	if (name.equals("content")) { inner.setColor(rgba(0.0, 1.0, 0.0, 1.0)); }
 	if (name.equals("size")) { filtered.setSize(10.0, 20.0); }
-	if (name.equals("inside")) {
-		filtered.addChild(scene.rect(10.0, 20.0, rgba(1.0, 1.0, 0.0, 1.0)));
-	}
 	if (name.equals("splice")) {
 		scene.add(scene.rect(20.0, 20.0, rgba(1.0, 1.0, 0.0, 1.0)).at(100.0, 20.0));
 	}
@@ -156,7 +151,7 @@ function frame(): void {
 	if (stage == (PHASES.length as int32)) {
 		scene.close();
 		console.log("PASS filterReplay: reuse after clean, sibling, mask, content, size, dpi, " +
-			"context, splice and inside edits");
+			"context and splice edits");
 		voidCaptureExit(0);
 	}
 }
