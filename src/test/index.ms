@@ -20,6 +20,7 @@ import "./textLayoutCheck";
 import "./nerdFontCheck";
 import "./lineShapesCheck";
 import "./labelTextCheck";
+import "./labelRecolourCheck";
 import "./shapeCacheCheck";
 import "./wrapShareCheck";
 import "./glyphRetryCheck";

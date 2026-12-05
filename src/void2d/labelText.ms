@@ -549,20 +549,35 @@ function shapesAlike(stored: Readonly<Span<TextRun>>, runs: Readonly<Span<TextRu
 	return true;
 }
 
+function decorationsDiffer(stored: Readonly<Span<TextRun>>, runs: Readonly<Span<TextRun>>): boolean {
+	for (let r: int32 = 0; r < (runs.length as int32); r++) {
+		if (stored[r].background != runs[r].background || stored[r].underline != runs[r].underline ||
+			stored[r].underlineStyle != runs[r].underlineStyle ||
+			stored[r].strikethrough != runs[r].strikethrough ||
+			stored[r].overline != runs[r].overline) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function setLabelRuns(index: int32, runs: Readonly<Span<TextRun>>): boolean {
 	const entry: LabelText = labelTexts[index];
-	const reshapes: boolean = entry.reshape || !shapesAlike(entry.runs, runs);
-	let kept: Vec<TextRun> = new Array(0);
-	for (const run of runs) { kept.push(run); }
-	entry.runs = kept;
-	if (reshapes) {
+	if (entry.reshape || !shapesAlike(entry.runs, runs)) {
+		let kept: Vec<TextRun> = new Array(0);
+		for (const run of runs) { kept.push(run); }
+		entry.runs = kept;
 		entry.reshape = true;
-	} else {
+		return true;
+	}
+	const redecorates: boolean = decorationsDiffer(entry.runs, runs);
+	for (let r: int32 = 0; r < (runs.length as int32); r++) { entry.runs[r] = runs[r]; }
+	if (redecorates) {
 		entry.decorations = entry.layout.runDecorations(
 			entry.runs, entry.style.size, entry.options.forceWidth,
 		);
 	}
-	return reshapes;
+	return false;
 }
 
 export function setLabelShapingBreaks(index: int32, breaks: Readonly<Span<int32>>): void {
