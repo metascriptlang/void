@@ -259,9 +259,19 @@ function shiftOf(m: Transform2D, dpi: float32): Vec2 {
 const DENSE_SCENE_ROWS: int32 = 1024;
 const DENSE_DIRTY_PERCENT: int32 = 70;
 
+const MOVED_ONLY: BitSet<Changed> = (0 as BitSet<Changed>).incl(Changed.Local);
+
+// A sprite that only moved is rewritten in place by the patch (render.ms restampRow), which costs
+// less than the record it replaces, so only the other dirty rows count toward a dense frame.
 function mostlyDirty(s: Scene2D): boolean {
 	const rows: int32 = s.order.length as int32;
-	return rows >= DENSE_SCENE_ROWS && (s.dirty.length as int32) * 100 >= rows * DENSE_DIRTY_PERCENT;
+	if (rows < DENSE_SCENE_ROWS) { return false; }
+	let heavy: int32 = 0;
+	for (let k: int32 = 0; k < (s.dirty.length as int32); k++) {
+		const i: int32 = s.dirty[k];
+		if (s.kinds[i] !== DrawKind.Sprite || s.changed[i] != MOVED_ONLY) { heavy = heavy + 1; }
+	}
+	return heavy * 100 >= rows * DENSE_DIRTY_PERCENT;
 }
 
 export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): void {

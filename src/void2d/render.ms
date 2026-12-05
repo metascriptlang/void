@@ -39,6 +39,8 @@ import {
 	Pipeline,
 	BreakReason,
 	NO_EFFECT,
+	NO_MASK,
+	NO_SCOPE,
 	CMD_EFFECT,
 	CMD_VERTEX_OFFSET,
 	CMD_INSTANCE_OFFSET,
@@ -2028,7 +2030,54 @@ function retileRow(s: Scene2D, i: int32): void {
 	}
 }
 
-function descend(s: Scene2D, d: int32, overlapping: boolean): void {
+// A plain sprite whose only change is where it sits: its record is one sprite instance and
+// nothing else, outside every clip and scope, and it stays on screen. Anything else goes through
+// drawOwn, which also decides what a sprite that leaves or enters the cull rect records.
+function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
+	if (s.kinds[i] !== DrawKind.Sprite) { return false; }
+	const bits: BitSet<Changed> = s.changed[i];
+	if (!bits.isEmpty() && bits != (0 as BitSet<Changed>).incl(Changed.Local)) { return false; }
+	if (s.imageStyleOf(i) != NO_IMAGE_STYLE || s.contents[i].tile.source.currentView() == STALE_VIEW) {
+		return false;
+	}
+	const start: PaintIndex = paintStartOf(i);
+	const end: PaintIndex = paintEndOf(i);
+	if (end.spriteInstances - start.spriteInstances != 1 || end.vertices != start.vertices ||
+		end.uiInstances != start.uiInstances || end.effects != start.effects ||
+		start.effect != NO_EFFECT || end.effect != NO_EFFECT || start.mask != NO_MASK ||
+		(start.scope != NO_SCOPE && start.scope != s.context.cameraScope)) { return false; }
+	const world: Transform2D = s.worlds[i];
+	const lb: Bounds2D = localBounds(s, i, false);
+	const tl: Vec2 = vec2(lb.xMin, lb.yMin) * world;
+	const tr: Vec2 = vec2(lb.xMax, lb.yMin) * world;
+	const br: Vec2 = vec2(lb.xMax, lb.yMax) * world;
+	const bl: Vec2 = vec2(lb.xMin, lb.yMax) * world;
+	const reach: Bounds2D = {
+		xMin: fmin4(tl.x, tr.x, br.x, bl.x), yMin: fmin4(tl.y, tr.y, br.y, bl.y),
+		xMax: fmax4(tl.x, tr.x, br.x, bl.x), yMax: fmax4(tl.y, tr.y, br.y, bl.y),
+	};
+	if (!seenAt(reach, s.viewShift, vw, vh)) { return false; }
+	s.culls[i] = reach;
+	return true;
+}
+
+// The record is rewritten without the saveRange/noteRange byte comparison retileRow does: a row
+// reaches here because its world moved, so its bytes differ, and the sprite buffer goes up whole
+// either way (dirtySprites is one flag). A moved-and-moved-back row uploads the buffer for nothing.
+function restampRow(s: Scene2D, i: int32): void {
+	const at: int32 = paintStartOf(i).spriteInstances;
+	const world: Transform2D = s.worlds[i];
+	const color: Color = s.paints[i].color;
+	const lb: Bounds2D = localBounds(s, i, false);
+	const t: Tile = s.contents[i].tile;
+	const origin: Vec2 = vec2(lb.xMin, lb.yMin) * world;
+	rewriteSprite(
+		at, world, origin.x, origin.y, lb.xMax - lb.xMin, lb.yMax - lb.yMin,
+		t.u0, t.v0, t.u1, t.v1, rgba(color.r, color.g, color.b, color.a * s.alphas[i]));
+	s.context.dirtySprites = true;
+}
+
+function descend(s: Scene2D, d: int32, overlapping: boolean, vw: float32, vh: float32): void {
 	const top: int32 = s.slots[d];
 	if (top == NO_SLOT) { return; }
 	const bits: BitSet<Changed> = s.changed[d];
@@ -2063,6 +2112,8 @@ function descend(s: Scene2D, d: int32, overlapping: boolean): void {
 			if (state == PaintState.Painted && s.queued[i] != s.patchSerial) {
 				if (retilable(s, i, moved || faded)) {
 					queueRetile(s, i);
+				} else if (restampable(s, i, vw, vh)) {
+					s.retile.push(i);
 				} else {
 					s.queued[i] = s.patchSerial;
 					s.repaint.push(i);
@@ -2101,7 +2152,7 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 	}
 	if (sorted || !branch) {
 		for (let k: int32 = 0; k < (s.dirty.length as int32); k++) {
-			descend(s, s.dirty[k], branch);
+			descend(s, s.dirty[k], branch, vw, vh);
 		}
 	} else {
 		for (let k: int32 = 0; k < (s.dirty.length as int32); k++) {
@@ -2116,7 +2167,7 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 			s.dirtySlots.sortBy((a: float64, b: float64): number => a - b);
 		}
 		for (let k: int32 = 0; k < (s.dirtySlots.length as int32); k++) {
-			descend(s, s.order[s.dirtySlots[k] as int32], true);
+			descend(s, s.order[s.dirtySlots[k] as int32], true, vw, vh);
 		}
 		while ((s.dirtySlots.length as int32) > 0) { s.dirtySlots.pop(); }
 	}
@@ -2140,7 +2191,7 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 	for (let k: int32 = 0; k < (s.retile.length as int32); k++) {
 		const i: int32 = s.retile[k];
 		if (s.queued[i] != s.patchSerial) {
-			retileRow(s, i);
+			if (s.kinds[i] === DrawKind.Sprite) { restampRow(s, i); } else { retileRow(s, i); }
 			s.retiled = s.retiled + 1;
 		}
 	}

@@ -21,6 +21,7 @@ import "./nerdFontCheck";
 import "./lineShapesCheck";
 import "./labelTextCheck";
 import "./labelRecolourCheck";
+import "./spriteMoveCheck";
 import "./shapeCacheCheck";
 import "./wrapShareCheck";
 import "./glyphRetryCheck";
