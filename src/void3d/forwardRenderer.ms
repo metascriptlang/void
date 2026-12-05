@@ -372,7 +372,9 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 	renderer.targetEpoch = renderer.targetEpoch + 1;
 	renderer.sceneColors[0] = renderer.colorTarget.asColor(LoadAction.Clear, renderer.background);
 	renderer.sceneDepth =
-		renderer.depthTarget.asDepth(LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare);
+		renderer.depthTarget.asDepth(
+			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare, renderer.core.depthStencil ? 0 : null,
+		);
 	renderer.toneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store);
 	renderer.decalColors[0] = renderer.colorTarget.asColor(LoadAction.Load, SCREEN_CLEAR);

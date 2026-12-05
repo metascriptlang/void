@@ -129,7 +129,7 @@ export struct StencilFace {
 
 // h3d.mat.Stencil. Heaps keeps `reference` in maskBits but keys its pipelines on the masks and ops
 // alone (`h3d/impl/PipelineCache.hx:304`) and sets it per draw when it changed
-// (`h3d/impl/DX12Driver.hx:3246`), so `reference` is outside the key words and a change of it makes
+// (`h3d/impl/DX12Driver.hx:2516`), so `reference` is outside the key words and a change of it makes
 // no pipeline. `RenderState.stencil == null` is stencil testing off, a state apart from any mask.
 export struct Stencil {
 	front: StencilFace;

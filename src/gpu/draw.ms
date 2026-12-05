@@ -6,6 +6,7 @@ import {
 	DOOR_BUFFER_VERTEX,
 	DoorStorageBinding,
 	doorApplyPipeline,
+	doorApplyStencilReference,
 	doorApplyStorageBindings,
 	doorApplyUniformsOf,
 	doorAppendBufferOf,
@@ -73,6 +74,8 @@ export function appendBuffer(buffer: uint32, data: Readonly<Span<float32>>): int
 export function destroyBuffer(buffer: uint32): void { doorDestroyBuffer(buffer); }
 
 export function applyPipeline(pipeline: uint32): void { doorApplyPipeline(pipeline); }
+
+export function applyStencilReference(reference: uint8): void { doorApplyStencilReference(reference); }
 
 export function applyBindings(bindings: Readonly<Span<uint32>>): void {
 	applyStorageBindings(bindings, []);

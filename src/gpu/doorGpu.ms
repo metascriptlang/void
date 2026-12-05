@@ -1641,7 +1641,7 @@ export function doorApplyPipeline(pipeline: uint32): void {
 }
 
 // Sets the stencil reference of the draws that follow, which h3d's driver sets per draw when it
-// changed (h3d/impl/DX12Driver.hx:3246): a call with the value the pass already has does nothing.
+// changed (h3d/impl/DX12Driver.hx:2516): a call with the value the pass already has does nothing.
 // The pipeline applied last must have a stencil.
 export function doorApplyStencilReference(reference: uint8): void {
 	stopInComputePass("applyStencilReference");
@@ -1654,6 +1654,9 @@ export function doorApplyStencilReference(reference: uint8): void {
 	stencilReference = reference;
 	pass.setStencilReference(reference as uint32);
 }
+
+// The stencil reference the open pass has: 0 from its start until doorApplyStencilReference sets it.
+export function doorStencilReference(): uint8 { return stencilReference; }
 
 // The stamp of the apply that last wrote `slot` for the current pipeline, 0 when none did: a
 // layer that applied a block earlier compares it with the stamp it kept to know the block is

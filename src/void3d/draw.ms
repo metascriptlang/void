@@ -73,6 +73,7 @@ import {
 	passState,
 	UNIFORM_SLOTS,
 } from "../gpu/door";
+import { applyStencilReference } from "../gpu/draw";
 import { FilterMode, Wrap, BlendMode, RenderState, Compare } from "../gpu/state";
 import { Texture, TextureError, DetachedHandles } from "../gpu/texture";
 import {
@@ -2445,6 +2446,7 @@ function drawStaged(
 	const pipeline: uint32 =
 		context.pipelineOf(program, globalProgram, mesh, layout, state, targets);
 	applyPipeline(pipeline);
+	if (state.stencil != null) { applyStencilReference(state.stencil.reference); }
 	if (kept != 0) {
 		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, kept);
 	} else if (run !== null) {
