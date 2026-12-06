@@ -5,7 +5,7 @@
 // in benchmark mode. Window 1800x1080 at scale 1. The birds' positions are written from
 // MetaScript every frame, so the frame pays the update, the record and the submit.
 //
-// BENCH_COUNT (default 10000), BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more),
+// BENCH_COUNT (default 10000), BENCH_BIRD_TENTHS (the sprite's side in tenths of a pixel, 384), BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more),
 // BENCH_IMAGE (the texture file, Bevy's assets/branding/icon.png). bevyBase/probe.m prints the
 // per-second CPU and GPU lines; this entry only runs the scene and exits.
 
@@ -36,8 +36,8 @@ extern function voidRunConfigured(
 // drawable reads 1800x1080), and the Bevy side is patched to the same size.
 const WIDTH: int32 = 1800;
 const HEIGHT: int32 = 1080;
-const BIRD: float32 = 38.4;
-const HALF: float32 = 19.2;
+let BIRD: float32 = 38.4;
+let HALF: float32 = 19.2;
 const GRAVITY: float32 = 980.0;
 const MAX_VELOCITY: float32 = 750.0;
 const DT: float32 = (1.0 / 60.0) as float32;
@@ -72,6 +72,8 @@ function init(): void {
 	const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
 	const view: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	count = positiveEnv("BENCH_COUNT", 10000);
+	BIRD = (positiveEnv("BENCH_BIRD_TENTHS", 384) as float32) / 10.0;
+	HALF = BIRD / 2.0;
 	seconds = (positiveEnv("BENCH_SECONDS", 30) as float64) * 1000.0;
 	for (let k: int32 = 0; k < count; k++) {
 		const bird = s.add(s.sprite(tile(view, BIRD, BIRD)).at(0.0, 0.0));
