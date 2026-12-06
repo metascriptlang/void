@@ -7679,7 +7679,9 @@ stencil do not move; Heaps' `Depth24Stencil8` default is a driver detail.
   `R32_FLOAT_X8X24_TYPELESS` SRV, Metal and GL by sampling the combined texture, which reads depth.
   `tests/integration/decal.ms` with `VOID_DECAL_STENCIL=1` (gate3d stage `decal`, web3d) and
   `forwardOutline.ms` with `VOID_OUTLINE_STENCIL=1` (web3d) pass on Metal (m1m), D3D12 and Vulkan
-  (d87), WebGL2 (headless Chrome) and, decal only, Linux GL core (llvmpipe); 2026-12-06. Not read
+  (d87), WebGL2 (headless Chrome) and, decal only, Linux GL core (llvmpipe); 2026-12-06. The
+  outline program skips by name on Linux GL: the window asks EGL and GLX for no alpha, as sokol_app
+  does for an opaque window, so the screen it reads stores none. Not read
   back: the pixel-art post pass with `DepthTexture` on a stencilled renderer. The outline's own
   targets stay `Depth`.
 - The screen: `SWAPCHAIN_LAYOUT` has `depth: Default`, which `stencilTargetRefusal` already

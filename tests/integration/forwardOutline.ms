@@ -505,6 +505,12 @@ function frame(): void {
 		renderFrame(renderer, items, cameraValues, lights, width, height);
 	if (!drawn.ok) { fail(`frame refused: ${drawn.error.toString()}`); }
 	if (voidCaptureGrab(0) == 0) { fail("readback failed"); }
+	// Every check reads the output's alpha off the screen; a window whose framebuffer stores no
+	// alpha (Linux GL: the window asks EGL and GLX for none) reads the cleared corner as 255.
+	if (stage == 0 && channel(voidCapturePixel(0, 0, 0), 0) == 255) {
+		console.log("SKIP forward outline: the screen stores no alpha, so the outline's alpha cannot be read back");
+		voidCaptureExit(3);
+	}
 	let mass: int32 = 0;
 	let innerEdges: int32 = 0;
 	for (let y = 0; y < HEIGHT; y++) {
