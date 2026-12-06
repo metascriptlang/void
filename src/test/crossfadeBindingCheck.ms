@@ -14,11 +14,13 @@ import {
 	GltfPose,
 	bind,
 	stageTrsChild,
+	stageTrsChildInto,
 	commitSmoothTrs,
 } from "../void3d/gltfPose";
 import {
 	AnimationCompose,
 	AnimationRestTarget,
+	AnimationChildSample,
 	create,
 } from "../void3d/animationCompose";
 
@@ -145,4 +147,56 @@ test "a crossfade builds each pose binding once and rebuilds it only when its ta
 	assert first.value.bindingsBuilt == 2;
 	assert first.value.stageTrsChild(targets, 0.5).ok;
 	assert first.value.bindingsBuilt == 3;
+}
+
+test "a crossfade restages its kept children in place: after the first frame their samples never grow" {
+	const loaded = rig();
+	const walk = walkTracks();
+	const run = runTracks();
+	assert loaded.ok && walk.ok && run.ok;
+	if (!loaded.ok || !walk.ok || !run.ok) {
+		return;
+	}
+	const context = DrawContext.withUniformCapacity(0);
+	defer closeContext(context);
+	const scene = Scene3D.create(context);
+	defer closeScene(scene);
+	const nodes = addGltfBoundNodes(scene, scene.rootId(), loaded.value, []);
+	assert nodes.ok;
+	if (!nodes.ok) {
+		return;
+	}
+	const first = GltfPose.bind(scene, nodes.value.nodes, walk.value);
+	const second = GltfPose.bind(scene, nodes.value.nodes, run.value);
+	assert first.ok && second.ok;
+	if (!first.ok || !second.ok) {
+		return;
+	}
+	const targets = restOf(scene, nodes.value.nodes);
+	let firstChild: AnimationChildSample = { seconds: 0.0, samples: [] };
+	let secondChild: AnimationChildSample = { seconds: 0.0, samples: [] };
+	let firstCapacity: int32 = 0;
+	let secondCapacity: int32 = 0;
+	for (let frame = 0; frame < frames; frame++) {
+		const seconds: float64 = (frame as float64) / 30.0;
+		assert first.value.stageTrsChildInto(targets, seconds, firstChild).ok;
+		assert second.value.stageTrsChildInto(targets, seconds, secondChild).ok;
+		if (frame == 0) {
+			firstCapacity = firstChild.samples.capacity() as int32;
+			secondCapacity = secondChild.samples.capacity() as int32;
+		}
+		assert firstChild.samples.capacity() as int32 == firstCapacity;
+		assert secondChild.samples.capacity() as int32 == secondCapacity;
+		const fresh = first.value.stageTrsChild(targets, seconds);
+		assert fresh.ok;
+		if (!fresh.ok) {
+			return;
+		}
+		assert firstChild.seconds == seconds && fresh.value.samples.length == firstChild.samples.length;
+		for (let i = 0; i < firstChild.samples.length; i++) {
+			assert fresh.value.samples[i].sourceNode == firstChild.samples[i].sourceNode;
+			assert fresh.value.samples[i].value == firstChild.samples[i].value;
+		}
+	}
+	assert firstChild.samples.length == 2 && secondChild.samples.length == 1;
 }
