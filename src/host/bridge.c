@@ -8,7 +8,7 @@
 #include "appWindow.h"
 #include "../gpu/door.h"
 #include "../platform/clock.h"
-#if defined(VOID_D3D12)
+#if defined(_WIN32)
 #include "windowSurface.h"
 #endif
 #if !defined(VOID_ANDROID_APP) && !defined(VOID_IOS_APP)
@@ -89,7 +89,7 @@ void voidLoseContext(void) { s_contextLost = true; }
 
 void voidRestoreContextIfLost(void (*setup)(void)) {
 	if (!s_contextLost) return;
-#if defined(VOID_D3D12)
+#if defined(_WIN32)
 	if (voidDriver == VOID_DRIVER_WINDOW) voidWindowSurfaceDestroy();
 #endif
 	doorShutdown();

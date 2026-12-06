@@ -23,13 +23,16 @@ when (macos && !voidDummy) {
 }
 
 when (windows && voidVulkan && !voidDummy) {
-	@compile("./bridgeWin.c", "-DVOID_VULKAN");
-	@compile("./windowVulkan.c", "-DVOID_VULKAN");
+	@passC("-DVOID_VULKAN");
+	@compile("./bridgeWin.c");
+	@compile("./windowVulkan.c");
 	import "../webgpu/vulkan/window";
 } else when (windows && voidGlCore && !voidDummy) {
-	@compile("./bridgeWin.c", "-DVOID_GLCORE");
+	@passC("-DVOID_GLCORE");
+	@compile("./bridgeWin.c");
 } else when (windows && !voidDummy) {
-	@compile("./bridgeWin.c", "-DVOID_D3D12");
+	@passC("-DVOID_D3D12");
+	@compile("./bridgeWin.c");
 	import "../webgpu/d3d12/window";
 }
 
