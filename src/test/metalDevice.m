@@ -56,3 +56,5 @@ int32_t metalLabel(void *object, void *text, int32_t capacity) {
 	memcpy(text, bytes, (size_t)length);
 	return length;
 }
+
+int32_t metalStorageMode(void *texture) { return (int32_t)((id<MTLTexture>)texture).storageMode; }

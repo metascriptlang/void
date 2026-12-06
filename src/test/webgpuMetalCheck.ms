@@ -41,7 +41,7 @@ import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../web
 import { bindStats, mapWaitedFrame, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
 import { glslComputeIr } from "../shader/emit";
-import { metalLabel, metalReadback, metalSystemDevice } from "./metalDevice.h";
+import { metalLabel, metalReadback, metalStorageMode, metalSystemDevice } from "./metalDevice.h";
 import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage, doorMakeTextureView, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
@@ -1670,6 +1670,67 @@ test "an attachment texture that is also COPY_DST takes writeTexture and keeps i
 	flush(device);
 	const pixels = readBytes(target, 0, 0, 0, 4, 4, 4);
 	assert pixels[0] == 0x21 && pixels[(2 * 4 + 2) * 4] == 0x42 && pixels[(3 * 4 + 3) * 4 + 3] == 0x42;
+	device.destroy();
+}
+
+const PRIVATE_STORAGE = 2;
+
+test "a sampled texture is Private storage, as wgpu-hal makes every texture" {
+	const device = openDevice();
+	assert metalStorageMode(nativeTexture(copyTexture(device, "rgba8unorm", 4, 4, 1, 1, "2d"))) == PRIVATE_STORAGE;
+	assert metalStorageMode(nativeTexture(copyTexture(device, "r8unorm", 4, 4, 2, 3, "2d"))) == PRIVATE_STORAGE;
+	assert metalStorageMode(nativeTexture(copyTexture(device, "r8unorm", 4, 4, 4, 1, "3d"))) == PRIVATE_STORAGE;
+	device.destroy();
+}
+
+function opaque(count: int32, r: uint8, g: uint8, b: uint8): Vec<uint8> {
+	let bytes: Vec<uint8> = new Array(count * 4);
+	for (let i = 0; i < count; i++) {
+		bytes[i * 4] = r;
+		bytes[i * 4 + 1] = g;
+		bytes[i * 4 + 2] = b;
+		bytes[i * 4 + 3] = 255;
+	}
+	return bytes;
+}
+
+function drawFirstTexel(encoder: GPUCommandEncoder, pipeline: GPURenderPipeline, group: GPUBindGroup, vertices: GPUBuffer, target: GPUTexture): void {
+	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
+	pass.setPipeline(pipeline);
+	pass.setVertexBuffer(0, vertices, 0);
+	const noOffsets: Vec<uint32> = [];
+	pass.setBindGroup(1, group, noOffsets);
+	pass.draw(6, 1, 0, 0);
+	pass.end();
+}
+
+test "a writeTexture after a draw of its frame lands after that draw, and one in the next frame lands before that frame's draws" {
+	const device = openDevice();
+	const texture = copyTexture(device, "rgba8unorm", 4, 4, 1, 1, "2d");
+	writeWhole(device, texture, 0, 0, 4, 4, 4, opaque(16, 255, 0, 0));
+	const pipeline = flatPipeline(device, sampledShader(device, READ_FIRST_MSL, "first", textureBinding("float", "2d", false), NO_BINDING), 1);
+	let descriptor: GPUBindGroupDescriptor = { label: "resources", layout: pipeline.getBindGroupLayout(1) };
+	descriptor.entries[0] = { binding: 0, textureView: texture.createView({ label: null }) };
+	const group = device.createBindGroup(descriptor);
+	const vertices = vertexBuffer(device, 48);
+	const quad: Vec<float32> = [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0, -1.0];
+	device.queue.writeBuffer(vertices, 0, quad);
+	const before = colourTarget(device, 1);
+	const after = colourTarget(device, 1);
+	const encoder = device.createCommandEncoder();
+	drawFirstTexel(encoder, pipeline, group, vertices, before);
+	writeWhole(device, texture, 0, 0, 4, 4, 4, opaque(16, 0, 255, 0));
+	drawFirstTexel(encoder, pipeline, group, vertices, after);
+	device.queue.submit(encoder.finish());
+	const next = colourTarget(device, 1);
+	device.queue.writeTexture({ texture: texture }, fill(64, 0), { offset: 0, bytesPerRow: 16, rowsPerImage: 4 }, { width: 4, height: 4, depthOrArrayLayers: 1 });
+	device.queue.writeTexture({ texture: texture }, opaque(1, 0, 0, 255), { offset: 0, bytesPerRow: 4, rowsPerImage: 1 }, { width: 1, height: 1, depthOrArrayLayers: 1 });
+	const nextEncoder = device.createCommandEncoder();
+	drawFirstTexel(nextEncoder, pipeline, group, vertices, next);
+	device.queue.submit(nextEncoder.finish());
+	assert pixel(readPixels(before), 32, 32) == RED;
+	assert pixel(readPixels(after), 32, 32) == GREEN;
+	assert pixel(readPixels(next), 32, 32) == BLUE;
 	device.destroy();
 }
 
