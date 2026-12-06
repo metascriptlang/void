@@ -7671,12 +7671,17 @@ stencil do not move; Heaps' `Depth24Stencil8` default is a driver detail.
   `pairProgram`), surfaced as `ForwardError` / `PixelArtError.StencilTarget`.
 - Shadow maps stay `Depth`; a caster draws with `casterState` (`dirShadowMap.ms`), its culling
   and no stencil.
-- The door makes no depth-only view of a `DepthStencil` target, and WebGPU binds a
-  depth-stencil texture only through a single-aspect view, so a frame that would sample the
-  stencilled scene depth is refused (`StencilDepthSampled`): a decal phase (core), the forward
-  outline (its mask reads the depth), and the pixel-art post pass with `DepthSource.DepthTexture`.
-  The upgrade is a depth-only aspect view in the door (gpu-ms), after which these refusals go.
-  The outline's own targets therefore stay `Depth`.
+- A frame samples a `DepthStencil` scene depth as it does a `Depth` one: a decal phase, the
+  forward outline's mask and the pixel-art post pass with `DepthSource.DepthTexture` (refused as
+  `StencilDepthSampled` until 2026-12-06). Each backend binds the depth aspect: WebGPU and Vulkan
+  through a depth-only view the backend makes beside the attachment view (wgpu
+  `texture_use_parameters` refuses a two-aspect binding), D3D12 through the
+  `R32_FLOAT_X8X24_TYPELESS` SRV, Metal and GL by sampling the combined texture, which reads depth.
+  `tests/integration/decal.ms` with `VOID_DECAL_STENCIL=1` (gate3d stage `decal`, web3d) and
+  `forwardOutline.ms` with `VOID_OUTLINE_STENCIL=1` (web3d) pass on Metal (m1m), D3D12 and Vulkan
+  (d87), WebGL2 (headless Chrome) and, decal only, Linux GL core (llvmpipe); 2026-12-06. Not read
+  back: the pixel-art post pass with `DepthTexture` on a stencilled renderer. The outline's own
+  targets stay `Depth`.
 - The screen: `SWAPCHAIN_LAYOUT` has `depth: Default`, which `stencilTargetRefusal` already
   refuses for a stencil, and void3d draws only its own screen materials there. WebGL2 creates
   its default framebuffer with neither depth nor stencil (`bridgeWeb.c:465-466`), WebGPU's
