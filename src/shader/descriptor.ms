@@ -17,6 +17,7 @@ import {
 	sameShaderType,
 	stmtOf,
 } from "./ir";
+import { robust } from "./robust";
 import { irFromText } from "./irText";
 import {
 	GPUShaderBinding,
@@ -285,9 +286,10 @@ function programEntries(m: ShaderModule): int32[] {
 	return out;
 }
 
-export function stageSource(m: ShaderModule, entry: int32, target: ShaderTarget):
+export function stageSource(source: ShaderModule, entry: int32, target: ShaderTarget):
 	Result<string, string> {
-	const slots = try bindingSlots(m, programEntries(m), target);
+	const slots = try bindingSlots(source, programEntries(source), target);
+	const m = robust(source);
 	return match (target) {
 		ShaderTarget.Hlsl5 => printHlsl(m, entry, slots),
 		ShaderTarget.Wgsl => printWgsl(m, entry, slots),
@@ -300,7 +302,7 @@ export function stageSource(m: ShaderModule, entry: int32, target: ShaderTarget)
 
 export function stageWords(m: ShaderModule, entry: int32): Result<uint32[], string> {
 	const slots = try bindingSlots(m, programEntries(m), ShaderTarget.Spirv);
-	return printSpirv(m, entry, slots);
+	return printSpirv(robust(m), entry, slots);
 }
 
 const BASE64_DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
