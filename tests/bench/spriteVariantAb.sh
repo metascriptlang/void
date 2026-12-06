@@ -5,8 +5,8 @@
 #   sh tests/bench/spriteVariantAb.sh <rounds> <seconds> <count> <variant...>
 # A variant NAME@TENTHS runs NAME's build with sprites TENTHS/10 pixels wide (base@192: half the side, a quarter the area).
 # A suffix #N on a variant (base#4) draws an N x N solid texture instead of Bevy's icon: a sampling-cost control.
-# Variants: base, texopt (blit optimizeContentsForGPUAccess after each texture write), private (sampled textures Private,
-# written through a shared staging texture and a blit, as wgpu-hal does), fbonly (CAMetalLayer.framebufferOnly = YES), noclip (spritePlain stages drop the clipDistance
+# Variants: base, managed (src/webgpu/metal copied from $MANAGED_METAL: the sampled textures Managed or Shared and
+# written by replaceRegion, as before they became Private), fbonly (CAMetalLayer.framebufferOnly = YES), noclip (spritePlain stages drop the clipDistance
 # varying and the discard: an upper bound, wrong for a clipped draw), fbonly+noclip.
 # Prints "RESULT round variant n cpu_ms gpu_ms busy_ms wall_ms drawable" per run (summary.awk).
 set -eu
@@ -31,57 +31,9 @@ apply() {
 	*fbonly*) sed -i '' 's/layer.framebufferOnly = NO;/layer.framebufferOnly = YES;/' src/host/metalSurface.m ;;
 	esac
 	case "$1" in
-	*texopt*)
-		python3 - <<'PY'
-p = "src/webgpu/metal/metal.m"
-s = open(p).read()
-a = "		bytesPerImage:(NSUInteger)bytesPerImage];\n}\n\nMtlSampler mtlNewSampler("
-assert a in s
-b = """		bytesPerImage:(NSUInteger)bytesPerImage];
-	id<MTLTexture> t = (id<MTLTexture>)texture;
-	if (t.storageMode != MTLStorageModePrivate) {
-		id<MTLCommandBuffer> cb = [[t.device newCommandQueue] commandBuffer];
-		id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-		[blit optimizeContentsForGPUAccess:t];
-		[blit endEncoding];
-		[cb commit];
-		[cb waitUntilCompleted];
-	}
-}
-
-MtlSampler mtlNewSampler("""
-s = s.replace(a, b)
-open(p, "w").write(s)
-PY
-		;;
-	*private*)
-		python3 - <<'PY'
-p = "src/webgpu/metal/metal.m"
-s = open(p).read()
-a = "	desc.resourceOptions = (renderTarget || storage)\n		? MTLResourceStorageModePrivate"
-assert a in s
-s = s.replace(a, "	desc.resourceOptions = (1)\n		? MTLResourceStorageModePrivate")
-a = "	[(id<MTLTexture>)texture replaceRegion:MTLRegionMake3D("
-b = """	id<MTLTexture> dst = (id<MTLTexture>)texture;
-	if (dst.storageMode == MTLStorageModePrivate) {
-		MTLTextureDescriptor *sd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:dst.pixelFormat width:(NSUInteger)width height:(NSUInteger)height mipmapped:NO];
-		sd.storageMode = MTLStorageModeShared;
-		id<MTLTexture> src = [dst.device newTextureWithDescriptor:sd];
-		[src replaceRegion:MTLRegionMake2D(0, 0, (NSUInteger)width, (NSUInteger)height) mipmapLevel:0 withBytes:(const uint8_t *)data + offset bytesPerRow:(NSUInteger)bytesPerRow];
-		id<MTLCommandBuffer> cb = [[dst.device newCommandQueue] commandBuffer];
-		id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-		[blit copyFromTexture:src sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake((NSUInteger)width, (NSUInteger)height, 1) toTexture:dst destinationSlice:(NSUInteger)slice destinationLevel:(NSUInteger)level destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)];
-		[blit endEncoding];
-		[cb commit];
-		[cb waitUntilCompleted];
-		return;
-	}
-"""
-assert a in s
-s = s.replace(a, b + a, 1)
-open(p, "w").write(s)
-PY
-		;;
+	*managed*)
+		[ -d "${MANAGED_METAL:-}" ] || { echo "managed needs MANAGED_METAL: a directory inside the tree holding src/webgpu/metal of main before the sampled textures became Private" >&2; exit 2; }
+		cp "$MANAGED_METAL"/backend.ms "$MANAGED_METAL"/metal.h "$MANAGED_METAL"/metal.m src/webgpu/metal/ ;;
 	esac
 	case "$1" in
 	*noclip*)
