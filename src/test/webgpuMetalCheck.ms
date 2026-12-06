@@ -45,7 +45,7 @@ import { metalLabel, metalReadback, metalSystemDevice } from "./metalDevice.h";
 import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage, doorMakeTextureView, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
-import { lengthKernel, overreadKernel } from "./metalOverreadKernel";
+import { lengthKernel, overreadKernel, uniformOverreadKernel } from "./metalOverreadKernel";
 import { drawIndirectRows, drawMaskedTriangle, drawOverLoadedStencil } from "./webgpuFixtures.ms";
 
 @compile("./metalDevice.m");
@@ -2707,6 +2707,41 @@ test "a storage read past its binding on Metal is clamped to the binding's last 
 	const pass = encoder.beginComputePass({ label: null });
 	pass.setPipeline(pipeline);
 	pass.setBindGroup(1, group, [] as Vec<uint32>);
+	pass.dispatchWorkgroups(1, 1, 1);
+	pass.end();
+	encoder.copyBufferToBuffer(out, 0, read, 0, 64);
+	device.queue.submit(encoder.finish());
+	read.mapAsync(GPUMapMode.READ as int32, 0, 64);
+	const bytes = read.getMappedRange(0, 64);
+	read.unmap();
+	for (let i = 0; i < 16; i++) {
+		const v: int32 = (bytes[i * 4] as int32) | ((bytes[i * 4 + 1] as int32) << 8);
+		assert v == (i < 4 ? i + 1 : 4);
+	}
+	device.destroy();
+}
+
+test "a uniform array read past its length on Metal is clamped to the array's last element" {
+	const device = openDevice();
+	const pipeline = device.createComputePipeline({
+		label: "uniformOverread",
+		compute: { module: device.createShaderModule(shadyComputeDescriptor("uniformOverread", glslComputeIr(uniformOverreadKernel, [16, 1, 1]))), entryPoint: "main0" },
+	});
+	const params = device.createBuffer({ label: "params", size: 256, usage: (GPUBufferUsage.UNIFORM as int32) | (GPUBufferUsage.COPY_DST as int32) });
+	let floats: Vec<float32> = [];
+	for (let i = 0; i < 64; i++) { floats.push(i % 4 == 0 && i < 16 ? (i / 4 + 1) as float32 : 77.0); }
+	device.queue.writeBuffer(params, 0, floats);
+	const out = device.createBuffer({ label: "out", size: 64, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_SRC as int32) });
+	const read = device.createBuffer({ label: "read", size: 64, usage: (GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.COPY_DST as int32) });
+	let uniformEntries: GPUBindGroupDescriptor = { label: "params", layout: pipeline.getBindGroupLayout(0) };
+	uniformEntries.entries[0] = { binding: 0, buffer: params, offset: 0, size: 64 };
+	let storageEntries: GPUBindGroupDescriptor = { label: "out", layout: pipeline.getBindGroupLayout(1) };
+	storageEntries.entries[0] = { binding: 0, buffer: out };
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginComputePass({ label: null });
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(0, device.createBindGroup(uniformEntries), [0] as Vec<uint32>);
+	pass.setBindGroup(1, device.createBindGroup(storageEntries), [] as Vec<uint32>);
 	pass.dispatchWorkgroups(1, 1, 1);
 	pass.end();
 	encoder.copyBufferToBuffer(out, 0, read, 0, 64);

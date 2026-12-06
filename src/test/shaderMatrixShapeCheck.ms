@@ -529,7 +529,7 @@ test "GLSL reads each two-row column as the xy or zw half of its vec4" {
 		assert text.includes("mixed = " + c + " * amount;\n"), text;
 		assert text.includes("last = " + d + " * vec4(amount, 1.0);\n"), text;
 		assert text.includes("flipped = transpose(" + c + ");\n"), text;
-		assert text.includes(d + "[at]"), text;
+		assert text.includes(d + "[min(uint(at), 3u)]"), text;
 		assert text.includes(a + "[1].x") && text.includes(c + "[1].y"), text;
 	}
 }
@@ -578,7 +578,7 @@ test "HLSL holds each two-row column as a float2 of the cbuffer and builds the m
 	assert text.includes("mul(float2(amount.x, amount.y), " + a + ")"), text;
 	assert text.includes("mul(float4(amount, 1.0), " + d + ")"), text;
 	assert text.includes("transpose(" + c + ")"), text;
-	assert text.includes(d + "[at]"), text;
+	assert text.includes(d + "[min(uint(at), 3u)]"), text;
 }
 
 test "MSL and WGSL declare the two-row matrices as they are, which lays them out as WGSL does" {

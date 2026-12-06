@@ -34,6 +34,7 @@ import {
 	StorageTexture2dArray,
 	StorageTexture3d,
 	Vec3u,
+	Vec4f,
 	access,
 	atomicAdd,
 	atomicAnd,
@@ -262,7 +263,7 @@ test "every target declares workgroup memory, zeroed by one invocation behind a 
 	assert wgsl.includes("var<workgroup> scale : f32;\n");
 	assert wgsl.includes("  if ((local == 0u)) {\n" +
 		"    for (var zeroAt : u32 = 0u; (zeroAt < 64u); zeroAt++) {\n" +
-		"      tile[zeroAt] = 0f;\n    }\n    scale = 0f;\n  }\n  workgroupBarrier();\n");
+		"      tile[min(zeroAt, 63u)] = 0f;\n    }\n    scale = 0f;\n  }\n  workgroupBarrier();\n");
 	const hlsl = printedFor(m, ShaderTarget.Hlsl5, "tile");
 	assert hlsl.includes("groupshared float tile[64];\ngroupshared float scale;\n");
 	assert hlsl.includes("    uint local : SV_GroupIndex;\n");
@@ -527,4 +528,50 @@ test "every target spells a storage texture of each shape" {
 		"    imageStore(volume, ivec3(at.x, at.y, 0), vec4((far.x * 2.0)));\n" +
 		"    imageStore(layers, ivec3(at, 0), imageLoad(plane, at));\n" +
 		"}\n";
+}
+
+export struct TableRows {
+	rows: Vec4f[4];
+}
+
+export struct Sum {
+	x: float32;
+}
+
+export struct TableBindings {
+	@binding(0) table: TableRows;
+	@binding(0) @access(read_write) sums: Sum[];
+}
+
+export function tableCs(input: OpsInput, b: TableBindings): void {
+	const i = input.id.x;
+	b.sums[i].x = b.table.rows[i].x + b.table.rows[i % 4].y + b.table.rows[2].z;
+}
+
+test "an index into a fixed array is clamped to its last element unless a literal or a remainder bounds it" {
+	const m = computeOf(glslComputeIr(tableCs, [64, 1, 1]));
+	assert printedFor(m, ShaderTarget.Wgsl, "table").includes(
+		"(table.rows[min(i, 3u)].x + table.rows[(i % 4u)].y) + table.rows[2i].z");
+	assert printedFor(m, ShaderTarget.Hlsl5, "table").includes(
+		"(_0_rows[min(i, 3u)].x + _0_rows[i % 4u].y) + _0_rows[2].z");
+	assert printedFor(m, ShaderTarget.Msl, "table").includes(
+		"(table.rows[min(i, 3u)].x + table.rows[(i % 4u)].y) + table.rows[2].z");
+	const glsl = printedFor(m, ShaderTarget.Glsl430, "table");
+	assert glsl.includes("min(i, 3u)") && !glsl.includes("min((i % 4u)"), glsl;
+}
+
+function pickedComponent(at: float64): ShaderModule {
+	const f32 = scalarType(ScalarKind.F32);
+	const one = literal(f32, 1.0);
+	const v = exprOf(ExprKind.Construct, vectorType(ScalarKind.F32, 4), -1, [one, one, one, one]);
+	const picked = exprOf(ExprKind.Index, f32, -1, [v, literal(scalarType(ScalarKind.I32), at)]);
+	return tiny(ShaderStage.Fragment, exprOf(ExprKind.Construct, vectorType(ScalarKind.F32, 4), -1,
+		[picked, one, one, one]));
+}
+
+test "a literal index outside a vector is refused, as WGSL refuses a constant one" {
+	const outside = (errors: string[]): boolean =>
+		errors.some((e) => e.endsWith(": index 4 is outside the 4 elements it indexes"));
+	assert outside(irErrors(pickedComponent(4.0)));
+	assert irErrors(pickedComponent(3.0)).length == 0;
 }
