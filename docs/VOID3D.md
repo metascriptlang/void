@@ -7867,9 +7867,13 @@ The GL texture keeps its declared target and the lookup undoes the mapping with 
 decals and SAO do (`cubeShadowCheck` pins the GL-mapped case); WebGL2, Metal and D3D12 read back
 spot, point, rectangle and capsule shadows and PCF. Still red or never run,
 by name: viewSamples, deviceLoss3d (native only); gltfColour, gltfFrame, viewTeardown, the
-six frame programs and bothLayers on the web (need a file or a native entry); `-d:voidGlCore`
-integration builds on Windows (they do not link: `capture.c` needs `voidD3d12WaitIdle`); the gate3d
-capture baselines; mixedFrame's `VOID_GPU_REGISTRATION` variant; Vulkan and native GL readbacks.
+six frame programs and bothLayers on the web (need a file or a native entry); the gate3d
+capture baselines; mixedFrame's `VOID_GPU_REGISTRATION` variant; native GL readbacks: on d87 every
+`-d:voidGlCore` program builds and stops at start because the driver lacks
+`WGL_ARB_create_context_robustness` (`windowGl.c` refuses it), and no other Windows host has GL.
+Vulkan reads back on d87 (RX Vega, 2026-12-06): cascadeClamp, materialStencil, dirShadow and keptRows
+pass, and the cascadeClamp and materialStencil controls go red. A Windows build takes the backend's
+C macro from `-d:voidVulkan` or `-d:voidGlCore` alone (`src/host/gpu.ms` `@passC`).
 
 ### Wireframe (2026-12-05)
 
