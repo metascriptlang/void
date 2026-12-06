@@ -619,6 +619,21 @@ run. Re-run the producer when compiler, flags, entry or other measured inputs ch
 closes the recorded six-text-module `wasm:budget` row, not a claim about every optional feature.
 No browser/GPU was run and no renderer policy changed.
 
+### Native GL readbacks on Linux — measured 2026-12-06
+
+A capture program reads back GL core on a Linux host with no display through EGL under Xvfb:
+
+```sh
+msc build tests/integration/materialStencil.ms --release -d:voidEgl --output=out/materialStencilL
+xvfb-run -a -s "-screen 0 1280x1024x24" ./out/materialStencilL
+```
+
+On rtx (llvmpipe, LLVM 21) cascadeClamp modes 0 and 1, materialStencil and dirShadow pass, and the
+cascadeClamp mode 2 and `VOID_STENCIL_CONTROL=1` controls go red. Without `-d:voidEgl` the GLX window
+stops at start: Xvfb's server does not list `GLX_ARB_create_context_robustness` (only the client
+does), and Void refuses a GL context without bounded buffer reads. Windows GL core has no such host:
+d87's WGL driver lacks `WGL_ARB_create_context_robustness`.
+
 ## Where each tier lands
 
 | Phase | Tier work landing in it |
