@@ -314,6 +314,7 @@ export function adoptSwapchain(color: uint32, depth: uint32): void {
 }
 
 export function removedReason(): int32 {
+	opened("removedReason");
 	let reason: int32 = 0;
 	commanded(dx12RemovedReason(device, reason));
 	return reason;
@@ -480,6 +481,7 @@ function bindCanvas(at: int32): void {
 }
 
 function formatSupport(format: int32): uint32 {
+	opened("formatSupport");
 	let support1: uint32 = 0;
 	let support2: uint32 = 0;
 	commanded(dx12FormatSupport(device, format, support1, support2));
@@ -527,6 +529,7 @@ export function adapterInfo(): GPUAdapterInfo {
 }
 
 export function adapterDescription(): string {
+	opened("adapterDescription");
 	let vendorId: uint32 = 0;
 	let deviceId: uint32 = 0;
 	commanded(dx12AdapterDescribe(adapter, vendorId, deviceId));
@@ -534,6 +537,7 @@ export function adapterDescription(): string {
 }
 
 export function idleSerial(): uint64 {
+	opened("idleSerial");
 	drained("idleSerial");
 	const idle = waitIdle(ring, device);
 	if (!idle.ok) { stopOnFrame("idleSerial", idle.error); }
@@ -547,6 +551,7 @@ export function frameAllocator(slot: int32): uint64 { return ring.allocators[slo
 export function retiredCount(): int32 { return ring.retired.length as int32; }
 
 export function drainDebugMessages(): uint64 {
+	opened("drainDebugMessages");
 	let count: uint64 = 0;
 	commanded(dx12InfoDrain(device, count));
 	return count;
@@ -752,6 +757,7 @@ export function finish(encoder: GPUCommandEncoder): GPUCommandBuffer {
 }
 
 export function submit(commandBuffer: GPUCommandBuffer): void {
+	opened("submit");
 	submitted("submit");
 	ring.frames += 1;
 }
@@ -1056,6 +1062,7 @@ export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Read
 }
 
 export function createComputePipeline(id: uint32, descriptor: GPUComputePipelineDescriptor): void {
+	opened("createComputePipeline");
 	const shader = shaders[slotOf(descriptor.compute.module.id)];
 	adoptPipelineLayout(id, shader.bindings, true);
 	ran("createComputePipeline", pipeline.createComputePipeline(pipelines, device, layouts[slotOf(id)].signature, shader, id, descriptor));
@@ -1136,6 +1143,7 @@ function sampledSupport(format: GPUTextureFormat): uint32 {
 }
 
 export function features(): GPUSupportedFeatures {
+	opened("features");
 	let bits: uint32 = 0;
 	let frequency: uint64 = 0;
 	if (dx12TimestampFrequency(queue, frequency) == DX12_OK) { bits |= featureBit("timestamp-query"); }
@@ -1162,6 +1170,7 @@ export function insertDebugMarker(label: string): void {
 }
 
 export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): void {
+	opened("createQuerySet");
 	const kind: string = descriptor.type ?? "";
 	const made = makeQuerySet(kind == "timestamp", descriptor.count);
 	if (!made.ok) { stopOnFrame("createQuerySet", made.error); }
