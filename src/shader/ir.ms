@@ -853,6 +853,15 @@ export function matrixType(columns: int32, rows: int32): ShaderType {
 	return t;
 }
 
+export function indexCount(t: ShaderType): int32 {
+	return match (t.kind) {
+		ShaderTypeKind.Vector => t.rows,
+		ShaderTypeKind.Matrix => t.columns,
+		ShaderTypeKind.Array => t.length,
+		_ => 0,
+	};
+}
+
 export function arrayType(element: ShaderType, length: int32): ShaderType {
 	let t = new ShaderType();
 	t.kind = length < 0 ? ShaderTypeKind.RuntimeArray : ShaderTypeKind.Array;
@@ -1245,6 +1254,13 @@ function exprErrors(c: Checker, e: ShaderExpr, f: ShaderFunction, owner: string)
 	}
 	const fault = literalError(e);
 	if (fault != "") { c.errors.push(owner + ": " + fault); }
+	const literalIndex = e.kind == ExprKind.Index && e.operands.length == 2 &&
+		e.operands[1].kind == ExprKind.Literal;
+	const count = literalIndex ? indexCount(e.operands[0].type) : 0;
+	if (count > 0 && (e.operands[1].value < 0.0 || e.operands[1].value >= (count as float64))) {
+		c.errors.push(owner + ": index " + String(e.operands[1].value) + " is outside the " +
+			String(count) + " elements it indexes");
+	}
 	if (e.type.kind == ShaderTypeKind.RuntimeArray && e.kind != ExprKind.Resource) {
 		c.errors.push(owner + ": a runtime array is read only through its storage buffer");
 	}

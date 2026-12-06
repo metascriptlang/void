@@ -1,7 +1,7 @@
 // Tint's robustness transform (dawn da6952f30, src/tint/lang/core/ir/transform/robustness.cc,
-// ClampAccessIndices), for the accesses a driver does not bound: an index into a storage
-// buffer's runtime array becomes min(u32(index), arrayLength - 1), reads and writes alike, so
-// a shader stays inside its binding on every backend, Metal's included.
+// ClampAccessIndices): every index into a vector, matrix or array becomes min(u32(index), last),
+// reads and writes alike, unless its range already fits (integer_range_analysis.cc: literals and
+// `% n`), so a shader stays inside what it indexes on every backend, Metal's included.
 
 import {
 	ExprKind,
@@ -15,6 +15,7 @@ import {
 	ShaderStmt,
 	ShaderTypeKind,
 	BinaryOp,
+	indexCount,
 	scalarType,
 } from "./ir";
 
@@ -35,11 +36,29 @@ function asU32(index: ShaderExpr): ShaderExpr {
 function lastIndex(array: ShaderExpr): ShaderExpr {
 	let length = u32Expr(ExprKind.Intrinsic, [array]);
 	length.intrinsic = Intrinsic.ArrayLength;
-	let one = u32Expr(ExprKind.Literal, []);
-	one.value = 1.0;
-	let last = u32Expr(ExprKind.Binary, [length, one]);
+	let last = u32Expr(ExprKind.Binary, [length, u32Literal(1)]);
 	last.binary = BinaryOp.Sub;
 	return last;
+}
+
+function u32Literal(value: int32): ShaderExpr {
+	let e = u32Expr(ExprKind.Literal, []);
+	e.value = value as float64;
+	return e;
+}
+
+function minExpr(index: ShaderExpr, last: ShaderExpr): ShaderExpr {
+	let min = u32Expr(ExprKind.Intrinsic, [asU32(index), last]);
+	min.intrinsic = Intrinsic.Min;
+	return min;
+}
+
+function knownMax(index: ShaderExpr): float64 {
+	if (index.kind == ExprKind.Literal && index.value >= 0.0) { return index.value; }
+	const remainder = index.kind == ExprKind.Binary && index.binary == BinaryOp.Mod &&
+		index.type.kind == ShaderTypeKind.Scalar && index.type.scalar == ScalarKind.U32 &&
+		index.operands[1].kind == ExprKind.Literal && index.operands[1].value >= 1.0;
+	return remainder ? index.operands[1].value - 1.0 : -1.0;
 }
 
 function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
@@ -55,12 +74,17 @@ function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
 	c.components = e.components;
 	c.rgba = e.rgba;
 	c.operands = e.operands.map((o) => clampedExpr(m, o));
-	const array = e.operands.length == 2 ? e.operands[0] : new ShaderExpr();
-	if (e.kind == ExprKind.Index && array.kind == ExprKind.Resource &&
-		m.resources[array.index].kind == ResourceKind.StorageBuffer) {
-		let min = u32Expr(ExprKind.Intrinsic, [asU32(c.operands[1]), lastIndex(c.operands[0])]);
-		min.intrinsic = Intrinsic.Min;
-		c.operands[1] = min;
+	if (e.kind != ExprKind.Index) { return c; }
+	const base = c.operands[0];
+	const count = indexCount(base.type);
+	if (count > 0) {
+		const max = knownMax(c.operands[1]);
+		if (max < 0.0 || max > ((count - 1) as float64)) {
+			c.operands[1] = minExpr(c.operands[1], u32Literal(count - 1));
+		}
+	} else if (base.kind == ExprKind.Resource &&
+		m.resources[base.index].kind == ResourceKind.StorageBuffer) {
+		c.operands[1] = minExpr(c.operands[1], lastIndex(base));
 	}
 	return c;
 }
@@ -89,8 +113,8 @@ function clampedStmts(m: ShaderModule, stmts: ShaderStmt[]): ShaderStmt[] {
 	});
 }
 
-// A module whose functions clamp their storage indices; everything else is shared with `m`,
-// which is left as it was.
+// A module whose functions clamp their indices; everything else is shared with `m`, which is
+// left as it was.
 export function robust(m: ShaderModule): ShaderModule {
 	let out = new ShaderModule();
 	out.features = m.features;
