@@ -905,8 +905,8 @@ for program in tests/refusals/*.ms tests/refusals/webgl2/*.ms; do
 	status=0
 	"$MSC" check $flags "$program" > "$log" 2>&1 || status=$?
 	plain=$(sed 's/\[[0-9;]*m//g' "$log")
-	message=$(echo "$plain" | grep -m1 "Macro '" || true)
-	at=$(echo "$plain" | grep -m1 -- "-->" | sed 's/.*--> //' || true)
+	message=$(echo "$plain" | grep "^error: " | grep -m1 -F -- "${expected#* }" || echo "$plain" | grep -m1 "^error: " || true)
+	at=$(echo "$plain" | grep -A1 -m1 -F -- "$message" | grep -m1 -- "-->" | sed 's/.*--> //' || true)
 	if [ "$expected" = "ok" ]; then
 		if [ "$status" -eq 0 ]; then pass "$name is accepted"
 		else fail "$name was refused: $at $message — see $log"; fi
