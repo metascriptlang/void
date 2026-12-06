@@ -109,10 +109,12 @@ when (linux && voidGles3 && !voidDummy) {
 	@passL("-lEGL");
 	@passL("-lGLESv2");
 } else when (linux && voidEgl && !voidDummy) {
+	@passC("-DVOID_GLCORE");
 	@passC("-DVOID_FORCE_EGL");
 	@passL("-lEGL");
 	@passL("-lGL");
 } else when (linux && !voidDummy) {
+	@passC("-DVOID_GLCORE");
 	@passL("-lGL");
 }
 
