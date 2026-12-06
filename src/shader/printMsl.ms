@@ -32,15 +32,22 @@ import {
 	structType,
 	texelScalar,
 } from "./ir";
-import { BindingSlot, StructLayout, storageElementLayout, uniformBlockLayout } from "./layout";
+import {
+	BindingSlot,
+	StructLayout,
+	storageElementLayout,
+	uniformBlockLayout,
+} from "./layout";
 import {
 	builtinType,
 	functionOrder,
 	hasCallOrEffect,
 	ioLocation,
+	stmtExprs,
 	structOrder,
 	withoutSamplers,
 } from "./irWalk";
+import { GPU_MSL_LENGTHS_SLOT } from "../webgpu/types.ms";
 import { claimName } from "./names";
 import { printableEntry, readsFrom } from "./specialize";
 import {
@@ -183,6 +190,7 @@ class Threaded {
 	builtins: int32[] = [];
 	resources: int32[] = [];
 	workgroups: int32[] = [];
+	lengths: boolean = false;
 }
 
 class Printer {
@@ -210,6 +218,8 @@ class Printer {
 	error: string = "";
 	lines: string[] = [];
 	reserved: string[] = [];
+	lengths: string = "";
+	slots: int32[] = [];
 }
 
 function fail(p: Printer, what: string): string {
@@ -550,9 +560,28 @@ function samplesText(p: Printer, e: ShaderExpr): string {
 }
 
 function lengthText(p: Printer, e: ShaderExpr): string {
-	const name = p.module.resources[e.operands[0].index].name;
-	return fail(p, "ArrayLength of storage buffer '" + name + "': MSL reads no buffer length, " +
-		"so it needs a sizes buffer the host fills at a reflected slot");
+	const index = e.operands[0].index;
+	const element = storageElementLayout(p.module, index);
+	if (!element.ok) { return fail(p, element.error); }
+	const count = "(" + p.lengths + "[" + String(p.slots[index]) + "] / " +
+		String(element.value.size) + "u)";
+	return e.type.scalar == ScalarKind.I32 ? "int" + count : count;
+}
+
+function exprReadsLength(e: ShaderExpr): boolean {
+	return e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.ArrayLength ||
+		e.operands.some((o) => exprReadsLength(o));
+}
+
+// Whether the function or one it calls reads a storage array's length.
+function readsLength(m: ShaderModule, index: int32): boolean {
+	let order: int32[] = [];
+	functionOrder(m, index, [], order);
+	let found = false;
+	for (const f of order) {
+		stmtExprs(m.functions[f].body, (e) => { if (exprReadsLength(e)) { found = true; } });
+	}
+	return found;
 }
 
 function signText(p: Printer, e: ShaderExpr): string {
@@ -733,6 +762,7 @@ function threadedArgs(p: Printer, index: int32): string[] {
 	if (t.stageOut) { args.push("out"); }
 	for (const b of t.builtins) { args.push(p.ios[b]); }
 	for (const r of t.resources) { args.push(p.resources[r]); }
+	if (t.lengths) { args.push(p.lengths); }
 	for (const w of t.workgroups) { args.push(p.workgroups[w]); }
 	return args;
 }
@@ -925,6 +955,7 @@ function threadedParams(p: Printer, index: int32): string[] {
 		params.push("thread " + typeText(p, p.module.ios[b].type) + "& " + p.ios[b]);
 	}
 	for (const r of t.resources) { params.push(resourceParam(p, r)); }
+	if (t.lengths) { params.push("constant uint* " + p.lengths); }
 	for (const w of t.workgroups) {
 		const type = p.module.workgroups[w].type;
 		params.push("threadgroup " + (type.kind == ShaderTypeKind.Array ?
@@ -981,6 +1012,7 @@ function threadedOf(p: Printer, index: int32): Threaded {
 	t.resources.sort((a, b) => a - b);
 	t.workgroups = read.value.workgroups.map((n) => n);
 	t.workgroups.sort((a, b) => a - b);
+	t.lengths = readsLength(p.module, index);
 	return t;
 }
 
@@ -1193,6 +1225,9 @@ export function printMsl(m: ShaderModule, entry: int32, bindings: BindingSlot[])
 	p.ios = m.ios.map((io) => io.stage == e.stage ? nameIn(p, p.taken, io.name) : "");
 	p.functions = m.functions.map((x) => nameIn(p, p.taken, x.name));
 	p.workgroups = m.workgroups.map((w) => nameIn(p, p.taken, w.name));
+	p.lengths = nameIn(p, p.taken, "bufferLengths");
+	p.slots = m.resources.map((_r) => -1);
+	for (const s of bindings) { p.slots[s.resource] = s.nativeSlot; }
 	p.threaded = m.functions.map((_x) => new Threaded());
 	for (const i of reads.functions) { p.threaded[i] = threadedOf(p, i); }
 
@@ -1233,6 +1268,9 @@ export function printMsl(m: ShaderModule, entry: int32, bindings: BindingSlot[])
 			params.push(resourceParam(p, s.resource) + " " +
 				bindingAttribute(m.resources[s.resource].kind, s.nativeSlot));
 		}
+	}
+	if (p.threaded[e.functionIndex].lengths) {
+		params.push("constant uint* " + p.lengths + " [[buffer(" + String(GPU_MSL_LENGTHS_SLOT) + ")]]");
 	}
 
 	let decls = ["#include <metal_stdlib>\n\nusing namespace metal;"];
