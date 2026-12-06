@@ -346,6 +346,7 @@ test "a setup's receiveShadows picks the shadowed key, on by default" {
 	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withShadowed() == lit;
 	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withSkin().skinned;
 	openTestDevice();
+	defer closeTestDevice();
 	for (const receives of [true, false]) {
 		let context: DrawContext = DrawContext.withUniformCapacity(256);
 		const setup: GltfMaterialSetup = {
@@ -358,6 +359,5 @@ test "a setup's receiveShadows picks the shadowed key, on by default" {
 			assert context.materials[id.index].program.shadowed == receives;
 		}
 	}
-	closeTestDevice();
 	assert (setupOf().receiveShadows ?? true);
 }
