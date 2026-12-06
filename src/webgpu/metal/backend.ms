@@ -234,7 +234,6 @@ import {
 	mtlTextureNative,
 	mtlUsesSharedStorage,
 	mtlWriteBuffer,
-	mtlWriteTexture,
 } from "./metal.h";
 
 @compile("./metal.m");
@@ -365,17 +364,14 @@ struct BufferSlot {
 }
 
 struct TextureSlot {
-	natives: Ptr<MtlTextureImpl>[2];
-	active: int32;
-	writtenFrame: int64;
-	inPlace: boolean;
-	gpuUsed: boolean;
+	native: Ptr<MtlTextureImpl>;
+	gpuUseFrame: int64;
 }
 
 struct ViewSlot {
 	viewType: int32;
 	direct: boolean;
-	natives: Ptr<MtlTextureImpl>[2];
+	native: Ptr<MtlTextureImpl>;
 	swapchainTexture: Ptr<MtlTextureImpl>;
 	swapchainResolve: Ptr<MtlTextureImpl>;
 }
@@ -934,7 +930,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	const native = newTexture(texture.width, texture.height, texture.layers, texture.mipLevels, texture.volume, info.pixel, sampleCount, attachment, storage);
 	if (native == null) { stop(`newTextureWithDescriptor failed for ${labelOf(descriptor.label)}`); }
 	mtlSetLabel(native as Ptr<void>, labelText(descriptor.label));
-	put(textures, texture.id, { natives: [native, NO_TEXTURE], active: 0, writtenFrame: -1, inPlace: false, gpuUsed: false });
+	put(textures, texture.id, { native: native, gpuUseFrame: -1 });
 }
 
 function naturalType(volume: boolean, layers: int32, sampleCount: int32): int32 {
@@ -965,18 +961,19 @@ function newTexture(
 		sampleCount,
 		attachment ? 1 : 0,
 		storage ? 1 : 0,
-		sharedStorage ? 1 : 0,
 	);
 }
 
 export function destroyTexture(texture: GPUTexture): void {
-	const index = textureRecords.slotIndex(texture.id);
-	for (let s = 0; s < FRAMES_IN_FLIGHT; s++) {
-		if (textures[index].natives[s] != null) { mtlReleaseTexture(textures[index].natives[s]); }
-	}
+	mtlReleaseTexture(textures[textureRecords.slotIndex(texture.id)].native);
 	vacate(textures, texture.id);
 }
 
+// A sampled texture is Private as wgpu-hal makes every texture (metal/device.rs:559-572 at 4fb3cca),
+// so every write is a staging buffer and a blit. It goes to the upload command buffer, committed
+// ahead of the frame's, as wgpu-core encodes it into pending writes (device/queue.rs:1051-1214),
+// unless a command of this frame already uses the texture: then the blit joins the frame's command
+// buffer behind that use, which no blit can do inside a pass.
 export function writeTexture<T>(
 	destination: GPUTexelCopyTextureInfo,
 	data: Readonly<Span<T>>,
@@ -986,88 +983,31 @@ export function writeTexture<T>(
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	const rowPitch = textureCopyPitch(index, bytes, destination, layout, size);
-	const slot = textureRecords.slots[index];
-	const wholeOnly = slot.mipLevels == 1 && slot.layers == 1 && !slot.volume;
-	const whole = wholeOnly && destination.origin.x == 0 && destination.origin.y == 0 && size.width == slot.width && size.height == slot.height;
-	if (!whole || textures[index].inPlace || has(slot.usage, (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.STORAGE_BINDING as int32)) || textures[index].writtenFrame == currentFrame()) {
-		writeTextureByBlit(index, data, destination, layout, rowPitch, size);
-		return;
-	}
-	beginFrame();
-	if (textures[index].writtenFrame >= 0) { nextTextureCopy(index); }
-	textures[index].writtenFrame = currentFrame();
-	const native = textures[index].natives[textures[index].active];
-	mtlWriteTexture(native, data[0], layout.offset, rowPitch, 0, slot.width, slot.height, 1, 0, 0, 0, 0, 0);
-}
-
-// A write that is not a whole single-subresource texture lands through a staging buffer and a blit
-// in the frame's command buffer, so it follows the frame's earlier reads of the texture in queue
-// order; a CPU `replaceRegion` would not. Inside a pass no blit can be encoded, so only a texture
-// no command has used yet is written there, by the CPU.
-function writeTextureByBlit<T>(
-	index: int32,
-	data: Readonly<Span<T>>,
-	destination: GPUTexelCopyTextureInfo,
-	layout: GPUTexelCopyBufferLayout,
-	rowPitch: int32,
-	size: GPUExtent3D,
-): void {
 	const imageBytes = (rowPitch as int64) * (layout.rowsPerImage as int64);
-	if (renderPassOpen() || computePassOpen()) {
-		const private = has(textureRecords.slots[index].usage, (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.STORAGE_BINDING as int32));
-		if (textures[index].gpuUsed || private) {
-			stop(`writeTexture of ${size.width}x${size.height} on GPUTexture ${textureRecords.slots[index].id} inside a pass: a texture GPU work already uses, or one only the GPU holds, is written by a GPU copy`);
-		}
-		writeUnusedTexture(index, data, destination, layout, rowPitch, imageBytes, size);
-		return;
-	}
 	const bytesPerPixel = formatInfo(textureRecords.slots[index].format, "texture format").bytesPerPixel;
 	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (rowPitch as int64) * ((size.height - 1) as int64) + ((size.width * bytesPerPixel) as int64);
-	beginFrame();
+	let target = uploads;
+	if (textures[index].gpuUseFrame == currentFrame()) {
+		if (renderPassOpen() || computePassOpen()) {
+			stop(`writeTexture of ${size.width}x${size.height} on GPUTexture ${textureRecords.slots[index].id} inside a pass: a command of this frame already uses it, and a blit cannot join the frame inside a pass`);
+		}
+		beginFrame();
+		target = commandBuffer;
+	} else if (uploads == null) {
+		uploads = mtlBeginUploadCommandBuffer(queue);
+		target = uploads;
+	}
 	const staging = mtlNewStagingBuffer(device, data[0], layout.offset, span);
 	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUTexture ${textureRecords.slots[index].id}`); }
-	const native = textures[index].natives[textures[index].active];
+	const native = textures[index].native;
 	if (textureRecords.slots[index].volume) {
-		mtlBlitBufferToTexture(commandBuffer, staging, 0, rowPitch, imageBytes as int32, size.width, size.height, size.depthOrArrayLayers, native, 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
+		mtlBlitBufferToTexture(target, staging, 0, rowPitch, imageBytes as int32, size.width, size.height, size.depthOrArrayLayers, native, 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
 	} else {
 		for (let i = 0; i < size.depthOrArrayLayers; i++) {
-			mtlBlitBufferToTexture(commandBuffer, staging, imageBytes * (i as int64), rowPitch, 0, size.width, size.height, 1, native, destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
+			mtlBlitBufferToTexture(target, staging, imageBytes * (i as int64), rowPitch, 0, size.width, size.height, 1, native, destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
 		}
 	}
 	mtlReleaseBuffer(staging);
-	textures[index].inPlace = true;
-	textures[index].gpuUsed = true;
-}
-
-function writeUnusedTexture<T>(
-	index: int32,
-	data: Readonly<Span<T>>,
-	destination: GPUTexelCopyTextureInfo,
-	layout: GPUTexelCopyBufferLayout,
-	rowPitch: int32,
-	imageBytes: int64,
-	size: GPUExtent3D,
-): void {
-	const native = textures[index].natives[textures[index].active];
-	if (textureRecords.slots[index].volume) {
-		mtlWriteTexture(native, data[0], layout.offset, rowPitch, imageBytes as int32, size.width, size.height, size.depthOrArrayLayers, 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
-	} else {
-		for (let i = 0; i < size.depthOrArrayLayers; i++) {
-			mtlWriteTexture(native, data[0], layout.offset + imageBytes * (i as int64), rowPitch, 0, size.width, size.height, 1, destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
-		}
-	}
-	textures[index].inPlace = true;
-}
-
-function nextTextureCopy(index: int32): void {
-	const next = 1 - textures[index].active;
-	if (textures[index].natives[next] == null) {
-		const pixel = formatInfo(textureRecords.slots[index].format, "texture format").pixel;
-		textures[index].natives[next] = newTexture(textureRecords.slots[index].width, textureRecords.slots[index].height, 1, 1, false, pixel, 1, false, false);
-		if (textures[index].natives[next] == null) { stop(`newTextureWithDescriptor failed for GPUTexture ${textureRecords.slots[index].id}`); }
-	}
-	textures[index].active = next;
-	bound.resourcesDirty = true;
 }
 
 function textureCopyPitch(
@@ -1115,14 +1055,12 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 	const viewType = viewTypeOf(view.dimension, t);
 	const direct = viewType == naturalType(texture.volume, texture.layers, texture.sampleCount)
 		&& view.baseMip == 0 && view.mipCount == texture.mipLevels && view.baseLayer == 0 && (texture.volume || view.layerCount == texture.layers);
-	put(views, view.id, { viewType: viewType, direct: direct, natives: [NO_TEXTURE, NO_TEXTURE], swapchainTexture: NO_TEXTURE, swapchainResolve: NO_TEXTURE });
+	put(views, view.id, { viewType: viewType, direct: direct, native: NO_TEXTURE, swapchainTexture: NO_TEXTURE, swapchainResolve: NO_TEXTURE });
 }
 
 export function destroyView(view: GPUTextureView): void {
 	const index = viewRecords.slotIndex(view.id);
-	for (let s = 0; s < FRAMES_IN_FLIGHT; s++) {
-		if (views[index].natives[s] != null) { mtlReleaseTexture(views[index].natives[s]); }
-	}
+	if (views[index].native != null) { mtlReleaseTexture(views[index].native); }
 	vacate(views, view.id);
 }
 
@@ -1135,10 +1073,9 @@ function viewNative(v: int32): Ptr<MtlTextureImpl> {
 	const base = attachmentNative(v);
 	if (viewRecords.slots[v].swapchain || views[v].direct) { return base; }
 	const t = textureRecords.slotIndex(viewRecords.slots[v].texture);
-	const active = textures[t].active;
-	if (views[v].natives[active] == null) {
+	if (views[v].native == null) {
 		const layerCount = views[v].viewType == TYPE_3D ? 1 : viewRecords.slots[v].layerCount;
-		views[v].natives[active] = mtlNewTextureView(
+		views[v].native = mtlNewTextureView(
 			base,
 			formatInfo(textureRecords.slots[t].format, "texture format").pixel,
 			views[v].viewType,
@@ -1147,9 +1084,9 @@ function viewNative(v: int32): Ptr<MtlTextureImpl> {
 			viewRecords.slots[v].baseLayer,
 			layerCount,
 		);
-		if (views[v].natives[active] == null) { stop(`newTextureViewWithPixelFormat failed for GPUTexture ${textureRecords.slots[t].id}`); }
+		if (views[v].native == null) { stop(`newTextureViewWithPixelFormat failed for GPUTexture ${textureRecords.slots[t].id}`); }
 	}
-	return views[v].natives[active];
+	return views[v].native;
 }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
@@ -1159,7 +1096,7 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	views[v].swapchainResolve = swapchain.resolveView === null ? NO_TEXTURE : mtlTextureFrom(swapchain.resolveView);
 	mtlKeepUntilFrameDone(views[v].swapchainTexture);
 	mtlKeepUntilFrameDone(views[v].swapchainResolve);
-	textures[textureRecords.slotIndex(swapchainColor)].natives[0] = swapchain.sampleCount > 1 ? views[v].swapchainResolve : views[v].swapchainTexture;
+	textures[textureRecords.slotIndex(swapchainColor)].native = swapchain.sampleCount > 1 ? views[v].swapchainResolve : views[v].swapchainTexture;
 	if (swapchainDepth != 0) {
 		if (swapchain.depthStencilView === null) { stop("the canvas has a depth format and the native swapchain no depth view"); }
 		const d = viewRecords.slotIndex(textureRecords.slots[textureRecords.slotIndex(swapchainDepth)].swapchainView);
@@ -1888,16 +1825,9 @@ function copyDestinationBuffer(buffer: GPUBuffer): int32 {
 
 function copyableTexture(info: GPUTexelCopyTextureInfo, member: string): int32 {
 	const index = textureRecords.slotIndex(info.texture.id);
-	if (textureRecords.slots[index].swapchainView != 0 && textures[index].natives[0] == null) { stop(`${member}: the swapchain texture has no back buffer to copy`); }
+	if (textureRecords.slots[index].swapchainView != 0 && textures[index].native == null) { stop(`${member}: the swapchain texture has no back buffer to copy`); }
 	return index;
 }
-
-function copyDestinationTexture(info: GPUTexelCopyTextureInfo, member: string): int32 {
-	const index = copyableTexture(info, member);
-	textures[index].inPlace = true;
-	return index;
-}
-
 
 function texelCopyBytes(index: int32, member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, size: GPUExtent3D): int32 {
 	const format = formatInfo(textureRecords.slots[index].format, "texture format");
@@ -1908,8 +1838,8 @@ function texelCopyBytes(index: int32, member: string, writes: boolean, copy: GPU
 }
 
 function liveTexture(index: int32): Ptr<MtlTextureImpl> {
-	textures[index].gpuUsed = true;
-	return textures[index].natives[textures[index].active];
+	textures[index].gpuUseFrame = currentFrame();
+	return textures[index].native;
 }
 function liveBuffer(index: int32): Ptr<MtlBufferImpl> { return buffers[index].natives[buffers[index].active]; }
 
@@ -1942,7 +1872,7 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 
 export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
 	const from = bufferRecords.slotIndex(source.buffer.id);
-	const to = copyDestinationTexture(destination, "copyBufferToTexture destination");
+	const to = copyableTexture(destination, "copyBufferToTexture destination");
 	const bytesPerPixel = texelCopyBytes(to, "copyBufferToTexture destination", true, destination, size);
 	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", bytesPerPixel, bufferRecords.slots[from].size, source, size);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
@@ -1960,7 +1890,7 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 
 export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
 	const from = copyableTexture(source, "copyTextureToTexture source");
-	const to = copyDestinationTexture(destination, "copyTextureToTexture destination");
+	const to = copyableTexture(destination, "copyTextureToTexture destination");
 	beginFrame();
 	if (textureRecords.slots[from].volume) {
 		mtlBlitTextureToTexture(commandBuffer, liveTexture(from), 0, source.mipLevel, source.origin.x, source.origin.y, source.origin.z, size.width, size.height, size.depthOrArrayLayers, liveTexture(to), 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);

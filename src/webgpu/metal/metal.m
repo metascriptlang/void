@@ -236,8 +236,7 @@ MtlTexture mtlNewTexture(
 	int32_t pixelFormat,
 	int32_t sampleCount,
 	int32_t renderTarget,
-	int32_t storage,
-	int32_t shared) {
+	int32_t storage) {
 	MTLTextureDescriptor *desc = [[MTLTextureDescriptor alloc] init];
 	desc.textureType = (MTLTextureType)textureType;
 	desc.pixelFormat = (MTLPixelFormat)pixelFormat;
@@ -248,9 +247,7 @@ MtlTexture mtlNewTexture(
 	if (textureType == MTLTextureType2DArray) { desc.arrayLength = (NSUInteger)depthOrLayers; }
 	desc.sampleCount = (NSUInteger)sampleCount;
 	desc.usage = MTLTextureUsageShaderRead | (renderTarget ? MTLTextureUsageRenderTarget : 0) | (storage ? MTLTextureUsageShaderWrite : 0);
-	desc.resourceOptions = (renderTarget || storage)
-		? MTLResourceStorageModePrivate
-		: (storageOptions(shared) | MTLResourceCPUCacheModeWriteCombined);
+	desc.storageMode = MTLStorageModePrivate;
 	id<MTLTexture> texture = [(id<MTLDevice>)device newTextureWithDescriptor:desc];
 	[desc release];
 	return (MtlTexture)texture;
@@ -376,27 +373,6 @@ void mtlBlitTextureToTexture(
 	}
 }
 
-void mtlWriteTexture(
-	MtlTexture texture,
-	void *data,
-	int64_t offset,
-	int32_t bytesPerRow,
-	int32_t bytesPerImage,
-	int32_t width,
-	int32_t height,
-	int32_t depth,
-	int32_t slice,
-	int32_t level,
-	int32_t x,
-	int32_t y,
-	int32_t z) {
-	[(id<MTLTexture>)texture replaceRegion:MTLRegionMake3D((NSUInteger)x, (NSUInteger)y, (NSUInteger)z, (NSUInteger)width, (NSUInteger)height, (NSUInteger)depth)
-		mipmapLevel:(NSUInteger)level
-		slice:(NSUInteger)slice
-		withBytes:(const uint8_t *)data + offset
-		bytesPerRow:(NSUInteger)bytesPerRow
-		bytesPerImage:(NSUInteger)bytesPerImage];
-}
 
 MtlSampler mtlNewSampler(
 	MtlDevice device,
