@@ -36,6 +36,22 @@ sokol-shdc laid out each `#ifdef` variant alone, and Heaps flattens each variant
 check that holds is per program after specialization (`bindingSlots`: "this program reads
 both"); `irErrors` refuses only two kinds at one binding.
 
+## A storage index stays inside its binding
+
+WebGPU keeps a shader's storage access inside the bound range; a driver gives that only on GL
+(a robust context) and Vulkan (`robustBufferAccess`), and Metal binds a pointer, so a read past a
+sub-range binding returned the bytes after it (measured 2026-12-06 on m1m: 12 of 12 reads past a
+16-byte binding returned the next bytes). `stageSource` and `stageWords` therefore print
+`robust(m)` (`robust.ms`), Tint's `ClampAccessIndices` (Dawn `da6952f30`,
+`src/tint/lang/core/ir/transform/robustness.cc`): an index into a storage buffer's runtime array,
+read or written, atomics included, becomes `min(u32(i), arrayLength - 1)` on every target. MSL
+reads `arrayLength` from the binding sizes the Metal backend sets with `setBytes` at
+`GPU_MSL_LENGTHS_SLOT` (22), indexed by each binding's buffer slot, as Dawn's
+`StorageBufferLengthTracker` does; the MSL printer threads that table into each function that
+reads a length. Pinned by `src/test/webgpuMetalCheck.ms` (a length of 4 and 64, and a read past a
+16-byte binding clamped to its last element). Not clamped yet, as Tint does: fixed-size arrays,
+vectors and matrices indexed by a runtime value, uniform arrays, and texture coordinates.
+
 ## Reflection and its markers
 
 The reflection is the `GPUShaderModuleDescriptor` of `src/webgpu/types.ms`, written by
