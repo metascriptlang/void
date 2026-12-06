@@ -1386,7 +1386,13 @@ run_decal() {
 		fail "decal: the check failed (exit $status) — see $WORK/decal.log"
 		return
 	fi
-	pass "decal: Heaps' DecalOverlay tints the scene depth inside its box from outside and inside, faded along the box"
+	status=0
+	VOID_DECAL_STENCIL=1 "$exe" > "$WORK/decal.stencil.log" 2>&1 || status=$?
+	if [ "$status" -ne 0 ] || ! grep -q '^PASS decal: ' "$WORK/decal.stencil.log"; then
+		fail "decal: the DepthStencil scene depth run failed (exit $status) — see $WORK/decal.stencil.log"
+		return
+	fi
+	pass "decal: Heaps' DecalOverlay tints the scene depth inside its box from outside and inside, faded along the box, on a Depth and a DepthStencil scene depth"
 }
 
 run_sao() {

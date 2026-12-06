@@ -41,6 +41,8 @@ extern function voidRunConfigured(
 ): void;
 
 const FACTOR: int32 = voidCaptureEnvInt("VOID_OUTLINE_FRAMEBUFFER_FACTOR", 1);
+// VOID_OUTLINE_STENCIL=1: the renderer draws into a DepthStencil scene depth, which the mask samples.
+const STENCIL: boolean = voidCaptureEnvInt("VOID_OUTLINE_STENCIL", 0) != 0;
 const WIDTH: int32 = 320 * FACTOR;
 const HEIGHT: int32 = 240 * FACTOR;
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
@@ -87,7 +89,7 @@ function fail(message: string): void {
 }
 
 function makeRenderer(): ForwardRenderer {
-	const made = ForwardRenderer.create(context, CLEAR);
+	const made = ForwardRenderer.create(context, CLEAR, STENCIL);
 	if (!made.ok) { unreachable; }
 	return made.value;
 }
@@ -436,7 +438,7 @@ function widthProfile(view: CameraView, width: int32, height: int32, variant: in
 function frame(): void {
 	if (stage == 27) {
 		closeForward(renderer);
-		const fresh = ForwardRenderer.create(context, CLEAR);
+		const fresh = ForwardRenderer.create(context, CLEAR, STENCIL);
 		if (!fresh.ok) { fail("close did not release uniform holders"); unreachable; }
 		renderer = fresh.value;
 		setOutlineSettings(renderer, { ...ForwardOutlineSettings.defaults(), color: LINE });
@@ -630,7 +632,7 @@ function frame(): void {
 	if (controlErrors > 0) { fail(`independent raster controls failed: ${controlErrors}`); }
 	if (partial == 0) { fail("AA coverage control has no partial-alpha pixels"); }
 	closeForward(renderer);
-		console.log(`PASS forward outline: factor ${FACTOR}, disabled byte identity, RGBA mix, ` +
+		console.log(`PASS forward outline: factor ${FACTOR}${STENCIL ? ", DepthStencil scene depth" : ""}, disabled byte identity, RGBA mix, ` +
 		`nearest-opaque visibility, crease, width, resize/close/recreate; partial ${partial}, ` +
 		`motion mass maxdelta ${maxMotionDelta} (not a temporal/phone performance verdict)`);
 	voidCaptureExit(0);

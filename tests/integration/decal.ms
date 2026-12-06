@@ -22,7 +22,7 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, FORWARD_HDR_UNIFORM_LENGTH, renderFrame,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit, voidCaptureEnvInt,
 } from "../capture/capture.h";
 
 @include("../../src/host/bridge.h");
@@ -44,6 +44,8 @@ const HALF: float32 = 0.5;
 const NORMAL_FADE_START: float32 = 0.25;
 const NORMAL_FADE_END: float32 = 0.75;
 const HALF_TURN: float32 = 1.5707963;
+// VOID_DECAL_STENCIL=1: the renderers draw into a DepthStencil scene depth, which the decal samples.
+const STENCIL: boolean = voidCaptureEnvInt("VOID_DECAL_STENCIL", 0) != 0;
 
 // Each stage's box: its centre's z, its depth, whether it is turned to project along -y, and the
 // fade its backdrop pixel takes; its decal: the red of its tint, its alpha (the tint's red under
@@ -135,7 +137,7 @@ function fail(message: string): void {
 }
 
 function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
+	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY, STENCIL);
 	if (made.ok) { return made.value; }
 	unreachable;
 }
@@ -240,7 +242,7 @@ function decal(texture: TextureId, at: Stage): MaterialId {
 // An HDR stage on a device with no renderable Rgba16f (WebGL2 without EXT_color_buffer_float) is
 // skipped, and the PASS line says so.
 function makeHdr(): void {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.createHdr(context, GREY);
+	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.createHdr(context, GREY, STENCIL);
 	if (made.ok) {
 		hdrForward = made.value;
 		return;
@@ -368,7 +370,8 @@ function frame(): void {
 		stage = stage + 1;
 		return;
 	}
-	const skipped: string = hdrSkipped ? " (HDR stages skipped: no renderable Rgba16f)" : "";
+	const skipped: string = (STENCIL ? " (DepthStencil scene depth)" : "") +
+		(hdrSkipped ? " (HDR stages skipped: no renderable Rgba16f)" : "");
 	console.log("PASS decal: the box tints the backdrop under it from outside and inside, " +
 		"fades by the depth it reads and the surface's normal, leaves the rest alone, and goes " +
 		`through the tone map only before it${skipped}`);
