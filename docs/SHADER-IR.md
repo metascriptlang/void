@@ -36,7 +36,7 @@ sokol-shdc laid out each `#ifdef` variant alone, and Heaps flattens each variant
 check that holds is per program after specialization (`bindingSlots`: "this program reads
 both"); `irErrors` refuses only two kinds at one binding.
 
-## A storage index stays inside its binding
+## An index stays inside what it indexes
 
 WebGPU keeps a shader's storage access inside the bound range; a driver gives that only on GL
 (a robust context) and Vulkan (`robustBufferAccess`), and Metal binds a pointer, so a read past a
@@ -49,8 +49,16 @@ reads `arrayLength` from the binding sizes the Metal backend sets with `setBytes
 `GPU_MSL_LENGTHS_SLOT` (22), indexed by each binding's buffer slot, as Dawn's
 `StorageBufferLengthTracker` does; the MSL printer threads that table into each function that
 reads a length. Pinned by `src/test/webgpuMetalCheck.ms` (a length of 4 and 64, and a read past a
-16-byte binding clamped to its last element). Not clamped yet, as Tint does: fixed-size arrays,
-vectors and matrices indexed by a runtime value, uniform arrays, and texture coordinates.
+16-byte binding clamped to its last element).
+
+The same pass clamps an index into a vector, a matrix's columns or a fixed-size array, in every
+address space, to `count - 1`, as `ClampAccessIndices` does for a constant count: a uniform array
+read past its length on Metal returned the bytes after it (measured 2026-12-06 on m1m, red before,
+clamped after, `webgpuMetalCheck`). An index whose range already fits keeps its text, as Tint's
+`integer_range_analysis.cc` proves for a literal and a u32 `% n`; its loop-counter ranges are not
+ported, so a `for (i < 64u)` body still clamps (cost only, never the result). A literal index past
+the count is refused by `irErrors`, as WGSL refuses a constant one. Not clamped yet: `textureLoad`
+coordinates, level and layer (Tint's `ClampTextureCallArgs`).
 
 ## Reflection and its markers
 
