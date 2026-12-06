@@ -95,7 +95,7 @@ test "a stencilled material is refused by a renderer whose scene depth has no st
 	}
 }
 
-test "a stencilled decal is refused: its pass samples the DepthStencil scene depth" {
+test "a decal frame samples a DepthStencil scene depth as it does a Depth one" {
 	const context: DrawContext =
 		DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH);
 	const mesh: MeshId = added(context, litShape());
@@ -106,7 +106,7 @@ test "a stencilled decal is refused: its pass samples the DepthStencil scene dep
 	const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH - 1);
 	const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 	const began: Result<boolean, RendererError> = beginFrame(core, items, camera, lights);
-	assert !began.ok && began.error == RendererError.StencilDepthSampled;
+	assert !began.ok && began.error == RendererError.CameraBlockLength;
 	core.depthStencil = false;
 	const control: Result<boolean, RendererError> = beginFrame(core, items, camera, lights);
 	assert !control.ok && control.error == RendererError.CameraBlockLength;
@@ -142,13 +142,13 @@ function forwardRefusal(stencil: boolean, outlined: boolean): ForwardError | nul
 	return result.ok ? null : result.error;
 }
 
-test "a forward frame refuses a stencilled material without the option, and an outline with it" {
+test "a forward frame refuses a stencilled material without the option, and outlines with it" {
 	assert forwardRefusal(false, false) == ForwardError.StencilTarget;
 	assert forwardRefusal(true, false) == ForwardError.LightBlockLength;
-	assert forwardRefusal(true, true) == ForwardError.StencilDepthSampled;
+	assert forwardRefusal(true, true) == ForwardError.LightBlockLength;
 }
 
-test "the pixel-art option keys both scene passes on DepthStencil and refuses a sampled depth" {
+test "the pixel-art option keys both scene passes on DepthStencil" {
 	const context: DrawContext = DrawContext.withUniformCapacity(2 * PIXEL_ART_UNIFORM_LENGTH);
 	const settings: PixelArtSettings = PixelArtSettings.full();
 	const plain = PixelArtRenderer.create(context, settings, look());
@@ -176,8 +176,8 @@ function pixelArtRefusal(stencil: boolean, depthSource: DepthSource): PixelArtEr
 	return result.ok ? null : result.error;
 }
 
-test "a pixel-art frame refuses a DepthStencil scene depth its post pass samples" {
-	assert pixelArtRefusal(true, DepthSource.DepthTexture) == PixelArtError.StencilDepthSampled;
+test "a pixel-art post pass samples a DepthStencil scene depth" {
+	assert pixelArtRefusal(true, DepthSource.DepthTexture) == PixelArtError.CameraBlockLength;
 	assert pixelArtRefusal(true, DepthSource.NormalAlpha) == PixelArtError.CameraBlockLength;
 	assert pixelArtRefusal(false, DepthSource.DepthTexture) == PixelArtError.CameraBlockLength;
 }

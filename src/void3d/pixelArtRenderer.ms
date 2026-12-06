@@ -224,10 +224,8 @@ export enum PixelArtError {
 	ClusterUpload,
 	// The view set with setCameraView was resolved for another size than the scene target.
 	ClusterViewSize,
-	// As ForwardError.StencilTarget and StencilDepthSampled; the post pass's DepthTexture source
-	// samples the scene depth.
+	// As ForwardError.StencilTarget.
 	StencilTarget,
-	StencilDepthSampled,
 }
 
 export interface PixelArtRenderer {
@@ -769,7 +767,6 @@ function fromCore(error: RendererError): PixelArtError {
 		RendererError.ClusterAssign => PixelArtError.ClusterAssign,
 		RendererError.ClusterUpload => PixelArtError.ClusterUpload,
 		RendererError.StencilTarget => PixelArtError.StencilTarget,
-		RendererError.StencilDepthSampled => PixelArtError.StencilDepthSampled,
 	};
 }
 
@@ -886,9 +883,6 @@ export function prepareFrame(
 		return Result.err(PixelArtError.RampLevels);
 	}
 	const _phases = try phasesFitTargets(context, items, renderer.settings.postReadsDepth());
-	if (renderer.core.depthStencil && renderer.settings.postReadsDepth()) {
-		return Result.err(PixelArtError.StencilDepthSampled);
-	}
 	const clusterView: CameraView | null = renderer.core.cameraView;
 	if (clusterView !== null &&
 		(clusterView.texelWidth != view.width || clusterView.texelHeight != view.height)) {

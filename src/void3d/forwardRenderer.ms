@@ -168,8 +168,6 @@ export enum ForwardError {
 	SkyWithoutEnvironment,
 	// RendererError.StencilTarget.
 	StencilTarget,
-	// RendererError.StencilDepthSampled, and the outline's mask, which samples the scene depth.
-	StencilDepthSampled,
 }
 
 // Floats of the uniform pool the preset needs: the core's blocks, and nothing of its own.
@@ -347,7 +345,6 @@ function fromCore(error: RendererError): ForwardError {
 		RendererError.ClusterAssign => ForwardError.ClusterAssign,
 		RendererError.ClusterUpload => ForwardError.ClusterUpload,
 		RendererError.StencilTarget => ForwardError.StencilTarget,
-		RendererError.StencilDepthSampled => ForwardError.StencilDepthSampled,
 	};
 }
 
@@ -462,7 +459,6 @@ export function prepareFrame(
 		if (widthError !== null) { return Result.err(widthError); }
 		const phases: ForwardError | null = outlinePhases(renderer.core.context, items);
 		if (phases !== null) { return Result.err(phases); }
-		if (renderer.core.depthStencil) { return Result.err(ForwardError.StencilDepthSampled); }
 	}
 	const environment: Environment | null = renderer.core.environment;
 	if (renderer.sky.shows() && environment === null) {

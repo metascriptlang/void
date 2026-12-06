@@ -321,9 +321,6 @@ export enum RendererError {
 	StaleCookie,
 	// A material's pass has a stencil and the scene depth has no stencil bits (depthStencil).
 	StencilTarget,
-	// A decal samples the scene depth, and the door makes no depth-only view of a DepthStencil
-	// target to sample.
-	StencilDepthSampled,
 }
 
 // The scene depth a renderer allocates: DepthStencil only when it opted into stencils.
@@ -845,9 +842,6 @@ export function beginFrame(
 	}
 	if (tonePhase && renderer.preset == Preset.PixelArt) {
 		return Result.err(RendererError.TonePhasePreset);
-	}
-	if ((decal || decalAfterToneMap) && renderer.depthStencil) {
-		return Result.err(RendererError.StencilDepthSampled);
 	}
 	if (shadow !== null) {
 		const cast: Result<int32, ProgramError> = shadow.castsAll(items);
