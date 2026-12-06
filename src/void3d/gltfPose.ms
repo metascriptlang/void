@@ -108,6 +108,19 @@ export function stageTrsChild(
 	targets: Readonly<Span<AnimationRestTarget>>,
 	seconds: float64,
 ): Result<AnimationChildSample, GltfPoseError> {
+	let child: AnimationChildSample = { seconds: seconds, samples: [] };
+	const _staged = try pose.stageTrsChildInto(targets, seconds, child);
+	return Result.ok(move child);
+}
+
+// stageTrsChild into a child the caller keeps from frame to frame: its samples are refilled in
+// place, so a crossfade allocates nothing once each child has held its largest pose.
+export function stageTrsChildInto(
+	this pose: GltfPose,
+	targets: Readonly<Span<AnimationRestTarget>>,
+	seconds: float64,
+	ref child: AnimationChildSample,
+): Result<void, GltfPoseError> {
 	if (!Number.isFinite(seconds)) { return Result.err(GltfPoseError.Curve); }
 	if (targets.length > 0x7fffffff || pose.nodes.length > 0x7fffffff ||
 		pose.tracks.length > 0x7fffffff ||
@@ -140,13 +153,14 @@ export function stageTrsChild(
 		pose.seeded[index].value = pose.seeded[index].value.withSample(path, sampled.value);
 		pose.seeded[index].present = pose.seeded[index].present.incl(animatedComponent(path));
 	}
-	let child: AnimationChildSample = { seconds: seconds, samples: [] };
+	child.seconds = seconds;
+	child.samples.length = 0;
 	for (let i = 0; i < pose.seeded.length; i++) {
 		if (pose.seeded[i].present != (0 as BitSet<AnimationComponent>)) {
 			child.samples.push(pose.seeded[i]);
 		}
 	}
-	return Result.ok(move child);
+	return Result.ok(null);
 }
 
 function checkedTrsOwners(
