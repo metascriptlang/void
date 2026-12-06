@@ -2,7 +2,8 @@
 // never holds a buffer handle. It makes buffers on a device: the dummy device under -d:voidDummy.
 
 when (voidDummy) {
-	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+	import { doorSetup, doorShutdown, doorCommit } from "../gpu/doorGpu.ms";
+	import { contextGeneration } from "../gpu/door";
 	import { VertexLayout } from "../void3d/gpu3d";
 	import { BILLBOARD_INSTANCE_STRIDE } from "../void3d/billboard";
 	import {
@@ -71,6 +72,31 @@ when (voidDummy) {
 		const kept: Result<int32, StreamError> = reserveStream(context, stream, 6);
 		assert kept.ok && kept.value == 8;
 		assert errorOf(reserveStream(context, stream, 0)) == StreamError.OverCapacity;
+		assert releaseMesh(context, stream).ok;
+		closeDevice(context);
+	}
+
+	test "a billboard stream takes one write a frame, a changed one the next, and is remade after a context change" {
+		const context: DrawContext = openDevice();
+		const stream: MeshId = streamOf(context, 4, VertexLayout.Billboard);
+		const two: Vec<float32> = rows(2);
+		assert writeStream(context, stream, two, 2).ok;
+		const three: Vec<float32> = rows(3);
+		assert errorOf(writeStream(context, stream, three, 3)) == StreamError.WrittenThisFrame;
+		assert context.meshes[stream.index].instanceCount == 2;
+		doorCommit();
+		const changed: Result<int32, StreamError> = writeStream(context, stream, three, 3);
+		assert changed.ok && context.meshes[stream.index].instanceCount == 3;
+		const generation: int32 = contextGeneration();
+		doorShutdown();
+		doorSetup(null, null, RGBA8, NO_DEPTH, 1);
+		assert contextGeneration() == generation + 1;
+		assert context.meshes[stream.index].isStale(contextGeneration());
+		const remade: Result<int32, StreamError> = writeStream(context, stream, two, 2);
+		assert remade.ok && remade.value == 2;
+		assert !context.meshes[stream.index].isStale(contextGeneration());
+		assert context.meshes[stream.index].instanceBuffer != 0;
+		assert context.meshes[stream.index].layout == VertexLayout.Billboard;
 		assert releaseMesh(context, stream).ok;
 		closeDevice(context);
 	}
