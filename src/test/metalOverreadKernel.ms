@@ -9,6 +9,10 @@ export struct Bindings {
 	@binding(0) @access(read) small: IntCell[];
 	@binding(1) @access(read_write) out: IntCell[];
 }
+export function lengthKernel(input: KernelInput, b: Bindings): void {
+	if (input.id.x == 0) { b.out[0].k = b.small.length; }
+}
+
 export function overreadKernel(input: KernelInput, b: Bindings): void {
 	const i = input.id.x;
 	b.out[i].k = b.small[i].k;

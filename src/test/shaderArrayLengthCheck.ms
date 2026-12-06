@@ -1,8 +1,8 @@
 // The length of a runtime-sized storage array (WGSL's arrayLength, spelled `.length`): the entry
 // runs on the CPU, is pinned as GLSL and printed into out/<target>Probe/ for
 // scripts/validateWgsl.sh,
-// scripts/validateHlsl.sh and spirv-val. MSL is a refusal. A fragment entry reaches it through
-// shaderModule.
+// scripts/validateHlsl.sh and spirv-val; MSL reads it from the lengths the host sets at
+// GPU_MSL_LENGTHS_SLOT. A fragment entry reaches it through shaderModule.
 
 import { mkdir, writeFile } from "std/fs";
 import { computeModule } from "../shader/descriptor";
@@ -76,14 +76,11 @@ function weightedFs(input: Pixel, b: Weighted): Vec4f {
 	return vec4f(b.weights[n - 1].value, n as float32, 0.0, 1.0);
 }
 
-// The build's MSL arm refuses arrayLength, so a Metal build has no module to print.
-when (voidVulkan || webgpu || webgl2 || android || !(ios || macos)) {
-	shaderModule(weighted, plainVs, weightedFs);
+shaderModule(weighted, plainVs, weightedFs);
 
-	test "shaderModule prints arrayLength while the macro prints the program" {
-		const code = fragmentText(weightedModule, glslIr(plainVs), glslLinkedIr(weightedFs, plainVs));
-		assert code.length > 0 && !code.includes("null");
-	}
+test "shaderModule prints arrayLength while the macro prints the program" {
+	const code = fragmentText(weightedModule, glslIr(plainVs), glslLinkedIr(weightedFs, plainVs));
+	assert code.length > 0 && !code.includes("null");
 }
 
 function computeOf(): ShaderModule {
@@ -126,10 +123,13 @@ test "every target spells the length" {
 	assert printedSpirv(m, 0, "rowsLength") == "";
 }
 
-test "MSL refuses the length until the host fills a sizes buffer" {
+test "MSL divides the binding's bytes at its own buffer slot by the element size" {
 	const text = printedProbe(computeOf(), 0, ShaderTarget.Msl, "rowsLength", "comp");
-	assert text.startsWith(
-		"printMsl: ArrayLength of storage buffer 'seeds': MSL reads no buffer length");
+	assert text.includes("if ((at < int(bufferLengths[9] / 4u))) {");
+	assert text.includes("float(int(bufferLengths[8] / 4u))");
+	assert text.includes("const device Row* seeds, constant uint* bufferLengths) {");
+	assert text.includes("constant uint* bufferLengths [[buffer(22)]]) {");
+	assert text.includes("lengthCs(id, rows, seeds, bufferLengths);");
 }
 
 test "the length of a buffer that is not a storage buffer is an error of the module" {

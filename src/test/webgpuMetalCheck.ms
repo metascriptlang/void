@@ -45,6 +45,7 @@ import { metalLabel, metalReadback, metalSystemDevice } from "./metalDevice.h";
 import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage, doorMakeTextureView, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
+import { lengthKernel } from "./metalOverreadKernel";
 import { drawIndirectRows, drawMaskedTriangle, drawOverLoadedStencil } from "./webgpuFixtures.ms";
 
 @compile("./metalDevice.m");
@@ -2649,5 +2650,38 @@ test "two indexed indirect records in one call honour firstIndex, baseVertex and
 	assert pixel(pixels, 2, 32) == GREEN;
 	assert pixel(pixels, 61, 32) == RED;
 	assert pixel(pixels, 32, 32) == BLUE;
+	device.destroy();
+}
+
+function storageLength(device: GPUDevice, pipeline: GPUComputePipeline, backing: GPUBuffer, size: int64): int32 {
+	const out = device.createBuffer({ label: "length", size: 64, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_SRC as int32) });
+	const read = device.createBuffer({ label: "lengthRead", size: 64, usage: (GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.COPY_DST as int32) });
+	let entries: GPUBindGroupDescriptor = { label: "length", layout: pipeline.getBindGroupLayout(1) };
+	entries.entries[0] = { binding: 0, buffer: backing, offset: 0, size: size };
+	entries.entries[1] = { binding: 1, buffer: out };
+	const group = device.createBindGroup(entries);
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginComputePass({ label: null });
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(1, group, [] as Vec<uint32>);
+	pass.dispatchWorkgroups(1, 1, 1);
+	pass.end();
+	encoder.copyBufferToBuffer(out, 0, read, 0, 4);
+	device.queue.submit(encoder.finish());
+	read.mapAsync(GPUMapMode.READ as int32, 0, 4);
+	const bytes = read.getMappedRange(0, 4);
+	read.unmap();
+	return (bytes[0] as int32) | ((bytes[1] as int32) << 8) | ((bytes[2] as int32) << 16) | ((bytes[3] as int32) << 24);
+}
+
+test "a storage array's length on Metal is its binding's bytes over the element size" {
+	const device = openDevice();
+	const pipeline = device.createComputePipeline({
+		label: "length",
+		compute: { module: device.createShaderModule(shadyComputeDescriptor("length", glslComputeIr(lengthKernel, [16, 1, 1]))), entryPoint: "main0" },
+	});
+	const backing = device.createBuffer({ label: "backing", size: 256, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32) });
+	assert storageLength(device, pipeline, backing, 16) == 4;
+	assert storageLength(device, pipeline, backing, 0) == 64;
 	device.destroy();
 }
