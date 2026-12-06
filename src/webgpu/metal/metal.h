@@ -233,6 +233,8 @@ void mtlSetPipeline(
 void mtlSetStencilReference(MtlEncoder encoder, uint32_t reference);
 void mtlSetVertexBuffer(MtlEncoder encoder, MtlBuffer buffer, int64_t offset, int32_t index);
 void mtlSetFragmentBuffer(MtlEncoder encoder, MtlBuffer buffer, int64_t offset, int32_t index);
+void mtlSetVertexBytes(MtlEncoder encoder, const uint32_t *bytes, int64_t length, int32_t index);
+void mtlSetFragmentBytes(MtlEncoder encoder, const uint32_t *bytes, int64_t length, int32_t index);
 void mtlSetVertexBufferOffset(MtlEncoder encoder, int64_t offset, int32_t index);
 void mtlSetFragmentBufferOffset(MtlEncoder encoder, int64_t offset, int32_t index);
 void mtlSetVertexTexture(MtlEncoder encoder, MtlTexture texture, int32_t index);
@@ -281,6 +283,7 @@ void mtlReleaseComputePipeline(MtlComputePipeline pipeline);
 MtlEncoder mtlBeginComputePass(MtlCommandBuffer commandBuffer, const char *label);
 void mtlComputeSetPipeline(MtlEncoder encoder, MtlComputePipeline pipeline);
 void mtlComputeSetBuffer(MtlEncoder encoder, MtlBuffer buffer, int64_t offset, int32_t index);
+void mtlComputeSetBytes(MtlEncoder encoder, const uint32_t *bytes, int64_t length, int32_t index);
 void mtlComputeSetBufferOffset(MtlEncoder encoder, int64_t offset, int32_t index);
 void mtlComputeSetTexture(MtlEncoder encoder, MtlTexture texture, int32_t index);
 void mtlComputeSetSampler(MtlEncoder encoder, MtlSampler sampler, int32_t index);

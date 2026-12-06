@@ -38,6 +38,7 @@ import {
 	GPU_MAX_UNIFORM_BLOCKS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
+	GPU_MSL_LENGTHS_SLOT,
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
 	GPUAdapterInfo,
@@ -107,6 +108,7 @@ import {
 	boundFacts,
 	stencilMask,
 	colorWriteBits,
+	entryBytes,
 } from "../validate.ms";
 import {
 	MtlBufferImpl,
@@ -130,6 +132,7 @@ import {
 	mtlBlitTextureToTexture,
 	mtlComputeMaxThreads,
 	mtlComputeSetBuffer,
+	mtlComputeSetBytes,
 	mtlComputeSetBufferOffset,
 	mtlComputeSetPipeline,
 	mtlComputeSetSampler,
@@ -212,6 +215,7 @@ import {
 	mtlReleaseTexture,
 	mtlSetBlendColor,
 	mtlSetFragmentBuffer,
+	mtlSetFragmentBytes,
 	mtlSetFragmentBufferOffset,
 	mtlSetFragmentSampler,
 	mtlSetFragmentTexture,
@@ -219,6 +223,7 @@ import {
 	mtlSetStencilReference,
 	mtlSetScissorRect,
 	mtlSetVertexBuffer,
+	mtlSetVertexBytes,
 	mtlSetVertexBufferOffset,
 	mtlSetVertexSampler,
 	mtlSetVertexTexture,
@@ -493,6 +498,8 @@ let boundBuffers: Vec<Ptr<MtlBufferImpl>> = [];
 let boundOffsets: Vec<int64> = [];
 let boundTextures: Vec<Ptr<MtlTextureImpl>> = [];
 let boundSamplers: Vec<Ptr<MtlSamplerImpl>> = [];
+// Per stage, the bytes of the storage binding at each buffer slot below GPU_MSL_LENGTHS_SLOT.
+let bufferLengths: Vec<uint32> = [];
 let stats: BindStats = { buffers: 0 };
 let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;
@@ -1293,7 +1300,7 @@ function checkBinding(native: NativeBinding): void {
 		BindingKind.Uniform => MAX_STAGE_UNIFORM_BUFFERS,
 		BindingKind.Texture => MAX_STAGE_TEXTURES,
 		BindingKind.Sampler => MAX_STAGE_SAMPLERS,
-		BindingKind.StorageBuffer => native.vertexStage ? VERTEX_BUFFER_BASE : MAX_STAGE_BUFFERS,
+		BindingKind.StorageBuffer => GPU_MSL_LENGTHS_SLOT,
 		BindingKind.StorageTexture => MAX_STAGE_TEXTURES,
 	};
 	if (native.nativeSlot < 0 || native.nativeSlot >= limit) {
@@ -1727,6 +1734,8 @@ function clearBinds(): void {
 	boundOffsets.setLength(STAGE_COUNT * MAX_STAGE_BUFFERS);
 	boundTextures.setLength(STAGE_COUNT * MAX_STAGE_TEXTURES);
 	boundSamplers.setLength(STAGE_COUNT * MAX_STAGE_SAMPLERS);
+	bufferLengths.setLength(STAGE_COUNT * GPU_MSL_LENGTHS_SLOT);
+	bufferLengths.fill(0);
 	boundBuffers.fill(NO_BUFFER);
 	boundOffsets.fill(0);
 	boundTextures.fill(NO_TEXTURE);
@@ -1800,11 +1809,31 @@ function applyVertexBuffers(): void {
 }
 
 
+function noteLength(stage: int32, slot: int32, bytes: int64): void {
+	bufferLengths[stage * GPU_MSL_LENGTHS_SLOT + slot] = bytes as uint32;
+}
+
+// The storage lengths MSL reads at GPU_MSL_LENGTHS_SLOT (Dawn's StorageBufferLengthTracker, set
+// with setBytes as Dawn's ImmediatesTracker uploads them).
+function pushLengths(stage: int32): void {
+	const at = stage * GPU_MSL_LENGTHS_SLOT;
+	const bytes = (GPU_MSL_LENGTHS_SLOT * 4) as int64;
+	if (stage == STAGE_VERTEX) {
+		mtlSetVertexBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT);
+	} else if (stage == STAGE_FRAGMENT) {
+		mtlSetFragmentBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT);
+	} else {
+		mtlComputeSetBytes(computeEncoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT);
+	}
+}
+
 function applyResources(): void {
 	const s = shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
 	bound.resourcesDirty = false;
 	if (shaders[s].resourceCount == 0) { return; }
 	const g = bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]);
+	let vertexLengths = false;
+	let fragmentLengths = false;
 	for (let r = 0; r < bindGroups[g].resolvedCount; r++) {
 		const binding = bindGroups[g].resolved[r];
 		if (binding.entry < 0) { entryOf(bindGroups[g], binding.binding); }
@@ -1813,15 +1842,27 @@ function applyResources(): void {
 			if (binding.vertexStage) { bindTexture(STAGE_VERTEX, texture, binding.nativeSlot); }
 			if (binding.fragmentStage) { bindTexture(STAGE_FRAGMENT, texture, binding.nativeSlot); }
 		} else if (binding.kind == BindingKind.StorageBuffer) {
-			const native = liveBuffer(bufferRecords.slotIndex(binding.id));
-			if (binding.vertexStage) { bindBuffer(STAGE_VERTEX, native, binding.offset, binding.nativeSlot); }
-			if (binding.fragmentStage) { bindBuffer(STAGE_FRAGMENT, native, binding.offset, binding.nativeSlot); }
+			const b = bufferRecords.slotIndex(binding.id);
+			const native = liveBuffer(b);
+			const bytes = entryBytes(bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)], bufferRecords.slots[b].size);
+			if (binding.vertexStage) {
+				bindBuffer(STAGE_VERTEX, native, binding.offset, binding.nativeSlot);
+				noteLength(STAGE_VERTEX, binding.nativeSlot, bytes);
+				vertexLengths = true;
+			}
+			if (binding.fragmentStage) {
+				bindBuffer(STAGE_FRAGMENT, native, binding.offset, binding.nativeSlot);
+				noteLength(STAGE_FRAGMENT, binding.nativeSlot, bytes);
+				fragmentLengths = true;
+			}
 		} else {
 			const sampler = samplers[samplerRecords.slotIndex(binding.id)].native;
 			if (binding.vertexStage) { bindSampler(STAGE_VERTEX, sampler, binding.nativeSlot); }
 			if (binding.fragmentStage) { bindSampler(STAGE_FRAGMENT, sampler, binding.nativeSlot); }
 		}
 	}
+	if (vertexLengths) { pushLengths(STAGE_VERTEX); }
+	if (fragmentLengths) { pushLengths(STAGE_FRAGMENT); }
 }
 
 function applyUniforms(): void {
@@ -2017,17 +2058,22 @@ function applyComputeUniforms(s: int32, g: int32): void {
 }
 
 function applyComputeResources(s: int32, g: int32): void {
+	let lengths = false;
 	for (let r = 0; r < shaders[s].resourceCount; r++) {
 		const binding: NativeBinding = shaders[s].resources[r];
 		const entry: GPUBindGroupEntry = bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)];
 		if (binding.kind == BindingKind.Sampler) {
 			bindSampler(STAGE_COMPUTE, samplers[samplerRecords.slotIndex(entry.sampler.id)].native, binding.nativeSlot);
 		} else if (binding.kind == BindingKind.StorageBuffer) {
-			bindBuffer(STAGE_COMPUTE, liveBuffer(bufferRecords.slotIndex(entry.buffer.id)), entry.offset, binding.nativeSlot);
+			const b = bufferRecords.slotIndex(entry.buffer.id);
+			bindBuffer(STAGE_COMPUTE, liveBuffer(b), entry.offset, binding.nativeSlot);
+			noteLength(STAGE_COMPUTE, binding.nativeSlot, entryBytes(entry, bufferRecords.slots[b].size));
+			lengths = true;
 		} else {
 			bindTexture(STAGE_COMPUTE, viewNative(viewRecords.slotIndex(entry.textureView.id)), binding.nativeSlot);
 		}
 	}
+	if (lengths) { pushLengths(STAGE_COMPUTE); }
 }
 
 export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {

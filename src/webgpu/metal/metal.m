@@ -714,6 +714,14 @@ void mtlSetFragmentBuffer(MtlEncoder encoder, MtlBuffer buffer, int64_t offset, 
 	[(id<MTLRenderCommandEncoder>)encoder setFragmentBuffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index];
 }
 
+void mtlSetVertexBytes(MtlEncoder encoder, const uint32_t *bytes, int64_t length, int32_t index) {
+	[(id<MTLRenderCommandEncoder>)encoder setVertexBytes:bytes length:(NSUInteger)length atIndex:(NSUInteger)index];
+}
+
+void mtlSetFragmentBytes(MtlEncoder encoder, const uint32_t *bytes, int64_t length, int32_t index) {
+	[(id<MTLRenderCommandEncoder>)encoder setFragmentBytes:bytes length:(NSUInteger)length atIndex:(NSUInteger)index];
+}
+
 void mtlSetVertexBufferOffset(MtlEncoder encoder, int64_t offset, int32_t index) {
 	[(id<MTLRenderCommandEncoder>)encoder setVertexBufferOffset:(NSUInteger)offset atIndex:(NSUInteger)index];
 }
@@ -904,6 +912,10 @@ void mtlComputeSetPipeline(MtlEncoder encoder, MtlComputePipeline pipeline) {
 
 void mtlComputeSetBuffer(MtlEncoder encoder, MtlBuffer buffer, int64_t offset, int32_t index) {
 	[(id<MTLComputeCommandEncoder>)encoder setBuffer:(id<MTLBuffer>)buffer offset:(NSUInteger)offset atIndex:(NSUInteger)index];
+}
+
+void mtlComputeSetBytes(MtlEncoder encoder, const uint32_t *bytes, int64_t length, int32_t index) {
+	[(id<MTLComputeCommandEncoder>)encoder setBytes:bytes length:(NSUInteger)length atIndex:(NSUInteger)index];
 }
 
 void mtlComputeSetBufferOffset(MtlEncoder encoder, int64_t offset, int32_t index) {
