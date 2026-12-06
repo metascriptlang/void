@@ -45,7 +45,7 @@ import { metalLabel, metalReadback, metalSystemDevice } from "./metalDevice.h";
 import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage, doorMakeTextureView, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
-import { lengthKernel } from "./metalOverreadKernel";
+import { lengthKernel, overreadKernel } from "./metalOverreadKernel";
 import { drawIndirectRows, drawMaskedTriangle, drawOverLoadedStencil } from "./webgpuFixtures.ms";
 
 @compile("./metalDevice.m");
@@ -2683,5 +2683,40 @@ test "a storage array's length on Metal is its binding's bytes over the element 
 	const backing = device.createBuffer({ label: "backing", size: 256, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32) });
 	assert storageLength(device, pipeline, backing, 16) == 4;
 	assert storageLength(device, pipeline, backing, 0) == 64;
+	device.destroy();
+}
+
+test "a storage read past its binding on Metal is clamped to the binding's last element" {
+	const device = openDevice();
+	const pipeline = device.createComputePipeline({
+		label: "overread",
+		compute: { module: device.createShaderModule(shadyComputeDescriptor("overread", glslComputeIr(overreadKernel, [16, 1, 1]))), entryPoint: "main0" },
+	});
+	const storage = (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32);
+	const backing = device.createBuffer({ label: "backing", size: 256, usage: storage });
+	let words: Vec<int32> = [];
+	for (let i = 0; i < 64; i++) { words.push(i < 4 ? (i + 1) as int32 : 0x5EED as int32); }
+	device.queue.writeBuffer(backing, 0, words);
+	const out = device.createBuffer({ label: "out", size: 64, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_SRC as int32) });
+	const read = device.createBuffer({ label: "read", size: 64, usage: (GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.COPY_DST as int32) });
+	let entries: GPUBindGroupDescriptor = { label: "overread", layout: pipeline.getBindGroupLayout(1) };
+	entries.entries[0] = { binding: 0, buffer: backing, offset: 0, size: 16 };
+	entries.entries[1] = { binding: 1, buffer: out };
+	const group = device.createBindGroup(entries);
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginComputePass({ label: null });
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(1, group, [] as Vec<uint32>);
+	pass.dispatchWorkgroups(1, 1, 1);
+	pass.end();
+	encoder.copyBufferToBuffer(out, 0, read, 0, 64);
+	device.queue.submit(encoder.finish());
+	read.mapAsync(GPUMapMode.READ as int32, 0, 64);
+	const bytes = read.getMappedRange(0, 64);
+	read.unmap();
+	for (let i = 0; i < 16; i++) {
+		const v: int32 = (bytes[i * 4] as int32) | ((bytes[i * 4 + 1] as int32) << 8);
+		assert v == (i < 4 ? i + 1 : 4);
+	}
 	device.destroy();
 }

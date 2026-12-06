@@ -322,39 +322,39 @@ test "an atomic is a read-modify-write that returns the old value on the CPU" {
 	assert b.cells[0].hits.value == 0;
 }
 
-test "every target spells each atomic on a storage buffer" {
+test "every target spells each atomic on a storage buffer, its index clamped to the binding" {
 	const m = computeOf(glslComputeIr(countCs, [64, 1, 1]));
 	const wgsl = printedFor(m, ShaderTarget.Wgsl, "atomics");
 	assert wgsl.includes("struct Cell {\n  hits : atomic<u32>,\n  low : atomic<i32>,\n}\n");
-	assert wgsl.includes("  var seen : u32 = atomicAdd(&cells[i].hits, 2u);\n" +
-		"  _ = atomicSub(&cells[i].hits, 1u);\n");
-	assert wgsl.includes("  var exchange = atomicCompareExchangeWeak(&cells[i].hits, seen, 9u);\n" +
+	assert wgsl.includes("  var seen : u32 = atomicAdd(&cells[min(i, (arrayLength(&cells) - 1u))].hits, 2u);\n" +
+		"  _ = atomicSub(&cells[min(i, (arrayLength(&cells) - 1u))].hits, 1u);\n");
+	assert wgsl.includes("  var exchange = atomicCompareExchangeWeak(&cells[min(i, (arrayLength(&cells) - 1u))].hits, seen, 9u);\n" +
 		"  if ((!exchange.exchanged)) {\n" +
-		"    atomicStore(&cells[i].hits, (exchange.old_value + 1u));\n  }\n" +
-		"  var now : u32 = atomicLoad(&cells[i].hits);\n");
+		"    atomicStore(&cells[min(i, (arrayLength(&cells) - 1u))].hits, (exchange.old_value + 1u));\n  }\n" +
+		"  var now : u32 = atomicLoad(&cells[min(i, (arrayLength(&cells) - 1u))].hits);\n");
 	const hlsl = printedFor(m, ShaderTarget.Hlsl5, "atomics");
 	assert hlsl.includes("struct Cell\n{\n    uint hits;\n    int low;\n};\n");
-	assert hlsl.includes("    uint seen;\n    InterlockedAdd(cells[i].hits, 2u, seen);\n" +
-		"    InterlockedAdd(cells[i].hits, -1u);\n");
+	assert hlsl.includes("    uint seen;\n    InterlockedAdd(cells[min(i, arrayLength(cells) - 1u)].hits, 2u, seen);\n" +
+		"    InterlockedAdd(cells[min(i, arrayLength(cells) - 1u)].hits, -1u);\n");
 	assert hlsl.includes("    int exchanged;\n" +
-		"    InterlockedExchange(cells[i].low, swapped + 1, exchanged);\n" +
+		"    InterlockedExchange(cells[min(i, arrayLength(cells) - 1u)].low, swapped + 1, exchanged);\n" +
 		"    uint compare = seen;\n    AtomicExchangeU32 exchange;\n" +
-		"    InterlockedCompareExchange(cells[i].hits, compare, 9u, exchange.old_value);\n" +
+		"    InterlockedCompareExchange(cells[min(i, arrayLength(cells) - 1u)].hits, compare, 9u, exchange.old_value);\n" +
 		"    exchange.exchanged = exchange.old_value == compare;\n");
-	assert hlsl.includes("    uint now;\n    InterlockedAdd(cells[i].hits, 0, now);\n");
+	assert hlsl.includes("    uint now;\n    InterlockedAdd(cells[min(i, arrayLength(cells) - 1u)].hits, 0, now);\n");
 	const gl = printedFor(m, ShaderTarget.Glsl430, "atomics");
-	assert gl.includes("    atomicAdd(cells.data[i].hits, -1u);\n");
-	assert gl.includes("    atomicExchange(cells.data[i].low, swapped + 1);\n" +
+	assert gl.includes("    atomicAdd(cells.data[min(i, uint(cells.data.length()) - 1u)].hits, -1u);\n");
+	assert gl.includes("    atomicExchange(cells.data[min(i, uint(cells.data.length()) - 1u)].low, swapped + 1);\n" +
 		"    uint compare = seen;\n    AtomicExchangeU32 exchange;\n" +
-		"    exchange.old_value = atomicCompSwap(cells.data[i].hits, compare, 9u);\n" +
+		"    exchange.old_value = atomicCompSwap(cells.data[min(i, uint(cells.data.length()) - 1u)].hits, compare, 9u);\n" +
 		"    exchange.exchanged = exchange.old_value == compare;\n");
-	assert gl.includes("    uint now = atomicAdd(cells.data[i].hits, 0u);\n");
+	assert gl.includes("    uint now = atomicAdd(cells.data[min(i, uint(cells.data.length()) - 1u)].hits, 0u);\n");
 	const msl = printedFor(m, ShaderTarget.Msl, "atomics");
 	assert msl.includes("struct Cell {\n  atomic_uint hits;\n  atomic_int low;\n};\n");
-	assert msl.includes("  uint seen = atomic_fetch_add_explicit(&cells[i].hits, 2u, " +
+	assert msl.includes("  uint seen = atomic_fetch_add_explicit(&cells[min(i, ((bufferLengths[8] / 8u) - 1u))].hits, 2u, " +
 		"memory_order_relaxed);\n");
 	assert msl.includes("  AtomicExchangeU32 exchange = atomicCompareExchangeWeakU32(" +
-		"&cells[i].hits, seen, 9u);\n");
+		"&cells[min(i, ((bufferLengths[8] / 8u) - 1u))].hits, seen, 9u);\n");
 	assert msl.includes("  bool exchanged = atomic_compare_exchange_weak_explicit(place, " +
 		"&compare, value, memory_order_relaxed, memory_order_relaxed);\n");
 	assert glslCompute(countCs, [64, 1, 1]) ==
