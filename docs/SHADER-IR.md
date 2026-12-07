@@ -66,9 +66,15 @@ does. Metal returned 0 for a load past a texture's size (measured 2026-12-06 on 
 `webgpuMetalCheck`, red before, clamped after). Tint skips the clamp on HLSL, where D3D returns
 zero; Void clamps on every target so every backend reads the same texel. A literal 0 layer, level
 or sample index always fits and keeps its text, so a program whose levels are all 0 needs no level
-count. GLSL ES 3.00 has no `textureQueryLevels`: `printGlsl` refuses a level count there, so a
-non-literal level reaches WebGL2 and GLES only after Tint's `texture_builtins_from_uniform` is
-ported (a level count the GL backend fills per bound view). A level that calls a function or
+count. GLSL ES 3.00 has no `textureQueryLevels`, so `printGlsl` reads a level count there from
+`uniform highp int <pair>_levels` (`GL_LEVELS_SUFFIX`, `src/webgpu/types.ms`), which the GL backend
+resolves at link and sets to the bound view's mip count when it binds the pair: Tint's
+`texture_builtins_from_uniform`, which Dawn's GL backend fills per view
+(`CommandBufferGL.cpp` `UpdateTextureBuiltinsUniformData`), with a named uniform in place of
+Tint's block because Void's GL backend sets every uniform by name. GLSL 4.30 keeps
+`textureQueryLevels`, which counts the view's levels because the backend sets
+`GL_TEXTURE_BASE_LEVEL` and `GL_TEXTURE_MAX_LEVEL` per view. glslang accepts the ES text; no
+device has run a non-literal level on GLES or WebGL2 yet. A level that calls a function or
 writes is refused by `irErrors`, because the clamp reads it twice.
 
 ## Reflection and its markers
