@@ -629,7 +629,8 @@ SPIR-V is printed from the shader IR as one more target, as Mach prints it from 
 external tool would leave a program dead on a cache miss. For each lowering, naga's
 `back/spv` is the code read, because Mach's emitter ignores the array layer, lacks depth
 compare, atomics and `switch`, and swaps `sample_index` and `sample_mask` (`spirv.zig:2773`).
-spirv-val and naga check the printer's output.
+spirv-val checks the printer's output (`scripts/validateSpirv.sh`, which says why naga's SPIR-V
+reader is not used).
 
 Sokol's `_sg_vk_*` is a comparison only. It requires Vulkan 1.3 and `VK_EXT_descriptor_buffer`
 (sokol_app.h 4447, 4558) and calls itself highly experimental.
