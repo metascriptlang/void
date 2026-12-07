@@ -7,7 +7,7 @@ import { Bounds3D } from "./bounds";
 import { Sphere3D } from "./sphere";
 import { MeshData, MeshRayHit, Uv } from "./meshData";
 import { rayIntersection, rayIntersectionElements, deformIfStale } from "./skinGeometry";
-import { DrawContext, DrawRange } from "./draw";
+import { DrawContext, DrawRange, MESH_INSTANCE_STRIDE } from "./draw";
 import { Face } from "../gpu/state";
 import { Ray } from "./ray";
 import { DEFAULT_LAYERS, layersTest } from "./layers";
@@ -18,6 +18,7 @@ import {
 	NodeFlag,
 	NO_NODE_3D,
 	NO_NODE_ID,
+	rowMatrix,
 	syncWorld,
 	syncSceneGeometry,
 	SceneSyncError,
@@ -41,13 +42,14 @@ struct MeshHit {
 	distance: float32;
 	point: Vec3;
 	uv: Uv | null;
+	instance: int32;
 }
 
 const MESH_MISS: MeshRayHit = { distance: -1.0, uv: null };
 
 const SPHERE_REJECT_MARGIN: float32 = 1.001;
 
-const MISS: MeshHit = { distance: -1.0, point: { x: 0.0, y: 0.0, z: 0.0 }, uv: null };
+const MISS: MeshHit = { distance: -1.0, point: { x: 0.0, y: 0.0, z: 0.0 }, uv: null, instance: -1 };
 
 // PENDING3D: pick-owner-is-a-flag
 // PENDING3D: pick-distance-from-ray-origin
@@ -171,6 +173,22 @@ function nodeHit(this scene: Scene3D, index: int32, ray: Ray): Result<MeshHit, P
 	const instance = scene.meshes[scene.nodes[index].payload];
 	const geometry = instance.skinGeometry;
 	const face: Face = context.materials[instance.material.index].pass.culling;
+	const run = instance.instances;
+	if (run !== null) {
+		const rows = context.streamRows[run.stream.index];
+		const last: int32 = Math.min(run.first + run.count,
+			(rows.length as int32) / MESH_INSTANCE_STRIDE) as int32;
+		let best: MeshHit = MISS;
+		for (let r = run.first; r < last; r++) {
+			const hit: MeshHit = context.meshData[instance.mesh.index].meshHit(
+				face, rowMatrix(rows, r), ray, instance.range,
+			);
+			if (hit.distance >= 0.0 && (best.distance < 0.0 || hit.distance < best.distance)) {
+				best = { ...hit, instance: r - run.first };
+			}
+		}
+		return Result.ok(best);
+	}
 	if (geometry === null) {
 		return Result.ok(context.meshData[instance.mesh.index].meshHit(
 			face, scene.worlds[index], ray, instance.range,
@@ -187,7 +205,19 @@ function nodeHit(this scene: Scene3D, index: int32, ray: Ray): Result<MeshHit, P
 		distance: (point - ray.origin).length(),
 		point: point,
 		uv: posed.value.uv,
+		instance: -1,
 	});
+}
+
+// The row of `hit`'s instance run the ray hit nearest, counted from the run's first row, as
+// three.js InstancedMesh.raycast reports instanceId; -1 when the mesh node draws no run or the
+// ray meets none of its rows. `hit` is what pickNearest or pickEach answered for `ray`.
+export function pickedInstance(scene: Scene3D, ray: Ray, hit: Readonly<PickHit>): int32 {
+	scene.requireOpen("pickedInstance");
+	if (!scene.isLive(hit.mesh) || scene.nodes[hit.mesh.index].kind != NodeKind.Mesh) { return -1; }
+	if (scene.meshes[scene.nodes[hit.mesh.index].payload].instances === null) { return -1; }
+	const found = scene.nodeHit(hit.mesh.index, ray);
+	return found.ok ? found.value.instance : -1;
 }
 
 function stopOnRange(range: Readonly<DrawRange>): void {
@@ -227,7 +257,7 @@ function meshHit(
 	}
 	if (hit.distance < 0.0) { return MISS; }
 	const point: Vec3 = local.pointAt(hit.distance) * world;
-	return { distance: (point - ray.origin).length(), point: point, uv: hit.uv };
+	return { distance: (point - ray.origin).length(), point: point, uv: hit.uv, instance: -1 };
 }
 
 // The box's bounding sphere carried to world space, its radius grown by the longest scaled
