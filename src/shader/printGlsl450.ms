@@ -431,7 +431,8 @@ function intrinsic(p: Glsl, e: ShaderExpr): string {
 		Intrinsic.Modf | Intrinsic.Frexp => p.splitHelpers[splitAt(p, e.type)] + all,
 		Intrinsic.Select => e.operands[2].type.kind == ShaderTypeKind.Vector ? "mix" + all :
 			"(" + args[2] + " ? " + args[1] + " : " + args[0] + ")",
-		Intrinsic.TextureDimensions | Intrinsic.TextureLoad | Intrinsic.TextureNumSamples =>
+		Intrinsic.TextureDimensions | Intrinsic.TextureLoad | Intrinsic.TextureNumSamples |
+			Intrinsic.TextureNumLevels | Intrinsic.TextureNumLayers =>
 			fetched(p, e, args),
 		Intrinsic.TextureStore => "imageStore(" + args[0] + ", " + imageAt(e, args) + ", " +
 			args[args.length - 1] + ")",
@@ -489,10 +490,17 @@ function fetched(p: Glsl, e: ShaderExpr, all: string[]): string {
 			return "imageLoad(" + args[0] + ", " + imageAt(e, args) + ")";
 		}
 		const size = "imageSize(" + args[0] + ")";
+		if (e.intrinsic == Intrinsic.TextureNumLayers) { return "uint(" + size + ".z)"; }
 		return texture.shape == TextureShape.D2Array ? size + ".xy" : size;
 	}
 	p.samplerless = true;
 	if (e.intrinsic == Intrinsic.TextureNumSamples) { return "textureSamples(" + args[0] + ")"; }
+	if (e.intrinsic == Intrinsic.TextureNumLevels) {
+		return "uint(textureQueryLevels(" + args[0] + "))";
+	}
+	if (e.intrinsic == Intrinsic.TextureNumLayers) {
+		return "uint(textureSize(" + args[0] + ", 0).z)";
+	}
 	if (e.intrinsic == Intrinsic.TextureDimensions) {
 		return "textureSize(" + args.join(", ") + ")";
 	}

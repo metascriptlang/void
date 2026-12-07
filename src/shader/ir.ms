@@ -278,6 +278,8 @@ export enum Intrinsic {
 	ArrayLength,
 	WorkgroupUniformLoad,
 	TextureBarrier,
+	TextureNumLevels,
+	TextureNumLayers,
 }
 
 function isExplicitSample(op: Intrinsic): boolean {
@@ -395,6 +397,23 @@ function multisampleError(e: ShaderExpr): string {
 			"index, as WGSL's";
 	}
 	return "";
+}
+
+function callsOrWrites(e: ShaderExpr): boolean {
+	return e.kind == ExprKind.Call || e.kind == ExprKind.Intrinsic && isEffect(e.intrinsic) ||
+		e.operands.some((o) => callsOrWrites(o));
+}
+
+function loadLevelError(e: ShaderExpr): string {
+	const o = e.operands.filter((x) => x.type.kind != ShaderTypeKind.Sampler);
+	const t = o.length > 0 ? o[0].type : new ShaderType();
+	const at = isArrayTexture(t) ? 3 : 2;
+	if (t.kind != ShaderTypeKind.Texture || t.shape == TextureShape.Multisampled2d ||
+		o.length <= at || !callsOrWrites(o[at])) {
+		return "";
+	}
+	return "TextureLoad's level calls a function or writes, and the bounds check reads it " +
+		"twice; bind the level to a const first";
 }
 
 function storageTexelError(e: ShaderExpr): string {
@@ -1291,6 +1310,10 @@ function exprErrors(c: Checker, e: ShaderExpr, f: ShaderFunction, owner: string)
 		const error = storageTexelError(e);
 		if (error != "") { c.errors.push(owner + ": " + error); }
 	}
+	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureLoad) {
+		const error = loadLevelError(e);
+		if (error != "") { c.errors.push(owner + ": " + error); }
+	}
 	if (e.kind == ExprKind.Intrinsic && isSampling(e.intrinsic)) {
 		const error = sampleError(m, e);
 		if (error != "") { c.errors.push(owner + ": " + error); }
@@ -1474,7 +1497,8 @@ function intrinsicSource(w: Walk, fr: Frame, e: ShaderExpr): string {
 		return "";
 	}
 	if (op == Intrinsic.ArrayLength) { return ""; }
-	if (op == Intrinsic.TextureDimensions || op == Intrinsic.TextureNumSamples) {
+	if (op == Intrinsic.TextureDimensions || op == Intrinsic.TextureNumSamples ||
+		op == Intrinsic.TextureNumLevels || op == Intrinsic.TextureNumLayers) {
 		return operandsSource(w, fr, e, 1);
 	}
 	const read = operandsSource(w, fr, e, 0);

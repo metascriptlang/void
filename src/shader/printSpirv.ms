@@ -96,6 +96,7 @@ const OP_IMAGE_READ = 98;
 const OP_IMAGE_WRITE = 99;
 const OP_IMAGE_QUERY_SIZE_LOD = 103;
 const OP_IMAGE_QUERY_SIZE = 104;
+const OP_IMAGE_QUERY_LEVELS = 106;
 const OP_IMAGE_QUERY_SAMPLES = 107;
 const OP_CONVERT_F_TO_U = 109;
 const OP_CONVERT_F_TO_S = 110;
@@ -1615,6 +1616,27 @@ function sampleCount(p: Spirv, e: ShaderExpr): int32 {
 	return unsignedAs(p, e.type, count);
 }
 
+function levelCount(p: Spirv, e: ShaderExpr): int32 {
+	need(p, CAP_IMAGE_QUERY);
+	const count = typed(p, OP_IMAGE_QUERY_LEVELS, typeId(p, scalarType(ScalarKind.U32)),
+		[handle(p, e.operands[0])]);
+	return unsignedAs(p, e.type, count);
+}
+
+function layerCount(p: Spirv, e: ShaderExpr): int32 {
+	const t = e.operands[0].type;
+	if (!isArrayTexture(t)) { return refusal(p, "TextureNumLayers of a " + t.shape.toString()); }
+	need(p, CAP_IMAGE_QUERY);
+	const image = handle(p, e.operands[0]);
+	const queried = typeId(p, vectorType(ScalarKind.U32, 3));
+	const size = t.kind == ShaderTypeKind.Texture ?
+		typed(p, OP_IMAGE_QUERY_SIZE_LOD, queried, [image, intConstant(p, ScalarKind.I32, 0)]) :
+		typed(p, OP_IMAGE_QUERY_SIZE, queried, [image]);
+	const count = typed(p, OP_COMPOSITE_EXTRACT, typeId(p, scalarType(ScalarKind.U32)),
+		[size, 2]);
+	return unsignedAs(p, e.type, count);
+}
+
 function arrayLength(p: Spirv, e: ShaderExpr): int32 {
 	const count = typed(p, OP_ARRAY_LENGTH, typeId(p, scalarType(ScalarKind.U32)),
 		[p.resourceVars[e.operands[0].index], 0]);
@@ -1657,6 +1679,8 @@ function intrinsic(p: Spirv, e: ShaderExpr): int32 {
 	if (op == Intrinsic.TextureStore) { return texelStore(p, e); }
 	if (op == Intrinsic.TextureDimensions) { return dimensions(p, e); }
 	if (op == Intrinsic.TextureNumSamples) { return sampleCount(p, e); }
+	if (op == Intrinsic.TextureNumLevels) { return levelCount(p, e); }
+	if (op == Intrinsic.TextureNumLayers) { return layerCount(p, e); }
 	if (op == Intrinsic.ArrayLength) { return arrayLength(p, e); }
 	if (op == Intrinsic.TextureBarrier) { return imageBarrier(p); }
 	if (op == Intrinsic.WorkgroupUniformLoad) { return value(p, o[0]); }

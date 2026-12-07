@@ -531,6 +531,35 @@ function sizeResult(shape: TextureShape, result: string, kept: string): string {
 	return sizeRows(shape) == 1 ? kept : result + "(" + kept + ")";
 }
 
+function sampledSizeNames(shape: TextureShape): string[] {
+	return match (shape) {
+		TextureShape.D1 => ["width", "levels"],
+		TextureShape.D3 => ["width", "height", "depth", "levels"],
+		TextureShape.D2Array | TextureShape.Depth2dArray | TextureShape.CubeArray =>
+			["width", "height", "layers", "levels"],
+		TextureShape.D2 | TextureShape.Cube | TextureShape.Depth2d | TextureShape.DepthCube |
+			TextureShape.Multisampled2d => ["width", "height", "levels"],
+	};
+}
+
+function countOf(p: Printer, e: ShaderExpr, wanted: string): string {
+	const t = e.operands[0].type;
+	const typeText = typeName(p, t);
+	const storage = t.kind == ShaderTypeKind.StorageTexture;
+	const outs = storage ? storageSizeNames(p, t.shape) : sampledSizeNames(t.shape);
+	if (!outs.includes(wanted) || t.shape == TextureShape.Multisampled2d) {
+		return fail(p, "a count of " + wanted + " of a " + t.kind.toString() + " " +
+			t.shape.toString());
+	}
+	const name = helper(p, "texture " + wanted + " " + typeText,
+		wanted == "levels" ? "textureLevels" : "textureLayers", (n) =>
+		"uint " + n + "(" + typeText + " t)\n{\n" +
+		outs.map((o) => "    uint " + o + ";\n").join("") +
+		"    t.GetDimensions(" + (storage ? "" : "0u, ") + outs.join(", ") + ");\n" +
+		"    return " + wanted + ";\n}\n");
+	return converted(p, name + "(" + expr(p, e.operands[0]) + ")", "uint", e.type);
+}
+
 function sizeOf(p: Printer, e: ShaderExpr): string {
 	const args = withoutSamplers(e.operands);
 	const t = args[0].type;
@@ -553,14 +582,7 @@ function sizeOf(p: Printer, e: ShaderExpr): string {
 	const level = args.length > 1 ? "uint(" + expr(p, args[1]) + ")" : "0u";
 	const typeText = typeName(p, t);
 	const result = sizeType(t.shape);
-	const outs = match (t.shape) {
-		TextureShape.D1 => ["width", "levels"],
-		TextureShape.D3 => ["width", "height", "depth", "levels"],
-		TextureShape.D2Array | TextureShape.Depth2dArray | TextureShape.CubeArray =>
-			["width", "height", "layers", "levels"],
-		TextureShape.D2 | TextureShape.Cube | TextureShape.Depth2d | TextureShape.DepthCube |
-			TextureShape.Multisampled2d => ["width", "height", "levels"],
-	};
+	const outs = sampledSizeNames(t.shape);
 	if (t.shape == TextureShape.Multisampled2d) {
 		const name = helper(p, "textureSize " + typeText, "textureSize", (n) =>
 			"uint2 " + n + "(" + typeText + " t)\n{\n    uint width;\n    uint height;\n" +
@@ -862,6 +884,8 @@ function intrinsicText(p: Printer, e: ShaderExpr): string {
 		Intrinsic.TextureStore => storeOf(p, e),
 		Intrinsic.TextureDimensions => sizeOf(p, e),
 		Intrinsic.TextureNumSamples => samplesOf(p, e),
+		Intrinsic.TextureNumLevels => countOf(p, e, "levels"),
+		Intrinsic.TextureNumLayers => countOf(p, e, "layers"),
 		Intrinsic.TextureSampleCompare => compareOf(p, e, false),
 		Intrinsic.TextureSampleCompareLevel => compareOf(p, e, true),
 		Intrinsic.TextureSampleLevel | Intrinsic.TextureSampleBias | Intrinsic.TextureSampleGrad =>

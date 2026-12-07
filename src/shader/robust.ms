@@ -1,7 +1,10 @@
 // Tint's robustness transform (dawn da6952f30, src/tint/lang/core/ir/transform/robustness.cc,
 // ClampAccessIndices): every index into a vector, matrix or array becomes min(u32(index), last),
 // reads and writes alike, unless its range already fits (integer_range_analysis.cc: literals and
-// `% n`), so a shader stays inside what it indexes on every backend, Metal's included.
+// `% n`), so a shader stays inside what it indexes on every backend, Metal's included. Its
+// ClampTextureCallArgs (robustness.cc:357-435) does the same for a texel load: layer, level and
+// sample index first, then the coordinates against the size at the clamped level. A literal 0
+// always fits and keeps its text.
 
 import {
 	ExprKind,
@@ -13,11 +16,16 @@ import {
 	ShaderFunction,
 	ShaderModule,
 	ShaderStmt,
+	ShaderType,
 	ShaderTypeKind,
 	BinaryOp,
+	TextureShape,
 	indexCount,
+	isArrayTexture,
 	scalarType,
+	vectorType,
 } from "./ir";
+import { hasCallOrEffect } from "./irWalk";
 
 function u32Expr(kind: ExprKind, operands: ShaderExpr[]): ShaderExpr {
 	let e = new ShaderExpr();
@@ -61,6 +69,110 @@ function knownMax(index: ShaderExpr): float64 {
 	return remainder ? index.operands[1].value - 1.0 : -1.0;
 }
 
+function u32Like(t: ShaderType): ShaderType {
+	return t.kind == ShaderTypeKind.Vector ? vectorType(ScalarKind.U32, t.rows) :
+		scalarType(ScalarKind.U32);
+}
+
+function asU32Like(e: ShaderExpr): ShaderExpr {
+	if (e.type.scalar == ScalarKind.U32) { return e; }
+	return node(ExprKind.Convert, u32Like(e.type), [e]);
+}
+
+function node(kind: ExprKind, t: ShaderType, operands: ShaderExpr[]): ShaderExpr {
+	let e = new ShaderExpr();
+	e.kind = kind;
+	e.type = t;
+	e.operands = operands;
+	return e;
+}
+
+function intrinsicOf(op: Intrinsic, t: ShaderType, operands: ShaderExpr[]): ShaderExpr {
+	let e = node(ExprKind.Intrinsic, t, operands);
+	e.intrinsic = op;
+	return e;
+}
+
+function lastOf(count: ShaderExpr): ShaderExpr {
+	let one = u32Literal(1);
+	if (count.type.kind == ShaderTypeKind.Vector) {
+		let ones: ShaderExpr[] = [];
+		for (let i = 0; i < count.type.rows; i++) { ones.push(u32Literal(1)); }
+		one = node(ExprKind.Construct, count.type, ones);
+	}
+	let last = node(ExprKind.Binary, count.type, [count, one]);
+	last.binary = BinaryOp.Sub;
+	return last;
+}
+
+function below(x: ShaderExpr, last: ShaderExpr): ShaderExpr {
+	return intrinsicOf(Intrinsic.Min, last.type, [asU32Like(x), last]);
+}
+
+function countOf(op: Intrinsic, texture: ShaderExpr): ShaderExpr {
+	return intrinsicOf(op, scalarType(ScalarKind.U32), [texture]);
+}
+
+function isZero(e: ShaderExpr): boolean {
+	return e.kind == ExprKind.Literal && e.value == 0.0;
+}
+
+function copyOf(e: ShaderExpr): ShaderExpr {
+	let c = node(e.kind, e.type, e.operands.map((o) => copyOf(o)));
+	c.intrinsic = e.intrinsic;
+	c.value = e.value;
+	c.index = e.index;
+	c.member = e.member;
+	c.unary = e.unary;
+	c.binary = e.binary;
+	c.components = e.components;
+	c.rgba = e.rgba;
+	return c;
+}
+
+function clampTexel(c: ShaderExpr): void {
+	let at: int32[] = [];
+	for (let i = 0; i < c.operands.length; i++) {
+		if (c.operands[i].type.kind != ShaderTypeKind.Sampler) { at.push(i); }
+	}
+	const texture = c.operands[at[0]];
+	const t = texture.type;
+	let sizeOperands = [texture];
+	for (const o of c.operands) {
+		if (o.type.kind == ShaderTypeKind.Sampler) { sizeOperands.push(o); }
+	}
+	let next = 2;
+	if (isArrayTexture(t)) {
+		const layer = c.operands[at[next]];
+		if (!isZero(layer)) {
+			c.operands[at[next]] = below(layer, lastOf(countOf(Intrinsic.TextureNumLayers, texture)));
+		}
+		next += 1;
+	}
+	if (t.kind == ShaderTypeKind.Texture && t.shape == TextureShape.Multisampled2d) {
+		const sample = c.operands[at[next]];
+		if (!isZero(sample)) {
+			const samples = intrinsicOf(Intrinsic.TextureNumSamples,
+				scalarType(ScalarKind.I32), [texture]);
+			c.operands[at[next]] = below(sample, lastOf(asU32Like(samples)));
+		}
+	} else if (t.kind == ShaderTypeKind.Texture) {
+		const level = c.operands[at[next]];
+		if (hasCallOrEffect(level)) {
+			throw new Error("internal: a texel load whose level calls a function passed irErrors");
+		}
+		if (!isZero(level)) {
+			c.operands[at[next]] = t.shape == TextureShape.D1 ? below(level, u32Literal(0)) :
+				below(level, lastOf(countOf(Intrinsic.TextureNumLevels, texture)));
+		}
+		sizeOperands.push(copyOf(c.operands[at[next]]));
+	}
+	const coordinate = c.operands[at[1]];
+	const size = intrinsicOf(Intrinsic.TextureDimensions, u32Like(coordinate.type),
+		sizeOperands);
+	c.operands[at[1]] = below(coordinate, lastOf(size));
+}
+
 function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
 	let c = new ShaderExpr();
 	c.kind = e.kind;
@@ -74,6 +186,10 @@ function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
 	c.components = e.components;
 	c.rgba = e.rgba;
 	c.operands = e.operands.map((o) => clampedExpr(m, o));
+	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureLoad) {
+		clampTexel(c);
+		return c;
+	}
 	if (e.kind != ExprKind.Index) { return c; }
 	const base = c.operands[0];
 	const count = indexCount(base.type);

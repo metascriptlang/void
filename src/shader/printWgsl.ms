@@ -466,7 +466,9 @@ function intrinsicText(p: Printer, e: ShaderExpr): string {
 		Intrinsic.TextureLoad => "textureLoad(" + argsText(p, withoutSamplers(o)) + ")",
 		Intrinsic.TextureStore => "textureStore(" + argsText(p, o) + ")",
 		Intrinsic.TextureDimensions => dimensionsText(p, e),
-		Intrinsic.TextureNumSamples => samplesText(p, e),
+		Intrinsic.TextureNumSamples => countText(p, e, "textureNumSamples"),
+		Intrinsic.TextureNumLevels => countText(p, e, "textureNumLevels"),
+		Intrinsic.TextureNumLayers => countText(p, e, "textureNumLayers"),
 		Intrinsic.TextureSampleCompare => compareText(p, e, false),
 		Intrinsic.TextureSampleCompareLevel => compareText(p, e, true),
 		Intrinsic.TextureSampleLevel => "textureSampleLevel(" + argsText(p, o) + ")",
@@ -510,8 +512,8 @@ function lengthText(p: Printer, e: ShaderExpr): string {
 	return e.type.scalar == ScalarKind.U32 ? call : typeText(p, e.type) + "(" + call + ")";
 }
 
-function samplesText(p: Printer, e: ShaderExpr): string {
-	const call = "textureNumSamples(" + exprText(p, e.operands[0]) + ")";
+function countText(p: Printer, e: ShaderExpr, name: string): string {
+	const call = name + "(" + exprText(p, e.operands[0]) + ")";
 	return e.type.scalar == ScalarKind.U32 ? call : typeText(p, e.type) + "(" + call + ")";
 }
 

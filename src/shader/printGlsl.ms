@@ -440,6 +440,23 @@ function sizeOf(p: Printer, e: ShaderExpr): string {
 	return converted(p, layered ? call + ".xy" : call, "ivec2", e.type);
 }
 
+function levelsOf(p: Printer, e: ShaderExpr): string {
+	if (p.es) {
+		return fail(p, "TextureNumLevels on GLSL ES 3.00, which has no textureQueryLevels");
+	}
+	const pair = pairOf(p, e.operands[0], null);
+	return converted(p, "textureQueryLevels(" + pair.name + ")", "int", e.type);
+}
+
+function layersOf(p: Printer, e: ShaderExpr): string {
+	const t = e.operands[0].type;
+	if (t.kind == ShaderTypeKind.StorageTexture) {
+		return converted(p, "imageSize(" + expr(p, e.operands[0]) + ").z", "int", e.type);
+	}
+	const pair = pairOf(p, e.operands[0], null);
+	return converted(p, "textureSize(" + pair.name + ", 0).z", "int", e.type);
+}
+
 function samplesOf(p: Printer, e: ShaderExpr): string {
 	if (e.type.scalar != ScalarKind.I32) { return fail(p, "TextureNumSamples gives an i32"); }
 	const pair = pairOf(p, e.operands[0], null);
@@ -662,6 +679,8 @@ function intrinsicText(p: Printer, e: ShaderExpr): string {
 		Intrinsic.TextureStore => storeOf(p, e),
 		Intrinsic.TextureDimensions => sizeOf(p, e),
 		Intrinsic.TextureNumSamples => samplesOf(p, e),
+		Intrinsic.TextureNumLevels => levelsOf(p, e),
+		Intrinsic.TextureNumLayers => layersOf(p, e),
 		Intrinsic.TextureSampleCompare => compareOf(p, e, false),
 		Intrinsic.TextureSampleCompareLevel => compareOf(p, e, true),
 		Intrinsic.TextureSampleLevel | Intrinsic.TextureSampleBias | Intrinsic.TextureSampleGrad =>

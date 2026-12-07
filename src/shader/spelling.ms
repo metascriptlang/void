@@ -79,6 +79,7 @@ export function isMath(op: Intrinsic): boolean {
 			Intrinsic.Equal | Intrinsic.NotEqual |
 			Intrinsic.TextureSample | Intrinsic.TextureLoad | Intrinsic.TextureStore |
 			Intrinsic.TextureDimensions | Intrinsic.TextureNumSamples | Intrinsic.ArrayLength |
+			Intrinsic.TextureNumLevels | Intrinsic.TextureNumLayers |
 			Intrinsic.WorkgroupUniformLoad | Intrinsic.TextureBarrier |
 			Intrinsic.TextureSampleCompare | Intrinsic.TextureSampleCompareLevel |
 			Intrinsic.TextureSampleLevel |

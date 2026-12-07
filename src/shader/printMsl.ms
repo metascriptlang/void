@@ -555,8 +555,8 @@ function dimensionsText(p: Printer, e: ShaderExpr): string {
 	return typeText(p, e.type) + "(" + sizes.join(", ") + ")";
 }
 
-function samplesText(p: Printer, e: ShaderExpr): string {
-	return typeText(p, e.type) + "(" + exprText(p, e.operands[0]) + ".get_num_samples())";
+function countText(p: Printer, e: ShaderExpr, method: string): string {
+	return typeText(p, e.type) + "(" + exprText(p, e.operands[0]) + "." + method + "())";
 }
 
 function lengthText(p: Printer, e: ShaderExpr): string {
@@ -673,7 +673,9 @@ function intrinsicText(p: Printer, e: ShaderExpr): string {
 		Intrinsic.TextureLoad => loadText(p, e),
 		Intrinsic.TextureStore => storeText(p, e),
 		Intrinsic.TextureDimensions => dimensionsText(p, e),
-		Intrinsic.TextureNumSamples => samplesText(p, e),
+		Intrinsic.TextureNumSamples => countText(p, e, "get_num_samples"),
+		Intrinsic.TextureNumLevels => countText(p, e, "get_num_mip_levels"),
+		Intrinsic.TextureNumLayers => countText(p, e, "get_array_size"),
 		Intrinsic.TextureSampleCompare => compareText(p, e, false),
 		Intrinsic.TextureSampleCompareLevel => compareText(p, e, true),
 		Intrinsic.TextureSampleLevel | Intrinsic.TextureSampleBias | Intrinsic.TextureSampleGrad =>
