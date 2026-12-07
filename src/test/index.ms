@@ -9,6 +9,7 @@ import "./nextChangeCheck";
 import "./animCyclesCheck";
 import "./tileGroupCheck";
 import "./sceneCheck";
+import "./viewsCheck";
 import "./effectCheck";
 import "./filterPlanCheck";
 import "./faceCheck";
