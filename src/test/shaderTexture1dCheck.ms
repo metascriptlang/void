@@ -187,32 +187,35 @@ test "every target spells the 1D texture" {
 	assert wgsl.includes("var smooth_1 : vec4f = textureSample(ramp, rampSampler, 0.25f);\n");
 	assert wgsl.includes("var level : vec4f = textureSampleLevel(ramp, rampSampler, 0.75f, 0f);\n");
 	assert wgsl.includes("var size : i32 = i32(textureDimensions(ramp, 0i));\n");
-	assert wgsl.includes("var texel : vec4f = textureLoad(ramp, 1i, 0i);\n");
+	assert wgsl.includes("var texel : vec4f = " +
+		"textureLoad(ramp, min(u32(1i), (textureDimensions(ramp, 0i) - 1u)), 0i);\n");
 	const hlsl = printedFor(m, 1, ShaderTarget.Hlsl5, "line", "Fs");
 	assert hlsl.includes("Texture1D<float4> ramp : register(t0);\n");
 	assert hlsl.includes("    float4 smooth = ramp.Sample(rampSampler, 0.25);\n" +
 		"    float4 level = ramp.SampleLevel(rampSampler, 0.75, 0.0);\n" +
 		"    int size = int(textureSize(ramp, uint(0)));\n" +
-		"    float4 texel = ramp.Load(int2(1, 0));\n");
+		"    float4 texel = ramp.Load(int2(min(uint(1), textureSize(ramp, uint(0)) - 1u), 0));\n");
 	assert hlsl.includes("    t.GetDimensions(level, width, levels);\n    return width;\n");
 	const msl = printedFor(m, 1, ShaderTarget.Msl, "line", "Fs");
 	assert msl.includes("texture1d<float> ramp [[texture(0)]]");
 	assert msl.includes("  float4 smooth = ramp.sample(rampSampler, 0.25);\n" +
 		"  float4 level_1 = ramp.sample(rampSampler, 0.75);\n" +
 		"  int size = int(ramp.get_width());\n" +
-		"  float4 texel = ramp.read(uint(1));\n");
+		"  float4 texel = ramp.read(uint(min(uint(1), (uint(ramp.get_width()) - 1u))));\n");
 	const desktop = printedFor(m, 1, ShaderTarget.Glsl430, "line", "Fs");
 	assert desktop.includes("layout(binding = 0) uniform sampler1D ramp_rampSampler;\n");
 	assert desktop.includes("    vec4 smooth_1 = texture(ramp_rampSampler, 0.25);\n" +
 		"    vec4 level = textureLod(ramp_rampSampler, 0.75, 0.0);\n" +
 		"    int size = textureSize(ramp_rampSampler, 0);\n" +
-		"    vec4 texel = texelFetch(ramp_rampSampler, 1, 0);\n");
+		"    vec4 texel = texelFetch(ramp_rampSampler, " +
+		"int(min(uint(1), uint(textureSize(ramp_rampSampler, 0)) - 1u)), 0);\n");
 	const es = printedFor(m, 1, ShaderTarget.Glsl300es, "line", "Fs");
 	assert es.includes("uniform highp sampler2D ramp_rampSampler;\n");
 	assert es.includes("    highp vec4 smooth_1 = texture(ramp_rampSampler, vec2(0.25, 0.0));\n" +
 		"    highp vec4 level = textureLod(ramp_rampSampler, vec2(0.75, 0.0), 0.0);\n" +
 		"    highp int size = textureSize(ramp_rampSampler, 0).x;\n" +
-		"    highp vec4 texel = texelFetch(ramp_rampSampler, ivec2(1, 0), 0);\n");
+		"    highp vec4 texel = texelFetch(ramp_rampSampler, " +
+		"ivec2(int(min(uint(1), uint(textureSize(ramp_rampSampler, 0).x) - 1u)), 0), 0);\n");
 }
 
 test "every target spells the 1D storage texture" {
@@ -220,18 +223,18 @@ test "every target spells the 1D storage texture" {
 	assert irErrors(m).length == 0;
 	const wgsl = printedFor(m, 0, ShaderTarget.Wgsl, "strip", "Cs");
 	assert wgsl.includes("var strip : texture_storage_1d<r32float, read_write>;\n");
-	assert wgsl.includes("var seen : vec4f = textureLoad(strip, x);\n");
+	assert wgsl.includes("var seen : vec4f = textureLoad(strip, min(u32(x), (textureDimensions(strip) - 1u)));\n");
 	const hlsl = printedFor(m, 0, ShaderTarget.Hlsl5, "strip", "Cs");
 	assert hlsl.includes("RWTexture1D<float> strip : register(u0);\n");
 	assert hlsl.includes("    int size = int(imageSize(strip));\n" +
-		"    float4 seen = float4(strip[uint(x)], 0.0, 0.0, 1.0);\n" +
+		"    float4 seen = float4(strip[uint(min(uint(x), imageSize(strip) - 1u))], 0.0, 0.0, 1.0);\n" +
 		"    strip[uint(x)] = float4(seen.x + 1.0, seen.y, seen.z, float(size)).x;\n");
 	const gl = printedFor(m, 0, ShaderTarget.Glsl430, "strip", "Cs");
 	assert gl.includes("layout(binding = 0, r32f) uniform image1D strip;\n");
 	const msl = printedFor(m, 0, ShaderTarget.Msl, "strip", "Cs");
 	assert msl.includes("texture1d<float, access::read_write> strip");
 	assert msl.includes("  int size = int(strip.get_width());\n" +
-		"  float4 seen = strip.read(uint(x));\n" +
+		"  float4 seen = strip.read(uint(min(uint(x), (uint(strip.get_width()) - 1u))));\n" +
 		"  strip.write(float4((seen.x + 1.0), seen.y, seen.z, float(size)), uint(x));\n");
 	const es = stageSource(m, 0, ShaderTarget.Glsl300es);
 	assert !es.ok && es.error.includes("GLSL ES 3.0 has no storage"), es.ok ? "printed" : es.error;

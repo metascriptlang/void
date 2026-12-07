@@ -486,14 +486,16 @@ test "every target spells a storage texture of each shape" {
 	const wgsl = printedFor(m, ShaderTarget.Wgsl, "volume");
 	assert wgsl.includes("var layers : texture_storage_2d_array<r32float, read_write>;\n");
 	assert wgsl.includes("var volume : texture_storage_3d<r32float, read_write>;\n");
-	assert wgsl.includes("  var below : vec4f = textureLoad(layers, at, 0i);\n" +
+	assert wgsl.includes("  var below : vec4f = textureLoad(layers, " +
+		"min(vec2u(at), (textureDimensions(layers) - vec2u(1u, 1u))), 0i);\n" +
 		"  textureStore(layers, at, 1i, vec4f((below.x + f32(size.x))));\n");
 	const hlsl = printedFor(m, ShaderTarget.Hlsl5, "volume");
 	assert hlsl.includes("RWTexture2DArray<float> layers : register(u0);\n" +
 		"RWTexture3D<float> volume : register(u1);\n");
 	assert hlsl.includes("    image.GetDimensions(width, height, depth);\n" +
 		"    return uint3(width, height, depth);\n");
-	assert hlsl.includes("    float4 below = float4(layers[uint3(at, 0)], 0.0, 0.0, 1.0);\n" +
+	assert hlsl.includes("    float4 below = float4(layers[uint3(min(uint2(at), " +
+		"imageSize(layers) - uint2(1u, 1u)), 0)], 0.0, 0.0, 1.0);\n" +
 		"    layers[uint3(at, 1)] = ((float4)(below.x + float(size.x))).x;\n");
 	assert hlsl.includes("    volume[uint3(int3(at.x, at.y, 0))] = ((float4)(far.x * 2.0)).x;\n");
 	const gl = printedFor(m, ShaderTarget.Glsl430, "volume");
@@ -501,13 +503,15 @@ test "every target spells a storage texture of each shape" {
 		"layout(binding = 1, r32f) uniform image3D volume;\n");
 	assert gl.includes(
 		"    ivec2 size = imageSize(layers).xy;\n    ivec3 deep = imageSize(volume);\n" +
-		"    vec4 below = imageLoad(layers, ivec3(at, 0));\n" +
+		"    vec4 below = imageLoad(layers, ivec3(ivec2(min(uvec2(at), " +
+		"uvec2(imageSize(layers).xy) - uvec2(1u, 1u))), 0));\n" +
 		"    imageStore(layers, ivec3(at, 1), vec4(below.x + float(size.x)));\n");
 	const msl = printedFor(m, ShaderTarget.Msl, "volume");
 	assert msl.includes("texture2d_array<float, access::read_write> layers, " +
 		"texture3d<float, access::read_write> volume, texture2d<float, access::read> plane");
 	assert msl.includes("  int3 deep = int3(volume.get_width(), volume.get_height(), " +
-		"volume.get_depth());\n  float4 below = layers.read(uint2(at), uint(0));\n" +
+		"volume.get_depth());\n  float4 below = layers.read(uint2(min(uint2(at), " +
+		"(uint2(layers.get_width(), layers.get_height()) - uint2(1u, 1u)))), uint(0));\n" +
 		"  layers.write(float4((below.x + float(size.x))), uint2(at), uint(1));\n");
 	let cube = computeOf(glslComputeIr(volumeCs, [32, 1, 1]));
 	cube.resources[1].type.shape = TextureShape.Cube;

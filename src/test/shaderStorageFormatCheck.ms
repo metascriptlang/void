@@ -224,24 +224,27 @@ test "every target spells the unsigned formats" {
 	assert wgsl.includes("var pairs : texture_storage_2d<rg32uint, write>;\n");
 	assert wgsl.includes("var full : texture_storage_2d<rgba32uint, write>;\n");
 	assert wgsl.includes("var bytes : texture_storage_2d_array<rgba8uint, write>;\n");
-	assert wgsl.includes("var seen : vec4u = textureLoad(counts, at);\n");
+	assert wgsl.includes("var seen : vec4u = textureLoad(counts, min(vec2u(at), (textureDimensions(counts) - vec2u(1u, 1u))));\n");
 	const hlsl = printedFor(m, ShaderTarget.Hlsl5, "unsignedFormats");
 	assert hlsl.includes("RWTexture2D<uint> counts : register(u0);\n");
 	assert hlsl.includes("RWTexture2D<uint4> wide : register(u1);\n");
 	assert hlsl.includes("RWTexture2D<uint2> pairs : register(u2);\n");
 	assert hlsl.includes("RWTexture2D<uint4> full : register(u3);\n");
 	assert hlsl.includes("RWTexture2DArray<uint4> bytes : register(u4);\n");
-	assert hlsl.includes("uint4 seen = uint4(counts[uint2(at)], 0u, 0u, 1u);\n");
+	assert hlsl.includes("uint4 seen = uint4(counts[uint2(min(uint2(at), imageSize(counts) - uint2(1u, 1u)))], " +
+		"0u, 0u, 1u);\n");
 	assert hlsl.includes("pairs[uint2(at)] = uint4(seen.x * 2u, 5u, 0u, 0u).xy;\n");
 	assert hlsl.includes("counts[uint2(at)] = uint4(seen.x + 1u, 0u, 0u, 0u).x;\n");
 	const gl = printedFor(m, ShaderTarget.Glsl430, "unsignedFormats");
 	assert gl.includes("layout(binding = 4, rgba8ui) uniform writeonly uimage2DArray bytes;\n");
-	assert gl.includes("uvec4 seen = imageLoad(counts, at);\n");
+	assert gl.includes("uvec4 seen = imageLoad(counts, " +
+		"ivec2(min(uvec2(at), uvec2(imageSize(counts)) - uvec2(1u, 1u))));\n");
 	const msl = printedFor(m, ShaderTarget.Msl, "unsignedFormats");
 	assert msl.includes("texture2d<uint, access::read_write> counts");
 	assert msl.includes("texture2d<uint, access::write> wide");
 	assert msl.includes("texture2d_array<uint, access::write> bytes");
-	assert msl.includes("uint4 seen = counts.read(uint2(at));\n");
+	assert msl.includes("uint4 seen = counts.read(uint2(min(uint2(at), " +
+		"(uint2(counts.get_width(), counts.get_height()) - uint2(1u, 1u)))));\n");
 	const es = stageSource(m, 0, ShaderTarget.Glsl300es);
 	assert !es.ok && es.error.includes("GLSL ES 3.0 has no storage"), es.ok ? "printed" : es.error;
 }
@@ -255,20 +258,23 @@ test "every target spells the signed formats" {
 	assert wgsl.includes("var mid : texture_storage_2d<rgba16sint, write>;\n");
 	assert wgsl.includes("var pairs : texture_storage_2d<rg32sint, write>;\n");
 	assert wgsl.includes("var full : texture_storage_2d_array<rgba32sint, write>;\n");
-	assert wgsl.includes("var seen : vec4i = textureLoad(levels, at);\n");
+	assert wgsl.includes("var seen : vec4i = textureLoad(levels, min(vec2u(at), (textureDimensions(levels) - vec2u(1u, 1u))));\n");
 	const hlsl = printedFor(m, ShaderTarget.Hlsl5, "signedFormats");
 	assert hlsl.includes("RWTexture2D<int> levels : register(u0);\n" +
 		"RWTexture3D<int4> small : register(u1);\n" +
 		"RWTexture2D<int4> mid : register(u2);\n" +
 		"RWTexture2D<int2> pairs : register(u3);\n" +
 		"RWTexture2DArray<int4> full : register(u4);\n");
-	assert hlsl.includes("int4 seen = int4(levels[uint2(at)], 0, 0, 1);\n");
+	assert hlsl.includes("int4 seen = int4(levels[uint2(min(uint2(at), imageSize(levels) - uint2(1u, 1u)))], " +
+		"0, 0, 1);\n");
 	const gl = printedFor(m, ShaderTarget.Glsl430, "signedFormats");
 	assert gl.includes("layout(binding = 0, r32i) uniform iimage2D levels;\n");
-	assert gl.includes("ivec4 seen = imageLoad(levels, at);\n");
+	assert gl.includes("ivec4 seen = imageLoad(levels, " +
+		"ivec2(min(uvec2(at), uvec2(imageSize(levels)) - uvec2(1u, 1u))));\n");
 	const msl = printedFor(m, ShaderTarget.Msl, "signedFormats");
 	assert msl.includes("texture3d<int, access::write> small");
-	assert msl.includes("int4 seen = levels.read(uint2(at));\n");
+	assert msl.includes("int4 seen = levels.read(uint2(min(uint2(at), " +
+		"(uint2(levels.get_width(), levels.get_height()) - uint2(1u, 1u)))));\n");
 }
 
 test "bgra8unorm prints where the target names it and is refused by name where it cannot" {

@@ -166,16 +166,20 @@ test "every target spells the 3D texture and the int32 texture" {
 	assert wgsl.includes("  var smooth_1 : vec4f = textureSample(volume, volumeSampler, at);\n" +
 		"  var level : vec4f = textureSampleLevel(volume, volumeSampler, at, 1f);\n" +
 		"  var size : vec3i = vec3i(textureDimensions(volume, 0i));\n" +
-		"  var texel : vec4f = textureLoad(volume, vec3i(1i, 0i, 1i), 0i);\n" +
-		"  var count : vec4i = textureLoad(counts, vec2i(1i, 1i), 0i);\n");
+		"  var texel : vec4f = textureLoad(volume, min(vec3u(vec3i(1i, 0i, 1i)), " +
+		"(textureDimensions(volume, 0i) - vec3u(1u, 1u, 1u))), 0i);\n" +
+		"  var count : vec4i = textureLoad(counts, min(vec2u(vec2i(1i, 1i)), " +
+		"(textureDimensions(counts, 0i) - vec2u(1u, 1u))), 0i);\n");
 	const hlsl = printedFor(m, 1, ShaderTarget.Hlsl5, "volume");
 	assert hlsl.startsWith("Texture3D<float4> volume : register(t0);\n" +
 		"Texture2D<int4> counts : register(t1);\n");
 	assert hlsl.includes("    float4 smooth = volume.Sample(volumeSampler, at);\n" +
 		"    float4 level = volume.SampleLevel(volumeSampler, at, 1.0);\n" +
 		"    int3 size = int3(textureSize(volume, uint(0)));\n" +
-		"    float4 texel = volume.Load(int4(int3(1, 0, 1), 0));\n" +
-		"    int4 count = counts.Load(int3(int2(1, 1), 0));\n");
+		"    float4 texel = volume.Load(int4(min(uint3(int3(1, 0, 1)), " +
+		"textureSize(volume, uint(0)) - uint3(1u, 1u, 1u)), 0));\n" +
+		"    int4 count = counts.Load(int3(min(uint2(int2(1, 1)), " +
+		"textureSize(counts, uint(0)) - uint2(1u, 1u)), 0));\n");
 	for (const target of [ShaderTarget.Glsl430, ShaderTarget.Glsl300es]) {
 		const gl = printedFor(m, 1, target, "volume");
 		assert gl.includes(" sampler3D volume_volumeSampler;\n") &&
@@ -183,8 +187,11 @@ test "every target spells the 3D texture and the int32 texture" {
 		assert gl.includes(" smooth_1 = texture(volume_volumeSampler, at);\n") &&
 			gl.includes(" level = textureLod(volume_volumeSampler, at, 1.0);\n") &&
 			gl.includes(" size = textureSize(volume_volumeSampler, 0);\n") &&
-			gl.includes(" texel = texelFetch(volume_volumeSampler, ivec3(1, 0, 1), 0);\n") &&
-			gl.includes(" count = texelFetch(counts_SPIRV_Cross_DummySampler, ivec2(1, 1), 0);\n");
+			gl.includes(" texel = texelFetch(volume_volumeSampler, ivec3(min(uvec3(ivec3(1, 0, 1)), " +
+				"uvec3(textureSize(volume_volumeSampler, 0)) - uvec3(1u, 1u, 1u))), 0);\n") &&
+			gl.includes(" count = texelFetch(counts_SPIRV_Cross_DummySampler, " +
+				"ivec2(min(uvec2(ivec2(1, 1)), " +
+				"uvec2(textureSize(counts_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0);\n");
 	}
 	const msl = printedFor(m, 1, ShaderTarget.Msl, "volume");
 	assert msl.includes(
@@ -193,8 +200,10 @@ test "every target spells the 3D texture and the int32 texture" {
 		"  float4 level_1 = volume.sample(volumeSampler, at, level(1.0));\n" +
 		"  int3 size = int3(volume.get_width(uint(0)), volume.get_height(uint(0)), " +
 		"volume.get_depth(uint(0)));\n" +
-		"  float4 texel = volume.read(uint3(int3(1, 0, 1)), uint(0));\n" +
-		"  int4 count = counts.read(uint2(int2(1, 1)), uint(0));\n");
+		"  float4 texel = volume.read(uint3(min(uint3(int3(1, 0, 1)), (uint3(volume.get_width(uint(0)), " +
+		"volume.get_height(uint(0)), volume.get_depth(uint(0))) - uint3(1u, 1u, 1u)))), uint(0));\n" +
+		"  int4 count = counts.read(uint2(min(uint2(int2(1, 1)), (uint2(counts.get_width(uint(0)), " +
+		"counts.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));\n");
 }
 
 test "the reflection names a 3D view and a sint texture" {

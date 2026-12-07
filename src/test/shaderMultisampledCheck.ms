@@ -129,20 +129,25 @@ test "every target prints the multisampled fetch and queries" {
 	assert irErrors(m).length == 0;
 	const wgsl = printedFor(m, 1, ShaderTarget.Wgsl, "multisampled");
 	assert wgsl.includes("var scene : texture_multisampled_2d<f32>;");
-	assert wgsl.includes("textureLoad(scene, vec2i(1i, 0i), 0i)");
+	assert wgsl.includes("textureLoad(scene, " +
+		"min(vec2u(vec2i(1i, 0i)), (textureDimensions(scene) - vec2u(1u, 1u))), 0i)");
+	assert wgsl.includes("min(u32((count - 1i)), (u32(i32(textureNumSamples(scene))) - 1u))");
 	assert wgsl.includes("i32(textureNumSamples(scene))");
 	const hlsl = printedFor(m, 1, ShaderTarget.Hlsl5, "multisampled");
 	assert hlsl.includes("Texture2DMS<float4> scene");
-	assert hlsl.includes("scene.Load(int2(int2(1, 0)), 0)");
+	assert hlsl.includes(
+		"scene.Load(int2(min(uint2(int2(1, 0)), textureSize(scene) - uint2(1u, 1u))), 0)");
 	assert hlsl.includes("GetDimensions(");
 	const gl = printedFor(m, 1, ShaderTarget.Glsl430, "multisampled");
 	assert gl.includes("#extension GL_ARB_shader_texture_image_samples : require\n");
 	assert gl.includes("sampler2DMS");
-	assert gl.includes("texelFetch(scene_SPIRV_Cross_DummySampler, ivec2(1, 0), 0)");
+	assert gl.includes("texelFetch(scene_SPIRV_Cross_DummySampler, ivec2(min(uvec2(ivec2(1, 0)), " +
+		"uvec2(textureSize(scene_SPIRV_Cross_DummySampler)) - uvec2(1u, 1u))), 0)");
 	assert gl.includes("textureSamples(scene_SPIRV_Cross_DummySampler)");
 	const msl = printedFor(m, 1, ShaderTarget.Msl, "multisampled");
 	assert msl.includes("texture2d_ms<float> scene");
-	assert msl.includes("scene.read(uint2(int2(1, 0)), uint(0))");
+	assert msl.includes("scene.read(uint2(min(uint2(int2(1, 0)), " +
+		"(uint2(scene.get_width(), scene.get_height()) - uint2(1u, 1u)))), uint(0))");
 	assert msl.includes("int(scene.get_num_samples())");
 }
 
@@ -154,7 +159,7 @@ test "GLSL ES has no multisampled sampler and refuses it by name" {
 test "SPIR-V fetches the multisampled image with a Sample operand and queries its samples" {
 	const fs = spirvProbe(programOf(), 1, "multisampled");
 	assert fs.filter((i) => opcodeOf(i) == 95 && (i[5] & 64) != 0).length == 2;
-	assert fs.filter((i) => opcodeOf(i) == 107).length == 1;
+	assert fs.filter((i) => opcodeOf(i) == 107).length == 2;
 }
 
 test "reflection reports the multisampled texture as unfilterable-float and multisampled" {

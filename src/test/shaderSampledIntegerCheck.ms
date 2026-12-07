@@ -162,30 +162,40 @@ test "every target spells the integer array and 3D textures" {
 	assert wgsl.includes("var layersI : texture_2d_array<i32>;\n");
 	assert wgsl.includes("var gridU : texture_3d<u32>;\n");
 	assert wgsl.includes("var gridI : texture_3d<i32>;\n");
-	assert wgsl.includes(
-		"var unsignedLayer : vec4u = textureLoad(layersU, vec2i(1i, 0i), 1i, 0i);\n");
-	assert wgsl.includes("var signedCell : vec4i = textureLoad(gridI, vec3i(0i, 1i, 1i), 0i);\n");
+	assert wgsl.includes("var unsignedLayer : vec4u = textureLoad(layersU, " +
+		"min(vec2u(vec2i(1i, 0i)), (textureDimensions(layersU, 0i) - vec2u(1u, 1u))), " +
+		"min(u32(1i), (textureNumLayers(layersU) - 1u)), 0i);\n");
+	assert wgsl.includes("var signedCell : vec4i = textureLoad(gridI, " +
+		"min(vec3u(vec3i(0i, 1i, 1i)), (textureDimensions(gridI, 0i) - vec3u(1u, 1u, 1u))), 0i);\n");
 	const hlsl = printedFor(m, 1, ShaderTarget.Hlsl5, "sampledInteger");
 	assert hlsl.includes("Texture2D<uint4> plain : register(t0);\n");
 	assert hlsl.includes("Texture2DArray<uint4> layersU : register(t1);\n");
 	assert hlsl.includes("Texture2DArray<int4> layersI : register(t2);\n");
 	assert hlsl.includes("Texture3D<uint4> gridU : register(t3);\n");
 	assert hlsl.includes("Texture3D<int4> gridI : register(t4);\n");
-	assert hlsl.includes("uint4 unsignedLayer = layersU.Load(int4(int2(1, 0), 1, 0));\n");
-	assert hlsl.includes("int4 signedCell = gridI.Load(int4(int3(0, 1, 1), 0));\n");
+	assert hlsl.includes("uint4 unsignedLayer = layersU.Load(int4(min(uint2(int2(1, 0)), " +
+		"textureSize(layersU, uint(0)) - uint2(1u, 1u)), " +
+		"min(uint(1), textureLayers(layersU) - 1u), 0));\n");
+	assert hlsl.includes("int4 signedCell = gridI.Load(int4(min(uint3(int3(0, 1, 1)), " +
+		"textureSize(gridI, uint(0)) - uint3(1u, 1u, 1u)), 0));\n");
 	const msl = printedFor(m, 1, ShaderTarget.Msl, "sampledInteger");
 	assert msl.includes("texture2d_array<uint> layersU [[texture(1)]]");
 	assert msl.includes("texture3d<int> gridI [[texture(4)]]");
-	assert msl.includes(
-		"uint4 unsignedLayer = layersU.read(uint2(int2(1, 0)), uint(1), uint(0));\n");
+	assert msl.includes("uint4 unsignedLayer = layersU.read(uint2(min(uint2(int2(1, 0)), " +
+		"(uint2(layersU.get_width(uint(0)), layersU.get_height(uint(0))) - uint2(1u, 1u)))), " +
+		"uint(min(uint(1), (uint(layersU.get_array_size()) - 1u))), uint(0));\n");
 	for (const target of [ShaderTarget.Glsl430, ShaderTarget.Glsl300es]) {
 		const gl = printedFor(m, 1, target, "sampledInteger");
 		assert gl.includes(" usampler2DArray layersU_SPIRV_Cross_DummySampler;\n");
 		assert gl.includes(" isampler3D gridI_SPIRV_Cross_DummySampler;\n");
 		assert gl.includes("uvec4 unsignedLayer = texelFetch(layersU_SPIRV_Cross_DummySampler, " +
-			"ivec3(ivec2(1, 0), 1), 0);\n");
+			"ivec3(ivec2(min(uvec2(ivec2(1, 0)), " +
+			"uvec2(textureSize(layersU_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), " +
+			"int(min(uint(1), uint(textureSize(layersU_SPIRV_Cross_DummySampler, 0).z) - 1u))), " +
+			"0);\n");
 		assert gl.includes("ivec4 signedCell = texelFetch(gridI_SPIRV_Cross_DummySampler, " +
-			"ivec3(0, 1, 1), 0);\n");
+			"ivec3(min(uvec3(ivec3(0, 1, 1)), " +
+			"uvec3(textureSize(gridI_SPIRV_Cross_DummySampler, 0)) - uvec3(1u, 1u, 1u))), 0);\n");
 	}
 }
 

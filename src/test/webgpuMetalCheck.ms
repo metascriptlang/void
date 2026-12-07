@@ -45,7 +45,7 @@ import { metalLabel, metalReadback, metalStorageMode, metalSystemDevice } from "
 import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage, doorMakeTextureView, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
-import { lengthKernel, overreadKernel, uniformOverreadKernel } from "./metalOverreadKernel";
+import { lengthKernel, overreadKernel, texelOverreadKernel, uniformOverreadKernel } from "./metalOverreadKernel";
 import { drawIndirectRows, drawMaskedTriangle, drawOverLoadedStencil } from "./webgpuFixtures.ms";
 
 @compile("./metalDevice.m");
@@ -2813,6 +2813,49 @@ test "a uniform array read past its length on Metal is clamped to the array's la
 	for (let i = 0; i < 16; i++) {
 		const v: int32 = (bytes[i * 4] as int32) | ((bytes[i * 4 + 1] as int32) << 8);
 		assert v == (i < 4 ? i + 1 : 4);
+	}
+	device.destroy();
+}
+
+test "a texel load past a texture's size or its last level on Metal is clamped to the last texel of the last level" {
+	const device = openDevice();
+	const pipeline = device.createComputePipeline({
+		label: "texelOverread",
+		compute: { module: device.createShaderModule(shadyComputeDescriptor("texelOverread", glslComputeIr(texelOverreadKernel, [16, 1, 1]))), entryPoint: "main0" },
+	});
+	const texture = device.createTexture({
+		label: "texels",
+		size: { width: 4, height: 4, depthOrArrayLayers: 1 },
+		format: "rgba8unorm",
+		usage: (GPUTextureUsage.TEXTURE_BINDING as int32) | (GPUTextureUsage.COPY_DST as int32),
+		sampleCount: 1,
+		mipLevelCount: 2,
+		dimension: "2d",
+	});
+	let level0: Vec<uint8> = [];
+	for (let i = 0; i < 64; i++) { level0.push(i % 4 == 0 && i < 16 ? (10 + i / 4 * 10) as uint8 : 0); }
+	device.queue.writeTexture({ texture: texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } }, level0, { offset: 0, bytesPerRow: 16, rowsPerImage: 4 }, { width: 4, height: 4, depthOrArrayLayers: 1 });
+	const level1: Vec<uint8> = [50, 0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+	device.queue.writeTexture({ texture: texture, mipLevel: 1, origin: { x: 0, y: 0, z: 0 } }, level1, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
+	const out = device.createBuffer({ label: "out", size: 64, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_SRC as int32) });
+	const read = device.createBuffer({ label: "read", size: 64, usage: (GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.COPY_DST as int32) });
+	let entries: GPUBindGroupDescriptor = { label: "texels", layout: pipeline.getBindGroupLayout(1) };
+	entries.entries[0] = { binding: 0, textureView: viewOf(texture, "2d", 0, 2, 0, 1) };
+	entries.entries[1] = { binding: 1, buffer: out };
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginComputePass({ label: null });
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(1, device.createBindGroup(entries), [] as Vec<uint32>);
+	pass.dispatchWorkgroups(1, 1, 1);
+	pass.end();
+	encoder.copyBufferToBuffer(out, 0, read, 0, 64);
+	device.queue.submit(encoder.finish());
+	read.mapAsync(GPUMapMode.READ as int32, 0, 64);
+	const bytes = read.getMappedRange(0, 64);
+	read.unmap();
+	for (let i = 0; i < 16; i++) {
+		const v: int32 = (bytes[i * 4] as int32) | ((bytes[i * 4 + 1] as int32) << 8);
+		assert v == (i < 4 ? 10 + i * 10 : 60), `texel ${i} read ${v}`;
 	}
 	device.destroy();
 }

@@ -1,4 +1,4 @@
-import { Vec3u, Vec4f, access, binding, builtin, vec4i } from "../shader/std";
+import { Texture2d, Vec3u, Vec4f, access, binding, builtin, textureLoad, vec2i, vec4i } from "../shader/std";
 export struct KernelInput {
 	@builtin(globalInvocationId) id: Vec3u;
 }
@@ -28,4 +28,13 @@ export struct UniformBindings {
 export function uniformOverreadKernel(input: KernelInput, b: UniformBindings): void {
 	const i = input.id.x;
 	b.out[i].k = vec4i(b.params.cells[i]).x;
+}
+
+export struct TexelBindings {
+	@binding(0) source: Texture2d;
+	@binding(1) @access(read_write) out: IntCell[];
+}
+export function texelOverreadKernel(input: KernelInput, b: TexelBindings): void {
+	const i = vec2i(input.id.xy).x;
+	b.out[i].k = (textureLoad(b.source, vec2i(i, 0), i >> 2).x * 255.0 + 0.5) as int32;
 }
