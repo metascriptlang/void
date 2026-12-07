@@ -41,7 +41,7 @@ import {
 import { GradientSpace } from "../../src/void2d/gradient";
 import { colorMatrixGrayscale } from "../../src/void2d/effect";
 import { ObjectFit, imageStyle } from "../../src/void2d/imageStyle";
-import { add, setScaleMode } from "../../src/void2d/scene";
+import { add, setScaleMode, addView, setViewport, setLayers } from "../../src/void2d/scene";
 import { IconId, registerIcon } from "../../src/void2d/icon";
 when (voidProfiler) {
 	import { OverlayMode } from "../../src/void2d/profiler";
@@ -814,6 +814,32 @@ function clipCameraPan(): Scene2D {
 	s.add(s.label("camera", 13.0, rgba(0.86, 0.90, 0.98, 1.0)).at(-134.0, 100.0));
 	s.cam.x = -140.0;
 	s.cam.y = -8.3;
+	return s;
+}
+
+// Several views of one tree: the primary view draws the world layer at zoom 1, a minimap draws
+// the same layer at zoom 0.4 clipped to the top-right corner, its label placed at that scale, and
+// a HUD view draws the HUD layer at identity over both. The world's blue card hangs past the
+// minimap's viewport, so the clip shows on its edge.
+function viewsMinimapHud(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const world = s.add(s.group());
+	world.addChild(s.rect(236.0, 136.0, rgba(0.16, 0.19, 0.25, 1.0)).at(10.0, 12.0));
+	for (let i: int32 = 0; i < 6; i++) {
+		const fill: Color = i % 2 == 0 ? rgba(0.30, 0.62, 0.92, 1.0) : rgba(0.95, 0.75, 0.30, 1.0);
+		const at: float32 = i as float32;
+		const y: float32 = 28.0 + ((i % 3) as float32) * 26.0;
+		world.addChild(s.rect(26.0, 26.0, fill).at(22.0 + at * 34.0, y));
+	}
+	world.addChild(s.rect(60.0, 18.0, rgba(0.35, 0.80, 0.45, 1.0)).at(200.0, 118.0));
+	world.addChild(s.label("world map", 14.0, rgba(0.86, 0.90, 0.98, 1.0)).at(22.0, 116.0));
+	const hud = s.add(s.group());
+	hud.addChild(s.rect(84.0, 20.0, rgba(0.05, 0.06, 0.08, 0.85)).at(4.0, 136.0));
+	hud.addChild(s.label("HUD 3 / 5", 12.0, rgba(0.95, 0.95, 0.98, 1.0)).at(10.0, 139.0));
+	s.view.setLayers([world]);
+	const mini = s.addView().setLayers([world]).setViewport(0.625, 0.0, 0.375, 0.375);
+	mini.cam.zoom = 0.4;
+	s.addView().setLayers([hud]);
 	return s;
 }
 
