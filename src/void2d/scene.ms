@@ -1,6 +1,9 @@
-import { Scene2D, View2D, NodeRef, DrawKind, Changed, NO_NODE_2D, NO_SLOT } from "./node";
 import {
-	syncOrder, drawOrder, spliceOrder, patchOrder, refreshScopes, snappedShift, closeContextTargets,
+	Scene2D, View2D, NodeRef, NodeId2D, DrawKind, Changed, NO_NODE_2D, NO_SLOT,
+} from "./node";
+import {
+	syncOrder, syncShown, drawOrder, spliceOrder, patchOrder, refreshScopes, snappedShift,
+	closeContextTargets,
 } from "./render";
 import {
 	openBracket,
@@ -10,6 +13,7 @@ import {
 	paintIndex,
 	endPatch,
 	enterCamera,
+	clipCamera,
 } from "./draw";
 import { DrawContext2D, NO_REPAINT, PaintState, useContext, retireContext } from "./displayList";
 import { void2dReleaseList } from "./batcher";
@@ -21,9 +25,12 @@ import { advanceBlink, blinkDueSeconds, cursorShown, labelTexts, NO_LABEL_TEXT }
 import {
 	Color,
 	Transform2D,
+	Bounds2D,
+	Camera,
 	ScaleMode,
 	Vec2,
 	camera,
+	emptyBounds,
 	viewMatrix,
 	identity2d,
 	trs2d,
@@ -35,12 +42,15 @@ import {
 } from "../gpu/door";
 import { RenderTarget } from "../gpu/target";
 
-export function create(this typeof View2D): View2D {
+export function create(this typeof View2D, primary: boolean): View2D {
 	const context: DrawContext2D = DrawContext2D.create();
 	return {
 		context: context, spareContext: DrawContext2D.twin(context.id),
 		viewMat: identity2d(), viewShift: vec2(0.0, 0.0), viewFold: 1.0, culledShift: vec2(0.0, 0.0),
-		viewInit: false,
+		viewInit: false, primary: primary,
+		cam: camera(), scaleMode: ScaleMode.Resize, designW: 0.0, designH: 0.0,
+		layers: [], viewX: 0.0, viewY: 0.0, viewW: 1.0, viewH: 1.0, clipViewport: true,
+		viewport: emptyBounds(), ownWorlds: false, worlds: [], moved: [], culls: [],
 	};
 }
 
@@ -58,12 +68,94 @@ export function create(this typeof Scene2D, clear: Color): Scene2D {
 		anims: [], freeAnims: [], colorMatrices: [], freeColorMatrices: [],
 		meshes: [], freeMeshes: [], tileGroups: [], tileCells: [],
 		tileEdits: [], freeTileGroups: [], retile: [], retiled: 0, scrolls: [], freeScrolls: [],
-		stack: [], root: NO_NODE_2D, view: View2D.create(),
+		stack: [], root: NO_NODE_2D, view: View2D.create(true), views: [],
 		clear: clear, cam: camera(), scaleMode: ScaleMode.Resize, designW: 0.0, designH: 0.0,
 		defaultSmooth: true, culls: [],
 	};
 	s.root = s.newRow(DrawKind.Group, NO_NODE_2D);
 	return s;
+}
+
+// h2d `new Camera(scene)`: a view over the same tree, drawn after every view made before it in
+// the scene's one pass. It draws every layer over the whole window, clipped to its viewport.
+export function addView(this s: Scene2D): View2D {
+	s.requireOpen("addView");
+	if (s.view.context.prepared) {
+		console.log("void2d: addView between prepare and drawScreen");
+		unreachable;
+	}
+	const v: View2D = View2D.create(false);
+	s.views.push(v);
+	return v;
+}
+
+export function setViewport(this v: View2D, x: float32, y: float32, w: float32, h: float32): View2D {
+	if (!(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0)) {
+		console.log(`void2d: setViewport(${x}, ${y}, ${w}, ${h}) is not a part of the window; ` +
+			"each is a fraction of it, from 0 to 1");
+		unreachable;
+	}
+	v.viewX = x;
+	v.viewY = y;
+	v.viewW = w;
+	v.viewH = h;
+	v.viewInit = false;
+	return v;
+}
+
+// h2d's opt-out: a view that does not clip draws past its viewport, as an h2d Camera does by default.
+export function setClipViewport(this v: View2D, clip: boolean): View2D {
+	v.clipViewport = clip;
+	v.viewInit = false;
+	return v;
+}
+
+export function setScaleMode(
+	this v: View2D,
+	mode: ScaleMode,
+	designW: float32,
+	designH: float32,
+): View2D {
+	if (v.primary) {
+		console.log("void2d: setScaleMode on a scene's primary view; Scene2D.setScaleMode sets it");
+		unreachable;
+	}
+	v.scaleMode = mode;
+	v.designW = designW;
+	v.designH = designH;
+	return v;
+}
+
+// The children of the scene root the view draws, h2d's layers. Each is checked here; a layer
+// later freed or moved under another node is no longer one, and the view stops drawing it.
+export function setLayers(this v: View2D, layers: NodeRef[]): View2D {
+	if ((layers.length as int32) == 0) {
+		console.log("void2d: setLayers with no layer; showAllLayers draws every one");
+		unreachable;
+	}
+	let ids: Vec<NodeId2D> = [];
+	for (const n of layers) {
+		const i: int32 = n.liveRow("setLayers");
+		const s: Scene2D = n.scene;
+		if (!s.holdsView(v)) {
+			console.log(`void2d: setLayers with node ${i} of a scene the view does not belong to`);
+			unreachable;
+		}
+		if (s.parents[i] != s.root) {
+			console.log(`void2d: setLayers on node ${i}, which is not a child of the scene root`);
+			unreachable;
+		}
+		ids.push(n.id);
+	}
+	v.layers = ids;
+	v.viewInit = false;
+	return v;
+}
+
+export function showAllLayers(this v: View2D): View2D {
+	v.layers = [];
+	v.viewInit = false;
+	return v;
 }
 
 export function add(this s: Scene2D, c: NodeRef): NodeRef {
@@ -73,16 +165,26 @@ export function add(this s: Scene2D, c: NodeRef): NodeRef {
 
 export function close(this s: Scene2D): void {
 	s.requireOpen("close");
-	const id: int32 = s.view.context.id;
+	retireView(s.view);
+	for (const v of s.views) { retireView(v); }
+	s.closeRows();
+}
+
+function retireView(v: View2D): void {
+	const id: int32 = v.context.id;
 	closeContextTargets(id);
 	void2dReleaseList(id);
 	retireContext(id);
-	s.closeRows();
 }
 
 export function releaseGpu(this s: Scene2D): void {
 	s.requireOpen("releaseGpu");
-	const l: DrawContext2D = s.view.context;
+	releaseViewGpu(s.view);
+	for (const v of s.views) { releaseViewGpu(v); }
+}
+
+function releaseViewGpu(v: View2D): void {
+	const l: DrawContext2D = v.context;
 	if (l.prepared) {
 		console.log(`void2d: releaseGpu Scene2D context ${l.id} between prepare and drawScreen`);
 		unreachable;
@@ -154,11 +256,17 @@ function wholeSceneUnits(window: float32, design: float32, zoom: float64): float
 }
 
 export function designFold(s: Scene2D, wf: float32, hf: float32): float32 {
-	if (s.designW <= 0.0 || s.designH <= 0.0) { return 1.0; }
-	const across: float32 = wf / s.designW;
-	const down: float32 = hf / s.designH;
+	return modeFold(s.scaleMode, s.designW, s.designH, wf, hf);
+}
+
+function modeFold(
+	mode: ScaleMode, designW: float32, designH: float32, wf: float32, hf: float32,
+): float32 {
+	if (designW <= 0.0 || designH <= 0.0) { return 1.0; }
+	const across: float32 = wf / designW;
+	const down: float32 = hf / designH;
 	let fold: float32 = 1.0;
-	match (s.scaleMode) {
+	match (mode) {
 		ScaleMode.Resize => {},
 		ScaleMode.Fixed => {},
 		ScaleMode.Stretch => {
@@ -179,18 +287,24 @@ export function designFold(s: Scene2D, wf: float32, hf: float32): float32 {
 }
 
 export function sceneViewMatrix(s: Scene2D, wf: float32, hf: float32): Transform2D {
-	if (s.designW <= 0.0 || s.designH <= 0.0) {
-		return s.cam.viewMatrix(wf, hf);
+	return modeMatrix(s.cam, s.scaleMode, s.designW, s.designH, wf, hf);
+}
+
+function modeMatrix(
+	cam: Camera, mode: ScaleMode, designW: float32, designH: float32, wf: float32, hf: float32,
+): Transform2D {
+	if (designW <= 0.0 || designH <= 0.0) {
+		return cam.viewMatrix(wf, hf);
 	}
-	const dw: float32 = s.designW;
-	const dh: float32 = s.designH;
+	const dw: float32 = designW;
+	const dh: float32 = designH;
 	let scaleX: float32 = 1.0;
 	let scaleY: float32 = 1.0;
 	let offsetX: float32 = 0.0;
 	let offsetY: float32 = 0.0;
-	match (s.scaleMode) {
+	match (mode) {
 		ScaleMode.Resize => {
-			return s.cam.viewMatrix(wf, hf);
+			return cam.viewMatrix(wf, hf);
 		},
 		ScaleMode.Stretch => {
 			scaleX = wf / dw;
@@ -225,7 +339,46 @@ export function sceneViewMatrix(s: Scene2D, wf: float32, hf: float32): Transform
 			offsetY = (hf - dh * r) * 0.5;
 		},
 	}
-	return trs2d(offsetX, offsetY, 0.0, scaleX, scaleY) * s.cam.viewMatrix(dw, dh);
+	return trs2d(offsetX, offsetY, 0.0, scaleX, scaleY) * cam.viewMatrix(dw, dh);
+}
+
+// The view's viewport in window units, its edges on whole device pixels; the whole window when
+// it covers it, so a one-view scene computes exactly what it did before views.
+function viewportOf(v: View2D, wf: float32, hf: float32, dpi: float32): Bounds2D {
+	if (v.viewX == 0.0 && v.viewY == 0.0 && v.viewW == 1.0 && v.viewH == 1.0) {
+		return { xMin: 0.0, yMin: 0.0, xMax: wf, yMax: hf };
+	}
+	return {
+		xMin: snappedShift(v.viewX * wf, dpi), yMin: snappedShift(v.viewY * hf, dpi),
+		xMax: snappedShift((v.viewX + v.viewW) * wf, dpi),
+		yMax: snappedShift((v.viewY + v.viewH) * hf, dpi),
+	};
+}
+
+// The camera and scale mode over the viewport's size, then moved to its corner (h2d adds
+// `scene.width * viewX` to the camera's absX).
+function cameraMatrix(s: Scene2D, v: View2D, vp: Bounds2D): Transform2D {
+	const w: float32 = vp.xMax - vp.xMin;
+	const h: float32 = vp.yMax - vp.yMin;
+	const m: Transform2D = v.primary
+		? sceneViewMatrix(s, w, h)
+		: modeMatrix(v.cam, v.scaleMode, v.designW, v.designH, w, h);
+	if (vp.xMin == 0.0 && vp.yMin == 0.0) { return m; }
+	return { ...m, tx: m.tx + vp.xMin, ty: m.ty + vp.yMin };
+}
+
+function foldOf(s: Scene2D, v: View2D, vp: Bounds2D): float32 {
+	const w: float32 = vp.xMax - vp.xMin;
+	const h: float32 = vp.yMax - vp.yMin;
+	return v.primary ? designFold(s, w, h) : modeFold(v.scaleMode, v.designW, v.designH, w, h);
+}
+
+function enterView(s: Scene2D, v: View2D, wf: float32, hf: float32): void {
+	enterCamera(s.root, v.viewShift.x, v.viewShift.y);
+	const r: Bounds2D = v.viewport;
+	if (v.clipViewport && (r.xMin != 0.0 || r.yMin != 0.0 || r.xMax != wf || r.yMax != hf)) {
+		clipCamera(r.xMin, r.yMin, r.xMax - r.xMin, r.yMax - r.yMin);
+	}
 }
 
 export function present(this s: Scene2D): void {
@@ -247,12 +400,21 @@ export function isDirty(this s: Scene2D): boolean {
 		when (voidProfiler) { profilerPolledDirty(); }
 		return true;
 	}
-	const nv: Transform2D = sceneViewMatrix(s, l.paintedW, l.paintedH);
-	const moved: boolean = linearPart(nv) != v.viewMat || shiftOf(nv, l.paintedDpi) != v.viewShift;
+	let moved: boolean = viewMoved(s, v);
+	for (const w of s.views) {
+		if (viewMoved(s, w)) { moved = true; }
+	}
 	when (voidProfiler) {
 		if (moved) { profilerPolledDirty(); }
 	}
 	return moved;
+}
+
+function viewMoved(s: Scene2D, v: View2D): boolean {
+	const l: DrawContext2D = v.context;
+	if (!l.painted || !v.viewInit) { return true; }
+	const nv: Transform2D = cameraMatrix(s, v, viewportOf(v, l.paintedW, l.paintedH, l.paintedDpi));
+	return linearPart(nv) != v.viewMat || shiftOf(nv, l.paintedDpi) != v.viewShift;
 }
 
 function linearPart(m: Transform2D): Transform2D {
@@ -283,13 +445,25 @@ function mostlyDirty(s: Scene2D): boolean {
 
 export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
 	s.requireOpen("paint");
+	paintPrimary(s, wf, hf, dpi);
+	if ((s.views.length as int32) == 0) { return; }
+	for (const v of s.views) { recordView(s, v, wf, hf, dpi); }
+	useContext(s.view.context);
+}
+
+function paintPrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
 	const v: View2D = s.view;
+	if (v.cam != camera()) {
+		console.log("void2d: the primary view's camera is Scene2D.cam; its View2D.cam is not read");
+		unreachable;
+	}
 	s.retiled = 0;
 	s.propagationVisits = 0;
 	useContext(v.context);
 	setSceneSmooth(s.defaultSmooth);
 	openBracket(wf, hf, dpi);
-	const nv: Transform2D = sceneViewMatrix(s, wf, hf);
+	const vp: Bounds2D = viewportOf(v, wf, hf, dpi);
+	const nv: Transform2D = cameraMatrix(s, v, vp);
 	const linear: Transform2D = linearPart(nv);
 	const viewChanged: boolean = !v.viewInit || linear != v.viewMat;
 	if (viewChanged) {
@@ -297,7 +471,8 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 		v.viewInit = true;
 	}
 	v.viewShift = shiftOf(nv, dpi);
-	v.viewFold = designFold(s, wf, hf);
+	v.viewFold = foldOf(s, v, vp);
+	v.viewport = vp;
 	s.refreshOrder();
 	const l: DrawContext2D = v.context;
 	const kept: boolean = l.painted && !viewChanged && !mostlyDirty(s) &&
@@ -322,7 +497,7 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 		next.originY = 0.0;
 		setSceneSmooth(s.defaultSmooth);
 		startContext();
-		enterCamera(s.root, v.viewShift.x, v.viewShift.y);
+		enterView(s, v, wf, hf);
 		s.spliceOrder(l, wf, hf);
 		v.spareContext = l;
 		v.context = next;
@@ -330,13 +505,16 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 		s.repainted = s.repaint.length as int32;
 	} else {
 		startContext();
-		enterCamera(s.root, v.viewShift.x, v.viewShift.y);
+		enterView(s, v, wf, hf);
 		s.syncOrder(v.viewMat, viewChanged);
 		s.drawOrder(wf, hf);
 		s.repainted = NO_REPAINT;
 	}
 	v.culledShift = v.viewShift;
-	const done: DrawContext2D = v.context;
+	finishPaint(s, v.context, wf, hf, dpi);
+}
+
+function finishPaint(s: Scene2D, done: DrawContext2D, wf: float32, hf: float32, dpi: float32): void {
 	finishRecording();
 	done.paintEnd = paintIndex();
 	done.painted = true;
@@ -345,6 +523,62 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 	done.paintedDpi = dpi;
 	done.paintedSmooth = s.defaultSmooth;
 	done.paintedGeneration = contextGeneration();
+}
+
+// An added view records in full whenever the scene paints: its rows are culled, clipped and
+// placed for it, so the primary's patch and splice bookkeeping, keyed by its own display list,
+// says nothing about it. The rows it reads are the primary's worlds when the linear parts
+// match, else its own, synced over its layers only.
+function recordView(s: Scene2D, v: View2D, wf: float32, hf: float32, dpi: float32): void {
+	const primary: View2D = s.view;
+	useContext(v.context);
+	setSceneSmooth(s.defaultSmooth);
+	openBracket(wf, hf, dpi);
+	const vp: Bounds2D = viewportOf(v, wf, hf, dpi);
+	const nv: Transform2D = cameraMatrix(s, v, vp);
+	const linear: Transform2D = linearPart(nv);
+	const own: boolean = linear != primary.viewMat;
+	const rows: int32 = s.kinds.length as int32;
+	const grown: boolean = own && (v.worlds.length as int32) < rows;
+	const viewChanged: boolean = !v.viewInit || linear != v.viewMat || (own && !v.ownWorlds) ||
+		grown;
+	v.viewMat = linear;
+	v.viewInit = true;
+	v.viewShift = shiftOf(nv, dpi);
+	v.viewFold = foldOf(s, v, vp);
+	v.viewport = vp;
+	v.ownWorlds = own;
+	while ((v.culls.length as int32) < rows) { v.culls.push(emptyBounds()); }
+	while (own && (v.worlds.length as int32) < rows) {
+		v.worlds.push(identity2d());
+		v.moved.push(false);
+	}
+	parkView(s, v);
+	s.view = v;
+	const reused: int32 = s.reused;
+	startContext();
+	enterView(s, v, wf, hf);
+	if (own) { s.syncShown(v.viewMat, viewChanged); }
+	s.drawOrder(wf, hf);
+	v.culledShift = v.viewShift;
+	finishPaint(s, v.context, wf, hf, dpi);
+	s.reused = reused;
+	s.view = primary;
+	parkView(s, v);
+}
+
+// Swaps the view's rows with the scene's: the scene's arrays always hold the recording view's.
+function parkView(s: Scene2D, v: View2D): void {
+	const culls: Vec<Bounds2D> = move s.culls;
+	s.culls = move v.culls;
+	v.culls = move culls;
+	if (!v.ownWorlds) { return; }
+	const worlds: Vec<Transform2D> = move s.worlds;
+	s.worlds = move v.worlds;
+	v.worlds = move worlds;
+	const moved: Vec<boolean> = move s.moved;
+	s.moved = move v.moved;
+	v.moved = move moved;
 }
 
 export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
@@ -360,6 +594,7 @@ export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32)
 	s.paint(wf, hf, dpi);
 	s.refreshScopes();
 	s.view.context.prepare();
+	for (const v of s.views) { v.context.prepare(); }
 	s.clearChanges();
 	s.retryRefused();
 }
@@ -367,6 +602,7 @@ export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32)
 export function drawScreen(this s: Scene2D): void {
 	s.requireOpen("drawScreen");
 	s.view.context.drawScreen();
+	for (const v of s.views) { v.context.drawScreen(); }
 }
 
 function paintedOnScreen(s: Scene2D, i: int32): boolean {
@@ -416,6 +652,11 @@ export function drawScreenUntil(this s: Scene2D, slot: NodeRef): void {
 
 export function drawTarget(this s: Scene2D, target: RenderTarget): void {
 	s.requireOpen("drawTarget");
+	if ((s.views.length as int32) > 0) {
+		console.log("void2d: drawTarget on a scene with added views; each view's pass would clear " +
+			"the target, so only a one-view scene draws into one");
+		unreachable;
+	}
 	s.view.context.drawTarget(target, s.clear);
 }
 

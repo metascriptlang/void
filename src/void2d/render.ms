@@ -512,6 +512,40 @@ export function syncOrder(this s: Scene2D, view: Transform2D, viewChanged: boole
 		if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
 	}
 }
+// A row the recording view draws: every row but a child of the root its layers leave out.
+function layerShown(s: Scene2D, i: int32): boolean {
+	const v: View2D = s.view;
+	if ((v.layers.length as int32) == 0 || s.parents[i] != s.root) { return true; }
+	for (let k: int32 = 0; k < (v.layers.length as int32); k++) {
+		if (v.layers[k].index == i && v.layers[k].generation == s.generations[i]) { return true; }
+	}
+	return false;
+}
+
+// syncOrder over the layers an added view with worlds of its own draws; the primary view syncs
+// every row, because queries and the views that share its worlds read them.
+export function syncShown(this s: Scene2D, view: Transform2D, viewChanged: boolean): void {
+	const n: int32 = s.order.length as int32;
+	let p: int32 = 0;
+	while (p < n) {
+		const i: int32 = s.order[p];
+		if (!layerShown(s, i)) {
+			p = s.orderEnd[p];
+		} else {
+			const up: int32 = s.parents[i];
+			const parentMoved: boolean = p == 0 ? viewChanged : s.moved[up];
+			const moved: boolean = parentMoved || s.changed[i].has(Changed.Local);
+			if (moved) {
+				s.worlds[i] = (p == 0 ? view : s.childWorld(up)) * s.localMatrices[i];
+			}
+			s.moved[i] = moved;
+			if (s.kinds[i] === DrawKind.Label) { shapeIfChanged(s, i); }
+			if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
+			p = p + 1;
+		}
+	}
+}
+
 const deviceGrid: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
 
 function sharedGlyphView(): uint32 {
@@ -1884,7 +1918,7 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 			s.laneMarks.push(commandCount());
 		}
 		const a: float32 = p == 0 ? 1.0 : s.alphas[s.parents[i]];
-		if (!s.orders[i].visible) {
+		if (!s.orders[i].visible || !layerShown(s, i)) {
 			markRows(s, p, end, PaintState.Unpainted);
 			p = end;
 		} else if (filtered(s, i)) {

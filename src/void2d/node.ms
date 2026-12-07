@@ -245,7 +245,8 @@ export struct TileGroupRow {
 
 // The half of a frame that belongs to one view of the tree: its display list and the spare it
 // splices from, the linear part of its view baked into the worlds, the whole-pixel shift its camera
-// scope applies, and the shift its culls were taken at.
+// scope applies, and the shift its culls were taken at. A scene owns one (`primary`) and draws the
+// views `addView` made after it, each in one pass over the tree synced once (h2d `Scene.cameras`).
 export interface View2D {
 	context: DrawContext2D;
 	spareContext: DrawContext2D;
@@ -254,6 +255,29 @@ export interface View2D {
 	viewFold: float32;
 	culledShift: Vec2;
 	viewInit: boolean;
+	primary: boolean;
+	// An added view's camera and scale mode. The primary view's are Scene2D's `cam` and
+	// `setScaleMode`, as h2d keeps `Scene.camera` and `Scene.scaleMode`.
+	cam: Camera;
+	scaleMode: ScaleMode;
+	designW: float32;
+	designH: float32;
+	// The children of the root it draws (h2d `Camera.layerVisible`); empty draws every one.
+	layers: Vec<NodeId2D>;
+	// The viewport as fractions of the window (h2d `viewportX`..`viewportHeight` over the scene
+	// size), and `viewport`, the rect it was last recorded at in window units.
+	viewX: float32;
+	viewY: float32;
+	viewW: float32;
+	viewH: float32;
+	clipViewport: boolean;
+	viewport: Bounds2D;
+	// An added view whose linear part differs from the primary's keeps worlds of its own; while
+	// another view records, these hold its rows, and the scene's arrays the recording view's.
+	ownWorlds: boolean;
+	worlds: Vec<Transform2D>;
+	moved: Vec<boolean>;
+	culls: Vec<Bounds2D>;
 }
 
 export interface Scene2D {
@@ -317,6 +341,7 @@ export interface Scene2D {
 	stack: Vec<int32>;
 	root: int32;
 	view: View2D;
+	views: View2D[];
 	clear: Color;
 	cam: Camera;
 	scaleMode: ScaleMode;
@@ -523,6 +548,14 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 	s.queued.push(0);
 	s.propagated.push(0);
 	return i;
+}
+
+export function holdsView(this s: Scene2D, v: View2D): boolean {
+	if (v === s.view) { return true; }
+	for (const w of s.views) {
+		if (w === v) { return true; }
+	}
+	return false;
 }
 
 export function refOf(this s: Scene2D, i: int32): NodeRef {

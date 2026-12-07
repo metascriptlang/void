@@ -998,6 +998,13 @@ export function enterCamera(row: int32, dx: float32, dy: float32): void {
 	l.cameraScope = l.scopeNow;
 }
 
+// A view's viewport scissors everything its camera scope holds (the scope rect is what the replay
+// clips each command to), so a view clips with no viewport call on the device.
+export function clipCamera(x: float32, y: float32, w: float32, h: float32): void {
+	const l: DrawContext2D = currentContext();
+	l.scopes[l.cameraScope] = { ...l.scopes[l.cameraScope], x: x, y: y, w: w, h: h };
+}
+
 export function enterScope(
 	row: int32, tl: Vec2, tr: Vec2, br: Vec2, bl: Vec2, dx: float32, dy: float32,
 ): void {
