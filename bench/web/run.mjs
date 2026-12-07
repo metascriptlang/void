@@ -67,7 +67,7 @@ async function buildOne(name) {
 		execFileSync('sh', ['scripts/build-web.sh'], {
 			cwd: root, stdio: 'inherit',
 			env: {
-				...process.env, VOID_WEB_MSCFLAGS: '--release', VOID_WEB_ENTRY: `bench/web/cases/${scene}/void/${scene}.ms`,
+				...process.env, VOID_WEB_MSCFLAGS: process.env.BENCH_VOID_MSCFLAGS || '--release', VOID_WEB_ENTRY: `bench/web/cases/${scene}/void/${scene}.ms`,
 				VOID_WEB_JS_ENTRY: `bench/web/cases/${scene}/void/${scene}Web.jms`, VOID_WEB_DEST: join(outDir, 'void'), VOID_WEB_LOGDIR: logs,
 				VOID_WEB_PRELOAD: '', VOID_WEB_JS_ASSETS: '', VOID_WEB_BACKENDS: voidBackends[name],
 			},

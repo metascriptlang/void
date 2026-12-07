@@ -90,6 +90,8 @@ the Mac the person works on:
 - `BENCH_PROFILE_MS=<ms>` records a DevTools CPU profile of each page's first `<ms>` into
   `out/bench/profiles/<scene>-<implementation>.cpuprofile`. A page that times out reports how many frames ran
   and their median CPU.
+- `BENCH_VOID_MSCFLAGS` replaces the Void builds' `--release` (`--release --passL=--profiling-funcs` keeps wasm function names
+  for a profile).
 - `BENCH_VOID_COMMIT` and `BENCH_MSC` name the tree and the msc build in the result, because a remote
   copy has no `.git`.
 
