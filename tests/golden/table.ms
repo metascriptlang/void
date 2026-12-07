@@ -532,6 +532,10 @@ export function sceneRows(): SceneRow[] {
 			steps: 0, demo: false },
 		{ name: "filter/mask", phase: "P8", width: 320, height: 200, dpi: 1.0,
 			steps: 0, demo: false },
+		{ name: "shader/drawable", phase: "9a", width: 256, height: 160, dpi: 1.0,
+			steps: 0, demo: false },
+		{ name: "shader/filter", phase: "9a", width: 256, height: 160, dpi: 1.0,
+			steps: 0, demo: false },
 	];
 }
 
@@ -551,6 +555,7 @@ export function sceneDrawCounts(): int32[] {
 		1, 1, 1, 1, 1, 1, 1,
 		1, 1, 1, 2, 1, 2, 1, 2, 1, 2,
 		8, 6,
+		5, 2,
 	];
 }
 
@@ -565,6 +570,7 @@ export function sceneRenderTargetCounts(): int32[] {
 		0, 0, 0, 0, 0, 0, 0,
 		0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
 		0, 19,
+		0, 8,
 	];
 }
 

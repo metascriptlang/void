@@ -7,7 +7,12 @@
 // draw a known defect on purpose, so that the commit which fixes the defect has to
 // regenerate exactly that group and nothing else.
 
-import { NodeRef, Scene2D, TileCell } from "../../src/void2d/node";
+import { NodeRef, Scene2D, TileCell, shaderFilter } from "../../src/void2d/node";
+import { shader2d } from "../../src/void2d/appShader";
+import { PixelColor } from "../../src/void2d/shader2d";
+import { Vec4f, vec4f } from "../../src/shader/std";
+import { uniformSize, writeUniform } from "../../src/shader/uniform";
+import { zeroFloats } from "../../src/void2d/zeros";
 import { Align, TextRun, Truncate, UnderlineStyle } from "../../src/void2d/textLayout";
 import { TextDirection } from "../../src/void2d/textDirection";
 import {
@@ -1791,6 +1796,71 @@ function filterHost(s: Scene2D, x: float32, y: float32): NodeRef {
 	return host;
 }
 
+// ===== shader/ — an app's PixelColor segment on a drawable and as a filter step (h2d
+// Drawable.addShader, h2d.filter.Shader). Both segments are arithmetic on a premultiplied colour.
+struct GoldenTint {
+	tint: Vec4f;
+	amount: float32;
+}
+
+struct GoldenTintBindings {
+	goldenTint: GoldenTint;
+}
+
+function goldenTinted(pixel: PixelColor, b: GoldenTintBindings): PixelColor {
+	const target: Vec4f = b.goldenTint.tint * pixel.color.w;
+	return { color: pixel.color + (target - pixel.color) * b.goldenTint.amount, uv: pixel.uv };
+}
+
+function goldenInverted(pixel: PixelColor): PixelColor {
+	const c: Vec4f = pixel.color;
+	return { color: vec4f(c.w - c.x, c.w - c.y, c.w - c.z, c.w), uv: pixel.uv };
+}
+
+shader2d(goldenTint, goldenTinted);
+shader2d(goldenInvert, goldenInverted);
+
+function goldenTintBlock(r: float32, g: float32, b: float32, amount: float32): float32[] {
+	const params: GoldenTint = { tint: vec4f(r, g, b, 1.0), amount: amount };
+	const block: float32[] = zeroFloats(uniformSize<GoldenTint>() / 4);
+	writeUniform<GoldenTint>(block, 0, params);
+	return block;
+}
+
+// The same three drawables twice, the right copy of each through an app shader: a Graphics
+// mesh (vertex program), a sprite (sprite program) and a bordered box (UI program).
+function shaderDrawable(): Scene2D {
+	const s = Scene2D.create(DARK);
+	s.add(filterSubject(s).at(16.0, 12.0));
+	s.add(filterSubject(s).at(140.0, 12.0)).setShader(goldenTint,
+		goldenTintBlock(0.20, 0.45, 1.0, 0.6));
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(16.0, 86.0));
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(90.0, 86.0)).setShader(goldenInvert, []);
+	const card = s.add(s.rect(60.0, 50.0, rgba(0.25, 0.55, 0.95, 1.0)).at(176.0, 92.0));
+	card.setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(9.0),
+		BorderWidths.uniform(2.0),
+		rgba(0.95, 0.95, 1.0, 1.0),
+	));
+	card.setShader(goldenTint, goldenTintBlock(1.0, 0.30, 0.10, 0.5));
+	return s;
+}
+
+// A Shader step alone, and one after a blur, each composited like a Blur step.
+function shaderFilterScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const inverted = filterHost(s, 20.0, 40.0);
+	inverted.setFilter(shaderFilter(goldenInvert, []));
+	s.add(inverted);
+	const tinted = filterHost(s, 140.0, 40.0);
+	tinted.setFilters([
+		blurFilter(3.0),
+		shaderFilter(goldenTint, goldenTintBlock(0.10, 0.90, 0.40, 0.7)),
+	]);
+	s.add(tinted);
+	return s;
+}
+
 function filterBlur(): Scene2D {
 	const s = Scene2D.create(DARK);
 	const host = filterHost(s, 40.0, 40.0);
@@ -2473,5 +2543,7 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "text/outlineSdfSeam", build: textOutlineSdfSeam },
 		{ name: "clip/roundedMask", build: clipRoundedMask },
 		{ name: "filter/mask", build: filterMask },
+		{ name: "shader/drawable", build: shaderDrawable },
+		{ name: "shader/filter", build: shaderFilterScene },
 	];
 }
