@@ -89,7 +89,7 @@ for (let frames: int32 = 1; frames <= total; frames++) {
 	scene.paint(w, h, 1.0);
 	const tp = performance.now();
 	scene.refreshScopes();
-	scene.context.prepare();
+	scene.view.context.prepare();
 	scene.clearChanges();
 	scene.retryRefused();
 	const t2 = performance.now();

@@ -1,4 +1,4 @@
-import { Scene2D, NodeRef, DrawKind, Changed, NO_NODE_2D, NO_SLOT } from "./node";
+import { Scene2D, View2D, NodeRef, DrawKind, Changed, NO_NODE_2D, NO_SLOT } from "./node";
 import {
 	syncOrder, drawOrder, spliceOrder, patchOrder, refreshScopes, snappedShift, closeContextTargets,
 } from "./render";
@@ -35,8 +35,16 @@ import {
 } from "../gpu/door";
 import { RenderTarget } from "../gpu/target";
 
-export function create(this typeof Scene2D, clear: Color): Scene2D {
+export function create(this typeof View2D): View2D {
 	const context: DrawContext2D = DrawContext2D.create();
+	return {
+		context: context, spareContext: DrawContext2D.twin(context.id),
+		viewMat: identity2d(), viewShift: vec2(0.0, 0.0), viewFold: 1.0, culledShift: vec2(0.0, 0.0),
+		viewInit: false,
+	};
+}
+
+export function create(this typeof Scene2D, clear: Color): Scene2D {
 	const s: Scene2D = {
 		closed: false,
 		generations: [], free: [], retired: 0, kinds: [], payloads: [], changed: [], dirty: [],
@@ -50,11 +58,9 @@ export function create(this typeof Scene2D, clear: Color): Scene2D {
 		anims: [], freeAnims: [], colorMatrices: [], freeColorMatrices: [],
 		meshes: [], freeMeshes: [], tileGroups: [], tileCells: [],
 		tileEdits: [], freeTileGroups: [], retile: [], retiled: 0, scrolls: [], freeScrolls: [],
-		stack: [], root: NO_NODE_2D,
-		context: context, spareContext: DrawContext2D.twin(context.id),
+		stack: [], root: NO_NODE_2D, view: View2D.create(),
 		clear: clear, cam: camera(), scaleMode: ScaleMode.Resize, designW: 0.0, designH: 0.0,
-		viewMat: identity2d(), viewShift: vec2(0.0, 0.0), viewFold: 1.0, culledShift: vec2(0.0, 0.0),
-		viewInit: false, defaultSmooth: true, culls: [],
+		defaultSmooth: true, culls: [],
 	};
 	s.root = s.newRow(DrawKind.Group, NO_NODE_2D);
 	return s;
@@ -67,7 +73,7 @@ export function add(this s: Scene2D, c: NodeRef): NodeRef {
 
 export function close(this s: Scene2D): void {
 	s.requireOpen("close");
-	const id: int32 = s.context.id;
+	const id: int32 = s.view.context.id;
 	closeContextTargets(id);
 	void2dReleaseList(id);
 	retireContext(id);
@@ -76,7 +82,7 @@ export function close(this s: Scene2D): void {
 
 export function releaseGpu(this s: Scene2D): void {
 	s.requireOpen("releaseGpu");
-	const l: DrawContext2D = s.context;
+	const l: DrawContext2D = s.view.context;
 	if (l.prepared) {
 		console.log(`void2d: releaseGpu Scene2D context ${l.id} between prepare and drawScreen`);
 		unreachable;
@@ -234,14 +240,15 @@ export function present(this s: Scene2D): void {
 // "Determinism preconditions").
 export function isDirty(this s: Scene2D): boolean {
 	s.requireOpen("isDirty");
-	const l: DrawContext2D = s.context;
+	const v: View2D = s.view;
+	const l: DrawContext2D = v.context;
 	if (!l.painted || s.structureChanged || (s.dirty.length as int32) > 0) { return true; }
 	if (s.defaultSmooth != l.paintedSmooth || l.paintedGeneration != contextGeneration()) {
 		when (voidProfiler) { profilerPolledDirty(); }
 		return true;
 	}
 	const nv: Transform2D = sceneViewMatrix(s, l.paintedW, l.paintedH);
-	const moved: boolean = linearPart(nv) != s.viewMat || shiftOf(nv, l.paintedDpi) != s.viewShift;
+	const moved: boolean = linearPart(nv) != v.viewMat || shiftOf(nv, l.paintedDpi) != v.viewShift;
 	when (voidProfiler) {
 		if (moved) { profilerPolledDirty(); }
 	}
@@ -276,22 +283,23 @@ function mostlyDirty(s: Scene2D): boolean {
 
 export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
 	s.requireOpen("paint");
+	const v: View2D = s.view;
 	s.retiled = 0;
 	s.propagationVisits = 0;
-	useContext(s.context);
+	useContext(v.context);
 	setSceneSmooth(s.defaultSmooth);
 	openBracket(wf, hf, dpi);
 	const nv: Transform2D = sceneViewMatrix(s, wf, hf);
 	const linear: Transform2D = linearPart(nv);
-	const viewChanged: boolean = !s.viewInit || linear != s.viewMat;
+	const viewChanged: boolean = !v.viewInit || linear != v.viewMat;
 	if (viewChanged) {
-		s.viewMat = linear;
-		s.viewInit = true;
+		v.viewMat = linear;
+		v.viewInit = true;
 	}
-	s.viewShift = shiftOf(nv, dpi);
-	s.viewFold = designFold(s, wf, hf);
+	v.viewShift = shiftOf(nv, dpi);
+	v.viewFold = designFold(s, wf, hf);
 	s.refreshOrder();
-	const l: DrawContext2D = s.context;
+	const l: DrawContext2D = v.context;
 	const kept: boolean = l.painted && !viewChanged && !mostlyDirty(s) &&
 		l.paintedW == wf && l.paintedH == hf && l.paintedDpi == dpi &&
 		l.paintedSmooth == s.defaultSmooth && l.paintedGeneration == contextGeneration();
@@ -299,11 +307,11 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 		endPatch(l.paintEnd);
 		s.patches = s.patches + 1;
 		s.repainted = s.repaint.length as int32;
-		s.culledShift = s.viewShift;
+		v.culledShift = v.viewShift;
 		return;
 	}
 	if (kept) {
-		const next: DrawContext2D = s.spareContext;
+		const next: DrawContext2D = v.spareContext;
 		useContext(next);
 		next.frameDpi = dpi;
 		next.fbW = wf;
@@ -314,21 +322,21 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 		next.originY = 0.0;
 		setSceneSmooth(s.defaultSmooth);
 		startContext();
-		enterCamera(s.root, s.viewShift.x, s.viewShift.y);
+		enterCamera(s.root, v.viewShift.x, v.viewShift.y);
 		s.spliceOrder(l, wf, hf);
-		s.spareContext = l;
-		s.context = next;
+		v.spareContext = l;
+		v.context = next;
 		s.splices = s.splices + 1;
 		s.repainted = s.repaint.length as int32;
 	} else {
 		startContext();
-		enterCamera(s.root, s.viewShift.x, s.viewShift.y);
-		s.syncOrder(s.viewMat, viewChanged);
+		enterCamera(s.root, v.viewShift.x, v.viewShift.y);
+		s.syncOrder(v.viewMat, viewChanged);
 		s.drawOrder(wf, hf);
 		s.repainted = NO_REPAINT;
 	}
-	s.culledShift = s.viewShift;
-	const done: DrawContext2D = s.context;
+	v.culledShift = v.viewShift;
+	const done: DrawContext2D = v.context;
 	finishRecording();
 	done.paintEnd = paintIndex();
 	done.painted = true;
@@ -341,8 +349,8 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 
 export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
 	s.requireOpen("prepare");
-	if (s.context.prepared) {
-		console.log(`void2d: prepare Scene2D context ${s.context.id} again before drawScreen`);
+	if (s.view.context.prepared) {
+		console.log(`void2d: prepare Scene2D context ${s.view.context.id} again before drawScreen`);
 		unreachable;
 	}
 	if (passState() != PassState.None) {
@@ -351,25 +359,25 @@ export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32)
 	}
 	s.paint(wf, hf, dpi);
 	s.refreshScopes();
-	s.context.prepare();
+	s.view.context.prepare();
 	s.clearChanges();
 	s.retryRefused();
 }
 
 export function drawScreen(this s: Scene2D): void {
 	s.requireOpen("drawScreen");
-	s.context.drawScreen();
+	s.view.context.drawScreen();
 }
 
 function paintedOnScreen(s: Scene2D, i: int32): boolean {
-	const l: DrawContext2D = s.context;
+	const l: DrawContext2D = s.view.context;
 	return s.slots[i] != NO_SLOT && i < (l.paintStates.length as int32) &&
 		l.paintStates[i] == PaintState.Painted;
 }
 
 export function paintedSlots(this s: Scene2D): NodeRef[] {
 	s.requireOpen("paintedSlots");
-	if (!s.context.prepared) {
+	if (!s.view.context.prepared) {
 		console.log("void2d: paintedSlots with no prepared frame");
 		unreachable;
 	}
@@ -392,7 +400,7 @@ export function drawScreenUntil(this s: Scene2D, slot: NodeRef): void {
 		console.log(`void2d: drawScreenUntil on node ${i}, which is not a layer slot`);
 		unreachable;
 	}
-	const l: DrawContext2D = s.context;
+	const l: DrawContext2D = s.view.context;
 	if (!paintedOnScreen(s, i)) {
 		console.log(`void2d: drawScreenUntil on node ${i}, which the prepared frame did not paint ` +
 			"on the screen");
@@ -408,7 +416,7 @@ export function drawScreenUntil(this s: Scene2D, slot: NodeRef): void {
 
 export function drawTarget(this s: Scene2D, target: RenderTarget): void {
 	s.requireOpen("drawTarget");
-	s.context.drawTarget(target, s.clear);
+	s.view.context.drawTarget(target, s.clear);
 }
 
 export function presentAt(this s: Scene2D, dpi: float32): void {

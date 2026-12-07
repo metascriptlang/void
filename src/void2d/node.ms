@@ -243,6 +243,19 @@ export struct TileGroupRow {
 	retileSerial: int32;
 }
 
+// The half of a frame that belongs to one view of the tree: its display list and the spare it
+// splices from, the linear part of its view baked into the worlds, the whole-pixel shift its camera
+// scope applies, and the shift its culls were taken at.
+export interface View2D {
+	context: DrawContext2D;
+	spareContext: DrawContext2D;
+	viewMat: Transform2D;
+	viewShift: Vec2;
+	viewFold: float32;
+	culledShift: Vec2;
+	viewInit: boolean;
+}
+
 export interface Scene2D {
 	closed: boolean;
 	generations: Vec<int32>;
@@ -303,18 +316,12 @@ export interface Scene2D {
 	freeScrolls: Vec<int32>;
 	stack: Vec<int32>;
 	root: int32;
-	context: DrawContext2D;
-	spareContext: DrawContext2D;
+	view: View2D;
 	clear: Color;
 	cam: Camera;
 	scaleMode: ScaleMode;
 	designW: float32;
 	designH: float32;
-	viewMat: Transform2D;
-	viewShift: Vec2;
-	viewFold: float32;
-	culledShift: Vec2;
-	viewInit: boolean;
 	// What a node's `Smooth.Inherit` resolves to. h2d keeps this on the render context and
 	// defaults it to nearest (`h2d/RenderContext.hx:52`); HEAPS.md "Do not copy from h2d"
 	// rejects that default, because scaled UI and text are the common case here, not pixel
@@ -1948,7 +1955,8 @@ function absoluteMatrix(s: Scene2D, i: int32): Transform2D {
 		m = scrolledLocal(s, top) * m;
 	}
 	if (top != s.root) { return m; }
-	const view: Transform2D = { ...s.viewMat, tx: s.viewShift.x, ty: s.viewShift.y };
+	const v: View2D = s.view;
+	const view: Transform2D = { ...v.viewMat, tx: v.viewShift.x, ty: v.viewShift.y };
 	return view * m;
 }
 

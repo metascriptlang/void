@@ -141,7 +141,7 @@ function frame(): void {
 	if (phase.name.equals("context") && contextGeneration() != generationBefore + 1) {
 		fail("the context generation did not advance");
 	}
-	const targets = scene.context.targetCommandTotal;
+	const targets = scene.view.context.targetCommandTotal;
 	if (targets <= 0) { fail("filtered recording lost its target commands"); }
 	if (!phase.full && targets != lastTargets) {
 		fail("retained frame replaced the recorded target commands");

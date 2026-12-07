@@ -248,7 +248,7 @@ test "switching the overlay on, cycling it and refreshing it leave a host scene 
 	drawFrame(s);
 	profilerCollect();
 	assert !s.isDirty();
-	const retained: int32 = s.context.uiInstanceTotal;
+	const retained: int32 = s.view.context.uiInstanceTotal;
 	profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
 	profilerOverlaySetMode(OverlayMode.Full);
 	profilerOverlayRefresh();
@@ -258,7 +258,7 @@ test "switching the overlay on, cycling it and refreshing it leave a host scene 
 	assert !s.isDirty();
 	assert s.dirty.length == 0;
 	assert !s.structureChanged;
-	assert s.context.uiInstanceTotal == retained;
+	assert s.view.context.uiInstanceTotal == retained;
 }
 
 test "recording the overlay puts its panel against the right and top margins in device pixels" {

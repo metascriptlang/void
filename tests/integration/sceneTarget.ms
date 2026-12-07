@@ -128,7 +128,7 @@ function frame(): void {
 		}
 		if (misuse.equals("open")) { beginScreenPass({ x: 0.0, y: 0.0, z: 0.0, w: 0.0 }); }
 		if (misuse.equals("expired")) { commit(); }
-		if (misuse.equals("dpi")) { subject.context.frameDpi = 0.0; }
+		if (misuse.equals("dpi")) { subject.view.context.frameDpi = 0.0; }
 		if (misuse.equals("destroyed-view")) { destroyView(target.attachment); }
 		if (stage == 5) { red.setColor(rgba(1.0, 0.0, 0.0, 0.5)); }
 		subject.drawTarget(target);

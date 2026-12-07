@@ -48,14 +48,14 @@ when (voidDummy) {
 		frameEnd();
 		s.clearChanges();
 		s.retryRefused();
-		s.context.targetsPending = false;
-		s.context.frameLive = true;
+		s.view.context.targetsPending = false;
+		s.view.context.frameLive = true;
 	}
 
 	function targetBytes(s: Scene2D): Vec<float32> {
 		let out: Vec<float32> = [];
 		for (let i: int32 = 0; i < targetCommandCount() * COMMAND_FLOATS; i++) {
-			out.push(s.context.targetCommands[i]);
+			out.push(s.view.context.targetCommands[i]);
 		}
 		return out;
 	}
@@ -77,7 +77,7 @@ when (voidDummy) {
 		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.splices == splices + 1;
-		assert !h.scene.context.targetsPending;
+		assert !h.scene.view.context.targetsPending;
 		assert sameBytes(before, targetBytes(h.scene));
 		retire(h);
 	}
@@ -91,7 +91,7 @@ when (voidDummy) {
 			h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0), 0);
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.splices == splices + 1;
-		assert !h.scene.context.targetsPending;
+		assert !h.scene.view.context.targetsPending;
 		assert targetCommandCount() == targets;
 		retire(h);
 	}
@@ -106,7 +106,7 @@ when (voidDummy) {
 		extra.remove();
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.splices == splices + 2;
-		assert !h.scene.context.targetsPending;
+		assert !h.scene.view.context.targetsPending;
 		retire(h);
 	}
 
@@ -117,7 +117,7 @@ when (voidDummy) {
 		h.filtered.addChild(h.scene.rect(5.0, 5.0, rgba(1.0, 1.0, 1.0, 1.0)));
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.splices == splices + 1;
-		assert h.scene.context.targetsPending;
+		assert h.scene.view.context.targetsPending;
 		retire(h);
 	}
 
@@ -127,7 +127,7 @@ when (voidDummy) {
 		h.inner.setColor(rgba(1.0, 0.0, 1.0, 1.0));
 		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
 		h.scene.paint(W, H, 1.0);
-		assert h.scene.context.targetsPending;
+		assert h.scene.view.context.targetsPending;
 		retire(h);
 	}
 
@@ -137,7 +137,7 @@ when (voidDummy) {
 		h.holder.move(30.0, 0.0);
 		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
 		h.scene.paint(W, H, 1.0);
-		assert h.scene.context.targetsPending;
+		assert h.scene.view.context.targetsPending;
 		retire(h);
 	}
 
@@ -149,7 +149,7 @@ when (voidDummy) {
 		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.splices == splices + 1;
-		assert !h.scene.context.targetsPending;
+		assert !h.scene.view.context.targetsPending;
 		retire(h);
 	}
 

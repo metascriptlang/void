@@ -21,8 +21,8 @@ function frame(s: Scene2D): Vec<float64> {
 }
 
 function fullFrame(s: Scene2D): Vec<float64> {
-	s.context.painted = false;
-	s.viewInit = false;
+	s.view.context.painted = false;
+	s.view.viewInit = false;
 	return frame(s);
 }
 

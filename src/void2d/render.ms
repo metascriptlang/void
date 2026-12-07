@@ -2,7 +2,7 @@
 // getBounds. Extracted from node.ms so each file has one responsibility.
 
 import {
-	Scene2D, NodeRef, DrawKind, Changed, Content2D, GraphicsMesh, Scroll2D, TileCell, NO_SLOT,
+	Scene2D, View2D, NodeRef, DrawKind, Changed, Content2D, GraphicsMesh, Scroll2D, TileCell, NO_SLOT,
 	NO_NODE_2D, Enclosure, LaneFrame, NO_FRAME,
 } from "./node";
 import { sinf, cosf } from "../math/mat4";
@@ -812,7 +812,7 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 	if (payload == NO_LABEL_TEXT) { return; }
 	const blend: BlendMode = s.paints[i].blend;
 	const scale: float32 = currentRenderScale();
-	const fold: float32 = s.viewFold;
+	const fold: float32 = s.view.viewFold;
 	const designWorld: Transform2D = {
 		a: world.a / fold, b: world.b / fold, c: world.c / fold, d: world.d / fold,
 		tx: world.tx / fold, ty: world.ty / fold,
@@ -1552,7 +1552,7 @@ function drawOwn(s: Scene2D, i: int32, na: float32, vw: float32, vh: float32): v
 	const blank: boolean = s.kinds[i] === DrawKind.Group || s.kinds[i] === DrawKind.Mask
 		|| unpainted;
 	s.culls[i] = scoped || !clipped || blank ? emptyBounds() : reach;
-	const onscreen: boolean = (scoped || seenAt(reach, s.viewShift, vw, vh)) && clipped;
+	const onscreen: boolean = (scoped || seenAt(reach, s.view.viewShift, vw, vh)) && clipped;
 	if (onscreen && !blank) {
 		emitNode(
 			s, i, world, na, col, tl, tr, br, bl,
@@ -1567,8 +1567,8 @@ function seenAt(b: Bounds2D, shift: Vec2, vw: float32, vh: float32): boolean {
 }
 
 function panOrder(s: Scene2D, vw: float32, vh: float32): void {
-	const was: Vec2 = s.culledShift;
-	const now: Vec2 = s.viewShift;
+	const was: Vec2 = s.view.culledShift;
+	const now: Vec2 = s.view.viewShift;
 	const dpi: float32 = currentRenderScale();
 	for (let p: int32 = 0; p < (s.order.length as int32); p++) {
 		const i: int32 = s.order[p];
@@ -1629,10 +1629,10 @@ function enterScopeOf(s: Scene2D, i: int32): void {
 }
 
 export function refreshScopes(this s: Scene2D): void {
-	const l: DrawContext2D = s.context;
+	const l: DrawContext2D = s.view.context;
 	for (let k: int32 = 0; k < l.scopeTotal; k++) {
 		const r = l.scopes[k];
-		const by: Vec2 = k == l.cameraScope ? s.viewShift : localShift(s, r.row, r.scale);
+		const by: Vec2 = k == l.cameraScope ? s.view.viewShift : localShift(s, r.row, r.scale);
 		l.scopes[k] = { ...r, dx: by.x, dy: by.y };
 	}
 }
@@ -1856,7 +1856,7 @@ function filterClean(s: Scene2D, i: int32, old: DrawContext2D): boolean {
 	if (old.targetsPending || !old.frameLive || paintStateIn(old, i) != PaintState.InTarget) {
 		return false;
 	}
-	if (inScope() || s.viewShift != s.culledShift || rowsTouched(s, s.slots[i])) { return false; }
+	if (inScope() || s.view.viewShift != s.view.culledShift || rowsTouched(s, s.slots[i])) { return false; }
 	for (let k: int32 = 0; k < (s.filters[i].steps.length as int32); k++) {
 		const step: Filter = s.filters[i].steps[k];
 		if (step.kind !== FilterKind.Mask) { continue; }
@@ -2045,7 +2045,7 @@ function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
 	if (end.spriteInstances - start.spriteInstances != 1 || end.vertices != start.vertices ||
 		end.uiInstances != start.uiInstances || end.effects != start.effects ||
 		start.effect != NO_EFFECT || end.effect != NO_EFFECT || start.mask != NO_MASK ||
-		(start.scope != NO_SCOPE && start.scope != s.context.cameraScope)) { return false; }
+		(start.scope != NO_SCOPE && start.scope != s.view.context.cameraScope)) { return false; }
 	const world: Transform2D = s.worlds[i];
 	const lb: Bounds2D = localBounds(s, i, false);
 	const tl: Vec2 = vec2(lb.xMin, lb.yMin) * world;
@@ -2056,7 +2056,7 @@ function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
 		xMin: fmin4(tl.x, tr.x, br.x, bl.x), yMin: fmin4(tl.y, tr.y, br.y, bl.y),
 		xMax: fmax4(tl.x, tr.x, br.x, bl.x), yMax: fmax4(tl.y, tr.y, br.y, bl.y),
 	};
-	if (!seenAt(reach, s.viewShift, vw, vh)) { return false; }
+	if (!seenAt(reach, s.view.viewShift, vw, vh)) { return false; }
 	s.culls[i] = reach;
 	return true;
 }
@@ -2074,7 +2074,7 @@ function restampRow(s: Scene2D, i: int32): void {
 	rewriteSprite(
 		at, world, origin.x, origin.y, lb.xMax - lb.xMin, lb.yMax - lb.yMin,
 		t.u0, t.v0, t.u1, t.v1, rgba(color.r, color.g, color.b, color.a * s.alphas[i]));
-	s.context.dirtySprites = true;
+	s.view.context.dirtySprites = true;
 }
 
 function descend(s: Scene2D, d: int32, overlapping: boolean, vw: float32, vh: float32): void {
@@ -2093,7 +2093,7 @@ function descend(s: Scene2D, d: int32, overlapping: boolean, vw: float32, vh: fl
 		s.propagationVisits = s.propagationVisits + 1;
 		const i: int32 = s.order[p];
 		const up: int32 = s.parents[i];
-		const world: Transform2D = (p == 0 ? s.viewMat : s.childWorld(up)) * s.localMatrices[i];
+		const world: Transform2D = (p == 0 ? s.view.viewMat : s.childWorld(up)) * s.localMatrices[i];
 		const alpha: float32 = ((p == 0 ? 1.0 : s.alphas[up]) * s.paints[i].alpha) as float32;
 		const moved: boolean = world != s.worlds[i];
 		if (p > top && !moved && alpha == s.alphas[i] && s.changed[i].isEmpty()) {
@@ -2171,7 +2171,7 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 		}
 		while ((s.dirtySlots.length as int32) > 0) { s.dirtySlots.pop(); }
 	}
-	if (s.viewShift != s.culledShift) { panOrder(s, vw, vh); }
+	if (s.view.viewShift != s.view.culledShift) { panOrder(s, vw, vh); }
 	if (s.scanNeeded) { return false; }
 	for (let k: int32 = 0; k < (s.repaint.length as int32); k++) {
 		const i: int32 = s.repaint[k];
@@ -2226,7 +2226,7 @@ function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32
 	s.culls[i] = emptyBounds();
 	if (b.xMin >= b.xMax || b.yMin >= b.yMax) { return; }
 	const dpi: float32 = currentRenderScale();
-	const plan: FilterPlan = planFilter(b, s.filters[i], s.viewShift, vw, vh, dpi, inScope());
+	const plan: FilterPlan = planFilter(b, s.filters[i], s.view.viewShift, vw, vh, dpi, inScope());
 	// Clipped to the viewport: a target is only ever needed for the part that can be seen.
 	const reach: Bounds2D = inScope() ? emptyBounds() : plan.padded;
 	s.culls[i] = reach;
@@ -2428,7 +2428,7 @@ function scopeShift(s: Scene2D, i: int32, world: Transform2D): Vec2 {
 function liveWorld(s: Scene2D, i: int32): Transform2D {
 	const up: int32 = s.parents[i];
 	if (up != NO_NODE_2D) { return s.childWorldOf(up, liveWorld(s, up)) * s.localMatrices[i]; }
-	if (i == s.root) { return s.viewMat * s.localMatrices[i]; }
+	if (i == s.root) { return s.view.viewMat * s.localMatrices[i]; }
 	return s.localMatrices[i];
 }
 
@@ -2531,7 +2531,7 @@ export function getBounds(this n: NodeRef, ref out: Bounds2D): void {
 		top = up;
 		up = s.parents[up];
 	}
-	if (top == s.root) { shift = vec2(shift.x + s.viewShift.x, shift.y + s.viewShift.y); }
+	if (top == s.root) { shift = vec2(shift.x + s.view.viewShift.x, shift.y + s.view.viewShift.y); }
 	out = emptyBounds();
 	const world: Transform2D = liveWorld(s, i);
 	shiftedBounds(s, i, out, shift, true, true, world);
@@ -2550,7 +2550,8 @@ function hitLocal(s: Scene2D, i: int32, ref p: Vec2): boolean {
 	if (up != NO_NODE_2D) {
 		if (!hitLocal(s, up, p)) { return false; }
 	} else if (i == s.root) {
-		const view: Transform2D = { ...s.viewMat, tx: s.viewShift.x, ty: s.viewShift.y };
+		const v: View2D = s.view;
+		const view: Transform2D = { ...v.viewMat, tx: v.viewShift.x, ty: v.viewShift.y };
 		if (view.a * view.d - view.b * view.c == 0.0) { return false; }
 		p = p * inverse2d(view);
 	}

@@ -210,7 +210,7 @@ function frame(): void {
 	const panel = live;
 	if (panel === null) { fail("panel not initialized"); return; }
 	panel.scene.paint(WIDTH as float32, HEIGHT as float32, DPI as float32);
-	const ctx = panel.scene.context;
+	const ctx = panel.scene.view.context;
 	if (MUTANT != 0) {
 		for (let i: int32 = 0; i < ctx.commandTotal; i++) {
 			const at: int32 = i * COMMAND_FLOATS;

@@ -195,8 +195,8 @@ function frame(s: Scene2D): Recording {
 }
 
 function fullFrame(s: Scene2D): Recording {
-	s.context.painted = false;
-	s.viewInit = false;
+	s.view.context.painted = false;
+	s.view.viewInit = false;
 	return frame(s);
 }
 
@@ -230,8 +230,8 @@ function check(s: Scene2D, what: string, path: string): boolean {
 	reusedByRetained = s.reused;
 	visitsByRetained = s.propagationVisits;
 	const taken: string = s.patches > patches ? "patch" : (s.splices > splices ? "splice" : "full");
-	s.context.painted = false;
-	s.viewInit = false;
+	s.view.context.painted = false;
+	s.view.viewInit = false;
 	s.paint(W, H, 1.0);
 	const full: Recording = capture();
 	const fullRanges: Vec<int32> = ranges(s);
@@ -398,7 +398,7 @@ test "independent dirty leaves keep setter order without propagation stamps" {
 		assert s.repaint[k] == leaves[2 - k].id.index;
 		assert s.propagated[leaves[k].id.index] == 0;
 	}
-	s.context.painted = false;
+	s.view.context.painted = false;
 	assert same(retained, frame(s));
 }
 
@@ -536,22 +536,22 @@ test "a card's colour marks one UI range one record long, and an undone write ma
 	uploaded();
 	frame(s);
 	assert s.repainted == 0;
-	assert !s.context.uploadAll && s.context.dirtyUiTotal == 0;
+	assert !s.view.context.uploadAll && s.view.context.dirtyUiTotal == 0;
 	c.card.setColor(rgba(0.9, 0.1, 0.1, 1.0));
 	frame(s);
 	const start: PaintIndex = paintStartOf(c.card.id.index);
-	assert !s.context.uploadAll;
-	assert s.context.dirtyUiTotal == 1;
-	assert s.context.dirtyUi[0] == start.uiInstances;
-	assert s.context.dirtyUi[1] == start.uiInstances + 1;
-	assert !s.context.dirtySprites && !s.context.dirtyVertices;
+	assert !s.view.context.uploadAll;
+	assert s.view.context.dirtyUiTotal == 1;
+	assert s.view.context.dirtyUi[0] == start.uiInstances;
+	assert s.view.context.dirtyUi[1] == start.uiInstances + 1;
+	assert !s.view.context.dirtySprites && !s.view.context.dirtyVertices;
 	uploaded();
 	c.label.setText("99");
 	c.label.setText("12");
 	frame(s);
 	assert s.repainted == 1;
-	assert !s.context.uploadAll && s.context.dirtyUiTotal == 0;
-	assert !s.context.dirtySprites && !s.context.dirtyVertices;
+	assert !s.view.context.uploadAll && s.view.context.dirtyUiTotal == 0;
+	assert !s.view.context.dirtySprites && !s.view.context.dirtyVertices;
 }
 
 function plainRun(len: int32, color: Color): TextRun {
@@ -577,17 +577,17 @@ test "a caret blink writes the caret's instance and nothing else" {
 	uploaded();
 	s.tick(0.3);
 	frame(s);
-	assert s.repainted == 0 && s.context.dirtyUiTotal == 0;
+	assert s.repainted == 0 && s.view.context.dirtyUiTotal == 0;
 	const patches: int32 = s.patches;
 	s.tick(0.3);
 	const hidden: Recording = frame(s);
 	assert s.patches == patches + 1;
 	assert s.repainted == 1;
 	const end: PaintIndex = paintEndOf(editor);
-	assert s.context.dirtyUiTotal == 1;
-	assert s.context.dirtyUi[0] == end.uiInstances - 1;
-	assert s.context.dirtyUi[1] == end.uiInstances;
-	assert !s.context.dirtySprites && !s.context.dirtyVertices;
+	assert s.view.context.dirtyUiTotal == 1;
+	assert s.view.context.dirtyUi[0] == end.uiInstances - 1;
+	assert s.view.context.dirtyUi[1] == end.uiInstances;
+	assert !s.view.context.dirtySprites && !s.view.context.dirtyVertices;
 	assert same(hidden, fullFrame(s));
 }
 
@@ -599,24 +599,24 @@ test "an edit inside one line of a label writes that line and skips the lines it
 	s.add(editor);
 	frame(s);
 	frame(s);
-	const skipped: int32 = s.context.uiSkipped;
+	const skipped: int32 = s.view.context.uiSkipped;
 	editor.setText("alpha\nbexa\ngamma");
 	assert check(s, "one line edited", "patch");
-	assert s.context.uiSkipped - skipped == 10;
+	assert s.view.context.uiSkipped - skipped == 10;
 	editor.setText("alpha\nbexa\ngammo");
 	assert check(s, "the last line edited", "patch");
-	assert s.context.uiSkipped - skipped == 19;
+	assert s.view.context.uiSkipped - skipped == 19;
 	editor.setColor(rgba(0.5, 1.0, 1.0, 1.0));
 	assert check(s, "a colour", "patch");
-	assert s.context.uiSkipped - skipped == 19;
+	assert s.view.context.uiSkipped - skipped == 19;
 	uploaded();
 	editor.setText("alpha\nbexy\ngammo");
 	const edited: Recording = frame(s);
 	const start: int32 = paintStartOf(editor.id.index).uiInstances;
-	assert s.context.dirtyUiTotal == 2;
-	assert s.context.dirtyUi[0] == start + 5 && s.context.dirtyUi[1] == start + 9;
-	assert s.context.dirtyUi[2] == start + 14 && s.context.dirtyUi[3] == start + 15;
-	assert !s.context.dirtySprites && !s.context.dirtyVertices;
+	assert s.view.context.dirtyUiTotal == 2;
+	assert s.view.context.dirtyUi[0] == start + 5 && s.view.context.dirtyUi[1] == start + 9;
+	assert s.view.context.dirtyUi[2] == start + 14 && s.view.context.dirtyUi[3] == start + 15;
+	assert !s.view.context.dirtySprites && !s.view.context.dirtyVertices;
 	assert same(edited, fullFrame(s));
 }
 
@@ -670,13 +670,13 @@ test "an edit that changes a label's glyph count copies its written lines into t
 	s.add(editor);
 	frame(s);
 	frame(s);
-	const copied: int32 = s.context.uiCopied + s.spareContext.uiCopied;
+	const copied: int32 = s.view.context.uiCopied + s.view.spareContext.uiCopied;
 	editor.setText("alpha\nxbeta\ngamma");
 	assert check(s, "a glyph inserted in the middle line", "splice");
-	assert s.context.uiCopied + s.spareContext.uiCopied - copied == 10;
+	assert s.view.context.uiCopied + s.view.spareContext.uiCopied - copied == 10;
 	editor.setText("alpha\nxbeta\ngam");
 	assert check(s, "a shorter last line", "splice");
-	assert s.context.uiCopied + s.spareContext.uiCopied - copied == 23;
+	assert s.view.context.uiCopied + s.view.spareContext.uiCopied - copied == 23;
 }
 
 test "a styled label's run colour change recolours its kept lines in place" {
@@ -688,10 +688,10 @@ test "a styled label's run colour change recolours its kept lines in place" {
 	frame(s);
 	editor.setText("alpha\nbexa");
 	assert check(s, "one line edited", "patch");
-	const skipped: int32 = s.context.uiSkipped;
+	const skipped: int32 = s.view.context.uiSkipped;
 	editor.setTextRuns([plainRun(6, rgba(0.0, 0.0, 1.0, 1.0)), plainRun(4, rgba(0.0, 1.0, 0.0, 1.0))]);
 	assert check(s, "a run's colour", "patch");
-	assert s.context.uiSkipped - skipped == 9;
+	assert s.view.context.uiSkipped - skipped == 9;
 }
 
 test "a scene is dirty until a frame draws what changed, and a still frame leaves it clean" {
@@ -737,9 +737,9 @@ test "a scroll writes no instance and no command, only its scope's shift" {
 	frame(s);
 	const before: Recording = frame(s);
 	s.refreshScopes();
-	assert s.context.scopeTotal == 2;
-	assert s.context.cameraScope == 0;
-	assert s.context.scopes[1].dy == -30.0;
+	assert s.view.context.scopeTotal == 2;
+	assert s.view.context.cameraScope == 0;
+	assert s.view.context.scopes[1].dy == -30.0;
 	const patches: int32 = s.patches;
 	m.scrollBy(0.0, 22.0);
 	assert s.isDirty();
@@ -748,8 +748,8 @@ test "a scroll writes no instance and no command, only its scope's shift" {
 	assert s.repainted == 0;
 	assert same(before, after);
 	s.refreshScopes();
-	assert s.context.scopes[1].dy == -52.0;
-	assert s.context.uiInstanceTotal == 26;
+	assert s.view.context.scopes[1].dy == -52.0;
+	assert s.view.context.uiInstanceTotal == 26;
 }
 
 function strip(): Scene2D {
@@ -785,23 +785,23 @@ test "a camera pan writes no instance and re-multiplies no node, only the root's
 	assert !s.isDirty();
 	s.refreshScopes();
 	resolveScopes();
-	assert s.context.scopeValues[0] == -7.0;
-	assert s.context.scopeValues[SCOPE_FLOATS] == -7.0;
-	assert s.context.scopeValues[SCOPE_FLOATS + 1] == -10.0;
-	assert s.context.scopeValues[SCOPE_FLOATS + 2] == 13.0;
+	assert s.view.context.scopeValues[0] == -7.0;
+	assert s.view.context.scopeValues[SCOPE_FLOATS] == -7.0;
+	assert s.view.context.scopeValues[SCOPE_FLOATS + 1] == -10.0;
+	assert s.view.context.scopeValues[SCOPE_FLOATS + 2] == 13.0;
 }
 
 test "a camera pan emits the rows it brings on screen and drops the rows it takes off" {
 	const s = strip();
 	frame(s);
-	const shown: int32 = s.context.uiInstanceTotal;
+	const shown: int32 = s.view.context.uiInstanceTotal;
 	s.cam.x = 60.0;
 	assert check(s, "a pan that uncovers rows", "splice");
 	s.cam.x = 61.0;
 	assert check(s, "a pan that uncovers nothing", "patch");
 	s.cam.x = 0.0;
 	assert check(s, "a pan back", "splice");
-	assert s.context.uiInstanceTotal == shown;
+	assert s.view.context.uiInstanceTotal == shown;
 	s.cam.x = 0.4;
 	assert check(s, "a pan under half a device pixel", "patch");
 	s.cam.zoom = 1.5;
@@ -839,7 +839,7 @@ test "a tile group's writes record what a full frame records, write by write" {
 	const t: Tiles = tiles();
 	const s: Scene2D = t.s;
 	frame(s);
-	assert s.context.spriteInstanceTotal == 5;
+	assert s.view.context.spriteInstanceTotal == 5;
 	assert check(s, "a still frame", "patch");
 	const red: TileCell = { ...tileCell(8.0, 0.0, 11), color: rgba(1.0, 0.0, 0.0, 1.0) };
 	t.map.setTile(1, red);
@@ -894,7 +894,7 @@ test "a tile's colour rewrites its one sprite record and nothing else" {
 		}
 	}
 	assert changed == 2;
-	assert s.context.dirtySprites && s.context.dirtyUiTotal == 0 && !s.context.dirtyVertices;
+	assert s.view.context.dirtySprites && s.view.context.dirtyUiTotal == 0 && !s.view.context.dirtyVertices;
 }
 
 test "a tile edit writes in place only while the group keeps its shape, place and alpha" {
@@ -924,7 +924,7 @@ test "a tile edit writes in place only while the group keeps its shape, place an
 	const past: TileCell = { ...tileCell(24.0, 0.0, 11), color: rgba(1.0, 1.0, 0.0, 1.0) };
 	t.map.setTile(3, past);
 	frame(s);
-	assert s.retiled == 1 && !s.context.dirtySprites;
+	assert s.retiled == 1 && !s.view.context.dirtySprites;
 	assert check(s, "an edit outside the range", "patch");
 }
 

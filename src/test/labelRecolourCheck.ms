@@ -85,8 +85,8 @@ function written(s: Scene2D): Vec<uint32> {
 }
 
 function fullWrite(s: Scene2D): Vec<uint32> {
-	s.context.painted = false;
-	s.viewInit = false;
+	s.view.context.painted = false;
+	s.view.viewInit = false;
 	return written(s);
 }
 
@@ -109,14 +109,14 @@ test "a colour-only run change rewrites only the colour words of the label's rec
 	const before: Vec<uint32> = written(s);
 	uploaded();
 	const patches: int32 = s.patches;
-	const skipped: int32 = s.context.uiSkipped;
+	const skipped: int32 = s.view.context.uiSkipped;
 	label.setTextRuns([run(6, rgba(0.0, 0.0, 1.0, 1.0)), run(4, rgba(0.0, 1.0, 0.0, 1.0))]);
 	const after: Vec<uint32> = written(s);
 	const start: PaintIndex = paintStartOf(label.id.index);
 	const end: PaintIndex = paintEndOf(label.id.index);
 	assert s.patches == patches + 1;
 	assert after.length == before.length && end.uiInstances > start.uiInstances;
-	assert s.context.uiSkipped - skipped == end.uiInstances - start.uiInstances;
+	assert s.view.context.uiSkipped - skipped == end.uiInstances - start.uiInstances;
 	let changed: int32 = 0;
 	for (let k: int32 = 0; k < (after.length as int32); k++) {
 		if (after[k] == before[k]) { continue; }
@@ -124,11 +124,11 @@ test "a colour-only run change rewrites only the colour words of the label's rec
 		changed++;
 	}
 	assert changed > 0;
-	assert s.context.dirtyUiTotal > 0 && s.context.dirtyUi[0] >= start.uiInstances;
-	assert s.context.dirtyUi[s.context.dirtyUiTotal * 2 - 1] <= end.uiInstances;
+	assert s.view.context.dirtyUiTotal > 0 && s.view.context.dirtyUi[0] >= start.uiInstances;
+	assert s.view.context.dirtyUi[s.view.context.dirtyUiTotal * 2 - 1] <= end.uiInstances;
 	let marked: int32 = 0;
-	for (let p: int32 = 0; p < s.context.dirtyUiTotal; p++) {
-		marked += s.context.dirtyUi[p * 2 + 1] - s.context.dirtyUi[p * 2];
+	for (let p: int32 = 0; p < s.view.context.dirtyUiTotal; p++) {
+		marked += s.view.context.dirtyUi[p * 2 + 1] - s.view.context.dirtyUi[p * 2];
 	}
 	assert marked == changed;
 	const fresh: Vec<uint32> = fullWrite(s);
