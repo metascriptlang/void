@@ -130,6 +130,7 @@ renderer cannot produce. The phase that lands the feature adds the row to
 
 | id | tier | reason | phase | date |
 |---|---|---|---|---|
+| golden-missing:views/minimapHud | T2 | the renderer draws it (two zooms over one tree and a HUD view, `tests/golden/scenes.ms` `viewsMinimapHud`; Metal capture inspected 2026-12-07: world at zoom 1, the minimap clipped at zoom 0.4, the HUD strip; 4 draws, no target) and `src/test/viewsCheck.ms` pins it, but the authored D3D12 golden needs `sh scripts/golden.sh --update` through `desk.sh` on an idle d87 console. Closes in the commit that adds the row back to `tests/golden/table.ms` (256x160, DPI 1, 4 draws, 0 targets) with its PNG | H9 | 2026-12-07 |
 | bidi:weak-caret-and-visual-motion | T1 | a second (weak) caret at a direction boundary and cursor motion in visual order are not built: `xForIndex` and `indexAt` answer the strong caret only (VOID2D.md P7, mechanism C), and a boundary between a Latin and a Hebrew run has a second position that nothing can reach. The references are Pango's `get_cursor_pos` (strong and weak) and cosmic-text's `Affinity`; GPUI and Makepad have neither. New public surface with no rendering-layer reference, so the human decides whether Neon needs it; Neon owns focus and key handling. Closes when the human says yes and the surface is specified, or says no and the row is deleted | human | 2026-10-08 |
 
 ## Human inputs for end-game verification
