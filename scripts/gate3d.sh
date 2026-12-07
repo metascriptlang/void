@@ -2666,6 +2666,18 @@ run_forward_specular() {
 	held_or_pass forward-specular "a directional light's forward specular on the lit quad matches DirLight.hx's formula within 4 levels at two points; the control without the key fails"
 }
 
+run_mesh_instances() {
+	readback_skipped mesh-instances && return
+	readback_build mesh-instances meshInstances || return
+	readback_run mesh-instances meshInstances run "mesh instances" || {
+		[ $? -eq 3 ] && skip "mesh-instances: no native readback backend"
+		return
+	}
+	readback_control mesh-instances meshInstances control \
+		'row 1 is still drawn where it was' VOID_MESH_INSTANCES_CONTROL=1 || return
+	held_or_pass mesh-instances "three rows of a MeshInstances stream draw in one draw, a partial write moves one row and leaves the others, and pick names the row under a ray; the control without the partial write fails"
+}
+
 run_mesh_outline() {
 	readback_skipped mesh-outline && return
 	readback_build mesh-outline meshOutline || return
@@ -3284,6 +3296,7 @@ stage run_static_shadow
 stage run_material_stencil
 stage run_pbr_specular
 stage run_forward_specular
+stage run_mesh_instances
 stage run_mesh_outline
 stage run_trail_draw
 stage run_map_material

@@ -1,4 +1,4 @@
-import { vec3 } from "../math/math3d";
+import { Vec3, vec3 } from "../math/math3d";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
 import { Bounds3D } from "../void3d/bounds";
 import { Frustum3D } from "../void3d/frustum";
@@ -11,8 +11,11 @@ import { RenderState } from "../gpu/state";
 import { Program, ProgramKey, VertexLayout } from "../void3d/gpu3d";
 import {
 	Scene3D, NodeId3D, InstanceError, Transform3D, addMeshNode, setMeshInstances, setMaterialOf,
-	remove, closeScene, refresh,
+	remove, closeScene, refresh, setPickable, subtreeBounds,
 } from "../void3d/scene";
+import { MeshData, Rgba, addBox } from "../void3d/meshData";
+import { PickError, PickHit, pickNearest, pickedInstance } from "../void3d/pick";
+import { Ray } from "../void3d/ray";
 import { PassList, collectVisible } from "../void3d/passList";
 import { added, contextOf, meshAt, materialAt, lastMaterial } from "./drawHelpers";
 
@@ -132,4 +135,79 @@ test "an instanced node is kept whole by the frustum, whose rows its own world d
 		scene.context.materials, scene.context.meshData, frustum);
 	assert excluded == 1 && opaque.count == 1 && opaque.indices[0] == 1;
 	assert plain.index != forest.index;
+}
+
+// A row per position, the identity moved there, as writeStream would have kept it.
+function writeRows(context: DrawContext, positions: Vec3[]): void {
+	let rows: Vec<float32> = [];
+	for (const p of positions) {
+		for (const v of [1.0, 0.0, 0.0, p.x, 0.0, 1.0, 0.0, p.y, 0.0, 0.0, 1.0, p.z,
+			1.0, 1.0, 1.0, 1.0]) {
+			rows.push(v as float32);
+		}
+	}
+	context.streamRows[1] = move rows;
+	context.streamRevisions[1] = context.streamRevisions[1] + 1;
+}
+
+function excludedBy(scene: Scene3D, items: Vec<DrawItem>): PassList {
+	const camera: Camera3D = {
+		position: vec3(0.0, 0.0, 0.0), yaw: 0.0, pitch: 0.0, nearPlane: 0.5, farPlane: 20.0,
+		projection: { kind: ProjectionKind.Perspective, fovY: 1.2 },
+	};
+	const frustum = Frustum3D.fromMatrix(viewOf(camera).viewProj);
+	let opaque = PassList.forPhase(Phase.Opaque);
+	let alpha = PassList.forPhase(Phase.Alpha);
+	let additive = PassList.forPhase(Phase.Additive);
+	let decal = PassList.forPhase(Phase.Decal);
+	let late = PassList.forPhase(Phase.DecalAfterToneMap);
+	let before = PassList.forPhase(Phase.BeforeToneMap);
+	let after = PassList.forPhase(Phase.AfterToneMap);
+	let overlay = PassList.forPhase(Phase.Overlay);
+	const _excluded = collectVisible(opaque, alpha, additive, decal, late, before, after, overlay,
+		items, scene.context.materials, scene.context.meshData, frustum);
+	return opaque;
+}
+
+test "an instanced node is culled by its mesh bounds at each row, recounted when its stream is written" {
+	const scene = Scene3D.create(forestContext());
+	const _plain = treeAt(scene, 50.0);
+	const forest = treeAt(scene, 50.0);
+	writeRows(scene.context, [vec3(0.0, 0.0, 50.0), vec3(3.0, 0.0, 60.0)]);
+	assert setMeshInstances(scene, forest, runOf(scene, 0, 2)).ok;
+	let items: Vec<DrawItem> = [];
+	assert refresh(scene, items) == 2;
+	assert excludedBy(scene, items).count == 0;
+	writeRows(scene.context, [vec3(0.0, 0.0, -5.0), vec3(0.0, 0.0, 5.0)]);
+	assert refresh(scene, items) == 2;
+	const shown = excludedBy(scene, items);
+	assert shown.count == 1 && shown.indices[0] == 1;
+	const bounds = subtreeBounds(scene, forest);
+	assert bounds.ok && bounds.value.min.z == -6.0 && bounds.value.max.z == 6.0 &&
+		bounds.value.min.x == -1.0 && bounds.value.max.x == 1.0;
+}
+
+const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
+
+test "pick hits an instanced node at a row and pickedInstance names that row" {
+	const context = forestContext();
+	let box: MeshData = MeshData.empty();
+	const _box: int32 = try addBox(box, {
+		base: vec3(0.0, 0.0, 0.0), size: vec3(1.0, 1.0, 1.0), yaw: 0.0, tilt: 0.0, color: WHITE,
+	}) catch -1;
+	context.meshData[0] = box;
+	const scene = Scene3D.create(context);
+	const forest = treeAt(scene, 0.0);
+	setPickable(scene, forest, true);
+	writeRows(context, [vec3(0.0, 0.0, 0.0), vec3(3.0, 0.0, 0.0), vec3(6.0, 0.0, 0.0)]);
+	assert setMeshInstances(scene, forest, runOf(scene, 0, 3)).ok;
+	for (const row of [0, 1, 2]) {
+		const ray: Ray = { origin: vec3((row * 3) as float32, 10.0, 0.0), direction: vec3(0.0, -1.0, 0.0) };
+		const hit: Result<PickHit, PickError> = pickNearest(scene, ray);
+		assert hit.ok && hit.value.mesh.index == forest.index && hit.value.point.y == 1.0;
+		if (hit.ok) { assert pickedInstance(scene, ray, hit.value) == row; }
+	}
+	const between: Ray = { origin: vec3(1.5, 10.0, 0.0), direction: vec3(0.0, -1.0, 0.0) };
+	const missed = pickNearest(scene, between);
+	assert !missed.ok && missed.error == PickError.NothingHit;
 }
