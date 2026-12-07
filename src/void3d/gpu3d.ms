@@ -135,6 +135,11 @@ export struct ProgramKey {
 	// material's 2d texture at SPECULAR_VIEW_SLOT and sampler SPECULAR_SAMPLER_SLOT, the slots a
 	// cube map reads; a cube map is never pbr, so no key reads both.
 	specularTexture: boolean;
+	// Heaps' forward specular (h3d/shader/DirLight.hx, PointLight.hx enableSpecular, BaseMesh.hx
+	// specularColor * specularAmount and specularPower): each light adds its colour times the
+	// material's specular colour times pow(max(dot(reflect(-l, n), v), 0), power), from one vec4
+	// appended after the plain block (FORWARD_SPECULAR_*).
+	forwardSpecular: boolean;
 }
 
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
@@ -143,7 +148,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
 		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: false, colorTransform: false, cubeMap: false, cubeReflection: false,
-		lodBias: false, specularTexture: false,
+		lodBias: false, specularTexture: false, forwardSpecular: false,
 	};
 }
 
@@ -277,6 +282,16 @@ export function withSpecularTexture(this key: ProgramKey): ProgramKey {
 	return { ...key, specularTexture: true };
 }
 
+// Only the lit programs on the plain block: the pbr path has its own specular, and the moving,
+// emissive, colour-transform and mip-bias blocks have no variant that carries this one.
+export function withForwardSpecular(this key: ProgramKey): ProgramKey {
+	const lit: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
+	if (!lit || key.pbr || key.moves() || key.emissive || key.colorTransform || key.lodBias) {
+		return key.stopOnFeature("forward specular");
+	}
+	return { ...key, forwardSpecular: true };
+}
+
 export function withNormalMrt(this key: ProgramKey): ProgramKey {
 	const mesh: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
 		key.program == Program.UnlitTextured;
@@ -305,7 +320,7 @@ export function bits(this key: ProgramKey): int32 {
 		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20) |
 		((key.colorTransform ? 1 : 0) << 21) | ((key.cubeMap ? 1 : 0) << 22) |
 		((key.cubeReflection ? 1 : 0) << 23) | ((key.lodBias ? 1 : 0) << 24) |
-		((key.specularTexture ? 1 : 0) << 25);
+		((key.specularTexture ? 1 : 0) << 25) | ((key.forwardSpecular ? 1 : 0) << 26);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -323,7 +338,8 @@ export function describe(this key: ProgramKey): string {
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
 	const transform: string = (key.colorTransform ? " colour-transform" : "") +
 		(key.cubeMap ? (key.cubeReflection ? " cube-reflection" : " cube-map") : "") +
-		(key.lodBias ? " lod-bias" : "") + (key.specularTexture ? " specular-texture" : "");
+		(key.lodBias ? " lod-bias" : "") + (key.specularTexture ? " specular-texture" : "") +
+		(key.forwardSpecular ? " forward-specular" : "");
 	const features: string =
 		`${premultiplied}${cutout}${shadowed}${uv}${back}${dissolve}${emissive}${normalMap}` +
 		skin + normalMrt + pbr + transform;
@@ -468,7 +484,7 @@ export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: key.parallax && key.cutout, colorTransform: false, cubeMap: false,
-		cubeReflection: false, lodBias: false, specularTexture: false,
+		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
 	};
 	if (!declares(cast)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(cast);
@@ -839,6 +855,16 @@ export const LOD_BIAS_LENGTH: int32 = 4;
 
 export function lodBiasBase(key: ProgramKey): int32 {
 	return colorTransformBase(key) + (key.colorTransform ? COLOR_TRANSFORM_LENGTH : 0);
+}
+
+// A forward-specular key's one vec4 after its plain block: the specular colour times the amount
+// in rgb, the power in w (Heaps' BaseMesh specColor and specPower).
+export const FORWARD_SPECULAR_COLOR: int32 = 0;
+export const FORWARD_SPECULAR_POWER: int32 = 3;
+export const FORWARD_SPECULAR_LENGTH: int32 = 4;
+
+export function forwardSpecularBase(key: ProgramKey): int32 {
+	return lodBiasBase(key) + (key.lodBias ? LOD_BIAS_LENGTH : 0);
 }
 
 // A billboard material's block (binding=2): its colour, then at BILLBOARD_LIGHT 0 to leave the

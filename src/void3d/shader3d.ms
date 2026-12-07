@@ -280,6 +280,13 @@ export struct LodBiasMaterialParams {
 	lodBias: Vec4f;
 }
 
+// gpu3d.ms FORWARD_SPECULAR_*: a forward-specular key's block, the plain one and then the specular.
+export struct ForwardSpecularMaterialParams {
+	material: Vec4f;
+	materialColor: Vec4f;
+	specular: Vec4f;
+}
+
 // gpu3d.ms COLOR_TRANSFORM_*: a colour-transform key's own block, then the transform's floats.
 export struct ColorTransformMaterialParams {
 	material: Vec4f;
@@ -406,6 +413,7 @@ export struct LitBindings {
 	@binding(3) colorTransformMaterialParams: ColorTransformMaterialParams;
 	@binding(3) pbrColorTransformMaterialParams: PbrColorTransformMaterialParams;
 	@binding(3) lodBiasMaterialParams: LodBiasMaterialParams;
+	@binding(3) forwardSpecularMaterialParams: ForwardSpecularMaterialParams;
 	@binding(1) lightParams: LightParams;
 	@binding(6) frameParams: FrameParams;
 	@binding(5) shadowParams: ShadowParams;
@@ -467,6 +475,7 @@ export struct LitKey {
 	@feature(CUBE_REFLECTION) cubeReflection: boolean;
 	@feature(LOD_BIAS) lodBias: boolean;
 	@feature(SPECULAR_TEXTURE) specularTexture: boolean;
+	@feature(FORWARD_SPECULAR) forwardSpecular: boolean;
 }
 
 export struct LitOutput {
@@ -1187,6 +1196,18 @@ export function pointLightAt(position: Vec3f, normal: Vec3f, at: Vec4f, tint: Ve
 	return srgbToLinear(tint.rgb) * (falloff * falloff * facing * at.w);
 }
 
+// Heaps' forward specular for one light (DirLight.hx, PointLight.hx calcLighting with
+// enableSpecular): pow(max(dot(reflect(-l, n), v), 0), power) times the material's specular
+// colour, `toward` the unit vector to the light and v the unit vector to the camera.
+export function forwardSpecularAt(
+	normal: Vec3f, toward: Vec3f, position: Vec3f, b: LitBindings,
+): Vec3f {
+	const specular = b.forwardSpecularMaterialParams.specular;
+	const r = normalize(reflect(-toward, normal));
+	const view = normalize(b.frameParams.cameraPosition.xyz - position);
+	return specular.rgb * pow(max(dot(r, view), 0.0), specular.w);
+}
+
 // One light slot's shape, in shapeA.w: 0 point, 1 spot, 2 rectangle, 3 capsule. A shaped light
 // keeps the point light's window, (1 - d / range)^2 with d to the point the shape stands for
 // (a spot's position, a rectangle's or capsule's closest point), and multiplies its own angular
@@ -1387,6 +1408,27 @@ export function lightAt(
 	return lit;
 }
 
+// A record's forward specular toward the point its shape stands for, times its colour, power and
+// the window its diffuse takes.
+// PENDING3D: forward-specular-every-light
+export function recordSpecularAt(
+	position: Vec3f, normal: Vec3f, at: Vec4f, tint: Vec4f, shapeA: Vec4f, shapeB: Vec4f,
+	shapeC: Vec4f, shapeD: Vec4f, b: LitBindings,
+): Vec3f {
+	let toward = at.xyz - position;
+	let reach = lightWindow(length(toward), tint.a);
+	if (shapeA.w > 0.5) {
+		const sample = shapedSample(position, normal, at, tint, shapeA, shapeB, shapeC, shapeD);
+		toward = sample.xyz;
+		reach = sample.w;
+	}
+	if (reach <= 0.0) {
+		return vec3f(0.0);
+	}
+	return srgbToLinear(tint.rgb) * forwardSpecularAt(normal, normalize(toward), position, b) *
+		(reach * at.w);
+}
+
 // h3d.Matrix.colorSaturate in scalar form; campfireGreyCpuCapture holds it to colorSaturated.
 export function saturated(rgb: Vec3f, amount: float32): Vec3f {
 	if (amount == 0.0) {
@@ -1514,6 +1556,9 @@ function moving(b: LitBindings, key: LitKey): boolean {
 // texture or a dissolve reads them, the emissive ones when the key emits. Each reader below
 // picks the member from the block the program declares.
 export function materialOf(b: LitBindings, key: LitKey): Vec4f {
+	if (key.forwardSpecular) {
+		return b.forwardSpecularMaterialParams.material;
+	}
 	if (key.lodBias) {
 		return b.lodBiasMaterialParams.material;
 	} else {
@@ -1550,6 +1595,9 @@ export function materialOf(b: LitBindings, key: LitKey): Vec4f {
 }
 
 export function materialColorOf(b: LitBindings, key: LitKey): Vec4f {
+	if (key.forwardSpecular) {
+		return b.forwardSpecularMaterialParams.materialColor;
+	}
 	if (key.lodBias) {
 		return b.lodBiasMaterialParams.materialColor;
 	} else {
@@ -2397,12 +2445,17 @@ export function litShade(
 	key: LitKey,
 ): Vec4f {
 	const dir = b.lightParams.dirLight;
-	let lambert = max(dot(n, dir.xyz), 0.0) * dir.w;
+	let sun = dir.w;
 	if (key.shadowed) {
-		lambert = lambert * dirShadowAt(position, surfaceNormal, b);
+		sun = sun * dirShadowAt(position, surfaceNormal, b);
 	}
+	const lambert = max(dot(n, dir.xyz), 0.0) * sun;
 	const ambient = srgbToLinear(b.lightParams.ambient.rgb);
 	let light = ambient + srgbToLinear(b.lightParams.dirColor.rgb) * lambert;
+	if (key.forwardSpecular) {
+		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
+			forwardSpecularAt(n, normalize(dir.xyz), position, b) * sun;
+	}
 	const cluster = litClusterOf(frag, position, b);
 	for (let k = 0; k < cluster.y + cluster.z; k++) {
 		const i = litLightOf(b, cluster, k);
@@ -2417,6 +2470,11 @@ export function litShade(
 		} else {
 			lit = lightAt(position, n, at, tint, litTexelOf(b, i, 2), litTexelOf(b, i, 3),
 				litTexelOf(b, i, 4), litTexelOf(b, i, 5));
+		}
+		if (key.forwardSpecular) {
+			const shine = recordSpecularAt(position, n, at, tint, litTexelOf(b, i, 2),
+				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
+			lit = lit + (cookie.w > 0.5 ? shine * cookie.rgb : shine);
 		}
 		light = light + lit * recordShadowAt(position, surfaceNormal, b, key, i);
 	}

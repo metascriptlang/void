@@ -94,6 +94,8 @@ import {
 	unlitShade,
 	uvMatrixOf,
 	uvMotionOf,
+	forwardSpecularAt,
+	recordSpecularAt,
 } from "./shader3d";
 import { OUTLINE_OFFSETS, PostInput } from "./post3d";
 
@@ -240,18 +242,27 @@ export function toonShade(
 ): Vec4f {
 	const params = materialOf(b, key);
 	const dir = b.lightParams.dirLight;
-	let lambert = max(dot(n, dir.xyz), 0.0) * dir.w;
+	let sun = dir.w;
 	if (key.shadowed) {
-		lambert = lambert * dirShadowAt(position, surfaceNormal, b);
+		sun = sun * dirShadowAt(position, surfaceNormal, b);
 	}
+	const lambert = max(dot(n, dir.xyz), 0.0) * sun;
 	let light = srgbToLinear(b.lightParams.ambient.rgb) +
 		srgbToLinear(b.lightParams.dirColor.rgb) * lambert;
+	if (key.forwardSpecular) {
+		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
+			forwardSpecularAt(n, normalize(dir.xyz), position, b) * sun;
+	}
 	const cluster = litClusterOf(frag, position, b);
 	for (let k = 0; k < cluster.y + cluster.z; k++) {
 		const i = litLightOf(b, cluster, k);
-		light = light + toonPointLightAt(
-			position, n, litTexelOf(b, i, 0), litTexelOf(b, i, 1), 1.0, params.x,
-		);
+		const at = litTexelOf(b, i, 0);
+		const tint = litTexelOf(b, i, 1);
+		light = light + toonPointLightAt(position, n, at, tint, 1.0, params.x);
+		if (key.forwardSpecular) {
+			light = light + recordSpecularAt(position, n, at, tint, litTexelOf(b, i, 2),
+				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
+		}
 	}
 	const surface = srgbToLinear(saturated(surfaceColor.rgb, params.y));
 	return vec4f(linearToSrgb(surface * light), surfaceColor.a);

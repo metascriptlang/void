@@ -39,6 +39,10 @@ import {
 	LOD_BIAS_LENGTH,
 	LOD_BIAS_VALUE,
 	lodBiasBase,
+	FORWARD_SPECULAR_COLOR,
+	FORWARD_SPECULAR_LENGTH,
+	FORWARD_SPECULAR_POWER,
+	forwardSpecularBase,
 } from "./gpu3d";
 import { Mat4, Vec3 } from "../math/math3d";
 import { PbrProperties, PbrResponseError, PBR_DEFAULT_REFLECTANCE } from "./pbrResponse";
@@ -459,4 +463,27 @@ export function appendLodBias(ref values: Vec<float32>, key: ProgramKey, levels:
 	}
 	for (let i = 0; i < LOD_BIAS_LENGTH; i++) { values.push(0.0); }
 	values[base + LOD_BIAS_VALUE] = levels;
+}
+
+// `values`, a forward-specular key's plain block, with Heaps' specular appended after it
+// (gpu3d.ms FORWARD_SPECULAR_*): BaseMesh's specColor, `color` times `amount`, and `power`.
+// Heaps' defaults are white, 1 and 50 (BaseMesh.hx:117-119).
+export function appendForwardSpecular(
+	ref values: Vec<float32>,
+	key: ProgramKey,
+	color: Vec3,
+	amount: float32,
+	power: float32,
+): void {
+	const base: int32 = forwardSpecularBase(key);
+	if (!key.forwardSpecular || (values.length as int32) != base) {
+		console.log(`void3d: appendForwardSpecular for ${key.describe()} over ` +
+			`${values.length} floats, not its block of ${base}`);
+		unreachable;
+	}
+	for (let i = 0; i < FORWARD_SPECULAR_LENGTH; i++) { values.push(0.0); }
+	values[base + FORWARD_SPECULAR_COLOR] = color.x * amount;
+	values[base + FORWARD_SPECULAR_COLOR + 1] = color.y * amount;
+	values[base + FORWARD_SPECULAR_COLOR + 2] = color.z * amount;
+	values[base + FORWARD_SPECULAR_POWER] = power;
 }
