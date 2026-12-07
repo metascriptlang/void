@@ -3,7 +3,7 @@ import {
 } from "./node";
 import {
 	syncOrder, syncShown, drawOrder, spliceOrder, patchOrder, refreshScopes, snappedShift,
-	closeContextTargets,
+	closeContextTargets, viewTransform,
 } from "./render";
 import {
 	openBracket,
@@ -31,6 +31,7 @@ import {
 	Vec2,
 	camera,
 	emptyBounds,
+	inverse2d,
 	viewMatrix,
 	identity2d,
 	trs2d,
@@ -156,6 +157,36 @@ export function showAllLayers(this v: View2D): View2D {
 	v.layers = [];
 	v.viewInit = false;
 	return v;
+}
+
+// The topmost view whose last recorded viewport holds the point: the one that takes input there
+// (h2d `interactiveCamera`). Null when none does, or before the first frame.
+export function viewAt(this s: Scene2D, p: Vec2): View2D | null {
+	s.requireOpen("viewAt");
+	for (let k: int32 = (s.views.length as int32) - 1; k >= 0; k--) {
+		if (holdsPoint(s.views[k], p)) { return s.views[k]; }
+	}
+	return holdsPoint(s.view, p) ? s.view : null;
+}
+
+function holdsPoint(v: View2D, p: Vec2): boolean {
+	const r: Bounds2D = v.viewport;
+	return v.context.painted && p.x >= r.xMin && p.x < r.xMax && p.y >= r.yMin && p.y < r.yMax;
+}
+
+// Scene coordinates are those the root's local matrix maps into, before any view; a view maps
+// them to the window (h2d `Camera.cameraToScreen` / `screenToCamera`).
+export function screenToScene(this v: View2D, p: Vec2): Vec2 {
+	const m: Transform2D = v.viewTransform();
+	if (m.a * m.d - m.b * m.c == 0.0) {
+		console.log("void2d: screenToScene through a view that scales to nothing");
+		unreachable;
+	}
+	return p * inverse2d(m);
+}
+
+export function sceneToScreen(this v: View2D, p: Vec2): Vec2 {
+	return p * v.viewTransform();
 }
 
 export function add(this s: Scene2D, c: NodeRef): NodeRef {

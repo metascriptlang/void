@@ -2578,14 +2578,12 @@ export function getBounds(this n: NodeRef, ref out: Bounds2D): void {
 	}
 }
 
-function hitLocal(s: Scene2D, i: int32, ref p: Vec2): boolean {
+function hitLocal(s: Scene2D, i: int32, ref p: Vec2, view: Transform2D): boolean {
 	if (!s.orders[i].visible) { return false; }
 	const up: int32 = s.parents[i];
 	if (up != NO_NODE_2D) {
-		if (!hitLocal(s, up, p)) { return false; }
+		if (!hitLocal(s, up, p, view)) { return false; }
 	} else if (i == s.root) {
-		const v: View2D = s.view;
-		const view: Transform2D = { ...v.viewMat, tx: v.viewShift.x, ty: v.viewShift.y };
 		if (view.a * view.d - view.b * view.c == 0.0) { return false; }
 		p = p * inverse2d(view);
 	}
@@ -2603,11 +2601,29 @@ function hitLocal(s: Scene2D, i: int32, ref p: Vec2): boolean {
 	return true;
 }
 
+export function viewTransform(this v: View2D): Transform2D {
+	return { ...v.viewMat, tx: v.viewShift.x, ty: v.viewShift.y };
+}
+
 export function hitTest(this n: NodeRef, p: Vec2): boolean {
+	return hitThrough(n, n.scene.view, p, "hitTest");
+}
+
+// hitTest of a point on the screen through one view of the scene, the one `viewAt` names under it
+// (h2d `interactiveCamera`); hitTest itself goes through the primary view.
+export function hitTestIn(this n: NodeRef, v: View2D, p: Vec2): boolean {
+	if (!n.scene.holdsView(v)) {
+		console.log(`void2d: hitTestIn on node ${n.id.index} through a view of another scene`);
+		unreachable;
+	}
+	return hitThrough(n, v, p, "hitTestIn");
+}
+
+function hitThrough(n: NodeRef, v: View2D, p: Vec2, call: string): boolean {
 	const s: Scene2D = n.scene;
-	const i: int32 = n.liveRow("hitTest");
+	const i: int32 = n.liveRow(call);
 	let local: Vec2 = p;
-	if (!hitLocal(s, i, local)) { return false; }
+	if (!hitLocal(s, i, local, v.viewTransform())) { return false; }
 	if (s.kinds[i] === DrawKind.Mask) { return true; }
 	if (s.kinds[i] === DrawKind.Label) { shapeIfChanged(s, i); }
 	if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
