@@ -307,6 +307,7 @@ import "./shaderPrimitiveIndexCheck";
 import "./shaderFragDepthCheck";
 import "./shaderTexelCheck";
 import "./shaderTexelClampCheck";
+import "./forwardSpecularCheck";
 import "./shaderBitsCheck";
 import "./shaderBoolVectorCheck";
 import "./shaderMathCheck";

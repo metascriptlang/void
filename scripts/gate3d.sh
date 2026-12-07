@@ -2654,6 +2654,18 @@ run_pbr_specular() {
 	held_or_pass pbr-specular "a tinted reflectance and the default specular match the pbrResponse oracle within 4 levels, and a colour-transform key matches materialColorMatrixRaw plus the add within 3; the control fails on each"
 }
 
+run_forward_specular() {
+	readback_skipped forward-specular && return
+	readback_build forward-specular forwardSpecular || return
+	readback_run forward-specular forwardSpecular run "forward specular" || {
+		[ $? -eq 3 ] && skip "forward-specular: no native readback backend"
+		return
+	}
+	readback_control forward-specular forwardSpecular control \
+		'is not the formula' VOID_FORWARD_SPECULAR_CONTROL=1 || return
+	held_or_pass forward-specular "a directional light's forward specular on the lit quad matches DirLight.hx's formula within 4 levels at two points; the control without the key fails"
+}
+
 run_mesh_outline() {
 	readback_skipped mesh-outline && return
 	readback_build mesh-outline meshOutline || return
@@ -3271,6 +3283,7 @@ stage run_shadow_flags
 stage run_static_shadow
 stage run_material_stencil
 stage run_pbr_specular
+stage run_forward_specular
 stage run_mesh_outline
 stage run_trail_draw
 stage run_map_material
