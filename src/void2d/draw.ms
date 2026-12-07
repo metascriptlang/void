@@ -33,7 +33,7 @@ import {
 	COMMAND_FLOATS, EFFECT_FLOATS, VERTEX_FLOATS, NO_EFFECT,
 	CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_VIEW, CMD_VIEW_HIGH, CMD_BLEND,
 	CMD_SAMPLER, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_U_X, CMD_ARG0, CMD_RT_MODE, CMD_CLEAR_R,
-	CMD_PIPELINE, CMD_CLIP_ROUND_U,
+	CMD_PIPELINE, CMD_CLIP_ROUND_U, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER,
 	EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0,
 	EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2,
 	SAMPLER_COUNT, SOURCE_PREMULTIPLIED, samplerIndex,
@@ -50,6 +50,7 @@ import {
 	pushSpriteInstance, putSpriteInstance, recordSpriteDraw, pipelineAt, runOffset, commandView,
 	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_SLOTS, pipelineWanted,
 	pipelineSlot, wantPipelineSlot, wantJoinedSprites, commandProgram,
+	commandPipelineSlot, wantedPipelineSlots, pushShaderBlock, shaderBlockField, SAVED_RUN_FLOATS,
 } from "./displayList";
 import { Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
 import { zeroFlags } from "./zeros";
@@ -62,7 +63,7 @@ import {
 	PassState, PixelFormat, passState, frameIndex, contextGeneration, endPass, imageAlive, viewAlive,
 } from "../gpu/door";
 import { doorBeginColorPass } from "../gpu/doorGpu.ms";
-import { programBase, layoutBase } from "./programs.ms";
+import { layoutBase, shaderBlockFloats, shaderName, shaderProgramBase } from "./programs.ms";
 when (voidProfiler) {
 	import { profilerSetup, profilerCollect, profilerFrameOpened } from "./frameMarks";
 }
@@ -108,23 +109,26 @@ function readsUnitQuad(program: int32): boolean {
 
 function resolvePipelines(): void {
 	const generation: int32 = contextGeneration();
+	const slots: int32 = wantedPipelineSlots();
+	while ((resolvedPipelines.length as int32) < slots) { resolvedPipelines.push(false); }
 	if (generation != pipelines.generation) {
-		for (let slot: int32 = 0; slot < PIPELINE_SLOTS; slot++) { resolvedPipelines[slot] = false; }
+		for (let slot: int32 = 0; slot < slots; slot++) { resolvedPipelines[slot] = false; }
 	}
-	for (let slot: int32 = 0; slot < PIPELINE_SLOTS; slot++) {
+	for (let slot: int32 = 0; slot < slots; slot++) {
 		if (resolvedPipelines[slot] || !pipelineWanted(slot)) { continue; }
 		const blend: int32 = slot % BLEND_MODES;
 		const target: int32 = (slot / BLEND_MODES) % 2;
-		const program: int32 = slot / (BLEND_MODES * 2);
+		const program: int32 = (slot % PIPELINE_SLOTS) / (BLEND_MODES * 2);
+		const shader: int32 = slot / PIPELINE_SLOTS;
 		const pipeline: uint32 = pipelineFor(
 			pipelines,
-			programBase + program,
+			shaderProgramBase(shader) + program,
 			layoutBase + program,
 			readsUnitQuad(program),
 			premultipliedBlend(blend as BlendMode),
 			target == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
 		);
-		void2dSetPipeline(program, target, blend, pipeline);
+		void2dSetPipeline(slot, pipeline);
 		resolvedPipelines[slot] = true;
 	}
 }
@@ -273,6 +277,7 @@ export function paintIndex(): PaintIndex {
 	return {
 		commands: l.commandTotal,
 		effects: l.effectTotal,
+		blocks: l.blockTotal,
 		vertices: l.vertexTotal,
 		uiInstances: l.uiInstanceTotal,
 		spriteInstances: l.spriteInstanceTotal,
@@ -284,6 +289,8 @@ export function paintIndex(): PaintIndex {
 		blend: ctx.curBlend,
 		sampler: ctx.curSampler,
 		effect: ctx.curEffect,
+		shader: ctx.curShader,
+		block: ctx.curBlock,
 		mask: ctx.clipDepth > 0 ? ctx.maskIndices[ctx.clipDepth - 1] : NO_MASK,
 		scope: l.scopeNow,
 	};
@@ -294,6 +301,7 @@ export function resumePaint(p: PaintIndex): void {
 	const l: DrawContext2D = currentContext();
 	l.commandTotal = p.commands;
 	l.effectTotal = p.effects;
+	l.blockTotal = p.blocks;
 	l.vertexTotal = p.vertices;
 	l.uiInstanceTotal = p.uiInstances;
 	l.spriteInstanceTotal = p.spriteInstances;
@@ -305,6 +313,8 @@ export function resumePaint(p: PaintIndex): void {
 	ctx.curBlend = p.blend;
 	ctx.curSampler = p.sampler;
 	restoreEffect(p.effect);
+	ctx.curShader = p.shader;
+	ctx.curBlock = p.block;
 	l.scopeNow = p.scope;
 	ctx.originX = 0.0;
 	ctx.originY = 0.0;
@@ -332,7 +342,13 @@ export function continuesLike(old: DrawContext2D, start: PaintIndex, end: PaintI
 	if (start.effect != NO_EFFECT || end.effect != NO_EFFECT || ctx.curEffect != NO_EFFECT) {
 		return false;
 	}
-	if (start.commands != end.commands || start.effects != end.effects) { return false; }
+	if (start.shader != NO_SHADER || end.shader != NO_SHADER || ctx.curShader != NO_SHADER) {
+		return false;
+	}
+	if (start.commands != end.commands || start.effects != end.effects ||
+			start.blocks != end.blocks) {
+		return false;
+	}
 	if (ctx.runOpen != start.runOpen || ctx.curPipeline != start.pipeline ||
 			ctx.curView != start.view) {
 		return false;
@@ -358,6 +374,7 @@ export function carried(pi: PaintIndex, first: PaintIndex, at: PaintIndex): Pain
 	return {
 		commands: pi.commands - first.commands + at.commands,
 		effects: pi.effects - first.effects + at.effects,
+		blocks: pi.blocks - first.blocks + at.blocks,
 		vertices: pi.vertices - first.vertices + at.vertices,
 		uiInstances: pi.uiInstances - first.uiInstances + at.uiInstances,
 		spriteInstances: pi.spriteInstances - first.spriteInstances + at.spriteInstances,
@@ -371,6 +388,8 @@ export function carried(pi: PaintIndex, first: PaintIndex, at: PaintIndex): Pain
 		blend: pi.blend,
 		sampler: pi.sampler,
 		effect: pi.effect,
+		shader: pi.shader,
+		block: pi.block,
 		mask: at.mask,
 		scope: at.scope,
 	};
@@ -433,6 +452,8 @@ export function reopenLast(): void {
 	ctx.curBlend = ((l.commands[base + CMD_BLEND] as int32) as BlendMode);
 	ctx.curSampler = l.commands[base + CMD_SAMPLER] as int32;
 	restoreEffect(l.commands[base + CMD_EFFECT] as int32);
+	ctx.curShader = l.commands[base + CMD_SHADER] as int32;
+	ctx.curBlock = l.commands[base + CMD_SHADER_BLOCK] as int32;
 	ctx.runReason = (l.commands[base + CMD_BREAK] as int32) as BreakReason;
 	ctx.runStart = runOffset(l.commands, base);
 	ctx.runOpen = true;
@@ -538,6 +559,8 @@ export function startContext(): void {
 	ctx.curBlend = BlendMode.Alpha;
 	ctx.curSampler = samplerIndex(ctx.sceneSmooth, false);
 	clearEffect();
+	ctx.curShader = NO_SHADER;
+	ctx.curBlock = 0;
 	ctx.clipDepth = 0;
 	while ((ctx.scopeDepths.length as int32) > 0) { ctx.scopeDepths.pop(); }
 }
@@ -559,7 +582,7 @@ export function flushTargets(): void {
 	if (isDefaultContext(l)) {
 		ctx.frameLive = void2dReplayTargets(
 			l.commands, commandCount(), l.targetCommands, targets,
-			l.effects, effectCount(),
+			l.effects, effectCount(), l.blocks,
 			l.scopeValues, l.scopeTotal,
 			l.vertices, vertexCount(),
 			l.spriteInstances, spriteInstanceCount(),
@@ -568,7 +591,7 @@ export function flushTargets(): void {
 	} else {
 		ctx.frameLive = void2dReplayList(
 			l.id, l.commands, commandCount(), l.targetCommands, targets,
-			l.effects, effectCount(),
+			l.effects, effectCount(), l.blocks,
 			l.scopeValues, l.scopeTotal,
 			l.vertices, vertexCount(), l.uploadAll || l.dirtyVertices,
 			l.spriteInstances, spriteInstanceCount(), l.uploadAll || l.dirtySprites,
@@ -680,8 +703,7 @@ export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear:
 		const base: int32 = i * COMMAND_FLOATS;
 		if ((ctx.commands[base + CMD_KIND] as int32) != (CommandKind.Draw as int32)) { continue; }
 		const program: int32 = ctx.commands[base + CMD_PIPELINE] as int32;
-		const blend: int32 = ctx.commands[base + CMD_BLEND] as int32;
-		wantPipelineSlot(pipelineSlot(commandProgram(program, ctx.commands, base), 1, blend));
+		wantPipelineSlot(commandPipelineSlot(program, ctx.commands, base, 1));
 	}
 	wantJoinedSprites(ctx.commands, ctx.commandTotal, 1);
 	resolvePipelines();
@@ -709,7 +731,7 @@ function replayScreen(l: DrawContext2D, from: int32, to: int32): void {
 	if (!void2dActivateContext(l.id)) { return; }
 	void2dReplay(
 		l.commands[from * COMMAND_FLOATS..to * COMMAND_FLOATS], to - from, from,
-		l.effects, effectCount(),
+		l.effects, effectCount(), l.blocks,
 		l.scopeValues, l.scopeTotal,
 		l.vertices, l.spriteInstances, l.uiInstances,
 		l.fbW, l.fbH,
@@ -1134,6 +1156,39 @@ export function setGradientEffect(
 	openRun(BreakReason.Effect);
 }
 
+function sameBlock(ctx: DrawContext2D, block: Readonly<Span<float32>>): boolean {
+	for (let i: int32 = 0; i < (block.length as int32); i++) {
+		if (shaderBlockField(ctx.curBlock, i) != block[i]) { return false; }
+	}
+	return true;
+}
+
+// h2d breaks a batch on a new shader list and on a new parameter set (`RenderContext.hx:774-813`);
+// the block is copied into the context's table as it is recorded, as setEffect copies its matrix.
+export function setShader(shader: int32, block: Readonly<Span<float32>>): void {
+	const ctx: DrawContext2D = currentContext();
+	const floats: int32 = shaderBlockFloats(shader);
+	if ((block.length as int32) != floats) {
+		console.log(`void2d: shader '${shaderName(shader)}' takes a block of ${floats} floats, ` +
+			`given ${block.length}`);
+		unreachable;
+	}
+	if (shader == ctx.curShader && (floats == 0 || sameBlock(ctx, block))) { return; }
+	closeRun();
+	ctx.curShader = shader;
+	ctx.curBlock = floats > 0 ? pushShaderBlock(block) : 0;
+	openRun(BreakReason.Shader);
+}
+
+export function clearShader(): void {
+	const ctx: DrawContext2D = currentContext();
+	if (ctx.curShader == NO_SHADER) { return; }
+	closeRun();
+	ctx.curShader = NO_SHADER;
+	ctx.curBlock = 0;
+	openRun(BreakReason.Shader);
+}
+
 // The scene's default for nodes whose `smooth` is `Smooth.Inherit`. Set once per bracket by
 // `Scene.present`, before the walk; changing it mid-walk would make two nodes with identical
 // state sample differently, which is exactly the bug a tri-state invites.
@@ -1230,14 +1285,16 @@ export function beginTarget(
 	closeRun();
 	if (targetDepth() == (ctx.savedView.length as int32)) {
 		ctx.savedView.push(0 as uint32);
-		for (let k: int32 = 0; k < 3; k++) { ctx.savedRun.push(0.0 as float32); }
+		for (let k: int32 = 0; k < SAVED_RUN_FLOATS; k++) { ctx.savedRun.push(0.0 as float32); }
 		for (let k: int32 = 0; k < 4; k++) { ctx.savedSize.push(0.0 as float32); }
 	}
-	const slot: int32 = targetDepth() * 3;
+	const slot: int32 = targetDepth() * SAVED_RUN_FLOATS;
 	ctx.savedView[targetDepth()] = ctx.curView;
 	ctx.savedRun[slot] = (ctx.curBlend as int32) as float32;
 	ctx.savedRun[slot + 1] = ctx.curSampler as float32;
 	ctx.savedRun[slot + 2] = ctx.curEffect as float32;
+	ctx.savedRun[slot + 3] = ctx.curShader as float32;
+	ctx.savedRun[slot + 4] = ctx.curBlock as float32;
 	ctx.savedSize[targetDepth() * 4] = ctx.fbW;
 	ctx.savedSize[targetDepth() * 4 + 1] = ctx.fbH;
 	ctx.savedSize[targetDepth() * 4 + 2] = ctx.originX;
@@ -1253,6 +1310,8 @@ export function beginTarget(
 	ctx.curBlend = BlendMode.Alpha;
 	ctx.curSampler = samplerIndex(ctx.sceneSmooth, false);
 	clearEffect();
+	ctx.curShader = NO_SHADER;
+	ctx.curBlock = 0;
 	openRun(BreakReason.Barrier);
 }
 
@@ -1261,11 +1320,13 @@ export function endTarget(): void {
 	closeRun();
 	const depth: int32 = targetDepth();
 	if (!endTargetList()) { stopOnEndWithoutTarget(); }
-	const slot: int32 = (depth - 1) * 3;
+	const slot: int32 = (depth - 1) * SAVED_RUN_FLOATS;
 	ctx.curView = ctx.savedView[depth - 1];
 	ctx.curBlend = (ctx.savedRun[slot] as int32) as BlendMode;
 	ctx.curSampler = ctx.savedRun[slot + 1] as int32;
 	restoreEffect(ctx.savedRun[slot + 2] as int32);
+	ctx.curShader = ctx.savedRun[slot + 3] as int32;
+	ctx.curBlock = ctx.savedRun[slot + 4] as int32;
 	ctx.fbW = ctx.savedSize[(depth - 1) * 4];
 	ctx.fbH = ctx.savedSize[(depth - 1) * 4 + 1];
 	ctx.originX = ctx.savedSize[(depth - 1) * 4 + 2];

@@ -48,6 +48,9 @@ import {
 	CMD_CLIP_H,
 	CMD_ARG0,
 	CMD_ARG1,
+	CMD_SHADER,
+	CMD_SHADER_BLOCK,
+	NO_SHADER,
 	CMD_RT_MODE,
 	CMD_CLEAR_R,
 	CMD_CLEAR_G,
@@ -110,9 +113,11 @@ export enum BreakReason {
 	// and bind different programs, so they can never be one draw - and a T1 snapshot that
 	// says `break: pipeline` names that, instead of leaving a count to be explained.
 	Pipeline,
+	Shader,
 }
 
 export const EFFECT_FLOATS: int32 = 44;
+export const SHADER_BLOCK_FLOATS: int32 = 64;
 export const VERTEX_FLOATS: int32 = 8;
 export const NO_EFFECT: int32 = -1;
 
@@ -150,14 +155,31 @@ export function pipelineSlot(program: int32, target: int32, blend: int32): int32
 	return (program * 2 + target) * BLEND_MODES + blend;
 }
 
+export function shaderPipelineSlot(
+	shader: int32, program: int32, target: int32, blend: int32,
+): int32 {
+	return shader * PIPELINE_SLOTS + pipelineSlot(program, target, blend);
+}
+
+export function commandPipelineSlot(
+	program: int32, cmds: Readonly<Span<float32>>, base: int32, target: int32,
+): int32 {
+	return shaderPipelineSlot(cmds[base + CMD_SHADER] as int32,
+		commandProgram(program, cmds, base), target, cmds[base + CMD_BLEND] as int32);
+}
+
+export function wantedPipelineSlots(): int32 { return wantedPipelines.length as int32; }
+
 export function pipelineWanted(slot: int32): boolean { return wantedPipelines[slot]; }
 
-export function wantPipelineSlot(slot: int32): void { wantedPipelines[slot] = true; }
+export function wantPipelineSlot(slot: int32): void {
+	while ((wantedPipelines.length as int32) <= slot) { wantedPipelines.push(false); }
+	wantedPipelines[slot] = true;
+}
 
-function wantPipeline(program: Program2D, blend: BlendMode, base: int32): void {
+function wantPipeline(program: Program2D, base: int32): void {
 	const target: int32 = activeContext.renderTargetScale != 0.0 ? 1 : 0;
-	const used: int32 = commandProgram(program as int32, activeContext.commands, base);
-	wantedPipelines[pipelineSlot(used, target, blend as int32)] = true;
+	wantPipelineSlot(commandPipelineSlot(program as int32, activeContext.commands, base, target));
 }
 
 // A draw whose clip radii are all zero has no rounded mask, so it takes the program without the
@@ -266,6 +288,7 @@ export enum PaintState {
 export struct PaintIndex {
 	commands: int32;
 	effects: int32;
+	blocks: int32;
 	vertices: int32;
 	uiInstances: int32;
 	spriteInstances: int32;
@@ -277,6 +300,8 @@ export struct PaintIndex {
 	blend: BlendMode;
 	sampler: int32;
 	effect: int32;
+	shader: int32;
+	block: int32;
 	mask: int32;
 	scope: int32;
 }
@@ -294,18 +319,21 @@ export struct ScopeRecord {
 }
 
 export const NO_PAINT: PaintIndex = {
-	commands: 0, effects: 0, vertices: 0, uiInstances: 0, spriteInstances: 0,
+	commands: 0, effects: 0, blocks: 0, vertices: 0, uiInstances: 0, spriteInstances: 0,
 	runOpen: false, runStart: 0, pipeline: Pipeline.Vertex, reason: BreakReason.First, view: 0,
-	blend: BlendMode.Alpha, sampler: 0, effect: NO_EFFECT, mask: NO_MASK,
+	blend: BlendMode.Alpha, sampler: 0, effect: NO_EFFECT, shader: NO_SHADER, block: 0,
+	mask: NO_MASK,
 	scope: NO_SCOPE,
 };
 
 const TARGET_DEPTH_RESERVED: int32 = 8;
+export const SAVED_RUN_FLOATS: int32 = 5;
 
 export interface DrawContext2D {
 	id: int32;
 	commands: Vec<float32>;
 	effects: Vec<float32>;
+	blocks: Vec<float32>;
 	vertices: Vec<float32>;
 	uiInstances: Vec<uint32>;
 	spriteInstances: Vec<float32>;
@@ -313,6 +341,7 @@ export interface DrawContext2D {
 	commandTotal: int32;
 	targetCommandTotal: int32;
 	effectTotal: int32;
+	blockTotal: int32;
 	vertexTotal: int32;
 	uiInstanceTotal: int32;
 	spriteInstanceTotal: int32;
@@ -371,6 +400,8 @@ export interface DrawContext2D {
 	curSampler: int32;
 	sceneSmooth: boolean;
 	curEffect: int32;
+	curShader: int32;
+	curBlock: int32;
 	frameLive: boolean;
 	fbW: float32;
 	fbH: float32;
@@ -431,6 +462,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		id: id,
 		commands: new Array(COMMAND_FLOATS),
 		effects: new Array(EFFECT_FLOATS),
+		blocks: new Array(SHADER_BLOCK_FLOATS),
 		vertices: new Array(VERTEX_FLOATS),
 		uiInstances: new Array(UI_WORDS),
 		spriteInstances: new Array(REC_SPRITE_FLOATS),
@@ -438,6 +470,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		commandTotal: 0,
 		targetCommandTotal: 0,
 		effectTotal: 0,
+		blockTotal: 0,
 		vertexTotal: 0,
 		uiInstanceTotal: 0,
 		spriteInstanceTotal: 0,
@@ -494,6 +527,8 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		curSampler: 0,
 		sceneSmooth: true,
 		curEffect: NO_EFFECT,
+		curShader: NO_SHADER,
+		curBlock: 0,
 		frameLive: true,
 		fbW: 0.0,
 		fbH: 0.0,
@@ -503,7 +538,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		preparedFrame: 0,
 		screenCursor: 0,
 		savedView: new Array(TARGET_DEPTH_RESERVED),
-		savedRun: new Array(TARGET_DEPTH_RESERVED * 3),
+		savedRun: new Array(TARGET_DEPTH_RESERVED * SAVED_RUN_FLOATS),
 		savedSize: new Array(TARGET_DEPTH_RESERVED * 4),
 		curMat: NO_COLOR_MATRIX,
 		curAdd: rgba(0.0, 0.0, 0.0, 0.0),
@@ -547,6 +582,7 @@ export function resetContext(): void {
 	activeContext.commandTotal = 0;
 	activeContext.targetCommandTotal = 0;
 	activeContext.effectTotal = 0;
+	activeContext.blockTotal = 0;
 	activeContext.vertexTotal = 0;
 	activeContext.uiInstanceTotal = 0;
 	activeContext.spriteInstanceTotal = 0;
@@ -821,6 +857,11 @@ export function targetCommandField(index: int32, field: int32): float32 {
 	return activeContext.targetCommands[index * COMMAND_FLOATS + field];
 }
 export function effectCount(): int32 { return activeContext.effectTotal; }
+export function shaderBlockCount(): int32 { return activeContext.blockTotal; }
+
+export function shaderBlockField(row: int32, field: int32): float32 {
+	return activeContext.blocks[row * SHADER_BLOCK_FLOATS + field];
+}
 export function vertexCount(): int32 { return activeContext.vertexTotal; }
 
 export function commandField(index: int32, field: int32): float32 {
@@ -972,6 +1013,15 @@ function effectSlot(): int32 {
 	}
 	const at: int32 = activeContext.spill.effects;
 	activeContext.spill = { ...activeContext.spill, effects: at + 1 };
+	return at;
+}
+
+function blockSlot(): int32 {
+	if (!activeContext.limited || activeContext.blockTotal < activeContext.limit.blocks) {
+		return activeContext.blockTotal;
+	}
+	const at: int32 = activeContext.spill.blocks;
+	activeContext.spill = { ...activeContext.spill, blocks: at + 1 };
 	return at;
 }
 
@@ -1208,6 +1258,26 @@ export function uiModeCount(mode: int32): int32 {
 	return n;
 }
 
+export function pushShaderBlock(block: Readonly<Span<float32>>): int32 {
+	if ((block.length as int32) > SHADER_BLOCK_FLOATS) {
+		console.log(`void2d: a shader block of ${block.length} floats, past the ` +
+			`${SHADER_BLOCK_FLOATS} a block row holds`);
+		unreachable;
+	}
+	const base: int32 = blockSlot() * SHADER_BLOCK_FLOATS;
+	growTo(activeContext.blocks, base + SHADER_BLOCK_FLOATS);
+	for (let i: int32 = 0; i < SHADER_BLOCK_FLOATS; i++) {
+		activeContext.blocks[base + i] = i < (block.length as int32) ? block[i] : 0.0;
+	}
+	activeContext.blockTotal = activeContext.blockTotal + 1;
+	return activeContext.blockTotal - 1;
+}
+
+function writeShader(base: int32): void {
+	activeContext.commands[base + CMD_SHADER] = activeContext.curShader as float32;
+	activeContext.commands[base + CMD_SHADER_BLOCK] = activeContext.curBlock as float32;
+}
+
 // The colour pipeline as a row of its own. Returns the index a command should carry.
 
 export function pushEffect(matrix: Mat4, add: Color, key: Color): int32 {
@@ -1348,7 +1418,8 @@ export function recordDraw(
 	activeContext.commands[base + CMD_BLEND] = (blend as int32) as float32;
 	activeContext.commands[base + CMD_SAMPLER] = sampler as float32;
 	activeContext.commands[base + CMD_EFFECT] = effectIndex as float32;
-	wantPipeline(Program2D.Vertex, blend, base);
+	writeShader(base);
+	wantPipeline(Program2D.Vertex, base);
 }
 
 // A run of unified-UI instances. Same shape as a sprite run - an instance range and a zero
@@ -1366,7 +1437,6 @@ export function recordUiDraw(
 ): void {
 	const base: int32 = startCommandUnder(CommandKind.Draw, reason, scissorClipFor(Pipeline.Ui));
 	activeContext.commands[base + CMD_PIPELINE] = (Pipeline.Ui as int32) as float32;
-	wantPipeline(Program2D.Ui, blend, base);
 	activeContext.commands[base + CMD_INSTANCE_OFFSET] = instanceOffset as float32;
 	activeContext.commands[base + CMD_INSTANCE_COUNT] = count as float32;
 	activeContext.commands[base + CMD_VERTEX_COUNT] = 0.0;
@@ -1374,6 +1444,8 @@ export function recordUiDraw(
 	activeContext.commands[base + CMD_BLEND] = (blend as int32) as float32;
 	activeContext.commands[base + CMD_SAMPLER] = sampler as float32;
 	activeContext.commands[base + CMD_EFFECT] = effect as float32;
+	writeShader(base);
+	wantPipeline(Program2D.Ui, base);
 }
 
 // A run of instanced sprites. It carries an instance range and a vertex count of zero; the
@@ -1389,7 +1461,6 @@ export function recordSpriteDraw(
 ): void {
 	const base: int32 = startCommand(CommandKind.Draw, reason);
 	activeContext.commands[base + CMD_PIPELINE] = (Pipeline.Sprite as int32) as float32;
-	wantPipeline(Program2D.Sprite, blend, base);
 	activeContext.commands[base + CMD_INSTANCE_OFFSET] = instanceOffset as float32;
 	activeContext.commands[base + CMD_INSTANCE_COUNT] = count as float32;
 	activeContext.commands[base + CMD_VERTEX_COUNT] = 0.0;
@@ -1397,6 +1468,8 @@ export function recordSpriteDraw(
 	activeContext.commands[base + CMD_BLEND] = (blend as int32) as float32;
 	activeContext.commands[base + CMD_SAMPLER] = sampler as float32;
 	activeContext.commands[base + CMD_EFFECT] = NO_EFFECT as float32;
+	writeShader(base);
+	wantPipeline(Program2D.Sprite, base);
 }
 
 // Open a render-target pass. Everything recorded until the matching `endTargetList` belongs
@@ -1493,7 +1566,7 @@ export function recordBlur(view: uint32, dirX: float32, dirY: float32): void {
 	activeContext.commands[base + CMD_ARG0] = dirX;
 	activeContext.commands[base + CMD_ARG1] = dirY;
 	activeContext.commands[base + CMD_BLEND] = (BlendMode.None as int32) as float32;
-	wantedPipelines[pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32)] = true;
+	wantPipelineSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32));
 }
 
 const RUN_FIELDS: int32[] = [
@@ -1599,11 +1672,10 @@ export function wantJoinedSprites(cmds: Readonly<Span<float32>>, count: int32, t
 		const base: int32 = i * COMMAND_FLOATS;
 		if (!isDraw(cmds, base) || pipelineAt(cmds, base) != Pipeline.Sprite) { continue; }
 		const on: int32 = target >= 0 ? target : (cmds[base + CMD_RT_MODE] != 0.0 ? 1 : 0);
-		const slot: int32 = pipelineSlot(
-			commandProgram(Program2D.SpriteMulti as int32, cmds, base), on,
-			cmds[base + CMD_BLEND] as int32);
-		if (wantedPipelines[slot] || !spriteRunsJoin(cmds, base - COMMAND_FLOATS, base)) { continue; }
-		wantedPipelines[slot] = true;
+		const slot: int32 = commandPipelineSlot(Program2D.SpriteMulti as int32, cmds, base, on);
+		const wanted: boolean = slot < (wantedPipelines.length as int32) && wantedPipelines[slot];
+		if (wanted || !spriteRunsJoin(cmds, base - COMMAND_FLOATS, base)) { continue; }
+		wantPipelineSlot(slot);
 	}
 }
 
@@ -1885,6 +1957,7 @@ export function breakReasonName(reason: int32): string {
 		BreakReason.Clip => "clip",
 		BreakReason.Barrier => "barrier",
 		BreakReason.Pipeline => "pipeline",
+		BreakReason.Shader => "shader",
 	};
 }
 

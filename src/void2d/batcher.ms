@@ -13,12 +13,14 @@ import {
 	CMD_KIND, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_BLEND, CMD_SAMPLER, commandViewOf,
 	CMD_EFFECT, CMD_ARG0, CMD_ARG1, CMD_RT_MODE, CMD_CLEAR_R, CMD_PIPELINE, CMD_INSTANCE_OFFSET,
 	CMD_INSTANCE_COUNT, CMD_CLIP_U_X, CMD_SCOPE, CMD_CLIP_ROUND_U, COMMAND_FLOATS, SAMPLER_COUNT,
-	NO_SCOPE,
+	NO_SCOPE, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER,
 } from "./commandFields";
 import {
 	CommandKind, Pipeline, Program2D, PROGRAMS_2D, BLEND_MODES, EFFECT_FLOATS, VERTEX_FLOATS,
-	contextCount, setContextIssuedHook, spriteRunsJoin, commandProgram,
+	contextCount, setContextIssuedHook, spriteRunsJoin, commandProgram, shaderPipelineSlot,
+	SHADER_BLOCK_FLOATS,
 } from "./displayList";
+import { NO_BLOCK_SLOT, shaderBlockFloats, shaderBlockSlot } from "./programs.ms";
 import {
 	INITIAL_BUFFER_BYTES, MAX_BUFFER_BYTES, ScissorRect, truncated, deviceScaleOf,
 	scopeAt, scissorRectOf, growthTarget,
@@ -188,7 +190,7 @@ let dpiScale: float32 = 1.0;
 let fsQuad: uint32 = 0;
 let whiteView: uint32 = 0;
 const samplers: uint32[] = zeroWords(SAMPLER_COUNT);
-const pipelines: uint32[] = zeroWords(PROGRAMS_2D * 2 * BLEND_MODES);
+let pipelines: uint32[] = zeroWords(PROGRAMS_2D * 2 * BLEND_MODES);
 const pageImg: uint32[] = zeroWords(MAX_GLYPH_PAGES);
 const pageView: uint32[] = zeroWords(MAX_GLYPH_PAGES);
 const pageGen: uint32[] = zeroWords(MAX_GLYPH_PAGES);
@@ -225,6 +227,8 @@ let swapchainPass: boolean = false;
 let lastPipeline: uint32 = 0;
 let paramsValid: boolean = false;
 let fxValid: boolean = false;
+let shaderBlockValid: boolean = false;
+let lastShaderBlock: int32 = 0;
 let scissorApplied: boolean = false;
 // The @binding slots shader2d.ms gives each program's blocks, views and samplers.
 const PARAMS_SLOT: int32 = 0;
@@ -330,27 +334,50 @@ function ensureVertexBuffer(bytes: int32): boolean {
 	return true;
 }
 
-export function void2dSetPipeline(
-	program: int32, target: int32, blend: int32, pipeline: uint32,
-): void {
-	if (program < 0 || program >= PROGRAMS_2D || target < 0 || target > 1 || blend < 0 ||
-		blend >= BLEND_MODES) {
-		fail(`void2d: no pipeline slot for program ${program}, target ${target}, blend ${blend}`);
-	}
-	pipelines[(program * 2 + target) * BLEND_MODES + blend] = pipeline;
+export function void2dSetPipeline(slot: int32, pipeline: uint32): void {
+	if (slot < 0) { fail(`void2d: no pipeline slot ${slot}`); }
+	while ((pipelines.length as int32) <= slot) { pipelines.push(0); }
+	pipelines[slot] = pipeline;
 }
 
-function pipelineAt(program: int32, target: int32, blend: int32): uint32 {
-	const inRange: boolean = program >= 0 && program < PROGRAMS_2D && target >= 0 && target <= 1 &&
-		blend >= 0 && blend < BLEND_MODES;
-	const id: uint32 = inRange ? pipelines[(program * 2 + target) * BLEND_MODES + blend] : 0;
+function pipelineAt(shader: int32, program: int32, target: int32, blend: int32): uint32 {
+	const inRange: boolean = shader >= 0 && program >= 0 && program < PROGRAMS_2D &&
+		target >= 0 && target <= 1 && blend >= 0 && blend < BLEND_MODES;
+	const slot: int32 = inRange ? shaderPipelineSlot(shader, program, target, blend) : -1;
+	const id: uint32 = inRange && slot < (pipelines.length as int32) ? pipelines[slot] : 0;
 	if (id == 0) {
 		fail(
-			`void2d: replay reached program ${program}, ${target != 0 ? "offscreen" : "screen"} ` +
-			`target, blend ${blend}, which flushTargets did not prepare`,
+			`void2d: replay reached shader ${shader} program ${program}, ` +
+			`${target != 0 ? "offscreen" : "screen"} target, blend ${blend}, which flushTargets ` +
+			"did not prepare",
 		);
 	}
 	return id;
+}
+
+function commandPipeline(
+	cmd: Readonly<Span<float32>>, program: int32, rt: boolean, blend: int32,
+): uint32 {
+	return pipelineAt(field(cmd, CMD_SHADER), program, rt ? 1 : 0, blend);
+}
+
+function applyShaderBlock(
+	cmd: Readonly<Span<float32>>, program: int32, blocks: Readonly<Span<float32>>,
+): void {
+	const shader: int32 = field(cmd, CMD_SHADER);
+	if (shader == NO_SHADER) { return; }
+	const slot: int32 = shaderBlockSlot(shader, program);
+	if (slot == NO_BLOCK_SLOT) { return; }
+	const row: int32 = field(cmd, CMD_SHADER_BLOCK);
+	if (shaderBlockValid && row == lastShaderBlock) { return; }
+	const from: int32 = row * SHADER_BLOCK_FLOATS;
+	const to: int32 = from + shaderBlockFloats(shader);
+	if (row < 0 || to > (blocks.length as int32)) {
+		fail(`void2d: a draw names shader block ${row}, past the ${blocks.length} floats recorded`);
+	}
+	doorApplyUniformsOf(slot, blocks[from..to]);
+	lastShaderBlock = row;
+	shaderBlockValid = true;
 }
 
 function sourceOf(cmd: Readonly<Span<float32>>): int32 {
@@ -731,7 +758,7 @@ function applyBindings(
 }
 
 function void2dBlur(srcView: uint32, dirX: float32, dirY: float32, blend: int32): void {
-	doorApplyPipeline(pipelineAt(PROGRAM_BLUR, 1, blend));
+	doorApplyPipeline(pipelineAt(NO_SHADER, PROGRAM_BLUR, 1, blend));
 	applyBindings(fsQuad, 0, 0, 0, VIEW_SLOT, srcView, SAMPLER_SLOT, samplers[2]);
 	const params: BlurParams = { dir: vec4f(dirX, dirY, 0.0, 0.0) };
 	writeUniform<BlurParams>(blurParams, 0, params);
@@ -866,7 +893,7 @@ function uploadSlots(sprites: int32): boolean {
 export function void2dReplayTargets(
 	screenCommands: Readonly<Span<float32>>, screenCommandCount: int32,
 	targetCommands: Readonly<Span<float32>>, targetCommandCount: int32,
-	effects: Readonly<Span<float32>>, effectCount: int32,
+	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	vertices: Readonly<Span<float32>>, vertexCount: int32,
 	spriteInstances: Readonly<Span<float32>>, spriteCount: int32,
@@ -935,7 +962,7 @@ export function void2dReplayTargets(
 	frameUploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, scopes,
+			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, blocks, scopes,
 			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
 		);
 	}
@@ -1082,7 +1109,7 @@ export function void2dReplayList(
 	list: int32,
 	screenCommands: Readonly<Span<float32>>, screenCommandCount: int32,
 	targetCommands: Readonly<Span<float32>>, targetCommandCount: int32,
-	effects: Readonly<Span<float32>>, effectCount: int32,
+	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	vertices: Readonly<Span<float32>>, vertexCount: int32, vertexDirtyNow: boolean,
 	spriteInstances: Readonly<Span<float32>>, spriteCount: int32, spriteDirtyNow: boolean,
@@ -1102,7 +1129,8 @@ export function void2dReplayList(
 	if (dirty && l.updatedFrame == frameSerial) {
 		l.stale = true;
 		return void2dReplayTargets(
-			screenCommands, screenCommandCount, targetCommands, targetCommandCount, effects, effectCount, scopes, scopeCount, vertices,
+			screenCommands, screenCommandCount, targetCommands, targetCommandCount, effects, effectCount,
+			blocks, scopes, scopeCount, vertices,
 			vertexCount, spriteInstances, spriteCount, uiInstances, uiCount,
 		);
 	}
@@ -1154,7 +1182,7 @@ export function void2dReplayList(
 	frameUploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, scopes,
+			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, blocks, scopes,
 			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
 		);
 	}
@@ -1163,7 +1191,7 @@ export function void2dReplayList(
 
 export function void2dReplay(
 	commands: Readonly<Span<float32>>, commandCount: int32, first: int32,
-	effects: Readonly<Span<float32>>, effectCount: int32,
+	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	vertices: Readonly<Span<float32>>,
 	spriteInstances: Readonly<Span<float32>>,
@@ -1172,7 +1200,7 @@ export function void2dReplay(
 ): void {
 	if (commandCount <= 0 || !frameUploaded) { return; }
 	runCommands(
-		commands, commandCount, screenPlan, first, effects, effectCount, scopes, scopeCount,
+		commands, commandCount, screenPlan, first, effects, effectCount, blocks, scopes, scopeCount,
 		vertices, spriteInstances, uiInstances, fbW, fbH,
 	);
 }
@@ -1208,22 +1236,25 @@ function pipelineChanged(pip: uint32): void {
 		scissorApplied = false;
 		paramsValid = false;
 		fxValid = false;
+		shaderBlockValid = false;
 	}
 }
 
 function drawSpriteRun(
 	cmd: Readonly<Span<float32>>, blend: int32, rt: boolean, view: uint32, fbW: float32,
 	fbH: float32, scopes: Readonly<Span<float32>>, scopeCount: int32,
-	cpuSprites: Readonly<Span<float32>>,
+	cpuSprites: Readonly<Span<float32>>, blocks: Readonly<Span<float32>>,
 ): void {
 	const count: int32 = field(cmd, CMD_INSTANCE_COUNT);
 	if (count <= 0) { return; }
-	pipelineChanged(pipelineAt(commandProgram(PROGRAM_SPRITE, cmd, 0), rt ? 1 : 0, blend));
+	const program: int32 = commandProgram(PROGRAM_SPRITE, cmd, 0);
+	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
 		unitQuad, srcSprite, 0, srcSpriteBase + field(cmd, CMD_INSTANCE_OFFSET) * SPRITE_STRIDE,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices,
 	);
 	applySpriteState(cmd, view, fbW, fbH, scopes, scopeCount);
+	applyShaderBlock(cmd, program, blocks);
 	doorDraw(0, 6, count);
 	drawCallCount++;
 	when (voidProfiler) {
@@ -1238,7 +1269,7 @@ function drawSpriteRun(
 function drawSpriteGroup(
 	commands: Readonly<Span<float32>>, first: int32, last: int32, plan: JoinPlan, at: int32,
 	blend: int32, rt: boolean, fbW: float32, fbH: float32, scopes: Readonly<Span<float32>>,
-	scopeCount: int32, cpuSprites: Readonly<Span<float32>>,
+	scopeCount: int32, cpuSprites: Readonly<Span<float32>>, blocks: Readonly<Span<float32>>,
 ): void {
 	const cmd: Readonly<Span<float32>> = commands[first * COMMAND_FLOATS..(first + 1) * COMMAND_FLOATS];
 	const offset: int32 = field(cmd, CMD_INSTANCE_OFFSET);
@@ -1248,7 +1279,8 @@ function drawSpriteGroup(
 	}
 	if (count <= 0) { return; }
 	if (srcSlot == 0) { fail("void2d: a joined sprite run reached the replay with no slot stream"); }
-	pipelineChanged(pipelineAt(commandProgram(PROGRAM_SPRITE_MULTI, cmd, 0), rt ? 1 : 0, blend));
+	const program: int32 = commandProgram(PROGRAM_SPRITE_MULTI, cmd, 0);
+	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
 	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
 	bindOffsets[0] = srcSlotBase + offset * 4;
@@ -1263,6 +1295,7 @@ function drawSpriteGroup(
 	bindWords[DOOR_BINDING_SAMPLER + SAMPLER_SLOT] = samplers[samplerOf(cmd)];
 	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
 	applySpriteState(cmd, plan.views[table], fbW, fbH, scopes, scopeCount);
+	applyShaderBlock(cmd, program, blocks);
 	doorDraw(0, 6, count);
 	drawCallCount++;
 	when (voidProfiler) {
@@ -1308,10 +1341,12 @@ function drawUiRun(
 	cmd: Readonly<Span<float32>>, blend: int32, rt: boolean, view: uint32, fbW: float32,
 	fbH: float32, scopes: Readonly<Span<float32>>, scopeCount: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32, cpuUi: Readonly<Span<uint32>>,
+	blocks: Readonly<Span<float32>>,
 ): void {
 	const count: int32 = field(cmd, CMD_INSTANCE_COUNT);
 	if (count <= 0) { return; }
-	pipelineChanged(pipelineAt(commandProgram(PROGRAM_UI, cmd, 0), rt ? 1 : 0, blend));
+	const program: int32 = commandProgram(PROGRAM_UI, cmd, 0);
+	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
 		unitQuad, srcUi, 0, srcUiBase + field(cmd, CMD_INSTANCE_OFFSET) * UI_STRIDE,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices,
@@ -1354,6 +1389,7 @@ function drawUiRun(
 		copyFloats(lastUiFx, uiFx);
 		fxValid = true;
 	}
+	applyShaderBlock(cmd, program, blocks);
 	doorDraw(0, 6, count);
 	drawCallCount++;
 	when (voidProfiler) {
@@ -1389,10 +1425,12 @@ function drawVertexRun(
 	cmd: Readonly<Span<float32>>, blend: int32, rt: boolean, view: uint32, fbW: float32,
 	fbH: float32, scopes: Readonly<Span<float32>>, scopeCount: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32, cpuVertices: Readonly<Span<float32>>,
+	blocks: Readonly<Span<float32>>,
 ): void {
 	const count: int32 = field(cmd, CMD_VERTEX_COUNT);
 	if (count <= 0) { return; }
-	pipelineChanged(pipelineAt(commandProgram(PROGRAM_VERTEX, cmd, 0), rt ? 1 : 0, blend));
+	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
+	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
 		srcVertex, 0, srcVertexBase + field(cmd, CMD_VERTEX_OFFSET) * VERTEX_FLOATS * 4, 0,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
@@ -1458,6 +1496,7 @@ function drawVertexRun(
 		copyFloats(lastVertexFx, vertexFx);
 		fxValid = true;
 	}
+	applyShaderBlock(cmd, program, blocks);
 
 	doorDraw(0, count, 1);
 	drawCallCount++;
@@ -1470,12 +1509,13 @@ function resetBound(): void {
 	lastPipeline = 0;
 	paramsValid = false;
 	fxValid = false;
+	shaderBlockValid = false;
 	scissorApplied = false;
 }
 
 function runCommands(
 	commands: Readonly<Span<float32>>, commandCount: int32, plan: JoinPlan, first: int32,
-	effects: Readonly<Span<float32>>, effectCount: int32,
+	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	cpuVertices: Readonly<Span<float32>>,
 	cpuSprites: Readonly<Span<float32>>,
@@ -1562,19 +1602,23 @@ function runCommands(
 				const last: int32 = Math.min(plan.end[at] - first, commandCount - 1);
 				drawSpriteGroup(
 					commands, i, last, plan, at, blend, rt, fbW, fbH, scopes, scopeCount, cpuSprites,
+					blocks,
 				);
 				i = last;
 				continue;
 			}
-			drawSpriteRun(cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, cpuSprites);
+			drawSpriteRun(cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, cpuSprites, blocks);
 			continue;
 		}
 		if (pipeline == PIPELINE_UI) {
-			drawUiRun(cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, effects, effectCount, cpuUi);
+			drawUiRun(
+				cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, effects, effectCount, cpuUi, blocks,
+			);
 			continue;
 		}
 		drawVertexRun(
 			cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, effects, effectCount, cpuVertices,
+			blocks,
 		);
 	}
 }

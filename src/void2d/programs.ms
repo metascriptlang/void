@@ -11,7 +11,8 @@ import {
 import {
 	INSTANCE_CORNER_LOCATION, SPRITE_FORMATS, SPRITE_LOCATIONS, UI_FORMATS, UI_LOCATIONS,
 } from "./instanceLayout.ms";
-import { GPUShaderModuleDescriptor, GPUVertexFormat } from "../webgpu/types.ms";
+import { GPUShaderBinding, GPUShaderModuleDescriptor, GPUVertexFormat } from "../webgpu/types.ms";
+import { PROGRAMS_2D, Program2D, SHADER_BLOCK_FLOATS } from "./displayList";
 
 const VERTEX: DoorAttribute[3] = [
 	{ location: 0, format: "float32x2", buffer: 0 },
@@ -95,3 +96,112 @@ export const programBase: int32 = doorRegisterPrograms(
 		layoutBase + 6, layoutBase + 7, layoutBase + 8,
 	],
 );
+
+export struct Shader2D {
+	index: int32;
+}
+
+export const NO_BLOCK_SLOT: int32 = -1;
+
+let shaderNames: Vec<string> = ["void2d"];
+let shaderBases: Vec<int32> = [programBase];
+let shaderFloats: Vec<int32> = [0];
+let blockSlots: Vec<int32> = [];
+
+function stopShader(name: string, why: string): never {
+	console.log(`void2d shader '${name}': ${why}`);
+	unreachable;
+}
+
+function declares(module: GPUShaderModuleDescriptor, b: GPUShaderBinding): boolean {
+	for (const own of module.bindings) {
+		if (own.kind == b.kind && own.binding == b.binding) { return true; }
+	}
+	return false;
+}
+
+function linkedOf(
+	modules: GPUShaderModuleDescriptor[], program: int32,
+): GPUShaderModuleDescriptor {
+	const blur: int32 = Program2D.Blur as int32;
+	if (program == blur) { return blurShaderModule(); }
+	return modules[program < blur ? program : program - 1];
+}
+
+// The app's block is the uniform binding a linked stage declares and void2d's own does not: link
+// numbers it past the stage's highest binding, which differs per stage, so each slot is read back.
+export function registerShader2d(
+	name: string, modules: GPUShaderModuleDescriptor[],
+): Shader2D {
+	if ((modules.length as int32) != PROGRAMS_2D - 1) {
+		stopShader(name, `${modules.length} linked programs, where void2d has ` +
+			`${PROGRAMS_2D - 1} besides its blur`);
+	}
+	let floats: int32 = -1;
+	for (let p: int32 = 0; p < PROGRAMS_2D; p++) {
+		let slot: int32 = NO_BLOCK_SLOT;
+		let bytes: int32 = 0;
+		if (p != (Program2D.Blur as int32)) {
+			for (const b of linkedOf(modules, p).bindings) {
+				if (b.kind == null || declares(void2dModule(p), b)) { continue; }
+				if (b.kind != "uniform") {
+					stopShader(name, `program ${p} binds a ${b.kind} at ${b.binding}; ` +
+						"an app shader takes one uniform block, no texture or sampler yet");
+				}
+				if (slot != NO_BLOCK_SLOT) {
+					stopShader(name, `program ${p} binds uniform blocks at ${slot} and ` +
+						`${b.binding}; an app shader takes one`);
+				}
+				slot = b.binding;
+				bytes = b.size;
+			}
+			if (floats >= 0 && bytes / 4 != floats) {
+				stopShader(name, `program ${p} sizes its block ${bytes} bytes, ` +
+					`another program ${floats * 4}`);
+			}
+			floats = bytes / 4;
+		}
+		blockSlots.push(slot);
+	}
+	if (floats > SHADER_BLOCK_FLOATS) {
+		stopShader(name, `a block of ${floats} floats, past the ${SHADER_BLOCK_FLOATS} ` +
+			"a block row holds");
+	}
+	const layouts: int32[] = [];
+	for (let p: int32 = 0; p < PROGRAMS_2D; p++) { layouts.push(layoutBase + p); }
+	shaderNames.push(name);
+	shaderFloats.push(floats);
+	shaderBases.push(doorRegisterPrograms(
+		(index: int32): GPUShaderModuleDescriptor => linkedOf(modules, index), layouts,
+	));
+	return { index: (shaderBases.length as int32) - 1 };
+}
+
+function requireShader(shader: int32): void {
+	if (shader < 0 || shader >= (shaderBases.length as int32)) {
+		console.log(`void2d: no registered shader ${shader}`);
+		unreachable;
+	}
+}
+
+export function shaderCount(): int32 { return shaderBases.length as int32; }
+
+export function shaderName(shader: int32): string {
+	requireShader(shader);
+	return shaderNames[shader];
+}
+
+export function shaderProgramBase(shader: int32): int32 {
+	requireShader(shader);
+	return shaderBases[shader];
+}
+
+export function shaderBlockFloats(shader: int32): int32 {
+	requireShader(shader);
+	return shaderFloats[shader];
+}
+
+export function shaderBlockSlot(shader: int32, program: int32): int32 {
+	requireShader(shader);
+	return shader == 0 ? NO_BLOCK_SLOT : blockSlots[(shader - 1) * PROGRAMS_2D + program];
+}
