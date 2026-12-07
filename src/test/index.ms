@@ -283,6 +283,7 @@ import "./shaderEmitCheck";
 import "./shaderStdCheck";
 import "./shader2dCheck";
 import "./shader2dAppHookCheck";
+import "./shader2dAppCheck";
 import "./shaderCalleeCheck";
 import "./shaderStatementCheck";
 import "./shaderProgramCheck";
