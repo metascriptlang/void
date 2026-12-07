@@ -1578,11 +1578,15 @@ export function spriteRunsJoin(cmds: Readonly<Span<float32>>, a: int32, b: int32
 	if (cmds[a + CMD_INSTANCE_OFFSET] + cmds[a + CMD_INSTANCE_COUNT] != cmds[b + CMD_INSTANCE_OFFSET]) {
 		return false;
 	}
-	for (let f: int32 = 0; f < COMMAND_FLOATS; f++) {
-		if (f == CMD_BREAK || f == CMD_VIEW || f == CMD_VIEW_HIGH || f == CMD_INSTANCE_OFFSET ||
-			f == CMD_INSTANCE_COUNT) {
-			continue;
-		}
+	return fieldsEqual(cmds, a, b, CMD_KIND, CMD_BREAK) &&
+		fieldsEqual(cmds, a, b, CMD_BREAK + 1, CMD_VIEW) &&
+		fieldsEqual(cmds, a, b, CMD_VIEW + 1, CMD_INSTANCE_OFFSET) &&
+		fieldsEqual(cmds, a, b, CMD_INSTANCE_COUNT + 1, CMD_VIEW_HIGH) &&
+		fieldsEqual(cmds, a, b, CMD_VIEW_HIGH + 1, COMMAND_FLOATS);
+}
+
+function fieldsEqual(cmds: Readonly<Span<float32>>, a: int32, b: int32, from: int32, to: int32): boolean {
+	for (let f: int32 = from; f < to; f++) {
 		if (cmds[a + f] != cmds[b + f]) { return false; }
 	}
 	return true;
@@ -1890,6 +1894,12 @@ export function commandKindName(kind: int32): string {
 		CommandKind.TargetBegin => "target-begin",
 		CommandKind.TargetEnd => "target-end",
 	};
+}
+
+test "spriteRunsJoin's ranges skip exactly break, view, view high and the instance range" {
+	assert CMD_KIND == 0 && CMD_KIND < CMD_BREAK && CMD_BREAK < CMD_VIEW;
+	assert CMD_VIEW < CMD_INSTANCE_OFFSET && CMD_INSTANCE_COUNT == CMD_INSTANCE_OFFSET + 1;
+	assert CMD_INSTANCE_COUNT < CMD_VIEW_HIGH && CMD_VIEW_HIGH < COMMAND_FLOATS;
 }
 
 test "a fresh activeContext is empty" {
