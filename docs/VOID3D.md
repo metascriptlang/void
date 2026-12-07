@@ -8135,3 +8135,31 @@ above belong to the original M6 checkpoint; prefix2 integration verification is 
 - `~/projects/oryol` — module discipline + the `Gfx` tier that sokol_gfx descends from.
 - Same scope discipline as void2d: a thin render layer, **not** a scene graph engine / ECS / physics. Higher-level game systems are layers above, pulled in per use case.
 
+
+## Instance runs bounded, picked and partly written (2026-12-07)
+
+Answers neon's `.inbox/void/2026-10-22-instanced-ordinary-meshes.md`. A MeshInstances stream keeps the rows it
+was last written on the CPU (`DrawContext.streamRows`, `streamRevisions`), as a mesh keeps its MeshData, and
+three things read them:
+
+- **Bounds and culling.** A node drawing an `InstanceRun` is bounded by its mesh bounds placed at each row
+  of the run, recounted when the stream's revision moves (`scene.ms` `syncInstanceBounds`), as Heaps'
+  `Instanced.addInstanceBounds` grows the batch bounds per emitted instance (`h3d/prim/Instanced.hx:33-37`).
+  The draw item is culled by that box, unless the node has a culling collider, which wins as in Heaps. A
+  stream with no kept rows leaves the node unculled, as before. `subtreeBounds` reads the same box.
+- **Pick.** `pickedInstance(scene, ray, hit)` names the row of the hit node's run the ray meets nearest,
+  counted from the run's first row, as three.js `InstancedMesh.raycast` reports `instanceId`; `PickHit` is
+  unchanged, so a caller that builds one keeps compiling.
+- **Partial writes and rebuild.** `writeStreamRows(context, stream, first, rows, count)` uploads only those
+  rows (`updateBufferRange`, WebGPU `writeBuffer` at an offset). One write a frame, whole or partial, because
+  the device refuses bytes rewritten in the frame that wrote them (`webgpu/validate.ms`
+  `bufferRewriteRefusal`); a second is `StreamError.WrittenThisFrame`. A context change (`rebuildMeshes`)
+  and a growth (`reserveStream`) refill the buffer from the kept rows, so a stream written once survives
+  both.
+
+Pinned by `sceneInstancesCheck` (culling by row bounds and its recount, `subtreeBounds`, pick per row) and
+`meshInstancesStreamCheck` (dummy device: a partial write changes only its rows, once a frame; a context
+change and a growth keep the rows). `tests/integration/meshInstances.ms` draws three rows in one draw, moves
+row 1 by a partial write in the next frame, and picks row 2: read back on Metal, D3D12 and WebGL2, and the
+control without the partial write fails. Cost: the kept rows are 64 bytes an instance; a whole write copies
+them once more on the CPU.
