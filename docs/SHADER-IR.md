@@ -57,8 +57,19 @@ read past its length on Metal returned the bytes after it (measured 2026-12-06 o
 clamped after, `webgpuMetalCheck`). An index whose range already fits keeps its text, as Tint's
 `integer_range_analysis.cc` proves for a literal and a u32 `% n`; its loop-counter ranges are not
 ported, so a `for (i < 64u)` body still clamps (cost only, never the result). A literal index past
-the count is refused by `irErrors`, as WGSL refuses a constant one. Not clamped yet: `textureLoad`
-coordinates, level and layer (Tint's `ClampTextureCallArgs`).
+the count is refused by `irErrors`, as WGSL refuses a constant one.
+
+A `textureLoad` is clamped as Tint's `ClampTextureCallArgs` (`robustness.cc:357-435`) clamps it:
+its layer, level and sample index to their counts less one, then its coordinates to the size at
+the clamped level less one, all as u32, so a negative coordinate reads the last texel as Tint's
+does. Metal returned 0 for a load past a texture's size (measured 2026-12-06 on this Mac,
+`webgpuMetalCheck`, red before, clamped after). Tint skips the clamp on HLSL, where D3D returns
+zero; Void clamps on every target so every backend reads the same texel. A literal 0 layer, level
+or sample index always fits and keeps its text, so a program whose levels are all 0 needs no level
+count. GLSL ES 3.00 has no `textureQueryLevels`: `printGlsl` refuses a level count there, so a
+non-literal level reaches WebGL2 and GLES only after Tint's `texture_builtins_from_uniform` is
+ported (a level count the GL backend fills per bound view). A level that calls a function or
+writes is refused by `irErrors`, because the clamp reads it twice.
 
 ## Reflection and its markers
 
