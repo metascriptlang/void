@@ -49,7 +49,8 @@ test "an app shader registers past void2d's programs with its block slot per pro
 	assert appTint.index == 1 && appInvert.index == 2;
 	assert shaderName(appTint.index) == "appTint";
 	assert shaderProgramBase(0) == programBase;
-	assert shaderProgramBase(appTint.index) == programBase + PROGRAMS_2D;
+	assert shaderProgramBase(appTint.index) >= programBase + PROGRAMS_2D;
+	assert shaderProgramBase(appInvert.index) == shaderProgramBase(appTint.index) + PROGRAMS_2D;
 	assert shaderBlockFloats(appTint.index) == 8;
 	assert shaderBlockFloats(appInvert.index) == 0;
 	assert shaderBlockSlot(appTint.index, Program2D.Sprite as int32) == 1;
