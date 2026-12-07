@@ -7167,7 +7167,13 @@ of multiplying campfire configurations.
 
 ## Open questions
 
-- **What a web page pays for the shader programs, open (2026-11-30).** Campfire's JS bundle
+- **What a web page pays for the shader programs, linked at first pipeline since `322ef511`
+  (measured 2026-12-07).** The web arms now ship each stage's IR and link, print and reflect a program at
+  its first pipeline (`programIr.ms`). Campfire's JS bundle (same command, msc `7fd2d75948d`, void
+  `90f5cc62`, m1m) is 7,603,515 B; the largest module is `src/void3d/programStages` at 1,999,097 B, the
+  IR text of every stage, which every program can reach by name, as Bevy embeds every plugin's shader
+  files; `programModules` is no longer among the eight largest. Not measured: the wasm bundle, the time
+  of the first pipeline on JS. Before (2026-11-30): Campfire's JS bundle
   (`msc build src/examples/mainCampfireWeb.jms --target=js -d:webgpu`, msc `8c8e59c52f5`, m1m)
   was 17,788,817 B, of which `src/void3d/programModules` was 13,636,800 B: 4,420,820 B of WGSL
   (273 `TEXT_*` constants) and 9,184,966 B of descriptor functions, about 23 KB each, because the
