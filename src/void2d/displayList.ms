@@ -1597,11 +1597,13 @@ function fieldsEqual(cmds: Readonly<Span<float32>>, a: int32, b: int32, from: in
 export function wantJoinedSprites(cmds: Readonly<Span<float32>>, count: int32, target: int32): void {
 	for (let i: int32 = 1; i < count; i++) {
 		const base: int32 = i * COMMAND_FLOATS;
-		if (!spriteRunsJoin(cmds, base - COMMAND_FLOATS, base)) { continue; }
+		if (!isDraw(cmds, base) || pipelineAt(cmds, base) != Pipeline.Sprite) { continue; }
 		const on: int32 = target >= 0 ? target : (cmds[base + CMD_RT_MODE] != 0.0 ? 1 : 0);
-		wantedPipelines[pipelineSlot(
+		const slot: int32 = pipelineSlot(
 			commandProgram(Program2D.SpriteMulti as int32, cmds, base), on,
-			cmds[base + CMD_BLEND] as int32)] = true;
+			cmds[base + CMD_BLEND] as int32);
+		if (wantedPipelines[slot] || !spriteRunsJoin(cmds, base - COMMAND_FLOATS, base)) { continue; }
+		wantedPipelines[slot] = true;
 	}
 }
 
