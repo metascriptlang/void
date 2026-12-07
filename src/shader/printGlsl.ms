@@ -35,6 +35,7 @@ import {
 	vectorType,
 } from "./ir";
 import { BindingSlot, storageElementLayout, uniformBlockLayout } from "./layout";
+import { GL_LEVELS_SUFFIX } from "../webgpu/types.ms";
 import {
 	constantsInOrder,
 	entryStructs,
@@ -135,6 +136,8 @@ class Printer {
 	stage: ShaderStage = ShaderStage.Vertex;
 	es: boolean = false;
 	samplesQueried: boolean = false;
+	// The level-count uniforms (GL_LEVELS_SUFFIX) the program reads, declared once each.
+	levelUniforms: string[] = [];
 	error: string = "";
 	globals: string[] = [];
 	structNames: string[] = [];
@@ -441,10 +444,12 @@ function sizeOf(p: Printer, e: ShaderExpr): string {
 }
 
 function levelsOf(p: Printer, e: ShaderExpr): string {
-	if (p.es) {
-		return fail(p, "TextureNumLevels on GLSL ES 3.00, which has no textureQueryLevels");
-	}
 	const pair = pairOf(p, e.operands[0], null);
+	if (p.es) {
+		const name = pair.name + GL_LEVELS_SUFFIX;
+		if (!p.levelUniforms.includes(name)) { p.levelUniforms.push(name); }
+		return converted(p, name, "int", e.type);
+	}
 	return converted(p, "textureQueryLevels(" + pair.name + ")", "int", e.type);
 }
 
@@ -1296,5 +1301,6 @@ export function printGlsl(
 	if (p.error != "") { return Result.err(p.error); }
 	const extensions = p.samplesQueried ?
 		"#extension GL_ARB_shader_texture_image_samples : require\n" : "";
-	return Result.ok(version + extensions + head + bodies);
+	const levels = p.levelUniforms.map((n) => "uniform highp int " + n + ";\n").join("");
+	return Result.ok(version + extensions + levels + head + bodies);
 }

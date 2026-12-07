@@ -276,6 +276,11 @@ export type GPUStorageTextureAccess = "write-only" | "read-only" | "read-write";
 
 export const DUMMY_SAMPLER_BINDING: int32 = -1;
 
+// GLSL ES 3.00 has no textureQueryLevels: a program that counts a texture pair's levels reads
+// the int uniform named the pair's nativeName plus this suffix, which the GL backend sets to the
+// bound view's mip count (Tint's texture_builtins_from_uniform, filled by Dawn's GL backend).
+export const GL_LEVELS_SUFFIX = "_levels";
+
 export struct GPUShaderBinding {
 	group: int32;
 	binding: int32;
