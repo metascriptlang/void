@@ -100,6 +100,12 @@ export function premultipliedBlend(mode: BlendMode): RenderState {
 	};
 }
 
+// The batcher draws these programs' instances over its indexed four-corner unit quad.
+function readsUnitQuad(program: int32): boolean {
+	return program == (Program2D.Sprite as int32) || program == (Program2D.Ui as int32) ||
+		program == (Program2D.SpritePlain as int32) || program == (Program2D.UiPlain as int32);
+}
+
 function resolvePipelines(): void {
 	const generation: int32 = contextGeneration();
 	if (generation != pipelines.generation) {
@@ -114,7 +120,7 @@ function resolvePipelines(): void {
 			pipelines,
 			programBase + program,
 			layoutBase + program,
-			false,
+			readsUnitQuad(program),
 			premultipliedBlend(blend as BlendMode),
 			target == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
 		);

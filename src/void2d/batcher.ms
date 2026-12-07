@@ -1,5 +1,5 @@
 import {
-	DOOR_BUFFER_TRANSIENT, DOOR_BUFFER_VERTEX, PixelFormat, PassState, doorValid, doorOriginTopLeft,
+	DOOR_BUFFER_TRANSIENT, DOOR_BUFFER_VERTEX, DOOR_BUFFER_INDEX, PixelFormat, PassState, doorValid, doorOriginTopLeft,
 	doorContextGeneration, doorMakeBuffer, doorMakeBufferOf, doorDestroyBuffer, doorAppendBufferOf,
 	doorUpdateBufferOf, doorUpdateBufferRangeOf, doorMakeTexture, doorMakeTextureView, doorDestroyView, doorDestroyImage,
 	doorUpdateTexture, doorUpdateTextureRect, doorMakeSampler, doorViewIsColorAttachment,
@@ -7,7 +7,7 @@ import {
 	doorBeginColorPass, doorEndPass, doorPassState,
 } from "../gpu/doorGpu.ms";
 import {
-	DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW,
+	DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW, DOOR_BINDING_INDEX_BUFFER,
 } from "../gpu/doorWords.ms";
 import {
 	CMD_KIND, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_BLEND, CMD_SAMPLER, commandViewOf,
@@ -102,7 +102,12 @@ function cornerFloats(corners: Readonly<Span<Vec2f>>): float32[] {
 	return out;
 }
 
-const UNIT_QUAD: float32[] = cornerFloats(SPRITE_CORNERS);
+// TL TR BR BL, drawn as two triangles by index, as Bevy draws a sprite (bevy_sprite
+// render/mod.rs `draw_indexed(0..6, 0, range)`): four vertex invocations per instance, not six.
+const UNIT_QUAD: float32[] = cornerFloats([
+	SPRITE_CORNERS[0], SPRITE_CORNERS[1], SPRITE_CORNERS[2], SPRITE_CORNERS[5],
+]);
+const UNIT_QUAD_INDICES: uint16[] = [0, 1, 2, 0, 2, 3];
 const FULLSCREEN_QUAD: float32[] = [
 	-1.0, -1.0, 0.0, 0.0, 1.0, -1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0,
 	-1.0, -1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, 0.0, 1.0,
@@ -163,6 +168,7 @@ let frameUploaded: boolean = false;
 let uiInstanceBase: int32 = 0;
 let uiInstanceCount: int32 = 0;
 let unitQuad: uint32 = 0;
+let unitQuadIndices: uint32 = 0;
 let spriteInstanceBase: int32 = 0;
 let spriteInstanceCount: int32 = 0;
 let srcVertex: uint32 = 0;
@@ -367,6 +373,9 @@ function makeContextResources(): void {
 	ensureVertexBuffer(INITIAL_BUFFER_BYTES);
 	originTopLeft = doorOriginTopLeft() != 0;
 	unitQuad = makeStaticBuffer(UNIT_QUAD, "unit quad");
+	buffersMade++;
+	unitQuadIndices = doorMakeBufferOf(DOOR_BUFFER_INDEX, UNIT_QUAD_INDICES);
+	if (unitQuadIndices == 0) { fail("void2d: the door made no unit quad index buffer"); }
 	buffersMade++;
 	fsQuad = makeStaticBuffer(FULLSCREEN_QUAD, "fullscreen quad");
 	buffersMade++;
@@ -707,7 +716,7 @@ export function void2dActivateContext(id: int32): boolean {
 
 function applyBindings(
 	vertex0: uint32, vertex1: uint32, offset0: int32, offset1: int32, viewSlot: int32, view: uint32,
-	samplerSlot: int32, sampler: uint32,
+	samplerSlot: int32, sampler: uint32, indices: uint32 = 0,
 ): void {
 	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
 	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
@@ -715,6 +724,7 @@ function applyBindings(
 	bindOffsets[1] = offset1;
 	bindWords[0] = vertex0;
 	bindWords[1] = vertex1;
+	bindWords[DOOR_BINDING_INDEX_BUFFER] = indices;
 	bindWords[DOOR_BINDING_VIEW + viewSlot] = view;
 	bindWords[DOOR_BINDING_SAMPLER + samplerSlot] = sampler;
 	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
@@ -1211,7 +1221,7 @@ function drawSpriteRun(
 	pipelineChanged(pipelineAt(commandProgram(PROGRAM_SPRITE, cmd, 0), rt ? 1 : 0, blend));
 	applyBindings(
 		unitQuad, srcSprite, 0, srcSpriteBase + field(cmd, CMD_INSTANCE_OFFSET) * SPRITE_STRIDE,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
+		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices,
 	);
 	applySpriteState(cmd, view, fbW, fbH, scopes, scopeCount);
 	doorDraw(0, 6, count);
@@ -1304,7 +1314,7 @@ function drawUiRun(
 	pipelineChanged(pipelineAt(commandProgram(PROGRAM_UI, cmd, 0), rt ? 1 : 0, blend));
 	applyBindings(
 		unitQuad, srcUi, 0, srcUiBase + field(cmd, CMD_INSTANCE_OFFSET) * UI_STRIDE,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
+		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices,
 	);
 	if (!scissorApplied) {
 		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
