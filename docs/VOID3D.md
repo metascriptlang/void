@@ -505,7 +505,7 @@ The control fails where the fire lights the ground and holds elsewhere, which is
 
 **Still missing after M13.**
 - **The point lights are stepped** (`point-light-toon-quantized`), and the billboard program adds them unmultiplied. Both are the pixel-art look inside the core, carried with `docs/REVIEWS-3D.md` "Audit before M13" findings 2–3.
-- **No specular.** Heaps' `DirLight` and `PointLight` have an `enableSpecular` branch; this port has none, and the lit material has no `specPower` or `specColor`.
+- **No specular.** Heaps' `DirLight` and `PointLight` have an `enableSpecular` branch; this port has none, and the lit material has no `specPower` or `specColor`. Built 2026-12-07 ("Forward specular" below).
 - **The non-additive model is not ported.** `additiveLighting = false` scales the lights by `1 − ambient`; only the default exists here.
 - **The formula has no CPU reference.** It is held by the `multiply` stage and the baselines, not by a headless test; a CPU copy of `litFs` would only check itself.
 
@@ -7804,6 +7804,22 @@ metal/rough map, which is `withPbrMaps`. Pinned by `specularTextureCheck` and
 `tests/aborts3d/cases/specularTextureCases.ms`; `tests/integration/specularTexture.ms` reads back a
 black/white texture on Metal, D3D12 and WebGL2 (the black half has no highlight; the control without
 the texture draws both). Not built: skinned, normal-map, pbr-maps and emissive specular rows.
+
+**Forward specular (2026-12-07).** `ProgramKey.withForwardSpecular()` (bit 26) and
+`appendForwardSpecular(values, key, color, amount, power)` give a lit material Heaps' forward
+specular: each light adds `color * specColor * pow(max(dot(reflect(-l, n), v), 0), specPower)` to its
+diffuse (`DirLight.hx` and `PointLight.hx` `calcLighting` with `enableSpecular`), `specColor` being
+`specularColor * specularAmount` (`BaseMesh.hx:78-79`, defaults white, 1 and 50), and the sum is
+multiplied by the surface colour as `AmbientLight.hx` multiplies `lightPixelColor`. One vec4 after the
+plain block holds it (`FORWARD_SPECULAR_*`); the pbr, moving, emissive, colour-transform and mip-bias
+keys refuse it by name. It runs in the core's `litShade` and in the pixel-art `toonShade` alike, the
+highlight added after the toon step, so a pixel-art character under the toon ramp shows it. Declared
+on Lit and LitTextured, core and pixel-art, plain, shadowed, skinned and skinned-shadowed (16 rows).
+Not built: the per-light switch, so every light lights a specular material, and the positioned light's
+highlight takes its window (`forward-specular-every-light` in `tests/PENDING3D.md`); cutout,
+normal-map and normal-MRT rows. A glTF material's roughness is not mapped to a power: the app chooses
+the power, as an app porting a URP or glTF material already chooses its look. Pinned by
+`forwardSpecularCheck` (the CPU-run fragment against the formula, both presets, directional and point).
 
 **A shader's resources counted per kind (2026-12-05).** The device refused a shader module with
 more than 16 resources in all, views, samplers and storage together, so eight keyed programs
