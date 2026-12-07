@@ -1,7 +1,8 @@
 // A texel load is clamped to the texture it reads on every target: layer and level to their counts,
-// coordinates to the size at that level. A literal 0 level keeps its text, so GLSL ES 3.00, which
-// cannot count levels, prints it; a load at a computed level is refused there.
+// coordinates to the size at that level. A literal 0 level keeps its text; GLSL ES 3.00, which has
+// no textureQueryLevels, reads a computed level's count from a uniform the GL backend sets.
 
+import { mkdir, writeFile } from "std/fs";
 import { programModule, stageSource, stageWords } from "../shader/descriptor";
 import { glslIr } from "../shader/emit";
 import {
@@ -61,15 +62,20 @@ test "a texel load at level 0 clamps its layer and coordinates on every target, 
 	assert stageWords(m, 1).ok;
 }
 
-test "a texel load at a computed level clamps it to the level count, which GLSL ES 3.00 cannot read" {
+test "a texel load at a computed level clamps it to the level count, read from a uniform on GLSL ES" {
 	const m = programOf(glslIr(levelledFs));
 	const wgsl = printed(m, ShaderTarget.Wgsl);
 	assert wgsl.includes("textureNumLevels(colour)"), wgsl;
 	assert printed(m, ShaderTarget.Msl).includes("colour.get_num_mip_levels()");
 	assert printed(m, ShaderTarget.Hlsl5).includes("GetDimensions(0u, ");
 	assert printed(m, ShaderTarget.Glsl430).includes("textureQueryLevels(");
-	assert printed(m, ShaderTarget.Glsl300es).includes(
-		"TextureNumLevels on GLSL ES 3.00, which has no textureQueryLevels");
+	const es = printed(m, ShaderTarget.Glsl300es);
+	assert es.includes("uniform highp int colour_SPIRV_Cross_DummySampler_levels;\n") &&
+		es.includes("uint(colour_SPIRV_Cross_DummySampler_levels) - 1u") &&
+		!es.includes("textureQueryLevels"), es;
+	const _out = mkdir("out");
+	const _folder = mkdir("out/glslProbe");
+	const _written = writeFile("out/glslProbe/texelClampLevelled.es.frag", es);
 	assert stageWords(m, 1).ok;
 }
 
