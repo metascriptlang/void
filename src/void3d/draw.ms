@@ -31,6 +31,7 @@ import {
 	makeStreamBuffer,
 	makeTransientBuffer,
 	updateBuffer,
+	updateBufferRange,
 	appendBuffer,
 	destroyBuffer,
 	destroyImage,
@@ -328,6 +329,11 @@ export interface DrawContext {
 	meshPins: Vec<int32>;
 	meshTally: Vec<int32>;
 	meshStorage: Vec<VertexStorage>;
+	// A MeshInstances stream's rows as last written, the CPU copy its buffer is remade from after
+	// a context loss or a growth, and that bounds and picks its instances; streamRevisions counts
+	// its writes, so a node drawing it sees when its rows changed.
+	streamRows: Vec<Vec<float32>>;
+	streamRevisions: Vec<int32>;
 	materials: Vec<Material>;
 	materialSlots: Slots;
 	materialHolders: Vec<int32>;
@@ -467,6 +473,8 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		meshPins: [],
 		meshTally: [],
 		meshStorage: [],
+		streamRows: [],
+		streamRevisions: [],
 		materials: [],
 		materialSlots: Slots.empty(),
 		materialHolders: [],
@@ -567,6 +575,8 @@ function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): MeshId {
 		context.meshPins.push(0);
 		context.meshTally.push(0);
 		context.meshStorage.push(VertexStorage.Immutable);
+		context.streamRows.push([]);
+		context.streamRevisions.push(0);
 	} else {
 		context.meshes[index] = mesh;
 		context.meshData[index] = data;
@@ -574,6 +584,8 @@ function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): MeshId {
 		context.meshPins[index] = 0;
 		context.meshTally[index] = 0;
 		context.meshStorage[index] = VertexStorage.Immutable;
+		context.streamRows[index] = [];
+		context.streamRevisions[index] = 0;
 	}
 	return {
 		store: context.serial,
@@ -917,6 +929,13 @@ function remakeStream(context: DrawContext, index: int32): Result<int32, StreamE
 		return Result.err(StreamError.BufferRefused);
 	}
 	context.meshes[index] = GpuMesh.streamMesh(capacity, instances, contextGeneration(), layout);
+	const rows: int32 = (context.streamRows[index].length as int32) / streamStride(layout);
+	if (rows > 0) {
+		if (!updateBuffer(instances, context.streamRows[index][0..rows * streamStride(layout)])) {
+			return Result.err(StreamError.BufferRefused);
+		}
+		context.meshes[index].instanceCount = rows;
+	}
 	return Result.ok(index);
 }
 
@@ -942,8 +961,9 @@ export function addStreamMesh(
 }
 
 // Makes room for at least `capacity` instances: a larger stream is remade at the next power of
-// two and keeps nothing of its old contents, which the next writeStream fills; a stream that
-// already holds `capacity` is left as it is.
+// two and keeps nothing of its old contents, which the next writeStream fills, except a
+// MeshInstances stream, which is refilled from its kept rows; a stream that already holds
+// `capacity` is left as it is.
 export function reserveStream(
 	context: DrawContext,
 	id: MeshId,
@@ -996,6 +1016,7 @@ export function writeStream(
 	}
 	if (count == 0) {
 		context.meshes[index].instanceCount = 0;
+		keepRows(context, index, instances[0..0]);
 		return Result.ok(0);
 	}
 	const frame: uint32 = frameIndex();
@@ -1008,7 +1029,64 @@ export function writeStream(
 	}
 	context.meshes[index].instanceCount = count;
 	context.meshes[index].writtenFrame = frame;
+	keepRows(context, index, instances[0..length]);
 	return Result.ok(count);
+}
+
+function keepRows(context: DrawContext, index: int32, rows: Readonly<Span<float32>>): void {
+	if (context.meshes[index].layout != VertexLayout.MeshInstances) { return; }
+	let kept: Vec<float32> = [];
+	for (const value of rows) { kept.push(value); }
+	context.streamRows[index] = move kept;
+	context.streamRevisions[index] = context.streamRevisions[index] + 1;
+}
+
+// Rows `first` to `first + count` of a MeshInstances stream from `rows`, the rest left as written:
+// only those bytes are uploaded. One write a frame, whole or partial, as writeStream takes: the
+// device refuses bytes rewritten in the frame that wrote them (webgpu/validate.ms). A stream from
+// an older context is remade from its kept rows first.
+export function writeStreamRows(
+	context: DrawContext,
+	id: MeshId,
+	first: int32,
+	rows: Readonly<Span<float32>>,
+	count: int32,
+): Result<int32, StreamError> {
+	if (context.closed) { stopOnClosedContext("writeStreamRows"); }
+	if (!context.hasMesh(id)) {
+		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
+	}
+	const index: int32 = id.index;
+	if (context.meshes[index].layout != VertexLayout.MeshInstances) {
+		return Result.err(StreamError.NotAStream);
+	}
+	const written: int32 = (context.streamRows[index].length as int32) / MESH_INSTANCE_STRIDE;
+	if (first < 0 || count < 0 || first > written || count > written - first) {
+		return Result.err(StreamError.OverCapacity);
+	}
+	const length: int32 = count * MESH_INSTANCE_STRIDE;
+	if ((rows.length as int32) < length) { return Result.err(StreamError.ShortInstances); }
+	if (context.meshes[index].isStale(contextGeneration())) {
+		const _remade: int32 = try remakeStream(context, index);
+	}
+	if (count == 0) { return Result.ok(0); }
+	const frame: uint32 = frameIndex();
+	if (context.meshes[index].writtenFrame == frame) {
+		return Result.err(StreamError.WrittenThisFrame);
+	}
+	const at: int32 = first * MESH_INSTANCE_STRIDE;
+	if (!updateBufferRange(context.meshes[index].instanceBuffer, (at as int64) * 4,
+		rows[0..length])) {
+		return Result.err(StreamError.BufferRefused);
+	}
+	for (let i = 0; i < length; i++) { context.streamRows[index][at + i] = rows[i]; }
+	context.streamRevisions[index] = context.streamRevisions[index] + 1;
+	context.meshes[index].writtenFrame = frame;
+	return Result.ok(count);
+}
+
+export function streamRevisionOf(this context: DrawContext, id: MeshId): int32 {
+	return context.streamRevisions[id.index];
 }
 
 // How many meshes would come back on their own after a context loss.
@@ -1086,6 +1164,7 @@ function freeMesh(context: DrawContext, index: int32): void {
 	context.meshData[index] = MeshData.empty();
 	context.meshHolders[index] = 0;
 	context.meshStorage[index] = VertexStorage.Immutable;
+	context.streamRows[index] = [];
 	vacate(context.meshSlots, index);
 }
 

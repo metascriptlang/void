@@ -928,6 +928,7 @@ export {
 	makeStreamBuffer,
 	makeTransientBuffer,
 	updateBuffer,
+	updateBufferRange,
 	appendBuffer,
 	destroyBuffer,
 	applyPipeline,

@@ -18,6 +18,7 @@ import {
 	doorMakeBuffer,
 	doorMakeBufferOf,
 	doorUpdateBufferOf,
+	doorUpdateBufferRangeOf,
 } from "./doorGpu.ms";
 import {
 	DOOR_BINDING_INDEX_BUFFER,
@@ -62,6 +63,14 @@ export function makeTransientBuffer(floats: int32): uint32 {
 // One update per buffer per frame, from its start, as sokol's sg_update_buffer allows.
 export function updateBuffer(buffer: uint32, data: Readonly<Span<float32>>): boolean {
 	return doorUpdateBufferOf(buffer, data) != 0;
+}
+
+// The same from `byteOffset`, so a caller uploads only the range it changed; false when the range
+// is misaligned to 4 or past the buffer.
+export function updateBufferRange(
+	buffer: uint32, byteOffset: int64, data: Readonly<Span<float32>>,
+): boolean {
+	return doorUpdateBufferRangeOf(buffer, byteOffset, data) != 0;
 }
 
 // The byte offset `data` landed at in `buffer`, after this frame's earlier appends, as sokol's
