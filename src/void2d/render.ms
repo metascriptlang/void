@@ -39,6 +39,9 @@ import {
 	Pipeline,
 	BreakReason,
 	NO_EFFECT,
+	NO_SHADER,
+	CMD_SHADER,
+	CMD_SHADER_BLOCK,
 	NO_MASK,
 	NO_SCOPE,
 	CMD_EFFECT,
@@ -79,6 +82,8 @@ import {
 	setEffect,
 	setGradientEffect,
 	setSampler,
+	setShader,
+	clearShader,
 	pushRoundedClip,
 	roundClipOf,
 	popClip,
@@ -166,6 +171,7 @@ import {
 } from "./types";
 import { BlendMode } from "../gpu/state";
 import { FilterPlan, planFilter, resolutionScale, targetRect } from "./filterPlan";
+import { shaderBlockFloats } from "./programs.ms";
 import { sqrtf } from "../math/mat4";
 import { RenderTarget } from "../gpu/target";
 import { PixelFormat, contextGeneration } from "../gpu/door";
@@ -1289,6 +1295,9 @@ function emitNode(
 	const blend: BlendMode = s.paints[i].blend;
 	const payload: int32 = s.payloads[i];
 	setEffect(s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey);
+	const shader: int32 = s.shaderOf(i);
+	const blockAt: int32 = s.shaderBlockAt(i);
+	setShader(shader, s.shaderBlocks[blockAt..blockAt + shaderBlockFloats(shader)]);
 	setSampler(s.paints[i].smooth, s.paints[i].tileWrap);
 	// P2: a flat quad becomes one instance instead of six transformed vertices, whenever the
 	// program can express it. `tl` is the origin because it is what the node's local
@@ -1854,6 +1863,9 @@ function remapLaneRows(s: Scene2D, parent: int32, c0: int32, c1: int32): void {
 			...start,
 			commands: out,
 			effects: start.effects,
+			blocks: start.blocks,
+			shader: commandField(out, CMD_SHADER) as int32,
+			block: commandField(out, CMD_SHADER_BLOCK) as int32,
 			runOpen: true,
 			runStart: commandField(out,
 				pipeline == Pipeline.Vertex ? CMD_VERTEX_OFFSET : CMD_INSTANCE_OFFSET) as int32,
@@ -2009,7 +2021,8 @@ function joins(s: Scene2D, source: DrawContext2D, q: int32, last: PaintIndex): b
 	if (paintStateIn(source, j) != PaintState.Painted) { return false; }
 	if (s.queued[j] == s.patchSerial || !s.changed[j].isEmpty()) { return false; }
 	const end: PaintIndex = source.paintEnds[j];
-	if (end.commands != last.commands || end.effects != last.effects || end.effect != NO_EFFECT) {
+	if (end.commands != last.commands || end.effects != last.effects || end.effect != NO_EFFECT ||
+		end.blocks != last.blocks || end.shader != NO_SHADER) {
 		return false;
 	}
 	return source.paintStarts[j] == last;
@@ -2079,6 +2092,7 @@ function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
 	if (end.spriteInstances - start.spriteInstances != 1 || end.vertices != start.vertices ||
 		end.uiInstances != start.uiInstances || end.effects != start.effects ||
 		start.effect != NO_EFFECT || end.effect != NO_EFFECT || start.mask != NO_MASK ||
+		end.blocks != start.blocks || start.shader != NO_SHADER || end.shader != NO_SHADER ||
 		(start.scope != NO_SCOPE && start.scope != s.view.context.cameraScope)) { return false; }
 	const world: Transform2D = s.worlds[i];
 	const lb: Bounds2D = localBounds(s, i, false);
@@ -2289,7 +2303,7 @@ function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32
 			? maskTarget(s, i, step, plan, xMin, yMin, vw, vh) : rt;
 		sharp = filterStage(step, sharp, mask, rtW, rtH, plan.scale);
 	}
-	if (f.kind === FilterKind.Outline || f.kind === FilterKind.Mask) {
+	if (f.kind === FilterKind.Outline || f.kind === FilterKind.Mask || f.kind === FilterKind.Shader) {
 		const mask: RenderTarget = f.kind === FilterKind.Mask
 			? maskTarget(s, i, f, plan, xMin, yMin, vw, vh) : rt;
 		sharp = filterStage(f, sharp, mask, rtW, rtH, plan.scale);
@@ -2309,8 +2323,10 @@ function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32
 	// target is always composited linear-clamp with no colour pipeline; the silhouette below
 	// sets its own effect and puts this one back afterwards.
 	setEffect(NO_COLOR_MATRIX, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.0));
+	clearShader();
 	setSampler(Smooth.On, false);
-	if (f.kind === FilterKind.Blur || f.kind === FilterKind.Outline || f.kind === FilterKind.Mask) {
+	if (f.kind === FilterKind.Blur || f.kind === FilterKind.Outline || f.kind === FilterKind.Mask ||
+		f.kind === FilterKind.Shader) {
 		imageQuad(rtTile, vec2(xMin, yMin), vec2(qx1, yMin), vec2(qx1, qy1), vec2(xMin, qy1),
 			rgba(1.0, 1.0, 1.0, na), blend);
 		return;
@@ -2399,6 +2415,17 @@ function filterStage(
 	const hf: float32 = h as float32;
 	const none: Color = rgba(0.0, 0.0, 0.0, 0.0);
 	if (f.kind === FilterKind.Blur && f.radius <= 0.0) { return src; }
+	// h2d.filter.Shader renders its screen shader over the subtree's target into a target of its
+	// own (`h2d/filter/Shader.hx:72-77`); here the app's segment shades that copy.
+	if (f.kind === FilterKind.Shader) {
+		const shaded: RenderTarget = acquireTarget(w, h);
+		beginTarget(shaded, wf, hf, 1.0, 0.0, 0.0, transparent);
+		setShader(f.shader, f.shaderBlock);
+		blitTarget(src, wf, hf);
+		clearShader();
+		endTarget();
+		return shaded;
+	}
 	if (f.kind === FilterKind.Mask) {
 		const masked: RenderTarget = acquireTarget(w, h);
 		beginTarget(masked, wf, hf, 1.0, 0.0, 0.0, transparent);

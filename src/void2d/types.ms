@@ -23,7 +23,7 @@ export enum Smooth { Inherit, Off, On }
 
 export enum ScaleMode { Resize, Stretch, LetterBox, Fixed, Zoom, AutoZoom }
 
-export enum FilterKind { None, Blur, Glow, DropShadow, Outline, Mask }
+export enum FilterKind { None, Blur, Glow, DropShadow, Outline, Mask, Shader }
 
 // One step of a node's filter chain. `radius` is how far the effect reaches in logical pixels:
 // the blur radius, or the width of an outline. `resolutionScale` is the fraction of the node's
@@ -43,6 +43,8 @@ export struct Filter {
 	mask: int32;
 	maskGeneration: int32;
 	smoothAlpha: boolean;
+	shader: int32;
+	shaderBlock: Vec<float32>;
 }
 
 // The steps a node applies in order, each reading the previous step's target. Empty is no filter.
@@ -53,7 +55,7 @@ export struct FilterChain {
 export function noFilter(): Filter {
 	return { kind: FilterKind.None, radius: 0.0, color: rgba(1.0, 1.0, 1.0, 1.0), gain: 1.0,
 		offsetX: 0.0, offsetY: 0.0, resolutionScale: 1.0, samples: 0,
-		mask: -1, maskGeneration: 0, smoothAlpha: false };
+		mask: -1, maskGeneration: 0, smoothAlpha: false, shader: 0, shaderBlock: [] };
 }
 
 export function noFilters(): FilterChain {

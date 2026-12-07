@@ -67,6 +67,7 @@ export function create(this typeof Scene2D, clear: Color): Scene2D {
 		retry: [], scanNeeded: false,
 		patches: 0, splices: 0, repainted: NO_REPAINT, reused: 0,
 		anims: [], freeAnims: [], colorMatrices: [], freeColorMatrices: [],
+		shaderUses: [], shaderBlocks: [], freeShaderRows: [],
 		meshes: [], freeMeshes: [], tileGroups: [], tileCells: [],
 		tileEdits: [], freeTileGroups: [], retile: [], retiled: 0, scrolls: [], freeScrolls: [],
 		stack: [], root: NO_NODE_2D, view: View2D.create(true), views: [],

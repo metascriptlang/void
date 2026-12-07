@@ -18,6 +18,7 @@ import {
 	inverse2d,
 	trs2d,
 	vec2,
+	noFilter,
 	noFilters,
 	maskFilter,
 	emptyBounds,
@@ -73,7 +74,8 @@ import { TextDirection } from "./textDirection";
 import {
 	ImageStyle, NO_IMAGE_STYLE, allocateImageStyle, updateImageStyle, releaseImageStyle,
 } from "./imageStyle";
-import { DrawContext2D, PaintIndex } from "./displayList";
+import { DrawContext2D, PaintIndex, SHADER_BLOCK_FLOATS, NO_SHADER } from "./displayList";
+import { Shader2D, shaderBlockFloats, shaderName } from "./programs.ms";
 
 export enum DrawKind {
 	Group,
@@ -107,6 +109,7 @@ const NO_PAYLOAD: int32 = -1;
 const LAST_GENERATION: int32 = 2147483647;
 const NO_FRAMES: Tile[] = [];
 export const NO_COLOR_MATRIX_ROW: int32 = -1;
+export const NO_SHADER_ROW: int32 = -1;
 export const NO_FRAME: int32 = -1;
 export const ALL_TILES: int32 = 2147483647;
 
@@ -136,6 +139,7 @@ export struct Paint2D {
 	colorAdd: Color;
 	colorKey: Color;
 	colorMatrixRow: int32;
+	shaderRow: int32;
 	blend: BlendMode;
 	// h2d.Drawable.smooth / .tileWrap. `Smooth.Inherit` takes the scene's default, so a node
 	// that says nothing follows the scene and a node that says something wins over it.
@@ -328,6 +332,9 @@ export interface Scene2D {
 	freeAnims: Vec<int32>;
 	colorMatrices: Vec<Mat4>;
 	freeColorMatrices: Vec<int32>;
+	shaderUses: Vec<int32>;
+	shaderBlocks: Vec<float32>;
+	freeShaderRows: Vec<int32>;
 	meshes: Vec<GraphicsMesh>;
 	freeMeshes: Vec<int32>;
 	tileGroups: Vec<TileGroupRow>;
@@ -468,6 +475,7 @@ function defaultPaint(): Paint2D {
 		colorAdd: rgba(0.0, 0.0, 0.0, 0.0),
 		colorKey: rgba(0.0, 0.0, 0.0, 0.0),
 		colorMatrixRow: NO_COLOR_MATRIX_ROW,
+		shaderRow: NO_SHADER_ROW,
 		blend: BlendMode.Alpha,
 		smooth: Smooth.Inherit,
 		tileWrap: false,
@@ -689,9 +697,15 @@ function stopOnMovedColorMatrix(): void {
 	unreachable;
 }
 
+function stopOnMovedShader(): void {
+	console.log("void2d: setPaint cannot move a node's shader row; setShader sets the shader");
+	unreachable;
+}
+
 function putPaint(this s: Scene2D, i: int32, p: Paint2D): void {
 	if (s.paints[i] == p) { return; }
 	if (p.colorMatrixRow != s.paints[i].colorMatrixRow) { stopOnMovedColorMatrix(); }
+	if (p.shaderRow != s.paints[i].shaderRow) { stopOnMovedShader(); }
 	s.paints[i] = p;
 	s.markChanged(i, Changed.Paint);
 }
@@ -731,6 +745,20 @@ export function setFilter(this n: NodeRef, f: Filter): NodeRef {
 export function asMaskFilter(this mask: NodeRef, smoothAlpha: boolean): Filter {
 	const i: int32 = mask.liveRow("asMaskFilter");
 	return maskFilter(i, mask.id.generation, smoothAlpha);
+}
+
+// h2d.filter.Shader (`h2d/filter/Shader.hx:72-77`): the subtree's target shaded by the app's
+// segment into a target of its own, then composited like a Blur step.
+export function shaderFilter(shader: Shader2D, block: Readonly<Span<float32>>): Filter {
+	const floats: int32 = shaderBlockFloats(shader.index);
+	if (shader.index <= 0 || (block.length as int32) != floats) {
+		console.log(`void2d: shaderFilter '${shaderName(shader.index)}' takes a block of ` +
+			`${floats} floats, given ${block.length}`);
+		unreachable;
+	}
+	let copy: Vec<float32> = [];
+	for (let k: int32 = 0; k < floats; k++) { copy.push(block[k]); }
+	return { ...noFilter(), kind: FilterKind.Shader, shader: shader.index, shaderBlock: copy };
 }
 
 export function setFilters(this n: NodeRef, steps: Readonly<Span<Filter>>): NodeRef {
@@ -898,6 +926,71 @@ export function colorMatrix(this n: NodeRef): Mat4 {
 export function colorMatrixOf(this s: Scene2D, i: int32): Mat4 {
 	const row: int32 = s.paints[i].colorMatrixRow;
 	return row == NO_COLOR_MATRIX_ROW ? NO_COLOR_MATRIX : s.colorMatrices[row];
+}
+
+function claimShaderRow(this s: Scene2D): int32 {
+	const free: int32 = s.freeShaderRows.length as int32;
+	if (free > 0) {
+		const row: int32 = s.freeShaderRows[free - 1];
+		s.freeShaderRows.pop();
+		return row;
+	}
+	s.shaderUses.push(NO_SHADER);
+	for (let k: int32 = 0; k < SHADER_BLOCK_FLOATS; k++) { s.shaderBlocks.push(0.0); }
+	return (s.shaderUses.length as int32) - 1;
+}
+
+// h2d.Drawable.addShader with one shader per drawable: the node and what it draws go through
+// the app's programs, with `block` written as its uniform block (writeUniform of the block type).
+export function setShader(
+	this n: NodeRef, shader: Shader2D, block: Readonly<Span<float32>>,
+): NodeRef {
+	const i: int32 = n.liveRow("setShader");
+	const s: Scene2D = n.scene;
+	const floats: int32 = shaderBlockFloats(shader.index);
+	if ((block.length as int32) != floats) {
+		console.log(`void2d: shader '${shaderName(shader.index)}' takes a block of ${floats} ` +
+			`floats, given ${block.length}`);
+		unreachable;
+	}
+	let row: int32 = s.paints[i].shaderRow;
+	if (row == NO_SHADER_ROW) {
+		row = s.claimShaderRow();
+		s.paints[i] = { ...s.paints[i], shaderRow: row };
+	} else if (s.shaderUses[row] == shader.index) {
+		let same: boolean = true;
+		for (let k: int32 = 0; k < floats; k++) {
+			if (s.shaderBlocks[row * SHADER_BLOCK_FLOATS + k] != block[k]) { same = false; }
+		}
+		if (same) { return n; }
+	}
+	s.shaderUses[row] = shader.index;
+	for (let k: int32 = 0; k < SHADER_BLOCK_FLOATS; k++) {
+		s.shaderBlocks[row * SHADER_BLOCK_FLOATS + k] = k < floats ? block[k] : 0.0;
+	}
+	s.markChanged(i, Changed.Paint);
+	return n;
+}
+
+export function clearShader(this n: NodeRef): NodeRef {
+	const i: int32 = n.liveRow("clearShader");
+	const s: Scene2D = n.scene;
+	const row: int32 = s.paints[i].shaderRow;
+	if (row == NO_SHADER_ROW) { return n; }
+	s.freeShaderRows.push(row);
+	s.paints[i] = { ...s.paints[i], shaderRow: NO_SHADER_ROW };
+	s.markChanged(i, Changed.Paint);
+	return n;
+}
+
+export function shaderOf(this s: Scene2D, i: int32): int32 {
+	const row: int32 = s.paints[i].shaderRow;
+	return row == NO_SHADER_ROW ? NO_SHADER : s.shaderUses[row];
+}
+
+export function shaderBlockAt(this s: Scene2D, i: int32): int32 {
+	const row: int32 = s.paints[i].shaderRow;
+	return row == NO_SHADER_ROW ? 0 : row * SHADER_BLOCK_FLOATS;
 }
 
 export function setBlend(this n: NodeRef, blend: BlendMode): NodeRef {
@@ -2046,6 +2139,8 @@ function freeRow(this s: Scene2D, i: int32): void {
 	s.releasePayload(i);
 	const matrixRow: int32 = s.paints[i].colorMatrixRow;
 	if (matrixRow != NO_COLOR_MATRIX_ROW) { s.freeColorMatrices.push(matrixRow); }
+	const shaderRow: int32 = s.paints[i].shaderRow;
+	if (shaderRow != NO_SHADER_ROW) { s.freeShaderRows.push(shaderRow); }
 	s.kinds[i] = DrawKind.Group;
 	s.parents[i] = NO_NODE_2D;
 	s.children[i] = new Array(0);

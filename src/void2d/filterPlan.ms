@@ -57,6 +57,9 @@ export function checkFilterChain(c: FilterChain): void {
 		if (f.kind === FilterKind.Outline && f.samples < 1) {
 			stopOn(`step ${k} (Outline) has ${f.samples} samples; it needs at least 1`);
 		}
+		if (f.kind === FilterKind.Shader && f.shader <= 0) {
+			stopOn(`step ${k} (Shader) names no app shader; build it with shaderFilter`);
+		}
 		if (f.kind === FilterKind.Mask && f.mask < 0) {
 			stopOn(`step ${k} (Mask) names no mask node; build it with NodeRef.asMaskFilter`);
 		}
