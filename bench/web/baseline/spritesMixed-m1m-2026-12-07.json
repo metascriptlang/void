@@ -1,0 +1,78 @@
+{
+	"scene": "spritesMixed",
+	"date": "2026-12-07T05:21:30.012Z",
+	"host": "m1m",
+	"cores": 8,
+	"chrome": "Chrome/149.0.7827.114",
+	"runs": 3,
+	"void": "4eef5f1e",
+	"msc": "Metascript v0.4.0",
+	"three": "0.187.0",
+	"pixi": "8.22.0",
+	"rows": [
+		{
+			"implementation": "void-wasm-webgpu",
+			"bytes": {
+				"raw": 1399138,
+				"gzip": 463563
+			},
+			"stopped": null,
+			"firstFrameMs": 52.21500000357628,
+			"cpuMedianMs": 2.2549999952316284,
+			"cpuP95Ms": 2.3400000035762787,
+			"intervalMedianMs": 2.3450000000000273,
+			"intervalP95Ms": 2.465000000000032,
+			"jsHeapMB": 2.249143600463867,
+			"isolated": true,
+			"loadMax": 18.2646484375
+		},
+		{
+			"implementation": "void-wasm-webgl",
+			"bytes": {
+				"raw": 1414730,
+				"gzip": 468588
+			},
+			"stopped": null,
+			"firstFrameMs": 158.5649999976158,
+			"cpuMedianMs": 2.229999989271164,
+			"cpuP95Ms": 2.3150000274181366,
+			"intervalMedianMs": 2.324999999999818,
+			"intervalP95Ms": 2.4449999999999363,
+			"jsHeapMB": 2.25632381439209,
+			"isolated": true,
+			"loadMax": 19.2841796875
+		},
+		{
+			"implementation": "pixi-webgpu",
+			"bytes": {
+				"raw": 529910,
+				"gzip": 153787
+			},
+			"stopped": null,
+			"firstFrameMs": 61.40999999642372,
+			"cpuMedianMs": 1.1299999952316284,
+			"cpuP95Ms": 1.2400000095367432,
+			"intervalMedianMs": 1.259999999999991,
+			"intervalP95Ms": 1.3949999999999818,
+			"jsHeapMB": 20.60663604736328,
+			"isolated": true,
+			"loadMax": 19.25927734375
+		},
+		{
+			"implementation": "pixi-webgl",
+			"bytes": {
+				"raw": 529907,
+				"gzip": 153787
+			},
+			"stopped": null,
+			"firstFrameMs": 96.72499999403954,
+			"cpuMedianMs": 1.0449999868869781,
+			"cpuP95Ms": 1.2350000143051147,
+			"intervalMedianMs": 1.1649999999999636,
+			"intervalP95Ms": 1.3550000000000182,
+			"jsHeapMB": 19.127843856811523,
+			"isolated": true,
+			"loadMax": 21.80078125
+		}
+	]
+}
