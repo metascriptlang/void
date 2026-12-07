@@ -70,6 +70,7 @@ import {
 	checkedTexelBufferLayout,
 	checkedTexelWritePitch,
 	DUMMY_SAMPLER_BINDING,
+	GL_LEVELS_SUFFIX,
 	featureBit,
 	stopOnUnportedShaderBindings,
 	stopOnUnportedShaderBytecode,
@@ -546,6 +547,8 @@ struct TexturePair {
 	samplerBinding: int32;
 	textureBinding: int32;
 	unit: int32;
+	// The location of the pair's level-count uniform (GL_LEVELS_SUFFIX), -1 when the program reads none.
+	levels: int32;
 }
 
 struct ResourceBinding {
@@ -1709,6 +1712,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 				samplerBinding: binding,
 				textureBinding: descriptor.bindings[i].textureBinding,
 				unit: -1,
+				levels: -1,
 			};
 			slot.pairCount += 1;
 		}
@@ -1793,6 +1797,7 @@ function resolveTextureUnits(ref slot: ShaderSlot, descriptor: GPUShaderModuleDe
 		if (kindName != "sampler") { continue; }
 		const name = nativeNameOf(descriptor.bindings[i].nativeName, `sampler binding ${descriptor.bindings[i].binding}`);
 		const location = oglUniformLocation(slot.program, name);
+		slot.pairs[p].levels = oglUniformLocation(slot.program, name + GL_LEVELS_SUFFIX);
 		if (location != -1) {
 			if (unit == maxTextureUnits) { stop(`a shader module samples over ${maxTextureUnits} textures`); }
 			oglUniform1i(location, unit);
@@ -2769,6 +2774,7 @@ function bindResources(s: int32, g: int32): void {
 			? dummySampler
 			: samplers[samplerRecords.slotIndex(bindGroups[g].entries[entryOf(bindGroups[g], pair.samplerBinding)].sampler.id)].native;
 		cacheBindTextureSampler(pair.unit, textures[t].target, textures[t].names[textures[t].activeSlot], sampler);
+		if (pair.levels != -1) { oglUniform1i(pair.levels, viewRecords.slots[view].mipCount); }
 		const lastMip = viewRecords.slots[view].baseMip + viewRecords.slots[view].mipCount - 1;
 		if (textures[t].baseLevel != viewRecords.slots[view].baseMip || textures[t].maxLevel != lastMip) {
 			cacheActiveTexture(pair.unit);
