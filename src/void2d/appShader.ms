@@ -1,6 +1,8 @@
 // An app's fragment segment on PixelColor (shader2d.ms) linked into each of void2d's programs but
 // the blur, in Program2D order, while msc compiles the app: `shader2d(name, segment)` declares
-// `const name: Shader2D`, the registered programs a node or a Shader filter step draws with.
+// `const name: Shader2D`, the registered programs a node or a Shader filter step draws with. Each
+// program is built by its own function when it is read, as void2dModule builds void2d's: eight
+// descriptors held at once in module init overflowed the 1 MB wasm stack (src/host/gpu.wms).
 import { DeclKind, Node, NodeKind, bindSym, createNodeAt } from "std/meta";
 import { glslIr, glslLinkedIr, glslSegmentIr } from "../shader/emit";
 import { shaderBuild } from "../shader/program";
@@ -58,7 +60,14 @@ export macro shader2d(name: Node, segment: Node): Node {
 		if (vertex == null || fragment == null) {
 			error("shader2d: void2d's " + labels[k] + " stage is not in scope", name);
 		}
-		modules.push(createNodeAt(NodeKind.CallExpr, {
+		modules.push(createNodeAt(NodeKind.ArrowFunction, {
+			arrowParams: [],
+			arrowParamTypes: [],
+			arrowFlags: "",
+			arrowReturnType: "",
+			arrowDefaults: [],
+			arrowBody: createNodeAt(NodeKind.BlockStmt, { statements: [createNodeAt(NodeKind.ReturnStmt, {
+				argument: createNodeAt(NodeKind.CallExpr, {
 			callee: build,
 			arguments: [
 				createNodeAt(NodeKind.StringLiteral, { value: name.name + "." + labels[k] }, name.location),
@@ -71,6 +80,8 @@ export macro shader2d(name: Node, segment: Node): Node {
 						segment.location)],
 				}, segment.location),
 			],
+				}, name.location),
+			}, name.location)] }, name.location),
 		}, name.location));
 	}
 	return createNodeAt(NodeKind.SpliceMany, {

@@ -121,17 +121,17 @@ function declares(module: GPUShaderModuleDescriptor, b: GPUShaderBinding): boole
 }
 
 function linkedOf(
-	modules: GPUShaderModuleDescriptor[], program: int32,
+	modules: (() => GPUShaderModuleDescriptor)[], program: int32,
 ): GPUShaderModuleDescriptor {
 	const blur: int32 = Program2D.Blur as int32;
 	if (program == blur) { return blurShaderModule(); }
-	return modules[program < blur ? program : program - 1];
+	return modules[program < blur ? program : program - 1]();
 }
 
 // The app's block is the uniform binding a linked stage declares and void2d's own does not: link
 // numbers it past the stage's highest binding, which differs per stage, so each slot is read back.
 export function registerShader2d(
-	name: string, modules: GPUShaderModuleDescriptor[],
+	name: string, modules: (() => GPUShaderModuleDescriptor)[],
 ): Shader2D {
 	if ((modules.length as int32) != PROGRAMS_2D - 1) {
 		stopShader(name, `${modules.length} linked programs, where void2d has ` +
@@ -142,8 +142,10 @@ export function registerShader2d(
 		let slot: int32 = NO_BLOCK_SLOT;
 		let bytes: int32 = 0;
 		if (p != (Program2D.Blur as int32)) {
-			for (const b of linkedOf(modules, p).bindings) {
-				if (b.kind == null || declares(void2dModule(p), b)) { continue; }
+			const base: GPUShaderModuleDescriptor = void2dModule(p);
+			const linked: GPUShaderModuleDescriptor = linkedOf(modules, p);
+			for (const b of linked.bindings) {
+				if (b.kind == null || declares(base, b)) { continue; }
 				if (b.kind != "uniform") {
 					stopShader(name, `program ${p} binds a ${b.kind} at ${b.binding}; ` +
 						"an app shader takes one uniform block, no texture or sampler yet");
