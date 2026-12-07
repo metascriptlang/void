@@ -6,7 +6,8 @@
 # A variant NAME@TENTHS runs NAME's build with sprites TENTHS/10 pixels wide (base@192: half the side, a quarter the area).
 # A suffix #N on a variant (base#4) draws an N x N solid texture instead of Bevy's icon: a sampling-cost control.
 # Variants: base, managed (src/webgpu/metal copied from $MANAGED_METAL: the sampled textures Managed or Shared and
-# written by replaceRegion, as before they became Private), fbonly (CAMetalLayer.framebufferOnly = YES), noclip (spritePlain stages drop the clipDistance
+# written by replaceRegion, as before they became Private), overlay (the files under $OVERLAY, a directory inside the tree
+# laid out like src/, copied over src/: the base of a change), fbonly (CAMetalLayer.framebufferOnly = YES), noclip (spritePlain stages drop the clipDistance
 # varying and the discard: an upper bound, wrong for a clipped draw), fbonly+noclip.
 # Prints "RESULT round variant n cpu_ms gpu_ms busy_ms wall_ms drawable" per run (summary.awk).
 set -eu
@@ -34,6 +35,11 @@ apply() {
 	*managed*)
 		[ -d "${MANAGED_METAL:-}" ] || { echo "managed needs MANAGED_METAL: a directory inside the tree holding src/webgpu/metal of main before the sampled textures became Private" >&2; exit 2; }
 		cp "$MANAGED_METAL"/backend.ms "$MANAGED_METAL"/metal.h "$MANAGED_METAL"/metal.m src/webgpu/metal/ ;;
+	esac
+	case "$1" in
+	*overlay*)
+		[ -d "${OVERLAY:-}" ] || { echo "overlay needs OVERLAY: a directory inside the tree laid out like src/" >&2; exit 2; }
+		rsync -a "$OVERLAY"/ src/ ;;
 	esac
 	case "$1" in
 	*noclip*)
