@@ -644,6 +644,13 @@ struct PassState {
 	colorSlices: int32[4];
 }
 
+struct FramebufferTargets {
+	colors: uint32[4];
+	slices: int32[4];
+	depth: uint32;
+	depthStencil: boolean;
+}
+
 struct BoundState {
 	appliedPipeline: uint32;
 	instanced: boolean;
@@ -734,6 +741,9 @@ let cachedUnits: Vec<CachedUnit> = [];
 let vertexArray: uint32 = 0;
 let dummySampler: uint32 = 0;
 let framebuffer: uint32 = 0;
+// glCheckFramebufferStatus waits for the GPU process on WebGL, so a set of attachments is checked
+// on its first pass only; a destroyed view takes its sets with it.
+let completeTargets: Vec<FramebufferTargets> = [];
 let readFramebuffer: uint32 = 0;
 let maxVertexAttributes: int32 = 0;
 let maxTextureUnits: int32 = 0;
@@ -1253,6 +1263,7 @@ export function shutdown(): void {
 	oglDeleteSampler(dummySampler);
 	dummySampler = 0;
 	oglDeleteFramebuffer(framebuffer);
+	completeTargets = [];
 	oglDeleteFramebuffer(readFramebuffer);
 	oglDeleteVertexArray(vertexArray);
 	framebuffer = 0;
@@ -1594,6 +1605,7 @@ function layersName(t: int32): string {
 
 export function destroyView(view: GPUTextureView): void {
 	const index = viewRecords.slotIndex(view.id);
+	forgetTargetsOf(view.id);
 	oglDeleteFramebuffer(views[index].resolveFramebuffer);
 	vacate(views, view.id);
 }
@@ -2112,9 +2124,43 @@ function bindOffscreenFramebuffer(colorMask: int32, depthView: int32, depthStenc
 	} else {
 		oglFramebufferDetach(GL_DEPTH_STENCIL_ATTACHMENT);
 	}
-	const status = oglCheckFramebufferStatus();
-	if (status != GL_FRAMEBUFFER_COMPLETE) { stop(`the render pass framebuffer is incomplete (status 0x${status.toString(16)})`); }
+	const targets: FramebufferTargets = {
+		colors: pass.colorViews,
+		slices: pass.colorSlices,
+		depth: depthView >= 0 ? viewRecords.slots[depthView].id : 0,
+		depthStencil: depthStencil,
+	};
+	if (!checkedComplete(targets)) {
+		const status = oglCheckFramebufferStatus();
+		if (status != GL_FRAMEBUFFER_COMPLETE) { stop(`the render pass framebuffer is incomplete (status 0x${status.toString(16)})`); }
+		completeTargets.push(targets);
+	}
 	oglDrawBuffers(GPU_MAX_COLOR_ATTACHMENTS, colorMask);
+}
+
+function checkedComplete(targets: FramebufferTargets): boolean {
+	for (const known of completeTargets) {
+		if (sameTargets(known, targets)) { return true; }
+	}
+	return false;
+}
+
+function sameTargets(a: FramebufferTargets, b: FramebufferTargets): boolean {
+	if (a.depth != b.depth || a.depthStencil != b.depthStencil) { return false; }
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		if (a.colors[i] != b.colors[i] || (a.colors[i] != 0 && a.slices[i] != b.slices[i])) { return false; }
+	}
+	return true;
+}
+
+function forgetTargetsOf(view: uint32): void {
+	let kept: Vec<FramebufferTargets> = [];
+	for (const known of completeTargets) {
+		let uses = known.depth == view;
+		for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) { uses = uses || known.colors[i] == view; }
+		if (!uses) { kept.push(known); }
+	}
+	completeTargets = kept;
 }
 
 function attachView(attachment: int32, v: int32, layer: int32): void {
