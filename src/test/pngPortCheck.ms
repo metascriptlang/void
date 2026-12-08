@@ -1,4 +1,5 @@
 import { decodePng } from "../assets/png";
+import { readFileBytes } from "std/fs";
 import { pngCases } from "./pngCases";
 
 const FNV_OFFSET: uint64 = 0xCBF29CE484222325;
@@ -60,7 +61,7 @@ function pixelHash(pixels: Span<uint8>): uint64 {
 // Each case is "name digest hex". The digest folds, for requested channel counts 0..4, the
 // outcome, size and pixel hash (or the failure reason) of the stb_image decode that was
 // recorded from the C before it was deleted.
-function digestOf(bytes: uint8[]): string {
+function digestOf(bytes: Readonly<Span<uint8>>): string {
 	const prime: uint8[] = [0];
 	let mine: uint64 = FNV_OFFSET;
 	for (let req: int32 = 0; req <= 4; req++) {
@@ -91,5 +92,26 @@ test "the PNG decoder reproduces the digests recorded from stb_image" {
 		}
 	}
 	assert pngCases.length == 389;
+	assert bad == 0;
+}
+
+test "UnderRealm's card images decode to the digests recorded from stb_image" {
+	const recorded: string[] = [
+		"cardBack22 056bba67d4eaa688",
+		"heroFoil d17d99d4a3e5ec8f",
+		"cardVisual99999 9f97384346605938",
+	];
+	let bad: int32 = 0;
+	for (const row of recorded) {
+		const parts = row.split(" ");
+		const file = readFileBytes(`tests/fixtures/png/${parts[0]}.png`);
+		assert file.ok;
+		if (!file.ok) { return; }
+		const got = digestOf(file.value);
+		if (got != parts[1]) {
+			bad++;
+			console.log(`DIFFERS ${parts[0]}: ${got} vs ${parts[1]}`);
+		}
+	}
 	assert bad == 0;
 }
