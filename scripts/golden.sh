@@ -156,6 +156,25 @@ prim/line	P0	256	256	1	0"
 	checkTable 1 "an empty table is not usable" ""
 	checkTable 1 "a table of only a newline is not usable" "
 "
+
+	# The scene filter: a name prefix, the rule the comparator (VOID_SCENES) and webGolden.mjs share.
+	checkFilter() {  # checkFilter <expected 0|1> <label> <filters> <scene name>
+		filters="$3"
+		if matches "$4"; then got=0; else got=1; fi
+		if [ "$got" -eq "$1" ]; then
+			echo "PASS  filter: $2"
+		else
+			echo "FAIL  filter: $2 — expected $1, got $got"
+			bad=$((bad + 1))
+		fi
+		filters=""
+	}
+	checkFilter 0 "no filter keeps every row" "" "prim/rect"
+	checkFilter 0 "a prefix keeps its rows" " prim/" "prim/rect"
+	checkFilter 0 "the second of two prefixes keeps its rows" " text/ prim/r" "prim/rect"
+	checkFilter 1 "a prefix leaves the other rows out" " text/" "prim/rect"
+	checkFilter 1 "a filter is a prefix, not a substring" " rect" "prim/rect"
+
 	[ "$bad" -eq 0 ]
 }
 
@@ -241,6 +260,7 @@ capture() {
 
 # D3D12 is judged for byte identity; any other backend's captures under the cross-backend bound.
 compare() {
+	export VOID_SCENES="$filters"
 	if [ "$BACKEND_DIR" = d3d12 ]; then
 		"$COMPARE"
 	else

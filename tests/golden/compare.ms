@@ -137,7 +137,11 @@ function runComparison(): int32 {
 	const sameAs: string = env.get("VOID_SAME_AS");
 	const read = readPendingBudgets("golden:");
 	const budgets: PendingBudget[] = sameAs.length > 0 ? [] : read.rows;
-	const rows = sceneRows();
+	// VOID_SCENES, the name prefixes scripts/golden.sh and golden-web.sh were given, judges only the
+	// rows that start with one of them.
+	const only: string[] = env.get("VOID_SCENES").split(" ").filter((p: string): boolean => p.length > 0);
+	const rows = sceneRows().filter((row: SceneRow): boolean =>
+		only.length == 0 || only.some((p: string): boolean => row.name.startsWith(p)));
 	let passed: int32 = 0;
 	let pending: int32 = 0;
 	let failed: int32 = 0;
@@ -157,13 +161,18 @@ function runComparison(): int32 {
 	}
 
 	const total: int32 = (rows.length as int32) - excluded;
+	if (total == 0) {
+		console.log(`FAIL no scene to judge: VOID_SCENES '${only.join(" ")}' leaves none of the table`);
+		return 1;
+	}
 	console.log("");
 	if (read.malformed > 0) {
 		console.log(`golden ${captured}: ${read.malformed} unreadable ${PENDING_PATH} budget row(s)`);
 	}
 	const label: string = sameAs.length > 0 ? `${captured} = ${sameAs}` : captured;
 	console.log(`golden ${label}: ${passed} pass, ${pending} pending, ${failed} fail of ${total}`
-		+ (excluded > 0 ? ` (${excluded} excluded)` : ""));
+		+ (excluded > 0 ? ` (${excluded} excluded)` : "")
+		+ (only.length > 0 ? ` (only ${only.join(" ")})` : ""));
 	console.log(`pass rate ${(passed + pending) * 100 / total}%`);
 	return failed == 0 && read.malformed == 0 ? 0 : 1;
 }
