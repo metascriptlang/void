@@ -397,6 +397,25 @@ function parseZlib(this a: ZBuf, parseHeader: boolean): boolean {
 	return true;
 }
 
+export struct ZlibOutput {
+	bytes: uint8[];
+	length: int32;
+}
+
+// stbi_zlib_decode_malloc_guesssize_headerflag over the first inputLength bytes of input:
+// bytes holds the stream's output in its first length bytes.
+export function zlibDecode(
+	input: uint8[], inputLength: int32, initialSize: int32, parseHeader: boolean,
+): Result<ZlibOutput, string> {
+	const z = new ZBuf();
+	z.input = input;
+	z.zbufferEnd = inputLength;
+	z.zout = new Array<uint8>(initialSize);
+	z.zoutEnd = initialSize;
+	if (!z.parseZlib(parseHeader)) { return Result.err(failureReason ?? ""); }
+	return Result.ok({ bytes: z.zout, length: z.zoutPos });
+}
+
 class PngDecoder {
 	bytes: uint8[];
 	pos: int64 = 0;
@@ -869,14 +888,10 @@ function chunkIend(this d: PngDecoder, reqComp: int32): Chunk {
 	const bytesPerLine = ((d.imgX as int64) * (d.depth as int64) + 7) / 8;
 	const guess = bytesPerLine * (d.imgY as int64) * (d.imgN as int64) + (d.imgY as int64);
 	if (guess > INT_MAX) { return Chunk.Failed; }
-	const z = new ZBuf();
-	z.input = d.idata;
-	z.zbufferEnd = d.ioff;
-	z.zout = new Array<uint8>(guess as int32);
-	z.zoutEnd = guess as int32;
-	if (!z.parseZlib(!d.isIphone)) { return Chunk.Failed; }
-	d.expanded = z.zout;
-	d.expandedLen = z.zoutPos;
+	const inflated = zlibDecode(d.idata, d.ioff, guess as int32, !d.isIphone);
+	if (!inflated.ok) { return Chunk.Failed; }
+	d.expanded = inflated.value.bytes;
+	d.expandedLen = inflated.value.length;
 	d.idata = [];
 	if ((reqComp == d.imgN + 1 && reqComp != 3 && d.palImgN == 0) || d.hasTrans) {
 		d.imgOutN = d.imgN + 1;
