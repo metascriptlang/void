@@ -9,6 +9,7 @@ import {
 	breakReasonName, shaderBlockCount, shaderBlockField, shaderPipelineSlot, pipelineWanted,
 	CMD_SHADER, CMD_SHADER_BLOCK, CMD_BREAK, CMD_VERTEX_COUNT, COMMAND_FLOATS, NO_SHADER,
 	CMD_KIND, CMD_EFFECT, CommandKind, EFFECT_FLOATS, NO_EFFECT, effectField,
+	useDefaultContext,
 } from "../void2d/displayList";
 import {
 	begin2d, clearShader, drawRect, finishRecording, frameEnd, setSceneSmooth, setShader,
@@ -186,9 +187,15 @@ test "a Shader filter step names its shader and keeps a copy of its block" {
 	assert f.shaderBlock[3] == 1.0;
 }
 
+struct Frame {
+	floats: float32[];
+	draws: int32;
+}
+
 // Every command with the block and effect floats its row holds in place of the row's index, so
-// a frame patched in place and a frame recorded whole compare by what each draw reads.
-function readFrame(s: Scene2D): float32[] {
+// a frame patched in place and a frame recorded whole compare by what each draw reads. The
+// default context is current again after it, as begin2d leaves it.
+function readFrame(s: Scene2D): Frame {
 	s.paint(100.0, 20.0, 1.0);
 	const out: float32[] = [];
 	for (let i: int32 = 0; i < commandCount(); i++) {
@@ -203,20 +210,22 @@ function readFrame(s: Scene2D): float32[] {
 		if (effect == NO_EFFECT) { continue; }
 		for (let k: int32 = 0; k < EFFECT_FLOATS; k++) { out.push(effectField(effect, k)); }
 	}
+	const draws: int32 = drawCommandCount();
 	frameEnd();
 	s.clearChanges();
-	return out;
+	useDefaultContext();
+	return { floats: out, draws: draws };
 }
 
-function recordedWhole(s: Scene2D): float32[] {
+function recordedWhole(s: Scene2D): Frame {
 	s.view.context.painted = false;
 	return readFrame(s);
 }
 
-function sameFloats(a: float32[], b: float32[]): boolean {
-	if (a.length != b.length) { return false; }
-	for (let k: int32 = 0; k < (a.length as int32); k++) {
-		if (a[k] != b[k]) { return false; }
+function sameFloats(a: Frame, b: Frame): boolean {
+	if (a.floats.length != b.floats.length) { return false; }
+	for (let k: int32 = 0; k < (a.floats.length as int32); k++) {
+		if (a.floats[k] != b.floats[k]) { return false; }
 	}
 	return true;
 }
@@ -224,7 +233,6 @@ function sameFloats(a: float32[], b: float32[]): boolean {
 function twoBoxes(s: Scene2D): [NodeRef, NodeRef] {
 	const first = s.add(s.rect(10.0, 10.0, WHITE).at(0.0, 0.0));
 	const second = s.add(s.rect(10.0, 10.0, WHITE).at(20.0, 0.0));
-	setSceneSmooth(true);
 	return [first, second];
 }
 
@@ -233,12 +241,11 @@ test "a node repainted in place leaves the block of a later node that kept its r
 	const [first, second] = twoBoxes(s);
 	first.setShader(appTint, tintBlock(1.0, 0.5));
 	second.setShader(appTint, tintBlock(1.0, 0.5));
-	readFrame(s);
-	assert drawCommandCount() == 1;
+	assert readFrame(s).draws == 1;
 	first.setShader(appTint, tintBlock(0.0, 0.5));
-	const patched: float32[] = readFrame(s);
-	assert sameFloats(patched, recordedWhole(s));
-	assert drawCommandCount() == 2;
+	const patched: Frame = readFrame(s);
+	const whole: Frame = recordedWhole(s);
+	assert sameFloats(patched, whole) && whole.draws == 2;
 }
 
 test "a node repainted in place leaves the effect of a later node that kept its row" {
@@ -246,12 +253,11 @@ test "a node repainted in place leaves the effect of a later node that kept its 
 	const [first, second] = twoBoxes(s);
 	first.setColorAdd(rgba(0.25, 0.0, 0.0, 0.0));
 	second.setColorAdd(rgba(0.25, 0.0, 0.0, 0.0));
-	readFrame(s);
-	assert drawCommandCount() == 1;
+	assert readFrame(s).draws == 1;
 	first.setColorAdd(rgba(0.0, 0.5, 0.0, 0.0));
-	const patched: float32[] = readFrame(s);
-	assert sameFloats(patched, recordedWhole(s));
-	assert drawCommandCount() == 2;
+	const patched: Frame = readFrame(s);
+	const whole: Frame = recordedWhole(s);
+	assert sameFloats(patched, whole) && whole.draws == 2;
 }
 
 test "a node repainted in place leaves the colour matrix of a later node that kept its row" {
@@ -259,12 +265,11 @@ test "a node repainted in place leaves the colour matrix of a later node that ke
 	const [first, second] = twoBoxes(s);
 	first.setColorMatrix(colorMatrixGrayscale(1.0));
 	second.setColorMatrix(colorMatrixGrayscale(1.0));
-	readFrame(s);
-	assert drawCommandCount() == 1;
+	assert readFrame(s).draws == 1;
 	first.setColorMatrix(colorMatrixGrayscale(0.5));
-	const patched: float32[] = readFrame(s);
-	assert sameFloats(patched, recordedWhole(s));
-	assert drawCommandCount() == 2;
+	const patched: Frame = readFrame(s);
+	const whole: Frame = recordedWhole(s);
+	assert sameFloats(patched, whole) && whole.draws == 2;
 }
 
 test "a node whose block row no later node reads still takes a new block in place" {
@@ -275,7 +280,7 @@ test "a node whose block row no later node reads still takes a new block in plac
 	readFrame(s);
 	const patches: int32 = s.patches;
 	first.setShader(appTint, tintBlock(0.0, 0.5));
-	const patched: float32[] = readFrame(s);
+	const patched: Frame = readFrame(s);
 	assert s.patches == patches + 1;
 	assert sameFloats(patched, recordedWhole(s));
 }
@@ -288,8 +293,7 @@ test "a node sharing its rows is still repainted in place when they keep their f
 	readFrame(s);
 	const patches: int32 = s.patches;
 	first.setColor(rgba(0.5, 0.5, 0.5, 1.0));
-	const patched: float32[] = readFrame(s);
+	const patched: Frame = readFrame(s);
 	assert s.patches == patches + 1;
-	assert sameFloats(patched, recordedWhole(s));
-	assert drawCommandCount() == 1;
+	assert sameFloats(patched, recordedWhole(s)) && patched.draws == 1;
 }
