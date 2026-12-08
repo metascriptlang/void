@@ -10,8 +10,8 @@ import { chromePath } from './chromePath.mjs';
 // The scene list comes from the runner page itself (VOID_SCENE_LIST), so it is the table of the
 // binary that captures. A prefix keeps only the rows whose name starts with it (scripts/golden.sh's filter).
 
-// A scene is one page load and one frame: 125 WebGPU scenes took 27 s on m1m (2026-12-08), 0.22 s
-// each, so 10 s is a stuck page; the TIMES line each run prints is where a tighter scene shows first.
+// A scene is one page load and one frame: on m1m (2026-12-08) the median took 103 ms and the slowest
+// 258 ms of 125 x 2, so 10 s is a stuck page; the TIMES line each run prints shows the margin.
 const sceneTimeoutMs = 10000;
 const exceptionGraceMs = 1000;
 const abortAfterAlike = 3;
