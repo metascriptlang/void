@@ -137,6 +137,12 @@ for jsBackend in gl gpu; do
 		fail "JS views on $jsBackend: tests/js/gpuViewsHarness.mjs — see out/gate-js-views-harness-$jsBackend.log"
 	fi
 done
+if "$MSC" build --target=js -d:webgl2 src/examples/webgl2JsFrame.jms --output=out/tmp/js-webgl2-frame.js > out/gate-js-webgl2-frame.log 2>&1 \
+		&& node tests/js/webgl2FrameHarness.mjs out/tmp/js-webgl2-frame.js >> out/gate-js-webgl2-frame.log 2>&1; then
+	pass "JS WebGL2 frame: one draw, and each attachment set's status is checked once"
+else
+	fail "JS WebGL2 frame: build or tests/js/webgl2FrameHarness.mjs — see out/gate-js-webgl2-frame.log"
+fi
 for jsDriver in views window; do
 	for jsBackend in gl gpu; do
 		if node tests/js/gpuLostHarness.mjs "out/tmp/js-$jsDriver-$jsBackend.js" "$jsBackend" "$jsDriver" --minify > "out/gate-js-min-$jsDriver-$jsBackend.log" 2>&1; then
