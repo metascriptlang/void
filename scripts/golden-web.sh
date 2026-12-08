@@ -54,9 +54,10 @@ if [ "${1:-}" != "--compare" ]; then
 	else
 		VOID_WEB_ENTRY=tests/golden/runner.ms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS="$WEB" \
 			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" \
-			VOID_WEB_PRELOAD="--preload-file assets --preload-file tests/fonts" \
+			VOID_WEB_PRELOAD="--preload-file assets --preload-file tests/fonts" VOID_WEB_LOGDIR=out \
 			sh scripts/build-web.sh > out/golden-web-build.log 2>&1 \
-			|| { echo "FAIL the web runner does not build — see out/golden-web-build.log"; exit 1; }
+			|| { echo "FAIL the web runner does not build — the end of out/void_web_$WEB.log:"
+				grep -v 'circular import' "out/void_web_$WEB.log" | tail -n 15 | sed 's/^/      /'; exit 1; }
 	fi
 	cp "tests/golden/web/$PAGE" "$SERVE/$PAGE"
 
