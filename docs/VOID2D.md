@@ -484,6 +484,43 @@ Built 2026-12-07 on `wt/void2d-views` (`src/void2d/scene.ms`, `render.ms`, pinne
 - A view culls against the window, not its viewport: conservative, the scissor clips the rest; split screen draws each half's offscreen neighbours until culling takes the viewport.
 - `drawTarget` refuses a scene with added views, because each view's pass would clear the target.
 
+## Closure (rewritten 2026-12-08 against the ultimate goal)
+
+Goal (the person, 2026-11-21): h2d parity, and performance at or above GPUI and Bevy across general 2D. Closed when every row that is not a person row is green on its check. A red row closes only when it is fixed, or when the person accepts its named gap. "Not run" is not green. Trace: `~/metascript/.wt/traces/void2d-gpui/closure-table.md`.
+
+**How a timing row is taken.** Each side's release build; same host; same drawable size, 1 sample, scale 1, same present mode (AutoNoVsync on both). `run-remote --quiet` window, 3+ rounds interleaved with the order rotating, first 10 s dropped; a cell is the median of the run medians, with the range. **At or above** = void median ≤ reference median, or ≤ 1.05x with overlapping ranges. **CPU** = whole-process user+system per rendered frame (`tests/bench/bevyBase/probe.m` on macOS, `tests/bench/gpuiParity/cpuTime.c` elsewhere). **Wall** = interval between frames the display showed (presentedTime ≠ 0). **GPU busy** only from per-frame spans that do not overlap (`frameTrace.m`). **Web** = headless Chrome on the GPU through `bench/web/run.mjs`, kept only under the host's quiet bound. Bytes and counters need no quiet window.
+
+| # | Measures | void scene ↔ reference scene | Metric · host | Threshold | Status (2026-12-08) |
+|---|---|---|---|---|---|
+| S1 | Sprites, one texture | `tests/bench/benchSpritesMoving.ms` 10k, 100k ↔ Bevy `bevymark --benchmark --waves 1 --per-wave N` + `msaaOff.patch`, `resolution1800.patch` | CPU; wall · m1m Metal | ≤ Bevy | CPU green 0.31 / 0.46 (2026-12-05); 100k red, busy 16.61 vs 14.87; 10k wall → P1 |
+| S2 | Sprites, mixed textures | benchSpritesMoving 4 textures (to build) ↔ `bevymark --material-texture-count 4 --ordered-z` | CPU, wall · m1m Metal | ≤ Bevy | not built |
+| S3 | Web sprites | benchSpritesMoving wasm WebGPU/WebGL2 (new `bench/web` case) ↔ bevymark wasm `webgpu`/`webgl2` (args patch: wasm ignores argv) | CPU/frame, interval, first frame · m1m Chrome | ≤ Bevy per backend; Pixi reported only | not built; Pixi `spritesMixed` 2.25 / 2.23 vs 1.13 / 1.04 (under load) |
+| U1 | UI grid, static and recoloured | `tests/bench/benchUiGrid.ms` ↔ `many_buttons --no-borders --image-freq 0` | CPU, wall · m1m Metal | ≤ Bevy | green 2026-12-05 (CPU 0.04 / 0.31, wall 0.37 / 0.51); rerun at close |
+| U2 | UI grid with borders and images | benchUiGrid borders + image every 4th (to build) ↔ `many_buttons` defaults | CPU, wall · m1m Metal | ≤ Bevy | not built |
+| U3 | UI quads, borders, shadows | new gpuiParity `ui` case (to build) ↔ GPUI quad + shadow (`crates/gpui/examples/shadow.rs`) | CPU, wall · m1m Metal | ≤ GPUI | not built |
+| T1 | Editor and terminal, 12 phases | `tests/bench/gpuiParity/voidEditorTerminal.ms` ↔ `gpuiParity/gpui` | CPU · m1m Metal | every phase ≤ GPUI | rerun owed (last 2026-11-04 under load, before shape cache) |
+| T2 | Edit-to-display latency | gpuiParity caret, editSame, terminal oneRow: edit → presentedTime (to build) | ms, display frames · m1m | ≤ GPUI | not built |
+| T3 | Text throughput | `benchManyGlyphs.ms`, `benchTextPipeline.ms` (to build) ↔ Bevy `many_glyphs` (± `--recompute-text`), `text_pipeline` | CPU, wall · m1m Metal | ≤ Bevy | not built |
+| T4 | Web text | gpuiParity editor wasm ↔ GPUI `crates/gpui_web` (fetch: outside the sparse checkout) | CPU/frame, first frame · m1m Chrome | ≤ GPUI per backend | not built |
+| V1 | Paths | `benchPaths.ms` 2000 filled stars, Oklab gradient (to build) ↔ GPUI `crates/gpui/examples/paths_bench.rs` | CPU, wall · m1m Metal | ≤ GPUI | not built; curve rule → P2 |
+| M1 | App material sampling a texture | benchSpritesMoving + texture-sampling app shader (after F1) ↔ `bevymark --mode mesh2d --material-texture-count 4` | CPU, wall · m1m Metal | ≤ Bevy | blocked on F1 |
+| C1 | Native first present | process start → first displayed frame with the scene: S1, U1, T1 pairs (start time in probe.m) | ms · m1m Metal | ≤ each reference | not built (void benchUi `present()` 22.8 ms) |
+| C2 | Web first frame | S3, T4 pages, navigation → first frame with the scene | ms · m1m Chrome | ≤ Bevy, ≤ GPUI | not built; sokol-tree gap 66.1 / 81.1 vs 47.0 / 45.3 reported only |
+| C3 | Bytes | web gzip -9 of shipped files (S3, T4); native stripped binaries (S1, U1, T1) | bytes | ≤ each reference; budgets keep guarding | reference builds owed (void sprites wasm 463 KB gz; Pixi 154 KB) |
+| C4 | Memory | peak phys_footprint (task_info) of each native pair; web `measureUserAgentSpecificMemory()` | MB · m1m | ≤ reference | not built |
+| F1 | App shader sampling textures | second slice of 9(a): texture parameters on a drawable and `shaderFilter` (h2d `Sampler2D`, Bevy `custom_material_2d.wgsl`) | API check + golden · six backends | all pass | not built |
+| F2 | App shader cold cost | first frame with one app shader ↔ Bevy `shader_material_2d` | ms · m1m Metal, Chrome WebGL2 | ≤ Bevy; msc cost (~6 s/shader) reported | not built |
+| F3 | h2d "cut, reachable" items reached (HEAPS.md "Disposition") | capture via `beginTarget`/`drawTarget` + `doorReadTexture` (WebGPU web: `wgpu/backend.ms` mapAsync stops); filters as app shaders (F1); text shadow; `Tile.sub` grid; `zIndex` | one check per item · six backends | each reached or re-dispositioned as built | red: capture on WebGPU web, sampling filters |
+| F4 | h2d items built, every backend | 9(a) app shader, 9(b) views, 9(c) Anim cycles | API check + golden · six backends | all pass | red: 9(a) block-row dedup bug (audit 2026-12-08); views/minimapHud D3D12 golden owed; GL core, Vulkan not run |
+| G1 | Retained compositing guard | an unrelated sibling edit re-runs no filter pass | pass count · Metal, D3D12 | 1 pass | green (78fb822a, abfb9ba8) |
+| X1 | Windows pairs | S1, U1, T1 on d87 (D3D12 via `desk.sh`; GetProcessTimes + DXGI present timing) | CPU, wall · d87 | ≤ reference | not built; needs the d87 console yes |
+| P1 | 10k displayed wall | present gate under AutoNoVsync (the person's 2026-10-23 contract) | person | — | recommend dropping it under AutoNoVsync as wgpu-hal does |
+| P2 | Curve quality (old row 6) | 0.1 px / 0.25 px / analytic circles and rrects | person | — | recommend analytic |
+| P3 | Linux GPU performance | no Linux GPU host (rtx is llvmpipe) | person | — | recommend correctness-only until one exists |
+| P4 | Mobile | iOS/Android | person | — | recommend outside this closure |
+
+Dropped as closing rows, kept as reported numbers or pins: Pixi thresholds (yardstick in S3), sokol-tree GPU and first-paint thresholds (gpu-ms owns that verdict), uniform upload (doorUniformCheck stays a pin), Neon `nextChangeSeconds` (landed), Haro nvim scroll (haro-perf's consumer evidence).
+
 ## Historical implementation roadmap
 
 Nine phases. Each ends with something demonstrable; none leaves `src/examples/renderer2d.ms` — the demo the golden suite captures — broken; each names the "Known defects" entries it closes. How a phase is proved is [TESTING.md](TESTING.md), and the tier names below (T0–T5) come from there.
