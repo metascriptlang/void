@@ -1,4 +1,4 @@
-import { GPUBufferUsage, GPUTextureUsage } from "../webgpu/types.ms";
+import { GPUBufferUsage, GPUDevice, GPUTextureUsage, GPUTextureView } from "../webgpu/types.ms";
 import { requestDevice } from "../webgpu/device.ms";
 import { acquireContext } from "../webgpu/gl/glCalls";
 
@@ -66,12 +66,13 @@ async function main(): Promise<void> {
 	});
 	const order: Vec<uint16> = [0, 1, 2];
 	device.queue.writeBuffer(indices, 0, order);
+	const view = target.createView({ label: null });
 	const encoder = device.createCommandEncoder();
 	const pass = encoder.beginRenderPass({
 		label: "frame",
 		colorAttachments: [
 			{
-				view: target.createView({ label: null }),
+				view: view,
 				clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
 				loadOp: "clear",
 				storeOp: "store",
@@ -83,6 +84,21 @@ async function main(): Promise<void> {
 	pass.end();
 	device.queue.submit(encoder.finish());
 	console.log("webgl2 js frame submitted");
+	clearPass(device, view);
+	view.destroy();
+	clearPass(device, target.createView({ label: null }));
+	console.log("webgl2 js clear passes submitted");
+}
+
+function clearPass(device: GPUDevice, view: GPUTextureView): void {
+	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass({
+		label: "clear",
+		colorAttachments: [
+			{ view: view, clearValue: { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, loadOp: "clear", storeOp: "store" },
+		],
+	}).end();
+	device.queue.submit(encoder.finish());
 }
 
 main();

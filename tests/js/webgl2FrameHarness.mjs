@@ -43,6 +43,9 @@ await new Promise((resolve) => setTimeout(resolve, 50));
 const draws = calls.filter((c) => c === "drawArrays" || c === "drawElements" || c === "drawArraysInstanced" || c === "drawElementsInstanced");
 if (!logs.includes("webgl2 js frame submitted")) failures.push(`the frame did not submit; logs: ${JSON.stringify(logs)}`);
 if (draws.length !== 1) failures.push(`expected one draw call, got ${draws.length}`);
+if (!logs.includes("webgl2 js clear passes submitted")) failures.push(`the clear passes did not submit; logs: ${JSON.stringify(logs)}`);
+const statusChecks = calls.filter((c) => c === "checkFramebufferStatus").length;
+if (statusChecks !== 2) failures.push(`expected checkFramebufferStatus once per attachment set (frame and clear on one view, then a new view): 2, got ${statusChecks}`);
 if (failures.length > 0) {
 	process.stderr.write(`FAIL\n${failures.join("\n")}\n  gl calls: ${calls.join(" ")}\n`);
 	process.exit(1);
