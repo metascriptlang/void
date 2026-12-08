@@ -13,6 +13,7 @@ export struct PngImage {
 }
 
 const ZFAST_BITS: int32 = 9;
+const ZFAST_SIZE: int32 = 512;
 const ZFAST_MASK: uint32 = 511;
 const ZNSYMS: int32 = 288;
 const UINT_MAX: int64 = 4294967295;
@@ -88,12 +89,12 @@ function bitReverse(value: int32, bits: int32): int32 {
 }
 
 class ZHuffman {
-	fast: uint16[] = zeros16(1 << ZFAST_BITS);
-	firstcode: uint16[] = zeros16(16);
-	maxcode: int32[] = zeros32(17);
-	firstsymbol: uint16[] = zeros16(16);
-	size: uint8[] = zeros8(ZNSYMS);
-	value: uint16[] = zeros16(ZNSYMS);
+	fast: uint16[ZFAST_SIZE] = [];
+	firstcode: uint16[16] = [];
+	maxcode: int32[17] = [];
+	firstsymbol: uint16[16] = [];
+	size: uint8[ZNSYMS] = [];
+	value: uint16[ZNSYMS] = [];
 }
 
 function buildHuffman(z: ZHuffman, sizelist: uint8[], offset: int32, num: int32): boolean {
@@ -151,10 +152,12 @@ class ZBuf {
 	zDistance: ZHuffman = new ZHuffman();
 }
 
+@inline
 function zeof(this z: ZBuf): boolean {
 	return z.zbuffer >= z.zbufferEnd;
 }
 
+@inline
 function zget8(this z: ZBuf): uint8 {
 	if (z.zeof()) { return 0; }
 	const value = z.input[z.zbuffer];
@@ -175,6 +178,7 @@ function fillBits(this z: ZBuf): void {
 	}
 }
 
+@inline
 function zreceive(this z: ZBuf, n: int32): int32 {
 	if (z.numBits < n) { z.fillBits(); }
 	const k = z.codeBuffer & (((1 as uint32) << (n as uint32)) - 1);
@@ -196,6 +200,7 @@ function huffmanDecodeSlow(this a: ZBuf, z: ZHuffman): int32 {
 	return z.value[b] as int32;
 }
 
+@inline
 function huffmanDecode(this a: ZBuf, z: ZHuffman): int32 {
 	if (a.numBits < 16) {
 		if (a.zeof()) {
@@ -229,24 +234,30 @@ function zexpand(this z: ZBuf, n: int32): boolean {
 	}
 	if (limit > INT_MAX) { return fail("outofmem"); }
 	const grown: uint8[] = new Array<uint8>(limit as int32);
-	for (let i: int32 = 0; i < z.zoutPos; i++) { grown[i] = z.zout[i]; }
+	const kept: Readonly<Span<uint8>> = z.zout[0..z.zoutPos];
+	const into: Span<uint8> = grown[0..z.zoutPos];
+	for (let i: int32 = 0; i < z.zoutPos; i++) { into[i] = kept[i]; }
 	z.zout = grown;
 	z.zoutEnd = limit as int32;
 	return true;
 }
 
 function parseHuffmanBlock(this a: ZBuf): boolean {
+	let pos = a.zoutPos;
 	while (true) {
 		let z = a.huffmanDecode(a.zLength);
 		if (z < 256) {
 			if (z < 0) { return fail("bad huffman code"); }
-			if (a.zoutPos >= a.zoutEnd) {
+			if (pos >= a.zoutEnd) {
+				a.zoutPos = pos;
 				if (!a.zexpand(1)) { return false; }
 			}
-			a.zout[a.zoutPos] = z as uint8;
-			a.zoutPos++;
+			const zout: Span<uint8> = a.zout;
+			zout[pos] = z as uint8;
+			pos++;
 		} else {
 			if (z == 256) {
+				a.zoutPos = pos;
 				if (a.hitZeofOnce && a.numBits < 16) { return fail("unexpected end"); }
 				return true;
 			}
@@ -258,16 +269,19 @@ function parseHuffmanBlock(this a: ZBuf): boolean {
 			if (z < 0 || z >= 30) { return fail("bad huffman code"); }
 			let dist = ZDIST_BASE[z];
 			if (ZDIST_EXTRA[z] != 0) { dist += a.zreceive(ZDIST_EXTRA[z]); }
-			if (a.zoutPos < dist) { return fail("bad dist"); }
-			if (len > a.zoutEnd - a.zoutPos) {
+			if (pos < dist) { return fail("bad dist"); }
+			if (len > a.zoutEnd - pos) {
+				a.zoutPos = pos;
 				if (!a.zexpand(len)) { return false; }
 			}
-			let from = a.zoutPos - dist;
-			for (let i: int32 = 0; i < len; i++) {
-				a.zout[a.zoutPos] = a.zout[from];
-				a.zoutPos++;
-				from++;
+			const run: Span<uint8> = a.zout[pos - dist..pos + len];
+			if (dist == 1) {
+				const v = run[0];
+				for (let i: int32 = 1; i <= len; i++) { run[i] = v; }
+			} else {
+				for (let i: int32 = 0; i < len; i++) { run[dist + i] = run[i]; }
 			}
+			pos += len;
 		}
 	}
 }
@@ -879,7 +893,18 @@ function chunkIdat(this d: PngDecoder, length: uint32): Chunk {
 	if ((d.ioff as int64) + (length as int64) > INT_MAX) { return Chunk.Failed; }
 	const count = length as int32;
 	if (d.pos + (count as int64) > (d.bytes.length as int64)) { return failed("outofdata"); }
-	for (let i: int32 = 0; i < count; i++) { d.idata.push(d.bytes[(d.pos as int32) + i]); }
+	if (d.ioff + count > d.idata.length) {
+		let limit: int64 = d.idata.length == 0 ? (count > 4096 ? count : 4096) : d.idata.length;
+		while ((d.ioff + count) as int64 > limit) { limit *= 2; }
+		const grown: uint8[] = new Array<uint8>((limit > INT_MAX ? INT_MAX : limit) as int32);
+		const kept: Readonly<Span<uint8>> = d.idata[0..d.ioff];
+		const keptInto: Span<uint8> = grown[0..d.ioff];
+		for (let i: int32 = 0; i < d.ioff; i++) { keptInto[i] = kept[i]; }
+		d.idata = grown;
+	}
+	const from: Readonly<Span<uint8>> = d.bytes[(d.pos as int32)..(d.pos as int32) + count];
+	const into: Span<uint8> = d.idata[d.ioff..d.ioff + count];
+	for (let i: int32 = 0; i < count; i++) { into[i] = from[i]; }
 	d.pos += count as int64;
 	d.ioff += count;
 	return Chunk.Next;
