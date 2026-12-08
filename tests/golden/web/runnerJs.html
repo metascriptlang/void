@@ -21,7 +21,7 @@
   window.voidDone = null;
   // A MetaScript Error is no JS Error, so DevTools reports only its class: print its message.
   addEventListener('error', (e) => console.log('EXCEPTION ' + (e.error?.message ?? e.message)));
-  window.voidEnv = { VOID_SCENE: query.get('scene') };
+  window.voidEnv = query.has('list') ? { VOID_SCENE_LIST: '1' } : { VOID_SCENE: query.get('scene') };
   fetch('assets.json').then((r) => r.json()).then((paths) => Promise.all(paths.map((p) =>
     fetch(p).then((r) => {
       if (!r.ok) throw new Error(p + ': ' + r.status);

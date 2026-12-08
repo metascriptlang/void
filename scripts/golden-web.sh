@@ -8,6 +8,10 @@
 #   sh scripts/golden-web.sh [--wgpu]                  build, capture, compare
 #   sh scripts/golden-web.sh [--wgpu] --compare        compare what is already captured
 #   sh scripts/golden-web.sh [--wgpu] --js [--compare] the same for the JS runner against the wasm captures
+#   sh scripts/golden-web.sh [--wgpu] prim/ snap/x     only the rows whose name starts with one of these
+#
+# The capture stops at the first three scenes in a row that throw alike or time out (webGolden.mjs),
+# and a failed capture prints the end of out/golden-web-<set>-capture.log.
 set -e
 cd "$(dirname "$0")/.."
 MSC="${MSC:-msc}"
@@ -18,9 +22,18 @@ mkdir -p "$OUT"
 
 API=webgl2
 WEB=gl
-[ "${1:-}" = "--wgpu" ] && { API=webgpu; WEB=wgpu; shift; }
 JS=0
-[ "${1:-}" = "--js" ] && { JS=1; shift; }
+COMPARE_ONLY=0
+filters=""
+for arg in "$@"; do
+	case "$arg" in
+		--wgpu) API=webgpu; WEB=wgpu ;;
+		--js) JS=1 ;;
+		--compare) COMPARE_ONLY=1 ;;
+		-*) echo "golden-web.sh: unknown flag $arg" >&2; exit 2 ;;
+		*) filters="$filters $arg" ;;
+	esac
+done
 if [ "$JS" = 1 ]; then
 	CAPTURED="js-$API"
 	SERVE="$OUT/js-$WEB"
@@ -31,7 +44,7 @@ else
 	PAGE=runner.html
 fi
 
-if [ "${1:-}" != "--compare" ]; then
+if [ "$COMPARE_ONLY" = 0 ]; then
 	rm -rf "$SERVE" "out/golden/$CAPTURED"
 	if [ "$JS" = 1 ] && [ -n "${VOID_GOLDEN_JS_BUNDLE:-}" ]; then
 		# msc's bundle of the runner emitted elsewhere, by a compiler this host does not have; shipped as
@@ -61,21 +74,27 @@ if [ "${1:-}" != "--compare" ]; then
 	fi
 	cp "tests/golden/web/$PAGE" "$SERVE/$PAGE"
 
-	[ -x out/goldenRunner.exe ] || "$MSC" build $GOLDEN_DEFINES tests/golden/runner.ms --release --output=out/goldenRunner.exe > /dev/null 2>&1
-	VOID_SCENE_LIST=1 out/goldenRunner.exe > "$OUT/scenes.tsv"
-
 	( exec python scripts/serveDir.py "$PORT" "$SERVE" > /dev/null 2>&1 ) &
 	server=$!
 	trap 'kill "$server" 2>/dev/null || true' EXIT
 	sleep 2
-	node scripts/webGolden.mjs "http://127.0.0.1:$PORT/$PAGE" "$OUT/scenes.tsv" "$CAPTURED" \
-		| tee "out/golden-web-$CAPTURED-capture.log" | grep -E '^(RENDERER|FAIL|SKIP|EXCEPTION)' || true
-	echo "captured $(grep -c '^CAPTURED' "out/golden-web-$CAPTURED-capture.log") of $(wc -l < "$OUT/scenes.tsv") scenes"
+	LOG="out/golden-web-$CAPTURED-capture.log"
+	rm -f "$OUT/capture.status"
+	# shellcheck disable=SC2086
+	{ status=0; node scripts/webGolden.mjs "http://127.0.0.1:$PORT/$PAGE" "$CAPTURED" $filters || status=$?
+		echo "$status" > "$OUT/capture.status"; } \
+		| tee "$LOG" | grep -E '^(RENDERER|FAIL|SKIP|EXCEPTION|ABORT|TIMES|captured |  \| )' || true
+	if [ "$(cat "$OUT/capture.status")" != 0 ]; then
+		echo "FAIL the capture stopped — the end of $LOG:"
+		tail -n 25 "$LOG" | sed 's/^/      /'
+		exit 1
+	fi
 fi
 
 rm -f out/goldenCompare.exe
 "$MSC" build tests/golden/compare.ms --output=out/goldenCompare.exe > out/golden-web-compare-build.log 2>&1 \
 	|| { echo "FAIL the comparator does not build — see out/golden-web-compare-build.log"; exit 1; }
+export VOID_SCENES="$filters"
 if [ "$JS" = 1 ]; then
 	VOID_CONFORM="$CAPTURED" VOID_SAME_AS="$API" out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
 else

@@ -19,8 +19,11 @@
   window.Module = {
     canvas: canvas,
     preRun: [() => {
-      ENV.VOID_SCENE = query.get('scene');
-      FS.mkdirTree(query.get('dir'));
+      if (query.has('list')) ENV.VOID_SCENE_LIST = '1';
+      else {
+        ENV.VOID_SCENE = query.get('scene');
+        FS.mkdirTree(query.get('dir'));
+      }
     }],
   };
 </script>

@@ -175,6 +175,11 @@ prim/line	P0	256	256	1	0"
 	checkFilter 1 "a prefix leaves the other rows out" " text/" "prim/rect"
 	checkFilter 1 "a filter is a prefix, not a substring" " rect" "prim/rect"
 
+	# The web capture's decisions (fail fast on a crash, the scene list, the filter), run by node.
+	if node scripts/webGolden.mjs --self-check > out/golden/webSelfCheck.log 2>&1; then :; else bad=$((bad + 1)); fi
+	cat out/golden/webSelfCheck.log
+	grep -q '^PASS' out/golden/webSelfCheck.log || { echo "FAIL  web: node scripts/webGolden.mjs --self-check printed no verdict"; bad=$((bad + 1)); }
+	rm -f out/golden/webSelfCheck.log
 	[ "$bad" -eq 0 ]
 }
 
