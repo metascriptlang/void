@@ -20,6 +20,7 @@ import { Color, Filter, FilterKind, identity2d, rgba, vec2 } from "../void2d/typ
 import { BlendMode } from "../gpu/state";
 import { uniformSize, writeUniform } from "../shader/uniform";
 import { zeroFloats } from "../void2d/zeros";
+import { colorMatrixGrayscale } from "../void2d/effect";
 
 export struct AppTint {
 	tint: Vec4f;
@@ -248,6 +249,19 @@ test "a node repainted in place leaves the effect of a later node that kept its 
 	readFrame(s);
 	assert drawCommandCount() == 1;
 	first.setColorAdd(rgba(0.0, 0.5, 0.0, 0.0));
+	const patched: float32[] = readFrame(s);
+	assert sameFloats(patched, recordedWhole(s));
+	assert drawCommandCount() == 2;
+}
+
+test "a node repainted in place leaves the colour matrix of a later node that kept its row" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const [first, second] = twoBoxes(s);
+	first.setColorMatrix(colorMatrixGrayscale(1.0));
+	second.setColorMatrix(colorMatrixGrayscale(1.0));
+	readFrame(s);
+	assert drawCommandCount() == 1;
+	first.setColorMatrix(colorMatrixGrayscale(0.5));
 	const patched: float32[] = readFrame(s);
 	assert sameFloats(patched, recordedWhole(s));
 	assert drawCommandCount() == 2;
