@@ -538,41 +538,44 @@ function createPngImageRaw(
 			break;
 		}
 		if (j == 0) { filter = FIRST_ROW_FILTER[filter]; }
+		const curRow: Span<uint8> = filterBuf[cur..cur + nk];
+		const priorRow: Readonly<Span<uint8>> = filterBuf[prior..prior + nk];
+		const rawRow: Readonly<Span<uint8>> = raw[rp..rp + nk];
 		if (filter == FILTER_NONE) {
-			for (let k: int32 = 0; k < nk; k++) { filterBuf[cur + k] = raw[rp + k]; }
+			for (let k: int32 = 0; k < nk; k++) { curRow[k] = rawRow[k]; }
 		} else if (filter == FILTER_SUB) {
-			for (let k: int32 = 0; k < filterBytes; k++) { filterBuf[cur + k] = raw[rp + k]; }
+			for (let k: int32 = 0; k < filterBytes; k++) { curRow[k] = rawRow[k]; }
 			for (let k: int32 = filterBytes; k < nk; k++) {
-				filterBuf[cur + k] = (((raw[rp + k] as int32) + (filterBuf[cur + k - filterBytes] as int32)) & 255) as uint8;
+				curRow[k] = (((rawRow[k] as int32) + (curRow[k - filterBytes] as int32)) & 255) as uint8;
 			}
 		} else if (filter == FILTER_UP) {
 			for (let k: int32 = 0; k < nk; k++) {
-				filterBuf[cur + k] = (((raw[rp + k] as int32) + (filterBuf[prior + k] as int32)) & 255) as uint8;
+				curRow[k] = (((rawRow[k] as int32) + (priorRow[k] as int32)) & 255) as uint8;
 			}
 		} else if (filter == FILTER_AVG) {
 			for (let k: int32 = 0; k < filterBytes; k++) {
-				filterBuf[cur + k] = (((raw[rp + k] as int32) + ((filterBuf[prior + k] as int32) >> 1)) & 255) as uint8;
+				curRow[k] = (((rawRow[k] as int32) + ((priorRow[k] as int32) >> 1)) & 255) as uint8;
 			}
 			for (let k: int32 = filterBytes; k < nk; k++) {
-				const sum = (filterBuf[prior + k] as int32) + (filterBuf[cur + k - filterBytes] as int32);
-				filterBuf[cur + k] = (((raw[rp + k] as int32) + (sum >> 1)) & 255) as uint8;
+				const sum = (priorRow[k] as int32) + (curRow[k - filterBytes] as int32);
+				curRow[k] = (((rawRow[k] as int32) + (sum >> 1)) & 255) as uint8;
 			}
 		} else if (filter == FILTER_PAETH) {
 			for (let k: int32 = 0; k < filterBytes; k++) {
-				filterBuf[cur + k] = (((raw[rp + k] as int32) + (filterBuf[prior + k] as int32)) & 255) as uint8;
+				curRow[k] = (((rawRow[k] as int32) + (priorRow[k] as int32)) & 255) as uint8;
 			}
 			for (let k: int32 = filterBytes; k < nk; k++) {
 				const p = paeth(
-					filterBuf[cur + k - filterBytes] as int32, filterBuf[prior + k] as int32,
-					filterBuf[prior + k - filterBytes] as int32,
+					curRow[k - filterBytes] as int32, priorRow[k] as int32,
+					priorRow[k - filterBytes] as int32,
 				);
-				filterBuf[cur + k] = (((raw[rp + k] as int32) + p) & 255) as uint8;
+				curRow[k] = (((rawRow[k] as int32) + p) & 255) as uint8;
 			}
 		} else {
-			for (let k: int32 = 0; k < filterBytes; k++) { filterBuf[cur + k] = raw[rp + k]; }
+			for (let k: int32 = 0; k < filterBytes; k++) { curRow[k] = rawRow[k]; }
 			for (let k: int32 = filterBytes; k < nk; k++) {
-				const half = (filterBuf[cur + k - filterBytes] as int32) >> 1;
-				filterBuf[cur + k] = (((raw[rp + k] as int32) + half) & 255) as uint8;
+				const half = (curRow[k - filterBytes] as int32) >> 1;
+				curRow[k] = (((rawRow[k] as int32) + half) & 255) as uint8;
 			}
 		}
 		rp += nk;
@@ -615,19 +618,20 @@ function createPngImageRaw(
 			}
 			if (imgN != outN) { d.alphaExpand8InPlace(dest, x, imgN); }
 		} else if (depth == 8) {
+			const destRow: Span<uint8> = d.out[dest..dest + x * outN];
 			if (imgN == outN) {
-				for (let i: int32 = 0; i < x * imgN; i++) { d.out[dest + i] = filterBuf[cur + i]; }
+				for (let i: int32 = 0; i < nk; i++) { destRow[i] = curRow[i]; }
 			} else if (imgN == 1) {
-				for (let i: int32 = x - 1; i >= 0; i--) {
-					d.out[dest + i * 2 + 1] = 255;
-					d.out[dest + i * 2] = filterBuf[cur + i];
+				for (let i: int32 = 0; i < x; i++) {
+					destRow[i * 2] = curRow[i];
+					destRow[i * 2 + 1] = 255;
 				}
 			} else {
-				for (let i: int32 = x - 1; i >= 0; i--) {
-					d.out[dest + i * 4 + 3] = 255;
-					d.out[dest + i * 4 + 2] = filterBuf[cur + i * 3 + 2];
-					d.out[dest + i * 4 + 1] = filterBuf[cur + i * 3 + 1];
-					d.out[dest + i * 4] = filterBuf[cur + i * 3];
+				for (let i: int32 = 0; i < x; i++) {
+					destRow[i * 4] = curRow[i * 3];
+					destRow[i * 4 + 1] = curRow[i * 3 + 1];
+					destRow[i * 4 + 2] = curRow[i * 3 + 2];
+					destRow[i * 4 + 3] = 255;
 				}
 			}
 		} else {
