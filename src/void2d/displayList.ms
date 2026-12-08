@@ -120,6 +120,7 @@ export const EFFECT_FLOATS: int32 = 44;
 export const SHADER_BLOCK_FLOATS: int32 = 64;
 export const VERTEX_FLOATS: int32 = 8;
 export const NO_EFFECT: int32 = -1;
+const NO_WATCHED_ROW: int32 = -1;
 
 export const EFFECT_GRADIENT_META: int32 = 24;
 export const EFFECT_GRADIENT_PARAMS: int32 = 28;
@@ -423,6 +424,10 @@ export interface DrawContext2D {
 	scopeDepths: Vec<int32>;
 	saved: Vec<float32>;
 	savedUi: Vec<uint32>;
+	sharedEffects: Vec<boolean>;
+	sharedBlocks: Vec<boolean>;
+	watchedRow: int32;
+	watchedFloats: Vec<float32>;
 	effectBase: int32;
 	laneOrder: Vec<int32>;
 	laneSourceOffsets: Vec<int32>;
@@ -550,6 +555,10 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		scopeDepths: [],
 		saved: [],
 		savedUi: [],
+		sharedEffects: [],
+		sharedBlocks: [],
+		watchedRow: NO_WATCHED_ROW,
+		watchedFloats: [],
 		effectBase: 0,
 		laneOrder: [],
 		laneSourceOffsets: [],
@@ -1264,13 +1273,60 @@ export function pushShaderBlock(block: Readonly<Span<float32>>): int32 {
 			`${SHADER_BLOCK_FLOATS} a block row holds`);
 		unreachable;
 	}
-	const base: int32 = blockSlot() * SHADER_BLOCK_FLOATS;
+	const row: int32 = blockSlot();
+	const base: int32 = row * SHADER_BLOCK_FLOATS;
 	growTo(activeContext.blocks, base + SHADER_BLOCK_FLOATS);
+	openRow(activeContext.blocks, activeContext.sharedBlocks, row, activeContext.limit.blocks,
+		SHADER_BLOCK_FLOATS);
 	for (let i: int32 = 0; i < SHADER_BLOCK_FLOATS; i++) {
 		activeContext.blocks[base + i] = i < (block.length as int32) ? block[i] : 0.0;
 	}
+	settleRow(activeContext.blocks, SHADER_BLOCK_FLOATS);
 	activeContext.blockTotal = activeContext.blockTotal + 1;
-	return activeContext.blockTotal - 1;
+	return row;
+}
+
+// A draw that keeps the row an earlier draw pushed, because its value is equal
+// (draw.ms setEffect, setShader), reads that row past the node that wrote it.
+export function shareEffectRow(row: int32): void {
+	shareRow(activeContext.sharedEffects, row);
+}
+
+export function shareBlockRow(row: int32): void {
+	shareRow(activeContext.sharedBlocks, row);
+}
+
+function shareRow(ref shared: Vec<boolean>, row: int32): void {
+	while ((shared.length as int32) <= row) { shared.push(false); }
+	shared[row] = true;
+}
+
+// A recording starts a row unshared. A node repainted in place may rewrite a
+// shared row only with the floats it held, because the later nodes that read
+// it are not repainted; a new value refuses the patch and the frame records
+// again (settleRow).
+function openRow(
+	rows: Readonly<Span<float32>>, ref shared: Vec<boolean>, row: int32,
+	limit: int32, floats: int32,
+): void {
+	const marked: boolean = row < (shared.length as int32) && shared[row];
+	if (!activeContext.limited) {
+		if (marked) { shared[row] = false; }
+		return;
+	}
+	if (!marked || row >= limit) { return; }
+	growTo(activeContext.watchedFloats, floats);
+	copyFloats(activeContext.watchedFloats, 0, rows, row * floats, floats);
+	activeContext.watchedRow = row;
+}
+
+function settleRow(rows: Readonly<Span<float32>>, floats: int32): void {
+	const row: int32 = activeContext.watchedRow;
+	if (row == NO_WATCHED_ROW) { return; }
+	activeContext.watchedRow = NO_WATCHED_ROW;
+	if (recordDiffers(rows, row * floats, activeContext.watchedFloats, 0, floats)) {
+		activeContext.writesRefused = true;
+	}
 }
 
 function writeShader(base: int32): void {
@@ -1281,9 +1337,18 @@ function writeShader(base: int32): void {
 // The colour pipeline as a row of its own. Returns the index a command should carry.
 
 export function pushEffect(matrix: Mat4, add: Color, key: Color): int32 {
-	const base: int32 = effectSlot() * EFFECT_FLOATS;
+	const row: int32 = writeEffect(matrix, add, key);
+	settleRow(activeContext.effects, EFFECT_FLOATS);
+	return row;
+}
+
+function writeEffect(matrix: Mat4, add: Color, key: Color): int32 {
+	const row: int32 = effectSlot();
+	const base: int32 = row * EFFECT_FLOATS;
 	activeContext.effectBase = base;
 	growTo(activeContext.effects, base + EFFECT_FLOATS);
+	openRow(activeContext.effects, activeContext.sharedEffects, row, activeContext.limit.effects,
+		EFFECT_FLOATS);
 	for (let i: int32 = 0; i < EFFECT_FLOATS; i++) { activeContext.effects[base + i] = 0.0; }
 	writeColorMatrix(matrix, activeContext.effects, base);
 	activeContext.effects[base + 16] = add.r;
@@ -1295,7 +1360,7 @@ export function pushEffect(matrix: Mat4, add: Color, key: Color): int32 {
 	activeContext.effects[base + 22] = key.b;
 	activeContext.effects[base + 23] = key.a;
 	activeContext.effectTotal = activeContext.effectTotal + 1;
-	return activeContext.effectTotal - 1;
+	return row;
 }
 
 export function pushGradientEffect(
@@ -1314,7 +1379,7 @@ export function pushGradientEffect(
 	c1: Color,
 	c2: Color,
 ): int32 {
-	const index: int32 = pushEffect(matrix, add, key);
+	const index: int32 = writeEffect(matrix, add, key);
 	const base: int32 = activeContext.effectBase;
 	activeContext.effects[base + EFFECT_GRADIENT_META] = kind as float32;
 	activeContext.effects[base + EFFECT_GRADIENT_META + 1] = space as float32;
@@ -1336,6 +1401,7 @@ export function pushGradientEffect(
 	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 1] = c2.g;
 	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 2] = c2.b;
 	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 3] = c2.a;
+	settleRow(activeContext.effects, EFFECT_FLOATS);
 	return index;
 }
 

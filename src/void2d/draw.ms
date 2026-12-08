@@ -51,6 +51,7 @@ import {
 	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_SLOTS, pipelineWanted,
 	pipelineSlot, wantPipelineSlot, wantJoinedSprites, commandProgram,
 	commandPipelineSlot, wantedPipelineSlots, pushShaderBlock, shaderBlockField, SAVED_RUN_FLOATS,
+	shareBlockRow, shareEffectRow,
 } from "./displayList";
 import { Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
 import { zeroFlags } from "./zeros";
@@ -1099,7 +1100,10 @@ export function setEffect(mat: Mat4, add: Color, key: Color): void {
 	if (!wantsEffect && ctx.curEffect == NO_EFFECT) { return; }
 	if (wantsEffect && ctx.curEffect != NO_EFFECT && currentGradientKind() == 0
 		&& add == ctx.curAdd && key == ctx.curKey
-		&& mat == ctx.curMat) { return; }
+		&& mat == ctx.curMat) {
+		shareEffectRow(ctx.curEffect);
+		return;
+	}
 	closeRun();
 	ctx.curMat = mat;
 	ctx.curAdd = add;
@@ -1146,7 +1150,10 @@ export function setGradientEffect(
 		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2 + 2) == c2.b
 		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2 + 3) == c2.a
 		&& add == ctx.curAdd && key == ctx.curKey
-		&& mat == ctx.curMat) { return; }
+		&& mat == ctx.curMat) {
+		shareEffectRow(ctx.curEffect);
+		return;
+	}
 	closeRun();
 	ctx.curMat = mat;
 	ctx.curAdd = add;
@@ -1173,7 +1180,10 @@ export function setShader(shader: int32, block: Readonly<Span<float32>>): void {
 			`given ${block.length}`);
 		unreachable;
 	}
-	if (shader == ctx.curShader && (floats == 0 || sameBlock(ctx, block))) { return; }
+	if (shader == ctx.curShader && (floats == 0 || sameBlock(ctx, block))) {
+		if (floats > 0) { shareBlockRow(ctx.curBlock); }
+		return;
+	}
 	closeRun();
 	ctx.curShader = shader;
 	ctx.curBlock = floats > 0 ? pushShaderBlock(block) : 0;
