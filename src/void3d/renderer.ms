@@ -148,7 +148,8 @@ import {
 	stepClock, endStep,
 } from "./frameSteps";
 import {
-	DirShadowMap, ShadowKind, castsAll, drawShadows, carryShadows, sceneTexture,
+	DirShadowMap, ShadowKind, ShadowSamplingKind, castsAll, drawShadows, carryShadows,
+	sceneTexture,
 } from "./dirShadowMap";
 import {
 	SpotShadowError, NOT_A_RECORD, spotCaster, spotShadowView, casterRecord, recordKind,
@@ -1258,8 +1259,10 @@ function pairProgram(
 	if (material.pass.stencil !== null && !renderer.depthStencil) {
 		return Result.err(RendererError.StencilTarget);
 	}
+	const sun: DirShadowMap | null = renderer.shadow;
 	const drawn: Result<ProgramKey, ProgramError> = drawnIn(material.program, renderer.preset,
-		shadowed, renderer.normalMrt && material.phase == Phase.Opaque);
+		shadowed, renderer.normalMrt && material.phase == Phase.Opaque,
+		sun !== null && sun.samplingKind == ShadowSamplingKind.Pcf5);
 	if (!drawn.ok) { return Result.err(RendererError.ProgramNotDrawn); }
 	if (drawn.value.pbr && renderer.cameraPosition === null) {
 		return Result.err(RendererError.CameraPosition);

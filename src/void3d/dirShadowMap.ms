@@ -92,10 +92,13 @@ export enum ShadowKind {
 }
 
 // h3d.pass.Shadows' samplingKind without ESM, which reads a blurred float map this depth map
-// is not.
+// is not. Pcf5 is Godot's gl_compatibility SHADOW_MODE_PCF_5 on a sun map: five hardware
+// comparisons pcfScale texels apart (shader3d.ms cascadePcf5At), on a backend that binds a
+// comparison sampler (Metal, GL); a pcfScale of 1 is Godot's one-texel step.
 export enum ShadowSamplingKind {
 	None,
 	Pcf,
+	Pcf5,
 }
 
 // Static draws the staticShadows casters once into a cached map and samples it until
@@ -769,6 +772,11 @@ export function packSun(
 // The PCF scale a part of the block carries: 0 reads one texel.
 function filterScaleOf(shadow: DirShadowMap): float32 {
 	if (shadow.samplingKind == ShadowSamplingKind.None) { return 0.0; }
+	if (shadow.samplingKind == ShadowSamplingKind.Pcf5 && shadow.kind != ShadowKind.Sun) {
+		console.log(`void3d: a ${shadow.kind.toString()} shadow map samples with Pcf5, which ` +
+			"only a sun map has; a spot or cube map takes None or Pcf");
+		unreachable;
+	}
 	if (!(shadow.pcfScale > 0.0) || !Number.isFinite(shadow.pcfScale)) {
 		console.log(`void3d: a Pcf shadow map with pcfScale ${shadow.pcfScale}; it must be ` +
 			"a positive number of texels");
@@ -1012,8 +1020,12 @@ function drawLayers(
 	}
 	const target: ArrayTarget = intoStatic ? shadow.staticTarget : shadow.depthTarget;
 	const copied: boolean = !intoStatic && shadow.mode == ShadowMode.Mixed;
-	if (shadow.sampler.handle == 0 || shadow.sampler.generation != target.generation) {
-		shadow.sampler = Sampler.create(shadow.sampler.filter, shadow.sampler.wrap);
+	const compares: boolean = shadow.samplingKind == ShadowSamplingKind.Pcf5;
+	if (shadow.sampler.handle == 0 || shadow.sampler.generation != target.generation ||
+		shadow.sampler.comparison != compares) {
+		shadow.sampler = shadow.sampler.released();
+		shadow.sampler = compares ? Sampler.comparing(FilterMode.Linear, shadow.sampler.wrap) :
+			Sampler.create(FilterMode.Nearest, shadow.sampler.wrap);
 	}
 	const anyCasters: boolean = shadow.casters.count > 0;
 	let cullStart: float64 = stepClock();

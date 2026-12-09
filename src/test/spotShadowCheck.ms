@@ -63,6 +63,10 @@ import {
 import { CascadeError, MAX_CASCADES } from "../void3d/cascades";
 import { oneLayer, shadowParamsOf } from "./shadowHelpers";
 import { SceneLights, recordsOf, sceneLights, withTexel } from "./lightHelpers";
+import { Compare, Wrap } from "../gpu/state";
+
+const SUN_PCF: LitKey = { shadowed: true };
+const SUN_PCF5: LitKey = { shadowed: true, shadowPcf5: true };
 
 const NO_SHAPE: LightShape = {
 	angle: 0.0, verticalAngle: 0.0, falloff: 0.0, width: 0.0, height: 0.0, length: 0.0,
@@ -246,6 +250,7 @@ function spotLights(values: Vec<float32>): LitBindings {
 		shadowMap: oneLayer(depthTexture(1.0)),
 		spotShadowMap: oneLayer(depthTexture(1.0)),
 		cubeShadowMap: oneLayer(depthTexture(1.0)),
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
 		baseTexture: depthTexture(1.0),
 		baseSampler: { nearest: true },
@@ -340,7 +345,7 @@ test "a block half nobody wrote shades nothing, whatever its map holds" {
 		...base, shadowMap: oneLayer(depthTexture(0.0)),
 		spotShadowMap: oneLayer(depthTexture(0.0)),
 	};
-	assert dirShadowAt(vec3f(0.0, 0.0, 0.0), UP, empty) == 1.0;
+	assert dirShadowAt(vec3f(0.0, 0.0, 0.0), UP, empty, SUN_PCF) == 1.0;
 	assert spotShadowAt(vec3f(0.0, 0.0, 0.0), UP, empty) == 1.0;
 }
 
@@ -373,15 +378,15 @@ test "the sun and the spot read their own blocks and maps, each ignoring the oth
 	const at: Vec3f = vec3f(0.0, 0.0, 0.0);
 	const base: LitBindings = spotLights(downSpot(true));
 	const bothOpen: LitBindings = spotMapped(sunMapped(base, 1.0, 1.0), view, 1.0, 0.0, 1.0);
-	assert dirShadowAt(at, UP, bothOpen) == 1.0 && spotShadowAt(at, UP, bothOpen) == 1.0;
+	assert dirShadowAt(at, UP, bothOpen, SUN_PCF) == 1.0 && spotShadowAt(at, UP, bothOpen) == 1.0;
 	const sunBlocked: LitBindings = spotMapped(sunMapped(base, 0.5, 1.0), view, 1.0, 0.0, 1.0);
-	assert dirShadowAt(at, UP, sunBlocked) == 0.0 && spotShadowAt(at, UP, sunBlocked) == 1.0;
+	assert dirShadowAt(at, UP, sunBlocked, SUN_PCF) == 0.0 && spotShadowAt(at, UP, sunBlocked) == 1.0;
 	const spotBlocked: LitBindings = spotMapped(sunMapped(base, 1.0, 1.0), view, 0.5, 0.0, 1.0);
-	assert dirShadowAt(at, UP, spotBlocked) == 1.0 && spotShadowAt(at, UP, spotBlocked) == 0.0;
+	assert dirShadowAt(at, UP, spotBlocked, SUN_PCF) == 1.0 && spotShadowAt(at, UP, spotBlocked) == 0.0;
 	const sunOnly: LitBindings = sunMapped(base, 0.5, 0.5);
-	assert near(dirShadowAt(at, UP, sunOnly), 0.5) && spotShadowAt(at, UP, sunOnly) == 1.0;
+	assert near(dirShadowAt(at, UP, sunOnly, SUN_PCF), 0.5) && spotShadowAt(at, UP, sunOnly) == 1.0;
 	const spotOnly: LitBindings = spotMapped(base, view, 0.5, 0.0, 0.25);
-	assert dirShadowAt(at, UP, spotOnly) == 1.0 && near(spotShadowAt(at, UP, spotOnly), 0.75);
+	assert dirShadowAt(at, UP, spotOnly, SUN_PCF) == 1.0 && near(spotShadowAt(at, UP, spotOnly), 0.75);
 }
 
 function surface(b: LitBindings, pbr: boolean): Vec3f {
@@ -525,7 +530,7 @@ function sunCascades(first: float32, second: float32): LitBindings {
 }
 
 function sunAt(depth: float32, b: LitBindings): float32 {
-	return dirShadowAt(vec3f(0.0, 5.0, 1.0 + depth), UP, b);
+	return dirShadowAt(vec3f(0.0, 5.0, 1.0 + depth), UP, b, SUN_PCF);
 }
 
 test "a packed two-cascade sun reads each depth's layer, blends the overlap, and lights past it" {
@@ -647,11 +652,51 @@ function sunSplit(b: LitBindings, perWorld: float32, normalBias: float32): LitBi
 test "the sun's normal bias moves the receiver along its normal by texels of the cascade" {
 	const base: LitBindings = spotLights(downSpot(true));
 	const right: Vec3f = vec3f(1.0, 0.0, 0.0);
-	assert dirShadowAt(vec3f(-0.5, 0.0, 0.0), right, sunSplit(base, 0.125, 0.0)) == 0.0;
-	assert dirShadowAt(vec3f(-0.5, 0.0, 0.0), right, sunSplit(base, 0.125, 1.0)) == 1.0;
-	assert dirShadowAt(vec3f(0.5, 0.0, 0.0), -right, sunSplit(base, 0.125, 1.0)) == 0.0;
-	assert dirShadowAt(vec3f(-1.5, 0.0, 0.0), right, sunSplit(base, 0.0625, 0.5)) == 0.0;
-	assert dirShadowAt(vec3f(-1.5, 0.0, 0.0), right, sunSplit(base, 0.0625, 1.0)) == 1.0;
+	assert dirShadowAt(vec3f(-0.5, 0.0, 0.0), right, sunSplit(base, 0.125, 0.0), SUN_PCF) == 0.0;
+	assert dirShadowAt(vec3f(-0.5, 0.0, 0.0), right, sunSplit(base, 0.125, 1.0), SUN_PCF) == 1.0;
+	assert dirShadowAt(vec3f(0.5, 0.0, 0.0), -right, sunSplit(base, 0.125, 1.0), SUN_PCF) == 0.0;
+	assert dirShadowAt(vec3f(-1.5, 0.0, 0.0), right, sunSplit(base, 0.0625, 0.5), SUN_PCF) == 0.0;
+	assert dirShadowAt(vec3f(-1.5, 0.0, 0.0), right, sunSplit(base, 0.0625, 1.0), SUN_PCF) == 1.0;
+}
+
+// sunSplit's map as the depth texture a Pcf5 sun reads through a less-equal comparison sampler,
+// its taps `step` texels apart.
+function sunPcf5Split(b: LitBindings, step: float32, opacity: float32): LitBindings {
+	const split: LitBindings = sunSplit(b, 0.125, 0.0);
+	const depths: float32[] = [];
+	for (let i = 0; i < 64; i++) { depths.push(split.shadowMap.texels[i * 4]); }
+	return {
+		...split,
+		shadowParams: {
+			...split.shadowParams,
+			cascadeInfo: vec4f(1.0, 0.0, 0.0, opacity),
+			cascadeFilter: vec4f(step, 0.0, 0.0, 0.0),
+		},
+		shadowDepthMap: { width: 8, height: 8, layers: 1, texels: depths },
+		shadowCompareSampler: { nearest: false, wrap: Wrap.Clamp, compare: Compare.LessEqual },
+	};
+}
+
+function pcf5At(x: float32, b: LitBindings): float32 {
+	return dirShadowAt(vec3f(x, 0.0, 0.0), UP, b, SUN_PCF5);
+}
+
+test "a Pcf5 sun averages five bilinear comparisons: whole off the edge, half on it, four fifths half a texel past it" {
+	const base: LitBindings = spotLights(downSpot(true));
+	const oneTexel: LitBindings = sunPcf5Split(base, 1.0, 1.0);
+	assert pcf5At(-3.0, oneTexel) == 0.0 && pcf5At(3.0, oneTexel) == 1.0;
+	assert near(pcf5At(0.0, oneTexel), 0.5);
+	assert near(pcf5At(0.5, oneTexel), 0.8);
+	assert near(pcf5At(-0.5, oneTexel), 0.2);
+	assert near(pcf5At(0.5, sunPcf5Split(base, 2.0, 1.0)), 0.8);
+	assert near(pcf5At(1.0, sunPcf5Split(base, 2.0, 1.0)), 0.8);
+	assert near(pcf5At(1.0, oneTexel), 0.9);
+	assert near(pcf5At(-3.0, sunPcf5Split(base, 1.0, 0.25)), 0.75);
+	const ones: float32[] = [];
+	const lit: float32[] = [1.0, 0.0, 0.0, 1.0];
+	for (let i = 0; i < 64; i++) { for (const v of lit) { ones.push(v); } }
+	const openMap: LitBindings = { ...oneTexel, shadowMap: { width: 8, height: 8, layers: 1, texels: ones } };
+	assert dirShadowAt(vec3f(-3.0, 0.0, 0.0), UP, openMap, SUN_PCF) == 1.0 && pcf5At(-3.0, openMap) == 0.0;
 }
 
 test "a sun packs its normal bias times the root of two, zero unless set as Heaps has none" {

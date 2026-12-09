@@ -98,6 +98,9 @@ export struct ProgramKey {
 	// Discards a pixel whose alpha is below MATERIAL_ALPHA_KILL (M33).
 	cutout: boolean;
 	shadowed: boolean;
+	// The sun's map binds as a depth texture with a comparison sampler and is read by
+	// cascadePcf5At (shader3d.ms), the key of a frame whose sun samples with Pcf5.
+	shadowPcf5: boolean;
 	// Bevy's StandardMaterial.uv_transform, scrolled by Heaps' UVScroll on the frame's time (M36).
 	uvTransform: boolean;
 	// Back faces sample the texture at view slot BACK_VIEW_SLOT through their own UV transform.
@@ -145,7 +148,7 @@ export struct ProgramKey {
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
 	return {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
-		uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
+		shadowPcf5: false, uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
 		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: false, colorTransform: false, cubeMap: false, cubeReflection: false,
 		lodBias: false, specularTexture: false, forwardSpecular: false,
@@ -320,13 +323,14 @@ export function bits(this key: ProgramKey): int32 {
 		((key.occlusionUvB ? 1 : 0) << 19) | ((key.parallax ? 1 : 0) << 20) |
 		((key.colorTransform ? 1 : 0) << 21) | ((key.cubeMap ? 1 : 0) << 22) |
 		((key.cubeReflection ? 1 : 0) << 23) | ((key.lodBias ? 1 : 0) << 24) |
-		((key.specularTexture ? 1 : 0) << 25) | ((key.forwardSpecular ? 1 : 0) << 26);
+		((key.specularTexture ? 1 : 0) << 25) | ((key.forwardSpecular ? 1 : 0) << 26) |
+		((key.shadowPcf5 ? 1 : 0) << 27);
 }
 
 export function describe(this key: ProgramKey): string {
 	const premultiplied: string = key.premultiplied ? " premultiplied" : "";
 	const cutout: string = key.cutout ? " cutout" : "";
-	const shadowed: string = key.shadowed ? " shadowed" : "";
+	const shadowed: string = (key.shadowed ? " shadowed" : "") + (key.shadowPcf5 ? " pcf5" : "");
 	const uv: string = key.uvTransform ? " uv-transform" : "";
 	const back: string = key.backTexture ? " back-texture" : "";
 	const dissolve: string = key.dissolve ? " dissolve" : "";
@@ -455,19 +459,22 @@ export function isScreenProgram(program: Program): boolean {
 // What a renderer of `preset` draws for a material's key: the same key in its preset, when the
 // build declares it. A material names the core's scene programs; a screen program is drawn only
 // by drawScreen, through its own material. With no shadow map in the frame a receiver draws
-// unshadowed, as DirShadow's `enable` constant compiles the sampling away.
+// unshadowed, as DirShadow's `enable` constant compiles the sampling away; `sunPcf5` is whether
+// the frame's sun map samples with ShadowSamplingKind.Pcf5.
 export function drawnIn(
 	key: ProgramKey,
 	preset: Preset,
 	shadowMap: boolean,
 	normalMrt: boolean = false,
+	sunPcf5: boolean = false,
 ): Result<ProgramKey, ProgramError> {
 	const screen: boolean = isScreenProgram(key.program);
 	if (screen || key.preset != Preset.Core || preset == Preset.Shadow) {
 		return Result.err(ProgramError.NotDrawn);
 	}
 	const drawn: ProgramKey = {
-		...key.withPreset(preset), shadowed: key.shadowed && shadowMap, normalMrt: normalMrt,
+		...key.withPreset(preset), shadowed: key.shadowed && shadowMap,
+		shadowPcf5: key.shadowed && shadowMap && sunPcf5, normalMrt: normalMrt,
 	};
 	if (!declares(drawn)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(drawn);
@@ -480,7 +487,7 @@ export function drawnIn(
 export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 	if (key.preset != Preset.Core) { return Result.err(ProgramError.NotDrawn); }
 	const cast: ProgramKey = {
-		...key.withPreset(Preset.Shadow), premultiplied: false, shadowed: false,
+		...key.withPreset(Preset.Shadow), premultiplied: false, shadowed: false, shadowPcf5: false,
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
 		parallax: key.parallax && key.cutout, colorTransform: false, cubeMap: false,

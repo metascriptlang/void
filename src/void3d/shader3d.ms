@@ -4,8 +4,10 @@
 import {
 	Mat4x4f,
 	Sampler,
+	SamplerComparison,
 	Texture2d,
 	Texture2dArray,
+	TextureDepth2dArray,
 	Texture2dU32,
 	TextureCube,
 	Vec2f,
@@ -49,6 +51,7 @@ import {
 	textureLoad,
 	textureSample,
 	textureSampleBias,
+	textureSampleCompareLevel,
 	textureSampleLevel,
 	transpose,
 	trunc,
@@ -418,6 +421,8 @@ export struct LitBindings {
 	@binding(6) frameParams: FrameParams;
 	@binding(5) shadowParams: ShadowParams;
 	@binding(4) @sampleType(unfilterable_float) shadowMap: Texture2dArray;
+	@binding(4) shadowDepthMap: TextureDepth2dArray;
+	@binding(2) shadowCompareSampler: SamplerComparison;
 	@binding(6) @sampleType(unfilterable_float) spotShadowMap: Texture2dArray;
 	@binding(12) @sampleType(unfilterable_float) cubeShadowMap: Texture2dArray;
 	@binding(13) cookieTexture: Texture2d;
@@ -458,6 +463,7 @@ export struct UnlitBindings {
 export struct LitKey {
 	@feature(CUTOUT) cutout: boolean;
 	@feature(SHADOWED) shadowed: boolean;
+	@feature(SHADOW_PCF5) shadowPcf5: boolean;
 	@feature(NORMAL_MRT) normalMrt: boolean;
 	@feature(SKINNED) skinned: boolean;
 	@feature(PREMULTIPLIED) premultiplied: boolean;
@@ -1996,18 +2002,18 @@ export function dissolveEdgeOf(b: LitBindings, key: LitKey): Vec4f {
 // spot's matrix is perspective, so the product is divided by w (ShadowSampling.hx:49-53); a
 // position behind the spot (w <= 0), like a half of the block nobody wrote, reads lit.
 // PENDING3D: spot-shadow-behind-lit
-export function dirShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings): float32 {
+export function dirShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings, key: LitKey): float32 {
 	const depth = cascadeDepthOf(position, b.frameParams.cameraPosition.xyz,
 		b.shadowParams.cascadeView);
 	const cascade = cascadeIndexOf(depth, b.shadowParams.cascadeFar, b.shadowParams.cascadeInfo);
 	if (cascade >= cascadeCountOf(b.shadowParams.cascadeInfo)) {
 		return 1.0;
 	}
-	const lit = cascadeShadowAt(position, normal, b, cascade);
+	const lit = cascadeShadowAt(position, normal, b, cascade, key);
 	const blend = cascadeBlendOf(depth, cascade, b.shadowParams.cascadeFar,
 		b.shadowParams.cascadeInfo);
 	if (blend > 0.0) {
-		return mix(lit, cascadeShadowAt(position, normal, b, cascade + 1), blend);
+		return mix(lit, cascadeShadowAt(position, normal, b, cascade + 1, key), blend);
 	}
 	return lit;
 }
@@ -2017,11 +2023,15 @@ export function cascadeShadowAt(
 	normal: Vec3f,
 	b: LitBindings,
 	cascade: int32,
+	key: LitKey,
 ): float32 {
 	const at = cascadeReceiverOf(position, normal, b.shadowParams.cascadeMatrices[cascade],
 		b.shadowParams.cascadeView, b.shadowParams.cascadeFilter.y);
 	const texel = cascadeTexelOf(at, b.shadowParams.cascadeMatrices[cascade],
 		b.shadowParams.cascadeView);
+	if (key.shadowPcf5) {
+		return cascadePcf5At(at, texel, b, cascade);
+	}
 	const scale = b.shadowParams.cascadeFilter.x;
 	let lit: float32 = 0.0;
 	if (texel.w < 0.5 || scale <= 0.0) {
@@ -2039,6 +2049,29 @@ export function cascadeShadowAt(
 		lit = lit / (PCF_SAMPLES as float32);
 	}
 	return lit;
+}
+
+// Godot's gl_compatibility SHADOW_MODE_PCF_5 (drivers/gles3/shaders/scene.glsl:1192-1199, Godot
+// 4.5): the receiver's point and four axial points a filter step away, each a bilinear hardware
+// comparison of 2x2 texels, where Pcf reads and compares PCF_SAMPLES texels in the shader.
+export function cascadePcf5At(at: Vec3f, texel: Vec4f, b: LitBindings, cascade: int32): float32 {
+	if (texel.w < 0.5) {
+		return 1.0;
+	}
+	const uv = mapCoord(at, b.shadowParams.cascadeMatrices[cascade]).xy;
+	const step = b.shadowParams.cascadeFilter.x / b.shadowParams.cascadeView.w;
+	const reference = clamp(texel.z, 0.0, 1.0) - b.shadowParams.cascadeInfo.z;
+	let lit: float32 = textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler, uv,
+		cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv + vec2f(step, 0.0), cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv - vec2f(step, 0.0), cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv + vec2f(0.0, step), cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv - vec2f(0.0, step), cascade, reference);
+	return mix(1.0, lit / 5.0, b.shadowParams.cascadeInfo.w);
 }
 
 export function spotShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings): float32 {
@@ -2385,7 +2418,7 @@ export function pbrShade(
 	const dir = b.lightParams.dirLight;
 	let shadow: float32 = 1.0;
 	if (key.shadowed) {
-		shadow = dirShadowAt(position, surfaceNormal, b);
+		shadow = dirShadowAt(position, surfaceNormal, b, key);
 	}
 	const sun = srgbToLinear(b.lightParams.dirColor.rgb) * dir.w;
 	let light = vec3f(0.0);
@@ -2447,7 +2480,7 @@ export function litShade(
 	const dir = b.lightParams.dirLight;
 	let sun = dir.w;
 	if (key.shadowed) {
-		sun = sun * dirShadowAt(position, surfaceNormal, b);
+		sun = sun * dirShadowAt(position, surfaceNormal, b, key);
 	}
 	const lambert = max(dot(n, dir.xyz), 0.0) * sun;
 	const ambient = srgbToLinear(b.lightParams.ambient.rgb);

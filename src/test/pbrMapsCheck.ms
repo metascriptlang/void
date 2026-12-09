@@ -70,6 +70,7 @@ function bindingsOf(factors: Factors, packed: Texture2d, occlusion: Texture2d): 
 		shadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
 		spotShadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
 		cubeShadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
 		baseTexture: texel(1.0, 1.0, 1.0),
 		baseSampler: { nearest: true },

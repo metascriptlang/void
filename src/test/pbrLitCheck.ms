@@ -199,6 +199,7 @@ function bindingsAt(
 		shadowMap: oneLayer(texture(depth)),
 		spotShadowMap: oneLayer(texture(depth)),
 		cubeShadowMap: oneLayer(texture(depth)),
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
 		baseTexture: texture(1.0),
 		baseSampler: { nearest: true },

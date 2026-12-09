@@ -195,6 +195,7 @@ function cookieLights(values: Vec<float32>, cookie: Texture2d): LitBindings {
 		shadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
 		spotShadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
 		cubeShadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		baseTexture: flat(1.0, 1.0, 1.0, 1.0),
 		baseSampler: { nearest: true },
 		backTexture: flat(1.0, 1.0, 1.0, 1.0),

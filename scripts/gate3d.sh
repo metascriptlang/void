@@ -2964,7 +2964,24 @@ run_dir_shadow() {
 		fail "dir-shadow: the card with no cutout still let its transparent half cast no shadow (exit $status)"
 		return
 	fi
-	pass "dir-shadow: casters shade receivers in both presets; cast off, receive off, shadow-only, half opacity, a dissolving caster, a flat caster with its own shadow culling, a cut premultiplied card and emissive and premultiplied dissolves hold; the detached, undissolved and uncut controls fail; a perspective camera shades in the core preset and its detached control fails"
+	for preset in 0 1; do
+		for case in 0 1 2 3 4 5; do
+			log="$WORK/dirShadow.pcf5.$case.$preset.log"
+			status=0
+			VOID_DIR_SHADOW_PIXEL_ART=$preset VOID_DIR_SHADOW_CASE=$case VOID_DIR_SHADOW_PCF5=1 "$exe" \
+				> "$log" 2>&1 || status=$?
+			if [ "$case" = 1 ]; then
+				if [ "$status" -eq 0 ] || ! grep -q 'no shadow under the caster' "$log"; then
+					fail "dir-shadow: the detached Pcf5 control in preset $preset still darkened the ground (exit $status)"
+					return
+				fi
+			elif [ "$status" -ne 0 ] || ! grep -q '^PASS dir shadow: ' "$log"; then
+				fail "dir-shadow: Pcf5 case $case in preset $preset (exit $status) — see $log"
+				return
+			fi
+		done
+	done
+	pass "dir-shadow: casters shade receivers in both presets; cast off, receive off, shadow-only, half opacity, a dissolving caster, a flat caster with its own shadow culling, a cut premultiplied card and emissive and premultiplied dissolves hold; the detached, undissolved and uncut controls fail; a perspective camera shades in the core preset and its detached control fails; a Pcf5 sun holds cases 0, 2-5 in both presets and its detached control fails"
 	pass "skin-shadow: u16/u32, independent poses, colour/depth/bounds/reupload; 8 controls red"
 }
 

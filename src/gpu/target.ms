@@ -12,6 +12,7 @@ import {
 	makeTargetImage,
 	makeTextureView,
 	makeSampler,
+	makeComparisonSampler,
 	destroyImage,
 	destroyView,
 	destroySampler,
@@ -51,6 +52,7 @@ export struct Sampler {
 	wrap: Wrap;
 	handle: uint32;
 	generation: int32;
+	comparison: boolean;
 }
 
 export const NO_DEPTH: DepthAttachment = {
@@ -258,6 +260,18 @@ export function create(this typeof Sampler, filter: FilterMode, wrap: Wrap): Sam
 		wrap: wrap,
 		handle: makeSampler(filter, wrap),
 		generation: contextGeneration(),
+	};
+}
+
+// Passes where the reference is at most the stored depth, the comparison mapLit
+// (void3d/shadowLookup.ms) makes in the shader.
+export function comparing(this typeof Sampler, filter: FilterMode, wrap: Wrap): Sampler {
+	return {
+		filter: filter,
+		wrap: wrap,
+		handle: makeComparisonSampler(filter, wrap),
+		generation: contextGeneration(),
+		comparison: true,
 	};
 }
 

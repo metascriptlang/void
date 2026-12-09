@@ -1,10 +1,10 @@
 import { vec3, identity } from "../math/math3d";
-import { DrawContext, DrawItem, MeshId, addMaterial, reserveUniforms } from "../void3d/draw";
+import { DrawContext, DrawItem, MeshId, addMaterial, receivedBy, reserveUniforms } from "../void3d/draw";
 import { Material, Phase, ShadowCasting, UniformBlock } from "../void3d/material";
 import { UniformError } from "../void3d/uniformPool";
 import { RenderState } from "../gpu/state";
 import {
-	Program, ProgramKey, ProgramError, Preset, drawnIn, declares,
+	Program, ProgramKey, ProgramError, Preset, bits, drawnIn, declares, withShadowed,
 	MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
 import { GPU3D_PROGRAM_TABLE_LENGTH, PROGRAM_KEYS } from "../void3d/programTableData.ms";
@@ -157,14 +157,50 @@ test "under a shadow map one node of a shared receiving material draws without t
 
 test "every shadowed program the build declares has its unshadowed twin" {
 	const shadowedBit: int32 = 1 << 9;
+	const pcf5Bit: int32 = 1 << 27;
 	let declared: Set<int32> = new Set();
 	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) { declared.add(PROGRAM_KEYS[i]); }
 	let twins: int32 = 0;
 	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
 		const bits: int32 = PROGRAM_KEYS[i];
 		if ((bits & shadowedBit) == 0) { continue; }
-		assert declared.has(bits & ~shadowedBit);
+		assert declared.has(bits & ~shadowedBit & ~pcf5Bit);
 		twins = twins + 1;
 	}
 	assert twins > 0;
+}
+
+test "every shadowed program has its Pcf5 twin, and only a shadowed one has one" {
+	const shadowedBit: int32 = 1 << 9;
+	const pcf5Bit: int32 = 1 << 27;
+	const pcf5Lit: ProgramKey = { ...ProgramKey.of(Program.Lit), shadowPcf5: true };
+	assert pcf5Lit.bits() == pcf5Bit;
+	let declared: Set<int32> = new Set();
+	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) { declared.add(PROGRAM_KEYS[i]); }
+	let twins: int32 = 0;
+	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
+		const bits: int32 = PROGRAM_KEYS[i];
+		if ((bits & pcf5Bit) != 0) {
+			assert (bits & shadowedBit) != 0 && declared.has(bits & ~pcf5Bit);
+		} else if ((bits & shadowedBit) != 0) {
+			assert declared.has(bits | pcf5Bit);
+			twins = twins + 1;
+		}
+	}
+	assert twins > 0;
+}
+
+test "a frame whose sun samples with Pcf5 draws its receivers with the Pcf5 twin, and nothing else" {
+	const receiver: ProgramKey = ProgramKey.of(Program.LitTextured).withShadowed();
+	const pcf5: Result<ProgramKey, ProgramError> = drawnIn(receiver, Preset.Core, true, false, true);
+	assert pcf5.ok && pcf5.value.shadowed && pcf5.value.shadowPcf5;
+	const pcf: Result<ProgramKey, ProgramError> = drawnIn(receiver, Preset.Core, true, false, false);
+	assert pcf.ok && pcf.value.shadowed && !pcf.value.shadowPcf5;
+	const noMap: Result<ProgramKey, ProgramError> = drawnIn(receiver, Preset.Core, false, false, true);
+	assert noMap.ok && !noMap.value.shadowed && !noMap.value.shadowPcf5;
+	const plain: Result<ProgramKey, ProgramError> =
+		drawnIn(ProgramKey.of(Program.LitTextured), Preset.Core, true, false, true);
+	assert plain.ok && !plain.value.shadowPcf5;
+	const refused: ProgramKey = receivedBy(pcf5.value, true);
+	assert !refused.shadowed && !refused.shadowPcf5 && declares(refused);
 }

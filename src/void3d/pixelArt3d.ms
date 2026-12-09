@@ -244,7 +244,7 @@ export function toonShade(
 	const dir = b.lightParams.dirLight;
 	let sun = dir.w;
 	if (key.shadowed) {
-		sun = sun * dirShadowAt(position, surfaceNormal, b);
+		sun = sun * dirShadowAt(position, surfaceNormal, b, key);
 	}
 	const lambert = max(dot(n, dir.xyz), 0.0) * sun;
 	let light = srgbToLinear(b.lightParams.ambient.rgb) +

@@ -35,6 +35,7 @@ import {
 	doorUpdateDataWords,
 	doorMakeTextureView,
 	doorMakeSampler,
+	doorMakeComparisonSampler,
 	doorMakeSamplerEx,
 	doorAnisotropyPortable,
 	doorImageAlive,
@@ -193,6 +194,10 @@ export function makeTextureView(image: uint32): uint32 {
 
 export function makeSampler(filter: FilterMode, wrap: Wrap): uint32 {
 	return doorMakeSampler(filter as int32, wrap as int32);
+}
+
+export function makeComparisonSampler(filter: FilterMode, wrap: Wrap): uint32 {
+	return doorMakeComparisonSampler(filter as int32, wrap as int32);
 }
 
 export function anisotropyPortable(): boolean { return doorAnisotropyPortable() != 0; }

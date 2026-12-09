@@ -35,7 +35,7 @@ import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/voi
 import { LowResView } from "../../src/void3d/blit";
 import { Renderer, attachShadow } from "../../src/void3d/renderer";
 import {
-	DirShadowMap, ShadowError, DIR_SHADOW_UNIFORM_LENGTH,
+	DirShadowMap, ShadowError, ShadowSamplingKind, DIR_SHADOW_UNIFORM_LENGTH,
 } from "../../src/void3d/dirShadowMap";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
@@ -97,6 +97,7 @@ const CARD_RED: uint32 = 0xFF0000FF;
 const pixelArt: boolean = voidCaptureEnvInt("VOID_DIR_SHADOW_PIXEL_ART", 0) != 0;
 const shadowCase: Case = voidCaptureEnvInt("VOID_DIR_SHADOW_CASE", 0) as Case;
 const perspective: boolean = voidCaptureEnvInt("VOID_DIR_SHADOW_PERSPECTIVE", 0) != 0;
+const pcf5: boolean = voidCaptureEnvInt("VOID_DIR_SHADOW_PCF5", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH +
 	2 * MATERIAL_UNIFORM_LENGTH + MOVING_MATERIAL_UNIFORM_LENGTH,
@@ -148,8 +149,9 @@ function makePreset(): PixelArtRenderer {
 
 function makeShadow(): DirShadowMap {
 	const made: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, SHADOW_SIZE);
-	if (made.ok) { return made.value; }
-	unreachable;
+	if (!made.ok) { unreachable; }
+	if (pcf5) { made.value.samplingKind = ShadowSamplingKind.Pcf5; }
+	return made.value;
 }
 
 function material(

@@ -1279,6 +1279,19 @@ export function doorMakeSampler(filter: int32, wrap: int32): uint32 {
 	}).id;
 }
 
+export function doorMakeComparisonSampler(filter: int32, wrap: int32): uint32 {
+	const f = FILTERS[filter as FilterMode as int32];
+	const w = WRAPS[wrap as Wrap as int32];
+	return device.createSampler({
+		label: "makeComparisonSampler",
+		addressModeU: w,
+		addressModeV: w,
+		magFilter: f,
+		minFilter: f,
+		compare: "less-equal",
+	}).id;
+}
+
 export function doorAnisotropyPortable(): int32 {
 	const backend: string = device.getAdapterInfo().backend;
 	return backend == "glcore" || backend == "gles3" ? 0 : 1;

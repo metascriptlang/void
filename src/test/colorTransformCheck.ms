@@ -124,6 +124,7 @@ function litBindings(matrix: Mat4x4f, add: Vec4f): LitBindings {
 		shadowMap: oneLayer(white()),
 		spotShadowMap: oneLayer(white()),
 		cubeShadowMap: oneLayer(white()),
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
 		baseTexture: white(),
 		baseSampler: { nearest: true },

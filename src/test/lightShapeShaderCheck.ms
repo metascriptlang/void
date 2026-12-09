@@ -285,6 +285,7 @@ function bindingsWith(
 		shadowMap: oneLayer(texture()),
 		spotShadowMap: oneLayer(texture()),
 		cubeShadowMap: oneLayer(texture()),
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
 		baseTexture: texture(),
 		baseSampler: { nearest: true },

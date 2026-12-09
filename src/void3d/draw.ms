@@ -252,7 +252,7 @@ export function programOf(
 
 // The key a material's item draws with: a non-receiver draws it unshadowed.
 export function receivedBy(key: ProgramKey, notReceiver: boolean): ProgramKey {
-	return notReceiver && key.shadowed ? { ...key, shadowed: false } : key;
+	return notReceiver && key.shadowed ? { ...key, shadowed: false, shadowPcf5: false } : key;
 }
 
 // The instance rows a mesh item draws its mesh once each for, in place of the one row its world
