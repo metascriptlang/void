@@ -46,7 +46,7 @@ import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage,
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
 import { lengthKernel, overreadKernel, texelOverreadKernel, uniformOverreadKernel } from "./metalOverreadKernel";
-import { drawIndirectRows, drawMaskedTriangle, drawOverLoadedStencil } from "./webgpuFixtures.ms";
+import { drawIndirectRows, drawMaskedTriangle, drawOverLoadedStencil, steppedDepth } from "./webgpuFixtures.ms";
 
 @compile("./metalDevice.m");
 
@@ -442,6 +442,23 @@ test "a comparison sampler passes a reference by its compare function against th
 	const greater = device.createSampler({ label: "greater", magFilter: "linear", minFilter: "linear", compare: "greater" });
 	assert sampleCentreWith(device, module, depth, less) == RED;
 	assert sampleCentreWith(device, module, depth, greater) == GREEN;
+	device.destroy();
+}
+
+const WHITE_FRAGMENT_MSL = "#include <metal_stdlib>\nusing namespace metal;\nfragment float4 wmain() { return float4(1.0); }\n";
+const STEP_FRAGMENT_MSL = "#include <metal_stdlib>\nusing namespace metal;\nstruct Out { float4 position [[position]]; };\nfragment float4 smain(Out in [[stage_in]], depth2d<float> tex [[texture(0)]], sampler smp [[sampler(0)]]) { return float4(tex.sample_compare(smp, float2(0.25, 0.5), 0.75), tex.sample_compare(smp, float2(0.75, 0.5), 0.75), tex.sample_compare(smp, float2(0.5, 0.5), 0.75), 1.0); }\n";
+
+test "a comparison sampler reads a depth texture lit, shadowed and half of each across a depth step" {
+	const device = openDevice();
+	let white: GPUShaderModuleDescriptor = { label: "white", vertexCode: VERTEX_MSL, vertexEntryPoint: "vmain", fragmentCode: WHITE_FRAGMENT_MSL, fragmentEntryPoint: "wmain" };
+	white.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
+	const depth = steppedDepth(device, device.createShaderModule(white));
+	const module = sampledShader(device, STEP_FRAGMENT_MSL, "smain", textureBinding("depth", "2d", false), samplerBinding("comparison"));
+	const sampler = device.createSampler({ label: "less-equal", magFilter: "linear", minFilter: "linear", compare: "less-equal" });
+	const centre = sampleCentreWith(device, module, depth, sampler);
+	const half = ((centre >> 8) & 0xFF) as int32;
+	assert (centre & 0xFFFF00FF) == 0xFF0000FF;
+	assert half >= 124 && half <= 132;
 	device.destroy();
 }
 

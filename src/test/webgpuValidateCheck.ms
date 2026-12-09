@@ -117,6 +117,8 @@ import {
 	vertexSlotsOf,
 	viewportRefusal,
 	writeBufferRefusal,
+	comparisonSamplerRefusal,
+	depthViewRefusal,
 } from "../webgpu/validate";
 import { BufferRecord, PipelineRecord, QuerySetRecord, QueryState, ShaderRecord, TextureRecord, VertexBufferRecord, allocate, bindGroupRecords, free, store } from "../webgpu/pool";
 
@@ -728,6 +730,19 @@ test "a module with two faults is refused for its bindings' own rules first, the
 	kernel.bindings[0] = { binding: 0, kind: "texture", sampleType: "uint", group: 1, visibility: GPUShaderStage.COMPUTE as int32 };
 	kernel.bindings[1] = { binding: 1, kind: "sampler", textureBinding: 0, group: 1, visibility: GPUShaderStage.COMPUTE as int32 };
 	assert shaderModuleRefusal(kernel, limits) == "sampler binding 1 is 'filtering' but pairs with the uint texture binding 0; an integer texture needs a non-filtering sampler";
+}
+
+test "a depth binding takes a depth texture and a comparison binding exactly a comparing sampler" {
+	assert depthViewRefusal(4, "depth", "depth32float") == "";
+	assert depthViewRefusal(4, "unfilterable-float", "rgba8unorm") == "";
+	assert depthViewRefusal(4, "depth", "rgba8unorm") ==
+		"bind group entry 4: the shader binding samples 'depth' and the view's texture is 'rgba8unorm', which holds no depth";
+	assert comparisonSamplerRefusal(2, "comparison", true) == "";
+	assert comparisonSamplerRefusal(2, "filtering", false) == "";
+	assert comparisonSamplerRefusal(2, "comparison", false) ==
+		"bind group entry 2: the shader binding is a comparison sampler and the sampler has no compare function";
+	assert comparisonSamplerRefusal(2, "non-filtering", true) ==
+		"bind group entry 2: the shader binding is a 'non-filtering' sampler and the sampler has a compare function, which only a comparison binding takes";
 }
 
 test "a sampler's anisotropy defaults to 1 and is clamped to 16 on every backend" {

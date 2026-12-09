@@ -269,7 +269,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { onDeviceT
 	onDeviceThread("GPUDevice.createSampler");
 	checkedSampler(descriptor);
 	const id = allocate(samplerRecords);
-	store(samplerRecords, { id: id });
+	store(samplerRecords, { id: id, comparison: descriptor.compare != null });
 	backend.createSampler(id, descriptor);
 	return { id: id };
 }
@@ -293,6 +293,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { onDeviceT
 			kind: bindingKind(kind, shaderRecords.core.backend),
 			size: descriptor.bindings[i].size,
 			sampleType: descriptor.bindings[i].sampleType,
+			samplerType: descriptor.bindings[i].samplerType,
 			storageFormat: descriptor.bindings[i].storageFormat,
 		};
 		record.bindingCount += 1;

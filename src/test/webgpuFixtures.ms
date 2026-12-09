@@ -164,6 +164,43 @@ function drawRows(device: GPUDevice, module: GPUShaderModule, target: GPUTexture
 	device.queue.submit(encoder.finish());
 }
 
+// A depth32float texture holding 1.0 left of its centre and the depth `module` writes for a quad
+// right of it, so a comparison sampler finds each side and, between the two middle texels, half
+// of each. `module` reads a float2 position at location 0 and binds nothing.
+export function steppedDepth(device: GPUDevice, module: GPUShaderModule): GPUTextureView {
+	let descriptor: GPURenderPipelineDescriptor = { label: "stepped depth" };
+	descriptor.vertex.module = module;
+	descriptor.vertex.buffers[0].arrayStride = 8;
+	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
+	descriptor.fragment.module = module;
+	descriptor.fragment.targets[0].format = "rgba8unorm";
+	descriptor.depthStencil.format = "depth32float";
+	descriptor.depthStencil.depthWriteEnabled = true;
+	descriptor.depthStencil.depthCompare = "always";
+	const writer = device.createRenderPipeline(descriptor);
+	const vertices = vertexBuffer(device, 48);
+	const rightHalf: Vec<float32> = [0.0, -1.0, 1.0, -1.0, 1.0, 1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0];
+	device.queue.writeBuffer(vertices, 0, rightHalf);
+	const depth = device.createTexture({
+		label: "stepped depth",
+		size: { width: SIZE, height: SIZE, depthOrArrayLayers: 1 },
+		format: "depth32float",
+		usage: (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.TEXTURE_BINDING as int32),
+		sampleCount: 1,
+	});
+	const view = depth.createView({ label: null });
+	let pass = clearingPass(colourTarget(device, 1).createView({ label: null }), { id: 0 });
+	pass.depthStencilAttachment = { view: view, depthClearValue: 1.0, depthLoadOp: "clear", depthStoreOp: "store" };
+	const encoder = device.createCommandEncoder();
+	const encoded = encoder.beginRenderPass(pass);
+	encoded.setPipeline(writer);
+	encoded.setVertexBuffer(0, vertices, 0);
+	encoded.draw(6, 1, 0, 0);
+	encoded.end();
+	device.queue.submit(encoder.finish());
+	return view;
+}
+
 export function clearingPass(view: GPUTextureView, resolve: GPUTextureView): GPURenderPassDescriptor {
 	let descriptor: GPURenderPassDescriptor = { label: "pass" };
 	descriptor.colorAttachments[0] = {

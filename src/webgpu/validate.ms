@@ -1268,6 +1268,7 @@ export function checkedBindGroupEntry(entry: GPUBindGroupEntry, group: int32, sh
 			const sampled = textureRecords.record(viewRecords.slots[v].texture);
 			checkedSampledView(entry.binding, (sampled.usage & (GPUTextureUsage.TEXTURE_BINDING as int32)) != 0);
 			refuse(float32FilterableRefusal(entry.binding, shader.bindings[t].sampleType ?? "", sampled.format, (deviceFeatures.bits & featureBit("float32-filterable")) != 0));
+			refuse(depthViewRefusal(entry.binding, shader.bindings[t].sampleType ?? "", sampled.format));
 			return t;
 		}
 		const s = shaderBindingAt(shader, group, entry.binding, BindingKind.StorageTexture);
@@ -1275,10 +1276,29 @@ export function checkedBindGroupEntry(entry: GPUBindGroupEntry, group: int32, sh
 		checkedStorageView(entry.binding, v, shader.bindings[s].storageFormat);
 		return s;
 	}
-	samplerRecords.slotIndex(entry.sampler.id);
+	const sampler = samplerRecords.slotIndex(entry.sampler.id);
 	const s = shaderBindingAt(shader, group, entry.binding, BindingKind.Sampler);
 	if (s < 0) { notABinding(group, entry, "sampler"); }
+	refuse(comparisonSamplerRefusal(entry.binding, shader.bindings[s].samplerType ?? "filtering", samplerRecords.slots[sampler].comparison));
 	return s;
+}
+
+// sokol_gfx.h:25225 (a depth sample type needs a depth image) and WebGPU createBindGroup.
+export function depthViewRefusal(binding: int32, sampleType: string, format: GPUTextureFormat): string {
+	if (sampleType != "depth" || isDepthFormat(format)) { return ""; }
+	return `bind group entry ${binding}: the shader binding samples 'depth' and the view's texture is '${format}', which holds no depth`;
+}
+
+// sokol_gfx.h:25279-25281 and WebGPU createBindGroup: a comparison binding takes a sampler made
+// with a compare function, and every other binding a sampler made without one.
+export function comparisonSamplerRefusal(binding: int32, samplerType: string, comparison: boolean): string {
+	if (samplerType == "comparison" && !comparison) {
+		return `bind group entry ${binding}: the shader binding is a comparison sampler and the sampler has no compare function`;
+	}
+	if (samplerType != "comparison" && comparison) {
+		return `bind group entry ${binding}: the shader binding is a '${samplerType}' sampler and the sampler has a compare function, which only a comparison binding takes`;
+	}
+	return "";
 }
 
 // WebGPU "Texture Format Capabilities": r32float, rg32float and rgba32float sample as

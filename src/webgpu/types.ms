@@ -930,7 +930,15 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 		}
 		const samplerType = b.samplerType;
 		if (samplerType == "comparison") { stopOnUnported(backend, `GPUShaderBinding.samplerType 'comparison'`); }
-		if (b.multisampled) { stopOnUnported(backend, `GPUShaderBinding.multisampled`); }
+	}
+	stopOnUnportedMultisampledBindings(backend, descriptor);
+}
+
+// A backend that samples depth bindings and comparison samplers, as GL does through its
+// sampler objects' compare mode, refuses only a multisampled binding.
+@noinline export function stopOnUnportedMultisampledBindings(backend: string, descriptor: GPUShaderModuleDescriptor): void {
+	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
+		if (descriptor.bindings[i].multisampled) { stopOnUnported(backend, `GPUShaderBinding.multisampled`); }
 	}
 }
 

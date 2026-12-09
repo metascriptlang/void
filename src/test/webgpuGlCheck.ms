@@ -41,6 +41,7 @@ import {
 	uniformGroup,
 	vertexBuffer,
 	drawDirectRows,
+	steppedDepth,
 } from "./webgpuFixtures.ms";
 import { glWindowError, glWindowOpen, glWindowReadback } from "./glWindow.h";
 
@@ -60,6 +61,9 @@ const TEXTURED_FRAGMENT_GLSL = "#version 430\nlayout(binding = 0) uniform sample
 
 const DUMMY_FRAGMENT_GLSL = "#version 430\nlayout(binding = 0) uniform sampler2D tex_SPIRV_Cross_DummySampler;\nin vec2 uv;\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = texelFetch(tex_SPIRV_Cross_DummySampler, ivec2(uv * 2.0), 0); }\n";
 const UINT_FRAGMENT_GLSL = "#version 430\nlayout(binding = 0) uniform usampler2D tex_SPIRV_Cross_DummySampler;\nin vec2 uv;\nlayout(location = 0) out vec4 frag_color;\nvoid main() { uvec4 t = texelFetch(tex_SPIRV_Cross_DummySampler, ivec2(uv * 2.0), 0); frag_color = vec4(t.x == 16777217u ? 1.0 : 0.0, t.y == 4294967295u ? 1.0 : 0.0, 0.0, 1.0); }\n";
+
+const WHITE_FRAGMENT_GLSL = "#version 430\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = vec4(1.0); }\n";
+const COMPARE_FRAGMENT_GLSL = "#version 430\nlayout(binding = 0) uniform sampler2DShadow depth_smp;\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = vec4(texture(depth_smp, vec3(0.25, 0.5, 0.75)), texture(depth_smp, vec3(0.75, 0.5, 0.75)), texture(depth_smp, vec3(0.5, 0.5, 0.75)), 1.0); }\n";
 
 function stopOnGl(message: string): void {
 	console.log(`webgpuGlCheck: ${message}`);
@@ -303,6 +307,47 @@ test "a texture-sampler pair samples the last write of a 2x2 texture, row 0 at u
 	assert pixel(pixels, 48, 16) == GREEN;
 	assert pixel(pixels, 16, 48) == BLUE;
 	assert pixel(pixels, 48, 48) == WHITE;
+	device.destroy();
+}
+
+function positionShader(label: string, fragmentCode: string): GPUShaderModuleDescriptor {
+	let descriptor: GPUShaderModuleDescriptor = {
+		label: label,
+		vertexCode: VERTEX_GLSL,
+		vertexEntryPoint: "",
+		fragmentCode: fragmentCode,
+		fragmentEntryPoint: "",
+	};
+	descriptor.attributes[0] = { location: 0, nativeName: "position", semanticIndex: 0 };
+	return descriptor;
+}
+
+test "a comparison sampler reads a depth texture lit, shadowed and half of each across a depth step" {
+	const device = openDevice();
+	const depth = steppedDepth(device, device.createShaderModule(positionShader("white", WHITE_FRAGMENT_GLSL)));
+	let compare = positionShader("compare", COMPARE_FRAGMENT_GLSL);
+	compare.bindings[0] = { group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, size: 0, sampleType: "depth", nativeSlot: -1, textureBinding: -1 };
+	compare.bindings[1] = { group: 1, binding: 32, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, size: 0, samplerType: "comparison", nativeSlot: -1, nativeName: "depth_smp", textureBinding: 0 };
+	const pipeline = flatPipeline(device, device.createShaderModule(compare), 1);
+	const sampler = device.createSampler({ label: "less-equal", magFilter: "linear", minFilter: "linear", compare: "less-equal" });
+	let groupDescriptor: GPUBindGroupDescriptor = { label: "depth", layout: pipeline.getBindGroupLayout(1) };
+	groupDescriptor.entries[0] = { binding: 0, textureView: depth };
+	groupDescriptor.entries[1] = { binding: 32, sampler: sampler };
+	const group = device.createBindGroup(groupDescriptor);
+	const target = colourTarget(device, 1);
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
+	pass.setPipeline(pipeline);
+	pass.setVertexBuffer(0, fullScreenQuad(device), 0);
+	const noOffsets: Vec<uint32> = [];
+	pass.setBindGroup(1, group, noOffsets);
+	pass.draw(6, 1, 0, 0);
+	pass.end();
+	device.queue.submit(encoder.finish());
+	const centre = pixel(readPixelsBottomUp(target), 32, 32);
+	const half = ((centre >> 8) & 0xFF) as int32;
+	assert (centre & 0xFFFF00FF) == 0xFF0000FF;
+	assert half >= 124 && half <= 132;
 	device.destroy();
 }
 

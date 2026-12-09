@@ -72,7 +72,7 @@ import {
 	DUMMY_SAMPLER_BINDING,
 	GL_LEVELS_SUFFIX,
 	featureBit,
-	stopOnUnportedShaderBindings,
+	stopOnUnportedMultisampledBindings,
 	stopOnUnportedShaderBytecode,
 	stageStorageRefusal,
 	labelOf,
@@ -1664,7 +1664,7 @@ function compileStage(stage: int32, code: string, entryPoint: string, label: str
 }
 
 export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescriptor): void {
-	stopOnUnportedShaderBindings("gl", descriptor);
+	stopOnUnportedMultisampledBindings("gl", descriptor);
 	stopOnUnportedShaderBytecode("gl", descriptor);
 	const compute = descriptor.computeCode != "";
 	if (compute) {

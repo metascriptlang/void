@@ -1,4 +1,4 @@
-import { BindingKind, GPUIndexFormat, GPUShaderAttribute, GPUTextureFormat, GPUTextureSampleType, GPU_MAX_BIND_GROUP_ENTRIES, GPU_MAX_DYNAMIC_OFFSETS, GPU_MAX_SHADER_BINDINGS, GPU_MAX_VERTEX_ATTRIBUTES, GPU_MAX_VERTEX_BUFFERS } from "./types.ms";
+import { BindingKind, GPUIndexFormat, GPUSamplerBindingType, GPUShaderAttribute, GPUTextureFormat, GPUTextureSampleType, GPU_MAX_BIND_GROUP_ENTRIES, GPU_MAX_DYNAMIC_OFFSETS, GPU_MAX_SHADER_BINDINGS, GPU_MAX_VERTEX_ATTRIBUTES, GPU_MAX_VERTEX_BUFFERS } from "./types.ms";
 
 export const SLOT_SHIFT = 16;
 export const SLOT_MASK = 0xFFFF;
@@ -178,6 +178,7 @@ export struct ShaderBindingRecord {
 	kind: BindingKind;
 	size: int32;
 	sampleType: GPUTextureSampleType | null;
+	samplerType: GPUSamplerBindingType | null;
 	storageFormat: GPUTextureFormat | null;
 }
 
@@ -210,6 +211,11 @@ export struct BindGroupRecord {
 
 export struct IdRecord { id: uint32; }
 
+export struct SamplerRecord {
+	id: uint32;
+	comparison: boolean;
+}
+
 export enum QueryState {
 	Unwritten,
 	Open,
@@ -227,7 +233,7 @@ export struct QuerySetRecord {
 export let bufferRecords: Pool<BufferRecord> = newPool<BufferRecord>("", "GPUBuffer", "buffer", { id: 0 });
 export let textureRecords: Pool<TextureRecord> = newPool<TextureRecord>("", "GPUTexture", "texture", { id: 0, format: "rgba8unorm" });
 export let viewRecords: Pool<ViewRecord> = newPool<ViewRecord>("", "GPUTextureView", "view", { id: 0 });
-export let samplerRecords: Pool<IdRecord> = newPool<IdRecord>("", "GPUSampler", "sampler", { id: 0 });
+export let samplerRecords: Pool<SamplerRecord> = newPool<SamplerRecord>("", "GPUSampler", "sampler", { id: 0 });
 export let shaderRecords: Pool<ShaderRecord> = newPool<ShaderRecord>("", "GPUShaderModule", "shader module", { id: 0 });
 export let pipelineRecords: Pool<PipelineRecord> = newPool<PipelineRecord>("", "GPURenderPipeline", "render or compute pipeline", { id: 0 });
 export let layoutRecords: Pool<LayoutRecord> = newPool<LayoutRecord>("", "GPUBindGroupLayout", "bind group layout", { id: 0 });
