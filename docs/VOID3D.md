@@ -6514,6 +6514,39 @@ Pinned by `spotShadowCheck.ms` (an 8x8 split map: one texel without PCF, a soft 
 whole far sides; the sun's packed scale) and `cubeShadowCheck.ms` (taps turned into other
 faces average, the packed scale). Not run yet: the GPU and the goldens.
 
+### Shadow filtering: Pcf5, hardware comparisons on the sun (2026-12-09)
+
+`ShadowSamplingKind.Pcf5` on a sun map follows Godot 4.5's gl_compatibility `SHADOW_MODE_PCF_5`
+(`drivers/gles3/shaders/scene.glsl:1192-1199`, chosen at SOFT_LOW quality,
+`rasterizer_scene_gles3.cpp:3408-3411`): the receiver's point and four axial points `pcfScale`
+texels away (Godot: one texel, `shadow_atlas_pixel_size`), each a bilinear hardware comparison
+of 2x2 texels through a less-equal comparison sampler (`shader3d.ms` `cascadePcf5At`). Pcf
+stays Heaps' 16 Poisson taps, compared in the shader.
+
+- Why it costs: on m1m (Apple M1, Chrome WebGL2 on ANGLE/Metal, 4 samples, UnderRealm's table at
+  rest), the Pcf lookup's cost follows its number of texel reads, not their footprint (16 taps
+  on one texel cost the same as 16 spread ones); 5 comparisons are 5 reads of 2x2 texels.
+- Why it is a program key (`ProgramKey.shadowPcf5`, feature `SHADOW_PCF5`) and not a number in
+  the block as Pcf is: the binding changes type (a depth texture and a comparison sampler at
+  view slot 4 and sampler slot 2), so every SHADOWED row in `programKeys.txt` has a Pcf5 twin
+  (152 rows) and `drawnIn` picks it when the frame's sun samples with Pcf5.
+- Backends: Metal and GL (WebGL2 included) bind comparison samplers; D3D12, Vulkan and wgpu
+  refuse the binding by name at createShaderModule (`types.ms` `stopOnUnportedShaderBindings`).
+  A spot or cube map with Pcf5 stops by name (`dirShadowMap.ms` `filterScaleOf`).
+- Measured, game web build on m1m, `~/metascript/.scratch/lit-fill/rig/lfJob3.sh`, two
+  interleaved rounds, frame = the probe's main-thread ms at rest, pass = median of the largest
+  encoder per command buffer in an 8 s Metal System Trace, msc e3c1f01c8c6e, 2026-12-09: void
+  main (tree 69b88d6383) 7.60 ms frame / 6.31 ms pass at 2x and 2.62 / 1.89 at 1x; the Pcf5 tree
+  (825f84320b) with the game on Pcf 7.60 / 6.30 and 2.62 / 1.90; with the sun on Pcf5 5.80 / 4.50
+  and 2.23 / 1.37. The picture against Godot's is not compared here.
+
+Pinned by `webgpuGlCheck.ms` and `webgpuMetalCheck.ms` ("a comparison sampler reads a depth
+texture lit, shadowed and half of each across a depth step"), `spotShadowCheck.ms` (the five
+taps on an 8x8 split map: 0 and 1 off the edge, 0.5 on it, 0.8 and 0.2 half a texel to each
+side, the step scaling with pcfScale, the opacity mix) and `shadowFlagsCheck.ms` (every
+SHADOWED row has its twin; `drawnIn` and `receivedBy`); on the GPU by `tests/integration/dirShadow.ms`
+with `VOID_DIR_SHADOW_PCF5=1` (gate3d `dir-shadow`), green on Metal and on GL core (llvmpipe, EGL).
+
 ### Clustered lights: how the clusters reach the shader (decided 2026-10-24, wired on the CPU)
 
 The light assignment is Bevy's CPU clustering (`bevy_light/src/cluster/assign.rs`, the
