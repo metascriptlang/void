@@ -5,6 +5,8 @@
 // (shader3d.ms spotShadowAt), and with createCube h3d.pass.PointShadowMap's, one layer per cube
 // face (shader3d.ms cubeShadowAt).
 
+import { ShadowSamplingKind } from "./shadowSamplingKind";
+export { ShadowSamplingKind } from "./shadowSamplingKind";
 import { Vec3, Mat4, vec3, vec4, identity } from "../math/math3d";
 import { STEP_SHADOW_SETUP, STEP_SHADOW_CASTERS, STEP_SHADOW_CULL, stepClock, endStep } from "./frameSteps";
 import {
@@ -89,16 +91,6 @@ export enum ShadowKind {
 	Sun,
 	Spot,
 	Cube,
-}
-
-// h3d.pass.Shadows' samplingKind without ESM, which reads a blurred float map this depth map
-// is not. Pcf5 is Godot's gl_compatibility SHADOW_MODE_PCF_5 on a sun map: five hardware
-// comparisons pcfScale texels apart (shader3d.ms cascadePcf5At), on a backend that binds a
-// comparison sampler (Metal, GL); a pcfScale of 1 is Godot's one-texel step.
-export enum ShadowSamplingKind {
-	None,
-	Pcf,
-	Pcf5,
 }
 
 // Static draws the staticShadows casters once into a cached map and samples it until
