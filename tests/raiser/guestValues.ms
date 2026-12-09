@@ -8,4 +8,5 @@ import { Ray } from "../../src/void3d/ray";
 import { Anchor } from "../../src/void3d/billboard";
 import { Color, rgba } from "../../src/void2d/color";
 import { MaterialKind } from "../../src/void3d/materialKind";
+import { ShadowSamplingKind } from "../../src/void3d/shadowSamplingKind";
 import { Align, DEFAULT_FONT, FontId, TextStyle } from "../../src/void2d/textStyle";
