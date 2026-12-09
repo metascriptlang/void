@@ -148,10 +148,10 @@ export struct ProgramKey {
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
 	return {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
-		shadowPcf5: false, uvTransform: false, backTexture: false, dissolve: false, emissive: false, normalMap: false,
-		skinned: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
-		parallax: false, colorTransform: false, cubeMap: false, cubeReflection: false,
-		lodBias: false, specularTexture: false, forwardSpecular: false,
+		shadowPcf5: false, uvTransform: false, backTexture: false, dissolve: false, emissive: false,
+		normalMap: false, skinned: false, normalMrt: false, pbr: false, pbrMaps: false,
+		occlusionUvB: false, parallax: false, colorTransform: false, cubeMap: false,
+		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
 	};
 }
 
