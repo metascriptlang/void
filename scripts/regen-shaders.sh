@@ -48,8 +48,8 @@ featureBits() {
 	[ "$1" = "-" ] && { echo 0; return; }
 	for feature in $(echo "$1" | tr ':' ' '); do
 		at=$(tr -d "\r" < src/void3d/gpu3d.ms |
-			grep -oE 'key\.[a-zA-Z]+ \? 1 : 0\) << [0-9]+' |
-			sed -E 's/key\.([a-zA-Z]+) \? 1 : 0\) << ([0-9]+)/\1 \2/; s/([a-z0-9])([A-Z])/\1_\2/g' |
+			grep -oE 'key\.[a-zA-Z0-9]+ \? 1 : 0\) << [0-9]+' |
+			sed -E 's/key\.([a-zA-Z0-9]+) \? 1 : 0\) << ([0-9]+)/\1 \2/; s/([a-z0-9])([A-Z])/\1_\2/g' |
 			tr a-z A-Z | awk -v name="$feature" '$1 == name { print $2; found = 1 } END { exit !found }') ||
 			{ echo "programKeys.txt: unknown feature $feature" >&2; return 1; }
 		bits=$((bits | 1 << at))
