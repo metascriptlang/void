@@ -124,10 +124,17 @@ export const SHADER_BLOCK_FLOATS: int32 = 64;
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
 
+export struct AppTexture {
+	view: uint32;
+	sampler: int32;
+}
+
 let noJoinShaders: Vec<boolean> = [];
 
 export function refuseSpriteJoin(shader: int32): void {
 	while ((noJoinShaders.length as int32) <= shader) { noJoinShaders.push(false); }
+	noJoinShaders[shader] = true;
+}
 export const VERTEX_FLOATS: int32 = 8;
 export const NO_EFFECT: int32 = -1;
 const NO_WATCHED_ROW: int32 = -1;
@@ -1301,10 +1308,29 @@ export function uiModeCount(mode: int32): int32 {
 	return n;
 }
 
-export function pushShaderBlock(block: Readonly<Span<float32>>): int32 {
-	if ((block.length as int32) > SHADER_BLOCK_FLOATS) {
-		console.log(`void2d: a shader block of ${block.length} floats, past the ` +
-			`${SHADER_BLOCK_FLOATS} a block row holds`);
+function textureTail(count: int32): int32 {
+	return SHADER_BLOCK_FLOATS - SHADER_TEXTURE_FLOATS * count;
+}
+
+// Texture i of a row holding `count`: view low 16 bits, view high 16 bits, sampler index, each
+// exact in a float32 as CMD_VIEW and CMD_VIEW_HIGH are.
+export function shaderRowView(row: int32, count: int32, i: int32): uint32 {
+	const at: int32 = row * SHADER_BLOCK_FLOATS + textureTail(count) + i * SHADER_TEXTURE_FLOATS;
+	return ((activeContext.blocks[at + 1] as uint32) << 16) | (activeContext.blocks[at] as uint32);
+}
+
+export function shaderRowSampler(row: int32, count: int32, i: int32): int32 {
+	return activeContext.blocks[row * SHADER_BLOCK_FLOATS + textureTail(count) +
+		i * SHADER_TEXTURE_FLOATS + 2] as int32;
+}
+
+export function pushShaderBlock(
+	block: Readonly<Span<float32>>, textures: Readonly<Span<AppTexture>>,
+): int32 {
+	const tail: int32 = textureTail(textures.length as int32);
+	if ((textures.length as int32) > MAX_APP_TEXTURES || (block.length as int32) > tail) {
+		console.log(`void2d: a shader block of ${block.length} floats with ${textures.length} ` +
+			`textures, past the ${tail} a block row holds before its texture tail`);
 		unreachable;
 	}
 	const row: int32 = blockSlot();
@@ -1314,6 +1340,12 @@ export function pushShaderBlock(block: Readonly<Span<float32>>): int32 {
 		SHADER_BLOCK_FLOATS);
 	for (let i: int32 = 0; i < SHADER_BLOCK_FLOATS; i++) {
 		activeContext.blocks[base + i] = i < (block.length as int32) ? block[i] : 0.0;
+	}
+	for (let t: int32 = 0; t < (textures.length as int32); t++) {
+		const at: int32 = base + tail + t * SHADER_TEXTURE_FLOATS;
+		activeContext.blocks[at] = (textures[t].view & 0xFFFF) as float32;
+		activeContext.blocks[at + 1] = (textures[t].view >> 16) as float32;
+		activeContext.blocks[at + 2] = textures[t].sampler as float32;
 	}
 	settleRow(activeContext.blocks, SHADER_BLOCK_FLOATS);
 	activeContext.blockTotal = activeContext.blockTotal + 1;

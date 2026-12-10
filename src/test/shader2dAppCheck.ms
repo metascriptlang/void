@@ -1,15 +1,17 @@
-import { Vec4f, vec4f } from "../shader/std";
+import { Sampler, Texture2d, Vec4f, vec4f, textureSample } from "../shader/std";
 import { PixelColor } from "../void2d/shader2d";
 import { shader2d } from "../void2d/appShader";
 import {
 	NO_BLOCK_SLOT, shaderBlockFloats, shaderBlockSlot, shaderName, shaderProgramBase, programBase,
+	shaderTextureCount, shaderViewSlot, shaderSamplerSlot, texturesRefusal, blockRefusal,
 } from "../void2d/programs.ms";
 import {
 	Program2D, PROGRAMS_2D, PIPELINE_SLOTS, commandField, commandCount, drawCommandCount,
 	breakReasonName, shaderBlockCount, shaderBlockField, shaderPipelineSlot, pipelineWanted,
 	CMD_SHADER, CMD_SHADER_BLOCK, CMD_BREAK, CMD_VERTEX_COUNT, COMMAND_FLOATS, NO_SHADER,
 	CMD_KIND, CMD_EFFECT, CommandKind, EFFECT_FLOATS, NO_EFFECT, effectField,
-	useDefaultContext,
+	useDefaultContext, AppTexture, shaderRowView, shaderRowSampler,
+	SHADER_BLOCK_FLOATS,
 } from "../void2d/displayList";
 import {
 	begin2d, clearShader, drawRect, finishRecording, frameEnd, setSceneSmooth, setShader,
@@ -45,15 +47,30 @@ function inverted(pixel: PixelColor): PixelColor {
 	return { color: vec4f(c.w - c.x, c.w - c.y, c.w - c.z, c.w), uv: pixel.uv };
 }
 
+struct AppMaskBindings {
+	appTint: AppTint;
+	maskTex: Texture2d;
+	maskSmp: Sampler;
+	noiseTex: Texture2d;
+	noiseSmp: Sampler;
+}
+
+function appMasked(pixel: PixelColor, b: AppMaskBindings): PixelColor {
+	const mask: Vec4f = textureSample(b.maskTex, b.maskSmp, pixel.uv);
+	const noise: Vec4f = textureSample(b.noiseTex, b.noiseSmp, pixel.uv);
+	return { color: pixel.color * mask.w + noise * b.appTint.amount, uv: pixel.uv };
+}
+
 shader2d(appTint, appTinted);
+shader2d(appMask, appMasked);
 shader2d(appInvert, inverted);
 
 test "an app shader registers past void2d's programs with its block slot per program" {
-	assert appTint.index == 1 && appInvert.index == 2;
+	assert appTint.index == 1 && appMask.index == 2 && appInvert.index == 3;
 	assert shaderName(appTint.index) == "appTint";
 	assert shaderProgramBase(0) == programBase;
 	assert shaderProgramBase(appTint.index) >= programBase + PROGRAMS_2D;
-	assert shaderProgramBase(appInvert.index) == shaderProgramBase(appTint.index) + PROGRAMS_2D;
+	assert shaderProgramBase(appInvert.index) == shaderProgramBase(appMask.index) + PROGRAMS_2D;
 	assert shaderBlockFloats(appTint.index) == 8;
 	assert shaderBlockFloats(appInvert.index) == 0;
 	assert shaderBlockSlot(appTint.index, Program2D.Sprite as int32) == 1;
@@ -62,6 +79,33 @@ test "an app shader registers past void2d's programs with its block slot per pro
 	assert shaderBlockSlot(appTint.index, Program2D.Blur as int32) == NO_BLOCK_SLOT;
 	assert shaderBlockSlot(appInvert.index, Program2D.Sprite as int32) == NO_BLOCK_SLOT;
 	assert shaderBlockSlot(0, Program2D.Sprite as int32) == NO_BLOCK_SLOT;
+}
+
+test "an app shader's views and samplers are read back per program, and two textures drop spriteMulti" {
+	assert shaderTextureCount(appTint.index) == 0 && shaderTextureCount(0) == 0;
+	assert shaderTextureCount(appMask.index) == 2;
+	assert shaderBlockFloats(appMask.index) == 8;
+	const sprite: int32 = Program2D.Sprite as int32;
+	const ui: int32 = Program2D.Ui as int32;
+	assert shaderViewSlot(appMask.index, sprite, 0) == 1 && shaderViewSlot(appMask.index, sprite, 1) == 2;
+	assert shaderSamplerSlot(appMask.index, sprite, 0) == 33 && shaderSamplerSlot(appMask.index, sprite, 1) == 34;
+	assert shaderSamplerSlot(appMask.index, ui, 0) == 33 && shaderSamplerSlot(appMask.index, ui, 1) == 34;
+	assert shaderViewSlot(appMask.index, ui, 0) != NO_BLOCK_SLOT;
+	assert shaderViewSlot(appMask.index, sprite, 2) == NO_BLOCK_SLOT;
+	assert shaderViewSlot(appMask.index, Program2D.SpriteMulti as int32, 0) == NO_BLOCK_SLOT;
+	assert shaderViewSlot(appTint.index, sprite, 0) == NO_BLOCK_SLOT;
+}
+
+test "registration refuses by name what a block row cannot carry" {
+	assert texturesRefusal(1, 2, 2, 2) == "" && texturesRefusal(1, 4, 4, -1) == "";
+	assert texturesRefusal(1, 5, 5, -1).includes("past the 4");
+	assert texturesRefusal(1, 2, 1, -1).includes("texture with no sampler");
+	assert texturesRefusal(1, 1, 2, -1).includes("sampler with no texture");
+	assert texturesRefusal(4, 1, 1, 2).includes("another program 2");
+	assert blockRefusal(52, 4) == "" && blockRefusal(58, 2) == "";
+	assert blockRefusal(53, 4).includes("past the 52");
+	assert blockRefusal(59, 2).includes("past the 58");
+	assert blockRefusal(64, 0) == "" && blockRefusal(65, 0) != "";
 }
 
 const WHITE: Color = rgba(1.0, 1.0, 1.0, 1.0);
@@ -296,4 +340,38 @@ test "a node sharing its rows is still repainted in place when they keep their f
 	const patched: Frame = readFrame(s);
 	assert s.patches == patches + 1;
 	assert sameFloats(patched, recordedWhole(s)) && patched.draws == 1;
+}
+
+function maskTextures(low: uint32, high: uint32, sampler: int32): AppTexture[] {
+	return [{ view: low, sampler: sampler }, { view: 0x00ABCDEF, sampler: 3 }];
+}
+
+test "a row with textures carries each view in 16-bit halves and its sampler after the block" {
+	begin2d(200.0, 100.0, 1.0);
+	setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(0x00123456, 0, 1));
+	box(0.0);
+	finishRecording();
+	const row: int32 = blockOf(0);
+	assert SHADER_BLOCK_FLOATS == 64 && shaderBlockField(row, 4) == 0.5;
+	assert shaderBlockField(row, 58) == 0x3456 as float32 && shaderBlockField(row, 59) == 0x12 as float32;
+	assert shaderBlockField(row, 61) == 0xCDEF as float32 && shaderBlockField(row, 62) == 0xAB as float32;
+	assert shaderRowView(row, 2, 0) == 0x00123456 && shaderRowSampler(row, 2, 0) == 1;
+	assert shaderRowView(row, 2, 1) == 0x00ABCDEF && shaderRowSampler(row, 2, 1) == 3;
+}
+
+test "a texture change is a new row that breaks the run, and equal textures share the row" {
+	begin2d(200.0, 100.0, 1.0);
+	setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(7, 0, 1));
+	box(0.0);
+	setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(7, 0, 1));
+	box(10.0);
+	setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(8, 0, 1));
+	box(20.0);
+	setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(8, 0, 2));
+	box(30.0);
+	finishRecording();
+	assert drawCommandCount() == 3;
+	assert blockOf(0) == 0 && blockOf(1) == 1 && blockOf(2) == 2;
+	assert reasonOf(1) == "shader" && reasonOf(2) == "shader";
+	assert shaderBlockCount() == 3;
 }
