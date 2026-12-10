@@ -8,6 +8,14 @@ import { RenderState, BlendMode, Face } from "../gpu/state";
 import { MaterialKind } from "./materialKind";
 export { MaterialKind } from "./materialKind";
 import {
+	ShadowCasting,
+	ShadowCulling,
+	MaterialDescription,
+	castsShadowsByDefault,
+	receivesShadowsByDefault,
+} from "./materialDescription";
+export { ShadowCasting, ShadowCulling } from "./materialDescription";
+import {
 	Program,
 	ProgramKey,
 	MOVING_UV_MATRIX,
@@ -78,26 +86,6 @@ export function isTonePhase(phase: Phase): boolean {
 // The phases drawn onto the tone-mapped colour, which a scene program writes encoded and unexposed.
 export function isLatePhase(phase: Phase): boolean {
 	return phase == Phase.AfterToneMap || phase == Phase.Overlay;
-}
-
-// Whether the shadow pass draws the material (h3d.mat.Material.castShadows), and Only for a
-// caster the colour passes leave out (Godot's and Unity's shadows-only casting mode).
-export enum ShadowCasting {
-	Off,
-	On,
-	Only,
-}
-
-// The faces the shadow pass culls for a material. Main is Heaps' rule, `refreshProps` copying the
-// main pass's culling into the "shadow" pass (h3d/mat/Material.hx:283); the others are the
-// shadow pass's own culling that Heaps leaves to the caller (`getPass("shadow").culling`) and
-// three.js names `Material.shadowSide` (WebGLShadowMap.js:486-490) by the side it draws, so
-// CullBack is shadowSide FrontSide, CullFront is BackSide, None is DoubleSide.
-export enum ShadowCulling {
-	Main,
-	None,
-	CullBack,
-	CullFront,
 }
 
 // Heaps' Defaults.defaultKillAlphaThreshold, and glTF's alphaCutoff default.
@@ -218,11 +206,6 @@ function stopOnNoCutout(program: Program): ProgramKey {
 
 // Material.create's default props cast and receive shadows (`shadows: true`), except
 // particles3D's; here every program with a shadow-pass output casts and every lit one receives.
-function castsByDefault(program: Program): boolean {
-	return program == Program.Lit || program == Program.LitTextured ||
-		program == Program.UnlitTextured;
-}
-
 // Material.getDefaultProps("particles3D") has `culling: false` beside `shadows: false`
 // (h3d/mat/Material.hx:240-246): the quads of a particle or a billboard are seen from either side.
 function culledByDefault(program: Program): boolean {
@@ -234,7 +217,7 @@ function culledByDefault(program: Program): boolean {
 export function ofKind(this typeof Material, program: Program, kind: MaterialKind): Material {
 	const key: ProgramKey =
 		kind == MaterialKind.AlphaKill ? cutoutOf(program) : ProgramKey.of(program);
-	const lit: boolean = program == Program.Lit || program == Program.LitTextured;
+	const lit: boolean = receivesShadowsByDefault(program);
 	const faces: RenderState = culledByDefault(program) ?
 		RenderState.defaults() : RenderState.defaults().withCulling(Face.None);
 	const pass: RenderState = passFor(kind, faces);
@@ -244,7 +227,7 @@ export function ofKind(this typeof Material, program: Program, kind: MaterialKin
 		&& kind == MaterialKind.Alpha;
 	const material: Material = Material.keyed(key,
 		particleAlpha ? pass.withDepth(false, pass.depthTest) : pass, phaseFor(kind));
-	const cast: ShadowCasting = castsByDefault(program) ? ShadowCasting.On : ShadowCasting.Off;
+	const cast: ShadowCasting = castsShadowsByDefault(program) ? ShadowCasting.On : ShadowCasting.Off;
 	return material.withShadows(cast, lit);
 }
 
@@ -257,6 +240,23 @@ export function withShadows(
 	const key: ProgramKey =
 		receive ? material.program.withShadowed() : { ...material.program, shadowed: false };
 	return { ...material, program: key, castShadows: cast };
+}
+
+// The material a description names, over the texture and block the host made for it.
+export function described(
+	this typeof Material,
+	description: MaterialDescription,
+	texture: TextureId,
+	uniforms: UniformBlock,
+): Material {
+	return {
+		...Material.ofKind(description.program, description.kind)
+			.withShadows(description.castShadows, description.receiveShadows)
+			.withStaticShadows(description.staticShadows)
+			.withShadowCulling(description.shadowCulling),
+		texture: texture,
+		uniforms: uniforms,
+	};
 }
 
 export function withStaticShadows(this material: Material, isStatic: boolean): Material {
