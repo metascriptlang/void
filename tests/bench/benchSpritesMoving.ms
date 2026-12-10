@@ -5,6 +5,10 @@
 // in benchmark mode. Window 1800x1080 at scale 1. The birds' positions are written from
 // MetaScript every frame, so the frame pays the update, the record and the submit.
 //
+// BENCH_TEXTURES (default 1) is Bevy's --material-texture-count with --ordered-z: that many 256x256
+// textures, the first the image file and the rest solid colours from a seeded generator, each bird
+// takes one at random and is added in index order, so the draw order is the bird order as ordered z gives.
+//
 // BENCH_COUNT (default 10000), BENCH_BIRD_TENTHS (the sprite's side in tenths of a pixel, 384), BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more),
 // BENCH_IMAGE (the texture file, Bevy's assets/branding/icon.png). bevyBase/probe.m prints the
 // per-second CPU and GPU lines; this entry only runs the scene and exits.
@@ -52,12 +56,31 @@ let count: int32 = 0;
 let seconds: float64 = 30.0;
 let started: float64 = 0.0;
 let seed: uint32 = 42;
+let pickSeed: uint32 = 42;
 
 function unit(): float32 {
 	seed = seed ^ (seed << 13);
 	seed = seed ^ (seed >> 17);
 	seed = seed ^ (seed << 5);
 	return ((seed >> 8) as float32) / 16777216.0;
+}
+
+function pick(limit: int32): int32 {
+	pickSeed = pickSeed ^ (pickSeed << 13);
+	pickSeed = pickSeed ^ (pickSeed >> 17);
+	pickSeed = pickSeed ^ (pickSeed << 5);
+	return (pickSeed % (limit as uint32)) as int32;
+}
+
+function solidTexture(side: int32): Texture {
+	const colour: uint32 = 0xff000000 | (seed >> 3);
+	seed = seed ^ (seed << 13);
+	seed = seed ^ (seed >> 17);
+	seed = seed ^ (seed << 5);
+	let pixels: Vec<uint32> = [];
+	for (let k: int32 = 0; k < side * side; k++) { pixels.push(colour); }
+	const image: uint32 = makeImage(pixels as Readonly<Span<uint32>>, side, side);
+	return Texture.adopt(image, makeView(image), side, side);
 }
 
 function init(): void {
@@ -71,19 +94,22 @@ function init(): void {
 	const sheet = loadImageFile(path);
 	const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
 	const view: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
+	let textures: Vec<Texture> = [view];
+	const textureCount: int32 = positiveEnv("BENCH_TEXTURES", 1);
+	for (let k: int32 = 1; k < textureCount; k++) { textures.push(solidTexture(sheet.width)); }
 	count = positiveEnv("BENCH_COUNT", 10000);
 	BIRD = (positiveEnv("BENCH_BIRD_TENTHS", 384) as float32) / 10.0;
 	HALF = BIRD / 2.0;
 	seconds = (positiveEnv("BENCH_SECONDS", 30) as float64) * 1000.0;
 	for (let k: int32 = 0; k < count; k++) {
-		const bird = s.add(s.sprite(tile(view, BIRD, BIRD)).at(0.0, 0.0));
+		const bird = s.add(s.sprite(tile(textures[textureCount == 1 ? 0 : pick(textureCount)], BIRD, BIRD)).at(0.0, 0.0));
 		birds.push(bird);
 		xs.push(HALF);
 		ys.push(HALF);
 		vxs.push(MAX_VELOCITY * (unit() - 0.5));
 		vys.push(0.0);
 	}
-	console.log(`bench: ${count} birds, ${sheet.width}x${sheet.height} texture`);
+	console.log(`bench: ${count} birds, ${sheet.width}x${sheet.height} texture, ${textureCount} textures`);
 	scene = s;
 	started = performance.now();
 }
