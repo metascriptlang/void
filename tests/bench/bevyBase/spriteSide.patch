@@ -1,0 +1,10 @@
+--- a/examples/stress_tests/bevymark.rs
++++ b/examples/stress_tests/bevymark.rs
+@@ -442,6 +442,7 @@
+                                 .unwrap()
+                                 .clone(),
+                             color,
++                            custom_size: std::env::var("BEVY_SPRITE_SIDE").ok().and_then(|v| v.parse::<f32>().ok()).map(Vec2::splat),
+                             ..default()
+                         },
+                         transform,

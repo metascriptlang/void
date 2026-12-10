@@ -4,6 +4,14 @@
 # one after the other and the order rotates by round.
 # Mixed-texture pair (row S2): void-mixed10k bevy-mixed10k void-mixed100k bevy-mixed100k.
 #   BEVY=<dir holding assets/branding/icon.png> [BEVY_BIN=<dir of the patched bevymark and many_buttons>] sh tests/bench/bevyBase/run.sh <rounds> <seconds> [arm...]
+# S1 confirming window, one job (void sprites100k against Bevy interleaved, the largest command buffer's GPU span, then Bevy on a 4x4
+# texture against void's base#4):
+#   run-remote.sh --mac --cores 3 --job "bench: S1 confirm" -- bash -c 'BEVY=$HOME/work/bevy-2bddbdfd7 BEVY_BIN=$BEVY/target/release/examples; export BEVY BEVY_BIN; sh tests/bench/bevyBase/run.sh 3 30 void-sprites100k bevy-sprites100k && FT_FRAMES=600 sh tests/bench/bevyBase/trace.sh void-sprites100k bevy-sprites100k && sh tests/bench/bevyBase/run.sh 3 30 bevy-sprites100k4x4 && sh tests/bench/spriteVariantAb.sh 3 30 100000 base#4'
+# Valid only when the output starts with "run-remote: m1m" (a local fallback prints gpu_ms=0).
+# Bevy build, on m1m in ~/work/bevy-2bddbdfd7 (a checkout of bevy 2bddbdfd7): from the checkout root run
+#   patch -p1 < msaaOff.patch; patch -p1 < resolution1800.patch; patch -p1 < spriteSide.patch
+#   cargo build --release --example bevymark --example many_buttons
+# spriteSide.patch reads BEVY_SPRITE_SIDE (pixels) into the sprites' custom_size; unset, a sprite keeps its texture size.
 # Prints one "RESULT round arm n cpu_ms gpu_ms wall_ms drawable peak_mb" line per run (summary.awk).
 set -eu
 ROUNDS="$1"; SECONDS_PER_RUN="$2"; shift 2
@@ -12,6 +20,8 @@ OUT="$PWD/out/bevyBase"
 mkdir -p "$OUT"
 clang -dynamiclib -fobjc-arc -framework Foundation -framework Metal -framework QuartzCore "$HERE/probe.m" -o "$OUT/probe.dylib"
 ICON="$BEVY/assets/branding/icon.png"
+mkdir -p "$OUT/asset4x4/assets/branding"
+python3 "$HERE/solidPng.py" "$OUT/asset4x4/assets/branding/icon.png" 4
 EX="${BEVY_BIN:-$BEVY/target/release/examples}"
 WARM="${WARM:-10}"
 ARMS="${*:-void-sprites10k bevy-sprites10k void-sprites100k bevy-sprites100k void-uiStatic void-uiTouch bevy-ui bevy-uiDefault}"
@@ -30,6 +40,7 @@ armCommand() {
 	void-uiTouch)      echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_MODE=touch BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
 	bevy-sprites10k)   echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000" ;;
 	bevy-sprites100k)  echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
+	bevy-sprites100k4x4) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$OUT/asset4x4 BEVY_SPRITE_SIDE=256 $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
 	bevy-mixed10k)     echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000 --material-texture-count 4 --ordered-z" ;;
 	bevy-mixed100k)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000 --material-texture-count 4 --ordered-z" ;;
 	bevy-ui)           echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_buttons --no-borders --image-freq 0" ;;
