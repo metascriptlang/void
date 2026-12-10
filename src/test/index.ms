@@ -203,6 +203,7 @@ import "./webgpuDrawReadinessCheck";
 import "./uniformPoolCheck";
 import "./uniformPoolGrowCheck";
 import "./lifetimeCheck";
+import "./describedMaterialCheck";
 import "./storeCheck";
 import "./closeCheck";
 import "./textureCheck";
