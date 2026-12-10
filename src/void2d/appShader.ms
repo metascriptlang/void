@@ -3,7 +3,7 @@
 // `const name: Shader2D`, the registered programs a node or a Shader filter step draws with. Each
 // program is built by its own function when it is read, as void2dModule builds void2d's: eight
 // descriptors held at once in module init overflowed the 1 MB wasm stack (src/host/gpu.wms).
-import { DeclKind, Node, NodeKind, bindSym, createNodeAt } from "std/meta";
+import { DeclKind, Node, NodeKind, bindSym, createNodeAt, getImpl } from "std/meta";
 import { glslIr, glslLinkedIr, glslSegmentIr } from "../shader/emit";
 import { shaderBuild } from "../shader/program";
 import { registerShader2d } from "./programs.ms";
@@ -41,6 +41,19 @@ export macro shader2d(name: Node, segment: Node): Node {
 	if (build == null || ir == null || linkedIr == null || segmentIr == null || register == null) {
 		error("shader2d: a macro or function it expands to is not in scope", name);
 	}
+	// spriteMulti spends 15 of a stage's 16 views (shader2d.ms), so link refuses a second app
+	// texture there: a segment whose bindings struct holds two or more Texture2d fields has no
+	// spriteMulti programs, and the sprite's stand in for them; registerShader2d never reads them.
+	let textures = 0;
+	const fn = segment.kind == NodeKind.Identifier ? getImpl(bindSym(segment.name)) : null;
+	if (fn != null && fn.kind == NodeKind.FunctionDecl && fn.fnParamTypes.length > 1) {
+		const bindings = getImpl(bindSym(fn.fnParamTypes[1]));
+		if (bindings != null && bindings.kind == NodeKind.StructDecl) {
+			for (const t of bindings.interfaceFieldTypes) {
+				if (t == "Texture2d") { textures = textures + 1; }
+			}
+		}
+	}
 	const labels: string[] = [
 		"vertex", "sprite", "ui", "spriteMulti", "vertexPlain", "spritePlain", "uiPlain",
 		"spriteMultiPlain", "vertexProjective",
@@ -58,8 +71,9 @@ export macro shader2d(name: Node, segment: Node): Node {
 	];
 	const modules: Node[] = [];
 	for (let k = 0; k < labels.length; k++) {
-		const vertex = stages[k * 2];
-		const fragment = stages[k * 2 + 1];
+		const stage = textures >= 2 && (k == 3 || k == 7) ? k - 2 : k;
+		const vertex = stages[stage * 2];
+		const fragment = stages[stage * 2 + 1];
 		if (vertex == null || fragment == null) {
 			error("shader2d: void2d's " + labels[k] + " stage is not in scope", name);
 		}
@@ -73,7 +87,7 @@ export macro shader2d(name: Node, segment: Node): Node {
 				argument: createNodeAt(NodeKind.CallExpr, {
 			callee: build,
 			arguments: [
-				createNodeAt(NodeKind.StringLiteral, { value: name.name + "." + labels[k] }, name.location),
+				createNodeAt(NodeKind.StringLiteral, { value: name.name + "." + labels[stage] }, name.location),
 				createNodeAt(NodeKind.CallExpr, { callee: ir, arguments: [vertex] }, name.location),
 				createNodeAt(NodeKind.CallExpr, { callee: linkedIr, arguments: [fragment, vertex] }, name.location),
 				createNodeAt(NodeKind.StringLiteral, { value: "" }, name.location),

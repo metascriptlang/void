@@ -121,6 +121,13 @@ export enum BreakReason {
 
 export const EFFECT_FLOATS: int32 = 124;
 export const SHADER_BLOCK_FLOATS: int32 = 64;
+export const MAX_APP_TEXTURES: int32 = 4;
+export const SHADER_TEXTURE_FLOATS: int32 = 3;
+
+let noJoinShaders: Vec<boolean> = [];
+
+export function refuseSpriteJoin(shader: int32): void {
+	while ((noJoinShaders.length as int32) <= shader) { noJoinShaders.push(false); }
 export const VERTEX_FLOATS: int32 = 8;
 export const NO_EFFECT: int32 = -1;
 const NO_WATCHED_ROW: int32 = -1;
@@ -1773,6 +1780,8 @@ export function spriteRunsJoin(cmds: Readonly<Span<float32>>, a: int32, b: int32
 		pipelineAt(cmds, b) != Pipeline.Sprite) {
 		return false;
 	}
+	const shader: int32 = cmds[a + CMD_SHADER] as int32;
+	if (shader < (noJoinShaders.length as int32) && noJoinShaders[shader]) { return false; }
 	if (cmds[a + CMD_INSTANCE_OFFSET] + cmds[a + CMD_INSTANCE_COUNT] != cmds[b + CMD_INSTANCE_OFFSET]) {
 		return false;
 	}
