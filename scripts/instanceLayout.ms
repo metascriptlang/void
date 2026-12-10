@@ -50,13 +50,6 @@ function vertexFormat(kind: LaneKind): string {
 
 function words(kind: LaneKind): int32 { return gpuBytes(kind) / 4; }
 
-function cField(l: Lane): string {
-	match (l.kind) {
-		LaneKind.Float4 => { return `\tfloat ${l.field}[4];\n`; },
-		LaneKind.Color => { return `\tuint32_t ${l.field};\n`; },
-	}
-}
-
 // The per-vertex corner owns location 0 in every instanced program; lanes follow it.
 const cornerLocation: int32 = 0;
 
@@ -101,20 +94,6 @@ function msWords(prefix: string, lanes: Lane[]): string {
 	return out + `export const ${prefix}_WORDS: int32 = ${at};\n`;
 }
 
-function cStruct(name: string, lanes: Lane[]): string {
-	let out: string = "typedef struct {\n";
-	for (const l of lanes) { out += cField(l); }
-	return out + `} ${name};\n`;
-}
-
-function cOffsets(name: string, lanes: Lane[]): string {
-	let out: string = `static const size_t ${name}Offsets[${lanes.length}] = {\n`;
-	for (const l of lanes) { out += `\toffsetof(${name}, ${l.field}),\n`; }
-	return out + "};\n";
-}
-
-function recFloats(lanes: Lane[]): int32 { return (lanes.length as int32) * 4; }
-
 const dirSetting: string = env.get("INSTANCE_LAYOUT_DIR");
 const dir: string = dirSetting.length > 0 ? dirSetting : "src/void2d";
 
@@ -126,11 +105,3 @@ ms += msWords("UI", uiLanes);
 ms += msConstants("SPRITE", spriteLanes);
 ms += msRecords("SPRITE", spriteLanes);
 writeFile(`${dir}/instanceLayout.ms`, ms);
-
-let h: string = "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n\n";
-h += cStruct("void2dUiInstance", uiLanes) + "\n";
-h += cStruct("void2dSpriteInstance", spriteLanes) + "\n";
-h += cOffsets("void2dUiInstance", uiLanes) + "\n";
-h += cOffsets("void2dSpriteInstance", spriteLanes) + "\n";
-h += `#define VOID2D_SPRITE_REC_FLOATS ${recFloats(spriteLanes)}\n`;
-writeFile(`${dir}/instanceLayout.h`, h);
