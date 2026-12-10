@@ -1314,14 +1314,31 @@ function textureTail(count: int32): int32 {
 
 // Texture i of a row holding `count`: view low 16 bits, view high 16 bits, sampler index, each
 // exact in a float32 as CMD_VIEW and CMD_VIEW_HIGH are.
-export function shaderRowView(row: int32, count: int32, i: int32): uint32 {
+export function readAppTexture(
+	blocks: Readonly<Span<float32>>, row: int32, count: int32, i: int32,
+): AppTexture {
 	const at: int32 = row * SHADER_BLOCK_FLOATS + textureTail(count) + i * SHADER_TEXTURE_FLOATS;
-	return ((activeContext.blocks[at + 1] as uint32) << 16) | (activeContext.blocks[at] as uint32);
+	return {
+		view: ((blocks[at + 1] as uint32) << 16) | (blocks[at] as uint32),
+		sampler: blocks[at + 2] as int32,
+	};
+}
+
+export function writeAppTexture(
+	ref blocks: Vec<float32>, row: int32, count: int32, i: int32, t: AppTexture,
+): void {
+	const at: int32 = row * SHADER_BLOCK_FLOATS + textureTail(count) + i * SHADER_TEXTURE_FLOATS;
+	blocks[at] = (t.view & 0xFFFF) as float32;
+	blocks[at + 1] = (t.view >> 16) as float32;
+	blocks[at + 2] = t.sampler as float32;
+}
+
+export function shaderRowView(row: int32, count: int32, i: int32): uint32 {
+	return readAppTexture(activeContext.blocks, row, count, i).view;
 }
 
 export function shaderRowSampler(row: int32, count: int32, i: int32): int32 {
-	return activeContext.blocks[row * SHADER_BLOCK_FLOATS + textureTail(count) +
-		i * SHADER_TEXTURE_FLOATS + 2] as int32;
+	return readAppTexture(activeContext.blocks, row, count, i).sampler;
 }
 
 export function pushShaderBlock(
@@ -1342,10 +1359,7 @@ export function pushShaderBlock(
 		activeContext.blocks[base + i] = i < (block.length as int32) ? block[i] : 0.0;
 	}
 	for (let t: int32 = 0; t < (textures.length as int32); t++) {
-		const at: int32 = base + tail + t * SHADER_TEXTURE_FLOATS;
-		activeContext.blocks[at] = (textures[t].view & 0xFFFF) as float32;
-		activeContext.blocks[at + 1] = (textures[t].view >> 16) as float32;
-		activeContext.blocks[at + 2] = textures[t].sampler as float32;
+		writeAppTexture(activeContext.blocks, row, textures.length as int32, t, textures[t]);
 	}
 	settleRow(activeContext.blocks, SHADER_BLOCK_FLOATS);
 	activeContext.blockTotal = activeContext.blockTotal + 1;

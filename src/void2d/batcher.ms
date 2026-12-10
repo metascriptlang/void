@@ -4,7 +4,7 @@ import {
 	doorUpdateBufferOf, doorUpdateBufferRangeOf, doorMakeTexture, doorMakeTextureView, doorDestroyView, doorDestroyImage,
 	doorUpdateTexture, doorUpdateTextureRect, doorMakeSampler, doorViewIsColorAttachment,
 	doorApplyPipeline, doorApplyBindings, doorApplyUniformsOf, doorApplyScissor, doorDraw,
-	doorBeginColorPass, doorEndPass, doorPassState, doorFrameIndex,
+	doorBeginColorPass, doorEndPass, doorPassState, doorFrameIndex, DOOR_SAMPLER_BINDING_BASE,
 } from "../gpu/doorGpu.ms";
 import {
 	DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW, DOOR_BINDING_INDEX_BUFFER,
@@ -19,10 +19,13 @@ import {
 	CommandKind, Pipeline, Program2D, PROGRAMS_2D, BLEND_MODES, EFFECT_FLOATS, VERTEX_FLOATS,
 	EFFECT_GRADIENT_STOPS, EFFECT_GRADIENT_RAMP,
 	contextCount, setContextIssuedHook, spriteRunsJoin, commandProgram, shaderPipelineSlot,
-	SHADER_BLOCK_FLOATS, commandHomography,
+	SHADER_BLOCK_FLOATS, commandHomography, readAppTexture, AppTexture,
 } from "./displayList";
 import { Homography2D } from "./homography";
-import { NO_BLOCK_SLOT, shaderBlockFloats, shaderBlockSlot } from "./programs.ms";
+import {
+	NO_BLOCK_SLOT, shaderBlockFloats, shaderBlockSlot, shaderTextureCount, shaderViewSlot,
+	shaderSamplerSlot,
+} from "./programs.ms";
 import {
 	INITIAL_BUFFER_BYTES, MAX_BUFFER_BYTES, ScissorRect, truncated, deviceScaleOf,
 	scopeAt, scissorRectOf, growthTarget,
@@ -362,6 +365,26 @@ function commandPipeline(
 	cmd: Readonly<Span<float32>>, program: int32, rt: boolean, blend: int32,
 ): uint32 {
 	return pipelineAt(field(cmd, CMD_SHADER), program, rt ? 1 : 0, blend);
+}
+
+export function writeAppTextures(
+	words: uint32[], cmd: Readonly<Span<float32>>, program: int32, blocks: Readonly<Span<float32>>,
+): void {
+	const shader: int32 = field(cmd, CMD_SHADER);
+	if (shader == NO_SHADER) { return; }
+	const count: int32 = shaderTextureCount(shader);
+	const row: int32 = field(cmd, CMD_SHADER_BLOCK);
+	for (let t: int32 = 0; t < count; t++) {
+		const viewSlot: int32 = shaderViewSlot(shader, program, t);
+		if (viewSlot == NO_BLOCK_SLOT) { continue; }
+		if (row < 0 || (row + 1) * SHADER_BLOCK_FLOATS > (blocks.length as int32)) {
+			fail(`void2d: a draw names shader block ${row}, past the ${blocks.length} floats recorded`);
+		}
+		const bound: AppTexture = readAppTexture(blocks, row, count, t);
+		words[DOOR_BINDING_VIEW + viewSlot] = bound.view == 0 ? whiteView : bound.view;
+		words[DOOR_BINDING_SAMPLER + shaderSamplerSlot(shader, program, t) - DOOR_SAMPLER_BINDING_BASE] =
+			samplers[bound.sampler];
+	}
 }
 
 function applyShaderBlock(
@@ -758,7 +781,8 @@ export function void2dActivateContext(id: int32): boolean {
 
 function applyBindings(
 	vertex0: uint32, vertex1: uint32, offset0: int32, offset1: int32, viewSlot: int32, view: uint32,
-	samplerSlot: int32, sampler: uint32, indices: uint32 = 0,
+	samplerSlot: int32, sampler: uint32, indices: uint32 = 0, appCmd: Readonly<Span<float32>> = [],
+	program: int32 = 0, blocks: Readonly<Span<float32>> = [],
 ): void {
 	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
 	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
@@ -769,6 +793,7 @@ function applyBindings(
 	bindWords[DOOR_BINDING_INDEX_BUFFER] = indices;
 	bindWords[DOOR_BINDING_VIEW + viewSlot] = view;
 	bindWords[DOOR_BINDING_SAMPLER + samplerSlot] = sampler;
+	if (appCmd.length > 0) { writeAppTextures(bindWords, appCmd, program, blocks); }
 	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
 }
 
@@ -1284,7 +1309,7 @@ function drawSpriteRun(
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
 		unitQuad, srcSprite, 0, srcSpriteBase + field(cmd, CMD_INSTANCE_OFFSET) * SPRITE_STRIDE,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices,
+		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices, cmd, program, blocks,
 	);
 	applySpriteState(cmd, view, fbW, fbH, scopes, scopeCount);
 	applyShaderBlock(cmd, program, blocks);
@@ -1326,6 +1351,7 @@ function drawSpriteGroup(
 		bindWords[DOOR_BINDING_VIEW + k] = plan.views[table + (k < n ? k : 0)];
 	}
 	bindWords[DOOR_BINDING_SAMPLER + SAMPLER_SLOT] = samplers[samplerOf(cmd)];
+	writeAppTextures(bindWords, cmd, program, blocks);
 	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
 	applySpriteState(cmd, plan.views[table], fbW, fbH, scopes, scopeCount);
 	applyShaderBlock(cmd, program, blocks);
@@ -1382,7 +1408,7 @@ function drawUiRun(
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
 		unitQuad, srcUi, 0, srcUiBase + field(cmd, CMD_INSTANCE_OFFSET) * UI_STRIDE,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices,
+		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices, cmd, program, blocks,
 	);
 	if (!scissorApplied) {
 		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
@@ -1466,7 +1492,7 @@ function drawVertexRun(
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
 		srcVertex, 0, srcVertexBase + field(cmd, CMD_VERTEX_OFFSET) * VERTEX_FLOATS * 4, 0,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)],
+		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], 0, cmd, program, blocks,
 	);
 	if (!scissorApplied) {
 		applyScissor(cmd, scopes, scopeCount, fbW, fbH);

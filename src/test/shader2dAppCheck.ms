@@ -13,6 +13,9 @@ import {
 	useDefaultContext, AppTexture, shaderRowView, shaderRowSampler,
 	SHADER_BLOCK_FLOATS,
 } from "../void2d/displayList";
+import { writeAppTextures, void2dSetup, void2dWhiteView } from "../void2d/batcher";
+import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+import { DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW } from "../gpu/doorWords.ms";
 import {
 	begin2d, clearShader, drawRect, finishRecording, frameEnd, setSceneSmooth, setShader,
 } from "../void2d/draw";
@@ -22,7 +25,7 @@ import { sync, draw } from "../void2d/render";
 import { Color, Filter, FilterKind, identity2d, rgba, vec2 } from "../void2d/types";
 import { BlendMode } from "../gpu/state";
 import { uniformSize, writeUniform } from "../shader/uniform";
-import { zeroFloats } from "../void2d/zeros";
+import { zeroFloats, zeroWords } from "../void2d/zeros";
 import { colorMatrixGrayscale } from "../void2d/effect";
 
 export struct AppTint {
@@ -374,4 +377,45 @@ test "a texture change is a new row that breaks the run, and equal textures shar
 	assert blockOf(0) == 0 && blockOf(1) == 1 && blockOf(2) == 2;
 	assert reasonOf(1) == "shader" && reasonOf(2) == "shader";
 	assert shaderBlockCount() == 3;
+}
+
+function drawCommandOf(shader: int32): float32[] {
+	const cmd: float32[] = [];
+	for (let i: int32 = 0; i < commandCount(); i++) {
+		if (shaderOf(i) != shader) { continue; }
+		for (let f: int32 = 0; f < COMMAND_FLOATS; f++) { cmd.push(commandField(i, f)); }
+		break;
+	}
+	return cmd;
+}
+
+function wholeBlocks(): float32[] {
+	const out: float32[] = [];
+	for (let r: int32 = 0; r < shaderBlockCount(); r++) {
+		for (let k: int32 = 0; k < SHADER_BLOCK_FLOATS; k++) { out.push(shaderBlockField(r, k)); }
+	}
+	return out;
+}
+
+test "a replay binds each app view and sampler at its program's slots, a view 0 as the white texel" {
+	begin2d(200.0, 100.0, 1.0);
+	setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(0, 0, 1));
+	box(0.0);
+	finishRecording();
+	const cmd: float32[] = drawCommandOf(appMask.index);
+	const blocks: float32[] = wholeBlocks();
+	frameEnd();
+	useDefaultContext();
+	doorSetup(null, null, 2, 0, 1);
+	void2dSetup();
+	const words: uint32[] = zeroWords(DOOR_BINDING_LENGTH);
+	const program: int32 = Program2D.Sprite as int32;
+	assert shaderViewSlot(appMask.index, program, 0) == 1 && shaderViewSlot(appMask.index, program, 1) == 2;
+	writeAppTextures(words, cmd, program, blocks);
+	assert words[DOOR_BINDING_VIEW + 1] == void2dWhiteView() && void2dWhiteView() != 0;
+	assert words[DOOR_BINDING_VIEW + 2] == 0x00ABCDEF;
+	assert words[DOOR_BINDING_SAMPLER + 1] != 0 && words[DOOR_BINDING_SAMPLER + 2] != 0;
+	assert words[DOOR_BINDING_SAMPLER + 1] != words[DOOR_BINDING_SAMPLER + 2];
+	assert words[DOOR_BINDING_VIEW] == 0 && words[DOOR_BINDING_SAMPLER] == 0;
+	doorShutdown();
 }
