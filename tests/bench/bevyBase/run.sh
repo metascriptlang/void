@@ -4,7 +4,7 @@
 # one after the other and the order rotates by round.
 # Mixed-texture pair (row S2): void-mixed10k bevy-mixed10k void-mixed100k bevy-mixed100k.
 #   BEVY=<dir holding assets/branding/icon.png> [BEVY_BIN=<dir of the patched bevymark and many_buttons>] sh tests/bench/bevyBase/run.sh <rounds> <seconds> [arm...]
-# Prints one "RESULT round arm n cpu_ms gpu_ms wall_ms drawable" line per run (summary.awk).
+# Prints one "RESULT round arm n cpu_ms gpu_ms wall_ms drawable peak_mb" line per run (summary.awk).
 set -eu
 ROUNDS="$1"; SECONDS_PER_RUN="$2"; shift 2
 HERE="$(cd "$(dirname "$0")" && pwd)"

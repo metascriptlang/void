@@ -1,7 +1,7 @@
 // A dylib for DYLD_INSERT_LIBRARIES that measures one process the same way whichever engine drew
 // it (docs/VOID2D.md "Bevy baseline"): once a second it prints, to stderr,
-//   probe t=<s> frames=<n> cpu_ms=<ms> gpu_ms=<ms> busy_ms=<ms> cbs=<n> drawable=<w>x<h>
-// all cumulative since load. frames counts CAMetalLayer nextDrawable calls (one a presented frame
+//   probe t=<s> frames=<n> cpu_ms=<ms> gpu_ms=<ms> busy_ms=<ms> cbs=<n> drawable=<w>x<h> peak_mb=<mb>
+// all cumulative since load (peak_mb is the process's peak phys_footprint, TASK_VM_INFO ledger_phys_footprint_peak). frames counts CAMetalLayer nextDrawable calls (one a presented frame
 // in void and in wgpu); cpu_ms is getrusage RUSAGE_SELF user+system over every thread, so time a
 // thread spends blocked in the present wait is not in it; gpu_ms sums GPUEndTime - GPUStartTime
 // over every committed command buffer, a span that includes any wait for the drawable inside the
@@ -11,6 +11,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <objc/runtime.h>
+#include <mach/mach.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <sys/resource.h>
@@ -58,14 +59,21 @@ static double cpuMs(void) {
 		(double)(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000.0;
 }
 
+static double peakFootprintMb(void) {
+	task_vm_info_data_t info;
+	mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+	if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return -1.0;
+	return (double)info.ledger_phys_footprint_peak / (1024.0 * 1024.0);
+}
+
 static void *report(void *unused) {
 	(void)unused;
 	for (int second = 1;; second++) {
 		sleep(1);
-		fprintf(stderr, "probe t=%d frames=%ld cpu_ms=%.3f gpu_ms=%.3f busy_ms=%.3f cbs=%ld drawable=%ldx%ld\n", second,
+		fprintf(stderr, "probe t=%d frames=%ld cpu_ms=%.3f gpu_ms=%.3f busy_ms=%.3f cbs=%ld drawable=%ldx%ld peak_mb=%.1f\n", second,
 			atomic_load(&s_frames), cpuMs(), (double)atomic_load(&s_gpuNs) / 1e6,
 			(double)atomic_load(&s_busyNs) / 1e6, atomic_load(&s_cbs),
-			atomic_load(&s_width), atomic_load(&s_height));
+			atomic_load(&s_width), atomic_load(&s_height), peakFootprintMb());
 	}
 	return NULL;
 }
