@@ -12,4 +12,5 @@ import { ShadowSamplingKind } from "../../src/void3d/shadowSamplingKind";
 import { Program } from "../../src/void3d/program";
 import { MaterialDescription, ShadowCasting, ShadowCulling, onlyUniformsDiffer } from "../../src/void3d/materialDescription";
 import { FilterMode, Wrap } from "../../src/gpu/state";
+import { MATERIAL_UNIFORM_LENGTH, MATERIAL_COLOR, BILLBOARD_UNIFORM_LENGTH, BILLBOARD_COLOR } from "../../src/void3d/materialBlock";
 import { Align, DEFAULT_FONT, FontId, TextStyle } from "../../src/void2d/textStyle";
