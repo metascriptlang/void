@@ -2,6 +2,7 @@
 # The matched Bevy / void2d rounds of docs/VOID2D.md "Bevy baseline", run from the void tree root on
 # a Mac (a run-remote --mac job). Every arm is one process under probe.m; the sides of a round run
 # one after the other and the order rotates by round.
+# Default many_buttons pair (row U2): void-uiDefault bevy-uiDefault (void touch mode, borders and an icon image every 4th button).
 # Mixed-texture pair (row S2): void-mixed10k bevy-mixed10k void-mixed100k bevy-mixed100k.
 #   BEVY=<dir holding assets/branding/icon.png> [BEVY_BIN=<dir of the patched bevymark and many_buttons>] sh tests/bench/bevyBase/run.sh <rounds> <seconds> [arm...]
 # S1 confirming window, one job (void sprites100k against Bevy interleaved, the largest command buffer's GPU span, then Bevy on a 4x4
@@ -43,6 +44,7 @@ armCommand() {
 	bevy-sprites100k4x4) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$OUT/asset4x4 BEVY_SPRITE_SIDE=256 $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
 	bevy-mixed10k)     echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000 --material-texture-count 4 --ordered-z" ;;
 	bevy-mixed100k)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000 --material-texture-count 4 --ordered-z" ;;
+	void-uiDefault)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_UI=default BENCH_IMAGE=$ICON BENCH_MODE=touch BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
 	bevy-ui)           echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_buttons --no-borders --image-freq 0" ;;
 	bevy-uiDefault)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_buttons" ;;
 	*) echo "run.sh: unknown arm $1" >&2; exit 2 ;;

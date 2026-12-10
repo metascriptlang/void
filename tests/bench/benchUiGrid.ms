@@ -6,14 +6,21 @@
 // unchanged, but its `set_text_colors_changed` marks every text colour changed each frame);
 // BENCH_MODE=touch rewrites every label's colours each frame, alternating two values, which is that
 // system's work. BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more).
+// BENCH_UI=default is Bevy's many_buttons with no flags (row U2): a border of VMin(0.05 * 90 / 110)
+// of the window's smaller side on every box, 0.5 alpha white, and the BENCH_IMAGE file (Bevy's
+// assets/branding/icon.png) stretched over the box on every button whose column + row is a
+// multiple of 4, under the label. Unset, the scene is the flat one above.
 
 import { env, exit } from "std/process";
-import { gfxSetup } from "../../src/host/gpu";
+import { gfxSetup, makeImage, makeView } from "../../src/host/gpu";
+import { Texture } from "../../src/gpu/texture";
+import { loadImageFile } from "../../src/assets/imageFile";
+import { BoxStyle, BorderWidths, CornerRadii } from "../../src/void2d/boxStyle";
 import { BlendMode } from "../../src/gpu/state";
 import { setup2d, preparePipelines } from "../../src/void2d/draw";
 import { NodeRef, Scene2D } from "../../src/void2d/node";
 import { add, create, present, tick } from "../../src/void2d/scene";
-import { Color, rgba } from "../../src/void2d/types";
+import { Color, rgba, tile } from "../../src/void2d/types";
 import { TextRun } from "../../src/void2d/textLayout";
 import { DEFAULT_FONT } from "../../src/void2d/font";
 import { PresentMode, setPresentMode } from "../../src/host/window";
@@ -82,6 +89,15 @@ function init(): void {
 	preparePipelines(prepared);
 	const s = Scene2D.create(rgba(0.08, 0.09, 0.11, 1.0));
 	touch = env.get("BENCH_MODE") == "touch";
+	const decorated: boolean = env.get("BENCH_UI") == "default";
+	const white: Color = rgba(1.0, 1.0, 1.0, 0.5);
+	const border: float32 = (HEIGHT as float32) * 0.05 * 90.0 / (BUTTONS as float32) / 100.0;
+	let icon: Texture | null = null;
+	if (decorated) {
+		const sheet = loadImageFile(env.get("BENCH_IMAGE"));
+		const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
+		icon = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
+	}
 	seconds = (positiveEnv("BENCH_SECONDS", 30) as float64) * 1000.0;
 	const w: float32 = (WIDTH as float32) * 0.9 / (BUTTONS as float32);
 	const h: float32 = (HEIGHT as float32) * 0.9 / (BUTTONS as float32);
@@ -97,6 +113,12 @@ function init(): void {
 			const colour: Color = hsl(((row % modulus) as float32) / (BUTTONS as float32) * 360.0, 0.9, 0.8);
 			const box = s.rect(w, h, colour)
 				.at(left + (column as float32) * cellW + w * 0.05, top + (row as float32) * cellH + h * 0.05);
+			if (decorated) {
+				box.setBoxStyle(BoxStyle.create(CornerRadii.uniform(0.0), BorderWidths.uniform(border), white));
+				if (icon !== null && (column + row) % 4 == 0) {
+					box.addChild(s.sprite(tile(icon, w, h)).at(0.0, 0.0));
+				}
+			}
 			const head: string = `${column}, `;
 			const tail: string = `${row}`;
 			const label = s.label(head + tail, FONT_SIZE, red).at(2.0, 0.0);
@@ -107,7 +129,7 @@ function init(): void {
 			lengths.push((head.length as int32) * 1000 + (tail.length as int32));
 		}
 	}
-	console.log(`bench: ${BUTTONS * BUTTONS} buttons, touch ${touch ? 1 : 0}`);
+	console.log(`bench: ${BUTTONS * BUTTONS} buttons, touch ${touch ? 1 : 0}, decorated ${decorated ? 1 : 0}`);
 	scene = s;
 	started = performance.now();
 }
