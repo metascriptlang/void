@@ -12,6 +12,8 @@ clang -dynamiclib -fobjc-arc -framework Foundation -framework Metal -framework Q
 ICON="$BEVY/assets/branding/icon.png"
 EX="${BEVY_BIN:-$BEVY/target/release/examples}"
 BENCH="${VOID_BENCH:-benchSpritesMoving}"
+FRAMES="${FT_FRAMES:-1500}"
+SKIP=$(( FRAMES / 5 > 300 ? 300 : FRAMES / 5 ))
 msc build "tests/bench/$BENCH.ms" --release --output="$OUT/$BENCH" >"$OUT/build-$BENCH.log" 2>&1 || { tail -20 "$OUT/build-$BENCH.log"; exit 1; }
 for arm in "$@"; do
 	case "$arm" in
@@ -22,7 +24,7 @@ for arm in "$@"; do
 	*) echo "trace.sh: unknown arm $arm" >&2; exit 2 ;;
 	esac
 	echo "== $arm"
-	env DYLD_INSERT_LIBRARIES="$OUT/frameTrace.dylib" FT_OUT="$OUT/$arm.tsv" FT_FRAMES="${FT_FRAMES:-1500}" ${EXTRA_ENV:-} $cmd >"$OUT/$arm.log" 2>&1 || true
+	env DYLD_INSERT_LIBRARIES="$OUT/frameTrace.dylib" FT_OUT="$OUT/$arm.tsv" FT_FRAMES="$FRAMES" ${EXTRA_ENV:-} $cmd >"$OUT/$arm.log" 2>&1 || true
 	tail -1 "$OUT/$arm.log"
-	python3 "$HERE/frameTrace.py" "$OUT/$arm.tsv" 300 10
+	python3 "$HERE/frameTrace.py" "$OUT/$arm.tsv" "$SKIP" 10
 done

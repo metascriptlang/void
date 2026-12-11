@@ -8,6 +8,7 @@
 # S1 confirming window, one job (void sprites100k against Bevy interleaved, the largest command buffer's GPU span, then Bevy on a 4x4
 # texture against void's base#4):
 #   run-remote.sh --mac --cores 3 --job "bench: S1 confirm" -- bash -c 'BEVY=$HOME/work/bevy-2bddbdfd7 BEVY_BIN=$BEVY/target/release/examples; export BEVY BEVY_BIN; sh tests/bench/bevyBase/run.sh 3 30 void-sprites100k bevy-sprites100k && FT_FRAMES=600 sh tests/bench/bevyBase/trace.sh void-sprites100k bevy-sprites100k && sh tests/bench/bevyBase/run.sh 3 30 bevy-sprites100k4x4 && sh tests/bench/spriteVariantAb.sh 3 30 100000 base#4'
+# The whole window of S1, S2 and U2 in one job: bevyBase/window.sh <rounds> <seconds>.
 # Valid only when the output starts with "run-remote: m1m" (a local fallback prints gpu_ms=0).
 # Bevy build, on m1m in ~/work/bevy-2bddbdfd7 (a checkout of bevy 2bddbdfd7): from the checkout root run
 #   patch -p1 < msaaOff.patch; patch -p1 < resolution1800.patch; patch -p1 < spriteSide.patch
