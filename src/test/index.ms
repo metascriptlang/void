@@ -273,6 +273,7 @@ import "./particleWriterCheck";
 import "./particleTrailCheck";
 import "./particleUnityCheck";
 import "./particleModeCheck";
+import "./particleTurbulenceCheck";
 import "./particleMeshCheck";
 import "./particleFromHeapsCheck";
 import "./particleUnityPrefabCheck";

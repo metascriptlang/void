@@ -1,0 +1,136 @@
+import { Vec3, vec3, identity } from "../math/math3d";
+import { ParticleSystemAsset } from "../particles/asset";
+import { constantCurve } from "../particles/curve";
+import { noiseDirection, shaderNoiseScale } from "../particles/noise";
+import {
+	ParticleSystem, ParticleSystemError, playSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
+} from "../particles/system";
+import { EmitterState, ShapeKind, constant, fromHeaps } from "../void3d/fromHeaps";
+
+// Godot's turbulence (particle_process_material.cpp:1039-1062 at f62fdbde), one particle at a time:
+//   vel_infl = clamp(turb_influence * influence_over_life, 0, 1)
+//   VELOCITY = mix(VELOCITY, normalize(noise_direction) * |VELOCITY| * (1 + (1 - vel_infl) * 0.2), vel_infl)
+// with noise_direction = get_noise_direction(TRANSFORM[3].xyz) at the frame's TIME (cpp:474-481).
+
+const STEP: float64 = 1.0 / 60.0;
+
+function near(a: float32, b: float32): boolean {
+	const d: float32 = a - b;
+	return d < 1e-4 && d > -1e-4;
+}
+
+function nearVec(a: Vec3, b: Vec3): boolean {
+	return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
+}
+
+function turbulent(influence: float32, gravity: float32): ParticleSystemAsset {
+	let a = ParticleSystemAsset.defaults();
+	a.main.duration = 100.0;
+	a.main.startLifetime = constantCurve(100.0);
+	a.main.startSpeed = constantCurve(2.0);
+	a.main.gravityModifier = constantCurve(gravity);
+	a.shape.enabled = false;
+	a.emission.rateOverTime = constantCurve(0.0);
+	a.emission.bursts = [{ time: 0.0, count: constantCurve(1.0), cycleCount: 1, repeatInterval: 0.01, probability: 1.0 }];
+	a.turbulence = {
+		enabled: true, noiseStrength: 0.5, noiseScale: 5.0, noiseSpeed: vec3(0.3, 0.1, 0.2),
+		noiseSpeedRandom: 0.2, influence: constantCurve(influence),
+	};
+	return a;
+}
+
+function started(asset: ParticleSystemAsset): ParticleSystem {
+	const made = ParticleSystem.create(asset, 7);
+	if (!made.ok) { unreachable; }
+	let sys = made.value;
+	sys.clock.fixedStep = STEP;
+	sys.clock.maxFrameTime = 1.0;
+	playSystem(sys, identity());
+	const born = updateSystem(sys, STEP, identity());
+	if (!born.ok || sys.count != 1) { unreachable; }
+	return sys;
+}
+
+function frame(ref sys: ParticleSystem, seconds: float64): void {
+	const done = updateSystem(sys, seconds, identity());
+	if (!done.ok) { unreachable; }
+}
+
+function positionOf(sys: ParticleSystem): Vec3 {
+	return vec3(sys.data[POS_X * sys.stride], sys.data[POS_Y * sys.stride], sys.data[POS_Z * sys.stride]);
+}
+
+function velocityOf(sys: ParticleSystem): Vec3 {
+	return vec3(sys.data[VEL_X * sys.stride], sys.data[VEL_Y * sys.stride], sys.data[VEL_Z * sys.stride]);
+}
+
+function towardAt(sys: ParticleSystem, at: Vec3): Vec3 {
+	const t = sys.asset.turbulence;
+	return noiseDirection(at, sys.turbulenceTime as float32, t.noiseStrength, shaderNoiseScale(t.noiseScale),
+		t.noiseSpeed, t.noiseSpeedRandom);
+}
+
+function godotMix(v: Vec3, toward: Vec3, k: float32): Vec3 {
+	return v.scaled(1.0 - k) + toward.scaled(v.length() * (1.0 + (1.0 - k) * 0.2) * k);
+}
+
+test "a step turns the velocity toward the noise direction by the influence, as Godot's mix does" {
+	for (const k of [1.0, 0.5, 0.1] as float32[]) {
+		let sys = started(turbulent(k, 0.0));
+		const at: Vec3 = positionOf(sys);
+		const before: Vec3 = velocityOf(sys);
+		frame(sys, STEP);
+		assert nearVec(velocityOf(sys), godotMix(before, towardAt(sys, at), k));
+	}
+}
+
+test "at full influence the speed is kept, and below it the speed grows by up to a fifth" {
+	let full = started(turbulent(1.0, 0.0));
+	const fullBefore: float32 = velocityOf(full).length();
+	frame(full, STEP);
+	assert near(velocityOf(full).length(), fullBefore);
+	let none = started(turbulent(0.0, 0.0));
+	const noneBefore: Vec3 = velocityOf(none);
+	frame(none, STEP);
+	assert nearVec(velocityOf(none), noneBefore);
+}
+
+test "gravity is added before the turn, as Godot's forces come first" {
+	let sys = started(turbulent(0.5, 1.0));
+	const at: Vec3 = positionOf(sys);
+	const fallen: Vec3 = velocityOf(sys) + sys.gravity.scaled(STEP as float32);
+	frame(sys, STEP);
+	assert nearVec(velocityOf(sys), godotMix(fallen, towardAt(sys, at), 0.5));
+}
+
+test "every step of one frame reads the same TIME, which moves once per frame" {
+	let sys = started(turbulent(0.5, 0.0));
+	const timeBefore: float64 = sys.turbulenceTime;
+	const p0: Vec3 = positionOf(sys);
+	const v0: Vec3 = velocityOf(sys);
+	frame(sys, 2.0 * STEP);
+	assert near((sys.turbulenceTime - timeBefore) as float32, (2.0 * STEP) as float32);
+	const v1: Vec3 = godotMix(v0, towardAt(sys, p0), 0.5);
+	const p1: Vec3 = p0 + v1.scaled(STEP as float32);
+	assert nearVec(velocityOf(sys), godotMix(v1, towardAt(sys, p1), 0.5));
+}
+
+test "a turbulence with no noise strength is refused, where Godot normalizes a zero direction" {
+	let a = turbulent(0.5, 0.0);
+	a.turbulence.noiseStrength = 0.0;
+	const made = ParticleSystem.create(a, 7);
+	assert !made.ok && made.error == ParticleSystemError.TurbulenceWithoutStrength;
+}
+
+test "a Heaps state's Godot turbulence lowers onto the turbulence module, not onto Noise" {
+	let s: EmitterState = {
+		...EmitterState.defaults(), shape: { kind: ShapeKind.Point }, emitRate: constant(8.0),
+		speed: constant(0.0), life: constant(100.0), maxParts: 100,
+	};
+	s.turbulence = { ...s.turbulence, enabled: true, noiseStrength: 0.5, noiseScale: 5.0 };
+	const lowered = fromHeaps(s);
+	if (!lowered.ok) { unreachable; }
+	const a = lowered.value;
+	assert a.turbulence.enabled && !a.noise.enabled;
+	assert near(a.turbulence.noiseStrength, 0.5) && near(a.turbulence.noiseScale, 5.0);
+}
