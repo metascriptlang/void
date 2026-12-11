@@ -11,7 +11,7 @@
 # varying and the discard: an upper bound, wrong for a clipped draw), fbonly+noclip, and for the mixed-texture row S2
 # (BENCH_TEXTURES=4 reaches the bench from the caller's environment): noswitch (spriteMultiSample always samples
 # spriteTex0: wrong pixels, the upper bound of the slot switch), slots4 (SPRITE_MULTI_SLOTS = 4: four texture bindings
-# and a four-way switch). Both regenerate the shader modules (regen2d below).
+# and a four-way switch). Both regenerate the shader modules.
 # Prints "RESULT round variant n cpu_ms gpu_ms busy_ms wall_ms drawable" per run (summary.awk).
 set -eu
 ROUNDS="$1"; SECS="$2"; COUNT="$3"; shift 3
@@ -23,17 +23,13 @@ ICON="$BEVY/assets/branding/icon.png"
 mkdir -p "$OUT/orig"; rsync -a --delete src/ "$OUT/orig/"
 restore() { rsync -a --delete "$OUT/orig/" src/; }
 for n in 4 32; do python3 "$HERE/bevyBase/solidPng.py" "$OUT/solid$n.png" "$n"; done
-# The 2D shader module and the metallib blobs from tools/irPrograms.ms alone: scripts/regen-shaders.sh also rebuilds the
-# void3d program table, which stops at HEAD (programKeys.txt names Program, no longer an enum of gpu3d.ms). One run took
-# 4.4 min on m1m (2026-12-11), so the result is kept under out/ by the hash of shader2d.ms.
-regen2d() {
+regenCachedByShader2dHash() {
 	key="$(shasum src/void2d/shader2d.ms | cut -c1-16)"; cache="$OUT/regen2d-$key"
 	if [ ! -d "$cache" ]; then
-		rm -rf out/irModules
-		msc run tools/irPrograms.ms -- out/irModules src/shader/dxbc src/shader/metallib >"$OUT/regen.log" 2>&1 || { tail -20 "$OUT/regen.log"; exit 1; }
+		sh scripts/regen-shaders.sh >"$OUT/regen.log" 2>&1 || { tail -20 "$OUT/regen.log"; exit 1; }
 		mkdir -p "$cache/metallib"
-		cp out/irModules/shader2dModules.ms "$cache/"
-		cp out/irModules/metallib/*.metallib "$cache/metallib/" 2>/dev/null || true
+		cp src/void2d/shader2dModules.ms "$cache/"
+		cp src/shader/metallib/*.metallib "$cache/metallib/" 2>/dev/null || true
 	fi
 	cp "$cache/shader2dModules.ms" src/void2d/shader2dModules.ms
 	cp "$cache"/metallib/*.metallib src/shader/metallib/ 2>/dev/null || true
@@ -73,7 +69,7 @@ else:
 	b = s.index("export const PATTERN_TIE_BIAS")
 open(p, "w").write(s[:a] + body + s[b:])
 PY
-		regen2d ;;
+		regenCachedByShader2dHash ;;
 	esac
 	case "$1" in
 	*noclip*)
@@ -88,7 +84,7 @@ t = t.replace("\t\tclipDistance: v.clipDistance,\n", "")
 t = t.replace("\tconst d = input.clipDistance;\n\tif (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {\n\t\tdiscard();\n\t}\n", "")
 open(p, "w").write(s[:a] + t + s[b:])
 PY
-		regen2d ;;
+		regenCachedByShader2dHash ;;
 	esac
 }
 for v in "$@"; do
