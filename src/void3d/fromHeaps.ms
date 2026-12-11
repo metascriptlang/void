@@ -262,7 +262,6 @@ export enum HeapsDivergence {
 	ValueSampled,
 	RotationIntegrated,
 	FrameBoundary,
-	TurbulenceAsNoise,
 	// Every particle draws from its own hash, where Heaps draws from one stream in order, so a
 	// random value or a shape position matches Heaps in distribution, not per particle.
 	RandomStream,
@@ -757,12 +756,10 @@ function lowerForces(ref a: ParticleSystemAsset, state: EmitterState): void {
 	}
 	const t = state.turbulence;
 	if (t.enabled && t.noiseStrength > 0.0) {
-		const scale: float32 = shaderNoiseScale(t.noiseScale);
-		a.noise = {
-			...a.noise, enabled: true, strengthX: constantCurve(t.noiseStrength),
-			frequency: scale < 0.0 ? -scale : scale,
-			scrollSpeed: constantCurve(t.noiseSpeed.length()),
-			damping: false, positionAmount: curveFor(t.influence, 1.0, 0.0),
+		a.turbulence = {
+			enabled: true, noiseStrength: t.noiseStrength, noiseScale: t.noiseScale,
+			noiseSpeed: t.noiseSpeed, noiseSpeedRandom: t.noiseSpeedRandom,
+			influence: curveFor(t.influence, 1.0, 0.0),
 		};
 	}
 }
@@ -862,9 +859,6 @@ export function divergences(this state: EmitterState): BitSet<HeapsDivergence> {
 		found = found.incl(HeapsDivergence.RotationIntegrated);
 	}
 	if (state.frame !== null) { found = found.incl(HeapsDivergence.FrameBoundary); }
-	if (state.turbulence.enabled && state.turbulence.noiseStrength > 0.0) {
-		found = found.incl(HeapsDivergence.TurbulenceAsNoise);
-	}
 	const frame: ParticleValue | null = state.frame;
 	const draws: boolean = state.shape.kind != ShapeKind.Point || state.randomDir
 		|| state.emitRate.drawsRandom() || state.life.drawsRandom() || state.speed.drawsRandom()
