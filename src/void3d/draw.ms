@@ -6,6 +6,7 @@
 // and the pipeline cache. Items and materials are plain values holding indices and handles.
 
 import { Mat4 } from "../math/math3d";
+import { familyOf, programFor } from "./appMaterial";
 import { SkinPose } from "./skinPose";
 import { SkinGeometry, boundsCurrent } from "./skinGeometry";
 import { MeshLodPick } from "./meshLod";
@@ -20,6 +21,7 @@ import {
 	vertexLayoutOf,
 	readsInstanceRows,
 	doorProgram,
+	programRow,
 	applyPipeline,
 	applyBindings,
 	applyUniforms,
@@ -2544,7 +2546,7 @@ function drawStaged(
 		}
 		if (!context.textureReady(texture.index)) { return; }
 	}
-	const globalProgram: int32 = doorProgram(program);
+	const globalProgram: int32 = material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
 	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
 	const pipeline: uint32 =
 		context.pipelineOf(program, globalProgram, mesh, layout, state, targets);
@@ -2576,6 +2578,9 @@ function drawStaged(
 			context.applyOnce(block, block.length);
 		}
 	}
+	if (material.appFamily != 0 && context.pipelines.declaresBlock(globalProgram, material.appBlock.slot)) {
+		context.applyOnce(material.appBlock, material.appBlock.length);
+	}
 	// A caster that does not cut reads none of its material's block.
 	if (material.uniforms.length > 0 &&
 		context.pipelines.declaresBlock(globalProgram, material.uniforms.slot)) {
@@ -2588,6 +2593,18 @@ function drawStaged(
 	} else {
 		draw(range.base, range.count, instanceCount);
 	}
+}
+
+// The program an appMaterial family draws `key` with; the renderer refuses a row the family lacks
+// before a draw reaches here.
+function appProgramOf(material: Material, key: ProgramKey): int32 {
+	const family = familyOf(material.appFamily);
+	const program: int32 = family.programFor(programRow(key));
+	if (program < 0) {
+		console.log(`void3d: appMaterial ${family.name} has no program for ${key.describe()}`);
+		unreachable;
+	}
+	return program;
 }
 
 export function closeContext(context: DrawContext): void {

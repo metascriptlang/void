@@ -72,7 +72,9 @@ import {
 	textureSlotMask,
 	samplerSlotMask,
 	destroyBuffer,
+	programRow,
 } from "./gpu3d";
+import { familyOf, programFor } from "./appMaterial";
 import {
 	Material,
 	Phase,
@@ -274,6 +276,8 @@ export enum RendererError {
 	CameraBlockLength,
 	LightBlockLength,
 	ProgramNotDrawn,
+	// The material's appMaterial family names no program row for the key it is drawn with here.
+	AppMaterialRow,
 	MaterialBlock,
 	VertexLayout,
 	MaterialTexture,
@@ -1264,6 +1268,9 @@ function pairProgram(
 		shadowed, renderer.normalMrt && material.phase == Phase.Opaque,
 		sun !== null && sun.samplingKind == ShadowSamplingKind.Pcf5);
 	if (!drawn.ok) { return Result.err(RendererError.ProgramNotDrawn); }
+	if (material.appFamily != 0 && familyOf(material.appFamily).programFor(programRow(drawn.value)) < 0) {
+		return Result.err(RendererError.AppMaterialRow);
+	}
 	if (drawn.value.pbr && renderer.cameraPosition === null) {
 		return Result.err(RendererError.CameraPosition);
 	}

@@ -4,6 +4,7 @@
 // Uniform values live in the DrawContext's pool (draw.ms), a Vec<float32> allocated once;
 // a material holds the block's position in it, so materials stay plain values in a table.
 
+import { AppMaterialFamily, blockSlot } from "./appMaterial";
 import { RenderState, BlendMode, Face } from "../gpu/state";
 import { MaterialKind } from "./materialKind";
 export { MaterialKind } from "./materialKind";
@@ -161,6 +162,10 @@ export struct Material {
 	metalRoughTexture: TextureId;
 	occlusionTexture: TextureId;
 	uniforms: UniformBlock;
+	// An appMaterial family's id (appMaterial.ms), 0 for none: the material draws that family's
+	// program for the row its key is drawn with, and binds `appBlock` at the family's block slot.
+	appFamily: int32;
+	appBlock: UniformBlock;
 	// h3d.mat.Pass.layer: a list draws lower layers first, before any other order it has.
 	layer: int32;
 	castShadows: ShadowCasting;
@@ -272,6 +277,16 @@ export function withShadowCulling(this material: Material, culling: ShadowCullin
 // pipeline by name at the door (makePipeline with wireframe); there is no filled fallback.
 export function withWireframe(this material: Material, wireframe: boolean): Material {
 	return { ...material, pass: material.pass.withWireframe(wireframe) };
+}
+
+// The material drawn with `family`'s programs (appMaterial.ms), reading `block`, which the app
+// reserved at the family's blockSlot() and writes with writeBlock.
+export function withSegments(this material: Material, family: AppMaterialFamily, block: UniformBlock): Material {
+	if (block.slot != family.blockSlot()) {
+		console.log(`void3d: withSegments: ${family.name}'s block is at slot ${family.blockSlot()}, the block given is at ${block.slot}`);
+		unreachable;
+	}
+	return { ...material, appFamily: family.id, appBlock: block };
 }
 
 // The culling the shadow pass draws the material with.
