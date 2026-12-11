@@ -8,7 +8,7 @@ when (voidDummy) {
 	import { VertexLayout } from "../void3d/gpu3d";
 	import {
 		DrawContext, MeshId, StreamError, MESH_INSTANCE_STRIDE, addStreamMesh, writeStream,
-		writeStreamRows, reserveStream, rebuildMeshes, releaseMesh, closeContext,
+		writeStreamRows, reserveStream, rebuildMeshes, releaseMesh, closeContext, uploadDirtyMeshes,
 	} from "../void3d/draw";
 }
 
@@ -95,6 +95,38 @@ when (voidDummy) {
 		const grown: Result<int32, StreamError> = reserveStream(context, stream, 8);
 		assert grown.ok && grown.value == 8;
 		assert context.meshes[stream.index].instanceCount == 3 && xOf(context, stream, 2) == 2.0;
+		assert releaseMesh(context, stream).ok;
+		closeDevice(context);
+	}
+
+	test "a write lands in the frame a growth or a context change remade the stream" {
+		const context: DrawContext = openDevice();
+		const stream: MeshId = streamOf(context, 4, VertexLayout.MeshInstances);
+		assert writeStream(context, stream, rows(3, 0.0), 3).ok;
+		doorCommit();
+		assert reserveStream(context, stream, 8).ok;
+		const grownWrite: Result<int32, StreamError> = writeStream(context, stream, rows(5, 0.0), 5);
+		assert grownWrite.ok && grownWrite.value == 5;
+		doorCommit();
+		doorShutdown();
+		doorSetup(null, null, RGBA8, NO_DEPTH, 1);
+		const partial: Result<int32, StreamError> = writeStreamRows(context, stream, 1, rows(1, 7.0), 1);
+		assert partial.ok && partial.value == 1;
+		assert xOf(context, stream, 0) == 0.0 && xOf(context, stream, 1) == 7.0;
+		assert context.meshes[stream.index].instanceCount == 5;
+		doorCommit();
+		doorShutdown();
+		doorSetup(null, null, RGBA8, NO_DEPTH, 1);
+		assert rebuildMeshes(context) >= 1;
+		const rebuiltWrite: Result<int32, StreamError> = writeStream(context, stream, rows(2, 0.0), 2);
+		assert rebuiltWrite.ok && rebuiltWrite.value == 2;
+		doorCommit();
+		doorShutdown();
+		doorSetup(null, null, RGBA8, NO_DEPTH, 1);
+		assert rebuildMeshes(context) >= 1;
+		const uploaded = uploadDirtyMeshes(context);
+		assert uploaded.ok && uploaded.value == 1;
+		assert errorOf(writeStream(context, stream, rows(2, 0.0), 2)) == StreamError.WrittenThisFrame;
 		assert releaseMesh(context, stream).ok;
 		closeDevice(context);
 	}

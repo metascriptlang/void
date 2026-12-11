@@ -863,6 +863,14 @@ export function uploadDirtyMeshes(context: DrawContext): Result<int32, MeshWrite
 		if (context.meshHolders[i] == 0 || context.meshStorage[i] != VertexStorage.Pending) {
 			continue;
 		}
+		if (context.meshes[i].isStream()) {
+			if (context.meshes[i].isStale(contextGeneration()) && !remakeStream(context, i).ok) {
+				return Result.err(MeshWriteError.BufferRefused);
+			}
+			if (!uploadKeptRows(context, i)) { return Result.err(MeshWriteError.BufferRefused); }
+			written = written + 1;
+			continue;
+		}
 		if (context.meshes[i].isStale(contextGeneration())) {
 			if (!uploadMesh(context, i).ok) { return Result.err(MeshWriteError.BufferRefused); }
 		}
@@ -929,14 +937,26 @@ function remakeStream(context: DrawContext, index: int32): Result<int32, StreamE
 		return Result.err(StreamError.BufferRefused);
 	}
 	context.meshes[index] = GpuMesh.streamMesh(capacity, instances, contextGeneration(), layout);
-	const rows: int32 = (context.streamRows[index].length as int32) / streamStride(layout);
+	const rows: int32 = keptRowCount(context, index);
 	if (rows > 0) {
-		if (!updateBuffer(instances, context.streamRows[index][0..rows * streamStride(layout)])) {
-			return Result.err(StreamError.BufferRefused);
-		}
 		context.meshes[index].instanceCount = rows;
+		context.meshStorage[index] = VertexStorage.Pending;
 	}
 	return Result.ok(index);
+}
+
+function keptRowCount(context: DrawContext, index: int32): int32 {
+	return (context.streamRows[index].length as int32) / streamStride(context.meshes[index].layout);
+}
+
+function uploadKeptRows(context: DrawContext, index: int32): boolean {
+	const length: int32 = keptRowCount(context, index) * streamStride(context.meshes[index].layout);
+	if (!updateBuffer(context.meshes[index].instanceBuffer, context.streamRows[index][0..length])) {
+		return false;
+	}
+	context.meshes[index].writtenFrame = frameIndex();
+	context.meshStorage[index] = VertexStorage.Immutable;
+	return true;
 }
 
 // A refused buffer frees the slot, as a refused addMeshData does.
@@ -1016,6 +1036,7 @@ export function writeStream(
 	}
 	if (count == 0) {
 		context.meshes[index].instanceCount = 0;
+		context.meshStorage[index] = VertexStorage.Immutable;
 		keepRows(context, index, instances[0..0]);
 		return Result.ok(0);
 	}
@@ -1029,6 +1050,7 @@ export function writeStream(
 	}
 	context.meshes[index].instanceCount = count;
 	context.meshes[index].writtenFrame = frame;
+	context.meshStorage[index] = VertexStorage.Immutable;
 	keepRows(context, index, instances[0..length]);
 	return Result.ok(count);
 }
@@ -1075,12 +1097,14 @@ export function writeStreamRows(
 		return Result.err(StreamError.WrittenThisFrame);
 	}
 	const at: int32 = first * MESH_INSTANCE_STRIDE;
-	if (!updateBufferRange(context.meshes[index].instanceBuffer, (at as int64) * 4,
+	const pending: boolean = context.meshStorage[index] == VertexStorage.Pending;
+	if (!pending && !updateBufferRange(context.meshes[index].instanceBuffer, (at as int64) * 4,
 		rows[0..length])) {
 		return Result.err(StreamError.BufferRefused);
 	}
 	for (let i = 0; i < length; i++) { context.streamRows[index][at + i] = rows[i]; }
 	context.streamRevisions[index] = context.streamRevisions[index] + 1;
+	if (pending && !uploadKeptRows(context, index)) { return Result.err(StreamError.BufferRefused); }
 	context.meshes[index].writtenFrame = frame;
 	return Result.ok(count);
 }
@@ -2529,6 +2553,11 @@ function drawStaged(
 	if (kept != 0) {
 		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, kept);
 	} else if (run !== null) {
+		if (context.meshStorage[run.stream.index] == VertexStorage.Pending &&
+			!uploadKeptRows(context, run.stream.index)) {
+			console.log("void3d: drawItem could not upload a remade instance stream's kept rows");
+			unreachable;
+		}
 		const stream: GpuMesh = context.meshes[run.stream.index];
 		bindItem(context, mesh, stream.instanceBuffer, run.first * MESH_INSTANCE_STRIDE * 4,
 			material, scene);
