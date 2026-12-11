@@ -67,7 +67,9 @@ export function familyOf(id: int32): AppMaterialFamily {
 
 // The uniform slot the linker gave the app segments' block: the one slot the family's programs
 // read that their stock rows leave free. A family whose segments add no block, or more than one,
-// is stopped by name; one block per material is this mechanism's ceiling.
+// is stopped by name; one block per material is this mechanism's ceiling. A skinned row has no
+// slot to give (its programs read all eight the door has, below WebGPU's default twelve), so the
+// macro's link refuses a block segment there by name.
 export function blockSlot(this family: AppMaterialFamily): int32 {
 	let slot: int32 = -1;
 	for (let k = 0; k < (family.rows.length as int32); k++) {

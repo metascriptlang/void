@@ -2,7 +2,7 @@ import { shaderBuild, shaderModuleOf } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
 import { Vec4f } from "../shader/std";
 import { uniformSlotMask } from "../gpu/door";
-import { LitShaded } from "../void3d/shader3d";
+import { LitShaded, VertexWorld } from "../void3d/shader3d";
 import { Program } from "../void3d/program";
 import { ProgramKey, Preset, doorProgram } from "../void3d/gpu3d";
 import { AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot, programFor, rowIndexOf } from "../void3d/appMaterial";
@@ -20,6 +20,23 @@ function tinted(lit: LitShaded, b: TintBindings): LitShaded {
 }
 
 appMaterial(tintedFamily, ["litTextured", "litTexturedCutout"], [tinted]);
+
+struct LiftBlock {
+	lift: Vec4f;
+}
+
+struct LiftBindings {
+	liftParams: LiftBlock;
+}
+
+// Godot's vertex(): moved in world space before projection, by more the higher it sits in its model.
+function lifted(v: VertexWorld, b: LiftBindings): VertexWorld {
+	return { local: v.local, position: v.position + b.liftParams.lift.xyz * v.local.y, normal: v.normal };
+}
+
+// A skinned row is not named: its programs take all eight uniform slots (appMaterial.ms
+// blockSlot), so a segment block has none left.
+appMaterial(liftedFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextured"], [lifted]);
 
 test "a family holds one program per row it names, in that order" {
 	assert tintedFamily.rows.length == 2;
@@ -65,5 +82,13 @@ when (voidDummy) {
 		assert first != 0 && again == first && livePipelines() == built;
 		closePipelines(cache);
 		doorShutdown();
+	}
+}
+
+test "a VertexWorld segment links into the core and pixel-art lit rows with its block" {
+	assert liftedFamily.programs.length == 4;
+	const slot: int32 = liftedFamily.blockSlot();
+	for (let k = 0; k < 4; k++) {
+		assert (uniformSlotMask(liftedFamily.programs[k]) & ((1 as uint32) << (slot as uint32))) != 0;
 	}
 }
