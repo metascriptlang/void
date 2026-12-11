@@ -13,7 +13,7 @@ import {
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape } from "./shape";
-import { noise3 } from "./noise";
+import { noise3, noiseDirection, shaderNoiseScale } from "./noise";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
 import { TrailRings } from "./trailRing";
 
@@ -91,6 +91,8 @@ export enum ParticleSystemError {
 	TooManyMeshes,
 	InvalidMeshWeight,
 	ZeroMeshWeights,
+	// TurbulenceModule.noiseStrength of 0 or less, where Godot's direction is a normalized zero.
+	TurbulenceWithoutStrength,
 }
 
 // How a system turns frame time into steps: whole fixed steps with the rest carried, or one
@@ -181,6 +183,8 @@ export struct ParticleSystem {
 	radiusPhase: float64;
 	noiseScroll: float32;
 	noiseOffset: float32;
+	// Godot's TIME for turbulence: the frame's total time, the same for every step of a frame.
+	turbulenceTime: float64;
 	ringIndex: int32;
 	// Emission ended and the last particle died: the stop action is due.
 	finished: boolean;
@@ -246,6 +250,7 @@ export const DRAW_TRAIL: uint32 = 34;
 // Which of a Mesh-mode renderer's meshes a particle draws, and its flip along z.
 export const DRAW_MESH: uint32 = 36;
 export const DRAW_FLIP_Z: uint32 = 37;
+const DRAW_TURBULENCE: uint32 = 39;
 const DRAW_TRAIL_LIFETIME: uint32 = 35;
 
 const DEGREE: float32 = 0.017453292519943295;
@@ -314,6 +319,9 @@ function validateAsset(asset: ParticleSystemAsset): Result<int32, ParticleSystem
 		return Result.err(ParticleSystemError.PrewarmWithDelay);
 	}
 	if (!asset.shape.validate().ok) { return Result.err(ParticleSystemError.InvalidShape); }
+	if (asset.turbulence.enabled && !(asset.turbulence.noiseStrength > 0.0)) {
+		return Result.err(ParticleSystemError.TurbulenceWithoutStrength);
+	}
 	for (const burst of asset.emission.bursts) {
 		if (burst.cycleCount != 1 && !(burst.repeatInterval > 0.0)) {
 			return Result.err(ParticleSystemError.EndlessBurst);
@@ -398,6 +406,7 @@ export function create(
 		radiusPhase: 0.0,
 		noiseScroll: 0.0,
 		noiseOffset: unitDraw(systemSeed, DRAW_NOISE_OFFSET) * 1000.0,
+		turbulenceTime: 0.0,
 		ringIndex: 0,
 		finished: false,
 		trails: TrailRings.create(0, 0),
@@ -485,6 +494,7 @@ export function beginFrame(ref sys: ParticleSystem, world: Mat4, frame: FrameSte
 	}
 	sys.frameFrom = sys.world.position();
 	sys.frameTo = world.position();
+	sys.turbulenceTime = sys.turbulenceTime + frame.dt;
 	const dt: float64 = frame.dt * (sys.asset.main.simulationSpeed as float64);
 	if (sys.asset.main.emitterVelocityMode == EmitterVelocityMode.Custom) {
 		sys.emitterVelocity = sys.asset.main.emitterVelocity;
@@ -920,6 +930,13 @@ function noiseAt(sys: ParticleSystem, p: Vec3): Vec3 {
 	};
 }
 
+// Godot's turbulence mix: `v` turned toward the unit `toward` by `k`, its speed kept and raised by
+// up to a fifth as `k` falls (cpp:1050-1052).
+function steered(v: Vec3, toward: Vec3, k: float32): Vec3 {
+	const speed: float32 = v.length() * (1.0 + (1.0 - k) * 0.2);
+	return v.scaled(1.0 - k) + toward.scaled(speed * k);
+}
+
 function updateParticles(ref sys: ParticleSystem, h: float32): void {
 	const asset = sys.asset;
 	const c = sys.curves;
@@ -933,6 +950,9 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 	const vol = asset.velocityOverLifetime;
 	const limit = asset.limitVelocityOverLifetime;
 	const noise = asset.noise;
+	const turbulence = asset.turbulence;
+	const turbulenceScale: float32 = shaderNoiseScale(turbulence.noiseScale);
+	const turbulenceTime: float32 = sys.turbulenceTime as float32;
 	const inheritCurrent: boolean = asset.inheritVelocity.enabled && !local
 		&& asset.inheritVelocity.mode == InheritVelocityMode.Current;
 	const collision = asset.collision;
@@ -1062,6 +1082,17 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 				const slower: float32 = speedBefore - drag * dt;
 				vel = vel.scaled(slower > 0.0 ? slower / speedBefore : 0.0);
 			}
+		}
+		// Godot steers after its forces and damping, before the velocity limit (cpp:1039-1062).
+		if (turbulence.enabled && dt > 0.0) {
+			const k: float32 = saturate(c.turbulenceInfluence.evaluate(tN, unitDraw(seed, DRAW_TURBULENCE)));
+			const toward: Vec3 = noiseDirection(pos, turbulenceTime, turbulence.noiseStrength,
+				turbulenceScale, turbulence.noiseSpeed, turbulence.noiseSpeedRandom);
+			vel = steered(vel, toward, k);
+			animated = steered(animated, toward, k);
+		}
+		if (limit.enabled) {
+			const r: float32 = unitDraw(seed, DRAW_LIMIT);
 			// The excess over the limit decays by (1 - dampen) every 1/30 s, at any step size
 			// (tests/unity/goldens/limit_velocity_dampen05_dt30, _dt60).
 			const removed: float32 = 1.0 - (Math.pow((1.0 - limit.dampen) as float64, (30.0 * dt) as float64) as float32);

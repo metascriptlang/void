@@ -64,6 +64,7 @@ export struct CompiledCurves {
 	noisePosition: CompiledMinMaxCurve;
 	noiseRotation: CompiledMinMaxCurve;
 	noiseSize: CompiledMinMaxCurve;
+	turbulenceInfluence: CompiledMinMaxCurve;
 	collisionDampen: CompiledMinMaxCurve;
 	collisionBounce: CompiledMinMaxCurve;
 	collisionLifetimeLoss: CompiledMinMaxCurve;
@@ -156,6 +157,7 @@ export function compileCurves(asset: ParticleSystemAsset): Result<CompiledCurves
 		noisePosition: try c(n.positionAmount),
 		noiseRotation: try c(n.rotationAmount),
 		noiseSize: try c(n.sizeAmount),
+		turbulenceInfluence: try c(asset.turbulence.influence),
 		collisionDampen: try c(asset.collision.dampen),
 		collisionBounce: try c(asset.collision.bounce),
 		collisionLifetimeLoss: try c(asset.collision.lifetimeLoss),

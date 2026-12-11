@@ -333,6 +333,21 @@ export struct NoiseModule {
 	sizeAmount: MinMaxCurve;
 }
 
+// Godot ParticleProcessMaterial's turbulence (particle_process_material.cpp:1039-1062 at
+// f62fdbde): every step it turns the velocity toward a curl-noise field, keeping its speed. Its
+// properties keep Godot's names and units: `noiseScale` is the 0 to 10 property the author sets,
+// `influence` the per-particle min/max pair times influence_over_life on the particle's time of
+// life (one curve shape under both bounds). A `noiseStrength` of 0 is refused: Godot normalizes a
+// zero direction there.
+export struct TurbulenceModule {
+	enabled: boolean;
+	noiseStrength: float32;
+	noiseScale: float32;
+	noiseSpeed: Vec3;
+	noiseSpeedRandom: float32;
+	influence: MinMaxCurve;
+}
+
 // ---- collision and triggers ----
 
 export enum CollisionType {
@@ -628,6 +643,7 @@ export struct ParticleSystemAsset {
 	rotationOverLifetime: RotationOverLifetimeModule;
 	rotationBySpeed: RotationBySpeedModule;
 	noise: NoiseModule;
+	turbulence: TurbulenceModule;
 	collision: CollisionModule;
 	trigger: TriggerModule;
 	subEmitters: SubEmittersModule;
@@ -743,6 +759,10 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 			remapY: curveOf(1.0, linearCurve([key(0.0, -1.0), key(1.0, 1.0)])),
 			remapZ: curveOf(1.0, linearCurve([key(0.0, -1.0), key(1.0, 1.0)])),
 			positionAmount: one(), rotationAmount: zero(), sizeAmount: zero(),
+		},
+		turbulence: {
+			enabled: false, noiseStrength: 1.0, noiseScale: 9.0, noiseSpeed: vec3(0.0, 0.0, 0.0),
+			noiseSpeedRandom: 0.2, influence: constantCurve(0.1),
 		},
 		collision: {
 			enabled: false, collisionType: CollisionType.Planes, mode: CollisionMode.Collision3D,
