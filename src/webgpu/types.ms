@@ -280,6 +280,9 @@ export const DUMMY_SAMPLER_BINDING: int32 = -1;
 // the int uniform named the pair's nativeName plus this suffix, which the GL backend sets to the
 // bound view's mip count (Tint's texture_builtins_from_uniform, filled by Dawn's GL backend).
 export const GL_LEVELS_SUFFIX = "_levels";
+// The same for a multisampled pair's sample count: GLSL 4.30 has no textureSamples without
+// GL_ARB_shader_texture_image_samples, and Dawn's GL backend fills it from the same uniform buffer.
+export const GL_SAMPLES_SUFFIX = "_samples";
 
 export struct GPUShaderBinding {
 	group: int32;

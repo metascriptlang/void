@@ -139,11 +139,12 @@ test "every target prints the multisampled fetch and queries" {
 		"scene.Load(int2(min(uint2(int2(1, 0)), textureSize(scene) - uint2(1u, 1u))), 0)");
 	assert hlsl.includes("GetDimensions(");
 	const gl = printedFor(m, 1, ShaderTarget.Glsl430, "multisampled");
-	assert gl.includes("#extension GL_ARB_shader_texture_image_samples : require\n");
+	assert !gl.includes("GL_ARB_shader_texture_image_samples") && !gl.includes("textureSamples("), gl;
+	assert gl.includes("uniform highp int scene_SPIRV_Cross_DummySampler_samples;\n");
 	assert gl.includes("sampler2DMS");
 	assert gl.includes("texelFetch(scene_SPIRV_Cross_DummySampler, ivec2(min(uvec2(ivec2(1, 0)), " +
 		"uvec2(textureSize(scene_SPIRV_Cross_DummySampler)) - uvec2(1u, 1u))), 0)");
-	assert gl.includes("textureSamples(scene_SPIRV_Cross_DummySampler)");
+	assert gl.includes("uint(scene_SPIRV_Cross_DummySampler_samples) - 1u"), gl;
 	const msl = printedFor(m, 1, ShaderTarget.Msl, "multisampled");
 	assert msl.includes("texture2d_ms<float> scene");
 	assert msl.includes("scene.read(uint2(min(uint2(int2(1, 0)), " +

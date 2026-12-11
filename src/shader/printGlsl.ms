@@ -35,7 +35,7 @@ import {
 	vectorType,
 } from "./ir";
 import { BindingSlot, storageElementLayout, uniformBlockLayout } from "./layout";
-import { GL_LEVELS_SUFFIX } from "../webgpu/types.ms";
+import { GL_LEVELS_SUFFIX, GL_SAMPLES_SUFFIX } from "../webgpu/types.ms";
 import {
 	constantsInOrder,
 	entryStructs,
@@ -135,8 +135,8 @@ class Printer {
 	module: ShaderModule = new ShaderModule();
 	stage: ShaderStage = ShaderStage.Vertex;
 	es: boolean = false;
-	samplesQueried: boolean = false;
-	// The level-count uniforms (GL_LEVELS_SUFFIX) the program reads, declared once each.
+	// The level- and sample-count uniforms (GL_LEVELS_SUFFIX, GL_SAMPLES_SUFFIX) the program reads,
+	// declared once each.
 	levelUniforms: string[] = [];
 	error: string = "";
 	globals: string[] = [];
@@ -465,8 +465,9 @@ function layersOf(p: Printer, e: ShaderExpr): string {
 function samplesOf(p: Printer, e: ShaderExpr): string {
 	if (e.type.scalar != ScalarKind.I32) { return fail(p, "TextureNumSamples gives an i32"); }
 	const pair = pairOf(p, e.operands[0], null);
-	p.samplesQueried = true;
-	return "textureSamples(" + pair.name + ")";
+	const name = pair.name + GL_SAMPLES_SUFFIX;
+	if (!p.levelUniforms.includes(name)) { p.levelUniforms.push(name); }
+	return name;
 }
 
 function loadOf(p: Printer, e: ShaderExpr): string {
@@ -1299,8 +1300,6 @@ export function printGlsl(
 	if (reads.privates.length > 0) { head += "\n"; }
 	const bodies = functions.map((f) => functionText(p, f)).join("\n");
 	if (p.error != "") { return Result.err(p.error); }
-	const extensions = p.samplesQueried ?
-		"#extension GL_ARB_shader_texture_image_samples : require\n" : "";
 	const levels = p.levelUniforms.map((n) => "uniform highp int " + n + ";\n").join("");
-	return Result.ok(version + extensions + levels + head + bodies);
+	return Result.ok(version + levels + head + bodies);
 }
