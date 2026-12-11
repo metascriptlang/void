@@ -9,7 +9,10 @@ import {
 	ExprKind, Intrinsic, ShaderExpr, ShaderModule, ShaderStmt, exprOf, irErrors,
 } from "../shader/ir";
 import { ShaderTarget } from "../shader/layout";
-import { Texture2d, Texture2dArray, Vec2f, Vec4f, binding, builtin, textureLoad, vec2i, vec4f } from "../shader/std";
+import {
+	Texture2d, Texture2dArray, Vec2f, Vec4f, binding, builtin, textureDimensions, textureLoad, vec2f, vec2i,
+	vec4f,
+} from "../shader/std";
 
 export struct Pixel {
 	@builtin(position) position: Vec4f;
@@ -40,6 +43,12 @@ export function steadyFs(input: Pixel, b: ClampBindings): Vec4f {
 export function levelledFs(input: Pixel, b: ClampBindings): Vec4f {
 	const at = vec2i(input.position.xy);
 	return textureLoad(b.colour, at, at.y) + textureLoad(b.layers, at, 0, 0);
+}
+
+export function sizedFs(input: Pixel, b: ClampBindings): Vec4f {
+	const at = vec2i(input.position.xy);
+	const size = vec2f(textureDimensions(b.colour, at.y));
+	return vec4f(size.x, size.y, 0.0, 1.0);
 }
 
 function programOf(fragment: string): ShaderModule {
@@ -91,6 +100,18 @@ function levelCalled(e: ShaderExpr, callee: int32): boolean {
 function stmtsCalled(stmts: ShaderStmt[], callee: int32): boolean {
 	return stmts.some((s) => levelCalled(s.expr, callee) || levelCalled(s.target, callee) ||
 		stmtsCalled(s.body, callee));
+}
+
+test "a size query at a computed level clamps the level to the level count, as a texel load's" {
+	const m = programOf(glslIr(sizedFs));
+	const wgsl = printed(m, ShaderTarget.Wgsl);
+	assert wgsl.includes("textureNumLevels(colour)"), wgsl;
+	assert printed(m, ShaderTarget.Msl).includes("colour.get_num_mip_levels()");
+	assert printed(m, ShaderTarget.Glsl430).includes("textureQueryLevels(");
+	const es = printed(m, ShaderTarget.Glsl300es);
+	assert es.includes("uniform highp int colour_SPIRV_Cross_DummySampler_levels;\n") &&
+		!es.includes("textureQueryLevels"), es;
+	assert stageWords(m, 1).ok;
 }
 
 test "a texel load whose level calls a function is refused, since the clamp reads the level twice" {

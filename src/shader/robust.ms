@@ -173,6 +173,19 @@ function clampTexel(c: ShaderExpr): void {
 	c.operands[at[1]] = below(coordinate, lastOf(size));
 }
 
+function clampDimensionsLevel(c: ShaderExpr): void {
+	let at: int32[] = [];
+	for (let i = 0; i < c.operands.length; i++) {
+		if (c.operands[i].type.kind != ShaderTypeKind.Sampler) { at.push(i); }
+	}
+	if (at.length < 2) { return; }
+	const texture = c.operands[at[0]];
+	const level = c.operands[at[1]];
+	if (texture.type.kind != ShaderTypeKind.Texture || isZero(level)) { return; }
+	c.operands[at[1]] = texture.type.shape == TextureShape.D1 ? below(level, u32Literal(0)) :
+		below(level, lastOf(countOf(Intrinsic.TextureNumLevels, texture)));
+}
+
 function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
 	let c = new ShaderExpr();
 	c.kind = e.kind;
@@ -188,6 +201,10 @@ function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
 	c.operands = e.operands.map((o) => clampedExpr(m, o));
 	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureLoad) {
 		clampTexel(c);
+		return c;
+	}
+	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureDimensions) {
+		clampDimensionsLevel(c);
 		return c;
 	}
 	if (e.kind != ExprKind.Index) { return c; }
