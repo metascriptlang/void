@@ -226,6 +226,7 @@ test "a textured primitive decodes with uvs, its material and its texture, alpha
 	assert data.meshes[0].vertices[12 + 6] == 1.0 && data.meshes[0].vertices[12 + 7] == 1.0;
 	assert (data.materials.length as int32) == 1;
 	assert data.materials[0].texture == 0 && !data.materials[0].doubleSided;
+	assert data.materials[0].name == "";
 	assert (data.textures.length as int32) == 1;
 	assert data.textures[0].width == 2 && data.textures[0].height == 2;
 	assert data.textures[0].pixels[0] == RED;
@@ -282,7 +283,7 @@ test "a sampler maps to one filter and one wrap, a mipmap min filter to its base
 test "an untextured factor, the default material and double sides" {
 	const plain = loaded({
 		...texturedParts(),
-		materials: "{\"doubleSided\":true,"
+		materials: "{\"name\":\"Lava\",\"doubleSided\":true,"
 			+ "\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,1.0,0.25,1.0]}}",
 	});
 	assert plain.ok;
@@ -292,6 +293,7 @@ test "an untextured factor, the default material and double sides" {
 		assert plain.value.meshes[0].vertices[7] == linearToSrgb(0.5);
 		assert plain.value.meshes[0].vertices[8] == linearToSrgb(0.125);
 		assert plain.value.materials[0].doubleSided && plain.value.materials[0].texture == -1;
+		assert plain.value.materials[0].name == "Lava";
 		assert (plain.value.textures.length as int32) == 1;
 	}
 	const unnamed = loaded({ ...texturedParts(), primitiveMaterial: "" });
