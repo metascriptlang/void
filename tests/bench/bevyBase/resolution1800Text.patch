@@ -1,0 +1,22 @@
+--- a/examples/stress_tests/many_glyphs.rs
++++ b/examples/stress_tests/many_glyphs.rs
+@@ -51,7 +51,7 @@
+         DefaultPlugins.set(WindowPlugin {
+             primary_window: Some(Window {
+                 present_mode: PresentMode::AutoNoVsync,
+-                resolution: WindowResolution::new(1920.0, 1080.0).with_scale_factor_override(1.0),
++                resolution: WindowResolution::new(1800.0, 1080.0).with_scale_factor_override(1.0),
+                 ..default()
+             }),
+             ..default()
+--- a/examples/stress_tests/text_pipeline.rs
++++ b/examples/stress_tests/text_pipeline.rs
+@@ -23,7 +23,7 @@
+             DefaultPlugins.set(WindowPlugin {
+                 primary_window: Some(Window {
+                     present_mode: PresentMode::AutoNoVsync,
+-                    resolution: WindowResolution::new(1920.0, 1080.0)
++                    resolution: WindowResolution::new(1800.0, 1080.0)
+                         .with_scale_factor_override(1.0),
+                     ..default()
+                 }),

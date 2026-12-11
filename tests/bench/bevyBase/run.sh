@@ -3,6 +3,9 @@
 # a Mac (a run-remote --mac job). Every arm is one process under probe.m; the sides of a round run
 # one after the other and the order rotates by round.
 # Default many_buttons pair (row U2): void-uiDefault bevy-uiDefault (void touch mode, borders and an icon image every 4th button).
+# Text pairs (row T3): void-manyGlyphs bevy-manyGlyphs void-manyGlyphsRecompute bevy-manyGlyphsRecompute void-textPipeline bevy-textPipeline
+#   (Bevy's many_glyphs runs with --no-text2d, its UI-text arm; both examples take resolution1800Text.patch and build with
+#   cargo build --release --example many_glyphs --example text_pipeline).
 # Mixed-texture pair (row S2): void-mixed10k bevy-mixed10k void-mixed100k bevy-mixed100k.
 #   BEVY=<dir holding assets/branding/icon.png> [BEVY_BIN=<dir of the patched bevymark and many_buttons>] sh tests/bench/bevyBase/run.sh <rounds> <seconds> [arm...]
 # S1 confirming window, one job (void sprites100k against Bevy interleaved, the largest command buffer's GPU span, then Bevy on a 4x4
@@ -26,9 +29,10 @@ mkdir -p "$OUT/asset4x4/assets/branding"
 python3 "$HERE/solidPng.py" "$OUT/asset4x4/assets/branding/icon.png" 4
 EX="${BEVY_BIN:-$BEVY/target/release/examples}"
 WARM="${WARM:-10}"
+TEXT_SRC="$BEVY/crates/bevy_text/src"
 ARMS="${*:-void-sprites10k bevy-sprites10k void-sprites100k bevy-sprites100k void-uiStatic void-uiTouch bevy-ui bevy-uiDefault}"
 
-for f in benchSpritesMoving benchUiGrid; do
+for f in benchSpritesMoving benchUiGrid benchManyGlyphs benchTextPipeline; do
 	msc build "tests/bench/$f.ms" --release --output="$OUT/$f" >"$OUT/build-$f.log" 2>&1 || { tail -20 "$OUT/build-$f.log"; exit 1; }
 done
 
@@ -48,6 +52,12 @@ armCommand() {
 	void-uiDefault)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_UI=default BENCH_IMAGE=$ICON BENCH_MODE=touch BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
 	bevy-ui)           echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_buttons --no-borders --image-freq 0" ;;
 	bevy-uiDefault)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_buttons" ;;
+	void-manyGlyphs)   echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_FONT=$TEXT_SRC/FiraMono-subset.ttf BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchManyGlyphs" ;;
+	void-manyGlyphsRecompute) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_FONT=$TEXT_SRC/FiraMono-subset.ttf BENCH_RECOMPUTE=1 BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchManyGlyphs" ;;
+	void-textPipeline) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_MONO=$BEVY/assets/fonts/FiraMono-Medium.ttf BENCH_BOLD=$BEVY/assets/fonts/FiraSans-Bold.ttf BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchTextPipeline" ;;
+	bevy-manyGlyphs)   echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_glyphs --no-text2d" ;;
+	bevy-manyGlyphsRecompute) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/many_glyphs --no-text2d --recompute-text" ;;
+	bevy-textPipeline) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/text_pipeline" ;;
 	*) echo "run.sh: unknown arm $1" >&2; exit 2 ;;
 	esac
 }
