@@ -31,15 +31,15 @@ settle() {
 
 KEYS=src/void3d/programKeys.txt
 
-# The position of $2 (programKeys.txt's LIT_TEXTURED) in gpu3d.ms's enum $1 (LitTextured).
+# The position of $2 (programKeys.txt's LIT_TEXTURED) in enum $1 (LitTextured) of program.ms or gpu3d.ms.
 ordinal() {
-	tr -d "\r" < src/void3d/gpu3d.ms | awk -v head="export enum $1 {" '
+	cat src/void3d/program.ms src/void3d/gpu3d.ms | tr -d "\r" | awk -v head="export enum $1 {" '
 		$0 == head { open = 1; next }
 		open && /^}/ { exit }
 		open { sub(/\/\/.*/, ""); gsub(/[\t ,]/, ""); if ($0 != "") print }
 	' | sed -E 's/([a-z0-9])([A-Z])/\1_\2/g' | tr a-z A-Z |
 		awk -v name="$2" '$0 == name { print NR - 1; found = 1 } END { exit !found }' ||
-		{ echo "src/void3d/gpu3d.ms enum $1 has no $2" >&2; return 1; }
+		{ echo "src/void3d/{program,gpu3d}.ms enum $1 has no $2" >&2; return 1; }
 }
 
 # The bits of a programKeys.txt feature list, read from gpu3d.ms's ProgramKey.bits.
