@@ -1,0 +1,193 @@
+// An app's shader segments linked into Void's own programs, one program per stock row the app
+// names: Heaps' Pass.addShader, linked by hxsl's Linker, and Bevy's ExtendedMaterial, which keep
+// the base program and add the extension. A ship build links here at build time, as
+// materialProgram does (the person, 2026-12-11).
+
+import { DeclKind, Node, NodeKind, bindSym, createNodeAt, stringValue } from "std/meta";
+import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
+import { doorRegisterPrograms } from "../gpu/doorGpu.ms";
+import { uniformSlotMask } from "../gpu/door";
+import { shaderBuild, shaderModuleOf } from "../shader/program";
+import { glslSegmentIr } from "../shader/emit";
+import { stop } from "../gpu/stop";
+import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
+import { PROGRAM_STAGES } from "./programStages";
+import { PROGRAM_LAYOUTS } from "./programTableData.ms";
+import { programEffects } from "./programEffects";
+import { VertexLayout, doorLayout, doorProgramOfRow } from "./gpu3d";
+
+// For each stock row the family covers (an index into programKeys.txt's rows), the door program
+// that row is drawn with under the app's segments.
+export struct AppMaterialFamily {
+	// 1 and up, the family's place in `families`; a Material's appFamily 0 names none.
+	id: int32;
+	name: string;
+	rows: Vec<int32>;
+	programs: Vec<int32>;
+}
+
+export function rowIndexOf(name: string): int32 {
+	for (let i = 0; i < (PROGRAM_IR_ROWS.length as int32); i++) {
+		if (PROGRAM_IR_ROWS[i].split(" ")[0] == name) { return i; }
+	}
+	return -1;
+}
+
+// Registers one module per row on that row's stock vertex layout. `appMaterial` calls it.
+export function appMaterialFamily(
+	name: string,
+	rowNames: string[],
+	modules: GPUShaderModuleDescriptor[],
+): AppMaterialFamily {
+	let rows: Vec<int32> = [];
+	let layouts: Vec<int32> = [];
+	for (const rowName of rowNames) {
+		const row = rowIndexOf(rowName);
+		if (row < 0) { stop("appMaterial " + name + ": no program row '" + rowName + "'"); }
+		rows.push(row);
+		layouts.push(doorLayout(PROGRAM_LAYOUTS[row] as VertexLayout));
+	}
+	const base = doorRegisterPrograms(
+		(index: int32): GPUShaderModuleDescriptor => modules[index],
+		layouts,
+	);
+	let programs: Vec<int32> = [];
+	for (let k = 0; k < (rows.length as int32); k++) { programs.push(base + k); }
+	const family: AppMaterialFamily = { id: (families.length as int32) + 1, name: name, rows: rows, programs: programs };
+	families.push(family);
+	return family;
+}
+
+let families: Vec<AppMaterialFamily> = [];
+
+export function familyOf(id: int32): AppMaterialFamily {
+	if (id < 1 || id > (families.length as int32)) { stop("no appMaterial family " + String(id)); }
+	return families[id - 1];
+}
+
+// The uniform slot the linker gave the app segments' block: the one slot the family's programs
+// read that their stock rows leave free. A family whose segments add no block, or more than one,
+// is stopped by name; one block per material is this mechanism's ceiling.
+export function blockSlot(this family: AppMaterialFamily): int32 {
+	let slot: int32 = -1;
+	for (let k = 0; k < (family.rows.length as int32); k++) {
+		const stock: uint32 = uniformSlotMask(doorProgramOfRow(family.rows[k]));
+		const added: uint32 = uniformSlotMask(family.programs[k]) & ~stock;
+		for (let s = 0; s < 32; s++) {
+			if ((added & ((1 as uint32) << (s as uint32))) == 0) { continue; }
+			if (slot >= 0 && slot != s) {
+				stop("appMaterial " + family.name + ": its segments add more than one uniform block");
+			}
+			slot = s;
+		}
+	}
+	if (slot < 0) { stop("appMaterial " + family.name + ": its segments add no uniform block"); }
+	return slot;
+}
+
+// The door program the family draws stock row `row` with, or -1 when the family did not name it.
+export function programFor(this family: AppMaterialFamily, row: int32): int32 {
+	for (let k = 0; k < (family.rows.length as int32); k++) {
+		if (family.rows[k] == row) { return family.programs[k]; }
+	}
+	return -1;
+}
+
+function stageText(source: string, stage: string): string {
+	for (const entry of PROGRAM_STAGES) {
+		if (entry[0] == source && entry[1] == stage) { return entry[2]; }
+	}
+	return "";
+}
+
+function textNode(value: string, at: Node): Node {
+	return createNodeAt(NodeKind.StringLiteral, { value: value }, at.location);
+}
+
+// appMaterial(name, ["lit", "skinLit", ...], [segment, ...]) declares `name`, an
+// AppMaterialFamily: each named row of programKeys.txt linked with Void's own segments for that
+// row and then the app's, printed and compiled for this build's target as materialProgram is.
+export macro appMaterial(name: Node, rows: Node, effects: Node): Node {
+	if (name.kind != NodeKind.Identifier) {
+		error("appMaterial: the first argument names the family it declares", name);
+	}
+	if (rows.kind != NodeKind.ArrayLiteral || rows.elements.length == 0) {
+		error("appMaterial: the second argument lists the program rows it draws in", rows);
+	}
+	if (effects.kind != NodeKind.ArrayLiteral) {
+		error("appMaterial: the third argument is an array of segments", effects);
+	}
+	const build = bindSym("shaderBuild");
+	const segment = bindSym("glslSegmentIr");
+	const family = bindSym("appMaterialFamily");
+	if (build == null || segment == null || family == null) {
+		error("appMaterial: a function it expands to is not in scope", name);
+	}
+	const declarations: Node[] = [];
+	const rowNames: Node[] = [];
+	const modules: Node[] = [];
+	for (let k = 0; k < rows.elements.length; k++) {
+		const rowName = stringValue(rows.elements[k]);
+		let columns: string[] = [];
+		for (const row of PROGRAM_IR_ROWS) {
+			const c = row.split(" ");
+			if (c[0] == rowName) { columns = c; }
+		}
+		if (columns.length != 6) {
+			error("appMaterial '" + name.name + "': programKeys.txt has no row '" + rowName + "'", rows.elements[k]);
+		}
+		if (columns[5] != "-") {
+			error("appMaterial '" + name.name + "': row '" + rowName + "' needs " + columns[5] +
+				", which an app family does not build yet", rows.elements[k]);
+		}
+		const vertexText = stageText(columns[1], columns[2]);
+		const fragmentText = stageText(columns[1], columns[3]);
+		if (vertexText == "" || fragmentText == "") {
+			error("appMaterial '" + name.name + "': row '" + rowName + "' has no stage text", rows.elements[k]);
+		}
+		const features = columns[4] == "-" ? "" : columns[4];
+		const segments: Node[] = [];
+		for (const own of programEffects(columns[1], columns[3], features == "" ? [] : features.split(":"))) {
+			segments.push(textNode(own, rows.elements[k]));
+		}
+		for (const e of effects.elements) {
+			segments.push(createNodeAt(NodeKind.CallExpr, { callee: segment, arguments: [e] }, e.location));
+		}
+		const moduleName = name.name + "Row" + String(k);
+		declarations.push(createNodeAt(NodeKind.VariableDecl, {
+			declName: moduleName,
+			declType: "",
+			initializer: createNodeAt(NodeKind.CallExpr, {
+				callee: build,
+				arguments: [
+					textNode(name.name + "." + rowName, name),
+					textNode(vertexText, name),
+					textNode(fragmentText, name),
+					textNode("", name),
+					textNode("materialModule", name),
+					createNodeAt(NodeKind.ArrayLiteral, { elements: segments }, effects.location),
+					textNode(features, name),
+				],
+			}, name.location),
+			declKind: DeclKind.Const,
+			nameLocation: name.location,
+		}, name.location));
+		rowNames.push(textNode(rowName, rows.elements[k]));
+		modules.push(createNodeAt(NodeKind.Identifier, { name: moduleName }, name.location));
+	}
+	declarations.push(createNodeAt(NodeKind.VariableDecl, {
+		declName: name.name,
+		declType: "",
+		initializer: createNodeAt(NodeKind.CallExpr, {
+			callee: family,
+			arguments: [
+				textNode(name.name, name),
+				createNodeAt(NodeKind.ArrayLiteral, { elements: rowNames }, rows.location),
+				createNodeAt(NodeKind.ArrayLiteral, { elements: modules }, rows.location),
+			],
+		}, name.location),
+		declKind: DeclKind.Const,
+		nameLocation: name.location,
+	}, name.location));
+	return createNodeAt(NodeKind.SpliceMany, { spliceNodes: declarations }, name.location);
+}

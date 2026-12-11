@@ -421,6 +421,16 @@ function stopOnUndeclared(this key: ProgramKey): int32 {
 	unreachable;
 }
 
+// The row of programKeys.txt a declared key is drawn with, -1 when none declares it.
+export function programRow(key: ProgramKey): int32 {
+	return rowOf(programRows, key.bits());
+}
+
+// The door id of programKeys.txt row `row`.
+export function doorProgramOfRow(row: int32): int32 {
+	return programBase + row;
+}
+
 // The door id of one of void3d's programs / layouts.
 export function doorProgram(key: ProgramKey): int32 {
 	if (!declares(key)) { return key.stopOnUndeclared(); }
