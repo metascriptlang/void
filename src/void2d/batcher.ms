@@ -4,7 +4,7 @@ import {
 	doorUpdateBufferOf, doorUpdateBufferRangeOf, doorMakeTexture, doorMakeTextureView, doorDestroyView, doorDestroyImage,
 	doorUpdateTexture, doorUpdateTextureRect, doorMakeSampler, doorViewIsColorAttachment,
 	doorApplyPipeline, doorApplyBindings, doorApplyUniformsOf, doorApplyScissor, doorDraw,
-	doorBeginColorPass, doorEndPass, doorPassState,
+	doorBeginColorPass, doorEndPass, doorPassState, doorFrameIndex,
 } from "../gpu/doorGpu.ms";
 import {
 	DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW, DOOR_BINDING_INDEX_BUFFER,
@@ -83,7 +83,6 @@ const SAMPLER_NEAREST: int32 = 0;
 const SAMPLER_LINEAR: int32 = 1;
 const SAMPLER_CLAMP: int32 = 0;
 const SAMPLER_REPEAT: int32 = 1;
-const BRACKETS_BEFORE_COMPLAINT: int32 = 16;
 const MAX_RETIRED_BUFFERS: int32 = 8;
 const MAX_TARGET_DEPTH: int32 = 8;
 const ONE_BITS: uint32 = 0x3F800000;
@@ -202,7 +201,9 @@ let glyphUploadBytes: int32 = 0;
 let buffersMade: int32 = 0;
 let buffersFreed: int32 = 0;
 let frameOpen: boolean = false;
-let bracketsThisFrame: int32 = 0;
+// The device frame a void2d frame opened in: a bracket that finds the device past it means a
+// frame was submitted without void2dFrameEnd.
+let frameOpenedAt: uint32 = 0;
 let frameEndMissingReported: boolean = false;
 let frameSerial: int32 = 0;
 let frameVertexBytes: int32 = 0;
@@ -622,17 +623,18 @@ when (voidProfiler) {
 }
 
 export function void2dFrameBegin(): void {
-	bracketsThisFrame++;
-	if (bracketsThisFrame > BRACKETS_BEFORE_COMPLAINT && !frameEndMissingReported) {
-		frameEndMissingReported = true;
-		console.error(
-			`void2d: ${bracketsThisFrame} brackets since the last void2dFrameEnd - is it being called ` +
-			"after the submit? until it is, the glyph atlas will not upload and retired resources " +
-			"will not be freed",
-		);
+	if (frameOpen) {
+		if (!frameEndMissingReported && doorValid() != 0 && doorFrameIndex() != frameOpenedAt) {
+			frameEndMissingReported = true;
+			console.error(
+				"void2d: a frame was submitted without void2dFrameEnd - is it being called after the " +
+				"submit? until it is, the glyph atlas will not upload and retired resources will not be freed",
+			);
+		}
+		return;
 	}
-	if (frameOpen) { return; }
 	frameOpen = true;
+	frameOpenedAt = doorValid() != 0 ? doorFrameIndex() : 0;
 	when (voidProfiler) {
 		profileBegin();
 		frameUiInstances = 0;
@@ -653,9 +655,13 @@ export function void2dFrameBegin(): void {
 	frameVertexBytes = 0;
 }
 
+// Whether a frame was seen submitted without void2dFrameEnd (reported once, on the console).
+export function void2dFrameEndMissed(): boolean {
+	return frameEndMissingReported;
+}
+
 export function void2dFrameEnd(): void {
 	frameOpen = false;
-	bracketsThisFrame = 0;
 	frameSerial++;
 	when (voidProfiler) {
 		let counters: int32[9] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
