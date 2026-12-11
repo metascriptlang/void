@@ -282,6 +282,7 @@ export struct GltfPbrMaps {
 }
 
 export struct GltfMaterial {
+	name: string;
 	texture: int32;
 	doubleSided: boolean;
 	alphaMode: GltfAlphaMode;
@@ -2001,6 +2002,7 @@ function loadMaterial(
 		return Result.err(GltfError.UnsupportedMaterial);
 	}
 	let read: MaterialRead = DEFAULT_READ;
+	read.material.name = sourceName(material);
 	if (materials == GltfMaterialImport.Pbr) { read.material.pbr = GLTF_DEFAULT_PBR; }
 	const _emits: boolean = try loadEmission(material, textureCount, read);
 	const _normals: boolean = try loadNormalTexture(material, textureCount, read);
