@@ -4,7 +4,7 @@
 // and radius timers.
 
 import { Vec3, vec3, Mat4, scaling, rotationX, rotationY, rotationZ, translation, transformDirection } from "../math/math3d";
-import { ShapeModule, ShapeType, ShapeMultiModeValue } from "./asset";
+import { ShapeModule, ShapeType, ShapeMultiModeValue, SpreadModule } from "./asset";
 import { unitDraw } from "./curve";
 
 export struct ShapeSample {
@@ -43,6 +43,10 @@ const DRAW_POS_X: uint32 = 110;
 const DRAW_POS_Y: uint32 = 111;
 const DRAW_POS_Z: uint32 = 112;
 const DRAW_VOLUME: uint32 = 113;
+const DRAW_SPREAD_A: uint32 = 114;
+const DRAW_SPREAD_B: uint32 = 115;
+// Godot's own constant in get_random_direction_from_spread.
+const GODOT_PI: float32 = 3.14159;
 
 // Refuses what the simulation cannot sample: the mesh and sprite sources need the app's geometry.
 export function validate(this shape: ShapeModule): Result<int32, ShapeError> {
@@ -194,8 +198,42 @@ function rawSample(shape: ShapeModule, seed: uint32, slot: ShapeSlot): ShapeSamp
 			const tubeRadius: float32 = shape.donutRadius * radialFraction(shape, seed, slot, 2);
 			return { position: radial.scaled(shape.radius) + tube.scaled(tubeRadius), direction: tube };
 		},
+		ShapeType.GodotSphere => {
+			const s: float32 = unitDraw(seed, DRAW_A) * 2.0 - 1.0;
+			const t: float32 = unitDraw(seed, DRAW_B) * TWO_PI;
+			const p: float32 = unitDraw(seed, DRAW_C);
+			const ring: float32 = shape.radius * (Math.sqrt((1.0 - s * s) as float64) as float32);
+			const surface: Vec3 = vec3(ring * (Math.cos(t as float64) as float32),
+				ring * (Math.sin(t as float64) as float32), shape.radius * s);
+			return { position: surface.scaled(p), direction: surface.lengthSquared() > 0.0 ? surface.normalized() : up };
+		},
 		_ => { return { position: vec3(0.0, 0.0, 0.0), direction: up }; },
 	};
+}
+
+// get_random_direction_from_spread (cpp:775-807), with Godot's rand_from_seed_m1_p1 as a draw in -1..1.
+export function spreadDirection(spread: SpreadModule, seed: uint32, space2D: boolean): Vec3 {
+	const spreadRad: float32 = spread.spread * (GODOT_PI / 180.0);
+	const d: Vec3 = spread.direction;
+	let angle1: float32 = (unitDraw(seed, DRAW_SPREAD_A) * 2.0 - 1.0) * spreadRad;
+	if (space2D) {
+		angle1 = angle1 + (d.x != 0.0 ? Math.atan2(d.y as float64, d.x as float64) as float32
+			: Math.sign(d.y as float64) as float32 * (GODOT_PI / 2.0));
+		return vec3(Math.cos(angle1 as float64) as float32, Math.sin(angle1 as float64) as float32, 0.0);
+	}
+	const angle2: float32 = (unitDraw(seed, DRAW_SPREAD_B) * 2.0 - 1.0) * spreadRad * (1.0 - spread.flatness);
+	const xzX: float32 = Math.sin(angle1 as float64) as float32;
+	const xzZ: float32 = Math.cos(angle1 as float64) as float32;
+	const yzY: float32 = Math.sin(angle2 as float64) as float32;
+	let yzZ: float32 = Math.cos(angle2 as float64) as float32;
+	yzZ = yzZ / Math.max(0.0001, Math.sqrt(Math.abs(yzZ) as float64) as float32);
+	const local: Vec3 = vec3(xzX * yzZ, yzY, xzZ * yzZ);
+	const axis: Vec3 = d.length() > 0.0 ? d.normalized() : vec3(0.0, 0.0, 1.0);
+	let binormal: Vec3 = vec3(0.0, 1.0, 0.0).cross(axis);
+	if (binormal.length() < 0.0001) { binormal = vec3(0.0, 0.0, 1.0); }
+	binormal = binormal.normalized();
+	const normal: Vec3 = binormal.cross(axis);
+	return (binormal.scaled(local.x) + normal.scaled(local.y) + axis.scaled(local.z)).normalized();
 }
 
 function blendDirection(from: Vec3, to: Vec3, amount: float32): Vec3 {

@@ -128,6 +128,9 @@ export enum ShapeType {
 	SkinnedMeshRenderer,
 	Sprite,
 	SpriteRenderer,
+	// Godot's EMISSION_SHAPE_SPHERE (particle_process_material.cpp:645-651): a point on the sphere
+	// times a linear fraction of the radius, so particles crowd the centre.
+	GodotSphere,
 }
 
 export enum ShapeMultiModeValue {
@@ -346,6 +349,17 @@ export struct TurbulenceModule {
 	noiseSpeed: Vec3;
 	noiseSpeedRandom: float32;
 	influence: MinMaxCurve;
+}
+
+// Godot ParticleProcessMaterial's direction, spread and flatness (get_random_direction_from_spread,
+// particle_process_material.cpp:775-807 at f62fdbde): the start velocity points within `spread`
+// degrees of `direction`, flattened toward its xz plane by `flatness`, whatever the shape's
+// position; space2D turns it in the xy plane alone.
+export struct SpreadModule {
+	enabled: boolean;
+	direction: Vec3;
+	spread: float32;
+	flatness: float32;
 }
 
 // Godot ParticleProcessMaterial's accelerations (particle_process_material.cpp:965-989 at f62fdbde):
@@ -656,6 +670,7 @@ export struct ParticleSystemAsset {
 	noise: NoiseModule;
 	turbulence: TurbulenceModule;
 	accelerations: AccelerationModule;
+	spread: SpreadModule;
 	collision: CollisionModule;
 	trigger: TriggerModule;
 	subEmitters: SubEmittersModule;
@@ -777,6 +792,7 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 			noiseSpeedRandom: 0.2, influence: constantCurve(0.1),
 		},
 		accelerations: { enabled: false, linear: zero(), radial: zero(), tangential: zero() },
+		spread: { enabled: false, direction: vec3(1.0, 0.0, 0.0), spread: 45.0, flatness: 0.0 },
 		collision: {
 			enabled: false, collisionType: CollisionType.Planes, mode: CollisionMode.Collision3D,
 			planes: [], dampen: zero(), bounce: one(), lifetimeLoss: zero(), minKillSpeed: 0.0,

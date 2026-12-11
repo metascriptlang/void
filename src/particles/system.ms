@@ -12,7 +12,7 @@ import {
 	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule} from "./asset";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
-import { ShapeSample, ShapeSlot, sampleShape } from "./shape";
+import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
 import { noise3, noiseDirection, shaderNoiseScale } from "./noise";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
 import { TrailRings } from "./trailRing";
@@ -751,7 +751,9 @@ function spawnAt(
 	}
 	const speed: float32 = c.startSpeed.evaluate(cycleN, unitDraw(seed, DRAW_SPEED));
 	let pos: Vec3 = sample.position;
-	let vel: Vec3 = sample.direction.scaled(speed);
+	const direction: Vec3 = sys.asset.spread.enabled
+		? spreadDirection(sys.asset.spread, seed, sys.asset.space2D) : sample.direction;
+	let vel: Vec3 = direction.scaled(speed);
 	pos = pos * world;
 	vel = vel.transformDirection(world);
 	if (sys.asset.inheritVelocity.enabled && sys.asset.inheritVelocity.mode == InheritVelocityMode.Initial
