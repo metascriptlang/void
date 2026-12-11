@@ -55,11 +55,15 @@ extras beside them, because each extra duplicates a Unity module. That decision 
 lowers onto the nearest Unity module:
 - Heaps' cone becomes a Unity cone with radius 0;
 - the angle curve becomes angular velocity, its derivative;
-- damping becomes `limitVelocity.drag`;
-- Godot turbulence becomes Noise.
+- damping becomes `limitVelocity.drag`.
 
-Where that lowering is not exact, the case is a declared divergence. As a result, the campfire and
-card-table effects are re-tuned on the Unity modules and no longer match URG's turbulence.
+Where that lowering is not exact, the case is a declared divergence.
+
+Godot's turbulence came back as its own module, `ParticleSystemAsset.turbulence`, on 2026-12-11:
+the person asked UnderRealm's torches and dust to move as Godot's do (via alloium-ur, card
+`.wt/void-godot-particles.md`), and Noise cannot express a field that steers the velocity while
+keeping its speed. `fromHeaps` lowers Godot turbulence onto it, exactly. Pins:
+`src/test/particleTurbulenceCheck.ms`.
 
 **Gradients carry a `colorSpace`.** The importer reads it from the Unity project's colour space,
 a hand-written asset defaults to Linear, and `fromHeaps` sets sRGB. The person decided this on
