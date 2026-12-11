@@ -269,9 +269,10 @@ export struct MeshInstance {
 	// h3d.scene.MeshBatch's instanced primitive: rows of a MeshInstances stream the node pins and
 	// draws its mesh at, each row a world matrix, in place of the node's own world.
 	instances: InstanceRun | null;
-	// Instanced.addInstanceBounds over the run's rows: the mesh bounds placed at each row, as of
-	// the stream revision `instanceRevision`, -1 before it is first counted.
+	// Instanced.addInstanceBounds over the run's rows: the mesh bounds `instanceLocal` placed at
+	// each row, as of the stream revision `instanceRevision`, -1 before it is first counted.
 	instanceBounds: Bounds3D;
+	instanceLocal: Bounds3D;
 	instanceRevision: int32;
 	notShadowCaster: boolean;
 	notShadowReceiver: boolean;
@@ -603,6 +604,7 @@ export function addMeshNode(
 		lod: null,
 		instances: null,
 		instanceBounds: Bounds3D.empty(),
+		instanceLocal: Bounds3D.empty(),
 		instanceRevision: -1,
 		notShadowCaster: false,
 		notShadowReceiver: false,
@@ -1660,6 +1662,7 @@ function countInstances(scene: Scene3D, row: int32): void {
 		}
 	}
 	scene.meshes[row].instanceBounds = bounds;
+	scene.meshes[row].instanceLocal = local;
 	scene.meshes[row].instanceRevision = context.streamRevisions[run.stream.index];
 }
 
@@ -1674,13 +1677,16 @@ export function rowMatrix(rows: Readonly<Span<float32>>, row: int32): Mat4 {
 	};
 }
 
-// A stream written since a node last counted its rows marks the node's item for a rewrite.
+// A stream written, or a mesh whose bounds changed, since a node last counted its rows marks the
+// node's item for a rewrite.
 function syncInstanceBounds(scene: Scene3D): void {
 	for (const node of scene.instancedNodes) {
 		const row: int32 = scene.nodes[node].payload;
 		const run = scene.meshes[row].instances;
 		if (run === null || !scene.context.hasMesh(run.stream)) { continue; }
-		if (scene.context.streamRevisions[run.stream.index] == scene.meshes[row].instanceRevision) {
+		const local: Bounds3D = scene.context.meshData[scene.meshes[row].mesh.index].bounds;
+		if (scene.context.streamRevisions[run.stream.index] == scene.meshes[row].instanceRevision &&
+			sameBounds(local, scene.meshes[row].instanceLocal)) {
 			continue;
 		}
 		countInstances(scene, row);
@@ -1689,6 +1695,11 @@ function syncInstanceBounds(scene: Scene3D): void {
 }
 
 // What an item is culled by: the node's collider, else an instanced node's rows' bounds.
+function sameBounds(a: Readonly<Bounds3D>, b: Readonly<Bounds3D>): boolean {
+	return a.min.x == b.min.x && a.min.y == b.min.y && a.min.z == b.min.z &&
+		a.max.x == b.max.x && a.max.y == b.max.y && a.max.z == b.max.z;
+}
+
 function itemColliderFor(this scene: Scene3D, index: int32): CullingCollider | null {
 	const own: CullingCollider | null = scene.cullingColliderFor(index);
 	if (own !== null) { return own; }
@@ -2244,6 +2255,7 @@ export function syncSceneGeometry(scene: Scene3D): Result<int32, SceneSyncError>
 	if (!morphs.ok) { return Result.err(SceneSyncError.Morph); }
 	const skins = syncSceneSkinGeometry(scene);
 	if (!skins.ok) { return Result.err(SceneSyncError.Skin); }
+	syncInstanceBounds(scene);
 	return Result.ok(skins.value + morphs.value);
 }
 
@@ -2300,7 +2312,6 @@ export function refreshChecked(
 	if (scene.root == NO_NODE_3D) { return Result.ok(0); }
 	const _synced: int32 = syncWorld(scene);
 	const _geometry: int32 = try syncSceneGeometry(scene);
-	syncInstanceBounds(scene);
 	return Result.ok(refreshItemsSynced(scene, items));
 }
 

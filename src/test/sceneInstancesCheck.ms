@@ -11,7 +11,7 @@ import { RenderState } from "../gpu/state";
 import { Program, ProgramKey, VertexLayout } from "../void3d/gpu3d";
 import {
 	Scene3D, NodeId3D, InstanceError, Transform3D, addMeshNode, setMeshInstances, setMaterialOf,
-	remove, closeScene, refresh, setPickable, subtreeBounds,
+	remove, closeScene, refresh, setPickable, subtreeBounds, setMeshOf, collectDrawList,
 } from "../void3d/scene";
 import { MeshData, Rgba, addBox } from "../void3d/meshData";
 import { PickError, PickHit, pickNearest, pickedInstance } from "../void3d/pick";
@@ -185,6 +185,35 @@ test "an instanced node is culled by its mesh bounds at each row, recounted when
 	const bounds = subtreeBounds(scene, forest);
 	assert bounds.ok && bounds.value.min.z == -6.0 && bounds.value.max.z == 6.0 &&
 		bounds.value.min.x == -1.0 && bounds.value.max.x == 1.0;
+}
+
+test "an instanced node is recounted when its mesh or the mesh's bounds change, on every refresh" {
+	const context: DrawContext = forestContext();
+	const wide: MeshId = added(context, GpuMesh.fullscreen(0, 3));
+	context.meshData[wide.index] = {
+		...context.meshData[wide.index],
+		bounds: Bounds3D.fromPoints(vec3(-30.0, -1.0, -30.0), vec3(30.0, 1.0, 30.0)),
+	};
+	const scene = Scene3D.create(context);
+	const _plain = treeAt(scene, 50.0);
+	const forest = treeAt(scene, 50.0);
+	writeRows(scene.context, [vec3(0.0, 0.0, -40.0)]);
+	assert setMeshInstances(scene, forest, runOf(scene, 0, 1)).ok;
+	let items: Vec<DrawItem> = [];
+	assert refresh(scene, items) == 2;
+	assert excludedBy(scene, items).count == 0;
+	assert setMeshOf(scene, forest, wide).ok;
+	assert refresh(scene, items) == 2;
+	assert excludedBy(scene, items).count == 1;
+	assert setMeshOf(scene, forest, context.meshAt(0)).ok;
+	assert refresh(scene, items) == 2;
+	assert excludedBy(scene, items).count == 0;
+	context.meshData[0] = {
+		...context.meshData[0],
+		bounds: Bounds3D.fromPoints(vec3(-30.0, -1.0, -30.0), vec3(30.0, 1.0, 30.0)),
+	};
+	assert collectDrawList(scene, items) == 2;
+	assert excludedBy(scene, items).count == 1;
 }
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
