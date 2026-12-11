@@ -32,6 +32,7 @@ import {
 	vec3f,
 	vec3i,
 	vec4f,
+	hook,
 } from "../shader/std";
 import {
 	BillboardAttributes,
@@ -45,6 +46,7 @@ import {
 	ParticleBindings,
 	ParticleKey,
 	ParticleVisualPixelArtVaryings,
+	VertexWorld,
 	TexturedAttributes,
 	UnlitBindings,
 	VertexBindings,
@@ -273,30 +275,27 @@ export function pixelArtLitVs(
 	b: VertexBindings,
 	key: LitKey,
 ): PixelArtLitVaryings {
+	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
-		const world = matrix * vec4f(input.position, 1.0);
-		const clip = b.vertexParams.viewProj * world;
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			baseColor: input.color,
-			depth01: clip.z,
-			clip: clip,
-		};
-	} else {
-		const matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
-		const world = matrix * vec4f(input.position, 1.0);
-		const clip = b.vertexParams.viewProj * world;
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			baseColor: input.color * input.instanceColor,
-			// PENDING3D: pixel-art-depth-orthographic
-			depth01: clip.z,
-			clip: clip,
-		};
+		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		color = input.color;
 	}
+	const placed: VertexWorld = {
+		local: input.position,
+		position: (matrix * vec4f(input.position, 1.0)).xyz,
+		normal: skinNormal(matrix, input.normal),
+	};
+	const moved = hook(placed);
+	const clip = b.vertexParams.viewProj * vec4f(moved.position, 1.0);
+	return {
+		worldPosition: moved.position,
+		worldNormal: moved.normal,
+		baseColor: color,
+		// PENDING3D: pixel-art-depth-orthographic
+		depth01: clip.z,
+		clip: clip,
+	};
 }
 
 export function pixelArtLitFs(
@@ -328,37 +327,30 @@ export function pixelArtLitTexturedVs(
 	b: VertexBindings,
 	key: LitKey,
 ): PixelArtLitTexturedVaryings {
+	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
-		const world = matrix * vec4f(input.position, 1.0);
-		const clip = b.vertexParams.viewProj * world;
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			worldTangent: vec4f(
-				upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
-			),
-			surfaceUv: input.uv,
-			baseColor: input.color,
-			depth01: clip.z,
-			clip: clip,
-		};
-	} else {
-		const matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
-		const world = matrix * vec4f(input.position, 1.0);
-		const clip = b.vertexParams.viewProj * world;
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			worldTangent: vec4f(
-				upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
-			),
-			surfaceUv: input.uv,
-			baseColor: input.color * input.instanceColor,
-			depth01: clip.z,
-			clip: clip,
-		};
+		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		color = input.color;
 	}
+	const placed: VertexWorld = {
+		local: input.position,
+		position: (matrix * vec4f(input.position, 1.0)).xyz,
+		normal: skinNormal(matrix, input.normal),
+	};
+	const moved = hook(placed);
+	const clip = b.vertexParams.viewProj * vec4f(moved.position, 1.0);
+	return {
+		worldPosition: moved.position,
+		worldNormal: moved.normal,
+		worldTangent: vec4f(
+			upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
+		),
+		surfaceUv: input.uv,
+		baseColor: color,
+		depth01: clip.z,
+		clip: clip,
+	};
 }
 
 export function pixelArtLitTexturedFs(

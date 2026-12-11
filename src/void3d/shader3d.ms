@@ -897,26 +897,34 @@ export function billboardFs(
 	return pixel;
 }
 
+// The hook site an app segment moves a vertex at (appMaterial.ms): Godot's vertex(), in world
+// space after skinning or instancing and before projection. `local` is the model-space position,
+// read only.
+export struct VertexWorld {
+	local: Vec3f;
+	position: Vec3f;
+	normal: Vec3f;
+}
+
 export function litVs(input: LitAttributes, b: VertexBindings, key: LitKey): LitVaryings {
+	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
-		const world = matrix * vec4f(input.position, 1.0);
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			baseColor: input.color,
-			clip: b.vertexParams.viewProj * world,
-		};
-	} else {
-		const matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
-		const world = matrix * vec4f(input.position, 1.0);
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			baseColor: input.color * input.instanceColor,
-			clip: b.vertexParams.viewProj * world,
-		};
+		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		color = input.color;
 	}
+	const placed: VertexWorld = {
+		local: input.position,
+		position: (matrix * vec4f(input.position, 1.0)).xyz,
+		normal: skinNormal(matrix, input.normal),
+	};
+	const moved = hook(placed);
+	return {
+		worldPosition: moved.position,
+		worldNormal: moved.normal,
+		baseColor: color,
+		clip: b.vertexParams.viewProj * vec4f(moved.position, 1.0),
+	};
 }
 
 export function litResidentVs(input: LitResidentAttributes, b: VertexBindings): LitVaryings {
@@ -941,35 +949,29 @@ export function litTexturedVs(
 ): LitTexturedVaryings {
 	const vertexUv: VertexUv = { uv: input.uv };
 	const surfaceUv = hook(vertexUv).uv;
+	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
-		const world = matrix * vec4f(input.position, 1.0);
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			worldTangent: vec4f(
-				upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
-			),
-			surfaceUv: surfaceUv,
-			surfaceUvB: input.uvB,
-			baseColor: input.color,
-			clip: b.vertexParams.viewProj * world,
-		};
-	} else {
-		const matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
-		const world = matrix * vec4f(input.position, 1.0);
-		return {
-			worldPosition: world.xyz,
-			worldNormal: skinNormal(matrix, input.normal),
-			worldTangent: vec4f(
-				upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
-			),
-			surfaceUv: surfaceUv,
-			surfaceUvB: input.uvB,
-			baseColor: input.color * input.instanceColor,
-			clip: b.vertexParams.viewProj * world,
-		};
+		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		color = input.color;
 	}
+	const placed: VertexWorld = {
+		local: input.position,
+		position: (matrix * vec4f(input.position, 1.0)).xyz,
+		normal: skinNormal(matrix, input.normal),
+	};
+	const moved = hook(placed);
+	return {
+		worldPosition: moved.position,
+		worldNormal: moved.normal,
+		worldTangent: vec4f(
+			upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
+		),
+		surfaceUv: surfaceUv,
+		surfaceUvB: input.uvB,
+		baseColor: color,
+		clip: b.vertexParams.viewProj * vec4f(moved.position, 1.0),
+	};
 }
 
 export function unlitTexturedVs(
