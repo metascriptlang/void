@@ -19,10 +19,10 @@ import { DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW } from "..
 import {
 	begin2d, clearShader, drawRect, finishRecording, frameEnd, setSceneSmooth, setShader,
 } from "../void2d/draw";
-import { NodeRef, Scene2D, setColorAdd, shaderFilter } from "../void2d/node";
+import { NodeRef, Scene2D, setColorAdd, shaderFilter, shaderTexturesAt } from "../void2d/node";
 import { add, paint } from "../void2d/scene";
 import { sync, draw } from "../void2d/render";
-import { Color, Filter, FilterKind, identity2d, rgba, vec2 } from "../void2d/types";
+import { Color, Filter, WHITE_SOURCE, FilterKind, identity2d, rgba, vec2 } from "../void2d/types";
 import { BlendMode } from "../gpu/state";
 import { uniformSize, writeUniform } from "../shader/uniform";
 import { zeroFloats, zeroWords } from "../void2d/zeros";
@@ -418,4 +418,20 @@ test "a replay binds each app view and sampler at its program's slots, a view 0 
 	assert words[DOOR_BINDING_SAMPLER + 1] != words[DOOR_BINDING_SAMPLER + 2];
 	assert words[DOOR_BINDING_VIEW] == 0 && words[DOOR_BINDING_SAMPLER] == 0;
 	doorShutdown();
+}
+
+test "a node keeps its textures in the row tail, and a repaint with the same ones changes nothing" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const [first] = twoBoxes(s);
+	const i: int32 = first.id.index;
+	first.setShader(appMask, tintBlock(1.0, 0.5), [WHITE_SOURCE, WHITE_SOURCE], [1, 3]);
+	const held: AppTexture[] = s.shaderTexturesAt(i);
+	assert held.length == 2 && held[0].view == 0 && held[0].sampler == 1 && held[1].sampler == 3;
+	s.clearChanges();
+	first.setShader(appMask, tintBlock(1.0, 0.5), [WHITE_SOURCE, WHITE_SOURCE], [1, 3]);
+	assert s.changed[i].isEmpty();
+	first.setShader(appMask, tintBlock(1.0, 0.5), [WHITE_SOURCE, WHITE_SOURCE], [1, 2]);
+	assert !s.changed[i].isEmpty() && s.shaderTexturesAt(i)[1].sampler == 2;
+	first.setShader(appMask, tintBlock(1.0, 0.5), [WHITE_SOURCE, WHITE_SOURCE]);
+	assert s.shaderTexturesAt(i)[0].sampler == 2 && s.shaderTexturesAt(i)[1].sampler == 2;
 }

@@ -77,8 +77,11 @@ import { TextDirection } from "./textDirection";
 import {
 	ImageStyle, NO_IMAGE_STYLE, allocateImageStyle, updateImageStyle, releaseImageStyle,
 } from "./imageStyle";
-import { DrawContext2D, PaintIndex, SHADER_BLOCK_FLOATS, NO_SHADER } from "./displayList";
-import { Shader2D, shaderBlockFloats, shaderName } from "./programs.ms";
+import {
+	DrawContext2D, PaintIndex, SHADER_BLOCK_FLOATS, NO_SHADER, AppTexture, readAppTexture,
+	writeAppTexture,
+} from "./displayList";
+import { Shader2D, shaderBlockFloats, shaderName, shaderTextureCount } from "./programs.ms";
 
 export enum DrawKind {
 	Group,
@@ -1046,18 +1049,36 @@ function claimShaderRow(this s: Scene2D): int32 {
 	return (s.shaderUses.length as int32) - 1;
 }
 
+const SMOOTH_CLAMP_SAMPLER: int32 = 2;
+
 // h2d.Drawable.addShader with one shader per drawable: the node and what it draws go through
-// the app's programs, with `block` written as its uniform block (writeUniform of the block type).
+// the app's programs, with `block` written as its uniform block (writeUniform of the block type)
+// and one texture per Sampler2D param, each with a sampler index 0 to 3 (smooth bit 2, wrap bit 1;
+// none given is smooth and clamped). The views are read when this is called.
 export function setShader(
 	this n: NodeRef, shader: Shader2D, block: Readonly<Span<float32>>,
+	textures: TextureSource[] = [], samplers: Readonly<Span<int32>> = [],
 ): NodeRef {
 	const i: int32 = n.liveRow("setShader");
 	const s: Scene2D = n.scene;
 	const floats: int32 = shaderBlockFloats(shader.index);
-	if ((block.length as int32) != floats) {
+	const count: int32 = shaderTextureCount(shader.index);
+	if ((block.length as int32) != floats || (textures.length as int32) != count ||
+		(samplers.length > 0 && (samplers.length as int32) != count)) {
 		console.log(`void2d: shader '${shaderName(shader.index)}' takes a block of ${floats} ` +
-			`floats, given ${block.length}`);
+			`floats and ${count} textures with their samplers, given ${block.length} floats, ` +
+			`${textures.length} textures, ${samplers.length} samplers`);
 		unreachable;
+	}
+	const bound: AppTexture[] = [];
+	for (let t: int32 = 0; t < count; t++) {
+		const sampler: int32 = samplers.length > 0 ? samplers[t] : SMOOTH_CLAMP_SAMPLER;
+		if (sampler < 0 || sampler > 3) {
+			console.log(`void2d: shader '${shaderName(shader.index)}' given sampler ${sampler}; ` +
+				"a sampler index is 0 to 3");
+			unreachable;
+		}
+		bound.push({ view: textures[t].view(), sampler: sampler });
 	}
 	let row: int32 = s.paints[i].shaderRow;
 	if (row == NO_SHADER_ROW) {
@@ -1068,11 +1089,18 @@ export function setShader(
 		for (let k: int32 = 0; k < floats; k++) {
 			if (s.shaderBlocks[row * SHADER_BLOCK_FLOATS + k] != block[k]) { same = false; }
 		}
+		for (let t: int32 = 0; t < count; t++) {
+			const held: AppTexture = readAppTexture(s.shaderBlocks, row, count, t);
+			if (held.view != bound[t].view || held.sampler != bound[t].sampler) { same = false; }
+		}
 		if (same) { return n; }
 	}
 	s.shaderUses[row] = shader.index;
 	for (let k: int32 = 0; k < SHADER_BLOCK_FLOATS; k++) {
 		s.shaderBlocks[row * SHADER_BLOCK_FLOATS + k] = k < floats ? block[k] : 0.0;
+	}
+	for (let t: int32 = 0; t < count; t++) {
+		writeAppTexture(s.shaderBlocks, row, count, t, bound[t]);
 	}
 	s.markChanged(i, Changed.Paint);
 	return n;
@@ -1092,6 +1120,15 @@ export function clearShader(this n: NodeRef): NodeRef {
 export function shaderOf(this s: Scene2D, i: int32): int32 {
 	const row: int32 = s.paints[i].shaderRow;
 	return row == NO_SHADER_ROW ? NO_SHADER : s.shaderUses[row];
+}
+
+export function shaderTexturesAt(this s: Scene2D, i: int32): AppTexture[] {
+	const row: int32 = s.paints[i].shaderRow;
+	const out: AppTexture[] = [];
+	if (row == NO_SHADER_ROW) { return out; }
+	const count: int32 = shaderTextureCount(s.shaderUses[row]);
+	for (let t: int32 = 0; t < count; t++) { out.push(readAppTexture(s.shaderBlocks, row, count, t)); }
+	return out;
 }
 
 export function shaderBlockAt(this s: Scene2D, i: int32): int32 {
