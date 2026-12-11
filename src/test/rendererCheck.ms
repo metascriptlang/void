@@ -364,9 +364,10 @@ test "pixel-art frame refuses direct Fog mutations before changing context or ou
 		const renderer = made.value;
 		let values: Vec<float32> = new Array(POST_UNIFORM_LENGTH);
 		for (let i = 0; i < values.length; i++) { values[i] = -77.0; }
+		let none: Vec<DrawItem> = [];
 		for (const invalid of invalidFogLooks()) {
 			renderer.look = invalid;
-			const drawn = renderFrame(renderer, [], [], [], view(320, 240, 120, 0, 0));
+			const drawn = renderFrame(renderer, none, [], [], view(320, 240, 120, 0, 0));
 			assert !drawn.ok;
 			if (!drawn.ok) { assert drawn.error == PixelArtError.FogRange; }
 			assert renderer.core.generation == 0 && !renderer.core.prepared;
@@ -378,7 +379,7 @@ test "pixel-art frame refuses direct Fog mutations before changing context or ou
 		});
 		renderer.look.writePostParams(renderer.settings, 16, true, values);
 		assert values[4] == 0.0 && values[5] == 1.0 && values[6] == 0.0;
-		const retry = renderFrame(renderer, [], [], [], view(320, 240, 120, 0, 0));
+		const retry = renderFrame(renderer, none, [], [], view(320, 240, 120, 0, 0));
 		assert !retry.ok;
 		if (!retry.ok) { assert retry.error == PixelArtError.CameraBlockLength; }
 	}

@@ -686,7 +686,7 @@ export function needsFrame(this renderer: Renderer): boolean {
 // checks the picked range as it checks any other.
 export function pickMeshLods(
 	renderer: Renderer,
-	items: Span<DrawItem>,
+	ref items: Vec<DrawItem>,
 	camera: Readonly<Span<float32>>,
 	culls: ItemCulls | null = null,
 ): Result<void, RendererError> {
@@ -713,7 +713,7 @@ export function pickMeshLods(
 
 function pickMeshLod(
 	renderer: Renderer,
-	items: Span<DrawItem>,
+	ref items: Vec<DrawItem>,
 	i: int32,
 	eye: Vec3,
 	camera: Readonly<Span<float32>>,

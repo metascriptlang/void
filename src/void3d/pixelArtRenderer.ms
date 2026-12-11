@@ -841,7 +841,7 @@ function rampsHaveLevels(
 // vertexParams, lightParams); `view` comes from viewFor. Answers how many items it was given.
 export function prepareFrame(
 	renderer: PixelArtRenderer,
-	items: Span<DrawItem>,
+	ref items: Vec<DrawItem>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
 	view: LowResView,
@@ -978,7 +978,7 @@ export function endPrepared(renderer: PixelArtRenderer): void {
 
 export function renderFrame(
 	renderer: PixelArtRenderer,
-	items: Span<DrawItem>,
+	ref items: Vec<DrawItem>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
 	view: LowResView,

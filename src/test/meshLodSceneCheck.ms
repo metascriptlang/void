@@ -130,7 +130,7 @@ function pickerOf(context: DrawContext): Renderer {
 	return made.value;
 }
 
-function pickedFrom(renderer: Renderer, items: Span<DrawItem>): Result<void, RendererError> {
+function pickedFrom(renderer: Renderer, ref items: Vec<DrawItem>): Result<void, RendererError> {
 	let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 	viewOf({ ...perspective(), position: vec3(0.0, 0.0, 0.0) }).writeCameraBlock(camera);
 	return pickMeshLods(renderer, items, camera);
@@ -385,7 +385,7 @@ test "one walk lists what collect then filterFrustum leave, in every phase" {
 }
 
 function pickedEither(
-	scene: Scene3D, picker: Renderer, items: Span<DrawItem>, rows: boolean,
+	scene: Scene3D, picker: Renderer, ref items: Vec<DrawItem>, rows: boolean,
 ): boolean {
 	let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 	viewOf({ ...perspective(), position: vec3(0.0, 0.0, 0.0) }).writeCameraBlock(camera);

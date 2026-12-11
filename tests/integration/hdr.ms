@@ -293,7 +293,7 @@ function checkEdge(multiplier: float32, mode: ToneMode): void {
 function draw(
 	art: PixelArtRenderer | null,
 	fwd: ForwardRenderer | null,
-	drawn: Span<DrawItem>,
+	ref drawn: Vec<DrawItem>,
 	multiplier: float32,
 	mode: ToneMode,
 ): void {

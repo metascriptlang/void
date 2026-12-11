@@ -316,8 +316,10 @@ function frame(): void {
 	stage = stage + 1;
 	row = stage / 2;
 	count = stage % 2 == 0 ? 2 : ROW;
+	let window: Vec<DrawItem> = [];
+	for (let i = 0; i < count; i++) { window.push(items[row * ROW + i]); }
 	const drawn: Result<int32, ForwardError> =
-		renderForward(forward, items[row * ROW..row * ROW + count], cameraValues, lights, WIDTH, HEIGHT);
+		renderForward(forward, window, cameraValues, lights, WIDTH, HEIGHT);
 	if (!drawn.ok) { fail(`forward refused: ${drawn.error.toString()}`); }
 	if (voidCaptureGrab(0) == 0) { fail("readback failed"); }
 	checkPictures(view);
