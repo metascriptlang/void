@@ -219,6 +219,7 @@ function splicedBuild(
 		formatsArg,
 		productArg,
 		createNodeAt(NodeKind.ArrayLiteral, { elements: lowered }, at.location),
+		createNodeAt(NodeKind.StringLiteral, { value: "" }, at.location),
 	];
 	const declaration: Node = createNodeAt(NodeKind.VariableDecl, {
 		declName: program ? base : base + "Module",
@@ -276,7 +277,12 @@ export macro shaderBuild(
 	formats: Node,
 	product: Node,
 	effects: Node,
+	features: Node,
 ): Node {
+	// The feature names the program is linked with on, ':'-separated as programKeys.txt writes
+	// them, so one keyed specialisation of a stock row can be built; "" for none.
+	const featureList = stringValue(features);
+	const on: string[] = featureList == "" ? [] : featureList.split(":");
 	const kind = stringValue(product);
 	const base = stringValue(name);
 	const compute = kind == "shaderCompute" || kind == "shaderComputeModule";
@@ -359,7 +365,7 @@ export macro shaderBuild(
 	const segmentTexts: string[] = [];
 	for (const e of effects.elements) { segmentTexts.push(stringValue(e)); }
 	const module = compute ? computeModule(stringValue(vertex), []) :
-		linkedProgram(stringValue(vertex), stringValue(fragment), [], segmentTexts);
+		linkedProgram(stringValue(vertex), stringValue(fragment), on, segmentTexts);
 	if (!module.ok) { refused(module.error); }
 	const arm = targetArms()[armIndex()];
 	const target = arm.target;
@@ -544,6 +550,7 @@ export macro shaderCompute(name: Node, kernel: Node, workgroupSize: Node): Node 
 						column: name.column,
 						elements: [],
 					},
+					literal(""),
 				]),
 				declKind: DeclKind.Const,
 				nameLocation: { line: name.line, column: name.column },

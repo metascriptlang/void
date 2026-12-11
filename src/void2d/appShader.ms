@@ -79,6 +79,7 @@ export macro shader2d(name: Node, segment: Node): Node {
 					elements: [createNodeAt(NodeKind.CallExpr, { callee: segmentIr, arguments: [segment] },
 						segment.location)],
 				}, segment.location),
+				createNodeAt(NodeKind.StringLiteral, { value: "" }, name.location),
 			],
 				}, name.location),
 			}, name.location)] }, name.location),

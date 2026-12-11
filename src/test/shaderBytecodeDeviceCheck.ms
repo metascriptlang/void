@@ -64,7 +64,7 @@ function countCs(input: CountInput, b: CountBindings): void {
 shaderModule(constant, pointVs, constantFs);
 shaderModule(tinted, pointVs, tintFs);
 const counted = shaderBuild("counted", glslComputeIr(countCs, [64, 1, 1]), "", "",
-	"shaderComputeModule", []);
+	"shaderComputeModule", [], "");
 
 when (windows && !voidVulkan && !voidDummy) {
 	import { GPUDevice } from "../webgpu/types.ms";
