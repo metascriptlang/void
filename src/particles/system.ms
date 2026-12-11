@@ -91,6 +91,8 @@ export enum ParticleSystemError {
 	TooManyMeshes,
 	InvalidMeshWeight,
 	ZeroMeshWeights,
+	// EmissionModule.phaseRandomness outside 0 to 1, where jittered spawns would leave their order.
+	PhaseRandomnessOutOfRange,
 	// TurbulenceModule.noiseStrength of 0 or less, where Godot's direction is a normalized zero.
 	TurbulenceWithoutStrength,
 }
@@ -167,6 +169,8 @@ export struct ParticleSystem {
 	cycle: int32;
 	delayLeft: float64;
 	emitCarry: float32;
+	// The next rate spawn's index, which keys its phase jitter.
+	rateIndex: uint32;
 	distanceCarry: float64;
 	stepIndex: uint32;
 	clock: StepClock;
@@ -251,6 +255,7 @@ export const DRAW_TRAIL: uint32 = 34;
 export const DRAW_MESH: uint32 = 36;
 export const DRAW_FLIP_Z: uint32 = 37;
 const DRAW_TURBULENCE: uint32 = 39;
+const DRAW_PHASE: uint32 = 48;
 const DRAW_LINEAR_ACCELERATION: uint32 = 45;
 const DRAW_RADIAL_ACCELERATION: uint32 = 46;
 const DRAW_TANGENTIAL_ACCELERATION: uint32 = 47;
@@ -322,6 +327,8 @@ function validateAsset(asset: ParticleSystemAsset): Result<int32, ParticleSystem
 		return Result.err(ParticleSystemError.PrewarmWithDelay);
 	}
 	if (!asset.shape.validate().ok) { return Result.err(ParticleSystemError.InvalidShape); }
+	const jitter: float32 = asset.emission.phaseRandomness;
+	if (!(jitter >= 0.0 && jitter <= 1.0)) { return Result.err(ParticleSystemError.PhaseRandomnessOutOfRange); }
 	if (asset.turbulence.enabled && !(asset.turbulence.noiseStrength > 0.0)) {
 		return Result.err(ParticleSystemError.TurbulenceWithoutStrength);
 	}
@@ -394,6 +401,7 @@ export function create(
 		cycle: 0,
 		delayLeft: 0.0,
 		emitCarry: 0.0,
+		rateIndex: 0,
 		distanceCarry: 0.0,
 		stepIndex: 0,
 		clock: { fixedStep: DEFAULT_STEP, maxSubSteps: 8, maxFrameTime: 0.1, remainder: 0.0 },
@@ -607,6 +615,23 @@ function advanceTime(ref sys: ParticleSystem, h: float64): void {
 	sys.time = rest as float64;
 }
 
+// Where, in count units past the carry, the `ahead`-th next rate spawn falls under phase jitter.
+function jitteredDue(sys: ParticleSystem, jitter: float32, ahead: int32): float32 {
+	return 1.0 + jitter * unitDraw(mix(sys.systemSeed, sys.rateIndex + (ahead as uint32)), DRAW_PHASE);
+}
+
+// The rate spawn `back` seconds before the step's end, its place `index` among the step's `count`.
+function spawnAtRate(
+	ref sys: ParticleSystem, back: float32, span: float32, last: boolean, t1: float32, hs: float32,
+	index: int32, count: int32,
+): void {
+	const duration: float32 = sys.asset.main.duration;
+	const age: float32 = (back < span ? back : span) + (last ? t1 - duration : 0.0);
+	let at: float32 = t1 - (last ? t1 - duration : 0.0) - (back < span ? back : span);
+	if (at >= duration) { at = at - duration; }
+	spawnParticle(sys, age, saturate(at / duration), hs, { index: index, count: count, arcTimer: 0.0, radiusTimer: 0.0 });
+}
+
 // Emission over one step from cycle time `t0` to `t1`, which may pass the end of the cycle.
 // Rate spawns carry the fractional count in float32 over the step's own length, so a spawn that
 // falls exactly on a step end lands in the next step, as Unity's does (tests/unity/goldens/tie_emission_*),
@@ -624,18 +649,26 @@ function emitStep(ref sys: ParticleSystem, t0: float32, t1: float32, h: float64)
 	const cycleN: float32 = saturate(t0 / duration);
 	const rateDraw: float32 = unitDraw(mix(sys.systemSeed, sys.stepIndex), DRAW_RATE);
 	const rate: float32 = sys.curves.rateOverTime.evaluate(cycleN, rateDraw);
-	if (rate > 0.0 && span > 0.0) {
+	const jitter: float32 = emission.phaseRandomness;
+	if (rate > 0.0 && span > 0.0 && jitter == 0.0) {
 		sys.emitCarry = sys.emitCarry + rate * span;
 		const n: int32 = Math.floor(sys.emitCarry as float64) as int32;
 		sys.emitCarry = sys.emitCarry - (n as float32);
 		for (let k = n - 1; k >= 0; k--) {
 			// The k-th most recent spawn of the step, oldest first.
-			const back: float32 = (sys.emitCarry + (k as float32)) / rate;
-			const age: float32 = (back < span ? back : span) + (last ? t1 - duration : 0.0);
-			let at: float32 = t1 - (last ? t1 - duration : 0.0) - (back < span ? back : span);
-			if (at >= duration) { at = at - duration; }
-			spawnParticle(sys, age, saturate(at / duration), hs, { index: n - 1 - k, count: n, arcTimer: 0.0, radiusTimer: 0.0 });
+			spawnAtRate(sys, (sys.emitCarry + (k as float32)) / rate, span, last, t1, hs, n - 1 - k, n);
 		}
+	} else if (rate > 0.0 && span > 0.0) {
+		// Spawn j is due at count (j + 1) + jitter * u_j: later by up to `jitter` of the spacing,
+		// in order because jitter <= 1; the step counts its spawns first, for BurstSpread.
+		const carried: float32 = sys.emitCarry + rate * span;
+		let n: int32 = 0;
+		while (carried >= (n as float32) + jitteredDue(sys, jitter, n)) { n = n + 1; }
+		for (let j = 0; j < n; j++) {
+			spawnAtRate(sys, (carried - (j as float32) - jitteredDue(sys, jitter, j)) / rate, span, last, t1, hs, j, n);
+		}
+		sys.rateIndex = sys.rateIndex + (n as uint32);
+		sys.emitCarry = carried - (n as float32);
 	}
 	const distanceRate: float32 = sys.curves.rateOverDistance.evaluate(cycleN, rateDraw);
 	if (distanceRate > 0.0 && end > t0) {

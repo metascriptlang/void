@@ -105,6 +105,9 @@ export struct EmissionModule {
 	rateOverTime: MinMaxCurve;
 	rateOverDistance: MinMaxCurve;
 	bursts: Vec<Burst>;
+	// Godot's GPUParticles `randomness` (particles.glsl:389-399 at f62fdbde), 0 to 1: each rate
+	// spawn moves later by a random share of this fraction of the spacing between spawns.
+	phaseRandomness: float32;
 }
 
 // ---- Shape ----
@@ -732,6 +735,7 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 		},
 		emission: {
 			enabled: true, rateOverTime: constantCurve(10.0), rateOverDistance: zero(), bursts: [],
+			phaseRandomness: 0.0,
 		},
 		shape: {
 			enabled: true, shapeType: ShapeType.Cone, radius: 1.0, radiusThickness: 1.0,
