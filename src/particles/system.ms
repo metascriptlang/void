@@ -251,6 +251,9 @@ export const DRAW_TRAIL: uint32 = 34;
 export const DRAW_MESH: uint32 = 36;
 export const DRAW_FLIP_Z: uint32 = 37;
 const DRAW_TURBULENCE: uint32 = 39;
+const DRAW_LINEAR_ACCELERATION: uint32 = 45;
+const DRAW_RADIAL_ACCELERATION: uint32 = 46;
+const DRAW_TANGENTIAL_ACCELERATION: uint32 = 47;
 const DRAW_TRAIL_LIFETIME: uint32 = 35;
 
 const DEGREE: float32 = 0.017453292519943295;
@@ -930,6 +933,30 @@ function noiseAt(sys: ParticleSystem, p: Vec3): Vec3 {
 	};
 }
 
+function unitOr(v: Vec3): Vec3 {
+	const length: float32 = v.length();
+	return length > 0.0 ? v.scaled(1.0 / length) : vec3(0.0, 0.0, 0.0);
+}
+
+// Godot's linear, radial and tangential accelerations at `pos`, read from the velocity before this
+// step's forces (cpp:965-985); a zero velocity, offset or gravity adds nothing along its axis.
+function accelerationAt(
+	sys: ParticleSystem, seed: uint32, tN: float32, pos: Vec3, vel: Vec3, diff: Vec3, gravity: Vec3,
+): Vec3 {
+	const c = sys.curves;
+	const linear: float32 = c.linearAcceleration.evaluate(tN, unitDraw(seed, DRAW_LINEAR_ACCELERATION));
+	const radial: float32 = c.radialAcceleration.evaluate(tN, unitDraw(seed, DRAW_RADIAL_ACCELERATION));
+	const tangential: float32 =
+		c.tangentialAcceleration.evaluate(tN, unitDraw(seed, DRAW_TANGENTIAL_ACCELERATION));
+	let around: Vec3 = vec3(0.0, 0.0, 0.0);
+	if (sys.asset.space2D) {
+		around = unitOr(vec3(-diff.y, diff.x, 0.0));
+	} else if (gravity.length() > 0.0) {
+		around = unitOr(unitOr(diff).cross(unitOr(gravity)));
+	}
+	return unitOr(vel).scaled(linear) + unitOr(diff).scaled(radial) + around.scaled(tangential);
+}
+
 // Godot's turbulence mix: `v` turned toward the unit `toward` by `k`, its speed kept and raised by
 // up to a fifth as `k` falls (cpp:1050-1052).
 function steered(v: Vec3, toward: Vec3, k: float32): Vec3 {
@@ -1029,6 +1056,9 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 			vel = vel + intoSimulation(spaces, force.space, f).scaled(dt);
 		}
 		const g: float32 = c.gravityModifier.evaluate(emitterN, unitDraw(seed, DRAW_GRAVITY));
+		if (asset.accelerations.enabled) {
+			vel = vel + accelerationAt(sys, seed, tN, pos, vel, pos - origin, gravity.scaled(g)).scaled(dt);
+		}
 		if (g != 0.0) { vel = vel + gravity.scaled(g * dt); }
 		if (fields) {
 			const multiplier: float32 = c.externalMultiplier.evaluate(tN, unitDraw(seed, DRAW_GRAVITY));

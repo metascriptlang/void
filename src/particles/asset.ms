@@ -348,6 +348,17 @@ export struct TurbulenceModule {
 	influence: MinMaxCurve;
 }
 
+// Godot ParticleProcessMaterial's accelerations (particle_process_material.cpp:965-989 at f62fdbde):
+// along the velocity, away from the emitter's origin, and around it across gravity, each a
+// per-particle min/max pair times its curve over the particle's life, in units per second squared.
+// They join gravity in one force before damping and turbulence.
+export struct AccelerationModule {
+	enabled: boolean;
+	linear: MinMaxCurve;
+	radial: MinMaxCurve;
+	tangential: MinMaxCurve;
+}
+
 // ---- collision and triggers ----
 
 export enum CollisionType {
@@ -644,6 +655,7 @@ export struct ParticleSystemAsset {
 	rotationBySpeed: RotationBySpeedModule;
 	noise: NoiseModule;
 	turbulence: TurbulenceModule;
+	accelerations: AccelerationModule;
 	collision: CollisionModule;
 	trigger: TriggerModule;
 	subEmitters: SubEmittersModule;
@@ -764,6 +776,7 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 			enabled: false, noiseStrength: 1.0, noiseScale: 9.0, noiseSpeed: vec3(0.0, 0.0, 0.0),
 			noiseSpeedRandom: 0.2, influence: constantCurve(0.1),
 		},
+		accelerations: { enabled: false, linear: zero(), radial: zero(), tangential: zero() },
 		collision: {
 			enabled: false, collisionType: CollisionType.Planes, mode: CollisionMode.Collision3D,
 			planes: [], dampen: zero(), bounce: one(), lifetimeLoss: zero(), minKillSpeed: 0.0,
