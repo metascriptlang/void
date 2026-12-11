@@ -7,7 +7,7 @@
 // BENCH_MODE=touch rewrites every label's colours each frame, alternating two values, which is that
 // system's work. BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more).
 // BENCH_UI=default is Bevy's many_buttons with no flags (row U2): a border of VMin(0.05 * 90 / 110)
-// of the window's smaller side on every box, 0.5 alpha white, and the BENCH_IMAGE file (Bevy's
+// of the window's smaller side on every box, each edge rounded to 0 or 1 px by position as taffy does, 0.5 alpha white, and the BENCH_IMAGE file (Bevy's
 // assets/branding/icon.png) stretched over the box on every button whose column + row is a
 // multiple of 4, under the label. Unset, the scene is the flat one above.
 
@@ -82,6 +82,12 @@ function runs(columnLength: int32, rowLength: int32, first: Color, second: Color
 	return [run(columnLength, first), run(rowLength, second)];
 }
 
+// Taffy's round_layout of an edge (taffy-0.7.7 src/compute/mod.rs:219), which Bevy runs on every border: each
+// edge is 0 or 1 px by its cumulative position, and bevy_ui_render skips a node whose four edges are 0.
+function snap(v: float32): float32 {
+	return Math.floor((v + 0.5) as float64) as float32;
+}
+
 function init(): void {
 	gfxSetup();
 	setup2d();
@@ -114,7 +120,17 @@ function init(): void {
 			const box = s.rect(w, h, colour)
 				.at(left + (column as float32) * cellW + w * 0.05, top + (row as float32) * cellH + h * 0.05);
 			if (decorated) {
-				box.setBoxStyle(BoxStyle.create(CornerRadii.uniform(0.0), BorderWidths.uniform(border), white));
+				const x: float32 = left + (column as float32) * cellW + w * 0.05;
+				const y: float32 = top + (row as float32) * cellH + h * 0.05;
+				const edges: BorderWidths = {
+					left: snap(x + border) - snap(x),
+					top: snap(y + border) - snap(y),
+					right: snap(x + w) - snap(x + w - border),
+					bottom: snap(y + h) - snap(y + h - border),
+				};
+				if (edges.left + edges.top + edges.right + edges.bottom > 0.0) {
+					box.setBoxStyle(BoxStyle.create(CornerRadii.uniform(0.0), edges, white));
+				}
 				if (icon !== null && (column + row) % 4 == 0) {
 					box.addChild(s.sprite(tile(icon, w, h)).at(0.0, 0.0));
 				}
