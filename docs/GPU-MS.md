@@ -2138,9 +2138,13 @@ Where the GPU time goes, by changing one thing at a time on MV (GPU us a frame, 
   to relaxed unless the module asks for strict math; Apple's `MTLMathModeRelaxed` "allows
   aggressive, unsafe floating-point optimizations but preserves infs and nans". Relaxed
   (`-fmetal-math-mode=relaxed`) and fast (`-ffast-math`) measured the same (`mac-math3.log`), 4 to
-  10% off Text, Editor and Scroll, nothing on Sprites. Not changed: it alters what a shader computes
-  on Metal and is the person's decision; the guard's GPU pin is `webgpuMetalCheck.ms` "a shader
-  compiled at load keeps the x == x guard of a NaN".
+  10% off Text, Editor and Scroll, nothing on Sprites. Changed 2026-12-13 by the person's decision
+  ("theo Dawn đúng rồi bro": the safe-math contract followed no reference): relaxed by default,
+  `strictMath` on a module for safe math, and float-to-int as Tint's clamp then convert. Measured
+  first on m1m's GPU: fast and relaxed both break the x == x guard (892/893), so the guard holds
+  only under `strictMath` (`webgpuMetalCheck.ms` "a module that asks for strictMath keeps the
+  x == x guard of a NaN"); precise `pow` had cost UnderRealm's board 52.8 ms of GPU a frame
+  against 6.7 ms relaxed (`.inbox/void/2026-12-13-metal-precise-math-makes-lit-pbr-7x-slower.md`).
 - The rounded clip. void2d's sprite, ui and void2d fragment stages run `roundClipCoverage` (Mask
   `setMaskRadii`, added after the sokol tree) on every fragment, with two more varyings, whether
   or not any rounded mask is drawn. MC replaces its result with 1.0 (a measurement, never a change

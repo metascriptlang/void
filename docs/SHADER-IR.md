@@ -121,12 +121,11 @@ program refuses one uniform declared at two bindings.
 - **Integer operations have WGSL's result on every target.** `emit.ms` writes the rewrite into the
   IR, so no printer carries one (`ir.ms` `maskedShiftAmount`, `saturatingToInt`,
   `definedUnsignedDivisor`). A shift amount that is no literal is `amount & 31u`, as WGSL's
-  shift takes it. `float32 as int32` is `Convert(Select(0.0, Clamp(x, lo, hi), x == x))`: WGSL
-  saturates, and NaN is 0 here (the WGSL text was not read for NaN; the form is the one place to
-  change). A uint32 `/` or `%` whose divisor is not a nonzero constant divides by
+  shift takes it. `float32 as int32` is `Convert(Clamp(x, lo, hi))`, Tint's polyfill
+  (`conversion_polyfill.cc:154-155` @da6952f30): WGSL saturates, and NaN is whatever the target
+  converts it to, since the default math assumes no NaN (Dawn's, the person 2026-12-13). A uint32 `/` or `%` whose divisor is not a nonzero constant divides by
   `max(divisor, 1u)`, which is WGSL's `x / 0u == x` and `x % 0u == 0u` and evaluates the divisor
-  once. The cost is the longer text of each; `x == x` assumes the target's compiler keeps NaN
-  compares, which no run has measured.
+  once. The cost is the longer text of each.
 - **Every IR type comes from a mapped source type.** `emit.ms` `looseType` maps float32 and
   float64 to f32 (a float literal and a constant fold of literals are float64 in the checker,
   and real shaders hold such expressions), and refuses any other type it cannot map, naming its
