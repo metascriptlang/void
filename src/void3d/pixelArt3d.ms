@@ -62,6 +62,8 @@ import {
 	sinusDeformOf,
 	sinusUv,
 	dirShadowAt,
+	ambientLight,
+	sunDiffuse,
 	dissolveEdgeOf,
 	distanceFade,
 	distanceFadeOf,
@@ -243,14 +245,16 @@ export function toonShade(
 	key: LitKey,
 ): Vec4f {
 	const params = materialOf(b, key);
+	const surface = srgbToLinear(saturated(surfaceColor.rgb, params.y));
 	const dir = b.lightParams.dirLight;
-	let sun = dir.w;
+	let shadow: float32 = 1.0;
 	if (key.shadowed) {
-		sun = sun * dirShadowAt(position, surfaceNormal, b, key);
+		shadow = dirShadowAt(position, surfaceNormal, b, key);
 	}
-	const lambert = max(dot(n, dir.xyz), 0.0) * sun;
-	let light = srgbToLinear(b.lightParams.ambient.rgb) +
-		srgbToLinear(b.lightParams.dirColor.rgb) * lambert;
+	const sun = dir.w * shadow;
+	let light = ambientLight(n, position, surface, srgbToLinear(b.lightParams.ambient.rgb)) +
+		sunDiffuse(n, position, surface, dir.xyz, srgbToLinear(b.lightParams.dirColor.rgb), dir.w,
+			shadow);
 	if (key.forwardSpecular) {
 		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
 			forwardSpecularAt(n, normalize(dir.xyz), position, b) * sun;
@@ -266,7 +270,6 @@ export function toonShade(
 				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
 		}
 	}
-	const surface = srgbToLinear(saturated(surfaceColor.rgb, params.y));
 	return vec4f(linearToSrgb(surface * light), surfaceColor.a);
 }
 

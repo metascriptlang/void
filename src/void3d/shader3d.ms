@@ -2470,6 +2470,50 @@ export function pbrShade(
 
 // The lit surface: its colour (the vertex colour, times the texel when textured) under the
 // ambient, directional and point lights, saturated as the material says.
+// The hook sites an app segment lights a surface at (appMaterial.ms), Godot's light() for the sun:
+// `direction` points toward the light, `color` is linear and carries the light's power,
+// `attenuation` is the shadow factor, `albedo` is the linear surface colour the sum is multiplied
+// by, and `diffuse` is Void's term (color * max(N.L, 0) * attenuation), which a segment replaces.
+export struct LightIncoming {
+	normal: Vec3f;
+	position: Vec3f;
+	albedo: Vec3f;
+	direction: Vec3f;
+	color: Vec3f;
+	attenuation: float32;
+	diffuse: Vec3f;
+}
+
+// The ambient term before any light is added, linear, per surface point: a segment replaces
+// `light` (a hemisphere from the normal, as Godot's fragment() adds to EMISSION).
+export struct AmbientIncoming {
+	normal: Vec3f;
+	position: Vec3f;
+	albedo: Vec3f;
+	light: Vec3f;
+}
+
+export function sunDiffuse(
+	n: Vec3f,
+	position: Vec3f,
+	albedo: Vec3f,
+	direction: Vec3f,
+	color: Vec3f,
+	power: float32,
+	shadow: float32,
+): Vec3f {
+	const incoming: LightIncoming = {
+		normal: n, position: position, albedo: albedo, direction: direction, color: color * power,
+		attenuation: shadow, diffuse: color * (max(dot(n, direction), 0.0) * (power * shadow)),
+	};
+	return hook(incoming).diffuse;
+}
+
+export function ambientLight(n: Vec3f, position: Vec3f, albedo: Vec3f, light: Vec3f): Vec3f {
+	const incoming: AmbientIncoming = { normal: n, position: position, albedo: albedo, light: light };
+	return hook(incoming).light;
+}
+
 export function litShade(
 	n: Vec3f,
 	surfaceNormal: Vec3f,
@@ -2479,14 +2523,16 @@ export function litShade(
 	b: LitBindings,
 	key: LitKey,
 ): Vec4f {
+	const surface = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
 	const dir = b.lightParams.dirLight;
-	let sun = dir.w;
+	let shadow: float32 = 1.0;
 	if (key.shadowed) {
-		sun = sun * dirShadowAt(position, surfaceNormal, b, key);
+		shadow = dirShadowAt(position, surfaceNormal, b, key);
 	}
-	const lambert = max(dot(n, dir.xyz), 0.0) * sun;
-	const ambient = srgbToLinear(b.lightParams.ambient.rgb);
-	let light = ambient + srgbToLinear(b.lightParams.dirColor.rgb) * lambert;
+	const sun = dir.w * shadow;
+	let light = ambientLight(n, position, surface, srgbToLinear(b.lightParams.ambient.rgb)) +
+		sunDiffuse(n, position, surface, dir.xyz, srgbToLinear(b.lightParams.dirColor.rgb), dir.w,
+			shadow);
 	if (key.forwardSpecular) {
 		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
 			forwardSpecularAt(n, normalize(dir.xyz), position, b) * sun;
@@ -2513,7 +2559,6 @@ export function litShade(
 		}
 		light = light + lit * recordShadowAt(position, surfaceNormal, b, key, i);
 	}
-	const surface = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
 	return vec4f(linearToSrgb(surface * light), surfaceColor.a);
 }
 
