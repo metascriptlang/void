@@ -1,4 +1,6 @@
 #import <Metal/Metal.h>
+#import <objc/runtime.h>
+#include <stdatomic.h>
 #include <string.h>
 #include "metalDevice.h"
 
@@ -58,3 +60,25 @@ int32_t metalLabel(void *object, void *text, int32_t capacity) {
 }
 
 int32_t metalStorageMode(void *texture) { return (int32_t)((id<MTLTexture>)texture).storageMode; }
+
+// A token tied to a command buffer dies with it, so the count is the tracked buffers still alive.
+static atomic_int s_trackedCommandBuffers;
+
+@interface VoidTrackedCommandBuffer : NSObject
+@end
+
+@implementation VoidTrackedCommandBuffer
+- (void)dealloc {
+	atomic_fetch_sub(&s_trackedCommandBuffers, 1);
+	[super dealloc];
+}
+@end
+
+void metalTrackCommandBuffer(void *commandBuffer) {
+	VoidTrackedCommandBuffer *token = [VoidTrackedCommandBuffer new];
+	atomic_fetch_add(&s_trackedCommandBuffers, 1);
+	objc_setAssociatedObject((id)commandBuffer, &s_trackedCommandBuffers, token, OBJC_ASSOCIATION_RETAIN);
+	[token release];
+}
+
+int32_t metalTrackedCommandBuffers(void) { return atomic_load(&s_trackedCommandBuffers); }

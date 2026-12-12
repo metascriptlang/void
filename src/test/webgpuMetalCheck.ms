@@ -38,10 +38,13 @@ import {
 import { mkdir, readFileBytes, writeFile } from "std/fs";
 import { exec } from "std/process";
 import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
-import { bindStats, mapWaitedFrame, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
+import { bindStats, mapWaitedFrame, nativeCommandBuffer, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
 import { glslComputeIr } from "../shader/emit";
-import { metalLabel, metalReadback, metalStorageMode, metalSystemDevice } from "./metalDevice.h";
+import {
+	metalLabel, metalReadback, metalStorageMode, metalSystemDevice, metalTrackCommandBuffer,
+	metalTrackedCommandBuffers,
+} from "./metalDevice.h";
 import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage, doorMakeTextureView, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
@@ -1463,6 +1466,26 @@ test "copyBufferToBuffer moves a range into a MAP_READ buffer at an offset, and 
 	device.queue.submit(encoder.finish());
 	const patched = mappedRead(read, 0, 8);
 	assert patched[3] == 3 && patched[4] == 200 && patched[7] == 200;
+	device.destroy();
+}
+
+// Each frame's command buffer lives until the submitted ring (8 frames, mtlWaitFrame's) lets it go;
+// one leaked per frame would leave all 24.
+test "a frame's command buffer is released once the frames after it complete" {
+	const device = openDevice();
+	const source = device.createBuffer({ label: "source", size: 64, usage: COPY_BUFFER_USAGE });
+	const read = device.createBuffer({ label: "read", size: 64, usage: MAP_READ_USAGE });
+	const before = metalTrackedCommandBuffers();
+	for (let frame = 0; frame < 24; frame++) {
+		const encoder = device.createCommandEncoder();
+		encoder.copyBufferToBuffer(source, 0, read, 0, 16);
+		metalTrackCommandBuffer(nativeCommandBuffer());
+		device.queue.submit(encoder.finish());
+	}
+	const _waited = mappedRead(read, 0, 16);
+	const alive = metalTrackedCommandBuffers() - before;
+	if (alive > 9) { console.log(`webgpuMetalCheck: ${alive} of 24 frame command buffers alive`); }
+	assert alive <= 9;
 	device.destroy();
 }
 
