@@ -68,7 +68,61 @@ when (voidDummy) {
 	import { PipelineCache, empty, pipelineFor, closePipelines } from "../gpu/pipeline";
 	import { RenderState } from "../gpu/state";
 	import { SWAPCHAIN_LAYOUT } from "../gpu/target";
-	import { VertexLayout, doorLayout } from "../void3d/gpu3d";
+	import {
+		VertexLayout, doorLayout, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT,
+		MATERIAL_UNIFORM_LENGTH,
+	} from "../void3d/gpu3d";
+	import { identity, vec3 } from "../math/math3d";
+	import {
+		DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMaterial,
+		addMeshData, reserveBlock, reserveUniforms,
+	} from "../void3d/draw";
+	import { Material, Phase, TypedBlock, UniformBlock, withSegments } from "../void3d/material";
+	import { UniformError } from "../void3d/uniformPool";
+	import { MeshData, Rgba, addQuad } from "../void3d/meshData";
+	import {
+		ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, prepareFrame, endPrepared,
+	} from "../void3d/forwardRenderer";
+
+	test "a family material's draw builds its pipeline from the family's program" {
+		doorSetup(null, null, 2, 0, 1);
+		const context: DrawContext = DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH);
+		let data: MeshData = MeshData.empty();
+		const white: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
+		assert addQuad(data, vec3(-1.0, -1.0, 0.0), vec3(1.0, -1.0, 0.0), vec3(1.0, 1.0, 0.0),
+			vec3(-1.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), white).ok;
+		const mesh: Result<MeshId, MeshUploadError> = addMeshData(context, data);
+		const levels: Result<UniformBlock, UniformError> =
+			reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
+		const lift: Result<TypedBlock<LiftBlock>, UniformError> =
+			reserveBlock<LiftBlock>(context, liftedFamily.blockSlot());
+		assert mesh.ok && levels.ok && lift.ok;
+		const lit: Material = {
+			...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque),
+			uniforms: levels.value,
+		};
+		const material: Result<MaterialId, MaterialError> =
+			addMaterial(context, lit.withSegments(liftedFamily, lift.value.block));
+		assert material.ok;
+		const made: Result<ForwardRenderer, ForwardError> =
+			ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, false);
+		assert made.ok;
+		let items: Vec<DrawItem> = [{ mesh: mesh.value, material: material.value, world: identity() }];
+		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		const drawn: Result<int32, ForwardError> = prepareFrame(made.value, items, camera, lights, 64, 64);
+		assert drawn.ok && drawn.value == 1;
+		const app: int32 = liftedFamily.programFor(rowIndexOf("lit"));
+		let built: int32 = 0;
+		for (const entry of context.pipelines.entries) {
+			if (entry.key.program == app) { built++; }
+			assert entry.key.program != doorProgram(ProgramKey.of(Program.Lit)),
+				"the stock lit program draws no family material";
+		}
+		assert built == 1;
+		endPrepared(made.value);
+		doorShutdown();
+	}
 
 	test "a family program builds a pipeline on the stock layout, once" {
 		doorSetup(null, null, 2, 5, 1);
