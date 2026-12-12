@@ -2403,18 +2403,46 @@ export function pbrMapped(b: LitBindings, key: LitKey, uv: Vec2f, occlusionUv: V
 // pass; a point light has no shadow here, and one spot may (recordShadowAt). `specular` is the
 // material's specular tint and reflectance, its tint times the texel under Heaps' SpecularTexture
 // (h3d/shader/SpecularTexture.hx:11), as Bevy carries one specular_tint (pbr_fragment.wgsl:300-325).
-export function pbrShade(
+// The hook site an app segment shapes a surface at (appMaterial.ms), Godot's fragment(), once
+// per fragment before any light: `albedo` is the linear surface colour every light is multiplied
+// by, `alpha` its coverage, and `emission` is linear light added after the lights, not times the
+// albedo (scene_forward_clustered.glsl:3183 @cafc17a). Each field the segment returns is the one
+// the lights read, `normal` also the one written to the normal target.
+export struct SurfaceIncoming {
+	normal: Vec3f;
+	position: Vec3f;
+	albedo: Vec3f;
+	alpha: float32;
+	emission: Vec3f;
+}
+
+export function surfaceOf(
 	n: Vec3f,
-	surfaceNormal: Vec3f,
 	position: Vec3f,
-	frag: Vec2f,
 	surfaceColor: Vec4f,
+	b: LitBindings,
+	key: LitKey,
+): SurfaceIncoming {
+	const incoming: SurfaceIncoming = {
+		normal: n, position: position,
+		albedo: srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y)),
+		alpha: surfaceColor.a, emission: vec3f(0.0),
+	};
+	return hook(incoming);
+}
+
+export function pbrShade(
+	surface: SurfaceIncoming,
+	surfaceNormal: Vec3f,
+	frag: Vec2f,
 	b: LitBindings,
 	key: LitKey,
 	values: Vec3f,
 	specular: Vec4f,
 ): Vec4f {
-	const albedo = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
+	const n = surface.normal;
+	const position = surface.position;
+	const albedo = surface.albedo;
 	const dielectric = dielectricF0(specular);
 	const view = b.frameParams.cameraPosition.xyz - position;
 	const dir = b.lightParams.dirLight;
@@ -2465,7 +2493,7 @@ export function pbrShade(
 				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		}
 	}
-	return vec4f(linearToSrgb(light), surfaceColor.a);
+	return vec4f(linearToSrgb(light + surface.emission), surface.alpha);
 }
 
 // The lit surface: its colour (the vertex colour, times the texel when textured) under the
@@ -2542,23 +2570,23 @@ export function ambientLight(n: Vec3f, position: Vec3f, albedo: Vec3f, light: Ve
 }
 
 export function litShade(
-	n: Vec3f,
+	surface: SurfaceIncoming,
 	surfaceNormal: Vec3f,
-	position: Vec3f,
 	frag: Vec2f,
-	surfaceColor: Vec4f,
 	b: LitBindings,
 	key: LitKey,
 ): Vec4f {
-	const surface = srgbToLinear(saturated(surfaceColor.rgb, materialOf(b, key).y));
+	const n = surface.normal;
+	const position = surface.position;
+	const albedo = surface.albedo;
 	const dir = b.lightParams.dirLight;
 	let shadow: float32 = 1.0;
 	if (key.shadowed) {
 		shadow = dirShadowAt(position, surfaceNormal, b, key);
 	}
 	const sun = dir.w * shadow;
-	let light = ambientLight(n, position, surface, srgbToLinear(b.lightParams.ambient.rgb)) +
-		sunDiffuse(n, position, surface, dir.xyz, srgbToLinear(b.lightParams.dirColor.rgb), dir.w,
+	let light = ambientLight(n, position, albedo, srgbToLinear(b.lightParams.ambient.rgb)) +
+		sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(b.lightParams.dirColor.rgb), dir.w,
 			shadow);
 	if (key.forwardSpecular) {
 		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
@@ -2580,14 +2608,14 @@ export function litShade(
 				litTexelOf(b, i, 4), litTexelOf(b, i, 5));
 		}
 		const shadow = recordShadowAt(position, surfaceNormal, b, key, i);
-		light = light + recordDiffuse(n, position, surface, at, tint, shadow, lit * shadow);
+		light = light + recordDiffuse(n, position, albedo, at, tint, shadow, lit * shadow);
 		if (key.forwardSpecular) {
 			const shine = recordSpecularAt(position, n, at, tint, litTexelOf(b, i, 2),
 				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
 			light = light + (cookie.w > 0.5 ? shine * cookie.rgb : shine) * shadow;
 		}
 	}
-	return vec4f(linearToSrgb(surface * light), surfaceColor.a);
+	return vec4f(linearToSrgb(albedo * light + surface.emission), surface.alpha);
 }
 
 // Heaps' CubeMap (h3d/shader/CubeMap.hx:10-20): the colour's rgb times the material's cube texel
@@ -2619,14 +2647,14 @@ export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Lit
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}
+	const shaped = surfaceOf(n, input.worldPosition, surfaceColor, b, key);
 	let shaded = vec4f(0.0);
 	if (key.pbr) {
 		const pbrValues = pbrOf(b, key).xyz;
-		shaded = pbrShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
-			surfaceColor, b, key, pbrValues, specularOf(b, key));
+		shaded = pbrShade(shaped, surfaceNormal, input.fragCoord.xy, b, key, pbrValues,
+			specularOf(b, key));
 	} else {
-		shaded = litShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
-			surfaceColor, b, key);
+		shaded = litShade(shaped, surfaceNormal, input.fragCoord.xy, b, key);
 	}
 	if (key.cutout) {
 		if (shaded.a < params.w) {
@@ -2635,7 +2663,7 @@ export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Lit
 	}
 	return {
 		color: vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a),
-		normal: vec4f(n * 0.5 + 0.5, 1.0),
+		normal: vec4f(shaped.normal * 0.5 + 0.5, 1.0),
 	};
 }
 
@@ -2709,6 +2737,7 @@ export function litTexturedFs(
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}
+	const shaped = surfaceOf(n, input.worldPosition, surfaceColor, b, key);
 	let shaded = vec4f(0.0);
 	if (key.pbr) {
 		let pbrValues = pbrOf(b, key).xyz;
@@ -2725,11 +2754,10 @@ export function litTexturedFs(
 			specular = vec4f(specular.rgb * textureSample(b.specularTexture, b.reflectionSampler, uv).rgb,
 				specular.w);
 		}
-		shaded = pbrShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
-			surfaceColor, b, key, pbrValues, specular);
+		shaded = pbrShade(shaped, surfaceNormal, input.fragCoord.xy, b, key, pbrValues,
+			specular);
 	} else {
-		shaded = litShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
-			surfaceColor, b, key);
+		shaded = litShade(shaped, surfaceNormal, input.fragCoord.xy, b, key);
 	}
 	const litShaded: LitShaded = { color: shaded, uv: uv, noise: noise };
 	const lit = hook(litShaded);
@@ -2746,7 +2774,7 @@ export function litTexturedFs(
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}
-	return { color: color, normal: vec4f(n * 0.5 + 0.5, 1.0) };
+	return { color: color, normal: vec4f(shaped.normal * 0.5 + 0.5, 1.0) };
 }
 
 export function shadowLitTexturedFs(

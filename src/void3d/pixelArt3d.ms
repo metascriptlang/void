@@ -65,6 +65,8 @@ import {
 	ambientLight,
 	recordDiffuse,
 	sunDiffuse,
+	SurfaceIncoming,
+	surfaceOf,
 	dissolveEdgeOf,
 	distanceFade,
 	distanceFadeOf,
@@ -237,24 +239,24 @@ export function toonPointLightAt(
 
 // The core's litShade with the point lights on the toon ramp, material.x bands.
 export function toonShade(
-	n: Vec3f,
+	surface: SurfaceIncoming,
 	surfaceNormal: Vec3f,
-	position: Vec3f,
 	frag: Vec2f,
-	surfaceColor: Vec4f,
 	b: LitBindings,
 	key: LitKey,
 ): Vec4f {
 	const params = materialOf(b, key);
-	const surface = srgbToLinear(saturated(surfaceColor.rgb, params.y));
+	const n = surface.normal;
+	const position = surface.position;
+	const albedo = surface.albedo;
 	const dir = b.lightParams.dirLight;
 	let shadow: float32 = 1.0;
 	if (key.shadowed) {
 		shadow = dirShadowAt(position, surfaceNormal, b, key);
 	}
 	const sun = dir.w * shadow;
-	let light = ambientLight(n, position, surface, srgbToLinear(b.lightParams.ambient.rgb)) +
-		sunDiffuse(n, position, surface, dir.xyz, srgbToLinear(b.lightParams.dirColor.rgb), dir.w,
+	let light = ambientLight(n, position, albedo, srgbToLinear(b.lightParams.ambient.rgb)) +
+		sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(b.lightParams.dirColor.rgb), dir.w,
 			shadow);
 	if (key.forwardSpecular) {
 		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
@@ -265,14 +267,14 @@ export function toonShade(
 		const i = litLightOf(b, cluster, k);
 		const at = litTexelOf(b, i, 0);
 		const tint = litTexelOf(b, i, 1);
-		light = light + recordDiffuse(n, position, surface, at, tint, 1.0,
+		light = light + recordDiffuse(n, position, albedo, at, tint, 1.0,
 			toonPointLightAt(position, n, at, tint, 1.0, params.x));
 		if (key.forwardSpecular) {
 			light = light + recordSpecularAt(position, n, at, tint, litTexelOf(b, i, 2),
 				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
 		}
 	}
-	return vec4f(linearToSrgb(surface * light), surfaceColor.a);
+	return vec4f(linearToSrgb(albedo * light + surface.emission), surface.alpha);
 }
 
 export function pixelArtLitVs(
@@ -314,7 +316,8 @@ export function pixelArtLitFs(
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}
-	const shaded = toonShade(n, n, input.worldPosition, input.fragCoord.xy, surfaceColor, b, key);
+	const shaped = surfaceOf(n, input.worldPosition, surfaceColor, b, key);
+	const shaded = toonShade(shaped, n, input.fragCoord.xy, b, key);
 	if (key.cutout) {
 		if (shaded.a < params.w) {
 			discard();
@@ -322,7 +325,7 @@ export function pixelArtLitFs(
 	}
 	return {
 		color: vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a),
-		normal: vec4f(n * 0.5 + 0.5, input.depth01),
+		normal: vec4f(shaped.normal * 0.5 + 0.5, input.depth01),
 		coverage: vec4f(1.0),
 	};
 }
@@ -421,8 +424,8 @@ export function pixelArtLitTexturedFs(
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}
-	let shaded = toonShade(n, surfaceNormal, input.worldPosition, input.fragCoord.xy,
-		surfaceColor, b, key);
+	const shaped = surfaceOf(n, input.worldPosition, surfaceColor, b, key);
+	let shaded = toonShade(shaped, surfaceNormal, input.fragCoord.xy, b, key);
 	if (key.emissive) {
 		const glow = textureSample(b.emissiveTexture, b.baseSampler, uv).rgb;
 		shaded = emittedOver(shaded, glow, emissiveOf(b, key));
@@ -444,7 +447,7 @@ export function pixelArtLitTexturedFs(
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}
-	return { color: color, normal: vec4f(n * 0.5 + 0.5, input.depth01),
+	return { color: color, normal: vec4f(shaped.normal * 0.5 + 0.5, input.depth01),
 		coverage: vec4f(1.0) };
 }
 
