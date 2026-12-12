@@ -56,7 +56,8 @@ shows a frame.
 
 | platform | admitted while | primitive |
 |---|---|---|
-| macOS, iOS | frames acquired and not yet shown < `maximumDrawableCount` (set to 3) | `presentGate.m`: an atomic count, `addPresentedHandler` |
+| macOS | always while the window is visible; `nextDrawable` blocks once the layer's 3 drawables are out | `maximumDrawableCount` 3, wgpu-hal's latency + 1 (`surface.rs:344-351` @4fb3cca) and sokol_app's unconditional `nextDrawable` (`sokol_app.h:5401` @2e75443d) |
+| iOS | frames acquired and not yet shown < `maximumDrawableCount` (set to 3) | `presentGate.m`: an atomic count, `addPresentedHandler` |
 | Windows (D3D11 flip) | the frame-latency waitable object is signalled (latency 2) | `SetMaximumFrameLatency`, `GetFrameLatencyWaitableObject`, polled with timeout 0 |
 | Web | always | `requestAnimationFrame` already holds one frame in flight |
 | Android | always, not measured yet | `eglSwapBuffers` still blocks when the queue is full |
@@ -65,7 +66,12 @@ Why: a loop that makes one frame per vsync never drains a queue it once overfill
 120 Hz, a Haro window that typed into continuous frames kept a 5–7.5 ms wait in
 `nextDrawable` on the main thread every frame after the typing stopped, with 4 vsyncs from
 acquire to screen instead of 3 (2026-10-22). Admitting at 3 in flight: 0.03 ms waits, 119 fps,
-3 vsyncs. Admitting at 2, or giving the layer 2 drawables, dropped to 40–80 fps. The shape is
+3 vsyncs. Admitting at 2, or giving the layer 2 drawables, dropped to 40–80 fps. On a GPU-loaded scene the
+count was the wall instead: a presented handler runs on glass, about 31 ms after present in a
+composited window at 120 Hz, so the cap of 3 refused 56% of UnderRealm's ticks (67.9 fps) where
+no gate gave 119.2 fps with about 0.9 ms of `nextDrawable` wait (m1m, 2026-12-13,
+`.inbox/void/2026-12-13-present-gate-refuses-half-the-ticks-on-a-gpu-loaded-table.md`); the
+person dropped the gate on macOS that day. Haro's case above is not re-measured since. The shape is
 Flutter's (`animator.cc`: a frame whose pipeline is full is skipped and a new frame requested)
 and Chromium's pending-swap limit; wgpu caps latency the same way per backend.
 
