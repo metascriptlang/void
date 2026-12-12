@@ -1053,12 +1053,8 @@ export function saturatingToInt(x: ShaderExpr, to: ScalarKind): ShaderExpr {
 		literal(f32, v);
 	const bounded = intrinsicOf(Intrinsic.Clamp, f32, [x, splat(signed ? -2147483648.0 : 0.0),
 		splat(signed ? 2147483520.0 : 4294967040.0)]);
-	const finite = vector ?
-		intrinsicOf(Intrinsic.Equal, vectorType(ScalarKind.Bool, f32.rows), [x, x]) :
-		binaryOf(BinaryOp.Equal, scalarType(ScalarKind.Bool), x, x);
-	const picked = intrinsicOf(Intrinsic.Select, f32, [splat(0.0), bounded, finite]);
 	return exprOf(ExprKind.Convert, vector ? vectorType(to, f32.rows) : scalarType(to), -1,
-		[picked]);
+		[bounded]);
 }
 
 export function definedUnsignedDivisor(divisor: ShaderExpr): ShaderExpr {

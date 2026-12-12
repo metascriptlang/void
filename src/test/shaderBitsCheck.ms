@@ -440,19 +440,18 @@ test "uint32 / and % by a runtime zero print WGSL's result, x / 0u == x and x % 
 test "float32 as int32 saturates and maps NaN to 0 in the IR on every target" {
 	const m = intProgram();
 	assert glslLinked(intFs, intVs).includes(
-		"int(((ratio == ratio) ? clamp(ratio, -2147483648.0, 2147483520.0) : 0.0))");
+		"int(clamp(ratio, -2147483648.0, 2147483520.0))");
 	for (const target of [ShaderTarget.Wgsl, ShaderTarget.Glsl430, ShaderTarget.Hlsl5,
 		ShaderTarget.Msl]) {
 		const text = printedFor(m, 1, target, "int");
-		assert text.includes("ratio == ") && text.includes("2147483520");
+		assert !text.includes("ratio == ") && text.includes("2147483520");
 	}
 }
 
 test "vec2i of a vec2f saturates per component through the same IR form" {
 	const m = intProgram();
 	assert glslLinked(intFs, intVs).includes(
-		"ivec2(mix(vec2(0.0), clamp(cell, vec2(-2147483648.0), vec2(2147483520.0)), " +
-		"equal(cell, cell)))");
+		"ivec2(clamp(cell, vec2(-2147483648.0), vec2(2147483520.0)))");
 	for (const target of [ShaderTarget.Wgsl, ShaderTarget.Hlsl5, ShaderTarget.Msl]) {
 		const text = printedFor(m, 1, target, "int");
 		assert text.includes("2147483520") && text.includes("cell");

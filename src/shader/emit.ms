@@ -21,7 +21,6 @@ import {
 	symKind,
 	typeKind,
 } from "std/meta";
-import { hasEffect } from "./irWalk";
 import { workgroupBytes } from "./layout";
 import { readsFrom } from "./specialize";
 import {
@@ -1913,16 +1912,6 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			(t.scalar == ScalarKind.I32 || t.scalar == ScalarKind.U32);
 	}
 
-	function saturated(x: ShaderExpr, to: ScalarKind, at: Node): ShaderExpr {
-		let effects: int32[] = [];
-		for (const _f of m.functions) { effects.push(0); }
-		if (hasEffect(m, effects, x)) {
-			fail(at, "a float to integer conversion reads its operand three times to saturate " +
-				"it: bind an operand with an effect to a const first");
-		}
-		return saturatingToInt(x, to);
-	}
-
 	function shiftAmount(n: Node): ShaderExpr {
 		const e = lower(n);
 		if (e.kind == ExprKind.Literal) {
@@ -2019,10 +2008,10 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 				const whole = args.length == 1 && args[0].type.scalar == ScalarKind.F32 &&
 					args[0].type.kind == madeType.kind && args[0].type.rows == madeType.rows;
 				if (whole && args[0].kind != ExprKind.Literal) {
-					return saturated(args[0], madeType.scalar, n.arguments[0]);
+					return saturatingToInt(args[0], madeType.scalar);
 				}
 				args = args.map((a, i) => a.type.scalar == ScalarKind.F32 && a.kind != ExprKind.Literal ?
-					saturated(a, madeType.scalar, n.arguments[i]) : a);
+					saturatingToInt(a, madeType.scalar) : a);
 			}
 			return exprOf(ExprKind.Construct, madeType, -1, args);
 		}
@@ -2212,7 +2201,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 					const type = glslType(getType(n), n);
 					const operand = lower(n.asExpr);
 					return from == TypeKind.Float32 && operand.kind != ExprKind.Literal ?
-						saturated(operand, type.scalar, n.asExpr) :
+						saturatingToInt(operand, type.scalar) :
 						exprOf(ExprKind.Convert, type, -1, [operand]);
 				}
 				if (to == TypeKind.Uint32 && n.asExpr.kind == NodeKind.NumberLiteral &&
