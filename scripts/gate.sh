@@ -174,6 +174,12 @@ if "$MSC" check --target=raiser tests/raiser/guestValues.ms > out/gate-raiser-gu
 else
 	fail "Raiser guest: msc check --target=raiser tests/raiser/guestValues.ms — see out/gate-raiser-guest.log"
 fi
+if "$MSC" run --target=raiser tests/raiser/particleEffectJson.ms > out/gate-raiser-particles.log 2>&1 \
+		&& grep -qx ok out/gate-raiser-particles.log; then
+	pass "Raiser guest: a ParticleEffect reads back from std JSON"
+else
+	fail "Raiser guest: msc run --target=raiser tests/raiser/particleEffectJson.ms — see out/gate-raiser-particles.log"
+fi
 if "$MSC" test -d:voidColourEmoji tests/isolated/colourMemory/colourRefusal.ms > out/gate-colour-memory.log 2>&1 \
 		&& sed 's/\x1b\[[0-9;]*m//g' out/gate-colour-memory.log | grep -qE '^\s+Tests +[0-9]+ passed \([0-9]+\)$'; then
 	pass "a permanently malformed colour PNG stays refused and is not retried as a memory failure"
