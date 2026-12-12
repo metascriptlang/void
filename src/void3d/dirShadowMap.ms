@@ -14,6 +14,7 @@ import {
 	ProgramKey,
 	ProgramError,
 	castIn,
+	programRow,
 	uniformBlockLength,
 	VERTEX_UNIFORM_SLOT,
 	VERTEX_UNIFORM_LENGTH,
@@ -59,6 +60,7 @@ import {
 } from "../gpu/target";
 import { ArrayTarget } from "../gpu/arrayTarget";
 import { Material, UniformBlock, Phase, ShadowCasting, shadowFace } from "./material";
+import { familyOf, programFor } from "./appMaterial";
 import {
 	DrawContext,
 	DrawItem,
@@ -290,6 +292,10 @@ export function castsAll(
 		if (!shadow.castChecked[at]) {
 			const key: Result<ProgramKey, ProgramError> = castIn(context.materials[at].program);
 			if (!key.ok) { return Result.err(key.error); }
+			const family: int32 = context.materials[at].appFamily;
+			if (family != 0 && familyOf(family).programFor(programRow(key.value)) < 0) {
+				return Result.err(ProgramError.AppMaterialRow);
+			}
 			const block: Readonly<UniformBlock> = context.materials[at].uniforms;
 			if (block.length > 0 && block.length < uniformBlockLength(key.value, block.slot)) {
 				return Result.err(ProgramError.BlockShort);

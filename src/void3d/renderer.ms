@@ -561,9 +561,11 @@ function writeEnvironment(renderer: Renderer): void {
 }
 
 function castError(error: ProgramError): RendererError {
-	return error == ProgramError.BlockShort
-		? RendererError.CasterBlock
-		: RendererError.ProgramNotCast;
+	return match (error) {
+		ProgramError.NotDrawn => RendererError.ProgramNotCast,
+		ProgramError.BlockShort => RendererError.CasterBlock,
+		ProgramError.AppMaterialRow => RendererError.AppMaterialRow,
+	};
 }
 
 function stopOnWrongShadow(call: string, found: ShadowKind): void {

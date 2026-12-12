@@ -444,6 +444,8 @@ export function doorLayout(layout: VertexLayout): int32 {
 export enum ProgramError {
 	NotDrawn,
 	BlockShort,
+	// The material's appMaterial family names no program for the row it would be drawn with.
+	AppMaterialRow,
 }
 
 export function residentOf(this key: ProgramKey): ProgramKey | null {
