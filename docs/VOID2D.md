@@ -514,7 +514,7 @@ Goal (the person, 2026-11-21): h2d parity, and performance at or above GPUI and 
 | F4 | h2d items built, every backend | 9(a) app shader, 9(b) views, 9(c) Anim cycles | API check + golden · six backends | all pass | 9(a) block-row dedup bug fixed (fbb45708); red: views/minimapHud D3D12 golden owed; GL core, Vulkan not run |
 | G1 | Retained compositing guard | an unrelated sibling edit re-runs no filter pass | pass count · Metal, D3D12 | 1 pass | green (78fb822a, abfb9ba8) |
 | X1 | Windows pairs | S1, U1, T1 on d87 (D3D12 via `desk.sh`; GetProcessTimes + DXGI present timing) | CPU, wall · d87 | ≤ reference | not built; needs the d87 console yes |
-| P1 | 10k displayed wall | present gate under AutoNoVsync (the person's 2026-10-23 contract) | person | — | recommend dropping it under AutoNoVsync as wgpu-hal does |
+| P1 | 10k displayed wall | present gate under AutoNoVsync (the person's 2026-10-23 contract) | person | — | dropped on macOS for every present mode (the person, 2026-12-13; 8979b2ed); the 10k wall not re-measured since |
 | P2 | Curve quality (old row 6) | 0.1 px / 0.25 px / analytic circles and rrects | person | — | recommend analytic |
 | P3 | Linux GPU performance | no Linux GPU host (rtx is llvmpipe) | person | — | recommend correctness-only until one exists |
 | P4 | Mobile | iOS/Android | person | — | recommend outside this closure |
