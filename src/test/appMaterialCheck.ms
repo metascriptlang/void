@@ -4,7 +4,18 @@ import { Vec4f } from "../shader/std";
 import { uniformSlotMask } from "../gpu/door";
 import { LitShaded, VertexWorld } from "../void3d/shader3d";
 import { Program } from "../void3d/program";
-import { ProgramKey, Preset, doorProgram } from "../void3d/gpu3d";
+import {
+	ProgramKey, ProgramError, Preset, doorProgram, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
+} from "../void3d/gpu3d";
+import { RenderState } from "../gpu/state";
+import { identity } from "../math/math3d";
+import {
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMaterial, reserveBlock,
+	reserveUniforms,
+} from "../void3d/draw";
+import { Material, Phase, ShadowCasting, TypedBlock, UniformBlock, withSegments, withShadows } from "../void3d/material";
+import { UniformError } from "../void3d/uniformPool";
+import { DirShadowMap, ShadowError, castsAll, create } from "../void3d/dirShadowMap";
 import { AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot, programFor, rowIndexOf } from "../void3d/appMaterial";
 
 struct TintBlock {
@@ -37,6 +48,9 @@ function lifted(v: VertexWorld, b: LiftBindings): VertexWorld {
 // A skinned row is not named: its programs take all eight uniform slots (appMaterial.ms
 // blockSlot), so a segment block has none left.
 appMaterial(liftedFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextured"], [lifted]);
+// Its own family: linked beside lit, the segment's block takes a different free slot in each row,
+// and blockSlot stops a family whose block moves between rows.
+appMaterial(liftedCasterFamily, ["shadowLit"], [lifted]);
 
 test "a family holds one program per row it names, in that order" {
 	assert tintedFamily.rows.length == 2;
@@ -62,23 +76,44 @@ test "the segments' block takes one slot the stock rows leave free" {
 	assert (uniformSlotMask(tintedFamily.programs[1]) & ((1 as uint32) << (slot as uint32))) != 0;
 }
 
+// Casters are checked before the frame draws, as pairProgram checks drawn rows: a family that
+// does not name the row a material is cast with is refused by name, not reached in the draw.
+function casterOf(family: AppMaterialFamily): Result<int32, ProgramError> {
+	const context: DrawContext = DrawContext.withGrowingUniforms(4096);
+	const map: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, 64);
+	const levels: Result<UniformBlock, UniformError> =
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
+	const lift: Result<TypedBlock<LiftBlock>, UniformError> =
+		reserveBlock<LiftBlock>(context, family.blockSlot());
+	if (!map.ok || !levels.ok || !lift.ok) { unreachable; }
+	const lit: Material = {
+		...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque).withShadows(ShadowCasting.On, false),
+		uniforms: levels.value,
+	};
+	const made: Result<MaterialId, MaterialError> =
+		addMaterial(context, lit.withSegments(family, lift.value.block));
+	if (!made.ok) { unreachable; }
+	const items: Vec<DrawItem> = [{
+		mesh: { store: context.serial, index: 0, generation: 1 }, material: made.value, world: identity(),
+	}];
+	return map.value.castsAll(items);
+}
+
+test "a family caster is refused by name unless the family names its shadow row" {
+	const refused = casterOf(liftedFamily);
+	assert !refused.ok && refused.error == ProgramError.AppMaterialRow;
+	const cast = casterOf(liftedCasterFamily);
+	assert cast.ok && cast.value == 1;
+}
+
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import { livePipelines } from "../gpu/door";
 	import { PipelineCache, empty, pipelineFor, closePipelines } from "../gpu/pipeline";
-	import { RenderState } from "../gpu/state";
 	import { SWAPCHAIN_LAYOUT } from "../gpu/target";
-	import {
-		VertexLayout, doorLayout, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT,
-		MATERIAL_UNIFORM_LENGTH,
-	} from "../void3d/gpu3d";
-	import { identity, vec3 } from "../math/math3d";
-	import {
-		DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMaterial,
-		addMeshData, reserveBlock, reserveUniforms,
-	} from "../void3d/draw";
-	import { Material, Phase, TypedBlock, UniformBlock, withSegments } from "../void3d/material";
-	import { UniformError } from "../void3d/uniformPool";
+	import { VertexLayout, doorLayout, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
+	import { vec3 } from "../math/math3d";
+	import { MeshUploadError, addMeshData } from "../void3d/draw";
 	import { MeshData, Rgba, addQuad } from "../void3d/meshData";
 	import {
 		ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, prepareFrame, endPrepared,
