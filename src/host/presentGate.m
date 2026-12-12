@@ -5,8 +5,7 @@
 #include <TargetConditionals.h>
 
 #include "presentGate.h"
-
-static const NSUInteger VOID_DRAWABLE_COUNT = 3;
+#include "metalSurface.h"
 
 @interface VoidPresentGate : NSObject {
 @public
@@ -20,8 +19,6 @@ static const NSUInteger VOID_DRAWABLE_COUNT = 3;
 
 void *voidPresentGateCreate(void *metalLayer) {
 	CAMetalLayer *layer = (__bridge CAMetalLayer *)metalLayer;
-	// A composited window keeps about three frames between acquire and display at 120 Hz:
-	// two drawables or an admission cap of two dropped to 40-80 fps (M1, 2026-10-22).
 	layer.maximumDrawableCount = VOID_DRAWABLE_COUNT;
 	VoidPresentGate *gate = [VoidPresentGate new];
 	atomic_init(&gate->pending, 0);

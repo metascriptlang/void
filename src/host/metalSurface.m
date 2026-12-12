@@ -5,7 +5,9 @@
 
 #include "metalSurface.h"
 #include "bridge.h"
+#if TARGET_OS_IOS
 #include "presentGate.h"
+#endif
 #include "viewsExports.h"
 #include "../gpu/door.h"
 #include "../platform/swapchain.h"
@@ -71,7 +73,11 @@ VoidMetalSurface *voidMetalSurfaceMake(void *native, int w, int h) {
 	VoidMetalSurface *s = (VoidMetalSurface *)calloc(1, sizeof(VoidMetalSurface));
 	if (!s) voidFail("voidViewCreate: out of memory for a Metal surface");
 	s->layer = (void *)CFBridgingRetain(layer);
+#if TARGET_OS_IOS
 	s->gate = voidPresentGateCreate(s->layer);
+#else
+	layer.maximumDrawableCount = VOID_DRAWABLE_COUNT;
+#endif
 	voidMetalSurfaceSize(s, w, h);
 	return s;
 }
@@ -95,7 +101,9 @@ int voidPlatformSurfaceAcquire(void *surface) {
 	s->drawable = NULL;
 	id<CAMetalDrawable> drawable = [(__bridge CAMetalLayer *)s->layer nextDrawable];
 	if (!drawable) return 0;
+#if TARGET_OS_IOS
 	voidPresentGateTrack(s->gate, (__bridge void *)drawable);
+#endif
 	s->drawable = (void *)CFBridgingRetain(drawable);
 	mtlSetDrawable(s->drawable);
 	return 1;
@@ -112,7 +120,9 @@ void voidPlatformSurfaceDestroy(void *surface) {
 		[(__bridge CAMetalLayer *)s->layer removeFromSuperlayer];
 		CFRelease(s->view);
 	}
+#if TARGET_OS_IOS
 	voidPresentGateRelease(s->gate);
+#endif
 	CFRelease(s->layer);
 	free(s);
 }

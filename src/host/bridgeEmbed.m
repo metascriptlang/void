@@ -13,12 +13,10 @@
 #include "../gpu/door.h"
 #include "../webgpu/metal/metal.h"
 #include "metalSurface.h"
-#include "presentGate.h"
 #include "appWindow.h"
 #include "../platform/macos/window.h"
 
 static CAMetalLayer *g_layer;
-static void *g_gate;
 static VoidMetalSurface s_window;
 
 // --- Lifecycle closures (driven by voidRun's loop) ---
@@ -28,11 +26,9 @@ static int s_frames = 0;
 
 static void tick(void) {
 	voidRestoreContextIfLost(voidWindowDoorSetup);
-	if (!voidPresentGateAdmits(g_gate)) return;
 	id<CAMetalDrawable> drawable = [g_layer nextDrawable];
 	if (!drawable) return;
 	s_window.drawable = (__bridge void *)drawable;
-	voidPresentGateTrack(g_gate, s_window.drawable);
 	mtlSetDrawable(s_window.drawable);
 	const int64_t started = voidFrameWorkStart();
 	voidCallClosure(s_frame);
@@ -59,7 +55,7 @@ static void windowInit(void) {
 	s_window.w = voidWindowWidth();
 	s_window.h = voidWindowHeight();
 	g_layer.drawableSize = CGSizeMake(s_window.w, s_window.h);
-	g_gate = voidPresentGateCreate((__bridge void *)g_layer);
+	g_layer.maximumDrawableCount = VOID_DRAWABLE_COUNT;
 	[view setLayer:g_layer];
 	voidCallClosure(s_init);
 }
@@ -165,7 +161,7 @@ static int windowIsVisible(VoidMetalSurface *s) {
 
 int voidPlatformSurfaceReady(void *surface) {
 	VoidMetalSurface *s = (VoidMetalSurface *)surface;
-	return windowIsVisible(s) && voidPresentGateAdmits(s->gate);
+	return windowIsVisible(s);
 }
 
 long long voidPlatformSurfaceNative(void *surface) { return (long long)(intptr_t)((VoidMetalSurface *)surface)->layer; }

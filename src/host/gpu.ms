@@ -15,7 +15,6 @@ when (macos && !voidDummy) {
 	@compile("../platform/macos/window.m", "-fobjc-arc");
 	@compile("./bridgeEmbed.m");
 	@compile("./metalSurface.m", "-fobjc-arc");
-	@compile("./presentGate.m", "-fobjc-arc");
 	@compile("./appWindowPlatform.c");
 	import "./appWindowExports";
 	import "./viewsExports";
