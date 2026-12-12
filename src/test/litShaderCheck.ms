@@ -17,6 +17,7 @@ import {
 	LitBindings,
 	LitKey,
 	SampleUv,
+	SurfaceIncoming,
 	TexturedAttributes,
 	UnlitBindings,
 	UvTransformBindings,
@@ -24,7 +25,9 @@ import {
 	VertexBindings,
 	linearToSrgb,
 	litFs,
+	litShade,
 	litTexturedFs,
+	pbrShade,
 	litTexturedVs,
 	colorKeyed,
 	distanceFade,
@@ -181,6 +184,33 @@ test "under white ambient light alone a surface keeps its colour; the normal tar
 	);
 	assert near(out.color.rgb, vec3f(0.8, 0.4, 0.1)) && within(out.color.a, 0.75);
 	assert near(out.normal.xyz, vec3f(0.5, 0.5, 1.0)) && within(out.normal.w, 1.0);
+}
+
+// Godot's fragment() EMISSION: linear light added after every light, not times the albedo.
+test "a surface's emission adds to its lit colour in linear light, black albedo included" {
+	const b = plainBindings();
+	const dark: SurfaceIncoming = {
+		normal: vec3f(0.0, 0.0, 1.0), position: vec3f(0.0, 0.0, -1.0), albedo: vec3f(0.0), alpha: 0.5,
+		emission: vec3f(0.25, 0.5, 0.0),
+	};
+	const glow = litShade(dark, dark.normal, vec2f(0.0), b, plainKey());
+	assert near(srgbToLinear(glow.rgb), dark.emission) && within(glow.a, 0.5);
+	const lit: SurfaceIncoming = {
+		normal: dark.normal, position: dark.position, albedo: vec3f(0.5, 0.25, 0.125), alpha: 1.0,
+		emission: dark.emission,
+	};
+	const plain: SurfaceIncoming = {
+		normal: lit.normal, position: lit.position, albedo: lit.albedo, alpha: 1.0,
+		emission: vec3f(0.0),
+	};
+	const both = srgbToLinear(litShade(lit, lit.normal, vec2f(0.0), b, plainKey()).rgb);
+	assert near(both, lit.albedo + lit.emission);
+	const values = vec3f(0.0, 0.5, 1.0);
+	const specular = vec4f(1.0, 1.0, 1.0, 0.5);
+	const key: LitKey = { pbr: true };
+	const pbrBoth = srgbToLinear(pbrShade(lit, lit.normal, vec2f(0.0), b, key, values, specular).rgb);
+	const pbrPlain = srgbToLinear(pbrShade(plain, lit.normal, vec2f(0.0), b, key, values, specular).rgb);
+	assert near(pbrBoth - pbrPlain, lit.emission);
 }
 
 test "a white texel leaves the lit and the unlit surface as the vertex colour" {

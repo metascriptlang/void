@@ -2,7 +2,7 @@ import { shaderBuild, shaderModuleOf } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
 import { Vec4f, clamp, dot, length, max, mix, step } from "../shader/std";
 import { uniformSlotMask } from "../gpu/door";
-import { AmbientIncoming, LightIncoming, LitShaded, VertexWorld } from "../void3d/shader3d";
+import { AmbientIncoming, LightIncoming, LitShaded, SurfaceIncoming, VertexWorld } from "../void3d/shader3d";
 import { Program } from "../void3d/program";
 import {
 	ProgramKey, ProgramError, Preset, doorProgram, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
@@ -90,6 +90,25 @@ function raised(v: VertexWorld, b: ToonBindings): VertexWorld {
 }
 
 appMaterial(toonFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextured"], [raised, stepped, hemisphere]);
+
+struct GlowBlock {
+	glow: Vec4f;
+}
+
+struct GlowBindings {
+	glowParams: GlowBlock;
+}
+
+// Godot's fragment(): ALBEDO dimmed and EMISSION set per fragment, before any light.
+function glowing(surface: SurfaceIncoming, b: GlowBindings): SurfaceIncoming {
+	return {
+		normal: surface.normal, position: surface.position,
+		albedo: surface.albedo * b.glowParams.glow.w, alpha: surface.alpha,
+		emission: b.glowParams.glow.xyz,
+	};
+}
+
+appMaterial(glowFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextured", "litPbr", "litTexturedPbr"], [glowing]);
 
 test "a family holds one program per row it names, in that order" {
 	assert tintedFamily.rows.length == 2;
@@ -227,5 +246,13 @@ test "a VertexWorld segment links into the core and pixel-art lit rows with its 
 	const slot: int32 = liftedFamily.blockSlot();
 	for (let k = 0; k < 4; k++) {
 		assert (uniformSlotMask(liftedFamily.programs[k]) & ((1 as uint32) << (slot as uint32))) != 0;
+	}
+}
+
+test "a SurfaceIncoming segment links into the lit rows, core, pixel-art and PBR, with its block" {
+	assert glowFamily.programs.length == 6;
+	const slot: int32 = glowFamily.blockSlot();
+	for (let k = 0; k < 6; k++) {
+		assert (uniformSlotMask(glowFamily.programs[k]) & ((1 as uint32) << (slot as uint32))) != 0;
 	}
 }
