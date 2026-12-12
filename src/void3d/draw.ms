@@ -21,6 +21,7 @@ import {
 	vertexLayoutOf,
 	readsInstanceRows,
 	doorProgram,
+	doorLayout,
 	programRow,
 	applyPipeline,
 	applyBindings,
@@ -133,10 +134,9 @@ import {
 	STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
 } from "./frameSteps";
 import { BILLBOARD_INSTANCE_STRIDE } from "./billboard";
-import { PipelineCache, IndexType, closePipelines } from "../gpu/pipeline";
+import { PipelineCache, IndexType, closePipelines, pipelineFor } from "../gpu/pipeline";
 import { DoorStorageBinding, doorAppendBufferOf } from "../gpu/doorGpu.ms";
 import { applyStorageBindings } from "../gpu/draw";
-import { pipelineFor } from "./gpu3d";
 import { TargetLayout, RenderTarget } from "../gpu/target";
 import {
 	UniformPool,
@@ -2469,7 +2469,6 @@ let pipelineMemo: PipelineMemo | null = null;
 
 function pipelineOf(
 	this context: DrawContext,
-	program: ProgramKey,
 	doorId: int32,
 	mesh: GpuMesh,
 	layout: VertexLayout,
@@ -2487,7 +2486,8 @@ function pipelineOf(
 		context.pipelines.shaders[doorId] != 0;
 	if (memo !== null && memo.holds(asked, shaderLive)) { return memo.pipeline; }
 	const pipeline: uint32 = pipelineFor(
-		context.pipelines, program, asked.layout, asked.indexed, state, asked.targets, asked.format,
+		context.pipelines, doorId, doorLayout(asked.layout), asked.indexed, state, asked.targets,
+		asked.format,
 	);
 	pipelineMemo = { ...asked, pipeline: pipeline };
 	return pipeline;
@@ -2549,7 +2549,7 @@ function drawStaged(
 	const globalProgram: int32 = material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
 	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
 	const pipeline: uint32 =
-		context.pipelineOf(program, globalProgram, mesh, layout, state, targets);
+		context.pipelineOf(globalProgram, mesh, layout, state, targets);
 	applyPipeline(pipeline);
 	if (state.stencil != null) { applyStencilReference(state.stencil.reference); }
 	if (kept != 0) {
