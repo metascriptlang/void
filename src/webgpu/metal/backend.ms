@@ -204,6 +204,7 @@ import {
 	mtlPipelineReset,
 	mtlPresentDrawable,
 	mtlQueueNative,
+	mtlCommandBufferNative,
 	mtlReleaseBuffer,
 	mtlReleaseDepthState,
 	mtlReleaseDevice,
@@ -828,6 +829,8 @@ export function nativeTexture(texture: GPUTexture): Ptr<void> {
 }
 
 export function nativeQueue(): Ptr<void> { return mtlQueueNative(queue); }
+
+export function nativeCommandBuffer(): Ptr<void> { return mtlCommandBufferNative(commandBuffer); }
 
 // A CPU write waits for the oldest frame in flight as a pass does (sokol _sg_mtl_begin_pass):
 // it lands in a copy the frame before last may still read.

@@ -103,6 +103,7 @@ void mtlReleaseQueue(MtlQueue queue) { [(id<MTLCommandQueue>)queue release]; }
 MtlTexture mtlTextureFrom(void *native) { return (MtlTexture)native; }
 void *mtlTextureNative(MtlTexture texture) { return texture; }
 void *mtlQueueNative(MtlQueue queue) { return queue; }
+void *mtlCommandBufferNative(MtlCommandBuffer commandBuffer) { return commandBuffer; }
 
 void mtlFrameSemaphoreCreate(int32_t framesInFlight) {
 	if (framesInFlight >= SUBMITTED_RING) {
@@ -156,8 +157,11 @@ void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame) {
 	mtlCommit(commandBuffer);
 }
 
+// The begin's retain ends at commit: the queue keeps the buffer until it completes, and
+// mtlCommitFrame's ring keeps its own for mtlWaitFrame (sokol_gfx 2e75443d :17177-17179, :17244).
 void mtlCommit(MtlCommandBuffer commandBuffer) {
 	[(id<MTLCommandBuffer>)commandBuffer commit];
+	[(id<MTLCommandBuffer>)commandBuffer release];
 }
 
 // Waits for the frame command buffer that ran `frame`'s work, as wgpu maps a buffer once the
