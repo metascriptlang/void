@@ -330,6 +330,9 @@ export struct GPUShaderModuleDescriptor {
 	// WGSL vertex_index, GLSL gl_VertexID and MSL vertex_id include firstVertex and baseVertex but HLSL SV_VertexID
 	// does not: a draw with either != 0 on a vertex stage that reads it stops instead of differing per backend.
 	readsVertexIndex: boolean;
+	// Dawn's ShaderModuleCompilationOptions.strictMath: on Metal, safe math (NaN and infinity kept,
+	// no reassociation) where the default is relaxed. Read where MSL compiles at load.
+	strictMath: boolean;
 	workgroupSize: int32[3];
 	bindings: GPUShaderBinding[GPU_MAX_SHADER_BINDINGS];
 	attributes: GPUShaderAttribute[GPU_MAX_VERTEX_ATTRIBUTES];

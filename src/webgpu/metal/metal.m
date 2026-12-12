@@ -411,11 +411,17 @@ MtlSampler mtlNewSampler(
 
 void mtlReleaseSampler(MtlSampler sampler) { deferRelease((id<MTLSamplerState>)sampler); }
 
-MtlLibrary mtlNewLibrary(MtlDevice device, const char *source) {
+// Dawn da6952f30 (ShaderModuleMTL.mm:441-449, :543): relaxed math unless the module asks for strict
+// math; before macOS 15 and iOS 18 only fastMathEnabled exists.
+MtlLibrary mtlNewLibrary(MtlDevice device, const char *source, int strictMath) {
 	@autoreleasepool {
 		NSError *error = nil;
 		MTLCompileOptions *options = [[MTLCompileOptions new] autorelease];
-		options.fastMathEnabled = NO;
+		if (@available(macOS 15.0, iOS 18.0, *)) {
+			options.mathMode = strictMath ? MTLMathModeSafe : MTLMathModeRelaxed;
+		} else {
+			options.fastMathEnabled = !strictMath;
+		}
 		id<MTLLibrary> library = [(id<MTLDevice>)device
 			newLibraryWithSource:[NSString stringWithUTF8String:source]
 			options:options

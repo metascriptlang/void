@@ -1139,8 +1139,11 @@ export function destroySampler(sampler: GPUSampler): void {
 	vacate(samplers, sampler.id);
 }
 
-function compileLibrary(code: string, bytecode: Readonly<Vec<uint8>>, stage: string, label: string | null): Ptr<MtlLibraryImpl> {
+function compileLibrary(code: string, bytecode: Readonly<Vec<uint8>>, stage: string, label: string | null, strictMath: boolean): Ptr<MtlLibraryImpl> {
 	if (bytecode.length > 0 && mtlTakesBytecode() != 0) {
+		if (strictMath) {
+			stop(`${labelOf(label)} asks for strictMath with precompiled ${stage} bytecode, which was built relaxed; give it MSL`);
+		}
 		const loaded = mtlNewLibraryFromBytes(device, bytecode[0], bytecode.length as int64);
 		if (loaded == null) {
 			const log: string = mtlErrorLog() as string;
@@ -1151,7 +1154,7 @@ function compileLibrary(code: string, bytecode: Readonly<Vec<uint8>>, stage: str
 	if (code == "") {
 		stop(`the ${stage} of ${labelOf(label)} has no MSL and no bytecode this device takes`);
 	}
-	const library = mtlNewLibrary(device, code);
+	const library = mtlNewLibrary(device, code, strictMath ? 1 : 0);
 	if (library == null) {
 		const log: string = mtlErrorLog() as string;
 		stop(`the ${stage} MSL of ${labelOf(label)} does not compile:\n${log}`);
@@ -1201,11 +1204,11 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		}
 		slot.workgroup = size;
 		slot.computeEntry = descriptor.computeEntryPoint == "" ? "_main" : descriptor.computeEntryPoint;
-		slot.computeLibrary = compileLibrary(descriptor.computeCode, descriptor.computeBytecode, "compute", descriptor.label);
+		slot.computeLibrary = compileLibrary(descriptor.computeCode, descriptor.computeBytecode, "compute", descriptor.label, descriptor.strictMath);
 		slot.compute = entryFunction(slot.computeLibrary, slot.computeEntry, "compute", descriptor.label);
 	} else {
-		slot.vertexLibrary = compileLibrary(descriptor.vertexCode, descriptor.vertexBytecode, "vertex", descriptor.label);
-		slot.fragmentLibrary = compileLibrary(descriptor.fragmentCode, descriptor.fragmentBytecode, "fragment", descriptor.label);
+		slot.vertexLibrary = compileLibrary(descriptor.vertexCode, descriptor.vertexBytecode, "vertex", descriptor.label, descriptor.strictMath);
+		slot.fragmentLibrary = compileLibrary(descriptor.fragmentCode, descriptor.fragmentBytecode, "fragment", descriptor.label, descriptor.strictMath);
 		slot.vertex = entryFunction(slot.vertexLibrary, descriptor.vertexEntryPoint, "vertex", descriptor.label);
 		slot.fragment = entryFunction(slot.fragmentLibrary, descriptor.fragmentEntryPoint, "fragment", descriptor.label);
 	}

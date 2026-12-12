@@ -131,7 +131,7 @@ MtlSampler mtlNewSampler(
 	const char *label);
 void mtlReleaseSampler(MtlSampler sampler);
 
-MtlLibrary mtlNewLibrary(MtlDevice device, const char *source);
+MtlLibrary mtlNewLibrary(MtlDevice device, const char *source, int strictMath);
 int32_t mtlTakesBytecode(void);
 MtlLibrary mtlNewLibraryFromBytes(MtlDevice device, const uint8_t *bytes, int64_t size);
 MtlFunction mtlNewFunction(MtlLibrary library, const char *entryPoint);

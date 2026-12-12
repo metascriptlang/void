@@ -11,15 +11,15 @@ class MetallibStage {
 }
 
 // What each Metal language compiles with: the SDK, MSL 2.4 and the OS it starts on (iOS 15.0 as in
-// scripts/iosDevice.sh, macOS 12.0; the printed stages compile down to MSL 2.2) and safe math, so a
-// NaN compare gives the result the other backends give. A blob built for a newer OS or MSL
-// than the device has fails newLibraryWithData.
+// scripts/iosDevice.sh, macOS 12.0; the printed stages compile down to MSL 2.2) and relaxed math,
+// Dawn's default (the person, 2026-12-13). A blob built for a newer OS or MSL than the device
+// has fails newLibraryWithData.
 export function metalFlags(language: string): string[] {
 	if (language == "metal_macos") {
-		return ["macosx", "-std=macos-metal2.4", "-mmacosx-version-min=12.0", "-fno-fast-math"];
+		return ["macosx", "-std=macos-metal2.4", "-mmacosx-version-min=12.0", "-fmetal-math-mode=relaxed"];
 	}
 	if (language == "metal_ios") {
-		return ["iphoneos", "-std=ios-metal2.4", "-miphoneos-version-min=15.0", "-fno-fast-math"];
+		return ["iphoneos", "-std=ios-metal2.4", "-miphoneos-version-min=15.0", "-fmetal-math-mode=relaxed"];
 	}
 	if (language == "spirv" || language == "wgsl" || language == "glsl300es" || language == "glsl430" ||
 		language == "hlsl5") { return []; }
