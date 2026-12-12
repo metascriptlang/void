@@ -1,6 +1,6 @@
 import { shaderBuild, shaderModuleOf } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
-import { Vec4f, dot, mix, step } from "../shader/std";
+import { Vec4f, clamp, dot, length, max, mix, step } from "../shader/std";
 import { uniformSlotMask } from "../gpu/door";
 import { AmbientIncoming, LightIncoming, LitShaded, VertexWorld } from "../void3d/shader3d";
 import { Program } from "../void3d/program";
@@ -62,14 +62,17 @@ struct ToonBindings {
 	toonParams: ToonBlock;
 }
 
-// Godot light(): N.L from [-1, 1] stepped at ramp.x, as a toon ramp texture does.
+// Godot light(): N.L from [-1, 1] stepped at ramp.x, as a toon ramp texture does; a record (range
+// above 0) fades by its own distance, the sun does not.
 function stepped(light: LightIncoming, b: ToonBindings): LightIncoming {
 	const facing = dot(light.normal, light.direction) * 0.5 + 0.5;
-	const level = step(b.toonParams.ramp.x, facing) * light.attenuation;
+	const toLight = length(light.lightPosition - light.position) / max(light.range, 0.0001);
+	const reach = mix(1.0, clamp(1.0 - toLight, 0.0, 1.0), step(0.0001, light.range));
+	const level = step(b.toonParams.ramp.x, facing) * light.attenuation * reach;
 	return {
 		normal: light.normal, position: light.position, albedo: light.albedo,
 		direction: light.direction, color: light.color, attenuation: light.attenuation,
-		diffuse: light.color * level,
+		lightPosition: light.lightPosition, range: light.range, diffuse: light.color * level,
 	};
 }
 
