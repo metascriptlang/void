@@ -1,8 +1,8 @@
 import { shaderBuild, shaderModuleOf } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
-import { Vec4f } from "../shader/std";
+import { Vec4f, dot, mix, step } from "../shader/std";
 import { uniformSlotMask } from "../gpu/door";
-import { LitShaded, VertexWorld } from "../void3d/shader3d";
+import { AmbientIncoming, LightIncoming, LitShaded, VertexWorld } from "../void3d/shader3d";
 import { Program } from "../void3d/program";
 import {
 	ProgramKey, ProgramError, Preset, doorProgram, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
@@ -51,6 +51,42 @@ appMaterial(liftedFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitText
 // Its own family: linked beside lit, the segment's block takes a different free slot in each row,
 // and blockSlot stops a family whose block moves between rows.
 appMaterial(liftedCasterFamily, ["shadowLit"], [lifted]);
+
+struct ToonBlock {
+	ramp: Vec4f;
+	ground: Vec4f;
+	sky: Vec4f;
+}
+
+struct ToonBindings {
+	toonParams: ToonBlock;
+}
+
+// Godot light(): N.L from [-1, 1] stepped at ramp.x, as a toon ramp texture does.
+function stepped(light: LightIncoming, b: ToonBindings): LightIncoming {
+	const facing = dot(light.normal, light.direction) * 0.5 + 0.5;
+	const level = step(b.toonParams.ramp.x, facing) * light.attenuation;
+	return {
+		normal: light.normal, position: light.position, albedo: light.albedo,
+		direction: light.direction, color: light.color, attenuation: light.attenuation,
+		diffuse: light.color * level,
+	};
+}
+
+// A hemisphere for the ambient term, ground to sky by the normal's height.
+function hemisphere(ambient: AmbientIncoming, b: ToonBindings): AmbientIncoming {
+	return {
+		normal: ambient.normal, position: ambient.position, albedo: ambient.albedo,
+		light: mix(b.toonParams.ground.xyz, b.toonParams.sky.xyz, ambient.normal.y * 0.5 + 0.5),
+	};
+}
+
+// A vertex segment reading the same block, as a wind sway beside the toon light does.
+function raised(v: VertexWorld, b: ToonBindings): VertexWorld {
+	return { local: v.local, position: v.position + b.toonParams.sky.xyz * v.local.y, normal: v.normal };
+}
+
+appMaterial(toonFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextured"], [raised, stepped, hemisphere]);
 
 test "a family holds one program per row it names, in that order" {
 	assert tintedFamily.rows.length == 2;
@@ -171,6 +207,15 @@ when (voidDummy) {
 		assert first != 0 && again == first && livePipelines() == built;
 		closePipelines(cache);
 		doorShutdown();
+	}
+}
+
+test "vertex, light and ambient segments link into the lit rows reading one block" {
+	assert toonFamily.programs.length == 4;
+	const slot: int32 = toonFamily.blockSlot();
+	for (let k = 0; k < 4; k++) {
+		assert (uniformSlotMask(toonFamily.programs[k]) & ((1 as uint32) << (slot as uint32))) != 0;
+		assert toonFamily.programs[k] != liftedFamily.programs[k];
 	}
 }
 
