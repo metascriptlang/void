@@ -268,6 +268,7 @@ import "./particleShaderCheck";
 import "./particleCurveCheck";
 import "./particleSystemCheck";
 import "./particleEffectCheck";
+import "./particleEffectJsonCheck";
 import "./particles2dCheck";
 import "./particleWriterCheck";
 import "./particleTrailCheck";
