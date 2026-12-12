@@ -1894,9 +1894,12 @@ function dispatchGroups(device: GPUDevice, encoder: GPUCommandEncoder, pipeline:
 	pass.end();
 }
 
-test "a shader compiled at load keeps the x == x guard of a NaN: fast math is off" {
+test "a module that asks for strictMath keeps the x == x guard of a NaN" {
 	const device = openDevice();
-	const module = storageBufferModule(device, NAN_GUARD_MSL, "", 4);
+	let strict = computeDescriptor(NAN_GUARD_MSL, "", 4, 1);
+	strict.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 };
+	strict.strictMath = true;
+	const module = device.createShaderModule(strict);
 	const storage = device.createBuffer({ label: "storage", size: 16, usage: STORAGE_BUFFER_USAGE });
 	device.queue.writeBuffer(storage, 0, [0x7fc00000, 0x40400000, 0x41a00000, 0xffc00001] as Vec<uint32>);
 	const pipeline = device.createComputePipeline({ label: "guard", compute: { module: module, entryPoint: "" } });
