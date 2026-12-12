@@ -2470,10 +2470,12 @@ export function pbrShade(
 
 // The lit surface: its colour (the vertex colour, times the texel when textured) under the
 // ambient, directional and point lights, saturated as the material says.
-// The hook sites an app segment lights a surface at (appMaterial.ms), Godot's light() for the sun:
-// `direction` points toward the light, `color` is linear and carries the light's power,
-// `attenuation` is the shadow factor, `albedo` is the linear surface colour the sum is multiplied
-// by, and `diffuse` is Void's term (color * max(N.L, 0) * attenuation), which a segment replaces.
+// The hook site an app segment lights a surface at (appMaterial.ms), Godot's light(), once for the
+// sun and once per light record: `direction` points toward the light, `color` is linear and
+// carries the light's power, `attenuation` is the shadow factor, `albedo` is the linear surface
+// colour the sum is multiplied by, and `diffuse` is Void's term, which a segment replaces. A
+// record gives its raw `lightPosition` and `range` (0 for the sun), so a segment applies its own
+// falloff; a spot's cone and a cookie are in Void's `diffuse` only.
 export struct LightIncoming {
 	normal: Vec3f;
 	position: Vec3f;
@@ -2481,7 +2483,31 @@ export struct LightIncoming {
 	direction: Vec3f;
 	color: Vec3f;
 	attenuation: float32;
+	lightPosition: Vec3f;
+	range: float32;
 	diffuse: Vec3f;
+}
+
+function lightDiffuse(incoming: LightIncoming): Vec3f {
+	return hook(incoming).diffuse;
+}
+
+// A light record's term: `diffuse` is Void's, already times `shadow`.
+export function recordDiffuse(
+	n: Vec3f,
+	position: Vec3f,
+	albedo: Vec3f,
+	at: Vec4f,
+	tint: Vec4f,
+	shadow: float32,
+	diffuse: Vec3f,
+): Vec3f {
+	const incoming: LightIncoming = {
+		normal: n, position: position, albedo: albedo, direction: normalize(at.xyz - position),
+		color: srgbToLinear(tint.rgb) * at.w, attenuation: shadow, lightPosition: at.xyz,
+		range: tint.a, diffuse: diffuse,
+	};
+	return lightDiffuse(incoming);
 }
 
 // The ambient term before any light is added, linear, per surface point: a segment replaces
@@ -2504,9 +2530,10 @@ export function sunDiffuse(
 ): Vec3f {
 	const incoming: LightIncoming = {
 		normal: n, position: position, albedo: albedo, direction: direction, color: color * power,
-		attenuation: shadow, diffuse: color * (max(dot(n, direction), 0.0) * (power * shadow)),
+		attenuation: shadow, lightPosition: vec3f(0.0), range: 0.0,
+		diffuse: color * (max(dot(n, direction), 0.0) * (power * shadow)),
 	};
-	return hook(incoming).diffuse;
+	return lightDiffuse(incoming);
 }
 
 export function ambientLight(n: Vec3f, position: Vec3f, albedo: Vec3f, light: Vec3f): Vec3f {
@@ -2552,12 +2579,13 @@ export function litShade(
 			lit = lightAt(position, n, at, tint, litTexelOf(b, i, 2), litTexelOf(b, i, 3),
 				litTexelOf(b, i, 4), litTexelOf(b, i, 5));
 		}
+		const shadow = recordShadowAt(position, surfaceNormal, b, key, i);
+		light = light + recordDiffuse(n, position, surface, at, tint, shadow, lit * shadow);
 		if (key.forwardSpecular) {
 			const shine = recordSpecularAt(position, n, at, tint, litTexelOf(b, i, 2),
 				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
-			lit = lit + (cookie.w > 0.5 ? shine * cookie.rgb : shine);
+			light = light + (cookie.w > 0.5 ? shine * cookie.rgb : shine) * shadow;
 		}
-		light = light + lit * recordShadowAt(position, surfaceNormal, b, key, i);
 	}
 	return vec4f(linearToSrgb(surface * light), surfaceColor.a);
 }

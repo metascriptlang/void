@@ -63,6 +63,7 @@ import {
 	sinusUv,
 	dirShadowAt,
 	ambientLight,
+	recordDiffuse,
 	sunDiffuse,
 	dissolveEdgeOf,
 	distanceFade,
@@ -264,7 +265,8 @@ export function toonShade(
 		const i = litLightOf(b, cluster, k);
 		const at = litTexelOf(b, i, 0);
 		const tint = litTexelOf(b, i, 1);
-		light = light + toonPointLightAt(position, n, at, tint, 1.0, params.x);
+		light = light + recordDiffuse(n, position, surface, at, tint, 1.0,
+			toonPointLightAt(position, n, at, tint, 1.0, params.x));
 		if (key.forwardSpecular) {
 			light = light + recordSpecularAt(position, n, at, tint, litTexelOf(b, i, 2),
 				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
