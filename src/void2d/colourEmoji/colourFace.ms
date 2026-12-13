@@ -1,4 +1,4 @@
-import { decodePng, pngFailureReason } from "../../assets/png";
+import { decodePng } from "../../assets/png";
 
 export const COLOUR_OK: int32 = 0;
 export const COLOUR_NONE: int32 = 1;
@@ -1171,11 +1171,7 @@ export function colourGlyphBox(
 	return status;
 }
 
-function pngReason(): string {
-	const reason = pngFailureReason();
-	if (reason == null) {
-		return "the decoded size changed";
-	}
+function pngReason(reason: string): string {
 	let text = "";
 	for (let i: int32 = 0; i < reason.length && i < 63; i++) {
 		text += printable(reason.charCodeAt(i));
@@ -1277,7 +1273,7 @@ export function colourGlyphRender(
 		decoded.value.height != bitmap.height
 	) {
 		console.error(
-			`void2d: colour glyph ${glyph}: the PNG does not decode: ${pngReason()}`,
+			`void2d: colour glyph ${glyph}: the PNG does not decode: ${decoded.ok ? "the decoded size changed" : pngReason(decoded.error)}`,
 		);
 		return !decoded.ok && decoded.error == "outofmem"
 			? COLOUR_NO_MEMORY
