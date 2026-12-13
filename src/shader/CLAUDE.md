@@ -91,9 +91,11 @@ later replaces the hand-written GLSL source of each base.
   a function with the name and the IR of one already linked is that one, and other functions
   and constants are renamed on a clash. An effect on a phase with no hook site is
   refused. Once the unread declarations are dropped, `link` numbers every resource still at
-  binding -1 within its group (blocks, views, samplers) at the next binding past the highest one there, in link order, as
-  Heaps' `hxsl/Flatten.hx` `packTextures` and `packBuffers` give each var the next position of its
-  kind; a block stays its own block. A group past `slotLimit` (`layout.ms`: 8 blocks, 16 views,
+  binding -1 within its group (blocks, views, samplers) at the lowest binding no resource there holds, in link order, as
+  Heaps' `hxsl/Flatten.hx` `packTextures` and `packBuffers` number each var densely, never past a
+  free position (:423-460); a block stays its own block. A skinned row reads 5 of the 8 block
+  slots, so a family block lands at the slot its unskinned row gives (trace:
+  `~/metascript/.wt/traces/void-worker/uniform-slots.md`). A group past `slotLimit` (`layout.ms`: 8 blocks, 16 views,
   16 samplers, the slots the door builds bind groups for) is refused, naming the effect and the resource. Then a member name one stage
   reads from two blocks is refused unless they sit at one binding (HLSL prefixes each member,
   GLSL 430/ES flattens a block into a vec4 array, WGSL and MSL name it through its block, and
