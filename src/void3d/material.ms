@@ -166,6 +166,9 @@ export struct Material {
 	// program for the row its key is drawn with, and binds `appBlock` at the family's block slot.
 	appFamily: int32;
 	appBlock: UniformBlock;
+	// Bound at the family's view slots in its segments' declaration order; segment sampler k reads
+	// with appTextures[k]'s sampler, as a Bevy AsBindGroup handle binds its image and sampler.
+	appTextures: Vec<TextureId>;
 	// h3d.mat.Pass.layer: a list draws lower layers first, before any other order it has.
 	layer: int32;
 	castShadows: ShadowCasting;
@@ -289,8 +292,12 @@ export function withSegments(this material: Material, family: AppMaterialFamily,
 	return { ...material, appFamily: family.id, appBlock: block };
 }
 
+export function withSegmentTextures(this material: Material, textures: Vec<TextureId>): Material {
+	return { ...material, appTextures: textures };
+}
+
 // The culling the shadow pass draws the material with.
-export function shadowFace(this material: Material): Face {
+export function shadowFace(this material: Readonly<Material>): Face {
 	return match (material.shadowCulling) {
 		ShadowCulling.Main => material.pass.culling,
 		ShadowCulling.None => Face.None,

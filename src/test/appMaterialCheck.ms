@@ -1,8 +1,12 @@
 import { shaderBuild, shaderModuleOf } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
-import { Vec4f, clamp, dot, length, max, mix, step } from "../shader/std";
-import { uniformSlotMask } from "../gpu/door";
-import { AmbientIncoming, LightIncoming, LitShaded, SurfaceIncoming, VertexWorld } from "../void3d/shader3d";
+import {
+	Sampler, Texture2d, Vec2f, Vec4f, clamp, cos, dot, length, max, mix, sin, step, textureSample, vec2f, vec4f,
+} from "../shader/std";
+import { samplerSlotMask, textureSlotMask, uniformSlotMask } from "../gpu/door";
+import {
+	AmbientIncoming, LightIncoming, LitShaded, SurfaceIncoming, SurfaceTexel, VertexWorld,
+} from "../void3d/shader3d";
 import { Program } from "../void3d/program";
 import {
 	ProgramKey, ProgramError, Preset, doorProgram, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
@@ -16,7 +20,10 @@ import {
 import { Material, Phase, ShadowCasting, TypedBlock, UniformBlock, withSegments, withShadows } from "../void3d/material";
 import { UniformError } from "../void3d/uniformPool";
 import { DirShadowMap, ShadowError, castsAll, create } from "../void3d/dirShadowMap";
-import { AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot, programFor, rowIndexOf, slotIn } from "../void3d/appMaterial";
+import {
+	AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot, programFor, rowIndexOf, samplersIn, slotIn,
+	viewsIn,
+} from "../void3d/appMaterial";
 
 struct TintBlock {
 	tint: Vec4f;
@@ -114,6 +121,37 @@ appMaterial(skinnedToonFamily, ["lit", "skinLit", "skinPixelArtLit", "skinLitTex
 
 appMaterial(castingToonFamily, ["lit", "litShadowed", "shadowLit", "skinLit", "skinLitShadowed", "skinShadowLit"], [raised, stepped, hemisphere]);
 
+struct RaysBlock {
+	glow: Vec4f;
+}
+
+struct RaysBindings {
+	raysParams: RaysBlock;
+	rays: Texture2d;
+	border: Texture2d;
+	raysSampler: Sampler;
+}
+
+// Godot's RotateUVAnimated about the centre, by `turn` radians.
+export function turnedUv(uv: Vec2f, turn: float32): Vec2f {
+	const centred = uv - vec2f(0.5, 0.5);
+	const c = cos(turn);
+	const s = sin(turn);
+	return vec2f(centred.x * c - centred.y * s, centred.x * s + centred.y * c) + vec2f(0.5, 0.5);
+}
+
+// The card glow's core: rays turned by time (glow.x), masked by the border's alpha, faded by glow.y.
+export function raysTexel(surface: SurfaceTexel, b: RaysBindings): SurfaceTexel {
+	const rays = textureSample(b.rays, b.raysSampler, turnedUv(surface.surfaceUv, b.raysParams.glow.x));
+	const border = textureSample(b.border, b.raysSampler, surface.surfaceUv);
+	return {
+		texel: vec4f(rays.rgb * border.a, border.a * b.raysParams.glow.y),
+		surfaceUv: surface.surfaceUv, noise: surface.noise,
+	};
+}
+
+appMaterial(raysFamily, ["unlitTextured", "litTextured", "shadowUnlitTexturedCutout"], [raysTexel]);
+
 test "a family holds one program per row it names, in that order" {
 	assert tintedFamily.rows.length == 2;
 	assert tintedFamily.rows[0] == rowIndexOf("litTextured");
@@ -188,6 +226,10 @@ when (voidDummy) {
 	import { vec3 } from "../math/math3d";
 	import { MeshUploadError, addMeshData } from "../void3d/draw";
 	import { MeshData, Rgba, addQuad } from "../void3d/meshData";
+	import { TextureData, TextureId, TextureUploadError } from "../void3d/texture";
+	import { addTexture, releaseMaterial, keepsItsTexture } from "../void3d/draw";
+	import { FilterMode, Wrap } from "../gpu/state";
+	import { withSegmentTextures } from "../void3d/material";
 	import {
 		ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, prepareFrame, endPrepared,
 	} from "../void3d/forwardRenderer";
@@ -245,6 +287,36 @@ when (voidDummy) {
 		closePipelines(cache);
 		doorShutdown();
 	}
+
+	test "a family material names one live texture per texture its segments add, and holds them" {
+		doorSetup(null, null, 2, 0, 1);
+		const context: DrawContext = DrawContext.withGrowingUniforms(4096);
+		const pixels: uint32[] = [0xffffffff];
+		const white: TextureData = {
+			pixels: pixels, width: 1, height: 1, filter: FilterMode.Linear, wrap: Wrap.Repeat,
+		};
+		const rays: Result<TextureId, TextureUploadError> = addTexture(context, white);
+		const border: Result<TextureId, TextureUploadError> = addTexture(context, white);
+		const glow: Result<TypedBlock<RaysBlock>, UniformError> =
+			reserveBlock<RaysBlock>(context, raysFamily.blockSlot());
+		assert rays.ok && border.ok && glow.ok;
+		const based: Material = {
+			...Material.plain(Program.UnlitTextured, RenderState.defaults(), Phase.Opaque),
+			texture: rays.value,
+		};
+		const unlit: Material = based.withSegments(raysFamily, glow.value.block);
+		const short: Result<MaterialId, MaterialError> =
+			addMaterial(context, unlit.withSegmentTextures([rays.value]));
+		assert !short.ok && short.error == MaterialError.AppTextureCount;
+		const made: Result<MaterialId, MaterialError> =
+			addMaterial(context, unlit.withSegmentTextures([rays.value, border.value]));
+		assert made.ok;
+		assert context.texturePins[border.value.index] == 1, "the material pins the segment texture";
+		assert context.keepsItsTexture(made.value);
+		assert releaseMaterial(context, made.value).ok;
+		assert context.texturePins[border.value.index] == 0, "the release lets it go";
+		doorShutdown();
+	}
 }
 
 test "vertex, light and ambient segments link into the lit rows reading one block" {
@@ -278,4 +350,24 @@ test "a block segment links into the skinned rows at the unskinned row's slot" {
 	for (let k = 0; k < 4; k++) {
 		assert (uniformSlotMask(skinnedToonFamily.programs[k]) & ((1 as uint32) << (slot as uint32))) != 0;
 	}
+}
+
+test "a segment's textures and sampler take slots each program reads, in declaration order" {
+	for (let k = 0; k < 2; k++) {
+		const program: int32 = raysFamily.programs[k];
+		const views = raysFamily.viewsIn(program);
+		const samplers = raysFamily.samplersIn(program);
+		assert views.length == 2 && samplers.length == 1;
+		assert views[0] >= 0 && views[1] >= 0 && views[0] != views[1] && samplers[0] >= 0;
+		for (const view of views) {
+			assert (textureSlotMask(program) & ((1 as uint32) << (view as uint32))) != 0;
+		}
+		assert (samplerSlotMask(program) & ((1 as uint32) << (samplers[0] as uint32))) != 0;
+	}
+}
+
+test "a caster row reads the segment's textures where its cutout reads the texel" {
+	const program: int32 = raysFamily.programs[2];
+	const views = raysFamily.viewsIn(program);
+	assert views.length == 2 && views[0] >= 0 && views[1] >= 0;
 }

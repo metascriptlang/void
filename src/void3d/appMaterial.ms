@@ -7,7 +7,7 @@ import { DeclKind, Node, NodeKind, bindSym, createNodeAt, stringValue } from "st
 import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { doorRegisterPrograms } from "../gpu/doorGpu.ms";
 import { uniformSlotMask } from "../gpu/door";
-import { shaderBuild, shaderModuleOf } from "../shader/program";
+import { SegmentModule, shaderBuild } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
 import { stop } from "../gpu/stop";
 import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
@@ -17,13 +17,16 @@ import { programEffects } from "./programEffects";
 import { VertexLayout, doorLayout, doorProgramOfRow } from "./gpu3d";
 
 // For each stock row the family covers (an index into programKeys.txt's rows), the door program
-// that row is drawn with under the app's segments.
+// that row is drawn with under the app's segments, and the view and sampler slots that program
+// reads the segments' own textures and samplers at, in the order the segments declare them.
 export struct AppMaterialFamily {
 	// 1 and up, the family's place in `families`; a Material's appFamily 0 names none.
 	id: int32;
 	name: string;
 	rows: Vec<int32>;
 	programs: Vec<int32>;
+	views: Vec<Vec<int32>>;
+	samplers: Vec<Vec<int32>>;
 }
 
 export function rowIndexOf(name: string): int32 {
@@ -37,23 +40,37 @@ export function rowIndexOf(name: string): int32 {
 export function appMaterialFamily(
 	name: string,
 	rowNames: string[],
-	modules: GPUShaderModuleDescriptor[],
+	modules: SegmentModule[],
 ): AppMaterialFamily {
 	let rows: Vec<int32> = [];
 	let layouts: Vec<int32> = [];
+	let views: Vec<Vec<int32>> = [];
+	let samplers: Vec<Vec<int32>> = [];
 	for (const rowName of rowNames) {
 		const row = rowIndexOf(rowName);
 		if (row < 0) { stop("appMaterial " + name + ": no program row '" + rowName + "'"); }
 		rows.push(row);
 		layouts.push(doorLayout(PROGRAM_LAYOUTS[row] as VertexLayout));
 	}
+	for (const m of modules) {
+		if (m.views.length != modules[0].views.length ||
+			m.samplers.length != modules[0].samplers.length) {
+			stop("appMaterial " + name + ": a row's base declares a texture or sampler its segments " +
+				"name, so its rows add different textures");
+		}
+		views.push(m.views);
+		samplers.push(m.samplers);
+	}
 	const base = doorRegisterPrograms(
-		(index: int32): GPUShaderModuleDescriptor => modules[index],
+		(index: int32): GPUShaderModuleDescriptor => modules[index].module,
 		layouts,
 	);
 	let programs: Vec<int32> = [];
 	for (let k = 0; k < (rows.length as int32); k++) { programs.push(base + k); }
-	const family: AppMaterialFamily = { id: (families.length as int32) + 1, name: name, rows: rows, programs: programs };
+	const family: AppMaterialFamily = {
+		id: (families.length as int32) + 1, name: name, rows: rows, programs: programs,
+		views: views, samplers: samplers,
+	};
 	families.push(family);
 	return family;
 }
@@ -100,6 +117,32 @@ export function blockSlot(this family: AppMaterialFamily): int32 {
 		if (slot >= 0) { return slot; }
 	}
 	stop("appMaterial " + family.name + ": its segments add no uniform block");
+}
+
+// The view slots `program`, one of the family's programs, reads the segments' textures at, by
+// declaration order; -1 for a texture it does not read.
+export function viewsIn(this family: AppMaterialFamily, program: int32): Vec<int32> {
+	return family.views[family.placeOf(program)];
+}
+
+export function samplersIn(this family: AppMaterialFamily, program: int32): Vec<int32> {
+	return family.samplers[family.placeOf(program)];
+}
+
+function placeOf(this family: AppMaterialFamily, program: int32): int32 {
+	for (let k = 0; k < (family.programs.length as int32); k++) {
+		if (family.programs[k] == program) { return k; }
+	}
+	stop("appMaterial " + family.name + " has no program " + String(program));
+}
+
+// How many textures the segments add, the count a material names with withSegmentTextures.
+export function textureCount(this family: AppMaterialFamily): int32 {
+	return family.views.length == 0 ? 0 : family.views[0].length as int32;
+}
+
+export function samplerCount(this family: AppMaterialFamily): int32 {
+	return family.samplers.length == 0 ? 0 : family.samplers[0].length as int32;
 }
 
 // The door program the family draws stock row `row` with, or -1 when the family did not name it.
@@ -181,7 +224,7 @@ export macro appMaterial(name: Node, rows: Node, effects: Node): Node {
 					textNode(vertexText, name),
 					textNode(fragmentText, name),
 					textNode("", name),
-					textNode("materialModule", name),
+					textNode("segmentModule", name),
 					createNodeAt(NodeKind.ArrayLiteral, { elements: segments }, effects.location),
 					textNode(features, name),
 				],

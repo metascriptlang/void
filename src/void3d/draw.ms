@@ -6,7 +6,7 @@
 // and the pipeline cache. Items and materials are plain values holding indices and handles.
 
 import { Mat4 } from "../math/math3d";
-import { familyOf, programFor, slotIn } from "./appMaterial";
+import { familyOf, programFor, samplerCount, samplersIn, slotIn, textureCount, viewsIn } from "./appMaterial";
 import { SkinPose } from "./skinPose";
 import { SkinGeometry, boundsCurrent } from "./skinGeometry";
 import { MeshLodPick } from "./meshLod";
@@ -343,6 +343,7 @@ export interface DrawContext {
 	materialTally: Vec<int32>;
 	materialBlocks: Vec<UniformBlock>;
 	materialTextures: Vec<TextureId>;
+	materialAppTextures: Vec<Vec<TextureId>>;
 	textures: Vec<GpuTexture>;
 	textureData: Vec<TextureData>;
 	textureSlots: Slots;
@@ -437,6 +438,9 @@ export enum MaterialError {
 	DecalDepth,
 	// The decal program outside the decal phases, the passes that bind the depth it reads.
 	DecalPhase,
+	// appTextures does not hold one texture per texture the family's segments add, or holds
+	// fewer textures than they add samplers.
+	AppTextureCount,
 }
 
 let contextSerials: int32 = 0;
@@ -484,6 +488,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		materialTally: [],
 		materialBlocks: [],
 		materialTextures: [],
+		materialAppTextures: [],
 		textures: [],
 		textureData: [],
 		textureSlots: Slots.empty(),
@@ -1343,6 +1348,22 @@ function textureFits(
 	return Result.ok(role);
 }
 
+// One live context texture per texture the family's segments add, and one for each sampler they
+// add to read with; none without a family.
+function appTexturesFit(context: DrawContext, material: Material): Result<int32, MaterialError> {
+	const given: int32 = material.appTextures.length as int32;
+	const added: int32 = material.appFamily == 0 ? 0 : familyOf(material.appFamily).textureCount();
+	const samplers: int32 = material.appFamily == 0 ? 0 : familyOf(material.appFamily).samplerCount();
+	if (given != added || samplers > given) { return Result.err(MaterialError.AppTextureCount); }
+	for (const texture of material.appTextures) {
+		if (!context.hasTexture(texture)) {
+			const issued: boolean = context.issuedTexture(texture);
+			return Result.err(issued ? MaterialError.StaleTexture : MaterialError.ForeignTexture);
+		}
+	}
+	return Result.ok(given);
+}
+
 // The material takes its uniform range with it: the range returns to the pool when the material
 // is freed, so one range under two materials is refused. It pins its textures until it is
 // freed, as a Bevy material holds its images' strong handles.
@@ -1357,6 +1378,8 @@ export function addMaterial(
 		const fits: Result<int32, MaterialError> = textureFits(context, material, role);
 		if (!fits.ok) { return Result.err(fits.error); }
 	}
+	const appTextures: Result<int32, MaterialError> = appTexturesFit(context, material);
+	if (!appTextures.ok) { return Result.err(appTextures.error); }
 	if (material.program.premultiplied && !blendsPremultiplied(material.pass)) {
 		return Result.err(MaterialError.StraightBlend);
 	}
@@ -1390,6 +1413,7 @@ export function addMaterial(
 		for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 			context.materialTextures.push(material.textureOf(role));
 		}
+		context.materialAppTextures.push(material.appTextures);
 	} else {
 		context.materials[index] = material;
 		context.materialHolders[index] = 1;
@@ -1400,12 +1424,17 @@ export function addMaterial(
 			context.materialTextures[index * MATERIAL_TEXTURE_ROLES + role] =
 				material.textureOf(role);
 		}
+		context.materialAppTextures[index] = material.appTextures;
 	}
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		if (!material.textureOf(role).isTexture()) { continue; }
 		let texture: int32 = material.textureOf(role).index;
 		context.texturePins[texture] = context.texturePins[texture] + 1;
 		context.textureHolders[texture] = context.textureHolders[texture] + 1;
+	}
+	for (const held of material.appTextures) {
+		context.texturePins[held.index] = context.texturePins[held.index] + 1;
+		context.textureHolders[held.index] = context.textureHolders[held.index] + 1;
 	}
 	return Result.ok({
 		store: context.serial,
@@ -1426,7 +1455,7 @@ export function keepsItsTexture(this context: DrawContext, id: MaterialId): bool
 		const held: TextureId = context.materialTextures[id.index * MATERIAL_TEXTURE_ROLES + role];
 		if (material.textureOf(role) != held) { return false; }
 	}
-	return true;
+	return material.appTextures == context.materialAppTextures[id.index];
 }
 
 export function retainMaterial(
@@ -1458,6 +1487,13 @@ function letGoOfMaterial(context: DrawContext, index: int32): int32 {
 		}
 		context.materialTextures[at] = NO_TEXTURE;
 	}
+	for (const held of context.materialAppTextures[index]) {
+		if (!context.hasTexture(held)) { unreachable; }
+		context.texturePins[held.index] = context.texturePins[held.index] - 1;
+		let _left: int32 = letGoOfTexture(context, held.index);
+	}
+	context.materialAppTextures[index] = [];
+	context.materials[index].appTextures = [];
 	context.materials[index].uniforms = NO_UNIFORMS;
 	context.materials[index].texture = NO_TEXTURE;
 	context.materials[index].backTexture = NO_TEXTURE;
@@ -2036,6 +2072,7 @@ function bindItem(
 	rowOffset: int32,
 	material: Material,
 	scene: SceneTexture,
+	program: int32,
 	kept: uint32 = 0,
 ): void {
 	context.bindings[GPU3D_BINDING_VERTEX_BUFFER] =
@@ -2078,12 +2115,28 @@ function bindItem(
 	context.bindings[GPU3D_BINDING_SAMPLER + COOKIE_SAMPLER_SLOT] = scene.cookieSampler;
 	context.bindings[GPU3D_BINDING_VIEW + SCENE_DEPTH_VIEW_SLOT] = scene.depthView;
 	context.bindings[GPU3D_BINDING_SAMPLER + SCENE_DEPTH_SAMPLER_SLOT] = scene.depthSampler;
+	if (material.appFamily != 0) { bindAppTextures(context, material, program); }
 	if (kept == 0) {
 		applyBindings(context.bindings);
 		return;
 	}
 	context.storage[KEPT_ROWS_SLOT] = { buffer: kept, offset: 0, size: 0 };
 	applyStorageBindings(context.bindings, context.storage);
+}
+
+function bindAppTextures(context: DrawContext, material: Material, program: int32): void {
+	const family = familyOf(material.appFamily);
+	const views: Vec<int32> = family.viewsIn(program);
+	const samplers: Vec<int32> = family.samplersIn(program);
+	for (let k = 0; k < (views.length as int32); k++) {
+		if (views[k] < 0) { continue; }
+		context.bindings[GPU3D_BINDING_VIEW + views[k]] = context.viewAt(material.appTextures[k].index);
+	}
+	for (let k = 0; k < (samplers.length as int32); k++) {
+		if (samplers[k] < 0) { continue; }
+		context.bindings[GPU3D_BINDING_SAMPLER + samplers[k]] =
+			context.textures[material.appTextures[k].index].sampler;
+	}
 }
 
 // The view and sampler a context texture binds at, for a slot past a material's (the cookie's).
@@ -2547,6 +2600,9 @@ function drawStaged(
 		}
 		if (!context.textureReady(texture.index)) { return; }
 	}
+	for (const texture of material.appTextures) {
+		if (!context.textureReady(texture.index)) { return; }
+	}
 	const globalProgram: int32 = material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
 	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
 	const pipeline: uint32 =
@@ -2554,7 +2610,7 @@ function drawStaged(
 	applyPipeline(pipeline);
 	if (state.stencil != null) { applyStencilReference(state.stencil.reference); }
 	if (kept != 0) {
-		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, kept);
+		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, globalProgram, kept);
 	} else if (run !== null) {
 		if (context.meshStorage[run.stream.index] == VertexStorage.Pending &&
 			!uploadKeptRows(context, run.stream.index)) {
@@ -2563,14 +2619,14 @@ function drawStaged(
 		}
 		const stream: GpuMesh = context.meshes[run.stream.index];
 		bindItem(context, mesh, stream.instanceBuffer, run.first * MESH_INSTANCE_STRIDE * 4,
-			material, scene);
+			material, scene, globalProgram);
 	} else if (rowsRead && rowOffset != NOT_STAGED) {
-		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene);
+		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, globalProgram);
 	} else if (rowsRead) {
 		const offset: int32 = appendRows(context, staged);
-		bindItem(context, mesh, context.rowBuffer, offset, material, scene);
+		bindItem(context, mesh, context.rowBuffer, offset, material, scene, globalProgram);
 	} else {
-		bindItem(context, mesh, 0, 0, material, scene);
+		bindItem(context, mesh, 0, 0, material, scene, globalProgram);
 	}
 	const pose = item.skinPoseOf();
 	if (pose !== null) { applyUniforms(SKIN_UNIFORM_SLOT, pose.blocks[item.skinPalette]); }
