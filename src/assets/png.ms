@@ -396,7 +396,7 @@ function parseZlib(this a: ZBuf, parseHeader: boolean): boolean {
 		if (blockType == 0) {
 			if (!a.parseUncompressedBlock()) { return false; }
 		} else if (blockType == 3) {
-			return false;
+			return fail(a.failure, "invalid block type");
 		} else {
 			if (blockType == 1) {
 				if (!buildHuffman(a.failure, a.zLength, fixedLengthSizes(), 0, ZNSYMS)) { return false; }

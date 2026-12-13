@@ -81,10 +81,13 @@ function digestOf(bytes: Readonly<Span<uint8>>): string {
 	return hex64(mine);
 }
 
+const REASON_STB_LEAVES_UNSET = "zlibBlockType3";
+
 test "the PNG decoder reproduces the digests recorded from stb_image" {
 	let bad: int32 = 0;
 	for (const row of pngCases) {
 		const parts = row.split(" ");
+		if (parts[0] == REASON_STB_LEAVES_UNSET) { continue; }
 		const got = digestOf(hexBytes(parts[2]));
 		if (got != parts[1]) {
 			bad++;
@@ -93,6 +96,21 @@ test "the PNG decoder reproduces the digests recorded from stb_image" {
 	}
 	assert pngCases.length == 389;
 	assert bad == 0;
+}
+
+test "a DEFLATE block of type 3 fails with zlib's reason, where stb sets none (stb_image.h v2.30 :4494 against its :5208; zlib inflate.c:750-752)" {
+	let rows: int32 = 0;
+	for (const row of pngCases) {
+		const parts = row.split(" ");
+		if (parts[0] != REASON_STB_LEAVES_UNSET) { continue; }
+		rows++;
+		for (let req: int32 = 0; req <= 4; req++) {
+			const decoded = decodePng(hexBytes(parts[2]), req, 4096);
+			assert !decoded.ok;
+			if (!decoded.ok) { assert decoded.error == "invalid block type"; }
+		}
+	}
+	assert rows == 1;
 }
 
 test "UnderRealm's card images decode to the digests recorded from stb_image" {
