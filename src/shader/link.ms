@@ -415,6 +415,32 @@ function unwrittenReads(m: ShaderModule, carriers: Carrier[], readers: Reader[])
 	return Result.ok(null);
 }
 
+function discards(stmts: ShaderStmt[]): boolean {
+	return stmts.some((s) => s.kind == StmtKind.Discard || discards(s.init) ||
+		discards(s.update) || discards(s.body) || discards(s.otherwise) ||
+		s.cases.some((c) => discards(c.body)));
+}
+
+function writesNoColour(m: ShaderModule): boolean {
+	return !m.ios.some((io) => io.stage == ShaderStage.Fragment &&
+		io.direction == IoDirection.Out && io.builtin == Builtin.None);
+}
+
+// A depth-only program (a caster row) has no site for a colour phase, and an effect there feeds
+// no output, so it is left out, as Heaps' Dce drops what reaches no output (hxsl/Dce.hx:71-110);
+// a discard is a side effect Dce keeps (Ast.hx:595), so an effect that discards is refused.
+function leftOut(m: ShaderModule, e: ShaderModule, sites: int32[]): Result<boolean, string> {
+	const last = e.functions.length - 1;
+	if (last < 0 || !writesNoColour(m)) { return Result.ok(false); }
+	const phase = segmentPhase(e, e.functions[last]);
+	if (phase == "" || sites.some((s) => m.functions[s].name == phase)) { return Result.ok(false); }
+	if (e.functions.some((f) => discards(f.body))) {
+		return Result.err("link: effect '" + e.functions[last].name + "' works on phase '" + phase +
+			"', which this depth-only program has no hook site for, and it discards");
+	}
+	return Result.ok(true);
+}
+
 function hookOf(m: ShaderModule, e: ShaderModule, sites: int32[]): Result<int32, string> {
 	const last = e.functions.length - 1;
 	const name = last >= 0 ? e.functions[last].name : "";
@@ -470,6 +496,7 @@ export function link(base: ShaderModule, effects: ShaderModule[]): Result<Shader
 	let readers: Reader[] = [];
 	for (const given of effects) {
 		const e = try irFromText(irText(given));
+		if (try leftOut(m, e, sites)) { continue; }
 		const at = try hookOf(m, e, sites);
 		const effect = e.functions[e.functions.length - 1].name;
 		const index = try merge(m, e, effect);
