@@ -136,26 +136,27 @@ irModules() {
 blobCache() {
 	cache=$1
 	extension=$2
-	for blob in "$IR/$extension"/*."$extension"; do
-		[ -e "$blob" ] || continue
+	made=("$IR/$extension"/*."$extension")
+	if [ -e "${made[0]}" ]; then
 		if [ "$CHECK" = 1 ]; then
-			echo "stale $cache/$(basename "$blob") (missing)"
+			printf "stale $cache/%s (missing)\n" "${made[@]##*/}"
 			STALE=1
 		else
 			mkdir -p "$cache"
-			mv "$blob" "$cache/"
+			mv "${made[@]}" "$cache/"
 		fi
-	done
-	for blob in "$cache"/*."$extension"; do
-		[ -e "$blob" ] || continue
-		grep -qx "$(basename "$blob" ."$extension")" "$IR/$extension.used" && continue
-		if [ "$CHECK" = 1 ]; then
-			echo "stale $blob (unused)"
-			STALE=1
-		else
-			rm "$blob"
-		fi
-	done
+	fi
+	unused=()
+	while read -r key; do
+		unused+=("$cache/$key.$extension")
+	done < <(ls "$cache" 2>/dev/null | sed -n "s/\.$extension\$//p" | grep -vxF -f "$IR/$extension.used")
+	[ "${#unused[@]}" = 0 ] && return 0
+	if [ "$CHECK" = 1 ]; then
+		printf "stale %s (unused)\n" "${unused[@]}"
+		STALE=1
+	else
+		rm "${unused[@]}"
+	fi
 }
 
 [ "$CHECK" = 1 ] || echo "Regenerating shader modules..."
