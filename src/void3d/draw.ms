@@ -6,7 +6,7 @@
 // and the pipeline cache. Items and materials are plain values holding indices and handles.
 
 import { Mat4 } from "../math/math3d";
-import { familyOf, programFor } from "./appMaterial";
+import { familyOf, programFor, slotIn } from "./appMaterial";
 import { SkinPose } from "./skinPose";
 import { SkinGeometry, boundsCurrent } from "./skinGeometry";
 import { MeshLodPick } from "./meshLod";
@@ -2578,8 +2578,9 @@ function drawStaged(
 			context.applyOnce(block, block.length);
 		}
 	}
-	if (material.appFamily != 0 && context.pipelines.declaresBlock(globalProgram, material.appBlock.slot)) {
-		context.applyOnce(material.appBlock, material.appBlock.length);
+	if (material.appFamily != 0) {
+		const slot: int32 = familyOf(material.appFamily).slotIn(globalProgram);
+		if (slot >= 0) { context.applyOnce({ ...material.appBlock, slot: slot }, material.appBlock.length); }
 	}
 	// A caster that does not cut reads none of its material's block.
 	if (material.uniforms.length > 0 &&

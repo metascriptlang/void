@@ -65,26 +65,41 @@ export function familyOf(id: int32): AppMaterialFamily {
 	return families[id - 1];
 }
 
-// The uniform slot the linker gave the app segments' block: the one slot the family's programs
-// read that their stock rows leave free. A family whose segments add no block, or more than one,
-// is stopped by name; one block per material is this mechanism's ceiling. Link gives the block the
-// lowest slot its group leaves free (link.ms numberBindings), so rows whose stock blocks leave the
-// same lowest slot free share it, skinned rows included.
-export function blockSlot(this family: AppMaterialFamily): int32 {
+// The uniform slot the linker gave the app segments' block in row k's program: the one slot that
+// program reads and its stock row leaves free, or -1 where no segment it keeps reads the block (a
+// shadow row keeps only its VertexWorld segments, link.ms leftOut). A program whose segments add
+// more than one block is stopped by name; one block per material is this mechanism's ceiling.
+// Link numbers the block at the lowest slot free in each program (link.ms numberBindings), so
+// the slot is the program's, as Heaps lays out each program's params apart.
+function addedSlot(family: AppMaterialFamily, k: int32): int32 {
+	const stock: uint32 = uniformSlotMask(doorProgramOfRow(family.rows[k]));
+	const added: uint32 = uniformSlotMask(family.programs[k]) & ~stock;
 	let slot: int32 = -1;
-	for (let k = 0; k < (family.rows.length as int32); k++) {
-		const stock: uint32 = uniformSlotMask(doorProgramOfRow(family.rows[k]));
-		const added: uint32 = uniformSlotMask(family.programs[k]) & ~stock;
-		for (let s = 0; s < 32; s++) {
-			if ((added & ((1 as uint32) << (s as uint32))) == 0) { continue; }
-			if (slot >= 0 && slot != s) {
-				stop("appMaterial " + family.name + ": its segments add more than one uniform block");
-			}
-			slot = s;
+	for (let s = 0; s < 32; s++) {
+		if ((added & ((1 as uint32) << (s as uint32))) == 0) { continue; }
+		if (slot >= 0) {
+			stop("appMaterial " + family.name + ": its segments add more than one uniform block");
 		}
+		slot = s;
 	}
-	if (slot < 0) { stop("appMaterial " + family.name + ": its segments add no uniform block"); }
 	return slot;
+}
+
+// The slot the block takes in `program`, one of the family's programs, or -1.
+export function slotIn(this family: AppMaterialFamily, program: int32): int32 {
+	for (let k = 0; k < (family.rows.length as int32); k++) {
+		if (family.programs[k] == program) { return addedSlot(family, k); }
+	}
+	return -1;
+}
+
+// The slot the app reserves the block at: the first row's that reads it.
+export function blockSlot(this family: AppMaterialFamily): int32 {
+	for (let k = 0; k < (family.rows.length as int32); k++) {
+		const slot: int32 = addedSlot(family, k);
+		if (slot >= 0) { return slot; }
+	}
+	stop("appMaterial " + family.name + ": its segments add no uniform block");
 }
 
 // The door program the family draws stock row `row` with, or -1 when the family did not name it.
