@@ -16,7 +16,7 @@ import {
 import { Material, Phase, ShadowCasting, TypedBlock, UniformBlock, withSegments, withShadows } from "../void3d/material";
 import { UniformError } from "../void3d/uniformPool";
 import { DirShadowMap, ShadowError, castsAll, create } from "../void3d/dirShadowMap";
-import { AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot, programFor, rowIndexOf } from "../void3d/appMaterial";
+import { AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot, programFor, rowIndexOf, slotIn } from "../void3d/appMaterial";
 
 struct TintBlock {
 	tint: Vec4f;
@@ -112,6 +112,8 @@ appMaterial(glowFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextur
 // block takes the lowest one free, the same slot as on the unskinned row.
 appMaterial(skinnedToonFamily, ["lit", "skinLit", "skinPixelArtLit", "skinLitTextured"], [raised, stepped, hemisphere]);
 
+appMaterial(castingToonFamily, ["lit", "litShadowed", "shadowLit", "skinLit", "skinLitShadowed", "skinShadowLit"], [raised, stepped, hemisphere]);
+
 test "a family holds one program per row it names, in that order" {
 	assert tintedFamily.rows.length == 2;
 	assert tintedFamily.rows[0] == rowIndexOf("litTextured");
@@ -163,6 +165,17 @@ test "a family caster is refused by name unless the family names its shadow row"
 	const refused = casterOf(liftedFamily);
 	assert !refused.ok && refused.error == ProgramError.AppMaterialRow;
 	const cast = casterOf(liftedCasterFamily);
+	assert cast.ok && cast.value == 1;
+}
+
+test "a family with colour segments receives and casts through its shadow rows, its block at each program's slot" {
+	assert castingToonFamily.programs.length == 6;
+	for (let k = 0; k < 6; k++) {
+		const program: int32 = castingToonFamily.programs[k];
+		const slot: int32 = castingToonFamily.slotIn(program);
+		assert slot >= 0 && (uniformSlotMask(program) & ((1 as uint32) << (slot as uint32))) != 0;
+	}
+	const cast = casterOf(castingToonFamily);
 	assert cast.ok && cast.value == 1;
 }
 
