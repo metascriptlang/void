@@ -90,7 +90,11 @@ later replaces the hand-written GLSL source of each base.
   and resources by name, refused when a struct's members or a resource's kind or type differ;
   a function with the name and the IR of one already linked is that one, and other functions
   and constants are renamed on a clash. An effect on a phase with no hook site is
-  refused. Once the unread declarations are dropped, `link` numbers every resource still at
+  refused, except in a depth-only program (a fragment that writes no colour, as the caster rows):
+  there it feeds no output and is left out, as Heaps' `hxsl/Dce.hx` drops what reaches no
+  output, unless it discards, a side effect Dce keeps (`hxsl/Ast.hx:595`), which is refused
+  (`tests/refusals/materialCasterDiscard.ms`, `materialCasterLeftOut.ms`). So an app family names
+  `shadowLit` beside `lit` and casts with its VertexWorld segments only. Once the unread declarations are dropped, `link` numbers every resource still at
   binding -1 within its group (blocks, views, samplers) at the lowest binding no resource there holds, in link order, as
   Heaps' `hxsl/Flatten.hx` `packTextures` and `packBuffers` number each var densely, never past a
   free position (:423-460); a block stays its own block. A skinned row reads 5 of the 8 block
