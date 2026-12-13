@@ -2913,6 +2913,8 @@ export function unlitTexturedFs(
 		const backTexel = textureSample(b.backTexture, b.baseSampler, backAt);
 		texel = input.frontFacing ? texel : backTexel;
 	}
+	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
+	texel = hook(surfaceTexel).texel;
 	if (key.uvTransform) {
 		if (colorKeyed(texel, b.movingUnlitMaterialParams.colorKey)) {
 			discard();
@@ -2969,10 +2971,15 @@ export function shadowUnlitTexturedFs(
 			discard();
 		}
 	}
+	let texel = vec4f(1.0);
 	if (key.cutout) {
-		const texel = textureSample(b.baseTexture, b.baseSampler, input.surfaceUv);
+		texel = textureSample(b.baseTexture, b.baseSampler, input.surfaceUv);
+	}
+	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
+	const surface = hook(surfaceTexel);
+	if (key.cutout) {
 		const tint = materialColorOf(b, key);
-		if (input.baseColor.a * tint.a * texel.a < materialOf(b, key).w) {
+		if (input.baseColor.a * tint.a * surface.texel.a < materialOf(b, key).w) {
 			discard();
 		}
 	}
