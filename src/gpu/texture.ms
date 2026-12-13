@@ -85,8 +85,8 @@ export function fromPixels(
 	const uploaded: Result<int32, TextureError> = texture.upload(pixels);
 	if (!uploaded.ok) { return Result.err(uploaded.error); }
 	if (keep) {
-		let kept: Vec<uint32> = new Array(0);
-		for (const pixel of pixels) { kept.push(pixel); }
+		let kept: Vec<uint32> = new Array(pixels.length);
+		for (let i = 0; i < (pixels.length as int32); i++) { kept[i] = pixels[i]; }
 		texture.realloc = reuploadKept(kept);
 	}
 	return Result.ok(texture);
