@@ -1,5 +1,8 @@
 import { Vec3, vec3, Mat4, eulerQuat } from "../math/math3d";
-import { LIGHT_RECORD_COLOR, LIGHT_RECORD_LENGTH, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
+import {
+	LIGHT_DIR_COUNT, LIGHT_FILL_COLORS, LIGHT_FILL_LIGHTS, LIGHT_RECORD_COLOR, LIGHT_RECORD_LENGTH,
+	LIGHT_UNIFORM_LENGTH,
+} from "../void3d/gpu3d";
 import { DrawContext, DrawItem } from "../void3d/draw";
 import {
 	Scene3D,
@@ -837,7 +840,7 @@ test "lights past the old four slots are all collected, none dropped" {
 	assert holdsRecords(block, 9);
 }
 
-test "a second directional light is an error" {
+test "directional lights after the first are unshadowed fills, up to eight in all" {
 	const scene: Scene3D = Scene3D.create(DrawContext.withUniformCapacity(0));
 	const _first: NodeId3D = oneLight(scene, vec3(0.0, 0.0, 0.0), {
 		kind: LightKind.Directional,
@@ -854,9 +857,26 @@ test "a second directional light is an error" {
 		priority: 50,
 	});
 	let block: Vec<float32> = blockOf();
-	const collected: Result<int32, LightError> = collectLights(scene, block);
-	assert !collected.ok;
-	if (!collected.ok) { assert collected.error == LightError.TooManyDirectionalLights; }
+	const two: Result<int32, LightError> = collectLights(scene, block);
+	assert two.ok;
+	assert block[7] == 0.2 && block[LIGHT_DIR_COUNT] == 1.0;
+	assert block[LIGHT_FILL_LIGHTS + 2] == -1.0 && block[LIGHT_FILL_LIGHTS + 3] == 0.2;
+	assert block[LIGHT_FILL_COLORS] == 1.0 && block[LIGHT_FILL_COLORS + 3] == 0.0;
+	for (let i = 0; i < 6; i++) {
+		const _fill: NodeId3D = oneLight(scene, vec3(0.0, 0.0, 0.0), {
+			kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0), radius: 0.0, power: 0.1,
+			priority: 0,
+		});
+	}
+	const eight: Result<int32, LightError> = collectLights(scene, block);
+	assert eight.ok && block[LIGHT_DIR_COUNT] == 7.0;
+	const _ninth: NodeId3D = oneLight(scene, vec3(0.0, 0.0, 0.0), {
+		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0), radius: 0.0, power: 0.1,
+		priority: 0,
+	});
+	const nine: Result<int32, LightError> = collectLights(scene, block);
+	assert !nine.ok;
+	if (!nine.ok) { assert nine.error == LightError.TooManyDirectionalLights; }
 }
 
 test "an invisible light is not collected" {

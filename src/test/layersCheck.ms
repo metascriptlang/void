@@ -9,7 +9,7 @@ import {
 	layersHas,
 } from "../void3d/layers";
 import { vec3 } from "../math/math3d";
-import { LIGHT_UNIFORM_LENGTH, Program, ProgramKey } from "../void3d/gpu3d";
+import { LIGHT_DIR_COUNT, LIGHT_UNIFORM_LENGTH, Program, ProgramKey } from "../void3d/gpu3d";
 import { Material, Phase } from "../void3d/material";
 import { RenderState, BlendMode } from "../gpu/state";
 import { addMaterial, MaterialId, MaterialError } from "../void3d/draw";
@@ -333,18 +333,17 @@ function lightOn(scene: Scene3D, parent: NodeId3D, kind: LightKind, layer: int32
 	return id;
 }
 
-test "a directional light on another layer is not the camera's second directional" {
+test "a directional light on another layer is not the camera's fill" {
 	const scene: Scene3D = Scene3D.create(DrawContext.withUniformCapacity(0));
 	const _sun: NodeId3D = lightOn(scene, scene.rootId(), LightKind.Directional, 0);
 	const _lamp: NodeId3D = lightOn(scene, scene.rootId(), LightKind.Directional, 1);
 	let block: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 	const main: Result<int32, LightError> = collectLightsFor(scene, layerBit(0), block);
-	assert main.ok;
+	assert main.ok && block[LIGHT_DIR_COUNT] == 0.0;
 	const overlay: Result<int32, LightError> = collectLightsFor(scene, layerBit(1), block);
-	assert overlay.ok;
+	assert overlay.ok && block[LIGHT_DIR_COUNT] == 0.0;
 	const both: Result<int32, LightError> = collectLightsFor(scene, ALL_LAYERS, block);
-	assert !both.ok;
-	if (!both.ok) { assert both.error == LightError.TooManyDirectionalLights; }
+	assert both.ok && block[LIGHT_DIR_COUNT] == 1.0;
 	const none: Result<int32, LightError> = collectLightsFor(scene, layerBit(9), block);
 	assert none.ok && block[7] == 0.0;
 }

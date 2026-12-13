@@ -213,6 +213,34 @@ test "a surface's emission adds to its lit colour in linear light, black albedo 
 	assert near(pbrBoth - pbrPlain, lit.emission);
 }
 
+test "a fill directional light adds what the same light adds as the sun" {
+	const surface: SurfaceIncoming = {
+		normal: vec3f(0.0, 0.6, 0.8), position: vec3f(0.0, 0.0, -1.0),
+		albedo: vec3f(0.5, 0.25, 0.125), alpha: 1.0, emission: vec3f(0.0),
+	};
+	const toward = vec4f(0.0, 0.0, 1.0, 0.5);
+	const tint = vec4f(1.0, 0.5, 0.25, 0.0);
+	let sun = plainBindings();
+	sun.lightParams.dirLight = toward;
+	sun.lightParams.dirColor = tint;
+	let fill = plainBindings();
+	fill.lightParams.dirCount = vec4f(1.0, 0.0, 0.0, 0.0);
+	fill.lightParams.fillLights[0] = toward;
+	fill.lightParams.fillColors[0] = tint;
+	const asSun = litShade(surface, surface.normal, vec2f(0.0), sun, plainKey()).rgb;
+	const asFill = litShade(surface, surface.normal, vec2f(0.0), fill, plainKey()).rgb;
+	const alone = litShade(surface, surface.normal, vec2f(0.0), plainBindings(), plainKey()).rgb;
+	assert near(asFill, asSun) && !near(asFill, alone);
+	const values = vec3f(0.0, 0.5, 1.0);
+	const specular = vec4f(1.0, 1.0, 1.0, 0.5);
+	const key: LitKey = { pbr: true };
+	assert near(pbrShade(surface, surface.normal, vec2f(0.0), fill, key, values, specular).rgb,
+		pbrShade(surface, surface.normal, vec2f(0.0), sun, key, values, specular).rgb);
+	let away = fill;
+	away.lightParams.fillLights[0] = vec4f(0.0, 0.0, -1.0, 0.5);
+	assert near(litShade(surface, surface.normal, vec2f(0.0), away, plainKey()).rgb, alone);
+}
+
 test "a white texel leaves the lit and the unlit surface as the vertex colour" {
 	const colour = vec4f(0.8, 0.4, 0.1, 0.75);
 	const lit = litTexturedFs(
