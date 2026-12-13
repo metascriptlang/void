@@ -31,7 +31,7 @@ export function forChannels(
 	if (!validSize(width, height)) {
 		return Result.err(TextureChannelsError.BadSize);
 	}
-	let pixels: Vec<uint32> = [];
+	let pixels: uint32[] = [];
 	for (let i = 0; i < width * height; i++) { pixels.push(0); }
 	return Result.ok({
 		pixels: move pixels,

@@ -135,7 +135,7 @@ function applyEveryBlock(): void {
 }
 
 function texel(): TextureData {
-	const pixels: Vec<uint32> = [0xff0000ff as uint32];
+	const pixels: uint32[] = [0xff0000ff as uint32];
 	return { pixels: pixels, width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp };
 }
 

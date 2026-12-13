@@ -15,9 +15,9 @@ export {
 // STBI_MAX_DIMENSIONS.
 const STB_MAX_DIMENSIONS: int32 = 1 << 24;
 
-function packRgba(rgba: Readonly<Span<uint8>>): Vec<uint32> {
+function packRgba(rgba: Readonly<Span<uint8>>): uint32[] {
 	const count = rgba.length / 4;
-	let pixels: Vec<uint32> = new Array(count);
+	let pixels: uint32[] = new Array(count);
 	for (let i: int32 = 0; i < count; i++) {
 		const at = i * 4;
 		pixels[i] = (rgba[at] as uint32) | ((rgba[at + 1] as uint32) << 8)
@@ -46,7 +46,7 @@ export function decodeImage(bytes: Readonly<Span<uint8>>): Result<Pixels, ImageE
 	if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
 		return Result.err(ImageError.TooLarge);
 	}
-	let packed: Vec<uint32>;
+	let packed: uint32[];
 	if (format == ImageFormat.Png) {
 		const decoded = decodePng(bytes, 4, MAX_IMAGE_SIDE);
 		if (!decoded.ok) { return Result.err(ImageError.Undecodable); }

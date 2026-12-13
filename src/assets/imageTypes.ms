@@ -15,7 +15,7 @@ export enum ImageError {
 
 // hxd.Pixels, RGBA8: one 0xAABBGGRR word per pixel, row by row from the top.
 export struct Pixels {
-	pixels: Vec<uint32>;
+	pixels: uint32[];
 	width: int32;
 	height: int32;
 }
@@ -45,7 +45,7 @@ export function imageFormatOf(bytes: Readonly<Span<uint8>>): Result<ImageFormat,
 // Every frame is the whole canvas, composed by stb_image, one frame after another in `pixels`.
 // `delays` are milliseconds.
 export struct DecodedAnimation {
-	pixels: Vec<uint32>;
+	pixels: uint32[];
 	delays: Vec<int32>;
 	width: int32;
 	height: int32;

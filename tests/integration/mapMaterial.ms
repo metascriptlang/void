@@ -114,7 +114,7 @@ function makePreset(): PixelArtRenderer {
 	unreachable;
 }
 
-function texture(pixels: Vec<uint32>): TextureId {
+function texture(pixels: uint32[]): TextureId {
 	const data: TextureData = {
 		pixels: pixels, width: pixels.length as int32, height: 1,
 		filter: FilterMode.Nearest, wrap: Wrap.Clamp,

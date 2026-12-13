@@ -7,7 +7,7 @@ import { FilterMode, Wrap } from "../gpu/state";
 // `pixels` are RGBA8, one 0xAABBGGRR word each (palette.ms packs them so), row by row from the
 // top: uv (0, 0) is the first pixel on every backend.
 export struct TextureData {
-	pixels: Vec<uint32>;
+	pixels: uint32[];
 	width: int32;
 	height: int32;
 	filter: FilterMode;

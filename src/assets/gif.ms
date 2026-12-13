@@ -9,7 +9,7 @@ export struct GifFrames {
 	width: int32;
 	height: int32;
 	frameCount: int32;
-	pixels: Vec<uint32>;
+	pixels: uint32[];
 	delays: Vec<int32>;
 }
 
@@ -454,7 +454,7 @@ export function decodeGif(bytes: Readonly<Span<uint8>>, maxSide: int32): Result<
 		fail("not GIF");
 		return Result.err(failureReason ?? "");
 	}
-	let pixels: Vec<uint32> = [];
+	let pixels: uint32[] = [];
 	let delays: Vec<int32> = [];
 	let layers: int32 = 0;
 	while (true) {

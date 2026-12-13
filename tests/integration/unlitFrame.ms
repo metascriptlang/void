@@ -44,7 +44,7 @@ const BACKGROUND: Vec4 = { x: 0.1, y: 0.15, z: 0.2, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const VERTEX_TINT: Rgba = { red: 0.6, green: 0.8, blue: 0.4, alpha: 0.75 };
 const MATERIAL_TINT: Vec4 = { x: 0.9, y: 0.7, z: 0.3, w: 0.5 };
-const TEXELS: Vec<uint32> = [0xFF408080, 0xFF80C040, 0x80C040A0, 0xFF2080C0];
+const TEXELS: uint32[] = [0xFF408080, 0xFF80C040, 0x80C040A0, 0xFF2080C0];
 const SCREEN: LowResView = { width: 320, height: 240, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + 2 * UNLIT_MATERIAL_UNIFORM_LENGTH +

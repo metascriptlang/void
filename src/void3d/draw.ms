@@ -1653,8 +1653,9 @@ function freeTexture(context: DrawContext, index: int32): void {
 	vacate(context.textureSlots, index);
 }
 
-// Takes a copy of `data` (CODE-STYLE §5); the caller holds the texture once. A refused upload
-// frees the slot, as addMeshData does.
+// Holds `data`'s pixels by reference (a shared `uint32[]`, CODE-STYLE §5) while the texture lives,
+// so a rebuild uploads them again; the caller does not write them afterwards. The caller holds the
+// texture once. A refused upload frees the slot, as addMeshData does.
 export function addTexture(
 	context: DrawContext,
 	data: TextureData,

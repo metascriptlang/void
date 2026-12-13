@@ -306,7 +306,7 @@ function systemOf(seed: uint32): ParticleSystem {
 // ---- Assets --------------------------------------------------------------------------------
 
 function texture(
-	pixels: Vec<uint32>,
+	pixels: uint32[],
 	width: int32,
 	height: int32,
 	filter: FilterMode,
@@ -337,7 +337,7 @@ function grain(x: int32, y: int32): int32 {
 
 // The board's felt: green, with a darker stitch line along the tile's first row and column.
 function feltTile(): TextureId {
-	let pixels: Vec<uint32> = [];
+	let pixels: uint32[] = [];
 	for (let y = 0; y < TILE; y++) {
 		for (let x = 0; x < TILE; x++) {
 			const noise: int32 = grain(x, y);
@@ -354,7 +354,7 @@ function feltTile(): TextureId {
 // A tangent-space normal map: flat, with the stitch line tilted each side of its groove, so the
 // light catches one edge of it. Bytes are (n * 0.5 + 0.5) * 255.
 function stitchNormals(): TextureId {
-	let pixels: Vec<uint32> = [];
+	let pixels: uint32[] = [];
 	for (let y = 0; y < TILE; y++) {
 		for (let x = 0; x < TILE; x++) {
 			let red: int32 = 128;
@@ -373,7 +373,7 @@ function stitchNormals(): TextureId {
 // edge. Every column's grain stays under its 16-step, so a threshold between two columns cuts
 // exactly the columns below it.
 function noiseRamp(): TextureId {
-	let pixels: Vec<uint32> = [];
+	let pixels: uint32[] = [];
 	for (let y = 0; y < 16; y++) {
 		for (let x = 0; x < 16; x++) {
 			pixels.push(texelOf(x * 16 + 4 + grain(x, y) / 2, 0, 0));

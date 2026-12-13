@@ -75,7 +75,7 @@ function makeForward(): ForwardRenderer {
 	unreachable;
 }
 
-function texture(pixels: Vec<uint32>, height: int32): TextureId {
+function texture(pixels: uint32[], height: int32): TextureId {
 	const data: TextureData = {
 		pixels: pixels, width: 1, height: height, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
 	};

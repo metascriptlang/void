@@ -133,7 +133,7 @@ function core(): Renderer {
 	return pixelArt ? preset.core : forward.core;
 }
 
-function texture(pixels: Vec<uint32>, wrap: Wrap): TextureId {
+function texture(pixels: uint32[], wrap: Wrap): TextureId {
 	const data: TextureData = {
 		pixels: pixels, width: pixels.length as int32, height: 1,
 		filter: FilterMode.Nearest, wrap: wrap,

@@ -78,7 +78,7 @@ function makeShadow(): DirShadowMap {
 	unreachable;
 }
 
-function texture(pixels: Vec<uint32>): TextureId {
+function texture(pixels: uint32[]): TextureId {
 	const data: TextureData = {
 		pixels: pixels, width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
 	};

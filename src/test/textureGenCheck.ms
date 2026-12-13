@@ -37,7 +37,7 @@ function samePixels(data: TextureData, expected: Readonly<Span<uint32>>): boolea
 }
 
 function row(pixels: Readonly<Span<uint32>>, width: int32): TextureData {
-	let copy: Vec<uint32> = [];
+	let copy: uint32[] = [];
 	for (const pixel of pixels) { copy.push(pixel); }
 	const base = made(TextureData.fromColor(0, 1.0));
 	return { ...base, pixels: move copy, width: width, height: 1 };

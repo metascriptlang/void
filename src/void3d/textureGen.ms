@@ -34,7 +34,7 @@ function rgbaWord(rgb: uint32, alpha: uint32): uint32 {
 }
 
 function filled(size: int32, pixel: uint32): TextureData {
-	let pixels: Vec<uint32> = [];
+	let pixels: uint32[] = [];
 	for (let i = 0; i < size * size; i++) { pixels.push(pixel); }
 	return {
 		pixels: move pixels,

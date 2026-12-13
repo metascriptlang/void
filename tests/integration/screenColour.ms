@@ -120,7 +120,7 @@ function weightedMask(): ColorMatrixMask {
 	};
 }
 
-function texture(pixels: Vec<uint32>, width: int32, height: int32): TextureId {
+function texture(pixels: uint32[], width: int32, height: int32): TextureId {
 	const data: TextureData = {
 		pixels: pixels, width: width, height: height, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
 	};
@@ -140,7 +140,7 @@ function copyOf(id: TextureId): MaterialId {
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
-	let stairs: Vec<uint32> = [];
+	let stairs: uint32[] = [];
 	for (let y = 0; y < HEIGHT; y++) {
 		for (let x = 0; x < WIDTH; x++) { stairs.push(x > y ? 0xFFFFFFFF : 0xFF000000); }
 	}

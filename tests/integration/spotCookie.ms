@@ -48,7 +48,7 @@ const FRAMES: int32 = 3;
 const RIGHT_ANGLE: float32 = 1.5707963268;
 const DOWN: Quat = axisAngle(vec3(1.0, 0.0, 0.0), RIGHT_ANGLE);
 // Red, green, blue, white, row by row from the image's top, 0xAABBGGRR.
-const COOKIE_TEXELS: Vec<uint32> = [0xFF0000FF, 0xFF00FF00, 0xFFFF0000, 0xFFFFFFFF];
+const COOKIE_TEXELS: uint32[] = [0xFF0000FF, 0xFF00FF00, 0xFFFF0000, 0xFFFFFFFF];
 // Each sample sits in one quadrant of the window; the corner sits in the pyramid outside the
 // cone, 3.68 from the axis where the cone reaches 3; the far point sits outside the window.
 const SAMPLES: Vec<Vec3> = [

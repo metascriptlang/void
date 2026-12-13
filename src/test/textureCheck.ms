@@ -67,7 +67,7 @@ function firstSlotOf(context: DrawContext): TextureId {
 }
 
 function sized(width: int32, height: int32, pixels: int32): TextureData {
-	let words: Vec<uint32> = new Array(pixels);
+	let words: uint32[] = new Array(pixels);
 	for (let i = 0; i < pixels; i++) { words[i] = 0xFFFFFFFF; }
 	return {
 		pixels: words,
