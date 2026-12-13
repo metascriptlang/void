@@ -108,7 +108,7 @@ irModules() {
 	if [ -n "$FXC" ] && [ -x "$FXC" ]; then
 		fxc=(--fxc "$(cygpath -m "$FXC" 2>/dev/null || echo "$FXC")")
 	fi
-	"${MSC:-msc}" run tools/irPrograms.ms -- "$IR" "$DXBC" "$METALLIB" "${fxc[@]}" > "$SCRATCH/ir.log" 2>&1 ||
+	"${MSC:-msc}" run --release tools/irPrograms.ms -- "$IR" "$DXBC" "$METALLIB" "${fxc[@]}" > "$SCRATCH/ir.log" 2>&1 ||
 		{ cat "$SCRATCH/ir.log"; echo "irPrograms failed"; exit 1; }
 	grep -e "^dxbc miss" -e "^metallib miss" "$SCRATCH/ir.log" || true
 }
