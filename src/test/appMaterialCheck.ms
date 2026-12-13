@@ -45,8 +45,6 @@ function lifted(v: VertexWorld, b: LiftBindings): VertexWorld {
 	return { local: v.local, position: v.position + b.liftParams.lift.xyz * v.local.y, normal: v.normal };
 }
 
-// A skinned row is not named: its programs take all eight uniform slots (appMaterial.ms
-// blockSlot), so a segment block has none left.
 appMaterial(liftedFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextured"], [lifted]);
 // Its own family: linked beside lit, the segment's block takes a different free slot in each row,
 // and blockSlot stops a family whose block moves between rows.
@@ -109,6 +107,10 @@ function glowing(surface: SurfaceIncoming, b: GlowBindings): SurfaceIncoming {
 }
 
 appMaterial(glowFamily, ["lit", "pixelArtLit", "litTextured", "pixelArtLitTextured", "litPbr", "litTexturedPbr"], [glowing]);
+
+// The skinned traveler's family: a skinned row reads five of the eight uniform slots, and the
+// block takes the lowest one free, the same slot as on the unskinned row.
+appMaterial(skinnedToonFamily, ["lit", "skinLit", "skinPixelArtLit", "skinLitTextured"], [raised, stepped, hemisphere]);
 
 test "a family holds one program per row it names, in that order" {
 	assert tintedFamily.rows.length == 2;
@@ -254,5 +256,13 @@ test "a SurfaceIncoming segment links into the lit rows, core, pixel-art and PBR
 	const slot: int32 = glowFamily.blockSlot();
 	for (let k = 0; k < 6; k++) {
 		assert (uniformSlotMask(glowFamily.programs[k]) & ((1 as uint32) << (slot as uint32))) != 0;
+	}
+}
+
+test "a block segment links into the skinned rows at the unskinned row's slot" {
+	assert skinnedToonFamily.programs.length == 4;
+	const slot: int32 = skinnedToonFamily.blockSlot();
+	for (let k = 0; k < 4; k++) {
+		assert (uniformSlotMask(skinnedToonFamily.programs[k]) & ((1 as uint32) << (slot as uint32))) != 0;
 	}
 }
