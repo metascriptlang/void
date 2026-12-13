@@ -1169,7 +1169,7 @@ test "an effect's block keeps the base's binding where the key leaves the base's
 	assert slotsOf([], [GAIN]) == "frame@0,params@3";
 	assert slotsOf([], []) == "frame@0";
 	assert slotsOf([], [COLOUR_ADD]) == "frame@0,tintParams@1";
-	assert slotsOf([], [GAIN, COLOUR_ADD]) == "frame@0,params@3,tintParams@4";
+	assert slotsOf([], [GAIN, COLOUR_ADD]) == "frame@0,params@3,tintParams@1";
 }
 
 struct TintKey {
@@ -1304,7 +1304,7 @@ function tintedVs(input: Corner, b: TintedBindings): Placed {
 test "a vertex block and an effect's fragment block may share a member name" {
 	const base = programBase(glslIr(tintedVs), glslLinkedIr(baseFs, tintedVs));
 	const m = linkedOn(base, [moduleOf(COLOUR_ADD)]);
-	assert bindingList(m) == "vertexTint@2,frame@0,tintParams@3";
+	assert bindingList(m) == "vertexTint@2,frame@0,tintParams@1";
 	assert reflectsEveryTarget(m), "the program reflects for fewer targets than TARGETS";
 }
 

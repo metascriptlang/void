@@ -176,9 +176,7 @@ function numberBindings(m: ShaderModule, owned: Owned[]): Result<void, string> {
 		if (r.binding >= 0) { continue; }
 		const effect = owned[owned.findIndex((o) => o.resource == r.name)].effect;
 		let next = 0;
-		for (const o of m.resources) {
-			if (o.group == r.group && o.binding >= next) { next = o.binding + 1; }
-		}
+		while (m.resources.some((o) => o.group == r.group && o.binding == next)) { next++; }
 		if (next >= slotLimit(r.kind)) {
 			return Result.err("link: effect '" + effect + "' finds no binding for " +
 				r.kind.toString() + " '" + r.name + "': bindings 0.." +
