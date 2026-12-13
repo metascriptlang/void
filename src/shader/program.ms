@@ -28,7 +28,8 @@ import { dxbcStage, findFxc } from "./dxbcCache";
 import { shaderBytecodeFromBase64 } from "./dxbc";
 import { metalFlags, metallibStage } from "./metallibCache";
 import { ShaderTarget } from "./layout";
-import { linkedProgram } from "./link";
+import { addedResources, linkedProgram } from "./link";
+import { ResourceKind, ShaderModule } from "./ir";
 import { reflectProgram } from "./reflect";
 import { Vec2f, Vec2i, Vec2u, Vec3f, Vec3i, Vec3u, Vec4f, Vec4i, Vec4u } from "./std";
 import {
@@ -41,6 +42,22 @@ import { registerComputePrograms } from "../gpu/doorCompute.ms";
 
 export function shaderModuleOf(descriptor: GPUShaderModuleDescriptor): GPUShaderModuleDescriptor {
 	return descriptor;
+}
+
+// A material module and the slots its link gave the textures and samplers its segments add, in
+// the order the segments declare them; -1 for one the program does not read.
+export struct SegmentModule {
+	module: GPUShaderModuleDescriptor;
+	views: Vec<int32>;
+	samplers: Vec<int32>;
+}
+
+export function segmentModuleOf(
+	module: GPUShaderModuleDescriptor,
+	views: Vec<int32>,
+	samplers: Vec<int32>,
+): SegmentModule {
+	return { module: module, views: views, samplers: samplers };
 }
 
 export function shaderProgramRegister(
@@ -347,6 +364,8 @@ export macro shaderBuild(
 	function called(callee: string, args: Node[]): Node {
 		const symbol = callee == "shaderModuleOf" ?
 			bindSym("shaderModuleOf") :
+			callee == "segmentModuleOf" ?
+			bindSym("segmentModuleOf") :
 			callee == "shaderBytecodeFromBase64" ?
 			bindSym("shaderBytecodeFromBase64") :
 			callee == "shaderComputeRegister" ?
@@ -472,6 +491,20 @@ export macro shaderBuild(
 		descriptorValues.push(flag());
 	}
 	const descriptor = object(descriptorKeys, descriptorValues);
+	const linked: ShaderModule = module.value;
+	function addedSlots(resource: ResourceKind): Node {
+		const names = addedResources(stringValue(vertex), stringValue(fragment), on, segmentTexts,
+			resource);
+		if (!names.ok) { refused(names.error); }
+		return array(names.value.map((n) => {
+			const at = linked.resources.findIndex((r) => r.name == n);
+			return integer(at < 0 ? -1 : linked.resources[at].binding);
+		}));
+	}
+	if (kind == "segmentModule") {
+		return called("segmentModuleOf",
+			[descriptor, addedSlots(ResourceKind.Texture), addedSlots(ResourceKind.Sampler)]);
+	}
 	if (kind == "shaderModule" || kind == "shaderComputeModule" || kind == "materialModule") {
 		return called("shaderModuleOf", [descriptor]);
 	}

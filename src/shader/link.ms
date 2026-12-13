@@ -525,6 +525,25 @@ export function link(base: ShaderModule, effects: ShaderModule[]): Result<Shader
 	return Result.ok(kept);
 }
 
+// The `kind` resources the segments add to the program, in the order they declare them: those
+// whose name no base stage declares, since merge joins a segment's resource to the base's by name.
+export function addedResources(vertexText: string, fragmentText: string, on: string[],
+	segmentTexts: string[], kind: ResourceKind): Result<string[], string> {
+	const base = try joinedProgram(vertexText, fragmentText, on);
+	let names: string[] = [];
+	for (const text of segmentTexts) {
+		const segment = try stageModule(text, on, "a segment");
+		for (const r of segment.resources) {
+			if (r.kind != kind || names.includes(r.name) ||
+				base.resources.some((b) => b.name == r.name)) {
+				continue;
+			}
+			names.push(r.name);
+		}
+	}
+	return Result.ok(names);
+}
+
 export function linkedProgram(vertexText: string, fragmentText: string, on: string[],
 	segmentTexts: string[]): Result<ShaderModule, string> {
 	if (segmentTexts.length == 0) { return programModule(vertexText, fragmentText, on); }
