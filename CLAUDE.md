@@ -10,7 +10,7 @@ Written in MetaScript (TypeScript superset that compiles to C, JS, WASM).
 - **2026-06, Dawn → sokol_gfx.** Web must be first-class including old browsers, and Dawn on the web (`emdawnwebgpu`) is WebGPU-only with no WebGL2 fallback. sokol covered the whole matrix from one C codebase; wgpu was rejected because its WebGL fallback is Rust/wasm-bindgen only, bgfx because it had dropped WebGPU.
 - **2026-10, sokol → Void's own WebGPU-shaped layer** (arc `gpu-ms`, branch `wt/gpu-ms`). Why, and every call sokol refused that a Void caller needs: `docs/GPU.md`. sokol at pin `2e75443d` stays the reference for the mechanism: each backend body is a port of the matching `_sg_<backend>_*` function, and `src/platform/` ports `sokol_app`. `deps/sokol` (fetched by `setup.sh`) is kept so those comments can be read; no Void build includes it.
 
-**Void's scope discipline (load-bearing):** Void = a **thin GPU layer** (the "narrow waist"), NOT a game engine. No scene graph, ECS, physics, asset pipeline. UI-helpers (2D primitives, text) and game-helpers (camera, mesh, material) are **layers ABOVE Void**, pulled in per use case. This is what keeps Void "a bit heavier than Neon-default" from drifting into "Unity".
+**Void's scope discipline (load-bearing):** Void = a **thin GPU layer** (the "narrow waist"), NOT a game engine. No scene graph, ECS, physics, or asset pipeline in the GPU waist. UI-helpers (2D primitives, text), game-helpers (camera, mesh, material) and texture-bake helpers (`src/assets`: decode, resize, mips, BC encode, DDS, the compile-time bake) are **layers ABOVE the waist**, pulled in per use case. The bake sits there as Heaps keeps decoders, CompressIMG and its compile-time embed bake in `hxd` apart from `h3d`, Bevy keeps its decoders, DDS and compressed_image_saver in `bevy_image` below `bevy_render`, and Godot keeps resize, mips and compress in core `Image`; Dawn's GPU layer holds only the BC formats and their upload (ledger `~/metascript/.wt/traces/underrealm-ion-game/texture-bake-placement.md`; the person, 2026-12-13). This is what keeps Void "a bit heavier than Neon-default" from drifting into "Unity".
 
 ## Architecture
 
@@ -51,7 +51,7 @@ Build with **`msc`** — the synced local build on `$PATH` (`~/.metascript/bin/m
 5. **Void owns the window.** `src/platform/` and `src/host/` replace `sokol_app`; the host owns the device and swapchain on every platform.
 6. **Shaders are MetaScript functions** — lowered by macros to Void's shader IR and printed per backend with their reflection. See [docs/SHADER.md](docs/SHADER.md) and [docs/SHADER-IR.md](docs/SHADER-IR.md).
 7. **`.wms` extension** — WASM/browser-specific MetaScript. Compiler resolves `.wms → .cms → .ms` for `--os=emcc`/`--os=wasm`.
-8. **Rendering/GPU layer only** — no scene graph, ECS, physics, audio, asset pipeline, editor.
+8. **Rendering/GPU layer only** — no scene graph, ECS, physics, audio or editor, and no asset pipeline in the GPU waist; texture-bake helpers live above it in `src/assets` (scope discipline above).
 
 ## Current Implementation
 
