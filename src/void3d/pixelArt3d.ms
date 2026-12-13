@@ -66,6 +66,7 @@ import {
 	recordDiffuse,
 	sunDiffuse,
 	SurfaceIncoming,
+	fillLight,
 	surfaceOf,
 	dissolveEdgeOf,
 	distanceFade,
@@ -262,6 +263,7 @@ export function toonShade(
 		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
 			forwardSpecularAt(n, normalize(dir.xyz), position, b) * sun;
 	}
+	light = light + fillLight(n, position, albedo, b, key);
 	const cluster = litClusterOf(frag, position, b);
 	for (let k = 0; k < cluster.y + cluster.z; k++) {
 		const i = litLightOf(b, cluster, k);

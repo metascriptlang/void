@@ -583,7 +583,13 @@ export const LIGHT_CLUSTER_VIEW: int32 = 20;
 export const LIGHT_CLUSTER_SCREEN: int32 = 24;
 export const LIGHT_COOKIE: int32 = 28;
 export const LIGHT_COOKIE_MATRIX: int32 = 32;
-export const LIGHT_UNIFORM_LENGTH: int32 = 48;
+// The directional lights after the sun (scene.ms collectLightsFor): their count, then up to
+// LIGHT_FILL_MAX directions toward the light with power, then their colours.
+export const LIGHT_DIR_COUNT: int32 = 48;
+export const LIGHT_FILL_LIGHTS: int32 = 52;
+export const LIGHT_FILL_COLORS: int32 = 80;
+export const LIGHT_FILL_MAX: int32 = 7;
+export const LIGHT_UNIFORM_LENGTH: int32 = 108;
 // A positioned light's record, following the block in collectLights' span: position and power,
 // colour and range, then shapeA..shapeD (kind in shapeA.w; a point light reads no shape).
 export const LIGHT_RECORD_TEXELS: int32 = 6;

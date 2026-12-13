@@ -21,6 +21,10 @@ import {
 } from "../math/math3d";
 import {
 	LIGHT_UNIFORM_LENGTH,
+	LIGHT_DIR_COUNT,
+	LIGHT_FILL_LIGHTS,
+	LIGHT_FILL_COLORS,
+	LIGHT_FILL_MAX,
 	LIGHT_RECORD_LENGTH,
 	LIGHT_RECORD_SHAPE,
 	LIGHT_KIND_POINT,
@@ -2426,6 +2430,7 @@ export function collectLightsFor(
 	let toward: Vec3 = vec3(0.0, 0.0, 0.0);
 	let sunPower: float32 = 0.0;
 	let sunColor: Vec3 = vec3(0.0, 0.0, 0.0);
+	let fills: Vec<Vec4> = [];
 	if (scene.lightNodesRevision != scene.structureRevision) { keepLightNodes(scene); }
 	const visible: int32 = scene.lightNodes.length as int32;
 	for (let at = 0; at < visible; at++) {
@@ -2435,15 +2440,26 @@ export function collectLightsFor(
 		if (light.kind == LightKind.Directional) {
 			if (light.shadows) { return Result.err(LightError.UnshadowableLight); }
 			if (light.cookie.isTexture()) { return Result.err(LightError.UncookableLight); }
-			if (seenDirectional) { return Result.err(LightError.TooManyDirectionalLights); }
-			seenDirectional = true;
 			// fwd.DirLight.emit reads absPos.front() normalized; the shader wants the vector
 			// pointing at the light, which is the front vector negated.
 			const forward: Vec3 = vec3(0.0, 0.0, 1.0);
 			const front: Vec3 = transformDirection(forward, scene.worlds[index]);
-			toward = front.scaled(-1.0).normalized();
-			sunPower = light.power;
-			sunColor = light.color;
+			const at: Vec3 = front.scaled(-1.0).normalized();
+			// The first directional in scene order is the sun the attached map shadows, as Heaps'
+			// default shadowLight (h3d/scene/LightSystem.hx:18-27); the rest are unshadowed fills,
+			// up to Godot's eight directional lights (renderer_scene_render.h:48).
+			if (!seenDirectional) {
+				seenDirectional = true;
+				toward = at;
+				sunPower = light.power;
+				sunColor = light.color;
+			} else {
+				if (fills.length as int32 >= LIGHT_FILL_MAX * 2) {
+					return Result.err(LightError.TooManyDirectionalLights);
+				}
+				fills.push(vec4(at.x, at.y, at.z, light.power));
+				fills.push(vec4(light.color.x, light.color.y, light.color.z, 0.0));
+			}
 		} else {
 			scene.lightOrder.push(index);
 		}
@@ -2479,6 +2495,12 @@ export function collectLightsFor(
 	putQuad(out, 0, vec4(ambient.x, ambient.y, ambient.z, 0.0));
 	putQuad(out, 4, vec4(toward.x, toward.y, toward.z, sunPower));
 	putQuad(out, 8, vec4(sunColor.x, sunColor.y, sunColor.z, 0.0));
+	const fillCount: int32 = (fills.length as int32) / 2;
+	out[LIGHT_DIR_COUNT] = fillCount as float32;
+	for (let k = 0; k < fillCount; k++) {
+		putQuad(out, LIGHT_FILL_LIGHTS + k * 4, fills[k * 2]);
+		putQuad(out, LIGHT_FILL_COLORS + k * 4, fills[k * 2 + 1]);
+	}
 	out[LIGHT_COOKIE + 1] = cookie.store as float32;
 	out[LIGHT_COOKIE + 2] = cookie.index as float32;
 	out[LIGHT_COOKIE + 3] = cookie.generation as float32;

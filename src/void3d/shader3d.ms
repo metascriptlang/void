@@ -364,6 +364,12 @@ export struct LightParams {
 	clusterScreen: Vec4f;
 	cookie: Vec4f;
 	cookieMatrix: Mat4x4f;
+	// The directional lights after the sun, unshadowed, Godot's DirectionalLights array
+	// (scene_forward_clustered_inc.glsl:226 @cafc17a): dirCount.x of them, each a direction
+	// toward the light and power, then a colour.
+	dirCount: Vec4f;
+	fillLights: Vec4f[7];
+	fillColors: Vec4f[7];
 }
 
 export struct FrameParams {
@@ -881,6 +887,11 @@ export function billboardFs(
 		const lambert = max(dot(n, dir.xyz), 0.0) * dir.w;
 		let light = srgbToLinear(b.lightParams.ambient.rgb) +
 			srgbToLinear(b.lightParams.dirColor.rgb) * lambert;
+		for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
+			const fill = b.lightParams.fillLights[k];
+			light = light + srgbToLinear(b.lightParams.fillColors[k].rgb) *
+				(max(dot(n, fill.xyz), 0.0) * fill.w);
+		}
 		const cluster = billboardClusterOf(input.fragCoord.xy, input.worldPosition, b);
 		for (let k = 0; k < cluster.y + cluster.z; k++) {
 			const i = billboardLightOf(b, cluster, k);
@@ -2461,6 +2472,11 @@ export function pbrShade(
 	}
 	light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, dir.xyz, sun,
 		shadow, 0.0, values.z);
+	for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
+		const fill = b.lightParams.fillLights[k];
+		light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, fill.xyz,
+			srgbToLinear(b.lightParams.fillColors[k].rgb) * fill.w, 1.0, 0.0, values.z);
+	}
 	const eye = normalize(view);
 	const reflected = -eye - n * (2.0 * dot(-eye, n));
 	const cluster = litClusterOf(frag, position, b);
@@ -2547,6 +2563,20 @@ export struct AmbientIncoming {
 	light: Vec3f;
 }
 
+// The directional lights after the sun, each through the light hook as the sun is, unshadowed.
+export function fillLight(n: Vec3f, position: Vec3f, albedo: Vec3f, b: LitBindings, key: LitKey): Vec3f {
+	let light = vec3f(0.0);
+	for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
+		const fill = b.lightParams.fillLights[k];
+		const color = srgbToLinear(b.lightParams.fillColors[k].rgb);
+		light = light + sunDiffuse(n, position, albedo, fill.xyz, color, fill.w, 1.0);
+		if (key.forwardSpecular) {
+			light = light + color * forwardSpecularAt(n, fill.xyz, position, b) * fill.w;
+		}
+	}
+	return light;
+}
+
 export function sunDiffuse(
 	n: Vec3f,
 	position: Vec3f,
@@ -2592,6 +2622,7 @@ export function litShade(
 		light = light + srgbToLinear(b.lightParams.dirColor.rgb) *
 			forwardSpecularAt(n, normalize(dir.xyz), position, b) * sun;
 	}
+	light = light + fillLight(n, position, albedo, b, key);
 	const cluster = litClusterOf(frag, position, b);
 	for (let k = 0; k < cluster.y + cluster.z; k++) {
 		const i = litLightOf(b, cluster, k);
