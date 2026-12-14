@@ -13,7 +13,12 @@ when (voidDummy) {
 		WorldLabel, WorldLabelStyle, WorldLabelError, closeLabel, refreshLabel, setLabelText,
 	} from "../void3d/worldLabel";
 	import { textStyle } from "../void2d/node";
-	import { setup2d } from "../void2d/draw";
+	import { setup2d, frameEnd } from "../void2d/draw";
+	import { Scene2D } from "../void2d/node";
+	import { add, paint, close } from "../void2d/scene";
+	import { glyphAtlas } from "../void2d/labelText";
+	import { dispose } from "../void2d/glyphAtlas";
+	import { rgba } from "../void2d/types";
 	import { approx } from "./helpers";
 }
 
@@ -84,5 +89,44 @@ when (voidDummy) {
 		assert fitsText(label);
 		closeLabel(label);
 		closeContext(context);
+	}
+
+	test "a label the atlas refused stays stale and draws its glyph once the page frees" {
+		openDevice();
+		glyphAtlas.dispose();
+		const pageSize: int32 = glyphAtlas.pageSize;
+		const maxPages: int32 = glyphAtlas.maxPages;
+		glyphAtlas.pageSize = 32;
+		glyphAtlas.maxPages = 1;
+		const holderScene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+		const holder = holderScene.label("M", 38.0, rgba(1.0, 1.0, 1.0, 1.0));
+		holderScene.add(holder);
+		holderScene.paint(800.0, 400.0, 1.0);
+		frameEnd();
+		holderScene.clearChanges();
+		const context: DrawContext = DrawContext.withUniformCapacity(MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH);
+		const scene: Scene3D = Scene3D.create(context);
+		const style: WorldLabelStyle = { ...WorldLabelStyle.plainStyle(PIXELS_PER_UNIT), font: labelFont(), fontSize: 38.0 };
+		const made: Result<WorldLabel, WorldLabelError> = WorldLabel.create(scene, scene.rootId(), "H", style);
+		if (!made.ok) { unreachable; }
+		const label: WorldLabel = made.value;
+		assert refreshLabel(label);
+		frameEnd();
+		assert label.stale;
+		assert refreshLabel(label);
+		frameEnd();
+		assert label.stale;
+		holder.dispose();
+		holderScene.paint(800.0, 400.0, 1.0);
+		frameEnd();
+		assert refreshLabel(label);
+		assert !label.stale;
+		assert !refreshLabel(label);
+		closeLabel(label);
+		closeContext(context);
+		holderScene.close();
+		glyphAtlas.dispose();
+		glyphAtlas.pageSize = pageSize;
+		glyphAtlas.maxPages = maxPages;
 	}
 }
