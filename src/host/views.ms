@@ -87,6 +87,11 @@ export class Views {
 
 	sampleCount(): int32 { return this.samples; }
 
+	ensureDevice(): void {
+		this.platform.deviceEnsure();
+		this.deviceMade = true;
+	}
+
 	setMessagePump(pump: () => void): void { this.pumpClosure = pump; }
 
 	pumpMessages(): void { this.pumpClosure(); }
@@ -100,8 +105,7 @@ export class Views {
 			if (!this.slots[i].used && !this.slots[i].retired) { index = i; break; }
 		}
 		if (index < 0) { this.platform.fail(`voidViewCreate: all ${MAX_VIEWS} views are in use or retired`); }
-		this.platform.deviceEnsure();
-		this.deviceMade = true;
+		this.ensureDevice();
 		if (!this.platform.surfaceCreate(index, native, width, height)) {
 			this.platform.fail(`voidViewCreate: the platform could not make a ${width}x${height} surface`);
 		}

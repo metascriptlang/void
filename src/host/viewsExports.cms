@@ -64,6 +64,13 @@ export function exportSetSampleCount(count: int32): void { views.setSampleCount(
 @exportName("voidViewsSampleCount")
 export function exportSampleCount(): int32 { return views.sampleCount(); }
 
+@exportName("voidViewsDeviceEnsure")
+export function exportDeviceEnsure(): void {
+	const pool = voidViewsPoolPush();
+	views.ensureDevice();
+	voidViewsPoolPop(pool);
+}
+
 @exportName("voidEmbedSetMessagePump")
 export function exportSetMessagePump(pump: () => void): void { views.setMessagePump(pump); }
 
