@@ -268,7 +268,7 @@ export function redraw(this label: WorldLabel): void {
 	label.target.resize(capacityWidth, capacityHeight);
 	label.ui.prepare(capacityWidth as float32, capacityHeight as float32, 1.0);
 	label.ui.drawTarget(label.target);
-	label.stale = false;
+	label.stale = label.ui.isDirty();
 	label.uv = LabelUv.uvOfSubRect(
 		label.width, label.height, label.target.width, label.target.height, originTopLeft(),
 	);
