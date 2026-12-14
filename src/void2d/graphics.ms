@@ -699,6 +699,12 @@ export function fillContours(
 	return g;
 }
 
+export function fillContoursInto(
+	target: GraphicsMesh, pts: Vec2[], loopEnds: int32[], color: Color, rule: FillRule,
+): void {
+	outlineFill(target, true, pts, loopEnds, rule, NO_UV, color);
+}
+
 export function fillGradientPolygonStops(
 	this g: NodeRef,
 	pts: Vec2[],

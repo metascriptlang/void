@@ -70,6 +70,7 @@ import {
 	retargetIconPlacement,
 } from "./icon";
 import { FontId } from "./font";
+import { Picture } from "./pictureData";
 import { Align, TextRun, TextStyle, Truncate } from "./textLayout";
 import { TextDirection } from "./textDirection";
 import {
@@ -226,6 +227,10 @@ export interface GraphicsMesh {
 	source: TextureSource;
 	alphaPremultiplied: boolean;
 	stale: boolean;
+	picture: Picture | null;
+	pictureWidth: float32;
+	pictureHeight: float32;
+	flatScale: float32;
 }
 
 export struct TileCell {
@@ -1253,6 +1258,7 @@ export function graphics(this s: Scene2D): NodeRef {
 	const row: GraphicsMesh = {
 		mesh: [], edges: [], antialias: true, fringed: false, vertexCount: 0, records: [],
 		source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
+		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
 	};
 	let payload: int32 = s.meshes.length as int32;
 	if ((s.freeMeshes.length as int32) > 0) {
@@ -1416,6 +1422,7 @@ export function clear(this n: NodeRef): NodeRef {
 	s.meshes[p].source = WHITE_SOURCE;
 	s.meshes[p].alphaPremultiplied = false;
 	s.meshes[p].stale = true;
+	s.meshes[p].picture = null;
 	s.markChanged(i, Changed.Content);
 	return n;
 }

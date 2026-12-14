@@ -1,6 +1,7 @@
 // void2d rendering — sync (transform cache + content bounds), draw (dispatch + cull + filter),
 // getBounds. Extracted from node.ms so each file has one responsibility.
 
+import { refinePicture } from "./picture";
 import {
 	Scene2D, View2D, NodeRef, DrawKind, Changed, Content2D, GraphicsMesh, Scroll2D, TileCell, NO_SLOT,
 	NO_NODE_2D, Enclosure, LaneFrame, NO_FRAME,
@@ -497,7 +498,7 @@ function syncRow(s: Scene2D, i: int32, parentWorld: Transform2D, parentChanged: 
 		s.worlds[i] = parentWorld * s.localMatrices[i];
 	}
 	if (s.kinds[i] === DrawKind.Label) { shapeIfChanged(s, i); }
-	if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
+	if (s.kinds[i] === DrawKind.Graphics) { refinePicture(s, i); meshBounds(s, i); }
 	const inner: Transform2D = s.childWorld(i);
 	for (let k: int32 = 0; k < (s.children[i].length as int32); k++) {
 		syncRow(s, s.children[i][k], inner, worldChanged);
@@ -519,7 +520,7 @@ export function syncOrder(this s: Scene2D, view: Transform2D, viewChanged: boole
 		}
 		s.moved[i] = moved;
 		if (s.kinds[i] === DrawKind.Label) { shapeIfChanged(s, i); }
-		if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
+		if (s.kinds[i] === DrawKind.Graphics) { refinePicture(s, i); meshBounds(s, i); }
 	}
 }
 // A row the recording view draws: every row but a child of the root its layers leave out.
@@ -550,7 +551,7 @@ export function syncShown(this s: Scene2D, view: Transform2D, viewChanged: boole
 			}
 			s.moved[i] = moved;
 			if (s.kinds[i] === DrawKind.Label) { shapeIfChanged(s, i); }
-			if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
+			if (s.kinds[i] === DrawKind.Graphics) { refinePicture(s, i); meshBounds(s, i); }
 			p = p + 1;
 		}
 	}
@@ -2172,7 +2173,7 @@ function descend(s: Scene2D, d: int32, overlapping: boolean, vw: float32, vh: fl
 			s.worlds[i] = world;
 			s.alphas[i] = alpha;
 			if (s.kinds[i] === DrawKind.Label) { shapeIfChanged(s, i); }
-			if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
+			if (s.kinds[i] === DrawKind.Graphics) { refinePicture(s, i); meshBounds(s, i); }
 			if (state == PaintState.Painted && s.queued[i] != s.patchSerial) {
 				if (retilable(s, i, moved || faded)) {
 					queueRetile(s, i);
@@ -2762,7 +2763,7 @@ function hitThrough(n: NodeRef, v: View2D, p: Vec2, call: string): boolean {
 	if (!hitLocal(s, i, local, v.viewTransform())) { return false; }
 	if (s.kinds[i] === DrawKind.Mask) { return true; }
 	if (s.kinds[i] === DrawKind.Label) { shapeIfChanged(s, i); }
-	if (s.kinds[i] === DrawKind.Graphics) { meshBounds(s, i); }
+	if (s.kinds[i] === DrawKind.Graphics) { refinePicture(s, i); meshBounds(s, i); }
 	const lb: Bounds2D = localBounds(s, i, true);
 	return lb.xMax > lb.xMin && lb.yMax > lb.yMin &&
 		local.x >= lb.xMin && local.x <= lb.xMax && local.y >= lb.yMin && local.y <= lb.yMax;
