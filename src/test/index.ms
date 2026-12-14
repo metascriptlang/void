@@ -82,6 +82,7 @@ import "./gradientCheck";
 import "./imageStyleCheck";
 import "./uiPipelineCheck";
 import "./clipVariantCheck";
+import "./projectionCheck";
 import "./snapCheck";
 import "./rendererCheck";
 import "./rendererAdoptCheck";
