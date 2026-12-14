@@ -294,6 +294,7 @@ export struct GltfMaterial {
 	uvTransform: GltfTextureTransform;
 	pbr: GltfPbr | null;
 	pbrMaps: GltfPbrMaps | null;
+	unlit: boolean;
 }
 
 export struct GltfAnimation {
@@ -380,7 +381,7 @@ const DEFAULT_READ: MaterialRead = {
 		alphaMode: GltfAlphaMode.Opaque, alphaKill: 0.0,
 		emissiveTexture: NO_TEXTURE_INDEX, emissive: { x: 0.0, y: 0.0, z: 0.0 },
 		emissiveStrength: 1.0, normalTexture: NO_TEXTURE_INDEX,
-		uvTransform: IDENTITY_TEXTURE_TRANSFORM, pbr: null, pbrMaps: null,
+		uvTransform: IDENTITY_TEXTURE_TRANSFORM, pbr: null, pbrMaps: null, unlit: false,
 	},
 	factor: { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 },
 	realUvs: false,
@@ -1725,7 +1726,7 @@ function substituteWhites(
 			reads[i].emits && material.emissiveTexture == NO_TEXTURE_INDEX;
 		const maps = material.pbrMaps;
 		const wantsBase: boolean = (reads[i].emits || material.normalTexture != NO_TEXTURE_INDEX
-			|| maps !== null) && material.texture == NO_TEXTURE_INDEX;
+			|| maps !== null || material.unlit) && material.texture == NO_TEXTURE_INDEX;
 		const wantsPacked: boolean = maps !== null && maps.metalRough == NO_TEXTURE_INDEX;
 		const wantsOcclusion: boolean = maps !== null && maps.occlusion == NO_TEXTURE_INDEX;
 		if (wantsEmissive || wantsBase || wantsPacked || wantsOcclusion) {
@@ -1989,6 +1990,19 @@ function loadOcclusion(
 	return Result.ok(true);
 }
 
+// KHR_materials_unlit: the base colour and its texture only, every other property ignored, as
+// three.js GLTFLoader.js:813-857 and :3772-3807 build a MeshBasicMaterial (f5438f1a).
+function unlitOf(material: JsonValue): Result<boolean, GltfError> {
+	if (!hasField(material, "extensions")) { return Result.ok(false); }
+	const extensions: JsonValue = fieldOf(material, "extensions");
+	if (extensions.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
+	if (!hasField(extensions, "KHR_materials_unlit")) { return Result.ok(false); }
+	if (fieldOf(extensions, "KHR_materials_unlit").kind != JsonKind.Object) {
+		return Result.err(GltfError.Unsupported);
+	}
+	return Result.ok(true);
+}
+
 function loadMaterial(
 	material: JsonValue,
 	textureCount: int32,
@@ -1998,15 +2012,19 @@ function loadMaterial(
 	if (material === null || material.kind != JsonKind.Object) {
 		return Result.err(GltfError.Unsupported);
 	}
-	if (hasField(material, "occlusionTexture") && materials != GltfMaterialImport.Pbr) {
+	const unlit: boolean = try unlitOf(material);
+	if (!unlit && hasField(material, "occlusionTexture") && materials != GltfMaterialImport.Pbr) {
 		return Result.err(GltfError.UnsupportedMaterial);
 	}
 	let read: MaterialRead = DEFAULT_READ;
 	read.material.name = sourceName(material);
-	if (materials == GltfMaterialImport.Pbr) { read.material.pbr = GLTF_DEFAULT_PBR; }
-	const _emits: boolean = try loadEmission(material, textureCount, read);
-	const _normals: boolean = try loadNormalTexture(material, textureCount, read);
-	const _occludes: boolean = try loadOcclusion(material, textureCount, read, cause);
+	read.material.unlit = unlit;
+	if (!unlit) {
+		if (materials == GltfMaterialImport.Pbr) { read.material.pbr = GLTF_DEFAULT_PBR; }
+		const _emits: boolean = try loadEmission(material, textureCount, read);
+		const _normals: boolean = try loadNormalTexture(material, textureCount, read);
+		const _occludes: boolean = try loadOcclusion(material, textureCount, read, cause);
+	}
 	read.material.alphaMode = try alphaModeOf(material);
 	if (read.material.alphaMode == GltfAlphaMode.Mask) {
 		read.material.alphaKill = try alphaCutoffOf(material);
@@ -2020,7 +2038,7 @@ function loadMaterial(
 	const pbr: JsonValue = fieldOf(material, "pbrMetallicRoughness");
 	if (!hasField(material, "pbrMetallicRoughness")) { return Result.ok(read); }
 	if (pbr.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
-	if (materials == GltfMaterialImport.Pbr) {
+	if (materials == GltfMaterialImport.Pbr && !unlit) {
 		read.material.pbr = try loadPbr(pbr, textureCount, read, cause);
 	}
 	const factor: JsonValue = fieldOf(pbr, "baseColorFactor");
@@ -2198,7 +2216,8 @@ function decodeGltf(
 		for (let i = 0; i < countOf(requiredExtensions); i++) {
 			const name: JsonValue = at(requiredExtensions, i);
 			if (name.kind != JsonKind.String || (name.strVal != "KHR_texture_transform"
-				&& name.strVal != "KHR_materials_emissive_strength")) {
+				&& name.strVal != "KHR_materials_emissive_strength"
+				&& name.strVal != "KHR_materials_unlit")) {
 				return Result.err(gltfFailure(GltfError.Unsupported, source,
 					`$.extensionsRequired[${i}]`, name.asString()));
 			}
