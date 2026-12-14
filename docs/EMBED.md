@@ -125,10 +125,18 @@ pixel readback, because the Metal readback reads only the window driver's drawab
 
 `bridgeLinux.c` follows `bridgeEmbed.m`: `voidRun` (an X11 window) and the host views share one
 process, and the first to start chooses. The views draw through the door's GL backend on one
-context that Void makes on its own X11 connection: GL 4.3 core over GLX by default, over EGL with
-`-d:voidEgl`, GLES 3.1 over EGL with `-d:voidGles3` (`voidLinuxView*` in
+context that Void makes on its own X11 connection: GL 4.3 core over EGL by default, over GLX with
+`-d:voidGlx`, GLES 3.1 over EGL with `-d:voidGles3` (`voidLinuxView*` in
 `src/platform/linux/window.c`). The config is RGBA8 with no depth; the screen pipelines are made
 without depth, as for the D3D11 and Android views.
+
+The host's thread may run GL of its own: GTK 4's GDK renders through EGL there and caches its
+current context. So Void's context is current only while Void works, and the host's EGL context
+is given back after each device call and each view frame, as Dawn's `bindContextOnlyDuringUse`
+does (`voidLinuxUseBegin`/`End`). EGL is the default because libglvnd refuses an EGL context while
+a GLX one is current on the thread, which crashed GTK's GL renderer under UnderRealm on rtx
+(2026-12-15). `tests/integration/viewsDeviceFirst.ms` pins it: a GLES context stands in for GDK's,
+stays current across Void's calls, and is not current inside a view frame.
 
 `native` in `viewCreate` is an X11 `Window` of the host, or 0. With a window, Void creates a child
 of it at (0, 0) in the GL config's visual, sized to the view and resized at every `viewResize`; the
@@ -140,12 +148,12 @@ parent, so a view over another view covers it.
 `tests/integration/linuxViews.ms` stands in for Ion (`x11Host.c`): one top-level window with two
 child areas, a view in each (480×300 at 1.0, 360×240 at 1.25), then the left area resized to
 400×260 at 1.25. It reads pixels from the X server, so they are what the window shows. It needs
-`DISPLAY`; on Xvfb build it with `-d:voidEgl` or `-d:voidGles3`, because Xvfb's GLX server lacks
-`GLX_ARB_create_context_robustness`, which Void requires. Measured on rtx's Xvfb (Mesa 26.0.8,
+`DISPLAY`; on Xvfb the default EGL build or `-d:voidGles3` runs, while `-d:voidGlx` stops because
+Xvfb's GLX server lacks `GLX_ARB_create_context_robustness`, which Void requires. Measured on rtx's Xvfb (Mesa 26.0.8,
 llvmpipe) on 2026-11-05: PASS with EGL and with GLES3; red when the child skips its resize
 (bottom edge) and when it sits 40 px into the area (right edges). Not run on GLX or on a GPU.
 
-`twoViews.ms` runs on Linux with `-d:voidGles3` (PASS on that Xvfb). With `-d:voidEgl` its
+`twoViews.ms` runs on Linux with `-d:voidGles3` (PASS on that Xvfb). With desktop GL over EGL its
 pbuffer clear is lost: on Mesa llvmpipe, `glClearBufferfv(GL_COLOR, 0)` into an EGL pbuffer of a
 desktop-GL context writes nothing while `glClear` and draws do, so the board's clear colour reads
 0. A window surface clears normally on the same server.
