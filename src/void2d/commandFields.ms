@@ -1,4 +1,4 @@
-export const COMMAND_FLOATS: int32 = 44;
+export const COMMAND_FLOATS: int32 = 53;
 
 // Field offsets inside one command record. Named, because `commands[base + 7]` in the
 // emitter and `cmd[7]` in the replay is exactly how the two drift apart.
@@ -49,6 +49,11 @@ export const CMD_SCOPE: int32 = 31;
 export const CMD_CLIP_ROUND_U: int32 = 32;
 export const CMD_CLIP_ROUND_V: int32 = 36;
 export const CMD_CLIP_RADII: int32 = 40;
+// A vertex run drawn through a plane homography: its rows a, b, c, d, tx, ty, g, h, i in the
+// order BatchParams carries them (model0, model1.xy, projective.xyz). Zero g and h is no
+// homography: the run is on the plane already.
+export const CMD_HOMOGRAPHY: int32 = 44;
+export const HOMOGRAPHY_FLOATS: int32 = 9;
 export const SCOPE_FLOATS: int32 = 8;
 export const NO_SCOPE: int32 = -1;
 

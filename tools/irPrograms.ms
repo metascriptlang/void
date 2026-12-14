@@ -36,6 +36,8 @@ import {
 	fs,
 	plainFs,
 	plainVs,
+	projectiveFs,
+	projectiveVs,
 	spriteFs,
 	spriteMultiFs,
 	spriteMultiPlainFs,
@@ -69,6 +71,8 @@ const STAGES: string[][] = PROGRAM_STAGES.concat([
 	["VOID2D", "spriteMultiPlainFs", glslLinkedIr(spriteMultiPlainFs, spriteMultiPlainVs)],
 	["VOID2D", "uiPlainVs", glslIr(uiPlainVs)],
 	["VOID2D", "uiPlainFs", glslLinkedIr(uiPlainFs, uiPlainVs)],
+	["VOID2D", "projectiveVs", glslIr(projectiveVs)],
+	["VOID2D", "projectiveFs", glslLinkedIr(projectiveFs, projectiveVs)],
 	["VOID2D", "blurVs", glslIr(blurVs)],
 	["VOID2D", "blurFs", glslLinkedIr(blurFs, blurVs)],
 	["GPU_COPY", "gpuCopyVs", glslIr(fullscreenVs)],
@@ -149,6 +153,7 @@ const VOID2D_PROGRAMS: string[][] = [
 	["spritePlain", "spritePlainVs", "spritePlainFs"],
 	["spriteMultiPlain", "spriteMultiPlainVs", "spriteMultiPlainFs"],
 	["uiPlain", "uiPlainVs", "uiPlainFs"],
+	["void2dProjective", "projectiveVs", "projectiveFs"],
 ];
 const GPU_COPY_PROGRAMS: string[][] = [["gpuCopy", "gpuCopyVs", "gpuCopyFs"]];
 

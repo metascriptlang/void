@@ -43,7 +43,8 @@ import {
 	uiInstanceCount, pushUiInstance, recordUiDraw,
 	resetContext, commandCount, targetCommandCount, effectCount, vertexCount, drawCommandCount,
 	targetDepth, renderTargetScaleNow, beginTargetList, endTargetList,
-	pushVertex as pushVertexRaw, pushEffect, pushGradientEffect, recordDraw, recordClip, recordBlur,
+	pushVertex as pushVertexRaw, pushEffect, pushGradientEffect, recordProjectiveDraw, recordClip,
+	recordBlur, commandHomography,
 	Pipeline, NO_CLIP, Clip, MaskClip, NO_MASK_CLIP, NO_MASK, PaintIndex, pushMaskClip, maskClipAt,
 	RoundClip, NO_ROUND_CLIP, EMPTY_CLIP, instanceClipped, restateClip, scissorFormsDiffer,
 	ScopeRecord, NO_SCOPE, pushScope, scopeRow, resolveScopes,
@@ -54,6 +55,7 @@ import {
 	shareBlockRow, shareEffectRow,
 } from "./displayList";
 import { Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
+import { Homography2D, identityHomography } from "./homography";
 import { zeroFlags } from "./zeros";
 import { CornerRadii } from "./boxStyle";
 import { roundedRectDistance } from "./sdf";
@@ -236,6 +238,7 @@ function closeRun(): void {
 	match (ctx.curPipeline) {
 		Pipeline.Sprite => {
 			const instances: int32 = spriteInstanceCount() - ctx.runStart;
+			if (instances > 0 && projecting(ctx)) { stopOnProjectedInstances("sprite"); }
 			if (instances > 0) {
 				recordSpriteDraw(
 					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend, ctx.curSampler,
@@ -244,6 +247,7 @@ function closeRun(): void {
 		},
 		Pipeline.Ui => {
 			const instances: int32 = uiInstanceCount() - ctx.runStart;
+			if (instances > 0 && projecting(ctx)) { stopOnProjectedInstances("UI"); }
 			if (instances > 0) {
 				recordUiDraw(
 					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend, ctx.curSampler,
@@ -254,9 +258,9 @@ function closeRun(): void {
 		Pipeline.Vertex => {
 			const count: int32 = vertexCount() - ctx.runStart;
 			if (count > 0) {
-				recordDraw(
+				recordProjectiveDraw(
 					ctx.runReason, ctx.runStart, count, ctx.curView, ctx.curBlend, ctx.curSampler,
-					ctx.curEffect,
+					ctx.curEffect, ctx.curHomography,
 				);
 			}
 		},
@@ -316,6 +320,7 @@ export function resumePaint(p: PaintIndex): void {
 	restoreEffect(p.effect);
 	ctx.curShader = p.shader;
 	ctx.curBlock = p.block;
+	ctx.curHomography = identityHomography();
 	l.scopeNow = p.scope;
 	ctx.originX = 0.0;
 	ctx.originY = 0.0;
@@ -455,6 +460,7 @@ export function reopenLast(): void {
 	restoreEffect(l.commands[base + CMD_EFFECT] as int32);
 	ctx.curShader = l.commands[base + CMD_SHADER] as int32;
 	ctx.curBlock = l.commands[base + CMD_SHADER_BLOCK] as int32;
+	ctx.curHomography = commandHomography(l.commands, base);
 	ctx.runReason = (l.commands[base + CMD_BREAK] as int32) as BreakReason;
 	ctx.runStart = runOffset(l.commands, base);
 	ctx.runOpen = true;
@@ -1291,6 +1297,10 @@ export function beginTarget(
 	}
 	const rt: uint32 = target.attachment;
 	const ctx: DrawContext2D = currentContext();
+	if (projecting(ctx)) {
+		console.log("void2d: beginTarget inside setHomography; clearHomography first");
+		unreachable;
+	}
 	ctx.targetsFlushed = false;
 	closeRun();
 	if (targetDepth() == (ctx.savedView.length as int32)) {
@@ -1342,6 +1352,44 @@ export function endTarget(): void {
 	ctx.originX = ctx.savedSize[(depth - 1) * 4 + 2];
 	ctx.originY = ctx.savedSize[(depth - 1) * 4 + 3];
 	openRun(BreakReason.Barrier);
+}
+
+function projecting(ctx: DrawContext2D): boolean {
+	return ctx.curHomography.g != 0.0 || ctx.curHomography.h != 0.0;
+}
+
+function stopOnProjectedInstances(what: string): void {
+	console.log(`void2d: a ${what} instance drawn inside setHomography; only vertex quads ` +
+		"(imageQuad, drawImage, drawRect) draw through a homography");
+	unreachable;
+}
+
+// The vertex quads that follow are points of a plane `m` maps into the pass, in the pass's own
+// coordinates, as every other draw takes them; the target origin is folded into `m` here because
+// pushVertex subtracts it before the shader applies `m`. `m` must be projective: an affine map
+// is applied to the corners instead.
+export function setHomography(m: Homography2D): void {
+	if (m.g == 0.0 && m.h == 0.0) {
+		console.log("void2d: setHomography takes a projective map; apply an affine one to the corners");
+		unreachable;
+	}
+	const ctx: DrawContext2D = currentContext();
+	closeRun();
+	const into: Homography2D = {
+		a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: -ctx.originX, ty: -ctx.originY, g: 0.0, h: 0.0, i: 1.0,
+	};
+	const from: Homography2D = {
+		a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: ctx.originX, ty: ctx.originY, g: 0.0, h: 0.0, i: 1.0,
+	};
+	ctx.curHomography = into * m * from;
+	openRun(BreakReason.Projection);
+}
+
+export function clearHomography(): void {
+	const ctx: DrawContext2D = currentContext();
+	closeRun();
+	ctx.curHomography = identityHomography();
+	openRun(BreakReason.Projection);
 }
 
 // One separable-blur tap pass (h2d.filter.Blur) recorded into the stream. `step` is the

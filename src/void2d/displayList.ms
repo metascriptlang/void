@@ -25,6 +25,7 @@
 // the hardware scissor.
 
 import { Color, Transform2D, rgba } from "./types";
+import { Homography2D, identityHomography } from "./homography";
 import { Mat4 } from "../math/math3d";
 import { NO_COLOR_MATRIX, writeColorMatrix, readColorMatrix } from "./effect";
 import { BlendMode } from "../gpu/state";
@@ -72,6 +73,7 @@ import {
 	CMD_CLIP_ROUND_U,
 	CMD_CLIP_ROUND_V,
 	CMD_CLIP_RADII,
+	CMD_HOMOGRAPHY,
 	SCOPE_FLOATS,
 	NO_SCOPE,
 } from "./commandFields";
@@ -114,6 +116,7 @@ export enum BreakReason {
 	// says `break: pipeline` names that, instead of leaving a count to be explained.
 	Pipeline,
 	Shader,
+	Projection,
 }
 
 export const EFFECT_FLOATS: int32 = 44;
@@ -144,9 +147,10 @@ export enum Program2D {
 	SpritePlain,
 	UiPlain,
 	SpriteMultiPlain,
+	VertexProjective,
 }
 
-export const PROGRAMS_2D: int32 = (Program2D.SpriteMultiPlain as int32) + 1;
+export const PROGRAMS_2D: int32 = (Program2D.VertexProjective as int32) + 1;
 export const BLEND_MODES: int32 = (BlendMode.Min as int32) + 1;
 export const PIPELINE_SLOTS: int32 = PROGRAMS_2D * 2 * BLEND_MODES;
 
@@ -187,6 +191,9 @@ function wantPipeline(program: Program2D, base: int32): void {
 // rounded clip. The radii are the command's own, so a switch between the two programs happens
 // only where the clip already differs and breaks the run.
 export function commandProgram(program: int32, cmds: Readonly<Span<float32>>, base: int32): int32 {
+	if (program == (Program2D.Vertex as int32) && commandProjective(cmds, base)) {
+		return Program2D.VertexProjective as int32;
+	}
 	const r: int32 = base + CMD_CLIP_RADII;
 	if (cmds[r] > 0.0 || cmds[r + 1] > 0.0 || cmds[r + 2] > 0.0 || cmds[r + 3] > 0.0) {
 		return program;
@@ -201,6 +208,20 @@ export function commandProgram(program: int32, cmds: Readonly<Span<float32>>, ba
 		Program2D.SpritePlain => program,
 		Program2D.UiPlain => program,
 		Program2D.SpriteMultiPlain => program,
+		Program2D.VertexProjective => program,
+	};
+}
+
+export function commandProjective(cmds: Readonly<Span<float32>>, base: int32): boolean {
+	return cmds[base + CMD_HOMOGRAPHY + 6] != 0.0 || cmds[base + CMD_HOMOGRAPHY + 7] != 0.0;
+}
+
+export function commandHomography(cmds: Readonly<Span<float32>>, base: int32): Homography2D {
+	if (!commandProjective(cmds, base)) { return identityHomography(); }
+	const at: int32 = base + CMD_HOMOGRAPHY;
+	return {
+		a: cmds[at], b: cmds[at + 1], c: cmds[at + 2], d: cmds[at + 3], tx: cmds[at + 4],
+		ty: cmds[at + 5], g: cmds[at + 6], h: cmds[at + 7], i: cmds[at + 8],
 	};
 }
 
@@ -403,6 +424,7 @@ export interface DrawContext2D {
 	curEffect: int32;
 	curShader: int32;
 	curBlock: int32;
+	curHomography: Homography2D;
 	frameLive: boolean;
 	fbW: float32;
 	fbH: float32;
@@ -534,6 +556,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		curEffect: NO_EFFECT,
 		curShader: NO_SHADER,
 		curBlock: 0,
+		curHomography: identityHomography(),
 		frameLive: true,
 		fbW: 0.0,
 		fbH: 0.0,
@@ -1477,7 +1500,35 @@ export function recordDraw(
 	sampler: int32,
 	effectIndex: int32,
 ): void {
+	recordProjectiveDraw(
+		reason, vertexOffset, count, view, blend, sampler, effectIndex, identityHomography());
+}
+
+// A vertex run whose vertices are points of a plane `m` maps to the pass. An affine `m` must be
+// applied to the vertices instead, because the command keeps only a projective one.
+export function recordProjectiveDraw(
+	reason: BreakReason,
+	vertexOffset: int32,
+	count: int32,
+	view: uint32,
+	blend: BlendMode,
+	sampler: int32,
+	effectIndex: int32,
+	m: Homography2D,
+): void {
 	const base: int32 = startCommand(CommandKind.Draw, reason);
+	if (m.g != 0.0 || m.h != 0.0) {
+		const at: int32 = base + CMD_HOMOGRAPHY;
+		activeContext.commands[at] = m.a;
+		activeContext.commands[at + 1] = m.b;
+		activeContext.commands[at + 2] = m.c;
+		activeContext.commands[at + 3] = m.d;
+		activeContext.commands[at + 4] = m.tx;
+		activeContext.commands[at + 5] = m.ty;
+		activeContext.commands[at + 6] = m.g;
+		activeContext.commands[at + 7] = m.h;
+		activeContext.commands[at + 8] = m.i;
+	}
 	activeContext.commands[base + CMD_VERTEX_OFFSET] = vertexOffset as float32;
 	activeContext.commands[base + CMD_VERTEX_COUNT] = count as float32;
 	writeView(base, view);
@@ -2024,6 +2075,7 @@ export function breakReasonName(reason: int32): string {
 		BreakReason.Barrier => "barrier",
 		BreakReason.Pipeline => "pipeline",
 		BreakReason.Shader => "shader",
+		BreakReason.Projection => "projection",
 	};
 }
 

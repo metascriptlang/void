@@ -18,8 +18,9 @@ import {
 import {
 	CommandKind, Pipeline, Program2D, PROGRAMS_2D, BLEND_MODES, EFFECT_FLOATS, VERTEX_FLOATS,
 	contextCount, setContextIssuedHook, spriteRunsJoin, commandProgram, shaderPipelineSlot,
-	SHADER_BLOCK_FLOATS,
+	SHADER_BLOCK_FLOATS, commandHomography,
 } from "./displayList";
+import { Homography2D } from "./homography";
 import { NO_BLOCK_SLOT, shaderBlockFloats, shaderBlockSlot } from "./programs.ms";
 import {
 	INITIAL_BUFFER_BYTES, MAX_BUFFER_BYTES, ScissorRect, truncated, deviceScaleOf,
@@ -604,16 +605,24 @@ when (voidProfiler) {
 		const shiftY: float64 = scope >= 0 ? scopes[scope + 1] as float64 : 0.0;
 		const first: int32 = field(cmd, CMD_VERTEX_OFFSET) * VERTEX_FLOATS;
 		const plain: boolean = view == whiteView && field(cmd, CMD_EFFECT) < 0 && opaqueBlend(blend);
+		const m: Homography2D = commandHomography(cmd, 0);
 		let triangle: float64[6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 		for (let i: int32 = 0; i + 2 < count; i += 3) {
 			let opaque: boolean = plain;
+			let seen: boolean = true;
 			for (let k: int32 = 0; k < 3; k++) {
 				const p: int32 = first + (i + k) * VERTEX_FLOATS;
-				triangle[k * 2] = ((cpuVertices[p] as float64) + shiftX) * scale;
-				triangle[k * 2 + 1] = ((cpuVertices[p + 1] as float64) + shiftY) * scale;
+				const x: float32 = cpuVertices[p];
+				const y: float32 = cpuVertices[p + 1];
+				const w: float32 = m.g * x + m.h * y + m.i;
+				if (!(w > 0.0)) { seen = false; }
+				const px: float64 = ((m.a * x + m.c * y + m.tx) / w) as float64;
+				const py: float64 = ((m.b * x + m.d * y + m.ty) / w) as float64;
+				triangle[k * 2] = (px + shiftX) * scale;
+				triangle[k * 2 + 1] = (py + shiftY) * scale;
 				if (cpuVertices[p + 7] < 1.0) { opaque = false; }
 			}
-			addCoverage(clippedArea(triangle[0..6], 3, rect), opaque);
+			if (seen) { addCoverage(clippedArea(triangle[0..6], 3, rect), opaque); }
 		}
 	}
 
@@ -1458,12 +1467,13 @@ function drawVertexRun(
 		addB == 0.0 && addA == 0.0 && (!hasFx || effects[fx + 23] <= 0.5);
 	const premultiplied: boolean = premultipliedSource(cmd);
 	const scale: float32 = deviceScaleOf(cmd, dpiScale);
+	const m: Homography2D = commandHomography(cmd, 0);
 	const params: BatchParams = {
 		viewport: vec4f(
 			fbW, fbH, flag(isRT && !originTopLeft), flag(premultiplied && noEffect),
 		),
-		model0: vec4f(1.0, 0.0, 0.0, 1.0),
-		model1: vec4f(0.0, 0.0, glyphPageViewMode(view), scale),
+		model0: vec4f(m.a, m.b, m.c, m.d),
+		model1: vec4f(m.tx, m.ty, glyphPageViewMode(view), scale),
 		globalColor: vec4f(1.0),
 		clipU: vec4At(cmd, CMD_CLIP_U_X),
 		clipV: vec4At(cmd, CMD_CLIP_U_X + 4),
@@ -1471,6 +1481,7 @@ function drawVertexRun(
 		clipRoundV: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 4, scale),
 		clipRadii: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 8, scale),
 		shift: shiftOf(scopes, scopeAt(cmd, scopeCount, scopes.length > 0)),
+		projective: vec4f(m.g, m.h, m.i, 0.0),
 	};
 	writeUniform<BatchParams>(vertexParams, 0, params);
 	if (!paramsValid || !sameFloats(vertexParams, lastVertexParams)) {

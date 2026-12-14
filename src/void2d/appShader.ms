@@ -11,6 +11,8 @@ import {
 	fs,
 	plainFs,
 	plainVs,
+	projectiveFs,
+	projectiveVs,
 	spriteFs,
 	spriteMultiFs,
 	spriteMultiPlainFs,
@@ -41,7 +43,7 @@ export macro shader2d(name: Node, segment: Node): Node {
 	}
 	const labels: string[] = [
 		"vertex", "sprite", "ui", "spriteMulti", "vertexPlain", "spritePlain", "uiPlain",
-		"spriteMultiPlain",
+		"spriteMultiPlain", "vertexProjective",
 	];
 	const stages: (Node | null)[] = [
 		bindSym("vs"), bindSym("fs"),
@@ -52,6 +54,7 @@ export macro shader2d(name: Node, segment: Node): Node {
 		bindSym("spritePlainVs"), bindSym("spritePlainFs"),
 		bindSym("uiPlainVs"), bindSym("uiPlainFs"),
 		bindSym("spriteMultiPlainVs"), bindSym("spriteMultiPlainFs"),
+		bindSym("projectiveVs"), bindSym("projectiveFs"),
 	];
 	const modules: Node[] = [];
 	for (let k = 0; k < labels.length; k++) {
