@@ -1832,3 +1832,46 @@ test "every unlit material shape UnderRealm's board.glb carries is declared, dra
 		}
 	}
 }
+
+when (voidDummy) {
+	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+	import { VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
+	import { DrawItem } from "../void3d/draw";
+	import { identity } from "../math/math3d";
+	import { DirShadowMap, ShadowError } from "../void3d/dirShadowMap";
+	import { attachShadow } from "../void3d/renderer";
+	import {
+		ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, prepareFrame, endPrepared,
+	} from "../void3d/forwardRenderer";
+
+	test "an unlit MASK chain with a texture transform draws and casts through the door" {
+		doorSetup(null, null, 2, 0, 1);
+		const read = loaded({ ...texturedParts(),
+			materials: unlitShaped("MASK", transformed(SCALED_SHIFTED)) });
+		assert read.ok;
+		if (!read.ok) { doorShutdown(); return; }
+		const context: DrawContext = DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH);
+		const made: Result<GltfAssets, GltfSceneError> =
+			addGltfAssets(context, read.value, setupOf(PLAIN));
+		assert made.ok;
+		const renderer: Result<ForwardRenderer, ForwardError> =
+			ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, false);
+		const map: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, 64);
+		assert renderer.ok && map.ok;
+		if (!made.ok || !renderer.ok || !map.ok) { doorShutdown(); return; }
+		attachShadow(renderer.value.core, map.value);
+		let items: Vec<DrawItem> = [{
+			mesh: made.value.meshes[0], material: made.value.materials[0], world: identity(),
+		}];
+		let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		for (const k of [0, 5, 10, 15]) { camera[k] = 1.0; }
+		camera[26] = 5.0;
+		let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		lights[5] = 1.0;
+		const drawn: Result<int32, ForwardError> =
+			prepareFrame(renderer.value, items, camera, lights, 64, 64);
+		assert drawn.ok;
+		endPrepared(renderer.value);
+		doorShutdown();
+	}
+}
