@@ -59,7 +59,7 @@ export function create(this typeof Scene2D, clear: Color): Scene2D {
 	const s: Scene2D = {
 		closed: false,
 		generations: [], free: [], retired: 0, kinds: [], payloads: [], changed: [], dirty: [],
-		structureChanged: true, locals: [], paints: [], contents: [], filters: [], orders: [],
+		structureChanged: true, locals: [], paints: [], contents: [], filters: [], projections: [], orders: [],
 		layouts: [], parents: [], children: [], order: [], orderEnd: [], slots: [],
 		orderBuilds: 0, localMatrices: [], worlds: [], bounds: [], alphas: [], moved: [],
 		maskEnds: [], maskKinds: [], lanes: [], laneMarks: [], repaint: [], queued: [],

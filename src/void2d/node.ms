@@ -24,6 +24,7 @@ import {
 	emptyBounds,
 } from "./types";
 import { checkFilterChain } from "./filterPlan";
+import { Homography2D, homographyOfMatrix3d, identityHomography } from "./homography";
 import { BlendMode } from "../gpu/state";
 when (voidProfiler) {
 	import { profilerInvalidated } from "./frameMarks";
@@ -298,6 +299,7 @@ export interface Scene2D {
 	paints: Vec<Paint2D>;
 	contents: Vec<Content2D>;
 	filters: Vec<FilterChain>;
+	projections: Vec<Homography2D>;
 	orders: Vec<Order2D>;
 	layouts: Vec<Layout2D>;
 	parents: Vec<int32>;
@@ -498,6 +500,21 @@ function localMatrix(l: Local2D): Transform2D {
 		trs2d(-l.pivotX, -l.pivotY, 0.0, 1.0, 1.0);
 }
 
+// A projection with no perspective row and w above zero is an affine map, so it joins the local
+// matrix and the node draws as any other; the rest draw through a target (render.ms drawProjected).
+export function planar(m: Homography2D): boolean {
+	return m.g == 0.0 && m.h == 0.0 && m.i > 0.0;
+}
+
+export function projected(this s: Scene2D, i: int32): boolean {
+	return !planar(s.projections[i]);
+}
+
+function planeMatrix(m: Homography2D): Transform2D {
+	if (!planar(m)) { return identity2d(); }
+	return { a: m.a / m.i, b: m.b / m.i, c: m.c / m.i, d: m.d / m.i, tx: m.tx / m.i, ty: m.ty / m.i };
+}
+
 export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 	s.requireOpen("creating a node");
 	const noBounds: Bounds2D = { xMin: 0.0, yMin: 0.0, xMax: 0.0, yMax: 0.0 };
@@ -511,6 +528,7 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 		s.paints[i] = defaultPaint();
 		s.contents[i] = defaultContent();
 		s.filters[i] = noFilters();
+		s.projections[i] = identityHomography();
 		s.orders[i] = order;
 		s.layouts[i] = noLayout();
 		s.parents[i] = NO_NODE_2D;
@@ -542,6 +560,7 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 	s.paints.push(defaultPaint());
 	s.contents.push(defaultContent());
 	s.filters.push(noFilters());
+	s.projections.push(identityHomography());
 	s.orders.push(order);
 	s.layouts.push(noLayout());
 	s.parents.push(NO_NODE_2D);
@@ -682,7 +701,7 @@ export function order(this n: NodeRef): Order2D { return n.scene.orders[n.liveRo
 function putLocal(this s: Scene2D, i: int32, l: Local2D): void {
 	if (s.locals[i] == l) { return; }
 	s.locals[i] = l;
-	s.localMatrices[i] = localMatrix(l);
+	s.localMatrices[i] = localMatrix(l) * planeMatrix(s.projections[i]);
 	s.markChanged(i, Changed.Local);
 }
 
@@ -731,6 +750,61 @@ function putFilter(this s: Scene2D, i: int32, c: FilterChain): void {
 	if (s.filters[i] == c) { return; }
 	s.filters[i] = c;
 	s.markChanged(i, Changed.Filter);
+}
+
+function stopOnMatrix3d(what: string): void {
+	console.log(`void2d: setTransform3d ${what}`);
+	unreachable;
+}
+
+// A projection draws its subtree through a target as a filter chain does, so a change to it is a
+// Filter change as well as a Local one.
+function putProjection(this s: Scene2D, i: int32, m: Homography2D): void {
+	if (s.projections[i] == m) { return; }
+	s.projections[i] = m;
+	s.localMatrices[i] = localMatrix(s.locals[i]) * planeMatrix(m);
+	s.markChanged(i, Changed.Local);
+	s.markChanged(i, Changed.Filter);
+}
+
+// CSS transform-style flat (CSS Transforms 2 §6): the subtree is flattened into the node's plane,
+// then the plane is transformed by `m`, a CSS matrix3d of 16 numbers in column-major order in the
+// node's local points (origin at its top-left, before its pivot); null is no transform. A plane
+// with perspective draws through a target and composites as one quad, as Chromium's cc draws a
+// render surface through its RenderPassDrawQuad; the part at w <= 0 is clipped away, drawn and hit
+// nowhere.
+export function setTransform3d(this n: NodeRef, m: Readonly<Span<float64>> | null): NodeRef {
+	const i: int32 = n.liveRow("setTransform3d");
+	if (m === null) {
+		n.scene.putProjection(i, identityHomography());
+		return n;
+	}
+	const matrix: Readonly<Span<float64>> = m as Readonly<Span<float64>>;
+	if ((matrix.length as int32) != 16) {
+		stopOnMatrix3d(`takes 16 numbers, column-major, given ${matrix.length}`);
+	}
+	for (let k: int32 = 0; k < 16; k++) {
+		if (!Number.isFinite(matrix[k])) {
+			stopOnMatrix3d(`takes finite numbers; number ${k} is ${matrix[k]}`);
+		}
+	}
+	const h: Homography2D = homographyOfMatrix3d(matrix);
+	const narrowed: float32[9] = [h.a, h.b, h.c, h.d, h.tx, h.ty, h.g, h.h, h.i];
+	for (const v of narrowed) {
+		if (!Number.isFinite(v as float64)) {
+			stopOnMatrix3d(`takes numbers a float32 holds; one is past it and became ${v}`);
+		}
+	}
+	if (h.g == 0.0 && h.h == 0.0 && h.i == 0.0) {
+		stopOnMatrix3d("maps the whole plane to w = 0 (numbers 3, 7 and 15 are zero), so no point " +
+			"of it has a place on the screen");
+	}
+	n.scene.putProjection(i, h);
+	return n;
+}
+
+export function projection(this n: NodeRef): Homography2D {
+	return n.scene.projections[n.liveRow("projection")];
 }
 
 export function setFilter(this n: NodeRef, f: Filter): NodeRef {

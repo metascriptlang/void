@@ -6,6 +6,7 @@ import {
 	NO_NODE_2D, Enclosure, LaneFrame, NO_FRAME,
 } from "./node";
 import { sinf, cosf } from "../math/mat4";
+import { Homography2D, clippedBounds, homographyOf, identityHomography } from "./homography";
 import {
 	DrawContext2D,
 	currentContext,
@@ -76,6 +77,8 @@ import {
 	originYOffset,
 	uiInstancingAvailable,
 	imageQuad,
+	setHomography,
+	clearHomography,
 	imageQuadUV,
 	drawMesh,
 	drawMeshRange,
@@ -1551,13 +1554,13 @@ function blitTarget(src: RenderTarget, w: float32, h: float32): void {
 		rgba(1.0, 1.0, 1.0, 1.0), BlendMode.None);
 }
 
-function filtered(s: Scene2D, i: int32): boolean {
-	return s.filters[i].steps.length > 0;
+function throughTarget(s: Scene2D, i: int32): boolean {
+	return s.filters[i].steps.length > 0 || s.projected(i);
 }
 
 function drawRow(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32): void {
 	if (!s.orders[i].visible) { return; }
-	if (filtered(s, i)) {
+	if (throughTarget(s, i)) {
 		drawFiltered(s, i, a, vw, vh);
 		return;
 	}
@@ -1619,7 +1622,7 @@ function panOrder(s: Scene2D, vw: float32, vh: float32): void {
 		if (reach.xMin > reach.xMax) { continue; }
 		const state: PaintState = paintStateOf(i);
 		if (state == PaintState.InTarget) {
-			if (filtered(s, i)
+			if (s.filters[i].steps.length > 0 && !s.projected(i)
 				&& targetRect(reach, was, vw, vh, dpi * s.filters[i].resolutionScale(), false)
 					!= targetRect(reach, now, vw, vh, dpi * s.filters[i].resolutionScale(), false)) {
 				s.scanNeeded = true;
@@ -1933,7 +1936,7 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 		if (!s.orders[i].visible || !layerShown(s, i)) {
 			markRows(s, p, end, PaintState.Unpainted);
 			p = end;
-		} else if (filtered(s, i)) {
+		} else if (throughTarget(s, i)) {
 			markRows(s, p, end, PaintState.InTarget);
 			const keep: boolean = old !== null && filterClean(s, i, old as DrawContext2D);
 			heldRow = i;
@@ -2014,7 +2017,7 @@ function joins(s: Scene2D, source: DrawContext2D, q: int32, last: PaintIndex): b
 	const ends: int32 = s.maskEnds.length as int32;
 	if (ends > 0 && s.maskEnds[ends - 1] <= q) { return false; }
 	const j: int32 = s.order[q];
-	if (!s.orders[j].visible || filtered(s, j)) { return false; }
+	if (!s.orders[j].visible || throughTarget(s, j)) { return false; }
 	if (s.kinds[j] === DrawKind.Mask || lanesFor(s, j) || s.parents[j] == laneParent(s)) {
 		return false;
 	}
@@ -2265,18 +2268,32 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 //     inside the open swapchain pass - sokol's `!_sg.cur_pass.valid` assertion in a debug
 //     build, a frame of nothing but the clear colour in release, because the nested `begin2d`
 //     also reset the list the frame was being recorded into.
+//
+// A node with a 3D transform takes the same path with no step or with its chain: the subtree enters
+// a target over its whole plane, not the viewport's part of it, because the plane's off-screen part
+// can tilt into view, and the result composites through the plane's homography, cc's render surface
+// drawn as a RenderPassDrawQuad. Its reach is the clipped image of the plane.
 function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32): void {
 	const last: int32 = (s.filters[i].steps.length as int32) - 1;
-	const f: Filter = s.filters[i].steps[last];
 	const blend: BlendMode = s.paints[i].blend;
+	const flat: boolean = !s.projected(i);
 	let b = emptyBounds();
-	boundsRow(s, i, b);
+	planeRow(s, i, b);
 	s.culls[i] = emptyBounds();
 	if (b.xMin >= b.xMax || b.yMin >= b.yMax) { return; }
+	if (!flat && !invertible(s.worlds[i])) { return; }
 	const dpi: float32 = currentRenderScale();
-	const plan: FilterPlan = planFilter(b, s.filters[i], s.view.viewShift, vw, vh, dpi, inScope());
+	const plan: FilterPlan = planFilter(
+		b, s.filters[i], s.view.viewShift, vw, vh, dpi, inScope() || !flat);
+	const toScreen: Homography2D = flat ? identityHomography() : worldProjection(s, i, s.worlds[i]);
+	let seen: Bounds2D = plan.padded;
+	if (!flat) {
+		seen = emptyBounds();
+		clippedBounds(toScreen, plan.padded, seen);
+		if (seen.xMax < seen.xMin || (toScreen.g == 0.0 && toScreen.h == 0.0)) { return; }
+	}
 	// Clipped to the viewport: a target is only ever needed for the part that can be seen.
-	const reach: Bounds2D = inScope() ? emptyBounds() : plan.padded;
+	const reach: Bounds2D = inScope() ? emptyBounds() : seen;
 	s.culls[i] = reach;
 	const device: Bounds2D = plan.device;
 	if (device.xMax <= device.xMin || device.yMax <= device.yMin) { return; }
@@ -2294,6 +2311,18 @@ function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32
 	endTarget();
 	s.culls[i] = reach;
 
+	if (last < 0) {
+		setHomography(toScreen);
+		setEffect(NO_COLOR_MATRIX, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.0));
+		clearShader();
+		setSampler(Smooth.On, false);
+		imageQuad(premultipliedTargetTile(rt, rtW as float32, rtH as float32), vec2(xMin, yMin),
+			vec2(xMin + logicalW, yMin), vec2(xMin + logicalW, yMin + logicalH),
+			vec2(xMin, yMin + logicalH), rgba(1.0, 1.0, 1.0, a * s.paints[i].alpha), blend);
+		clearHomography();
+		return;
+	}
+	const f: Filter = s.filters[i].steps[last];
 	// Every step but the last renders into a target the next one reads; the last composites into
 	// the open pass, which is the whole path when there is one step.
 	let sharp: RenderTarget = rt;
@@ -2312,11 +2341,19 @@ function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32
 	if (f.radius > 0.0 && f.kind !== FilterKind.Outline) {
 		src = blurTargetPooled(sharp, rtW, rtH, f.radius * plan.scale);
 	}
+	if (!flat) { setHomography(toScreen); }
+	compositeFilter(f, src, sharp, plan, xMin, yMin, a * s.paints[i].alpha, blend);
+	if (!flat) { clearHomography(); }
+}
 
-	const na: float32 = a * s.paints[i].alpha;
-	// Composite at the exact logical extent represented by the physical target.
-	const qx1: float32 = xMin + logicalW;
-	const qy1: float32 = yMin + logicalH;
+function compositeFilter(
+	f: Filter, src: RenderTarget, sharp: RenderTarget, plan: FilterPlan, xMin: float32,
+	yMin: float32, na: float32, blend: BlendMode,
+): void {
+	const rtW: int32 = plan.width;
+	const rtH: int32 = plan.height;
+	const qx1: float32 = xMin + (rtW as float32) / plan.scale;
+	const qy1: float32 = yMin + (rtH as float32) / plan.scale;
 	const rtTile: Tile = premultipliedTargetTile(src, rtW as float32, rtH as float32);
 	// Same reason as `blitTarget`: a composite that inherits the previous sibling's colour
 	// matrix gets tinted, and one that inherits its sampler gets point-sampled. A render
@@ -2386,7 +2423,9 @@ function maskTarget(
 		maskStopOn(`the mask node of node ${i} is visible; hide it with visible false, ` +
 			`it draws only through the mask`);
 	}
-	if (filtered(s, m)) { maskStopOn(`the mask node of node ${i} has a filter of its own`); }
+	if (throughTarget(s, m)) {
+		maskStopOn(`the mask node of node ${i} has a filter or a 3D transform of its own`);
+	}
 	for (let up: int32 = s.parents[i]; up != NO_NODE_2D; up = s.parents[up]) {
 		if (up == m) { maskStopOn(`the mask node of node ${i} is one of its ancestors`); }
 	}
@@ -2500,11 +2539,42 @@ function childWorldFor(
 	return s.childWorldOf(i, world) * s.localMatrices[child];
 }
 
-function boundsRow(s: Scene2D, i: int32, ref out: Bounds2D): void {
-	shiftedBounds(s, i, out, vec2(0.0, 0.0), false, false, s.worlds[i]);
+function planeRow(s: Scene2D, i: int32, ref out: Bounds2D): void {
+	planeBounds(s, i, out, vec2(0.0, 0.0), false, false, s.worlds[i]);
+}
+
+// What a node with a 3D transform maps its world plane through: its world, its projection in its
+// local points, and back, so the subtree drawn in world space lands where world * projection puts it.
+function worldProjection(s: Scene2D, i: int32, world: Transform2D): Homography2D {
+	return homographyOf(world) * s.projections[i] * homographyOf(inverse2d(world));
+}
+
+function invertible(m: Transform2D): boolean {
+	return m.a * m.d - m.b * m.c != 0.0;
 }
 
 function shiftedBounds(
+	s: Scene2D, i: int32, ref out: Bounds2D, shift: Vec2, scoped: boolean, query: boolean,
+	world: Transform2D,
+): void {
+	if (!s.projected(i)) {
+		planeBounds(s, i, out, shift, scoped, query, world);
+		return;
+	}
+	if (!invertible(world)) { return; }
+	let plane: Bounds2D = emptyBounds();
+	planeBounds(s, i, plane, vec2(0.0, 0.0), scoped, query, world);
+	if (plane.xMax <= plane.xMin || plane.yMax <= plane.yMin) { return; }
+	let seen: Bounds2D = emptyBounds();
+	clippedBounds(worldProjection(s, i, world), plane, seen);
+	if (seen.xMax < seen.xMin || seen.yMax < seen.yMin) { return; }
+	if (seen.xMin + shift.x < out.xMin) { out.xMin = seen.xMin + shift.x; }
+	if (seen.yMin + shift.y < out.yMin) { out.yMin = seen.yMin + shift.y; }
+	if (seen.xMax + shift.x > out.xMax) { out.xMax = seen.xMax + shift.x; }
+	if (seen.yMax + shift.y > out.yMax) { out.yMax = seen.yMax + shift.y; }
+}
+
+function planeBounds(
 	s: Scene2D, i: int32, ref out: Bounds2D, shift: Vec2, scoped: boolean, query: boolean,
 	world: Transform2D,
 ): void {
@@ -2578,31 +2648,38 @@ function maskedBounds(
 	if (content.yMax > out.yMax) { out.yMax = content.yMax; }
 }
 
+// Up from the node in the order the frame composes it: a scroll scope shifts what it holds, and a
+// node with a 3D transform maps its plane, holding those shifts, through its homography.
 export function getBounds(this n: NodeRef, ref out: Bounds2D): void {
 	const s: Scene2D = n.scene;
 	const i: int32 = n.liveRow("getBounds");
-	let shift: Vec2 = vec2(0.0, 0.0);
+	out = emptyBounds();
+	const world: Transform2D = liveWorld(s, i);
+	shiftedBounds(s, i, out, vec2(0.0, 0.0), true, true, world);
+	if (out.xMax <= out.xMin || out.yMax <= out.yMin) {
+		const origin: Vec2 = vec2(0.0, 0.0) * ownWorld(s, i, world);
+		out = { xMin: origin.x, yMin: origin.y, xMax: origin.x, yMax: origin.y };
+	}
 	let top: int32 = i;
 	let up: int32 = s.parents[i];
 	while (up != NO_NODE_2D) {
-		if (s.scrollScope(up)) {
-			const by: Vec2 = scopeShift(s, up, liveWorld(s, up));
-			shift = vec2(shift.x + by.x, shift.y + by.y);
+		if (s.scrollScope(up)) { out = shiftedBy(out, scopeShift(s, up, liveWorld(s, up))); }
+		if (s.projected(up)) {
+			const upWorld: Transform2D = liveWorld(s, up);
+			if (!invertible(upWorld)) { out = emptyBounds(); return; }
+			let seen: Bounds2D = emptyBounds();
+			clippedBounds(worldProjection(s, up, upWorld), out, seen);
+			out = seen;
+			if (out.xMax < out.xMin) { return; }
 		}
 		top = up;
 		up = s.parents[up];
 	}
-	if (top == s.root) { shift = vec2(shift.x + s.view.viewShift.x, shift.y + s.view.viewShift.y); }
-	out = emptyBounds();
-	const world: Transform2D = liveWorld(s, i);
-	shiftedBounds(s, i, out, shift, true, true, world);
-	if (out.xMax <= out.xMin || out.yMax <= out.yMin) {
-		const origin: Vec2 = vec2(0.0, 0.0) * ownWorld(s, i, world);
-		out = {
-			xMin: origin.x + shift.x, yMin: origin.y + shift.y,
-			xMax: origin.x + shift.x, yMax: origin.y + shift.y,
-		};
-	}
+	if (top == s.root) { out = shiftedBy(out, s.view.viewShift); }
+}
+
+function shiftedBy(b: Bounds2D, by: Vec2): Bounds2D {
+	return { xMin: b.xMin + by.x, yMin: b.yMin + by.y, xMax: b.xMax + by.x, yMax: b.yMax + by.y };
 }
 
 function hitLocal(s: Scene2D, i: int32, ref p: Vec2, view: Transform2D): boolean {
@@ -2617,6 +2694,7 @@ function hitLocal(s: Scene2D, i: int32, ref p: Vec2, view: Transform2D): boolean
 	const m: Transform2D = s.localMatrices[i];
 	if (m.a * m.d - m.b * m.c == 0.0) { return false; }
 	p = p * inverse2d(m);
+	if (s.projected(i) && !s.projections[i].unproject(p)) { return false; }
 	if (s.kinds[i] === DrawKind.Mask) {
 		if (s.contents[i].w <= 0.0 || s.contents[i].h <= 0.0 ||
 			p.x < 0.0 || p.x > s.contents[i].w || p.y < 0.0 || p.y > s.contents[i].h) {
