@@ -10,6 +10,7 @@ import { Homography2D, clippedBounds, homographyOf, identityHomography } from ".
 import {
 	DrawContext2D,
 	currentContext,
+	targetDepth,
 	contextSerial,
 	paintStateIn,
 	PaintIndex,
@@ -1598,13 +1599,25 @@ function drawOwn(s: Scene2D, i: int32, na: float32, vw: float32, vh: float32): v
 	const blank: boolean = s.kinds[i] === DrawKind.Group || s.kinds[i] === DrawKind.Mask
 		|| unpainted;
 	s.culls[i] = scoped || !clipped || blank ? emptyBounds() : reach;
-	const onscreen: boolean = (scoped || seenAt(reach, s.view.viewShift, vw, vh)) && clipped;
+	const onscreen: boolean = (scoped || seenInPass(s, reach, vw, vh)) && clipped;
 	if (onscreen && !blank) {
 		emitNode(
 			s, i, world, na, col, tl, tr, br, bl,
 			lb.xMax - lb.xMin, lb.yMax - lb.yMin, vec2(lb.xMin, lb.yMin), vb,
 		);
 	}
+}
+
+// Inside a target the pass is the target's rect, which for a node with a 3D transform or in a
+// scroll scope is its whole plane, not the window: cc culls a render surface's layers against the
+// surface's content rect.
+function seenInPass(s: Scene2D, b: Bounds2D, vw: float32, vh: float32): boolean {
+	if (targetDepth() > 0) {
+		const ctx: DrawContext2D = currentContext();
+		return b.xMax >= ctx.originX && b.xMin <= ctx.originX + ctx.fbW
+			&& b.yMax >= ctx.originY && b.yMin <= ctx.originY + ctx.fbH;
+	}
+	return seenAt(b, s.view.viewShift, vw, vh);
 }
 
 function seenAt(b: Bounds2D, shift: Vec2, vw: float32, vh: float32): boolean {
@@ -2107,7 +2120,7 @@ function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
 		xMin: fmin4(tl.x, tr.x, br.x, bl.x), yMin: fmin4(tl.y, tr.y, br.y, bl.y),
 		xMax: fmax4(tl.x, tr.x, br.x, bl.x), yMax: fmax4(tl.y, tr.y, br.y, bl.y),
 	};
-	if (!seenAt(reach, s.view.viewShift, vw, vh)) { return false; }
+	if (!seenInPass(s, reach, vw, vh)) { return false; }
 	s.culls[i] = reach;
 	return true;
 }
