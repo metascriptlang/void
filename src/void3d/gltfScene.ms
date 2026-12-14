@@ -198,7 +198,7 @@ function isConsistent(data: GltfData): boolean {
 const DEFAULT_SOURCE: GltfMaterial = {
 	texture: NO_TEXTURE_INDEX, doubleSided: false, alphaMode: GltfAlphaMode.Opaque, alphaKill: 0.0,
 	emissiveTexture: NO_TEXTURE_INDEX, emissive: vec3(0.0, 0.0, 0.0), emissiveStrength: 1.0,
-	normalTexture: NO_TEXTURE_INDEX, uvTransform: IDENTITY_TEXTURE_TRANSFORM, unlit: false,
+	normalTexture: NO_TEXTURE_INDEX, uvTransform: IDENTITY_TEXTURE_TRANSFORM,
 };
 
 function kindOf(mode: GltfAlphaMode): MaterialKind {
@@ -214,10 +214,6 @@ function kindOf(mode: GltfAlphaMode): MaterialKind {
 // declares no program for is refused by addGltfAssets before anything is made
 // (UndeclaredProgram).
 export function gltfProgramOf(source: GltfMaterial, receiveShadows: boolean = true): ProgramKey {
-	if (source.unlit) {
-		const unlit: ProgramKey = Material.ofKind(Program.UnlitTextured, kindOf(source.alphaMode)).program;
-		return source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
-	}
 	const lit: Program =
 		source.texture != NO_TEXTURE_INDEX ? Program.LitTextured : Program.Lit;
 	const received: ProgramKey = Material.ofKind(lit, kindOf(source.alphaMode)).program;
