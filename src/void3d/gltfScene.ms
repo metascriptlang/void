@@ -353,10 +353,10 @@ function madeMaterial(
 	let program: ProgramKey = gltfProgramOf(source, (setup.receiveShadows ?? true));
 	if (skinned) { program = program.withSkin(); }
 	const doubleSided: boolean = source.doubleSided;
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, blockLength(program));
-	if (!reserved.ok) { return Result.err(GltfSceneError.UniformsFull); }
 	const values: Vec<float32> = gltfBlockOf(setup, source, program);
+	const reserved: Result<UniformBlock, UniformError> =
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
+	if (!reserved.ok) { return Result.err(GltfSceneError.UniformsFull); }
 	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, values);
 	if (!written.ok) { unreachable; }
 	const sided: RenderState = doubleSided ? { ...setup.pass, culling: Face.None } : setup.pass;
@@ -380,11 +380,6 @@ function madeMaterial(
 		return Result.err(GltfSceneError.MaterialRefused);
 	}
 	return Result.ok(added.value);
-}
-
-function blockLength(program: ProgramKey): int32 {
-	const pbr: int32 = program.pbr ? PBR_MATERIAL_UNIFORM_LENGTH - MATERIAL_UNIFORM_LENGTH : 0;
-	return MATERIAL_UNIFORM_LENGTH + pbr + (program.emissive ? EMISSIVE_LENGTH : 0);
 }
 
 function undone(
