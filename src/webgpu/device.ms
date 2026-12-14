@@ -188,6 +188,7 @@ let swapchainDepth: uint32 = 0;
 let deviceThread: uint64 = 0;
 
 @noinline function stopOffThread(call: string): never {
+	if (deviceThread == 0) { stop(`${call} before requestDevice: no device is set up yet`); }
 	stop(`${call} on thread ${currentThread()}; the device is called only from thread ${deviceThread}, where requestDevice ran`);
 }
 
