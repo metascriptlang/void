@@ -5,6 +5,9 @@ import {
 	fillRect,
 	fillConvex,
 	fillPolygon,
+	fillContours,
+	fillBoundary,
+	ResolvedFill,
 	fillCircle,
 	fillEllipse,
 	fillPie,
@@ -23,7 +26,7 @@ import {
 	Vec2, Transform2D, vec2, rgba, tile, sub, trs2d,
 } from "../void2d/types";
 import { FillRule, FillTessellation, tessellateFill } from "../void2d/fillTessellator";
-import { EDGE_FLOATS, EDGE_LIMIT_BEFORE, EDGE_LIMIT_AFTER } from "../void2d/draw";
+import { EDGE_FLOATS, EDGE_SHIFT, EDGE_LIMIT_BEFORE, EDGE_LIMIT_AFTER } from "../void2d/draw";
 import { approx, approxRel, meshTriArea, meshHasVert, meshHasVertUV, fakeTexture } from "./helpers";
 
 const QUARTER: float32 = 1.5707963;
@@ -517,4 +520,87 @@ test "cubicBezier hits endpoints and midpoint" {
 	assert approx(pts[1].y, 7.5);
 	assert approx(pts[2].x, 10.0);
 	assert approx(pts[2].y, 0.0);
+}
+
+function loopSizes(r: ResolvedFill): int32[] {
+	const out: int32[] = [];
+	for (let k: int32 = 0; k < (r.loopEnds.length as int32); k++) {
+		out.push(r.loopEnds[k] - (k == 0 ? 0 : r.loopEnds[k - 1]));
+	}
+	return out;
+}
+
+function loopArea(r: ResolvedFill, k: int32): float32 {
+	const start: int32 = k == 0 ? 0 : r.loopEnds[k - 1];
+	const end: int32 = r.loopEnds[k];
+	let area: float32 = 0.0;
+	for (let i: int32 = start; i < end; i++) {
+		const a: Vec2 = r.points[i];
+		const b: Vec2 = r.points[i + 1 < end ? i + 1 : start];
+		area = area + (a.x * b.y - b.x * a.y) * 0.5;
+	}
+	return area;
+}
+
+const RING_SAME_WAY: float32[] = [
+	0.0, 0.0, 40.0, 0.0, 40.0, 40.0, 0.0, 40.0,
+	10.0, 10.0, 30.0, 10.0, 30.0, 30.0, 10.0, 30.0,
+];
+
+test "fillBoundary of an even-odd pentagram is its five tips, which touch only at corners" {
+	const r = fillBoundary(tessellateFill(scaled(PENTAGRAM, 1.0), [5], FillRule.EvenOdd));
+	const sizes = loopSizes(r);
+	assert (sizes.length as int32) === 5;
+	for (let k: int32 = 0; k < 5; k++) {
+		assert sizes[k] === 3;
+		assert loopArea(r, k) > 0.0;
+	}
+}
+
+test "fillBoundary of a non-zero pentagram is one ten-corner outline" {
+	const r = fillBoundary(tessellateFill(scaled(PENTAGRAM, 1.0), [5], FillRule.NonZero));
+	const sizes = loopSizes(r);
+	assert (sizes.length as int32) === 1;
+	assert sizes[0] === 10;
+}
+
+test "fillBoundary of two overlapping squares under non-zero drops the edges inside the union" {
+	const pts = scaled([0.0, 0.0, 20.0, 0.0, 20.0, 20.0, 0.0, 20.0,
+		10.0, 10.0, 30.0, 10.0, 30.0, 30.0, 10.0, 30.0], 1.0);
+	const r = fillBoundary(tessellateFill(pts, [4, 8], FillRule.NonZero));
+	const sizes = loopSizes(r);
+	assert (sizes.length as int32) === 1;
+	assert sizes[0] === 8;
+	assert approxRel(loopArea(r, 0), 700.0, 0.1);
+}
+
+test "fillBoundary splits squares touching at one corner into two loops" {
+	const pts = scaled([0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0,
+		10.0, 10.0, 20.0, 10.0, 20.0, 20.0, 10.0, 20.0], 1.0);
+	const r = fillBoundary(tessellateFill(pts, [4, 8], FillRule.NonZero));
+	const sizes = loopSizes(r);
+	assert (sizes.length as int32) === 2;
+	assert sizes[0] === 4;
+	assert sizes[1] === 4;
+	assert approxRel(loopArea(r, 0), 100.0, 0.1);
+	assert approxRel(loopArea(r, 1), 100.0, 0.1);
+}
+
+test "fillContours even-odd ring wound one way keeps the hole clear" {
+	const g = body().fillContours(scaled(RING_SAME_WAY, 1.0), [4, 8], rgba(1.0, 1.0, 1.0, 1.0));
+	assert approxRel(meshTriArea(geometry(g).mesh), 1200.0, 0.1);
+}
+
+test "fillContours antialiased ring fringes its hole outward from the fill" {
+	const g = s.graphics().fillContours(scaled(RING_SAME_WAY, 1.0), [4, 8], rgba(1.0, 1.0, 1.0, 1.0));
+	const n = geometry(g);
+	let seen: int32 = 0;
+	for (let v: int32 = 0; v < (n.mesh.length as int32) / 8; v++) {
+		if (!approx(n.mesh[v * 8], 10.0) || !approx(n.mesh[v * 8 + 1], 10.0)) { continue; }
+		const e: int32 = v * EDGE_FLOATS;
+		seen = seen + 1;
+		assert n.edges[e] + n.edges[e + 1] > 0.0;
+		assert n.edges[e + 2] + n.edges[e + 3] > 0.0;
+	}
+	assert seen > 0;
 }
