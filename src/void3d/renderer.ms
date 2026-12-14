@@ -464,6 +464,12 @@ function stopOnClosedShadow(call: string): void {
 	unreachable;
 }
 
+// A caster whose cut follows moving UVs reads the frame's time, as Heaps' shadow pass runs the
+// material's UV shaders with the scene's global time.
+function castWithFrame(renderer: Renderer, shadow: DirShadowMap | null): void {
+	if (shadow !== null) { shadow.globals = [shadow.cameraBlock, renderer.frameBlock]; }
+}
+
 export function attachShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
 	if (renderer.closed) { stopOnClosed("attachShadow"); }
 	if (shadow !== null && shadow.context !== renderer.context) { stopOnForeignShadow(); }
@@ -472,6 +478,7 @@ export function attachShadow(renderer: Renderer, shadow: DirShadowMap | null): v
 		stopOnWrongShadow("attachShadow", shadow.kind);
 	}
 	renderer.shadow = shadow;
+	castWithFrame(renderer, shadow);
 	refreshGlobals(renderer);
 	renderer.changed = true;
 }
@@ -484,6 +491,7 @@ export function attachSpotShadow(renderer: Renderer, shadow: DirShadowMap | null
 		stopOnWrongShadow("attachSpotShadow", shadow.kind);
 	}
 	renderer.spotShadow = shadow;
+	castWithFrame(renderer, shadow);
 	refreshGlobals(renderer);
 	renderer.changed = true;
 }
@@ -496,6 +504,7 @@ export function attachCubeShadow(renderer: Renderer, shadow: DirShadowMap | null
 		stopOnWrongShadow("attachCubeShadow", shadow.kind);
 	}
 	renderer.cubeShadow = shadow;
+	castWithFrame(renderer, shadow);
 	refreshGlobals(renderer);
 	renderer.changed = true;
 }
