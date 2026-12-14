@@ -1,7 +1,14 @@
 import { define } from "std/meta";
 import { FilterMode, Wrap } from "../../src/gpu/state";
-import { makeImage, makeSampler } from "../../src/gpu/door";
-import { embedRegister, viewCreate, viewDestroy, viewsDeviceEnsure } from "../../src/host/gpu";
+import { commit, endPass, makeImage, makeSampler } from "../../src/gpu/door";
+import { beginScreenPass } from "../../src/gpu/target";
+import { vec4 } from "../../src/math/math3d";
+import { embedRegister, viewCreate, viewDestroy, viewFrame, viewsDeviceEnsure } from "../../src/host/gpu";
+
+when (linux) {
+	import { hostContextMake, hostContextIsCurrent } from "./viewsHostContext.h";
+	@passL("-lEGL");
+}
 
 const skipEnsure: string = @comptime { return define("viewsDeviceFirstSkipEnsure"); };
 
@@ -11,10 +18,32 @@ function makeTexturePair(label: string): void {
 	if (makeSampler(FilterMode.Linear, Wrap.Clamp) == 0) { throw new Error(`${label}: makeSampler returned no sampler`); }
 }
 
-embedRegister((): void => {}, (): void => {});
+function hostKeepsItsContext(label: string): void {
+	when (linux) {
+		if (hostContextIsCurrent() == 0) { throw new Error(`${label}: the host's EGL context is no longer current`); }
+	}
+}
+
+when (linux) {
+	if (hostContextMake() == 0) { throw new Error("no host GLES context on this display"); }
+}
+embedRegister((): void => {}, (): void => {
+	when (linux) {
+		if (hostContextIsCurrent() != 0) { throw new Error("a view frame runs on the host's EGL context, not Void's"); }
+	}
+	beginScreenPass(vec4(0.0, 0.0, 0.0, 1.0));
+	endPass();
+	commit();
+});
 if (skipEnsure == "") { viewsDeviceEnsure(); }
+hostKeepsItsContext("after viewsDeviceEnsure");
 makeTexturePair("before the first view");
+hostKeepsItsContext("after textures before the first view");
 const view = viewCreate(0 as int64, 64, 64, 1.0);
+hostKeepsItsContext("after viewCreate");
+viewFrame(view);
+hostKeepsItsContext("after a view frame");
 viewDestroy(view);
 makeTexturePair("after the last view");
+hostKeepsItsContext("after textures after the last view");
 console.log("viewsDeviceFirst ok");
