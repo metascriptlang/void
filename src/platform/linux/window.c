@@ -2424,9 +2424,17 @@ void voidWindowToggleFullscreen(void) {
 }
 
 
-static void bindWindowless(void);
+static void makeWindowless(void);
 
 #if defined(VOID_LINUX_EGL)
+static void bindViewsApi(void) {
+#if defined(VOID_GLES3)
+	if (!eglBindAPI(EGL_OPENGL_ES_API)) fail("eglBindAPI(EGL_OPENGL_ES_API) failed");
+#else
+	if (!eglBindAPI(EGL_OPENGL_API)) fail("eglBindAPI(EGL_OPENGL_API) failed");
+#endif
+}
+
 void voidLinuxViewsStart(int sampleCount) {
 	memset(&s, 0, sizeof s);
 	s.views = true;
@@ -2435,11 +2443,8 @@ void voidLinuxViewsStart(int sampleCount) {
 	if (s.x11.display == NULL) fail("XOpenDisplay() failed for the host views");
 	s.x11.screen = DefaultScreen(s.x11.display);
 	s.x11.root = DefaultRootWindow(s.x11.display);
-#if defined(VOID_GLES3)
-	if (!eglBindAPI(EGL_OPENGL_ES_API)) fail("eglBindAPI(EGL_OPENGL_ES_API) failed");
-#else
-	if (!eglBindAPI(EGL_OPENGL_API)) fail("eglBindAPI(EGL_OPENGL_API) failed");
-#endif
+	const EGLenum hostApi = eglQueryAPI();
+	bindViewsApi();
 	s.egl.display = eglGetDisplay((EGLNativeDisplayType)s.x11.display);
 	if (s.egl.display == EGL_NO_DISPLAY) fail("eglGetDisplay() failed");
 	EGLint major, minor;
@@ -2482,7 +2487,8 @@ void voidLinuxViewsStart(int sampleCount) {
 	};
 	s.egl.context = eglCreateContext(s.egl.display, s.egl.config, EGL_NO_CONTEXT, contextAttribs);
 	if (s.egl.context == EGL_NO_CONTEXT) fail("eglCreateContext() failed for the host views");
-	bindWindowless();
+	eglBindAPI(hostApi);
+	makeWindowless();
 }
 
 static Visual *viewVisual(int *depth) {
@@ -2527,6 +2533,33 @@ void voidLinuxViewMakeCurrent(const VoidLinuxView *v) {
 void voidLinuxViewSwap(const VoidLinuxView *v) {
 	if (v->child) eglSwapBuffers(s.egl.display, (EGLSurface)(uintptr_t)v->drawable);
 }
+
+static struct {
+	EGLenum api;
+	EGLDisplay display;
+	EGLContext context;
+	EGLSurface draw;
+	EGLSurface read;
+} s_host;
+
+static void takeContext(const VoidLinuxView *v) {
+	s_host.api = eglQueryAPI();
+	s_host.display = eglGetCurrentDisplay();
+	s_host.context = eglGetCurrentContext();
+	s_host.draw = eglGetCurrentSurface(EGL_DRAW);
+	s_host.read = eglGetCurrentSurface(EGL_READ);
+	bindViewsApi();
+	voidLinuxViewMakeCurrent(v);
+}
+
+static void giveContextBack(void) {
+	if (!eglMakeCurrent(s.egl.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) fail("eglMakeCurrent() failed releasing the views' context");
+	eglBindAPI(s_host.api);
+	if (s_host.context != EGL_NO_CONTEXT && s_host.context != s.egl.context
+		&& !eglMakeCurrent(s_host.display, s_host.draw, s_host.read, s_host.context)) {
+		fail("eglMakeCurrent() failed giving the host its context back");
+	}
+}
 #else
 void voidLinuxViewsStart(int sampleCount) {
 	memset(&s, 0, sizeof s);
@@ -2540,7 +2573,7 @@ void voidLinuxViewsStart(int sampleCount) {
 	initGlx();
 	s.glx.viewConfig = chooseFbConfig();
 	s.glx.ctx = makeContext(s.glx.viewConfig);
-	bindWindowless();
+	makeWindowless();
 }
 
 static Visual *viewVisual(int *depth) {
@@ -2581,17 +2614,46 @@ void voidLinuxViewMakeCurrent(const VoidLinuxView *v) {
 void voidLinuxViewSwap(const VoidLinuxView *v) {
 	if (v->child) s.glx.SwapBuffers(s.x11.display, v->drawable);
 }
-#endif
 
-static void unbind(void) { voidLinuxViewMakeCurrent(&s.windowless); }
+static void takeContext(const VoidLinuxView *v) { voidLinuxViewMakeCurrent(v); }
+
+static void giveContextBack(void) { s.glx.MakeCurrent(s.x11.display, 0, NULL); }
+#endif
 
 // Dawn's GL device holds a 1x1 pbuffer current when it has no surface
 // (src/dawn/native/opengl/ContextEGL.cpp:220-240, 465f8e5): the device is set up before any view.
-static void bindWindowless(void) {
+static void makeWindowless(void) {
 	s.windowless.w = 1;
 	s.windowless.h = 1;
 	makePbuffer(&s.windowless);
-	unbind();
+}
+
+static int s_useDepth;
+static VoidLinuxView *s_bound;
+
+static VoidLinuxView *boundView(void) { return s_bound ? s_bound : &s.windowless; }
+
+// The views' context is current only while Void works and the host's is given back after, as
+// Dawn's bindContextOnlyDuringUse does (ContextEGL.cpp ScopedMakeCurrent::Initialize/End,
+// 465f8e5): GTK 4 on X11 renders through EGL on this thread and caches its current context.
+void voidLinuxUseBegin(void) {
+	if (s_useDepth++ > 0) return;
+	takeContext(boundView());
+}
+
+void voidLinuxUseEnd(void) {
+	if (s_useDepth <= 0) fail("voidLinuxUseEnd without a voidLinuxUseBegin");
+	if (--s_useDepth > 0) return;
+	giveContextBack();
+}
+
+void voidLinuxViewBind(VoidLinuxView *v) {
+	s_bound = v;
+	if (s_useDepth > 0) voidLinuxViewMakeCurrent(boundView());
+}
+
+static void unbind(VoidLinuxView *v) {
+	if (s_bound == v) voidLinuxViewBind(NULL);
 }
 
 // With a host window, Void draws into a child of it in the GL config's visual. The child selects
@@ -2630,13 +2692,13 @@ void voidLinuxViewResize(VoidLinuxView *v, int w, int h) {
 		XFlush(s.x11.display);
 		return;
 	}
-	unbind();
+	unbind(v);
 	dropDrawable(v);
 	makePbuffer(v);
 }
 
 void voidLinuxViewRelease(VoidLinuxView *v) {
-	unbind();
+	unbind(v);
 	grabErrorHandler();
 	dropDrawable(v);
 	if (v->child) XDestroyWindow(s.x11.display, v->child);

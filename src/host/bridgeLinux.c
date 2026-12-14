@@ -15,6 +15,7 @@
 #include "../gpu/door.h"
 #include "../platform/swapchain.h"
 #include "../platform/linux/window.h"
+#include "../webgpu/gl/glUse.h"
 
 static msClosure s_init;
 static msClosure s_frame;
@@ -119,7 +120,10 @@ void voidPlatformDeviceEnsure(void) {
 	if (voidDriver == VOID_DRIVER_WINDOW) voidFail("voidViewCreate: this process already runs an X11 window through voidRun");
 	if (voidDriver == VOID_DRIVER_VIEWS) return;
 	voidLinuxViewsStart(voidViewsSampleCount());
+	oglSetUseHooks(voidLinuxUseBegin, voidLinuxUseEnd);
+	voidLinuxUseBegin();
 	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
+	voidLinuxUseEnd();
 	if (!doorValid()) voidFail("doorSetup on the views' GL context failed");
 	voidDriver = VOID_DRIVER_VIEWS;
 }
@@ -145,14 +149,16 @@ int voidPlatformSurfaceReady(void *surface) { (void)surface; return 1; }
 static void lostViews(void) { voidFail("the GL context of the host views was lost; Linux views do not rebuild it"); }
 
 int voidPlatformSurfaceAcquire(void *surface) {
+	voidLinuxViewBind((VoidLinuxView *)surface);
+	voidLinuxUseBegin();
 	voidRestoreContextIfLost(lostViews);
-	voidLinuxViewMakeCurrent((const VoidLinuxView *)surface);
 	return 1;
 }
 
 void voidPlatformSurfacePresent(void *surface) {
 	voidLinuxViewSwap((const VoidLinuxView *)surface);
 	s_presented = (VoidLinuxView *)surface;
+	voidLinuxUseEnd();
 }
 
 void voidPlatformSurfaceDestroy(void *surface) {

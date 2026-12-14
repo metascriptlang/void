@@ -39,5 +39,10 @@ void voidLinuxViewResize(VoidLinuxView *v, int w, int h);
 void voidLinuxViewMakeCurrent(const VoidLinuxView *v);
 void voidLinuxViewSwap(const VoidLinuxView *v);
 void voidLinuxViewRelease(VoidLinuxView *v);
+// Void's GL work runs between UseBegin and UseEnd; the view a later Begin draws into is the one
+// bound last, or the windowless pbuffer when NULL.
+void voidLinuxUseBegin(void);
+void voidLinuxUseEnd(void);
+void voidLinuxViewBind(VoidLinuxView *v);
 
 #endif
