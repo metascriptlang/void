@@ -1,12 +1,13 @@
 import {
 	Scene2D, NodeRef, setFilter, group, move, rect, addChild, addChildAt, remove, at, setColor, refOf,
-	clearChanges, retryRefused,
+	clearChanges, retryRefused, mask, scrollTo, setTransform3d,
 } from "../void2d/node";
 import { add, paint, close } from "../void2d/scene";
 import { frameEnd, setup2d } from "../void2d/draw";
 import { void2dGlyphPageView } from "../void2d/batcher";
 import { viewAlive } from "../gpu/door";
 import { targetCommandCount, COMMAND_FLOATS } from "../void2d/displayList";
+import { CMD_VERTEX_COUNT, CMD_INSTANCE_COUNT } from "../void2d/commandFields";
 import { rgba, blurFilter } from "../void2d/types";
 
 import { doorSetup, doorShutdown } from "../gpu/doorGpu";
@@ -162,5 +163,46 @@ when (voidDummy) {
 		const view = void2dGlyphPageView(0);
 		assert view == 0 || viewAlive(view);
 		doorShutdown();
+	}
+
+	// perspective(1000px) rotateY(20deg) about the centre of a 100 x 60 card, column-major.
+	const TILT: float64[] = [
+		0.956793628, 0.0102606043, -0.342020143, 0.000342020143, 0.0, 1.0, 0.0, 0.0,
+		0.295035512, -0.0281907786, 0.939692621, -0.000939692621,
+		2.1603186, -0.513030215, 17.1010072, 0.982898993,
+	];
+
+	function drawnIntoTargets(s: Scene2D): int32 {
+		let total: int32 = 0;
+		for (let c: int32 = 0; c < targetCommandCount(); c++) {
+			const base: int32 = c * COMMAND_FLOATS;
+			total += (s.view.context.targetCommands[base + CMD_VERTEX_COUNT] as int32)
+				+ (s.view.context.targetCommands[base + CMD_INSTANCE_COUNT] as int32);
+		}
+		return total;
+	}
+
+	function tiltedCardScrolledBy(scroll: float32): int32 {
+		doorSetup(null, null, 2, 0, 1);
+		setup2d();
+		const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+		const view = scene.add(scene.mask(W, H));
+		const card = view.addChild(scene.group().at(50.0, 30.0 + scroll));
+		card.addChild(scene.rect(50.0, 60.0, rgba(1.0, 0.0, 0.0, 1.0)));
+		card.addChild(scene.rect(50.0, 60.0, rgba(0.0, 0.0, 1.0, 1.0)).at(50.0, 0.0));
+		card.setTransform3d(TILT);
+		view.scrollTo(0.0, scroll);
+		scene.paint(W, H, 1.0);
+		const drawn: int32 = drawnIntoTargets(scene);
+		frameEnd();
+		scene.close();
+		doorShutdown();
+		return drawn;
+	}
+
+	test "a tilted card scrolled into view from below the window draws its subtree into its target" {
+		const inView: int32 = tiltedCardScrolledBy(0.0);
+		assert inView > 0;
+		assert tiltedCardScrolledBy(300.0) == inView;
 	}
 }
