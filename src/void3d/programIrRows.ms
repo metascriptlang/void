@@ -585,4 +585,7 @@ export const PROGRAM_IR_ROWS: string[] = [
 	"skinLitTexturedForwardSpecularShadowedPcf5 CORE litTexturedVs litTexturedFs SHADOWED:SHADOW_PCF5:SKINNED:FORWARD_SPECULAR -",
 	"skinPixelArtLitForwardSpecularShadowedPcf5 PIXEL_ART litVs litFs SHADOWED:SHADOW_PCF5:SKINNED:FORWARD_SPECULAR -",
 	"skinPixelArtLitTexturedForwardSpecularShadowedPcf5 PIXEL_ART litTexturedVs litTexturedFs SHADOWED:SHADOW_PCF5:SKINNED:FORWARD_SPECULAR -",
+	"unlitTexturedCutoutUvTransform CORE unlitTexturedVs unlitTexturedFs CUTOUT:UV_TRANSFORM -",
+	"pixelArtUnlitTexturedCutoutUvTransform PIXEL_ART unlitTexturedVs unlitTexturedFs CUTOUT:UV_TRANSFORM -",
+	"shadowUnlitTexturedCutoutUvTransform CORE unlitTexturedVs shadowUnlitTexturedFs CUTOUT:UV_TRANSFORM -",
 ];

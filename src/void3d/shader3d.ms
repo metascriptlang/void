@@ -2973,7 +2973,14 @@ export function shadowUnlitTexturedFs(
 	}
 	let texel = vec4f(1.0);
 	if (key.cutout) {
-		texel = textureSample(b.baseTexture, b.baseSampler, input.surfaceUv);
+		let uv = input.surfaceUv;
+		if (key.uvTransform) {
+			const matrix = b.movingUnlitMaterialParams.uvMatrix;
+			const motion = b.movingUnlitMaterialParams.uvMotion;
+			uv = movedUv(input.surfaceUv, matrix, motion, b.frameParams.frame.x);
+			uv = sinusUv(uv, b.movingUnlitMaterialParams.sinusDeform, b.frameParams.frame.x);
+		}
+		texel = textureSample(b.baseTexture, b.baseSampler, uv);
 	}
 	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
 	const surface = hook(surfaceTexel);
