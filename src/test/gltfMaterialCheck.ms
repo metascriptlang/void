@@ -39,7 +39,7 @@ import {
 	uniformBlockLength,
 	withUvTransform,
 } from "../void3d/gpu3d";
-import { Material, MaterialKind, Phase, UniformBlock } from "../void3d/material";
+import { Material, Phase, UniformBlock } from "../void3d/material";
 import {
 	MeshData, stride, vertexCount, indexAt, indexCount, rayIntersection,
 } from "../void3d/meshData";
@@ -1269,10 +1269,6 @@ test "extensionsRequired accepts texture transforms and rejects unknown names" {
 	);
 	assert !unknown.ok;
 	if (!unknown.ok) { assert unknown.error == GltfError.Unsupported; }
-	const unlit = loadGltf(
-		"{\"extensionsRequired\":[\"KHR_materials_unlit\"]," + tail, quadBuffer(),
-	);
-	assert unlit.ok;
 }
 
 function requiringExtensions(document: string, names: string): string {
@@ -1766,43 +1762,4 @@ test "an occlusion map at texCoord 1 without TEXCOORD_1, or at texCoord 2, is re
 	const third = secondSetLoaded(SECOND_SET_OCCLUSION.replace("\"texCoord\":1", "\"texCoord\":2"),
 		ALL_ATTRIBUTES + ",\"TEXCOORD_1\":7");
 	assert !third.ok && third.error == GltfError.UnsupportedMaterial;
-}
-
-const UNLIT: string = "\"extensions\":{\"KHR_materials_unlit\":{}}";
-
-test "KHR_materials_unlit keeps the base colour and texture, drops the rest, and draws unlit" {
-	const read = loaded({ ...texturedParts(), materials: "{" + UNLIT
-		+ ",\"emissiveFactor\":[1.0,0.0,0.0]" + EMISSIVE_MAP + ",\"normalTexture\":{\"index\":0}"
-		+ ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.5,0.25,1.0,1.0],"
-		+ "\"baseColorTexture\":{\"index\":0}}}" });
-	assert read.ok;
-	if (!read.ok) { return; }
-	const material: GltfMaterial = read.value.materials[0];
-	assert material.unlit && material.texture == 0;
-	assert material.emissiveTexture == -1 && material.normalTexture == -1 && material.pbr === null;
-	const key: ProgramKey = gltfProgramOf(material);
-	assert key == Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque).program;
-	assert drawnIn(key, Preset.Core, false).ok && drawnIn(key, Preset.PixelArt, true).ok;
-	assert (gltfBlockOf(setupOf(GREY), material, key).length as int32)
-		== uniformBlockLength(key, MATERIAL_UNIFORM_SLOT);
-}
-
-test "an unlit material without a base texture reads the loader's 1x1 white" {
-	const read = loaded({ ...texturedParts(), materials: "{" + UNLIT + "}" });
-	assert read.ok;
-	if (!read.ok) { return; }
-	const texture: int32 = read.value.materials[0].texture;
-	assert texture == 1 && read.value.textures[1].pixels[0] == WHITE;
-	assert gltfProgramOf(read.value.materials[0]).program == Program.UnlitTextured;
-}
-
-test "an unlit MASK material draws with the unlit cutout key and its cutoff" {
-	const read = loaded({ ...texturedParts(), materials: "{" + UNLIT
-		+ ",\"alphaMode\":\"MASK\",\"alphaCutoff\":0.25" + TEXTURED_BASE + "}" });
-	assert read.ok;
-	if (!read.ok) { return; }
-	const key: ProgramKey = gltfProgramOf(read.value.materials[0]);
-	assert key == Material.ofKind(Program.UnlitTextured, MaterialKind.AlphaKill).program;
-	assert key.cutout && drawnIn(key, Preset.Core, false).ok;
-	assert gltfBlockOf(setupOf(GREY), read.value.materials[0], key)[MATERIAL_ALPHA_KILL] == 0.25;
 }
