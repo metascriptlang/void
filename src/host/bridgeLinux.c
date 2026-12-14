@@ -119,6 +119,8 @@ void voidPlatformDeviceEnsure(void) {
 	if (voidDriver == VOID_DRIVER_WINDOW) voidFail("voidViewCreate: this process already runs an X11 window through voidRun");
 	if (voidDriver == VOID_DRIVER_VIEWS) return;
 	voidLinuxViewsStart(voidViewsSampleCount());
+	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
+	if (!doorValid()) voidFail("doorSetup on the views' GL context failed");
 	voidDriver = VOID_DRIVER_VIEWS;
 }
 
@@ -130,11 +132,6 @@ void *voidPlatformSurfaceCreate(const void *native, int w, int h) {
 	VoidLinuxView *v = (VoidLinuxView *)calloc(1, sizeof(VoidLinuxView));
 	if (!v) voidFail("voidViewCreate: out of memory for a GLX surface");
 	voidLinuxViewInit(v, (unsigned long)(uintptr_t)native, w, h);
-	if (!doorValid()) {
-		voidLinuxViewMakeCurrent(v);
-		doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
-		if (!doorValid()) voidFail("doorSetup on the views' GLX context failed");
-	}
 	return v;
 }
 

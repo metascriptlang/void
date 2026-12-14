@@ -937,6 +937,7 @@ typedef struct {
 static struct {
 	VoidLinuxDesc desc;
 	bool views;
+	VoidLinuxView windowless;
 	int16_t keycodes[X11_KEYCODES];
 	struct {
 		uint8_t mouseButtons;
@@ -2423,6 +2424,8 @@ void voidWindowToggleFullscreen(void) {
 }
 
 
+static void bindWindowless(void);
+
 #if defined(VOID_LINUX_EGL)
 void voidLinuxViewsStart(int sampleCount) {
 	memset(&s, 0, sizeof s);
@@ -2479,6 +2482,7 @@ void voidLinuxViewsStart(int sampleCount) {
 	};
 	s.egl.context = eglCreateContext(s.egl.display, s.egl.config, EGL_NO_CONTEXT, contextAttribs);
 	if (s.egl.context == EGL_NO_CONTEXT) fail("eglCreateContext() failed for the host views");
+	bindWindowless();
 }
 
 static Visual *viewVisual(int *depth) {
@@ -2511,8 +2515,6 @@ static void makeDrawable(VoidLinuxView *v) {
 	v->drawable = (unsigned long)(uintptr_t)surface;
 }
 
-static void unbind(void) { eglMakeCurrent(s.egl.display, EGL_NO_SURFACE, EGL_NO_SURFACE, s.egl.context); }
-
 static void dropDrawable(VoidLinuxView *v) { eglDestroySurface(s.egl.display, (EGLSurface)(uintptr_t)v->drawable); }
 
 static bool diedWithHostWindow(unsigned char code) { return code == BadWindow || code == BadDrawable; }
@@ -2538,6 +2540,7 @@ void voidLinuxViewsStart(int sampleCount) {
 	initGlx();
 	s.glx.viewConfig = chooseFbConfig();
 	s.glx.ctx = makeContext(s.glx.viewConfig);
+	bindWindowless();
 }
 
 static Visual *viewVisual(int *depth) {
@@ -2560,8 +2563,6 @@ static void makeDrawable(VoidLinuxView *v) {
 	if (!v->drawable) fail("glXCreateWindow() failed for a host view");
 }
 
-static void unbind(void) { s.glx.MakeCurrent(s.x11.display, 0, NULL); }
-
 static bool diedWithHostWindow(unsigned char code) {
 	return code == BadWindow || code == BadDrawable || code == s.glx.errorBase + GLXBadDrawable
 		|| code == s.glx.errorBase + GLXBadWindow;
@@ -2581,6 +2582,17 @@ void voidLinuxViewSwap(const VoidLinuxView *v) {
 	if (v->child) s.glx.SwapBuffers(s.x11.display, v->drawable);
 }
 #endif
+
+static void unbind(void) { voidLinuxViewMakeCurrent(&s.windowless); }
+
+// Dawn's GL device holds a 1x1 pbuffer current when it has no surface
+// (src/dawn/native/opengl/ContextEGL.cpp:220-240, 465f8e5): the device is set up before any view.
+static void bindWindowless(void) {
+	s.windowless.w = 1;
+	s.windowless.h = 1;
+	makePbuffer(&s.windowless);
+	unbind();
+}
 
 // With a host window, Void draws into a child of it in the GL config's visual. The child selects
 // no events, so X delivers the pointer and keys to the host's window as before.
