@@ -1,7 +1,7 @@
 // The host destroys the X11 window around a view before it releases the view, as Ion's closeWindow
 // does today: the child Void drew into dies with it. The process must survive the release, keep
-// the host's X error handler, and draw a new view afterwards. Needs DISPLAY; on Xvfb build with
-// -d:voidEgl, whose GLX lacks ARB_create_context_robustness.
+// the host's X error handler, and draw a new view afterwards. Needs DISPLAY; on Xvfb the default
+// EGL build runs, as Xvfb's GLX lacks ARB_create_context_robustness.
 
 import { embedRegister, viewCreate, viewDestroy, viewFrame, viewSwapChain, fbWidth, fbHeight, dpiScale, gfxSetup } from "../../src/host/gpu";
 import { setup2d } from "../../src/void2d/draw";

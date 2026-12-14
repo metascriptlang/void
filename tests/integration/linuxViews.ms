@@ -1,7 +1,7 @@
 // Two host views in one X11 window, as Ion hands Void one child area per Neon area on Linux: each
 // view draws a board into its own area, then one area is resized. Pixels are read from the X
-// server, so they are what the window shows. Needs DISPLAY; on Xvfb build with -d:voidEgl, whose
-// GLX lacks ARB_create_context_robustness.
+// server, so they are what the window shows. Needs DISPLAY; on Xvfb the default EGL build runs, as
+// Xvfb's GLX lacks ARB_create_context_robustness.
 
 import {
 	embedRegister, viewCreate, viewResize, viewFrame, viewSwapChain, currentView,
