@@ -536,6 +536,8 @@ export function sceneRows(): SceneRow[] {
 			steps: 0, demo: false },
 		{ name: "shader/filter", phase: "9a", width: 256, height: 160, dpi: 1.0,
 			steps: 0, demo: false },
+		{ name: "prim/perspectiveCard", phase: "8b", width: 320, height: 180, dpi: 1.25,
+			steps: 0, demo: false },
 	];
 }
 
@@ -556,6 +558,7 @@ export function sceneDrawCounts(): int32[] {
 		1, 1, 1, 2, 1, 2, 1, 2, 1, 2,
 		8, 6,
 		5, 2,
+		3,
 	];
 }
 
@@ -571,6 +574,7 @@ export function sceneRenderTargetCounts(): int32[] {
 		0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
 		0, 19,
 		0, 8,
+		6,
 	];
 }
 

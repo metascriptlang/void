@@ -381,6 +381,62 @@ function primAaNonUniformBox(): Scene2D {
 	return s;
 }
 
+// a * b, 4x4 column-major as CSS matrix3d lists them.
+function cssMul(a: float64[], b: float64[]): float64[] {
+	const out: float64[] = [];
+	for (let col: int32 = 0; col < 4; col++) {
+		for (let row: int32 = 0; row < 4; row++) {
+			let sum: float64 = 0.0;
+			for (let k: int32 = 0; k < 4; k++) { sum += a[k * 4 + row] * b[col * 4 + k]; }
+			out.push(sum);
+		}
+	}
+	return out;
+}
+
+// perspective(depth) rotateX(ax) rotateY(ay) about the centre of a w x h box, as Neon composes it.
+function cssTilt(w: float64, h: float64, depth: float64, ax: float64, ay: float64): float64[] {
+	const toCentre: float64[] = [
+		1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, w / 2.0, h / 2.0, 0.0, 1.0,
+	];
+	const fromCentre: float64[] = [
+		1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -w / 2.0, -h / 2.0, 0.0, 1.0,
+	];
+	const perspective: float64[] = [
+		1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -1.0 / depth, 0.0, 0.0, 0.0, 1.0,
+	];
+	const cx: float64 = Math.cos(ax);
+	const sx: float64 = Math.sin(ax);
+	const rotateX: float64[] = [1.0, 0.0, 0.0, 0.0, 0.0, cx, sx, 0.0, 0.0, -sx, cx, 0.0, 0.0, 0.0, 0.0, 1.0];
+	const cy: float64 = Math.cos(ay);
+	const sy: float64 = Math.sin(ay);
+	const rotateY: float64[] = [cy, 0.0, -sy, 0.0, 0.0, 1.0, 0.0, 0.0, sy, 0.0, cy, 0.0, 0.0, 0.0, 0.0, 1.0];
+	return cssMul(cssMul(toCentre, cssMul(perspective, cssMul(rotateX, rotateY))), fromCentre);
+}
+
+// Two cards through CSS 3D transforms: halves and evenly spaced stripes, whose spacing narrows
+// toward the far edge only when uv interpolates perspective-correct, and a second card under a glow
+// at alpha 0.8, whose silhouette composites through the same homography as its sharp copy.
+function primPerspectiveCard(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const card = s.group().at(14.0, 22.0);
+	card.addChild(s.rect(70.0, 96.0, rgba(0.86, 0.24, 0.22, 1.0)));
+	card.addChild(s.rect(70.0, 96.0, rgba(0.20, 0.36, 0.86, 1.0)).at(70.0, 0.0));
+	for (let k: int32 = 1; k < 10; k++) {
+		card.addChild(s.rect(2.0, 96.0, rgba(0.96, 0.96, 0.92, 1.0)).at((k * 14 - 1) as float32, 0.0));
+	}
+	s.add(card);
+	card.setTransform3d(cssTilt(140.0, 96.0, 300.0, 0.0, 35.0 * Math.PI / 180.0));
+	const glowing = s.group().at(178.0, 30.0);
+	glowing.addChild(s.rect(56.0, 76.0, rgba(0.95, 0.78, 0.30, 1.0)));
+	glowing.addChild(s.rect(24.0, 24.0, rgba(0.15, 0.55, 0.35, 1.0)).at(16.0, 26.0));
+	glowing.setAlpha(0.8);
+	glowing.setFilter(glowFilter(rgba(1.0, 0.55, 0.20, 1.0), 6.0, 1.6));
+	s.add(glowing);
+	glowing.setTransform3d(cssTilt(56.0, 76.0, 300.0, 30.0 * Math.PI / 180.0, -20.0 * Math.PI / 180.0));
+	return s;
+}
+
 function primPerCornerRadii(): Scene2D {
 	const s = Scene2D.create(DARK);
 	const box = s.rect(150.0, 88.0, rgba(0.28, 0.58, 0.90, 1.0)).at(128.0, 100.0);
@@ -2545,5 +2601,6 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "filter/mask", build: filterMask },
 		{ name: "shader/drawable", build: shaderDrawable },
 		{ name: "shader/filter", build: shaderFilterScene },
+		{ name: "prim/perspectiveCard", build: primPerspectiveCard },
 	];
 }
