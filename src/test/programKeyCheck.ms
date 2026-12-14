@@ -296,7 +296,7 @@ test "every key packs to bits of its own, and each declared one reads its progra
 			assert vertexLayoutOf(key) == layoutFor(key);
 		}
 	}
-	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4;
+	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4 + 3;
 }
 
 test "every declared key finds its own row in the sorted table, and an undeclared key none" {
@@ -1135,7 +1135,7 @@ test "a moving key reads its program's block and the moving floats, and what its
 	}
 }
 
-test "a caster keeps a dissolve and leaves the UV features to a cut" {
+test "a caster keeps a dissolve and leaves the UV features to a cut, declared for unlit only" {
 	for (const program of [Program.LitTextured, Program.UnlitTextured]) {
 		const dissolve: Result<ProgramKey, ProgramError> =
 			castIn(ProgramKey.of(program).withDissolve().withUvTransform());
@@ -1152,7 +1152,12 @@ test "a caster keeps a dissolve and leaves the UV features to a cut" {
 		if (moved.ok) { assert !moved.value.moves(); }
 		const cut: Result<ProgramKey, ProgramError> =
 			castIn(ProgramKey.of(program).withCutout().withUvTransform());
-		assert !cut.ok && cut.error == ProgramError.NotDrawn;
+		if (program == Program.UnlitTextured) {
+			assert cut.ok;
+			if (cut.ok) { assert cut.value.cutout && cut.value.uvTransform; }
+		} else {
+			assert !cut.ok && cut.error == ProgramError.NotDrawn;
+		}
 	}
 }
 

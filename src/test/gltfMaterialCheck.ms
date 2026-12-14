@@ -35,6 +35,7 @@ import {
 	MOVING_UV_OFFSET,
 	drawnIn,
 	declares,
+	castIn,
 	movingBase,
 	uniformBlockLength,
 	withUvTransform,
@@ -1805,4 +1806,29 @@ test "an unlit MASK material draws with the unlit cutout key and its cutoff" {
 	assert key == Material.ofKind(Program.UnlitTextured, MaterialKind.AlphaKill).program;
 	assert key.cutout && drawnIn(key, Preset.Core, false).ok;
 	assert gltfBlockOf(setupOf(GREY), read.value.materials[0], key)[MATERIAL_ALPHA_KILL] == 0.25;
+}
+
+function unlitShaped(mode: string, transform: string): string {
+	const cutoff: string = mode == "MASK" ? ",\"alphaCutoff\":0.05" : "";
+	return "{" + UNLIT + ",\"alphaMode\":\"" + mode + "\"" + cutoff
+		+ ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,1.0,1.0,1.0],"
+		+ "\"baseColorTexture\":{\"index\":0" + transform + "}}}";
+}
+
+test "every unlit material shape UnderRealm's board.glb carries is declared, drawn and cast" {
+	for (const mode of ["OPAQUE", "MASK", "BLEND"]) {
+		for (const transform of ["", transformed(SCALED_SHIFTED)]) {
+			const read = loaded({ ...texturedParts(), materials: unlitShaped(mode, transform) });
+			assert read.ok;
+			if (!read.ok) { continue; }
+			for (const receive of [true, false]) {
+				const key: ProgramKey = gltfProgramOf(read.value.materials[0], receive);
+				assert key.program == Program.UnlitTextured;
+				assert declares(key);
+				assert drawnIn(key, Preset.Core, false).ok && drawnIn(key, Preset.Core, true).ok;
+				assert drawnIn(key, Preset.PixelArt, false).ok;
+				assert castIn(key).ok;
+			}
+		}
+	}
 }
