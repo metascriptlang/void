@@ -9,6 +9,8 @@
 int32_t oglLoad(void);
 const char *oglLoadMissing(void);
 void oglUnload(void);
+void oglUseBegin(void);
+void oglUseEnd(void);
 int32_t oglGetInteger(int32_t name);
 int32_t oglGetError(void);
 void oglEnable(int32_t capability);

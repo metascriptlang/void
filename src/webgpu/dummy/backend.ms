@@ -193,6 +193,9 @@ let swapchainDepth: uint32 = 0;
 
 export const BACKEND = "dummy";
 
+export function beginUse(): void {}
+export function endUse(): void {}
+
 let buffers: Vec<BufferSlot> = [{}];
 let shaders: Vec<ShaderSlot> = [{}];
 let pipelines: Vec<PipelineSlot> = [{}];

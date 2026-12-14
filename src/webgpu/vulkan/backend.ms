@@ -109,6 +109,9 @@ const FORMAT_FEATURE_FILTER_LINEAR: uint32 = 0x1000;
 
 export const BACKEND = "vulkan";
 
+export function beginUse(): void {}
+export function endUse(): void {}
+
 let r: resources.VulkanResources = resources.closedResources();
 let p: pipelines.VulkanPipelines = pipelines.openPipelines();
 let cache: pass.RenderPassCache = pass.newRenderPassCache();

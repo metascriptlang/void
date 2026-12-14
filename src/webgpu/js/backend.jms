@@ -334,6 +334,9 @@ struct BindGroupSlot {
 
 export const BACKEND = "js";
 
+export function beginUse(): void {}
+export function endUse(): void {}
+
 let device: Js = NONE;
 let queue: Js = NONE;
 let encoder: Js = NONE;

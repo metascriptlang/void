@@ -1059,3 +1059,19 @@ const char *oglConstantsDisagreement(const int32_t *values, int32_t count) {
 	}
 	return s_constantsDisagreement;
 }
+
+static void (*s_useBegin)(void);
+static void (*s_useEnd)(void);
+
+void oglSetUseHooks(void (*begin)(void), void (*end)(void)) {
+	s_useBegin = begin;
+	s_useEnd = end;
+}
+
+void oglUseBegin(void) {
+	if (s_useBegin) s_useBegin();
+}
+
+void oglUseEnd(void) {
+	if (s_useEnd) s_useEnd();
+}

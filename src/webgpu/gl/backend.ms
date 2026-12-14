@@ -231,6 +231,15 @@ when (webgl2) {
 	import { oglQueryAvailable } from "./glCalls";
 }
 
+when (webgl2) {
+	export function beginUse(): void {}
+	export function endUse(): void {}
+} else {
+	import { oglUseBegin, oglUseEnd } from "./glCalls";
+	export function beginUse(): void { oglUseBegin(); }
+	export function endUse(): void { oglUseEnd(); }
+}
+
 when (webgl2 || android || (linux && voidGles3)) {
 	import { oglHasExtension } from "./glCalls";
 } else {

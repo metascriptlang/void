@@ -511,6 +511,9 @@ let swapchainDepth: uint32 = 0;
 
 export const BACKEND = "wgpu";
 
+export function beginUse(): void {}
+export function endUse(): void {}
+
 let buffers: Vec<BufferSlot> = [{}];
 let textures: Vec<TextureSlot> = [{}];
 let views: Vec<ViewSlot> = [{}];

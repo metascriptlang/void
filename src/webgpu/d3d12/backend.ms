@@ -199,6 +199,9 @@ const NANOSECONDS: uint64 = 1000000000;
 
 export const BACKEND = "d3d12";
 
+export function beginUse(): void {}
+export function endUse(): void {}
+
 let device: uint64 = 0;
 let adapter: uint64 = 0;
 let queue: uint64 = 0;
