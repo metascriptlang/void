@@ -2,6 +2,7 @@
 // At the C/FFI boundary the draw wrappers unpack these into flat floats.
 
 import { sinf, cosf } from "../math/mat4";
+import { Mat4, identity } from "../math/math3d";
 import { Texture } from "../gpu/texture";
 import { RenderTarget } from "../gpu/target";
 import { Color, rgba } from "./color";
@@ -23,7 +24,7 @@ export enum Smooth { Inherit, Off, On }
 
 export enum ScaleMode { Resize, Stretch, LetterBox, Fixed, Zoom, AutoZoom }
 
-export enum FilterKind { None, Blur, Glow, DropShadow, Outline, Mask, Shader }
+export enum FilterKind { None, Blur, Glow, DropShadow, Outline, Mask, Shader, ColorMatrix }
 
 // One step of a node's filter chain. `radius` is how far the effect reaches in logical pixels:
 // the blur radius, or the width of an outline. `resolutionScale` is the fraction of the node's
@@ -45,6 +46,7 @@ export struct Filter {
 	smoothAlpha: boolean;
 	shader: int32;
 	shaderBlock: Vec<float32>;
+	matrix: Mat4;
 }
 
 // The steps a node applies in order, each reading the previous step's target. Empty is no filter.
@@ -55,7 +57,8 @@ export struct FilterChain {
 export function noFilter(): Filter {
 	return { kind: FilterKind.None, radius: 0.0, color: rgba(1.0, 1.0, 1.0, 1.0), gain: 1.0,
 		offsetX: 0.0, offsetY: 0.0, resolutionScale: 1.0, samples: 0,
-		mask: -1, maskGeneration: 0, smoothAlpha: false, shader: 0, shaderBlock: [] };
+		mask: -1, maskGeneration: 0, smoothAlpha: false, shader: 0, shaderBlock: [],
+		matrix: identity() };
 }
 
 export function noFilters(): FilterChain {
@@ -93,6 +96,17 @@ export function outlineFilter(color: Color, size: float32, quality: float32): Fi
 export function maskFilter(mask: int32, maskGeneration: int32, smoothAlpha: boolean): Filter {
 	return { ...noFilter(), kind: FilterKind.Mask, mask: mask, maskGeneration: maskGeneration,
 		smoothAlpha: smoothAlpha };
+}
+
+// h2d.filter.ColorMatrix (`h2d/filter/ColorMatrix.hx`): the subtree's composite through `m` then
+// `add`, the node colour pipeline's matrix and add, applied to unpremultiplied colour.
+export function colorMatrixFilter(m: Mat4, add: Color = rgba(0.0, 0.0, 0.0, 0.0)): Filter {
+	return { ...noFilter(), kind: FilterKind.ColorMatrix, matrix: m, color: add };
+}
+
+export function isIdentityStep(this f: Readonly<Filter>): boolean {
+	return f.kind === FilterKind.ColorMatrix && f.matrix == identity()
+		&& f.color.r == 0.0 && f.color.g == 0.0 && f.color.b == 0.0 && f.color.a == 0.0;
 }
 
 export function withResolutionScale(this f: Filter, scale: float32): Filter {

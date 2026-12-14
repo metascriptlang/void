@@ -808,7 +808,7 @@ export function projection(this n: NodeRef): Homography2D {
 }
 
 export function setFilter(this n: NodeRef, f: Filter): NodeRef {
-	const steps: Vec<Filter> = f.kind === FilterKind.None ? [] : [f];
+	const steps: Vec<Filter> = f.kind === FilterKind.None || f.isIdentityStep() ? [] : [f];
 	n.scene.putFilter(n.liveRow("setFilter"), { steps: steps });
 	return n;
 }
@@ -837,7 +837,9 @@ export function shaderFilter(shader: Shader2D, block: Readonly<Span<float32>>): 
 
 export function setFilters(this n: NodeRef, steps: Readonly<Span<Filter>>): NodeRef {
 	let chain: Vec<Filter> = [];
-	for (let k: int32 = 0; k < (steps.length as int32); k++) { chain.push(steps[k]); }
+	for (let k: int32 = 0; k < (steps.length as int32); k++) {
+		if (!steps[k].isIdentityStep()) { chain.push(steps[k]); }
+	}
 	n.scene.putFilter(n.liveRow("setFilters"), { steps: chain });
 	return n;
 }

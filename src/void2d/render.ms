@@ -2375,6 +2375,13 @@ function compositeFilter(
 	setEffect(NO_COLOR_MATRIX, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.0));
 	clearShader();
 	setSampler(Smooth.On, false);
+	if (f.kind === FilterKind.ColorMatrix) {
+		setEffect(f.matrix, f.color, rgba(0.0, 0.0, 0.0, 0.0));
+		imageQuad(rtTile, vec2(xMin, yMin), vec2(qx1, yMin), vec2(qx1, qy1), vec2(xMin, qy1),
+			rgba(1.0, 1.0, 1.0, na), blend);
+		setEffect(NO_COLOR_MATRIX, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.0));
+		return;
+	}
 	if (f.kind === FilterKind.Blur || f.kind === FilterKind.Outline || f.kind === FilterKind.Mask ||
 		f.kind === FilterKind.Shader) {
 		imageQuad(rtTile, vec2(xMin, yMin), vec2(qx1, yMin), vec2(qx1, qy1), vec2(xMin, qy1),
@@ -2477,6 +2484,17 @@ function filterStage(
 		clearShader();
 		endTarget();
 		return shaded;
+	}
+	if (f.kind === FilterKind.ColorMatrix) {
+		const graded: RenderTarget = acquireTarget(w, h);
+		beginTarget(graded, wf, hf, 1.0, 0.0, 0.0, transparent);
+		setEffect(f.matrix, f.color, none);
+		setSampler(Smooth.On, false);
+		imageQuad(premultipliedTargetTile(src, wf, hf), vec2(0.0, 0.0), vec2(wf, 0.0),
+			vec2(wf, hf), vec2(0.0, hf), rgba(1.0, 1.0, 1.0, 1.0), BlendMode.Alpha);
+		setEffect(NO_COLOR_MATRIX, none, none);
+		endTarget();
+		return graded;
 	}
 	if (f.kind === FilterKind.Mask) {
 		const masked: RenderTarget = acquireTarget(w, h);
