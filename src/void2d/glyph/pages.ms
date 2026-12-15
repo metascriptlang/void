@@ -207,6 +207,25 @@ export function void2dGlyphPageClear(page: int32): void {
 	markDirtyWhole(p);
 }
 
+export function void2dGlyphPageClearBox(page: int32, x: int32, y: int32, w: int32, h: int32): void {
+	if (!validPage(page)) {
+		return;
+	}
+	const p = state.pages[page];
+	if (w <= 0 || h <= 0 || tileOutside(p, x, y, w, h)) {
+		console.error(`void2d: a ${w}x${h} clear at ${x},${y} is outside glyph page ${page}`);
+		unreachable;
+	}
+	const bytes: int32 = texelBytes(p.kind);
+	for (let row: int32 = y; row < y + h; row++) {
+		const start: int32 = (row * p.size + x) * bytes;
+		for (let i: int32 = start; i < start + w * bytes; i++) {
+			p.texels[i] = 0;
+		}
+	}
+	markDirtyBox(p, x, y, w, h);
+}
+
 export function tileOutside(
 	p: GlyphPage,
 	x: int32,

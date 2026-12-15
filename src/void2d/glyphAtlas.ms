@@ -5,8 +5,10 @@ import {
 	void2dGlyphPageKindBuilt,
 	void2dGlyphPageBytes,
 	void2dGlyphPageClear,
+	void2dGlyphPageClearBox,
 	void2dGlyphPageTakeUpload,
 } from "./glyph";
+import { ShelfAtlas, ShelfAllocation, allocate as allocateSlot, deallocate, clear as clearSlots } from "./shelfAtlas";
 import { glyphBox } from "./glyphBoxes";
 
 when (voidSvg) {
@@ -80,6 +82,7 @@ export struct GlyphTile {
 	left: int32;
 	top: int32;
 	refs: int32;
+	released: int32;
 	key: uint64;
 }
 
@@ -88,17 +91,13 @@ export struct PixelPlacement {
 	variant: int32;
 }
 
-struct Shelf {
-	page: GlyphPage;
-	y: int32;
-	height: int32;
-	cursor: int32;
-}
-
+// `slots` places tiles and frees them one by one (etagere); `allocations` keys each live slot by
+// its corner, y * pageSize + x.
 struct AtlasPage {
 	kind: PageKind;
 	handle: GlyphPageHandle;
-	top: int32;
+	slots: ShelfAtlas;
+	allocations: Map<int32, ShelfAllocation>;
 	drawnFrame: int32;
 	placedArea: int32;
 }
@@ -107,7 +106,6 @@ export interface GlyphAtlas {
 	pageSize: int32;
 	maxPages: int32;
 	pages: Vec<AtlasPage>;
-	shelves: Vec<Shelf>;
 	tiles: Vec<GlyphTile>;
 	freeTiles: Vec<int32>;
 	index: Map<uint64, int32>;
@@ -117,6 +115,7 @@ export interface GlyphAtlas {
 	outlineRasterizations: int32;
 	generations: int32;
 	reclaims: int32;
+	evictions: int32;
 	frame: int32;
 	emptyTile: int32;
 }
@@ -126,7 +125,6 @@ export function create(this typeof GlyphAtlas, pageSize: int32, maxPages: int32)
 		pageSize: pageSize,
 		maxPages: maxPages,
 		pages: new Array(0),
-		shelves: new Array(0),
 		tiles: new Array(0),
 		freeTiles: new Array(0),
 		index: new Map<uint64, int32>(),
@@ -136,6 +134,7 @@ export function create(this typeof GlyphAtlas, pageSize: int32, maxPages: int32)
 		outlineRasterizations: 0,
 		generations: 0,
 		reclaims: 0,
+		evictions: 0,
 		frame: 0,
 		emptyTile: -1,
 	};
@@ -181,7 +180,7 @@ function retainEmpty(this atlas: GlyphAtlas): int32 {
 		return atlas.emptyTile;
 	}
 	atlas.tiles.push({
-		page: NO_GLYPH_PAGE, x: 0, y: 0, width: 0, height: 0, left: 0, top: 0, refs: 1,
+		page: NO_GLYPH_PAGE, x: 0, y: 0, width: 0, height: 0, left: 0, top: 0, refs: 1, released: -1,
 		key: 0xFFFFFFFFFFFFFFFF,
 	});
 	atlas.emptyTile = (atlas.tiles.length as int32) - 1;
@@ -229,7 +228,6 @@ export function dispose(this atlas: GlyphAtlas): void {
 		}
 	}
 	atlas.pages = new Array(0);
-	atlas.shelves = new Array(0);
 	atlas.tiles = new Array(0);
 	atlas.freeTiles = new Array(0);
 	atlas.index = new Map<uint64, int32>();
@@ -309,13 +307,7 @@ export function ensurePage(this atlas: GlyphAtlas): GlyphPageHandle {
 	if (first < 0 && (atlas.pages.length as int32) < atlas.maxPages) {
 		const handle: int32 = void2dGlyphPageCreate(atlas.pageSize, PageKind.Coverage as int32);
 		if (handle >= 0) {
-			atlas.pages.push({
-				kind: PageKind.Coverage,
-				handle: handle as GlyphPageHandle,
-				top: 0,
-				drawnFrame: -1,
-				placedArea: 0,
-			});
+			atlas.pages.push(newPage(atlas, PageKind.Coverage, handle));
 			first = (atlas.pages.length as int32) - 1;
 		}
 	}
@@ -355,10 +347,43 @@ export function tile(this atlas: GlyphAtlas, index: int32): GlyphTile {
 	return atlas.tiles[index];
 }
 
+function newPage(atlas: GlyphAtlas, kind: PageKind, handle: int32): AtlasPage {
+	return {
+		kind: kind, handle: handle as GlyphPageHandle, slots: ShelfAtlas.create(atlas.pageSize, atlas.pageSize),
+		allocations: new Map<int32, ShelfAllocation>(), drawnFrame: -1, placedArea: 0,
+	};
+}
+
 export function release(this atlas: GlyphAtlas, index: int32): void {
 	if (atlas.tiles[index].refs > 0) {
 		atlas.tiles[index].refs = atlas.tiles[index].refs - 1;
+		if (atlas.tiles[index].refs == 0) { atlas.tiles[index].released = atlas.frame; }
 	}
+}
+
+// Gives a placed tile's slot back to its page with its texels zeroed, so a later tile there, or
+// one beside it sampling its 1 px gutter, reads no stale coverage.
+function freeSlot(atlas: GlyphAtlas, index: int32): void {
+	const t: GlyphTile = atlas.tiles[index];
+	if (t.page == NO_GLYPH_PAGE || t.width <= 0 || t.height <= 0) { return; }
+	const p: int32 = t.page as int32;
+	const corner: int32 = t.y * atlas.pageSize + t.x;
+	const slot: ShelfAllocation | null = atlas.pages[p].allocations.get(corner);
+	if (slot == null) {
+		console.log(`void2d glyph atlas: tile ${index} at ${t.x},${t.y} on page ${p} holds no slot`);
+		unreachable;
+	}
+	atlas.pages[p].slots.deallocate(slot.id, slot.generation);
+	atlas.pages[p].allocations.delete(corner);
+	atlas.pages[p].placedArea -= (t.width + GLYPH_GUTTER) * (t.height + GLYPH_GUTTER);
+	void2dGlyphPageClearBox(atlas.pages[p].handle as int32, slot.x, slot.y, slot.width, slot.height);
+}
+
+function forget(atlas: GlyphAtlas, index: int32): void {
+	atlas.index.delete(atlas.tiles[index].key);
+	atlas.tiles[index].page = NO_GLYPH_PAGE;
+	atlas.tiles[index].refs = -1;
+	atlas.freeTiles.push(index);
 }
 
 export function discard(this atlas: GlyphAtlas, index: int32): void {
@@ -366,10 +391,8 @@ export function discard(this atlas: GlyphAtlas, index: int32): void {
 		atlas.release(index);
 		return;
 	}
-	atlas.index.delete(atlas.tiles[index].key);
-	atlas.tiles[index].page = NO_GLYPH_PAGE;
-	atlas.tiles[index].refs = -1;
-	atlas.freeTiles.push(index);
+	freeSlot(atlas, index);
+	forget(atlas, index);
 	atlas.rasterizations = atlas.rasterizations - 1;
 }
 
@@ -387,23 +410,11 @@ function placeOnPage(
 	width: int32,
 	height: int32,
 ): Result<[int32, int32], AtlasError> {
-	const size: int32 = atlas.pageSize;
-	for (let s = 0; s < (atlas.shelves.length as int32); s++) {
-		const shelf: Shelf = atlas.shelves[s];
-		const fits: boolean = shelf.page == page && height <= shelf.height &&
-			height * 4 >= shelf.height * 3 && shelf.cursor + width <= size;
-		if (fits) {
-			atlas.shelves[s].cursor = shelf.cursor + width;
-			atlas.pages[page as int32].placedArea += width * height;
-			return Result.ok([shelf.cursor, shelf.y]);
-		}
-	}
-	const top: int32 = atlas.pages[page as int32].top;
-	if (top + height > size || width > size) { return Result.err(AtlasError.Full); }
-	atlas.shelves.push({ page: page, y: top, height: height, cursor: width });
-	atlas.pages[page as int32].top = top + height;
+	const slot: ShelfAllocation | null = atlas.pages[page as int32].slots.allocateSlot(width, height);
+	if (slot == null) { return Result.err(AtlasError.Full); }
+	atlas.pages[page as int32].allocations.set(slot.y * atlas.pageSize + slot.x, slot);
 	atlas.pages[page as int32].placedArea += width * height;
-	return Result.ok([0, top]);
+	return Result.ok([slot.x, slot.y]);
 }
 
 function reclaimPage(atlas: GlyphAtlas, kind: PageKind): Result<GlyphPage, AtlasError> {
@@ -413,19 +424,10 @@ function reclaimPage(atlas: GlyphAtlas, kind: PageKind): Result<GlyphPage, Atlas
 		if (atlas.pages[p].drawnFrame == atlas.frame) { continue; }
 		if (liveTilesOn(atlas, page) != 0) { continue; }
 		for (let i = 0; i < (atlas.tiles.length as int32); i++) {
-			if (atlas.tiles[i].page == page) {
-				atlas.index.delete(atlas.tiles[i].key);
-				atlas.tiles[i].page = NO_GLYPH_PAGE;
-				atlas.tiles[i].refs = -1;
-				atlas.freeTiles.push(i);
-			}
+			if (atlas.tiles[i].page == page) { forget(atlas, i); }
 		}
-		let kept: Vec<Shelf> = new Array(0);
-		for (const shelf of atlas.shelves) {
-			if (shelf.page != page) { kept.push(shelf); }
-		}
-		atlas.shelves = kept;
-		atlas.pages[p].top = 0;
+		atlas.pages[p].slots.clearSlots();
+		atlas.pages[p].allocations = new Map<int32, ShelfAllocation>();
 		atlas.pages[p].placedArea = 0;
 		void2dGlyphPageClear(atlas.pages[p].handle as int32);
 		atlas.reclaims = atlas.reclaims + 1;
@@ -453,14 +455,43 @@ function allocate(
 		? void2dGlyphPageCreate(atlas.pageSize, kind as int32)
 		: -1;
 	if (handle >= 0) {
-		atlas.pages.push({ kind: kind, handle: handle as GlyphPageHandle, top: 0, drawnFrame: -1, placedArea: 0 });
+		atlas.pages.push(newPage(atlas, kind, handle));
 		page = ((atlas.pages.length as int32) - 1) as GlyphPage;
 	} else {
-		const reclaimed = try reclaimPage(atlas, kind);
-		page = reclaimed;
+		const reclaimed = reclaimPage(atlas, kind);
+		if (!reclaimed.ok) { return evictForRoom(atlas, kind, w, h); }
+		page = reclaimed.value;
 	}
 	const spot = try placeOnPage(atlas, page, w, h);
 	return Result.ok([page, spot[0], spot[1]]);
+}
+
+// At the page cap with no page free of live tiles: frees cached tiles no label holds, those
+// released longest ago first, until one of their pages has room (WebRender's texture cache
+// evicts its least recently used entries from etagere pages the same way). A tile released in
+// this frame may still be drawn from in it, so only tiles released before it are taken.
+function evictForRoom(
+	atlas: GlyphAtlas,
+	kind: PageKind,
+	w: int32,
+	h: int32,
+): Result<[GlyphPage, int32, int32], AtlasError> {
+	let dead: Vec<int32> = new Array(0);
+	for (let i = 0; i < (atlas.tiles.length as int32); i++) {
+		const t: GlyphTile = atlas.tiles[i];
+		if (t.page == NO_GLYPH_PAGE || t.refs != 0 || t.released < 0 || t.released >= atlas.frame) { continue; }
+		if (atlas.pages[t.page as int32].kind == kind) { dead.push(i); }
+	}
+	dead.sort((a, b) => atlas.tiles[a].released - atlas.tiles[b].released);
+	for (const i of dead) {
+		const page: GlyphPage = atlas.tiles[i].page;
+		freeSlot(atlas, i);
+		forget(atlas, i);
+		atlas.evictions = atlas.evictions + 1;
+		const spot = placeOnPage(atlas, page, w, h);
+		if (spot.ok) { return Result.ok([page, spot.value[0], spot.value[1]]); }
+	}
+	return Result.err(AtlasError.Full);
 }
 
 export function acquire(this atlas: GlyphAtlas, key: GlyphKey): Result<int32, AtlasError> {
@@ -510,7 +541,7 @@ export function acquire(this atlas: GlyphAtlas, key: GlyphKey): Result<int32, At
 		height: height > 0 ? height : 0,
 		left: left,
 		top: top,
-		refs: 1,
+		refs: 1, released: -1,
 		key: packedKey,
 	}));
 }
@@ -563,7 +594,7 @@ export function acquireBlank(
 		height: height > 0 ? height : 0,
 		left: left,
 		top: top,
-		refs: 1,
+		refs: 1, released: -1,
 		key: packedKey,
 	}));
 }
@@ -608,7 +639,7 @@ export function reserveMask(
 		height: height,
 		left: 0,
 		top: 0,
-		refs: 1,
+		refs: 1, released: -1,
 		key: packedKey,
 	}));
 }
@@ -740,7 +771,7 @@ when (voidTextOutline) {
 			height: height > 0 ? height : 0,
 			left: left,
 			top: top,
-			refs: 1,
+			refs: 1, released: -1,
 			key: packedKey,
 		}));
 	}
@@ -814,7 +845,7 @@ when (voidSdfText) {
 			height: height > 0 ? height : 0,
 			left: left,
 			top: top,
-			refs: 1,
+			refs: 1, released: -1,
 			key: packedKey,
 		}));
 	}
@@ -868,7 +899,7 @@ when (voidSdfText && voidTextOutline) {
 			height: height > 0 ? height : 0,
 			left: left,
 			top: top,
-			refs: 1,
+			refs: 1, released: -1,
 			key: packedKey,
 		}));
 	}
