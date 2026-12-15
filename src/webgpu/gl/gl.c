@@ -120,7 +120,6 @@ typedef int GLint;
 	OGL_XMACRO(glBindBuffer,               void, (GLenum target, GLuint buffer)) \
 	OGL_XMACRO(glBufferData,               void, (GLenum target, GLsizeiptr size, const void *data, GLenum usage)) \
 	OGL_XMACRO(glBufferSubData,            void, (GLenum target, GLintptr offset, GLsizeiptr size, const void *data)) \
-	OGL_XMACRO(glClearBufferData,          void, (GLenum target, GLenum internalformat, GLenum format, GLenum type, const void *data)) \
 	OGL_XMACRO(glDeleteBuffers,            void, (GLsizei n, const GLuint *buffers)) \
 	OGL_XMACRO(glCopyBufferSubData,        void, (GLenum readTarget, GLenum writeTarget, GLintptr readOffset, GLintptr writeOffset, GLsizeiptr size)) \
 	OGL_XMACRO(glGetBufferSubData,         void, (GLenum target, GLintptr offset, GLsizeiptr size, void *data)) \
@@ -361,10 +360,6 @@ void oglBufferData(int32_t target, int64_t bytes, int32_t usage) {
 #if defined(__EMSCRIPTEN__)
 	const void *webGlZeroesANewBuffer = NULL;
 	glBufferData((GLenum)target, (GLsizeiptr)bytes, webGlZeroesANewBuffer, (GLenum)usage);
-#elif !defined(OGL_GLES)
-	glBufferData((GLenum)target, (GLsizeiptr)bytes, NULL, (GLenum)usage);
-	const void *glFillsZeros = NULL;
-	glClearBufferData((GLenum)target, GL_R8, GL_RED, GL_UNSIGNED_BYTE, glFillsZeros);
 #else
 	void *zeros = calloc(1, (size_t)bytes);
 	if (zeros == NULL && bytes > 0) {
