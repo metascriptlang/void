@@ -2,6 +2,9 @@ package dev.metascript.voidapp;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
 import android.os.Build;
 import android.text.InputType;
 import android.view.Choreographer;
@@ -12,6 +15,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -40,6 +44,9 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	native void nativeInsets(int top, int left, int bottom, int right, int keyboard);
 	native void nativeFocus(boolean focused);
 
+	private static final String IMMERSIVE_KEY = "dev.metascript.void.immersive";
+	private boolean immersive;
+
 	public VoidAppView(Context context) {
 		super(context);
 		getHolder().addCallback(this);
@@ -57,9 +64,39 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 			Activity activity = (Activity) context;
 			activity.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 			if (Build.VERSION.SDK_INT >= 30) activity.getWindow().setDecorFitsSystemWindows(false);
+			immersive = activityFlag(activity, IMMERSIVE_KEY);
+			applyImmersive(activity);
 		}
 		root.addView(this, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		requestFocus();
+	}
+
+	private static boolean activityFlag(Activity activity, String key) {
+		try {
+			ActivityInfo info = activity.getPackageManager().getActivityInfo(activity.getComponentName(), PackageManager.GET_META_DATA);
+			Bundle data = info.metaData;
+			return data != null && data.getBoolean(key, false);
+		} catch (PackageManager.NameNotFoundException e) {
+			return false;
+		}
+	}
+
+	// Godot's screen/immersive_mode: the system bars hide, and a swipe from an edge shows them for a moment
+	// instead of leaving the app. Android clears it when the window loses focus, so focus re-applies it.
+	@SuppressWarnings("deprecation")
+	private void applyImmersive(Activity activity) {
+		if (!immersive) return;
+		if (Build.VERSION.SDK_INT >= 30) {
+			WindowInsetsController controller = activity.getWindow().getInsetsController();
+			if (controller == null) return;
+			controller.hide(WindowInsets.Type.systemBars());
+			controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+		} else {
+			activity.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+				| View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+				| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+				| View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+		}
 	}
 
 	public void detach() {
@@ -138,6 +175,7 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	@Override
 	public void onWindowFocusChanged(boolean focused) {
 		super.onWindowFocusChanged(focused);
+		if (focused && getContext() instanceof Activity) applyImmersive((Activity) getContext());
 		nativeFocus(focused);
 	}
 

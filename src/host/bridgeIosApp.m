@@ -500,10 +500,29 @@ static VoidAppView *s_view;
 @interface VoidAppController : UIViewController
 @end
 
+// Godot's display/window/ios/suppress_ui_gesture and hide_home_indicator, from the app's Info.plist.
+static UIRectEdge voidDeferredEdges(void) {
+	NSArray *names = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"VoidDeferredSystemGestureEdges"];
+	UIRectEdge edges = UIRectEdgeNone;
+	if (![names isKindOfClass:[NSArray class]]) return edges;
+	for (id name in names) {
+		if ([name isEqual:@"top"]) edges |= UIRectEdgeTop;
+		else if ([name isEqual:@"left"]) edges |= UIRectEdgeLeft;
+		else if ([name isEqual:@"bottom"]) edges |= UIRectEdgeBottom;
+		else if ([name isEqual:@"right"]) edges |= UIRectEdgeRight;
+		else voidFail("Info.plist VoidDeferredSystemGestureEdges: an edge is top, left, bottom or right");
+	}
+	return edges;
+}
+
 @implementation VoidAppController
 - (void)loadView {
 	s_view = [[VoidAppView alloc] initWithFrame:[UIScreen mainScreen].bounds];
 	self.view = s_view;
+}
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return voidDeferredEdges(); }
+- (BOOL)prefersHomeIndicatorAutoHidden {
+	return [[[NSBundle mainBundle] objectForInfoDictionaryKey:@"VoidHomeIndicatorAutoHidden"] boolValue];
 }
 @end
 
