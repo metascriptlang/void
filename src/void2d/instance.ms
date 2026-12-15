@@ -67,6 +67,7 @@ export function uiInstance(
 export const UI_PARAM_MODE: int32 = 0;
 
 export const SDF_GLYPH_FLAG: float32 = 1.0;
+export const RAW_COVERAGE_FLAG: float32 = -1.0;
 
 // Today's path, kept so the T0 test can state the change as a ratio rather than a claim:
 // six vertices of eight floats, re-transformed on the CPU every frame.

@@ -1344,8 +1344,13 @@ function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f
 			const pageSize = vec2f(textureDimensions(b.uiTex, 0));
 			coverage = sdfCoverage(coverage, sdfTexelsPerPixel(uvDx, uvDy, pageSize));
 		}
-		fill.w = fill.w * applyContrastAndGamma(coverage, fill.xyz, b.ui_fx.textParams.x,
-			b.ui_fx.gammaRatios);
+		// A picture's mask (RAW_COVERAGE_FLAG) is a shape, not text: it takes the coverage its mesh
+		// would, as Skia keeps its glyph mask gamma off path masks.
+		if (input.vParams0.x > -0.5) {
+			coverage = applyContrastAndGamma(coverage, fill.xyz, b.ui_fx.textParams.x,
+				b.ui_fx.gammaRatios);
+		}
+		fill.w = fill.w * coverage;
 	}
 	const border = input.vBorder;
 	const offset = input.vParams1.xy;
