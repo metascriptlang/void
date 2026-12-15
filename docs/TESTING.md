@@ -328,7 +328,9 @@ read from the log.
    that cannot name what it certified fails.
 1. `msc test src/test/index.ms` — T0 and T1, with every module flag off and then on; then each
    `tests/isolated/*.ms` in a process of its own, for a test that exhausts process-wide state
-   (the glyph page table) and would starve the tests after it. Then `msc test --target=js
+   (the glyph page table) and would starve the tests after it. Then the check files with a
+   `when (… voidDummy …)` block, on the dummy backend: the only run that reaches the dummy-only tests,
+   and on Linux the only one that opens a device. Then `msc test --target=js
    tests/js/targetCheck.ms` with every module flag off and on: Void compiles on JS, and what needs
    C (decoding images, loading fonts) answers with a named error there, because JS has no C to call.
    `-d:voidCff` is one of the flags: off, `tests/fonts/cffSynthetic.otf` is refused by name; on, the CFF tests run.

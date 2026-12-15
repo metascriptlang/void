@@ -107,6 +107,14 @@ if "$MSC" test $moduleDefines src/test/index.ms > out/gate-t0-modules.log 2>&1; 
 else
 	fail "module stage all-on: msc test$moduleDefines src/test/index.ms — see out/gate-t0-modules.log"
 fi
+dummyIndex=out/dummyIndex.ms
+grep -lE '^when \((.*[^!])?voidDummy' src/test/*Check.ms | sed 's#.*#import "../&";#' > "$dummyIndex"
+if "$MSC" test -d:voidDummy "$dummyIndex" > out/gate-dummy.log 2>&1 \
+		&& sed 's/\x1b\[[0-9;]*m//g' out/gate-dummy.log | grep -qE '^\s+Tests +[0-9]+ passed \([0-9]+\)$'; then
+	pass "dummy backend: the $(grep -c . "$dummyIndex") check files with a voidDummy block"
+else
+	fail "dummy backend: msc test -d:voidDummy $dummyIndex — see out/gate-dummy.log"
+fi
 for jsStage in off on; do
 	jsDefines=""
 	[ "$jsStage" = off ] || jsDefines="$moduleDefines"
