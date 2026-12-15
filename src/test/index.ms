@@ -4,6 +4,7 @@ import "./transformCheck";
 import "./tileCheck";
 import "./graphicsCheck";
 import "./pictureCheck";
+import "./pictureMaskCheck";
 import "./strokeCheck";
 import "./sceneExclusionCheck";
 import "./nodeCheck";

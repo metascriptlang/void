@@ -505,6 +505,22 @@ for glyph_backend in $glyph_backends; do
 	else
 		fail "glyph clip $glyph_backend build — see out/gate-glyph-clip-$glyph_backend-build.log"
 	fi
+	picture_runner="out/pictureMask-$glyph_backend.exe"
+	picture_log="out/gate-picture-mask-$glyph_backend.log"
+	if "$MSC" build $glyph_flags tests/integration/pictureMask.ms --release --output="$picture_runner" \
+			> "out/gate-picture-mask-$glyph_backend-build.log" 2>&1; then
+		status=0
+		timeout 60 "$picture_runner" > "$picture_log" 2>&1 || status=$?
+		if [ "$status" -eq 0 ] && grep -q '^PASS pictureMask: ' "$picture_log"; then
+			pass "picture mask $glyph_backend: a picture's mask reads back as its mesh"
+		elif [ "$status" -eq 3 ]; then
+			skip "picture mask $glyph_backend: backend has no readback path"
+		else
+			fail "picture mask $glyph_backend (exit $status) — see $picture_log"
+		fi
+	else
+		fail "picture mask $glyph_backend build — see out/gate-picture-mask-$glyph_backend-build.log"
+	fi
 	colour_runner="out/colourSampler-$glyph_backend.exe"
 	colour_backend=0
 	case "$(uname -s):$glyph_backend" in
