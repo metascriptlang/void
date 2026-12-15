@@ -1145,7 +1145,7 @@ test "lanes draw every instance of painter's order under the same draw state, on
 	const lanes = drawnInstances(frame(iconList(true, true)));
 	assert painter.size == lanes.size;
 	let kinds: int32 = 0;
-	for (const key of painter) {
+	for (const key of painter.keys()) {
 		assert (lanes.get(key) ?? 0) == (painter.get(key) ?? 0);
 		kinds = kinds + 1;
 	}
