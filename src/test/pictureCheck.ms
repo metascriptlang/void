@@ -5,7 +5,8 @@ import {
 	Picture, PictureRecorder, Paint, StrokeStyle, FlatDraw, GradientStop, flatten, setMatrix, moveTo,
 	lineTo, cubicTo, close, drawPath, finish, linear, radial,
 } from "../void2d/pictureData";
-import { PICTURE_TOLERANCE_DEVICE_PX, picture, setPicture } from "../void2d/picture";
+import { picture, setPicture } from "../void2d/picture";
+import { PICTURE_TOLERANCE_DEVICE_PX } from "../void2d/pictureMask";
 import {
 	GraphicsOpKind, GRAPHICS_OP_FLOATS, GFX_OP_KIND, GFX_OP_PARAMS, setAntialias,
 } from "../void2d/graphics";

@@ -69,6 +69,9 @@ export interface Picture {
 	points: Vec<float32>;
 	draws: Vec<PictureDraw>;
 	hash: uint64;
+	// The colour a mask of the whole picture is tinted with, or null when its draws differ in colour.
+	// Over one draw it carries the draw's alpha; over several it is opaque and the mask holds theirs.
+	tint: Color | null;
 }
 
 export interface PictureRecorder {
@@ -251,6 +254,16 @@ function mixMatrix(h: uint64, m: Transform2D): uint64 {
 	return mix(mix(mix(mix(mix(mix(h, floatBits(m.a)), floatBits(m.b)), floatBits(m.c)), floatBits(m.d)), floatBits(m.tx)), floatBits(m.ty));
 }
 
+function oneTint(draws: Readonly<Span<PictureDraw>>): Color | null {
+	if (draws.length == 0) { return null; }
+	const first: Color = draws[0].paint.color;
+	for (const d of draws) {
+		const c: Color = d.paint.color;
+		if (d.paint.kind != PaintKind.Solid || c.r != first.r || c.g != first.g || c.b != first.b) { return null; }
+	}
+	return draws.length == 1 ? first : { ...first, a: 1.0 };
+}
+
 export function finish(this r: PictureRecorder): Picture {
 	open(r, "finish");
 	r.finished = true;
@@ -274,7 +287,7 @@ export function finish(this r: PictureRecorder): Picture {
 		}
 		if (style != null || gradient) { h = mixMatrix(h, d.matrix); }
 	}
-	return { verbs: r.verbs, points: r.points, draws: r.draws, hash: h };
+	return { verbs: r.verbs, points: r.points, draws: r.draws, hash: h, tint: oneTint(r.draws) };
 }
 
 export interface FlatGradient {

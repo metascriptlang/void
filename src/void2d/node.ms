@@ -69,6 +69,7 @@ import {
 	releaseIconTile,
 	retargetIconPlacement,
 } from "./icon";
+import { PICTURE_SETTLED_FRAMES, releasePictureMask } from "./pictureMask";
 import { FontId } from "./font";
 import { Picture } from "./pictureData";
 import { Align, TextRun, TextStyle, Truncate } from "./textLayout";
@@ -232,6 +233,10 @@ export interface GraphicsMesh {
 	pictureWidth: float32;
 	pictureHeight: float32;
 	flatScale: float32;
+	meshed: boolean;
+	drawnFrame: int32;
+	stillFrames: int32;
+	maskTile: int32;
 }
 
 export struct TileCell {
@@ -1274,11 +1279,17 @@ export function anim(this s: Scene2D, frames: Tile[], fps: float32): NodeRef {
 	return s.refOf(s.sized(DrawKind.Anim, payload, w, h));
 }
 
+export function dropPictureMask(m: GraphicsMesh): void {
+	if (m.maskTile >= 0) { releasePictureMask(m.maskTile); }
+	m.maskTile = -1;
+}
+
 export function graphics(this s: Scene2D): NodeRef {
 	const row: GraphicsMesh = {
 		mesh: [], edges: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
 		source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
 		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
+		meshed: false, drawnFrame: -1, stillFrames: PICTURE_SETTLED_FRAMES, maskTile: -1,
 	};
 	let payload: int32 = s.meshes.length as int32;
 	if ((s.freeMeshes.length as int32) > 0) {
@@ -1444,6 +1455,7 @@ export function clear(this n: NodeRef): NodeRef {
 	s.meshes[p].alphaPremultiplied = false;
 	s.meshes[p].stale = true;
 	s.meshes[p].picture = null;
+	dropPictureMask(s.meshes[p]);
 	s.markChanged(i, Changed.Content);
 	return n;
 }
@@ -2041,6 +2053,9 @@ function releaseGlyphs(this s: Scene2D, top: int32): void {
 		if (s.kinds[i] === DrawKind.Icon && s.payloads[i] != NO_PAYLOAD) {
 			releaseIconTile(s.payloads[i]);
 		}
+		if (s.kinds[i] === DrawKind.Graphics && s.payloads[i] != NO_PAYLOAD) {
+			dropPictureMask(s.meshes[s.payloads[i]]);
+		}
 		for (let k: int32 = 0; k < (s.children[i].length as int32); k++) {
 			s.stack.push(s.children[i][k]);
 		}
@@ -2221,6 +2236,7 @@ function releasePayload(this s: Scene2D, i: int32): void {
 			s.meshes[payload].mesh = [];
 			s.meshes[payload].records = [];
 			s.meshes[payload].ramps = [];
+			dropPictureMask(s.meshes[payload]);
 			s.freeMeshes.push(payload);
 		},
 		DrawKind.Mask => {

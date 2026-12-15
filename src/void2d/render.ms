@@ -1,7 +1,9 @@
 // void2d rendering — sync (transform cache + content bounds), draw (dispatch + cull + filter),
 // getBounds. Extracted from node.ms so each file has one responsibility.
 
-import { refinePicture } from "./picture";
+import { refinePicture, pictureTile, pictureBox } from "./picture";
+import { MaskBox } from "./pictureMask";
+import { Picture } from "./pictureData";
 import {
 	Scene2D, View2D, NodeRef, DrawKind, Changed, Content2D, GraphicsMesh, Scroll2D, TileCell, NO_SLOT,
 	NO_NODE_2D, Enclosure, LaneFrame, NO_FRAME,
@@ -82,6 +84,7 @@ import {
 	imageQuad,
 	setHomography,
 	clearHomography,
+	projecting,
 	imageQuadUV,
 	drawMesh,
 	drawMeshRange,
@@ -113,7 +116,7 @@ import {
 	reopenLast,
 	FRINGE_HALF_WIDTH,
 } from "./draw";
-import { InstanceMode, SDF_GLYPH_FLAG, uiInstance } from "./instance";
+import { InstanceMode, SDF_GLYPH_FLAG, RAW_COVERAGE_FLAG, uiInstance } from "./instance";
 import {
 	NO_LABEL_TEXT,
 	shapeLabel,
@@ -140,6 +143,8 @@ import {
 	labelRefusal,
 	refreshSelection,
 	rowEnd,
+	glyphAtlas,
+	uvRect,
 } from "./labelText";
 import {
 	TextLayout,
@@ -156,7 +161,7 @@ import {
 	wrapText,
 } from "./textLayout";
 import { TextDirection } from "./textDirection";
-import { GlyphPage, NO_GLYPH_PAGE, PageKind } from "./glyphAtlas";
+import { GlyphPage, GlyphTile, NO_GLYPH_PAGE, PageKind, tile } from "./glyphAtlas";
 import { PlacedIcon, placeIcon } from "./icon";
 import {
 	Vec2,
@@ -748,6 +753,11 @@ struct GlyphSpace {
 	shiftY: float32;
 }
 
+function glyphFlag(kind: PageKind): float32 {
+	if (kind == PageKind.Sdf) { return SDF_GLYPH_FLAG; }
+	return kind == PageKind.Mask ? RAW_COVERAGE_FLAG : 0.0;
+}
+
 function emitGlyph(
 	space: GlyphSpace,
 	blend: BlendMode,
@@ -778,7 +788,7 @@ function emitGlyph(
 		);
 	} else if (space.instanced) {
 		pushGlyphInstance(
-			InstanceMode.Glyph, kind == PageKind.Sdf ? SDF_GLYPH_FLAG : 0.0, 0.0,
+			InstanceMode.Glyph, glyphFlag(kind), 0.0,
 			affine, x, y, w, h, p.u0, p.v0, p.u1, p.v1, fill, space.shiftX, space.shiftY,
 		);
 	} else {
@@ -997,10 +1007,40 @@ function emitIcon(s: Scene2D, i: int32, world: Transform2D, col: Color): void {
 	);
 	if (placed.refused) { s.retry.push(i); }
 	if (!placed.drawn) { return; }
+	emitMask(s.paints[i].blend, world, placed.exact, placed.glyph, PageKind.Coverage, col);
+}
+
+// Draws the picture from its mask tile, its origin on the nearest device pixel as an icon's is.
+function emitPictureMask(s: Scene2D, i: int32, world: Transform2D, na: float32): boolean {
+	const blend: BlendMode = s.paints[i].blend;
+	const plain: boolean = blend == BlendMode.Alpha && uiInstancingAvailable() && s.shaderOf(i) == NO_SHADER &&
+		!projecting();
+	const index: int32 = pictureTile(s, i, world, plain);
+	const p: Picture | null = s.meshes[s.payloads[i]].picture;
+	if (index < 0 || p == null || p.tint == null) { return false; }
+	const tile: GlyphTile = glyphAtlas.tile(index);
+	const [u0, v0, u1, v1] = tile.uvRect();
+	const box: MaskBox = pictureBox(s, i);
+	const scale: float32 = currentRenderScale();
+	const left: float32 = Math.floor(world.tx * scale + 0.5) as float32 + (box.x as float32);
+	const top: float32 = Math.floor(world.ty * scale + 0.5) as float32 + (box.y as float32);
+	const glyph: PlacedGlyph = {
+		tile: index, page: tile.page, x: left - (Math.floor(world.tx * scale) as float32),
+		y: top - (Math.floor(world.ty * scale) as float32), w: box.w as float32, h: box.h as float32,
+		u0: u0, v0: v0, u1: u1, v1: v1, run: NO_RUN,
+	};
+	emitMask(blend, world, true, glyph, PageKind.Mask, p.tint.faded(na));
+	return true;
+}
+
+function emitMask(
+	blend: BlendMode, world: Transform2D, exact: boolean, glyph: PlacedGlyph, kind: PageKind, col: Color,
+): void {
+	const scale: float32 = currentRenderScale();
 	const space: GlyphSpace = {
 		world: world,
-		affine: placed.exact ? deviceGrid : world,
-		exact: placed.exact,
+		affine: exact ? deviceGrid : world,
+		exact: exact,
 		instanced: uiInstancingAvailable(),
 		originX: Math.floor(world.tx * scale) as float32,
 		originY: Math.floor(world.ty * scale) as float32,
@@ -1009,10 +1049,10 @@ function emitIcon(s: Scene2D, i: int32, world: Transform2D, col: Color): void {
 		shiftY: originYOffset(),
 	};
 	setSampler(Smooth.On, false);
-	markGlyphPageDrawn(placed.glyph.page);
-	const view: uint32 = glyphPageView(glyphPageHandle(placed.glyph.page));
-	if (space.instanced) { useGlyphRun(view, s.paints[i].blend); }
-	emitGlyph(space, s.paints[i].blend, view, placed.glyph, PageKind.Coverage, col);
+	markGlyphPageDrawn(glyph.page);
+	const view: uint32 = glyphPageView(glyphPageHandle(glyph.page));
+	if (space.instanced) { useGlyphRun(view, blend); }
+	emitGlyph(space, blend, view, glyph, kind, col);
 	setSampler(Smooth.Inherit, false);
 }
 
@@ -1360,6 +1400,7 @@ function emitNode(
 			emitIcon(s, i, world, col);
 		},
 		DrawKind.Graphics => {
+			if (emitPictureMask(s, i, world, na)) { return; }
 			const geometry: GraphicsMesh = s.meshes[payload];
 			const ops: float32[] = geometry.records;
 			const opTotal: int32 = ops.length as int32;

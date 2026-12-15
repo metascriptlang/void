@@ -9,6 +9,7 @@ import {
 	truncInt,
 } from "./fontInfo";
 import { getGlyphBox, getGlyphShape } from "../trueType";
+import { Vec2 } from "../types";
 
 export struct Point {
 	x: float32;
@@ -704,6 +705,33 @@ function rasterizeContours(
 	quicksortEdges(edges, 0, n);
 	insertionSortEdges(edges, n);
 	rasterizeSortedEdges(pixels, width, height, stride, edges, n, offX, offY);
+}
+
+// The exact area of each pixel the triangles cover, for triangles that do not overlap: every one is
+// walked the same way round, so the edges two of them share cancel.
+export function rasterizeTriangles(
+	pixels: Span<uint8>,
+	width: int32,
+	height: int32,
+	positions: Readonly<Span<Vec2>>,
+	triangles: Readonly<Span<int32>>,
+	scale: float32,
+	shiftX: float32,
+	shiftY: float32,
+): void {
+	let flat: Flattened = { points: [], lengths: [] };
+	for (let t: int32 = 0; t + 3 <= (triangles.length as int32); t += 3) {
+		const a: Vec2 = positions[triangles[t]];
+		const b: Vec2 = positions[triangles[t + 1]];
+		const c: Vec2 = positions[triangles[t + 2]];
+		const turnsLeft: boolean = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0.0;
+		flat.points.push({ x: a.x, y: a.y });
+		flat.points.push(turnsLeft ? { x: b.x, y: b.y } : { x: c.x, y: c.y });
+		flat.points.push(turnsLeft ? { x: c.x, y: c.y } : { x: b.x, y: b.y });
+		flat.lengths.push(3);
+	}
+	if (flat.lengths.length == 0) { return; }
+	rasterizeContours(pixels, width, height, width, flat, scale, scale, shiftX, shiftY, 0, 0, false);
 }
 
 // stbtt_Rasterize: coverage of `vertices` into a width x height window of `pixels`.

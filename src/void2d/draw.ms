@@ -1394,6 +1394,11 @@ export function setHomography(m: Homography2D): void {
 	openRun(BreakReason.Projection);
 }
 
+export function projecting(): boolean {
+	const h: Homography2D = currentContext().curHomography;
+	return h.g != 0.0 || h.h != 0.0;
+}
+
 export function clearHomography(): void {
 	const ctx: DrawContext2D = currentContext();
 	closeRun();
