@@ -462,47 +462,45 @@ when (voidColourEmoji) {
 	}
 }
 
-when (voidSvg) {
-	export function void2dGlyphPageBlitMask(
-		page: int32,
-		x: int32,
-		y: int32,
-		w: int32,
-		h: int32,
-		alpha: Readonly<Span<uint8>>,
-		stride: int32,
-	): int32 {
-		if (
-			!validPage(page) ||
-			w <= 0 ||
-			h <= 0 ||
-			stride < w ||
-			(alpha.length as int64) <
-				((h - 1) as int64) * (stride as int64) + (w as int64)
-		) {
-			return BLIT_BAD_HANDLE;
-		}
-		const p = state.pages[page];
-		if (p.kind != PAGE_MASK && p.kind != PAGE_COVERAGE) {
-			console.error(
-				`void2d: a mask tile was aimed at a ${pageKindName(p.kind)} page`,
-			);
-			return BLIT_WRONG_PAGE_KIND;
-		}
-		if (tileOutside(p, x, y, w, h)) {
-			console.error(
-				`void2d: mask tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
-			);
-			return BLIT_OUTSIDE_PAGE;
-		}
-		for (let row: int32 = 0; row < h; row++) {
-			for (let col: int32 = 0; col < w; col++) {
-				p.texels[(y + row) * p.size + x + col] = alpha[row * stride + col];
-			}
-		}
-		markDirtyBox(p, x, y, w, h);
-		return BLIT_OK;
+export function void2dGlyphPageBlitMask(
+	page: int32,
+	x: int32,
+	y: int32,
+	w: int32,
+	h: int32,
+	alpha: Readonly<Span<uint8>>,
+	stride: int32,
+): int32 {
+	if (
+		!validPage(page) ||
+		w <= 0 ||
+		h <= 0 ||
+		stride < w ||
+		(alpha.length as int64) <
+			((h - 1) as int64) * (stride as int64) + (w as int64)
+	) {
+		return BLIT_BAD_HANDLE;
 	}
+	const p = state.pages[page];
+	if (p.kind != PAGE_MASK && p.kind != PAGE_COVERAGE) {
+		console.error(
+			`void2d: a mask tile was aimed at a ${pageKindName(p.kind)} page`,
+		);
+		return BLIT_WRONG_PAGE_KIND;
+	}
+	if (tileOutside(p, x, y, w, h)) {
+		console.error(
+			`void2d: mask tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
+		);
+		return BLIT_OUTSIDE_PAGE;
+	}
+	for (let row: int32 = 0; row < h; row++) {
+		for (let col: int32 = 0; col < w; col++) {
+			p.texels[(y + row) * p.size + x + col] = alpha[row * stride + col];
+		}
+	}
+	markDirtyBox(p, x, y, w, h);
+	return BLIT_OK;
 }
 
 export function void2dGlyphPageTakeUpload(page: int32): int32 {

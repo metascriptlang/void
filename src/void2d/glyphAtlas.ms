@@ -7,13 +7,10 @@ import {
 	void2dGlyphPageClear,
 	void2dGlyphPageClearBox,
 	void2dGlyphPageTakeUpload,
+	void2dGlyphPageBlitMask,
 } from "./glyph";
 import { ShelfAtlas, ShelfAllocation, allocate as allocateSlot, deallocate, clear as clearSlots } from "./shelfAtlas";
 import { glyphBox } from "./glyphBoxes";
-
-when (voidSvg) {
-	import { void2dGlyphPageBlitMask } from "./glyph";
-}
 
 export const SUBPIXEL_VARIANTS: int32 = 4;
 export const GLYPH_GUTTER: int32 = 1;
@@ -601,7 +598,11 @@ export function acquireBlank(
 
 export function retainMask(this atlas: GlyphAtlas, key: GlyphKey): int32 {
 	if (key.kind != PageKind.Mask || !key.fitsKey()) { return -1; }
-	const hit = atlas.index.get(key.packed());
+	return atlas.retainKey(key.packed());
+}
+
+export function retainKey(this atlas: GlyphAtlas, packedKey: uint64): int32 {
+	const hit = atlas.index.get(packedKey);
 	if (hit === null) { return -1; }
 	atlas.tiles[hit].refs = atlas.tiles[hit].refs + 1;
 	return hit;
@@ -628,9 +629,17 @@ export function reserveMask(
 	if (key.variant != 0) { return Result.err(AtlasError.VariantOutOfRange); }
 	if (width < 1 || height < 1) { return Result.err(AtlasError.MaskBadShape); }
 	if (!key.fitsKey()) { return Result.err(AtlasError.TooLarge); }
+	return atlas.reserveKey(key.packed(), width, height);
+}
+
+export function reserveKey(
+	this atlas: GlyphAtlas,
+	packedKey: uint64,
+	width: int32,
+	height: int32,
+): Result<int32, AtlasError> {
 	const placed = try allocate(atlas, PageKind.Coverage, width, height);
 	atlas.rasterizations = atlas.rasterizations + 1;
-	const packedKey: uint64 = key.packed();
 	return Result.ok(atlas.record(packedKey, {
 		page: placed[0],
 		x: placed[1],
@@ -653,15 +662,11 @@ export function fillMask(
 	if ((alpha.length as int32) != tile.width * tile.height) {
 		return Result.err(AtlasError.MaskBadShape);
 	}
-	when (voidSvg) {
-		const code: int32 = void2dGlyphPageBlitMask(
-			atlas.pages[tile.page as int32].handle as int32, tile.x, tile.y,
-			tile.width, tile.height, alpha, tile.width);
-		if (code != 0) { return Result.err(maskBlitRefusal(code)); }
-		return Result.ok(true);
-	} else {
-		return Result.err(AtlasError.KindNotBuilt);
-	}
+	const code: int32 = void2dGlyphPageBlitMask(
+		atlas.pages[tile.page as int32].handle as int32, tile.x, tile.y,
+		tile.width, tile.height, alpha, tile.width);
+	if (code != 0) { return Result.err(maskBlitRefusal(code)); }
+	return Result.ok(true);
 }
 
 export function acquireMask(
