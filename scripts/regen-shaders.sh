@@ -29,6 +29,31 @@ settle() {
 	fi
 }
 
+# Settles each target arm $IR/$1/*.ms into the directory $2; an arm file $2 holds that the
+# generator no longer writes is stale.
+settleArms() {
+	if [ "$CHECK" = 0 ]; then mkdir -p "$2"; fi
+	for made in "$IR/$1"/*.ms; do
+		if [ "$CHECK" = 1 ] && [ ! -e "$2/${made##*/}" ]; then
+			echo "stale $2/${made##*/} (missing)"
+			STALE=1
+			continue
+		fi
+		cp "$made" "$SCRATCH/arm.ms"
+		settle "$SCRATCH/arm.ms" "$2/${made##*/}"
+	done
+	for held in "$2"/*.ms; do
+		[ -e "$held" ] || continue
+		[ -e "$IR/$1/${held##*/}" ] && continue
+		if [ "$CHECK" = 1 ]; then
+			echo "stale $held (unused)"
+			STALE=1
+		else
+			rm "$held"
+		fi
+	done
+}
+
 KEYS=src/void3d/programKeys.txt
 
 # Each member of enum $1 (LitTextured) of program.ms or gpu3d.ms as "$1 LIT_TEXTURED <position>".
@@ -169,6 +194,9 @@ settle "$SCRATCH/programModules.ms" src/void3d/programModules.ms
 settle "$SCRATCH/programIrRows.ms" src/void3d/programIrRows.ms
 settle "$SCRATCH/shader2dModules.ms" src/void2d/shader2dModules.ms
 settle "$SCRATCH/gpuCopyModules.ms" tests/integration/gpuCopyModules.ms
+settleArms programModules src/void3d/programModules
+settleArms shader2dModules src/void2d/shader2dModules
+settleArms gpuCopyModules tests/integration/gpuCopyModules
 blobCache "$DXBC" dxbc
 blobCache "$METALLIB" metallib
 

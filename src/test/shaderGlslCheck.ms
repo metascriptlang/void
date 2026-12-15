@@ -101,14 +101,15 @@ function interfaceLines(text: string): string[] {
 	return out;
 }
 
-// The blur strings of the GL rows of src/void2d/shader2dModules.ms, which only a GL build
+// The blur strings of the GL arms of src/void2d/shader2dModules.ms, which only a GL build
 // compiles, read from the source.
 function committed(version: string, stage: string): string {
-	const source = readFile("src/void2d/shader2dModules.ms");
+	const arm = version.startsWith("#version 430") ? "glsl430" : "glsl300es";
+	const source = readFile("src/void2d/shader2dModules/" + arm + ".ms");
 	if (!source.ok) { return "unread"; }
-	const arm = source.value.indexOf(" = \"" + version);
+	const first = source.value.indexOf(" = \"" + version);
 	const field = stage + "Code: ";
-	const at = arm < 0 ? -1 : source.value.indexOf(field, arm);
+	const at = first < 0 ? -1 : source.value.indexOf(field, first);
 	if (at < 0) { return "absent"; }
 	const name = source.value.substring(at + field.length, source.value.indexOf(",", at));
 	const declared = "const " + name + " = \"";
