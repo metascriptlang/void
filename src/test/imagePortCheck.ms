@@ -6,7 +6,7 @@ import {
 	DecodeOutcome, digestStart, hashBytes, hashInts, hashWords, hex64, hexBytes, mixOutcome, mixWide,
 } from "./imageDigest";
 import { imageCases } from "./imageCases";
-import { webpLossyCases } from "./webpCases";
+import { webpLosslessCases, webpLossyCases } from "./webpCases";
 
 const MAX_SIDE: int32 = 4096;
 
@@ -136,4 +136,11 @@ test "the JPEG and GIF decoders reproduce the digests recorded from stb_image" {
 test "the lossy WebP decoder reproduces the digests recorded from libwebp" {
 	assert webpLossyCases.length == 50;
 	assert countDiffering(webpLossyCases) == 0;
+}
+
+// Recorded as above: "fix_ll" rows take every transform, predictor and Huffman group kind, and
+// "fix_al" rows every alpha filter over both alpha compressions.
+test "the lossless WebP and alpha decoders reproduce the digests recorded from libwebp" {
+	assert webpLosslessCases.length == 73;
+	assert countDiffering(webpLosslessCases) == 0;
 }

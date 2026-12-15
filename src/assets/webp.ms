@@ -1,8 +1,9 @@
-// Void Asset — the WebP container: libwebp's RIFF, VP8X and chunk walk down to the one image
-// bitstream. An animation is refused, as WebPDecode refuses it.
+// Void Asset — the WebP container: libwebp's RIFF, VP8X and chunk walk down to the image
+// bitstream and its alpha. An animation is refused, as WebPDecode refuses it.
 // Copyright 2010 Google Inc., under libwebp-COPYING.txt.
 
 import { Pixels } from "./imageTypes";
+import { decodeAlphaPlane, decodeVp8l } from "./webpLossless";
 import { decodeVp8 } from "./webpLossy";
 
 const TAG_SIZE: int32 = 4;
@@ -42,6 +43,8 @@ export function decodeWebp(file: Readonly<Span<uint8>>): Result<Pixels, string> 
 	let at = RIFF_HEADER_SIZE;
 	let canvasWidth: int32 = 0;
 	let canvasHeight: int32 = 0;
+	let alphaStart: int32 = -1;
+	let alphaSize: int32 = 0;
 	const extended = hasTag(bytes, at, "VP8X");
 	if (extended) {
 		if (le32(bytes, at + TAG_SIZE) != VP8X_CHUNK_SIZE) { return Result.err("bad VP8X size"); }
@@ -65,20 +68,32 @@ export function decodeWebp(file: Readonly<Span<uint8>>): Result<Pixels, string> 
 			if (total > riffSize) { return Result.err("bad WebP chunk size"); }
 			if (hasTag(bytes, at, "VP8 ") || hasTag(bytes, at, "VP8L")) { break; }
 			if (length - at < padded) { return Result.err("truncated WebP chunk"); }
-			if (hasTag(bytes, at, "ALPH")) { return Result.err("WebP alpha is not supported"); }
+			if (hasTag(bytes, at, "ALPH")) {
+				alphaStart = at + CHUNK_HEADER_SIZE;
+				alphaSize = size as int32;
+			}
 			at += padded as int32;
 		}
 	}
 
-	if (hasTag(bytes, at, "VP8L")) { return Result.err("lossless WebP is not supported"); }
-	if (!hasTag(bytes, at, "VP8 ")) { return Result.err("WebP without an image chunk"); }
+	const lossless = hasTag(bytes, at, "VP8L");
+	if (!lossless && !hasTag(bytes, at, "VP8 ")) { return Result.err("WebP without an image chunk"); }
 	const size = le32(bytes, at + TAG_SIZE);
 	if (size > riffSize - (TAG_SIZE + CHUNK_HEADER_SIZE) || size > length - at - CHUNK_HEADER_SIZE) {
-		return Result.err("bad VP8 chunk size");
+		return Result.err("bad WebP image chunk size");
 	}
-	const image = try decodeVp8(bytes, at + CHUNK_HEADER_SIZE, size as int32);
+	const start = at + CHUNK_HEADER_SIZE;
+	let image = try lossless
+		? decodeVp8l(bytes, start, size as int32)
+		: decodeVp8(bytes, start, size as int32);
 	if (extended && (image.width != canvasWidth || image.height != canvasHeight)) {
 		return Result.err("WebP canvas and image differ in size");
 	}
-	return Result.ok(image);
+	if (!lossless && alphaStart >= 0) {
+		const alpha = try decodeAlphaPlane(bytes, alphaStart, alphaSize, image.width, image.height);
+		for (let i: int32 = 0; i < alpha.length; i++) {
+			image.pixels[i] = (image.pixels[i] & 0x00FFFFFF) | ((alpha[i] as uint32) << 24);
+		}
+	}
+	return Result.ok(move image);
 }
