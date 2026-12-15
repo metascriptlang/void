@@ -3,6 +3,7 @@
 // Path and Canvas.drawPath are the shape of the API).
 
 import { Vec2, Color, Transform2D, vec2, inverse2d } from "./types";
+import { GRADIENT_MAX_STOPS, GRADIENT_RAMP_FLOATS } from "./displayList";
 import { FillRule } from "./fillTessellator";
 import { floatBits } from "./floatBits";
 import {
@@ -148,9 +149,42 @@ export function close(this r: PictureRecorder): void {
 	r.verbs.push(PathVerb.Close as int32);
 }
 
-function solidOnly(paint: Paint, what: string): void {
-	if (paint.kind != PaintKind.Solid) {
-		refuse("drawPath", `${paint.kind.toString()} gradient paint on a ${what} is not built yet (8c slice 3)`);
+function finite(v: float32): boolean { return Number.isFinite(v); }
+
+function checkMatrix(m: Transform2D, what: string): void {
+	if (!finite(m.a) || !finite(m.b) || !finite(m.c) || !finite(m.d) || !finite(m.tx) || !finite(m.ty)) {
+		refuse("drawPath", `the ${what} gradient's matrix must be finite`);
+	}
+}
+
+function unitFocal(g: float32[]): Vec2 { return vec2((g[3] - g[0]) / g[2], (g[4] - g[1]) / g[2]); }
+
+// SVG's own clamping of offsets and focal points (SVG 1.1 §13.2.4, §13.2.3) belongs to the caller
+// that reads SVG; this API takes only what its two gradient kinds draw.
+function checkPaint(paint: Paint, what: string): void {
+	if (paint.kind == PaintKind.Solid) { return; }
+	const n: int32 = paint.stops.length as int32;
+	if (n < 1 || n > GRADIENT_MAX_STOPS) {
+		refuse("drawPath", `a ${what} gradient takes 1 to ${GRADIENT_MAX_STOPS} stops, got ${n}`);
+	}
+	checkMatrix(paint.matrix, what);
+	for (const g of paint.geometry) {
+		if (!finite(g)) { refuse("drawPath", `the ${what} gradient's geometry must be finite, got ${g}`); }
+	}
+	let previous: float32 = 0.0;
+	for (const stop of paint.stops) {
+		if (!(stop.offset >= previous) || !(stop.offset <= 1.0)) {
+			refuse("drawPath", `a ${what} gradient's stop offsets must rise within 0 to 1, got ${stop.offset} after ${previous}`);
+		}
+		previous = stop.offset;
+	}
+	if (paint.kind == PaintKind.Radial) {
+		const r: float32 = paint.geometry[2];
+		if (!(r >= 0.0)) { refuse("drawPath", `a ${what} radial gradient's radius must not be negative, got ${r}`); }
+		const focal: Vec2 = unitFocal(paint.geometry);
+		if (r > 0.0 && !(focal.x * focal.x + focal.y * focal.y < 1.0)) {
+			refuse("drawPath", `a ${what} radial gradient's focal point must lie inside its circle (two-point conical is not built)`);
+		}
 	}
 }
 
@@ -165,15 +199,14 @@ function checkStyle(style: StrokeStyle): void {
 	if ((style.dashes.length as int32) > 0) { checkDashes(style.dashes); }
 }
 
-// Fills, then strokes, the current path and starts a new one. Gradient paint (8c slice 3) is
-// refused by name.
+// Fills, then strokes, the current path and starts a new one.
 export function drawPath(
 	this r: PictureRecorder, fill: Paint | null, stroke: Paint | null, rule: FillRule, style: StrokeStyle,
 ): void {
 	open(r, "drawPath");
 	const hasPath: boolean = (r.verbs.length as int32) > r.drawVerbStart;
 	if (fill != null) {
-		solidOnly(fill, "fill");
+		checkPaint(fill, "fill");
 		if (hasPath) {
 			r.draws.push({
 				verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32, pointStart: r.drawPointStart,
@@ -182,7 +215,7 @@ export function drawPath(
 		}
 	}
 	if (stroke != null) {
-		solidOnly(stroke, "stroke");
+		checkPaint(stroke, "stroke");
 		checkStyle(style);
 		if (hasPath && style.width > 0.0) {
 			r.draws.push({
@@ -214,6 +247,10 @@ function mixColor(h: uint64, c: Color): uint64 {
 	return mix(mix(mix(mix(h, floatBits(c.r)), floatBits(c.g)), floatBits(c.b)), floatBits(c.a));
 }
 
+function mixMatrix(h: uint64, m: Transform2D): uint64 {
+	return mix(mix(mix(mix(mix(mix(h, floatBits(m.a)), floatBits(m.b)), floatBits(m.c)), floatBits(m.d)), floatBits(m.tx)), floatBits(m.ty));
+}
+
 export function finish(this r: PictureRecorder): Picture {
 	open(r, "finish");
 	r.finished = true;
@@ -222,17 +259,30 @@ export function finish(this r: PictureRecorder): Picture {
 	for (const p of r.points) { h = mix(h, floatBits(p)); }
 	for (const d of r.draws) {
 		h = mix(mix(h, d.verbEnd as uint32), d.rule as uint32);
-		h = mixColor(h, d.paint.color);
+		h = mixColor(mix(h, d.paint.kind as uint32), d.paint.color);
+		const gradient: boolean = d.paint.kind != PaintKind.Solid;
+		if (gradient) {
+			h = mixMatrix(h, d.paint.matrix);
+			for (const g of d.paint.geometry) { h = mix(h, floatBits(g)); }
+			for (const stop of d.paint.stops) { h = mixColor(mix(h, floatBits(stop.offset)), stop.color); }
+		}
 		const style: StrokeStyle | null = d.stroke;
 		if (style != null) {
 			h = mix(mix(mix(h, floatBits(style.width)), style.cap as uint32), style.join as uint32);
 			h = mix(mix(h, floatBits(style.miterLimit)), floatBits(style.dashOffset));
 			for (const dash of style.dashes) { h = mix(h, floatBits(dash)); }
-			const m: Transform2D = d.matrix;
-			h = mix(mix(mix(mix(mix(mix(h, floatBits(m.a)), floatBits(m.b)), floatBits(m.c)), floatBits(m.d)), floatBits(m.tx)), floatBits(m.ty));
 		}
+		if (style != null || gradient) { h = mixMatrix(h, d.matrix); }
 	}
 	return { verbs: r.verbs, points: r.points, draws: r.draws, hash: h };
+}
+
+export interface FlatGradient {
+	kind: PaintKind;
+	map: Transform2D;
+	focal: Vec2;
+	count: int32;
+	ramp: float32[];
 }
 
 export interface FlatDraw {
@@ -240,6 +290,54 @@ export interface FlatDraw {
 	loopEnds: int32[];
 	color: Color;
 	rule: FillRule;
+	gradient: FlatGradient | null;
+}
+
+function rampOf(stops: GradientStop[]): float32[] {
+	const ramp: float32[] = [];
+	for (let i: int32 = 0; i < GRADIENT_RAMP_FLOATS; i++) { ramp.push(0.0); }
+	for (let i: int32 = 0; i < (stops.length as int32); i++) {
+		const c: Color = stops[i].color;
+		ramp[i] = stops[i].offset;
+		ramp[GRADIENT_MAX_STOPS + i * 4] = c.r;
+		ramp[GRADIENT_MAX_STOPS + i * 4 + 1] = c.g;
+		ramp[GRADIENT_MAX_STOPS + i * 4 + 2] = c.b;
+		ramp[GRADIENT_MAX_STOPS + i * 4 + 3] = c.a;
+	}
+	return ramp;
+}
+
+const NO_MAP: Transform2D = { a: 0.0, b: 0.0, c: 0.0, d: 0.0, tx: 0.0, ty: 0.0 };
+
+// Points the gradient cannot place, a zero-length linear or a zero radius, take the last stop's
+// colour, as SVG 1.1 §13.2.2 and §13.2.3 paint them; one stop paints its colour (§13.2.4).
+function paintFlat(flat: FlatDraw, paint: Paint, drawMatrix: Transform2D): boolean {
+	if (paint.kind == PaintKind.Solid) { return true; }
+	const n: int32 = paint.stops.length as int32;
+	const g: float32[] = paint.geometry;
+	const toUser: Transform2D = drawMatrix * paint.matrix;
+	if (toUser.a * toUser.d - toUser.b * toUser.c == 0.0) { return false; }
+	const toGradient: Transform2D = inverse2d(toUser);
+	let unit: Transform2D = NO_MAP;
+	let focal: Vec2 = vec2(0.0, 0.0);
+	if (paint.kind == PaintKind.Linear) {
+		const dx: float32 = g[2] - g[0];
+		const dy: float32 = g[3] - g[1];
+		const len2: float32 = dx * dx + dy * dy;
+		if (len2 > 0.0) {
+			unit = { a: dx / len2, b: 0.0, c: dy / len2, d: 0.0, tx: -(g[0] * dx + g[1] * dy) / len2, ty: 0.0 };
+		}
+	} else if (g[2] > 0.0) {
+		const r: float32 = g[2];
+		unit = { a: 1.0 / r, b: 0.0, c: 0.0, d: 1.0 / r, tx: -g[0] / r, ty: -g[1] / r };
+		focal = unitFocal(g);
+	}
+	if (n == 1 || (unit.a == 0.0 && unit.c == 0.0)) {
+		flat.color = paint.stops[n - 1].color;
+		return true;
+	}
+	flat.gradient = { kind: paint.kind, map: unit * toGradient, focal: focal, count: n, ramp: rampOf(paint.stops) };
+	return true;
 }
 
 function closeLoop(out: FlatDraw, loopStart: int32): void {
@@ -299,8 +397,8 @@ function userPath(p: Picture, d: PictureDraw, inv: Transform2D): Path {
 
 function strokeDraw(p: Picture, d: PictureDraw, style: StrokeStyle, tolerance: float32): FlatDraw {
 	const m: Transform2D = d.matrix;
-	const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: FillRule.NonZero };
-	if (m.a * m.d - m.b * m.c == 0.0) { return flat; }
+	const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: FillRule.NonZero, gradient: null };
+	if (m.a * m.d - m.b * m.c == 0.0 || !paintFlat(flat, d.paint, m)) { return flat; }
 	const userTolerance: float32 = tolerance / maxStretch(m);
 	let path: Path = userPath(p, d, inverse2d(m));
 	if ((style.dashes.length as int32) > 0) {
@@ -323,7 +421,8 @@ export function flatten(this p: Picture, tolerance: float32): FlatDraw[] {
 			if ((stroked.loopEnds.length as int32) > 0) { out.push(stroked); }
 			continue;
 		}
-		const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: d.rule };
+		const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: d.rule, gradient: null };
+		if (!paintFlat(flat, d.paint, d.matrix)) { continue; }
 		let at: int32 = d.pointStart;
 		let loopStart: int32 = 0;
 		let x: float32 = 0.0;

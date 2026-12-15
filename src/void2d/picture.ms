@@ -3,8 +3,8 @@
 // its transform's max basis length, impeller/geometry/path_component.h kDefaultCurveTolerance).
 
 import { Scene2D, NodeRef, GraphicsMesh, Changed, DrawKind, graphics } from "./node";
-import { Picture, FlatDraw, flatten } from "./pictureData";
-import { fillContoursInto } from "./graphics";
+import { Picture, FlatDraw, FlatGradient, PaintKind, flatten } from "./pictureData";
+import { GraphicsOpKind, fillContoursInto, fillContoursRampInto } from "./graphics";
 import { currentRenderScale } from "./draw";
 import { Transform2D } from "./types";
 
@@ -55,8 +55,18 @@ export function refinePicture(s: Scene2D, i: int32): void {
 	m.edges = [];
 	m.fringed = false;
 	m.records = [];
+	m.ramps = [];
 	m.stale = true;
 	if (scale <= 0.0) { return; }
 	const flats: FlatDraw[] = p.flatten(PICTURE_TOLERANCE_DEVICE_PX / scale);
-	for (const f of flats) { fillContoursInto(m, f.points, f.loopEnds, f.color, f.rule); }
+	for (const f of flats) {
+		const g: FlatGradient | null = f.gradient;
+		if (g == null) {
+			fillContoursInto(m, f.points, f.loopEnds, f.color, f.rule);
+			continue;
+		}
+		const kind: GraphicsOpKind = g.kind == PaintKind.Linear ? GraphicsOpKind.LinearRamp : GraphicsOpKind.FocalRadialRamp;
+		const map = { ux: g.map.a, uy: g.map.c, uc: g.map.tx, vx: g.map.b, vy: g.map.d, vc: g.map.ty };
+		fillContoursRampInto(m, f.points, f.loopEnds, f.rule, map, kind, g.count, g.focal, g.ramp);
+	}
 }
