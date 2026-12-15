@@ -269,6 +269,8 @@ when ((android || ios) && !voidDummy) {
 	@exportName("voidDpiScale")
 	export function exportDpiScaleMobile(): float32 { return appWindow.dpiScale(); }
 
+	// Parked: msc emits this with a hidden out-pointer against appWindow.h's by-value prototype, so every
+	// mobile touch aborts; inbox compiler 2026-12-16-exportname-function-returning-a-struct-emits-an-out-pointer.
 	@exportName("voidMobileEvent")
 	export function exportMobileEvent(type: int32): NativeAppEvent {
 		return appWindow.mobileEvent(type as AppEventType);
