@@ -44,6 +44,12 @@ import {
 	fillCheckerRect,
 } from "../../src/void2d/graphics";
 import { GradientSpace } from "../../src/void2d/gradient";
+import {
+	Paint, PictureRecorder, StrokeCap, StrokeJoin, StrokeStyle, GradientStop, setMatrix, moveTo,
+	lineTo, cubicTo, close, drawPath, finish, linear, radial, solid, solidLine,
+} from "../../src/void2d/pictureData";
+import { picture } from "../../src/void2d/picture";
+import { FillRule } from "../../src/void2d/fillTessellator";
 import { colorMatrixGrayscale } from "../../src/void2d/effect";
 import { ObjectFit, imageStyle } from "../../src/void2d/imageStyle";
 import { add, setScaleMode, addView, setViewport, setLayers } from "../../src/void2d/scene";
@@ -73,6 +79,7 @@ import {
 	dropShadowFilter,
 	whiteTile,
 	ScaleMode,
+	Transform2D,
 } from "../../src/void2d/types";
 import { BlendMode } from "../../src/gpu/state";
 import { makeImage, makeView } from "../../src/host/gpu";
@@ -245,6 +252,66 @@ function primGradientRadial(): Scene2D {
 	s.add(g);
 	return s;
 }
+function pictureCircle(r: PictureRecorder, cx: float32, cy: float32, radius: float32): void {
+	const k: float32 = 0.5522847 * radius;
+	r.moveTo(cx + radius, cy);
+	r.cubicTo(cx + radius, cy + k, cx + k, cy + radius, cx, cy + radius);
+	r.cubicTo(cx - k, cy + radius, cx - radius, cy + k, cx - radius, cy);
+	r.cubicTo(cx - radius, cy - k, cx - k, cy - radius, cx, cy - radius);
+	r.cubicTo(cx + k, cy - radius, cx + radius, cy - k, cx + radius, cy);
+	r.close();
+}
+
+// A picture's n-stop gradients: a turned four-stop linear with a hard stop, a focal radial, a
+// gradient stroke and a radial fading to transparent, as an SVG's <linearGradient> and
+// <radialGradient> reach them.
+function primPictureGradient(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const unit: Transform2D = { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+	const turned: Transform2D = { a: 0.8, b: 0.6, c: -0.6, d: 0.8, tx: 20.0, ty: 0.0 };
+	const r = PictureRecorder.create();
+	const bands: GradientStop[] = [
+		{ offset: 0.0, color: rgba(0.95, 0.20, 0.25, 1.0) },
+		{ offset: 0.3, color: rgba(0.98, 0.85, 0.25, 1.0) },
+		{ offset: 0.5, color: rgba(0.20, 0.80, 0.45, 1.0) },
+		{ offset: 0.5, color: rgba(0.20, 0.45, 0.95, 1.0) },
+		{ offset: 1.0, color: rgba(1.0, 1.0, 1.0, 1.0) },
+	];
+	r.setMatrix(1.0, 0.0, 0.0, 1.0, 12.0, 12.0);
+	r.moveTo(0.0, 0.0);
+	r.lineTo(180.0, 0.0);
+	r.lineTo(180.0, 90.0);
+	r.lineTo(0.0, 90.0);
+	r.close();
+	r.drawPath(Paint.linear(turned, 0.0, 0.0, 150.0, 0.0, bands),
+		null, FillRule.NonZero, StrokeStyle.solidLine(1.0));
+	const glow: GradientStop[] = [
+		{ offset: 0.0, color: rgba(1.0, 1.0, 1.0, 1.0) },
+		{ offset: 0.45, color: rgba(0.98, 0.60, 0.20, 1.0) },
+		{ offset: 1.0, color: rgba(0.30, 0.15, 0.60, 1.0) },
+	];
+	pictureCircle(r, 250.0, 56.0, 50.0);
+	r.drawPath(Paint.radial(unit, 250.0, 56.0, 50.0, 272.0, 40.0, glow), null, FillRule.NonZero,
+		StrokeStyle.solidLine(1.0));
+	const line: GradientStop[] = [
+		{ offset: 0.0, color: rgba(0.15, 0.75, 0.55, 1.0) },
+		{ offset: 1.0, color: rgba(0.95, 0.30, 0.55, 1.0) },
+	];
+	r.moveTo(0.0, 130.0);
+	r.cubicTo(60.0, 90.0, 120.0, 190.0, 180.0, 130.0);
+	r.drawPath(null, Paint.linear(unit, 0.0, 0.0, 180.0, 0.0, line), FillRule.NonZero,
+		{ ...StrokeStyle.solidLine(10.0), cap: StrokeCap.Round, join: StrokeJoin.Round });
+	const dot: GradientStop[] = [
+		{ offset: 0.0, color: rgba(0.98, 0.85, 0.25, 1.0) },
+		{ offset: 1.0, color: rgba(0.98, 0.85, 0.25, 0.0) },
+	];
+	pictureCircle(r, 250.0, 160.0, 40.0);
+	r.drawPath(Paint.radial(unit, 250.0, 160.0, 40.0, 250.0, 160.0, dot), null, FillRule.NonZero,
+		StrokeStyle.solidLine(1.0));
+	s.add(s.picture(r.finish(), 320.0, 220.0));
+	return s;
+}
+
 function primGradientOklab(): Scene2D {
 	const s = Scene2D.create(DARK);
 	const g = s.graphics().at(42.0, 44.0);
