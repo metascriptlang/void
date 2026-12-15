@@ -36,25 +36,50 @@ function fade(d: float32): float32 {
 	return d * d * d * middle;
 }
 
-// The gradient of lattice corner (bx, by, bz, bw) dotted with the offset (dx, dy, dz, dw) to it.
-function cornerValue(
-	bx: float32, by: float32, bz: float32, bw: float32,
-	dx: float32, dy: float32, dz: float32, dw: float32,
-): float32 {
-	const qx: float32 = gradX(bx, by, bz, bw);
-	const qy: float32 = gradY(bx, by, bz, bw);
-	const qz: float32 = gradZ(bx, by, bz, bw);
-	const qw: float32 = gradW(bx, by, bz, bw);
-	const gx: float32 = fract(qx * qy * HASH_SCALE) * 2.0 - 1.0;
-	const gy: float32 = fract(qy * qz * HASH_SCALE) * 2.0 - 1.0;
-	const gz: float32 = fract(qz * qw * HASH_SCALE) * 2.0 - 1.0;
-	const gw: float32 = fract(qw * qx * HASH_SCALE) * 2.0 - 1.0;
-	return dx * gx + dy * gy + dz * gz + dw * gw;
+// The gradients of one lattice cell's 16 corners, corner i at offset (i & 1, i >> 1 & 1, i >> 2 & 1,
+// i >> 3 & 1). They are most of a sample's cost, and the samples of a curl, 0.001 apart, nearly
+// always share a cell. Flat arrays, because the C compiler vectorizes the loops over them.
+struct Corners {
+	filled: boolean;
+	bx: float32;
+	by: float32;
+	bz: float32;
+	bw: float32;
+	gx: float32[16];
+	gy: float32[16];
+	gz: float32[16];
+	gw: float32[16];
+}
+
+function noCorners(): Corners {
+	return { filled: false, bx: 0.0, by: 0.0, bz: 0.0, bw: 0.0, gx: [], gy: [], gz: [], gw: [] };
+}
+
+function fill(ref corners: Corners, bx: float32, by: float32, bz: float32, bw: float32): void {
+	corners.filled = true;
+	corners.bx = bx;
+	corners.by = by;
+	corners.bz = bz;
+	corners.bw = bw;
+	for (let i = 0; i < 16; i++) {
+		const x: float32 = bx + ((i & 1) as float32);
+		const y: float32 = by + (((i >> 1) & 1) as float32);
+		const z: float32 = bz + (((i >> 2) & 1) as float32);
+		const w: float32 = bw + (((i >> 3) & 1) as float32);
+		const qx: float32 = gradX(x, y, z, w);
+		const qy: float32 = gradY(x, y, z, w);
+		const qz: float32 = gradZ(x, y, z, w);
+		const qw: float32 = gradW(x, y, z, w);
+		corners.gx[i] = fract(qx * qy * HASH_SCALE) * 2.0 - 1.0;
+		corners.gy[i] = fract(qy * qz * HASH_SCALE) * 2.0 - 1.0;
+		corners.gz[i] = fract(qz * qw * HASH_SCALE) * 2.0 - 1.0;
+		corners.gw[i] = fract(qw * qx * HASH_SCALE) * 2.0 - 1.0;
+	}
 }
 
 // `noise(vec4)`: gradient noise on the 16 corners of a 4D cell, with the quintic fade. The four
 // nested mixes of the GLSL are summed here as the one multilinear weight each corner has.
-export function noise4(cx: float32, cy: float32, cz: float32, cw: float32): float32 {
+function sample(ref corners: Corners, cx: float32, cy: float32, cz: float32, cw: float32): float32 {
 	const skew: float32 = cx * -0.1666667 + cy * -0.1666667 + cz * -0.1666667 + cw * -0.5;
 	const wx: float32 = cx + skew;
 	const wy: float32 = cy + skew;
@@ -64,6 +89,9 @@ export function noise4(cx: float32, cy: float32, cz: float32, cw: float32): floa
 	const by: float32 = Math.floor(wy as float64) as float32;
 	const bz: float32 = Math.floor(wz as float64) as float32;
 	const bw: float32 = Math.floor(ww as float64) as float32;
+	if (!corners.filled || bx != corners.bx || by != corners.by || bz != corners.bz || bw != corners.bw) {
+		fill(corners, bx, by, bz, bw);
+	}
 	const dx: float32 = wx - bx;
 	const dy: float32 = wy - by;
 	const dz: float32 = wz - bz;
@@ -74,13 +102,10 @@ export function noise4(cx: float32, cy: float32, cz: float32, cw: float32): floa
 	const fw: float32 = fade(dw);
 	let sum: float32 = 0.0;
 	for (let i = 0; i < 16; i++) {
-		const ox: float32 = (i & 1) as float32;
-		const oy: float32 = ((i >> 1) & 1) as float32;
-		const oz: float32 = ((i >> 2) & 1) as float32;
-		const ow: float32 = ((i >> 3) & 1) as float32;
-		const corner: float32 = cornerValue(
-			bx + ox, by + oy, bz + oz, bw + ow, dx - ox, dy - oy, dz - oz, dw - ow,
-		);
+		const corner: float32 = (dx - ((i & 1) as float32)) * corners.gx[i] +
+			(dy - (((i >> 1) & 1) as float32)) * corners.gy[i] +
+			(dz - (((i >> 2) & 1) as float32)) * corners.gz[i] +
+			(dw - (((i >> 3) & 1) as float32)) * corners.gw[i];
 		let weight: float32 = (i & 1) != 0 ? fx : 1.0 - fx;
 		weight = weight * (((i >> 1) & 1) != 0 ? fy : 1.0 - fy);
 		weight = weight * (((i >> 2) & 1) != 0 ? fz : 1.0 - fz);
@@ -88,6 +113,11 @@ export function noise4(cx: float32, cy: float32, cz: float32, cw: float32): floa
 		sum = sum + corner * weight;
 	}
 	return sum;
+}
+
+export function noise4(cx: float32, cy: float32, cz: float32, cw: float32): float32 {
+	let corners: Corners = noCorners();
+	return sample(corners, cx, cy, cz, cw);
 }
 
 // `noise_3x`: three decorrelated samples, the second and third a fixed step along w.
@@ -99,19 +129,23 @@ export function noise3(px: float32, py: float32, pz: float32, pw: float32): Vec3
 	);
 }
 
-// `curl_3d`: the normalized curl of that vector field by central differences of step 0.001 + c.
-// Zero where the curl is zero, where GLSL's normalize gives NaN.
+// `curl_3d`: the normalized curl of `noise3` by central differences of step 0.001 + c, sampling of
+// each component only the two slopes the curl reads. Zero where the curl is zero, where GLSL's
+// normalize gives NaN.
 export function curl3(px: float32, py: float32, pz: float32, pw: float32, c: float32): Vec3 {
 	const e: float32 = 0.001 + c;
-	const x0: Vec3 = noise3(px - e, py, pz, pw);
-	const x1: Vec3 = noise3(px + e, py, pz, pw);
-	const y0: Vec3 = noise3(px, py - e, pz, pw);
-	const y1: Vec3 = noise3(px, py + e, pz, pw);
-	const z0: Vec3 = noise3(px, py, pz - e, pw);
-	const z1: Vec3 = noise3(px, py, pz + e, pw);
-	const x: float32 = (y1.z - y0.z) - (z1.y - z0.y);
-	const y: float32 = (z1.x - z0.x) - (x1.z - x0.z);
-	const z: float32 = (x1.y - x0.y) - (y1.x - y0.x);
+	const w1: float32 = pw + SHEET_OFFSET;
+	const w2: float32 = pw - SHEET_OFFSET;
+	let near: Corners = noCorners();
+	const xAlongY: float32 = sample(near, px, py + e, pz, pw) - sample(near, px, py - e, pz, pw);
+	const xAlongZ: float32 = sample(near, px, py, pz + e, pw) - sample(near, px, py, pz - e, pw);
+	const yAlongX: float32 = sample(near, px + e, py, pz, w1) - sample(near, px - e, py, pz, w1);
+	const yAlongZ: float32 = sample(near, px, py, pz + e, w1) - sample(near, px, py, pz - e, w1);
+	const zAlongX: float32 = sample(near, px + e, py, pz, w2) - sample(near, px - e, py, pz, w2);
+	const zAlongY: float32 = sample(near, px, py + e, pz, w2) - sample(near, px, py - e, pz, w2);
+	const x: float32 = zAlongY - yAlongZ;
+	const y: float32 = xAlongZ - zAlongX;
+	const z: float32 = yAlongX - xAlongY;
 	const length: float32 = Math.sqrt((x * x + y * y + z * z) as float64) as float32;
 	if (!(length > 0.0)) { return vec3(0.0, 0.0, 0.0); }
 	return vec3(x / length, y / length, z / length);
