@@ -6,6 +6,7 @@ import {
 import {
 	GlyphAtlas,
 	GlyphKey,
+	GlyphTile,
 	AtlasError,
 	PageKind,
 	SUBPIXEL_VARIANTS,
@@ -358,4 +359,101 @@ test "a page uploaded this frame but not drawn from is reclaimed in that frame" 
 	const next = atlas.acquire(keyFor(face, "Q".code, 41.0, 0));
 	assert next.ok;
 	assert atlas.reclaims == 1;
+}
+
+// Same-glyph tiles whose sizes differ by 1/64 px share one box, give or take a pixel; the key at
+// the smallest size, kept back, fits any of their slots but not the page they filled.
+function fillSame(atlas: GlyphAtlas, face: int32): Vec<int32> {
+	let out: Vec<int32> = new Array(0);
+	for (let k = 1; k < 200; k++) {
+		const r = atlas.acquire(keyFor(face, "o".code, 30.0 + (k as float32) / 64.0, 0));
+		if (!r.ok) { return out; }
+		out.push(r.value);
+	}
+	return out;
+}
+
+function keptBack(face: int32): GlyphKey { return keyFor(face, "o".code, 30.0, 0); }
+
+function tileAt(atlas: GlyphAtlas, index: int32): GlyphTile { return atlas.tile(index); }
+
+function inside(t: GlyphTile, x: int32, y: int32): boolean {
+	return t.page != NO_GLYPH_PAGE && x >= t.x && x < t.x + t.width && y >= t.y && y < t.y + t.height;
+}
+
+test "at the page cap, a new glyph takes the space of cached tiles no label holds, beside a live one" {
+	const face = testFace();
+	const atlas = GlyphAtlas.create(64, 1);
+	defer atlas.dispose();
+	atlas.beginFrame(1);
+	const held = fillSame(atlas, face);
+	assert (held.length as int32) >= 3;
+	const live: GlyphTile = tileAt(atlas, held[0]);
+	let gone: Vec<GlyphTile> = new Array(0);
+	for (let k = 1; k < (held.length as int32); k++) {
+		gone.push(tileAt(atlas, held[k]));
+		atlas.release(held[k]);
+	}
+	atlas.beginFrame(2);
+	const next = atlas.acquire(keptBack(face));
+	assert next.ok;
+	if (!next.ok) { return; }
+	assert atlas.pageCount() == 1 && atlas.reclaims == 0 && atlas.evictions >= 1;
+	const still: GlyphTile = tileAt(atlas, held[0]);
+	assert still.refs == 1 && still.page == live.page && still.x == live.x && still.y == live.y;
+	const fresh: GlyphTile = tileAt(atlas, next.value);
+	const handle = atlas.pageHandle(fresh.page);
+	for (const old of gone) {
+		let lit: int32 = 0;
+		for (let y = old.y; y < old.y + old.height; y++) {
+			for (let x = old.x; x < old.x + old.width; x++) {
+				if (inside(fresh, x, y) || inside(still, x, y)) { continue; }
+				if (pageTexel(handle, x, y) != 0) { lit = lit + 1; }
+			}
+		}
+		if (atlas.index.get(old.key) === null) { assert lit == 0; }
+	}
+	for (let y = fresh.y; y <= fresh.y + fresh.height; y++) {
+		assert pageTexel(handle, fresh.x + fresh.width, y) == 0;
+	}
+}
+
+test "a tile released in this frame is not evicted until the next frame" {
+	const face = testFace();
+	const atlas = GlyphAtlas.create(64, 1);
+	defer atlas.dispose();
+	atlas.beginFrame(1);
+	const held = fillSame(atlas, face);
+	for (let k = 1; k < (held.length as int32); k++) { atlas.release(held[k]); }
+	const blocked = atlas.acquire(keptBack(face));
+	assert !blocked.ok;
+	if (!blocked.ok) { assert blocked.error == AtlasError.Full; }
+	assert atlas.evictions == 0;
+	atlas.beginFrame(2);
+	assert atlas.acquire(keptBack(face)).ok;
+}
+
+test "eviction takes the tiles released longest ago first" {
+	const face = testFace();
+	const atlas = GlyphAtlas.create(64, 1);
+	defer atlas.dispose();
+	atlas.beginFrame(1);
+	const held = fillSame(atlas, face);
+	assert (held.length as int32) >= 3;
+	let keys: Vec<uint64> = new Array(0);
+	for (let k = 1; k < (held.length as int32); k++) {
+		atlas.beginFrame(k);
+		keys.push(tileAt(atlas, held[k]).key);
+		atlas.release(held[k]);
+	}
+	atlas.beginFrame(100);
+	assert atlas.acquire(keptBack(face)).ok;
+	assert atlas.evictions >= 1;
+	let sawKept: boolean = false;
+	for (let k = 0; k < (keys.length as int32); k++) {
+		const evicted: boolean = atlas.index.get(keys[k]) === null;
+		if (evicted) { assert !sawKept; } else { sawKept = true; }
+	}
+	console.log(`atlas lru: ${keys.length} released, ${atlas.evictions} evicted`);
+	assert atlas.index.get(keys[0]) === null;
 }
