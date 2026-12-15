@@ -17,6 +17,7 @@
 // expect transientUnwritten: is read in a frame that has not written it
 // expect offThread: ; the device is called only from thread
 // expect uintIntoFloatInput: vertex.buffers[0].attributes[0] feeds uint32 (uint) to shader location 0, which the vertex stage reads as float
+// expect afterDestroy: GPUDevice.createCommandEncoder with no device
 import { argv } from "std/process";
 
 @include("./otherThread.h");
@@ -45,6 +46,12 @@ function run(name: string): void {
 	if (name == "offThread") {
 		onOtherThread(() => { device.createCommandEncoder(); });
 		console.log("createCommandEncoder from another thread returned");
+		return;
+	}
+	if (name == "afterDestroy") {
+		device.destroy();
+		device.createCommandEncoder();
+		console.log("createCommandEncoder on a destroyed device returned");
 		return;
 	}
 	const encoder = device.createCommandEncoder();

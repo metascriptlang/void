@@ -188,7 +188,7 @@ let swapchainDepth: uint32 = 0;
 let deviceThread: uint64 = 0;
 
 @noinline function stopOffThread(call: string): never {
-	if (deviceThread == 0) { stop(`${call} before requestDevice: no device is set up yet`); }
+	if (deviceThread == 0) { stop(`${call} with no device: requestDevice has not run, or GPUDevice.destroy ended it`); }
 	stop(`${call} on thread ${currentThread()}; the device is called only from thread ${deviceThread}, where requestDevice ran`);
 }
 
@@ -242,6 +242,7 @@ export function destroy(this self: GPUDevice): void {
 	for (const id of bufferRecords.liveIds()) { destroy({ id: id } as GPUBuffer); }
 	backend.shutdown();
 	resetEncoder();
+	deviceThread = 0;
 }
 
 function discardView(id: uint32): void {
