@@ -2,13 +2,16 @@ import { NodeRef, GraphicsMesh, Scene2D } from "../void2d/node";
 import { add, paint, isDirty } from "../void2d/scene";
 import { frameEnd } from "../void2d/draw";
 import {
-	Picture, PictureRecorder, Paint, StrokeStyle, FlatDraw, flatten, setMatrix, moveTo, lineTo,
-	cubicTo, close, drawPath, finish,
+	Picture, PictureRecorder, Paint, StrokeStyle, FlatDraw, GradientStop, flatten, setMatrix, moveTo,
+	lineTo, cubicTo, close, drawPath, finish, linear, radial,
 } from "../void2d/pictureData";
 import { PICTURE_TOLERANCE_DEVICE_PX, picture, setPicture } from "../void2d/picture";
-import { setAntialias } from "../void2d/graphics";
+import {
+	GraphicsOpKind, GRAPHICS_OP_FLOATS, GFX_OP_KIND, GFX_OP_PARAMS, setAntialias,
+} from "../void2d/graphics";
+import { GRADIENT_RAMP_FLOATS } from "../void2d/displayList";
 import { FillRule } from "../void2d/fillTessellator";
-import { rgba } from "../void2d/types";
+import { Color, Transform2D, rgba } from "../void2d/types";
 import { meshTriArea } from "./helpers";
 
 const KAPPA: float32 = 0.5522847;
@@ -125,4 +128,80 @@ test "setPicture with the same content leaves the scene clean, new content dirti
 	assert s.isDirty();
 	frame(s, 1.0);
 	assert coversDisc(node, 12.0, PICTURE_TOLERANCE_DEVICE_PX);
+}
+
+const BLUE = rgba(0.0, 0.0, 1.0, 1.0);
+const IDENTITY: Transform2D = { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 };
+
+function stops(last: Color): GradientStop[] {
+	return [{ offset: 0.0, color: RED }, { offset: 0.6, color: rgba(1.0, 1.0, 1.0, 0.5) }, { offset: 1.0, color: last }];
+}
+
+function gradientRect(paint: Paint): Picture {
+	const r = PictureRecorder.create();
+	r.setMatrix(2.0, 0.0, 0.0, 2.0, 5.0, 7.0);
+	r.moveTo(0.0, 0.0);
+	r.lineTo(40.0, 0.0);
+	r.lineTo(40.0, 20.0);
+	r.lineTo(0.0, 20.0);
+	r.close();
+	r.drawPath(paint, null, FillRule.NonZero, StrokeStyle.solidLine(1.0));
+	return r.finish();
+}
+
+function near(a: float32, b: float32): boolean { return Math.abs(a - b) < 1.0e-4; }
+
+function drawn(s: Scene2D, p: Picture): GraphicsMesh {
+	const node = s.picture(p, 200.0, 200.0).setAntialias(false);
+	s.add(node);
+	frame(s, 1.0);
+	return geometry(node);
+}
+
+function blank(): Scene2D { return Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0)); }
+
+test "a linear gradient fill carries its user-space coordinate through both matrices to each vertex" {
+	const paint: Paint = Paint.linear({ a: 0.5, b: 0.0, c: 0.0, d: 0.5, tx: 3.0, ty: 0.0 }, 0.0, 0.0, 20.0, 0.0, stops(BLUE));
+	const s: Scene2D = blank();
+	defer s.close();
+	const m: GraphicsMesh = drawn(s, gradientRect(paint));
+	assert (m.records.length as int32) == GRAPHICS_OP_FLOATS;
+	assert (m.records[GFX_OP_KIND] as int32) == GraphicsOpKind.LinearRamp as int32;
+	assert m.records[GFX_OP_PARAMS] == 3.0 && m.records[GFX_OP_PARAMS + 3] == 0.0;
+	assert (m.ramps.length as int32) == GRADIENT_RAMP_FLOATS;
+	assert m.ramps[1] == 0.6 && m.ramps[16] == 1.0 && m.ramps[16 + 7] == 0.5 && m.ramps[16 + 10] == 1.0;
+	assert (m.mesh.length as int32) >= 6 * 8;
+	for (let v: int32 = 0; v + 8 <= (m.mesh.length as int32); v += 8) {
+		assert near(m.mesh[v + 2], (m.mesh[v] - 11.0) / 20.0);
+		assert m.mesh[v + 3] == 0.0;
+	}
+}
+
+test "a focal radial fill maps its circle to the unit circle and names the focal point there" {
+	const r = PictureRecorder.create();
+	circle(r, 20.0, 20.0, 10.0);
+	r.drawPath(Paint.radial(IDENTITY, 20.0, 20.0, 10.0, 24.0, 20.0, stops(BLUE)), null, FillRule.NonZero,
+		StrokeStyle.solidLine(1.0));
+	const s: Scene2D = blank();
+	defer s.close();
+	const m: GraphicsMesh = drawn(s, r.finish());
+	assert (m.records[GFX_OP_KIND] as int32) == GraphicsOpKind.FocalRadialRamp as int32;
+	assert near(m.records[GFX_OP_PARAMS + 1], 0.4) && near(m.records[GFX_OP_PARAMS + 2], 0.0);
+	for (let v: int32 = 0; v + 8 <= (m.mesh.length as int32); v += 8) {
+		assert near(m.mesh[v + 2], (m.mesh[v] - 20.0) / 10.0);
+		assert near(m.mesh[v + 3], (m.mesh[v + 1] - 20.0) / 10.0);
+	}
+}
+
+test "a zero-length linear gradient paints its last stop, and the stops are in the picture's hash" {
+	const s: Scene2D = blank();
+	defer s.close();
+	const m: GraphicsMesh = drawn(s, gradientRect(Paint.linear(IDENTITY, 4.0, 4.0, 4.0, 4.0, stops(BLUE))));
+	assert (m.ramps.length as int32) == 0;
+	assert (m.records[GFX_OP_KIND] as int32) == GraphicsOpKind.Mesh as int32;
+	assert m.mesh[4] == 0.0 && m.mesh[5] == 0.0 && m.mesh[6] == 1.0 && m.mesh[7] == 1.0;
+	const a: Picture = gradientRect(Paint.linear(IDENTITY, 0.0, 0.0, 20.0, 0.0, stops(BLUE)));
+	const b: Picture = gradientRect(Paint.linear(IDENTITY, 0.0, 0.0, 20.0, 0.0, stops(RED)));
+	assert a.hash == gradientRect(Paint.linear(IDENTITY, 0.0, 0.0, 20.0, 0.0, stops(BLUE))).hash;
+	assert a.hash != b.hash;
 }
