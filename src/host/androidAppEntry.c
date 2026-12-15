@@ -28,5 +28,6 @@ JNIEXPORT void JNICALL Java_dev_metascript_app_NativeApp_destroy(JNIEnv *e, jcla
 }
 
 JNIEXPORT void JNICALL Java_dev_metascript_app_NativeApp_newIntent(JNIEnv *e, jclass cls, jobject intent) {
-	(void)e; (void)cls; (void)intent;
+	(void)cls;
+	voidAndroidAppNewIntent(e, intent);
 }

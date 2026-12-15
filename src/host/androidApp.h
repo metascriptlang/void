@@ -11,6 +11,11 @@ void voidAndroidAppStart(JNIEnv *env, jobject root);
 void voidAndroidAppPause(JNIEnv *env);
 void voidAndroidAppResume(JNIEnv *env);
 void voidAndroidAppDestroy(JNIEnv *env);
+void voidAndroidAppNewIntent(JNIEnv *env, jobject intent);
+
+// `handler` gets each Intent the activity's onNewIntent receives while the app runs, on the main
+// thread; `intent` is a local reference. The launch intent is the activity's getIntent() instead.
+void voidAndroidSetIntentHandler(void (*handler)(JNIEnv *env, jobject intent));
 
 // For code that reaches Java from the main thread after start: the env, the app's class loader
 // (FindClass sees only system classes from a native callback) and the activity.

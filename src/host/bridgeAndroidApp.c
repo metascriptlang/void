@@ -383,6 +383,16 @@ void voidAndroidAppDestroy(JNIEnv *e) {
 	s_view = NULL;
 }
 
+static void (*s_intentHandler)(JNIEnv *, jobject);
+
+void voidAndroidSetIntentHandler(void (*handler)(JNIEnv *, jobject)) { s_intentHandler = handler; }
+
+void voidAndroidAppNewIntent(JNIEnv *e, jobject intent) {
+	if (!s_intentHandler) return;
+	s_intentHandler(e, intent);
+	check(e, "the intent handler");
+}
+
 JNIEnv *voidAndroidEnv(void) {
 	JNIEnv *e = NULL;
 	if (!s_vm || (*s_vm)->GetEnv(s_vm, (void **)&e, JNI_VERSION_1_6) != JNI_OK) {
