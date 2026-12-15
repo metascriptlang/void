@@ -2494,6 +2494,17 @@ changes described above on today's compiler; the P4 web archive also takes its r
     `fillMask(tile, alpha)` blits it and `discard` gives it back when the raster fails, so an
     atlas with no room costs no rasterization (`iconRasterizations()` counts them);
     `acquireMask(key, w, h, alpha)` is the three in one; `retainMask(key)` is the hit path.
+  - **Pictures draw as masks too, with no id.** A recorded picture (`scene.picture`) in one colour,
+    still for three frames and at most 256 device pixels a side, is rasterized once at its device
+    size into a coverage tile keyed by its content hash and scale; its nodes share and release the
+    tile, so changing content leaks nothing. Anything a tinted quad on whole pixels cannot carry
+    (several colours, a gradient, a turn, another blend, an app shader) stays a mesh. The rule and
+    its references are in `src/void2d/pictureMask.ms` and `picture.ms`. Why: 100 icons of 474
+    vertices scrolling cost 2,068 us a frame as meshes and 17 us as masks, and alternating with
+    labels 200 draws and 1 (Apple Silicon, `--release`, 2026-12-16). Against resvg over 33 oracle
+    rows the mean alpha error is 1.25 of 255 for the mask and 1.33 for the mesh. A picture's mask
+    skips the text contrast an icon's takes, so it reads back as its mesh
+    (`tests/integration/pictureMask.ms`).
   - **Regime.** A uniform scale or a translation draws pixel-exact: the quad sits on whole
     device pixels, centred in the box when the rounded-up size differs from the true one. Any
     other transform rasterizes at the geometric mean of its axes, as labels do, and draws the quad
