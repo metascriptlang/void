@@ -3,10 +3,11 @@
 export enum ImageFormat {
 	Png,
 	Jpeg,
+	Webp,
 }
 
 export enum ImageError {
-	NotPngOrJpeg,
+	UnknownFormat,
 	Undecodable,
 	TooLarge,
 	NotGif,
@@ -34,12 +35,19 @@ function isJpeg(bytes: Readonly<Span<uint8>>): boolean {
 	return bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
 }
 
+function isWebp(bytes: Readonly<Span<uint8>>): boolean {
+	return bytes.length >= 12
+		&& bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46
+		&& bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50;
+}
+
 // By the first bytes, as hxd.res.Image.getInfo does, with the signatures glTF 2.0 lists
-// for image/png and image/jpeg.
+// for image/png and image/jpeg, and the RIFF form type for WebP.
 export function imageFormatOf(bytes: Readonly<Span<uint8>>): Result<ImageFormat, ImageError> {
 	if (isPng(bytes)) { return Result.ok(ImageFormat.Png); }
 	if (isJpeg(bytes)) { return Result.ok(ImageFormat.Jpeg); }
-	return Result.err(ImageError.NotPngOrJpeg);
+	if (isWebp(bytes)) { return Result.ok(ImageFormat.Webp); }
+	return Result.err(ImageError.UnknownFormat);
 }
 
 // Every frame is the whole canvas, composed by stb_image, one frame after another in `pixels`.

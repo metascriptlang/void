@@ -1478,6 +1478,7 @@ function fileImage(
 	const sniffed: Result<ImageFormat, ImageError> = imageFormatOf(bytes);
 	if (!sniffed.ok) { return Result.err(GltfError.BadImage); }
 	const format: ImageFormat = sniffed.value;
+	if (format == ImageFormat.Webp) { return Result.err(GltfError.BadImage); }
 	if (hasField(image, "mimeType")) {
 		const declared: ImageFormat = try formatForMime(fieldOf(image, "mimeType").asString());
 		if (declared != format) { return Result.err(GltfError.BadImage); }

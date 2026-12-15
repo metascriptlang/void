@@ -1,9 +1,10 @@
-// Void Asset — image decoding (PNG and JPEG through stb_image's paths, GIF animations), alike on
-// every target.
+// Void Asset — image decoding (PNG and JPEG through stb_image's paths, WebP through libwebp's, GIF
+// animations), alike on every target.
 
 import { decodeGif, gifScan, GifScanError } from "./gif";
 import { decodeJpeg, jpegInfo } from "./jpeg";
 import { decodePng, pngInfo } from "./png";
+import { decodeWebp } from "./webp";
 import {
 	ImageFormat, ImageError, Pixels, DecodedAnimation, imageFormatOf, isGif,
 	MAX_IMAGE_SIDE, MAX_ENCODED_LENGTH, MAX_ANIMATION_BYTES, gifDelayMs,
@@ -29,6 +30,11 @@ function packRgba(rgba: Readonly<Span<uint8>>): uint32[] {
 export function decodeImage(bytes: Readonly<Span<uint8>>): Result<Pixels, ImageError> {
 	const format: ImageFormat = try imageFormatOf(bytes);
 	if ((bytes.length as int64) > MAX_ENCODED_LENGTH) { return Result.err(ImageError.TooLarge); }
+	if (format == ImageFormat.Webp) {
+		const decoded = decodeWebp(bytes);
+		if (!decoded.ok) { return Result.err(ImageError.Undecodable); }
+		return Result.ok(decoded.value);
+	}
 	let width: int32;
 	let height: int32;
 	if (format == ImageFormat.Png) {

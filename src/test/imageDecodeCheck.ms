@@ -73,13 +73,18 @@ test "decodeImage reads a JPEG, its left block left" {
 	assert near(decoded.value.pixels[3 * 16 + 12], 40, 160, 220);
 }
 
-test "what is not PNG or JPEG, what does not decode and what is too large say which" {
+test "what is no known format, what does not decode and what is too large say which" {
 	const gif = decodeImage(bytesOf([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]));
 	assert !gif.ok;
-	if (!gif.ok) { assert gif.error == ImageError.NotPngOrJpeg; }
+	if (!gif.ok) { assert gif.error == ImageError.UnknownFormat; }
+	const webpHead = bytesOf([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+	const webp = imageFormatOf(webpHead);
+	assert webp.ok && webp.value == ImageFormat.Webp;
+	const emptyWebp = decodeImage(webpHead);
+	assert !emptyWebp.ok && emptyWebp.error == ImageError.Undecodable;
 	const nothing = decodeImage([]);
 	assert !nothing.ok;
-	if (!nothing.ok) { assert nothing.error == ImageError.NotPngOrJpeg; }
+	if (!nothing.ok) { assert nothing.error == ImageError.UnknownFormat; }
 	const signatureOnly = decodeImage(bytesOf([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
 	assert !signatureOnly.ok;
 	if (!signatureOnly.ok) { assert signatureOnly.error == ImageError.Undecodable; }
@@ -286,5 +291,5 @@ test "a GIF whose canvas is too large for all its frames is refused before it is
 test "decodeImage still refuses a GIF, which is not a still-image format here" {
 	const gif = decodeImage(animatedGif(0x39, 2, 2, [solidFrame(2, 2, 0, 10)]));
 	assert !gif.ok;
-	if (!gif.ok) { assert gif.error == ImageError.NotPngOrJpeg; }
+	if (!gif.ok) { assert gif.error == ImageError.UnknownFormat; }
 }

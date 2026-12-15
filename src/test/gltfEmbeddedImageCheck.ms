@@ -3,6 +3,9 @@ import {
 } from "../void3d/gltf";
 import { FilterMode, Wrap } from "../gpu/state";
 import { rgbaPng } from "./imageBytes";
+import { decodeImage } from "../assets/image";
+import { hexBytes } from "./imageDigest";
+import { webpLossyCases } from "./webpCases";
 
 const PNG_PAYLOAD: string =
 	"iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8DwHwyBNBAw"
@@ -185,4 +188,13 @@ test "an image named by URI decodes from the caller's file system, its type snif
 	const notImage = loadGltf(imageDocument(uriImage("textures/a.png")), [], legacy,
 		filesHolding("textures/a.png", [1, 2, 3, 4]));
 	assert !notImage.ok && notImage.error == GltfError.BadImage;
+}
+
+// glTF 2.0 §5.18.3 takes image/png and image/jpeg alone.
+test "a WebP that decodes is still no core glTF image" {
+	const webp: Vec<uint8> = [...hexBytes(webpLossyCases[0].split(" ")[2])];
+	assert decodeImage(webp).ok;
+	const named = loadGltf(imageDocument(uriImage("textures/a.webp")), [],
+		GltfMaterialImport.Legacy, filesHolding("textures/a.webp", webp));
+	assert !named.ok && named.error == GltfError.BadImage;
 }

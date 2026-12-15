@@ -6,13 +6,14 @@ import {
 	DecodeOutcome, digestStart, hashBytes, hashInts, hashWords, hex64, hexBytes, mixOutcome, mixWide,
 } from "./imageDigest";
 import { imageCases } from "./imageCases";
+import { webpLossyCases } from "./webpCases";
 
 const MAX_SIDE: int32 = 4096;
 
 // An enum prints as its name on native and as its number on JS, so the digest names it.
 function errName(e: ImageError): string {
 	return match (e) {
-		ImageError.NotPngOrJpeg => "NotPngOrJpeg",
+		ImageError.UnknownFormat => "NotPngOrJpeg",
 		ImageError.Undecodable => "Undecodable",
 		ImageError.TooLarge => "TooLarge",
 		ImageError.NotGif => "NotGif",
@@ -108,13 +109,9 @@ function digestOf(bytes: uint8[], withText: boolean): string {
 	return hex64(h);
 }
 
-// Each case is "name digest hex". The digest was recorded from the stb_image C decoders
-// (image.c's JPEG, GIF and PNG paths) before they were deleted; a name starting "nr_" is a
-// refusal whose C failure text names the last format stb_image tried, so only its outcome
-// is folded.
-test "the JPEG and GIF decoders reproduce the digests recorded from stb_image" {
+function countDiffering(cases: string[]): int32 {
 	let bad: int32 = 0;
-	for (const row of imageCases) {
+	for (const row of cases) {
 		const parts = row.split(" ");
 		const got = digestOf(hexBytes(parts[2]), !parts[0].startsWith("nr_"));
 		if (got != parts[1]) {
@@ -122,6 +119,21 @@ test "the JPEG and GIF decoders reproduce the digests recorded from stb_image" {
 			console.log(`DIFFERS ${parts[0]}: ${got} vs ${parts[1]}`);
 		}
 	}
+	return bad;
+}
+
+// Each case is "name digest hex". The digest was recorded from the stb_image C decoders
+// (image.c's JPEG, GIF and PNG paths) before they were deleted; a name starting "nr_" is a
+// refusal whose C failure text names the last format stb_image tried, so only its outcome
+// is folded.
+test "the JPEG and GIF decoders reproduce the digests recorded from stb_image" {
 	assert imageCases.length == 304;
-	assert bad == 0;
+	assert countDiffering(imageCases) == 0;
+}
+
+// Recorded from WebPDecodeRGBA of libwebp c24a727b's C build: "fix_" rows are cwebp encodes that
+// take every filter, partition count and odd size, "bad_" rows are those files damaged.
+test "the lossy WebP decoder reproduces the digests recorded from libwebp" {
+	assert webpLossyCases.length == 50;
+	assert countDiffering(webpLossyCases) == 0;
 }
