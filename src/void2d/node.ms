@@ -301,6 +301,8 @@ export interface Scene2D {
 	changed: Vec<BitSet<Changed>>;
 	dirty: Vec<int32>;
 	structureChanged: boolean;
+	frameOwed: boolean;
+	maskSources: Vec<boolean>;
 	locals: Vec<Local2D>;
 	paints: Vec<Paint2D>;
 	contents: Vec<Content2D>;
@@ -547,12 +549,10 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 		s.moved[i] = false;
 		s.queued[i] = 0;
 		s.propagated[i] = 0;
+		s.maskSources[i] = false;
 		const listed: boolean = !s.changed[i].isEmpty();
 		s.changed[i] = freshBits();
-		if (!listed) {
-			s.dirty.push(i);
-			when (voidProfiler) { profilerInvalidated(); }
-		}
+		if (!listed) { s.dirty.push(i); }
 		return i;
 	}
 	const i: int32 = s.kinds.length as int32;
@@ -561,7 +561,7 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 	s.payloads.push(payload);
 	s.changed.push(freshBits());
 	s.dirty.push(i);
-	when (voidProfiler) { profilerInvalidated(); }
+	s.maskSources.push(false);
 	s.locals.push(defaultLocal());
 	s.paints.push(defaultPaint());
 	s.contents.push(defaultContent());
@@ -629,14 +629,31 @@ export function liveRow(this n: NodeRef, call: string): int32 {
 	return i;
 }
 
+// Whether a change to row i can alter the picture: it is under the root with every row up to there
+// visible. A row's own visibility counts while it is hidden, and a hidden mask's subtree draws
+// through the node it masks.
+function reachesPicture(s: Scene2D, i: int32, what: Changed): boolean {
+	let row: int32 = i;
+	while (row != s.root) {
+		if (s.maskSources[row]) { return true; }
+		if (!s.orders[row].visible && (row != i || what !== Changed.Order)) { return false; }
+		row = s.parents[row];
+		if (row == NO_NODE_2D) { return false; }
+	}
+	return s.orders[row].visible || what === Changed.Order;
+}
+
 export function markChanged(this s: Scene2D, i: int32, what: Changed): void {
 	const bits: BitSet<Changed> = s.changed[i];
 	if (bits.has(what)) { return; }
+	s.changed[i] = bits.incl(what);
+	if (!s.frameOwed) { s.frameOwed = reachesPicture(s, i, what); }
 	if (bits.isEmpty()) {
 		s.dirty.push(i);
-		when (voidProfiler) { profilerInvalidated(); }
+		when (voidProfiler) {
+			if (s.frameOwed) { profilerInvalidated(); }
+		}
 	}
-	s.changed[i] = bits.incl(what);
 }
 
 export function retryRefused(this s: Scene2D): void {
@@ -675,6 +692,7 @@ export function clearChanges(this s: Scene2D): void {
 		if (s.kinds[i] === DrawKind.TileGroup) { s.settleTiles(i); }
 	}
 	s.structureChanged = false;
+	s.frameOwed = false;
 }
 
 function requireKind(n: NodeRef, i: int32, kind: DrawKind, call: string, what: string): void {
@@ -824,6 +842,7 @@ export function setFilter(this n: NodeRef, f: Filter): NodeRef {
 // before the host in the tree and not one of its ancestors; the draw stops on a node that is not.
 export function asMaskFilter(this mask: NodeRef, smoothAlpha: boolean): Filter {
 	const i: int32 = mask.liveRow("asMaskFilter");
+	mask.scene.maskSources[i] = true;
 	return maskFilter(i, mask.id.generation, smoothAlpha);
 }
 

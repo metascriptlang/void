@@ -12,6 +12,7 @@ import "./animCyclesCheck";
 import "./tileGroupCheck";
 import "./sceneCheck";
 import "./viewsCheck";
+import "./hiddenChangeCheck";
 import "./effectCheck";
 import "./filterPlanCheck";
 import "./faceCheck";

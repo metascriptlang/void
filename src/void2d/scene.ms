@@ -59,7 +59,7 @@ export function create(this typeof Scene2D, clear: Color): Scene2D {
 	const s: Scene2D = {
 		closed: false,
 		generations: [], free: [], retired: 0, kinds: [], payloads: [], changed: [], dirty: [],
-		structureChanged: true, locals: [], paints: [], contents: [], filters: [], projections: [], orders: [],
+		structureChanged: true, frameOwed: true, maskSources: [], locals: [], paints: [], contents: [], filters: [], projections: [], orders: [],
 		layouts: [], parents: [], children: [], order: [], orderEnd: [], slots: [],
 		orderBuilds: 0, localMatrices: [], worlds: [], bounds: [], alphas: [], moved: [],
 		maskEnds: [], maskKinds: [], lanes: [], laneMarks: [], repaint: [], queued: [],
@@ -427,7 +427,7 @@ export function isDirty(this s: Scene2D): boolean {
 	s.requireOpen("isDirty");
 	const v: View2D = s.view;
 	const l: DrawContext2D = v.context;
-	if (!l.painted || s.structureChanged || (s.dirty.length as int32) > 0) { return true; }
+	if (!l.painted || s.frameOwed) { return true; }
 	if (s.defaultSmooth != l.paintedSmooth || l.paintedGeneration != contextGeneration()) {
 		when (voidProfiler) { profilerPolledDirty(); }
 		return true;
