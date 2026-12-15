@@ -296,10 +296,19 @@ export function paintIndex(): PaintIndex {
 		effect: ctx.curEffect,
 		shader: ctx.curShader,
 		block: ctx.curBlock,
-		mask: ctx.clipDepth > 0 ? ctx.maskIndices[ctx.clipDepth - 1] : NO_MASK,
+		mask: clipping(ctx) ? ctx.maskIndices[ctx.clipDepth - 1] : NO_MASK,
 		scope: l.scopeNow,
 	};
 }
+
+// A scroll scope starts with no clip of its own and keeps the ones outside it below this depth, for
+// the rows after it.
+function clipFloor(ctx: DrawContext2D): int32 {
+	const scopes: int32 = ctx.scopeDepths.length as int32;
+	return scopes > 0 ? ctx.scopeDepths[scopes - 1] : 0;
+}
+
+function clipping(ctx: DrawContext2D): boolean { return ctx.clipDepth > clipFloor(ctx); }
 
 export function resumePaint(p: PaintIndex): void {
 	const ctx: DrawContext2D = currentContext();
@@ -369,7 +378,7 @@ export function continuesLike(old: DrawContext2D, start: PaintIndex, end: PaintI
 	const emptyThen: boolean = start.runStart == streamOf(start, start.pipeline);
 	if ((ctx.runStart == cursor) != emptyThen) { return false; }
 	if (scopeRow(l, l.scopeNow) != scopeRow(old, start.scope)) { return false; }
-	const maskNow: int32 = ctx.clipDepth > 0 ? ctx.maskIndices[ctx.clipDepth - 1] : NO_MASK;
+	const maskNow: int32 = clipping(ctx) ? ctx.maskIndices[ctx.clipDepth - 1] : NO_MASK;
 	if (maskNow == NO_MASK || start.mask == NO_MASK) { return maskNow == start.mask; }
 	return ctx.clipStack[ctx.clipDepth - 1] == old.masks[start.mask];
 }
@@ -802,7 +811,7 @@ function moveClip(next: Clip): void {
 
 export function clipIntersectsQuad(tl: Vec2, tr: Vec2, br: Vec2, bl: Vec2): boolean {
 	const ctx: DrawContext2D = currentContext();
-	if (ctx.clipDepth <= 0) { return true; }
+	if (!clipping(ctx)) { return true; }
 	const c: MaskClip = ctx.clipStack[ctx.clipDepth - 1];
 	if (c.x1 <= c.x0 || c.y1 <= c.y0) { return false; }
 	if (maxFour(tl.x, tr.x, br.x, bl.x) <= c.x0
@@ -908,10 +917,9 @@ export function pushRoundedClip(
 	let y0: float32 = minFour(tl.y, tr.y, br.y, bl.y);
 	let x1: float32 = maxFour(tl.x, tr.x, br.x, bl.x);
 	let y1: float32 = maxFour(tl.y, tr.y, br.y, bl.y);
-	const parent: int32 = ctx.clipDepth - 1;
 	let next: MaskClip = NO_MASK_CLIP;
-	if (parent >= 0) {
-		next = ctx.clipStack[parent];
+	if (clipping(ctx)) {
+		next = ctx.clipStack[ctx.clipDepth - 1];
 		if (next.x0 > x0) { x0 = next.x0; }
 		if (next.y0 > y0) { y0 = next.y0; }
 		if (next.x1 < x1) { x1 = next.x1; }
@@ -1042,7 +1050,7 @@ export function enterScope(
 	let y0: float32 = minFour(tl.y, tr.y, br.y, bl.y);
 	let x1: float32 = maxFour(tl.x, tr.x, br.x, bl.x);
 	let y1: float32 = maxFour(tl.y, tr.y, br.y, bl.y);
-	if (ctx.clipDepth > 0) {
+	if (clipping(ctx)) {
 		const outer: MaskClip = ctx.clipStack[ctx.clipDepth - 1];
 		if (outer.x0 > x0) { x0 = outer.x0; }
 		if (outer.y0 > y0) { y0 = outer.y0; }
@@ -1064,7 +1072,6 @@ export function enterScope(
 	};
 	l.scopeNow = pushScope(record);
 	ctx.scopeDepths.push(ctx.clipDepth);
-	ctx.clipDepth = 0;
 	l.clip = NO_CLIP;
 	openRun(BreakReason.Clip);
 }
@@ -1075,7 +1082,7 @@ export function leaveScope(): void {
 	const l: DrawContext2D = currentContext();
 	l.scopeNow = l.scopes[l.scopeNow].parent;
 	ctx.clipDepth = ctx.scopeDepths.pop();
-	if (ctx.clipDepth > 0) {
+	if (clipping(ctx)) {
 		applyClip(ctx.clipDepth - 1);
 		return;
 	}
@@ -1085,8 +1092,8 @@ export function leaveScope(): void {
 
 export function popClip(): void {
 	const ctx: DrawContext2D = currentContext();
-	if (ctx.clipDepth > 0) { ctx.clipDepth = ctx.clipDepth - 1; }
-	if (ctx.clipDepth > 0) {
+	if (clipping(ctx)) { ctx.clipDepth = ctx.clipDepth - 1; }
+	if (clipping(ctx)) {
 		applyClip(ctx.clipDepth - 1);
 	} else {
 		moveClip(NO_CLIP);

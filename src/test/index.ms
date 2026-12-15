@@ -8,6 +8,7 @@ import "./pictureMaskCheck";
 import "./strokeCheck";
 import "./sceneExclusionCheck";
 import "./nodeCheck";
+import "./scopeClipCheck";
 import "./nextChangeCheck";
 import "./animCyclesCheck";
 import "./tileGroupCheck";
