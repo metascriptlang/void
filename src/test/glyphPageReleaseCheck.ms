@@ -9,7 +9,6 @@ import {
 	void2dGlyphPageSize,
 	void2dGlyphPageTakeUpload,
 	void2dGlyphPageUploadBox,
-	void2dGlyphPagesFrameBegin,
 } from "../void2d/glyph";
 
 const RENDERER_PAGE_VIEWS: int32 = 64;
@@ -71,7 +70,6 @@ test "a page's upload box is the union of the tiles written since it was last ta
 	assert void2dGlyphPageTakeUpload(page) == 1;
 	const whole = void2dGlyphPageUploadBox(page);
 	assert whole[0] == 0 && whole[1] == 0 && whole[2] == 64 && whole[3] == 64;
-	void2dGlyphPagesFrameBegin();
 	assert void2dGlyphPageTakeUpload(page) == 0;
 	assert void2dGlyphRasterize(face, glyph, 12.0, 0.0, page, 4, 6, 10, 10) == 0;
 	assert void2dGlyphRasterize(face, glyph, 12.0, 0.0, page, 20, 30, 8, 8) == 0;

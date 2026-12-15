@@ -23,8 +23,6 @@ import {
 	void2dGlyphPageTakeUpload,
 	void2dGlyphPageTexel,
 	void2dGlyphPageUploadBox,
-	void2dGlyphPageUploaded,
-	void2dGlyphPagesFrameBegin,
 	void2dGlyphPagesMarkDirty,
 	void2dGlyphRasterize,
 	void2dGlyphScale,
@@ -33,7 +31,7 @@ import { holdFontFile } from "./fontFile";
 
 const CFF_FIXTURE: string = "tests/fonts/cffSynthetic.otf";
 const PINNED: string[] = [
-	"2818068566", // assets/font.ttf
+	"4030385862", // assets/font.ttf
 	"3426308802", // tests/fonts/NotoSansSC-subset.ttf
 	"943215215", // tests/fonts/cascadiaSubset.ttf
 	"1395783799", // tests/fonts/cbdtBroken.ttf
@@ -127,9 +125,7 @@ function aRasterize(face: int32, glyph: int32, size: float32, shift: float32, pa
 function aTexel(page: int32, x: int32, y: int32): int32 { return void2dGlyphPageTexel(page, x, y); }
 function aTakeUpload(page: int32): int32 { return void2dGlyphPageTakeUpload(page); }
 function aUploadBox(page: int32): Vec<int32> { return void2dGlyphPageUploadBox(page); }
-function aUploaded(page: int32): int32 { return void2dGlyphPageUploaded(page); }
 function aMarkDirty(): void { void2dGlyphPagesMarkDirty(); }
-function aFrameBegin(): void { void2dGlyphPagesFrameBegin(); }
 
 
 const CPS: int32[] = [
@@ -173,9 +169,8 @@ function uploadCycle(tag: string, page: int32): void {
 	const a = aTakeUpload(page);
 	const box = boxText(aUploadBox(page));
 	const again = aTakeUpload(page);
-	aFrameBegin();
 	const b = aTakeUpload(page);
-	say(`${tag} upload ${a} ${box} ${again} ${aUploaded(page)} ${b} ${aUploaded(page)}`);
+	say(`${tag} upload ${a} ${box} ${again} ${b}`);
 }
 
 function sweepFace(tag: string, face: int32): void {

@@ -13,9 +13,8 @@ import {
 	quantizeX,
 	snapBaseline,
 	NO_GLYPH_PAGE,
-	beginUploadFrame,
 } from "../void2d/glyphAtlas";
-import { void2dGlyphPageCreate, void2dGlyphPageRelease } from "../void2d/glyph";
+import { void2dGlyphPageCreate, void2dGlyphPageRelease, void2dGlyphPageUploadBox } from "../void2d/glyph";
 
 let loadedFace: int32 = -1;
 
@@ -307,39 +306,55 @@ test "a page drawn from in this frame is not reclaimed until the next frame" {
 	assert atlas.reclaims == 1;
 }
 
-test "a page uploaded this frame takes no new tile, so a later bracket's glyph goes elsewhere" {
+test "a later bracket's glyph joins a page uploaded this frame, and only its box uploads again" {
 	const face = testFace();
 	const atlas = GlyphAtlas.create(64, 2);
 	defer atlas.dispose();
-	beginUploadFrame();
+	atlas.beginFrame(3);
 	const first = atlas.acquire(keyFor(face, "A".code, 20.0, 0));
 	assert first.ok;
 	const page = atlas.tile(first.value).page;
 	assert atlas.takePageUpload(page);
-	assert atlas.uploadedThisFrame(page);
+	atlas.markDrawn(page);
 	const second = atlas.acquire(keyFor(face, "B".code, 20.0, 0));
 	assert second.ok;
-	assert atlas.tile(second.value).page != page;
-	beginUploadFrame();
-	assert !atlas.uploadedThisFrame(page);
-	const third = atlas.acquire(keyFor(face, "C".code, 20.0, 0));
-	assert third.ok;
-	assert atlas.tile(third.value).page == page;
+	const placed = atlas.tile(second.value);
+	assert placed.page == page;
+	assert atlas.pageCount() == 1;
+	assert atlas.takePageUpload(page);
+	const box = void2dGlyphPageUploadBox(atlas.pageHandle(page) as int32);
+	assert box[0] <= placed.x && box[1] <= placed.y;
+	assert box[2] >= placed.x + placed.width && box[3] >= placed.y + placed.height;
+	assert (box[2] - box[0]) * (box[3] - box[1]) < 64 * 64;
+	assert !atlas.takePageUpload(page);
 }
 
-test "a page uploaded this frame is not reclaimed until the next frame" {
+test "twenty brackets of distinct labels in one frame share one page" {
+	const face = testFace();
+	const atlas = GlyphAtlas.create(512, 16);
+	defer atlas.dispose();
+	atlas.beginFrame(5);
+	for (let label: int32 = 0; label < 20; label++) {
+		const digits: string = `${label * 37 + 101}`;
+		for (let i: int32 = 0; i < digits.length; i++) {
+			const r = atlas.acquire(keyFor(face, digits.charCodeAt(i), 20.0 + (label as float32), 0));
+			assert r.ok;
+			if (!r.ok) { return; }
+			const page = atlas.tile(r.value).page;
+			atlas.takePageUpload(page);
+			atlas.markDrawn(page);
+		}
+	}
+	assert atlas.pageCount() == 1;
+}
+
+test "a page uploaded this frame but not drawn from is reclaimed in that frame" {
 	const face = testFace();
 	const atlas = GlyphAtlas.create(64, 1);
 	defer atlas.dispose();
-	beginUploadFrame();
 	const held = fillUntilFull(atlas, face);
 	for (const index of held) { atlas.release(index); }
 	assert atlas.takePageUpload(atlas.tile(held[0]).page);
-	const blocked = atlas.acquire(keyFor(face, "Q".code, 41.0, 0));
-	assert !blocked.ok;
-	if (!blocked.ok) { assert blocked.error == AtlasError.Full; }
-	assert atlas.reclaims == 0;
-	beginUploadFrame();
 	const next = atlas.acquire(keyFor(face, "Q".code, 41.0, 0));
 	assert next.ok;
 	assert atlas.reclaims == 1;

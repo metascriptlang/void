@@ -5,7 +5,6 @@ import {
 	GlyphPage,
 	AtlasError,
 	PageKind,
-	beginUploadFrame,
 } from "../void2d/glyphAtlas";
 import {
 	void2dGlyphPageBlitRgba,
@@ -273,12 +272,10 @@ test "a lost device re-arms an Rgba page for a whole upload from its CPU mirror"
 	const source: uint32[] = [0x281E140A, 0x50463C32, 0xFFFFFFFF, 0x01000000];
 	assert void2dGlyphPageBlitRgba(handle, t.x, t.y, 2, 2, source, 2) == 0;
 	assert atlas.takePageUpload(t.page);
-	beginUploadFrame();
 	assert !atlas.takePageUpload(t.page);
 	void2dGlyphPagesMarkDirty();
 	assert atlas.takePageUpload(t.page);
 	assert void2dGlyphPageBytes(handle) == 64 * 64 * 4;
 	assert void2dGlyphPageTexelRgba(handle, t.x, t.y) == 0x281E140A;
 	assert void2dGlyphPageTexelRgba(handle, t.x + 1, t.y + 1) == 0x01000000;
-	beginUploadFrame();
 }

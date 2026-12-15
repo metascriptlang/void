@@ -111,7 +111,6 @@ export class GlyphPage {
 	dirty: boolean = false;
 	dirtyBox: int32[] = [0, 0, 0, 0];
 	takenBox: int32[] = [0, 0, 0, 0];
-	uploaded: boolean = false;
 	live: boolean = false;
 	generation: uint32 = 0;
 }

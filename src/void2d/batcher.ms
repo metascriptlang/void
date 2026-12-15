@@ -43,7 +43,7 @@ import {
 import {
 	void2dGlyphPageCount, void2dGlyphPageGeneration, void2dGlyphPageKind, void2dGlyphPageSize,
 	void2dGlyphPageBytes, void2dGlyphPageTakeUpload, void2dGlyphPageUploadBox,
-	void2dGlyphPagesFrameBegin, void2dGlyphPagesMarkDirty,
+	void2dGlyphPagesMarkDirty,
 } from "./glyph";
 when (voidProfiler) {
 	import { scissorMax, clippedArea, quadClippedArea } from "./coverage";
@@ -654,7 +654,6 @@ export function void2dFrameBegin(): void {
 		swapchainPixels = 0;
 	}
 	adoptContext();
-	void2dGlyphPagesFrameBegin();
 	releaseRetiredBuffers();
 	drawCallCount = 0;
 	uploadCount = 0;

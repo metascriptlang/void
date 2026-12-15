@@ -142,7 +142,6 @@ export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
 	p.kind = kind;
 	p.texels = new Array<uint8>(pageByteCount(p));
 	markDirtyWhole(p);
-	p.uploaded = false;
 	p.live = true;
 	state.pageGenerations++;
 	p.generation = state.pageGenerations;
@@ -487,23 +486,18 @@ when (voidSvg) {
 	}
 }
 
-export function void2dGlyphPageUploaded(page: int32): int32 {
-	return validPage(page) && state.pages[page].uploaded ? 1 : 0;
-}
-
 export function void2dGlyphPageTakeUpload(page: int32): int32 {
 	if (!validPage(page)) {
 		return 0;
 	}
 	const p = state.pages[page];
-	if (!p.dirty || p.uploaded) {
+	if (!p.dirty) {
 		return 0;
 	}
 	for (let k: int32 = 0; k < 4; k++) {
 		p.takenBox[k] = p.dirtyBox[k];
 	}
 	p.dirty = false;
-	p.uploaded = true;
 	return 1;
 }
 
@@ -517,11 +511,5 @@ export function void2dGlyphPagesMarkDirty(): void {
 		if (p.live) {
 			markDirtyWhole(p);
 		}
-	}
-}
-
-export function void2dGlyphPagesFrameBegin(): void {
-	for (const p of state.pages) {
-		p.uploaded = false;
 	}
 }

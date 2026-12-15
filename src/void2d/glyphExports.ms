@@ -5,7 +5,6 @@ import {
 	void2dGlyphPageKind,
 	void2dGlyphPageSize,
 	void2dGlyphPageTakeUpload,
-	void2dGlyphPagesFrameBegin,
 	void2dGlyphPagesMarkDirty,
 	state,
 	validPage,
@@ -40,11 +39,6 @@ when (c) {
 	@exportName("void2dGlyphPageTakeUpload")
 	export function exportPageTakeUpload(page: int32): int32 {
 		return void2dGlyphPageTakeUpload(page);
-	}
-
-	@exportName("void2dGlyphPagesFrameBegin")
-	export function exportPagesFrameBegin(): void {
-		void2dGlyphPagesFrameBegin();
 	}
 
 	@exportName("void2dGlyphPagesMarkDirty")

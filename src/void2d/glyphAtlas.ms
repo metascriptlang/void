@@ -5,9 +5,7 @@ import {
 	void2dGlyphPageKindBuilt,
 	void2dGlyphPageBytes,
 	void2dGlyphPageClear,
-	void2dGlyphPageUploaded,
 	void2dGlyphPageTakeUpload,
-	void2dGlyphPagesFrameBegin,
 } from "./glyph";
 import { glyphBox } from "./glyphBoxes";
 
@@ -295,16 +293,8 @@ export function markDrawn(this atlas: GlyphAtlas, page: GlyphPage): void {
 	atlas.pages[page as int32].drawnFrame = atlas.frame;
 }
 
-export function uploadedThisFrame(this atlas: GlyphAtlas, page: GlyphPage): boolean {
-	return void2dGlyphPageUploaded(atlas.pages[page as int32].handle as int32) != 0;
-}
-
 export function takePageUpload(this atlas: GlyphAtlas, page: GlyphPage): boolean {
 	return void2dGlyphPageTakeUpload(atlas.pages[page as int32].handle as int32) != 0;
-}
-
-export function beginUploadFrame(): void {
-	void2dGlyphPagesFrameBegin();
 }
 
 function firstCoveragePage(atlas: GlyphAtlas): int32 {
@@ -420,7 +410,7 @@ function reclaimPage(atlas: GlyphAtlas, kind: PageKind): Result<GlyphPage, Atlas
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
 		const page: GlyphPage = p as GlyphPage;
 		if (atlas.pages[p].kind != kind) { continue; }
-		if (atlas.pages[p].drawnFrame == atlas.frame || atlas.uploadedThisFrame(page)) { continue; }
+		if (atlas.pages[p].drawnFrame == atlas.frame) { continue; }
 		if (liveTilesOn(atlas, page) != 0) { continue; }
 		for (let i = 0; i < (atlas.tiles.length as int32); i++) {
 			if (atlas.tiles[i].page == page) {
@@ -455,7 +445,6 @@ function allocate(
 	if (w > atlas.pageSize || h > atlas.pageSize) { return Result.err(AtlasError.TooLarge); }
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
 		if (atlas.pages[p].kind != kind) { continue; }
-		if (atlas.uploadedThisFrame(p as GlyphPage)) { continue; }
 		const placed = placeOnPage(atlas, p as GlyphPage, w, h);
 		if (placed.ok) { return Result.ok([p as GlyphPage, placed.value[0], placed.value[1]]); }
 	}
