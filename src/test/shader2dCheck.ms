@@ -2,7 +2,7 @@
 // textGamma.ms, textSdf.ms and gradient.ms, and the stages a CPU can run (no derivatives).
 
 import { Wrap } from "../gpu/state";
-import { Texture2d, Vec4f, vec2f, vec4f } from "../shader/std";
+import { Texture2d, Vec2f, Vec4f, mat4x4f, vec2f, vec4f } from "../shader/std";
 import * as sdf from "../void2d/sdf";
 import { dither4x4 } from "../void2d/gradient";
 import { correctCoverage, gammaRatios } from "../void2d/textGamma";
@@ -14,6 +14,8 @@ import {
 	cornerRadius,
 	coverageFromDistance,
 	erfApprox,
+	batchColor,
+	focalRadialT,
 	gaussianPdf,
 	roundClipCoverage,
 	roundClipPoint,
@@ -218,4 +220,116 @@ test "a rounded clip's point is the world point in its frame, and its fragment i
 	const coverage = roundClipCoverage(edge, vec4f(2.0, 0.0, 0.0, 0.0));
 	assert coverage > 0.0 && coverage < 1.0;
 	assert near(spriteAt(0.0, edge, vec4f(2.0, 0.0, 0.0, 0.0)), spriteOf(0.0) * coverage);
+}
+
+const NO_STOPS: Vec4f[4] = [vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0)];
+const NO_COLORS: Vec4f[16] = [
+	vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0),
+	vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0),
+];
+
+// The batch fragment of a ramp op at `uv`, undithered and untinted, unpremultiplied back.
+function rampAt(kind: float32, focal: Vec2f, offsets: float32[], colors: Vec4f[], uv: Vec2f): Vec4f {
+	let stops: Vec4f[4] = NO_STOPS;
+	let ramp: Vec4f[16] = NO_COLORS;
+	let lanes: float32[] = [];
+	for (let i = 0; i < 16; i++) { lanes.push(i < (offsets.length as int32) ? offsets[i] : 0.0); }
+	for (let g = 0; g < 4; g++) { stops[g] = vec4f(lanes[g * 4], lanes[g * 4 + 1], lanes[g * 4 + 2], lanes[g * 4 + 3]); }
+	for (let i = 0; i < (colors.length as int32); i++) { ramp[i] = colors[i]; }
+	const out = batchColor({
+		uv,
+		color: vec4f(1.0),
+		srcPremult: 0.0,
+		coverageTexture: 0.0,
+		clipDistance: vec4f(1.0),
+		clipRound: vec4f(0.0),
+		clipCorners: vec4f(0.0),
+		pixel: vec2f(0.0, 0.0),
+	}, {
+		tex: filled(1, 1, vec4f(1.0)),
+		smp: { nearest: true, wrap: Wrap.Clamp },
+		void2d_fx: {
+			colorMatrix: mat4x4f(vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
+				vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0)),
+			colorAdd: vec4f(0.0),
+			colorKey: vec4f(0.0),
+			gradientMeta: vec4f(kind, 0.0, 0.0, -1.0),
+			gradientParams: vec4f(offsets.length as float32, focal.x, focal.y, 0.0),
+			gradientColor0: vec4f(0.0),
+			gradientColor1: vec4f(0.0),
+			gradientColor2: vec4f(0.0),
+			gammaRatios: vec4f(0.0),
+			textParams: vec4f(0.0),
+			sourceParams: vec4f(0.0),
+			gradientStops: stops,
+			gradientRamp: ramp,
+		},
+	}, vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+	return out.w > 0.0 ? vec4f(out.x / out.w, out.y / out.w, out.z / out.w, out.w) : out;
+}
+
+function linearAt(offsets: float32[], colors: Vec4f[], t: float32): Vec4f {
+	return rampAt(5.0, vec2f(0.0, 0.0), offsets, colors, vec2f(t, 0.0));
+}
+
+const RED4: Vec4f = vec4f(1.0, 0.0, 0.0, 1.0);
+const GREEN4: Vec4f = vec4f(0.0, 1.0, 0.0, 1.0);
+const BLUE4: Vec4f = vec4f(0.0, 0.0, 1.0, 1.0);
+
+test "a linear ramp pads with its end stops and mixes the two stops around t, unpremultiplied" {
+	const offsets: float32[] = [0.0, 0.5, 0.8, 1.0];
+	const logo: Vec4f[] = [vec4f(1.0, 1.0, 1.0, 0.0), vec4f(1.0, 1.0, 1.0, 0.4), vec4f(1.0, 1.0, 1.0, 0.8),
+		vec4f(1.0, 1.0, 1.0, 1.0)];
+	assert near(linearAt(offsets, logo, -0.25).w, 0.0);
+	assert near(linearAt(offsets, logo, 0.25), vec4f(1.0, 1.0, 1.0, 0.2));
+	assert near(linearAt(offsets, logo, 0.65), vec4f(1.0, 1.0, 1.0, 0.6));
+	assert near(linearAt(offsets, logo, 0.9), vec4f(1.0, 1.0, 1.0, 0.9));
+	assert near(linearAt(offsets, logo, 1.5), vec4f(1.0, 1.0, 1.0, 1.0));
+	const late: float32[] = [0.25, 0.75];
+	const pair: Vec4f[] = [RED4, BLUE4];
+	assert near(linearAt(late, pair, 0.1), RED4);
+	assert near(linearAt(late, pair, 0.5), vec4f(0.5, 0.0, 0.5, 1.0));
+	assert near(linearAt(late, pair, 0.9), BLUE4);
+}
+
+test "a hard stop switches colour at its offset, and all 16 stops are read" {
+	const hard: float32[] = [0.0, 0.5, 0.5, 1.0];
+	const colors: Vec4f[] = [RED4, RED4, GREEN4, BLUE4];
+	assert near(linearAt(hard, colors, 0.499), RED4);
+	assert near(linearAt(hard, colors, 0.501), mix4(GREEN4, BLUE4, 0.002));
+	let offsets: float32[] = [];
+	let ramp: Vec4f[] = [];
+	for (let i = 0; i < 16; i++) {
+		offsets.push((i as float32) / 15.0);
+		ramp.push(vec4f((i as float32) / 15.0, 0.0, 1.0 - (i as float32) / 15.0, 1.0));
+	}
+	assert near(linearAt(offsets, ramp, 0.7), vec4f(0.7, 0.0, 0.3, 1.0));
+	assert near(linearAt(offsets, ramp, 0.97), vec4f(0.97, 0.0, 0.03, 1.0));
+}
+
+function mix4(a: Vec4f, b: Vec4f, t: float32): Vec4f {
+	return vec4f(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+}
+
+test "a focal radial's t puts the point on the circle of radius t centred at (1 - t) * focal" {
+	assert near(focalRadialT(vec2f(0.6, 0.0), vec2f(0.0, 0.0)), 0.6);
+	assert near(focalRadialT(vec2f(0.0, -0.3), vec2f(0.0, 0.0)), 0.3);
+	const f = vec2f(0.5, 0.0);
+	assert near(focalRadialT(f, f), 0.0);
+	assert near(focalRadialT(vec2f(1.0, 0.0), f), 1.0);
+	assert near(focalRadialT(vec2f(-1.0, 0.0), f), 1.0);
+	assert near(focalRadialT(vec2f(0.75, 0.0), f), 0.5);
+	assert near(focalRadialT(vec2f(-0.25, 0.0), f), 0.5);
+	const g = vec2f(-0.3, 0.45);
+	const points: Vec2f[] = [vec2f(0.2, 0.1), vec2f(-0.7, -0.6), vec2f(0.9, 0.9), vec2f(0.0, 0.0)];
+	for (const p of points) {
+		const t = focalRadialT(p, g);
+		const cx = (1.0 - t) * g.x;
+		const cy = (1.0 - t) * g.y;
+		assert t >= 0.0;
+		assert Math.abs(Math.sqrt((p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy)) - t) < 1.0e-5;
+	}
+	const pair: Vec4f[] = [RED4, BLUE4];
+	assert near(rampAt(6.0, f, [0.0, 1.0], pair, vec2f(0.75, 0.0)), vec4f(0.5, 0.0, 0.5, 1.0));
+	assert near(rampAt(6.0, f, [0.0, 1.0], pair, vec2f(2.0, 0.0)), BLUE4);
 }
