@@ -2,17 +2,14 @@
 // device-independent so the draw flattens it at the scale it lands on (dart:ui PictureRecorder,
 // Path and Canvas.drawPath are the shape of the API).
 
-import { Vec2, Color, Transform2D, vec2 } from "./types";
+import { Vec2, Color, Transform2D, vec2, inverse2d } from "./types";
 import { FillRule } from "./fillTessellator";
 import { floatBits } from "./floatBits";
+import {
+	PathVerb, StrokeStyle, Path, Loops, strokePath, dashPath, checkDashes, quadSegments, cubicSegments,
+} from "./stroke";
 
-export enum PathVerb {
-	Move,
-	Line,
-	Quad,
-	Cubic,
-	Close,
-}
+export { PathVerb, StrokeCap, StrokeJoin, StrokeStyle, solidLine } from "./stroke";
 
 export enum PaintKind {
 	Solid,
@@ -54,37 +51,16 @@ export function radial(
 	return { kind: PaintKind.Radial, color: TRANSPARENT, matrix: matrix, geometry: [cx, cy, r, fx, fy], stops: stops };
 }
 
-export enum StrokeCap {
-	Butt,
-	Round,
-	Square,
-}
-
-export enum StrokeJoin {
-	Miter,
-	Round,
-	Bevel,
-}
-
-export interface StrokeStyle {
-	width: float32;
-	cap: StrokeCap;
-	join: StrokeJoin;
-	miterLimit: float32;
-	dashes: float32[];
-	dashOffset: float32;
-}
-
-export function solidLine(this typeof StrokeStyle, width: float32): StrokeStyle {
-	return { width: width, cap: StrokeCap.Butt, join: StrokeJoin.Miter, miterLimit: 4.0, dashes: [], dashOffset: 0.0 };
-}
-
+// A stroke draw keeps the recorder's matrix: its width and dashes are in the space before that
+// matrix, as CGContextStrokePath strokes in user space under the current CTM.
 export interface PictureDraw {
 	verbStart: int32;
 	verbEnd: int32;
 	pointStart: int32;
-	fill: Paint;
+	paint: Paint;
 	rule: FillRule;
+	stroke: StrokeStyle | null;
+	matrix: Transform2D;
 }
 
 export interface Picture {
@@ -172,17 +148,47 @@ export function close(this r: PictureRecorder): void {
 	r.verbs.push(PathVerb.Close as int32);
 }
 
-// Fills, then strokes, the current path and starts a new one. Slices still to land are refused
-// by name: a stroke (8c slice 2) and gradient paint (8c slice 3).
+function solidOnly(paint: Paint, what: string): void {
+	if (paint.kind != PaintKind.Solid) {
+		refuse("drawPath", `${paint.kind.toString()} gradient paint on a ${what} is not built yet (8c slice 3)`);
+	}
+}
+
+function checkStyle(style: StrokeStyle): void {
+	if (!(style.width >= 0.0) || !Number.isFinite(style.width)) {
+		refuse("drawPath", `a stroke width must be finite and not negative, got ${style.width}`);
+	}
+	if (!(style.miterLimit >= 0.0) || !Number.isFinite(style.miterLimit)) {
+		refuse("drawPath", `a miter limit must be finite and not negative, got ${style.miterLimit}`);
+	}
+	if (!Number.isFinite(style.dashOffset)) { refuse("drawPath", `a dash offset must be finite, got ${style.dashOffset}`); }
+	if ((style.dashes.length as int32) > 0) { checkDashes(style.dashes); }
+}
+
+// Fills, then strokes, the current path and starts a new one. Gradient paint (8c slice 3) is
+// refused by name.
 export function drawPath(
 	this r: PictureRecorder, fill: Paint | null, stroke: Paint | null, rule: FillRule, style: StrokeStyle,
 ): void {
 	open(r, "drawPath");
-	if (stroke != null) { refuse("drawPath", `a stroke of width ${style.width} is not built yet (8c slice 2)`); }
+	const hasPath: boolean = (r.verbs.length as int32) > r.drawVerbStart;
 	if (fill != null) {
-		if (fill.kind != PaintKind.Solid) { refuse("drawPath", `${fill.kind.toString()} gradient paint is not built yet (8c slice 3)`); }
-		if ((r.verbs.length as int32) > r.drawVerbStart) {
-			r.draws.push({ verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32, pointStart: r.drawPointStart, fill: fill, rule: rule });
+		solidOnly(fill, "fill");
+		if (hasPath) {
+			r.draws.push({
+				verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32, pointStart: r.drawPointStart,
+				paint: fill, rule: rule, stroke: null, matrix: r.matrix,
+			});
+		}
+	}
+	if (stroke != null) {
+		solidOnly(stroke, "stroke");
+		checkStyle(style);
+		if (hasPath && style.width > 0.0) {
+			r.draws.push({
+				verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32, pointStart: r.drawPointStart,
+				paint: stroke, rule: FillRule.NonZero, stroke: { ...style, dashes: [...style.dashes] }, matrix: r.matrix,
+			});
 		}
 	}
 	r.drawVerbStart = r.verbs.length as int32;
@@ -216,17 +222,17 @@ export function finish(this r: PictureRecorder): Picture {
 	for (const p of r.points) { h = mix(h, floatBits(p)); }
 	for (const d of r.draws) {
 		h = mix(mix(h, d.verbEnd as uint32), d.rule as uint32);
-		h = mixColor(h, d.fill.color);
+		h = mixColor(h, d.paint.color);
+		const style: StrokeStyle | null = d.stroke;
+		if (style != null) {
+			h = mix(mix(mix(h, floatBits(style.width)), style.cap as uint32), style.join as uint32);
+			h = mix(mix(h, floatBits(style.miterLimit)), floatBits(style.dashOffset));
+			for (const dash of style.dashes) { h = mix(h, floatBits(dash)); }
+			const m: Transform2D = d.matrix;
+			h = mix(mix(mix(mix(mix(mix(h, floatBits(m.a)), floatBits(m.b)), floatBits(m.c)), floatBits(m.d)), floatBits(m.tx)), floatBits(m.ty));
+		}
 	}
 	return { verbs: r.verbs, points: r.points, draws: r.draws, hash: h };
-}
-
-// Wang's bound on the segments that keep a curve within `tolerance` of its chords
-// (lyon_geom 2b484f04, quadratic_bezier.rs and cubic_bezier.rs flattened_segments_wang).
-function wangSegments(l: float32, tolerance: float32): int32 {
-	const err4: float32 = l / (64.0 * tolerance * tolerance);
-	const n: float32 = Math.ceil(Math.sqrt(Math.sqrt(err4))) as float32;
-	return n < 1.0 ? 1 : n as int32;
 }
 
 export interface FlatDraw {
@@ -245,11 +251,79 @@ function closeLoop(out: FlatDraw, loopStart: int32): void {
 	}
 }
 
-// Each draw's contours as point loops within `tolerance` local pixels of the curves.
+function maxStretch(m: Transform2D): float32 {
+	const t: float32 = m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d;
+	const det: float32 = m.a * m.d - m.b * m.c;
+	const disc: float32 = Math.sqrt(Math.max(0.0, t * t - 4.0 * det * det)) as float32;
+	return Math.sqrt((t + disc) / 2.0) as float32;
+}
+
+// The draw's path mapped back through its matrix, with SkPath::Iter's closing line before a close
+// that does not end where the contour started, and its moveTo to the contour's start when a
+// segment follows a close.
+function userPath(p: Picture, d: PictureDraw, inv: Transform2D): Path {
+	const path: Path = { verbs: [], pts: [] };
+	let at: int32 = d.pointStart;
+	let start: Vec2 = vec2(0.0, 0.0);
+	let last: Vec2 = start;
+	let closed: boolean = false;
+	for (let vi: int32 = d.verbStart; vi < d.verbEnd; vi++) {
+		const verb: int32 = p.verbs[vi];
+		if (closed && verb != PathVerb.Move as int32 && verb != PathVerb.Close as int32) {
+			path.verbs.push(PathVerb.Move as int32);
+			path.pts.push(start);
+			last = start;
+		}
+		closed = false;
+		if (verb == PathVerb.Close as int32) {
+			if (last.x != start.x || last.y != start.y) {
+				path.verbs.push(PathVerb.Line as int32);
+				path.pts.push(start);
+				last = start;
+			}
+			path.verbs.push(verb);
+			closed = true;
+			continue;
+		}
+		const n: int32 = verb == PathVerb.Quad as int32 ? 2 : (verb == PathVerb.Cubic as int32 ? 3 : 1);
+		path.verbs.push(verb);
+		for (let k: int32 = 0; k < n; k++) {
+			last = vec2(p.points[at], p.points[at + 1]) * inv;
+			path.pts.push(last);
+			at += 2;
+		}
+		if (verb == PathVerb.Move as int32) { start = last; }
+	}
+	return path;
+}
+
+function strokeDraw(p: Picture, d: PictureDraw, style: StrokeStyle, tolerance: float32): FlatDraw {
+	const m: Transform2D = d.matrix;
+	const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: FillRule.NonZero };
+	if (m.a * m.d - m.b * m.c == 0.0) { return flat; }
+	const userTolerance: float32 = tolerance / maxStretch(m);
+	let path: Path = userPath(p, d, inverse2d(m));
+	if ((style.dashes.length as int32) > 0) {
+		path = dashPath(path, style.dashes, style.dashOffset, userTolerance);
+	}
+	const loops: Loops = strokePath(path, style, userTolerance);
+	for (const q of loops.points) { flat.points.push(q * m); }
+	flat.loopEnds = loops.loopEnds;
+	return flat;
+}
+
+// Each draw's contours as point loops within `tolerance` local pixels of the curves; a stroke
+// draw gives the outline its nonzero fill covers.
 export function flatten(this p: Picture, tolerance: float32): FlatDraw[] {
 	const out: FlatDraw[] = [];
 	for (const d of p.draws) {
-		const flat: FlatDraw = { points: [], loopEnds: [], color: d.fill.color, rule: d.rule };
+		const style: StrokeStyle | null = d.stroke;
+		if (style != null) {
+			const stroked: FlatDraw = strokeDraw(p, d, style, tolerance);
+			if ((stroked.loopEnds.length as int32) > 0) { out.push(stroked); }
+			continue;
+		}
+		const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: d.rule };
 		let at: int32 = d.pointStart;
 		let loopStart: int32 = 0;
 		let x: float32 = 0.0;
@@ -284,9 +358,7 @@ export function flatten(this p: Picture, tolerance: float32): FlatDraw[] {
 				const ex: float32 = p.points[at + 2];
 				const ey: float32 = p.points[at + 3];
 				at += 4;
-				const lx: float32 = (x - 2.0 * cx + ex) * 2.0;
-				const ly: float32 = (y - 2.0 * cy + ey) * 2.0;
-				const n: int32 = wangSegments(lx * lx + ly * ly, tolerance);
+				const n: int32 = quadSegments(vec2(x, y), vec2(cx, cy), vec2(ex, ey), tolerance);
 				for (let i: int32 = 1; i <= n; i++) {
 					const t: float32 = (i as float32) / (n as float32);
 					const u: float32 = 1.0 - t;
@@ -302,12 +374,7 @@ export function flatten(this p: Picture, tolerance: float32): FlatDraw[] {
 				const ex: float32 = p.points[at + 4];
 				const ey: float32 = p.points[at + 5];
 				at += 6;
-				const v1x: float32 = (x - 2.0 * c1x + c2x) * 6.0;
-				const v1y: float32 = (y - 2.0 * c1y + c2y) * 6.0;
-				const v2x: float32 = (c1x - 2.0 * c2x + ex) * 6.0;
-				const v2y: float32 = (c1y - 2.0 * c2y + ey) * 6.0;
-				const l: float32 = Math.max(v1x * v1x + v1y * v1y, v2x * v2x + v2y * v2y) as float32;
-				const n: int32 = wangSegments(l, tolerance);
+				const n: int32 = cubicSegments(vec2(x, y), vec2(c1x, c1y), vec2(c2x, c2y), vec2(ex, ey), tolerance);
 				for (let i: int32 = 1; i <= n; i++) {
 					const t: float32 = (i as float32) / (n as float32);
 					const u: float32 = 1.0 - t;
