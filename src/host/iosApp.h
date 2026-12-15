@@ -15,4 +15,9 @@ uint64_t voidIosFrameCount(void);
 // The display link's frame interval, as sokol_app reports it on iOS.
 double voidIosFrameDuration(void);
 
+// `handler` gets the NSURL * of each URL that opens the app and the webpageURL of each web link
+// that continues in it, on the main thread. UIKit also sends the launch URL here, so set it before
+// voidRun. Without a handler the app answers UIKit that it did not take the URL.
+void voidIosSetUrlHandler(void (*handler)(void *url));
+
 #endif

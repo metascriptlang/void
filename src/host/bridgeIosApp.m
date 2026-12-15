@@ -526,6 +526,16 @@ static UIRectEdge voidDeferredEdges(void) {
 }
 @end
 
+static void (*s_urlHandler)(void *);
+
+void voidIosSetUrlHandler(void (*handler)(void *url)) { s_urlHandler = handler; }
+
+static BOOL openUrl(NSURL *url) {
+	if (!s_urlHandler || !url) return NO;
+	s_urlHandler((__bridge void *)url);
+	return YES;
+}
+
 @interface VoidAppDelegate : UIResponder <UIApplicationDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @end
@@ -537,6 +547,15 @@ static UIRectEdge voidDeferredEdges(void) {
 	self.window.rootViewController = [VoidAppController new];
 	[self.window makeKeyAndVisible];
 	return YES;
+}
+- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey, id> *)options {
+	(void)application; (void)options;
+	return openUrl(url);
+}
+- (BOOL)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)activity
+	restorationHandler:(void (^)(NSArray<id<UIUserActivityRestoring>> *))restorationHandler {
+	(void)application; (void)restorationHandler;
+	return [activity.activityType isEqualToString:NSUserActivityTypeBrowsingWeb] && openUrl(activity.webpageURL);
 }
 - (void)applicationDidBecomeActive:(UIApplication *)application {
 	(void)application;
