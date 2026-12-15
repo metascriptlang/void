@@ -187,6 +187,8 @@ driver in `bridgeIos.m`: its one `UIView` calls `viewCreate`, `viewResize` and `
   for those `Char` events, so its input assistant has no button groups: with any, iPadOS draws its
   shortcut bar across the bottom of the canvas (iOS 26.5 simulator, a `UITextView` probe with and
   without them; inbox `void/2026-11-19-ipad-assistant-bar-over-a-canvas-with-no-text-focus`).
+- A URL or web link that opens the app goes to the handler given to `voidIosSetUrlHandler`
+  (`iosApp.h`); `scripts/iosOpenUrl.sh` checks both on a simulator.
 - Demo: `src/examples/iosApp.ms` logs every event; a tap toggles text input.
 - `voidRunConfigured(w, h, samples, 0, …)`, highDpi 0, is the capture configuration: the
   framebuffer is `w`x`h` pixels, as a desktop window gives it, and the screen shows it scaled
@@ -216,6 +218,8 @@ frames on the main thread, and sends touches, keys, IME text and window insets b
   held. `setImeRect` has no effect: the IME places its candidates itself.
 - `voidAndroidEnv`, `voidAndroidClassLoader` and `voidAndroidActivity` (`androidApp.h`) let code
   above Void reach Java from the main thread.
+- An intent that reaches the running activity goes to the handler given to
+  `voidAndroidSetIntentHandler`, whole, because a notification tap carries extras and no URL.
 - Demo: `src/examples/iosApp.ms` is built the same way on Android.
 
 ## Web: a view per canvas
