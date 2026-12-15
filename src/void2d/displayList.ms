@@ -119,7 +119,7 @@ export enum BreakReason {
 	Projection,
 }
 
-export const EFFECT_FLOATS: int32 = 44;
+export const EFFECT_FLOATS: int32 = 124;
 export const SHADER_BLOCK_FLOATS: int32 = 64;
 export const VERTEX_FLOATS: int32 = 8;
 export const NO_EFFECT: int32 = -1;
@@ -130,6 +130,10 @@ export const EFFECT_GRADIENT_PARAMS: int32 = 28;
 export const EFFECT_GRADIENT_COLOR0: int32 = 32;
 export const EFFECT_GRADIENT_COLOR1: int32 = 36;
 export const EFFECT_GRADIENT_COLOR2: int32 = 40;
+export const EFFECT_GRADIENT_STOPS: int32 = 44;
+export const EFFECT_GRADIENT_RAMP: int32 = 60;
+export const GRADIENT_MAX_STOPS: int32 = 16;
+export const GRADIENT_RAMP_FLOATS: int32 = GRADIENT_MAX_STOPS * 5;
 
 export enum Pipeline {
 	Vertex,
@@ -1401,6 +1405,7 @@ export function pushGradientEffect(
 	c0: Color,
 	c1: Color,
 	c2: Color,
+	ramp: Readonly<Span<float32>>,
 ): int32 {
 	const index: int32 = writeEffect(matrix, add, key);
 	const base: int32 = activeContext.effectBase;
@@ -1424,6 +1429,9 @@ export function pushGradientEffect(
 	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 1] = c2.g;
 	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 2] = c2.b;
 	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 3] = c2.a;
+	for (let i: int32 = 0; i < (ramp.length as int32); i++) {
+		activeContext.effects[base + EFFECT_GRADIENT_STOPS + i] = ramp[i];
+	}
 	settleRow(activeContext.effects, EFFECT_FLOATS);
 	return index;
 }

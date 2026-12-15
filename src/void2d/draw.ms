@@ -35,7 +35,7 @@ import {
 	CMD_SAMPLER, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_U_X, CMD_ARG0, CMD_RT_MODE, CMD_CLEAR_R,
 	CMD_PIPELINE, CMD_CLIP_ROUND_U, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER,
 	EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0,
-	EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2,
+	EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2, EFFECT_GRADIENT_STOPS, GRADIENT_RAMP_FLOATS,
 	SAMPLER_COUNT, SOURCE_PREMULTIPLIED, samplerIndex,
 	DrawContext2D, currentContext, useContext, useDefaultContext, isDefaultContext, uploaded,
 	spriteInstanceCount,
@@ -1117,6 +1117,14 @@ export function setEffect(mat: Mat4, add: Color, key: Color): void {
 	ctx.curEffect = wantsEffect ? pushEffect(mat, add, key) : NO_EFFECT;
 	openRun(BreakReason.Effect);
 }
+function sameRamp(effect: int32, ramp: Readonly<Span<float32>>): boolean {
+	for (let i: int32 = 0; i < GRADIENT_RAMP_FLOATS; i++) {
+		const want: float32 = i < (ramp.length as int32) ? ramp[i] : 0.0;
+		if (effectField(effect, EFFECT_GRADIENT_STOPS + i) != want) { return false; }
+	}
+	return true;
+}
+
 export function setGradientEffect(
 	mat: Mat4,
 	add: Color,
@@ -1132,6 +1140,7 @@ export function setGradientEffect(
 	c0: Color,
 	c1: Color,
 	c2: Color,
+	ramp: Readonly<Span<float32>>,
 ): void {
 	const ctx: DrawContext2D = currentContext();
 	if (ctx.curEffect != NO_EFFECT
@@ -1156,7 +1165,7 @@ export function setGradientEffect(
 		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2 + 2) == c2.b
 		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2 + 3) == c2.a
 		&& add == ctx.curAdd && key == ctx.curKey
-		&& mat == ctx.curMat) {
+		&& mat == ctx.curMat && sameRamp(ctx.curEffect, ramp)) {
 		shareEffectRow(ctx.curEffect);
 		return;
 	}
@@ -1165,7 +1174,7 @@ export function setGradientEffect(
 	ctx.curAdd = add;
 	ctx.curKey = key;
 	ctx.curEffect = pushGradientEffect(mat, add, key, kind, space, dither, middle,
-		p0, p1, p2, p3, c0, c1, c2);
+		p0, p1, p2, p3, c0, c1, c2, ramp);
 	openRun(BreakReason.Effect);
 }
 

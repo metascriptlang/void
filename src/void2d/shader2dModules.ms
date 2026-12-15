@@ -72,6 +72,8 @@ export function void2d_fxMembers(): BlockMember[] {
 		{ block: "void2d_fx", name: "gammaRatios", offset: 44, count: 4 },
 		{ block: "void2d_fx", name: "textParams", offset: 48, count: 4 },
 		{ block: "void2d_fx", name: "sourceParams", offset: 52, count: 4 },
+		{ block: "void2d_fx", name: "gradientStops", offset: 56, count: 16 },
+		{ block: "void2d_fx", name: "gradientRamp", offset: 72, count: 64 },
 	];
 }
 

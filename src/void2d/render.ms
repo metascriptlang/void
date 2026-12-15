@@ -65,6 +65,7 @@ import {
 	uiWritesSpilled,
 	beginSegments,
 	endSegments,
+	GRADIENT_RAMP_FLOATS,
 } from "./displayList";
 import {
 	fillQuad,
@@ -1389,13 +1390,14 @@ function emitNode(
 						const c2: Color = rgba(
 							ops[oi + GFX_OP_COLOR2], ops[oi + GFX_OP_COLOR2 + 1],
 							ops[oi + GFX_OP_COLOR2 + 2], ops[oi + GFX_OP_COLOR2 + 3]);
+						const rampAt: int32 = rampFloats(kind) > 0 ? (ops[oi + GFX_OP_PARAMS + 3] as int32) * GRADIENT_RAMP_FLOATS : 0;
 						setGradientEffect(
 							s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey,
 							kind, ops[oi + GFX_OP_SPACE] as int32,
 							ops[oi + GFX_OP_DITHER] != 0.0, ops[oi + GFX_OP_MIDDLE],
 							ops[oi + GFX_OP_PARAMS], ops[oi + GFX_OP_PARAMS + 1],
 							ops[oi + GFX_OP_PARAMS + 2], ops[oi + GFX_OP_PARAMS + 3],
-							c0, c1, c2);
+							c0, c1, c2, geometry.ramps[rampAt..rampAt + rampFloats(kind)]);
 						drawMeshRange(
 							geometry.mesh, geometry.edges, offset, count, 0, false, blend, world,
 							rgba(1.0, 1.0, 1.0, 1.0), na);
@@ -1411,6 +1413,11 @@ function emitNode(
 		},
 		DrawKind.Group | DrawKind.Mask => {},
 	}
+}
+
+function rampFloats(kind: int32): int32 {
+	const ramped: boolean = kind == GraphicsOpKind.LinearRamp as int32 || kind == GraphicsOpKind.FocalRadialRamp as int32;
+	return ramped ? GRADIENT_RAMP_FLOATS : 0;
 }
 
 // A filter target always starts empty: what is not drawn into it must not composite.

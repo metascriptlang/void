@@ -8,6 +8,7 @@ import { NodeRef, GraphicsMesh, DrawKind, Changed } from "./node";
 import { Vec2, Color, Tile, vec2, rgba } from "./types";
 import { GradientSpace } from "./gradient";
 import { EDGE_FLOATS, FRINGE_HALF_WIDTH } from "./draw";
+import { GRADIENT_RAMP_FLOATS } from "./displayList";
 import { sinf, cosf, sqrtf } from "../math/mat4";
 import {
 	FillRule,
@@ -29,6 +30,8 @@ export enum GraphicsOpKind {
 	RadialGradient,
 	SlashPattern,
 	CheckerPattern,
+	LinearRamp,
+	FocalRadialRamp,
 }
 
 export const GRAPHICS_OP_FLOATS: int32 = 24;
@@ -43,7 +46,7 @@ export const GFX_OP_COLOR1: int32 = 12;
 export const GFX_OP_COLOR2: int32 = 16;
 export const GFX_OP_PARAMS: int32 = 20;
 
-struct UvMap {
+export struct UvMap {
 	ux: float32;
 	uy: float32;
 	uc: float32;
@@ -703,6 +706,20 @@ export function fillContoursInto(
 	target: GraphicsMesh, pts: Vec2[], loopEnds: int32[], color: Color, rule: FillRule,
 ): void {
 	outlineFill(target, true, pts, loopEnds, rule, NO_UV, color);
+}
+
+export function fillContoursRampInto(
+	target: GraphicsMesh, pts: Vec2[], loopEnds: int32[], rule: FillRule, map: UvMap,
+	kind: GraphicsOpKind, count: int32, focal: Vec2, ramp: Readonly<Span<float32>>,
+): void {
+	const start: int32 = (target.mesh.length as int32) / 8;
+	outlineFill(target, false, pts, loopEnds, rule, map, white);
+	const vertices: int32 = (target.mesh.length as int32) / 8 - start;
+	if (vertices == 0) { return; }
+	const rampIndex: int32 = (target.ramps.length as int32) / GRADIENT_RAMP_FLOATS;
+	for (const f of ramp) { target.ramps.push(f); }
+	appendOp(target, kind, start, vertices, GradientSpace.Srgb, true, -1.0, white, white, white,
+		count as float32, focal.x, focal.y, rampIndex as float32);
 }
 
 export function fillGradientPolygonStops(

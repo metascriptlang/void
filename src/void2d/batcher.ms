@@ -17,6 +17,7 @@ import {
 } from "./commandFields";
 import {
 	CommandKind, Pipeline, Program2D, PROGRAMS_2D, BLEND_MODES, EFFECT_FLOATS, VERTEX_FLOATS,
+	EFFECT_GRADIENT_STOPS, EFFECT_GRADIENT_RAMP,
 	contextCount, setContextIssuedHook, spriteRunsJoin, commandProgram, shaderPipelineSlot,
 	SHADER_BLOCK_FLOATS, commandHomography,
 } from "./displayList";
@@ -1227,6 +1228,24 @@ function vec4At(values: Readonly<Span<float32>>, at: int32): Vec4f {
 	return vec4f(values[at], values[at + 1], values[at + 2], values[at + 3]);
 }
 
+const NO_RAMP_STOPS: Vec4f[4] = [vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0)];
+const NO_RAMP_COLORS: Vec4f[16] = [
+	vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0),
+	vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0),
+];
+
+function rampStopsAt(values: Readonly<Span<float32>>, at: int32): Vec4f[4] {
+	let out: Vec4f[4] = NO_RAMP_STOPS;
+	for (let i: int32 = 0; i < 4; i++) { out[i] = vec4At(values, at + i * 4); }
+	return out;
+}
+
+function rampColorsAt(values: Readonly<Span<float32>>, at: int32): Vec4f[16] {
+	let out: Vec4f[16] = NO_RAMP_COLORS;
+	for (let i: int32 = 0; i < 16; i++) { out[i] = vec4At(values, at + i * 4); }
+	return out;
+}
+
 function scaledVec4At(values: Readonly<Span<float32>>, at: int32, scale: float32): Vec4f {
 	return vec4f(
 		values[at] * scale, values[at + 1] * scale, values[at + 2] * scale, values[at + 3] * scale,
@@ -1505,6 +1524,8 @@ function drawVertexRun(
 		gammaRatios: vec4At(textGamma[0..4], 0),
 		textParams: vec4f(textContrast, 0.0, 0.0, 0.0),
 		sourceParams: vec4f(flag(premultiplied && !noEffect), 0.0, 0.0, 0.0),
+		gradientStops: hasFx ? rampStopsAt(effects, fx + EFFECT_GRADIENT_STOPS) : NO_RAMP_STOPS,
+		gradientRamp: hasFx ? rampColorsAt(effects, fx + EFFECT_GRADIENT_RAMP) : NO_RAMP_COLORS,
 	};
 	writeUniform<BatchEffect>(vertexFx, 0, effect);
 	if (!fxValid || !sameFloats(vertexFx, lastVertexFx)) {

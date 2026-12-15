@@ -549,6 +549,8 @@ export struct BatchEffect {
 	gammaRatios: Vec4f;
 	textParams: Vec4f;
 	sourceParams: Vec4f;
+	gradientStops: Vec4f[4];
+	gradientRamp: Vec4f[16];
 }
 
 export struct BatchBindings {
@@ -604,6 +606,49 @@ function gradientAt(b: BatchBindings, t: float32): Vec4f {
 	return mixGradient(b, c0, c1, t);
 }
 
+function laneOf(v: Vec4f, k: int32): float32 {
+	if (k == 0) { return v.x; }
+	if (k == 1) { return v.y; }
+	if (k == 2) { return v.z; }
+	return v.w;
+}
+
+// Impeller's uniform fill (linear_gradient_uniform_fill.frag): the first stop's colour up to it,
+// the last stop's past it, and between two stops the mix of their unpremultiplied colours.
+export function gradientRampAt(b: BatchBindings, t: float32): Vec4f {
+	const count = (b.void2d_fx.gradientParams.x + 0.5) as int32;
+	let color = b.void2d_fx.gradientRamp[0];
+	let lo = b.void2d_fx.gradientStops[0].x;
+	let open = t > lo;
+	for (let g = 0; g < 4; g++) {
+		for (let k = 0; k < 4; k++) {
+			const i = g * 4 + k;
+			if (open && i >= 1 && i < count) {
+				const hi = laneOf(b.void2d_fx.gradientStops[g], k);
+				color = b.void2d_fx.gradientRamp[i];
+				if (t <= hi) {
+					const span = hi - lo;
+					color = mixGradient(b, b.void2d_fx.gradientRamp[i - 1], b.void2d_fx.gradientRamp[i],
+						span > 0.0 ? (t - lo) / span : 1.0);
+					open = false;
+				}
+				lo = hi;
+			}
+		}
+	}
+	return color;
+}
+
+// An SVG radial gradient whose focal point lies inside its circle, in the space where that circle
+// is the unit circle: t puts the point on the circle of radius t centred at (1 - t) * focal. This
+// is Skia's two-point conical gradient with r0 = 0 (skia.org/docs/dev/design/conical).
+export function focalRadialT(uv: Vec2f, focal: Vec2f): float32 {
+	const d = uv - focal;
+	const a = dot(focal, focal) - 1.0;
+	const half = -dot(d, focal);
+	return (half - sqrt(half * half - a * dot(d, d))) / a;
+}
+
 export function fs(input: BatchInput, b: BatchBindings): Vec4f {
 	const uvDx = dpdx(input.uv);
 	const uvDy = dpdy(input.uv);
@@ -619,7 +664,7 @@ export function fs(input: BatchInput, b: BatchBindings): Vec4f {
 	return hook(shaded).color * clipCoverage;
 }
 
-function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
+export function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
 	const meta = b.void2d_fx.gradientMeta;
 	const params = b.void2d_fx.gradientParams;
 	const gradientKind = (meta.x + 0.5) as int32;
@@ -628,6 +673,15 @@ function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvDy: Vec2
 		const t = gradientKind == 1 ? clamp(input.uv.x, 0.0, 1.0) :
 			clamp(length(input.uv), 0.0, 1.0);
 		texel = gradientAt(b, t);
+		if (meta.z > 0.5) {
+			texel = vec4f(ditherRgb(texel.xyz, input.pixel), texel.w);
+		}
+	} else if (gradientKind == 5 || gradientKind == 6) {
+		let t = input.uv.x;
+		if (gradientKind == 6) {
+			t = focalRadialT(input.uv, params.yz);
+		}
+		texel = gradientRampAt(b, t);
 		if (meta.z > 0.5) {
 			texel = vec4f(ditherRgb(texel.xyz, input.pixel), texel.w);
 		}

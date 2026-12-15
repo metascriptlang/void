@@ -224,6 +224,7 @@ export interface GraphicsMesh {
 	fringed: boolean;
 	vertexCount: int32;
 	records: float32[];
+	ramps: float32[];
 	source: TextureSource;
 	alphaPremultiplied: boolean;
 	stale: boolean;
@@ -1256,7 +1257,7 @@ export function anim(this s: Scene2D, frames: Tile[], fps: float32): NodeRef {
 
 export function graphics(this s: Scene2D): NodeRef {
 	const row: GraphicsMesh = {
-		mesh: [], edges: [], antialias: true, fringed: false, vertexCount: 0, records: [],
+		mesh: [], edges: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
 		source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
 		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
 	};
@@ -1419,6 +1420,7 @@ export function clear(this n: NodeRef): NodeRef {
 	s.meshes[p].edges = [];
 	s.meshes[p].fringed = false;
 	s.meshes[p].records = [];
+	s.meshes[p].ramps = [];
 	s.meshes[p].source = WHITE_SOURCE;
 	s.meshes[p].alphaPremultiplied = false;
 	s.meshes[p].stale = true;
@@ -2199,6 +2201,7 @@ function releasePayload(this s: Scene2D, i: int32): void {
 		DrawKind.Graphics => {
 			s.meshes[payload].mesh = [];
 			s.meshes[payload].records = [];
+			s.meshes[payload].ramps = [];
 			s.freeMeshes.push(payload);
 		},
 		DrawKind.Mask => {
