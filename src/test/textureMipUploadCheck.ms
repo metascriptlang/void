@@ -124,17 +124,23 @@ test "anisotropy is admitted only where the backend can promise it, and only all
 	assert !outside.ok && outside.error == TextureSamplerError.LodOutsideChain;
 }
 
-test "a chain whose sampler the validation refuses takes no slot and makes nothing" {
-	const context: DrawContext = DrawContext.withUniformCapacity(0);
-	const chain: TextureMipData = chainOf(4, 4);
-	const flatWithLod: TextureMipData = {
-		...chain, sampler: { ...trilinear(2.0), mipFilter: TextureMipFilter.None },
-	};
-	const refused: Result<TextureId, TextureUploadError> = addTextureMip(context, flatWithLod);
-	assert !refused.ok && refused.error == TextureUploadError.SamplerRefused;
-	const empty: TextureMipData = { ...chain, levels: [], pixels: [] };
-	const noLevels: Result<TextureId, TextureUploadError> = addTextureMip(context, empty);
-	assert !noLevels.ok && noLevels.error == TextureUploadError.BadSize;
-	assert context.liveTextures() == 0 && context.textures.length == 0;
-	assert context.textureMips.length == 0 && context.mipSamplers.length == 0;
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+
+	test "a chain whose sampler the validation refuses takes no slot and makes nothing" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const chain: TextureMipData = chainOf(4, 4);
+		const flatWithLod: TextureMipData = {
+			...chain, sampler: { ...trilinear(2.0), mipFilter: TextureMipFilter.None },
+		};
+		const refused: Result<TextureId, TextureUploadError> = addTextureMip(context, flatWithLod);
+		assert !refused.ok && refused.error == TextureUploadError.SamplerRefused;
+		const empty: TextureMipData = { ...chain, levels: [], pixels: [] };
+		const noLevels: Result<TextureId, TextureUploadError> = addTextureMip(context, empty);
+		assert !noLevels.ok && noLevels.error == TextureUploadError.BadSize;
+		assert context.liveTextures() == 0 && context.textures.length == 0;
+		assert context.textureMips.length == 0 && context.mipSamplers.length == 0;
+	}
 }

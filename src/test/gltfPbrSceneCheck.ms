@@ -22,7 +22,6 @@ import {
 	gltfTextureRoles,
 } from "../void3d/gltfScene";
 import { DrawContext } from "../void3d/draw";
-import { openTestDevice, closeTestDevice } from "./drawHelpers";
 import { TextureData, TextureId } from "../void3d/texture";
 import {
 	Program,
@@ -345,19 +344,26 @@ test "a setup's receiveShadows picks the shadowed key, on by default" {
 	assert lit.shadowed && !gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).shadowed;
 	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withShadowed() == lit;
 	assert gltfProgramOf(pbrMaterial(0.5, 0.5, 0), false).withSkin().skinned;
-	openTestDevice();
-	defer closeTestDevice();
-	for (const receives of [true, false]) {
-		let context: DrawContext = DrawContext.withUniformCapacity(256);
-		const setup: GltfMaterialSetup = {
-			pass: RenderState.defaults(), block: setupOf().block, receiveShadows: receives,
-		};
-		const added: Result<GltfAssets, GltfSceneError> =
-			addGltfAssets(context, materialsOnly([pbrMaterial(0.5, 0.5, 0)], true), setup);
-		if (!added.ok) { unreachable; }
-		for (const id of added.value.materials) {
-			assert context.materials[id.index].program.shadowed == receives;
+	assert (setupOf().receiveShadows ?? true);
+}
+
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+
+	test "a setup's receiveShadows reaches the materials it adds" {
+		openTestDevice();
+		defer closeTestDevice();
+		for (const receives of [true, false]) {
+			let context: DrawContext = DrawContext.withUniformCapacity(256);
+			const setup: GltfMaterialSetup = {
+				pass: RenderState.defaults(), block: setupOf().block, receiveShadows: receives,
+			};
+			const added: Result<GltfAssets, GltfSceneError> =
+				addGltfAssets(context, materialsOnly([pbrMaterial(0.5, 0.5, 0)], true), setup);
+			if (!added.ok) { unreachable; }
+			for (const id of added.value.materials) {
+				assert context.materials[id.index].program.shadowed == receives;
+			}
 		}
 	}
-	assert (setupOf().receiveShadows ?? true);
 }

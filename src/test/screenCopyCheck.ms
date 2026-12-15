@@ -86,27 +86,33 @@ function heldFrame(renderer: ForwardRenderer, width: int32, height: int32): void
 	renderer.core.kept = true;
 }
 
-test "recompose draws the kept frame again only while its size and inputs are unchanged" {
-	const context: DrawContext = DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH);
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, CLEAR);
-	if (!made.ok) { unreachable; }
-	const renderer: ForwardRenderer = made.value;
-	assert !recompose(renderer, 64, 48);
-	heldFrame(renderer, 64, 48);
-	assert recompose(renderer, 64, 48) && renderer.core.prepared;
-	endPrepared(renderer);
-	assert recompose(renderer, 64, 48);
-	endPrepared(renderer);
-	assert !recompose(renderer, 32, 24) && !renderer.core.prepared;
-	markChanged(renderer.core);
-	assert !recompose(renderer, 64, 48);
-	heldFrame(renderer, 64, 48);
-	setBackground(renderer, { x: 0.2, y: 0.0, z: 0.0, w: 1.0 });
-	assert !recompose(renderer, 64, 48) && renderer.background.x == 0.2;
-	heldFrame(renderer, 64, 48);
-	renderer.core.kept = false;
-	assert !recompose(renderer, 64, 48);
-	renderer.colorTarget.image = 0;
-	closeForward(renderer);
-	closeContext(context);
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+
+	test "recompose draws the kept frame again only while its size and inputs are unchanged" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH);
+		const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, CLEAR);
+		if (!made.ok) { unreachable; }
+		const renderer: ForwardRenderer = made.value;
+		assert !recompose(renderer, 64, 48);
+		heldFrame(renderer, 64, 48);
+		assert recompose(renderer, 64, 48) && renderer.core.prepared;
+		endPrepared(renderer);
+		assert recompose(renderer, 64, 48);
+		endPrepared(renderer);
+		assert !recompose(renderer, 32, 24) && !renderer.core.prepared;
+		markChanged(renderer.core);
+		assert !recompose(renderer, 64, 48);
+		heldFrame(renderer, 64, 48);
+		setBackground(renderer, { x: 0.2, y: 0.0, z: 0.0, w: 1.0 });
+		assert !recompose(renderer, 64, 48) && renderer.background.x == 0.2;
+		heldFrame(renderer, 64, 48);
+		renderer.core.kept = false;
+		assert !recompose(renderer, 64, 48);
+		renderer.colorTarget.image = 0;
+		closeForward(renderer);
+		closeContext(context);
+	}
 }

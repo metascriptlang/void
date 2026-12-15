@@ -20,23 +20,34 @@ import {
 	addMaterial,
 } from "../void3d/draw";
 
-when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
 	import { doorSetupWith, doorShutdown } from "../gpu/doorGpu.ms";
+}
+when (macos && !voidDummy && !voidVulkan && !voidGlCore) {
+	import { metalSystemDevice } from "./metalDevice.h";
+	@compile("./metalDevice.m");
+}
+when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
 	import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
+}
 
-	// D3D12 has no device until requestDevice opens one, so a check that uploads a texture or a
-	// buffer opens WARP first and closes it after; the dummy and Metal builds need neither.
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
 	export function openTestDevice(): void {
-		doorSetupWith({
-			device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1,
-			warp: true, debug: D3D12_DEBUG_LAYER,
-		});
+		when (voidDummy) {
+			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
+		} else when (macos) {
+			doorSetupWith({
+				device: metalSystemDevice(), context: null, colorFormat: "rgba8unorm", sampleCount: 1,
+			});
+		} else {
+			doorSetupWith({
+				device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1,
+				warp: true, debug: D3D12_DEBUG_LAYER,
+			});
+		}
 	}
 
 	export function closeTestDevice(): void { doorShutdown(); }
-} else {
-	export function openTestDevice(): void {}
-	export function closeTestDevice(): void {}
 }
 
 // `meshes` meshes and `materials` materials that draw nothing and make no GPU object, each held
