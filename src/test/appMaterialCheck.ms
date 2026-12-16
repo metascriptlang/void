@@ -24,6 +24,9 @@ import {
 	AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot, programFor, rowIndexOf, samplersIn, slotIn,
 	viewsIn,
 } from "../void3d/appMaterial";
+import { linkAppMaterial, linkedSegmentModule } from "../void3d/appMaterialLink";
+import { buildArm } from "../shader/program";
+import { targetArms } from "../shader/descriptor";
 
 struct TintBlock {
 	tint: Vec4f;
@@ -370,4 +373,40 @@ test "a caster row reads the segment's textures where its cutout reads the texel
 	const program: int32 = raysFamily.programs[2];
 	const views = raysFamily.viewsIn(program);
 	assert views.length == 2 && views[0] >= 0 && views[1] >= 0;
+}
+
+const RAYS_IR: string[] = [glslSegmentIr(raysTexel)];
+
+test "a family linked while the program runs is the one the build links" {
+	const built = raysFamilyRow1;
+	const target = targetArms()[Number(buildArm("rays")) as int32].target;
+	const made = linkedSegmentModule("raysFamily.litTextured", "litTextured", RAYS_IR, target);
+	assert made.ok;
+	const fresh = made.value;
+	assert fresh.views == built.views && fresh.samplers == built.samplers;
+	assert fresh.module.bindings == built.module.bindings;
+	assert fresh.module.attributes == built.module.attributes;
+	// A build that compiled bytecode leaves its text out, so there the text has nothing to equal.
+	if (built.module.vertexCode != "") { assert fresh.module.vertexCode == built.module.vertexCode; }
+	if (built.module.fragmentCode != "") { assert fresh.module.fragmentCode == built.module.fragmentCode; }
+}
+
+test "the same family content is linked once, and other content apart" {
+	const first = linkAppMaterial("rays", ["unlitTextured", "litTextured"], RAYS_IR);
+	const again = linkAppMaterial("rays", ["unlitTextured", "litTextured"], RAYS_IR);
+	const edited = linkAppMaterial("rays", ["unlitTextured"], RAYS_IR);
+	assert first.ok && again.ok && edited.ok;
+	assert again.value.id == first.value.id && edited.value.id != first.value.id;
+	assert first.value.blockSlot() == raysFamily.blockSlot();
+}
+
+test "a family a guest got wrong is an error that names it" {
+	const noRow = linkAppMaterial("rays", ["noSuchRow"], RAYS_IR);
+	assert !noRow.ok && noRow.error.includes("rays") && noRow.error.includes("noSuchRow");
+	const broken = linkAppMaterial("rays", ["litTextured"], ["not IR"]);
+	assert !broken.ok && broken.error.includes("litTextured");
+	const twoBlocks = linkAppMaterial("two", ["litTextured"], [glslSegmentIr(raysTexel), glslSegmentIr(tinted)]);
+	assert !twoBlocks.ok && twoBlocks.error.includes("2 uniform blocks");
+	const noBlock = linkAppMaterial("none", ["litTextured"], []);
+	assert !noBlock.ok && noBlock.error.includes("0 uniform blocks");
 }

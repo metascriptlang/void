@@ -20,7 +20,7 @@ author shaders ──┐
                    Metal · D3D11 · GL · WebGPU · WebGL2
 ```
 
-The backend is picked at **compile time** and the printers run **offline** (or in the `shaderProgram` macro while msc compiles the app), so every tier, Tier 3 included, reaches the binary as generated per-target source.
+The backend is picked at **compile time** and the printers run **offline** (or in the `shaderProgram` macro while msc compiles the app), so every tier, Tier 3 included, reaches the binary as generated per-target source. The one exception is an editor host that draws a Raiser guest: the guest sends its `appMaterial` segments as IR, and `src/void3d/appMaterialLink.ms` runs the same link and printers while the host runs.
 
 ## Tier 1 — hand-written GLSL
 

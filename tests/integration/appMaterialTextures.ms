@@ -5,7 +5,7 @@ import {
 	Sampler, Texture2d, Vec2f, Vec4f, cos, sin, textureSample, vec2f, vec4f,
 } from "../../src/shader/std";
 import { SurfaceTexel } from "../../src/void3d/shader3d";
-import { appMaterial, blockSlot } from "../../src/void3d/appMaterial";
+import { AppMaterialFamily, appMaterial, blockSlot } from "../../src/void3d/appMaterial";
 import {
 	Material, Phase, TypedBlock, UniformBlock, withSegments, withSegmentTextures,
 } from "../../src/void3d/material";
@@ -69,7 +69,22 @@ function raysTexel(surface: SurfaceTexel, b: RaysBindings): SurfaceTexel {
 	};
 }
 
-appMaterial(raysFamily, ["unlitTextured"], [raysTexel]);
+// -d:linkWhileRunning draws the same quad through the family an editor host links for its guest.
+when (linkWhileRunning) {
+	import { linkAppMaterial } from "../../src/void3d/appMaterialLink";
+	import { glslSegmentIr } from "../../src/shader/emit";
+
+	function linkedRays(): AppMaterialFamily {
+		const made = linkAppMaterial("raysFamily", ["unlitTextured"], [glslSegmentIr(raysTexel)]);
+		if (made.ok) { return made.value; }
+		console.log(made.error);
+		unreachable;
+	}
+
+	const raysFamily: AppMaterialFamily = linkedRays();
+} else {
+	appMaterial(raysFamily, ["unlitTextured"], [raysTexel]);
+}
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
