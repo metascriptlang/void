@@ -777,6 +777,15 @@ void oglBlitColor(int32_t width, int32_t height) {
 	glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 }
 
+void oglInvalidateAttachment(int32_t attachment) {
+#if defined(OGL_GLES)
+	const GLenum discarded = (GLenum)attachment;
+	glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &discarded);
+#else
+	(void)attachment;
+#endif
+}
+
 void oglClearColor(int32_t attachment, double r, double g, double b, double a) {
 	const GLfloat color[4] = { (GLfloat)r, (GLfloat)g, (GLfloat)b, (GLfloat)a };
 	glClearBufferfv(GL_COLOR, attachment, color);

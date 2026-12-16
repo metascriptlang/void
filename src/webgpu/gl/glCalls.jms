@@ -167,6 +167,7 @@ extern class Js {
 		mask: number,
 		filter: number,
 	): void;
+	extern invalidateFramebuffer(target: number, attachments: Js): void;
 	extern clearBufferfv(buffer: number, drawBuffer: number, value: Js): void;
 	extern clearBufferiv(buffer: number, drawBuffer: number, value: Js): void;
 	extern clearBufferfi(
@@ -289,6 +290,7 @@ extern function floats(
 	d: float64,
 ): Js from "new Float32Array([#,#,#,#])";
 extern function integers(a: int32): Js from "new Int32Array([#])";
+extern function attachmentList(a: int32): Js from "[#]";
 extern function drawTargets(
 	count: int32,
 	colorMask: int32,
@@ -1457,6 +1459,10 @@ export function oglBlitColor(width: int32, height: int32): void {
 		GL_COLOR_BUFFER_BIT,
 		GL_NEAREST,
 	);
+}
+
+export function oglInvalidateAttachment(attachment: int32): void {
+	context.invalidateFramebuffer(GL_FRAMEBUFFER, attachmentList(attachment));
 }
 
 export function oglClearColor(

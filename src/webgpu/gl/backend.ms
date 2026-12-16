@@ -186,6 +186,7 @@ import {
 	oglGetInteger,
 	oglGetInteger64,
 	oglGetIntegeri,
+	oglInvalidateAttachment,
 	oglLinkComputeProgram,
 	oglLinkProgram,
 	oglLoad,
@@ -434,6 +435,7 @@ const GL_DRAW_FRAMEBUFFER = 0x8CA9;
 const GL_COLOR_ATTACHMENT0 = 0x8CE0;
 const GL_DEPTH_ATTACHMENT = 0x8D00;
 const GL_DEPTH_STENCIL_ATTACHMENT = 0x821A;
+const GL_STENCIL_ATTACHMENT = 0x8D20;
 const GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
 const GL_MAX_VERTEX_ATTRIBS = 0x8869;
 const GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS = 0x8B4D;
@@ -653,6 +655,9 @@ struct PassState {
 	colorViews: uint32[4];
 	resolveViews: uint32[4];
 	colorSlices: int32[4];
+	discardColors: int32;
+	discardDepth: boolean;
+	discardStencil: boolean;
 }
 
 struct FramebufferTargets {
@@ -2074,7 +2079,7 @@ export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURende
 		pass.colorViews[i] = viewId;
 		pass.resolveViews[i] = resolveView(i, descriptor.colorAttachments[i].resolveTarget.id);
 		colorMask |= 1 << i;
-		checkStoreOp(descriptor.colorAttachments[i].storeOp, i, "storeOp");
+		if (isDiscard(descriptor.colorAttachments[i].storeOp, i, "storeOp")) { pass.discardColors |= 1 << i; }
 	}
 	const depthView = descriptor.depthStencilAttachment.view.id;
 	let depthTexture = 0;
@@ -2086,8 +2091,8 @@ export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURende
 		depthViewSlot = v;
 		depthTexture = textureRecords.slotIndex(viewRecords.slots[v].texture);
 		depthStencil = textures[depthTexture].info.stencil;
-		checkStoreOp(descriptor.depthStencilAttachment.depthStoreOp, -1, "depthStoreOp");
-		if (depthStencil) { checkStoreOp(descriptor.depthStencilAttachment.stencilStoreOp, -1, "stencilStoreOp"); }
+		pass.discardDepth = isDiscard(descriptor.depthStencilAttachment.depthStoreOp, -1, "depthStoreOp");
+		if (depthStencil) { pass.discardStencil = isDiscard(descriptor.depthStencilAttachment.stencilStoreOp, -1, "stencilStoreOp"); }
 	}
 	if (pass.swapchain && offscreen) {
 		stop("a render pass mixes the canvas with offscreen attachments; GL draws the canvas through framebuffer 0");
@@ -2274,9 +2279,10 @@ function isClear(loadOp: string | null, index: int32, field: string): boolean {
 	return value == 1;
 }
 
-@noinline function checkStoreOp(storeOp: string | null, index: int32, field: string): void {
+function isDiscard(storeOp: string | null, index: int32, field: string): boolean {
 	const name = storeOp ?? "";
 	if (name != "store" && name != "discard") { stopOnMember(attachmentMember(index, field), name); }
+	return name == "discard";
 }
 
 export function endPass(): void {
@@ -2291,6 +2297,14 @@ export function endPass(): void {
 		oglBindFramebuffer(GL_DRAW_FRAMEBUFFER, views[r].resolveFramebuffer);
 		oglReadBuffer(GL_COLOR_ATTACHMENT0 + i);
 		oglBlitColor(pass.width, pass.height);
+	}
+	if (!pass.swapchain && (pass.discardColors != 0 || pass.discardDepth || pass.discardStencil)) {
+		if (readBound) { oglBindFramebuffer(GL_FRAMEBUFFER, framebuffer); }
+		for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+			if ((pass.discardColors & (1 << i)) != 0) { oglInvalidateAttachment(GL_COLOR_ATTACHMENT0 + i); }
+		}
+		if (pass.discardDepth) { oglInvalidateAttachment(GL_DEPTH_ATTACHMENT); }
+		if (pass.discardStencil) { oglInvalidateAttachment(GL_STENCIL_ATTACHMENT); }
 	}
 	if (pass.timestampSet != 0 && pass.timestampEnd >= 0) { writeTimestamp(pass.timestampSet, pass.timestampEnd); }
 	if (pass.labeled) { endLabel(); }

@@ -151,6 +151,7 @@ int32_t oglCheckFramebufferStatus(void);
 void oglDrawBuffers(int32_t count, int32_t colorMask);
 void oglReadBuffer(int32_t attachment);
 void oglBlitColor(int32_t width, int32_t height);
+void oglInvalidateAttachment(int32_t attachment);
 void oglClearColor(int32_t attachment, double r, double g, double b, double a);
 void oglClearDepth(double depth);
 void oglClearDepthStencil(double depth, int32_t stencil);
