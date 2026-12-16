@@ -216,6 +216,8 @@ dropped.
   framebuffer pixels and change with a `Resized` event, as on iOS. Pause and resume give
   `Suspended` and `Resumed`; the surface is dropped while the activity is stopped and the view
   recreated on its return, with the same context.
+- A frame closure that has nothing new to show calls `skipFrame()` (`gpu.ms`) instead of drawing: no
+  GPU work and no swap, and the screen keeps its picture. It returns false when the frame must draw.
 - A hardware key gives `KeyDown`/`KeyUp` with its modifiers; while text input is on, the IME may
   take a letter's `KeyDown` and send its text alone. Nothing is committed while ctrl or meta is
   held. `setImeRect` has no effect: the IME places its candidates itself.

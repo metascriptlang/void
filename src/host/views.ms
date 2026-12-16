@@ -19,6 +19,7 @@ export class ViewsPlatform {
 	surfaceAcquire(slot: int32): boolean { throw new Error("ViewsPlatform.surfaceAcquire is not provided"); }
 	surfacePresent(slot: int32): void { throw new Error("ViewsPlatform.surfacePresent is not provided"); }
 	surfaceDestroy(slot: int32): void { throw new Error("ViewsPlatform.surfaceDestroy is not provided"); }
+	contextGeneration(): int32 { return 0; }
 	surfaceNative(slot: int32): int64 { throw new Error("ViewsPlatform.surfaceNative is not provided"); }
 }
 
@@ -29,6 +30,8 @@ class ViewSlot {
 	width: int32 = 0;
 	height: int32 = 0;
 	scale: float32 = 0;
+	shown: boolean = false;
+	shownGeneration: int32 = 0;
 }
 
 export class Views {
@@ -117,6 +120,7 @@ export class Views {
 		slot.width = width;
 		slot.height = height;
 		slot.scale = scale;
+		slot.shown = false;
 		if (!this.inited) {
 			this.inited = true;
 			this.platform.runInit(this.initClosure);
@@ -133,7 +137,10 @@ export class Views {
 		if (width <= 0 || height <= 0 || scale <= 0) {
 			this.platform.fail(`voidViewResize(${view}): ${width}x${height} at scale ${formatG(scale as float64)} is not a drawable size`);
 		}
-		if (width != slot.width || height != slot.height) { this.platform.surfaceResize(index, width, height); }
+		if (width != slot.width || height != slot.height) {
+			this.platform.surfaceResize(index, width, height);
+			slot.shown = false;
+		}
 		slot.width = width;
 		slot.height = height;
 		slot.scale = scale;
@@ -189,6 +196,17 @@ export class Views {
 		const index = this.currentSlot("commit");
 		this.currentView = NO_VIEW;
 		this.platform.surfacePresent(index);
+		this.slots[index].shown = true;
+		this.slots[index].shownGeneration = this.platform.contextGeneration();
+	}
+
+	// Ends the frame without drawing it, so the screen keeps the last picture; false when this surface
+	// has no picture of its own yet, and the frame has to draw.
+	skip(): boolean {
+		const slot = this.slots[this.currentSlot("skipFrame")];
+		if (!slot.shown || slot.shownGeneration != this.platform.contextGeneration()) { return false; }
+		this.currentView = NO_VIEW;
+		return true;
 	}
 
 	usedSlot(index: int32): boolean { return this.slots[index].used; }

@@ -1,3 +1,4 @@
+import { Views, ViewsPlatform } from "../host/views";
 import { viewsScriptChurnOps, viewsScriptDigest, viewsScriptOps, viewsScriptRun } from "./viewsPortScript";
 
 // FNV-1a digests of the transcripts of seeds 1 to 8 (odd seeds plain, even seeds churn), 500 ops
@@ -37,4 +38,43 @@ test "a view id is refused after its view is destroyed, and a full table says so
 	}
 	assert destroyed > 0;
 	assert full > 0;
+}
+
+class Surfaces extends ViewsPlatform {
+	generation: int32 = 1;
+	presents: int32 = 0;
+	deviceEnsure(): void {}
+	runInit(init: () => void): void { init(); }
+	surfaceCreate(slot: int32, native: int64, width: int32, height: int32): boolean { return true; }
+	surfaceResize(slot: int32, width: int32, height: int32): void {}
+	surfaceReady(slot: int32): boolean { return true; }
+	surfaceAcquire(slot: int32): boolean { return true; }
+	surfacePresent(slot: int32): void { this.presents++; }
+	surfaceDestroy(slot: int32): void {}
+	contextGeneration(): int32 { return this.generation; }
+}
+
+test "a frame is skipped only while the surface still shows the last picture" {
+	const platform = new Surfaces();
+	const views = new Views(platform);
+	views.register((): void => {}, (): void => { if (!views.skip()) { views.present(); } });
+	let view = views.create(1, 10, 10, 1.0);
+	views.frame(view);
+	assert platform.presents == 1;
+	views.frame(view);
+	views.resize(view, 10, 10, 2.0);
+	views.frame(view);
+	assert platform.presents == 1;
+	views.resize(view, 20, 10, 2.0);
+	views.frame(view);
+	assert platform.presents == 2;
+	platform.generation = 2;
+	views.frame(view);
+	assert platform.presents == 3;
+	views.destroy(view);
+	view = views.create(1, 20, 10, 2.0);
+	views.frame(view);
+	assert platform.presents == 4;
+	views.frame(view);
+	assert platform.presents == 4;
 }

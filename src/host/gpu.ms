@@ -130,6 +130,7 @@ when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDum
 		exportDeviceEnsure,
 		exportRegister,
 		exportSetSampleCount,
+		exportSkipFrame,
 		exportViewCreate,
 		exportViewDestroy,
 		exportViewFrame,
@@ -156,6 +157,10 @@ when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDum
 	export function viewFrame(view: ViewId): boolean { return exportViewFrame(view) !== 0; }
 	export function viewDestroy(view: ViewId): void { exportViewDestroy(view); }
 	export function viewSwapChain(view: ViewId): int64 { return exportViewSwapChain(view); }
+	// In a view's frame closure, in place of drawing and commit(), when nothing changed: the screen keeps
+	// the last picture. False means the frame has to draw: this surface shows nothing of ours yet, or the
+	// platform cannot skip (only Android on GLES can).
+	export function skipFrame(): boolean { return exportSkipFrame() !== 0; }
 	export function currentView(): ViewId { return exportCurrentView(); }
 }
 
