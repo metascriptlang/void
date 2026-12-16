@@ -58,8 +58,17 @@ const views = new Views(
 	lastGeneration == "" ? VIEW_LAST_GENERATION : parseInt(lastGeneration) as int32,
 );
 
+// The host calls these closures from C, which would drop what they throw.
+function stopOnThrow(name: string, body: () => void): () => void {
+	return (): void => {
+		try { body(); } catch (e) { platform.fail(`the ${name} closure threw ${(e as Error).name}: ${(e as Error).message}`); }
+	};
+}
+
 @exportName("voidEmbedRegister")
-export function exportRegister(init: () => void, frame: () => void): void { views.register(init, frame); }
+export function exportRegister(init: () => void, frame: () => void): void {
+	views.register(stopOnThrow("init", init), stopOnThrow("frame", frame));
+}
 
 @exportName("voidViewsSetSampleCount")
 export function exportSetSampleCount(count: int32): void { views.setSampleCount(count); }
