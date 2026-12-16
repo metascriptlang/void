@@ -6,6 +6,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <android/native_window.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@ typedef struct {
 	const void *window;
 	EGLSurface surf;
 	int w, h;
+	bool gone;
 } AndroidSurface;
 
 static bool hasExtension(const char *ext, const char *extensions) {
@@ -83,8 +85,29 @@ static EGLSurface makeSurface(const AndroidSurface *s) {
 	return eglCreatePbufferSurface(g_dpy, g_cfg, pb);
 }
 
-static void makeCurrent(const AndroidSurface *s) {
-	if (!eglMakeCurrent(g_dpy, s->surf, s->surf, g_ctx)) voidFail("eglMakeCurrent failed: 0x%04x", eglGetError());
+// Android may take a window back while the app thread is still using it (VoidAppView.surfaceDestroyed
+// does not wait). A pbuffer then stands in and the view draws nothing until the host destroys it.
+static void standInIfWindowGone(AndroidSurface *s, const char *op) {
+	const EGLint error = eglGetError();
+	if (s->window == NULL || ANativeWindow_getWidth((ANativeWindow *)s->window) >= 0) {
+		voidFail("%s failed for a %dx%d surface: 0x%04x", op, s->w, s->h, error);
+	}
+	if (s->surf != EGL_NO_SURFACE) eglDestroySurface(g_dpy, s->surf);
+	s->window = NULL;
+	s->gone = true;
+	s->surf = makeSurface(s);
+	if (s->surf == EGL_NO_SURFACE) voidFail("EGL could not make a %dx%d pbuffer: 0x%04x", s->w, s->h, eglGetError());
+}
+
+static void openSurface(AndroidSurface *s) {
+	s->surf = makeSurface(s);
+	if (s->surf == EGL_NO_SURFACE) standInIfWindowGone(s, "eglCreateWindowSurface");
+}
+
+static void makeCurrent(AndroidSurface *s) {
+	if (eglMakeCurrent(g_dpy, s->surf, s->surf, g_ctx)) return;
+	standInIfWindowGone(s, "eglMakeCurrent");
+	if (!eglMakeCurrent(g_dpy, s->surf, s->surf, g_ctx)) voidFail("eglMakeCurrent failed on a pbuffer: 0x%04x", eglGetError());
 }
 
 void voidPlatformDeviceEnsure(void) {
@@ -98,8 +121,7 @@ void *voidPlatformSurfaceCreate(const void *native, int w, int h) {
 	s->window = native;
 	s->w = w;
 	s->h = h;
-	s->surf = makeSurface(s);
-	if (s->surf == EGL_NO_SURFACE) voidFail("EGL could not make a %dx%d surface: 0x%04x", w, h, eglGetError());
+	openSurface(s);
 	if (!doorValid()) {
 		makeCurrent(s);
 		setupDoor();
@@ -135,9 +157,7 @@ static void dropSurface(void *surface) {
 }
 
 static void remakeSurface(void *surface) {
-	AndroidSurface *s = (AndroidSurface *)surface;
-	s->surf = makeSurface(s);
-	if (s->surf == EGL_NO_SURFACE) voidFail("EGL could not remake a surface after a context loss: 0x%04x", eglGetError());
+	openSurface((AndroidSurface *)surface);
 }
 
 static AndroidSurface *s_acquired;
@@ -159,7 +179,7 @@ int voidPlatformSurfaceAcquire(void *surface) {
 	s_acquired = (AndroidSurface *)surface;
 	voidRestoreContextIfLost(rebuildContext);
 	makeCurrent(s_acquired);
-	return 1;
+	return !s_acquired->gone;
 }
 
 void voidPlatformSurfacePresent(void *surface) {
