@@ -207,7 +207,8 @@ dropped.
 
 - The app compiles `src/host/androidAppEntry.c`, which defines Ion's `NativeApp` entry points,
   and declares the Java library with Ion's `androidLibrary`. `NativeApp.start` adds the
-  view and queues `MsMain`, whose `voidRun` records the closures and returns. Void imports
+  view and queues `MsMain`, whose `voidRun` records the closures and returns. The
+  program lives as long as the process: an activity started again shows the running program. Void imports
   nothing from Ion; a Neon widget app defines the same entry points, so only a `voidRun` app
   compiles this file.
 - The working directory is the app's files dir; APK assets are not extracted there.

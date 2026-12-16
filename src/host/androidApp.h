@@ -12,7 +12,6 @@
 void voidAndroidAppStart(JNIEnv *env, jobject root);
 void voidAndroidAppPause(JNIEnv *env);
 void voidAndroidAppResume(JNIEnv *env);
-void voidAndroidAppDestroy(JNIEnv *env);
 void voidAndroidAppNewIntent(JNIEnv *env, jobject intent);
 
 // `handler` gets each Intent the activity's onNewIntent receives while the app runs, on the app

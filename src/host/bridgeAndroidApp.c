@@ -2,7 +2,7 @@
 // VoidAppView.java) renders through the views driver (viewsExports.cms over bridgeAndroid.c on GLES3
 // or bridgeAndroidVulkan.c on Vulkan) and
 // feeds the window event surface (appWindow.ms), as bridgeIosApp.m does on iOS. NativeApp.start adds
-// the view, whose app thread runs MsMain first; its main_ calls voidRun, which records the closures and
+// a view per activity; the first one's app thread runs MsMain; its main_ calls voidRun, which records the closures and
 // returns. The voidAndroidApp* entries run on the UI thread, everything else here on the app thread.
 
 #include <android/log.h>
@@ -36,10 +36,10 @@ const char *voidAndroidAssetDir(void) { return g_assetRoot; }
 
 static JavaVM *s_vm;
 static jobject s_loader, s_activity, s_view;
-static jmethodID s_setRunning, s_setTextInput, s_detach, s_newIntent, s_postToApp, s_finishActivity;
+static jmethodID s_setRunning, s_setTextInput, s_newIntent, s_postToApp, s_finishActivity;
 static ANativeWindow *s_window;
 static VoidViewId s_viewId;
-static int s_running, s_started;
+static int s_running;
 static int s_reqW, s_reqH;
 static uint64_t s_frameCount;
 static int s_fbW = 1, s_fbH = 1;
@@ -341,11 +341,14 @@ static jclass appClass(JNIEnv *e, const char *dotted) {
 	return cls;
 }
 
+static void dropGlobalRef(JNIEnv *e, void *ref) { (*e)->DeleteGlobalRef(e, (jobject)ref); }
+
 void voidAndroidAppStart(JNIEnv *e, jobject root) {
-	if (s_started) voidFail("NativeApp.start: the Android app driver started already");
-	s_started = 1;
-	(*e)->GetJavaVM(e, &s_vm);
-	logToLogcat();
+	if (!s_vm) {
+		(*e)->GetJavaVM(e, &s_vm);
+		logToLogcat();
+	}
+	const jobject ended[] = { s_view, s_activity, s_loader };
 	(*e)->PushLocalFrame(e, 32);
 	jobject context = callObject(e, root, "getContext", "()Landroid/content/Context;");
 	s_activity = (*e)->NewGlobalRef(e, context);
@@ -362,7 +365,6 @@ void voidAndroidAppStart(JNIEnv *e, jobject root) {
 	s_view = (*e)->NewGlobalRef(e, view);
 	s_setRunning = (*e)->GetMethodID(e, viewClass, "setRunning", "(Z)V");
 	s_setTextInput = (*e)->GetMethodID(e, viewClass, "setTextInput", "(Z)V");
-	s_detach = (*e)->GetMethodID(e, viewClass, "detach", "()V");
 	s_newIntent = (*e)->GetMethodID(e, viewClass, "newIntent", "(Landroid/content/Intent;)V");
 	s_postToApp = (*e)->GetMethodID(e, viewClass, "postToApp", "(JJ)V");
 	s_finishActivity = (*e)->GetMethodID(e, viewClass, "finishActivity", "()V");
@@ -370,11 +372,22 @@ void voidAndroidAppStart(JNIEnv *e, jobject root) {
 	check(e, "VoidAppView.start");
 	(*e)->CallVoidMethod(e, view, (*e)->GetMethodID(e, viewClass, "attach", "(Landroid/widget/FrameLayout;)V"), root);
 	check(e, "VoidAppView.attach");
+	for (int i = 0; i < 3; i++) {
+		if (ended[i]) voidAndroidPostToApp(dropGlobalRef, ended[i]);
+	}
 	(*e)->PopLocalFrame(e, NULL);
 }
 
+static void sendTextInput(JNIEnv *e, jobject view) {
+	(*e)->CallVoidMethod(e, view, s_setTextInput, s_textInput ? JNI_TRUE : JNI_FALSE);
+	check(e, "VoidAppView.setTextInput");
+}
+
 JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeStart(JNIEnv *e, jobject self) {
-	(void)e; (void)self;
+	if (s_running) {
+		sendTextInput(e, self);
+		return;
+	}
 	MsMain();
 	if (!s_running) voidFail("NativeApp.start: the program returned without calling voidRun");
 }
@@ -392,12 +405,6 @@ static void setRunning(JNIEnv *e, jboolean on) {
 
 void voidAndroidAppPause(JNIEnv *e) { setRunning(e, JNI_FALSE); }
 void voidAndroidAppResume(JNIEnv *e) { setRunning(e, JNI_TRUE); }
-
-void voidAndroidAppDestroy(JNIEnv *e) {
-	if (!s_view) return;
-	(*e)->CallVoidMethod(e, s_view, s_detach);
-	check(e, "VoidAppView.detach");
-}
 
 static void (*s_intentHandler)(JNIEnv *, jobject);
 
@@ -449,7 +456,7 @@ void voidRequestedSize(int *w, int *h) { *w = s_reqW; *h = s_reqH; }
 
 void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure init, msClosure frame) {
 	if (s_running) voidFail("voidRun: the Android app is already running");
-	if (!s_started) voidFail("voidRun: an Android app runs from NativeApp.start; this process has no app shell");
+	if (!s_vm) voidFail("voidRun: an Android app runs from NativeApp.start; this process has no app shell");
 	if (!highDpi) voidFail("voidRunConfigured: highDpi 0 is not supported by the Android app driver");
 	s_running = 1;
 	voidFrameTimingInit(&s_timing);
@@ -467,9 +474,7 @@ void voidSetTextInput(int on) {
 	const int was = s_textInput;
 	s_textInput = on ? 1 : 0;
 	if (!s_view || was == s_textInput) return;
-	JNIEnv *e = voidAndroidEnv();
-	(*e)->CallVoidMethod(e, s_view, s_setTextInput, s_textInput ? JNI_TRUE : JNI_FALSE);
-	check(e, "VoidAppView.setTextInput");
+	sendTextInput(voidAndroidEnv(), s_view);
 }
 
 void voidSetImeRect(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }

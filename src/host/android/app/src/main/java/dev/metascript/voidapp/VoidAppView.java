@@ -28,18 +28,19 @@ import java.util.concurrent.CompletableFuture;
 
 // The root view of a voidRun app on Android: the surface bridgeAndroidApp.c renders into, and the
 // touches, keys, IME text and insets it turns into app events. The view's own fields belong to the UI
-// thread; the program, its frames and every native call but nativeHandlesKey run on `app`'s thread. The
+// thread. The program outlives the activity: a later activity's view shows the one already running. It, its frames and every native call but nativeHandlesKey run on `app`'s thread. The
 // UI thread never waits for it, as GLSurfaceView's GLThread in Godot e7cfa29.
 public final class VoidAppView extends SurfaceView implements SurfaceHolder.Callback, Choreographer.FrameCallback {
 	static final long APP_STACK_BYTES = 8L << 20;
 	static final int TOUCH_BEGAN = 0, TOUCH_MOVED = 1, TOUCH_ENDED = 2, TOUCH_CANCELLED = 3;
 
-	private final Handler app = startAppThread();
+	private static Handler app;
+	private static VoidAppView shown;
+
 	private volatile boolean hasSurface;
 	private boolean textInput;
 	private String composing = "";
 
-	private boolean appHasView;
 	private boolean appRunning = true;
 	private boolean framePosted;
 
@@ -60,6 +61,7 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 
 	public VoidAppView(Context context) {
 		super(context);
+		if (app == null) app = startAppThread();
 		getHolder().addCallback(this);
 		setFocusable(true);
 		setFocusableInTouchMode(true);
@@ -99,12 +101,6 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 		}
 		root.addView(this, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		requestFocus();
-	}
-
-	public void detach() {
-		dropSurface();
-		ViewGroup parent = (ViewGroup) getParent();
-		if (parent != null) parent.removeView(this);
 	}
 
 	public void setRunning(boolean on) {
@@ -150,7 +146,7 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 		app.post(() -> nativeInsets(top, left, bottom, right, keyboard));
 	}
 
-	private boolean drawable() { return appRunning && appHasView && hasSurface; }
+	private boolean drawable() { return appRunning && shown == this && hasSurface; }
 
 	private void postFrame() {
 		if (!drawable() || framePosted) return;
@@ -175,18 +171,18 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 		hasSurface = true;
 		app.post(() -> {
 			if (!hasSurface) return;
-			appHasView = nativeSurface(surface, width, height);
+			if (shown != this) nativeSurfaceGone();
+			shown = nativeSurface(surface, width, height) ? this : null;
 			postFrame();
 		});
 	}
 
 	@Override
-	public void surfaceDestroyed(SurfaceHolder holder) { dropSurface(); }
-
-	private void dropSurface() {
+	public void surfaceDestroyed(SurfaceHolder holder) {
 		hasSurface = false;
 		app.post(() -> {
-			appHasView = false;
+			if (shown != this) return;
+			shown = null;
 			nativeSurfaceGone();
 		});
 	}
