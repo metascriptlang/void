@@ -6540,6 +6540,12 @@ stays Heaps' 16 Poisson taps, compared in the shader.
   (825f84320b) with the game on Pcf 7.60 / 6.30 and 2.62 / 1.90; with the sun on Pcf5 5.80 / 4.50
   and 2.23 / 1.37. The picture against Godot's is not compared here.
 
+- Phones: `DEFAULT_SUN_SHADOW_FILTER` is Pcf5 and `DEFAULT_LAMP_SHADOW_FILTER` is None on iOS and
+  Android, Pcf elsewhere (`shadowSamplingKind.ms`), for a UI layer to apply where the author names
+  no filter. Android's Vulkan build takes None for the sun, because it refuses comparison samplers.
+  Measured on a Seeker (Mali-G615 MC2), UnderRealm's duel, GLES release, 2670x1200, mean frame:
+  Pcf 41.7 ms, None 34.7, Pcf5 32.0 (2026-12-17).
+
 Pinned by `webgpuGlCheck.ms` and `webgpuMetalCheck.ms` ("a comparison sampler reads a depth
 texture lit, shadowed and half of each across a depth step"), `spotShadowCheck.ms` (the five
 taps on an 8x8 split map: 0 and 1 off the edge, 0.5 on it, 0.8 and 0.2 half a texel to each
