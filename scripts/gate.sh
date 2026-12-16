@@ -188,6 +188,12 @@ if "$MSC" run --target=raiser tests/raiser/particleEffectJson.ms > out/gate-rais
 else
 	fail "Raiser guest: msc run --target=raiser tests/raiser/particleEffectJson.ms — see out/gate-raiser-particles.log"
 fi
+if "$MSC" run --target=raiser tests/raiser/appMaterialFamily.ms > out/gate-raiser-app-material.log 2>&1 \
+		&& grep -qx ok out/gate-raiser-app-material.log; then
+	pass "Raiser guest: an appMaterial declares the rows and segment IR its host links"
+else
+	fail "Raiser guest: msc run --target=raiser tests/raiser/appMaterialFamily.ms — see out/gate-raiser-app-material.log"
+fi
 if "$MSC" test -d:voidColourEmoji tests/isolated/colourMemory/colourRefusal.ms > out/gate-colour-memory.log 2>&1 \
 		&& sed 's/\x1b\[[0-9;]*m//g' out/gate-colour-memory.log | grep -qE '^\s+Tests +[0-9]+ passed \([0-9]+\)$'; then
 	pass "a permanently malformed colour PNG stays refused and is not retried as a memory failure"
