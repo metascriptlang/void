@@ -28,7 +28,7 @@ import { dxbcStage, findFxc } from "./dxbcCache";
 import { shaderBytecodeFromBase64 } from "./dxbc";
 import { metalFlags, metallibStage } from "./metallibCache";
 import { ShaderTarget } from "./layout";
-import { addedResources, linkedProgram } from "./link";
+import { addedSlots, linkedProgram } from "./link";
 import { ResourceKind, ShaderModule } from "./ir";
 import { reflectProgram } from "./reflect";
 import { Vec2f, Vec2i, Vec2u, Vec3f, Vec3i, Vec3u, Vec4f, Vec4i, Vec4u } from "./std";
@@ -287,6 +287,24 @@ export macro materialModule(name: Node, vertex: Node, fragment: Node, effects: N
 	return spliced;
 }
 
+function buildArmIndex(): int32 {
+	const arms = targetArms();
+	for (let i = 0; i < arms.length; i++) {
+		for (const all of arms[i].anyOfAll) {
+			let set = true;
+			for (const d of all) { if (define(d) == "") { set = false; } }
+			if (set) { return i; }
+		}
+	}
+	return -1;
+}
+
+// The place in targetArms of this build's shader language, -1 for a build that has none.
+export macro buildArm(at: Node): Node {
+	const index = buildArmIndex();
+	return createNodeAt(NodeKind.StringLiteral, { value: String(index) }, at.location);
+}
+
 export macro shaderBuild(
 	name: Node,
 	vertex: Node,
@@ -303,17 +321,6 @@ export macro shaderBuild(
 	const kind = stringValue(product);
 	const base = stringValue(name);
 	const compute = kind == "shaderCompute" || kind == "shaderComputeModule";
-	function armIndex(): int32 {
-		const arms = targetArms();
-		for (let i = 0; i < arms.length; i++) {
-			for (const all of arms[i].anyOfAll) {
-				let set = true;
-				for (const d of all) { if (define(d) == "") { set = false; } }
-				if (set) { return i; }
-			}
-		}
-		error(kind + ": no shader target for this build's target", name);
-	}
 	function refused(message: string): never {
 		error(kind + " '" + base + "': " + message, name);
 	}
@@ -386,7 +393,9 @@ export macro shaderBuild(
 	const module = compute ? computeModule(stringValue(vertex), []) :
 		linkedProgram(stringValue(vertex), stringValue(fragment), on, segmentTexts);
 	if (!module.ok) { refused(module.error); }
-	const arm = targetArms()[armIndex()];
+	const armIndex = buildArmIndex();
+	if (armIndex < 0) { error(kind + ": no shader target for this build's target", name); }
+	const arm = targetArms()[armIndex];
 	const target = arm.target;
 	const source = programSource(module.value, target);
 	if (!source.ok) { refused(source.error); }
@@ -492,18 +501,15 @@ export macro shaderBuild(
 	}
 	const descriptor = object(descriptorKeys, descriptorValues);
 	const linked: ShaderModule = module.value;
-	function addedSlots(resource: ResourceKind): Node {
-		const names = addedResources(stringValue(vertex), stringValue(fragment), on, segmentTexts,
+	function slotsOf(resource: ResourceKind): Node {
+		const slots = addedSlots(linked, stringValue(vertex), stringValue(fragment), on, segmentTexts,
 			resource);
-		if (!names.ok) { refused(names.error); }
-		return array(names.value.map((n) => {
-			const at = linked.resources.findIndex((r) => r.name == n);
-			return integer(at < 0 ? -1 : linked.resources[at].binding);
-		}));
+		if (!slots.ok) { refused(slots.error); }
+		return array(slots.value.map((n) => integer(n)));
 	}
 	if (kind == "segmentModule") {
 		return called("segmentModuleOf",
-			[descriptor, addedSlots(ResourceKind.Texture), addedSlots(ResourceKind.Sampler)]);
+			[descriptor, slotsOf(ResourceKind.Texture), slotsOf(ResourceKind.Sampler)]);
 	}
 	if (kind == "shaderModule" || kind == "shaderComputeModule" || kind == "materialModule") {
 		return called("shaderModuleOf", [descriptor]);

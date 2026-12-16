@@ -544,6 +544,17 @@ export function addedResources(vertexText: string, fragmentText: string, on: str
 	return Result.ok(names);
 }
 
+// The binding `m`, the program those segments linked into, gave each of them; -1 for one it does
+// not read.
+export function addedSlots(m: ShaderModule, vertexText: string, fragmentText: string, on: string[],
+	segmentTexts: string[], kind: ResourceKind): Result<int32[], string> {
+	const names = try addedResources(vertexText, fragmentText, on, segmentTexts, kind);
+	return Result.ok(names.map((n): int32 => {
+		const at = m.resources.findIndex((r) => r.name == n);
+		return at < 0 ? -1 : m.resources[at].binding;
+	}));
+}
+
 export function linkedProgram(vertexText: string, fragmentText: string, on: string[],
 	segmentTexts: string[]): Result<ShaderModule, string> {
 	if (segmentTexts.length == 0) { return programModule(vertexText, fragmentText, on); }
