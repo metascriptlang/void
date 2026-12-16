@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.text.InputType;
 import android.view.Choreographer;
 import android.view.KeyEvent;
@@ -23,14 +24,17 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 
+import java.util.concurrent.CompletableFuture;
+
 // The root view of a voidRun app on Android: the surface bridgeAndroidApp.c renders into, and the
 // touches, keys, IME text and insets it turns into app events. The view's own fields belong to the UI
 // thread; the program, its frames and every native call but nativeHandlesKey run on `app`'s thread. The
 // UI thread never waits for it, as GLSurfaceView's GLThread in Godot e7cfa29.
 public final class VoidAppView extends SurfaceView implements SurfaceHolder.Callback, Choreographer.FrameCallback {
+	static final long APP_STACK_BYTES = 8L << 20;
 	static final int TOUCH_BEGAN = 0, TOUCH_MOVED = 1, TOUCH_ENDED = 2, TOUCH_CANCELLED = 3;
 
-	private final Handler app = new Handler(Looper.getMainLooper());
+	private final Handler app = startAppThread();
 	private volatile boolean hasSurface;
 	private boolean textInput;
 	private String composing = "";
@@ -63,6 +67,17 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 			reportInsets(insets);
 			return insets;
 		});
+	}
+
+	private static Handler startAppThread() {
+		CompletableFuture<Handler> started = new CompletableFuture<>();
+		new Thread(null, () -> {
+			Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY);
+			Looper.prepare();
+			started.complete(new Handler(Looper.myLooper()));
+			Looper.loop();
+		}, "VoidApp", APP_STACK_BYTES).start();
+		return started.join();
 	}
 
 	public void start() { app.post(this::nativeStart); }
