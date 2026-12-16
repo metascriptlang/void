@@ -1,8 +1,9 @@
 // Void sokol driver — Android app. voidRun is an activity whose root view (android/app
 // VoidAppView.java) renders through the views driver (viewsExports.cms over bridgeAndroid.c on GLES3
 // or bridgeAndroidVulkan.c on Vulkan) and
-// feeds the window event surface (appWindow.ms), as bridgeIosApp.m does on iOS. NativeApp.start runs
-// MsMain, whose main_ calls voidRun, which records the closures and returns; start then adds the view.
+// feeds the window event surface (appWindow.ms), as bridgeIosApp.m does on iOS. NativeApp.start adds
+// the view, whose app thread runs MsMain first; its main_ calls voidRun, which records the closures and
+// returns. The voidAndroidApp* entries run on the UI thread, everything else here on the app thread.
 
 #include <android/log.h>
 #include <android/native_window_jni.h>
@@ -35,7 +36,7 @@ const char *voidAndroidAssetDir(void) { return g_assetRoot; }
 
 static JavaVM *s_vm;
 static jobject s_loader, s_activity, s_view;
-static jmethodID s_setRunning, s_setTextInput, s_detach;
+static jmethodID s_setRunning, s_setTextInput, s_detach, s_newIntent, s_postToApp, s_finishActivity;
 static ANativeWindow *s_window;
 static VoidViewId s_viewId;
 static int s_running, s_started;
@@ -116,7 +117,12 @@ static uint32_t modifiersOf(int meta) {
 	return m;
 }
 
-static int chordHeld(void) { return (s_modifiers & (VOID_MODIFIER_CTRL | VOID_MODIFIER_SUPER)) != 0; }
+static int isChord(uint32_t modifiers) { return (modifiers & (VOID_MODIFIER_CTRL | VOID_MODIFIER_SUPER)) != 0; }
+static int chordHeld(void) { return isChord(s_modifiers); }
+
+static int typesText(int down, int unicode, uint32_t modifiers) {
+	return down && unicode >= 0x20 && unicode != 0x7F && !isChord(modifiers);
+}
 
 static size_t putUtf8(char *out, uint32_t c) {
 	if (c < 0x80) { out[0] = (char)c; return 1; }
@@ -185,20 +191,24 @@ JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativePreedit(JNI
 	textFree(t);
 }
 
-JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeKey(JNIEnv *e, jobject self,
+JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeHandlesKey(JNIEnv *e, jclass cls,
+	jboolean down, jint keyCode, jint metaState, jint unicode) {
+	(void)e; (void)cls;
+	return keyOfAndroid(keyCode) != VOID_KEY_INVALID || typesText(down, unicode, modifiersOf(metaState));
+}
+
+JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeKey(JNIEnv *e, jobject self,
 	jboolean down, jint keyCode, jint metaState, jint repeat, jint unicode) {
 	(void)e; (void)self;
 	s_modifiers = modifiersOf(metaState);
 	const VoidKeyCode code = keyOfAndroid(keyCode);
 	if (code != VOID_KEY_INVALID) voidMobileKey(down ? VOID_EVENT_KEY_DOWN : VOID_EVENT_KEY_UP, code, repeat > 0);
-	const int typed = down && unicode >= 0x20 && unicode != 0x7F && !chordHeld();
-	if (typed) {
+	if (typesText(down, unicode, s_modifiers)) {
 		char utf8[5];
 		const uint32_t c = (uint32_t)unicode;
 		utf8[putUtf8(utf8, c)] = '\0';
 		voidMobileCommit(s_textInput, utf8, &c, 1);
 	}
-	return code != VOID_KEY_INVALID || typed;
 }
 
 JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeTouch(JNIEnv *e, jobject self,
@@ -247,25 +257,26 @@ JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeFocus(JNIEn
 	if (s_viewId != 0) voidMobileSend(focused ? VOID_EVENT_FOCUSED : VOID_EVENT_UNFOCUSED);
 }
 
-JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurface(JNIEnv *e, jobject self, jobject surface, jint width, jint height) {
-	(void)self;
-	s_fbW = width > 0 ? width : 1;
-	s_fbH = height > 0 ? height : 1;
-	if (s_viewId == 0) {
-		s_window = ANativeWindow_fromSurface(e, surface);
-		if (!s_window) voidFail("Android app driver: the view's surface has no native window");
-		s_viewId = voidViewCreate((long long)(intptr_t)s_window, s_fbW, s_fbH, s_scale);
-	} else {
-		voidViewResize(s_viewId, s_fbW, s_fbH, s_scale);
-	}
-	voidMobileSend(VOID_EVENT_RESIZED);
-}
-
 static void dropView(void) {
 	if (s_viewId != 0) voidViewDestroy(s_viewId);
 	s_viewId = 0;
 	if (s_window) ANativeWindow_release(s_window);
 	s_window = NULL;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurface(JNIEnv *e, jobject self, jobject surface, jint width, jint height) {
+	(void)self;
+	s_fbW = width > 0 ? width : 1;
+	s_fbH = height > 0 ? height : 1;
+	if (s_viewId == 0) {
+		s_window = ANativeWindow_fromSurface(e, surface);
+		if (!s_window) return JNI_FALSE;
+		s_viewId = voidViewCreate((long long)(intptr_t)s_window, s_fbW, s_fbH, s_scale);
+	} else {
+		voidViewResize(s_viewId, s_fbW, s_fbH, s_scale);
+	}
+	voidMobileSend(VOID_EVENT_RESIZED);
+	return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurfaceGone(JNIEnv *e, jobject self) {
@@ -345,9 +356,6 @@ void voidAndroidAppStart(JNIEnv *e, jobject root) {
 	check(e, "DisplayMetrics.density");
 	enterFilesDir(e);
 
-	MsMain();
-	if (!s_running) voidFail("NativeApp.start: the program returned without calling voidRun");
-
 	jclass viewClass = appClass(e, "dev.metascript.voidapp.VoidAppView");
 	jobject view = (*e)->NewObject(e, viewClass, (*e)->GetMethodID(e, viewClass, "<init>", "(Landroid/content/Context;)V"), context);
 	check(e, "new VoidAppView");
@@ -355,32 +363,40 @@ void voidAndroidAppStart(JNIEnv *e, jobject root) {
 	s_setRunning = (*e)->GetMethodID(e, viewClass, "setRunning", "(Z)V");
 	s_setTextInput = (*e)->GetMethodID(e, viewClass, "setTextInput", "(Z)V");
 	s_detach = (*e)->GetMethodID(e, viewClass, "detach", "()V");
+	s_newIntent = (*e)->GetMethodID(e, viewClass, "newIntent", "(Landroid/content/Intent;)V");
+	s_postToApp = (*e)->GetMethodID(e, viewClass, "postToApp", "(JJ)V");
+	s_finishActivity = (*e)->GetMethodID(e, viewClass, "finishActivity", "()V");
+	(*e)->CallVoidMethod(e, view, (*e)->GetMethodID(e, viewClass, "start", "()V"));
+	check(e, "VoidAppView.start");
 	(*e)->CallVoidMethod(e, view, (*e)->GetMethodID(e, viewClass, "attach", "(Landroid/widget/FrameLayout;)V"), root);
 	check(e, "VoidAppView.attach");
 	(*e)->PopLocalFrame(e, NULL);
 }
 
-void voidAndroidAppPause(JNIEnv *e) {
-	if (!s_view) return;
-	(*e)->CallVoidMethod(e, s_view, s_setRunning, JNI_FALSE);
-	check(e, "VoidAppView.setRunning");
-	if (s_frameCount > 0) voidMobileSend(VOID_EVENT_SUSPENDED);
+JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeStart(JNIEnv *e, jobject self) {
+	(void)e; (void)self;
+	MsMain();
+	if (!s_running) voidFail("NativeApp.start: the program returned without calling voidRun");
 }
 
-void voidAndroidAppResume(JNIEnv *e) {
-	if (!s_view) return;
-	(*e)->CallVoidMethod(e, s_view, s_setRunning, JNI_TRUE);
-	check(e, "VoidAppView.setRunning");
-	if (s_frameCount > 0) voidMobileSend(VOID_EVENT_RESUMED);
+JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeRunning(JNIEnv *e, jobject self, jboolean on) {
+	(void)e; (void)self;
+	if (s_frameCount > 0) voidMobileSend(on ? VOID_EVENT_RESUMED : VOID_EVENT_SUSPENDED);
 }
+
+static void setRunning(JNIEnv *e, jboolean on) {
+	if (!s_view) return;
+	(*e)->CallVoidMethod(e, s_view, s_setRunning, on);
+	check(e, "VoidAppView.setRunning");
+}
+
+void voidAndroidAppPause(JNIEnv *e) { setRunning(e, JNI_FALSE); }
+void voidAndroidAppResume(JNIEnv *e) { setRunning(e, JNI_TRUE); }
 
 void voidAndroidAppDestroy(JNIEnv *e) {
 	if (!s_view) return;
 	(*e)->CallVoidMethod(e, s_view, s_detach);
 	check(e, "VoidAppView.detach");
-	dropView();
-	(*e)->DeleteGlobalRef(e, s_view);
-	s_view = NULL;
 }
 
 static void (*s_intentHandler)(JNIEnv *, jobject);
@@ -388,9 +404,28 @@ static void (*s_intentHandler)(JNIEnv *, jobject);
 void voidAndroidSetIntentHandler(void (*handler)(JNIEnv *, jobject)) { s_intentHandler = handler; }
 
 void voidAndroidAppNewIntent(JNIEnv *e, jobject intent) {
+	if (!s_view) return;
+	(*e)->CallVoidMethod(e, s_view, s_newIntent, intent);
+	check(e, "VoidAppView.newIntent");
+}
+
+JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeIntent(JNIEnv *e, jobject self, jobject intent) {
+	(void)self;
 	if (!s_intentHandler) return;
 	s_intentHandler(e, intent);
 	check(e, "the intent handler");
+}
+
+void voidAndroidPostToApp(void (*run)(JNIEnv *, void *), void *arg) {
+	JNIEnv *e = voidAndroidEnv();
+	(*e)->CallVoidMethod(e, s_view, s_postToApp, (jlong)(intptr_t)run, (jlong)(intptr_t)arg);
+	check(e, "VoidAppView.postToApp");
+}
+
+JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeRun(JNIEnv *e, jobject self, jlong run, jlong arg) {
+	(void)self;
+	((void (*)(JNIEnv *, void *))(intptr_t)run)(e, (void *)(intptr_t)arg);
+	check(e, "a function given to voidAndroidPostToApp");
 }
 
 JNIEnv *voidAndroidEnv(void) {
@@ -403,9 +438,8 @@ JNIEnv *voidAndroidEnv(void) {
 
 void voidAndroidRequestQuit(void) {
 	JNIEnv *e = voidAndroidEnv();
-	jclass cls = (*e)->GetObjectClass(e, s_activity);
-	(*e)->CallVoidMethod(e, s_activity, (*e)->GetMethodID(e, cls, "finish", "()V"));
-	check(e, "Activity.finish");
+	(*e)->CallVoidMethod(e, s_view, s_finishActivity);
+	check(e, "VoidAppView.finishActivity");
 }
 
 jobject voidAndroidClassLoader(void) { return s_loader; }

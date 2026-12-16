@@ -200,12 +200,14 @@ driver in `bridgeIos.m`: its one `UIView` calls `viewCreate`, `viewResize` and `
 `bridgeAndroidApp.c` is the Android twin of `bridgeIosApp.m`, for the activity Ion's Android
 generator emits. Its one view, `VoidAppView` in the Java library `src/host/android/app`, is a
 `SurfaceView` that hosts the view driver in `bridgeAndroid.c` (EGL, GLES3) from Choreographer
-frames on the main thread, and sends touches, keys, IME text and window insets back as
-`sapp_event` values for `src/host/appWindow.ms`.
+frames, and sends touches, keys, IME text and window insets back as `VoidAppEvent` values for
+`src/host/appWindow.ms`. Everything the program runs goes through the view's app handler, and the
+UI thread never waits for it, so a surface can go away in the middle of a frame: that frame is
+dropped.
 
 - The app compiles `src/host/androidAppEntry.c`, which defines Ion's `NativeApp` entry points,
-  and declares the Java library with Ion's `androidLibrary`. `NativeApp.start` runs `MsMain`;
-  `voidRun` records the closures and returns, and `start` then adds the view. Void imports
+  and declares the Java library with Ion's `androidLibrary`. `NativeApp.start` adds the
+  view and queues `MsMain`, whose `voidRun` records the closures and returns. Void imports
   nothing from Ion; a Neon widget app defines the same entry points, so only a `voidRun` app
   compiles this file.
 - The working directory is the app's files dir; APK assets are not extracted there.
@@ -217,7 +219,9 @@ frames on the main thread, and sends touches, keys, IME text and window insets b
   take a letter's `KeyDown` and send its text alone. Nothing is committed while ctrl or meta is
   held. `setImeRect` has no effect: the IME places its candidates itself.
 - `voidAndroidEnv`, `voidAndroidClassLoader` and `voidAndroidActivity` (`androidApp.h`) let code
-  above Void reach Java from the main thread.
+  above Void reach Java. Views and the activity's window belong to the UI thread, so Java called
+  this way posts what touches them; a Java callback on the UI thread reaches the program with
+  `voidAndroidPostToApp`.
 - An intent that reaches the running activity goes to the handler given to
   `voidAndroidSetIntentHandler`, whole, because a notification tap carries extras and no URL.
 - Demo: `src/examples/iosApp.ms` is built the same way on Android.
