@@ -2,6 +2,7 @@
 #include <string.h>
 #include <webgpu/webgpu.h>
 #include "wgpu.h"
+#include "../externalImage.h"
 
 #define MAX_ENTRIES 64
 #define MAX_BUFFERS 2
@@ -188,6 +189,10 @@ void wgWriteTexture(
 	extent.height = (uint32_t)height;
 	extent.depthOrArrayLayers = (uint32_t)depth;
 	wgpuQueueWriteTexture(queue, &destination, data, (size_t)bytes, &layout, &extent);
+}
+
+void wgCopyExternalImage(int32_t image, WgTexture texture, int32_t mipLevel, int32_t x, int32_t y, int32_t z, int32_t width, int32_t height) {
+	voidExternalImageCopyWgpu(image, queue, texture, mipLevel, x, y, z, width, height);
 }
 
 void wgCopyBufferToBuffer(WgBuffer source, int64_t sourceOffset, WgBuffer destination, int64_t destinationOffset, int64_t bytes) {

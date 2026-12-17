@@ -59,6 +59,7 @@ import {
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyBufferLayout,
 	GPUTexelCopyTextureInfo,
+	GPUExternalImage,
 	GPUTexture,
 	GPUTextureDescriptor,
 	GPUTextureFormat,
@@ -177,6 +178,7 @@ import {
 	wgViewFrom,
 	wgWriteBuffer,
 	wgWriteTexture,
+	wgCopyExternalImage,
 } from "./wgpu.h";
 
 @passC("--use-port=emdawnwebgpu");
@@ -1057,6 +1059,11 @@ export function destroyTexture(texture: GPUTexture): void {
 
 export function nativeTexture(texture: GPUTexture): Ptr<void> {
 	return wgTextureNative(textures[textureRecords.slotIndex(texture.id)].native);
+}
+
+export function copyExternalImageToTexture(source: GPUExternalImage, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+	const native = textures[textureRecords.slotIndex(destination.texture.id)].native;
+	wgCopyExternalImage(source.id, native, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z, size.width, size.height);
 }
 
 export function writeTexture<T>(

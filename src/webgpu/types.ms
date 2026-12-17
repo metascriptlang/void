@@ -997,6 +997,8 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	return bytesPerRow;
 }
 
+export struct GPUExternalImage { id: int32; }
+
 export function bufferCopyRefusal(
 	sourceId: uint32,
 	sourceSize: int64,

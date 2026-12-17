@@ -1350,6 +1350,22 @@ export function checkedCopyTexture(call: string, info: GPUTexelCopyTextureInfo, 
 	checkedCopyRegion(`${call} ${source ? "source" : "destination"}`, textureRecords.slots[t], info, size);
 }
 
+export function checkedExternalImageCopy(sourceId: int32, sourceWidth: int32, sourceHeight: int32, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+	const call = "copyExternalImageToTexture";
+	checkedCopyTexture(call, destination, false, size);
+	const texture = textureRecords.slots[textureRecords.slotIndex(destination.texture.id)];
+	if ((texture.usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) == 0) { stop(`${call} destination: GPUTexture ${texture.id} was created without RENDER_ATTACHMENT`); }
+	if (texture.volume || texture.cube) { stop(`${call} destination: GPUTexture ${texture.id} is not a 2d texture`); }
+	const format = texture.format;
+	if (format != "rgba8unorm" && format != "rgba8unorm-srgb" && format != "bgra8unorm" && format != "bgra8unorm-srgb") {
+		stop(`${call} destination: GPUTexture ${texture.id} is ${format}; Void copies an external image into rgba8unorm or bgra8unorm, with or without -srgb`);
+	}
+	if (size.depthOrArrayLayers != 1) { stop(`${call} size.depthOrArrayLayers ${size.depthOrArrayLayers}, which must be 1`); }
+	if (size.width > sourceWidth || size.height > sourceHeight) {
+		stop(`${call} of ${size.width}x${size.height} overruns external image ${sourceId}, ${sourceWidth}x${sourceHeight}`);
+	}
+}
+
 export function checkedBufferToBuffer(source: GPUBuffer, sourceOffset: int64, destination: GPUBuffer, destinationOffset: int64, size: int64): void {
 	checkedCopyBuffer("copyBufferToBuffer", source, true);
 	checkedCopyBuffer("copyBufferToBuffer", destination, false);

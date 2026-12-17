@@ -37,6 +37,7 @@ import {
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyBufferLayout,
 	GPUTexelCopyTextureInfo,
+	GPUExternalImage,
 	GPUTexture,
 	GPUTextureDescriptor,
 	GPUTextureView,
@@ -128,6 +129,7 @@ import {
 	checkedShutdown,
 	checkedTexture,
 	checkedTextureToTexture,
+	checkedExternalImageCopy,
 	checkedViewRange,
 	checkedViewport,
 	checkedWriteBuffer,
@@ -526,6 +528,18 @@ function destroyPipeline(pipeline: uint32): void {
 	backend.beginUse();
 	defer backend.endUse();
 	backend.writeTexture(destination, data, dataLayout, size);
+}
+
+when (emcc && !voidDummy) {
+	import { voidExternalImageLive, voidExternalImageWidth, voidExternalImageHeight } from "./externalImage.h";
+
+	export function copyExternalImageToTexture(this self: GPUQueue, source: GPUExternalImage, destination: GPUTexelCopyTextureInfo, copySize: GPUExtent3D): void {
+		useDevice("GPUQueue.copyExternalImageToTexture");
+		defer backend.endUse();
+		if (voidExternalImageLive(source.id) == 0) { stop(`copyExternalImageToTexture from external image ${source.id}, which is closed or was never made`); }
+		checkedExternalImageCopy(source.id, voidExternalImageWidth(source.id), voidExternalImageHeight(source.id), destination, copySize);
+		backend.copyExternalImageToTexture(source, destination, copySize);
+	}
 }
 
 @inline export function submit(this self: GPUQueue, commandBuffer: GPUCommandBuffer): void {

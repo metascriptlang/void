@@ -59,6 +59,7 @@ import {
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyBufferLayout,
 	GPUTexelCopyTextureInfo,
+	GPUExternalImage,
 	GPUTexture,
 	GPUTextureDescriptor,
 	GPUTextureFormat,
@@ -1499,6 +1500,22 @@ function rotateOnWholeWrite(index: int32, size: GPUExtent3D): void {
 		textures[index].activeSlot = (textures[index].activeSlot + 1) % textures[index].slotCount;
 		bound.resourcesDirty = true;
 		computeBound.dirty = true;
+	}
+}
+
+when (emcc) {
+	import { voidExternalImageCopyGl } from "../externalImage.h";
+
+	export function copyExternalImageToTexture(source: GPUExternalImage, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+		const index = textureRecords.slotIndex(destination.texture.id);
+		const info = textures[index].info;
+		rotateOnWholeWrite(index, size);
+		const target = textures[index].target;
+		cacheStoreUnit0();
+		cacheBindTextureSampler(0, target, textures[index].names[textures[index].activeSlot], 0);
+		cacheUnpack(target, size.width, size.height);
+		voidExternalImageCopyGl(source.id, target, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z, size.width, size.height, info.pixelFormat, info.pixelType);
+		deferGlErrorCheck("copyExternalImageToTexture", null);
 	}
 }
 

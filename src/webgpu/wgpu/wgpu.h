@@ -33,6 +33,7 @@ WgTexture wgCreateTexture(
 	int32_t sampleCount,
 	const char *label);
 void wgReleaseTexture(WgTexture texture);
+void wgCopyExternalImage(int32_t image, WgTexture texture, int32_t mipLevel, int32_t x, int32_t y, int32_t z, int32_t width, int32_t height);
 void wgWriteTexture(
 	WgTexture texture,
 	const void *data,
