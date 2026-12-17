@@ -60,7 +60,7 @@ when (voidProfiler) {
 		profilerOverlayFeed,
 		profilerOverlaySetMode,
 	} from "../../src/void2d/profilerOverlay";
-	import { fixtureProfiler, fixtureCounters } from "../harness/profilerFixture";
+	import { fixtureProfiler, FIXTURE_BACKEND } from "../harness/profilerFixture";
 }
 import {
 	Tile,
@@ -2385,7 +2385,7 @@ function overlayScene(width: float32, rowHeight: float32, full: boolean): Scene2
 		s.add(s.rect(width, rowHeight, OVERLAY_BACKDROP[k]).at(0.0, top));
 	}
 	when (voidProfiler) {
-		profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+		profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 		profilerOverlaySetMode(full ? OverlayMode.Full : OverlayMode.Minimal);
 	} else {
 		console.log("ui/profilerOverlay: the scene needs a build with -d:voidProfiler");

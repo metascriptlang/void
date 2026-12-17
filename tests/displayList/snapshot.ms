@@ -107,7 +107,7 @@ when (voidProfiler) {
 		profilerOverlaySetMode,
 		profilerOverlayRecord,
 	} from "../../src/void2d/profilerOverlay";
-	import { fixtureProfiler, fixtureCounters } from "../harness/profilerFixture";
+	import { fixtureProfiler, FIXTURE_BACKEND } from "../harness/profilerFixture";
 }
 
 const SNAPSHOT_DIR: string = "tests/displayList";
@@ -1815,7 +1815,7 @@ when (voidSvg) {
 
 when (voidProfiler) {
 	function overlayStream(mode: OverlayMode, w: float32, h: float32, dpi: float32): string {
-		profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+		profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 		profilerOverlaySetMode(mode);
 		begin2d(w, h, dpi);
 		profilerOverlayRecord(w, h, dpi);

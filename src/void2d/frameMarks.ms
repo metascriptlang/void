@@ -4,8 +4,8 @@ import {
 	frameClock, profileNow, profilePresent, MARK_BEGIN, MARK_COMMIT, MARK_PRESENT_START, MARK_PRESENT_END,
 	COUNTER_DRAWS, COUNTER_UI_INSTANCES, COUNTER_SPRITE_INSTANCES, COUNTER_UPLOAD_BYTES,
 	COUNTER_UPLOADS, COUNTER_COVERED_PIXELS, COUNTER_TARGET_PIXELS, COUNTER_OPAQUE_PIXELS,
-	COUNTER_FRAME_PIXELS, COUNTER_SOKOL_DRAWS, COUNTER_SOKOL_PIPELINES, COUNTER_SOKOL_PASSES,
-	COUNTER_SOKOL_BUFFER_BYTES, COUNTER_SOKOL_IMAGE_BYTES, COUNTER_SOKOL_MEASURED,
+	COUNTER_FRAME_PIXELS, COUNTER_DOOR_DRAWS, COUNTER_DOOR_PIPELINES, COUNTER_DOOR_PASSES,
+	COUNTER_DOOR_BUFFER_BYTES, COUNTER_DOOR_IMAGE_BYTES, COUNTER_DOOR_MEASURED,
 	FRAME_OPEN, FRAME_COMMITTED, FRAME_PRESENTED,
 } from "./frameClock";
 when (c) {
@@ -65,12 +65,12 @@ function readCounters(): FrameCounters {
 		spriteInstances: frameClock.counter(COUNTER_SPRITE_INSTANCES),
 		uploadBytes: frameClock.counter(COUNTER_UPLOAD_BYTES),
 		uploads: frameClock.counter(COUNTER_UPLOADS),
-		sokolMeasured: frameClock.counter(COUNTER_SOKOL_MEASURED) != 0,
-		sokolDraws: frameClock.counter(COUNTER_SOKOL_DRAWS),
-		sokolPipelines: frameClock.counter(COUNTER_SOKOL_PIPELINES),
-		sokolPasses: frameClock.counter(COUNTER_SOKOL_PASSES),
-		sokolBufferBytes: frameClock.counter(COUNTER_SOKOL_BUFFER_BYTES),
-		sokolImageBytes: frameClock.counter(COUNTER_SOKOL_IMAGE_BYTES),
+		doorMeasured: frameClock.counter(COUNTER_DOOR_MEASURED) != 0,
+		doorDraws: frameClock.counter(COUNTER_DOOR_DRAWS),
+		doorPipelines: frameClock.counter(COUNTER_DOOR_PIPELINES),
+		doorPasses: frameClock.counter(COUNTER_DOOR_PASSES),
+		doorBufferBytes: frameClock.counter(COUNTER_DOOR_BUFFER_BYTES),
+		doorImageBytes: frameClock.counter(COUNTER_DOOR_IMAGE_BYTES),
 	};
 }
 

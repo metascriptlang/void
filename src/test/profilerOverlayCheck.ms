@@ -5,20 +5,20 @@ import { begin2d, frameEnd, finishRecording } from "../void2d/draw";
 import { uiInstanceCount, uiInstanceField } from "../void2d/displayList";
 import { WORD_UI_ORIGIN_SIZE } from "../void2d/instanceLayout";
 import {
-	OverlayMode, FrameProfiler, FrameCounters, frameProfiler, noCounters,
+	NS_PER_MS, OverlayMode, FrameProfiler, frameProfiler, drawBegin, commit, present,
 } from "../void2d/profiler";
 import { profilerCollect } from "../void2d/frameMarks";
 import {
 	FONT_CHARACTERS, FONT_ROWS, GLYPH_WIDTH, GLYPH_HEIGHT, glyphIndex, glyphRow,
 } from "../void2d/profilerFont";
 import {
-	CellRect, OverlayInk, OverlayModel, OverlayLayout, CHAR_ADVANCE, LINE_ADVANCE,
-	PANEL_PADDING, PANEL_MARGIN, BAR_MAX_HEIGHT, REFRESH_FRAMES,
+	CellRect, OverlayInk, OverlayModel, OverlayLayout, OverlayRow, OverlayTarget, TextRun,
+	CHART_PLOT_HEIGHT, CHART_WIDTH, PANEL_PADDING, PANEL_MARGIN, REFRESH_FRAMES, chartTop,
 	nextMode, overlayModel, layoutOverlay, cellPixels, profilerOverlayMode,
 	profilerOverlaySetMode, profilerOverlayCycle, profilerOverlayFeed, profilerOverlayDue,
 	profilerOverlayRefresh, profilerOverlayVersion, profilerOverlayRecord, recordingHolds,
 } from "../void2d/profilerOverlay";
-import { fixtureProfiler, fixtureCounters } from "../../tests/harness/profilerFixture";
+import { fixtureProfiler, FIXTURE_BACKEND } from "../../tests/harness/profilerFixture";
 
 function count(layout: OverlayLayout, ink: OverlayInk): int32 {
 	let n: int32 = 0;
@@ -28,21 +28,35 @@ function count(layout: OverlayLayout, ink: OverlayInk): int32 {
 	return n;
 }
 
-function lineModel(text: string): OverlayModel {
-	let lines: Vec<string> = new Array(0);
-	lines.push(text);
+function textModel(text: string): OverlayModel {
 	return {
 		mode: OverlayMode.Minimal,
-		lines: lines,
-		drawBuckets: new Array(0),
-		dirtyBuckets: new Array(0),
+		rows: [{ left: [{ text: text, ink: OverlayInk.Text }], right: "" }],
+		paces: [],
+		draws: [],
 	};
 }
 
-function bucketModel(draw: Vec<int32>): OverlayModel {
-	let lines: Vec<string> = new Array(0);
-	lines.push("X");
-	return { mode: OverlayMode.Full, lines: lines, drawBuckets: draw, dirtyBuckets: draw };
+function rowText(row: OverlayRow): string {
+	let out: string = "";
+	for (const run of row.left) { out = out + run.text; }
+	return row.right == "" ? out : out + " " + row.right;
+}
+
+function target(): OverlayTarget {
+	return { width: 890.0, height: 400.0, dpi: 3.0, backend: "gles3" };
+}
+
+function paced(gaps: Vec<int32>): FrameProfiler {
+	const p: FrameProfiler = frameProfiler();
+	let at: int64 = 1000 * NS_PER_MS;
+	for (let i: int32 = -1; i < (gaps.length as int32); i++) {
+		if (i >= 0) { at += (gaps[i] as int64) * NS_PER_MS; }
+		p.drawBegin(at - 4 * NS_PER_MS);
+		p.commit(at - 2 * NS_PER_MS);
+		p.present(at - NS_PER_MS, at);
+	}
+	return p;
 }
 
 test "the font has one seven-row glyph per character and every row fits five bits" {
@@ -74,12 +88,12 @@ test "no two glyphs share a bitmap, space apart" {
 }
 
 test "a digit one is seven runs and a zero thirteen, each lit run one rect" {
-	assert count(layoutOverlay(lineModel("1")), OverlayInk.Text) == 7;
-	assert count(layoutOverlay(lineModel("0")), OverlayInk.Text) == 13;
+	assert count(layoutOverlay(textModel("1")), OverlayInk.Text) == 7;
+	assert count(layoutOverlay(textModel("0")), OverlayInk.Text) == 13;
 }
 
 test "a full stop is two runs of two cells at the glyph's bottom two rows" {
-	const layout = layoutOverlay(lineModel("."));
+	const layout = layoutOverlay(textModel("."));
 	assert count(layout, OverlayInk.Text) == 2;
 	const first: CellRect = layout.rects[1];
 	const second: CellRect = layout.rects[2];
@@ -89,87 +103,59 @@ test "a full stop is two runs of two cells at the glyph's bottom two rows" {
 }
 
 test "the panel is the first rect and holds every other rect" {
-	const model = overlayModel(fixtureProfiler(), fixtureCounters(), OverlayMode.Full);
-	const layout = layoutOverlay(model);
+	const layout = layoutOverlay(overlayModel(fixtureProfiler(), target(), OverlayMode.Full));
 	const panel: CellRect = layout.rects[0];
 	assert panel.ink == OverlayInk.Panel;
 	assert panel.x == 0 && panel.y == 0;
 	assert panel.w == layout.widthCells && panel.h == layout.heightCells;
 	for (const r of layout.rects) {
-		assert r.x >= 0 && r.y >= 0;
+		assert r.x >= 0 && r.y >= 0 && r.w > 0 && r.h > 0;
 		assert r.x + r.w <= panel.w;
 		assert r.y + r.h <= panel.h;
 	}
 }
 
-test "the panel is as wide as its longest line plus padding on both sides" {
-	const layout = layoutOverlay(lineModel("CUR 12.3 MS"));
-	assert layout.widthCells == 11 * 6 + 2 * 2;
-	assert layout.heightCells == 9 + 2 * 2;
-	assert CHAR_ADVANCE == 6 && LINE_ADVANCE == 9 && PANEL_PADDING == 2;
+test "the rows are the target, the scale, then mean and worst-marked bounds of rate, pace and draw" {
+	const full = overlayModel(paced([20, 25, 30]), target(), OverlayMode.Full);
+	assert full.rows.length == 5;
+	assert rowText(full.rows[0]) == "GLES3 [2670X1200]";
+	assert rowText(full.rows[1]) == "3.00X";
+	assert rowText(full.rows[2]) == "FPS:  40.00 [ 33.33  50.00]";
+	assert rowText(full.rows[3]) == "PRE:  25.00 [ 20.00  30.00]";
+	assert rowText(full.rows[4]) == "CPU:   2.00 [  2.00   2.00]";
+	assert full.rows[2].left[1].text == " 33.33" && full.rows[2].left[1].ink == OverlayInk.Worst;
+	assert full.rows[3].left[2].text == " 30.00" && full.rows[3].left[2].ink == OverlayInk.Worst;
+	const minimal = overlayModel(paced([20, 25, 30]), target(), OverlayMode.Minimal);
+	assert minimal.rows.length == 2 && rowText(minimal.rows[0]) == rowText(full.rows[2]);
+	assert minimal.paces.length == 0;
+	const hidden = overlayModel(fixtureProfiler(), target(), OverlayMode.Hidden);
+	assert hidden.rows.length == 0 && layoutOverlay(hidden).rects.length == 0;
 }
 
-test "hidden lays out nothing, minimal two lines, full the readout, counters and two histograms" {
-	const p: FrameProfiler = fixtureProfiler();
-	const c: FrameCounters = fixtureCounters();
-	assert overlayModel(p, c, OverlayMode.Hidden).lines.length == 0;
-	assert layoutOverlay(overlayModel(p, c, OverlayMode.Hidden)).rects.length == 0;
-	assert overlayModel(p, c, OverlayMode.Minimal).lines.length == 2;
-	const full = overlayModel(p, c, OverlayMode.Full);
-	assert full.lines.length == 10;
-	assert full.drawBuckets.length == 10 && full.dirtyBuckets.length == 10;
-	const layout = layoutOverlay(full);
-	assert count(layout, OverlayInk.DrawBar) + count(layout, OverlayInk.Baseline) +
-		count(layout, OverlayInk.DirtyBar) >= 20;
-	assert layout.heightCells ==
-		2 * PANEL_PADDING + 10 * LINE_ADVANCE + 2 * (LINE_ADVANCE + BAR_MAX_HEIGHT + 2);
-}
-
-test "every character any readout can print has a glyph, empty, saturated and N/A included" {
-	const empty: FrameProfiler = frameProfiler();
-	const blank = overlayModel(empty, noCounters(), OverlayMode.Full);
-	assert layoutOverlay(blank).rects.length > 0;
-	const lots: FrameProfiler = fixtureProfiler();
-	lots.frames = 100000;
-	const saturated = overlayModel(lots, fixtureCounters(), OverlayMode.Full);
-	assert layoutOverlay(saturated).rects.length > 0;
-	const unmeasured: FrameCounters = { ...fixtureCounters(), sokolMeasured: false };
-	const noStats = overlayModel(fixtureProfiler(), unmeasured, OverlayMode.Full);
-	assert layoutOverlay(noStats).rects.length > 0;
-}
-
-test "a bar is as tall as its share of the busiest bucket and an empty one is a baseline" {
-	let counts: Vec<int32> = new Array(0);
-	counts.push(4);
-	counts.push(2);
-	counts.push(0);
-	counts.push(1);
-	const layout = layoutOverlay(bucketModel(counts));
-	let heights: Vec<int32> = new Array(0);
-	let baselines: int32 = 0;
-	for (const r of layout.rects) {
-		if (r.ink == OverlayInk.DrawBar) { heights.push(r.h); }
-		if (r.ink == OverlayInk.Baseline) { baselines = baselines + 1; }
+test "an empty profiler shows dashes as wide as the figures" {
+	const none = overlayModel(frameProfiler(), target(), OverlayMode.Full);
+	const some = overlayModel(fixtureProfiler(), target(), OverlayMode.Full);
+	for (let i: int32 = 2; i < 5; i++) {
+		assert rowText(none.rows[i]).includes("--");
+		assert rowText(none.rows[i]).length == rowText(some.rows[i]).length;
 	}
-	assert heights.length == 3;
-	assert heights[0] == BAR_MAX_HEIGHT;
-	assert heights[1] == (2 * BAR_MAX_HEIGHT) / 4;
-	assert heights[2] == 1;
-	assert baselines == 2;
+	assert layoutOverlay(none).widthCells == layoutOverlay(some).widthCells;
 }
 
-test "bars of one histogram stand on one floor" {
-	let counts: Vec<int32> = new Array(0);
-	counts.push(4);
-	counts.push(1);
-	const layout = layoutOverlay(bucketModel(counts));
-	let floor: int32 = -1;
+test "the chart is one column a frame, the newest at the right, and a hitch is the tall one" {
+	const m = overlayModel(paced([10, 10, 60, 10]), target(), OverlayMode.Full);
+	assert chartTop(m.paces) == 68 * NS_PER_MS;
+	assert chartTop([10 * NS_PER_MS]) == 34 * NS_PER_MS;
+	const layout = layoutOverlay(m);
+	let columns: Vec<CellRect> = [];
 	for (const r of layout.rects) {
-		if (r.ink != OverlayInk.DrawBar) { continue; }
-		if (floor < 0) { floor = r.y + r.h; }
-		assert r.y + r.h == floor;
+		if (r.ink == OverlayInk.Pace && r.w == 1 && r.h != 1) { columns.push(r); }
 	}
-	assert floor > 0;
+	const right: int32 = PANEL_PADDING + CHART_WIDTH - 2;
+	const hitch: CellRect = columns[columns.length - 2];
+	assert columns[columns.length - 1].x == right && hitch.x == right - 1;
+	assert hitch.h > CHART_PLOT_HEIGHT / 2;
+	assert count(layout, OverlayInk.Frame) == 4;
 }
 
 test "the mode cycles hidden, minimal, full and back" {
@@ -184,52 +170,52 @@ test "the mode cycles hidden, minimal, full and back" {
 	assert profilerOverlayMode() == OverlayMode.Hidden;
 }
 
-test "a cell is two logical pixels rounded to whole device pixels and never below one" {
-	assert cellPixels(1.0) == 2;
-	assert cellPixels(1.5) == 3;
-	assert cellPixels(2.0) == 4;
-	assert cellPixels(1.25) == 3;
-	assert cellPixels(1.2) == 2;
+test "a cell is one logical pixel rounded to whole device pixels and never below one" {
+	assert cellPixels(1.0) == 1;
+	assert cellPixels(1.5) == 2;
+	assert cellPixels(2.0) == 2;
+	assert cellPixels(1.25) == 1;
+	assert cellPixels(3.0) == 3;
 	assert cellPixels(0.25) == 1;
 }
 
 test "the readout is rebuilt every fifteen recorded frames and on a mode change, not between" {
 	const p: FrameProfiler = fixtureProfiler();
-	profilerOverlayFeed(p, fixtureCounters());
+	profilerOverlayFeed(p, FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Full);
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	const built: int32 = profilerOverlayVersion();
 	assert !profilerOverlayDue();
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	assert profilerOverlayVersion() == built;
 	p.frames = p.frames + REFRESH_FRAMES - 1;
 	assert !profilerOverlayDue();
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	assert profilerOverlayVersion() == built;
 	p.frames = p.frames + 1;
 	assert profilerOverlayDue();
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	assert profilerOverlayVersion() == built + 1;
 	profilerOverlaySetMode(OverlayMode.Minimal);
 	assert profilerOverlayDue();
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	assert profilerOverlayVersion() == built + 2;
 }
 
 test "a hidden overlay is never due and rebuilds nothing" {
-	profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Hidden);
 	const before: int32 = profilerOverlayVersion();
 	assert !profilerOverlayDue();
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	assert profilerOverlayVersion() == before;
 }
 
 test "a profiler whose frame count fell below the last build is rebuilt at once" {
 	const p: FrameProfiler = fixtureProfiler();
-	profilerOverlayFeed(p, fixtureCounters());
+	profilerOverlayFeed(p, FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Full);
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	assert !profilerOverlayDue();
 	p.frames = 3;
 	assert profilerOverlayDue();
@@ -249,12 +235,12 @@ test "switching the overlay on, cycling it and refreshing it leave a host scene 
 	profilerCollect();
 	assert !s.isDirty();
 	const retained: int32 = s.view.context.uiInstanceTotal;
-	profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Full);
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	profilerOverlayCycle();
 	profilerOverlayCycle();
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(384.0, 280.0, 1.0);
 	assert !s.isDirty();
 	assert s.dirty.length == 0;
 	assert !s.structureChanged;
@@ -262,7 +248,7 @@ test "switching the overlay on, cycling it and refreshing it leave a host scene 
 }
 
 test "recording the overlay puts its panel against the right and top margins in device pixels" {
-	profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Full);
 	begin2d(384.0, 280.0, 1.0);
 	profilerOverlayRecord(384.0, 280.0, 1.0);
@@ -271,13 +257,13 @@ test "recording the overlay puts its panel against the right and top margins in 
 	const x: float32 = uiInstanceField(0, WORD_UI_ORIGIN_SIZE);
 	const y: float32 = uiInstanceField(0, WORD_UI_ORIGIN_SIZE + 1);
 	const w: float32 = uiInstanceField(0, WORD_UI_ORIGIN_SIZE + 2);
-	assert x + w == (384 - PANEL_MARGIN * 2) as float32;
-	assert y == (PANEL_MARGIN * 2) as float32;
+	assert x + w == (384 - PANEL_MARGIN) as float32;
+	assert y == (PANEL_MARGIN) as float32;
 	frameEnd();
 }
 
 test "at a fractional DPI every recorded edge is a whole device pixel" {
-	profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Full);
 	begin2d(384.0, 160.0, 1.5);
 	profilerOverlayRecord(384.0, 160.0, 1.5);
@@ -293,7 +279,7 @@ test "at a fractional DPI every recorded edge is a whole device pixel" {
 }
 
 test "a narrower framebuffer than the panel pins the panel to the left edge" {
-	profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Full);
 	begin2d(20.0, 280.0, 1.0);
 	profilerOverlayRecord(20.0, 280.0, 1.0);

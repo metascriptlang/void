@@ -1,32 +1,37 @@
 import { Color, rgba, identity2d } from "./types";
 import { BlendMode } from "../gpu/state";
-import { InstanceMode, uiInstance } from "./instance";
+import { InstanceMode, UiInstance, uiInstance } from "./instance";
 import { DrawContext2D, useContext, currentContext } from "./displayList";
 import { openBracket, startContext, finishRecording, drawUiInstance } from "./draw";
 import { contextGeneration } from "../gpu/door";
+import { doorBackendName, doorValid } from "../gpu/doorGpu";
 import {
-	FrameProfiler, FrameCounters, OverlayMode, readoutLines, counterLines, noCounters,
+	DurationRing, FrameProfiler, OverlayMode, NS_PER_MS, PACE_FRAMES, ringAt, ringCount,
 } from "./profiler";
-import { frameStats, lastFrameCounters } from "./frameMarks";
+import { frameStats } from "./frameMarks";
 import { GLYPH_WIDTH, GLYPH_HEIGHT, glyphIndex, glyphRow } from "./profilerFont";
 
 export const CHAR_ADVANCE: int32 = GLYPH_WIDTH + 1;
-export const LINE_ADVANCE: int32 = GLYPH_HEIGHT + 2;
-export const PANEL_PADDING: int32 = 2;
-export const PANEL_MARGIN: int32 = 4;
-export const CELL_LOGICAL: float32 = 2.0;
-export const BAR_WIDTH: int32 = 3;
-export const BAR_GAP: int32 = 1;
-export const BAR_MAX_HEIGHT: int32 = GLYPH_HEIGHT;
-export const HISTOGRAM_BLOCK: int32 = LINE_ADVANCE + BAR_MAX_HEIGHT + 2;
+export const LINE_ADVANCE: int32 = GLYPH_HEIGHT + 3;
+export const PANEL_PADDING: int32 = 4;
+export const PANEL_MARGIN: int32 = 6;
+export const PANEL_RADIUS: int32 = 5;
+export const CELL_LOGICAL: float32 = 1.0;
+export const CHART_WIDTH: int32 = PACE_FRAMES + 2;
+export const CHART_PLOT_HEIGHT: int32 = 32;
+export const CHART_HEIGHT: int32 = CHART_PLOT_HEIGHT + 2;
+export const CHART_GRID: int32 = 20;
+export const CHART_LEAST_NS: int64 = 34 * NS_PER_MS;
 export const REFRESH_FRAMES: int32 = 15;
 
 export enum OverlayInk {
 	Panel,
 	Text,
-	Baseline,
-	DrawBar,
-	DirtyBar,
+	Worst,
+	Pace,
+	Draw,
+	Frame,
+	Grid,
 }
 
 export struct CellRect {
@@ -37,11 +42,29 @@ export struct CellRect {
 	ink: OverlayInk;
 }
 
+export struct TextRun {
+	text: string;
+	ink: OverlayInk;
+}
+
+export struct OverlayRow {
+	left: Vec<TextRun>;
+	right: string;
+}
+
+// What the panel draws into, and the backend that draws it ("" when no device is open).
+export struct OverlayTarget {
+	width: float32;
+	height: float32;
+	dpi: float32;
+	backend: string;
+}
+
 export struct OverlayModel {
 	mode: OverlayMode;
-	lines: Vec<string>;
-	drawBuckets: Vec<int32>;
-	dirtyBuckets: Vec<int32>;
+	rows: Vec<OverlayRow>;
+	paces: Vec<int64>;
+	draws: Vec<int64>;
 }
 
 export struct OverlayLayout {
@@ -58,35 +81,108 @@ export function nextMode(mode: OverlayMode): OverlayMode {
 	};
 }
 
-function copyBuckets(counts: Vec<int32>): Vec<int32> {
-	let out: Vec<int32> = new Array(0);
-	for (let i: int32 = 0; i < (counts.length as int32); i++) { out.push(counts[i]); }
+// `value` / 100 with two decimals, right-aligned in six characters.
+export function formatHundredths(value: int64): string {
+	const fraction: int64 = value % 100;
+	let out: string = `${value / 100}.${fraction < 10 ? "0" : ""}${fraction}`;
+	while ((out.length as int32) < 6) { out = " " + out; }
+	return out;
+}
+
+function hundredthsOfMs(ns: int64): int64 { return (ns + NS_PER_MS / 200) / (NS_PER_MS / 100); }
+
+function hundredthsOfFps(ns: int64): int64 { return (100000 * NS_PER_MS + ns / 2) / ns; }
+
+struct RingSpan {
+	mean: int64;
+	least: int64;
+	most: int64;
+}
+
+function spanOf(r: DurationRing): RingSpan {
+	const n: int32 = r.ringCount();
+	let total: int64 = 0;
+	let least: int64 = r.ringAt(0);
+	let most: int64 = least;
+	for (let i: int32 = 0; i < n; i++) {
+		const ns: int64 = r.ringAt(i);
+		total = total + ns;
+		if (ns < least) { least = ns; }
+		if (ns > most) { most = ns; }
+	}
+	return { mean: total / (n as int64), least: least, most: most };
+}
+
+function plainRow(left: string, right: string): OverlayRow {
+	return { left: [{ text: left, ink: OverlayInk.Text }], right: right };
+}
+
+const NO_FIGURES: string = "    -- [    --     --]";
+
+// The rate frames reach the screen at, present to present: its mean, then the slowest and fastest.
+function fpsRow(p: FrameProfiler): OverlayRow {
+	if (p.paces.ringCount() == 0) { return plainRow("FPS: " + NO_FIGURES, ""); }
+	const span: RingSpan = spanOf(p.paces);
+	if (span.least == 0) { return plainRow("FPS: " + NO_FIGURES, ""); }
+	return { right: "", left: [
+		{ text: `FPS: ${formatHundredths(hundredthsOfFps(span.mean))} [`, ink: OverlayInk.Text },
+		{ text: formatHundredths(hundredthsOfFps(span.most)), ink: OverlayInk.Worst },
+		{ text: ` ${formatHundredths(hundredthsOfFps(span.least))}]`, ink: OverlayInk.Text },
+	] };
+}
+
+function msRow(label: string, ink: OverlayInk, r: DurationRing): OverlayRow {
+	let runs: Vec<TextRun> = [{ text: label, ink: ink }];
+	if (r.ringCount() == 0) {
+		runs.push({ text: NO_FIGURES, ink: OverlayInk.Text });
+		return { left: runs, right: "" };
+	}
+	const span: RingSpan = spanOf(r);
+	const mean: string = formatHundredths(hundredthsOfMs(span.mean));
+	const least: string = formatHundredths(hundredthsOfMs(span.least));
+	runs.push({ text: `${mean} [${least} `, ink: OverlayInk.Text });
+	runs.push({ text: formatHundredths(hundredthsOfMs(span.most)), ink: OverlayInk.Worst });
+	runs.push({ text: "]", ink: OverlayInk.Text });
+	return { left: runs, right: "" };
+}
+
+function wholeText(value: float32): string { return `${(value + 0.5) as int32}`; }
+
+function samplesOf(r: DurationRing): Vec<int64> {
+	let out: Vec<int64> = [];
+	for (let i: int32 = 0; i < r.ringCount(); i++) { out.push(r.ringAt(i)); }
 	return out;
 }
 
 export function overlayModel(
 	p: FrameProfiler,
-	counters: FrameCounters,
+	target: OverlayTarget,
 	mode: OverlayMode,
 ): OverlayModel {
-	let lines: Vec<string> = p.readoutLines(mode);
-	if (mode == OverlayMode.Full) {
-		for (const line of counterLines(counters)) { lines.push(line); }
-		return {
-			mode: mode,
-			lines: lines,
-			drawBuckets: copyBuckets(p.drawHistogram.counts),
-			dirtyBuckets: copyBuckets(p.dirtyHistogram.counts),
-		};
+	let rows: Vec<OverlayRow> = [];
+	if (mode == OverlayMode.Hidden) { return { mode: mode, rows: rows, paces: [], draws: [] }; }
+	const full: boolean = mode == OverlayMode.Full;
+	if (full) {
+		const scale: string = formatHundredths(((target.dpi as float64) * 100.0 + 0.5) as int64);
+		rows.push(plainRow(target.backend.toUpperCase(),
+			`[${wholeText(target.width * target.dpi)}X${wholeText(target.height * target.dpi)}]`));
+		rows.push(plainRow(scale.trim() + "X", ""));
 	}
-	return { mode: mode, lines: lines, drawBuckets: new Array(0), dirtyBuckets: new Array(0) };
+	rows.push(fpsRow(p));
+	rows.push(msRow("PRE: ", OverlayInk.Pace, p.paces));
+	if (!full) { return { mode: mode, rows: rows, paces: [], draws: [] }; }
+	rows.push(msRow("CPU: ", OverlayInk.Draw, p.paceDraws));
+	return { mode: mode, rows: rows, paces: samplesOf(p.paces), draws: samplesOf(p.paceDraws) };
 }
+
+function runWidth(text: string): int32 { return (text.length as int32) * CHAR_ADVANCE; }
 
 function textRects(
 	ref rects: Vec<CellRect>,
 	text: string,
 	left: int32,
 	top: int32,
+	ink: OverlayInk,
 ): void {
 	const length: int32 = text.length as int32;
 	for (let c: int32 = 0; c < length; c++) {
@@ -104,85 +200,101 @@ function textRects(
 				while (column < GLYPH_WIDTH && (bits & (1 << (GLYPH_WIDTH - 1 - column))) != 0) {
 					column = column + 1;
 				}
-				rects.push({
-					x: glyphLeft + start,
-					y: top + row,
-					w: column - start,
-					h: 1,
-					ink: OverlayInk.Text,
-				});
+				rects.push({ x: glyphLeft + start, y: top + row, w: column - start, h: 1, ink: ink });
 			}
 		}
 	}
 }
 
-function peak(buckets: Vec<int32>): int32 {
-	let most: int32 = 0;
-	for (let i: int32 = 0; i < (buckets.length as int32); i++) {
-		if (buckets[i] > most) { most = buckets[i]; }
-	}
-	return most;
+// The duration at the top of the chart: CHART_LEAST_NS doubled until the slowest sample fits, so
+// the scale holds still while the pace does.
+export function chartTop(samples: Vec<int64>): int64 {
+	let most: int64 = 0;
+	for (const ns of samples) { if (ns > most) { most = ns; } }
+	let top: int64 = CHART_LEAST_NS;
+	while (top < most) { top = top * 2; }
+	return top;
 }
 
-function barRects(
+// One column a sample, the newest at the right; a column spans from the sample before it, so the
+// run reads as a line.
+function lineRects(
 	ref rects: Vec<CellRect>,
-	buckets: Vec<int32>,
+	samples: Vec<int64>,
+	scale: int64,
+	left: int32,
 	top: int32,
 	ink: OverlayInk,
 ): void {
-	const most: int32 = peak(buckets);
-	const floor: int32 = top + BAR_MAX_HEIGHT;
-	for (let i: int32 = 0; i < (buckets.length as int32); i++) {
-		const left: int32 = PANEL_PADDING + i * (BAR_WIDTH + BAR_GAP);
-		if (buckets[i] == 0) {
-			rects.push({ x: left, y: floor - 1, w: BAR_WIDTH, h: 1, ink: OverlayInk.Baseline });
-			continue;
-		}
-		const raw: int32 = (buckets[i] * BAR_MAX_HEIGHT) / most;
-		const height: int32 = raw < 1 ? 1 : raw;
-		rects.push({ x: left, y: floor - height, w: BAR_WIDTH, h: height, ink: ink });
+	const n: int32 = samples.length as int32;
+	const last: int64 = (CHART_PLOT_HEIGHT - 1) as int64;
+	let before: int32 = -1;
+	for (let i: int32 = 0; i < n; i++) {
+		const up: int32 = (samples[i] * last / scale) as int32;
+		const y: int32 = CHART_PLOT_HEIGHT - 1 - up;
+		const from: int32 = before < 0 || y < before ? y : before;
+		const to: int32 = before > y ? before : y;
+		rects.push({
+			x: left + PACE_FRAMES - n + i, y: top + from, w: 1, h: to - from + 1, ink: ink,
+		});
+		before = y;
 	}
 }
 
+function chartRects(ref rects: Vec<CellRect>, m: OverlayModel, left: int32, top: int32): void {
+	const right: int32 = left + CHART_WIDTH - 1;
+	const bottom: int32 = top + CHART_HEIGHT - 1;
+	for (let x: int32 = left + CHART_GRID; x < right; x += CHART_GRID) {
+		rects.push({ x: x, y: top + 1, w: 1, h: CHART_PLOT_HEIGHT, ink: OverlayInk.Grid });
+	}
+	rects.push({ x: left, y: top, w: CHART_WIDTH, h: 1, ink: OverlayInk.Frame });
+	rects.push({ x: left, y: bottom, w: CHART_WIDTH, h: 1, ink: OverlayInk.Frame });
+	rects.push({ x: left, y: top + 1, w: 1, h: CHART_PLOT_HEIGHT, ink: OverlayInk.Frame });
+	rects.push({ x: right, y: top + 1, w: 1, h: CHART_PLOT_HEIGHT, ink: OverlayInk.Frame });
+	const scale: int64 = Math.max(chartTop(m.paces), chartTop(m.draws));
+	lineRects(rects, m.draws, scale, left + 1, top + 1, OverlayInk.Draw);
+	lineRects(rects, m.paces, scale, left + 1, top + 1, OverlayInk.Pace);
+}
+
 export function layoutOverlay(m: OverlayModel): OverlayLayout {
-	let rects: Vec<CellRect> = new Array(0);
-	const lineCount: int32 = m.lines.length as int32;
-	if (lineCount == 0) { return { rects: rects, widthCells: 0, heightCells: 0 }; }
-	const bars: boolean = m.mode == OverlayMode.Full && (m.drawBuckets.length as int32) > 0;
-	let widest: int32 = 0;
-	for (const line of m.lines) {
-		const width: int32 = (line.length as int32) * CHAR_ADVANCE;
+	let rects: Vec<CellRect> = [];
+	const rowCount: int32 = m.rows.length as int32;
+	if (rowCount == 0) { return { rects: rects, widthCells: 0, heightCells: 0 }; }
+	const full: boolean = m.mode == OverlayMode.Full;
+	let widest: int32 = full ? CHART_WIDTH : 0;
+	for (const row of m.rows) {
+		let width: int32 = row.right == "" ? 0 : runWidth(" " + row.right);
+		for (const run of row.left) { width = width + runWidth(run.text); }
 		if (width > widest) { widest = width; }
 	}
-	if (bars) {
-		const barsWidth: int32 = (m.drawBuckets.length as int32) * (BAR_WIDTH + BAR_GAP);
-		if (barsWidth > widest) { widest = barsWidth; }
-	}
 	const widthCells: int32 = widest + 2 * PANEL_PADDING;
-	const heightCells: int32 = 2 * PANEL_PADDING + lineCount * LINE_ADVANCE +
-		(bars ? 2 * HISTOGRAM_BLOCK : 0);
+	const heightCells: int32 = 2 * PANEL_PADDING + rowCount * LINE_ADVANCE +
+		(full ? CHART_HEIGHT : 0);
 	rects.push({ x: 0, y: 0, w: widthCells, h: heightCells, ink: OverlayInk.Panel });
-	for (let i: int32 = 0; i < lineCount; i++) {
-		textRects(rects, m.lines[i], PANEL_PADDING, PANEL_PADDING + i * LINE_ADVANCE);
+	for (let i: int32 = 0; i < rowCount; i++) {
+		const row: OverlayRow = m.rows[i];
+		const top: int32 = PANEL_PADDING + i * LINE_ADVANCE;
+		let left: int32 = PANEL_PADDING;
+		for (const run of row.left) {
+			textRects(rects, run.text, left, top, run.ink);
+			left = left + runWidth(run.text);
+		}
+		textRects(rects, row.right, PANEL_PADDING + widest - runWidth(row.right), top,
+			OverlayInk.Text);
 	}
-	if (bars) {
-		const drawTop: int32 = PANEL_PADDING + lineCount * LINE_ADVANCE;
-		textRects(rects, "DRAW", PANEL_PADDING, drawTop);
-		barRects(rects, m.drawBuckets, drawTop + LINE_ADVANCE, OverlayInk.DrawBar);
-		const dirtyTop: int32 = drawTop + HISTOGRAM_BLOCK;
-		textRects(rects, "DIRTY", PANEL_PADDING, dirtyTop);
-		barRects(rects, m.dirtyBuckets, dirtyTop + LINE_ADVANCE, OverlayInk.DirtyBar);
-	}
+	if (full) { chartRects(rects, m, PANEL_PADDING, PANEL_PADDING + rowCount * LINE_ADVANCE); }
 	return { rects: rects, widthCells: widthCells, heightCells: heightCells };
 }
 
 function inkColor(ink: OverlayInk): Color {
 	return match (ink) {
-		OverlayInk.Panel => rgba(0.0, 0.0, 0.0, 0.667),
-		OverlayInk.Text => rgba(0.2, 1.0, 0.2, 1.0),
-		OverlayInk.Baseline => rgba(0.2, 0.4, 0.2, 1.0),
-		OverlayInk.DrawBar => rgba(0.3, 0.75, 1.0, 1.0),
-		OverlayInk.DirtyBar => rgba(1.0, 0.7, 0.25, 1.0),
+		OverlayInk.Panel => rgba(0.0, 0.0, 0.0, 0.7),
+		OverlayInk.Text => rgba(1.0, 1.0, 1.0, 1.0),
+		OverlayInk.Worst => rgba(1.0, 0.35, 0.3, 1.0),
+		OverlayInk.Pace => rgba(0.35, 0.65, 1.0, 1.0),
+		OverlayInk.Draw => rgba(0.3, 0.9, 0.4, 1.0),
+		OverlayInk.Frame => rgba(0.6, 0.6, 0.6, 1.0),
+		OverlayInk.Grid => rgba(0.3, 0.3, 0.3, 1.0),
 	};
 }
 
@@ -192,10 +304,12 @@ export function cellPixels(dpi: float32): int32 {
 }
 
 let overlayMode: OverlayMode = OverlayMode.Hidden;
-let liveSource: boolean = true;
 let source: FrameProfiler = frameStats;
-let sourceCounters: FrameCounters = noCounters();
-let model: OverlayModel = overlayModel(frameStats, noCounters(), OverlayMode.Hidden);
+let fedBackend: string | null = null;
+let model: OverlayModel = { mode: OverlayMode.Hidden, rows: [], paces: [], draws: [] };
+let modelWidth: float32 = 0.0;
+let modelHeight: float32 = 0.0;
+let modelDpi: float32 = 0.0;
 let modelDirty: boolean = true;
 let modelVersion: int32 = 0;
 let modelFrames: int32 = 0;
@@ -211,16 +325,16 @@ export function profilerOverlayCycle(): void {
 	profilerOverlaySetMode(nextMode(overlayMode));
 }
 
-export function profilerOverlayFeed(p: FrameProfiler, counters: FrameCounters): void {
-	liveSource = false;
+// Draws `p` as `backend`'s in place of the live frames, for a picture that is the same every run.
+export function profilerOverlayFeed(p: FrameProfiler, backend: string): void {
 	source = p;
-	sourceCounters = counters;
+	fedBackend = backend;
 	modelDirty = true;
 }
 
 export function profilerOverlayFeedLive(): void {
-	liveSource = true;
 	source = frameStats;
+	fedBackend = null;
 	modelDirty = true;
 }
 
@@ -233,10 +347,14 @@ export function profilerOverlayDue(): boolean {
 	return frames < modelFrames || frames - modelFrames >= REFRESH_FRAMES;
 }
 
-export function profilerOverlayRefresh(): void {
+export function profilerOverlayRefresh(w: float32, h: float32, dpi: float32): void {
+	if (w != modelWidth || h != modelHeight || dpi != modelDpi) { modelDirty = true; }
 	if (!profilerOverlayDue()) { return; }
-	const counters: FrameCounters = liveSource ? lastFrameCounters() : sourceCounters;
-	model = overlayModel(source, counters, overlayMode);
+	const backend: string = fedBackend ?? (doorValid() ? doorBackendName() : "");
+	model = overlayModel(source, { width: w, height: h, dpi: dpi, backend: backend }, overlayMode);
+	modelWidth = w;
+	modelHeight = h;
+	modelDpi = dpi;
 	modelFrames = source.frames;
 	modelDirty = false;
 	modelVersion = modelVersion + 1;
@@ -248,8 +366,9 @@ function recordLayout(layout: OverlayLayout, w: float32, h: float32, dpi: float3
 	const right: int32 = framebufferWidth - (layout.widthCells + PANEL_MARGIN) * cell;
 	const left: int32 = right < 0 ? 0 : right;
 	const top: int32 = PANEL_MARGIN * cell;
+	const radius: float32 = ((PANEL_RADIUS * cell) as float32) / dpi;
 	for (const r of layout.rects) {
-		drawUiInstance(0 as uint32, BlendMode.Alpha, uiInstance(
+		let rect: UiInstance = uiInstance(
 			InstanceMode.Box,
 			identity2d(),
 			((left + r.x * cell) as float32) / dpi,
@@ -257,13 +376,15 @@ function recordLayout(layout: OverlayLayout, w: float32, h: float32, dpi: float3
 			((r.w * cell) as float32) / dpi,
 			((r.h * cell) as float32) / dpi,
 			inkColor(r.ink),
-		));
+		);
+		if (r.ink == OverlayInk.Panel) { rect.uvRadii = [radius, radius, radius, radius]; }
+		drawUiInstance(0 as uint32, BlendMode.Alpha, rect);
 	}
 }
 
 export function profilerOverlayRecord(w: float32, h: float32, dpi: float32): void {
 	if (overlayMode == OverlayMode.Hidden) { return; }
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(w, h, dpi);
 	recordLayout(layoutOverlay(model), w, h, dpi);
 }
 
@@ -294,7 +415,7 @@ export function profilerPrepare(w: float32, h: float32, dpi: float32): void {
 	}
 	if (overlayMode == OverlayMode.Hidden) { return; }
 	const host: DrawContext2D = currentContext();
-	profilerOverlayRefresh();
+	profilerOverlayRefresh(w, h, dpi);
 	useContext(overlayContext);
 	openBracket(w, h, dpi);
 	if (!recordingHolds(

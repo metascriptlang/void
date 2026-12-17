@@ -1,11 +1,9 @@
 export const RING_CAPACITY: int32 = 1000;
-export const PACE_FRAMES: int32 = 60;
+export const PACE_FRAMES: int32 = 160;
 export const NO_STAMP: int64 = -1;
 export const NS_PER_MS: int64 = 1000000;
 // A longer gap between two presents is a still screen waiting for a change, not a slow frame.
 export const STILL_NS: int64 = 250 * NS_PER_MS;
-export const FRAME_COUNT_SATURATION: int32 = 99999;
-export const BUCKET_EDGES_MS: Vec<int32> = [4, 6, 8, 10, 12, 15, 18, 25, 40];
 
 export enum OverlayMode {
 	Hidden,
@@ -50,6 +48,11 @@ export function ringPush(this r: DurationRing, ns: int64): void {
 	r.last = ns;
 }
 
+// Sample `i` counted from the oldest.
+export function ringAt(this r: DurationRing, i: int32): int64 {
+	return r.samples[(r.oldest + i) % r.ringCount()];
+}
+
 export function ringSorted(this r: DurationRing): number[] {
 	const sorted: number[] = new Array(0);
 	const n: int32 = r.ringCount();
@@ -79,36 +82,6 @@ export function ringMax(this r: DurationRing): int64 {
 	return r.ringPercentile(100);
 }
 
-export interface BucketHistogram {
-	counts: Vec<int32>;
-	count: int32;
-	sumNs: int64;
-	maxNs: int64;
-}
-
-export function bucketHistogram(): BucketHistogram {
-	let counts: Vec<int32> = new Array(0);
-	for (let i: int32 = 0; i <= (BUCKET_EDGES_MS.length as int32); i++) { counts.push(0); }
-	return { counts: counts, count: 0, sumNs: 0, maxNs: 0 };
-}
-
-export function bucketIndex(ns: int64): int32 {
-	durationCheck(ns, "a histogram sample");
-	const edges: int32 = BUCKET_EDGES_MS.length as int32;
-	for (let i: int32 = 0; i < edges; i++) {
-		if (ns < (BUCKET_EDGES_MS[i] as int64) * NS_PER_MS) { return i; }
-	}
-	return edges;
-}
-
-export function histogramRecord(this h: BucketHistogram, ns: int64): void {
-	const i: int32 = bucketIndex(ns);
-	h.counts[i] = h.counts[i] + 1;
-	h.count = h.count + 1;
-	h.sumNs = h.sumNs + ns;
-	if (ns > h.maxNs) { h.maxNs = ns; }
-}
-
 export enum FramePhase {
 	Idle,
 	Drawing,
@@ -129,11 +102,10 @@ export struct FrameRecord {
 export interface FrameProfiler {
 	draws: DurationRing;
 	paces: DurationRing;
+	paceDraws: DurationRing;
 	presentedAt: int64;
 	dirtyToPresent: DurationRing;
 	inputLatency: DurationRing;
-	drawHistogram: BucketHistogram;
-	dirtyHistogram: BucketHistogram;
 	frames: int32;
 	phase: FramePhase;
 	dirtyAt: int64;
@@ -153,11 +125,10 @@ export function frameProfiler(): FrameProfiler {
 	return {
 		draws: durationRing(RING_CAPACITY),
 		paces: durationRing(PACE_FRAMES),
+		paceDraws: durationRing(PACE_FRAMES),
 		presentedAt: NO_STAMP,
 		dirtyToPresent: durationRing(RING_CAPACITY),
 		inputLatency: durationRing(RING_CAPACITY),
-		drawHistogram: bucketHistogram(),
-		dirtyHistogram: bucketHistogram(),
 		frames: 0,
 		phase: FramePhase.Idle,
 		dirtyAt: NO_STAMP,
@@ -264,12 +235,11 @@ export function present(
 	p.draws.ringPush(drawNs);
 	if (p.presentedAt != NO_STAMP && presentEnd - p.presentedAt < STILL_NS) {
 		p.paces.ringPush(presentEnd - p.presentedAt);
+		p.paceDraws.ringPush(drawNs);
 	}
 	p.presentedAt = presentEnd;
-	p.drawHistogram.histogramRecord(drawNs);
 	if (dirtyNs != NO_STAMP) {
 		p.dirtyToPresent.ringPush(dirtyNs);
-		p.dirtyHistogram.histogramRecord(dirtyNs);
 	}
 	if (inputNs != NO_STAMP) { p.inputLatency.ringPush(inputNs); }
 	return {
@@ -284,68 +254,18 @@ export function present(
 	};
 }
 
-function padLeft(text: string, width: int32): string {
-	let out: string = text;
-	while ((out.length as int32) < width) { out = " " + out; }
-	return out;
-}
-
-export function formatMs(ns: int64): string {
-	durationCheck(ns, "a formatted duration");
-	const tenths: int64 = (ns + 50000) / 100000;
-	const whole: int64 = tenths / 10;
-	const fraction: int64 = tenths % 10;
-	return padLeft(`${whole}.${fraction}`, 5) + " MS";
-}
-
-const NO_READING: string = "   -- MS";
-
-// The rate frames reach the screen at, over the last PACE_FRAMES presents: the GPU's and the
-// display's pace, where CUR is the CPU's draw time alone.
-function paceLine(p: FrameProfiler): string {
-	const n: int32 = p.paces.ringCount();
-	if (n == 0) { return `FPS  -- ${NO_READING}`; }
-	let total: int64 = 0;
-	for (let i: int32 = 0; i < n; i++) { total = total + p.paces.samples[i]; }
-	if (total == 0) { return `FPS  -- ${NO_READING}`; }
-	const fps: int64 = ((n as int64) * 1000 * NS_PER_MS + total / 2) / total;
-	return `FPS ${padLeft(`${fps}`, 3)} ${formatMs(total / (n as int64))}`;
-}
-
-export function readoutLines(this p: FrameProfiler, mode: OverlayMode): Vec<string> {
-	let lines: Vec<string> = new Array(0);
-	if (mode == OverlayMode.Hidden) { return lines; }
-	const current: string = p.draws.ringCount() == 0 ? NO_READING : formatMs(p.draws.last);
-	lines.push(paceLine(p));
-	lines.push(`CUR ${current}`);
-	if (mode == OverlayMode.Minimal) { return lines; }
-	if (p.draws.ringCount() == 0) {
-		lines.push(`1%  ${NO_READING}`);
-		lines.push(`10% ${NO_READING}`);
-		lines.push(`MAX ${NO_READING}`);
-	} else {
-		const sorted: number[] = p.draws.ringSorted();
-		lines.push(`1%  ${formatMs(percentileOf(sorted, 99))}`);
-		lines.push(`10% ${formatMs(percentileOf(sorted, 90))}`);
-		lines.push(`MAX ${formatMs(percentileOf(sorted, 100))}`);
-	}
-	const shown: string = p.frames > FRAME_COUNT_SATURATION ? "LOTS" : `${p.frames}`;
-	lines.push(`FRAMES ${padLeft(shown, 5)}`);
-	return lines;
-}
-
 export struct FrameCounters {
 	void2dDraws: int32;
 	uiInstances: int32;
 	spriteInstances: int32;
 	uploadBytes: int32;
 	uploads: int32;
-	sokolMeasured: boolean;
-	sokolDraws: int32;
-	sokolPipelines: int32;
-	sokolPasses: int32;
-	sokolBufferBytes: int32;
-	sokolImageBytes: int32;
+	doorMeasured: boolean;
+	doorDraws: int32;
+	doorPipelines: int32;
+	doorPasses: int32;
+	doorBufferBytes: int32;
+	doorImageBytes: int32;
 }
 
 export function noCounters(): FrameCounters {
@@ -355,24 +275,11 @@ export function noCounters(): FrameCounters {
 		spriteInstances: 0,
 		uploadBytes: 0,
 		uploads: 0,
-		sokolMeasured: false,
-		sokolDraws: 0,
-		sokolPipelines: 0,
-		sokolPasses: 0,
-		sokolBufferBytes: 0,
-		sokolImageBytes: 0,
+		doorMeasured: false,
+		doorDraws: 0,
+		doorPipelines: 0,
+		doorPasses: 0,
+		doorBufferBytes: 0,
+		doorImageBytes: 0,
 	};
-}
-
-export function counterLines(c: FrameCounters): Vec<string> {
-	let lines: Vec<string> = new Array(0);
-	lines.push(`VOID2D DRAW ${c.void2dDraws} UI ${c.uiInstances} SPR ${c.spriteInstances}`);
-	lines.push(`VOID2D UP ${c.uploadBytes} B IN ${c.uploads}`);
-	if (!c.sokolMeasured) {
-		lines.push("SOKOL N/A");
-		return lines;
-	}
-	lines.push(`SOKOL DRAW ${c.sokolDraws} PIPE ${c.sokolPipelines} PASS ${c.sokolPasses}`);
-	lines.push(`SOKOL BUF ${c.sokolBufferBytes} B IMG ${c.sokolImageBytes} B`);
-	return lines;
 }

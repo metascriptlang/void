@@ -2839,25 +2839,21 @@ changes described above on today's compiler; the P4 web archive also takes its r
   `f036ec8`; gate and bench `268a5d8`). Compiled in only with `-d:voidProfiler`; collection
   is always on once compiled in, the overlay is a runtime mode (Hidden, Minimal, Full) that
   `profilerOverlaySetMode` and `profilerOverlayCycle` set and that touches no Scene2D state.
-  - **Overlay.** `src/void2d/profilerOverlay.ms` after GPUI `debug_overlay.rs:1-3, 36-47,
-    98-160`: a 5x7 bitmap font (`profilerFont.ms`, 41 glyphs) drawn as plain Box
-    `UiInstance`s with each row's lit cells merged into one run, on a `DrawContext2D` of its
-    own, so it needs no font, glyph page, Scene2D or Yoga. `presentAt` prepares it after the
-    scene and before the screen pass and draws it inside the pass (`profilerPrepare`,
-    `profilerDraw`; a host that does not use `presentAt` calls the two). Hidden runs nothing
-    at all, not even a bracket. The readout is rebuilt every 15 recorded frames, so a still
-    scene keeps a still overlay list and uploads it once. Full is 1 423 instances in one
-    draw at 384 px, Minimal 167 (the snapshot). The first line is the rate frames reach the screen
-    at, present to present; CUR and the percentiles are the CPU's draw time alone.
-  - **Where it diverges from GPUI.** GPUI's font has 13 letters and skips a character it does
-    not know; the counter lines need 14 more glyphs (B D G H I J K P Q V W Y Z and `/`),
-    drawn here in the same style, and a character with no glyph stops by name
-    (`tests/aborts/cases/profilerCases.ms` case `overlayNoGlyph`). GPUI scales its 2 px cell by the float scale factor;
-    here the cell is rounded to whole device pixels, so every edge lands on a device pixel at
-    DPI 1.25 and 1.5. GPUI draws no histogram; Full draws the draw-time and the
-    dirty-to-present bucket histograms (Makepad's nine fixed edges, ten buckets, `frame_trace.rs:34-62`) as bars, three
-    cells wide per bucket, empty buckets as a dim baseline. While shown, the overlay adds one
-    draw and one bracket to the frame's counters; the bench gates run with it hidden.
+  - **Overlay.** `src/void2d/profilerOverlay.ms`, laid out as Apple's Metal Performance HUD (the
+    person, 2026-12-17): the backend and the drawable's pixels, the scale, then the mean and
+    [least most] of the rate, the present interval (PRE) and the CPU's draw time (CPU), the worst
+    bound in red, over a chart of the last `PACE_FRAMES` presents. The rate is present to present,
+    and a gap of `STILL_NS` or more is a still screen, not a frame. Minimal is the rate and PRE.
+    A figure no platform call gives (GPU time, memory, the display's rate) has no row.
+    Text is a 5x7 bitmap font (`profilerFont.ms`) drawn as plain Box `UiInstance`s, a font pixel
+    to a logical pixel, with each row's lit cells merged into one run, on a `DrawContext2D` of its
+    own, so it needs no font, glyph page, Scene2D or Yoga; a character with no glyph stops by name
+    (`tests/aborts/cases/profilerCases.ms` case `overlayNoGlyph`). `presentAt` prepares it after
+    the scene and before the screen pass and draws it inside the pass (`profilerPrepare`,
+    `profilerDraw`; a host that does not use `presentAt` calls the two). Hidden runs nothing at
+    all, not even a bracket. The readout is rebuilt every 15 recorded frames, so a still scene
+    keeps a still overlay list and uploads it once. While shown, the overlay adds one draw and one
+    bracket to the frame's counters; the bench gates run with it hidden.
   - **Scope.** The mode, the readout and the counters are process-wide, as GPUI's overlay is:
     every `presentAt` shows the same overlay, so with two views or windows each one draws it
     and each adds its own draw and bracket to the shared counters. The host owns the key that

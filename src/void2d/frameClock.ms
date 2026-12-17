@@ -19,12 +19,12 @@ export const COUNTER_COVERED_PIXELS: int32 = 5;
 export const COUNTER_TARGET_PIXELS: int32 = 6;
 export const COUNTER_OPAQUE_PIXELS: int32 = 7;
 export const COUNTER_FRAME_PIXELS: int32 = 8;
-export const COUNTER_SOKOL_DRAWS: int32 = 9;
-export const COUNTER_SOKOL_PIPELINES: int32 = 10;
-export const COUNTER_SOKOL_PASSES: int32 = 11;
-export const COUNTER_SOKOL_BUFFER_BYTES: int32 = 12;
-export const COUNTER_SOKOL_IMAGE_BYTES: int32 = 13;
-export const COUNTER_SOKOL_MEASURED: int32 = 14;
+export const COUNTER_DOOR_DRAWS: int32 = 9;
+export const COUNTER_DOOR_PIPELINES: int32 = 10;
+export const COUNTER_DOOR_PASSES: int32 = 11;
+export const COUNTER_DOOR_BUFFER_BYTES: int32 = 12;
+export const COUNTER_DOOR_IMAGE_BYTES: int32 = 13;
+export const COUNTER_DOOR_MEASURED: int32 = 14;
 export const VOID2D_COUNTER_SLOTS: int32 = 9;
 export const COUNTER_SLOTS: int32 = 15;
 
@@ -37,7 +37,7 @@ const LOW_WORD: int64 = 4294967295;
 const WORD_RANGE: int64 = 4294967296;
 const WORD_SIGN: int64 = 2147483648;
 
-// What the door reports at commit: its sokol_gfx counts of the previous frame.
+// What the door reports at commit: its counts of the previous frame.
 export struct DoorReading {
 	valid: boolean;
 	draws: int64;
@@ -119,15 +119,15 @@ export class FrameClock {
 		this.marks[MARK_COMMIT] = now;
 		this.serial = serial;
 		for (let i: int32 = 0; i < VOID2D_COUNTER_SLOTS; i++) { this.counters[i] = void2dCounters[i]; }
-		this.counters[COUNTER_SOKOL_MEASURED] = door.valid ? 1 : 0;
+		this.counters[COUNTER_DOOR_MEASURED] = door.valid ? 1 : 0;
 		if (door.valid) {
-			this.counters[COUNTER_SOKOL_DRAWS] = lowWord(door.draws);
-			this.counters[COUNTER_SOKOL_PIPELINES] = lowWord(door.pipelines);
-			this.counters[COUNTER_SOKOL_PASSES] = lowWord(door.passes);
-			this.counters[COUNTER_SOKOL_BUFFER_BYTES] = lowWord(door.bufferBytes);
-			this.counters[COUNTER_SOKOL_IMAGE_BYTES] = lowWord(door.imageBytes);
+			this.counters[COUNTER_DOOR_DRAWS] = lowWord(door.draws);
+			this.counters[COUNTER_DOOR_PIPELINES] = lowWord(door.pipelines);
+			this.counters[COUNTER_DOOR_PASSES] = lowWord(door.passes);
+			this.counters[COUNTER_DOOR_BUFFER_BYTES] = lowWord(door.bufferBytes);
+			this.counters[COUNTER_DOOR_IMAGE_BYTES] = lowWord(door.imageBytes);
 		} else {
-			for (let i: int32 = COUNTER_SOKOL_DRAWS; i < COUNTER_SOKOL_MEASURED; i++) {
+			for (let i: int32 = COUNTER_DOOR_DRAWS; i < COUNTER_DOOR_MEASURED; i++) {
 				this.counters[i] = 0;
 			}
 		}

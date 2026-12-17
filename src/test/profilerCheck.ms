@@ -2,27 +2,20 @@ import {
 	NO_STAMP,
 	NS_PER_MS,
 	RING_CAPACITY,
-	OverlayMode,
+	PACE_FRAMES,
 	DurationRing,
 	durationRing,
 	ringPush,
 	ringCount,
 	ringPercentile,
 	ringMax,
-	bucketHistogram,
-	bucketIndex,
-	histogramRecord,
+	ringAt,
 	frameProfiler,
 	invalidated,
 	inputBegin,
 	drawBegin,
 	commit,
 	present,
-	formatMs,
-	readoutLines,
-	FrameCounters,
-	noCounters,
-	counterLines,
 } from "../void2d/profiler";
 
 function ms(n: int64): int64 { return n * NS_PER_MS; }
@@ -70,37 +63,7 @@ test "a small ring wraps over its own oldest sample" {
 	assert r.ringCount() == 3;
 	assert r.ringPercentile(0) == ms(3);
 	assert r.ringMax() == ms(5);
-}
-
-test "a bucket takes its lower edge and a duration on an edge goes up" {
-	assert bucketIndex(0) == 0;
-	assert bucketIndex(ms(4) - 1) == 0;
-	assert bucketIndex(ms(4)) == 1;
-	assert bucketIndex(ms(6)) == 2;
-	assert bucketIndex(ms(15)) == 6;
-	assert bucketIndex(ms(25) - 1) == 7;
-	assert bucketIndex(ms(25)) == 8;
-	assert bucketIndex(ms(40) - 1) == 8;
-}
-
-test "a duration above the last edge lands in the overflow bucket" {
-	assert bucketIndex(ms(40)) == 9;
-	assert bucketIndex(ms(5000)) == 9;
-}
-
-test "a histogram keeps count, sum, max and one bucket per sample" {
-	const h = bucketHistogram();
-	assert h.counts.length == 10;
-	h.histogramRecord(ms(3));
-	h.histogramRecord(ms(4));
-	h.histogramRecord(ms(4));
-	h.histogramRecord(ms(50));
-	assert h.count == 4;
-	assert h.counts[0] == 1;
-	assert h.counts[1] == 2;
-	assert h.counts[9] == 1;
-	assert h.sumNs == ms(61);
-	assert h.maxNs == ms(50);
+	assert r.ringAt(0) == ms(3) && r.ringAt(2) == ms(5);
 }
 
 test "a frame records draw, present and dirty-to-present from its stamps" {
@@ -117,8 +80,6 @@ test "a frame records draw, present and dirty-to-present from its stamps" {
 	assert record.invalidations == 1;
 	assert p.draws.ringCount() == 1;
 	assert p.dirtyToPresent.ringCount() == 1;
-	assert p.drawHistogram.count == 1;
-	assert p.dirtyHistogram.count == 1;
 }
 
 test "the first invalidation since the last draw is the dirty stamp" {
@@ -157,7 +118,6 @@ test "a frame with no dirty stamp records draw only" {
 	assert p.draws.ringCount() == 1;
 	assert p.dirtyToPresent.ringCount() == 0;
 	assert p.inputLatency.ringCount() == 0;
-	assert p.dirtyHistogram.count == 0;
 }
 
 test "an invalidation after a commit belongs to the next frame" {
@@ -207,96 +167,22 @@ test "an input during a draw is counted as dropped and not sampled" {
 	assert p.inputLatency.ringCount() == 0;
 }
 
-test "milliseconds format right-aligned with one decimal, rounding half up" {
-	assert formatMs(0) == "  0.0 MS";
-	assert formatMs(49999) == "  0.0 MS";
-	assert formatMs(50000) == "  0.1 MS";
-	assert formatMs(4560000) == "  4.6 MS";
-	assert formatMs(ms(16)) == " 16.0 MS";
-	assert formatMs(123450000) == "123.5 MS";
-}
-
-test "the readout of an empty profiler shows no values" {
-	const p = frameProfiler();
-	assert p.readoutLines(OverlayMode.Hidden).length == 0;
-	const minimal = p.readoutLines(OverlayMode.Minimal);
-	assert minimal.length == 2;
-	assert minimal[0] == "FPS  --    -- MS";
-	assert minimal[1] == "CUR    -- MS";
-	const full = p.readoutLines(OverlayMode.Full);
-	assert full.length == 6;
-	assert full[2] == "1%     -- MS";
-	assert full[3] == "10%    -- MS";
-	assert full[4] == "MAX    -- MS";
-	assert full[5] == "FRAMES     0";
-}
-
-test "the full readout names current, 1%, 10%, max and the frame count" {
-	const p = frameProfiler();
-	for (let i: int64 = 1; i <= 100; i++) {
-		p.drawBegin(ms(i * 1000));
-		p.commit(ms(i * 1000 + i));
-		p.present(ms(i * 1000 + i), ms(i * 1000 + i));
-	}
-	const full = p.readoutLines(OverlayMode.Full);
-	assert full[1] == "CUR 100.0 MS";
-	assert full[2] == "1%   99.0 MS";
-	assert full[3] == "10%  90.0 MS";
-	assert full[4] == "MAX 100.0 MS";
-	assert full[5] == "FRAMES   100";
-	assert p.readoutLines(OverlayMode.Minimal)[1] == "CUR 100.0 MS";
-}
-
-test "a frame count past five digits saturates to LOTS" {
-	const p = frameProfiler();
-	p.frames = 99999;
-	assert p.readoutLines(OverlayMode.Full)[5] == "FRAMES 99999";
-	p.frames = 100000;
-	assert p.readoutLines(OverlayMode.Full)[5] == "FRAMES  LOTS";
-}
-
-test "the readout's rate is present to present, whatever the draw took, and skips a still screen" {
+test "the pace is present to present, whatever the draw took, and skips a still screen" {
 	const p = frameProfiler();
 	let at: int64 = 0;
-	for (let i = 0; i < 200; i++) {
-		at += i % 2 == 0 ? ms(25) : ms(30);
-		if (i == 100) { at += ms(5000); }
+	for (let i = 0; i < 400; i++) {
+		at += ms(20 + (i % 10) as int64);
+		if (i == 300) { at += ms(5000); }
 		p.drawBegin(at - ms(4));
 		p.commit(at - ms(2));
 		p.present(at - ms(1), at);
 	}
-	assert p.paces.ringCount() == 60;
-	assert p.readoutLines(OverlayMode.Minimal)[0] == "FPS  36  27.5 MS";
-	assert p.readoutLines(OverlayMode.Full)[0] == "FPS  36  27.5 MS";
-	assert p.readoutLines(OverlayMode.Minimal)[1] == "CUR   2.0 MS";
-}
-
-test "the counter lines say which numbers are void2d's and which are sokol's" {
-	const c: FrameCounters = {
-		...noCounters(),
-		void2dDraws: 1,
-		uiInstances: 48890,
-		spriteInstances: 12,
-		uploadBytes: 5280720,
-		uploads: 3,
-		sokolMeasured: true,
-		sokolDraws: 2,
-		sokolPipelines: 3,
-		sokolPasses: 2,
-		sokolBufferBytes: 5280720,
-		sokolImageBytes: 4096,
-	};
-	const lines = counterLines(c);
-	assert lines.length == 4;
-	assert lines[0] == "VOID2D DRAW 1 UI 48890 SPR 12";
-	assert lines[1] == "VOID2D UP 5280720 B IN 3";
-	assert lines[2] == "SOKOL DRAW 2 PIPE 3 PASS 2";
-	assert lines[3] == "SOKOL BUF 5280720 B IMG 4096 B";
-}
-
-test "a frame whose sokol stats were not read prints N/A, not zeros" {
-	const lines = counterLines(noCounters());
-	assert lines.length == 3;
-	assert lines[0] == "VOID2D DRAW 0 UI 0 SPR 0";
-	assert lines[2] == "SOKOL N/A";
+	assert p.paces.ringCount() == PACE_FRAMES && p.paceDraws.ringCount() == PACE_FRAMES;
+	for (let i = 0; i < PACE_FRAMES; i++) {
+		const pace: int64 = p.paces.ringAt(i);
+		assert pace >= ms(20) && pace <= ms(29);
+		assert p.paceDraws.ringAt(i) == ms(2);
+	}
+	assert p.paces.ringAt(PACE_FRAMES - 1) == ms(29);
+	assert p.paces.ringAt(PACE_FRAMES - 2) == ms(28);
 }

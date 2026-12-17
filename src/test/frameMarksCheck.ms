@@ -193,13 +193,13 @@ test "inputs between frames become one latency sample and an input during a fram
 	assert lastFrameRecord().inputLatencyNs == NO_STAMP;
 }
 
-test "a headless frame has void2d counters of zero and no sokol measurement" {
+test "a headless frame has void2d counters of zero and no door measurement" {
 	const s = settled();
 	drawFrame(s);
 	assert profilerCollect();
 	const c = lastFrameCounters();
 	assert c.void2dDraws == 0 && c.uiInstances == 0 && c.spriteInstances == 0;
-	assert !c.sokolMeasured;
+	assert !c.doorMeasured;
 }
 
 test "window events join the next frame, and events inside a frame are dropped" {

@@ -21,7 +21,7 @@ import {
 	PANEL_MARGIN, overlayModel, layoutOverlay, cellPixels, profilerOverlayFeedLive,
 	profilerOverlayFeed, profilerOverlaySetMode,
 } from "../../src/void2d/profilerOverlay";
-import { fixtureProfiler, fixtureCounters } from "../harness/profilerFixture";
+import { fixtureProfiler, FIXTURE_BACKEND } from "../harness/profilerFixture";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
@@ -91,12 +91,12 @@ function checkCounters(): void {
 	if (c.void2dDraws != 3) { fail(`void2d draws ${c.void2dDraws}, expected 3`); }
 	if (c.uiInstances != 8) { fail(`ui instances ${c.uiInstances}, expected 8 over two brackets`); }
 	if (c.spriteInstances != 1) { fail(`sprite instances ${c.spriteInstances}, expected 1`); }
-	if (!c.sokolMeasured) { fail("sokol frame stats were not read"); }
-	if (c.sokolDraws < c.void2dDraws) { fail("sokol counted fewer draws than void2d"); }
-	if (c.sokolPasses < 1) { fail("sokol counted no pass"); }
+	if (!c.doorMeasured) { fail("the door's frame stats were not read"); }
+	if (c.doorDraws < c.void2dDraws) { fail("the door counted fewer draws than void2d"); }
+	if (c.doorPasses < 1) { fail("the door counted no pass"); }
 	if (c.uploadBytes <= 0) { fail("void2d counted no upload bytes"); }
-	if (c.uploadBytes > c.sokolBufferBytes + c.sokolImageBytes) {
-		fail("void2d counted more upload bytes than sokol saw");
+	if (c.uploadBytes > c.doorBufferBytes + c.doorImageBytes) {
+		fail("void2d counted more upload bytes than the door saw");
 	}
 }
 
@@ -151,7 +151,7 @@ const OVERLAY_STEPS: int32 = 3;
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 96;
 
-function greenSignature(fromX: int32, toX: int32): int64 {
+function worstSignature(fromX: int32, toX: int32): int64 {
 	if (voidCaptureGrab(0) == 0) { fail("the overlay frame could not be read back"); }
 	let signature: int64 = 0;
 	for (let y: int32 = 0; y < HEIGHT; y++) {
@@ -159,7 +159,7 @@ function greenSignature(fromX: int32, toX: int32): int64 {
 			const pixel: int64 = voidCapturePixel(0, x, y);
 			const r: int64 = (pixel >> 24) & 255;
 			const g: int64 = (pixel >> 16) & 255;
-			if (g > 200 && r < 100) {
+			if (r > 200 && g > 50 && g < 130) {
 				signature = signature + ((x + 1) as int64) * 997 + ((y + 1) as int64);
 			}
 		}
@@ -168,7 +168,8 @@ function greenSignature(fromX: int32, toX: int32): int64 {
 }
 
 function panelLeft(): int32 {
-	const model = overlayModel(frameStats, lastFrameCounters(), OverlayMode.Minimal);
+	const model = overlayModel(frameStats,
+		{ width: WIDTH as float32, height: HEIGHT as float32, dpi: 1.0, backend: "" }, OverlayMode.Minimal);
 	const cell: int32 = cellPixels(1.0);
 	return WIDTH - (layoutOverlay(model).widthCells + PANEL_MARGIN) * cell;
 }
@@ -182,26 +183,26 @@ function overlayStep(step: int32): void {
 		if (drawCallCount() != 2) { fail(`overlay on drew ${drawCallCount()} calls, expected 2`); }
 		const left: int32 = panelLeft();
 		if (left < 0) { fail(`the ${WIDTH} px window is narrower than the minimal panel`); }
-		if (greenSignature(left, WIDTH) == 0) { fail("the panel left no text pixel at the right"); }
-		if (greenSignature(0, left) != 0) { fail("overlay text reached left of the panel"); }
+		if (worstSignature(left, WIDTH) == 0) { fail("the panel left no text pixel at the right"); }
+		if (worstSignature(0, left) != 0) { fail("overlay text reached left of the panel"); }
 		return;
 	}
 	if (step == 1) {
 		scene.presentAt(1.0);
-		const before: int64 = greenSignature(0, WIDTH);
-		profilerOverlayFeed(fixtureProfiler(), fixtureCounters());
+		const before: int64 = worstSignature(0, WIDTH);
+		profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 		scene.presentAt(1.0);
-		const fixture: int64 = greenSignature(0, WIDTH);
+		const fixture: int64 = worstSignature(0, WIDTH);
 		if (fixture == 0 || fixture == before) { fail("a new readout did not reach the screen"); }
-		profilerOverlayFeed(frameProfiler(), fixtureCounters());
+		profilerOverlayFeed(frameProfiler(), FIXTURE_BACKEND);
 		scene.presentAt(1.0);
-		if (greenSignature(0, WIDTH) == fixture) { fail("an empty readout did not reach it"); }
+		if (worstSignature(0, WIDTH) == fixture) { fail("an empty readout did not reach it"); }
 		return;
 	}
 	profilerOverlaySetMode(OverlayMode.Hidden);
 	scene.presentAt(1.0);
 	if (drawCallCount() != 1) { fail(`overlay hidden drew ${drawCallCount()} calls, expected 1`); }
-	if (greenSignature(0, WIDTH) != 0) { fail("a hidden overlay still painted text pixels"); }
+	if (worstSignature(0, WIDTH) != 0) { fail("a hidden overlay still painted text pixels"); }
 }
 
 function frame(): void {

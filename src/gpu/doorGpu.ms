@@ -2515,6 +2515,7 @@ export function doorLiveSamplers(): int32 { return device.liveCounts().samplers;
 export function doorLiveShaders(): int32 { return device.liveCounts().shaderModules; }
 export function doorLivePipelines(): int32 { return device.liveCounts().pipelines; }
 
+export function doorBackendName(): string { return device.getAdapterInfo().backend; }
 export function doorOriginTopLeft(): int32 { return device.getAdapterInfo().originTopLeft ? 1 : 0; }
 export function doorDepthZeroToOne(): boolean { return device.getAdapterInfo().depthZeroToOne; }
 

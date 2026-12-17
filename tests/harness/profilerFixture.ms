@@ -1,6 +1,5 @@
 import {
-	NS_PER_MS, FrameProfiler, FrameCounters, frameProfiler, invalidated, drawBegin, commit,
-	present,
+	NS_PER_MS, FrameProfiler, frameProfiler, invalidated, drawBegin, commit, present,
 } from "../../src/void2d/profiler";
 
 export const FIXTURE_FRAMES: int32 = 60;
@@ -19,18 +18,4 @@ export function fixtureProfiler(): FrameProfiler {
 	return p;
 }
 
-export function fixtureCounters(): FrameCounters {
-	return {
-		void2dDraws: 2,
-		uiInstances: 1240,
-		spriteInstances: 0,
-		uploadBytes: 133920,
-		uploads: 2,
-		sokolMeasured: true,
-		sokolDraws: 3,
-		sokolPipelines: 2,
-		sokolPasses: 1,
-		sokolBufferBytes: 133920,
-		sokolImageBytes: 0,
-	};
-}
+export const FIXTURE_BACKEND: string = "fixture";
