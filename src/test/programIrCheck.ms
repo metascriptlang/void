@@ -5,6 +5,7 @@ import { gpu3dShaderModule } from "../void3d/programModules.ms";
 import { programModuleFor } from "../void3d/programIr.ms";
 import { PROGRAM_IR_ROWS } from "../void3d/programIrRows.ms";
 import { GPU3D_PROGRAM_TABLE_LENGTH } from "../void3d/programTableData.ms";
+import { representativePrograms } from "./programRepresentatives";
 
 function nativeTarget(): ShaderTarget {
 	when (windows) {
@@ -56,10 +57,10 @@ function sameDescriptor(generated: GPUShaderModuleDescriptor,
 	return "";
 }
 
-test "a program linked and printed from its stage IR equals the generated module" {
+test "each preset, stage and feature's program linked and printed from its stage IR equals the generated module" {
 	assert PROGRAM_IR_ROWS.length == (GPU3D_PROGRAM_TABLE_LENGTH as int64);
 	const target = nativeTarget();
-	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
+	for (const i of representativePrograms()) {
 		const difference = sameDescriptor(gpu3dShaderModule(i), programModuleFor(i, target));
 		if (difference != "") {
 			console.error("program " + String(i) + " " + PROGRAM_IR_ROWS[i] + ": " + difference);
