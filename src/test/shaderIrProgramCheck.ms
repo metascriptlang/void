@@ -25,16 +25,7 @@ import {
 import { fullscreenVs, outlineMixFs } from "../void3d/post3d";
 import { pixelArtLitTexturedFs, pixelArtLitTexturedVs } from "../void3d/pixelArt3d";
 import { blurFs, blurVs, uiFs, uiVs } from "../void2d/shader2d";
-import {
-	copyShaderModule,
-	litShaderModule,
-	litTexturedDissolveEmissiveShaderModule,
-	outlineMixShaderModule,
-	particleVisualCutoutShaderModule,
-	pixelArtLitTexturedCutoutShadowedShaderModule,
-	shadowLitTexturedDissolveShaderModule,
-	skinLitTexturedEmissiveNormalMapShadowedNormalMrtShaderModule,
-} from "../void3d/programModules";
+import { programNamed } from "./programNamed";
 import { blurShaderModule, uiShaderModule } from "../void2d/shader2dModules";
 
 when (webgpu) {
@@ -136,38 +127,38 @@ test "a lowered stage reads back as the module it was" {
 }
 
 test "the plain lit program reflects as its committed descriptor" {
-	assert matched("CORE", "litFs", LIT_VS, glslLinkedIr(litFs, litVs), [], litShaderModule()) == "";
+	assert matched("CORE", "litFs", LIT_VS, glslLinkedIr(litFs, litVs), [], programNamed("lit")) == "";
 }
 
 test "a textured key with every texture reflects as its committed descriptor" {
 	assert matched("CORE", "litTexturedFs", LIT_TEXTURED_VS, LIT_TEXTURED_FS,
 		["EMISSIVE", "NORMAL_MAP", "SHADOWED", "NORMAL_MRT", "SKINNED"],
-		skinLitTexturedEmissiveNormalMapShadowedNormalMrtShaderModule()) == "";
+		programNamed("skinLitTexturedEmissiveNormalMapShadowedNormalMrt")) == "";
 	assert matched("CORE", "litTexturedFs", LIT_TEXTURED_VS, LIT_TEXTURED_FS,
-		["DISSOLVE", "EMISSIVE"], litTexturedDissolveEmissiveShaderModule()) == "";
+		["DISSOLVE", "EMISSIVE"], programNamed("litTexturedDissolveEmissive")) == "";
 }
 
 test "a shadow caster reflects as its committed descriptor" {
 	assert matched("CORE", "shadowLitTexturedFs", LIT_TEXTURED_VS,
 		glslLinkedIr(shadowLitTexturedFs, litTexturedVs),
-		["DISSOLVE"], shadowLitTexturedDissolveShaderModule()) == "";
+		["DISSOLVE"], programNamed("shadowLitTexturedDissolve")) == "";
 }
 
 test "a pixel-art key reflects as its committed descriptor" {
 	assert matched("PIXEL_ART", "litTexturedFs", glslIr(pixelArtLitTexturedVs),
 		glslLinkedIr(pixelArtLitTexturedFs, pixelArtLitTexturedVs), ["CUTOUT", "SHADOWED"],
-		pixelArtLitTexturedCutoutShadowedShaderModule()) == "";
+		programNamed("pixelArtLitTexturedCutoutShadowed")) == "";
 }
 
 test "a fragment over another vertex entry reflects as its committed descriptor" {
 	assert matched("CORE", "billboardFs", glslIr(particleVisualVs),
-		glslLinkedIr(billboardFs, billboardVs), ["CUTOUT"], particleVisualCutoutShaderModule()) == "";
+		glslLinkedIr(billboardFs, billboardVs), ["CUTOUT"], programNamed("particleVisualCutout")) == "";
 }
 
 test "fullscreen passes reflect as their committed descriptors" {
-	assert matched("CORE", "copyFs", FULLSCREEN_VS, glslIr(copyFs), [], copyShaderModule()) == "";
+	assert matched("CORE", "copyFs", FULLSCREEN_VS, glslIr(copyFs), [], programNamed("copy")) == "";
 	assert matched("CORE", "outlineMixFs", FULLSCREEN_VS, glslIr(outlineMixFs), [],
-		outlineMixShaderModule()) == "";
+		programNamed("outlineMix")) == "";
 }
 
 test "void2d programs reflect as their committed descriptors" {

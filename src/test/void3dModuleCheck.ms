@@ -1,10 +1,6 @@
 import { GPUShaderModuleDescriptor, GPUVertexBufferLayout } from "../webgpu/types.ms";
-import {
-	gpu3dShaderModule,
-	litShaderModule,
-	skinLitShaderModule,
-	unlitTexturedShaderModule,
-} from "../void3d/programModules.ms";
+import { gpu3dShaderModule } from "../void3d/programModules.ms";
+import { programNamed } from "./programNamed";
 import { GPU3D_PROGRAM_TABLE_LENGTH, PROGRAM_LAYOUTS } from "../void3d/programTableData.ms";
 import { gpu3dVertexLayout } from "../void3d/vertexLayouts.ms";
 import {
@@ -44,9 +40,9 @@ test "every void3d program reads only vertex attributes its layout feeds" {
 }
 
 test "uniform blocks hold what their writers fill, and no mesh reads its world from one" {
-	assert uniformBytes(litShaderModule(), LIGHT_UNIFORM_SLOT) == LIGHT_UNIFORM_LENGTH * 4;
-	assert uniformBytes(litShaderModule(), 4) == -1;
-	assert uniformBytes(skinLitShaderModule(), SKIN_UNIFORM_SLOT) == SKIN_UNIFORM_LENGTH * 4;
-	assert uniformBytes(unlitTexturedShaderModule(), 4) == -1;
-	assert uniformBytes(unlitTexturedShaderModule(), MATERIAL_UNIFORM_SLOT) == 8 * 4;
+	assert uniformBytes(programNamed("lit"), LIGHT_UNIFORM_SLOT) == LIGHT_UNIFORM_LENGTH * 4;
+	assert uniformBytes(programNamed("lit"), 4) == -1;
+	assert uniformBytes(programNamed("skinLit"), SKIN_UNIFORM_SLOT) == SKIN_UNIFORM_LENGTH * 4;
+	assert uniformBytes(programNamed("unlitTextured"), 4) == -1;
+	assert uniformBytes(programNamed("unlitTextured"), MATERIAL_UNIFORM_SLOT) == 8 * 4;
 }

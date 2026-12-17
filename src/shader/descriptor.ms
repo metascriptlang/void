@@ -481,13 +481,13 @@ export function bindingFields(b: GPUShaderBinding): BindingField[] {
 	return out;
 }
 
-function bindingSource(r: Reflection): string[] {
+export function bindingSource(r: Reflection): string[] {
 	return r.bindings.map((b) =>
 		"{ " + bindingFields(b).map((f) =>
 			f.key + ": " + (f.form == "text" ? quotedSource(f.text) : f.text)).join(", ") + " }");
 }
 
-function attributeSource(r: Reflection): string[] {
+export function attributeSource(r: Reflection): string[] {
 	return r.attributes.map((a) => {
 		const name = a.nativeName;
 		const baseType = a.baseType;
