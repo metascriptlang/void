@@ -77,7 +77,7 @@ async function run(spec) {
 		if (done === undefined) done = null;
 	}
 	for (const line of s.logs) {
-		if (/^(PASS|FAIL|EXCEPTION)/.test(line)) console.log(`${spec}\t${line}`);
+		if (process.env.VOID_WEB3D_LOGS || /^(PASS|FAIL|EXCEPTION|webgpu: )/.test(line)) console.log(`${spec}\t${line}`);
 	}
 	if (done === null) console.log(`RUN ${spec} timed out after ${runTimeoutMs} ms`);
 	else console.log(`RUN ${spec} exited ${done}`);
