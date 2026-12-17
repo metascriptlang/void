@@ -129,7 +129,6 @@ import {
 	checkedShutdown,
 	checkedTexture,
 	checkedTextureToTexture,
-	checkedExternalImageCopy,
 	checkedViewRange,
 	checkedViewport,
 	checkedWriteBuffer,
@@ -532,6 +531,7 @@ function destroyPipeline(pipeline: uint32): void {
 
 when (emcc && !voidDummy) {
 	import { voidExternalImageLive, voidExternalImageWidth, voidExternalImageHeight } from "./externalImage.h";
+	import { checkedExternalImageCopy } from "./validate.ms";
 
 	export function copyExternalImageToTexture(this self: GPUQueue, source: GPUExternalImage, destination: GPUTexelCopyTextureInfo, copySize: GPUExtent3D): void {
 		useDevice("GPUQueue.copyExternalImageToTexture");
