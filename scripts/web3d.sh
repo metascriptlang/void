@@ -32,8 +32,15 @@ VOID_DIR_SHADOW_CASE=15&VOID_DIR_SHADOW_PERSPECTIVE=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:-"
-WGPU_CHECKS="externalImageCopy"
+	specularTexture:- forwardSpecular:- meshInstances:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:-"
+WGPU_CHECKS="externalImageCopy imageLoad"
+# name:file, a file a check fetches from beside its page.
+WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png"
+copyWebFiles() {
+	for file in $WEB_FILES; do
+		if [ "${file%%:*}" = "$1" ]; then cp "${file#*:}" "$2/"; fi
+	done
+}
 
 [ -x "$CHROME" ] || { echo "SKIP web3d: no Chrome at $CHROME"; exit 0; }
 command -v python >/dev/null || { echo "SKIP web3d: no python to serve $OUT"; exit 0; }
@@ -55,6 +62,7 @@ for entry in $WEB_CHECKS; do
 			sh scripts/build-web.sh > "$OUT.$name.build.log" 2>&1 \
 			|| { echo "FAIL web3d: $name does not build for WebGL2 — see $OUT.$name.build.log"; exit 1; }
 		cp tests/integration/web/runner3d.html "$OUT/$name/gl/runner3d.html"
+		copyWebFiles "$name" "$OUT/$name/gl"
 	fi
 	runs="$runs $name"
 	if [ "$settingsCsv" != "-" ]; then
@@ -69,6 +77,7 @@ for name in $WGPU_CHECKS; do
 			sh scripts/build-web.sh > "$OUT.$name.wgpu.build.log" 2>&1 \
 			|| { echo "FAIL web3d: $name does not build for WebGPU — see $OUT.$name.wgpu.build.log"; exit 1; }
 		cp tests/integration/web/runner3d.html "$OUT/$name/wgpu/runner3d.html"
+		copyWebFiles "$name" "$OUT/$name/wgpu"
 	fi
 	runs="$runs $name@wgpu"
 done
