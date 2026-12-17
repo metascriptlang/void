@@ -109,20 +109,20 @@ test "the panel is as wide as its longest line plus padding on both sides" {
 	assert CHAR_ADVANCE == 6 && LINE_ADVANCE == 9 && PANEL_PADDING == 2;
 }
 
-test "hidden lays out nothing, minimal one line, full the readout, counters and two histograms" {
+test "hidden lays out nothing, minimal two lines, full the readout, counters and two histograms" {
 	const p: FrameProfiler = fixtureProfiler();
 	const c: FrameCounters = fixtureCounters();
 	assert overlayModel(p, c, OverlayMode.Hidden).lines.length == 0;
 	assert layoutOverlay(overlayModel(p, c, OverlayMode.Hidden)).rects.length == 0;
-	assert overlayModel(p, c, OverlayMode.Minimal).lines.length == 1;
+	assert overlayModel(p, c, OverlayMode.Minimal).lines.length == 2;
 	const full = overlayModel(p, c, OverlayMode.Full);
-	assert full.lines.length == 9;
+	assert full.lines.length == 10;
 	assert full.drawBuckets.length == 10 && full.dirtyBuckets.length == 10;
 	const layout = layoutOverlay(full);
 	assert count(layout, OverlayInk.DrawBar) + count(layout, OverlayInk.Baseline) +
 		count(layout, OverlayInk.DirtyBar) >= 20;
 	assert layout.heightCells ==
-		2 * PANEL_PADDING + 9 * LINE_ADVANCE + 2 * (LINE_ADVANCE + BAR_MAX_HEIGHT + 2);
+		2 * PANEL_PADDING + 10 * LINE_ADVANCE + 2 * (LINE_ADVANCE + BAR_MAX_HEIGHT + 2);
 }
 
 test "every character any readout can print has a glyph, empty, saturated and N/A included" {

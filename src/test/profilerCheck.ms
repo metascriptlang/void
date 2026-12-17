@@ -220,14 +220,15 @@ test "the readout of an empty profiler shows no values" {
 	const p = frameProfiler();
 	assert p.readoutLines(OverlayMode.Hidden).length == 0;
 	const minimal = p.readoutLines(OverlayMode.Minimal);
-	assert minimal.length == 1;
-	assert minimal[0] == "CUR    -- MS";
+	assert minimal.length == 2;
+	assert minimal[0] == "FPS  --    -- MS";
+	assert minimal[1] == "CUR    -- MS";
 	const full = p.readoutLines(OverlayMode.Full);
-	assert full.length == 5;
-	assert full[1] == "1%     -- MS";
-	assert full[2] == "10%    -- MS";
-	assert full[3] == "MAX    -- MS";
-	assert full[4] == "FRAMES     0";
+	assert full.length == 6;
+	assert full[2] == "1%     -- MS";
+	assert full[3] == "10%    -- MS";
+	assert full[4] == "MAX    -- MS";
+	assert full[5] == "FRAMES     0";
 }
 
 test "the full readout names current, 1%, 10%, max and the frame count" {
@@ -238,20 +239,36 @@ test "the full readout names current, 1%, 10%, max and the frame count" {
 		p.present(ms(i * 1000 + i), ms(i * 1000 + i));
 	}
 	const full = p.readoutLines(OverlayMode.Full);
-	assert full[0] == "CUR 100.0 MS";
-	assert full[1] == "1%   99.0 MS";
-	assert full[2] == "10%  90.0 MS";
-	assert full[3] == "MAX 100.0 MS";
-	assert full[4] == "FRAMES   100";
-	assert p.readoutLines(OverlayMode.Minimal)[0] == "CUR 100.0 MS";
+	assert full[1] == "CUR 100.0 MS";
+	assert full[2] == "1%   99.0 MS";
+	assert full[3] == "10%  90.0 MS";
+	assert full[4] == "MAX 100.0 MS";
+	assert full[5] == "FRAMES   100";
+	assert p.readoutLines(OverlayMode.Minimal)[1] == "CUR 100.0 MS";
 }
 
 test "a frame count past five digits saturates to LOTS" {
 	const p = frameProfiler();
 	p.frames = 99999;
-	assert p.readoutLines(OverlayMode.Full)[4] == "FRAMES 99999";
+	assert p.readoutLines(OverlayMode.Full)[5] == "FRAMES 99999";
 	p.frames = 100000;
-	assert p.readoutLines(OverlayMode.Full)[4] == "FRAMES  LOTS";
+	assert p.readoutLines(OverlayMode.Full)[5] == "FRAMES  LOTS";
+}
+
+test "the readout's rate is present to present, whatever the draw took, and skips a still screen" {
+	const p = frameProfiler();
+	let at: int64 = 0;
+	for (let i = 0; i < 200; i++) {
+		at += i % 2 == 0 ? ms(25) : ms(30);
+		if (i == 100) { at += ms(5000); }
+		p.drawBegin(at - ms(4));
+		p.commit(at - ms(2));
+		p.present(at - ms(1), at);
+	}
+	assert p.paces.ringCount() == 60;
+	assert p.readoutLines(OverlayMode.Minimal)[0] == "FPS  36  27.5 MS";
+	assert p.readoutLines(OverlayMode.Full)[0] == "FPS  36  27.5 MS";
+	assert p.readoutLines(OverlayMode.Minimal)[1] == "CUR   2.0 MS";
 }
 
 test "the counter lines say which numbers are void2d's and which are sokol's" {

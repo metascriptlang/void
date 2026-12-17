@@ -1,6 +1,9 @@
 export const RING_CAPACITY: int32 = 1000;
+export const PACE_FRAMES: int32 = 60;
 export const NO_STAMP: int64 = -1;
 export const NS_PER_MS: int64 = 1000000;
+// A longer gap between two presents is a still screen waiting for a change, not a slow frame.
+export const STILL_NS: int64 = 250 * NS_PER_MS;
 export const FRAME_COUNT_SATURATION: int32 = 99999;
 export const BUCKET_EDGES_MS: Vec<int32> = [4, 6, 8, 10, 12, 15, 18, 25, 40];
 
@@ -125,6 +128,8 @@ export struct FrameRecord {
 
 export interface FrameProfiler {
 	draws: DurationRing;
+	paces: DurationRing;
+	presentedAt: int64;
 	dirtyToPresent: DurationRing;
 	inputLatency: DurationRing;
 	drawHistogram: BucketHistogram;
@@ -147,6 +152,8 @@ export interface FrameProfiler {
 export function frameProfiler(): FrameProfiler {
 	return {
 		draws: durationRing(RING_CAPACITY),
+		paces: durationRing(PACE_FRAMES),
+		presentedAt: NO_STAMP,
 		dirtyToPresent: durationRing(RING_CAPACITY),
 		inputLatency: durationRing(RING_CAPACITY),
 		drawHistogram: bucketHistogram(),
@@ -255,6 +262,10 @@ export function present(
 	p.phase = FramePhase.Idle;
 	p.frames = p.frames + 1;
 	p.draws.ringPush(drawNs);
+	if (p.presentedAt != NO_STAMP && presentEnd - p.presentedAt < STILL_NS) {
+		p.paces.ringPush(presentEnd - p.presentedAt);
+	}
+	p.presentedAt = presentEnd;
 	p.drawHistogram.histogramRecord(drawNs);
 	if (dirtyNs != NO_STAMP) {
 		p.dirtyToPresent.ringPush(dirtyNs);
@@ -289,10 +300,23 @@ export function formatMs(ns: int64): string {
 
 const NO_READING: string = "   -- MS";
 
+// The rate frames reach the screen at, over the last PACE_FRAMES presents: the GPU's and the
+// display's pace, where CUR is the CPU's draw time alone.
+function paceLine(p: FrameProfiler): string {
+	const n: int32 = p.paces.ringCount();
+	if (n == 0) { return `FPS  -- ${NO_READING}`; }
+	let total: int64 = 0;
+	for (let i: int32 = 0; i < n; i++) { total = total + p.paces.samples[i]; }
+	if (total == 0) { return `FPS  -- ${NO_READING}`; }
+	const fps: int64 = ((n as int64) * 1000 * NS_PER_MS + total / 2) / total;
+	return `FPS ${padLeft(`${fps}`, 3)} ${formatMs(total / (n as int64))}`;
+}
+
 export function readoutLines(this p: FrameProfiler, mode: OverlayMode): Vec<string> {
 	let lines: Vec<string> = new Array(0);
 	if (mode == OverlayMode.Hidden) { return lines; }
 	const current: string = p.draws.ringCount() == 0 ? NO_READING : formatMs(p.draws.last);
+	lines.push(paceLine(p));
 	lines.push(`CUR ${current}`);
 	if (mode == OverlayMode.Minimal) { return lines; }
 	if (p.draws.ringCount() == 0) {

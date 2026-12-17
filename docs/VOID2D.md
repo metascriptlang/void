@@ -2846,8 +2846,9 @@ changes described above on today's compiler; the P4 web archive also takes its r
     scene and before the screen pass and draws it inside the pass (`profilerPrepare`,
     `profilerDraw`; a host that does not use `presentAt` calls the two). Hidden runs nothing
     at all, not even a bracket. The readout is rebuilt every 15 recorded frames, so a still
-    scene keeps a still overlay list and uploads it once. Full is 1 336 instances in one
-    draw at 384 px, Minimal 80 (the snapshot).
+    scene keeps a still overlay list and uploads it once. Full is 1 423 instances in one
+    draw at 384 px, Minimal 167 (the snapshot). The first line is the rate frames reach the screen
+    at, present to present; CUR and the percentiles are the CPU's draw time alone.
   - **Where it diverges from GPUI.** GPUI's font has 13 letters and skips a character it does
     not know; the counter lines need 14 more glyphs (B D G H I J K P Q V W Y Z and `/`),
     drawn here in the same style, and a character with no glyph stops by name
