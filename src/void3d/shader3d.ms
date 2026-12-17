@@ -471,6 +471,7 @@ export struct LitKey {
 	@feature(SHADOWED) shadowed: boolean;
 	@feature(SHADOW_PCF5) shadowPcf5: boolean;
 	@feature(NO_RECORD_MAPS) noRecordMaps: boolean;
+	@feature(POINT_LIGHTS_ONLY) pointLightsOnly: boolean;
 	@feature(NORMAL_MRT) normalMrt: boolean;
 	@feature(SKINNED) skinned: boolean;
 	@feature(PREMULTIPLIED) premultiplied: boolean;
@@ -2212,6 +2213,15 @@ export function litTexelOf(b: LitBindings, light: int32, texel: int32): Vec4f {
 	return textureLoad(b.lightRecords, recordTexelOf(light, texel), 0);
 }
 
+// Texel 2 of record `light`, whose w is the light's kind: 0, a point, in a program linked for a
+// frame that holds no other kind.
+export function litShapeOf(b: LitBindings, key: LitKey, light: int32): Vec4f {
+	if (key.pointLightsOnly) {
+		return vec4f(0.0);
+	}
+	return litTexelOf(b, light, 2);
+}
+
 export function billboardClusterOf(frag: Vec2f, position: Vec3f, b: BillboardBindings): Vec4i {
 	const cluster = fragmentClusterOf(frag, position, b.lightParams.clusterGrid,
 		b.lightParams.clusterFactors, b.lightParams.clusterView, b.lightParams.clusterScreen);
@@ -2492,7 +2502,7 @@ export function pbrShade(
 		const i = litLightOf(b, cluster, k);
 		const at = litTexelOf(b, i, 0);
 		const tint = litTexelOf(b, i, 1);
-		const a = litTexelOf(b, i, 2);
+		const a = litShapeOf(b, key, i);
 		const bb = litTexelOf(b, i, 3);
 		const cookie = recordCookieAt(position, b, key, i);
 		if (cookie.w > 0.5) {
@@ -2643,13 +2653,13 @@ export function litShade(
 			lit = srgbToLinear(tint.rgb) * cookie.rgb *
 				(sample.w * max(dot(n, sample.xyz), 0.0) * at.w);
 		} else {
-			lit = lightAt(position, n, at, tint, litTexelOf(b, i, 2), litTexelOf(b, i, 3),
+			lit = lightAt(position, n, at, tint, litShapeOf(b, key, i), litTexelOf(b, i, 3),
 				litTexelOf(b, i, 4), litTexelOf(b, i, 5));
 		}
 		const shadow = recordShadowAt(position, surfaceNormal, b, key, i);
 		light = light + recordDiffuse(n, position, albedo, at, tint, shadow, lit * shadow);
 		if (key.forwardSpecular) {
-			const shine = recordSpecularAt(position, n, at, tint, litTexelOf(b, i, 2),
+			const shine = recordSpecularAt(position, n, at, tint, litShapeOf(b, key, i),
 				litTexelOf(b, i, 3), litTexelOf(b, i, 4), litTexelOf(b, i, 5), b);
 			light = light + (cookie.w > 0.5 ? shine * cookie.rgb : shine) * shadow;
 		}

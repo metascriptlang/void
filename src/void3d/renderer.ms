@@ -73,7 +73,7 @@ import {
 	samplerSlotMask,
 	destroyBuffer,
 	programRow,
-	withoutRecordMaps,
+	forFrameLights,
 } from "./gpu3d";
 import { familyOf, programFor } from "./appMaterial";
 import {
@@ -170,6 +170,7 @@ import {
 	closeClusterFrame,
 	clusterSampler,
 	clustersView,
+	holdsShapedLight,
 	indicesView,
 	recordCountOf,
 	recordsView,
@@ -974,10 +975,11 @@ export function beginFrame(
 		renderer.drawn.push(ProgramKey.of(Program.Lit));
 	}
 	const recordMaps: boolean = shadowedSpot >= 0 || shadowedCube >= 0 || cookieSpot >= 0;
+	const shaped: boolean = holdsShapedLight(lights);
 	for (let i = 0; i < (renderer.pairs.length as int32); i++) {
 		const key: ProgramKey = renderer.pairs[i];
 		const family: boolean = context.materials[i].appFamily != 0;
-		renderer.drawn[i] = recordMaps || family ? key : withoutRecordMaps(key);
+		renderer.drawn[i] = family ? key : forFrameLights(key, recordMaps, shaped);
 	}
 	renderer.readsTime = readsTime;
 	const generation: int32 = contextGeneration();

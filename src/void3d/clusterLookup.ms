@@ -4,7 +4,7 @@
 // fragment coordinate counts pixels from the top-left, as the clusters' tile rows do.
 
 import {
-	Vec2f, Vec2i, Vec3f, Vec4f, Vec4u, dot, floor, log, vec2f, vec2i, vec2u, vec4i,
+	Vec2f, Vec2i, Vec3f, Vec4f, Vec4u, dot, floor, log, max, min, vec2f, vec2i, vec2u, vec4i,
 } from "../shader/std";
 
 // gpu3d.ms LIGHT_RECORD_TEXELS, which this shader module cannot import.
@@ -20,31 +20,22 @@ export struct ClusterParams {
 	clusterFactors: Vec4f;
 }
 
-function cellOf(position: float32, cells: int32): int32 {
-	if (!(position > 0.0)) {
-		return 0;
-	}
-	if (position >= (cells as float32)) {
-		return cells - 1;
-	}
-	return position as int32;
+function cellOf(position: float32, cells: float32): float32 {
+	return floor(min(max(0.0, position), cells - 1.0));
 }
 
 // view_z_to_z_slice, with void3d's positive depth.
-export function clusterSliceOf(depth: float32, grid: Vec4f, factors: Vec4f): int32 {
-	const slices = (grid.z + 0.5) as int32;
+export function clusterSliceOf(depth: float32, grid: Vec4f, factors: Vec4f): float32 {
 	if (grid.w > 0.5) {
-		return cellOf(floor((depth - factors.z) * factors.w), slices);
+		return cellOf((depth - factors.z) * factors.w, grid.z);
 	}
-	return cellOf(log(depth) * factors.z - factors.w + 1.0, slices);
+	return cellOf(log(depth) * factors.z - factors.w + 1.0, grid.z);
 }
 
 // The cluster at tile `cell`, counted in tiles from the top-left, and `depth`.
 function clusterAtCell(cell: Vec2f, depth: float32, grid: Vec4f, factors: Vec4f): int32 {
-	const columns = (grid.x + 0.5) as int32;
-	const x = cellOf(cell.x, columns);
-	const y = cellOf(cell.y, (grid.y + 0.5) as int32);
-	return (y * columns + x) * ((grid.z + 0.5) as int32) + clusterSliceOf(depth, grid, factors);
+	const tile = cellOf(cell.y, grid.y) * grid.x + cellOf(cell.x, grid.x);
+	return (tile * grid.z + clusterSliceOf(depth, grid, factors)) as int32;
 }
 
 // fragment_cluster_index: the cluster a fragment at `frag` pixels and `depth` lies in.

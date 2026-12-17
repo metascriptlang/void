@@ -44,6 +44,7 @@ import {
 	LIGHT_CLUSTER_VIEW,
 	LIGHT_CUBE_CASTER,
 	LIGHT_KIND_CAPSULE,
+	LIGHT_KIND_POINT,
 	LIGHT_KIND_RECTANGLE,
 	LIGHT_KIND_SPOT,
 	LIGHT_RECORD_COLOR,
@@ -154,6 +155,15 @@ export function fillClusterLights(
 		if (i < (out.length as int32)) { out[i] = light; } else { out.push(light); }
 	}
 	while ((out.length as int32) > count) { const _dropped = out.pop(); }
+}
+
+export function holdsShapedLight(lights: Readonly<Span<float32>>): boolean {
+	const kind: int32 = LIGHT_RECORD_SHAPE + 3;
+	for (let at: int32 = LIGHT_UNIFORM_LENGTH + kind; at < (lights.length as int32);
+		at += LIGHT_RECORD_LENGTH) {
+		if (lights[at] != LIGHT_KIND_POINT) { return true; }
+	}
+	return false;
 }
 
 // How far a record lights from its position: its range plus its shape's reach. collectLights asks

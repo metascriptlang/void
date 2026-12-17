@@ -106,8 +106,11 @@ export struct ProgramKey {
 	shadowPcf5: boolean;
 	// The program without the spot map, cube map and cookie reads of a light record, which a frame
 	// whose lights name none draws with: Heaps' PointShadow `enable` constant and Godot's
-	// DISABLE_LIGHT_* (rasterizer_scene_gles3.cpp:3625). No row declares it; recordMapless links it.
+	// DISABLE_LIGHT_* (rasterizer_scene_gles3.cpp:3625). No row declares it; frameProgram links it.
 	noRecordMaps: boolean;
+	// The program of a frame whose positioned lights are all points, without the spot, capsule and
+	// rectangle light code. Linked as noRecordMaps is.
+	pointLightsOnly: boolean;
 	// Bevy's StandardMaterial.uv_transform, scrolled by Heaps' UVScroll on the frame's time (M36).
 	uvTransform: boolean;
 	// Back faces sample the texture at view slot BACK_VIEW_SLOT through their own UV transform.
@@ -155,7 +158,8 @@ export struct ProgramKey {
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
 	return {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
-		shadowPcf5: false, noRecordMaps: false, uvTransform: false, backTexture: false,
+		shadowPcf5: false, noRecordMaps: false, pointLightsOnly: false,
+		uvTransform: false, backTexture: false,
 		dissolve: false, emissive: false,
 		normalMap: false, skinned: false, normalMrt: false, pbr: false, pbrMaps: false,
 		occlusionUvB: false, parallax: false, colorTransform: false, cubeMap: false,
@@ -339,7 +343,8 @@ export function describe(this key: ProgramKey): string {
 	const premultiplied: string = key.premultiplied ? " premultiplied" : "";
 	const cutout: string = key.cutout ? " cutout" : "";
 	const shadowed: string = (key.shadowed ? " shadowed" : "") + (key.shadowPcf5 ? " pcf5" : "") +
-		(key.noRecordMaps ? " no-record-maps" : "");
+		(key.noRecordMaps ? " no-record-maps" : "") +
+		(key.pointLightsOnly ? " point-lights-only" : "");
 	const uv: string = key.uvTransform ? " uv-transform" : "";
 	const back: string = key.backTexture ? " back-texture" : "";
 	const dissolve: string = key.dissolve ? " dissolve" : "";
@@ -445,7 +450,7 @@ export function doorProgramOfRow(row: int32): int32 {
 export function doorProgram(key: ProgramKey): int32 {
 	if (!declares(key)) { return key.stopOnUndeclared(); }
 	const row: int32 = rowOf(programRows, key.bits());
-	return key.noRecordMaps ? recordMapless(row) : programBase + row;
+	return key.noRecordMaps || key.pointLightsOnly ? frameProgram(key, row) : programBase + row;
 }
 
 // Metal and D3D12 ship compiled bytecode, so a program linked at run time would compile its text
@@ -455,25 +460,32 @@ export function linksWhileRunning(): boolean {
 	return target != ShaderTarget.Msl && target != ShaderTarget.Hlsl5;
 }
 
-const mapless: Map<int32, int32> = new Map();
+const framePrograms: Map<int32, int32> = new Map();
 
-// Row `row` linked with NO_RECORD_MAPS, registered at its first draw on the row's own layout.
-function recordMapless(row: int32): int32 {
-	const held = mapless.get(row);
+// Row `row` linked without what `key` says the frame's lights lack, registered at its first draw
+// on the row's own layout.
+function frameProgram(key: ProgramKey, row: int32): int32 {
+	let features: string[] = [];
+	if (key.noRecordMaps) { features.push("NO_RECORD_MAPS"); }
+	if (key.pointLightsOnly) { features.push("POINT_LIGHTS_ONLY"); }
+	const slot: int32 = row * 4 + (key.noRecordMaps ? 1 : 0) + (key.pointLightsOnly ? 2 : 0);
+	const held = framePrograms.get(slot);
 	if (held !== undefined) { return held; }
-	const target: ShaderTarget = buildTarget();
-	const made: GPUShaderModuleDescriptor = programModuleFor(row, target, ["NO_RECORD_MAPS"]);
+	const made: GPUShaderModuleDescriptor = programModuleFor(row, buildTarget(), features);
 	const id: int32 = doorRegisterPrograms((index: int32): GPUShaderModuleDescriptor => made,
 		[layoutBase + PROGRAM_LAYOUTS[row]]);
-	mapless.set(row, id);
+	framePrograms.set(slot, id);
 	return id;
 }
 
-// `key` as a frame with no spot map, cube map or cookie draws it.
-export function withoutRecordMaps(key: ProgramKey): ProgramKey {
+// `key` as a frame draws it whose lights name a spot map, cube map or cookie only when
+// `recordMaps`, and hold a spot, capsule or rectangle only when `shapedLights`.
+export function forFrameLights(
+	key: ProgramKey, recordMaps: boolean, shapedLights: boolean,
+): ProgramKey {
 	const lit: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
 	if (!lit || key.preset != Preset.Core || !linksWhileRunning()) { return key; }
-	return { ...key, noRecordMaps: true };
+	return { ...key, noRecordMaps: !recordMaps, pointLightsOnly: !shapedLights };
 }
 
 export function doorLayout(layout: VertexLayout): int32 {
