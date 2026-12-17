@@ -1289,7 +1289,11 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "glcore", originTopLeft: false, depthZeroToOne: false };
+	when (webgl2 || android || (linux && voidGles3)) {
+		return { backend: "gles3", originTopLeft: false, depthZeroToOne: false };
+	} else {
+		return { backend: "glcore", originTopLeft: false, depthZeroToOne: false };
+	}
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
