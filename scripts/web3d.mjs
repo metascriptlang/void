@@ -60,15 +60,16 @@ async function evaluate(s, expression) {
 	return r.result?.result?.value;
 }
 
-// A run is name or name:VOID_SETTING=value.
+// A run is name or name:VOID_SETTING=value; name@wgpu runs the WebGPU build instead of WebGL2.
 async function run(spec) {
-	const [name, setting] = spec.split(':');
+	const [head, setting] = spec.split(':');
+	const [name, backend = 'gl'] = head.split('@');
 	const query = `entry=${name}` + (setting ? `&${setting}` : '');
 	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
 	const s = session(created.webSocketDebuggerUrl);
 	await s.open;
 	await s.send('Runtime.enable');
-	await s.send('Page.navigate', { url: `${baseUrl}/${name}/gl/runner3d.html?${query}` });
+	await s.send('Page.navigate', { url: `${baseUrl}/${name}/${backend}/runner3d.html?${query}` });
 	let done = null;
 	for (let waited = 0; waited < runTimeoutMs && done === null; waited += 100) {
 		await sleep(100);

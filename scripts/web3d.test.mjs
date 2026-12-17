@@ -95,7 +95,11 @@ test('WebGL2 matrix registers wide LOD and posed skin shadow variants', () => {
 		'particleMesh',
 		'particleMesh:VOID_PARTICLE_MESH_PIXEL_ART=1',
 	]);
-	assert.equal(runs.length, 63);
+	assert.deepEqual(runs.filter((run) => run.startsWith('externalImageCopy')), [
+		'externalImageCopy',
+		'externalImageCopy@wgpu',
+	]);
+	assert.equal(runs.length, 65);
 });
 
 test('native LOD controls require staged pixel failures and exit one', () => {

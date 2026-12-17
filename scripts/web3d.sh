@@ -32,7 +32,8 @@ VOID_DIR_SHADOW_CASE=15&VOID_DIR_SHADOW_PERSPECTIVE=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:-"
+	specularTexture:- forwardSpecular:- meshInstances:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:-"
+WGPU_CHECKS="externalImageCopy"
 
 [ -x "$CHROME" ] || { echo "SKIP web3d: no Chrome at $CHROME"; exit 0; }
 command -v python >/dev/null || { echo "SKIP web3d: no python to serve $OUT"; exit 0; }
@@ -61,6 +62,15 @@ for entry in $WEB_CHECKS; do
 			runs="$runs $name:$setting"
 		done
 	fi
+done
+for name in $WGPU_CHECKS; do
+	if [ "${1:-}" != "--run" ]; then
+		VOID_WEB_ENTRY=tests/integration/$name.ms VOID_WEB_DEST="$OUT/$name" VOID_WEB_BACKENDS=wgpu \
+			sh scripts/build-web.sh > "$OUT.$name.wgpu.build.log" 2>&1 \
+			|| { echo "FAIL web3d: $name does not build for WebGPU — see $OUT.$name.wgpu.build.log"; exit 1; }
+		cp tests/integration/web/runner3d.html "$OUT/$name/wgpu/runner3d.html"
+	fi
+	runs="$runs $name@wgpu"
 done
 
 ( exec python scripts/serveDir.py "$PORT" "$OUT" > /dev/null 2>&1 ) &
