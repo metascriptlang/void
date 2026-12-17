@@ -25,13 +25,13 @@ const ALPHA: int32 = 3;
 const DISTANCE: int32 = 4;
 const TREES: int32 = 5;
 
-const ALPHABETS: int32[] = [CACHE_CODES, LITERALS, LITERALS, LITERALS, DISTANCE_CODES];
-const CODE_LENGTH_ORDER: int32[] = [
+const ALPHABETS: readonly int32[] = [CACHE_CODES, LITERALS, LITERALS, LITERALS, DISTANCE_CODES];
+const CODE_LENGTH_ORDER: readonly int32[] = [
 	17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ];
-const REPEAT_EXTRA_BITS: int32[] = [2, 3, 7];
-const REPEAT_OFFSETS: int32[] = [3, 3, 11];
-const CODE_TO_PLANE: int32[] = [
+const REPEAT_EXTRA_BITS: readonly int32[] = [2, 3, 7];
+const REPEAT_OFFSETS: readonly int32[] = [3, 3, 11];
+const CODE_TO_PLANE: readonly int32[] = [
 	0x18, 0x07, 0x17, 0x19, 0x28, 0x06, 0x27, 0x29, 0x16, 0x1A, 0x26, 0x2A, 0x38, 0x05, 0x37,
 	0x39, 0x15, 0x1B, 0x36, 0x3A, 0x25, 0x2B, 0x48, 0x04, 0x47, 0x49, 0x14, 0x1C, 0x35, 0x3B,
 	0x46, 0x4A, 0x24, 0x2C, 0x58, 0x45, 0x4B, 0x34, 0x3C, 0x03, 0x57, 0x59, 0x13, 0x1D, 0x56,
@@ -49,7 +49,7 @@ enum TransformKind {
 	ColorIndexing,
 }
 
-const TRANSFORM_KINDS: TransformKind[] = [
+const TRANSFORM_KINDS: readonly TransformKind[] = [
 	TransformKind.Predictor, TransformKind.CrossColor,
 	TransformKind.SubtractGreen, TransformKind.ColorIndexing,
 ];

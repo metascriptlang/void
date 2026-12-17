@@ -22,13 +22,13 @@ const FAST_BITS: int32 = 9;
 const FAST_SIZE: int32 = 512;
 const MARKER_NONE: int32 = 0xFF;
 
-const BMASK: uint32[] = [
+const BMASK: readonly uint32[] = [
 	0, 1, 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767, 65535,
 ];
-const JBIAS: int32[] = [
+const JBIAS: readonly int32[] = [
 	0, -1, -3, -7, -15, -31, -63, -127, -255, -511, -1023, -2047, -4095, -8191, -16383, -32767,
 ];
-const DEZIGZAG: int32[] = [
+const DEZIGZAG: readonly int32[] = [
 	0, 1, 8, 16, 9, 2, 3, 10,
 	17, 24, 32, 25, 18, 11, 4, 5,
 	12, 19, 26, 33, 40, 48, 41, 34,

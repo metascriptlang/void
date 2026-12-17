@@ -25,28 +25,28 @@ const CHUNK_TRNS: uint32 = 0x74524E53;
 const CHUNK_IDAT: uint32 = 0x49444154;
 const CHUNK_IEND: uint32 = 0x49454E44;
 
-const ZLENGTH_BASE: int32[] = [
+const ZLENGTH_BASE: readonly int32[] = [
 	3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
 	131, 163, 195, 227, 258, 0, 0,
 ];
-const ZLENGTH_EXTRA: int32[] = [
+const ZLENGTH_EXTRA: readonly int32[] = [
 	0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0,
 ];
-const ZDIST_BASE: int32[] = [
+const ZDIST_BASE: readonly int32[] = [
 	1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
 	2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 0, 0,
 ];
-const ZDIST_EXTRA: int32[] = [
+const ZDIST_EXTRA: readonly int32[] = [
 	0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
 	13,
 ];
-const LENGTH_DEZIGZAG: int32[] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-const FIRST_ROW_FILTER: int32[] = [0, 1, 0, 5, 1];
-const DEPTH_SCALE: int32[] = [0, 0xff, 0x55, 0, 0x11, 0, 0, 0, 0x01];
-const XORIG: int32[] = [0, 4, 0, 2, 0, 1, 0];
-const YORIG: int32[] = [0, 0, 4, 0, 2, 0, 1];
-const XSPC: int32[] = [8, 8, 4, 4, 2, 2, 1];
-const YSPC: int32[] = [8, 8, 8, 4, 4, 2, 2];
+const LENGTH_DEZIGZAG: readonly int32[] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+const FIRST_ROW_FILTER: readonly int32[] = [0, 1, 0, 5, 1];
+const DEPTH_SCALE: readonly int32[] = [0, 0xff, 0x55, 0, 0x11, 0, 0, 0, 0x01];
+const XORIG: readonly int32[] = [0, 4, 0, 2, 0, 1, 0];
+const YORIG: readonly int32[] = [0, 0, 4, 0, 2, 0, 1];
+const XSPC: readonly int32[] = [8, 8, 4, 4, 2, 2, 1];
+const YSPC: readonly int32[] = [8, 8, 8, 4, 4, 2, 2];
 
 const FILTER_NONE: int32 = 0;
 const FILTER_SUB: int32 = 1;
