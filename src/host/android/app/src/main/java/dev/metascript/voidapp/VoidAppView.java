@@ -17,6 +17,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
@@ -168,30 +169,38 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 
 	private static final float UNREAD_RATE = 60;
 
-	private static float fastestRate(Display display) {
-		if (display == null) return UNREAD_RATE;
+	private static Display.Mode fastestMode(Display display) {
 		final Display.Mode now = display.getMode();
-		float fastest = now.getRefreshRate();
+		Display.Mode fastest = now;
 		for (Display.Mode mode : display.getSupportedModes()) {
 			if (mode.getPhysicalWidth() != now.getPhysicalWidth() || mode.getPhysicalHeight() != now.getPhysicalHeight()) continue;
-			fastest = Math.max(fastest, mode.getRefreshRate());
+			if (mode.getRefreshRate() > fastest.getRefreshRate()) fastest = mode;
 		}
 		return fastest;
 	}
 
 	// Android 15 holds a game that asks for no rate at 60 Hz; the system still lowers this for heat and power.
-	private static void askForRate(Surface surface, float rate) {
+	private void askForFastestRate(Surface surface) {
+		final Display display = getDisplay();
+		final Display.Mode fastest = display == null ? null : fastestMode(display);
+		final float rate = fastest == null ? UNREAD_RATE : fastest.getRefreshRate();
 		if (Build.VERSION.SDK_INT >= 31) {
 			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS);
 		} else if (Build.VERSION.SDK_INT >= 30) {
 			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+		} else if (fastest != null && getContext() instanceof Activity) {
+			final Window window = ((Activity) getContext()).getWindow();
+			final WindowManager.LayoutParams attributes = window.getAttributes();
+			if (attributes.preferredDisplayModeId == fastest.getModeId()) return;
+			attributes.preferredDisplayModeId = fastest.getModeId();
+			window.setAttributes(attributes);
 		}
 	}
 
 	@Override
 	public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
 		final Surface surface = holder.getSurface();
-		askForRate(surface, fastestRate(getDisplay()));
+		askForFastestRate(surface);
 		hasSurface = true;
 		app.post(() -> {
 			if (!hasSurface) return;

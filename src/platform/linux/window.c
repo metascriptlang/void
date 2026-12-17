@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "../clock.h"
 
@@ -1018,6 +1019,7 @@ static struct {
 		bool ARB_create_context_robustness;
 	} glx;
 #endif
+	bool vsync;
 } s;
 
 VoidWindow voidWindow;
@@ -1539,11 +1541,23 @@ static void destroyContext(void) {
 	}
 }
 
-static void swapInterval(int interval) {
-	if (s.glx.EXT_swap_control) s.glx.SwapIntervalEXT(s.x11.display, s.glx.window, interval);
-	else if (s.glx.MESA_swap_control) s.glx.SwapIntervalMESA(interval);
+static bool swapsOnVsync(void) {
+	if (s.glx.EXT_swap_control) s.glx.SwapIntervalEXT(s.x11.display, s.glx.window, 1);
+	else if (s.glx.MESA_swap_control) s.glx.SwapIntervalMESA(1);
+	else return false;
+	return true;
 }
 #endif
+
+// A driver with no swap control presents at once and names no rate, so the loop runs at 60.
+static int64_t waitForUnsyncedFrame(int64_t due) {
+	const int64_t now = voidPlatformClockNow();
+	if (due > now) {
+		const struct timespec left = { (due - now) / 1000000000, (due - now) % 1000000000 };
+		nanosleep(&left, NULL);
+	}
+	return (due > now ? due : now) + 1000000000 / 60;
+}
 
 static bool waitForEvent(int eventType, int64_t timeoutNs, XEvent *out) {
 	const int64_t start = voidPlatformClockNow();
@@ -1742,7 +1756,7 @@ static void initEgl(void) {
 	s.egl.context = eglCreateContext(s.egl.display, config, EGL_NO_CONTEXT, contextAttribs);
 	if (s.egl.context == EGL_NO_CONTEXT) fail("eglCreateContext() failed");
 	if (!eglMakeCurrent(s.egl.display, s.egl.surface, s.egl.surface, s.egl.context)) fail("eglMakeCurrent() failed");
-	eglSwapInterval(s.egl.display, 1);
+	s.vsync = eglSwapInterval(s.egl.display, 1) == EGL_TRUE;
 }
 
 static void destroyEgl(void) {
@@ -2327,12 +2341,14 @@ void voidLinuxRun(const VoidLinuxDesc *desc) {
 	chooseVisual(&visual, &depth);
 	createWindow(visual, depth);
 	createContext();
-	swapInterval(1);
+	s.vsync = swapsOnVsync();
 #endif
 	voidWindow.valid = true;
 	showWindow();
 	XFlush(s.x11.display);
+	int64_t due = voidPlatformClockNow();
 	while (!voidWindow.quitOrdered) {
+		if (!s.vsync) due = waitForUnsyncedFrame(due);
 		voidFrameTimingUpdate(&voidWindow.timing, 0.0);
 		int count = XPending(s.x11.display);
 		while (count--) {

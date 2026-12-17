@@ -289,9 +289,19 @@ static void frame(void) {
 
 static bool displayLinkActive(void) { return s_displayLink != nil && !s_displayLink.paused; }
 
-static void startFrameTimer(void) {
+static const double UNREAD_RATE = 60.0;
+
+static double screenRate(void) {
+	if (@available(macOS 12.0, *)) {
+		const NSInteger fps = (s_window.screen ?: NSScreen.mainScreen).maximumFramesPerSecond;
+		if (fps > 0) return (double)fps;
+	}
+	return UNREAD_RATE;
+}
+
+static void startFrameTimer(double rate) {
 	if (s_frameTimer != nil) return;
-	s_frameTimer = [NSTimer timerWithTimeInterval:voidPresentMode() == 1 ? 0.0 : 1.0 / 60.0 repeats:YES block:^(NSTimer *t) { (void)t; frame(); }];
+	s_frameTimer = [NSTimer timerWithTimeInterval:voidPresentMode() == 1 ? 0.0 : 1.0 / rate repeats:YES block:^(NSTimer *t) { (void)t; frame(); }];
 	[[NSRunLoop currentRunLoop] addTimer:s_frameTimer forMode:NSRunLoopCommonModes];
 }
 
@@ -300,27 +310,33 @@ static void stopFrameTimer(void) {
 	s_frameTimer = nil;
 }
 
+static void followScreenRate(void) {
+	if (@available(macOS 14.0, *)) {
+		const float rate = (float)screenRate();
+		s_displayLink.preferredFrameRateRange = CAFrameRateRangeMake(rate, rate, rate);
+	}
+}
+
 static void startDisplayLink(void) {
 	if (s_displayLink != nil) {
 		s_displayLink.paused = NO;
 		return;
 	}
-	const float maxFps = (float)NSScreen.mainScreen.maximumFramesPerSecond;
 	s_displayLink = [s_view displayLinkWithTarget:s_view selector:@selector(displayLinkFired:)];
-	s_displayLink.preferredFrameRateRange = CAFrameRateRangeMake(maxFps, maxFps, maxFps);
+	followScreenRate();
 	[s_displayLink addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSRunLoopCommonModes];
 }
 
 static void startFrames(void) {
-	if (voidPresentMode() == 1) startFrameTimer();
+	if (voidPresentMode() == 1) startFrameTimer(UNREAD_RATE);
 	else if (@available(macOS 14.0, *)) startDisplayLink();
-	else startFrameTimer();
+	else startFrameTimer(screenRate());
 }
 
 static void transitionToOccluded(void) {
 	if (!displayLinkActive()) return;
 	s_displayLink.paused = YES;
-	startFrameTimer();
+	startFrameTimer(UNREAD_RATE);
 }
 
 static void transitionToVisible(void) {
@@ -417,6 +433,7 @@ static void transitionToVisible(void) {
 
 - (void)windowDidChangeScreen:(NSNotification *)notification {
 	(void)notification;
+	followScreenRate();
 	updateDimensions();
 }
 
