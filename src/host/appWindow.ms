@@ -48,6 +48,10 @@ export class AppWindowPlatform {
 	setImeRect(x: int32, y: int32, w: int32, h: int32): void { throw new Error("AppWindowPlatform.setImeRect is not provided"); }
 }
 
+let eventFilter: ((e: NativeAppEvent) => boolean) | null = null;
+
+export function setEventFilter(filter: ((e: NativeAppEvent) => boolean) | null): void { eventFilter = filter; }
+
 export class AppWindow {
 	platform: AppWindowPlatform;
 	handler: (() => void) | null = null;
@@ -74,6 +78,8 @@ export class AppWindow {
 	handlerSet(): boolean { return this.handler !== null; }
 
 	deliver(e: NativeAppEvent): boolean {
+		const filter = eventFilter;
+		if (filter !== null && filter(e)) { return true; }
 		const handler = this.handler;
 		if (handler === null) { return false; }
 		this.event = e;
