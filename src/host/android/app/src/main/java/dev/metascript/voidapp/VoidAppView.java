@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.os.Process;
 import android.text.InputType;
 import android.view.Choreographer;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -165,9 +166,32 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	@Override
 	public void surfaceCreated(SurfaceHolder holder) {}
 
+	private static final float UNREAD_RATE = 60;
+
+	private static float fastestRate(Display display) {
+		if (display == null) return UNREAD_RATE;
+		final Display.Mode now = display.getMode();
+		float fastest = now.getRefreshRate();
+		for (Display.Mode mode : display.getSupportedModes()) {
+			if (mode.getPhysicalWidth() != now.getPhysicalWidth() || mode.getPhysicalHeight() != now.getPhysicalHeight()) continue;
+			fastest = Math.max(fastest, mode.getRefreshRate());
+		}
+		return fastest;
+	}
+
+	// Android 15 holds a game that asks for no rate at 60 Hz; the system still lowers this for heat and power.
+	private static void askForRate(Surface surface, float rate) {
+		if (Build.VERSION.SDK_INT >= 31) {
+			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS);
+		} else if (Build.VERSION.SDK_INT >= 30) {
+			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+		}
+	}
+
 	@Override
 	public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
 		final Surface surface = holder.getSurface();
+		askForRate(surface, fastestRate(getDisplay()));
 		hasSurface = true;
 		app.post(() -> {
 			if (!hasSurface) return;
