@@ -17,7 +17,9 @@ import {
 	nextMode, overlayModel, layoutOverlay, cellPixels, profilerOverlayMode,
 	profilerOverlaySetMode, profilerOverlayCycle, profilerOverlayFeed, profilerOverlayDue,
 	profilerOverlayRefresh, profilerOverlayVersion, profilerOverlayRecord, recordingHolds,
+	profilerOverlayPointer, profilerOverlayResetPlacement,
 } from "../void2d/profilerOverlay";
+import { AppEventType, NativeAppEvent, blankAppEvent } from "../platform/appEvent";
 import { fixtureProfiler, FIXTURE_BACKEND } from "../../tests/harness/profilerFixture";
 
 function count(layout: OverlayLayout, ink: OverlayInk): int32 {
@@ -155,7 +157,7 @@ test "the chart is one column a frame, the newest at the right, and a hitch is t
 	const hitch: CellRect = columns[columns.length - 2];
 	assert columns[columns.length - 1].x == right && hitch.x == right - 1;
 	assert hitch.h > CHART_PLOT_HEIGHT / 2;
-	assert count(layout, OverlayInk.Frame) == 4;
+	assert count(layout, OverlayInk.Frame) == 1;
 }
 
 test "the mode cycles hidden, minimal, full and back" {
@@ -297,4 +299,52 @@ test "a recording is reused only while size, dpi, context generation and readout
 	assert !recordingHolds(true, 120.0, 60.0, 1.0, 3, 7, 120.0, 60.0, 1.5, 3, 7);
 	assert !recordingHolds(true, 120.0, 60.0, 1.0, 3, 7, 120.0, 60.0, 1.0, 4, 7);
 	assert !recordingHolds(true, 120.0, 60.0, 1.0, 3, 7, 120.0, 60.0, 1.0, 3, 8);
+}
+
+function pointer(type: AppEventType, x: float32, y: float32): NativeAppEvent {
+	let e = blankAppEvent(type);
+	e.mouseX = x;
+	e.mouseY = y;
+	return e;
+}
+
+function touch(type: AppEventType, x: float32, y: float32): NativeAppEvent {
+	let e = blankAppEvent(type);
+	e.touchCount = 1;
+	e.touches[0] = { identifier: 9, x: x, y: y, changed: true };
+	return e;
+}
+
+function recordedPanel(): [float32, float32, float32, float32] {
+	begin2d(384.0, 280.0, 1.0);
+	profilerOverlayRecord(384.0, 280.0, 1.0);
+	finishRecording();
+	const panel: [float32, float32, float32, float32] = [
+		uiInstanceField(0, WORD_UI_ORIGIN_SIZE), uiInstanceField(0, WORD_UI_ORIGIN_SIZE + 1),
+		uiInstanceField(0, WORD_UI_ORIGIN_SIZE + 2), uiInstanceField(0, WORD_UI_ORIGIN_SIZE + 3),
+	];
+	frameEnd();
+	return panel;
+}
+
+test "a drag that starts on the panel moves it, is kept from the app, and stays inside the window" {
+	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
+	profilerOverlaySetMode(OverlayMode.Full);
+	const [x, y, w, h] = recordedPanel();
+	assert !profilerOverlayPointer(pointer(AppEventType.MouseDown, 2.0, 270.0));
+	assert !profilerOverlayPointer(pointer(AppEventType.MouseMove, 2.0, 270.0));
+	assert profilerOverlayPointer(pointer(AppEventType.MouseDown, x + 2.0, y + 2.0));
+	assert profilerOverlayPointer(pointer(AppEventType.MouseMove, x - 98.0, y + 52.0));
+	assert profilerOverlayPointer(pointer(AppEventType.MouseUp, x - 98.0, y + 52.0));
+	assert !profilerOverlayPointer(pointer(AppEventType.MouseMove, x, y));
+	const [movedX, movedY, _mw, _mh] = recordedPanel();
+	assert movedX == x - 100.0 && movedY == y + 50.0;
+	assert profilerOverlayPointer(touch(AppEventType.TouchesBegan, movedX + 1.0, movedY + 1.0));
+	assert profilerOverlayPointer(touch(AppEventType.TouchesMoved, 2000.0, 2000.0));
+	assert profilerOverlayPointer(touch(AppEventType.TouchesEnded, 2000.0, 2000.0));
+	const [edgeX, edgeY, _ew, _eh] = recordedPanel();
+	assert edgeX + w == 384.0 && edgeY + h == 280.0;
+	profilerOverlayResetPlacement();
+	const [homeX, homeY, _hw, _hh] = recordedPanel();
+	assert homeX == x && homeY == y;
 }

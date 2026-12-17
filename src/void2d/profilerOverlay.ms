@@ -9,13 +9,16 @@ import {
 	DurationRing, FrameProfiler, OverlayMode, NS_PER_MS, PACE_FRAMES, ringAt, ringCount,
 } from "./profiler";
 import { frameStats } from "./frameMarks";
+import { AppEventType, NativeAppEvent } from "../platform/appEvent";
+import { setEventFilter } from "../host/appWindow";
 import { GLYPH_WIDTH, GLYPH_HEIGHT, glyphIndex, glyphRow } from "./profilerFont";
 
 export const CHAR_ADVANCE: int32 = GLYPH_WIDTH + 1;
 export const LINE_ADVANCE: int32 = GLYPH_HEIGHT + 3;
 export const PANEL_PADDING: int32 = 4;
 export const PANEL_MARGIN: int32 = 6;
-export const PANEL_RADIUS: int32 = 5;
+export const PANEL_RADIUS: int32 = 8;
+export const CHART_RADIUS: int32 = 3;
 export const CELL_LOGICAL: float32 = 1.0;
 export const CHART_WIDTH: int32 = PACE_FRAMES + 2;
 export const CHART_PLOT_HEIGHT: int32 = 32;
@@ -243,14 +246,10 @@ function lineRects(
 
 function chartRects(ref rects: Vec<CellRect>, m: OverlayModel, left: int32, top: int32): void {
 	const right: int32 = left + CHART_WIDTH - 1;
-	const bottom: int32 = top + CHART_HEIGHT - 1;
 	for (let x: int32 = left + CHART_GRID; x < right; x += CHART_GRID) {
 		rects.push({ x: x, y: top + 1, w: 1, h: CHART_PLOT_HEIGHT, ink: OverlayInk.Grid });
 	}
-	rects.push({ x: left, y: top, w: CHART_WIDTH, h: 1, ink: OverlayInk.Frame });
-	rects.push({ x: left, y: bottom, w: CHART_WIDTH, h: 1, ink: OverlayInk.Frame });
-	rects.push({ x: left, y: top + 1, w: 1, h: CHART_PLOT_HEIGHT, ink: OverlayInk.Frame });
-	rects.push({ x: right, y: top + 1, w: 1, h: CHART_PLOT_HEIGHT, ink: OverlayInk.Frame });
+	rects.push({ x: left, y: top, w: CHART_WIDTH, h: CHART_HEIGHT, ink: OverlayInk.Frame });
 	const scale: int64 = Math.max(chartTop(m.paces), chartTop(m.draws));
 	lineRects(rects, m.draws, scale, left + 1, top + 1, OverlayInk.Draw);
 	lineRects(rects, m.paces, scale, left + 1, top + 1, OverlayInk.Pace);
@@ -363,10 +362,18 @@ export function profilerOverlayRefresh(w: float32, h: float32, dpi: float32): vo
 function recordLayout(layout: OverlayLayout, w: float32, h: float32, dpi: float32): void {
 	const cell: int32 = cellPixels(dpi);
 	const framebufferWidth: int32 = (w * dpi + 0.5) as int32;
-	const right: int32 = framebufferWidth - (layout.widthCells + PANEL_MARGIN) * cell;
-	const left: int32 = right < 0 ? 0 : right;
-	const top: int32 = PANEL_MARGIN * cell;
+	const framebufferHeight: int32 = (h * dpi + 0.5) as int32;
+	panelWidth = layout.widthCells * cell;
+	panelHeight = layout.heightCells * cell;
+	const wantLeft: int32 = placed ? placedLeft : framebufferWidth - panelWidth - PANEL_MARGIN * cell;
+	const wantTop: int32 = placed ? placedTop : PANEL_MARGIN * cell;
+	const left: int32 = Math.max(0, Math.min(wantLeft, framebufferWidth - panelWidth));
+	const top: int32 = Math.max(0, Math.min(wantTop, framebufferHeight - panelHeight));
+	panelLeft = left;
+	panelTop = top;
 	const radius: float32 = ((PANEL_RADIUS * cell) as float32) / dpi;
+	const chartRadius: float32 = ((CHART_RADIUS * cell) as float32) / dpi;
+	const line: float32 = (cell as float32) / dpi;
 	for (const r of layout.rects) {
 		let rect: UiInstance = uiInstance(
 			InstanceMode.Box,
@@ -378,8 +385,89 @@ function recordLayout(layout: OverlayLayout, w: float32, h: float32, dpi: float3
 			inkColor(r.ink),
 		);
 		if (r.ink == OverlayInk.Panel) { rect.uvRadii = [radius, radius, radius, radius]; }
+		if (r.ink == OverlayInk.Frame) {
+			rect.uvRadii = [chartRadius, chartRadius, chartRadius, chartRadius];
+			rect.borders = [line, line, line, line];
+			rect.border = rect.fill;
+			rect.fill = rgba(0.0, 0.0, 0.0, 0.0);
+		}
 		drawUiInstance(0 as uint32, BlendMode.Alpha, rect);
 	}
+}
+
+let placed: boolean = false;
+let placedLeft: int32 = 0;
+let placedTop: int32 = 0;
+let panelLeft: int32 = 0;
+let panelTop: int32 = 0;
+let panelWidth: int32 = 0;
+let panelHeight: int32 = 0;
+let dragging: boolean = false;
+let dragTouch: uint64 = 0;
+let grabX: float32 = 0.0;
+let grabY: float32 = 0.0;
+let listening: boolean = false;
+
+function onPanel(x: float32, y: float32): boolean {
+	return overlayMode != OverlayMode.Hidden && panelWidth > 0
+		&& x >= (panelLeft as float32) && x < ((panelLeft + panelWidth) as float32)
+		&& y >= (panelTop as float32) && y < ((panelTop + panelHeight) as float32);
+}
+
+function grab(x: float32, y: float32): void {
+	dragging = true;
+	grabX = x - (panelLeft as float32);
+	grabY = y - (panelTop as float32);
+}
+
+function dragTo(x: float32, y: float32): void {
+	placed = true;
+	placedLeft = (x - grabX) as int32;
+	placedTop = (y - grabY) as int32;
+	modelVersion = modelVersion + 1;
+}
+
+export function profilerOverlayResetPlacement(): void {
+	placed = false;
+	dragging = false;
+	modelVersion = modelVersion + 1;
+}
+
+export function profilerOverlayPointer(e: NativeAppEvent): boolean {
+	if (e.type == AppEventType.MouseDown && onPanel(e.mouseX, e.mouseY)) {
+		grab(e.mouseX, e.mouseY);
+		dragTouch = 0;
+		return true;
+	}
+	if (e.type == AppEventType.TouchesBegan && !dragging) {
+		for (let i: int32 = 0; i < e.touchCount; i++) {
+			const t = e.touches[i];
+			if (t.changed && onPanel(t.x, t.y)) {
+				grab(t.x, t.y);
+				dragTouch = t.identifier;
+				return true;
+			}
+		}
+		return false;
+	}
+	if (!dragging) { return false; }
+	if (e.type == AppEventType.MouseMove) {
+		dragTo(e.mouseX, e.mouseY);
+		return true;
+	}
+	if (e.type == AppEventType.MouseUp) {
+		dragging = false;
+		return true;
+	}
+	if (e.type == AppEventType.TouchesMoved || e.type == AppEventType.TouchesEnded || e.type == AppEventType.TouchesCancelled) {
+		for (let i: int32 = 0; i < e.touchCount; i++) {
+			const t = e.touches[i];
+			if (t.identifier != dragTouch || !t.changed) { continue; }
+			if (e.type == AppEventType.TouchesMoved) { dragTo(t.x, t.y); } else { dragging = false; }
+			return true;
+		}
+	}
+	return false;
 }
 
 export function profilerOverlayRecord(w: float32, h: float32, dpi: float32): void {
@@ -414,6 +502,10 @@ export function profilerPrepare(w: float32, h: float32, dpi: float32): void {
 		unreachable;
 	}
 	if (overlayMode == OverlayMode.Hidden) { return; }
+	if (!listening) {
+		setEventFilter(profilerOverlayPointer);
+		listening = true;
+	}
 	const host: DrawContext2D = currentContext();
 	profilerOverlayRefresh(w, h, dpi);
 	useContext(overlayContext);
