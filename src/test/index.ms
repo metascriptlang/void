@@ -242,6 +242,7 @@ import "./meshOutlineCheck";
 import "./staticShadowCheck";
 import "./imageDecodeCheck";
 import "./imagePortCheck";
+import "./imageLoadCheck";
 import "./coveragePortCheck";
 import "./frameClockPortCheck";
 import "./animationSheetCheck";
