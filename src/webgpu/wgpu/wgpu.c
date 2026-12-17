@@ -2,7 +2,7 @@
 #include <string.h>
 #include <webgpu/webgpu.h>
 #include "wgpu.h"
-#include "../externalImage.h"
+#include <emscripten.h>
 
 #define MAX_ENTRIES 64
 #define MAX_BUFFERS 2
@@ -191,8 +191,17 @@ void wgWriteTexture(
 	wgpuQueueWriteTexture(queue, &destination, data, (size_t)bytes, &layout, &extent);
 }
 
+EM_JS_DEPS(wgExternalImage, "$WebGPU");
+
+EM_JS(void, wgJsCopyExternalImage, (int32_t id, void *queue, void *texture, int32_t mipLevel, int32_t x, int32_t y, int32_t z, int32_t width, int32_t height), {
+	WebGPU.getJsObject(queue).copyExternalImageToTexture(
+		{ source: Module.voidExternalImages.get(id) },
+		{ texture: WebGPU.getJsObject(texture), mipLevel: mipLevel, origin: { x: x, y: y, z: z }, premultipliedAlpha: false },
+		{ width: width, height: height });
+});
+
 void wgCopyExternalImage(int32_t image, WgTexture texture, int32_t mipLevel, int32_t x, int32_t y, int32_t z, int32_t width, int32_t height) {
-	voidExternalImageCopyWgpu(image, queue, texture, mipLevel, x, y, z, width, height);
+	wgJsCopyExternalImage(image, queue, texture, mipLevel, x, y, z, width, height);
 }
 
 void wgCopyBufferToBuffer(WgBuffer source, int64_t sourceOffset, WgBuffer destination, int64_t destinationOffset, int64_t bytes) {

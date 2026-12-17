@@ -2,7 +2,7 @@
 
 #include "externalImage.h"
 
-EM_JS_DEPS(voidExternalImage, "$WebGPU,$GL");
+EM_JS_DEPS(voidExternalImage, "$GL");
 
 EM_JS(int32_t, voidExternalImageLive, (int32_t id), {
 	const images = Module.voidExternalImages;
@@ -22,13 +22,6 @@ EM_JS(void, voidExternalImageClose, (int32_t id), {
 	const image = images.get(id);
 	images.delete(id);
 	image.close();
-});
-
-EM_JS(void, voidExternalImageCopyWgpu, (int32_t id, void *queue, void *texture, int32_t mipLevel, int32_t x, int32_t y, int32_t z, int32_t width, int32_t height), {
-	WebGPU.getJsObject(queue).copyExternalImageToTexture(
-		{ source: Module.voidExternalImages.get(id) },
-		{ texture: WebGPU.getJsObject(texture), mipLevel: mipLevel, origin: { x: x, y: y, z: z }, premultipliedAlpha: false },
-		{ width: width, height: height });
 });
 
 EM_JS(void, voidExternalImageCopyGl, (int32_t id, int32_t target, int32_t mipLevel, int32_t x, int32_t y, int32_t z, int32_t width, int32_t height, int32_t format, int32_t type), {
