@@ -46,6 +46,10 @@ import {
 import { RenderState } from "../gpu/state";
 import { TargetLayout } from "../gpu/target";
 import { gpu3dShaderModule } from "./programModules.ms";
+import { programModuleFor } from "./programIr.ms";
+import { ShaderTarget } from "../shader/layout";
+import { buildTarget } from "../shader/buildTarget";
+import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { GPU3D_PROGRAM_TABLE_LENGTH, PROGRAM_KEYS, PROGRAM_LAYOUTS } from "./programTableData.ms";
 import { LAYOUT_COUNT, gpu3dVertexLayout } from "./vertexLayouts.ms";
 
@@ -100,6 +104,10 @@ export struct ProgramKey {
 	// The sun's map binds as a depth texture with a comparison sampler and is read by
 	// cascadePcf5At (shader3d.ms), the key of a frame whose sun samples with Pcf5.
 	shadowPcf5: boolean;
+	// The program without the spot map, cube map and cookie reads of a light record, which a frame
+	// whose lights name none draws with: Heaps' PointShadow `enable` constant and Godot's
+	// DISABLE_LIGHT_* (rasterizer_scene_gles3.cpp:3625). No row declares it; recordMapless links it.
+	noRecordMaps: boolean;
 	// Bevy's StandardMaterial.uv_transform, scrolled by Heaps' UVScroll on the frame's time (M36).
 	uvTransform: boolean;
 	// Back faces sample the texture at view slot BACK_VIEW_SLOT through their own UV transform.
@@ -147,7 +155,8 @@ export struct ProgramKey {
 export function of(this typeof ProgramKey, program: Program): ProgramKey {
 	return {
 		program: program, preset: Preset.Core, premultiplied: false, cutout: false, shadowed: false,
-		shadowPcf5: false, uvTransform: false, backTexture: false, dissolve: false, emissive: false,
+		shadowPcf5: false, noRecordMaps: false, uvTransform: false, backTexture: false,
+		dissolve: false, emissive: false,
 		normalMap: false, skinned: false, normalMrt: false, pbr: false, pbrMaps: false,
 		occlusionUvB: false, parallax: false, colorTransform: false, cubeMap: false,
 		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
@@ -329,7 +338,8 @@ export function bits(this key: ProgramKey): int32 {
 export function describe(this key: ProgramKey): string {
 	const premultiplied: string = key.premultiplied ? " premultiplied" : "";
 	const cutout: string = key.cutout ? " cutout" : "";
-	const shadowed: string = (key.shadowed ? " shadowed" : "") + (key.shadowPcf5 ? " pcf5" : "");
+	const shadowed: string = (key.shadowed ? " shadowed" : "") + (key.shadowPcf5 ? " pcf5" : "") +
+		(key.noRecordMaps ? " no-record-maps" : "");
 	const uv: string = key.uvTransform ? " uv-transform" : "";
 	const back: string = key.backTexture ? " back-texture" : "";
 	const dissolve: string = key.dissolve ? " dissolve" : "";
@@ -434,7 +444,36 @@ export function doorProgramOfRow(row: int32): int32 {
 // The door id of one of void3d's programs / layouts.
 export function doorProgram(key: ProgramKey): int32 {
 	if (!declares(key)) { return key.stopOnUndeclared(); }
-	return programBase + rowOf(programRows, key.bits());
+	const row: int32 = rowOf(programRows, key.bits());
+	return key.noRecordMaps ? recordMapless(row) : programBase + row;
+}
+
+// Metal and D3D12 ship compiled bytecode, so a program linked at run time would compile its text
+// on the frame that first draws it; they keep the whole program.
+export function linksWhileRunning(): boolean {
+	const target: ShaderTarget = buildTarget();
+	return target != ShaderTarget.Msl && target != ShaderTarget.Hlsl5;
+}
+
+const mapless: Map<int32, int32> = new Map();
+
+// Row `row` linked with NO_RECORD_MAPS, registered at its first draw on the row's own layout.
+function recordMapless(row: int32): int32 {
+	const held = mapless.get(row);
+	if (held !== undefined) { return held; }
+	const target: ShaderTarget = buildTarget();
+	const made: GPUShaderModuleDescriptor = programModuleFor(row, target, ["NO_RECORD_MAPS"]);
+	const id: int32 = doorRegisterPrograms((index: int32): GPUShaderModuleDescriptor => made,
+		[layoutBase + PROGRAM_LAYOUTS[row]]);
+	mapless.set(row, id);
+	return id;
+}
+
+// `key` as a frame with no spot map, cube map or cookie draws it.
+export function withoutRecordMaps(key: ProgramKey): ProgramKey {
+	const lit: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
+	if (!lit || key.preset != Preset.Core || !linksWhileRunning()) { return key; }
+	return { ...key, noRecordMaps: true };
 }
 
 export function doorLayout(layout: VertexLayout): int32 {

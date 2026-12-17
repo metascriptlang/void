@@ -210,6 +210,7 @@ import "./uniformPoolCheck";
 import "./uniformPoolGrowCheck";
 import "./lifetimeCheck";
 import "./describedMaterialCheck";
+import "./recordMapsCheck";
 import "./storeCheck";
 import "./closeCheck";
 import "./textureCheck";

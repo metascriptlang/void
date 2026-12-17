@@ -470,6 +470,7 @@ export struct LitKey {
 	@feature(CUTOUT) cutout: boolean;
 	@feature(SHADOWED) shadowed: boolean;
 	@feature(SHADOW_PCF5) shadowPcf5: boolean;
+	@feature(NO_RECORD_MAPS) noRecordMaps: boolean;
 	@feature(NORMAL_MRT) normalMrt: boolean;
 	@feature(SKINNED) skinned: boolean;
 	@feature(PREMULTIPLIED) premultiplied: boolean;
@@ -1403,7 +1404,10 @@ export function cookieAt(position: Vec3f, b: LitBindings): Vec3f {
 
 // The cookie's colour for record `i` and 1 in w when the light block names it as the cookie spot
 // (gpu3d.ms LIGHT_COOKIE), else white and 0.
-export function recordCookieAt(position: Vec3f, b: LitBindings, i: int32): Vec4f {
+export function recordCookieAt(position: Vec3f, b: LitBindings, key: LitKey, i: int32): Vec4f {
+	if (key.noRecordMaps) {
+		return vec4f(1.0, 1.0, 1.0, 0.0);
+	}
 	const named = (i + 1) as float32;
 	if (b.lightParams.cookie.x == named) {
 		return vec4f(cookieAt(position, b), 1.0);
@@ -2177,11 +2181,15 @@ export function recordShadowAt(
 ): float32 {
 	let lit: float32 = 1.0;
 	if (key.shadowed) {
-		const named = (i + 1) as float32;
-		if (b.lightParams.ambient.w == named) {
-			lit = spotShadowAt(position, normal, b);
-		} else if (b.lightParams.dirColor.w == named) {
-			lit = cubeShadowAt(position, normal, b);
+		if (key.noRecordMaps) {
+			return lit;
+		} else {
+			const named = (i + 1) as float32;
+			if (b.lightParams.ambient.w == named) {
+				lit = spotShadowAt(position, normal, b);
+			} else if (b.lightParams.dirColor.w == named) {
+				lit = cubeShadowAt(position, normal, b);
+			}
 		}
 	}
 	return lit;
@@ -2486,7 +2494,7 @@ export function pbrShade(
 		const tint = litTexelOf(b, i, 1);
 		const a = litTexelOf(b, i, 2);
 		const bb = litTexelOf(b, i, 3);
-		const cookie = recordCookieAt(position, b, i);
+		const cookie = recordCookieAt(position, b, key, i);
 		if (cookie.w > 0.5) {
 			const sample = cookieSpotSample(position, at, tint);
 			const radiance = srgbToLinear(tint.rgb) * cookie.rgb * (sample.w * at.w);
@@ -2628,7 +2636,7 @@ export function litShade(
 		const i = litLightOf(b, cluster, k);
 		const at = litTexelOf(b, i, 0);
 		const tint = litTexelOf(b, i, 1);
-		const cookie = recordCookieAt(position, b, i);
+		const cookie = recordCookieAt(position, b, key, i);
 		let lit = vec3f(0.0);
 		if (cookie.w > 0.5) {
 			const sample = cookieSpotSample(position, at, tint);

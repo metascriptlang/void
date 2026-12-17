@@ -247,9 +247,9 @@ test "only the record the light block names reads the cookie" {
 	const values: Vec<float32> = cookieSpots(COOKIE);
 	const b: LitBindings = cookieLights(values, flat(1.0, 0.0, 0.0, 1.0));
 	const p: Vec3f = vec3f(0.5, 0.0, 0.5);
-	const named: Vec4f = recordCookieAt(p, b, 1);
+	const named: Vec4f = recordCookieAt(p, b, {}, 1);
 	assert named.w == 1.0 && named.x == 1.0 && named.y == 0.0;
-	const other: Vec4f = recordCookieAt(p, b, 0);
+	const other: Vec4f = recordCookieAt(p, b, {}, 0);
 	assert other.w == 0.0 && other.x == 1.0 && other.y == 1.0 && other.z == 1.0;
 }
 

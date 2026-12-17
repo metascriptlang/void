@@ -7,14 +7,19 @@ import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
 import { programEffects } from "./programEffects";
 import { programStageText } from "./programStages";
 
-// Program `index` of programKeys.txt, linked and printed for `target` from its stage IR.
-export function programModuleFor(index: int32, target: ShaderTarget): GPUShaderModuleDescriptor {
+// Program `index` of programKeys.txt, linked and printed for `target` from its stage IR, with the
+// features `added` beside the row's own.
+export function programModuleFor(
+	index: int32,
+	target: ShaderTarget,
+	added: string[] = [],
+): GPUShaderModuleDescriptor {
 	if (index < 0 || index >= (PROGRAM_IR_ROWS.length as int32)) {
 		stop("no keyed program at index " + String(index));
 	}
 	const columns = PROGRAM_IR_ROWS[index].split(" ");
 	if (columns.length != 6) { stop("program row " + String(index) + " has " + String(columns.length) + " columns"); }
-	const features = columns[4] == "-" ? [] : columns[4].split(":");
+	const features = (columns[4] == "-" ? [] : columns[4].split(":")).concat(added);
 	const linked = linkedProgram(
 		programStageText(columns[1], columns[2]),
 		programStageText(columns[1], columns[3]),
