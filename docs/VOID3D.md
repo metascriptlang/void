@@ -7219,7 +7219,7 @@ of multiplying campfire configurations.
   JS emit writes every `GPUShaderBinding` literal with all its fields; 158 of the 393 binding
   lists are distinct. Every program is reachable: `gpu3d.ms` `registerPrograms` runs at module
   init and `doorGpu.ms` `doorRegisterPrograms` calls `source(i)` for each program to derive its
-  masks, and `programModules.ms` `gpu3dShaderModule` names every function in one `match`.
+  masks, and `programModules.ms` `gpu3dShaderModule` reads every program from one data table (`src/shader/moduleTable.ms`).
   Campfire draws about five programs (pixelArtLit, pixelArtBillboardCutout,
   pixelArtParticleCutout, pixelArtPost, pixelArtBlit; read from the source, not instrumented),
   about 0.15 MB of the 13.6 MB. The references ship one source per shader and specialize at use:
