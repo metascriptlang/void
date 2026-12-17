@@ -1415,9 +1415,6 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	const usage = texture.usage;
 	const attachment = has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	const copyDestination = has(usage, GPUTextureUsage.COPY_DST as int32);
-	if (attachment && copyDestination) {
-		stop("COPY_DST with RENDER_ATTACHMENT: a written texture rotates in-flight copies, which an attachment cannot");
-	}
 	const storage = has(usage, GPUTextureUsage.STORAGE_BINDING as int32);
 	if (storage) {
 		stopOnNoCompute("GPUTextureUsage.STORAGE_BINDING");
@@ -1442,7 +1439,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	} else if (sampleCount > 1) {
 		target = multisampleTarget();
 	}
-	const rotates = copyDestination && mipLevels == 1 && layers == 1 && !volume && !storage;
+	const rotates = copyDestination && !attachment && mipLevels == 1 && layers == 1 && !volume && !storage;
 	let slot: TextureSlot = {
 		info: info,
 		cubeMap: cubeMap,
