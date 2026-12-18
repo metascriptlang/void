@@ -5,6 +5,31 @@
 
 #include <stdint.h>
 
+// An Android build with both backends compiles bridgeAndroid.c and bridgeAndroidVulkan.c with
+// VOID_ANDROID_SIDE set to each one's prefix; androidBackendChoice.ms defines these names and
+// calls the side the process chose. voidPlatformSurfaceNative, 0 on both, stays bridgeAndroid.c's.
+#if defined(VOID_ANDROID_SIDE)
+#define VOID_SIDE_JOIN2(side, name) side##name
+#define VOID_SIDE_JOIN(side, name) VOID_SIDE_JOIN2(side, name)
+#define voidPlatformDeviceEnsure VOID_SIDE_JOIN(VOID_ANDROID_SIDE, PlatformDeviceEnsure)
+#define voidPlatformSurfaceCreate VOID_SIDE_JOIN(VOID_ANDROID_SIDE, PlatformSurfaceCreate)
+#define voidPlatformSurfaceResize VOID_SIDE_JOIN(VOID_ANDROID_SIDE, PlatformSurfaceResize)
+#define voidPlatformSurfaceReady VOID_SIDE_JOIN(VOID_ANDROID_SIDE, PlatformSurfaceReady)
+#define voidPlatformSurfaceAcquire VOID_SIDE_JOIN(VOID_ANDROID_SIDE, PlatformSurfaceAcquire)
+#define voidPlatformSurfacePresent VOID_SIDE_JOIN(VOID_ANDROID_SIDE, PlatformSurfacePresent)
+#define voidPlatformSurfaceDestroy VOID_SIDE_JOIN(VOID_ANDROID_SIDE, PlatformSurfaceDestroy)
+#define voidEmbedLoseContext VOID_SIDE_JOIN(VOID_ANDROID_SIDE, EmbedLoseContext)
+#define voidEmbedDetach VOID_SIDE_JOIN(VOID_ANDROID_SIDE, EmbedDetach)
+#define voidGfxSetup VOID_SIDE_JOIN(VOID_ANDROID_SIDE, GfxSetup)
+#define voidSwapchainWidth VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainWidth)
+#define voidSwapchainHeight VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainHeight)
+#define voidSwapchainSampleCount VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainSampleCount)
+#define voidSwapchainRenderView VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainRenderView)
+#define voidSwapchainResolveView VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainResolveView)
+#define voidSwapchainDepthStencilView VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainDepthStencilView)
+#define voidDriverPresent VOID_SIDE_JOIN(VOID_ANDROID_SIDE, DriverPresent)
+#endif
+
 #ifndef MS_CLOSURE_DEFINED
 #define MS_CLOSURE_DEFINED
 typedef struct {

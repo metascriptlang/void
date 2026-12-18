@@ -137,7 +137,9 @@ void voidPlatformSurfaceDestroy(void *surface) {
 	free(s);
 }
 
+#if !defined(VOID_ANDROID_SIDE)
 long long voidPlatformSurfaceNative(void *surface) { (void)surface; return 0; }
+#endif
 
 void voidEmbedLoseContext(void) {
 	voidFail("voidEmbedLoseContext: a Vulkan device has no context to lose, and recovering a lost device is not built");
