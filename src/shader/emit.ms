@@ -312,9 +312,8 @@ export macro glslLinkedAs(fragment: Node, vertex: Node, form: Node): Node {
 			if (!isVarying(fields, f)) { continue; }
 			let gate = "";
 			for (const d of fields.typExprFieldDecorators[f]) {
-				if (d.macroName == "feature" && d.macroArgs.length == 1 &&
-					d.macroArgs[0].kind == NodeKind.Identifier) {
-					gate = d.macroArgs[0].name;
+				if (d.macroName == "feature") {
+					gate = d.macroArgs.map((a) => a.kind == NodeKind.Identifier ? a.name : "?").join(" || ");
 				}
 			}
 			gates.push(gate);
@@ -1088,7 +1087,14 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 
 	function featureCondition(decorators: Node[]): FeatureCondition {
 		const feature = decorator(decorators, "feature");
-		return feature == null ? new FeatureCondition() : noted(featureOn(argumentName(feature)));
+		if (feature == null) { return new FeatureCondition(); }
+		if (feature.macroArgs.length < 2) { return noted(featureOn(argumentName(feature))); }
+		let operands: FeatureCondition[] = [];
+		for (const a of feature.macroArgs) {
+			if (a.kind != NodeKind.Identifier) { fail(feature, "@feature takes names"); }
+			operands.push(featureOn(a.name));
+		}
+		return noted(conditionOf(ConditionKind.Any, operands));
 	}
 
 	function interpolationOf(t: Node, at: Node, decorators: Node[]): Interpolation {
@@ -1572,10 +1578,13 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		if (kind == ioRead) {
 			const fixed = ioFixed[index];
 			if (fixed.kind == ConditionKind.Always) { return; }
+			const alternatives = fixed.kind == ConditionKind.Any ? fixed.operands : [fixed];
 			for (const g of gates) {
-				if (conjunctOf(g, fixed)) { return; }
+				if (alternatives.some((a) => conjunctOf(g, a))) { return; }
 			}
-			const feature = "@feature(" + fixed.feature + ")";
+			let names: string[] = [];
+			featureNames(fixed, names);
+			const feature = "@feature(" + names.join(", ") + ")";
 			const message = "'" + read.property + "' is declared only under " + feature + ", and ";
 			const advice = " outside it: read it inside an if on the program key field marked " +
 				feature;
