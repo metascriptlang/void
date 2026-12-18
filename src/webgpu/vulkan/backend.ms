@@ -283,6 +283,7 @@ export function finish(encoder: GPUCommandEncoder): GPUCommandBuffer {
 export function submit(commandBuffer: GPUCommandBuffer): void {
 	const submitted = resources.submit(r);
 	if (!submitted.ok) { stopOnResource("submit", submitted.error); }
+	resources.frameSubmitted(r);
 	const collected = resources.collect(r);
 	if (!collected.ok) { stopOnResource("submit", collected.error); }
 }

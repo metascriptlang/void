@@ -1,9 +1,9 @@
 import { vulkanFrameBegin, vulkanFramesCreate } from "./vulkan.h";
-import { ResourceError, VulkanResources, checked, collect, submit } from "./resources";
+import { FRAME_SLOTS, ResourceError, VulkanResources, checked, collect, submit } from "./resources";
 
 @passC("-I../../../deps/vulkan-headers/include");
 
-export const FRAMES_IN_FLIGHT: int32 = 2;
+export const FRAMES_IN_FLIGHT: int32 = FRAME_SLOTS as int32;
 
 export struct FrameRing {
 	serials: Vec<uint64>;

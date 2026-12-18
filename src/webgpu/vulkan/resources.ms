@@ -146,12 +146,14 @@ const LIMIT_MEMORY_ALLOCATION_COUNT: int32 = 23;
 const UPLOAD_PAGE_SIZE: uint64 = 64 * 1024 * 1024;
 const UPLOAD_ALIGNMENT: uint64 = 256;
 const FILL_ALIGNMENT: uint64 = 4;
+export const FRAME_SLOTS: uint64 = 2;
 
 export struct BufferNative {
 	native: uint64;
 	rest: BufferRest;
 	memory: MemoryAllocation;
 	lastUse: uint64;
+	slice: uint64;
 }
 
 export struct TextureNative {
@@ -222,6 +224,9 @@ export struct VulkanResources {
 	canvasMsaa: TextureNative;
 	canvasMsaaView: uint64;
 	canvasExtent: CanvasExtent;
+	frames: uint64;
+	slotSerials: Vec<uint64>;
+	slotReady: boolean;
 }
 
 export const NO_ALLOCATION: MemoryAllocation = {
@@ -236,7 +241,7 @@ export const NO_ALLOCATION: MemoryAllocation = {
 };
 const NO_PAGE: UploadPage = { native: 0, memory: NO_ALLOCATION, next: 0 };
 const NO_BLOCK: OpenedBlock = { memory: 0, mapped: 0 };
-const NO_BUFFER: BufferNative = { native: 0, rest: { stages: 0, access: 0 }, memory: NO_ALLOCATION, lastUse: 0 };
+const NO_BUFFER: BufferNative = { native: 0, rest: { stages: 0, access: 0 }, memory: NO_ALLOCATION, lastUse: 0, slice: 0 };
 const NO_TEXTURE: TextureNative = {
 	native: 0,
 	info: { native: 0, texelBytes: 0, aspect: 0, depth: false },
@@ -346,6 +351,9 @@ function resourcesOn(device: MemoryDevice, depthStencil: int32): VulkanResources
 		canvasMsaa: NO_TEXTURE,
 		canvasMsaaView: 0,
 		canvasExtent: { width: 0, height: 0 },
+		frames: 0,
+		slotSerials: [0, 0],
+		slotReady: false,
 	};
 }
 
@@ -462,9 +470,24 @@ function queued(ref r: VulkanResources, recorded: Result<void, ResourceError>): 
 	return switched;
 }
 
+// A transient buffer read in place by draws gets one host-visible copy per frame slot, so writeBuffer is a
+// memcpy with no copy and no barrier (sokol _sg_vk_shared_buffer_t; the d3d12 backend's upload-heap ring).
+function rotates(descriptor: GPUBufferDescriptor): boolean {
+	const usage = descriptor.usage;
+	return descriptor.transient && has(usage, GPUBufferUsage.COPY_DST as int32)
+		&& !has(usage, GPUBufferUsage.STORAGE as int32) && !has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)
+		&& !has(usage, GPUBufferUsage.MAP_READ as int32) && !has(usage, GPUBufferUsage.MAP_WRITE as int32);
+}
+
 export function createBuffer(ref r: VulkanResources, id: uint32, descriptor: GPUBufferDescriptor): Result<void, ResourceError> {
-	const size = alignUp(Math.max(descriptor.size, 4 as int64) as uint64, FILL_ALIGNMENT);
-	const kind = bufferMemoryKind(descriptor.usage);
+	let size = alignUp(Math.max(descriptor.size, 4 as int64) as uint64, FILL_ALIGNMENT);
+	let kind = bufferMemoryKind(descriptor.usage);
+	let slice: uint64 = 0;
+	if (rotates(descriptor)) {
+		slice = alignUp(size, UPLOAD_ALIGNMENT);
+		size = slice * FRAME_SLOTS;
+		kind = MemoryKind.WriteMappable;
+	}
 	let native: uint64 = 0;
 	try checked(vulkanBufferCreate(size, bufferUsageFlags(descriptor.usage), native));
 	const placed = placeBuffer(r, native, kind);
@@ -472,8 +495,32 @@ export function createBuffer(ref r: VulkanResources, id: uint32, descriptor: GPU
 		vulkanBufferDestroy(native);
 		return Result.err(placed.error);
 	}
-	put(r.buffers, id, { native: native, rest: bufferRest(descriptor.usage), memory: placed.value, lastUse: 0 });
+	put(r.buffers, id, { native: native, rest: bufferRest(descriptor.usage), memory: placed.value, lastUse: 0, slice: slice });
 	return zeroBuffer(r, id, kind, size);
+}
+
+export function frameBase(this buffer: BufferNative, r: VulkanResources): uint64 {
+	return buffer.slice * (r.frames % FRAME_SLOTS);
+}
+
+export function rotating(this r: VulkanResources, buffer: GPUBuffer): boolean {
+	return r.buffers[bufferRecords.slotIndex(buffer.id)].slice != 0;
+}
+
+// The caller's submits only, as the d3d12 ring's `frames`: a frame keeps one slot, and the frame
+// FRAME_SLOTS later waits for the submit that last read it before writing it again.
+export function frameSubmitted(ref r: VulkanResources): void {
+	r.slotSerials[(r.frames % FRAME_SLOTS) as int32] = r.submitted;
+	r.frames += 1;
+	r.slotReady = false;
+}
+
+function slotWritable(ref r: VulkanResources): Result<void, ResourceError> {
+	if (r.slotReady) { return Result.ok(null); }
+	const serial = r.slotSerials[(r.frames % FRAME_SLOTS) as int32];
+	if (serial != 0) { try checked(vulkanWaitSerial(serial)); }
+	r.slotReady = true;
+	return Result.ok(null);
 }
 
 function zeroBuffer(ref r: VulkanResources, id: uint32, kind: MemoryKind, size: uint64): Result<void, ResourceError> {
@@ -825,6 +872,11 @@ function recordBufferCopy(
 export function writeBuffer<T>(ref r: VulkanResources, buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): Result<void, ResourceError> {
 	const target = bufferRecords.slotIndex(buffer.id);
 	const bytes = (data.length as uint64) * (sizeof T as uint64);
+	if (r.buffers[target].slice != 0) {
+		try slotWritable(r);
+		const at = r.buffers[target].frameBase(r) + (offset as uint64);
+		return mappedWrite(r, r.buffers[target].memory, at, data, 0, bytes, bytes, 1);
+	}
 	const staged = try upload(r, bytes);
 	try mappedWrite(r, staged.memory, staged.offset, data, 0, bytes, bytes, 1);
 	try checked(vulkanQueueStream(1));
@@ -843,7 +895,11 @@ export function copyBufferToBuffer(
 ): Result<void, ResourceError> {
 	const from = bufferRecords.slotIndex(source.id);
 	const target = bufferRecords.slotIndex(destination.id);
-	try recordBufferCopy(r.tracker, r.buffers[from].native, sourceOffset as uint64, r.buffers[target], destinationOffset as uint64, size as uint64);
+	if (r.buffers[target].slice != 0) {
+		stop(`copyBufferToBuffer into GPUBuffer ${destination.id}, a transient buffer whose bytes only writeBuffer sets`);
+	}
+	const at = r.buffers[from].frameBase(r) + (sourceOffset as uint64);
+	try recordBufferCopy(r.tracker, r.buffers[from].native, at, r.buffers[target], destinationOffset as uint64, size as uint64);
 	r.buffers[from].lastUse = vulkanRecordingSerial();
 	r.buffers[target].lastUse = r.buffers[from].lastUse;
 	return Result.ok(null);
@@ -993,7 +1049,8 @@ export function copyBufferToTexture(
 	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", texelBytes, bufferRecords.slots[from].size, source, size);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
 	const native = r.textures[slotOf(texture.id)];
-	try recordBufferToImage(r.tracker, r.buffers[from].native, source.offset, bytesPerRow, texelBytes, rowsPerImage, texture, native, destination, size);
+	const at = (r.buffers[from].frameBase(r) as int64) + source.offset;
+	try recordBufferToImage(r.tracker, r.buffers[from].native, at, bytesPerRow, texelBytes, rowsPerImage, texture, native, destination, size);
 	r.buffers[from].lastUse = vulkanRecordingSerial();
 	return Result.ok(null);
 }
@@ -1009,6 +1066,9 @@ export function copyTextureToBuffer(
 	const texelBytes = copiedTexel(r, "copyTextureToBuffer source", texture, false, source.mipLevel, size);
 	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", texelBytes, bufferRecords.slots[target].size, destination, size);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
+	if (r.buffers[target].slice != 0) {
+		stop(`copyTextureToBuffer into GPUBuffer ${destination.buffer.id}, a transient buffer whose bytes only writeBuffer sets`);
+	}
 	const native = r.textures[slotOf(texture.id)];
 	copyFromTexture(r.tracker, native.native, native.rest);
 	writeToBuffer(r.tracker, r.buffers[target].native, r.buffers[target].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);

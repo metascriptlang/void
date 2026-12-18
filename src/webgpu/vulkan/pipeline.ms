@@ -62,6 +62,7 @@ import {
 } from "./pass";
 import { readFromBuffer, readFromTexture, writeToBuffer, writeToTexture } from "./tracker";
 import {
+	FRAME_SLOTS,
 	NO_ALLOCATION,
 	ResourceError,
 	RetiredKind,
@@ -70,6 +71,7 @@ import {
 	checked,
 	failure,
 	flush,
+	frameBase,
 	retire,
 	stopOnVulkan,
 } from "./resources";
@@ -159,6 +161,7 @@ struct BindGroupNative {
 	allocation: SetAllocation;
 	accesses: GroupAccess[GPU_MAX_BIND_GROUP_ENTRIES];
 	accessCount: int32;
+	rotated: SetAllocation;
 }
 
 struct Bound {
@@ -546,10 +549,11 @@ export function createBindGroup(
 	const group = layout.group;
 	const shader = p.shaders[slotOf(pipelineRecords.record(layout.pipeline).shader)];
 	const setLayout = shader.sets[group];
-	let native: BindGroupNative = { allocation: NO_SET };
+	let native: BindGroupNative = { allocation: NO_SET, rotated: NO_SET };
 	let words: Vec<uint32> = [];
 	let handles: Vec<uint64> = [];
 	let offsets: Vec<uint64> = [];
+	let slices: Vec<uint64> = [];
 	let ranges: Vec<uint64> = [];
 	for (let i = 0; i < shader.bindingCount; i++) {
 		const binding = shader.bindings[i];
@@ -558,6 +562,7 @@ export function createBindGroup(
 		let imageLayout: int32 = 0;
 		let handle: uint64 = 0;
 		let offset: uint64 = 0;
+		let slice: uint64 = 0;
 		let range: uint64 = 0;
 		let access: GroupAccess = { kind: binding.kind, writable: binding.writable, id: 0 };
 		if (binding.kind == BindingKind.Uniform || binding.kind == BindingKind.StorageBuffer) {
@@ -565,6 +570,7 @@ export function createBindGroup(
 			range = binding.kind == BindingKind.Uniform ? binding.size as uint64 : entryBytes(entry, bufferRecords.slots[b].size) as uint64;
 			handle = r.buffers[b].native;
 			offset = entry.offset as uint64;
+			slice = r.buffers[b].slice;
 			access.id = entry.buffer.id;
 		} else if (binding.kind == BindingKind.Sampler) {
 			handle = r.samplers[slotOf(entry.sampler.id)];
@@ -581,25 +587,52 @@ export function createBindGroup(
 		words.push(imageLayout as uint32);
 		handles.push(handle);
 		offsets.push(offset);
+		slices.push(slice);
 		ranges.push(range);
 		if (binding.kind != BindingKind.Sampler) {
 			native.accesses[native.accessCount] = access;
 			native.accessCount += 1;
 		}
 	}
-	const allocated = allocateSet(r.descriptors, setLayout, native.allocation);
-	if (allocated != VULKAN_OK) { return Result.err(failure(allocated)); }
-	const written = vulkanDescriptorSetWrite(native.allocation.set, words[0], handles[0], offsets[0], ranges[0], handles.length as uint32);
-	if (written != VULKAN_OK) {
-		deallocateSet(r.descriptors, native.allocation, vulkanRecordingSerial());
-		return Result.err(failure(written));
+	try writtenSet(r, setLayout, native.allocation, words, handles, offsets, ranges);
+	let rotates = false;
+	for (const slice of slices) { rotates = rotates || slice != 0; }
+	if (rotates) {
+		for (let i = 0; i < offsets.length; i++) { offsets[i] += slices[i]; }
+		const second = writtenSet(r, setLayout, native.rotated, words, handles, offsets, ranges);
+		if (!second.ok) {
+			deallocateSet(r.descriptors, native.allocation, vulkanRecordingSerial());
+			return second;
+		}
 	}
 	put(p.bindGroups, id, native);
 	return Result.ok(null);
 }
 
+// A group that reads a transient buffer gets one set per frame slot, each at that slot's copy.
+function writtenSet(
+	ref r: VulkanResources,
+	setLayout: int32,
+	ref allocation: SetAllocation,
+	words: Readonly<Span<uint32>>,
+	handles: Readonly<Span<uint64>>,
+	offsets: Readonly<Span<uint64>>,
+	ranges: Readonly<Span<uint64>>,
+): Result<void, ResourceError> {
+	const allocated = allocateSet(r.descriptors, setLayout, allocation);
+	if (allocated != VULKAN_OK) { return Result.err(failure(allocated)); }
+	const written = vulkanDescriptorSetWrite(allocation.set, words[0], handles[0], offsets[0], ranges[0], handles.length as uint32);
+	if (written != VULKAN_OK) {
+		deallocateSet(r.descriptors, allocation, vulkanRecordingSerial());
+		return Result.err(failure(written));
+	}
+	return Result.ok(null);
+}
+
 export function destroyBindGroup(ref p: VulkanPipelines, ref r: VulkanResources, id: uint32): void {
-	deallocateSet(r.descriptors, p.bindGroups[slotOf(id)].allocation, vulkanRecordingSerial());
+	const native = p.bindGroups[slotOf(id)];
+	deallocateSet(r.descriptors, native.allocation, vulkanRecordingSerial());
+	if (native.rotated.set != 0) { deallocateSet(r.descriptors, native.rotated, vulkanRecordingSerial()); }
 	vacate(p.bindGroups, id);
 }
 
@@ -633,11 +666,12 @@ function applyBindings(ref p: VulkanPipelines, ref r: VulkanResources): void {
 		if (p.bound.compute) { accessGroup(r, native); }
 		if (!relayout && !p.bound.dirty[g]) { continue; }
 		const dynamics = g == GPU_UNIFORM_GROUP ? bindGroupRecords.slots[slotOf(id)].dynamicCount : 0;
+		const odd = r.frames % FRAME_SLOTS == 1;
 		commanded(vulkanCmdBindSet(
 			p.bound.compute ? 1 : 0,
 			layout,
 			g as uint32,
-			native.allocation.set,
+			odd && native.rotated.set != 0 ? native.rotated.set : native.allocation.set,
 			boundFacts.dynamicOffsets[0],
 			dynamics as uint32,
 		));
@@ -674,7 +708,7 @@ export function setVertexBuffer(ref r: VulkanResources, slot: int32, buffer: GPU
 	if (offset < 0 || offset > bufferRecords.slots[b].size) {
 		stop(`setVertexBuffer offset ${offset} is outside GPUBuffer ${buffer.id} of ${bufferRecords.slots[b].size}`);
 	}
-	commanded(vulkanCmdBindVertexBuffer(slot as uint32, r.buffers[b].native, offset as uint64));
+	commanded(vulkanCmdBindVertexBuffer(slot as uint32, r.buffers[b].native, r.buffers[b].frameBase(r) + (offset as uint64)));
 }
 
 export function setIndexBuffer(ref r: VulkanResources, buffer: GPUBuffer, format: GPUIndexFormat, offset: int64): void {
@@ -685,7 +719,7 @@ export function setIndexBuffer(ref r: VulkanResources, buffer: GPUBuffer, format
 	if (offset < 0 || offset % alignment != 0 || offset > bufferRecords.slots[b].size) {
 		stop(`setIndexBuffer offset ${offset} is not a multiple of ${alignment} inside GPUBuffer ${buffer.id} of ${bufferRecords.slots[b].size}`);
 	}
-	commanded(vulkanCmdBindIndexBuffer(r.buffers[b].native, offset as uint64, kind));
+	commanded(vulkanCmdBindIndexBuffer(r.buffers[b].native, r.buffers[b].frameBase(r) + (offset as uint64), kind));
 }
 
 export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
@@ -724,7 +758,8 @@ export function drawIndexed(
 
 export function multiDrawIndexedIndirect(ref p: VulkanPipelines, ref r: VulkanResources, buffer: GPUBuffer, offset: int64, drawCount: int32): void {
 	applyBindings(p, r);
-	commanded(vulkanCmdDrawIndexedIndirect(r.buffers[slotOf(buffer.id)].native, offset as uint64, drawCount as uint32));
+	const native = r.buffers[slotOf(buffer.id)];
+	commanded(vulkanCmdDrawIndexedIndirect(native.native, native.frameBase(r) + (offset as uint64), drawCount as uint32));
 }
 
 export function dispatchWorkgroups(ref p: VulkanPipelines, ref r: VulkanResources, x: int32, y: int32, z: int32): Result<void, ResourceError> {
@@ -738,7 +773,7 @@ export function dispatchWorkgroupsIndirect(ref p: VulkanPipelines, ref r: Vulkan
 	const native = r.buffers[slotOf(buffer.id)];
 	readFromBuffer(r.tracker, native.native, native.rest.stages, native.rest.access);
 	try flush(r);
-	return checked(vulkanCmdDispatchIndirect(native.native, offset as uint64));
+	return checked(vulkanCmdDispatchIndirect(native.native, native.frameBase(r) + (offset as uint64)));
 }
 
 export function closePipelines(ref p: VulkanPipelines): void {
