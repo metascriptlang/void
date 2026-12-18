@@ -19,6 +19,7 @@ import * as resources from "./resources";
 import * as pass from "./pass";
 import * as pipelines from "./pipeline";
 import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFrames } from "./frame";
+import { frameAcquireSemaphore, frameAcquired } from "./queue";
 import { formatInfo } from "./conv";
 import {
 	GPU_MAX_STAGE_BINDINGS,
@@ -186,7 +187,7 @@ export function shutdown(): void {
 
 export function beginWindowFrame(): void {
 	if (ring.serials.length == 0) {
-		const opened = openFrames(FRAMES_IN_FLIGHT);
+		const opened = openFrames(r, FRAMES_IN_FLIGHT);
 		if (!opened.ok) { stopOnResource("the window's frame ring", opened.error); }
 		ring = opened.value;
 	}
@@ -194,9 +195,17 @@ export function beginWindowFrame(): void {
 	if (!begun.ok) { stopOnResource("the window's frame", begun.error); }
 }
 
-export function endWindowFrame(image: uint64): void {
-	resources.presentSwapchain(r, image);
-	const ended = endFrame(r, ring);
+export function acquireSemaphore(): uint64 {
+	return frameAcquireSemaphore(r.commandQueue);
+}
+
+export function imageAcquired(): void {
+	frameAcquired(r.commandQueue);
+}
+
+export function endWindowFrame(image: uint64, present: uint64): void {
+	if (image != 0) { resources.presentSwapchain(r, image); }
+	const ended = endFrame(r, ring, present);
 	if (!ended.ok) { stopOnResource("the window's frame", ended.error); }
 }
 
@@ -294,9 +303,9 @@ export function finish(encoder: GPUCommandEncoder): GPUCommandBuffer {
 }
 
 export function submit(commandBuffer: GPUCommandBuffer): void {
-	const submitted = resources.submit(r);
+	const submitted = resources.callerSubmit(r);
 	if (!submitted.ok) { stopOnResource("submit", submitted.error); }
-	resources.frameSubmitted(r);
+	resources.frameSubmitted(r, submitted.value);
 	const collected = resources.collect(r);
 	if (!collected.ok) { stopOnResource("submit", collected.error); }
 }

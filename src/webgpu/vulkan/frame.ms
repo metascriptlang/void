@@ -1,5 +1,5 @@
-import { vulkanFrameBegin, vulkanFramesCreate } from "./vulkan.h";
-import { FRAME_SLOTS, ResourceError, VulkanResources, checked, collect, submit } from "./resources";
+import { queueFrameBegin, queueFramesCreate } from "./queue";
+import { FRAME_SLOTS, ResourceError, VulkanResources, checked, collect, closeFrame, submit } from "./resources";
 
 @passC("-I../../../deps/vulkan-headers/include");
 
@@ -29,20 +29,20 @@ export function frameSubmitted(ref ring: FrameRing, serial: uint64): void {
 	ring.next += 1;
 }
 
-export function openFrames(count: int32): Result<FrameRing, ResourceError> {
-	try checked(vulkanFramesCreate(count as uint32));
+export function openFrames(ref r: VulkanResources, count: int32): Result<FrameRing, ResourceError> {
+	try checked(queueFramesCreate(r.commandQueue, count));
 	return Result.ok(newFrameRing(count));
 }
 
 export function beginFrame(ref r: VulkanResources, ring: FrameRing): Result<uint32, ResourceError> {
 	try submit(r);
-	try checked(vulkanFrameBegin(ring.slot(), ring.reuseSerial()));
+	try checked(queueFrameBegin(r.commandQueue, ring.slot(), ring.reuseSerial()));
 	try collect(r);
 	return Result.ok(ring.slot());
 }
 
-export function endFrame(ref r: VulkanResources, ref ring: FrameRing): Result<uint64, ResourceError> {
-	const serial = try submit(r);
+export function endFrame(ref r: VulkanResources, ref ring: FrameRing, present: uint64): Result<uint64, ResourceError> {
+	const serial = try closeFrame(r, present);
 	frameSubmitted(ring, serial);
 	return Result.ok(serial);
 }

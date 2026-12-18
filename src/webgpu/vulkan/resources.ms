@@ -6,7 +6,6 @@ import {
 	vulkanBufferCreate,
 	vulkanBufferDestroy,
 	vulkanBufferRequirements,
-	vulkanCompletedSerial,
 	vulkanBufferZero,
 	vulkanCopyBuffer,
 	vulkanCopyBufferToImage,
@@ -32,15 +31,11 @@ import {
 	vulkanPipelineDestroy,
 	vulkanQueryPoolDestroy,
 	vulkanQueueStream,
-	vulkanRecordingOpen,
-	vulkanRecordingSerial,
 	vulkanSamplerCreate,
 	vulkanSamplerDestroy,
 	vulkanShaderModuleDestroy,
-	vulkanSubmit,
 	vulkanViewCreate,
 	vulkanViewDestroy,
-	vulkanWaitSerial,
 } from "./vulkan.h";
 import {
 	DedicatedOwner,
@@ -58,6 +53,21 @@ import {
 	memoryPropertiesOf,
 } from "./memory";
 import { DescriptorCache, closeDescriptors, finishDeallocations, newDescriptorCache } from "./descriptor";
+import {
+	CommandQueue,
+	closeQueue,
+	closedQueue,
+	framing,
+	held,
+	openQueue,
+	queueCompleted,
+	queueEndFrame,
+	queueSubmit,
+	queueWait,
+	recordingPending,
+	recordingSerial,
+	streamOpen,
+} from "./queue";
 import {
 	ACCESS_TRANSFER_WRITE,
 	ASPECT_DEPTH,
@@ -229,6 +239,7 @@ export struct VulkanResources {
 	frames: uint64;
 	slotSerials: Vec<uint64>;
 	slotReady: boolean;
+	commandQueue: CommandQueue;
 }
 
 export const NO_ALLOCATION: MemoryAllocation = {
@@ -327,7 +338,9 @@ export function closedResources(): VulkanResources {
 }
 
 export function openResources(): VulkanResources {
-	return resourcesOn(memoryDevice(), depthStencilNative(vulkanFormatOptimalFeatures(d24s8Format())));
+	let r = resourcesOn(memoryDevice(), depthStencilNative(vulkanFormatOptimalFeatures(d24s8Format())));
+	if (openQueue(r.commandQueue) != VULKAN_OK) { stopOnVulkan(); }
+	return r;
 }
 
 function resourcesOn(device: MemoryDevice, depthStencil: int32): VulkanResources {
@@ -356,6 +369,7 @@ function resourcesOn(device: MemoryDevice, depthStencil: int32): VulkanResources
 		frames: 0,
 		slotSerials: [0, 0],
 		slotReady: false,
+		commandQueue: closedQueue(),
 	};
 }
 
@@ -511,8 +525,8 @@ export function rotating(this r: VulkanResources, buffer: GPUBuffer): boolean {
 
 // The caller's submits only, as the d3d12 ring's `frames`: a frame keeps one slot, and the frame
 // FRAME_SLOTS later waits for the submit that last read it before writing it again.
-export function frameSubmitted(ref r: VulkanResources): void {
-	r.slotSerials[(r.frames % FRAME_SLOTS) as int32] = r.submitted;
+export function frameSubmitted(ref r: VulkanResources, serial: uint64): void {
+	r.slotSerials[(r.frames % FRAME_SLOTS) as int32] = serial;
 	r.frames += 1;
 	r.slotReady = false;
 }
@@ -520,7 +534,8 @@ export function frameSubmitted(ref r: VulkanResources): void {
 function slotWritable(ref r: VulkanResources): Result<void, ResourceError> {
 	if (r.slotReady) { return Result.ok(null); }
 	const serial = r.slotSerials[(r.frames % FRAME_SLOTS) as int32];
-	if (serial != 0) { try checked(vulkanWaitSerial(serial)); }
+	if (serial > r.submitted) { try submit(r); }
+	if (serial != 0) { try checked(queueWait(r.commandQueue, serial)); }
 	r.slotReady = true;
 	return Result.ok(null);
 }
@@ -532,12 +547,12 @@ function zeroBuffer(ref r: VulkanResources, id: uint32, kind: MemoryKind, size: 
 		const range = r.memory.mappedRange(memory, 0, size);
 		return checked(vulkanMappedZero(memory.memory, memory.mapped, memory.offset, size, range.offset, range.size));
 	}
-	try checked(vulkanQueueStream(1));
+	try checked(streamOpen(r.commandQueue));
 	writeToBuffer(r.queue, r.buffers[index].native, r.buffers[index].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
 	let zeroed = flushTracker(r.queue);
 	if (zeroed.ok) { zeroed = checked(vulkanBufferZero(r.buffers[index].native, size)); }
 	try queued(r, zeroed);
-	r.buffers[index].lastUse = vulkanRecordingSerial();
+	r.buffers[index].lastUse = recordingSerial(r.commandQueue);
 	return Result.ok(null);
 }
 
@@ -568,7 +583,7 @@ function createImage(
 		return Result.err(placed.error);
 	}
 	const rest = textureRest(texture.usage, info.aspect);
-	let initialized = checked(vulkanQueueStream(1));
+	let initialized = checked(streamOpen(r.commandQueue));
 	if (initialized.ok) {
 		initTexture(r.queue, native, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
 		let zeroed = flushTracker(r.queue);
@@ -741,7 +756,7 @@ export function createSampler(ref r: VulkanResources, id: uint32, descriptor: GP
 }
 
 export function retire(ref r: VulkanResources, kind: RetiredKind, native: uint64, memory: MemoryAllocation): void {
-	r.retired.push({ serial: vulkanRecordingSerial(), kind: kind, native: native, memory: memory });
+	r.retired.push({ serial: recordingSerial(r.commandQueue), kind: kind, native: native, memory: memory });
 }
 
 export function destroyBuffer(ref r: VulkanResources, id: uint32): void {
@@ -785,7 +800,7 @@ function freeRetired(ref r: VulkanResources, retired: Retired): void {
 
 export function collect(ref r: VulkanResources): Result<uint64, ResourceError> {
 	let completed: uint64 = 0;
-	try checked(vulkanCompletedSerial(completed));
+	try checked(queueCompleted(r.commandQueue, completed));
 	let kept: Vec<Retired> = [];
 	for (const retired of r.retired) {
 		if (retired.serial > completed) {
@@ -882,9 +897,9 @@ export function writeBuffer<T>(ref r: VulkanResources, buffer: GPUBuffer, offset
 	}
 	const staged = try upload(r, bytes);
 	try mappedWrite(r, staged.memory, staged.offset, data, 0, bytes, bytes, 1);
-	try checked(vulkanQueueStream(1));
+	try checked(streamOpen(r.commandQueue));
 	try queued(r, recordBufferCopy(r.queue, staged.native, staged.offset, r.buffers[target], offset as uint64, bytes));
-	r.buffers[target].lastUse = vulkanRecordingSerial();
+	r.buffers[target].lastUse = recordingSerial(r.commandQueue);
 	return Result.ok(null);
 }
 
@@ -903,7 +918,7 @@ export function copyBufferToBuffer(
 	}
 	const at = r.buffers[from].frameBase(r) + (sourceOffset as uint64);
 	try recordBufferCopy(r.tracker, r.buffers[from].native, at, r.buffers[target], destinationOffset as uint64, size as uint64);
-	r.buffers[from].lastUse = vulkanRecordingSerial();
+	r.buffers[from].lastUse = recordingSerial(r.commandQueue);
 	r.buffers[target].lastUse = r.buffers[from].lastUse;
 	return Result.ok(null);
 }
@@ -1025,7 +1040,7 @@ export function writeTexture<T>(
 		try mappedWrite(r, staged.memory, at, data, dataOffset, rowBytes, sourcePitch as uint64, rows);
 	}
 	const native = r.textures[slotOf(texture.id)];
-	try checked(vulkanQueueStream(1));
+	try checked(streamOpen(r.commandQueue));
 	return queued(r, recordBufferToImage(
 		r.queue,
 		staged.native,
@@ -1054,7 +1069,7 @@ export function copyBufferToTexture(
 	const native = r.textures[slotOf(texture.id)];
 	const at = (r.buffers[from].frameBase(r) as int64) + source.offset;
 	try recordBufferToImage(r.tracker, r.buffers[from].native, at, bytesPerRow, texelBytes, rowsPerImage, texture, native, destination, size);
-	r.buffers[from].lastUse = vulkanRecordingSerial();
+	r.buffers[from].lastUse = recordingSerial(r.commandQueue);
 	return Result.ok(null);
 }
 
@@ -1077,7 +1092,7 @@ export function copyTextureToBuffer(
 	writeToBuffer(r.tracker, r.buffers[target].native, r.buffers[target].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
 	try flush(r);
 	try copyImageBuffer(r.buffers[target].native, destination.offset, bytesPerRow, texelBytes, rowsPerImage, texture, native, source, size, false);
-	r.buffers[target].lastUse = vulkanRecordingSerial();
+	r.buffers[target].lastUse = recordingSerial(r.commandQueue);
 	return Result.ok(null);
 }
 
@@ -1119,29 +1134,54 @@ export function copyTextureToTexture(
 	));
 }
 
-export function submit(ref r: VulkanResources): Result<uint64, ResourceError> {
+function recorded(ref r: VulkanResources): Result<void, ResourceError> {
 	settle(r);
 	endPass(r.tracker);
-	try flush(r);
-	let serial: uint64 = 0;
-	try checked(vulkanSubmit(serial));
+	return flush(r);
+}
+
+function submittedAt(ref r: VulkanResources, serial: uint64): uint64 {
+	if (serial == r.submitted) { return serial; }
 	r.submitted = serial;
 	if (r.page.native != 0) {
 		r.retired.push({ serial: serial, kind: RetiredKind.Page, native: r.page.native, memory: r.page.memory });
 		r.page = NO_PAGE;
 	}
-	return Result.ok(serial);
+	return serial;
+}
+
+export function submit(ref r: VulkanResources): Result<uint64, ResourceError> {
+	try recorded(r);
+	let serial: uint64 = 0;
+	try checked(queueSubmit(r.commandQueue, serial));
+	return Result.ok(submittedAt(r, serial));
+}
+
+// Inside a frame the caller's submit rides the frame's next submit, as Impeller hands the onscreen
+// command buffer to the swapchain's Present (khr_swapchain_impl_vk.cc:417-494 @6c7c938).
+export function callerSubmit(ref r: VulkanResources): Result<uint64, ResourceError> {
+	if (!framing(r.commandQueue)) { return submit(r); }
+	try recorded(r);
+	try checked(held(r.commandQueue));
+	return Result.ok(recordingSerial(r.commandQueue));
+}
+
+export function closeFrame(ref r: VulkanResources, present: uint64): Result<uint64, ResourceError> {
+	try recorded(r);
+	let serial: uint64 = 0;
+	try checked(queueEndFrame(r.commandQueue, present, serial));
+	return Result.ok(submittedAt(r, serial));
 }
 
 export function wait(ref r: VulkanResources, serial: uint64): Result<uint64, ResourceError> {
-	try checked(vulkanWaitSerial(serial));
+	try checked(queueWait(r.commandQueue, serial));
 	return collect(r);
 }
 
 export function mapAsync(ref r: VulkanResources, buffer: GPUBuffer): Result<void, ResourceError> {
 	const lastUse = r.buffers[bufferRecords.slotIndex(buffer.id)].lastUse;
 	if (lastUse > r.submitted) {
-		if (vulkanRecordingOpen() != 0) {
+		if (recordingPending(r.commandQueue)) {
 			stop(`mapAsync: GPUBuffer ${buffer.id} has work that was not submitted while a command encoder records; submit the encoder first`);
 		}
 		try submit(r);
@@ -1183,6 +1223,7 @@ export function closeResources(ref r: VulkanResources): Result<void, ResourceErr
 	for (const retired of r.retired) { freeRetired(r, retired); }
 	r.retired.length = 0;
 	closeDescriptors(r.descriptors);
+	closeQueue(r.commandQueue);
 	r.buffers = [NO_BUFFER];
 	r.textures = [NO_TEXTURE];
 	r.views = [NO_VIEW];

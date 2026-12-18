@@ -13,6 +13,7 @@
 #define VULKAN_SURFACE_LOST 9
 #define VULKAN_OUT_OF_MEMORY 10
 #define VULKAN_DEVICE_LOST 11
+#define VULKAN_NOT_READY 12
 
 #define VULKAN_POWER_DEFAULT 0
 #define VULKAN_POWER_LOW 1
@@ -185,6 +186,27 @@ void vulkanSamplerDestroy(uint64_t sampler);
 int32_t vulkanBarrierImage(uint64_t image, uint32_t aspect, uint32_t sourceAccess, uint32_t targetAccess, int32_t oldLayout, int32_t newLayout);
 int32_t vulkanBarrierFlush(uint32_t sourceStages, uint32_t targetStages, uint32_t sourceAccess, uint32_t targetAccess);
 int32_t vulkanQueueStream(uint32_t on);
+
+int32_t vulkanCommandPoolCreate(uint64_t *pool);
+int32_t vulkanCommandPoolReset(uint64_t pool);
+void vulkanCommandPoolDestroy(uint64_t pool);
+int32_t vulkanCommandsAllocate(uint64_t pool, uint64_t *commands);
+void vulkanCommandsFree(uint64_t pool, uint64_t commands);
+int32_t vulkanCommandsBegin(uint64_t commands);
+int32_t vulkanCommandsEnd(uint64_t commands);
+void vulkanRecordInto(uint64_t commands, uint64_t transfer);
+uint64_t vulkanRecordCount(void);
+uint32_t vulkanPassOpen(void);
+int32_t vulkanSubmitReady(void);
+int32_t vulkanFenceCreate(uint64_t *fence);
+int32_t vulkanFencesReset(const uint64_t *fences, uint32_t count);
+int32_t vulkanFencesWait(const uint64_t *fences, uint32_t count);
+int32_t vulkanFenceStatus(uint64_t fence);
+void vulkanFenceDestroy(uint64_t fence);
+int32_t vulkanSemaphoreCreate(uint64_t *semaphore);
+void vulkanSemaphoreDestroy(uint64_t semaphore);
+int32_t vulkanQueueSubmit(const uint64_t *commands, uint32_t count, uint64_t wait, uint32_t waitStage, uint64_t signal, uint64_t fence);
+
 int32_t vulkanBufferZero(uint64_t buffer, uint64_t bytes);
 int32_t vulkanImageZero(uint64_t image, uint32_t aspect);
 int32_t vulkanCopyBuffer(uint64_t source, uint64_t sourceOffset, uint64_t target, uint64_t targetOffset, uint64_t bytes);
@@ -259,8 +281,10 @@ int32_t vulkanPassBegin(
 	uint32_t width,
 	uint32_t height,
 	const float *clears,
-	uint32_t clearCount);
+	uint32_t clearCount,
+	uint64_t *made);
 int32_t vulkanPassEnd(void);
+void vulkanFramebufferDestroy(uint64_t framebuffer);
 
 int32_t vulkanShaderModuleCreate(const uint8_t *code, uint64_t bytes, uint64_t *module);
 void vulkanShaderModuleDestroy(uint64_t module);
@@ -326,17 +350,9 @@ uint32_t vulkanSwapchainImageCount(uint64_t surface);
 uint64_t vulkanSwapchainImage(uint64_t surface, uint32_t index);
 uint64_t vulkanSwapchainView(uint64_t surface, uint32_t index);
 int32_t vulkanSwapchainTarget(void *renderView, uint64_t *image, uint64_t *view);
-int32_t vulkanSwapchainAcquire(uint64_t surface, uint32_t *index);
+int32_t vulkanSwapchainAcquire(uint64_t surface, uint64_t semaphore, uint32_t *index);
+uint64_t vulkanSwapchainPresentSemaphore(uint64_t surface);
 int32_t vulkanSwapchainPresent(uint64_t surface);
 int32_t vulkanSwapchainDestroy(uint64_t surface);
-
-int32_t vulkanFramesCreate(uint32_t count);
-int32_t vulkanFrameBegin(uint32_t slot, uint64_t waitSerial);
-
-int32_t vulkanSubmit(uint64_t *serial);
-uint32_t vulkanRecordingOpen(void);
-uint64_t vulkanRecordingSerial(void);
-int32_t vulkanCompletedSerial(uint64_t *serial);
-int32_t vulkanWaitSerial(uint64_t serial);
 
 void vulkanShutdown(void);

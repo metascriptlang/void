@@ -1,5 +1,14 @@
-import { beginWindowFrame, endWindowFrame } from "./backend.ms";
-import { Swapchain, SurfaceError, acquireImage, configureSurface, newSwapchain, present, releaseSurface } from "./surface";
+import { acquireSemaphore, beginWindowFrame, endWindowFrame, imageAcquired } from "./backend.ms";
+import {
+	Swapchain,
+	SurfaceError,
+	acquireImage,
+	configureSurface,
+	newSwapchain,
+	present,
+	presentSemaphore,
+	releaseSurface,
+} from "./surface";
 import { cachedCanvas } from "../validate.ms";
 import { GPUTextureUsage, stop } from "../types.ms";
 
@@ -81,11 +90,12 @@ export function surfaceAwait(surface: uint64, width: int32, height: int32): int3
 		beginWindowFrame();
 		frameOpen = true;
 	}
-	const image = acquireImage(screens[at].chain);
+	const image = acquireImage(screens[at].chain, acquireSemaphore());
 	if (!image.ok) {
 		if (image.error == SurfaceError.ZeroExtent) { return 0; }
 		stopOnSurface("acquireImage", image.error);
 	}
+	imageAcquired();
 	holding = surface;
 	return 1;
 }
@@ -94,7 +104,7 @@ export function surfaceAwait(surface: uint64, width: int32, height: int32): int3
 export function surfacePresent(surface: uint64): void {
 	if (holding != surface) { stop(`vulkan window: present on surface ${surface}, which holds no acquired swapchain image`); }
 	const at = screenAt(surface, "voidVulkanSurfacePresent");
-	endWindowFrame(screens[at].chain.images[screens[at].chain.current].image);
+	endWindowFrame(screens[at].chain.images[screens[at].chain.current].image, presentSemaphore(screens[at].chain));
 	frameOpen = false;
 	holding = 0;
 	const presented = present(screens[at].chain);

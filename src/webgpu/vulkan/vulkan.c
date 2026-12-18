@@ -212,7 +212,6 @@ static struct {
 	uint32_t queueFamily;
 	VkDevice device;
 	VkQueue queue;
-	VkCommandPool commandPool;
 	uint32_t features;
 	uint32_t indirectDrawsPerCall;
 	int32_t validation;
@@ -223,26 +222,6 @@ static struct {
 #define DEPTH_KEY_WORDS 8
 #define MAX_KEY_WORDS (1 + MAX_COLOR_ATTACHMENTS * COLOR_KEY_WORDS + DEPTH_KEY_WORDS)
 #define MAX_PASS_ATTACHMENTS (2 * MAX_COLOR_ATTACHMENTS + 1)
-#define MAX_FRAMES 8
-
-typedef struct {
-	VkFence fence;
-	VkCommandBuffer commands;
-	VkCommandBuffer transfer;
-	uint64_t serial;
-	uint32_t owned;
-	VkFramebuffer *framebuffers;
-	uint32_t framebufferCount;
-} VulkanSubmission;
-
-typedef struct {
-	VkCommandPool pool;
-	VkCommandBuffer commands;
-	VkCommandBuffer transfer;
-	VkFence fence;
-	VkSemaphore acquired;
-	uint64_t serial;
-} VulkanFrame;
 
 typedef struct {
 	VkImage image;
@@ -262,30 +241,17 @@ typedef struct {
 	VulkanSwapImage *images;
 	uint32_t imageCount;
 	int32_t acquired;
-	uint32_t presentPending;
 } VulkanSurface;
 
 static VulkanSurface **s_surfaces;
 static uint32_t s_surfaceCount;
 static uint32_t s_surfaceCapacity;
 
-static VulkanFrame s_frames[MAX_FRAMES];
-static uint32_t s_frameCount;
-static int32_t s_frameOpen = -1;
-static VulkanSurface *s_frameAcquired;
 static uint32_t s_passOpen;
-static VkFramebuffer *s_framebuffers;
-static uint32_t s_framebufferCount;
-static uint32_t s_framebufferCapacity;
-
 static VkCommandBuffer s_recording;
 static VkCommandBuffer s_transfer;
+static uint64_t s_recordCount;
 static uint32_t s_queueStream;
-static VulkanSubmission *s_submissions;
-static uint32_t s_submissionCount;
-static uint32_t s_submissionCapacity;
-static uint64_t s_submitted;
-static uint64_t s_completed;
 static VkImageMemoryBarrier *s_imageBarriers;
 static uint32_t s_imageBarrierCount;
 static uint32_t s_imageBarrierCapacity;
@@ -959,12 +925,7 @@ int32_t vulkanDeviceCreate(void) {
 	VULKAN_DEVICE_FUNCS(VULKAN_LOAD_DEVICE)
 	if (s_missing[0] != 0) return failMissing("vkGetDeviceProcAddr");
 	vkd.vkGetDeviceQueue(s_vk.device, s_vk.queueFamily, 0, &s_vk.queue);
-
-	VkCommandPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
-	pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-	pool.queueFamilyIndex = s_vk.queueFamily;
-	result = vkd.vkCreateCommandPool(s_vk.device, &pool, NULL, &s_vk.commandPool);
-	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkCreateCommandPool", result);
+	return VULKAN_OK;
 }
 
 uint32_t vulkanDeviceFeatures(void) { return s_vk.features; }
@@ -1315,48 +1276,175 @@ void vulkanSamplerDestroy(uint64_t sampler) {
 	vkd.vkDestroySampler(s_vk.device, HANDLE_IN(VkSampler, sampler), NULL);
 }
 
-static int32_t commandsOpen(const char *caller, VkCommandBuffer *opened) {
-	if (*opened != NULL) return VULKAN_OK;
-	if (s_vk.commandPool == VK_NULL_HANDLE) return fail(VULKAN_ERROR_ORDER, "%s before vulkanDeviceCreate", caller);
+#define COMMANDS_OUT(commands) ((uint64_t)(uintptr_t)(commands))
+#define COMMANDS_IN(value) ((VkCommandBuffer)(uintptr_t)(value))
+
+int32_t vulkanCommandPoolCreate(uint64_t *pool) {
+	if (deviceReady("vulkanCommandPoolCreate") != VULKAN_OK) return VULKAN_ERROR_ORDER;
+	VkCommandPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
+	info.queueFamilyIndex = s_vk.queueFamily;
+	VkCommandPool fresh = VK_NULL_HANDLE;
+	VkResult result = vkd.vkCreateCommandPool(s_vk.device, &info, NULL, &fresh);
+	if (result != VK_SUCCESS) return failCall("vkCreateCommandPool", result);
+	*pool = HANDLE_OUT(fresh);
+	return VULKAN_OK;
+}
+
+int32_t vulkanCommandPoolReset(uint64_t pool) {
+	VkResult result = vkd.vkResetCommandPool(s_vk.device, HANDLE_IN(VkCommandPool, pool), 0);
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkResetCommandPool", result);
+}
+
+void vulkanCommandPoolDestroy(uint64_t pool) {
+	vkd.vkDestroyCommandPool(s_vk.device, HANDLE_IN(VkCommandPool, pool), NULL);
+}
+
+int32_t vulkanCommandsAllocate(uint64_t pool, uint64_t *commands) {
 	VkCommandBufferAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
-	info.commandPool = s_vk.commandPool;
+	info.commandPool = HANDLE_IN(VkCommandPool, pool);
 	info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 	info.commandBufferCount = 1;
 	VkCommandBuffer fresh = NULL;
 	VkResult result = vkd.vkAllocateCommandBuffers(s_vk.device, &info, &fresh);
 	if (result != VK_SUCCESS) return failCall("vkAllocateCommandBuffers", result);
+	*commands = COMMANDS_OUT(fresh);
+	return VULKAN_OK;
+}
+
+void vulkanCommandsFree(uint64_t pool, uint64_t commands) {
+	VkCommandBuffer freed = COMMANDS_IN(commands);
+	vkd.vkFreeCommandBuffers(s_vk.device, HANDLE_IN(VkCommandPool, pool), 1, &freed);
+}
+
+int32_t vulkanCommandsBegin(uint64_t commands) {
 	VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
 	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-	result = vkd.vkBeginCommandBuffer(fresh, &begin);
-	if (result != VK_SUCCESS) {
-		vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &fresh);
-		return failCall("vkBeginCommandBuffer", result);
+	VkResult result = vkd.vkBeginCommandBuffer(COMMANDS_IN(commands), &begin);
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkBeginCommandBuffer", result);
+}
+
+int32_t vulkanCommandsEnd(uint64_t commands) {
+	VkResult result = vkd.vkEndCommandBuffer(COMMANDS_IN(commands));
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkEndCommandBuffer", result);
+}
+
+void vulkanRecordInto(uint64_t commands, uint64_t transfer) {
+	s_recording = COMMANDS_IN(commands);
+	s_transfer = COMMANDS_IN(transfer);
+}
+
+uint64_t vulkanRecordCount(void) { return s_recordCount; }
+
+uint32_t vulkanPassOpen(void) { return s_passOpen; }
+
+int32_t vulkanSubmitReady(void) {
+	if (s_passOpen) return fail(VULKAN_ERROR_ORDER, "vulkanSubmit inside a render pass");
+	if (s_queueStream) return fail(VULKAN_ERROR_ORDER, "vulkanSubmit while the queue stream records");
+	if (s_imageBarrierCount != 0) {
+		return fail(VULKAN_ERROR_ORDER, "vulkanSubmit with %u image barriers never flushed", s_imageBarrierCount);
 	}
-	*opened = fresh;
 	return VULKAN_OK;
+}
+
+int32_t vulkanFenceCreate(uint64_t *fence) {
+	VkFenceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+	VkFence fresh = VK_NULL_HANDLE;
+	VkResult result = vkd.vkCreateFence(s_vk.device, &info, NULL, &fresh);
+	if (result != VK_SUCCESS) return failCall("vkCreateFence", result);
+	*fence = HANDLE_OUT(fresh);
+	return VULKAN_OK;
+}
+
+#define MAX_FENCES 64
+
+static uint32_t fencesIn(const uint64_t *fences, uint32_t count, VkFence *native) {
+	uint32_t taken = count < MAX_FENCES ? count : MAX_FENCES;
+	for (uint32_t i = 0; i < taken; i++) native[i] = HANDLE_IN(VkFence, fences[i]);
+	return taken;
+}
+
+int32_t vulkanFencesReset(const uint64_t *fences, uint32_t count) {
+	VkFence native[MAX_FENCES];
+	for (uint32_t at = 0; at < count; at += MAX_FENCES) {
+		uint32_t taken = fencesIn(fences + at, count - at, native);
+		VkResult result = vkd.vkResetFences(s_vk.device, taken, native);
+		if (result != VK_SUCCESS) return failCall("vkResetFences", result);
+	}
+	return VULKAN_OK;
+}
+
+int32_t vulkanFencesWait(const uint64_t *fences, uint32_t count) {
+	VkFence native[MAX_FENCES];
+	for (uint32_t at = 0; at < count; at += MAX_FENCES) {
+		uint32_t taken = fencesIn(fences + at, count - at, native);
+		VkResult result = vkd.vkWaitForFences(s_vk.device, taken, native, VK_TRUE, UINT64_MAX);
+		if (result != VK_SUCCESS) return failCall("vkWaitForFences", result);
+	}
+	return VULKAN_OK;
+}
+
+int32_t vulkanFenceStatus(uint64_t fence) {
+	VkResult result = vkd.vkGetFenceStatus(s_vk.device, HANDLE_IN(VkFence, fence));
+	if (result == VK_NOT_READY) return VULKAN_NOT_READY;
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkGetFenceStatus", result);
+}
+
+void vulkanFenceDestroy(uint64_t fence) {
+	vkd.vkDestroyFence(s_vk.device, HANDLE_IN(VkFence, fence), NULL);
+}
+
+int32_t vulkanSemaphoreCreate(uint64_t *semaphore) {
+	VkSemaphoreCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+	VkSemaphore fresh = VK_NULL_HANDLE;
+	VkResult result = vkd.vkCreateSemaphore(s_vk.device, &info, NULL, &fresh);
+	if (result != VK_SUCCESS) return failCall("vkCreateSemaphore", result);
+	*semaphore = HANDLE_OUT(fresh);
+	return VULKAN_OK;
+}
+
+void vulkanSemaphoreDestroy(uint64_t semaphore) {
+	vkd.vkDestroySemaphore(s_vk.device, HANDLE_IN(VkSemaphore, semaphore), NULL);
+}
+
+#define MAX_SUBMIT_COMMANDS 8
+
+int32_t vulkanQueueSubmit(const uint64_t *commands, uint32_t count, uint64_t wait, uint32_t waitStage, uint64_t signal, uint64_t fence) {
+	if (count > MAX_SUBMIT_COMMANDS) return fail(VULKAN_ERROR_ORDER, "vulkanQueueSubmit of %u command buffers, over %u", count, MAX_SUBMIT_COMMANDS);
+	VkCommandBuffer native[MAX_SUBMIT_COMMANDS];
+	for (uint32_t i = 0; i < count; i++) native[i] = COMMANDS_IN(commands[i]);
+	VkSemaphore waited = HANDLE_IN(VkSemaphore, wait);
+	VkSemaphore signalled = HANDLE_IN(VkSemaphore, signal);
+	VkPipelineStageFlags stage = waitStage;
+	VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO };
+	submit.commandBufferCount = count;
+	submit.pCommandBuffers = native;
+	if (wait != 0) {
+		submit.waitSemaphoreCount = 1;
+		submit.pWaitSemaphores = &waited;
+		submit.pWaitDstStageMask = &stage;
+	}
+	if (signal != 0) {
+		submit.signalSemaphoreCount = 1;
+		submit.pSignalSemaphores = &signalled;
+	}
+	VkResult result = vkd.vkQueueSubmit(s_vk.queue, 1, &submit, HANDLE_IN(VkFence, fence));
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkQueueSubmit", result);
 }
 
 static int32_t recording(const char *caller, VkCommandBuffer *commands) {
 	*commands = s_recording;
 	if (s_queueStream) return fail(VULKAN_ERROR_ORDER, "%s while the queue stream records", caller);
 	if (s_passOpen) return fail(VULKAN_ERROR_ORDER, "%s inside a render pass", caller);
-	int32_t status = commandsOpen(caller, &s_recording);
-	*commands = s_recording;
-	return status;
+	if (s_recording == NULL) return fail(VULKAN_ERROR_ORDER, "%s with no command buffer to record into", caller);
+	s_recordCount++;
+	return VULKAN_OK;
 }
 
 static int32_t streamed(const char *caller, VkCommandBuffer *commands) {
 	if (!s_queueStream) return recording(caller, commands);
-	if (s_transfer == NULL && s_frameOpen >= 0) {
-		VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
-		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-		VkResult result = vkd.vkBeginCommandBuffer(s_frames[s_frameOpen].transfer, &begin);
-		if (result != VK_SUCCESS) return failCall("vkBeginCommandBuffer", result);
-		s_transfer = s_frames[s_frameOpen].transfer;
-	}
-	int32_t status = commandsOpen(caller, &s_transfer);
 	*commands = s_transfer;
-	return status;
+	if (s_transfer == NULL) return fail(VULKAN_ERROR_ORDER, "%s with no queue command buffer to record into", caller);
+	return VULKAN_OK;
 }
 
 int32_t vulkanQueueStream(uint32_t on) {
@@ -1785,20 +1873,8 @@ static VkClearValue colorClear(VkFormat format, const float *rgba) {
 	return value;
 }
 
-static int32_t framebufferKeep(VkFramebuffer framebuffer) {
-	if (s_framebufferCount == s_framebufferCapacity) {
-		uint32_t capacity = s_framebufferCapacity > 0 ? s_framebufferCapacity * 2 : 16;
-		VkFramebuffer *grown = realloc(s_framebuffers, sizeof *grown * capacity);
-		if (grown == NULL) return fail(VULKAN_OUT_OF_MEMORY, "out of memory growing the framebuffer list to %u", capacity);
-		s_framebuffers = grown;
-		s_framebufferCapacity = capacity;
-	}
-	s_framebuffers[s_framebufferCount++] = framebuffer;
-	return VULKAN_OK;
-}
-
-static void framebuffersDestroy(VkFramebuffer *framebuffers, uint32_t count) {
-	for (uint32_t i = 0; i < count; i++) vkd.vkDestroyFramebuffer(s_vk.device, framebuffers[i], NULL);
+void vulkanFramebufferDestroy(uint64_t framebuffer) {
+	vkd.vkDestroyFramebuffer(s_vk.device, HANDLE_IN(VkFramebuffer, framebuffer), NULL);
 }
 
 int32_t vulkanPassBegin(
@@ -1810,7 +1886,8 @@ int32_t vulkanPassBegin(
 	uint32_t width,
 	uint32_t height,
 	const float *clears,
-	uint32_t clearCount) {
+	uint32_t clearCount,
+	uint64_t *made) {
 	if (s_passOpen) return fail(VULKAN_ERROR_ORDER, "vulkanPassBegin inside a render pass");
 	if (s_imageBarrierCount != 0) {
 		return fail(VULKAN_ERROR_ORDER, "vulkanPassBegin with %u image barriers never flushed", s_imageBarrierCount);
@@ -1860,11 +1937,7 @@ int32_t vulkanPassBegin(
 	VkFramebuffer framebuffer = VK_NULL_HANDLE;
 	VkResult result = vkd.vkCreateFramebuffer(s_vk.device, &framebufferInfo, NULL, &framebuffer);
 	if (result != VK_SUCCESS) return failCall("vkCreateFramebuffer", result);
-	status = framebufferKeep(framebuffer);
-	if (status != VULKAN_OK) {
-		vkd.vkDestroyFramebuffer(s_vk.device, framebuffer, NULL);
-		return status;
-	}
+	*made = HANDLE_OUT(framebuffer);
 
 	VkRect2D area = { .offset = { 0, 0 }, .extent = { width, height } };
 	VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
@@ -2362,27 +2435,9 @@ int32_t vulkanCmdDispatchIndirect(uint64_t buffer, uint64_t offset) {
 	return VULKAN_OK;
 }
 
-static void retireSubmissions(uint32_t count);
-
-static int32_t waitThrough(uint64_t serial) {
-	if (serial <= s_completed) return VULKAN_OK;
-	uint32_t count = 0;
-	while (count < s_submissionCount && s_submissions[count].serial <= serial) count++;
-	if (count == 0) return VULKAN_OK;
-	VkFence *fences = malloc(sizeof *fences * count);
-	if (fences == NULL) return fail(VULKAN_OUT_OF_MEMORY, "out of memory waiting on %u submissions", count);
-	for (uint32_t i = 0; i < count; i++) fences[i] = s_submissions[i].fence;
-	VkResult result = vkd.vkWaitForFences(s_vk.device, count, fences, VK_TRUE, UINT64_MAX);
-	free(fences);
-	if (result != VK_SUCCESS) return failCall("vkWaitForFences", result);
-	retireSubmissions(count);
-	return VULKAN_OK;
-}
-
 static int32_t idle(void) {
 	VkResult result = vkd.vkDeviceWaitIdle(s_vk.device);
-	if (result != VK_SUCCESS) return failCall("vkDeviceWaitIdle", result);
-	return waitThrough(s_submitted);
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkDeviceWaitIdle", result);
 }
 
 static void swapImagesRelease(VulkanSurface *s) {
@@ -2395,7 +2450,6 @@ static void swapImagesRelease(VulkanSurface *s) {
 	s->images = NULL;
 	s->imageCount = 0;
 	s->acquired = -1;
-	s->presentPending = 0;
 }
 
 static int32_t swapImageMake(VulkanSwapImage *slot, VkImage image, VkFormat format) {
@@ -2451,7 +2505,7 @@ int32_t vulkanSwapchainCreate(
 	if (deviceReady("vulkanSwapchainCreate") != VULKAN_OK) return VULKAN_ERROR_ORDER;
 	VulkanSurface *s = surfaceOf(surface, "vulkanSwapchainCreate");
 	if (s == NULL) return VULKAN_ERROR_ORDER;
-	if (s_frameAcquired == s || s->presentPending) {
+	if (s->acquired >= 0) {
 		return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainCreate while swapchain image %d is acquired", s->acquired);
 	}
 	int32_t status = idle();
@@ -2527,23 +2581,20 @@ int32_t vulkanSwapchainTarget(void *renderView, uint64_t *image, uint64_t *view)
 	return fail(VULKAN_ERROR_ORDER, "NativeSwapchain.renderView %p is not a view of a Vulkan swapchain", renderView);
 }
 
-int32_t vulkanSwapchainAcquire(uint64_t surface, uint32_t *index) {
+int32_t vulkanSwapchainAcquire(uint64_t surface, uint64_t semaphore, uint32_t *index) {
 	VulkanSurface *s = surfaceOf(surface, "vulkanSwapchainAcquire");
 	if (s == NULL) return VULKAN_ERROR_ORDER;
 	if (s->swapchain == VK_NULL_HANDLE) return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainAcquire without a swapchain");
-	if (s_frameOpen < 0) return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainAcquire outside a frame");
-	if (s_frameAcquired != NULL) return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainAcquire twice in one frame");
-	if (s->presentPending) {
-		return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainAcquire with image %d submitted but not presented", s->acquired);
+	if (s->acquired >= 0) {
+		return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainAcquire with image %d acquired but not presented", s->acquired);
 	}
 	uint32_t image = 0;
 	VkResult result = vkd.vkAcquireNextImageKHR(
-		s_vk.device, s->swapchain, UINT64_MAX, s_frames[s_frameOpen].acquired, VK_NULL_HANDLE, &image);
+		s_vk.device, s->swapchain, UINT64_MAX, HANDLE_IN(VkSemaphore, semaphore), VK_NULL_HANDLE, &image);
 	switch (result) {
 	case VK_SUCCESS:
 	case VK_SUBOPTIMAL_KHR:
 		s->acquired = (int32_t)image;
-		s_frameAcquired = s;
 		*index = image;
 		return result == VK_SUCCESS ? VULKAN_OK : VULKAN_SUBOPTIMAL;
 	case VK_TIMEOUT:
@@ -2557,19 +2608,21 @@ int32_t vulkanSwapchainAcquire(uint64_t surface, uint32_t *index) {
 	}
 }
 
+uint64_t vulkanSwapchainPresentSemaphore(uint64_t surface) {
+	VulkanSurface *s = surfaceOf(surface, "vulkanSwapchainPresentSemaphore");
+	if (s == NULL) return 0;
+	if (s->acquired < 0) {
+		fail(VULKAN_ERROR_ORDER, "vulkanSwapchainPresentSemaphore with no swapchain image acquired");
+		return 0;
+	}
+	return HANDLE_OUT(s->images[s->acquired].presentReady);
+}
+
 int32_t vulkanSwapchainPresent(uint64_t surface) {
 	VulkanSurface *s = surfaceOf(surface, "vulkanSwapchainPresent");
 	if (s == NULL) return VULKAN_ERROR_ORDER;
-	if (!s->presentPending) {
-		return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainPresent before a frame that acquired an image was submitted");
-	}
+	if (s->acquired < 0) return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainPresent with no swapchain image acquired");
 	uint32_t image = (uint32_t)s->acquired;
-	VkSubmitInfo signal = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO };
-	signal.signalSemaphoreCount = 1;
-	signal.pSignalSemaphores = &s->images[image].presentReady;
-	VkResult signalled = vkd.vkQueueSubmit(s_vk.queue, 1, &signal, VK_NULL_HANDLE);
-	if (signalled != VK_SUCCESS) return failCall("vkQueueSubmit", signalled);
-	s->presentPending = 0;
 	s->acquired = -1;
 	VkPresentInfoKHR info = { .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
 	info.waitSemaphoreCount = 1;
@@ -2588,7 +2641,7 @@ int32_t vulkanSwapchainPresent(uint64_t surface) {
 }
 
 static int32_t swapchainDestroy(VulkanSurface *s) {
-	if (s_frameAcquired == s) return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainDestroy inside a frame holding image %d", s->acquired);
+	if (s->acquired >= 0) return fail(VULKAN_ERROR_ORDER, "vulkanSwapchainDestroy while swapchain image %d is acquired", s->acquired);
 	int32_t status = idle();
 	swapchainRelease(s);
 	return status;
@@ -2620,274 +2673,25 @@ int32_t vulkanSurfaceDestroy(uint64_t surface) {
 	return VULKAN_OK;
 }
 
-static void framesRelease(void) {
-	for (uint32_t i = 0; i < MAX_FRAMES; i++) {
-		VulkanFrame *frame = &s_frames[i];
-		if (frame->fence != VK_NULL_HANDLE) vkd.vkDestroyFence(s_vk.device, frame->fence, NULL);
-		if (frame->acquired != VK_NULL_HANDLE) vkd.vkDestroySemaphore(s_vk.device, frame->acquired, NULL);
-		if (frame->pool != VK_NULL_HANDLE) vkd.vkDestroyCommandPool(s_vk.device, frame->pool, NULL);
-	}
-	memset(s_frames, 0, sizeof s_frames);
-	s_frameCount = 0;
-	s_frameOpen = -1;
-	s_frameAcquired = NULL;
-}
-
-static int32_t frameMake(VulkanFrame *frame) {
-	VkCommandPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
-	pool.queueFamilyIndex = s_vk.queueFamily;
-	VkResult result = vkd.vkCreateCommandPool(s_vk.device, &pool, NULL, &frame->pool);
-	if (result != VK_SUCCESS) return failCall("vkCreateCommandPool", result);
-	VkCommandBufferAllocateInfo commands = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
-	commands.commandPool = frame->pool;
-	commands.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-	commands.commandBufferCount = 1;
-	result = vkd.vkAllocateCommandBuffers(s_vk.device, &commands, &frame->commands);
-	if (result != VK_SUCCESS) return failCall("vkAllocateCommandBuffers", result);
-	result = vkd.vkAllocateCommandBuffers(s_vk.device, &commands, &frame->transfer);
-	if (result != VK_SUCCESS) return failCall("vkAllocateCommandBuffers", result);
-	VkFenceCreateInfo fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-	result = vkd.vkCreateFence(s_vk.device, &fence, NULL, &frame->fence);
-	if (result != VK_SUCCESS) return failCall("vkCreateFence", result);
-	VkSemaphoreCreateInfo semaphore = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
-	result = vkd.vkCreateSemaphore(s_vk.device, &semaphore, NULL, &frame->acquired);
-	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkCreateSemaphore", result);
-}
-
-int32_t vulkanFramesCreate(uint32_t count) {
-	if (deviceReady("vulkanFramesCreate") != VULKAN_OK) return VULKAN_ERROR_ORDER;
-	if (s_frameCount != 0) return fail(VULKAN_ERROR_ORDER, "vulkanFramesCreate called twice");
-	if (count == 0 || count > MAX_FRAMES) {
-		return fail(VULKAN_ERROR_ORDER, "vulkanFramesCreate of %u frames, not between 1 and %u", count, MAX_FRAMES);
-	}
-	for (uint32_t i = 0; i < count; i++) {
-		int32_t status = frameMake(&s_frames[i]);
-		if (status != VULKAN_OK) {
-			framesRelease();
-			return status;
-		}
-	}
-	s_frameCount = count;
-	return VULKAN_OK;
-}
-
-int32_t vulkanFrameBegin(uint32_t slot, uint64_t waitSerial) {
-	if (slot >= s_frameCount) return fail(VULKAN_ERROR_ORDER, "vulkanFrameBegin slot %u is not below the %u frames", slot, s_frameCount);
-	if (s_frameOpen >= 0) return fail(VULKAN_ERROR_ORDER, "vulkanFrameBegin while frame %d is open", s_frameOpen);
-	if (s_recording != NULL) return fail(VULKAN_ERROR_ORDER, "vulkanFrameBegin with work recorded outside a frame and not submitted");
-	VulkanFrame *frame = &s_frames[slot];
-	if (frame->serial > waitSerial || waitSerial > s_submitted) {
-		return fail(VULKAN_ERROR_ORDER, "vulkanFrameBegin slot %u was last submitted at serial %llu; waiting on %llu of %llu leaves it in flight",
-			slot, (unsigned long long)frame->serial, (unsigned long long)waitSerial, (unsigned long long)s_submitted);
-	}
-	int32_t status = waitThrough(waitSerial);
-	if (status != VULKAN_OK) return status;
-	VkResult result = vkd.vkResetFences(s_vk.device, 1, &frame->fence);
-	if (result != VK_SUCCESS) return failCall("vkResetFences", result);
-	result = vkd.vkResetCommandPool(s_vk.device, frame->pool, 0);
-	if (result != VK_SUCCESS) return failCall("vkResetCommandPool", result);
-	VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
-	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-	result = vkd.vkBeginCommandBuffer(frame->commands, &begin);
-	if (result != VK_SUCCESS) return failCall("vkBeginCommandBuffer", result);
-	s_recording = frame->commands;
-	s_frameOpen = (int32_t)slot;
-	s_frameAcquired = NULL;
-	return VULKAN_OK;
-}
-
-static int32_t submissionRoom(void) {
-	if (s_submissionCount < s_submissionCapacity) return VULKAN_OK;
-	uint32_t capacity = s_submissionCapacity > 0 ? s_submissionCapacity * 2 : 8;
-	VulkanSubmission *grown = realloc(s_submissions, sizeof *grown * capacity);
-	if (grown == NULL) return fail(VULKAN_OUT_OF_MEMORY, "out of memory growing the submission list to %u", capacity);
-	s_submissions = grown;
-	s_submissionCapacity = capacity;
-	return VULKAN_OK;
-}
-
-static void recordingDrop(VkCommandBuffer commands, VkCommandBuffer transfer, VulkanFrame *frame) {
-	if (frame == NULL && commands != NULL) vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &commands);
-	if (transfer != NULL && (frame == NULL || transfer != frame->transfer)) {
-		vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &transfer);
-	}
-	framebuffersDestroy(s_framebuffers, s_framebufferCount);
-	s_framebufferCount = 0;
-}
-
-int32_t vulkanSubmit(uint64_t *serial) {
-	if (s_passOpen) return fail(VULKAN_ERROR_ORDER, "vulkanSubmit inside a render pass");
-	if (s_queueStream) return fail(VULKAN_ERROR_ORDER, "vulkanSubmit while the queue stream records");
-	if (s_recording == NULL && s_transfer == NULL) {
-		*serial = s_submitted;
-		return VULKAN_OK;
-	}
-	if (s_imageBarrierCount != 0) {
-		return fail(VULKAN_ERROR_ORDER, "vulkanSubmit with %u image barriers never flushed", s_imageBarrierCount);
-	}
-	VkCommandBuffer commands = s_recording;
-	VkCommandBuffer transfer = s_transfer;
-	VulkanFrame *frame = s_frameOpen >= 0 ? &s_frames[s_frameOpen] : NULL;
-	VulkanSurface *acquired = s_frameAcquired;
-	s_recording = NULL;
-	s_transfer = NULL;
-	s_frameOpen = -1;
-	s_frameAcquired = NULL;
-	VkCommandBuffer submitted[2];
-	uint32_t count = 0;
-	if (transfer != NULL) submitted[count++] = transfer;
-	if (commands != NULL) submitted[count++] = commands;
-	for (uint32_t i = 0; i < count; i++) {
-		VkResult ended = vkd.vkEndCommandBuffer(submitted[i]);
-		if (ended != VK_SUCCESS) {
-			recordingDrop(commands, transfer, frame);
-			return failCall("vkEndCommandBuffer", ended);
-		}
-	}
-	if (submissionRoom() != VULKAN_OK) {
-		recordingDrop(commands, transfer, frame);
-		return VULKAN_OUT_OF_MEMORY;
-	}
-	VkFramebuffer *framebuffers = NULL;
-	if (s_framebufferCount != 0) {
-		framebuffers = malloc(sizeof *framebuffers * s_framebufferCount);
-		if (framebuffers == NULL) {
-			recordingDrop(commands, transfer, frame);
-			return fail(VULKAN_OUT_OF_MEMORY, "out of memory keeping %u framebuffers", s_framebufferCount);
-		}
-		memcpy(framebuffers, s_framebuffers, sizeof *framebuffers * s_framebufferCount);
-	}
-	VkFence fence = frame != NULL ? frame->fence : VK_NULL_HANDLE;
-	if (frame == NULL) {
-		VkFenceCreateInfo fenceInfo = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-		VkResult created = vkd.vkCreateFence(s_vk.device, &fenceInfo, NULL, &fence);
-		if (created != VK_SUCCESS) {
-			free(framebuffers);
-			recordingDrop(commands, transfer, frame);
-			return failCall("vkCreateFence", created);
-		}
-	}
-	VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-	VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO };
-	submit.commandBufferCount = count;
-	submit.pCommandBuffers = submitted;
-	if (acquired != NULL) {
-		submit.waitSemaphoreCount = 1;
-		submit.pWaitSemaphores = &frame->acquired;
-		submit.pWaitDstStageMask = &waitStage;
-	}
-	VkResult result = vkd.vkQueueSubmit(s_vk.queue, 1, &submit, fence);
-	if (result != VK_SUCCESS) {
-		if (frame == NULL) vkd.vkDestroyFence(s_vk.device, fence, NULL);
-		free(framebuffers);
-		recordingDrop(commands, transfer, frame);
-		return failCall("vkQueueSubmit", result);
-	}
-	s_submitted += 1;
-	s_submissions[s_submissionCount++] = (VulkanSubmission){
-		.fence = fence,
-		.commands = commands,
-		.transfer = frame != NULL && transfer == frame->transfer ? NULL : transfer,
-		.serial = s_submitted,
-		.owned = frame == NULL,
-		.framebuffers = framebuffers,
-		.framebufferCount = s_framebufferCount,
-	};
-	s_framebufferCount = 0;
-	if (frame != NULL) frame->serial = s_submitted;
-	if (acquired != NULL) acquired->presentPending = 1;
-	*serial = s_submitted;
-	return VULKAN_OK;
-}
-
-uint32_t vulkanRecordingOpen(void) { return s_recording != NULL; }
-
-uint64_t vulkanRecordingSerial(void) { return s_recording != NULL || s_transfer != NULL ? s_submitted + 1 : s_submitted; }
-
-static void submissionRelease(VulkanSubmission *submission) {
-	if (submission->owned) {
-		vkd.vkDestroyFence(s_vk.device, submission->fence, NULL);
-		if (submission->commands != NULL) vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &submission->commands);
-	}
-	if (submission->transfer != NULL) vkd.vkFreeCommandBuffers(s_vk.device, s_vk.commandPool, 1, &submission->transfer);
-	framebuffersDestroy(submission->framebuffers, submission->framebufferCount);
-	free(submission->framebuffers);
-	submission->framebuffers = NULL;
-	submission->framebufferCount = 0;
-}
-
-static void retireSubmissions(uint32_t count) {
-	if (count == 0) return;
-	for (uint32_t i = 0; i < count; i++) {
-		submissionRelease(&s_submissions[i]);
-		s_completed = s_submissions[i].serial;
-	}
-	memmove(s_submissions, s_submissions + count, sizeof *s_submissions * (s_submissionCount - count));
-	s_submissionCount -= count;
-}
-
-int32_t vulkanCompletedSerial(uint64_t *serial) {
-	uint32_t done = 0;
-	while (done < s_submissionCount) {
-		VkResult result = vkd.vkGetFenceStatus(s_vk.device, s_submissions[done].fence);
-		if (result == VK_NOT_READY) break;
-		if (result != VK_SUCCESS) {
-			retireSubmissions(done);
-			*serial = s_completed;
-			return failCall("vkGetFenceStatus", result);
-		}
-		done++;
-	}
-	retireSubmissions(done);
-	*serial = s_completed;
-	return VULKAN_OK;
-}
-
-int32_t vulkanWaitSerial(uint64_t serial) {
-	if (serial > s_submitted) {
-		return fail(VULKAN_ERROR_ORDER, "vulkanWaitSerial %llu is past the last submission %llu",
-			(unsigned long long)serial, (unsigned long long)s_submitted);
-	}
-	return waitThrough(serial);
-}
-
 void vulkanShutdown(void) {
 	if (s_vk.device != NULL && vkd.vkDestroyDevice != NULL) {
 		if (vkd.vkDeviceWaitIdle != NULL) vkd.vkDeviceWaitIdle(s_vk.device);
-		for (uint32_t i = 0; i < s_submissionCount; i++) submissionRelease(&s_submissions[i]);
-		framebuffersDestroy(s_framebuffers, s_framebufferCount);
 		for (uint32_t i = 0; i < s_surfaceCount; i++) swapchainRelease(s_surfaces[i]);
-		framesRelease();
-		if (s_vk.commandPool != VK_NULL_HANDLE) vkd.vkDestroyCommandPool(s_vk.device, s_vk.commandPool, NULL);
 		vkd.vkDestroyDevice(s_vk.device, NULL);
 	}
-	free(s_submissions);
 	free(s_imageBarriers);
-	free(s_framebuffers);
 	for (uint32_t i = 0; i < s_surfaceCount; i++) surfaceFree(s_surfaces[i]);
 	free(s_surfaces);
 	s_surfaces = NULL;
 	s_surfaceCount = 0;
 	s_surfaceCapacity = 0;
-	memset(s_frames, 0, sizeof s_frames);
-	s_frameCount = 0;
-	s_frameOpen = -1;
-	s_frameAcquired = NULL;
 	s_passOpen = 0;
-	s_framebuffers = NULL;
-	s_framebufferCount = 0;
-	s_framebufferCapacity = 0;
-	s_submissions = NULL;
-	s_submissionCount = 0;
-	s_submissionCapacity = 0;
 	s_imageBarriers = NULL;
 	s_imageBarrierCount = 0;
 	s_imageBarrierCapacity = 0;
 	s_recording = NULL;
 	s_transfer = NULL;
 	s_queueStream = 0;
-	s_submitted = 0;
-	s_completed = 0;
 	if (s_vk.messenger != VK_NULL_HANDLE && vki.vkDestroyDebugUtilsMessengerEXT != NULL) {
 		vki.vkDestroyDebugUtilsMessengerEXT(s_vk.instance, s_vk.messenger, NULL);
 	}

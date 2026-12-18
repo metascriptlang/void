@@ -16,6 +16,7 @@ import {
 	storeOp,
 } from "./conv";
 import { writeToTexture } from "./tracker";
+import { keepFramebuffer } from "./queue";
 import { slotOf, textureRecords, viewRecords } from "../pool.ms";
 import {
 	ResourceError,
@@ -206,7 +207,8 @@ export function beginRenderPass(
 		try checked(vulkanRenderPassCreate(key[0], key.length as uint32, native));
 		rememberPass(cache, key, native);
 	}
-	return checked(vulkanPassBegin(
+	let framebuffer: uint64 = 0;
+	try checked(vulkanPassBegin(
 		native,
 		key[0],
 		key.length as uint32,
@@ -216,7 +218,10 @@ export function beginRenderPass(
 		extent.height as uint32,
 		clears[0],
 		clears.length as uint32,
+		framebuffer,
 	));
+	keepFramebuffer(r.commandQueue, framebuffer);
+	return Result.ok(null);
 }
 
 export function endRenderPass(): void {

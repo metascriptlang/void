@@ -12,10 +12,11 @@ import {
 	vulkanSwapchainImage,
 	vulkanSwapchainImageCount,
 	vulkanSwapchainPresent,
+	vulkanSwapchainPresentSemaphore,
 	vulkanSwapchainView,
 } from "./vulkan.h";
 import { formatInfo, imageUsageBits } from "./conv";
-import { ResourceError, VULKAN_OK, failure } from "./resources";
+import { ResourceError, VULKAN_OK, failure, stopOnVulkan } from "./resources";
 import { GPUTextureFormat, stop } from "../types.ms";
 
 @passC("-I../../../deps/vulkan-headers/include");
@@ -311,22 +312,28 @@ export function extentChanged(chain: Swapchain): Result<boolean, SurfaceError> {
 	return Result.ok(plan.width != chain.plan.width || plan.height != chain.plan.height);
 }
 
-function acquireOnce(ref chain: Swapchain): int32 {
+function acquireOnce(ref chain: Swapchain, semaphore: uint64): int32 {
 	let index: uint32 = 0;
-	const code = vulkanSwapchainAcquire(chain.surface, index);
+	const code = vulkanSwapchainAcquire(chain.surface, semaphore, index);
 	if (code == VULKAN_OK || code == VULKAN_SUBOPTIMAL) { chain.current = index as int32; }
 	return code;
 }
 
-export function acquireImage(ref chain: Swapchain): Result<SwapchainImage, SurfaceError> {
-	let code = acquireOnce(chain);
+export function acquireImage(ref chain: Swapchain, semaphore: uint64): Result<SwapchainImage, SurfaceError> {
+	let code = acquireOnce(chain, semaphore);
 	if (code == VULKAN_OUT_OF_DATE) {
 		try configureSurface(chain);
-		code = acquireOnce(chain);
+		code = acquireOnce(chain, semaphore);
 	}
 	if (code == VULKAN_OK || code == VULKAN_SUBOPTIMAL) { return Result.ok(chain.images[chain.current]); }
 	if (code == VULKAN_SURFACE_LOST) { try releaseSurface(chain); }
 	return Result.err(surfaceFailure(code));
+}
+
+export function presentSemaphore(chain: Swapchain): uint64 {
+	const semaphore = vulkanSwapchainPresentSemaphore(chain.surface);
+	if (semaphore == 0) { stopOnVulkan(); }
+	return semaphore;
 }
 
 export function present(ref chain: Swapchain): Result<void, SurfaceError> {

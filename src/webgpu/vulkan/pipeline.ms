@@ -14,11 +14,11 @@ import {
 	vulkanCmdViewport,
 	vulkanComputePipelineCreate,
 	vulkanDescriptorSetWrite,
-	vulkanRecordingSerial,
 	vulkanRenderPassCreate,
 	vulkanRenderPipelineCreate,
 	vulkanShaderModuleCreate,
 } from "./vulkan.h";
+import { recordingSerial } from "./queue";
 import {
 	ACCESS_SHADER_READ,
 	ACCESS_SHADER_WRITE,
@@ -601,7 +601,7 @@ export function createBindGroup(
 		for (let i = 0; i < offsets.length; i++) { offsets[i] += slices[i]; }
 		const second = writtenSet(r, setLayout, native.rotated, words, handles, offsets, ranges);
 		if (!second.ok) {
-			deallocateSet(r.descriptors, native.allocation, vulkanRecordingSerial());
+			deallocateSet(r.descriptors, native.allocation, recordingSerial(r.commandQueue));
 			return second;
 		}
 	}
@@ -623,7 +623,7 @@ function writtenSet(
 	if (allocated != VULKAN_OK) { return Result.err(failure(allocated)); }
 	const written = vulkanDescriptorSetWrite(allocation.set, words[0], handles[0], offsets[0], ranges[0], handles.length as uint32);
 	if (written != VULKAN_OK) {
-		deallocateSet(r.descriptors, allocation, vulkanRecordingSerial());
+		deallocateSet(r.descriptors, allocation, recordingSerial(r.commandQueue));
 		return Result.err(failure(written));
 	}
 	return Result.ok(null);
@@ -631,8 +631,8 @@ function writtenSet(
 
 export function destroyBindGroup(ref p: VulkanPipelines, ref r: VulkanResources, id: uint32): void {
 	const native = p.bindGroups[slotOf(id)];
-	deallocateSet(r.descriptors, native.allocation, vulkanRecordingSerial());
-	if (native.rotated.set != 0) { deallocateSet(r.descriptors, native.rotated, vulkanRecordingSerial()); }
+	deallocateSet(r.descriptors, native.allocation, recordingSerial(r.commandQueue));
+	if (native.rotated.set != 0) { deallocateSet(r.descriptors, native.rotated, recordingSerial(r.commandQueue)); }
 	vacate(p.bindGroups, id);
 }
 
