@@ -4,6 +4,7 @@
 // the first view's surface, and the door draws in the colour format that surface lists first.
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "bridge.h"
@@ -30,50 +31,89 @@ typedef struct {
 } AndroidVulkanSurface;
 
 static int s_instanceMade;
+static char s_failure[640];
 
-static void opened(const char *call, int32_t code) {
-	if (code != VULKAN_OK) voidFail("%s failed with %d: %s", call, code, vulkanError());
+static const char *failed(const char *call, int32_t code) {
+	snprintf(s_failure, sizeof s_failure, "%s failed with %d: %s", call, code, vulkanError());
+	return s_failure;
 }
 
-void voidPlatformDeviceEnsure(void) {
-	if (s_instanceMade) return;
-	opened("vulkanLoaderOpen", vulkanLoaderOpen());
-	opened("vulkanInstanceCreate", vulkanInstanceCreate());
+static void fatal(const char *failure) {
+	if (failure[0] != 0) voidFail("%s", failure);
+}
+
+const char *vulkanAndroidInstanceOpen(void) {
+	if (s_instanceMade) return "";
+	int32_t code = vulkanLoaderOpen();
+	if (code != VULKAN_OK) return failed("vulkanLoaderOpen", code);
+	code = vulkanInstanceCreate();
+	if (code != VULKAN_OK) return failed("vulkanInstanceCreate", code);
 	s_instanceMade = 1;
+	return "";
 }
 
-static int32_t doorFormatOf(uint64_t surface) {
-	opened("vulkanSurfaceQuery", vulkanSurfaceQuery(surface));
+const char *vulkanAndroidSurfaceMake(const void *native, uint64_t *surface) {
+	int32_t code = vulkanSurfaceCreateAndroid((void *)native, surface);
+	return code != VULKAN_OK ? failed("vulkanSurfaceCreateAndroid", code) : "";
+}
+
+const char *vulkanAndroidAdapterSelect(uint64_t surface) {
+	int32_t code = vulkanAdapterSelect(VULKAN_POWER_HIGH, surface);
+	return code != VULKAN_OK ? failed("vulkanAdapterSelect", code) : "";
+}
+
+const char *vulkanAndroidDeviceMake(uint64_t surface, int32_t *doorFormat) {
+	int32_t code = vulkanDeviceCreate();
+	if (code != VULKAN_OK) return failed("vulkanDeviceCreate", code);
+	code = vulkanSurfaceQuery(surface);
+	if (code != VULKAN_OK) return failed("vulkanSurfaceQuery", code);
 	for (int32_t i = 0; i < vulkanSurfaceFormatCount(surface); i++) {
 		int32_t format = 0;
 		uint32_t colorSpace = 0;
-		opened("vulkanSurfaceFormat", vulkanSurfaceFormat(surface, i, &format, &colorSpace));
+		code = vulkanSurfaceFormat(surface, i, &format, &colorSpace);
+		if (code != VULKAN_OK) return failed("vulkanSurfaceFormat", code);
 		if (colorSpace != COLOR_SPACE_SRGB_NONLINEAR) continue;
-		if (format == FORMAT_RGBA8_UNORM) return DOOR_PIXEL_FORMAT_RGBA8;
-		if (format == FORMAT_BGRA8_UNORM) return DOOR_PIXEL_FORMAT_BGRA8;
+		if (format == FORMAT_RGBA8_UNORM) { *doorFormat = DOOR_PIXEL_FORMAT_RGBA8; return ""; }
+		if (format == FORMAT_BGRA8_UNORM) { *doorFormat = DOOR_PIXEL_FORMAT_BGRA8; return ""; }
 	}
-	voidFail("the first view's Vulkan surface lists neither RGBA8 nor BGRA8 unorm in the sRGB-nonlinear colour space");
+	return "the first view's Vulkan surface lists neither RGBA8 nor BGRA8 unorm in the sRGB-nonlinear colour space";
 }
 
-static void deviceMake(uint64_t surface) {
-	opened("vulkanAdapterSelect", vulkanAdapterSelect(VULKAN_POWER_HIGH, surface));
-	opened("vulkanDeviceCreate", vulkanDeviceCreate());
-	doorSetup(NULL, NULL, doorFormatOf(surface), DOOR_PIXEL_FORMAT_DEPTH, voidViewsSampleCount());
+void vulkanAndroidDoorSetup(int32_t doorFormat) {
+	doorSetup(NULL, NULL, doorFormat, DOOR_PIXEL_FORMAT_DEPTH, voidViewsSampleCount());
 	if (!doorValid()) voidFail("doorSetup on the Vulkan device failed");
 }
+
+void vulkanAndroidClose(void) {
+	vulkanShutdown();
+	s_instanceMade = 0;
+}
+
+void *vulkanAndroidSurfaceAdopt(uint64_t surface, int w, int h) {
+	AndroidVulkanSurface *s = (AndroidVulkanSurface *)calloc(1, sizeof(AndroidVulkanSurface));
+	if (!s) voidFail("voidViewCreate: out of memory for a Vulkan surface");
+	s->surface = surface;
+	s->w = w;
+	s->h = h;
+	voidVulkanSurfaceOpen(surface);
+	return s;
+}
+
+void voidPlatformDeviceEnsure(void) { fatal(vulkanAndroidInstanceOpen()); }
 
 void *voidPlatformSurfaceCreate(const void *native, int w, int h) {
 	if (native == NULL) {
 		voidFail("voidViewCreate: a view without an ANativeWindow is an EGL pbuffer, which the Vulkan build has no counterpart for");
 	}
-	AndroidVulkanSurface *s = (AndroidVulkanSurface *)calloc(1, sizeof(AndroidVulkanSurface));
-	if (!s) voidFail("voidViewCreate: out of memory for a Vulkan surface");
-	s->w = w;
-	s->h = h;
-	opened("vulkanSurfaceCreateAndroid", vulkanSurfaceCreateAndroid((void *)native, &s->surface));
-	if (!doorValid()) deviceMake(s->surface);
-	voidVulkanSurfaceOpen(s->surface);
-	return s;
+	uint64_t surface = 0;
+	fatal(vulkanAndroidSurfaceMake(native, &surface));
+	if (!doorValid()) {
+		int32_t format = 0;
+		fatal(vulkanAndroidAdapterSelect(surface));
+		fatal(vulkanAndroidDeviceMake(surface, &format));
+		vulkanAndroidDoorSetup(format);
+	}
+	return vulkanAndroidSurfaceAdopt(surface, w, h);
 }
 
 void voidPlatformSurfaceResize(void *surface, int w, int h) {
