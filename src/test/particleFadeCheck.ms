@@ -20,7 +20,7 @@ test "particles choose blended alpha or an explicit fixed cutout in either prese
 	}
 }
 
-test "particle alpha tests depth without writing it; other Alpha materials retain their default" {
+test "an Alpha material tests depth without writing it, particle or mesh; AlphaKill writes it" {
 	const particle: Material = Material.ofKind(Program.Particle, MaterialKind.Alpha);
 	const cut: Material = Material.ofKind(Program.Particle, MaterialKind.AlphaKill);
 	const mesh: Material = Material.ofKind(Program.Lit, MaterialKind.Alpha);
@@ -28,5 +28,5 @@ test "particle alpha tests depth without writing it; other Alpha materials retai
 	assert particle.pass == RenderState.defaults().withBlendMode(BlendMode.Alpha)
 		.withDepth(false, particle.pass.depthTest).withCulling(particle.pass.culling);
 	assert cut.program.cutout && cut.phase == Phase.Opaque && cut.pass.depthWrite;
-	assert mesh.pass.depthWrite;
+	assert mesh.phase == Phase.Alpha && !mesh.pass.depthWrite;
 }

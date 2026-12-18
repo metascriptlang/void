@@ -623,9 +623,10 @@ test "a material kind derives Heaps' blend, depth write, list and alpha kill" {
 	assert !over.blends() && over.depthWrite;
 	assert over.depthTest == Compare.LessEqual && over.culling == Face.None;
 	const alpha: Material = Material.ofKind(Program.Lit, MaterialKind.Alpha);
-	const alphaOver: RenderState = RenderState.defaults().withBlendMode(BlendMode.Alpha);
+	const alphaOver: RenderState = RenderState.defaults().withBlendMode(BlendMode.Alpha)
+		.withDepth(false, Compare.Less);
 	assert alpha.phase == Phase.Alpha && alpha.pass.bits() == alphaOver.bits();
-	assert alpha.pass.depthWrite;
+	assert !alpha.pass.depthWrite;
 	const add: Material = Material.ofKind(Program.Lit, MaterialKind.Add);
 	const added: RenderState = RenderState.defaults().withBlendMode(BlendMode.Add);
 	assert add.phase == Phase.Additive && !add.pass.depthWrite;

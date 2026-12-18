@@ -574,7 +574,7 @@ test "a glTF material's kind sets its phase, blend and alpha kill over the setup
 	assert cut.phase == Phase.Opaque && !cut.pass.blends() && cut.pass.depthWrite;
 	const lit: ProgramKey = ProgramKey.of(Program.Lit).withShadowed();
 	assert cut.program == lit.withCutout() && blended.program == lit;
-	assert blended.phase == Phase.Alpha && blended.pass.blends() && blended.pass.depthWrite;
+	assert blended.phase == Phase.Alpha && blended.pass.blends() && !blended.pass.depthWrite;
 	assert blended.pass.culling == Face.None;
 	const values: Vec<float32> = context.uniforms.values;
 	assert values[cut.uniforms.offset + MATERIAL_ALPHA_KILL] == 0.25;

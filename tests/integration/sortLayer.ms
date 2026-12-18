@@ -110,11 +110,8 @@ function material(kind: MaterialKind, color: Vec4, layer: int32, image: TextureI
 	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, color.x, color.y, color.z, color.w];
 	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
 	const base: Material = Material.ofKind(Program.UnlitTextured, kind);
-	const pass = kind == MaterialKind.Alpha ?
-		base.pass.withDepth(false, base.pass.depthTest) :
-		base.pass;
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...base, pass: pass, texture: image, uniforms: reserved.value,
+		...base, texture: image, uniforms: reserved.value,
 		layer: control ? 0 : layer,
 	});
 	if (added.ok) { return added.value; }

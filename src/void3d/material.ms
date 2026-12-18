@@ -92,14 +92,15 @@ export function isLatePhase(phase: Phase): boolean {
 // Heaps' Defaults.defaultKillAlphaThreshold, and glTF's alphaCutoff default.
 export const DEFAULT_ALPHA_KILL: float32 = 0.5;
 
-// set_blendMode sets blend and depth write for every mode; the rest stays the base's.
+// PbrMaterial.set_blendMode: a blended mode writes no depth, so a decal or outline reading the
+// scene depth sees the surface behind it; an author opts in with pass.withDepth.
 export function passFor(kind: MaterialKind, base: RenderState): RenderState {
 	const written: RenderState = base.withDepth(true, base.depthTest);
 	const unwritten: RenderState = base.withDepth(false, base.depthTest);
 	return match (kind) {
 		MaterialKind.Opaque => written.withBlendMode(BlendMode.None),
 		MaterialKind.AlphaKill => written.withBlendMode(BlendMode.None),
-		MaterialKind.Alpha => written.withBlendMode(BlendMode.Alpha),
+		MaterialKind.Alpha => unwritten.withBlendMode(BlendMode.Alpha),
 		MaterialKind.Add => unwritten.withBlendMode(BlendMode.Add),
 		MaterialKind.SoftAdd => unwritten.withBlendMode(BlendMode.SoftAdd),
 	};
@@ -228,13 +229,7 @@ export function ofKind(this typeof Material, program: Program, kind: MaterialKin
 	const lit: boolean = receivesShadowsByDefault(program);
 	const faces: RenderState = culledByDefault(program) ?
 		RenderState.defaults() : RenderState.defaults().withCulling(Face.None);
-	const pass: RenderState = passFor(kind, faces);
-	const particleAlpha: boolean = (
-		program == Program.Particle || program == Program.ParticleVisual
-	)
-		&& kind == MaterialKind.Alpha;
-	const material: Material = Material.keyed(key,
-		particleAlpha ? pass.withDepth(false, pass.depthTest) : pass, phaseFor(kind));
+	const material: Material = Material.keyed(key, passFor(kind, faces), phaseFor(kind));
 	const cast: ShadowCasting = castsShadowsByDefault(program) ? ShadowCasting.On : ShadowCasting.Off;
 	return material.withShadows(cast, lit);
 }

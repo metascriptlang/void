@@ -181,7 +181,7 @@ test "a trail's material is alpha blended over both faces, lit, without shadows"
 	assert material.phase == Phase.Alpha;
 	assert material.pass.blendSource == blended.blendSource;
 	assert material.pass.blendDestination == blended.blendDestination;
-	assert material.pass.culling == Face.None && material.pass.depthWrite;
+	assert material.pass.culling == Face.None && !material.pass.depthWrite;
 	assert material.castShadows == ShadowCasting.Off;
 	const context: DrawContext = contextOf(0, 0);
 	assert addMaterial(context, material).ok;
