@@ -4,7 +4,7 @@
 
 when (voidDummy) {
 	import { Vec3 } from "../math/math3d";
-	import { doorSetup } from "../gpu/doorGpu.ms";
+	import { doorSetup, doorSubmitFrame } from "../gpu/doorGpu.ms";
 	import { FontId, FontError, addFont, defaultFaceLoads } from "../void2d/font";
 	import { MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH } from "../void3d/gpu3d";
 	import { DrawContext, closeContext } from "../void3d/draw";
@@ -128,5 +128,30 @@ when (voidDummy) {
 		glyphAtlas.dispose();
 		glyphAtlas.pageSize = pageSize;
 		glyphAtlas.maxPages = maxPages;
+	}
+
+	test "glyphs new to a label redrawn after another in one frame go on a page no earlier replay read" {
+		openDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(3 * MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH);
+		const scene: Scene3D = Scene3D.create(context);
+		doorSubmitFrame();
+		frameEnd();
+		const first: WorldLabel = labelIn(scene, "Jo", labelFont());
+		assert refreshLabel(first);
+		const pages: int32 = glyphAtlas.pages.length as int32;
+		const second: WorldLabel = labelIn(scene, "Kv", labelFont());
+		assert refreshLabel(second);
+		assert !second.stale;
+		assert (glyphAtlas.pages.length as int32) == pages + 1;
+		doorSubmitFrame();
+		frameEnd();
+		const third: WorldLabel = labelIn(scene, "Yq", labelFont());
+		assert refreshLabel(third);
+		assert !third.stale;
+		assert (glyphAtlas.pages.length as int32) == pages + 1;
+		closeLabel(first);
+		closeLabel(second);
+		closeLabel(third);
+		closeContext(context);
 	}
 }
