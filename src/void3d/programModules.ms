@@ -338,7 +338,15 @@ when (webgpu || webgl2) {
 	}
 } else {
 
-when (voidVulkan) {
+when (android && !voidVulkan && !voidGles3) {
+	import { runningVulkan } from "../webgpu/running.ms";
+	import * as vulkanArm from "./programModules/spirv.ms";
+	import * as glesArm from "./programModules/glsl300es.ms";
+
+	export function gpu3dShaderModule(index: int32): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.gpu3dShaderModule(index) : glesArm.gpu3dShaderModule(index);
+	}
+} else when (voidVulkan) {
 	export {
 		gpu3dShaderModule,
 	} from "./programModules/spirv.ms";

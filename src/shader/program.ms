@@ -39,6 +39,7 @@ import {
 } from "../webgpu/types.ms";
 import { DoorLayout, doorRegisterLayouts, doorRegisterPrograms } from "../gpu/doorGpu.ms";
 import { registerComputePrograms } from "../gpu/doorCompute.ms";
+import { runningVulkan } from "../webgpu/running.ms";
 
 export function shaderModuleOf(descriptor: GPUShaderModuleDescriptor): GPUShaderModuleDescriptor {
 	return descriptor;
@@ -73,6 +74,33 @@ export function shaderProgramRegister(
 
 export function shaderComputeRegister(descriptor: GPUShaderModuleDescriptor): int32 {
 	return registerComputePrograms((index: int32): GPUShaderModuleDescriptor => descriptor, 1);
+}
+
+export function shaderModuleEither(
+	vulkan: GPUShaderModuleDescriptor,
+	gles: GPUShaderModuleDescriptor,
+): GPUShaderModuleDescriptor {
+	return runningVulkan() ? vulkan : gles;
+}
+
+export function shaderProgramRegisterEither(
+	vulkan: GPUShaderModuleDescriptor,
+	gles: GPUShaderModuleDescriptor,
+	layout: DoorLayout,
+): int32 {
+	const layoutId = doorRegisterLayouts([layout]);
+	return doorRegisterPrograms(
+		(index: int32): GPUShaderModuleDescriptor => shaderModuleEither(vulkan, gles),
+		[layoutId],
+	);
+}
+
+export function shaderComputeRegisterEither(
+	vulkan: GPUShaderModuleDescriptor,
+	gles: GPUShaderModuleDescriptor,
+): int32 {
+	return registerComputePrograms(
+		(index: int32): GPUShaderModuleDescriptor => shaderModuleEither(vulkan, gles), 1);
 }
 
 class StageBlob {
@@ -299,6 +327,16 @@ function buildArmIndex(): int32 {
 	return -1;
 }
 
+function twoBackendBuild(): boolean {
+	return define("android") != "" && define("voidVulkan") == "" && define("voidGles3") == "";
+}
+
+function armOfLanguage(language: string): int32 {
+	const arms = targetArms();
+	for (let i = 0; i < arms.length; i++) { if (arms[i].language == language) { return i; } }
+	return -1;
+}
+
 // The place in targetArms of this build's shader language, -1 for a build that has none.
 export macro buildArm(at: Node): Node {
 	const index = buildArmIndex();
@@ -377,6 +415,12 @@ export macro shaderBuild(
 			bindSym("shaderBytecodeFromBase64") :
 			callee == "shaderComputeRegister" ?
 			bindSym("shaderComputeRegister") :
+			callee == "shaderModuleEither" ?
+			bindSym("shaderModuleEither") :
+			callee == "shaderComputeRegisterEither" ?
+			bindSym("shaderComputeRegisterEither") :
+			callee == "shaderProgramRegisterEither" ?
+			bindSym("shaderProgramRegisterEither") :
 			bindSym("shaderProgramRegister");
 		if (symbol == null) { error(kind + ": " + callee + " is not in scope", name); }
 		return {
@@ -393,114 +437,121 @@ export macro shaderBuild(
 	const module = compute ? computeModule(stringValue(vertex), []) :
 		linkedProgram(stringValue(vertex), stringValue(fragment), on, segmentTexts);
 	if (!module.ok) { refused(module.error); }
-	const armIndex = buildArmIndex();
-	if (armIndex < 0) { error(kind + ": no shader target for this build's target", name); }
-	const arm = targetArms()[armIndex];
-	const target = arm.target;
-	const source = programSource(module.value, target);
-	if (!source.ok) { refused(source.error); }
-	const s = source.value;
-	if (s.refusal != "") { refused(s.refusal); }
-	const bindingRefusal = shaderBindingsRefusal(
-		s.reflection.bindings,
-		isComputeSource(s),
-		UNLIMITED_UNIFORM_BYTES,
-	);
-	if (bindingRefusal != "") { refused(bindingRefusal); }
-	const fxc = arm.language == "hlsl5" ? findFxc(define("fxc")) : "";
-	function blobBase64(stage: string, code: string): string {
-		const found = stageBlob(arm.language, stage, code, s.entryPoint, fxc);
-		if (found.error != "") { refused(found.error); }
-		if (found.path != "") {
-			const blob = readFileBytes(found.path);
-			if (!blob.ok) { refused(stage + " bytecode " + found.path + " did not read: " + blob.error.message); }
-			return bytesBase64(blob.value);
-		}
-		if (found.missing == "") { return ""; }
-		const lacking = "no " + found.missing + " on this host";
-		if (define("requireShaderBytecode") != "") {
-			refused(stage + " has no " + arm.language + " bytecode: " + lacking);
-		}
-		warning(kind + " '" + base + "' " + stage + " keeps its " + arm.language + " text: " + lacking,
-			name);
-		return "";
-	}
-	function stageBase64(stage: string, code: string, words: uint32[]): string {
-		return target == ShaderTarget.Spirv ? wordsBase64(words) : blobBase64(stage, code);
-	}
-	const vertexBase64 = compute ? "" : stageBase64("vertex", s.vertexCode, s.vertexWords);
-	const fragmentBase64 = compute ? "" : stageBase64("fragment", s.fragmentCode, s.fragmentWords);
-	const computeBase64 = compute ? stageBase64("compute", s.computeCode, s.computeWords) : "";
-	const keepText = arm.language == "metal_ios";
-	const bindings: Node[] = [];
-	for (const b of s.reflection.bindings) {
-		const keys: string[] = [];
-		const values: Node[] = [];
-		for (const f of bindingFields(b)) {
-			keys.push(f.key);
-			values.push(f.form == "number" ? integer(f.number) :
-				f.form == "flag" ? flag() : text(f.text));
-		}
-		bindings.push(object(keys, values));
-	}
-	const attributes: Node[] = [];
-	for (const a of s.reflection.attributes) {
-		const keys = ["location"];
-		const values = [integer(a.location)];
-		const nativeName = a.nativeName;
-		if (nativeName !== null) {
-			keys.push("nativeName");
-			values.push(text(nativeName));
-		}
-		keys.push("semanticIndex");
-		values.push(integer(a.semanticIndex));
-		const baseType = a.baseType;
-		if (baseType !== null) {
-			keys.push("baseType");
-			values.push(text(baseType));
-		}
-		attributes.push(object(keys, values));
-	}
-	const stageKeys = compute ?
-		["computeCode", "computeEntryPoint"] :
-		["vertexCode", "vertexEntryPoint", "fragmentCode", "fragmentEntryPoint"];
-	const stageValues = compute ?
-		[text(computeBase64 != "" && !keepText ? "" : s.computeCode), text(s.entryPoint)] :
-		[
-			text(vertexBase64 != "" && !keepText ? "" : s.vertexCode),
-			text(s.entryPoint),
-			text(fragmentBase64 != "" && !keepText ? "" : s.fragmentCode),
-			text(s.entryPoint),
-		];
-	const descriptorKeys = ["label"].concat(stageKeys).concat(["bindings", "attributes"]);
-	const descriptorValues = [text(base)].concat(stageValues)
-		.concat([array(bindings), array(attributes)]);
-	if (computeBase64 != "") {
-		descriptorKeys.push("computeBytecode");
-		descriptorValues.push(called("shaderBytecodeFromBase64", [text(computeBase64)]));
-	}
-	if (compute) {
-		descriptorKeys.push("workgroupSize");
-		descriptorValues.push(array(s.reflection.workgroupSize.map((n) => integer(n))));
-	}
-	if (vertexBase64 != "") {
-		descriptorKeys.push("vertexBytecode");
-		descriptorValues.push(called("shaderBytecodeFromBase64", [text(vertexBase64)]));
-	}
-	if (fragmentBase64 != "") {
-		descriptorKeys.push("fragmentBytecode");
-		descriptorValues.push(called("shaderBytecodeFromBase64", [text(fragmentBase64)]));
-	}
-	if (s.reflection.readsVertexIndex) {
-		descriptorKeys.push("readsVertexIndex");
-		descriptorValues.push(flag());
-	}
-	if (s.reflection.readsInstanceIndex) {
-		descriptorKeys.push("readsInstanceIndex");
-		descriptorValues.push(flag());
-	}
-	const descriptor = object(descriptorKeys, descriptorValues);
 	const linked: ShaderModule = module.value;
+	const twoBackends = twoBackendBuild();
+	const armIndex = twoBackends ? armOfLanguage("spirv") : buildArmIndex();
+	if (armIndex < 0) { error(kind + ": no shader target for this build's target", name); }
+	function descriptorOf(armIndex: int32): Node {
+		const arm = targetArms()[armIndex];
+		const target = arm.target;
+		const source = programSource(linked, target);
+		if (!source.ok) { refused(source.error); }
+		const s = source.value;
+		if (s.refusal != "") { refused(s.refusal); }
+		const bindingRefusal = shaderBindingsRefusal(
+			s.reflection.bindings,
+			isComputeSource(s),
+			UNLIMITED_UNIFORM_BYTES,
+		);
+		if (bindingRefusal != "") { refused(bindingRefusal); }
+		const fxc = arm.language == "hlsl5" ? findFxc(define("fxc")) : "";
+		function blobBase64(stage: string, code: string): string {
+			const found = stageBlob(arm.language, stage, code, s.entryPoint, fxc);
+			if (found.error != "") { refused(found.error); }
+			if (found.path != "") {
+				const blob = readFileBytes(found.path);
+				if (!blob.ok) { refused(stage + " bytecode " + found.path + " did not read: " + blob.error.message); }
+				return bytesBase64(blob.value);
+			}
+			if (found.missing == "") { return ""; }
+			const lacking = "no " + found.missing + " on this host";
+			if (define("requireShaderBytecode") != "") {
+				refused(stage + " has no " + arm.language + " bytecode: " + lacking);
+			}
+			warning(kind + " '" + base + "' " + stage + " keeps its " + arm.language + " text: " + lacking,
+				name);
+			return "";
+		}
+		function stageBase64(stage: string, code: string, words: uint32[]): string {
+			return target == ShaderTarget.Spirv ? wordsBase64(words) : blobBase64(stage, code);
+		}
+		const vertexBase64 = compute ? "" : stageBase64("vertex", s.vertexCode, s.vertexWords);
+		const fragmentBase64 = compute ? "" : stageBase64("fragment", s.fragmentCode, s.fragmentWords);
+		const computeBase64 = compute ? stageBase64("compute", s.computeCode, s.computeWords) : "";
+		const keepText = arm.language == "metal_ios";
+		const bindings: Node[] = [];
+		for (const b of s.reflection.bindings) {
+			const keys: string[] = [];
+			const values: Node[] = [];
+			for (const f of bindingFields(b)) {
+				keys.push(f.key);
+				values.push(f.form == "number" ? integer(f.number) :
+					f.form == "flag" ? flag() : text(f.text));
+			}
+			bindings.push(object(keys, values));
+		}
+		const attributes: Node[] = [];
+		for (const a of s.reflection.attributes) {
+			const keys = ["location"];
+			const values = [integer(a.location)];
+			const nativeName = a.nativeName;
+			if (nativeName !== null) {
+				keys.push("nativeName");
+				values.push(text(nativeName));
+			}
+			keys.push("semanticIndex");
+			values.push(integer(a.semanticIndex));
+			const baseType = a.baseType;
+			if (baseType !== null) {
+				keys.push("baseType");
+				values.push(text(baseType));
+			}
+			attributes.push(object(keys, values));
+		}
+		const stageKeys = compute ?
+			["computeCode", "computeEntryPoint"] :
+			["vertexCode", "vertexEntryPoint", "fragmentCode", "fragmentEntryPoint"];
+		const stageValues = compute ?
+			[text(computeBase64 != "" && !keepText ? "" : s.computeCode), text(s.entryPoint)] :
+			[
+				text(vertexBase64 != "" && !keepText ? "" : s.vertexCode),
+				text(s.entryPoint),
+				text(fragmentBase64 != "" && !keepText ? "" : s.fragmentCode),
+				text(s.entryPoint),
+			];
+		const descriptorKeys = ["label"].concat(stageKeys).concat(["bindings", "attributes"]);
+		const descriptorValues = [text(base)].concat(stageValues)
+			.concat([array(bindings), array(attributes)]);
+		if (computeBase64 != "") {
+			descriptorKeys.push("computeBytecode");
+			descriptorValues.push(called("shaderBytecodeFromBase64", [text(computeBase64)]));
+		}
+		if (compute) {
+			descriptorKeys.push("workgroupSize");
+			descriptorValues.push(array(s.reflection.workgroupSize.map((n) => integer(n))));
+		}
+		if (vertexBase64 != "") {
+			descriptorKeys.push("vertexBytecode");
+			descriptorValues.push(called("shaderBytecodeFromBase64", [text(vertexBase64)]));
+		}
+		if (fragmentBase64 != "") {
+			descriptorKeys.push("fragmentBytecode");
+			descriptorValues.push(called("shaderBytecodeFromBase64", [text(fragmentBase64)]));
+		}
+		if (s.reflection.readsVertexIndex) {
+			descriptorKeys.push("readsVertexIndex");
+			descriptorValues.push(flag());
+		}
+		if (s.reflection.readsInstanceIndex) {
+			descriptorKeys.push("readsInstanceIndex");
+			descriptorValues.push(flag());
+		}
+		return object(descriptorKeys, descriptorValues);
+	}
+	const printed: Node[] = twoBackends ?
+		[descriptorOf(armIndex), descriptorOf(armOfLanguage("glsl300es"))] :
+		[descriptorOf(armIndex)];
+	const descriptor = twoBackends ? called("shaderModuleEither", printed) : printed[0];
 	function slotsOf(resource: ResourceKind): Node {
 		const slots = addedSlots(linked, stringValue(vertex), stringValue(fragment), on, segmentTexts,
 			resource);
@@ -514,7 +565,9 @@ export macro shaderBuild(
 	if (kind == "shaderModule" || kind == "shaderComputeModule" || kind == "materialModule") {
 		return called("shaderModuleOf", [descriptor]);
 	}
-	if (kind == "shaderCompute") { return called("shaderComputeRegister", [descriptor]); }
+	if (kind == "shaderCompute") {
+		return called(twoBackends ? "shaderComputeRegisterEither" : "shaderComputeRegister", printed);
+	}
 	const named = reflectProgram(module.value, 0, 1, ShaderTarget.Glsl430);
 	if (!named.ok) { refused(named.error); }
 	const vertexAttributes: Node[] = [];
@@ -531,7 +584,8 @@ export macro shaderBuild(
 	}
 	const buffer = object(["arrayStride", "stepMode", "attributes"],
 		[integer(offset), text("vertex"), array(vertexAttributes)]);
-	return called("shaderProgramRegister", [descriptor, object(["buffers"], [array([buffer])])]);
+	return called(twoBackends ? "shaderProgramRegisterEither" : "shaderProgramRegister",
+		printed.concat([object(["buffers"], [array([buffer])])]));
 }
 
 export macro shaderModule(name: Node, vertex: Node, fragment: Node): Node {

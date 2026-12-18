@@ -8,6 +8,7 @@ import { argv, exit } from "std/process";
 import { glslIr, glslLinkedIr } from "../src/shader/emit";
 import {
 	ProgramSource,
+	TWO_BACKEND_CONDITION,
 	armCondition,
 	attributeSource,
 	bindingSource,
@@ -556,7 +557,19 @@ function moduleText(
 			"\texport function " + dispatcher + "(index: int32): GPUShaderModuleDescriptor {\n" +
 			"\t\treturn irProgramModule(index);\n\t}\n} else {\n";
 	}
-	let armsWritten = 0;
+	const parameter = keyed ? "index: int32" : "";
+	const argument = keyed ? "index" : "";
+	const chosen = (keyed ? [dispatcher] : programs.map((program) => program.name + "ShaderModule"))
+		.map((name) => "\n\texport function " + name + "(" + parameter + "): GPUShaderModuleDescriptor {\n" +
+			"\t\treturn runningVulkan() ? vulkanArm." + name + "(" + argument + ") : glesArm." + name + "(" +
+			argument + ");\n\t}\n");
+	text += "\nwhen (" + TWO_BACKEND_CONDITION + ") {\n" +
+		(keyed ? "" : "\timport { GPUShaderModuleDescriptor } from \"" + typesPath + "\";\n") +
+		"\timport { runningVulkan } from \"" + typesPath.replace("types.ms", "running.ms") + "\";\n" +
+		"\timport * as vulkanArm from \"./" + stem + "/" + armFile("spirv") + ".ms\";\n" +
+		"\timport * as glesArm from \"./" + stem + "/" + armFile("glsl300es") + ".ms\";\n" +
+		chosen.join("") + "}";
+	let armsWritten = 1;
 	for (let targetIndex = 0; targetIndex < ARMS.length; targetIndex++) {
 		const language = ARMS[targetIndex].language;
 		const anyOfAll = keyed ?

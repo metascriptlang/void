@@ -77,7 +77,52 @@ export function void2d_fxMembers(): BlockMember[] {
 	];
 }
 
-when (voidVulkan) {
+when (android && !voidVulkan && !voidGles3) {
+	import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
+	import { runningVulkan } from "../webgpu/running.ms";
+	import * as vulkanArm from "./shader2dModules/spirv.ms";
+	import * as glesArm from "./shader2dModules/glsl300es.ms";
+
+	export function blurShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.blurShaderModule() : glesArm.blurShaderModule();
+	}
+
+	export function spriteShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spriteShaderModule() : glesArm.spriteShaderModule();
+	}
+
+	export function spriteMultiShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spriteMultiShaderModule() : glesArm.spriteMultiShaderModule();
+	}
+
+	export function uiShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.uiShaderModule() : glesArm.uiShaderModule();
+	}
+
+	export function void2dShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.void2dShaderModule() : glesArm.void2dShaderModule();
+	}
+
+	export function void2dPlainShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.void2dPlainShaderModule() : glesArm.void2dPlainShaderModule();
+	}
+
+	export function spritePlainShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spritePlainShaderModule() : glesArm.spritePlainShaderModule();
+	}
+
+	export function spriteMultiPlainShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spriteMultiPlainShaderModule() : glesArm.spriteMultiPlainShaderModule();
+	}
+
+	export function uiPlainShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.uiPlainShaderModule() : glesArm.uiPlainShaderModule();
+	}
+
+	export function void2dProjectiveShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.void2dProjectiveShaderModule() : glesArm.void2dProjectiveShaderModule();
+	}
+} else when (voidVulkan) {
 	export {
 		blurShaderModule,
 		spriteShaderModule,

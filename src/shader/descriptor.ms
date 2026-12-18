@@ -256,6 +256,10 @@ struct TargetArm {
 	anyOfAll: string[][];
 }
 
+// Android with no backend define carries Vulkan and GLES: each module holds the spirv and
+// glsl300es arms and the backend the process chose reads its own.
+export const TWO_BACKEND_CONDITION = "android && !voidVulkan && !voidGles3";
+
 export function targetArms(): TargetArm[] {
 	return [
 		{ language: "spirv", target: ShaderTarget.Spirv, anyOfAll: [["voidVulkan"]] },
