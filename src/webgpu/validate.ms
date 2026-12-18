@@ -736,6 +736,10 @@ export function markLoadedAttachments(descriptor: GPURenderPassDescriptor): void
 	}
 }
 
+export function textureReadThisFrame(id: uint32): boolean {
+	return textureRecords.record(id).readFrame == frame;
+}
+
 export function writeTextureRefusal(texture: TextureRecord, call: string, frame: int64): string {
 	if (texture.readFrame == frame) {
 		return `${call} on GPUTexture ${texture.id} after a command this frame read it: write it before its first use in the frame, or write a texture no command read this frame`;

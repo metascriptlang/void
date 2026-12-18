@@ -133,6 +133,7 @@ import {
 	checkedViewport,
 	checkedWriteBuffer,
 	checkedWriteTexture,
+	textureReadThisFrame,
 	entryTexturesOf,
 	isStripTopology,
 	markBufferWritten,
@@ -1016,5 +1017,6 @@ export function liveCounts(this self: GPUDevice): GPULiveCounts {
 
 @inline export function isAlive(this self: GPUBuffer): boolean { onDeviceThread("GPUBuffer.isAlive"); return bufferRecords.alive(self.id); }
 @inline export function isAlive(this self: GPUTexture): boolean { onDeviceThread("GPUTexture.isAlive"); return textureRecords.alive(self.id); }
+@inline export function readThisFrame(this self: GPUTexture): boolean { onDeviceThread("GPUTexture.readThisFrame"); return textureReadThisFrame(self.id); }
 @inline export function isAlive(this self: GPUTextureView): boolean { onDeviceThread("GPUTextureView.isAlive"); return viewRecords.alive(self.id); }
 @inline export function isAlive(this self: GPUSampler): boolean { onDeviceThread("GPUSampler.isAlive"); return samplerRecords.alive(self.id); }

@@ -1325,6 +1325,11 @@ export function doorImageAlive(image: uint32): int32 {
 	return texture.isAlive() ? 1 : 0;
 }
 
+export function doorImageReadThisFrame(image: uint32): int32 {
+	const texture: GPUTexture = { id: image };
+	return texture.isAlive() && texture.readThisFrame() ? 1 : 0;
+}
+
 export function doorViewAlive(view: uint32): int32 {
 	const textureView: GPUTextureView = { id: view };
 	return textureView.isAlive() ? 1 : 0;
