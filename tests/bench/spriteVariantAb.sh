@@ -74,6 +74,19 @@ PY
 		regenCachedByShader2dHash ;;
 	esac
 	case "$1" in
+	*bevyfs*)
+		python3 - <<'PY'
+p = "src/void2d/shader2d.ms"
+s = open(p).read()
+a = s.index("export function spritePlainFs(")
+b = s.index("export struct SpriteMultiPlainVaryings")
+body = ("export function spritePlainFs(input: SpritePlainInput, b: SpriteBindings): Vec4f {\n"
+	"\treturn textureSample(b.spriteTex, b.spriteSmp, input.uv) * input.color;\n}\n\n")
+open(p, "w").write(s[:a] + body + s[b:])
+PY
+		regenCachedByShader2dHash ;;
+	esac
+	case "$1" in
 	*noclip*)
 		python3 - <<'PY'
 p = "src/void2d/shader2d.ms"
