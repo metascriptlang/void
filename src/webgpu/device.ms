@@ -170,6 +170,8 @@ when (voidDummy) {
 	import * as backend from "./js/backend";
 } else when (voidVulkan) {
 	import * as backend from "./vulkan/backend.ms";
+} else when (android && !voidGles3) {
+	import * as backend from "./vulkanOrGl/backend.ms";
 } else when (webgpu) {
 	import * as backend from "./wgpu/backend.ms";
 } else when (windows && !voidGlCore) {
