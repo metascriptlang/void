@@ -8,9 +8,11 @@ import {
 	void2dGlyphPageClearBox,
 	void2dGlyphPageTakeUpload,
 	void2dGlyphPageBlitMask,
+	void2dGlyphPageImage,
 } from "./glyph";
 import { ShelfAtlas, ShelfAllocation, allocate as allocateSlot, deallocate, clear as clearSlots } from "./shelfAtlas";
 import { glyphBox } from "./glyphBoxes";
+import { doorImageReadThisFrame } from "../gpu/doorGpu.ms";
 
 export const SUBPIXEL_VARIANTS: int32 = 4;
 export const GLYPH_GUTTER: int32 = 1;
@@ -401,6 +403,13 @@ function liveTilesOn(atlas: GlyphAtlas, page: GlyphPage): int32 {
 	return live;
 }
 
+// A page a replay read this frame takes no queue write until the frame's submit
+// (webgpu/validate.ms writeTextureRefusal), so a new tile goes elsewhere.
+function writable(atlas: GlyphAtlas, page: int32): boolean {
+	const image: uint32 = void2dGlyphPageImage(atlas.pages[page].handle as int32);
+	return image == 0 || doorImageReadThisFrame(image) == 0;
+}
+
 function placeOnPage(
 	atlas: GlyphAtlas,
 	page: GlyphPage,
@@ -417,7 +426,7 @@ function placeOnPage(
 function reclaimPage(atlas: GlyphAtlas, kind: PageKind): Result<GlyphPage, AtlasError> {
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
 		const page: GlyphPage = p as GlyphPage;
-		if (atlas.pages[p].kind != kind) { continue; }
+		if (atlas.pages[p].kind != kind || !writable(atlas, p)) { continue; }
 		if (atlas.pages[p].drawnFrame == atlas.frame) { continue; }
 		if (liveTilesOn(atlas, page) != 0) { continue; }
 		for (let i = 0; i < (atlas.tiles.length as int32); i++) {
@@ -443,7 +452,7 @@ function allocate(
 	const h: int32 = height + GLYPH_GUTTER;
 	if (w > atlas.pageSize || h > atlas.pageSize) { return Result.err(AtlasError.TooLarge); }
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
-		if (atlas.pages[p].kind != kind) { continue; }
+		if (atlas.pages[p].kind != kind || !writable(atlas, p)) { continue; }
 		const placed = placeOnPage(atlas, p as GlyphPage, w, h);
 		if (placed.ok) { return Result.ok([p as GlyphPage, placed.value[0], placed.value[1]]); }
 	}
@@ -477,7 +486,7 @@ function evictForRoom(
 	for (let i = 0; i < (atlas.tiles.length as int32); i++) {
 		const t: GlyphTile = atlas.tiles[i];
 		if (t.page == NO_GLYPH_PAGE || t.refs != 0 || t.released < 0 || t.released >= atlas.frame) { continue; }
-		if (atlas.pages[t.page as int32].kind == kind) { dead.push(i); }
+		if (atlas.pages[t.page as int32].kind == kind && writable(atlas, t.page as int32)) { dead.push(i); }
 	}
 	dead.sort((a, b) => atlas.tiles[a].released - atlas.tiles[b].released);
 	for (const i of dead) {

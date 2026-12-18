@@ -453,6 +453,7 @@ export function void2dSetup(): void {
 
 function dropReleasedPageImage(page: int32): void {
 	if (pageImg[page] == 0 || pageGen[page] == void2dGlyphPageGeneration(page)) { return; }
+	if (state.pages[page].image == pageImg[page]) { state.pages[page].image = 0; }
 	doorDestroyView(pageView[page]);
 	doorDestroyImage(pageImg[page]);
 	pageImg[page] = 0;
@@ -475,6 +476,7 @@ export function void2dGlyphPageView(page: int32): uint32 {
 		pageImg[page] = doorMakeTexture(size, size, kind == PAGE_RGBA ? RGBA8 : R8, []);
 		pageView[page] = doorMakeTextureView(pageImg[page]);
 		pageGen[page] = pageGeneration;
+		state.pages[page].image = pageImg[page];
 		atlasMade++;
 	}
 	return pageView[page];
@@ -1040,6 +1042,7 @@ function forgetContextResources(): void {
 		pageImg[i] = 0;
 		pageView[i] = 0;
 	}
+	for (const page of state.pages) { page.image = 0; }
 	clearWords(retiredBuf);
 	clearWords(closedBuf);
 	for (let i: int32 = 0; i < (lists.length as int32); i++) {

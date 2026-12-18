@@ -113,6 +113,7 @@ export class GlyphPage {
 	takenBox: int32[] = [0, 0, 0, 0];
 	live: boolean = false;
 	generation: uint32 = 0;
+	image: uint32 = 0;
 }
 
 export class GlyphState {

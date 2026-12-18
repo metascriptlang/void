@@ -143,9 +143,14 @@ export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
 	p.texels = new Array<uint8>(pageByteCount(p));
 	markDirtyWhole(p);
 	p.live = true;
+	p.image = 0;
 	state.pageGenerations++;
 	p.generation = state.pageGenerations;
 	return slot;
+}
+
+export function void2dGlyphPageImage(page: int32): uint32 {
+	return validPage(page) ? state.pages[page].image : 0;
 }
 
 export function void2dGlyphPageRelease(page: int32): int32 {
