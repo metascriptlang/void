@@ -193,6 +193,55 @@ test "a Vulkan triangle takes its colour from the uniform block at the dynamic o
 	assert validationErrorsAfterClose(device) == 0;
 }
 
+test "transient uniforms and vertices written each frame draw that frame's colour as their per-frame copies wrap" {
+	const device = openDevice();
+	const pipeline = flatPipeline(device, 1);
+	const uniforms = device.createBuffer({
+		label: "transient colour",
+		size: 16,
+		usage: (GPUBufferUsage.UNIFORM as int32) | (GPUBufferUsage.COPY_DST as int32),
+		transient: true,
+	});
+	const vertices = device.createBuffer({
+		label: "transient triangle",
+		size: 24,
+		usage: (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.COPY_DST as int32),
+		transient: true,
+	});
+	const group = uniformGroup(device, pipeline, uniforms);
+	const target = colourTarget(device, 1);
+	const destination = readbackBuffer(device, ROW * SIZE);
+	const colours: Vec<float32> = [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+	const expected: uint32[3] = [RED, GREEN, WHITE];
+	for (let frame = 0; frame < 5; frame++) {
+		const c = (frame % 3) * 4;
+		const colour: Vec<float32> = [colours[c], colours[c + 1], colours[c + 2], colours[c + 3]];
+		device.queue.writeBuffer(uniforms, 0, colour);
+		const shift = (frame as float32) * 0.1;
+		const triangle: Vec<float32> = [-0.5 + shift, -0.5, 0.0 + shift, 0.5, 0.5 + shift, -0.5];
+		device.queue.writeBuffer(vertices, 0, triangle);
+		const encoder = device.createCommandEncoder();
+		const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
+		pass.setPipeline(pipeline);
+		pass.setVertexBuffer(0, vertices, 0);
+		const offsets: Vec<uint32> = [0];
+		pass.setBindGroup(GPU_UNIFORM_GROUP, group, offsets);
+		pass.draw(3, 1, 0, 0);
+		pass.end();
+		encoder.copyTextureToBuffer(
+			{ texture: target },
+			{ buffer: destination, offset: 0, bytesPerRow: ROW, rowsPerImage: SIZE },
+			{ width: SIZE, height: SIZE, depthOrArrayLayers: 1 },
+		);
+		device.queue.submit(encoder.finish());
+		const pixels = readBack(destination);
+		const x = 32 + frame * 3;
+		assert pixel(pixels, x, 32) == expected[frame % 3];
+		assert pixel(pixels, 0, 0) == BLUE;
+	}
+	assert validationErrorsAfterClose(device) == 0;
+}
+
 test "a colour target with writeMask 0 keeps its clear colour where an omitted mask takes the triangle" {
 	const device = openDevice();
 	const target = colourTarget(device, 1);
