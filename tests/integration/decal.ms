@@ -4,7 +4,7 @@ import {
 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addQuad, addTexturedQuad } from "../../src/void3d/meshData";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, MaterialKind, Phase, UniformBlock } from "../../src/void3d/material";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
 	Program, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR,
@@ -69,12 +69,16 @@ struct Stage {
 	// An unlit half-red quad in this tone-map phase at `quadZ`, drawn in place of the decal.
 	phase: Phase | null;
 	quadZ: float32;
+	// A fully transparent Alpha quad drawn between the camera and the box, as a sprite over a
+	// decal: its blend leaves the colour, and the depth it would write moves the surface the
+	// decal reads out of the box.
+	veiled: boolean;
 }
 
 const OUTSIDE: Stage = {
 	centerZ: BACKDROP_Z, depth: 4.0, turned: false, fade: 1.0, red: 1.0, autoAlpha: true,
 	fadeStart: 0.0, normalFade: false, pass: DecalPass.BeforeToneMap, multiplier: 1.0,
-	hdr: false, name: "camera outside the box", phase: null, quadZ: 0.0,
+	hdr: false, name: "camera outside the box", phase: null, quadZ: 0.0, veiled: false,
 };
 const BEFORE: Stage = {
 	...OUTSIDE, red: HALF, autoAlpha: false, multiplier: 2.0,
@@ -90,6 +94,7 @@ const STAGES: Vec<Stage> = [
 	OUTSIDE,
 	{ ...OUTSIDE, depth: 12.0, name: "camera inside the box" },
 	{ ...OUTSIDE, centerZ: -1.5, fade: 0.75, name: "backdrop off the box's centre" },
+	{ ...OUTSIDE, veiled: true, name: "under a transparent alpha quad in front of the box" },
 	BEFORE,
 	AFTER,
 	{ ...BEFORE, hdr: true, name: "before the HDR tone map, exposed" },
@@ -118,7 +123,7 @@ function toneStages(): int32 {
 
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + FORWARD_HDR_UNIFORM_LENGTH +
-		(1 + toneStages()) * UNLIT_MATERIAL_UNIFORM_LENGTH +
+		(2 + toneStages()) * UNLIT_MATERIAL_UNIFORM_LENGTH +
 		(STAGES.length as int32) * DECAL_UNIFORM_LENGTH,
 );
 const forward: ForwardRenderer = makeForward();
@@ -129,6 +134,7 @@ let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let stage: int32 = 0;
 let box: MeshId = NO_MESH;
+let veil: DrawItem | null = null;
 let hdrSkipped: boolean = false;
 
 function fail(message: string): void {
@@ -225,6 +231,15 @@ function toneItem(texture: TextureId, at: Stage, phase: Phase): MaterialId {
 	});
 }
 
+// Material.ofKind's pass for Alpha, unchanged, with a colour of alpha 0.
+function veilMaterial(texture: TextureId): MaterialId {
+	const values: Vec<float32> = new Array(UNLIT_MATERIAL_UNIFORM_LENGTH);
+	return added({
+		...Material.ofKind(Program.UnlitTextured, MaterialKind.Alpha), texture: texture,
+		uniforms: reserved(UNLIT_MATERIAL_UNIFORM_LENGTH, values),
+	});
+}
+
 function decal(texture: TextureId, at: Stage): MaterialId {
 	const overlay: DecalOverlay = {
 		...DecalOverlay.defaults(), color: { ...RED, red: at.red }, autoAlpha: at.autoAlpha,
@@ -267,6 +282,10 @@ function init(): void {
 		world: scaling(8.0, 8.0, 1.0) * translation(0.0, 0.0, BACKDROP_Z), order: 0,
 	});
 	box = unitBox();
+	veil = {
+		mesh: items[0].mesh, material: veilMaterial(texture),
+		world: scaling(3.0, 3.0, 1.0) * translation(0.0, 0.0, 1.5), order: 0,
+	};
 	items.push({
 		mesh: box, material: decals[0], world: scaling(1.0, 1.0, 1.0), order: 0,
 	});
@@ -362,8 +381,10 @@ function frame(): void {
 		view.writeCameraBlock(cameraValues);
 		const renderer: ForwardRenderer = rendererOf(at);
 		setExposure(renderer.core, Math.log(at.multiplier) as float32);
+		const veiled: DrawItem | null = at.veiled ? veil : null;
+		let shown: Vec<DrawItem> = veiled === null ? items : [items[0], items[1], veiled];
 		const drawn: Result<int32, ForwardError> =
-			renderFrame(renderer, items, cameraValues, lights, WIDTH, HEIGHT);
+			renderFrame(renderer, shown, cameraValues, lights, WIDTH, HEIGHT);
 		if (!drawn.ok) { fail(`forward refused: ${drawn.error.toString()}`); }
 		if (voidCaptureGrab(0) == 0) { fail("readback failed"); }
 		if (at.phase === null) { check(at); } else { checkTone(at); }
