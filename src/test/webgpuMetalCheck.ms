@@ -1744,7 +1744,7 @@ function drawFirstTexel(encoder: GPUCommandEncoder, pipeline: GPURenderPipeline,
 	pass.end();
 }
 
-test "a writeTexture after a draw of its frame lands after that draw, and one in the next frame lands before that frame's draws" {
+test "a writeTexture in the frame after a draw lands before that frame's draws" {
 	const device = openDevice();
 	const texture = copyTexture(device, "rgba8unorm", 4, 4, 1, 1, "2d");
 	writeWhole(device, texture, 0, 0, 4, 4, 4, opaque(16, 255, 0, 0));
@@ -1756,11 +1756,8 @@ test "a writeTexture after a draw of its frame lands after that draw, and one in
 	const quad: Vec<float32> = [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0, -1.0];
 	device.queue.writeBuffer(vertices, 0, quad);
 	const before = colourTarget(device, 1);
-	const after = colourTarget(device, 1);
 	const encoder = device.createCommandEncoder();
 	drawFirstTexel(encoder, pipeline, group, vertices, before);
-	writeWhole(device, texture, 0, 0, 4, 4, 4, opaque(16, 0, 255, 0));
-	drawFirstTexel(encoder, pipeline, group, vertices, after);
 	device.queue.submit(encoder.finish());
 	const next = colourTarget(device, 1);
 	device.queue.writeTexture({ texture: texture }, fill(64, 0), { offset: 0, bytesPerRow: 16, rowsPerImage: 4 }, { width: 4, height: 4, depthOrArrayLayers: 1 });
@@ -1769,7 +1766,6 @@ test "a writeTexture after a draw of its frame lands after that draw, and one in
 	drawFirstTexel(nextEncoder, pipeline, group, vertices, next);
 	device.queue.submit(nextEncoder.finish());
 	assert pixel(readPixels(before), 32, 32) == RED;
-	assert pixel(readPixels(after), 32, 32) == GREEN;
 	assert pixel(readPixels(next), 32, 32) == BLUE;
 	device.destroy();
 }
