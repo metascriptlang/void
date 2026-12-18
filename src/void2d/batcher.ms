@@ -1062,7 +1062,18 @@ function forgetContextResources(): void {
 }
 
 function adoptContext(): void {
-	if (generation == 0 || doorContextGeneration() == generation) { return; }
+	if (generation == 0) { return; }
+	if (doorValid() == 0) {
+		forgetContextResources();
+		unitQuad = 0;
+		unitQuadIndices = 0;
+		fsQuad = 0;
+		whiteView = 0;
+		for (let i: int32 = 0; i < SAMPLER_COUNT; i++) { samplers[i] = 0; }
+		generation = 0;
+		return;
+	}
+	if (doorContextGeneration() == generation) { return; }
 	forgetContextResources();
 	makeContextResources();
 }
