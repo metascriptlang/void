@@ -82,6 +82,7 @@ typedef int GLint;
 #define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #define GL_TEXTURE_CUBE_MAP 0x8513
+#define GL_RENDERER 0x1F01
 #define GL_TEXTURE_CUBE_MAP_POSITIVE_X 0x8515
 #define GL_COMPILE_STATUS 0x8B81
 #define GL_LINK_STATUS 0x8B82
@@ -92,6 +93,7 @@ typedef int GLint;
 	OGL_XMACRO(glGetIntegerv,              void, (GLenum pname, GLint *data)) \
 	OGL_XMACRO(glGetInteger64v,            void, (GLenum pname, GLint64 *data)) \
 	OGL_XMACRO(glGetIntegeri_v,            void, (GLenum target, GLuint index, GLint *data)) \
+	OGL_XMACRO(glGetString,                const GLubyte *, (GLenum name)) \
 	OGL_XMACRO(glGetStringi,               const GLubyte *, (GLenum name, GLuint index)) \
 	OGL_XMACRO(glGenQueries,               void, (GLsizei n, GLuint *ids)) \
 	OGL_XMACRO(glDeleteQueries,            void, (GLsizei n, const GLuint *ids)) \
@@ -896,6 +898,11 @@ int64_t oglGetInteger64(int32_t name) {
 	GLint64 value = 0;
 	glGetInteger64v((GLenum)name, &value);
 	return (int64_t)value;
+}
+
+const char *oglRenderer(void) {
+	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	return renderer != NULL ? renderer : "";
 }
 
 int32_t oglHasExtension(const char *name) {

@@ -234,6 +234,7 @@ import {
 	mtlTextureFrom,
 	mtlTextureNative,
 	mtlUsesSharedStorage,
+	mtlDeviceName,
 	mtlWriteBuffer,
 } from "./metal.h";
 
@@ -775,12 +776,15 @@ export function pendingReleases(): int64 { return mtlPendingReleases(); }
 
 export function mapWaitedFrame(): int64 { return mtlWaitedFrame(); }
 
+let deviceName: string = "";
+
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device === null) { stop("requestDevice needs the native MTLDevice"); }
 	checkMirroredConstants();
 	device = mtlDeviceFrom(environment.device);
 	queue = mtlNewCommandQueue(device);
 	sharedStorage = mtlUsesSharedStorage(device) == 1;
+	deviceName = mtlDeviceName(device) as string;
 	mtlFrameSemaphoreCreate(FRAMES_IN_FLIGHT);
 	commandBuffer = NO_COMMAND_BUFFER;
 	uploads = NO_COMMAND_BUFFER;
@@ -815,6 +819,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 export function shutdown(): void {
+	deviceName = "";
 	commitFrame();
 	mtlFrameSemaphoreWaitAll();
 	mtlForgetSubmitted();
@@ -824,7 +829,7 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "metal", originTopLeft: true, depthZeroToOne: true };
+	return { backend: "metal", originTopLeft: true, depthZeroToOne: true, device: deviceName };
 }
 
 export function nativeTexture(texture: GPUTexture): Ptr<void> {

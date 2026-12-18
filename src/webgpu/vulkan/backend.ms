@@ -1,5 +1,6 @@
 import {
 	vulkanAdapterLimit,
+	vulkanAdapterName,
 	vulkanCmdInsertLabel,
 	vulkanCmdPopLabel,
 	vulkanCmdPushLabel,
@@ -136,11 +137,14 @@ function commanded(code: int32): void {
 	stop("vulkan: GPUQuerySet is not built on Vulkan yet; the adapter does not advertise timestamp-query");
 }
 
+let deviceName: string = "";
+
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device !== null || environment.context !== null) {
 		stop("vulkan: requestDevice adopts the device vulkanDeviceCreate opened; NativeEnvironment.device and .context stay null");
 	}
 	commanded(vulkanDeviceReady());
+	deviceName = vulkanAdapterName() as string;
 	r = resources.openResources();
 	p = pipelines.openPipelines();
 	cache = pass.newRenderPassCache();
@@ -158,6 +162,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 export function shutdown(): void {
+	deviceName = "";
 	pass.closeRenderPasses(cache);
 	pipelines.closePipelines(p);
 	const closed = resources.closeResources(r);
@@ -183,7 +188,7 @@ export function endWindowFrame(image: uint64): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "vulkan", originTopLeft: true, depthZeroToOne: true };
+	return { backend: "vulkan", originTopLeft: true, depthZeroToOne: true, device: deviceName };
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {

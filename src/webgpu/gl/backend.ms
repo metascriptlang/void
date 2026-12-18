@@ -221,6 +221,7 @@ import {
 	oglUniform1i,
 	oglUniform4fv,
 	oglUniformLocation,
+	oglRenderer,
 	oglUnload,
 	oglUseProgram,
 	oglVertexAttribDivisor,
@@ -1212,6 +1213,8 @@ function checkMirroredConstants(): void {
 	if (disagreement != "") { stop(`a constant of backend.ms disagrees with gl.c, ${disagreement}`); }
 }
 
+let deviceName: string = "";
+
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (oglLoad() == 0) {
 		const missing: string = oglLoadMissing() as string;
@@ -1224,6 +1227,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	maxTextureUnits = smaller(oglGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), MAX_TEXTURE_UNITS);
 	if (cachedCanvas().sampleCount > oglGetInteger(GL_MAX_SAMPLES)) { stopOnMember("NativeEnvironment.sampleCount", `${cachedCanvas().sampleCount}`); }
 	contextVersion = version;
+	deviceName = oglRenderer() as string;
 	const capabilities = oglCapabilities();
 	computeSupported = (capabilities & OGL_CAPABILITY_COMPUTE) != 0 && version >= COMPUTE_CONTEXT_VERSION;
 	debugSupported = (capabilities & OGL_CAPABILITY_DEBUG) != 0 && version >= DEBUG_CONTEXT_VERSION;
@@ -1276,6 +1280,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 export function shutdown(): void {
+	deviceName = "";
 	cacheInvalidateTextureSampler(0, dummySampler);
 	oglDeleteSampler(dummySampler);
 	dummySampler = 0;
@@ -1291,9 +1296,9 @@ export function shutdown(): void {
 
 export function adapterInfo(): GPUAdapterInfo {
 	when (webgl2 || android || (linux && voidGles3)) {
-		return { backend: "gles3", originTopLeft: false, depthZeroToOne: false };
+		return { backend: "gles3", originTopLeft: false, depthZeroToOne: false, device: deviceName };
 	} else {
-		return { backend: "glcore", originTopLeft: false, depthZeroToOne: false };
+		return { backend: "glcore", originTopLeft: false, depthZeroToOne: false, device: deviceName };
 	}
 }
 

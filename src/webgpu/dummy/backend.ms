@@ -284,7 +284,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 export function shutdown(): void {}
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "dummy", originTopLeft: true, depthZeroToOne: true };
+	return { backend: "dummy", originTopLeft: true, depthZeroToOne: true, device: "" };
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {

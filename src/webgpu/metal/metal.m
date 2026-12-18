@@ -84,6 +84,7 @@ static void keepLog(NSError *error) {
 
 MtlDevice mtlDeviceFrom(void *native) { return (MtlDevice)[(id<MTLDevice>)native retain]; }
 void mtlReleaseDevice(MtlDevice device) { [(id<MTLDevice>)device release]; }
+const char *mtlDeviceName(MtlDevice device) { return [(id<MTLDevice>)device name].UTF8String; }
 
 int32_t mtlUsesSharedStorage(MtlDevice device) {
 #if TARGET_OS_OSX

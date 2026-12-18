@@ -312,6 +312,7 @@ extern function parameterObject(
 	context: Js,
 	name: int32,
 ): Js from "#.getParameter(#)";
+extern function renderer(context: Js): string from "String(#.getParameter(0x1F01))";
 extern function queryNumber(value: Js): uint64 from "BigInt(#)";
 extern function num(value: int64): number from "Number(#)";
 extern function queryFlag(value: Js): boolean from "(#===true)";
@@ -552,6 +553,7 @@ export function oglDisable(capability: int32): void {
 export function oglPixelStore(name: int32, value: int32): void {
 	context.pixelStorei(name, value);
 }
+export function oglRenderer(): string { return renderer(context); }
 export function oglHasExtension(name: string): int32 {
 	return isNone(context.getExtension(name)) ? 0 : 1;
 }

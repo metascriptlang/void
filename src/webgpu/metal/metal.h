@@ -18,6 +18,7 @@ typedef struct MtlSampleBufferImpl *MtlSampleBuffer;
 MtlDevice mtlDeviceFrom(void *native);
 void mtlReleaseDevice(MtlDevice device);
 int32_t mtlUsesSharedStorage(MtlDevice device);
+const char *mtlDeviceName(MtlDevice device);
 int32_t mtlSupportsSampleCount(MtlDevice device, int32_t count);
 MtlQueue mtlNewCommandQueue(MtlDevice device);
 void mtlReleaseQueue(MtlQueue queue);

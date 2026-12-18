@@ -275,6 +275,8 @@ function opened(call: string): void {
 	if (device == 0) { stop(`${call} before requestDevice opened the D3D12 device`); }
 }
 
+let deviceName: string = "";
+
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device !== null || environment.context !== null) {
 		stop("requestDevice opens its own ID3D12Device; NativeEnvironment.device and .context stay null");
@@ -299,6 +301,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	d = heaps.value;
 	drawIndexedSignature = commandSignature(ARGUMENT_DRAW_INDEXED, GPU_DRAW_INDEXED_INDIRECT_STRIDE as uint32);
 	dispatchSignature = commandSignature(ARGUMENT_DISPATCH, DISPATCH_INDIRECT_STRIDE);
+	deviceName = adapterDescription();
 	return { id: 1, queue: { id: 1 } };
 }
 
@@ -498,6 +501,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 export function shutdown(): void {
+	deviceName = "";
 	if (surfaces.length > 0) { stop(`destroy while d3d12 surface ${surfaces[0].id} is open; close every surface first`); }
 	canvasMsaa = resources.NO_TEXTURE;
 	swapchainColor = 0;
@@ -528,7 +532,7 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "d3d12", originTopLeft: true, depthZeroToOne: true };
+	return { backend: "d3d12", originTopLeft: true, depthZeroToOne: true, device: deviceName };
 }
 
 export function adapterDescription(): string {

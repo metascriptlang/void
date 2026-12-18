@@ -183,6 +183,7 @@ void oglMultiDrawElementsIndirectUncached(int32_t mode, int32_t type, uint32_t b
 int32_t oglCapabilities(void);
 int64_t oglGetInteger64(int32_t name);
 int32_t oglHasExtension(const char *name);
+const char *oglRenderer(void);
 int32_t oglGetIntegeri(int32_t name, int32_t index);
 uint32_t oglLinkComputeProgram(uint32_t computeShader);
 void oglDispatchCompute(int32_t x, int32_t y, int32_t z);

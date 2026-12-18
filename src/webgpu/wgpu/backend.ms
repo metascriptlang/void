@@ -990,7 +990,7 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true };
+	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "" };
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
