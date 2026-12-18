@@ -12,6 +12,7 @@ import {
 	vulkanFencesReset,
 	vulkanFencesWait,
 	vulkanFramebufferDestroy,
+	vulkanPassOpen,
 	vulkanQueueStream,
 	vulkanQueueSubmit,
 	vulkanRecordCount,
@@ -290,6 +291,21 @@ export function queueSubmit(ref q: CommandQueue, ref serial: uint64): int32 {
 	const ready = vulkanSubmitReady();
 	if (ready != VULKAN_OK) { return ready; }
 	const code = q.open >= 0 ? frameFlush(q) : outsideSubmit(q);
+	serial = q.submitted;
+	return code;
+}
+
+// Impeller's split (context_vk.cc:726-748, khr_swapchain_impl_vk.cc:486-494 @6c7c938): work recorded
+// before the screen pass is submitted without waiting on the swapchain image's acquire.
+export function queueScreen(ref q: CommandQueue, ref serial: uint64): int32 {
+	serial = q.submitted;
+	if (q.open < 0 || q.screen) { return VULKAN_OK; }
+	let code = VULKAN_OK;
+	if (vulkanPassOpen() == 0 && pending(q)) {
+		code = vulkanSubmitReady();
+		if (code == VULKAN_OK) { code = frameFlush(q); }
+	}
+	q.screen = true;
 	serial = q.submitted;
 	return code;
 }

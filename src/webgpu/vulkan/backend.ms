@@ -250,6 +250,12 @@ export function destroyView(view: GPUTextureView): void {
 	resources.destroyView(r, view.id);
 }
 
+export function screenPassBegins(): void {
+	ran("getCurrentTexture", resources.screenPass(r));
+}
+
+export function submittedSerial(): uint64 { return r.commandQueue.submitted; }
+
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.resolveView !== null) {
 		stop("vulkan: the backend owns the multisampled canvas and resolves it into renderView; NativeSwapchain.resolveView stays null");
@@ -260,6 +266,7 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.renderView === null) { stop("vulkan: NativeSwapchain.renderView is null"); }
 	let image: uint64 = 0;
 	let view: uint64 = 0;
+	screenPassBegins();
 	commanded(vulkanSwapchainTarget(swapchain.renderView, image, view));
 	ran("getCurrentTexture", resources.acquireSwapchain(r, swapchain.width, swapchain.height, image, view));
 }
