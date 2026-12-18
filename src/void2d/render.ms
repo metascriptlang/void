@@ -182,7 +182,7 @@ import {
 } from "./types";
 import { BlendMode } from "../gpu/state";
 import { FilterPlan, planFilter, resolutionScale, targetRect } from "./filterPlan";
-import { shaderBlockFloats } from "./programs.ms";
+import { shaderBlockFloats, shaderTextureCount } from "./programs.ms";
 import { sqrtf } from "../math/mat4";
 import { RenderTarget } from "../gpu/target";
 import { PixelFormat, contextGeneration } from "../gpu/door";
@@ -1343,7 +1343,12 @@ function emitNode(
 	setEffect(s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey);
 	const shader: int32 = s.shaderOf(i);
 	const blockAt: int32 = s.shaderBlockAt(i);
-	setShader(shader, s.shaderBlocks[blockAt..blockAt + shaderBlockFloats(shader)]);
+	const block = s.shaderBlocks[blockAt..blockAt + shaderBlockFloats(shader)];
+	if (shaderTextureCount(shader) == 0) {
+		setShader(shader, block);
+	} else {
+		setShader(shader, block, s.shaderTexturesAt(i));
+	}
 	setSampler(s.paints[i].smooth, s.paints[i].tileWrap);
 	// P2: a flat quad becomes one instance instead of six transformed vertices, whenever the
 	// program can express it. `tl` is the origin because it is what the node's local
