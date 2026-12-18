@@ -14,7 +14,7 @@ import {
 import {
 	CellRect, OverlayInk, OverlayModel, OverlayLayout, OverlayRow, OverlayTarget, TextRun,
 	CHART_PLOT_HEIGHT, CHART_WIDTH, PANEL_PADDING, PANEL_MARGIN, REFRESH_FRAMES, chartTop,
-	nextMode, overlayModel, layoutOverlay, cellPixels, profilerOverlayMode,
+	deviceText, nextMode, overlayModel, layoutOverlay, cellPixels, profilerOverlayMode,
 	profilerOverlaySetMode, profilerOverlayCycle, profilerOverlayFeed, profilerOverlayDue,
 	profilerOverlayRefresh, profilerOverlayVersion, profilerOverlayRecord, recordingHolds,
 	profilerOverlayPointer, profilerOverlayResetPlacement,
@@ -46,7 +46,7 @@ function rowText(row: OverlayRow): string {
 }
 
 function target(): OverlayTarget {
-	return { width: 890.0, height: 400.0, dpi: 3.0, backend: "gles3" };
+	return { width: 890.0, height: 400.0, dpi: 3.0, backend: "gles3", device: "", displayRate: 0.0 };
 }
 
 function paced(gaps: Vec<int32>): FrameProfiler {
@@ -132,6 +132,23 @@ test "the rows are the target, the scale, then mean and worst-marked bounds of r
 	assert minimal.paces.length == 0;
 	const hidden = overlayModel(fixtureProfiler(), target(), OverlayMode.Hidden);
 	assert hidden.rows.length == 0 && layoutOverlay(hidden).rects.length == 0;
+}
+
+test "a named GPU heads the panel, its backend, scale and display rate share the second row" {
+	const named = overlayModel(paced([20, 25, 30]),
+		{ ...target(), device: "Mali-G615 MC6", displayRate: 119.88 }, OverlayMode.Full);
+	assert named.rows.length == 5;
+	assert rowText(named.rows[0]) == "MALI-G615 MC6 [2670X1200]";
+	assert rowText(named.rows[1]) == "GLES3 3.00X 120HZ";
+	const unrated = overlayModel(paced([20]), { ...target(), device: "Apple M1 Pro" }, OverlayMode.Full);
+	assert rowText(unrated.rows[1]) == "GLES3 3.00X";
+}
+
+test "a GPU name keeps only the font's characters, one space per gap, at most twenty" {
+	assert deviceText("ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro)") == "ANGLE APPLE ANGLE ME";
+	assert deviceText("Intel(R) UHD Graphics 620") == "INTEL R UHD GRAPHICS";
+	assert deviceText("NVIDIA GeForce RTX® 4090") == "NVIDIA GEFORCE RTX 4";
+	assert deviceText("  ") == "" && deviceText("") == "";
 }
 
 test "an empty profiler shows dashes as wide as the figures" {

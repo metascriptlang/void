@@ -169,7 +169,7 @@ function worstSignature(fromX: int32, toX: int32): int64 {
 
 function panelLeft(): int32 {
 	const model = overlayModel(frameStats,
-		{ width: WIDTH as float32, height: HEIGHT as float32, dpi: 1.0, backend: "" }, OverlayMode.Minimal);
+		{ width: WIDTH as float32, height: HEIGHT as float32, dpi: 1.0, backend: "", device: "", displayRate: 0.0 }, OverlayMode.Minimal);
 	const cell: int32 = cellPixels(1.0);
 	return WIDTH - (layoutOverlay(model).widthCells + PANEL_MARGIN) * cell;
 }

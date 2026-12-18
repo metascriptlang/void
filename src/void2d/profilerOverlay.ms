@@ -4,14 +4,15 @@ import { InstanceMode, UiInstance, uiInstance } from "./instance";
 import { DrawContext2D, useContext, currentContext } from "./displayList";
 import { openBracket, startContext, finishRecording, drawUiInstance } from "./draw";
 import { contextGeneration } from "../gpu/door";
-import { doorBackendName, doorValid } from "../gpu/doorGpu";
+import { doorBackendName, doorDeviceName, doorValid } from "../gpu/doorGpu";
 import {
 	DurationRing, FrameProfiler, OverlayMode, NS_PER_MS, PACE_FRAMES, ringAt, ringCount,
 } from "./profiler";
 import { frameStats } from "./frameMarks";
 import { AppEventType, NativeAppEvent } from "../platform/appEvent";
 import { setEventFilter } from "../host/appWindow";
-import { GLYPH_WIDTH, GLYPH_HEIGHT, glyphIndex, glyphRow } from "./profilerFont";
+import { displayRate } from "../host/gpu";
+import { FONT_CHARACTERS, GLYPH_WIDTH, GLYPH_HEIGHT, glyphIndex, glyphRow } from "./profilerFont";
 
 export const CHAR_ADVANCE: int32 = GLYPH_WIDTH + 1;
 export const LINE_ADVANCE: int32 = GLYPH_HEIGHT + 3;
@@ -26,6 +27,7 @@ export const CHART_HEIGHT: int32 = CHART_PLOT_HEIGHT + 2;
 export const CHART_GRID: int32 = 20;
 export const CHART_LEAST_NS: int64 = 34 * NS_PER_MS;
 export const REFRESH_FRAMES: int32 = 15;
+export const DEVICE_CHARACTERS: int32 = 20;
 
 export enum OverlayInk {
 	Panel,
@@ -55,12 +57,15 @@ export struct OverlayRow {
 	right: string;
 }
 
-// What the panel draws into, and the backend that draws it ("" when no device is open).
+// What the panel draws into, the backend that draws it ("" when no device is open), the GPU's
+// name ("" when unknown) and the display's refresh rate in Hz (0 when the host reports none).
 export struct OverlayTarget {
 	width: float32;
 	height: float32;
 	dpi: float32;
 	backend: string;
+	device: string;
+	displayRate: float32;
 }
 
 export struct OverlayModel {
@@ -151,6 +156,21 @@ function msRow(label: string, ink: OverlayInk, r: DurationRing): OverlayRow {
 
 function wholeText(value: float32): string { return `${(value + 0.5) as int32}`; }
 
+// The name in the panel's font: upper case, a character the font lacks as a space, runs of spaces
+// as one, at most DEVICE_CHARACTERS long.
+export function deviceText(name: string): string {
+	const upper: string = name.toUpperCase();
+	let out: string = "";
+	for (let i: int32 = 0; i < (upper.length as int32); i++) {
+		const c: string = upper.byteSlice(i, i + 1);
+		const shown: string = FONT_CHARACTERS.indexOf(c) < 0 ? " " : c;
+		if (shown == " " && (out.length == 0 || out.endsWith(" "))) { continue; }
+		out = out + shown;
+	}
+	if ((out.length as int32) > DEVICE_CHARACTERS) { out = out.byteSlice(0, DEVICE_CHARACTERS); }
+	return out.trim();
+}
+
 function samplesOf(r: DurationRing): Vec<int64> {
 	let out: Vec<int64> = [];
 	for (let i: int32 = 0; i < r.ringCount(); i++) { out.push(r.ringAt(i)); }
@@ -167,9 +187,12 @@ export function overlayModel(
 	const full: boolean = mode == OverlayMode.Full;
 	if (full) {
 		const scale: string = formatHundredths(((target.dpi as float64) * 100.0 + 0.5) as int64);
-		rows.push(plainRow(target.backend.toUpperCase(),
+		const device: string = deviceText(target.device);
+		const backend: string = target.backend.toUpperCase();
+		const rate: string = target.displayRate > 0.0 ? ` ${wholeText(target.displayRate)}HZ` : "";
+		rows.push(plainRow(device == "" ? backend : device,
 			`[${wholeText(target.width * target.dpi)}X${wholeText(target.height * target.dpi)}]`));
-		rows.push(plainRow(scale.trim() + "X", ""));
+		rows.push(plainRow((device == "" ? "" : backend + " ") + scale.trim() + "X" + rate, ""));
 	}
 	rows.push(fpsRow(p));
 	rows.push(msRow("PRE: ", OverlayInk.Pace, p.paces));
@@ -349,8 +372,13 @@ export function profilerOverlayDue(): boolean {
 export function profilerOverlayRefresh(w: float32, h: float32, dpi: float32): void {
 	if (w != modelWidth || h != modelHeight || dpi != modelDpi) { modelDirty = true; }
 	if (!profilerOverlayDue()) { return; }
-	const backend: string = fedBackend ?? (doorValid() ? doorBackendName() : "");
-	model = overlayModel(source, { width: w, height: h, dpi: dpi, backend: backend }, overlayMode);
+	const fed: string | null = fedBackend;
+	const live: boolean = fed === null && doorValid() != 0;
+	const shown: OverlayTarget = {
+		width: w, height: h, dpi: dpi, backend: fed ?? (live ? doorBackendName() : ""),
+		device: live ? doorDeviceName() : "", displayRate: fed === null ? displayRate() : 0.0,
+	};
+	model = overlayModel(source, shown, overlayMode);
 	modelWidth = w;
 	modelHeight = h;
 	modelDpi = dpi;
