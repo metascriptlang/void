@@ -10,7 +10,7 @@
 import { NodeRef, Scene2D, TileCell, shaderFilter } from "../../src/void2d/node";
 import { shader2d } from "../../src/void2d/appShader";
 import { PixelColor } from "../../src/void2d/shader2d";
-import { Vec4f, vec4f } from "../../src/shader/std";
+import { Sampler, Texture2d, Vec4f, vec2f, vec4f, textureSample } from "../../src/shader/std";
 import { uniformSize, writeUniform } from "../../src/shader/uniform";
 import { zeroFloats } from "../../src/void2d/zeros";
 import { Align, TextRun, Truncate, UnderlineStyle } from "../../src/void2d/textLayout";
@@ -80,6 +80,7 @@ import {
 	whiteTile,
 	ScaleMode,
 	Transform2D,
+	TextureSource,
 } from "../../src/void2d/types";
 import { BlendMode } from "../../src/gpu/state";
 import { makeImage, makeView } from "../../src/host/gpu";
@@ -1984,6 +1985,86 @@ function shaderFilterScene(): Scene2D {
 	return s;
 }
 
+struct GoldenTextureBindings {
+	goldenTex: Texture2d;
+	goldenSmp: Sampler;
+}
+
+function goldenTextured(pixel: PixelColor, b: GoldenTextureBindings): PixelColor {
+	const t: Vec4f = textureSample(b.goldenTex, b.goldenSmp, pixel.uv);
+	return { color: vec4f(pixel.color.x * t.x, pixel.color.y * t.y, pixel.color.z * t.z,
+		pixel.color.w), uv: pixel.uv };
+}
+
+shader2d(goldenTexture, goldenTextured);
+
+function quadrantSource(): TextureSource {
+	const texels: Vec<uint32> = [
+		packTexel(255, 40, 40, 255), packTexel(255, 40, 40, 255),
+		packTexel(40, 255, 40, 255), packTexel(40, 255, 40, 255),
+		packTexel(255, 40, 40, 255), packTexel(255, 40, 40, 255),
+		packTexel(40, 255, 40, 255), packTexel(40, 255, 40, 255),
+		packTexel(40, 40, 255, 255), packTexel(40, 40, 255, 255),
+		packTexel(255, 255, 40, 255), packTexel(255, 255, 40, 255),
+		packTexel(40, 40, 255, 255), packTexel(40, 40, 255, 255),
+		packTexel(255, 255, 40, 255), packTexel(255, 255, 40, 255),
+	];
+	const made: Result<Texture, TextureError> = Texture.fromPixels(texels, 4, 4, true);
+	if (!made.ok) {
+		console.log(`FAIL golden: a 4x4 texture was refused, ${made.error.toString()}`);
+		unreachable;
+	}
+	return { texture: made.value, target: null, madeView: 0 };
+}
+
+function shaderTextureScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const art: TextureSource = quadrantSource();
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(16.0, 86.0));
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(90.0, 86.0)).setShader(goldenTexture, [], [art]);
+	const card = s.add(s.rect(60.0, 50.0, rgba(0.95, 0.85, 0.40, 1.0)).at(176.0, 92.0));
+	card.setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(9.0),
+		BorderWidths.uniform(2.0),
+		rgba(0.95, 0.95, 1.0, 1.0),
+	));
+	card.setShader(goldenTexture, [], [art]);
+	s.add(filterSubject(s).at(16.0, 12.0));
+	s.add(filterSubject(s).at(140.0, 12.0)).setShader(goldenTexture, [], [art]);
+	return s;
+}
+
+struct GoldenOffset {
+	step: Vec4f;
+}
+
+struct GoldenOffsetBindings {
+	goldenOffset: GoldenOffset;
+	goldenInput: Texture2d;
+	goldenInputSmp: Sampler;
+}
+
+function goldenOffsets(pixel: PixelColor, b: GoldenOffsetBindings): PixelColor {
+	const d: Vec4f = b.goldenOffset.step;
+	const left: Vec4f = textureSample(b.goldenInput, b.goldenInputSmp, pixel.uv - vec2f(d.x, d.y));
+	const right: Vec4f = textureSample(b.goldenInput, b.goldenInputSmp, pixel.uv + vec2f(d.x, d.y));
+	return { color: (left + right) * 0.5, uv: pixel.uv };
+}
+
+shader2d(goldenOffset, goldenOffsets);
+
+function shaderFilterOffsetsScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	s.add(filterHost(s, 20.0, 40.0));
+	const host = filterHost(s, 140.0, 40.0);
+	const params: GoldenOffset = { step: vec4f(0.04, 0.0, 0.0, 0.0) };
+	const block: float32[] = zeroFloats(uniformSize<GoldenOffset>() / 4);
+	writeUniform<GoldenOffset>(block, 0, params);
+	host.setFilter(shaderFilter(goldenOffset, block, [], 0));
+	s.add(host);
+	return s;
+}
+
 function filterBlur(): Scene2D {
 	const s = Scene2D.create(DARK);
 	const host = filterHost(s, 40.0, 40.0);
@@ -2669,5 +2750,7 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "shader/drawable", build: shaderDrawable },
 		{ name: "shader/filter", build: shaderFilterScene },
 		{ name: "prim/perspectiveCard", build: primPerspectiveCard },
+		{ name: "shader/texture", build: shaderTextureScene },
+		{ name: "shader/filterOffsets", build: shaderFilterOffsetsScene },
 	];
 }
