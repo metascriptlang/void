@@ -296,7 +296,7 @@ test "every key packs to bits of its own, and each declared one reads its progra
 			assert vertexLayoutOf(key) == layoutFor(key);
 		}
 	}
-	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4 + 3;
+	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4 + 3 + 26;
 }
 
 test "every declared key finds its own row in the sorted table, and an undeclared key none" {
@@ -432,7 +432,7 @@ test "every core normal MRT mesh key retains its skinned palette and separate fe
 			checked++;
 		}
 	}
-	assert checked == 37;
+	assert checked == 37 + 6;
 }
 
 test "both presets draw every scene program's key in their own, and no screen program" {
@@ -1048,7 +1048,7 @@ function bit(mask: uint32, slot: int32): boolean {
 	return (mask & ((1 as uint32) << (slot as uint32))) != 0;
 }
 
-test "a shadowed key loads the sun map at view 4, a core one the spot and point maps, unsampled" {
+test "a shadowed key loads the sun map at view 4, a core lit one the spot and point maps, unsampled" {
 	let shadowedKeys: int32 = 0;
 	for (const key of everyKey()) {
 		if (!declares(key)) { continue; }
@@ -1057,7 +1057,7 @@ test "a shadowed key loads the sun map at view 4, a core one the spot and point 
 		assert (views >> ((BINDING_SAMPLER - BINDING_VIEW) as uint32)) == 0;
 		assert (samplers >> ((BINDING_VERTEX_OFFSET - BINDING_SAMPLER) as uint32)) == 0;
 		const sun: boolean = bit(views, SHADOW_VIEW_SLOT);
-		const spot: boolean = sun && key.preset == Preset.Core;
+		const spot: boolean = sun && key.preset == Preset.Core && key.program != Program.UnlitTextured;
 		assert !bit(samplers, SHADOW_SAMPLER_SLOT);
 		assert spot == bit(views, SPOT_SHADOW_VIEW_SLOT);
 		assert !bit(samplers, SPOT_SHADOW_SAMPLER_SLOT);

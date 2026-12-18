@@ -206,16 +206,16 @@ export struct LitTexturedFragmentInput {
 }
 
 export struct UnlitTexturedVaryings {
-	@feature(NORMAL_MRT) worldNormal: Vec3f;
-	@feature(UV_TRANSFORM) worldPosition: Vec3f;
+	@feature(NORMAL_MRT, SHADOWED) worldNormal: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	@builtin(position) clip: Vec4f;
 }
 
 export struct UnlitTexturedFragmentInput {
-	@feature(NORMAL_MRT) worldNormal: Vec3f;
-	@feature(UV_TRANSFORM) worldPosition: Vec3f;
+	@feature(NORMAL_MRT, SHADOWED) worldNormal: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	@builtin(frontFacing) frontFacing: boolean;
@@ -459,6 +459,10 @@ export struct UnlitBindings {
 	@binding(3) colorTransformUnlitMaterialParams: ColorTransformMaterialParams;
 	@binding(3) lodBiasUnlitMaterialParams: LodBiasMaterialParams;
 	@binding(6) frameParams: FrameParams;
+	@binding(5) shadowParams: ShadowParams;
+	@binding(4) @sampleType(unfilterable_float) shadowMap: Texture2dArray;
+	@binding(4) shadowDepthMap: TextureDepth2dArray;
+	@binding(2) shadowCompareSampler: SamplerComparison;
 	@binding(0) baseTexture: Texture2d;
 	@binding(0) baseSampler: Sampler;
 	@binding(1) backTexture: Texture2d;
@@ -1080,7 +1084,7 @@ export function lineVs(input: TexturedAttributes, b: LineVertexBindings): LineVa
 	const offset = lineClipOffset(across, input.uv.y, depth, shape.zw, shape.x);
 	const color = input.color * input.instanceColor;
 	return {
-		baseColor: unlitShade(vec4f(1.0, 1.0, 1.0, 1.0), color, b.lineParams.lineColor),
+		baseColor: unlitShade(vec4f(1.0, 1.0, 1.0, 1.0), color, b.lineParams.lineColor, 1.0),
 		clip: vec4f(clip.xy + offset, clip.z, clip.w),
 	};
 }
@@ -2092,6 +2096,75 @@ export function cascadePcf5At(at: Vec3f, texel: Vec4f, b: LitBindings, cascade: 
 	return mix(1.0, lit / 5.0, b.shadowParams.cascadeInfo.w);
 }
 
+export function dirShadowAt(position: Vec3f, normal: Vec3f, b: UnlitBindings, key: LitKey): float32 {
+	const depth = cascadeDepthOf(position, b.frameParams.cameraPosition.xyz,
+		b.shadowParams.cascadeView);
+	const cascade = cascadeIndexOf(depth, b.shadowParams.cascadeFar, b.shadowParams.cascadeInfo);
+	if (cascade >= cascadeCountOf(b.shadowParams.cascadeInfo)) {
+		return 1.0;
+	}
+	const lit = cascadeShadowAt(position, normal, b, cascade, key);
+	const blend = cascadeBlendOf(depth, cascade, b.shadowParams.cascadeFar,
+		b.shadowParams.cascadeInfo);
+	if (blend > 0.0) {
+		return mix(lit, cascadeShadowAt(position, normal, b, cascade + 1, key), blend);
+	}
+	return lit;
+}
+
+export function cascadeShadowAt(
+	position: Vec3f,
+	normal: Vec3f,
+	b: UnlitBindings,
+	cascade: int32,
+	key: LitKey,
+): float32 {
+	const at = cascadeReceiverOf(position, normal, b.shadowParams.cascadeMatrices[cascade],
+		b.shadowParams.cascadeView, b.shadowParams.cascadeFilter.y);
+	const texel = cascadeTexelOf(at, b.shadowParams.cascadeMatrices[cascade],
+		b.shadowParams.cascadeView);
+	if (key.shadowPcf5) {
+		return cascadePcf5At(at, texel, b, cascade);
+	}
+	const scale = b.shadowParams.cascadeFilter.x;
+	let lit: float32 = 0.0;
+	if (texel.w < 0.5 || scale <= 0.0) {
+		const stored = textureLoad(b.shadowMap, vec2i(texel.xy), cascade, 0).x;
+		lit = cascadeLitOf(texel, stored, b.shadowParams.cascadeInfo);
+	} else {
+		const uv = mapCoord(at, b.shadowParams.cascadeMatrices[cascade]);
+		const size = (b.shadowParams.cascadeView.w + 0.5) as int32;
+		const rotation = poissonRotation(at);
+		for (let tap = 0; tap < PCF_SAMPLES; tap++) {
+			const at = pcfTexelOf(uv, size, poissonOffset(tap, rotation, scale));
+			const stored = textureLoad(b.shadowMap, at, cascade, 0).x;
+			lit = lit + cascadeLitOf(texel, stored, b.shadowParams.cascadeInfo);
+		}
+		lit = lit / (PCF_SAMPLES as float32);
+	}
+	return lit;
+}
+
+export function cascadePcf5At(at: Vec3f, texel: Vec4f, b: UnlitBindings, cascade: int32): float32 {
+	if (texel.w < 0.5) {
+		return 1.0;
+	}
+	const uv = mapCoord(at, b.shadowParams.cascadeMatrices[cascade]).xy;
+	const step = b.shadowParams.cascadeFilter.x / b.shadowParams.cascadeView.w;
+	const reference = clamp(texel.z, 0.0, 1.0) - b.shadowParams.cascadeInfo.z;
+	let lit: float32 = textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler, uv,
+		cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv + vec2f(step, 0.0), cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv - vec2f(step, 0.0), cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv + vec2f(0.0, step), cascade, reference);
+	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
+		uv - vec2f(0.0, step), cascade, reference);
+	return mix(1.0, lit / 5.0, b.shadowParams.cascadeInfo.w);
+}
+
 export function spotShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings): float32 {
 	const receiver = b.shadowParams.spotReceiver;
 	const biased = position + normal * (receiver.x * length(position - receiver.yzw));
@@ -2878,9 +2951,9 @@ export function materialColorOf(b: UnlitBindings, key: LitKey): Vec4f {
 }
 
 // The unlit surface: the vertex colour times the material colour times the texel, in linear light.
-export function unlitShade(texel: Vec4f, baseColor: Vec4f, materialColor: Vec4f): Vec4f {
+export function unlitShade(texel: Vec4f, baseColor: Vec4f, materialColor: Vec4f, shadow: float32): Vec4f {
 	let surface = srgbToLinear(baseColor.rgb) * srgbToLinear(materialColor.rgb);
-	surface = surface * srgbToLinear(texel.rgb);
+	surface = surface * srgbToLinear(texel.rgb) * shadow;
 	return vec4f(linearToSrgb(surface), baseColor.a * materialColor.a * texel.a);
 }
 
@@ -2948,7 +3021,11 @@ export function unlitTexturedFs(
 	if (key.premultiplied) {
 		texel = straightTexel(texel);
 	}
-	let shaded = unlitShade(texel, input.baseColor, materialColorOf(b, key));
+	let shadow: float32 = 1.0;
+	if (key.shadowed) {
+		shadow = dirShadowAt(input.worldPosition, unlitNormal(input, params), b, key);
+	}
+	let shaded = unlitShade(texel, input.baseColor, materialColorOf(b, key), shadow);
 	if (key.colorTransform) {
 		shaded = colorTransformed(shaded, b.colorTransformUnlitMaterialParams.colorMatrix,
 			b.colorTransformUnlitMaterialParams.colorAdd);

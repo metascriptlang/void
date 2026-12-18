@@ -154,6 +154,8 @@ function unlitBindings(matrix: Mat4x4f, add: Vec4f): UnlitBindings {
 			colorAdd: add,
 		},
 		frameParams: { frame: vec4f(0.0, 1.0, 0.0, 0.0) },
+		shadowMap: oneLayer(white()),
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		baseTexture: { width: 1, height: 1, texels: [0.9, 0.5, 0.3, 0.8] },
 		baseSampler: { nearest: true },
 		backTexture: white(),
@@ -233,7 +235,7 @@ test "a lit, pbr and pixel-art surface lights the transformed colour, before the
 test "an unlit surface takes the transform on its shaded colour, before the tone map" {
 	const matrix: Mat4x4f = transformOf(saturation(), ADD);
 	const u: UnlitBindings = unlitBindings(matrix, ADD);
-	const shaded: Vec4f = unlitShade(vec4f(0.9, 0.5, 0.3, 0.8), BASE, vec4f(1.0, 1.0, 1.0, 1.0));
+	const shaded: Vec4f = unlitShade(vec4f(0.9, 0.5, 0.3, 0.8), BASE, vec4f(1.0, 1.0, 1.0, 1.0), 1.0);
 	const moved: Vec4f = colorTransformed(shaded, matrix, ADD);
 	const expected: Vec4f = vec4f(toneMapped(moved.rgb, vec4f(0.0, 1.0, 0.0, 0.0)), moved.a);
 	assert same(unlit({ colorTransform: true }, u), expected);

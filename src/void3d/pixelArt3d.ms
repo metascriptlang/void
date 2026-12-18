@@ -147,7 +147,7 @@ export struct PixelArtLitTexturedFragmentInput {
 
 export struct PixelArtUnlitTexturedVaryings {
 	worldNormal: Vec3f;
-	@feature(UV_TRANSFORM) worldPosition: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	depth01: float32;
@@ -156,7 +156,7 @@ export struct PixelArtUnlitTexturedVaryings {
 
 export struct PixelArtUnlitTexturedFragmentInput {
 	worldNormal: Vec3f;
-	@feature(UV_TRANSFORM) worldPosition: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	depth01: float32;
@@ -539,7 +539,11 @@ export function pixelArtUnlitTexturedFs(
 		texel = straightTexel(texel);
 	}
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
-	let shaded = unlitShade(texel, input.baseColor, materialColorOf(b, key));
+	let shadow: float32 = 1.0;
+	if (key.shadowed) {
+		shadow = dirShadowAt(input.worldPosition, n, b, key);
+	}
+	let shaded = unlitShade(texel, input.baseColor, materialColorOf(b, key), shadow);
 	if (key.colorTransform) {
 		shaded = colorTransformed(shaded, b.colorTransformUnlitMaterialParams.colorMatrix,
 			b.colorTransformUnlitMaterialParams.colorAdd);

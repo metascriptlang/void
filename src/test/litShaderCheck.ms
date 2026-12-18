@@ -119,6 +119,8 @@ function plainUnlitBindings(): UnlitBindings {
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		},
 		frameParams: { frame: vec4f(0.0, 1.0, 0.0, 0.0) },
+		shadowMap: { width: 0, height: 0, layers: 0, texels: [] },
+		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		baseTexture: white(),
 		baseSampler: { nearest: true },
 		backTexture: white(),

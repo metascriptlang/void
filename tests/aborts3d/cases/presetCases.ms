@@ -38,7 +38,7 @@
 // expect shadow.closedAttach: void3d: attachShadow with a shadow map that was closed
 // expect shadow.closedFrame: void3d: beginFrame with a shadow map that was closed
 // expect shadow.closedTwice: void3d: closeDirShadow on a shadow map that was closed
-// expect shadow.unlitReceiver: void3d: Core UnlitTextured has no shadowed variant
+// expect shadow.billboardReceiver: void3d: Core Billboard has no shadowed variant
 // expect closeInside.closeContext: void3d: closeContext with a pass open; endPass ends it
 // expect closeInside.closeScene: void3d: closeScene with a pass open; endPass ends it
 // expect closeInside.closeMeshFrames: void3d: closeMeshFrames with a pass open; endPass ends it
@@ -409,8 +409,8 @@ function shadowCase(name: string): boolean {
 		let map: DirShadowMap = mapOn(context);
 		closeDirShadow(map);
 		closeDirShadow(map);
-	} else if (name == "shadow.unlitReceiver") {
-		const _key: ProgramKey = ProgramKey.of(Program.UnlitTextured).withShadowed();
+	} else if (name == "shadow.billboardReceiver") {
+		const _key: ProgramKey = ProgramKey.of(Program.Billboard).withShadowed();
 	} else {
 		return false;
 	}

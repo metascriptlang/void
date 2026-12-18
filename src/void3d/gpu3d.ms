@@ -187,10 +187,11 @@ export function withCutout(this key: ProgramKey): ProgramKey {
 	return { ...key, cutout: true };
 }
 
-// Heaps' receiveShadows adds its shadow shader to the lit pass.
+// Heaps' receiveShadows adds its shadow shader to the main pass, lit or not (Material.hx:95-105).
 export function withShadowed(this key: ProgramKey): ProgramKey {
-	const lit: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
-	if (!lit) { return key.stopOnFeature("shadowed"); }
+	const receives: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
+		key.program == Program.UnlitTextured;
+	if (!receives) { return key.stopOnFeature("shadowed"); }
 	return { ...key, shadowed: true };
 }
 
