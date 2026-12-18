@@ -4,12 +4,17 @@ import {
 	vulkanCmdInsertLabel,
 	vulkanCmdPopLabel,
 	vulkanCmdPushLabel,
+	vulkanCmdTimestamp,
 	vulkanDeviceFeatures,
 	vulkanDeviceReady,
 	vulkanFormatOptimalFeatures,
+	vulkanQueryPoolCreate,
+	vulkanQueryResults,
 	vulkanSwapchainTarget,
+	vulkanTimestampPeriod,
+	vulkanTimestampValidBits,
 } from "./vulkan.h";
-import { TextureRecord, ViewRecord } from "../pool.ms";
+import { TextureRecord, ViewRecord, put, slotOf, vacate } from "../pool.ms";
 import * as resources from "./resources";
 import * as pass from "./pass";
 import * as pipelines from "./pipeline";
@@ -37,6 +42,7 @@ import {
 	GPUDevice,
 	GPUExtent3D,
 	GPUIndexFormat,
+	GPUPassTimestampWrites,
 	GPUQuerySet,
 	GPUQuerySetDescriptor,
 	GPURenderPassDescriptor,
@@ -133,9 +139,12 @@ function commanded(code: int32): void {
 	if (code != resources.VULKAN_OK) { resources.stopOnVulkan(); }
 }
 
-@noinline function refuseQueries(): never {
-	stop("vulkan: GPUQuerySet is not built on Vulkan yet; the adapter does not advertise timestamp-query");
+@noinline function refuseOcclusion(): never {
+	stop("vulkan: occlusion queries are not built on Vulkan yet; only timestamp query sets are");
 }
+
+let queryPools: Vec<uint64> = [0];
+let passEnd: GPUPassTimestampWrites = { querySet: { id: 0 }, beginningOfPassWriteIndex: -1, endOfPassWriteIndex: -1 };
 
 let deviceName: string = "";
 
@@ -165,6 +174,10 @@ export function shutdown(): void {
 	deviceName = "";
 	pass.closeRenderPasses(cache);
 	pipelines.closePipelines(p);
+	for (const pool of queryPools) {
+		if (pool != 0) { resources.retire(r, resources.RetiredKind.QueryPool, pool, resources.NO_ALLOCATION); }
+	}
+	queryPools = [0];
 	const closed = resources.closeResources(r);
 	r = resources.closedResources();
 	ring = newFrameRing(0);
@@ -288,7 +301,22 @@ export function submit(commandBuffer: GPUCommandBuffer): void {
 	if (!collected.ok) { stopOnResource("submit", collected.error); }
 }
 
+function beginTimestamps(writes: GPUPassTimestampWrites): void {
+	if (writes.querySet.id != 0 && writes.beginningOfPassWriteIndex >= 0) {
+		commanded(vulkanCmdTimestamp(queryPools[slotOf(writes.querySet.id)], writes.beginningOfPassWriteIndex as uint32, 0));
+	}
+	passEnd = writes;
+}
+
+function endTimestamps(): void {
+	if (passEnd.querySet.id != 0 && passEnd.endOfPassWriteIndex >= 0) {
+		commanded(vulkanCmdTimestamp(queryPools[slotOf(passEnd.querySet.id)], passEnd.endOfPassWriteIndex as uint32, 1));
+	}
+	passEnd.querySet = { id: 0 };
+}
+
 export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
+	beginTimestamps(descriptor.timestampWrites);
 	ran("beginRenderPass", pass.beginRenderPass(r, cache, descriptor, extent));
 	pipelines.beginBindings(p, false);
 	return { id: 1 };
@@ -296,6 +324,7 @@ export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURende
 
 export function endPass(): void {
 	pass.endRenderPass();
+	endTimestamps();
 	resources.settle(r);
 }
 
@@ -379,6 +408,7 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
 	resources.settle(r);
+	beginTimestamps(descriptor.timestampWrites);
 	pipelines.beginBindings(p, true);
 	return { id: 1 };
 }
@@ -400,6 +430,7 @@ export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): vo
 }
 
 export function endComputePass(): void {
+	endTimestamps();
 	resources.settle(r);
 }
 
@@ -446,6 +477,7 @@ export function features(): GPUSupportedFeatures {
 	if ((float32 & FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND) != 0) { bits |= featureBit("float32-blendable"); }
 	const renderable = FORMAT_FEATURE_COLOR_ATTACHMENT | FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND;
 	if ((formatFeatures("rg11b10ufloat") & renderable) == renderable) { bits |= featureBit("rg11b10ufloat-renderable"); }
+	if (vulkanTimestampValidBits() != 0) { bits |= featureBit("timestamp-query"); }
 	bits |= vulkanDeviceFeatures() & (featureBit("indirect-first-instance") | featureBit("depth-clip-control") | featureBit("polygon-mode-line"));
 	return { bits: bits };
 }
@@ -463,21 +495,38 @@ export function insertDebugMarker(label: string): void {
 }
 
 export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): void {
-	refuseQueries();
+	const kind: string = descriptor.type ?? "";
+	if (kind != "timestamp") { refuseOcclusion(); }
+	let pool: uint64 = 0;
+	commanded(vulkanQueryPoolCreate(descriptor.count as uint32, pool));
+	put(queryPools, id, pool);
 }
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
-	refuseQueries();
+	resources.retire(r, resources.RetiredKind.QueryPool, queryPools[slotOf(querySet.id)], resources.NO_ALLOCATION);
+	vacate(queryPools, querySet.id);
 }
 
+// As the d3d12 backend: submit, wait, and write the ticks as nanoseconds (Dawn's timestamp
+// conversion, QuerySetVk and the period of VkPhysicalDeviceLimits).
 export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
-	refuseQueries();
+	const submitted = resources.submit(r);
+	if (!submitted.ok) { stopOnResource("resolveQuerySet", submitted.error); }
+	const waited = resources.wait(r, submitted.value);
+	if (!waited.ok) { stopOnResource("resolveQuerySet", waited.error); }
+	let values: Vec<uint64> = new Array(queryCount);
+	commanded(vulkanQueryResults(queryPools[slotOf(querySet.id)], firstQuery as uint32, queryCount as uint32, values[0]));
+	const bits = vulkanTimestampValidBits();
+	const mask: uint64 = bits >= 64 ? ~(0 as uint64) : ((1 as uint64) << (bits as uint64)) - 1;
+	const period = vulkanTimestampPeriod() as float64;
+	for (let i: int32 = 0; i < queryCount; i++) { values[i] = (((values[i] & mask) as float64) * period) as uint64; }
+	ran("resolveQuerySet", resources.writeBuffer(r, destination, destinationOffset, values));
 }
 
 export function beginOcclusionQuery(queryIndex: int32): void {
-	refuseQueries();
+	refuseOcclusion();
 }
 
 export function endOcclusionQuery(): void {
-	refuseQueries();
+	refuseOcclusion();
 }

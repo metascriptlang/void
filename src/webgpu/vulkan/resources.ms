@@ -30,6 +30,7 @@ import {
 	vulkanMemoryType,
 	vulkanMemoryTypeCount,
 	vulkanPipelineDestroy,
+	vulkanQueryPoolDestroy,
 	vulkanQueueStream,
 	vulkanRecordingOpen,
 	vulkanRecordingSerial,
@@ -176,6 +177,7 @@ export enum RetiredKind {
 	Page,
 	Shader,
 	Pipeline,
+	QueryPool,
 }
 
 struct UploadPage {
@@ -776,6 +778,7 @@ function freeRetired(ref r: VulkanResources, retired: Retired): void {
 		RetiredKind.Sampler => vulkanSamplerDestroy(retired.native),
 		RetiredKind.Shader => vulkanShaderModuleDestroy(retired.native),
 		RetiredKind.Pipeline => vulkanPipelineDestroy(retired.native),
+		RetiredKind.QueryPool => vulkanQueryPoolDestroy(retired.native),
 	};
 	if (retired.memory.memory != 0) { freeMemory(r, retired.memory); }
 }

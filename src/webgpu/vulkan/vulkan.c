@@ -163,6 +163,7 @@
 	X(vkCmdEndQuery) \
 	X(vkCmdWriteTimestamp) \
 	X(vkCmdCopyQueryPoolResults) \
+	X(vkGetQueryPoolResults) \
 	X(vkCreateFence) \
 	X(vkDestroyFence) \
 	X(vkWaitForFences) \
@@ -1611,6 +1612,55 @@ int32_t vulkanCmdInsertLabel(const char *label) {
 	if (vki.vkCmdInsertDebugUtilsLabelEXT == NULL) return VULKAN_OK;
 	VkDebugUtilsLabelEXT info = labelOf(label);
 	vki.vkCmdInsertDebugUtilsLabelEXT(commands, &info);
+	return VULKAN_OK;
+}
+
+// Dawn QuerySetVk / CommandBufferVk RecordWriteTimestampCmd: a timestamp query is reset right before
+// its write, outside any render pass, and read back as 64-bit ticks once its submit has completed.
+uint32_t vulkanTimestampValidBits(void) {
+	if (s_vk.physicalDevice == VK_NULL_HANDLE || s_vk.properties.limits.timestampPeriod <= 0.0f) return 0;
+	uint32_t count = 0;
+	vki.vkGetPhysicalDeviceQueueFamilyProperties(s_vk.physicalDevice, &count, NULL);
+	if (s_vk.queueFamily >= count) return 0;
+	VkQueueFamilyProperties *families = malloc(sizeof *families * count);
+	if (families == NULL) return 0;
+	vki.vkGetPhysicalDeviceQueueFamilyProperties(s_vk.physicalDevice, &count, families);
+	uint32_t bits = families[s_vk.queueFamily].timestampValidBits;
+	free(families);
+	return bits;
+}
+
+float vulkanTimestampPeriod(void) { return s_vk.properties.limits.timestampPeriod; }
+
+int32_t vulkanQueryPoolCreate(uint32_t count, uint64_t *pool) {
+	VkQueryPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+	info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+	info.queryCount = count;
+	VkQueryPool fresh = VK_NULL_HANDLE;
+	VkResult result = vkd.vkCreateQueryPool(s_vk.device, &info, NULL, &fresh);
+	if (result != VK_SUCCESS) return failCall("vkCreateQueryPool", result);
+	*pool = HANDLE_OUT(fresh);
+	return VULKAN_OK;
+}
+
+void vulkanQueryPoolDestroy(uint64_t pool) {
+	vkd.vkDestroyQueryPool(s_vk.device, HANDLE_IN(VkQueryPool, pool), NULL);
+}
+
+int32_t vulkanCmdTimestamp(uint64_t pool, uint32_t index, uint32_t ending) {
+	VkCommandBuffer commands = NULL;
+	int32_t status = recording("vulkanCmdTimestamp", &commands);
+	if (status != VULKAN_OK) return status;
+	VkQueryPool native = HANDLE_IN(VkQueryPool, pool);
+	vkd.vkCmdResetQueryPool(commands, native, index, 1);
+	vkd.vkCmdWriteTimestamp(commands, ending ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, native, index);
+	return VULKAN_OK;
+}
+
+int32_t vulkanQueryResults(uint64_t pool, uint32_t first, uint32_t count, uint64_t *values) {
+	VkResult result = vkd.vkGetQueryPoolResults(s_vk.device, HANDLE_IN(VkQueryPool, pool), first, count,
+		sizeof(uint64_t) * count, values, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+	if (result != VK_SUCCESS) return failCall("vkGetQueryPoolResults", result);
 	return VULKAN_OK;
 }
 
