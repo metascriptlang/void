@@ -22,8 +22,9 @@ import {
 import { NodeRef, Scene2D, setColorAdd, shaderFilter, shaderTexturesAt } from "../void2d/node";
 import { add, paint } from "../void2d/scene";
 import { sync, draw } from "../void2d/render";
-import { Color, Filter, WHITE_SOURCE, FilterKind, identity2d, rgba, vec2 } from "../void2d/types";
+import { Color, Filter, TextureSource, WHITE_SOURCE, FilterKind, identity2d, rgba, vec2 } from "../void2d/types";
 import { BlendMode } from "../gpu/state";
+import { Texture } from "../gpu/texture";
 import { uniformSize, writeUniform } from "../shader/uniform";
 import { zeroFloats, zeroWords } from "../void2d/zeros";
 import { colorMatrixGrayscale } from "../void2d/effect";
@@ -253,6 +254,11 @@ function readFrame(s: Scene2D): Frame {
 		for (let k: int32 = 0; k < shaderBlockFloats(shaderOf(i)); k++) {
 			out.push(shaderBlockField(blockOf(i), k));
 		}
+		const count: int32 = shaderTextureCount(shaderOf(i));
+		for (let t: int32 = 0; t < count; t++) {
+			out.push(shaderRowView(blockOf(i), count, t) as float32);
+			out.push(shaderRowSampler(blockOf(i), count, t) as float32);
+		}
 		const effect: int32 = commandField(i, CMD_EFFECT) as int32;
 		if (effect == NO_EFFECT) { continue; }
 		for (let k: int32 = 0; k < EFFECT_FLOATS; k++) { out.push(effectField(effect, k)); }
@@ -434,4 +440,38 @@ test "a node keeps its textures in the row tail, and a repaint with the same one
 	assert !s.changed[i].isEmpty() && s.shaderTexturesAt(i)[1].sampler == 2;
 	first.setShader(appMask, tintBlock(1.0, 0.5), [WHITE_SOURCE, WHITE_SOURCE]);
 	assert s.shaderTexturesAt(i)[0].sampler == 2 && s.shaderTexturesAt(i)[1].sampler == 2;
+}
+
+function appSource(view: uint32): TextureSource {
+	return { texture: Texture.adopt(view, view, 4, 4), target: null, madeView: 0 };
+}
+
+test "a node repainted with other textures leaves the textures of a later node that kept its row" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const [first, second] = twoBoxes(s);
+	const mask: TextureSource = appSource(11);
+	const noise: TextureSource = appSource(12);
+	first.setShader(appMask, tintBlock(1.0, 0.5), [mask, noise]);
+	second.setShader(appMask, tintBlock(1.0, 0.5), [mask, noise]);
+	assert readFrame(s).draws == 1;
+	first.setShader(appMask, tintBlock(1.0, 0.5), [noise, mask]);
+	const patched: Frame = readFrame(s);
+	const whole: Frame = recordedWhole(s);
+	assert sameFloats(patched, whole) && whole.draws == 2;
+}
+
+test "a node repainted with the same textures is patched in place" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const [first, second] = twoBoxes(s);
+	const mask: TextureSource = appSource(11);
+	const noise: TextureSource = appSource(12);
+	first.setShader(appMask, tintBlock(1.0, 0.5), [mask, noise]);
+	second.setShader(appMask, tintBlock(1.0, 0.5), [mask, noise]);
+	readFrame(s);
+	const patches: int32 = s.patches;
+	first.setShader(appMask, tintBlock(1.0, 0.5), [mask, noise]);
+	first.setColor(rgba(0.5, 0.5, 0.5, 1.0));
+	const patched: Frame = readFrame(s);
+	assert s.patches == patches + 1;
+	assert sameFloats(patched, recordedWhole(s)) && patched.draws == 1;
 }
