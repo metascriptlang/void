@@ -1,6 +1,6 @@
 #!/bin/bash
 # One window of the Bevy baseline rows S1, S2 and U2, run from the void tree root on a Mac (one run-remote --mac job):
-#   run-remote.sh --mac --cores 3 --job "bench: window" -- bash -c 'BEVY=$HOME/work/bevy-2bddbdfd7 BEVY_BIN=$BEVY/target/release/examples; export BEVY BEVY_BIN; sh tests/bench/bevyBase/window.sh <rounds> <seconds>'
+#   run-remote.sh --mac --cores 3 --job "bench: window" -- bash -c 'BEVY=$HOME/work/bevy-2bddbdfd7 BEVY_BIN=$BEVY/target/release/examples; export BEVY BEVY_BIN; sh tests/bench/bevyBase/window.sh <rounds> <seconds> ["S1 S2 U2"]'
 # Valid only when the output starts with "run-remote: m1m". Rounds and seconds are arguments, because a SECONDS variable in
 # the environment is bash's own timer. The rows run as:
 #   S1  void-sprites100k bevy-sprites100k, then bevy-sprites100k4x4 and base#4 (void's 4x4 texture); FT_FRAMES (600) frames of
@@ -20,10 +20,21 @@ LOG="$OUT/results.log"
 started=$(date +%s)
 step() { echo "-- $*" >&2; "$@" >> "$LOG" 2>&1 || { echo "window.sh: failed: $*" >&2; tail -5 "$LOG" >&2; exit 1; }; }
 
-step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-sprites100k bevy-sprites100k bevy-sprites100k4x4 void-mixed100k bevy-mixed100k void-uiDefault bevy-uiDefault
-step sh "$HERE/trace.sh" void-sprites100k bevy-sprites100k
-step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base#4
-( export BENCH_TEXTURES=4; step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base noswitch slots4 )
+ROWS="${3:-S1 S2 U2}"
+for row in $ROWS; do
+	case "$row" in
+	S1)
+		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-sprites100k bevy-sprites100k bevy-sprites100k4x4
+		step sh "$HERE/trace.sh" void-sprites100k bevy-sprites100k
+		step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base#4 ;;
+	S2)
+		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-mixed100k bevy-mixed100k
+		( export BENCH_TEXTURES=4; step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base noswitch slots4 ) ;;
+	U2)
+		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-uiDefault bevy-uiDefault ;;
+	*) echo "window.sh: unknown row $row (S1, S2, U2)" >&2; exit 2 ;;
+	esac
+done
 
 echo
 echo "SUMMARY window rounds=$ROUNDS seconds=$SECS wall_s=$(( $(date +%s) - started ))"
