@@ -621,6 +621,12 @@ Where neither has the concern, the backend goes elsewhere. Heaps' `VulkanDriver.
   (3235-3282) and turns the image in its final compositor blit; the door draws straight into the
   swapchain image and has no such blit. Godot's path becomes worth its extra pass once a rotated
   device measures the compositor's rotation as a cost.
+- **A frame's submits:** Impeller `6c7c938` (`context_vk.cc:726-748`,
+  `khr_swapchain_impl_vk.cc:417-494`), as Godot splits the swapchain into its own command buffer
+  (`rendering_device.h:203-207`). At `getCurrentTexture` the frame's work so far is submitted with
+  a fence and no wait; the caller's `submit` inside a frame rides the frame's last submit, made at
+  present, which waits on the acquire, signals the present semaphore and the frame fence
+  (`src/webgpu/vulkan/queue.ms`). Mach submits once at present with no wait on the acquire.
 - **Lifecycle:** Void's own Android host owns it (`bridgeAndroidApp.c:277-298`). The swapchain
   and surface go down in `nativeSurfaceGone`, before the window is released.
 
