@@ -132,6 +132,8 @@ import {
 	checkedViewRange,
 	checkedViewport,
 	checkedWriteBuffer,
+	checkedWriteTexture,
+	entryTexturesOf,
 	isStripTopology,
 	markBufferWritten,
 	markBindGroupSet,
@@ -150,6 +152,8 @@ import {
 	entryBuffersOf,
 	markBufferRead,
 	markBufferUsed,
+	markLoadedAttachments,
+	markTextureRead,
 	dynamicRoomOf,
 	groupOfKind,
 	uniformEntryCount,
@@ -226,7 +230,7 @@ export function requestDevice(environment: GPUNativeEnvironment): GPUDevice {
 function reserveSwapchainTexture(format: GPUTextureFormat, usage: int32): uint32 {
 	const textureId = allocate(textureRecords);
 	const viewId = allocate(viewRecords);
-	store(textureRecords, { id: textureId, format: format, usage: usage, sampleCount: 1, mipLevels: 1, layers: 1, swapchainView: viewId });
+	store(textureRecords, { id: textureId, format: format, usage: usage, sampleCount: 1, mipLevels: 1, layers: 1, swapchainView: viewId, readFrame: -1 });
 	store(viewRecords, { id: viewId, texture: textureId, dimension: "2d", mipCount: 1, layerCount: 1, attachable: true, swapchain: true });
 	return textureId;
 }
@@ -378,6 +382,7 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { useDevice
 		dynamicIndex: dynamicIndexOf(descriptor),
 		dynamicRoom: group == GPU_UNIFORM_GROUP ? dynamicRoomOf(descriptor, shader) : [0],
 		buffers: entryBuffersOf(descriptor),
+		textures: entryTexturesOf(descriptor),
 	});
 	backend.createBindGroup(id, descriptor);
 	return { id: id };
@@ -528,6 +533,7 @@ function destroyPipeline(pipeline: uint32): void {
 ): void {
 	backend.beginUse();
 	defer backend.endUse();
+	checkedWriteTexture(destination.texture.id, "writeTexture");
 	backend.writeTexture(destination, data, dataLayout, size);
 }
 
@@ -540,6 +546,7 @@ when (emcc && !voidDummy) {
 		defer backend.endUse();
 		if (voidExternalImageLive(source.id) == 0) { stop(`copyExternalImageToTexture from external image ${source.id}, which is closed or was never made`); }
 		checkedExternalImageCopy(source.id, voidExternalImageWidth(source.id), voidExternalImageHeight(source.id), destination, copySize);
+		checkedWriteTexture(destination.texture.id, "copyExternalImageToTexture");
 		backend.copyExternalImageToTexture(source, destination, copySize);
 	}
 }
@@ -558,6 +565,7 @@ when (emcc && !voidDummy) {
 	checkedPassQueries("GPURenderPassDescriptor.timestampWrites", descriptor.timestampWrites, descriptor.occlusionQuerySet.id);
 	fillPassFacts(descriptor);
 	const pass = backend.beginRenderPass(self, descriptor, checkedRenderPass(descriptor, passFacts));
+	markLoadedAttachments(descriptor);
 	markTimestampsWritten(descriptor.timestampWrites);
 	return pass;
 }
@@ -681,6 +689,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	checkedOutsidePass("copyTextureToBuffer");
 	checkedCopyTexture("copyTextureToBuffer", source, true, copySize);
 	checkedCopyBuffer("copyTextureToBuffer", destination.buffer, false);
+	markTextureRead(source.texture.id);
 	markBufferUsed(destination.buffer.id);
 	backend.copyTextureToBuffer(source, destination, copySize);
 }
@@ -695,6 +704,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	defer backend.endUse();
 	checkedOutsidePass("copyTextureToTexture");
 	checkedTextureToTexture(source, destination, copySize);
+	markTextureRead(source.texture.id);
 	backend.copyTextureToTexture(source, destination, copySize);
 }
 

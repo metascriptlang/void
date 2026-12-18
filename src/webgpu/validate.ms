@@ -668,6 +668,7 @@ export function textureRecordOf(id: uint32, descriptor: GPUTextureDescriptor): T
 		cube: cubeCapable(volume, layers, width, height, descriptor.usage, sampleCount),
 		arrayBinding: descriptor.textureBindingViewDimension == "2d-array",
 		swapchainView: 0,
+		readFrame: -1,
 	};
 }
 
@@ -705,7 +706,8 @@ export function replacesWrittenBytes(index: int32, offset: int64, bytes: int64):
 }
 
 // After a command of the frame uses a buffer, a writeBuffer to it is refused unless it is transient,
-// so an immediate backend and a recording one draw the same frame.
+// and after one reads a texture, a writeTexture to it is refused, so an immediate backend and a recording one
+// draw the same frame.
 export function markBufferUsed(id: uint32): void {
 	if (id != 0) { bufferRecords.slots[bufferRecords.slotIndex(id)].usedFrame = frame; }
 }
@@ -719,11 +721,51 @@ export function markBufferRead(id: uint32): void {
 	bufferRecords.slots[index].usedFrame = frame;
 }
 
+export function markTextureRead(id: uint32): void {
+	if (id != 0) { textureRecords.slots[textureRecords.slotIndex(id)].readFrame = frame; }
+}
+
+export function markLoadedAttachments(descriptor: GPURenderPassDescriptor): void {
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		const attachment = descriptor.colorAttachments[i];
+		if (attachment.view.id != 0 && attachment.loadOp == "load") { markTextureRead(viewRecords.record(attachment.view.id).texture); }
+	}
+	const depth = descriptor.depthStencilAttachment;
+	if (depth.view.id != 0 && (depth.depthLoadOp == "load" || depth.stencilLoadOp == "load")) {
+		markTextureRead(viewRecords.record(depth.view.id).texture);
+	}
+}
+
+export function writeTextureRefusal(texture: TextureRecord, call: string, frame: int64): string {
+	if (texture.readFrame == frame) {
+		return `${call} on GPUTexture ${texture.id} after a command this frame read it: write it before its first use in the frame, or write a texture no command read this frame`;
+	}
+	return "";
+}
+
+export function textureWriteRefusal(id: uint32, call: string): string {
+	return writeTextureRefusal(textureRecords.record(id), call, frame);
+}
+
+export function checkedWriteTexture(id: uint32, call: string): void { refuse(textureWriteRefusal(id, call)); }
+
+export function entryTexturesOf(descriptor: GPUBindGroupDescriptor): uint32[GPU_MAX_BIND_GROUP_ENTRIES] {
+	let textures: uint32[GPU_MAX_BIND_GROUP_ENTRIES] = [0];
+	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
+		const view = descriptor.entries[i].textureView.id;
+		if (view != 0) { textures[i] = viewRecords.record(view).texture; }
+	}
+	return textures;
+}
+
 function markGroupsRead(groups: int32): void {
 	for (let index = 0; index <= GPU_RESOURCE_GROUP; index++) {
 		if ((groups & (1 << index)) == 0) { continue; }
 		const group = bindGroupRecords.slotIndex(boundFacts.bindGroups[index]);
-		for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) { markBufferRead(bindGroupRecords.slots[group].buffers[i]); }
+		for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
+			markBufferRead(bindGroupRecords.slots[group].buffers[i]);
+			markTextureRead(bindGroupRecords.slots[group].textures[i]);
+		}
 	}
 }
 

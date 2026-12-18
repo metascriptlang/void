@@ -138,6 +138,7 @@ export struct TextureRecord {
 	cube: boolean;
 	arrayBinding: boolean;
 	swapchainView: uint32;
+	readFrame: int64;
 }
 
 export struct ViewRecord {
@@ -207,6 +208,7 @@ export struct BindGroupRecord {
 	dynamicIndex: int32[GPU_MAX_BIND_GROUP_ENTRIES];
 	dynamicRoom: int64[GPU_MAX_DYNAMIC_OFFSETS];
 	buffers: uint32[GPU_MAX_BIND_GROUP_ENTRIES];
+	textures: uint32[GPU_MAX_BIND_GROUP_ENTRIES];
 }
 
 export struct IdRecord { id: uint32; }
