@@ -32,7 +32,10 @@ for row in $ROWS; do
 		( export BENCH_TEXTURES=4; step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base noswitch slots4 ) ;;
 	U2)
 		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-uiDefault bevy-uiDefault ;;
-	*) echo "window.sh: unknown row $row (S1, S2, U2)" >&2; exit 2 ;;
+	S1fs)
+		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-sprites100k bevy-sprites100k
+		step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base bevyfs ;;
+	*) echo "window.sh: unknown row $row (S1, S1fs, S2, U2)" >&2; exit 2 ;;
 	esac
 done
 
