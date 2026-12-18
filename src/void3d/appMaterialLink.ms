@@ -36,7 +36,7 @@ export function linkedSegmentModule(
 		ResourceKind.Texture)) { views.push(slot); }
 	for (const slot of try addedSlots(program, row.vertexText, row.fragmentText, row.features, texts,
 		ResourceKind.Sampler)) { samplers.push(slot); }
-	return Result.ok({ module: shaderModuleDescriptor(label, source), views: views, samplers: samplers });
+	return Result.ok({ module: shaderModuleDescriptor(label, source), views: views, samplers: samplers, vulkanModule: null });
 }
 
 // The same name, rows and segments give the same family back, so its programs are linked once.

@@ -46,11 +46,13 @@ export function shaderModuleOf(descriptor: GPUShaderModuleDescriptor): GPUShader
 }
 
 // A material module and the slots its link gave the textures and samplers its segments add, in
-// the order the segments declare them; -1 for one the program does not read.
+// the order the segments declare them; -1 for one the program does not read. A module built while
+// msc compiles a two-backend Android build also holds its SPIR-V twin, read once a backend runs.
 export struct SegmentModule {
 	module: GPUShaderModuleDescriptor;
 	views: Vec<int32>;
 	samplers: Vec<int32>;
+	vulkanModule: GPUShaderModuleDescriptor | null;
 }
 
 export function segmentModuleOf(
@@ -58,7 +60,21 @@ export function segmentModuleOf(
 	views: Vec<int32>,
 	samplers: Vec<int32>,
 ): SegmentModule {
-	return { module: module, views: views, samplers: samplers };
+	return { module: module, views: views, samplers: samplers, vulkanModule: null };
+}
+
+export function segmentModuleEither(
+	vulkan: GPUShaderModuleDescriptor,
+	gles: GPUShaderModuleDescriptor,
+	views: Vec<int32>,
+	samplers: Vec<int32>,
+): SegmentModule {
+	return { module: gles, views: views, samplers: samplers, vulkanModule: vulkan };
+}
+
+export function runningModule(this m: SegmentModule): GPUShaderModuleDescriptor {
+	const vulkan = m.vulkanModule;
+	return vulkan !== null && runningVulkan() ? vulkan : m.module;
 }
 
 export function shaderProgramRegister(
@@ -411,6 +427,8 @@ export macro shaderBuild(
 			bindSym("shaderModuleOf") :
 			callee == "segmentModuleOf" ?
 			bindSym("segmentModuleOf") :
+			callee == "segmentModuleEither" ?
+			bindSym("segmentModuleEither") :
 			callee == "shaderBytecodeFromBase64" ?
 			bindSym("shaderBytecodeFromBase64") :
 			callee == "shaderComputeRegister" ?
@@ -559,8 +577,8 @@ export macro shaderBuild(
 		return array(slots.value.map((n) => integer(n)));
 	}
 	if (kind == "segmentModule") {
-		return called("segmentModuleOf",
-			[descriptor, slotsOf(ResourceKind.Texture), slotsOf(ResourceKind.Sampler)]);
+		return called(twoBackends ? "segmentModuleEither" : "segmentModuleOf",
+			printed.concat([slotsOf(ResourceKind.Texture), slotsOf(ResourceKind.Sampler)]));
 	}
 	if (kind == "shaderModule" || kind == "shaderComputeModule" || kind == "materialModule") {
 		return called("shaderModuleOf", [descriptor]);

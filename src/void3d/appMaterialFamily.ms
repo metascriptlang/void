@@ -7,7 +7,7 @@ import { DeclKind, Node, NodeKind, bindSym, createNodeAt, stringValue } from "st
 import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { doorRegisterPrograms } from "../gpu/doorGpu.ms";
 import { uniformSlotMask } from "../gpu/door";
-import { SegmentModule, shaderBuild } from "../shader/program";
+import { SegmentModule, runningModule, shaderBuild } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
 import { stop } from "../gpu/stop";
 import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
@@ -62,7 +62,7 @@ export function appMaterialFamily(
 		samplers.push(m.samplers);
 	}
 	const base = doorRegisterPrograms(
-		(index: int32): GPUShaderModuleDescriptor => modules[index].module,
+		(index: int32): GPUShaderModuleDescriptor => modules[index].runningModule(),
 		layouts,
 	);
 	let programs: Vec<int32> = [];
