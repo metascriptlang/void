@@ -14,6 +14,7 @@ import {
 	GPUTextureFormat,
 	GPUTextureUsage,
 	GPUTextureView,
+	GPU_NO_QUERY_INDEX,
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
 } from "../webgpu/types.ms";
@@ -38,9 +39,12 @@ import {
 	drawIndirectRows,
 	drawMaskedTriangle,
 	drawOverLoadedStencil,
+	drawTriangleIn,
 	pixel,
 	readBack,
+	readCounters,
 	readbackBuffer,
+	resolveBuffer,
 	texelAt,
 	texels,
 	uniformGroup,
@@ -811,7 +815,7 @@ test "the limits are the adapter's within Void's ceilings and the features say w
 	assert limits.maxComputeWorkgroupsPerDimension >= 65535;
 	assert limits.minUniformBufferOffsetAlignment <= 256 && limits.minStorageBufferOffsetAlignment <= 256;
 	const features = device.features();
-	assert !features.has("timestamp-query") && !features.has("texture-compression-bc");
+	assert features.has("timestamp-query") && !features.has("texture-compression-bc");
 	assert validationErrorsAfterClose(device) == 0;
 }
 
@@ -833,5 +837,33 @@ test "labels and debug groups balance across an encoder, a render pass and a com
 	encoder.popDebugGroup();
 	device.queue.submit(encoder.finish());
 	assert pixel(readTexture(device, target), 5, 5) == BLUE;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "timestamps around a render pass and an empty compute pass resolve to non-decreasing nanoseconds" {
+	const device = openDevice();
+	assert device.features().has("timestamp-query");
+	const set = device.createQuerySet({ label: "timing", type: "timestamp", count: 4 });
+	const pipeline = flatPipeline(device, 1);
+	const target = colourTarget(device, 1);
+	let descriptor = clearingPass(target.createView({ label: null }), { id: 0 });
+	descriptor.timestampWrites = { querySet: set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 };
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginRenderPass(descriptor);
+	drawTriangleIn(device, pipeline, pass);
+	pass.end();
+	const compute = encoder.beginComputePass({
+		label: "timed compute",
+		timestampWrites: { querySet: set, beginningOfPassWriteIndex: 2, endOfPassWriteIndex: GPU_NO_QUERY_INDEX },
+	});
+	compute.end();
+	const resolved = resolveBuffer(device, 24);
+	encoder.resolveQuerySet(set, 0, 3, resolved, 0);
+	device.queue.submit(encoder.finish());
+	const times = readCounters(device, resolved, 3);
+	assert times[0] > 0;
+	assert times[1] >= times[0];
+	assert times[2] >= times[1];
+	set.destroy();
 	assert validationErrorsAfterClose(device) == 0;
 }
