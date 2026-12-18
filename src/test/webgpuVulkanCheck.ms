@@ -1,7 +1,9 @@
 import {
+	GPUBindGroup,
 	GPUBindGroupDescriptor,
 	GPUBuffer,
 	GPUBufferUsage,
+	GPUCommandEncoder,
 	GPUDevice,
 	GPUMapMode,
 	GPURenderPassDescriptor,
@@ -19,6 +21,7 @@ import {
 	GPU_UNIFORM_GROUP,
 } from "../webgpu/types.ms";
 import { requestDevice } from "../webgpu/device.ms";
+import { beginWindowFrame, endWindowFrame, screenPassBegins, submittedSerial } from "../webgpu/vulkan/backend.ms";
 import {
 	vulkanAdapterSelect,
 	vulkanDeviceCreate,
@@ -705,8 +708,7 @@ test "a buffer region at an offset with a 256-byte row copies into a texture sub
 	assert validationErrorsAfterClose(device) == 0;
 }
 
-test "a texture-sampler pair samples the last write of a 2x2 texture, row 0 at uv v = 0" {
-	const device = openDevice();
+function texturedPipeline(device: GPUDevice): GPURenderPipeline {
 	let shader: GPUShaderModuleDescriptor = {
 		label: "textured",
 		vertexEntryPoint: "vs",
@@ -723,27 +725,38 @@ test "a texture-sampler pair samples the last write of a 2x2 texture, row 0 at u
 	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
 	descriptor.fragment.module = module;
 	descriptor.fragment.targets[0].format = "rgba8unorm";
-	const pipeline = device.createRenderPipeline(descriptor);
-	const texture = device.createTexture({
+	return device.createRenderPipeline(descriptor);
+}
+
+function checkerTexture(device: GPUDevice): GPUTexture {
+	return device.createTexture({
 		label: "checker",
 		size: { width: 2, height: 2, depthOrArrayLayers: 1 },
 		format: "rgba8unorm",
 		usage: (GPUTextureUsage.TEXTURE_BINDING as int32) | (GPUTextureUsage.COPY_DST as int32),
 		sampleCount: 1,
 	});
-	const grey: Vec<uint8> = [9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 255];
-	const checker: Vec<uint8> = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
-	device.queue.writeTexture({ texture: texture }, grey, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
-	device.queue.writeTexture({ texture: texture }, checker, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
-	let entries: GPUBindGroupDescriptor = { label: "checker", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) };
+}
+
+function writeChecker(device: GPUDevice, texture: GPUTexture, texels: Vec<uint8>): void {
+	device.queue.writeTexture({ texture: texture }, texels, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
+}
+
+function samplingGroup(device: GPUDevice, pipeline: GPURenderPipeline, texture: GPUTexture): GPUBindGroup {
+	let entries: GPUBindGroupDescriptor = { label: "sampled", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) };
 	entries.entries[0] = { binding: 0, textureView: texture.createView({ label: null }) };
 	entries.entries[1] = { binding: 1, sampler: device.createSampler({ label: "nearest", magFilter: "nearest", minFilter: "nearest" }) };
-	const group = device.createBindGroup(entries);
+	return device.createBindGroup(entries);
+}
+
+function quadVertices(device: GPUDevice): GPUBuffer {
 	const vertices = vertexBuffer(device, 48);
 	const quad: Vec<float32> = [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0];
 	device.queue.writeBuffer(vertices, 0, quad);
-	const target = colourTarget(device, 1);
-	const encoder = device.createCommandEncoder();
+	return vertices;
+}
+
+function drawSampled(encoder: GPUCommandEncoder, pipeline: GPURenderPipeline, group: GPUBindGroup, vertices: GPUBuffer, target: GPUTexture): void {
 	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
 	pass.setPipeline(pipeline);
 	pass.setVertexBuffer(0, vertices, 0);
@@ -751,12 +764,123 @@ test "a texture-sampler pair samples the last write of a 2x2 texture, row 0 at u
 	pass.setBindGroup(GPU_RESOURCE_GROUP, group, noOffsets);
 	pass.draw(6, 1, 0, 0);
 	pass.end();
+}
+
+function copyOut(encoder: GPUCommandEncoder, target: GPUTexture, destination: GPUBuffer): void {
+	encoder.copyTextureToBuffer(
+		{ texture: target },
+		{ buffer: destination, offset: 0, bytesPerRow: ROW, rowsPerImage: SIZE },
+		{ width: SIZE, height: SIZE, depthOrArrayLayers: 1 },
+	);
+}
+
+const CHECKER: Vec<uint8> = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
+const CHECKER_COLOURS: uint32[4] = [RED, GREEN, BLUE, WHITE];
+
+function rotatedChecker(by: int32): Vec<uint8> {
+	let texels: Vec<uint8> = [];
+	for (let texel = 0; texel < 4; texel++) {
+		const from = ((texel + by) % 4) * 4;
+		for (let b = 0; b < 4; b++) { texels.push(CHECKER[from + b]); }
+	}
+	return texels;
+}
+
+test "a texture-sampler pair samples the last write of a 2x2 texture, row 0 at uv v = 0" {
+	const device = openDevice();
+	const pipeline = texturedPipeline(device);
+	const texture = checkerTexture(device);
+	const grey: Vec<uint8> = [9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 255];
+	writeChecker(device, texture, grey);
+	writeChecker(device, texture, CHECKER);
+	const group = samplingGroup(device, pipeline, texture);
+	const vertices = quadVertices(device);
+	const target = colourTarget(device, 1);
+	const encoder = device.createCommandEncoder();
+	drawSampled(encoder, pipeline, group, vertices, target);
 	device.queue.submit(encoder.finish());
 	const pixels = readTexture(device, target);
 	assert pixel(pixels, 16, 48) == RED;
 	assert pixel(pixels, 48, 48) == GREEN;
 	assert pixel(pixels, 16, 16) == BLUE;
 	assert pixel(pixels, 48, 16) == WHITE;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "a frame split at its screen pass submits the offscreen pass first, and the pass after the split samples what it drew" {
+	const device = openDevice();
+	const pipeline = texturedPipeline(device);
+	const checker = checkerTexture(device);
+	const offscreen = device.createTexture({
+		label: "offscreen",
+		size: { width: SIZE, height: SIZE, depthOrArrayLayers: 1 },
+		format: "rgba8unorm",
+		usage: (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.TEXTURE_BINDING as int32),
+		sampleCount: 1,
+	});
+	const target = colourTarget(device, 1);
+	const checkerGroup = samplingGroup(device, pipeline, checker);
+	const offscreenGroup = samplingGroup(device, pipeline, offscreen);
+	const destination = readbackBuffer(device, ROW * SIZE);
+	for (let frame = 0; frame < 3; frame++) {
+		beginWindowFrame();
+		const first = submittedSerial();
+		writeChecker(device, checker, rotatedChecker(frame));
+		const before = quadVertices(device);
+		const encoder = device.createCommandEncoder();
+		drawSampled(encoder, pipeline, checkerGroup, before, offscreen);
+		screenPassBegins();
+		assert submittedSerial() == first + 1;
+		const after = quadVertices(device);
+		drawSampled(encoder, pipeline, offscreenGroup, after, target);
+		copyOut(encoder, target, destination);
+		device.queue.submit(encoder.finish());
+		assert submittedSerial() == first + 1;
+		endWindowFrame(0, 0);
+		assert submittedSerial() == first + 2;
+		const pixels = readBack(destination);
+		assert pixel(pixels, 16, 16) == CHECKER_COLOURS[frame % 4];
+		assert pixel(pixels, 48, 16) == CHECKER_COLOURS[(1 + frame) % 4];
+		assert pixel(pixels, 16, 48) == CHECKER_COLOURS[(2 + frame) % 4];
+		assert pixel(pixels, 48, 48) == CHECKER_COLOURS[(3 + frame) % 4];
+		before.destroy();
+		after.destroy();
+	}
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "a frame with no screen pass ends in one submit, and a read inside a frame submits what the frame holds" {
+	const device = openDevice();
+	const pipeline = texturedPipeline(device);
+	const checker = checkerTexture(device);
+	writeChecker(device, checker, CHECKER);
+	const group = samplingGroup(device, pipeline, checker);
+	const vertices = quadVertices(device);
+	const target = colourTarget(device, 1);
+	const destination = readbackBuffer(device, ROW * SIZE);
+	for (let frame = 0; frame < 2; frame++) {
+		beginWindowFrame();
+		const first = submittedSerial();
+		const encoder = device.createCommandEncoder();
+		drawSampled(encoder, pipeline, group, vertices, target);
+		copyOut(encoder, target, destination);
+		device.queue.submit(encoder.finish());
+		assert submittedSerial() == first;
+		let reads: uint64 = 0;
+		if (frame == 1) {
+			const pixels = readBack(destination);
+			assert submittedSerial() == first + 1;
+			assert pixel(pixels, 16, 48) == RED && pixel(pixels, 48, 16) == WHITE;
+			reads = 1;
+		}
+		endWindowFrame(0, 0);
+		assert submittedSerial() == first + 1 + reads;
+		const pixels = readBack(destination);
+		assert pixel(pixels, 16, 48) == RED;
+		assert pixel(pixels, 48, 48) == GREEN;
+		assert pixel(pixels, 16, 16) == BLUE;
+		assert pixel(pixels, 48, 16) == WHITE;
+	}
 	assert validationErrorsAfterClose(device) == 0;
 }
 
