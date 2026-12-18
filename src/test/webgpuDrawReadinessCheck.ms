@@ -9,11 +9,14 @@ import {
 	GPUBindGroup,
 	GPUBuffer,
 	GPUBufferUsage,
+	GPUTexture,
+	GPUTextureUsage,
+	GPU_RESOURCE_GROUP,
 } from "../webgpu/types.ms";
 import "../webgpu/device.ms";
-import { ASPECT_ALL, ASPECT_GROUPS, ASPECT_INDEX, ASPECT_VERTEX, boundFacts } from "../webgpu/validate.ms";
+import { ASPECT_ALL, ASPECT_GROUPS, ASPECT_INDEX, ASPECT_VERTEX, boundFacts, textureWriteRefusal } from "../webgpu/validate.ms";
 import { openTestDevice } from "./testDevice";
-import { clearingPass, colourTarget, colourUniforms, vertexBuffer } from "./webgpuFixtures";
+import { clearingPass, colourTarget, colourUniforms, readbackBuffer, vertexBuffer } from "./webgpuFixtures";
 
 when (voidDummy) {
 	function flatPipeline(device: GPUDevice): GPURenderPipeline {
@@ -178,5 +181,76 @@ when (voidDummy) {
 		next.draw(3, 1, 0, 0);
 		next.end();
 		device.queue.submit(encoder.finish());
+	}
+
+	function sampledPipeline(device: GPUDevice): GPURenderPipeline {
+		let sd: GPUShaderModuleDescriptor = { label: "sampled", vertexCode: "v", vertexEntryPoint: "vmain", fragmentCode: "f", fragmentEntryPoint: "fmain" };
+		sd.bindings[0] = { group: GPU_RESOURCE_GROUP, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, sampleType: "float", nativeSlot: 0 };
+		sd.bindings[1] = { group: GPU_RESOURCE_GROUP, binding: 1, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, samplerType: "filtering", nativeSlot: 0 };
+		sd.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
+		const module = device.createShaderModule(sd);
+		let pd: GPURenderPipelineDescriptor = { label: "sampled" };
+		pd.vertex.module = module;
+		pd.vertex.buffers[0].arrayStride = 8;
+		pd.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
+		pd.fragment.module = module;
+		pd.fragment.targets[0].format = "rgba8unorm";
+		return device.createRenderPipeline(pd);
+	}
+
+	function writableTexture(device: GPUDevice): GPUTexture {
+		const usage = (GPUTextureUsage.TEXTURE_BINDING as int32) | (GPUTextureUsage.COPY_DST as int32)
+			| (GPUTextureUsage.COPY_SRC as int32) | (GPUTextureUsage.RENDER_ATTACHMENT as int32);
+		return device.createTexture({ label: "written", size: { width: 2, height: 2, depthOrArrayLayers: 1 }, format: "rgba8unorm", usage: usage, sampleCount: 1 });
+	}
+
+	function writeTexels(device: GPUDevice, texture: GPUTexture): void {
+		const texels: Vec<uint8> = [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4];
+		device.queue.writeTexture({ texture: texture }, texels, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
+	}
+
+	function readRefusal(texture: GPUTexture): string {
+		return `writeTexture on GPUTexture ${texture.id} after a command this frame read it: write it before its first use in the frame, or write a texture no command read this frame`;
+	}
+
+	test "a texture a command read this frame refuses a writeTexture until the frame's submit, sampled, loaded or copied out" {
+		const device = openTestDevice();
+		const pipeline = sampledPipeline(device);
+		const sampled = writableTexture(device);
+		const loaded = writableTexture(device);
+		const copied = writableTexture(device);
+		const untouched = writableTexture(device);
+		writeTexels(device, sampled);
+		let gd: GPUBindGroupDescriptor = { label: "sampled", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) };
+		gd.entries[0] = { binding: 0, textureView: sampled.createView({ label: null }) };
+		gd.entries[1] = { binding: 1, sampler: device.createSampler({ label: "nearest", magFilter: "nearest", minFilter: "nearest" }) };
+		const group = device.createBindGroup(gd);
+		const encoder = device.createCommandEncoder();
+		const pass = encoder.beginRenderPass(clearingPass(colourTarget(device, 1).createView({ label: null }), { id: 0 }));
+		pass.setPipeline(pipeline);
+		pass.setVertexBuffer(0, vertexBuffer(device, 24), 0);
+		const noOffsets: Vec<uint32> = [];
+		pass.setBindGroup(GPU_RESOURCE_GROUP, group, noOffsets);
+		assert textureWriteRefusal(sampled.id, "writeTexture") == "";
+		pass.draw(3, 1, 0, 0);
+		pass.end();
+		assert textureWriteRefusal(sampled.id, "writeTexture") == readRefusal(sampled);
+		let load = clearingPass(loaded.createView({ label: null }), { id: 0 });
+		load.colorAttachments[0].loadOp = "load";
+		encoder.beginRenderPass(load).end();
+		assert textureWriteRefusal(loaded.id, "writeTexture") == readRefusal(loaded);
+		encoder.copyTextureToBuffer(
+			{ texture: copied },
+			{ buffer: readbackBuffer(device, 512), offset: 0, bytesPerRow: 256, rowsPerImage: 2 },
+			{ width: 2, height: 2, depthOrArrayLayers: 1 },
+		);
+		assert textureWriteRefusal(copied.id, "writeTexture") == readRefusal(copied);
+		assert textureWriteRefusal(untouched.id, "writeTexture") == "";
+		writeTexels(device, untouched);
+		device.queue.submit(encoder.finish());
+		assert textureWriteRefusal(sampled.id, "writeTexture") == "";
+		writeTexels(device, sampled);
+		writeTexels(device, loaded);
+		writeTexels(device, copied);
 	}
 }
