@@ -10,7 +10,7 @@ export enum ShadowSamplingKind {
 
 // The filters a UI layer gives a light whose author names none. A phone gets the cheap ones, as
 // Godot's soft_shadow_filter_quality.mobile does (rendering_server.cpp:3696-3705 @e7cfa29).
-when ((ios || android) && !voidVulkan) {
+when (ios || (android && voidGles3)) {
 	export const DEFAULT_SUN_SHADOW_FILTER = ShadowSamplingKind.Pcf5;
 	export const DEFAULT_LAMP_SHADOW_FILTER = ShadowSamplingKind.None;
 } else when (ios || android) {

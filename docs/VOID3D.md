@@ -6542,7 +6542,8 @@ stays Heaps' 16 Poisson taps, compared in the shader.
 
 - Phones: `DEFAULT_SUN_SHADOW_FILTER` is Pcf5 and `DEFAULT_LAMP_SHADOW_FILTER` is None on iOS and
   Android, Pcf elsewhere (`shadowSamplingKind.ms`), for a UI layer to apply where the author names
-  no filter. Android's Vulkan build takes None for the sun, because it refuses comparison samplers.
+  no filter. Android's Vulkan build and its build with both backends take None for the sun, because
+  Vulkan refuses comparison samplers and a fallback to GLES keeps the picture.
   Measured on a Seeker (Mali-G615 MC2), UnderRealm's duel, GLES release, 2670x1200, mean frame:
   Pcf 41.7 ms, None 34.7, Pcf5 32.0 (2026-12-17).
 
