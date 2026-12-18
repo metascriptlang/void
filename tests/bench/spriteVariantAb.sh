@@ -27,13 +27,15 @@ regenCachedByShader2dHash() {
 	key="$(shasum src/void2d/shader2d.ms | cut -c1-16)"; cache="$OUT/regen2d-$key"
 	if [ ! -d "$cache" ]; then
 		bash scripts/regen-shaders.sh >"$OUT/regen.log" 2>&1 || { tail -20 "$OUT/regen.log"; exit 1; }
-		cmp -s src/void2d/shader2dModules.ms "$OUT/orig/void2d/shader2dModules.ms" &&
-			{ echo "spriteVariantAb: the variant's shader2d.ms changed but regen-shaders.sh left shader2dModules.ms as it was" >&2; tail -20 "$OUT/regen.log" >&2; exit 1; }
+		diff -rq src/void2d/shader2dModules "$OUT/orig/void2d/shader2dModules" >/dev/null &&
+			{ echo "spriteVariantAb: the variant's shader2d.ms changed but regen-shaders.sh left src/void2d/shader2dModules/ as it was" >&2; tail -20 "$OUT/regen.log" >&2; exit 1; }
 		mkdir -p "$cache/metallib"
 		cp src/void2d/shader2dModules.ms "$cache/"
+		cp -R src/void2d/shader2dModules "$cache/"
 		cp src/shader/metallib/*.metallib "$cache/metallib/" 2>/dev/null || true
 	fi
 	cp "$cache/shader2dModules.ms" src/void2d/shader2dModules.ms
+	rm -r src/void2d/shader2dModules && cp -R "$cache/shader2dModules" src/void2d/
 	cp "$cache"/metallib/*.metallib src/shader/metallib/ 2>/dev/null || true
 }
 apply() {
