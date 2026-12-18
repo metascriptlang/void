@@ -2750,7 +2750,5 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "shader/drawable", build: shaderDrawable },
 		{ name: "shader/filter", build: shaderFilterScene },
 		{ name: "prim/perspectiveCard", build: primPerspectiveCard },
-		{ name: "shader/texture", build: shaderTextureScene },
-		{ name: "shader/filterOffsets", build: shaderFilterOffsetsScene },
 	];
 }
