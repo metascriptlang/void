@@ -35,6 +35,7 @@ import {
 } from "./instanceLayout";
 import { floatBits } from "./floatBits";
 import { zeroFloats, zeroWords } from "./zeros";
+import { runningVulkan } from "../webgpu/running.ms";
 import { Mat4x4f, Vec2f, Vec4f, mat4x4f, vec4f } from "../shader/std";
 import { uniformSize, writeUniform } from "../shader/uniform";
 import {
@@ -1211,9 +1212,7 @@ export function void2dReplayList(
 	if (uiRangeCount != 0 && uiCount > 0) {
 		const before: uint32 = l.buf[LIST_UI];
 		const fits: boolean = ensureListBuffer(l, LIST_UI, uiCount * UI_STRIDE);
-		let rangeWritesPinned: boolean = true;
-		when (voidVulkan) { rangeWritesPinned = false; }
-		const whole: boolean = uiRangeCount < 0 || l.buf[LIST_UI] != before || !rangeWritesPinned;
+		const whole: boolean = uiRangeCount < 0 || l.buf[LIST_UI] != before || runningVulkan();
 		if (!fits || !(whole
 			? writeListBuffer(l, LIST_UI, uiInstances[0..uiCount * UI_WORDS])
 			: writeUiRanges(l, uiInstances, uiRanges, uiRangeCount, uiCount))) {
