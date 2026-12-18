@@ -47,6 +47,9 @@ export struct Filter {
 	shader: int32;
 	shaderBlock: Vec<float32>;
 	matrix: Mat4;
+	shaderViews: Vec<uint32>;
+	shaderSamplers: Vec<int32>;
+	shaderInput: int32;
 }
 
 // The steps a node applies in order, each reading the previous step's target. Empty is no filter.
@@ -58,7 +61,7 @@ export function noFilter(): Filter {
 	return { kind: FilterKind.None, radius: 0.0, color: rgba(1.0, 1.0, 1.0, 1.0), gain: 1.0,
 		offsetX: 0.0, offsetY: 0.0, resolutionScale: 1.0, samples: 0,
 		mask: -1, maskGeneration: 0, smoothAlpha: false, shader: 0, shaderBlock: [],
-		matrix: identity() };
+		matrix: identity(), shaderViews: [], shaderSamplers: [], shaderInput: -1 };
 }
 
 export function noFilters(): FilterChain {

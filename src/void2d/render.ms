@@ -68,6 +68,7 @@ import {
 	beginSegments,
 	endSegments,
 	GRADIENT_RAMP_FLOATS,
+	AppTexture,
 } from "./displayList";
 import {
 	fillQuad,
@@ -2533,7 +2534,12 @@ function filterStage(
 	if (f.kind === FilterKind.Shader) {
 		const shaded: RenderTarget = acquireTarget(w, h);
 		beginTarget(shaded, wf, hf, 1.0, 0.0, 0.0, transparent);
-		setShader(f.shader, f.shaderBlock);
+		const bound: AppTexture[] = [];
+		for (let t: int32 = 0; t < (f.shaderViews.length as int32); t++) {
+			const view: uint32 = t == f.shaderInput ? src.asTexture() : f.shaderViews[t];
+			bound.push({ view: view, sampler: f.shaderSamplers[t] });
+		}
+		setShader(f.shader, f.shaderBlock, bound);
 		blitTarget(src, wf, hf);
 		clearShader();
 		endTarget();

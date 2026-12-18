@@ -856,16 +856,45 @@ export function asMaskFilter(this mask: NodeRef, smoothAlpha: boolean): Filter {
 
 // h2d.filter.Shader (`h2d/filter/Shader.hx:72-77`): the subtree's target shaded by the app's
 // segment into a target of its own, then composited like a Blur step.
-export function shaderFilter(shader: Shader2D, block: Readonly<Span<float32>>): Filter {
+export function shaderFilter(
+	shader: Shader2D, block: Readonly<Span<float32>>, textures: TextureSource[] = [],
+	inputParam: int32 = -1, samplers: Readonly<Span<int32>> = [],
+): Filter {
 	const floats: int32 = shaderBlockFloats(shader.index);
-	if (shader.index <= 0 || (block.length as int32) != floats) {
+	const count: int32 = shaderTextureCount(shader.index);
+	const given: int32 = textures.length as int32;
+	const params: int32 = given + (inputParam >= 0 ? 1 : 0);
+	if (shader.index <= 0 || (block.length as int32) != floats || params != count ||
+		inputParam >= count || inputParam < -1 ||
+		(samplers.length > 0 && (samplers.length as int32) != given)) {
 		console.log(`void2d: shaderFilter '${shaderName(shader.index)}' takes a block of ` +
-			`${floats} floats, given ${block.length}`);
+			`${floats} floats and ${count} textures, given ${block.length} floats, ${given} ` +
+			`textures besides input param ${inputParam}, ${samplers.length} samplers`);
 		unreachable;
 	}
 	let copy: Vec<float32> = [];
 	for (let k: int32 = 0; k < floats; k++) { copy.push(block[k]); }
-	return { ...noFilter(), kind: FilterKind.Shader, shader: shader.index, shaderBlock: copy };
+	let views: Vec<uint32> = [];
+	let smoothing: Vec<int32> = [];
+	let next: int32 = 0;
+	for (let t: int32 = 0; t < count; t++) {
+		if (t == inputParam) {
+			views.push(0);
+			smoothing.push(SMOOTH_CLAMP_SAMPLER);
+			continue;
+		}
+		const sampler: int32 = samplers.length > 0 ? samplers[next] : SMOOTH_CLAMP_SAMPLER;
+		if (sampler < 0 || sampler > 3) {
+			console.log(`void2d: shaderFilter '${shaderName(shader.index)}' given sampler ` +
+				`${sampler}; a sampler index is 0 to 3`);
+			unreachable;
+		}
+		views.push(textures[next].view());
+		smoothing.push(sampler);
+		next++;
+	}
+	return { ...noFilter(), kind: FilterKind.Shader, shader: shader.index, shaderBlock: copy,
+		shaderViews: views, shaderSamplers: smoothing, shaderInput: inputParam };
 }
 
 export function setFilters(this n: NodeRef, steps: Readonly<Span<Filter>>): NodeRef {

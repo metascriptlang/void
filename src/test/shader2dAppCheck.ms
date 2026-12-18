@@ -475,3 +475,11 @@ test "a node repainted with the same textures is patched in place" {
 	assert s.patches == patches + 1;
 	assert sameFloats(patched, recordedWhole(s)) && patched.draws == 1;
 }
+
+test "a Shader filter step keeps its app textures and the param that takes its input" {
+	const f: Filter = shaderFilter(appMask, tintBlock(0.0, 1.0), [appSource(11)], 1, [3]);
+	assert f.shaderInput == 1 && f.shaderViews.length == 2 && f.shaderSamplers.length == 2;
+	assert f.shaderViews[0] == 11 && f.shaderSamplers[0] == 3 && f.shaderSamplers[1] == 2;
+	const none: Filter = shaderFilter(appTint, tintBlock(0.0, 1.0));
+	assert none.shaderInput == -1 && none.shaderViews.length == 0;
+}
