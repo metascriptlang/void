@@ -26,7 +26,9 @@ for n in 4 32; do python3 "$HERE/bevyBase/solidPng.py" "$OUT/solid$n.png" "$n"; 
 regenCachedByShader2dHash() {
 	key="$(shasum src/void2d/shader2d.ms | cut -c1-16)"; cache="$OUT/regen2d-$key"
 	if [ ! -d "$cache" ]; then
-		sh scripts/regen-shaders.sh >"$OUT/regen.log" 2>&1 || { tail -20 "$OUT/regen.log"; exit 1; }
+		bash scripts/regen-shaders.sh >"$OUT/regen.log" 2>&1 || { tail -20 "$OUT/regen.log"; exit 1; }
+		cmp -s src/void2d/shader2dModules.ms "$OUT/orig/void2d/shader2dModules.ms" &&
+			{ echo "spriteVariantAb: the variant's shader2d.ms changed but regen-shaders.sh left shader2dModules.ms as it was" >&2; tail -20 "$OUT/regen.log" >&2; exit 1; }
 		mkdir -p "$cache/metallib"
 		cp src/void2d/shader2dModules.ms "$cache/"
 		cp src/shader/metallib/*.metallib "$cache/metallib/" 2>/dev/null || true
