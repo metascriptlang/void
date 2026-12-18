@@ -34,6 +34,7 @@ bool voidAndroidValid(void);
 int voidAndroidWidth(void);
 int voidAndroidHeight(void);
 float voidAndroidScale(void);
+float voidAndroidDisplayRate(void);
 uint32_t voidAndroidModifiers(void);
 const char *voidAndroidAssetDir(void);
 uint64_t voidAndroidFrameCount(void);

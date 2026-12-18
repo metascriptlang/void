@@ -150,6 +150,8 @@ void voidGfxSetup(void);
 int voidFbWidth(void);
 int voidFbHeight(void);
 float voidDpiScale(void);
+// The display's refresh rate in Hz, 0 when the host reports none.
+float voidDisplayRate(void);
 int voidKeyDown(int keycode);
 
 // Resource creation — door ids (0 = invalid).

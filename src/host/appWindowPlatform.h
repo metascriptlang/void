@@ -13,6 +13,7 @@ void voidAppPlatformProfileInput(void);
 void voidAppPlatformRequestQuit(void);
 void voidAppPlatformCancelQuit(void);
 double voidAppPlatformFrameDuration(void);
+float voidAppPlatformDisplayRate(void);
 void voidAppPlatformSetClipboard(const char *utf8);
 const char *voidAppPlatformClipboard(void);
 void voidAppPlatformSetCursor(int cursor);

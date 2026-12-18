@@ -206,8 +206,15 @@ static void initDefaultDimensions(void) {
 	if (voidWindow.windowHeight == 0) voidWindow.windowHeight = roundAtLeastOne(screen.size.height * 4.0 / 5.0);
 }
 
+// 0 before macOS 12, which has no maximumFramesPerSecond.
+static float reportedRate(NSScreen *screen) {
+	if (@available(macOS 12.0, *)) return (float)screen.maximumFramesPerSecond;
+	return 0.0f;
+}
+
 static void updateDimensions(void) {
 	voidWindow.dpiScale = s.desc.highDpi ? (float)s_window.screen.backingScaleFactor : 1.0f;
+	voidWindow.displayRate = reportedRate(s_window.screen ?: NSScreen.mainScreen);
 	s_view.layer.contentsScale = voidWindow.dpiScale;
 	const NSRect bounds = s_view.bounds;
 	voidWindow.windowWidth = roundAtLeastOne(bounds.size.width);
@@ -292,11 +299,8 @@ static bool displayLinkActive(void) { return s_displayLink != nil && !s_displayL
 static const double UNREAD_RATE = 60.0;
 
 static double screenRate(void) {
-	if (@available(macOS 12.0, *)) {
-		const NSInteger fps = (s_window.screen ?: NSScreen.mainScreen).maximumFramesPerSecond;
-		if (fps > 0) return (double)fps;
-	}
-	return UNREAD_RATE;
+	const float fps = reportedRate(s_window.screen ?: NSScreen.mainScreen);
+	return fps > 0.0f ? (double)fps : UNREAD_RATE;
 }
 
 static void startFrameTimer(double rate) {
@@ -365,6 +369,7 @@ static void transitionToVisible(void) {
 	NSApp.activationPolicy = quiet ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular;
 	initCursors();
 	voidWindow.dpiScale = s.desc.highDpi ? (float)NSScreen.mainScreen.backingScaleFactor : 1.0f;
+	voidWindow.displayRate = reportedRate(NSScreen.mainScreen);
 	initDefaultDimensions();
 	const NSUInteger style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
 		| NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;

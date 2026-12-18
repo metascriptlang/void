@@ -184,6 +184,20 @@ static uint32_t mods(void) {
 	return m;
 }
 
+// The rate of the monitor the window is mostly on; dmDisplayFrequency 0 or 1 is the hardware's
+// unnamed default, reported as 0. Read again when a move ends or the display mode changes.
+static void updateDisplayRate(void) {
+	MONITORINFOEXW monitor;
+	ZeroMemory(&monitor, sizeof monitor);
+	monitor.cbSize = sizeof monitor;
+	DEVMODEW mode;
+	ZeroMemory(&mode, sizeof mode);
+	mode.dmSize = sizeof mode;
+	const bool read = GetMonitorInfoW(MonitorFromWindow(s.hwnd, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&monitor)
+		&& EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode);
+	voidWindow.displayRate = read && mode.dmDisplayFrequency > 1 ? (float)mode.dmDisplayFrequency : 0.0f;
+}
+
 static bool updateDimensions(void) {
 	RECT rect;
 	if (!GetClientRect(s.hwnd, &rect)) {
@@ -512,6 +526,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			voidWindowAppEvent(VOID_EVENT_UNFOCUSED);
 			break;
 		case WM_DPICHANGED: dpiChanged(hwnd, (const RECT *)lParam); break;
+		case WM_DISPLAYCHANGE: updateDisplayRate(); break;
 		case WM_LBUTTONDOWN: mouseButtonEvent(lParam, VOID_EVENT_MOUSE_DOWN, VOID_MOUSE_LEFT); break;
 		case WM_RBUTTONDOWN: mouseButtonEvent(lParam, VOID_EVENT_MOUSE_DOWN, VOID_MOUSE_RIGHT); break;
 		case WM_MBUTTONDOWN: mouseButtonEvent(lParam, VOID_EVENT_MOUSE_DOWN, VOID_MOUSE_MIDDLE); break;
@@ -558,7 +573,10 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			keyEvent(VOID_EVENT_KEY_UP, (int)(HIWORD(lParam) & 0x1FF), false);
 			break;
 		case WM_ENTERSIZEMOVE: SetTimer(s.hwnd, 1, USER_TIMER_MINIMUM, NULL); break;
-		case WM_EXITSIZEMOVE: KillTimer(s.hwnd, 1); break;
+		case WM_EXITSIZEMOVE:
+			KillTimer(s.hwnd, 1);
+			updateDisplayRate();
+			break;
 		case WM_TIMER:
 			voidFrameTimingUpdate(&voidWindow.timing, 0.0);
 			frame(true);
@@ -643,6 +661,7 @@ static void createWindow(void) {
 	s.inCreateWindow = false;
 	if (s.hwnd == NULL) fail("CreateWindowExW");
 	updateDimensions();
+	updateDisplayRate();
 	ShowWindow(s.hwnd, SW_SHOW);
 	DragAcceptFiles(s.hwnd, TRUE);
 }

@@ -75,6 +75,7 @@ void voidGfxSetup(void) {
 int voidFbWidth(void) { return voidDriverFor("fbWidth") == VOID_DRIVER_WINDOW ? voidWindowWidth() : voidViewsFbWidth(); }
 int voidFbHeight(void) { return voidDriverFor("fbHeight") == VOID_DRIVER_WINDOW ? voidWindowHeight() : voidViewsFbHeight(); }
 float voidDpiScale(void) { return voidDriverFor("dpiScale") == VOID_DRIVER_WINDOW ? voidWindowDpiScale() : voidViewsDpiScale(); }
+float voidDisplayRate(void) { return voidDriverFor("displayRate") == VOID_DRIVER_WINDOW ? voidWindowDisplayRate() : 0.0f; }
 
 int voidKeyDown(int keycode) {
 	return voidDriver == VOID_DRIVER_WINDOW && voidKeysHeldDown(&voidWindow.keysHeld, keycode);

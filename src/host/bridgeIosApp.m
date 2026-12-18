@@ -41,6 +41,7 @@ int voidIosWidth(void) { return s_fbW; }
 int voidIosHeight(void) { return s_fbH; }
 bool voidIosValid(void) { return s_running != 0; }
 float voidIosScale(void) { return s_scale; }
+float voidIosDisplayRate(void) { return (float)UIScreen.mainScreen.maximumFramesPerSecond; }
 uint32_t voidIosModifiers(void) { return s_modifiers; }
 double voidIosFrameDuration(void) { return s_frameDuration; }
 

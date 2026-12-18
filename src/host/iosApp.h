@@ -9,6 +9,7 @@ bool voidIosValid(void);
 int voidIosWidth(void);
 int voidIosHeight(void);
 float voidIosScale(void);
+float voidIosDisplayRate(void);
 uint32_t voidIosModifiers(void);
 const char *voidIosAssetDir(void);
 uint64_t voidIosFrameCount(void);

@@ -28,6 +28,7 @@ typedef struct {
 	bool fullscreen;
 	uint64_t frameCount;
 	float dpiScale;
+	float displayRate;
 	int windowWidth;
 	int windowHeight;
 	int framebufferWidth;
@@ -142,6 +143,7 @@ static inline bool voidWindowValid(void) { return voidWindow.valid; }
 static inline int voidWindowWidth(void) { return voidWindow.framebufferWidth > 0 ? voidWindow.framebufferWidth : 1; }
 static inline int voidWindowHeight(void) { return voidWindow.framebufferHeight > 0 ? voidWindow.framebufferHeight : 1; }
 static inline float voidWindowDpiScale(void) { return voidWindow.dpiScale; }
+static inline float voidWindowDisplayRate(void) { return voidWindow.displayRate; }
 static inline uint64_t voidWindowFrameCount(void) { return voidWindow.frameCount; }
 static inline void voidWindowRequestQuit(void) { voidWindow.quitRequested = true; }
 static inline void voidWindowCancelQuit(void) { voidWindow.quitRequested = false; }

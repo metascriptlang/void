@@ -18,6 +18,7 @@ extern function voidAppPlatformProfileInput(): void;
 extern function voidAppPlatformRequestQuit(): void;
 extern function voidAppPlatformCancelQuit(): void;
 extern function voidAppPlatformFrameDuration(): float64;
+extern function voidAppPlatformDisplayRate(): float32;
 extern function voidAppPlatformSetClipboard(utf8: cstring): void;
 extern function voidAppPlatformClipboard(): cstring;
 extern function voidAppPlatformSetCursor(cursor: int32): void;
@@ -268,6 +269,9 @@ when ((android || ios) && !voidDummy) {
 
 	@exportName("voidDpiScale")
 	export function exportDpiScaleMobile(): float32 { return appWindow.dpiScale(); }
+
+	@exportName("voidDisplayRate")
+	export function exportDisplayRateMobile(): float32 { return voidAppPlatformDisplayRate(); }
 
 	@exportName("voidMobileEvent")
 	export function exportMobileEvent(type: int32): NativeAppEvent {

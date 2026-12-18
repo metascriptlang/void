@@ -78,6 +78,7 @@ int voidAppPlatformHeight(void) { return PLATFORM(Height)(); }
 void voidAppPlatformRequestQuit(void) { PLATFORM(RequestQuit)(); }
 void voidAppPlatformCancelQuit(void) { PLATFORM(CancelQuit)(); }
 double voidAppPlatformFrameDuration(void) { return PLATFORM(FrameDuration)(); }
+float voidAppPlatformDisplayRate(void) { return PLATFORM(DisplayRate)(); }
 void voidAppPlatformSetClipboard(const char *utf8) { PLATFORM(SetClipboard)(utf8); }
 const char *voidAppPlatformClipboard(void) { return PLATFORM(Clipboard)(); }
 void voidAppPlatformSetCursor(int cursor) { PLATFORM(SetCursor)(cursor); }

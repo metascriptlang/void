@@ -344,6 +344,8 @@ export function fbHeight(): int32 {
 export function dpiScale(): float32 {
 	return driverFor("dpiScale").dpiScale();
 }
+// A page is told no refresh rate: requestAnimationFrame paces it, and no web API reports the display's.
+export function displayRate(): float32 { return 0.0; }
 export function keyDown(code: int32): boolean {
 	return driver == Driver.Window && windowDriver.keyDown(code);
 }

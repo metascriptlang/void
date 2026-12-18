@@ -44,6 +44,7 @@ static int s_reqW, s_reqH;
 static uint64_t s_frameCount;
 static int s_fbW = 1, s_fbH = 1;
 static float s_scale = 1.0f;
+static float s_displayRate;
 static uint32_t s_modifiers;
 static int s_textInput;
 static VoidFrameTiming s_timing;
@@ -53,6 +54,7 @@ int voidAndroidWidth(void) { return s_fbW; }
 int voidAndroidHeight(void) { return s_fbH; }
 bool voidAndroidValid(void) { return s_running != 0; }
 float voidAndroidScale(void) { return s_scale; }
+float voidAndroidDisplayRate(void) { return s_displayRate; }
 uint32_t voidAndroidModifiers(void) { return s_modifiers; }
 double voidAndroidFrameDuration(void) { return s_timing.smoothDt; }
 
@@ -60,6 +62,21 @@ static void check(JNIEnv *e, const char *op) {
 	if (!(*e)->ExceptionCheck(e)) return;
 	(*e)->ExceptionDescribe(e);
 	voidFail("Android app driver: %s threw", op);
+}
+
+// VoidAppView asks for the fastest mode and the system may lower it for heat, so the rate is read
+// again every DISPLAY_RATE_FRAMES frames, not only when the surface comes.
+#define DISPLAY_RATE_FRAMES 60
+
+static void readDisplayRate(JNIEnv *e, jobject view) {
+	jobject display = (*e)->CallObjectMethod(e, view,
+		(*e)->GetMethodID(e, (*e)->GetObjectClass(e, view), "getDisplay", "()Landroid/view/Display;"));
+	check(e, "View.getDisplay");
+	if (display == NULL) return;
+	s_displayRate = (*e)->CallFloatMethod(e, display,
+		(*e)->GetMethodID(e, (*e)->GetObjectClass(e, display), "getRefreshRate", "()F"));
+	check(e, "Display.getRefreshRate");
+	(*e)->DeleteLocalRef(e, display);
 }
 
 static VoidKeyCode keyOfAndroid(int code) {
@@ -265,7 +282,7 @@ static void dropView(void) {
 }
 
 JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurface(JNIEnv *e, jobject self, jobject surface, jint width, jint height) {
-	(void)self;
+	readDisplayRate(e, self);
 	s_fbW = width > 0 ? width : 1;
 	s_fbH = height > 0 ? height : 1;
 	if (s_viewId == 0) {
@@ -285,9 +302,9 @@ JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurfaceGone
 }
 
 JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeFrame(JNIEnv *e, jobject self) {
-	(void)e; (void)self;
 	if (s_viewId == 0) return;
 	s_frameCount++;
+	if (s_frameCount % DISPLAY_RATE_FRAMES == 0) readDisplayRate(e, self);
 	voidFrameTimingUpdate(&s_timing, 0.0);
 	voidViewFrame(s_viewId);
 }
