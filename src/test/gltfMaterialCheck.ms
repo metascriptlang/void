@@ -1782,7 +1782,7 @@ test "KHR_materials_unlit keeps the base colour and texture, drops the rest, and
 	assert material.unlit && material.texture == 0;
 	assert material.emissiveTexture == -1 && material.normalTexture == -1 && material.pbr === null;
 	const key: ProgramKey = gltfProgramOf(material);
-	assert key == Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque).program;
+	assert key == Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque).program.withShadowed();
 	assert drawnIn(key, Preset.Core, false).ok && drawnIn(key, Preset.PixelArt, true).ok;
 	assert (gltfBlockOf(setupOf(GREY), material, key).length as int32)
 		== uniformBlockLength(key, MATERIAL_UNIFORM_SLOT);
@@ -1803,7 +1803,7 @@ test "an unlit MASK material draws with the unlit cutout key and its cutoff" {
 	assert read.ok;
 	if (!read.ok) { return; }
 	const key: ProgramKey = gltfProgramOf(read.value.materials[0]);
-	assert key == Material.ofKind(Program.UnlitTextured, MaterialKind.AlphaKill).program;
+	assert key == Material.ofKind(Program.UnlitTextured, MaterialKind.AlphaKill).program.withShadowed();
 	assert key.cutout && drawnIn(key, Preset.Core, false).ok;
 	assert gltfBlockOf(setupOf(GREY), read.value.materials[0], key)[MATERIAL_ALPHA_KILL] == 0.25;
 }
@@ -1824,8 +1824,11 @@ test "every unlit material shape UnderRealm's board.glb carries is declared, dra
 			for (const receive of [true, false]) {
 				const key: ProgramKey = gltfProgramOf(read.value.materials[0], receive);
 				assert key.program == Program.UnlitTextured;
+				assert key.shadowed == receive;
 				assert declares(key);
 				assert drawnIn(key, Preset.Core, false).ok && drawnIn(key, Preset.Core, true).ok;
+				assert drawnIn(key, Preset.Core, true, false, true).ok;
+				assert drawnIn(key, Preset.PixelArt, true, false, true).ok;
 				assert drawnIn(key, Preset.PixelArt, false).ok;
 				assert castIn(key).ok;
 			}

@@ -81,6 +81,7 @@ import {
 	isLive,
 	remove,
 	setName,
+	setReceiveShadows,
 	NO_NODE_ID,
 } from "./scene";
 
@@ -216,7 +217,8 @@ function kindOf(mode: GltfAlphaMode): MaterialKind {
 export function gltfProgramOf(source: GltfMaterial, receiveShadows: boolean = true): ProgramKey {
 	if (source.unlit) {
 		const unlit: ProgramKey = Material.ofKind(Program.UnlitTextured, kindOf(source.alphaMode)).program;
-		return source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
+		const moved: ProgramKey = source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
+		return receiveShadows ? moved.withShadowed() : moved;
 	}
 	const lit: Program =
 		source.texture != NO_TEXTURE_INDEX ? Program.LitTextured : Program.Lit;
@@ -653,6 +655,7 @@ function attachGltfSkins(
 					const added = addSkinMeshNode(scene, mapped.nodes[node], local,
 						skinMesh, skinMaterial, geometry.value, palette, range);
 					if (!added.ok) { return Result.err(GltfSceneError.SceneRefused); }
+					if (unlitMesh(data, mesh)) { setReceiveShadows(scene, added.value, false); }
 				} else {
 					const dynamic = addDynamicMeshData(scene.context, source.mesh);
 					if (!dynamic.ok) { return Result.err(GltfSceneError.MeshRefused); }
@@ -664,6 +667,7 @@ function attachGltfSkins(
 						if (!releaseMesh(scene.context, dynamic.value).ok) { unreachable; }
 						return Result.err(GltfSceneError.SceneRefused);
 					}
+					if (unlitMesh(data, mesh)) { setReceiveShadows(scene, added.value, false); }
 				}
 				addedCount++;
 				palette++;
@@ -805,6 +809,7 @@ export function addGltfBoundNodes(
 			}
 			id = added.value;
 		}
+		if (mesh >= 0 && unlitMesh(data, mesh)) { setReceiveShadows(scene, id, false); }
 		setName(scene, id, data.nodes[index].name);
 		mapped.nodes[index] = id;
 		mapped.count++;
@@ -819,6 +824,13 @@ export function addGltfBoundNodes(
 	mapped.count += attached.value;
 	mapped.morphs = move morphs;
 	return Result.ok(move mapped);
+}
+
+// KHR_materials_unlit: "additional lighting should not be applied", so its node starts as no
+// shadow receiver, as three.js's and Godot's importers leave it; setReceiveShadows opts it in.
+function unlitMesh(data: GltfData, mesh: int32): boolean {
+	const material: int32 = data.meshMaterials[mesh];
+	return material != DEFAULT_MATERIAL && data.materials[material].unlit;
 }
 
 export enum GltfMorphPoseError {

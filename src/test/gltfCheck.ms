@@ -311,6 +311,27 @@ test "addGltfNodes preserves names, hierarchy, bindings and non-uniform scale" {
 	assert scene.meshes[payload].mesh.index == 7;
 	assert scene.meshes[payload].material.index == 9;
 	assert context.meshHolders[7] == 2 && context.materialHolders[9] == 2;
+	assert !scene.meshes[payload].notShadowReceiver;
+}
+
+test "a KHR_materials_unlit mesh's node starts as no shadow receiver" {
+	const unlitTree: string = treeGltf()
+		.replace("\"indices\":3}]}]", "\"indices\":3,\"material\":0}]}]")
+		.replace("\"buffers\":", "\"extensionsUsed\":[\"KHR_materials_unlit\"],"
+			+ "\"materials\":[{\"extensions\":{\"KHR_materials_unlit\":{}}}],\"buffers\":");
+	const loaded = loadGltf(unlitTree, triangleBuffer());
+	assert loaded.ok;
+	if (!loaded.ok) { return; }
+	assert loaded.value.materials[0].unlit;
+	let context: DrawContext = contextOf(8, 10);
+	let scene: Scene3D = Scene3D.create(context);
+	const added: Result<int32, GltfSceneError> = addGltfNodes(scene, scene.rootId(),
+		loaded.value, [{ mesh: context.meshAt(7), material: context.materialAt(9) }]);
+	assert added.ok;
+	const tri = scene.findByName(scene.rootId(), "tri");
+	assert tri.ok;
+	if (!tri.ok) { return; }
+	assert scene.meshes[scene.nodes[tri.value.index].payload].notShadowReceiver;
 }
 
 test "COLOR_0 absent means white, and a wrong count is refused" {
