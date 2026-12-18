@@ -78,6 +78,9 @@ enum Case {
 	DissolvePremultiplied,
 	SkinNarrow,
 	SkinWide,
+	// An unlit textured ground that receives (Heaps' Shadow on an unlit pass); 17 at half opacity.
+	UnlitGround,
+	UnlitGroundHalf,
 }
 
 const WIDTH: int32 = 320;
@@ -311,6 +314,43 @@ function premultipliedCard(): void {
 	if (!placed.ok) { unreachable; }
 }
 
+function isUnlitGround(): boolean {
+	return shadowCase == Case.UnlitGround || shadowCase == Case.UnlitGroundHalf;
+}
+
+function unlitGround(): void {
+	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+	const reserved: Result<UniformBlock, UniformError> =
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
+	if (!reserved.ok) { unreachable; }
+	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const base: Result<TextureId, TextureUploadError> = addTexture(context, {
+		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
+	});
+	if (!base.ok) { unreachable; }
+	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
+		...Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque)
+			.withShadows(ShadowCasting.Off, true),
+		texture0: textureViewAt(context, base.value.index),
+		sampler0: context.textures[base.value.index].sampler,
+		uniforms: reserved.value,
+	});
+	if (!added.ok) { fail(`the unlit ground was refused: ${added.error.toString()}`); }
+	if (!added.ok) { return; }
+	let mesh: MeshData = MeshData.withUvs();
+	const built: Result<int32, MeshError> = addTexturedQuad(
+		mesh, vec3(-GROUND_HALF, 0.0, GROUND_HALF), vec3(GROUND_HALF, 0.0, GROUND_HALF),
+		vec3(GROUND_HALF, 0.0, -GROUND_HALF), vec3(-GROUND_HALF, 0.0, -GROUND_HALF),
+		vec3(0.0, 1.0, 0.0), WHITE,
+	);
+	if (!built.ok) { unreachable; }
+	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
+	if (!uploaded.ok) { unreachable; }
+	const placed: Result<NodeId3D, SceneError> =
+		addMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded.value, added.value);
+	if (!placed.ok) { unreachable; }
+}
+
 function isSkin(): boolean {
 	return shadowCase == Case.SkinNarrow || shadowCase == Case.SkinWide;
 }
@@ -394,13 +434,19 @@ function init(): void {
 		Case.DissolvePremultiplied => ShadowCasting.On,
 		Case.SkinNarrow => ShadowCasting.On,
 		Case.SkinWide => ShadowCasting.On,
+		Case.UnlitGround => ShadowCasting.On,
+		Case.UnlitGroundHalf => ShadowCasting.On,
 	};
 	if (skinControl < 0 || skinControl > 2 || (!isSkin() && skinControl != 0)) {
 		fail("unknown skin control");
 	}
-	const ground: MaterialId = material(isSkin() ? ShadowCasting.Off : ShadowCasting.On,
-		shadowCase != Case.ReceiveOff, ShadowCulling.Main);
-	horizontal(GROUND_HALF, 0.0, WHITE, ground, true);
+	if (isUnlitGround()) {
+		unlitGround();
+	} else {
+		const ground: MaterialId = material(isSkin() ? ShadowCasting.Off : ShadowCasting.On,
+			shadowCase != Case.ReceiveOff, ShadowCulling.Main);
+		horizontal(GROUND_HALF, 0.0, WHITE, ground, true);
+	}
 	if (isSkin()) {
 		skinnedCasters();
 	} else if (shadowCase == Case.Dissolve || shadowCase == Case.DissolveControl ||
@@ -424,7 +470,7 @@ function init(): void {
 		...Transform3D.identity(), rotation: quatBetween(vec3(0.0, 0.0, 1.0), front),
 	}, sun);
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
-	if (shadowCase == Case.HalfOpacity) { shadow.opacity = 0.5; }
+	if (shadowCase == Case.HalfOpacity || shadowCase == Case.UnlitGroundHalf) { shadow.opacity = 0.5; }
 	if (isSkin() && skinControl == 2) { shadow.opacity = 0.0; }
 	if (shadowCase != Case.Detached) {
 		const core: Renderer = pixelArt ? preset.core : forward.core;
@@ -504,13 +550,14 @@ function check(view: CameraView): void {
 	const top: int64 = rgbAt(view, vec3(0.0, CASTER_HEIGHT, 0.0));
 	console.log(`dir shadow: under ${under}, open ${open}, caster top ${top}`);
 	if (green(open) < 240) { fail(`the open ground drew ${open}, darker than full light`); }
+	const half: boolean = shadowCase == Case.HalfOpacity || shadowCase == Case.UnlitGroundHalf;
 	const shadowed: boolean = shadowCase == Case.Full || shadowCase == Case.ShadowOnly ||
-		shadowCase == Case.HalfOpacity || shadowCase == Case.Detached ||
-		shadowCase == Case.BackFaceBothSides;
-	if (shadowed && shadowCase != Case.HalfOpacity && green(under) > 100) {
+		half || shadowCase == Case.Detached || shadowCase == Case.BackFaceBothSides ||
+		shadowCase == Case.UnlitGround;
+	if (shadowed && !half && green(under) > 100) {
 		fail(`no shadow under the caster: ${under} against the open ground's ${open}`);
 	}
-	if (shadowCase == Case.HalfOpacity && (green(under) < 140 || green(under) > 230)) {
+	if (half && (green(under) < 140 || green(under) > 230)) {
 		fail(`half opacity drew ${under} under the caster, not between shadow and light`);
 	}
 	if (!shadowed && under != open) {

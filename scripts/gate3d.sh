@@ -2832,7 +2832,7 @@ run_spot_cookie() {
 
 # Cases are tests/integration/dirShadow.ms `Case` ordinals; 1 (Detached) is the control, and
 # 7 (DissolveControl) the control of 6 (Dissolve), and 8 (BackFace) of 9 (BackFaceBothSides);
-DIR_SHADOW_CASES="0 2 3 4 5 6 8 9 14 15"
+DIR_SHADOW_CASES="0 2 3 4 5 6 8 9 14 15 16 17"
 # The core's keys only (programKeys.txt declares them for no pixel-art row): 11 (CutCardWhole)
 # is the control of 10 (CutCard), 12 an emissive dissolve and 13 a premultiplied one.
 DIR_SHADOW_CORE_CASES="10 12 13"
@@ -2965,7 +2965,7 @@ run_dir_shadow() {
 		return
 	fi
 	for preset in 0 1; do
-		for case in 0 1 2 3 4 5; do
+		for case in 0 1 2 3 4 5 16 17; do
 			log="$WORK/dirShadow.pcf5.$case.$preset.log"
 			status=0
 			VOID_DIR_SHADOW_PIXEL_ART=$preset VOID_DIR_SHADOW_CASE=$case VOID_DIR_SHADOW_PCF5=1 "$exe" \
@@ -2981,7 +2981,7 @@ run_dir_shadow() {
 			fi
 		done
 	done
-	pass "dir-shadow: casters shade receivers in both presets; cast off, receive off, shadow-only, half opacity, a dissolving caster, a flat caster with its own shadow culling, a cut premultiplied card and emissive and premultiplied dissolves hold; the detached, undissolved and uncut controls fail; a perspective camera shades in the core preset and its detached control fails; a Pcf5 sun holds cases 0, 2-5 in both presets and its detached control fails"
+	pass "dir-shadow: casters shade receivers in both presets; cast off, receive off, shadow-only, half opacity, a dissolving caster, a flat caster with its own shadow culling, a cut premultiplied card and emissive and premultiplied dissolves hold; the detached, undissolved and uncut controls fail; a perspective camera shades in the core preset and its detached control fails; an unlit textured ground receives at full and half opacity; a Pcf5 sun holds cases 0, 2-5, 16 and 17 in both presets and its detached control fails"
 	pass "skin-shadow: u16/u32, independent poses, colour/depth/bounds/reupload; 8 controls red"
 }
 
