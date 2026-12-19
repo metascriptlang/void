@@ -24,14 +24,12 @@ import {
 	shadowCoverage,
 	smoothUnionDistance,
 	spriteFs,
-	SOLID_BOX_MODE,
 	UiInput,
 	UiVaryings,
 	uiColor,
 	uiVs,
 	underlineDistance,
 } from "../void2d/shader2d";
-import { UI_MODE_COUNT } from "../void2d/instance";
 
 function near(a: float32, b: float32): boolean { return Math.abs(a - b) < 1.0e-5; }
 
@@ -365,10 +363,10 @@ function boxVaryings(radii: Vec4f, borders: Vec4f, params0: Vec4f, extra: Vec4f)
 	});
 }
 
-function boxColor(v: UiVaryings, p: Vec2f, mode: float32): Vec4f {
+function boxColor(v: UiVaryings, p: Vec2f): Vec4f {
 	const input: UiInput = {
 		vLocalHalf: vec4f(p, v.vLocalHalf.zw),
-		vUvAa: vec4f(v.vUvAa.xyz, mode),
+		vUvAa: v.vUvAa,
 		vRadii: v.vRadii,
 		vBorders: v.vBorders,
 		vParams0: v.vParams0,
@@ -392,30 +390,19 @@ function boxColor(v: UiVaryings, p: Vec2f, mode: float32): Vec4f {
 			colorKey: vec4f(0.0),
 			effectParams: vec4f(0.0),
 		},
-	}, vec2f(0.0), vec2f(0.0));
+	});
 }
 
-test "a box with no corner, border, dash, gradient or shadow takes the solid mode, one past the instance modes" {
-	assert SOLID_BOX_MODE == (UI_MODE_COUNT as float32);
-	const none = vec4f(0.0);
-	assert boxVaryings(none, none, none, none).vUvAa.w == SOLID_BOX_MODE;
-	assert boxVaryings(vec4f(-1.0), vec4f(-2.0), none, none).vUvAa.w == SOLID_BOX_MODE;
-	assert boxVaryings(vec4f(0.0, 0.0, 0.5, 0.0), none, none, none).vUvAa.w == 0.0;
-	assert boxVaryings(none, vec4f(0.0, 1.0, 0.0, 0.0), none, none).vUvAa.w == 0.0;
-	assert boxVaryings(none, none, vec4f(0.0, 1.0, 0.0, 0.0), none).vUvAa.w == 0.0;
-	assert boxVaryings(none, none, vec4f(0.0, 0.0, 1.0, 0.0), none).vUvAa.w == 0.0;
-	assert boxVaryings(none, none, none, vec4f(0.0, 0.0, 0.0, 0.5)).vUvAa.w == 0.0;
-	assert boxVaryings(none, none, vec4f(1.0, 0.0, 0.0, 0.0), none).vUvAa.w == 1.0;
-}
-
-test "the solid mode shades a box exactly as the box mode does, inside, across its edges and outside" {
-	const v = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
+test "a box with no corner, border, dash, gradient or shadow shades as the full box path does" {
+	const plain = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
+	const dashed = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0, 1.0, 0.0, 0.0), vec4f(0.0));
 	const points: float32[] = [-5.2, -4.5, -4.3, -2.0, 0.0, 1.7, 2.4, 2.5, 2.6, 4.4, 4.5, 4.9];
 	for (const x of points) {
 		for (const y of points) {
 			const p = vec2f(x, y);
-			assert boxColor(v, p, SOLID_BOX_MODE) == boxColor(v, p, 0.0);
+			assert boxColor(plain, p) == boxColor(dashed, p);
 		}
 	}
-	assert near(boxColor(v, vec2f(0.0), SOLID_BOX_MODE), vec4f(0.12, 0.24, 0.36, 0.6));
+	assert near(boxColor(plain, vec2f(0.0)), vec4f(0.12, 0.24, 0.36, 0.6));
+	assert boxColor(plain, vec2f(9.0, 0.0)) == vec4f(0.0);
 }
