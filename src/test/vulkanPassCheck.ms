@@ -39,6 +39,9 @@ import {
 	SurfaceError,
 	SurfaceInfo,
 	TRANSFORM_IDENTITY,
+	TRANSFORM_ROTATE_180,
+	TRANSFORM_ROTATE_270,
+	TRANSFORM_ROTATE_90,
 	UNDEFINED_EXTENT,
 	chooseCompositeAlpha,
 	chooseFormat,
@@ -65,7 +68,8 @@ function caps(width: uint32, height: uint32): SurfaceCaps {
 		minHeight: 16,
 		maxWidth: 4096,
 		maxHeight: 4096,
-		transforms: TRANSFORM_IDENTITY,
+		currentTransform: TRANSFORM_IDENTITY,
+		transforms: TRANSFORM_IDENTITY | TRANSFORM_ROTATE_90 | TRANSFORM_ROTATE_180 | TRANSFORM_ROTATE_270,
 		compositeAlpha: ALPHA_OPAQUE,
 		usage: 0x10,
 	};
@@ -172,6 +176,34 @@ test "the extent is the asked one inside the surface's range, else its current o
 	const landscape: SurfaceConfig = { ...config, width: 640, height: 320 };
 	const rotated = planSwapchain(surface(320, 640), landscape);
 	assert rotated.ok && rotated.value.width == 640 && rotated.value.height == 320;
+	assert rotated.value.preTransform == TRANSFORM_IDENTITY && rotated.value.rotation == 0;
+}
+
+function turned(transform: uint32): SurfaceInfo {
+	let info = surface(640, 320);
+	info.caps.currentTransform = transform;
+	return info;
+}
+
+test "a surface the display turns gets a swapchain pre-rotated to it, its extent swapped for a quarter turn, as Godot's" {
+	const config: SurfaceConfig = {
+		format: "bgra8unorm",
+		usage: GPUTextureUsage.RENDER_ATTACHMENT as int32,
+		width: 640,
+		height: 320,
+		presentMode: "fifo",
+	};
+	const quarter = planSwapchain(turned(TRANSFORM_ROTATE_90), config);
+	assert quarter.ok && quarter.value.width == 320 && quarter.value.height == 640;
+	assert quarter.value.preTransform == TRANSFORM_ROTATE_90 && quarter.value.rotation == 90;
+	const half = planSwapchain(turned(TRANSFORM_ROTATE_180), config);
+	assert half.ok && half.value.width == 640 && half.value.height == 320 && half.value.rotation == 180;
+	const threeQuarters = planSwapchain(turned(TRANSFORM_ROTATE_270), config);
+	assert threeQuarters.ok && threeQuarters.value.width == 320 && threeQuarters.value.rotation == 270;
+	let unsupported = turned(TRANSFORM_ROTATE_90);
+	unsupported.caps.transforms = TRANSFORM_IDENTITY;
+	const identity = planSwapchain(unsupported, config);
+	assert identity.ok && identity.value.width == 640 && identity.value.preTransform == TRANSFORM_IDENTITY;
 }
 
 test "composite alpha takes opaque, pre, post, inherit in that order" {

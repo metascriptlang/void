@@ -37,6 +37,9 @@ export const PRESENT_FIFO: uint32 = 2;
 export const PRESENT_FIFO_RELAXED: uint32 = 3;
 
 export const TRANSFORM_IDENTITY: uint32 = 0x1;
+export const TRANSFORM_ROTATE_90: uint32 = 0x2;
+export const TRANSFORM_ROTATE_180: uint32 = 0x4;
+export const TRANSFORM_ROTATE_270: uint32 = 0x8;
 
 export const ALPHA_OPAQUE: uint32 = 0x1;
 export const ALPHA_PRE_MULTIPLIED: uint32 = 0x2;
@@ -59,6 +62,7 @@ export struct SurfaceCaps {
 	minHeight: uint32;
 	maxWidth: uint32;
 	maxHeight: uint32;
+	currentTransform: uint32;
 	transforms: uint32;
 	compositeAlpha: uint32;
 	usage: uint32;
@@ -91,6 +95,8 @@ export struct SwapchainPlan {
 	height: uint32;
 	imageCount: uint32;
 	usage: uint32;
+	preTransform: uint32;
+	rotation: int32;
 	compositeAlpha: uint32;
 	presentMode: uint32;
 }
@@ -191,6 +197,23 @@ export function chooseCompositeAlpha(supported: uint32): uint32 {
 	stop(`the surface supports no composite alpha mode (flags ${supported})`);
 }
 
+export function rotationDegrees(transform: uint32): int32 {
+	if (transform == TRANSFORM_ROTATE_90) { return 90; }
+	if (transform == TRANSFORM_ROTATE_180) { return 180; }
+	if (transform == TRANSFORM_ROTATE_270) { return 270; }
+	return 0;
+}
+
+function preTransformOf(caps: SurfaceCaps): uint32 {
+	const current = caps.currentTransform;
+	const turn = current == TRANSFORM_ROTATE_90 || current == TRANSFORM_ROTATE_180 || current == TRANSFORM_ROTATE_270;
+	if (turn && (caps.transforms & current) != 0) { return current; }
+	if ((caps.transforms & TRANSFORM_IDENTITY) == 0) {
+		stop(`the surface supports neither its current transform ${current} as a rotation nor the identity (transforms ${caps.transforms})`);
+	}
+	return TRANSFORM_IDENTITY;
+}
+
 export function planSwapchain(info: SurfaceInfo, config: SurfaceConfig): Result<SwapchainPlan, SurfaceError> {
 	const caps = info.caps;
 	const format = chooseFormat(info.formats, config.format);
@@ -198,9 +221,7 @@ export function planSwapchain(info: SurfaceInfo, config: SurfaceConfig): Result<
 	if ((usage & ~caps.usage) != 0) {
 		stop(`GPUCanvasConfiguration.usage ${config.usage} needs image usage ${usage}, beyond the surface's ${caps.usage}`);
 	}
-	if ((caps.transforms & TRANSFORM_IDENTITY) == 0) {
-		stop(`the surface does not support the identity transform (transforms ${caps.transforms}), which the swapchain presents at`);
-	}
+	const preTransform = preTransformOf(caps);
 	let width = config.width as uint32;
 	let height = config.height as uint32;
 	const fits = width >= caps.minWidth && width <= caps.maxWidth && height >= caps.minHeight && height <= caps.maxHeight;
@@ -212,6 +233,11 @@ export function planSwapchain(info: SurfaceInfo, config: SurfaceConfig): Result<
 		height = caps.currentHeight;
 	}
 	if (width == 0 || height == 0) { return Result.err(SurfaceError.ZeroExtent); }
+	if (preTransform == TRANSFORM_ROTATE_90 || preTransform == TRANSFORM_ROTATE_270) {
+		const logicalWidth = width;
+		width = height;
+		height = logicalWidth;
+	}
 	const presentMode = choosePresentMode(info.presentModes, config.presentMode);
 	return Result.ok({
 		format: format,
@@ -221,6 +247,8 @@ export function planSwapchain(info: SurfaceInfo, config: SurfaceConfig): Result<
 		height: height,
 		imageCount: chooseImageCount(caps, presentMode),
 		usage: usage,
+		preTransform: preTransform,
+		rotation: rotationDegrees(preTransform),
 		compositeAlpha: chooseCompositeAlpha(caps.compositeAlpha),
 		presentMode: presentMode,
 	});
@@ -238,6 +266,7 @@ export function querySurface(surface: uint64): Result<SurfaceInfo, SurfaceError>
 			minHeight: vulkanSurfaceCapability(surface, 5),
 			maxWidth: vulkanSurfaceCapability(surface, 6),
 			maxHeight: vulkanSurfaceCapability(surface, 7),
+			currentTransform: vulkanSurfaceCapability(surface, 8),
 			transforms: vulkanSurfaceCapability(surface, 9),
 			compositeAlpha: vulkanSurfaceCapability(surface, 10),
 			usage: vulkanSurfaceCapability(surface, 11),
@@ -269,6 +298,8 @@ export function newSwapchain(surface: uint64, config: SurfaceConfig): Swapchain 
 			height: 0,
 			imageCount: 0,
 			usage: 0,
+			preTransform: 0,
+			rotation: 0,
 			compositeAlpha: 0,
 			presentMode: 0,
 		},
@@ -294,7 +325,7 @@ export function configureSurface(ref chain: Swapchain): Result<void, SurfaceErro
 		plan.height,
 		plan.imageCount,
 		plan.usage,
-		TRANSFORM_IDENTITY,
+		plan.preTransform,
 		plan.compositeAlpha,
 		plan.presentMode,
 	));

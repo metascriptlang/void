@@ -127,6 +127,9 @@ export function surfaceWidth(surface: uint64): int32 { return screens[screenAt(s
 @exportName("voidVulkanSurfaceHeight")
 export function surfaceHeight(surface: uint64): int32 { return screens[screenAt(surface, "voidVulkanSurfaceHeight")].chain.plan.height as int32; }
 
+@exportName("voidVulkanSurfaceRotation")
+export function surfaceRotation(surface: uint64): int32 { return screens[screenAt(surface, "voidVulkanSurfaceRotation")].chain.plan.rotation; }
+
 @exportName("voidVulkanSurfaceClose")
 export function closeSurface(surface: uint64): void {
 	if (holding == surface) { stop(`vulkan window: surface ${surface} closes while it holds an acquired swapchain image`); }
