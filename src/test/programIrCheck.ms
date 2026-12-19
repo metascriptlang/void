@@ -6,6 +6,18 @@ import { programModuleFor } from "../void3d/programIr.ms";
 import { PROGRAM_IR_ROWS } from "../void3d/programIrRows.ms";
 import { GPU3D_PROGRAM_TABLE_LENGTH } from "../void3d/programTableData.ms";
 import { representativePrograms } from "./programRepresentatives";
+import { gpu3dShaderModuleReflection as wgslReflection } from "../void3d/programModules/wgslReflection.ms";
+import { gpu3dShaderModuleReflection as glslEsReflection } from "../void3d/programModules/glsl300esReflection.ms";
+import {
+	doorRegisterPrograms,
+	doorRegisterReflectedPrograms,
+	doorSamplerSlotMask,
+	doorStorageSlotMask,
+	doorTextureSlotMask,
+	doorUniformBlockBytes,
+	doorUniformSlotMask,
+} from "../gpu/doorGpu.ms";
+import { stop } from "../gpu/stop";
 
 function nativeTarget(): ShaderTarget {
 	when (windows) {
@@ -66,5 +78,35 @@ test "each preset, stage and feature's program linked and printed from its stage
 			console.error("program " + String(i) + " " + PROGRAM_IR_ROWS[i] + ": " + difference);
 		}
 		assert difference == "";
+	}
+}
+
+test "each web arm's reflection table holds the bindings and attributes its program links to" {
+	for (const i of representativePrograms()) {
+		const wgsl = sameDescriptor(wgslReflection(i), programModuleFor(i, ShaderTarget.Wgsl));
+		const glslEs = sameDescriptor(glslEsReflection(i), programModuleFor(i, ShaderTarget.Glsl300es));
+		if (wgsl != "" || glslEs != "") {
+			console.error("program " + String(i) + " " + PROGRAM_IR_ROWS[i] + ": wgsl " + wgsl + ", glsl300es " + glslEs);
+		}
+		assert wgsl == "" && glslEs == "";
+	}
+}
+
+test "a program registered with its reflection reads the masks of its module without building it" {
+	for (const i of representativePrograms()) {
+		const built = doorRegisterPrograms((_index: int32): GPUShaderModuleDescriptor =>
+			programModuleFor(i, ShaderTarget.Wgsl), [0]);
+		const reflected = doorRegisterReflectedPrograms(
+			(index: int32): GPUShaderModuleDescriptor => stop("program " + String(index) + " was built"),
+			(_index: int32): GPUShaderModuleDescriptor => wgslReflection(i),
+			[0],
+		);
+		assert doorUniformSlotMask(reflected) == doorUniformSlotMask(built);
+		assert doorTextureSlotMask(reflected) == doorTextureSlotMask(built);
+		assert doorSamplerSlotMask(reflected) == doorSamplerSlotMask(built);
+		assert doorStorageSlotMask(reflected) == doorStorageSlotMask(built);
+		for (let slot = 0; slot < 8; slot++) {
+			assert doorUniformBlockBytes(reflected, slot) == doorUniformBlockBytes(built, slot);
+		}
 	}
 }
