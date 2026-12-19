@@ -471,13 +471,27 @@ export function linksWhileRunning(): boolean {
 
 const framePrograms: Map<int32, int32> = new Map();
 
+function frameSlot(key: ProgramKey, row: int32): int32 {
+	return row * 4 + (key.noRecordMaps ? 1 : 0) + (key.pointLightsOnly ? 2 : 0);
+}
+
+// The door id doorProgram(key) answers, without building: -1 for a frame-light variant not yet
+// linked, which doorProgram would build first.
+export function builtDoorProgram(key: ProgramKey): int32 {
+	if (!declares(key)) { return key.stopOnUndeclared(); }
+	const row: int32 = rowOf(programRows, key.bits());
+	if (!key.noRecordMaps && !key.pointLightsOnly) { return programBase + row; }
+	const held = framePrograms.get(frameSlot(key, row));
+	return held !== undefined ? held : -1;
+}
+
 // Row `row` linked without what `key` says the frame's lights lack, registered at its first draw
 // on the row's own layout.
 function frameProgram(key: ProgramKey, row: int32): int32 {
 	let features: string[] = [];
 	if (key.noRecordMaps) { features.push("NO_RECORD_MAPS"); }
 	if (key.pointLightsOnly) { features.push("POINT_LIGHTS_ONLY"); }
-	const slot: int32 = row * 4 + (key.noRecordMaps ? 1 : 0) + (key.pointLightsOnly ? 2 : 0);
+	const slot: int32 = frameSlot(key, row);
 	const held = framePrograms.get(slot);
 	if (held !== undefined) { return held; }
 	const made: GPUShaderModuleDescriptor = programModuleFor(row, buildTarget(), features);
