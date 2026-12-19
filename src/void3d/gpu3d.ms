@@ -46,6 +46,9 @@ import {
 import { RenderState } from "../gpu/state";
 import { TargetLayout } from "../gpu/target";
 import { gpu3dShaderModule } from "./programModules.ms";
+when (webgpu || webgl2) {
+	import { gpu3dShaderModuleReflection } from "./programModules.ms";
+}
 import { programModuleFor } from "./programIr.ms";
 import { ShaderTarget } from "../shader/layout";
 import { buildTarget } from "../shader/buildTarget";
@@ -61,6 +64,7 @@ import {
 	doorMakeTexture,
 	doorRegisterLayouts,
 	doorRegisterPrograms,
+	doorRegisterReflectedPrograms,
 	doorTextureHeight,
 	doorTextureWidth,
 	doorUpdateTextureOf,
@@ -80,7 +84,11 @@ function registerPrograms(): int32 {
 	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
 		layouts.push(layoutBase + PROGRAM_LAYOUTS[i]);
 	}
-	return doorRegisterPrograms(gpu3dShaderModule, layouts);
+	when (webgpu || webgl2) {
+		return doorRegisterReflectedPrograms(gpu3dShaderModule, gpu3dShaderModuleReflection, layouts);
+	} else {
+		return doorRegisterPrograms(gpu3dShaderModule, layouts);
+	}
 }
 
 let programBase: int32 = registerPrograms();
