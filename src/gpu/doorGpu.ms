@@ -63,6 +63,7 @@ import {
 	voidSwapchainHeight,
 	voidSwapchainRenderView,
 	voidSwapchainResolveView,
+	voidSwapchainRotation,
 	voidSwapchainSampleCount,
 	voidSwapchainWidth,
 } from "../platform/swapchainFrame";
@@ -277,6 +278,11 @@ let viewClasses: Vec<ViewClass> = [];
 // only the clear color and the timestamp writes.
 let screenPass: GPURenderPassDescriptor = { label: null } as GPURenderPassDescriptor;
 let screenDepth: uint32 = 0;
+let turnedColor: GPUTexture = { id: 0 };
+let turnedResolve: GPUTexture = { id: 0 };
+let turnedDepth: GPUTexture = { id: 0 };
+let turnedSamples: int32 = 0;
+let screenTurn: int32 = 0;
 let generation: int32 = 1;
 let everSetUp = false;
 let uniformRing: GPUBuffer = { id: 0 };
@@ -364,6 +370,11 @@ export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	viewClasses.length = 0;
 	screenPass = { label: null } as GPURenderPassDescriptor;
 	screenDepth = 0;
+	turnedColor = { id: 0 };
+	turnedResolve = { id: 0 };
+	turnedDepth = { id: 0 };
+	turnedSamples = 0;
+	screenTurn = 0;
 	cubeImages.length = 0;
 	arrayImages.length = 0;
 	dataImages.length = 0;
@@ -2165,6 +2176,10 @@ function swapchainTexture(): GPUTexture {
 
 // The screen pass's color target as of the last frame that drew it: the whole swapchain buffer.
 export function doorReadScreen(out: Span<uint8>): int32 {
+	if (voidSwapchainRotation() != 0) {
+		const upright: GPUTexture = { id: doorTurnedScreen() };
+		return readTexture(upright, 0, 0, upright.width(), upright.height(), out);
+	}
 	return readTexture(
 		swapchainTexture(),
 		0,
@@ -2393,16 +2408,27 @@ export function doorBeginScreenPass(
 ): void {
 	stopOnOpenPass("beginScreenPass");
 	const swapchain = currentSwapchain();
-	const screen = getCurrentTexture(swapchain).createView({ label: null });
-	const depth = getCurrentDepthTexture();
+	const swapchainColor = getCurrentTexture(swapchain);
+	const turn = voidSwapchainRotation();
+	const quarter = turn == 90 || turn == 270;
+	const width = quarter ? swapchain.height : swapchain.width;
+	const height = quarter ? swapchain.width : swapchain.height;
+	if (turn != 0) {
+		keepTurnedScreen(width, height, swapchainColor.format(), swapchain.sampleCount);
+	} else if (turnedColor.id != 0) {
+		dropTurnedScreen();
+	}
+	const screen = (turn != 0 ? turnedColor : swapchainColor).createView({ label: null });
+	const resolve: GPUTextureView = turn != 0 && turnedResolve.id != 0 ? turnedResolve.createView({ label: null }) : { id: 0 };
+	const depth = turn != 0 ? turnedDepth : getCurrentDepthTexture();
 	if (screenPass.colorAttachments[0].view.id != screen.id || screenDepth != depth.id) {
 		screenPass = { label: null } as GPURenderPassDescriptor;
 		screenPass.colorAttachments[0] = {
 			view: screen,
-			resolveTarget: { id: 0 },
+			resolveTarget: resolve,
 			clearValue: { r: red, g: green, b: blue, a: alpha },
 			loadOp: "clear",
-			storeOp: "store",
+			storeOp: resolve.id != 0 ? "discard" : "store",
 		};
 		if (depth.id != 0) {
 			screenPass.depthStencilAttachment = withStencilOps({
@@ -2421,6 +2447,68 @@ export function doorBeginScreenPass(
 	openPass = PassState.Screen;
 	stencilReference = 0;
 	passViews = [0, 0, 0, 0, 0];
+	passWidth = width;
+	passHeight = height;
+	current = -1;
+	screenTurn = turn;
+}
+
+// Godot's turned swapchain: drawn upright, turned by the compositor's blit before the submit
+// (rendering_device_driver_vulkan.cpp:3872-3888, renderer_compositor_rd.cpp:86-95 @e7cfa29).
+function keepTurnedScreen(width: int32, height: int32, format: GPUTextureFormat, sampleCount: int32): void {
+	const samples = sampleCount == 0 ? 1 : sampleCount;
+	if (turnedColor.id != 0 && turnedColor.width() == width && turnedColor.height() == height &&
+		turnedColor.format() == format && turnedSamples == samples) {
+		return;
+	}
+	dropTurnedScreen();
+	turnedSamples = samples;
+	const size = texture2dSize(width, height);
+	const attachment = GPUTextureUsage.RENDER_ATTACHMENT as int32;
+	const sampled = GPUTextureUsage.TEXTURE_BINDING as int32;
+	turnedColor = makeTexture({ label: "turnedScreen", size: size, format: format,
+		usage: samples > 1 ? attachment : attachment | sampled, sampleCount: samples }, true);
+	if (samples > 1) {
+		turnedResolve = makeTexture({ label: "turnedScreenResolve", size: size, format: format,
+			usage: attachment | sampled, sampleCount: 1 }, true);
+	}
+	const depthFormat = environment().depthFormat;
+	if (depthFormat != null) {
+		turnedDepth = makeTexture({ label: "turnedScreenDepth", size: size, format: depthFormat,
+			usage: attachment, sampleCount: samples }, true);
+	}
+}
+
+function dropTurnedScreen(): void {
+	for (const texture of [turnedColor, turnedResolve, turnedDepth]) {
+		if (texture.id != 0) { untrackTexture(texture.id); texture.destroy(); }
+	}
+	turnedColor = { id: 0 };
+	turnedResolve = { id: 0 };
+	turnedDepth = { id: 0 };
+}
+
+export function doorScreenTurn(): int32 { return screenTurn; }
+export function doorTurnedScreen(): uint32 { return turnedResolve.id != 0 ? turnedResolve.id : turnedColor.id; }
+
+export function doorBeginTurnPass(): void {
+	stopOnOpenPass("beginTurnPass");
+	if (screenTurn == 0) { stop("beginTurnPass with no turned screen pass this frame"); }
+	const swapchain = currentSwapchain();
+	let turnPass = { label: null } as GPURenderPassDescriptor;
+	turnPass.colorAttachments[0] = {
+		view: getCurrentTexture(swapchain).createView({ label: null }),
+		resolveTarget: { id: 0 },
+		clearValue: { r: 0, g: 0, b: 0, a: 1 },
+		loadOp: "clear",
+		storeOp: "store",
+	};
+	turnPass.timestampWrites = timestampsOf("turn");
+	pass = frameEncoder().beginRenderPass(turnPass);
+	frameStats[DOOR_STAT_PASSES]++;
+	openPass = PassState.Screen;
+	stencilReference = 0;
+	passViews = [0, 0, 0, 0, 0];
 	passWidth = swapchain.width;
 	passHeight = swapchain.height;
 	current = -1;
@@ -2435,7 +2523,7 @@ export function doorEndPass(): void {
 	current = -1;
 }
 
-import { frameEnd } from "./frameCommit";
+import { frameEnd, screenHook } from "./frameCommit";
 
 // The frame's end as the door's contract has it: submit, then the registered hooks and the present.
 export function doorCommit(): void {
@@ -2445,6 +2533,11 @@ export function doorCommit(): void {
 
 export function doorSubmitFrame(): void {
 	stopOnOpenPass("commit");
+	if (screenTurn != 0) {
+		screenHook();
+		stopOnOpenPass("commit after the screen hook");
+		screenTurn = 0;
+	}
 	if (timerState() == GPU_TIMER_ON) { timerFrameEnd(frameEncoder()); }
 	device.queue.submit(frameEncoder().finish());
 	encoder = { id: 0 };
