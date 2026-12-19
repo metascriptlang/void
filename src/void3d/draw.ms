@@ -21,6 +21,7 @@ import {
 	vertexLayoutOf,
 	readsInstanceRows,
 	doorProgram,
+	builtDoorProgram,
 	doorLayout,
 	programRow,
 	applyPipeline,
@@ -2521,6 +2522,68 @@ export function holds(
 
 let pipelineMemo: PipelineMemo | null = null;
 
+// A frame that only prepares programs (forwardRenderer precompileFrame) builds them until its
+// budget is spent, then holds back each draw whose program is unbuilt, as Babylon skips a submesh
+// whose effect is not ready (Meshes/mesh.pure.ts:4021-4035 @dafb8b0); one build always runs, so
+// every frame advances.
+class Precompile { until: float64 = 0.0; built: int32 = 0; held: int32 = 0; }
+
+let precompiling: Precompile | null = null;
+
+export function openPrecompile(budgetMs: float64): void {
+	if (precompiling !== null) {
+		console.log("void3d: openPrecompile inside a precompile frame");
+		unreachable;
+	}
+	let p = new Precompile();
+	p.until = performance.now() + budgetMs;
+	precompiling = p;
+}
+
+// The draws this precompile frame held back for an unbuilt program.
+export function closePrecompile(): int32 {
+	const p = precompiling;
+	if (p === null) {
+		console.log("void3d: closePrecompile without openPrecompile");
+		unreachable;
+	}
+	precompiling = null;
+	return p.held;
+}
+
+// Whether `globalProgram`'s shader is made in `context`'s cache.
+function shaderMade(context: DrawContext, globalProgram: int32): boolean {
+	return globalProgram >= 0 && !context.pipelines.closed &&
+		globalProgram < (context.pipelines.shaders.length as int32) &&
+		context.pipelines.shaders[globalProgram] != 0;
+}
+
+// In a precompile frame, builds the item's program and pipeline before its textures are read,
+// since a program does not depend on them; false when the budget holds the draw back.
+function precompiled(
+	context: DrawContext,
+	material: Material,
+	mesh: GpuMesh,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	kept: uint32,
+): boolean {
+	const p = precompiling;
+	if (p === null) { return true; }
+	if (material.appFamily == 0 && !shaderMade(context, builtDoorProgram(program))) {
+		if (p.built > 0 && performance.now() > p.until) {
+			p.held++;
+			return false;
+		}
+		p.built++;
+	}
+	const globalProgram: int32 = material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
+	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
+	const _pipeline: uint32 = context.pipelineOf(globalProgram, mesh, layout, state, targets);
+	return true;
+}
+
 function pipelineOf(
 	this context: DrawContext,
 	doorId: int32,
@@ -2591,6 +2654,7 @@ function drawStaged(
 	if (colored && program.premultiplied != material.program.premultiplied) {
 		stopOnAlphaMismatch(program, declared);
 	}
+	if (!precompiled(context, material, mesh, program, state, targets, kept)) { return; }
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		const texture: TextureId = material.textureOf(role);
 		if (!texture.isTexture()) { continue; }
