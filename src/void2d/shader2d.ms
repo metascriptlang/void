@@ -368,7 +368,6 @@ function spriteMultiSample(slot: int32, uv: Vec2f, b: SpriteMultiBindings): Vec4
 }
 
 export const PATTERN_TIE_BIAS: float32 = 1.0 / 64.0;
-export const SOLID_BOX_MODE: float32 = 6.0;
 export const SDF_EDGE: float32 = 191.0 / 255.0;
 export const SDF_RADIUS: float32 = 8.0;
 
@@ -861,13 +860,9 @@ export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 		floorMod(input.iParams0.w, 2.0) > 0.5;
 	const fill = input.iColorFill;
 	const extra = input.iColorExtra;
-	const radii = input.iUvRadii;
-	const solid = mode == 0.0 && input.iParams0.y <= 0.5 && input.iParams0.z <= 0.5 &&
-		extra.w <= 0.0 && max(max(borders.x, borders.y), max(borders.z, borders.w)) <= 0.0 &&
-		max(max(radii.x, radii.y), max(radii.z, radii.w)) <= 0.0;
 	return {
 		vLocalHalf: vec4f(local - size * 0.5, size * 0.5),
-		vUvAa: vec4f(viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t, aa, solid ? SOLID_BOX_MODE : mode),
+		vUvAa: vec4f(viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t, aa, mode),
 		vRadii: mode == 2.0 ? vec4f(0.0) : input.iUvRadii,
 		vBorders: mode == 0.0 ? vec4f(
 			dilateStroke(borders.x, sx),
@@ -1223,8 +1218,6 @@ export function dashDistance(u: float32, cell: float32, aa: float32): float32 {
 }
 
 export function uiFs(input: UiInput, b: UiBindings): Vec4f {
-	const uvDx = dpdx(input.vUvAa.xy);
-	const uvDy = dpdy(input.vUvAa.xy);
 	const d = input.clipDistance;
 	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
 		discard();
@@ -1233,19 +1226,15 @@ export function uiFs(input: UiInput, b: UiBindings): Vec4f {
 	if (clipCoverage <= 0.0) {
 		discard();
 	}
-	const shaded: PixelColor = { color: uiColor(input, b, uvDx, uvDy), uv: input.vUvAa.xy };
+	const shaded: PixelColor = { color: uiColor(input, b), uv: input.vUvAa.xy };
 	return hook(shaded).color * clipCoverage;
 }
 
-export function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
+export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	const p = input.vLocalHalf.xy;
 	const half = input.vLocalHalf.zw;
 	const aa = input.vUvAa.z;
 	const mode = (input.vUvAa.w + 0.5) as int32;
-	if (mode == (SOLID_BOX_MODE as int32)) {
-		const alpha = input.vFill.w * coverageFromDistance(roundedRectDistance(p, half, 0.0), aa);
-		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
-	}
 	if (mode == 3) {
 		const radii = clamp(input.vBorders, vec4f(0.0), vec4f(min(half.x, half.y)));
 		const coverage = coverageFromDistance(
@@ -1319,6 +1308,13 @@ export function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f)
 	let halfBox = half;
 	const filled = mode == 0 && input.vParams0.y > 0.5;
 	const shadowed = !filled && extra.w > 0.0;
+	const borderless = max(max(input.vBorders.x, input.vBorders.y),
+		max(input.vBorders.z, input.vBorders.w)) <= 0.0;
+	const unrounded = max(max(radiiIn.x, radiiIn.y), max(radiiIn.z, radiiIn.w)) <= 0.0;
+	if (mode == 0 && !filled && !shadowed && input.vParams0.x <= 0.5 && borderless && unrounded) {
+		const alpha = input.vFill.w * coverageFromDistance(roundedRectDistance(p, half, 0.0), aa);
+		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
+	}
 	if (shadowed && input.vParams1.w <= 0.5) {
 		halfBox = half - (vec2f(3.0 * input.vParams1.z) + abs(input.vParams1.xy));
 	}
@@ -1351,7 +1347,8 @@ export function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f)
 		let coverage = textureSample(b.uiTex, b.uiSmp, input.vUvAa.xy).x;
 		if (input.vParams0.x > 0.5) {
 			const pageSize = vec2f(textureDimensions(b.uiTex, 0));
-			coverage = sdfCoverage(coverage, sdfTexelsPerPixel(uvDx, uvDy, pageSize));
+			coverage = sdfCoverage(coverage, sdfTexelsPerPixel(
+				dpdx(input.vUvAa.xy), dpdy(input.vUvAa.xy), pageSize));
 		}
 		// A picture's mask (RAW_COVERAGE_FLAG) is a shape, not text: it takes the coverage its mesh
 		// would, as Skia keeps its glyph mask gamma off path masks.
@@ -1570,8 +1567,6 @@ export function uiPlainVs(input: UiAttributes, b: UiVertexBindings): UiPlainVary
 }
 
 export function uiPlainFs(input: UiPlainInput, b: UiBindings): Vec4f {
-	const uvDx = dpdx(input.vUvAa.xy);
-	const uvDy = dpdy(input.vUvAa.xy);
 	const d = input.clipDistance;
 	if (min(min(d.x, d.y), min(d.z, d.w)) < 0.0) {
 		discard();
@@ -1590,7 +1585,7 @@ export function uiPlainFs(input: UiPlainInput, b: UiBindings): Vec4f {
 		clipRound: vec4f(0.0),
 		clipCorners: vec4f(0.0),
 		vPixel: input.vPixel,
-	}, b, uvDx, uvDy), uv: input.vUvAa.xy };
+	}, b), uv: input.vUvAa.xy };
 	return hook(shaded).color;
 }
 
