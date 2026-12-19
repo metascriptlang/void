@@ -24,9 +24,14 @@ import {
 	shadowCoverage,
 	smoothUnionDistance,
 	spriteFs,
+	SOLID_BOX_MODE,
+	UiInput,
+	UiVaryings,
+	uiColor,
 	uiVs,
 	underlineDistance,
 } from "../void2d/shader2d";
+import { UI_MODE_COUNT } from "../void2d/instance";
 
 function near(a: float32, b: float32): boolean { return Math.abs(a - b) < 1.0e-5; }
 
@@ -332,4 +337,85 @@ test "a focal radial's t puts the point on the circle of radius t centred at (1 
 	const pair: Vec4f[] = [RED4, BLUE4];
 	assert near(rampAt(6.0, f, [0.0, 1.0], pair, vec2f(0.75, 0.0)), vec4f(0.5, 0.0, 0.5, 1.0));
 	assert near(rampAt(6.0, f, [0.0, 1.0], pair, vec2f(2.0, 0.0)), BLUE4);
+}
+
+function boxVaryings(radii: Vec4f, borders: Vec4f, params0: Vec4f, extra: Vec4f): UiVaryings {
+	return uiVs({
+		corner: vec2f(0.0, 0.0),
+		iAffine: vec4f(1.5, 0.0, 0.0, 1.5),
+		iOriginSize: vec4f(10.0, 20.0, 9.0, 5.0),
+		iUvRadii: radii,
+		iBorders: borders,
+		iParams0: params0,
+		iParams1: vec4f(0.0),
+		iColorFill: vec4f(0.2, 0.4, 0.6, 0.6),
+		iColorBorder: vec4f(0.9, 0.1, 0.3, 1.0),
+		iColorExtra: extra,
+		iClipRect: vec4f(0.0, 0.0, 100.0, 100.0),
+	}, {
+		ui_params: {
+			viewport: vec4f(100.0, 100.0, 0.0, 1.0),
+			clipU: vec4f(0.0),
+			clipV: vec4f(0.0),
+			clipRoundU: vec4f(0.0),
+			clipRoundV: vec4f(0.0),
+			clipRadii: vec4f(0.0),
+			shift: vec4f(0.0),
+		},
+	});
+}
+
+function boxColor(v: UiVaryings, p: Vec2f, mode: float32): Vec4f {
+	const input: UiInput = {
+		vLocalHalf: vec4f(p, v.vLocalHalf.zw),
+		vUvAa: vec4f(v.vUvAa.xyz, mode),
+		vRadii: v.vRadii,
+		vBorders: v.vBorders,
+		vParams0: v.vParams0,
+		vParams1: v.vParams1,
+		vFill: v.vFill,
+		vBorder: v.vBorder,
+		vExtra: v.vExtra,
+		clipDistance: vec4f(1.0),
+		clipRound: vec4f(0.0),
+		clipCorners: vec4f(0.0),
+		vPixel: vec2f(0.0),
+	};
+	return uiColor(input, {
+		uiTex: filled(1, 1, vec4f(1.0)),
+		uiSmp: { nearest: true, wrap: Wrap.Clamp },
+		ui_fx: {
+			gammaRatios: vec4f(0.0),
+			textParams: vec4f(0.0),
+			colorMatrix: mat4x4f(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0)),
+			colorAdd: vec4f(0.0),
+			colorKey: vec4f(0.0),
+			effectParams: vec4f(0.0),
+		},
+	}, vec2f(0.0), vec2f(0.0));
+}
+
+test "a box with no corner, border, dash, gradient or shadow takes the solid mode, one past the instance modes" {
+	assert SOLID_BOX_MODE == (UI_MODE_COUNT as float32);
+	const none = vec4f(0.0);
+	assert boxVaryings(none, none, none, none).vUvAa.w == SOLID_BOX_MODE;
+	assert boxVaryings(vec4f(-1.0), vec4f(-2.0), none, none).vUvAa.w == SOLID_BOX_MODE;
+	assert boxVaryings(vec4f(0.0, 0.0, 0.5, 0.0), none, none, none).vUvAa.w == 0.0;
+	assert boxVaryings(none, vec4f(0.0, 1.0, 0.0, 0.0), none, none).vUvAa.w == 0.0;
+	assert boxVaryings(none, none, vec4f(0.0, 1.0, 0.0, 0.0), none).vUvAa.w == 0.0;
+	assert boxVaryings(none, none, vec4f(0.0, 0.0, 1.0, 0.0), none).vUvAa.w == 0.0;
+	assert boxVaryings(none, none, none, vec4f(0.0, 0.0, 0.0, 0.5)).vUvAa.w == 0.0;
+	assert boxVaryings(none, none, vec4f(1.0, 0.0, 0.0, 0.0), none).vUvAa.w == 1.0;
+}
+
+test "the solid mode shades a box exactly as the box mode does, inside, across its edges and outside" {
+	const v = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
+	const points: float32[] = [-5.2, -4.5, -4.3, -2.0, 0.0, 1.7, 2.4, 2.5, 2.6, 4.4, 4.5, 4.9];
+	for (const x of points) {
+		for (const y of points) {
+			const p = vec2f(x, y);
+			assert boxColor(v, p, SOLID_BOX_MODE) == boxColor(v, p, 0.0);
+		}
+	}
+	assert near(boxColor(v, vec2f(0.0), SOLID_BOX_MODE), vec4f(0.12, 0.24, 0.36, 0.6));
 }
