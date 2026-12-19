@@ -165,9 +165,22 @@ function append(into: ShaderModule, from: ShaderModule): void {
 	}
 }
 
+const parsedStages: Map<string, ShaderModule> = new Map();
+
+// A stage text is parsed once per process and each program specializes a copy of it, as Heaps
+// unserializes a shader's source once per class and specializes instances from it
+// (hxsl/Shader.hx:22-33, hxsl/SharedShader.hx:50-61, :142-199 @25f9a88f).
+function parsedStage(text: string): Result<ShaderModule, string> {
+	const held = parsedStages.get(text);
+	if (held !== undefined) { return Result.ok(held); }
+	const lowered = irFromText(text);
+	if (lowered.ok) { parsedStages.set(text, lowered.value); }
+	return lowered;
+}
+
 export function stageModule(text: string, on: string[], what: string):
 	Result<ShaderModule, string> {
-	const lowered = irFromText(text);
+	const lowered = parsedStage(text);
 	if (!lowered.ok) { return Result.err(what + ": " + lowered.error); }
 	const specialized = specialize(lowered.value, on);
 	if (!specialized.ok) { return Result.err(what + ": " + specialized.error); }
