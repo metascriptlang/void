@@ -368,6 +368,7 @@ function spriteMultiSample(slot: int32, uv: Vec2f, b: SpriteMultiBindings): Vec4
 }
 
 export const PATTERN_TIE_BIAS: float32 = 1.0 / 64.0;
+export const SOLID_BOX_MODE: float32 = 6.0;
 export const SDF_EDGE: float32 = 191.0 / 255.0;
 export const SDF_RADIUS: float32 = 8.0;
 
@@ -860,9 +861,13 @@ export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 		floorMod(input.iParams0.w, 2.0) > 0.5;
 	const fill = input.iColorFill;
 	const extra = input.iColorExtra;
+	const radii = input.iUvRadii;
+	const solid = mode == 0.0 && input.iParams0.y <= 0.5 && input.iParams0.z <= 0.5 &&
+		extra.w <= 0.0 && max(max(borders.x, borders.y), max(borders.z, borders.w)) <= 0.0 &&
+		max(max(radii.x, radii.y), max(radii.z, radii.w)) <= 0.0;
 	return {
 		vLocalHalf: vec4f(local - size * 0.5, size * 0.5),
-		vUvAa: vec4f(viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t, aa, mode),
+		vUvAa: vec4f(viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t, aa, solid ? SOLID_BOX_MODE : mode),
 		vRadii: mode == 2.0 ? vec4f(0.0) : input.iUvRadii,
 		vBorders: mode == 0.0 ? vec4f(
 			dilateStroke(borders.x, sx),
@@ -1232,11 +1237,15 @@ export function uiFs(input: UiInput, b: UiBindings): Vec4f {
 	return hook(shaded).color * clipCoverage;
 }
 
-function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
+export function uiColor(input: UiInput, b: UiBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
 	const p = input.vLocalHalf.xy;
 	const half = input.vLocalHalf.zw;
 	const aa = input.vUvAa.z;
 	const mode = (input.vUvAa.w + 0.5) as int32;
+	if (mode == (SOLID_BOX_MODE as int32)) {
+		const alpha = input.vFill.w * coverageFromDistance(roundedRectDistance(p, half, 0.0), aa);
+		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
+	}
 	if (mode == 3) {
 		const radii = clamp(input.vBorders, vec4f(0.0), vec4f(min(half.x, half.y)));
 		const coverage = coverageFromDistance(
