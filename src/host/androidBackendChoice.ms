@@ -45,6 +45,7 @@ extern function voidAndroidGlesGfxSetup(): void;
 extern function voidAndroidGlesSwapchainWidth(): int32;
 extern function voidAndroidGlesSwapchainHeight(): int32;
 extern function voidAndroidGlesSwapchainSampleCount(): int32;
+extern function voidAndroidGlesSwapchainRotation(): int32;
 extern function voidAndroidGlesSwapchainRenderView(): Ptr<void> | null;
 extern function voidAndroidGlesSwapchainResolveView(): Ptr<void> | null;
 extern function voidAndroidGlesSwapchainDepthStencilView(): Ptr<void> | null;
@@ -63,6 +64,7 @@ extern function voidAndroidVkGfxSetup(): void;
 extern function voidAndroidVkSwapchainWidth(): int32;
 extern function voidAndroidVkSwapchainHeight(): int32;
 extern function voidAndroidVkSwapchainSampleCount(): int32;
+extern function voidAndroidVkSwapchainRotation(): int32;
 extern function voidAndroidVkSwapchainRenderView(): Ptr<void> | null;
 extern function voidAndroidVkSwapchainResolveView(): Ptr<void> | null;
 extern function voidAndroidVkSwapchainDepthStencilView(): Ptr<void> | null;
@@ -365,6 +367,9 @@ export function swapchainHeight(): int32 { return onVulkan() ? voidAndroidVkSwap
 export function swapchainSampleCount(): int32 {
 	return onVulkan() ? voidAndroidVkSwapchainSampleCount() : voidAndroidGlesSwapchainSampleCount();
 }
+
+@exportName("voidSwapchainRotation")
+export function swapchainRotation(): int32 { return onVulkan() ? voidAndroidVkSwapchainRotation() : voidAndroidGlesSwapchainRotation(); }
 
 @exportName("voidSwapchainRenderView")
 export function swapchainRenderView(): Ptr<void> | null {

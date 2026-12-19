@@ -11,6 +11,7 @@ void voidVulkanSurfacePresent(uint64_t surface);
 uint64_t voidVulkanSurfaceView(uint64_t surface);
 int32_t voidVulkanSurfaceWidth(uint64_t surface);
 int32_t voidVulkanSurfaceHeight(uint64_t surface);
+int32_t voidVulkanSurfaceRotation(uint64_t surface);
 void voidVulkanSurfaceClose(uint64_t surface);
 
 static int s_samples;
@@ -53,6 +54,7 @@ void voidWindowSurfaceDestroy(void) {
 int32_t voidSwapchainWidth(void) { return voidVulkanSurfaceWidth(s_surface); }
 int32_t voidSwapchainHeight(void) { return voidVulkanSurfaceHeight(s_surface); }
 int32_t voidSwapchainSampleCount(void) { return s_samples; }
+int32_t voidSwapchainRotation(void) { return voidVulkanSurfaceRotation(s_surface); }
 void *voidSwapchainRenderView(void) { return (void *)(uintptr_t)voidVulkanSurfaceView(s_surface); }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }

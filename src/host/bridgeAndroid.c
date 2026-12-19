@@ -213,6 +213,7 @@ void voidGfxSetup(void) {
 int32_t voidSwapchainWidth(void) { return voidViewsFbWidth(); }
 int32_t voidSwapchainHeight(void) { return voidViewsFbHeight(); }
 int32_t voidSwapchainSampleCount(void) { return voidViewsSampleCount(); }
+int32_t voidSwapchainRotation(void) { return 0; }
 void *voidSwapchainRenderView(void) { return NULL; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }
