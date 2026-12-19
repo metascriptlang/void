@@ -115,6 +115,7 @@ import "./dirShadowCheck";
 import "./shadowFlagsCheck";
 import "./materialStencilCheck";
 import "./materialStencilApplyCheck";
+import "./precompileFrameCheck";
 import "./cascadesCheck";
 import "./cascadeShadowCheck";
 import "./clusterAssignCheck";
