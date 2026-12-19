@@ -611,16 +611,20 @@ Where neither has the concern, the backend goes elsewhere. Heaps' `VulkanDriver.
 - **Mobile driver workarounds:** Dawn's vendor toggles (`PhysicalDeviceVk.cpp:1025-1417`).
 - **Validation layer:** wgpu `100c142` probes for it before enabling it (`instance.rs:847-915`),
   which also works from an APK.
-- **Android pre-rotation:** the swapchain presents at identity and the compositor rotates, as
-  Dawn does (`SwapChainVk.cpp:326-331`), and `VK_SUBOPTIMAL_KHR` counts as success on acquire and
-  present, as in Dawn (482-486) and Godot `876b290` (`rendering_device_driver_vulkan.cpp:2826-2842`),
-  so a rotated display does not recreate the swapchain every frame. The swapchain takes the
-  configured size whenever it lies in the surface's image-extent range, as Dawn does (279-286),
-  because a rotated Android surface reports `currentExtent` in the display's native orientation;
-  only a size outside the range falls back to `currentExtent`. Godot pre-rotates instead
-  (3235-3282) and turns the image in its final compositor blit; the door draws straight into the
-  swapchain image and has no such blit. Godot's path becomes worth its extra pass once a rotated
-  device measures the compositor's rotation as a cost.
+- **Android pre-rotation:** the swapchain takes the surface's `currentTransform` as its
+  `preTransform` and the window's extent swapped for a quarter turn, as Godot `e7cfa29` does
+  (`rendering_device_driver_vulkan.cpp:3756-3760, 3872-3888`); the door draws the screen pass
+  upright into a texture at the window's size, and the host's screen hook (`src/host/screenTurn.ms`)
+  turns it into the swapchain image before the submit, as Godot's compositor blit does
+  (`renderer_compositor_rd.cpp:86-95`). Presenting at identity, as Dawn (`SwapChainVk.cpp:326-331`)
+  and Impeller do, left the turn to the display: on the Seeker (Mali-G615, MediaTek) that switches
+  SurfaceFlinger to its decoupled timing, and a frame reached the screen 30.6 ms after its queue
+  against GLES's 14.7; with the turn 22.0 ms, for 0.63 ms of GPU
+  (`~/metascript/.wt/traces/void-vulkan/vulkan-present-latency.md`). `VK_SUBOPTIMAL_KHR` still
+  counts as success on acquire and present, as in Dawn (482-486) and Godot `876b290`
+  (`rendering_device_driver_vulkan.cpp:2826-2842`). The swapchain takes the configured size whenever
+  it lies in the surface's image-extent range, as Dawn does (279-286); only a size outside the range
+  falls back to `currentExtent`.
 - **A frame's submits:** Impeller `6c7c938` (`context_vk.cc:726-748`,
   `khr_swapchain_impl_vk.cc:417-494`), as Godot splits the swapchain into its own command buffer
   (`rendering_device.h:203-207`). At `getCurrentTexture` the frame's work so far is submitted with
