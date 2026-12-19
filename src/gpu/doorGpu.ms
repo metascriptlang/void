@@ -205,6 +205,7 @@ export struct DoorLayout { buffers: GPUVertexBufferLayout[GPU_MAX_VERTEX_BUFFERS
 
 export struct DoorProgram {
 	source: (index: int32) => GPUShaderModuleDescriptor;
+	reflection: (index: int32) => GPUShaderModuleDescriptor;
 	index: int32;
 	layout: int32;
 	derived: boolean;
@@ -603,10 +604,21 @@ export function doorRegisterPrograms(
 	source: (index: int32) => GPUShaderModuleDescriptor,
 	layoutIds: Readonly<Span<int32>>,
 ): int32 {
+	return doorRegisterReflectedPrograms(source, source, layoutIds);
+}
+
+// As doorRegisterPrograms, with the masks read from `reflection(i)`, whose bindings are those of
+// `source(i)` with no stage built, so a material made before its first draw builds no program.
+export function doorRegisterReflectedPrograms(
+	source: (index: int32) => GPUShaderModuleDescriptor,
+	reflection: (index: int32) => GPUShaderModuleDescriptor,
+	layoutIds: Readonly<Span<int32>>,
+): int32 {
 	const base = programs.length as int32;
 	for (let i = 0; i < layoutIds.length; i++) {
 		programs.push({
 			source,
+			reflection,
 			index: i as int32,
 			layout: layoutIds[i],
 			derived: false,
@@ -621,7 +633,7 @@ export function doorRegisterPrograms(
 }
 
 function derivedProgram(program: int32, record: DoorProgram): DoorProgram {
-	const reflected = record.source(record.index);
+	const reflected = record.reflection(record.index);
 	let uniformMask: uint32 = 0;
 	let textureMask: uint32 = 0;
 	let samplerMask: uint32 = 0;
