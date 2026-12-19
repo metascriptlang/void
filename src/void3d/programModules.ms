@@ -336,6 +336,15 @@ when (webgpu || webgl2) {
 	export function gpu3dShaderModule(index: int32): GPUShaderModuleDescriptor {
 		return irProgramModule(index);
 	}
+	when (webgpu) {
+		export {
+			gpu3dShaderModuleReflection,
+		} from "./programModules/wgslReflection.ms";
+	} else when (webgl2) {
+		export {
+			gpu3dShaderModuleReflection,
+		} from "./programModules/glsl300esReflection.ms";
+	}
 } else {
 
 when (android && !voidVulkan && !voidGles3) {
