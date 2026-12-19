@@ -296,6 +296,7 @@ import "./shaderInterfaceCheck";
 import "./shaderEmitCheck";
 import "./shaderStdCheck";
 import "./shader2dCheck";
+import "./screenTurnCheck";
 import "./shader2dAppHookCheck";
 import "./shader2dAppCheck";
 import "./shaderCalleeCheck";
