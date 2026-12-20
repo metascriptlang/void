@@ -303,7 +303,7 @@ filter and a multiplier.
 Godot has curl-noise turbulence that **steers** the velocity direction (`PPM:1048-1053, 2288-2296`).
 void3d has Godot's turbulence (`VP:95-107`). **Conflict**: the two use different algorithms and
 cannot be lowered into each other. Unity's Noise stays the authored module, and Godot's turbulence
-is the separately named `turbulence` module (since 2026-12-11; docs/PARTICLES.md).
+is the separately named `turbulence` module (since 2026-12-11; docs/PARTICLES.md). Both sample Godot's noise shape on FastNoiseLite's integer hash since 2026-12-21, so a CPU and a GPU emitter agree (docs/PARTICLES.md, T2).
 
 ### 1.17 Collision (PSM:9586; YAML `CollisionModule`)
 

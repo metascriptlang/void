@@ -139,12 +139,21 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   `~/metascript/.wt/traces/void-particles/gpu-executor.md`): a step is four dispatches in one compute
   pass, init up to a snapshot of the dead count (`VFXInit.template:117-121`), args, an indirect update
   over hanabi's ping-pong alive list (a sparse system pays for its live particles, not its capacity),
-  and finish. `src/test/particleExecutorCheck.ms` holds the two targets within 1e-3 on Metal: 1272
-  live particles after 90 steps, worst difference 3.8e-6 (m1m, 2026-12-21). Godot's turbulence hash
-  does not agree across targets: `fract` of a lattice dot product loses its bits as the coordinate
-  grows, and `noise_3x`'s sheets sit at w = ±3547.8, where Metal and C give unrelated values (CPU
-  -0.164, GPU -0.027 at one point; 2e-5 apart at w = 0). Unity truncates the lattice domain before
-  hashing (`VFXNoise.hlsl:95,110,138`). Which fix to take is with the person (card Open decisions).
+  and finish. `src/test/particleExecutorCheck.ms` on Metal (m1m, 2026-12-21): without turbulence
+  the two targets follow each other for 90 steps (1272 live particles, worst 1.2e-6); with
+  turbulence one step from the same state stays within the curl's float32 precision (p99 6.5e-4,
+  worst 3.6e-3 of the vector's length), since a chaotic field parts two targets an ulp apart over
+  many steps, as Niagara's per-target determinism allows.
+- **The noise field hashes integers** (`src/particles/noise.ms`; ledger `gpu-executor.md` R8-R12,
+  the person's choice 2026-12-21). Godot's `grad` is `fract` of float dot products: its error grows
+  with the coordinate and `noise_3x`'s sheets sit at w = +-3547.8, so the same GLSL on Metal and in C
+  pointed 0.55 apart (unit vectors). The corner hash is FastNoiseLite's (`FastNoiseLite.glsl:341-357`
+  @785f37a, Godot's own CPU noise), the sheets differ by salt, and the time drift is split on the CPU
+  in float64 into whole lattice cells (mod 2^16) and a fraction. Godot's skew, fade, central
+  differences and contrast stay, and the swirl keeps its size (curl cosine 0.912 against Godot's
+  0.902 at 0.1 apart). The field is a different random pattern of the same kind; the Noise module
+  samples it too. Cost: 294-297 ns per curl on the CPU against Godot's 256-260 (m1m, `--release`,
+  1M curls); the GPU side is unmeasured.
 - **Strips**: a ring of slots per strip with an atomic head and count (Unity `UpdateStrips.compute:27`).
 - **T1** is Heaps `GpuParticles`: a 48 B record per particle, the motion in closed form in the vertex
   shader (`h3d/shader/GpuParticle.hx:59-109`), dirty-range upload, analytic bounds; new randoms per
