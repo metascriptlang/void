@@ -1731,6 +1731,7 @@ export function addTexture(
 // last holder lets go, so a rebuild copies the same image again. While the entry is Pending, what
 // samples the texture draws nothing (Bevy RetryNextUpdate, render_asset.rs:22; Babylon
 // mesh.pure.ts:4023), and takeArrivedImages gives it its pixels. A Failed entry is refused by name.
+// The same image with the same sampling is the same texture, held once more.
 export function addImageTexture(
 	context: DrawContext,
 	entry: ImageEntry,
@@ -1740,6 +1741,11 @@ export function addImageTexture(
 	if (context.closed) { stopOnClosedContext("addImageTexture"); }
 	const state: LoadState = entry.loadState();
 	if (state == LoadState.Failed) { return Result.err(TextureUploadError.ImageFailed); }
+	const shared: int32 = sharedImageSlot(context, entry, filter, wrap);
+	if (shared >= 0) {
+		context.textureHolders[shared] = context.textureHolders[shared] + 1;
+		return Result.ok(context.issuedTextureAt(shared));
+	}
 	const index: int32 = claimTexture(context, {
 		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
 	}, null, TextureAlpha.Straight);
@@ -1755,6 +1761,17 @@ export function addImageTexture(
 		return Result.err(uploaded.error);
 	}
 	return Result.ok(context.issuedTextureAt(index));
+}
+
+// The slot already drawing `entry` with this sampling, or -1: one GPU image per image and sampling
+// (Babylon baseTexture.pure.ts:654-690), counted by its holders.
+function sharedImageSlot(context: DrawContext, entry: ImageEntry, filter: FilterMode, wrap: Wrap): int32 {
+	for (let i = 0; i < (context.textureImages.length as int32); i++) {
+		const image: ImageEntry | null = context.textureImages[i];
+		if (image === null || image !== entry) { continue; }
+		if (context.textureData[i].filter == filter && context.textureData[i].wrap == wrap) { return i; }
+	}
+	return -1;
 }
 
 // The image slot `index` still waits for. A slot freed since, or claimed again, waits for none.
