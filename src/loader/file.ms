@@ -249,11 +249,15 @@ when (emcc) {
 		return read.ok ? Result.ok(read.value) : Result.err(read.error.message);
 	}
 
-	function sourceBytes(url: string): Result<Buffer, string> {
+	// The bytes of a URL already in memory, or null for a file the pool reads.
+	function bytesInMemory(url: string): Result<Buffer, string> | null {
 		if (url.startsWith(EMBEDDED)) { return embeddedBytes(url); }
 		if (url.startsWith("data:")) { return dataBytes(url); }
-		if (url.startsWith("file://")) { return localBytes(percentDecoded(url.substring(7))); }
-		return localBytes(url);
+		return null;
+	}
+
+	function localPath(url: string): string {
+		return url.startsWith("file://") ? percentDecoded(url.substring(7)) : url;
 	}
 
 	// A request a native HTTP source answers on its own time (http.ms).
@@ -270,6 +274,45 @@ when (emcc) {
 		hurry(): void {}
 
 		abandon(): void {}
+	}
+
+	// Runs what finished on this thread's loop, which a native frame loop does not turn by itself.
+	extern function msRunOnce(timeoutMs: int32): boolean from "msRunOnce";
+
+	struct LocalRead {
+		error: string;
+		bytes: Buffer;
+	}
+
+	// A file on this machine, read on the pool so a large one does not stop the frame that asks for
+	// it (Bevy's FileAssetReader runs on its IO pool, as http.ms reads a kept file here).
+	class LocalFile extends RemoteFile {
+		private abandoned: boolean = false;
+
+		constructor(path: string) {
+			super();
+			this.readOnPool(path);
+		}
+
+		poll(): void { const _ran = msRunOnce(0); }
+
+		abandon(): void { this.abandoned = true; }
+
+		private async readOnPool(path: string): Promise<void> {
+			const done = await spawn((): LocalRead => {
+				const found = localBytes(path);
+				return found.ok ? { error: "", bytes: found.value } : { error: found.error, bytes: Buffer.alloc(0) };
+			});
+			if (this.abandoned) { return; }
+			if (done.error != "") {
+				this.error = done.error;
+				this.state = LoadState.Failed;
+				return;
+			}
+			this.read = done.bytes;
+			this.ratio = 1.0;
+			this.state = LoadState.Ready;
+		}
 	}
 
 	let openRemote: ((url: string, queued: boolean, revalidate: boolean) => RemoteFile) | null = null;
@@ -295,7 +338,11 @@ when (emcc) {
 				}
 				return;
 			}
-			const found = sourceBytes(source);
+			const found = bytesInMemory(source);
+			if (found === null) {
+				this.remote = new LocalFile(localPath(source));
+				return;
+			}
 			if (!found.ok) { this.fail(found.error); return; }
 			this.read = found.value;
 			this.state = LoadState.Ready;
