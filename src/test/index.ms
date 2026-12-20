@@ -246,6 +246,7 @@ import "./staticShadowCheck";
 import "./imageDecodeCheck";
 import "./imagePortCheck";
 import "./imageLoadCheck";
+import "./gltfLoadCheck";
 import "./coveragePortCheck";
 import "./frameClockPortCheck";
 import "./animationSheetCheck";

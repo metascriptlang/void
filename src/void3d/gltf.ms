@@ -17,6 +17,7 @@ import {
 	vec3, Vec3, Quat, Mat4, Transform, identity, identityQuat, linearToSrgb,
 	decomposed, toMatrix, writeTo,
 } from "../math/math3d";
+import { ImageEntry } from "../assets/imageLoad";
 import { decodeImage, imageFormatOf, ImageError, ImageFormat, Pixels } from "../assets/image";
 import { FilterMode, Wrap } from "../gpu/state";
 import {
@@ -331,6 +332,10 @@ export struct GltfData {
 	meshMaterials: Vec<int32>;
 	materials: Vec<GltfMaterial>;
 	textures: Vec<TextureData>;
+	// The entry holding texture i's image when `GltfFileSystem.openImage` opened one; its
+	// TextureData then has the sampling and no pixels. Shorter than `textures`, or null, past the
+	// last texture the document itself names. Whoever opened the entries keeps them held.
+	textureImages: Vec<ImageEntry | null> | null;
 	nodes: Vec<GltfNode>;
 	sceneRoots: Vec<int32>;
 	animations: Vec<GltfAnimation>;
@@ -353,6 +358,20 @@ struct MaterialRead {
 export interface GltfFileSystem {
 	exists: (path: string) => boolean;
 	getBytes: (path: string) => Vec<uint8>;
+	// Opens an image some texture names, asked once per image, in place of decoding it here; null
+	// answers that this image is decoded here.
+	openImage?: (image: GltfImageSource) => ImageEntry | null;
+}
+
+// Where image `index` of the document lies: at `uri`, or when that is "" in `length` bytes of
+// buffer `buffer` from `offset`. `mime` is "" when the document names none.
+export struct GltfImageSource {
+	index: int32;
+	uri: string;
+	buffer: int32;
+	offset: int32;
+	length: int32;
+	mime: string;
 }
 
 function fileBytes(files: GltfFileSystem, uri: string): Result<Vec<uint8>, GltfError> {
@@ -367,12 +386,36 @@ struct ImageView {
 	length: int32;
 	format: ImageFormat;
 	inlineBytes: Vec<uint8>;
+	uri: string;
+	// A file the caller may open: its bytes were not asked for yet.
+	unread: boolean;
+}
+
+// What an image became the first time a texture named it; textures sharing an image share this.
+struct ImageRead {
+	entry: ImageEntry | null;
+	pixels: Pixels;
+}
+
+struct TextureRead {
+	image: int32;
+	sampling: Sampling;
+}
+
+// A parsed file: its JSON, and where a .glb's binary chunk lies in it.
+export struct GltfDocument {
+	root: JsonValue;
+	fromGlb: boolean;
+	binaryStart: int32;
+	binaryEnd: int32;
 }
 
 struct Sampling {
 	filter: FilterMode;
 	wrap: Wrap;
 }
+
+const NO_PIXELS: Pixels = { pixels: [], width: 0, height: 0 };
 
 const DEFAULT_READ: MaterialRead = {
 	material: {
@@ -1466,7 +1509,7 @@ function loadInlineImage(uri: string, image: JsonValue): Result<ImageView, GltfE
 	let inlineBytes: Vec<uint8> = try base64Bytes(uri.substring(comma + 1), GltfError.BadImage);
 	const count: int32 = inlineBytes.length as int32;
 	return Result.ok({
-		buffer: -1, offset: 0, length: count, format: format, inlineBytes: move inlineBytes,
+		buffer: -1, offset: 0, length: count, format: format, inlineBytes: move inlineBytes, uri: uri,
 	});
 }
 
@@ -1484,7 +1527,7 @@ function fileImage(
 	}
 	const count: int32 = bytes.length as int32;
 	return Result.ok({
-		buffer: -1, offset: 0, length: count, format: format, inlineBytes: move bytes,
+		buffer: -1, offset: 0, length: count, format: format, inlineBytes: move bytes, uri: uri,
 	});
 }
 
@@ -1587,6 +1630,12 @@ function loadImageView(
 		if (uri === null || uri.kind != JsonKind.String) { return Result.err(GltfError.BadImage); }
 		if (uri.strVal.startsWith("data:")) { return loadInlineImage(uri.strVal, image); }
 		if (files === null) { return Result.err(GltfError.ImageByUri); }
+		if (files.openImage !== null) {
+			return Result.ok({
+				buffer: -1, offset: 0, length: 0, format: ImageFormat.Png, inlineBytes: [],
+				uri: uri.strVal, unread: true,
+			});
+		}
 		return fileImage(files, uri.strVal, image);
 	}
 	const viewIndex: int32 = intField(image, "bufferView", INVALID_INT);
@@ -1599,25 +1648,57 @@ function loadImageView(
 	if (view.byteLength <= 0) { return Result.err(GltfError.OutOfRange); }
 	const out: ImageView = {
 		buffer: view.buffer, offset: view.byteOffset, length: view.byteLength,
-		format: format, inlineBytes: [],
+		format: format, inlineBytes: [], uri: "",
 	};
 	return Result.ok(out);
 }
 
+// The image, opened by the caller when it opens images, else decoded here.
+function readImage(
+	image: JsonValue,
+	index: int32,
+	named: ImageView,
+	buffers: Readonly<Span<GltfAccessorBuffer>>,
+	files: GltfFileSystem | null,
+): Result<ImageRead, GltfError> {
+	const openImage = files === null ? null : files.openImage;
+	if (openImage !== null) {
+		const entry = openImage({
+			index: index, uri: named.uri, buffer: named.buffer, offset: named.offset, length: named.length,
+			mime: hasField(image, "mimeType") ? fieldOf(image, "mimeType").asString() : "",
+		});
+		if (entry !== null) { return Result.ok({ entry: entry, pixels: NO_PIXELS }); }
+	}
+	const view: ImageView = named.unread && files !== null
+		? try fileImage(files, named.uri, image) : named;
+	return Result.ok({ entry: null, pixels: try decodeView(view, buffers) });
+}
+
+function decodeView(
+	view: ImageView,
+	buffers: Readonly<Span<GltfAccessorBuffer>>,
+): Result<Pixels, GltfError> {
+	const bytes: Readonly<Span<uint8>> = view.inlineBytes.length > 0
+		? view.inlineBytes
+		: buffers[view.buffer].bytes[view.offset..view.offset + view.length];
+	const format: Result<ImageFormat, ImageError> = imageFormatOf(bytes);
+	if (!format.ok || format.value != view.format) { return Result.err(GltfError.BadImage); }
+	const decoded: Result<Pixels, ImageError> = decodeImage(bytes);
+	if (!decoded.ok) { return Result.err(GltfError.BadImage); }
+	return Result.ok(decoded.value);
+}
+
 function loadTexture(
 	texture: JsonValue,
-	images: Readonly<Span<ImageView>>,
+	imageCount: int32,
 	samplers: Readonly<Span<Sampling>>,
-	buffers: Readonly<Span<GltfAccessorBuffer>>,
-): Result<TextureData, GltfError> {
+): Result<TextureRead, GltfError> {
 	if (texture === null || texture.kind != JsonKind.Object) {
 		return Result.err(GltfError.Unsupported);
 	}
 	if (isNull(fieldOf(texture, "source"))) { return Result.err(GltfError.Unsupported); }
 	const source: int32 = intField(texture, "source", INVALID_INT);
-	if (source < 0 || source >= (images.length as int32)) {
-		return Result.err(GltfError.BadReference);
-	}
+	if (source < 0 || source >= imageCount) { return Result.err(GltfError.BadReference); }
 	let sampling: Sampling = { filter: FilterMode.Linear, wrap: Wrap.Repeat };
 	if (!isNull(fieldOf(texture, "sampler"))) {
 		const index: int32 = intField(texture, "sampler", INVALID_INT);
@@ -1626,25 +1707,7 @@ function loadTexture(
 		}
 		sampling = samplers[index];
 	}
-	const bytes: Readonly<Span<uint8>> = images[source].inlineBytes.length > 0
-		? images[source].inlineBytes
-		: buffers[images[source].buffer].bytes[images[source].offset..
-			images[source].offset + images[source].length];
-	const format: Result<ImageFormat, ImageError> = imageFormatOf(bytes);
-	if (!format.ok || format.value != images[source].format) {
-		return Result.err(GltfError.BadImage);
-	}
-	const decoded: Result<Pixels, ImageError> = decodeImage(bytes);
-	if (!decoded.ok) {
-		return Result.err(GltfError.BadImage);
-	}
-	return Result.ok({
-		pixels: decoded.value.pixels,
-		width: decoded.value.width,
-		height: decoded.value.height,
-		filter: sampling.filter,
-		wrap: sampling.wrap,
-	});
+	return Result.ok({ image: source, sampling: sampling });
 }
 
 function unitNumberAt(values: JsonValue, index: int32): Result<float32, GltfError> {
@@ -2164,19 +2227,20 @@ function validateAttributeStrides(
 	return Result.ok(null);
 }
 
+function parsedGltf(json: string, source: string): Result<JsonValue, GltfDiagnostic> {
+	const parsed: Result<JsonValue, string> = parseJson(json);
+	if (parsed.ok) { return Result.ok(parsed.value); }
+	return Result.err(gltfFailure(GltfError.BadJson, source, "$", "", parsed.error));
+}
+
 function decodeGltf(
-	json: string,
+	root: JsonValue,
 	supplied: Readonly<Span<uint8>>,
 	fromGlb: boolean,
-	source: string = "<memory>",
-	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
-	files: GltfFileSystem | null = null,
+	source: string,
+	materials: GltfMaterialImport,
+	files: GltfFileSystem | null,
 ): Result<GltfData, GltfDiagnostic> {
-	const parsed: Result<JsonValue, string> = parseJson(json);
-	if (!parsed.ok) {
-		return Result.err(gltfFailure(GltfError.BadJson, source, "$", "", parsed.error));
-	}
-	const root: JsonValue = parsed.value;
 	const asset: JsonValue = fieldOf(root, "asset");
 	if (isNull(asset)) { return Result.err(gltfFailure(GltfError.NotGltf, source, "$.asset")); }
 	const versionField: JsonValue = fieldOf(asset, "version");
@@ -2253,6 +2317,7 @@ function decodeGltf(
 		samplers.push(sampler.value);
 	}
 	let images: Vec<ImageView> = [];
+	let imageReads: Vec<ImageRead | null> = [];
 	for (let i = 0; i < imageCount; i++) {
 		const image = loadImageView(imageArray.at(i), accessorViews, files);
 		if (!image.ok) {
@@ -2260,17 +2325,35 @@ function decodeGltf(
 				sourceName(imageArray.at(i))));
 		}
 		images.push(image.value);
+		imageReads.push(null);
 	}
 	const textureArray: JsonValue = arrayOf(root, "textures");
 	const textureCount: int32 = countOf(textureArray);
+	let textureImages: Vec<ImageEntry | null> = [];
 	for (let i = 0; i < textureCount; i++) {
-		let texture = loadTexture(textureArray.at(i), images, samplers, accessorBuffers);
+		const texture = loadTexture(textureArray.at(i), imageCount, samplers);
 		if (!texture.ok) {
 			return Result.err(gltfFailure(texture.error, source, `$.textures[${i}]`,
 				sourceName(textureArray.at(i))));
 		}
-		data.textures.push(move texture.value);
+		const named: int32 = texture.value.image;
+		if (imageReads[named] === null) {
+			const read = readImage(imageArray.at(named), named, images[named], accessorBuffers, files);
+			if (!read.ok) {
+				return Result.err(gltfFailure(read.error, source, `$.textures[${i}]`,
+					sourceName(textureArray.at(i))));
+			}
+			imageReads[named] = read.value;
+		}
+		const image = imageReads[named];
+		if (image === null) { unreachable; }
+		textureImages.push(image.entry);
+		data.textures.push({
+			pixels: image.pixels.pixels, width: image.pixels.width, height: image.pixels.height,
+			filter: texture.value.sampling.filter, wrap: texture.value.sampling.wrap,
+		});
 	}
+	data.textureImages = textureImages;
 	const materialArray: JsonValue = arrayOf(root, "materials");
 	const materialCount: int32 = countOf(materialArray);
 	let reads: Vec<MaterialRead> = [];
@@ -2492,7 +2575,7 @@ export function loadGltf(
 	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 	files: GltfFileSystem | null = null,
 ): Result<GltfData, GltfError> {
-	let decoded = decodeGltf(json, buffer, false, "<memory>", materials, files);
+	let decoded = loadGltfDetailed(json, buffer, "<memory>", materials, files);
 	if (!decoded.ok) { return Result.err(decoded.error.code); }
 	return Result.ok(move decoded.value);
 }
@@ -2504,7 +2587,7 @@ export function loadGltfDetailed(
 	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 	files: GltfFileSystem | null = null,
 ): Result<GltfData, GltfDiagnostic> {
-	return decodeGltf(json, buffer, false, source, materials, files);
+	return decodeGltf(try parsedGltf(json, source), buffer, false, source, materials, files);
 }
 
 function uint32At(bytes: Readonly<Span<uint8>>, at: int32): uint32 {
@@ -2516,12 +2599,10 @@ function uint32At(bytes: Readonly<Span<uint8>>, at: int32): uint32 {
 
 // Chunk layout and checks from glTF 2.0.1 §4.4: a JSON chunk first, an optional BIN chunk
 // second, every chunk 4-byte aligned, unknown chunks after those two ignored.
-export function loadGlbDetailed(
+function openGlb(
 	bytes: Readonly<Span<uint8>>,
-	source: string = "<memory>",
-	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
-	files: GltfFileSystem | null = null,
-): Result<GltfData, GltfDiagnostic> {
+	source: string,
+): Result<GltfDocument, GltfDiagnostic> {
 	const total: int32 = bytes.length as int32;
 	if (total < GLB_HEADER_LENGTH + GLB_CHUNK_HEADER_LENGTH) {
 		return Result.err(gltfFailure(GltfError.NotGlb, source, "$.glb.header"));
@@ -2567,7 +2648,56 @@ export function loadGlbDetailed(
 		at = end;
 		chunk += 1;
 	}
-	return decodeGltf(json, bytes[binaryStart..binaryEnd], true, source, materials, files);
+	return Result.ok({
+		root: try parsedGltf(json, source), fromGlb: true, binaryStart: binaryStart, binaryEnd: binaryEnd,
+	});
+}
+
+export function loadGlbDetailed(
+	bytes: Readonly<Span<uint8>>,
+	source: string = "<memory>",
+	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
+	files: GltfFileSystem | null = null,
+): Result<GltfData, GltfDiagnostic> {
+	return decodeDocument(try openGlb(bytes, source), bytes, source, materials, files);
+}
+
+// A .glb, told by its magic as three.js does (GLTFLoader.js parse), or a .gltf's JSON.
+export function openDocument(
+	bytes: Readonly<Span<uint8>>,
+	source: string,
+): Result<GltfDocument, GltfDiagnostic> {
+	if (bytes.length >= 4 && uint32At(bytes, 0) == GLB_MAGIC) { return openGlb(bytes, source); }
+	let text: uint8[] = [];
+	for (const byte of bytes) { text.push(byte); }
+	return Result.ok({
+		root: try parsedGltf(text.asString(), source), fromGlb: false, binaryStart: 0, binaryEnd: 0,
+	});
+}
+
+// The files the document's buffers name, as written.
+export function bufferUris(document: GltfDocument): string[] {
+	const uris: string[] = [];
+	const buffers: JsonValue = arrayOf(document.root, "buffers");
+	if (isNull(buffers) || buffers.kind != JsonKind.Array) { return uris; }
+	for (let i = 0; i < countOf(buffers); i++) {
+		const uri: JsonValue = fieldOf(buffers.at(i), "uri");
+		if (isNull(uri) || uri.kind != JsonKind.String || uri.strVal.startsWith("data:")) { continue; }
+		if (!uris.includes(uri.strVal)) { uris.push(uri.strVal); }
+	}
+	return uris;
+}
+
+// `bytes` are those openDocument read.
+export function decodeDocument(
+	document: GltfDocument,
+	bytes: Readonly<Span<uint8>>,
+	source: string,
+	materials: GltfMaterialImport,
+	files: GltfFileSystem | null,
+): Result<GltfData, GltfDiagnostic> {
+	return decodeGltf(document.root, bytes[document.binaryStart..document.binaryEnd], document.fromGlb,
+		source, materials, files);
 }
 
 export function loadGlb(

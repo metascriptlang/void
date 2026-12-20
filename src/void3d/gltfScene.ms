@@ -17,6 +17,7 @@ import {
 	addMaterial,
 	addMeshData,
 	addDynamicMeshData,
+	addImageTexture,
 	addTexture,
 	releaseMaterial,
 	releaseMesh,
@@ -63,7 +64,8 @@ import { SkinGeometry, bind as bindSkinGeometry } from "./skinGeometry";
 import { SkinPalette } from "./skinPalette";
 import { MeshData } from "./meshData";
 import { sinf, cosf } from "../math/mat4";
-import { TextureId, TextureUploadError, NO_TEXTURE } from "./texture";
+import { TextureData, TextureId, TextureUploadError, NO_TEXTURE } from "./texture";
+import { ImageEntry } from "../assets/imageLoad";
 import { UniformError } from "./uniformPool";
 import {
 	Scene3D,
@@ -462,8 +464,13 @@ export function addGltfAssets(
 		textures: [],
 		closed: false,
 	};
-	for (const texture of data.textures) {
-		const added: Result<TextureId, TextureUploadError> = addTexture(context, texture);
+	const images = data.textureImages;
+	for (let i = 0; i < (data.textures.length as int32); i++) {
+		const texture: TextureData = data.textures[i];
+		const image: ImageEntry | null = images !== null && i < images.length ? images[i] : null;
+		const added: Result<TextureId, TextureUploadError> = image === null
+			? addTexture(context, texture)
+			: addImageTexture(context, image, texture.filter, texture.wrap);
 		if (!added.ok) { return undone(context, assets, GltfSceneError.TextureRefused); }
 		assets.textures.push(added.value);
 	}
