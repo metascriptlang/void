@@ -37,6 +37,16 @@ export class LoadEntry {
 	// Starts now a load a prefetch still holds back.
 	hurry(): void {}
 
+	// How much has arrived, from 0 to 1. A failed entry has nothing left to wait for, so it is 1.
+	progress(): float32 {
+		return this.loadState() == LoadState.Pending ? this.pendingProgress() : 1.0;
+	}
+
+	pendingProgress(): float32 { return 0.0; }
+
+	// Gives back one hold, as the release function of the entry's own kind does.
+	letGo(): void { stopOnReleased(this.url, "letGo of an entry without a kind"); }
+
 	// What the entry costs while nobody holds it.
 	byteSize(): int64 { return 0; }
 
@@ -52,15 +62,25 @@ export class LoadTable<T extends LoadEntry> {
 	idle: T[] = [];
 	idleBytes: int64 = 0;
 	idleLimit: int64;
+	private onEvict: (url: string) => void;
 
-	constructor(idleLimit: int64) {
+	constructor(idleLimit: int64, onEvict: (url: string) => void = (url: string): void => {}) {
 		this.idleLimit = idleLimit;
+		this.onEvict = onEvict;
 	}
 
-	// The entry of `url` held once more, or null when nothing has loaded it.
+	// The entry of `url` as it stands, neither held nor loaded, or null (Godot get_cached_ref).
+	peek(url: string): T | null { return this.entries.get(url); }
+
+	// The entry of `url` held once more, or null when nothing has loaded it. A failed entry stays with
+	// its holders and the next load tries again (Babylon baseTexture.pure.ts:662-666).
 	hold(url: string): T | null {
 		const found = this.entries.get(url);
 		if (found === null) { return null; }
+		if (found.holders > 0 && found.loadState() == LoadState.Failed) {
+			this.entries.delete(url);
+			return null;
+		}
 		if (found.holders == 0) { this.wake(found); }
 		found.holders++;
 		return found;
@@ -84,8 +104,10 @@ export class LoadTable<T extends LoadEntry> {
 		const keeps = entry.loadState() == LoadState.Ready && entry.byteSize() <= this.idleLimit &&
 			this.idleLimit > 0;
 		entry.holders = 0;
-		if (!keeps) {
-			this.entries.delete(entry.url);
+		const current = this.entries.get(entry.url);
+		const replaced = current === null || current !== entry;
+		if (!keeps || replaced) {
+			if (!replaced) { this.entries.delete(entry.url); }
 			entry.drop();
 			return;
 		}
@@ -94,9 +116,32 @@ export class LoadTable<T extends LoadEntry> {
 		this.trim();
 	}
 
+	// How many bytes of entries nobody holds stay for a later load; 0 frees each with its last
+	// release (Flutter ImageCache.maximumSizeBytes).
 	limitIdle(bytes: int64): void {
 		this.idleLimit = bytes;
 		this.trim();
+	}
+
+	// Frees every entry nobody holds (Flutter ImageCache.clear).
+	clearIdle(): void {
+		const limit = this.idleLimit;
+		this.limitIdle(0);
+		this.idleLimit = limit;
+	}
+
+	// Makes the next load of `url` fetch it again. Present holders keep the entry they have (Flutter
+	// ImageCache.evict). Answers whether there was an entry.
+	evict(url: string): boolean {
+		this.onEvict(url);
+		const found = this.entries.get(url);
+		if (found === null) { return false; }
+		this.entries.delete(url);
+		if (found.holders == 0) {
+			this.wake(found);
+			found.drop();
+		}
+		return true;
 	}
 
 	private wake(entry: T): void {
@@ -158,4 +203,76 @@ export function settleLoads(): int32 {
 		if (waiting.entry.holders > 0) { waiting.listener(); }
 	}
 	return awaited.length as int32;
+}
+
+// Several entries awaited as one, and itself an entry, so `loadState`, `progress`, `whenSettled`
+// and a group of groups work on it. It is settled once no member is pending: Ready when every
+// member is, else Failed (Babylon AssetsManager: a failed task is a finished one).
+export class LoadGroup extends LoadEntry {
+	private members: LoadEntry[] = [];
+	private furthest: float32 = 0.0;
+
+	constructor(name: string = "a group") {
+		super(name);
+		this.holders = 1;
+		this.state = LoadState.Ready;
+	}
+
+	// Takes over the caller's hold on `entry`. A group may grow while it loads.
+	add(entry: LoadEntry): void {
+		if (this.holders == 0) { stopOnReleased(this.url, "add"); }
+		this.members.push(entry);
+		this.furthest = 0.0;
+		this.error = "";
+		this.state = LoadState.Pending;
+	}
+
+	count(): int32 { return this.members.length as int32; }
+
+	settledCount(): int32 {
+		let settled: int32 = 0;
+		for (const member of this.members) {
+			if (member.loadState() != LoadState.Pending) { settled++; }
+		}
+		return settled;
+	}
+
+	failures(): LoadEntry[] {
+		return this.members.filter((member: LoadEntry): boolean => member.loadState() == LoadState.Failed);
+	}
+
+	settle(): void {
+		if (this.settledCount() < this.count()) { return; }
+		const failed = this.failures();
+		if (failed.length == 0) { this.state = LoadState.Ready; return; }
+		this.error = failed.map((entry: LoadEntry): string => `${entry.url}: ${entry.error}`).join("; ");
+		this.state = LoadState.Failed;
+	}
+
+	// The members' average, never going back while the group is the same (Godot's
+	// max_reported_progress), since a connection tried again starts over.
+	pendingProgress(): float32 {
+		let sum: float32 = 0.0;
+		for (const member of this.members) { sum += member.progress(); }
+		this.furthest = Math.max(this.furthest, sum / (this.members.length as float32));
+		return this.furthest;
+	}
+
+	hurry(): void {
+		for (const member of this.members) {
+			if (member.loadState() == LoadState.Pending) { member.hurry(); }
+		}
+	}
+
+	letGo(): void {
+		if (this.holders == 0) { stopOnReleased(this.url, "letGo"); }
+		this.holders = 0;
+		this.drop();
+	}
+
+	drop(): void {
+		const members = this.members;
+		this.members = [];
+		for (const member of members) { member.letGo(); }
+	}
 }
