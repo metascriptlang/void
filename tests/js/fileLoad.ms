@@ -1,9 +1,18 @@
+import { useHttpFiles } from "../../src/loader/http";
 import { embeddedFile } from "../../src/loader/embedded";
 import { fileCache, loadFile, prefetchFile, releaseFile, FileEntry } from "../../src/loader/file";
 import { LoadGroup, LoadState, settleLoads, whenSettled } from "../../src/loader/load";
 
-extern function setTimeout(callback: () => void, ms: int32): void;
-extern const served: string from "process.env.VOID_FILES_URL";
+when (js) {
+	extern const served: string from "process.env.VOID_FILES_URL";
+	extern const kept: string from "process.env.VOID_FILES_KEPT";
+} else {
+	import { env } from "std/process";
+	const served = env.get("VOID_FILES_URL");
+	const kept = env.get("VOID_FILES_KEPT");
+}
+
+useHttpFiles(kept);
 
 const image = loadFile(`${served}a.png`);
 const same = loadFile(`${served}a.png`) === image;

@@ -157,5 +157,5 @@ test "the loader imports only itself and std" {
 			assert named.startsWith("./") || named.startsWith("std/"), `src/loader/${name} imports ${named}`;
 		}
 	}
-	assert modules == 3;
+	assert modules == 4;
 }

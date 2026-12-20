@@ -266,6 +266,9 @@ when (emcc) {
 		// Lets the request move on.
 		poll(): void {}
 
+		// Starts now a request a prefetch still holds back.
+		hurry(): void {}
+
 		abandon(): void {}
 	}
 
@@ -308,6 +311,8 @@ when (emcc) {
 			this.read = remote.read;
 			this.state = LoadState.Ready;
 		}
+
+		hurry(): void { this.remote?.hurry(); }
 
 		pendingProgress(): float32 { return this.remote?.ratio ?? 0.0; }
 
