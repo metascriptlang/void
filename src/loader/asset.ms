@@ -1,0 +1,39 @@
+// Void Loader — a file the program ships beside itself, named where it is used (Dioxus's asset!,
+// manganis-macro/src/asset.rs @88120a7c3):
+//
+//     loadImage(asset("./logo.png"));
+//
+// A missing file is a compile error, and the file is an input of the build. While developing on
+// a desktop the value is the file's own path, so the program runs from any directory. A release
+// names it under assets/ beside the program; the web reads that folder beside the page. The step
+// that copies what the program names is assetBuild.ms: a file only dead code names is left out,
+// and a library's file comes along with the code that uses it.
+
+import { Node, NodeKind, bindSym, createNodeAt, error, expansionFile, stringValue } from "std/meta";
+import { readFile } from "std/fs";
+import { dirname, join, normalize } from "std/fs/path";
+import { assetName } from "./assetName";
+
+when (!js && !emcc) {
+	import { execPath } from "std/process";
+
+	// The name of a shipped file, under the folder of the program that runs.
+	export function shippedPath(name: string): string { return join(dirname(execPath), name); }
+} else {
+	export function shippedPath(name: string): string { return name; }
+}
+
+export macro asset(path: Node): Node {
+	if (path.kind != NodeKind.StringLiteral) {
+		error("asset: the path is written out, as the compiler reads it", path);
+	}
+	const file = normalize(join(dirname(expansionFile()), stringValue(path)));
+	if (!readFile(file).ok) { error("asset: there is no file " + file, path); }
+	when (debug && !js && !emcc) {
+		return createNodeAt(NodeKind.StringLiteral, { value: file }, path.location);
+	}
+	const name: Node = createNodeAt(NodeKind.StringLiteral, { value: assetName(file) }, path.location);
+	const shipped = bindSym("shippedPath");
+	if (shipped == null) { error("asset: shippedPath is not in scope", path); }
+	return createNodeAt(NodeKind.CallExpr, { callee: shipped, arguments: [name] }, path.location);
+}
