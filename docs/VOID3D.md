@@ -6528,7 +6528,7 @@ stays Heaps' 16 Poisson taps, compared in the shader.
   the block as Pcf is: the binding changes type (a depth texture and a comparison sampler at
   view slot 4 and sampler slot 2), so every SHADOWED row in `programKeys.txt` has a Pcf5 twin
   (152 rows) and `drawnIn` picks it when the frame's sun samples with Pcf5.
-- Backends: Metal and GL (WebGL2 included) bind comparison samplers; D3D12, Vulkan and wgpu
+- Backends: Metal, GL (WebGL2 included) and Vulkan bind comparison samplers; D3D12 and wgpu
   refuse the binding by name at createShaderModule (`types.ms` `stopOnUnportedShaderBindings`).
   A spot or cube map with Pcf5 stops by name (`dirShadowMap.ms` `filterScaleOf`).
 - Measured, game web build on m1m, `~/metascript/.scratch/lit-fill/rig/lfJob3.sh`, two
@@ -6540,12 +6540,12 @@ stays Heaps' 16 Poisson taps, compared in the shader.
 
 - Phones: `DEFAULT_SUN_SHADOW_FILTER` is Pcf5 and `DEFAULT_LAMP_SHADOW_FILTER` is None on iOS and
   Android, Pcf elsewhere (`shadowSamplingKind.ms`), for a UI layer to apply where the author names
-  no filter. Android's Vulkan build and its build with both backends take None for the sun, because
-  Vulkan refuses comparison samplers and a fallback to GLES keeps the picture.
+  no filter. Every Android build takes Pcf5 for the sun, Vulkan included, so a fallback to GLES
+  keeps the picture.
   Measured on a Seeker (Mali-G615 MC2), UnderRealm's duel, GLES release, 2670x1200, mean frame:
   Pcf 41.7 ms, None 34.7, Pcf5 32.0 (2026-12-17).
 
-Pinned by `webgpuGlCheck.ms` and `webgpuMetalCheck.ms` ("a comparison sampler reads a depth
+Pinned by `webgpuGlCheck.ms`, `webgpuMetalCheck.ms` and `webgpuVulkanCheck.ms` ("a comparison sampler reads a depth
 texture lit, shadowed and half of each across a depth step"), `spotShadowCheck.ms` (the five
 taps on an 8x8 split map: 0 and 1 off the edge, 0.5 on it, 0.8 and 0.2 half a texel to each
 side, the step scaling with pcfScale, the opacity mix) and `shadowFlagsCheck.ms` (every
