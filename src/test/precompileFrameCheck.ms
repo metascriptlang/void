@@ -53,45 +53,55 @@ when (voidDummy) {
 		return uploaded.value;
 	}
 
-	// Answers what each precompile frame held back with `budgetMs`, until one held none, then
-	// whether a shown frame after them made a shader.
-	function heldPerFrame(budgetMs: float64): int32[] {
-		doorSetup(null, null, 2, 0, 1);
-		const context: DrawContext = DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH);
+	interface Shown { renderer: ForwardRenderer; items: Vec<DrawItem>; }
+
+	function sceneOn(context: DrawContext): Shown {
 		const mesh: MeshId = quad(context);
 		const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, CLEAR, true);
 		if (!made.ok) { console.error("create: " + made.error.toString()); unreachable; }
-		const renderer: ForwardRenderer = made.value;
 		const opaque: MaterialId =
 			material(context, ProgramKey.of(Program.Lit), RenderState.defaults(), Phase.Opaque);
 		const cutout: MaterialId =
 			material(context, ProgramKey.of(Program.Lit).withCutout(), RenderState.defaults(), Phase.Opaque);
-		let items: Vec<DrawItem> = [
-			{ mesh: mesh, material: opaque, world: identity() },
-			{ mesh: mesh, material: cutout, world: identity() },
-		];
+		return {
+			renderer: made.value,
+			items: [
+				{ mesh: mesh, material: opaque, world: identity() },
+				{ mesh: mesh, material: cutout, world: identity() },
+			],
+		};
+	}
+
+	// Answers what each precompile frame held back with `budgetMs`, until one held none, then
+	// how many shaders a shown frame after them made, on the same scene or on a second one with
+	// a DrawContext of its own.
+	function heldPerFrame(budgetMs: float64, secondScene: boolean): int32[] {
+		doorSetup(null, null, 2, 0, 1);
+		let scene: Shown = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH));
 		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 		let held: int32[] = [];
 		for (let frame = 0; frame < 8; frame++) {
 			const step: Result<int32, ForwardError> =
-				precompileFrame(renderer, items, camera, lights, 64, 64, budgetMs);
+				precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, budgetMs);
 			if (!step.ok) { console.error("precompileFrame: " + step.error.toString()); unreachable; }
 			held.push(step.value);
 			if (step.value == 0) { break; }
 		}
+		if (secondScene) { scene = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH)); }
 		const shaders: int32 = liveShaders();
-		const shown: Result<int32, ForwardError> = prepareFrame(renderer, items, camera, lights, 64, 64);
+		const shown: Result<int32, ForwardError> =
+			prepareFrame(scene.renderer, scene.items, camera, lights, 64, 64);
 		if (!shown.ok) { console.error("prepareFrame: " + shown.error.toString()); unreachable; }
 		if (shown.value != 2) { console.error("prepareFrame drew " + String(shown.value)); unreachable; }
-		endPrepared(renderer);
+		endPrepared(scene.renderer);
 		held.push(liveShaders() - shaders);
 		doorShutdown();
 		return held;
 	}
 
 	test "a precompile frame past its budget builds one program and holds back the other's draw" {
-		const held = heldPerFrame(0.0);
+		const held = heldPerFrame(0.0, false);
 		assert held.length == 3;
 		assert held[0] == 1;
 		assert held[1] == 0;
@@ -99,7 +109,14 @@ when (voidDummy) {
 	}
 
 	test "a precompile frame within its budget builds every program at once" {
-		const held = heldPerFrame(60000.0);
+		const held = heldPerFrame(60000.0, false);
+		assert held.length == 2;
+		assert held[0] == 0;
+		assert held[1] == 0;
+	}
+
+	test "a second scene with a DrawContext of its own draws with the shaders the first precompiled" {
+		const held = heldPerFrame(60000.0, true);
 		assert held.length == 2;
 		assert held[0] == 0;
 		assert held[1] == 0;
