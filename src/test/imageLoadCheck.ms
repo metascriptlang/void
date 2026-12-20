@@ -1,4 +1,4 @@
-import { limitIdleImages, loadImage, prefetchImages, releaseImage } from "../assets/imageLoad";
+import { ImageEntry, limitIdleImages, loadImage, prefetchImages, releaseImage } from "../assets/imageLoad";
 import { LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
@@ -65,10 +65,14 @@ test "loadImage of a missing file is a failed entry that names why" {
 
 when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
 	import { openTestDevice, closeTestDevice } from "./drawHelpers";
-	import { DrawContext, addImageTexture, releaseTexture, closeContext } from "../void3d/draw";
+	import {
+		DrawContext, addImageTexture, closeContext, imagesArrived, releaseTexture, takeArrivedImages, textureReady,
+	} from "../void3d/draw";
 	import { TextureUploadError } from "../void3d/texture";
 	import { FilterMode, Wrap } from "../gpu/state";
 	import { currentView } from "../gpu/texture";
+	import { contextGeneration } from "../gpu/door";
+	import { Renderer, RENDERER_UNIFORM_LENGTH, create, needsFrame } from "../void3d/renderer";
 
 	test "a void3d texture of an entry holds the entry until the texture's last holder lets go" {
 		openTestDevice();
@@ -86,6 +90,88 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert !refused.ok && refused.error == TextureUploadError.ImageFailed && missing.holders == 1;
 		missing.releaseImage();
 		closeContext(context);
+	}
+
+	test "a renderer that skips unchanged frames draws one when an image arrives" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH);
+		const created = Renderer.create(context);
+		assert created.ok;
+		if (!created.ok) { return; }
+		const core = created.value;
+		const slow = new SlowImage("slow frame");
+		const made = addImageTexture(context, slow, FilterMode.Nearest, Wrap.Clamp);
+		assert made.ok;
+		core.changed = false;
+		core.generation = contextGeneration();
+		assert !core.needsFrame();
+		slow.arrives = LoadState.Ready;
+		assert core.needsFrame();
+		takeArrivedImages(context);
+		assert !core.needsFrame();
+	}
+
+	class SlowImage extends ImageEntry {
+		arrives: LoadState = LoadState.Pending;
+
+		constructor(url: string) {
+			super(url);
+			this.holders = 1;
+		}
+
+		settle(): void {
+			if (this.arrives == LoadState.Pending) { return; }
+			this.state = this.arrives;
+			this.width = 1;
+			this.height = 1;
+			this.pixels = [0xFFFFFFFF as uint32];
+		}
+	}
+
+	test "a void3d texture of a pending image is not drawable until the image arrives" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const slow = new SlowImage("slow");
+		const made = addImageTexture(context, slow, FilterMode.Nearest, Wrap.Clamp);
+		assert made.ok;
+		if (!made.ok) { return; }
+		takeArrivedImages(context);
+		assert !imagesArrived(context) && !context.textureReady(made.value.index);
+		slow.arrives = LoadState.Ready;
+		assert imagesArrived(context) && !context.textureReady(made.value.index);
+		takeArrivedImages(context);
+		assert !imagesArrived(context) && context.textureReady(made.value.index);
+		assert releaseTexture(context, made.value).ok && slow.holders == 1;
+		slow.releaseImage();
+		closeContext(context);
+	}
+
+	test "a failed or released image leaves its slot waiting for nothing" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const broken = new SlowImage("broken");
+		const unseen = new SlowImage("unseen");
+		const made = addImageTexture(context, broken, FilterMode.Nearest, Wrap.Clamp);
+		const letGo = addImageTexture(context, unseen, FilterMode.Nearest, Wrap.Clamp);
+		assert made.ok && letGo.ok;
+		if (!made.ok || !letGo.ok) { return; }
+		assert releaseTexture(context, letGo.value).ok && unseen.holders == 1;
+		const reused = loadImage(FIXTURE);
+		const again = addImageTexture(context, reused, FilterMode.Nearest, Wrap.Clamp);
+		assert again.ok && again.value.index == letGo.value.index;
+		broken.arrives = LoadState.Failed;
+		unseen.arrives = LoadState.Ready;
+		takeArrivedImages(context);
+		assert context.awaitedImages.length == 0 && !context.textureReady(made.value.index);
+		assert context.textureReady(letGo.value.index);
+		assert releaseTexture(context, made.value).ok && releaseTexture(context, again.value).ok;
+		unseen.releaseImage();
+		reused.releaseImage();
+		closeContext(context);
+		broken.releaseImage();
 	}
 
 	test "an image texture of an entry draws its view and releases the entry with itself" {

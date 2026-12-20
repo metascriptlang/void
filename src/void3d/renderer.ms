@@ -124,6 +124,8 @@ import {
 	buryDoomed,
 	rebuildMeshes,
 	rebuildTextures,
+	takeArrivedImages,
+	imagesArrived,
 	uploadDirtyMeshes,
 	reserveUniforms,
 	writeUniforms,
@@ -690,12 +692,13 @@ export function frameTime(time: float64, wrap: float64): float32 {
 }
 
 // Whether the next frame could differ from the last one drawn: something was marked changed,
-// the GPU context is new, or time passes under a key that reads it. A preset adds its own
+// the GPU context is new, an image arrived, or time passes under a key that reads it. A preset adds its own
 // inputs (the view, its settings).
 export function needsFrame(this renderer: Renderer): boolean {
 	if (renderer.closed) { return false; }
 	const moving: boolean = renderer.readsTime && renderer.elapsedTime != 0.0;
-	return renderer.changed || moving || renderer.generation != contextGeneration();
+	return renderer.changed || moving || renderer.generation != contextGeneration() ||
+		imagesArrived(renderer.context);
 }
 
 // Gives each item that carries a LOD pick the range of the level `camera` sees it at, or marks it
@@ -984,6 +987,7 @@ export function beginFrame(
 	renderer.readsTime = readsTime;
 	const generation: int32 = contextGeneration();
 	const _buried: int32 = buryDoomed(context, generation);
+	takeArrivedImages(context);
 	if (generation != renderer.generation) {
 		rebuildMeshes(context);
 		rebuildTextures(context);

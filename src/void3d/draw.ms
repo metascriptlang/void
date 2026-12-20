@@ -360,6 +360,8 @@ export interface DrawContext {
 	samplerGeneration: int32;
 	textureMips: Vec<TextureMipData>;
 	textureImages: Vec<ImageEntry | null>;
+	// Texture slots whose image was still loading when it was last looked at.
+	awaitedImages: int32[];
 	mipSamplers: Vec<MipSampler>;
 	uniforms: UniformPool;
 	doomed: Vec<DoomedBuffer>;
@@ -506,6 +508,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		samplerGeneration: 0,
 		textureMips: [],
 		textureImages: [],
+		awaitedImages: [],
 		mipSamplers: [],
 		uniforms: uniforms,
 		doomed: [],
@@ -1725,8 +1728,9 @@ export function addTexture(
 }
 
 // A texture of a ready image entry (assets/imageLoad.ms), holding the entry until the texture's
-// last holder lets go, so a rebuild copies the same image again; a Pending or Failed entry is
-// refused by name.
+// last holder lets go, so a rebuild copies the same image again. While the entry is Pending, what
+// samples the texture draws nothing (Bevy RetryNextUpdate, render_asset.rs:22; Babylon
+// mesh.pure.ts:4023), and takeArrivedImages gives it its pixels. A Failed entry is refused by name.
 export function addImageTexture(
 	context: DrawContext,
 	entry: ImageEntry,
@@ -1735,19 +1739,59 @@ export function addImageTexture(
 ): Result<TextureId, TextureUploadError> {
 	if (context.closed) { stopOnClosedContext("addImageTexture"); }
 	const state: LoadState = entry.loadState();
-	if (state == LoadState.Pending) { return Result.err(TextureUploadError.ImagePending); }
 	if (state == LoadState.Failed) { return Result.err(TextureUploadError.ImageFailed); }
 	const index: int32 = claimTexture(context, {
 		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
 	}, null, TextureAlpha.Straight);
 	while ((context.textureImages.length as int32) <= index) { context.textureImages.push(null); }
 	context.textureImages[index] = entry.holdImage();
+	if (state == LoadState.Pending) {
+		context.awaitedImages.push(index);
+		return Result.ok(context.issuedTextureAt(index));
+	}
 	const uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
 	if (!uploaded.ok) {
 		freeTexture(context, index);
 		return Result.err(uploaded.error);
 	}
 	return Result.ok(context.issuedTextureAt(index));
+}
+
+// The image slot `index` still waits for. A slot freed since, or claimed again, waits for none.
+function awaitedImage(context: DrawContext, index: int32): ImageEntry | null {
+	return context.textures[index].texture === null ? imageAt(context, index) : null;
+}
+
+// Whether takeArrivedImages has something to do, so a host that skips unchanged frames draws one.
+export function imagesArrived(context: DrawContext): boolean {
+	return context.awaitedImages.some((index: int32): boolean => {
+		const image: ImageEntry | null = awaitedImage(context, index);
+		return image !== null && image.loadState() != LoadState.Pending;
+	});
+}
+
+// Uploads the images that arrived since the last call. One that failed is reported once, and what
+// samples it keeps drawing nothing.
+export function takeArrivedImages(context: DrawContext): void {
+	if (context.awaitedImages.length == 0) { return; }
+	const waiting: int32[] = [];
+	for (const index of context.awaitedImages) {
+		const image: ImageEntry | null = awaitedImage(context, index);
+		if (image === null) { continue; }
+		const state: LoadState = image.loadState();
+		if (state == LoadState.Pending) { waiting.push(index); continue; }
+		if (state == LoadState.Failed) {
+			console.error(`void3d: ${image.url} did not load (${image.error}); what samples it draws nothing`);
+			continue;
+		}
+		context.textureData[index].width = image.width;
+		context.textureData[index].height = image.height;
+		const uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
+		if (!uploaded.ok) {
+			console.error(`void3d: ${image.url} did not upload (${uploaded.error.toString()}); what samples it draws nothing`);
+		}
+	}
+	context.awaitedImages = waiting;
 }
 
 function noMips(): TextureMipData {
@@ -1912,6 +1956,7 @@ export function rebuildTextures(context: DrawContext): int32 {
 	for (let i = 0; i < (context.textures.length as int32); i++) {
 		if (context.textureHolders[i] == 0) { continue; }
 		const owner: Texture | null = context.textures[i].texture;
+		if (owner === null && context.textureTargets[i] === null) { continue; }
 		const imageStale: boolean = owner !== null && owner.generation != generation;
 		if (context.textures[i].samplerGeneration == generation && !imageStale) { continue; }
 		if (context.textures[i].samplerGeneration != generation) {
