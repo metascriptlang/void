@@ -88,8 +88,44 @@ with `textureLoad` plus a mix.
 |---|---|---|
 | T0 | CPU simulation; appearance computed in the vertex shader from a 48 B state instance | first; every effect can use it |
 | T1 | procedural: closed-form motion in the vertex shader; a looping emitter uploads nothing in steady state (Heaps `GpuParticles`) | automatic per emitter when every enabled module is closed-form |
-| T2 | GPU-stateful simulation | only after a bench shows T0 misses the count target; the T2a/T2b choice goes to the person |
+| T2 | GPU-stateful simulation | the arc `void-particles` (below); the WebGL2 path goes to the person |
 | T3 | ribbon trails over CPU point rings: Unity Trails (both modes), Heaps `Trail`, 2D | with T0 |
+
+**T2, the GPU simulation (arc `void-particles`, 2026-12-20).** The person set the bar at Unity VFX
+Graph / Unreal Niagara level, with one simulation written in MetaScript for the CPU and the GPU. The
+T0 bench above caps the CPU at ~54k plain or ~7k turbulent particles in 2 ms on one thread; the GPU
+engines run 100k to millions. The shape, read from the references (Unity Graphics `09e812d`,
+`Packages/com.unity.visualeffectgraph`; bevy_hanabi `e5d3279`; Godot `f62fdbde`):
+
+- **A module is a block function.** Unity compiles each block to `void Block(inout attributes...,
+  params...)` and calls the blocks in graph order between a generated load and store inside one
+  kernel per context (`VFXShaderWriter.cs:573`, `VFXCodeGenerator.cs:708`, `VFXUpdate.template`);
+  Godot splices a module's code fragment into a fixed skeleton. In Void a block is a MetaScript
+  function in the shader vocabulary (`src/shader/std.ms`): the CPU executor calls it over the SoA
+  columns, the GPU executor's kernel calls it between the load and store of a storage-buffer slot.
+  Neither reference has the CPU side (Unity and hanabi are GPU-only; Godot's `CPUParticles` is a
+  separate, poorer port), so the shared function is what Void adds. The turbulence field is the
+  first block written this way (`src/particles/noise.ms` `turbulenceDirection`, pinned as a kernel
+  in `src/test/particleTurbulenceCheck.ms`).
+- **Storage**: one buffer per system of fixed capacity holding only the attributes the enabled
+  blocks use, packed in 16 B rows (hanabi `effect_cache.rs`; Unity buckets attributes by access).
+- **Alive and dead**: a dead-slot stack popped by Init and pushed by Update with atomics, and the
+  survivors appended to a compacted index list that is also the indirect draw list; indirect args
+  are written on the GPU, nothing is read back (Unity `VFXInit.template`, `VFXUpdate.template`,
+  `VFXFillIndirectArgs.compute`; hanabi `mod.rs`). Godot draws dead slots degenerate instead; not
+  followed.
+- **Spawn** stays on the CPU (rate, burst, distance, all three references) and uploads a count;
+  randoms stay a stateless hash of the particle's seed, as T0's already are.
+- **Sort** is a GPU bitonic sort of (key, index) (Unity `Sort.compute:159`, Godot's copy pass);
+  **bounds** a workgroup reduction plus atomic min/max (Unity `VFXBoundsUtils.hlsl`).
+- **Sub-emitters**: the parent's update appends parent indices to the child's event list, and the
+  child's Init is dispatched indirectly and reads the parent's attributes (Unity `VFXGPUEvent.hlsl`,
+  hanabi `event.rs`).
+- **Collision** is ordinary update blocks: shapes, the camera depth buffer and an SDF march feeding
+  one shared response (Unity `CollisionBase.cs:209`, `CollisionDepth.cs`, `CollisionSDF.cs`).
+- **Strips**: a ring of slots per strip with an atomic head and count (Unity `UpdateStrips.compute:27`).
+- **WebGL2** has no compute: the person chooses between transform feedback (Godot GLES3
+  `particles_storage.cpp:779-785`, Babylon `webgl2ParticleSystem.pure.ts`), T2a, or T0 there.
 
 **Simulation.** It uses a fixed step `h = 1/60` that carries a remainder, at most 8 sub-steps, with
 the frame dt clamped to 0.1. Emission uses Unity/hanabi floor carry (Heaps uses ceil). Bursts split
