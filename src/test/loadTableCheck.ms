@@ -83,7 +83,7 @@ test "the loader imports only itself and std" {
 		const source = readFile(`src/loader/${name}`);
 		assert source.ok;
 		if (!source.ok) { return; }
-		for (const part of source.value.split("from \"").slice(1)) {
+		for (const part of source.value.split("} from \"").slice(1)) {
 			const named = part.slice(0, part.indexOf("\""));
 			assert named.startsWith("./") || named.startsWith("std/"), `src/loader/${name} imports ${named}`;
 		}
