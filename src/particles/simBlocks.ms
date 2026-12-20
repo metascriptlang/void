@@ -1,0 +1,156 @@
+// The simulation blocks both targets run (docs/PARTICLES.md T2; ledger
+// ~/metascript/.wt/traces/void-particles/gpu-executor.md): each is a function in the shader
+// vocabulary over one particle, called between a load and a store of its columns, the shape of
+// Unity VFX Graph's ${VFXProcessBlocks} (VFXCodeGenerator.cs:708 @09e812d). The CPU target calls
+// them from cpuExecutor.ms, the GPU target from the kernels of gpuExecutor.ms.
+
+import { unitDraw } from "./curve";
+import { turbulenceDirection } from "./noise";
+import { mix } from "./system";
+import { Vec3f, Vec4f, cos, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
+
+// The draws of the executor's own blocks, apart from T0's salts in system.ms until T0's spawn
+// moves onto blocks.
+const DRAW_LIFETIME: uint32 = 1;
+const DRAW_DIRECTION_Z: uint32 = 41;
+const DRAW_DIRECTION_PHI: uint32 = 42;
+const TAU: float32 = 6.283185307179586;
+
+// One step's inputs, the same for every particle, as the vec4 rows a GL uniform block carries.
+// A count rides a float exactly below 2^24; a 32-bit word rides as two 16-bit halves.
+export struct SimParams {
+	// xyz scene gravity, w the step in seconds.
+	gravity: Vec4f;
+	// xyz the emitter's position, w the start speed.
+	origin: Vec4f;
+	// x strength, y shader scale (shaderNoiseScale), z influence in [0, 1], w the frame's TIME.
+	turbulence: Vec4f;
+	// xyz the field's drift per second, w its random speed.
+	turbulenceSpeed: Vec4f;
+	// x shortest and y longest lifetime; spawn k of this step is born z - k * w seconds before
+	// the step ends.
+	lifetime: Vec4f;
+	// x column stride, y capacity, z spawns this step, w the counter of the alive list the step
+	// reads (the other list's is 3 - w).
+	counts: Vec4f;
+	// The spawns before this step (xy) and the system's seed (zw), each as low and high halves.
+	words: Vec4f;
+}
+
+// What the app sets for one step; packed into SimParams by simParams.
+export struct SimStep {
+	gravity: Vec3f;
+	dt: float32;
+	origin: Vec3f;
+	speed: float32;
+	turbulence: Vec4f;
+	turbulenceSpeed: Vec4f;
+	lifetimeMin: float32;
+	lifetimeMax: float32;
+	firstAge: float32;
+	ageStep: float32;
+	spawnCount: uint32;
+	systemSeed: uint32;
+}
+
+// Counts past this lose exactness in a float row.
+export const SIM_COUNT_LIMIT: uint32 = 16777216;
+
+function exact(name: string, v: uint32): float32 {
+	if (v >= SIM_COUNT_LIMIT) { throw new Error(`simParams: ${name} ${v} is past ${SIM_COUNT_LIMIT}, the largest a float row carries exactly`); }
+	return v as float32;
+}
+
+export function simParams(
+	step: SimStep, stride: uint32, capacity: uint32, spawnBase: uint32, readSlot: uint32,
+): SimParams {
+	return {
+		gravity: vec4f(step.gravity.x, step.gravity.y, step.gravity.z, step.dt),
+		origin: vec4f(step.origin.x, step.origin.y, step.origin.z, step.speed),
+		turbulence: step.turbulence,
+		turbulenceSpeed: step.turbulenceSpeed,
+		lifetime: vec4f(step.lifetimeMin, step.lifetimeMax, step.firstAge, step.ageStep),
+		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", step.spawnCount), readSlot as float32),
+		words: vec4f(
+			(spawnBase & 0xFFFF) as float32, (spawnBase >> 16) as float32,
+			(step.systemSeed & 0xFFFF) as float32, (step.systemSeed >> 16) as float32,
+		),
+	};
+}
+
+function count(v: float32): uint32 {
+	return vec2u(vec2i(v as int32, 0)).x;
+}
+
+export function simStride(s: SimParams): uint32 { return count(s.counts.x); }
+export function simSpawnCount(s: SimParams): uint32 { return count(s.counts.z); }
+export function simReadSlot(s: SimParams): uint32 { return count(s.counts.w); }
+export function simWriteSlot(s: SimParams): uint32 { return 3 - count(s.counts.w); }
+
+export struct SimParticle {
+	position: Vec3f;
+	velocity: Vec3f;
+	age: float32;
+	lifetime: float32;
+	// Seconds between its birth and the end of the step it was born in, -1 once it has stepped.
+	pending: float32;
+}
+
+export function spawnSeed(s: SimParams, k: uint32): uint32 {
+	const base: uint32 = count(s.words.x) | (count(s.words.y) << 16);
+	const seed: uint32 = count(s.words.z) | (count(s.words.w) << 16);
+	return mix(seed, base + k + 1);
+}
+
+// A particle at the emitter, heading in a uniform random direction at the start speed.
+export function initParticle(s: SimParams, seed: uint32, k: uint32): SimParticle {
+	const z: float32 = 1.0 - 2.0 * unitDraw(seed, DRAW_DIRECTION_Z);
+	const phi: float32 = TAU * unitDraw(seed, DRAW_DIRECTION_PHI);
+	const r: float32 = sqrt(1.0 - z * z);
+	const speed: float32 = s.origin.w;
+	const u: float32 = unitDraw(seed, DRAW_LIFETIME);
+	return {
+		position: vec3f(s.origin.x, s.origin.y, s.origin.z),
+		velocity: vec3f(r * cos(phi) * speed, r * sin(phi) * speed, z * speed),
+		age: 0.0,
+		lifetime: s.lifetime.x + (s.lifetime.y - s.lifetime.x) * u,
+		pending: s.lifetime.z - (k as float32) * s.lifetime.w,
+	};
+}
+
+// Ages the particle by its step; one older than its lifetime is dead and nothing else moves.
+export function ageParticle(p: SimParticle, s: SimParams): SimParticle {
+	const dt: float32 = p.pending >= 0.0 ? p.pending : s.gravity.w;
+	return { position: p.position, velocity: p.velocity, age: p.age + dt, lifetime: p.lifetime, pending: p.pending };
+}
+
+export function isDead(p: SimParticle): boolean {
+	return p.age > p.lifetime;
+}
+
+// Gravity, then Godot's turbulence (particle_process_material.cpp:1039-1062 @f62fdbde), then the
+// move, over the particle's step.
+export function moveParticle(p: SimParticle, s: SimParams): SimParticle {
+	const dt: float32 = p.pending >= 0.0 ? p.pending : s.gravity.w;
+	let v: Vec3f = vec3f(
+		p.velocity.x + s.gravity.x * dt, p.velocity.y + s.gravity.y * dt, p.velocity.z + s.gravity.z * dt,
+	);
+	const influence: float32 = s.turbulence.z;
+	if (influence > 0.0) {
+		const d: Vec3f = turbulenceDirection(
+			p.position, s.turbulence.w, s.turbulence.x, s.turbulence.y,
+			vec3f(s.turbulenceSpeed.x, s.turbulenceSpeed.y, s.turbulenceSpeed.z), s.turbulenceSpeed.w,
+		);
+		const k: float32 = sqrt(v.x * v.x + v.y * v.y + v.z * v.z) * (1.0 + (1.0 - influence) * 0.2);
+		v = vec3f(
+			v.x + (d.x * k - v.x) * influence, v.y + (d.y * k - v.y) * influence, v.z + (d.z * k - v.z) * influence,
+		);
+	}
+	return {
+		position: vec3f(p.position.x + v.x * dt, p.position.y + v.y * dt, p.position.z + v.z * dt),
+		velocity: v,
+		age: p.age,
+		lifetime: p.lifetime,
+		pending: -1.0,
+	};
+}
