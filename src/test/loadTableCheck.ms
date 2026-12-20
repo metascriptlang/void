@@ -64,6 +64,33 @@ test "an entry larger than the limit, or still pending, is dropped by its last r
 	assert large.dropped && pending.dropped && table.hold("pending") === null;
 }
 
+test "await on loaded settles with no frame, and gives the same promise on every read" {
+	const table = new LoadTable<Sized>(0);
+	const slow = table.add(new Sized("slow-await", 1));
+	assert slow.loaded === slow.loaded;
+	setTimeout((): void => { slow.arrived = true; }, 30);
+	await slow.loaded;
+	assert slow.loadState() == LoadState.Ready;
+	table.release(slow);
+}
+
+test "loaded rejects with the error of a failed entry, and when the last hold goes first" {
+	const table = new LoadTable<Sized>(0);
+	const broken = table.add(new Sized("broken-await", 1));
+	setTimeout((): void => { broken.broken = true; }, 10);
+	let failure = "";
+	try { await broken.loaded; } catch (e) { failure = e.message; }
+	assert failure == "broken-await: broken";
+	table.release(broken);
+	const gone = table.add(new Sized("gone-await", 1));
+	const waiting = gone.loaded;
+	table.release(gone);
+	let released = "";
+	try { await waiting; } catch (e) { released = e.message; }
+	assert released == "gone-await: released before it settled";
+	assert settleLoads() == 0;
+}
+
 test "a listener runs once when its entry settles, and never after the last release" {
 	const table = new LoadTable<Sized>(0);
 	const slow = table.add(new Sized("slow", 1));
