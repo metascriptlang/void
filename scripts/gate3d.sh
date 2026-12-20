@@ -2390,6 +2390,12 @@ run_alpha_kill() {
 			return
 		fi
 	done
+	status=0
+	VOID_ALPHA_KILL_SOLID=1 "$exe" > "$WORK/alphaKill.solid.log" 2>&1 || status=$?
+	if [ "$status" -ne 0 ]; then
+		fail "alpha-kill: a solid material did not write alpha 1 (exit $status) — see $WORK/alphaKill.solid.log"
+		return
+	fi
 	for preset in 0 1; do
 		status=0
 		VOID_ALPHA_KILL_PIXEL_ART=$preset VOID_ALPHA_KILL_CONTROL=1 "$exe" \

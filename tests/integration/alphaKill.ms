@@ -8,7 +8,7 @@ import {
 } from "../../src/void3d/texture";
 import {
 	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, MATERIAL_ALPHA_KILL,
-	UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	MATERIAL_DOUBLE_SIDED, MATERIAL_SOLID, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
@@ -55,6 +55,7 @@ const OPAQUE_WHITE: int64 = 0xFFFFFF;
 const FRAMES: int32 = 3;
 const pixelArt: boolean = voidCaptureEnvInt("VOID_ALPHA_KILL_PIXEL_ART", 0) != 0;
 const control: boolean = voidCaptureEnvInt("VOID_ALPHA_KILL_CONTROL", 0) != 0;
+const solid: boolean = voidCaptureEnvInt("VOID_ALPHA_KILL_SOLID", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + 2 * UNLIT_MATERIAL_UNIFORM_LENGTH +
 	2 * MATERIAL_UNIFORM_LENGTH,
@@ -177,6 +178,10 @@ function init(): void {
 	unlit[MATERIAL_ALPHA_KILL] = alphaKillFor(kind);
 	let lit: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	lit[MATERIAL_ALPHA_KILL] = alphaKillFor(kind);
+	if (solid) {
+		unlit[MATERIAL_DOUBLE_SIDED] = MATERIAL_SOLID;
+		lit[MATERIAL_DOUBLE_SIDED] = MATERIAL_SOLID;
+	}
 	quad(UNLIT_X, HALF, 0.0, material(Program.UnlitTextured, kind, unlit, image));
 	quad(LIT_X, HALF, 0.0, material(Program.LitTextured, kind, lit, image));
 	vertexAlphaQuad(VERTEX_X, material(Program.Lit, kind, lit, NO_TEXTURE));
@@ -206,10 +211,12 @@ function viewOf(): CameraView {
 	unreachable;
 }
 
-function rgbAt(view: CameraView, x: float32): int64 {
+function pixelAt(view: CameraView, x: float32): int64 {
 	const at: Vec3 = view.project(vec3(x, 0.0, 0.0), SCREEN, true);
-	return voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
+	return voidCapturePixel(0, at.x as int32, at.y as int32);
 }
+
+function rgbAt(view: CameraView, x: float32): int64 { return pixelAt(view, x) >> 8; }
 
 // The backdrop behind every quad draws after them, so a cut pixel that still wrote depth
 // would show the clear colour where the backdrop belongs.
@@ -225,6 +232,11 @@ function check(view: CameraView): void {
 			fail(`the ${names[i]} quarter-alpha texel drew ${cut}, not the backdrop ${backdrop}`);
 		}
 		if (kept == backdrop) { fail(`the ${names[i]} three-quarter texel was cut`); }
+		const alpha: int64 = pixelAt(view, columns[i] + HALF / 2.0) & 0xFF;
+		console.log(`alpha kill: ${names[i]}: solid ${solid} wrote alpha ${alpha}`);
+		// The pixel-art blit writes alpha 1 whatever the scene target holds.
+		const ok: boolean = solid || pixelArt ? alpha == 255 : alpha == 191 || alpha == 192;
+		if (!ok) { fail(`the ${names[i]} kept texel wrote alpha ${alpha}`); }
 	}
 	const white: int64 = rgbAt(view, UNLIT_X + HALF / 2.0);
 	if (white != OPAQUE_WHITE) {
