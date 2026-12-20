@@ -20,6 +20,7 @@ export class ImageEntry {
 	error: string = "";
 	externalImage: int32 = 0;
 	pixels: uint32[] = [];
+	holders: int32 = 0;
 
 	constructor(url: string) {
 		this.url = url;
@@ -33,7 +34,9 @@ export const PREFETCH_IN_FLIGHT: int32 = 6;
 const entries = new Map<string, ImageEntry>();
 
 when (emcc) {
-	import { voidImageLoadStart, voidImageLoadPromote, voidImageLoadState, voidImageLoadHttpStatus } from "./imageLoad.h";
+	import {
+		voidImageLoadStart, voidImageLoadPromote, voidImageLoadState, voidImageLoadHttpStatus, voidImageLoadForget,
+	} from "./imageLoad.h";
 	import { voidExternalImageWidth, voidExternalImageHeight } from "../webgpu/externalImage.h";
 
 	function startLoad(entry: ImageEntry, queued: boolean): void {
@@ -55,6 +58,11 @@ when (emcc) {
 			entry.error = status > 0 ? `HTTP ${status}` : status == 0 ? "network or CORS failure" : "the browser cannot decode it";
 			entry.state = ImageLoadState.Failed;
 		}
+	}
+
+	function forget(entry: ImageEntry): void {
+		voidImageLoadForget(entry.externalImage);
+		entry.externalImage = 0;
 	}
 } else {
 	import { readFileBytes } from "std/fs";
@@ -82,6 +90,10 @@ when (emcc) {
 	function promote(entry: ImageEntry): void {}
 
 	function settle(entry: ImageEntry): void {}
+
+	function forget(entry: ImageEntry): void {
+		entry.pixels = [];
+	}
 }
 
 function entryOf(url: string, queued: boolean): ImageEntry {
@@ -93,22 +105,54 @@ function entryOf(url: string, queued: boolean): ImageEntry {
 	return entry;
 }
 
-// The entry for `url`, starting its load the first time; a URL a prefetch still holds back
-// starts now.
+function holdNew(entry: ImageEntry): ImageEntry {
+	entry.holders++;
+	return entry;
+}
+
+// One more hold on a live entry, for a holder that takes it from another (a texture from it).
+export function holdImage(this entry: ImageEntry): ImageEntry {
+	if (entry.holders == 0) { stopOnReleased(entry, "holdImage"); }
+	entry.holders++;
+	return entry;
+}
+
+// The entry for `url`, held once more, starting its load the first time; a URL a prefetch still
+// holds back starts now. Each call is paired with a releaseImage.
 export function loadImage(url: string): ImageEntry {
-	const entry = entryOf(url, false);
+	const entry = holdNew(entryOf(url, false));
 	promote(entry);
 	return entry;
 }
 
-// Starts loading each URL not yet asked for, at most PREFETCH_IN_FLIGHT at a time, so a later
-// loadImage of one of them returns the same entry without a second fetch.
-export function prefetchImages(urls: readonly string[]): void {
-	for (const url of urls) { entryOf(url, true); }
+// Starts loading each URL not yet asked for, at most PREFETCH_IN_FLIGHT at a time, and holds each
+// entry once for the caller, so a later loadImage of one of them returns the same entry without a
+// second fetch until the caller releases what it prefetched.
+export function prefetchImages(urls: readonly string[]): ImageEntry[] {
+	const held: ImageEntry[] = [];
+	for (const url of urls) { held.push(holdNew(entryOf(url, true))); }
+	return held;
+}
+
+function stopOnReleased(entry: ImageEntry, call: string): never {
+	console.log(`${call} on the entry of ${entry.url}, which its last holder released`);
+	unreachable;
+}
+
+// Lets go of one hold. The last one takes the entry out of the URL map and frees its image (the
+// browser's bitmap, or the decoded pixels), abandoning a load still in flight, as Bevy drops an
+// asset with its last strong handle (server/info.rs:758-800); a later loadImage loads it again.
+export function releaseImage(this entry: ImageEntry): void {
+	if (entry.holders == 0) { stopOnReleased(entry, "releaseImage"); }
+	entry.holders--;
+	if (entry.holders > 0) { return; }
+	entries.delete(entry.url);
+	forget(entry);
 }
 
 // Godot's load_threaded_get_status: a pending entry is checked when read.
 export function loadState(this entry: ImageEntry): ImageLoadState {
+	if (entry.holders == 0) { stopOnReleased(entry, "loadState"); }
 	if (entry.state == ImageLoadState.Pending) { settle(entry); }
 	return entry.state;
 }
