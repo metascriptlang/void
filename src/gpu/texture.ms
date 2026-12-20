@@ -138,11 +138,18 @@ function releaseCurrent(texture: Texture): void {
 	forgetHandles(texture);
 }
 
+let replacedImages: int32 = 0;
+
+// Moves when a texture gave up an image it may have been drawn with, so whoever kept a recorded
+// view records again, as after a lost context.
+export function textureRevision(): int32 { return replacedImages; }
+
 // The texture without its image and at another size, filled by `realloc` when it is next drawn
 // (h3d/mat/Texture.hx resize).
 export function resize(this texture: Texture, width: int32, height: int32): void {
 	if (texture.closed) { stopOnClosed("resize"); }
 	if (!texture.owned) { stop("resize on an adopted texture; its image is the caller's"); }
+	if (texture.holdsCurrent()) { replacedImages++; }
 	releaseCurrent(texture);
 	texture.width = width;
 	texture.height = height;

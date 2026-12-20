@@ -42,6 +42,7 @@ import {
 	PassState, passState, beginScreenPassWith, endPass, commit, contextGeneration,
 } from "../gpu/door";
 import { RenderTarget } from "../gpu/target";
+import { textureRevision } from "../gpu/texture";
 
 export function create(this typeof View2D, primary: boolean): View2D {
 	const context: DrawContext2D = DrawContext2D.create();
@@ -428,7 +429,8 @@ export function isDirty(this s: Scene2D): boolean {
 	const v: View2D = s.view;
 	const l: DrawContext2D = v.context;
 	if (!l.painted || s.frameOwed) { return true; }
-	if (s.defaultSmooth != l.paintedSmooth || l.paintedGeneration != contextGeneration()) {
+	if (s.defaultSmooth != l.paintedSmooth || l.paintedGeneration != contextGeneration() ||
+		l.paintedTextures != textureRevision()) {
 		when (voidProfiler) { profilerPolledDirty(); }
 		return true;
 	}
@@ -509,7 +511,8 @@ function paintPrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void 
 	const l: DrawContext2D = v.context;
 	const kept: boolean = l.painted && !viewChanged && !mostlyDirty(s) &&
 		l.paintedW == wf && l.paintedH == hf && l.paintedDpi == dpi &&
-		l.paintedSmooth == s.defaultSmooth && l.paintedGeneration == contextGeneration();
+		l.paintedSmooth == s.defaultSmooth && l.paintedGeneration == contextGeneration() &&
+		l.paintedTextures == textureRevision();
 	if (kept && s.patchOrder(wf, hf)) {
 		endPatch(l.paintEnd);
 		s.patches = s.patches + 1;
@@ -555,6 +558,7 @@ function finishPaint(s: Scene2D, done: DrawContext2D, wf: float32, hf: float32, 
 	done.paintedDpi = dpi;
 	done.paintedSmooth = s.defaultSmooth;
 	done.paintedGeneration = contextGeneration();
+	done.paintedTextures = textureRevision();
 }
 
 // An added view records in full whenever the scene paints: its rows are culled, clipped and
