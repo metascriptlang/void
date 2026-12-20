@@ -341,6 +341,7 @@ export function endPass(): void {
 	pass.endRenderPass();
 	endTimestamps();
 	resources.settle(r);
+	ran("endPass", resources.passEnded(r));
 }
 
 export function setPipeline(pipeline: GPURenderPipeline): void {

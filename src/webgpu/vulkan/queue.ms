@@ -310,6 +310,18 @@ export function queueScreen(ref q: CommandQueue, ref serial: uint64): int32 {
 	return code;
 }
 
+// ANGLE's submit at a framebuffer boundary (ContextVk.cpp:6195-6227 @dd43f14), as the Mali GLES driver
+// kicks at an FBO switch: one batched submit measured 1.3 ms later ready latency on the Seeker's Mali,
+// and ANGLE's own gate (1024 writes or an idle queue) never fired there (void-vulkan ready-latency R8).
+export function queuePassEnded(ref q: CommandQueue, ref serial: uint64): int32 {
+	serial = q.submitted;
+	if (q.open < 0 || q.screen || vulkanPassOpen() != 0 || !pending(q)) { return VULKAN_OK; }
+	let code = vulkanSubmitReady();
+	if (code == VULKAN_OK) { code = frameFlush(q); }
+	serial = q.submitted;
+	return code;
+}
+
 export function queueEndFrame(ref q: CommandQueue, present: uint64, ref serial: uint64): int32 {
 	if (q.open < 0) { stop("vulkan: a frame ends with no frame open"); }
 	if (present != 0 && !q.holding) { stop("vulkan: a frame that acquired no swapchain image ends by presenting one"); }

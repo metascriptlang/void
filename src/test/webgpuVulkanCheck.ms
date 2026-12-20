@@ -849,7 +849,7 @@ test "a frame split at its screen pass submits the offscreen pass first, and the
 	assert validationErrorsAfterClose(device) == 0;
 }
 
-test "a frame with no screen pass ends in one submit, and a read inside a frame submits what the frame holds" {
+test "a frame with no screen pass submits its pass as the pass ends and the rest at the frame's end, and a read inside a frame submits what the frame holds" {
 	const device = openDevice();
 	const pipeline = texturedPipeline(device);
 	const checker = checkerTexture(device);
@@ -865,16 +865,16 @@ test "a frame with no screen pass ends in one submit, and a read inside a frame 
 		drawSampled(encoder, pipeline, group, vertices, target);
 		copyOut(encoder, target, destination);
 		device.queue.submit(encoder.finish());
-		assert submittedSerial() == first;
+		assert submittedSerial() == first + 1;
 		let reads: uint64 = 0;
 		if (frame == 1) {
 			const pixels = readBack(destination);
-			assert submittedSerial() == first + 1;
+			assert submittedSerial() == first + 2;
 			assert pixel(pixels, 16, 48) == RED && pixel(pixels, 48, 16) == WHITE;
 			reads = 1;
 		}
 		endWindowFrame(0, 0);
-		assert submittedSerial() == first + 1 + reads;
+		assert submittedSerial() == first + 2 + reads;
 		const pixels = readBack(destination);
 		assert pixel(pixels, 16, 48) == RED;
 		assert pixel(pixels, 48, 48) == GREEN;

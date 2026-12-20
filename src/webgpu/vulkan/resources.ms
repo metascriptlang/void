@@ -63,6 +63,7 @@ import {
 	openQueue,
 	queueCompleted,
 	queueEndFrame,
+	queuePassEnded,
 	queueScreen,
 	queueSubmit,
 	queueWait,
@@ -1175,6 +1176,13 @@ export function callerSubmit(ref r: VulkanResources): Result<uint64, ResourceErr
 	try recorded(r);
 	try checked(held(r.commandQueue));
 	return Result.ok(recordingSerial(r.commandQueue));
+}
+
+export function passEnded(ref r: VulkanResources): Result<void, ResourceError> {
+	let serial: uint64 = 0;
+	try checked(queuePassEnded(r.commandQueue, serial));
+	submittedAt(r, serial);
+	return Result.ok(null);
 }
 
 export function screenPass(ref r: VulkanResources): Result<void, ResourceError> {
