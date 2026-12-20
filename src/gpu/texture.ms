@@ -172,6 +172,10 @@ export function uploadMips(
 	const image: uint32 = levels == 1
 		? makeImage(pixels, texture.width, texture.height)
 		: makeImageMips(pixels, texture.width, texture.height, levels);
+	return texture.viewMade(image);
+}
+
+function viewMade(this texture: Texture, image: uint32): Result<int32, TextureError> {
 	if (image == 0) { return Result.err(TextureError.ImageRefused); }
 	const view: uint32 = makeTextureView(image);
 	if (view == 0) {
@@ -182,6 +186,20 @@ export function uploadMips(
 	texture.view = view;
 	texture.generation = contextGeneration();
 	return Result.ok(0);
+}
+
+when (emcc && !voidDummy) {
+	import { makeExternalImage } from "./door";
+
+	export function copyExternal(this texture: Texture, externalImage: int32): Result<int32, TextureError> {
+		if (texture.closed) { stopOnClosed("copyExternal"); }
+		if (!texture.owned) { stop("copyExternal on an adopted texture; its image is the caller's"); }
+		if (texture.holdsCurrent()) {
+			stop("copyExternal on a texture that holds a live image; make a new Texture for a new image");
+		}
+		forgetHandles(texture);
+		return texture.viewMade(makeExternalImage(externalImage, texture.width, texture.height));
+	}
 }
 
 function stopOnLost(texture: Texture): never {

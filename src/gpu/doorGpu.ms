@@ -1013,6 +1013,29 @@ export function doorMakeImage(rgba: Readonly<Span<uint32>>, width: int32, height
 	return texture.id;
 }
 
+when (emcc && !voidDummy) {
+	import { copyExternalImageToTexture } from "../webgpu/device.ms";
+
+	export function doorMakeExternalImage(externalImage: int32, width: int32, height: int32): uint32 {
+		if (width <= 0 || height <= 0) { return 0; }
+		const texture = makeTexture({
+			label: "makeExternalImage",
+			size: texture2dSize(width, height),
+			format: "rgba8unorm",
+			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC |
+				GPUTextureUsage.RENDER_ATTACHMENT,
+			sampleCount: 1,
+		}, false);
+		if (texture.id == 0) { return 0; }
+		device.queue.copyExternalImageToTexture(
+			{ id: externalImage },
+			{ texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
+			texture2dSize(width, height),
+		);
+		return texture.id;
+	}
+}
+
 export function fullMipChain(largest: int32): int32 {
 	let levels = 1;
 	for (let size = largest; size > 1; size = size / 2) { levels++; }

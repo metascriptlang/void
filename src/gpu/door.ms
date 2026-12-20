@@ -134,6 +134,14 @@ export function makeImage(rgba: Readonly<Span<uint32>>, width: int32, height: in
 	return doorMakeImage(rgba, width, height);
 }
 
+when (emcc && !voidDummy) {
+	import { doorMakeExternalImage } from "./doorGpu.ms";
+
+	export function makeExternalImage(externalImage: int32, width: int32, height: int32): uint32 {
+		return doorMakeExternalImage(externalImage, width, height);
+	}
+}
+
 export function makeImageMips(
 	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32,
 ): uint32 {
