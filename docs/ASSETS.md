@@ -71,5 +71,5 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - `useHttpFiles(directory)` never asks whether a kept file is still current; use names that change with the content, or `evict`.
 - `asset` takes a path written out; a name made at run time is a URL or goes through `resolveUrls`. A native program keeps each name's key, because writing into it would break its signature; only a web program gets content hashes.
 - `asset` cannot package a `--target=js` program until msc writes its depfile (`.inbox/compiler/2026-12-21-msc-build-target-js-writes-no-depfile.md`); a JS program would also keep the files of dead code.
-- In an app bundle on macOS and Android the files belong in Resources and in the APK; the packaging step puts them beside the program only.
+- A program inside a macOS .app reads its files from `Contents/Resources/assets`, but the packaging step writes them beside the program only: Ion's bundle copies them there. A file inside an APK has no path; reading it waits on Ion (`.inbox/ion/2026-12-21-void-asset-files-in-app-bundles.md`).
 - Not here: KTX2 and Basis textures, glTF mips, Draco and meshopt.
