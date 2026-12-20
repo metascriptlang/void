@@ -270,6 +270,23 @@ test "depth comparison picks implicit or explicit level by stage" {
 	assert decorationsOf(fsList, named(fsList, "shadowSmp")) == "34:1,33:32";
 }
 
+test "depth comparison repeats its reference as the coordinate's last component, as glslang and ANGLE print it" {
+	const m = depthModule();
+	const slots = slotsOf(m, [0, 1]);
+	for (const index of [0, 1]) {
+		const list = instructions(wordsOf(m, index, slots));
+		let checked = 0;
+		for (const sample of list) {
+			if (sample.opcode != 89 && sample.opcode != 90) { continue; }
+			const built = list.filter((c) => c.opcode == 80 && c.operands[1] == sample.operands[3]);
+			assert built.length == 1;
+			assert built[0].operands[built[0].operands.length - 1] == sample.operands[4];
+			checked += 1;
+		}
+		assert checked > 0;
+	}
+}
+
 test "every intrinsic and statement prints" {
 	const m = everyModule();
 	assert irErrors(m).length == 0;

@@ -1531,8 +1531,13 @@ function compare(p: Spirv, e: ShaderExpr): int32 {
 	const level = e.intrinsic == Intrinsic.TextureSampleCompareLevel;
 	const layered = o[0].type.shape == TextureShape.Depth2dArray;
 	const image = sampledImage(p, o[0], o[1]);
-	const at = coordinates(p, o[2], layered, o[3]);
+	const located = coordinates(p, o[2], layered, o[3]);
 	const reference = value(p, o[layered ? 4 : 3]);
+	// Adreno's Vulkan compiler can read Dref from the coordinate instead of the operand (wgpu PR
+	// 11319); keep it there too, as glslang (GlslangToSpv.cpp:8313-8322) and ANGLE's OutputSPIRV do.
+	const rows = rowsOf(o[2].type) + (layered ? 1 : 0);
+	const at = typed(p, OP_COMPOSITE_CONSTRUCT, typeId(p, vectorType(ScalarKind.F32, rows + 1)),
+		[located, reference]);
 	const type = scalarTypeId(p, ScalarKind.F32);
 	if (!level && p.stage == ShaderStage.Fragment) {
 		return typed(p, OP_IMAGE_SAMPLE_DREF_IMPLICIT_LOD, type,
