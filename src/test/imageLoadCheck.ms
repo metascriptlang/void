@@ -1,7 +1,11 @@
-import { ImageEntry, limitIdleImages, loadImage, prefetchImages, releaseImage } from "../assets/imageLoad";
+import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from "../assets/imageLoad";
 import { LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
+import { embeddedFile } from "../loader/embedded";
+import { loadFile, releaseFile } from "../loader/file";
+
+embeddedFile(embeddedImage, "../../tests/fixtures/png/alpha2x2.png");
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 
 test "loadImage reads a file into a ready entry with its own size and pixels" {
@@ -28,12 +32,12 @@ test "an image nobody holds stays for a later load until the idle limit frees it
 	idle.releaseImage();
 	assert loadImage(FIXTURE) === idle && idle.pixels.length == 4;
 	idle.releaseImage();
-	limitIdleImages(0);
+	imageCache().limitIdle(0);
 	assert idle.pixels.length == 0;
 }
 
 test "with no idle limit the last release frees the pixels and a later load reads the file again" {
-	limitIdleImages(0);
+	imageCache().limitIdle(0);
 	const entry = loadImage(FIXTURE);
 	entry.releaseImage();
 	assert entry.holders == 0 && entry.pixels.length == 0;
@@ -54,6 +58,28 @@ test "a prefetched URL is the entry a later loadImage returns until the prefetch
 	assert entry.holders == 0;
 }
 
+test "evicting an image sends the next load to the file and leaves its holders the one they have" {
+	const held = loadImage(FIXTURE);
+	assert imageCache().peek(FIXTURE)! === held && imageCache().evict(FIXTURE);
+	const fresh = loadImage(FIXTURE);
+	assert fresh !== held && held.pixels.length == 4 && fresh.loadState() == LoadState.Ready;
+	held.releaseImage();
+	assert held.pixels.length == 0 && imageCache().peek(FIXTURE)! === fresh;
+	fresh.releaseImage();
+}
+
+test "images load from the program and from a data: URL as from a path" {
+	const embedded = loadImage(embeddedImage);
+	const file = loadFile(FIXTURE);
+	const bytes = file.bytes();
+	const spelled = loadImage("data:image/png;base64," + bytes.toStringEncoded("base64", 0.0, bytes.length as float64));
+	for (const entry of [embedded, spelled]) {
+		assert entry.loadState() == LoadState.Ready && entry.width == 2 && entry.pixels[1] == (0x8000FF00 as uint32);
+		entry.releaseImage();
+	}
+	releaseFile(file);
+}
+
 test "loadImage of a missing file is a failed entry that names why" {
 	const entry = loadImage("tests/fixtures/png/missing.png");
 	assert entry.loadState() == LoadState.Failed;
@@ -70,8 +96,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	} from "../void3d/draw";
 	import { TextureUploadError } from "../void3d/texture";
 	import { FilterMode, Wrap } from "../gpu/state";
-	import { currentView } from "../gpu/texture";
-	import { contextGeneration } from "../gpu/door";
+	import { asView, currentView } from "../gpu/texture";
+	import { contextGeneration, liveImages } from "../gpu/door";
 	import { Renderer, RENDERER_UNIFORM_LENGTH, create, needsFrame } from "../void3d/renderer";
 
 	test "a void3d texture of an entry holds the entry until the texture's last holder lets go" {
@@ -123,9 +149,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		settle(): void {
 			if (this.arrives == LoadState.Pending) { return; }
 			this.state = this.arrives;
-			this.width = 1;
+			this.width = 2;
 			this.height = 1;
-			this.pixels = [0xFFFFFFFF as uint32];
+			this.pixels = [0xFFFFFFFF as uint32, 0xFF0000FF as uint32];
 		}
 	}
 
@@ -146,6 +172,52 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert releaseTexture(context, made.value).ok && slow.holders == 1;
 		slow.releaseImage();
 		closeContext(context);
+	}
+
+	test "the same image with the same sampling is one void3d texture, held once per call" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const entry = loadImage(FIXTURE);
+		const before = liveImages();
+		const first = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
+		const second = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
+		const smooth = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp);
+		assert first.ok && second.ok && smooth.ok;
+		if (!first.ok || !second.ok || !smooth.ok) { return; }
+		assert first.value == second.value && first.value != smooth.value;
+		assert liveImages() == before + 2 && entry.holders == 3;
+		assert releaseTexture(context, first.value).ok && context.textureReady(second.value.index);
+		assert releaseTexture(context, second.value).ok && entry.holders == 2;
+		assert releaseTexture(context, smooth.value).ok && entry.holders == 1;
+		entry.releaseImage();
+		closeContext(context);
+	}
+
+	test "a void2d texture of a pending image is one clear texel until the image arrives" {
+		openTestDevice();
+		defer closeTestDevice();
+		const slow = new SlowImage("slow 2d");
+		const broken = new SlowImage("broken 2d");
+		const made = imageTexture(slow);
+		const clear = imageTexture(broken);
+		assert made.ok && clear.ok;
+		if (!made.ok || !clear.ok) { return; }
+		const texture = made.value.texture;
+		const placeholder = texture.asView();
+		assert placeholder != 0 && texture.width == 1 && slow.holders == 2;
+		slow.arrives = LoadState.Ready;
+		broken.arrives = LoadState.Failed;
+		assert texture.asView() == placeholder;
+		assert settleLoads() == 0;
+		assert texture.currentView() == 0 && texture.width == 2 && texture.height == 1;
+		assert texture.asView() != 0;
+		assert clear.value.texture.width == 1 && clear.value.texture.asView() != 0;
+		made.value.release();
+		clear.value.release();
+		assert slow.holders == 1 && broken.holders == 1;
+		slow.releaseImage();
+		broken.releaseImage();
 	}
 
 	test "a failed or released image leaves its slot waiting for nothing" {

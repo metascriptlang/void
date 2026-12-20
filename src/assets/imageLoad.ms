@@ -4,7 +4,7 @@
 // a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
-import { FileEntry, loadFile, prefetchFile, releaseFile } from "../loader/file";
+import { FileEntry, loadFile, outdateFile, prefetchFile, releaseFile } from "../loader/file";
 import { ImageError } from "./imageTypes";
 
 // Flutter's ImageCache default (image_cache.dart:19).
@@ -84,6 +84,10 @@ export class ImageEntry extends LoadEntry {
 		if (file !== null && file.loadState() == LoadState.Pending) { file.hurry(); }
 	}
 
+	pendingProgress(): float32 { return this.file?.progress() ?? 0.0; }
+
+	letGo(): void { images.release(this); }
+
 	byteSize(): int64 { return (this.width as int64) * (this.height as int64) * 4; }
 
 	drop(): void {
@@ -101,7 +105,7 @@ export class ImageEntry extends LoadEntry {
 	}
 }
 
-const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES);
+const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES, outdateFile);
 
 function held(url: string, queued: boolean): ImageEntry {
 	const found = images.hold(url);
@@ -147,8 +151,5 @@ export function releaseImage(this entry: ImageEntry): void {
 	images.release(entry);
 }
 
-// How many bytes of decoded images nobody holds stay for a later load; 0 frees each with its last
-// release (Flutter ImageCache.maximumSizeBytes).
-export function limitIdleImages(bytes: int64): void {
-	images.limitIdle(bytes);
-}
+// The loaded images by URL: peek, evict, limitIdle (100 MiB of unheld ones at first), clearIdle.
+export function imageCache(): LoadTable<ImageEntry> { return images; }

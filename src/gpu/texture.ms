@@ -138,6 +138,16 @@ function releaseCurrent(texture: Texture): void {
 	forgetHandles(texture);
 }
 
+// The texture without its image and at another size, filled by `realloc` when it is next drawn
+// (h3d/mat/Texture.hx resize).
+export function resize(this texture: Texture, width: int32, height: int32): void {
+	if (texture.closed) { stopOnClosed("resize"); }
+	if (!texture.owned) { stop("resize on an adopted texture; its image is the caller's"); }
+	releaseCurrent(texture);
+	texture.width = width;
+	texture.height = height;
+}
+
 export function isClosed(this texture: Texture): boolean { return texture.closed; }
 
 export function isLost(this texture: Texture): boolean {

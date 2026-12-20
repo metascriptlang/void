@@ -1,5 +1,5 @@
 import { gfxSetup } from "../../src/host/gpu";
-import { ImageEntry, limitIdleImages, loadImage, prefetchImages, releaseImage } from "../../src/assets/imageLoad";
+import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from "../../src/assets/imageLoad";
 import { LoadState, settleLoads, whenSettled } from "../../src/loader/load";
 import { loadFile, releaseFile } from "../../src/loader/file";
 import { ImageTexture, imageTexture, release } from "../../src/assets/imageTexture";
@@ -30,7 +30,7 @@ function init(): void {
 	voidCheckWatchTextures();
 	voidCheckCountFetches();
 	gfxSetup();
-	limitIdleImages(0);
+	imageCache().limitIdle(0);
 	prefetched = prefetchImages([IMAGE])[0];
 	missing = loadImage(MISSING);
 	prefetched.whenSettled((): void => { heard++; });
