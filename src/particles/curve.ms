@@ -524,8 +524,11 @@ export function pcgHash(input: uint32): uint32 {
 	return (word >> 22) ^ word;
 }
 
+// 2^-24, exact in float32.
+const UNIT_24: float32 = 0.000000059604644775390625;
+
 // The particle's k-th stable draw in [0, 1), read as 24 bits so it is exact in float32.
 export function unitDraw(seed: uint32, stream: uint32): float32 {
 	const h: uint32 = pcgHash(seed ^ (stream * 0x9E3779B9));
-	return ((h >> 8) as float32) * ((1.0 / 16777216.0) as float32);
+	return ((h >> 8) as float32) * UNIT_24;
 }
