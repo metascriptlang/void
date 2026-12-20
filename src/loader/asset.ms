@@ -17,8 +17,15 @@ import { assetName } from "./assetName";
 when (!js && !emcc) {
 	import { execPath } from "std/process";
 
-	// The name of a shipped file, under the folder of the program that runs.
-	export function shippedPath(name: string): string { return join(dirname(execPath), name); }
+	// The name of a shipped file, under the folder of the program that runs; inside a macOS app
+	// bundle, under its Resources (Dioxus asset-resolver native.rs:152-163 @88120a7c3).
+	export function shippedPath(name: string): string {
+		const folder = dirname(execPath);
+		when (macos) {
+			if (folder.endsWith(".app/Contents/MacOS")) { return join(join(dirname(folder), "Resources"), name); }
+		}
+		return join(folder, name);
+	}
 } else {
 	export function shippedPath(name: string): string { return name; }
 }
