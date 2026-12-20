@@ -1,5 +1,5 @@
 import { gfxSetup } from "../../src/host/gpu";
-import { ImageEntry, ImageLoadState, loadImage, loadState, prefetchImages, releaseImage } from "../../src/assets/imageLoad";
+import { ImageEntry, ImageLoadState, loadImage, loadState, prefetchImages, releaseImage, settleImageLoads, whenSettled } from "../../src/assets/imageLoad";
 import { ImageTexture, imageTexture, release } from "../../src/assets/imageTexture";
 import { voidExternalImageLive } from "../../src/webgpu/externalImage.h";
 import { voidCheckWatchTextures, voidCheckExit } from "./externalImageCopy.h";
@@ -17,7 +17,10 @@ const MISSING = "missing.png";
 let prefetched: ImageEntry = new ImageEntry(IMAGE);
 let missing: ImageEntry = new ImageEntry(MISSING);
 let reloaded: ImageEntry = new ImageEntry(IMAGE);
+let releasedByListener: ImageEntry = new ImageEntry("gone.png");
 let phase = 0;
+let heard = 0;
+let heardFromReleased = 0;
 
 function init(): void {
 	voidCheckWatchTextures();
@@ -25,6 +28,14 @@ function init(): void {
 	gfxSetup();
 	prefetched = prefetchImages([IMAGE])[0];
 	missing = loadImage(MISSING);
+	prefetched.whenSettled((): void => { heard++; });
+	missing.whenSettled((): void => { heard++; });
+	const dropped = loadImage("never.png");
+	dropped.whenSettled((): void => { heardFromReleased++; });
+	dropped.releaseImage();
+	releasedByListener = loadImage("gone.png");
+	releasedByListener.whenSettled((): void => { releasedByListener.releaseImage(); });
+	releasedByListener.whenSettled((): void => { heardFromReleased++; });
 }
 
 function fail(why: string): void {
@@ -38,8 +49,15 @@ function settled(entry: ImageEntry): boolean {
 }
 
 function firstLoad(): void {
-	if (!settled(prefetched) || !settled(missing)) { return; }
+	const awaited = settleImageLoads();
+	const settledCount = (settled(prefetched) ? 1 : 0) + (settled(missing) ? 1 : 0);
+	if (heard != settledCount) { fail(`${heard} listeners ran for ${settledCount} settled entries`); return; }
+	if (awaited != 0) { return; }
 	phase = 1;
+	if (settledCount != 2 || releasedByListener.holders != 0 || heardFromReleased != 0) {
+		fail(`nothing awaited: ${settledCount} settled (want 2), ${releasedByListener.holders} holds on gone.png (want 0), ${heardFromReleased} listeners of a released entry ran (want 0)`);
+		return;
+	}
 	if (prefetched.state != ImageLoadState.Ready) { fail(`${IMAGE} is not ready: ${prefetched.error}`); return; }
 	if (prefetched.width != 2 || prefetched.height != 2) { fail(`${IMAGE} is ${prefetched.width}x${prefetched.height}`); return; }
 	const again = loadImage(IMAGE);
@@ -58,7 +76,7 @@ function firstLoad(): void {
 	if (voidExternalImageLive(bitmap) != 1) { fail("the prefetch's release closed a bitmap the texture holds"); return; }
 	made.value.release();
 	if (voidExternalImageLive(bitmap) != 0) { fail("the last release left the bitmap open"); return; }
-	console.log(`PASS image load: one fetch for a prefetched URL, ${MISSING} failed with ${missing.error}, the last release closed the bitmap`);
+	console.log(`PASS image load: one fetch for a prefetched URL, ${MISSING} failed with ${missing.error}, each listener ran once and a released entry's never, the last release closed the bitmap`);
 	reloaded = loadImage(IMAGE);
 }
 

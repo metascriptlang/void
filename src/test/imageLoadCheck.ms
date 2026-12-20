@@ -1,4 +1,4 @@
-import { loadImage, prefetchImages, loadState, releaseImage, ImageLoadState } from "../assets/imageLoad";
+import { loadImage, prefetchImages, loadState, releaseImage, settleImageLoads, whenSettled, ImageLoadState } from "../assets/imageLoad";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
@@ -89,4 +89,13 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		made.value.release();
 		assert entry.holders == 0;
 	}
+}
+
+test "whenSettled runs at once for an entry that is already settled, and nothing stays awaited" {
+	const entry = loadImage(FIXTURE);
+	let heard = 0;
+	entry.whenSettled((): void => { heard++; });
+	assert heard == 1;
+	assert settleImageLoads() == 0 && heard == 1;
+	entry.releaseImage();
 }
