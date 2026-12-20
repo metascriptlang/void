@@ -3,6 +3,7 @@ import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from 
 import { LoadState, settleLoads, whenSettled } from "../../src/loader/load";
 import { loadFile, releaseFile } from "../../src/loader/file";
 import { ImageTexture, imageTexture, release } from "../../src/assets/imageTexture";
+import { asView } from "../../src/gpu/texture";
 import { voidExternalImageLive } from "../../src/webgpu/externalImage.h";
 import { voidCheckWatchTextures, voidCheckExit } from "./externalImageCopy.h";
 import { voidCheckCountFetches, voidCheckFetchCount } from "./imageLoad.h";
@@ -20,6 +21,7 @@ let prefetched: ImageEntry = new ImageEntry(IMAGE);
 let missing: ImageEntry = new ImageEntry(MISSING);
 let reloaded: ImageEntry = new ImageEntry(IMAGE);
 let releasedByListener: ImageEntry = new ImageEntry("gone.png");
+let pendingTexture: ImageTexture | null = null;
 let phase = 0;
 let heard = 0;
 let rawBytes: int32 = 0;
@@ -91,16 +93,22 @@ function firstLoad(): void {
 	if (voidExternalImageLive(bitmap) != 0) { fail("the last release left the bitmap open"); return; }
 	console.log(`PASS image load: one fetch for a prefetched URL, ${MISSING} failed with ${missing.error}, each listener ran once and a released entry's never, the last release closed the bitmap`);
 	reloaded = loadImage(IMAGE);
+	const early = imageTexture(reloaded);
+	if (!early.ok || reloaded.state != LoadState.Pending || early.value.texture.width != 1) { fail("a pending image gave no clear texture"); return; }
+	const _clear = early.value.texture.asView();
+	pendingTexture = early.value;
 }
 
 function secondLoad(): void {
+	const _waiting = settleLoads();
 	if (!settled(reloaded)) { return; }
 	phase = 2;
 	if (reloaded === prefetched || reloaded.state != LoadState.Ready) { fail("a load after the last release did not load again"); return; }
 	if (voidCheckFetchCount(IMAGE) != 2) { fail(`${IMAGE} was fetched ${voidCheckFetchCount(IMAGE)} times, not twice`); return; }
-	const made = imageTexture(reloaded);
-	if (!made.ok) { fail(`imageTexture refused the reloaded entry: ${made.error}`); return; }
-	readCopiedTexels({ id: made.value.texture.image }, "makeExternalImage");
+	const texture = pendingTexture!.texture;
+	if (texture.width != 2 || texture.height != 2) { fail(`a texture made while ${IMAGE} loaded is ${texture.width}x${texture.height} after it`); return; }
+	const _view = texture.asView();
+	readCopiedTexels({ id: texture.image }, "makeExternalImage");
 }
 
 function frame(): void {
