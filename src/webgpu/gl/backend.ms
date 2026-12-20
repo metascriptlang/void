@@ -799,6 +799,12 @@ function checkError(what: string): void {
 	if (error != 0) { stop(`${what} raised GL error 0x${error.toString(16)}`); }
 }
 
+// A shutdown after the browser restored its context deletes objects of the old one, and each
+// leaves an error (sokol_gfx.h _sg_gl_setup_backend, "clear initial GL error state").
+function clearEarlierErrors(): void {
+	while (oglGetError() != 0) {}
+}
+
 const UNCHECKED_NAMED: int32 = 8;
 let uncheckedCount: int32 = 0;
 const uncheckedWhat: string[] = [];
@@ -1220,6 +1226,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 		const missing: string = oglLoadMissing() as string;
 		stop(`requestDevice needs a current GL context; ${missing} did not load`);
 	}
+	clearEarlierErrors();
 	checkMirroredConstants();
 	const version = oglGetInteger(GL_MAJOR_VERSION) * 100 + oglGetInteger(GL_MINOR_VERSION) * 10;
 	checkContext(version);

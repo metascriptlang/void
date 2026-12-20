@@ -328,11 +328,20 @@ WGPUTextureView voidWebDepthStencilView(void) { return s.wgpu.depthView; }
 
 #else
 
+// A restored context has no extension enabled, and emscripten enables them once per handle.
+EM_JS(void, voidJsEnableExtensionsAgain, (void), {
+	GL.currentContext.initExtensionsDone = false;
+	GL.initExtensions(GL.currentContext);
+});
+
 static bool webglContextChanged(int type, const void *reserved, void *userData) {
 	(void)reserved;
 	(void)userData;
 	if (type == EMSCRIPTEN_EVENT_WEBGLCONTEXTLOST) voidWindowAppEvent(VOID_EVENT_SUSPENDED);
-	else if (type == EMSCRIPTEN_EVENT_WEBGLCONTEXTRESTORED) voidWindowAppEvent(VOID_EVENT_RESUMED);
+	else if (type == EMSCRIPTEN_EVENT_WEBGLCONTEXTRESTORED) {
+		voidJsEnableExtensionsAgain();
+		voidWindowAppEvent(VOID_EVENT_RESUMED);
+	}
 	return true;
 }
 
