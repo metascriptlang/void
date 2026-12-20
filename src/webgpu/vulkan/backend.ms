@@ -9,7 +9,6 @@ import {
 	vulkanDeviceReady,
 	vulkanFormatOptimalFeatures,
 	vulkanQueryPoolCreate,
-	vulkanQueryResults,
 	vulkanSwapchainTarget,
 	vulkanTimestampPeriod,
 	vulkanTimestampValidBits,
@@ -523,20 +522,12 @@ export function destroyQuerySet(querySet: GPUQuerySet): void {
 	vacate(queryPools, querySet.id);
 }
 
-// As the d3d12 backend: submit, wait, and write the ticks as nanoseconds (Dawn's timestamp
-// conversion, QuerySetVk and the period of VkPhysicalDeviceLimits).
 export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
-	const submitted = resources.submit(r);
-	if (!submitted.ok) { stopOnResource("resolveQuerySet", submitted.error); }
-	const waited = resources.wait(r, submitted.value);
-	if (!waited.ok) { stopOnResource("resolveQuerySet", waited.error); }
-	let values: Vec<uint64> = new Array(queryCount);
-	commanded(vulkanQueryResults(queryPools[slotOf(querySet.id)], firstQuery as uint32, queryCount as uint32, values[0]));
-	const bits = vulkanTimestampValidBits();
-	const mask: uint64 = bits >= 64 ? ~(0 as uint64) : ((1 as uint64) << (bits as uint64)) - 1;
-	const period = vulkanTimestampPeriod() as float64;
-	for (let i: int32 = 0; i < queryCount; i++) { values[i] = (((values[i] & mask) as float64) * period) as uint64; }
-	ran("resolveQuerySet", resources.writeBuffer(r, destination, destinationOffset, values));
+	ran("resolveQuerySet", resources.copyQueryResults(r, queryPools[slotOf(querySet.id)], firstQuery, queryCount, destination, destinationOffset));
+}
+
+export function timestampPeriod(): float32 {
+	return vulkanTimestampPeriod();
 }
 
 export function beginOcclusionQuery(queryIndex: int32): void {

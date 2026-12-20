@@ -265,6 +265,10 @@ export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryC
 	if (runningVulkan()) { vulkan.resolveQuerySet(querySet, firstQuery, queryCount, destination, destinationOffset); } else { gl.resolveQuerySet(querySet, firstQuery, queryCount, destination, destinationOffset); }
 }
 
+export function timestampPeriod(): float32 {
+	return runningVulkan() ? vulkan.timestampPeriod() : 1.0;
+}
+
 export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
 	if (runningVulkan()) { vulkan.setBindGroup(index, bindGroup, dynamicOffsets); } else { gl.setBindGroup(index, bindGroup, dynamicOffsets); }
 }

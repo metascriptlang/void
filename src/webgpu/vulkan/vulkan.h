@@ -269,7 +269,7 @@ float vulkanTimestampPeriod(void);
 int32_t vulkanQueryPoolCreate(uint32_t count, uint64_t *pool);
 void vulkanQueryPoolDestroy(uint64_t pool);
 int32_t vulkanCmdTimestamp(uint64_t pool, uint32_t index, uint32_t ending);
-int32_t vulkanQueryResults(uint64_t pool, uint32_t first, uint32_t count, uint64_t *values);
+int32_t vulkanCopyQueryResults(uint64_t pool, uint32_t first, uint32_t count, uint64_t target, uint64_t targetOffset);
 
 int32_t vulkanRenderPassCreate(const uint32_t *key, uint32_t words, uint64_t *renderPass);
 void vulkanRenderPassDestroy(uint64_t renderPass);

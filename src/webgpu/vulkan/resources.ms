@@ -8,6 +8,7 @@ import {
 	vulkanBufferRequirements,
 	vulkanBufferZero,
 	vulkanCopyBuffer,
+	vulkanCopyQueryResults,
 	vulkanCopyBufferToImage,
 	vulkanCopyImage,
 	vulkanCopyImageToBuffer,
@@ -1093,6 +1094,15 @@ export function copyTextureToBuffer(
 	writeToBuffer(r.tracker, r.buffers[target].native, r.buffers[target].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
 	try flush(r);
 	try copyImageBuffer(r.buffers[target].native, destination.offset, bytesPerRow, texelBytes, rowsPerImage, texture, native, source, size, false);
+	r.buffers[target].lastUse = recordingSerial(r.commandQueue);
+	return Result.ok(null);
+}
+
+export function copyQueryResults(ref r: VulkanResources, pool: uint64, first: int32, count: int32, destination: GPUBuffer, destinationOffset: int64): Result<void, ResourceError> {
+	const target = bufferRecords.slotIndex(destination.id);
+	writeToBuffer(r.tracker, r.buffers[target].native, r.buffers[target].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
+	try flush(r);
+	try checked(vulkanCopyQueryResults(pool, first as uint32, count as uint32, r.buffers[target].native, destinationOffset as uint64));
 	r.buffers[target].lastUse = recordingSerial(r.commandQueue);
 	return Result.ok(null);
 }

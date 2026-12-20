@@ -163,7 +163,6 @@
 	X(vkCmdEndQuery) \
 	X(vkCmdWriteTimestamp) \
 	X(vkCmdCopyQueryPoolResults) \
-	X(vkGetQueryPoolResults) \
 	X(vkCreateFence) \
 	X(vkDestroyFence) \
 	X(vkWaitForFences) \
@@ -1746,10 +1745,12 @@ int32_t vulkanCmdTimestamp(uint64_t pool, uint32_t index, uint32_t ending) {
 	return VULKAN_OK;
 }
 
-int32_t vulkanQueryResults(uint64_t pool, uint32_t first, uint32_t count, uint64_t *values) {
-	VkResult result = vkd.vkGetQueryPoolResults(s_vk.device, HANDLE_IN(VkQueryPool, pool), first, count,
-		sizeof(uint64_t) * count, values, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-	if (result != VK_SUCCESS) return failCall("vkGetQueryPoolResults", result);
+int32_t vulkanCopyQueryResults(uint64_t pool, uint32_t first, uint32_t count, uint64_t target, uint64_t targetOffset) {
+	VkCommandBuffer commands = NULL;
+	int32_t status = recording("vulkanCopyQueryResults", &commands);
+	if (status != VULKAN_OK) return status;
+	vkd.vkCmdCopyQueryPoolResults(commands, HANDLE_IN(VkQueryPool, pool), first, count, HANDLE_IN(VkBuffer, target),
+		targetOffset, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 	return VULKAN_OK;
 }
 

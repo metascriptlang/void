@@ -114,7 +114,7 @@ export function bufferUsageFlags(usage: int32): uint32 {
 	let flags: uint32 = TRANSFER_DST;
 	if (has(usage, GPUBufferUsage.COPY_SRC as int32)) { flags |= 0x1; }
 	if (has(usage, GPUBufferUsage.UNIFORM as int32)) { flags |= 0x10; }
-	if (has(usage, GPUBufferUsage.STORAGE as int32)) { flags |= 0x20; }
+	if (has(usage, GPUBufferUsage.STORAGE as int32) || has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)) { flags |= 0x20; }
 	if (has(usage, GPUBufferUsage.INDEX as int32)) { flags |= 0x40; }
 	if (has(usage, GPUBufferUsage.VERTEX as int32)) { flags |= 0x80; }
 	if (has(usage, GPUBufferUsage.INDIRECT as int32)) { flags |= 0x100; }

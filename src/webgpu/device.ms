@@ -48,6 +48,8 @@ import {
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
 	GPUTextureUsage,
+	GPUBufferUsage,
+	timestampScaleOf,
 	checkedDispatchIndirect,
 	checkedMapAsync,
 	checkedMappedRange,
@@ -187,6 +189,10 @@ when (voidDummy) {
 	import * as backend from "./metal/backend.ms";
 }
 
+when (voidVulkan || (android && !voidGles3)) {
+	import { timestampsToNanosecondsShaderModule } from "./timestampModules.ms";
+}
+
 export type GPUNativeEnvironment = backend.NativeEnvironment;
 export type GPUNativeSwapchain = backend.NativeSwapchain;
 
@@ -194,6 +200,10 @@ let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;
 
 let deviceThread: uint64 = 0;
+let requested: GPUDevice = { id: 0, queue: { id: 0 } };
+let timestampPipeline: uint32 = 0;
+let timestampScale: uint32 = 0;
+let timestampModule: uint32 = 0;
 
 @noinline function stopOffThread(call: string): never {
 	if (deviceThread == 0) { stop(`${call} with no device: requestDevice has not run, or GPUDevice.destroy ended it`); }
@@ -218,6 +228,10 @@ export function requestDevice(environment: GPUNativeEnvironment): GPUDevice {
 	resetRecords(backend.BACKEND);
 	cacheCanvas(environment.colorFormat, environment.depthFormat, environment.sampleCount);
 	const device = backend.setup(environment);
+	requested = device;
+	timestampPipeline = 0;
+	timestampScale = 0;
+	timestampModule = 0;
 	cacheLimits(backend.limits());
 	cacheFeatures(backend.features());
 	const canvas = cachedCanvas();
@@ -251,6 +265,9 @@ export function destroy(this self: GPUDevice): void {
 	backend.shutdown();
 	resetEncoder();
 	deviceThread = 0;
+	timestampPipeline = 0;
+	timestampScale = 0;
+	timestampModule = 0;
 }
 
 function discardView(id: uint32): void {
@@ -374,6 +391,13 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { useDevice
 		const entry: GPUBindGroupEntry = descriptor.entries[i];
 		if (entry.buffer.id != 0 || entry.textureView.id != 0 || entry.sampler.id != 0) { checkedBindGroupEntry(entry, group, shader); }
 	}
+	return storedBindGroup(descriptor);
+}
+
+function storedBindGroup(descriptor: GPUBindGroupDescriptor): GPUBindGroup {
+	const layout = layoutRecords.record(descriptor.layout.id);
+	const group = layout.group;
+	const shader = shaderRecords.record(pipelineRecords.slots[pipelineRecords.slotIndex(layout.pipeline)].shader);
 	const id = allocate(bindGroupRecords);
 	store(bindGroupRecords, {
 		id: id,
@@ -725,6 +749,38 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	if (queryCount == 0) { return; }
 	markBufferUsed(destination.id);
 	backend.resolveQuerySet(querySet, firstQuery, queryCount, destination, destinationOffset);
+	when (voidVulkan || (android && !voidGles3)) {
+		if (querySetRecords.record(querySet.id).timestamp && backend.timestampPeriod() != 1.0) {
+			convertTimestamps(self, queryCount, destination, destinationOffset);
+		}
+	}
+}
+
+// The resolved queries bind as storage on a QUERY_RESOLVE buffer, Dawn's kInternalStorageBuffer
+// (Buffer.cpp @da6952f30), so this group skips createBindGroup's STORAGE check.
+function convertTimestamps(encoder: GPUCommandEncoder, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
+	when (voidVulkan || (android && !voidGles3)) {
+		if (timestampPipeline == 0) {
+			const module = requested.createShaderModule(timestampsToNanosecondsShaderModule());
+			timestampPipeline = requested.createComputePipeline({ label: "timestampsToNanoseconds", compute: { module } }).id;
+			timestampModule = module.id;
+			const scale = timestampScaleOf(backend.timestampPeriod());
+			const values: Vec<uint32> = [scale.multiplier, scale.rightShift];
+			timestampScale = requested.createBuffer({ label: "timestampScale", size: 8, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32) }).id;
+			requested.queue.writeBuffer({ id: timestampScale }, 0, values);
+		}
+		const pipeline: GPUComputePipeline = { id: timestampPipeline };
+		let descriptor = { label: "timestampsToNanoseconds", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) } as GPUBindGroupDescriptor;
+		descriptor.entries[0] = { binding: 0, buffer: destination, offset: destinationOffset, size: (queryCount as int64) * 8 };
+		descriptor.entries[1] = { binding: 1, buffer: { id: timestampScale }, size: 8 };
+		const group = storedBindGroup(descriptor);
+		const pass = encoder.beginComputePass({});
+		pass.setPipeline(pipeline);
+		pass.setBindGroup(GPU_RESOURCE_GROUP, group, []);
+		pass.dispatchWorkgroups((queryCount + 7) / 8, 1, 1);
+		pass.end();
+		group.destroy();
+	}
 }
 
 @inline export function pushDebugGroup(this self: GPUCommandEncoder, label: string): void {
@@ -1012,6 +1068,11 @@ export function liveCounts(this self: GPUDevice): GPULiveCounts {
 	counts.samplers = samplerRecords.live();
 	counts.shaderModules = shaderRecords.live();
 	counts.pipelines = pipelineRecords.live();
+	if (timestampPipeline != 0) {
+		counts.buffers -= 1;
+		counts.shaderModules -= 1;
+		counts.pipelines -= 1;
+	}
 	return counts;
 }
 
