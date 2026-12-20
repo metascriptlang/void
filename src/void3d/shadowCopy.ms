@@ -1,6 +1,6 @@
 import { shaderProgram } from "../shader/program";
 import { Texture2dArray, binding, builtin, sampleType, textureLoad, vec2i } from "../shader/std";
-import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, devicePipelines, pipelineFor } from "../gpu/pipeline";
 import { contextGeneration, programLayout } from "../gpu/door";
 import { Compare, Face, RenderState } from "../gpu/state";
 import { TargetLayout } from "../gpu/target";
@@ -42,7 +42,7 @@ export interface DepthCopy {
 
 export function empty(this typeof DepthCopy): DepthCopy {
 	return {
-		pipelines: PipelineCache.empty(),
+		pipelines: devicePipelines(),
 		bindings: new Array(BINDING_LENGTH),
 		triangle: 0,
 		generation: 0,
@@ -76,7 +76,6 @@ export function closeDepthCopy(copy: DepthCopy): void {
 		destroyBuffer(copy.triangle);
 	}
 	copy.triangle = 0;
-	closePipelines(copy.pipelines);
 	copy.closed = true;
 }
 

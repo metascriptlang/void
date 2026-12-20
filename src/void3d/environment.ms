@@ -10,7 +10,7 @@ import {
 } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
 import { ColorAttachment, NO_DEPTH, beginPass, layoutOf } from "../gpu/target";
-import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, devicePipelines, pipelineFor } from "../gpu/pipeline";
 import {
 	BINDING_LENGTH,
 	BINDING_SAMPLER,
@@ -123,7 +123,7 @@ export function fromPanorama(
 		scratch: CubeTarget.unallocated(size >> 1, cubeFullLevels(size) - 1, BAKE_FORMAT),
 		diffuse: CubeTarget.unallocated(diffSize, 1, BAKE_FORMAT),
 		specular: CubeTarget.unallocated(specSize, cubeFullLevels(specSize), BAKE_FORMAT),
-		pipelines: PipelineCache.empty(),
+		pipelines: devicePipelines(),
 		triangle: 0,
 		sampler: 0,
 		params: new Array(ENVIRONMENT_PARAMS_FLOATS),
@@ -288,7 +288,6 @@ export function close(this environment: Environment): void {
 	environment.scratch.close();
 	environment.diffuse.close();
 	environment.specular.close();
-	closePipelines(environment.pipelines);
 	if (environment.triangle != 0) { destroyBuffer(environment.triangle); }
 	if (environment.sampler != 0) { destroySampler(environment.sampler); }
 	environment.triangle = 0;

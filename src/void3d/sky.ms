@@ -5,7 +5,7 @@
 import { Mat4 } from "../math/math3d";
 import { Compare, Face, RenderState } from "../gpu/state";
 import { TargetLayout } from "../gpu/target";
-import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, devicePipelines, pipelineFor } from "../gpu/pipeline";
 import { programLayout } from "../gpu/door";
 import {
 	BINDING_LENGTH,
@@ -121,7 +121,7 @@ export function hidden(this typeof SkyPass): SkyPass {
 	return {
 		mode: SkyMode.Hide,
 		blur: 0.0,
-		pipelines: PipelineCache.empty(),
+		pipelines: devicePipelines(),
 		params: new Array(SKY_PARAMS_FLOATS),
 		bindings: new Array(BINDING_LENGTH),
 		closed: false,
@@ -205,7 +205,6 @@ export function drawSky(
 
 export function closeSky(sky: SkyPass): void {
 	if (sky.closed) { stopOnClosedSky("closeSky"); }
-	closePipelines(sky.pipelines);
 	sky.closed = true;
 }
 

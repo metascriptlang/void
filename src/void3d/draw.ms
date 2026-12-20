@@ -135,7 +135,7 @@ import {
 	STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
 } from "./frameSteps";
 import { BILLBOARD_INSTANCE_STRIDE } from "./billboard";
-import { PipelineCache, IndexType, closePipelines, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, IndexType, devicePipelines, pipelineFor } from "../gpu/pipeline";
 import { DoorStorageBinding, doorAppendBufferOf } from "../gpu/doorGpu.ms";
 import { applyStorageBindings } from "../gpu/draw";
 import { TargetLayout, RenderTarget } from "../gpu/target";
@@ -504,7 +504,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		mipSamplers: [],
 		uniforms: uniforms,
 		doomed: [],
-		pipelines: PipelineCache.empty(),
+		pipelines: devicePipelines(),
 		bindings: bindings,
 		rows: [],
 		rowBuffer: 0,
@@ -2551,9 +2551,10 @@ export function closePrecompile(): int32 {
 	return p.held;
 }
 
-// Whether `globalProgram`'s shader is made in `context`'s cache.
+// Whether `globalProgram`'s shader is made in `context`'s cache on the running device.
 function shaderMade(context: DrawContext, globalProgram: int32): boolean {
 	return globalProgram >= 0 && !context.pipelines.closed &&
+		context.pipelines.generation == contextGeneration() &&
 		globalProgram < (context.pipelines.shaders.length as int32) &&
 		context.pipelines.shaders[globalProgram] != 0;
 }
@@ -2756,7 +2757,6 @@ export function closeContext(context: DrawContext): void {
 		for (const entry of context.mipSamplers) { destroySampler(entry.id); }
 	}
 	while ((context.mipSamplers.length as int32) > 0) { context.mipSamplers.pop(); }
-	if (!context.pipelines.closed) { closePipelines(context.pipelines); }
 	if (!context.uniforms.closed) { closeUniformPool(context.uniforms); }
 	context.closed = true;
 }

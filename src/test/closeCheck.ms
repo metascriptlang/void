@@ -240,7 +240,7 @@ test "an emptied context closes with its pool and its pipeline cache, and answer
 	const alias: DrawContext = context;
 	assert context.liveMeshes() == 0 && context.liveMaterials() == 1;
 	closeContextOnceEmpty(alias, material.value);
-	assert context.isClosed() && context.uniforms.isClosed() && context.pipelines.closed;
+	assert context.isClosed() && context.uniforms.isClosed() && !context.pipelines.closed;
 	assert !context.hasMesh(mesh.value) && !context.hasMaterial(material.value);
 }
 

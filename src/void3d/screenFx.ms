@@ -7,7 +7,7 @@ import { identity } from "../math/math3d";
 import { Program, makeVertexBuffer } from "./gpu3d";
 import { RenderState, Face, Compare, BlendMode } from "../gpu/state";
 import { TargetLayout } from "../gpu/target";
-import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, devicePipelines, pipelineFor } from "../gpu/pipeline";
 import { programLayout } from "../gpu/door";
 import {
 	BINDING_LENGTH,
@@ -115,7 +115,7 @@ export interface ScaledCopy {
 
 export function empty(this typeof ScaledCopy): ScaledCopy {
 	return {
-		pipelines: PipelineCache.empty(),
+		pipelines: devicePipelines(),
 		params: new Array(4),
 		bindings: new Array(BINDING_LENGTH),
 		closed: false,
@@ -160,7 +160,6 @@ export function drawScaledCopy(
 
 export function closeScaledCopy(copy: ScaledCopy): void {
 	if (copy.closed) { stopOnClosedCopy("closeScaledCopy"); }
-	closePipelines(copy.pipelines);
 	copy.closed = true;
 }
 
