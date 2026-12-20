@@ -241,6 +241,21 @@ export function declaresBlock(this cache: PipelineCache, program: int32, slot: i
 	return (cache.blockSlots[program] & ((1 as uint32) << (slot as uint32))) != 0;
 }
 
+let devicePipelineCache: PipelineCache | null = null;
+
+// The shaders and pipelines every void3d holder shares on this device, so a scene that closes
+// leaves what it built to the next, as PlayCanvas keeps one ProgramLibrary per GraphicsDevice
+// (src/scene/shader-lib/get-program-library.js:19-35 @e8346e7) and Babylon one compiled-effect
+// cache per engine (Engines/abstractEngine.pure.ts:722 @dafb8b0). A new device generation forgets
+// its handles (adoptContext).
+export function devicePipelines(): PipelineCache {
+	const held = devicePipelineCache;
+	if (held !== null) { return held; }
+	const made: PipelineCache = PipelineCache.empty();
+	devicePipelineCache = made;
+	return made;
+}
+
 // PipelineBuilder.lookup + the driver's makePipeline on a miss.
 export function pipelineFor(
 	cache: PipelineCache,
