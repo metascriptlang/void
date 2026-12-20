@@ -290,6 +290,7 @@ import "./particleTrailCheck";
 import "./particleUnityCheck";
 import "./particleModeCheck";
 import "./particleTurbulenceCheck";
+import "./particleExecutorCheck";
 import "./particleAccelerationCheck";
 import "./particleSpreadCheck";
 import "./particlePhaseCheck";
