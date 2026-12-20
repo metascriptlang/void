@@ -291,6 +291,7 @@ import "./particleUnityCheck";
 import "./particleModeCheck";
 import "./particleTurbulenceCheck";
 import "./particleExecutorCheck";
+import "./particleColumnsCheck";
 import "./particleAccelerationCheck";
 import "./particleSpreadCheck";
 import "./particlePhaseCheck";
