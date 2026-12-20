@@ -1,5 +1,6 @@
 import { embeddedFile } from "../loader/embedded";
-import { loadFile, releaseFile, resolveUrls } from "../loader/file";
+import { Buffer } from "std/core/buffer";
+import { createObjectURL, loadFile, releaseFile, resolveUrls, revokeObjectURL } from "../loader/file";
 import { LoadEntry, LoadState } from "../loader/load";
 
 // A local file is read on the pool, so its entry settles later, as a fetched one does.
@@ -67,5 +68,23 @@ test "resolveUrls names the file behind a URL, and the entry keeps the URL the a
 	const gone = loadFile("card");
 	await settled(gone);
 	assert gone.loadState() == LoadState.Failed;
+	releaseFile(gone);
+}
+
+test "createObjectURL names a copy of bytes the app holds until revokeObjectURL" {
+	const held = Buffer.fromString("PNG", "utf8");
+	const url = createObjectURL(held);
+	held[0] = 0x51;
+	const entry = loadFile(url);
+	await settled(entry);
+	assert url.startsWith("blob:") && entry.loadState() == LoadState.Ready;
+	assert entry.bytes().length == 3 && entry.bytes()[0] == (0x50 as uint8);
+	assert createObjectURL(held) != url;
+	revokeObjectURL(url);
+	assert entry.bytes()[0] == (0x50 as uint8);
+	releaseFile(entry);
+	const gone = loadFile(url);
+	await settled(gone);
+	assert gone.loadState() == LoadState.Failed && gone.error.includes("revoked");
 	releaseFile(gone);
 }
