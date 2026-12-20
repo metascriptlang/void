@@ -81,6 +81,7 @@ import {
 	emittedOver,
 	faceOf,
 	facingNormal,
+	writtenAlpha,
 	linearToSrgb,
 	mappedNormal,
 	materialColorOf,
@@ -326,7 +327,7 @@ export function pixelArtLitFs(
 		}
 	}
 	return {
-		color: vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a),
+		color: vec4f(toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a)),
 		normal: vec4f(shaped.normal * 0.5 + 0.5, input.depth01),
 		coverage: vec4f(1.0),
 	};
@@ -445,7 +446,7 @@ export function pixelArtLitTexturedFs(
 		const fade = distanceFade(length(input.worldPosition - eye), distanceFadeOf(b, key));
 		shaded = vec4f(shaded.rgb, shaded.a * fade);
 	}
-	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a);
+	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a));
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}
@@ -563,7 +564,7 @@ export function pixelArtUnlitTexturedFs(
 		const fade = distanceFade(length(input.worldPosition - eye), range);
 		shaded = vec4f(shaded.rgb, shaded.a * fade);
 	}
-	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a);
+	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a));
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}

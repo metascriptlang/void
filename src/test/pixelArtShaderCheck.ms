@@ -4,7 +4,10 @@
 import { linearToSrgb as channelToSrgb, srgbToLinear as channelToLinear } from "../math/math3d";
 import { glslLinked } from "../shader/emit";
 import { Mat4x4f, Texture2d, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
-import { BillboardBindings, LitBindings, LitKey, VertexBindings } from "../void3d/shader3d";
+import {
+	BillboardBindings, LitBindings, LitKey, UnlitBindings, VertexBindings,
+} from "../void3d/shader3d";
+import { MATERIAL_SOLID } from "../void3d/materialBlock";
 import {
 	BlitBindings,
 	PostBindings,
@@ -12,7 +15,9 @@ import {
 	blitFs,
 	pixelArtBillboardFs,
 	pixelArtLitFs,
+	pixelArtLitTexturedFs,
 	pixelArtLitVs,
+	pixelArtUnlitTexturedFs,
 	pixelArtParticleFs,
 	postFs,
 	toonPointLightAt,
@@ -149,6 +154,41 @@ test "pixel-art lit stages carry the clip depth into the normal target" {
 	}, plainLit(), noKey());
 	assert within(shaded.color.x, 0.5) && within(shaded.color.y, 0.25) && shaded.color.w == 1;
 	assert shaded.normal.x == 0.5 && shaded.normal.z == 1 && shaded.normal.w == 0.25;
+}
+
+test "a solid surface writes alpha 1 to the pixel-art colour target, the post pass's outline mask" {
+	const white = grid(1, 1, vec4f(1, 1, 1, 1));
+	const faint = grid(1, 1, vec4f(1, 1, 1, 0.25));
+	const colour = vec4f(0.5, 0.25, 1, 0.5);
+	const up = vec3f(0, 0, 1);
+	for (const solid of [false, true]) {
+		const params = vec4f(4.0, 0.0, solid ? MATERIAL_SOLID : 0.0, 0.0);
+		let lit = plainLit();
+		lit.materialParams.material = params;
+		lit.baseTexture = faint;
+		const unlit: UnlitBindings = {
+			unlitMaterialParams: { material: params, materialColor: vec4f(1, 1, 1, 1) },
+			frameParams: { frame: vec4f(0, 1, 0, 0) },
+			shadowMap: { width: 0, height: 0, layers: 0, texels: [] },
+			shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
+			baseTexture: faint, baseSampler: { nearest: true }, backTexture: white,
+			dissolveTexture: white, dissolveSampler: { nearest: true },
+		};
+		const plain = pixelArtLitFs({
+			worldPosition: vec3f(0.0), worldNormal: up, baseColor: colour, depth01: 0.25, frontFacing: true,
+		}, lit, noKey());
+		const textured = pixelArtLitTexturedFs({
+			worldTangent: none(), worldPosition: vec3f(0.0), worldNormal: up, surfaceUv: vec2f(0.5, 0.5),
+			baseColor: colour, depth01: 0.25, frontFacing: true,
+		}, lit, noKey());
+		const bare = pixelArtUnlitTexturedFs({
+			worldNormal: up, worldPosition: vec3f(0.0), surfaceUv: vec2f(0.5, 0.5), baseColor: colour,
+			depth01: 0.25, frontFacing: true,
+		}, unlit, noKey());
+		assert within(plain.color.w, solid ? 1.0 : 0.5);
+		assert within(textured.color.w, solid ? 1.0 : 0.125);
+		assert within(bare.color.w, solid ? 1.0 : 0.125);
+	}
 }
 
 test "pixel-art billboard lights by distance and writes cutout alpha 0" {

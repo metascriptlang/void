@@ -42,9 +42,11 @@ import {
 	straightTexel,
 	toneCurved,
 	unlitTexturedFs,
+	faceOf,
 	unlitTexturedVs,
 	uvFlipbook,
 } from "../void3d/shader3d";
+import { MATERIAL_SOLID } from "../void3d/materialBlock";
 import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
 
@@ -269,6 +271,37 @@ test "a white texel leaves the lit and the unlit surface as the vertex colour" {
 		plainKey(),
 	);
 	assert near(unlit.color.rgb, colour.rgb) && within(unlit.color.a, 0.75);
+}
+
+test "a solid surface writes alpha 1 past its cut, and any other its own alpha" {
+	const colour = vec4f(0.8, 0.4, 0.1, 0.75);
+	const normal = vec3f(0.0, 0.0, 1.0);
+	const at = vec3f(0.0, 0.0, 0.0);
+	for (const cutout of [false, true]) {
+		const key: LitKey = { cutout: cutout };
+		for (const flags of [0.0, 1.0, MATERIAL_SOLID, 1.0 + MATERIAL_SOLID]) {
+			const params = vec4f(0.0, 0.0, flags, 0.5);
+			let b: LitBindings = plainBindings();
+			b.materialParams.material = params;
+			let unlit: UnlitBindings = plainUnlitBindings();
+			unlit.unlitMaterialParams.material = params;
+			const plain = litFs({
+				worldPosition: at, worldNormal: normal, baseColor: colour, frontFacing: true,
+			}, b, key);
+			const textured = litTexturedFs({
+				worldTangent: none(), worldPosition: at, worldNormal: normal, surfaceUv: vec2f(0.5, 0.5),
+				baseColor: colour, frontFacing: true,
+			}, b, key);
+			const bare = unlitTexturedFs({
+				worldNormal: normal, surfaceUv: vec2f(0.5, 0.5), baseColor: colour, frontFacing: true,
+			}, unlit, key);
+			const expected: float32 = flags >= MATERIAL_SOLID ? 1.0 : 0.75;
+			assert within(plain.color.a, expected) && within(textured.color.a, expected);
+			assert within(bare.color.a, expected) && near(bare.color.rgb, colour.rgb);
+		}
+	}
+	assert faceOf(MATERIAL_SOLID, false) == 1.0 && faceOf(1.0 + MATERIAL_SOLID, false) == -1.0;
+	assert faceOf(1.0, false) == -1.0 && faceOf(1.0 + MATERIAL_SOLID, true) == 1.0;
 }
 
 test "the material colour multiplies the lit surface, alpha included, textured or not" {

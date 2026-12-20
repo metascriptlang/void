@@ -1468,12 +1468,19 @@ export function saturated(rgb: Vec3f, amount: float32): Vec3f {
 }
 
 // h3d.shader.FlipBackFaceNormal, on when the material says so (glTF doubleSided).
-export function facingNormal(normal: Vec3f, doubleSided: float32, frontFacing: boolean): Vec3f {
-	return doubleSided > 0.5 && !frontFacing ? -normal : normal;
+// `flags` is the float at MATERIAL_DOUBLE_SIDED: 1 for double sided, plus MATERIAL_SOLID.
+export function facingNormal(normal: Vec3f, flags: float32, frontFacing: boolean): Vec3f {
+	return faceOf(flags, frontFacing) < 0.0 ? -normal : normal;
 }
 
-export function faceOf(doubleSided: float32, frontFacing: boolean): float32 {
-	return doubleSided > 0.5 && !frontFacing ? -1.0 : 1.0;
+export function faceOf(flags: float32, frontFacing: boolean): float32 {
+	return fract(flags * 0.5) > 0.25 && !frontFacing ? -1.0 : 1.0;
+}
+
+// The alpha a surface writes: 1 for a solid one, whatever its texture holds (Bevy
+// pbr_functions.wesl alpha_discard; Babylon pbrBlockAlbedoOpacity.fx:98-109).
+export function writtenAlpha(flags: float32, alpha: float32): float32 {
+	return flags > 1.5 ? 1.0 : alpha;
 }
 
 // Unpremultiply before srgbToLinear, never after: three d4ea9b9 RenderOutputNode.js:115-137.
@@ -2784,7 +2791,7 @@ export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Lit
 		}
 	}
 	return {
-		color: vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a),
+		color: vec4f(toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a)),
 		normal: vec4f(shaped.normal * 0.5 + 0.5, 1.0),
 	};
 }
@@ -2892,7 +2899,7 @@ export function litTexturedFs(
 	const litFaded: LitFaded = { color: shaded, worldPosition: input.worldPosition };
 	const faded = hook(litFaded);
 	shaded = faded.color;
-	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a);
+	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a));
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}
@@ -3045,7 +3052,7 @@ export function unlitTexturedFs(
 		const fade = distanceFade(length(input.worldPosition - eye), range);
 		shaded = vec4f(shaded.rgb, shaded.a * fade);
 	}
-	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), shaded.a);
+	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a));
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}
