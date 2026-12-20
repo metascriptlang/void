@@ -81,6 +81,8 @@ import {
 import { applyStencilReference } from "../gpu/draw";
 import { FilterMode, Wrap, BlendMode, RenderState, Compare } from "../gpu/state";
 import { Texture, TextureError, DetachedHandles } from "../gpu/texture";
+import { ImageEntry, ImageLoadState, holdImage, loadState, releaseImage } from "../assets/imageLoad";
+import { uploadImage } from "../assets/imageTexture";
 import {
 	TextureMipData,
 	TextureSampler2D,
@@ -356,6 +358,7 @@ export interface DrawContext {
 	samplers: Vec<uint32>;
 	samplerGeneration: int32;
 	textureMips: Vec<TextureMipData>;
+	textureImages: Vec<ImageEntry | null>;
 	mipSamplers: Vec<MipSampler>;
 	uniforms: UniformPool;
 	doomed: Vec<DoomedBuffer>;
@@ -501,6 +504,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		samplers: samplers,
 		samplerGeneration: 0,
 		textureMips: [],
+		textureImages: [],
 		mipSamplers: [],
 		uniforms: uniforms,
 		doomed: [],
@@ -1630,7 +1634,13 @@ function uploadPixels(
 			context.textureMips[index].levels.length as int32,
 		);
 	}
+	const image: ImageEntry | null = imageAt(context, index);
+	if (image !== null) { return owner.uploadImage(image); }
 	return owner.upload(context.textureData[index].pixels);
+}
+
+function imageAt(context: DrawContext, index: int32): ImageEntry | null {
+	return index < (context.textureImages.length as int32) ? context.textureImages[index] : null;
 }
 
 const VACANT_TEXTURE: GpuTexture = { texture: null, sampler: 0, samplerGeneration: 0 };
@@ -1687,6 +1697,11 @@ function freeTexture(context: DrawContext, index: int32): void {
 	context.texturePins[index] = 0;
 	context.textureTargets[index] = null;
 	context.textureAlphas[index] = TextureAlpha.Straight;
+	const image: ImageEntry | null = imageAt(context, index);
+	if (image !== null) {
+		context.textureImages[index] = null;
+		image.releaseImage();
+	}
 	vacate(context.textureSlots, index);
 }
 
@@ -1701,6 +1716,32 @@ export function addTexture(
 	if (!data.isWellFormed()) { return Result.err(TextureUploadError.BadSize); }
 	let index: int32 = claimTexture(context, data, null, TextureAlpha.Straight);
 	let uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
+	if (!uploaded.ok) {
+		freeTexture(context, index);
+		return Result.err(uploaded.error);
+	}
+	return Result.ok(context.issuedTextureAt(index));
+}
+
+// A texture of a ready image entry (assets/imageLoad.ms), holding the entry until the texture's
+// last holder lets go, so a rebuild copies the same image again; a Pending or Failed entry is
+// refused by name.
+export function addImageTexture(
+	context: DrawContext,
+	entry: ImageEntry,
+	filter: FilterMode,
+	wrap: Wrap,
+): Result<TextureId, TextureUploadError> {
+	if (context.closed) { stopOnClosedContext("addImageTexture"); }
+	const state: ImageLoadState = entry.loadState();
+	if (state == ImageLoadState.Pending) { return Result.err(TextureUploadError.ImagePending); }
+	if (state == ImageLoadState.Failed) { return Result.err(TextureUploadError.ImageFailed); }
+	const index: int32 = claimTexture(context, {
+		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
+	}, null, TextureAlpha.Straight);
+	while ((context.textureImages.length as int32) <= index) { context.textureImages.push(null); }
+	context.textureImages[index] = entry.holdImage();
+	const uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
 	if (!uploaded.ok) {
 		freeTexture(context, index);
 		return Result.err(uploaded.error);

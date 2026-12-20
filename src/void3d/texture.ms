@@ -30,6 +30,8 @@ export enum TextureUploadError {
 	AnisotropyUnavailable,
 	TargetNotSampled,
 	TargetNotAllocated,
+	ImagePending,
+	ImageFailed,
 }
 
 export enum TextureAlpha {
