@@ -1,0 +1,60 @@
+# Loading assets
+
+What the code cannot say about `src/loader`, `src/assets/imageLoad.ms`, `src/assets/imageTexture.ms` and `src/void3d/gltfLoad.ms`: what each part follows, what was tried, and what was measured. The calls and their contracts are in the comments of those files.
+
+## How it reads in an app
+
+```ts
+embeddedFile(logo, "./logo.png");          // in the program, checked by the compiler
+useHttpFiles("cache/files");               // a native app that loads from a server, kept on disk
+resolveUrls((url) => manifest.get(url) ?? url);
+
+const board = loadGltfFile("art/board.glb", GltfMaterialImport.Pbr);
+const table = new LoadGroup("table");
+table.add(board);
+for (const art of prefetchImages(cards)) { table.add(art); }
+table.add(loadImage(logo));
+
+// each frame
+settleLoads();
+bar.setProgress(table.progress());         // 0 to 1
+if (board.data !== null && !mounted) { mount(board.data); }   // before its images arrive
+
+imageCache().limitIdle(64 * 1048576);
+imageCache().evict("art/card.png");
+table.letGo();                             // frees what nothing draws
+```
+
+## What each part follows
+
+| Part | Reference |
+|---|---|
+| One entry per URL, counted by its holders | Bevy `AssetServer::load`, server/mod.rs:315-418 @451aa55b1 |
+| The URL's scheme picks the source; HTTP is turned on by name | Bevy `AssetPath`, path.rs:107-136; `WebAssetPlugin`, io/web.rs:14-60 |
+| `embeddedFile` | Bevy `embedded_asset!`, io/embedded/mod.rs:250-396; a missing file is a compile error as in Heaps `hxd/Res.hx:3-19` @25f9a88f |
+| `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
+| A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
+| A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
+| Progress of a document: half the file, half its images | Godot `_dependency_get_progress`, core/io/resource_loader.cpp @e7cfa29 |
+| A group is done when no member waits, failures listed | Babylon assetsManager.ts:1330-1460 |
+| A request without an answer is sent three more times | Babylon retryStrategy.ts:6-22 |
+| `limitIdle`, `clearIdle`, `evict`, `peek` | Flutter image_cache.dart:138-244 @f101991; Godot `get_cached_ref` |
+| A failed URL is tried again by the next load | Babylon baseTexture.pure.ts:662-666; Bevy server/info.rs:275-290 |
+| One GPU texture per image and sampling | Babylon baseTexture.pure.ts:654-690 |
+
+Where they disagree: Godot and Babylon free a decoded image with its last holder; Void keeps unheld ones up to 100 MiB, as Flutter does, because a list that scrolls back would decode them again.
+
+## Tried and rejected
+
+- Bytes through `@comptime`: 411 KB took 38 s to build. `embeddedFile` writes a C `#embed` instead: 9.8 MB in 7 s on a busy Mac (msc 2d3544703e68). `--target=js` has no C, so the macro spells a `data:` URL: 300 KB in 1 s.
+- std's `fetch` on the frame's thread for native HTTP: looking up the name and connecting still block. `http.ms` runs `fetchSync` on the pool.
+- HTTP in the loader itself: a program that only reads files is 184 KB in release, and 1.1 MB once it calls `useHttpFiles`, most of it TLS.
+- A 2D sprite that repaints by itself without `textureRevision`: a retained `Scene2D` stayed clean after the image arrived and kept a view that was gone.
+
+## Ceilings
+
+- Native images decode on the thread that loads them, until two compiler cards let `spawn` take the decoders (`~/metascript/.inbox/compiler/2026-12-17-*`). A browser decodes off the frame.
+- Native HTTP reports no progress within a file: std reads the whole answer.
+- A document whose images lie in a buffer file beside it, not in the .glb, decodes them with the document.
+- `useHttpFiles(directory)` never asks whether a kept file is still current; use names that change with the content, or `evict`.
+- Not here: KTX2 and Basis textures, glTF mips, Draco and meshopt.
