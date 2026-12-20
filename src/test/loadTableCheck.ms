@@ -1,17 +1,24 @@
 import { readDir, readFile } from "std/fs";
-import { LoadEntry, LoadState, LoadTable, settleLoads, whenSettled } from "../loader/load";
+import { LoadEntry, LoadGroup, LoadState, LoadTable, settleLoads, whenSettled } from "../loader/load";
 
 class Sized extends LoadEntry {
 	bytes: int64;
 	arrived: boolean = false;
+	broken: boolean = false;
 	dropped: boolean = false;
+	ratio: float32 = 0.0;
 
 	constructor(url: string, bytes: int64) {
 		super(url);
 		this.bytes = bytes;
 	}
 
-	settle(): void { if (this.arrived) { this.state = LoadState.Ready; } }
+	settle(): void {
+		if (this.broken) { this.error = "broken"; this.state = LoadState.Failed; }
+		if (this.arrived) { this.state = LoadState.Ready; }
+	}
+	pendingProgress(): float32 { return this.ratio; }
+	letGo(): void { this.holders--; if (this.holders == 0) { this.drop(); } }
 	byteSize(): int64 { return this.bytes; }
 	drop(): void { this.dropped = true; }
 }
@@ -75,6 +82,68 @@ test "a listener runs once when its entry settles, and never after the last rele
 
 // A module's @compile and @passL link with its import, called or not (measured on macOS with
 // imageTexture.ms: an unused import links Metal), so an app without a GPU relies on this.
+test "a failed entry stays with its holders and the next load starts another" {
+	const table = new LoadTable<Sized>(10);
+	const failed = table.add(new Sized("a", 1));
+	failed.broken = true;
+	assert table.hold("a") === null;
+	const again = ready(table, "a", 1);
+	assert failed.loadState() == LoadState.Failed && table.peek("a")! === again;
+	table.release(failed);
+	assert failed.dropped && table.peek("a")! === again && !again.dropped;
+	table.release(again);
+	assert table.hold("a")! === again;
+}
+
+test "evict sends the next load to its source and leaves present holders their entry" {
+	const asked: string[] = [];
+	const table = new LoadTable<Sized>(10, (url: string): void => { asked.push(url); });
+	const held = ready(table, "held", 1);
+	const idle = ready(table, "idle", 1);
+	table.release(idle);
+	assert table.evict("held") && table.evict("idle") && !table.evict("never");
+	assert asked.join(",") == "held,idle,never";
+	assert idle.dropped && table.idleBytes == 0 && table.peek("held") === null;
+	assert !held.dropped && held.loadState() == LoadState.Ready;
+	table.release(held);
+	assert held.dropped && table.idleBytes == 0;
+}
+
+test "clearIdle frees what nobody holds and keeps the limit" {
+	const table = new LoadTable<Sized>(10);
+	const held = ready(table, "held", 1);
+	const idle = ready(table, "idle", 1);
+	table.release(idle);
+	table.clearIdle();
+	assert idle.dropped && !held.dropped && table.idleLimit == 10;
+}
+
+test "a group's progress is its members' average, a failed one counting as done, and it never goes back" {
+	const table = new LoadTable<Sized>(0);
+	const a = table.add(new Sized("a", 1));
+	const b = table.add(new Sized("b", 1));
+	const group = new LoadGroup("table");
+	assert group.loadState() == LoadState.Ready && group.progress() == 1.0;
+	group.add(a);
+	group.add(b);
+	let heard = 0;
+	group.whenSettled((): void => { heard++; });
+	a.ratio = 0.5;
+	assert group.progress() == 0.25;
+	a.ratio = 0.0;
+	assert group.progress() == 0.25 && settleLoads() == 1;
+	b.broken = true;
+	assert group.progress() == 0.5 && group.settledCount() == 1 && group.loadState() == LoadState.Pending;
+	a.arrived = true;
+	assert settleLoads() == 0 && heard == 1;
+	assert group.state == LoadState.Failed && group.error == "b: broken" && group.failures()[0] === b;
+	const later = ready(table, "later", 1);
+	group.add(later);
+	assert group.state == LoadState.Pending && group.count() == 3;
+	group.letGo();
+	assert a.dropped && b.dropped && later.dropped;
+}
+
 test "the loader imports only itself and std" {
 	let modules = 0;
 	for (const name of readDir("src/loader")) {
@@ -88,5 +157,5 @@ test "the loader imports only itself and std" {
 			assert named.startsWith("./") || named.startsWith("std/"), `src/loader/${name} imports ${named}`;
 		}
 	}
-	assert modules == 2;
+	assert modules == 3;
 }

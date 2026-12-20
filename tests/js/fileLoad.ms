@@ -1,5 +1,6 @@
-import { loadFile, prefetchFile, releaseFile, FileEntry } from "../../src/loader/file";
-import { LoadState, settleLoads, whenSettled } from "../../src/loader/load";
+import { embeddedFile } from "../../src/loader/embedded";
+import { fileCache, loadFile, prefetchFile, releaseFile, FileEntry } from "../../src/loader/file";
+import { LoadGroup, LoadState, settleLoads, whenSettled } from "../../src/loader/load";
 
 extern function setTimeout(callback: () => void, ms: int32): void;
 extern const served: string from "process.env.VOID_FILES_URL";
@@ -10,15 +11,31 @@ const missing = loadFile(`${served}missing`);
 const prefetched: FileEntry[] = [];
 for (let i = 0; i < 9; i++) { prefetched.push(prefetchFile(`${served}a.png?${i}`)); }
 releaseFile(prefetchFile(`${served}a.png?dropped`));
+embeddedFile(embeddedImage, "../fixtures/png/alpha2x2.png");
+const group = new LoadGroup("second");
+const cut = loadFile(`${served}cut`);
+const slow = loadFile(`${served}slow`);
+const inside = loadFile(embeddedImage);
+for (const entry of [cut, slow, inside]) { group.add(entry); }
+let partly = 0.0;
 let heard = 0;
 image.whenSettled((): void => { heard++; });
 
 function look(): void {
-	const waits = settleLoads() > 0 || missing.loadState() == LoadState.Pending ||
+	if (slow.loadState() == LoadState.Pending && slow.progress() > 0.0) { partly = slow.progress(); }
+	const waits = settleLoads() > 0 || group.loadState() == LoadState.Pending || missing.loadState() == LoadState.Pending ||
 		prefetched.some((entry: FileEntry): boolean => entry.loadState() == LoadState.Pending);
 	if (waits) { setTimeout(look, 5); return; }
 	const ready = prefetched.filter((entry: FileEntry): boolean => entry.state == LoadState.Ready).length;
 	console.log(`same=${same} bytes=${image.bytes().length} heard=${heard} missing=${missing.error} prefetched=${ready}`);
+	console.log(`cut=${cut.bytes().length} slow=${slow.bytes().length} partly=${partly > 0.0 && partly < 1.0} inside=${inside.bytes().length} group=${group.progress()} ${group.error}`);
+	group.letGo();
+	fileCache().evict(image.url);
+	const fresh = loadFile(image.url);
+	fresh.whenSettled((): void => { console.log(`fresh=${fresh !== image} ${fresh.bytes().length}`); });
+	waitFresh();
 }
+
+function waitFresh(): void { if (settleLoads() > 0) { setTimeout(waitFresh, 5); } }
 
 look();

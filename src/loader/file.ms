@@ -1,17 +1,75 @@
-// Void Loader — a file's bytes by URL. In a browser the page fetches and keeps them, so an image
-// decodes there without crossing into wasm; natively the URL is a path, read when asked.
+// Void Loader — a file's bytes by URL. One call reads what the program shipped, what it embedded and
+// what a server holds, told apart by the URL (Bevy's AssetSource, path.rs:107-136):
+//
+//     "art/card.png"         beside the page in a browser, a path natively
+//     "https://…"            fetched; natively once the app called useHttpFiles (http.ms)
+//     "embedded://…"         put into the program by embeddedFile (embedded.ms)
+//     "data:…"               the bytes the URL spells out
+//
+// In a browser the page fetches and keeps the bytes, so an image decodes there without crossing
+// into wasm; natively a path is read when asked.
 
 import { Buffer } from "std/core/buffer";
+import { EMBEDDED } from "./embedded";
 import { LoadEntry, LoadState, LoadTable } from "./load";
 
 // Chrome's connections per host on HTTP/1.1: more prefetches in flight only queue in the browser,
 // ahead of a load the frame asks for.
 export const PREFETCH_IN_FLIGHT: int32 = 6;
+// Babylon's default for a request no server answered: three more, after 500, 1000 and 2000 ms
+// (Misc/retryStrategy.ts:12-20).
+export const RETRIES: int32 = 3;
+export const RETRY_DELAY_MS: int32 = 500;
+
+let resolver: (url: string) => string = (url: string): string => url;
+
+// Names where each URL asked for from now on is fetched, such as a manifest's hashed file on a CDN
+// (three.js LoadingManager.setURLModifier). Entries keep the URL the app wrote.
+export function resolveUrls(resolve: (url: string) => string): void {
+	resolver = resolve;
+}
+
+const NOT_EMBEDDED = "no embeddedFile put it in the program";
+
+function hexDigit(code: int32): int32 {
+	if (code >= 48 && code <= 57) { return code - 48; }
+	if (code >= 65 && code <= 70) { return code - 55; }
+	return code >= 97 && code <= 102 ? code - 87 : -1;
+}
+
+// RFC 3986 §2.1, for a URL read as a path; a percent sign no two hex digits follow stays.
+export function percentDecoded(text: string): string {
+	if (!text.includes("%")) { return text; }
+	const written = Buffer.fromString(text, "utf8");
+	const bytes: uint8[] = [];
+	for (let i = 0; i < written.length; i++) {
+		const spelled = written[i] == (37 as uint8) && i + 2 < written.length;
+		const high = spelled ? hexDigit(written[i + 1] as int32) : -1;
+		const low = spelled ? hexDigit(written[i + 2] as int32) : -1;
+		if (high < 0 || low < 0) { bytes.push(written[i]); continue; }
+		bytes.push((high * 16 + low) as uint8);
+		i += 2;
+	}
+	return bytes.asString();
+}
+
+const outdated: Map<string, boolean> = new Map<string, boolean>();
+
+// The next load of `url` asks its server whether a cached copy is still current.
+export function outdateFile(url: string): void {
+	outdated.set(url, true);
+}
+
+function takeOutdated(url: string): boolean {
+	return outdated.delete(url);
+}
 
 when (emcc) {
 	import {
-		voidFileStart, voidFileHurry, voidFileState, voidFileHttpStatus, voidFileSize, voidFileCopy, voidFileDrop,
+		voidFileStart, voidFileOf, voidFileHurry, voidFileState, voidFileHttpStatus, voidFileProgress, voidFileSize,
+		voidFileCopy, voidFileDrop,
 	} from "./fileLoad.h";
+	import { voidEmbeddedBytes, voidEmbeddedSize } from "./embedded.h";
 
 	export class FileEntry extends LoadEntry {
 		// Names the file in the page's Module.voidFiles.
@@ -19,7 +77,18 @@ when (emcc) {
 
 		constructor(url: string, queued: boolean) {
 			super(url);
-			this.source = voidFileStart(url, queued ? 1 : 0, PREFETCH_IN_FLIGHT);
+			const revalidate = takeOutdated(url);
+			const resolved = resolver(url);
+			if (!resolved.startsWith(EMBEDDED)) {
+				this.source = voidFileStart(resolved, queued ? 1 : 0, PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, revalidate ? 1 : 0);
+				return;
+			}
+			const size = voidEmbeddedSize(resolved);
+			this.source = voidFileOf(voidEmbeddedBytes(resolved), Math.max(size, 0));
+			if (size < 0) {
+				this.error = NOT_EMBEDDED;
+				this.state = LoadState.Failed;
+			}
 		}
 
 		settle(): void {
@@ -34,6 +103,10 @@ when (emcc) {
 		}
 
 		hurry(): void { voidFileHurry(this.source); }
+
+		pendingProgress(): float32 { return voidFileProgress(this.source) as float32; }
+
+		letGo(): void { files.release(this); }
 
 		drop(): void { voidFileDrop(this.source); }
 
@@ -56,35 +129,53 @@ when (emcc) {
 		extern arrayBuffer(): Promise<PageBytes>;
 	}
 
+	// What has arrived of one file; the page's own loop writes it.
+	extern class PageProgress {
+		ratio: float64;
+	}
+
 	extern class PageAbort {
 		extern abort(): void;
 	}
 
 	extern function pageAbort(): PageAbort from "new AbortController()";
 	extern function pageBytes(body: PageBytes): Uint8Array from "new Uint8Array(#)";
-	extern function pageFetch(url: string, abort: PageAbort): Promise<PageResponse>
-		from "fetch(#, { mode: 'cors', credentials: 'same-origin', signal: #.signal })";
+	extern function pageFetch(url: string, cache: string, abort: PageAbort): Promise<PageResponse>
+		from "fetch(#, { mode: 'cors', credentials: 'same-origin', cache: #, signal: #.signal })";
+	extern function pageAborted(abort: PageAbort): boolean from "#.signal.aborted";
+	extern function pageProgress(): PageProgress from "({ ratio: 0 })";
+	// The body by chunks, for its progress, when the server says how long it is.
+	extern function pageBody(response: PageResponse, progress: PageProgress): Promise<PageBytes>
+		from "(async (response, progress) => { const total = Number(response.headers.get('content-length')) || 0; if (!response.body || !total || response.headers.get('content-encoding')) return response.arrayBuffer(); const parts = []; let received = 0; for await (const part of response.body) { parts.push(part); received += part.length; progress.ratio = Math.min(received / total, 1); } return new Blob(parts).arrayBuffer(); })(#, #)";
+	extern function pageWait(ms: int32): Promise<void> from "new Promise((done) => setTimeout(done, #))";
 
 	let running: int32 = 0;
 	let waiting: FileEntry[] = [];
 
 	async function run(entry: FileEntry): Promise<void> {
 		running++;
-		try {
-			const response = await pageFetch(entry.url, entry.abort);
-			if (response.ok) {
-				const body = pageBytes(await response.arrayBuffer());
-				const read = Buffer.alloc(body.length);
-				read.set(body);
-				entry.read = read;
-				entry.state = LoadState.Ready;
-			} else {
-				entry.error = `HTTP ${response.status}`;
-				entry.state = LoadState.Failed;
+		let attempt = 0;
+		while (entry.state == LoadState.Pending) {
+			try {
+				const response = await pageFetch(entry.source, entry.cache, entry.abort);
+				if (response.ok) {
+					const body = pageBytes(await pageBody(response, entry.received));
+					const read = Buffer.alloc(body.length);
+					read.set(body);
+					entry.read = read;
+					entry.state = LoadState.Ready;
+				} else {
+					entry.error = `HTTP ${response.status}`;
+					entry.state = LoadState.Failed;
+				}
+			} catch (e) {
+				if (attempt < RETRIES && !pageAborted(entry.abort)) { await pageWait(RETRY_DELAY_MS * 2 ** attempt); }
+				if (attempt >= RETRIES || pageAborted(entry.abort)) {
+					entry.error = "network or CORS failure";
+					entry.state = LoadState.Failed;
+				}
+				attempt++;
 			}
-		} catch (e) {
-			entry.error = "network or CORS failure";
-			entry.state = LoadState.Failed;
 		}
 		running--;
 		pump();
@@ -101,9 +192,14 @@ when (emcc) {
 	export class FileEntry extends LoadEntry {
 		read: Buffer = Buffer.alloc(0);
 		abort: PageAbort = pageAbort();
+		received: PageProgress = pageProgress();
+		source: string;
+		cache: string;
 
 		constructor(url: string, queued: boolean) {
 			super(url);
+			this.source = resolver(url);
+			this.cache = takeOutdated(url) ? "no-cache" : "default";
 			if (queued) { waiting.push(this); pump(); } else { run(this); }
 		}
 
@@ -120,34 +216,120 @@ when (emcc) {
 			this.read = Buffer.alloc(0);
 		}
 
+		pendingProgress(): float32 { return this.received.ratio as float32; }
+
+		letGo(): void { files.release(this); }
+
 		bytes(): Buffer { return this.read; }
 	}
 } else {
 	import { readFileBytes } from "std/fs";
+	import { voidEmbeddedCopy, voidEmbeddedSize } from "./embedded.h";
+
+	function embeddedBytes(url: string): Result<Buffer, string> {
+		const size = voidEmbeddedSize(url);
+		if (size < 0) { return Result.err(NOT_EMBEDDED); }
+		const copied: uint8[] = new Array<uint8>(size);
+		if (size > 0) { voidEmbeddedCopy(url, copied[0]); }
+		const out = Buffer.alloc(size);
+		out.set(copied);
+		return Result.ok(out);
+	}
+
+	function dataBytes(url: string): Result<Buffer, string> {
+		const comma = url.indexOf(",") as int32;
+		if (comma < 0) { return Result.err("a data: URL without a comma"); }
+		const payload = url.substring(comma + 1);
+		if (url.substring(0, comma).endsWith(";base64")) { return Result.ok(Buffer.fromString(payload, "base64")); }
+		return Result.ok(Buffer.fromString(percentDecoded(payload), "utf8"));
+	}
+
+	function localBytes(path: string): Result<Buffer, string> {
+		const read = readFileBytes(path);
+		return read.ok ? Result.ok(read.value) : Result.err(read.error.message);
+	}
+
+	function sourceBytes(url: string): Result<Buffer, string> {
+		if (url.startsWith(EMBEDDED)) { return embeddedBytes(url); }
+		if (url.startsWith("data:")) { return dataBytes(url); }
+		if (url.startsWith("file://")) { return localBytes(percentDecoded(url.substring(7))); }
+		return localBytes(url);
+	}
+
+	// A request a native HTTP source answers on its own time (http.ms).
+	export class RemoteFile {
+		state: LoadState = LoadState.Pending;
+		error: string = "";
+		read: Buffer = Buffer.alloc(0);
+		ratio: float32 = 0.0;
+
+		// Lets the request move on.
+		poll(): void {}
+
+		abandon(): void {}
+	}
+
+	let openRemote: ((url: string, queued: boolean, revalidate: boolean) => RemoteFile) | null = null;
+
+	export function readRemoteFilesWith(open: (url: string, queued: boolean, revalidate: boolean) => RemoteFile): void {
+		openRemote = open;
+	}
 
 	export class FileEntry extends LoadEntry {
 		private read: Buffer = Buffer.alloc(0);
+		private remote: RemoteFile | null = null;
 
 		constructor(url: string, queued: boolean) {
 			super(url);
-			const read = readFileBytes(url);
-			if (read.ok) {
-				this.read = read.value;
-				this.state = LoadState.Ready;
-			} else {
-				this.error = read.error.message;
-				this.state = LoadState.Failed;
+			const revalidate = takeOutdated(url);
+			const source = resolver(url);
+			if (source.startsWith("http://") || source.startsWith("https://")) {
+				const open = openRemote;
+				if (open === null) {
+					this.fail("call useHttpFiles (loader/http.ms) to load from a server");
+				} else {
+					this.remote = open(source, queued, revalidate);
+				}
+				return;
 			}
+			const found = sourceBytes(source);
+			if (!found.ok) { this.fail(found.error); return; }
+			this.read = found.value;
+			this.state = LoadState.Ready;
 		}
 
-		drop(): void { this.read = Buffer.alloc(0); }
+		settle(): void {
+			const remote = this.remote;
+			if (remote === null) { return; }
+			remote.poll();
+			if (remote.state == LoadState.Pending) { return; }
+			this.remote = null;
+			if (remote.state == LoadState.Failed) { this.fail(remote.error); return; }
+			this.read = remote.read;
+			this.state = LoadState.Ready;
+		}
+
+		pendingProgress(): float32 { return this.remote?.ratio ?? 0.0; }
+
+		drop(): void {
+			this.remote?.abandon();
+			this.remote = null;
+			this.read = Buffer.alloc(0);
+		}
+
+		letGo(): void { files.release(this); }
 
 		bytes(): Buffer { return this.read; }
+
+		private fail(why: string): void {
+			this.error = why;
+			this.state = LoadState.Failed;
+		}
 	}
 }
 
 // Nothing unheld is kept: a browser has its HTTP cache and a path has its disk.
-const files = new LoadTable<FileEntry>(0);
+const files = new LoadTable<FileEntry>(0, outdateFile);
 
 function held(url: string, queued: boolean): FileEntry {
 	return files.hold(url) ?? files.add(new FileEntry(url, queued));
@@ -168,3 +350,6 @@ export function prefetchFile(url: string): FileEntry {
 export function releaseFile(entry: FileEntry): void {
 	files.release(entry);
 }
+
+// The loaded files by URL: peek, evict, limitIdle.
+export function fileCache(): LoadTable<FileEntry> { return files; }

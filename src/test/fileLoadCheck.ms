@@ -1,4 +1,5 @@
-import { loadFile, releaseFile } from "../loader/file";
+import { embeddedFile } from "../loader/embedded";
+import { loadFile, releaseFile, resolveUrls } from "../loader/file";
 import { LoadState } from "../loader/load";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
@@ -20,4 +21,40 @@ test "loadFile of a missing path is a failed entry that names why, and a later l
 	const again = loadFile("tests/fixtures/missing.bin");
 	assert again !== entry;
 	releaseFile(again);
+}
+
+embeddedFile(embeddedImage, "../../tests/fixtures/png/alpha2x2.png");
+
+test "one call reads a path, a file: URL, a data: URL and a file the program embedded" {
+	const path = loadFile(FIXTURE);
+	const embedded = loadFile(embeddedImage);
+	assert embeddedImage == "embedded://" + FIXTURE && embedded.loadState() == LoadState.Ready;
+	assert embedded.bytes().length == path.bytes().length && embedded.bytes()[40] == path.bytes()[40];
+	const local = loadFile("file://tests/fixtures/png/alpha2x%32.png");
+	assert local.bytes().length == path.bytes().length;
+	const spelled = loadFile("data:;base64,UE5H");
+	assert spelled.bytes().length == 3 && spelled.bytes()[0] == (0x50 as uint8);
+	const text = loadFile("data:text/plain,a%20b");
+	assert text.bytes().length == 3 && text.bytes()[1] == (0x20 as uint8);
+	for (const entry of [path, embedded, local, spelled, text]) { releaseFile(entry); }
+}
+
+test "a source that cannot answer is a failed entry that says what is missing" {
+	const unknown = loadFile("embedded://nowhere.png");
+	assert unknown.loadState() == LoadState.Failed && unknown.error.includes("embeddedFile");
+	const remote = loadFile("https://example.com/a.png");
+	assert remote.loadState() == LoadState.Failed && remote.error.includes("useHttpFiles");
+	releaseFile(unknown);
+	releaseFile(remote);
+}
+
+test "resolveUrls names the file behind a URL, and the entry keeps the URL the app wrote" {
+	resolveUrls((url: string): string => url == "card" ? FIXTURE : url);
+	const card = loadFile("card");
+	assert card.loadState() == LoadState.Ready && card.url == "card";
+	releaseFile(card);
+	resolveUrls((url: string): string => url);
+	const gone = loadFile("card");
+	assert gone.loadState() == LoadState.Failed;
+	releaseFile(gone);
 }
