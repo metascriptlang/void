@@ -144,6 +144,16 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   turbulence one step from the same state stays within the curl's float32 precision (p99 6.5e-4,
   worst 3.6e-3 of the vector's length), since a chaotic field parts two targets an ulp apart over
   many steps, as Niagara's per-target determinism allows.
+- **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
+  the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
+  as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
+  refuses `instance_index` under an indirect draw (docs/GPU.md). Finish writes the indexed indirect
+  record's instance count, so the CPU never learns the count. `tests/bench/benchParticlesGpu.ms` on
+  m1m (M1, 2026-12-21; 1,000,020 live with turbulence, 1080p offscreen, opaque and unsorted, each
+  frame ending in a readback): the step 5.9 ms a frame, the step drawn from the columns 11.1 ms, the
+  step plus Godot's copy into 36-float rows drawn from those 12.0 ms. The copy costs 0.9 ms, not the
+  4 ms the bandwidth estimate gave; the columns stay because they cost less and keep one copy of the
+  state.
 - **The noise field hashes integers** (`src/particles/noise.ms`; ledger `gpu-executor.md` R8-R12,
   the person's choice 2026-12-21). Godot's `grad` is `fract` of float dot products: its error grows
   with the coordinate and `noise_3x`'s sheets sit at w = +-3547.8, so the same GLSL on Metal and in C
