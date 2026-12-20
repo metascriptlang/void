@@ -15,6 +15,7 @@ import {
 	GPUTexture,
 	GPUTextureFormat,
 	GPUTextureUsage,
+	GPUTextureViewDimension,
 	GPUTextureView,
 	GPU_MAX_SHADER_BINDINGS,
 	GPU_NO_QUERY_INDEX,
@@ -37,7 +38,7 @@ import {
 	GREEN,
 	RED,
 	SIZE,
-	steppedDepth,
+	steppedDepthTexture,
 	clearingPass,
 	colourTarget,
 	colourUniforms,
@@ -62,11 +63,13 @@ import { ShaderTarget } from "../shader/layout";
 import {
 	SamplerComparison,
 	TextureDepth2d,
+	TextureDepth2dArray,
 	Vec2f,
 	Vec4f,
 	binding,
 	builtin,
 	textureSampleCompare,
+	textureSampleCompareLevel,
 	vec2f,
 	vec4f,
 } from "../shader/std";
@@ -836,8 +839,13 @@ export struct StepDepth {
 	@binding(0) depthSampler: SamplerComparison;
 }
 
-export function stepVs(input: StepCorner): StepPixel {
-	return { clip: vec4f(input.position.x, input.position.y, 0.0, 1.0) };
+export struct StepLayers {
+	@binding(0) depth: TextureDepth2dArray;
+	@binding(0) depthSampler: SamplerComparison;
+}
+
+export function halfDepthVs(input: StepCorner): StepPixel {
+	return { clip: vec4f(input.position.x, input.position.y, 0.5, 1.0) };
 }
 
 export function whiteFs(input: StepPixel): Vec4f {
@@ -848,8 +856,17 @@ export function compareFs(input: StepPixel, b: StepDepth): Vec4f {
 	return vec4f(
 		textureSampleCompare(b.depth, b.depthSampler, vec2f(0.25, 0.5), 0.75),
 		textureSampleCompare(b.depth, b.depthSampler, vec2f(0.75, 0.5), 0.75),
+		textureSampleCompare(b.depth, b.depthSampler, vec2f(0.75, 0.5), 0.5),
 		textureSampleCompare(b.depth, b.depthSampler, vec2f(0.5, 0.5), 0.75),
-		1.0,
+	);
+}
+
+export function compareLayerFs(input: StepPixel, b: StepLayers): Vec4f {
+	return vec4f(
+		textureSampleCompareLevel(b.depth, b.depthSampler, vec2f(0.25, 0.5), 0, 0.75),
+		textureSampleCompareLevel(b.depth, b.depthSampler, vec2f(0.75, 0.5), 0, 0.75),
+		textureSampleCompareLevel(b.depth, b.depthSampler, vec2f(0.75, 0.5), 0, 0.5),
+		textureSampleCompareLevel(b.depth, b.depthSampler, vec2f(0.5, 0.5), 0, 0.75),
 	);
 }
 
@@ -868,10 +885,12 @@ function bindingNamed(descriptor: GPUShaderModuleDescriptor, kind: string): int3
 	throw new Error(`${descriptor.label ?? ""} reflects no ${kind} binding`);
 }
 
-test "a comparison sampler reads a depth texture lit, shadowed and half of each across a depth step" {
-	const device = openDevice();
-	const depth = steppedDepth(device, device.createShaderModule(printedDescriptor("white", glslIr(stepVs), glslIr(whiteFs))));
-	const compare = printedDescriptor("compare", glslIr(stepVs), glslIr(compareFs));
+// Depth 1.0 left of the step and 0.5 right of it: a plain read of the texels would give 1, 0.5, 0.5
+// and 0.75, a less comparison 1, 0, 0 and 0.5; less-equal gives 1, 0, 1 and half of each.
+function comparedCentre(device: GPUDevice, fragmentText: string, dimension: GPUTextureViewDimension): uint32 {
+	const texture = steppedDepthTexture(device, device.createShaderModule(printedDescriptor("white", glslIr(halfDepthVs), glslIr(whiteFs))));
+	const depth = texture.createView({ label: null, dimension: dimension });
+	const compare = printedDescriptor("compare", glslIr(halfDepthVs), fragmentText);
 	const module = device.createShaderModule(compare);
 	let descriptor: GPURenderPipelineDescriptor = { label: "compare" };
 	descriptor.vertex.module = module;
@@ -889,9 +908,23 @@ test "a comparison sampler reads a depth texture lit, shadowed and half of each 
 	const encoder = device.createCommandEncoder();
 	drawSampled(encoder, pipeline, group, quadVertices(device), target);
 	device.queue.submit(encoder.finish());
-	const centre = pixel(readTexture(device, target), 32, 32);
-	const half = ((centre >> 8) & 0xFF) as int32;
-	assert (centre & 0xFFFF00FF) == 0xFF0000FF;
+	return pixel(readTexture(device, target), 32, 32);
+}
+
+test "a less-equal comparison sampler reads a 2d depth texture lit, shadowed, lit at equality and half of each across a depth step" {
+	const device = openDevice();
+	const centre = comparedCentre(device, glslIr(compareFs), "2d");
+	const half = (centre & 0xFF) as int32;
+	assert (centre & 0xFFFFFF00) == 0xFF00FF00;
+	assert half >= 124 && half <= 132;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "textureSampleCompareLevel reads layer 0 of a 2d-array depth view as the 2d comparison does" {
+	const device = openDevice();
+	const centre = comparedCentre(device, glslIr(compareLayerFs), "2d-array");
+	const half = (centre & 0xFF) as int32;
+	assert (centre & 0xFFFFFF00) == 0xFF00FF00;
 	assert half >= 124 && half <= 132;
 	assert validationErrorsAfterClose(device) == 0;
 }

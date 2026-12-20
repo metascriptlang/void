@@ -168,6 +168,10 @@ function drawRows(device: GPUDevice, module: GPUShaderModule, target: GPUTexture
 // right of it, so a comparison sampler finds each side and, between the two middle texels, half
 // of each. `module` reads a float2 position at location 0 and binds nothing.
 export function steppedDepth(device: GPUDevice, module: GPUShaderModule): GPUTextureView {
+	return steppedDepthTexture(device, module).createView({ label: null });
+}
+
+export function steppedDepthTexture(device: GPUDevice, module: GPUShaderModule): GPUTexture {
 	let descriptor: GPURenderPipelineDescriptor = { label: "stepped depth" };
 	descriptor.vertex.module = module;
 	descriptor.vertex.buffers[0].arrayStride = 8;
@@ -198,7 +202,7 @@ export function steppedDepth(device: GPUDevice, module: GPUShaderModule): GPUTex
 	encoded.draw(6, 1, 0, 0);
 	encoded.end();
 	device.queue.submit(encoder.finish());
-	return view;
+	return depth;
 }
 
 export function clearingPass(view: GPUTextureView, resolve: GPUTextureView): GPURenderPassDescriptor {
