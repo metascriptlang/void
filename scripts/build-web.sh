@@ -49,15 +49,16 @@ esac
 
 # msc can flake on the uncached async-emcc path; retry.
 build() {
-	target="$1"; api="$2"; dest="$3"
-	rm -f "out/release/$NAME.js" "out/release/$NAME.wasm" "out/release/$NAME.data"
+	target="$1"; api="$2"; dest="$3"; out="out/release/$target"
+	mkdir -p "$out"
+	rm -f "$out/$NAME.js" "$out/$NAME.wasm" "$out/$NAME.data"
 	for i in 1 2 3 4; do
 		"$MSC" build $MSC_FLAGS "$ENTRY" --os=emcc "-d:$api" --passC="$EXTRA_PASSC" --passL="$PRELOAD" \
-			--output="out/release/$NAME.js" >"$LOG_DIR/void_web_$target.log" 2>&1 || true
-		if grep -q "Built" "$LOG_DIR/void_web_$target.log" && [ -f "out/release/$NAME.wasm" ]; then
+			--output="$out/$NAME.js" >"$LOG_DIR/void_web_$target.log" 2>&1 || true
+		if grep -q "Built" "$LOG_DIR/void_web_$target.log" && [ -f "$out/$NAME.wasm" ]; then
 			mkdir -p "$dest"
-			cp "out/release/$NAME.js" "out/release/$NAME.wasm" "$dest/"
-			[ -z "$PRELOAD" ] || cp "out/release/$NAME.data" "$dest/"
+			cp "$out/$NAME.js" "$out/$NAME.wasm" "$dest/"
+			[ -z "$PRELOAD" ] || cp "$out/$NAME.data" "$dest/"
 			echo "$target → $dest (attempt $i)"
 			return 0
 		fi
