@@ -58,6 +58,15 @@ export struct SimStep {
 	systemSeed: uint32;
 }
 
+// A cell of the column buffer and a word of a list, as a storage array's element.
+export struct Column {
+	v: float32;
+}
+
+export struct Word {
+	v: uint32;
+}
+
 // Counts past this lose exactness in a float row.
 export const SIM_COUNT_LIMIT: uint32 = 16777216;
 

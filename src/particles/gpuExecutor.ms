@@ -5,16 +5,17 @@
 // Update walking one by an indirect dispatch and appending survivors to the other
 // (vfx_update.wesl:171-189 @e5d3279). A step is four dispatches in one compute pass:
 // init, args (the read list's count into the update's workgroups), update, finish (snapshot the
-// dead count, empty the list the next step writes).
+// dead count, empty the list the next step writes, and set the draw's instance count to the alive
+// list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
 
 import {
-	SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle, simParams,
+	Column, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead, moveParticle, simParams,
 	simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
 } from "./simBlocks";
 import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./system";
 import { shaderCompute } from "../shader/program";
 import { AtomicU32, Vec3u, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min, vec2i, vec2u, vec3f } from "../shader/std";
-import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
+import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
 	computeDispatch, computeDispatchIndirect, computePipelineFor, endComputePass,
@@ -29,6 +30,14 @@ export const COUNT_LIST_A: int32 = 1;
 export const COUNT_LIST_B: int32 = 2;
 export const COUNT_DEAD_SNAPSHOT: int32 = 3;
 
+// The args buffer: the update's three dispatch words, then from byte DRAW_RECORD_OFFSET the
+// indexed indirect draw record of one quad per alive particle (index count, instance count, first
+// index, base vertex, first instance).
+export const QUAD_INDICES: uint32 = 6;
+export const DRAW_RECORD_OFFSET: int64 = 16;
+const DRAW_INSTANCES_WORD: int32 = 5;
+const ARGS_WORDS: int32 = 9;
+
 // Storage slots, the same in every kernel that binds them.
 const SLOT_COLUMNS: int32 = 0;
 const SLOT_SEEDS: int32 = 1;
@@ -41,14 +50,6 @@ const SLOTS: int32 = 7;
 
 export struct SimInput {
 	@builtin(globalInvocationId) id: Vec3u;
-}
-
-export struct Column {
-	v: float32;
-}
-
-export struct Word {
-	v: uint32;
 }
 
 export struct Counter {
@@ -82,6 +83,7 @@ export struct UpdateBindings {
 export struct FinishBindings {
 	@binding(0) params: SimParams;
 	@binding(3) @access(read_write) counters: Counter[];
+	@binding(6) @access(read_write) args: Word[];
 }
 
 function cell(column: int32, stride: uint32, slot: uint32): uint32 {
@@ -173,6 +175,7 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 	if (input.id.x != 0) { return; }
 	atomicStore(b.counters[COUNT_DEAD_SNAPSHOT].v, atomicLoad(b.counters[COUNT_DEAD].v));
 	atomicStore(b.counters[simReadSlot(s)].v, 0);
+	b.args[DRAW_INSTANCES_WORD].v = atomicLoad(b.counters[simWriteSlot(s)].v);
 }
 
 shaderCompute(simInitProgram, simInitCs, [64, 1, 1]);
@@ -200,15 +203,15 @@ export function create(this typeof GpuSimState, capacity: int32): GpuSimState {
 	let zeros: Vec<uint32> = [];
 	zeros.length = capacity;
 	const counters: uint32[4] = [capacity as uint32, 0, 0, capacity as uint32];
-	const args: uint32[4] = [0, 1, 1, 0];
+	const args: uint32[ARGS_WORDS] = [0, 1, 1, 0, QUAD_INDICES, 0, 0, 0, 0];
 	let buffers: uint32[SLOTS] = [0, 0, 0, 0, 0, 0, 0];
 	buffers[SLOT_COLUMNS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, columns[0..columns.length]);
 	buffers[SLOT_SEEDS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
 	buffers[SLOT_DEAD] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, dead[0..dead.length]);
 	buffers[SLOT_COUNTERS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, counters[0..4]);
-	buffers[SLOT_ARGS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, args[0..4]);
-	const listA = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
-	const listB = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
+	buffers[SLOT_ARGS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, args[0..ARGS_WORDS]);
+	const listA = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_VERTEX, zeros[0..zeros.length]);
+	const listB = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_VERTEX, zeros[0..zeros.length]);
 	return { buffers, listA, listB, capacity, stride, spawned: 0, parity: 0 };
 }
 
@@ -233,6 +236,8 @@ export function columnsBuffer(this sim: GpuSimState): uint32 { return sim.buffer
 export function seedsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_SEEDS]; }
 export function countersBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COUNTERS]; }
 export function deadBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_DEAD]; }
+// Draw with doorDrawIndirect(sim.drawRecord(), DRAW_RECORD_OFFSET, 1) after the step's compute pass.
+export function drawRecord(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_ARGS]; }
 
 function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>>): void {
 	applyComputePipeline(computePipelineFor(program) as uint32);
