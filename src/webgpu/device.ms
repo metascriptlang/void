@@ -189,7 +189,7 @@ when (voidDummy) {
 	import * as backend from "./metal/backend.ms";
 }
 
-when (voidVulkan || (android && !voidGles3)) {
+when (!voidDummy && !js && (voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))) {
 	import { timestampsToNanosecondsShaderModule } from "./timestampModules.ms";
 }
 
@@ -749,7 +749,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	if (queryCount == 0) { return; }
 	markBufferUsed(destination.id);
 	backend.resolveQuerySet(querySet, firstQuery, queryCount, destination, destinationOffset);
-	when (voidVulkan || (android && !voidGles3)) {
+	when (!voidDummy && !js && (voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))) {
 		if (querySetRecords.record(querySet.id).timestamp && backend.timestampPeriod() != 1.0) {
 			convertTimestamps(self, queryCount, destination, destinationOffset);
 		}
@@ -759,7 +759,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 // The resolved queries bind as storage on a QUERY_RESOLVE buffer, Dawn's kInternalStorageBuffer
 // (Buffer.cpp @da6952f30), so this group skips createBindGroup's STORAGE check.
 function convertTimestamps(encoder: GPUCommandEncoder, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
-	when (voidVulkan || (android && !voidGles3)) {
+	when (!voidDummy && !js && (voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))) {
 		if (timestampPipeline == 0) {
 			const module = requested.createShaderModule(timestampsToNanosecondsShaderModule());
 			timestampPipeline = requested.createComputePipeline({ label: "timestampsToNanoseconds", compute: { module } }).id;

@@ -1,7 +1,6 @@
 import {
 	dx12AdapterDescribe,
 	dx12AdapterDescription,
-	dx12BufferCreate,
 	dx12ClearDepthStencil,
 	dx12ClearRenderTarget,
 	dx12CommandSignatureCreate,
@@ -14,19 +13,15 @@ import {
 	dx12ExecuteIndirect,
 	dx12FormatSupport,
 	dx12InfoDrain,
-	dx12MemoryRead,
 	dx12PointerBits,
 	dx12QueryBegin,
 	dx12QueryEnd,
 	dx12QueryHeapCreate,
-	dx12QueryResolve,
 	dx12QueueCreate,
 	dx12Release,
 	dx12RemovedReason,
 	dx12RenderTargetView,
 	dx12ResolveSubresource,
-	dx12ResourceMap,
-	dx12ResourceUnmap,
 	dx12SetBlendFactor,
 	dx12SetIndexBuffer,
 	dx12SetPipelineState,
@@ -193,8 +188,6 @@ const QUERY_HEAP_TIMESTAMP: int32 = 1;
 const QUERY_OCCLUSION: int32 = 0;
 const QUERY_TIMESTAMP: int32 = 2;
 const QUERY_BYTES: uint64 = 8;
-const HEAP_READBACK: int32 = 3;
-const STATE_COPY_DEST: uint32 = 0x400;
 const NANOSECONDS: uint64 = 1000000000;
 
 export const BACKEND = "d3d12";
@@ -234,11 +227,10 @@ let removed = false;
 
 struct QuerySetNative {
 	heap: uint64;
-	readback: uint64;
 	timestamp: boolean;
 }
 
-const NO_QUERY_SET: QuerySetNative = { heap: 0, readback: 0, timestamp: false };
+const NO_QUERY_SET: QuerySetNative = { heap: 0, timestamp: false };
 let querySets: Vec<QuerySetNative> = [NO_QUERY_SET];
 
 struct PassState {
@@ -1188,19 +1180,12 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 function makeQuerySet(timestamp: boolean, count: int32): Result<QuerySetNative, NativeError> {
 	let heap: uint64 = 0;
 	try checked(dx12QueryHeapCreate(device, timestamp ? QUERY_HEAP_TIMESTAMP : QUERY_HEAP_OCCLUSION, count as uint32, heap));
-	let readback: uint64 = 0;
-	const created = checked(dx12BufferCreate(device, 0, 0, (count as uint64) * QUERY_BYTES, HEAP_READBACK, STATE_COPY_DEST, 0, readback));
-	if (!created.ok) {
-		dx12Release(heap);
-		return Result.err(created.error);
-	}
-	return Result.ok({ heap: heap, readback: readback, timestamp: timestamp });
+	return Result.ok({ heap: heap, timestamp: timestamp });
 }
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
 	const set = querySets[slotOf(querySet.id)];
 	retire(ring, set.heap);
-	retire(ring, set.readback);
 	vacate(querySets, querySet.id);
 }
 
@@ -1208,37 +1193,16 @@ function writeTimestamp(querySet: uint32, queryIndex: int32): void {
 	commanded(dx12QueryEnd(ring.list, querySets[slotOf(querySet)].heap, QUERY_TIMESTAMP, queryIndex as uint32));
 }
 
-function ticksToNanoseconds(ticks: uint64, frequency: uint64): uint64 {
-	return (ticks / frequency) * NANOSECONDS + (ticks % frequency) * NANOSECONDS / frequency;
-}
-
-function readQueries(set: QuerySetNative, firstQuery: int32, queryCount: int32): Result<Vec<uint64>, NativeError> {
-	const begin = (firstQuery as uint64) * QUERY_BYTES;
-	const bytes = (queryCount as uint64) * QUERY_BYTES;
-	let pointer: uint64 = 0;
-	try checked(dx12ResourceMap(set.readback, begin, begin + bytes, pointer));
-	let values: Vec<uint64> = new Array(queryCount);
-	try checked(dx12MemoryRead(pointer + begin, values[0], bytes));
-	try checked(dx12ResourceUnmap(set.readback, 0, 0));
-	if (!set.timestamp) { return Result.ok(values); }
-	let frequency: uint64 = 0;
-	try checked(dx12TimestampFrequency(queue, frequency));
-	for (let i: int32 = 0; i < queryCount; i++) { values[i] = ticksToNanoseconds(values[i], frequency); }
-	return Result.ok(values);
-}
-
 export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
 	const set = querySets[slotOf(querySet.id)];
 	const kind = set.timestamp ? QUERY_TIMESTAMP : QUERY_OCCLUSION;
-	commanded(dx12QueryResolve(ring.list, set.heap, kind, firstQuery as uint32, queryCount as uint32, set.readback, (firstQuery as uint64) * QUERY_BYTES));
-	const recording = encoding;
-	submitted("resolveQuerySet");
-	encoding = recording;
-	const waited = waitSerial(ring, ring.submitted);
-	if (!waited.ok) { stopOnFrame("resolveQuerySet", waited.error); }
-	const values = readQueries(set, firstQuery, queryCount);
-	if (!values.ok) { stopOnFrame("resolveQuerySet", values.error); }
-	ran("resolveQuerySet", resources.writeBuffer(r, ring, destination, destinationOffset, values.value));
+	ran("resolveQuerySet", resources.resolveQueries(r, ring, set.heap, kind, firstQuery, queryCount, destination, destinationOffset));
+}
+
+export function timestampPeriod(): float32 {
+	let frequency: uint64 = 0;
+	commanded(dx12TimestampFrequency(queue, frequency));
+	return ((NANOSECONDS as float64) / (frequency as float64)) as float32;
 }
 
 export function beginOcclusionQuery(queryIndex: int32): void {

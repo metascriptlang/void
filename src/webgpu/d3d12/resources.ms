@@ -7,6 +7,7 @@ import {
 	dx12MemoryWrite,
 	dx12MemoryWriteRows,
 	dx12MemoryZero,
+	dx12QueryResolve,
 	dx12ResourceAddress,
 	dx12ResourceMap,
 	dx12ResourceUnmap,
@@ -212,7 +213,7 @@ export function createBuffer(ref r: Resources, ref ring: FrameRing, id: uint32, 
 		return Result.ok(null);
 	}
 	const heap = heapOf(descriptor.usage);
-	const unordered = heap == HEAP_DEFAULT && has(descriptor.usage, GPUBufferUsage.STORAGE as int32);
+	const unordered = heap == HEAP_DEFAULT && (has(descriptor.usage, GPUBufferUsage.STORAGE as int32) || has(descriptor.usage, GPUBufferUsage.QUERY_RESOLVE as int32));
 	const state = heap == HEAP_DEFAULT ? STATE_COMMON : fixedState(heap);
 	const made = try allocateBuffer(r.memory, size, heap, state, unordered, heap == HEAP_DEFAULT);
 	const native = made.native;
@@ -335,6 +336,15 @@ export function copyBufferToBuffer(
 	useBuffer(r, destination.id, target, STATE_COPY_DEST);
 	try copyRegion(r, ring, target, destinationOffset as uint64, r.buffers[from].native, r.buffers[from].frameBase(ring) + (sourceOffset as uint64), size as uint64);
 	r.buffers[from].lastUse = ring.recording();
+	return Result.ok(null);
+}
+
+export function resolveQueries(ref r: Resources, ref ring: FrameRing, heap: uint64, kind: int32, first: int32, count: int32, destination: GPUBuffer, destinationOffset: int64): Result<void, NativeError> {
+	const target = bufferRecords.slotIndex(destination.id);
+	useBuffer(r, destination.id, target, STATE_COPY_DEST);
+	try checked(flushTransitions(r.tracker, ring.list));
+	try checked(dx12QueryResolve(ring.list, heap, kind, first as uint32, count as uint32, r.buffers[target].native, destinationOffset as uint64));
+	r.buffers[target].lastUse = ring.recording();
 	return Result.ok(null);
 }
 
