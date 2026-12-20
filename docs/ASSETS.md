@@ -39,6 +39,7 @@ await config.loaded;                       // rejects with the entry's error
 | `asset` and its packaging step (`assetBuild.ms`, `shipAssets.ms`) | Dioxus `asset!`, manganis-macro/src/asset.rs @88120a7c3; the names read back from the built program and hashed after the build, cli/src/build/assets.rs |
 | `entry.loaded`, settled with no frame; a release first rejects | three.js `loadAsync`, Loader.js:108-116 @61de141; CSS Font Loading `FontFace.loaded`; Bevy `wait_for_asset` and `NotLoaded`, server/mod.rs:1533, 2379 |
 | A native local file is read on the pool: 85 MB asked in 1 ms, read in 100-149 ms (was 153 ms on the frame) | Bevy's `FileAssetReader` on its IO pool |
+| `createObjectURL` and `revokeObjectURL`: a real blob: URL in a browser, natively `blob:void/<n>` naming a copy | File API `URL.createObjectURL`; Babylon fileTools.pure.ts:399 takes blob: as any URL; Bevy memory `Dir::insert_asset`, io/memory.rs:65 |
 | `embeddedFile` | Bevy `embedded_asset!`, io/embedded/mod.rs:250-396; a missing file is a compile error as in Heaps `hxd/Res.hx:3-19` @25f9a88f |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
