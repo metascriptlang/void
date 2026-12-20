@@ -7237,6 +7237,25 @@ of multiplying campfire configurations.
   7.5 ms); the JS cost and the wasm bundle are not measured. Rejected: an app-declared list of
   program keys, which neither reference has; fetching WGSL as page assets, which needs that list
   or asynchronous pipelines.
+- **The first-use cost on the web, measured and taken off the mounting frame (2026-12-20).**
+  UnderRealm's duel mount on Chrome (release, 1440x900@2) spent 431 ms of a ~950 ms frame in
+  `programModuleFor` (ur-online's CPU profile, ledger `~/metascript/.wt/traces/void-worker/web-program-first-draw.md`).
+  Three steps followed. A material's binding masks come from a generated reflection table per web arm
+  (`programModules/{wgsl,glsl300es}Reflection.ms`, `doorGpu.ms` `doorRegisterReflectedPrograms`),
+  as Godot's web export takes the layout from translation at load and compiles at first bind
+  (`drivers/gles3/storage/material_storage.cpp:2259-2336`, `shader_gles3.h:182-213` @e7cfa29): frame
+  ~950 -> ~650 ms, ~90 KB of table data per web build. A stage's IR text is parsed once per process
+  (`descriptor.ms` `parsedStage`, Heaps `hxsl/SharedShader.hx:50-61` @25f9a88f): it saved little on a
+  cold mount, which parses mostly distinct stages. A host prepares a hidden scene's programs before
+  showing it with `forwardRenderer.ms` `precompileFrame`, within a per-frame budget, holding back a
+  draw whose program is unbuilt (PlayCanvas `AppBase.precompile`, `src/framework/app-base.js:1260-1398`
+  @e8346e7; Babylon's ready skip, `Meshes/mesh.pure.ts:4021-4035` @dafb8b0), and every holder shares
+  one shader and pipeline cache per device (`pipeline.ms` `devicePipelines`; PlayCanvas
+  `get-program-library.js:19-35`, Babylon `abstractEngine.pure.ts:722`), so the warm-up outlives the
+  scene that ran it. Same-tree A/B, five pairs, WebGPU: longest frame after Play median 467 ms with the
+  warm-up vs 1017 ms without, shader work in it 0-3 ms vs 74-178 ms; what is left is image decode.
+  Bevy on wasm creates pipelines synchronously in the frame (`pipeline_cache.rs:1077-1090` @451aa55b1),
+  so it backed none of these steps.
 - **Per-attachment blend for MRT passes, answered at M32.** The pixel-art preset draws
   translucent lists in a pass of their own over colour and depth (Heaps' fwd.Renderer), so no
   blend reaches its normal/depth attachment; a door mask was rejected because WebGL2 has none.
