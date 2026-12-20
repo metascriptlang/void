@@ -1,5 +1,5 @@
 import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from "../assets/imageLoad";
-import { LoadState, settleLoads, whenSettled } from "../loader/load";
+import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
 import { embeddedFile } from "../loader/embedded";
@@ -8,8 +8,14 @@ import { loadFile, releaseFile } from "../loader/file";
 embeddedFile(embeddedImage, "../../tests/fixtures/png/alpha2x2.png");
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 
+// A local file is read on the pool, so its image settles later, as a fetched one does.
+async function settled(entry: LoadEntry): Promise<void> {
+	try { await entry.loaded; } catch (e) {}
+}
+
 test "loadImage reads a file into a ready entry with its own size and pixels" {
 	const entry = loadImage(FIXTURE);
+	await settled(entry);
 	assert entry.loadState() == LoadState.Ready;
 	assert entry.width == 2 && entry.height == 2;
 	assert entry.pixels[1] == (0x8000FF00 as uint32);
@@ -19,7 +25,9 @@ test "loadImage reads a file into a ready entry with its own size and pixels" {
 
 test "loadImage of the same URL returns the same entry while one holder keeps it" {
 	const first = loadImage(FIXTURE);
+	await settled(first);
 	const second = loadImage(FIXTURE);
+	await settled(second);
 	assert first === second && first.holders == 2;
 	second.releaseImage();
 	assert loadImage(FIXTURE) === first;
@@ -29,6 +37,7 @@ test "loadImage of the same URL returns the same entry while one holder keeps it
 
 test "an image nobody holds stays for a later load until the idle limit frees it" {
 	const idle = loadImage(FIXTURE);
+	await settled(idle);
 	idle.releaseImage();
 	assert loadImage(FIXTURE) === idle && idle.pixels.length == 4;
 	idle.releaseImage();
@@ -39,9 +48,11 @@ test "an image nobody holds stays for a later load until the idle limit frees it
 test "with no idle limit the last release frees the pixels and a later load reads the file again" {
 	imageCache().limitIdle(0);
 	const entry = loadImage(FIXTURE);
+	await settled(entry);
 	entry.releaseImage();
 	assert entry.holders == 0 && entry.pixels.length == 0;
 	const again = loadImage(FIXTURE);
+	await settled(again);
 	assert again !== entry && again.loadState() == LoadState.Ready && again.pixels.length == 4;
 	again.releaseImage();
 }
@@ -50,6 +61,7 @@ test "a prefetched URL is the entry a later loadImage returns until the prefetch
 	const url = "tests/fixtures/png/cardBack22.png";
 	const prefetched = prefetchImages([url]);
 	const entry = loadImage(url);
+	await settled(entry);
 	assert entry === prefetched[0] && entry.loadState() == LoadState.Ready;
 	entry.releaseImage();
 	assert loadImage(url) === entry;
@@ -60,8 +72,10 @@ test "a prefetched URL is the entry a later loadImage returns until the prefetch
 
 test "evicting an image sends the next load to the file and leaves its holders the one they have" {
 	const held = loadImage(FIXTURE);
+	await settled(held);
 	assert imageCache().peek(FIXTURE)! === held && imageCache().evict(FIXTURE);
 	const fresh = loadImage(FIXTURE);
+	await settled(fresh);
 	assert fresh !== held && held.pixels.length == 4 && fresh.loadState() == LoadState.Ready;
 	held.releaseImage();
 	assert held.pixels.length == 0 && imageCache().peek(FIXTURE)! === fresh;
@@ -70,7 +84,9 @@ test "evicting an image sends the next load to the file and leaves its holders t
 
 test "images load from the program and from a data: URL as from a path" {
 	const embedded = loadImage(embeddedImage);
+	await settled(embedded);
 	const file = loadFile(FIXTURE);
+	await settled(file);
 	const bytes = file.bytes();
 	const spelled = loadImage("data:image/png;base64," + bytes.toStringEncoded("base64", 0.0, bytes.length as float64));
 	for (const entry of [embedded, spelled]) {
@@ -82,6 +98,7 @@ test "images load from the program and from a data: URL as from a path" {
 
 test "loadImage of a missing file is a failed entry that names why" {
 	const entry = loadImage("tests/fixtures/png/missing.png");
+	await settled(entry);
 	assert entry.loadState() == LoadState.Failed;
 	assert entry.error.length > 0;
 	const texture = imageTexture(entry);
@@ -105,6 +122,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		defer closeTestDevice();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const entry = loadImage(FIXTURE);
+		await settled(entry);
 		const made = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
 		assert made.ok && entry.holders == 2;
 		entry.releaseImage();
@@ -112,6 +130,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		if (made.ok) { assert releaseTexture(context, made.value).ok; }
 		assert entry.holders == 0 && entry.pixels.length == 0;
 		const missing = loadImage("tests/fixtures/png/missing.png");
+		await settled(missing);
 		const refused = addImageTexture(context, missing, FilterMode.Nearest, Wrap.Clamp);
 		assert !refused.ok && refused.error == TextureUploadError.ImageFailed && missing.holders == 1;
 		missing.releaseImage();
@@ -179,6 +198,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		defer closeTestDevice();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const entry = loadImage(FIXTURE);
+		await settled(entry);
 		const before = liveImages();
 		const first = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
 		const second = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
@@ -232,6 +252,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		if (!made.ok || !letGo.ok) { return; }
 		assert releaseTexture(context, letGo.value).ok && unseen.holders == 1;
 		const reused = loadImage(FIXTURE);
+		await settled(reused);
 		const again = addImageTexture(context, reused, FilterMode.Nearest, Wrap.Clamp);
 		assert again.ok && again.value.index == letGo.value.index;
 		broken.arrives = LoadState.Failed;
@@ -250,6 +271,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		openTestDevice();
 		defer closeTestDevice();
 		const entry = loadImage(FIXTURE);
+		await settled(entry);
 		const made = imageTexture(entry);
 		assert made.ok;
 		if (!made.ok) { return; }
@@ -262,6 +284,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 
 test "whenSettled runs at once for an entry that is already settled, and nothing stays awaited" {
 	const entry = loadImage(FIXTURE);
+	await settled(entry);
 	let heard = 0;
 	entry.whenSettled((): void => { heard++; });
 	assert heard == 1;

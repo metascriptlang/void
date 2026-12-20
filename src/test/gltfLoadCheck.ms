@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "std/fs";
 import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
-import { LoadState } from "../loader/load";
+import { LoadEntry, LoadState } from "../loader/load";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
 import { GltfEntry, gltfCache, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
 
@@ -12,6 +12,11 @@ const GLB = "tests/fixtures/gltf/texturedScene.glb";
 const SPLIT = "tests/fixtures/gltf/texturedSplit.gltf";
 const SCRATCH = "out/gltfLoadCheck";
 
+// A local file is read on the pool, so a document settles later, as a fetched one does.
+async function settled(entry: LoadEntry): Promise<void> {
+	try { await entry.loaded; } catch (e) {}
+}
+
 function dataOf(entry: GltfEntry): GltfData {
 	if (entry.loadState() != LoadState.Ready) { console.log(entry.error); }
 	const data = entry.data;
@@ -19,10 +24,11 @@ function dataOf(entry: GltfEntry): GltfData {
 	return data;
 }
 
-function failureOf(name: string, text: string): string {
+async function failureOf(name: string, text: string): Promise<string> {
 	const _made = mkdir(SCRATCH);
 	if (!writeFile(`${SCRATCH}/${name}`, text).ok) { unreachable; }
 	const entry = loadGltfFile(`${SCRATCH}/${name}`);
+	await settled(entry);
 	const why = entry.loadState() == LoadState.Failed && entry.data === null ? entry.error : "";
 	entry.releaseGltf();
 	return why;
@@ -31,6 +37,7 @@ function failureOf(name: string, text: string): string {
 test "a .glb is ready with its image as an entry of its own, named by the file and the image" {
 	imageCache().limitIdle(0);
 	const entry = loadGltfFile(GLB);
+	await settled(entry);
 	const data = dataOf(entry);
 	assert data.meshes.length == 5 && data.textures.length == 1;
 	assert data.textures[0].pixels.length == 0 && data.textures[0].filter == FilterMode.Nearest;
@@ -49,6 +56,8 @@ test "one entry per URL and material import, over the same image entry" {
 	const first = loadGltfFile(GLB);
 	assert loadGltfFile(GLB) === first && first.holders == 2;
 	const pbr = loadGltfFile(GLB, GltfMaterialImport.Pbr);
+	await settled(first);
+	await settled(pbr);
 	assert pbr !== first && dataOf(pbr).materials[0].pbr !== null;
 	assert dataOf(first).materials[0].pbr === null;
 	const image = dataOf(first).textureImages![0]!;
@@ -62,6 +71,7 @@ test "one entry per URL and material import, over the same image entry" {
 
 test "a .gltf loads the buffer and the image beside it, the image once for the textures sharing it" {
 	const entry = loadGltfFile(SPLIT);
+	await settled(entry);
 	const data = dataOf(entry);
 	assert data.textures.length == 2 && data.textures[1].filter == FilterMode.Linear;
 	const images = data.textureImages;
@@ -70,6 +80,7 @@ test "a .gltf loads the buffer and the image beside it, the image once for the t
 	const image = images[0]!;
 	assert image.url == "tests/fixtures/gltf/texturedSplit.png" && image.holders == 1;
 	const whole = loadGltfFile(GLB);
+	await settled(whole);
 	assert dataOf(whole).meshes[0].vertices[7] == data.meshes[0].vertices[7];
 	assert dataOf(whole).textureImages![0]!.pixels[1] == image.pixels[1];
 	whole.releaseGltf();
@@ -86,6 +97,7 @@ test "a document the program embedded loads as one beside it, its image under it
 test "an unheld document stays while its meshes fit the cache's limit" {
 	gltfCache().limitIdle(1048576);
 	const entry = loadGltfFile(GLB);
+	await settled(entry);
 	entry.releaseGltf();
 	assert loadGltfFile(GLB) === entry && entry.byteSize() > 0;
 	entry.releaseGltf();
@@ -96,6 +108,7 @@ test "an unheld document stays while its meshes fit the cache's limit" {
 test "a prefetched document is the entry a later load returns" {
 	const prefetched = prefetchGltfFiles([GLB]);
 	const entry = loadGltfFile(GLB);
+	await settled(entry);
 	assert entry === prefetched[0] && entry.loadState() == LoadState.Ready;
 	entry.releaseGltf();
 	prefetched[0].releaseGltf();
@@ -104,11 +117,12 @@ test "a prefetched document is the entry a later load returns" {
 
 test "a document that cannot load fails naming the file or the image that stopped it" {
 	const missing = loadGltfFile("tests/fixtures/gltf/missing.glb");
+	await settled(missing);
 	assert missing.loadState() == LoadState.Failed && missing.error.length > 0;
 	missing.releaseGltf();
-	assert failureOf("bad.gltf", "{ not json").includes("bad.gltf");
-	assert failureOf("buffer.gltf", "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"uri\":\"gone.bin\",\"byteLength\":4}]}")
+	assert (await failureOf("bad.gltf", "{ not json")).includes("bad.gltf");
+	assert (await failureOf("buffer.gltf", "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"uri\":\"gone.bin\",\"byteLength\":4}]}"))
 		.includes(`${SCRATCH}/gone.bin`);
-	assert failureOf("image.gltf", "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[]}],\"images\":[{\"uri\":\"gone.png\"}],\"textures\":[{\"source\":0}]}")
+	assert (await failureOf("image.gltf", "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[]}],\"images\":[{\"uri\":\"gone.png\"}],\"textures\":[{\"source\":0}]}"))
 		.includes(`${SCRATCH}/gone.png`);
 }
