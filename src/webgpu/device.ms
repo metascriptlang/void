@@ -733,7 +733,7 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.copyTextureToTexture(source, destination, copySize);
 }
 
-// Writes uint64 nanoseconds (timestamp) or samples passed (occlusion) per query; blocks on native until the GPU has them.
+// Writes uint64 nanoseconds (timestamp) or samples passed (occlusion) per query; GL blocks until the GPU has them, Metal, D3D12 and Vulkan record it.
 @inline export function resolveQuerySet(
 	this self: GPUCommandEncoder,
 	querySet: GPUQuerySet,
