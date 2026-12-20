@@ -135,6 +135,16 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   ray traces and GPU depth/distance-field collision apart on purpose).
 - **CPU and GPU agree within a per-step tolerance**, not bitwise; Niagara claims determinism per
   target only.
+- **The executor** (`src/particles/simBlocks.ms`, `cpuExecutor.ms`, `gpuExecutor.ms`; ledger
+  `~/metascript/.wt/traces/void-particles/gpu-executor.md`): a step is four dispatches in one compute
+  pass, init up to a snapshot of the dead count (`VFXInit.template:117-121`), args, an indirect update
+  over hanabi's ping-pong alive list (a sparse system pays for its live particles, not its capacity),
+  and finish. `src/test/particleExecutorCheck.ms` holds the two targets within 1e-3 on Metal: 1272
+  live particles after 90 steps, worst difference 3.8e-6 (m1m, 2026-12-21). Godot's turbulence hash
+  does not agree across targets: `fract` of a lattice dot product loses its bits as the coordinate
+  grows, and `noise_3x`'s sheets sit at w = ±3547.8, where Metal and C give unrelated values (CPU
+  -0.164, GPU -0.027 at one point; 2e-5 apart at w = 0). Unity truncates the lattice domain before
+  hashing (`VFXNoise.hlsl:95,110,138`). Which fix to take is with the person (card Open decisions).
 - **Strips**: a ring of slots per strip with an atomic head and count (Unity `UpdateStrips.compute:27`).
 - **T1** is Heaps `GpuParticles`: a 48 B record per particle, the motion in closed form in the vertex
   shader (`h3d/shader/GpuParticle.hx:59-109`), dirty-range upload, analytic bounds; new randoms per
