@@ -29,6 +29,7 @@ import {
 	MATERIAL_UNIFORM_LENGTH,
 	MATERIAL_DOUBLE_SIDED,
 	MATERIAL_ALPHA_KILL,
+	MATERIAL_SOLID,
 	PBR_METALNESS,
 	PBR_ROUGHNESS,
 	PBR_OCCLUSION,
@@ -120,7 +121,7 @@ test "a pbr block is the setup's block, the flags written over it, then the fact
 	const block: Vec<float32> = gltfBlockOf(setupOf(), material, key);
 	assert (block.length as int32) == PBR_MATERIAL_UNIFORM_LENGTH;
 	assert block[0] == 3.0 && block[1] == -1.0;
-	assert block[MATERIAL_DOUBLE_SIDED] == 1.0 && block[MATERIAL_ALPHA_KILL] == 0.0;
+	assert block[MATERIAL_DOUBLE_SIDED] == 1.0 + MATERIAL_SOLID && block[MATERIAL_ALPHA_KILL] == 0.0;
 	assert block[PBR_METALNESS] == 0.25 && block[PBR_ROUGHNESS] == 0.75;
 	assert block[PBR_OCCLUSION] == 1.0;
 	const cut: GltfMaterial = pbrMaterial(1.0, 1.0, -1, GltfAlphaMode.Mask);

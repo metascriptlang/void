@@ -28,6 +28,7 @@ import {
 	MATERIAL_UNIFORM_LENGTH,
 	MATERIAL_DOUBLE_SIDED,
 	MATERIAL_ALPHA_KILL,
+	MATERIAL_SOLID,
 	ProgramKey,
 	Preset,
 	EMISSIVE_LENGTH,
@@ -55,7 +56,7 @@ const F32_HALF: uint32 = 0x3F000000;
 const F32_ONE: uint32 = 0x3F800000;
 const IMAGE_OFFSET: int32 = 188;
 const RED: uint32 = 0xFF0000FF;
-const YELLOW: uint32 = 0xFF00FFFF;
+const YELLOW_HALF: uint32 = 0x8000FFFF;
 
 function pushLe32(ref out: Vec<uint8>, bits: uint32): void {
 	out.push((bits & (0xFF as uint32)) as uint8);
@@ -210,7 +211,7 @@ function jsonThenBin(): Vec<uint32> {
 	return [0x4E4F534A as uint32, 0x004E4942 as uint32];
 }
 
-test "a textured primitive decodes with uvs, its material and its texture, alpha ignored" {
+test "a textured primitive decodes with uvs, its material and its texture, alpha kept" {
 	const result: Result<GltfData, GltfError> = loaded(texturedParts());
 	assert result.ok;
 	if (!result.ok) { return; }
@@ -231,7 +232,7 @@ test "a textured primitive decodes with uvs, its material and its texture, alpha
 	assert (data.textures.length as int32) == 1;
 	assert data.textures[0].width == 2 && data.textures[0].height == 2;
 	assert data.textures[0].pixels[0] == RED;
-	assert data.textures[0].pixels[3] == YELLOW;
+	assert data.textures[0].pixels[3] == YELLOW_HALF;
 	assert data.textures[0].filter == FilterMode.Nearest;
 	assert data.textures[0].wrap == Wrap.Clamp;
 }
@@ -243,7 +244,7 @@ test "loadGlb reads the same document from a binary container" {
 	assert result.ok;
 	if (!result.ok) { return; }
 	assert result.value.meshes[0].vertices[9] == linearToSrgb(0.125);
-	assert result.value.textures[0].pixels[3] == YELLOW;
+	assert result.value.textures[0].pixels[3] == YELLOW_HALF;
 	const trailing: Vec<uint32> =
 		[0x4E4F534A as uint32, 0x004E4942 as uint32, 0x12345678 as uint32];
 	assert loadGlb(glbOf(documentOf(texturedParts()), buffer, trailing)).ok;
@@ -340,19 +341,19 @@ function translucentMaterial(mode: string): string {
 		+ "{\"baseColorFactor\":[0.5,0.25,1.0,0.5],\"baseColorTexture\":{\"index\":0}}}";
 }
 
-test "MASK and BLEND keep the texture's and the factor's alpha, OPAQUE ignores both" {
+test "a texture keeps its alpha under every alphaMode, and OPAQUE ignores the factor's" {
 	for (const mode of ["MASK", "BLEND"]) {
 		const kept = loaded({ ...texturedParts(), materials: translucentMaterial(mode) });
 		assert kept.ok;
 		if (!kept.ok) { continue; }
-		assert kept.value.textures[0].pixels[3] == (0x8000FFFF as uint32);
+		assert kept.value.textures[0].pixels[3] == YELLOW_HALF;
 		assert kept.value.textures[0].pixels[0] == RED;
 		assert kept.value.meshes[0].vertices[11] == 0.5;
 	}
 	const ignored = loaded(texturedParts());
 	assert ignored.ok;
 	if (ignored.ok) {
-		assert ignored.value.textures[0].pixels[3] == YELLOW;
+		assert ignored.value.textures[0].pixels[3] == YELLOW_HALF;
 		assert ignored.value.meshes[0].vertices[11] == 1.0;
 	}
 	const zero = loaded({
@@ -364,12 +365,14 @@ test "MASK and BLEND keep the texture's and the factor's alpha, OPAQUE ignores b
 	if (zero.ok) {
 		assert zero.value.materials[0].alphaMode == GltfAlphaMode.Opaque;
 		assert zero.value.materials[0].alphaKill == 0.0;
-		assert zero.value.textures[0].pixels[3] == YELLOW;
+		assert zero.value.textures[0].pixels[3] == YELLOW_HALF;
 	}
 	const shared: Parts = {
 		...texturedParts(), materials: TEXTURED_MATERIAL + "," + translucentMaterial("BLEND"),
 	};
-	assert refusedAs(shared, GltfError.UnsupportedMaterial);
+	const both = loaded(shared);
+	assert both.ok;
+	if (both.ok) { assert both.value.materials[0].texture == both.value.materials[1].texture; }
 }
 
 test "a material this renderer cannot draw is refused by name" {
@@ -555,8 +558,8 @@ test "a glTF material is the setup's block and culling, double sides unculled an
 	assert !single.namesTexture();
 	const values: Vec<float32> = context.uniforms.values;
 	assert values[single.uniforms.offset] == 3.0 && values[single.uniforms.offset + 1] == -1.0;
-	assert values[single.uniforms.offset + MATERIAL_DOUBLE_SIDED] == 0.0;
-	assert values[double.uniforms.offset + MATERIAL_DOUBLE_SIDED] == 1.0;
+	assert values[single.uniforms.offset + MATERIAL_DOUBLE_SIDED] == MATERIAL_SOLID;
+	assert values[double.uniforms.offset + MATERIAL_DOUBLE_SIDED] == 1.0 + MATERIAL_SOLID;
 	assert values[double.uniforms.offset + MATERIAL_ALPHA_KILL] == 0.0;
 	const alias: GltfAssets = made.value;
 	closeGltfAssets(alias);
@@ -578,6 +581,8 @@ test "a glTF material's kind sets its phase, blend and alpha kill over the setup
 	assert blended.pass.culling == Face.None;
 	const values: Vec<float32> = context.uniforms.values;
 	assert values[cut.uniforms.offset + MATERIAL_ALPHA_KILL] == 0.25;
+	assert values[cut.uniforms.offset + MATERIAL_DOUBLE_SIDED] >= MATERIAL_SOLID;
+	assert values[blended.uniforms.offset + MATERIAL_DOUBLE_SIDED] < MATERIAL_SOLID;
 	assert values[blended.uniforms.offset + MATERIAL_ALPHA_KILL] == 0.0;
 	const alias: GltfAssets = made.value;
 	closeGltfAssets(alias);
@@ -644,7 +649,7 @@ test "an emissive map is the glTF texture it names, read at TEXCOORD_0" {
 	assert material.emissiveTexture == 0 && material.texture == 1;
 	assert material.emissiveStrength == 3.0;
 	assert read.value.meshes[0].hasUvs && read.value.meshes[0].vertices[7] == 1.0;
-	assert read.value.textures[0].pixels[3] == YELLOW;
+	assert read.value.textures[0].pixels[3] == YELLOW_HALF;
 	const uvless = loaded({
 		...texturedParts(), attributes: WITHOUT_UVS,
 		materials: emitting("[1.0,1.0,1.0]", EMISSIVE_MAP),
@@ -697,7 +702,8 @@ test "an emitting material is M37's emissive key, with its block floats after th
 	assert key == ProgramKey.of(Program.LitTextured).withShadowed().withEmissive();
 	const block: Vec<float32> = gltfBlockOf(setupOf(GREY), data.materials[0], key);
 	assert (block.length as int32) == MATERIAL_UNIFORM_LENGTH + EMISSIVE_LENGTH;
-	assert block[0] == 3.0 && block[1] == -1.0 && block[2] == 0.0 && block[3] == 0.0;
+	assert block[0] == 3.0 && block[1] == -1.0 && block[3] == 0.0;
+	assert block[MATERIAL_DOUBLE_SIDED] == MATERIAL_SOLID;
 	assert block[8] == linearToSrgb(1.0) && block[9] == linearToSrgb(0.25);
 	assert block[10] == 0.0 && block[11] == 3.0;
 	assert drawnIn(key, Preset.PixelArt, true).ok && drawnIn(key, Preset.Core, false).ok;

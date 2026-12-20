@@ -31,6 +31,7 @@ import {
 	MATERIAL_UNIFORM_LENGTH,
 	MATERIAL_DOUBLE_SIDED,
 	MATERIAL_ALPHA_KILL,
+	MATERIAL_SOLID,
 	ProgramKey,
 	EMISSIVE_COLOR,
 	EMISSIVE_STRENGTH,
@@ -284,7 +285,9 @@ export function gltfBlockOf(
 ): Vec<float32> {
 	let values: Vec<float32> = [];
 	for (const value of setup.block) { values.push(value); }
-	values[MATERIAL_DOUBLE_SIDED] = source.doubleSided ? 1.0 : 0.0;
+	const sides: float32 = source.doubleSided ? 1.0 : 0.0;
+	values[MATERIAL_DOUBLE_SIDED] =
+		source.alphaMode == GltfAlphaMode.Blend ? sides : sides + MATERIAL_SOLID;
 	values[MATERIAL_ALPHA_KILL] = source.alphaKill;
 	if (program.pbr) {
 		const held = pbrValuesOf(source, program);

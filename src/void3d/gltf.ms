@@ -156,7 +156,6 @@ const GLB_CHUNK_JSON: uint32 = 0x4E4F534A;
 const GLB_CHUNK_BIN: uint32 = 0x004E4942;
 const GLB_HEADER_LENGTH: int32 = 12;
 const GLB_CHUNK_HEADER_LENGTH: int32 = 8;
-const OPAQUE_TEXEL: uint32 = 0xFF000000;
 const WHITE_TEXEL: uint32 = 0xFFFFFFFF;
 
 export const DEFAULT_MATERIAL: int32 = -1;
@@ -1654,26 +1653,6 @@ function unitNumberAt(values: JsonValue, index: int32): Result<float32, GltfErro
 	return Result.ok(value);
 }
 
-// glTF 2.0 §3.9.4: an OPAQUE material ignores alpha. A texture keeps its alpha when a MASK or
-// BLEND material samples it; one sampled both ways cannot be both, and is refused.
-function keepsAlpha(
-	materials: Readonly<Span<GltfMaterial>>,
-	texture: int32,
-): Result<boolean, GltfError> {
-	let opaque: boolean = false;
-	let translucent: boolean = false;
-	for (const material of materials) {
-		if (material.texture != texture && material.emissiveTexture != texture) { continue; }
-		if (material.alphaMode == GltfAlphaMode.Opaque) {
-			opaque = true;
-		} else {
-			translucent = true;
-		}
-	}
-	if (opaque && translucent) { return Result.err(GltfError.UnsupportedMaterial); }
-	return Result.ok(translucent);
-}
-
 function sharedSampling(
 	textures: Readonly<Span<TextureData>>,
 	material: GltfMaterial,
@@ -1744,10 +1723,6 @@ function substituteWhites(
 		reads[i].material = data.materials[i];
 	}
 	return Result.ok(null);
-}
-
-function forceOpaque(texels: Span<uint32>): void {
-	for (let i = 0; i < (texels.length as int32); i++) { texels[i] = texels[i] | OPAQUE_TEXEL; }
 }
 
 function alphaModeOf(material: JsonValue): Result<GltfAlphaMode, GltfError> {
@@ -2308,13 +2283,6 @@ function decodeGltf(
 		}
 		reads.push(material.value);
 		data.materials.push(material.value.material);
-	}
-	for (let i = 0; i < textureCount; i++) {
-		const alpha = keepsAlpha(data.materials, i);
-		if (!alpha.ok) {
-			return Result.err(gltfFailure(alpha.error, source, `$.textures[${i}]`));
-		}
-		if (!alpha.value) { forceOpaque(data.textures[i].pixels); }
 	}
 	const whites = substituteWhites(data, reads);
 	if (!whites.ok) { return Result.err(gltfFailure(whites.error, source, "$.materials")); }

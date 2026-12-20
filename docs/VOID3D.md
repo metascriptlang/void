@@ -1162,12 +1162,12 @@ The textured cube of `tests/integration/texturedFrame.ms` is the real renderer's
   texture; a texture with no sampler is `Linear` and `Repeat`. A sampler with no `magFilter` takes
   its min filter's base, where Bevy keeps its default mag filter
   (`bevy_gltf/src/loader/gltf_ext/texture.rs:20-25`). A material's `baseColorFactor` is multiplied
-  into its primitive's vertex colours with alpha 1, and every texel loads with alpha 255: each
-  material the loader accepts is `OPAQUE`, whose alpha glTF ignores (§3.9.4), and the pixel-art
-  post pass reads the colour target's alpha as its outline mask (`pixelArt3d.glsl:242-243`).
-  Bevy writes alpha 1 for an opaque material in the shader instead
-  (`bevy_pbr/src/render/pbr_functions.wesl:101-104`); while only `OPAQUE` is accepted, loading
-  the texels opaque is exact. Refused by name before anything is
+  into its primitive's vertex colours, with alpha 1 for an `OPAQUE` material. Texels keep the
+  file's alpha, so one texture can serve an `OPAQUE` and a `BLEND` material. glTF ignores an
+  `OPAQUE` material's alpha (§3.9.4) and the pixel-art post pass reads the colour target's alpha as
+  its outline mask, so `gltfBlockOf` sets `MATERIAL_SOLID` for `OPAQUE` and `MASK` and the program
+  writes alpha 1 (`shader3d.ms` `writtenAlpha`), as Bevy does
+  (`bevy_pbr/src/render/pbr_functions.wesl:101-104`). Refused by name before anything is
   made: `ImageByUri`, `BadImage`, `UnsupportedSampler`, `UnsupportedMaterial` (`MASK`, `BLEND`,
   normal, occlusion and emissive textures, a non-zero emissive (normal and emissive: superseded by M39), `texCoord` other than 0,
   extensions on a texture reference), `MissingTexCoord`, `BadReference`, `NotGlb`. A node scale
@@ -1275,10 +1275,8 @@ land gate (`9f41458`), which msc `35601908` built; not attributed further. Timin
   (`bevy_gltf/src/loader/mod.rs:1435`). So a factor draws darker here than in a viewer that
   follows the spec: the fixture's factor quad is (128, 64, 128) here and about (188, 137, 188)
   there. Decide this before `gltf-real-export-not-exercised` closes.
-- Alpha as a material's, not a texture's: MASK and BLEND need it, and then the load-time alpha of
-  255 moves to the program, as Bevy's `alpha_discard` does. Textures a caller adds (M22) still
-  feed the outline mask with their alpha, as Heaps multiplies the texel's alpha in
-  (`h3d/shader/Texture.hx:30`).
+- Textures a caller adds (M22) feed the outline mask with their alpha, as Heaps multiplies the
+  texel's alpha in (`h3d/shader/Texture.hx:30`), unless the material's block sets `MATERIAL_SOLID`.
 - `addTexture` does not check the device's largest texture. GLES3 guarantees 2048 per side, the
   decoder takes up to 16384 (D3D11's), and sokol reads the limit (`sokol_gfx.h:10436`) but
   validates only a size above 0 (`:24073-24074`). On such a device an oversized image is not
@@ -2193,9 +2191,9 @@ is cut here once it falls below the threshold.
 links no renderer; `gltfScene.ms` maps OPAQUE, MASK and BLEND to Opaque, AlphaKill and Alpha;
 anything else is `Unsupported`) and `alphaCutoff` under MASK (default 0.5, negative or
 non-finite `OutOfRange`, 0 an Opaque material since it cuts nothing). Alpha now reaches the
-program, as the M23 notes asked: under MASK and BLEND the vertex alpha is `baseColorFactor`'s
-and a texture keeps its own; only a texture every user of which is OPAQUE is still forced to
-255 at load (glTF 2.0 §3.9.4), and one sampled by both kinds is `UnsupportedMaterial`.
+program, as the M23 notes asked: under MASK and BLEND the vertex alpha is `baseColorFactor`'s,
+and a texture keeps its own under every mode; OPAQUE and MASK write alpha 1 in the program
+(`MATERIAL_SOLID`).
 `COLOR_0` stays VEC3. `addGltfAssets` takes culling, depth test and colour mask from the
 setup's pass and blend and depth write from the kind, draws MASK with the cutout twin, writes
 the cutoff, and refuses a setup whose block sets the alpha-kill float (`BadSetup`), as it does
@@ -2230,8 +2228,8 @@ unblended white. The control, the same scene with kind Opaque, draws the quarter
 and fails in both presets. Headless: the kind table against Heaps', `passFor` over a blended
 base, the cutout twins' class, layout and blocks in both maps, the `NoAlphaKill` refusal,
 the glTF modes and cutoff with their refusals and the cutout program they choose, texture and
-factor alpha kept under MASK and BLEND and forced under OPAQUE, a texture shared by both
-refused; aborts `programMapCutMismatch`, `kindWithoutCutout` and `kindOnBillboard` (`kindOnParticle` since a billboard cuts by its key, follow-up stack row 3). Not drawn: a glTF MASK file end to end (its
+factor alpha kept under MASK and BLEND, the factor's ignored under OPAQUE, a texture shared by
+both loaded once; aborts `programMapCutMismatch`, `kindWithoutCutout` and `kindOnBillboard` (`kindOnParticle` since a billboard cuts by its key, follow-up stack row 3). Not drawn: a glTF MASK file end to end (its
 material is pinned headless), the pixel-art normal target under a cut pixel (a discard drops
 every output).
 
