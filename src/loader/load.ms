@@ -24,6 +24,30 @@ export class LoadEntry {
 		this.url = url;
 	}
 
+	// Fulfilled once the entry is ready, rejected with its error once it failed, as a FontFace's
+	// `loaded` and three.js's loadAsync (Loader.js:108-116); the same promise on every read while the
+	// entry lives, so a component may suspend on it. It settles without a frame: while one waits, a
+	// timer of the loader settles loads, as Bevy's wait_for_asset needs no system
+	// (server/mod.rs:1533). Releasing the last hold first rejects it, as Bevy's NotLoaded.
+	get loaded(): Promise<void> {
+		const known = loadedPromises.get(this);
+		if (known !== null) { return known.promise; }
+		let refuse: (why: Error) => void = (why: Error): void => {};
+		const promise = new Promise<void>((resolve, reject) => {
+			refuse = (why: Error): void => { reject(why); };
+			this.whenSettled((): void => {
+				if (this.state == LoadState.Ready) {
+					resolve();
+				} else {
+					reject(new Error(`${this.url}: ${this.error}`));
+				}
+			});
+		});
+		loadedPromises.set(this, { promise: promise, refuse: refuse });
+		keepSettling();
+		return promise;
+	}
+
 	// Godot's load_threaded_get_status: a pending entry is checked when read.
 	loadState(): LoadState {
 		if (this.holders == 0) { stopOnReleased(this.url, "loadState"); }
@@ -108,7 +132,7 @@ export class LoadTable<T extends LoadEntry> {
 		const replaced = current === null || current !== entry;
 		if (!keeps || replaced) {
 			if (!replaced) { this.entries.delete(entry.url); }
-			entry.drop();
+			dropEntry(entry);
 			return;
 		}
 		this.idle.push(entry);
@@ -139,7 +163,7 @@ export class LoadTable<T extends LoadEntry> {
 		this.entries.delete(url);
 		if (found.holders == 0) {
 			this.wake(found);
-			found.drop();
+			dropEntry(found);
 		}
 		return true;
 	}
@@ -155,11 +179,16 @@ export class LoadTable<T extends LoadEntry> {
 			const entry = this.idle[leaving];
 			this.idleBytes -= entry.byteSize();
 			this.entries.delete(entry.url);
-			entry.drop();
+			dropEntry(entry);
 			leaving++;
 		}
 		if (leaving > 0) { this.idle = this.idle.slice(leaving); }
 	}
+}
+
+function dropEntry(entry: LoadEntry): void {
+	forgetLoaded(entry);
+	entry.drop();
 }
 
 // Listeners live beside the entries, not in them, so an entry reaches no closure and a texture's
@@ -170,6 +199,35 @@ struct Awaiting {
 }
 
 const awaited: Awaiting[] = [];
+
+// The promises of `loaded`, beside the entries for the same reason.
+struct Loaded {
+	promise: Promise<void>;
+	refuse: (why: Error) => void;
+}
+
+const loadedPromises: Map<LoadEntry, Loaded> = new Map<LoadEntry, Loaded>();
+
+function forgetLoaded(entry: LoadEntry): void {
+	const known = loadedPromises.get(entry);
+	if (known === null) { return; }
+	loadedPromises.delete(entry);
+	if (entry.state == LoadState.Pending) { known.refuse(new Error(`${entry.url}: released before it settled`)); }
+}
+
+// How often loads settle while a promise of `loaded` waits and no frame calls settleLoads: one
+// frame at 60 Hz.
+const SETTLE_EVERY_MS: int32 = 16;
+let settling = false;
+
+function keepSettling(): void {
+	if (settling) { return; }
+	settling = true;
+	setTimeout((): void => {
+		settling = false;
+		if (settleLoads() > 0) { keepSettling(); }
+	}, SETTLE_EVERY_MS);
+}
 
 // Runs `listener` now when the entry is ready or failed, else once when it settles, as Heaps'
 // Texture.waitLoad (h3d/mat/Texture.hx:213-224). A release of the last hold drops it unrun.
@@ -224,6 +282,7 @@ export class LoadGroup extends LoadEntry {
 		this.members.push(entry);
 		this.furthest = 0.0;
 		this.error = "";
+		if (this.state != LoadState.Pending) { loadedPromises.delete(this); }
 		this.state = LoadState.Pending;
 	}
 
@@ -267,7 +326,7 @@ export class LoadGroup extends LoadEntry {
 	letGo(): void {
 		if (this.holders == 0) { stopOnReleased(this.url, "letGo"); }
 		this.holders = 0;
-		this.drop();
+		dropEntry(this);
 	}
 
 	drop(): void {
