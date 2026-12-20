@@ -32,6 +32,14 @@ export class ImageEntry {
 export const PREFETCH_IN_FLIGHT: int32 = 6;
 
 const entries = new Map<string, ImageEntry>();
+// Listeners live beside the entries, not in them, so an entry reaches no closure and a texture's
+// realloc may capture it (an Owned closure refuses a capture that could close a cycle).
+struct Awaiting {
+	entry: ImageEntry;
+	listener: () => void;
+}
+
+const awaited: Awaiting[] = [];
 
 when (emcc) {
 	import {
@@ -148,6 +156,40 @@ export function releaseImage(this entry: ImageEntry): void {
 	if (entry.holders > 0) { return; }
 	entries.delete(entry.url);
 	forget(entry);
+}
+
+// Runs `listener` now when the entry is ready or failed, else once when it settles, as Heaps'
+// Texture.waitLoad (h3d/mat/Texture.hx:213-224). A release of the last hold drops it unrun.
+export function whenSettled(this entry: ImageEntry, listener: () => void): void {
+	if (entry.loadState() != ImageLoadState.Pending) {
+		listener();
+		return;
+	}
+	awaited.push({ entry: entry, listener: listener });
+}
+
+// Settles every entry a listener waits on and runs the listeners of those that settled, in the
+// order they were added. Whoever owns the frame calls it once per frame, as Bevy's AssetPlugin
+// owns the system that drains its load events. Answers how many listeners still wait, so a frame
+// loop that idles knows it must keep ticking.
+export function settleImageLoads(): int32 {
+	const ready: Awaiting[] = [];
+	let kept = 0;
+	for (let i = 0; i < (awaited.length as int32); i++) {
+		const waiting = awaited[i];
+		if (waiting.entry.holders == 0) { continue; }
+		if (waiting.entry.loadState() == ImageLoadState.Pending) {
+			awaited[kept] = waiting;
+			kept++;
+		} else {
+			ready.push(waiting);
+		}
+	}
+	awaited.shrink(kept);
+	for (const waiting of ready) {
+		if (waiting.entry.holders > 0) { waiting.listener(); }
+	}
+	return awaited.length as int32;
 }
 
 // Godot's load_threaded_get_status: a pending entry is checked when read.
