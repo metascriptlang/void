@@ -5,13 +5,14 @@ import { Buffer } from "std/core/buffer";
 import { sha256 } from "std/crypto/sha256";
 import { mkdir, readFile, readFileBytes, writeFile, writeFileBytes } from "std/fs";
 import { argv, exit } from "std/process";
-import { glslIr, glslLinkedIr } from "../src/shader/emit";
+import { glslComputeIr, glslIr, glslLinkedIr } from "../src/shader/emit";
 import {
 	ProgramSource,
 	TWO_BACKEND_CONDITION,
 	armCondition,
 	attributeSource,
 	bindingSource,
+	computeModule,
 	descriptorSource,
 	isComputeSource,
 	programSourceOrAbsent,
@@ -34,6 +35,7 @@ import {
 	uniformBlockLayout,
 } from "../src/shader/layout";
 import { printGlsl450 } from "../src/shader/printGlsl450";
+import { timestampsToNanoseconds } from "../src/webgpu/timestampShader";
 import {
 	blurFs,
 	blurVs,
@@ -97,6 +99,17 @@ function stageFiles(language: string): string[] {
 	};
 }
 
+function computeFile(language: string): string {
+	return match (language) {
+		"spirv" => ".cs.spv",
+		"wgsl" => ".cs.wgsl",
+		"glsl430" => ".430.comp",
+		"hlsl5" => ".cs.hlsl",
+		"metal_ios" | "metal_macos" => "." + language + ".cs.metal",
+		_ => { fail("no compute stage file for " + language); },
+	};
+}
+
 function fail(message: string): never {
 	console.error("irPrograms: " + message);
 	exit(1);
@@ -117,6 +130,7 @@ class Program {
 	features: string[] = [];
 	layout: string = "";
 	needsVertexStorage: boolean = false;
+	compute: string = "";
 }
 
 function lines(path: string): string[] {
@@ -161,6 +175,14 @@ const VOID2D_PROGRAMS: string[][] = [
 ];
 const GPU_COPY_PROGRAMS: string[][] = [["gpuCopy", "gpuCopyVs", "gpuCopyFs"]];
 
+function timestampPrograms(): Program[] {
+	let program = new Program();
+	program.name = "timestampsToNanoseconds";
+	program.source = "TIMESTAMP";
+	program.compute = glslComputeIr(timestampsToNanoseconds, [8, 1, 1]);
+	return [program];
+}
+
 function listedPrograms(rows: string[][], source: string): Program[] {
 	return rows.map((row) => {
 		let program = new Program();
@@ -197,6 +219,11 @@ function effectsOf(program: Program): string[] {
 }
 
 function linkedModule(program: Program): ShaderModule {
+	if (program.compute != "") {
+		const kernel = computeModule(program.compute, []);
+		if (!kernel.ok) { fail(program.name + ": " + kernel.error); }
+		return kernel.value;
+	}
 	const result = linkedProgram(
 		stageText(program.source, program.vertex),
 		stageText(program.source, program.fragment),
@@ -479,6 +506,11 @@ function textShared(texts: Map<string, string>, code: string, bytecode: string,
 function sourceOrAbsent(program: Program, language: string, m: ShaderModule, target: ShaderTarget):
 	ProgramSource {
 	const fresh = programSourceOrAbsent(m, target, program.needsVertexStorage);
+	if (!fresh.ok && program.compute != "" && target == ShaderTarget.Glsl300es) {
+		const bindings = programSourceOrAbsent(m, ShaderTarget.Glsl430, false);
+		if (!bindings.ok) { fail(program.name + " glsl430: " + bindings.error); }
+		return { ...bindings.value, computeCode: "", computeWords: [], refusal: fresh.error };
+	}
 	if (!fresh.ok) { fail(program.name + " " + language + ": " + fresh.error); }
 	return fresh.value;
 }
@@ -521,12 +553,15 @@ function moduleText(
 			const earlier = ARMS.findIndex((other) => other.target == ARMS[a].target);
 			const printed = earlier < a ? row[earlier] :
 				sourceOrAbsent(program, language, shaderModule, ARMS[a].target);
-			const withoutStorage: boolean = program.needsVertexStorage &&
-				ARMS[a].target == ShaderTarget.Glsl300es && printed.refusal.includes("no storage");
+			const withoutStorage: boolean = (program.needsVertexStorage || program.compute != "") &&
+				ARMS[a].target == ShaderTarget.Glsl300es && printed.refusal != "";
 			if (printed.refusal != "" && !withoutStorage) {
 				fail(program.name + " " + language + ": " + printed.refusal);
 			}
-			if (!withoutStorage) {
+			if (!withoutStorage && program.compute != "") {
+				keepStage("out/irPrograms/" + program.name + computeFile(language), language, printed.computeWords, printed.computeCode);
+				counts.printed += 1;
+			} else if (!withoutStorage) {
 				const files = stageFiles(language);
 				keepStage("out/irPrograms/" + program.name + files[0], language, printed.vertexWords, printed.vertexCode);
 				keepStage("out/irPrograms/" + program.name + files[1], language, printed.fragmentWords, printed.fragmentCode);
@@ -838,6 +873,7 @@ function main(): void {
 	const keyed = keyedPrograms();
 	const void2d = listedPrograms(VOID2D_PROGRAMS, "VOID2D");
 	const gpuCopy = listedPrograms(GPU_COPY_PROGRAMS, "GPU_COPY");
+	const timestamp = timestampPrograms();
 	for (const program of keyed) { checkFeaturesRead(program); }
 	checkBlockHead(keyed);
 	keepModule(out, "programModules", keyed, "../webgpu/types.ms", "gpu3dShaderModule", counts,
@@ -846,6 +882,7 @@ function main(): void {
 	keepModule(out, "shader2dModules", void2d, "../webgpu/types.ms", "", counts, dxbc, metallib);
 	keepModule(out, "gpuCopyModules", gpuCopy, "../../src/webgpu/types.ms", "", counts, dxbc,
 		metallib);
+	keepModule(out, "timestampModules", timestamp, "../webgpu/types.ms", "", counts, dxbc, metallib);
 	keep(out + "/void3d.glsl", shdcText("CORE", []));
 	keep(out + "/pixelArt3d.glsl", shdcText("PIXEL_ART", []));
 	keep(out + "/shader2d.glsl", shdcText("VOID2D", void2d));

@@ -309,6 +309,7 @@ import "./programIrCheck";
 import "./shaderComputeCheck";
 import "./shaderComputeProgramCheck";
 import "./shaderComputeOpsCheck";
+import "./timestampShaderCheck";
 import "./shaderSampleCheck";
 import "./shaderDepthCheck";
 import "./shaderDepthLevelCheck";

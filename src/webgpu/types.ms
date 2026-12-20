@@ -1322,6 +1322,17 @@ export function dispatchIndirectRefusal(id: uint32, usage: int32, bufferSize: in
 	}
 }
 
+export struct TimestampScale {
+	multiplier: uint32;
+	rightShift: uint32;
+}
+
+export function timestampScaleOf(periodNs: float32): TimestampScale {
+	const upperLog2 = Math.max(Math.ceil(Math.log2(periodNs as float64)), 0.0) as uint32;
+	const rightShift: uint32 = 16 - Math.min(upperLog2, 16 as uint32);
+	return { multiplier: (periodNs * (((1 as uint32) << rightShift) as float32)) as uint32, rightShift };
+}
+
 // Each query resolves to 8 bytes; returns that byte length.
 @noinline export function checkedResolveQuerySet(
 	setCount: int32,

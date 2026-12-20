@@ -187,16 +187,18 @@ blobCache() {
 [ "$CHECK" = 1 ] || echo "Regenerating shader modules..."
 irModules
 programTable
-for module in programModules programIrRows shader2dModules gpuCopyModules; do
+for module in programModules programIrRows shader2dModules gpuCopyModules timestampModules; do
 	cp "$IR/$module.ms" "$SCRATCH/$module.ms"
 done
 settle "$SCRATCH/programModules.ms" src/void3d/programModules.ms
 settle "$SCRATCH/programIrRows.ms" src/void3d/programIrRows.ms
 settle "$SCRATCH/shader2dModules.ms" src/void2d/shader2dModules.ms
 settle "$SCRATCH/gpuCopyModules.ms" tests/integration/gpuCopyModules.ms
+settle "$SCRATCH/timestampModules.ms" src/webgpu/timestampModules.ms
 settleArms programModules src/void3d/programModules
 settleArms shader2dModules src/void2d/shader2dModules
 settleArms gpuCopyModules tests/integration/gpuCopyModules
+settleArms timestampModules src/webgpu/timestampModules
 blobCache "$DXBC" dxbc
 blobCache "$METALLIB" metallib
 

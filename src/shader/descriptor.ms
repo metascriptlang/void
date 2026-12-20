@@ -543,11 +543,14 @@ export function descriptorSource(
 		"\t\treturn {\n" +
 		"\t\t\tlabel: " + quotedSource(name) + ",\n" +
 		stages +
-		"\t\t\tbindings: [\n\t\t\t\t" + bindingSource(s.reflection).join(",\n\t\t\t\t") +
-		",\n\t\t\t],\n" +
-		"\t\t\tattributes: [\n\t\t\t\t" + attributeSource(s.reflection).join(",\n\t\t\t\t") +
-		",\n\t\t\t],\n" +
+		listSource("bindings", bindingSource(s.reflection)) +
+		listSource("attributes", attributeSource(s.reflection)) +
 		"\t\t};\n\t}\n";
+}
+
+function listSource(field: string, rows: string[]): string {
+	if (rows.length == 0) { return "\t\t\t" + field + ": [],\n"; }
+	return "\t\t\t" + field + ": [\n\t\t\t\t" + rows.join(",\n\t\t\t\t") + ",\n\t\t\t],\n";
 }
 
 // What the generated modules' `descriptorSource` writes as text, built as a value. SPIR-V is the
