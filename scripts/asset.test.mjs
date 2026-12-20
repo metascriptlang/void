@@ -56,6 +56,20 @@ test("a native release ships the files its live code names, beside the program",
 	assert.deepEqual(readFileSync(notePath), readFileSync(note));
 });
 
+test("inside a macOS app bundle the program reads its files from Resources", { skip: process.platform !== "darwin" && "macOS only" }, async () => {
+	const built = join(app, "out/native");
+	if (!existsSync(join(built, "app"))) { await run(msc, ["build", "--no-color", "native"], { cwd: app }); }
+	const contents = join(copy, "Bundled.app/Contents");
+	mkdirSync(join(contents, "MacOS"), { recursive: true });
+	cpSync(join(built, "app"), join(contents, "MacOS/app"));
+	cpSync(join(built, "assets"), join(contents, "Resources/assets"), { recursive: true });
+	const { stdout } = await run(join(contents, "MacOS/app"), [], { cwd: tmpdir() });
+	const [cardPath, notePath] = lines(stdout);
+	assert.ok(cardPath.startsWith(join(contents, "Resources/assets/")), cardPath);
+	assert.deepEqual(readFileSync(cardPath), readFileSync(card));
+	assert.deepEqual(readFileSync(notePath), readFileSync(note));
+});
+
 test("a web release names each file by the hash of its content", { skip: !existsSync(join(emsdk, "emsdk_env.sh")) && "no emsdk" }, async () => {
 	await run("sh", ["-c", `. "${emsdk}/emsdk_env.sh" >/dev/null 2>&1 && "${msc}" build --no-color web`], { cwd: app });
 	const site = join(app, "out/web");
