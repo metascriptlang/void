@@ -94,36 +94,51 @@ with `textureLoad` plus a mix.
 **T2, the GPU simulation (arc `void-particles`, 2026-12-20).** The person set the bar at Unity VFX
 Graph / Unreal Niagara level, with one simulation written in MetaScript for the CPU and the GPU. The
 T0 bench above caps the CPU at ~54k plain or ~7k turbulent particles in 2 ms on one thread; the GPU
-engines run 100k to millions. The shape, read from the references (Unity Graphics `09e812d`,
-`Packages/com.unity.visualeffectgraph`; bevy_hanabi `e5d3279`; Godot `f62fdbde`):
+engines run 100k to millions. The shape, read from Heaps `61ac399b`, bevy_hanabi `e5d3279` (Bevy
+itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualeffectgraph`), Godot
+`f62fdbde`, and Niagara through Epic's public documentation only (its source is not reachable):
 
-- **A module is a block function.** Unity compiles each block to `void Block(inout attributes...,
-  params...)` and calls the blocks in graph order between a generated load and store inside one
-  kernel per context (`VFXShaderWriter.cs:573`, `VFXCodeGenerator.cs:708`, `VFXUpdate.template`);
-  Godot splices a module's code fragment into a fixed skeleton. In Void a block is a MetaScript
-  function in the shader vocabulary (`src/shader/std.ms`): the CPU executor calls it over the SoA
-  columns, the GPU executor's kernel calls it between the load and store of a storage-buffer slot.
-  Neither reference has the CPU side (Unity and hanabi are GPU-only; Godot's `CPUParticles` is a
-  separate, poorer port), so the shared function is what Void adds. The turbulence field is the
-  first block written this way (`src/particles/noise.ms` `turbulenceDirection`, pinned as a kernel
-  in `src/test/particleTurbulenceCheck.ms`).
-- **Storage**: one buffer per system of fixed capacity holding only the attributes the enabled
-  blocks use, packed in 16 B rows (hanabi `effect_cache.rs`; Unity buckets attributes by access).
-- **Alive and dead**: a dead-slot stack popped by Init and pushed by Update with atomics, and the
-  survivors appended to a compacted index list that is also the indirect draw list; indirect args
-  are written on the GPU, nothing is read back (Unity `VFXInit.template`, `VFXUpdate.template`,
-  `VFXFillIndirectArgs.compute`; hanabi `mod.rs`). Godot draws dead slots degenerate instead; not
-  followed.
-- **Spawn** stays on the CPU (rate, burst, distance, all three references) and uploads a count;
-  randoms stay a stateless hash of the particle's seed, as T0's already are.
+- **One module source, two targets: Niagara's model.** Niagara cross-compiles a module to HLSL for
+  GPU emitters and to a SIMD VM for CPU emitters ("With a VM that mimics the SIMD nature of the GPU,
+  we can have all our Niagara scripts work for both CPU and GPU by default", Epic, *Scalability and
+  Best Practices for Niagara*); Heaps, hanabi, Unity and Godot have no such pair (Heaps' and Godot's
+  CPU emitters are separate code). Only the per-particle stages switch target; the system and
+  emitter logic (spawn counts, rate, burst, distance) runs on the CPU for both, as in every reference.
+- **A module is a block function: Unity's mechanism.** Unity compiles each block to `void
+  Block(inout attributes..., params...)` and calls the blocks in graph order between a generated
+  load and store inside one kernel per context (`VFXShaderWriter.cs:573`, `VFXCodeGenerator.cs:708`,
+  `VFXUpdate.template`). In Void a block is a MetaScript function in the shader vocabulary
+  (`src/shader/std.ms`): the CPU executor calls it over the columns, the GPU kernel between the load
+  and store of a slot. The turbulence field is the first (`src/particles/noise.ms`
+  `turbulenceDirection`, pinned as a kernel in `src/test/particleTurbulenceCheck.ms`). A block hot on
+  the CPU keeps flat `float32[N]` locals, which clang vectorizes (a `Vec4f[16]` form measured
+  1.5-2x slower).
+- **Storage: the SoA columns T0 already uses**, holding only the attributes the enabled blocks use,
+  so an emitter switches target without a converter. Unity buckets attributes by access and Niagara
+  keeps one column per component; T0 measured SoA 30-35% faster than AoS. hanabi's AoS 16 B rows
+  (`attributes.rs:1672`) are not followed.
+- **Alive and dead**: a dead-slot stack popped by Init and pushed by Update with atomics
+  (`VFXInit.template:187`, `VFXUpdate.template:122`), and the survivors appended to a compacted index
+  list that is also the indirect draw list; indirect args are written on the GPU, nothing is read
+  back (`VFXFillIndirectArgs.compute`; hanabi `vfx_init.wesl:146`, `vfx_update.wesl:187`). Godot
+  draws dead slots degenerate instead; not followed.
+- **Randoms** stay a stateless hash of the particle's seed, as T0's already are (Unity WangHash of
+  id and system seed, hanabi PCG, Godot hash of NUMBER).
 - **Sort** is a GPU bitonic sort of (key, index) (Unity `Sort.compute:159`, Godot's copy pass);
   **bounds** a workgroup reduction plus atomic min/max (Unity `VFXBoundsUtils.hlsl`).
 - **Sub-emitters**: the parent's update appends parent indices to the child's event list, and the
   child's Init is dispatched indirectly and reads the parent's attributes (Unity `VFXGPUEvent.hlsl`,
-  hanabi `event.rs`).
-- **Collision** is ordinary update blocks: shapes, the camera depth buffer and an SDF march feeding
-  one shared response (Unity `CollisionBase.cs:209`, `CollisionDepth.cs`, `CollisionSDF.cs`).
+  hanabi `event.rs`). Niagara GPU emitters have no events.
+- **Collision** keeps one block interface with a body per target: analytic shapes on both, scene
+  queries on the CPU, the camera depth buffer and an SDF march on the GPU, feeding one shared
+  response (Unity `CollisionBase.cs:209`, `CollisionDepth.cs`, `CollisionSDF.cs`; Niagara keeps CPU
+  ray traces and GPU depth/distance-field collision apart on purpose).
+- **CPU and GPU agree within a per-step tolerance**, not bitwise; Niagara claims determinism per
+  target only.
 - **Strips**: a ring of slots per strip with an atomic head and count (Unity `UpdateStrips.compute:27`).
+- **T1** is Heaps `GpuParticles`: a 48 B record per particle, the motion in closed form in the vertex
+  shader (`h3d/shader/GpuParticle.hx:59-109`), dirty-range upload, analytic bounds; new randoms per
+  loop cycle come from a hash of slot and cycle, where Heaps replays the same path.
 - **WebGL2** has no compute: the person chooses between transform feedback (Godot GLES3
   `particles_storage.cpp:779-785`, Babylon `webgl2ParticleSystem.pure.ts`), T2a, or T0 there.
 
