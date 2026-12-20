@@ -1,0 +1,263 @@
+// The GPU target of the block executor (ledger ~/metascript/.wt/traces/void-particles/
+// gpu-executor.md). State stays on the GPU and nothing is read back: T0's column buffer, Unity's
+// dead stack popped by Init up to a snapshot of its count (VFXInit.template:117-121,186-189
+// @09e812d) and pushed by Update (VFXUpdate.template:119-123), and hanabi's two alive lists,
+// Update walking one by an indirect dispatch and appending survivors to the other
+// (vfx_update.wesl:171-189 @e5d3279). A step is four dispatches in one compute pass:
+// init, args (the read list's count into the update's workgroups), update, finish (snapshot the
+// dead count, empty the list the next step writes).
+
+import {
+	SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle, simParams,
+	simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
+} from "./simBlocks";
+import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./system";
+import { shaderCompute } from "../shader/program";
+import { AtomicU32, Vec3u, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min, vec2i, vec2u, vec3f } from "../shader/std";
+import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
+import {
+	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
+	computeDispatch, computeDispatchIndirect, computePipelineFor, endComputePass,
+} from "../gpu/doorCompute.ms";
+
+export const SIM_WORKGROUP: int32 = 64;
+
+// The counters buffer: the dead stack's height, the two alive lists' lengths, and the dead
+// height Init may pop down to this step.
+export const COUNT_DEAD: int32 = 0;
+export const COUNT_LIST_A: int32 = 1;
+export const COUNT_LIST_B: int32 = 2;
+export const COUNT_DEAD_SNAPSHOT: int32 = 3;
+
+// Storage slots, the same in every kernel that binds them.
+const SLOT_COLUMNS: int32 = 0;
+const SLOT_SEEDS: int32 = 1;
+const SLOT_DEAD: int32 = 2;
+const SLOT_COUNTERS: int32 = 3;
+const SLOT_READ: int32 = 4;
+const SLOT_WRITE: int32 = 5;
+const SLOT_ARGS: int32 = 6;
+const SLOTS: int32 = 7;
+
+export struct SimInput {
+	@builtin(globalInvocationId) id: Vec3u;
+}
+
+export struct Column {
+	v: float32;
+}
+
+export struct Word {
+	v: uint32;
+}
+
+export struct Counter {
+	v: AtomicU32;
+}
+
+export struct InitBindings {
+	@binding(0) params: SimParams;
+	@binding(0) @access(read_write) columns: Column[];
+	@binding(1) @access(read_write) seeds: Word[];
+	@binding(2) @access(read_write) dead: Word[];
+	@binding(3) @access(read_write) counters: Counter[];
+	@binding(4) @access(read_write) readList: Word[];
+}
+
+export struct ArgsBindings {
+	@binding(0) params: SimParams;
+	@binding(3) @access(read_write) counters: Counter[];
+	@binding(6) @access(read_write) args: Word[];
+}
+
+export struct UpdateBindings {
+	@binding(0) params: SimParams;
+	@binding(0) @access(read_write) columns: Column[];
+	@binding(2) @access(read_write) dead: Word[];
+	@binding(3) @access(read_write) counters: Counter[];
+	@binding(4) @access(read_write) readList: Word[];
+	@binding(5) @access(read_write) writeList: Word[];
+}
+
+export struct FinishBindings {
+	@binding(0) params: SimParams;
+	@binding(3) @access(read_write) counters: Counter[];
+}
+
+function cell(column: int32, stride: uint32, slot: uint32): uint32 {
+	return vec2u(vec2i(column, 0)).x * stride + slot;
+}
+
+export function simInitCs(input: SimInput, b: InitBindings): void {
+	const s: SimParams = {
+		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		words: b.params.words,
+	};
+	const k = input.id.x;
+	if (k >= min(simSpawnCount(s), atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v))) { return; }
+	const slot = b.dead[atomicSub(b.counters[COUNT_DEAD].v, 1) - 1].v;
+	const seed = spawnSeed(s, k);
+	const p = initParticle(s, seed, k);
+	const stride = simStride(s);
+	b.seeds[slot].v = seed;
+	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
+	b.columns[cell(POS_Y, stride, slot)].v = p.position.y;
+	b.columns[cell(POS_Z, stride, slot)].v = p.position.z;
+	b.columns[cell(VEL_X, stride, slot)].v = p.velocity.x;
+	b.columns[cell(VEL_Y, stride, slot)].v = p.velocity.y;
+	b.columns[cell(VEL_Z, stride, slot)].v = p.velocity.z;
+	b.columns[cell(AGE, stride, slot)].v = p.age;
+	b.columns[cell(LIFETIME, stride, slot)].v = p.lifetime;
+	b.columns[cell(PENDING, stride, slot)].v = p.pending;
+	b.readList[atomicAdd(b.counters[simReadSlot(s)].v, 1)].v = slot;
+}
+
+export function simArgsCs(input: SimInput, b: ArgsBindings): void {
+	const s: SimParams = {
+		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		words: b.params.words,
+	};
+	if (input.id.x != 0) { return; }
+	const n = atomicLoad(b.counters[simReadSlot(s)].v);
+	b.args[0].v = (n + 63) / 64;
+	b.args[1].v = 1;
+	b.args[2].v = 1;
+}
+
+export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
+	const s: SimParams = {
+		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		words: b.params.words,
+	};
+	const k = input.id.x;
+	if (k >= atomicLoad(b.counters[simReadSlot(s)].v)) { return; }
+	const slot = b.readList[k].v;
+	const stride = simStride(s);
+	const loaded: SimParticle = {
+		position: vec3f(b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v),
+		velocity: vec3f(b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v, b.columns[cell(VEL_Z, stride, slot)].v),
+		age: b.columns[cell(AGE, stride, slot)].v,
+		lifetime: b.columns[cell(LIFETIME, stride, slot)].v,
+		pending: b.columns[cell(PENDING, stride, slot)].v,
+	};
+	const aged = ageParticle(loaded, s);
+	if (isDead(aged)) {
+		b.dead[atomicAdd(b.counters[COUNT_DEAD].v, 1)].v = slot;
+		return;
+	}
+	const p = moveParticle(aged, s);
+	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
+	b.columns[cell(POS_Y, stride, slot)].v = p.position.y;
+	b.columns[cell(POS_Z, stride, slot)].v = p.position.z;
+	b.columns[cell(VEL_X, stride, slot)].v = p.velocity.x;
+	b.columns[cell(VEL_Y, stride, slot)].v = p.velocity.y;
+	b.columns[cell(VEL_Z, stride, slot)].v = p.velocity.z;
+	b.columns[cell(AGE, stride, slot)].v = p.age;
+	b.columns[cell(PENDING, stride, slot)].v = p.pending;
+	b.writeList[atomicAdd(b.counters[simWriteSlot(s)].v, 1)].v = slot;
+}
+
+export function simFinishCs(input: SimInput, b: FinishBindings): void {
+	const s: SimParams = {
+		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		words: b.params.words,
+	};
+	if (input.id.x != 0) { return; }
+	atomicStore(b.counters[COUNT_DEAD_SNAPSHOT].v, atomicLoad(b.counters[COUNT_DEAD].v));
+	atomicStore(b.counters[simReadSlot(s)].v, 0);
+}
+
+shaderCompute(simInitProgram, simInitCs, [64, 1, 1]);
+shaderCompute(simArgsProgram, simArgsCs, [1, 1, 1]);
+shaderCompute(simUpdateProgram, simUpdateCs, [64, 1, 1]);
+shaderCompute(simFinishProgram, simFinishCs, [1, 1, 1]);
+
+export struct GpuSimState {
+	buffers: uint32[SLOTS];
+	listA: uint32;
+	listB: uint32;
+	capacity: int32;
+	stride: int32;
+	spawned: uint32;
+	// 0 when this step reads list A and writes list B, 1 the other way round.
+	parity: int32;
+}
+
+export function create(this typeof GpuSimState, capacity: int32): GpuSimState {
+	const stride = columnStride(capacity);
+	let columns: Vec<float32> = [];
+	columns.length = PARTICLE_COLUMNS * stride;
+	let dead: Vec<uint32> = [];
+	for (let i = 0; i < capacity; i++) { dead.push(i as uint32); }
+	let zeros: Vec<uint32> = [];
+	zeros.length = capacity;
+	const counters: uint32[4] = [capacity as uint32, 0, 0, capacity as uint32];
+	const args: uint32[4] = [0, 1, 1, 0];
+	let buffers: uint32[SLOTS] = [0, 0, 0, 0, 0, 0, 0];
+	buffers[SLOT_COLUMNS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, columns[0..columns.length]);
+	buffers[SLOT_SEEDS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
+	buffers[SLOT_DEAD] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, dead[0..dead.length]);
+	buffers[SLOT_COUNTERS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, counters[0..4]);
+	buffers[SLOT_ARGS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, args[0..4]);
+	const listA = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
+	const listB = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
+	return { buffers, listA, listB, capacity, stride, spawned: 0, parity: 0 };
+}
+
+export function destroy(this sim: GpuSimState): void {
+	for (let i = 0; i < SLOTS; i++) {
+		if (i != SLOT_READ && i != SLOT_WRITE && sim.buffers[i] != 0) { doorDestroyBuffer(sim.buffers[i]); }
+	}
+	doorDestroyBuffer(sim.listA);
+	doorDestroyBuffer(sim.listB);
+}
+
+// The alive list the last step wrote, and the counter that holds its length.
+export function aliveList(this sim: GpuSimState): uint32 {
+	return sim.parity == 0 ? sim.listA : sim.listB;
+}
+
+export function aliveCounter(this sim: GpuSimState): int32 {
+	return sim.parity == 0 ? COUNT_LIST_A : COUNT_LIST_B;
+}
+
+export function columnsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COLUMNS]; }
+export function seedsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_SEEDS]; }
+export function countersBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COUNTERS]; }
+export function deadBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_DEAD]; }
+
+function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>>): void {
+	applyComputePipeline(computePipelineFor(program) as uint32);
+	applyComputeResources(resources, [], [], []);
+	applyComputeUniformsOf(0, [params][0..1]);
+}
+
+// One step of `step`'s spawns and every live particle, recorded into the frame's encoder.
+export function stepGpu(ref sim: GpuSimState, step: SimStep): void {
+	const readA = sim.parity == 0;
+	const s: SimParams = simParams(
+		step, sim.stride as uint32, sim.capacity as uint32, sim.spawned,
+		(readA ? COUNT_LIST_A : COUNT_LIST_B) as uint32,
+	);
+	let resources = sim.buffers;
+	resources[SLOT_READ] = readA ? sim.listA : sim.listB;
+	resources[SLOT_WRITE] = readA ? sim.listB : sim.listA;
+	beginComputePass();
+	if (step.spawnCount > 0) {
+		run(simInitProgram, s, resources[0..SLOTS]);
+		computeDispatch(((step.spawnCount as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
+	}
+	run(simArgsProgram, s, resources[0..SLOTS]);
+	computeDispatch(1, 1, 1);
+	run(simUpdateProgram, s, resources[0..SLOTS]);
+	computeDispatchIndirect(sim.buffers[SLOT_ARGS], 0);
+	run(simFinishProgram, s, resources[0..SLOTS]);
+	computeDispatch(1, 1, 1);
+	endComputePass();
+	sim.spawned = sim.spawned + step.spawnCount;
+	sim.parity = readA ? 1 : 0;
+}
