@@ -98,7 +98,7 @@ import {
 	GPU_UNIFORM_GROUP,
 	bindingKind,
 	stop,
-	stopOnUnportedShaderBindings,
+	stopOnUnportedMultisampledBindings,
 } from "../types.ms";
 import { boundFacts, checkedComputeModule, checkedRenderModule, colorWriteBits, entryBytes, isStripTopology, stencilMask } from "../validate.ms";
 import {
@@ -270,7 +270,7 @@ export function createShaderModule(
 	id: uint32,
 	descriptor: GPUShaderModuleDescriptor,
 ): Result<void, ResourceError> {
-	stopOnUnportedShaderBindings("vulkan", descriptor);
+	stopOnUnportedMultisampledBindings("vulkan", descriptor);
 	const compute = descriptor.computeCode != "" || descriptor.computeBytecode.length > 0;
 	let shader: ShaderNative = { compute: compute };
 	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {

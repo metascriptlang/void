@@ -16,6 +16,7 @@ import {
 	GPUTextureFormat,
 	GPUTextureUsage,
 	GPUTextureView,
+	GPU_MAX_SHADER_BINDINGS,
 	GPU_NO_QUERY_INDEX,
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
@@ -36,6 +37,7 @@ import {
 	GREEN,
 	RED,
 	SIZE,
+	steppedDepth,
 	clearingPass,
 	colourTarget,
 	colourUniforms,
@@ -54,6 +56,20 @@ import {
 	vertexBuffer,
 } from "./webgpuFixtures.ms";
 import { spirvColoured, spirvCompute, spirvFlat, spirvTextured, spirvTint } from "./vulkanSpirv.ms";
+import { programModule, programSource, shaderModuleDescriptor } from "../shader/descriptor";
+import { glslIr } from "../shader/emit";
+import { ShaderTarget } from "../shader/layout";
+import {
+	SamplerComparison,
+	TextureDepth2d,
+	Vec2f,
+	Vec4f,
+	binding,
+	builtin,
+	textureSampleCompare,
+	vec2f,
+	vec4f,
+} from "../shader/std";
 
 @passC("-I../../deps/vulkan-headers/include");
 when (linux) {
@@ -804,6 +820,79 @@ test "a texture-sampler pair samples the last write of a 2x2 texture, row 0 at u
 	assert pixel(pixels, 48, 48) == GREEN;
 	assert pixel(pixels, 16, 16) == BLUE;
 	assert pixel(pixels, 48, 16) == WHITE;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+export struct StepCorner {
+	position: Vec2f;
+}
+
+export struct StepPixel {
+	@builtin(position) clip: Vec4f;
+}
+
+export struct StepDepth {
+	@binding(0) depth: TextureDepth2d;
+	@binding(0) depthSampler: SamplerComparison;
+}
+
+export function stepVs(input: StepCorner): StepPixel {
+	return { clip: vec4f(input.position.x, input.position.y, 0.0, 1.0) };
+}
+
+export function whiteFs(input: StepPixel): Vec4f {
+	return vec4f(1.0, 1.0, 1.0, 1.0);
+}
+
+export function compareFs(input: StepPixel, b: StepDepth): Vec4f {
+	return vec4f(
+		textureSampleCompare(b.depth, b.depthSampler, vec2f(0.25, 0.5), 0.75),
+		textureSampleCompare(b.depth, b.depthSampler, vec2f(0.75, 0.5), 0.75),
+		textureSampleCompare(b.depth, b.depthSampler, vec2f(0.5, 0.5), 0.75),
+		1.0,
+	);
+}
+
+function printedDescriptor(name: string, vertexText: string, fragmentText: string): GPUShaderModuleDescriptor {
+	const m = programModule(vertexText, fragmentText, []);
+	if (!m.ok) { throw new Error(name + ": " + m.error); }
+	const source = programSource(m.value, ShaderTarget.Spirv);
+	if (!source.ok) { throw new Error(name + ": " + source.error); }
+	return shaderModuleDescriptor(name, source.value);
+}
+
+function bindingNamed(descriptor: GPUShaderModuleDescriptor, kind: string): int32 {
+	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
+		if (descriptor.bindings[i].kind == kind) { return descriptor.bindings[i].binding; }
+	}
+	throw new Error(`${descriptor.label ?? ""} reflects no ${kind} binding`);
+}
+
+test "a comparison sampler reads a depth texture lit, shadowed and half of each across a depth step" {
+	const device = openDevice();
+	const depth = steppedDepth(device, device.createShaderModule(printedDescriptor("white", glslIr(stepVs), glslIr(whiteFs))));
+	const compare = printedDescriptor("compare", glslIr(stepVs), glslIr(compareFs));
+	const module = device.createShaderModule(compare);
+	let descriptor: GPURenderPipelineDescriptor = { label: "compare" };
+	descriptor.vertex.module = module;
+	descriptor.vertex.buffers[0].arrayStride = 8;
+	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
+	descriptor.fragment.module = module;
+	descriptor.fragment.targets[0].format = "rgba8unorm";
+	const pipeline = device.createRenderPipeline(descriptor);
+	const sampler = device.createSampler({ label: "less-equal", magFilter: "linear", minFilter: "linear", compare: "less-equal" });
+	let groupDescriptor: GPUBindGroupDescriptor = { label: "depth", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) };
+	groupDescriptor.entries[0] = { binding: bindingNamed(compare, "texture"), textureView: depth };
+	groupDescriptor.entries[1] = { binding: bindingNamed(compare, "sampler"), sampler: sampler };
+	const group = device.createBindGroup(groupDescriptor);
+	const target = colourTarget(device, 1);
+	const encoder = device.createCommandEncoder();
+	drawSampled(encoder, pipeline, group, quadVertices(device), target);
+	device.queue.submit(encoder.finish());
+	const centre = pixel(readTexture(device, target), 32, 32);
+	const half = ((centre >> 8) & 0xFF) as int32;
+	assert (centre & 0xFFFF00FF) == 0xFF0000FF;
+	assert half >= 124 && half <= 132;
 	assert validationErrorsAfterClose(device) == 0;
 }
 
