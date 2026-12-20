@@ -1,7 +1,10 @@
 import { Vec3, vec3, identity } from "../math/math3d";
 import { ParticleSystemAsset } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
-import { noiseDirection, shaderNoiseScale } from "../particles/noise";
+import { noiseDirection, shaderNoiseScale, turbulenceDirection } from "../particles/noise";
+import { computeModule } from "../shader/descriptor";
+import { glslComputeIr } from "../shader/emit";
+import { Vec3u, Vec4f, access, binding, builtin, vec3f, vec4f } from "../shader/std";
 import {
 	ParticleSystem, ParticleSystemError, playSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
 } from "../particles/system";
@@ -133,4 +136,33 @@ test "a Heaps state's Godot turbulence lowers onto the turbulence module, not on
 	const a = lowered.value;
 	assert a.turbulence.enabled && !a.noise.enabled;
 	assert near(a.turbulence.noiseStrength, 0.5) && near(a.turbulence.noiseScale, 5.0);
+}
+
+struct TurbulenceInput {
+	@builtin(globalInvocationId) id: Vec3u;
+}
+
+// `position.w` carries the frame's TIME.
+struct TurbulenceCell {
+	position: Vec4f;
+	direction: Vec4f;
+}
+
+struct TurbulenceBindings {
+	@binding(0) @access(read_write) cells: TurbulenceCell[];
+}
+
+function turbulenceCs(input: TurbulenceInput, b: TurbulenceBindings): void {
+	const p = b.cells[input.id.x].position;
+	const d = turbulenceDirection(vec3f(p.x, p.y, p.z), p.w, 1.0, 4.0, vec3f(1.0, 0.5, 0.25), 0.2);
+	b.cells[input.id.x].direction = vec4f(d.x, d.y, d.z, 0.0);
+}
+
+test "the turbulence field the CPU simulation steers by lowers to a compute kernel and runs as one on the CPU" {
+	assert computeModule(glslComputeIr(turbulenceCs, [64, 1, 1]), []).ok;
+	let b: TurbulenceBindings = { cells: [{ position: vec4f(0.3, -0.7, 1.1, 0.5), direction: vec4f(0.0) }] };
+	turbulenceCs({ id: { x: 0, y: 0, z: 0 } }, b);
+	const cpu: Vec3 = noiseDirection(vec3(0.3, -0.7, 1.1), 0.5, 1.0, 4.0, vec3(1.0, 0.5, 0.25), 0.2);
+	const d = b.cells[0].direction;
+	assert d.x == cpu.x && d.y == cpu.y && d.z == cpu.z;
 }
