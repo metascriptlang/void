@@ -1,0 +1,14 @@
+import { BuildConfig, installDirectory, path } from "std/build";
+import { shippedProgram } from "../../../src/loader/assetBuild";
+
+export const native = installDirectory({
+	source: shippedProgram({ entry: path("src/main.ms"), args: ["--release"], output: "app" }),
+	installSubdir: "native",
+});
+export const web = installDirectory({
+	source: shippedProgram({ entry: path("src/main.ms"), args: ["--release", "--os=emcc"], output: "app.js" }),
+	installSubdir: "web",
+});
+
+const config: BuildConfig = { entry: "./src/main.ms" };
+export default config;
