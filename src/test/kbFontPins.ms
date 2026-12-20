@@ -49,6 +49,7 @@ export const KB_FONT_PINS: string[] = [
 	"tests/fonts/colrUnion.ttf 551300780 224,225",
 	"tests/fonts/colrV1Only.ttf 976122847 -",
 	"tests/fonts/ligatureFeatures.ttf 865129574 292",
+	"tests/fonts/lineShapesFallback.ttf 2497500278 -",
 	"tests/fonts/notoSansArabicSubset.ttf 1542638416 323,324",
 	"tests/fonts/notoSansDevanagariSubset.ttf 1877907412 319,320",
 	"tests/fonts/notoSansHebrewSubset.ttf 185031423 -",

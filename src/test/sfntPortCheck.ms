@@ -40,8 +40,10 @@ function flagsOf(id: int32): int32 {
 // Pinned from the C peek (sfnt.c at 1ac6d6a8, removed with this port) over the same inputs: the
 // port matched the C's 499806152 and 488470174 when run alone, then summary ids became relative
 // to the first one this check reads, so a check that peeked earlier no longer moves the digest.
+// tests/fonts/lineShapesFallback.ttf's part of PINNED_FILES is the port's own output, recorded
+// with no C peek; without that file the digest is the C-matched 3311352593.
 const PINNED_BYTES: uint32 = 1535886047;
-const PINNED_FILES: uint32 = 3311352593;
+const PINNED_FILES: uint32 = 2722080812;
 
 const PROBES: int32[] = [
 	0x0, 0x20, 0x41, 0x42, 0x43, 0x61, 0xFF, 0x100, 0x2700, 0x2702, 0x2703, 0x3042, 0xFFFF,
