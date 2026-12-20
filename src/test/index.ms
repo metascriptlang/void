@@ -28,6 +28,8 @@ import "./lineShapesCheck";
 import "./labelTextCheck";
 import "./labelRecolourCheck";
 import "./spriteMoveCheck";
+import "./loadTableCheck";
+import "./fileLoadCheck";
 import "./shapeCacheCheck";
 import "./wrapShareCheck";
 import "./glyphRetryCheck";

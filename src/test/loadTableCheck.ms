@@ -1,0 +1,92 @@
+import { readDir, readFile } from "std/fs";
+import { LoadEntry, LoadState, LoadTable, settleLoads, whenSettled } from "../loader/load";
+
+class Sized extends LoadEntry {
+	bytes: int64;
+	arrived: boolean = false;
+	dropped: boolean = false;
+
+	constructor(url: string, bytes: int64) {
+		super(url);
+		this.bytes = bytes;
+	}
+
+	settle(): void { if (this.arrived) { this.state = LoadState.Ready; } }
+	byteSize(): int64 { return this.bytes; }
+	drop(): void { this.dropped = true; }
+}
+
+function ready(table: LoadTable<Sized>, url: string, bytes: int64): Sized {
+	const entry = table.add(new Sized(url, bytes));
+	entry.arrived = true;
+	return entry;
+}
+
+test "an unheld entry stays for the next load of its URL while it fits the limit" {
+	const table = new LoadTable<Sized>(10);
+	const a = ready(table, "a", 4);
+	table.release(a);
+	assert !a.dropped && table.idleBytes == 4;
+	assert table.hold("a") === a && a.holders == 1 && table.idleBytes == 0;
+	table.release(a);
+	table.limitIdle(0);
+	assert a.dropped && table.hold("a") === null && table.idleBytes == 0;
+}
+
+test "the longest unused entry leaves first, and a held one never does" {
+	const table = new LoadTable<Sized>(10);
+	const held = ready(table, "held", 9);
+	const a = ready(table, "a", 4);
+	const b = ready(table, "b", 4);
+	const c = ready(table, "c", 4);
+	table.release(a);
+	table.release(b);
+	assert table.hold("a") === a;
+	table.release(a);
+	table.release(c);
+	assert b.dropped && !a.dropped && !c.dropped && !held.dropped;
+	assert table.idleBytes == 8;
+}
+
+test "an entry larger than the limit, or still pending, is dropped by its last release" {
+	const table = new LoadTable<Sized>(10);
+	const large = ready(table, "large", 11);
+	table.release(large);
+	const pending = table.add(new Sized("pending", 1));
+	table.release(pending);
+	assert large.dropped && pending.dropped && table.hold("pending") === null;
+}
+
+test "a listener runs once when its entry settles, and never after the last release" {
+	const table = new LoadTable<Sized>(0);
+	const slow = table.add(new Sized("slow", 1));
+	const gone = table.add(new Sized("gone", 1));
+	let heard = 0;
+	let heardFromGone = 0;
+	slow.whenSettled((): void => { heard++; });
+	gone.whenSettled((): void => { heardFromGone++; });
+	assert settleLoads() == 2 && heard == 0;
+	table.release(gone);
+	slow.arrived = true;
+	assert settleLoads() == 0 && heard == 1 && heardFromGone == 0;
+	assert settleLoads() == 0 && heard == 1;
+	table.release(slow);
+}
+
+// A module's @compile and @passL link with its import, called or not (measured on macOS with
+// imageTexture.ms: an unused import links Metal), so an app without a GPU relies on this.
+test "the loader imports only itself and std" {
+	let modules = 0;
+	for (const name of readDir("src/loader")) {
+		if (!name.endsWith(".ms")) { continue; }
+		modules++;
+		const source = readFile(`src/loader/${name}`);
+		assert source.ok;
+		if (!source.ok) { return; }
+		for (const part of source.value.split("from \"").slice(1)) {
+			const named = part.slice(0, part.indexOf("\""));
+			assert named.startsWith("./") || named.startsWith("std/"), `src/loader/${name} imports ${named}`;
+		}
+	}
+	assert modules == 2;
+}
