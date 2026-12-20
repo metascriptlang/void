@@ -1,4 +1,5 @@
 import { gfxSetup } from "../../src/host/gpu";
+import { contextGeneration, loseContext } from "../../src/gpu/door";
 import { FilterMode, RenderState, Wrap } from "../../src/gpu/state";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { ImageEntry, imageCache, loadImage, releaseImage } from "../../src/assets/imageLoad";
@@ -30,7 +31,7 @@ extern function voidRunConfigured(
 ): void;
 
 when (emcc) {
-	import { voidCheckCountFetches, voidCheckFetchCount, voidCheckHoldFetch, voidCheckLetFetchGo } from "./imageLoad.h";
+	import { voidCheckCountFetches, voidCheckFetchCount, voidCheckHoldFetch, voidCheckLetFetchGo, voidCheckLoseWebGl } from "./imageLoad.h";
 	const BESIDE = "";
 	// The image's answer waits for showImage, so its absence lasts as many frames as the check needs.
 	function countFetches(): void {
@@ -39,12 +40,15 @@ when (emcc) {
 	}
 	function showImage(): void { voidCheckLetFetchGo(); }
 	const HOLDS = true;
+	// The browser takes a WebGL context back and gives a new one; WebGPU has no such call.
+	function forceLoss(): void { if (voidCheckLoseWebGl() == 0) { loseContext(); } }
 	function fetchedOnce(url: string): boolean { return voidCheckFetchCount(url) == 1; }
 } else {
 	const BESIDE = "tests/fixtures/gltf/";
 	function countFetches(): void {}
 	function showImage(): void {}
 	const HOLDS = false;
+	function forceLoss(): void { loseContext(); }
 	function fetchedOnce(url: string): boolean { return true; }
 }
 
@@ -76,6 +80,8 @@ let alone: ImageEntry | null = null;
 let model: NodeId3D = NO_NODE_ID;
 let phase = 0;
 let framesWithoutImage = 0;
+let lostGeneration: int32 = -1;
+let lostShown = false;
 const group: LoadGroup = new LoadGroup("the scene");
 
 function makeForward(): ForwardRenderer {
@@ -83,6 +89,14 @@ function makeForward(): ForwardRenderer {
 	if (made.ok) { return made.value; }
 	unreachable;
 }
+
+// A browser gives the new context some frames after it took the old one, and none of them shows.
+function lose(): void {
+	lostGeneration = contextGeneration();
+	forceLoss();
+}
+
+function stillLost(): boolean { return contextGeneration() == lostGeneration; }
 
 function fail(why: string): void {
 	console.log(`FAIL gltf load: phase ${phase}: ${why}`);
@@ -170,6 +184,7 @@ function waiting(view: CameraView, whole: GltfEntry, parts: GltfEntry, image: Im
 	if (model != NO_NODE_ID) {
 		if (!shows(view, UNTEXTURED, WHITE)) { fail("a mesh without an image waited for one"); return; }
 		framesWithoutImage++;
+		if (framesWithoutImage == 1) { lose(); }
 		if (framesWithoutImage < 3 && HOLDS) { return; }
 		if (HOLDS && (group.loadState() != LoadState.Pending || group.progress() != 0.5)) {
 			fail(`with one image missing the group is ${group.state as int32} at ${group.progress()}`);
@@ -200,6 +215,11 @@ function drawn(view: CameraView, whole: GltfEntry, parts: GltfEntry, image: Imag
 	draw(view);
 	if (!shows(view, CUBE_RED, RED)) { fail("the model's texture does not draw"); return; }
 	if (!shows(view, QUAD_RED, RED)) { fail("the quad does not draw its image once it arrived"); return; }
+	if (!lostShown) {
+		lostShown = true;
+		lose();
+		return;
+	}
 	const embedded = whole.data!.textureImages![0]!;
 	whole.releaseGltf();
 	if (embedded.holders != 0) { fail("a document nobody draws left its image held"); return; }
@@ -217,6 +237,7 @@ function frame(): void {
 	const image = alone;
 	if (whole === null || parts === null || image === null || phase > 3) { return; }
 	const view = viewOf();
+	if (stillLost()) { draw(view); return; }
 	if (phase == 0) { waiting(view, whole, parts, image); return; }
 	if (phase == 1) { draw(view); arriving(whole, parts, image); return; }
 	if (phase == 2) { drawn(view, whole, parts, image); return; }
@@ -224,7 +245,7 @@ function frame(): void {
 	if (!shows(view, CUBE_RED, BACKGROUND_RGB)) { fail("a removed model still draws"); return; }
 	if (!shows(view, QUAD_RED, RED)) { fail("the quad stopped drawing with the model gone"); return; }
 	phase = 9;
-	console.log(`PASS gltf load: the model drew ${HOLDS ? framesWithoutImage : 0} frames without its image and then with it, each file was fetched once, and the model's holds went with it (pixels read: ${readsBack})`);
+	console.log(`PASS gltf load: the model drew ${HOLDS ? framesWithoutImage : 0} frames without its image and then with it, both across a lost context, each file was fetched once, and the model's holds went with it (pixels read: ${readsBack})`);
 	voidCaptureExit(0);
 }
 

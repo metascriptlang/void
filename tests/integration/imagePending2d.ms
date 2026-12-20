@@ -1,6 +1,6 @@
 // A sprite of an image that is still loading draws nothing, its scene asks for a frame when the
 // image arrives, and then it draws the image: beside a sprite that never changed, in a filtered
-// group, and after the retained frames in between.
+// group, after the retained frames in between, and across a context lost before and after it arrives.
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import { PixelFormat, doorSetup, doorShutdown, doorSubmitFrame, doorReadTexture } from "../../src/gpu/doorGpu";
 	import { RenderTarget } from "../../src/gpu/target";
@@ -58,7 +58,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		if (scene.isDirty()) { throw new Error(`${stage}: a drawn scene is dirty`); }
 	}
 
-	function run(): void {
+	function openDoor(): void {
 		when (macos) {
 			const device = metalSystemDevice();
 			if (device == null) { throw new Error("Metal device unavailable"); }
@@ -66,13 +66,26 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		} else {
 			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
 		}
+	}
+
+	// What a host does once its context is lost (host/bridge.c voidRestoreContextIfLost).
+	function expectAfterLoss(scene: Scene2D, stage: string, wants: readonly uint32[]): void {
+		doorShutdown();
+		openDoor();
+		if (!scene.isDirty()) { throw new Error(`${stage}: a lost context left the scene clean`); }
+		const target = RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false);
+		defer target.close();
+		expect(scene, target, stage, wants);
+	}
+
+	function run(): void {
+		openDoor();
 		defer doorShutdown();
 		setup2d();
 		const slow = new SlowImage();
 		const made = imageTexture(slow);
 		if (!made.ok) { throw new Error("a pending image was refused"); }
-		const target = RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false);
-		defer target.close();
+		const first = RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false);
 		const scene = Scene2D.create(rgba(0.0, 0.0, 1.0, 1.0));
 		defer scene.close();
 		scene.add(scene.sprite(tile(made.value.texture, 4.0, 4.0)).at(0.0, 0.0));
@@ -85,15 +98,22 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		group.setFilter(colorMatrixFilter(identity(), rgba(0.0, 0.0, 1.0, 0.0)));
 		const blue: uint32 = 0xFF0000;
 		const white: uint32 = 0xFFFFFF;
-		expect(scene, target, "loading", [blue, blue, white, white, blue, blue]);
-		expect(scene, target, "still loading", [blue, blue, white, white, blue, blue]);
+		const without: uint32[] = [blue, blue, white, white, blue, blue];
+		const shown: uint32[] = [0x0000FF, 0x00FF00, white, white, 0xFF00FF, 0xFFFF00];
+		expect(scene, first, "loading", without);
+		expect(scene, first, "still loading", without);
+		first.close();
+		expectAfterLoss(scene, "lost while loading", without);
+		const target = RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false);
 		slow.arrived = true;
 		if (scene.isDirty()) { throw new Error("the scene is dirty before settleLoads"); }
 		if (settleLoads() != 0 || !scene.isDirty()) { throw new Error("an arrived image left the scene clean"); }
-		expect(scene, target, "arrived", [0x0000FF, 0x00FF00, white, white, 0xFF00FF, 0xFFFF00]);
-		expect(scene, target, "kept", [0x0000FF, 0x00FF00, white, white, 0xFF00FF, 0xFFFF00]);
+		expect(scene, target, "arrived", shown);
+		expect(scene, target, "kept", shown);
+		target.close();
+		expectAfterLoss(scene, "lost once shown", shown);
 		made.value.release();
-		console.log("PASS image pending 2d: clear while loading, then the image in a sprite and in a filtered group");
+		console.log("PASS image pending 2d: clear while loading, then the image in a sprite and in a filtered group, across a lost context before and after");
 	}
 
 	run();
