@@ -24,6 +24,10 @@ if (board.data !== null && !mounted) { mount(board.data); }   // before its imag
 imageCache().limitIdle(64 * 1048576);
 imageCache().evict("art/card.png");
 table.letGo();                             // frees what nothing draws
+
+// with no frame loop, as in a test or a tool
+const config = loadFile("config.json");
+await config.loaded;                       // rejects with the entry's error
 ```
 
 ## What each part follows
@@ -33,6 +37,8 @@ table.letGo();                             // frees what nothing draws
 | One entry per URL, counted by its holders | Bevy `AssetServer::load`, server/mod.rs:315-418 @451aa55b1 |
 | The URL's scheme picks the source; HTTP is turned on by name | Bevy `AssetPath`, path.rs:107-136; `WebAssetPlugin`, io/web.rs:14-60 |
 | `asset` and its packaging step (`assetBuild.ms`, `shipAssets.ms`) | Dioxus `asset!`, manganis-macro/src/asset.rs @88120a7c3; the names read back from the built program and hashed after the build, cli/src/build/assets.rs |
+| `entry.loaded`, settled with no frame; a release first rejects | three.js `loadAsync`, Loader.js:108-116 @61de141; CSS Font Loading `FontFace.loaded`; Bevy `wait_for_asset` and `NotLoaded`, server/mod.rs:1533, 2379 |
+| A native local file is read on the pool: 85 MB asked in 1 ms, read in 100-149 ms (was 153 ms on the frame) | Bevy's `FileAssetReader` on its IO pool |
 | `embeddedFile` | Bevy `embedded_asset!`, io/embedded/mod.rs:250-396; a missing file is a compile error as in Heaps `hxd/Res.hx:3-19` @25f9a88f |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
@@ -53,6 +59,7 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - HTTP in the loader itself: a program that only reads files is 184 KB in release, and 1.1 MB once it calls `useHttpFiles`, most of it TLS.
 - A 2D sprite that repaints by itself without `textureRevision`: a retained `Scene2D` stayed clean after the image arrived and kept a view that was gone.
 
+- The promise of `loaded` as a field of the entry: an image texture's realloc closure then captures the entry, and an Owned closure refuses a capture that can close a cycle. The promises live in a map beside the entries, as the listeners of `whenSettled` do.
 - A name for a shipped file without the code naming it: a folder listed in build.ms ships unused files and none of a library's, and needs a map fetched before the first load. `import card from "./card.png"`, `new URL(…, import.meta.url)` and `require` need the compiler to change. Ledger: `.wt/traces/void-asset-load/shipped-file-name.md`.
 
 ## Ceilings
