@@ -1,6 +1,7 @@
 // Void Asset — images decoded from loaded files (loader/file.ms): one entry per URL. In a browser
 // the page decodes (three.js ImageBitmapLoader) and the entry names an external image for
-// GPUQueue.copyExternalImageToTexture; natively the entry holds the decoded pixels.
+// GPUQueue.copyExternalImageToTexture; natively the entry holds the decoded pixels. An image inside
+// a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { FileEntry, loadFile, prefetchFile, releaseFile } from "../loader/file";
@@ -8,6 +9,7 @@ import { ImageError } from "./imageTypes";
 
 // Flutter's ImageCache default (image_cache.dart:19).
 const IDLE_IMAGE_BYTES: int64 = 104857600;
+const WHOLE_FILE: int32 = -1;
 
 when (emcc) {
 	import { voidImageDecode, voidImageDecodeState, voidImageDrop } from "./imageLoad.h";
@@ -22,13 +24,21 @@ export class ImageEntry extends LoadEntry {
 	externalImage: int32 = 0;
 	pixels: uint32[] = [];
 	private file: FileEntry | null = null;
+	private offset: int32 = 0;
+	private length: int32 = WHOLE_FILE;
 
 	constructor(url: string) { super(url); }
 
-	start(queued: boolean): void {
-		const file = queued ? prefetchFile(this.url) : loadFile(this.url);
+	// Takes over the caller's hold on `file`. `mime` "" leaves the type to the response's header.
+	decodeFrom(file: FileEntry, offset: int32 = 0, length: int32 = WHOLE_FILE, mime: string = ""): void {
 		this.file = file;
-		when (emcc) { this.externalImage = voidImageDecode(file.source); } else { this.settle(); }
+		this.offset = offset;
+		this.length = length;
+		when (emcc) {
+			this.externalImage = voidImageDecode(file.source, offset, length, mime);
+		} else {
+			this.settle();
+		}
 	}
 
 	settle(): void {
@@ -52,7 +62,9 @@ export class ImageEntry extends LoadEntry {
 					this.state = LoadState.Failed;
 				}
 			} else {
-				const decoded = decodeImage(file.bytes());
+				const held = file.bytes();
+				const decoded = decodeImage(
+					this.length == WHOLE_FILE ? held : held.subarray(this.offset, this.offset + this.length));
 				if (decoded.ok) {
 					this.pixels = decoded.value.pixels;
 					this.width = decoded.value.width;
@@ -95,7 +107,7 @@ function held(url: string, queued: boolean): ImageEntry {
 	const found = images.hold(url);
 	if (found !== null) { return found; }
 	const entry = new ImageEntry(url);
-	entry.start(queued);
+	entry.decodeFrom(queued ? prefetchFile(url) : loadFile(url));
 	return images.add(entry);
 }
 
@@ -105,6 +117,17 @@ export function loadImage(url: string): ImageEntry {
 	const entry = held(url, false);
 	if (entry.state == LoadState.Pending) { entry.hurry(); }
 	return entry;
+}
+
+// The entry for the image at `offset` in `file`, held once more. The caller holds `file`.
+export function loadImageIn(
+	file: FileEntry, url: string, offset: int32, length: int32, mime: string,
+): ImageEntry {
+	const found = images.hold(url);
+	if (found !== null) { return found; }
+	const entry = new ImageEntry(url);
+	entry.decodeFrom(loadFile(file.url), offset, length, mime);
+	return images.add(entry);
 }
 
 // Starts loading each URL not yet asked for, at most PREFETCH_IN_FLIGHT at a time, and holds each
