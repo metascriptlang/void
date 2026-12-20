@@ -549,8 +549,8 @@ test "a buffer named by URI reads from the caller's file system, refused by name
 		triangleBuffer(), legacy, files);
 	assert !absent.ok && absent.error == GltfError.FileNotFound;
 	const encoded = loadGltf(twoBuffers("triangle.bin", "parts/a%20b.bin", 1, 114),
-		triangleBuffer(), legacy, filesHolding("parts/a%20b.bin", triangleBuffer()));
-	assert !encoded.ok && encoded.error == GltfError.Unsupported;
+		triangleBuffer(), legacy, filesHolding("parts/a b.bin", triangleBuffer()));
+	assert encoded.ok;
 	const short = loadGltf(twoBuffers("triangle.bin", "parts/second.bin", 1, 200),
 		triangleBuffer(), legacy, files);
 	assert !short.ok && short.error == GltfError.OutOfRange;

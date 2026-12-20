@@ -183,8 +183,8 @@ test "an image named by URI decodes from the caller's file system, its type snif
 	const absent = loadGltf(imageDocument(uriImage("textures/b.png")), [], legacy, files);
 	assert !absent.ok && absent.error == GltfError.FileNotFound;
 	const encoded = loadGltf(imageDocument(uriImage("textures/a%20b.png")), [], legacy,
-		filesHolding("textures/a%20b.png", rgbaPng()));
-	assert !encoded.ok && encoded.error == GltfError.Unsupported;
+		filesHolding("textures/a b.png", rgbaPng()));
+	assert encoded.ok;
 	const notImage = loadGltf(imageDocument(uriImage("textures/a.png")), [], legacy,
 		filesHolding("textures/a.png", [1, 2, 3, 4]));
 	assert !notImage.ok && notImage.error == GltfError.BadImage;

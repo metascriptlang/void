@@ -17,6 +17,7 @@ import {
 	vec3, Vec3, Quat, Mat4, Transform, identity, identityQuat, linearToSrgb,
 	decomposed, toMatrix, writeTo,
 } from "../math/math3d";
+import { percentDecoded } from "../loader/file";
 import { ImageEntry } from "../assets/imageLoad";
 import { decodeImage, imageFormatOf, ImageError, ImageFormat, Pixels } from "../assets/image";
 import { FilterMode, Wrap } from "../gpu/state";
@@ -354,7 +355,7 @@ struct MaterialRead {
 // The files a .gltf names by URI, handed in by the caller as Heaps' hxd.res.Loader takes an
 // hxd.fs.FileSystem (FileSystem.hx:5-6, Loader.hx:14,31-36): Void reads no disk or network
 // itself. `getBytes` is FileSystem.get(path).getBytes() and is asked only after `exists` said
-// yes. A path is the URI as written, relative to the .gltf.
+// yes. A path is the URI percent-decoded, relative to the .gltf (Bevy loader/mod.rs).
 export interface GltfFileSystem {
 	exists: (path: string) => boolean;
 	getBytes: (path: string) => Vec<uint8>;
@@ -375,9 +376,9 @@ export struct GltfImageSource {
 }
 
 function fileBytes(files: GltfFileSystem, uri: string): Result<Vec<uint8>, GltfError> {
-	if (uri.indexOf("%") >= 0) { return Result.err(GltfError.Unsupported); }
-	if (!files.exists(uri)) { return Result.err(GltfError.FileNotFound); }
-	return Result.ok(files.getBytes(uri));
+	const path: string = percentDecoded(uri);
+	if (!files.exists(path)) { return Result.err(GltfError.FileNotFound); }
+	return Result.ok(files.getBytes(path));
 }
 
 struct ImageView {
@@ -1572,8 +1573,7 @@ function loadBuffer(
 		}
 		const read = fileBytes(files, uri.strVal);
 		if (!read.ok) {
-			return Result.err(gltfFailure(read.error, source, `${path}.uri`, uri.strVal,
-				read.error == GltfError.Unsupported ? "a percent-encoded URI is not decoded" : ""));
+			return Result.err(gltfFailure(read.error, source, `${path}.uri`, uri.strVal));
 		}
 		bytes = move read.value;
 	} else if (index > 0) {

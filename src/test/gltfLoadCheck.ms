@@ -1,10 +1,13 @@
 import { mkdir, writeFile } from "std/fs";
-import { limitIdleImages } from "../assets/imageLoad";
+import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
 import { LoadState } from "../loader/load";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
-import { GltfEntry, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
+import { GltfEntry, gltfCache, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
 
+import { embeddedFile } from "../loader/embedded";
+
+embeddedFile(embeddedModel, "../../tests/fixtures/gltf/texturedScene.glb");
 const GLB = "tests/fixtures/gltf/texturedScene.glb";
 const SPLIT = "tests/fixtures/gltf/texturedSplit.gltf";
 const SCRATCH = "out/gltfLoadCheck";
@@ -26,7 +29,7 @@ function failureOf(name: string, text: string): string {
 }
 
 test "a .glb is ready with its image as an entry of its own, named by the file and the image" {
-	limitIdleImages(0);
+	imageCache().limitIdle(0);
 	const entry = loadGltfFile(GLB);
 	const data = dataOf(entry);
 	assert data.meshes.length == 5 && data.textures.length == 1;
@@ -71,6 +74,23 @@ test "a .gltf loads the buffer and the image beside it, the image once for the t
 	assert dataOf(whole).textureImages![0]!.pixels[1] == image.pixels[1];
 	whole.releaseGltf();
 	entry.releaseGltf();
+}
+
+test "a document the program embedded loads as one beside it, its image under its own URL" {
+	const entry = loadGltfFile(embeddedModel);
+	assert entry.progress() == 1.0 && dataOf(entry).meshes.length == 5;
+	assert dataOf(entry).textureImages![0]!.url == embeddedModel + "#Image0";
+	entry.releaseGltf();
+}
+
+test "an unheld document stays while its meshes fit the cache's limit" {
+	gltfCache().limitIdle(1048576);
+	const entry = loadGltfFile(GLB);
+	entry.releaseGltf();
+	assert loadGltfFile(GLB) === entry && entry.byteSize() > 0;
+	entry.releaseGltf();
+	gltfCache().limitIdle(0);
+	assert entry.data === null;
 }
 
 test "a prefetched document is the entry a later load returns" {

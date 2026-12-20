@@ -1,8 +1,8 @@
 import { gfxSetup } from "../../src/host/gpu";
 import { FilterMode, RenderState, Wrap } from "../../src/gpu/state";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
-import { ImageEntry, limitIdleImages, loadImage, releaseImage } from "../../src/assets/imageLoad";
-import { LoadState, settleLoads } from "../../src/loader/load";
+import { ImageEntry, imageCache, loadImage, releaseImage } from "../../src/assets/imageLoad";
+import { LoadGroup, LoadState, settleLoads } from "../../src/loader/load";
 import { GltfEntry, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../../src/void3d/gltfLoad";
 import { addGltfAssets, addGltfNodes, closeGltfAssets } from "../../src/void3d/gltfScene";
 import { Material, MaterialKind } from "../../src/void3d/material";
@@ -30,13 +30,21 @@ extern function voidRunConfigured(
 ): void;
 
 when (emcc) {
-	import { voidCheckCountFetches, voidCheckFetchCount } from "./imageLoad.h";
+	import { voidCheckCountFetches, voidCheckFetchCount, voidCheckHoldFetch, voidCheckLetFetchGo } from "./imageLoad.h";
 	const BESIDE = "";
-	function countFetches(): void { voidCheckCountFetches(); }
+	// The image's answer waits for showImage, so its absence lasts as many frames as the check needs.
+	function countFetches(): void {
+		voidCheckCountFetches();
+		voidCheckHoldFetch(SPLIT_IMAGE);
+	}
+	function showImage(): void { voidCheckLetFetchGo(); }
+	const HOLDS = true;
 	function fetchedOnce(url: string): boolean { return voidCheckFetchCount(url) == 1; }
 } else {
 	const BESIDE = "tests/fixtures/gltf/";
 	function countFetches(): void {}
+	function showImage(): void {}
+	const HOLDS = false;
 	function fetchedOnce(url: string): boolean { return true; }
 }
 
@@ -52,6 +60,8 @@ const SCREEN: LowResView = { width: 320, height: 240, scale: 1, offsetX: 0.0, of
 // The red quadrant of the model's textured cube, and of the quad over the image alone.
 const CUBE_RED: Vec3 = { x: -1.7, y: 0.3, z: 0.6 };
 const QUAD_RED: Vec3 = { x: -0.3, y: 2.3, z: 0.0 };
+const UNTEXTURED: Vec3 = { x: 0.4, y: 0.0, z: -0.6 };
+const WHITE: int64 = 0xFFFFFF;
 let readsBack: boolean = false;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 5 * MATERIAL_UNIFORM_LENGTH + UNLIT_MATERIAL_UNIFORM_LENGTH);
@@ -65,7 +75,8 @@ let split: GltfEntry | null = null;
 let alone: ImageEntry | null = null;
 let model: NodeId3D = NO_NODE_ID;
 let phase = 0;
-let framesWaiting = 0;
+let framesWithoutImage = 0;
+const group: LoadGroup = new LoadGroup("the scene");
 
 function makeForward(): ForwardRenderer {
 	const made = ForwardRenderer.create(context, BACKGROUND);
@@ -100,11 +111,14 @@ function init(): void {
 	countFetches();
 	gfxSetup();
 	readsBack = voidCaptureBackend() != 0;
-	limitIdleImages(0);
+	imageCache().limitIdle(0);
 	glb = prefetchGltfFiles([GLB])[0];
 	split = loadGltfFile(SPLIT);
 	const image = loadImage(SPLIT_IMAGE);
 	alone = image;
+	group.add(loadGltfFile(GLB));
+	group.add(loadGltfFile(SPLIT));
+	group.add(loadImage(SPLIT_IMAGE));
 	placeQuad(image);
 	setAmbient(scene, vec3(1.0, 1.0, 1.0));
 }
@@ -146,59 +160,71 @@ function mount(entry: GltfEntry): void {
 	closeGltfAssets(assets.value);
 }
 
+// The split document is drawn as soon as it is decoded, while its image is still on its way: one of
+// the group's three is then whole, one half there and one not at all, which is half of them all.
 function waiting(view: CameraView, whole: GltfEntry, parts: GltfEntry, image: ImageEntry): void {
 	draw(view);
-	if (!shows(view, CUBE_RED, BACKGROUND_RGB)) { fail("the model drew before it was mounted"); return; }
-	if (image.state == LoadState.Pending) {
-		framesWaiting++;
-		if (!shows(view, QUAD_RED, BACKGROUND_RGB)) { fail("a quad drew while its image was loading"); return; }
-	}
+	if (HOLDS && !shows(view, CUBE_RED, BACKGROUND_RGB)) { fail("a textured mesh drew without its image"); return; }
+	if (HOLDS && !shows(view, QUAD_RED, BACKGROUND_RGB)) { fail("a quad drew while its image was loading"); return; }
 	if (settleLoads() != 0) { fail("no listener was added, yet one waits"); return; }
-	const pending = whole.loadState() == LoadState.Pending || parts.loadState() == LoadState.Pending ||
-		image.loadState() == LoadState.Pending;
-	if (pending) { return; }
-	if (whole.state != LoadState.Ready) { fail(whole.error); return; }
-	if (parts.state != LoadState.Ready) { fail(parts.error); return; }
-	if (loadGltfFile(GLB) !== whole) { fail("a load after the prefetch gave another entry"); return; }
-	whole.releaseGltf();
+	if (model != NO_NODE_ID) {
+		if (!shows(view, UNTEXTURED, WHITE)) { fail("a mesh without an image waited for one"); return; }
+		framesWithoutImage++;
+		if (framesWithoutImage < 3 && HOLDS) { return; }
+		if (HOLDS && (group.loadState() != LoadState.Pending || group.progress() != 0.5)) {
+			fail(`with one image missing the group is ${group.state as int32} at ${group.progress()}`);
+			return;
+		}
+		showImage();
+		phase = 1;
+		return;
+	}
+	if (parts.loadState() == LoadState.Failed) { fail(parts.error); return; }
+	if (HOLDS && parts.state == LoadState.Ready) { fail("the document is ready without its image"); return; }
+	if (whole.loadState() != LoadState.Pending && parts.data !== null) { mount(parts); }
+}
+
+function arriving(whole: GltfEntry, parts: GltfEntry, image: ImageEntry): void {
+	const _waiting = settleLoads();
+	if (group.loadState() == LoadState.Pending) { return; }
+	if (group.state != LoadState.Ready || group.progress() != 1.0) { fail(group.error); return; }
 	if (parts.data!.textureImages![1]! !== image) { fail("the .gltf's image is not the entry of its own URL"); return; }
 	for (const url of [GLB, SPLIT, SPLIT_IMAGE, BESIDE + "texturedSplit.bin"]) {
 		if (!fetchedOnce(url)) { fail(`${url} was not fetched exactly once`); return; }
 	}
-	mount(whole);
-	phase = 1;
+	group.letGo();
+	phase = 2;
 }
 
 function drawn(view: CameraView, whole: GltfEntry, parts: GltfEntry, image: ImageEntry): void {
 	draw(view);
 	if (!shows(view, CUBE_RED, RED)) { fail("the model's texture does not draw"); return; }
 	if (!shows(view, QUAD_RED, RED)) { fail("the quad does not draw its image once it arrived"); return; }
-	const held = whole.data!.textureImages![0]!;
+	const embedded = whole.data!.textureImages![0]!;
 	whole.releaseGltf();
+	if (embedded.holders != 0) { fail("a document nobody draws left its image held"); return; }
 	parts.releaseGltf();
 	image.releaseImage();
-	if (held.holders != 1 || image.holders != 1) {
-		fail(`the drawn textures hold ${held.holders} and ${image.holders}, not one each`);
-		return;
-	}
+	if (image.holders != 2) { fail(`the model's two samplings and the quad hold the image ${image.holders} times, not twice`); return; }
 	const _removed = remove(scene, model);
-	if (held.holders != 0) { fail("removing the model left its image held"); return; }
-	phase = 2;
+	if (image.holders != 1) { fail(`with the model gone the image is held ${image.holders} times, not by the quad alone`); return; }
+	phase = 3;
 }
 
 function frame(): void {
 	const whole = glb;
 	const parts = split;
 	const image = alone;
-	if (whole === null || parts === null || image === null || phase > 2) { return; }
+	if (whole === null || parts === null || image === null || phase > 3) { return; }
 	const view = viewOf();
 	if (phase == 0) { waiting(view, whole, parts, image); return; }
-	if (phase == 1) { drawn(view, whole, parts, image); return; }
+	if (phase == 1) { draw(view); arriving(whole, parts, image); return; }
+	if (phase == 2) { drawn(view, whole, parts, image); return; }
 	draw(view);
 	if (!shows(view, CUBE_RED, BACKGROUND_RGB)) { fail("a removed model still draws"); return; }
 	if (!shows(view, QUAD_RED, RED)) { fail("the quad stopped drawing with the model gone"); return; }
 	phase = 9;
-	console.log(`PASS gltf load: ${framesWaiting} frames drew without the assets, each file was fetched once, and the last holder freed the model's image (pixels read: ${readsBack})`);
+	console.log(`PASS gltf load: the model drew ${HOLDS ? framesWithoutImage : 0} frames without its image and then with it, each file was fetched once, and the model's holds went with it (pixels read: ${readsBack})`);
 	voidCaptureExit(0);
 }
 

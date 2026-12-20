@@ -1,9 +1,12 @@
 // glTF documents by URL: one entry per URL and material import, ready once every image its textures
-// name is (Bevy's recursive_dependency_load_state, server/mod.rs:1129). Each image is an entry of
-// its own, decoded once however many textures share it (Babylon glTFLoader.pure.ts:2799), so a
+// name is (Bevy's recursive_dependency_load_state, server/mod.rs:1129). Its meshes need not wait:
+// `data` is set once the document is decoded, and a draw that samples an image still loading is
+// skipped (draw.ms addImageTexture), as Bevy prepares each mesh by its own material. Each image is
+// an entry of its own, decoded once however many textures share it (Babylon glTFLoader.pure.ts:2799), so a
 // browser decodes it and the frame does not.
 
-import { FileEntry, loadFile, prefetchFile, releaseFile } from "../loader/file";
+import { FileEntry, loadFile, outdateFile, percentDecoded, prefetchFile, releaseFile } from "../loader/file";
+import { EMBEDDED } from "../loader/embedded";
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { ImageEntry, loadImage, loadImageIn, prefetchImages, releaseImage } from "../assets/imageLoad";
 import {
@@ -13,6 +16,18 @@ import {
 
 // A URI of the document at `url`, resolved beside it (RFC 3986 §5.3, for the forms glTF writes).
 function besideOf(url: string, uri: string): string {
+	if (namesPaths(url)) { return besidePath(url, percentDecoded(uri)); }
+	return besidePath(url, uri);
+}
+
+// Whether a URL's siblings are looked up by name, where a fetched one is sent as it is written.
+when (emcc) {
+	function namesPaths(url: string): boolean { return url.startsWith(EMBEDDED); }
+} else {
+	function namesPaths(url: string): boolean { return !url.startsWith("http://") && !url.startsWith("https://"); }
+}
+
+function besidePath(url: string, uri: string): string {
 	if (uri.indexOf("://") > 0 || uri.startsWith("/") || uri.startsWith("data:")) { return uri; }
 	const query: int32 = url.indexOf("?") as int32;
 	const path: string = query < 0 ? url : url.substring(0, query);
@@ -45,8 +60,9 @@ function openedImage(
 }
 
 export class GltfEntry extends LoadEntry {
-	// Set once the entry is Ready. Its textures name images the entry holds, so whoever keeps a
-	// texture of them past the entry's release holds it through addGltfAssets.
+	// Set once the document is decoded, which may be before the entry is Ready. Its textures name
+	// images the entry holds, so whoever keeps a texture of them past the entry's release holds it
+	// through addGltfAssets.
 	data: GltfData | null = null;
 	materials: GltfMaterialImport;
 	private queued: boolean;
@@ -54,7 +70,6 @@ export class GltfEntry extends LoadEntry {
 	private document: GltfDocument | null = null;
 	private buffers: GltfBufferFile[] = [];
 	private images: ImageEntry[] = [];
-	private decoded: GltfData | null = null;
 
 	constructor(url: string, materials: GltfMaterialImport, queued: boolean) {
 		super(url);
@@ -76,10 +91,32 @@ export class GltfEntry extends LoadEntry {
 			if (state == LoadState.Pending) { pending = true; }
 		}
 		if (pending) { return; }
-		this.data = this.decoded;
-		this.decoded = null;
 		this.state = LoadState.Ready;
 	}
+
+	// Half the files, half the images they lead to (Godot _dependency_get_progress).
+	pendingProgress(): float32 {
+		const file = this.file;
+		if (file !== null) {
+			let sum: float32 = file.progress();
+			for (const buffer of this.buffers) { sum += buffer.file.progress(); }
+			return sum / ((this.buffers.length as float32) + 1.0) * 0.5;
+		}
+		let sum: float32 = 0.0;
+		for (const image of this.images) { sum += image.progress(); }
+		return 0.5 + sum / (this.images.length as float32) * 0.5;
+	}
+
+	// What its meshes take; its images count in their own cache.
+	byteSize(): int64 {
+		let bytes: int64 = 0;
+		for (const mesh of this.data?.meshes ?? []) { 
+			bytes += (mesh.vertices.length as int64) * 4 + (mesh.indices.length as int64) * 2;
+		}
+		return bytes;
+	}
+
+	letGo(): void { gltfCache(this.materials).release(this); }
 
 	hurry(): void {
 		this.queued = false;
@@ -95,7 +132,6 @@ export class GltfEntry extends LoadEntry {
 		for (const image of this.images) { image.releaseImage(); }
 		this.images = [];
 		this.data = null;
-		this.decoded = null;
 	}
 
 	// False while `file` is pending, and after its failure, which fails the entry.
@@ -115,7 +151,7 @@ export class GltfEntry extends LoadEntry {
 		}
 		const read = decodeDocument(document, bytes, this.url, this.materials, this.fileSystem(file, document));
 		if (!read.ok) { this.fail(read.error.describe()); return false; }
-		this.decoded = read.value;
+		this.data = read.value;
 		this.letGoOfFiles();
 		return true;
 	}
@@ -126,7 +162,7 @@ export class GltfEntry extends LoadEntry {
 		if (!opened.ok) { this.fail(opened.error.describe()); return null; }
 		this.document = opened.value;
 		for (const uri of bufferUris(opened.value)) {
-			this.buffers.push({ uri: uri, file: loadFile(besideOf(this.url, uri)) });
+			this.buffers.push({ uri: percentDecoded(uri), file: loadFile(besideOf(this.url, uri)) });
 		}
 		return opened.value;
 	}
@@ -172,11 +208,16 @@ export class GltfEntry extends LoadEntry {
 }
 
 // Nothing unheld is kept: its images stay by their own idle limit, and the file by the browser's.
-const legacy = new LoadTable<GltfEntry>(0);
-const pbr = new LoadTable<GltfEntry>(0);
+const legacy = new LoadTable<GltfEntry>(0, outdateFile);
+const pbr = new LoadTable<GltfEntry>(0, outdateFile);
+
+// The loaded documents of one material import by URL: peek, evict, limitIdle (0 at first), clearIdle.
+export function gltfCache(materials: GltfMaterialImport = GltfMaterialImport.Legacy): LoadTable<GltfEntry> {
+	return materials == GltfMaterialImport.Pbr ? pbr : legacy;
+}
 
 function held(url: string, materials: GltfMaterialImport, queued: boolean): GltfEntry {
-	const entries = materials == GltfMaterialImport.Pbr ? pbr : legacy;
+	const entries = gltfCache(materials);
 	return entries.hold(url) ?? entries.add(new GltfEntry(url, materials, queued));
 }
 
@@ -200,5 +241,5 @@ export function prefetchGltfFiles(
 }
 
 export function releaseGltf(this entry: GltfEntry): void {
-	(entry.materials == GltfMaterialImport.Pbr ? pbr : legacy).release(entry);
+	gltfCache(entry.materials).release(entry);
 }
