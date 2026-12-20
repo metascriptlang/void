@@ -1,5 +1,7 @@
 import { gfxSetup } from "../../src/host/gpu";
-import { ImageEntry, ImageLoadState, loadImage, loadState, prefetchImages, releaseImage, settleImageLoads, whenSettled } from "../../src/assets/imageLoad";
+import { ImageEntry, limitIdleImages, loadImage, prefetchImages, releaseImage } from "../../src/assets/imageLoad";
+import { LoadState, settleLoads, whenSettled } from "../../src/loader/load";
+import { loadFile, releaseFile } from "../../src/loader/file";
 import { ImageTexture, imageTexture, release } from "../../src/assets/imageTexture";
 import { voidExternalImageLive } from "../../src/webgpu/externalImage.h";
 import { voidCheckWatchTextures, voidCheckExit } from "./externalImageCopy.h";
@@ -20,16 +22,26 @@ let reloaded: ImageEntry = new ImageEntry(IMAGE);
 let releasedByListener: ImageEntry = new ImageEntry("gone.png");
 let phase = 0;
 let heard = 0;
+let rawBytes: int32 = 0;
+let rawIsPng = false;
 let heardFromReleased = 0;
 
 function init(): void {
 	voidCheckWatchTextures();
 	voidCheckCountFetches();
 	gfxSetup();
+	limitIdleImages(0);
 	prefetched = prefetchImages([IMAGE])[0];
 	missing = loadImage(MISSING);
 	prefetched.whenSettled((): void => { heard++; });
 	missing.whenSettled((): void => { heard++; });
+	const raw = loadFile(IMAGE);
+	raw.whenSettled((): void => {
+		const bytes = raw.bytes();
+		rawBytes = bytes.length as int32;
+		rawIsPng = bytes[1] == (0x50 as uint8) && bytes[2] == (0x4E as uint8);
+		releaseFile(raw);
+	});
 	const dropped = loadImage("never.png");
 	dropped.whenSettled((): void => { heardFromReleased++; });
 	dropped.releaseImage();
@@ -45,11 +57,11 @@ function fail(why: string): void {
 }
 
 function settled(entry: ImageEntry): boolean {
-	return entry.loadState() != ImageLoadState.Pending;
+	return entry.loadState() != LoadState.Pending;
 }
 
 function firstLoad(): void {
-	const awaited = settleImageLoads();
+	const awaited = settleLoads();
 	const settledCount = (settled(prefetched) ? 1 : 0) + (settled(missing) ? 1 : 0);
 	if (heard != settledCount) { fail(`${heard} listeners ran for ${settledCount} settled entries`); return; }
 	if (awaited != 0) { return; }
@@ -58,13 +70,14 @@ function firstLoad(): void {
 		fail(`nothing awaited: ${settledCount} settled (want 2), ${releasedByListener.holders} holds on gone.png (want 0), ${heardFromReleased} listeners of a released entry ran (want 0)`);
 		return;
 	}
-	if (prefetched.state != ImageLoadState.Ready) { fail(`${IMAGE} is not ready: ${prefetched.error}`); return; }
+	if (prefetched.state != LoadState.Ready) { fail(`${IMAGE} is not ready: ${prefetched.error}`); return; }
+	if (!rawIsPng) { fail(`loadFile gave ${rawBytes} bytes of ${IMAGE}, which are not its PNG`); return; }
 	if (prefetched.width != 2 || prefetched.height != 2) { fail(`${IMAGE} is ${prefetched.width}x${prefetched.height}`); return; }
 	const again = loadImage(IMAGE);
 	if (again !== prefetched) { fail("a loadImage of a prefetched URL gave another entry"); return; }
 	again.releaseImage();
 	if (voidCheckFetchCount(IMAGE) != 1) { fail(`${IMAGE} was fetched ${voidCheckFetchCount(IMAGE)} times`); return; }
-	if (missing.state != ImageLoadState.Failed || missing.error != "HTTP 404") {
+	if (missing.state != LoadState.Failed || missing.error != "HTTP 404") {
 		fail(`${MISSING} is state ${missing.state as int32}, error '${missing.error}'`);
 		return;
 	}
@@ -83,7 +96,7 @@ function firstLoad(): void {
 function secondLoad(): void {
 	if (!settled(reloaded)) { return; }
 	phase = 2;
-	if (reloaded === prefetched || reloaded.state != ImageLoadState.Ready) { fail("a load after the last release did not load again"); return; }
+	if (reloaded === prefetched || reloaded.state != LoadState.Ready) { fail("a load after the last release did not load again"); return; }
 	if (voidCheckFetchCount(IMAGE) != 2) { fail(`${IMAGE} was fetched ${voidCheckFetchCount(IMAGE)} times, not twice`); return; }
 	const made = imageTexture(reloaded);
 	if (!made.ok) { fail(`imageTexture refused the reloaded entry: ${made.error}`); return; }

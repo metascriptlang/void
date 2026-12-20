@@ -3,10 +3,8 @@
 
 #include <stdint.h>
 
-int32_t voidImageLoadStart(const char *url, int32_t queued, int32_t inFlight);
-void voidImageLoadPromote(int32_t id);
-int32_t voidImageLoadState(int32_t id);
-int32_t voidImageLoadHttpStatus(int32_t id);
-void voidImageLoadForget(int32_t id);
+int32_t voidImageDecode(int32_t file);
+int32_t voidImageDecodeState(int32_t id);
+void voidImageDrop(int32_t id);
 
 #endif

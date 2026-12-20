@@ -3,7 +3,8 @@
 // the same image again (gpu/texture.ms realloc), and the last release frees it (imageLoad.ms).
 
 import { Texture, TextureError, create, upload, close } from "../gpu/texture";
-import { ImageEntry, ImageLoadState, holdImage, loadState, releaseImage } from "./imageLoad";
+import { LoadState } from "../loader/load";
+import { ImageEntry, holdImage, releaseImage } from "./imageLoad";
 
 export enum ImageTextureError {
 	Pending,
@@ -49,8 +50,8 @@ function textureError(error: TextureError): ImageTextureError {
 // Holds `entry` once more for the texture; a Pending or Failed entry is refused by name.
 export function imageTexture(entry: ImageEntry): Result<ImageTexture, ImageTextureError> {
 	const state = entry.loadState();
-	if (state == ImageLoadState.Pending) { return Result.err(ImageTextureError.Pending); }
-	if (state == ImageLoadState.Failed) { return Result.err(ImageTextureError.Failed); }
+	if (state == LoadState.Pending) { return Result.err(ImageTextureError.Pending); }
+	if (state == LoadState.Failed) { return Result.err(ImageTextureError.Failed); }
 	const texture: Texture = Texture.create(entry.width, entry.height, (owner: Texture): void => {
 		const again: Result<int32, TextureError> = owner.uploadImage(entry);
 		if (!again.ok) { stopOnRefusedRecopy(entry, again.error); }

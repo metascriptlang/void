@@ -81,7 +81,8 @@ import {
 import { applyStencilReference } from "../gpu/draw";
 import { FilterMode, Wrap, BlendMode, RenderState, Compare } from "../gpu/state";
 import { Texture, TextureError, DetachedHandles } from "../gpu/texture";
-import { ImageEntry, ImageLoadState, holdImage, loadState, releaseImage } from "../assets/imageLoad";
+import { LoadState } from "../loader/load";
+import { ImageEntry, holdImage, releaseImage } from "../assets/imageLoad";
 import { uploadImage } from "../assets/imageTexture";
 import {
 	TextureMipData,
@@ -1733,9 +1734,9 @@ export function addImageTexture(
 	wrap: Wrap,
 ): Result<TextureId, TextureUploadError> {
 	if (context.closed) { stopOnClosedContext("addImageTexture"); }
-	const state: ImageLoadState = entry.loadState();
-	if (state == ImageLoadState.Pending) { return Result.err(TextureUploadError.ImagePending); }
-	if (state == ImageLoadState.Failed) { return Result.err(TextureUploadError.ImageFailed); }
+	const state: LoadState = entry.loadState();
+	if (state == LoadState.Pending) { return Result.err(TextureUploadError.ImagePending); }
+	if (state == LoadState.Failed) { return Result.err(TextureUploadError.ImageFailed); }
 	const index: int32 = claimTexture(context, {
 		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
 	}, null, TextureAlpha.Straight);

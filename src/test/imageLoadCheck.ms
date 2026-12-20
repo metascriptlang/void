@@ -1,11 +1,12 @@
-import { loadImage, prefetchImages, loadState, releaseImage, settleImageLoads, whenSettled, ImageLoadState } from "../assets/imageLoad";
+import { limitIdleImages, loadImage, prefetchImages, releaseImage } from "../assets/imageLoad";
+import { LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 
 test "loadImage reads a file into a ready entry with its own size and pixels" {
 	const entry = loadImage(FIXTURE);
-	assert entry.loadState() == ImageLoadState.Ready;
+	assert entry.loadState() == LoadState.Ready;
 	assert entry.width == 2 && entry.height == 2;
 	assert entry.pixels[1] == (0x8000FF00 as uint32);
 	assert entry.pixels[3] == (0x001E140A as uint32);
@@ -22,12 +23,22 @@ test "loadImage of the same URL returns the same entry while one holder keeps it
 	first.releaseImage();
 }
 
-test "the last release frees the entry's pixels and a later load reads the file again" {
+test "an image nobody holds stays for a later load until the idle limit frees it" {
+	const idle = loadImage(FIXTURE);
+	idle.releaseImage();
+	assert loadImage(FIXTURE) === idle && idle.pixels.length == 4;
+	idle.releaseImage();
+	limitIdleImages(0);
+	assert idle.pixels.length == 0;
+}
+
+test "with no idle limit the last release frees the pixels and a later load reads the file again" {
+	limitIdleImages(0);
 	const entry = loadImage(FIXTURE);
 	entry.releaseImage();
 	assert entry.holders == 0 && entry.pixels.length == 0;
 	const again = loadImage(FIXTURE);
-	assert again !== entry && again.loadState() == ImageLoadState.Ready && again.pixels.length == 4;
+	assert again !== entry && again.loadState() == LoadState.Ready && again.pixels.length == 4;
 	again.releaseImage();
 }
 
@@ -35,7 +46,7 @@ test "a prefetched URL is the entry a later loadImage returns until the prefetch
 	const url = "tests/fixtures/png/cardBack22.png";
 	const prefetched = prefetchImages([url]);
 	const entry = loadImage(url);
-	assert entry === prefetched[0] && entry.loadState() == ImageLoadState.Ready;
+	assert entry === prefetched[0] && entry.loadState() == LoadState.Ready;
 	entry.releaseImage();
 	assert loadImage(url) === entry;
 	entry.releaseImage();
@@ -45,7 +56,7 @@ test "a prefetched URL is the entry a later loadImage returns until the prefetch
 
 test "loadImage of a missing file is a failed entry that names why" {
 	const entry = loadImage("tests/fixtures/png/missing.png");
-	assert entry.loadState() == ImageLoadState.Failed;
+	assert entry.loadState() == LoadState.Failed;
 	assert entry.error.length > 0;
 	const texture = imageTexture(entry);
 	assert !texture.ok && texture.error == ImageTextureError.Failed;
@@ -96,6 +107,6 @@ test "whenSettled runs at once for an entry that is already settled, and nothing
 	let heard = 0;
 	entry.whenSettled((): void => { heard++; });
 	assert heard == 1;
-	assert settleImageLoads() == 0 && heard == 1;
+	assert settleLoads() == 0 && heard == 1;
 	entry.releaseImage();
 }

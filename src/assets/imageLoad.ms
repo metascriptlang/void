@@ -1,200 +1,131 @@
-// Void Asset — images loaded by URL: one entry per URL, returned at once and filled when the
-// image arrives (Bevy AssetServer::load, server/mod.rs:315; three.js Cache.js).
-// On the web the browser fetches and decodes (three.js ImageBitmapLoader), and the entry names
-// an external image for GPUQueue.copyExternalImageToTexture. Natively the URL is a file path,
-// read and decoded when asked, so the entry is ready or failed at once.
+// Void Asset — images decoded from loaded files (loader/file.ms): one entry per URL. In a browser
+// the page decodes (three.js ImageBitmapLoader) and the entry names an external image for
+// GPUQueue.copyExternalImageToTexture; natively the entry holds the decoded pixels.
 
+import { LoadEntry, LoadState, LoadTable } from "../loader/load";
+import { FileEntry, loadFile, prefetchFile, releaseFile } from "../loader/file";
 import { ImageError } from "./imageTypes";
 
-export enum ImageLoadState {
-	Pending,
-	Ready,
-	Failed,
-}
-
-export class ImageEntry {
-	url: string;
-	state: ImageLoadState = ImageLoadState.Pending;
-	width: int32 = 0;
-	height: int32 = 0;
-	error: string = "";
-	externalImage: int32 = 0;
-	pixels: uint32[] = [];
-	holders: int32 = 0;
-
-	constructor(url: string) {
-		this.url = url;
-	}
-}
-
-// Chrome's connections per host on HTTP/1.1: more prefetches in flight only queue in the browser,
-// ahead of a load the frame asks for.
-export const PREFETCH_IN_FLIGHT: int32 = 6;
-
-const entries = new Map<string, ImageEntry>();
-// Listeners live beside the entries, not in them, so an entry reaches no closure and a texture's
-// realloc may capture it (an Owned closure refuses a capture that could close a cycle).
-struct Awaiting {
-	entry: ImageEntry;
-	listener: () => void;
-}
-
-const awaited: Awaiting[] = [];
+// Flutter's ImageCache default (image_cache.dart:19).
+const IDLE_IMAGE_BYTES: int64 = 104857600;
 
 when (emcc) {
-	import {
-		voidImageLoadStart, voidImageLoadPromote, voidImageLoadState, voidImageLoadHttpStatus, voidImageLoadForget,
-	} from "./imageLoad.h";
+	import { voidImageDecode, voidImageDecodeState, voidImageDrop } from "./imageLoad.h";
 	import { voidExternalImageWidth, voidExternalImageHeight } from "../webgpu/externalImage.h";
-
-	function startLoad(entry: ImageEntry, queued: boolean): void {
-		entry.externalImage = voidImageLoadStart(entry.url, queued ? 1 : 0, PREFETCH_IN_FLIGHT);
-	}
-
-	function promote(entry: ImageEntry): void {
-		if (entry.state == ImageLoadState.Pending) { voidImageLoadPromote(entry.externalImage); }
-	}
-
-	function settle(entry: ImageEntry): void {
-		const state = voidImageLoadState(entry.externalImage);
-		if (state == 1) {
-			entry.width = voidExternalImageWidth(entry.externalImage);
-			entry.height = voidExternalImageHeight(entry.externalImage);
-			entry.state = ImageLoadState.Ready;
-		} else if (state == 2) {
-			const status = voidImageLoadHttpStatus(entry.externalImage);
-			entry.error = status > 0 ? `HTTP ${status}` : status == 0 ? "network or CORS failure" : "the browser cannot decode it";
-			entry.state = ImageLoadState.Failed;
-		}
-	}
-
-	function forget(entry: ImageEntry): void {
-		voidImageLoadForget(entry.externalImage);
-		entry.externalImage = 0;
-	}
 } else {
-	import { readFileBytes } from "std/fs";
 	import { decodeImage } from "./image";
+}
 
-	function startLoad(entry: ImageEntry, queued: boolean): void {
-		const read = readFileBytes(entry.url);
-		if (!read.ok) {
-			entry.error = read.error.message;
-			entry.state = ImageLoadState.Failed;
-			return;
-		}
-		const decoded = decodeImage(read.value);
-		if (!decoded.ok) {
-			entry.error = decoded.error == ImageError.UnknownFormat ? "not a PNG, JPEG or WebP" : "undecodable";
-			entry.state = ImageLoadState.Failed;
-			return;
-		}
-		entry.pixels = decoded.value.pixels;
-		entry.width = decoded.value.width;
-		entry.height = decoded.value.height;
-		entry.state = ImageLoadState.Ready;
+export class ImageEntry extends LoadEntry {
+	width: int32 = 0;
+	height: int32 = 0;
+	externalImage: int32 = 0;
+	pixels: uint32[] = [];
+	private file: FileEntry | null = null;
+
+	constructor(url: string) { super(url); }
+
+	start(queued: boolean): void {
+		const file = queued ? prefetchFile(this.url) : loadFile(this.url);
+		this.file = file;
+		when (emcc) { this.externalImage = voidImageDecode(file.source); } else { this.settle(); }
 	}
 
-	function promote(entry: ImageEntry): void {}
+	settle(): void {
+		const file = this.file;
+		if (file === null) { return; }
+		const arrived = file.loadState();
+		if (arrived == LoadState.Pending) { return; }
+		if (arrived == LoadState.Failed) {
+			this.error = file.error;
+			this.state = LoadState.Failed;
+		} else {
+			when (emcc) {
+				const decoded = voidImageDecodeState(this.externalImage);
+				if (decoded == 0) { return; }
+				if (decoded == 1) {
+					this.width = voidExternalImageWidth(this.externalImage);
+					this.height = voidExternalImageHeight(this.externalImage);
+					this.state = LoadState.Ready;
+				} else {
+					this.error = "the browser cannot decode it";
+					this.state = LoadState.Failed;
+				}
+			} else {
+				const decoded = decodeImage(file.bytes());
+				if (decoded.ok) {
+					this.pixels = decoded.value.pixels;
+					this.width = decoded.value.width;
+					this.height = decoded.value.height;
+					this.state = LoadState.Ready;
+				} else {
+					this.error = decoded.error == ImageError.UnknownFormat ? "not a PNG, JPEG or WebP" : "undecodable";
+					this.state = LoadState.Failed;
+				}
+			}
+		}
+		this.letGoOfFile();
+	}
 
-	function settle(entry: ImageEntry): void {}
+	hurry(): void {
+		const file = this.file;
+		if (file !== null && file.loadState() == LoadState.Pending) { file.hurry(); }
+	}
 
-	function forget(entry: ImageEntry): void {
-		entry.pixels = [];
+	byteSize(): int64 { return (this.width as int64) * (this.height as int64) * 4; }
+
+	drop(): void {
+		when (emcc) { voidImageDrop(this.externalImage); }
+		this.externalImage = 0;
+		this.pixels = [];
+		this.letGoOfFile();
+	}
+
+	private letGoOfFile(): void {
+		const file = this.file;
+		if (file === null) { return; }
+		this.file = null;
+		releaseFile(file);
 	}
 }
 
-function entryOf(url: string, queued: boolean): ImageEntry {
-	const found = entries.get(url);
+const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES);
+
+function held(url: string, queued: boolean): ImageEntry {
+	const found = images.hold(url);
 	if (found !== null) { return found; }
 	const entry = new ImageEntry(url);
-	entries.set(url, entry);
-	startLoad(entry, queued);
-	return entry;
-}
-
-function holdNew(entry: ImageEntry): ImageEntry {
-	entry.holders++;
-	return entry;
-}
-
-// One more hold on a live entry, for a holder that takes it from another (a texture from it).
-export function holdImage(this entry: ImageEntry): ImageEntry {
-	if (entry.holders == 0) { stopOnReleased(entry, "holdImage"); }
-	entry.holders++;
-	return entry;
+	entry.start(queued);
+	return images.add(entry);
 }
 
 // The entry for `url`, held once more, starting its load the first time; a URL a prefetch still
 // holds back starts now. Each call is paired with a releaseImage.
 export function loadImage(url: string): ImageEntry {
-	const entry = holdNew(entryOf(url, false));
-	promote(entry);
+	const entry = held(url, false);
+	if (entry.state == LoadState.Pending) { entry.hurry(); }
 	return entry;
 }
 
 // Starts loading each URL not yet asked for, at most PREFETCH_IN_FLIGHT at a time, and holds each
-// entry once for the caller, so a later loadImage of one of them returns the same entry without a
-// second fetch until the caller releases what it prefetched.
+// entry once for the caller until it releases what it prefetched.
 export function prefetchImages(urls: readonly string[]): ImageEntry[] {
-	const held: ImageEntry[] = [];
-	for (const url of urls) { held.push(holdNew(entryOf(url, true))); }
-	return held;
+	const entries: ImageEntry[] = [];
+	for (const url of urls) { entries.push(held(url, true)); }
+	return entries;
 }
 
-function stopOnReleased(entry: ImageEntry, call: string): never {
-	console.log(`${call} on the entry of ${entry.url}, which its last holder released`);
-	unreachable;
+// One more hold on a live entry, for a holder that takes it from another (a texture from it).
+export function holdImage(this entry: ImageEntry): ImageEntry {
+	return images.holdAgain(entry);
 }
 
-// Lets go of one hold. The last one takes the entry out of the URL map and frees its image (the
-// browser's bitmap, or the decoded pixels), abandoning a load still in flight, as Bevy drops an
-// asset with its last strong handle (server/info.rs:758-800); a later loadImage loads it again.
 export function releaseImage(this entry: ImageEntry): void {
-	if (entry.holders == 0) { stopOnReleased(entry, "releaseImage"); }
-	entry.holders--;
-	if (entry.holders > 0) { return; }
-	entries.delete(entry.url);
-	forget(entry);
+	images.release(entry);
 }
 
-// Runs `listener` now when the entry is ready or failed, else once when it settles, as Heaps'
-// Texture.waitLoad (h3d/mat/Texture.hx:213-224). A release of the last hold drops it unrun.
-export function whenSettled(this entry: ImageEntry, listener: () => void): void {
-	if (entry.loadState() != ImageLoadState.Pending) {
-		listener();
-		return;
-	}
-	awaited.push({ entry: entry, listener: listener });
-}
-
-// Settles every entry a listener waits on and runs the listeners of those that settled, in the
-// order they were added. Whoever owns the frame calls it once per frame, as Bevy's AssetPlugin
-// owns the system that drains its load events. Answers how many listeners still wait, so a frame
-// loop that idles knows it must keep ticking.
-export function settleImageLoads(): int32 {
-	const ready: Awaiting[] = [];
-	let kept = 0;
-	for (let i = 0; i < (awaited.length as int32); i++) {
-		const waiting = awaited[i];
-		if (waiting.entry.holders == 0) { continue; }
-		if (waiting.entry.loadState() == ImageLoadState.Pending) {
-			awaited[kept] = waiting;
-			kept++;
-		} else {
-			ready.push(waiting);
-		}
-	}
-	awaited.shrink(kept);
-	for (const waiting of ready) {
-		if (waiting.entry.holders > 0) { waiting.listener(); }
-	}
-	return awaited.length as int32;
-}
-
-// Godot's load_threaded_get_status: a pending entry is checked when read.
-export function loadState(this entry: ImageEntry): ImageLoadState {
-	if (entry.holders == 0) { stopOnReleased(entry, "loadState"); }
-	if (entry.state == ImageLoadState.Pending) { settle(entry); }
-	return entry.state;
+// How many bytes of decoded images nobody holds stay for a later load; 0 frees each with its last
+// release (Flutter ImageCache.maximumSizeBytes).
+export function limitIdleImages(bytes: int64): void {
+	images.limitIdle(bytes);
 }
