@@ -12,5 +12,7 @@ double voidFileProgress(int32_t id);
 int32_t voidFileSize(int32_t id);
 void voidFileCopy(int32_t id, uint8_t *bytes);
 void voidFileDrop(int32_t id);
+const char *voidObjectUrlMake(const uint8_t *bytes, int32_t size);
+void voidObjectUrlRevoke(const char *url);
 
 #endif

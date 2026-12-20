@@ -2,7 +2,7 @@
 
 #include "fileLoad.h"
 
-EM_JS_DEPS(voidFileLoad, "$UTF8ToString");
+EM_JS_DEPS(voidFileLoad, "$UTF8ToString,$stringToUTF8");
 
 // A request that got no answer is sent again, as Babylon does (Misc/retryStrategy.ts:6-22); an HTTP
 // status is an answer. The body is read by chunks for its progress (three.js FileLoader.js:159-197).
@@ -136,3 +136,21 @@ EM_JS(void, voidFileDrop, (int32_t id), {
 	if (at >= 0) files.waiting.splice(at, 1);
 	file.abort.abort();
 });
+
+// The File API's object URLs: the Blob copies the bytes, so the app may change its own afterwards.
+EM_JS(void, voidObjectUrlWrite, (const uint8_t *bytes, int32_t size, char *out, int32_t capacity), {
+	const blob = new Blob([HEAPU8.slice(Number(bytes), Number(bytes) + size)]);
+	stringToUTF8(URL.createObjectURL(blob), out, capacity);
+});
+
+EM_JS(void, voidObjectUrlRevoke, (const char *url), {
+	URL.revokeObjectURL(UTF8ToString(url));
+});
+
+// "blob:" + the page's origin + "/" + a UUID; the caller copies it before the next call.
+static char objectUrl[2048];
+
+const char *voidObjectUrlMake(const uint8_t *bytes, int32_t size) {
+	voidObjectUrlWrite(bytes, size, objectUrl, (int32_t)sizeof objectUrl);
+	return objectUrl;
+}
