@@ -5,7 +5,7 @@
 // them from cpuExecutor.ms, the GPU target from the kernels of gpuExecutor.ms.
 
 import { unitDraw } from "./curve";
-import { turbulenceDirection } from "./noise";
+import { NoiseDrift, noiseDrift, turbulenceDirection } from "./noise";
 import { mix } from "./system";
 import { Vec3f, Vec4f, cos, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 
@@ -23,10 +23,11 @@ export struct SimParams {
 	gravity: Vec4f;
 	// xyz the emitter's position, w the start speed.
 	origin: Vec4f;
-	// x strength, y shader scale (shaderNoiseScale), z influence in [0, 1], w the frame's TIME.
+	// x strength, y shader scale (shaderNoiseScale), z influence in [0, 1].
 	turbulence: Vec4f;
-	// xyz the field's drift per second, w its random speed.
-	turbulenceSpeed: Vec4f;
+	// The turbulence field's NoiseDrift at the frame's TIME: its whole cells, then the rest.
+	driftCell: Vec4f;
+	driftFraction: Vec4f;
 	// x shortest and y longest lifetime; spawn k of this step is born z - k * w seconds before
 	// the step ends.
 	lifetime: Vec4f;
@@ -43,7 +44,11 @@ export struct SimStep {
 	dt: float32;
 	origin: Vec3f;
 	speed: float32;
+	// x strength, y shader scale, z influence; w unused.
 	turbulence: Vec4f;
+	// Godot's TIME for turbulence: the frame's total time.
+	turbulenceTime: float64;
+	// xyz the field's drift per second, w its random speed.
 	turbulenceSpeed: Vec4f;
 	lifetimeMin: float32;
 	lifetimeMax: float32;
@@ -64,11 +69,16 @@ function exact(name: string, v: uint32): float32 {
 export function simParams(
 	step: SimStep, stride: uint32, capacity: uint32, spawnBase: uint32, readSlot: uint32,
 ): SimParams {
+	const t: float64 = step.turbulenceTime;
+	const drift: NoiseDrift = noiseDrift(
+		t * step.turbulenceSpeed.x, t * step.turbulenceSpeed.y, t * step.turbulenceSpeed.z, t * step.turbulenceSpeed.w,
+	);
 	return {
 		gravity: vec4f(step.gravity.x, step.gravity.y, step.gravity.z, step.dt),
 		origin: vec4f(step.origin.x, step.origin.y, step.origin.z, step.speed),
-		turbulence: step.turbulence,
-		turbulenceSpeed: step.turbulenceSpeed,
+		turbulence: vec4f(step.turbulence.x, step.turbulence.y, step.turbulence.z, 0.0),
+		driftCell: drift.cell,
+		driftFraction: drift.fraction,
 		lifetime: vec4f(step.lifetimeMin, step.lifetimeMax, step.firstAge, step.ageStep),
 		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", step.spawnCount), readSlot as float32),
 		words: vec4f(
@@ -137,10 +147,8 @@ export function moveParticle(p: SimParticle, s: SimParams): SimParticle {
 	);
 	const influence: float32 = s.turbulence.z;
 	if (influence > 0.0) {
-		const d: Vec3f = turbulenceDirection(
-			p.position, s.turbulence.w, s.turbulence.x, s.turbulence.y,
-			vec3f(s.turbulenceSpeed.x, s.turbulenceSpeed.y, s.turbulenceSpeed.z), s.turbulenceSpeed.w,
-		);
+		const drift: NoiseDrift = { cell: s.driftCell, fraction: s.driftFraction };
+		const d: Vec3f = turbulenceDirection(p.position, s.turbulence.x, s.turbulence.y, drift);
 		const k: float32 = sqrt(v.x * v.x + v.y * v.y + v.z * v.z) * (1.0 + (1.0 - influence) * 0.2);
 		v = vec3f(
 			v.x + (d.x * k - v.x) * influence, v.y + (d.y * k - v.y) * influence, v.z + (d.z * k - v.z) * influence,

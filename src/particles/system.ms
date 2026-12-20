@@ -13,7 +13,8 @@ import {
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
-import { noise3, noiseDirection, shaderNoiseScale } from "./noise";
+import { NoiseDrift, noise3, noiseDirection, noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
+import { vec4f } from "../shader/std";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
 import { TrailRings } from "./trailRing";
 
@@ -185,7 +186,7 @@ export struct ParticleSystem {
 	emitterVelocity: Vec3;
 	arcPhase: float64;
 	radiusPhase: float64;
-	noiseScroll: float32;
+	noiseScroll: float64;
 	noiseOffset: float32;
 	// Godot's TIME for turbulence: the frame's total time, the same for every step of a frame.
 	turbulenceTime: float64;
@@ -564,7 +565,7 @@ function step(ref sys: ParticleSystem, h64: float64): void {
 	sys.radiusPhase = sys.radiusPhase
 		+ (sys.curves.radiusSpeed.evaluate(normalizedTime(sys), 0.0) as float64) * h64;
 	if (sys.asset.noise.enabled) {
-		sys.noiseScroll = sys.noiseScroll + sys.curves.noiseScroll.evaluate(normalizedTime(sys), 0.0) * h;
+		sys.noiseScroll = sys.noiseScroll + (sys.curves.noiseScroll.evaluate(normalizedTime(sys), 0.0) as float64) * h64;
 	}
 	if (sys.playing) { advanceTime(sys, h64); }
 	sys.trails.drainOrphans(h);
@@ -945,16 +946,14 @@ function intoSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3): 
 	return v;
 }
 
-function noiseAt(sys: ParticleSystem, p: Vec3): Vec3 {
+function noiseAt(sys: ParticleSystem, p: Vec3, drift: NoiseDrift): Vec3 {
 	const n: Borrow<NoiseModule> = sys.asset.noise;
 	let sum: Vec3 = vec3(0.0, 0.0, 0.0);
 	let amplitude: float32 = 1.0;
 	let frequency: float32 = n.frequency;
 	let total: float32 = 0.0;
 	for (let o = 0; o < n.octaveCount; o++) {
-		const v: Vec3 = noise3(
-			p.x * frequency + sys.noiseOffset, p.y * frequency, p.z * frequency, sys.noiseScroll,
-		);
+		const v: Vec3 = noise3(vec4f(p.x * frequency, p.y * frequency, p.z * frequency, 0.0), drift);
 		sum = sum + v.scaled(amplitude);
 		total = total + amplitude;
 		amplitude = amplitude * n.octaveMultiplier;
@@ -1014,7 +1013,8 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 	const noise = asset.noise;
 	const turbulence = asset.turbulence;
 	const turbulenceScale: float32 = shaderNoiseScale(turbulence.noiseScale);
-	const turbulenceTime: float32 = sys.turbulenceTime as float32;
+	const toTurbulence: NoiseDrift = turbulenceDrift(sys.turbulenceTime, turbulence.noiseSpeed, turbulence.noiseSpeedRandom);
+	const toNoise: NoiseDrift = noiseDrift(sys.noiseOffset as float64, 0.0, 0.0, sys.noiseScroll);
 	const inheritCurrent: boolean = asset.inheritVelocity.enabled && !local
 		&& asset.inheritVelocity.mode == InheritVelocityMode.Current;
 	const collision = asset.collision;
@@ -1112,7 +1112,7 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 		let noiseSize: float32 = 1.0;
 		if (noise.enabled) {
 			const r: float32 = unitDraw(seed, DRAW_NOISE);
-			let n: Vec3 = noiseAt(sys, pos);
+			let n: Vec3 = noiseAt(sys, pos, toNoise);
 			if (noise.remapEnabled) {
 				n = vec3(
 					c.noiseRemapX.evaluate((n.x + 1.0) * 0.5, r),
@@ -1151,8 +1151,7 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 		// Godot steers after its forces and damping, before the velocity limit (cpp:1039-1062).
 		if (turbulence.enabled && dt > 0.0) {
 			const k: float32 = saturate(c.turbulenceInfluence.evaluate(tN, unitDraw(seed, DRAW_TURBULENCE)));
-			const toward: Vec3 = noiseDirection(pos, turbulenceTime, turbulence.noiseStrength,
-				turbulenceScale, turbulence.noiseSpeed, turbulence.noiseSpeedRandom);
+			const toward: Vec3 = noiseDirection(pos, turbulence.noiseStrength, turbulenceScale, toTurbulence);
 			vel = steered(vel, toward, k);
 			animated = steered(animated, toward, k);
 		}

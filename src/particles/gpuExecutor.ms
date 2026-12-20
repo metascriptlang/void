@@ -91,7 +91,8 @@ function cell(column: int32, stride: uint32, slot: uint32): uint32 {
 export function simInitCs(input: SimInput, b: InitBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
-		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		counts: b.params.counts,
 		words: b.params.words,
 	};
 	const k = input.id.x;
@@ -116,7 +117,8 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
-		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		counts: b.params.counts,
 		words: b.params.words,
 	};
 	if (input.id.x != 0) { return; }
@@ -129,7 +131,8 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
-		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		counts: b.params.counts,
 		words: b.params.words,
 	};
 	const k = input.id.x;
@@ -163,7 +166,8 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 export function simFinishCs(input: SimInput, b: FinishBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
-		turbulenceSpeed: b.params.turbulenceSpeed, lifetime: b.params.lifetime, counts: b.params.counts,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		counts: b.params.counts,
 		words: b.params.words,
 	};
 	if (input.id.x != 0) { return; }

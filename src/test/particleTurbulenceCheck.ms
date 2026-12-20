@@ -1,7 +1,7 @@
 import { Vec3, vec3, identity } from "../math/math3d";
 import { ParticleSystemAsset } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
-import { noiseDirection, shaderNoiseScale, turbulenceDirection } from "../particles/noise";
+import { NoiseDrift, curlNoise, noiseDirection, noiseDrift, shaderNoiseScale, turbulenceDirection, turbulenceDrift } from "../particles/noise";
 import { computeModule } from "../shader/descriptor";
 import { glslComputeIr } from "../shader/emit";
 import { Vec3u, Vec4f, access, binding, builtin, vec3f, vec4f } from "../shader/std";
@@ -69,8 +69,8 @@ function velocityOf(sys: ParticleSystem): Vec3 {
 
 function towardAt(sys: ParticleSystem, at: Vec3): Vec3 {
 	const t = sys.asset.turbulence;
-	return noiseDirection(at, sys.turbulenceTime as float32, t.noiseStrength, shaderNoiseScale(t.noiseScale),
-		t.noiseSpeed, t.noiseSpeedRandom);
+	return noiseDirection(at, t.noiseStrength, shaderNoiseScale(t.noiseScale),
+		turbulenceDrift(sys.turbulenceTime, t.noiseSpeed, t.noiseSpeedRandom));
 }
 
 function godotMix(v: Vec3, toward: Vec3, k: float32): Vec3 {
@@ -142,9 +142,10 @@ struct TurbulenceInput {
 	@builtin(globalInvocationId) id: Vec3u;
 }
 
-// `position.w` carries the frame's TIME.
 struct TurbulenceCell {
 	position: Vec4f;
+	driftCell: Vec4f;
+	driftFraction: Vec4f;
 	direction: Vec4f;
 }
 
@@ -154,15 +155,77 @@ struct TurbulenceBindings {
 
 function turbulenceCs(input: TurbulenceInput, b: TurbulenceBindings): void {
 	const p = b.cells[input.id.x].position;
-	const d = turbulenceDirection(vec3f(p.x, p.y, p.z), p.w, 1.0, 4.0, vec3f(1.0, 0.5, 0.25), 0.2);
+	const drift: NoiseDrift = { cell: b.cells[input.id.x].driftCell, fraction: b.cells[input.id.x].driftFraction };
+	const d = turbulenceDirection(vec3f(p.x, p.y, p.z), 1.0, 4.0, drift);
 	b.cells[input.id.x].direction = vec4f(d.x, d.y, d.z, 0.0);
 }
 
 test "the turbulence field the CPU simulation steers by lowers to a compute kernel and runs as one on the CPU" {
 	assert computeModule(glslComputeIr(turbulenceCs, [64, 1, 1]), []).ok;
-	let b: TurbulenceBindings = { cells: [{ position: vec4f(0.3, -0.7, 1.1, 0.5), direction: vec4f(0.0) }] };
+	const drift = turbulenceDrift(0.5, vec3(1.0, 0.5, 0.25), 0.2);
+	let b: TurbulenceBindings = {
+		cells: [{ position: vec4f(0.3, -0.7, 1.1, 0.0), driftCell: drift.cell, driftFraction: drift.fraction, direction: vec4f(0.0) }],
+	};
 	turbulenceCs({ id: { x: 0, y: 0, z: 0 } }, b);
-	const cpu: Vec3 = noiseDirection(vec3(0.3, -0.7, 1.1), 0.5, 1.0, 4.0, vec3(1.0, 0.5, 0.25), 0.2);
+	const cpu: Vec3 = noiseDirection(vec3(0.3, -0.7, 1.1), 1.0, 4.0, drift);
 	const d = b.cells[0].direction;
 	assert d.x == cpu.x && d.y == cpu.y && d.z == cpu.z;
+}
+
+function unitAt(i: int32, k: int32): float32 {
+	const h: uint32 = (((i * 7919 + k * 104729) as uint32) * 2654435761) >> 8;
+	return (h as float32) / 16777216.0;
+}
+
+function randomPoint(i: int32): Vec4f {
+	return vec4f(unitAt(i, 0) * 20.0, unitAt(i, 1) * 20.0, unitAt(i, 2) * 20.0, unitAt(i, 3));
+}
+
+// Mean cosine between the curl at a point and at the point `lag` along x.
+function swirlCosine(lag: float32, drift: NoiseDrift): float64 {
+	let sum = 0.0;
+	for (let i = 0; i < 4000; i++) {
+		const p = randomPoint(i);
+		const a = curlNoise(p, 0.0, drift);
+		const b = curlNoise(vec4f(p.x + lag, p.y, p.z, p.w), 0.0, drift);
+		sum += (a.x * b.x + a.y * b.y + a.z * b.z) as float64;
+	}
+	return sum / 4000.0;
+}
+
+// Mean turn of the curl over 1e-4 along x, in radians.
+function meanTurn(drift: NoiseDrift): float64 {
+	let sum = 0.0;
+	for (let i = 0; i < 2000; i++) {
+		const p = randomPoint(i);
+		const a = curlNoise(p, 0.0, drift);
+		const b = curlNoise(vec4f(p.x + 0.0001, p.y, p.z, p.w), 0.0, drift);
+		sum += Math.acos(Math.min(1.0, (a.x * b.x + a.y * b.y + a.z * b.z) as float64));
+	}
+	return sum / 2000.0;
+}
+
+// Godot's field measured 0.902 at 0.1 and 0.643 at 0.25 (ledger gpu-executor.md R10); the integer
+// hash keeps the swirl that size.
+test "the turbulence swirls keep the size Godot's field had" {
+	const still = noiseDrift(0.0, 0.0, 0.0, 0.0);
+	const near01 = swirlCosine(0.1, still);
+	const near025 = swirlCosine(0.25, still);
+	assert near01 > 0.87 && near01 < 0.95;
+	assert near025 > 0.6 && near025 < 0.72;
+}
+
+test "the field stays as smooth after ten hours of drift as at the start" {
+	const start = meanTurn(turbulenceDrift(0.0, vec3(0.3, 0.1, 0.2), 0.2));
+	const late = meanTurn(turbulenceDrift(36000.0, vec3(0.3, 0.1, 0.2), 0.2));
+	assert start < 0.002 && late < 0.002;
+}
+
+test "a drift across the 2^16 wrap of the lattice moves the field continuously" {
+	const p = vec4f(0.4, 0.2, 0.7, 0.0);
+	for (const w of [65535.9, 131071.9999, 131072.0, 262143.9999]) {
+		const a = curlNoise(p, 0.0, noiseDrift(0.0, 0.0, 0.0, w));
+		const b = curlNoise(p, 0.0, noiseDrift(0.0, 0.0, 0.0, w + 0.0002));
+		assert a.x * b.x + a.y * b.y + a.z * b.z > 0.999;
+	}
 }
