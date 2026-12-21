@@ -58,9 +58,9 @@ export function gpuSimGap(a: ParticleSystemAsset): string {
 }
 
 // The first part of `a` the GPU blocks of simBlocks.ms do not run, or "": a point emitter with a
-// constant rate, lifetimes between two constants, a constant speed, scene gravity, turbulence, size
-// and colour over lifetime when their curves fit the GPU table (simTables.ms), in world space, drawn
-// as billboards.
+// constant rate, lifetimes between two constants, a constant speed and start size, scene gravity,
+// a world-space force over lifetime, turbulence, size and colour over lifetime when their curves fit
+// the GPU table (simTables.ms), in world space, drawn as billboards.
 export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.main.simulationSpace != SimulationSpace.World) { return "main.simulationSpace other than World"; }
 	if (a.main.prewarm) { return "main.prewarm"; }
@@ -70,7 +70,10 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.main.gravityModifier.mode != CurveMode.Constant) { return "main.gravityModifier other than a constant"; }
 	if (a.main.startDelay.mode != CurveMode.Constant || a.main.startDelay.scalar != 0.0) { return "main.startDelay"; }
 	if (a.main.startRotation3D || a.main.startRotationZ.mode != CurveMode.Constant || a.main.startRotationZ.scalar != 0.0) { return "main.startRotation"; }
-	if (a.main.startSize3D || a.main.startSizeX.mode != CurveMode.Constant) { return "main.startSize other than one constant"; }
+	if (a.main.startSizeX.mode != CurveMode.Constant || (a.main.startSize3D &&
+		(a.main.startSizeY.mode != CurveMode.Constant || a.main.startSizeZ.mode != CurveMode.Constant))) {
+		return "main.startSize other than constants";
+	}
 	if (a.main.startColor.mode != GradientKind.Color) { return "main.startColor other than one colour"; }
 	if (a.emission.bursts.length > 0) { return "emission.bursts"; }
 	if (a.emission.rateOverTime.mode != CurveMode.Constant) { return "emission.rateOverTime other than a constant"; }
@@ -80,7 +83,8 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.limitVelocityOverLifetime.enabled) { return "limitVelocityOverLifetime"; }
 	if (a.inheritVelocity.enabled) { return "inheritVelocity"; }
 	if (a.lifetimeByEmitterSpeed.enabled) { return "lifetimeByEmitterSpeed"; }
-	if (a.forceOverLifetime.enabled) { return "forceOverLifetime"; }
+	if (a.forceOverLifetime.enabled && a.forceOverLifetime.space != SimulationSpace.World) { return "forceOverLifetime in local space"; }
+	if (a.forceOverLifetime.enabled && a.forceOverLifetime.randomized) { return "forceOverLifetime.randomized"; }
 	if (a.externalForces.enabled) { return "externalForces"; }
 	if (a.colorBySpeed.enabled) { return "colorBySpeed"; }
 	if (a.sizeBySpeed.enabled) { return "sizeBySpeed"; }
@@ -100,7 +104,7 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.renderer.renderMode != RenderMode.Billboard) { return "renderer.renderMode other than Billboard"; }
 	if (a.renderer.alignment != RenderAlignment.View) { return "renderer.alignment other than View"; }
 	if (a.space2D) { return "space2D"; }
-	if (a.sizeOverLifetime.enabled || a.colorOverLifetime.enabled || a.turbulence.enabled) {
+	if (a.sizeOverLifetime.enabled || a.colorOverLifetime.enabled || a.turbulence.enabled || a.forceOverLifetime.enabled) {
 		const curves = compileCurves(a);
 		if (!curves.ok) { return "curves that do not compile"; }
 		const looks = simCurves(a, curves.value);

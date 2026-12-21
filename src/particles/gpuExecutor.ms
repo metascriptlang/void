@@ -9,7 +9,7 @@
 // list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
 
 import {
-	Column, DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead,
+	Column, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_SIZE_LIFE, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead,
 	moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
 } from "./simBlocks";
 import {
@@ -275,13 +275,21 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 		return;
 	}
 	let seed: uint32 = 0;
-	if (s.looks.x >= 0.0 || s.looks.w >= 0.0 || s.motion.x >= 0.0) { seed = b.seeds[slot].v; }
+	if (s.looks.x >= 0.0 || s.looks.w >= 0.0 || s.motion.x >= 0.0 || s.motion.y >= 0.0) { seed = b.seeds[slot].v; }
 	const tN = saturate(aged.age / aged.lifetime);
 	let influence = saturate(s.turbulence.z);
 	if (s.motion.x >= 0.0) {
 		influence = saturate(tableMinMaxCurve(b, s.motion.x as int32, tN, unitDraw(seed, DRAW_TURBULENCE)));
 	}
-	const p = moveParticle(aged, s, influence);
+	let force = vec3f(0.0, 0.0, 0.0);
+	if (s.motion.y >= 0.0) {
+		const r = unitDraw(seed, DRAW_FORCE);
+		force = vec3f(
+			tableMinMaxCurve(b, s.motion.y as int32, tN, r), tableMinMaxCurve(b, s.motion.z as int32, tN, r),
+			tableMinMaxCurve(b, s.motion.w as int32, tN, r),
+		);
+	}
+	const p = moveParticle(aged, s, influence, force);
 	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
 	b.columns[cell(POS_Y, stride, slot)].v = p.position.y;
 	b.columns[cell(POS_Z, stride, slot)].v = p.position.z;

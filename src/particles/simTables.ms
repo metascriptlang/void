@@ -23,7 +23,7 @@ export struct SimTables {
 // The tables of a system's curves and where each starts, -1 when off. `looks`: sizeOverLifetime's
 // x, y and z curves and colorOverLifetime's gradient; y and z are -1 when the axes are not
 // separate, and x's value scales all three. `motion`: x turbulence.influence, -1 when it is a
-// constant, which SimStep.turbulence carries.
+// constant, which SimStep.turbulence carries; y, z and w forceOverLifetime's x, y and z.
 export struct SimCurves {
 	tables: SimTables;
 	looks: Vec4f;
@@ -105,6 +105,11 @@ export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<Sim
 	if (a.colorOverLifetime.enabled) { looks.w = putMinMaxGradient(w, a.colorOverLifetime.color) as float32; }
 	if (a.turbulence.enabled && a.turbulence.influence.mode != CurveMode.Constant) {
 		motion.x = putMinMaxCurve(w, c.turbulenceInfluence) as float32;
+	}
+	if (a.forceOverLifetime.enabled) {
+		motion.y = putMinMaxCurve(w, c.forceX) as float32;
+		motion.z = putMinMaxCurve(w, c.forceY) as float32;
+		motion.w = putMinMaxCurve(w, c.forceZ) as float32;
 	}
 	if (w.used > SIM_TABLE_ROWS) {
 		return Result.err(`the curves the GPU runs need ${w.used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`);

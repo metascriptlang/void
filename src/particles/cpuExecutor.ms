@@ -3,7 +3,7 @@
 // through the blocks of simBlocks.ms that the GPU target's kernels call.
 
 import {
-	DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle,
+	DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_SIZE_LIFE, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle,
 	simParams, spawnSeed,
 } from "./simBlocks";
 import {
@@ -120,7 +120,10 @@ export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAs
 		const tN = saturate(aged.age / aged.lifetime);
 		const influence = s.motion.x >= 0.0 ?
 			saturate(c.turbulenceInfluence.evaluate(tN, unitDraw(sim.seeds[i], DRAW_TURBULENCE))) : saturate(s.turbulence.z);
-		const moved = moveParticle(aged, s, influence);
+		const r = unitDraw(sim.seeds[i], DRAW_FORCE);
+		const force = s.motion.y >= 0.0 ?
+			vec3f(c.forceX.evaluate(tN, r), c.forceY.evaluate(tN, r), c.forceZ.evaluate(tN, r)) : vec3f(0.0, 0.0, 0.0);
+		const moved = moveParticle(aged, s, influence, force);
 		storeParticle(sim, i, moved);
 		writeLooks(sim, i, s, moved, a, c);
 		i = i + 1;

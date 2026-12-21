@@ -14,11 +14,12 @@ import { Vec3f, Vec4f, cos, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../sha
 const DRAW_LIFETIME: uint32 = 1;
 const DRAW_DIRECTION_Z: uint32 = 41;
 const DRAW_DIRECTION_PHI: uint32 = 42;
-// T0's draws of colorOverLifetime, sizeOverLifetime and turbulence's influence, which both targets
-// read.
+// T0's draws of colorOverLifetime, sizeOverLifetime, turbulence's influence and forceOverLifetime,
+// which both targets read.
 export const DRAW_COLOR_LIFE: uint32 = 17;
 export const DRAW_SIZE_LIFE: uint32 = 19;
 export const DRAW_TURBULENCE: uint32 = 39;
+export const DRAW_FORCE: uint32 = 15;
 const TAU: float32 = 6.283185307179586;
 
 // One step's inputs, the same for every particle, as the vec4 rows a GL uniform block carries.
@@ -167,13 +168,13 @@ export function isDead(p: SimParticle): boolean {
 	return p.age > p.lifetime;
 }
 
-// Gravity, then Godot's turbulence (particle_process_material.cpp:1039-1062 @f62fdbde) at the
-// particle's `influence` in [0, 1], then the move, over the particle's step.
-export function moveParticle(p: SimParticle, s: SimParams, influence: float32): SimParticle {
+// forceOverLifetime's `force`, then gravity, as T0 adds them, then Godot's turbulence
+// (particle_process_material.cpp:1039-1062 @f62fdbde) at the particle's `influence` in [0, 1], then
+// the move, over the particle's step.
+export function moveParticle(p: SimParticle, s: SimParams, influence: float32, force: Vec3f): SimParticle {
 	const dt: float32 = p.pending >= 0.0 ? p.pending : s.gravity.w;
-	let v: Vec3f = vec3f(
-		p.velocity.x + s.gravity.x * dt, p.velocity.y + s.gravity.y * dt, p.velocity.z + s.gravity.z * dt,
-	);
+	const pushed: Vec3f = vec3f(p.velocity.x + force.x * dt, p.velocity.y + force.y * dt, p.velocity.z + force.z * dt);
+	let v: Vec3f = vec3f(pushed.x + s.gravity.x * dt, pushed.y + s.gravity.y * dt, pushed.z + s.gravity.z * dt);
 	if (influence > 0.0) {
 		const drift: NoiseDrift = { cell: s.driftCell, fraction: s.driftFraction };
 		const d: Vec3f = turbulenceDirection(p.position, s.turbulence.x, s.turbulence.y, drift);

@@ -11,7 +11,7 @@ import {
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
 	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget} from "./asset";
 import { SimTargetError, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
-import { DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, DRAW_TURBULENCE } from "./simBlocks";
+import { DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_SIZE_LIFE, DRAW_TURBULENCE } from "./simBlocks";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
@@ -196,7 +196,6 @@ const DRAW_GRAVITY: uint32 = 11;
 const DRAW_VELOCITY: uint32 = 12;
 const DRAW_LIMIT: uint32 = 13;
 const DRAW_INHERIT: uint32 = 14;
-const DRAW_FORCE: uint32 = 15;
 const DRAW_NOISE: uint32 = 16;
 const DRAW_COLOR_SPEED: uint32 = 18;
 const DRAW_SIZE_SPEED: uint32 = 20;
@@ -1568,6 +1567,8 @@ when (!webgl2 && !voidDummy) {
 		const turbulence = a.turbulence;
 		const g: float32 = a.main.gravityModifier.scalar;
 		const size: float32 = Math.max(0.0, a.main.startSizeX.scalar);
+		const sizeY: float32 = a.main.startSize3D ? Math.max(0.0, a.main.startSizeY.scalar) : size;
+		const sizeZ: float32 = a.main.startSize3D ? Math.max(0.0, a.main.startSizeZ.scalar) : size;
 		const c = a.main.startColor.maxColor;
 		const step: SimStep = {
 			gravity: vec3f(sys.gravity.x * g, sys.gravity.y * g, sys.gravity.z * g),
@@ -1586,7 +1587,7 @@ when (!webgl2 && !voidDummy) {
 			ageStep: rate > 0.0 ? 1.0 / rate : 0.0,
 			spawnCount: spawns as uint32,
 			systemSeed: sys.systemSeed,
-			startSize: vec3f(size, size, size),
+			startSize: vec3f(size, sizeY, sizeZ),
 			startColor: vec4f(c.r, c.g, c.b, c.a),
 			looks: gpuSimCurves[sys.gpuSim].looks,
 			motion: gpuSimCurves[sys.gpuSim].motion,
