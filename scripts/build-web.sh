@@ -83,7 +83,7 @@ buildJs() {
 	echo "$target → $dest"
 }
 
-PRELOAD="${VOID_WEB_PRELOAD---preload-file assets/test.png --preload-file assets/font.ttf}"
+PRELOAD="${VOID_WEB_PRELOAD---preload-file assets/test.png}"
 case " $BACKENDS " in *" wgpu "*)
 	build wgpu webgpu "$DEST/wgpu" ;;
 esac
