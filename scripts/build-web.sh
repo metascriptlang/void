@@ -51,14 +51,18 @@ esac
 build() {
 	target="$1"; api="$2"; dest="$3"; out="out/release/$target"
 	mkdir -p "$out"
-	rm -f "$out/$NAME.js" "$out/$NAME.wasm" "$out/$NAME.data"
+	rm -rf "$out/$NAME.js" "$out/$NAME.wasm" "$out/$NAME.data" "$out/shipped"
 	for i in 1 2 3 4; do
 		"$MSC" build $MSC_FLAGS "$ENTRY" --os=emcc "-d:$api" --passC="$EXTRA_PASSC" --passL="$PRELOAD" \
-			--output="$out/$NAME.js" >"$LOG_DIR/void_web_$target.log" 2>&1 || true
+			--output="$out/$NAME.js" --depfile="$out/inputs.d" >"$LOG_DIR/void_web_$target.log" 2>&1 || true
 		if grep -q "Built" "$LOG_DIR/void_web_$target.log" && [ -f "$out/$NAME.wasm" ]; then
-			mkdir -p "$dest"
-			cp "$out/$NAME.js" "$out/$NAME.wasm" "$dest/"
-			[ -z "$PRELOAD" ] || cp "$out/$NAME.data" "$dest/"
+			# The files the program names with asset(), such as the default font, go beside the page.
+			"$SHIP" "$out/inputs.d" "$out/$NAME.js" "$out/shipped" >>"$LOG_DIR/void_web_$target.log" 2>&1 \
+				|| { echo "$target packaging FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
+			mkdir -p "$dest" "$DEST/assets"
+			cp "$out/shipped/$NAME.js" "$out/shipped/$NAME.wasm" "$dest/"
+			[ -z "$PRELOAD" ] || cp "$out/shipped/$NAME.data" "$dest/"
+			for shipped in "$out/shipped/assets/"*; do [ ! -e "$shipped" ] || cp "$shipped" "$DEST/assets/"; done
 			echo "$target → $dest (attempt $i)"
 			return 0
 		fi
@@ -69,11 +73,12 @@ build() {
 # The JS build needs no emscripten: msc emits the bundle, scripts/jsMinify.sh ships it, and the files
 # the demo reads go beside it for the page to fetch (a browser has no files).
 JS_ENTRY="${VOID_WEB_JS_ENTRY:-src/examples/main2dWeb.jms}"
-JS_ASSETS="${VOID_WEB_JS_ASSETS-assets/test.png assets/font.ttf}"
+JS_ASSETS="${VOID_WEB_JS_ASSETS-assets/test.png}"
 buildJs() {
 	target="$1"; api="$2"; dest="$3"
 	jsName="$(basename "$JS_ENTRY")"; jsName="${jsName%.*}"
-	"$MSC" build $MSC_FLAGS "$JS_ENTRY" --target=js "-d:$api" --output="out/release/$jsName-$target.js" \
+	# asset() cannot package a --target=js program yet (docs/ASSETS.md, Ceilings): the font goes in it.
+	"$MSC" build $MSC_FLAGS "$JS_ENTRY" --target=js "-d:$api" -d:voidBuiltInFont --output="out/release/$jsName-$target.js" \
 		>"$LOG_DIR/void_web_$target.log" 2>&1 \
 		|| { echo "$target FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
 	mkdir -p "$dest/assets"
@@ -84,6 +89,11 @@ buildJs() {
 }
 
 PRELOAD="${VOID_WEB_PRELOAD---preload-file assets/test.png}"
+SHIP="out/release/shipAssets"
+case " $BACKENDS " in *" wgpu "*|*" gl "*)
+	"$MSC" build src/loader/shipAssets.ms --release --output="$SHIP" >"$LOG_DIR/void_web_ship.log" 2>&1 \
+		|| { echo "shipAssets FAILED — see $LOG_DIR/void_web_ship.log"; exit 1; } ;;
+esac
 case " $BACKENDS " in *" wgpu "*)
 	build wgpu webgpu "$DEST/wgpu" ;;
 esac
