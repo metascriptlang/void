@@ -2,7 +2,10 @@
 // MinMaxCurve, Gradient and MinMaxGradient, as authored, plus the compiled forms the simulation
 // evaluates. Authored values keep Unity's serialized shape so an importer is a rename.
 
-import { srgbToLinear, linearToSrgb } from "../math/math3d";
+import {
+	SEGMENT_BEZIER, SEGMENT_CUBIC, SEGMENT_STEP, keyColorMix, segmentValue,
+} from "./curveRows";
+import { Vec4f, vec3f, vec4f } from "../shader/std";
 
 export enum WeightedMode {
 	None,
@@ -104,7 +107,6 @@ export enum CurveError {
 
 export const MAX_GRADIENT_KEYS: int32 = 8;
 const ONE_THIRD: float32 = (1.0 / 3.0) as float32;
-const BEZIER_STEPS: int32 = 24;
 
 export const WHITE: ParticleColor = { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
 
@@ -188,22 +190,13 @@ export function gradientOf(gradient: Gradient): MinMaxGradient {
 
 // ---- compiled forms ----
 
-// One curve segment from t0 to t0 + 1/invSpan: a cubic in the local s, or a step, or a weighted
-// Bezier whose x must be solved for s.
+// One curve segment from t0 to t0 + 1/invSpan, as the rows curveRows.ms segmentValue reads: A
+// (t0, invSpan, kind, x1), B the cubic in the local s (a, b, c, d), C a weighted Bezier's
+// (x2, y1, y2, y3).
 export struct CurveSegment {
-	t0: float32;
-	invSpan: float32;
-	a: float32;
-	b: float32;
-	c: float32;
-	d: float32;
-	step: boolean;
-	bezier: boolean;
-	x1: float32;
-	x2: float32;
-	y1: float32;
-	y2: float32;
-	y3: float32;
+	a: Vec4f;
+	b: Vec4f;
+	c: Vec4f;
 }
 
 export struct CompiledCurve {
@@ -263,19 +256,9 @@ export function compile(this curve: AnimationCurve): Result<CompiledCurve, Curve
 		const m0: float32 = step ? 0.0 : k0.outSlope * span;
 		const m1: float32 = step ? 0.0 : k1.inSlope * span;
 		segments.push({
-			t0: k0.time,
-			invSpan: 1.0 / span,
-			a: 2.0 * k0.value + m0 - 2.0 * k1.value + m1,
-			b: -3.0 * k0.value - 2.0 * m0 + 3.0 * k1.value - m1,
-			c: m0,
-			d: k0.value,
-			step: step,
-			bezier: bezier,
-			x1: w0,
-			x2: 1.0 - w1,
-			y1: k0.value + w0 * m0,
-			y2: k1.value - w1 * m1,
-			y3: k1.value,
+			a: vec4f(k0.time, 1.0 / span, step ? SEGMENT_STEP : bezier ? SEGMENT_BEZIER : SEGMENT_CUBIC, w0),
+			b: vec4f(2.0 * k0.value + m0 - 2.0 * k1.value + m1, -3.0 * k0.value - 2.0 * m0 + 3.0 * k1.value - m1, m0, k0.value),
+			c: vec4f(1.0 - w1, k0.value + w0 * m0, k1.value - w1 * m1, k1.value),
 		});
 	}
 	return Result.ok({
@@ -288,22 +271,6 @@ export function compile(this curve: AnimationCurve): Result<CompiledCurve, Curve
 	});
 }
 
-function bezier1(p0: float32, p1: float32, p2: float32, p3: float32, u: float32): float32 {
-	const v: float32 = 1.0 - u;
-	return v * v * v * p0 + 3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + u * u * u * p3;
-}
-
-// The weighted segment: x(u) = s is solved by bisection (x is monotonic for weights in 0..1).
-function bezierAt(seg: CurveSegment, s: float32): float32 {
-	let low: float32 = 0.0;
-	let high: float32 = 1.0;
-	for (let i = 0; i < BEZIER_STEPS; i++) {
-		const mid: float32 = (low + high) * 0.5;
-		if (bezier1(0.0, seg.x1, seg.x2, 1.0, mid) < s) { low = mid; } else { high = mid; }
-	}
-	return bezier1(seg.d, seg.y1, seg.y2, seg.y3, (low + high) * 0.5);
-}
-
 // Clamped at both ends, as particle curves always are.
 export function evaluate(this curve: CompiledCurve, t: float32): float32 {
 	if (curve.empty) { return 0.0; }
@@ -311,12 +278,9 @@ export function evaluate(this curve: CompiledCurve, t: float32): float32 {
 	if (!(t < curve.last)) { return curve.lastValue; }
 	const n: int32 = curve.segments.length as int32;
 	let i: int32 = 0;
-	while (i + 1 < n && curve.segments[i + 1].t0 <= t) { i = i + 1; }
+	while (i + 1 < n && curve.segments[i + 1].a.x <= t) { i = i + 1; }
 	const seg: CurveSegment = curve.segments[i];
-	const s: float32 = (t - seg.t0) * seg.invSpan;
-	if (seg.step) { return seg.d; }
-	if (seg.bezier) { return bezierAt(seg, s); }
-	return ((seg.a * s + seg.b) * s + seg.c) * s + seg.d;
+	return segmentValue(seg.a, seg.b, seg.c, t);
 }
 
 export function compile(this value: MinMaxCurve): Result<CompiledMinMaxCurve, CurveError> {
@@ -384,67 +348,11 @@ export function validate(this gradient: Gradient): Result<int32, CurveError> {
 	return Result.ok(colors);
 }
 
-function toSpace(c: ParticleColor, space: ParticleColorSpace): ParticleColor {
-	if (space == ParticleColorSpace.Gamma) { return c; }
-	return { r: srgbToLinear(c.r), g: srgbToLinear(c.g), b: srgbToLinear(c.b), a: c.a };
-}
-
-function fromSpace(c: ParticleColor, space: ParticleColorSpace): ParticleColor {
-	if (space == ParticleColorSpace.Gamma) { return c; }
-	return { r: linearToSrgb(c.r), g: linearToSrgb(c.g), b: linearToSrgb(c.b), a: c.a };
-}
-
-function cubeRoot(v: float32): float32 {
-	if (v < 0.0) { return -(Math.pow(-v, 1.0 / 3.0) as float32); }
-	return Math.pow(v, 1.0 / 3.0) as float32;
-}
-
-// Oklab mix of two sRGB colours, Unity's PerceptualBlend.
-function oklabMix(a: ParticleColor, b: ParticleColor, u: float32): ParticleColor {
-	const la: ParticleColor = toOklab(a);
-	const lb: ParticleColor = toOklab(b);
-	return fromOklab({
-		r: la.r + (lb.r - la.r) * u, g: la.g + (lb.g - la.g) * u, b: la.b + (lb.b - la.b) * u, a: 1.0,
-	});
-}
-
-function toOklab(c: ParticleColor): ParticleColor {
-	const r: float32 = srgbToLinear(c.r);
-	const g: float32 = srgbToLinear(c.g);
-	const b: float32 = srgbToLinear(c.b);
-	const l: float32 = cubeRoot(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-	const m: float32 = cubeRoot(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-	const s: float32 = cubeRoot(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-	return {
-		r: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-		g: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-		b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
-		a: 1.0,
-	};
-}
-
-function fromOklab(c: ParticleColor): ParticleColor {
-	const l0: float32 = c.r + 0.3963377774 * c.g + 0.2158037573 * c.b;
-	const m0: float32 = c.r - 0.1055613458 * c.g - 0.0638541728 * c.b;
-	const s0: float32 = c.r - 0.0894841775 * c.g - 1.2914855480 * c.b;
-	const l: float32 = l0 * l0 * l0;
-	const m: float32 = m0 * m0 * m0;
-	const s: float32 = s0 * s0 * s0;
-	return {
-		r: clamp01(linearToSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)),
-		g: clamp01(linearToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)),
-		b: clamp01(linearToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)),
-		a: 1.0,
-	};
-}
-
 function mixRgb(a: ParticleColor, b: ParticleColor, u: float32, g: Gradient): ParticleColor {
-	if (g.mode == GradientMode.PerceptualBlend) { return oklabMix(a, b, u); }
-	const x: ParticleColor = toSpace(a, g.colorSpace);
-	const y: ParticleColor = toSpace(b, g.colorSpace);
-	return fromSpace({
-		r: x.r + (y.r - x.r) * u, g: x.g + (y.g - x.g) * u, b: x.b + (y.b - x.b) * u, a: 1.0,
-	}, g.colorSpace);
+	const c = keyColorMix(
+		vec3f(a.r, a.g, a.b), vec3f(b.r, b.g, b.b), u, (g.mode as int32) as float32, (g.colorSpace as int32) as float32,
+	);
+	return { r: c.x, g: c.y, b: c.z, a: 1.0 };
 }
 
 function colorAt(g: Gradient, t: float32): ParticleColor {
