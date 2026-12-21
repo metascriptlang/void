@@ -27,6 +27,19 @@ when (webgpu) {
 
 extern function voidWebInstall(): void;
 
+let firstFrameWaits: (() => boolean)[] = [];
+
+// voidRun's init and first frame wait until `ready` answers true, asked once per animation frame
+// (platform/web/window.c), as Flutter web's first frame waits on its fonts beside the renderer
+// (engine initialization.dart:165-170). A page cannot block, so nothing else waits.
+export function holdFirstFrame(ready: () => boolean): void { firstFrameWaits.push(ready); }
+
+@exportName("voidWebFirstFrameReady")
+export function exportFirstFrameReady(): int32 {
+	firstFrameWaits = firstFrameWaits.filter((ready: () => boolean): boolean => !ready());
+	return firstFrameWaits.length == 0 ? 1 : 0;
+}
+
 export type ViewId = int32;
 export const ViewInvalid: ViewId = 0 as int32;
 

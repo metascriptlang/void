@@ -745,6 +745,15 @@ static void setEventHandlers(bool on) {
 #endif
 }
 
+// Answers whether what voidRun's first frame waits for has arrived, such as the default font
+// (holdFirstFrame, host/gpu.wms).
+int voidWebFirstFrameReady(void);
+
+static void frameUnlessHeld(void) {
+	if (!voidWindow.initCalled && !voidWebFirstFrameReady()) return;
+	voidWindowFrame();
+}
+
 static bool animationFrame(double time, void *userData) {
 	(void)userData;
 	voidFrameTimingUpdate(&voidWindow.timing, time / 1000.0);
@@ -757,14 +766,14 @@ static bool animationFrame(double time, void *userData) {
 		initGpu();
 	}
 	if (s.wgpu.initDone) {
-		voidWindowFrame();
+		frameUnlessHeld();
 		if (s.wgpu.swapchainView) {
 			wgpuTextureViewRelease(s.wgpu.swapchainView);
 			s.wgpu.swapchainView = NULL;
 		}
 	}
 #else
-	voidWindowFrame();
+	frameUnlessHeld();
 #endif
 	if (voidWindow.quitRequested) voidWindowAskQuit();
 	if (!voidWindow.quitOrdered) return true;
