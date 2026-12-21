@@ -48,6 +48,7 @@ when (voidSprites) {
 	import "./spriteOffCheck";
 }
 import "./fontOracleCheck";
+import "./defaultFontCheck";
 import "./sfntBoundsCheck";
 import "./sfntCmapCheck";
 import "./sfntPortCheck";
