@@ -6,7 +6,7 @@
 
 import { CpuSimState, loadParticle, stepCpu } from "../particles/cpuExecutor";
 import { SimStep } from "../particles/simBlocks";
-import { SimLooks, noLooks, simLooks } from "../particles/simTables";
+import { SimCurves, noCurves, simCurves } from "../particles/simTables";
 import { ParticleSystemAsset } from "../particles/asset";
 import { CompiledCurves, compileCurves } from "../particles/compiled";
 import {
@@ -35,7 +35,8 @@ function torch(spawnCount: uint32, influence: float32, time: float64): SimStep {
 		systemSeed: 0xC0FFEE,
 		startSize: vec3f(1.0, 1.0, 1.0),
 		startColor: vec4f(1.0, 1.0, 1.0, 1.0),
-		looks: noLooks().at,
+		looks: noCurves().looks,
+		motion: noCurves().motion,
 	};
 }
 
@@ -45,8 +46,8 @@ function curvesOf(a: ParticleSystemAsset): CompiledCurves {
 	return c.value;
 }
 
-function looksOf(a: ParticleSystemAsset, c: CompiledCurves): SimLooks {
-	const l = simLooks(a, c);
+function simCurvesOf(a: ParticleSystemAsset, c: CompiledCurves): SimCurves {
+	const l = simCurves(a, c);
 	if (!l.ok) { throw new Error(`particleExecutorCheck: ${l.error}`); }
 	return l.value;
 }
@@ -82,6 +83,8 @@ function looked(): ParticleSystemAsset {
 	};
 	a.colorOverLifetime.enabled = true;
 	a.colorOverLifetime.color = color;
+	a.turbulence.enabled = true;
+	a.turbulence.influence = twoCurves(0.9, { keys: [key(0.0, 0.0), key(1.0, 1.0)] }, { keys: [key(0.0, 0.2), stepped, weighted, key(1.0, 1.3)] });
 	return a;
 }
 
@@ -265,7 +268,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		let cpu = CpuSimState.create(4096);
 		for (let n = 0; n < 90; n++) {
 			const step = torch(n < 60 ? 70 : 0, 0.0, ((n as float32) * STEP) as float64);
-			stepGpu(gpu, step, noLooks().tables);
+			stepGpu(gpu, step, noCurves().tables);
 			stepCpu(cpu, step, plain, plainCurves);
 		}
 		doorSubmitFrame();
@@ -281,7 +284,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	test "the GPU table evaluates T0's curves and gradients to the same bits" {
 		const a = looked();
 		const curves = curvesOf(a);
-		const looks = looksOf(a, curves);
+		const looks = simCurvesOf(a, curves);
 		const b: UpdateBindings = {
 			params: simParams(torch(0, 0.0, 0.0), 16, 16, 0, 1), tables: looks.tables,
 			columns: [], seeds: [], dead: [], counters: [], readList: [], writeList: [],
@@ -291,12 +294,13 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 			const t = (i as float32) / 64.0;
 			const draws: float32[3] = [0.0, 0.37, 1.0];
 			for (const r of draws) {
-				if (tableMinMaxCurve(b, looks.at.x as int32, t, r) != curves.sizeX.evaluate(t, r)) { differ++; }
-				if (tableMinMaxCurve(b, looks.at.y as int32, t, r) != curves.sizeY.evaluate(t, r)) { differ++; }
-				if (tableMinMaxCurve(b, looks.at.z as int32, t, r) != curves.sizeZ.evaluate(t, r)) { differ++; }
-				const g = tableMinMaxGradient(b, looks.at.w as int32, t, r);
+				if (tableMinMaxCurve(b, looks.looks.x as int32, t, r) != curves.sizeX.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(b, looks.looks.y as int32, t, r) != curves.sizeY.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(b, looks.looks.z as int32, t, r) != curves.sizeZ.evaluate(t, r)) { differ++; }
+				const g = tableMinMaxGradient(b, looks.looks.w as int32, t, r);
 				const c = a.colorOverLifetime.color.evaluate(t, r);
 				if (g.x != c.r || g.y != c.g || g.z != c.b || g.w != c.a) { differ++; }
+				if (tableMinMaxCurve(b, looks.motion.x as int32, t, r) != curves.turbulenceInfluence.evaluate(t, r)) { differ++; }
 			}
 		}
 		if (differ != 0) { console.log(`particleExecutorCheck: ${differ} table values differ from T0's`); }
@@ -307,14 +311,14 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		openDoor();
 		const a = looked();
 		const curves = curvesOf(a);
-		const looks = looksOf(a, curves);
+		const looks = simCurvesOf(a, curves);
 		let gpu = GpuSimState.create(4096);
 		let cpu = CpuSimState.create(4096);
 		for (let n = 0; n < 90; n++) {
 			let step = torch(n < 60 ? 70 : 0, 0.0, ((n as float32) * STEP) as float64);
 			step.startSize = vec3f(0.5, 0.75, 1.25);
 			step.startColor = vec4f(0.9, 0.8, 0.7, 0.6);
-			step.looks = looks.at;
+			step.looks = looks.looks;
 			stepGpu(gpu, step, looks.tables);
 			stepCpu(cpu, step, a, curves);
 		}
@@ -330,26 +334,41 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 
 	// Turbulence steers by a chaotic field, so two targets an ulp apart part ways over many steps;
 	// the contract is one step from the same state (Niagara holds determinism per target only).
-	test "with turbulence one GPU step from the CPU target's state stays within the curl's float32 precision" {
+	// What broke, or "" when every particle held.
+	function turbulentStep(a: ParticleSystemAsset, curves: CompiledCurves, sc: SimCurves, what: string): string {
 		openDoor();
 		let gpu = GpuSimState.create(4096);
-		for (let n = 0; n < 60; n++) {
-			stepGpu(gpu, torch(70, 0.6, ((n as float32) * STEP) as float64), noLooks().tables);
-		}
+		const at = (n: float32): SimStep => {
+			let step = torch(70, 0.6, (n * STEP) as float64);
+			step.looks = sc.looks;
+			step.motion = sc.motion;
+			return step;
+		};
+		for (let n = 0; n < 60; n++) { stepGpu(gpu, at(n as float32), sc.tables); }
 		doorSubmitFrame();
 		let cpu = cpuOf(gpu);
-		const step = torch(70, 0.6, (60.0 * STEP) as float64);
-		stepGpu(gpu, step, noLooks().tables);
-		stepCpu(cpu, step, plain, plainCurves);
+		const step = at(60.0);
+		stepGpu(gpu, step, sc.tables);
+		stepCpu(cpu, step, a, curves);
 		doorSubmitFrame();
 		const alive = holdsCpu(gpu, cpu);
-		if (problem != "") { console.log(`particleExecutorCheck: broke ${problem}`); }
-		assert problem == "";
-		console.log(`particleExecutorCheck one turbulent step: ${alive} alive, relative |gpu - cpu| p50 ${percentile(0.5)} p99 ${percentile(0.99)} worst ${worst}`);
+		console.log(`particleExecutorCheck one turbulent step${what}: ${alive} alive, relative |gpu - cpu| p50 ${percentile(0.5)} p99 ${percentile(0.99)} worst ${worst}`);
 		// The curl is Godot's central difference of noise values 0.002 apart in float32, so a value's
 		// last bits move the direction by up to ~3e-3 (measured on Metal, p99 6.4e-4, worst 2.8e-3).
-		assert percentile(0.99) < 0.001 && worst < 0.01;
+		const held = problem != "" ? problem : percentile(0.99) < 0.001 && worst < 0.01 ? "" : "the curl's precision";
 		gpu.destroy();
 		doorShutdown();
+		if (held != "") { console.log(`particleExecutorCheck: broke ${held}`); }
+		return held;
+	}
+
+	test "with turbulence one GPU step from the CPU target's state stays within the curl's float32 precision" {
+		assert turbulentStep(plain, plainCurves, noCurves(), "") == "";
+	}
+
+	test "turbulence's influence over a curve steers each particle on the GPU as on the CPU" {
+		const a = looked();
+		const curves = curvesOf(a);
+		assert turbulentStep(a, curves, simCurvesOf(a, curves), " with an influence curve") == "";
 	}
 }

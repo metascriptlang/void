@@ -61,8 +61,9 @@ test "the gap names the first part the GPU blocks do not run" {
 	assert gpuBlocksGap(local).startsWith("main.simulationSpace");
 }
 
-test "size and colour over lifetime run on the GPU while their curves fit the GPU table" {
+test "size, colour and turbulence's influence over lifetime run on the GPU while their curves fit the GPU table" {
 	let a = torch();
+	a.turbulence.influence = curveOf(0.1, { keys: [key(0.25, 0.0), key(1.0, 1.0)] });
 	a.colorOverLifetime.enabled = true;
 	a.sizeOverLifetime.enabled = true;
 	a.sizeOverLifetime.x = curveOf(1.0, { keys: [key(0.0, 0.0), key(0.5, 1.0), key(1.0, 0.0)] });
@@ -70,7 +71,7 @@ test "size and colour over lifetime run on the GPU while their curves fit the GP
 	let long: AnimationCurve = { keys: [] };
 	for (let k = 0; k < 80; k++) { long.keys.push(key((k as float32) / 79.0, (k % 2) as float32)); }
 	a.sizeOverLifetime.x = curveOf(1.0, long);
-	assert gpuBlocksGap(a).startsWith("sizeOverLifetime and colorOverLifetime need ");
+	assert gpuBlocksGap(a).startsWith("the curves the GPU runs need ");
 }
 
 test "create records the choice: the CPU under Auto with no device, Gpu refused without compute" {
