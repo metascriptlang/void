@@ -98,8 +98,10 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 		words: b.params.words,
 	};
 	const k = input.id.x;
-	if (k >= min(simSpawnCount(s), atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v))) { return; }
-	const slot = b.dead[atomicSub(b.counters[COUNT_DEAD].v, 1) - 1].v;
+	const free = atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v);
+	if (k >= min(simSpawnCount(s), free)) { return; }
+	const top = atomicSub(b.counters[COUNT_DEAD].v, 1);
+	const slot = b.dead[top - 1].v;
 	const seed = spawnSeed(s, k);
 	const p = initParticle(s, seed, k);
 	const stride = simStride(s);
@@ -113,7 +115,8 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 	b.columns[cell(AGE, stride, slot)].v = p.age;
 	b.columns[cell(LIFETIME, stride, slot)].v = p.lifetime;
 	b.columns[cell(PENDING, stride, slot)].v = p.pending;
-	b.readList[atomicAdd(b.counters[simReadSlot(s)].v, 1)].v = slot;
+	const listed = atomicAdd(b.counters[simReadSlot(s)].v, 1);
+	b.readList[listed].v = slot;
 }
 
 export function simArgsCs(input: SimInput, b: ArgsBindings): void {
@@ -138,7 +141,8 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 		words: b.params.words,
 	};
 	const k = input.id.x;
-	if (k >= atomicLoad(b.counters[simReadSlot(s)].v)) { return; }
+	const alive = atomicLoad(b.counters[simReadSlot(s)].v);
+	if (k >= alive) { return; }
 	const slot = b.readList[k].v;
 	const stride = simStride(s);
 	const loaded: SimParticle = {
@@ -151,7 +155,8 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	const aged = ageParticle(loaded, s);
 	if (isDead(aged)) {
 		b.columns[cell(AGE, stride, slot)].v = aged.age;
-		b.dead[atomicAdd(b.counters[COUNT_DEAD].v, 1)].v = slot;
+		const top = atomicAdd(b.counters[COUNT_DEAD].v, 1);
+		b.dead[top].v = slot;
 		return;
 	}
 	const p = moveParticle(aged, s);
@@ -163,7 +168,8 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	b.columns[cell(VEL_Z, stride, slot)].v = p.velocity.z;
 	b.columns[cell(AGE, stride, slot)].v = p.age;
 	b.columns[cell(PENDING, stride, slot)].v = p.pending;
-	b.writeList[atomicAdd(b.counters[simWriteSlot(s)].v, 1)].v = slot;
+	const listed = atomicAdd(b.counters[simWriteSlot(s)].v, 1);
+	b.writeList[listed].v = slot;
 }
 
 export function simFinishCs(input: SimInput, b: FinishBindings): void {
@@ -174,9 +180,11 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 		words: b.params.words,
 	};
 	if (input.id.x != 0) { return; }
-	atomicStore(b.counters[COUNT_DEAD_SNAPSHOT].v, atomicLoad(b.counters[COUNT_DEAD].v));
+	const dead = atomicLoad(b.counters[COUNT_DEAD].v);
+	atomicStore(b.counters[COUNT_DEAD_SNAPSHOT].v, dead);
 	atomicStore(b.counters[simReadSlot(s)].v, 0);
-	b.args[DRAW_INSTANCES_WORD].v = atomicLoad(b.counters[simWriteSlot(s)].v);
+	const written = atomicLoad(b.counters[simWriteSlot(s)].v);
+	b.args[DRAW_INSTANCES_WORD].v = written;
 }
 
 // One Program.Particle instance per slot (position, width, rgba; particleWriter.ms
