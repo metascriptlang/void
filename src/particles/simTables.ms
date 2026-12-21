@@ -20,12 +20,14 @@ export struct SimTables {
 	rows: Vec4f[SIM_TABLE_ROWS];
 }
 
-// What a system's appearance reads: the tables, and in `at` the row of sizeOverLifetime's x, y and
-// z curves and of colorOverLifetime's gradient, -1 when off; y and z are -1 when the axes are not
-// separate, and x's value scales all three.
-export struct SimLooks {
+// The tables of a system's curves and where each starts, -1 when off. `looks`: sizeOverLifetime's
+// x, y and z curves and colorOverLifetime's gradient; y and z are -1 when the axes are not
+// separate, and x's value scales all three. `motion`: x turbulence.influence, -1 when it is a
+// constant, which SimStep.turbulence carries.
+export struct SimCurves {
 	tables: SimTables;
-	at: Vec4f;
+	looks: Vec4f;
+	motion: Vec4f;
 }
 
 struct TableWriter {
@@ -89,24 +91,28 @@ function putMinMaxGradient(ref w: TableWriter, g: MinMaxGradient): int32 {
 }
 
 // The looks of `a`, whose curves T0 compiled into `c`; an error names what overflows the table.
-export function simLooks(a: ParticleSystemAsset, c: CompiledCurves): Result<SimLooks, string> {
+export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<SimCurves, string> {
 	let w: TableWriter = { tables: { rows: [] }, used: 0 };
-	let at = vec4f(-1.0, -1.0, -1.0, -1.0);
+	let looks = vec4f(-1.0, -1.0, -1.0, -1.0);
+	let motion = vec4f(-1.0, -1.0, -1.0, -1.0);
 	if (a.sizeOverLifetime.enabled) {
-		at.x = putMinMaxCurve(w, c.sizeX) as float32;
+		looks.x = putMinMaxCurve(w, c.sizeX) as float32;
 		if (a.sizeOverLifetime.separateAxes) {
-			at.y = putMinMaxCurve(w, c.sizeY) as float32;
-			at.z = putMinMaxCurve(w, c.sizeZ) as float32;
+			looks.y = putMinMaxCurve(w, c.sizeY) as float32;
+			looks.z = putMinMaxCurve(w, c.sizeZ) as float32;
 		}
 	}
-	if (a.colorOverLifetime.enabled) { at.w = putMinMaxGradient(w, a.colorOverLifetime.color) as float32; }
-	if (w.used > SIM_TABLE_ROWS) {
-		return Result.err(`sizeOverLifetime and colorOverLifetime need ${w.used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`);
+	if (a.colorOverLifetime.enabled) { looks.w = putMinMaxGradient(w, a.colorOverLifetime.color) as float32; }
+	if (a.turbulence.enabled && a.turbulence.influence.mode != CurveMode.Constant) {
+		motion.x = putMinMaxCurve(w, c.turbulenceInfluence) as float32;
 	}
-	return Result.ok({ tables: w.tables, at });
+	if (w.used > SIM_TABLE_ROWS) {
+		return Result.err(`the curves the GPU runs need ${w.used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`);
+	}
+	return Result.ok({ tables: w.tables, looks, motion });
 }
 
-// Looks with both modules off: the start size and colour stay.
-export function noLooks(): SimLooks {
-	return { tables: { rows: [] }, at: vec4f(-1.0, -1.0, -1.0, -1.0) };
+// No curves: the start size and colour stay, and turbulence's influence is SimStep's constant.
+export function noCurves(): SimCurves {
+	return { tables: { rows: [] }, looks: vec4f(-1.0, -1.0, -1.0, -1.0), motion: vec4f(-1.0, -1.0, -1.0, -1.0) };
 }

@@ -3,7 +3,7 @@
 // through the blocks of simBlocks.ms that the GPU target's kernels call.
 
 import {
-	DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle,
+	DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle,
 	simParams, spawnSeed,
 } from "./simBlocks";
 import {
@@ -93,8 +93,9 @@ function moveLooks(ref sim: CpuSimState, to: int32, from: int32): void {
 	}
 }
 
-// One step: the spawns that fit, then every live particle aged, killed or moved, its size and
-// colour from `a`'s looks over the curves T0 compiled into `c`.
+// One step: the spawns that fit, then every live particle aged, killed or moved, its turbulence
+// influence, size and colour over the curves T0 compiled into `c` where the step's motion and looks
+// name a table row.
 export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAsset, c: CompiledCurves): void {
 	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 1);
 	const room = sim.capacity - sim.count;
@@ -116,7 +117,10 @@ export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAs
 			sim.seeds[i] = sim.seeds[sim.count];
 			continue;
 		}
-		const moved = moveParticle(aged, s);
+		const tN = saturate(aged.age / aged.lifetime);
+		const influence = s.motion.x >= 0.0 ?
+			saturate(c.turbulenceInfluence.evaluate(tN, unitDraw(sim.seeds[i], DRAW_TURBULENCE))) : saturate(s.turbulence.z);
+		const moved = moveParticle(aged, s, influence);
 		storeParticle(sim, i, moved);
 		writeLooks(sim, i, s, moved, a, c);
 		i = i + 1;

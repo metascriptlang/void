@@ -9,7 +9,7 @@
 // list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
 
 import {
-	Column, DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead,
+	Column, DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead,
 	moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
 } from "./simBlocks";
 import {
@@ -108,6 +108,7 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 		counts: b.params.counts,
 		words: b.params.words,
 		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		motion: b.params.motion,
 	};
 	const k = input.id.x;
 	const free = atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v);
@@ -145,6 +146,7 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 		counts: b.params.counts,
 		words: b.params.words,
 		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		motion: b.params.motion,
 	};
 	if (input.id.x != 0) { return; }
 	const n = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -251,6 +253,7 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 		counts: b.params.counts,
 		words: b.params.words,
 		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		motion: b.params.motion,
 	};
 	const k = input.id.x;
 	const alive = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -271,7 +274,14 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 		b.dead[top].v = slot;
 		return;
 	}
-	const p = moveParticle(aged, s);
+	let seed: uint32 = 0;
+	if (s.looks.x >= 0.0 || s.looks.w >= 0.0 || s.motion.x >= 0.0) { seed = b.seeds[slot].v; }
+	const tN = saturate(aged.age / aged.lifetime);
+	let influence = saturate(s.turbulence.z);
+	if (s.motion.x >= 0.0) {
+		influence = saturate(tableMinMaxCurve(b, s.motion.x as int32, tN, unitDraw(seed, DRAW_TURBULENCE)));
+	}
+	const p = moveParticle(aged, s, influence);
 	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
 	b.columns[cell(POS_Y, stride, slot)].v = p.position.y;
 	b.columns[cell(POS_Z, stride, slot)].v = p.position.z;
@@ -281,8 +291,6 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	b.columns[cell(AGE, stride, slot)].v = p.age;
 	b.columns[cell(PENDING, stride, slot)].v = p.pending;
 	if (s.looks.x >= 0.0 || s.looks.w >= 0.0) {
-		const seed = b.seeds[slot].v;
-		const tN = saturate(p.age / p.lifetime);
 		if (s.looks.x >= 0.0) {
 			const k = lifetimeSize(b, s, seed, tN);
 			b.columns[cell(SIZE_X, stride, slot)].v = s.startSize.x * k.x;
@@ -308,6 +316,7 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 		counts: b.params.counts,
 		words: b.params.words,
 		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		motion: b.params.motion,
 	};
 	if (input.id.x != 0) { return; }
 	const dead = atomicLoad(b.counters[COUNT_DEAD].v);
@@ -422,7 +431,8 @@ function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>
 }
 
 // One step of `step`'s spawns and every live particle, recorded into the frame's encoder; the
-// update reads the curves and gradients of `step.looks` from `tables` (simTables.ms simLooks).
+// update reads the curves and gradients of `step.looks` and `step.motion` from `tables`
+// (simTables.ms simCurves).
 export function stepGpu(ref sim: GpuSimState, step: SimStep, tables: SimTables): void {
 	const readA = sim.parity == 0;
 	const s: SimParams = simParams(

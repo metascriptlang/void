@@ -14,9 +14,11 @@ import { Vec3f, Vec4f, cos, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../sha
 const DRAW_LIFETIME: uint32 = 1;
 const DRAW_DIRECTION_Z: uint32 = 41;
 const DRAW_DIRECTION_PHI: uint32 = 42;
-// T0's draws of colorOverLifetime and sizeOverLifetime, which both targets read.
+// T0's draws of colorOverLifetime, sizeOverLifetime and turbulence's influence, which both targets
+// read.
 export const DRAW_COLOR_LIFE: uint32 = 17;
 export const DRAW_SIZE_LIFE: uint32 = 19;
+export const DRAW_TURBULENCE: uint32 = 39;
 const TAU: float32 = 6.283185307179586;
 
 // One step's inputs, the same for every particle, as the vec4 rows a GL uniform block carries.
@@ -26,7 +28,7 @@ export struct SimParams {
 	gravity: Vec4f;
 	// xyz the emitter's position, w the start speed.
 	origin: Vec4f;
-	// x strength, y shader scale (shaderNoiseScale), z influence in [0, 1].
+	// x strength, y shader scale (shaderNoiseScale), z influence when it is a constant.
 	turbulence: Vec4f;
 	// The turbulence field's NoiseDrift at the frame's TIME: its whole cells, then the rest.
 	driftCell: Vec4f;
@@ -42,8 +44,9 @@ export struct SimParams {
 	// xyz the start size; w unused.
 	startSize: Vec4f;
 	startColor: Vec4f;
-	// The table rows of the system's looks (simTables.ms SimLooks.at).
+	// The table rows of the system's curves (simTables.ms SimCurves).
 	looks: Vec4f;
+	motion: Vec4f;
 }
 
 // What the app sets for one step; packed into SimParams by simParams.
@@ -66,8 +69,9 @@ export struct SimStep {
 	systemSeed: uint32;
 	startSize: Vec3f;
 	startColor: Vec4f;
-	// SimLooks.at of the system's tables.
+	// SimCurves.looks and SimCurves.motion of the system's tables.
 	looks: Vec4f;
+	motion: Vec4f;
 }
 
 // A cell of the column buffer and a word of a list, as a storage array's element.
@@ -109,6 +113,7 @@ export function simParams(
 		startSize: vec4f(step.startSize.x, step.startSize.y, step.startSize.z, 0.0),
 		startColor: step.startColor,
 		looks: step.looks,
+		motion: step.motion,
 	};
 }
 
@@ -162,14 +167,13 @@ export function isDead(p: SimParticle): boolean {
 	return p.age > p.lifetime;
 }
 
-// Gravity, then Godot's turbulence (particle_process_material.cpp:1039-1062 @f62fdbde), then the
-// move, over the particle's step.
-export function moveParticle(p: SimParticle, s: SimParams): SimParticle {
+// Gravity, then Godot's turbulence (particle_process_material.cpp:1039-1062 @f62fdbde) at the
+// particle's `influence` in [0, 1], then the move, over the particle's step.
+export function moveParticle(p: SimParticle, s: SimParams, influence: float32): SimParticle {
 	const dt: float32 = p.pending >= 0.0 ? p.pending : s.gravity.w;
 	let v: Vec3f = vec3f(
 		p.velocity.x + s.gravity.x * dt, p.velocity.y + s.gravity.y * dt, p.velocity.z + s.gravity.z * dt,
 	);
-	const influence: float32 = s.turbulence.z;
 	if (influence > 0.0) {
 		const drift: NoiseDrift = { cell: s.driftCell, fraction: s.driftFraction };
 		const d: Vec3f = turbulenceDirection(p.position, s.turbulence.x, s.turbulence.y, drift);

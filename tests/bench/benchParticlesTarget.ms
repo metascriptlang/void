@@ -14,7 +14,7 @@ import { AtlasTile } from "../../src/void3d/billboard";
 import { Vec3, translation, vec3 } from "../../src/math/math3d";
 import { env } from "std/process";
 import { Column, SimStep, Word } from "../../src/particles/simBlocks";
-import { noLooks } from "../../src/particles/simTables";
+import { noCurves } from "../../src/particles/simTables";
 import { shaderNoiseScale } from "../../src/particles/noise";
 import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../../src/particles/system";
 import { COLUMNS_QUAD_CORNERS, COLUMNS_QUAD_INDICES, ColumnsParams, columnsProgram } from "../../src/void3d/particleColumns";
@@ -151,7 +151,8 @@ function torch(time: float64, spawn: uint32): SimStep {
 		systemSeed: 0xC0FFEE,
 		startSize: vec3f(1.0, 1.0, 1.0),
 		startColor: vec4f(1.0, 1.0, 1.0, 1.0),
-		looks: noLooks().at,
+		looks: noCurves().looks,
+		motion: noCurves().motion,
 	};
 }
 
@@ -273,7 +274,7 @@ function drawCpu(arms: Vec<CpuArm>): void {
 function stepAll(ref arms: Vec<GpuArm>): void {
 	for (let i = 0; i < arms.length; i++) {
 		let arm = arms[i];
-		stepGpu(arm.sim, torch(arm.time, arm.spawn), noLooks().tables);
+		stepGpu(arm.sim, torch(arm.time, arm.spawn), noCurves().tables);
 		arm.time = arm.time + (STEP as float64);
 		arms[i] = arm;
 	}

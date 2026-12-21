@@ -11,7 +11,7 @@ import {
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
 	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget} from "./asset";
 import { SimTargetError, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
-import { DRAW_COLOR_LIFE, DRAW_SIZE_LIFE } from "./simBlocks";
+import { DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, DRAW_TURBULENCE } from "./simBlocks";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
@@ -224,7 +224,6 @@ export const DRAW_TRAIL: uint32 = 34;
 // Which of a Mesh-mode renderer's meshes a particle draws, and its flip along z.
 export const DRAW_MESH: uint32 = 36;
 export const DRAW_FLIP_Z: uint32 = 37;
-const DRAW_TURBULENCE: uint32 = 39;
 const DRAW_PHASE: uint32 = 48;
 const DRAW_LINEAR_ACCELERATION: uint32 = 45;
 const DRAW_RADIAL_ACCELERATION: uint32 = 46;
@@ -1493,7 +1492,7 @@ function writeCustom(
 when (!webgl2 && !voidDummy) {
 	import { GpuSimState, stepGpu, writePointsGpu } from "./gpuExecutor";
 	import { SimStep } from "./simBlocks";
-	import { SimLooks, simLooks } from "./simTables";
+	import { SimCurves, simCurves } from "./simTables";
 	import { CurveMode } from "./curve";
 	import { vec3f } from "../shader/std";
 	import { contextGeneration } from "../gpu/door";
@@ -1501,11 +1500,11 @@ when (!webgl2 && !voidDummy) {
 	let gpuSims: Vec<GpuSimState> = [];
 	let gpuSimGenerations: Vec<int32> = [];
 	let gpuSimFree: Vec<int32> = [];
-	let gpuSimLooks: Vec<SimLooks> = [];
+	let gpuSimCurves: Vec<SimCurves> = [];
 
 	function openGpuTarget(ref sys: ParticleSystem): void {
 		if (sys.gpuSim >= 0) { closeGpuTarget(sys); }
-		const looks = simLooks(sys.asset, sys.curves);
+		const looks = simCurves(sys.asset, sys.curves);
 		if (!looks.ok) {
 			console.log(`particles: the GPU target opened for an asset whose looks do not fit: ${looks.error}`);
 			unreachable;
@@ -1515,12 +1514,12 @@ when (!webgl2 && !voidDummy) {
 			const at: int32 = gpuSimFree.pop() as int32;
 			gpuSims[at] = sim;
 			gpuSimGenerations[at] = contextGeneration();
-			gpuSimLooks[at] = looks.value;
+			gpuSimCurves[at] = looks.value;
 			sys.gpuSim = at;
 		} else {
 			gpuSims.push(sim);
 			gpuSimGenerations.push(contextGeneration());
-			gpuSimLooks.push(looks.value);
+			gpuSimCurves.push(looks.value);
 			sys.gpuSim = (gpuSims.length as int32) - 1;
 		}
 	}
@@ -1589,10 +1588,11 @@ when (!webgl2 && !voidDummy) {
 			systemSeed: sys.systemSeed,
 			startSize: vec3f(size, size, size),
 			startColor: vec4f(c.r, c.g, c.b, c.a),
-			looks: gpuSimLooks[sys.gpuSim].at,
+			looks: gpuSimCurves[sys.gpuSim].looks,
+			motion: gpuSimCurves[sys.gpuSim].motion,
 		};
 		let sim = gpuSims[sys.gpuSim];
-		stepGpu(sim, step, gpuSimLooks[sys.gpuSim].tables);
+		stepGpu(sim, step, gpuSimCurves[sys.gpuSim].tables);
 		gpuSims[sys.gpuSim] = sim;
 		sys.spawned = sim.spawned;
 		if (!sys.emitting && sys.playing && sys.time >= (a.main.duration as float64) + (life.scalar as float64)) {
