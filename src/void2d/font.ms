@@ -16,14 +16,27 @@ import {
 import { graphemeProperty } from "./grapheme";
 import { fontBytesFind } from "./fontBytes";
 
-// The default font is in the program, as Godot's (default_font.gen.h), Bevy's (bevy_text
-// DEFAULT_FONT_DATA) and Heaps' (hxd.res.DefaultFont) are, so text draws wherever the program runs.
-// An app that always supplies its own drops the bytes with -d:voidNoDefaultFont, as Bevy's
-// default_font feature.
-when (!voidNoDefaultFont) {
-	import { embeddedFile, embeddedFileBytes } from "../loader/embedded";
+// The default font is a URL the loader reads, as any other file (ledger default-font.md): shipped
+// beside the program by asset(), built in with -d:voidBuiltInFont as Godot, Bevy and Expo's config
+// plugin build theirs in, left out with -d:voidNoDefaultFont as Bevy's default_font feature.
+when (voidBuiltInFont) {
+	import { embeddedFile } from "../loader/embedded";
 
-	embeddedFile(builtInFont, "../../assets/font.ttf");
+	embeddedFile(DEFAULT_URL, "../../assets/font.ttf");
+} else when (!voidNoDefaultFont) {
+	import { asset } from "../loader/asset";
+
+	const DEFAULT_URL: string = asset("../../assets/font.ttf");
+}
+when (voidBuiltInFont || !voidNoDefaultFont) {
+	import { FileEntry, loadFile } from "../loader/file";
+	import { LoadState } from "../loader/load";
+
+	when (emcc) {
+		import { holdFirstFrame } from "../host/gpu";
+	} else when (!js) {
+		import { finishLoad } from "../loader/file";
+	}
 }
 import { FontId, DEFAULT_FONT } from "./textStyle";
 export { FontId, DEFAULT_FONT } from "./textStyle";
@@ -190,6 +203,8 @@ function faceAtPath(path: string, collectionIndex: int32 = 0): Result<int32, Fac
 			return loadedPaths[i].face;
 		}
 	}
+	// A family resolved to the default face before its file arrived is asked again once it has.
+	if (path.equals(DEFAULT_PATH) && !defaultBytesHeld()) { return Result.err(FaceError.Unreadable); }
 	const face = loadFace(path, collectionIndex);
 	loadedPaths.push({ path: path, collectionIndex: collectionIndex, face: face });
 	return face;
@@ -292,29 +307,69 @@ function ensureDefaultFont(): void {
 	fonts.push(plainFont(NOT_LOADED, DEFAULT_PATH));
 }
 
-function defaultFace(): int32 {
-	when (!voidNoDefaultFont) {
-		if (fontBytesFind(DEFAULT_PATH) < 0) {
-			const held = holdBytes(DEFAULT_PATH, embeddedFileBytes(builtInFont));
-			if (!held.ok) { console.log(`void2d: the built-in default font was refused (${held.error as int32})`); }
+when (voidBuiltInFont || !voidNoDefaultFont) {
+	let defaultEntry: FileEntry | null = null;
+
+	// Held for the program's life, so its bytes are never read twice.
+	function defaultFontEntry(): FileEntry {
+		const known = defaultEntry;
+		if (known !== null) { return known; }
+		const entry = loadFile(DEFAULT_URL);
+		defaultEntry = entry;
+		return entry;
+	}
+
+	// A browser starts the default font with the program, so it loads beside the device setup. On
+	// emcc voidRun's first frame waits for it, as Flutter web's waits on its fonts (engine
+	// initialization.dart:165-170). On --target=js text lays out again once it arrives, as Flutter's
+	// systemFontsDidChange (paragraph.dart:881).
+	when (js) {
+		async function awaitDefaultFont(): Promise<void> {
+			try { await defaultFontEntry().loaded; } catch (e) {}
+			const _held = defaultBytesHeld();
+			forgetResolutions();
 		}
 	}
-	when (js) {
-		if (fontBytesFind(DEFAULT_PATH) < 0) {
+}
+
+// Whether the default font's bytes are held under DEFAULT_PATH: the app's own (defaultFontBytes), else
+// those of DEFAULT_URL once its file arrived. Natively a load still pending is waited for here, as
+// Godot's load_threaded_get waits when asked early (doc/classes/ResourceLoader.xml:122-131).
+function defaultBytesHeld(): boolean {
+	if (fontBytesFind(DEFAULT_PATH) >= 0) { return true; }
+	when (voidBuiltInFont || !voidNoDefaultFont) {
+		const entry = defaultFontEntry();
+		when (!emcc && !js) { const _settled = finishLoad(entry); }
+		if (entry.loadState() != LoadState.Ready) { return false; }
+		const held = holdBytes(DEFAULT_PATH, [...entry.bytes()]);
+		if (!held.ok) { console.log(`void2d: the default font ${DEFAULT_URL} was refused (${held.error as int32})`); }
+		return held.ok;
+	} else {
+		return false;
+	}
+}
+
+function defaultFace(): int32 {
+	if (!defaultBytesHeld()) {
+		when (voidBuiltInFont || !voidNoDefaultFont) {
+			const entry = defaultFontEntry();
+			if (entry.loadState() == LoadState.Pending) { return NOT_LOADED; }
+			defaultLoads = defaultLoads + 1;
+			console.log(`void2d: the default font ${DEFAULT_URL} did not load (${entry.error}); text in it draws nothing`);
+		} else {
 			defaultLoads = defaultLoads + 1;
 			console.log(
-				`void2d: -d:voidNoDefaultFont left the default font out and js has no file for it; ` +
+				`void2d: -d:voidNoDefaultFont left the default font out; ` +
 				`supply its bytes with defaultFontBytes before any text reads it`,
 			);
-			return LOAD_FAILED;
 		}
+		return LOAD_FAILED;
 	}
 	const loaded = faceAtPath(DEFAULT_PATH);
 	defaultLoads = defaultLoads + 1;
 	if (!loaded.ok) {
 		console.log(
-			`void2d: the default font ${DEFAULT_PATH} did not load ` +
-			`(${loaded.error.toString()}); text in it draws nothing`,
+			`void2d: the default font did not load (${loaded.error.toString()}); text in it draws nothing`,
 		);
 		return LOAD_FAILED;
 	}
@@ -911,4 +966,13 @@ export function codepointFace(font: FontId, codepoint: int32): CodepointFace {
 
 export function faceForCodepoint(font: FontId, codepoint: int32): int32 {
 	return codepointFace(font, codepoint).face;
+}
+
+when (voidBuiltInFont || !voidNoDefaultFont) {
+	when (emcc) {
+		const loading = defaultFontEntry();
+		holdFirstFrame((): boolean => loading.loadState() != LoadState.Pending);
+	} else when (js) {
+		const _started = awaitDefaultFont();
+	}
 }
