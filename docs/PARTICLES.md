@@ -167,8 +167,16 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   turbulence; the GPU target ~7-10 ns and 0.02 ms of encoding; one system costs the same frame on
   both at 128-256 particles, and at 64k the GPU's frame is 1.0 ms against T0's 31 ms with turbulence.
   Each GPU system also pays ~0.1 ms of GPU time in its own compute pass, which batching the systems
-  of one asset (Unity VFX instancing) would remove. Until void3d draws a GPU-target system every
-  asset has a gap, so Auto stays on the CPU.
+  of one asset (Unity VFX instancing) would remove.
+- **The app code is the same on both targets** (`src/void3d/particleWriter.ms`): `addParticleStream`
+  makes the system's draw stream, `writeParticleStream` fills it each frame as Program.Particle
+  instances. On the GPU target the stream is one a compute pass writes (`StreamWriter.Gpu`, storage
+  usage) and `writePointsGpu` writes every slot, a dead one zero-wide, as Godot's copy fills its
+  MultiMesh's instance buffer (`particles_copy.glsl`); the forward renderer draws it as any stream.
+  `writeParticles` and `writeParticlePoints` refuse a GPU-target system by name. An effect's
+  systems stay on the CPU, because sub-emitters trade events there. A context loss restarts a
+  GPU-target system empty. `tests/integration/particleGpuTarget.ms` on m1m (Metal, 2026-12-21): Auto
+  puts a covered system of 512 on the GPU and it draws beside the same system forced onto the CPU.
 - **The noise field hashes integers** (`src/particles/noise.ms`; ledger `gpu-executor.md` R8-R12,
   the person's choice 2026-12-21). Godot's `grad` is `fract` of float dot products: its error grows
   with the coordinate and `noise_3x`'s sheets sit at w = +-3547.8, so the same GLSL on Metal and in C
