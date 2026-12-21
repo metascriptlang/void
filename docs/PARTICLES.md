@@ -144,6 +144,16 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   turbulence one step from the same state stays within the curl's float32 precision (p99 6.5e-4,
   worst 3.6e-3 of the vector's length), since a chaotic field parts two targets an ulp apart over
   many steps, as Niagara's per-target determinism allows.
+- **Curves and gradients are T0's own segments and keys on the GPU** (`src/particles/curveRows.ms`,
+  `simTables.ms`; ledger `gpu-executor.md` R15), not Unity's baked curve texture, so the targets
+  agree. A segment is three vec4 rows (start and span, the cubic, a weighted Bezier) and a gradient
+  key one row; T0's `CompiledCurve` holds those rows and evaluates them through `curveRows.ms`, and
+  a GPU-target system copies them once into a 3 KB uniform block (`SIM_TABLE_ROWS` 192, void3d's
+  skin-row size) that the update kernel searches as T0 does. An asset whose curves overflow it stays
+  on the CPU, `gpuBlocksGap` naming the row count. sizeOverLifetime and colorOverLifetime run there
+  first: the update writes the size and colour columns, which `writePointsGpu` reads. On m1m (Metal,
+  2026-12-21) the table returns T0's values bit for bit on the CPU over every segment kind and
+  gradient mode, and the GPU follows the CPU's sizes and colours for 90 steps within 4.2e-6.
 - **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
   the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
   as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
@@ -171,7 +181,8 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
 - **The app code is the same on both targets** (`src/void3d/particleWriter.ms`): `addParticleStream`
   makes the system's draw stream, `writeParticleStream` fills it each frame as Program.Particle
   instances. On the GPU target the stream is one a compute pass writes (`StreamWriter.Gpu`, storage
-  usage) and `writePointsGpu` writes every slot, a dead one zero-wide, as Godot's copy fills its
+  usage) and `writePointsGpu` writes every slot from its position, size and colour columns, a dead
+  one zero-wide, as Godot's copy fills its
   MultiMesh's instance buffer (`particles_copy.glsl`); the forward renderer draws it as any stream.
   `writeParticles` and `writeParticlePoints` refuse a GPU-target system by name. An effect's
   systems stay on the CPU, because sub-emitters trade events there. A context loss restarts a
