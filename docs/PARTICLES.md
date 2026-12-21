@@ -148,12 +148,27 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
   as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
   refuses `instance_index` under an indirect draw (docs/GPU.md). Finish writes the indexed indirect
-  record's instance count, so the CPU never learns the count. `tests/bench/benchParticlesGpu.ms` on
+  record's instance count, so the CPU never learns the count. `tests/bench/benchParticlesTarget.ms` (then `benchParticlesGpu.ms`) on
   m1m (M1, 2026-12-21; 1,000,020 live with turbulence, 1080p offscreen, opaque and unsorted, each
   frame ending in a readback): the step 5.9 ms a frame, the step drawn from the columns 11.1 ms, the
   step plus Godot's copy into 36-float rows drawn from those 12.0 ms. The copy costs 0.9 ms, not the
   4 ms the bandwidth estimate gave; the columns stay because they cost less and keep one copy of the
   state.
+- **Which target runs a system** (`src/particles/simTarget.ms`; ledger `sim-target.md`):
+  `asset.simTarget` is Auto, Cpu or Gpu, chosen once by `ParticleSystem.create` and read back as
+  `sys.simTarget`. Cpu and Gpu are obeyed, as Niagara's Sim Target is; Gpu that cannot run is an
+  error naming why (`GpuTargetWithoutCompute`, `GpuTargetCannotRun` with `gpuSimGap`), as Babylon
+  refuses a GPU system the device lacks. Auto takes the CPU when the device has no compute or the
+  asset uses a part the GPU target lacks (PlayCanvas's rule, `particle-emitter.js:358,562`), and
+  below `GPU_SIM_MIN_CAPACITY` (256), a count threshold as Niagara's `CPUToGPUThreshold` moves sort
+  and cull. A WebGL2 build answers "no compute" as a compile-time constant, so a WebGL2 GPU path
+  would live in its own `when (webgl2)` arm and cost no other build. Measured on m1m (M1, Metal,
+  `benchParticlesTarget.ms`): T0 pays ~0.12 us a particle on the main thread, ~0.44 us with
+  turbulence; the GPU target ~7-10 ns and 0.02 ms of encoding; one system costs the same frame on
+  both at 128-256 particles, and at 64k the GPU's frame is 1.0 ms against T0's 31 ms with turbulence.
+  Each GPU system also pays ~0.1 ms of GPU time in its own compute pass, which batching the systems
+  of one asset (Unity VFX instancing) would remove. Until void3d draws a GPU-target system every
+  asset has a gap, so Auto stays on the CPU.
 - **The noise field hashes integers** (`src/particles/noise.ms`; ledger `gpu-executor.md` R8-R12,
   the person's choice 2026-12-21). Godot's `grad` is `fract` of float dot products: its error grows
   with the coordinate and `noise_3x`'s sheets sit at w = +-3547.8, so the same GLSL on Metal and in C
