@@ -16,7 +16,7 @@ export const EMBEDDED = "embedded://";
 
 when (!js) {
 	import { cwd } from "std/process";
-	import { voidEmbeddedSize } from "./embedded.h";
+	import { voidEmbeddedCopy, voidEmbeddedSize } from "./embedded.h";
 
 	// Stops when the registration a macro wrote did not reach the program.
 	export function embeddedUrl(url: string): string {
@@ -26,8 +26,26 @@ when (!js) {
 		}
 		return url;
 	}
+
+	// The bytes embeddedFile put in the program, read at once, for what needs them before any
+	// load can settle (Godot hands its built-in font to FreeType this way, default_theme.cpp).
+	export function embeddedFileBytes(url: string): uint8[] {
+		const size = voidEmbeddedSize(url);
+		const bytes: uint8[] = new Array<uint8>(Math.max(size, 1));
+		if (size > 0) { voidEmbeddedCopy(url, bytes[0]); }
+		return size > 0 ? bytes : [];
+	}
 } else {
+	import { Buffer } from "std/core/buffer";
+
 	export function embeddedUrl(url: string): string { return url; }
+
+	export function embeddedFileBytes(url: string): uint8[] {
+		const decoded = Buffer.fromString(url.substring((url.indexOf(",") as int32) + 1), "base64");
+		const bytes: uint8[] = new Array<uint8>(decoded.length as int32);
+		for (let i = 0; i < (decoded.length as int32); i++) { bytes[i] = decoded[i] as uint8; }
+		return bytes;
+	}
 }
 
 // `url` names the file from the directory msc runs in, so two files never share one.
