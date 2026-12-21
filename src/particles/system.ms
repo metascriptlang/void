@@ -9,7 +9,8 @@ import {
 	RingBufferMode, InheritVelocityMode, NoiseQuality,
 	TextureSheetAnimationType, TextureSheetRowMode, TextureSheetTimeMode, CustomDataMode,
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
-	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule} from "./asset";
+	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget} from "./asset";
+import { SimTargetError, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
@@ -96,6 +97,10 @@ export enum ParticleSystemError {
 	PhaseRandomnessOutOfRange,
 	// TurbulenceModule.noiseStrength of 0 or less, where Godot's direction is a normalized zero.
 	TurbulenceWithoutStrength,
+	// simTarget Gpu on a device or build with no compute (simTarget.ms).
+	GpuTargetWithoutCompute,
+	// simTarget Gpu for an asset with a part the GPU target does not run; gpuSimGap names it.
+	GpuTargetCannotRun,
 }
 
 // How a system turns frame time into steps: whole fixed steps with the rest carried, or one
@@ -155,6 +160,8 @@ export struct BirthLink {
 
 export struct ParticleSystem {
 	asset: ParticleSystemAsset;
+	// The target that runs it, chosen once by create (simTarget.ms); never Auto.
+	simTarget: SimTarget;
 	curves: CompiledCurves;
 	data: Vec<float32>;
 	seeds: Vec<uint32>;
@@ -376,6 +383,16 @@ export function create(
 	const compiled = compileCurves(asset);
 	if (!compiled.ok) { return Result.err(ParticleSystemError.InvalidCurve); }
 	const capacity: int32 = asset.main.maxParticles;
+	const target = chooseSimTarget({
+		asked: asset.simTarget,
+		gap: asset.simTarget == SimTarget.Cpu ? "" : gpuSimGap(asset),
+		compute: asset.simTarget != SimTarget.Cpu && deviceCompute(),
+		capacity,
+	});
+	if (!target.ok) {
+		return Result.err(target.error == SimTargetError.GpuWithoutCompute ?
+			ParticleSystemError.GpuTargetWithoutCompute : ParticleSystemError.GpuTargetCannotRun);
+	}
 	const stride: int32 = columnStride(capacity);
 	let data: Vec<float32> = new Array(stride * PARTICLE_COLUMNS);
 	for (let i = 0; i < stride * PARTICLE_COLUMNS; i++) { data[i] = 0.0; }
@@ -388,6 +405,7 @@ export function create(
 	const systemSeed: uint32 = asset.main.useAutoRandomSeed ? seed : asset.main.randomSeed;
 	return Result.ok({
 		asset: asset,
+		simTarget: target.value,
 		curves: compiled.value,
 		data: data,
 		seeds: seeds,

@@ -654,7 +654,15 @@ export struct RendererModule {
 
 // ---- the system ----
 
+// Niagara's Sim Target per emitter (ENiagaraSimTarget); Auto lets simTarget.ms pick.
+export enum SimTarget {
+	Auto,
+	Cpu,
+	Gpu,
+}
+
 export struct ParticleSystemAsset {
+	simTarget: SimTarget;
 	main: MainModule;
 	emission: EmissionModule;
 	shape: ShapeModule;
@@ -719,6 +727,7 @@ function disabledStream(): CustomDataStream {
 // A new ParticleSystem component as Unity creates it.
 export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 	return {
+		simTarget: SimTarget.Auto,
 		main: {
 			duration: 5.0, loop: true, prewarm: false, startDelay: zero(),
 			startLifetime: constantCurve(5.0), startSpeed: constantCurve(5.0),
