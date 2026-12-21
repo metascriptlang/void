@@ -395,13 +395,11 @@ export function writeParticleStream(
 
 when (!webgl2 && !voidDummy) {
 	import { writeGpuTargetPoints } from "../particles/system";
-	import { vec4f } from "../shader/std";
 
 	function writeGpuStream(context: DrawContext, mesh: MeshId, sys: ParticleSystem): Result<int32, ParticleWriteError> {
 		const buffer = gpuStreamBuffer(context, mesh);
 		if (!buffer.ok) { return Result.err(ParticleWriteError.StreamRefused); }
-		const c = sys.asset.main.startColor.evaluate(0.0, 0.0);
-		writeGpuTargetPoints(sys, buffer.value, sys.asset.main.startSizeX.scalar, vec4f(c.r, c.g, c.b, c.a));
+		writeGpuTargetPoints(sys, buffer.value);
 		if (!markGpuStream(context, mesh, sys.capacity).ok) { return Result.err(ParticleWriteError.StreamRefused); }
 		return Result.ok(sys.capacity);
 	}

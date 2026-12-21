@@ -9,12 +9,21 @@
 // list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
 
 import {
-	Column, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead, moveParticle, simParams,
-	simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
+	Column, DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead,
+	moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
 } from "./simBlocks";
-import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./columns";
+import {
+	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y,
+	SIZE_Z, VEL_X, VEL_Y, VEL_Z, columnStride,
+} from "./columns";
+import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
+import { unitDraw } from "./curve";
+import { SimTables } from "./simTables";
 import { shaderCompute } from "../shader/program";
-import { AtomicU32, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
+import {
+	AtomicU32, Vec3f, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min,
+	saturate, vec2i, vec2u, vec3f, vec4f,
+} from "../shader/std";
 import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
@@ -73,7 +82,9 @@ export struct ArgsBindings {
 
 export struct UpdateBindings {
 	@binding(0) params: SimParams;
+	@binding(1) tables: SimTables;
 	@binding(0) @access(read_write) columns: Column[];
+	@binding(1) @access(read) seeds: Word[];
 	@binding(2) @access(read_write) dead: Word[];
 	@binding(3) @access(read_write) counters: Counter[];
 	@binding(4) @access(read_write) readList: Word[];
@@ -96,6 +107,7 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
+		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
 	};
 	const k = input.id.x;
 	const free = atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v);
@@ -115,6 +127,13 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 	b.columns[cell(AGE, stride, slot)].v = p.age;
 	b.columns[cell(LIFETIME, stride, slot)].v = p.lifetime;
 	b.columns[cell(PENDING, stride, slot)].v = p.pending;
+	b.columns[cell(SIZE_X, stride, slot)].v = s.startSize.x;
+	b.columns[cell(SIZE_Y, stride, slot)].v = s.startSize.y;
+	b.columns[cell(SIZE_Z, stride, slot)].v = s.startSize.z;
+	b.columns[cell(COLOR_R, stride, slot)].v = s.startColor.x;
+	b.columns[cell(COLOR_G, stride, slot)].v = s.startColor.y;
+	b.columns[cell(COLOR_B, stride, slot)].v = s.startColor.z;
+	b.columns[cell(COLOR_A, stride, slot)].v = s.startColor.w;
 	const listed = atomicAdd(b.counters[simReadSlot(s)].v, 1);
 	b.readList[listed].v = slot;
 }
@@ -125,6 +144,7 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
+		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
 	};
 	if (input.id.x != 0) { return; }
 	const n = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -133,12 +153,104 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 	b.args[2].v = 1;
 }
 
+// The tables of simTables.ms, read as curve.ms evaluates T0's compiled curves and gradients, row
+// for row.
+function tableCurve(b: UpdateBindings, at: int32, t: float32): float32 {
+	const head = b.tables.rows[at];
+	if (!(t > head.x)) { return head.y; }
+	if (!(t < head.z)) { return head.w; }
+	const n = b.tables.rows[at + 1].x as int32;
+	let i: int32 = 0;
+	while (i + 1 < n && b.tables.rows[at + 5 + i * 3].x <= t) { i = i + 1; }
+	const k = at + 2 + i * 3;
+	return segmentValue(b.tables.rows[k], b.tables.rows[k + 1], b.tables.rows[k + 2], t);
+}
+
+// MinMaxCurve.Evaluate (curve.ms) over CurveMode's numbers.
+export function tableMinMaxCurve(b: UpdateBindings, at: int32, t: float32, r: float32): float32 {
+	const head = b.tables.rows[at];
+	if (head.x == 0.0) { return head.y; }
+	if (head.x == 3.0) { return head.z + (head.y - head.z) * r; }
+	const high = tableCurve(b, at + 1, t);
+	if (head.x == 1.0) { return high * head.y; }
+	const low = tableCurve(b, head.w as int32, t);
+	return (low + (high - low) * r) * head.y;
+}
+
+function tableGradient(b: UpdateBindings, at: int32, t: float32): Vec4f {
+	const head = b.tables.rows[at];
+	const colors = head.x as int32;
+	let rgb = vec3f(1.0, 1.0, 1.0);
+	if (colors > 0) {
+		const first = b.tables.rows[at + 1];
+		rgb = first.xyz;
+		if (t > first.w) {
+			rgb = b.tables.rows[at + colors].xyz;
+			for (let i = 1; i < colors; i++) {
+				const right = b.tables.rows[at + 1 + i];
+				if (t <= right.w) {
+					const left = b.tables.rows[at + i];
+					const span = right.w - left.w;
+					const u: float32 = span > 0.0 ? (t - left.w) / span : 1.0;
+					if (head.z == GRADIENT_FIXED) { rgb = right.xyz; } else { rgb = keyColorMix(left.xyz, right.xyz, u, head.z, head.w); }
+					break;
+				}
+			}
+		}
+	}
+	const alphas = head.y as int32;
+	const base = at + 1 + colors;
+	let alpha: float32 = 1.0;
+	if (alphas > 0) {
+		const first = b.tables.rows[base];
+		alpha = first.x;
+		if (t > first.y) {
+			alpha = b.tables.rows[base + alphas - 1].x;
+			for (let i = 1; i < alphas; i++) {
+				const right = b.tables.rows[base + i];
+				if (t <= right.y) {
+					const left = b.tables.rows[base + i - 1];
+					const span = right.y - left.y;
+					const u: float32 = span > 0.0 ? (t - left.y) / span : 1.0;
+					alpha = head.z == GRADIENT_FIXED ? right.x : left.x + (right.x - left.x) * u;
+					break;
+				}
+			}
+		}
+	}
+	return vec4f(rgb.x, rgb.y, rgb.z, alpha);
+}
+
+function lerp4(a: Vec4f, c: Vec4f, u: float32): Vec4f {
+	return vec4f(a.x + (c.x - a.x) * u, a.y + (c.y - a.y) * u, a.z + (c.z - a.z) * u, a.w + (c.w - a.w) * u);
+}
+
+// MinMaxGradient.Evaluate (curve.ms) over GradientKind's numbers.
+export function tableMinMaxGradient(b: UpdateBindings, at: int32, t: float32, r: float32): Vec4f {
+	const head = b.tables.rows[at];
+	if (head.x == 0.0) { return b.tables.rows[at + 2]; }
+	if (head.x == 1.0) { return tableGradient(b, head.y as int32, t); }
+	if (head.x == 2.0) { return lerp4(b.tables.rows[at + 1], b.tables.rows[at + 2], r); }
+	if (head.x == 3.0) { return lerp4(tableGradient(b, head.z as int32, t), tableGradient(b, head.y as int32, t), r); }
+	return tableGradient(b, head.y as int32, r);
+}
+
+// sizeOverLifetime's scale of each axis at the particle's age; 1 when the module is off.
+function lifetimeSize(b: UpdateBindings, s: SimParams, seed: uint32, tN: float32): Vec3f {
+	const at = s.looks;
+	const r = unitDraw(seed, DRAW_SIZE_LIFE);
+	const x = tableMinMaxCurve(b, at.x as int32, tN, r);
+	if (at.y < 0.0) { return vec3f(x, x, x); }
+	return vec3f(x, tableMinMaxCurve(b, at.y as int32, tN, r), tableMinMaxCurve(b, at.z as int32, tN, r));
+}
+
 export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
+		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
 	};
 	const k = input.id.x;
 	const alive = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -168,6 +280,23 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	b.columns[cell(VEL_Z, stride, slot)].v = p.velocity.z;
 	b.columns[cell(AGE, stride, slot)].v = p.age;
 	b.columns[cell(PENDING, stride, slot)].v = p.pending;
+	if (s.looks.x >= 0.0 || s.looks.w >= 0.0) {
+		const seed = b.seeds[slot].v;
+		const tN = saturate(p.age / p.lifetime);
+		if (s.looks.x >= 0.0) {
+			const k = lifetimeSize(b, s, seed, tN);
+			b.columns[cell(SIZE_X, stride, slot)].v = s.startSize.x * k.x;
+			b.columns[cell(SIZE_Y, stride, slot)].v = s.startSize.y * k.y;
+			b.columns[cell(SIZE_Z, stride, slot)].v = s.startSize.z * k.z;
+		}
+		if (s.looks.w >= 0.0) {
+			const c = tableMinMaxGradient(b, s.looks.w as int32, tN, unitDraw(seed, DRAW_COLOR_LIFE));
+			b.columns[cell(COLOR_R, stride, slot)].v = s.startColor.x * c.x;
+			b.columns[cell(COLOR_G, stride, slot)].v = s.startColor.y * c.y;
+			b.columns[cell(COLOR_B, stride, slot)].v = s.startColor.z * c.z;
+			b.columns[cell(COLOR_A, stride, slot)].v = s.startColor.w * c.w;
+		}
+	}
 	const listed = atomicAdd(b.counters[simWriteSlot(s)].v, 1);
 	b.writeList[listed].v = slot;
 }
@@ -178,6 +307,7 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
+		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
 	};
 	if (input.id.x != 0) { return; }
 	const dead = atomicLoad(b.counters[COUNT_DEAD].v);
@@ -188,12 +318,12 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 }
 
 // One Program.Particle instance per slot (position, width, rgba; particleWriter.ms
-// writeParticlePoints), a dead or never-born slot a quad of width 0, as Godot's copy writes an
-// inactive particle's transform as zero (particles_copy.glsl @e7cfa29).
+// writeParticlePoints reads SIZE_X and the colour columns the same way), a dead or never-born slot
+// a quad of width 0, as Godot's copy writes an inactive particle's transform as zero
+// (particles_copy.glsl @e7cfa29).
 export struct PointParams {
-	// x the columns' stride, y the capacity, z the width.
+	// x the columns' stride, y the capacity.
 	shape: Vec4f;
-	color: Vec4f;
 }
 
 export struct Instance {
@@ -212,11 +342,15 @@ export function simPointsCs(input: SimInput, b: PointBindings): void {
 	const stride = vec2u(vec2i(b.params.shape.x as int32, 0)).x;
 	const lifetime = b.columns[cell(LIFETIME, stride, slot)].v;
 	const live = lifetime > 0.0 && b.columns[cell(AGE, stride, slot)].v <= lifetime;
+	const width = b.columns[cell(SIZE_X, stride, slot)].v;
 	b.instances[slot * 2].v = vec4f(
 		b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v,
-		b.columns[cell(POS_Z, stride, slot)].v, live ? b.params.shape.z : 0.0,
+		b.columns[cell(POS_Z, stride, slot)].v, live ? width : 0.0,
 	);
-	b.instances[slot * 2 + 1].v = b.params.color;
+	b.instances[slot * 2 + 1].v = vec4f(
+		b.columns[cell(COLOR_R, stride, slot)].v, b.columns[cell(COLOR_G, stride, slot)].v,
+		b.columns[cell(COLOR_B, stride, slot)].v, b.columns[cell(COLOR_A, stride, slot)].v,
+	);
 }
 
 shaderCompute(simInitProgram, simInitCs, [64, 1, 1]);
@@ -287,8 +421,9 @@ function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>
 	applyComputeUniformsOf(0, [params][0..1]);
 }
 
-// One step of `step`'s spawns and every live particle, recorded into the frame's encoder.
-export function stepGpu(ref sim: GpuSimState, step: SimStep): void {
+// One step of `step`'s spawns and every live particle, recorded into the frame's encoder; the
+// update reads the curves and gradients of `step.looks` from `tables` (simTables.ms simLooks).
+export function stepGpu(ref sim: GpuSimState, step: SimStep, tables: SimTables): void {
 	const readA = sim.parity == 0;
 	const s: SimParams = simParams(
 		step, sim.stride as uint32, sim.capacity as uint32, sim.spawned,
@@ -305,6 +440,7 @@ export function stepGpu(ref sim: GpuSimState, step: SimStep): void {
 	run(simArgsProgram, s, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);
 	run(simUpdateProgram, s, resources[0..SLOTS]);
+	applyComputeUniformsOf(1, [tables][0..1]);
 	computeDispatchIndirect(sim.buffers[SLOT_ARGS], 0);
 	run(simFinishProgram, s, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);
@@ -313,13 +449,10 @@ export function stepGpu(ref sim: GpuSimState, step: SimStep): void {
 	sim.parity = readA ? 1 : 0;
 }
 
-// Writes every slot as a Program.Particle instance into `instances` (2 * capacity vec4), `width`
-// wide and coloured `color`, in its own compute pass after the step.
-export function writePointsGpu(sim: GpuSimState, instances: uint32, width: float32, color: Vec4f): void {
-	const params: PointParams = {
-		shape: vec4f(sim.stride as float32, sim.capacity as float32, width, 0.0),
-		color,
-	};
+// Writes every slot as a Program.Particle instance into `instances` (2 * capacity vec4), in its
+// own compute pass after the step.
+export function writePointsGpu(sim: GpuSimState, instances: uint32): void {
+	const params: PointParams = { shape: vec4f(sim.stride as float32, sim.capacity as float32, 0.0, 0.0) };
 	beginComputePass();
 	applyComputePipeline(computePipelineFor(simPointsProgram) as uint32);
 	applyComputeResources([sim.buffers[SLOT_COLUMNS], instances][0..2], [], [], []);

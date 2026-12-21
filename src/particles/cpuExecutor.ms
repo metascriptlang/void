@@ -3,10 +3,17 @@
 // through the blocks of simBlocks.ms that the GPU target's kernels call.
 
 import {
-	SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle, simParams, spawnSeed,
+	DRAW_COLOR_LIFE, DRAW_SIZE_LIFE, SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle,
+	simParams, spawnSeed,
 } from "./simBlocks";
-import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./columns";
-import { vec3f } from "../shader/std";
+import {
+	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y,
+	SIZE_Z, VEL_X, VEL_Y, VEL_Z, columnStride,
+} from "./columns";
+import { ParticleSystemAsset } from "./asset";
+import { CompiledCurves } from "./compiled";
+import { ParticleColor, unitDraw } from "./curve";
+import { saturate, vec3f } from "../shader/std";
 
 export struct CpuSimState {
 	columns: Vec<float32>;
@@ -50,8 +57,45 @@ function storeParticle(ref sim: CpuSimState, i: int32, p: SimParticle): void {
 	sim.columns[PENDING * s + i] = p.pending;
 }
 
-// One step: the spawns that fit, then every live particle aged, killed or moved.
-export function stepCpu(ref sim: CpuSimState, step: SimStep): void {
+// The size and colour of slot i at its age, as T0's writeAppearance evaluates sizeOverLifetime and
+// colorOverLifetime of `a` from its compiled curves `c`.
+function writeLooks(ref sim: CpuSimState, i: int32, s: SimParams, p: SimParticle, a: ParticleSystemAsset, c: CompiledCurves): void {
+	const st = sim.stride;
+	const seed = sim.seeds[i];
+	const tN = saturate(p.age / p.lifetime);
+	let sx = s.startSize.x;
+	let sy = s.startSize.y;
+	let sz = s.startSize.z;
+	if (a.sizeOverLifetime.enabled) {
+		const r = unitDraw(seed, DRAW_SIZE_LIFE);
+		const x = c.sizeX.evaluate(tN, r);
+		const separate = a.sizeOverLifetime.separateAxes;
+		sx = sx * x;
+		sy = sy * (separate ? c.sizeY.evaluate(tN, r) : x);
+		sz = sz * (separate ? c.sizeZ.evaluate(tN, r) : x);
+	}
+	sim.columns[SIZE_X * st + i] = sx;
+	sim.columns[SIZE_Y * st + i] = sy;
+	sim.columns[SIZE_Z * st + i] = sz;
+	let color: ParticleColor = { r: s.startColor.x, g: s.startColor.y, b: s.startColor.z, a: s.startColor.w };
+	if (a.colorOverLifetime.enabled) {
+		color = color.times(a.colorOverLifetime.color.evaluate(tN, unitDraw(seed, DRAW_COLOR_LIFE)));
+	}
+	sim.columns[COLOR_R * st + i] = color.r;
+	sim.columns[COLOR_G * st + i] = color.g;
+	sim.columns[COLOR_B * st + i] = color.b;
+	sim.columns[COLOR_A * st + i] = color.a;
+}
+
+function moveLooks(ref sim: CpuSimState, to: int32, from: int32): void {
+	for (const col of [SIZE_X, SIZE_Y, SIZE_Z, COLOR_R, COLOR_G, COLOR_B, COLOR_A]) {
+		sim.columns[col * sim.stride + to] = sim.columns[col * sim.stride + from];
+	}
+}
+
+// One step: the spawns that fit, then every live particle aged, killed or moved, its size and
+// colour from `a`'s looks over the curves T0 compiled into `c`.
+export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAsset, c: CompiledCurves): void {
 	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 1);
 	const room = sim.capacity - sim.count;
 	const born = Math.min(step.spawnCount as int32, room);
@@ -68,10 +112,13 @@ export function stepCpu(ref sim: CpuSimState, step: SimStep): void {
 		if (isDead(aged)) {
 			sim.count = sim.count - 1;
 			storeParticle(sim, i, loadParticle(sim, sim.count));
+			moveLooks(sim, i, sim.count);
 			sim.seeds[i] = sim.seeds[sim.count];
 			continue;
 		}
-		storeParticle(sim, i, moveParticle(aged, s));
+		const moved = moveParticle(aged, s);
+		storeParticle(sim, i, moved);
+		writeLooks(sim, i, s, moved, a, c);
 		i = i + 1;
 	}
 }

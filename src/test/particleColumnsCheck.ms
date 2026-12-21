@@ -5,6 +5,7 @@
 import { AGE, LIFETIME, PARTICLE_COLUMNS, POS_X, POS_Y, POS_Z } from "../particles/system";
 import { ColumnsBindings, particleColumnsVs } from "../void3d/particleColumns";
 import { Column, SimStep } from "../particles/simBlocks";
+import { noLooks } from "../particles/simTables";
 import { mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
 
 const STRIDE: int32 = 2;
@@ -52,6 +53,9 @@ function still(spawnCount: uint32): SimStep {
 		ageStep: 0.0,
 		spawnCount,
 		systemSeed: 7,
+		startSize: vec3f(1.0, 1.0, 1.0),
+		startColor: vec4f(1.0, 1.0, 1.0, 1.0),
+		looks: noLooks().at,
 	};
 }
 
@@ -117,7 +121,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		defer doorShutdown();
 		let sim = GpuSimState.create(256);
 		defer sim.destroy();
-		for (let n = 0; n < steps; n++) { stepGpu(sim, still(n < spawnSteps ? 8 : 0)); }
+		for (let n = 0; n < steps; n++) { stepGpu(sim, still(n < spawnSteps ? 8 : 0), noLooks().tables); }
 		const target = RenderTarget.allocate(SIZE, SIZE, PixelFormat.Rgba8, false);
 		defer target.close();
 		const layout = layoutOf([target.asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);

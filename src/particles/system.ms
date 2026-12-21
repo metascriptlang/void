@@ -11,6 +11,7 @@ import {
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
 	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget} from "./asset";
 import { SimTargetError, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
+import { DRAW_COLOR_LIFE, DRAW_SIZE_LIFE } from "./simBlocks";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
@@ -197,9 +198,7 @@ const DRAW_LIMIT: uint32 = 13;
 const DRAW_INHERIT: uint32 = 14;
 const DRAW_FORCE: uint32 = 15;
 const DRAW_NOISE: uint32 = 16;
-const DRAW_COLOR_LIFE: uint32 = 17;
 const DRAW_COLOR_SPEED: uint32 = 18;
-const DRAW_SIZE_LIFE: uint32 = 19;
 const DRAW_SIZE_SPEED: uint32 = 20;
 const DRAW_ROTATION_LIFE: uint32 = 21;
 const DRAW_ROTATION_SPEED: uint32 = 22;
@@ -1494,25 +1493,34 @@ function writeCustom(
 when (!webgl2 && !voidDummy) {
 	import { GpuSimState, stepGpu, writePointsGpu } from "./gpuExecutor";
 	import { SimStep } from "./simBlocks";
+	import { SimLooks, simLooks } from "./simTables";
 	import { CurveMode } from "./curve";
-	import { Vec4f, vec3f } from "../shader/std";
+	import { vec3f } from "../shader/std";
 	import { contextGeneration } from "../gpu/door";
 
 	let gpuSims: Vec<GpuSimState> = [];
 	let gpuSimGenerations: Vec<int32> = [];
 	let gpuSimFree: Vec<int32> = [];
+	let gpuSimLooks: Vec<SimLooks> = [];
 
 	function openGpuTarget(ref sys: ParticleSystem): void {
 		if (sys.gpuSim >= 0) { closeGpuTarget(sys); }
+		const looks = simLooks(sys.asset, sys.curves);
+		if (!looks.ok) {
+			console.log(`particles: the GPU target opened for an asset whose looks do not fit: ${looks.error}`);
+			unreachable;
+		}
 		const sim = GpuSimState.create(sys.capacity);
 		if (gpuSimFree.length > 0) {
 			const at: int32 = gpuSimFree.pop() as int32;
 			gpuSims[at] = sim;
 			gpuSimGenerations[at] = contextGeneration();
+			gpuSimLooks[at] = looks.value;
 			sys.gpuSim = at;
 		} else {
 			gpuSims.push(sim);
 			gpuSimGenerations.push(contextGeneration());
+			gpuSimLooks.push(looks.value);
 			sys.gpuSim = (gpuSims.length as int32) - 1;
 		}
 	}
@@ -1560,6 +1568,8 @@ when (!webgl2 && !voidDummy) {
 		const life = a.main.startLifetime;
 		const turbulence = a.turbulence;
 		const g: float32 = a.main.gravityModifier.scalar;
+		const size: float32 = Math.max(0.0, a.main.startSizeX.scalar);
+		const c = a.main.startColor.maxColor;
 		const step: SimStep = {
 			gravity: vec3f(sys.gravity.x * g, sys.gravity.y * g, sys.gravity.z * g),
 			dt: h,
@@ -1577,9 +1587,12 @@ when (!webgl2 && !voidDummy) {
 			ageStep: rate > 0.0 ? 1.0 / rate : 0.0,
 			spawnCount: spawns as uint32,
 			systemSeed: sys.systemSeed,
+			startSize: vec3f(size, size, size),
+			startColor: vec4f(c.r, c.g, c.b, c.a),
+			looks: gpuSimLooks[sys.gpuSim].at,
 		};
 		let sim = gpuSims[sys.gpuSim];
-		stepGpu(sim, step);
+		stepGpu(sim, step, gpuSimLooks[sys.gpuSim].tables);
 		gpuSims[sys.gpuSim] = sim;
 		sys.spawned = sim.spawned;
 		if (!sys.emitting && sys.playing && sys.time >= (a.main.duration as float64) + (life.scalar as float64)) {
@@ -1589,10 +1602,10 @@ when (!webgl2 && !voidDummy) {
 	}
 
 	// Writes the GPU target's slots as Program.Particle instances into `instances`: its capacity
-	// in rows, each `width` wide and coloured `color`.
-	export function writeGpuTargetPoints(sys: ParticleSystem, instances: uint32, width: float32, color: Vec4f): void {
+	// in rows, each as wide as its SIZE_X and coloured by its colour columns.
+	export function writeGpuTargetPoints(sys: ParticleSystem, instances: uint32): void {
 		if (sys.gpuSim < 0) { return; }
-		writePointsGpu(gpuSims[sys.gpuSim], instances, width, color);
+		writePointsGpu(gpuSims[sys.gpuSim], instances);
 	}
 } else {
 	function openGpuTarget(ref sys: ParticleSystem): void {

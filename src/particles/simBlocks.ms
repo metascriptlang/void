@@ -14,6 +14,9 @@ import { Vec3f, Vec4f, cos, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../sha
 const DRAW_LIFETIME: uint32 = 1;
 const DRAW_DIRECTION_Z: uint32 = 41;
 const DRAW_DIRECTION_PHI: uint32 = 42;
+// T0's draws of colorOverLifetime and sizeOverLifetime, which both targets read.
+export const DRAW_COLOR_LIFE: uint32 = 17;
+export const DRAW_SIZE_LIFE: uint32 = 19;
 const TAU: float32 = 6.283185307179586;
 
 // One step's inputs, the same for every particle, as the vec4 rows a GL uniform block carries.
@@ -36,6 +39,11 @@ export struct SimParams {
 	counts: Vec4f;
 	// The spawns before this step (xy) and the system's seed (zw), each as low and high halves.
 	words: Vec4f;
+	// xyz the start size; w unused.
+	startSize: Vec4f;
+	startColor: Vec4f;
+	// The table rows of the system's looks (simTables.ms SimLooks.at).
+	looks: Vec4f;
 }
 
 // What the app sets for one step; packed into SimParams by simParams.
@@ -56,6 +64,10 @@ export struct SimStep {
 	ageStep: float32;
 	spawnCount: uint32;
 	systemSeed: uint32;
+	startSize: Vec3f;
+	startColor: Vec4f;
+	// SimLooks.at of the system's tables.
+	looks: Vec4f;
 }
 
 // A cell of the column buffer and a word of a list, as a storage array's element.
@@ -94,6 +106,9 @@ export function simParams(
 			(spawnBase & 0xFFFF) as float32, (spawnBase >> 16) as float32,
 			(step.systemSeed & 0xFFFF) as float32, (step.systemSeed >> 16) as float32,
 		),
+		startSize: vec4f(step.startSize.x, step.startSize.y, step.startSize.z, 0.0),
+		startColor: step.startColor,
+		looks: step.looks,
 	};
 }
 

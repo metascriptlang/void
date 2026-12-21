@@ -8,6 +8,8 @@
 
 import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, ShapeType, SimTarget, SimulationSpace } from "./asset";
 import { CurveMode, GradientKind, MinMaxCurve } from "./curve";
+import { compileCurves } from "./compiled";
+import { simLooks } from "./simTables";
 
 // The capacity from which Auto takes the GPU: below it a system's GPU passes cost more than its
 // CPU work (m1m, Metal, 2026-12-21: one system of 128 to 256 live particles costs the same frame
@@ -57,7 +59,8 @@ export function gpuSimGap(a: ParticleSystemAsset): string {
 
 // The first part of `a` the GPU blocks of simBlocks.ms do not run, or "": a point emitter with a
 // constant rate, lifetimes between two constants, a constant speed, scene gravity and turbulence,
-// in world space, drawn as billboards of one size.
+// size and colour over lifetime when their curves fit the GPU table (simTables.ms), in world space,
+// drawn as billboards.
 export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.main.simulationSpace != SimulationSpace.World) { return "main.simulationSpace other than World"; }
 	if (a.main.prewarm) { return "main.prewarm"; }
@@ -79,9 +82,7 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.lifetimeByEmitterSpeed.enabled) { return "lifetimeByEmitterSpeed"; }
 	if (a.forceOverLifetime.enabled) { return "forceOverLifetime"; }
 	if (a.externalForces.enabled) { return "externalForces"; }
-	if (a.colorOverLifetime.enabled) { return "colorOverLifetime"; }
 	if (a.colorBySpeed.enabled) { return "colorBySpeed"; }
-	if (a.sizeOverLifetime.enabled) { return "sizeOverLifetime"; }
 	if (a.sizeBySpeed.enabled) { return "sizeBySpeed"; }
 	if (a.rotationOverLifetime.enabled) { return "rotationOverLifetime"; }
 	if (a.rotationBySpeed.enabled) { return "rotationBySpeed"; }
@@ -100,6 +101,12 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.renderer.renderMode != RenderMode.Billboard) { return "renderer.renderMode other than Billboard"; }
 	if (a.renderer.alignment != RenderAlignment.View) { return "renderer.alignment other than View"; }
 	if (a.space2D) { return "space2D"; }
+	if (a.sizeOverLifetime.enabled || a.colorOverLifetime.enabled) {
+		const curves = compileCurves(a);
+		if (!curves.ok) { return "curves that do not compile"; }
+		const looks = simLooks(a, curves.value);
+		if (!looks.ok) { return looks.error; }
+	}
 	return "";
 }
 
