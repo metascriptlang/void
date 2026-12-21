@@ -7,10 +7,10 @@
 import { CpuSimState, loadParticle, stepCpu } from "../particles/cpuExecutor";
 import { SimStep } from "../particles/simBlocks";
 import { SimCurves, noCurves, simCurves } from "../particles/simTables";
-import { ParticleSystemAsset } from "../particles/asset";
+import { ParticleSystemAsset, SimulationSpace } from "../particles/asset";
 import { CompiledCurves, compileCurves } from "../particles/compiled";
 import {
-	CurveKey, GradientKind, GradientMode, MinMaxGradient, ParticleColorSpace, WeightedMode, curveOf, key, rgbaColor,
+	CurveKey, GradientKind, constantCurve, GradientMode, MinMaxGradient, ParticleColorSpace, WeightedMode, curveOf, key, rgbaColor,
 	twoCurves,
 } from "../particles/curve";
 import { shaderNoiseScale } from "../particles/noise";
@@ -83,6 +83,11 @@ function looked(): ParticleSystemAsset {
 	};
 	a.colorOverLifetime.enabled = true;
 	a.colorOverLifetime.color = color;
+	a.forceOverLifetime.enabled = true;
+	a.forceOverLifetime.space = SimulationSpace.World;
+	a.forceOverLifetime.x = twoCurves(2.0, { keys: [key(0.0, -1.0), key(1.0, 1.0)] }, { keys: [key(0.0, 0.5), weighted] });
+	a.forceOverLifetime.y = curveOf(2.4, { keys: [key(0.0, 1.0), stepped, key(1.0, 0.25)] });
+	a.forceOverLifetime.z = constantCurve(-0.7);
 	a.turbulence.enabled = true;
 	a.turbulence.influence = twoCurves(0.9, { keys: [key(0.0, 0.0), key(1.0, 1.0)] }, { keys: [key(0.0, 0.2), stepped, weighted, key(1.0, 1.3)] });
 	return a;
@@ -301,13 +306,16 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 				const c = a.colorOverLifetime.color.evaluate(t, r);
 				if (g.x != c.r || g.y != c.g || g.z != c.b || g.w != c.a) { differ++; }
 				if (tableMinMaxCurve(b, looks.motion.x as int32, t, r) != curves.turbulenceInfluence.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(b, looks.motion.y as int32, t, r) != curves.forceX.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(b, looks.motion.z as int32, t, r) != curves.forceY.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(b, looks.motion.w as int32, t, r) != curves.forceZ.evaluate(t, r)) { differ++; }
 			}
 		}
 		if (differ != 0) { console.log(`particleExecutorCheck: ${differ} table values differ from T0's`); }
 		assert differ == 0;
 	}
 
-	test "size and colour over lifetime on the GPU follow the CPU target's every particle for 90 steps" {
+	test "size, colour and force over lifetime on the GPU follow the CPU target's every particle for 90 steps" {
 		openDoor();
 		const a = looked();
 		const curves = curvesOf(a);
@@ -319,6 +327,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 			step.startSize = vec3f(0.5, 0.75, 1.25);
 			step.startColor = vec4f(0.9, 0.8, 0.7, 0.6);
 			step.looks = looks.looks;
+			step.motion = vec4f(-1.0, looks.motion.y, looks.motion.z, looks.motion.w);
 			stepGpu(gpu, step, looks.tables);
 			stepCpu(cpu, step, a, curves);
 		}

@@ -67,7 +67,20 @@ test "size, colour and turbulence's influence over lifetime run on the GPU while
 	a.colorOverLifetime.enabled = true;
 	a.sizeOverLifetime.enabled = true;
 	a.sizeOverLifetime.x = curveOf(1.0, { keys: [key(0.0, 0.0), key(0.5, 1.0), key(1.0, 0.0)] });
+	a.main.startSize3D = true;
+	a.forceOverLifetime.enabled = true;
+	a.forceOverLifetime.space = SimulationSpace.World;
+	a.forceOverLifetime.y = constantCurve(2.4);
 	assert gpuBlocksGap(a) == "";
+	a.forceOverLifetime.randomized = true;
+	assert gpuBlocksGap(a) == "forceOverLifetime.randomized";
+	a.forceOverLifetime.randomized = false;
+	a.forceOverLifetime.space = SimulationSpace.Local;
+	assert gpuBlocksGap(a) == "forceOverLifetime in local space";
+	a.forceOverLifetime.space = SimulationSpace.World;
+	a.main.startSizeY = curveOf(1.0, { keys: [key(0.0, 0.0), key(1.0, 1.0)] });
+	assert gpuBlocksGap(a) == "main.startSize other than constants";
+	a.main.startSizeY = constantCurve(0.5);
 	let long: AnimationCurve = { keys: [] };
 	for (let k = 0; k < 80; k++) { long.keys.push(key((k as float32) / 79.0, (k % 2) as float32)); }
 	a.sizeOverLifetime.x = curveOf(1.0, long);
