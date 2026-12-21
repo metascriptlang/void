@@ -1,7 +1,8 @@
 // Void's web host views in headless Chrome over DevTools (tests/web/views.html): a view started on
 // one canvas, stopped, then started on a second canvas in the same document. Each started view
 // must show its clear colour (src/examples/webViews.ms); each stop must leave no animation frame
-// scheduled and release the canvas's GL or WebGPU context.
+// scheduled and release the canvas's GL or WebGPU context. On WebGL2 the first view also loses its
+// context and must draw again once the browser restores it.
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -170,6 +171,21 @@ async function run(backend) {
 			else fail(`${id} view shows ${pixel}, not its clear colour`);
 			if (await evaluate(s, multisampled[api(backend)](id))) console.log(`PASS ${backend} ${id} view renders multisampled`);
 			else fail(`${id} view renders at 1 sample`);
+			if (api(backend) === 'gl' && id === 'first') {
+				// A real loss: the browser takes the context away, gives it back, and the view draws again.
+				await evaluate(s, `(() => { window.loseFirst = document.getElementById('first').getContext('webgl2')
+					.getExtension('WEBGL_lose_context'); window.loseFirst.loseContext(); return true; })()`);
+				await sleep(200);
+				await evaluate(s, `window.loseFirst.restoreContext(); window.rafAtRestore = window.rafCalls; true`);
+				let since = 0;
+				for (let waited = 0; waited < 10000 && since < 10; waited += 100) {
+					await sleep(100);
+					since = await evaluate(s, 'window.rafCalls - window.rafAtRestore');
+				}
+				const again = await centre(s, left);
+				if (since >= 10 && cleared(again)) console.log(`PASS ${backend} ${id} view draws again after a lost context is restored ${again}`);
+				else fail(`${id} view shows ${again} ${since} animation frames after its lost context was restored`);
+			}
 
 			await evaluate(s, `window.stop(); window.rafAtStop = window.rafCalls; true`);
 			await sleep(300);
