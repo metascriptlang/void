@@ -1000,6 +1000,7 @@ export {
 	makeVertexBuffer,
 	makeIndexBuffer,
 	makeIndexBuffer32,
+	makeGpuStreamBuffer,
 	makeStreamBuffer,
 	makeTransientBuffer,
 	updateBuffer,

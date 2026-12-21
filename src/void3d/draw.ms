@@ -32,6 +32,7 @@ import {
 	makeVertexBuffer,
 	makeIndexBuffer,
 	makeIndexBuffer32,
+	makeGpuStreamBuffer,
 	makeStreamBuffer,
 	makeTransientBuffer,
 	updateBuffer,
@@ -358,6 +359,9 @@ export interface DrawContext {
 	// its writes, so a node drawing it sees when its rows changed.
 	streamRows: Vec<Vec<float32>>;
 	streamRevisions: Vec<int32>;
+	// A stream a compute pass writes (addStreamMesh with StreamWriter.Gpu): its buffer is made, and
+	// remade after a context loss, with storage usage.
+	streamOnGpu: Vec<boolean>;
 	materials: Vec<Material>;
 	materialSlots: Slots;
 	materialHolders: Vec<int32>;
@@ -509,6 +513,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		meshStorage: [],
 		streamRows: [],
 		streamRevisions: [],
+		streamOnGpu: [],
 		materials: [],
 		materialSlots: Slots.empty(),
 		materialHolders: [],
@@ -616,6 +621,7 @@ function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): MeshId {
 		context.meshStorage.push(VertexStorage.Immutable);
 		context.streamRows.push([]);
 		context.streamRevisions.push(0);
+		context.streamOnGpu.push(false);
 	} else {
 		context.meshes[index] = mesh;
 		context.meshData[index] = data;
@@ -625,6 +631,7 @@ function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): MeshId {
 		context.meshStorage[index] = VertexStorage.Immutable;
 		context.streamRows[index] = [];
 		context.streamRevisions[index] = 0;
+		context.streamOnGpu[index] = false;
 	}
 	return {
 		store: context.serial,
@@ -940,6 +947,16 @@ export enum StreamError {
 	BufferRefused,
 	WrittenThisFrame,
 	ForeignMesh,
+	// gpuStreamBuffer on a stream the CPU writes.
+	WrittenOnCpu,
+}
+
+// Who writes a stream's instances: the CPU through writeStream, or a compute pass into
+// gpuStreamBuffer, as Godot's GPU particles fill their MultiMesh's instance buffer
+// (particles_storage.cpp, _particles_update_instance_buffer @e7cfa29).
+export enum StreamWriter {
+	Cpu,
+	Gpu,
 }
 
 export function isStream(this mesh: GpuMesh): boolean {
@@ -970,7 +987,8 @@ function remakeStream(context: DrawContext, index: int32): Result<int32, StreamE
 	doomBuffersOf(context, context.meshes[index]);
 	const capacity: int32 = context.meshes[index].instanceCapacity;
 	const layout = context.meshes[index].layout;
-	const instances: uint32 = makeStreamBuffer(capacity * streamStride(layout));
+	const floats: int32 = capacity * streamStride(layout);
+	const instances: uint32 = context.streamOnGpu[index] ? makeGpuStreamBuffer(floats) : makeStreamBuffer(floats);
 	if (instances == 0) {
 		context.meshes[index] = GpuMesh.streamMesh(capacity, 0, 0, layout);
 		return Result.err(StreamError.BufferRefused);
@@ -1003,6 +1021,7 @@ export function addStreamMesh(
 	context: DrawContext,
 	capacity: int32,
 	layout: VertexLayout = VertexLayout.Particle,
+	writer: StreamWriter = StreamWriter.Cpu,
 ): Result<MeshId, StreamError> {
 	if (context.closed) { stopOnClosedContext("addStreamMesh"); }
 	if (capacity <= 0 || capacity > 2147483647 / streamStride(layout)) {
@@ -1011,6 +1030,7 @@ export function addStreamMesh(
 	const id: MeshId = newMesh(
 		context, GpuMesh.streamMesh(capacity, 0, 0, layout), MeshData.empty(),
 	);
+	context.streamOnGpu[id.index] = writer == StreamWriter.Gpu;
 	const made: Result<int32, StreamError> = remakeStream(context, id.index);
 	if (!made.ok) {
 		freeMesh(context, id.index);
@@ -1091,6 +1111,34 @@ export function writeStream(
 	context.meshes[index].writtenFrame = frame;
 	context.meshStorage[index] = VertexStorage.Immutable;
 	keepRows(context, index, instances[0..length]);
+	return Result.ok(count);
+}
+
+// The instance buffer of a stream a compute pass writes this frame, remade first when a context
+// loss made it stale; markGpuStream then sets how many instances the draw reads.
+export function gpuStreamBuffer(context: DrawContext, id: MeshId): Result<uint32, StreamError> {
+	if (context.closed) { stopOnClosedContext("gpuStreamBuffer"); }
+	if (!context.hasMesh(id)) {
+		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
+	}
+	const index: int32 = id.index;
+	if (!context.meshes[index].isStream()) { return Result.err(StreamError.NotAStream); }
+	if (!context.streamOnGpu[index]) { return Result.err(StreamError.WrittenOnCpu); }
+	if (context.meshes[index].isStale(contextGeneration())) {
+		const _remade: int32 = try remakeStream(context, index);
+	}
+	return Result.ok(context.meshes[index].instanceBuffer);
+}
+
+// The draw of a stream a compute pass wrote reads its first `count` instances.
+export function markGpuStream(context: DrawContext, id: MeshId, count: int32): Result<int32, StreamError> {
+	const _buffer: uint32 = try gpuStreamBuffer(context, id);
+	if (count < 0 || count > context.meshes[id.index].instanceCapacity) {
+		return Result.err(StreamError.OverCapacity);
+	}
+	context.meshes[id.index].instanceCount = count;
+	context.meshes[id.index].writtenFrame = frameIndex();
+	context.meshStorage[id.index] = VertexStorage.Immutable;
 	return Result.ok(count);
 }
 

@@ -2,6 +2,7 @@ import "./door";
 import { stop } from "./stop";
 import {
 	DOOR_BUFFER_INDEX,
+	DOOR_BUFFER_STORAGE,
 	DOOR_BUFFER_TRANSIENT,
 	DOOR_BUFFER_VERTEX,
 	DoorStorageBinding,
@@ -53,6 +54,11 @@ export function makeIndexBuffer32(data: Readonly<Span<uint32>>): uint32 {
 
 export function makeStreamBuffer(floats: int32): uint32 {
 	return doorMakeBuffer(DOOR_BUFFER_VERTEX, [], (floats as int64) * 4);
+}
+
+// A stream a compute pass writes and a draw reads as instances.
+export function makeGpuStreamBuffer(floats: int32): uint32 {
+	return doorMakeBuffer(DOOR_BUFFER_VERTEX | DOOR_BUFFER_STORAGE, [], (floats as int64) * 4);
 }
 
 // Its bytes last one frame: each frame appends to it from its start before drawing from it.
