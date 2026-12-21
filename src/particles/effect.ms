@@ -3,7 +3,7 @@
 // the step its parent's particle died, collided or was born (tests/unity/goldens/subemitter_*).
 
 import { Vec3, vec3, Mat4 } from "../math/math3d";
-import { ParticleEffect, SubEmitter, SubEmitterType } from "./asset";
+import { ParticleEffect, SimTarget, SubEmitter, SubEmitterType } from "./asset";
 import { CompiledMinMaxCurve, CurveMode, unitDraw } from "./curve";
 import {
 	ParticleSystem, ParticleSystemError, ParticleEvent, StepClock, FrameSteps, MAX_BIRTH_LINKS,
@@ -64,7 +64,13 @@ export function create(this typeof EffectInstance, effect: ParticleEffect, seed:
 	let roots: Vec<boolean> = [];
 	let cursors: Vec<int32> = [];
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
-		const made = ParticleSystem.create(effect.systems[s], mix(seed, s as uint32));
+		// An effect's systems trade events on the CPU; the GPU target has no events.
+		let asset = effect.systems[s];
+		if (asset.simTarget == SimTarget.Gpu) {
+			return Result.err({ kind: EffectErrorKind.System, system: s, cause: ParticleSystemError.GpuTargetCannotRun });
+		}
+		asset.simTarget = SimTarget.Cpu;
+		const made = ParticleSystem.create(asset, mix(seed, s as uint32));
 		if (!made.ok) { return Result.err({ kind: EffectErrorKind.System, system: s, cause: made.error }); }
 		systems.push(made.value);
 		roots.push(true);

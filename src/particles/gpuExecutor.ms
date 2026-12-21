@@ -12,9 +12,9 @@ import {
 	Column, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead, moveParticle, simParams,
 	simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
 } from "./simBlocks";
-import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./system";
+import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./columns";
 import { shaderCompute } from "../shader/program";
-import { AtomicU32, Vec3u, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min, vec2i, vec2u, vec3f } from "../shader/std";
+import { AtomicU32, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
@@ -150,6 +150,7 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	};
 	const aged = ageParticle(loaded, s);
 	if (isDead(aged)) {
+		b.columns[cell(AGE, stride, slot)].v = aged.age;
 		b.dead[atomicAdd(b.counters[COUNT_DEAD].v, 1)].v = slot;
 		return;
 	}
@@ -178,10 +179,43 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 	b.args[DRAW_INSTANCES_WORD].v = atomicLoad(b.counters[simWriteSlot(s)].v);
 }
 
+// One Program.Particle instance per slot (position, width, rgba; particleWriter.ms
+// writeParticlePoints), a dead or never-born slot a quad of width 0, as Godot's copy writes an
+// inactive particle's transform as zero (particles_copy.glsl @e7cfa29).
+export struct PointParams {
+	// x the columns' stride, y the capacity, z the width.
+	shape: Vec4f;
+	color: Vec4f;
+}
+
+export struct Instance {
+	v: Vec4f;
+}
+
+export struct PointBindings {
+	@binding(0) params: PointParams;
+	@binding(0) @access(read) columns: Column[];
+	@binding(1) @access(read_write) instances: Instance[];
+}
+
+export function simPointsCs(input: SimInput, b: PointBindings): void {
+	const slot = input.id.x;
+	if (slot >= vec2u(vec2i(b.params.shape.y as int32, 0)).x) { return; }
+	const stride = vec2u(vec2i(b.params.shape.x as int32, 0)).x;
+	const lifetime = b.columns[cell(LIFETIME, stride, slot)].v;
+	const live = lifetime > 0.0 && b.columns[cell(AGE, stride, slot)].v <= lifetime;
+	b.instances[slot * 2].v = vec4f(
+		b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v,
+		b.columns[cell(POS_Z, stride, slot)].v, live ? b.params.shape.z : 0.0,
+	);
+	b.instances[slot * 2 + 1].v = b.params.color;
+}
+
 shaderCompute(simInitProgram, simInitCs, [64, 1, 1]);
 shaderCompute(simArgsProgram, simArgsCs, [1, 1, 1]);
 shaderCompute(simUpdateProgram, simUpdateCs, [64, 1, 1]);
 shaderCompute(simFinishProgram, simFinishCs, [1, 1, 1]);
+shaderCompute(simPointsProgram, simPointsCs, [64, 1, 1]);
 
 export struct GpuSimState {
 	buffers: uint32[SLOTS];
@@ -269,4 +303,19 @@ export function stepGpu(ref sim: GpuSimState, step: SimStep): void {
 	endComputePass();
 	sim.spawned = sim.spawned + step.spawnCount;
 	sim.parity = readA ? 1 : 0;
+}
+
+// Writes every slot as a Program.Particle instance into `instances` (2 * capacity vec4), `width`
+// wide and coloured `color`, in its own compute pass after the step.
+export function writePointsGpu(sim: GpuSimState, instances: uint32, width: float32, color: Vec4f): void {
+	const params: PointParams = {
+		shape: vec4f(sim.stride as float32, sim.capacity as float32, width, 0.0),
+		color,
+	};
+	beginComputePass();
+	applyComputePipeline(computePipelineFor(simPointsProgram) as uint32);
+	applyComputeResources([sim.buffers[SLOT_COLUMNS], instances][0..2], [], [], []);
+	applyComputeUniformsOf(0, [params][0..1]);
+	computeDispatch((sim.capacity + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
+	endComputePass();
 }

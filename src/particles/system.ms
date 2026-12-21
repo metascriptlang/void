@@ -19,57 +19,18 @@ import { vec4f } from "../shader/std";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
 import { TrailRings } from "./trailRing";
 
-// Column c of particle i is data[c * stride + i]; the first `count` slots are live, oldest first.
-export const POS_X: int32 = 0;
-export const POS_Y: int32 = 1;
-export const POS_Z: int32 = 2;
-export const VEL_X: int32 = 3;
-export const VEL_Y: int32 = 4;
-export const VEL_Z: int32 = 5;
-// Unity's totalVelocity: stored plus animated, before speedModifier scales the displacement.
-export const MOVE_X: int32 = 6;
-export const MOVE_Y: int32 = 7;
-export const MOVE_Z: int32 = 8;
-export const AGE: int32 = 9;
-export const LIFETIME: int32 = 10;
-export const START_SIZE_X: int32 = 11;
-export const START_SIZE_Y: int32 = 12;
-export const START_SIZE_Z: int32 = 13;
-export const SIZE_X: int32 = 14;
-export const SIZE_Y: int32 = 15;
-export const SIZE_Z: int32 = 16;
-// Radians, integrated from the start rotation by the angular velocity of each step.
-export const ROT_X: int32 = 17;
-export const ROT_Y: int32 = 18;
-export const ROT_Z: int32 = 19;
-export const START_R: int32 = 20;
-export const START_G: int32 = 21;
-export const START_B: int32 = 22;
-export const START_A: int32 = 23;
-export const COLOR_R: int32 = 24;
-export const COLOR_G: int32 = 25;
-export const COLOR_B: int32 = 26;
-export const COLOR_A: int32 = 27;
-// The texture sheet frame index, a whole number stored as float.
-export const FRAME: int32 = 28;
-export const CUSTOM1_X: int32 = 29;
-export const CUSTOM2_X: int32 = 33;
-// The seconds a particle born this step still has to simulate; -1 once it has.
-export const PENDING: int32 = 37;
-// Each Birth sub-emitter's emission carry for this parent particle (Unity's m_EmitAccumulator0/1).
-export const BIRTH_CARRY: int32 = 38;
-export const MAX_BIRTH_LINKS: int32 = 2;
-// Which Ribbon trail the particle joins: its emission number modulo the ribbon count.
-export const RIBBON: int32 = 40;
-export const PARTICLE_COLUMNS: int32 = 41;
-const COLUMN_PAD: int32 = 32;
-
-// A capacity rounded to a 64-byte line, moved off a multiple of 256 floats: 41 columns that each start
-// at one 4 KiB page offset ran the update 3x slower on Zen2 (capacity 110592, measured 2026-10-29).
-export function columnStride(capacity: int32): int32 {
-	const lined: int32 = (capacity + 15) & ~15;
-	return lined % 256 == 0 ? lined + 16 : lined;
-}
+export {
+	POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, MOVE_X, MOVE_Y, MOVE_Z, AGE, LIFETIME,
+	START_SIZE_X, START_SIZE_Y, START_SIZE_Z, SIZE_X, SIZE_Y, SIZE_Z, ROT_X, ROT_Y, ROT_Z,
+	START_R, START_G, START_B, START_A, COLOR_R, COLOR_G, COLOR_B, COLOR_A, FRAME, CUSTOM1_X,
+	CUSTOM2_X, PENDING, BIRTH_CARRY, MAX_BIRTH_LINKS, RIBBON, PARTICLE_COLUMNS, columnStride,
+} from "./columns";
+import {
+	POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, MOVE_X, MOVE_Y, MOVE_Z, AGE, LIFETIME,
+	START_SIZE_X, START_SIZE_Y, START_SIZE_Z, SIZE_X, SIZE_Y, SIZE_Z, ROT_X, ROT_Y, ROT_Z,
+	START_R, START_G, START_B, START_A, COLOR_R, COLOR_G, COLOR_B, COLOR_A, FRAME, CUSTOM1_X,
+	CUSTOM2_X, PENDING, BIRTH_CARRY, MAX_BIRTH_LINKS, RIBBON, PARTICLE_COLUMNS, COLUMN_PAD, columnStride,
+} from "./columns";
 export const MAX_TRIGGER_COLLIDERS: int32 = 32;
 
 export enum ParticleSystemError {
@@ -162,6 +123,8 @@ export struct ParticleSystem {
 	asset: ParticleSystemAsset;
 	// The target that runs it, chosen once by create (simTarget.ms); never Auto.
 	simTarget: SimTarget;
+	// Its GPU target's state in gpuSims, from playSystem; -1 on the CPU target.
+	gpuSim: int32;
 	curves: CompiledCurves;
 	data: Vec<float32>;
 	seeds: Vec<uint32>;
@@ -273,9 +236,8 @@ const DEGREE: float32 = 0.017453292519943295;
 const PI: float32 = 3.141592653589793;
 const DEFAULT_STEP: float64 = 1.0 / 60.0;
 
-export function mix(a: uint32, b: uint32): uint32 {
-	return pcgHash(a ^ (b * 0x9E3779B9 + 0x7F4A7C15));
-}
+export { mix } from "./curve";
+import { mix } from "./curve";
 
 function saturate(v: float32): float32 {
 	if (v < 0.0) { return 0.0; }
@@ -406,6 +368,7 @@ export function create(
 	return Result.ok({
 		asset: asset,
 		simTarget: target.value,
+		gpuSim: -1,
 		curves: compiled.value,
 		data: data,
 		seeds: seeds,
@@ -463,6 +426,7 @@ const PREWARM_MAX_STEP: float32 = 0.03;
 
 // ParticleSystem.Play: starts a cycle from time 0, draws the start delay once, and prewarms.
 export function playSystem(ref sys: ParticleSystem, world: Mat4): void {
+	if (sys.simTarget == SimTarget.Gpu) { openGpuTarget(sys); }
 	sys.playing = true;
 	sys.emitting = true;
 	sys.finished = false;
@@ -556,6 +520,14 @@ export function updateSystem(
 	}
 	const frame: FrameSteps = frameSteps(sys.clock, frameTime);
 	beginFrame(sys, world, frame);
+	if (sys.simTarget == SimTarget.Gpu) {
+		for (let k = 0; k < frame.count; k++) {
+			const start: float64 = (k as float64) * frame.h - frame.before;
+			sys.stepTo = sys.frameFrom.lerp(sys.frameTo, frameFraction(start + frame.h, frame.dt));
+			stepGpuTarget(sys, frame.h);
+		}
+		return Result.ok(sys.count);
+	}
 	for (let k = 0; k < frame.count; k++) { stepWithin(sys, frame, k); }
 	return Result.ok(sys.count);
 }
@@ -1513,4 +1485,123 @@ function writeCustom(
 	put(sys, first + 1, i, y.evaluate(tN, r));
 	put(sys, first + 2, i, z.evaluate(tN, r));
 	put(sys, first + 3, i, w.evaluate(tN, r));
+}
+
+// ---- the GPU target (simTarget.ms chose it; gpuExecutor.ms runs it) ----
+
+// A build with no compute backend never chooses the GPU target (simTarget.ms deviceCompute), so it
+// carries none of this.
+when (!webgl2 && !voidDummy) {
+	import { GpuSimState, stepGpu, writePointsGpu } from "./gpuExecutor";
+	import { SimStep } from "./simBlocks";
+	import { CurveMode } from "./curve";
+	import { Vec4f, vec3f } from "../shader/std";
+	import { contextGeneration } from "../gpu/door";
+
+	let gpuSims: Vec<GpuSimState> = [];
+	let gpuSimGenerations: Vec<int32> = [];
+	let gpuSimFree: Vec<int32> = [];
+
+	function openGpuTarget(ref sys: ParticleSystem): void {
+		if (sys.gpuSim >= 0) { closeGpuTarget(sys); }
+		const sim = GpuSimState.create(sys.capacity);
+		if (gpuSimFree.length > 0) {
+			const at: int32 = gpuSimFree.pop() as int32;
+			gpuSims[at] = sim;
+			gpuSimGenerations[at] = contextGeneration();
+			sys.gpuSim = at;
+		} else {
+			gpuSims.push(sim);
+			gpuSimGenerations.push(contextGeneration());
+			sys.gpuSim = (gpuSims.length as int32) - 1;
+		}
+	}
+
+	// Frees the GPU target's buffers; a later playSystem makes them again.
+	export function closeGpuTarget(ref sys: ParticleSystem): void {
+		if (sys.gpuSim < 0) { return; }
+		if (gpuSimGenerations[sys.gpuSim] == contextGeneration()) { gpuSims[sys.gpuSim].destroy(); }
+		gpuSimFree.push(sys.gpuSim);
+		sys.gpuSim = -1;
+	}
+
+	// One fixed step on the GPU: T0's clock and constant-rate emission (advanceTime, emitStep) on
+	// the CPU, the particles in the executor's blocks. A context loss takes the particles with it;
+	// the system then starts again empty.
+	function stepGpuTarget(ref sys: ParticleSystem, h64: float64): void {
+		if (sys.gpuSim < 0) { return; }
+		if (gpuSimGenerations[sys.gpuSim] != contextGeneration()) {
+			gpuSims[sys.gpuSim] = GpuSimState.create(sys.capacity);
+			gpuSimGenerations[sys.gpuSim] = contextGeneration();
+		}
+		const a = sys.asset;
+		const h: float32 = h64 as float32;
+		const rate: float32 = a.emission.enabled ? a.emission.rateOverTime.scalar : 0.0;
+		let spawns: int32 = 0;
+		sys.stepIndex = sys.stepIndex + 1;
+		if (sys.playing && sys.emitting) {
+			if (rate > 0.0) {
+				sys.emitCarry = sys.emitCarry + rate * h;
+				spawns = Math.floor(sys.emitCarry as float64) as int32;
+				sys.emitCarry = sys.emitCarry - (spawns as float32);
+			}
+			const duration: float32 = a.main.duration;
+			let t1: float32 = (sys.time as float32) + h;
+			if (t1 >= duration) {
+				if (a.main.loop) {
+					while (t1 >= duration) { t1 = t1 - duration; sys.cycle = sys.cycle + 1; }
+				} else {
+					t1 = duration;
+					sys.emitting = false;
+				}
+			}
+			sys.time = t1 as float64;
+		}
+		const life = a.main.startLifetime;
+		const turbulence = a.turbulence;
+		const g: float32 = a.main.gravityModifier.scalar;
+		const step: SimStep = {
+			gravity: vec3f(sys.gravity.x * g, sys.gravity.y * g, sys.gravity.z * g),
+			dt: h,
+			origin: vec3f(sys.stepTo.x, sys.stepTo.y, sys.stepTo.z),
+			speed: a.main.startSpeed.scalar,
+			turbulence: turbulence.enabled ?
+				vec4f(turbulence.noiseStrength, shaderNoiseScale(turbulence.noiseScale), turbulence.influence.scalar, 0.0) :
+				vec4f(0.0, 1.0, 0.0, 0.0),
+			turbulenceTime: sys.turbulenceTime,
+			turbulenceSpeed: vec4f(turbulence.noiseSpeed.x, turbulence.noiseSpeed.y, turbulence.noiseSpeed.z, turbulence.noiseSpeedRandom),
+			lifetimeMin: life.mode == CurveMode.TwoConstants ? life.minScalar : life.scalar,
+			lifetimeMax: life.scalar,
+			// T0's ages: the newest spawn carry / rate seconds old, each older one 1 / rate more.
+			firstAge: spawns > 0 ? (sys.emitCarry + ((spawns - 1) as float32)) / rate : 0.0,
+			ageStep: rate > 0.0 ? 1.0 / rate : 0.0,
+			spawnCount: spawns as uint32,
+			systemSeed: sys.systemSeed,
+		};
+		let sim = gpuSims[sys.gpuSim];
+		stepGpu(sim, step);
+		gpuSims[sys.gpuSim] = sim;
+		sys.spawned = sim.spawned;
+		if (!sys.emitting && sys.playing && sys.time >= (a.main.duration as float64) + (life.scalar as float64)) {
+			sys.playing = false;
+			sys.finished = true;
+		}
+	}
+
+	// Writes the GPU target's slots as Program.Particle instances into `instances`: its capacity
+	// in rows, each `width` wide and coloured `color`.
+	export function writeGpuTargetPoints(sys: ParticleSystem, instances: uint32, width: float32, color: Vec4f): void {
+		if (sys.gpuSim < 0) { return; }
+		writePointsGpu(gpuSims[sys.gpuSim], instances, width, color);
+	}
+} else {
+	function openGpuTarget(ref sys: ParticleSystem): void {
+		console.log("particles: the GPU target in a build with no compute backend");
+		unreachable;
+	}
+	export function closeGpuTarget(ref sys: ParticleSystem): void {}
+	function stepGpuTarget(ref sys: ParticleSystem, h64: float64): void {
+		console.log("particles: the GPU target in a build with no compute backend");
+		unreachable;
+	}
 }
