@@ -1,10 +1,18 @@
-// The GPU target at 1M live particles with turbulence (ledger ~/metascript/.wt/traces/void-particles/
-// gpu-executor.md R5): per frame, the executor's step alone, the step drawn from the columns
-// (void3d/particleColumns.ms), and the step plus Godot's copy pass into a 36-float instance row
-// per particle (particles_copy.glsl @f62fdbde) drawn from that row. Each frame ends in a readback,
-// so a frame's time is the GPU's work plus one round trip. Metal only.
+// Where the CPU target stops paying (ledger ~/metascript/.wt/traces/void-particles/sim-target.md):
+// one workload, a torch in steady state at N live particles (1 s lifetime, gravity, turbulence),
+// run per frame by T0 (update, write of ParticleVisual rows, upload, draw of the rows) and by the
+// GPU executor (step, draw from the columns), N from 256 to 1M, and 64 systems of 256. A frame
+// ends in a readback; `empty` is that round trip alone. At 1M it also times Godot's copy pass into
+// 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal only.
 
-import { COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, SIM_WORKGROUP, stepGpu } from "../../src/particles/gpuExecutor";
+import { COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../../src/particles/gpuExecutor";
+import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimulationSpace } from "../../src/particles/asset";
+import { constantCurve } from "../../src/particles/curve";
+import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
+import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, writeParticles } from "../../src/void3d/particleWriter";
+import { AtlasTile } from "../../src/void3d/billboard";
+import { Vec3, translation, vec3 } from "../../src/math/math3d";
+import { env } from "std/process";
 import { Column, SimStep, Word } from "../../src/particles/simBlocks";
 import { shaderNoiseScale } from "../../src/particles/noise";
 import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../../src/particles/system";
@@ -20,8 +28,9 @@ import { endPass, programLayout } from "../../src/gpu/door";
 import { DOOR_BINDING_INDEX_BUFFER, DOOR_BINDING_LENGTH, DOOR_BINDING_VERTEX_BUFFER } from "../../src/gpu/doorWords";
 import {
 	DOOR_BUFFER_INDEX, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, DoorLayout, DoorStorageBinding, LoadAction,
-	PixelFormat, doorApplyPipeline, doorApplyStorageBindings, doorApplyUniformsOf, doorDrawIndirect,
-	doorLayout, doorMakeBufferOf, doorReadBuffer, doorSetup, doorShutdown, doorSubmitFrame,
+	PixelFormat, doorApplyPipeline, doorApplyStorageBindings, doorApplyUniformsOf, doorDestroyBuffer, doorDraw,
+	doorDrawIndirect, doorLayout, doorMakeBufferOf, doorReadBuffer, doorSetup, doorShutdown, doorSubmitFrame,
+	doorUpdateBufferOf,
 } from "../../src/gpu/doorGpu";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
@@ -30,14 +39,12 @@ import {
 import { metalSystemDevice } from "../../src/test/metalDevice.h";
 @compile("../../src/test/metalDevice.m");
 
-const CAPACITY: int32 = 1048576;
-const SPAWN: uint32 = 16667;
 const STEP: float32 = 1.0 / 60.0;
 const ROW_FLOATS: int32 = 36;
 const WIDTH: int32 = 1920;
 const HEIGHT: int32 = 1080;
 const WARM: int32 = 90;
-const FRAMES: int32 = 120;
+const FRAMES: int32 = 60;
 const ROUNDS: int32 = 3;
 
 struct CopyParams {
@@ -123,27 +130,67 @@ function rowLayout(): DoorLayout {
 
 const rowProgram = shaderProgramRegister(rowDrawModule, rowLayout());
 
-function torch(time: float64): SimStep {
+// BENCH_TURBULENCE=0 runs the torch without turbulence on both targets.
+const TURBULENT: boolean = env.get("BENCH_TURBULENCE") != "0";
+
+function torch(time: float64, spawn: uint32): SimStep {
 	return {
 		gravity: vec3f(0.0, -0.5, 0.0),
 		dt: STEP,
 		origin: vec3f(0.0, 0.0, 0.0),
 		speed: 1.5,
-		turbulence: vec4f(1.0, shaderNoiseScale(9.0), 0.6, 0.0),
+		turbulence: vec4f(1.0, shaderNoiseScale(9.0), (TURBULENT ? 0.6 : 0.0) as float32, 0.0),
 		turbulenceTime: time,
 		turbulenceSpeed: vec4f(0.3, 0.1, 0.2, 0.2),
 		lifetimeMin: 1.0,
 		lifetimeMax: 1.0,
 		firstAge: STEP,
-		ageStep: STEP / ((SPAWN + 1) as float32),
-		spawnCount: SPAWN,
+		ageStep: STEP / ((spawn + 1) as float32),
+		spawnCount: spawn,
 		systemSeed: 0xC0FFEE,
 	};
 }
 
-enum Arm { Step, Columns, Copy }
+// T0's form of the same torch: no module the GPU blocks lack.
+function torchAsset(live: int32): ParticleSystemAsset {
+	let a = ParticleSystemAsset.defaults();
+	a.main.duration = 5.0;
+	a.main.loop = true;
+	a.main.maxParticles = live + live / 8 + 64;
+	a.main.startLifetime = constantCurve(1.0);
+	a.main.startSpeed = constantCurve(1.5);
+	a.main.startSizeX = constantCurve(0.004);
+	a.main.gravityModifier = constantCurve(0.05);
+	a.main.simulationSpace = SimulationSpace.World;
+	a.emission.rateOverTime = constantCurve(live as float32);
+	a.shape.shapeType = ShapeType.Sphere;
+	a.shape.radius = 0.0;
+	a.turbulence.enabled = TURBULENT;
+	a.turbulence.noiseStrength = 1.0;
+	a.turbulence.noiseScale = 9.0;
+	a.turbulence.noiseSpeed = vec3(0.3, 0.1, 0.2);
+	a.turbulence.noiseSpeedRandom = 0.2;
+	a.turbulence.influence = constantCurve(0.6);
+	a.renderer.sortMode = ParticleSortMode.None;
+	return a;
+}
+
+struct CpuArm {
+	sys: ParticleSystem;
+	writer: ParticleWriter3D;
+	out: Vec<float32>;
+	rows: uint32;
+	written: int32;
+}
+
+struct GpuArm {
+	sim: GpuSimState;
+	spawn: uint32;
+	time: float64;
+}
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+const tiles: Vec<AtlasTile> = [{ u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 }];
 
 function median(values: Vec<float64>): float64 {
 	let sorted = values;
@@ -151,79 +198,178 @@ function median(values: Vec<float64>): float64 {
 	return sorted[Math.floor((sorted.length / 2) as float64) as int32];
 }
 
+let targets: Vec<RenderTarget> = [];
+let columnsPipeline: uint32 = 0;
+let rowPipeline: uint32 = 0;
+let corners: uint32 = 0;
+let indices: uint32 = 0;
+let counterBytes: Vec<uint8> = new Array(16);
+const vertexParams: VertexParams = {
+	viewProj: mat4x4f(vec4f(0.3, 0, 0, 0), vec4f(0, 0.53, 0, 0), vec4f(0, 0, 0.1, 0), vec4f(0, 0, 0.5, 1)),
+	cameraRight: vec4f(1, 0, 0, 0), cameraUp: vec4f(0, 1, 0, 0), cameraPosition: vec4f(0, 0, 0, 1),
+};
+const world = translation(0.0, 0.0, 0.0);
+const eye: Vec3 = vec3(0.0, 0.0, 10.0);
+const forward: Vec3 = vec3(0.0, 0.0, -1.0);
+
+function makeCpu(live: int32): CpuArm {
+	const made = ParticleSystem.create(torchAsset(live), 7);
+	if (!made.ok) { console.log(`create failed ${made.error}`); unreachable; }
+	let sys = made.value;
+	sys.clock.fixedStep = STEP as float64;
+	playSystem(sys, world);
+	let out: Vec<float32> = [];
+	out.length = (sys.capacity as int32) * PARTICLE_VISUAL_INSTANCE_STRIDE;
+	const rows = doorMakeBufferOf(DOOR_BUFFER_VERTEX, out[0..out.length]);
+	return { sys, writer: ParticleWriter3D.create(), out, rows, written: 0 };
+}
+
+function makeGpu(live: int32): GpuArm {
+	return { sim: GpuSimState.create(live + live / 8 + 64), spawn: Math.ceil((live as float64) / 60.0) as uint32, time: 0.0 };
+}
+
+// The CPU part of T0's frame: update, write, upload.
+function cpuWork(ref arm: CpuArm): void {
+	const d = updateSystem(arm.sys, STEP as float64, world);
+	const w = writeParticles(arm.writer, arm.sys, tiles, eye, forward, vec3(0.0, 0.0, 0.0), arm.out);
+	if (!w.ok) { console.log(`write failed ${w.error}`); unreachable; }
+	arm.written = w.value;
+	if (arm.written > 0) { const u = doorUpdateBufferOf(arm.rows, arm.out[0..arm.written * PARTICLE_VISUAL_INSTANCE_STRIDE]); }
+}
+
+function cpuWorkAll(ref arms: Vec<CpuArm>): void {
+	for (let i = 0; i < arms.length; i++) {
+		let arm = arms[i];
+		cpuWork(arm);
+		arms[i] = arm;
+	}
+}
+
+function bindingsOf(instances: uint32): Vec<uint32> {
+	let bindings: Vec<uint32> = new Array(DOOR_BINDING_LENGTH);
+	bindings[DOOR_BINDING_VERTEX_BUFFER] = corners;
+	bindings[DOOR_BINDING_VERTEX_BUFFER + 1] = instances;
+	bindings[DOOR_BINDING_INDEX_BUFFER] = indices;
+	return bindings;
+}
+
+function drawCpu(arms: Vec<CpuArm>): void {
+	beginPass([targets[0].asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
+	doorApplyPipeline(rowPipeline);
+	for (const arm of arms) {
+		if (arm.written == 0) { continue; }
+		doorApplyStorageBindings(bindingsOf(arm.rows), [0, 0], []);
+		doorApplyUniformsOf(0, [vertexParams][0..1]);
+		doorDraw(0, 6, arm.written);
+	}
+	endPass();
+}
+
+function stepAll(ref arms: Vec<GpuArm>): void {
+	for (let i = 0; i < arms.length; i++) {
+		let arm = arms[i];
+		stepGpu(arm.sim, torch(arm.time, arm.spawn));
+		arm.time = arm.time + (STEP as float64);
+		arms[i] = arm;
+	}
+}
+
+function drawGpu(arms: Vec<GpuArm>): void {
+	beginPass([targets[0].asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
+	doorApplyPipeline(columnsPipeline);
+	for (const arm of arms) {
+		const columnsParams: ColumnsParams = { shape: vec4f(arm.sim.stride as float32, 0.004, 0, 0), color: vec4f(1, 0.5, 0.25, 1) };
+		const storage: Vec<DoorStorageBinding> = [{ buffer: arm.sim.columnsBuffer(), offset: 0, size: 0 }];
+		doorApplyStorageBindings(bindingsOf(arm.sim.aliveList()), [0, 0], storage);
+		doorApplyUniformsOf(0, [vertexParams][0..1]);
+		doorApplyUniformsOf(1, [columnsParams][0..1]);
+		doorDrawIndirect(arm.sim.drawRecord(), DRAW_RECORD_OFFSET, 1);
+	}
+	endPass();
+}
+
+function finish(buffer: uint32): void {
+	doorSubmitFrame();
+	if (doorReadBuffer(buffer, counterBytes) != 1) { console.log("readBuffer refused"); unreachable; }
+}
+
+// One workload of `systems` systems of `live` particles; prints its rows under `name`.
+function sweep(name: string, systems: int32, live: int32): void {
+	let cpus: Vec<CpuArm> = [];
+	let gpus: Vec<GpuArm> = [];
+	for (let i = 0; i < systems; i++) { cpus.push(makeCpu(live)); gpus.push(makeGpu(live)); }
+	const sync = gpus[0].sim.countersBuffer();
+	finish(sync);
+	for (let n = 0; n < WARM; n++) {
+		cpuWorkAll(cpus);
+		stepAll(gpus);
+		finish(sync);
+	}
+	let cpuMs: Vec<float64> = [];
+	let cpuFrame: Vec<float64> = [];
+	let gpuEncode: Vec<float64> = [];
+	let gpuFrame: Vec<float64> = [];
+	let empty: Vec<float64> = [];
+	for (let round = 0; round < ROUNDS; round++) {
+		for (let n = 0; n < FRAMES; n++) {
+			const started = performance.now();
+			cpuWorkAll(cpus);
+			const worked = performance.now();
+			drawCpu(cpus);
+			finish(sync);
+			cpuMs.push(worked - started);
+			cpuFrame.push(performance.now() - started);
+		}
+		for (let n = 0; n < FRAMES; n++) {
+			const started = performance.now();
+			stepAll(gpus);
+			drawGpu(gpus);
+			const encoded = performance.now();
+			finish(sync);
+			gpuEncode.push(encoded - started);
+			gpuFrame.push(performance.now() - started);
+		}
+		for (let n = 0; n < FRAMES; n++) {
+			const started = performance.now();
+			finish(sync);
+			empty.push(performance.now() - started);
+		}
+	}
+	let alive: int32 = 0;
+	for (const arm of cpus) { alive += arm.sys.count; }
+	console.log(`target.${name}.live ${alive}`);
+	console.log(`target.${name}.cpu.work.ms ${median(cpuMs)}`);
+	console.log(`target.${name}.cpu.frame.ms ${median(cpuFrame)}`);
+	console.log(`target.${name}.gpu.encode.ms ${median(gpuEncode)}`);
+	console.log(`target.${name}.gpu.frame.ms ${median(gpuFrame)}`);
+	console.log(`target.${name}.empty.ms ${median(empty)}`);
+	for (let i = 0; i < systems; i++) { gpus[i].sim.destroy(); doorDestroyBuffer(cpus[i].rows); }
+}
+
 function main(): void {
 	doorSetup(metalSystemDevice(), null, 2, 0, 1);
-	let sim = GpuSimState.create(CAPACITY);
-	const target = RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false);
-	const layout = layoutOf([target.asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
+	targets.push(RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false));
+	const layout = layoutOf([targets[0].asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
 	const cache = PipelineCache.empty();
 	const state = RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
-	const columnsPipeline = pipelineFor(cache, columnsProgram(), programLayout(columnsProgram()), true, state, layout);
-	const rowPipeline = pipelineFor(cache, rowProgram, programLayout(rowProgram), true, state, layout);
-	const corners = doorMakeBufferOf(DOOR_BUFFER_VERTEX, COLUMNS_QUAD_CORNERS[0..8]);
-	const indices = doorMakeBufferOf(DOOR_BUFFER_INDEX, COLUMNS_QUAD_INDICES[0..6]);
-	let zeros: Vec<float32> = [];
-	zeros.length = CAPACITY * ROW_FLOATS;
-	const rows = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_VERTEX, zeros[0..zeros.length]);
-	const vertexParams: VertexParams = {
-		viewProj: mat4x4f(vec4f(0.3, 0, 0, 0), vec4f(0, 0.53, 0, 0), vec4f(0, 0, 0.1, 0), vec4f(0, 0, 0.5, 1)),
-		cameraRight: vec4f(1, 0, 0, 0), cameraUp: vec4f(0, 1, 0, 0), cameraPosition: vec4f(0, 0, 0, 1),
-	};
-	let counterBytes: Vec<uint8> = new Array(16);
-	let time: float64 = 0.0;
-
-	function frame(arm: Arm): void {
-		stepGpu(sim, torch(time));
-		time = time + (STEP as float64);
-		if (arm == Arm.Copy) {
-			const params: CopyParams = { counts: vec4f(sim.stride as float32, CAPACITY as float32, 0, 0) };
-			beginComputePass();
-			applyComputePipeline(computePipelineFor(copyProgram) as uint32);
-			applyComputeResources([sim.columnsBuffer(), sim.aliveList(), sim.countersBuffer(), rows][0..4], [], [], []);
-			applyComputeUniformsOf(0, [params][0..1]);
-			computeDispatch(CAPACITY / SIM_WORKGROUP, 1, 1);
-			endComputePass();
-		}
-		if (arm != Arm.Step) {
-			let bindings: Vec<uint32> = new Array(DOOR_BINDING_LENGTH);
-			bindings[DOOR_BINDING_VERTEX_BUFFER] = corners;
-			bindings[DOOR_BINDING_VERTEX_BUFFER + 1] = arm == Arm.Copy ? rows : sim.aliveList();
-			bindings[DOOR_BINDING_INDEX_BUFFER] = indices;
-			const storage: Vec<DoorStorageBinding> = arm == Arm.Copy ? [] : [{ buffer: sim.columnsBuffer(), offset: 0, size: 0 }];
-			const columnsParams: ColumnsParams = { shape: vec4f(sim.stride as float32, 0.004, 0, 0), color: vec4f(1, 0.5, 0.25, 1) };
-			beginPass([target.asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
-			doorApplyPipeline(arm == Arm.Copy ? rowPipeline : columnsPipeline);
-			doorApplyStorageBindings(bindings, [0, 0], storage);
-			doorApplyUniformsOf(0, [vertexParams][0..1]);
-			if (arm == Arm.Columns) { doorApplyUniformsOf(1, [columnsParams][0..1]); }
-			doorDrawIndirect(sim.drawRecord(), DRAW_RECORD_OFFSET, 1);
-			endPass();
-		}
-		doorSubmitFrame();
-		if (doorReadBuffer(sim.countersBuffer(), counterBytes) != 1) { console.log("readBuffer refused"); unreachable; }
+	columnsPipeline = pipelineFor(cache, columnsProgram(), programLayout(columnsProgram()), true, state, layout);
+	rowPipeline = pipelineFor(cache, rowProgram, programLayout(rowProgram), true, state, layout);
+	corners = doorMakeBufferOf(DOOR_BUFFER_VERTEX, COLUMNS_QUAD_CORNERS[0..8]);
+	indices = doorMakeBufferOf(DOOR_BUFFER_INDEX, COLUMNS_QUAD_INDICES[0..6]);
+	const only = env.get("BENCH_TARGET");
+	let counts: Vec<int32> = [16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576];
+	if (only != "") {
+		counts = [];
+		for (const part of only.split(",")) { counts.push(parseInt(part) as int32); }
 	}
-
-	for (let n = 0; n < WARM; n++) { frame(Arm.Columns); }
-	const word = (i: int32): int32 => (counterBytes[i * 4] as int32) | ((counterBytes[i * 4 + 1] as int32) << 8) |
-		((counterBytes[i * 4 + 2] as int32) << 16);
-	const alive = word(COUNT_LIST_A) + word(COUNT_LIST_A + 1);
-	console.log(`particlesGpu.live ${alive}`);
-	let times: Vec<Vec<float64>> = [[], [], []];
-	for (let round = 0; round < ROUNDS; round++) {
-		for (const arm of [Arm.Step, Arm.Columns, Arm.Copy]) {
-			for (let n = 0; n < FRAMES; n++) {
-				const started = performance.now();
-				frame(arm);
-				times[arm as int32].push(performance.now() - started);
-			}
-		}
+	const tag = TURBULENT ? "turbulent" : "plain";
+	for (const live of counts) { sweep(`${tag}.n${live}`, 1, live); }
+	if (only == "") {
+		sweep(`${tag}.s64x256`, 64, 256);
+		sweep(`${tag}.s16x4096`, 16, 4096);
 	}
-	console.log(`particlesGpu.step.ms ${median(times[Arm.Step as int32])}`);
-	console.log(`particlesGpu.columns.ms ${median(times[Arm.Columns as int32])}`);
-	console.log(`particlesGpu.copy.ms ${median(times[Arm.Copy as int32])}`);
 	closePipelines(cache);
-	target.close();
-	sim.destroy();
+	targets[0].close();
 	doorShutdown();
 }
 
