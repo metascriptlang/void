@@ -50,8 +50,7 @@ test "Auto takes the GPU only with compute, nothing the GPU lacks and the capaci
 
 test "the gap names the first part the GPU blocks do not run" {
 	let a = torch();
-	assert gpuBlocksGap(a) == "";
-	assert gpuSimGap(a).startsWith("void3d drawing");
+	assert gpuBlocksGap(a) == "" && gpuSimGap(a) == "";
 	a.colorOverLifetime.enabled = true;
 	assert gpuBlocksGap(a) == "colorOverLifetime";
 	let sorted = torch();
