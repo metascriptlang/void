@@ -1,0 +1,75 @@
+// Which target runs a system (src/particles/simTarget.ms): the forced targets are obeyed or
+// refused by name, Auto reads compute, the asset's parts and the capacity threshold, and create
+// records the choice, the CPU when no device is set up.
+
+import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../particles/asset";
+import { constantCurve } from "../particles/curve";
+import { ParticleSystem, ParticleSystemError } from "../particles/system";
+import {
+	GPU_SIM_MIN_CAPACITY, SimTargetError, SimTargetFacts, chooseSimTarget, gpuBlocksGap, gpuSimGap,
+} from "../particles/simTarget";
+
+function facts(asked: SimTarget, gap: string, compute: boolean, capacity: int32): SimTargetFacts {
+	return { asked, gap, compute, capacity };
+}
+
+function chosen(f: SimTargetFacts): string {
+	const r = chooseSimTarget(f);
+	if (!r.ok) { return r.error == SimTargetError.GpuWithoutCompute ? "no compute" : "cannot run"; }
+	return r.value == SimTarget.Gpu ? "gpu" : "cpu";
+}
+
+// A torch made only of what the GPU blocks run.
+function torch(): ParticleSystemAsset {
+	let a = ParticleSystemAsset.defaults();
+	a.main.maxParticles = 4096;
+	a.main.startLifetime = constantCurve(1.0);
+	a.main.startSpeed = constantCurve(1.5);
+	a.main.simulationSpace = SimulationSpace.World;
+	a.emission.rateOverTime = constantCurve(4000.0);
+	a.shape.shapeType = ShapeType.Sphere;
+	a.shape.radius = 0.0;
+	a.turbulence.enabled = true;
+	a.turbulence.noiseStrength = 1.0;
+	return a;
+}
+
+test "a forced target is obeyed, and Gpu that cannot run is refused by its reason" {
+	assert chosen(facts(SimTarget.Cpu, "noise", false, 1)) == "cpu";
+	assert chosen(facts(SimTarget.Gpu, "", true, 1)) == "gpu";
+	assert chosen(facts(SimTarget.Gpu, "", false, 1 << 20)) == "no compute";
+	assert chosen(facts(SimTarget.Gpu, "noise", true, 1 << 20)) == "cannot run";
+}
+
+test "Auto takes the GPU only with compute, nothing the GPU lacks and the capacity threshold" {
+	assert chosen(facts(SimTarget.Auto, "", true, GPU_SIM_MIN_CAPACITY)) == "gpu";
+	assert chosen(facts(SimTarget.Auto, "", true, GPU_SIM_MIN_CAPACITY - 1)) == "cpu";
+	assert chosen(facts(SimTarget.Auto, "", false, 1 << 20)) == "cpu";
+	assert chosen(facts(SimTarget.Auto, "trails", true, 1 << 20)) == "cpu";
+}
+
+test "the gap names the first part the GPU blocks do not run" {
+	let a = torch();
+	assert gpuBlocksGap(a) == "";
+	assert gpuSimGap(a).startsWith("void3d drawing");
+	a.colorOverLifetime.enabled = true;
+	assert gpuBlocksGap(a) == "colorOverLifetime";
+	let sorted = torch();
+	sorted.renderer.sortMode = ParticleSortMode.Distance;
+	assert gpuBlocksGap(sorted).startsWith("renderer.sortMode");
+	let local = torch();
+	local.main.simulationSpace = SimulationSpace.Local;
+	assert gpuBlocksGap(local).startsWith("main.simulationSpace");
+}
+
+test "create records the choice: the CPU under Auto with no device, Gpu refused without compute" {
+	let a = torch();
+	const auto = ParticleSystem.create(a, 1);
+	assert auto.ok && auto.value.simTarget == SimTarget.Cpu;
+	a.simTarget = SimTarget.Gpu;
+	const gpu = ParticleSystem.create(a, 1);
+	assert !gpu.ok && gpu.error == ParticleSystemError.GpuTargetWithoutCompute;
+	a.simTarget = SimTarget.Cpu;
+	const cpu = ParticleSystem.create(a, 1);
+	assert cpu.ok && cpu.value.simTarget == SimTarget.Cpu;
+}
