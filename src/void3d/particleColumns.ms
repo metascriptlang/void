@@ -6,7 +6,7 @@
 // because the door refuses instance_index and vertex_index under an indirect draw (docs/GPU.md).
 
 import { Column } from "../particles/simBlocks";
-import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../particles/system";
+import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../particles/columns";
 import { VertexParams } from "./shader3d";
 import { shaderModule, shaderProgramRegister } from "../shader/program";
 import { Vec2f, Vec3f, Vec4f, access, binding, builtin, max, vec2i, vec2u, vec3f, vec4f } from "../shader/std";

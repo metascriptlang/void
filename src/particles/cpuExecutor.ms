@@ -5,7 +5,7 @@
 import {
 	SimParams, SimParticle, SimStep, ageParticle, initParticle, isDead, moveParticle, simParams, spawnSeed,
 } from "./simBlocks";
-import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./system";
+import { AGE, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, columnStride } from "./columns";
 import { vec3f } from "../shader/std";
 
 export struct CpuSimState {

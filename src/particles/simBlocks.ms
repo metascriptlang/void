@@ -6,7 +6,7 @@
 
 import { unitDraw } from "./curve";
 import { NoiseDrift, noiseDrift, turbulenceDirection } from "./noise";
-import { mix } from "./system";
+import { mix } from "./curve";
 import { Vec3f, Vec4f, cos, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 
 // The draws of the executor's own blocks, apart from T0's salts in system.ms until T0's spawn

@@ -524,6 +524,11 @@ export function pcgHash(input: uint32): uint32 {
 	return (word >> 22) ^ word;
 }
 
+// The seed of draw `b` of the stream seeded `a`.
+export function mix(a: uint32, b: uint32): uint32 {
+	return pcgHash(a ^ (b * 0x9E3779B9 + 0x7F4A7C15));
+}
+
 // 2^-24, exact in float32.
 const UNIT_24: float32 = 0.000000059604644775390625;
 
