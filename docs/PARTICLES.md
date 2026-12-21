@@ -150,8 +150,9 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   key one row; T0's `CompiledCurve` holds those rows and evaluates them through `curveRows.ms`, and
   a GPU-target system copies them once into a 3 KB uniform block (`SIM_TABLE_ROWS` 192, void3d's
   skin-row size) that the update kernel searches as T0 does. An asset whose curves overflow it stays
-  on the CPU, `gpuBlocksGap` naming the row count. sizeOverLifetime, colorOverLifetime and
-  turbulence's influence over a curve run there: the update writes the size and colour columns, which
+  on the CPU, `gpuBlocksGap` naming the row count. sizeOverLifetime, colorOverLifetime,
+  a world-space forceOverLifetime (not `randomized`, which redraws per step) and turbulence's
+  influence over a curve run there: the update writes the size and colour columns, which
   `writePointsGpu` reads, and steers each particle by its own influence (one turbulent step from the
   same state p99 6.8e-4 on Metal, the curl's precision). On m1m (Metal,
   2026-12-21) the table returns T0's values bit for bit on the CPU over every segment kind and
