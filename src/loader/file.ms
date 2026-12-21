@@ -362,6 +362,14 @@ when (emcc) {
 		}
 	}
 
+	// Waits on this thread until the entry settles, as Godot's load_threaded_get waits when asked
+	// early (doc/classes/ResourceLoader.xml:122-131); for what cannot draw without it. A page cannot
+	// wait, so a browser build has no such call.
+	export function finishLoad(entry: FileEntry): LoadState {
+		while (entry.loadState() == LoadState.Pending) { const _ran = msRunOnce(1); }
+		return entry.state;
+	}
+
 	let openRemote: ((url: string, queued: boolean, revalidate: boolean) => RemoteFile) | null = null;
 
 	export function readRemoteFilesWith(open: (url: string, queued: boolean, revalidate: boolean) => RemoteFile): void {
