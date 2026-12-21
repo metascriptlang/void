@@ -3,7 +3,7 @@
 // records the choice, the CPU when no device is set up.
 
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../particles/asset";
-import { constantCurve } from "../particles/curve";
+import { AnimationCurve, constantCurve, curveOf, key } from "../particles/curve";
 import { ParticleSystem, ParticleSystemError } from "../particles/system";
 import {
 	GPU_SIM_MIN_CAPACITY, SimTargetError, SimTargetFacts, chooseSimTarget, gpuBlocksGap, gpuSimGap,
@@ -51,14 +51,26 @@ test "Auto takes the GPU only with compute, nothing the GPU lacks and the capaci
 test "the gap names the first part the GPU blocks do not run" {
 	let a = torch();
 	assert gpuBlocksGap(a) == "" && gpuSimGap(a) == "";
-	a.colorOverLifetime.enabled = true;
-	assert gpuBlocksGap(a) == "colorOverLifetime";
+	a.colorBySpeed.enabled = true;
+	assert gpuBlocksGap(a) == "colorBySpeed";
 	let sorted = torch();
 	sorted.renderer.sortMode = ParticleSortMode.Distance;
 	assert gpuBlocksGap(sorted).startsWith("renderer.sortMode");
 	let local = torch();
 	local.main.simulationSpace = SimulationSpace.Local;
 	assert gpuBlocksGap(local).startsWith("main.simulationSpace");
+}
+
+test "size and colour over lifetime run on the GPU while their curves fit the GPU table" {
+	let a = torch();
+	a.colorOverLifetime.enabled = true;
+	a.sizeOverLifetime.enabled = true;
+	a.sizeOverLifetime.x = curveOf(1.0, { keys: [key(0.0, 0.0), key(0.5, 1.0), key(1.0, 0.0)] });
+	assert gpuBlocksGap(a) == "";
+	let long: AnimationCurve = { keys: [] };
+	for (let k = 0; k < 80; k++) { long.keys.push(key((k as float32) / 79.0, (k % 2) as float32)); }
+	a.sizeOverLifetime.x = curveOf(1.0, long);
+	assert gpuBlocksGap(a).startsWith("sizeOverLifetime and colorOverLifetime need ");
 }
 
 test "create records the choice: the CPU under Auto with no device, Gpu refused without compute" {
