@@ -451,6 +451,33 @@ static void setupViewsGfx(void) {
 	if (!doorValid()) voidFail("doorSetup on the WebGL2 context failed");
 }
 
+// A restored context has no extension enabled, and emscripten enables them once per handle
+// (as platform/web/window.c does for the window's canvas).
+EM_JS(void, voidViewEnableExtensionsAgain, (EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle), {
+	var context = GL.getContext(handle);
+	context.initExtensionsDone = false;
+	GL.initExtensions(context);
+});
+
+// The browser took the view's context or gave it back; the next acquire sets the door up again,
+// as the --target=js host does (host/gpu.jms onLost, onRestored).
+static bool viewContextChanged(int type, const void *reserved, void *userData) {
+	(void)reserved;
+	WebSurface *s = (WebSurface *)userData;
+	if (type == EMSCRIPTEN_EVENT_WEBGLCONTEXTLOST) {
+		voidLoseContext();
+	} else if (type == EMSCRIPTEN_EVENT_WEBGLCONTEXTRESTORED) {
+		emscripten_webgl_make_context_current(s->context);
+		voidViewEnableExtensionsAgain(s->context);
+	}
+	return true;
+}
+
+static void watchContext(WebSurface *s, bool on) {
+	emscripten_set_webglcontextlost_callback(s->selector, on ? s : NULL, true, on ? viewContextChanged : NULL);
+	emscripten_set_webglcontextrestored_callback(s->selector, on ? s : NULL, true, on ? viewContextChanged : NULL);
+}
+
 // A WebGL2 context belongs to its canvas, so the device of this driver is the one live view's
 // context: a second live view is refused, and a view made after a stop sets the door up again
 // on its own context, which bumps doorContextGeneration so the owners of the old ids drop them.
@@ -471,6 +498,7 @@ static bool makeSurface(WebSurface *s) {
 	emscripten_webgl_make_context_current(s->context);
 	emscripten_set_canvas_element_size(s->selector, s->w, s->h);
 	setupViewsGfx();
+	watchContext(s, true);
 	s_glView = s;
 	return true;
 }
@@ -506,6 +534,7 @@ EM_JS(void, voidWebLoseContext, (EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle), {
 });
 
 static void dropSurface(WebSurface *s) {
+	watchContext(s, false);
 	emscripten_webgl_make_context_current(s->context);
 	doorShutdown();
 	voidWebLoseContext(s->context);
