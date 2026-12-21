@@ -7,8 +7,10 @@
 import { Vec3, vec3, transformDirection } from "../math/math3d";
 import {
 	ParticleSortMode, RenderMode, RenderAlignment, SimulationSpace, RendererModule,
-	TextureSheetAnimationModule,
+	TextureSheetAnimationModule, SimTarget,
 } from "../particles/asset";
+import { DrawContext, MeshId, StreamWriter, addStreamMesh, gpuStreamBuffer, markGpuStream, writeStream } from "./draw";
+import { VertexLayout } from "./gpu3d";
 import { unitDraw } from "../particles/curve";
 import { TrailChains, TrailVertex } from "../particles/trail";
 import {
@@ -39,6 +41,11 @@ export enum ParticleWriteError {
 	// billboard for the point program.
 	UnsupportedRenderMode,
 	NonFinite,
+	// writeParticles or writeParticlePoints on a system the GPU target runs: its particles are on
+	// the GPU; writeParticleStream draws them.
+	GpuTarget,
+	// The draw stream refused the write (draw.ms StreamError).
+	StreamRefused,
 }
 
 // Scratch for the sort, kept across frames so writing allocates only when the count grows.
@@ -132,6 +139,7 @@ export function placed(sys: ParticleSystem, i: int32): Vec3 {
 // Whether `sys` draws at all: false for RenderMode.None, an error for Mesh, and for the point
 // program (`visual` false) for anything but a view billboard, which a point cannot orient.
 function drawn(sys: ParticleSystem, visual: boolean): Result<boolean, ParticleWriteError> {
+	if (sys.simTarget == SimTarget.Gpu) { return Result.err(ParticleWriteError.GpuTarget); }
 	const renderer: Borrow<RendererModule> = sys.asset.renderer;
 	if (renderer.renderMode == RenderMode.None) { return Result.ok(false); }
 	if (renderer.renderMode == RenderMode.Mesh) {
@@ -359,4 +367,46 @@ export function writeTrails(
 		}
 	}
 	return Result.ok(n);
+}
+
+// The draw stream `sys` is drawn from as Program.Particle instances: one the CPU writes, or one the
+// GPU target's kernel writes when simTarget chose the GPU.
+export function addParticleStream(context: DrawContext, sys: ParticleSystem): Result<MeshId, ParticleWriteError> {
+	const gpu: boolean = sys.simTarget == SimTarget.Gpu;
+	const made = addStreamMesh(context, sys.capacity, VertexLayout.Particle, gpu ? StreamWriter.Gpu : StreamWriter.Cpu);
+	if (!made.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+	return Result.ok(made.value);
+}
+
+// Draws this frame's particles of `sys` into `mesh` (addParticleStream) as Program.Particle
+// instances, on whichever target runs it: the CPU target writes them through `scratch`
+// (writeParticlePoints), the GPU target's kernel writes every slot, a dead one zero-wide.
+export function writeParticleStream(
+	context: DrawContext, mesh: MeshId, ref w: ParticleWriter3D, sys: ParticleSystem, eye: Vec3,
+	forward: Vec3, scratch: Span<float32>,
+): Result<int32, ParticleWriteError> {
+	if (sys.simTarget != SimTarget.Gpu) {
+		const written: int32 = try writeParticlePoints(w, sys, eye, forward, scratch);
+		if (!writeStream(context, mesh, scratch, written).ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		return Result.ok(written);
+	}
+	return writeGpuStream(context, mesh, sys);
+}
+
+when (!webgl2 && !voidDummy) {
+	import { writeGpuTargetPoints } from "../particles/system";
+	import { vec4f } from "../shader/std";
+
+	function writeGpuStream(context: DrawContext, mesh: MeshId, sys: ParticleSystem): Result<int32, ParticleWriteError> {
+		const buffer = gpuStreamBuffer(context, mesh);
+		if (!buffer.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		const c = sys.asset.main.startColor.evaluate(0.0, 0.0);
+		writeGpuTargetPoints(sys, buffer.value, sys.asset.main.startSizeX.scalar, vec4f(c.r, c.g, c.b, c.a));
+		if (!markGpuStream(context, mesh, sys.capacity).ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		return Result.ok(sys.capacity);
+	}
+} else {
+	function writeGpuStream(context: DrawContext, mesh: MeshId, sys: ParticleSystem): Result<int32, ParticleWriteError> {
+		return Result.err(ParticleWriteError.GpuTarget);
+	}
 }

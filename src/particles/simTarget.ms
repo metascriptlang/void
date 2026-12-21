@@ -6,8 +6,8 @@
 // @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as Niagara's
 // GPUSorting.CPUToGPUThreshold moves a stage between targets.
 
-import { ParticleSystemAsset, ParticleSortMode, RenderMode, ShapeType, SimTarget, SimulationSpace } from "./asset";
-import { CurveMode, MinMaxCurve } from "./curve";
+import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, ShapeType, SimTarget, SimulationSpace } from "./asset";
+import { CurveMode, GradientKind, MinMaxCurve } from "./curve";
 
 // The capacity from which Auto takes the GPU: below it a system's GPU passes cost more than its
 // CPU work (m1m, Metal, 2026-12-21: one system of 128 to 256 live particles costs the same frame
@@ -46,13 +46,13 @@ function constantOrTwo(c: MinMaxCurve): boolean {
 }
 
 // Whether void3d draws a system the GPU target runs; until it does, no system is put there.
-export const GPU_TARGET_DRAWN: boolean = false;
+export const GPU_TARGET_DRAWN: boolean = true;
 
 // The first part of `a` the GPU target does not run, or "" when it runs all of it.
 export function gpuSimGap(a: ParticleSystemAsset): string {
 	const blocks = gpuBlocksGap(a);
 	if (blocks != "") { return blocks; }
-	return GPU_TARGET_DRAWN ? "" : "void3d drawing a GPU-target system (its draw stream reads instances the CPU wrote)";
+	return GPU_TARGET_DRAWN ? "" : "void3d drawing a GPU-target system";
 }
 
 // The first part of `a` the GPU blocks of simBlocks.ms do not run, or "": a point emitter with a
@@ -68,6 +68,7 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.main.startDelay.mode != CurveMode.Constant || a.main.startDelay.scalar != 0.0) { return "main.startDelay"; }
 	if (a.main.startRotation3D || a.main.startRotationZ.mode != CurveMode.Constant || a.main.startRotationZ.scalar != 0.0) { return "main.startRotation"; }
 	if (a.main.startSize3D || a.main.startSizeX.mode != CurveMode.Constant) { return "main.startSize other than one constant"; }
+	if (a.main.startColor.mode != GradientKind.Color) { return "main.startColor other than one colour"; }
 	if (a.emission.bursts.length > 0) { return "emission.bursts"; }
 	if (a.emission.rateOverTime.mode != CurveMode.Constant) { return "emission.rateOverTime other than a constant"; }
 	if (a.emission.rateOverDistance.mode != CurveMode.Constant || a.emission.rateOverDistance.scalar != 0.0) { return "emission.rateOverDistance"; }
@@ -85,6 +86,7 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.rotationOverLifetime.enabled) { return "rotationOverLifetime"; }
 	if (a.rotationBySpeed.enabled) { return "rotationBySpeed"; }
 	if (a.noise.enabled) { return "noise"; }
+	if (a.turbulence.enabled && a.turbulence.influence.mode != CurveMode.Constant) { return "turbulence.influence other than a constant"; }
 	if (a.accelerations.enabled) { return "accelerations"; }
 	if (a.spread.enabled) { return "spread"; }
 	if (a.collision.enabled) { return "collision"; }
@@ -96,13 +98,14 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.customData.enabled) { return "customData"; }
 	if (a.renderer.sortMode != ParticleSortMode.None) { return "renderer.sortMode, which PlayCanvas also keeps on the CPU"; }
 	if (a.renderer.renderMode != RenderMode.Billboard) { return "renderer.renderMode other than Billboard"; }
+	if (a.renderer.alignment != RenderAlignment.View) { return "renderer.alignment other than View"; }
 	if (a.space2D) { return "space2D"; }
 	return "";
 }
 
-// Whether the running device has compute. A WebGL2 build has no compute backend, so the answer is
-// a constant there and the GPU target is never chosen.
-when (webgl2) {
+// Whether the running device has compute. A WebGL2 build has no compute backend and the dummy
+// backend runs no kernels, so the answer is a constant there and the GPU target is never chosen.
+when (webgl2 || voidDummy) {
 	export function deviceCompute(): boolean { return false; }
 } else {
 	import { Feature, hasDevice, hasFeature } from "../gpu/feature";
