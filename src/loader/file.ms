@@ -368,6 +368,16 @@ when (emcc) {
 		openRemote = open;
 	}
 
+	let shippedReader: ((name: string) => Result<Buffer, string>) | null = null;
+
+	// Reads the files an Android app ships, which stay inside its APK with no path: an Ion app passes
+	// Ion's readResource, which reads them through AAssetManager, as Dioxus asset-resolver
+	// native.rs:236 and Bevy io/android.rs:10-19 do. It runs on the thread that loads, since
+	// readResource reports its status through one global.
+	export function readShippedFilesWith(read: (name: string) => Result<Buffer, string>): void {
+		shippedReader = read;
+	}
+
 	export class FileEntry extends LoadEntry {
 		private read: Buffer = Buffer.alloc(0);
 		private remote: RemoteFile | null = null;
@@ -387,6 +397,9 @@ when (emcc) {
 			}
 			const found = bytesInMemory(source);
 			if (found === null) {
+				when (android) {
+					if (!localPath(source).startsWith("/")) { this.readShipped(localPath(source)); return; }
+				}
 				this.remote = new LocalFile(localPath(source));
 				return;
 			}
@@ -423,6 +436,15 @@ when (emcc) {
 		private fail(why: string): void {
 			this.error = why;
 			this.state = LoadState.Failed;
+		}
+
+		private readShipped(name: string): void {
+			const read = shippedReader;
+			if (read === null) { this.fail("a file of the APK needs readShippedFilesWith, such as Ion's readResource"); return; }
+			const found = read(name);
+			if (!found.ok) { this.fail(found.error); return; }
+			this.read = found.value;
+			this.state = LoadState.Ready;
 		}
 	}
 }

@@ -18,8 +18,10 @@ when (!js && !emcc) {
 	import { execPath } from "std/process";
 
 	// The name of a shipped file, under the folder of the program that runs; inside a macOS app
-	// bundle, under its Resources (Dioxus asset-resolver native.rs:152-163 @88120a7c3).
+	// bundle, under its Resources (Dioxus asset-resolver native.rs:152-163 @88120a7c3). On Android
+	// the name inside the APK, which readShippedFilesWith reads.
 	export function shippedPath(name: string): string {
+		when (android) { return name; }
 		const folder = dirname(execPath);
 		when (macos) {
 			if (folder.endsWith(".app/Contents/MacOS")) { return join(join(dirname(folder), "Resources"), name); }
