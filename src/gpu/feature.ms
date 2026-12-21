@@ -27,6 +27,9 @@ export function featureSetup(device: GPUDevice): void {
 	current = device;
 }
 
+// Whether a device is set up to answer hasFeature.
+export function hasDevice(): boolean { return current.id != 0; }
+
 export function featureName(feature: Feature): string {
 	return match (feature) {
 		Feature.Compute => "Compute",
