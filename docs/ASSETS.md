@@ -40,6 +40,7 @@ await config.loaded;                       // rejects with the entry's error
 | `entry.loaded`, settled with no frame; a release first rejects | three.js `loadAsync`, Loader.js:108-116 @61de141; CSS Font Loading `FontFace.loaded`; Bevy `wait_for_asset` and `NotLoaded`, server/mod.rs:1533, 2379 |
 | A native local file is read on the pool: 85 MB asked in 1 ms, read in 100-149 ms (was 153 ms on the frame) | Bevy's `FileAssetReader` on its IO pool |
 | `createObjectURL` and `revokeObjectURL`: a real blob: URL in a browser, natively `blob:void/<n>` naming a copy | File API `URL.createObjectURL`; Babylon fileTools.pure.ts:399 takes blob: as any URL; Bevy memory `Dir::insert_asset`, io/memory.rs:65 |
+| The default font in the program, `-d:voidNoDefaultFont` to leave it out (414 KB) | Godot `default_font.gen.h` (scene/theme/SCsub @e7cfa29), Bevy `DEFAULT_FONT_DATA` and its `default_font` feature (bevy_text lib.rs:86-153 @451aa55b1), Heaps `hxd.res.DefaultFont`; ledger `default-font.md` |
 | `embeddedFile` | Bevy `embedded_asset!`, io/embedded/mod.rs:250-396; a missing file is a compile error as in Heaps `hxd/Res.hx:3-19` @25f9a88f |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
