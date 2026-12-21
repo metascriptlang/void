@@ -6,7 +6,7 @@
 // 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal only.
 
 import { COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../../src/particles/gpuExecutor";
-import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimulationSpace } from "../../src/particles/asset";
+import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve } from "../../src/particles/curve";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
 import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, writeParticles } from "../../src/void3d/particleWriter";
@@ -172,6 +172,7 @@ function torchAsset(live: int32): ParticleSystemAsset {
 	a.turbulence.noiseSpeedRandom = 0.2;
 	a.turbulence.influence = constantCurve(0.6);
 	a.renderer.sortMode = ParticleSortMode.None;
+	a.simTarget = SimTarget.Cpu;
 	return a;
 }
 
