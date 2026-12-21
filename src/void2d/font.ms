@@ -15,6 +15,16 @@ import {
 } from "./face";
 import { graphemeProperty } from "./grapheme";
 import { fontBytesFind } from "./fontBytes";
+
+// The default font is in the program, as Godot's (default_font.gen.h), Bevy's (bevy_text
+// DEFAULT_FONT_DATA) and Heaps' (hxd.res.DefaultFont) are, so text draws wherever the program runs.
+// An app that always supplies its own drops the bytes with -d:voidNoDefaultFont, as Bevy's
+// default_font feature.
+when (!voidNoDefaultFont) {
+	import { embeddedFile, embeddedFileBytes } from "../loader/embedded";
+
+	embeddedFile(builtInFont, "../../assets/font.ttf");
+}
 import { FontId, DEFAULT_FONT } from "./textStyle";
 export { FontId, DEFAULT_FONT } from "./textStyle";
 
@@ -283,11 +293,17 @@ function ensureDefaultFont(): void {
 }
 
 function defaultFace(): int32 {
+	when (!voidNoDefaultFont) {
+		if (fontBytesFind(DEFAULT_PATH) < 0) {
+			const held = holdBytes(DEFAULT_PATH, embeddedFileBytes(builtInFont));
+			if (!held.ok) { console.log(`void2d: the built-in default font was refused (${held.error as int32})`); }
+		}
+	}
 	when (js) {
 		if (fontBytesFind(DEFAULT_PATH) < 0) {
 			defaultLoads = defaultLoads + 1;
 			console.log(
-				`void2d: js has no font file for the default font ${DEFAULT_PATH}; ` +
+				`void2d: -d:voidNoDefaultFont left the default font out and js has no file for it; ` +
 				`supply its bytes with defaultFontBytes before any text reads it`,
 			);
 			return LOAD_FAILED;
