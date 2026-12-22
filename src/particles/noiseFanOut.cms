@@ -4,20 +4,20 @@
 // (~/metascript/.wt/traces/void-particles/cpu-threads.md R2).
 
 import { availableParallelism } from "std/os";
-import { NoiseRead, noiseRange } from "./noiseRange";
+import { NoiseRead, noisePositions, noiseRange } from "./noiseRange";
 
 const THREADS: int32 = availableParallelism();
 // Particles a range, a whole number of batches.
 export const NOISE_RANGE: int32 = 1024;
 
-// The ranges of particles [0, count), or none when one walk is as fast.
+// The ranges of particles [0, count), or none when one walk is as fast. A task owns its positions: one that
+// read `columns` would be given a copy of every column.
 export function noiseRanges(columns: Readonly<Vec<float32>>, stride: int32, count: int32, read: NoiseRead): Vec<float32>[] {
 	if (THREADS < 2 || count < 2 * NOISE_RANGE) { return []; }
 	let handles: Promise<Vec<float32>>[] = [];
 	for (let first = 0; first < count; first += NOISE_RANGE) {
-		const start: int32 = first;
-		const end: int32 = Math.min(count, first + NOISE_RANGE) as int32;
-		handles.push(spawn(() => noiseRange(columns, stride, read, start, end)));
+		const mine: Vec<float32> = noisePositions(columns, stride, first, Math.min(count, first + NOISE_RANGE) as int32);
+		handles.push(spawn(() => noiseRange(mine, read)));
 	}
 	return await Promise.all(handles);
 }

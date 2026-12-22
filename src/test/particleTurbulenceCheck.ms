@@ -3,7 +3,7 @@ import { ParticleSystemAsset } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
 import { NoiseDrift, curlNoise, noiseDirection, noiseDrift, noiseField, shaderNoiseScale, turbulenceDirection, turbulenceDrift } from "../particles/noise";
 import { NOISE_RANGE, noiseRanges } from "../particles/noiseFanOut";
-import { NoiseRead, noiseRange } from "../particles/noiseRange";
+import { NoiseRead, noisePositions, noiseRange } from "../particles/noiseRange";
 import { computeModule } from "../shader/descriptor";
 import { glslComputeIr } from "../shader/emit";
 import { Vec3u, Vec4f, access, binding, builtin, vec3f, vec4f } from "../shader/std";
@@ -246,7 +246,7 @@ test "the threads read the same noise as one particle at a time" {
 	const field: NoiseRead = { directions: false, strength: 0.0, scale: 0.0, octaves: vec4f(0.5, 2.0, 0.5, 2.0), quality: 2.0, drift };
 	for (const read of [steer, field]) {
 		const ranges = noiseRanges(columns, stride, count, read);
-		const walk = noiseRange(columns, stride, read, 0, count);
+		const walk = noiseRange(noisePositions(columns, stride, 0, count), read);
 		let first: int32 = 0;
 		for (const range of ranges) {
 			const n: int32 = (range.length as int32) / 3;

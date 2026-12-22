@@ -290,9 +290,129 @@ export function turbulenceDirection(
 	return curlNoise(vec4f(position.x * scale, position.y * scale, position.z * scale, 0.0), contrast, drift);
 }
 
-// How many particles noiseDirections takes together: what it keeps of them, 9 KB, stays in the first
-// cache of any CPU.
+// How many particles noiseFields and noiseDirections take together: what they keep of them, up to 9 KB,
+// stays in the first cache of any CPU.
 const LANES: int32 = 32;
+
+// noiseField of `m` particles, the same to the bit: the three sheets read one cell at one place, so its
+// corners' weights and offsets serve them all.
+export function noiseFields(
+	px: float32[BATCH], py: float32[BATCH], pz: float32[BATCH], m: int32, octaves: Vec4f, quality: float32, drift: NoiseDrift,
+	ref outX: float32[BATCH], ref outY: float32[BATCH], ref outZ: float32[BATCH],
+): void {
+	const sheets: int32 = quality == 0.0 ? 1 : (quality == 1.0 ? 2 : 3);
+	const count: int32 = octaves.y as int32;
+	let total: float32 = 0.0;
+	let share: float32 = 1.0;
+	for (let o = 0; o < count; o++) {
+		total = total + share;
+		share = share * octaves.z;
+	}
+	const mean: float32 = total > 0.0 ? 1.0 / total : 1.0;
+	let cellX: float32[LANES] = [0.0]; let cellY: float32[LANES] = [0.0]; let cellZ: float32[LANES] = [0.0]; let cellW: float32[LANES] = [0.0];
+	let hx: uint32[LANES * 2] = [0]; let hy: uint32[LANES * 2] = [0]; let hz: uint32[LANES * 2] = [0]; let hw: uint32[LANES * 2] = [0];
+	let x: float32[LANES * 2] = [0.0]; let y: float32[LANES * 2] = [0.0]; let z: float32[LANES * 2] = [0.0]; let w: float32[LANES * 2] = [0.0];
+	let fx: float32[LANES * 2] = [0.0]; let fy: float32[LANES * 2] = [0.0]; let fz: float32[LANES * 2] = [0.0]; let fw: float32[LANES * 2] = [0.0];
+	let corners: uint32[LANES] = [0];
+	let hashes: uint32[LANES] = [0];
+	let weights: float32[LANES] = [0.0];
+	for (let at = 0; at < m; at += LANES) {
+		const n: int32 = m - at < LANES ? m - at : LANES;
+		const xs = px[at..at + n];
+		const ys = py[at..at + n];
+		const zs = pz[at..at + n];
+		let sums: float32[LANES * 3] = [0.0];
+		let amplitude: float32 = 1.0;
+		let frequency: float32 = octaves.x;
+		for (let o = 0; o < count; o++) {
+			let values: float32[LANES * 3] = [0.0];
+			for (let k = 0; k < n; k++) {
+				const qx: float32 = xs[k] * frequency;
+				const qy: float32 = ys[k] * frequency;
+				const qz: float32 = zs[k] * frequency;
+				const skew: float32 = qx * -0.1666667 + qy * -0.1666667 + qz * -0.1666667 + 0.0 * -0.5;
+				const sx: float32 = qx + skew + drift.fraction.x;
+				const sy: float32 = qy + skew + drift.fraction.y;
+				const sz: float32 = qz + skew + drift.fraction.z;
+				const sw: float32 = qx * 0.5 + qy * 0.5 + qz * 0.5 + 0.0 * 0.5 + drift.fraction.w;
+				cellX[k] = floor(sx);
+				cellY[k] = floor(sy);
+				cellZ[k] = floor(sz);
+				cellW[k] = floor(sw);
+				x[k] = sx - cellX[k];
+				y[k] = sy - cellY[k];
+				z[k] = sz - cellZ[k];
+				w[k] = sw - cellW[k];
+			}
+			// Apart, because a checked cast keeps a loop from vectorizing.
+			for (let k = 0; k < LANES; k++) {
+				const lx: uint32 = (bitsOf(cellX[k]) + bitsOf(drift.cell.x)) & LATTICE_MASK;
+				hx[k] = lx * PRIME_X;
+				hx[LANES + k] = lx == LATTICE_MASK ? 0 : lx * PRIME_X + PRIME_X;
+				const ly: uint32 = (bitsOf(cellY[k]) + bitsOf(drift.cell.y)) & LATTICE_MASK;
+				hy[k] = ly * PRIME_Y;
+				hy[LANES + k] = ly == LATTICE_MASK ? 0 : ly * PRIME_Y + PRIME_Y;
+				const lz: uint32 = (bitsOf(cellZ[k]) + bitsOf(drift.cell.z)) & LATTICE_MASK;
+				hz[k] = lz * PRIME_Z;
+				hz[LANES + k] = lz == LATTICE_MASK ? 0 : lz * PRIME_Z + PRIME_Z;
+				const lw: uint32 = (bitsOf(cellW[k]) + bitsOf(drift.cell.w)) & LATTICE_MASK;
+				hw[k] = lw * PRIME_W;
+				hw[LANES + k] = lw == LATTICE_MASK ? 0 : lw * PRIME_W + PRIME_W;
+			}
+			for (let k = 0; k < LANES; k++) {
+				fx[LANES + k] = fade(x[k]);
+				fx[k] = 1.0 - fx[LANES + k];
+				x[LANES + k] = x[k] - 1.0;
+				fy[LANES + k] = fade(y[k]);
+				fy[k] = 1.0 - fy[LANES + k];
+				y[LANES + k] = y[k] - 1.0;
+				fz[LANES + k] = fade(z[k]);
+				fz[k] = 1.0 - fz[LANES + k];
+				z[LANES + k] = z[k] - 1.0;
+				fw[LANES + k] = fade(w[k]);
+				fw[k] = 1.0 - fw[LANES + k];
+				w[LANES + k] = w[k] - 1.0;
+			}
+			for (let i: int32 = 0; i < 16; i++) {
+				const sideX: int32 = (i & 1) * LANES;
+				const sideY: int32 = ((i >> 1) & 1) * LANES;
+				const sideZ: int32 = ((i >> 2) & 1) * LANES;
+				const sideW: int32 = ((i >> 3) & 1) * LANES;
+				for (let k = 0; k < LANES; k++) {
+					corners[k] = hx[sideX + k] ^ hy[sideY + k] ^ hz[sideZ + k] ^ hw[sideW + k];
+					weights[k] = fx[sideX + k] * fy[sideY + k] * fz[sideZ + k] * fw[sideW + k];
+				}
+				for (let sheet = 0; sheet < sheets; sheet++) {
+					const salt: uint32 = sheet == 0 ? 0 : (sheet == 1 ? SHEET_SALT_1 : SHEET_SALT_2);
+					const to: int32 = sheet * LANES;
+					for (let k = 0; k < LANES; k++) { hashes[k] = pcgHash(corners[k] ^ salt); }
+					for (let k = 0; k < LANES; k++) {
+						const h: uint32 = hashes[k];
+						const corner: float32 = x[sideX + k] * (((h & 255) as float32) * BYTE_UNIT - 1.0) +
+							y[sideY + k] * ((((h >> 8) & 255) as float32) * BYTE_UNIT - 1.0) +
+							z[sideZ + k] * ((((h >> 16) & 255) as float32) * BYTE_UNIT - 1.0) +
+							w[sideW + k] * (((h >> 24) as float32) * BYTE_UNIT - 1.0);
+						values[to + k] = values[to + k] + corner * weights[k];
+					}
+				}
+			}
+			for (let k = 0; k < LANES * 3; k++) { sums[k] = sums[k] + values[k] * amplitude; }
+			amplitude = amplitude * octaves.z;
+			frequency = frequency * octaves.w;
+		}
+		// A component the quality leaves out is the first one's.
+		const second: int32 = sheets > 1 ? LANES : 0;
+		const third: int32 = sheets > 2 ? 2 * LANES : 0;
+		let toX = outX[at..at + n];
+		let toY = outY[at..at + n];
+		let toZ = outZ[at..at + n];
+		for (let k = 0; k < n; k++) {
+			toX[k] = sums[k] * mean;
+			toY[k] = sums[second + k] * mean;
+			toZ[k] = sums[third + k] * mean;
+		}
+	}
+}
 
 // noiseDirection of `m` particles, the same to the bit: the corners of the cell a sheet's four samples
 // share are walked once for all of them, so the hash and the sums vectorize over the particles. One
