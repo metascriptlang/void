@@ -1250,7 +1250,7 @@ test "the limits are the adapter's within Void's ceilings and the features say w
 	assert limits.maxComputeWorkgroupsPerDimension >= 65535;
 	assert limits.minUniformBufferOffsetAlignment <= 256 && limits.minStorageBufferOffsetAlignment <= 256;
 	const features = device.features();
-	assert features.has("timestamp-query") && !features.has("texture-compression-bc");
+	assert features.has("timestamp-query") && features.has("texture-compression-bc");
 	assert validationErrorsAfterClose(device) == 0;
 }
 

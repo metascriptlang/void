@@ -133,6 +133,8 @@ import {
 	checkedTexelWritePitch,
 	samplerMaxLod,
 	stop,
+	alignedToBlock,
+	sizeInsideMip,
 } from "../types.ms";
 import { clampedAnisotropy } from "../validate.ms";
 import {
@@ -571,6 +573,25 @@ function zeroBuffer(ref r: VulkanResources, id: uint32, kind: MemoryKind, size: 
 	return Result.ok(null);
 }
 
+// vkCmdClearColorImage takes no compressed image, so its levels are zeroed by copies, as Dawn does.
+function zeroBlocks(ref r: VulkanResources, info: FormatInfo, texture: TextureRecord, native: uint64): Result<void, ResourceError> {
+	const columns = alignedToBlock(texture.width, info.blockSide) / info.blockSide;
+	const rows = alignedToBlock(texture.height, info.blockSide) / info.blockSide;
+	const bytes = (columns as uint64) * (rows as uint64) * (info.texelBytes as uint64);
+	const staged = try upload(r, bytes);
+	const zeros: Vec<uint8> = new Array(bytes as number);
+	try mappedWrite(r, staged.memory, staged.offset, zeros, 0, bytes, bytes, 1);
+	copyFromBuffer(r.queue, staged.native);
+	try flushTracker(r.queue);
+	for (let mip: int32 = 0; mip < texture.mipLevels; mip++) {
+		try checked(vulkanCopyBufferToImage(
+			staged.native, staged.offset, 0, 0, native, info.aspect, mip as uint32, 0, 0, 0, 0, 1,
+			Math.max(1, texture.width >> mip) as uint32, Math.max(1, texture.height >> mip) as uint32, 1,
+		));
+	}
+	return Result.ok(null);
+}
+
 function createImage(
 	ref r: VulkanResources,
 	info: FormatInfo,
@@ -607,7 +628,7 @@ function createImage(
 			initTexture(r.queue, native, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
 		}
 		let zeroed = flushTracker(r.queue);
-		if (zeroed.ok && !transient) { zeroed = checked(vulkanImageZero(native, rest.aspect)); }
+		if (zeroed.ok && !transient) { zeroed = info.blockSide == 1 ? checked(vulkanImageZero(native, rest.aspect)) : zeroBlocks(r, info, texture, native); }
 		initialized = queued(r, zeroed);
 	}
 	if (!initialized.ok) {
@@ -968,10 +989,11 @@ function copyImageBuffer(
 	const origin = info.origin;
 	const images = size.depthOrArrayLayers;
 	if (toImage) {
+		const inside = sizeInsideMip(size, texture.width, texture.height, info);
 		return checked(vulkanCopyBufferToImage(
 			buffer,
 			offset as uint64,
-			rowLength(bytesPerRow, texelBytes),
+			rowLength(bytesPerRow, texelBytes) * (native.info.blockSide as uint32),
 			rowsPerImage as uint32,
 			native.native,
 			native.info.aspect,
@@ -981,8 +1003,8 @@ function copyImageBuffer(
 			volume ? origin.z : 0,
 			(volume ? 0 : origin.z) as uint32,
 			(volume ? 1 : images) as uint32,
-			size.width as uint32,
-			size.height as uint32,
+			inside.width as uint32,
+			inside.height as uint32,
 			(volume ? images : 1) as uint32,
 		));
 	}
@@ -1036,6 +1058,7 @@ export function writeTexture<T>(
 	}
 	if (texture.sampleCount != 1) { stop(`writeTexture on GPUTexture ${texture.id}, which is multisampled`); }
 	const texelBytes = copiedTexel(r, "writeTexture", texture, true, destination.mipLevel, size);
+	const blockSide = r.textures[slotOf(texture.id)].info.blockSide;
 	const mip = destination.mipLevel;
 	const depth = texture.volume && mip >= 0 && mip < texture.mipLevels ? Math.max(1, texture.layers >> mip) : texture.layers;
 	const sourcePitch = checkedTexelWritePitch(
@@ -1044,15 +1067,16 @@ export function writeTexture<T>(
 		texture.mipLevels,
 		depth,
 		texelBytes,
+		blockSide,
 		(data.length as int64) * (sizeof T as int64),
 		destination,
 		layout,
 		size,
 	);
-	const rowBytes = (size.width * texelBytes) as uint64;
-	const rows = size.height as uint32;
+	const rowBytes = (size.width / blockSide * texelBytes) as uint64;
+	const rows = (size.height / blockSide) as uint32;
 	const images = size.depthOrArrayLayers;
-	const rowsPerImage = (layout.rowsPerImage == 0 ? size.height : layout.rowsPerImage) as uint64;
+	const rowsPerImage = (layout.rowsPerImage == 0 ? rows as int32 : layout.rowsPerImage) as uint64;
 	const native = r.textures[slotOf(texture.id)];
 	if (r.tracker.holdsWrite(native.native)) { try submit(r); }
 	const staged = try upload(r, rowBytes * (rows as uint64) * (images as uint64));

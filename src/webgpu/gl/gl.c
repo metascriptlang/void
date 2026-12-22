@@ -136,6 +136,8 @@ typedef int GLint;
 	OGL_XMACRO(glTexStorage3D,             void, (GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth)) \
 	OGL_XMACRO(glTexSubImage2D,            void, (GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *pixels)) \
 	OGL_XMACRO(glTexSubImage3D,            void, (GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const void *pixels)) \
+	OGL_XMACRO(glCompressedTexSubImage2D,  void, (GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const void *data)) \
+	OGL_XMACRO(glCompressedTexSubImage3D,  void, (GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const void *data)) \
 	OGL_XMACRO(glTexParameteri,            void, (GLenum target, GLenum pname, GLint param)) \
 	OGL_XMACRO(glDeleteTextures,           void, (GLsizei n, const GLuint *textures)) \
 	OGL_XMACRO(glGenSamplers,              void, (GLsizei n, GLuint *samplers)) \
@@ -478,6 +480,26 @@ void oglTexSubImage(
 	void *data,
 	int64_t offset) {
 	texSubImage(target, level, x, y, z, width, height, depth, format, type, (const uint8_t *)data + offset);
+}
+
+void oglCompressedTexSubImage(
+	int32_t target,
+	int32_t level,
+	int32_t x,
+	int32_t y,
+	int32_t z,
+	int32_t width,
+	int32_t height,
+	int32_t format,
+	void *data,
+	int64_t offset,
+	int32_t bytes) {
+	const uint8_t *blocks = (const uint8_t *)data + offset;
+	if (target == GL_TEXTURE_2D_ARRAY) {
+		glCompressedTexSubImage3D((GLenum)target, level, x, y, z, width, height, 1, (GLenum)format, bytes, blocks);
+	} else {
+		glCompressedTexSubImage2D((GLenum)target, level, x, y, width, height, (GLenum)format, bytes, blocks);
+	}
 }
 
 void oglTexSubImageFromBufferUncached(

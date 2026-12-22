@@ -57,6 +57,7 @@ import {
 	GPUTextureUsage,
 	checkedDepthTexelCopy,
 	checkedTexelBufferLayout,
+	alignedToBlock,
 	checkedTexelWritePitch,
 } from "../types.ms";
 import { TextureRecord, bufferRecords, put, slotOf, textureRecords, vacate } from "../pool.ms";
@@ -426,6 +427,7 @@ function placeTexture(ref r: Resources, texture: TextureRecord, info: FormatInfo
 
 function zeroTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
 	const index = slotOf(texture.id);
+	const side = r.textures[index].info.blockSide;
 	const format = copyableFormat(r.textures[index].info);
 	const footprint = try footprintOf(r, format, texture.width, texture.height);
 	const staged = try upload(r, ring.slot(), footprint.bytes, TEXTURE_DATA_PLACEMENT_ALIGNMENT);
@@ -434,8 +436,8 @@ function zeroTexture(ref r: Resources, ref ring: FrameRing, texture: TextureReco
 	useSubresources(r, texture, { baseMip: 0, mips: texture.mipLevels, baseLayer: 0, layers: layers }, STATE_COPY_DEST);
 	try checked(flushTransitions(r.tracker, ring.list));
 	for (let mip: int32 = 0; mip < texture.mipLevels; mip++) {
-		const width = Math.max(1, texture.width >> mip) as uint32;
-		const height = Math.max(1, texture.height >> mip) as uint32;
+		const width = alignedToBlock(Math.max(1, texture.width >> mip), side) as uint32;
+		const height = alignedToBlock(Math.max(1, texture.height >> mip), side) as uint32;
 		const images = texture.volume ? Math.max(1, texture.layers >> mip) : texture.layers;
 		for (let z: int32 = 0; z < images; z++) {
 			try checked(dx12CopyBufferTexture(
@@ -530,12 +532,13 @@ export function writeTexture<T>(
 		texture.mipLevels,
 		depth,
 		info.blockBytes,
+		info.blockSide,
 		(data.length as int64) * (sizeof T as int64),
 		destination,
 		layout,
 		size,
 	);
-	const rowsPerImage = layout.rowsPerImage == 0 ? size.height : layout.rowsPerImage;
+	const rowsPerImage = layout.rowsPerImage == 0 ? size.height / info.blockSide : layout.rowsPerImage;
 	const index = slotOf(texture.id);
 	const format = copyableFormat(info);
 	const footprint = try footprintOf(r, format, size.width, size.height);

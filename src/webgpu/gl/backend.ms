@@ -12,6 +12,7 @@ import {
 	FORMAT_COUNT,
 	nativeAt,
 	textureFormatFacts,
+	sizeInsideMip,
 	stopOnFormat,
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_STAGE_BINDINGS,
@@ -215,6 +216,8 @@ import {
 	oglStencilOpSeparate,
 	oglTexParameteri,
 	oglTexStorage,
+	oglCompressedTexSubImage,
+	oglHasExtension,
 	oglTexSubImage,
 	oglTexSubImageFromBufferUncached,
 	oglTextureNative,
@@ -243,9 +246,7 @@ when (webgl2) {
 	export function endUse(): void { oglUseEnd(); }
 }
 
-when (webgl2 || android || (linux && voidGles3)) {
-	import { oglHasExtension } from "./glCalls";
-} else {
+when (!(webgl2 || android || (linux && voidGles3))) {
 	import {
 		oglBlendEquationSeparatei,
 		oglBlendFuncSeparatei,
@@ -394,6 +395,16 @@ const GL_TEXTURE_2D_MULTISAMPLE = 0x9100;
 const GL_RENDERBUFFER = 0x8D41;
 const GL_R8 = 0x8229;
 const GL_RGBA8 = 0x8058;
+const GL_COMPRESSED_RGBA_S3TC_DXT1 = 0x83F1;
+const GL_COMPRESSED_RGBA_S3TC_DXT5 = 0x83F3;
+const GL_COMPRESSED_RED_RGTC1 = 0x8DBB;
+const GL_COMPRESSED_RG_RGTC2 = 0x8DBD;
+const GL_COMPRESSED_RGBA_BPTC_UNORM = 0x8E8C;
+const GL_COMPRESSED_RGB8_ETC2 = 0x9274;
+const GL_COMPRESSED_RGBA8_ETC2_EAC = 0x9278;
+const GL_COMPRESSED_R11_EAC = 0x9270;
+const GL_COMPRESSED_RG11_EAC = 0x9272;
+const GL_COMPRESSED_RGBA_ASTC_4X4 = 0x93B0;
 const GL_RGBA16F = 0x881A;
 const GL_DEPTH_COMPONENT32F = 0x8CAC;
 const GL_DEPTH32F_STENCIL8 = 0x8CAD;
@@ -488,6 +499,7 @@ struct FormatInfo {
 	pixelFormat: int32;
 	pixelType: int32;
 	blockBytes: int32;
+	blockSide: int32;
 	depth: boolean;
 	stencil: boolean;
 	integer: boolean;
@@ -849,6 +861,10 @@ struct GlFormat {
 
 const NO_GL_FORMAT: GlFormat = { internalFormat: 0, pixelFormat: 0, pixelType: 0, needsColorBufferFloat: false };
 
+function compressedFormat(internalFormat: int32): GlFormat {
+	return { internalFormat: internalFormat, pixelFormat: 0, pixelType: 0, needsColorBufferFloat: false };
+}
+
 const GL_FORMATS: GlFormat[] = [
 	{ internalFormat: GL_R8, pixelFormat: GL_RED, pixelType: GL_UNSIGNED_BYTE, needsColorBufferFloat: false },
 	{ internalFormat: GL_RG8, pixelFormat: GL_RG, pixelType: GL_UNSIGNED_BYTE, needsColorBufferFloat: false },
@@ -872,6 +888,16 @@ const GL_FORMATS: GlFormat[] = [
 	{ internalFormat: GL_DEPTH_COMPONENT16, pixelFormat: GL_DEPTH_COMPONENT, pixelType: GL_UNSIGNED_SHORT, needsColorBufferFloat: false },
 	{ internalFormat: GL_DEPTH_COMPONENT32F, pixelFormat: GL_DEPTH_COMPONENT, pixelType: GL_FLOAT, needsColorBufferFloat: false },
 	{ internalFormat: GL_DEPTH32F_STENCIL8, pixelFormat: GL_DEPTH_STENCIL, pixelType: GL_FLOAT_32_UNSIGNED_INT_24_8_REV, needsColorBufferFloat: false },
+	compressedFormat(GL_COMPRESSED_RGBA_S3TC_DXT1),
+	compressedFormat(GL_COMPRESSED_RGBA_S3TC_DXT5),
+	compressedFormat(GL_COMPRESSED_RED_RGTC1),
+	compressedFormat(GL_COMPRESSED_RG_RGTC2),
+	compressedFormat(GL_COMPRESSED_RGBA_BPTC_UNORM),
+	compressedFormat(GL_COMPRESSED_RGB8_ETC2),
+	compressedFormat(GL_COMPRESSED_RGBA8_ETC2_EAC),
+	compressedFormat(GL_COMPRESSED_R11_EAC),
+	compressedFormat(GL_COMPRESSED_RG11_EAC),
+	compressedFormat(GL_COMPRESSED_RGBA_ASTC_4X4),
 ];
 
 function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
@@ -884,6 +910,7 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 		pixelFormat: native.pixelFormat,
 		pixelType: native.pixelType,
 		blockBytes: facts.blockBytes,
+		blockSide: facts.blockSide,
 		depth: facts.depth,
 		stencil: facts.stencil,
 		integer: isIntegerFormat(value),
@@ -1550,6 +1577,7 @@ export function writeTexture<T>(
 		mips,
 		depth,
 		info.blockBytes,
+		info.blockSide,
 		bytes,
 		destination,
 		layout,
@@ -1562,6 +1590,11 @@ export function writeTexture<T>(
 	const count = size.depthOrArrayLayers;
 	cacheStoreUnit0();
 	cacheBindTextureSampler(0, target, textures[index].names[textures[index].activeSlot], 0);
+	if (info.blockSide != 1) {
+		writeBlocks(index, info, destination, data, layout, size, rowPitch);
+		cacheRestoreUnit0();
+		return;
+	}
 	cacheUnpack(target, rowPitch / info.blockBytes, rowsPerImage);
 	if (target == GL_TEXTURE_CUBE_MAP) {
 		const imageBytes = (rowPitch as int64) * (rowsPerImage as int64);
@@ -1598,6 +1631,44 @@ export function writeTexture<T>(
 		);
 	}
 	cacheRestoreUnit0();
+}
+
+// GL reads compressed blocks tightly packed: the row length and image height are not for them.
+function writeBlocks<T>(
+	index: int32,
+	info: FormatInfo,
+	destination: GPUTexelCopyTextureInfo,
+	data: Readonly<Span<T>>,
+	layout: GPUTexelCopyBufferLayout,
+	size: GPUExtent3D,
+	rowPitch: int32,
+): void {
+	const rowBytes = size.width / info.blockSide * info.blockBytes;
+	const rows = size.height / info.blockSide;
+	const images = size.depthOrArrayLayers;
+	if (rowPitch != rowBytes || (images > 1 && layout.rowsPerImage != rows)) {
+		stop(`writeTexture on GPUTexture ${textureRecords.slots[index].id}, a compressed one: gl takes its blocks tightly packed, ${rowBytes} bytes a row and ${rows} rows an image`);
+	}
+	const inside = sizeInsideMip(size, textureRecords.slots[index].width, textureRecords.slots[index].height, destination);
+	const imageBytes = rowBytes * rows;
+	const cube = textures[index].target == GL_TEXTURE_CUBE_MAP;
+	for (let z = 0; z < images; z++) {
+		const layer = destination.origin.z + z;
+		oglCompressedTexSubImage(
+			cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : textures[index].target,
+			destination.mipLevel,
+			destination.origin.x,
+			destination.origin.y,
+			layer,
+			inside.width,
+			inside.height,
+			info.internalFormat,
+			data[0],
+			layout.offset + (imageBytes as int64) * (z as int64),
+			imageBytes,
+		);
+	}
+	deferGlErrorCheck("writeTexture", null);
 }
 
 function viewDimensionName(dimension: ViewDimension): string {
@@ -2594,6 +2665,24 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	function multisampleTarget(): int32 { return GL_RENDERBUFFER; }
 
+	// Dawn PhysicalDeviceGL.cpp:204-265; ETC2 is core in ES 3.0, and WebGL2 names it an extension.
+	function compressionFeatureBits(): uint32 {
+		let bits: uint32 = 0;
+		if ((extensionOn("WEBGL_compressed_texture_s3tc") || extensionOn("EXT_texture_compression_s3tc")) &&
+			extensionOn("EXT_texture_compression_rgtc") && extensionOn("EXT_texture_compression_bptc")) {
+			bits |= featureBit("texture-compression-bc");
+		}
+		when (webgl2) {
+			if (extensionOn("WEBGL_compressed_texture_etc")) { bits |= featureBit("texture-compression-etc2"); }
+		} else {
+			bits |= featureBit("texture-compression-etc2");
+		}
+		if (extensionOn("WEBGL_compressed_texture_astc") || extensionOn("KHR_texture_compression_astc_ldr")) {
+			bits |= featureBit("texture-compression-astc");
+		}
+		return bits;
+	}
+
 	function floatFeatureBits(): uint32 {
 		if (oglHasExtension("OES_texture_float_linear") != 0) { return featureBit("float32-filterable"); }
 		return 0;
@@ -2694,6 +2783,14 @@ when (webgl2 || android || (linux && voidGles3)) {
 	}
 
 	function multisampleTarget(): int32 { return GL_TEXTURE_2D_MULTISAMPLE; }
+
+	// RGTC is core in GL 3.0 and BPTC in 4.2.
+	function compressionFeatureBits(): uint32 {
+		let bits: uint32 = 0;
+		if (extensionOn("EXT_texture_compression_s3tc")) { bits |= featureBit("texture-compression-bc"); }
+		if (extensionOn("KHR_texture_compression_astc_ldr")) { bits |= featureBit("texture-compression-astc"); }
+		return bits;
+	}
 
 	function floatFeatureBits(): uint32 {
 		return featureBit("float32-filterable") | featureBit("float32-blendable") | featureBit("rg11b10ufloat-renderable");
@@ -3302,12 +3399,18 @@ export function limits(): GPUSupportedLimits {
 	return value;
 }
 
+// A driver names an extension with GL_ in front, a WebGL context without.
+function extensionOn(name: string): boolean {
+	return oglHasExtension("GL_" + name) != 0 || oglHasExtension(name) != 0;
+}
+
 function queryFeatures(): GPUSupportedFeatures {
 	let bits: uint32 = 0;
 	if (timerSupported) { bits |= featureBit("timestamp-query"); }
 	bits |= floatFeatureBits();
 	bits |= depthClipFeatureBits();
 	bits |= polygonModeFeatureBits();
+	bits |= compressionFeatureBits();
 	if (computeSupported) { bits |= indirectFeatureBits(); }
 	return { bits: bits };
 }

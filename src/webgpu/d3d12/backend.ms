@@ -1153,6 +1153,7 @@ export function features(): GPUSupportedFeatures {
 	bits |= featureBit("indirect-first-instance");
 	bits |= featureBit("depth-clip-control");
 	bits |= featureBit("polygon-mode-line");
+	bits |= featureBit("texture-compression-bc");
 	return { bits: bits };
 }
 

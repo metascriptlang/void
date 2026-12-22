@@ -1092,7 +1092,7 @@ test "the limits are the context's own and the features say what the context can
 	assert limits.minUniformBufferOffsetAlignment == 256 && limits.minStorageBufferOffsetAlignment == 256;
 	const features = device.features();
 	assert features.has("timestamp-query") && features.has("float32-filterable") && features.has("rg11b10ufloat-renderable");
-	assert !features.has("texture-compression-bc") && !features.has("depth32float-stencil8") && !features.has("shader-f16");
+	assert features.has("texture-compression-bc") && !features.has("texture-compression-etc2") && !features.has("depth32float-stencil8") && !features.has("shader-f16");
 	device.destroy();
 }
 

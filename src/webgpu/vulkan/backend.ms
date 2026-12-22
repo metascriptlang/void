@@ -495,7 +495,8 @@ export function features(): GPUSupportedFeatures {
 	const renderable = FORMAT_FEATURE_COLOR_ATTACHMENT | FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND;
 	if ((formatFeatures("rg11b10ufloat") & renderable) == renderable) { bits |= featureBit("rg11b10ufloat-renderable"); }
 	if (vulkanTimestampValidBits() != 0) { bits |= featureBit("timestamp-query"); }
-	bits |= vulkanDeviceFeatures() & (featureBit("indirect-first-instance") | featureBit("depth-clip-control") | featureBit("polygon-mode-line"));
+	bits |= vulkanDeviceFeatures() & (featureBit("indirect-first-instance") | featureBit("depth-clip-control") | featureBit("polygon-mode-line")
+		| featureBit("texture-compression-bc") | featureBit("texture-compression-etc2") | featureBit("texture-compression-astc"));
 	return { bits: bits };
 }
 

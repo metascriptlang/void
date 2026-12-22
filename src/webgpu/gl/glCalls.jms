@@ -437,6 +437,19 @@ extern function texSubImageView(
 	offset: int64,
 ): void from "((g,t,l,x,y,z,w,h,d,f,p,v,o)=>{if(t===0x806F||t===0x8C1A)g.texSubImage3D(t,l,x,y,z,w,h,d,f,p,v,Number(o));else g.texSubImage2D(t,l,x,y,w,h,f,p,v,Number(o));})(#,#,#,#,#,#,#,#,#,#,#,#,#)";
 
+extern function compressedTexSubImageView(
+	context: Js,
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	view: Js,
+): void from "((g,t,l,x,y,z,w,h,f,v)=>{if(t===0x8C1A)g.compressedTexSubImage3D(t,l,x,y,z,w,h,1,f,v);else g.compressedTexSubImage2D(t,l,x,y,w,h,f,v);})(#,#,#,#,#,#,#,#,#,#)";
+
 function checkAligned(
 	call: string,
 	kind: int32,
@@ -742,6 +755,33 @@ export function oglTexSubImage<T>(
 		type,
 		pixels,
 		offset / pixelSize,
+	);
+}
+
+export function oglCompressedTexSubImage<T>(
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	data: Borrow<T>,
+	offset: int64,
+	bytes: int32,
+): void {
+	compressedTexSubImageView(
+		context,
+		target,
+		level,
+		x,
+		y,
+		z,
+		width,
+		height,
+		format,
+		bytesOf(data, elementKind(data), offset, bytes, "oglCompressedTexSubImage"),
 	);
 }
 

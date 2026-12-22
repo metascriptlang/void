@@ -225,6 +225,16 @@ const FORMAT_RGBA32_UINT = 0x2A;
 const FORMAT_DEPTH16_UNORM = 0x2D;
 const FORMAT_DEPTH24_PLUS_STENCIL8 = 0x2F;
 const FORMAT_DEPTH32_FLOAT = 0x30;
+const FORMAT_BC1_RGBA_UNORM = 0x32;
+const FORMAT_BC3_RGBA_UNORM = 0x36;
+const FORMAT_BC4_R_UNORM = 0x38;
+const FORMAT_BC5_RG_UNORM = 0x3A;
+const FORMAT_BC7_RGBA_UNORM = 0x3E;
+const FORMAT_ETC2_RGB8_UNORM = 0x40;
+const FORMAT_ETC2_RGBA8_UNORM = 0x44;
+const FORMAT_EAC_R11_UNORM = 0x46;
+const FORMAT_EAC_RG11_UNORM = 0x48;
+const FORMAT_ASTC_4X4_UNORM = 0x4A;
 
 const FEATURE_DEPTH_CLIP_CONTROL = 0x02;
 const FEATURE_DEPTH32_FLOAT_STENCIL8 = 0x03;
@@ -430,6 +440,7 @@ const NO_QUERY_SET = null as unknown as Ptr<WgQuerySetImpl>;
 struct FormatInfo {
 	native: int32;
 	blockBytes: int32;
+	blockSide: int32;
 	depth: boolean;
 	stencil: boolean;
 }
@@ -544,6 +555,8 @@ const NATIVE_FORMATS: int32[] = [
 	FORMAT_R32_FLOAT, FORMAT_RG32_FLOAT, FORMAT_RGBA32_FLOAT, FORMAT_RGBA32_UINT, FORMAT_R32_UINT,
 	FORMAT_RGB10A2_UNORM, FORMAT_RG11B10_UFLOAT,
 	FORMAT_DEPTH16_UNORM, FORMAT_DEPTH32_FLOAT, FORMAT_DEPTH24_PLUS_STENCIL8,
+	FORMAT_BC1_RGBA_UNORM, FORMAT_BC3_RGBA_UNORM, FORMAT_BC4_R_UNORM, FORMAT_BC5_RG_UNORM, FORMAT_BC7_RGBA_UNORM,
+	FORMAT_ETC2_RGB8_UNORM, FORMAT_ETC2_RGBA8_UNORM, FORMAT_EAC_R11_UNORM, FORMAT_EAC_RG11_UNORM, FORMAT_ASTC_4X4_UNORM,
 ];
 
 function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
@@ -551,6 +564,7 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 	return {
 		native: nativeAt(NATIVE_FORMATS, FORMAT_COUNT, facts.index, "wgpu", "native format"),
 		blockBytes: facts.blockBytes,
+		blockSide: facts.blockSide,
 		depth: facts.depth,
 		stencil: facts.stencil,
 	};
@@ -764,6 +778,16 @@ function checkMirroredConstants(): void {
 		FORMAT_DEPTH16_UNORM,
 		FORMAT_DEPTH24_PLUS_STENCIL8,
 		FORMAT_DEPTH32_FLOAT,
+		FORMAT_BC1_RGBA_UNORM,
+		FORMAT_BC3_RGBA_UNORM,
+		FORMAT_BC4_R_UNORM,
+		FORMAT_BC5_RG_UNORM,
+		FORMAT_BC7_RGBA_UNORM,
+		FORMAT_ETC2_RGB8_UNORM,
+		FORMAT_ETC2_RGBA8_UNORM,
+		FORMAT_EAC_R11_UNORM,
+		FORMAT_EAC_RG11_UNORM,
+		FORMAT_ASTC_4X4_UNORM,
 		FEATURE_DEPTH_CLIP_CONTROL,
 		FEATURE_DEPTH32_FLOAT_STENCIL8,
 		FEATURE_TEXTURE_COMPRESSION_BC,
@@ -1088,6 +1112,7 @@ export function writeTexture<T>(
 		mips,
 		depth,
 		info.blockBytes,
+		info.blockSide,
 		bytes,
 		destination,
 		layout,
@@ -1099,7 +1124,7 @@ export function writeTexture<T>(
 		bytes,
 		layout.offset,
 		bytesPerRow,
-		layout.rowsPerImage == 0 ? size.height : layout.rowsPerImage,
+		layout.rowsPerImage == 0 ? size.height / info.blockSide : layout.rowsPerImage,
 		mip,
 		destination.origin.x,
 		destination.origin.y,

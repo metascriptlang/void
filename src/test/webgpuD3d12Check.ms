@@ -2235,7 +2235,7 @@ test "the limits are the constants the backend enforces, and the features say wh
 	assert widest.width() == limits.maxTextureDimension2D;
 	const features = device.features();
 	assert features.has("timestamp-query") && features.has("float32-filterable") && features.has("rg11b10ufloat-renderable");
-	assert !features.has("texture-compression-bc") && !features.has("depth32float-stencil8") && !features.has("shader-f16");
+	assert features.has("texture-compression-bc") && !features.has("texture-compression-etc2") && !features.has("depth32float-stencil8") && !features.has("shader-f16");
 	assert debugLayerMessages() == 0;
 	device.destroy();
 }

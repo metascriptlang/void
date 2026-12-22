@@ -30,6 +30,11 @@ const DXGI_R8_UNORM = 61;
 const DXGI_B8G8R8A8_UNORM = 87;
 const DXGI_B8G8R8A8_TYPELESS = 90;
 const DXGI_B8G8R8A8_UNORM_SRGB = 91;
+const DXGI_BC1_UNORM = 71;
+const DXGI_BC3_UNORM = 77;
+const DXGI_BC4_UNORM = 80;
+const DXGI_BC5_UNORM = 83;
+const DXGI_BC7_UNORM = 98;
 
 export struct FormatInfo {
 	texture: int32;
@@ -37,6 +42,7 @@ export struct FormatInfo {
 	renderTarget: int32;
 	depthStencil: int32;
 	blockBytes: int32;
+	blockSide: int32;
 	depth: boolean;
 	stencil: boolean;
 }
@@ -55,6 +61,9 @@ function dxgiColor(format: int32): DxgiFormats {
 function dxgiSrgb(typeless: int32, format: int32): DxgiFormats {
 	return { texture: typeless, shaderResource: format, renderTarget: format, depthStencil: DXGI_UNKNOWN };
 }
+
+// D3D12 samples no ETC2, EAC or ASTC, and reports neither feature.
+const NO_DXGI: DxgiFormats = dxgiColor(DXGI_UNKNOWN);
 
 const DXGI_FORMATS: DxgiFormats[] = [
 	dxgiColor(DXGI_R8_UNORM),
@@ -84,6 +93,16 @@ const DXGI_FORMATS: DxgiFormats[] = [
 		renderTarget: DXGI_R32_FLOAT_X8X24_TYPELESS,
 		depthStencil: DXGI_D32_FLOAT_S8X24_UINT,
 	},
+	dxgiColor(DXGI_BC1_UNORM),
+	dxgiColor(DXGI_BC3_UNORM),
+	dxgiColor(DXGI_BC4_UNORM),
+	dxgiColor(DXGI_BC5_UNORM),
+	dxgiColor(DXGI_BC7_UNORM),
+	NO_DXGI,
+	NO_DXGI,
+	NO_DXGI,
+	NO_DXGI,
+	NO_DXGI,
 ];
 
 export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
@@ -95,6 +114,7 @@ export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo
 		renderTarget: dxgi.renderTarget,
 		depthStencil: dxgi.depthStencil,
 		blockBytes: facts.blockBytes,
+		blockSide: facts.blockSide,
 		depth: facts.depth,
 		stencil: facts.stencil,
 	};

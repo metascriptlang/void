@@ -374,7 +374,7 @@ let current: Surface | null = null;
 let buffers: Vec<BufferSlot> = [{ native: NONE }];
 let textures: Vec<TextureSlot> = [
 	{
-		info: { index: 0, blockBytes: 0, depth: false, stencil: false },
+		info: { index: 0, blockBytes: 0, blockSide: 1, depth: false, stencil: false },
 		native: NONE,
 	},
 ];
@@ -731,6 +731,7 @@ export function writeTexture<T>(
 		record.mipLevels,
 		depth,
 		textures[index].info.blockBytes,
+		textures[index].info.blockSide,
 		bytes,
 		destination,
 		layout,
@@ -745,7 +746,7 @@ export function writeTexture<T>(
 	setNumber(
 		shape,
 		"rowsPerImage",
-		layout.rowsPerImage == 0 ? size.height : layout.rowsPerImage,
+		layout.rowsPerImage == 0 ? size.height / textures[index].info.blockSide : layout.rowsPerImage,
 	);
 	queue.writeTexture(
 		destination.toJs(index),
