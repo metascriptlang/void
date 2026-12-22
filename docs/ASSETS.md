@@ -31,6 +31,10 @@ imageCache().evict("art/card.png");
 table.letGo();                             // frees what nothing draws
 await clearHttpFiles();                    // forgets every kept file
 
+// while developing: an edited image, .glb or .bin shows without a restart (`msc run --hcr`, or
+// -d:voidLiveAssets); nodes the app built from a document are its own to build again
+board.whenReloaded(() => remount(board.data));
+
 // with no frame loop, as in a test or a tool
 const config = loadFile("config.json");
 await config.loaded;                       // rejects with the entry's error
@@ -57,6 +61,7 @@ await config.loaded;                       // rejects with the entry's error
 | KTX2 blocks (`src/assets/ktx2.ms`), read and not yet drawn | Bevy bevy_image/src/ktx2.rs:32-262 |
 | KHR_mesh_quantization, and rotation keys rounded by their encoder | Bevy, three.js; Khronos' own samples |
 | `useMeshopt()`: EXT_ and KHR_meshopt_compression, unpacked view by view, with nothing linked in a program that does not call it | meshoptimizer @67a14bf4 (`src/void3d/meshopt.ms`); three.js `setMeshoptDecoder`, GLTFLoader.js:1669-1684; the checks, Bevy khr_meshopt_compression.rs:98-212 |
+| A file edited while the program runs is loaded again beside its entry, which then takes the contents; one that fails leaves what was drawn | Godot `Resource::reload_from_file`, core/io/resource.cpp:234-276; Heaps hxd/res/Image.hx:524-541, LocalFileSystem.hx:143-199 @61ac399b |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
 | A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
@@ -89,6 +94,8 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 
 ## Ceilings
 
+- A page sees an edited `asset()` file only while the packaging step stays: build with `VOID_WEB_MSCFLAGS=-d:voidLiveAssets sh scripts/build-web.sh`, then run `out/release/shipAssets out/release/gl/inputs.d out/release/gl/<program>.js web/gl --watch`. It asks the server for each file's version four times a second.
+- Fonts and native http(s) files do not reload, a picture inside a .glb shows once the app builds the document again, and tiles cut from an image that changed size stay as they were.
 - An image a glTF spells as base64 or keeps in a buffer file beside it is decoded natively on the frame, with its document, whose parsing is on the frame everywhere.
 - Native HTTP reports no progress within a file: std reads the whole answer (`.inbox/compiler/2026-12-22-fetch-reports-nothing-until-the-whole-body-arrived.md`).
 - `useHttpFiles` keeps an http(s) URL until it is evicted; use names that change with the content. A file beside the page is asked for each visit and kept only for when its server does not answer.

@@ -200,6 +200,13 @@ if "$MSC" run --target=raiser tests/raiser/appMaterialFamily.ms > out/gate-raise
 else
 	fail "Raiser guest: msc run --target=raiser tests/raiser/appMaterialFamily.ms — see out/gate-raiser-app-material.log"
 fi
+if "$MSC" test src/test/liveCheck.ms -d:voidLiveAssets -d:voidDummy > out/gate-live.log 2>&1 \
+	&& grep -qE "Tests +[0-9]+ passed" out/gate-live.log && ! grep -q "failed" out/gate-live.log; then
+	pass "files edited while the program runs"
+else
+	fail "msc test src/test/liveCheck.ms -d:voidLiveAssets -d:voidDummy — see out/gate-live.log"
+fi
+
 if "$MSC" test -d:voidColourEmoji tests/isolated/colourMemory/colourRefusal.ms > out/gate-colour-memory.log 2>&1 \
 		&& sed 's/\x1b\[[0-9;]*m//g' out/gate-colour-memory.log | grep -qE '^\s+Tests +[0-9]+ passed \([0-9]+\)$'; then
 	pass "a permanently malformed colour PNG stays refused and is not retried as a memory failure"
