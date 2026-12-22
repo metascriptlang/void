@@ -10,7 +10,7 @@ import {
 } from "../particles/simTarget";
 
 function facts(asked: SimTarget, gap: string, compute: boolean, capacity: int32): SimTargetFacts {
-	return { asked, gap, compute, capacity };
+	return { asked, gap, compute, autoGpu: true, capacity };
 }
 
 function chosen(f: SimTargetFacts): string {
@@ -46,6 +46,12 @@ test "Auto takes the GPU only with compute, nothing the GPU lacks and the capaci
 	assert chosen(facts(SimTarget.Auto, "", true, GPU_SIM_MIN_CAPACITY - 1)) == "cpu";
 	assert chosen(facts(SimTarget.Auto, "", false, 1 << 20)) == "cpu";
 	assert chosen(facts(SimTarget.Auto, "trails", true, 1 << 20)) == "cpu";
+}
+
+test "Auto stays on the CPU on a backend whose GPU target is unproven, and a forced Gpu still runs there" {
+	const unproven = { ...facts(SimTarget.Auto, "", true, 1 << 20), autoGpu: false };
+	assert chosen(unproven) == "cpu";
+	assert chosen({ ...unproven, asked: SimTarget.Gpu }) == "gpu";
 }
 
 test "the gap names the first part the GPU blocks do not run" {
