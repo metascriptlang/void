@@ -10,7 +10,7 @@ import { irErrors } from "../shader/ir";
 import { irFromText, irText } from "../shader/irText";
 import { ShaderTarget } from "../shader/layout";
 import { Reflection } from "../shader/reflect";
-import { GPU_MAX_SHADER_BINDINGS, GPUShaderModuleDescriptor } from "../webgpu/types.ms";
+import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import {
 	billboardFs,
 	billboardVs,
@@ -47,10 +47,7 @@ const FULLSCREEN_VS = glslIr(fullscreenVs);
 
 function mismatches(reflected: Reflection, committed: GPUShaderModuleDescriptor): string[] {
 	let out: string[] = [];
-	let committedCount = 0;
-	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
-		if (committed.bindings[i].kind != null) { committedCount++; }
-	}
+	const committedCount = committed.bindings.length;
 	if (committedCount != reflected.bindings.length) {
 		out.push(String(reflected.bindings.length) + " bindings against " + String(committedCount));
 	}
