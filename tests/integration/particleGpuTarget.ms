@@ -1,6 +1,8 @@
-// A system Auto puts on the GPU drawn through the forward renderer beside the same system forced
-// onto the CPU, both through addParticleStream and writeParticleStream: the app code is the same,
-// the target is chosen once by create (src/particles/simTarget.ms), and both show their particles.
+// A system on the GPU drawn through the forward renderer beside the same system forced onto the
+// CPU, both through addParticleStream and writeParticleStream: the app code is the same, the target
+// is chosen once by create (src/particles/simTarget.ms), and both show their particles. Auto puts
+// the first on the GPU where AUTO_GPU_BACKEND holds; elsewhere it is forced there, so a backend can
+// pass this before Auto takes it.
 
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, translation } from "../../src/math/math3d";
@@ -10,6 +12,7 @@ import { DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMaterial }
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { ParticleSystemAsset, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve, constantColor } from "../../src/particles/curve";
+import { AUTO_GPU_BACKEND } from "../../src/particles/simTarget";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
 import { ParticleWriter3D, addParticleStream, writeParticleStream } from "../../src/void3d/particleWriter";
 import { LowResView } from "../../src/void3d/blit";
@@ -22,6 +25,8 @@ extern function voidRunConfigured(
 	init: () => void, frame: () => void,
 ): void;
 
+const GPU_ASKED: SimTarget = AUTO_GPU_BACKEND ? SimTarget.Auto : SimTarget.Gpu;
+const ASKED: string = AUTO_GPU_BACKEND ? "Auto" : "a forced Gpu";
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
 const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
@@ -74,7 +79,7 @@ function init(): void {
 	const material: Result<MaterialId, MaterialError> =
 		addMaterial(context, Material.ofKind(Program.Particle, MaterialKind.Opaque));
 	if (!material.ok) { fail("material refused"); return; }
-	for (const target of [SimTarget.Auto, SimTarget.Cpu]) {
+	for (const target of [GPU_ASKED, SimTarget.Cpu]) {
 		const created = ParticleSystem.create(torch(target), 5);
 		if (!created.ok) { fail(`create refused: ${created.error}`); return; }
 		let sys = created.value;
@@ -88,8 +93,7 @@ function init(): void {
 		items.push({ mesh: stream.value, material: material.value, world: translation(0.0, 0.0, 0.0) });
 		systems.push(sys);
 	}
-	console.log(`particle gpu target: Auto chose ${systems[0].simTarget == SimTarget.Gpu ? "Gpu" : "Cpu"}`);
-	if (systems[0].simTarget != SimTarget.Gpu) { fail("Auto did not choose the GPU for a covered system of 512"); }
+	if (systems[0].simTarget != SimTarget.Gpu) { fail(`${ASKED} did not put a covered system of 512 on the GPU`); }
 	if (systems[1].simTarget != SimTarget.Cpu) { fail("Cpu was not obeyed"); }
 }
 
@@ -140,7 +144,7 @@ function frame(): void {
 	if (gpuAt < 200) { fail("the GPU target's particles are not drawn at its emitter"); }
 	if (cpuAt < 200) { fail("the CPU target's particles are not drawn at its emitter"); }
 	if (empty > 80) { fail("particles drawn far from both emitters"); }
-	console.log("PASS particle gpu target: Auto chose the GPU, both targets drawn through one stream helper");
+	console.log(`PASS particle gpu target: ${ASKED} chose the GPU, both targets drawn through one stream helper`);
 	voidCaptureExit(0);
 }
 
