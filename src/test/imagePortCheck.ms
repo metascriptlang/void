@@ -18,6 +18,7 @@ function errName(e: ImageError): string {
 		ImageError.TooLarge => "TooLarge",
 		ImageError.NotGif => "NotGif",
 		ImageError.UnsupportedDisposal => "UnsupportedDisposal",
+		ImageError.FloatPixels => "FloatPixels",
 	};
 }
 
