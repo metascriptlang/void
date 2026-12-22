@@ -26,6 +26,7 @@ import {
 import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
+import { readbackChecks } from "./tools/build/readback";
 
 project({
 	entry: "./src/examples/main2d.ms",
@@ -429,6 +430,15 @@ export const contracts = step({
 			[path("scripts"), ...evidence],
 		),
 	],
+});
+
+// Linux has no readback backend, so there the step says so instead of passing.
+export const readback = step({
+	description: "scenes drawn, read back and judged, each with a control that must be refused",
+	inputs:
+		hostOs == "linux"
+			? [fail("readback: no backend on Linux reads pixels back; run it on Windows or a Mac")]
+			: readbackChecks(evidence, hostOs == "windows"),
 });
 
 export const gate =

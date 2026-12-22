@@ -1,0 +1,546 @@
+// Programs that draw, read their pixels back and judge them (tests/integration). Each is built once
+// and run once for every row; a control row draws the scene without the feature and must be refused
+// by the line that names what is missing, so a check that can no longer fail is itself a failure.
+import {
+	Arg,
+	BuildNode,
+	LazyPath,
+	Optimize,
+	addCMacro,
+	executable,
+	path,
+	systemCommand,
+} from "std/build";
+
+interface Run {
+	env?: string[];
+	says: string[];
+	// "0", "1", or "!0" for any refusal.
+	exit?: string;
+	lines?: number;
+	line?: string;
+}
+
+interface Check {
+	name: string;
+	defines?: string[];
+	release?: boolean;
+	runs: Run[];
+	// The environment of each run repeated on the GL core backend, where the desktop has one.
+	glCore?: string[][];
+}
+
+const GL_CORE = ["voidGlCore"];
+
+const JUDGE =
+	'want=$1 count=$2 counted=$3 program=$4; shift 4; out=$("$program" 2>&1); code=$?; ' +
+	"out=${out//$'\\r'/}; printf '%s\\n' \"$out\"; " +
+	'if [ "$want" = "!0" ]; then [ $code -ne 0 ]; else [ $code -eq "$want" ]; fi || ' +
+	'{ echo "exit $code, expected $want"; exit 1; }; ' +
+	'for line in "$@"; do grep -qE -- "$line" <<< "$out" || { echo "no line matches: $line"; exit 1; }; done; ' +
+	'[ "$count" = 0 ] || [ "$(grep -cE -- "$counted" <<< "$out")" = "$count" ] || ' +
+	'{ echo "not $count lines match: $counted"; exit 1; }';
+
+function passes(line: string, envs: string[][] = [[]]): Run[] {
+	return envs.map((env: string[]): Run => ({ env, says: [`^PASS ${line}`] }));
+}
+
+function refused(says: string[], env: string[], exit: string = "!0"): Run {
+	return { env, says, exit };
+}
+
+function bothPresets(name: string, more: string[] = []): string[][] {
+	return ["0", "1"].map((preset: string): string[] => [`${name}=${preset}`, ...more]);
+}
+
+const PIXEL_ART_FEATURES = [
+	"did not map the quad",
+	"did not move with the time",
+	"not its mirrored back texture",
+	"the dissolved half drew",
+	"not its edge colour",
+	"the lit dissolved half drew",
+	"not one frame over the quad",
+	"not a quarter of the way",
+	"the faded quad drew",
+	"the keyed texel drew",
+	"the sine wave did not move u",
+];
+
+const MAP_FEATURES = [
+	"did not emit its emissive map",
+	"the half strength emitted",
+	"did not tilt toward \\+x",
+	"did not tilt toward \\+y",
+	"did not turn its tangent",
+	"turned its bitangent",
+];
+
+const CARD_TABLE_FEATURES = [
+	"the swapped render orders did not put",
+	"the shadow is not darker",
+	"the dissolved region does not show the board",
+	"edge is not its edge colour",
+	"the overlay is not composited",
+	"only [0-9]* label pixels",
+	"no flames above torch",
+];
+
+function meshLod(): Run[] {
+	const runs: Run[] = [];
+	const env = (control: string, index32: string, picked: string, outline: string): string[] => [
+		`VOID_MESH_LOD_CONTROL=${control}`,
+		`VOID_MESH_LOD_INDEX32=${index32}`,
+		`VOID_MESH_LOD_SCENE=${picked}`,
+		`VOID_MESH_LOD_OUTLINE=${outline}`,
+	];
+	for (const index32 of ["0", "1"]) {
+		for (const outline of ["0", "1"]) {
+			for (const picked of ["0", "1"]) {
+				runs.push({ env: env("0", index32, picked, outline), says: ["^PASS mesh LOD:"] });
+			}
+			const controls =
+				index32 == "1" ? ["6", "7"] : outline == "0" ? ["1", "2", "3", "4", "5", "8"] : [];
+			for (const control of controls) {
+				runs.push(
+					refused(
+						[
+							"^FAIL mesh LOD: stage .* (silhouette did not match|material was replaced)",
+						],
+						env(control, index32, control == "8" ? "1" : "0", outline),
+						"1",
+					),
+				);
+			}
+		}
+	}
+	return runs;
+}
+
+function particleFade(): Run[] {
+	const runs: Run[] = [];
+	for (const hdr of ["0", "1"]) {
+		for (const [preset, post] of [["0", "0"], ["1", "0"], ["1", "1"], ["1", "2"]]) {
+			const env = [
+				`VOID_PARTICLE_FADE_HDR=${hdr}`,
+				`VOID_PARTICLE_FADE_PIXEL_ART=${preset}`,
+				`VOID_PARTICLE_FADE_POST=${post}`,
+			];
+			runs.push({ env, says: ["^PASS particle fade:"] });
+			runs.push(
+				refused(
+					["alpha did not blend continuously"],
+					[...env, "VOID_PARTICLE_FADE_CONTROL=1"],
+				),
+			);
+		}
+	}
+	return runs;
+}
+
+// The case numbers are the ordinals of `Case` in tests/integration/dirShadow.ms.
+function dirShadow(): Run[] {
+	const runs: Run[] = [];
+	const env = (preset: string, shadowCase: string, more: string[] = []): string[] => [
+		`VOID_DIR_SHADOW_PIXEL_ART=${preset}`,
+		`VOID_DIR_SHADOW_CASE=${shadowCase}`,
+		...more,
+	];
+	const casts = (preset: string, shadowCase: string, more: string[] = []): void => {
+		runs.push({ env: env(preset, shadowCase, more), says: ["^PASS dir shadow: "] });
+	};
+	const detached = (preset: string, more: string[] = []): void => {
+		runs.push(refused(["no shadow under the caster"], env(preset, "1", more)));
+	};
+	for (const preset of ["0", "1"]) {
+		for (const shadowCase of ["0", "2", "3", "4", "5", "6", "8", "9", "14", "15", "16", "17"]) {
+			casts(preset, shadowCase);
+		}
+		for (const skinned of ["14", "15"]) {
+			for (const control of ["1", "2"]) {
+				runs.push(
+					refused(
+						["^FAIL dir shadow: .*no skinned shadow at actor"],
+						env(preset, skinned, [`VOID_DIR_SHADOW_SKIN_CONTROL=${control}`]),
+						"1",
+					),
+				);
+			}
+		}
+		detached(preset);
+		runs.push(refused(["dissolved half still cast"], env(preset, "7")));
+		for (const shadowCase of ["0", "2", "3", "4", "5", "16", "17"]) {
+			casts(preset, shadowCase, ["VOID_DIR_SHADOW_PCF5=1"]);
+		}
+		detached(preset, ["VOID_DIR_SHADOW_PCF5=1"]);
+	}
+	for (const shadowCase of ["0", "14", "15"]) {
+		casts("0", shadowCase, ["VOID_DIR_SHADOW_PERSPECTIVE=1"]);
+	}
+	detached("0", ["VOID_DIR_SHADOW_PERSPECTIVE=1"]);
+	// Keys programKeys.txt declares for no pixel-art row; 11 is 10's control.
+	for (const shadowCase of ["10", "12", "13"]) {
+		casts("0", shadowCase);
+	}
+	runs.push(refused(["dissolved half still cast"], env("0", "11")));
+	return runs;
+}
+
+function targetTexture(): Run[] {
+	const runs: Run[] = [];
+	for (const preset of ["forward", "pixelArt"]) {
+		const env = [`VOID_TARGET_TEXTURE_PRESET=${preset}`];
+		runs.push({
+			env,
+			says: ["^PASS target texture: "],
+			lines: 5,
+			line: "^target texture: stage [0-9]* checked",
+		});
+		runs.push(
+			refused(
+				["^FAIL target texture: stage 1: lit: "],
+				[...env, "VOID_TARGET_TEXTURE_STRAIGHT_CONTROL=1"],
+			),
+		);
+		for (const [misuse, says] of [
+			["closed", "a render target that was closed; release the materials"],
+			["program", "premultiplied input needs a premultiplied program"],
+			["feedback", "from the render target this pass draws into"],
+		]) {
+			runs.push(refused([says], [...env, `VOID_TARGET_TEXTURE_MISUSE=${misuse}`]));
+		}
+	}
+	return runs;
+}
+
+function worldLabel(): Run[] {
+	const runs: Run[] = [];
+	for (const preset of ["forward", "pixelArt"]) {
+		const env = [`VOID_WORLD_LABEL_PRESET=${preset}`];
+		runs.push({
+			env,
+			says: ["^PASS world label: "],
+			lines: 5,
+			line: "^world label: stage [0-9]* checked",
+		});
+		runs.push(
+			refused(
+				["^FAIL world label: stage 0: a dark fringe"],
+				[...env, "VOID_WORLD_LABEL_CONTROL=straight"],
+			),
+		);
+		runs.push(
+			refused(["^FAIL world label: stage 1: "], [...env, "VOID_WORLD_LABEL_CONTROL=facing"]),
+		);
+	}
+	runs.push(refused(["build with -d:voidTextOutline"], ["VOID_WORLD_LABEL_OUTLINE=1"]));
+	return runs;
+}
+
+function lightShadows(): Run[] {
+	const envs: string[][] = [];
+	// A spot, then the cube map's point, rectangle and capsule: `Case` in lightShadows.ms.
+	for (const light of ["0", "1", "2", "3"]) {
+		for (const [pcf, control, bias] of [
+			["0", "0", "0"],
+			["1", "0", "0"],
+			["0", "1", "0"],
+			["0", "0", "1"],
+			["1", "0", "1"],
+		]) {
+			envs.push([
+				`VOID_LIGHT_SHADOW_CASE=${light}`,
+				`VOID_LIGHT_SHADOW_PCF=${pcf}`,
+				`VOID_LIGHT_SHADOW_CONTROL=${control}`,
+				`VOID_LIGHT_SHADOW_NORMAL_BIAS=${bias}`,
+			]);
+		}
+	}
+	return passes("light shadow: ", envs);
+}
+
+function twoOrders(label: string, name: string): Run[] {
+	return [
+		...passes(`${label}: `, bothPresets(`${name}_PIXEL_ART`)),
+		...bothPresets(`${name}_PIXEL_ART`, [`${name}_CONTROL=1`]).map(
+			(env: string[]): Run => refused(["did not draw first", "did not draw last"], env),
+		),
+	];
+}
+
+function staticShadow(): Run[] {
+	const stays = ["did not stay at the caster", "shadowed its new place before invalidateStatic"];
+	return [
+		...passes("static shadow: ", [
+			["VOID_STATIC_SHADOW_MIXED=0"],
+			["VOID_STATIC_SHADOW_MIXED=1"],
+		]),
+		refused(
+			[...stays, "a dynamic caster shadowed a Static map"],
+			["VOID_STATIC_SHADOW_MIXED=0", "VOID_STATIC_SHADOW_CONTROL=1"],
+			"1",
+		),
+		refused(stays, ["VOID_STATIC_SHADOW_MIXED=1", "VOID_STATIC_SHADOW_CONTROL=1"], "1"),
+	];
+}
+
+function oneControl(label: string, says: string[], control: string): Run[] {
+	return [...passes(`${label}: `), refused(says, [`${control}=1`], "1")];
+}
+
+const CHECKS: Check[] = [
+	{
+		name: "targetTexture",
+		runs: targetTexture(),
+		glCore: [[], ["VOID_TARGET_TEXTURE_PRESET=pixelArt"]],
+	},
+	{ name: "mrtBlend", runs: passes("mrt blend: "), glCore: [[]] },
+	{
+		name: "alphaKill",
+		runs: [
+			...passes("alpha kill: ", bothPresets("VOID_ALPHA_KILL_PIXEL_ART")),
+			{ env: ["VOID_ALPHA_KILL_SOLID=1"], says: [] },
+			...bothPresets("VOID_ALPHA_KILL_PIXEL_ART", ["VOID_ALPHA_KILL_CONTROL=1"]).map(
+				(env: string[]): Run => refused(["quarter-alpha texel drew"], env),
+			),
+		],
+		glCore: [[], ["VOID_ALPHA_KILL_PIXEL_ART=1"]],
+	},
+	{
+		name: "billboardBlend",
+		runs: [
+			...passes("billboard blend: ", bothPresets("VOID_BILLBOARD_BLEND_PIXEL_ART")),
+			...bothPresets("VOID_BILLBOARD_BLEND_PIXEL_ART", [
+				"VOID_BILLBOARD_BLEND_CONTROL=1",
+			]).map((env: string[]): Run => refused(["did not blend over the backdrop"], env)),
+		],
+		glCore: [[], ["VOID_BILLBOARD_BLEND_PIXEL_ART=1"]],
+	},
+	{
+		name: "sortLayer",
+		runs: twoOrders("sort layer", "VOID_SORT_LAYER"),
+		glCore: [[], ["VOID_SORT_LAYER_PIXEL_ART=1"]],
+	},
+	{
+		name: "renderOrder",
+		runs: twoOrders("render order", "VOID_RENDER_ORDER"),
+		glCore: [[], ["VOID_RENDER_ORDER_PIXEL_ART=1"]],
+	},
+	{ name: "dirShadow", runs: dirShadow(), glCore: [[], ["VOID_DIR_SHADOW_PIXEL_ART=1"]] },
+	{
+		name: "cascadeClamp",
+		runs: [
+			...passes("cascade clamp: ", [
+				["VOID_CASCADE_CLAMP_MODE=0"],
+				["VOID_CASCADE_CLAMP_MODE=1"],
+			]),
+			refused(["no shadow under the caster"], ["VOID_CASCADE_CLAMP_MODE=2"], "1"),
+		],
+	},
+	{
+		name: "movingMaterial",
+		runs: [
+			...passes("moving material: ", bothPresets("VOID_MOVING_PIXEL_ART")),
+			...bothPresets("VOID_MOVING_PIXEL_ART", ["VOID_MOVING_CONTROL=1"]).map(
+				(env: string[]): Run => refused(PIXEL_ART_FEATURES, env),
+			),
+		],
+		glCore: [[], ["VOID_MOVING_PIXEL_ART=1"]],
+	},
+	{
+		name: "shadowFlags",
+		runs: oneControl(
+			"shadow flags",
+			["the cast-off node still cast", "the receive-off node took"],
+			"VOID_SHADOW_FLAGS_CONTROL",
+		),
+	},
+	{ name: "staticShadow", runs: staticShadow() },
+	{
+		name: "materialStencil",
+		runs: oneControl(
+			"material stencil",
+			["drew outside the writer's footprint"],
+			"VOID_STENCIL_CONTROL",
+		),
+	},
+	{
+		name: "pbrSpecular",
+		runs: oneControl(
+			"pbr specular",
+			[
+				"the tinted specular drew",
+				"not materialColorMatrixRaw plus the add",
+				"drew the untransformed colour",
+			],
+			"VOID_PBR_CONTROL",
+		),
+	},
+	{
+		name: "forwardSpecular",
+		runs: oneControl(
+			"forward specular",
+			["is not the formula"],
+			"VOID_FORWARD_SPECULAR_CONTROL",
+		),
+	},
+	{
+		name: "meshInstances",
+		runs: oneControl(
+			"mesh instances",
+			["row 1 is still drawn where it was"],
+			"VOID_MESH_INSTANCES_CONTROL",
+		),
+	},
+	{
+		name: "skinJoints",
+		runs: oneControl(
+			"skin joints",
+			["pixels differ from the rigid frame 0"],
+			"VOID_SKIN_JOINTS_CONTROL",
+		),
+	},
+	{
+		name: "meshOutline",
+		runs: oneControl(
+			"mesh outline",
+			["no outline ring above", "no outline ring below"],
+			"VOID_OUTLINE_CONTROL",
+		),
+	},
+	{
+		name: "trailDraw",
+		runs: oneControl(
+			"trail draw",
+			["did not cover its first stretch", "did not cover the stretch of its second write"],
+			"VOID_TRAIL_CONTROL",
+		),
+	},
+	{
+		name: "mapMaterial",
+		runs: [
+			...passes("map material: ", bothPresets("VOID_MAP_PIXEL_ART")),
+			...bothPresets("VOID_MAP_PIXEL_ART", ["VOID_MAP_CONTROL=1"]).map(
+				(env: string[]): Run => refused(MAP_FEATURES, env),
+			),
+		],
+		glCore: [[], ["VOID_MAP_PIXEL_ART=1"]],
+	},
+	{ name: "lightShadows", runs: lightShadows() },
+	{
+		name: "parallaxFrame",
+		runs: passes("parallax", [["VOID_PARALLAX_CONTROL=0"], ["VOID_PARALLAX_CONTROL=1"]]),
+	},
+	{
+		name: "spotCookie",
+		runs: passes("spot cookie", [
+			["VOID_SPOT_COOKIE_CONTROL=0"],
+			["VOID_SPOT_COOKIE_CONTROL=1"],
+		]),
+	},
+	{ name: "worldLabel", runs: worldLabel(), glCore: [[], ["VOID_WORLD_LABEL_PRESET=pixelArt"]] },
+	{
+		name: "worldLabel",
+		defines: ["voidTextOutline"],
+		runs: passes("world label outline: ", [
+			["VOID_WORLD_LABEL_OUTLINE=1", "VOID_WORLD_LABEL_PRESET=forward"],
+			["VOID_WORLD_LABEL_OUTLINE=1", "VOID_WORLD_LABEL_PRESET=pixelArt"],
+		]),
+	},
+	{
+		name: "cardTable",
+		runs: [
+			...passes("card table: "),
+			refused(CARD_TABLE_FEATURES, ["VOID_CARD_TABLE_CONTROL=1"]),
+		],
+		glCore: [[]],
+	},
+	{
+		name: "exposure",
+		runs: passes("exposure: ", bothPresets("VOID_EXPOSURE_PIXEL_ART")),
+		glCore: [[], ["VOID_EXPOSURE_PIXEL_ART=1"]],
+	},
+	{ name: "environmentLight", runs: passes("environmentLight: ") },
+	{
+		name: "hdr",
+		runs: passes("hdr: ", bothPresets("VOID_HDR_PIXEL_ART")),
+		glCore: [[], ["VOID_HDR_PIXEL_ART=1"]],
+	},
+	{
+		name: "bloom",
+		runs: passes("bloom: ", bothPresets("VOID_BLOOM_PIXEL_ART")),
+		glCore: [[], ["VOID_BLOOM_PIXEL_ART=1"]],
+	},
+	{ name: "decal", runs: passes("decal: ", [[], ["VOID_DECAL_STENCIL=1"]]), glCore: [[]] },
+	{ name: "sao", runs: passes("sao: "), glCore: [[]] },
+	{ name: "screenColour", runs: passes("screen colour: "), glCore: [[]] },
+	{ name: "graphicsLine", runs: passes("graphicsLine: "), glCore: [[]] },
+	{ name: "particleFade", runs: particleFade() },
+	{
+		name: "particleMesh",
+		runs: bothPresets("VOID_PARTICLE_MESH_PIXEL_ART").flatMap((env: string[]): Run[] => [
+			{ env, says: [], lines: 2, line: "^PASS particle mesh:" },
+			refused(
+				["stage=0: the blue particle is not blue"],
+				[...env, "VOID_PARTICLE_MESH_CONTROL=1"],
+			),
+		]),
+	},
+	{ name: "meshLod", runs: meshLod() },
+	{ name: "storeIdentity", release: true, runs: passes("store identity:") },
+	{ name: "viewTeardown", release: true, runs: passes("view teardown:") },
+];
+
+function judged(
+	check: Check,
+	defines: string[],
+	runs: Run[],
+	inputs: LazyPath[],
+	backend: string,
+): BuildNode[] {
+	const program = executable({
+		entry: path(`../../tests/integration/${check.name}.ms`),
+		defines,
+		optimize: (check.release ?? false) ? Optimize.ReleaseSafe : Optimize.Debug,
+	});
+	if (defines.includes("voidGlCore")) {
+		program.addCMacro("VOID_GLCORE", "1");
+	}
+	return runs.map((run: Run): BuildNode => {
+		const argv: Arg[] = [
+			"bash",
+			"-c",
+			JUDGE,
+			"readback",
+			run.exit ?? "0",
+			String(run.lines ?? 0),
+			run.line ?? "",
+			program,
+		];
+		for (const line of run.says) {
+			argv.push(line);
+		}
+		const env: Record<string, Arg> = { VOID_QUIET_WINDOW: "1" };
+		for (const pair of run.env ?? []) {
+			const at = pair.indexOf("=");
+			env[pair.slice(0, at)] = pair.slice(at + 1);
+		}
+		const control = (run.exit ?? "0") == "0" ? "" : ", must be refused";
+		return systemCommand(argv, {
+			env,
+			inputs,
+			expectExitCode: 0,
+			description: [`${check.name}${backend}`, ...(run.env ?? [])].join(" ") + control,
+		});
+	});
+}
+
+export function readbackChecks(inputs: LazyPath[], desktopGl: boolean): BuildNode[] {
+	return CHECKS.flatMap((check: Check): BuildNode[] => {
+		const native = judged(check, check.defines ?? [], check.runs, inputs, "");
+		const glRuns = check.name == "particleFade" ? check.runs : passes("", check.glCore ?? []);
+		return desktopGl
+			? native.concat(judged(check, GL_CORE, glRuns, inputs, " on GL core"))
+			: native;
+	});
+}
