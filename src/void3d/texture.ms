@@ -3,6 +3,7 @@
 // (draw.ms rebuildTextures), where Heaps calls the texture's `realloc`.
 
 import { FilterMode, Wrap } from "../gpu/state";
+import { TextureMipFilter } from "./textureMip";
 
 // `pixels` are RGBA8, one 0xAABBGGRR word each (palette.ms packs them so), row by row from the
 // top: uv (0, 0) is the first pixel on every backend.
@@ -12,6 +13,10 @@ export struct TextureData {
 	height: int32;
 	filter: FilterMode;
 	wrap: Wrap;
+	// Other than None, the GPU draws the mips from the pixels (mipGeneration.ms). They average
+	// decoded colour unless `dataTexels`: a normal map or a pbr map holds numbers, not colour.
+	mipFilter: TextureMipFilter;
+	dataTexels: boolean;
 }
 
 export struct TextureId {

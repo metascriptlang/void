@@ -470,7 +470,8 @@ export function addGltfAssets(
 		const image: ImageEntry | null = images !== null && i < images.length ? images[i] : null;
 		const added: Result<TextureId, TextureUploadError> = image === null
 			? addTexture(context, texture)
-			: addImageTexture(context, image, texture.filter, texture.wrap);
+			: addImageTexture(context, image, texture.filter, texture.wrap, texture.mipFilter,
+				texture.dataTexels);
 		if (!added.ok) { return undone(context, assets, GltfSceneError.TextureRefused); }
 		assets.textures.push(added.value);
 	}

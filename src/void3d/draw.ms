@@ -83,12 +83,14 @@ import {
 } from "../gpu/door";
 import { applyStencilReference } from "../gpu/draw";
 import { FilterMode, Wrap, BlendMode, RenderState, Compare } from "../gpu/state";
-import { Texture, TextureError, DetachedHandles } from "../gpu/texture";
+import { Texture, TextureError, DetachedHandles, mipLevelCount } from "../gpu/texture";
 import { LoadState } from "../loader/load";
 import { ImageEntry, holdImage, releaseImage } from "../assets/imageLoad";
-import { uploadImage } from "../assets/imageTexture";
+import { uploadImage, uploadImageBase } from "../assets/imageTexture";
 import {
+	MAX_TEXTURE_MIP_LEVELS,
 	TextureMipData,
+	TextureMipFilter,
 	TextureSampler2D,
 	TextureSamplerError,
 	SamplerCall,
@@ -379,6 +381,8 @@ export interface DrawContext {
 	textureImages: Vec<ImageEntry | null>;
 	// Texture slots whose image was still loading when it was last looked at.
 	awaitedImages: int32[];
+	// Texture slots whose image has its first level and still wants the others drawn.
+	undrawnMips: Vec<int32>;
 	mipSamplers: Vec<MipSampler>;
 	uniforms: UniformPool;
 	doomed: Vec<DoomedBuffer>;
@@ -527,6 +531,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		textureMips: [],
 		textureImages: [],
 		awaitedImages: [],
+		undrawnMips: [],
 		mipSamplers: [],
 		uniforms: uniforms,
 		doomed: [],
@@ -1204,7 +1209,7 @@ const VACANT_MESH: GpuMesh = {
 	writtenFrame: 0,
 };
 
-function doom(context: DrawContext, buffer: uint32, generation: int32): void {
+export function doom(context: DrawContext, buffer: uint32, generation: int32): void {
 	if (buffer != 0) { context.doomed.push({ buffer: buffer, generation: generation }); }
 }
 
@@ -1618,6 +1623,10 @@ function samplerFor(context: DrawContext, filter: FilterMode, wrap: Wrap): uint3
 	return context.samplers[at];
 }
 
+export function linearClampSampler(this context: DrawContext): uint32 {
+	return samplerFor(context, FilterMode.Linear, Wrap.Clamp);
+}
+
 // One sampler per distinct sampling, shared as the six above are; 0 when the door refuses it.
 function mipSamplerFor(context: DrawContext, sampling: TextureSampler2D): uint32 {
 	refreshSamplers(context);
@@ -1642,7 +1651,15 @@ function samplerAt(context: DrawContext, index: int32): uint32 {
 	if (context.hasMips(index)) {
 		return mipSamplerFor(context, context.textureMips[index].sampler);
 	}
-	return samplerFor(context, context.textureData[index].filter, context.textureData[index].wrap);
+	const data: TextureData = context.textureData[index];
+	if (data.mipFilter == TextureMipFilter.None) {
+		return samplerFor(context, data.filter, data.wrap);
+	}
+	return mipSamplerFor(context, {
+		...TextureSampler2D.unmipped(data.filter, data.wrap),
+		mipFilter: data.mipFilter,
+		maxLod: (MAX_TEXTURE_MIP_LEVELS - 1) as float32,
+	});
 }
 
 function uploadPixels(
@@ -1657,8 +1674,13 @@ function uploadPixels(
 		);
 	}
 	const image: ImageEntry | null = imageAt(context, index);
-	if (image !== null) { return owner.uploadImage(image); }
-	return owner.upload(context.textureData[index].pixels);
+	const data: TextureData = context.textureData[index];
+	if (data.mipFilter == TextureMipFilter.None || mipLevelCount(data.width, data.height) == 1) {
+		return image !== null ? owner.uploadImage(image) : owner.upload(data.pixels);
+	}
+	const uploaded = image !== null ? owner.uploadImageBase(image) : owner.uploadBase(data.pixels);
+	if (uploaded.ok) { context.undrawnMips.push(index); }
+	return uploaded;
 }
 
 function imageAt(context: DrawContext, index: int32): ImageEntry | null {
@@ -1755,18 +1777,22 @@ export function addImageTexture(
 	entry: ImageEntry,
 	filter: FilterMode,
 	wrap: Wrap,
+	mipFilter: TextureMipFilter = TextureMipFilter.None,
+	dataTexels: boolean = false,
 ): Result<TextureId, TextureUploadError> {
 	if (context.closed) { stopOnClosedContext("addImageTexture"); }
 	const state: LoadState = entry.loadState();
 	if (state == LoadState.Failed) { return Result.err(TextureUploadError.ImageFailed); }
-	const shared: int32 = sharedImageSlot(context, entry, filter, wrap);
+	const settings: TextureData = {
+		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
+		mipFilter: mipFilter, dataTexels: dataTexels,
+	};
+	const shared: int32 = sharedImageSlot(context, entry, settings);
 	if (shared >= 0) {
 		context.textureHolders[shared] = context.textureHolders[shared] + 1;
 		return Result.ok(context.issuedTextureAt(shared));
 	}
-	const index: int32 = claimTexture(context, {
-		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
-	}, null, TextureAlpha.Straight);
+	const index: int32 = claimTexture(context, settings, null, TextureAlpha.Straight);
 	while ((context.textureImages.length as int32) <= index) { context.textureImages.push(null); }
 	context.textureImages[index] = entry.holdImage();
 	if (state == LoadState.Pending) {
@@ -1783,11 +1809,15 @@ export function addImageTexture(
 
 // The slot already drawing `entry` with this sampling, or -1: one GPU image per image and sampling
 // (Babylon baseTexture.pure.ts:654-690), counted by its holders.
-function sharedImageSlot(context: DrawContext, entry: ImageEntry, filter: FilterMode, wrap: Wrap): int32 {
+function sharedImageSlot(context: DrawContext, entry: ImageEntry, settings: TextureData): int32 {
 	for (let i = 0; i < (context.textureImages.length as int32); i++) {
 		const image: ImageEntry | null = context.textureImages[i];
 		if (image === null || image !== entry) { continue; }
-		if (context.textureData[i].filter == filter && context.textureData[i].wrap == wrap) { return i; }
+		const data: TextureData = context.textureData[i];
+		if (data.filter == settings.filter && data.wrap == settings.wrap &&
+			data.mipFilter == settings.mipFilter && data.dataTexels == settings.dataTexels) {
+			return i;
+		}
 	}
 	return -1;
 }

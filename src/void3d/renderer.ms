@@ -88,6 +88,7 @@ import {
 	samplerSlotOf,
 } from "./material";
 import { TextureId, NO_TEXTURE } from "./texture";
+import { drawPendingMips } from "./mipGeneration";
 import { Vec3, vec3 } from "../math/math3d";
 import { TargetLayout } from "../gpu/target";
 import {
@@ -999,6 +1000,7 @@ export function beginFrame(
 		renderer.adoptPending = true;
 		renderer.changed = true;
 	}
+	drawPendingMips(context);
 	if (!uploadDirtyMeshes(context).ok) { return Result.err(RendererError.MeshWrite); }
 	if (!renderer.clusters.uploadFrame(lights, assigned.value).ok) {
 		return Result.err(RendererError.ClusterUpload);

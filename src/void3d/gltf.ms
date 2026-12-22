@@ -45,6 +45,7 @@ import {
 import { SkinInfluences, fromAccessor as readSkinInfluences } from "./skinInfluences";
 import { SkinPartition, fromTriangles } from "./skinPartition";
 import { TextureData } from "./texture";
+import { TextureMipFilter } from "./textureMip";
 import {
 	MeshData,
 	MeshError,
@@ -414,6 +415,7 @@ export struct GltfDocument {
 struct Sampling {
 	filter: FilterMode;
 	wrap: Wrap;
+	mipFilter: TextureMipFilter;
 }
 
 const NO_PIXELS: Pixels = { pixels: [], width: 0, height: 0 };
@@ -1464,6 +1466,15 @@ function wrapOf(code: int32): Wrap | null {
 	};
 }
 
+// three 61de141 GLTFLoader.js:3380: a sampler that names no minFilter reads trilinear mips.
+function mipFilterOf(code: int32): TextureMipFilter {
+	return match (code) {
+		FILTER_NEAREST | FILTER_LINEAR => TextureMipFilter.None,
+		FILTER_NEAREST_MIPMAP_NEAREST | FILTER_LINEAR_MIPMAP_NEAREST => TextureMipFilter.Nearest,
+		_ => TextureMipFilter.Linear,
+	};
+}
+
 function loadSampler(sampler: JsonValue): Result<Sampling, GltfError> {
 	if (sampler === null || sampler.kind != JsonKind.Object) {
 		return Result.err(GltfError.UnsupportedSampler);
@@ -1485,6 +1496,7 @@ function loadSampler(sampler: JsonValue): Result<Sampling, GltfError> {
 	const out: Sampling = {
 		filter: min == FILTER_NEAREST ? FilterMode.Nearest : FilterMode.Linear,
 		wrap: wrapS,
+		mipFilter: isNull(minField) ? TextureMipFilter.Linear : mipFilterOf(intValue(minField)),
 	};
 	return Result.ok(out);
 }
@@ -1699,7 +1711,8 @@ function loadTexture(
 	if (isNull(fieldOf(texture, "source"))) { return Result.err(GltfError.Unsupported); }
 	const source: int32 = intField(texture, "source", INVALID_INT);
 	if (source < 0 || source >= imageCount) { return Result.err(GltfError.BadReference); }
-	let sampling: Sampling = { filter: FilterMode.Linear, wrap: Wrap.Repeat };
+	let sampling: Sampling =
+		{ filter: FilterMode.Linear, wrap: Wrap.Repeat, mipFilter: TextureMipFilter.Linear };
 	if (!isNull(fieldOf(texture, "sampler"))) {
 		const index: int32 = intField(texture, "sampler", INVALID_INT);
 		if (index < 0 || index >= (samplers.length as int32)) {
@@ -1720,7 +1733,8 @@ function sharedSampling(
 	textures: Readonly<Span<TextureData>>,
 	material: GltfMaterial,
 ): Result<Sampling, GltfError> {
-	let shared: Sampling = { filter: FilterMode.Linear, wrap: Wrap.Clamp };
+	let shared: Sampling =
+		{ filter: FilterMode.Linear, wrap: Wrap.Clamp, mipFilter: TextureMipFilter.None };
 	let found: boolean = false;
 	const maps = material.pbrMaps;
 	const packed: int32 = maps === null ? NO_TEXTURE_INDEX : maps.metalRough;
@@ -1729,8 +1743,12 @@ function sharedSampling(
 		material.texture, material.emissiveTexture, material.normalTexture, packed, occluding,
 	]) {
 		if (index == NO_TEXTURE_INDEX) { continue; }
-		const sampling: Sampling =
-			{ filter: textures[index].filter, wrap: textures[index].wrap };
+		const mipped: boolean = textures[index].mipFilter != TextureMipFilter.None;
+		const sampling: Sampling = {
+			filter: textures[index].filter,
+			wrap: textures[index].wrap,
+			mipFilter: mipped ? textures[index].mipFilter : shared.mipFilter,
+		};
 		if (found && (sampling.filter != shared.filter || sampling.wrap != shared.wrap)) {
 			return Result.err(GltfError.UnsupportedSampler);
 		}
@@ -1743,13 +1761,15 @@ function sharedSampling(
 function whiteFor(ref data: GltfData, ref whites: Vec<int32>, sampling: Sampling): int32 {
 	for (const index of whites) {
 		if (data.textures[index].filter == sampling.filter
-			&& data.textures[index].wrap == sampling.wrap) {
+			&& data.textures[index].wrap == sampling.wrap
+			&& data.textures[index].mipFilter == sampling.mipFilter) {
 			return index;
 		}
 	}
 	const index: int32 = data.textures.length as int32;
 	data.textures.push({
 		pixels: [WHITE_TEXEL], width: 1, height: 1, filter: sampling.filter, wrap: sampling.wrap,
+		mipFilter: sampling.mipFilter,
 	});
 	whites.push(index);
 	return index;
@@ -1786,6 +1806,22 @@ function substituteWhites(
 		reads[i].material = data.materials[i];
 	}
 	return Result.ok(null);
+}
+
+function markDataTexels(ref data: GltfData): void {
+	for (const material of data.materials) {
+		const maps = material.pbrMaps;
+		const packed: int32 = maps === null ? NO_TEXTURE_INDEX : maps.metalRough;
+		const occluding: int32 = maps === null ? NO_TEXTURE_INDEX : maps.occlusion;
+		for (const index of [material.normalTexture, packed, occluding]) {
+			if (index != NO_TEXTURE_INDEX) { data.textures[index].dataTexels = true; }
+		}
+	}
+	for (const material of data.materials) {
+		for (const index of [material.texture, material.emissiveTexture]) {
+			if (index != NO_TEXTURE_INDEX) { data.textures[index].dataTexels = false; }
+		}
+	}
 }
 
 function alphaModeOf(material: JsonValue): Result<GltfAlphaMode, GltfError> {
@@ -2351,6 +2387,7 @@ function decodeGltf(
 		data.textures.push({
 			pixels: image.pixels.pixels, width: image.pixels.width, height: image.pixels.height,
 			filter: texture.value.sampling.filter, wrap: texture.value.sampling.wrap,
+			mipFilter: texture.value.sampling.mipFilter,
 		});
 	}
 	data.textureImages = textureImages;
@@ -2369,6 +2406,7 @@ function decodeGltf(
 	}
 	const whites = substituteWhites(data, reads);
 	if (!whites.ok) { return Result.err(gltfFailure(whites.error, source, "$.materials")); }
+	markDataTexels(data);
 	let runs: Vec<PrimitiveRun> = [];
 	let pbrDefault: int32 = DEFAULT_MATERIAL;
 	const nameRepeats = new Map<string, int32>();
