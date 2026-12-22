@@ -1,7 +1,8 @@
 // Which target runs a system, picked once when the system is created (ledger
 // ~/metascript/.wt/traces/void-particles/sim-target.md). Cpu and Gpu are obeyed, as Niagara's Sim
 // Target is; Gpu that cannot run is an error, as Babylon refuses a GPU system the device lacks
-// (particleHelper.ts:89 @dafb8b0). Auto takes the CPU when the device has no compute or the asset
+// (particleHelper.ts:89 @dafb8b0). Auto takes the CPU on a backend whose GPU target has not passed
+// particleExecutorCheck (AUTO_GPU_BACKEND), when the device has no compute or the asset
 // needs a part only the CPU target has, as PlayCanvas does (particle-emitter.js:358,562
 // @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as Niagara's
 // GPUSorting.CPUToGPUThreshold moves a stage between targets.
@@ -29,6 +30,8 @@ export struct SimTargetFacts {
 	// gpuSimGap of the asset: empty when the GPU target runs all of it.
 	gap: string;
 	compute: boolean;
+	// AUTO_GPU_BACKEND of the build.
+	autoGpu: boolean;
 	capacity: int32;
 }
 
@@ -39,7 +42,7 @@ export function chooseSimTarget(f: SimTargetFacts): Result<SimTarget, SimTargetE
 		if (f.gap != "") { return Result.err(SimTargetError.GpuCannotRun); }
 		return Result.ok(SimTarget.Gpu);
 	}
-	if (f.gap != "" || !f.compute || f.capacity < GPU_SIM_MIN_CAPACITY) { return Result.ok(SimTarget.Cpu); }
+	if (!f.autoGpu || f.gap != "" || !f.compute || f.capacity < GPU_SIM_MIN_CAPACITY) { return Result.ok(SimTarget.Cpu); }
 	return Result.ok(SimTarget.Gpu);
 }
 
@@ -111,6 +114,14 @@ export function gpuBlocksGap(a: ParticleSystemAsset): string {
 		if (!looks.ok) { return looks.error; }
 	}
 	return "";
+}
+
+// Whether Auto may take the GPU on this build's backend: only Metal has run particleExecutorCheck
+// (m1m, 2026-12-21). A backend joins once that check passes on it; a forced Gpu runs on any.
+when ((macos || ios) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
+	export const AUTO_GPU_BACKEND: boolean = true;
+} else {
+	export const AUTO_GPU_BACKEND: boolean = false;
 }
 
 // Whether the running device has compute. A WebGL2 build has no compute backend and the dummy
