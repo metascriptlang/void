@@ -682,6 +682,32 @@ test "copyTextureToTexture copies mip 1 into a region of mip 0 of another textur
 	assert validationErrorsAfterClose(device) == 0;
 }
 
+test "one writeBuffer of 68 MB, past the upload page, lands whole beside the small write after it" {
+	const device = openDevice();
+	const count: int32 = 17 * 1024 * 1024;
+	const target = device.createBuffer({
+		label: "large",
+		size: (count as int64) * 4 + 256,
+		usage: (GPUBufferUsage.COPY_SRC as int32) | (GPUBufferUsage.COPY_DST as int32),
+	});
+	let data: Vec<uint32> = new Array(count);
+	for (let i = 0; i < count; i++) { data[i] = i as uint32; }
+	device.queue.writeBuffer(target, 0, data);
+	const after: Vec<uint32> = [0xC0FFEE01];
+	device.queue.writeBuffer(target, (count as int64) * 4, after);
+	const destination = readbackBuffer(device, 256);
+	const encoder = device.createCommandEncoder();
+	encoder.copyBufferToBuffer(target, 0, destination, 0, 128);
+	encoder.copyBufferToBuffer(target, (count as int64) * 4 - 124, destination, 128, 128);
+	device.queue.submit(encoder.finish());
+	const read = readBack(destination);
+	assert wordAt(read, 31) == 31;
+	assert wordAt(read, 32) == (count - 31) as uint32;
+	assert wordAt(read, 62) == (count - 1) as uint32;
+	assert wordAt(read, 63) == 0xC0FFEE01;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
 test "a buffer region at an offset with a 256-byte row copies into a texture sub-rect" {
 	const device = openDevice();
 	const source = device.createBuffer({

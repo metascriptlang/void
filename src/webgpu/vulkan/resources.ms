@@ -832,15 +832,10 @@ export function collect(ref r: VulkanResources): Result<uint64, ResourceError> {
 	return Result.ok(completed);
 }
 
-function uploadPage(ref r: VulkanResources): Result<UploadPage, ResourceError> {
-	if (r.freePages.length > 0) {
-		const page = r.freePages[r.freePages.length - 1];
-		r.freePages.pop();
-		return Result.ok(page);
-	}
+function uploadPage(ref r: VulkanResources, bytes: uint64): Result<UploadPage, ResourceError> {
 	const usage = (GPUBufferUsage.MAP_WRITE as int32) | (GPUBufferUsage.COPY_SRC as int32);
 	let native: uint64 = 0;
-	try checked(vulkanBufferCreate(UPLOAD_PAGE_SIZE, bufferUsageFlags(usage), native));
+	try checked(vulkanBufferCreate(bytes, bufferUsageFlags(usage), native));
 	const placed = placeBuffer(r, native, MemoryKind.WriteMappable);
 	if (!placed.ok) {
 		vulkanBufferDestroy(native);
@@ -849,14 +844,18 @@ function uploadPage(ref r: VulkanResources): Result<UploadPage, ResourceError> {
 	return Result.ok({ native: native, memory: placed.value, next: 0 });
 }
 
+// The recording opens first, so what is retired here lives until the copy the caller records ends.
 function upload(ref r: VulkanResources, bytes: uint64): Result<Staged, ResourceError> {
+	try checked(streamOpen(r.commandQueue));
 	if (bytes > UPLOAD_PAGE_SIZE) {
-		stop(`vulkan: an upload of ${bytes} bytes is larger than the ${UPLOAD_PAGE_SIZE}-byte upload page`);
+		const own = try uploadPage(r, bytes);
+		retire(r, RetiredKind.Buffer, own.native, own.memory);
+		return Result.ok({ native: own.native, memory: own.memory, offset: 0 });
 	}
 	if (r.page.native == 0 || r.page.next + bytes > UPLOAD_PAGE_SIZE) {
 		if (r.page.native != 0) { retire(r, RetiredKind.Page, r.page.native, r.page.memory); }
 		r.page = NO_PAGE;
-		r.page = try uploadPage(r);
+		r.page = r.freePages.length > 0 ? r.freePages.pop() : try uploadPage(r, UPLOAD_PAGE_SIZE);
 	}
 	const offset = r.page.next;
 	r.page.next = alignUp(offset + bytes, UPLOAD_ALIGNMENT);
@@ -913,7 +912,6 @@ export function writeBuffer<T>(ref r: VulkanResources, buffer: GPUBuffer, offset
 	}
 	const staged = try upload(r, bytes);
 	try mappedWrite(r, staged.memory, staged.offset, data, 0, bytes, bytes, 1);
-	try checked(streamOpen(r.commandQueue));
 	try queued(r, recordBufferCopy(r.queue, staged.native, staged.offset, r.buffers[target], offset as uint64, bytes));
 	r.buffers[target].lastUse = recordingSerial(r.commandQueue);
 	return Result.ok(null);
@@ -1057,7 +1055,6 @@ export function writeTexture<T>(
 		const dataOffset = (layout.offset as uint64) + (sourcePitch as uint64) * rowsPerImage * (image as uint64);
 		try mappedWrite(r, staged.memory, at, data, dataOffset, rowBytes, sourcePitch as uint64, rows);
 	}
-	try checked(streamOpen(r.commandQueue));
 	return queued(r, recordBufferToImage(
 		r.queue,
 		staged.native,
