@@ -1138,7 +1138,7 @@ test "a moving key reads its program's block and the moving floats, and what its
 	}
 }
 
-test "a caster keeps a dissolve and leaves the UV features to a cut, declared for unlit only" {
+test "a caster keeps a dissolve and leaves the UV features to a cut" {
 	for (const program of [Program.LitTextured, Program.UnlitTextured]) {
 		const dissolve: Result<ProgramKey, ProgramError> =
 			castIn(ProgramKey.of(program).withDissolve().withUvTransform());
@@ -1155,12 +1155,7 @@ test "a caster keeps a dissolve and leaves the UV features to a cut, declared fo
 		if (moved.ok) { assert !moved.value.moves(); }
 		const cut: Result<ProgramKey, ProgramError> =
 			castIn(ProgramKey.of(program).withCutout().withUvTransform());
-		if (program == Program.UnlitTextured) {
-			assert cut.ok;
-			if (cut.ok) { assert cut.value.cutout && cut.value.uvTransform; }
-		} else {
-			assert !cut.ok && cut.error == ProgramError.NotDrawn;
-		}
+		assert cut.ok && cut.value.cutout && cut.value.uvTransform;
 	}
 }
 
@@ -1526,7 +1521,8 @@ test "a skinned pbr key is declared on the skinned layout in every variant a glT
 				assert uniformBlockLength(skinned, SKIN_UNIFORM_SLOT) == SKIN_UNIFORM_LENGTH;
 				assert textureSlotMask(skinned) == textureSlotMask(made);
 				const cast = castIn(skinned);
-				assert !cast.ok || (cast.value.skinned && !cast.value.pbr && !cast.value.pbrMaps);
+				assert cast.ok && cast.value.skinned && !cast.value.pbrMaps;
+				assert cast.ok && cast.value.pbr == (cut && key.program == Program.LitTextured);
 			}
 		}
 	}
@@ -1552,7 +1548,7 @@ test "an emitting pbr key keeps its emissive vec4 after the pbr one and binds vi
 				assert (views & (1 << EMISSIVE_VIEW_SLOT)) != 0 && (views & 1) != 0;
 				assert (views & 6) == (key.pbrMaps ? 6 : 0);
 				const cast = castIn(made);
-				assert !cast.ok || (!cast.value.emissive && !cast.value.pbr);
+				assert cast.ok && !cast.value.emissive && cast.value.pbr == cut;
 			}
 		}
 	}

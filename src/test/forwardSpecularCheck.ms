@@ -97,6 +97,7 @@ function bindings(sun: float32, camera: Vec3f, records: Vec<LightRecord>): LitBi
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
 		reflectionTexture: { size: 0, texels: [] },
 		specularTexture: white(),
+		mapTexture6: { width: 0, height: 0, texels: [] },
 		reflectionSampler: { nearest: true },
 	};
 }

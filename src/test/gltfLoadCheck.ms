@@ -2,6 +2,8 @@ import { mkdir, readFileBytes, writeFile, writeFileBytes } from "std/fs";
 import { Buffer } from "std/core/buffer";
 import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
+import { useBasis } from "../assets/basis";
+import { decodeKtx2With } from "../assets/ktx2";
 import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 import { loadFile, releaseFile, resolveUrls } from "../loader/file";
 import { composeTransform, inverseAffine } from "../math/math3d";
@@ -155,6 +157,28 @@ test "a texture whose only image is KTX2 draws a file of blocks, and names Basis
 	assert (await failureOf("basis.gltf",
 		`{"asset":{"version":"2.0"},${required}"scenes":[{"nodes":[]}],"images":[{"uri":"basis.ktx2"}],"textures":[${named}]}`))
 		.includes("Basis Universal");
+}
+
+test "a texture with a PNG and a KTX2 image draws the PNG, and after useBasis the KTX2" {
+	const _made = mkdir(SCRATCH);
+	for (const file of ["png/alpha2x2.png", "ktx2/basis/etc1sOpaque.ktx2"]) {
+		const read = readFileBytes(`tests/fixtures/${file}`);
+		assert read.ok;
+		if (!read.ok) { return; }
+		assert writeFileBytes(`${SCRATCH}/both.${file.endsWith("png") ? "png" : "ktx2"}`, read.value).ok;
+	}
+	const document = '{"asset":{"version":"2.0"},"scenes":[{"nodes":[]}],"images":[{"uri":"both.png"},{"uri":"both.ktx2"}],' +
+		'"textures":[{"source":0,"extensions":{"KHR_texture_basisu":{"source":1}}}]}';
+	defer decodeKtx2With(null, null);
+	for (const name of ["png", "basis"]) {
+		if (name == "basis") { useBasis(); }
+		assert writeFile(`${SCRATCH}/${name}First.gltf`, document).ok;
+		const entry = loadGltfFile(`${SCRATCH}/${name}First.gltf`);
+		await settled(entry);
+		assert entry.state == LoadState.Ready && entry.images.length == 1;
+		assert entry.images[0].width == (name == "png" ? 2 : 64);
+		entry.releaseGltf();
+	}
 }
 
 test "the files a document names are asked for where RFC 3986 puts them" {

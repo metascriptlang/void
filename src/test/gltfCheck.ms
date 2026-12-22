@@ -683,7 +683,7 @@ test "glTF matrix parent reaches retained child world transform" {
 	assert approx(world.value.m43, 19.0);
 }
 
-test "glTF matrix nodes refuse nonaffine shear singular mirrored and mixed TRS input" {
+test "glTF matrix nodes refuse nonaffine shear singular and mixed TRS input, and take a mirrored one" {
 	const invalid: Vec<string> = [
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,2]}",
@@ -691,7 +691,6 @@ test "glTF matrix nodes refuse nonaffine shear singular mirrored and mixed TRS i
 		"{\"matrix\":[1,0.01,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}",
 		"{\"matrix\":[1,0.0001,0,0,0,1,0,0,0,0,1,0,1e20,0,0,1]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1]}",
-		"{\"matrix\":[-1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}",
 		"{\"matrix\":[1e999,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],\"translation\":[0,0,0]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],\"rotation\":[0,0,0,1]}",
@@ -699,6 +698,11 @@ test "glTF matrix nodes refuse nonaffine shear singular mirrored and mixed TRS i
 	];
 	for (const node of invalid) { assert !loadGltf(nodeOnlyGltf(node), []).ok; }
 	assert loadGltf(nodeOnlyGltf("{\"matrix\":[1e-4,0,0,0,0,1e-4,0,0,0,0,1e-4,0,0,0,0,1]}"), []).ok;
+	const mirrored = loadGltf(nodeOnlyGltf("{\"matrix\":[-1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}"), []);
+	assert mirrored.ok;
+	if (!mirrored.ok) { return; }
+	const scale = mirrored.value.nodes[0].local.scale;
+	assert scale.x * scale.y * scale.z < 0.0;
 }
 
 test "unsupported inputs fail loudly beside valid non-indexed geometry" {
@@ -707,7 +711,7 @@ test "unsupported inputs fail loudly beside valid non-indexed geometry" {
 	const zeroScale = loadGltf(nodeOnlyGltf("{\"scale\":[1,1,0]}"), []);
 	assert !zeroScale.ok;
 	const mirroredScale = loadGltf(nodeOnlyGltf("{\"scale\":[-1,1,1]}"), []);
-	assert !mirroredScale.ok;
+	assert mirroredScale.ok && mirroredScale.value.nodes[0].local.scale.x == -1.0;
 	const badRotation = loadGltf(nodeOnlyGltf("{\"rotation\":[0,0,0,0]}"), []);
 	assert !badRotation.ok;
 	const infiniteTranslation = loadGltf(nodeOnlyGltf("{\"translation\":[1e999,0,0]}"), []);
@@ -722,7 +726,7 @@ test "unsupported inputs fail loudly beside valid non-indexed geometry" {
 	);
 	assert !targets.ok;
 	const requiredExtension = loadGltf(
-		"{\"asset\":{\"version\":\"2.0\"},\"extensionsRequired\":[\"EXT_mesh_gpu_instancing\"],"
+		"{\"asset\":{\"version\":\"2.0\"},\"extensionsRequired\":[\"KHR_materials_pbrSpecularGlossiness\"],"
 		+ "\"scenes\":[{\"nodes\":[]}],\"nodes\":[],\"meshes\":[],\"accessors\":[],"
 		+ "\"bufferViews\":[],\"buffers\":[]}",
 		[],

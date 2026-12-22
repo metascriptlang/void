@@ -75,6 +75,7 @@ function litBindings(specular: Vec4f, texel: Vec3f): LitBindings {
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
 		reflectionTexture: { size: 0, texels: [] },
 		specularTexture: { width: 1, height: 1, texels: [texel.x, texel.y, texel.z, 1.0] },
+		mapTexture6: { width: 0, height: 0, texels: [] },
 		reflectionSampler: { nearest: true },
 	};
 }
@@ -122,7 +123,7 @@ test "a specular-texture key is declared on the textured pbr programs, draws for
 			assert drawnIn(key, Preset.Core, shadowed).ok;
 			assert !drawnIn(key, Preset.PixelArt, shadowed).ok;
 			const cast: Result<ProgramKey, ProgramError> = castIn(key);
-			assert cast.ok && !cast.value.specularTexture && !cast.value.pbr;
+			assert cast.ok && !cast.value.specularTexture && cast.value.pbr == cutout;
 		}
 	}
 	assert !declares(plain.withNormalMap().withSpecularTexture());

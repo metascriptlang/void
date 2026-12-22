@@ -83,6 +83,7 @@ function bindingsOf(factors: Factors, packed: Texture2d, occlusion: Texture2d): 
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
 		reflectionTexture: { size: 0, texels: [] },
 		specularTexture: { width: 0, height: 0, texels: [] },
+		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 

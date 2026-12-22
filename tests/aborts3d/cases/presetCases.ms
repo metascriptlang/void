@@ -466,6 +466,7 @@ function passOpenCase(name: string, context: DrawContext): boolean {
 			meshes: [],
 			materials: [],
 			textures: [],
+			physical: [],
 			closed: false,
 		};
 		beginScreenPass(BLACK);

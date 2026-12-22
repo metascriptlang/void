@@ -279,8 +279,13 @@ test "a sampler maps to its filters and one wrap, a mipmap min filter to its bas
 	const noFilters = samplingOf("{}");
 	assert noFilters.ok;
 	if (noFilters.ok) { assert noFilters.value.textures[0].filter == FilterMode.Linear; }
+	const twoWraps = samplingOf("{\"wrapS\":33071,\"wrapT\":10497}");
+	assert twoWraps.ok;
+	if (twoWraps.ok) {
+		const texture = twoWraps.value.textures[0];
+		assert texture.wrap == Wrap.Clamp && (texture.wrapV ?? texture.wrap) == Wrap.Repeat;
+	}
 	for (const sampler of [
-		"{\"wrapS\":33071,\"wrapT\":10497}",
 		"{\"magFilter\":9984}",
 		"{\"minFilter\":1234}",
 		"{\"wrapS\":1234,\"wrapT\":1234}",
@@ -1288,7 +1293,7 @@ test "a texture transform's rotation turns u toward -v, as Bevy and three.js rea
 	assert approx(block[at + 2], 1.0) && approx(block[at + 3], 0.0);
 }
 
-test "the textures of one material share its transform, and one that differs is refused" {
+test "maps under different transforms are drawn unmoved and named, and refused when the file requires them" {
 	const shared: string = transformed(SCALED_SHIFTED);
 	const both: string = "{\"normalTexture\":{\"index\":0" + shared + "},"
 		+ "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0" + shared + "}}}";
@@ -1300,10 +1305,17 @@ test "the textures of one material share its transform, and one that differs is 
 	}
 	const differ: string = "{\"normalTexture\":{\"index\":0},"
 		+ "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0" + shared + "}}}";
-	assert refusedAs(
-		{ ...texturedParts(), attributes: WITH_TANGENTS, materials: differ },
-		GltfError.UnsupportedMaterial,
-	);
+	const parts: Parts = { ...texturedParts(), attributes: WITH_TANGENTS, materials: differ };
+	const still = loaded(parts);
+	assert still.ok;
+	if (still.ok) {
+		const material: GltfMaterial = still.value.materials[0];
+		assert material.uvTransform == IDENTITY_TEXTURE_TRANSFORM;
+		assert material.undrawn.includes("KHR_texture_transform");
+	}
+	const required = loadGltf(requiringExtensions(documentOf(parts), "\"KHR_texture_transform\""), quadBuffer());
+	assert !required.ok;
+	if (!required.ok) { assert required.error == GltfError.UnsupportedMaterial; }
 }
 
 test "extensionsRequired accepts texture transforms and rejects unknown names" {
@@ -1554,12 +1566,15 @@ test "texture coordinate override selects UV0 before rejecting a fallback set" {
 test "texture coordinate selectors reject malformed values and active nonzero sets" {
 	for (const extra of [
 		",\"texCoord\":1" + transformed("{}"),
-		transformed("{\"texCoord\":1}"),
 		",\"texCoord\":1" + transformed("{\"texCoord\":2}"),
 	]) {
 		assert refusedAs({ ...texturedParts(), materials: baseWith(extra) },
 			GltfError.UnsupportedMaterial);
 	}
+	// The extension's own set goes with the extension, and the core one is read.
+	const own = loaded({ ...texturedParts(), materials: baseWith(transformed("{\"texCoord\":1}")) });
+	assert own.ok;
+	if (own.ok) { assert own.value.materials[0].undrawn.includes("KHR_texture_transform"); }
 	for (const invalid of ["null", "true", "\"0\"", "0.5", "-1", "2147483648"]) {
 		for (const extra of [
 			",\"texCoord\":" + invalid + transformed("{\"texCoord\":0}"),

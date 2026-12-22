@@ -152,6 +152,7 @@ function expectedByte(power: float32): float32 {
 		envSpecular: constantCube(value),
 		reflectionTexture: constantCube(value),
 		specularTexture: { width: 0, height: 0, texels: [] },
+		mapTexture6: { width: 0, height: 0, texels: [] },
 		shadowMap: { width: 0, height: 0, layers: 1, texels: [] },
 		spotShadowMap: { width: 0, height: 0, layers: 1, texels: [] },
 		cubeShadowMap: { width: 0, height: 0, layers: 1, texels: [] },

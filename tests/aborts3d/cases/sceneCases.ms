@@ -617,6 +617,7 @@ function nodeMisuse(name: string): boolean {
 			meshes: [],
 			materials: [],
 			textures: [],
+			physical: [],
 			closed: false,
 		};
 		let alias: GltfAssets = assets;
