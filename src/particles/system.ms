@@ -499,12 +499,18 @@ export function beginFrame(ref sys: ParticleSystem, world: Mat4, frame: FrameSte
 	sys.events.length = 0;
 }
 
-// Runs the frame's step `k`, with the emitter where that step starts and ends along the frame.
-export function stepWithin(ref sys: ParticleSystem, frame: FrameSteps, k: int32): void {
+// Puts the emitter where the frame's step `k` starts and ends along the frame; returns the
+// seconds the step simulates.
+function enterStep(ref sys: ParticleSystem, frame: FrameSteps, k: int32): float64 {
 	const start: float64 = (k as float64) * frame.h - frame.before;
 	sys.stepFrom = sys.frameFrom.lerp(sys.frameTo, frameFraction(start, frame.dt));
 	sys.stepTo = sys.frameFrom.lerp(sys.frameTo, frameFraction(start + frame.h, frame.dt));
-	step(sys, frame.h * (sys.asset.main.simulationSpeed as float64));
+	return frame.h * (sys.asset.main.simulationSpeed as float64);
+}
+
+// Runs the frame's step `k` of a system the CPU runs, as every system of an effect is.
+export function stepWithin(ref sys: ParticleSystem, frame: FrameSteps, k: int32): void {
+	step(sys, enterStep(sys, frame, k));
 }
 
 // Advance by one frame of `frameTime` seconds with the emitter at `world`. Runs whole fixed steps
@@ -520,7 +526,15 @@ export function updateSystem(
 	}
 	const frame: FrameSteps = frameSteps(sys.clock, frameTime);
 	beginFrame(sys, world, frame);
-	for (let k = 0; k < frame.count; k++) { stepWithin(sys, frame, k); }
+	for (let k = 0; k < frame.count; k++) {
+		if (sys.simTarget != SimTarget.Gpu) {
+			stepWithin(sys, frame, k);
+			continue;
+		}
+		const h: float64 = enterStep(sys, frame, k);
+		advanceEmitter(sys, h);
+		stepGpuTarget(sys, h as float32);
+	}
 	return Result.ok(sys.count);
 }
 
@@ -542,10 +556,6 @@ function emitterAt(sys: ParticleSystem, age: float32): Mat4 {
 function step(ref sys: ParticleSystem, h64: float64): void {
 	const h: float32 = h64 as float32;
 	advanceEmitter(sys, h64);
-	if (sys.simTarget == SimTarget.Gpu) {
-		stepGpuTarget(sys, h);
-		return;
-	}
 	sys.trails.drainOrphans(h);
 	updateParticles(sys, h);
 	if (!sys.emitting && sys.count == 0 && sys.playing) {
