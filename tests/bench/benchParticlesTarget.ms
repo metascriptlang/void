@@ -166,7 +166,9 @@ function torch(time: float64, spawn: uint32): SimStep {
 		startSize: torchRows.startSize,
 		looks: torchRows.looks,
 		motion: torchRows.motion,
-		forceSpace: axisRows(identity()),
+		speedLooks: torchRows.speedLooks,
+		origin: vec3f(0.0, 0.0, 0.0),
+		across: axisRows(identity()),
 	};
 }
 

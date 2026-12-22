@@ -12,15 +12,16 @@ import {
 	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget} from "./asset";
 import { SimTargetError, autoGpu, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
 import {
-	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_LIFETIME, DRAW_SIZE, DRAW_SIZE_LIFE, DRAW_SIZE_Y, DRAW_SIZE_Z,
-	DRAW_SPEED, DRAW_TURBULENCE,
+	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, DRAW_FORCE, DRAW_LIFETIME, DRAW_LIMIT, DRAW_SIZE, DRAW_SIZE_LIFE,
+	DRAW_SIZE_SPEED, DRAW_SIZE_Y, DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE, DRAW_VELOCITY, dragBySize, dragged, limited,
+	orbitVelocity,
 } from "./simBlocks";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, shapeRows, spreadDirection } from "./shape";
 import { SpawnRun, axisRows, emitterRows, runInstant } from "./spawnRun";
 import { NoiseDrift, noise3, noiseDirection, noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
-import { vec4f } from "../shader/std";
+import { Vec3f, Vec4f, vec3f, vec4f } from "../shader/std";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
 import { TrailRings } from "./trailRing";
 
@@ -191,12 +192,8 @@ const DRAW_ROTATION_Y: uint32 = 7;
 const DRAW_ROTATION_Z: uint32 = 8;
 const DRAW_FLIP: uint32 = 9;
 const DRAW_GRAVITY: uint32 = 11;
-const DRAW_VELOCITY: uint32 = 12;
-const DRAW_LIMIT: uint32 = 13;
 const DRAW_INHERIT: uint32 = 14;
 const DRAW_NOISE: uint32 = 16;
-const DRAW_COLOR_SPEED: uint32 = 18;
-const DRAW_SIZE_SPEED: uint32 = 20;
 const DRAW_ROTATION_LIFE: uint32 = 21;
 const DRAW_ROTATION_SPEED: uint32 = 22;
 const DRAW_FRAME: uint32 = 23;
@@ -228,7 +225,6 @@ const DRAW_TANGENTIAL_ACCELERATION: uint32 = 47;
 const DRAW_TRAIL_LIFETIME: uint32 = 35;
 
 const DEGREE: float32 = 0.017453292519943295;
-const PI: float32 = 3.141592653589793;
 const DEFAULT_STEP: float64 = 1.0 / 60.0;
 
 export { mix } from "./curve";
@@ -937,27 +933,6 @@ export function eventOf(
 
 // ---- update of the live particles (SIM §6.3 steps 5-14) ----
 
-// Rotates `v` about X, then Y, then Z by the given angles.
-function rotateXYZ(v: Vec3, ax: float32, ay: float32, az: float32): Vec3 {
-	let p: Vec3 = v;
-	if (ax != 0.0) {
-		const c: float32 = Math.cos(ax) as float32;
-		const s: float32 = Math.sin(ax) as float32;
-		p = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
-	}
-	if (ay != 0.0) {
-		const c: float32 = Math.cos(ay) as float32;
-		const s: float32 = Math.sin(ay) as float32;
-		p = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
-	}
-	if (az != 0.0) {
-		const c: float32 = Math.cos(az) as float32;
-		const s: float32 = Math.sin(az) as float32;
-		p = vec3(p.x * c - p.y * s, p.x * s + p.y * c, p.z);
-	}
-	return p;
-}
-
 // The matrices that carry a direction between the module's space and the simulation's.
 struct Spaces {
 	toWorld: Mat4;
@@ -970,6 +945,9 @@ function intoSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3): 
 	if (!spaces.local && moduleSpace == SimulationSpace.Local) { return v.transformDirection(spaces.toWorld); }
 	return v;
 }
+
+function forBlock(v: Vec3): Vec3f { return vec3f(v.x, v.y, v.z); }
+function ofBlock(v: Vec3f): Vec3 { return vec3(v.x, v.y, v.z); }
 
 function outOfSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3): Vec3 {
 	if (spaces.local && moduleSpace == SimulationSpace.World) { return v.transformDirection(spaces.toWorld); }
@@ -1091,23 +1069,8 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 			const centre: Vec3 = origin + vec3(
 				c.orbitalOffsetX.evaluate(tN, r), c.orbitalOffsetY.evaluate(tN, r), c.orbitalOffsetZ.evaluate(tN, r),
 			);
-			const rel: Vec3 = pos - centre;
-			const ox: float32 = c.orbitalX.evaluate(tN, r);
-			const oy: float32 = c.orbitalY.evaluate(tN, r);
-			const oz: float32 = c.orbitalZ.evaluate(tN, r);
-			if ((ox != 0.0 || oy != 0.0 || oz != 0.0) && dt > 0.0) {
-				// Godot's exact orbit: rotate the offset by the step's angle, so the radius holds.
-				const turned: Vec3 = rotateXYZ(rel, ox * dt, oy * dt, oz * dt);
-				animated = animated + (turned - rel).scaled(1.0 / dt);
-			}
-			const radial: float32 = c.radial.evaluate(tN, r);
-			if (radial != 0.0) {
-				const distance: float32 = rel.length();
-				let push: float32 = radial;
-				// Inward never overshoots the centre in one step.
-				if (push < 0.0 && -push * dt > distance) { push = dt > 0.0 ? -distance / dt : 0.0; }
-				animated = animated + rel.normalized().scaled(push);
-			}
+			const orbital: Vec3f = vec3f(c.orbitalX.evaluate(tN, r), c.orbitalY.evaluate(tN, r), c.orbitalZ.evaluate(tN, r));
+			animated = animated + ofBlock(orbitVelocity(forBlock(pos - centre), orbital, c.radial.evaluate(tN, r), dt));
 			speedScale = c.speedModifier.evaluate(tN, r);
 		}
 		if (inheritCurrent) {
@@ -1164,20 +1127,9 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 		}
 		if (limit.enabled) {
 			const r: float32 = unitDraw(seed, DRAW_LIMIT);
-			// Drag takes a fixed amount off the speed and keeps the direction; by size it scales
-			// with the particle's cross-section, by velocity with the speed squared
-			// (tests/unity/goldens/drag1_size2_speed10*).
 			let drag: float32 = c.drag.evaluate(tN, r);
-			const speedBefore: float32 = vel.length();
-			if (drag > 0.0 && speedBefore > 0.0) {
-				if (limit.multiplyDragByParticleSize) {
-					const radius: float32 = get(sys, SIZE_X, i) * 0.5;
-					drag = drag * PI * radius * radius;
-				}
-				if (limit.multiplyDragByParticleVelocity) { drag = drag * speedBefore * speedBefore; }
-				const slower: float32 = speedBefore - drag * dt;
-				vel = vel.scaled(slower > 0.0 ? slower / speedBefore : 0.0);
-			}
+			if (limit.multiplyDragByParticleSize) { drag = dragBySize(drag, get(sys, SIZE_X, i)); }
+			vel = ofBlock(dragged(forBlock(vel), drag, limit.multiplyDragByParticleVelocity ? 1.0 : 0.0, dt));
 		}
 		// Godot steers after its forces and damping, before the velocity limit (cpp:1039-1062).
 		if (turbulence.enabled && dt > 0.0) {
@@ -1188,24 +1140,15 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 		}
 		if (limit.enabled) {
 			const r: float32 = unitDraw(seed, DRAW_LIMIT);
-			// The excess over the limit decays by (1 - dampen) every 1/30 s, at any step size
-			// (tests/unity/goldens/limit_velocity_dampen05_dt30, _dt60).
-			const removed: float32 = 1.0 - (Math.pow((1.0 - limit.dampen) as float64, (30.0 * dt) as float64) as float32);
-			const total: Vec3 = vel + animated;
 			if (limit.separateAxes) {
-				const t: Vec3 = outOfSimulation(spaces, limit.space, total);
-				const over: Vec3 = vec3(
-					excess(t.x, c.limitX.evaluate(tN, r)),
-					excess(t.y, c.limitY.evaluate(tN, r)),
-					excess(t.z, c.limitZ.evaluate(tN, r)),
-				);
-				vel = vel - intoSimulation(spaces, limit.space, over).scaled(removed);
+				const cap: Vec4f = vec4f(c.limitX.evaluate(tN, r), c.limitY.evaluate(tN, r), c.limitZ.evaluate(tN, r), 1.0);
+				vel = intoSimulation(spaces, limit.space, ofBlock(limited(
+					forBlock(outOfSimulation(spaces, limit.space, vel)),
+					forBlock(outOfSimulation(spaces, limit.space, animated)), cap, limit.dampen, dt,
+				)));
 			} else {
-				const speed: float32 = total.length();
-				const cap: float32 = c.limit.evaluate(tN, r);
-				if (speed > cap) {
-					vel = vel - total.scaled(removed * (speed - cap) / speed);
-				}
+				const cap: Vec4f = vec4f(c.limit.evaluate(tN, r), 0.0, 0.0, 0.0);
+				vel = ofBlock(limited(forBlock(vel), forBlock(animated), cap, limit.dampen, dt));
 			}
 		}
 		// speedModifier scales the displacement only; the stored velocity keeps its full value.
@@ -1377,13 +1320,6 @@ function emitBirth(
 	if (n > 0) {
 		sys.events.push({ ...eventOf(sys, i, SubEmitterType.Birth, to, vel, dt, tN), link: b, count: n, from: from });
 	}
-}
-
-// The signed part of `v` beyond `cap` in magnitude.
-function excess(v: float32, cap: float32): float32 {
-	if (v > cap) { return v - cap; }
-	if (v < -cap) { return v + cap; }
-	return 0.0;
 }
 
 function moveSlot(ref sys: ParticleSystem, from: int32, to: int32): void {
@@ -1617,9 +1553,9 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			startSize: gpuSimCurves[sys.gpuSim].startSize,
 			looks: gpuSimCurves[sys.gpuSim].looks,
 			motion: gpuSimCurves[sys.gpuSim].motion,
-			forceSpace: axisRows(
-				a.forceOverLifetime.space == a.main.simulationSpace ? identity() : local ? toLocal : sys.world,
-			),
+			speedLooks: gpuSimCurves[sys.gpuSim].speedLooks,
+			origin: local ? vec3f(0.0, 0.0, 0.0) : forBlock(sys.world.position()),
+			across: axisRows(local ? toLocal : sys.world),
 		};
 		let sim = gpuSims[sys.gpuSim];
 		stepGpu(sim, step, gpuSimCurves[sys.gpuSim]);

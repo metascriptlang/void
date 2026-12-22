@@ -34,7 +34,9 @@ function torch(spawnCount: uint32, influence: float32, time: float64, curves: Si
 		startSize: curves.startSize,
 		looks: curves.looks,
 		motion: curves.motion,
-		forceSpace: axisRows(identity()),
+		speedLooks: curves.speedLooks,
+		origin: vec3f(0.0, 0.0, 0.0),
+		across: axisRows(identity()),
 	};
 }
 
@@ -518,9 +520,10 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 				if (tableMinMaxCurve(starts, looks.startSize.y as int32, t, r) != curves.startSizeY.evaluate(t, r)) { differ++; }
 				if (tableMinMaxCurve(starts, looks.startSize.z as int32, t, r) != curves.startSizeZ.evaluate(t, r)) { differ++; }
 				if (tableMinMaxCurve(b, looks.motion.x as int32, t, r) != curves.turbulenceInfluence.evaluate(t, r)) { differ++; }
-				if (tableMinMaxCurve(b, looks.motion.y as int32, t, r) != curves.forceX.evaluate(t, r)) { differ++; }
-				if (tableMinMaxCurve(b, looks.motion.z as int32, t, r) != curves.forceY.evaluate(t, r)) { differ++; }
-				if (tableMinMaxCurve(b, looks.motion.w as int32, t, r) != curves.forceZ.evaluate(t, r)) { differ++; }
+				const force = looks.tables.rows[looks.motion.y as int32];
+				if (tableMinMaxCurve(b, force.x as int32, t, r) != curves.forceX.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(b, force.y as int32, t, r) != curves.forceY.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(b, force.z as int32, t, r) != curves.forceZ.evaluate(t, r)) { differ++; }
 			}
 		}
 		if (differ != 0) { console.log(`particleExecutorCheck: ${differ} table values differ from T0's`); }

@@ -9,10 +9,10 @@
 // list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
 
 import {
-	Column, DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_LIFETIME, DRAW_SIZE, DRAW_SIZE_LIFE, DRAW_SIZE_Y,
-	DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, StartValues, Word, ageParticle,
-	forceInSimulation, initParticle, isDead, moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot,
-	spawnSeed,
+	Column, DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, DRAW_FORCE, DRAW_LIFETIME, DRAW_LIMIT, DRAW_SIZE,
+	DRAW_SIZE_LIFE, DRAW_SIZE_SPEED, DRAW_SIZE_Y, DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE, DRAW_VELOCITY, MoveValues, SimParams, SimParticle, SimStep, StartValues, Word, ageParticle,
+	dragBySize, initParticle, intoSimulation, isDead, moveParticle, orbitVelocity, particleStep, simParams, simReadSlot,
+	simSpawnCount, simStride, simWriteSlot, spawnSeed, within,
 } from "./simBlocks";
 import {
 	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y,
@@ -27,7 +27,7 @@ import { AxisRows, EmitterRows, SPAWN_TABLE_RUNS, SpawnRun, SpawnTable, runInsta
 import { shaderCompute } from "../shader/program";
 import {
 	AtomicU32, Vec3f, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, max, min,
-	saturate, vec2i, vec2u, vec3f, vec4f,
+	saturate, sqrt, vec2i, vec2u, vec3f, vec4f,
 } from "../shader/std";
 import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
 import {
@@ -108,7 +108,8 @@ export function simInitCs(input: SimInput, b: StepBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
-		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
+		speedLooks: b.params.speedLooks, origin: b.params.origin,
+		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
 	};
 	const k = input.id.x;
 	const place = k as float32;
@@ -171,7 +172,8 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
-		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
+		speedLooks: b.params.speedLooks, origin: b.params.origin,
+		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
 	};
 	if (input.id.x != 0) { return; }
 	const n = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -281,13 +283,77 @@ function startValues(b: StepBindings, s: SimParams, seed: uint32, cycleN: float3
 	};
 }
 
-// sizeOverLifetime's scale of each axis at the particle's age; 1 when the module is off.
-function lifetimeSize(b: StepBindings, s: SimParams, seed: uint32, tN: float32): Vec3f {
-	const at = s.looks;
-	const r = unitDraw(seed, DRAW_SIZE_LIFE);
-	const x = tableMinMaxCurve(b, at.x as int32, tN, r);
+// The three curves whose rows `at` names; x's value for all three when y is -1.
+function tableAxes(b: StepBindings, at: Vec4f, t: float32, r: float32): Vec3f {
+	const x = tableMinMaxCurve(b, at.x as int32, t, r);
 	if (at.y < 0.0) { return vec3f(x, x, x); }
-	return vec3f(x, tableMinMaxCurve(b, at.y as int32, tN, r), tableMinMaxCurve(b, at.z as int32, tN, r));
+	return vec3f(x, tableMinMaxCurve(b, at.y as int32, t, r), tableMinMaxCurve(b, at.z as int32, t, r));
+}
+
+// The modules of `s.motion` at the particle's age, `width` wide.
+function moveValues(b: StepBindings, s: SimParams, p: SimParticle, seed: uint32, tN: float32, width: float32): MoveValues {
+	let influence = saturate(s.turbulence.z);
+	if (s.motion.x >= 0.0) {
+		influence = saturate(tableMinMaxCurve(b, s.motion.x as int32, tN, unitDraw(seed, DRAW_TURBULENCE)));
+	}
+	let force = vec3f(0.0, 0.0, 0.0);
+	if (s.motion.y >= 0.0) {
+		const axes = b.tables.rows[s.motion.y as int32];
+		force = intoSimulation(s, tableAxes(b, axes, tN, unitDraw(seed, DRAW_FORCE)), axes.w);
+	}
+	let animated = vec3f(0.0, 0.0, 0.0);
+	let speedScale: float32 = 1.0;
+	if (s.motion.z >= 0.0) {
+		const at = s.motion.z as int32;
+		const r = unitDraw(seed, DRAW_VELOCITY);
+		const linear = b.tables.rows[at];
+		const orbital = b.tables.rows[at + 1];
+		const offset = b.tables.rows[at + 2];
+		const from = p.position - (s.origin.xyz + tableAxes(b, offset, tN, r));
+		animated = intoSimulation(s, tableAxes(b, linear, tN, r), linear.w) + orbitVelocity(
+			from, tableAxes(b, orbital, tN, r), tableMinMaxCurve(b, orbital.w as int32, tN, r), particleStep(p, s),
+		);
+		speedScale = tableMinMaxCurve(b, offset.w as int32, tN, r);
+	}
+	let drag: float32 = 0.0;
+	let dragBySpeed: float32 = 0.0;
+	let cap = vec4f(0.0, 0.0, 0.0, -1.0);
+	let dampen: float32 = 0.0;
+	if (s.motion.w >= 0.0) {
+		const at = s.motion.w as int32;
+		const r = unitDraw(seed, DRAW_LIMIT);
+		const axes = b.tables.rows[at];
+		const resist = b.tables.rows[at + 1];
+		drag = tableMinMaxCurve(b, resist.x as int32, tN, r);
+		dragBySpeed = resist.y;
+		if (resist.z == 1.0) { drag = dragBySize(drag, width); }
+		cap = vec4f(tableAxes(b, axes, tN, r), axes.w);
+		dampen = resist.w;
+	}
+	return { influence, force, animated, speedScale, drag, dragBySpeed, cap, dampen };
+}
+
+// sizeOverLifetime's and sizeBySpeed's scale of each axis.
+function sizeScale(b: StepBindings, s: SimParams, seed: uint32, tN: float32, speed: float32): Vec3f {
+	let k = vec3f(1.0, 1.0, 1.0);
+	if (s.looks.x >= 0.0) { k = tableAxes(b, s.looks, tN, unitDraw(seed, DRAW_SIZE_LIFE)); }
+	if (s.speedLooks.x >= 0.0) {
+		const at = s.speedLooks.x as int32;
+		const range = b.tables.rows[at + 1];
+		k = k * tableAxes(b, b.tables.rows[at], within(range.x, range.y, speed), unitDraw(seed, DRAW_SIZE_SPEED));
+	}
+	return k;
+}
+
+// colorOverLifetime's colour times colorBySpeed's.
+function colorScale(b: StepBindings, s: SimParams, seed: uint32, tN: float32, speed: float32): Vec4f {
+	let c = vec4f(1.0, 1.0, 1.0, 1.0);
+	if (s.looks.w >= 0.0) { c = tableMinMaxGradient(b, s.looks.w as int32, tN, unitDraw(seed, DRAW_COLOR_LIFE)); }
+	if (s.speedLooks.y >= 0.0) {
+		const at = b.tables.rows[s.speedLooks.y as int32];
+		c = c * tableMinMaxGradient(b, at.x as int32, within(at.y, at.z, speed), unitDraw(seed, DRAW_COLOR_SPEED));
+	}
+	return c;
 }
 
 export function simUpdateCs(input: SimInput, b: StepBindings): void {
@@ -298,7 +364,8 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
-		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
+		speedLooks: b.params.speedLooks, origin: b.params.origin,
+		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
 	};
 	const k = input.id.x;
 	const alive = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -308,6 +375,7 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	const loaded: SimParticle = {
 		position: vec3f(b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v),
 		velocity: vec3f(b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v, b.columns[cell(VEL_Z, stride, slot)].v),
+		move: vec3f(0.0, 0.0, 0.0),
 		age: b.columns[cell(AGE, stride, slot)].v,
 		lifetime: b.columns[cell(LIFETIME, stride, slot)].v,
 		pending: b.columns[cell(PENDING, stride, slot)].v,
@@ -319,22 +387,9 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 		b.dead[top].v = slot;
 		return;
 	}
-	let seed: uint32 = 0;
-	if (s.looks.x >= 0.0 || s.looks.w >= 0.0 || s.motion.x >= 0.0 || s.motion.y >= 0.0) { seed = b.seeds[slot].v; }
+	const seed = b.seeds[slot].v;
 	const tN = saturate(aged.age / aged.lifetime);
-	let influence = saturate(s.turbulence.z);
-	if (s.motion.x >= 0.0) {
-		influence = saturate(tableMinMaxCurve(b, s.motion.x as int32, tN, unitDraw(seed, DRAW_TURBULENCE)));
-	}
-	let force = vec3f(0.0, 0.0, 0.0);
-	if (s.motion.y >= 0.0) {
-		const r = unitDraw(seed, DRAW_FORCE);
-		force = forceInSimulation(s, vec3f(
-			tableMinMaxCurve(b, s.motion.y as int32, tN, r), tableMinMaxCurve(b, s.motion.z as int32, tN, r),
-			tableMinMaxCurve(b, s.motion.w as int32, tN, r),
-		));
-	}
-	const p = moveParticle(aged, s, influence, force);
+	const p = moveParticle(aged, s, moveValues(b, s, aged, seed, tN, b.columns[cell(SIZE_X, stride, slot)].v));
 	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
 	b.columns[cell(POS_Y, stride, slot)].v = p.position.y;
 	b.columns[cell(POS_Z, stride, slot)].v = p.position.z;
@@ -343,20 +398,19 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	b.columns[cell(VEL_Z, stride, slot)].v = p.velocity.z;
 	b.columns[cell(AGE, stride, slot)].v = p.age;
 	b.columns[cell(PENDING, stride, slot)].v = p.pending;
-	if (s.looks.x >= 0.0 || s.looks.w >= 0.0) {
-		if (s.looks.x >= 0.0) {
-			const k = lifetimeSize(b, s, seed, tN);
-			b.columns[cell(SIZE_X, stride, slot)].v = b.columns[cell(START_SIZE_X, stride, slot)].v * k.x;
-			b.columns[cell(SIZE_Y, stride, slot)].v = b.columns[cell(START_SIZE_Y, stride, slot)].v * k.y;
-			b.columns[cell(SIZE_Z, stride, slot)].v = b.columns[cell(START_SIZE_Z, stride, slot)].v * k.z;
-		}
-		if (s.looks.w >= 0.0) {
-			const c = tableMinMaxGradient(b, s.looks.w as int32, tN, unitDraw(seed, DRAW_COLOR_LIFE));
-			b.columns[cell(COLOR_R, stride, slot)].v = b.columns[cell(START_R, stride, slot)].v * c.x;
-			b.columns[cell(COLOR_G, stride, slot)].v = b.columns[cell(START_G, stride, slot)].v * c.y;
-			b.columns[cell(COLOR_B, stride, slot)].v = b.columns[cell(START_B, stride, slot)].v * c.z;
-			b.columns[cell(COLOR_A, stride, slot)].v = b.columns[cell(START_A, stride, slot)].v * c.w;
-		}
+	const speed = sqrt(p.move.x * p.move.x + p.move.y * p.move.y + p.move.z * p.move.z);
+	if (s.looks.x >= 0.0 || s.speedLooks.x >= 0.0) {
+		const k = sizeScale(b, s, seed, tN, speed);
+		b.columns[cell(SIZE_X, stride, slot)].v = b.columns[cell(START_SIZE_X, stride, slot)].v * k.x;
+		b.columns[cell(SIZE_Y, stride, slot)].v = b.columns[cell(START_SIZE_Y, stride, slot)].v * k.y;
+		b.columns[cell(SIZE_Z, stride, slot)].v = b.columns[cell(START_SIZE_Z, stride, slot)].v * k.z;
+	}
+	if (s.looks.w >= 0.0 || s.speedLooks.y >= 0.0) {
+		const c = colorScale(b, s, seed, tN, speed);
+		b.columns[cell(COLOR_R, stride, slot)].v = b.columns[cell(START_R, stride, slot)].v * c.x;
+		b.columns[cell(COLOR_G, stride, slot)].v = b.columns[cell(START_G, stride, slot)].v * c.y;
+		b.columns[cell(COLOR_B, stride, slot)].v = b.columns[cell(START_B, stride, slot)].v * c.z;
+		b.columns[cell(COLOR_A, stride, slot)].v = b.columns[cell(START_A, stride, slot)].v * c.w;
 	}
 	const listed = atomicAdd(b.counters[simWriteSlot(s)].v, 1);
 	b.writeList[listed].v = slot;
@@ -370,7 +424,8 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
-		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
+		speedLooks: b.params.speedLooks, origin: b.params.origin,
+		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
 	};
 	if (input.id.x != 0) { return; }
 	const dead = atomicLoad(b.counters[COUNT_DEAD].v);

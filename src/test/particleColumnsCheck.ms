@@ -70,7 +70,9 @@ function still(spawnCount: uint32): SimStep {
 		startSize: rows.startSize,
 		looks: rows.looks,
 		motion: rows.motion,
-		forceSpace: axisRows(identity()),
+		speedLooks: rows.speedLooks,
+		origin: vec3f(0.0, 0.0, 0.0),
+		across: axisRows(identity()),
 	};
 }
 

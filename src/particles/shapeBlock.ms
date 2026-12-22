@@ -84,16 +84,16 @@ function modeValue(
 	return u;
 }
 
-function lengthSquared(v: Vec3f): float32 {
+export function lengthSquared(v: Vec3f): float32 {
 	return v.x * v.x + v.y * v.y + v.z * v.z;
 }
 
-function scaled(v: Vec3f, k: float32): Vec3f {
+export function scaled(v: Vec3f, k: float32): Vec3f {
 	return vec3f(v.x * k, v.y * k, v.z * k);
 }
 
 // `v` at length 1, zero when it has none (Vec3.normalized).
-function unitOrZero(v: Vec3f): Vec3f {
+export function unitOrZero(v: Vec3f): Vec3f {
 	const l: float32 = lengthSquared(v);
 	if (l < EPSILON) { return vec3f(0.0, 0.0, 0.0); }
 	return scaled(v, 1.0 / sqrt(l));
