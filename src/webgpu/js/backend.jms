@@ -374,7 +374,7 @@ let current: Surface | null = null;
 let buffers: Vec<BufferSlot> = [{ native: NONE }];
 let textures: Vec<TextureSlot> = [
 	{
-		info: { index: 0, bytesPerPixel: 0, depth: false, stencil: false },
+		info: { index: 0, blockBytes: 0, depth: false, stencil: false },
 		native: NONE,
 	},
 ];
@@ -730,7 +730,7 @@ export function writeTexture<T>(
 		record.height,
 		record.mipLevels,
 		depth,
-		textures[index].info.bytesPerPixel,
+		textures[index].info.blockBytes,
 		bytes,
 		destination,
 		layout,
@@ -2062,7 +2062,7 @@ function texelFormatOf(
 @noinline
 function checkedBufferLayout(
 	member: string,
-	bytesPerPixel: int32,
+	blockBytes: int32,
 	slot: int32,
 	info: GPUTexelCopyBufferInfo,
 	size: GPUExtent3D,
@@ -2072,7 +2072,7 @@ function checkedBufferLayout(
 	}
 	return checkedTexelBufferLayout(
 		member,
-		bytesPerPixel,
+		blockBytes,
 		bufferRecords.slots[slot].size,
 		info,
 		size,
@@ -2141,7 +2141,7 @@ export function copyBufferToTexture(
 	);
 	const bytesPerRow = checkedBufferLayout(
 		"copyBufferToTexture source",
-		info.bytesPerPixel,
+		info.blockBytes,
 		from,
 		source,
 		size,
@@ -2169,7 +2169,7 @@ export function copyTextureToBuffer(
 	);
 	const bytesPerRow = checkedBufferLayout(
 		"copyTextureToBuffer destination",
-		info.bytesPerPixel,
+		info.blockBytes,
 		to,
 		destination,
 		size,

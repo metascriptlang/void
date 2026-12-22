@@ -143,7 +143,7 @@ const NO_FORMAT: FormatInfo = {
 	shaderResource: 0,
 	renderTarget: 0,
 	depthStencil: 0,
-	bytesPerPixel: 0,
+	blockBytes: 0,
 	depth: false,
 	stencil: false,
 };
@@ -529,7 +529,7 @@ export function writeTexture<T>(
 		texture.height,
 		texture.mipLevels,
 		depth,
-		info.bytesPerPixel,
+		info.blockBytes,
 		(data.length as int64) * (sizeof T as int64),
 		destination,
 		layout,
@@ -583,7 +583,7 @@ function alignDownForPlacement(offset: uint64): uint64 {
 
 export function splitTextureCopy(
 	offset: uint64,
-	bytesPerPixel: int32,
+	blockBytes: int32,
 	bytesPerRow: int32,
 	originX: int32,
 	width: int32,
@@ -601,8 +601,8 @@ export function splitTextureCopy(
 			bufferHeight: height,
 		}];
 	}
-	const texelsPerRow = bytesPerRow / bytesPerPixel;
-	const skipped = ((offset - alignedOffset) as int32) / bytesPerPixel;
+	const texelsPerRow = bytesPerRow / blockBytes;
+	const skipped = ((offset - alignedOffset) as int32) / blockBytes;
 	const bufferX = skipped % texelsPerRow;
 	const bufferY = skipped / texelsPerRow;
 	if (width + bufferX <= texelsPerRow) {
@@ -617,9 +617,9 @@ export function splitTextureCopy(
 		}];
 	}
 	const firstWidth = texelsPerRow - bufferX;
-	const secondOffset = offset + ((firstWidth * bytesPerPixel) as uint64);
+	const secondOffset = offset + ((firstWidth * blockBytes) as uint64);
 	const secondAligned = alignDownForPlacement(secondOffset);
-	const secondSkipped = ((secondOffset - secondAligned) as int32) / bytesPerPixel;
+	const secondSkipped = ((secondOffset - secondAligned) as int32) / blockBytes;
 	const secondX = secondSkipped % texelsPerRow;
 	const secondY = secondSkipped / texelsPerRow;
 	return [
@@ -665,7 +665,7 @@ function copyBufferTexture(
 		const z = copy.origin.z + image;
 		const splits = splitTextureCopy(
 			(offset as uint64) + imageBytes * (image as uint64),
-			info.bytesPerPixel,
+			info.blockBytes,
 			rowPitch as int32,
 			copy.origin.x,
 			size.width,
@@ -706,7 +706,7 @@ export function copyBufferToTexture(
 	const from = bufferRecords.slotIndex(source.buffer.id);
 	const texture = textureRecords.record(destination.texture.id);
 	const info = copiedTexel(r, "copyBufferToTexture destination", texture, true, destination.mipLevel, size);
-	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", info.bytesPerPixel, bufferRecords.slots[from].size, source, size);
+	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", info.blockBytes, bufferRecords.slots[from].size, source, size);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
 	useBuffer(r, source.buffer.id, from, STATE_COPY_SOURCE);
 	useSubresources(r, texture, rangeOf(texture, destination.mipLevel, destination.origin.z, size.depthOrArrayLayers), STATE_COPY_DEST);
@@ -728,7 +728,7 @@ export function copyTextureToBuffer(
 	const info = copiedTexel(r, "copyTextureToBuffer source", texture, false, source.mipLevel, size);
 	const bytesPerRow = checkedTexelBufferLayout(
 		"copyTextureToBuffer destination",
-		info.bytesPerPixel,
+		info.blockBytes,
 		bufferRecords.slots[target].size,
 		destination,
 		size,

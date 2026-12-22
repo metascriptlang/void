@@ -105,7 +105,7 @@ export function formatInfo(format: GPUTextureFormat, depthStencil: int32, member
 	const facts = textureFormatFacts(format, member, "vulkan");
 	if (facts.stencil) { return { native: depthStencil, texelBytes: 0, aspect: ASPECT_DEPTH | ASPECT_STENCIL, depth: true }; }
 	const native = nativeAt(FORMATS, FORMAT_COUNT, facts.index, "vulkan", "VkFormat");
-	return { native: native, texelBytes: facts.bytesPerPixel, aspect: facts.depth ? ASPECT_DEPTH : ASPECT_COLOR, depth: facts.depth };
+	return { native: native, texelBytes: facts.blockBytes, aspect: facts.depth ? ASPECT_DEPTH : ASPECT_COLOR, depth: facts.depth };
 }
 
 const TRANSFER_DST: uint32 = 0x2;

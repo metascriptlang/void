@@ -429,7 +429,7 @@ const NO_QUERY_SET = null as unknown as Ptr<WgQuerySetImpl>;
 
 struct FormatInfo {
 	native: int32;
-	bytesPerPixel: int32;
+	blockBytes: int32;
 	depth: boolean;
 	stencil: boolean;
 }
@@ -550,7 +550,7 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 	const facts = textureFormatFacts(format, member, "wgpu");
 	return {
 		native: nativeAt(NATIVE_FORMATS, FORMAT_COUNT, facts.index, "wgpu", "native format"),
-		bytesPerPixel: facts.bytesPerPixel,
+		blockBytes: facts.blockBytes,
 		depth: facts.depth,
 		stencil: facts.stencil,
 	};
@@ -1087,7 +1087,7 @@ export function writeTexture<T>(
 		textureRecords.slots[index].height,
 		mips,
 		depth,
-		info.bytesPerPixel,
+		info.blockBytes,
 		bytes,
 		destination,
 		layout,
@@ -1741,9 +1741,9 @@ function texelFormatOf(index: int32, member: string, writes: boolean, copy: GPUT
 	return info;
 }
 
-@noinline function checkedBufferLayout(member: string, bytesPerPixel: int32, slot: int32, info: GPUTexelCopyBufferInfo, size: GPUExtent3D): int32 {
+@noinline function checkedBufferLayout(member: string, blockBytes: int32, slot: int32, info: GPUTexelCopyBufferInfo, size: GPUExtent3D): int32 {
 	if (info.offset % 4 != 0) { stop(`${member}.offset ${info.offset} is not a multiple of 4`); }
-	return checkedTexelBufferLayout(member, bytesPerPixel, bufferRecords.slots[slot].size, info, size);
+	return checkedTexelBufferLayout(member, blockBytes, bufferRecords.slots[slot].size, info, size);
 }
 
 export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, destination: GPUBuffer, destinationOffset: int64, size: int64): void {
@@ -1756,7 +1756,7 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 	const from = bufferRecords.slotIndex(source.buffer.id);
 	const to = copyableTexture(destination, "copyBufferToTexture destination");
 	const info = texelFormatOf(to, "copyBufferToTexture destination", true, destination, size);
-	const bytesPerRow = checkedBufferLayout("copyBufferToTexture source", info.bytesPerPixel, from, source, size);
+	const bytesPerRow = checkedBufferLayout("copyBufferToTexture source", info.blockBytes, from, source, size);
 	wgCopyBufferToTexture(
 		buffers[from].native,
 		source.offset,
@@ -1777,7 +1777,7 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 	const from = copyableTexture(source, "copyTextureToBuffer source");
 	const to = bufferRecords.slotIndex(destination.buffer.id);
 	const info = texelFormatOf(from, "copyTextureToBuffer source", false, source, size);
-	const bytesPerRow = checkedBufferLayout("copyTextureToBuffer destination", info.bytesPerPixel, to, destination, size);
+	const bytesPerRow = checkedBufferLayout("copyTextureToBuffer destination", info.blockBytes, to, destination, size);
 	wgCopyTextureToBuffer(
 		textures[from].native,
 		source.mipLevel,

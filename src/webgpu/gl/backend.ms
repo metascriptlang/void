@@ -487,7 +487,7 @@ struct FormatInfo {
 	internalFormat: int32;
 	pixelFormat: int32;
 	pixelType: int32;
-	bytesPerPixel: int32;
+	blockBytes: int32;
 	depth: boolean;
 	stencil: boolean;
 	integer: boolean;
@@ -883,7 +883,7 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 		internalFormat: native.internalFormat,
 		pixelFormat: native.pixelFormat,
 		pixelType: native.pixelType,
-		bytesPerPixel: facts.bytesPerPixel,
+		blockBytes: facts.blockBytes,
 		depth: facts.depth,
 		stencil: facts.stencil,
 		integer: isIntegerFormat(value),
@@ -1549,7 +1549,7 @@ export function writeTexture<T>(
 		textureRecords.slots[index].height,
 		mips,
 		depth,
-		info.bytesPerPixel,
+		info.blockBytes,
 		bytes,
 		destination,
 		layout,
@@ -1562,7 +1562,7 @@ export function writeTexture<T>(
 	const count = size.depthOrArrayLayers;
 	cacheStoreUnit0();
 	cacheBindTextureSampler(0, target, textures[index].names[textures[index].activeSlot], 0);
-	cacheUnpack(target, rowPitch / info.bytesPerPixel, rowsPerImage);
+	cacheUnpack(target, rowPitch / info.blockBytes, rowsPerImage);
 	if (target == GL_TEXTURE_CUBE_MAP) {
 		const imageBytes = (rowPitch as int64) * (rowsPerImage as int64);
 		for (let z = 0; z < count; z++) {
@@ -2991,11 +2991,11 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 	const to = copyableBuffer(destination.buffer, "copyTextureToBuffer destination");
 	const info = texelFormatOf(from, "copyTextureToBuffer source", false, source, size);
 	checkDepthReadback(info);
-	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", info.bytesPerPixel, bufferRecords.slots[to].size, destination, size);
+	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", info.blockBytes, bufferRecords.slots[to].size, destination, size);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (bytesPerRow as int64) * ((size.height - 1) as int64)
-		+ ((size.width * info.bytesPerPixel) as int64);
+		+ ((size.width * info.blockBytes) as int64);
 	claimBufferCopy(to, destination.offset, span, "copyTextureToBuffer");
 	deferGlErrorCheck("copyTextureToBuffer", null);
 	if (textureRecords.slots[from].swapchainView != 0) {
@@ -3008,12 +3008,12 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 			size.height,
 			info.pixelFormat,
 			info.pixelType,
-			bytesPerRow / info.bytesPerPixel,
+			bytesPerRow / info.blockBytes,
 			bufferName(to),
 			destination.offset,
 		);
 		if (read == 0) { stop("copyTextureToBuffer: glReadPixels of the default framebuffer failed"); }
-		flipBufferRows(to, destination.offset, span, bytesPerRow, size.width * info.bytesPerPixel, size.height);
+		flipBufferRows(to, destination.offset, span, bytesPerRow, size.width * info.blockBytes, size.height);
 		return;
 	}
 	for (let i = 0; i < size.depthOrArrayLayers; i++) {
@@ -3029,7 +3029,7 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 			size.height,
 			info.pixelFormat,
 			info.pixelType,
-			bytesPerRow / info.bytesPerPixel,
+			bytesPerRow / info.blockBytes,
 			bufferName(to),
 			destination.offset + imageBytes * (i as int64),
 		);
@@ -3046,7 +3046,7 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 	const from = copyableBuffer(source.buffer, "copyBufferToTexture source");
 	const to = textureRecords.slotIndex(destination.texture.id);
 	const info = texelFormatOf(to, "copyBufferToTexture destination", true, destination, size);
-	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", info.bytesPerPixel, bufferRecords.slots[from].size, source, size);
+	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", info.blockBytes, bufferRecords.slots[from].size, source, size);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	rotateOnWholeWrite(to, size);
@@ -3054,7 +3054,7 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 	const first = destination.origin.z;
 	cacheStoreUnit0();
 	cacheBindTextureSampler(0, target, textureName(to), 0);
-	cacheUnpack(target, bytesPerRow / info.bytesPerPixel, rowsPerImage);
+	cacheUnpack(target, bytesPerRow / info.blockBytes, rowsPerImage);
 	if (target == GL_TEXTURE_CUBE_MAP) {
 		for (let z = 0; z < size.depthOrArrayLayers; z++) {
 			oglTexSubImageFromBufferUncached(

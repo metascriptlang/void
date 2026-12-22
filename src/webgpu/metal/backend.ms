@@ -352,7 +352,7 @@ const NO_SAMPLE_BUFFER = null as unknown as Ptr<MtlSampleBufferImpl>;
 
 struct FormatInfo {
 	pixel: int32;
-	bytesPerPixel: int32;
+	blockBytes: int32;
 	depth: boolean;
 	stencil: boolean;
 }
@@ -541,7 +541,7 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 	const facts = textureFormatFacts(format, member, "metal");
 	return {
 		pixel: nativeAt(PIXEL_FORMATS, FORMAT_COUNT, facts.index, "metal", "pixel format"),
-		bytesPerPixel: facts.bytesPerPixel,
+		blockBytes: facts.blockBytes,
 		depth: facts.depth,
 		stencil: facts.stencil,
 	};
@@ -995,8 +995,8 @@ export function writeTexture<T>(
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	const rowPitch = textureCopyPitch(index, bytes, destination, layout, size);
 	const imageBytes = (rowPitch as int64) * (layout.rowsPerImage as int64);
-	const bytesPerPixel = formatInfo(textureRecords.slots[index].format, "texture format").bytesPerPixel;
-	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (rowPitch as int64) * ((size.height - 1) as int64) + ((size.width * bytesPerPixel) as int64);
+	const blockBytes = formatInfo(textureRecords.slots[index].format, "texture format").blockBytes;
+	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (rowPitch as int64) * ((size.height - 1) as int64) + ((size.width * blockBytes) as int64);
 	let target = uploads;
 	if (textures[index].gpuUseFrame == currentFrame()) {
 		if (renderPassOpen() || computePassOpen()) {
@@ -1043,7 +1043,7 @@ function textureCopyPitch(
 		height,
 		mips,
 		depth,
-		formatInfo(textureRecords.slots[index].format, "texture format").bytesPerPixel,
+		formatInfo(textureRecords.slots[index].format, "texture format").blockBytes,
 		bytes,
 		destination,
 		layout,
@@ -1848,7 +1848,7 @@ function texelCopyBytes(index: int32, member: string, writes: boolean, copy: GPU
 	if (format.depth) {
 		checkedDepthTexelCopy(member, textureRecords.slots[index].id, textureRecords.slots[index].format, format.stencil, writes, textureRecords.slots[index].width, textureRecords.slots[index].height, copy.mipLevel, size);
 	}
-	return format.bytesPerPixel;
+	return format.blockBytes;
 }
 
 function liveTexture(index: int32): Ptr<MtlTextureImpl> {
@@ -1869,8 +1869,8 @@ export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, desti
 export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
 	const from = copyableTexture(source, "copyTextureToBuffer source");
 	const to = copyDestinationBuffer(destination.buffer);
-	const bytesPerPixel = texelCopyBytes(from, "copyTextureToBuffer source", false, source, size);
-	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", bytesPerPixel, bufferRecords.slots[to].size, destination, size);
+	const blockBytes = texelCopyBytes(from, "copyTextureToBuffer source", false, source, size);
+	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", blockBytes, bufferRecords.slots[to].size, destination, size);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	beginFrame();
@@ -1887,8 +1887,8 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
 	const from = bufferRecords.slotIndex(source.buffer.id);
 	const to = copyableTexture(destination, "copyBufferToTexture destination");
-	const bytesPerPixel = texelCopyBytes(to, "copyBufferToTexture destination", true, destination, size);
-	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", bytesPerPixel, bufferRecords.slots[from].size, source, size);
+	const blockBytes = texelCopyBytes(to, "copyBufferToTexture destination", true, destination, size);
+	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", blockBytes, bufferRecords.slots[from].size, source, size);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	beginFrame();

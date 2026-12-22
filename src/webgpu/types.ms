@@ -657,15 +657,15 @@ export function linearFilter(filter: string, member: string, backend: string): b
 
 export struct TextureFormatFacts {
 	index: int32;
-	bytesPerPixel: int32;
+	blockBytes: int32;
 	depth: boolean;
 	stencil: boolean;
 }
 
 export const FORMAT_COUNT = 22;
 
-function colorFacts(index: int32, bytesPerPixel: int32): TextureFormatFacts {
-	return { index: index, bytesPerPixel: bytesPerPixel, depth: false, stencil: false };
+function colorFacts(index: int32, blockBytes: int32): TextureFormatFacts {
+	return { index: index, blockBytes: blockBytes, depth: false, stencil: false };
 }
 
 @noinline export function stopOnFormat(backend: string, member: string, value: string): TextureFormatFacts {
@@ -694,9 +694,9 @@ export function textureFormatFacts(format: string, member: string, backend: stri
 		"r32uint" => colorFacts(16, 4),
 		"rgb10a2unorm" => colorFacts(17, 4),
 		"rg11b10ufloat" => colorFacts(18, 4),
-		"depth16unorm" => ({ index: 19, bytesPerPixel: 2, depth: true, stencil: false }),
-		"depth32float" => ({ index: 20, bytesPerPixel: 4, depth: true, stencil: false }),
-		"depth24plus-stencil8" => ({ index: 21, bytesPerPixel: 8, depth: true, stencil: true }),
+		"depth16unorm" => ({ index: 19, blockBytes: 2, depth: true, stencil: false }),
+		"depth32float" => ({ index: 20, blockBytes: 4, depth: true, stencil: false }),
+		"depth24plus-stencil8" => ({ index: 21, blockBytes: 8, depth: true, stencil: true }),
 		_ => stopOnFormat(backend, member, format),
 	};
 }
@@ -960,7 +960,7 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	height: int32,
 	mipLevelCount: int32,
 	arrayLayers: int32,
-	bytesPerPixel: int32,
+	blockBytes: int32,
 	dataBytes: int64,
 	destination: GPUTexelCopyTextureInfo,
 	layout: GPUTexelCopyBufferLayout,
@@ -979,11 +979,11 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	if (origin.x < 0 || origin.y < 0 || origin.x + size.width > mipWidth || origin.y + size.height > mipHeight) {
 		stop(`writeTexture of ${size.width}x${size.height} at origin ${origin.x},${origin.y} overruns mip ${mip} of GPUTexture ${id}, ${mipWidth}x${mipHeight}`);
 	}
-	const rowBytes = size.width * bytesPerPixel;
+	const rowBytes = size.width * blockBytes;
 	const bytesPerRow = layout.bytesPerRow == 0 ? rowBytes : layout.bytesPerRow;
 	if (bytesPerRow < rowBytes) { stop(`writeTexture bytesPerRow ${bytesPerRow} is below a row of ${rowBytes}`); }
-	if (bytesPerRow % bytesPerPixel != 0) {
-		stop(`writeTexture bytesPerRow ${bytesPerRow} is not a whole number of ${bytesPerPixel}-byte texels`);
+	if (bytesPerRow % blockBytes != 0) {
+		stop(`writeTexture bytesPerRow ${bytesPerRow} is not a whole number of ${blockBytes}-byte texels`);
 	}
 	if (size.depthOrArrayLayers > 1 && layout.rowsPerImage < size.height) {
 		stop(`writeTexture rowsPerImage ${layout.rowsPerImage} is below the copy height ${size.height} of ${size.depthOrArrayLayers} images`);
@@ -1097,13 +1097,13 @@ export function bufferCopyRefusal(
 // The buffer side of a texture<->buffer copy; returns the effective bytesPerRow.
 @noinline export function checkedTexelBufferLayout(
 	member: string,
-	bytesPerPixel: int32,
+	blockBytes: int32,
 	bufferSize: int64,
 	info: GPUTexelCopyBufferInfo,
 	size: GPUExtent3D,
 ): int32 {
 	const id = info.buffer.id;
-	const rowBytes = size.width * bytesPerPixel;
+	const rowBytes = size.width * blockBytes;
 	if (info.bytesPerRow != 0 && info.bytesPerRow % 256 != 0) {
 		stop(`${member}.bytesPerRow ${info.bytesPerRow} is not a multiple of 256`);
 	}
@@ -1112,8 +1112,8 @@ export function bufferCopyRefusal(
 	}
 	const bytesPerRow = info.bytesPerRow == 0 ? rowBytes : info.bytesPerRow;
 	if (bytesPerRow < rowBytes) { stop(`${member}.bytesPerRow ${bytesPerRow} is below a row of ${rowBytes}`); }
-	if (info.offset < 0 || info.offset % bytesPerPixel != 0) {
-		stop(`${member}.offset ${info.offset} is not a non-negative multiple of the ${bytesPerPixel}-byte texel`);
+	if (info.offset < 0 || info.offset % blockBytes != 0) {
+		stop(`${member}.offset ${info.offset} is not a non-negative multiple of the ${blockBytes}-byte texel`);
 	}
 	if (info.rowsPerImage != 0 && info.rowsPerImage < size.height) {
 		stop(`${member}.rowsPerImage ${info.rowsPerImage} is below the copy height ${size.height}`);

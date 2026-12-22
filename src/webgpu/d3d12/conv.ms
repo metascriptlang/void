@@ -36,7 +36,7 @@ export struct FormatInfo {
 	shaderResource: int32;
 	renderTarget: int32;
 	depthStencil: int32;
-	bytesPerPixel: int32;
+	blockBytes: int32;
 	depth: boolean;
 	stencil: boolean;
 }
@@ -94,7 +94,7 @@ export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo
 		shaderResource: dxgi.shaderResource,
 		renderTarget: dxgi.renderTarget,
 		depthStencil: dxgi.depthStencil,
-		bytesPerPixel: facts.bytesPerPixel,
+		blockBytes: facts.blockBytes,
 		depth: facts.depth,
 		stencil: facts.stencil,
 	};
