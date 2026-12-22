@@ -353,6 +353,34 @@ test "a focal radial's t puts the point on the circle of radius t centred at (1 
 	assert near(rampAt(6.0, f, [0.0, 1.0], pair, vec2f(2.0, 0.0)), BLUE4);
 }
 
+function slashAt(diagonal: float32, width: float32, unitsPerPixel: float32): Vec4f {
+	return batchAt({
+		...NO_EFFECT,
+		gradientMeta: vec4f(3.0, 0.0, 0.0, -1.0),
+		gradientParams: vec4f(14.0, width, 0.0, 0.0),
+		gradientColor0: BLUE4,
+		gradientColor1: RED4,
+	}, vec2f(diagonal - 3.0, 3.0), vec4f(1.0), vec2f(0.0),
+		vec2f(unitsPerPixel, 0.0), vec2f(0.0, unitsPerPixel));
+}
+
+test "a Graphics stripe's edge ramps over one device pixel across the stripe" {
+	assert near(slashAt(2.5, 5.0, 1.0), RED4);
+	assert near(slashAt(9.0, 5.0, 1.0), BLUE4);
+	for (const edge of [0.0, 5.0, 14.0, -9.0]) {
+		assert near(slashAt(edge as float32, 5.0, 1.0), vec4f(0.5, 0.0, 0.5, 1.0));
+	}
+	assert near(slashAt(5.3535534, 5.0, 1.0), vec4f(0.25, 0.0, 0.75, 1.0));
+	assert near(slashAt(5.4, 5.0, 0.5), BLUE4);
+}
+
+test "a Graphics stripe as wide as its spacing leaves no seam, and one of no width paints nothing" {
+	for (let d: float32 = -15.0; d < 30.0; d += 0.5) {
+		assert near(slashAt(d, 14.0, 1.0), RED4);
+		assert near(slashAt(d, 0.0, 1.0), BLUE4);
+	}
+}
+
 function boxVaryings(radii: Vec4f, borders: Vec4f, params0: Vec4f, extra: Vec4f): UiVaryings {
 	return uiVs({
 		corner: vec2f(0.0, 0.0),

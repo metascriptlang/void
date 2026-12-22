@@ -669,6 +669,15 @@ export function fs(input: BatchInput, b: BatchBindings): Vec4f {
 	return hook(shaded).color * clipCoverage;
 }
 
+// The share of the pixel-wide window `aa` around t that stripes of `width` every `spacing` cover.
+function stripeCoverage(t: float32, spacing: float32, width: float32, aa: float32): float32 {
+	const pixel = max(aa, 1.0e-6);
+	const ends = vec2f(t - pixel * 0.5, t + pixel * 0.5);
+	const periods = floor(ends / spacing);
+	const painted = periods * width + min(ends - periods * spacing, vec2f(width));
+	return clamp((painted.y - painted.x) / pixel, 0.0, 1.0);
+}
+
 export function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvDy: Vec2f): Vec4f {
 	const meta = b.void2d_fx.gradientMeta;
 	const params = b.void2d_fx.gradientParams;
@@ -687,10 +696,9 @@ export function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvD
 	} else if (gradientKind == 3) {
 		const spacing = max(params.x, 1.0);
 		const width = clamp(params.y, 0.0, spacing);
-		let diagonal = input.uv.x + input.uv.y;
-		diagonal += fwidth(diagonal) * PATTERN_TIE_BIAS;
-		texel = floorMod(diagonal, spacing) < width ? b.void2d_fx.gradientColor1 :
-			b.void2d_fx.gradientColor0;
+		const across = vec2f(uvDx.x + uvDx.y, uvDy.x + uvDy.y);
+		const coverage = stripeCoverage(input.uv.x + input.uv.y, spacing, width, length(across));
+		texel = overCoverage(b.void2d_fx.gradientColor1, b.void2d_fx.gradientColor0, coverage);
 	} else if (gradientKind == 4) {
 		const cell = max(params.x, 1.0);
 		const at = input.uv + fwidth(input.uv) * PATTERN_TIE_BIAS;
