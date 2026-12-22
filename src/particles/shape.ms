@@ -110,9 +110,9 @@ export function shapeRows(shape: ShapeModule): ShapeRows {
 	};
 }
 
-export function sampleShape(shape: ShapeModule, seed: uint32, slot: ShapeSlot): ShapeSample {
+export function sampleShape(shape: ShapeRows, seed: uint32, slot: ShapeSlot): ShapeSample {
 	const spot = shapeSpot(
-		shapeRows(shape), seed, vec4f(slot.index as float32, slot.count as float32, slot.arcTimer, slot.radiusTimer),
+		shape, seed, vec4f(slot.index as float32, slot.count as float32, slot.arcTimer, slot.radiusTimer),
 	);
 	return {
 		position: vec3(spot.position.x, spot.position.y, spot.position.z),

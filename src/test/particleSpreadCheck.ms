@@ -1,7 +1,7 @@
 import { Vec3, vec3, identity } from "../math/math3d";
 import { ParticleSystemAsset, ShapeModule, ShapeType, SpreadModule } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
-import { ShapeSlot, sampleShape, spreadDirection } from "../particles/shape";
+import { ShapeSlot, sampleShape, shapeRows, spreadDirection } from "../particles/shape";
 import { ParticleSystem, playSystem, updateSystem, VEL_X, VEL_Y, VEL_Z } from "../particles/system";
 
 // Godot's start direction (get_random_direction_from_spread, particle_process_material.cpp:775-807)
@@ -79,7 +79,7 @@ test "Godot's sphere puts a point within the radius at a linear fraction, crowdi
 	shape = { ...shape, enabled: true, shapeType: ShapeType.GodotSphere, radius: 2.0 };
 	let sum: float32 = 0.0;
 	for (let seed: uint32 = 1; seed <= SAMPLES; seed++) {
-		const r: float32 = sampleShape(shape, seed, SLOT).position.length();
+		const r: float32 = sampleShape(shapeRows(shape), seed, SLOT).position.length();
 		assert r <= 2.0 + 1e-5;
 		sum = sum + r;
 	}

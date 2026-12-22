@@ -1,0 +1,23 @@
+// The noise of a step shared among the threads as void3d/cullFanOut.cms shares the cull: ranges read in
+// parallel, taken in order, so every value is the one a single walk gives. A step's other passes stay on
+// one thread: they cost under 20 ns a particle, less than handing them out does
+// (~/metascript/.wt/traces/void-particles/cpu-threads.md R2).
+
+import { availableParallelism } from "std/os";
+import { NoiseRead, noiseRange } from "./noiseRange";
+
+const THREADS: int32 = availableParallelism();
+// Particles a range, a whole number of batches.
+export const NOISE_RANGE: int32 = 1024;
+
+// The ranges of particles [0, count), or none when one walk is as fast.
+export function noiseRanges(columns: Readonly<Vec<float32>>, stride: int32, count: int32, read: NoiseRead): Vec<float32>[] {
+	if (THREADS < 2 || count < 2 * NOISE_RANGE) { return []; }
+	let handles: Promise<Vec<float32>>[] = [];
+	for (let first = 0; first < count; first += NOISE_RANGE) {
+		const start: int32 = first;
+		const end: int32 = Math.min(count, first + NOISE_RANGE) as int32;
+		handles.push(spawn(() => noiseRange(columns, stride, read, start, end)));
+	}
+	return await Promise.all(handles);
+}

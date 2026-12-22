@@ -8,7 +8,7 @@ import {
 	ParticleSystemAsset, SimulationSpace, RenderMode, RendererModule, MeshDistribution, MAX_MESHES,
 	RingBufferMode, InheritVelocityMode, TextureSheetTimeMode, CustomDataMode,
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
-	ParticleCollider, ParticleVolume, ForceField, ModuleUse, TriggerAction, CollisionType, TrailMode, ParticleSortMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget, noVolume} from "./asset";
+	ParticleCollider, ParticleVolume, ForceField, ModuleUse, TriggerAction, CollisionType, TrailMode, ParticleSortMode, MainModule, NoiseModule, TextureSheetAnimationModule, TrailModule, SimTarget, noVolume} from "./asset";
 import { SimTargetError, autoGpu, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
 import {
 	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, DRAW_FORCE, DRAW_LIFETIME, DRAW_LIMIT, DRAW_SIZE, DRAW_SIZE_LIFE,
@@ -20,12 +20,17 @@ import {
 import { sheetRows } from "./simTables";
 export { DRAW_FLIP_U, DRAW_FLIP_V, DRAW_SUB_EMITTER } from "./simBlocks";
 export { DRAW_FLIP_Z, DRAW_MESH } from "./meshBlock";
-import { ParticleColor, CompiledMinMaxCurve, CurveMode, MinMaxGradient, unitDraw, pcgHash } from "./curve";
+import {
+	BATCH, ColorBatch, ParticleColor, CompiledMinMaxCurve, CurveMode, MinMaxGradient, evaluateBatch, unitDraw,
+} from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, shapeRows, spreadDirection } from "./shape";
+import { ShapeRows } from "./shapeBlock";
 import { SpawnRun, axisRows, emitterRows, runInstant } from "./spawnRun";
-import { NoiseDrift, noiseDirection, noiseField, noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
-import { Texture3d, Vec3f, Vec4f, vec3f, vec4f } from "../shader/std";
+import { noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
+import { NOISE_RANGE, noiseRanges } from "./noiseFanOut";
+import { NoiseRead, noiseBatch } from "./noiseRange";
+import { Vec3f, Vec4f, vec3f, vec4f } from "../shader/std";
 import {
 	colliderRows, conformSphere, cpuSimGap, forceFieldRows, overlaps, readsDistanceField, sampleVolume, sdfPull, sdfRows, sdfSide, sdfTexels,
 	spherePull, surfaceRows, sweep, sweepSdf, vectorFieldRows, volumesPlaced,
@@ -208,6 +213,8 @@ export struct ParticleSystem {
 	sceneDepth: SceneDepth;
 	// One bit per trigger collider the particle overlapped last step.
 	inside: Vec<uint32>;
+	// The KEPT_* columns, empty until a step needs them.
+	kept: Vec<float32>;
 	events: Vec<ParticleEvent>;
 	births: Vec<BirthLink>;
 	// Whether anything consumes Death, Collision and Trigger events; the effect sets these.
@@ -415,6 +422,7 @@ export function create(
 		distanceField: noVolume(),
 		sceneDepth: noSceneDepth(),
 		inside: inside,
+		kept: [],
 		events: [],
 		births: [],
 		wantDeath: false,
@@ -685,9 +693,11 @@ function emitRun(ref sys: ParticleSystem, run: SpawnRun): void {
 		return;
 	}
 	const count: int32 = run.cycle.x as int32;
+	if (count < 1) { return; }
+	const shape: ShapeRows = shapeRows(sys.asset.shape);
 	for (let k = 0; k < count; k++) {
 		const born = runInstant(run, k as float32);
-		spawnParticle(sys, born.age, born.cycleN, {
+		spawnParticle(sys, shape, born.age, born.cycleN, {
 			index: (run.place.x as int32) + k, count: run.place.y as int32, arcTimer: 0.0, radiusTimer: 0.0,
 		});
 	}
@@ -820,17 +830,17 @@ function claimSlot(ref sys: ParticleSystem): int32 {
 }
 
 // A particle born `age` seconds before the end of the step, at normalized cycle time `cycleN`.
-function spawnParticle(ref sys: ParticleSystem, age: float32, cycleN: float32, slot: ShapeSlot): void {
+function spawnParticle(ref sys: ParticleSystem, shape: ShapeRows, age: float32, cycleN: float32, slot: ShapeSlot): void {
 	sys.spawned = sys.spawned + 1;
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	const origin: Mat4 = local ? identity() : emitterAt(sys, age);
-	const _slot = spawnAt(sys, origin, sys.emitterVelocity, mix(sys.systemSeed, sys.spawned), age, cycleN, slot);
+	const _slot = spawnAt(sys, shape, origin, sys.emitterVelocity, mix(sys.systemSeed, sys.spawned), age, cycleN, slot);
 }
 
 // A particle from the shape placed by `origin`, which carries simulation space; `emitterVelocity`
 // feeds Inherit Velocity. Returns its slot, or -1 when the system is full.
 function spawnAt(
-	ref sys: ParticleSystem, origin: Mat4, emitterVelocity: Vec3, seed: uint32, age: float32,
+	ref sys: ParticleSystem, shape: ShapeRows, origin: Mat4, emitterVelocity: Vec3, seed: uint32, age: float32,
 	cycleN: float32, slot: ShapeSlot,
 ): int32 {
 	const i: int32 = claimSlot(sys);
@@ -846,7 +856,7 @@ function spawnAt(
 		arcTimer: (sys.arcPhase as float32) - c.arcSpeed.evaluate(cycleN, 0.0) * age,
 		radiusTimer: (sys.radiusPhase as float32) - c.radiusSpeed.evaluate(cycleN, 0.0) * age,
 	};
-	const sample: ShapeSample = sampleShape(sys.asset.shape, seed, timers);
+	const sample: ShapeSample = sampleShape(shape, seed, timers);
 	let lifetime: float32 = c.startLifetime.evaluate(cycleN, unitDraw(seed, DRAW_LIFETIME));
 	if (sys.asset.lifetimeByEmitterSpeed.enabled) {
 		const u: float32 = within(sys.asset.lifetimeByEmitterSpeed.range, sys.emitterVelocity.length());
@@ -931,6 +941,7 @@ export function spawnFromEvent(
 			n = n + (Math.round(value) as int32);
 		}
 	}
+	const shape: ShapeRows = shapeRows(sys.asset.shape);
 	for (let k = 0; k < n; k++) {
 		// Rate children spread along the parent's path over the step, oldest first.
 		const along: float32 = event.count < 0 ? 1.0 : ((k + 1) as float32) / (n as float32);
@@ -938,7 +949,7 @@ export function spawnFromEvent(
 		const age: float32 = event.count < 0 ? event.before : event.before * (1.0 - along);
 		const origin: Mat4 = local ? translation(p.x, p.y, p.z) : { ...sys.world, m41: p.x, m42: p.y, m43: p.z };
 		sys.spawned = sys.spawned + 1;
-		const i: int32 = spawnAt(sys, origin, event.velocity, mix(key, k as uint32), age, 0.0,
+		const i: int32 = spawnAt(sys, shape, origin, event.velocity, mix(key, k as uint32), age, 0.0,
 			{ index: k, count: n, arcTimer: 0.0, radiusTimer: 0.0 });
 		if (i < 0) { return; }
 		if (properties.has(SubEmitterProperty.InheritColor)) {
@@ -1003,13 +1014,12 @@ function outOfSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3):
 	return v;
 }
 
-// What the Noise module gives a particle at `pos`, the field remapped by its curves when they are on.
-function noiseAt(sys: ParticleSystem, pos: Vec3, seed: uint32, tN: float32, drift: NoiseDrift): NoisePush {
+// What the Noise module gives a particle where its field reads `read`, remapped by its curves when they are on.
+function noiseAt(sys: ParticleSystem, read: Vec3f, seed: uint32, tN: float32): NoisePush {
 	const n: Borrow<NoiseModule> = sys.asset.noise;
 	const c: Borrow<CompiledCurves> = sys.curves;
 	const r: float32 = unitDraw(seed, DRAW_NOISE);
-	const octaves: Vec4f = vec4f(n.frequency, n.octaveCount as float32, n.octaveMultiplier, n.octaveScale);
-	let field: Vec3f = noiseField(forBlock(pos), octaves, (n.quality as int32) as float32, drift);
+	let field: Vec3f = read;
 	if (n.remapEnabled) {
 		field = vec3f(
 			c.noiseRemapX.evaluate((field.x + 1.0) * 0.5, r), c.noiseRemapY.evaluate((field.y + 1.0) * 0.5, r),
@@ -1051,6 +1061,75 @@ function requireVolumes(asset: ParticleSystemAsset, vectorField: ParticleVolume,
 	unreachable("a particle module reads vectorField or distanceField, and the app placed no texture there");
 }
 
+// What the motion of a step leaves for the passes after it, a column each: the velocity set anew each
+// step, the speed modifier, the noise's spin and size, and the age fraction the step began its modules at.
+const KEPT_X: int32 = 0;
+const KEPT_Y: int32 = 1;
+const KEPT_Z: int32 = 2;
+const KEPT_SCALE: int32 = 3;
+const KEPT_SPIN: int32 = 4;
+const KEPT_SIZE: int32 = 5;
+const KEPT_LIFE: int32 = 6;
+const KEPT_COLUMNS: int32 = 7;
+
+function batchSize(live: int32, at: int32): int32 { return live - at < BATCH ? live - at : BATCH; }
+
+function varies(c: CompiledMinMaxCurve): boolean {
+	return c.mode == CurveMode.TwoConstants || c.mode == CurveMode.TwoCurves;
+}
+
+// A step takes the dead out by looking over this many ages at once.
+const DEATH_SCAN: int32 = 16;
+
+// Ages every particle by the step, a newborn by the part of it since its birth, and frees the slots of
+// the dead, unless visitParticles must: their events are wanted, or a trigger kills in the same pass.
+// Returns the live count. As in Unity, the last particle takes a dead one's slot.
+function ageParticles(ref sys: ParticleSystem, h: float32): int32 {
+	const stride: int32 = sys.stride;
+	let live: int32 = sys.count;
+	let pending: float32[BATCH] = [0.0];
+	for (let at = 0; at < live; at += BATCH) {
+		const m: int32 = batchSize(live, at);
+		{
+			const from = sys.data[PENDING * stride + at..PENDING * stride + at + m];
+			for (let k = 0; k < m; k++) { pending[k] = from[k]; }
+		}
+		let age = sys.data[AGE * stride + at..AGE * stride + at + m];
+		for (let k = 0; k < m; k++) { age[k] = age[k] + (pending[k] >= 0.0 ? pending[k] : h); }
+	}
+	const ring: RingBufferMode = sys.asset.main.ringBufferMode;
+	if (ring != RingBufferMode.Disabled) {
+		for (let i = 0; i < live; i++) { put(sys, AGE, i, ringAge(sys, get(sys, AGE, i), get(sys, LIFETIME, i))); }
+	}
+	if (sys.wantDeath || sys.asset.trigger.enabled) { return live; }
+	let i: int32 = 0;
+	while (i < live) {
+		if (i % DEATH_SCAN == 0 && live - i >= DEATH_SCAN) {
+			const ages = sys.data[AGE * stride + i..AGE * stride + i + DEATH_SCAN];
+			const lives = sys.data[LIFETIME * stride + i..LIFETIME * stride + i + DEATH_SCAN];
+			let dead: int32 = 0;
+			for (let k = 0; k < DEATH_SCAN; k++) { dead = dead | (ages[k] > lives[k] ? 1 : 0); }
+			if (dead == 0) { i = i + DEATH_SCAN; continue; }
+		}
+		const age: float32 = get(sys, AGE, i);
+		if (!(age > get(sys, LIFETIME, i))) { i = i + 1; continue; }
+		endTrail(sys, i, age);
+		live = live - 1;
+		moveSlot(sys, live, i);
+	}
+	return live;
+}
+
+// Where a ring buffer holds the age of a particle past its end.
+function ringAge(sys: ParticleSystem, age: float32, lifetime: float32): float32 {
+	const main: Borrow<MainModule> = sys.asset.main;
+	if (main.ringBufferMode == RingBufferMode.PauseUntilReplaced) { return age >= lifetime ? lifetime * 0.99999 : age; }
+	if (!(age >= lifetime * main.ringBufferLoopRange.max)) { return age; }
+	const lo: float32 = lifetime * main.ringBufferLoopRange.min;
+	const span: float32 = lifetime * main.ringBufferLoopRange.max - lo;
+	return span > 0.0 ? lo + fract((age - lo) / span) * span : lo;
+}
+
 function updateParticles(ref sys: ParticleSystem, h: float32): void {
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	const spaces: Spaces = { toWorld: sys.world, toLocal: sys.world.inverseAffine(), local: local };
@@ -1058,16 +1137,27 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 	const gravityWorld: Vec3 = sys.gravity;
 	const gravity: Vec3 = local ? gravityWorld.transformDirection(spaces.toLocal) : gravityWorld;
 	const origin: Vec3 = local ? vec3(0.0, 0.0, 0.0) : sys.world.position();
+	const stride: int32 = sys.stride;
 	const flows: boolean = sys.asset.velocityOverLifetime.enabled;
 	const limits: boolean = sys.asset.limitVelocityOverLifetime.enabled;
 	const noises: boolean = sys.asset.noise.enabled;
+	const forced: boolean = sys.asset.forceOverLifetime.enabled;
+	const accelerates: boolean = sys.asset.accelerations.enabled;
 	const steers: boolean = sys.asset.turbulence.enabled;
 	const collides: boolean = sys.asset.collision.enabled;
 	const triggered: boolean = sys.asset.trigger.enabled;
-	const ring: RingBufferMode = sys.asset.main.ringBufferMode;
-	const turbulenceScale: float32 = shaderNoiseScale(sys.asset.turbulence.noiseScale);
-	const toTurbulence: NoiseDrift = turbulenceDrift(sys.turbulenceTime, sys.asset.turbulence.noiseSpeed, sys.asset.turbulence.noiseSpeedRandom);
-	const toNoise: NoiseDrift = noiseDrift(sys.noiseOffset as float64, 0.0, 0.0, sys.noiseScroll);
+	const turbulence: NoiseRead = {
+		directions: true, strength: sys.asset.turbulence.noiseStrength, scale: shaderNoiseScale(sys.asset.turbulence.noiseScale),
+		octaves: vec4f(0.0, 0.0, 0.0, 0.0), quality: 0.0,
+		drift: turbulenceDrift(sys.turbulenceTime, sys.asset.turbulence.noiseSpeed, sys.asset.turbulence.noiseSpeedRandom),
+	};
+	const field: NoiseRead = {
+		directions: false, strength: 0.0, scale: 0.0,
+		octaves: vec4f(
+			sys.asset.noise.frequency, sys.asset.noise.octaveCount as float32, sys.asset.noise.octaveMultiplier, sys.asset.noise.octaveScale,
+		),
+		quality: (sys.asset.noise.quality as int32) as float32, drift: noiseDrift(sys.noiseOffset as float64, 0.0, 0.0, sys.noiseScroll),
+	};
 	const inheritCurrent: boolean = sys.asset.inheritVelocity.enabled && !local
 		&& sys.asset.inheritVelocity.mode == InheritVelocityMode.Current;
 	const triggerAll: uint32 = triggered ? allBits(sys.asset.trigger.colliders.length as int32) : 0;
@@ -1089,23 +1179,269 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 	const sdf: SdfRows = sdfRows(readsDistanceField(sys.asset), sys.distanceField);
 	const toSdf: Vec4f = sdfPull(sys.asset.conformToSdf);
 	const side: float32 = sdfSide(sys.asset.collision.sdf);
-	// Unity's removal: the last particle moves into a dead one's slot and is updated there.
-	let live: int32 = sys.count;
+	const live0: int32 = ageParticles(sys, h);
+	// Collisions, triggers, events and trails see one particle at a time, in the order removal leaves them.
+	const visits: boolean = collides || triggered || sys.wantDeath || sys.births.length > 0 ||
+		sys.trails.perSlot > 0 && sys.asset.modules.length == 0;
+	const keeps: boolean = visits || noises;
+	if (keeps && sys.kept.length == 0) { sys.kept = new Array(KEPT_COLUMNS * stride); }
+	const noRanges: Vec<float32>[] = [];
+	const fields: Vec<float32>[] = noises ? noiseRanges(sys.data, stride, live0, field) : noRanges;
+	const directions: Vec<float32>[] = steers ? noiseRanges(sys.data, stride, live0, turbulence) : noRanges;
+	const drawsGravity: boolean = varies(sys.curves.gravityModifier);
+	const steady: float32 = sys.curves.gravityModifier.evaluate(emitterN, 0.0);
+	const multiplies: boolean = forces.length > 0;
+	let seeds: uint32[BATCH] = [0];
+	let px: float32[BATCH] = [0.0]; let py: float32[BATCH] = [0.0]; let pz: float32[BATCH] = [0.0];
+	let vx: float32[BATCH] = [0.0]; let vy: float32[BATCH] = [0.0]; let vz: float32[BATCH] = [0.0];
+	let ax: float32[BATCH] = [0.0]; let ay: float32[BATCH] = [0.0]; let az: float32[BATCH] = [0.0];
+	let dts: float32[BATCH] = [0.0]; let life: float32[BATCH] = [0.0]; let tNs: float32[BATCH] = [0.0];
+	let scales: float32[BATCH] = [0.0]; let gs: float32[BATCH] = [0.0]; let sizes: float32[BATCH] = [0.0];
+	let spins: float32[BATCH] = [0.0]; let swells: float32[BATCH] = [0.0];
+	let tx: float32[BATCH] = [0.0]; let ty: float32[BATCH] = [0.0]; let tz: float32[BATCH] = [0.0];
+	for (let at = 0; at < live0; at += BATCH) {
+		const m: int32 = batchSize(live0, at);
+		{ const from = sys.seeds[at..at + m]; for (let k = 0; k < m; k++) { seeds[k] = from[k]; } }
+		{ const from = sys.data[POS_X * stride + at..POS_X * stride + at + m]; for (let k = 0; k < m; k++) { px[k] = from[k]; } }
+		{ const from = sys.data[POS_Y * stride + at..POS_Y * stride + at + m]; for (let k = 0; k < m; k++) { py[k] = from[k]; } }
+		{ const from = sys.data[POS_Z * stride + at..POS_Z * stride + at + m]; for (let k = 0; k < m; k++) { pz[k] = from[k]; } }
+		{ const from = sys.data[VEL_X * stride + at..VEL_X * stride + at + m]; for (let k = 0; k < m; k++) { vx[k] = from[k]; } }
+		{ const from = sys.data[VEL_Y * stride + at..VEL_Y * stride + at + m]; for (let k = 0; k < m; k++) { vy[k] = from[k]; } }
+		{ const from = sys.data[VEL_Z * stride + at..VEL_Z * stride + at + m]; for (let k = 0; k < m; k++) { vz[k] = from[k]; } }
+		{ const from = sys.data[LIFETIME * stride + at..LIFETIME * stride + at + m]; for (let k = 0; k < m; k++) { life[k] = from[k]; } }
+		{ const from = sys.data[PENDING * stride + at..PENDING * stride + at + m]; for (let k = 0; k < m; k++) { dts[k] = from[k]; } }
+		{ const from = sys.data[AGE * stride + at..AGE * stride + at + m]; for (let k = 0; k < m; k++) { tNs[k] = from[k]; } }
+		{ const from = sys.data[SIZE_X * stride + at..SIZE_X * stride + at + m]; for (let k = 0; k < m; k++) { sizes[k] = from[k]; } }
+		for (let k = 0; k < m; k++) {
+			dts[k] = dts[k] >= 0.0 ? dts[k] : h;
+			tNs[k] = saturate(tNs[k] / life[k]);
+			ax[k] = 0.0;
+			ay[k] = 0.0;
+			az[k] = 0.0;
+			scales[k] = 1.0;
+			gs[k] = steady;
+		}
+		// Animated velocity: recomputed from zero each step, never integrated into the velocity.
+		for (let k = 0; flows && k < m; k++) {
+			const tN: float32 = tNs[k];
+			const r: float32 = unitDraw(seeds[k], DRAW_VELOCITY);
+			const linear: Vec3 = vec3(sys.curves.velocityX.evaluate(tN, r), sys.curves.velocityY.evaluate(tN, r), sys.curves.velocityZ.evaluate(tN, r));
+			let animated: Vec3 = intoSimulation(spaces, sys.asset.velocityOverLifetime.space, linear);
+			const centre: Vec3 = origin + vec3(
+				sys.curves.orbitalOffsetX.evaluate(tN, r), sys.curves.orbitalOffsetY.evaluate(tN, r), sys.curves.orbitalOffsetZ.evaluate(tN, r),
+			);
+			const orbital: Vec3f = vec3f(sys.curves.orbitalX.evaluate(tN, r), sys.curves.orbitalY.evaluate(tN, r), sys.curves.orbitalZ.evaluate(tN, r));
+			const pos: Vec3 = vec3(px[k], py[k], pz[k]);
+			animated = animated + ofBlock(orbitVelocity(forBlock(pos - centre), orbital, sys.curves.radial.evaluate(tN, r), dts[k]));
+			ax[k] = animated.x;
+			ay[k] = animated.y;
+			az[k] = animated.z;
+			scales[k] = sys.curves.speedModifier.evaluate(tN, r);
+		}
+		for (let k = 0; inheritCurrent && k < m; k++) {
+			const carried: Vec3 = sys.emitterVelocity.scaled(sys.curves.inheritVelocity.evaluate(tNs[k], unitDraw(seeds[k], DRAW_INHERIT)));
+			ax[k] = ax[k] + carried.x;
+			ay[k] = ay[k] + carried.y;
+			az[k] = az[k] + carried.z;
+		}
+		for (let k = 0; forced && k < m; k++) {
+			const r: float32 = forceDraw(seeds[k], sys.stepIndex, sys.asset.forceOverLifetime.randomized, DRAW_FORCE);
+			const f: Vec3 = vec3(sys.curves.forceX.evaluate(tNs[k], r), sys.curves.forceY.evaluate(tNs[k], r), sys.curves.forceZ.evaluate(tNs[k], r));
+			const pushed: Vec3 = intoSimulation(spaces, sys.asset.forceOverLifetime.space, f).scaled(dts[k]);
+			vx[k] = vx[k] + pushed.x;
+			vy[k] = vy[k] + pushed.y;
+			vz[k] = vz[k] + pushed.z;
+		}
+		for (let k = 0; drawsGravity && k < m; k++) {
+			gs[k] = sys.curves.gravityModifier.evaluate(emitterN, unitDraw(seeds[k], DRAW_GRAVITY));
+		}
+		for (let k = 0; accelerates && k < m; k++) {
+			const vel: Vec3 = vec3(vx[k], vy[k], vz[k]);
+			const gained: Vec3 = accelerationAt(
+				sys, seeds[k], tNs[k], vel, vec3(px[k], py[k], pz[k]) - origin, gravity.scaled(gs[k]),
+			).scaled(dts[k]);
+			vx[k] = vx[k] + gained.x;
+			vy[k] = vy[k] + gained.y;
+			vz[k] = vz[k] + gained.z;
+		}
+		if (drawsGravity || steady != 0.0) {
+			for (let k = 0; k < m; k++) {
+				const g: float32 = gs[k] * dts[k];
+				vx[k] = vx[k] + gravity.x * g;
+				vy[k] = vy[k] + gravity.y * g;
+				vz[k] = vz[k] + gravity.z * g;
+			}
+		}
+		for (let k = 0; multiplies && k < m; k++) {
+			const multiplier: float32 = sys.curves.externalMultiplier.evaluate(tNs[k], unitDraw(seeds[k], DRAW_GRAVITY));
+			let through: Vec3f = vec3f(vx[k], vy[k], vz[k]);
+			for (const field of forces) {
+				through = throughForceField(through, vec3f(px[k], py[k], pz[k]), sizes[k], field, multiplier, dts[k]);
+			}
+			vx[k] = through.x;
+			vy[k] = through.y;
+			vz[k] = through.z;
+		}
+		for (let k = 0; sys.asset.vectorField.enabled && k < m; k++) {
+			const inside: Vec4f = vectorFieldPoint(vec3f(px[k], py[k], pz[k]), flow);
+			if (!(inside.w > 0.0)) { continue; }
+			const drawn: Vec3f = throughVectorField(
+				vec3f(vx[k], vy[k], vz[k]), sampleVolume(sys.vectorField.texture, inside.xyz, true).xyz, flow, dts[k],
+			);
+			vx[k] = drawn.x;
+			vy[k] = drawn.y;
+			vz[k] = drawn.z;
+		}
+		for (let k = 0; sys.asset.conformToSphere.enabled && k < m; k++) {
+			const drawn: Vec3f = conformToSphere(vec3f(vx[k], vy[k], vz[k]), vec3f(px[k], py[k], pz[k]), sphere, toSphere, dts[k]);
+			vx[k] = drawn.x;
+			vy[k] = drawn.y;
+			vz[k] = drawn.z;
+		}
+		for (let k = 0; sys.asset.conformToSdf.enabled && k < m; k++) {
+			const place: Vec3f = vec3f(px[k], py[k], pz[k]);
+			const drawn: Vec3f = conformToSdf(
+				vec3f(vx[k], vy[k], vz[k]), place, sdfTexels(place, sys.distanceField.texture, sdf), sdf, toSdf, dts[k],
+			);
+			vx[k] = drawn.x;
+			vy[k] = drawn.y;
+			vz[k] = drawn.z;
+		}
+		if (noises && fields.length > 0) {
+			const range: Borrow<Vec<float32>> = fields[at / NOISE_RANGE];
+			const n: int32 = (range.length as int32) / 3;
+			const first: int32 = at % NOISE_RANGE;
+			{ const from = range[first..first + m]; for (let k = 0; k < m; k++) { tx[k] = from[k]; } }
+			{ const from = range[n + first..n + first + m]; for (let k = 0; k < m; k++) { ty[k] = from[k]; } }
+			{ const from = range[2 * n + first..2 * n + first + m]; for (let k = 0; k < m; k++) { tz[k] = from[k]; } }
+		} else if (noises) {
+			noiseBatch(field, px, py, pz, m, tx, ty, tz);
+		}
+		for (let k = 0; noises && k < m; k++) {
+			const push: NoisePush = noiseAt(sys, vec3f(tx[k], ty[k], tz[k]), seeds[k], tNs[k]);
+			ax[k] = ax[k] + push.velocity.x;
+			ay[k] = ay[k] + push.velocity.y;
+			az[k] = az[k] + push.velocity.z;
+			spins[k] = push.spin;
+			swells[k] = push.size;
+		}
+		for (let k = 0; limits && k < m; k++) {
+			let drag: float32 = sys.curves.drag.evaluate(tNs[k], unitDraw(seeds[k], DRAW_LIMIT));
+			if (sys.asset.limitVelocityOverLifetime.multiplyDragByParticleSize) { drag = dragBySize(drag, sizes[k]); }
+			const slowed: Vec3f = dragged(
+				vec3f(vx[k], vy[k], vz[k]), drag, sys.asset.limitVelocityOverLifetime.multiplyDragByParticleVelocity ? 1.0 : 0.0, dts[k],
+			);
+			vx[k] = slowed.x;
+			vy[k] = slowed.y;
+			vz[k] = slowed.z;
+		}
+		// Godot steers after its forces and damping, before the velocity limit (cpp:1039-1062).
+		if (steers && directions.length > 0) {
+			const range: Borrow<Vec<float32>> = directions[at / NOISE_RANGE];
+			const n: int32 = (range.length as int32) / 3;
+			const first: int32 = at % NOISE_RANGE;
+			{ const from = range[first..first + m]; for (let k = 0; k < m; k++) { tx[k] = from[k]; } }
+			{ const from = range[n + first..n + first + m]; for (let k = 0; k < m; k++) { ty[k] = from[k]; } }
+			{ const from = range[2 * n + first..2 * n + first + m]; for (let k = 0; k < m; k++) { tz[k] = from[k]; } }
+		} else if (steers) {
+			noiseBatch(turbulence, px, py, pz, m, tx, ty, tz);
+		}
+		for (let k = 0; steers && k < m; k++) {
+			if (!(dts[k] > 0.0)) { continue; }
+			const share: float32 = saturate(sys.curves.turbulenceInfluence.evaluate(tNs[k], unitDraw(seeds[k], DRAW_TURBULENCE)));
+			const toward: Vec3 = vec3(tx[k], ty[k], tz[k]);
+			const vel: Vec3 = steered(vec3(vx[k], vy[k], vz[k]), toward, share);
+			const animated: Vec3 = steered(vec3(ax[k], ay[k], az[k]), toward, share);
+			vx[k] = vel.x;
+			vy[k] = vel.y;
+			vz[k] = vel.z;
+			ax[k] = animated.x;
+			ay[k] = animated.y;
+			az[k] = animated.z;
+		}
+		for (let k = 0; limits && k < m; k++) {
+			const r: float32 = unitDraw(seeds[k], DRAW_LIMIT);
+			const vel: Vec3 = vec3(vx[k], vy[k], vz[k]);
+			const animated: Vec3 = vec3(ax[k], ay[k], az[k]);
+			let held: Vec3 = vel;
+			if (sys.asset.limitVelocityOverLifetime.separateAxes) {
+				const cap: Vec4f = vec4f(sys.curves.limitX.evaluate(tNs[k], r), sys.curves.limitY.evaluate(tNs[k], r), sys.curves.limitZ.evaluate(tNs[k], r), 1.0);
+				held = intoSimulation(spaces, sys.asset.limitVelocityOverLifetime.space, ofBlock(limited(
+					forBlock(outOfSimulation(spaces, sys.asset.limitVelocityOverLifetime.space, vel)),
+					forBlock(outOfSimulation(spaces, sys.asset.limitVelocityOverLifetime.space, animated)), cap, sys.asset.limitVelocityOverLifetime.dampen, dts[k],
+				)));
+			} else {
+				const cap: Vec4f = vec4f(sys.curves.limit.evaluate(tNs[k], r), 0.0, 0.0, 0.0);
+				held = ofBlock(limited(forBlock(vel), forBlock(animated), cap, sys.asset.limitVelocityOverLifetime.dampen, dts[k]));
+			}
+			vx[k] = held.x;
+			vy[k] = held.y;
+			vz[k] = held.z;
+		}
+		if (keeps) {
+			let to = sys.kept[KEPT_X * stride + at..KEPT_X * stride + at + m];
+			for (let k = 0; k < m; k++) { to[k] = ax[k]; }
+			to = sys.kept[KEPT_Y * stride + at..KEPT_Y * stride + at + m];
+			for (let k = 0; k < m; k++) { to[k] = ay[k]; }
+			to = sys.kept[KEPT_Z * stride + at..KEPT_Z * stride + at + m];
+			for (let k = 0; k < m; k++) { to[k] = az[k]; }
+			to = sys.kept[KEPT_SCALE * stride + at..KEPT_SCALE * stride + at + m];
+			for (let k = 0; k < m; k++) { to[k] = scales[k]; }
+			to = sys.kept[KEPT_SPIN * stride + at..KEPT_SPIN * stride + at + m];
+			for (let k = 0; k < m; k++) { to[k] = noises ? spins[k] : 0.0; }
+			to = sys.kept[KEPT_SIZE * stride + at..KEPT_SIZE * stride + at + m];
+			for (let k = 0; k < m; k++) { to[k] = noises ? swells[k] : 1.0; }
+			to = sys.kept[KEPT_LIFE * stride + at..KEPT_LIFE * stride + at + m];
+			for (let k = 0; k < m; k++) { to[k] = tNs[k]; }
+		}
+		// speedModifier scales the displacement only; the stored velocity keeps its full value.
+		for (let k = 0; k < m; k++) {
+			ax[k] = vx[k] + ax[k];
+			ay[k] = vy[k] + ay[k];
+			az[k] = vz[k] + az[k];
+		}
+		for (let k = 0; sys.asset.space2D && k < m; k++) {
+			az[k] = 0.0;
+			vz[k] = 0.0;
+		}
+		{ let to = sys.data[VEL_X * stride + at..VEL_X * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = vx[k]; } }
+		{ let to = sys.data[VEL_Y * stride + at..VEL_Y * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = vy[k]; } }
+		{ let to = sys.data[VEL_Z * stride + at..VEL_Z * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = vz[k]; } }
+		{ let to = sys.data[MOVE_X * stride + at..MOVE_X * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = ax[k]; } }
+		{ let to = sys.data[MOVE_Y * stride + at..MOVE_Y * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = ay[k]; } }
+		{ let to = sys.data[MOVE_Z * stride + at..MOVE_Z * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = az[k]; } }
+		if (visits) { continue; }
+		for (let k = 0; k < m; k++) {
+			const reach: float32 = scales[k] * dts[k];
+			px[k] = px[k] + ax[k] * reach;
+			py[k] = py[k] + ay[k] * reach;
+			pz[k] = pz[k] + az[k] * reach;
+		}
+		{ let to = sys.data[POS_X * stride + at..POS_X * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = px[k]; } }
+		{ let to = sys.data[POS_Y * stride + at..POS_Y * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = py[k]; } }
+		{ let to = sys.data[POS_Z * stride + at..POS_Z * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = pz[k]; } }
+	}
+	sys.count = visits ? visitParticles(sys, h, live0, surfaces, response, sdf, side, triggers, triggerAll) : live0;
+	writeLooks(sys, h);
+}
+
+// Moves each particle and lets it meet what is counted one at a time: surfaces, triggers, the births
+// it bears, its death and its trail. Returns the live count.
+function visitParticles(
+	ref sys: ParticleSystem, h: float32, aged: int32, surfaces: Vec<Vec4f>, response: Vec4f, sdf: SdfRows, side: float32,
+	triggers: Vec<Vec4f>, triggerAll: uint32,
+): int32 {
+	const collides: boolean = sys.asset.collision.enabled;
+	const triggered: boolean = sys.asset.trigger.enabled;
+	const stride: int32 = sys.stride;
+	let live: int32 = aged;
 	let i: int32 = 0;
 	while (i < live) {
 		const seed: uint32 = sys.seeds[i];
 		const lifetime: float32 = get(sys, LIFETIME, i);
-		// A particle born this step simulates from its spawn instant, as Unity's do.
 		const pending: float32 = get(sys, PENDING, i);
 		const dt: float32 = pending >= 0.0 ? pending : h;
-		let age: float32 = get(sys, AGE, i) + dt;
-		if (ring == RingBufferMode.PauseUntilReplaced && age >= lifetime) {
-			age = lifetime * 0.99999;
-		} else if (ring == RingBufferMode.LoopUntilReplaced && age >= lifetime * sys.asset.main.ringBufferLoopRange.max) {
-			const lo: float32 = lifetime * sys.asset.main.ringBufferLoopRange.min;
-			const span: float32 = lifetime * sys.asset.main.ringBufferLoopRange.max - lo;
-			age = span > 0.0 ? lo + fract((age - lo) / span) * span : lo;
-		}
+		let age: float32 = get(sys, AGE, i);
 		let dead: boolean = age > lifetime;
 		if (dead && !sys.wantDeath) {
 			endTrail(sys, i, age);
@@ -1113,97 +1449,14 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 			moveSlot(sys, live, i);
 			continue;
 		}
-		const tN: float32 = saturate(age / lifetime);
-		let pos: Vec3 = vec3(get(sys, POS_X, i), get(sys, POS_Y, i), get(sys, POS_Z, i));
+		const tN: float32 = sys.kept[KEPT_LIFE * stride + i];
+		const speedScale: float32 = sys.kept[KEPT_SCALE * stride + i];
+		const animated: Vec3 = vec3(sys.kept[KEPT_X * stride + i], sys.kept[KEPT_Y * stride + i], sys.kept[KEPT_Z * stride + i]);
 		let vel: Vec3 = vec3(get(sys, VEL_X, i), get(sys, VEL_Y, i), get(sys, VEL_Z, i));
-		// Animated velocity: recomputed from zero each step, never integrated into `vel`.
-		let animated: Vec3 = vec3(0.0, 0.0, 0.0);
-		let speedScale: float32 = 1.0;
-		if (flows) {
-			const r: float32 = unitDraw(seed, DRAW_VELOCITY);
-			const linear: Vec3 = vec3(sys.curves.velocityX.evaluate(tN, r), sys.curves.velocityY.evaluate(tN, r), sys.curves.velocityZ.evaluate(tN, r));
-			animated = animated + intoSimulation(spaces, sys.asset.velocityOverLifetime.space, linear);
-			const centre: Vec3 = origin + vec3(
-				sys.curves.orbitalOffsetX.evaluate(tN, r), sys.curves.orbitalOffsetY.evaluate(tN, r), sys.curves.orbitalOffsetZ.evaluate(tN, r),
-			);
-			const orbital: Vec3f = vec3f(sys.curves.orbitalX.evaluate(tN, r), sys.curves.orbitalY.evaluate(tN, r), sys.curves.orbitalZ.evaluate(tN, r));
-			animated = animated + ofBlock(orbitVelocity(forBlock(pos - centre), orbital, sys.curves.radial.evaluate(tN, r), dt));
-			speedScale = sys.curves.speedModifier.evaluate(tN, r);
-		}
-		if (inheritCurrent) {
-			animated = animated + sys.emitterVelocity.scaled(sys.curves.inheritVelocity.evaluate(tN, unitDraw(seed, DRAW_INHERIT)));
-		}
-		if (sys.asset.forceOverLifetime.enabled) {
-			const r: float32 = forceDraw(seed, sys.stepIndex, sys.asset.forceOverLifetime.randomized, DRAW_FORCE);
-			const f: Vec3 = vec3(sys.curves.forceX.evaluate(tN, r), sys.curves.forceY.evaluate(tN, r), sys.curves.forceZ.evaluate(tN, r));
-			vel = vel + intoSimulation(spaces, sys.asset.forceOverLifetime.space, f).scaled(dt);
-		}
-		const g: float32 = sys.curves.gravityModifier.evaluate(emitterN, unitDraw(seed, DRAW_GRAVITY));
-		if (sys.asset.accelerations.enabled) {
-			vel = vel + accelerationAt(sys, seed, tN, vel, pos - origin, gravity.scaled(g)).scaled(dt);
-		}
-		if (g != 0.0) { vel = vel + gravity.scaled(g * dt); }
-		if (forces.length > 0) {
-			const multiplier: float32 = sys.curves.externalMultiplier.evaluate(tN, unitDraw(seed, DRAW_GRAVITY));
-			let through: Vec3f = forBlock(vel);
-			for (const field of forces) {
-				through = throughForceField(through, forBlock(pos), get(sys, SIZE_X, i), field, multiplier, dt);
-			}
-			vel = ofBlock(through);
-		}
-		if (sys.asset.vectorField.enabled) {
-			const at: Vec4f = vectorFieldPoint(forBlock(pos), flow);
-			if (at.w > 0.0) {
-				vel = ofBlock(throughVectorField(forBlock(vel), sampleVolume(sys.vectorField.texture, at.xyz, true).xyz, flow, dt));
-			}
-		}
-		if (sys.asset.conformToSphere.enabled) {
-			vel = ofBlock(conformToSphere(forBlock(vel), forBlock(pos), sphere, toSphere, dt));
-		}
-		if (sys.asset.conformToSdf.enabled) {
-			const at: Vec3f = forBlock(pos);
-			vel = ofBlock(conformToSdf(forBlock(vel), at, sdfTexels(at, sys.distanceField.texture, sdf), sdf, toSdf, dt));
-		}
-		let push: NoisePush = { velocity: vec3f(0.0, 0.0, 0.0), spin: 0.0, size: 1.0 };
-		if (noises) {
-			push = noiseAt(sys, pos, seed, tN, toNoise);
-			animated = animated + ofBlock(push.velocity);
-		}
-		if (limits) {
-			const r: float32 = unitDraw(seed, DRAW_LIMIT);
-			let drag: float32 = sys.curves.drag.evaluate(tN, r);
-			if (sys.asset.limitVelocityOverLifetime.multiplyDragByParticleSize) { drag = dragBySize(drag, get(sys, SIZE_X, i)); }
-			vel = ofBlock(dragged(forBlock(vel), drag, sys.asset.limitVelocityOverLifetime.multiplyDragByParticleVelocity ? 1.0 : 0.0, dt));
-		}
-		// Godot steers after its forces and damping, before the velocity limit (cpp:1039-1062).
-		if (steers && dt > 0.0) {
-			const k: float32 = saturate(sys.curves.turbulenceInfluence.evaluate(tN, unitDraw(seed, DRAW_TURBULENCE)));
-			const toward: Vec3 = noiseDirection(pos, sys.asset.turbulence.noiseStrength, turbulenceScale, toTurbulence);
-			vel = steered(vel, toward, k);
-			animated = steered(animated, toward, k);
-		}
-		if (limits) {
-			const r: float32 = unitDraw(seed, DRAW_LIMIT);
-			if (sys.asset.limitVelocityOverLifetime.separateAxes) {
-				const cap: Vec4f = vec4f(sys.curves.limitX.evaluate(tN, r), sys.curves.limitY.evaluate(tN, r), sys.curves.limitZ.evaluate(tN, r), 1.0);
-				vel = intoSimulation(spaces, sys.asset.limitVelocityOverLifetime.space, ofBlock(limited(
-					forBlock(outOfSimulation(spaces, sys.asset.limitVelocityOverLifetime.space, vel)),
-					forBlock(outOfSimulation(spaces, sys.asset.limitVelocityOverLifetime.space, animated)), cap, sys.asset.limitVelocityOverLifetime.dampen, dt,
-				)));
-			} else {
-				const cap: Vec4f = vec4f(sys.curves.limit.evaluate(tN, r), 0.0, 0.0, 0.0);
-				vel = ofBlock(limited(forBlock(vel), forBlock(animated), cap, sys.asset.limitVelocityOverLifetime.dampen, dt));
-			}
-		}
-		// speedModifier scales the displacement only; the stored velocity keeps its full value.
-		let move: Vec3 = vel + animated;
-		if (sys.asset.space2D) {
-			move = vec3(move.x, move.y, 0.0);
-			vel = vec3(vel.x, vel.y, 0.0);
-		}
-		const start: Vec3 = pos;
+		let move: Vec3 = vec3(get(sys, MOVE_X, i), get(sys, MOVE_Y, i), get(sys, MOVE_Z, i));
+		const start: Vec3 = vec3(get(sys, POS_X, i), get(sys, POS_Y, i), get(sys, POS_Z, i));
 		const displacement: Vec3 = move.scaled(speedScale * dt);
-		pos = pos + displacement;
+		let pos: Vec3 = start + displacement;
 		if (collides && !dead) {
 			const path: SweepPath = {
 				start: forBlock(start), displacement: forBlock(displacement),
@@ -1234,7 +1487,6 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 				}
 			}
 		}
-		const speed: float32 = move.length();
 		if (triggered && !dead) {
 			const radius: float32 = get(sys, SIZE_X, i) * 0.5 * sys.asset.trigger.radiusScale;
 			const now: uint32 = overlaps(forBlock(pos), radius, triggers);
@@ -1259,23 +1511,125 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 			continue;
 		}
 		if (sys.asset.modules.length == 0) { recordTrail(sys, i, pos, age); }
-		const k: int32 = i;
+		put(sys, POS_X, i, pos.x);
+		put(sys, POS_Y, i, pos.y);
+		put(sys, POS_Z, i, pos.z);
+		put(sys, VEL_X, i, vel.x);
+		put(sys, VEL_Y, i, vel.y);
+		put(sys, VEL_Z, i, vel.z);
+		put(sys, MOVE_X, i, move.x);
+		put(sys, MOVE_Y, i, move.y);
+		put(sys, MOVE_Z, i, move.z);
+		put(sys, AGE, i, age);
 		i = i + 1;
-		put(sys, POS_X, k, pos.x);
-		put(sys, POS_Y, k, pos.y);
-		put(sys, POS_Z, k, pos.z);
-		put(sys, VEL_X, k, vel.x);
-		put(sys, VEL_Y, k, vel.y);
-		put(sys, VEL_Z, k, vel.z);
-		put(sys, MOVE_X, k, move.x);
-		put(sys, MOVE_Y, k, move.y);
-		put(sys, MOVE_Z, k, move.z);
-		put(sys, AGE, k, age);
-		put(sys, PENDING, k, -1.0);
-		integrateRotation(sys, k, tN, speed, dt, push.spin);
-		writeAppearance(sys, k, speed, push.size);
 	}
-	sys.count = live;
+	return live;
+}
+
+// The angles, size, colour, sheet frame and custom data of every live particle at its age and speed.
+function writeLooks(ref sys: ParticleSystem, h: float32): void {
+	const stride: int32 = sys.stride;
+	const live: int32 = sys.count;
+	const keeps: boolean = sys.kept.length > 0;
+	const noises: boolean = sys.asset.noise.enabled;
+	const turns: boolean = sys.asset.rotationOverLifetime.enabled;
+	const turnsBySpeed: boolean = sys.asset.rotationBySpeed.enabled;
+	const sizesBySpeed: boolean = sys.asset.sizeBySpeed.enabled;
+	const tintsBySpeed: boolean = sys.asset.colorBySpeed.enabled;
+	const sheet: boolean = sys.asset.textureSheetAnimation.enabled;
+	let seeds: uint32[BATCH] = [0];
+	let ages: float32[BATCH] = [0.0]; let tNs: float32[BATCH] = [0.0]; let speeds: float32[BATCH] = [0.0];
+	let x: float32[BATCH] = [0.0]; let y: float32[BATCH] = [0.0]; let z: float32[BATCH] = [0.0]; let w: float32[BATCH] = [0.0];
+	let rs: float32[BATCH] = [0.0]; let us: float32[BATCH] = [0.0]; let by: float32[BATCH] = [0.0];
+	let tint: ColorBatch = { r: [0.0], g: [0.0], b: [0.0], a: [0.0] };
+	for (let at = 0; at < live; at += BATCH) {
+		const m: int32 = batchSize(live, at);
+		{ const from = sys.seeds[at..at + m]; for (let k = 0; k < m; k++) { seeds[k] = from[k]; } }
+		{ const from = sys.data[AGE * stride + at..AGE * stride + at + m]; for (let k = 0; k < m; k++) { ages[k] = from[k]; } }
+		{ const from = sys.data[LIFETIME * stride + at..LIFETIME * stride + at + m]; for (let k = 0; k < m; k++) { tNs[k] = from[k]; } }
+		for (let k = 0; k < m; k++) { tNs[k] = saturate(ages[k] / tNs[k]); }
+		if (turnsBySpeed || sizesBySpeed || tintsBySpeed || sheet) {
+			{ const from = sys.data[MOVE_X * stride + at..MOVE_X * stride + at + m]; for (let k = 0; k < m; k++) { x[k] = from[k]; } }
+			{ const from = sys.data[MOVE_Y * stride + at..MOVE_Y * stride + at + m]; for (let k = 0; k < m; k++) { y[k] = from[k]; } }
+			{ const from = sys.data[MOVE_Z * stride + at..MOVE_Z * stride + at + m]; for (let k = 0; k < m; k++) { z[k] = from[k]; } }
+			for (let k = 0; k < m; k++) { speeds[k] = vec3(x[k], y[k], z[k]).length(); }
+		}
+		for (let k = 0; (noises || turns || turnsBySpeed) && k < m; k++) {
+			const i: int32 = at + k;
+			const pending: float32 = get(sys, PENDING, i);
+			const tN: float32 = keeps ? sys.kept[KEPT_LIFE * stride + i] : tNs[k];
+			integrateRotation(sys, i, tN, speeds[k], pending >= 0.0 ? pending : h, noises ? sys.kept[KEPT_SPIN * stride + i] : 0.0);
+		}
+		{ const from = sys.data[START_SIZE_X * stride + at..START_SIZE_X * stride + at + m]; for (let k = 0; k < m; k++) { x[k] = from[k]; } }
+		{ const from = sys.data[START_SIZE_Y * stride + at..START_SIZE_Y * stride + at + m]; for (let k = 0; k < m; k++) { y[k] = from[k]; } }
+		{ const from = sys.data[START_SIZE_Z * stride + at..START_SIZE_Z * stride + at + m]; for (let k = 0; k < m; k++) { z[k] = from[k]; } }
+		if (noises) {
+			const from = sys.kept[KEPT_SIZE * stride + at..KEPT_SIZE * stride + at + m];
+			for (let k = 0; k < m; k++) {
+				x[k] = x[k] * from[k];
+				y[k] = y[k] * from[k];
+				z[k] = z[k] * from[k];
+			}
+		}
+		if (sys.asset.sizeOverLifetime.enabled) {
+			const separate: boolean = sys.asset.sizeOverLifetime.separateAxes;
+			for (let k = 0; k < m; k++) { rs[k] = unitDraw(seeds[k], DRAW_SIZE_LIFE); }
+			evaluateBatch(sys.curves.sizeX, tNs, rs, m, by);
+			for (let k = 0; k < m; k++) { x[k] = x[k] * by[k]; }
+			if (separate) { evaluateBatch(sys.curves.sizeY, tNs, rs, m, by); }
+			for (let k = 0; k < m; k++) { y[k] = y[k] * by[k]; }
+			if (separate) { evaluateBatch(sys.curves.sizeZ, tNs, rs, m, by); }
+			for (let k = 0; k < m; k++) { z[k] = z[k] * by[k]; }
+		}
+		if (sizesBySpeed) {
+			const separate: boolean = sys.asset.sizeBySpeed.separateAxes;
+			for (let k = 0; k < m; k++) {
+				rs[k] = unitDraw(seeds[k], DRAW_SIZE_SPEED);
+				us[k] = within(sys.asset.sizeBySpeed.range, speeds[k]);
+			}
+			evaluateBatch(sys.curves.sizeBySpeedX, us, rs, m, by);
+			for (let k = 0; k < m; k++) { x[k] = x[k] * by[k]; }
+			if (separate) { evaluateBatch(sys.curves.sizeBySpeedY, us, rs, m, by); }
+			for (let k = 0; k < m; k++) { y[k] = y[k] * by[k]; }
+			if (separate) { evaluateBatch(sys.curves.sizeBySpeedZ, us, rs, m, by); }
+			for (let k = 0; k < m; k++) { z[k] = z[k] * by[k]; }
+		}
+		{ let to = sys.data[SIZE_X * stride + at..SIZE_X * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = x[k]; } }
+		{ let to = sys.data[SIZE_Y * stride + at..SIZE_Y * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = y[k]; } }
+		{ let to = sys.data[SIZE_Z * stride + at..SIZE_Z * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = z[k]; } }
+		{ const from = sys.data[START_R * stride + at..START_R * stride + at + m]; for (let k = 0; k < m; k++) { x[k] = from[k]; } }
+		{ const from = sys.data[START_G * stride + at..START_G * stride + at + m]; for (let k = 0; k < m; k++) { y[k] = from[k]; } }
+		{ const from = sys.data[START_B * stride + at..START_B * stride + at + m]; for (let k = 0; k < m; k++) { z[k] = from[k]; } }
+		{ const from = sys.data[START_A * stride + at..START_A * stride + at + m]; for (let k = 0; k < m; k++) { w[k] = from[k]; } }
+		for (let pass = 0; pass < 2; pass++) {
+			if (!(pass == 0 ? sys.asset.colorOverLifetime.enabled : tintsBySpeed)) { continue; }
+			const stream: uint32 = pass == 0 ? DRAW_COLOR_LIFE : DRAW_COLOR_SPEED;
+			for (let k = 0; k < m; k++) { rs[k] = unitDraw(seeds[k], stream); }
+			if (pass == 0) {
+				evaluateBatch(sys.asset.colorOverLifetime.color, tNs, rs, m, tint);
+			} else {
+				for (let k = 0; k < m; k++) { us[k] = within(sys.asset.colorBySpeed.range, speeds[k]); }
+				evaluateBatch(sys.asset.colorBySpeed.color, us, rs, m, tint);
+			}
+			for (let k = 0; k < m; k++) {
+				x[k] = x[k] * tint.r[k];
+				y[k] = y[k] * tint.g[k];
+				z[k] = z[k] * tint.b[k];
+				w[k] = w[k] * tint.a[k];
+			}
+		}
+		{ let to = sys.data[COLOR_R * stride + at..COLOR_R * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = x[k]; } }
+		{ let to = sys.data[COLOR_G * stride + at..COLOR_G * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = y[k]; } }
+		{ let to = sys.data[COLOR_B * stride + at..COLOR_B * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = z[k]; } }
+		{ let to = sys.data[COLOR_A * stride + at..COLOR_A * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = w[k]; } }
+		for (let k = 0; sheet && k < m; k++) { put(sys, FRAME, at + k, frameAt(sys, seeds[k], tNs[k], ages[k], speeds[k])); }
+		for (let k = 0; sys.asset.customData.enabled && k < m; k++) {
+			writeCustom(sys, at + k, false, tNs[k], seeds[k]);
+			writeCustom(sys, at + k, true, tNs[k], seeds[k] + 1);
+		}
+		let born = sys.data[PENDING * stride + at..PENDING * stride + at + m];
+		for (let k = 0; k < m; k++) { born[k] = -1.0; }
+	}
 }
 
 function recordTrail(ref sys: ParticleSystem, i: int32, at: Vec3, age: float32): void {
@@ -1419,9 +1773,15 @@ function emitBirth(
 }
 
 function moveSlot(ref sys: ParticleSystem, from: int32, to: int32): void {
+	const stride: int32 = sys.stride;
+	let column = sys.data[0..PARTICLE_COLUMNS * stride];
+	let base: int32 = 0;
 	for (let col = 0; col < PARTICLE_COLUMNS; col++) {
-		const base: int32 = col * sys.stride;
-		sys.data[base + to] = sys.data[base + from];
+		column[base + to] = column[base + from];
+		base += stride;
+	}
+	for (let col = 0; col < KEPT_COLUMNS && sys.kept.length > 0; col++) {
+		sys.kept[col * sys.stride + to] = sys.kept[col * sys.stride + from];
 	}
 	sys.seeds[to] = sys.seeds[from];
 	sys.inside[to] = sys.inside[from];
@@ -1460,55 +1820,6 @@ function integrateRotation(ref sys: ParticleSystem, i: int32, tN: float32, speed
 	put(sys, ROT_X, i, angles.x);
 	put(sys, ROT_Y, i, angles.y);
 	put(sys, ROT_Z, i, angles.z);
-}
-
-// Size, colour, texture sheet frame and custom data at the particle's current age and speed.
-function writeAppearance(ref sys: ParticleSystem, i: int32, speed: float32, noiseSize: float32): void {
-	const seed: uint32 = sys.seeds[i];
-	const age: float32 = get(sys, AGE, i);
-	const tN: float32 = saturate(age / get(sys, LIFETIME, i));
-	let sx: float32 = get(sys, START_SIZE_X, i) * noiseSize;
-	let sy: float32 = get(sys, START_SIZE_Y, i) * noiseSize;
-	let sz: float32 = get(sys, START_SIZE_Z, i) * noiseSize;
-	if (sys.asset.sizeOverLifetime.enabled) {
-		const r: float32 = unitDraw(seed, DRAW_SIZE_LIFE);
-		const x: float32 = sys.curves.sizeX.evaluate(tN, r);
-		const separate: boolean = sys.asset.sizeOverLifetime.separateAxes;
-		sx = sx * x;
-		sy = sy * (separate ? sys.curves.sizeY.evaluate(tN, r) : x);
-		sz = sz * (separate ? sys.curves.sizeZ.evaluate(tN, r) : x);
-	}
-	if (sys.asset.sizeBySpeed.enabled) {
-		const r: float32 = unitDraw(seed, DRAW_SIZE_SPEED);
-		const u: float32 = within(sys.asset.sizeBySpeed.range, speed);
-		const x: float32 = sys.curves.sizeBySpeedX.evaluate(u, r);
-		const separate: boolean = sys.asset.sizeBySpeed.separateAxes;
-		sx = sx * x;
-		sy = sy * (separate ? sys.curves.sizeBySpeedY.evaluate(u, r) : x);
-		sz = sz * (separate ? sys.curves.sizeBySpeedZ.evaluate(u, r) : x);
-	}
-	put(sys, SIZE_X, i, sx);
-	put(sys, SIZE_Y, i, sy);
-	put(sys, SIZE_Z, i, sz);
-	let color: ParticleColor = {
-		r: get(sys, START_R, i), g: get(sys, START_G, i), b: get(sys, START_B, i), a: get(sys, START_A, i),
-	};
-	if (sys.asset.colorOverLifetime.enabled) {
-		color = color.times(sys.asset.colorOverLifetime.color.evaluate(tN, unitDraw(seed, DRAW_COLOR_LIFE)));
-	}
-	if (sys.asset.colorBySpeed.enabled) {
-		const u: float32 = within(sys.asset.colorBySpeed.range, speed);
-		color = color.times(sys.asset.colorBySpeed.color.evaluate(u, unitDraw(seed, DRAW_COLOR_SPEED)));
-	}
-	put(sys, COLOR_R, i, color.r);
-	put(sys, COLOR_G, i, color.g);
-	put(sys, COLOR_B, i, color.b);
-	put(sys, COLOR_A, i, color.a);
-	if (sys.asset.textureSheetAnimation.enabled) { put(sys, FRAME, i, frameAt(sys, seed, tN, age, speed)); }
-	if (sys.asset.customData.enabled) {
-		writeCustom(sys, i, false, tN, seed);
-		writeCustom(sys, i, true, tN, seed + 1);
-	}
 }
 
 // Texture Sheet Animation: the frame over lifetime, by speed or at a frame rate, offset by the

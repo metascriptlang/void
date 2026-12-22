@@ -1,7 +1,9 @@
 import { Vec3, vec3, identity } from "../math/math3d";
 import { ParticleSystemAsset } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
-import { NoiseDrift, curlNoise, noiseDirection, noiseDrift, shaderNoiseScale, turbulenceDirection, turbulenceDrift } from "../particles/noise";
+import { NoiseDrift, curlNoise, noiseDirection, noiseDrift, noiseField, shaderNoiseScale, turbulenceDirection, turbulenceDrift } from "../particles/noise";
+import { NOISE_RANGE, noiseRanges } from "../particles/noiseFanOut";
+import { NoiseRead, noiseRange } from "../particles/noiseRange";
 import { computeModule } from "../shader/descriptor";
 import { glslComputeIr } from "../shader/emit";
 import { Vec3u, Vec4f, access, binding, builtin, vec3f, vec4f } from "../shader/std";
@@ -227,5 +229,36 @@ test "a drift across the 2^16 wrap of the lattice moves the field continuously" 
 		const a = curlNoise(p, 0.0, noiseDrift(0.0, 0.0, 0.0, w));
 		const b = curlNoise(p, 0.0, noiseDrift(0.0, 0.0, 0.0, w + 0.0002));
 		assert a.x * b.x + a.y * b.y + a.z * b.z > 0.999;
+	}
+}
+
+test "the threads read the same noise as one particle at a time" {
+	const count: int32 = 5 * NOISE_RANGE + 77;
+	const stride: int32 = count + 16;
+	let columns: Vec<float32> = new Array(3 * stride);
+	for (let i = 0; i < count; i++) {
+		columns[POS_X * stride + i] = ((i % 211) as float32) * 0.37 - 30.0;
+		columns[POS_Y * stride + i] = ((i % 97) as float32) * 0.11;
+		columns[POS_Z * stride + i] = ((i % 31) as float32) * -1.7;
+	}
+	const drift: NoiseDrift = turbulenceDrift(2.5, vec3(0.3, 0.1, 0.2), 0.2);
+	const steer: NoiseRead = { directions: true, strength: 1.5, scale: 2.25, octaves: vec4f(0.0, 0.0, 0.0, 0.0), quality: 0.0, drift };
+	const field: NoiseRead = { directions: false, strength: 0.0, scale: 0.0, octaves: vec4f(0.5, 2.0, 0.5, 2.0), quality: 2.0, drift };
+	for (const read of [steer, field]) {
+		const ranges = noiseRanges(columns, stride, count, read);
+		const walk = noiseRange(columns, stride, read, 0, count);
+		let first: int32 = 0;
+		for (const range of ranges) {
+			const n: int32 = (range.length as int32) / 3;
+			for (let k = 0; k < 3 * n; k++) { assert range[k] == walk[(k / n) * count + first + k % n]; }
+			first += n;
+		}
+		assert ranges.length == 0 || first == count;
+		for (let i = 0; i < count; i++) {
+			const at: Vec3 = vec3(columns[POS_X * stride + i], columns[POS_Y * stride + i], columns[POS_Z * stride + i]);
+			const v = noiseField(vec3f(at.x, at.y, at.z), read.octaves, read.quality, drift);
+			const alone: Vec3 = read.directions ? noiseDirection(at, read.strength, read.scale, drift) : vec3(v.x, v.y, v.z);
+			assert walk[i] == alone.x && walk[count + i] == alone.y && walk[2 * count + i] == alone.z;
+		}
 	}
 }
