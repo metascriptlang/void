@@ -56,13 +56,13 @@ build() {
 		"$MSC" build $MSC_FLAGS "$ENTRY" --os=emcc "-d:$api" --passC="$EXTRA_PASSC" --passL="$PRELOAD" \
 			--output="$out/$NAME.js" --depfile="$out/inputs.d" >"$LOG_DIR/void_web_$target.log" 2>&1 || true
 		if grep -q "Built" "$LOG_DIR/void_web_$target.log" && [ -f "$out/$NAME.wasm" ]; then
-			# The files the program names with asset(), such as the default font, go beside the page.
+			# A page may lie in $DEST (void2d.html) or beside the program (the golden and bench pages).
 			"$SHIP" "$out/inputs.d" "$out/$NAME.js" "$out/shipped" >>"$LOG_DIR/void_web_$target.log" 2>&1 \
 				|| { echo "$target packaging FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
-			mkdir -p "$dest" "$DEST/assets"
+			mkdir -p "$dest/assets" "$DEST/assets"
 			cp "$out/shipped/$NAME.js" "$out/shipped/$NAME.wasm" "$dest/"
 			[ -z "$PRELOAD" ] || cp "$out/shipped/$NAME.data" "$dest/"
-			for shipped in "$out/shipped/assets/"*; do [ ! -e "$shipped" ] || cp "$shipped" "$DEST/assets/"; done
+			for shipped in "$out/shipped/assets/"*; do [ ! -e "$shipped" ] || { cp "$shipped" "$DEST/assets/"; cp "$shipped" "$dest/assets/"; }; done
 			echo "$target → $dest (attempt $i)"
 			return 0
 		fi
@@ -73,12 +73,11 @@ build() {
 # The JS build needs no emscripten: msc emits the bundle, scripts/jsMinify.sh ships it, and the files
 # the demo reads go beside it for the page to fetch (a browser has no files).
 JS_ENTRY="${VOID_WEB_JS_ENTRY:-src/examples/main2dWeb.jms}"
-JS_ASSETS="${VOID_WEB_JS_ASSETS-assets/test.png}"
+JS_ASSETS="${VOID_WEB_JS_ASSETS-assets/test.png assets/font.ttf}"
 buildJs() {
 	target="$1"; api="$2"; dest="$3"
 	jsName="$(basename "$JS_ENTRY")"; jsName="${jsName%.*}"
-	# asset() cannot package a --target=js program yet (docs/ASSETS.md, Ceilings): the font goes in it.
-	"$MSC" build $MSC_FLAGS "$JS_ENTRY" --target=js "-d:$api" -d:voidBuiltInFont --output="out/release/$jsName-$target.js" \
+	"$MSC" build $MSC_FLAGS "$JS_ENTRY" --target=js "-d:$api" --output="out/release/$jsName-$target.js" \
 		>"$LOG_DIR/void_web_$target.log" 2>&1 \
 		|| { echo "$target FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
 	mkdir -p "$dest/assets"

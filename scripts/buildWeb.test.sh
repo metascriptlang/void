@@ -20,6 +20,11 @@ done
 [ -n "$output" ]
 mkdir -p "$(dirname "$output")"
 printf 'void 0;\n' > "$output"
+case "$output" in
+	*/shipAssets)
+		printf '#!/bin/sh\nmkdir -p "$3/assets"\ncp "$2" "${2%%.js}.wasm" "$3/"\nprintf font > "$3/assets/font.0.ttf"\n' > "$output"
+		chmod +x "$output" ;;
+esac
 [ "$wasm" -eq 0 ] || printf 'wasm' > "${output%.js}.wasm"
 echo Built
 EOF
@@ -61,12 +66,13 @@ check jsOnly 0 'js-wgpu js-gl' "$tmp/missing-sdk"
 }
 check glOnly 0 'gl' "$tmp/sdk"
 [ -f "$SDK_USED" ] && [ -f "$tmp/web/gl/main2d.wasm" ] && \
-	[ "$(grep -c -- '--os=emcc' "$CALLS")" -eq 1 ] && [ "$(wc -l < "$CALLS")" -eq 1 ] || {
-	echo 'FAIL build-web glOnly: expected SDK setup and one emcc build'; exit 1;
+	[ -f "$tmp/web/gl/assets/font.0.ttf" ] && [ -f "$tmp/web/assets/font.0.ttf" ] && \
+	[ "$(grep -c -- '--os=emcc' "$CALLS")" -eq 1 ] && [ "$(wc -l < "$CALLS")" -eq 2 ] || {
+	echo 'FAIL build-web glOnly: expected SDK setup, one emcc build and its shipped files'; exit 1;
 }
 check mixed 0 'wgpu gl js-wgpu js-gl' "$tmp/sdk"
 [ -f "$SDK_USED" ] && [ -f "$tmp/web/wgpu/main2d.wasm" ] && [ -f "$tmp/web/gl/main2d.wasm" ] && \
-	[ "$(grep -c -- '--os=emcc' "$CALLS")" -eq 2 ] && [ "$(wc -l < "$CALLS")" -eq 4 ] || {
+	[ "$(grep -c -- '--os=emcc' "$CALLS")" -eq 2 ] && [ "$(wc -l < "$CALLS")" -eq 5 ] || {
 	echo 'FAIL build-web mixed: expected SDK setup and four builds'; exit 1;
 }
 printf 'wrong-version\n' > "$tmp/sdk/upstream/emscripten/emscripten-version.txt"
