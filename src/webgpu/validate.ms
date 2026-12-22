@@ -273,6 +273,7 @@ export let boundFacts: BoundFacts = { pipeline: 0 };
 @inline export function openDebugGroups(): int32 { return encoder.depth; }
 
 @inline export function cachedLimits(): GPUSupportedLimits { return deviceLimits; }
+@inline export function cachedFeatures(): GPUSupportedFeatures { return deviceFeatures; }
 @inline export function cachedCanvas(): GPUCanvasConfiguration { return canvas; }
 @inline export function currentFrame(): int64 { return frame; }
 

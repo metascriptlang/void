@@ -91,6 +91,7 @@ import {
 	attachmentFactsOf,
 	cacheFeatures,
 	cacheLimits,
+	cachedFeatures,
 	cachedLimits,
 	checkedBeginOcclusion,
 	checkedBeginPass,
@@ -433,7 +434,7 @@ function storedBindGroup(descriptor: GPUBindGroupDescriptor): GPUBindGroup {
 }
 
 @inline export function limits(this self: GPUDevice): GPUSupportedLimits { onDeviceThread("GPUDevice.limits"); return cachedLimits(); }
-@inline export function features(this self: GPUDevice): GPUSupportedFeatures { useDevice("GPUDevice.features"); defer backend.endUse(); return backend.features(); }
+@inline export function features(this self: GPUDevice): GPUSupportedFeatures { onDeviceThread("GPUDevice.features"); return cachedFeatures(); }
 @inline export function has(this self: GPUSupportedFeatures, name: GPUFeatureName): boolean { return (self.bits & featureBit(name)) != 0; }
 
 export function createView(this self: GPUTexture, descriptor: GPUTextureViewDescriptor): GPUTextureView {
