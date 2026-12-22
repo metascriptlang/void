@@ -1090,5 +1090,4 @@ Q6. **ForceField curve axis.** Unity's ForceField curves are sampled over someth
 in the field, or particle age); the manual does not say. Ship ForceField with Godot's attractor
 mechanism plus the Unity names that map 1:1, and hold the rest until measured?
 
-Q7. **SkinnedMesh shape.** Needs CPU-side skinned positions from void3d. Defer until void3d
-exposes them, or have the shape read the GPU skinning output (a readback sokol does not have)?
+Q7. **SkinnedMesh shape.** Answered: the app gives `placeSpawnMesh` the posed positions each frame.

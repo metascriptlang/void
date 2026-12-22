@@ -110,5 +110,7 @@ The log ends with `AgeProbe: done`.
   pattern differs from Unity's by design.
 - Shape cases capture a single burst of 512 particles: position and velocity only, with
   startSpeed 1, so velocity is the spawn direction.
+- `shape_mesh_*` were captured on 2026-12-23 with Unity 6000.6.0f1 on macOS (`-only shape_mesh`); the other
+  shape cases rerun there gave the same particles as the Windows captures.
 - A second run on the same machine wrote byte-identical files. Other machines and other Unity
   versions were not checked.

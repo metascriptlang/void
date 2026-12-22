@@ -240,7 +240,9 @@ exit 127 with no message). The pattern: a `.h` with opaque typedefs and plain pr
 - **Uniform offsets are 256-aligned on iOS too** (sokol: 16), because the door hands every
   backend 256-aligned offsets. It costs uniform-buffer space only.
 - **Compute and storage run on the frame's command buffer.** A compute pass, a render pass and a
-  blit share it, so Metal orders them by the resources they touch. A compute module takes MSL
+  blit share it, so Metal orders them by the resources they touch. Inside a compute pass the encoder is
+  concurrent, and a dispatch waits for the ones before it only when it reads what one wrote or writes
+  what one touched (`waitForEarlier`; `webgpuMetalCheck` goes red without it). A compute module takes MSL
   (`computeCode`) and its `workgroupSize`; the shader arc prints both (`main0`), and a pin runs
   such a program on the GPU. A compute stage reads uniform blocks from group 0 as a render stage
   does, through `setBindGroup(0, group, offsets)`, and the pass stops on a missing group or an
@@ -283,7 +285,7 @@ What it takes from Heaps:
   serial completes (Heaps' `toRelease`, `:306-344`, `:1117-1176`, `:3639-3653`).
 - **Resource states.** Each resource has a state and a target state. A transition is queued
   and only issued, as one batch, before the next clear, draw, copy or dispatch (`:1354-1431`);
-  a dispatch queues a UAV barrier the same way (`:3693-3701`).
+  a dispatch that binds what an earlier one wrote queues a UAV barrier the same way (`:3693-3701`).
 - **Descriptors.** Persistent views and samplers live in CPU heaps (a block free list, samplers
   deduplicated, `:531-571`, `:2909-2921`). A bind group's descriptors are copied into the
   shader-visible heaps once per submit that uses the group (`:3592-3637`, `:2770-2773`).
@@ -382,8 +384,10 @@ Where it differs from Heaps, and why:
   door first.
 
 Where it differs from Dawn, and why:
-- **One global UAV barrier after each dispatch**, as Heaps (`:1417-1421`, `:3693-3701`); Dawn
-  issues one per written resource (`BufferD3D12.cpp:395-397`, `TextureD3D12.cpp:510-512`).
+- **A global UAV barrier, between two dispatches that bind one resource for unordered access**
+  (`tracker.ms`), where Dawn issues one per written resource (`BufferD3D12.cpp:389-397`,
+  `TextureD3D12.cpp:510-512`) and Heaps one after every dispatch (`:1417-1421`). Dispatches that share
+  nothing run side by side; `webgpuD3d12Check` holds three on one buffer to their order.
 - **Occlusion queries count samples** (`D3D12_QUERY_TYPE_OCCLUSION`), the contract the D3D11
   backend and its pins hold; Dawn uses `BINARY_OCCLUSION` (`CommandBufferD3D12.cpp:78-84`).
   Heaps has no occlusion query (`:3471-3473`).

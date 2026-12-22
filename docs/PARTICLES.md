@@ -223,8 +223,16 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   On d87 (Radeon RX Vega, D3D12, quiet, 2026-12-22) the GPU's frame is the shorter one from 64 particles
   on: with turbulence 0.43 ms against 0.61 at 256 and 0.46 against 14.2 at 16k, and 6.6 against 15.0
   for 64 systems of 256, so both backends share the threshold.
-  Each GPU system also pays ~0.1 ms of GPU time in its own compute pass, which batching the systems
-  of one asset (Unity VFX instancing) would remove.
+  Both were timed before the CPU step was rebuilt over batches. After it (m1m, 2026-12-23) one system
+  still costs the same frame on both at 256, 0.33 ms, and at 16k 1.8 against 0.48 ms, or 3.1 against 0.58
+  with turbulence.
+- **The systems of a frame run side by side on the GPU** (`src/particles/gpuTurns.ms`). A step's
+  dispatches wait until something reads the particles, or the frame's submit, and are then recorded
+  turn by turn, each standing one turn after the last that touched its system, so a turn's share no
+  buffer; the Metal and D3D12 backends put a barrier only between two that do. 64 systems of 256 with
+  turbulence cost 6.65 ms a frame one after the other and 1.30 so (m1m, 2026-12-21 and 2026-12-23).
+  Unity merges an asset's instances into one dispatch over shared buffers instead; here a system keeps
+  its own, and pays 9 us of encoding for it.
 - **The app code is the same on both targets** (`src/void3d/particleWriter.ms`,
   `particleMeshWriter.ms`): `addParticleStream` and `writeParticleStream` draw quads,
   `addTrailStream` and `writeTrailStream` trails and ribbons, `addParticleMeshes` and
@@ -253,6 +261,13 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   `sys.sceneDepth = renderer.depthSeen()` before each update. The depth is the last frame's, as the
   one Unity's effects read is; the first call asks the renderer to keep it. No CPU can read it, so
   Auto puts such a system on the GPU at any capacity, and a forced Cpu is refused.
+- **Spawns on what the app placed**, as VFX Graph's Set Position blocks: `ShapeType.Mesh` with
+  `placeSpawnMeshData(sys, meshData)` (or `placeSpawnMesh` with arrays) before `playSystem`,
+  `ShapeType.DistanceField` over `sys.distanceField`, on its surface at `radiusThickness` 0 and through
+  its inside at 1, and `ShapeType.SceneDepth` over `sys.sceneDepth`, which the GPU target alone runs. A
+  mesh is drawn as Unity's captures show (`tests/unity/goldens/shape_mesh_*`): a vertex alike, a triangle
+  by its area, then one of its edges or a point on it. A skinned mesh is given again each frame with its
+  posed positions. Unity's mesh colours, material index and spawn modes are not read.
 - **The noise field hashes integers** (`src/particles/noise.ms`; ledger `gpu-executor.md` R8-R12,
   the person's choice 2026-12-21). Godot's `grad` is `fract` of float dot products: its error grows
   with the coordinate and `noise_3x`'s sheets sit at w = +-3547.8, so the same GLSL on Metal and in C
@@ -279,9 +294,11 @@ colliders, because Void has no physics. Triggers keep a bitmask of which particl
 Sub-emitters spawn children in the same update: parents run first, the child seed is a hash, and a
 cycle is refused when the tree is built. Orbital velocity uses Godot's exact rotation. Limit
 Velocity applies drag first, then the clamp. Unity Noise uses Godot's curl source with Unity's parameters. ForceField
-ships Godot's attractor plus the Unity names that map 1:1. SkinnedMesh shape waits until void3d
-exposes CPU skinned positions, because sokol has no readback. The fixed 15-step order is in
-SIM §6.3.
+ships Godot's attractor plus the Unity names that map 1:1. A skinned mesh's spawns need its posed
+positions from the app, because void3d skins on the GPU. The fixed 15-step order is in
+SIM §6.3. The CPU step runs it as passes over batches of 128 particles, a module at a time, as Niagara's
+vector VM does, and shares the noise, the one part dearer than handing it out, among the threads
+(`noiseFanOut.cms`).
 
 **Determinism contract.** Every column is a pure function of the asset, the seed, the per-update
 inputs and the fixed step. That holds across frame rates and across native and emcc. A
@@ -398,7 +415,7 @@ source being closed to us. "Both" is the CPU and the GPU target from one asset.
 | | Unity VFX Graph | Niagara | Void |
 |---|---|---|---|
 | Spawn: rate, burst, over distance, prewarm | yes | yes | both |
-| Shapes | sphere, box, circle, cone, line, torus; mesh, SDF, depth | the same families, mesh through a data interface | both, 12 analytic shapes; **not built**: from a mesh, an SDF, depth |
+| Shapes | sphere, box, circle, cone, line, torus; mesh, SDF, depth | the same families, mesh through a data interface | both, 12 analytic shapes, a mesh and an SDF; depth on the GPU |
 | Start values, curves and gradients | yes | yes | both, to the same bits on the CPU's table |
 | Forces: constant, drag, gravity, turbulence, limit, orbital, inherit velocity | yes | yes | both |
 | Fields: force fields, vector field, conform to sphere and SDF | yes | yes | both |
@@ -416,21 +433,23 @@ source being closed to us. "Both" is the CPU and the GPU target from one asset.
 | Which side runs it | GPU only | per emitter, the author picks | the system picks, or the author |
 | Bounds | authored or recorded; automatic by a readback | fixed for GPU emitters | the node's culling collider, given by the author: an automatic one needs a readback |
 | Events or data the app reads | output events, by a readback | data interface readback | CPU only: collision messages, trigger callbacks, custom data, lights |
-| One dispatch for many systems of an asset | instancing | system batching | **not built**: a pass a system, adjacent passes merged |
-| CPU simulation over threads and SIMD | none on the CPU | VectorVM on workers | **not built**: one thread |
+| One dispatch for many systems of an asset | instancing | system batching | a dispatch a system, all of a frame's side by side |
+| CPU simulation over threads and SIMD | none on the CPU | VectorVM on workers | batches the compiler vectorizes; noise over threads |
 | Grids and simulation stages (fluids) | none | yes | not built; the person decides |
 | Browsers with no compute | none | none | the CPU target, same asset |
 
-How fast it is, on an M1 (m1m, `tests/bench/benchParticlesTarget.ms` and `benchParticles.ms`, 2026-12-22;
+How fast it is, on an M1 (m1m, `tests/bench/benchParticlesTarget.ms` and `benchParticles.ms`; the GPU rows
+from 2026-12-22, the CPU's from 2026-12-23, the step before it was rebuilt in brackets;
 milliseconds, 1080p offscreen, opaque and unsorted, a GPU frame ending in a readback):
 
 | | 16k | 100k | 262k | 1M |
 |---|---|---|---|---|
 | GPU frame, turbulence | 0.56-0.60 | | 2.71-2.77 | 10.3-10.4 |
 | GPU frame, turbulence, velocity, limits, noise, rotation, looks by speed and a sheet | 0.62 | | 3.67 | 14.9 |
-| CPU step, no turbulence | | 5.11-5.15 | | |
-| CPU step and write, turbulence | 7.66-7.85 | | 125-126 | |
-| CPU write of `ParticleVisual` rows | | 4.06-4.08 | | |
+| CPU step, size and colour over life | 0.20-0.24 (0.83) | 1.23-1.25 (5.1) | | |
+| CPU write of `ParticleVisual` rows | 0.17 (0.66) | 1.04-1.06 (4.1) | | |
+| CPU sort by distance | 0.19 (0.23) | 1.5-2.0 (3.1) | | |
+| CPU step and write, turbulence | 1.94-2.00 (7.7) | | | |
 
 Neither engine has been timed beside it: the head-to-head with Unity is not run.
 
