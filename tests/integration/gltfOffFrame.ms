@@ -76,7 +76,8 @@ function digest(loaded: GltfEntry): string {
 	const out = new WireWriter((from: Readonly<Ptr<uint8>>, size: int32): void => {
 		for (let i: int32 = 0; i < size; i++) { hash = (hash ^ (from[i] as uint32)) * 16777619; }
 	});
-	wireWrite(out, owned(read));
+	const crossing = owned(read);
+	wireWrite(out, crossing);
 	const numbers: Vec<float64> = [...out.numbers];
 	out.give(((numbers as Readonly<Span<float64>>) as Readonly<Ptr<float64>>) as Readonly<Ptr<uint8>>, (numbers.length as int32) * 8);
 	return `${numbers.length} numbers, ${hash}`;

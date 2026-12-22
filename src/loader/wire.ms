@@ -109,9 +109,7 @@ export function readMaybes<T>(from: WireReader, witness: T | null): Vec<T | null
 	return move values;
 }
 
-// For a macro argument that is a call, which each field would make again.
-export function writeWhole<T>(out: WireWriter, value: Readonly<T>): void { wireWrite(out, value); }
-
+// For a reader that is a call, which each field would make again.
 export function readWhole<T>(from: WireReader, witness: T | null): T { return wireRead(from, witness); }
 
 export function readEnum<T>(from: WireReader, witness: T | null): T { return (from.number() as int32) as T; }
@@ -190,7 +188,7 @@ function writes(out: Node, value: Node, type: Node, name: string): Node[] {
 // Writes `value` to a WireWriter, field after field.
 export macro wireWrite(out: Node, value: Node): Node {
 	if (out.kind == NodeKind.CallExpr || value.kind == NodeKind.CallExpr) {
-		return call(out, bindSym("writeWhole")!, [out, value]);
+		throw new Error("wireWrite: name the writer and the value first; each field would make the call again");
 	}
 	const steps: Node[] = [];
 	for (const step of writes(out, value, value, "the value")) {
