@@ -3,6 +3,8 @@ import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
 import { Buffer } from "std/core/buffer";
+import { sleepAsync } from "std/core/promise";
+import { copyFile, mkdir, remove } from "std/fs";
 import { createObjectURL, fileCache, loadFile, releaseFile, revokeObjectURL } from "../loader/file";
 import { shrunk, within } from "../assets/shrink";
 
@@ -136,12 +138,14 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	import { blockFormatOn } from "../gpu/doorGpu.ms";
 	import { textureVariant } from "../assets/textureVariant";
 	import {
-		DrawContext, addImageTexture, addTexture, closeContext, imagesArrived, releaseTexture, takeArrivedImages, textureReady,
+		DrawContext, addImageTexture, addTexture, buryDoomed, closeContext, imagesArrived, rebuildTextures, releaseTexture, takeArrivedImages,
+		textureReady,
 	} from "../void3d/draw";
 	import { TextureUploadError } from "../void3d/texture";
 	import { FilterMode, Wrap } from "../gpu/state";
 	import { asView, currentView } from "../gpu/texture";
 	import { cacheLimits, cachedLimits } from "../webgpu/validate.ms";
+	import { hasDevice } from "../gpu/feature";
 	import { TextureMipFilter } from "../void3d/textureMip";
 	import { contextGeneration, liveImages } from "../gpu/door";
 	import { Renderer, RENDERER_UNIFORM_LENGTH, create, needsFrame } from "../void3d/renderer";
@@ -155,9 +159,11 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		const made = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
 		assert made.ok && entry.holders == 2;
 		entry.releaseImage();
-		assert entry.holders == 1 && entry.pixels.length == 4;
+		assert entry.holders == 1 && entry.pixels.length == 0;
 		if (made.ok) { assert releaseTexture(context, made.value).ok; }
-		assert entry.holders == 0 && entry.pixels.length == 0;
+		assert entry.holders == 1;
+		const _buried = buryDoomed(context, contextGeneration());
+		assert entry.holders == 0;
 		const missing = loadImage("tests/fixtures/png/missing.png");
 		await settled(missing);
 		const refused = addImageTexture(context, missing, FilterMode.Nearest, Wrap.Clamp);
@@ -237,7 +243,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert imagesArrived(context) && !context.textureReady(made.value.index);
 		takeArrivedImages(context);
 		assert !imagesArrived(context) && context.textureReady(made.value.index);
-		assert releaseTexture(context, made.value).ok && slow.holders == 1;
+		assert releaseTexture(context, made.value).ok;
+		const _buried = buryDoomed(context, contextGeneration());
+		assert slow.holders == 1;
 		slow.releaseImage();
 		closeContext(context);
 	}
@@ -255,12 +263,128 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert first.ok && second.ok && smooth.ok;
 		if (!first.ok || !second.ok || !smooth.ok) { return; }
 		assert first.value == second.value && first.value != smooth.value;
-		assert liveImages() == before + 2 && entry.holders == 3;
+		assert liveImages() == before + 1 && entry.holders == 3;
 		assert releaseTexture(context, first.value).ok && context.textureReady(second.value.index);
-		assert releaseTexture(context, second.value).ok && entry.holders == 2;
-		assert releaseTexture(context, smooth.value).ok && entry.holders == 1;
+		assert releaseTexture(context, second.value).ok && context.textureReady(smooth.value.index);
+		assert releaseTexture(context, smooth.value).ok;
+		const _buried = buryDoomed(context, contextGeneration());
+		assert entry.holders == 1;
 		entry.releaseImage();
 		closeContext(context);
+	}
+
+	test "void2d and void3d draw one GPU image of an entry, which stays while the entry is idle" {
+		openTestDevice();
+		defer closeTestDevice();
+		imageCache().limitIdle(1048576);
+		const before = liveImages();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const entry = loadImage(FIXTURE);
+		await settled(entry);
+		const flat = imageTexture(entry);
+		const deep = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
+		assert flat.ok && deep.ok;
+		if (!flat.ok || !deep.ok) { return; }
+		const image = flat.value.texture.image;
+		assert image != 0 && liveImages() == before + 1 && !entry.hasContents();
+		flat.value.release();
+		assert releaseTexture(context, deep.value).ok;
+		closeContext(context);
+		entry.releaseImage();
+		assert entry.holders == 0 && liveImages() == before + 1;
+		const again = loadImage(FIXTURE);
+		const mounted = imageTexture(again);
+		assert again === entry && mounted.ok;
+		if (!mounted.ok) { return; }
+		assert mounted.value.texture.currentView() != 0 && mounted.value.texture.image == image;
+		mounted.value.release();
+		again.releaseImage();
+		imageCache().limitIdle(0);
+		assert liveImages() == before;
+	}
+
+	test "a loaded image is mounted in 2D and 3D before there is a device, and drawn once there is one" {
+		assert !hasDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const entry = loadImage("tests/fixtures/png/cardBack22.png");
+		await settled(entry);
+		const flat = imageTexture(entry);
+		const deep = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
+		assert flat.ok && deep.ok;
+		if (!flat.ok || !deep.ok) { return; }
+		assert flat.value.texture.width == entry.width && entry.hasContents() && imagesArrived(context);
+		openTestDevice();
+		defer closeTestDevice();
+		assert flat.value.texture.asView() != 0 && flat.value.texture.width == entry.width;
+		takeArrivedImages(context);
+		assert context.textureReady(deep.value.index) && !entry.hasContents();
+		flat.value.release();
+		assert releaseTexture(context, deep.value).ok;
+		closeContext(context);
+		entry.releaseImage();
+	}
+
+	async function returned(entry: ImageEntry): Promise<void> {
+		while (entry.returning) {
+			await sleepAsync(1);
+			const _left = settleLoads();
+		}
+	}
+
+	test "a picture asked for with mips after its pixels went loads again, and the one without stays drawn" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const entry = loadImage(FIXTURE);
+		await settled(entry);
+		const plain = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp);
+		const mapped = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp, TextureMipFilter.Linear);
+		assert plain.ok && mapped.ok;
+		if (!plain.ok || !mapped.ok) { return; }
+		assert entry.returning && entry.loadState() == LoadState.Ready && !imagesArrived(context);
+		assert context.textureReady(plain.value.index) && !context.textureReady(mapped.value.index);
+		await returned(entry);
+		assert imagesArrived(context) && context.textureReady(plain.value.index);
+		takeArrivedImages(context);
+		assert context.textureReady(mapped.value.index) && context.undrawnMips.length == 1 && context.awaitedImages.length == 0;
+		assert releaseTexture(context, plain.value).ok && releaseTexture(context, mapped.value).ok;
+		entry.releaseImage();
+		closeContext(context);
+	}
+
+	test "a device lost after the upload loads the file again, and what is gone by then is named" {
+		openTestDevice();
+		const lasting = loadImage(FIXTURE);
+		const path = "out/test/lostWithTheDevice.png";
+		const _made = mkdir("out/test");
+		assert copyFile(FIXTURE, path).ok;
+		const leaving = loadImage(path);
+		await settled(lasting);
+		await settled(leaving);
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const flat = imageTexture(lasting);
+		const deep = addImageTexture(context, lasting, FilterMode.Nearest, Wrap.Clamp);
+		const gone = addImageTexture(context, leaving, FilterMode.Nearest, Wrap.Clamp);
+		assert flat.ok && deep.ok && gone.ok;
+		if (!flat.ok || !deep.ok || !gone.ok) { return; }
+		assert remove(path).ok;
+		closeTestDevice();
+		openTestDevice();
+		defer closeTestDevice();
+		assert rebuildTextures(context) == 0 && !context.textureReady(deep.value.index);
+		assert flat.value.texture.asView() != 0 && flat.value.texture.width == 1;
+		await returned(lasting);
+		await returned(leaving);
+		takeArrivedImages(context);
+		assert context.textureReady(deep.value.index) && flat.value.texture.asView() != 0;
+		assert flat.value.texture.width == lasting.width && lasting.loadState() == LoadState.Ready;
+		assert leaving.loadState() == LoadState.Failed && leaving.error.includes("lost with the device");
+		assert !context.textureReady(gone.value.index) && context.awaitedImages.length == 0;
+		flat.value.release();
+		assert releaseTexture(context, deep.value).ok && releaseTexture(context, gone.value).ok;
+		closeContext(context);
+		lasting.releaseImage();
+		leaving.releaseImage();
 	}
 
 	test "a void2d texture of a pending image is one clear texel until the image arrives" {
@@ -299,7 +423,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		const letGo = addImageTexture(context, unseen, FilterMode.Nearest, Wrap.Clamp);
 		assert made.ok && letGo.ok;
 		if (!made.ok || !letGo.ok) { return; }
-		assert releaseTexture(context, letGo.value).ok && unseen.holders == 1;
+		assert releaseTexture(context, letGo.value).ok;
+		const _buried = buryDoomed(context, contextGeneration());
+		assert unseen.holders == 1;
 		const reused = loadImage(FIXTURE);
 		await settled(reused);
 		const again = addImageTexture(context, reused, FilterMode.Nearest, Wrap.Clamp);
@@ -337,6 +463,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		const mapped = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp, TextureMipFilter.Linear);
 		assert mapped.ok;
 		if (!mapped.ok) { return; }
+		await returned(entry);
+		takeArrivedImages(context);
 		const data = context.textureData[mapped.value.index];
 		assert Math.max(data.width, data.height) == 16 && context.textureReady(mapped.value.index);
 		assert releaseTexture(context, mapped.value).ok;
@@ -389,7 +517,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		early.value.release();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const mapped = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp);
-		assert !mapped.ok && mapped.error == TextureUploadError.BadSize && entry.holders == 1;
+		assert !mapped.ok && mapped.error == TextureUploadError.BadSize;
+		const _buried = buryDoomed(context, contextGeneration());
+		assert entry.holders == 1;
 		closeContext(context);
 		entry.releaseImage();
 	}
