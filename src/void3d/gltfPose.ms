@@ -1,5 +1,5 @@
 import { Vec4, vec3 } from "../math/math3d";
-import { GltfCurvePath, GltfPoseTrack, sample, sampleNear } from "./gltfCurve";
+import { GltfCurvePath, GltfPoseTrack, KeySpan, sample, sampleIn, spanAt } from "./gltfCurve";
 export { GltfPoseTrack } from "./gltfCurve";
 import {
 	Scene3D, NodeId3D, Transform3D, SceneError, isLive, findByName, setAnimatedLocal,
@@ -21,8 +21,11 @@ export interface GltfPose {
 	readonly scene: Scene3D;
 	nodes: Vec<NodeId3D>;
 	readonly tracks: Vec<GltfPoseTrack>;
-	pending: Vec<Transform3D>;
-	touched: Vec<boolean>;
+	// The source nodes the tracks move, ascending, and the place among them of each track's own.
+	animated: Vec<int32>;
+	trackSlot: Vec<int32>;
+	// The first track whose key times each track's equal.
+	trackTimes: Vec<int32>;
 	trackTarget: Vec<int32>;
 	boundSources: Vec<int32>;
 	bindingsBuilt: int32;
@@ -47,14 +50,26 @@ function animatedComponent(path: GltfCurvePath): AnimationComponent {
 	};
 }
 
-function withSample(this local: Transform3D, path: GltfCurvePath, value: Vec4): Transform3D {
-	return match (path) {
-		GltfCurvePath.Translation => ({ ...local, position: vec3(value.x, value.y, value.z) }),
-		GltfCurvePath.Rotation => ({
-			...local,
-			rotation: { x: value.x, y: value.y, z: value.z, w: value.w },
-		}),
-		GltfCurvePath.Scale => ({ ...local, scale: vec3(value.x, value.y, value.z) }),
+function firstWithTimes(
+	tracks: Readonly<Span<GltfPoseTrack>>,
+	times: Readonly<Span<float32>>,
+): int32 {
+	for (let i = 0; i < tracks.length; i++) {
+		const other: Readonly<Span<float32>> = tracks[i].curve.times;
+		let same: boolean = other.length == times.length;
+		for (let key = 0; same && key < times.length; key++) { same = other[key] == times[key]; }
+		if (same) { return i as int32; }
+	}
+	unreachable;
+}
+
+function applySample(ref local: Transform3D, path: GltfCurvePath, value: Vec4): void {
+	match (path) {
+		GltfCurvePath.Translation => { local.position = vec3(value.x, value.y, value.z); },
+		GltfCurvePath.Rotation => {
+			local.rotation = { x: value.x, y: value.y, z: value.z, w: value.w };
+		},
+		GltfCurvePath.Scale => { local.scale = vec3(value.x, value.y, value.z); },
 	};
 }
 
@@ -123,8 +138,7 @@ export function stageTrsChildInto(
 ): Result<void, GltfPoseError> {
 	if (!Number.isFinite(seconds)) { return Result.err(GltfPoseError.Curve); }
 	if (targets.length > 0x7fffffff || pose.nodes.length > 0x7fffffff ||
-		pose.tracks.length > 0x7fffffff ||
-		pose.pending.length != pose.nodes.length || pose.touched.length != pose.nodes.length) {
+		pose.tracks.length > 0x7fffffff) {
 		return Result.err(GltfPoseError.Shape);
 	}
 	if (pose.scene.closed) { return Result.err(GltfPoseError.Target); }
@@ -145,13 +159,20 @@ export function stageTrsChildInto(
 		if (i < pose.seeded.length) { pose.seeded[i] = seed; } else { pose.seeded.push(seed); }
 	}
 	while (pose.seeded.length > targets.length) { pose.seeded.pop(); }
-	let key: int32 = 0;
+	let times: int32 = -1;
+	let span: KeySpan = { left: 0, onKey: true, u: 0.0, duration: 0.0 };
 	for (let i = 0; i < pose.tracks.length; i++) {
-		const sampled = pose.tracks[i].curve.sampleNear(seconds, key);
+		if (pose.trackTimes[i] != times) {
+			times = pose.trackTimes[i];
+			const found = spanAt(pose.tracks[i].curve.times, seconds);
+			if (!found.ok) { return Result.err(GltfPoseError.Curve); }
+			span = found.value;
+		}
+		const sampled = pose.tracks[i].curve.sampleIn(span);
 		if (!sampled.ok) { return Result.err(GltfPoseError.Curve); }
 		const path = pose.tracks[i].curve.path;
 		const index: int32 = pose.trackTarget[i];
-		pose.seeded[index].value = pose.seeded[index].value.withSample(path, sampled.value);
+		applySample(pose.seeded[index].value, path, sampled.value);
 		pose.seeded[index].present = pose.seeded[index].present.incl(animatedComponent(path));
 	}
 	child.seconds = seconds;
@@ -242,13 +263,16 @@ export function bind(
 		owned.push({ sourceNode: track.sourceNode, curve: track.curve });
 	}
 	let pose: GltfPose = {
-		scene: scene, nodes: [], tracks: owned, pending: [], touched: [],
+		scene: scene, nodes: [], tracks: owned, animated: [], trackSlot: [], trackTimes: [],
 		trackTarget: [], boundSources: [], bindingsBuilt: 0, seeded: [],
 	};
-	for (const node of nodes) {
-		pose.nodes.push(node);
-		pose.pending.push(Transform3D.identity());
-		pose.touched.push(false);
+	for (let node = 0; node < nodes.length; node++) {
+		pose.nodes.push(nodes[node]);
+		if (owned.some((track) => track.sourceNode == node)) { pose.animated.push(node as int32); }
+	}
+	for (const track of owned) {
+		pose.trackSlot.push(pose.animated.indexOf(track.sourceNode) as int32);
+		pose.trackTimes.push(firstWithTimes(owned, track.curve.times));
 	}
 	return Result.ok(pose);
 }
@@ -278,30 +302,36 @@ export function bindByName(
 }
 
 export function samplePose(this pose: GltfPose, seconds: float64): Result<int32, GltfPoseError> {
-	if (pose.pending.length != pose.nodes.length || pose.touched.length != pose.nodes.length) {
+	const scene: Scene3D = pose.scene;
+	const count: int64 = pose.tracks.length;
+	if (pose.trackSlot.length != count || pose.trackTimes.length != count) {
 		return Result.err(GltfPoseError.Shape);
 	}
-	for (let node = 0; node < pose.nodes.length; node++) { pose.touched[node] = false; }
-	for (let i = 0; i < pose.tracks.length; i++) {
-		const source: int32 = pose.tracks[i].sourceNode;
-		if (source < 0 || source >= pose.nodes.length ||
-			!pose.scene.isLive(pose.nodes[source])) { return Result.err(GltfPoseError.Target); }
-		pose.pending[source] = pose.scene.locals[pose.nodes[source].index];
+	while (scene.posedLocals.length < pose.animated.length) {
+		scene.posedLocals.push(Transform3D.identity());
 	}
-	let key: int32 = 0;
+	for (let slot = 0; slot < pose.animated.length; slot++) {
+		const source: int32 = pose.animated[slot];
+		if (source >= pose.nodes.length || !scene.isLive(pose.nodes[source])) {
+			return Result.err(GltfPoseError.Target);
+		}
+		scene.posedLocals[slot] = scene.locals[pose.nodes[source].index];
+	}
+	let times: int32 = -1;
+	let span: KeySpan = { left: 0, onKey: true, u: 0.0, duration: 0.0 };
 	for (let i = 0; i < pose.tracks.length; i++) {
-		const sampled = pose.tracks[i].curve.sampleNear(seconds, key);
+		if (pose.trackTimes[i] != times) {
+			times = pose.trackTimes[i];
+			const found = spanAt(pose.tracks[i].curve.times, seconds);
+			if (!found.ok) { return Result.err(GltfPoseError.Curve); }
+			span = found.value;
+		}
+		const sampled = pose.tracks[i].curve.sampleIn(span);
 		if (!sampled.ok) { return Result.err(GltfPoseError.Curve); }
-		const source: int32 = pose.tracks[i].sourceNode;
-		pose.pending[source] =
-			pose.pending[source].withSample(pose.tracks[i].curve.path, sampled.value);
-		pose.touched[source] = true;
+		applySample(scene.posedLocals[pose.trackSlot[i]], pose.tracks[i].curve.path, sampled.value);
 	}
-	let written: int32 = 0;
-	for (let source = 0; source < pose.nodes.length; source++) {
-		if (!pose.touched[source]) { continue; }
-		setAnimatedLocal(pose.scene, pose.nodes[source], pose.pending[source]);
-		written++;
+	for (let slot = 0; slot < pose.animated.length; slot++) {
+		setAnimatedLocal(scene, pose.nodes[pose.animated[slot]], scene.posedLocals[slot]);
 	}
-	return Result.ok(written);
+	return Result.ok(pose.animated.length as int32);
 }

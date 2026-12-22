@@ -64,6 +64,9 @@ test "glTF channels have independent times and combine TRS without overwriting e
 	assert approx(scene.locals[node.index].scale.x, 2.0);
 	const _world: int32 = syncWorld(scene);
 	assert approx(scene.worlds[node.index].m41, 4.0);
+	assert pose.value.samplePose(3.5).ok;
+	assert approx(scene.locals[node.index].position.x, 7.0);
+	assert approx(scene.locals[node.index].scale.x, 3.0);
 }
 
 test "two instances share clip values, not target ids, pose scratch or sample time" {

@@ -227,7 +227,6 @@ test "TRS child staging owns samples without Scene writes or legacy fallback cha
 	const otherTranslation = other.samples[translationIndex].value.position;
 	child.samples[translationIndex].value.position.x = 99.0;
 	assert other.samples[translationIndex].value.position == otherTranslation;
-	assert bound.value.pending[0].position.x != 99.0;
 	assert targets[0].rest.position.x == 1.0;
 	assert sameLocals(scene, locals, flags);
 	const hole: Vec<AnimationRestTarget> = [{ sourceNode: 1, rest: Transform3D.identity() }];

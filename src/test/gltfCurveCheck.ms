@@ -1,6 +1,6 @@
 import { approx } from "./helpers";
 import {
-	GltfCurve, GltfCurvePath, GltfCurveMode, GltfCurveError, forValues, sample,
+	GltfCurve, GltfCurvePath, GltfCurveMode, GltfCurveError, forValues, sample, sampleIn, spanAt,
 } from "../void3d/gltfCurve";
 
 function hasX(this curve: GltfCurve, seconds: float64, expected: float32): boolean {
@@ -22,24 +22,27 @@ test "glTF uneven timestamps clamp independently and preserve exact STEP keys" {
 	assert made.value.hasX(20.0, 10.0);
 }
 
-test "a sample answers the same whichever key its search tries first, and answers with the key it used" {
-	const made = GltfCurve.forValues(GltfCurvePath.Translation, GltfCurveMode.Linear,
-		[0.5, 1.0, 1.75, 4.0], [0, 0, 0, 1, 2, 3, 5, 5, 5, 9, 8, 7]);
-	assert made.ok;
-	if (!made.ok) { return; }
-	for (const seconds of [0.0, 0.5, 0.75, 1.0, 1.5, 1.75, 3.9, 4.0, 9.0]) {
-		const searched = made.value.sample(seconds);
-		assert searched.ok;
-		if (!searched.ok) { return; }
-		for (let first = -2; first < 7; first++) {
-			let key: int32 = first;
-			const near = made.value.sampleNear(seconds, key);
-			assert near.ok && near.value.x == searched.value.x && near.value.z == searched.value.z;
-			if (seconds > 0.5 && seconds < 4.0) {
-				assert key == (seconds < 1.0 ? 0 : seconds < 1.75 ? 1 : 2);
-			}
+test "tracks that share their times sample alike from one span, and a span past a curve's keys is refused" {
+	const times: Vec<float32> = [0.5, 1.0, 1.75, 4.0];
+	const values: Vec<float32> = [0, 0, 0, 1, 2, 3, 5, 5, 5, 9, 8, 7];
+	for (const mode of [GltfCurveMode.Linear, GltfCurveMode.Step]) {
+		const made = GltfCurve.forValues(GltfCurvePath.Translation, mode, times, values);
+		assert made.ok;
+		if (!made.ok) { return; }
+		for (const seconds of [0.0, 0.5, 0.75, 1.0, 1.5, 1.75, 3.9, 4.0, 9.0]) {
+			const span = spanAt(times, seconds);
+			const alone = made.value.sample(seconds);
+			assert span.ok && alone.ok;
+			if (!span.ok || !alone.ok) { return; }
+			assert span.value.left == (seconds < 1.0 ? 0 : seconds < 1.75 ? 1 : seconds < 4.0 ? 2 : 3);
+			const shared = made.value.sampleIn(span.value);
+			assert shared.ok && shared.value == alone.value;
 		}
+		const short = GltfCurve.forValues(GltfCurvePath.Translation, mode, [0.5, 1.0], [0, 0, 0, 1, 2, 3]);
+		assert short.ok && !short.value.sampleIn({ left: 1, onKey: false, u: 0.5, duration: 1.0 }).ok;
+		assert !short.value.sampleIn({ left: 2, onKey: true, u: 0.0, duration: 0.0 }).ok;
 	}
+	assert !spanAt([], 1.0).ok && !spanAt(times, Number.NaN).ok;
 }
 
 test "glTF linear vectors use interval duration rather than frame indices" {

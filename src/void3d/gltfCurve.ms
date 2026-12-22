@@ -90,10 +90,6 @@ function bracketStart(times: Readonly<Span<float32>>, seconds: float64): int32 {
 	return left;
 }
 
-function holdsKey(times: Readonly<Span<float32>>, seconds: float64, key: int32): boolean {
-	return key >= 0 && key + 1 < (times.length as int32) && seconds >= times[key] && seconds < times[key + 1];
-}
-
 function linear(first: float32, second: float32, u: float64): float32 {
 	return ((1.0 - u) * (first as float64) + u * (second as float64)) as float32;
 }
@@ -183,46 +179,61 @@ function hermite(
 		seconds * (cube - square) * (incoming as float64)) as float32;
 }
 
+// Where a time falls among a track's keys: `u` of the `duration` from key `left` to the next, or
+// `onKey` when it is key `left`, or outside the keys with `left` the nearest. Tracks whose times are
+// equal share one.
+export struct KeySpan {
+	left: int32;
+	onKey: boolean;
+	u: float64;
+	duration: float64;
+}
+
+export function spanAt(
+	times: Readonly<Span<float32>>,
+	seconds: float64,
+): Result<KeySpan, GltfCurveError> {
+	if (!Number.isFinite(seconds)) { return Result.err(GltfCurveError.NonFinite); }
+	if (times.length < 1) { return Result.err(GltfCurveError.Shape); }
+	const last: int32 = (times.length as int32) - 1;
+	if (seconds <= times[0]) { return Result.ok({ left: 0, onKey: true, u: 0.0, duration: 0.0 }); }
+	if (seconds >= times[last]) {
+		return Result.ok({ left: last, onKey: true, u: 0.0, duration: 0.0 });
+	}
+	const left: int32 = bracketStart(times, seconds);
+	const from: float64 = times[left] as float64;
+	const duration: float64 = (times[left + 1] as float64) - from;
+	if (duration <= 0.0) { return Result.err(GltfCurveError.TimeOrder); }
+	return Result.ok({
+		left: left, onKey: seconds == from, u: (seconds - from) / duration, duration: duration,
+	});
+}
+
 export function sample(
 	this curve: Readonly<GltfCurve>,
 	seconds: float64,
 ): Result<Vec4, GltfCurveError> {
-	let key: int32 = 0;
-	return curve.sampleNear(seconds, key);
+	const span: KeySpan = try spanAt(curve.times, seconds);
+	return curve.sampleIn(span);
 }
 
-// `key` is the key the search tries first and answers with, so the tracks of a clip that share
-// their key times search once.
-export function sampleNear(
+export function sampleIn(
 	this curve: Readonly<GltfCurve>,
-	seconds: float64,
-	ref key: int32,
+	span: KeySpan,
 ): Result<Vec4, GltfCurveError> {
-	if (!Number.isFinite(seconds)) { return Result.err(GltfCurveError.NonFinite); }
 	const stride: int32 = curve.keyStride();
-	if (curve.times.length < 1 || stride < 1 ||
+	if (span.left < 0 || span.left + (span.onKey ? 0 : 1) >= curve.times.length || stride < 1 ||
 		(curve.values.length as int64) != (curve.times.length as int64) * stride) {
 		return Result.err(GltfCurveError.Shape);
 	}
 	if (!curve.mode.isKnown()) { return Result.err(GltfCurveError.Mode); }
-	const last: int32 = (curve.times.length as int32) - 1;
 	const offset: int32 = curve.mode == GltfCurveMode.CubicSpline ? curve.path.width() : 0;
-	if (seconds <= curve.times[0]) { return curve.checked(curve.readValue(offset)); }
-	if (seconds >= curve.times[last]) {
-		return curve.checked(curve.readValue(last * stride + offset));
-	}
-	const left: int32 = holdsKey(curve.times, seconds, key) ? key : bracketStart(curve.times, seconds);
-	key = left;
-	const right: int32 = left + 1;
-	const firstAt: int32 = left * stride + offset;
-	const secondAt: int32 = right * stride + offset;
+	const firstAt: int32 = span.left * stride + offset;
+	const secondAt: int32 = firstAt + stride;
 	const first: Vec4 = curve.readValue(firstAt);
-	if (seconds == curve.times[left] || curve.mode == GltfCurveMode.Step) {
-		return curve.checked(first);
-	}
-	const duration: float64 = (curve.times[right] as float64) - (curve.times[left] as float64);
-	if (duration <= 0.0) { return Result.err(GltfCurveError.TimeOrder); }
-	const u: float64 = (seconds - (curve.times[left] as float64)) / duration;
+	if (span.onKey || curve.mode == GltfCurveMode.Step) { return curve.checked(first); }
+	const u: float64 = span.u;
+	const duration: float64 = span.duration;
 	const second: Vec4 = curve.readValue(secondAt);
 	if (curve.mode == GltfCurveMode.CubicSpline) {
 		const outgoing: Vec4 = curve.readValue(firstAt + curve.path.width());
