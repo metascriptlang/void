@@ -175,6 +175,19 @@ test "slerp and nlerp hit both ends and the halfway angle" {
 	assert sameMatrix(a.nlerp(b, 0.5).toMatrix(), rotationY(0.6));
 }
 
+test "slerp keeps to the sines of its angle at every angle up to a half turn" {
+	const a: Quat = identityQuat();
+	for (let degrees = 1; degrees < 180; degrees++) {
+		const half: float64 = (degrees as float64) * Math.PI / 360.0;
+		const b: Quat = { x: 0.0, y: Math.sin(half) as float32, z: 0.0, w: Math.cos(half) as float32 };
+		for (const k of [0.1 as float32, 0.5 as float32, 0.9 as float32]) {
+			const turned: Quat = a.slerp(b, k);
+			assert Math.abs(turned.y - Math.sin(half * k)) < 1e-5;
+			assert Math.abs(turned.w - Math.cos(half * k)) < 1e-5;
+		}
+	}
+}
+
 test "slerp takes the short way when quats point apart" {
 	const a: Quat = identityQuat();
 	const b: Quat = axisAngle(vec3(0.0, 1.0, 0.0), 0.8);
