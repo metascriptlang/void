@@ -30,7 +30,7 @@ test "Oklab red-blue midpoint differs from an sRGB midpoint" {
 	assert srgb.r == 0.5 && srgb.g == 0.0 && srgb.b == 0.5;
 }
 
-test "the 4 by 4 dither has zero mean and a two-level-per-channel peak" {
+test "the 4 by 4 dither has zero mean and stays inside half a level" {
 	let sum: float32 = 0.0;
 	let low: float32 = 1.0;
 	let high: float32 = -1.0;
@@ -43,7 +43,7 @@ test "the 4 by 4 dither has zero mean and a two-level-per-channel peak" {
 		}
 	}
 	assert near(sum, 0.0, 0.000001);
-	assert near(low, (-2.0 / 255.0) as float32, 0.000001);
-	assert near(high, (2.0 / 255.0) as float32, 0.000001);
+	assert near(low * 255.0, -0.46875, 0.00001);
+	assert near(high * 255.0, 0.46875, 0.00001);
 	assert dither4x4(0, 0) == dither4x4(4, 4);
 }

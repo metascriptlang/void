@@ -479,9 +479,14 @@ export function bayer4(pixel: Vec2f): float32 {
 	return 5.0;
 }
 
-export function ditherRgb(rgb: Vec3f, pixel: Vec2f): Vec3f {
-	const noise = (bayer4(pixel) - 7.5) * (2.0 / (7.5 * 255.0));
-	return clamp(rgb + vec3f(noise), vec3f(0.0), vec3f(1.0));
+// GPUI's alpha amplitude (1.5/255, shaders.wgsl:478 @a923622) scaled by the transparency: an opaque
+// fill stays opaque and a clear one clear. A premultiplied offset cancels over a light backdrop.
+export function ditherColor(c: Vec4f, pixel: Vec2f): Vec4f {
+	if (c.w <= 0.0) {
+		return c;
+	}
+	const noise = (bayer4(pixel) - 7.5) / (16.0 * 255.0);
+	return max(vec4f(c.xyz + vec3f(noise), c.w + 3.0 * noise * (1.0 - c.w)), vec4f(0.0));
 }
 
 // viewport.xy the framebuffer size in pixels, .z flipV (1 when sampling a GL render target), .w
@@ -673,18 +678,12 @@ export function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvD
 		const t = gradientKind == 1 ? clamp(input.uv.x, 0.0, 1.0) :
 			clamp(length(input.uv), 0.0, 1.0);
 		texel = gradientAt(b, t);
-		if (meta.z > 0.5) {
-			texel = vec4f(ditherRgb(texel.xyz, input.pixel), texel.w);
-		}
 	} else if (gradientKind == 5 || gradientKind == 6) {
 		let t = input.uv.x;
 		if (gradientKind == 6) {
 			t = focalRadialT(input.uv, params.yz);
 		}
 		texel = gradientRampAt(b, t);
-		if (meta.z > 0.5) {
-			texel = vec4f(ditherRgb(texel.xyz, input.pixel), texel.w);
-		}
 	} else if (gradientKind == 3) {
 		const spacing = max(params.x, 1.0);
 		const width = clamp(params.y, 0.0, spacing);
@@ -721,6 +720,9 @@ export function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvD
 		}
 	}
 	let c = texel * input.color;
+	if (meta.z > 0.5) {
+		c = ditherColor(c, input.pixel);
+	}
 	// A premultiplied source (a render target the pass wrote through premultiplied blending)
 	// already carries its coverage in rgb, so a tint alpha scales rgb as well; otherwise fading it
 	// changes only the coverage, measured on filter/groupOpacity.
@@ -956,7 +958,7 @@ function boxFillAt(input: UiInput, p: Vec2f, half: Vec2f, aa: float32): Vec4f {
 			c = vec4f(linearToSrgb(oklabToLinear(c.xyz)), c.w);
 		}
 		if (input.vParams0.z > 1.5) {
-			c = vec4f(ditherRgb(c.xyz, input.vPixel), c.w);
+			c = ditherColor(c, input.vPixel);
 		}
 		return c;
 	}

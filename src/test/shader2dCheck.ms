@@ -9,6 +9,7 @@ import { correctCoverage, gammaRatios } from "../void2d/textGamma";
 import * as textSdf from "../void2d/textSdf";
 import {
 	applyContrastAndGamma,
+	BatchEffect,
 	bayer4,
 	blurFs,
 	cornerRadius,
@@ -97,8 +98,8 @@ test "text gamma and SDF coverage agree with their T0 copies" {
 test "the 4x4 Bayer threshold is gradient.ms's, floored at negative pixels as GLSL's mod is" {
 	for (let y = -5; y < 6; y++) {
 		for (let x = -5; x < 6; x++) {
-			const noise = (bayer4(vec2f(x as float32 + 0.5, y as float32 + 0.5)) - 7.5) *
-				(2.0 / (7.5 * 255.0));
+			const noise = (bayer4(vec2f(x as float32 + 0.5, y as float32 + 0.5)) - 7.5) /
+				(16.0 * 255.0);
 			assert near(noise as float32, dither4x4(x, y));
 		}
 	}
@@ -232,6 +233,42 @@ const NO_COLORS: Vec4f[16] = [
 	vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0),
 ];
 
+const NO_EFFECT: BatchEffect = {
+	colorMatrix: mat4x4f(vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
+		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0)),
+	colorAdd: vec4f(0.0),
+	colorKey: vec4f(0.0),
+	gradientMeta: vec4f(0.0),
+	gradientParams: vec4f(0.0),
+	gradientColor0: vec4f(0.0),
+	gradientColor1: vec4f(0.0),
+	gradientColor2: vec4f(0.0),
+	gammaRatios: vec4f(0.0),
+	textParams: vec4f(0.0),
+	sourceParams: vec4f(0.0),
+	gradientStops: NO_STOPS,
+	gradientRamp: NO_COLORS,
+};
+
+function batchAt(
+	effect: BatchEffect, uv: Vec2f, color: Vec4f, pixel: Vec2f, uvDx: Vec2f, uvDy: Vec2f,
+): Vec4f {
+	return batchColor({
+		uv,
+		color,
+		srcPremult: 0.0,
+		coverageTexture: 0.0,
+		clipDistance: vec4f(1.0),
+		clipRound: vec4f(0.0),
+		clipCorners: vec4f(0.0),
+		pixel,
+	}, {
+		tex: filled(1, 1, vec4f(1.0)),
+		smp: { nearest: true, wrap: Wrap.Clamp },
+		void2d_fx: effect,
+	}, uvDx, uvDy);
+}
+
 // The batch fragment of a ramp op at `uv`, undithered and untinted, unpremultiplied back.
 function rampAt(kind: float32, focal: Vec2f, offsets: float32[], colors: Vec4f[], uv: Vec2f): Vec4f {
 	let stops: Vec4f[4] = NO_STOPS;
@@ -240,35 +277,13 @@ function rampAt(kind: float32, focal: Vec2f, offsets: float32[], colors: Vec4f[]
 	for (let i = 0; i < 16; i++) { lanes.push(i < (offsets.length as int32) ? offsets[i] : 0.0); }
 	for (let g = 0; g < 4; g++) { stops[g] = vec4f(lanes[g * 4], lanes[g * 4 + 1], lanes[g * 4 + 2], lanes[g * 4 + 3]); }
 	for (let i = 0; i < (colors.length as int32); i++) { ramp[i] = colors[i]; }
-	const out = batchColor({
-		uv,
-		color: vec4f(1.0),
-		srcPremult: 0.0,
-		coverageTexture: 0.0,
-		clipDistance: vec4f(1.0),
-		clipRound: vec4f(0.0),
-		clipCorners: vec4f(0.0),
-		pixel: vec2f(0.0, 0.0),
-	}, {
-		tex: filled(1, 1, vec4f(1.0)),
-		smp: { nearest: true, wrap: Wrap.Clamp },
-		void2d_fx: {
-			colorMatrix: mat4x4f(vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-				vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0)),
-			colorAdd: vec4f(0.0),
-			colorKey: vec4f(0.0),
-			gradientMeta: vec4f(kind, 0.0, 0.0, -1.0),
-			gradientParams: vec4f(offsets.length as float32, focal.x, focal.y, 0.0),
-			gradientColor0: vec4f(0.0),
-			gradientColor1: vec4f(0.0),
-			gradientColor2: vec4f(0.0),
-			gammaRatios: vec4f(0.0),
-			textParams: vec4f(0.0),
-			sourceParams: vec4f(0.0),
-			gradientStops: stops,
-			gradientRamp: ramp,
-		},
-	}, vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+	const out = batchAt({
+		...NO_EFFECT,
+		gradientMeta: vec4f(kind, 0.0, 0.0, -1.0),
+		gradientParams: vec4f(offsets.length as float32, focal.x, focal.y, 0.0),
+		gradientStops: stops,
+		gradientRamp: ramp,
+	}, uv, vec4f(1.0), vec2f(0.0), vec2f(0.0), vec2f(0.0));
 	return out.w > 0.0 ? vec4f(out.x / out.w, out.y / out.w, out.z / out.w, out.w) : out;
 }
 
@@ -364,7 +379,9 @@ function boxVaryings(radii: Vec4f, borders: Vec4f, params0: Vec4f, extra: Vec4f)
 	});
 }
 
-function boxColor(v: UiVaryings, p: Vec2f): Vec4f {
+function boxColor(v: UiVaryings, p: Vec2f): Vec4f { return boxColorAt(v, p, vec2f(0.0)); }
+
+function boxColorAt(v: UiVaryings, p: Vec2f, pixel: Vec2f): Vec4f {
 	const input: UiInput = {
 		vLocalHalf: vec4f(p, v.vLocalHalf.zw),
 		vUvAa: v.vUvAa,
@@ -378,7 +395,7 @@ function boxColor(v: UiVaryings, p: Vec2f): Vec4f {
 		clipDistance: vec4f(1.0),
 		clipRound: vec4f(0.0),
 		clipCorners: vec4f(0.0),
-		vPixel: vec2f(0.0),
+		vPixel: pixel,
 	};
 	return uiColor(input, {
 		uiTex: filled(1, 1, vec4f(1.0)),
@@ -513,4 +530,61 @@ test "a border of unequal sides turns its inner corner on CSS's ellipse" {
 	const tab = worstInnerCorner(vec2f(40.0, 20.0), 2.0, vec4f(1.0, 1.0, 1.0, 6.0));
 	console.log(`inner corner, worst error: ${accent} ${heavy} ${circle} ${pill} ${tab}`);
 	assert accent < 0.08 && heavy < 0.08 && circle < 0.08 && pill < 0.08 && tab < 0.08;
+}
+
+function ditheredBox(from: Vec4f, to: Vec4f): UiVaryings {
+	const v = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0, 0.0, 1.0, 2.0), to);
+	return {
+		...v, vLocalHalf: vec4f(0.0, 0.0, 512.0, 2.0), vParams1: vec4f(90.0, 0.0, 1.0, 0.0),
+		vFill: from,
+	};
+}
+
+// The rms error, in levels, of 4x4 pixel means of the box over a gray backdrop in an 8-bit target.
+function bandingOver(v: UiVaryings, backdrop: float32): float32 {
+	const from = v.vFill;
+	const to = v.vExtra;
+	let sum: float64 = 0.0;
+	for (let cell = 0; cell < 256; cell++) {
+		let seen: float64 = 0.0;
+		let exact: float64 = 0.0;
+		for (let k = 0; k < 16; k++) {
+			const at = vec2f((cell * 4 + k % 4) as float32 + 0.5, (k / 4) as float32 + 0.5);
+			const c = boxColorAt(v, at - vec2f(512.0, 2.0), at);
+			seen += Math.round((c.x + backdrop * (1.0 - c.w)) * 255.0);
+			const t = at.x / 1024.0;
+			const alpha = from.w + (to.w - from.w) * t;
+			exact += ((from.x + (to.x - from.x) * t) * alpha + backdrop * (1.0 - alpha)) * 255.0;
+		}
+		sum += (seen - exact) * (seen - exact) / 256.0;
+	}
+	return Math.sqrt(sum / 256.0) as float32;
+}
+
+test "a dithered fade averages to its exact colour over a light and a dark backdrop" {
+	const scrim = bandingOver(ditheredBox(vec4f(0.0, 0.0, 0.0, 0.25), vec4f(0.0)), 1.0);
+	const sheen = bandingOver(ditheredBox(vec4f(1.0, 1.0, 1.0, 0.0), vec4f(1.0, 1.0, 1.0, 0.08)), 0.094);
+	const panel = bandingOver(ditheredBox(vec4f(0.063, 0.063, 0.063, 1.0), vec4f(0.094, 0.094, 0.094, 1.0)), 1.0);
+	console.log(`dither, rms of 4x4 means in levels: scrim ${scrim} sheen ${sheen} panel ${panel}`);
+	assert scrim < 0.08 && sheen < 0.08 && panel < 0.025;
+}
+
+test "dither leaves an opaque fill opaque and a clear one clear" {
+	const solid = ditheredBox(vec4f(0.4, 0.4, 0.4, 1.0), vec4f(0.6, 0.6, 0.6, 1.0));
+	const clear = ditheredBox(vec4f(0.4, 0.4, 0.4, 0.0), vec4f(0.6, 0.6, 0.6, 0.0));
+	for (let k = 0; k < 16; k++) {
+		const pixel = vec2f((k % 4) as float32 + 0.5, (k / 4) as float32 + 0.5);
+		assert boxColorAt(solid, vec2f(3.0, 0.0), pixel).w == 1.0;
+		assert boxColorAt(clear, vec2f(3.0, 0.0), pixel) == vec4f(0.0);
+	}
+}
+
+test "a Graphics gradient dithers the colour its tint fades" {
+	const ramp: BatchEffect = {
+		...NO_EFFECT, gradientMeta: vec4f(1.0, 0.0, 1.0, -1.0),
+		gradientColor0: vec4f(0.0, 0.0, 0.0, 1.0), gradientColor1: vec4f(0.0, 0.0, 0.0, 1.0),
+	};
+	const at = (x: float32): float32 => batchAt(ramp, vec2f(0.5, 0.0), vec4f(1.0, 1.0, 1.0, 0.25),
+		vec2f(x, 0.5), vec2f(0.0), vec2f(0.0)).w;
+	assert at(0.5) < 0.25 && at(1.5) > 0.25;
 }

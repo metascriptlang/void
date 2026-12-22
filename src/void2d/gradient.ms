@@ -91,5 +91,5 @@ export function dither4x4(x: int32, y: int32): float32 {
 		8 => 3, 9 => 11, 10 => 1, 11 => 9,
 		12 => 15, 13 => 7, 14 => 13, _ => 5,
 	};
-	return (((index as float32) - 7.5) * (2.0 / (7.5 * 255.0))) as float32;
+	return (((index as float32) - 7.5) / (16.0 * 255.0)) as float32;
 }
