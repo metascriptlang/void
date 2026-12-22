@@ -7107,6 +7107,12 @@ and 11-degree minimax polynomials (glam 0.30.10 `sse2/quat.rs:737-779`, `math.rs
 an M3 Max: 0.70 -> 0.17 ms, no component moved by more than 3.6e-7; `math3dCheck` holds it to the sines
 at every degree of a half turn.
 
+**A clip's tracks search their key times once (2026-12-22).** `sampleNear` tries the key the last track used
+before it searches, so tracks that share their key times search once; Fox.glb's Run has 21 tracks on one
+input accessor of 25 keys. Bevy searches per curve (`bevy_math` `curve/cores.rs:675-694` at `2bddbdfd7`); the
+result is the same. `sampleCost`, 1000 foxes at their own seeks, M3 Max under load, three runs: 2.20, 2.26, 2.40
+-> 1.47, 1.48, 1.66 ms, sums equal. Not measured in a frame.
+
 **A small scene is culled in one walk (2026-12-22).** The batched cull split any number of rows into 16
 batches a thread, so 1000 rows became 200 tasks of five rows. `cullFanOut.cms` now has the reference's
 `min_batch_size` (`bevy_ecs/src/batching.rs:55` at `2bddbdfd7`), 4096 rows, and calls no task for fewer.
