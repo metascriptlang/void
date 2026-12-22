@@ -78,7 +78,7 @@ await config.loaded;                       // rejects with the entry's error
 | `requestFilesWith`: headers, cookies and the time a server may stay silent, by URL | three.js Loader.js:154, 194 @61de141; Babylon webRequest.ts:29; Godot http_request.cpp:128. The 30 s it takes by default are std's own for a native request |
 | A picture longer than the device's textures is drawn from a smaller copy and says so; its `width` and `height` stay the file's | three.js `resizeImage`, WebGLTextures.js:49-91; Babylon thinEngine.pure.ts:3366-3368 |
 | A JPEG or PNG stands as its Exif orientation says, natively too | Chrome's `createImageBitmap`, all eight compared; a WebP's is ignored, as there |
-| `maxWidth` and `maxHeight` of `loadImage`: the picture keeps its shape and is never enlarged, each size is an entry of its own, and an entry of the whole image serves every size. A KTX2 file is drawn as it is | Expo `ImageLoadOptions`, Image.types.ts:930-939 @cb88164; Flutter `ResizeImageKey`, image_provider.dart:801 @f101991 |
+| `maxWidth` and `maxHeight` of `loadImage`: the picture keeps its shape and is never enlarged, each size is an entry of its own, and an entry of the whole image serves every size. A KTX2 file is drawn as it is | Coil's `Precision.INEXACT`, MemoryCacheService.kt:126 @e297601; Expo `ImageLoadOptions`, Image.types.ts:930-939 @cb88164; Flutter `ResizeImageKey`, image_provider.dart:801 @f101991 |
 | `data:` URLs, broken base64 refused | WHATWG fetch "data: URL processor"; eleven spellings compared with Chrome |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
 | A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
@@ -87,7 +87,7 @@ await config.loaded;                       // rejects with the entry's error
 | A request without an answer is sent three more times | Babylon retryStrategy.ts:6-22 |
 | `limitIdle`, `clearIdle`, `evict`, `peek`; at most 1000 unheld entries | Flutter image_cache.dart:138-262, 498 @f101991; Godot `get_cached_ref` |
 | A failed URL is tried again by the next load | Babylon baseTexture.pure.ts:662-666; Bevy server/info.rs:275-290 |
-| One GPU texture per image and sampling | Babylon baseTexture.pure.ts:654-690 |
+| One GPU image per entry, drawn by every 2D and 3D texture of it, which stays while the entry is idle; one more for void3d's mips. Its pixels leave the program's memory once uploaded, and a lost device loads the file again | Heaps Image.toTexture and `tex.realloc`, hxd/res/Image.hx:612-658 @61ac399b; Bevy, one `GpuImage` per asset, render_asset.rs:5-50 @451aa55b1 |
 
 Where they disagree: Godot and Babylon free a decoded image with its last holder; Void keeps unheld ones up to 100 MiB, as Flutter does, because a list that scrolls back would decode them again.
 
@@ -120,12 +120,14 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - A native request with headers of its own follows no redirect and says so: std would send them to the host it leads to (`.inbox/compiler/2026-12-22-fetch-sends-authorization-to-another-host-after-a-redirect.md`). A native program has no cookies, so `credentials` changes nothing there.
 - A file kept by `useHttpFiles` is found by its URL alone, whichever user's token fetched it: call `clearHttpFiles` when the user changes.
 - A native picture longer than 16384 pixels a side is refused by name; a browser decodes any size.
+- After a lost device a native image is clear until its file has loaded again. One whose source is gone by then (a revoked `blob:` URL, a server that no longer answers) is Failed, named, and stays clear. A browser keeps its bitmap and draws at once, except for KTX2.
+- An image drawn both with void3d's mips and without them is decoded twice natively, and the second one appears once it has loaded.
 - glTF asks a client to ignore Exif in its JPEGs; Void turns them, as three.js does through the browser.
 - A native answer that names no length (`Content-Length` or chunked) is loaded and not kept: over plain http std reports a cut one as whole.
 - `asset` takes a path written out; a name made at run time is a URL or goes through `resolveUrls`. A native program keeps each name's key, because writing into it would break its signature; only a web program gets content hashes.
 - `asset` cannot package a `--target=js` program until msc writes its depfile (`.inbox/compiler/2026-12-21-msc-build-target-js-writes-no-depfile.md`); a JS program would also keep the files of dead code.
 - In an app bundle the files go where Ion's `Target.assets` puts them: `assets: [{ source: "out/<target>/assets", destination: "assets" }]` lands in `Contents/Resources/assets` on macOS, which `shippedPath` reads, the bundle root on iOS and the APK's assets on Android. Ion's generated build runs `msc build <entry>`, not the app's build.ms, so the app runs the packaging step before Gradle or Xcode, or the build stops on a missing folder (Ion's reply, `.inbox/void/2026-12-21-ion-reply-asset-files-in-app-bundles.md`).
-- On Android a shipped file is read through `readShippedFilesWith(readResource)` on the thread that loads, since Ion's `readResource` reports its status through one global. Not yet run on a device.
+- On Android a shipped file is read through `readShippedFilesWith(readResource)` on the thread that loads, since Ion's `readResource` reports its status through one global. Run on an Android phone with one 80 KB file; images and models have not been read this way on a device.
 - A `--target=js` program starts drawing before the default font arrives and lays its text out again once it has (not run: such a program that draws text does not type-check yet, `.inbox/void/2026-12-11-a-writable-span-argument-*.md`).
 - `loadFont` names no family: once loaded, `registerFace(entry.url, family, weight, style)` puts it in one.
 - A desktop program nobody packaged reads each `asset()` from the source tree, as `cargo run` does under Dioxus (core-types/src/bundled.rs @88120a7c3), so it runs on the machine that built it only. A page or a phone has no source tree: without the packaging step its files are missing, and the program names each one.
