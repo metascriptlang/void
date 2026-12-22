@@ -912,9 +912,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 	};
 }
 
-@noinline export function doorMakePipeline(description: PipelineDescriptor): uint32 {
-	const program = shaderProgram(description.shader);
-	const reflected = programs[programPlace(program)];
+@noinline function pipelineDescriptorOf(description: PipelineDescriptor): GPURenderPipelineDescriptor {
 	const layout = layoutAt(description.layout);
 	const state = description.state;
 	const srcColor = BLEND_FACTORS[state.blendSource as int32];
@@ -933,7 +931,6 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 	if (stencilRefusal != "") { stop("makePipeline: " + stencilRefusal); }
 	if (state.depthClamp) { requireFeature(Feature.DepthClipControl, "makePipeline with depthClamp"); }
 	if (state.wireframe) { requireFeature(Feature.PolygonModeLine, "makePipeline with wireframe"); }
-	const indexType = description.indexType;
 	const module: GPUShaderModule = { id: description.shader };
 	let descriptor = {
 		label: "makePipeline",
@@ -978,7 +975,20 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 			writeMask,
 		};
 	}
-	const pipeline = device.createRenderPipeline(descriptor);
+	return descriptor;
+}
+
+// device.askRenderPipeline's ticket for the pipeline doorMakePipeline(description) will make.
+@noinline export function doorAskPipeline(description: PipelineDescriptor): int32 {
+	return device.askRenderPipeline(pipelineDescriptorOf(description));
+}
+
+export function doorPipelineWaits(ticket: int32): boolean { return device.renderPipelineWaits(ticket); }
+
+@noinline export function doorMakePipeline(description: PipelineDescriptor): uint32 {
+	const reflected = programs[programPlace(shaderProgram(description.shader))];
+	const indexType = description.indexType;
+	const pipeline = device.createRenderPipeline(pipelineDescriptorOf(description));
 	if (pipeline.id == 0) { return 0; }
 	let uniformGroup: GPUBindGroup = { id: 0 };
 	if (reflected.uniformMask != 0) {
@@ -999,7 +1009,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 		samplerMask: reflected.samplerMask,
 		storageMask: reflected.storageMask,
 		uniformGroup,
-		stenciled: stencil != null,
+		stenciled: description.state.stencil != null,
 	});
 	setPipelineSlot(pipeline.id, (pipelines.length - 1) as int32);
 	return pipeline.id;

@@ -149,7 +149,7 @@ import {
 	STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
 } from "./frameSteps";
 import { BILLBOARD_INSTANCE_STRIDE } from "./billboard";
-import { PipelineCache, IndexType, devicePipelines, holdsPipeline, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, IndexType, PipelineStanding, devicePipelines, pipelineAhead, pipelineFor } from "../gpu/pipeline";
 import { DoorStorageBinding, doorAppendBufferOf } from "../gpu/doorGpu.ms";
 import { applyStorageBindings } from "../gpu/draw";
 import { TargetLayout, RenderTarget } from "../gpu/target";
@@ -2908,7 +2908,21 @@ let pipelineMemo: PipelineMemo | null = null;
 // budget is spent, then holds back each draw whose pipeline is unbuilt, as Babylon skips a submesh
 // whose effect is not ready (Meshes/mesh.pure.ts:4021-4035 @dafb8b0); one build always runs, so
 // every frame advances.
-class Precompile { until: float64 = 0.0; built: int32 = 0; held: int32 = 0; }
+class Precompile {
+	until: float64 = 0.0;
+	built: int32 = 0;
+	held: int32 = 0;
+
+	// Whether the budget holds the next build back; one it lets through is counted.
+	spent(): boolean {
+		if (this.built > 0 && performance.now() > this.until) {
+			this.held++;
+			return true;
+		}
+		this.built++;
+		return false;
+	}
+}
 
 let precompiling: Precompile | null = null;
 
@@ -2947,16 +2961,19 @@ function precompiled(
 	const p = precompiling;
 	if (p === null) { return true; }
 	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
-	const linked: int32 = material.appFamily == 0 ? builtDoorProgram(program) : appProgramOf(material, program);
-	if (linked < 0 || !holdsPipeline(context.pipelines, linked, doorLayout(layout), mesh.isIndexed(), state, targets, mesh.indexType())) {
-		if (p.built > 0 && performance.now() > p.until) {
-			p.held++;
-			return false;
-		}
-		p.built++;
+	let linked: int32 = material.appFamily == 0 ? builtDoorProgram(program) : appProgramOf(material, program);
+	const unlinked = linked < 0;
+	if (unlinked) {
+		if (p.spent()) { return false; }
+		linked = doorProgram(program);
 	}
-	const globalProgram: int32 = linked < 0 ? doorProgram(program) : linked;
-	const _pipeline: uint32 = context.pipelineOf(globalProgram, mesh, layout, state, targets);
+	const standing = pipelineAhead(context.pipelines, linked, doorLayout(layout), mesh.isIndexed(), state, targets, mesh.indexType());
+	if (standing == PipelineStanding.Waits) {
+		p.held++;
+		return false;
+	}
+	if (standing == PipelineStanding.Missing && !unlinked && p.spent()) { return false; }
+	const _pipeline: uint32 = context.pipelineOf(linked, mesh, layout, state, targets);
 	return true;
 }
 

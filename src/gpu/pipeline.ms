@@ -13,6 +13,8 @@ import {
 	makeShader,
 	uniformSlotMask,
 	makePipeline,
+	askPipeline,
+	pipelineWaits,
 	destroyShader,
 	destroyPipeline,
 	programCount,
@@ -41,6 +43,8 @@ export struct PipelineKey {
 export struct PipelineEntry {
 	key: PipelineKey;
 	pipeline: uint32;
+	// The door's askPipeline answer, 0 when it was never asked for ahead of its draw.
+	ticket: int32;
 }
 
 export interface PipelineCache {
@@ -256,8 +260,18 @@ export function devicePipelines(): PipelineCache {
 	return made;
 }
 
-// Whether pipelineFor would answer these arguments without making a pipeline.
-export function holdsPipeline(
+export enum PipelineStanding {
+	Made,
+	// Being compiled on another thread.
+	Waits,
+	// pipelineFor makes it now, from the driver's cache when it was asked for, else by compiling.
+	Missing,
+}
+
+// Where the pipeline pipelineFor would answer stands, asking for a missing one ahead of its draw
+// where the device compiles on another thread, as PlayCanvas' createAsync does for its precompile
+// (webgpu-render-pipeline.js:601-646 @e8346e7).
+export function pipelineAhead(
 	cache: PipelineCache,
 	program: int32,
 	layout: int32,
@@ -265,11 +279,22 @@ export function holdsPipeline(
 	state: RenderState,
 	targets: TargetLayout,
 	format: IndexType = IndexType.Uint16,
-): boolean {
-	if (cache.closed) { stopOnClosed("holdsPipeline"); }
+): PipelineStanding {
+	if (cache.closed) { stopOnClosed("pipelineAhead"); }
+	if (!registered(program)) { stopOnUnregisteredProgram(program); }
 	adoptContext(cache);
-	const found: int32 = cache.indexOf(pipelineKey(program, layout, indexed, state, targets.resolved(), format));
-	return found >= 0 && cache.entries[found].pipeline != 0;
+	const concrete: TargetLayout = targets.resolved();
+	const key: PipelineKey = pipelineKey(program, layout, indexed, state, concrete, format);
+	const found: int32 = cache.indexOf(key);
+	if (found >= 0 && cache.entries[found].pipeline != 0) { return PipelineStanding.Made; }
+	if (found >= 0 && cache.entries[found].ticket != 0) {
+		return pipelineWaits(cache.entries[found].ticket) ? PipelineStanding.Waits : PipelineStanding.Missing;
+	}
+	const ticket: int32 = askPipeline(describe(cache, program, layout, state, concrete, key));
+	if (ticket == 0) { return PipelineStanding.Missing; }
+	record(cache, key, 0);
+	cache.entries[cache.indexOf(key)].ticket = ticket;
+	return PipelineStanding.Waits;
 }
 
 // PipelineBuilder.lookup + the driver's makePipeline on a miss.
@@ -292,6 +317,25 @@ export function pipelineFor(
 	return buildPipeline(cache, program, layout, state, concrete, key);
 }
 
+function describe(
+	cache: PipelineCache,
+	program: int32,
+	layout: int32,
+	state: RenderState,
+	concrete: TargetLayout,
+	key: PipelineKey,
+): PipelineDescriptor {
+	const refusal: string = stencilRefusal(key);
+	if (refusal != "") { stopOnStencilTarget(refusal, key); }
+	return {
+		shader: shaderFor(cache, program),
+		layout: layout,
+		state: state,
+		targets: concrete,
+		indexType: key.indexType,
+	};
+}
+
 // The cache-miss path of pipelineFor, out of line so its pipeline description and refusal
 // message are not copied into every caller.
 @noinline function buildPipeline(
@@ -302,16 +346,7 @@ export function pipelineFor(
 	concrete: TargetLayout,
 	key: PipelineKey,
 ): uint32 {
-	const refusal: string = stencilRefusal(key);
-	if (refusal != "") { stopOnStencilTarget(refusal, key); }
-	const description: PipelineDescriptor = {
-		shader: shaderFor(cache, program),
-		layout: layout,
-		state: state,
-		targets: concrete,
-		indexType: key.indexType,
-	};
-	const pipeline: uint32 = makePipeline(description);
+	const pipeline: uint32 = makePipeline(describe(cache, program, layout, state, concrete, key));
 	if (pipeline == 0) { stopOnRefusedPipeline(key); }
 	record(cache, key, pipeline);
 	return pipeline;
@@ -517,6 +552,7 @@ export function prewarm(cache: PipelineCache, keys: Readonly<Span<PipelineKey>>)
 function forgetPipelines(cache: PipelineCache): void {
 	for (let i = 0; i < (cache.entries.length as int32); i++) {
 		cache.entries[i].pipeline = 0;
+		cache.entries[i].ticket = 0;
 	}
 	for (let i = 0; i < (cache.shaders.length as int32); i++) {
 		cache.shaders[i] = 0;

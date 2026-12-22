@@ -20,7 +20,9 @@ import {
 	doorLayoutPerInstance,
 	doorProgramLayout,
 	doorProgramCount,
+	doorAskPipeline,
 	doorMakePipeline,
+	doorPipelineWaits,
 	doorMakeImage,
 	doorMakeImageMips,
 	doorMakeCubeImage,
@@ -131,6 +133,10 @@ export function layoutPerInstance(layout: int32, buffer: int32): boolean {
 export function makePipeline(descriptor: PipelineDescriptor): uint32 {
 	return doorMakePipeline(descriptor);
 }
+
+export function askPipeline(descriptor: PipelineDescriptor): int32 { return doorAskPipeline(descriptor); }
+
+export function pipelineWaits(ticket: int32): boolean { return doorPipelineWaits(ticket); }
 
 // Levels past the first start empty; whoever asks for them draws them through makeLevelView.
 export function makeImage(
