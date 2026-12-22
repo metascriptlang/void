@@ -136,3 +136,12 @@ test("a body that ends with its connection is loaded and not kept", async () => 
 		assert.deepEqual(readdirSync(kept), []);
 	});
 });
+
+test("finishLoad answers on the spot, runs no timer of the app, and keeps the file as any load does", async () => {
+	await serving(async ({ state, ask, kept }) => {
+		assert.deepEqual(await ask("=a a"), ["=a a-1 timers 0", "a a-1"]);
+		assert.equal(files(kept).length, 1);
+		state.fault = 404;
+		assert.deepEqual(await ask("=b"), ["=b failed: HTTP 404 timers 0"]);
+	});
+});

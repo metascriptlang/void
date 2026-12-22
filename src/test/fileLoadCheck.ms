@@ -148,3 +148,35 @@ test "a shipped name holds nothing a URL reads as its own, and stays apart from 
 	assert marked.startsWith("assets/card _2_50_.") && marked.endsWith(".png") && digitsAt(marked) > 0;
 	assert marked != assetName("/game/art/card _2_50_.png");
 }
+
+test "reading a pending entry runs no timer of the app" {
+	let ran = 0;
+	setTimeout((): void => { ran++; }, 0);
+	const entry = loadFile(FIXTURE);
+	pass(5.0);
+	const _state = entry.loadState();
+	const _progress = entry.progress();
+	assert ran == 0;
+	await settled(entry);
+	assert entry.loadState() == LoadState.Ready;
+	releaseFile(entry);
+}
+
+when (!emcc && !js) {
+	import { finishLoad } from "../loader/file";
+
+	test "finishLoad settles a file before it returns and runs no timer of the app" {
+		let ran = 0;
+		setTimeout((): void => { ran++; }, 0);
+		const entry = loadFile(FIXTURE);
+		const missing = loadFile("tests/fixtures/missing.bin");
+		pass(5.0);
+		assert finishLoad(entry) == LoadState.Ready && entry.bytes()[1] == (0x50 as uint8);
+		assert finishLoad(missing) == LoadState.Failed && missing.error.length > 0;
+		assert ran == 0;
+		await settled(entry);
+		assert entry.bytes()[1] == (0x50 as uint8);
+		releaseFile(entry);
+		releaseFile(missing);
+	}
+}

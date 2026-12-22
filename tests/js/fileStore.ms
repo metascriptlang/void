@@ -1,5 +1,5 @@
 // Loads each of VOID_FILES_ASK in turn through a store kept under VOID_FILES_KEPT, and prints what came.
-// A name after "!" is evicted first; "clear" empties the store,
+// A name after "!" is evicted first, one after "=" is waited for by finishLoad; "clear" empties the store,
 // and "prefetch" asks for twenty files nobody reads and for forty it drops at once (scripts/fileStore.test.mjs, scripts/pageStore.test.mjs).
 import { clearHttpFiles, useHttpFiles } from "../../src/loader/http";
 import { FileRequest, fileCache, loadFile, prefetchFile, releaseFile, requestFilesWith } from "../../src/loader/file";
@@ -11,6 +11,7 @@ when (js) {
 	extern const asked: string from "process.env.VOID_FILES_ASK";
 } else {
 	import { env } from "std/process";
+	import { finishLoad } from "../../src/loader/file";
 	const served = env.get("VOID_FILES_URL");
 	const kept = env.get("VOID_FILES_KEPT");
 	const most = env.get("VOID_FILES_MAX");
@@ -32,6 +33,17 @@ async function main(): Promise<void> {
 			await new Promise<void>((resolve, _reject) => { setTimeout((): void => { resolve(); }, 1000); });
 			console.log("prefetch waited");
 			continue;
+		}
+		when (!js) {
+			if (word.startsWith("=")) {
+				let timers = 0;
+				setTimeout((): void => { timers++; }, 0);
+				const waited = loadFile(served + word.substring(1));
+				const _state = finishLoad(waited);
+				console.log(`${word} ${waited.error == "" ? waited.bytes().toString() : `failed: ${waited.error}`} timers ${timers}`);
+				releaseFile(waited);
+				continue;
+			}
 		}
 		const name = word.startsWith("!") ? word.substring(1) : word;
 		const url = served + name;
