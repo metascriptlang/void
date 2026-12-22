@@ -30,7 +30,8 @@ import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
 import { captureChecks } from "./tools/build/captures";
-import { Screen, readbackChecks, windowsConsole } from "./tools/build/readback";
+import { readbackChecks } from "./tools/build/readback";
+import { Screen, windowsConsole } from "./tools/build/runs";
 import { stops } from "./tools/build/stops";
 
 project({

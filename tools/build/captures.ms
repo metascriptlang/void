@@ -10,7 +10,7 @@ import {
 	path,
 	runArtifact,
 } from "std/build";
-import { Run, Screen, captured, refused } from "./readback";
+import { Run, Screen, captured, refused } from "./runs";
 
 interface Capture {
 	name: string;

@@ -1,0 +1,163 @@
+// The runner of every program that opens a window and judges itself: it is built once and run once for
+// each row, and a row says how the run must end and which lines it must print. A control row leaves
+// the feature out and must be refused by the line that names what is missing, so a check that can no
+// longer fail is itself a failure.
+import {
+	Arg,
+	BuildNode,
+	Command,
+	Executable,
+	LazyPath,
+	Optimize,
+	addArgs,
+	addArtifactArg,
+	addPrefixedOutputDirectoryArg,
+	executable,
+	path,
+	systemCommand,
+} from "std/build";
+export interface Run {
+	env?: string[];
+	says: string[];
+	// "0", "1", or "!0" for any refusal.
+	exit?: string;
+	// Why a run that is no control must be refused.
+	unbuilt?: string;
+	lines?: number;
+	line?: string;
+}
+
+// Where a run draws: into Xvfb's display on Linux, and after the session check on Windows.
+export interface Screen {
+	xvfb: string;
+	needs: BuildNode[];
+}
+
+export interface Check {
+	name: string;
+	defines?: string[];
+	release?: boolean;
+	runs: Run[];
+}
+
+const JUDGE =
+	'want=$1 count=$2 counted=$3 program=$4; shift 4; run=("$program"); ' +
+	'[ -z "$VOID_XVFB" ] || run=("$VOID_XVFB" -a -s "-screen 0 1280x1024x24" "$program"); ' +
+	'out=$("${run[@]}" 2>&1); code=$?; ' +
+	"out=${out//$'\\r'/}; printf '%s\\n' \"$out\"; " +
+	'if [ "$want" = "!0" ]; then [ $code -ne 0 ]; else [ $code -eq "$want" ]; fi || ' +
+	'{ echo "exit $code, expected $want"; exit 1; }; ' +
+	'for line in "$@"; do grep -qE -- "$line" <<< "$out" || { echo "no line matches: $line"; exit 1; }; done; ' +
+	'[ "$count" = 0 ] || [ "$(grep -cE -- "$counted" <<< "$out")" = "$count" ] || ' +
+	'{ echo "not $count lines match: $counted"; exit 1; }';
+
+export function passes(line: string, envs: string[][] = [[]]): Run[] {
+	return envs.map((env: string[]): Run => ({ env, says: [`^PASS ${line}`] }));
+}
+
+export function refused(says: string[], env: string[], exit: string = "!0"): Run {
+	return { env, says, exit };
+}
+
+// A swapchain needs a display, and ssh on Windows runs in session 0, which has none.
+const ON_THE_CONSOLE =
+	"session=$(powershell -NoProfile -Command '(Get-Process -Id $PID).SessionId' | tr -d '\\r'); " +
+	"case $session in [1-9]*) exit 0 ;; esac; " +
+	'echo "a D3D12 run needs the console session, and this is session $session (ssh is 0). Build here, then from the ' +
+	"same folder: desk.sh run --cwd <folder> -- bash -lc 'msc build readback' (~/metascript/.gate-host/README.md)\"; exit 1";
+
+export function windowsConsole(): BuildNode {
+	const check = systemCommand(["bash", "-c", ON_THE_CONSOLE], {
+		expectExitCode: 0,
+		description: "this session has a display to draw into",
+	});
+	check.hasSideEffects = true;
+	return check;
+}
+
+function judgeCommand(
+	run: Run,
+	inputs: LazyPath[],
+	screen: Screen,
+	what: string,
+	script: string,
+): Command {
+	const env: Record<string, Arg> = { VOID_QUIET_WINDOW: "1", VOID_XVFB: screen.xvfb };
+	for (const pair of run.env ?? []) {
+		const at = pair.indexOf("=");
+		env[pair.slice(0, at)] = pair.slice(at + 1);
+	}
+	const control = (run.exit ?? "0") == "0" ? "" : `, ${run.unbuilt ?? "must be refused"}`;
+	const command = systemCommand(["bash", "-c", script, "readback"], {
+		env,
+		inputs,
+		expectExitCode: 0,
+		description: [what, ...(run.env ?? [])].join(" ") + control,
+	});
+	for (const node of screen.needs) {
+		command.deps.push(node);
+	}
+	return command;
+}
+
+function addExpectations(command: Command, program: Executable, run: Run): void {
+	command.addArgs([run.exit ?? "0", String(run.lines ?? 0), run.line ?? ""]);
+	command.addArtifactArg(program);
+	command.addArgs(run.says);
+}
+
+const INTO_FRAMES = 'frames=$1; shift; mkdir -p "$frames"; export CAPTURE_PREFIX="$frames/frame"; ';
+
+// The directory the run's captures land in.
+export function captured(
+	program: Executable,
+	run: Run,
+	inputs: LazyPath[],
+	screen: Screen,
+	what: string,
+): LazyPath {
+	const command = judgeCommand(run, inputs, screen, what, INTO_FRAMES + JUDGE);
+	const frames = command.addPrefixedOutputDirectoryArg("", "frames");
+	addExpectations(command, program, run);
+	return frames;
+}
+
+export function judged(check: Check, inputs: LazyPath[], screen: Screen): BuildNode[] {
+	const program = executable({
+		entry: path(`../../tests/integration/${check.name}.ms`),
+		defines: check.defines ?? [],
+		optimize: (check.release ?? false) ? Optimize.ReleaseSafe : Optimize.Debug,
+	});
+	return check.runs.map((run: Run): BuildNode => {
+		const command = judgeCommand(run, inputs, screen, check.name, JUDGE);
+		addExpectations(command, program, run);
+		return command;
+	});
+}
+
+// answers <accepts|refuses> <exit> <printed> <wanted exit> <count> <counted> <line>
+const FAKE_RUNS =
+	'judge=$1 fake=$2/fake; mkdir -p "$2"; bad=0; ' +
+	'printf \'#!/bin/bash\\nprintf "%%b\\\\n" "$SAYS"; exit "$ENDS"\\n\' > "$fake"; chmod +x "$fake"; ' +
+	'answers() { got=refuses; ! SAYS=$3 ENDS=$2 bash -c "$judge" judge "$4" "$5" "$6" "$fake" "$7" > /dev/null || got=accepts; ' +
+	'[ $got = "$1" ] || { bad=1; echo "the judge $got exit $2 saying [$3], wanting exit $4, $5 of [$6], a line [$7]"; }; }; ' +
+	"answers accepts 1 'FAIL quad' 1 0 '' '^FAIL quad'; " +
+	"answers refuses 0 'FAIL quad' 1 0 '' '^FAIL quad'; " +
+	"answers refuses 2 'FAIL quad' 1 0 '' '^FAIL quad'; " +
+	"answers refuses 1 'FAIL load' 1 0 '' '^FAIL quad'; " +
+	"answers accepts 3 'FAIL quad' '!0' 0 '' '^FAIL quad'; " +
+	"answers refuses 0 'FAIL quad' '!0' 0 '' '^FAIL quad'; " +
+	"answers accepts 0 'PASS a\\nPASS b' 0 2 '^PASS' ''; " +
+	"answers refuses 0 'PASS a' 0 2 '^PASS' ''; " +
+	"answers refuses 0 'PASS a\\nPASS b\\nPASS c' 0 2 '^PASS' ''; " +
+	"exit $bad";
+
+export function judgeAnswers(): BuildNode {
+	const command = systemCommand(["bash", "-c", FAKE_RUNS, "judge", JUDGE], {
+		env: { VOID_XVFB: "" },
+		expectExitCode: 0,
+		description: "the judge refuses a wrong exit, another line and a wrong count",
+	});
+	const _dir = command.addPrefixedOutputDirectoryArg("", "judge");
+	return command;
+}
