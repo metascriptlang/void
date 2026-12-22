@@ -30,6 +30,7 @@ import "./labelRecolourCheck";
 import "./spriteMoveCheck";
 import "./loadTableCheck";
 import "./fileLoadCheck";
+import "./cacheScratchCheck";
 import "./shapeCacheCheck";
 import "./wrapShareCheck";
 import "./glyphRetryCheck";
