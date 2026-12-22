@@ -8228,3 +8228,22 @@ change and a growth keep the rows). `tests/integration/meshInstances.ms` draws t
 row 1 by a partial write in the next frame, and picks row 2: read back on Metal, D3D12 and WebGL2, and the
 control without the partial write fails. Cost: the kept rows are 64 bytes an instance; a whole write copies
 them once more on the CPU.
+
+## glTF texture mips (2026-12-22)
+
+A glTF sampler's mipmap filter is kept (`TextureData.mipFilter`), and a sampler that names no `minFilter`
+reads trilinear mips, as three.js does (`GLTFLoader.js:3380` @ 61de141); Godot's importer turns mips on for
+every glTF image too (`gltf_document.cpp:2291` @ e7cfa29). A file holds only the first level, and on the web a
+decoded image never reaches the CPU, so the GPU draws the others: the upload allocates the full chain and
+fills level 0, and the next `beginFrame` draws each level from the one before (`mipGeneration.ms`), after a
+context rebuild too.
+
+- **Colour averages decoded, data as stored.** One-texel black and white checks average to 188, not 128.
+  A texture only normal, metal-rough or occlusion roles read is data (`TextureData.dataTexels`).
+- **A program reads its maps through the base texture's sampler**, so a white stand-in the loader makes takes
+  the mip filter of the maps beside it.
+- **Outside glTF nothing changes**: `mipFilter` is None unless the caller sets it. The cost where it applies is a
+  third more GPU memory for the texture and one small pass per level, once.
+
+Pinned by `mipGenerationCheck` (each level read back), `gltfMaterialCheck` (sampler codes, roles) and
+`tests/integration/mipFrame.ms` (a minified quad; `VOID_MIP_OFF=1` is the control).
