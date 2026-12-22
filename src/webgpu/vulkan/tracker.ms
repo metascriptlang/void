@@ -156,7 +156,6 @@ export function writeToBuffer(ref t: StateTracker, id: uint64, rest: BufferRest,
 	if (written >= 0) {
 		t.sourceStages |= t.writtenBuffers[written].stages;
 		t.sourceAccess |= t.writtenBuffers[written].access;
-		t.targetAccess |= access;
 		t.writtenBuffers.splice(written, 1);
 	} else if (copied >= 0) {
 		t.sourceStages |= STAGE_TRANSFER;
@@ -165,6 +164,7 @@ export function writeToBuffer(ref t: StateTracker, id: uint64, rest: BufferRest,
 		t.sourceStages |= rest.stages;
 	}
 	t.targetStages |= stages;
+	t.targetAccess |= access;
 	t.writtenBuffers.push({ id: id, stages: stages, access: access, rest: rest });
 }
 

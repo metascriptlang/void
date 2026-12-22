@@ -66,7 +66,7 @@ test "a sampled texture rests in shader-read-only with its copy stages, a copy-o
 	assert copyOnly.stages == STAGE_TRANSFER;
 }
 
-test "a buffer copy waits on the target's resting reads and endPass returns it to them" {
+test "a buffer copy waits on the target's resting reads, sees the writes before them, and endPass returns it to them" {
 	let t = newTracker();
 	const staging = bufferRest((GPUBufferUsage.MAP_WRITE as int32) | (GPUBufferUsage.COPY_SRC as int32));
 	const target = bufferRest(readback());
@@ -74,7 +74,7 @@ test "a buffer copy waits on the target's resting reads and endPass returns it t
 	writeToBuffer(t, 2, target, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
 	assert t.sourceStages == target.stages;
 	assert t.targetStages == STAGE_TRANSFER;
-	assert t.sourceAccess == 0 && t.targetAccess == 0;
+	assert t.sourceAccess == 0 && t.targetAccess == ACCESS_TRANSFER_WRITE;
 	cleared(t);
 	endPass(t);
 	assert t.sourceStages == STAGE_TRANSFER;
