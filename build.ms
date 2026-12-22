@@ -30,6 +30,7 @@ import {
 import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
+import { allocations, benchCounters, modulesOff } from "./tools/build/budgets";
 import { captureChecks } from "./tools/build/captures";
 import { integrationChecks, shownWindowChecks } from "./tools/build/integration";
 import { readbackChecks } from "./tools/build/readback";
@@ -897,10 +898,137 @@ export const records = step({
 	],
 });
 
+export const budgets = step({
+	description:
+		"what void2d costs: bench counters, allocations, modules left out, web and JS sizes",
+	inputs: [
+		...benchCounters(evidence, screen),
+		...allocations(evidence),
+		modulesOff(evidence),
+		command(
+			["sh", path("scripts/wasmBudget.test.sh"), "--record"],
+			"the recorded wasm budgets are well formed; scripts/experiment-modulesWeb.sh measures them",
+			[path("scripts"), path("tests/bench")],
+		),
+		command(
+			["sh", path("scripts/jsBudget.sh")],
+			"the JS bundles stay inside tests/bench/jsBudget.txt",
+			[path("scripts"), ...evidence],
+		),
+	],
+});
+
+// The suites share out/golden, so each waits for the one before it.
+function goldenSuites(rules: string[]): BuildNode[] {
+	let before: BuildNode[] = display;
+	return rules.map((rule: string): BuildNode => {
+		const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", "-screen 0 1280x1024x24"];
+		argv.push("bash");
+		argv.push(path("scripts/goldenJudge.sh"));
+		for (const word of rule.split(" ")) {
+			argv.push(word);
+		}
+		const run = command(argv, `golden scenes: ${rule}`, [
+			path("scripts"),
+			path("docs"),
+			...evidence,
+		]);
+		for (const node of before) {
+			run.deps.push(node);
+		}
+		before = [run];
+		return run;
+	});
+}
+
+const NATIVE = hostOs == "windows" ? "d3d12" : hostOs == "macos" ? "metal" : "gl";
+export const goldens = step({
+	description: "every golden scene on this system's backend, with every module and with none",
+	inputs: goldenSuites([
+		hostOs == "windows" ? "exact d3d12" : `bound ${NATIVE}`,
+		`bare ${NATIVE}`,
+	]),
+});
+
+const IOS_SAMPLES =
+	'log=$(bash scripts/iosDevice.sh samples "${VOID_IOS_DEVICE:-auto}" 2>&1); echo "$log"; ' +
+	'for n in 1 2 4 8; do line=$(grep "^$n: " <<< "$log"); case "$line" in *"PASS view samples"*) ;; ' +
+	'"8: "*"sampleCount \'8\' is not supported"*) ;; *) echo "$n samples: ${line:-no result}"; exit 1 ;; esac; done';
+
+function onPhone(argv: Arg[], what: string): BuildNode {
+	const run = command(argv, what, [path("scripts"), ...evidence]);
+	run.hasSideEffects = true;
+	return run;
+}
+
+export const ios = step({
+	description: "the golden scenes and sample counts on an attached, unlocked iPhone or iPad",
+	inputs: [
+		onPhone(
+			["bash", path("scripts/goldenJudge.sh"), "bound", "ios"],
+			"golden scenes on the device",
+		),
+		onPhone(["bash", "-c", IOS_SAMPLES], "a host view at 1, 2, 4 and 8 samples on the device"),
+	],
+});
+
+const SAYS_PASS =
+	'out=$(sh "$1" 2>&1); code=$?; echo "$out"; [ $code -eq 0 ] && grep -q "^PASS" <<< "$out" && ' +
+	'! grep -qE "^(FAIL|SKIP)" <<< "$out"';
+
+function webChecks(): BuildNode[] {
+	const inputs = [path("scripts"), path("web"), ...evidence];
+	const built = command(
+		["sh", path("scripts/build-web.sh")],
+		"build the demo for both web backends",
+		inputs,
+	);
+	const pages = ["web-liveness", "webViews"].map((name: string): BuildNode => {
+		const run = command(
+			["bash", "-c", SAYS_PASS, "page", path(`scripts/${name}.sh`)],
+			`${name} in headless Chrome`,
+			inputs,
+		);
+		run.deps.push(built);
+		return run;
+	});
+	const store = command(
+		["node", "--test", path("scripts/pageStore.test.mjs")],
+		"the loader keeps files between visits and reads them back with the server gone",
+		inputs,
+	);
+	store.deps.push(built);
+	return [
+		command(
+			["bash", path("scripts/goldenJudge.sh"), "bound", "webgl2"],
+			"golden scenes on WebGL2",
+			inputs,
+		),
+		...pages,
+		store,
+	];
+}
+
+export const web = step({
+	description: "both web backends built and seen in headless Chrome; needs emsdk and Chrome",
+	inputs: webChecks(),
+});
+
 export const gate2d = step({
 	description:
 		"what a change to void2d, the door, a backend or the host is checked by beside the gate",
-	inputs: [integration, demo, devices, stops2d, refusals, pictures, validators, records],
+	inputs: [
+		integration,
+		demo,
+		devices,
+		stops2d,
+		refusals,
+		pictures,
+		validators,
+		records,
+		budgets,
+		goldens,
+	],
 });
 
 export const gate3d = step({

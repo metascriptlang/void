@@ -4,8 +4,7 @@
 // shared developer box produces flakes and then gets disabled, which is worse than a number
 // nobody gates.
 //
-// The bench binaries are built by scripts/gate.sh, which passes their paths in; this tool
-// runs them, so the whole perf story is one committed command.
+// `msc build budgets` builds the bench binaries and names their directory in BENCH_DIR.
 
 import { readFile } from "std/fs";
 import { execFileCapture, env } from "std/process";
@@ -17,9 +16,9 @@ let ignoredLines: int32 = 0;
 
 const BASELINE_PATH: string = "tests/bench/baseline.json";
 
-const SUFFIX: string = env.get("BENCH_SUFFIX");
+const DIR: string = env.get("BENCH_DIR");
 
-function binary(scene: string): string { return `out/bench${scene}${SUFFIX}.exe`; }
+function binary(scene: string): string { return `${DIR}/bench${scene}.exe`; }
 
 function runBench(binary: string): BenchRow[] {
 	const result = execFileCapture(binary, []);
