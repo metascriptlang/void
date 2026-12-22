@@ -200,3 +200,5 @@ int32_t vulkanHostWindowResize(uint32_t index, uint32_t width, uint32_t height) 
 void vulkanHostWindowClose(void) {}
 
 #endif
+
+int32_t voidPresentMode(void) { return 0; }
