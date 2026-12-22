@@ -89,7 +89,7 @@ import {
 } from "./frustum";
 import { recordRange } from "./clusterFrame";
 import { Bounds3D, addBounds, transformed, boundingRadius } from "./bounds";
-import { ItemCulls, clearItemCulls, writeItemCull } from "./itemCull";
+import { ItemCulls, clearItemCulls, writeItemCull, moveItemCull } from "./itemCull";
 import { Camera3D, CameraError, CameraView, rotationOfBasis } from "./camera";
 import {
 	DEFAULT_LAYERS,
@@ -119,6 +119,12 @@ export enum NodeKind {
 	Group,
 	Mesh,
 	Light,
+}
+
+enum ItemWrite {
+	None,
+	World,
+	Whole,
 }
 
 export enum LightKind {
@@ -280,10 +286,10 @@ export struct MeshInstance {
 	instanceRevision: int32;
 	notShadowCaster: boolean;
 	notShadowReceiver: boolean;
-	// The item this mesh fills in the kept list, -1 when it has none, and whether that item
-	// waits in `dirtySlots`.
+	// The item this mesh fills in the kept list, -1 when it has none, and what the next refresh
+	// writes of it: any but None waits in `dirtySlots`.
 	drawSlot: int32;
-	itemDirty: boolean;
+	itemWrite: ItemWrite;
 }
 
 // One `setFollow`: `node` takes `target`'s world as its parent's each sync. `pass` is the sync
@@ -615,7 +621,7 @@ export function addMeshNode(
 		notShadowCaster: false,
 		notShadowReceiver: false,
 		drawSlot: -1,
-		itemDirty: false,
+		itemWrite: ItemWrite.None,
 	});
 	const id: NodeId3D = newSlot(scene, NodeKind.Mesh, under, payload, local);
 	scene.meshOwners.push(id.index);
@@ -1951,7 +1957,7 @@ function descend(scene: Scene3D, row: int32, ref skipped: boolean): int32 {
 		}
 		scene.flags[index] = flags.excl(NodeFlag.PosChanged);
 		synced = synced + 1;
-		scene.markItemDirty(index);
+		scene.queueItemWrite(index, ItemWrite.World);
 		for (let at = (scene.nodes[index].children.length as int32) - 1; at >= 0; at--) {
 			scene.stack[depth] = scene.nodes[index].children[at];
 			depth = depth + 1;
@@ -2171,7 +2177,7 @@ function fillDrawList(
 		scene.itemCulls.clearItemCulls();
 		for (let row = 0; row < (scene.meshes.length as int32); row++) {
 			scene.meshes[row].drawSlot = -1;
-			scene.meshes[row].itemDirty = false;
+			scene.meshes[row].itemWrite = ItemWrite.None;
 		}
 	}
 	if (scene.root == NO_NODE_3D) { return 0; }
@@ -2340,8 +2346,14 @@ function refreshItemsSynced(scene: Scene3D, ref items: Vec<DrawItem>): int32 {
 		return fillDrawList(scene, activeLayers(scene), items, true);
 	}
 	for (const at of scene.dirtySlots) {
-		scene.meshes[scene.nodes[scene.drawNodes[at]].payload].itemDirty = false;
-		scene.rewriteItem(items, at);
+		const payload: int32 = scene.nodes[scene.drawNodes[at]].payload;
+		const write: ItemWrite = scene.meshes[payload].itemWrite;
+		scene.meshes[payload].itemWrite = ItemWrite.None;
+		if (write == ItemWrite.World) {
+			scene.moveItem(items, at);
+		} else {
+			scene.rewriteItem(items, at);
+		}
 	}
 	while ((scene.dirtySlots.length as int32) > 0) { scene.dirtySlots.pop(); }
 	for (const at of scene.lodSlots) { scene.rewriteItem(items, at); }
@@ -2349,12 +2361,22 @@ function refreshItemsSynced(scene: Scene3D, ref items: Vec<DrawItem>): int32 {
 }
 
 function markItemDirty(this scene: Scene3D, index: int32): void {
+	scene.queueItemWrite(index, ItemWrite.Whole);
+}
+
+function queueItemWrite(this scene: Scene3D, index: int32, write: ItemWrite): void {
 	if (scene.nodes[index].kind != NodeKind.Mesh) { return; }
 	const payload: int32 = scene.nodes[index].payload;
 	const slot: int32 = scene.meshes[payload].drawSlot;
-	if (slot < 0 || scene.meshes[payload].itemDirty) { return; }
-	scene.meshes[payload].itemDirty = true;
-	scene.dirtySlots.push(slot);
+	const queued: ItemWrite = scene.meshes[payload].itemWrite;
+	if (slot < 0 || queued == ItemWrite.Whole || queued == write) { return; }
+	scene.meshes[payload].itemWrite = write;
+	if (queued == ItemWrite.None) { scene.dirtySlots.push(slot); }
+}
+
+function moveItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): void {
+	items[at].world = scene.worlds[scene.drawNodes[at]];
+	scene.itemCulls.moveItemCull(at, items[at], scene.context.meshData);
 }
 
 function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): void {

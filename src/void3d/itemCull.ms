@@ -243,7 +243,6 @@ export function writeItemCull(
 		listLod(culls, at);
 		listed = true;
 	}
-	const sphere: Vec4 = sphereOf(culls, item, meshes);
 	const row: ItemCull = {
 		mesh: item.mesh.index, material: item.material.index, pair: pairFor(culls, item),
 		bin: binFor(culls, item), order: item.order, listedLod: listed,
@@ -255,15 +254,27 @@ export function writeItemCull(
 	}
 	if (at == (culls.rows.length as int32)) {
 		culls.rows.push(row);
-		culls.spheres.push(sphere);
+		culls.spheres.push(NO_SPHERE);
 	} else {
 		culls.rows[at] = row;
-		culls.spheres[at] = sphere;
 	}
 	const floats: int32 = (at + 1) * MESH_INSTANCE_STRIDE;
 	while ((culls.worldRows.length as int32) < floats) { culls.worldRows.push(0.0); }
-	writeItemRow(culls.worldRows, at, item);
 	while ((culls.marked.length as int32) <= at) { culls.marked.push(false); }
+	culls.moveItemCull(at, item, meshes);
+}
+
+// writeItemCull for an item whose world matrix alone changed: it keeps its pair and its bin, as
+// Bevy re-queues an entity for a new mesh or material and not for a new transform (451aa55b1
+// bevy_pbr/src/material.rs:912-939).
+export function moveItemCull(
+	this culls: ItemCulls,
+	at: int32,
+	item: Readonly<DrawItem>,
+	meshes: Readonly<Span<MeshData>>,
+): void {
+	culls.spheres[at] = sphereOf(culls, item, meshes);
+	writeItemRow(culls.worldRows, at, item);
 	if (!culls.marked[at]) {
 		culls.marked[at] = true;
 		culls.changed.push(at);
