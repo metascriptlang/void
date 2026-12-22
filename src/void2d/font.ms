@@ -419,6 +419,24 @@ export function addFont(path: string): Result<FontId, FontError> {
 	return Result.ok(((fonts.length as int32) - 1) as FontId);
 }
 
+// A font whose file is still on its way: the default font under an id of its own until fontArrived.
+export function awaitedFont(): FontId {
+	ensureDefaultFont();
+	fonts.push(plainFont(NOT_LOADED, DEFAULT_PATH));
+	return ((fonts.length as int32) - 1) as FontId;
+}
+
+// Gives an awaited font its own face, under `name`, which registerFace then takes as its path.
+export function fontArrived(font: FontId, name: string, bytes: uint8[]): Result<void, FontError> {
+	const index: int32 = fontIndex(font);
+	if (!pathRead(name)) { try holdBytes(name, bytes); }
+	const face = faceAtPath(name);
+	if (!face.ok) { return Result.err(FontError.NotLoaded); }
+	fonts[index] = plainFont(face.value, name);
+	forgetResolutions();
+	return Result.ok(null);
+}
+
 function weightRank(desired: int32, weight: int32): int32 {
 	if (desired >= 400 && desired <= 500) {
 		if (weight >= desired && weight <= 500) { return weight - desired; }
