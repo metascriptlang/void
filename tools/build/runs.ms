@@ -19,10 +19,11 @@ import {
 export interface Run {
 	env?: string[];
 	says: string[];
-	// "0", "1", or "!0" for any refusal.
+	// "0", "1", "!0" for any refusal, or "any".
 	exit?: string;
 	// Why a run that is no control must be refused.
 	unbuilt?: string;
+	never?: string;
 	lines?: number;
 	line?: string;
 }
@@ -41,13 +42,14 @@ export interface Check {
 }
 
 const JUDGE =
-	'want=$1 count=$2 counted=$3 program=$4; shift 4; run=("$program"); ' +
+	'want=$1 count=$2 counted=$3 never=$4 program=$5; shift 5; run=("$program"); ' +
 	'[ -z "$VOID_XVFB" ] || run=("$VOID_XVFB" -a -s "-screen 0 1280x1024x24" "$program"); ' +
 	'out=$("${run[@]}" 2>&1); code=$?; ' +
 	"out=${out//$'\\r'/}; printf '%s\\n' \"$out\"; " +
-	'if [ "$want" = "!0" ]; then [ $code -ne 0 ]; else [ $code -eq "$want" ]; fi || ' +
+	'if [ "$want" = any ]; then :; elif [ "$want" = "!0" ]; then [ $code -ne 0 ]; else [ $code -eq "$want" ]; fi || ' +
 	'{ echo "exit $code, expected $want"; exit 1; }; ' +
 	'for line in "$@"; do grep -qE -- "$line" <<< "$out" || { echo "no line matches: $line"; exit 1; }; done; ' +
+	'[ -z "$never" ] || ! grep -E -- "$never" <<< "$out" || { echo "it must not print: $never"; exit 1; }; ' +
 	'[ "$count" = 0 ] || [ "$(grep -cE -- "$counted" <<< "$out")" = "$count" ] || ' +
 	'{ echo "not $count lines match: $counted"; exit 1; }';
 
@@ -87,7 +89,7 @@ function judgeCommand(
 		const at = pair.indexOf("=");
 		env[pair.slice(0, at)] = pair.slice(at + 1);
 	}
-	const control = (run.exit ?? "0") == "0" ? "" : `, ${run.unbuilt ?? "must be refused"}`;
+	const control = ["0", "any"].includes(run.exit ?? "0") ? "" : `, ${run.unbuilt ?? "must be refused"}`;
 	const command = systemCommand(["bash", "-c", script, "readback"], {
 		env,
 		inputs,
@@ -101,7 +103,7 @@ function judgeCommand(
 }
 
 function addExpectations(command: Command, program: Executable, run: Run): void {
-	command.addArgs([run.exit ?? "0", String(run.lines ?? 0), run.line ?? ""]);
+	command.addArgs([run.exit ?? "0", String(run.lines ?? 0), run.line ?? "", run.never ?? ""]);
 	command.addArtifactArg(program);
 	command.addArgs(run.says);
 }
@@ -135,11 +137,11 @@ export function judged(check: Check, inputs: LazyPath[], screen: Screen): BuildN
 	});
 }
 
-// answers <accepts|refuses> <exit> <printed> <wanted exit> <count> <counted> <line>
+// answers <accepts|refuses> <exit> <printed> <wanted exit> <count> <counted> <line> [<never>]
 const FAKE_RUNS =
 	'judge=$1 fake=$2/fake; mkdir -p "$2"; bad=0; ' +
 	'printf \'#!/bin/bash\\nprintf "%%b\\\\n" "$SAYS"; exit "$ENDS"\\n\' > "$fake"; chmod +x "$fake"; ' +
-	'answers() { got=refuses; ! SAYS=$3 ENDS=$2 bash -c "$judge" judge "$4" "$5" "$6" "$fake" "$7" > /dev/null || got=accepts; ' +
+	'answers() { got=refuses; ! SAYS=$3 ENDS=$2 bash -c "$judge" judge "$4" "$5" "$6" "${8:-}" "$fake" "$7" > /dev/null || got=accepts; ' +
 	'[ $got = "$1" ] || { bad=1; echo "the judge $got exit $2 saying [$3], wanting exit $4, $5 of [$6], a line [$7]"; }; }; ' +
 	"answers accepts 1 'FAIL quad' 1 0 '' '^FAIL quad'; " +
 	"answers refuses 0 'FAIL quad' 1 0 '' '^FAIL quad'; " +
@@ -150,6 +152,10 @@ const FAKE_RUNS =
 	"answers accepts 0 'PASS a\\nPASS b' 0 2 '^PASS' ''; " +
 	"answers refuses 0 'PASS a' 0 2 '^PASS' ''; " +
 	"answers refuses 0 'PASS a\\nPASS b\\nPASS c' 0 2 '^PASS' ''; " +
+	"answers accepts 1 'FAIL quad' any 0 '' '^FAIL quad'; " +
+	"answers refuses 1 'FAIL quad' any 0 '' '^PASS quad'; " +
+	"answers refuses 0 'PASS a\\nLEAK b' 0 0 '' '^PASS a' '^LEAK'; " +
+	"answers accepts 0 'PASS a' 0 0 '' '^PASS a' '^LEAK'; " +
 	"exit $bad";
 
 export function judgeAnswers(): BuildNode {

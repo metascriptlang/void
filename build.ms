@@ -30,6 +30,7 @@ import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
 import { captureChecks } from "./tools/build/captures";
+import { integrationChecks, shownWindowChecks } from "./tools/build/integration";
 import { readbackChecks } from "./tools/build/readback";
 import { Screen, windowsConsole } from "./tools/build/runs";
 import { stops } from "./tools/build/stops";
@@ -450,6 +451,50 @@ export const readback = step({
 			: readbackChecks(evidence, screen),
 });
 
+export const integration = step({
+	description: "void2d, the door, host views and device loss, each with its named misuse",
+	inputs:
+		hostOs == "linux" && xvfb === ""
+			? [fail("integration on Linux draws into Xvfb: no xvfb-run on PATH")]
+			: integrationChecks(hostOs, evidence, screen),
+});
+
+export const shownWindow = step({
+	description: "how a visible, focused macOS window behaves; it takes the screen",
+	inputs:
+		hostOs == "macos"
+			? shownWindowChecks(evidence, screen)
+			: [fail("shownWindow drives AppKit; run it on a Mac nobody is using")],
+});
+
+// A windowed app never ends by itself, so one that did has drawn nothing.
+const STAYS_OPEN =
+	'"$1" & app=$!; sleep 5; if kill -0 $app 2> /dev/null; then kill $app; wait $app; exit 0; fi; ' +
+	'wait $app; echo "the demo ended by itself within 5 s, exit $?"; exit 1';
+
+function demoRuns(): BuildNode {
+	const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", "-screen 0 1280x1024x24"];
+	for (const word of ["bash", "-c", STAYS_OPEN, "demo"]) {
+		argv.push(word);
+	}
+	argv.push(executable({ entry: path("src/examples/main2d.ms") }));
+	const run = systemCommand(argv, {
+		env: { VOID_QUIET_WINDOW: "1" },
+		inputs: evidence,
+		expectExitCode: 0,
+		description: "the 2D demo builds and still runs after 5 s",
+	});
+	for (const node of display) {
+		run.deps.push(node);
+	}
+	return run;
+}
+
+export const demo = step({
+	description: "the 2D demo builds and keeps its window",
+	inputs: [demoRuns()],
+});
+
 export const captures3d = step({
 	description: "the void3d frames against the committed ones and against each other",
 	inputs:
@@ -594,6 +639,89 @@ function allocation(): BuildNode {
 export const allocation3d = step({
 	description: "void3d's frame allocates nothing, read in the emitted C",
 	inputs: [allocation()],
+});
+
+const ABORTS = "tests/aborts/cases/*.ms";
+export const stops2d = step({
+	description: "misuse of void2d, the door and the device stops and names the call",
+	inputs: each(
+		ABORTS,
+		glob(ABORTS),
+		(file: LazyPath): BuildNode =>
+			stops(file, text(file), readByTests, opensWindow(text(file)) ? display : []),
+	),
+});
+
+// The first line of a file holds `// expect: <line>:<column> <message>`, or `ok`.
+const REFUSES =
+	'source=$1 name=$2 define=$3; want=$(sed -n "1s#^// expect: ##p" "$source" | tr -d "\\r"); ' +
+	'[ -n "$want" ] || { echo "$name expects nothing"; exit 1; }; ' +
+	'log=$("$MSC" check --colors=off $define "$source" 2>&1); code=$?; ' +
+	'if [ "$want" = ok ]; then [ $code -eq 0 ] || { grep "^error: " <<< "$log"; exit 1; }; exit 0; fi; ' +
+	'at=$(grep -A1 "^error: " <<< "$log" | grep -A1 -m1 -F -- "${want#* }" | sed -n "s/.*--> //p" | tr "\\\\" /); ' +
+	'[ $code -ne 0 ] && [[ $at == *"$name:${want%% *}" ]] || ' +
+	'{ echo "$name was not refused at $want, exit $code, got: $at"; grep -A1 "^error: " <<< "$log"; exit 1; }';
+
+function refusedByCheck(file: LazyPath, define: string): BuildNode {
+	return command(
+		["bash", "-c", REFUSES, "refusal", file, file.sub, define],
+		`msc check answers ${file.sub}`,
+	);
+}
+
+const REFUSALS = "tests/refusals/*.ms";
+const REFUSALS_ES3 = "tests/refusals/webgl2/*.ms";
+export const refusals = step({
+	description: "shaders the macros refuse, at the line and with the message each file names",
+	inputs: [
+		...each(REFUSALS, glob(REFUSALS), (file: LazyPath): BuildNode => refusedByCheck(file, "")),
+		...each(
+			REFUSALS_ES3,
+			glob(REFUSALS_ES3),
+			(file: LazyPath): BuildNode => refusedByCheck(file, "-d:webgl2"),
+		),
+	],
+});
+
+const NO_SKIP =
+	'out=$("$MSC" test --colors=off "$@" 2>&1); code=$?; printf "%s\\n" "$out"; ' +
+	'[ $code -eq 0 ] && grep -qE "^ +Tests +[0-9]+ passed \\([0-9]+\\)\\s*$" <<< "$out" || ' +
+	'{ echo "exit $code, without a line that says every test passed"; exit 1; }';
+
+function onDevice(name: string, define: string): BuildNode {
+	const argv: Arg[] = ["bash", "-c", NO_SKIP, "device", ownCache(name)];
+	if (define !== "") {
+		argv.push(define);
+	}
+	argv.push(path(`src/test/${name}.ms`));
+	return command(argv, `test ${name} on this system's device`);
+}
+
+const DEVICE_TESTS: string[][] =
+	hostOs == "windows"
+		? [
+				["webgpuD3d12Check", ""],
+				["doorZeroHandleCheck", ""],
+				["doorComputeCheck", ""],
+				["doorUniformCheck", ""],
+				["doorStencilCheck", ""],
+				["pipelinePrewarmCheck", ""],
+				["shaderBytecodeRefusalCheck", ""],
+				["webgpuGlCheck", "-d:voidGlCore"],
+				["depthClampGlCheck", "-d:voidGlCore"],
+				["wireframeGlCheck", "-d:voidGlCore"],
+				["webgpuVulkanCheck", "-d:voidVulkan"],
+			]
+		: hostOs == "macos"
+			? [["webgpuMetalCheck", ""], ["doorUniformCheck", ""]]
+			: [];
+
+export const devices = step({
+	description: "each backend of this system on its own device, no test skipped",
+	inputs:
+		DEVICE_TESTS.length > 0
+			? DEVICE_TESTS.map((row: string[]): BuildNode => onDevice(row[0], row[1]))
+			: [fail(`devices names no backend test for ${hostOs}: run it on Windows and on a Mac`)],
 });
 
 const CASES = "tests/oracle/*.cases";
