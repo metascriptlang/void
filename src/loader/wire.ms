@@ -98,7 +98,8 @@ export function readValueList<T>(from: WireReader, witness: T | null): T[] {
 
 export function readMaybe<T>(from: WireReader, witness: T | null): T | null {
 	if (!from.flag()) { return null; }
-	return wireRead(from, witness);
+	const value: T = wireRead(from, witness);
+	return value;
 }
 
 export function readMaybes<T>(from: WireReader, witness: T | null): Vec<T | null> {
