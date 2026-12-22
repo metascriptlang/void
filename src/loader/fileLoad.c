@@ -10,20 +10,22 @@ EM_JS_DEPS(voidFileLoad, "$UTF8ToString,$stringToUTF8");
 // status is an answer. The body is read by chunks for its progress (three.js FileLoader.js:159-197).
 // The total may be the length of a compressed body: from another origin a page cannot see that it is
 // (Godot http_client_web.cpp:154-164), so once more arrives than the total the last ratio stands, and
-// only a file that is all there answers 1.
+// only a file that is all there answers 1. A server that sends nothing for the file's timeout did not
+// answer either.
 EM_JS(void, voidFilesOpen, (void), {
 	if (Module.voidFiles) return;
 	const files = Module.voidFiles = { running: 0, inFlight: 0, waiting: [], next: 0, byId: new Map() };
-	const body = async (file, response) => {
+	const body = async (file, response, heard) => {
 		const spelled = response.headers.get('content-encoding') ? 0 : response.headers.get('content-length');
 		const total = Number(response.headers.get('x-file-size') || spelled) || 0;
-		if (!response.body || !total) return response.arrayBuffer();
+		if (!response.body) return response.arrayBuffer();
 		const reader = response.body.getReader();
-		let bytes = new Uint8Array(total);
+		let bytes = new Uint8Array(total || 65536);
 		let received = 0;
 		for (;;) {
 			const { done, value } = await reader.read();
 			if (done) break;
+			heard();
 			if (received + value.length > bytes.length) {
 				const grown = new Uint8Array(Math.max(bytes.length * 2, received + value.length));
 				grown.set(bytes.subarray(0, received));
@@ -49,23 +51,27 @@ EM_JS(void, voidFilesOpen, (void), {
 			if (kept) return kept;
 		}
 		for (let attempt = 0; ; attempt++) {
-			let response = null;
+			if (file.dropped) throw new Error('dropped');
+			const request = file.request = new AbortController();
+			let silence = 0;
+			const heard = () => { clearTimeout(silence); silence = setTimeout(() => request.abort(), file.timeout); };
+			heard();
 			try {
-				response = await fetch(file.url, { mode: 'cors', credentials: 'same-origin', cache: file.cache, signal: file.abort.signal });
+				const response = await fetch(file.url, { mode: 'cors', credentials: file.credentials, headers: file.headers, cache: file.cache, signal: request.signal });
 				if (!response.ok) { file.status = response.status; throw new Error('HTTP ' + response.status); }
 				file.type = response.headers.get('content-type') || "";
-				const bytes = await body(file, response);
+				const bytes = await body(file, response, heard);
 				if (store) store.keep(file.url, file.type, bytes);
 				return bytes;
 			} catch (error) {
-				if (!file.abort.signal.aborted && (!file.status || file.status > 499)) {
+				clearTimeout(silence);
+				if (!file.dropped && (!file.status || file.status > 499)) {
 					const kept = await keptCopy();
 					if (kept) return kept;
 				}
-				if (file.status || file.abort.signal.aborted || attempt >= file.retries) throw error;
+				if (file.status || file.dropped || attempt >= file.retries) throw error;
 				await new Promise((again) => setTimeout(again, file.retryDelay * 2 ** attempt));
-				if (file.abort.signal.aborted) throw error;
-			}
+			} finally { clearTimeout(silence); }
 		}
 	};
 	files.run = (file) => {
@@ -80,7 +86,7 @@ EM_JS(void, voidFilesOpen, (void), {
 	};
 	files.add = (url) => {
 		const id = ++files.next;
-		const file = { id, url, state: 0, status: 0, progress: 0, type: "", bytes: null, abort: new AbortController() };
+		const file = { id, url, state: 0, status: 0, progress: 0, type: "", bytes: null, dropped: false, request: null };
 		file.body = new Promise((arrived, refused) => { file.arrived = arrived; file.refused = refused; });
 		file.body.catch(() => {});
 		files.byId.set(id, file);
@@ -171,11 +177,14 @@ void voidFilesClear(void) { voidFilesOpen(); jsVoidFilesClear(); }
 EM_JS(int32_t, jsVoidFilesClearing, (void), { return Module.voidFiles.clearing || 0; });
 int32_t voidFilesClearing(void) { return jsVoidFilesClearing(); }
 
-EM_JS(int32_t, voidFileFetch, (const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate), {
+EM_JS(int32_t, voidFileFetch, (const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate, const char *headers, const char *credentials, int32_t timeout), {
 	const files = Module.voidFiles;
 	const file = files.add(UTF8ToString(Number(url)));
 	file.retries = retries;
 	file.retryDelay = retryDelay;
+	file.headers = UTF8ToString(Number(headers)).split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1)]);
+	file.credentials = UTF8ToString(Number(credentials));
+	file.timeout = timeout;
 	file.cache = revalidate ? 'no-cache' : 'default';
 	if (queued) {
 		files.inFlight = inFlight;
@@ -187,9 +196,9 @@ EM_JS(int32_t, voidFileFetch, (const char *url, int32_t queued, int32_t inFlight
 	return file.id;
 });
 
-int32_t voidFileStart(const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate) {
+int32_t voidFileStart(const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate, const char *headers, const char *credentials, int32_t timeout) {
 	voidFilesOpen();
-	return voidFileFetch(url, queued, inFlight, retries, retryDelay, revalidate);
+	return voidFileFetch(url, queued, inFlight, retries, retryDelay, revalidate, headers, credentials, timeout);
 }
 
 EM_JS(void, jsVoidFileHurry, (int32_t id), {
@@ -233,7 +242,8 @@ EM_JS(void, jsVoidFileDrop, (int32_t id), {
 	files.byId.delete(id);
 	const at = files.waiting.indexOf(file);
 	if (at >= 0) files.waiting.splice(at, 1);
-	file.abort.abort();
+	file.dropped = true;
+	if (file.request) file.request.abort();
 });
 void voidFileDrop(int32_t id) { jsVoidFileDrop(id); }
 

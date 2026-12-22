@@ -49,6 +49,20 @@ async function serving(build, use) {
 		response.setHeader("access-control-allow-origin", "*");
 		response.setHeader("cache-control", "no-store");
 		response.setHeader("vary", "*");
+		if (name.startsWith("private")) {
+			response.setHeader("access-control-allow-origin", request.headers.origin ?? "*");
+			response.setHeader("access-control-allow-credentials", "true");
+			response.setHeader("access-control-allow-headers", "authorization, x-app");
+			if (request.method === "OPTIONS") { response.end(); return; }
+			const { authorization, cookie, "x-app": app } = request.headers;
+			response.setHeader("set-cookie", `seen=${name}`);
+			response.end(`${authorization} ${app} ${cookie}`);
+			return;
+		}
+		if (/^(silent|stalled)/.test(name) && state.asked.filter((asked) => asked === name).length < 2) {
+			if (name.startsWith("stalled")) response.write("half");
+			return;
+		}
 		if (state.fault) { response.statusCode = state.fault; response.end("fault"); return; }
 		response.end(name.startsWith("big") ? Buffer.alloc(8 << 20, "x") : `${name}-${state.version}`);
 	};
@@ -116,6 +130,21 @@ for (const build of Object.keys(builds)) {
 			state.version = 2;
 			assert.deepEqual((await visit("a !a a")).said, ["a a-1", "!a a-2", "a a-2"]);
 			assert.deepEqual(state.asked, ["a"]);
+		});
+	});
+
+	test(`${build}: a request carries the headers and cookies the app gives it`, async () => {
+		await serving(build, async ({ visit }) => {
+			const { said } = await visit("private1 private2");
+			assert.match(said[0], /^private1 Bearer token void /);
+			assert.equal(said[1], "private2 Bearer token void seen=private1");
+		});
+	});
+
+	test(`${build}: a server that sends nothing for the timeout, at first or midway, is asked again`, async () => {
+		await serving(build, async ({ state, visit }) => {
+			assert.deepEqual((await visit("silent stalled")).said, ["silent silent-1", "stalled stalled-1"]);
+			assert.deepEqual(state.asked, ["silent", "silent", "stalled", "stalled"]);
 		});
 	});
 

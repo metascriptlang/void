@@ -2,7 +2,7 @@
 // A name after "!" is evicted first; "clear" empties the store,
 // and "prefetch" asks for twenty files nobody reads and for forty it drops at once (scripts/fileStore.test.mjs, scripts/pageStore.test.mjs).
 import { clearHttpFiles, useHttpFiles } from "../../src/loader/http";
-import { fileCache, loadFile, prefetchFile, releaseFile } from "../../src/loader/file";
+import { FileRequest, fileCache, loadFile, prefetchFile, releaseFile, requestFilesWith } from "../../src/loader/file";
 
 when (js) {
 	extern const served: string from "process.env.VOID_FILES_URL";
@@ -18,6 +18,10 @@ when (js) {
 }
 
 useHttpFiles(kept, { maxBytes: parseInt(most) });
+requestFilesWith((url: string): FileRequest => {
+	if (url.includes("private")) { return { headers: { authorization: "Bearer token ", "x-app": "void" }, credentials: "include" }; }
+	return url.includes("silent") || url.includes("stalled") ? { timeout: 300 } : {};
+});
 
 async function main(): Promise<void> {
 	for (const word of asked.split(" ")) {

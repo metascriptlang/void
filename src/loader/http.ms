@@ -23,7 +23,7 @@ when (!emcc && !js) {
 	} from "std/fs";
 	import { sha256 } from "std/crypto/sha256";
 	import { LoadState } from "./load";
-	import { PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, RemoteFile, readRemoteFilesWith } from "./file";
+	import { PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, RemoteFile, RequestLines, readRemoteFilesWith } from "./file";
 
 	struct Answer {
 		status: int32;
@@ -60,16 +60,22 @@ when (!emcc && !js) {
 		return answered(200, "", found.value);
 	}
 
-	// Asks whether the copy the note describes is still current; a copy without a note is asked for whole.
-	function conditional(kept: string): FetchOptions {
+	// With `revalidate`, asks whether the copy the note describes is still current; a copy without a note
+	// is asked for whole. std would hand the app's headers to whatever host a redirect names
+	// (.inbox/compiler/2026-12-22-fetch-sends-authorization-*), so a request with any follows none.
+	function requestOf(request: RequestLines, kept: string, revalidate: boolean): FetchOptions {
 		const headers = createHeaders();
-		if (kept != "" && isFile(kept)) {
+		for (const line of request.headers.split("\n")) {
+			const colon = line.indexOf(":") as int32;
+			if (colon > 0) { setHeader(headers, line.substring(0, colon), line.substring(colon + 1)); }
+		}
+		if (revalidate && kept != "" && isFile(kept)) {
 			const note = readFile(kept + NOTE);
 			const lines = note.ok ? note.value.split("\n") : [];
 			if (lines.length > 0 && lines[0] != "") { setHeader(headers, "if-none-match", lines[0]); }
 			if (lines.length > 1 && lines[1] != "") { setHeader(headers, "if-modified-since", lines[1]); }
 		}
-		return { method: "GET", body: "", headers: headers, timeout: DEFAULT, maxRedirects: DEFAULT };
+		return { method: "GET", body: "", headers: headers, timeout: request.timeout, maxRedirects: request.headers == "" ? DEFAULT : 0 };
 	}
 
 	// Without either header a body ends when the connection does, so one cut short looks whole
@@ -79,12 +85,12 @@ when (!emcc && !js) {
 	}
 
 	// On the pool, because looking up a name and connecting block (std/core/fetch).
-	function ask(url: string, kept: string, partial: string, revalidate: boolean): Answer {
+	function ask(url: string, kept: string, partial: string, revalidate: boolean, request: RequestLines): Answer {
 		if (!revalidate) {
 			const copy = keptCopy(kept);
 			if (copy !== null) { return copy; }
 		}
-		const response = revalidate ? fetchSync(url, conditional(kept)) : fetchSync(url);
+		const response = fetchSync(url, requestOf(request, kept, revalidate));
 		if (!response.ok) {
 			const copy = keptCopy(kept);
 			if (copy !== null) { return copy; }
@@ -100,6 +106,9 @@ when (!emcc && !js) {
 		if (status == 304 || status > 499) {
 			const copy = keptCopy(kept);
 			if (copy !== null) { return copy; }
+		}
+		if (status > 299 && status < 400 && request.headers != "") {
+			return answered(status, "it redirects, and a native request with headers of its own follows no redirect", Buffer.alloc(0));
 		}
 		if (status < 200 || status > 299) { return answered(status, `HTTP ${status}`, Buffer.alloc(0)); }
 		const bytes = response.value.bytes;
@@ -199,15 +208,17 @@ when (!emcc && !js) {
 		private url: string;
 		private kept: string;
 		private revalidate: boolean;
+		private request: RequestLines;
 		private attempt: int32 = 0;
 		private abandoned: boolean = false;
 
-		constructor(url: string, kept: string, queued: boolean, revalidate: boolean) {
+		constructor(url: string, kept: string, queued: boolean, revalidate: boolean, request: RequestLines) {
 			super();
 			this.url = url;
 			this.kept = kept;
 			this.queued = queued;
 			this.revalidate = revalidate;
+			this.request = request;
 			this.standInLine();
 		}
 
@@ -232,9 +243,10 @@ when (!emcc && !js) {
 			const url = this.url;
 			const kept = this.kept;
 			const revalidate = this.revalidate;
+			const request = this.request;
 			asked++;
 			const partial = `${kept}.${performance.now()}-${asked}${PART}`;
-			const answer = await spawn((): Answer => ask(url, kept, partial, revalidate));
+			const answer = await spawn((): Answer => ask(url, kept, partial, revalidate, request));
 			running--;
 			keepWithin(answer.added);
 			if (answer.error == "") {
@@ -259,8 +271,8 @@ when (!emcc && !js) {
 		keptIn = directory;
 		keepAtMost = options.maxBytes ?? 0;
 		keptBytes = NOT_COUNTED;
-		readRemoteFilesWith((url: string, queued: boolean, revalidate: boolean): RemoteFile => new HttpFile(
-			url, directory == "" ? "" : `${directory}/${sha256(url.asBytes()).toHex()}`, queued, revalidate));
+		readRemoteFilesWith((url: string, queued: boolean, revalidate: boolean, request: RequestLines): RemoteFile => new HttpFile(
+			url, directory == "" ? "" : `${directory}/${sha256(url.asBytes()).toHex()}`, queued, revalidate, request));
 	}
 
 	// Removes every kept file (Expo's clearDiskCache); loaded entries keep what they read.

@@ -28,6 +28,55 @@ export function resolveUrls(resolve: (url: string) => string): void {
 	resolver = resolve;
 }
 
+// What a request for a file says beside its URL, named as fetch names it (three.js Loader
+// setRequestHeader and setWithCredentials @61de141, Godot HTTPRequest.timeout @e7cfa29).
+export interface FileRequest {
+	headers?: Record<string, string>;
+	// Whether a page sends its cookies to another origin; a native program has none.
+	credentials?: "omit" | "same-origin" | "include";
+	// How many milliseconds a server may send nothing before it is asked again.
+	timeout?: int32;
+}
+
+// std's own limit for a native request, so a page gives up on a silent server as soon.
+const SILENT_MS: int32 = 30000;
+
+let describer: (url: string) => FileRequest = (url: string): FileRequest => ({});
+
+// Says how each URL asked for from now on is requested. It is asked for every URL, so a token goes
+// only to the server it is for.
+export function requestFilesWith(describe: (url: string) => FileRequest): void {
+	describer = describe;
+}
+
+// A FileRequest as every backend takes it: `headers` holds a "name:value" line each.
+export struct RequestLines {
+	headers: string;
+	credentials: string;
+	timeout: int32;
+}
+
+function requestLines(url: string): RequestLines {
+	const request = describer(url);
+	const lines: string[] = [];
+	const headers = request.headers;
+	if (headers !== undefined) {
+		for (const [name, value] of headers) {
+			const line = `${name}:${value.trim()}`;
+			if (line.includes("\n") || line.includes("\r")) {
+				console.log(`requestFilesWith gives ${url} a header ${name} with a line break in it`);
+				unreachable;
+			}
+			lines.push(line);
+		}
+	}
+	return {
+		headers: lines.join("\n"),
+		credentials: request.credentials ?? "same-origin",
+		timeout: request.timeout ?? SILENT_MS,
+	};
+}
+
 function hexDigit(code: int32): int32 {
 	if (code >= 48 && code <= 57) { return code - 48; }
 	if (code >= 65 && code <= 70) { return code - 55; }
@@ -91,7 +140,10 @@ when (emcc) {
 			super(url);
 			when (voidLiveAssets) { noteRead(url); }
 			const revalidate = takeOutdated(url);
-			this.source = voidFileStart(resolver(url), queued ? 1 : 0, PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, revalidate ? 1 : 0);
+			const source = resolver(url);
+			const request = requestLines(source);
+			this.source = voidFileStart(source, queued ? 1 : 0, PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, revalidate ? 1 : 0,
+				request.headers, request.credentials, request.timeout);
 		}
 
 		settle(): void {
@@ -152,14 +204,17 @@ when (emcc) {
 
 	extern function pageAbort(): PageAbort from "new AbortController()";
 	extern function pageBytes(body: PageBytes): Uint8Array from "new Uint8Array(#)";
-	extern function pageFetch(url: string, cache: string, abort: PageAbort): Promise<PageResponse>
-		from "fetch(#, { mode: 'cors', credentials: 'same-origin', cache: #, signal: #.signal })";
-	extern function pageAborted(abort: PageAbort): boolean from "#.signal.aborted";
+	extern function pageFetch(url: string, cache: string, abort: PageAbort, credentials: string, headers: string): Promise<PageResponse>
+		from "fetch(#, { mode: 'cors', cache: #, signal: #.signal, credentials: #, headers: #.split('\\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1)]) })";
 	extern function pageProgress(): PageProgress from "({ ratio: 0 })";
-	// The body by chunks, for its progress, when the server says how long it is; the total as in
+	// Aborts the request once nothing has come for `ms`; pageBody says when something does.
+	extern function pageListen(progress: PageProgress, abort: PageAbort, ms: int32): void
+		from "((progress, abort, ms) => { progress.heard = () => { clearTimeout(progress.timer); progress.timer = setTimeout(() => abort.abort(), ms); }; progress.heard(); })(#, #, #)";
+	extern function pageListened(progress: PageProgress): void from "clearTimeout(#.timer)";
+	// The body by chunks, for its progress when the server says how long it is; the total as in
 	// fileLoad.c.
 	extern function pageBody(response: PageResponse, progress: PageProgress): Promise<PageBytes>
-		from "(async (response, progress) => { const spelled = response.headers.get('content-encoding') ? 0 : response.headers.get('content-length'); const total = Number(response.headers.get('x-file-size') || spelled) || 0; if (!response.body || !total) return response.arrayBuffer(); const reader = response.body.getReader(); const parts = []; let received = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); received += value.length; if (received < total) progress.ratio = received / total; } return new Blob(parts).arrayBuffer(); })(#, #)";
+		from "(async (response, progress) => { const spelled = response.headers.get('content-encoding') ? 0 : response.headers.get('content-length'); const total = Number(response.headers.get('x-file-size') || spelled) || 0; if (!response.body) return response.arrayBuffer(); const reader = response.body.getReader(); const parts = []; let received = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; progress.heard(); parts.push(value); received += value.length; if (received < total) progress.ratio = received / total; } return new Blob(parts).arrayBuffer(); })(#, #)";
 	extern function pageWait(ms: int32): Promise<void> from "new Promise((done) => setTimeout(done, #))";
 	extern function pageObjectUrl(bytes: Buffer): string from "URL.createObjectURL(new Blob([#]))";
 	extern function pageRevokeObjectUrl(url: string): void from "URL.revokeObjectURL(#)";
@@ -197,9 +252,11 @@ when (emcc) {
 		running++;
 		if (entry.cache == "default" && namesServer(entry.source)) { await takeKept(entry); }
 		let attempt = 0;
-		while (entry.state == LoadState.Pending) {
+		while (entry.state == LoadState.Pending && !entry.dropped) {
+			entry.abort = pageAbort();
+			pageListen(entry.received, entry.abort, entry.request.timeout);
 			try {
-				const response = await pageFetch(entry.source, entry.cache, entry.abort);
+				const response = await pageFetch(entry.source, entry.cache, entry.abort, entry.request.credentials, entry.request.headers);
 				if (response.ok) {
 					const body = await pageBody(response, entry.received);
 					arrived(entry, body);
@@ -209,15 +266,17 @@ when (emcc) {
 					entry.state = LoadState.Failed;
 				}
 			} catch (e) {
-				if (!pageAborted(entry.abort) && await takeKept(entry)) { break; }
-				if (attempt < RETRIES && !pageAborted(entry.abort)) { await pageWait(RETRY_DELAY_MS * 2 ** attempt); }
-				if (attempt >= RETRIES || pageAborted(entry.abort)) {
+				pageListened(entry.received);
+				if (!entry.dropped && await takeKept(entry)) { break; }
+				if (attempt < RETRIES && !entry.dropped) { await pageWait(RETRY_DELAY_MS * 2 ** attempt); }
+				if (attempt >= RETRIES || entry.dropped) {
 					entry.error = "network or CORS failure";
 					entry.state = LoadState.Failed;
 				}
 				attempt++;
 			}
 		}
+		pageListened(entry.received);
 		running--;
 		pump();
 	}
@@ -247,13 +306,16 @@ when (emcc) {
 		read: Buffer = Buffer.alloc(0);
 		abort: PageAbort = pageAbort();
 		received: PageProgress = pageProgress();
+		dropped: boolean = false;
 		source: string;
+		request: RequestLines;
 		cache: string;
 
 		constructor(url: string, queued: boolean) {
 			super(url);
 			when (voidLiveAssets) { noteRead(url); }
 			this.source = resolver(url);
+			this.request = requestLines(this.source);
 			this.cache = takeOutdated(url) ? "no-cache" : "default";
 			if (queued) { waiting.push(this); pump(); } else { run(this); }
 		}
@@ -267,6 +329,7 @@ when (emcc) {
 
 		drop(): void {
 			waiting = waiting.filter((other: FileEntry): boolean => other !== this);
+			this.dropped = true;
 			this.abort.abort();
 			this.read = Buffer.alloc(0);
 		}
@@ -412,9 +475,9 @@ when (emcc) {
 		return entry.state;
 	}
 
-	let openRemote: ((url: string, queued: boolean, revalidate: boolean) => RemoteFile) | null = null;
+	let openRemote: ((url: string, queued: boolean, revalidate: boolean, request: RequestLines) => RemoteFile) | null = null;
 
-	export function readRemoteFilesWith(open: (url: string, queued: boolean, revalidate: boolean) => RemoteFile): void {
+	export function readRemoteFilesWith(open: (url: string, queued: boolean, revalidate: boolean, request: RequestLines) => RemoteFile): void {
 		openRemote = open;
 	}
 
@@ -452,7 +515,7 @@ when (emcc) {
 				if (open === null) {
 					this.fail("call useHttpFiles (loader/http.ms) to load from a server");
 				} else {
-					this.remote = open(source, queued, revalidate);
+					this.remote = open(source, queued, revalidate, requestLines(source));
 				}
 				return;
 			}

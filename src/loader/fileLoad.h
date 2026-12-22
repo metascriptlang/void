@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-int32_t voidFileStart(const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate);
+int32_t voidFileStart(const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate, const char *headers, const char *credentials, int32_t timeout);
 void voidFileHurry(int32_t id);
 int32_t voidFileState(int32_t id);
 int32_t voidFileHttpStatus(int32_t id);

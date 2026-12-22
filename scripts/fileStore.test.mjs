@@ -25,6 +25,9 @@ async function serving(use) {
 		const conditions = [request.headers["if-none-match"], request.headers["if-modified-since"]];
 		state.asked.push([request.url.slice(1), ...conditions.filter(Boolean)].join(" "));
 		if (state.fault) { response.statusCode = state.fault; response.end("fault"); return; }
+		if (request.url === "/silent" && state.asked.length < 2) return;
+		if (request.url === "/private") { response.end(`${request.headers.authorization} ${request.headers["x-app"]}`); return; }
+		if (request.url === "/privateMoved") { response.statusCode = 302; response.setHeader("location", "/private"); response.end(); return; }
 		const tag = `"v${state.version}"`;
 		response.setHeader("etag", tag);
 		response.setHeader("last-modified", "Tue, 22 Dec 2026 00:00:00 GMT");
@@ -113,6 +116,16 @@ test("prefetched files all arrive though nobody reads them, and a dropped load i
 		assert.equal(state.asked.filter((name) => name.startsWith("held")).length, 20);
 		const dropped = state.asked.filter((name) => name.startsWith("dropped")).length;
 		assert.ok(dropped <= 6, `${dropped} dropped loads were sent`);
+	});
+});
+
+test("a request carries the app's headers and follows no redirect with them; a silent server is asked again", async () => {
+	await serving(async ({ state, ask }) => {
+		assert.deepEqual(await ask("silent private privateMoved"), [
+			"silent silent-1", "private Bearer token void",
+			"privateMoved failed: it redirects, and a native request with headers of its own follows no redirect",
+		]);
+		assert.deepEqual(state.asked, ["silent", "silent", "private", "privateMoved"]);
 	});
 });
 
