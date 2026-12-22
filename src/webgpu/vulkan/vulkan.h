@@ -320,6 +320,24 @@ int32_t vulkanRenderPipelineCreate(
 	float depthBiasSlope,
 	float depthBiasClamp,
 	uint64_t *pipeline);
+uint32_t vulkanWarmGeneration(void);
+void vulkanRenderPipelineWarm(
+	uint32_t generation,
+	uint64_t layout,
+	uint64_t renderPass,
+	uint64_t vertexModule,
+	const char *vertexEntry,
+	uint64_t fragmentModule,
+	const char *fragmentEntry,
+	const uint32_t *state,
+	const uint32_t *vertex,
+	uint32_t bufferCount,
+	uint32_t attributeCount,
+	const uint32_t *targets,
+	uint32_t targetCount,
+	float depthBiasSlope,
+	float depthBiasClamp);
+void vulkanWarmStop(void);
 int32_t vulkanPipelineCacheCreate(const uint8_t *data, uint64_t bytes);
 void vulkanPipelineCacheHeader(uint8_t *header);
 uint64_t vulkanPipelineCacheSize(void);

@@ -1304,6 +1304,11 @@ function checkAttribute(shader: int32, location: int32): void {
 	stopOnMember("vertex attribute shaderLocation (absent from the shader reflection)", `${location}`);
 }
 
+// Pipelines are made at createRenderPipeline here, so no draw waits for one.
+export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int32 { return 0; }
+
+export function renderPipelineWaits(_ticket: int32): boolean { return false; }
+
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
 	checkedRenderModule(shaders[s].compute != null);

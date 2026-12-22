@@ -77,6 +77,7 @@ import {
 	stopOnVulkan,
 } from "./resources";
 import { ScreenTurn, turned } from "./turn";
+import { PipelineWords, giveUpPipelines } from "./warmPipelines";
 import {
 	BindingKind,
 	GPUBindGroupDescriptor,
@@ -328,6 +329,7 @@ export function createShaderModule(
 }
 
 export function destroyShaderModule(ref p: VulkanPipelines, ref r: VulkanResources, id: uint32): void {
+	giveUpPipelines();
 	retireModules(r, p.shaders[slotOf(id)]);
 	vacate(p.shaders, id);
 }
@@ -470,13 +472,12 @@ function compatiblePass(
 	return Result.ok(native);
 }
 
-export function createRenderPipeline(
+export function pipelineWords(
 	ref p: VulkanPipelines,
 	ref r: VulkanResources,
 	ref cache: RenderPassCache,
-	id: uint32,
 	descriptor: GPURenderPipelineDescriptor,
-): Result<void, ResourceError> {
+): Result<PipelineWords, ResourceError> {
 	const shader = p.shaders[slotOf(descriptor.vertex.module.id)];
 	checkedRenderModule(shader.compute);
 	let targets: Vec<uint32> = [];
@@ -487,25 +488,51 @@ export function createRenderPipeline(
 	let bufferCount: uint32 = 0;
 	let attributeCount: uint32 = 0;
 	const vertex = vertexWords(descriptor, bufferCount, attributeCount);
+	return Result.ok({
+		layout: shader.layout,
+		renderPass: renderPass,
+		vertexModule: shader.vertexOrCompute,
+		vertexEntry: shader.vertexEntry,
+		fragmentModule: shader.fragment,
+		fragmentEntry: shader.fragmentEntry,
+		state: state,
+		vertex: vertex,
+		bufferCount: bufferCount,
+		attributeCount: attributeCount,
+		targetCount: (targets.length / COLOR_TARGET_WORDS) as uint32,
+		targets: targets,
+		depthBiasSlope: descriptor.depthStencil.depthBiasSlopeScale,
+		depthBiasClamp: descriptor.depthStencil.depthBiasClamp,
+	});
+}
+
+export function createRenderPipeline(
+	ref p: VulkanPipelines,
+	ref r: VulkanResources,
+	ref cache: RenderPassCache,
+	id: uint32,
+	descriptor: GPURenderPipelineDescriptor,
+): Result<void, ResourceError> {
+	const words = try pipelineWords(p, r, cache, descriptor);
 	let native: uint64 = 0;
 	try checked(vulkanRenderPipelineCreate(
-		shader.layout,
-		renderPass,
-		shader.vertexOrCompute,
-		shader.vertexEntry,
-		shader.fragment,
-		shader.fragmentEntry,
-		state[0],
-		vertex[0],
-		bufferCount,
-		attributeCount,
-		targets[0],
-		(targets.length / COLOR_TARGET_WORDS) as uint32,
-		descriptor.depthStencil.depthBiasSlopeScale,
-		descriptor.depthStencil.depthBiasClamp,
+		words.layout,
+		words.renderPass,
+		words.vertexModule,
+		words.vertexEntry,
+		words.fragmentModule,
+		words.fragmentEntry,
+		words.state[0],
+		words.vertex[0],
+		words.bufferCount,
+		words.attributeCount,
+		words.targets[0],
+		words.targetCount,
+		words.depthBiasSlope,
+		words.depthBiasClamp,
 		native,
 	));
-	put(p.pipelines, id, { native: native, layout: shader.layout });
+	put(p.pipelines, id, { native: native, layout: words.layout });
 	return Result.ok(null);
 }
 

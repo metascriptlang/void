@@ -29,6 +29,7 @@ import {
 	quietEnough,
 	takePipelines,
 } from "./pipelineCache";
+import { askPipeline, giveUpPipelines, pipelineWaits } from "./warmPipelines";
 import { writeKept, writeKeptOnPool } from "../keptFile";
 import {
 	GPU_MAX_STAGE_BINDINGS,
@@ -195,6 +196,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 export function shutdown(): void {
+	giveUpPipelines();
 	deviceName = "";
 	if (kept.grew && kept.path != "") { writeKept(kept.path, takePipelines(kept)); }
 	kept = noKeptPipelines();
@@ -323,6 +325,14 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	ran("createRenderPipeline", pipelines.createRenderPipeline(p, r, cache, id, descriptor));
 	pipelineMade(kept);
 }
+
+export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
+	const words = pipelines.pipelineWords(p, r, cache, descriptor);
+	if (!words.ok) { stopOnResource("askRenderPipeline", words.error); }
+	return askPipeline(words.value);
+}
+
+export function renderPipelineWaits(ticket: int32): boolean { return pipelineWaits(ticket); }
 
 export function destroyRenderPipeline(pipeline: GPURenderPipeline): void {
 	pipelines.destroyPipeline(p, r, pipeline.id);

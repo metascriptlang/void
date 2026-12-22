@@ -137,6 +137,14 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 	if (runningVulkan()) { vulkan.createQuerySet(id, descriptor); } else { gl.createQuerySet(id, descriptor); }
 }
 
+export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
+	return runningVulkan() ? vulkan.askRenderPipeline(descriptor) : gl.askRenderPipeline(descriptor);
+}
+
+export function renderPipelineWaits(ticket: int32): boolean {
+	return runningVulkan() ? vulkan.renderPipelineWaits(ticket) : gl.renderPipelineWaits(ticket);
+}
+
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	if (runningVulkan()) { vulkan.createRenderPipeline(id, descriptor); } else { gl.createRenderPipeline(id, descriptor); }
 }

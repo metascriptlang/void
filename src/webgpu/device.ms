@@ -369,6 +369,19 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { useDevice
 	return { id: id };
 }
 
+// Asks for what createRenderPipeline(descriptor) will need to be compiled off this thread, where the
+// backend can: the ticket renderPipelineWaits takes, 0 where the backend compiles at createRenderPipeline.
+@inline export function askRenderPipeline(this self: GPUDevice, descriptor: GPURenderPipelineDescriptor): int32 {
+	useDevice("GPUDevice.askRenderPipeline");
+	defer backend.endUse();
+	checkedRenderPipeline(descriptor);
+	return backend.askRenderPipeline(resolvedRenderPipeline(descriptor));
+}
+
+@inline export function renderPipelineWaits(this self: GPUDevice, ticket: int32): boolean {
+	return backend.renderPipelineWaits(ticket);
+}
+
 @inline export function createComputePipeline(this self: GPUDevice, descriptor: GPUComputePipelineDescriptor): GPUComputePipeline {
 	useDevice("GPUDevice.createComputePipeline");
 	defer backend.endUse();

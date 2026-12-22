@@ -26,9 +26,11 @@
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "vulkan.h"
 
 #if VK_USE_64_BIT_PTR_DEFINES == 1
@@ -252,6 +254,14 @@ typedef struct {
 static VulkanSurface **s_surfaces;
 static uint32_t s_surfaceCount;
 static uint32_t s_surfaceCapacity;
+
+static void warmPause(void) {
+#if defined(_WIN32)
+	Sleep(1);
+#else
+	nanosleep(&(struct timespec){ .tv_nsec = 1000000 }, NULL);
+#endif
+}
 
 static uint32_t s_passOpen;
 static VkCommandBuffer s_recording;
@@ -2178,7 +2188,8 @@ static VkStencilOpState stencilFace(const uint32_t *face, uint32_t readMask, uin
 	return state;
 }
 
-int32_t vulkanRenderPipelineCreate(
+// Writes no static, so the thread that warms the pipeline cache runs it beside the caller's.
+static VkResult renderPipelineMake(
 	uint64_t layout,
 	uint64_t renderPass,
 	uint64_t vertexModule,
@@ -2193,14 +2204,7 @@ int32_t vulkanRenderPipelineCreate(
 	uint32_t targetCount,
 	float depthBiasSlope,
 	float depthBiasClamp,
-	uint64_t *pipeline) {
-	*pipeline = 0;
-	if (deviceReady("vulkanRenderPipelineCreate") != VULKAN_OK) return VULKAN_ERROR_ORDER;
-	if (bufferCount > MAX_VERTEX_BUFFERS || attributeCount > MAX_VERTEX_ATTRIBUTES || targetCount > MAX_COLOR_ATTACHMENTS) {
-		return fail(VULKAN_ERROR_ORDER, "vulkanRenderPipelineCreate: %u vertex buffers, %u attributes and %u color targets are over %u, %u and %u",
-			bufferCount, attributeCount, targetCount, MAX_VERTEX_BUFFERS, MAX_VERTEX_ATTRIBUTES, MAX_COLOR_ATTACHMENTS);
-	}
-	if (!validSamples(state[4])) return fail(VULKAN_ERROR_ORDER, "vulkanRenderPipelineCreate: %u samples", state[4]);
+	VkPipeline *fresh) {
 	VkPipelineShaderStageCreateInfo stages[2];
 	uint32_t stageCount = 0;
 	stages[stageCount++] = shaderStage(VK_SHADER_STAGE_VERTEX_BIT, vertexModule, vertexEntry);
@@ -2300,11 +2304,74 @@ int32_t vulkanRenderPipelineCreate(
 	info.renderPass = HANDLE_IN(VkRenderPass, renderPass);
 	info.subpass = 0;
 	info.basePipelineIndex = -1;
+	return vkd.vkCreateGraphicsPipelines(s_vk.device, s_vk.pipelineCache, 1, &info, NULL, fresh);
+}
+
+int32_t vulkanRenderPipelineCreate(
+	uint64_t layout,
+	uint64_t renderPass,
+	uint64_t vertexModule,
+	const char *vertexEntry,
+	uint64_t fragmentModule,
+	const char *fragmentEntry,
+	const uint32_t *state,
+	const uint32_t *vertex,
+	uint32_t bufferCount,
+	uint32_t attributeCount,
+	const uint32_t *targets,
+	uint32_t targetCount,
+	float depthBiasSlope,
+	float depthBiasClamp,
+	uint64_t *pipeline) {
+	*pipeline = 0;
+	if (deviceReady("vulkanRenderPipelineCreate") != VULKAN_OK) return VULKAN_ERROR_ORDER;
+	if (bufferCount > MAX_VERTEX_BUFFERS || attributeCount > MAX_VERTEX_ATTRIBUTES || targetCount > MAX_COLOR_ATTACHMENTS) {
+		return fail(VULKAN_ERROR_ORDER, "vulkanRenderPipelineCreate: %u vertex buffers, %u attributes and %u color targets are over %u, %u and %u",
+			bufferCount, attributeCount, targetCount, MAX_VERTEX_BUFFERS, MAX_VERTEX_ATTRIBUTES, MAX_COLOR_ATTACHMENTS);
+	}
+	if (!validSamples(state[4])) return fail(VULKAN_ERROR_ORDER, "vulkanRenderPipelineCreate: %u samples", state[4]);
 	VkPipeline fresh = VK_NULL_HANDLE;
-	VkResult result = vkd.vkCreateGraphicsPipelines(s_vk.device, s_vk.pipelineCache, 1, &info, NULL, &fresh);
+	VkResult result = renderPipelineMake(layout, renderPass, vertexModule, vertexEntry, fragmentModule, fragmentEntry, state, vertex, bufferCount, attributeCount, targets, targetCount, depthBiasSlope, depthBiasClamp, &fresh);
 	if (result != VK_SUCCESS) return failCall("vkCreateGraphicsPipelines", result);
 	*pipeline = HANDLE_OUT(fresh);
 	return VULKAN_OK;
+}
+
+static _Atomic uint32_t s_warmGeneration;
+static _Atomic uint32_t s_warming;
+
+uint32_t vulkanWarmGeneration(void) { return atomic_load(&s_warmGeneration); }
+
+// Makes the pipeline into the device's cache and drops it (Filament, VulkanPipelineCache.cpp:372-383 @0c00399),
+// unless vulkanWarmStop came after `generation` was read.
+void vulkanRenderPipelineWarm(
+	uint32_t generation,
+	uint64_t layout,
+	uint64_t renderPass,
+	uint64_t vertexModule,
+	const char *vertexEntry,
+	uint64_t fragmentModule,
+	const char *fragmentEntry,
+	const uint32_t *state,
+	const uint32_t *vertex,
+	uint32_t bufferCount,
+	uint32_t attributeCount,
+	const uint32_t *targets,
+	uint32_t targetCount,
+	float depthBiasSlope,
+	float depthBiasClamp) {
+	atomic_fetch_add(&s_warming, 1);
+	if (atomic_load(&s_warmGeneration) == generation) {
+		VkPipeline made = VK_NULL_HANDLE;
+		if (renderPipelineMake(layout, renderPass, vertexModule, vertexEntry, fragmentModule, fragmentEntry, state, vertex, bufferCount, attributeCount, targets, targetCount, depthBiasSlope, depthBiasClamp, &made) == VK_SUCCESS) vkd.vkDestroyPipeline(s_vk.device, made, NULL);
+	}
+	atomic_fetch_sub(&s_warming, 1);
+}
+
+// Returns once no thread is inside vulkanRenderPipelineWarm; one that starts later makes nothing.
+void vulkanWarmStop(void) {
+	atomic_fetch_add(&s_warmGeneration, 1);
+	while (atomic_load(&s_warming) != 0) warmPause();
 }
 
 int32_t vulkanPipelineCacheCreate(const uint8_t *data, uint64_t bytes) {
@@ -2730,6 +2797,7 @@ int32_t vulkanSurfaceDestroy(uint64_t surface) {
 }
 
 void vulkanShutdown(void) {
+	vulkanWarmStop();
 	if (s_vk.device != NULL && vkd.vkDestroyDevice != NULL) {
 		if (vkd.vkDeviceWaitIdle != NULL) vkd.vkDeviceWaitIdle(s_vk.device);
 		for (uint32_t i = 0; i < s_surfaceCount; i++) swapchainRelease(s_surfaces[i]);
