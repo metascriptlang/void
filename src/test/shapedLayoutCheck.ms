@@ -407,6 +407,15 @@ test "a line never breaks inside a shaping cluster, though the break rules offer
 	assert joined.splitText("aaaa->bbbb") == "aaaa->bbbb";
 }
 
+test "wordBreak never cuts through a ligature" {
+	const style: TextStyle = { ...styleOf(fixture(plain()), SIZE, 0.0), maxWidth: 12.0 };
+	const noRuns: TextRun[] = [];
+	const noBreaks: int32[] = [];
+	const options: LineOptions = { ...PLAIN_LINES, wordBreak: true };
+	const l = wrapText(shapedOf("afifi", style, noRuns, noBreaks), style, options);
+	assert l.splitText("afifi") == "a\nfi\nfi";
+}
+
 test "a break still falls between two clusters" {
 	const inter = DEFAULT_FONT;
 	const width: float32 = laid("a->b", styleOf(inter, SIZE, 0.0)).width + 0.25;

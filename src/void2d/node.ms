@@ -2064,6 +2064,13 @@ export function setHangingIndent(this n: NodeRef, indent: float32): NodeRef {
 	return n;
 }
 
+// h2d's Text.wordBreak.
+export function setWordBreak(this n: NodeRef, on: boolean): NodeRef {
+	const index: int32 = textChanged(n, "setWordBreak");
+	setLabelLines(index, { ...labelLines(index), wordBreak: on });
+	return n;
+}
+
 // h2d's TextInput.selectionRange; a length of 0 clears it.
 export struct SelectionRange {
 	start: int32;

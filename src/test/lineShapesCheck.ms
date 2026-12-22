@@ -424,6 +424,25 @@ test "a width change wraps every line again from its kept shape" {
 	assert cache.lines[0].shaped === kept;
 }
 
+test "one line option changed alone wraps every kept line again" {
+	const none: Vec<TextRun> = new Array(0);
+	const noBreaks: Vec<int32> = new Array(0);
+	const noCells: Vec<uint8> = new Array(0);
+	const auto = TextDirection.Auto;
+	const style: TextStyle = { ...STYLE, maxWidth: 60.0 };
+	const changes: LineOptions[] = [
+		{ ...PLAIN_LINES, wordBreak: true },
+	];
+	let cache: LineShapes = emptyLineShapes(style);
+	for (const options of changes) {
+		assert laysOutWhole(PROSE, style, PLAIN_LINES, noCells, none, noBreaks, auto, cache);
+		const plainWidth: float32 = reused.width;
+		const plainRows: int32 = reused.lines.length as int32;
+		assert laysOutWhole(PROSE, style, options, noCells, none, noBreaks, auto, cache);
+		assert reused.width != plainWidth || (reused.lines.length as int32) != plainRows;
+	}
+}
+
 test "a line height change alone lays every kept line out again" {
 	const none: Vec<TextRun> = new Array(0);
 	const noBreaks: Vec<int32> = new Array(0);

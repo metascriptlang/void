@@ -113,12 +113,14 @@ export struct LineOptions {
 	truncate: Truncate;
 	hangingIndent: float32;
 	forceWidth: float32;
+	wordBreak: boolean;
 }
 
 export const PLAIN_LINES: LineOptions = {
 	truncate: Truncate.None,
 	hangingIndent: 0.0,
 	forceWidth: 0.0,
+	wordBreak: false,
 };
 
 export struct LaidGlyph {
@@ -448,26 +450,31 @@ function breakAt(glyphs: Readonly<Span<LaidGlyph>>, next: int32): LineBreak {
 }
 
 function breakAfter(
-	shaped: ShapedText, from: int32, to: int32, room: float32, cell: float32,
+	shaped: ShapedText, from: int32, to: int32, room: float32, options: LineOptions,
 	cellWidths: Readonly<Span<uint8>>,
 ): LineBreak {
 	const whole: LineBreak = { end: to, next: to };
 	if (from >= to) { return whole; }
 	let delta: float32 = -shaped.glyphs[from].x;
 	let candidate: int32 = -1;
+	let cluster: int32 = from;
 	let inked: boolean = false;
 	let cells: int32 = 0;
 	for (let k = from; k < to; k++) {
 		const g: LaidGlyph = shaped.glyphs[k];
 		const value: int32 = g.codepoint;
 		if (k > from && inked && shaped.breaks[k]) { candidate = k; }
+		if (g.boundary()) { cluster = k; }
 		const x: float32 = g.x + delta;
 		const advance: float32 = g.rowAdvance(x, shaped.tabStop);
 		delta = delta + advance - g.advance;
 		cells = cells + cellsOf(shaped.glyphs, k, from, cellWidths);
-		const right: float32 = cell > 0.0 ? (cells as float32) * cell : x + advance;
-		if (value != SPACE && candidate > from && right > room) {
-			return breakAt(shaped.glyphs, candidate);
+		const right: float32 = options.forceWidth > 0.0
+			? (cells as float32) * options.forceWidth
+			: x + advance;
+		if (value != SPACE && right > room) {
+			if (candidate > from) { return breakAt(shaped.glyphs, candidate); }
+			if (options.wordBreak && cluster > from) { return breakAt(shaped.glyphs, cluster); }
 		}
 		if (value != SPACE) { inked = true; }
 	}
@@ -1955,7 +1962,7 @@ function wrapParagraph(
 		const indent: float32 = continuation ? options.hangingIndent : 0.0;
 		const room: float32 = style.maxWidth - indent;
 		const lineBreak: LineBreak = wrapping
-			? breakAfter(shaped, lineStart, paragraphEnd, room, options.forceWidth, cellWidths)
+			? breakAfter(shaped, lineStart, paragraphEnd, room, options, cellWidths)
 			: { end: paragraphEnd, next: paragraphEnd };
 		const end: int32 = lineBreak.end;
 		const lineIndex: int32 = into.rows.length as int32;
@@ -2076,9 +2083,7 @@ function wrapHolds(
 ): boolean {
 	return key.valid && key.maxWidth == style.maxWidth && key.lineSpacing == style.lineSpacing &&
 		key.lineHeight == style.lineHeight &&
-		key.options.truncate == options.truncate &&
-		key.options.hangingIndent == options.hangingIndent &&
-		key.options.forceWidth == options.forceWidth && key.bidi == bidi &&
+		key.options == options && key.bidi == bidi &&
 		sameCells(key.cells, cells) && sameCells(key.constraints, constraints);
 }
 

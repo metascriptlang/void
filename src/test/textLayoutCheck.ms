@@ -449,6 +449,30 @@ test "Start truncation keeps the end, Middle keeps both ends" {
 	assert (fits.glyphs.length as int32) == 3;
 }
 
+const BROKEN: LineOptions = { ...PLAIN_LINES, wordBreak: true };
+
+test "wordBreak cuts a word wider than the box, and only a word no break opportunity can save" {
+	const room: float32 = widthOf("mmmm", style()) + 0.5;
+	const text: string = "ab mmmmmmmmm cd";
+	const l = wrapped(text, room, BROKEN);
+	assert l.splitText(text) == "ab\nmmmm\nmmmm\nm cd";
+	for (const line of l.lines) { assert line.width <= room; }
+	assert l.lines[1].indexEnd == 7 && l.lines[2].indexStart == 7;
+	const roomy = wrapped("aa bb cc", widthOf("aa bb", style()), BROKEN);
+	assert roomy.splitText("aa bb cc") == "aa bb\ncc";
+}
+
+test "wordBreak never parts a letter from its mark, and keeps a cluster wider than the box whole" {
+	const text: string = "e\u{301}e\u{301}e\u{301}";
+	const l = wrapped(text, 1.0, BROKEN);
+	assert l.splitText(text) == "e\u{301}\ne\u{301}\ne\u{301}";
+}
+
+test "wordBreak on a cell grid breaks at the cell the row ends in" {
+	const l = wrapped("abcdefg", 30.0, { ...BROKEN, forceWidth: 10.0 });
+	assert l.splitText("abcdefg") == "abc\ndef\ng";
+}
+
 test "a hanging indent moves every continuation line, not the first" {
 	const room: float32 = widthOf("aa bb", style());
 	const l = wrapped("aa bb cc dd", room, { ...PLAIN_LINES, hangingIndent: 12.0 });
