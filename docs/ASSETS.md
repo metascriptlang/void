@@ -6,7 +6,6 @@ What the code cannot say about `src/loader`, `src/assets/imageLoad.ms`, `src/ass
 
 ```ts
 loadImage(asset("./card.png"));            // shipped beside the program, checked by the compiler
-embeddedFile(logo, "./logo.png");          // in the program, checked by the compiler
 useHttpFiles("cache/files");               // a native app that loads from a server, kept on disk
 resolveUrls((url) => manifest.get(url) ?? url);
 
@@ -14,7 +13,7 @@ const board = loadGltfFile("art/board.glb", GltfMaterialImport.Pbr);
 const table = new LoadGroup("table");
 table.add(board);
 for (const art of prefetchImages(cards)) { table.add(art); }
-table.add(loadImage(logo));
+table.add(loadImage(asset("./logo.png")));
 
 // each frame
 settleLoads();
@@ -40,8 +39,7 @@ await config.loaded;                       // rejects with the entry's error
 | `entry.loaded`, settled with no frame; a release first rejects | three.js `loadAsync`, Loader.js:108-116 @61de141; CSS Font Loading `FontFace.loaded`; Bevy `wait_for_asset` and `NotLoaded`, server/mod.rs:1533, 2379 |
 | A native local file is read on the pool: 85 MB asked in 1 ms, read in 100-149 ms (was 153 ms on the frame) | Bevy's `FileAssetReader` on its IO pool |
 | `createObjectURL` and `revokeObjectURL`: a real blob: URL in a browser, natively `blob:void/<n>` naming a copy | File API `URL.createObjectURL`; Babylon fileTools.pure.ts:399 takes blob: as any URL; Bevy memory `Dir::insert_asset`, io/memory.rs:65 |
-| The default font is a URL through the loader: shipped by `asset()`, built in with `-d:voidBuiltInFont`, left out with `-d:voidNoDefaultFont`; natively the first text waits for it, in a browser `voidRun`'s first frame does | Flutter web initialization.dart:165-170 @6c7c938f; Godot `load_threaded_get`, doc/classes/ResourceLoader.xml:122-131 @e7cfa29; built in as Godot `default_font.gen.h`, Bevy `default_font` (bevy_text lib.rs:86-153); ledger `default-font.md` |
-| `embeddedFile` | Bevy `embedded_asset!`, io/embedded/mod.rs:250-396; a missing file is a compile error as in Heaps `hxd/Res.hx:3-19` @25f9a88f |
+| The default font is a file named by `asset()` and read by the loader, left out with `-d:voidNoDefaultFont`; natively the first text waits for it, in a browser `voidRun`'s first frame does | Flutter web initialization.dart:165-170 @6c7c938f; Godot `load_threaded_get`, doc/classes/ResourceLoader.xml:122-131 @e7cfa29; ledger `default-font.md` |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
 | A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
@@ -56,7 +54,15 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 
 ## Tried and rejected
 
-- Bytes through `@comptime`: 411 KB took 38 s to build. `embeddedFile` writes a C `#embed` instead: 9.8 MB in 7 s on a busy Mac (msc 2d3544703e68). `--target=js` has no C, so the macro spells a `data:` URL: 300 KB in 1 s.
+- Files as bytes in the program (`embeddedFile`, a C `#embed` as Bevy's `embedded_asset!`; removed 2026-12-22 by the person's decision). It bought no speed. On m1m (macOS), `--release`, median of 9 fresh processes, ms from the call to the bytes:
+
+  | Bytes | In the program, first read | A file, first read | In the program, cached | A file, cached |
+  |---|---|---|---|---|
+  | 411 KB | 1.29 | 0.94 | 0.50 | 0.64 |
+  | 10 MB | 31.8 | 13.0 | 12.4 | 12.1 |
+  | 40 MB | 129 | 50.4 | 50.0 | 48.2 |
+
+  The file is read on the pool, so the caller gets its frame back after 0.1 ms; bytes in the program were copied on the caller's thread for the whole time. Not measured on the web, where they also made the wasm larger to download.
 - std's `fetch` on the frame's thread for native HTTP: looking up the name and connecting still block. `http.ms` runs `fetchSync` on the pool.
 - HTTP in the loader itself: a program that only reads files is 184 KB in release, and 1.1 MB once it calls `useHttpFiles`, most of it TLS.
 - A 2D sprite that repaints by itself without `textureRevision`: a retained `Scene2D` stayed clean after the image arrived and kept a view that was gone.
@@ -75,5 +81,5 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - In an app bundle the files go where Ion's `Target.assets` puts them: `assets: [{ source: "out/<target>/assets", destination: "assets" }]` lands in `Contents/Resources/assets` on macOS, which `shippedPath` reads, the bundle root on iOS and the APK's assets on Android. Ion's generated build runs `msc build <entry>`, not the app's build.ms, so the app runs the packaging step before Gradle or Xcode, or the build stops on a missing folder (Ion's reply, `.inbox/void/2026-12-21-ion-reply-asset-files-in-app-bundles.md`).
 - On Android a shipped file is read through `readShippedFilesWith(readResource)` on the thread that loads, since Ion's `readResource` reports its status through one global. Not yet run on a device.
 - The default font holds the first frame only under `voidRun` on emcc. A page driving host views and a `--target=js` program start drawing before it arrives, so text drawn or measured before then has no face (neither run yet).
-- A release built without the packaging step and without `-d:voidBuiltInFont` has no default font beside it: text draws nothing, and the program says why.
+- A desktop program nobody packaged reads each `asset()` from the source tree, as `cargo run` does under Dioxus (core-types/src/bundled.rs @88120a7c3), so it runs on the machine that built it only. A page or a phone has no source tree: without the packaging step its files are missing, and the program names each one.
 - Not here: KTX2 and Basis textures, glTF mips, Draco and meshopt.
