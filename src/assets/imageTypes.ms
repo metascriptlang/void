@@ -5,6 +5,8 @@ export enum ImageFormat {
 	Jpeg,
 	Webp,
 	Ktx2,
+	Hdr,
+	Exr,
 }
 
 export enum ImageError {
@@ -13,6 +15,7 @@ export enum ImageError {
 	TooLarge,
 	NotGif,
 	UnsupportedDisposal,
+	FloatPixels,
 }
 
 // hxd.Pixels, RGBA8: one 0xAABBGGRR word per pixel, row by row from the top.
@@ -22,9 +25,46 @@ export struct Pixels {
 	height: int32;
 }
 
+// Linear light, brighter than 1 where the file is: red, green, blue and alpha as one half float each
+// (hdrHalf.ms), row by row from the top.
+export struct FloatPixels {
+	halves: uint16[];
+	width: int32;
+	height: int32;
+}
+
+export const FLOAT_TEXEL_BYTES: int32 = 8;
+
 // D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION: no backend here can draw a longer side.
 export const MAX_IMAGE_SIDE: int32 = 16384;
+// A 16384 by 8192 panorama, the longest a backend draws.
+const MAX_FLOAT_BYTES: int64 = 1073741824;
+
+// Why a float picture of this size is not read, or "".
+export function floatSizeProblem(width: int64, height: int64): string {
+	if (width <= 0 || height <= 0) { return "it has no pixels"; }
+	if (width > (MAX_IMAGE_SIDE as int64) || height > (MAX_IMAGE_SIDE as int64)) { return `longer than ${MAX_IMAGE_SIDE} pixels a side`; }
+	return width * height * (FLOAT_TEXEL_BYTES as int64) > MAX_FLOAT_BYTES ? `${width}x${height} half-float pixels take more than 1 GB` : "";
+}
 export const MAX_ENCODED_LENGTH: int64 = 2147483647;
+
+function spells(bytes: Readonly<Span<uint8>>, text: string): boolean {
+	if (bytes.length < text.length) { return false; }
+	for (let i: int32 = 0; i < text.length; i++) {
+		if ((bytes[i] as int32) != text.charCodeAt(i)) { return false; }
+	}
+	return true;
+}
+
+// The two program names Godot takes (modules/hdr/image_loader_hdr.cpp:36 @e7cfa29).
+export function isHdr(bytes: Readonly<Span<uint8>>): boolean {
+	return spells(bytes, "#?RADIANCE") || spells(bytes, "#?RGBE");
+}
+
+export function isExr(bytes: Readonly<Span<uint8>>): boolean {
+	return bytes.length >= 4
+		&& bytes[0] == 0x76 && bytes[1] == 0x2F && bytes[2] == 0x31 && bytes[3] == 0x01;
+}
 
 function isPng(bytes: Readonly<Span<uint8>>): boolean {
 	return bytes.length >= 8
@@ -53,12 +93,15 @@ export function isKtx2(bytes: Readonly<Span<uint8>>): boolean {
 }
 
 // By the first bytes, as hxd.res.Image.getInfo does, with the signatures glTF 2.0 lists
-// for image/png and image/jpeg, the RIFF form type for WebP and KTX2's identifier.
+// for image/png and image/jpeg, the RIFF form type for WebP, KTX2's identifier, and the first words
+// of a Radiance and of an OpenEXR file.
 export function imageFormatOf(bytes: Readonly<Span<uint8>>): Result<ImageFormat, ImageError> {
 	if (isPng(bytes)) { return Result.ok(ImageFormat.Png); }
 	if (isJpeg(bytes)) { return Result.ok(ImageFormat.Jpeg); }
 	if (isWebp(bytes)) { return Result.ok(ImageFormat.Webp); }
 	if (isKtx2(bytes)) { return Result.ok(ImageFormat.Ktx2); }
+	if (isHdr(bytes)) { return Result.ok(ImageFormat.Hdr); }
+	if (isExr(bytes)) { return Result.ok(ImageFormat.Exr); }
 	return Result.err(ImageError.UnknownFormat);
 }
 

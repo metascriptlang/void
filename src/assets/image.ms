@@ -1,5 +1,5 @@
 // Void Asset — image decoding (PNG and JPEG through stb_image's paths, WebP through libwebp's, GIF
-// animations), alike on every target.
+// animations), alike on every target. A picture of floats is decoded by hdr.ms and exr.ms.
 
 import { orientationOf, turnedUpright } from "./exif";
 import { decodeGif, gifScan, GifScanError } from "./gif";
@@ -31,6 +31,7 @@ function packRgba(rgba: Readonly<Span<uint8>>): uint32[] {
 export function decodeImage(bytes: Readonly<Span<uint8>>): Result<Pixels, ImageError> {
 	const format: ImageFormat = try imageFormatOf(bytes);
 	if (format == ImageFormat.Ktx2) { return Result.err(ImageError.UnknownFormat); }
+	if (format == ImageFormat.Hdr || format == ImageFormat.Exr) { return Result.err(ImageError.FloatPixels); }
 	if ((bytes.length as int64) > MAX_ENCODED_LENGTH) { return Result.err(ImageError.TooLarge); }
 	if (format == ImageFormat.Webp) {
 		const decoded = decodeWebp(bytes);

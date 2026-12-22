@@ -13,6 +13,10 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 	const blocks = Module.voidImageBlocks || (Module.voidImageBlocks = new Map());
 	const part = () => length < 0 ? new Uint8Array(source.bytes) : new Uint8Array(source.bytes, offset, length);
 	const identifier = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+	const spelled = (text) => Array.from(text, (letter) => letter.charCodeAt(0));
+	const floats = [spelled('#?RADIANCE'), spelled('#?RGBE'), [0x76, 0x2F, 0x31, 0x01]];
+	const startsWith = (file, bytes) => bytes.every((byte, i) => file[i] == byte);
+	const keepFile = (file) => { if (decodes.has(id)) { blocks.set(id, file.slice()); decodes.set(id, 3); } };
 	const levelsUnpacked = async (file) => {
 		const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
 		const count = file.length < 80 ? 0 : Math.max(1, view.getUint32(40, true));
@@ -61,7 +65,11 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 		});
 	decodes.set(id, 0);
 	source.body
-		.then(() => { const file = part(); return identifier.every((byte, i) => file[i] == byte) ? readBlocks(file) : readPicture(file); })
+		.then(() => {
+			const file = part();
+			if (startsWith(file, identifier)) return readBlocks(file);
+			return floats.some((bytes) => startsWith(file, bytes)) ? keepFile(file) : readPicture(file);
+		})
 		.catch(() => { if (decodes.has(id)) decodes.set(id, 2); });
 	return id;
 });

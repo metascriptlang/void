@@ -1067,6 +1067,32 @@ export function doorMakeImage(
 	return texture.id;
 }
 
+const HALF_TEXEL_BYTES: int32 = 8;
+
+// Four half floats a texel. Every backend samples and filters them; levels past the first are drawn, so
+// ask doorFormatRenderable before more than one.
+export function doorMakeHalfImage(
+	halves: Readonly<Span<uint16>>, width: int32, height: int32, levels: int32 = 1,
+): uint32 {
+	if (width <= 0 || height <= 0 || halves.length != (width as int64) * (height as int64) * 4) { return 0; }
+	const texture = makeTexture({
+		label: "makeHalfImage",
+		size: texture2dSize(width, height),
+		format: "rgba16float",
+		usage: imageUsage(levels),
+		sampleCount: 1,
+		mipLevelCount: levels,
+	}, false);
+	if (texture.id == 0) { return 0; }
+	device.queue.writeTexture(
+		{ texture },
+		halves,
+		{ offset: 0, bytesPerRow: width * HALF_TEXEL_BYTES, rowsPerImage: height },
+		texture2dSize(width, height),
+	);
+	return texture.id;
+}
+
 when (emcc && !voidDummy) {
 	import { copyExternalImageToTexture } from "../webgpu/device.ms";
 
@@ -1152,20 +1178,20 @@ function blockChainBytes(format: string, width: int32, height: int32, levels: in
 	return bytes;
 }
 
-// Whether the device samples this compressed format: ETC2 and ASTC are asked apart, so one is on
-// where Feature.TextureCompressionEtc2Astc, which wants both, is off.
+// Whether the device samples this compressed format, true of one that is not compressed: ETC2 and ASTC
+// are asked apart, so one is on where Feature.TextureCompressionEtc2Astc, which wants both, is off.
 export function blockFormatOn(format: PixelFormat): boolean {
 	const needed = compressionFeature(textureFormatOf(format));
-	return needed != null && device.features().has(needed);
+	return needed == null || device.features().has(needed);
 }
 
-// The bytes `levels` of a compressed image take, back to back from level 0, or -1 when the size is
+// The bytes `levels` of a compressed or RGBA8 image take, back to back from level 0, or -1 when the size is
 // not whole blocks or the chain has no such count of levels.
 export function blockImageBytes(
 	format: PixelFormat, width: int32, height: int32, levels: int32,
 ): int64 {
 	const name = textureFormatOf(format);
-	if (!isCompressedFormat(name)) { stop(name + " is not a compressed format"); }
+	if (!isCompressedFormat(name) && format != PixelFormat.Rgba8) { stop(name + " is not a compressed format"); }
 	const side: int32 = textureFormatFacts(name, "texture format", "door").blockSide;
 	if (width <= 0 || height <= 0 || width % side != 0 || height % side != 0) { return -1; }
 	if (levels < 1 || levels > fullMipChain(Math.max(width, height))) { return -1; }
@@ -1275,8 +1301,8 @@ export function doorMakeCubeAttachmentView(image: uint32, face: int32, level: in
 	}).id;
 }
 
-export function doorMakeTargetImage(width: int32, height: int32, format: int32): uint32 {
-	if (width <= 0 || height <= 0) { return 0; }
+export function doorMakeTargetImage(width: int32, height: int32, format: int32, levels: int32 = 1): uint32 {
+	if (width <= 0 || height <= 0 || levels < 1 || levels > fullMipChain(Math.max(width, height))) { return 0; }
 	const pixelFormat = format as PixelFormat;
 	requireRenderable("makeTargetImage", pixelFormat);
 	return makeTexture({
@@ -1288,6 +1314,7 @@ export function doorMakeTargetImage(width: int32, height: int32, format: int32):
 		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING |
 			GPUTextureUsage.COPY_SRC,
 		sampleCount: 1,
+		mipLevelCount: levels,
 	}, true).id;
 }
 

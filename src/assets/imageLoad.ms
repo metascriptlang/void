@@ -2,14 +2,19 @@
 // the page decodes (three.js ImageBitmapLoader) and the entry names an external image for
 // GPUQueue.copyExternalImageToTexture; natively the pool decodes, as Bevy's load task does
 // (server/mod.rs:418 @451aa55b1), and the entry holds the pixels until the GPU has them. A KTX2 file gives GPU blocks
-// instead, on every target. An image inside
+// instead, and a Radiance .hdr or, after useExr() (exr.ms), an OpenEXR .exr gives half floats, on every
+// target. An image inside
 // a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
 import { LoadEntry, LoadState, LoadTable, whenSettled } from "../loader/load";
 import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
-import { ImageError, MAX_IMAGE_SIDE, Pixels, isKtx2 } from "./imageTypes";
-import { BlockImage, describe, readKtx2 } from "./ktx2";
-import { shrunk, within } from "./shrink";
+import {
+	FLOAT_TEXEL_BYTES, FloatPixels, ImageError, MAX_IMAGE_SIDE, Pixels, isExr, isHdr, isKtx2,
+} from "./imageTypes";
+import { BlockImage, Ktx2Codecs, describe, ktx2Codecs, readKtx2 } from "./ktx2";
+import { decodeHdr } from "./hdr";
+import { ExrDecoder, exrDecoder } from "./exrDecoder";
+import { shrunk, shrunkHalves, within } from "./shrink";
 
 // Flutter's ImageCache default (image_cache.dart:19).
 const IDLE_IMAGE_BYTES: int64 = 104857600;
@@ -33,32 +38,63 @@ when (emcc) {
 		return length == WHOLE_FILE ? bytes.slice() : bytes.slice(start, start + length);
 	}
 
-	function decodedOf(file: Readonly<Span<uint8>>, maxWidth: int32, maxHeight: int32): Result<DecodedImage, string> {
-		if (isKtx2(file)) { return blocksOf(file); }
+	function decodedOf(file: Readonly<Span<uint8>>, asked: Readonly<DecodeAsked>): Result<DecodedImage, string> {
+		if (isKtx2(file) || isHdr(file) || isExr(file)) { return keptOf(file, asked); }
 		const decoded = decodeImage(file);
 		if (!decoded.ok) { return Result.err(refusal(decoded.error)); }
 		const whole = decoded.value;
-		const size = within(whole.width, whole.height, maxWidth, maxHeight);
-		if (size.width == whole.width && size.height == whole.height) { return Result.ok({ pixels: whole, blocks: null }); }
+		const size = within(whole.width, whole.height, asked.maxWidth, asked.maxHeight);
+		if (size.width == whole.width && size.height == whole.height) { return Result.ok({ pixels: whole, blocks: null, floats: null }); }
 		const pixels = shrunk(whole.pixels, whole.width, whole.height, size.width, size.height);
-		return Result.ok({ pixels: { pixels: pixels, width: size.width, height: size.height }, blocks: null });
+		return Result.ok({ pixels: { pixels: pixels, width: size.width, height: size.height }, blocks: null, floats: null });
 	}
 }
 
 struct DecodedImage {
 	pixels: Pixels;
 	blocks: BlockImage | null;
+	floats: FloatPixels | null;
 }
 
-function blocksOf(file: Readonly<Span<uint8>>): Result<DecodedImage, string> {
-	const read = readKtx2(file);
+function blocksOf(file: Readonly<Span<uint8>>, codecs: Readonly<Ktx2Codecs> | null): Result<DecodedImage, string> {
+	const read = readKtx2(file, codecs);
 	if (!read.ok) { return Result.err(read.error.describe()); }
-	return Result.ok({ pixels: { pixels: [], width: 0, height: 0 }, blocks: read.value });
+	return Result.ok({ pixels: { pixels: [], width: 0, height: 0 }, blocks: read.value, floats: null });
+}
+
+// What a decode needs besides the file, read before it goes to the pool.
+struct DecodeAsked {
+	maxWidth: int32;
+	maxHeight: int32;
+	exr: ExrDecoder | null;
+	ktx2: Ktx2Codecs | null;
+}
+
+const EXR_CAUSE = "call useExr() from src/assets/exr before loading an OpenEXR picture";
+
+function floatsOf(file: Readonly<Span<uint8>>, exr: ExrDecoder | null): Result<FloatPixels, string> {
+	if (isHdr(file)) { return decodeHdr(file); }
+	return exr !== null ? exr(file) : Result.err(EXR_CAUSE);
+}
+
+// A file no browser decodes, whose bytes the page hands over as they are.
+function keptOf(file: Readonly<Span<uint8>>, asked: Readonly<DecodeAsked>): Result<DecodedImage, string> {
+	if (isKtx2(file)) { return blocksOf(file, asked.ktx2); }
+	const whole = floatsOf(file, asked.exr);
+	if (!whole.ok) { return Result.err(whole.error); }
+	const size = within(whole.value.width, whole.value.height, asked.maxWidth, asked.maxHeight);
+	const same = size.width == whole.value.width && size.height == whole.value.height;
+	const halves = same ? whole.value.halves
+		: shrunkHalves(whole.value.halves, whole.value.width, whole.value.height, size.width, size.height);
+	return Result.ok({
+		pixels: { pixels: [], width: 0, height: 0 }, blocks: null,
+		floats: { halves: halves, width: size.width, height: size.height },
+	});
 }
 
 function refusal(error: ImageError): string {
 	return match (error) {
-		ImageError.UnknownFormat => "not a PNG, JPEG, WebP or KTX2",
+		ImageError.UnknownFormat => "not a PNG, JPEG, WebP, KTX2, Radiance or OpenEXR picture",
 		ImageError.TooLarge => `longer than ${MAX_IMAGE_SIDE} pixels a side`,
 		_ => "undecodable",
 	};
@@ -71,6 +107,8 @@ export class ImageEntry extends LoadEntry {
 	pixels: uint32[] = [];
 	blocks: BlockImage | null = null;
 	private blockBytes: int64 = 0;
+	// Set for a picture of floats, and still set, without its halves, once the GPU has them.
+	floats: FloatPixels | null = null;
 	// The file it is read from, which entries of other sizes share.
 	fileUrl: string;
 	private maxWidth: int32;
@@ -129,7 +167,7 @@ export class ImageEntry extends LoadEntry {
 				} else if (decoded == 3) {
 					const read: uint8[] = new Array<uint8>(voidImageBlocksSize(this.externalImage));
 					voidImageBlocksTake(this.externalImage, read[0]);
-					this.take(blocksOf(read));
+					this.take(keptOf(read, this.asked()));
 				} else {
 					this.error = "the browser cannot decode it";
 					this.state = LoadState.Failed;
@@ -141,13 +179,14 @@ export class ImageEntry extends LoadEntry {
 		this.letGoOfFile();
 	}
 
+	private asked(): DecodeAsked { return { maxWidth: this.maxWidth, maxHeight: this.maxHeight, exr: exrDecoder(), ktx2: ktx2Codecs() }; }
+
 	// The task has a copy of its own, since the file's other holders share its bytes.
 	private async decodeOnPool(own: uint8[]): Promise<void> {
 		when (!emcc) {
 			this.decoding = true;
-			const maxWidth = this.maxWidth;
-			const maxHeight = this.maxHeight;
-			this.decoded = await spawn((): Result<DecodedImage, string> => decodedOf(own, maxWidth, maxHeight));
+			const asked = this.asked();
+			this.decoded = await spawn((): Result<DecodedImage, string> => decodedOf(own, asked));
 		}
 	}
 
@@ -162,11 +201,13 @@ export class ImageEntry extends LoadEntry {
 	private take(decoded: Result<DecodedImage, string>): void {
 		if (decoded.ok) {
 			const blocks = decoded.value.blocks;
+			const floats = decoded.value.floats;
 			this.blocks = blocks;
 			this.blockBytes = blocks !== null ? blocks.blocks.length as int64 : 0;
+			this.floats = floats;
 			this.pixels = decoded.value.pixels.pixels;
-			this.width = blocks !== null ? blocks.width : decoded.value.pixels.width;
-			this.height = blocks !== null ? blocks.height : decoded.value.pixels.height;
+			this.width = blocks !== null ? blocks.width : floats !== null ? floats.width : decoded.value.pixels.width;
+			this.height = blocks !== null ? blocks.height : floats !== null ? floats.height : decoded.value.pixels.height;
 			this.state = LoadState.Ready;
 		} else {
 			this.error = decoded.error;
@@ -184,12 +225,15 @@ export class ImageEntry extends LoadEntry {
 	letGo(): void { images.release(this); }
 
 	byteSize(): int64 {
-		return this.blocks !== null ? this.blockBytes : (this.width as int64) * (this.height as int64) * 4;
+		if (this.blocks !== null) { return this.blockBytes; }
+		return (this.width as int64) * (this.height as int64) * ((this.floats !== null ? FLOAT_TEXEL_BYTES : 4) as int64);
 	}
 
 	hasContents(): boolean {
 		const blocks = this.blocks;
-		return this.externalImage != 0 || this.pixels.length > 0 || (blocks !== null && blocks.blocks.length > 0);
+		const floats = this.floats;
+		if (floats !== null) { return floats.halves.length > 0; }
+		return blocks !== null ? blocks.blocks.length > 0 : this.externalImage != 0 || this.pixels.length > 0;
 	}
 
 	// Called once the GPU has them (Heaps bmp.dispose(), hxd/res/Image.hx:622). A browser's bitmap
@@ -198,6 +242,8 @@ export class ImageEntry extends LoadEntry {
 		this.pixels = [];
 		const blocks = this.blocks;
 		if (blocks !== null) { this.blocks = { ...blocks, blocks: [] }; }
+		const floats = this.floats;
+		if (floats !== null) { this.floats = { ...floats, halves: [] }; }
 	}
 
 	// Loads the file again for a device that lost the image, then runs `arrived` (Heaps
@@ -231,6 +277,7 @@ export class ImageEntry extends LoadEntry {
 		this.pixels = fresh.pixels;
 		this.blocks = fresh.blocks;
 		this.blockBytes = fresh.blockBytes;
+		this.floats = fresh.floats;
 		this.width = fresh.width;
 		this.height = fresh.height;
 	}
@@ -241,6 +288,7 @@ export class ImageEntry extends LoadEntry {
 		this.externalImage = 0;
 		this.pixels = [];
 		this.blocks = null;
+		this.floats = null;
 		this.letGoOfFile();
 	}
 

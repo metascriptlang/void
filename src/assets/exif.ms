@@ -82,7 +82,7 @@ export function orientationOf(bytes: Readonly<Span<uint8>>, format: ImageFormat)
 	return match (format) {
 		ImageFormat.Jpeg => jpegOrientation(bytes),
 		ImageFormat.Png => pngOrientation(bytes),
-		ImageFormat.Webp | ImageFormat.Ktx2 => UPRIGHT,
+		ImageFormat.Webp | ImageFormat.Ktx2 | ImageFormat.Hdr | ImageFormat.Exr => UPRIGHT,
 	};
 }
 

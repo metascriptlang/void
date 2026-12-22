@@ -146,6 +146,7 @@ class ZBuf {
 	zout: uint8[] = [];
 	zoutPos: int32 = 0;
 	zoutEnd: int32 = 0;
+	zoutMost: int64 = INT_MAX;
 	zLength: ZHuffman = new ZHuffman();
 	zDistance: ZHuffman = new ZHuffman();
 	failure: Failure = new Failure();
@@ -227,10 +228,12 @@ function zexpand(this z: ZBuf, n: int32): boolean {
 	const cur = z.zoutPos as int64;
 	let limit = z.zoutEnd as int64;
 	if (UINT_MAX - cur < (n as int64)) { return fail(z.failure, "outofmem"); }
+	if (cur + (n as int64) > z.zoutMost) { return fail(z.failure, "output limit"); }
 	while (cur + (n as int64) > limit) {
 		if (limit > UINT_MAX / 2) { return fail(z.failure, "outofmem"); }
 		limit *= 2;
 	}
+	limit = Math.min(limit, z.zoutMost);
 	if (limit > INT_MAX) { return fail(z.failure, "outofmem"); }
 	const grown: uint8[] = new Array<uint8>(limit as int32);
 	const kept: Readonly<Span<uint8>> = z.zout[0..z.zoutPos];
@@ -416,11 +419,13 @@ export struct ZlibOutput {
 }
 
 // stbi_zlib_decode_malloc_guesssize_headerflag over the first inputLength bytes of input:
-// bytes holds the stream's output in its first length bytes.
+// bytes holds the stream's output in its first length bytes. A stream of more than `most` bytes fails
+// before it is held.
 export function zlibDecode(
-	input: uint8[], inputLength: int32, initialSize: int32, parseHeader: boolean,
+	input: uint8[], inputLength: int32, initialSize: int32, parseHeader: boolean, most: int64 = INT_MAX,
 ): Result<ZlibOutput, string> {
 	const z = new ZBuf();
+	z.zoutMost = most;
 	z.input = input;
 	z.zbufferEnd = inputLength;
 	z.zout = new Array<uint8>(initialSize);

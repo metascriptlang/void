@@ -1,6 +1,8 @@
 // Void Asset — a picture at a smaller size: each texel is the mean of the area it covers, weighted by
 // alpha so a clear texel's hidden colour does not show.
 
+import { floatOf, halfOf } from "./hdrHalf";
+
 struct Reach {
 	texel: int32;
 	share: float64;
@@ -69,6 +71,33 @@ export function shrunk(
 			}
 			out[y * toWidth + x] = alpha <= 0.0 ? 0 : byteOf(red / alpha) | (byteOf(green / alpha) << 8) |
 				(byteOf(blue / alpha) << 16) | (byteOf(alpha / area) << 24);
+		}
+	}
+	return out;
+}
+
+// The same of a float image. Its mean is the plain one: an EXR's colour is multiplied by its alpha already.
+export function shrunkHalves(
+	halves: readonly uint16[], width: int32, height: int32, toWidth: int32, toHeight: int32,
+): uint16[] {
+	const columns: Reach[][] = [];
+	for (let x: int32 = 0; x < toWidth; x++) { columns.push(reaches(x, width, toWidth)); }
+	const out: uint16[] = new Array<uint16>(toWidth * toHeight * 4);
+	let sums: Vec<float64> = new Array(4);
+	for (let y: int32 = 0; y < toHeight; y++) {
+		const rows = reaches(y, height, toHeight);
+		for (let x: int32 = 0; x < toWidth; x++) {
+			for (let k: int32 = 0; k < 4; k++) { sums[k] = 0.0; }
+			let area: float64 = 0.0;
+			for (const row of rows) {
+				for (const column of columns[x]) {
+					const at: int32 = (row.texel * width + column.texel) * 4;
+					const share = row.share * column.share;
+					for (let k: int32 = 0; k < 4; k++) { sums[k] += share * (floatOf(halves[at + k]) as float64); }
+					area += share;
+				}
+			}
+			for (let k: int32 = 0; k < 4; k++) { out[(y * toWidth + x) * 4 + k] = halfOf((sums[k] / area) as float32); }
 		}
 	}
 	return out;

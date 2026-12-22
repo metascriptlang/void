@@ -3,15 +3,20 @@
 // again (Heaps Image.toTexture, hxd/res/Image.hx:658; Bevy, one GpuImage per asset). The entry keeps
 // no pixels once they are uploaded, so a lost device loads its file again. Until the image is there the
 // texture is one clear texel, as three.js draws its default texture (Textures.js:475-480), and then
-// takes the image and its size by itself.
+// takes the image and its size by itself. A picture of floats is drawn as a colour like any other, or
+// kept in linear light for an environment (panoramaTexture).
 
 import {
-	Texture, TextureError, TextureSize, create, upload, uploadBlocks, close, currentView, mipLevelCount, resize, sizeOnDevice,
+	Texture, TextureError, TextureSize, create, upload, uploadBlocks, uploadHalves, close, currentView, mipLevelCount, resize,
+	sizeOnDevice,
 } from "../gpu/texture";
 import { PixelFormat } from "../gpu/door";
 import { blockFormatOn } from "../gpu/doorGpu.ms";
 import { hasDevice, longestTextureSide } from "../gpu/feature";
 import { BlockFormat, BlockImage } from "./ktx2";
+import { FloatPixels } from "./imageTypes";
+import { encodedHalves } from "./hdrHalf";
+import { shrunkHalves } from "./shrink";
 import { LoadState, whenSettled } from "../loader/load";
 import { ImageEntry, dropDrawnWith, holdImage, releaseImage } from "./imageLoad";
 
@@ -81,6 +86,7 @@ function pixelFormat(format: BlockFormat): PixelFormat {
 		BlockFormat.EacR11 => PixelFormat.EacR11,
 		BlockFormat.EacRg11 => PixelFormat.EacRg11,
 		BlockFormat.Astc4x4 => PixelFormat.Astc4x4,
+		BlockFormat.Rgba8 => PixelFormat.Rgba8,
 	};
 }
 
@@ -94,6 +100,17 @@ function blocksRefusal(entry: ImageEntry): ImageTextureError | null {
 
 function uploadBlockImage(texture: Texture, blocks: BlockImage): Result<int32, TextureError> {
 	return texture.uploadBlocks(blocks.blocks, blocks.levels, pixelFormat(blocks.format));
+}
+
+// A colour is encoded as an 8-bit image's is; data and a panorama keep the file's own values.
+function uploadFloats(
+	texture: Texture, floats: FloatPixels, size: TextureSize, levels: ImageLevels, count: int32,
+): Result<int32, TextureError> {
+	const halves = size.width == floats.width && size.height == floats.height
+		? floats.halves
+		: shrunkHalves(floats.halves, floats.width, floats.height, size.width, size.height);
+	const linear = levels == ImageLevels.Linear || levels == ImageLevels.Data;
+	return texture.uploadHalves(linear ? halves : encodedHalves(halves), size, count, linear);
 }
 
 function stopOnRefusedRecopy(entry: ImageEntry, error: TextureError): never {
@@ -113,7 +130,9 @@ const CLEAR_TEXEL: uint32[] = [0];
 
 // Which levels an image has beside the one its file holds: none, or a full chain void3d draws, which
 // averages colours and data apart. Blocks bring the levels of their file, whichever is asked for.
-export enum ImageLevels { One, Colours, Data }
+// Linear is one level of the values a picture of floats has, which One encodes as a colour; an image
+// of 8 bits is the same in both.
+export enum ImageLevels { One, Colours, Data, Linear }
 
 class DrawnImage {
 	levels: ImageLevels;
@@ -152,7 +171,8 @@ function takeImage(entry: ImageEntry): void {
 }
 
 function drawnImage(entry: ImageEntry, asked: ImageLevels): DrawnImage {
-	const levels = entry.blocks !== null ? ImageLevels.One : asked;
+	const encoded = asked == ImageLevels.Linear && entry.state == LoadState.Ready && entry.floats === null;
+	const levels = entry.blocks !== null || encoded ? ImageLevels.One : asked;
 	const known = drawnOf.get(entry);
 	if (known !== null) {
 		for (const drawn of known) { if (drawn.levels == levels) { return drawn; } }
@@ -193,11 +213,13 @@ function fill(entry: ImageEntry, levels: ImageLevels, owner: Texture): Result<in
 	}
 	const size = sizeOf(entry);
 	const blocks = entry.blocks;
+	const floats = entry.floats;
+	const count = levels == ImageLevels.Colours || levels == ImageLevels.Data ? mipLevelCount(size.width, size.height) : 1;
 	owner.width = levels == ImageLevels.One ? entry.width : size.width;
 	owner.height = levels == ImageLevels.One ? entry.height : size.height;
-	const uploaded = blocks !== null
-		? uploadBlockImage(owner, blocks)
-		: copyImage(owner, entry, size, levels == ImageLevels.One ? 1 : mipLevelCount(size.width, size.height));
+	const uploaded = blocks !== null ? uploadBlockImage(owner, blocks)
+		: floats !== null ? uploadFloats(owner, floats, size, levels, count)
+		: copyImage(owner, entry, size, count);
 	if (uploaded.ok) { entry.letGoOfPixels(); }
 	return uploaded;
 }
@@ -226,15 +248,26 @@ export function textureOf(entry: ImageEntry, levels: ImageLevels): Result<Textur
 // fails stays clear. Before there is a device the image waits for the first draw, as in three.js
 // (WebGLTextures.js:661 @61de141).
 export function imageTexture(entry: ImageEntry): Result<ImageTexture, ImageTextureError> {
+	return textureWith(entry, ImageLevels.One);
+}
+
+// The texture of a panorama that lights a scene, for Environment.fromPanorama: a Radiance or OpenEXR
+// picture in linear light, an 8-bit one as it is. Ask for it once `entry.loaded` has resolved, since an
+// environment takes its size.
+export function panoramaTexture(entry: ImageEntry): Result<ImageTexture, ImageTextureError> {
+	return textureWith(entry, ImageLevels.Linear);
+}
+
+function textureWith(entry: ImageEntry, levels: ImageLevels): Result<ImageTexture, ImageTextureError> {
 	const state = entry.loadState();
 	if (state == LoadState.Failed) { return Result.err(ImageTextureError.Failed); }
 	if (state == LoadState.Ready && hasDevice()) {
 		const refused = blocksRefusal(entry);
 		if (refused !== null) { return Result.err(refused); }
-		const filled = textureOf(entry, ImageLevels.One);
+		const filled = textureOf(entry, levels);
 		if (!filled.ok) { return Result.err(textureError(filled.error)); }
 	}
-	return Result.ok(new ImageTexture(entry.holdImage(), drawnImage(entry, ImageLevels.One).texture));
+	return Result.ok(new ImageTexture(entry.holdImage(), drawnImage(entry, levels).texture));
 }
 
 export function release(this image: ImageTexture): void { image.entry.releaseImage(); }

@@ -4,7 +4,9 @@
 
 import {
 	PixelFormat,
+	formatRenderable,
 	makeBlockImage,
+	makeHalfImage,
 	makeImage,
 	makeImageMips,
 	makeTextureView,
@@ -29,6 +31,10 @@ export enum TextureError {
 export interface Texture {
 	width: int32;
 	height: int32;
+	// Of the image it holds, an adopted one being taken for Rgba8, and whether its colour is linear
+	// light, where an 8-bit image's is sRGB-encoded.
+	format: PixelFormat;
+	linear: boolean;
 	image: uint32;
 	view: uint32;
 	generation: int32;
@@ -48,6 +54,8 @@ export function create(
 	return {
 		width: width,
 		height: height,
+		format: PixelFormat.Rgba8,
+		linear: false,
 		image: 0,
 		view: 0,
 		generation: 0,
@@ -126,6 +134,8 @@ export function adopt(
 	return {
 		width: width,
 		height: height,
+		format: PixelFormat.Rgba8,
+		linear: false,
 		image: image,
 		view: view,
 		generation: contextGeneration(),
@@ -150,6 +160,8 @@ function holdsCurrent(this texture: Texture): boolean {
 }
 
 function forgetHandles(texture: Texture): void {
+	texture.format = PixelFormat.Rgba8;
+	texture.linear = false;
 	texture.image = 0;
 	texture.view = 0;
 	texture.generation = 0;
@@ -241,7 +253,9 @@ export function uploadBlocks(
 		return Result.err(TextureError.BadSize);
 	}
 	requireVacant(texture, "uploadBlocks");
-	return texture.viewMade(makeBlockImage(blocks, texture.width, texture.height, levels, format));
+	const made: Result<int32, TextureError> = texture.viewMade(makeBlockImage(blocks, texture.width, texture.height, levels, format));
+	if (made.ok) { texture.format = format; }
+	return made;
 }
 
 // Level 0 of an image of `size` and `levels`, for a texture that keeps its own width and height, so
@@ -254,6 +268,23 @@ export function uploadSized(
 	}
 	requireVacant(texture, "uploadSized");
 	return texture.baseMade(makeImage(pixels, size.width, size.height, levels), levels);
+}
+
+// uploadSized of four half floats a texel; `linear` when their colour is linear light.
+export function uploadHalves(
+	this texture: Texture, halves: Readonly<Span<uint16>>, size: TextureSize, levels: int32, linear: boolean,
+): Result<int32, TextureError> {
+	if ((halves.length as int64) != mipChainWords(size.width, size.height, 1) * 4) {
+		return Result.err(TextureError.BadSize);
+	}
+	if (levels > 1 && !formatRenderable(PixelFormat.Rgba16f)) { return Result.err(TextureError.FormatNotSupported); }
+	requireVacant(texture, "uploadHalves");
+	const made: Result<int32, TextureError> = texture.baseMade(makeHalfImage(halves, size.width, size.height, levels), levels);
+	if (made.ok) {
+		texture.format = PixelFormat.Rgba16f;
+		texture.linear = linear;
+	}
+	return made;
 }
 
 function viewMade(this texture: Texture, image: uint32): Result<int32, TextureError> {

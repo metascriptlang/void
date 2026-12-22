@@ -24,6 +24,7 @@ import {
 	doorMakePipeline,
 	doorPipelineWaits,
 	doorMakeImage,
+	doorMakeHalfImage,
 	doorMakeImageMips,
 	doorMakeCubeImage,
 	doorMakeTargetImage,
@@ -145,6 +146,14 @@ export function makeImage(
 	return doorMakeImage(rgba, width, height, levels);
 }
 
+// The same of four half floats a texel; levels past the first need a device that renders to
+// PixelFormat.Rgba16f (formatRenderable).
+export function makeHalfImage(
+	halves: Readonly<Span<uint16>>, width: int32, height: int32, levels: int32 = 1,
+): uint32 {
+	return doorMakeHalfImage(halves, width, height, levels);
+}
+
 when (emcc && !voidDummy) {
 	import { doorMakeExternalImage } from "./doorGpu.ms";
 
@@ -169,8 +178,10 @@ export function makeBlockImage(
 	return doorMakeBlockImage(blocks, width, height, levels, format);
 }
 
-export function makeTargetImage(width: int32, height: int32, format: PixelFormat): uint32 {
-	return doorMakeTargetImage(width, height, format as int32);
+export function makeTargetImage(
+	width: int32, height: int32, format: PixelFormat, levels: int32 = 1,
+): uint32 {
+	return doorMakeTargetImage(width, height, format as int32, levels);
 }
 
 export function makeCubeImage(rgba: Readonly<Span<uint32>>, size: int32): uint32 {
