@@ -135,16 +135,19 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import { simParams } from "../particles/simBlocks";
 	import { spawnTable } from "../particles/spawnRun";
 	import { bitcastU32toF32 } from "../shader/std";
-	import { doorReadBuffer, doorShutdown, doorSubmitFrame } from "../gpu/doorGpu";
+	import {
+		DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBufferOf, doorReadBuffer, doorShutdown, doorSubmitFrame,
+	} from "../gpu/doorGpu";
 	import { PARTICLE_COLUMNS } from "../particles/columns";
 	import {
-		ParticleSystem, closeGpuTarget, gpuTargetOf, playSystem, stopSystem, updateSystem,
+		ParticleSystem, closeGpuTarget, gpuTargetOf, playSystem, stopSystem, updateSystem, writeGpuTargetPoints,
 	} from "../particles/system";
 	import { EffectInstance, playEffect, updateEffect } from "../particles/effect";
 	import { AUTO_GPU_BACKEND } from "../particles/simTarget";
 	import { onFallbackAdapter } from "../gpu/feature";
 	import { ShapeMultiModeValue, ShapeType, SimTarget } from "../particles/asset";
-	import { rotationY, translation, vec3 } from "../math/math3d";
+	import { Mat4, rotationY, scaling, translation, vec3 } from "../math/math3d";
+	import { placed } from "../void3d/particleWriter";
 
 	when (macos) {
 		import { doorSetup } from "../gpu/doorGpu";
@@ -344,58 +347,89 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		return a;
 	}
 
+	// What broke, or "" when every particle held.
+	function bothTargets(what: string, make: (target: SimTarget) => ParticleSystemAsset, scale: Mat4): string {
+		openDoor();
+		const onCpu = ParticleSystem.create(make(SimTarget.Cpu), 77);
+		const onGpu = ParticleSystem.create(make(SimTarget.Gpu), 77);
+		if (!onCpu.ok || !onGpu.ok) { throw new Error(`particleExecutorCheck: ${what} refused`); }
+		let cpu = onCpu.value;
+		let gpu = onGpu.value;
+		playSystem(cpu, scale);
+		playSystem(gpu, scale);
+		for (let n = 1; n <= 40; n++) {
+			const t = (n as float32) * STEP;
+			const world = scale * rotationY(t) * translation(t * 3.0, t, 0.0);
+			const a = updateSystem(cpu, STEP, world);
+			const b = updateSystem(gpu, STEP, world);
+			if (!a.ok || !b.ok) { throw new Error("particleExecutorCheck: update refused"); }
+		}
+		const sim = gpuTargetOf(gpu);
+		let blank: Vec<float32> = [];
+		blank.length = sim.capacity * 8;
+		const drawn = doorMakeBufferOf(DOOR_BUFFER_STORAGE, blank[0..blank.length]);
+		writeGpuTargetPoints(gpu, drawn);
+		doorSubmitFrame();
+		const instances = words(drawn, sim.capacity * 8);
+		const alive = words(sim.countersBuffer(), 4)[sim.aliveCounter()] as int32;
+		const list = words(sim.aliveList(), sim.capacity);
+		const seeds = words(sim.seedsBuffer(), sim.capacity);
+		const columns = words(sim.columnsBuffer(), PARTICLE_COLUMNS * sim.stride);
+		let bySeed = new Map<uint32, int32>();
+		for (let i = 0; i < cpu.count; i++) { bySeed.set(cpu.seeds[i], i); }
+		worst = 0.0;
+		allNear = true;
+		let matched = 0;
+		for (let k = 0; k < alive; k++) {
+			const slot = list[k] as int32;
+			const i = bySeed.get(seeds[slot]);
+			if (i == null) { continue; }
+			matched++;
+			const at = (c: int32): float32 => bitcastU32toF32(columns[c * sim.stride + slot]);
+			const want = (c: int32): float32 => cpu.data[c * cpu.stride + i];
+			compare(at(AGE), want(AGE));
+			compare(at(LIFETIME), want(LIFETIME));
+			compareVec(at(POS_X), at(POS_Y), at(POS_Z), want(POS_X), want(POS_Y), want(POS_Z));
+			compareVec(at(VEL_X), at(VEL_Y), at(VEL_Z), want(VEL_X), want(VEL_Y), want(VEL_Z));
+			compareVec(at(SIZE_X), at(SIZE_Y), at(SIZE_Z), want(SIZE_X), want(SIZE_Y), want(SIZE_Z));
+			compareVec(at(COLOR_R), at(COLOR_G), at(COLOR_B), want(COLOR_R), want(COLOR_G), want(COLOR_B));
+			compare(at(COLOR_A), want(COLOR_A));
+			const shown = (c: int32): float32 => bitcastU32toF32(instances[slot * 8 + c]);
+			const p = placed(cpu, i);
+			compareVec(shown(0), shown(1), shown(2), p.x, p.y, p.z);
+			compare(shown(3), want(SIZE_X));
+		}
+		console.log(`particleExecutorCheck ${what}: T0 ${cpu.count} GPU ${alive} matched ${matched}, worst ${worst}`);
+		const held = cpu.spawned != gpu.spawned ? "the spawn counts" :
+			cpu.count <= 600 || matched < cpu.count - 1 || alive > matched + 1 ? "the live particles" :
+			allNear ? "" : "the tolerance";
+		doorDestroyBuffer(drawn);
+		closeGpuTarget(gpu);
+		doorShutdown();
+		if (held != "") { console.log(`particleExecutorCheck: ${what} broke ${held}`); }
+		return held;
+	}
+
 	test "one asset spawns and moves the same particles on both targets, whatever its shape" {
 		for (const shapeType of [
 			ShapeType.Sphere, ShapeType.Hemisphere, ShapeType.Cone, ShapeType.ConeVolume, ShapeType.Box, ShapeType.BoxShell,
 			ShapeType.BoxEdge, ShapeType.Circle, ShapeType.SingleSidedEdge, ShapeType.Donut, ShapeType.Rectangle, ShapeType.GodotSphere,
 		]) {
-			openDoor();
-			const onCpu = ParticleSystem.create(emitting(shapeType, SimTarget.Cpu), 77);
-			const onGpu = ParticleSystem.create(emitting(shapeType, SimTarget.Gpu), 77);
-			if (!onCpu.ok || !onGpu.ok) { throw new Error(`particleExecutorCheck: ${shapeType} refused`); }
-			let cpu = onCpu.value;
-			let gpu = onGpu.value;
-			playSystem(cpu, identity());
-			playSystem(gpu, identity());
-			for (let n = 1; n <= 40; n++) {
-				const t = (n as float32) * STEP;
-				const world = rotationY(t) * translation(t * 3.0, t, 0.0);
-				const a = updateSystem(cpu, STEP, world);
-				const b = updateSystem(gpu, STEP, world);
-				if (!a.ok || !b.ok) { throw new Error("particleExecutorCheck: update refused"); }
+			assert bothTargets(`shape ${shapeType}`, (target: SimTarget) => emitting(shapeType, target), identity()) == "";
+		}
+	}
+
+	test "a system and its force run in either space on both targets, under a scaled emitter" {
+		for (const space of [SimulationSpace.Local, SimulationSpace.World]) {
+			for (const forceSpace of [SimulationSpace.Local, SimulationSpace.World]) {
+				const held = bothTargets(`simulated in ${space}, force in ${forceSpace}`, (target: SimTarget) => {
+					let a = emitting(ShapeType.Cone, target);
+					a.main.simulationSpace = space;
+					a.forceOverLifetime = { ...looked().forceOverLifetime, space: forceSpace };
+					return a;
+				}, scaling(1.5, 0.75, 2.0));
+				assert held == "";
 			}
-			doorSubmitFrame();
-			const sim = gpuTargetOf(gpu);
-			const alive = words(sim.countersBuffer(), 4)[sim.aliveCounter()] as int32;
-			const list = words(sim.aliveList(), sim.capacity);
-			const seeds = words(sim.seedsBuffer(), sim.capacity);
-			const columns = words(sim.columnsBuffer(), PARTICLE_COLUMNS * sim.stride);
-			let bySeed = new Map<uint32, int32>();
-			for (let i = 0; i < cpu.count; i++) { bySeed.set(cpu.seeds[i], i); }
-			worst = 0.0;
-			allNear = true;
-			let matched = 0;
-			for (let k = 0; k < alive; k++) {
-				const slot = list[k] as int32;
-				const i = bySeed.get(seeds[slot]);
-				if (i == null) { continue; }
-				matched++;
-				const at = (c: int32): float32 => bitcastU32toF32(columns[c * sim.stride + slot]);
-				const want = (c: int32): float32 => cpu.data[c * cpu.stride + i];
-				compare(at(AGE), want(AGE));
-				compare(at(LIFETIME), want(LIFETIME));
-				compareVec(at(POS_X), at(POS_Y), at(POS_Z), want(POS_X), want(POS_Y), want(POS_Z));
-				compareVec(at(VEL_X), at(VEL_Y), at(VEL_Z), want(VEL_X), want(VEL_Y), want(VEL_Z));
-				compareVec(at(SIZE_X), at(SIZE_Y), at(SIZE_Z), want(SIZE_X), want(SIZE_Y), want(SIZE_Z));
-				compareVec(at(COLOR_R), at(COLOR_G), at(COLOR_B), want(COLOR_R), want(COLOR_G), want(COLOR_B));
-				compare(at(COLOR_A), want(COLOR_A));
-			}
-			console.log(`particleExecutorCheck shape ${shapeType}: T0 ${cpu.count} GPU ${alive} matched ${matched}, worst ${worst}`);
-			assert cpu.spawned == gpu.spawned;
-			assert cpu.count > 600 && matched >= cpu.count - 1 && alive <= matched + 1;
-			assert allNear;
-			closeGpuTarget(gpu);
-			doorShutdown();
 		}
 	}
 

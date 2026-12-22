@@ -60,7 +60,7 @@ function torch(target: SimTarget): ParticleSystemAsset {
 	a.main.startSizeX = constantCurve(0.2);
 	a.main.startColor = constantColor({ r: 1.0, g: 0.0, b: 0.0, a: 1.0 });
 	a.main.gravityModifier = constantCurve(0.0);
-	a.main.simulationSpace = SimulationSpace.World;
+	a.main.simulationSpace = SimulationSpace.Local;
 	a.emission.rateOverTime = constantCurve(400.0);
 	a.shape.shapeType = ShapeType.Sphere;
 	a.shape.radius = 0.0;
