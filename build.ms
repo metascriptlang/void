@@ -8,6 +8,7 @@ import {
 	addPrefixedOutputDirectoryArg,
 	addPrefixedOutputFileArg,
 	describe,
+	executable,
 	expectStdOutEqual,
 	expectStdOutMatch,
 	fail,
@@ -27,6 +28,7 @@ import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
 import { readbackChecks } from "./tools/build/readback";
+import { stops } from "./tools/build/stops";
 
 project({
 	entry: "./src/examples/main2d.ms",
@@ -439,6 +441,84 @@ export const readback = step({
 		hostOs == "linux"
 			? [fail("readback: no backend on Linux reads pixels back; run it on Windows or a Mac")]
 			: readbackChecks(evidence, hostOs == "windows"),
+});
+
+function sourceRule(rule: string, what: string): BuildNode {
+	return command([mscExe(), "run", path("tools/sourceRules.ms"), "--", rule], what, [
+		path("src"),
+		path("tests"),
+		path("docs/VOID3D.md"),
+	]);
+}
+
+export const rules3d = step({
+	description: "void3d's source rules: line width, entries that call main, the pending list",
+	inputs: [
+		sourceRule("columns", "no void3d line over 100 columns"),
+		sourceRule("mains", "every example that declares main() calls it"),
+		sourceRule("pending", "every pending row has its sentinel and every sentinel its row"),
+	],
+});
+
+// The host builds the entries a phone does not own; main2d is the project's own entry.
+export const entries = step({
+	description: "the example entries build",
+	inputs: ["mainCampfire", "mainCardTable", "windowApi"].map((name: string): BuildNode =>
+		executable({ entry: path(`src/examples/${name}.ms`) }),
+	),
+});
+
+const HOST_BRIDGE = "voidRunConfigured";
+const decodesAlone =
+	'[ "$("$1" | tr -d "\\r" | tr "\\n" " ")" = "true false " ] || { echo "wrong answers"; exit 1; }; ' +
+	'grep -aq "$3" "$2" || { echo "$3 is not in a program that links the host: this check sees nothing"; exit 1; }; ' +
+	'! grep -aq "$3" "$1" || { echo "the decoder links the host bridge"; exit 1; }';
+
+function layers3d(): BuildNode[] {
+	const both = executable({ entry: path("tests/integration/bothLayers.ms") });
+	const decoder = executable({ entry: path("tests/integration/gltfCpu.ms") });
+	const resolved = runArtifact(both, [], {
+		expectExitCode: 0,
+		description: "a name void2d and void3d share resolves to its own layer's",
+	});
+	resolved.expectStdOutMatch("PASS both layers");
+	const alone = systemCommand(
+		["bash", "-c", decodesAlone, "decoder", decoder, both, HOST_BRIDGE],
+		{
+			expectExitCode: 0,
+			description: "glTF, GLB and image decoding run without the host bridge",
+		},
+	);
+	return [resolved, alone];
+}
+
+export const layers = step({
+	description: "what a program takes from each layer",
+	inputs: layers3d(),
+});
+
+export const stops3d = step({
+	description: "void3d's misuse stops and names the call",
+	inputs: [...glob("tests/aborts3d/*.ms"), ...glob("tests/aborts3d/cases/*.ms")].map(
+		(file: LazyPath): BuildNode => stops(file, text(file), readByTests),
+	),
+});
+
+function oracle(cases: LazyPath): BuildNode {
+	return systemCommand(["sh", path("scripts/oracle.sh"), "check", cases.sub], {
+		env: { MSC: mscExe(), PYTHON: python },
+		inputs: evidence,
+		expectExitCode: 0,
+		description: `${basename(cases.sub)} agrees with Heaps, or differs as declared`,
+	});
+}
+
+export const oracles3d = step({
+	description: "void3d against real Heaps' recorded answers",
+	inputs:
+		python === ""
+			? [fail("scripts/oracle.sh needs python3 or python on PATH")]
+			: glob("tests/oracle/*.cases").map(oracle),
 });
 
 export const gate =
