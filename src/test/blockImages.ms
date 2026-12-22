@@ -48,6 +48,24 @@ export const SOLID_BLOCKS: SolidBlock[] = [
 	},
 ];
 
+// An 8x4 image of one solid block, or the TextureError that refused it.
+export function solidTexture(solid: SolidBlock): Result<Texture, TextureError> {
+	const texture: Texture = Texture.create(8, 4, null);
+	const _uploaded: int32 = try texture.uploadBlocks(repeated(solid.block, 2), 1, solid.format);
+	return Result.ok(texture);
+}
+
+export const CHAIN_COLOURS: int32[][] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 0, 0]];
+
+// Levels of 8x8, 4x4, 2x2 and 1x1 texels in CHAIN_COLOURS; `levels` of them.
+export function chainTexture(levels: int32): Result<Texture, TextureError> {
+	const chain: uint8[] = repeated(BC1_RED, 4).concat(BC1_GREEN).concat(BC1_BLUE).concat(BC1_RED);
+	const texture: Texture = Texture.create(8, 8, null);
+	const bytes: int32 = (levels + 3) * 8;
+	const _uploaded: int32 = try texture.uploadBlocks(chain.slice(0, bytes), levels, PixelFormat.Bc1);
+	return Result.ok(texture);
+}
+
 const SIDE: int32 = 8;
 
 // The first texel of an 8x8 draw of `level` of `texture`, alone in its view.
@@ -85,40 +103,33 @@ function repeated(block: uint8[], count: int32): uint8[] {
 	return out;
 }
 
-// What went wrong for each compressed format this device has, drawn from an 8x4 image; `tested`
-// counts them.
+// What went wrong for each compressed format this device has; `tested` counts them.
 export function solidBlockFailures(context: DrawContext, ref tested: int32): string[] {
 	const failures: string[] = [];
 	for (const solid of SOLID_BLOCKS) {
 		const name = solid.format.toString();
-		const texture: Texture = Texture.create(8, 4, null);
-		const uploaded = texture.uploadBlocks(repeated(solid.block, 2), 1, solid.format);
+		const made = solidTexture(solid);
 		if (!blockFormatOn(solid.format)) {
-			if (uploaded.ok || uploaded.error != TextureError.FormatNotSupported) {
+			if (made.ok || made.error != TextureError.FormatNotSupported) {
 				failures.push(`${name}: uploaded on a device without it`);
 			}
 			continue;
 		}
 		tested += 1;
-		if (!uploaded.ok) { failures.push(`${name}: ${uploaded.error.toString()}`); continue; }
-		const wrong = differs(name, drawnLevel(context, texture, 0), solid.red, solid.green, solid.blue);
+		if (!made.ok) { failures.push(`${name}: ${made.error.toString()}`); continue; }
+		const wrong = differs(name, drawnLevel(context, made.value, 0), solid.red, solid.green, solid.blue);
 		if (wrong != "") { failures.push(wrong); }
 	}
 	return failures;
 }
 
-// Levels of 8x8, 4x4, 2x2 and 1x1 texels, each its own colour; `levels` of them.
 export function blockChainFailures(context: DrawContext, levels: int32): string[] {
-	const chain: uint8[] = repeated(BC1_RED, 4).concat(BC1_GREEN).concat(BC1_BLUE).concat(BC1_RED);
-	const wanted: int32[][] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 0, 0]];
-	const texture: Texture = Texture.create(8, 8, null);
-	const bytes: int32 = (levels + 3) * 8;
-	const uploaded = texture.uploadBlocks(chain.slice(0, bytes), levels, PixelFormat.Bc1);
-	if (!uploaded.ok) { return [`${levels} levels: ${uploaded.error.toString()}`]; }
+	const made = chainTexture(levels);
+	if (!made.ok) { return [`${levels} levels: ${made.error.toString()}`]; }
 	const failures: string[] = [];
 	for (let level = 0; level < levels; level++) {
-		const c = wanted[level];
-		const wrong = differs(`level ${level} of ${levels}`, drawnLevel(context, texture, level), c[0], c[1], c[2]);
+		const c = CHAIN_COLOURS[level];
+		const wrong = differs(`level ${level} of ${levels}`, drawnLevel(context, made.value, level), c[0], c[1], c[2]);
 		if (wrong != "") { failures.push(wrong); }
 	}
 	return failures;

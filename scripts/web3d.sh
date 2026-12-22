@@ -34,8 +34,8 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:-"
-WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame"
+	specularTexture:- forwardSpecular:- meshInstances:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:-"
+WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame"
 # name:file, a file a check fetches from beside its page.
 WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	gltfLoad:tests/fixtures/gltf/texturedScene.glb gltfLoad:tests/fixtures/gltf/texturedSplit.gltf
