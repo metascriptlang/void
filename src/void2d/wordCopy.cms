@@ -1,0 +1,27 @@
+@include("string.h");
+extern function memmove(to: Ptr<void>, from: Readonly<Ptr<void>>, size: int64): Ptr<void>;
+
+function checkRange(length: int32, at: int32, count: int32): void {
+	if (at < 0 || count < 0 || at > length - count) {
+		console.log(`void2d: a copy of ${count} lanes at ${at} leaves a stream of ${length}`);
+		unreachable;
+	}
+}
+
+export function copyWords(
+	to: Span<uint32>, at: int32, from: Readonly<Span<uint32>>, start: int32, count: int32,
+): void {
+	checkRange(to.length as int32, at, count);
+	checkRange(from.length as int32, start, count);
+	if (count == 0) { return; }
+	memmove((to as Ptr<uint32>) + at, (from as Readonly<Ptr<uint32>>) + start, (count as int64) * 4);
+}
+
+export function copyFloats(
+	to: Span<float32>, at: int32, from: Readonly<Span<float32>>, start: int32, count: int32,
+): void {
+	checkRange(to.length as int32, at, count);
+	checkRange(from.length as int32, start, count);
+	if (count == 0) { return; }
+	memmove((to as Ptr<float32>) + at, (from as Readonly<Ptr<float32>>) + start, (count as int64) * 4);
+}

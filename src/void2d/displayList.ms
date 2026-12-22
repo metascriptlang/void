@@ -24,7 +24,7 @@
 // intervals, a rounded Mask its own frame and four corner radii; axis-aligned clips stay in
 // the hardware scissor.
 
-import { Color, Transform2D, rgba } from "./types";
+import { Bounds2D, Color, Transform2D, rgba } from "./types";
 import { Homography2D, identityHomography } from "./homography";
 import { Mat4 } from "../math/math3d";
 import { NO_COLOR_MATRIX, writeColorMatrix, readColorMatrix } from "./effect";
@@ -80,12 +80,11 @@ import {
 export * from "./commandFields";
 import { InstanceMode, UI_PARAM_MODE, UiInstance, packChannel } from "./instance";
 import { floatBits, floatOfBits } from "./floatBits";
+import { copyFloats, copyWords } from "./wordCopy";
 import { scissorMin, scissorMax } from "./coverage";
 import {
 	UI_STRIDE, SPRITE_STRIDE,
-	WORD_UI_AFFINE, WORD_UI_ORIGIN_SIZE, WORD_UI_UV_RADII, WORD_UI_BORDERS, WORD_UI_PARAMS0,
-	WORD_UI_PARAMS1, WORD_UI_CLIP_RECT, WORD_UI_COLOR_FILL, WORD_UI_COLOR_BORDER,
-	WORD_UI_COLOR_EXTRA, UI_WORDS, REC_SPRITE_AFFINE, REC_SPRITE_ORIGIN_SIZE, REC_SPRITE_UV,
+	WORD_UI_PARAMS0, WORD_UI_COLOR_FILL, UI_WORDS, REC_SPRITE_AFFINE, REC_SPRITE_ORIGIN_SIZE, REC_SPRITE_UV,
 	REC_SPRITE_COLOR,
 	REC_SPRITE_FLOATS,
 } from "./instanceLayout";
@@ -1088,56 +1087,32 @@ function commandSlot(): int32 {
 	return at;
 }
 
-function copyFloats(
-	ref to: Vec<float32>, at: int32, from: Readonly<Span<float32>>, start: int32, count: int32,
-): void {
-	for (let i: int32 = 0; i < count; i++) { to[at + i] = from[start + i]; }
-}
-
 function growTo(ref stream: Vec<float32>, length: int32): void {
 	if ((stream.length as int32) < length) { stream.length = length; }
-}
-
-function copyWords(
-	ref to: Vec<uint32>, at: int32, from: Readonly<Span<uint32>>, start: int32, count: int32,
-): void {
-	for (let i: int32 = 0; i < count; i++) { to[at + i] = from[start + i]; }
 }
 
 function growWords(ref stream: Vec<uint32>, length: int32): void {
 	if ((stream.length as int32) < length) { stream.length = length; }
 }
 
-function putLane(
-	ref words: Vec<uint32>, at: int32, x: float32, y: float32, z: float32, w: float32,
-): void {
-	words[at] = floatBits(x);
-	words[at + 1] = floatBits(y);
-	words[at + 2] = floatBits(z);
-	words[at + 3] = floatBits(w);
-}
-
 export const NO_INSTANCE_CLIP: float32 = 1.0e9;
 
 // The scissor's rect as x0 y0 x1 y1, snapped outward to device pixels as scissorRectOf snaps it;
 // a scope's shift is whole device pixels, so snapping before it lands on the same edges.
-function putClipLane(ref words: Vec<uint32>, at: int32): void {
+function clipLane(): Bounds2D {
 	const c: Clip = activeContext.clip;
-	if (c.w < 0.0 || c.h < 0.0) {
-		putLane(words, at, 0.0, 0.0, 0.0, 0.0);
-		return;
-	}
+	if (c.w < 0.0 || c.h < 0.0) { return { xMin: 0.0, yMin: 0.0, xMax: 0.0, yMax: 0.0 }; }
 	if (c.w <= 0.0 || c.h <= 0.0) {
 		const far: float32 = NO_INSTANCE_CLIP;
-		putLane(words, at, -far, -far, far, far);
-		return;
+		return { xMin: -far, yMin: -far, xMax: far, yMax: far };
 	}
 	const s: float32 = activeContext.renderTargetScale != 0.0
 		? activeContext.renderTargetScale
 		: activeContext.frameDpi;
-	putLane(words, at,
-		(scissorMin(c.x, s) as float32) / s, (scissorMin(c.y, s) as float32) / s,
-		(scissorMax(c.x + c.w, s) as float32) / s, (scissorMax(c.y + c.h, s) as float32) / s);
+	return {
+		xMin: (scissorMin(c.x, s) as float32) / s, yMin: (scissorMin(c.y, s) as float32) / s,
+		xMax: (scissorMax(c.x + c.w, s) as float32) / s, yMax: (scissorMax(c.y + c.h, s) as float32) / s,
+	};
 }
 
 function packColor(c: Color): uint32 {
@@ -1175,26 +1150,22 @@ export function pushVertex(
 // Append one UI instance as the words the GPU reads: float lanes by their bits and colours
 // packed to UBYTE4N here, once, instead of on every upload.
 export function pushUiInstance(inst: UiInstance, originX: float32, originY: float32): void {
-	const base: int32 = uiSlot() * UI_WORDS;
-	growWords(activeContext.uiInstances, base + UI_WORDS);
 	const [u0, u1, u2, u3] = inst.uvRadii;
 	const [bl, bt, br, bb] = inst.borders;
 	const [p1, p2, p3] = inst.params;
 	const [q0, q1, q2, q3] = inst.params1;
 	const a: Transform2D = inst.affine;
-	putLane(activeContext.uiInstances, base + WORD_UI_AFFINE, a.a, a.b, a.c, a.d);
-	putLane(activeContext.uiInstances, base + WORD_UI_ORIGIN_SIZE, inst.x - originX,
-		inst.y - originY, inst.w, inst.h);
-	putLane(activeContext.uiInstances, base + WORD_UI_UV_RADII, u0, u1, u2, u3);
-	putLane(activeContext.uiInstances, base + WORD_UI_BORDERS, bl, bt, br, bb);
-	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS0, (inst.mode as int32) as float32,
-		p1, p2, p3);
-	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS1, q0, q1, q2, q3);
-	putClipLane(activeContext.uiInstances, base + WORD_UI_CLIP_RECT);
-	activeContext.uiInstances[base + WORD_UI_COLOR_FILL] = packColor(inst.fill);
-	activeContext.uiInstances[base + WORD_UI_COLOR_BORDER] = packColor(inst.border);
-	activeContext.uiInstances[base + WORD_UI_COLOR_EXTRA] = packColor(inst.extra);
-	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + 1;
+	const clip: Bounds2D = clipLane();
+	pushUiWords([
+		floatBits(a.a), floatBits(a.b), floatBits(a.c), floatBits(a.d),
+		floatBits(inst.x - originX), floatBits(inst.y - originY), floatBits(inst.w), floatBits(inst.h),
+		floatBits(u0), floatBits(u1), floatBits(u2), floatBits(u3),
+		floatBits(bl), floatBits(bt), floatBits(br), floatBits(bb),
+		floatBits((inst.mode as int32) as float32), floatBits(p1), floatBits(p2), floatBits(p3),
+		floatBits(q0), floatBits(q1), floatBits(q2), floatBits(q3),
+		floatBits(clip.xMin), floatBits(clip.yMin), floatBits(clip.xMax), floatBits(clip.yMax),
+		packColor(inst.fill), packColor(inst.border), packColor(inst.extra),
+	]);
 }
 
 export function pushGlyphInstance(
@@ -1214,20 +1185,24 @@ export function pushGlyphInstance(
 	originX: float32,
 	originY: float32,
 ): void {
+	const clip: Bounds2D = clipLane();
+	pushUiWords([
+		floatBits(affine.a), floatBits(affine.b), floatBits(affine.c), floatBits(affine.d),
+		floatBits(x - originX), floatBits(y - originY), floatBits(w), floatBits(h),
+		floatBits(u0), floatBits(v0), floatBits(u1), floatBits(v1),
+		0, 0, 0, 0,
+		floatBits((mode as int32) as float32), floatBits(flag), 0, 0,
+		0, floatBits(image), 0, 0,
+		floatBits(clip.xMin), floatBits(clip.yMin), floatBits(clip.xMax), floatBits(clip.yMax),
+		packColor(fill), 0, 0,
+	]);
+}
+
+// The words in instanceLayout.ms's order, WORD_UI_AFFINE to WORD_UI_COLOR_EXTRA.
+function pushUiWords(record: uint32[31]): void {
 	const base: int32 = uiSlot() * UI_WORDS;
 	growWords(activeContext.uiInstances, base + UI_WORDS);
-	putLane(activeContext.uiInstances, base + WORD_UI_AFFINE, affine.a, affine.b, affine.c,
-		affine.d);
-	putLane(activeContext.uiInstances, base + WORD_UI_ORIGIN_SIZE, x - originX, y - originY, w, h);
-	putLane(activeContext.uiInstances, base + WORD_UI_UV_RADII, u0, v0, u1, v1);
-	putLane(activeContext.uiInstances, base + WORD_UI_BORDERS, 0.0, 0.0, 0.0, 0.0);
-	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS0, (mode as int32) as float32, flag,
-		0.0, 0.0);
-	putLane(activeContext.uiInstances, base + WORD_UI_PARAMS1, 0.0, image, 0.0, 0.0);
-	putClipLane(activeContext.uiInstances, base + WORD_UI_CLIP_RECT);
-	activeContext.uiInstances[base + WORD_UI_COLOR_FILL] = packColor(fill);
-	activeContext.uiInstances[base + WORD_UI_COLOR_BORDER] = 0;
-	activeContext.uiInstances[base + WORD_UI_COLOR_EXTRA] = 0;
+	copyWords(activeContext.uiInstances, base, record, 0, UI_WORDS);
 	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + 1;
 }
 
