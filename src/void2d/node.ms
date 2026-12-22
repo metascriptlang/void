@@ -2005,6 +2005,12 @@ export function setLineSpacing(this n: NodeRef, spacing: float32): NodeRef {
 	return n;
 }
 
+export function setLineHeight(this n: NodeRef, height: float32): NodeRef {
+	const i: int32 = n.labelRow("setLineHeight");
+	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, lineHeight: height });
+	return n;
+}
+
 export function setMaxWidth(this n: NodeRef, width: float32): NodeRef {
 	const i: int32 = n.labelRow("setMaxWidth");
 	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, maxWidth: width });

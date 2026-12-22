@@ -522,6 +522,10 @@ function tallestFaces(
 	return { ascent: ascent, descent: descent, lineGap: own.lineGap };
 }
 
+function rowHeight(style: TextStyle, face: FaceMetrics): float32 {
+	return style.lineHeight > 0.0 ? style.lineHeight : face.ascent + face.descent + face.lineGap;
+}
+
 function alignShare(align: Align): float32 {
 	return match (align) {
 		Align.Left => 0.0,
@@ -1869,6 +1873,7 @@ export struct WrapKey {
 	valid: boolean;
 	maxWidth: float32;
 	lineSpacing: float32;
+	lineHeight: float32;
 	options: LineOptions;
 	cells: Vec<uint8>;
 	constraints: Vec<uint8>;
@@ -1892,7 +1897,7 @@ const UNWRAPPED: LineWrap = emptyWrap();
 function emptyWrap(): LineWrap {
 	return {
 		key: {
-			valid: false, maxWidth: 0.0, lineSpacing: 0.0, options: PLAIN_LINES,
+			valid: false, maxWidth: 0.0, lineSpacing: 0.0, lineHeight: 0.0, options: PLAIN_LINES,
 			cells: new Array(0), constraints: new Array(0), bidi: false,
 		},
 		glyphs: new Array(0),
@@ -1969,10 +1974,12 @@ function wrapParagraph(
 		for (let k = firstGlyph; k < (into.glyphs.length as int32); k++) {
 			into.glyphs[k].x = into.glyphs[k].x + indent;
 		}
-		const box: FaceMetrics = options.forceWidth > 0.0
+		const fixed: boolean = style.lineHeight > 0.0;
+		const box: FaceMetrics = fixed || options.forceWidth > 0.0
 			? faceMetrics(primary, style.size)
 			: tallestFaces(into.glyphs[firstGlyph..(into.glyphs.length as int32)], primary, style);
-		const height: float32 = box.ascent + box.descent + box.lineGap;
+		const height: float32 = rowHeight(style, box);
+		const leading: float32 = fixed ? (height - box.ascent - box.descent) * 0.5 : 0.0;
 		const atEnd: boolean = lineStart >= count;
 		const indexStart: int32 = atEnd ? shaped.units : shaped.glyphs[lineStart].index;
 		const byteStart: int32 = atEnd ? shaped.bytes : shaped.glyphs[lineStart].byteStart;
@@ -1983,7 +1990,7 @@ function wrapParagraph(
 			glyphCount: (into.glyphs.length as int32) - firstGlyph,
 			x: indent,
 			top: into.top,
-			baseline: into.top + box.ascent,
+			baseline: into.top + leading + box.ascent,
 			height: height,
 			width: lineWidth,
 			charStart: lineStart,
@@ -2017,7 +2024,7 @@ function laidOut(rows: LineWrap, style: TextStyle, primary: int32): TextLayout {
 		lines: move rows.rows,
 		ascent: metrics.ascent,
 		descent: metrics.descent,
-		lineHeight: metrics.ascent + metrics.descent + metrics.lineGap,
+		lineHeight: rowHeight(style, metrics),
 		width: rows.width,
 		height: rows.top - style.lineSpacing,
 		decoration: decorationMetrics(primary, style.size),
@@ -2068,6 +2075,7 @@ function wrapHolds(
 	bidi: boolean,
 ): boolean {
 	return key.valid && key.maxWidth == style.maxWidth && key.lineSpacing == style.lineSpacing &&
+		key.lineHeight == style.lineHeight &&
 		key.options.truncate == options.truncate &&
 		key.options.hangingIndent == options.hangingIndent &&
 		key.options.forceWidth == options.forceWidth && key.bidi == bidi &&
@@ -2114,7 +2122,8 @@ function wrapLine(
 	let keptConstraints: Vec<uint8> = new Array(0);
 	for (const c of constraints) { keptConstraints.push(c); }
 	rows.key = {
-		valid: true, maxWidth: style.maxWidth, lineSpacing: style.lineSpacing, options: options,
+		valid: true, maxWidth: style.maxWidth, lineSpacing: style.lineSpacing,
+		lineHeight: style.lineHeight, options: options,
 		cells: kept, constraints: keptConstraints, bidi: bidi,
 	};
 	rowInk(rows);
@@ -2318,7 +2327,7 @@ export function wrapLines(
 	const metrics = faceMetrics(primary, style.size);
 	out.ascent = metrics.ascent;
 	out.descent = metrics.descent;
-	out.lineHeight = metrics.ascent + metrics.descent + metrics.lineGap;
+	out.lineHeight = rowHeight(style, metrics);
 	out.height = top - style.lineSpacing;
 	out.decoration = decorationMetrics(primary, style.size);
 }

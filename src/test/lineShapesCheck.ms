@@ -424,6 +424,19 @@ test "a width change wraps every line again from its kept shape" {
 	assert cache.lines[0].shaped === kept;
 }
 
+test "a line height change alone lays every kept line out again" {
+	const none: Vec<TextRun> = new Array(0);
+	const noBreaks: Vec<int32> = new Array(0);
+	const noCells: Vec<uint8> = new Array(0);
+	const auto = TextDirection.Auto;
+	let cache: LineShapes = emptyLineShapes(STYLE);
+	for (const height of [0.0 as float32, 40.0, 12.0, 0.0]) {
+		const style: TextStyle = { ...STYLE, maxWidth: 160.0, lineHeight: height };
+		assert laysOutWhole(PROSE, style, PLAIN_LINES, noCells, none, noBreaks, auto, cache);
+		assert height == 0.0 || reused.lineHeight == height && reused.lines[1].top == height;
+	}
+}
+
 test "a grid of cells per byte lays out per line as the whole grid" {
 	const noRuns: Vec<TextRun> = new Array(0);
 	const noBreaks: Vec<int32> = new Array(0);

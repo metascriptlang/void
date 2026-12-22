@@ -569,6 +569,27 @@ test "under force_width a row holding a taller fallback face keeps the primary f
 	assert approx(l.lines[1].top, height);
 }
 
+test "a line height centres the font in every row, and a taller fallback face moves neither row nor baseline" {
+	addFallbackFont(cellRow().font, "tests/fonts/NotoSansSC-subset.ttf");
+	const own = faceMetrics(fontFace(cellRow().font), 20.0);
+	const text: string = "ab\n\u4F60\n";
+	const natural = laid(text, cellRow());
+	assert natural.lines[1].height > natural.lines[0].height;
+	for (const height of [40.0 as float32, 12.0]) {
+		const l = laid(text, { ...cellRow(), lineHeight: height, lineSpacing: 3.0 });
+		assert (l.lines.length as int32) == 3 && l.lineHeight == height;
+		for (let k = 0; k < 3; k++) {
+			assert l.lines[k].height == height;
+			assert approx(l.lines[k].top, (k as float32) * (height + 3.0));
+			assert approx(
+				l.lines[k].baseline - l.lines[k].top,
+				(height - own.ascent - own.descent) / 2.0 + own.ascent,
+			);
+		}
+		assert approx(l.height, 3.0 * height + 6.0);
+	}
+}
+
 test "splitAt cuts one line without shaping it again" {
 	const l = laid("abcdef", style());
 	const [left, right] = l.splitAt(3);

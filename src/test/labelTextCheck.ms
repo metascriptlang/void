@@ -725,6 +725,18 @@ test "a label wraps again on a width change without looking a glyph up" {
 	n.dispose();
 }
 
+test "a label's line height moves its rows and its baseline and looks no glyph up" {
+	const n = s.label("aa\nbb", 13.0, rgba(1.0, 1.0, 1.0, 1.0));
+	n.sync(identity2d(), false);
+	const baseline: float32 = n.textLayout().lines[0].baseline;
+	const before: uint32 = glyphLookups();
+	n.setLineHeight(30.0);
+	assert n.textHeight() == 60.0 && n.lineBoxAt(3).top == 30.0;
+	assert n.textLayout().lines[0].baseline > baseline;
+	assert glyphLookups() == before;
+	n.dispose();
+}
+
 test "a label's line options reach its layout, and its hit tests read it" {
 	const n = s.label("aa bb cc dd", 13.0, rgba(1.0, 1.0, 1.0, 1.0));
 	n.setMaxWidth(30.0);

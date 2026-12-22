@@ -15,6 +15,7 @@ export struct TextStyle {
 	size: float32;
 	letterSpacing: float32;
 	lineSpacing: float32;
+	lineHeight: float32;
 	maxWidth: float32;
 	align: Align;
 }
