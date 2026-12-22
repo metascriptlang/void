@@ -34,8 +34,8 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:-"
-WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints"
+	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:- physicalMaterials:-"
+WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials"
 # name:file, a file a check fetches from beside its page.
 WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	gltfLoad:tests/fixtures/gltf/texturedScene.glb gltfLoad:tests/fixtures/gltf/texturedSplit.gltf
@@ -48,7 +48,13 @@ WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	gltfOffFrame:tests/fixtures/gltf/texturedSplit.bin gltfOffFrame:tests/fixtures/gltf/texturedSplit.png
 	gltfOffFrame:tests/fixtures/gltf/meshopt/morphXor.glb
 	gltfOffFrame:tests/fixtures/gltf/draco/sequentialRaw.gltf
-	gltfOffFrame:tests/fixtures/gltf/draco/sequentialRaw.drc"
+	gltfOffFrame:tests/fixtures/gltf/draco/sequentialRaw.drc
+	physicalMaterials:tests/fixtures/gltf/physicalPanels.gltf physicalThree:tests/fixtures/gltf/physicalPanels.gltf"
+# The checkout physicalThree.html draws with, at the commit physicalMaterials.ms's table is for.
+THREE="${VOID_THREE:-$HOME/projects/three.js}"
+THREE_COMMIT=61de141
+THREE_FILES="build/three.module.js build/three.core.js examples/jsm/loaders/GLTFLoader.js
+	examples/jsm/utils/BufferGeometryUtils.js examples/jsm/utils/SkeletonUtils.js"
 copyWebFiles() {
 	for file in $WEB_FILES; do
 		if [ "${file%%:*}" = "$1" ]; then cp "${file#*:}" "$2/"; fi
@@ -94,6 +100,20 @@ for name in $WGPU_CHECKS; do
 	fi
 	runs="$runs $name@wgpu"
 done
+if git -C "$THREE" cat-file -e "$THREE_COMMIT^{commit}" 2>/dev/null; then
+	if [ "${1:-}" != "--run" ]; then
+		mkdir -p "$OUT/physicalThree/gl"
+		for file in $THREE_FILES; do
+			mkdir -p "$OUT/three/${file%/*}"
+			git -C "$THREE" show "$THREE_COMMIT:$file" > "$OUT/three/$file"
+		done
+		cp tests/integration/web/physicalThree.html "$OUT/physicalThree/gl/runner3d.html"
+		copyWebFiles physicalThree "$OUT/physicalThree/gl"
+	fi
+	runs="$runs physicalThree"
+else
+	echo "SKIP web3d physicalThree: no three.js $THREE_COMMIT at $THREE"
+fi
 
 ( exec python scripts/serveDir.py "$PORT" "$OUT" > /dev/null 2>&1 ) &
 server=$!

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<!--
+physicalPanels.gltf drawn by three.js 61de141 (r188dev), printed as the rows of THREE_DREW in
+tests/integration/physicalMaterials.ms. ?three=<url> is the root of that checkout; /three without it.
+
+Equal by construction: the document (panels, normals, tangents, materials, backdrop, sun), the camera,
+320x240 with one sample, no tone mapping, no exposure, sRGB out, the pixels read. The sun needs no
+factor: both take its lux and divide by pi in the diffuse term. The ambient does: three.js divides it by
+pi (BRDF_Lambert) and Void does not, so it is pi times Void's here. Void has one ambient colour, so this
+is an AmbientLight and no HemisphereLight.
+
+Not equal, and so in the bounds of physicalMaterials.ms:
+- three.js reads what a rough surface returns (DFG) from a table; Void takes Karis's curve for it.
+- "control" and "metal" have no extension, so Void draws them with its stock program: Schlick-GGX
+  visibility for three.js's height-correlated Smith, no light from multiple scattering, and with no
+  environment no reflection of the ambient light, which three.js reflects.
+- Glass reads a copy of what is behind it. Both copies are 320x240 with mips; three.js's holds linear
+  half floats and is multisampled, Void's the 8-bit encoded frame. The backdrop's edge lies between two
+  pixels, so no pixel's samples differ.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>physicalPanels.gltf in three.js 61de141</title>
+</head>
+<body>
+<canvas id="canvas" width="320" height="240"></canvas>
+<script>
+	const WIDTH = 320, HEIGHT = 240;
+	const COLUMNS = [42, 101, 160, 219, 278], ROW = 109;
+	const AMBIENT_LINEAR = 0.1;
+	const MATERIALS = ['control', 'metal', 'clearcoat', 'sheen', 'specular', 'iridescence', 'anisotropy',
+		'transmission', 'dispersion'];
+	const asked = new URLSearchParams(location.search).get('three') ?? '/three';
+	const root = new URL(asked.replace(/\/*$/, '/'), location.href).href;
+	const map = document.createElement('script');
+	map.type = 'importmap';
+	map.textContent = JSON.stringify({ imports: { three: root + 'build/three.module.js' } });
+	document.head.appendChild(map);
+	window.voidDone = null;
+
+	async function draw() {
+		const THREE = await import(root + 'build/three.module.js');
+		const { GLTFLoader } = await import(root + 'examples/jsm/loaders/GLTFLoader.js');
+		const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('canvas'), antialias: false });
+		renderer.setPixelRatio(1);
+		renderer.setSize(WIDTH, HEIGHT, false);
+		renderer.toneMapping = THREE.NoToneMapping;
+		renderer.outputColorSpace = THREE.SRGBColorSpace;
+		renderer.setClearColor(0x000000, 1);
+		renderer.debug.onShaderError = (gl, program) => {
+			throw new Error(`a shader of three.js was refused: ${gl.getProgramInfoLog(program)}`);
+		};
+		const model = (await new GLTFLoader().loadAsync('physicalPanels.gltf')).scene;
+		const scene = new THREE.Scene();
+		scene.add(model, new THREE.AmbientLight(0xffffff, Math.PI * AMBIENT_LINEAR));
+		const camera = new THREE.PerspectiveCamera(60, WIDTH / HEIGHT, 0.5, 10);
+		camera.position.set(0, 0, 3);
+		const nodes = MATERIALS.map((name) => {
+			const node = model.getObjectByName(name);
+			if (!node) throw new Error(`physicalPanels.gltf has no node "${name}"`);
+			return node;
+		});
+		const gl = renderer.getContext();
+		const pixel = new Uint8Array(4);
+		const rows = MATERIALS.map((name, shown) => {
+			nodes.forEach((node, i) => { node.visible = i === shown; });
+			renderer.render(scene, camera);
+			const drew = COLUMNS.flatMap((x) => {
+				gl.readPixels(x, HEIGHT - 1 - ROW, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+				return [...pixel.subarray(0, 3)];
+			});
+			return `\t{ name: "${name}", drew: [${drew.join(', ')}] },`;
+		});
+		const error = gl.getError();
+		if (error !== gl.NO_ERROR) throw new Error(`WebGL error ${error}`);
+		console.log(`PASS physicalThree: three.js r${THREE.REVISION} drew\n${rows.join('\n')}`);
+	}
+
+	draw().then(() => { window.voidDone = 0; }, (error) => {
+		console.log(`FAIL physicalThree: ${error.message}`);
+		window.voidDone = 1;
+	});
+</script>
+</body>
+</html>
