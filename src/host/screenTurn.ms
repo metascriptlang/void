@@ -18,9 +18,8 @@ import {
 	PixelFormat,
 	doorBeginTurnPass,
 	doorEndPass,
-	doorMakeTextureView,
 	doorScreenTurn,
-	doorTurnedScreen,
+	doorTurnedScreenView,
 } from "../gpu/doorGpu";
 
 export struct TurnAttributes {
@@ -79,8 +78,6 @@ let pipelines: PipelineCache = PipelineCache.empty();
 let bindings: Vec<uint32> = new Array(BINDING_LENGTH);
 let triangle: uint32 = 0;
 let generation: int32 = 0;
-let uprightTexture: uint32 = 0;
-let uprightView: uint32 = 0;
 
 function turnProgram(turn: int32): int32 {
 	if (turn == 90) { return turn90Program; }
@@ -106,19 +103,13 @@ function turnScreen(): void {
 	if (triangle == 0 || generation != contextGeneration()) {
 		triangle = makeVertexBuffer(SCREEN_TRIANGLE);
 		generation = contextGeneration();
-		uprightTexture = 0;
-	}
-	const upright = doorTurnedScreen();
-	if (upright != uprightTexture) {
-		uprightView = doorMakeTextureView(upright);
-		uprightTexture = upright;
 	}
 	doorBeginTurnPass();
 	const state = RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
 	applyPipeline(pipelineFor(pipelines, program, programLayout(program), false, state, turnLayout()));
 	for (let i = 0; i < BINDING_LENGTH; i++) { bindings[i] = 0; }
 	bindings[BINDING_VERTEX_BUFFER] = triangle;
-	bindings[BINDING_VIEW] = uprightView;
+	bindings[BINDING_VIEW] = doorTurnedScreenView();
 	applyBindings(bindings);
 	draw(0, 3, 1);
 	doorEndPass();

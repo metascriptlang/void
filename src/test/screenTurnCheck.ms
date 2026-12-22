@@ -57,7 +57,7 @@ when (voidDummy) {
 	import { commit, endPass } from "../gpu/door";
 	import { beginScreenPass } from "../gpu/target";
 	import { setScreenHook } from "../gpu/frameCommit";
-	import { doorBeginTurnPass, doorScreenTurn, doorTextureHeight, doorTextureWidth, doorTurnedScreen } from "../gpu/doorGpu";
+	import { doorBeginTurnPass, doorLiveViews, doorScreenTurn, doorTextureHeight, doorTextureWidth, doorTurnedScreen } from "../gpu/doorGpu";
 
 	@include("../host/bridge.h");
 	extern function voidRunConfigured(
@@ -80,11 +80,15 @@ when (voidDummy) {
 		endPass();
 	}
 
-	function drawFrame(): void {
-		gfxSetup();
+	function drawScreen(): void {
 		beginScreenPass({ x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
 		endPass();
 		commit();
+	}
+
+	function drawFrame(): void {
+		gfxSetup();
+		drawScreen();
 	}
 
 	test "a turned swapchain gets its screen pass drawn upright at the window's size and turned before the submit" {
@@ -96,5 +100,28 @@ when (voidDummy) {
 		voidDummySetSwapchainTurn(0);
 		voidRunConfigured(64, 32, 1, 0, () => {}, drawFrame);
 		assert hooked == 1;
+	}
+
+	test "a turned screen drawn for 100 frames, then upright, keeps no view of a past frame" {
+		let live: Vec<int32> = [];
+		const drawFrames = (): void => {
+			gfxSetup();
+			voidDummySetSwapchainTurn(90);
+			drawScreen();
+			live.push(doorLiveViews());
+			for (let i = 0; i < 99; i++) { drawScreen(); }
+			live.push(doorLiveViews());
+			voidDummySetSwapchainTurn(180);
+			drawScreen();
+			live.push(doorLiveViews());
+			voidDummySetSwapchainTurn(0);
+			drawScreen();
+			live.push(doorLiveViews());
+		};
+		setScreenHook(recordTurn);
+		voidRunConfigured(64, 32, 1, 0, () => {}, drawFrames);
+		assert live[1] == live[0];
+		assert live[2] == live[0];
+		assert live[3] < live[0];
 	}
 }

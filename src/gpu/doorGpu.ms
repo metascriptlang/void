@@ -291,6 +291,9 @@ let screenDepth: uint32 = 0;
 let turnedColor: GPUTexture = { id: 0 };
 let turnedResolve: GPUTexture = { id: 0 };
 let turnedDepth: GPUTexture = { id: 0 };
+let turnedColorView: GPUTextureView = { id: 0 };
+let turnedResolveView: GPUTextureView = { id: 0 };
+let turnedDepthView: GPUTextureView = { id: 0 };
 let turnedSamples: int32 = 0;
 let screenTurn: int32 = 0;
 let generation: int32 = 1;
@@ -386,6 +389,9 @@ export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	turnedColor = { id: 0 };
 	turnedResolve = { id: 0 };
 	turnedDepth = { id: 0 };
+	turnedColorView = { id: 0 };
+	turnedResolveView = { id: 0 };
+	turnedDepthView = { id: 0 };
 	turnedSamples = 0;
 	screenTurn = 0;
 	cubeImages.length = 0;
@@ -2529,8 +2535,8 @@ export function doorBeginScreenPass(
 			dropTurnedScreen();
 		}
 	}
-	const screen = (turn != 0 ? turnedColor : swapchainColor).createView({ label: null });
-	const resolve: GPUTextureView = turn != 0 && turnedResolve.id != 0 ? turnedResolve.createView({ label: null }) : { id: 0 };
+	const screen = turn != 0 ? turnedColorView : swapchainColor.createView({ label: null });
+	const resolve: GPUTextureView = turn != 0 ? turnedResolveView : { id: 0 };
 	const depth = turn != 0 ? turnedDepth : getCurrentDepthTexture();
 	if (screenPass.colorAttachments[0].view.id != screen.id || screenDepth != depth.id) {
 		screenPass = { label: null } as GPURenderPassDescriptor;
@@ -2543,7 +2549,7 @@ export function doorBeginScreenPass(
 		};
 		if (depth.id != 0) {
 			screenPass.depthStencilAttachment = withStencilOps({
-				view: depth.createView({ label: null }),
+				view: turn != 0 ? turnedDepthView : depth.createView({ label: null }),
 				depthClearValue: 1,
 				depthLoadOp: "clear",
 				depthStoreOp: "discard",
@@ -2580,18 +2586,25 @@ when (!js) {
 		const sampled = GPUTextureUsage.TEXTURE_BINDING as int32;
 		turnedColor = makeTexture({ label: "turnedScreen", size: size, format: format,
 			usage: samples > 1 ? attachment : attachment | sampled, sampleCount: samples }, true);
+		turnedColorView = turnedColor.createView({ label: null });
 		if (samples > 1) {
 			turnedResolve = makeTexture({ label: "turnedScreenResolve", size: size, format: format,
 				usage: attachment | sampled, sampleCount: 1 }, true);
+			turnedResolveView = turnedResolve.createView({ label: null });
 		}
 		const depthFormat = environment().depthFormat;
 		if (depthFormat != null) {
 			turnedDepth = makeTexture({ label: "turnedScreenDepth", size: size, format: depthFormat,
 				usage: attachment, sampleCount: samples }, true);
+			turnedDepthView = turnedDepth.createView({ label: null });
 		}
 	}
 
 	function dropTurnedScreen(): void {
+		for (const view of [turnedColorView, turnedResolveView, turnedDepthView]) { doorDestroyView(view.id); }
+		turnedColorView = { id: 0 };
+		turnedResolveView = { id: 0 };
+		turnedDepthView = { id: 0 };
 		for (const texture of [turnedColor, turnedResolve, turnedDepth]) {
 			if (texture.id != 0) { untrackTexture(texture.id); texture.destroy(); }
 		}
@@ -2602,6 +2615,7 @@ when (!js) {
 
 	export function doorScreenTurn(): int32 { return screenTurn; }
 	export function doorTurnedScreen(): uint32 { return turnedResolve.id != 0 ? turnedResolve.id : turnedColor.id; }
+	export function doorTurnedScreenView(): uint32 { return turnedResolveView.id != 0 ? turnedResolveView.id : turnedColorView.id; }
 
 	export function doorBeginTurnPass(): void {
 		stopOnOpenPass("beginTurnPass");
