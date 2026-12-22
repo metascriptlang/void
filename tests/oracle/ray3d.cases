@@ -116,7 +116,7 @@
 # ms-prelude: 	return { scene: scene, node: id };
 # ms-prelude: }
 # ms-prelude: function through(scene: Scene3D, id: NodeId3D, x: float32, y: float32): Ray {
-# ms-prelude: 	const w: Mat4 = scene.nodes[id.index].world;
+# ms-prelude: 	const w: Mat4 = scene.worlds[id.index];
 # ms-prelude: 	return Ray.fromPoints(vec3(x, y, 5.0) * w, vec3(x, y, 0.0) * w);
 # ms-prelude: }
 # ms-prelude: function pickIn(scene: Scene3D, mesh: MeshData, r: Ray): PickHit {
@@ -136,11 +136,11 @@ ms> const r1: Ray = Ray.fromPoints(vec3(1.0, 2.0, 3.0), vec3(4.0, 6.0, 3.0)); em
 # a turned, non-uniformly scaled and moved object's matrix.
 case ray-transformed-origin tol=1e-5
 haxe> var o2 = H.node(5, 0, 0, 0.7, 2, 3, 1); var r2 = Ray.fromValues(1, 0, 0, 1, 1, 0); r2.transform(o2.getAbsPos()); emit("ray-transformed-origin", [r2.px, r2.py, r2.pz]);
-ms> const n2: Picked = onePickable(placed(5.0, 0.0, 0.0, 0.7, 2.0, 3.0, 1.0)); const r2: Ray = ray(1.0, 0.0, 0.0, 1.0, 1.0, 0.0).transformed(n2.scene.nodes[n2.node.index].world); emit3("ray-transformed-origin", r2.origin.x, r2.origin.y, r2.origin.z);
+ms> const n2: Picked = onePickable(placed(5.0, 0.0, 0.0, 0.7, 2.0, 3.0, 1.0)); const r2: Ray = ray(1.0, 0.0, 0.0, 1.0, 1.0, 0.0).transformed(n2.scene.worlds[n2.node.index]); emit3("ray-transformed-origin", r2.origin.x, r2.origin.y, r2.origin.z);
 
 case ray-transformed-direction tol=1e-5
 haxe> var o3 = H.node(5, 0, 0, 0.7, 2, 3, 1); var r3 = Ray.fromValues(1, 0, 0, 1, 1, 0); r3.transform(o3.getAbsPos()); emit("ray-transformed-direction", [r3.lx, r3.ly, r3.lz]);
-ms> const n3: Picked = onePickable(placed(5.0, 0.0, 0.0, 0.7, 2.0, 3.0, 1.0)); const r3: Ray = ray(1.0, 0.0, 0.0, 1.0, 1.0, 0.0).transformed(n3.scene.nodes[n3.node.index].world); emit3("ray-transformed-direction", r3.direction.x, r3.direction.y, r3.direction.z);
+ms> const n3: Picked = onePickable(placed(5.0, 0.0, 0.0, 0.7, 2.0, 3.0, 1.0)); const r3: Ray = ray(1.0, 0.0, 0.0, 1.0, 1.0, 0.0).transformed(n3.scene.worlds[n3.node.index]); emit3("ray-transformed-direction", r3.direction.x, r3.direction.y, r3.direction.z);
 
 # ---- Bounds.rayIntersection ------------------------------------------------------------------
 
