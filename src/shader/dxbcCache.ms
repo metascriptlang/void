@@ -1,6 +1,7 @@
 import { sha256 } from "std/crypto/sha256";
-import { ensureDir, exists, readDir, remove, rename, writeFile } from "std/fs";
+import { exists, readDir, removeAll, writeFile } from "std/fs";
 import { execFileResult } from "std/process";
+import { claimScratch, keepRefused, publish } from "./cacheScratch";
 
 class DxbcStage {
 	key: string = "";
@@ -38,27 +39,28 @@ export function dxbcStage(
 		return stage;
 	}
 	if (fxc == "") { return stage; }
-	const _dir = ensureDir(fresh);
-	const source = fresh + "/" + stage.key + ".hlsl";
-	if (!writeFile(source, code).ok) {
-		stage.error = "cannot write " + source;
+	const scratch = claimScratch(fresh, stage.key);
+	const source = scratch + "/stage.hlsl";
+	if (scratch == "" || !writeFile(source, code).ok) {
+		stage.error = "cannot write a stage's source under " + fresh;
 		return stage;
 	}
-	const partial = made + ".part";
+	const partial = scratch + "/stage.dxbc";
 	const run = execFileResult(
 		fxc,
 		["-nologo", "-T", profile, "-E", entry].concat(fxcFlags()).concat(["-Fo", partial, source]),
 	);
 	if (!run.started || run.exitCode != 0) {
-		stage.error = "fxc " + profile + " refused " + source + ":\n" + run.output +
-			run.errorOutput;
+		stage.error = keepRefused(scratch, source, fresh + "/" + stage.key + ".hlsl",
+			"fxc " + profile + " refused " + source + ":\n" + run.output + run.errorOutput);
 		return stage;
 	}
-	if (!rename(partial, made).ok) {
+	const published = publish(partial, made);
+	const _scratch = removeAll(scratch);
+	if (!published) {
 		stage.error = "cannot move " + partial + " to " + made;
 		return stage;
 	}
-	const _source = remove(source);
 	stage.path = made;
 	stage.compiled = true;
 	return stage;

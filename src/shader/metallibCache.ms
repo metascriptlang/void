@@ -1,6 +1,7 @@
 import { sha256 } from "std/crypto/sha256";
-import { ensureDir, exists, rename, writeFile } from "std/fs";
+import { exists, removeAll, writeFile } from "std/fs";
 import { execFileResult } from "std/process";
+import { claimScratch, keepRefused, publish } from "./cacheScratch";
 
 class MetallibStage {
 	key: string = "";
@@ -75,25 +76,29 @@ export function metallibStage(
 		stage.missing = "xcrun -sdk " + sdk + " metal";
 		return stage;
 	}
-	const _dir = ensureDir(fresh);
-	const source = fresh + "/" + stage.key + ".metal";
-	const air = fresh + "/" + stage.key + ".air";
-	if (!writeFile(source, code).ok) {
-		stage.error = "cannot write " + source;
+	const scratch = claimScratch(fresh, stage.key);
+	const source = scratch + "/stage.metal";
+	const air = scratch + "/stage.air";
+	if (scratch == "" || !writeFile(source, code).ok) {
+		stage.error = "cannot write a stage's source under " + fresh;
 		return stage;
 	}
 	const compile = xcrunMetal(sdk, ["metal", "-c"].concat(flags.slice(1)).concat(["-o", air, source]));
 	if (compile != "") {
-		stage.error = compile + " (" + source + ")";
+		stage.error = keepRefused(scratch, source, fresh + "/" + stage.key + ".metal",
+			compile + " (" + source + ")");
 		return stage;
 	}
-	const partial = made + ".part";
+	const partial = scratch + "/stage.metallib";
 	const link = xcrunMetal(sdk, ["metallib", air, "-o", partial]);
 	if (link != "") {
 		stage.error = link;
+		const _scratch = removeAll(scratch);
 		return stage;
 	}
-	if (!rename(partial, made).ok) {
+	const published = publish(partial, made);
+	const _scratch = removeAll(scratch);
+	if (!published) {
 		stage.error = "cannot move " + partial + " to " + made;
 		return stage;
 	}
