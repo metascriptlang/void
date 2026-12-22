@@ -10,6 +10,7 @@ import { rgba, Color } from "../../../src/void2d/types";
 import { BlendMode } from "../../../src/gpu/state";
 import { FontId, DEFAULT_FONT, addFont } from "../../../src/void2d/font";
 import { TextRun, UnderlineStyle } from "../../../src/void2d/textLayout";
+import { BorderWidths, BoxStyle, CornerRadii, castShadow } from "../../../src/void2d/boxStyle";
 import { glyphRasterizations, glyphRefusals } from "../../../src/void2d/labelText";
 import { processCpuNs, processCycles, processInstructions } from "./cpuTime.h";
 
@@ -28,6 +29,9 @@ let benchFont: FontId = DEFAULT_FONT;
 let phases: string[] = [];
 let scene: Scene2D | null = null;
 let rows: NodeRef[] = [];
+const CARDS: int32 = 2000;
+const CARDS_ACROSS: int32 = 50;
+let cards: NodeRef[] = [];
 let area: NodeRef | null = null;
 let phase: int32 = 0;
 let within: int32 = 0;
@@ -87,9 +91,30 @@ function editorText(splice: boolean, changed: boolean): void {
 	rows[0].setText(text).setTextRuns(runs);
 }
 
+function cardColour(k: int32, turn: int32): Color {
+	return rgba(0.25 + (((k + turn) % 4) as float32) * 0.15, 0.35, 0.6, 1.0);
+}
+
+function cardAt(n: NodeRef, k: int32, dx: float32): void {
+	n.setPosition(4.0 + ((k % CARDS_ACROSS) as float32) * 25.5 + dx, 3.0 + ((k / CARDS_ACROSS) as float32) * 18.0);
+}
+
+function layCards(s: Scene2D): void {
+	const style: BoxStyle = BoxStyle.create(CornerRadii.uniform(4.0), BorderWidths.uniform(1.0), INK)
+		.castShadow(rgba(0.0, 0.0, 0.0, 0.5), 2.0, 0.0, 1.0);
+	for (let k: int32 = 0; k < CARDS; k++) {
+		const card: NodeRef = s.rect(20.0, 12.0, cardColour(k, 0)).setBoxStyle(style);
+		cardAt(card, k, 0.0);
+		s.add(card);
+		cards.push(card);
+	}
+}
+
 function init(): void {
 	kind = env.get("VOID_BENCH_CASE");
-	if (!kind.equals("editor") && !kind.equals("terminal")) { fail(`unsupported case ${kind}`); }
+	if (!kind.equals("editor") && !kind.equals("terminal") && !kind.equals("cards")) {
+		fail(`unsupported case ${kind}`);
+	}
 	fontName = env.get("VOID_BENCH_FONT");
 	if (fontName.equals("")) { fontName = kind.equals("terminal") ? "cascadia" : "inter"; }
 	if (!fontName.equals("inter") && !fontName.equals("cascadia")) {
@@ -112,6 +137,9 @@ function init(): void {
 		label.setCursorBlinkTime(0.0).setCursorIndex(10, INK);
 		s.add(label);
 		phases = ["still", "caret", "selection", "editSame", "splice"];
+	} else if (kind.equals("cards")) {
+		layCards(s);
+		phases = ["still", "oneCard", "recolour", "move"];
 	} else {
 		const mask: NodeRef = s.mask(1264.0, 704.0).at(8.0, 8.0);
 		for (let i: int32 = 0; i < 60; i++) {
@@ -171,6 +199,12 @@ function mutate(): void {
 		for (let i: int32 = 0; i < 60; i++) {
 			setRow(rows[i], step + i + 2000, 150, name.equals("perCellRuns"));
 		}
+	} else if (name.equals("oneCard")) {
+		cards[step % CARDS].setColor(cardColour(step, step));
+	} else if (name.equals("recolour")) {
+		for (let k: int32 = 0; k < CARDS; k++) { cards[k].setColor(cardColour(k, step)); }
+	} else if (name.equals("move")) {
+		for (let k: int32 = 0; k < CARDS; k++) { cardAt(cards[k], k, (step % 2) as float32); }
 	} else if (!name.equals("still")) { fail(`unsupported phase ${name}`); }
 }
 
@@ -191,6 +225,7 @@ function frame(): void {
 		(scene as Scene2D).close();
 		scene = null;
 		rows = [];
+		cards = [];
 		area = null;
 		console.log("DONE finite benchmark");
 		process.exit(0);

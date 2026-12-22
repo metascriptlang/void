@@ -1,8 +1,8 @@
 use gpui::{
-    App, AnyView, Bounds, ContentMask, Context, Entity, Font, FontFeatureTag, FontFeatures, FontId,
+    App, AnyView, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Context, Entity, Font, FontFeatureTag, FontFeatures, FontId,
     FrameEvent, FrameTiming, FrameTimingCollector, Hsla, Pixels, Render, ShapedLine, StyleRefinement,
     TextAlign, TextRenderingMode, TextRun, Window, WindowBounds, WindowOptions,
-    canvas, div, fill, font, point, prelude::*, px, size,
+    canvas, div, fill, font, point, prelude::*, px, quad, size,
 };
 use gpui_platform::application;
 use std::{borrow::Cow, cell::RefCell, rc::Rc, time::Instant};
@@ -15,6 +15,9 @@ const LINE: &str = "let total = compute(alpha, beta) + table[index] * 3; // edit
 const INTER_BYTES: &[u8] = include_bytes!("../../../../../assets/font.ttf");
 const CASCADIA_BYTES: &[u8] = include_bytes!("../../../../../tests/fonts/cascadiaSubset.ttf");
 const EDITOR_PHASES: &[&str] = &["still", "caret", "selection", "editSame", "splice"];
+const CARD_PHASES: &[&str] = &["still", "oneCard", "recolour", "move"];
+const CARDS: usize = 2000;
+const CARDS_ACROSS: usize = 50;
 const TERMINAL_PHASES: &[&str] = &["still", "oneRow", "spliceRow", "scroll", "recycle", "rewrite", "perCellRuns"];
 
 fn fail(message: impl std::fmt::Display) -> ! {
@@ -69,8 +72,18 @@ struct Row {
     top: f32,
 }
 
+struct Card { x: f32, y: f32, colour: Hsla }
+impl Card {
+    fn colour(k: usize, turn: usize) -> Hsla { colour(0.25 + ((k + turn) % 4) as f32 * 0.15, 0.35, 0.6, 1.0) }
+    fn x(k: usize, dx: f32) -> f32 { 4.0 + (k % CARDS_ACROSS) as f32 * 25.5 + dx }
+    fn new(k: usize) -> Self {
+        Self { x: Self::x(k, 0.0), y: 3.0 + (k / CARDS_ACROSS) as f32 * 18.0, colour: Self::colour(k, 0) }
+    }
+}
+
 struct Data {
     kind: String,
+    cards: Vec<Card>,
     font_bytes: &'static [u8],
     font: Font,
     font_id: FontId,
@@ -182,6 +195,15 @@ impl Data {
                 }
                 true
             }
+            "oneCard" => { self.cards[step % CARDS].colour = Card::colour(step, step); true }
+            "recolour" => {
+                for (k, card) in self.cards.iter_mut().enumerate() { card.colour = Card::colour(k, step); }
+                true
+            }
+            "move" => {
+                for (k, card) in self.cards.iter_mut().enumerate() { card.x = Card::x(k, (step % 2) as f32); }
+                true
+            }
             _ => fail("unsupported phase"),
         }
     }
@@ -256,7 +278,20 @@ impl Data {
         window.paint_path(path, colour(0.3, 0.5, 0.9, 0.5));
     }
 
+    fn paint_cards(&self, window: &mut Window) {
+        let shadow = [BoxShadow {
+            color: colour(0.0, 0.0, 0.0, 0.5), offset: point(px(0.0), px(1.0)), blur_radius: px(2.0),
+            spread_radius: px(0.0), inset: false,
+        }];
+        for card in &self.cards {
+            let bounds = rectangle(card.x, card.y, 20.0, 12.0);
+            window.paint_drop_shadows(bounds, Corners::all(px(4.0)), &shadow);
+            window.paint_quad(quad(bounds, px(4.0), card.colour, px(1.0), ink(), BorderStyle::Solid));
+        }
+    }
+
     fn paint(&self, window: &mut Window, cx: &mut App) {
+        if self.kind == "cards" { return self.paint_cards(window); }
         let paint = |window: &mut Window, cx: &mut App| {
             if self.kind == "editor" { self.paint_selection(window); }
             for row in &self.rows {
@@ -407,8 +442,8 @@ impl Render for Controller {
 }
 
 fn main() {
-    let kind = std::env::var("GPUI_BENCH_CASE").unwrap_or_else(|_| fail("set GPUI_BENCH_CASE=editor|terminal"));
-    if kind != "editor" && kind != "terminal" { fail("unsupported workload"); }
+    let kind = std::env::var("GPUI_BENCH_CASE").unwrap_or_else(|_| fail("set GPUI_BENCH_CASE=editor|terminal|cards"));
+    if kind != "editor" && kind != "terminal" && kind != "cards" { fail("unsupported workload"); }
     let font_name = optional_env("GPUI_BENCH_FONT").unwrap_or_else(|| {
         if kind == "terminal" { "cascadia".into() } else { "inter".into() }
     });
@@ -418,7 +453,7 @@ fn main() {
         _ => fail(format!("unsupported font {font_name}")),
     };
     let capture_phase = optional_env("GPUI_BENCH_CAPTURE_PHASE");
-    let all_phases = if kind == "editor" { EDITOR_PHASES } else { TERMINAL_PHASES };
+    let all_phases = match kind.as_str() { "editor" => EDITOR_PHASES, "cards" => CARD_PHASES, _ => TERMINAL_PHASES };
     // GPUI_BENCH_PHASES=a,b keeps those phases in the original order (smoke runs)
     let phase_list: Vec<&'static str> = match optional_env("GPUI_BENCH_PHASES") {
         Some(only) => all_phases.iter().copied().filter(|name| only.split(',').any(|wanted| wanted == *name)).collect(),
@@ -450,7 +485,7 @@ fn main() {
         println!("CPU_NS_WITH_HARNESS: own process CPU time (user+system, all threads, CLOCK_PROCESS_CPUTIME_ID, ns NOT cycles) through next callback/sample logging; includes other own threads; not GPU time or WindowServer CPU");
         println!("SCOPE editor=all5 and terminal=all7 original phases; warm=20 measured=120; selection_path=GPUI editor HighlightedRange::paint_lines at zed b961b4950feb; Void uses Makepad connected SDF, so corner pixels are not asserted identical; rasterizer/pixels NOT verified");
         println!("COLUMNS SAMPLE case phase sample step mutation_ns draw_ns present_ns dirty_to_draw_ns interval_ns callback_to_present_ns");
-        let mut data = Data { kind, font_bytes, font, font_id, ascent, line_height, rows: Vec::new(), scroll: 0.0, blink_clock: 0.0, blinking: false, selection_length: 0, editor_width: 0.0, validate: true };
+        let mut data = Data { kind, cards: Vec::new(), font_bytes, font, font_id, ascent, line_height, rows: Vec::new(), scroll: 0.0, blink_clock: 0.0, blinking: false, selection_length: 0, editor_width: 0.0, validate: true };
         gpui::set_trace_enabled(true);
         let bounds = Bounds::new(point(px(100.0), px(100.0)), size(px(WIDTH), px(HEIGHT)));
         let opened = cx.open_window(WindowOptions {
@@ -464,6 +499,8 @@ fn main() {
                     let line = data.shape(LINE.into(), runs, false, window);
                     data.rows.push(Row { line, top: index as f32 * line_height });
                 }
+            } else if data.kind == "cards" {
+                data.cards = (0..CARDS).map(Card::new).collect();
             } else {
                 for index in 0..60 {
                     let line = data.terminal_row(index, 150, false, window);
