@@ -129,6 +129,19 @@ Void takes less CPU time and fewer cycles than GPUI in every phase; terminal rec
 
 Against GPUI at `b961b49` (2026-11-04, three rounds, load 4-5) the light phases read 1.5-3.7x less and the heavy ones were parity.
 
+### Cards
+
+The `cards` case of the same harness (2026-12-23, m1m, two rounds, sides in turn), medians a frame in the calmer of two windows; the other read Void 1.2-3.5 ms and GPUI 4.6-5.0:
+
+| phase | Void ms | GPUI ms | Void Mcycles | GPUI Mcycles | Void Minstr | GPUI Minstr |
+|---|---|---|---|---|---|---|
+| still | 0.96 | 4.42 | 2.0 | 13.6 | 0.9 | 33.6 |
+| oneCard | 1.15 | 4.85 | 2.4 | 15.1 | 1.1 | 39.4 |
+| recolour | 1.30 | 4.88 | 2.8 | 15.1 | 7.7 | 39.5 |
+| move | 1.06 | 4.84 | 2.7 | 15.0 | 8.0 | 39.4 |
+
+GPU busy, from `tests/bench/bevyBase/probe.m` in both processes: Void 2.0-2.4 ms a frame, GPUI 1.5-1.7, over three windows. Void draws a card and its shadow as one instance and GPUI as two, so Void shades fewer pixels and pays more for each. Skipping the shadow under an opaque card and the border outside it does not help at this size: 2.2-2.6 ms, and 2.5-2.7 when the blur sits in two branches, because one SIMD group of so small a card runs every branch. Levien's form is measured against Void's four samples for error only (22 levels at full black on a pill, within 8 for Void), not yet for time in Void's shader.
+
 The GPUI window is placed at an integral origin: `Bounds::centered` gave a 1280x721 viewport on this display, which the harness refuses.
 
 ## Disposition of GPUI's rendering layer
