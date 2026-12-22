@@ -113,8 +113,8 @@ export struct EmissionModule {
 
 // ---- Shape ----
 
-// ParticleSystemShapeType (PSE:130-179) without the obsolete shell values; the mesh, sprite and
-// renderer sources are listed so an import names them, and the simulation refuses them.
+// ParticleSystemShapeType (PSE:130-179) without the obsolete shell values; the sprite and renderer
+// sources are listed so an import names them, and the simulation refuses them.
 export enum ShapeType {
 	Sphere,
 	Hemisphere,
@@ -135,6 +135,19 @@ export enum ShapeType {
 	// Godot's EMISSION_SHAPE_SPHERE (particle_process_material.cpp:645-651): a point on the sphere
 	// times a linear fraction of the radius, so particles crowd the centre.
 	GodotSphere,
+	// VFX Graph's Set Position (SDF): the system's distanceField, on its surface at radiusThickness 0 and
+	// through all of it at 1. Placed as the field is, not by the emitter.
+	DistanceField,
+	// VFX Graph's Set Position (Depth): what the system's sceneDepth shows, but for the far plane. The GPU
+	// target only.
+	SceneDepth,
+}
+
+// ParticleSystemMeshShapeType (PSE): what of the mesh given to placeSpawnMesh a spawn stands on.
+export enum MeshShapeType {
+	Vertex,
+	Edge,
+	Triangle,
 }
 
 export enum ShapeMultiModeValue {
@@ -165,6 +178,9 @@ export struct ShapeModule {
 	arcSpread: float32;
 	arcSpeed: MinMaxCurve;
 	donutRadius: float32;
+	meshShapeType: MeshShapeType;
+	// How far along its normal a mesh's spawn stands from it.
+	normalOffset: float32;
 	position: Vec3;
 	rotation: Vec3;
 	scale: Vec3;
@@ -828,7 +844,7 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 			radiusMode: ShapeMultiModeValue.Random, radiusSpread: 0.0, radiusSpeed: one(),
 			angle: 25.0, length: 5.0, boxThickness: vec3(0.0, 0.0, 0.0), arc: 360.0,
 			arcMode: ShapeMultiModeValue.Random, arcSpread: 0.0, arcSpeed: one(),
-			donutRadius: 0.2, position: vec3(0.0, 0.0, 0.0), rotation: vec3(0.0, 0.0, 0.0),
+			donutRadius: 0.2, meshShapeType: MeshShapeType.Vertex, normalOffset: 0.0, position: vec3(0.0, 0.0, 0.0), rotation: vec3(0.0, 0.0, 0.0),
 			scale: vec3(1.0, 1.0, 1.0), alignToDirection: false, randomDirectionAmount: 0.0,
 			sphericalDirectionAmount: 0.0, randomPositionAmount: 0.0,
 		},

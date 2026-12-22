@@ -44,32 +44,33 @@ test "an app's module moves the CPU target's particles after their own modules, 
 
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import {
-		ColliderShape, CollisionType, ForceField, ForceFieldShape, InheritVelocityMode, MeshDistribution, ParticleCollider,
+		ColliderShape, CollisionType, ForceField, ForceFieldShape, InheritVelocityMode, MeshDistribution, MeshShapeType, ParticleCollider,
 		ParticleSortMode, ParticleVolume, RenderAlignment, RenderMode, SdfCollision, ShapeType, SimTarget, SimulationSpace,
 		SubEmitterProperty, SubEmitterType, TriggerAction,
 	} from "../particles/asset";
 	import { curveOf, key, twoConstants, twoCurves } from "../particles/curve";
-	import { AGE, PARTICLE_COLUMNS, POS_Y, POS_Z } from "../particles/columns";
+	import { AGE, PARTICLE_COLUMNS, POS_X, POS_Y, POS_Z } from "../particles/columns";
 	import { COUNTERS, aliveCounter, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
 	import { GpuOrder, MeshStream, orderGpu } from "../particles/gpuDraw";
 	import { closeGpuTarget, gpuTargetOf, writeGpuTargetMeshes } from "../particles/system";
 	import { EffectInstance, closeEffect, playEffect, updateEffect } from "../particles/effect";
 	import { SceneDepth, depthCamera, noSceneDepth } from "../particles/sceneDepth";
 	import { axisRows } from "../particles/spawnRun";
+	import { placed as placedAt } from "../void3d/particleWriter";
 	import { MeshDrawOrder, MeshRun, meshIndexOf, writeMeshParticles } from "../void3d/particleMeshWriter";
 	import { PARTICLE_MESH_INSTANCE_STRIDE, PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, drawOrder, writeParticles } from "../void3d/particleWriter";
-	import { Mat4, Vec3, inverse, scaling, vec3 } from "../math/math3d";
+	import { Mat4, Vec3, inverse, scaling, translation, vec3 } from "../math/math3d";
 	import { bitcastU32toF32 } from "../shader/std";
 	import {
 		PixelFormat, doorDepthZeroToOne, doorDestroyImage, doorDestroyView, doorMakeDataImage, doorMakeTextureView,
 		doorOriginTopLeft, doorSubmitFrame, doorUpdateDataFloats,
 	} from "../gpu/doorGpu";
 	import {
-		Allowed, Around, EXACT, Written, bothTargets, closeDoor, differs, dropped, emitting, nothingAround, openDoor, played, words,
+		Allowed, Around, EXACT, Written, bothTargets, closeDoor, differs, dropped, emitting, nothingAround, openDoor, placeAround, played, words,
 		worldAt, writable,
 	} from "./particlePairs";
 	import { STEP } from "./particlePairs";
-	import { sphereField } from "./particleVolumes";
+	import { FIELD_TOLERANCE, sphereField, twoTriangles } from "./particleVolumes";
 
 	const NO_BOX: Vec3 = vec3(0.0, 0.0, 0.0);
 
@@ -208,6 +209,51 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		}
 	}
 
+	test "spawns on a mesh and on a distance field stand at the same places on both targets" {
+		openDoor();
+		for (const by of [MeshShapeType.Vertex, MeshShapeType.Edge, MeshShapeType.Triangle]) {
+			const make = (target: SimTarget): ParticleSystemAsset => {
+				let a = plainLooks(ShapeType.Mesh, target);
+				a.shape = {
+					...a.shape, meshShapeType: by, normalOffset: 0.2, scale: vec3(0.5, 1.0, 0.25), rotation: vec3(20.0, 30.0, 0.0),
+					randomDirectionAmount: by == MeshShapeType.Edge ? 0.3 : 0.0,
+				};
+				return a;
+			};
+			assert bothTargets(`mesh ${by}`, make, identity(), { ...nothingAround(), mesh: twoTriangles() }, EXACT) == "";
+		}
+		for (const thickness of [0.0, 0.3, 1.0] as float32[3]) {
+			const make = (target: SimTarget): ParticleSystemAsset => {
+				let a = plainLooks(ShapeType.DistanceField, target);
+				a.shape.radiusThickness = thickness;
+				return a;
+			};
+			// The way out of the surface is read from half floats on the GPU, 0.01 of the box apart, so it is
+			// known to a few hundredths of its length.
+			const around: Around = { ...nothingAround(), distanceField: sphereField(vec3(0.3, 0.5, -0.2)) };
+			assert bothTargets(`field ${thickness}`, make, identity(), around, { ...FILTERED, near: 0.06, velocity: false }) == "";
+			let still = make(SimTarget.Cpu);
+			still.main.startSpeed = constantCurve(0.0);
+			still.main.gravityModifier = constantCurve(0.0);
+			still.shape.randomPositionAmount = 0.0;
+			let placed = ParticleSystem.create(still, 9);
+			if (!placed.ok) { throw new Error(`particleParityCheck: ${placed.error}`); }
+			let sys = placeAround(placed.value, around);
+			playSystem(sys, identity());
+			for (let n = 0; n < 20; n++) { assert updateSystem(sys, STEP, identity()).ok; }
+			let nearest: float32 = 9.0;
+			let farthest: float32 = 0.0;
+			for (let i = 0; i < sys.count; i++) {
+				const from = placedAt(sys, i) - vec3(0.3, 0.5, -0.2);
+				nearest = Math.min(nearest, from.length()) as float32;
+				farthest = Math.max(farthest, from.length()) as float32;
+			}
+			console.log(`particleParityCheck field ${thickness}: ${sys.count} between ${nearest} and ${farthest} of a sphere of 1`);
+			assert farthest < 1.0 + FIELD_TOLERANCE && nearest > 1.0 - 2.0 * thickness - 2.0 * FIELD_TOLERANCE;
+			assert thickness == 0.0 || nearest < 1.0 - thickness * 0.5;
+		}
+	}
+
 	// An orthographic or a perspective camera at `eye` looking at the origin, rows as math3d's.
 	function lookingAt(eye: Vec3, orthographic: boolean): Mat4 {
 		const f = vec3(-eye.x, -eye.y, -eye.z).normalized();
@@ -300,6 +346,47 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 				);
 				closeGpuTarget(gpu);
 				assert what == "";
+			}
+		}
+	}
+
+	test "spawns on what a camera sees stand on the floor it saw and leave it upward" {
+		openDoor();
+		for (const orthographic of [true, false]) {
+			for (const space of [SimulationSpace.World, SimulationSpace.Local]) {
+				let a = plainLooks(ShapeType.SceneDepth, SimTarget.Gpu);
+				a.main.simulationSpace = space;
+				a.main.gravityModifier = constantCurve(0.0);
+				a.main.startSpeed = constantCurve(0.0);
+				a.shape.randomPositionAmount = 0.0;
+				const refused = ParticleSystem.create({ ...a, simTarget: SimTarget.Cpu }, 5);
+				assert !refused.ok && refused.error == ParticleSystemError.CpuTargetCannotRun;
+				const made = ParticleSystem.create(a, 5);
+				if (!made.ok) { throw new Error(`particleParityCheck: ${made.error}`); }
+				let sys = made.value;
+				const placed = translation(0.4, 0.2, 0.0);
+				playSystem(sys, placed);
+				assert updateSystem(sys, STEP, placed).ok;
+				assert words(gpuTargetOf(sys).countersBuffer(), COUNTERS)[gpuTargetOf(sys).aliveCounter()] == 0;
+				sys.sceneDepth = floorDepth(lookingAt(vec3(0.0, 5.0, -5.0), orthographic));
+				for (let n = 0; n < 20; n++) { assert updateSystem(sys, STEP, placed).ok; }
+				const sim = gpuTargetOf(sys);
+				const count = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+				const list = words(sim.aliveList(), sim.capacity);
+				const columns = words(sim.columnsBuffer(), PARTICLE_COLUMNS * sim.stride);
+				const floor: float32 = space == SimulationSpace.Local ? FLOOR - 0.2 : FLOOR;
+				let wrong: int32 = 0;
+				let left: int32 = 0;
+				for (let k = 0; k < count; k++) {
+					const slot = list[k] as int32;
+					const y = bitcastU32toF32(columns[POS_Y * sim.stride + slot]);
+					const x = bitcastU32toF32(columns[POS_X * sim.stride + slot]);
+					if (Math.abs(y - floor) > 0.01) { wrong++; }
+					left += x < 0.0 ? 1 : 0;
+				}
+				console.log(`particleParityCheck seen: ${count} spawned, ${wrong} off the floor, ${left} on its left`);
+				closeGpuTarget(sys);
+				assert count > 100 && wrong == 0 && left > count / 5 && left < count * 4 / 5;
 			}
 		}
 	}

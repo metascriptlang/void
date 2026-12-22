@@ -104,6 +104,14 @@ public static class ParticleCapture
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.radius = 1; sh.angle = 30; });
         yield return ShapeBurst("shape_cone_r1_a30_volume", "ConeVolume radius 1 angle 30 length 5", ps => {
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.ConeVolume; sh.radius = 1; sh.angle = 30; sh.length = 5; });
+        foreach (var kind in new[] { ParticleSystemMeshShapeType.Vertex, ParticleSystemMeshShapeType.Edge, ParticleSystemMeshShapeType.Triangle }) {
+            var type = kind;
+            yield return ShapeBurst("shape_mesh_" + type.ToString().ToLowerInvariant(), "Mesh of two triangles, areas 0.5 and 4.5, by " + type, ps => {
+                var s = ps.shape; s.shapeType = ParticleSystemShapeType.Mesh; s.mesh = TwoTriangles(); s.meshShapeType = type; });
+        }
+        yield return ShapeBurst("shape_mesh_triangle_placed", "the same by Triangle, normalOffset 0.5, scale (1, 2, 0.5), rotation (30, 40, 0), position (1, 2, 3)", ps => {
+            var s = ps.shape; s.shapeType = ParticleSystemShapeType.Mesh; s.mesh = TwoTriangles(); s.meshShapeType = ParticleSystemMeshShapeType.Triangle;
+            s.normalOffset = 0.5f; s.scale = new Vector3(1f, 2f, 0.5f); s.rotation = new Vector3(30f, 40f, 0f); s.position = new Vector3(1f, 2f, 3f); });
         yield return ShapeBurst("shape_sphere_thickness05", "Sphere radius 1 radiusThickness 0.5", ps => {
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 1; sh.radiusThickness = 0.5f; });
 
@@ -884,6 +892,15 @@ public static class ParticleCapture
     // The camera is a child of the system for BakeMesh; keep it at (0,0,-10) facing +z whatever the system's placement.
     static void ResetCamera(ParticleSystem ps) =>
         ps.GetComponentInChildren<Camera>().transform.SetPositionAndRotation(new Vector3(0, 0, -10), Quaternion.identity);
+    // Two triangles apart: one of area 0.5 facing -z, one of area 4.5 whose normals differ by corner.
+    static Mesh TwoTriangles() {
+        var mesh = new Mesh();
+        mesh.vertices = new[] { new Vector3(0f, 0f, 0f), new Vector3(0f, 1f, 0f), new Vector3(1f, 0f, 0f), new Vector3(10f, 0f, 0f), new Vector3(10f, 0f, 3f), new Vector3(13f, 0f, 0f) };
+        mesh.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.up, new Vector3(0f, 0.8f, 0.6f), new Vector3(0.6f, 0.8f, 0f) };
+        mesh.triangles = new[] { 0, 1, 2, 3, 4, 5 };
+        return mesh;
+    }
+
 
     static Case ShapeBurst(string name, string shape, Action<ParticleSystem> set) => new Case {
         name = name, dt = 0.0001f, steps = 1, cap = 512, compact = true,

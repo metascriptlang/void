@@ -20,6 +20,11 @@ export const SHAPE_RECTANGLE: float32 = 9.0;
 export const SHAPE_EDGE: float32 = 10.0;
 export const SHAPE_DONUT: float32 = 11.0;
 export const SHAPE_GODOT_SPHERE: float32 = 12.0;
+// The ones surfaceBlock.ms samples: y the normal offset and w the patches of a mesh, z the thickness of
+// a field.
+export const SHAPE_MESH: float32 = 13.0;
+export const SHAPE_FIELD: float32 = 14.0;
+export const SHAPE_SEEN: float32 = 15.0;
 
 // ShapeMultiModeValue as row numbers.
 export const MODE_RANDOM: float32 = 0.0;
@@ -195,7 +200,10 @@ function rawSpot(s: ShapeRows, seed: uint32, place: Vec4f): ShapeSpot {
 // A spawn in the emitter's space: the sample with Unity's direction and position options (SIM
 // §2.3: spherize, then randomize, then the random offset), through the shape's own matrix.
 export function shapeSpot(s: ShapeRows, seed: uint32, place: Vec4f): ShapeSpot {
-	const raw: ShapeSpot = rawSpot(s, seed, place);
+	return placedSpot(s, seed, rawSpot(s, seed, place));
+}
+
+export function placedSpot(s: ShapeRows, seed: uint32, raw: ShapeSpot): ShapeSpot {
 	let d: Vec3f = raw.direction;
 	let p: Vec3f = raw.position;
 	if (s.blend.x > 0.0 && lengthSquared(p) > 0.0) { d = blended(d, unitOrZero(p), s.blend.x); }

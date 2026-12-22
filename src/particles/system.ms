@@ -8,7 +8,7 @@ import {
 	ParticleSystemAsset, SimulationSpace, RenderMode, RendererModule, MeshDistribution, MAX_MESHES,
 	RingBufferMode, InheritVelocityMode, TextureSheetTimeMode, CustomDataMode,
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
-	ParticleCollider, ParticleVolume, ForceField, ModuleUse, TriggerAction, CollisionType, TrailMode, ParticleSortMode, MainModule, NoiseModule, TextureSheetAnimationModule, TrailModule, SimTarget, noVolume} from "./asset";
+	ParticleCollider, ParticleVolume, ForceField, ModuleUse, TriggerAction, CollisionType, TrailMode, ParticleSortMode, ShapeType, MainModule, NoiseModule, TextureSheetAnimationModule, TrailModule, SimTarget, noVolume} from "./asset";
 import { SimTargetError, autoGpu, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
 import {
 	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, DRAW_FORCE, DRAW_LIFETIME, DRAW_LIMIT, DRAW_SIZE, DRAW_SIZE_LIFE,
@@ -24,8 +24,10 @@ import {
 	BATCH, ColorBatch, ParticleColor, CompiledMinMaxCurve, CurveMode, MinMaxGradient, evaluateBatch, unitDraw,
 } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
-import { ShapeSample, ShapeSlot, sampleShape, shapeRows, spreadDirection } from "./shape";
-import { ShapeRows } from "./shapeBlock";
+import { ShapeSample, ShapeSlot, inSimulation, onPlaced, sampleOf, sampleShape, shapeRows, spreadDirection } from "./shape";
+import { SHAPE_MESH, ShapeRows, ShapeSpot, placedSpot } from "./shapeBlock";
+import { SpawnMeshError, spawnPatches } from "./spawnMesh";
+import { FIELD_STEPS, FieldSpot, PATCH_ROWS, Patch, fieldStart, fieldStep, patchDrawn, patchKept, patchSpot } from "./surfaceBlock";
 import { SpawnRun, axisRows, emitterRows, runInstant } from "./spawnRun";
 import { noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
 import { NOISE_RANGE, noiseRanges } from "./noiseFanOut";
@@ -91,8 +93,8 @@ export enum ParticleSystemError {
 	GpuTargetCannotRun,
 	// The CPU target for an asset with a part only the GPU runs; cpuSimGap (collision.ms) names it.
 	CpuTargetCannotRun,
-	// A module reads vectorField or distanceField, and the app placed no texture there, or one whose
-	// texels do not fill it.
+	// A module or the shape reads vectorField or distanceField, and the app placed no texture there, or
+	// one whose texels do not fill it; or the shape is a mesh and placeSpawnMesh gave none.
 	MissingVolume,
 	// asset.modules names a number no particleModule declared.
 	UnknownModule,
@@ -209,8 +211,12 @@ export struct ParticleSystem {
 	// same space. The GPU target reads their texels once, at the first step after playSystem.
 	vectorField: ParticleVolume;
 	distanceField: ParticleVolume;
-	// What the app's camera last drew, for collision.depth: set each frame before the update.
+	// What the app's camera last drew, for collision.depth and ShapeType.SceneDepth: set each frame before
+	// the update.
 	sceneDepth: SceneDepth;
+	// placeSpawnMesh's mesh, PATCH_ROWS a patch, and how many times it was given.
+	patches: Vec<Vec4f>;
+	patchesAt: int32;
 	// One bit per trigger collider the particle overlapped last step.
 	inside: Vec<uint32>;
 	// The KEPT_* columns, empty until a step needs them.
@@ -420,6 +426,8 @@ export function create(
 		forceFields: [],
 		vectorField: noVolume(),
 		distanceField: noVolume(),
+		patches: [],
+		patchesAt: 0,
 		sceneDepth: noSceneDepth(),
 		inside: inside,
 		kept: [],
@@ -515,6 +523,21 @@ export function stopOnCpu(ref sys: ParticleSystem, clear: boolean): void {
 	}
 }
 
+// The mesh ShapeType.Mesh spawns on, in the emitter's space, by the asset's meshShapeType; give it before
+// playSystem, and again whenever it moves, as a skinned mesh does each frame.
+export function placeSpawnMesh(
+	ref sys: ParticleSystem, positions: Readonly<Span<Vec3>>, normals: Readonly<Span<Vec3>>, indices: Readonly<Span<int32>>,
+): Result<int32, SpawnMeshError> {
+	const patches: Vec<Vec4f> = try spawnPatches(sys.asset.shape.meshShapeType, positions, normals, indices);
+	sys.patches = patches;
+	sys.patchesAt = sys.patchesAt + 1;
+	return Result.ok((sys.patches.length as int32) / PATCH_ROWS);
+}
+
+function lacksMesh(sys: ParticleSystem): boolean {
+	return sys.asset.shape.enabled && sys.asset.shape.shapeType == ShapeType.Mesh && sys.patches.length == 0;
+}
+
 // The steps a frame of `frameTime` seconds runs, carrying the rest of a fixed step in `clock`.
 export function frameSteps(ref clock: StepClock, frameTime: float64): FrameSteps {
 	const dt: float64 = frameTime > clock.maxFrameTime ? clock.maxFrameTime : frameTime;
@@ -581,7 +604,7 @@ export function updateSystem(
 		return Result.err(ParticleSystemError.NonFiniteStep);
 	}
 	const placed: Borrow<ParticleSystemAsset> = sys.asset;
-	if (!volumesPlaced(placed, sys.vectorField, sys.distanceField)) {
+	if (!volumesPlaced(placed, sys.vectorField, sys.distanceField) || lacksMesh(sys)) {
 		return Result.err(ParticleSystemError.MissingVolume);
 	}
 	const frame: FrameSteps = frameSteps(sys.clock, frameTime);
@@ -694,7 +717,7 @@ function emitRun(ref sys: ParticleSystem, run: SpawnRun): void {
 	}
 	const count: int32 = run.cycle.x as int32;
 	if (count < 1) { return; }
-	const shape: ShapeRows = shapeRows(sys.asset.shape);
+	const shape: ShapeRows = shapeOf(sys);
 	for (let k = 0; k < count; k++) {
 		const born = runInstant(run, k as float32);
 		spawnParticle(sys, shape, born.age, born.cycleN, {
@@ -837,6 +860,30 @@ function spawnParticle(ref sys: ParticleSystem, shape: ShapeRows, age: float32, 
 	const _slot = spawnAt(sys, shape, origin, sys.emitterVelocity, mix(sys.systemSeed, sys.spawned), age, cycleN, slot);
 }
 
+function shapeOf(sys: ParticleSystem): ShapeRows {
+	return shapeRows(sys.asset.shape, (sys.patches.length as int32) / PATCH_ROWS);
+}
+
+// A spawn on the mesh or the distance field the app placed (surfaceBlock.ms).
+function spotOnPlaced(sys: ParticleSystem, shape: ShapeRows, seed: uint32): ShapeSpot {
+	if (shape.kind.x == SHAPE_MESH) {
+		if (sys.patches.length == 0) { unreachable("ShapeType.Mesh spawns on the mesh placeSpawnMesh gives, and the app gave none"); }
+		let at: int32 = patchDrawn(seed, shape.kind.w) * PATCH_ROWS;
+		if (!patchKept(seed, sys.patches[at].w)) { at = (sys.patches[at + 1].w as int32) * PATCH_ROWS; }
+		const patch: Patch = {
+			corner: sys.patches[at], across: sys.patches[at + 1], along: sys.patches[at + 2],
+			normal: sys.patches[at + 3], normalAcross: sys.patches[at + 4], normalAlong: sys.patches[at + 5],
+		};
+		return placedSpot(shape, seed, patchSpot(patch, seed, shape.kind.y));
+	}
+	const f: SdfRows = sdfRows(true, sys.distanceField);
+	let spot: FieldSpot = { at: fieldStart(seed, f), out: vec3f(0.0, 0.0, 0.0) };
+	for (let k = 0; k < FIELD_STEPS; k++) {
+		spot = fieldStep(spot.at, sdfTexels(spot.at, sys.distanceField.texture, f), f, shape.kind.z);
+	}
+	return placedSpot(shape, seed, { position: spot.at, direction: spot.out });
+}
+
 // A particle from the shape placed by `origin`, which carries simulation space; `emitterVelocity`
 // feeds Inherit Velocity. Returns its slot, or -1 when the system is full.
 function spawnAt(
@@ -850,13 +897,13 @@ function spawnAt(
 	sys.inside[i] = 0;
 	const m: Borrow<MainModule> = sys.asset.main;
 	const c: Borrow<CompiledCurves> = sys.curves;
-	const world: Mat4 = origin;
+	const world: Mat4 = inSimulation(shape) ? identity() : origin;
 	const timers: ShapeSlot = {
 		...slot,
 		arcTimer: (sys.arcPhase as float32) - c.arcSpeed.evaluate(cycleN, 0.0) * age,
 		radiusTimer: (sys.radiusPhase as float32) - c.radiusSpeed.evaluate(cycleN, 0.0) * age,
 	};
-	const sample: ShapeSample = sampleShape(shape, seed, timers);
+	const sample: ShapeSample = onPlaced(sys.asset.shape) ? sampleOf(spotOnPlaced(sys, shape, seed)) : sampleShape(shape, seed, timers);
 	let lifetime: float32 = c.startLifetime.evaluate(cycleN, unitDraw(seed, DRAW_LIFETIME));
 	if (sys.asset.lifetimeByEmitterSpeed.enabled) {
 		const u: float32 = within(sys.asset.lifetimeByEmitterSpeed.range, sys.emitterVelocity.length());
@@ -941,7 +988,7 @@ export function spawnFromEvent(
 			n = n + (Math.round(value) as int32);
 		}
 	}
-	const shape: ShapeRows = shapeRows(sys.asset.shape);
+	const shape: ShapeRows = shapeOf(sys);
 	for (let k = 0; k < n; k++) {
 		// Rate children spread along the parent's path over the step, oldest first.
 		const along: float32 = event.count < 0 ? 1.0 : ((k + 1) as float32) / (n as float32);
@@ -1876,7 +1923,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		DrawView, GpuOrder, GpuStream, MeshStream, orderGpu, writeMeshesGpu, writePointsGpu, writeVisualsGpu,
 	} from "./gpuDraw";
 	import { GpuTrails, TrailView, recordTrailsGpu, writeTrailsGpu } from "./gpuTrails";
-	import { GpuInteraction, freeInteraction, gather, inTable, updateOf, waitingVolume } from "./gpuInteract";
+	import { GpuInteraction, freeInteraction, gather, inTable, placePatches, updateOf, waitingVolume } from "./gpuInteract";
 	import { runModuleGpu } from "./particleModule";
 	import { DepthCamera, seenFrom } from "./sceneDepth";
 	import { colliderTable, depthRows, fieldTable } from "./collision";
@@ -2032,7 +2079,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			noiseOffset: sys.noiseOffset as float64,
 			noiseScroll: sys.noiseScroll,
 			spawns: {
-				shape: shapeRows(sys.asset.shape),
+				shape: shapeOf(sys),
 				emitter: local ? emitterRows(identity(), vec3(0.0, 0.0, 0.0), timers) :
 					emitterRows(emitterAt(sys, 0.0), sys.emitterVelocity, timers),
 				runs: stepRuns,
@@ -2070,7 +2117,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	function meetSurroundings(ref sys: ParticleSystem, local: boolean): void {
 		requireVolumes(sys.asset, sys.vectorField, sys.distanceField);
 		const reads: boolean = readsDistanceField(sys.asset);
-		const seen: boolean = sys.asset.collision.enabled && sys.asset.collision.depth && sys.sceneDepth.view != 0;
+		const seen: boolean = cpuSimGap(sys.asset) != "" && sys.sceneDepth.view != 0;
 		const camera: DepthCamera = local ? seenFrom(sys.sceneDepth.camera, sys.world) : sys.sceneDepth.camera;
 		gather(
 			gpuSimInteractions[sys.gpuSim], inTable(colliderTable(sys.asset, sys.colliders)),
@@ -2080,6 +2127,11 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			)),
 			seen ? depthRows(camera, sys.asset.collision.depthThickness) : noDepth(), seen ? sys.sceneDepth.view : 0,
 		);
+		if (gpuSimInteractions[sys.gpuSim].patchesAt != sys.patchesAt || gpuSimGenerations[sys.gpuSim] != contextGeneration()) {
+			let met = gpuSimInteractions[sys.gpuSim];
+			placePatches(met, sys.patches, sys.patchesAt, gpuSimGenerations[sys.gpuSim] == contextGeneration());
+			gpuSimInteractions[sys.gpuSim] = met;
+		}
 		const lost: boolean = gpuSimGenerations[sys.gpuSim] != contextGeneration();
 		if (sys.asset.vectorField.enabled && (lost || gpuSimInteractions[sys.gpuSim].vectorField.view == 0)) {
 			gpuSimInteractions[sys.gpuSim].vectorField = waitingVolume(sys.vectorField.texture);

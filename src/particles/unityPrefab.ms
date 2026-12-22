@@ -17,7 +17,7 @@ import { Vec3, vec3 } from "../math/math3d";
 import {
 	Range, ParticleSystemAsset, ParticleEffect, SimulationSpace, GravitySource, ScalingMode,
 	EmitterVelocityMode, StopAction, CullingMode, RingBufferMode, Burst, ShapeType,
-	ShapeMultiModeValue, InheritVelocityMode, NoiseQuality, CollisionType, CollisionMode,
+	MeshShapeType, ShapeMultiModeValue, InheritVelocityMode, NoiseQuality, CollisionType, CollisionMode,
 	CollisionPlane, TriggerAction, SubEmitter, SubEmitterType, SubEmitterProperty, TextureSheetMode,
 	TextureSheetAnimationType, TextureSheetRowMode, TextureSheetTimeMode, TrailMode,
 	TrailTextureMode, CustomDataMode, CustomDataStream, RenderMode, RenderAlignment,
@@ -686,6 +686,8 @@ function readShape(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
 	a.shape.length = num(r, m, "length");
 	a.shape.boxThickness = vec3Of(r, m, "boxThickness");
 	a.shape.donutRadius = num(r, m, "donutRadius");
+	a.shape.meshShapeType = pick(r, m, "placementMode", 3) as MeshShapeType;
+	a.shape.normalOffset = num(r, m, "m_MeshNormalOffset");
 	a.shape.position = vec3Of(r, m, "m_Position");
 	a.shape.rotation = vec3Of(r, m, "m_Rotation");
 	a.shape.scale = vec3Of(r, m, "m_Scale");

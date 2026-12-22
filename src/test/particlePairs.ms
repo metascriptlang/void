@@ -73,13 +73,14 @@ export function looked(): ParticleSystemAsset {
 }
 
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
+	import { TestMesh } from "./particleVolumes";
 	import {
 		AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, POS_X, POS_Y,
 		POS_Z, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y, SIZE_Z, VEL_X, VEL_Y, VEL_Z,
 	} from "../particles/columns";
 	import { COUNTERS, aliveCounter, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
 	import {
-		ParticleSystem, closeGpuTarget, gpuTargetOf, playSystem, updateSystem, writeGpuTargetPoints, writeGpuTargetVisuals,
+		ParticleSystem, closeGpuTarget, gpuTargetOf, placeSpawnMesh, playSystem, updateSystem, writeGpuTargetPoints, writeGpuTargetVisuals,
 	} from "../particles/system";
 	import { SceneDepth, noSceneDepth } from "../particles/sceneDepth";
 	import {
@@ -236,19 +237,25 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		vectorField: ParticleVolume;
 		distanceField: ParticleVolume;
 		sceneDepth: SceneDepth;
+		mesh: TestMesh | null;
 	}
 
 	export function nothingAround(): Around {
 		return {
-			colliders: [], forceFields: [], vectorField: noVolume(), distanceField: noVolume(), sceneDepth: noSceneDepth(),
+			colliders: [], forceFields: [], vectorField: noVolume(), distanceField: noVolume(), sceneDepth: noSceneDepth(), mesh: null,
 		};
 	}
 
 	export function placeAround(sys: ParticleSystem, around: Around): ParticleSystem {
-		return {
+		let placed: ParticleSystem = {
 			...sys, colliders: around.colliders, forceFields: around.forceFields, vectorField: around.vectorField,
 			distanceField: around.distanceField, sceneDepth: around.sceneDepth,
 		};
+		const mesh = around.mesh;
+		if (mesh !== null && !placeSpawnMesh(placed, mesh.positions, mesh.normals, mesh.indices).ok) {
+			throw new Error("particlePairs: the spawn mesh was refused");
+		}
+		return placed;
 	}
 
 	export function worldAt(n: int32, scale: Mat4): Mat4 {

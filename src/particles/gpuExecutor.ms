@@ -10,8 +10,8 @@
 
 import {
 	Column, DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, MoveValues, NoisePush, SheetRows, SimParams, SimParticle, SimStep,
-	StartValues, Word, ageParticle, dragBySize, inheriting, initParticle, intoSimulation, isDead, moveParticle, noisePush, orbitVelocity,
-	particleStep, rotationSign, sheetFrame, sheetTime, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnBase, spawnSeed,
+	StartValues, Word, ageParticle, dragBySize, emitted, inheriting, initParticle, intoSimulation, isDead, moveParticle, noisePush, orbitVelocity,
+	particleStep, rotationSign, sheetFrame, sheetTime, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnBase, spawnPlace, spawnSeed,
 	turned, within,
 } from "./simBlocks";
 import { NoiseDrift, noiseField } from "./noise";
@@ -31,7 +31,7 @@ import {
 } from "./simTables";
 import { ColliderTable, DepthRows } from "./collisionBlock";
 import { FieldTable } from "./fieldBlock";
-import { ShapeRows } from "./shapeBlock";
+import { SHAPE_FIELD, SHAPE_MESH, ShapeRows, ShapeSpot, shapeSpot } from "./shapeBlock";
 import { EmitterRows, SPAWN_TABLE_RUNS, SpawnInstant, SpawnRun, SpawnTable, runInstant, spawnTable } from "./spawnRun";
 import { shaderCompute } from "../shader/program";
 import {
@@ -111,7 +111,8 @@ const SLOT_BIRTHS: int32 = 8;
 const SLOT_BIRTH_SEEDS: int32 = 9;
 const SLOTS: int32 = 10;
 const SLOT_VECTOR_FIELD: int32 = 11;
-const UPDATE_SLOTS: int32 = 14;
+const SLOT_PATCHES: int32 = 14;
+const BOUND_SLOTS: int32 = 15;
 
 export struct SimInput {
 	@builtin(globalInvocationId) id: Vec3u;
@@ -145,6 +146,8 @@ export struct StepBindings {
 	@binding(11) vectorField: Texture3d;
 	@binding(12) distanceField: Texture3d;
 	@binding(13) @sampleType(unfilterable_float) sceneDepth: Texture2d;
+	// The mesh a spawn stands on (gpuSpawnOn.ms).
+	@binding(14) @access(read) patches: Row[];
 	@binding(0) repeats: Sampler;
 	@binding(1) held: Sampler;
 }
@@ -262,6 +265,52 @@ function storeBorn(
 	return listed;
 }
 
+// Whether the k-th spawn of the dispatch is asked for and finds a free slot.
+export function spawns(b: StepBindings, s: SimParams, k: uint32): boolean {
+	const free = atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v);
+	return k < simSpawnCount(s) && (k as float32) + b.table.batch.z < (free as float32);
+}
+
+export function shapeAsked(b: StepBindings): ShapeRows {
+	return {
+		kind: b.table.kind, cone: b.table.cone, modes: b.table.modes, blend: b.table.blend,
+		toX: b.table.shapeX, toY: b.table.shapeY, toZ: b.table.shapeZ,
+	};
+}
+
+// Bears the k-th spawn of the dispatch: from the shape's own numbers, or at `spot` when it stands on what the
+// app placed, moved by the emitter unless that lies in the simulation's space. Answers its place in the list.
+export function bear(b: StepBindings, s: SimParams, k: uint32, shape: ShapeRows, spot: ShapeSpot): uint32 {
+	const place = k as float32;
+	let at: int32 = 0;
+	for (let i = 1; i < SPAWN_TABLE_RUNS; i++) {
+		if ((i as float32) < b.table.batch.x && place >= b.table.runs[i * 3 + 2].z) { at = i; }
+	}
+	const run: SpawnRun = {
+		due: b.table.runs[at * 3], cycle: b.table.runs[at * 3 + 1], place: b.table.runs[at * 3 + 2],
+	};
+	const top = atomicSub(b.counters[COUNT_DEAD].v, 1);
+	const slot = b.dead[top - 1].v;
+	const seed = spawnSeed(s, k);
+	const born = runInstant(run, place - run.place.z);
+	const timers = b.table.timers;
+	const start = startOf(b, s, seed, born.cycleN);
+	let emitter: EmitterRows = {
+		toX: b.table.toX, toY: b.table.toY, toZ: b.table.toZ, velocity: b.table.velocity,
+		timers: vec4f(timers.x, start.arcSpeed, timers.z, start.radiusSpeed),
+	};
+	let from: ShapeSpot = spot;
+	if (shape.kind.x < SHAPE_MESH) { from = shapeSpot(shape, seed, spawnPlace(emitter, run, born, place - run.place.z)); }
+	if (shape.kind.x >= SHAPE_FIELD) {
+		emitter = {
+			toX: vec4f(1.0, 0.0, 0.0, 0.0), toY: vec4f(0.0, 1.0, 0.0, 0.0), toZ: vec4f(0.0, 0.0, 1.0, 0.0),
+			velocity: vec4f(0.0, 0.0, 0.0, 0.0), timers: emitter.timers,
+		};
+	}
+	const p = inheriting(emitted(emitter, from, born, start), s.emitter.xyz, start.inherit);
+	return storeBorn(b, s, slot, seed, spawnBase(s) + k + 1, p, start);
+}
+
 export function simInitCs(input: SimInput, b: StepBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, turbulence: b.params.turbulence,
@@ -277,34 +326,9 @@ export function simInitCs(input: SimInput, b: StepBindings): void {
 		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
 	};
 	const k = input.id.x;
-	const place = k as float32;
-	const free = atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v);
-	if (k >= simSpawnCount(s) || place + b.table.batch.z >= (free as float32)) { return; }
-	let at: int32 = 0;
-	for (let i = 1; i < SPAWN_TABLE_RUNS; i++) {
-		if ((i as float32) < b.table.batch.x && place >= b.table.runs[i * 3 + 2].z) { at = i; }
-	}
-	const run: SpawnRun = {
-		due: b.table.runs[at * 3], cycle: b.table.runs[at * 3 + 1], place: b.table.runs[at * 3 + 2],
-	};
-	const shape: ShapeRows = {
-		kind: b.table.kind, cone: b.table.cone, modes: b.table.modes, blend: b.table.blend,
-		toX: b.table.shapeX, toY: b.table.shapeY, toZ: b.table.shapeZ,
-	};
-	const top = atomicSub(b.counters[COUNT_DEAD].v, 1);
-	const slot = b.dead[top - 1].v;
-	const seed = spawnSeed(s, k);
-	const born = runInstant(run, place - run.place.z);
-	const timers = b.table.timers;
-	const start = startOf(b, s, seed, born.cycleN);
-	const emitter: EmitterRows = {
-		toX: b.table.toX, toY: b.table.toY, toZ: b.table.toZ, velocity: b.table.velocity,
-		timers: vec4f(timers.x, start.arcSpeed, timers.z, start.radiusSpeed),
-	};
-	const p = inheriting(
-		initParticle(emitter, shape, run, born, start, seed, place - run.place.z), s.emitter.xyz, start.inherit,
-	);
-	const _listed = storeBorn(b, s, slot, seed, spawnBase(s) + k + 1, p, start);
+	if (!spawns(b, s, k)) { return; }
+	const nowhere: ShapeSpot = { position: vec3f(0.0, 0.0, 0.0), direction: vec3f(0.0, 0.0, 1.0) };
+	const _listed = bear(b, s, k, shapeAsked(b), nowhere);
 }
 
 // Bears the k-th child a parent's event asked for (gpuEvents.ms), T0's spawnFromEvent: in place of the
@@ -946,7 +970,10 @@ function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>
 // The update another module gives a system in place of simUpdateProgram, and what it binds beside a
 // step's buffers.
 export struct GpuUpdate {
+	// -1 keeps simUpdateProgram, or simInitProgram.
 	program: int32;
+	init: int32;
+	patches: uint32;
 	colliders: ColliderTable;
 	fields: FieldTable;
 	view: DepthRows;
@@ -1001,6 +1028,21 @@ export function planStep(ref sim: GpuSimState, step: SimStep): GpuStepPlan {
 	return plan;
 }
 
+// `program` with a step's buffers and what the app placed around the system.
+function bindPlaced(program: int32, params: SimParams, buffers: uint32[SLOTS], placed: GpuUpdate): void {
+	let bound: uint32[BOUND_SLOTS] = [0];
+	for (let i = 0; i < SLOTS; i++) { bound[i] = buffers[i]; }
+	bound[SLOT_VECTOR_FIELD] = placed.vectorField;
+	bound[SLOT_VECTOR_FIELD + 1] = placed.distanceField;
+	bound[SLOT_VECTOR_FIELD + 2] = placed.sceneDepth;
+	bound[SLOT_PATCHES] = placed.patches;
+	applyComputePipeline(computePipelineFor(program) as uint32);
+	applyComputeResources(bound[0..BOUND_SLOTS], [], [], [placed.repeats, placed.held][0..2]);
+	applyComputeUniformsOf(0, [params][0..1]);
+	applyComputeUniformsOf(5, [placed.fields][0..1]);
+	applyComputeUniformsOf(6, [placed.view][0..1]);
+}
+
 // Records dispatch `part` of `plan`; init reads the start values' curves from `curves.startTables`, the
 // update the modules' from `curves.tables`.
 export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, update: GpuUpdate | null = null): void {
@@ -1016,7 +1058,11 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 		return;
 	}
 	if (after < 0) {
-		run(simInitProgram, plan.inits[init], plan.resources[0..SLOTS]);
+		if (update !== null && update.init >= 0) {
+			bindPlaced(update.init, plan.inits[init], plan.resources, update);
+		} else {
+			run(simInitProgram, plan.inits[init], plan.resources[0..SLOTS]);
+		}
 		applyComputeUniformsOf(1, [plan.tables[init]][0..1]);
 		applyComputeUniformsOf(2, [curves.startTables][0..1]);
 		computeDispatch(((plan.tables[init].batch.y as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
@@ -1027,20 +1073,11 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 		computeDispatch(1, 1, 1);
 		return;
 	}
-	if (update === null) {
-		run(simUpdateProgram, plan.params, plan.resources[0..SLOTS]);
-	} else {
-		let bound: uint32[UPDATE_SLOTS] = [0];
-		for (let i = 0; i < SLOTS; i++) { bound[i] = plan.resources[i]; }
-		bound[SLOT_VECTOR_FIELD] = update.vectorField;
-		bound[SLOT_VECTOR_FIELD + 1] = update.distanceField;
-		bound[SLOT_VECTOR_FIELD + 2] = update.sceneDepth;
-		applyComputePipeline(computePipelineFor(update.program) as uint32);
-		applyComputeResources(bound[0..UPDATE_SLOTS], [], [], [update.repeats, update.held][0..2]);
-		applyComputeUniformsOf(0, [plan.params][0..1]);
+	if (update !== null && update.program >= 0) {
+		bindPlaced(update.program, plan.params, plan.resources, update);
 		applyComputeUniformsOf(4, [update.colliders][0..1]);
-		applyComputeUniformsOf(5, [update.fields][0..1]);
-		applyComputeUniformsOf(6, [update.view][0..1]);
+	} else {
+		run(simUpdateProgram, plan.params, plan.resources[0..SLOTS]);
 	}
 	applyComputeUniformsOf(2, [curves.tables][0..1]);
 	computeDispatchIndirect(args, 0);

@@ -1,4 +1,5 @@
-// The two volumes the particle tests read: a sphere's distance field and a field of two directions.
+// What the particle tests place: a sphere's distance field, a field of two directions and a mesh of two
+// triangles.
 
 import { ParticleVolume } from "../particles/asset";
 import { Vec3, vec3 } from "../math/math3d";
@@ -36,5 +37,24 @@ export function twoWayField(): ParticleVolume {
 	return {
 		texture: { width: 2, height: 1, depth: 1, texels: [1.0, 0.5, 0.5, 1.0, 0.5, 1.0, 0.5, 1.0] },
 		position: vec3(0.0, 0.0, 0.0), rotation: vec3(0.0, 0.0, 0.0), scale: vec3(4.0, 4.0, 4.0),
+	};
+}
+
+export struct TestMesh {
+	positions: Vec<Vec3>;
+	normals: Vec<Vec3>;
+	indices: Vec<int32>;
+}
+
+// tests/unity/ParticleCapture.cs TwoTriangles: one of area 0.5 facing -z, one of area 4.5 whose normals
+// differ by corner.
+export function twoTriangles(): TestMesh {
+	const back: Vec3 = vec3(0.0, 0.0, -1.0);
+	return {
+		positions: [
+			vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(10.0, 0.0, 0.0), vec3(10.0, 0.0, 3.0), vec3(13.0, 0.0, 0.0),
+		],
+		normals: [back, back, back, vec3(0.0, 1.0, 0.0), vec3(0.0, 0.8, 0.6), vec3(0.6, 0.8, 0.0)],
+		indices: [0, 1, 2, 3, 4, 5],
 	};
 }

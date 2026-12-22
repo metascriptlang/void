@@ -7,8 +7,8 @@ import { unitDraw } from "./curve";
 import { vec4f } from "../shader/std";
 import {
 	MODE_BURST_SPREAD, MODE_LOOP, MODE_PING_PONG, MODE_RANDOM, SHAPE_BOX, SHAPE_BOX_EDGE, SHAPE_BOX_SHELL,
-	SHAPE_CIRCLE, SHAPE_CONE, SHAPE_CONE_VOLUME, SHAPE_DONUT, SHAPE_EDGE, SHAPE_GODOT_SPHERE, SHAPE_HEMISPHERE,
-	SHAPE_POINT, SHAPE_RECTANGLE, SHAPE_SPHERE, ShapeRows, shapeSpot,
+	SHAPE_CIRCLE, SHAPE_CONE, SHAPE_CONE_VOLUME, SHAPE_DONUT, SHAPE_EDGE, SHAPE_FIELD, SHAPE_GODOT_SPHERE, SHAPE_HEMISPHERE,
+	SHAPE_MESH, SHAPE_POINT, SHAPE_RECTANGLE, SHAPE_SEEN, SHAPE_SPHERE, ShapeRows, ShapeSpot, shapeSpot,
 } from "./shapeBlock";
 
 export struct ShapeSample {
@@ -26,7 +26,8 @@ export struct ShapeSlot {
 }
 
 export enum ShapeError {
-	NeedsMesh,
+	// A sprite or a renderer: give its mesh to placeSpawnMesh under ShapeType.Mesh.
+	RendererSource,
 	NegativeRadius,
 	ThicknessOutOfRange,
 }
@@ -38,15 +39,14 @@ const DRAW_SPREAD_B: uint32 = 115;
 // Godot's own constant in get_random_direction_from_spread.
 const GODOT_PI: float32 = 3.14159;
 
-// Refuses what the simulation cannot sample: the mesh and sprite sources need the app's geometry.
+// Refuses what the simulation cannot sample.
 export function validate(this shape: ShapeModule): Result<int32, ShapeError> {
 	if (!shape.enabled) { return Result.ok(0); }
-	const needsMesh: boolean = match (shape.shapeType) {
-		ShapeType.Mesh | ShapeType.MeshRenderer | ShapeType.SkinnedMeshRenderer
-			| ShapeType.Sprite | ShapeType.SpriteRenderer => true,
+	const renderer: boolean = match (shape.shapeType) {
+		ShapeType.MeshRenderer | ShapeType.SkinnedMeshRenderer | ShapeType.Sprite | ShapeType.SpriteRenderer => true,
 		_ => false,
 	};
-	if (needsMesh) { return Result.err(ShapeError.NeedsMesh); }
+	if (renderer) { return Result.err(ShapeError.RendererSource); }
 	if (shape.radius < 0.0 || shape.donutRadius < 0.0) { return Result.err(ShapeError.NegativeRadius); }
 	if (shape.radiusThickness < 0.0 || shape.radiusThickness > 1.0) {
 		return Result.err(ShapeError.ThicknessOutOfRange);
@@ -77,8 +77,10 @@ function shapeKind(shape: ShapeModule): float32 {
 		ShapeType.Donut => SHAPE_DONUT,
 		ShapeType.Rectangle => SHAPE_RECTANGLE,
 		ShapeType.GodotSphere => SHAPE_GODOT_SPHERE,
-		ShapeType.Mesh | ShapeType.MeshRenderer | ShapeType.SkinnedMeshRenderer
-			| ShapeType.Sprite | ShapeType.SpriteRenderer => SHAPE_POINT,
+		ShapeType.Mesh => SHAPE_MESH,
+		ShapeType.DistanceField => SHAPE_FIELD,
+		ShapeType.SceneDepth => SHAPE_SEEN,
+		ShapeType.MeshRenderer | ShapeType.SkinnedMeshRenderer | ShapeType.Sprite | ShapeType.SpriteRenderer => SHAPE_POINT,
 	};
 }
 
@@ -91,11 +93,21 @@ function modeKind(mode: ShapeMultiModeValue): float32 {
 	};
 }
 
-// The rows shapeSpot reads. A disabled module emits from the origin along +Z, its transform unused.
-export function shapeRows(shape: ShapeModule): ShapeRows {
-	const m: Mat4 = shape.enabled ? shape.shapeMatrix() : identity();
+// Whether a spawn stands on what the app placed (surfaceBlock.ms), and whether that lies in the
+// simulation's space, where the emitter does not move it.
+export function onPlaced(shape: Borrow<ShapeModule>): boolean { return shape.enabled && shapeKind(shape) >= SHAPE_MESH; }
+export function inSimulation(shape: ShapeRows): boolean { return shape.kind.x >= SHAPE_FIELD; }
+
+// The rows shapeSpot reads, `patches` the patches of a mesh. A disabled module emits from the origin
+// along +Z, its transform unused.
+export function shapeRows(shape: ShapeModule, patches: int32 = 0): ShapeRows {
+	const kind: float32 = shapeKind(shape);
+	const m: Mat4 = shape.enabled && kind < SHAPE_FIELD ? shape.shapeMatrix() : identity();
+	const mesh: boolean = kind == SHAPE_MESH;
 	return {
-		kind: vec4f(shapeKind(shape), shape.radius, shape.radiusThickness, shape.donutRadius),
+		kind: vec4f(
+			kind, mesh ? shape.normalOffset : shape.radius, shape.radiusThickness, mesh ? patches as float32 : shape.donutRadius,
+		),
 		cone: vec4f(
 			Math.tan((shape.angle * DEGREE) as float64) as float32, shape.length, shape.arc,
 			(shape.arc >= 360.0 ? 1.0 : 0.0) as float32,
@@ -111,9 +123,12 @@ export function shapeRows(shape: ShapeModule): ShapeRows {
 }
 
 export function sampleShape(shape: ShapeRows, seed: uint32, slot: ShapeSlot): ShapeSample {
-	const spot = shapeSpot(
+	return sampleOf(shapeSpot(
 		shape, seed, vec4f(slot.index as float32, slot.count as float32, slot.arcTimer, slot.radiusTimer),
-	);
+	));
+}
+
+export function sampleOf(spot: ShapeSpot): ShapeSample {
 	return {
 		position: vec3(spot.position.x, spot.position.y, spot.position.z),
 		direction: vec3(spot.direction.x, spot.direction.y, spot.direction.z),

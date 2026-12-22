@@ -232,9 +232,16 @@ export function initParticle(
 	e: EmitterRows, shape: ShapeRows, run: SpawnRun, born: SpawnInstant, start: StartValues,
 	seed: uint32, k: float32,
 ): SimParticle {
-	const spot: ShapeSpot = shapeSpot(shape, seed, vec4f(
-		run.place.x + k, run.place.y, e.timers.x - e.timers.y * born.age, e.timers.z - e.timers.w * born.age,
-	));
+	return emitted(e, shapeSpot(shape, seed, spawnPlace(e, run, born, k)), born, start);
+}
+
+// What shapeSpot reads of the run's k-th spawn beside its seed.
+export function spawnPlace(e: EmitterRows, run: SpawnRun, born: SpawnInstant, k: float32): Vec4f {
+	return vec4f(run.place.x + k, run.place.y, e.timers.x - e.timers.y * born.age, e.timers.z - e.timers.w * born.age);
+}
+
+// The newborn `spot` makes, moved by the emitter as it stood at the birth.
+export function emitted(e: EmitterRows, spot: ShapeSpot, born: SpawnInstant, start: StartValues): SimParticle {
 	const p: Vec3f = spot.position;
 	const v: Vec3f = vec3f(
 		spot.direction.x * start.speed, spot.direction.y * start.speed, spot.direction.z * start.speed,

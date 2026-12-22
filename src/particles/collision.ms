@@ -7,7 +7,7 @@ import {
 } from "../math/math3d";
 import {
 	CollisionModule, ConformToSdfModule, ConformToSphereModule, CollisionPlane, CollisionType, ColliderShape, ForceField, ForceFieldShape, ParticleCollider,
-	ParticleSystemAsset, ParticleVolume, SdfCollision, TriggerAction, TriggerModule, VectorFieldModule,
+	ParticleSystemAsset, ParticleVolume, SdfCollision, ShapeType, TriggerAction, TriggerModule, VectorFieldModule,
 } from "./asset";
 import {
 	COLLIDER_TABLE_SURFACES, ColliderTable, Contact, DepthRows, SDF_READS, SURFACE_BALL, SURFACE_BOX, SURFACE_PLANE,
@@ -217,7 +217,8 @@ export function sdfPull(s: ConformToSdfModule): Vec4f {
 }
 
 export function readsDistanceField(asset: ParticleSystemAsset): boolean {
-	return asset.conformToSdf.enabled || (asset.collision.enabled && asset.collision.sdf != SdfCollision.None);
+	return asset.conformToSdf.enabled || (asset.collision.enabled && asset.collision.sdf != SdfCollision.None)
+		|| (asset.shape.enabled && asset.shape.shapeType == ShapeType.DistanceField);
 }
 
 function holds(v: ParticleVolume): boolean {
@@ -361,5 +362,7 @@ export function depthRows(camera: DepthCamera, thickness: float32): DepthRows {
 
 // The first part of `asset` the CPU target does not run, or "" when it runs all of it.
 export function cpuSimGap(asset: Borrow<ParticleSystemAsset>): string {
-	return asset.collision.enabled && asset.collision.depth ? "collision.depth, which reads the GPU's depth buffer" : "";
+	if (asset.collision.enabled && asset.collision.depth) { return "collision.depth, which reads the GPU's depth buffer"; }
+	return asset.shape.enabled && asset.shape.shapeType == ShapeType.SceneDepth ?
+		"ShapeType.SceneDepth, which reads the GPU's depth buffer" : "";
 }

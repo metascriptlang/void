@@ -1,9 +1,11 @@
 import { readFile } from "std/fs";
 import { JsonValue } from "std/serialize/json/types";
-import { Vec3, vec3, Mat4, identity, translation } from "../math/math3d";
+import {
+	Vec3, vec3, Mat4, identity, translation, inverseAffine, transformDirection, normalized, dot, length, lengthSquared, scaled,
+} from "../math/math3d";
 import {
 	ParticleSystemAsset, ParticleEffect, SimulationSpace, RingBufferMode, EmitterVelocityMode,
-	InheritVelocityMode, ShapeType, ShapeMultiModeValue, ColliderShape,
+	InheritVelocityMode, MeshShapeType, ShapeType, ShapeMultiModeValue, ColliderShape,
 	TriggerAction, SubEmitterType, SubEmitterProperty, TextureSheetAnimationType,
 } from "../particles/asset";
 import {
@@ -11,10 +13,12 @@ import {
 	Gradient, GradientMode, ParticleColorSpace,
 } from "../particles/curve";
 import {
-	ParticleSystem, playSystem, updateSystem,
+	ParticleSystem, placeSpawnMesh, playSystem, updateSystem,
 	POS_X, VEL_X, MOVE_X, AGE, LIFETIME, START_SIZE_X, SIZE_X, ROT_X, START_R, COLOR_R, FRAME,
 } from "../particles/system";
 import { EffectInstance, playEffect, updateEffect } from "../particles/effect";
+import { shapeMatrix } from "../particles/shape";
+import { twoTriangles } from "./particleVolumes";
 
 // Each golden in tests/unity/goldens is read at test time and replayed through the Void
 // simulation at the same dt, one step per frame. A case whose particles depend on Unity's RNG
@@ -266,6 +270,10 @@ function started(asset: ParticleSystemAsset, dt: float64, place: Place): Particl
 	let sys = made.value;
 	sys.clock.fixedStep = substep(dt);
 	sys.clock.maxFrameTime = 1.0;
+	if (asset.shape.shapeType == ShapeType.Mesh) {
+		const mesh = twoTriangles();
+		if (!placeSpawnMesh(sys, mesh.positions, mesh.normals, mesh.indices).ok) { unreachable; }
+	}
 	playSystem(sys, worldAt(place, 0, dt));
 	return sys;
 }
@@ -613,6 +621,86 @@ test "shape_sphere_thickness05: direction is the unit position, radius in [0.5, 
 	fact(sphereError(theirs, dt as float32, 0.5) < 1e-5, "shape_sphere_thickness05", 1, "unity breaks the sphere rule");
 	fact(sphereError(mine, dt as float32, 0.5) < 1e-5, "shape_sphere_thickness05", 1, "void breaks the sphere rule");
 	assert mismatches == 0;
+}
+
+// Whether `at` with `direction` is a spawn `offset` along the mixed normal of triangle `t` of twoTriangles,
+// both in the mesh's space through `placed`: its barycentric place, or -1 where it is on neither.
+function onTriangle(at: Vec3, direction: Vec3, placed: Mat4, offset: float32, t: int32): Vec3 {
+	const mesh = twoTriangles();
+	const a: Vec3 = mesh.positions[t * 3];
+	const across: Vec3 = mesh.positions[t * 3 + 1] - a;
+	const along: Vec3 = mesh.positions[t * 3 + 2] - a;
+	const p: Vec3 = at * placed.inverseAffine();
+	let u: float32 = 0.33;
+	let v: float32 = 0.33;
+	let n: Vec3 = mesh.normals[t * 3];
+	for (let k = 0; k < 60; k++) {
+		n = mesh.normals[t * 3].scaled(1.0 - u - v) + mesh.normals[t * 3 + 1].scaled(u) + mesh.normals[t * 3 + 2].scaled(v);
+		const q: Vec3 = p - n.scaled(offset) - a;
+		u = q.dot(across) / across.lengthSquared();
+		v = q.dot(along) / along.lengthSquared();
+	}
+	const missed: float32 = (p - n.scaled(offset) - a - across.scaled(u) - along.scaled(v)).length();
+	const turned: float32 = (n.transformDirection(placed).normalized() - direction).length();
+	const inside: boolean = u > -1e-3 && v > -1e-3 && u + v < 1.0 + 1e-3;
+	return missed < 1e-3 && turned < 1e-3 && inside ? vec3(u, v, 1.0 - u - v) : vec3(-1.0, -1.0, -1.0);
+}
+
+// Counts a burst's spawns by what they stand on: the two triangles, or the six vertices; -1 in the first
+// place when one breaks the rule.
+function meshCounts(samples: Vec<Vec3>, dt: float32, by: MeshShapeType, placed: Mat4, offset: float32): int32[6] {
+	let counts: int32[6] = [0, 0, 0, 0, 0, 0];
+	for (let i = 0; i + 1 < (samples.length as int32); i += 2) {
+		const direction: Vec3 = samples[i + 1];
+		const at: Vec3 = samples[i] - direction.scaled(dt);
+		let t: int32 = 0;
+		let on: Vec3 = onTriangle(at, direction, placed, offset, 0);
+		if (on.x < -0.5) { t = 1; on = onTriangle(at, direction, placed, offset, 1); }
+		const least: float32 = Math.min(on.x, Math.min(on.y, on.z)) as float32;
+		const most: float32 = Math.max(on.x, Math.max(on.y, on.z)) as float32;
+		if (on.x < -0.5 || (by == MeshShapeType.Edge && least > 1e-3) || (by == MeshShapeType.Vertex && most < 0.999)) {
+			return [-1, 0, 0, 0, 0, 0];
+		}
+		const corner: int32 = by != MeshShapeType.Vertex ? 0 : on.z > 0.5 ? 0 : on.x > 0.5 ? 1 : 2;
+		counts[t * 3 + corner] = counts[t * 3 + corner] + 1;
+	}
+	return counts;
+}
+
+function meshCase(name: string, by: MeshShapeType, set: (ref a: ParticleSystemAsset) => void): int32 {
+	begin();
+	let a = shapeBurst(base(0.0, 1.0, 5.0), 512.0);
+	a.shape.shapeType = ShapeType.Mesh;
+	a.shape.meshShapeType = by;
+	set(a);
+	let dt: float64 = 0.0;
+	const placed: Mat4 = a.shape.shapeMatrix();
+	const mine = meshCounts(burstPositions(name, a, dt), dt as float32, by, placed, a.shape.normalOffset);
+	const theirs = meshCounts(unityBurst(name), dt as float32, by, placed, a.shape.normalOffset);
+	console.log(`${name}: unity ${[...theirs].join(" ")}, void ${[...mine].join(" ")}`);
+	fact(theirs[0] >= 0, name, 1, "unity breaks the mesh rule");
+	fact(mine[0] >= 0, name, 1, "void breaks the mesh rule");
+	// Four standard deviations of 512 draws about the share each part should take.
+	for (let k = 0; k < 6; k++) {
+		const share = (by == MeshShapeType.Vertex ? 1.0 / 6.0 : k == 0 ? 0.1 : k == 3 ? 0.9 : 0.0) as float32;
+		const spread: float32 = 4.0 * (Math.sqrt((512.0 * share * (1.0 - share)) as float64) as float32) + 0.001;
+		fact(Math.abs((theirs[k] as float32) - 512.0 * share) < spread, name, k, "unity's share");
+		fact(Math.abs((mine[k] as float32) - 512.0 * share) < spread, name, k, "void's share");
+	}
+	return mismatches;
+}
+
+test "shape_mesh_*: a vertex alike, a triangle by its area, then an edge of it or a point on it (RNG: positions)" {
+	const asIs = (ref a: ParticleSystemAsset): void => {};
+	assert meshCase("shape_mesh_vertex", MeshShapeType.Vertex, asIs) == 0;
+	assert meshCase("shape_mesh_edge", MeshShapeType.Edge, asIs) == 0;
+	assert meshCase("shape_mesh_triangle", MeshShapeType.Triangle, asIs) == 0;
+	assert meshCase("shape_mesh_triangle_placed", MeshShapeType.Triangle, (ref a: ParticleSystemAsset): void => {
+		a.shape.normalOffset = 0.5;
+		a.shape.scale = vec3(1.0, 2.0, 0.5);
+		a.shape.rotation = vec3(30.0, 40.0, 0.0);
+		a.shape.position = vec3(1.0, 2.0, 3.0);
+	}) == 0;
 }
 
 function circleBurst(arc: float32): ParticleSystemAsset {

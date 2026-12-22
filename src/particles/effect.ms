@@ -2,6 +2,7 @@
 // hands the parent's events to its sub-emitters before the children step, so a child is born in
 // the step its parent's particle died, collided or was born (tests/unity/goldens/subemitter_*).
 
+import { onPlaced } from "./shape";
 import { Vec3, vec3, Mat4 } from "../math/math3d";
 import { ModuleUse, ParticleEffect, ParticleSystemAsset, SimTarget, SubEmitter, SubEmitterType } from "./asset";
 import { cpuSimGap } from "./collision";
@@ -75,6 +76,7 @@ export function gpuEffectGap(effect: ParticleEffect): string {
 		if (!asset.subEmitters.enabled) { continue; }
 		for (const entry of asset.subEmitters.subEmitters) {
 			if (entry.system <= s || entry.system >= (effect.systems.length as int32)) { continue; }
+			if (onPlaced(effect.systems[entry.system].shape)) { return `system ${entry.system}: a sub-emitter that spawns on what the app placed`; }
 			const link = linkGap(entry, effect.systems[entry.system].emission.bursts.length as int32);
 			if (link != "") { return `system ${s}: ${link}`; }
 		}
