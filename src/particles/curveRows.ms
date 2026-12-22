@@ -22,6 +22,10 @@ function bezier1(p0: float32, p1: float32, p2: float32, p3: float32, u: float32)
 	return v * v * v * p0 + 3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + u * u * u * p3;
 }
 
+export function cubicValue(b: Vec4f, s: float32): float32 {
+	return ((b.x * s + b.y) * s + b.z) * s + b.w;
+}
+
 // The segment holding `t`, from its rows: A (t0, invSpan, kind, x1), B the cubic in the local s
 // (a, b, c, d), C the weighted Bezier's (x2, y1, y2, y3) whose x is solved for s by bisection (x
 // is monotonic for weights in 0..1). A step holds d.
@@ -37,7 +41,7 @@ export function segmentValue(a: Vec4f, b: Vec4f, c: Vec4f, t: float32): float32 
 		}
 		return bezier1(b.w, c.y, c.z, c.w, (low + high) * 0.5);
 	}
-	return ((b.x * s + b.y) * s + b.z) * s + b.w;
+	return cubicValue(b, s);
 }
 
 // The sRGB transfer of one channel (math3d.ms srgbToLinear and linearToSrgb); the pow operand is
