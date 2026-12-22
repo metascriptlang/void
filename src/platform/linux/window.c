@@ -1667,6 +1667,17 @@ static bool eglConfigIs(EGLConfig c, EGLint alpha, EGLint depth, EGLint stencil,
 		&& st == stencil && n == samples;
 }
 
+static int eglVisualDepth(EGLConfig c) {
+	EGLint id = 0;
+	if (!eglGetConfigAttrib(s.egl.display, c, EGL_NATIVE_VISUAL_ID, &id)) return 0;
+	XVisualInfo wanted = { .visualid = (VisualID)id };
+	int count = 0;
+	XVisualInfo *info = XGetVisualInfo(s.x11.display, VisualIDMask, &wanted, &count);
+	const int depth = info ? info->depth : 0;
+	if (info) XFree(info);
+	return depth;
+}
+
 #if defined(VOID_LINUX_EGL)
 static EGLint eglRobustAccessAttrib(EGLDisplay display, EGLint major, EGLint minor) {
 	if (major > 1 || minor >= 5) return EGL_CONTEXT_OPENGL_ROBUST_ACCESS;
@@ -1689,7 +1700,6 @@ static void initEgl(void) {
 	const bool wantsMsaa = s.desc.sampleCount > 1;
 	const EGLint sampleBuffers = wantsMsaa ? 1 : 0;
 	const EGLint sampleCount = wantsMsaa ? s.desc.sampleCount : 0;
-	const EGLint alphaSize = 0;
 	const EGLint depthSize = 24;
 	const EGLint stencilSize = 0;
 	const EGLint configAttribs[] = {
@@ -1702,25 +1712,28 @@ static void initEgl(void) {
 		EGL_RED_SIZE, 8,
 		EGL_GREEN_SIZE, 8,
 		EGL_BLUE_SIZE, 8,
-		EGL_ALPHA_SIZE, alphaSize,
+		EGL_ALPHA_SIZE, 0,
 		EGL_DEPTH_SIZE, depthSize,
 		EGL_STENCIL_SIZE, stencilSize,
 		EGL_SAMPLE_BUFFERS, sampleBuffers,
 		EGL_SAMPLES, sampleCount,
 		EGL_NONE,
 	};
-	EGLConfig configs[32];
+	EGLConfig configs[128];
 	EGLint configCount = 0;
-	if (!eglChooseConfig(s.egl.display, configAttribs, configs, 32, &configCount) || configCount == 0) {
+	if (!eglChooseConfig(s.egl.display, configAttribs, configs, 128, &configCount) || configCount == 0) {
 		fail("eglChooseConfig() returned no configs");
 	}
-	EGLConfig config = configs[0];
-	for (int i = 0; i < configCount; i++) {
-		if (eglConfigIs(configs[i], alphaSize, depthSize, stencilSize, sampleCount)) {
-			config = configs[i];
-			break;
-		}
+	// A dst-alpha blend reads the window's alpha, which D3D12 and Metal store too; a 32-bit visual
+	// would store it as well, and let a compositor show the desktop through the window.
+	EGLConfig config = NULL;
+	for (int i = 0; i < configCount && config == NULL; i++) {
+		if (eglConfigIs(configs[i], 8, depthSize, stencilSize, sampleCount) && eglVisualDepth(configs[i]) == 24) config = configs[i];
 	}
+	for (int i = 0; i < configCount && config == NULL; i++) {
+		if (eglConfigIs(configs[i], 0, depthSize, stencilSize, sampleCount)) config = configs[i];
+	}
+	if (config == NULL) config = configs[0];
 	EGLint samples = 0;
 	eglGetConfigAttrib(s.egl.display, config, EGL_SAMPLES, &samples);
 	if (wantsMsaa && samples != sampleCount) {
