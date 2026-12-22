@@ -180,6 +180,15 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   the instances they are drawn from for each pairing of system and force space, within 2.2e-6 on
   Metal and 3.8e-6 on D3D12's software device (2026-12-22, on e685bc1e1). What the matrix adds to the
   copy's cost was not measured.
+- **Velocity, drag and limits over lifetime, and size and colour by speed, run there** through the
+  blocks T0 calls (`simBlocks.ms` `orbitVelocity`, `dragged`, `limited`). All eight pairings of system
+  space, velocity space and kind of limit matched 1385 of 1385 particles, within 2.9e-6 on Metal and
+  7.6e-6 on D3D12's software device (2026-12-22, tree 0d1b50bdf); `particleExecutorCheck` keeps four,
+  since the eight took that device many minutes. An orbit is computed as the offset the turn adds,
+  not as the turned point less the old one: over the short step of a newborn that difference, divided
+  by the step, was rounding, and on Metal it put looks by speed 7e-3 off. A limit per axis whose space
+  is not the simulation's keeps a system on the CPU; T0 clamps it along the axes of its own space,
+  which no Unity capture has measured.
 - **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
   the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
   as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
