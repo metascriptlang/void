@@ -404,11 +404,17 @@ const CHECKS: Check[] = [
 	},
 	{
 		name: "skinJoints",
-		runs: oneControl(
-			"skin joints",
-			["pixels differ from the rigid frame 0"],
-			"VOID_SKIN_JOINTS_CONTROL",
-		),
+		runs: [
+			...oneControl(
+				"skin joints",
+				["pixels differ from the rigid frame 0"],
+				"VOID_SKIN_JOINTS_CONTROL",
+			),
+			refused(
+				["frame 3: .* pixels differ from the rigid frame 0"],
+				["VOID_SKIN_JOINTS_CONTROL=2"],
+			),
+		],
 	},
 	{
 		name: "meshOutline",
