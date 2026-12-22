@@ -210,6 +210,7 @@ import "./gltfColourImportCheck";
 import "./slotsCheck";
 import "./poolCheck";
 import "./vulkanMemoryCheck";
+import "./vulkanTurnCheck";
 import "./vulkanResourcesCheck";
 when (windows || linux || android) {
 	import "./vulkanPassCheck";
