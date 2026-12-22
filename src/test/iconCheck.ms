@@ -12,12 +12,18 @@ import {
 	IconId,
 	ICON_SUPERSAMPLE,
 	acquireIconMask,
+	allocateIconPlacement,
 	iconRasterizations,
 	iconHeight,
+	iconTile,
 	iconWidth,
 	maskSide,
+	placeIcon,
 	registerIcon,
+	releaseIconPlacement,
 } from "../void2d/icon";
+import { beginGlyphFrame, glyphAtlas } from "../void2d/labelText";
+import { identity2d } from "../void2d/types";
 import { SvgMaskError } from "../void2d/svgMask";
 import { void2dGlyphPageTexel } from "../void2d/glyph";
 import { loadFace, glyphIndex } from "../void2d/face";
@@ -214,4 +220,32 @@ test "the atlas refuses a mask of the wrong key kind, shape or variant by name" 
 	assert !variant.ok;
 	if (!variant.ok) { assert variant.error == AtlasError.VariantOutOfRange; }
 	assert atlas.pageCount() == 0;
+}
+
+function nextGlyphFrame(): void { beginGlyphFrame(glyphAtlas.frame + 1); }
+
+test "an icon past its page draws its full size from one page-sized tile, however far it grows" {
+	const slot: int32 = allocateIconPlacement(registered(DOT));
+	defer releaseIconPlacement(slot);
+	const drawnBefore: int32 = iconRasterizations();
+	for (const side of [600.0, 1400.0, 5000.0] as float32[]) {
+		nextGlyphFrame();
+		const p = placeIcon(slot, side, side, identity2d(), 1.0);
+		assert p.drawn && !p.refused;
+		assert p.glyph.x == 0.0 && p.glyph.y == 0.0 && p.glyph.w == side && p.glyph.h == side;
+	}
+	const t: GlyphTile = glyphAtlas.tile(iconTile(slot));
+	assert t.width == glyphAtlas.pageSize - 1 && t.height == t.width;
+	assert texelAt(glyphAtlas, t, t.width / 2, t.height / 2) == 255;
+	assert iconRasterizations() == drawnBefore + 1;
+}
+
+test "a wide icon past its page keeps its shape in the tile" {
+	const slot: int32 = allocateIconPlacement(registered(SQUARE));
+	defer releaseIconPlacement(slot);
+	nextGlyphFrame();
+	const p = placeIcon(slot, 1200.0, 300.0, identity2d(), 1.0);
+	assert p.drawn && p.glyph.w == 1200.0 && p.glyph.h == 300.0;
+	const t: GlyphTile = glyphAtlas.tile(iconTile(slot));
+	assert t.width == glyphAtlas.pageSize - 1 && t.height == 256;
 }

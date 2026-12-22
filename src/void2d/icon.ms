@@ -188,6 +188,16 @@ export function releaseIconPlacement(index: int32): void {
 	freePlacements.push(index);
 }
 
+function pageSides(maskWidth: int32, maskHeight: int32): [int32, int32] {
+	const room: int32 = glyphAtlas.pageSize - GLYPH_GUTTER;
+	const longest: int32 = maskWidth > maskHeight ? maskWidth : maskHeight;
+	if (longest <= room) { return [maskWidth, maskHeight]; }
+	const fit: float64 = (room as float64) / (longest as float64);
+	const width: int32 = Math.floor((maskWidth as float64) * fit + 0.5) as int32;
+	const height: int32 = Math.floor((maskHeight as float64) * fit + 0.5) as int32;
+	return [width < 1 ? 1 : width, height < 1 ? 1 : height];
+}
+
 export function placeIcon(
 	index: int32,
 	width: float32,
@@ -208,10 +218,11 @@ export function placeIcon(
 		dropTile(index);
 		return { drawn: false, refused: false, exact: exact, glyph: hidden };
 	}
+	const [tileWidth, tileHeight] = pageSides(maskWidth, maskHeight);
 	if (placements[index].tile < 0 ||
-		placements[index].maskWidth != maskWidth || placements[index].maskHeight != maskHeight) {
+		placements[index].maskWidth != tileWidth || placements[index].maskHeight != tileHeight) {
 		dropTile(index);
-		const acquired = acquireIconMask(glyphAtlas, placements[index].icon, maskWidth, maskHeight);
+		const acquired = acquireIconMask(glyphAtlas, placements[index].icon, tileWidth, tileHeight);
 		if (!acquired.ok) {
 			refusedIcons = refusedIcons + 1;
 			if (placements[index].refusal != acquired.error) {
@@ -222,8 +233,8 @@ export function placeIcon(
 			return { drawn: false, refused: true, exact: exact, glyph: hidden };
 		}
 		placements[index].tile = acquired.value;
-		placements[index].maskWidth = maskWidth;
-		placements[index].maskHeight = maskHeight;
+		placements[index].maskWidth = tileWidth;
+		placements[index].maskHeight = tileHeight;
 		placements[index].refusal = "";
 	}
 	const tile: GlyphTile = glyphAtlas.tile(placements[index].tile);

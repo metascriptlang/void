@@ -18,7 +18,7 @@
 
 import { readFile, writeFile, ensureDir } from "std/fs";
 import { env } from "std/process";
-import { GLYPH_PAGE_SIZE } from "../../src/void2d/glyphAtlas";
+import { GLYPH_GUTTER, GLYPH_PAGE_SIZE, dispose, release } from "../../src/void2d/glyphAtlas";
 import { add } from "../../src/void2d/scene";
 import { NodeRef, Scene2D, TileCell } from "../../src/void2d/node";
 import { sync, draw } from "../../src/void2d/render";
@@ -91,6 +91,7 @@ import { approx, fakeTexture } from "../../src/test/helpers";
 when (voidSvg) {
 	import {
 		IconId,
+		acquireIconMask,
 		iconHolds,
 		iconRefusalReports,
 		iconRefusals,
@@ -1777,30 +1778,39 @@ when (voidSvg) {
 		assert glyphAtlas.tile(iconTileOf(root, 0)).refs == 4;
 	}
 
-	test "a refused icon mask is counted, reported once, retried and drawn once it fits" {
+	test "a refused icon mask is counted, reported once, retried and drawn once the atlas has room" {
 		const id: IconId = iconSheet();
+		const maxPages: int32 = glyphAtlas.maxPages;
+		glyphAtlas.dispose();
+		glyphAtlas.maxPages = 1;
+		const side: int32 = glyphAtlas.pageSize - GLYPH_GUTTER;
+		const holder = acquireIconMask(glyphAtlas, id, side, side);
+		assert holder.ok;
 		const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
-		const big = s.add(s.icon(id, 600.0, 600.0, rgba(1.0, 1.0, 1.0, 1.0)));
+		const blocked = s.add(s.icon(id, 24.0, 24.0, rgba(1.0, 1.0, 1.0, 1.0)));
 		const refusals: int32 = iconRefusals();
 		const reports: int32 = iconRefusalReports();
 		const root: NodeRef = s.refOf(s.root);
-		record(root, 700.0, 700.0, 1.0);
+		record(root, 128.0, 64.0, 1.0);
 		assert iconRefusals() == refusals + 1;
 		assert iconRefusalReports() == reports + 1;
 		assert (s.retry.length as int32) == 1;
-		assert iconTile(s.payloads[big.id.index]) == -1;
+		assert iconTile(s.payloads[blocked.id.index]) == -1;
 		s.retryRefused();
 		assert (s.retry.length as int32) == 0;
-		record(root, 700.0, 700.0, 1.0);
+		record(root, 128.0, 64.0, 1.0);
 		assert iconRefusals() == refusals + 2;
 		assert iconRefusalReports() == reports + 1;
 		assert (s.retry.length as int32) == 1;
 		s.retryRefused();
-		big.setSize(24.0, 24.0);
-		record(root, 700.0, 700.0, 1.0);
+		glyphAtlas.release(holder.value);
+		record(root, 128.0, 64.0, 1.0);
 		assert (s.retry.length as int32) == 0;
-		assert iconTile(s.payloads[big.id.index]) >= 0;
+		assert iconTile(s.payloads[blocked.id.index]) >= 0;
 		assert iconRefusals() == refusals + 2;
+		s.close();
+		glyphAtlas.dispose();
+		glyphAtlas.maxPages = maxPages;
 	}
 
 	test "a node that is not drawn holds its icon registration" {
