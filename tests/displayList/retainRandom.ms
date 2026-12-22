@@ -3,10 +3,12 @@ import { DrawKind, NodeRef, Scene2D } from "../../src/void2d/node";
 import { fillRect } from "../../src/void2d/graphics";
 import { add, paint, tick } from "../../src/void2d/scene";
 import { frameEnd } from "../../src/void2d/draw";
-import { BorderWidths, BoxStyle, CornerRadii } from "../../src/void2d/boxStyle";
+import { BorderWidths, BoxStyle, CornerRadii, castShadow } from "../../src/void2d/boxStyle";
+import { ImageStyle, ObjectFit } from "../../src/void2d/imageStyle";
+import { Align } from "../../src/void2d/textStyle";
 import { BlendMode } from "../../src/gpu/state";
 import { Color, rgba, tile } from "../../src/void2d/types";
-import { TextRun } from "../../src/void2d/textLayout";
+import { TextRun, Truncate } from "../../src/void2d/textLayout";
 import { H, Recording, W, capture, difference, plainRun, ranges, tileCell } from "./retain";
 
 enum EditKind {
@@ -33,10 +35,14 @@ enum EditKind {
 	Reparent,
 	Detach,
 	Create,
+	Dispose,
+	Shadow,
+	Picture,
+	Wrap,
 	Pan,
 	Tick,
 }
-const EDIT_KINDS: int32 = 25;
+const EDIT_KINDS: int32 = 29;
 
 struct Edit {
 	kind: EditKind;
@@ -105,6 +111,10 @@ function runsOf(n: NodeRef, a: int32): TextRun[] {
 }
 
 function apply(w: World, e: Edit): void {
+	if (w.nodes.length == 0) {
+		w.nodes.push(w.s.add(made(w.s, e.b)));
+		return;
+	}
 	const n: NodeRef = w.nodes[e.node % (w.nodes.length as int32)];
 	const other: NodeRef = w.nodes[e.a % (w.nodes.length as int32)];
 	const kind: DrawKind = n.kind();
@@ -174,6 +184,33 @@ function apply(w: World, e: Edit): void {
 				const born: NodeRef = made(w.s, e.b).at(x, y);
 				other.addChild(born);
 				w.nodes.push(born);
+			}
+			break;
+		case EditKind.Dispose:
+			if (e.b % 4 == 0) {
+				n.dispose();
+				w.nodes = w.nodes.filter((kept: NodeRef): boolean => kept.isLive());
+			}
+			break;
+		case EditKind.Shadow:
+			if (kind == DrawKind.Rect) {
+				n.setBoxStyle(BoxStyle.create(CornerRadii.uniform((e.a % 4) as float32),
+					BorderWidths.uniform((e.b % 2) as float32), WHITE)
+					.castShadow(colourOf(e.b), (e.a % 3) as float32, 1.0, (e.b % 5) as float32));
+			}
+			break;
+		case EditKind.Picture:
+			if (kind == DrawKind.Sprite) {
+				n.setImageStyle({
+					radii: CornerRadii.uniform((e.a % 4) as float32), grayscale: e.b % 2 == 0,
+					fit: e.a % 2 == 0 ? ObjectFit.Fill : ObjectFit.Contain,
+				});
+			}
+			break;
+		case EditKind.Wrap:
+			if (kind == DrawKind.Label) {
+				n.setMaxWidth(((e.a % 5) * 12) as float32).setTextAlign(e.b % 2 == 0 ? Align.Left : Align.MultilineCenter);
+				n.setTruncate(e.b % 3 == 0 ? Truncate.End : Truncate.None).setForceWidth(e.b % 5 == 0 ? 6.0 : 0.0);
 			}
 			break;
 		case EditKind.Pan:
