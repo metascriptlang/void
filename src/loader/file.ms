@@ -551,5 +551,9 @@ when (hcr || voidLiveAssets) {
 		});
 }
 
+// The next load of `url` asks again, also when one is still on its way (Flutter image_cache.dart:253-262
+// @f101991); what holds that one keeps it.
+export function evictFile(url: string): void { const _there = files.evict(url); }
+
 // The loaded files by URL: peek, evict, limitIdle.
 export function fileCache(): LoadTable<FileEntry> { return files; }

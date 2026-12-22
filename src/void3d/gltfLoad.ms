@@ -5,7 +5,7 @@
 // an entry of its own, decoded once however many textures share it (Babylon glTFLoader.pure.ts:2799), so a
 // browser decodes it and the frame does not.
 
-import { FileEntry, loadFile, outdateFile, percentDecoded, prefetchFile, releaseFile } from "../loader/file";
+import { FileEntry, evictFile, loadFile, percentDecoded, prefetchFile, releaseFile } from "../loader/file";
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { ImageEntry, imageCache, loadImage, loadImageIn, prefetchImages, releaseImage } from "../assets/imageLoad";
 import {
@@ -260,7 +260,7 @@ const pbr = new LoadTable<GltfEntry>(0, outdateDocument);
 
 // The images inside a .glb go with it (Bevy replaces the labelled parts of a file, server/info.rs:452-470).
 function outdateDocument(url: string): void {
-	outdateFile(url);
+	evictFile(url);
 	imageCache().evictInside(url);
 }
 

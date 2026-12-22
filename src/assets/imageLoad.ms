@@ -5,8 +5,8 @@
 // a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
-import { FileEntry, loadFile, outdateFile, prefetchFile, releaseFile } from "../loader/file";
-import { ImageError, Pixels } from "./imageTypes";
+import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
+import { ImageError, MAX_IMAGE_SIDE, Pixels } from "./imageTypes";
 
 // Flutter's ImageCache default (image_cache.dart:19).
 const IDLE_IMAGE_BYTES: int64 = 104857600;
@@ -126,7 +126,7 @@ export class ImageEntry extends LoadEntry {
 	}
 }
 
-const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES, outdateFile);
+const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES, evictFile);
 
 function held(url: string, queued: boolean): ImageEntry {
 	const found = images.hold(url);

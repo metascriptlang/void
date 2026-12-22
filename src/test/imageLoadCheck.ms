@@ -2,7 +2,8 @@ import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from 
 import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
-import { loadFile, releaseFile } from "../loader/file";
+import { fileCache, loadFile, releaseFile } from "../loader/file";
+import { shrunk } from "../assets/shrink";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 
@@ -66,6 +67,20 @@ test "a prefetched URL is the entry a later loadImage returns until the prefetch
 	entry.releaseImage();
 	prefetched[0].releaseImage();
 	assert entry.holders == 0;
+}
+
+test "evicting an image still on its way makes the next load fetch it again" {
+	const first = loadImage(FIXTURE);
+	const file = fileCache().peek(FIXTURE);
+	assert file !== null && imageCache().evict(FIXTURE);
+	const second = loadImage(FIXTURE);
+	const again = fileCache().peek(FIXTURE);
+	assert second !== first && again !== null && again !== file;
+	await settled(first);
+	await settled(second);
+	assert first.pixels.length == 4 && second.pixels.length == 4;
+	first.releaseImage();
+	second.releaseImage();
 }
 
 test "evicting an image sends the next load to the file and leaves its holders the one they have" {

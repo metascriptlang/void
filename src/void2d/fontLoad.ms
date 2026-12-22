@@ -4,7 +4,7 @@
 // (expo-font Font.ts loadAsync), because labels keep its id.
 
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
-import { FileEntry, loadFile, outdateFile, releaseFile } from "../loader/file";
+import { FileEntry, evictFile, loadFile, releaseFile } from "../loader/file";
 import { FontId, awaitedFont, fontArrived } from "./font";
 
 const KEEP_ALL: int64 = 1;
@@ -49,7 +49,7 @@ export class FontFileEntry extends LoadEntry {
 	}
 }
 
-const entries = new LoadTable<FontFileEntry>(KEEP_ALL, outdateFile);
+const entries = new LoadTable<FontFileEntry>(KEEP_ALL, evictFile);
 const ids: Map<string, FontId> = new Map<string, FontId>();
 
 // Settles the entry though nobody reads it, so a label given only its `font` still changes.
