@@ -7,40 +7,35 @@
 import { unitDraw } from "./curve";
 import { NoiseDrift, noiseDrift, turbulenceDirection } from "./noise";
 import { mix } from "./curve";
-import { Vec3f, Vec4f, cos, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
+import { ShapeRows, ShapeSpot, shapeSpot } from "./shapeBlock";
+import { EmitterRows, SpawnInstant, SpawnRun, StepSpawns, runInstant } from "./spawnRun";
+import { Vec3f, Vec4f, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 
-// The draws of the executor's own blocks, apart from T0's salts in system.ms until T0's spawn
-// moves onto blocks.
+// T0's draw of startLifetime.
 const DRAW_LIFETIME: uint32 = 1;
-const DRAW_DIRECTION_Z: uint32 = 41;
-const DRAW_DIRECTION_PHI: uint32 = 42;
 // T0's draws of colorOverLifetime, sizeOverLifetime, turbulence's influence and forceOverLifetime,
 // which both targets read.
 export const DRAW_COLOR_LIFE: uint32 = 17;
 export const DRAW_SIZE_LIFE: uint32 = 19;
 export const DRAW_TURBULENCE: uint32 = 39;
 export const DRAW_FORCE: uint32 = 15;
-const TAU: float32 = 6.283185307179586;
 
 // One step's inputs, the same for every particle, as the vec4 rows a GL uniform block carries.
 // A count rides a float exactly below 2^24; a 32-bit word rides as two 16-bit halves.
 export struct SimParams {
 	// xyz scene gravity, w the step in seconds.
 	gravity: Vec4f;
-	// xyz the emitter's position, w the start speed.
-	origin: Vec4f;
 	// x strength, y shader scale (shaderNoiseScale), z influence when it is a constant.
 	turbulence: Vec4f;
 	// The turbulence field's NoiseDrift at the frame's TIME: its whole cells, then the rest.
 	driftCell: Vec4f;
 	driftFraction: Vec4f;
-	// x shortest and y longest lifetime; spawn k of this step is born z - k * w seconds before
-	// the step ends.
+	// x shortest and y longest lifetime, z the start speed; w unused.
 	lifetime: Vec4f;
-	// x column stride, y capacity, z spawns this step, w the counter of the alive list the step
-	// reads (the other list's is 3 - w).
+	// x column stride, y capacity, z the spawns of the dispatch, w the counter of the alive list
+	// the step reads (the other list's is 3 - w).
 	counts: Vec4f;
-	// The spawns before this step (xy) and the system's seed (zw), each as low and high halves.
+	// The spawns before the dispatch (xy) and the system's seed (zw), each as low and high halves.
 	words: Vec4f;
 	// xyz the start size; w unused.
 	startSize: Vec4f;
@@ -54,7 +49,6 @@ export struct SimParams {
 export struct SimStep {
 	gravity: Vec3f;
 	dt: float32;
-	origin: Vec3f;
 	speed: float32;
 	// x strength, y shader scale, z influence; w unused.
 	turbulence: Vec4f;
@@ -64,9 +58,7 @@ export struct SimStep {
 	turbulenceSpeed: Vec4f;
 	lifetimeMin: float32;
 	lifetimeMax: float32;
-	firstAge: float32;
-	ageStep: float32;
-	spawnCount: uint32;
+	spawns: StepSpawns;
 	systemSeed: uint32;
 	startSize: Vec3f;
 	startColor: Vec4f;
@@ -93,7 +85,7 @@ function exact(name: string, v: uint32): float32 {
 }
 
 export function simParams(
-	step: SimStep, stride: uint32, capacity: uint32, spawnBase: uint32, readSlot: uint32,
+	step: SimStep, stride: uint32, capacity: uint32, spawnBase: uint32, spawnCount: uint32, readSlot: uint32,
 ): SimParams {
 	const t: float64 = step.turbulenceTime;
 	const drift: NoiseDrift = noiseDrift(
@@ -101,12 +93,11 @@ export function simParams(
 	);
 	return {
 		gravity: vec4f(step.gravity.x, step.gravity.y, step.gravity.z, step.dt),
-		origin: vec4f(step.origin.x, step.origin.y, step.origin.z, step.speed),
 		turbulence: vec4f(step.turbulence.x, step.turbulence.y, step.turbulence.z, 0.0),
 		driftCell: drift.cell,
 		driftFraction: drift.fraction,
-		lifetime: vec4f(step.lifetimeMin, step.lifetimeMax, step.firstAge, step.ageStep),
-		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", step.spawnCount), readSlot as float32),
+		lifetime: vec4f(step.lifetimeMin, step.lifetimeMax, step.speed, 0.0),
+		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", spawnCount), readSlot as float32),
 		words: vec4f(
 			(spawnBase & 0xFFFF) as float32, (spawnBase >> 16) as float32,
 			(step.systemSeed & 0xFFFF) as float32, (step.systemSeed >> 16) as float32,
@@ -142,19 +133,32 @@ export function spawnSeed(s: SimParams, k: uint32): uint32 {
 	return mix(seed, base + k + 1);
 }
 
-// A particle at the emitter, heading in a uniform random direction at the start speed.
-export function initParticle(s: SimParams, seed: uint32, k: uint32): SimParticle {
-	const z: float32 = 1.0 - 2.0 * unitDraw(seed, DRAW_DIRECTION_Z);
-	const phi: float32 = TAU * unitDraw(seed, DRAW_DIRECTION_PHI);
-	const r: float32 = sqrt(1.0 - z * z);
-	const speed: float32 = s.origin.w;
-	const u: float32 = unitDraw(seed, DRAW_LIFETIME);
+// Particle `k` of `run`: placed and headed by the shape through the emitter's matrix, where the
+// emitter was when it was born, at the start speed (T0's spawnAt).
+export function initParticle(
+	s: SimParams, e: EmitterRows, shape: ShapeRows, run: SpawnRun, seed: uint32, k: float32,
+): SimParticle {
+	const born: SpawnInstant = runInstant(run, k);
+	const spot: ShapeSpot = shapeSpot(shape, seed, vec4f(
+		run.place.x + k, run.place.y, e.timers.x - e.timers.y * born.age, e.timers.z - e.timers.w * born.age,
+	));
+	const p: Vec3f = spot.position;
+	const speed: float32 = s.lifetime.z;
+	const v: Vec3f = vec3f(spot.direction.x * speed, spot.direction.y * speed, spot.direction.z * speed);
 	return {
-		position: vec3f(s.origin.x, s.origin.y, s.origin.z),
-		velocity: vec3f(r * cos(phi) * speed, r * sin(phi) * speed, z * speed),
+		position: vec3f(
+			p.x * e.toX.x + p.y * e.toX.y + p.z * e.toX.z + (e.toX.w - e.velocity.x * born.age),
+			p.x * e.toY.x + p.y * e.toY.y + p.z * e.toY.z + (e.toY.w - e.velocity.y * born.age),
+			p.x * e.toZ.x + p.y * e.toZ.y + p.z * e.toZ.z + (e.toZ.w - e.velocity.z * born.age),
+		),
+		velocity: vec3f(
+			v.x * e.toX.x + v.y * e.toX.y + v.z * e.toX.z,
+			v.x * e.toY.x + v.y * e.toY.y + v.z * e.toY.z,
+			v.x * e.toZ.x + v.y * e.toZ.y + v.z * e.toZ.z,
+		),
 		age: 0.0,
-		lifetime: s.lifetime.x + (s.lifetime.y - s.lifetime.x) * u,
-		pending: s.lifetime.z - (k as float32) * s.lifetime.w,
+		lifetime: s.lifetime.x + (s.lifetime.y - s.lifetime.x) * unitDraw(seed, DRAW_LIFETIME),
+		pending: born.age,
 	};
 }
 

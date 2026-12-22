@@ -14,8 +14,8 @@ import { AUTO_GPU_BACKEND, SimTargetError, chooseSimTarget, deviceCompute, gpuSi
 import { DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_SIZE_LIFE, DRAW_TURBULENCE } from "./simBlocks";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
-import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
-import { SpawnRun, runInstant } from "./spawnRun";
+import { ShapeSample, ShapeSlot, sampleShape, shapeRows, spreadDirection } from "./shape";
+import { SpawnRun, emitterRows, runInstant } from "./spawnRun";
 import { NoiseDrift, noise3, noiseDirection, noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
 import { vec4f } from "../shader/std";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
@@ -457,6 +457,7 @@ export function playSystem(ref sys: ParticleSystem, world: Mat4): void {
 export function stopSystem(ref sys: ParticleSystem, clear: boolean): void {
 	sys.emitting = false;
 	if (clear) {
+		if (sys.simTarget == SimTarget.Gpu && sys.gpuSim >= 0) { openGpuTarget(sys); }
 		sys.count = 0;
 		sys.trails.orphans.length = 0;
 	}
@@ -519,14 +520,6 @@ export function updateSystem(
 	}
 	const frame: FrameSteps = frameSteps(sys.clock, frameTime);
 	beginFrame(sys, world, frame);
-	if (sys.simTarget == SimTarget.Gpu) {
-		for (let k = 0; k < frame.count; k++) {
-			const start: float64 = (k as float64) * frame.h - frame.before;
-			sys.stepTo = sys.frameFrom.lerp(sys.frameTo, frameFraction(start + frame.h, frame.dt));
-			stepGpuTarget(sys, frame.h);
-		}
-		return Result.ok(sys.count);
-	}
 	for (let k = 0; k < frame.count; k++) { stepWithin(sys, frame, k); }
 	return Result.ok(sys.count);
 }
@@ -548,6 +541,25 @@ function emitterAt(sys: ParticleSystem, age: float32): Mat4 {
 
 function step(ref sys: ParticleSystem, h64: float64): void {
 	const h: float32 = h64 as float32;
+	advanceEmitter(sys, h64);
+	if (sys.simTarget == SimTarget.Gpu) {
+		stepGpuTarget(sys, h);
+		return;
+	}
+	sys.trails.drainOrphans(h);
+	updateParticles(sys, h);
+	if (!sys.emitting && sys.count == 0 && sys.playing) {
+		sys.playing = false;
+		sys.finished = true;
+	}
+}
+
+// The runs the step's emitter hands to the GPU target; T0 births them as they come.
+let stepRuns: Vec<SpawnRun> = [];
+
+// The emitter's clock for one step, the same on both targets: its timers, then the spawns due.
+function advanceEmitter(ref sys: ParticleSystem, h64: float64): void {
+	stepRuns.length = 0;
 	sys.stepIndex = sys.stepIndex + 1;
 	sys.arcPhase = sys.arcPhase
 		+ (sys.curves.arcSpeed.evaluate(normalizedTime(sys), 0.0) as float64) * h64;
@@ -557,12 +569,6 @@ function step(ref sys: ParticleSystem, h64: float64): void {
 		sys.noiseScroll = sys.noiseScroll + (sys.curves.noiseScroll.evaluate(normalizedTime(sys), 0.0) as float64) * h64;
 	}
 	if (sys.playing) { advanceTime(sys, h64); }
-	sys.trails.drainOrphans(h);
-	updateParticles(sys, h);
-	if (!sys.emitting && sys.count == 0 && sys.playing) {
-		sys.playing = false;
-		sys.finished = true;
-	}
 }
 
 function normalizedTime(sys: ParticleSystem): float32 {
@@ -610,8 +616,12 @@ function jitteredDue(sys: ParticleSystem, jitter: float32, ahead: int32): float3
 	return 1.0 + jitter * unitDraw(mix(sys.systemSeed, sys.rateIndex + (ahead as uint32)), DRAW_PHASE);
 }
 
-// Births a run's particles, oldest first.
+// Births a run's particles, oldest first, or hands the run to the GPU target.
 function emitRun(ref sys: ParticleSystem, run: SpawnRun): void {
+	if (sys.simTarget == SimTarget.Gpu) {
+		stepRuns.push(run);
+		return;
+	}
 	const count: int32 = run.cycle.x as int32;
 	for (let k = 0; k < count; k++) {
 		const born = runInstant(run, k as float32);
@@ -1510,6 +1520,8 @@ when (!webgl2 && !voidDummy && !raiser) {
 	let gpuSimGenerations: Vec<int32> = [];
 	let gpuSimFree: Vec<int32> = [];
 	let gpuSimCurves: Vec<SimCurves> = [];
+	// Seconds since each system's last spawn.
+	let gpuSimQuiet: Vec<float32> = [];
 
 	function openGpuTarget(ref sys: ParticleSystem): void {
 		if (sys.gpuSim >= 0) { closeGpuTarget(sys); }
@@ -1518,17 +1530,20 @@ when (!webgl2 && !voidDummy && !raiser) {
 			console.log(`particles: the GPU target opened for an asset whose looks do not fit: ${looks.error}`);
 			unreachable;
 		}
-		const sim = GpuSimState.create(sys.capacity);
+		let sim = GpuSimState.create(sys.capacity);
+		sim.spawned = sys.spawned;
 		if (gpuSimFree.length > 0) {
 			const at: int32 = gpuSimFree.pop() as int32;
 			gpuSims[at] = sim;
 			gpuSimGenerations[at] = contextGeneration();
 			gpuSimCurves[at] = looks.value;
+			gpuSimQuiet[at] = 0.0;
 			sys.gpuSim = at;
 		} else {
 			gpuSims.push(sim);
 			gpuSimGenerations.push(contextGeneration());
 			gpuSimCurves.push(looks.value);
+			gpuSimQuiet.push(0.0);
 			sys.gpuSim = (gpuSims.length as int32) - 1;
 		}
 	}
@@ -1541,38 +1556,17 @@ when (!webgl2 && !voidDummy && !raiser) {
 		sys.gpuSim = -1;
 	}
 
-	// One fixed step on the GPU: T0's clock and constant-rate emission (advanceTime, emitStep) on
-	// the CPU, the particles in the executor's blocks. A context loss takes the particles with it;
-	// the system then starts again empty.
-	function stepGpuTarget(ref sys: ParticleSystem, h64: float64): void {
+	// One step of the particles on the GPU, from the runs advanceEmitter left. A context loss takes
+	// the particles with it; the system then starts again empty.
+	function stepGpuTarget(ref sys: ParticleSystem, h: float32): void {
 		if (sys.gpuSim < 0) { return; }
 		if (gpuSimGenerations[sys.gpuSim] != contextGeneration()) {
-			gpuSims[sys.gpuSim] = GpuSimState.create(sys.capacity);
+			let again = GpuSimState.create(sys.capacity);
+			again.spawned = sys.spawned;
+			gpuSims[sys.gpuSim] = again;
 			gpuSimGenerations[sys.gpuSim] = contextGeneration();
 		}
 		const a = sys.asset;
-		const h: float32 = h64 as float32;
-		const rate: float32 = a.emission.enabled ? a.emission.rateOverTime.scalar : 0.0;
-		let spawns: int32 = 0;
-		sys.stepIndex = sys.stepIndex + 1;
-		if (sys.playing && sys.emitting) {
-			if (rate > 0.0) {
-				sys.emitCarry = sys.emitCarry + rate * h;
-				spawns = Math.floor(sys.emitCarry as float64) as int32;
-				sys.emitCarry = sys.emitCarry - (spawns as float32);
-			}
-			const duration: float32 = a.main.duration;
-			let t1: float32 = (sys.time as float32) + h;
-			if (t1 >= duration) {
-				if (a.main.loop) {
-					while (t1 >= duration) { t1 = t1 - duration; sys.cycle = sys.cycle + 1; }
-				} else {
-					t1 = duration;
-					sys.emitting = false;
-				}
-			}
-			sys.time = t1 as float64;
-		}
 		const life = a.main.startLifetime;
 		const turbulence = a.turbulence;
 		const g: float32 = a.main.gravityModifier.scalar;
@@ -1583,7 +1577,6 @@ when (!webgl2 && !voidDummy && !raiser) {
 		const step: SimStep = {
 			gravity: vec3f(sys.gravity.x * g, sys.gravity.y * g, sys.gravity.z * g),
 			dt: h,
-			origin: vec3f(sys.stepTo.x, sys.stepTo.y, sys.stepTo.z),
 			speed: a.main.startSpeed.scalar,
 			turbulence: turbulence.enabled ?
 				vec4f(turbulence.noiseStrength, shaderNoiseScale(turbulence.noiseScale), turbulence.influence.scalar, 0.0) :
@@ -1592,10 +1585,14 @@ when (!webgl2 && !voidDummy && !raiser) {
 			turbulenceSpeed: vec4f(turbulence.noiseSpeed.x, turbulence.noiseSpeed.y, turbulence.noiseSpeed.z, turbulence.noiseSpeedRandom),
 			lifetimeMin: life.mode == CurveMode.TwoConstants ? life.minScalar : life.scalar,
 			lifetimeMax: life.scalar,
-			// T0's ages: the newest spawn carry / rate seconds old, each older one 1 / rate more.
-			firstAge: spawns > 0 ? (sys.emitCarry + ((spawns - 1) as float32)) / rate : 0.0,
-			ageStep: rate > 0.0 ? 1.0 / rate : 0.0,
-			spawnCount: spawns as uint32,
+			spawns: {
+				shape: shapeRows(a.shape),
+				emitter: emitterRows(emitterAt(sys, 0.0), sys.emitterVelocity, vec4f(
+					sys.arcPhase as float32, a.shape.arcSpeed.scalar,
+					sys.radiusPhase as float32, a.shape.radiusSpeed.scalar,
+				)),
+				runs: stepRuns,
+			},
 			systemSeed: sys.systemSeed,
 			startSize: vec3f(size, sizeY, sizeZ),
 			startColor: vec4f(c.r, c.g, c.b, c.a),
@@ -1606,11 +1603,16 @@ when (!webgl2 && !voidDummy && !raiser) {
 		stepGpu(sim, step, gpuSimCurves[sys.gpuSim].tables);
 		gpuSims[sys.gpuSim] = sim;
 		sys.spawned = sim.spawned;
-		if (!sys.emitting && sys.playing && sys.time >= (a.main.duration as float64) + (life.scalar as float64)) {
+		gpuSimQuiet[sys.gpuSim] = stepRuns.length > 0 ? 0.0 : gpuSimQuiet[sys.gpuSim] + h;
+		const longest: float32 = Math.max(life.scalar, life.mode == CurveMode.TwoConstants ? life.minScalar : 0.0);
+		if (!sys.emitting && sys.playing && gpuSimQuiet[sys.gpuSim] > longest) {
 			sys.playing = false;
 			sys.finished = true;
 		}
 	}
+
+	// The executor holding a GPU-target system's particles.
+	export function gpuTargetOf(sys: ParticleSystem): GpuSimState { return gpuSims[sys.gpuSim]; }
 
 	// Writes the GPU target's slots as Program.Particle instances into `instances`: its capacity
 	// in rows, each as wide as its SIZE_X and coloured by its colour columns.
@@ -1624,7 +1626,7 @@ when (!webgl2 && !voidDummy && !raiser) {
 		unreachable;
 	}
 	export function closeGpuTarget(ref sys: ParticleSystem): void {}
-	function stepGpuTarget(ref sys: ParticleSystem, h64: float64): void {
+	function stepGpuTarget(ref sys: ParticleSystem, h: float32): void {
 		console.log("particles: the GPU target in a build with no compute backend");
 		unreachable;
 	}

@@ -19,6 +19,8 @@ import {
 import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
 import { unitDraw } from "./curve";
 import { SimTables } from "./simTables";
+import { ShapeRows } from "./shapeBlock";
+import { EmitterRows, SPAWN_TABLE_RUNS, SpawnRun, SpawnTable, spawnTable } from "./spawnRun";
 import { shaderCompute } from "../shader/program";
 import {
 	AtomicU32, Vec3f, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min,
@@ -67,6 +69,7 @@ export struct Counter {
 
 export struct InitBindings {
 	@binding(0) params: SimParams;
+	@binding(1) table: SpawnTable;
 	@binding(0) @access(read_write) columns: Column[];
 	@binding(1) @access(read_write) seeds: Word[];
 	@binding(2) @access(read_write) dead: Word[];
@@ -103,7 +106,7 @@ function cell(column: int32, stride: uint32, slot: uint32): uint32 {
 
 export function simInitCs(input: SimInput, b: InitBindings): void {
 	const s: SimParams = {
-		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		gravity: b.params.gravity, turbulence: b.params.turbulence,
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
@@ -111,12 +114,27 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 		motion: b.params.motion,
 	};
 	const k = input.id.x;
+	const place = k as float32;
 	const free = atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v);
-	if (k >= min(simSpawnCount(s), free)) { return; }
+	if (k >= simSpawnCount(s) || place + b.table.batch.z >= (free as float32)) { return; }
+	let at: int32 = 0;
+	for (let i = 1; i < SPAWN_TABLE_RUNS; i++) {
+		if ((i as float32) < b.table.batch.x && place >= b.table.runs[i * 3 + 2].z) { at = i; }
+	}
+	const run: SpawnRun = {
+		due: b.table.runs[at * 3], cycle: b.table.runs[at * 3 + 1], place: b.table.runs[at * 3 + 2],
+	};
+	const shape: ShapeRows = {
+		kind: b.table.kind, cone: b.table.cone, modes: b.table.modes, blend: b.table.blend,
+		toX: b.table.shapeX, toY: b.table.shapeY, toZ: b.table.shapeZ,
+	};
+	const emitter: EmitterRows = {
+		toX: b.table.toX, toY: b.table.toY, toZ: b.table.toZ, velocity: b.table.velocity, timers: b.table.timers,
+	};
 	const top = atomicSub(b.counters[COUNT_DEAD].v, 1);
 	const slot = b.dead[top - 1].v;
 	const seed = spawnSeed(s, k);
-	const p = initParticle(s, seed, k);
+	const p = initParticle(s, emitter, shape, run, seed, place - run.place.z);
 	const stride = simStride(s);
 	b.seeds[slot].v = seed;
 	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
@@ -141,7 +159,7 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 
 export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 	const s: SimParams = {
-		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		gravity: b.params.gravity, turbulence: b.params.turbulence,
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
@@ -248,7 +266,7 @@ function lifetimeSize(b: UpdateBindings, s: SimParams, seed: uint32, tN: float32
 
 export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	const s: SimParams = {
-		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		gravity: b.params.gravity, turbulence: b.params.turbulence,
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
@@ -319,7 +337,7 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 
 export function simFinishCs(input: SimInput, b: FinishBindings): void {
 	const s: SimParams = {
-		gravity: b.params.gravity, origin: b.params.origin, turbulence: b.params.turbulence,
+		gravity: b.params.gravity, turbulence: b.params.turbulence,
 		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
 		counts: b.params.counts,
 		words: b.params.words,
@@ -443,17 +461,22 @@ function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>
 // (simTables.ms simCurves).
 export function stepGpu(ref sim: GpuSimState, step: SimStep, tables: SimTables): void {
 	const readA = sim.parity == 0;
-	const s: SimParams = simParams(
-		step, sim.stride as uint32, sim.capacity as uint32, sim.spawned,
-		(readA ? COUNT_LIST_A : COUNT_LIST_B) as uint32,
-	);
+	const list: uint32 = (readA ? COUNT_LIST_A : COUNT_LIST_B) as uint32;
+	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0, list);
 	let resources = sim.buffers;
 	resources[SLOT_READ] = readA ? sim.listA : sim.listB;
 	resources[SLOT_WRITE] = readA ? sim.listB : sim.listA;
 	beginComputePass();
-	if (step.spawnCount > 0) {
-		run(simInitProgram, s, resources[0..SLOTS]);
-		computeDispatch(((step.spawnCount as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
+	let before: uint32 = 0;
+	for (let first = 0; first < (step.spawns.runs.length as int32); first += SPAWN_TABLE_RUNS) {
+		const table: SpawnTable = spawnTable(step.spawns, first, before as float32);
+		const count: uint32 = table.batch.y as uint32;
+		run(simInitProgram, simParams(
+			step, sim.stride as uint32, sim.capacity as uint32, sim.spawned + before, count, list,
+		), resources[0..SLOTS]);
+		applyComputeUniformsOf(1, [table][0..1]);
+		computeDispatch(((count as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
+		before = before + count;
 	}
 	run(simArgsProgram, s, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);
@@ -463,7 +486,7 @@ export function stepGpu(ref sim: GpuSimState, step: SimStep, tables: SimTables):
 	run(simFinishProgram, s, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);
 	endComputePass();
-	sim.spawned = sim.spawned + step.spawnCount;
+	sim.spawned = sim.spawned + before;
 	sim.parity = readA ? 1 : 0;
 }
 

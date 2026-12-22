@@ -7,7 +7,7 @@
 // @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as Niagara's
 // GPUSorting.CPUToGPUThreshold moves a stage between targets.
 
-import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, ShapeType, SimTarget, SimulationSpace } from "./asset";
+import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, SimTarget, SimulationSpace } from "./asset";
 import { CurveMode, GradientKind, MinMaxCurve } from "./curve";
 import { compileCurves } from "./compiled";
 import { simCurves } from "./simTables";
@@ -60,28 +60,24 @@ export function gpuSimGap(a: ParticleSystemAsset): string {
 	return GPU_TARGET_DRAWN ? "" : "void3d drawing a GPU-target system";
 }
 
-// The first part of `a` the GPU blocks of simBlocks.ms do not run, or "": a point emitter with a
-// constant rate, lifetimes between two constants, a constant speed and start size, scene gravity,
-// a world-space force over lifetime, turbulence, size and colour over lifetime when their curves fit
+// The first part of `a` the GPU blocks of simBlocks.ms do not run, or "": every emission and shape
+// T0 has, lifetimes between two constants, a constant speed and start size, scene gravity, a
+// world-space force over lifetime, turbulence, size and colour over lifetime when their curves fit
 // the GPU table (simTables.ms), in world space, drawn as billboards.
 export function gpuBlocksGap(a: ParticleSystemAsset): string {
 	if (a.main.simulationSpace != SimulationSpace.World) { return "main.simulationSpace other than World"; }
 	if (a.main.prewarm) { return "main.prewarm"; }
-	if (a.main.simulationSpeed != 1.0) { return "main.simulationSpeed other than 1"; }
 	if (!constantOrTwo(a.main.startLifetime)) { return "main.startLifetime over a curve"; }
 	if (a.main.startSpeed.mode != CurveMode.Constant) { return "main.startSpeed other than a constant"; }
 	if (a.main.gravityModifier.mode != CurveMode.Constant) { return "main.gravityModifier other than a constant"; }
-	if (a.main.startDelay.mode != CurveMode.Constant || a.main.startDelay.scalar != 0.0) { return "main.startDelay"; }
 	if (a.main.startRotation3D || a.main.startRotationZ.mode != CurveMode.Constant || a.main.startRotationZ.scalar != 0.0) { return "main.startRotation"; }
 	if (a.main.startSizeX.mode != CurveMode.Constant || (a.main.startSize3D &&
 		(a.main.startSizeY.mode != CurveMode.Constant || a.main.startSizeZ.mode != CurveMode.Constant))) {
 		return "main.startSize other than constants";
 	}
 	if (a.main.startColor.mode != GradientKind.Color) { return "main.startColor other than one colour"; }
-	if (a.emission.bursts.length > 0) { return "emission.bursts"; }
-	if (a.emission.rateOverTime.mode != CurveMode.Constant) { return "emission.rateOverTime other than a constant"; }
-	if (a.emission.rateOverDistance.mode != CurveMode.Constant || a.emission.rateOverDistance.scalar != 0.0) { return "emission.rateOverDistance"; }
-	if (a.shape.enabled && !(a.shape.shapeType == ShapeType.Sphere && a.shape.radius == 0.0)) { return "shape other than a point"; }
+	if (a.shape.arcSpeed.mode != CurveMode.Constant) { return "shape.arcSpeed over a curve"; }
+	if (a.shape.radiusSpeed.mode != CurveMode.Constant) { return "shape.radiusSpeed over a curve"; }
 	if (a.velocityOverLifetime.enabled) { return "velocityOverLifetime"; }
 	if (a.limitVelocityOverLifetime.enabled) { return "limitVelocityOverLifetime"; }
 	if (a.inheritVelocity.enabled) { return "inheritVelocity"; }

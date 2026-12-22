@@ -97,16 +97,20 @@ function moveLooks(ref sim: CpuSimState, to: int32, from: int32): void {
 // influence, size and colour over the curves T0 compiled into `c` where the step's motion and looks
 // name a table row.
 export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAsset, c: CompiledCurves): void {
-	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 1);
-	const room = sim.capacity - sim.count;
-	const born = Math.min(step.spawnCount as int32, room);
-	for (let k = 0; k < born; k++) {
-		const seed = spawnSeed(s, k as uint32);
-		sim.seeds[sim.count] = seed;
-		storeParticle(sim, sim.count, initParticle(s, seed, k as uint32));
-		sim.count = sim.count + 1;
+	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0, 1);
+	let spawned: uint32 = 0;
+	for (const run of step.spawns.runs) {
+		for (let k = 0; k < (run.cycle.x as int32); k++) {
+			if (sim.count < sim.capacity) {
+				const seed = spawnSeed(s, spawned);
+				sim.seeds[sim.count] = seed;
+				storeParticle(sim, sim.count, initParticle(s, step.spawns.emitter, step.spawns.shape, run, seed, k as float32));
+				sim.count = sim.count + 1;
+			}
+			spawned = spawned + 1;
+		}
 	}
-	sim.spawned = sim.spawned + step.spawnCount;
+	sim.spawned = sim.spawned + spawned;
 	let i: int32 = 0;
 	while (i < sim.count) {
 		const aged = ageParticle(loadParticle(sim, i), s);
