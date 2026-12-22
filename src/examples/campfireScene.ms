@@ -4,6 +4,7 @@
 // The hand-built scene this file used to be — one merged MeshData in world space and a draw
 // list assembled by pushing items — is gone with M6.
 
+import { FLAME_BODY, FLAME_CORE, FLAME_EDGE, GROUND, Texel } from "./campfireColours";
 import { gfxSetup, fbWidth, fbHeight } from "../host/gpu";
 import { sinf, cosf } from "../math/mat4";
 import {
@@ -190,7 +191,6 @@ const STONE: Rgba = { red: 0.5, green: 0.44, blue: 0.48, alpha: 1.0 };
 const GRASS: Rgba = { red: 0.2, green: 0.26, blue: 0.5, alpha: 1.0 };
 const UNTINTED: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const LOG_WOOD: Rgba = { red: 0.3, green: 0.18, blue: 0.14, alpha: 1.0 };
-const GROUND: Rgba = { red: 0.15, green: 0.17, blue: 0.3, alpha: 1.0 };
 
 // Each piece is its own geometry in its own local space, with `placements[i]` saying where
 // that piece goes. The tree is what turns the two into draws.
@@ -624,6 +624,10 @@ function clearTexturePixels(): void {
 	}
 }
 
+function setFlameTexel(width: int32, x: int32, y: int32, texel: Texel): void {
+	setTexturePixel(width, x, y, texel.red, texel.green, texel.blue);
+}
+
 function setTexturePixel(
 	width: int32,
 	x: int32,
@@ -684,11 +688,11 @@ function buildFlameTexture(): uint32 {
 				const spread: float32 = absolute((x as float32) + 0.5 - center) / halfWidth;
 				if (spread >= 1.0) { continue; }
 				if (spread < 0.45 && rise < 0.6) {
-					setTexturePixel(width, cellLeft + x, y, 255, 236, 140);
+					setFlameTexel(width, cellLeft + x, y, FLAME_CORE);
 				} else if (spread < 0.75) {
-					setTexturePixel(width, cellLeft + x, y, 255, 150, 50);
+					setFlameTexel(width, cellLeft + x, y, FLAME_BODY);
 				} else {
-					setTexturePixel(width, cellLeft + x, y, 214, 70, 38);
+					setFlameTexel(width, cellLeft + x, y, FLAME_EDGE);
 				}
 			}
 		}
