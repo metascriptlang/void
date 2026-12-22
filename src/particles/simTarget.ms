@@ -124,9 +124,10 @@ when ((macos || ios) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
 	export const AUTO_GPU_BACKEND: boolean = false;
 }
 
-// Whether the running device has compute. A WebGL2 build has no compute backend and the dummy
-// backend runs no kernels, so the answer is a constant there and the GPU target is never chosen.
-when (webgl2 || voidDummy) {
+// Whether the running device has compute. A WebGL2 build has no compute backend, the dummy backend
+// runs no kernels and a Raiser guest has no device, so the answer is a constant there and the GPU
+// target is never chosen.
+when (webgl2 || voidDummy || raiser) {
 	export function deviceCompute(): boolean { return false; }
 } else {
 	import { Feature, hasDevice, hasFeature } from "../gpu/feature";
