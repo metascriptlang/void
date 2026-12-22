@@ -99,6 +99,7 @@ when (voidSvg) {
 		registerIcon,
 	} from "../../src/void2d/icon";
 	import { glyphAtlas } from "../../src/void2d/labelText";
+	import { PICTURE_SETTLED_FRAMES } from "../../src/void2d/pictureMask";
 }
 
 when (voidProfiler) {
@@ -1766,12 +1767,16 @@ when (voidSvg) {
 		assert glyphAtlas.tile(shared).refs == 3;
 	}
 
-	test "resizing an icon takes the tile of the new size and lets the old one go" {
+	test "resizing an icon keeps its tile until it settles, then takes the new size's and lets the old one go" {
 		const root = iconScene(iconSheet());
 		record(root, 128.0, 64.0, 1.0);
 		const small: NodeRef = root.scene.refOf(root.scene.children[root.id.index][2]);
 		const before: int32 = iconTileOf(root, 2);
 		small.setSize(24.0, 24.0);
+		for (let i: int32 = 0; i < PICTURE_SETTLED_FRAMES; i++) {
+			record(root, 128.0, 64.0, 1.0);
+			assert iconTileOf(root, 2) == before;
+		}
 		record(root, 128.0, 64.0, 1.0);
 		assert iconTileOf(root, 2) == iconTileOf(root, 0);
 		assert glyphAtlas.tile(before).refs == 0;

@@ -1004,9 +1004,9 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 function emitIcon(s: Scene2D, i: int32, world: Transform2D, col: Color): void {
 	const scale: float32 = currentRenderScale();
 	const placed: PlacedIcon = placeIcon(
-		s.payloads[i], s.contents[i].w, s.contents[i].h, world, scale,
+		s.payloads[i], s.contents[i].w, s.contents[i].h, world, scale, s.views.length == 0,
 	);
-	if (placed.refused) { s.retry.push(i); }
+	if (placed.refused || placed.settling) { s.retry.push(i); }
 	if (!placed.drawn) { return; }
 	emitMask(s.paints[i].blend, world, placed.exact, placed.glyph, PageKind.Coverage, col);
 }

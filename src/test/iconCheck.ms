@@ -22,8 +22,13 @@ import {
 	registerIcon,
 	releaseIconPlacement,
 } from "../void2d/icon";
+import { PICTURE_SETTLED_FRAMES } from "../void2d/pictureMask";
 import { beginGlyphFrame, glyphAtlas } from "../void2d/labelText";
-import { identity2d } from "../void2d/types";
+import { Scene2D } from "../void2d/node";
+import { add, addView, close, isDirty, paint, setViewport } from "../void2d/scene";
+import { frameEnd } from "../void2d/draw";
+import { identity2d, rgba, trs2d } from "../void2d/types";
+import { approx } from "./helpers";
 import { SvgMaskError } from "../void2d/svgMask";
 import { void2dGlyphPageTexel } from "../void2d/glyph";
 import { loadFace, glyphIndex } from "../void2d/face";
@@ -248,4 +253,90 @@ test "a wide icon past its page keeps its shape in the tile" {
 	assert p.drawn && p.glyph.w == 1200.0 && p.glyph.h == 300.0;
 	const t: GlyphTile = glyphAtlas.tile(iconTile(slot));
 	assert t.width == glyphAtlas.pageSize - 1 && t.height == 256;
+}
+
+test "an icon whose scale animates keeps its tile, unsnapped, and takes its own once it is still" {
+	const id: IconId = registered(DOT);
+	const slot: int32 = allocateIconPlacement(id);
+	defer releaseIconPlacement(slot);
+	nextGlyphFrame();
+	assert placeIcon(slot, 24.0, 24.0, trs2d(3.3, 4.6, 0.0, 1.0, 1.0), 2.0).drawn;
+	const tile: int32 = iconTile(slot);
+	const drawnBefore: int32 = iconRasterizations();
+	const steps: int32 = 60;
+	for (let i: int32 = 1; i <= steps; i++) {
+		nextGlyphFrame();
+		const k: float32 = 1.0 + 0.5 * (i as float32) / (steps as float32);
+		const p = placeIcon(slot, 24.0, 24.0, trs2d(3.3, 4.6, 0.0, k, k), 2.0);
+		assert iconTile(slot) == tile;
+		assert approx(p.glyph.w, 48.0 * k) && approx(p.glyph.h, 48.0 * k);
+	}
+	console.log(`icon pulse: ${iconRasterizations() - drawnBefore} rasterizations in ${steps} frames`);
+	assert iconRasterizations() == drawnBefore;
+	const grown = trs2d(3.3, 4.6, 0.0, 1.5, 1.5);
+	for (let i: int32 = 1; i < PICTURE_SETTLED_FRAMES; i++) {
+		nextGlyphFrame();
+		placeIcon(slot, 24.0, 24.0, grown, 2.0);
+		assert iconTile(slot) == tile;
+	}
+	nextGlyphFrame();
+	const still = placeIcon(slot, 24.0, 24.0, grown, 2.0);
+	assert iconRasterizations() == drawnBefore + 1;
+	assert glyphAtlas.tile(iconTile(slot)).width == 144;
+	const fresh: int32 = allocateIconPlacement(id);
+	defer releaseIconPlacement(fresh);
+	assert placeIcon(fresh, 24.0, 24.0, grown, 2.0).glyph == still.glyph;
+}
+
+test "an icon that pops in from nothing always has a texel for each pixel it covers" {
+	const slot: int32 = allocateIconPlacement(registered(DOT));
+	defer releaseIconPlacement(slot);
+	const drawnBefore: int32 = iconRasterizations();
+	for (let i: int32 = 0; i <= 60; i++) {
+		nextGlyphFrame();
+		const k: float32 = (i as float32) / 60.0;
+		const p = placeIcon(slot, 48.0, 48.0, trs2d(0.0, 0.0, 0.0, k, k), 1.0);
+		if (!p.drawn) { continue; }
+		assert (glyphAtlas.tile(iconTile(slot)).width as float32) >= p.glyph.w;
+	}
+	console.log(`icon pop-in: ${iconRasterizations() - drawnBefore} rasterizations in 60 frames`);
+	assert iconRasterizations() - drawnBefore <= 8;
+}
+
+function frame(s: Scene2D): void {
+	s.paint(200.0, 200.0, 1.0);
+	frameEnd();
+	s.clearChanges();
+	s.retryRefused();
+}
+
+test "a resized icon asks for frames until it is still, then the scene rests" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	defer s.close();
+	const n = s.add(s.icon(registered(DOT), 24.0, 24.0, rgba(1.0, 1.0, 1.0, 1.0)));
+	frame(s);
+	assert !s.isDirty();
+	const drawnBefore: int32 = iconRasterizations();
+	n.setScale(1.5);
+	frame(s);
+	assert s.isDirty() && iconRasterizations() == drawnBefore;
+	let frames: int32 = 0;
+	while (s.isDirty() && frames < 10) {
+		frame(s);
+		frames++;
+	}
+	assert frames == PICTURE_SETTLED_FRAMES;
+	assert iconRasterizations() == drawnBefore + 1;
+}
+
+test "an icon two views draw at two sizes takes each size at once and asks for no frame" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	defer s.close();
+	s.add(s.icon(registered(DOT), 24.0, 24.0, rgba(1.0, 1.0, 1.0, 1.0)));
+	const mini = s.addView().setViewport(0.5, 0.0, 0.5, 0.5);
+	mini.cam.zoom = 0.5;
+	for (let i: int32 = 0; i < 3; i++) {
+		frame(s);
+		assert !s.isDirty();
+	}
 }
