@@ -9,6 +9,25 @@ export enum LoadState {
 	Failed,
 }
 
+when (!emcc && !js) {
+	extern function msRunOnce(timeoutMs: int32): boolean from "msRunOnce";
+}
+
+let turning = false;
+
+// Runs what finished on this thread's loop, for a native program that reads a state with no frame
+// between. It may run the app's own awaits and the timer below, so only a read from outside the
+// loader turns it: one entry reading another uses stateNow, as Bevy and Godot settle loads in one
+// place and a read runs nothing else (server/mod.rs:1896-1925 @451aa55b1, resource_loader.cpp:887).
+function turnLoop(): void {
+	when (!emcc && !js) {
+		if (turning) { return; }
+		turning = true;
+		const _ran = msRunOnce(0);
+		turning = false;
+	}
+}
+
 function stopOnReleased(url: string, call: string): never {
 	console.log(`${call} on the entry of ${url}, which its last holder released`);
 	unreachable;
@@ -32,30 +51,29 @@ export class LoadEntry {
 	get loaded(): Promise<void> {
 		const known = loadedPromises.get(this);
 		if (known !== null) { return known.promise; }
-		let refuse: (why: Error) => void = (why: Error): void => {};
-		const promise = new Promise<void>((resolve, reject) => {
-			refuse = (why: Error): void => { reject(why); };
-			this.whenSettled((): void => {
-				if (this.state == LoadState.Ready) {
-					resolve();
-				} else {
-					reject(new Error(`${this.url}: ${this.error}`));
-				}
-			});
-		});
-		loadedPromises.set(this, { promise: promise, refuse: refuse });
+		const loaded = new Loaded();
+		loadedPromises.set(this, loaded);
+		this.whenSettled((): void => { answerLoaded(this); });
 		keepSettling();
-		return promise;
+		return loaded.promise;
 	}
 
 	// Godot's load_threaded_get_status: a pending entry is checked when read.
 	loadState(): LoadState {
 		if (this.holders == 0) { stopOnReleased(this.url, "loadState"); }
+		if (this.state == LoadState.Pending) { turnLoop(); }
+		// What the turn ran may have released the last hold.
+		return this.holders == 0 ? this.state : this.stateNow();
+	}
+
+	// loadState for the loader's own code and an entry made of others: it runs no code of the app.
+	stateNow(): LoadState {
+		if (this.holders == 0) { stopOnReleased(this.url, "stateNow"); }
 		if (this.state == LoadState.Pending) { this.settle(); }
 		return this.state;
 	}
 
-	// Moves a Pending entry to Ready or Failed once its source has.
+	// Moves a Pending entry to Ready or Failed once its source has. It asks other entries by stateNow.
 	settle(): void {}
 
 	// Starts now a load a prefetch still holds back.
@@ -64,6 +82,11 @@ export class LoadEntry {
 	// How much has arrived, from 0 to 1. A failed entry has nothing left to wait for, so it is 1.
 	progress(): float32 {
 		return this.loadState() == LoadState.Pending ? this.pendingProgress() : 1.0;
+	}
+
+	// progress as stateNow is loadState.
+	progressNow(): float32 {
+		return this.stateNow() == LoadState.Pending ? this.pendingProgress() : 1.0;
 	}
 
 	pendingProgress(): float32 { return 0.0; }
@@ -101,7 +124,7 @@ export class LoadTable<T extends LoadEntry> {
 	hold(url: string): T | null {
 		const found = this.entries.get(url);
 		if (found === null) { return null; }
-		if (found.holders > 0 && found.loadState() == LoadState.Failed) {
+		if (found.holders > 0 && found.stateNow() == LoadState.Failed) {
 			this.entries.delete(url);
 			return null;
 		}
@@ -125,7 +148,7 @@ export class LoadTable<T extends LoadEntry> {
 	release(entry: T): void {
 		if (entry.holders == 0) { stopOnReleased(entry.url, "release"); }
 		if (entry.holders > 1) { entry.holders--; return; }
-		const keeps = entry.loadState() == LoadState.Ready && entry.byteSize() <= this.idleLimit &&
+		const keeps = entry.stateNow() == LoadState.Ready && entry.byteSize() <= this.idleLimit &&
 			this.idleLimit > 0;
 		entry.holders = 0;
 		const current = this.entries.get(entry.url);
@@ -135,6 +158,7 @@ export class LoadTable<T extends LoadEntry> {
 			dropEntry(entry);
 			return;
 		}
+		forgetLoaded(entry);
 		this.idle.push(entry);
 		this.idleBytes += entry.byteSize();
 		this.trim();
@@ -166,6 +190,15 @@ export class LoadTable<T extends LoadEntry> {
 			dropEntry(found);
 		}
 		return true;
+	}
+
+	// Evicts what was read out of `url`: the entries named by it and a label after "#".
+	evictInside(url: string): void {
+		const inside: string[] = [];
+		for (const name of this.entries.keys()) {
+			if (name.startsWith(`${url}#`)) { inside.push(name); }
+		}
+		for (const name of inside) { this.evict(name); }
 	}
 
 	private wake(entry: T): void {
@@ -201,9 +234,18 @@ struct Awaiting {
 const awaited: Awaiting[] = [];
 
 // The promises of `loaded`, beside the entries for the same reason.
-struct Loaded {
+class Loaded {
 	promise: Promise<void>;
-	refuse: (why: Error) => void;
+	resolve: () => void = (): void => {};
+	refuse: (why: Error) => void = (why: Error): void => {};
+	answered: boolean = false;
+
+	constructor() {
+		this.promise = new Promise<void>((resolve, reject) => {
+			this.resolve = (): void => { resolve(); };
+			this.refuse = (why: Error): void => { reject(why); };
+		});
+	}
 }
 
 const loadedPromises: Map<LoadEntry, Loaded> = new Map<LoadEntry, Loaded>();
@@ -211,8 +253,21 @@ const loadedPromises: Map<LoadEntry, Loaded> = new Map<LoadEntry, Loaded>();
 function forgetLoaded(entry: LoadEntry): void {
 	const known = loadedPromises.get(entry);
 	if (known === null) { return; }
+	answerLoaded(entry);
 	loadedPromises.delete(entry);
-	if (entry.state == LoadState.Pending) { known.refuse(new Error(`${entry.url}: released before it settled`)); }
+}
+
+// Every waiter is answered, also when the last hold goes between the settling and the next
+// settleLoads (Bevy wait_for_asset, server/mod.rs:1590-1650 @451aa55b1).
+function answerLoaded(entry: LoadEntry): void {
+	const known = loadedPromises.get(entry);
+	if (known === null || known.answered) { return; }
+	known.answered = true;
+	match (entry.state) {
+		LoadState.Ready => { known.resolve(); },
+		LoadState.Failed => { known.refuse(new Error(`${entry.url}: ${entry.error}`)); },
+		LoadState.Pending => { known.refuse(new Error(`${entry.url}: released before it settled`)); },
+	}
 }
 
 // How often loads settle while a promise of `loaded` waits and no frame calls settleLoads: one
@@ -244,12 +299,13 @@ export function whenSettled(this entry: LoadEntry, listener: () => void): void {
 // owns the system that drains its load events. Answers how many listeners still wait, so a frame
 // loop that idles knows it must keep ticking.
 export function settleLoads(): int32 {
+	turnLoop();
 	const ready: Awaiting[] = [];
 	let kept = 0;
 	for (let i = 0; i < (awaited.length as int32); i++) {
 		const waiting = awaited[i];
 		if (waiting.entry.holders == 0) { continue; }
-		if (waiting.entry.loadState() == LoadState.Pending) {
+		if (waiting.entry.stateNow() == LoadState.Pending) {
 			awaited[kept] = waiting;
 			kept++;
 		} else {
@@ -258,7 +314,9 @@ export function settleLoads(): int32 {
 	}
 	awaited.shrink(kept);
 	for (const waiting of ready) {
-		if (waiting.entry.holders > 0) { waiting.listener(); }
+		if (waiting.entry.holders == 0) { continue; }
+		// One listener that throws leaves the others theirs (Babylon assetsManager.ts:1376-1405 @dafb8b0).
+		try { waiting.listener(); } catch (e) { console.error(`a listener of ${waiting.entry.url} threw: ${e.message}`); }
 	}
 	return awaited.length as int32;
 }
@@ -286,18 +344,32 @@ export class LoadGroup extends LoadEntry {
 		this.state = LoadState.Pending;
 	}
 
+	// Gives back the group's hold on `entry`, such as a failed one to load again and add (Babylon
+	// AssetsManager.removeTask). Answers whether it was a member.
+	remove(entry: LoadEntry): boolean {
+		const others = this.members.filter((member: LoadEntry): boolean => member !== entry);
+		if (others.length == this.members.length) { return false; }
+		this.members = others;
+		this.furthest = 0.0;
+		this.error = "";
+		if (this.state != LoadState.Pending) { loadedPromises.delete(this); }
+		this.state = LoadState.Pending;
+		entry.letGo();
+		return true;
+	}
+
 	count(): int32 { return this.members.length as int32; }
 
 	settledCount(): int32 {
 		let settled: int32 = 0;
 		for (const member of this.members) {
-			if (member.loadState() != LoadState.Pending) { settled++; }
+			if (member.stateNow() != LoadState.Pending) { settled++; }
 		}
 		return settled;
 	}
 
 	failures(): LoadEntry[] {
-		return this.members.filter((member: LoadEntry): boolean => member.loadState() == LoadState.Failed);
+		return this.members.filter((member: LoadEntry): boolean => member.stateNow() == LoadState.Failed);
 	}
 
 	settle(): void {
@@ -312,14 +384,14 @@ export class LoadGroup extends LoadEntry {
 	// max_reported_progress), since a connection tried again starts over.
 	pendingProgress(): float32 {
 		let sum: float32 = 0.0;
-		for (const member of this.members) { sum += member.progress(); }
+		for (const member of this.members) { sum += member.progressNow(); }
 		this.furthest = Math.max(this.furthest, sum / (this.members.length as float32));
 		return this.furthest;
 	}
 
 	hurry(): void {
 		for (const member of this.members) {
-			if (member.loadState() == LoadState.Pending) { member.hurry(); }
+			if (member.stateNow() == LoadState.Pending) { member.hurry(); }
 		}
 	}
 

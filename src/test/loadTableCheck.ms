@@ -91,6 +91,58 @@ test "loaded rejects with the error of a failed entry, and when the last hold go
 	assert settleLoads() == 0;
 }
 
+async function outcomeOf(waiting: Promise<void>): Promise<string> {
+	try { await waiting; return "loaded"; } catch (e) { return e.message; }
+}
+
+test "loaded answers a waiter when the last hold goes after the entry settled and before settleLoads" {
+	const table = new LoadTable<Sized>(10);
+	const arrives = table.add(new Sized("arrives", 1));
+	const arriving = arrives.loaded;
+	arrives.arrived = true;
+	assert arrives.loadState() == LoadState.Ready;
+	table.release(arrives);
+	assert await outcomeOf(arriving) == "loaded";
+	const breaks = table.add(new Sized("breaks", 1));
+	const breaking = breaks.loaded;
+	breaks.broken = true;
+	assert breaks.loadState() == LoadState.Failed;
+	table.release(breaks);
+	assert await outcomeOf(breaking) == "breaks: broken";
+	const again = table.hold("arrives");
+	assert again === arrives;
+	assert await outcomeOf(arrives.loaded) == "loaded";
+	table.release(arrives);
+}
+
+test "a group settles again once its failed member is loaded anew" {
+	const table = new LoadTable<Sized>(0);
+	const group = new LoadGroup("retried");
+	const good = ready(table, "good", 1);
+	const bad = table.add(new Sized("bad", 1));
+	bad.broken = true;
+	group.add(good);
+	group.add(bad);
+	assert await outcomeOf(group.loaded) == "retried: bad: broken" && group.failures().length == 1;
+	assert group.remove(bad) && !group.remove(bad) && bad.dropped;
+	group.add(ready(table, "bad", 1));
+	assert group.loadState() == LoadState.Ready && group.count() == 2 && group.error == "";
+	assert await outcomeOf(group.loaded) == "loaded";
+	group.letGo();
+}
+
+test "a listener that throws leaves the others theirs" {
+	const table = new LoadTable<Sized>(0);
+	const slow = table.add(new Sized("throws", 1));
+	let heard = 0;
+	slow.whenSettled((): void => { throw new Error("a listener's own fault"); });
+	slow.whenSettled((): void => { heard++; });
+	assert settleLoads() == 2;
+	slow.arrived = true;
+	assert settleLoads() == 0 && heard == 1;
+	table.release(slow);
+}
+
 test "a listener runs once when its entry settles, and never after the last release" {
 	const table = new LoadTable<Sized>(0);
 	const slow = table.add(new Sized("slow", 1));
