@@ -2583,9 +2583,10 @@ when (!js) {
 		turnedSamples = samples;
 		const size = texture2dSize(width, height);
 		const attachment = GPUTextureUsage.RENDER_ATTACHMENT as int32;
+		const transient = attachment | (GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
 		const sampled = GPUTextureUsage.TEXTURE_BINDING as int32;
 		turnedColor = makeTexture({ label: "turnedScreen", size: size, format: format,
-			usage: samples > 1 ? attachment : attachment | sampled, sampleCount: samples }, true);
+			usage: samples > 1 ? transient : attachment | sampled, sampleCount: samples }, true);
 		turnedColorView = turnedColor.createView({ label: null });
 		if (samples > 1) {
 			turnedResolve = makeTexture({ label: "turnedScreenResolve", size: size, format: format,
@@ -2595,7 +2596,7 @@ when (!js) {
 		const depthFormat = environment().depthFormat;
 		if (depthFormat != null) {
 			turnedDepth = makeTexture({ label: "turnedScreenDepth", size: size, format: depthFormat,
-				usage: attachment, sampleCount: samples }, true);
+				usage: transient, sampleCount: samples }, true);
 			turnedDepthView = turnedDepth.createView({ label: null });
 		}
 	}
