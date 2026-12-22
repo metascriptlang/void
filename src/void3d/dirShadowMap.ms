@@ -1091,7 +1091,7 @@ export function casterState(this material: Readonly<Material>): RenderState {
 function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): void {
 	const context: DrawContext = shadow.context;
 	const clamp: boolean = castersClamp(shadow);
-	stageListRows(context, items, shadow.casters.indices[0..shadow.casters.count]);
+	stageListRows(context, items, shadow.layerCasters.indices[0..shadow.layerCasters.count]);
 	let i: int32 = 0;
 	while (i < shadow.layerCasters.count) {
 		const index: int32 = shadow.layerCasters.indices[i];

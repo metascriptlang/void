@@ -204,3 +204,42 @@ test "a frame whose sun samples with Pcf5 draws its receivers with the Pcf5 twin
 	const refused: ProgramKey = receivedBy(pcf5.value, true);
 	assert !refused.shadowed && !refused.shadowPcf5 && declares(refused);
 }
+
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+	import { MeshData, addBox } from "../void3d/meshData";
+	import { addMeshData } from "../void3d/draw";
+	import { LightKind, LightInstance, addLightNode, collectLights } from "../void3d/scene";
+	import { drawShadows } from "../void3d/dirShadowMap";
+
+	test "a shadow layer that sees one of two equal casters draws the one, and the other layer the other" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = sharedContext();
+		let box: MeshData = MeshData.empty();
+		assert addBox(box, {
+			base: vec3(0.0, -0.5, 0.0), size: vec3(1.0, 1.0, 1.0), yaw: 0.0, tilt: 0.0,
+			color: { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 },
+		}).ok;
+		const mesh = addMeshData(context, box);
+		if (!mesh.ok) { unreachable; }
+		const scene: Scene3D = Scene3D.create(context);
+		for (const x of [-5.0, 5.0]) {
+			const placed = { ...Transform3D.identity(), position: vec3(x as float32, 0.0, 0.0) };
+			assert addMeshNode(scene, scene.rootId(), placed, mesh.value,
+				{ store: context.serial, index: 0, generation: 1 }).ok;
+		}
+		const lamp: LightInstance = {
+			kind: LightKind.Point, color: vec3(1.0, 1.0, 1.0), radius: 20.0, power: 1.0, priority: 0,
+			shadows: true,
+		};
+		const _lamp: NodeId3D = addLightNode(scene, scene.rootId(), Transform3D.identity(), lamp);
+		let items: Vec<DrawItem> = [];
+		let lights: Vec<float32> = [];
+		assert refresh(scene, items) == 2 && collectLights(scene, lights).ok;
+		const cube: Result<DirShadowMap, ShadowError> = DirShadowMap.createCube(context, 64);
+		if (!cube.ok) { unreachable; }
+		assert cube.value.castsAll(items).ok;
+		assert drawShadows(cube.value, items, [], lights) == 2;
+	}
+}
