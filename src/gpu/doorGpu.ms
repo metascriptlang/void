@@ -245,7 +245,13 @@ struct BindKey {
 	sizes: int64[VIEW_SLOTS];
 }
 
-struct BindEntry { key: BindKey; group: GPUBindGroup; }
+struct BindEntry {
+	key: BindKey;
+	group: GPUBindGroup;
+	nextOfHash: int32;
+	usedBefore: int32;
+	usedAfter: int32;
+}
 
 // What the open pass holds from the last applyBindings: a word equal to its slot here is bound
 // already. Anything that changes the pipeline or destroys a handle clears `valid`, so the next
@@ -272,6 +278,9 @@ let pipelines: Vec<PipelineRecord> = [];
 // The index in `pipelines` plus one of each pipeline by its pool slot, 0 for none.
 let pipelineSlots: Vec<int32> = [];
 let bindCache: Vec<BindEntry> = [];
+let bindHeads: Vec<int32> = [];
+let oldestBind: int32 = -1;
+let newestBind: int32 = -1;
 let appendCursors: Vec<AppendCursor> = [];
 let applied: AppliedBindings = { valid: false };
 let viewClasses: Vec<ViewClass> = [];
@@ -367,6 +376,9 @@ export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	pipelines.length = 0;
 	pipelineSlots.length = 0;
 	bindCache.length = 0;
+	bindHeads.length = 0;
+	oldestBind = -1;
+	newestBind = -1;
 	appendCursors.length = 0;
 	viewClasses.length = 0;
 	screenPass = { label: null } as GPURenderPassDescriptor;
@@ -1783,27 +1795,65 @@ function keyHash(key: BindKey): int32 {
 	return (h & ((BIND_GROUP_CACHE - 1) as uint32)) as int32;
 }
 
+function linkNewest(at: int32): void {
+	bindCache[at].usedBefore = newestBind;
+	bindCache[at].usedAfter = -1;
+	if (newestBind >= 0) { bindCache[newestBind].usedAfter = at; } else { oldestBind = at; }
+	newestBind = at;
+}
+
+function unlinkUse(at: int32): void {
+	const before = bindCache[at].usedBefore;
+	const after = bindCache[at].usedAfter;
+	if (before >= 0) { bindCache[before].usedAfter = after; } else { oldestBind = after; }
+	if (after >= 0) { bindCache[after].usedBefore = before; } else { newestBind = before; }
+}
+
+function unlinkHash(at: int32): void {
+	const head = keyHash(bindCache[at].key);
+	if (bindHeads[head] == at) {
+		bindHeads[head] = bindCache[at].nextOfHash;
+		return;
+	}
+	let before = bindHeads[head];
+	while (bindCache[before].nextOfHash != at) { before = bindCache[before].nextOfHash; }
+	bindCache[before].nextOfHash = bindCache[at].nextOfHash;
+}
+
 // The group made for `key`, id 0 when none was.
 function cachedGroup(key: BindKey): GPUBindGroup {
-	if (bindCache.length == 0) {
-		for (let i = 0; i < BIND_GROUP_CACHE; i++) {
-			bindCache.push({ key: { pipeline: 0 }, group: { id: 0 } });
-		}
+	if (bindHeads.length == 0) {
+		for (let i = 0; i < BIND_GROUP_CACHE; i++) { bindHeads.push(-1); }
 	}
-	const at = keyHash(key);
-	if (bindCache[at].group.id != 0 && sameKey(bindCache[at].key, key)) {
+	for (let at = bindHeads[keyHash(key)]; at >= 0; at = bindCache[at].nextOfHash) {
+		if (!sameKey(bindCache[at].key, key)) { continue; }
+		if (at != newestBind) {
+			unlinkUse(at);
+			linkNewest(at);
+		}
 		return bindCache[at].group;
 	}
 	return { id: 0 };
 }
 
+// bgfx's StateCacheLru (renderer.h:578-600 @0d1856c): keys of one hash live side by side, and a
+// full cache gives up the group used longest ago.
 function cacheGroup(key: BindKey, group: GPUBindGroup): void {
-	const at = keyHash(key);
-	if (bindCache[at].group.id != 0) {
+	let at = bindCache.length as int32;
+	if (at == BIND_GROUP_CACHE) {
+		at = oldestBind;
+		unlinkUse(at);
+		unlinkHash(at);
 		bindCache[at].group.destroy();
 		applied.valid = false;
 	}
-	bindCache[at] = { key, group };
+	const head = keyHash(key);
+	const entry: BindEntry = {
+		key, group, nextOfHash: bindHeads[head], usedBefore: -1, usedAfter: -1,
+	};
+	if (at == (bindCache.length as int32)) { bindCache.push(entry); } else { bindCache[at] = entry; }
+	bindHeads[head] = at;
+	linkNewest(at);
 }
 
 function resourceGroup(key: BindKey): GPUBindGroup {

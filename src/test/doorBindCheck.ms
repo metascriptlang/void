@@ -116,15 +116,44 @@ when (voidDummy || (windows && !voidVulkan)) {
 	// The program reads view 0 and sampler 0; `stale` fills view slot 3 and sampler slot 5, which
 	// it does not read.
 	function drawWith(scene: Scene, stale: uint32): void {
+		drawPicture(scene, scene.view, scene.sampler, stale);
+	}
+
+	function drawPicture(scene: Scene, view: uint32, sampler: uint32, stale: uint32): void {
 		let words: Vec<uint32> = [];
 		for (let i = 0; i < DOOR_BINDING_LENGTH; i++) { words.push(0); }
 		words[0] = scene.vertices;
-		words[DOOR_BINDING_VIEW] = scene.view;
-		words[DOOR_BINDING_SAMPLER] = scene.sampler;
+		words[DOOR_BINDING_VIEW] = view;
+		words[DOOR_BINDING_SAMPLER] = sampler;
 		words[DOOR_BINDING_VIEW + 3] = stale;
 		words[DOOR_BINDING_SAMPLER + 5] = stale;
 		doorApplyBindings(words, [0]);
 		doorDraw(0, 6, 1);
+	}
+
+	struct Pictures { views: Vec<uint32>; samplers: Vec<uint32>; }
+
+	function makePictures(views: int32, samplers: int32): Pictures {
+		const white: Vec<uint32> = [0xFFFFFFFF];
+		let made: Pictures = { views: [], samplers: [] };
+		for (let i = 0; i < views; i++) {
+			made.views.push(doorMakeTextureView(doorMakeImage(white, 1, 1)));
+		}
+		for (let i = 0; i < samplers; i++) { made.samplers.push(doorMakeSampler(0, 0)); }
+		return made;
+	}
+
+	// Draws the pictures `from` to `to` of every view with every sampler, in a pass of its own, and
+	// answers how many bind groups that made.
+	function groupsMadeDrawing(scene: Scene, pictures: Pictures, from: int32, to: int32): int64 {
+		const before: int64 = doorBindStats().groupsMade;
+		const samplers: int32 = pictures.samplers.length as int32;
+		beginScene(scene);
+		for (let i = from; i < to; i++) {
+			drawPicture(scene, pictures.views[i / samplers], pictures.samplers[i % samplers], 0);
+		}
+		endPass();
+		return doorBindStats().groupsMade - before;
 	}
 
 	test "two draws that differ only in slots the program does not read share one bind group" {
@@ -152,6 +181,26 @@ when (voidDummy || (windows && !voidVulkan)) {
 		drawWith(scene, 0);
 		assert doorBindStats().bindCalls == vertexAndGroup * 2;
 		endPass();
+		assert closeScene(scene) == 0;
+	}
+
+	test "512 pictures drawn again make no bind group" {
+		const scene: Scene = openScene();
+		const pictures: Pictures = makePictures(128, 4);
+		assert groupsMadeDrawing(scene, pictures, 0, 512) == 512;
+		assert groupsMadeDrawing(scene, pictures, 0, 512) == 0;
+		assert closeScene(scene) == 0;
+	}
+
+	test "past 1024 bind groups the ones drawn longest ago go first" {
+		const scene: Scene = openScene();
+		const pictures: Pictures = makePictures(257, 4);
+		assert groupsMadeDrawing(scene, pictures, 0, 1024) == 1024;
+		assert groupsMadeDrawing(scene, pictures, 0, 4) == 0;
+		assert groupsMadeDrawing(scene, pictures, 1024, 1028) == 4;
+		assert groupsMadeDrawing(scene, pictures, 0, 4) == 0;
+		assert groupsMadeDrawing(scene, pictures, 8, 1028) == 0;
+		assert groupsMadeDrawing(scene, pictures, 4, 8) == 4;
 		assert closeScene(scene) == 0;
 	}
 }
