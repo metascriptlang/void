@@ -10,13 +10,47 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 	const id = Module.voidExternalImageNext = (Module.voidExternalImageNext || 0) + 1;
 	const source = Module.voidFiles.byId.get(file);
 	const named = UTF8ToString(Number(mime));
-	const part = () => length < 0 ? source.bytes : new Uint8Array(source.bytes, offset, length);
-	decodes.set(id, 0);
-	source.body
-		.then(() => createImageBitmap(new Blob([part()], { type: named || source.type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+	const blocks = Module.voidImageBlocks || (Module.voidImageBlocks = new Map());
+	const part = () => length < 0 ? new Uint8Array(source.bytes) : new Uint8Array(source.bytes, offset, length);
+	const identifier = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+	const levelsUnpacked = async (file) => {
+		const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+		const count = file.length < 80 ? 0 : Math.max(1, view.getUint32(40, true));
+		const head = 80 + 24 * count;
+		if (count == 0 || count > 16 || head > file.length || view.getUint32(44, true) != 3) return file.slice();
+		const levels = [];
+		let size = head;
+		for (let i = 0; i < count; i++) {
+			const from = Number(view.getBigUint64(80 + 24 * i, true));
+			const packed = file.subarray(from, from + Number(view.getBigUint64(88 + 24 * i, true)));
+			const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate'));
+			levels.push(new Uint8Array(await new Response(stream).arrayBuffer()));
+			size += levels[i].length;
+		}
+		const out = new Uint8Array(size);
+		const index = new DataView(out.buffer);
+		out.set(file.subarray(0, head));
+		index.setUint32(44, 0, true);
+		let at = head;
+		levels.forEach((level, i) => {
+			index.setBigUint64(80 + 24 * i, BigInt(at), true);
+			index.setBigUint64(88 + 24 * i, BigInt(level.length), true);
+			out.set(level, at);
+			at += level.length;
+		});
+		return out;
+	};
+	const readBlocks = (file) => levelsUnpacked(file).catch(() => file.slice()).then((unpacked) => {
+		if (decodes.has(id)) { blocks.set(id, unpacked); decodes.set(id, 3); }
+	});
+	const readPicture = (file) => createImageBitmap(new Blob([file], { type: named || source.type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
 		.then((bitmap) => {
 			if (decodes.has(id)) { images.set(id, bitmap); decodes.set(id, 1); } else { bitmap.close(); }
-		}, () => { if (decodes.has(id)) decodes.set(id, 2); });
+		});
+	decodes.set(id, 0);
+	source.body
+		.then(() => { const file = part(); return identifier.every((byte, i) => file[i] == byte) ? readBlocks(file) : readPicture(file); })
+		.catch(() => { if (decodes.has(id)) decodes.set(id, 2); });
 	return id;
 });
 int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime) { return jsVoidImageDecode(file, offset, length, mime); }
@@ -26,8 +60,20 @@ EM_JS(int32_t, jsVoidImageDecodeState, (int32_t id), {
 });
 int32_t voidImageDecodeState(int32_t id) { return jsVoidImageDecodeState(id); }
 
+EM_JS(int32_t, jsVoidImageBlocksSize, (int32_t id), {
+	return Module.voidImageBlocks.get(id).length;
+});
+int32_t voidImageBlocksSize(int32_t id) { return jsVoidImageBlocksSize(id); }
+
+EM_JS(void, jsVoidImageBlocksTake, (int32_t id, uint8_t *bytes), {
+	HEAPU8.set(Module.voidImageBlocks.get(id), Number(bytes));
+	Module.voidImageBlocks.delete(id);
+});
+void voidImageBlocksTake(int32_t id, uint8_t *bytes) { jsVoidImageBlocksTake(id, bytes); }
+
 EM_JS(void, jsVoidImageDrop, (int32_t id), {
 	Module.voidImageDecodes.delete(id);
+	Module.voidImageBlocks.delete(id);
 	const image = Module.voidExternalImages.get(id);
 	if (image) { Module.voidExternalImages.delete(id); image.close(); }
 });

@@ -2,7 +2,8 @@ import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from 
 import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
-import { fileCache, loadFile, releaseFile } from "../loader/file";
+import { Buffer } from "std/core/buffer";
+import { createObjectURL, fileCache, loadFile, releaseFile, revokeObjectURL } from "../loader/file";
 import { shrunk } from "../assets/shrink";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
@@ -106,6 +107,19 @@ test "an image loads from a data: URL as from a path" {
 	releaseFile(file);
 }
 
+test "a KTX2 file of Basis Universal fails with what to do about it" {
+	const file = loadFile("tests/fixtures/ktx2/gradientBc1.ktx2");
+	await settled(file);
+	const bytes: uint8[] = [...file.bytes()];
+	bytes[12] = 0;
+	const entry = loadImage(createObjectURL(Buffer.from(bytes)));
+	await settled(entry);
+	assert entry.loadState() == LoadState.Failed && entry.error.includes("Basis Universal");
+	revokeObjectURL(entry.url);
+	entry.releaseImage();
+	releaseFile(file);
+}
+
 test "loadImage of a missing file is a failed entry that names why" {
 	const entry = loadImage("tests/fixtures/png/missing.png");
 	await settled(entry);
@@ -118,6 +132,9 @@ test "loadImage of a missing file is a failed entry that names why" {
 
 when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
 	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+	import { PixelFormat } from "../gpu/door";
+	import { blockFormatOn } from "../gpu/doorGpu.ms";
+	import { textureVariant } from "../assets/textureVariant";
 	import {
 		DrawContext, addImageTexture, addTexture, closeContext, imagesArrived, releaseTexture, takeArrivedImages, textureReady,
 	} from "../void3d/draw";
@@ -325,6 +342,74 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert releaseTexture(context, mapped.value).ok;
 		closeContext(context);
 		entry.releaseImage();
+	}
+
+	const BLOCKS = "tests/fixtures/ktx2/gradientBc1Zlib.ktx2";
+
+	test "a KTX2 file is an image of its own blocks and mips, drawn by void2d and void3d" {
+		openTestDevice();
+		defer closeTestDevice();
+		const entry = loadImage(BLOCKS);
+		const early = imageTexture(entry);
+		await settled(entry);
+		const _left = settleLoads();
+		assert entry.state == LoadState.Ready && entry.width == 16 && entry.height == 8 && entry.pixels.length == 0;
+		assert entry.byteSize() == 104;
+		const late = imageTexture(entry);
+		assert early.ok && late.ok;
+		if (!early.ok || !late.ok) { return; }
+		for (const made of [early.value, late.value]) {
+			assert made.texture.asView() != 0 && made.texture.width == 16;
+			made.release();
+		}
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const mapped = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp, TextureMipFilter.Linear);
+		assert mapped.ok;
+		if (!mapped.ok) { return; }
+		assert context.textureReady(mapped.value.index) && context.undrawnMips.length == 0;
+		assert releaseTexture(context, mapped.value).ok;
+		closeContext(context);
+		entry.releaseImage();
+		assert entry.holders == 0;
+	}
+
+	test "blocks longer than the device's textures are refused by name, and one that was pending stays clear" {
+		openTestDevice();
+		defer closeTestDevice();
+		cacheLimits({ ...cachedLimits(), maxTextureDimension2D: 8 });
+		const entry = loadImage(BLOCKS);
+		const early = imageTexture(entry);
+		await settled(entry);
+		const _left = settleLoads();
+		const late = imageTexture(entry);
+		assert !late.ok && late.error == ImageTextureError.TooLarge;
+		assert early.ok;
+		if (!early.ok) { return; }
+		assert early.value.texture.asView() != 0 && early.value.texture.width == 1;
+		early.value.release();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const mapped = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp);
+		assert !mapped.ok && mapped.error == TextureUploadError.BadSize && entry.holders == 1;
+		closeContext(context);
+		entry.releaseImage();
+	}
+
+	test "a device without a family of blocks refuses it by name, and textureVariant picks one it has" {
+		openTestDevice();
+		defer closeTestDevice();
+		const entry = loadImage("tests/fixtures/ktx2/gradientEtc2.ktx2");
+		await settled(entry);
+		const made = imageTexture(entry);
+		if (blockFormatOn(PixelFormat.Etc2Rgb8)) {
+			assert made.ok;
+			if (made.ok) { made.value.release(); }
+		} else {
+			assert !made.ok && made.error == ImageTextureError.FormatNotSupported;
+		}
+		entry.releaseImage();
+		assert textureVariant({ other: "wall.webp" }) == "wall.webp";
+		assert textureVariant({ bc: "wall.bc", other: "wall.webp" }) == (blockFormatOn(PixelFormat.Bc1) ? "wall.bc" : "wall.webp");
+		assert textureVariant({ etc2: "wall.etc2", other: "wall.webp" }) == (blockFormatOn(PixelFormat.Etc2Rgb8) ? "wall.etc2" : "wall.webp");
 	}
 
 	test "an image texture of an entry draws its view and releases the entry with itself" {

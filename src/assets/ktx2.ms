@@ -2,8 +2,19 @@
 // bevy_image/src/ktx2.rs:32-262 @451aa55b1). A level is stored plain or with ZLIB. Basis Universal
 // is refused by name: its blocks need a transcoder first.
 
-import { MAX_IMAGE_SIDE } from "./imageTypes";
-import { zlibDecode } from "./png";
+import { MAX_IMAGE_SIDE, isKtx2 } from "./imageTypes";
+
+when (emcc) {
+	// The page inflated the levels already (imageLoad.c), so what is still packed is broken.
+	function inflated(file: Readonly<Span<uint8>>, from: int32, stored: int32, expected: int32): uint8[] | null { return null; }
+} else {
+	import { zlibDecode } from "./png";
+
+	function inflated(file: Readonly<Span<uint8>>, from: int32, stored: int32, expected: int32): uint8[] | null {
+		const out = zlibDecode(file.slice(from, from + stored), stored, expected, true);
+		return out.ok && out.value.length == expected ? out.value.bytes : null;
+	}
+}
 
 export enum BlockFormat { Bc1, Bc3, Bc4, Bc5, Bc7, Etc2Rgb8, Etc2Rgba8, EacR11, EacRg11, Astc4x4 }
 
@@ -27,21 +38,12 @@ export struct BlockImage {
 	blocks: uint8[];
 }
 
-const IDENTIFIER: readonly uint8[] = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
 const LEVEL_INDEX: int32 = 80;
 const LEVEL_ENTRY: int32 = 24;
 const PLAIN: int32 = 0;
 const ZLIB: int32 = 3;
 const BLOCK_SIDE: int32 = 4;
 const OUT_OF_RANGE: int32 = -1;
-
-export function isKtx2(bytes: Readonly<Span<uint8>>): boolean {
-	if (bytes.length < IDENTIFIER.length) { return false; }
-	for (let i = 0; i < (IDENTIFIER.length as int32); i++) {
-		if (bytes[i] != IDENTIFIER[i]) { return false; }
-	}
-	return true;
-}
 
 function word(bytes: Readonly<Span<uint8>>, at: int32): int32 {
 	const value = (bytes[at] as uint32) | ((bytes[at + 1] as uint32) << 8)
@@ -131,9 +133,9 @@ export function readKtx2(file: Readonly<Span<uint8>>): Result<BlockImage, Ktx2Er
 		if (scheme == PLAIN) {
 			for (let i = 0; i < expected; i++) { blocks[at + i] = file[from + i]; }
 		} else {
-			const inflated = zlibDecode([...file[from..from + stored]], stored, expected, true);
-			if (!inflated.ok || inflated.value.length != expected) { return Result.err(Ktx2Error.BadLevel); }
-			for (let i = 0; i < expected; i++) { blocks[at + i] = inflated.value.bytes[i]; }
+			const bytes = inflated(file, from, stored, expected);
+			if (bytes === null) { return Result.err(Ktx2Error.BadLevel); }
+			for (let i = 0; i < expected; i++) { blocks[at + i] = bytes[i]; }
 		}
 		at += expected;
 	}

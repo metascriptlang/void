@@ -30,6 +30,7 @@ function packRgba(rgba: Readonly<Span<uint8>>): uint32[] {
 
 export function decodeImage(bytes: Readonly<Span<uint8>>): Result<Pixels, ImageError> {
 	const format: ImageFormat = try imageFormatOf(bytes);
+	if (format == ImageFormat.Ktx2) { return Result.err(ImageError.UnknownFormat); }
 	if ((bytes.length as int64) > MAX_ENCODED_LENGTH) { return Result.err(ImageError.TooLarge); }
 	if (format == ImageFormat.Webp) {
 		const decoded = decodeWebp(bytes);

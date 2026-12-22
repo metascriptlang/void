@@ -1,4 +1,5 @@
-import { BlockFormat, BlockImage, Ktx2Error, describe, isKtx2, readKtx2 } from "../assets/ktx2";
+import { BlockFormat, BlockImage, Ktx2Error, describe, readKtx2 } from "../assets/ktx2";
+import { isKtx2 } from "../assets/imageTypes";
 import { readFileBytes } from "std/fs";
 
 const FOLDER: string = "tests/fixtures/ktx2/";

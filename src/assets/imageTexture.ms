@@ -5,8 +5,12 @@
 // (Textures.js:475-480), and then takes the image and its size by itself.
 
 import {
-	Texture, TextureError, TextureSize, create, upload, close, isClosed, mipLevelCount, resize, sizeOnDevice,
+	Texture, TextureError, TextureSize, create, upload, uploadBlocks, close, isClosed, mipLevelCount, resize, sizeOnDevice,
 } from "../gpu/texture";
+import { PixelFormat } from "../gpu/door";
+import { blockFormatOn } from "../gpu/doorGpu.ms";
+import { longestTextureSide } from "../gpu/feature";
+import { BlockFormat, BlockImage } from "./ktx2";
 import { LoadState, whenSettled } from "../loader/load";
 import { ImageEntry, holdImage, releaseImage } from "./imageLoad";
 
@@ -16,6 +20,8 @@ export enum ImageTextureError {
 	Failed,
 	ImageRefused,
 	ViewRefused,
+	FormatNotSupported,
+	TooLarge,
 }
 
 export class ImageTexture {
@@ -62,7 +68,37 @@ function sizeOf(entry: ImageEntry): TextureSize {
 	return size;
 }
 
+function pixelFormat(format: BlockFormat): PixelFormat {
+	return match (format) {
+		BlockFormat.Bc1 => PixelFormat.Bc1,
+		BlockFormat.Bc3 => PixelFormat.Bc3,
+		BlockFormat.Bc4 => PixelFormat.Bc4,
+		BlockFormat.Bc5 => PixelFormat.Bc5,
+		BlockFormat.Bc7 => PixelFormat.Bc7,
+		BlockFormat.Etc2Rgb8 => PixelFormat.Etc2Rgb8,
+		BlockFormat.Etc2Rgba8 => PixelFormat.Etc2Rgba8,
+		BlockFormat.EacR11 => PixelFormat.EacR11,
+		BlockFormat.EacRg11 => PixelFormat.EacRg11,
+		BlockFormat.Astc4x4 => PixelFormat.Astc4x4,
+	};
+}
+
+// Why this device cannot draw the blocks of `entry`, which nothing here converts or makes smaller.
+function blocksRefusal(entry: ImageEntry): ImageTextureError | null {
+	const blocks = entry.blocks;
+	if (blocks === null) { return null; }
+	if (!blockFormatOn(pixelFormat(blocks.format))) { return ImageTextureError.FormatNotSupported; }
+	return Math.max(blocks.width, blocks.height) > longestTextureSide() ? ImageTextureError.TooLarge : null;
+}
+
+function uploadBlockImage(texture: Texture, blocks: BlockImage): Result<int32, TextureError> {
+	return texture.uploadBlocks(blocks.blocks, blocks.levels, pixelFormat(blocks.format));
+}
+
+// Blocks bring the mips their file holds.
 export function uploadImage(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
+	const blocks = entry.blocks;
+	if (blocks !== null) { return uploadBlockImage(texture, blocks); }
 	return copyImage(texture, entry, sizeOf(entry), 1);
 }
 
@@ -79,11 +115,20 @@ function stopOnRefusedRecopy(entry: ImageEntry, error: TextureError): never {
 function textureError(error: TextureError): ImageTextureError {
 	return match (error) {
 		TextureError.ViewRefused => ImageTextureError.ViewRefused,
+		TextureError.FormatNotSupported => ImageTextureError.FormatNotSupported,
 		_ => ImageTextureError.ImageRefused,
 	};
 }
 
 const CLEAR_TEXEL: uint32[] = [0];
+
+// The arrived image in place of the clear texel; blocks this device has no use for leave it clear.
+function takeImage(texture: Texture, entry: ImageEntry): void {
+	const refused = blocksRefusal(entry);
+	if (refused === null) { texture.resize(entry.width, entry.height); return; }
+	console.error(`void2d: ${entry.url} cannot be drawn on this device (${refused.toString()}); it stays clear`);
+	texture.resize(1, 1);
+}
 
 // Holds `entry` once more for the texture; a Failed entry is refused by name. The size of a Pending
 // one is 1 by 1 until settleLoads sees the image arrive, so cut tiles from it only then. One that
@@ -93,21 +138,28 @@ export function imageTexture(entry: ImageEntry): Result<ImageTexture, ImageTextu
 	if (state == LoadState.Failed) { return Result.err(ImageTextureError.Failed); }
 	const pending = state == LoadState.Pending;
 	const texture: Texture = Texture.create(pending ? 1 : entry.width, pending ? 1 : entry.height, (owner: Texture): void => {
-		const ready = entry.loadState() == LoadState.Ready && owner.width == entry.width && owner.height == entry.height;
+		const ready = entry.loadState() == LoadState.Ready && owner.width == entry.width && owner.height == entry.height &&
+			blocksRefusal(entry) === null;
+		if (!ready) { owner.width = 1; owner.height = 1; }
 		const again: Result<int32, TextureError> = ready ? owner.uploadImage(entry) : owner.upload(CLEAR_TEXEL);
 		if (!again.ok) { stopOnRefusedRecopy(entry, again.error); }
 	});
 	when (hcr || voidLiveAssets) {
 		entry.whenReloaded((): void => {
-			if (!texture.isClosed()) { texture.resize(entry.width, entry.height); }
+			if (!texture.isClosed()) { takeImage(texture, entry); }
 		});
 	}
 	if (pending) {
 		entry.whenSettled((): void => {
 			if (entry.loadState() == LoadState.Failed) { console.error(`void2d: ${entry.url} did not load (${entry.error}); it stays clear`); }
-			if (entry.loadState() == LoadState.Ready && !texture.isClosed()) { texture.resize(entry.width, entry.height); }
+			if (entry.loadState() == LoadState.Ready && !texture.isClosed()) { takeImage(texture, entry); }
 		});
 		return Result.ok(new ImageTexture(entry.holdImage(), texture));
+	}
+	const refused = blocksRefusal(entry);
+	if (refused !== null) {
+		texture.close();
+		return Result.err(refused);
 	}
 	const uploaded: Result<int32, TextureError> = texture.uploadImage(entry);
 	if (!uploaded.ok) {

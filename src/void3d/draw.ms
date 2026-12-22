@@ -1735,6 +1735,7 @@ function uploadPixels(
 		);
 	}
 	const image: ImageEntry | null = imageAt(context, index);
+	if (image !== null && image.blocks !== null) { return owner.uploadImage(image); }
 	const data: TextureData = context.textureData[index];
 	if (data.mipFilter == TextureMipFilter.None || mipLevelCount(data.width, data.height) == 1) {
 		return image !== null ? owner.uploadImage(image) : owner.upload(data.pixels);

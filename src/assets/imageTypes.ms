@@ -4,6 +4,7 @@ export enum ImageFormat {
 	Png,
 	Jpeg,
 	Webp,
+	Ktx2,
 }
 
 export enum ImageError {
@@ -41,12 +42,23 @@ function isWebp(bytes: Readonly<Span<uint8>>): boolean {
 		&& bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50;
 }
 
+const KTX2_IDENTIFIER: readonly uint8[] = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+
+export function isKtx2(bytes: Readonly<Span<uint8>>): boolean {
+	if (bytes.length < KTX2_IDENTIFIER.length) { return false; }
+	for (let i = 0; i < (KTX2_IDENTIFIER.length as int32); i++) {
+		if (bytes[i] != KTX2_IDENTIFIER[i]) { return false; }
+	}
+	return true;
+}
+
 // By the first bytes, as hxd.res.Image.getInfo does, with the signatures glTF 2.0 lists
-// for image/png and image/jpeg, and the RIFF form type for WebP.
+// for image/png and image/jpeg, the RIFF form type for WebP and KTX2's identifier.
 export function imageFormatOf(bytes: Readonly<Span<uint8>>): Result<ImageFormat, ImageError> {
 	if (isPng(bytes)) { return Result.ok(ImageFormat.Png); }
 	if (isJpeg(bytes)) { return Result.ok(ImageFormat.Jpeg); }
 	if (isWebp(bytes)) { return Result.ok(ImageFormat.Webp); }
+	if (isKtx2(bytes)) { return Result.ok(ImageFormat.Ktx2); }
 	return Result.err(ImageError.UnknownFormat);
 }
 

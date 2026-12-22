@@ -1,19 +1,21 @@
 // Void Asset — images decoded from loaded files (loader/file.ms): one entry per URL. In a browser
 // the page decodes (three.js ImageBitmapLoader) and the entry names an external image for
 // GPUQueue.copyExternalImageToTexture; natively the pool decodes, as Bevy's load task does
-// (server/mod.rs:418 @451aa55b1), and the entry holds the pixels. An image inside
+// (server/mod.rs:418 @451aa55b1), and the entry holds the pixels. A KTX2 file gives GPU blocks
+// instead, on every target. An image inside
 // a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
-import { ImageError, MAX_IMAGE_SIDE, Pixels } from "./imageTypes";
+import { ImageError, MAX_IMAGE_SIDE, Pixels, isKtx2 } from "./imageTypes";
+import { BlockImage, describe, readKtx2 } from "./ktx2";
 
 // Flutter's ImageCache default (image_cache.dart:19).
 const IDLE_IMAGE_BYTES: int64 = 104857600;
 const WHOLE_FILE: int32 = -1;
 
 when (emcc) {
-	import { voidImageDecode, voidImageDecodeState, voidImageDrop } from "./imageLoad.h";
+	import { voidImageBlocksSize, voidImageBlocksTake, voidImageDecode, voidImageDecodeState, voidImageDrop } from "./imageLoad.h";
 	import { voidExternalImageWidth, voidExternalImageHeight } from "../webgpu/externalImage.h";
 } else {
 	import { decodeImage } from "./image";
@@ -21,11 +23,28 @@ when (emcc) {
 	function copyOf(bytes: Readonly<Span<uint8>>, start: int32, length: int32): uint8[] {
 		return length == WHOLE_FILE ? bytes.slice() : bytes.slice(start, start + length);
 	}
+
+	function decodedOf(file: Readonly<Span<uint8>>): Result<DecodedImage, string> {
+		if (isKtx2(file)) { return blocksOf(file); }
+		const decoded = decodeImage(file);
+		return decoded.ok ? Result.ok({ pixels: decoded.value, blocks: null }) : Result.err(refusal(decoded.error));
+	}
+}
+
+struct DecodedImage {
+	pixels: Pixels;
+	blocks: BlockImage | null;
+}
+
+function blocksOf(file: Readonly<Span<uint8>>): Result<DecodedImage, string> {
+	const read = readKtx2(file);
+	if (!read.ok) { return Result.err(read.error.describe()); }
+	return Result.ok({ pixels: { pixels: [], width: 0, height: 0 }, blocks: read.value });
 }
 
 function refusal(error: ImageError): string {
 	return match (error) {
-		ImageError.UnknownFormat => "not a PNG, JPEG or WebP",
+		ImageError.UnknownFormat => "not a PNG, JPEG, WebP or KTX2",
 		ImageError.TooLarge => `longer than ${MAX_IMAGE_SIDE} pixels a side`,
 		_ => "undecodable",
 	};
@@ -36,11 +55,12 @@ export class ImageEntry extends LoadEntry {
 	height: int32 = 0;
 	externalImage: int32 = 0;
 	pixels: uint32[] = [];
+	blocks: BlockImage | null = null;
 	private file: FileEntry | null = null;
 	private offset: int32 = 0;
 	private length: int32 = WHOLE_FILE;
 	private decoding: boolean = false;
-	private decoded: Result<Pixels, ImageError> | null = null;
+	private decoded: Result<DecodedImage, string> | null = null;
 
 	constructor(url: string) { super(url); }
 
@@ -73,6 +93,10 @@ export class ImageEntry extends LoadEntry {
 					this.width = voidExternalImageWidth(this.externalImage);
 					this.height = voidExternalImageHeight(this.externalImage);
 					this.state = LoadState.Ready;
+				} else if (decoded == 3) {
+					const read: uint8[] = new Array<uint8>(voidImageBlocksSize(this.externalImage));
+					voidImageBlocksTake(this.externalImage, read[0]);
+					this.take(blocksOf(read));
 				} else {
 					this.error = "the browser cannot decode it";
 					this.state = LoadState.Failed;
@@ -88,7 +112,7 @@ export class ImageEntry extends LoadEntry {
 	private async decodeOnPool(own: uint8[]): Promise<void> {
 		when (!emcc) {
 			this.decoding = true;
-			this.decoded = await spawn((): Result<Pixels, ImageError> => decodeImage(own));
+			this.decoded = await spawn((): Result<DecodedImage, string> => decodedOf(own));
 		}
 	}
 
@@ -97,13 +121,19 @@ export class ImageEntry extends LoadEntry {
 		if (decoded === null) { return; }
 		this.decoding = false;
 		this.decoded = null;
+		this.take(decoded);
+	}
+
+	private take(decoded: Result<DecodedImage, string>): void {
 		if (decoded.ok) {
-			this.pixels = decoded.value.pixels;
-			this.width = decoded.value.width;
-			this.height = decoded.value.height;
+			const blocks = decoded.value.blocks;
+			this.blocks = blocks;
+			this.pixels = decoded.value.pixels.pixels;
+			this.width = blocks !== null ? blocks.width : decoded.value.pixels.width;
+			this.height = blocks !== null ? blocks.height : decoded.value.pixels.height;
 			this.state = LoadState.Ready;
 		} else {
-			this.error = refusal(decoded.error);
+			this.error = decoded.error;
 			this.state = LoadState.Failed;
 		}
 	}
@@ -117,12 +147,16 @@ export class ImageEntry extends LoadEntry {
 
 	letGo(): void { images.release(this); }
 
-	byteSize(): int64 { return (this.width as int64) * (this.height as int64) * 4; }
+	byteSize(): int64 {
+		const blocks = this.blocks;
+		return blocks !== null ? blocks.blocks.length as int64 : (this.width as int64) * (this.height as int64) * 4;
+	}
 
 	drop(): void {
 		when (emcc) { voidImageDrop(this.externalImage); }
 		this.externalImage = 0;
 		this.pixels = [];
+		this.blocks = null;
 		this.letGoOfFile();
 	}
 
@@ -196,6 +230,7 @@ when (hcr || voidLiveAssets) {
 			entry.externalImage = fresh.externalImage;
 			fresh.externalImage = external;
 			entry.pixels = fresh.pixels;
+			entry.blocks = fresh.blocks;
 			entry.width = fresh.width;
 			entry.height = fresh.height;
 		});
