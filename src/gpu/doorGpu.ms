@@ -274,6 +274,7 @@ struct AppliedBindings {
 	valid: boolean;
 	words: uint32[DOOR_BINDING_LENGTH];
 	offsets: int32[GPU_MAX_VERTEX_BUFFERS];
+	storage: DoorStorageBinding[VIEW_SLOTS];
 }
 
 // A view's class by pool slot, kept with the id it was read for: a live view keeps its texture, so
@@ -2089,7 +2090,12 @@ export function doorApplyStorageBindings(
 		applied.valid = true;
 		return;
 	}
-	if (sameResources && record.storageMask == 0) { return; }
+	for (let i = 0; sameResources && i < VIEW_SLOTS; i++) {
+		if ((record.storageMask & ((1 as uint32) << (i as uint32))) == 0) { continue; }
+		sameResources = i < (storage.length as int32) && storage[i].buffer != 0 &&
+			storage[i] == applied.storage[i];
+	}
+	if (sameResources) { return; }
 	let key: BindKey = { pipeline: record.pipeline.id, storage: record.storageMask };
 	for (let i = 0; i < VIEW_SLOTS; i++) {
 		if ((record.textureMask & ((1 as uint32) << (i as uint32))) != 0) {
@@ -2110,6 +2116,7 @@ export function doorApplyStorageBindings(
 		key.views[i] = storage[i].buffer;
 		key.offsets[i] = storage[i].offset;
 		key.sizes[i] = storage[i].size;
+		applied.storage[i] = storage[i];
 	}
 	pass.setBindGroup(GPU_RESOURCE_GROUP, resourceGroup(key), []);
 	bindStats.bindCalls++;
