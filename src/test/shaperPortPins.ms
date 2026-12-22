@@ -9,6 +9,7 @@ export const SHAPER_PORT_PINS: string[] = [
 	"tests/fonts/colrUnion.ttf#0|2547249758",
 	"tests/fonts/colrV1Only.ttf#0|2547249758",
 	"tests/fonts/ligatureFeatures.ttf#0|2027193669",
+	"tests/fonts/lineShapesFallback.ttf#0|2657067146",
 	"tests/fonts/notoSansArabicSubset.ttf#0|1419232900",
 	"tests/fonts/notoSansDevanagariSubset.ttf#0|1603253383",
 	"tests/fonts/notoSansHebrewSubset.ttf#0|3741454631",
