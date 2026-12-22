@@ -16,9 +16,10 @@ export function claimScratch(fresh: string, key: string): string {
 	}
 }
 
-// A Windows rename is refused while another build reads the target, whose bytes are this key's too.
+// The first build to finish wins, as in Zig: the bytes of one key are the same, and on Windows a file
+// that is replaced refuses the build reading it, as one that is read refuses its replacement.
 export function publish(finished: string, cached: string): boolean {
-	return rename(finished, cached).ok || exists(cached);
+	return exists(cached) || rename(finished, cached).ok || exists(cached);
 }
 
 // Moves a refused source out of the scratch directory, to the one path every build of `key` names.
