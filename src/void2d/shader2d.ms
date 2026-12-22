@@ -971,6 +971,13 @@ function boxFillAt(input: UiInput, p: Vec2f, half: Vec2f, aa: float32): Vec4f {
 	return floorMod(cell.x + cell.y, 2.0) > 0.5 ? input.vFill : input.vExtra;
 }
 
+// The gradient-normalised distance to an ellipse centred on the origin, exact on the edge
+// (iquilezles.org/articles/ellipsoids), which GPUI's quarter_ellipse_sdf leaves as a TODO.
+export function ellipseDistance(p: Vec2f, radii: Vec2f): float32 {
+	const k = length(p / radii);
+	return k * (k - 1.0) / length(p / (radii * radii));
+}
+
 export function cornerDashVelocity(first: float32, second: float32): float32 {
 	if (first == 0.0) {
 		return second;
@@ -1332,7 +1339,7 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	// edge, so a zero-width border has zero area (snap/zeroBorder: zero stays zero), and the fill the
 	// inner rect plus what a dash gap or a translucent border colour lets through of the ring.
 	const outer = coverageFromDistance(dOuter, aa);
-	const inner = coverageFromDistance(dInner, aa);
+	let inner = coverageFromDistance(dInner, aa);
 	let ring = max(outer - inner, 0.0);
 	let under = inner;
 	let fill = filled ? boxFillAt(input, p, halfBox, aa) : input.vFill;
@@ -1351,6 +1358,21 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		}
 		fill.w = fill.w * coverage;
 	} else {
+		// CSS's inner corner keeps the outer arc's centre, an ellipse where its two sides differ. The
+		// circle above is centred in the inset rect, the same point only while all four sides match.
+		if (borders.x != borders.y || borders.y != borders.z || borders.z != borders.w) {
+			const sides = vec2f(p.x < 0.0 ? borders.x : borders.z, p.y < 0.0 ? borders.y : borders.w);
+			const arc = min(r, min(halfBox.x, halfBox.y));
+			const q = abs(p) - (halfBox - vec2f(arc));
+			const bend = vec2f(arc) - sides;
+			let edge = roundedRectDistance(innerPoint, max(halfBox - inset, vec2f(0.0)), 0.0);
+			if (min(min(q.x, q.y), min(bend.x, bend.y)) > 0.0) {
+				edge = sides.x == sides.y ? length(q) - bend.x : ellipseDistance(q, bend);
+			}
+			inner = coverageFromDistance(edge, aa);
+			ring = max(outer - inner, 0.0);
+			under = inner;
+		}
 		// vParams0.x is 1 minus the border colour's own alpha, before the node's fades it, plus 2
 		// for dashes. The faded alpha would show the fill under an opaque border as a card fades.
 		if (input.vParams0.x > 0.0) {

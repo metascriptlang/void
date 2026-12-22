@@ -463,3 +463,54 @@ test "a dashed border's gap shows the fill" {
 	}
 	assert gaps > 0;
 }
+
+// The inside of CSS's padding edge: the box inset per side, each corner a quarter ellipse with the
+// outer arc's centre.
+function insidePadding(p: Vec2f, half: Vec2f, radius: float32, borders: Vec4f): boolean {
+	if (p.x < borders.x - half.x || p.x > half.x - borders.z) { return false; }
+	if (p.y < borders.y - half.y || p.y > half.y - borders.w) { return false; }
+	const rx = radius - (p.x < 0.0 ? borders.x : borders.z);
+	const ry = radius - (p.y < 0.0 ? borders.y : borders.w);
+	const x = (Math.abs(p.x) as float32 - half.x + radius) / rx;
+	const y = (Math.abs(p.y) as float32 - half.y + radius) / ry;
+	return rx <= 0.0 || ry <= 0.0 || x <= 0.0 || y <= 0.0 || x * x + y * y <= 1.0;
+}
+
+function paddingShare(centre: Vec2f, half: Vec2f, radius: float32, borders: Vec4f): float32 {
+	let inside: int32 = 0;
+	for (let sy = 0; sy < 16; sy++) {
+		for (let sx = 0; sx < 16; sx++) {
+			const at = centre + vec2f((sx as float32 - 7.5) / 16.0, (sy as float32 - 7.5) / 16.0);
+			if (insidePadding(at, half, radius, borders)) { inside = inside + 1; }
+		}
+	}
+	return (inside as float32) / 256.0;
+}
+
+function worstInnerCorner(half: Vec2f, radius: float32, borders: Vec4f): float32 {
+	const box = boxVaryings(vec4f(radius), borders, vec4f(0.0), vec4f(0.0));
+	const v: UiVaryings = {
+		...box, vLocalHalf: vec4f(vec2f(0.0), half), vUvAa: vec4f(0.0, 0.0, 1.0, 0.0),
+		vFill: vec4f(1.0), vBorder: vec4f(0.0),
+	};
+	const arc: float32 = Math.min(radius, half.x, half.y) as float32;
+	let worst: float32 = 0.0;
+	for (let y = 0.5 - half.y; y < half.y; y += 1.0) {
+		for (let x = 0.5 - half.x; x < half.x; x += 1.0) {
+			const p = vec2f(x, y);
+			const error = Math.abs(boxColor(v, p).w - paddingShare(p, half, arc, borders)) as float32;
+			if (error > worst) { worst = error; }
+		}
+	}
+	return worst;
+}
+
+test "a border of unequal sides turns its inner corner on CSS's ellipse" {
+	const accent = worstInnerCorner(vec2f(40.0, 20.0), 12.0, vec4f(4.0, 1.0, 1.0, 1.0));
+	const heavy = worstInnerCorner(vec2f(40.0, 20.0), 12.0, vec4f(8.0, 1.0, 1.0, 1.0));
+	const circle = worstInnerCorner(vec2f(24.0, 24.0), 24.0, vec4f(4.0, 1.0, 2.0, 3.0));
+	const pill = worstInnerCorner(vec2f(40.0, 16.0), 999.0, vec4f(4.0, 1.0, 1.0, 3.0));
+	const tab = worstInnerCorner(vec2f(40.0, 20.0), 2.0, vec4f(1.0, 1.0, 1.0, 6.0));
+	console.log(`inner corner, worst error: ${accent} ${heavy} ${circle} ${pill} ${tab}`);
+	assert accent < 0.08 && heavy < 0.08 && circle < 0.08 && pill < 0.08 && tab < 0.08;
+}
