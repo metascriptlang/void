@@ -199,6 +199,20 @@ test "Truncate.End puts the ellipsis at the paragraph end, the left of a Hebrew 
 	restoreShaping(was);
 }
 
+test "a clamped Hebrew paragraph ends its last row in the ellipsis, at the left" {
+	const was = plainShaping();
+	const font = hebrewFont();
+	const text: string = (ALEF_BET_GIMEL + " ").repeat(6);
+	const room: float32 = shapedIn(text, styleOf(font, 0.0), TextDirection.Auto).glyphs[8].x;
+	const options: LineOptions = { ...PLAIN_LINES, truncate: Truncate.End, maxLines: 2 };
+	const l = laidIn(text, styleOf(font, room), TextDirection.Auto, options);
+	const last: int32 = (l.glyphs.length as int32) - 1;
+	assert (l.lines.length as int32) == 2 && l.lines[1].width <= room;
+	assert l.glyphs[last].codepoint == 0x2026 && l.bidi.levels[last] == 1;
+	for (let i = l.lines[1].firstGlyph; i < last; i++) { assert l.glyphs[last].x < l.glyphs[i].x; }
+	restoreShaping(was);
+}
+
 test "the ellipsis takes the paragraph level, not the level of the letter it replaces" {
 	const was = plainShaping();
 	const font = hebrewFont();

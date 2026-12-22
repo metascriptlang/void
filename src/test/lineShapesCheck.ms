@@ -432,6 +432,7 @@ test "one line option changed alone wraps every kept line again" {
 	const style: TextStyle = { ...STYLE, maxWidth: 60.0 };
 	const changes: LineOptions[] = [
 		{ ...PLAIN_LINES, wordBreak: true },
+		{ ...PLAIN_LINES, maxLines: 3 },
 	];
 	let cache: LineShapes = emptyLineShapes(style);
 	for (const options of changes) {
@@ -440,6 +441,30 @@ test "one line option changed alone wraps every kept line again" {
 		const plainRows: int32 = reused.lines.length as int32;
 		assert laysOutWhole(PROSE, style, options, noCells, none, noBreaks, auto, cache);
 		assert reused.width != plainWidth || (reused.lines.length as int32) != plainRows;
+	}
+}
+
+test "a clamp follows the rows above and the text below, though its own line is kept" {
+	const none: Vec<TextRun> = new Array(0);
+	const noBreaks: Vec<int32> = new Array(0);
+	const noCells: Vec<uint8> = new Array(0);
+	const style: TextStyle = { ...STYLE, maxWidth: 120.0 };
+	const texts: string[] = [
+		"alpha beta gamma delta epsilon", "alpha beta gamma delta epsilon\nbelow",
+		"above\nalpha beta gamma delta epsilon", "one\ntwo\nthree", "one\ntwo\nthree\n\n",
+		"one\ntwo\nthree\n\nfour", PROSE,
+	];
+	for (const truncate of [Truncate.End, Truncate.None, Truncate.Start, Truncate.Middle]) {
+		let cache: LineShapes = emptyLineShapes(style);
+		for (const rows of [3, 2, 1, 3]) {
+			const options: LineOptions = { ...PLAIN_LINES, truncate: truncate, maxLines: rows };
+			for (const text of texts) {
+				assert laysOutWhole(
+					text, style, options, noCells, none, noBreaks, TextDirection.Auto, cache,
+				);
+				assert (reused.lines.length as int32) <= rows;
+			}
+		}
 	}
 }
 

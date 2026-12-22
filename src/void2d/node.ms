@@ -2058,6 +2058,13 @@ export function setTruncate(this n: NodeRef, truncate: Truncate): NodeRef {
 	return n;
 }
 
+// GPUI's line_clamp; setTruncate puts the ellipsis on the last row, and 0 shows every row.
+export function setMaxLines(this n: NodeRef, rows: int32): NodeRef {
+	const index: int32 = textChanged(n, "setMaxLines");
+	setLabelLines(index, { ...labelLines(index), maxLines: rows });
+	return n;
+}
+
 export function setHangingIndent(this n: NodeRef, indent: float32): NodeRef {
 	const index: int32 = textChanged(n, "setHangingIndent");
 	setLabelLines(index, { ...labelLines(index), hangingIndent: indent });

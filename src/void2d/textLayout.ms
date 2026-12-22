@@ -114,6 +114,7 @@ export struct LineOptions {
 	hangingIndent: float32;
 	forceWidth: float32;
 	wordBreak: boolean;
+	maxLines: int32;
 }
 
 export const PLAIN_LINES: LineOptions = {
@@ -121,6 +122,7 @@ export const PLAIN_LINES: LineOptions = {
 	hangingIndent: 0.0,
 	forceWidth: 0.0,
 	wordBreak: false,
+	maxLines: 0,
 };
 
 export struct LaidGlyph {
@@ -1744,14 +1746,30 @@ function elided(
 // GPUI's truncation (line_wrapper.rs:141-446): the line keeps what fits beside an ellipsis,
 // cut only where a grapheme starts.
 function trimsBeforeEllipsis(codepoint: int32): boolean {
-	if (codepoint < 0x80) {
-		return (codepoint >= 0x09 && codepoint <= 0x0D) || codepoint == SPACE ||
-			(codepoint >= 0x21 && codepoint <= 0x2F) || (codepoint >= 0x3A && codepoint <= 0x40) ||
-			(codepoint >= 0x5B && codepoint <= 0x60) || (codepoint >= 0x7B && codepoint <= 0x7E);
-	}
-	return codepoint == 0x85 || codepoint == 0xA0 || codepoint == 0x1680 ||
+	return isWhitespace(codepoint) ||
+		(codepoint >= 0x21 && codepoint <= 0x2F) || (codepoint >= 0x3A && codepoint <= 0x40) ||
+		(codepoint >= 0x5B && codepoint <= 0x60) || (codepoint >= 0x7B && codepoint <= 0x7E);
+}
+
+function isWhitespace(codepoint: int32): boolean {
+	return (codepoint >= 0x09 && codepoint <= 0x0D) || codepoint == SPACE ||
+		codepoint == 0x85 || codepoint == 0xA0 || codepoint == 0x1680 ||
 		(codepoint >= 0x2000 && codepoint <= 0x200A) || codepoint == 0x2028 ||
 		codepoint == 0x2029 || codepoint == 0x202F || codepoint == 0x205F || codepoint == 0x3000;
+}
+
+struct RowLimit {
+	rows: int32;
+	textBelow: boolean;
+}
+
+const NO_ROW_LIMIT: RowLimit = { rows: 0, textBelow: false };
+
+function holdsText(glyphs: Readonly<Span<LaidGlyph>>, from: int32): boolean {
+	for (let k = from; k < (glyphs.length as int32); k++) {
+		if (!isWhitespace(glyphs[k].codepoint)) { return true; }
+	}
+	return false;
 }
 
 function pushTruncated(
@@ -1762,11 +1780,12 @@ function pushTruncated(
 	ref out: Vec<LaidGlyph>,
 	room: float32,
 	truncate: Truncate,
+	textBelow: boolean,
 ): void {
 	const first: int32 = out.length as int32;
 	pushLine(shaped, from, to, lineIndex, out);
 	const full: float32 = lineWidthOf(out, first);
-	if (full <= room || to <= from) { return; }
+	if (!textBelow && (full <= room || to <= from)) { return; }
 	let line: Vec<LaidGlyph> = new Array(0);
 	for (let k = first; k < (out.length as int32); k++) { line.push(out[k]); }
 	while ((out.length as int32) > first) { out.pop(); }
@@ -1802,9 +1821,10 @@ function pushTruncated(
 		}
 	}
 	for (let k = 0; k < head; k++) { out.push(line[k]); }
-	const cut: int32 = head < count ? head : count - 1;
+	const cut: int32 = head < count || textBelow ? head : count - 1;
 	const dotsX: float32 = head > 0 ? line[head - 1].x + line[head - 1].advance : 0.0;
-	const run: int32 = head > 0 ? line[head - 1].run : line[tail < count ? tail : count - 1].run;
+	const beside: int32 = head > 0 ? head - 1 : tail < count ? tail : Math.max(count - 1, 0);
+	const run: int32 = shaped.glyphs[from + beside].run;
 	out.push(elided(shaped, from + cut, dotsX, lineIndex, run));
 	if (tail < count) {
 		const shift: float32 = dotsX + dots - line[tail].x;
@@ -1862,7 +1882,8 @@ function constraintBox(
 function wrapsAt(
 	shaped: ShapedText, style: TextStyle, options: LineOptions, cellWidths: Readonly<Span<uint8>>,
 ): boolean {
-	const wrapping: boolean = style.maxWidth > 0.0 && options.truncate == Truncate.None &&
+	const flows: boolean = options.truncate == Truncate.None || options.maxLines > 0;
+	const wrapping: boolean = style.maxWidth > 0.0 && flows &&
 		!fitsUnbroken(shaped, style.maxWidth, options.forceWidth, cellWidths);
 	const count: int32 = shaped.glyphs.length as int32;
 	if (wrapping && count > 0 && (shaped.breaks.length as int32) == 0) {
@@ -1882,6 +1903,7 @@ export struct WrapKey {
 	lineSpacing: float32;
 	lineHeight: float32;
 	options: LineOptions;
+	limit: RowLimit;
 	cells: Vec<uint8>;
 	constraints: Vec<uint8>;
 	bidi: boolean;
@@ -1905,7 +1927,7 @@ function emptyWrap(): LineWrap {
 	return {
 		key: {
 			valid: false, maxWidth: 0.0, lineSpacing: 0.0, lineHeight: 0.0, options: PLAIN_LINES,
-			cells: new Array(0), constraints: new Array(0), bidi: false,
+			limit: NO_ROW_LIMIT, cells: new Array(0), constraints: new Array(0), bidi: false,
 		},
 		glyphs: new Array(0),
 		bidi: {
@@ -1951,17 +1973,22 @@ function wrapParagraph(
 	constraintWidths: Readonly<Span<uint8>>,
 	cellBox: CellMetrics,
 	wrapping: boolean,
+	limit: RowLimit,
 	primary: int32,
 	into: LineWrap,
 ): void {
 	const count: int32 = shaped.glyphs.length as int32;
-	const truncating: boolean = style.maxWidth > 0.0 && options.truncate != Truncate.None;
+	const elides: boolean = options.truncate != Truncate.None;
 	let lineStart: int32 = start;
-	let continuation: boolean = false;
+	let row: int32 = 0;
 	while (true) {
-		const indent: float32 = continuation ? options.hangingIndent : 0.0;
-		const room: float32 = style.maxWidth - indent;
-		const lineBreak: LineBreak = wrapping
+		const indent: float32 = row > 0 ? options.hangingIndent : 0.0;
+		row = row + 1;
+		const last: boolean = row == limit.rows;
+		const truncating: boolean = elides &&
+			(last ? options.forceWidth <= 0.0 : limit.rows == 0 && style.maxWidth > 0.0);
+		const room: float32 = style.maxWidth > 0.0 ? style.maxWidth - indent : Infinity as float32;
+		const lineBreak: LineBreak = wrapping && !truncating
 			? breakAfter(shaped, lineStart, paragraphEnd, room, options, cellWidths)
 			: { end: paragraphEnd, next: paragraphEnd };
 		const end: int32 = lineBreak.end;
@@ -1969,7 +1996,8 @@ function wrapParagraph(
 		const firstGlyph: int32 = into.glyphs.length as int32;
 		if (truncating) {
 			pushTruncated(
-				shaped, lineStart, end, lineIndex, into.glyphs, style.maxWidth, options.truncate,
+				shaped, lineStart, end, lineIndex, into.glyphs, room,
+				limit.textBelow ? Truncate.End : options.truncate, limit.textBelow,
 			);
 		} else {
 			pushLine(shaped, lineStart, end, lineIndex, into.glyphs);
@@ -2009,9 +2037,8 @@ function wrapParagraph(
 		});
 		if (indent + lineWidth > into.width) { into.width = indent + lineWidth; }
 		into.top = into.top + height + style.lineSpacing;
-		if (lineBreak.next >= paragraphEnd) { break; }
+		if (last || lineBreak.next >= paragraphEnd) { break; }
 		lineStart = lineBreak.next;
-		continuation = true;
 	}
 }
 
@@ -2055,11 +2082,15 @@ export function wrapOnGrid(
 	let start: int32 = 0;
 	while (true) {
 		const paragraphEnd: int32 = paragraphEndFrom(shaped, start);
+		const limit: RowLimit = options.maxLines <= 0 ? NO_ROW_LIMIT : {
+			rows: options.maxLines - (rows.rows.length as int32),
+			textBelow: holdsText(shaped.glyphs, paragraphEnd),
+		};
 		wrapParagraph(
 			shaped, start, paragraphEnd, style, options, cellWidths, constraintWidths, cellBox, wrapping,
-			primary, rows,
+			limit, primary, rows,
 		);
-		if (paragraphEnd >= count) { break; }
+		if (paragraphEnd >= count || (rows.rows.length as int32) == options.maxLines) { break; }
 		start = paragraphEnd + 1;
 	}
 	return laidOut(rows, style, primary);
@@ -2077,13 +2108,14 @@ function wrapHolds(
 	key: Readonly<WrapKey>,
 	style: TextStyle,
 	options: LineOptions,
+	limit: RowLimit,
 	cells: Readonly<Span<uint8>>,
 	constraints: Readonly<Span<uint8>>,
 	bidi: boolean,
 ): boolean {
 	return key.valid && key.maxWidth == style.maxWidth && key.lineSpacing == style.lineSpacing &&
 		key.lineHeight == style.lineHeight &&
-		key.options == options && key.bidi == bidi &&
+		key.options == options && key.limit == limit && key.bidi == bidi &&
 		sameCells(key.cells, cells) && sameCells(key.constraints, constraints);
 }
 
@@ -2091,6 +2123,7 @@ function wrapLine(
 	shaped: ShapedText,
 	style: TextStyle,
 	options: LineOptions,
+	limit: RowLimit,
 	cells: Readonly<Span<uint8>>,
 	constraints: Readonly<Span<uint8>>,
 	bidi: boolean,
@@ -2119,7 +2152,7 @@ function wrapLine(
 	const wrapping: boolean = wrapsAt(shaped, style, options, cells);
 	wrapParagraph(
 		shaped, 0, paragraphEndFrom(shaped, 0), style, options, cells, constraints,
-		constraintBox(primary, style, options, constraints), wrapping, primary, rows,
+		constraintBox(primary, style, options, constraints), wrapping, limit, primary, rows,
 	);
 	if (bidi) { shaped.bidi = move held; }
 	let kept: Vec<uint8> = new Array(0);
@@ -2128,7 +2161,7 @@ function wrapLine(
 	for (const c of constraints) { keptConstraints.push(c); }
 	rows.key = {
 		valid: true, maxWidth: style.maxWidth, lineSpacing: style.lineSpacing,
-		lineHeight: style.lineHeight, options: options,
+		lineHeight: style.lineHeight, options: options, limit: limit,
 		cells: kept, constraints: keptConstraints, bidi: bidi,
 	};
 	rowInk(rows);
@@ -2144,6 +2177,7 @@ function sharedWrap(
 	cached: CachedShape,
 	style: TextStyle,
 	options: LineOptions,
+	limit: RowLimit,
 	cells: Readonly<Span<uint8>>,
 	constraints: Readonly<Span<uint8>>,
 	bidi: boolean,
@@ -2151,7 +2185,7 @@ function sharedWrap(
 	syncShapeEpoch();
 	for (let k: int32 = 0; k < (cached.wraps.length as int32); k++) {
 		const slot: WrapSlot = cached.wraps[k];
-		if (liveWrap(slot) && wrapHolds(slot.wrap.key, style, options, cells, constraints, bidi)) {
+		if (liveWrap(slot) && wrapHolds(slot.wrap.key, style, options, limit, cells, constraints, bidi)) {
 			cached.wraps[k].generation = shapeGeneration;
 			return slot.wrap;
 		}
@@ -2176,16 +2210,17 @@ function keepWrap(cached: CachedShape, wrap: LineWrap): void {
 	shaped: ShapedText,
 	style: TextStyle,
 	options: LineOptions,
+	limit: RowLimit,
 	cells: Readonly<Span<uint8>>,
 	constraints: Readonly<Span<uint8>>,
 	bidi: boolean,
 	direction: TextDirection,
 	primary: int32,
 ): LineWrap {
-	const shared: LineWrap | null = sharedWrap(cached, style, options, cells, constraints, bidi);
+	const shared: LineWrap | null = sharedWrap(cached, style, options, limit, cells, constraints, bidi);
 	if (shared !== null) { return shared; }
 	const fresh: LineWrap = emptyWrap();
-	wrapLine(shaped, style, options, cells, constraints, bidi, direction, primary, fresh);
+	wrapLine(shaped, style, options, limit, cells, constraints, bidi, direction, primary, fresh);
 	keepWrap(cached, fresh);
 	return fresh;
 }
@@ -2200,6 +2235,13 @@ function sameRunIndices(shapes: LineShapes, li: int32, from: int32): boolean {
 		if (shapes.runMap[k] != shapes.writtenRuns[from + k - start]) { return false; }
 	}
 	return true;
+}
+
+function textFrom(shapes: Readonly<LineShapes>, line: int32): boolean {
+	for (let li = line; li < (shapes.lines.length as int32); li++) {
+		if (holdsText(shapes.lines[li].shaped.glyphs, 0)) { return true; }
+	}
+	return false;
 }
 
 // GPUI's WrappedLineLayout (line_layout.rs:277), cached with its wrap width per line
@@ -2243,16 +2285,20 @@ export function wrapLines(
 	let glyphBase: int32 = 0;
 	let rowBase: int32 = 0;
 	for (let li: int32 = 0; li < count; li++) {
+		if (options.maxLines > 0 && rowBase >= options.maxLines) { break; }
 		const shaped: ShapedText = shapes.lines[li].shaped;
 		const cells: Readonly<Span<uint8>> =
 			cellWidths[(gridded ? bytes : 0)..(gridded ? bytes + shaped.bytes : 0)];
 		const constraints: Readonly<Span<uint8>> =
 			constraintWidths[(constrained ? bytes : 0)..(constrained ? bytes + shaped.bytes : 0)];
 		const bidi: boolean = anyBidi && (shaped.bidi.paragraphs.length as int32) == 0;
-		if (!wrapHolds(shapes.lines[li].wrap.key, style, options, cells, constraints, bidi)) {
+		const limit: RowLimit = options.maxLines <= 0 ? NO_ROW_LIMIT : {
+			rows: options.maxLines - rowBase, textBelow: textFrom(shapes, li + 1),
+		};
+		if (!wrapHolds(shapes.lines[li].wrap.key, style, options, limit, cells, constraints, bidi)) {
 			shapes.lines[li].wrap = missedWrap(
-				shapes.lines[li].cached, shaped, style, options, cells, constraints, bidi, shapes.direction,
-				primary,
+				shapes.lines[li].cached, shaped, style, options, limit, cells, constraints, bidi,
+				shapes.direction, primary,
 			);
 		}
 		const wrap: LineWrap = shapes.lines[li].wrap;
@@ -2325,7 +2371,7 @@ export function wrapLines(
 	}
 	out.glyphs.length = glyphBase;
 	out.lines.length = rowBase;
-	shapes.written.shrink(count);
+	shapes.written.shrink(shapes.rowStarts.length as int32);
 	shapes.writtenRuns.length = 0;
 	for (const r of shapes.runMap) { shapes.writtenRuns.push(r); }
 	alignLines(out.glyphs, out.lines, style, out.width);

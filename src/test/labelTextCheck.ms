@@ -737,6 +737,41 @@ test "a label's line height moves its rows and its baseline and looks no glyph u
 	n.dispose();
 }
 
+test "a clamped label places only its rows, and all of them again once the clamp goes" {
+	const world: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
+	const text: string = "alpha beta\ngamma\ndelta";
+	const index = shaped(text);
+	const fresh = shaped(text);
+	const style: TextStyle = { ...labelTexts[index].style, maxWidth: 40.0 };
+	placeLabel(index, world, 1.0);
+	setLabelLines(index, { ...PLAIN_LINES, maxLines: 2, truncate: Truncate.End });
+	shapeLabel(index, text, style);
+	placeLabel(index, world, 1.0);
+	const l = labelTexts[index].layout;
+	assert (l.lines.length as int32) == 2 && l.lines[1].top + l.lines[1].height == l.height;
+	assert labelTexts[index].placed.length < labelTexts[fresh].layout.glyphs.length;
+	setLabelLines(index, PLAIN_LINES);
+	shapeLabel(index, text, style);
+	placeLabel(index, world, 1.0);
+	shapeLabel(fresh, text, style);
+	placeLabel(fresh, world, 1.0);
+	assert samePlaced(index, fresh);
+	releaseLabelText(fresh);
+	releaseLabelText(index);
+}
+
+test "setMaxLines and setWordBreak reach the label's rows" {
+	const n = s.label("aa bb cc dd", 13.0, rgba(1.0, 1.0, 1.0, 1.0)).setMaxWidth(30.0);
+	const rows: int32 = n.textLayout().lines.length as int32;
+	n.setMaxLines(1);
+	assert rows > 1 && (n.textLayout().lines.length as int32) == 1;
+	n.setMaxLines(0).setText("abcdefghij");
+	assert (n.textLayout().lines.length as int32) == 1;
+	n.setWordBreak(true);
+	assert (n.textLayout().lines.length as int32) > 1 && n.textWidth() <= 30.0;
+	n.dispose();
+}
+
 test "a label's line options reach its layout, and its hit tests read it" {
 	const n = s.label("aa bb cc dd", 13.0, rgba(1.0, 1.0, 1.0, 1.0));
 	n.setMaxWidth(30.0);

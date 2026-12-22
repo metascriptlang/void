@@ -473,6 +473,104 @@ test "wordBreak on a cell grid breaks at the cell the row ends in" {
 	assert l.splitText("abcdefg") == "abc\ndef\ng";
 }
 
+function clamp(rows: int32, truncate: Truncate): LineOptions {
+	return { ...PLAIN_LINES, maxLines: rows, truncate: truncate };
+}
+
+function dotsOn(l: TextLayout, li: int32): int32 {
+	const line = l.lines[li];
+	for (let k = 0; k < line.glyphCount; k++) {
+		if (l.glyphs[line.firstGlyph + k].codepoint == 0x2026) { return k; }
+	}
+	return -1;
+}
+
+const WORDS: string = "aa bb cc dd ee ff";
+
+function twoWords(): float32 {
+	return widthOf("aa bb", style()) + 1.5;
+}
+
+test "maxLines keeps that many rows and ends the last in an ellipsis that fits the box" {
+	const room: float32 = twoWords();
+	const free = wrapped(WORDS, room, PLAIN_LINES);
+	const l = wrapped(WORDS, room, clamp(2, Truncate.End));
+	assert (free.lines.length as int32) == 3 && (l.lines.length as int32) == 2;
+	assert dotsOn(l, 0) == -1 && l.lines[0].width == free.lines[0].width;
+	const last = l.lines[1];
+	assert dotsOn(l, 1) == last.glyphCount - 1 && last.width <= room;
+	assert l.glyphs[last.firstGlyph].codepoint == "c".code;
+	assert approx(l.height, 2.0 * free.lines[0].height);
+	const whole = wrapped(WORDS, room, clamp(3, Truncate.End));
+	assert (whole.glyphs.length as int32) == (free.glyphs.length as int32) && dotsOn(whole, 2) == -1;
+}
+
+test "a clamp of one row truncates as setTruncate alone does, a word wider than the box included" {
+	for (const mode of [Truncate.End, Truncate.Start, Truncate.Middle]) {
+		const alone = wrapped("abcdefghij", 30.0, { ...PLAIN_LINES, truncate: mode });
+		const l = wrapped("abcdefghij", 30.0, clamp(1, mode));
+		assert l.glyphs.length == alone.glyphs.length && l.width == alone.width;
+		assert dotsOn(l, 0) == dotsOn(alone, 0) && l.lines[0].indexEnd == alone.lines[0].indexEnd;
+	}
+}
+
+test "Start and Middle elide inside the last row, whose end stays the text's" {
+	const room: float32 = twoWords();
+	const start = wrapped(WORDS, room, clamp(2, Truncate.Start));
+	const middle = wrapped(WORDS, room, clamp(2, Truncate.Middle));
+	assert (start.lines.length as int32) == 2 && (middle.lines.length as int32) == 2;
+	assert dotsOn(start, 1) == 0 && dotsOn(middle, 1) > 0;
+	for (const l of [start, middle]) {
+		assert l.glyphs[(l.glyphs.length as int32) - 1].codepoint == "f".code;
+		assert l.lines[1].width <= room + 0.01;
+	}
+}
+
+test "hard rows count too, and only text below the last row puts an ellipsis on it" {
+	const cut = wrapped("aa\nbb\ncc", 0.0, clamp(2, Truncate.End));
+	assert (cut.lines.length as int32) == 2 && dotsOn(cut, 1) == 2;
+	const blank = wrapped("aa\nbb\n \n", 0.0, clamp(2, Truncate.End));
+	assert (blank.lines.length as int32) == 2 && dotsOn(blank, 1) == -1;
+	const empty = wrapped("aa\n\ncc", 0.0, clamp(2, Truncate.End));
+	assert empty.lines[1].glyphCount == 1 && dotsOn(empty, 1) == 0;
+	const head = wrapped("aa\nbb", 0.0, clamp(1, Truncate.Start));
+	assert dotsOn(head, 0) == 2;
+}
+
+test "a click past the ellipsis of a clamp lands where one past setTruncate's does, at the row's end" {
+	const room: float32 = twoWords();
+	const alone = wrapped(WORDS, room, { ...PLAIN_LINES, truncate: Truncate.End });
+	assert alone.indexAt(1000.0, 1.0) == WORDS.length;
+	const l = wrapped(WORDS, room, clamp(2, Truncate.End));
+	assert (l.lines.length as int32) == 2;
+	const last = l.lines[1];
+	assert l.indexAt(1000.0, last.top + 1.0) == WORDS.length && last.indexEnd == WORDS.length;
+	assert l.lineBoxAt(WORDS.length).top == last.top;
+	assert approx(l.xForIndex(WORDS.length), last.width);
+}
+
+test "maxLines without a truncation drops the rows below and puts no click in them" {
+	const room: float32 = twoWords();
+	const l = wrapped(WORDS + "\ngg", room, clamp(2, Truncate.None));
+	assert (l.lines.length as int32) == 2 && dotsOn(l, 1) == -1;
+	assert l.splitText(WORDS) == "aa bb\ncc dd";
+	assert l.indexAt(1000.0, 1000.0) == 11;
+}
+
+test "a clamped row leaves room for its hanging indent" {
+	const room: float32 = twoWords();
+	const l = wrapped(WORDS, room, { ...clamp(2, Truncate.End), hangingIndent: 12.0 });
+	assert (l.lines.length as int32) == 2 && l.lines[1].x == 12.0;
+	assert 12.0 + l.lines[1].width <= room;
+}
+
+test "a clamp on a cell grid cuts at the last cell that fits, with no ellipsis" {
+	const l = wrapped("ab cd ef gh", 50.0, { ...clamp(2, Truncate.End), forceWidth: 10.0 });
+	assert l.splitText("ab cd ef gh") == "ab cd\nef gh" && dotsOn(l, 1) == -1;
+	const cut = wrapped("ab cd ef gh", 50.0, { ...clamp(1, Truncate.End), forceWidth: 10.0 });
+	assert cut.splitText("ab cd ef gh") == "ab cd" && dotsOn(cut, 0) == -1;
+}
+
 test "a hanging indent moves every continuation line, not the first" {
 	const room: float32 = widthOf("aa bb", style());
 	const l = wrapped("aa bb cc dd", room, { ...PLAIN_LINES, hangingIndent: 12.0 });
