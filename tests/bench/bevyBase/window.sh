@@ -1,5 +1,5 @@
 #!/bin/bash
-# One window of the Bevy baseline rows S1, S2 and U2, run from the void tree root on a Mac (one run-remote --mac job):
+# One window of the Bevy baseline rows S1, S2, U2 and T3, run from the void tree root on a Mac (one run-remote --mac job):
 #   run-remote.sh --mac --cores 3 --job "bench: window" -- bash -c 'BEVY=$HOME/work/bevy-2bddbdfd7 BEVY_BIN=$BEVY/target/release/examples; export BEVY BEVY_BIN; sh tests/bench/bevyBase/window.sh <rounds> <seconds> ["S1 S2 U2"]'
 # Valid only when the output starts with "run-remote: m1m". Rounds and seconds are arguments, because a SECONDS variable in
 # the environment is bash's own timer. The rows run as:
@@ -7,6 +7,7 @@
 #       trace.sh on the first pair, once (FT_FRAMES under 300 leaves frameTrace.py no complete frame to report)
 #   S2  base noswitch slots4 (BENCH_TEXTURES=4, spriteVariantAb.sh) and void-mixed100k bevy-mixed100k
 #   U2  void-uiDefault bevy-uiDefault
+#   T3  the six text arms of run.sh, only when named
 # run.sh and spriteVariantAb.sh each rotate their arms by round. The last block gives each arm's median over the rounds.
 set -eu
 ROUNDS="$1"; SECS="$2"
@@ -32,10 +33,12 @@ for row in $ROWS; do
 		( export BENCH_TEXTURES=4; step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base noswitch slots4 ) ;;
 	U2)
 		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-uiDefault bevy-uiDefault ;;
+	T3)
+		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-manyGlyphs bevy-manyGlyphs void-manyGlyphsRecompute bevy-manyGlyphsRecompute void-textPipeline bevy-textPipeline ;;
 	S1fs)
 		step sh "$HERE/run.sh" "$ROUNDS" "$SECS" void-sprites100k bevy-sprites100k
 		step sh "$HERE/../spriteVariantAb.sh" "$ROUNDS" "$SECS" 100000 base bevyfs ;;
-	*) echo "window.sh: unknown row $row (S1, S1fs, S2, U2)" >&2; exit 2 ;;
+	*) echo "window.sh: unknown row $row (S1, S1fs, S2, U2, T3)" >&2; exit 2 ;;
 	esac
 done
 
