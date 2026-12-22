@@ -489,14 +489,14 @@ function environmentAlong(b: LitBindings, direction: Vec3f, normal: Vec3f, rough
 }
 
 // RE_IndirectDiffuse_Physical and RE_IndirectSpecular_Physical under the attached environment, or the
-// flat ambient when none is, which lights the diffuse part only as pbrAmbient does.
+// flat ambient when none is, which is reflected too (lights_pars_begin.glsl.js getIndirectLightRadiance).
 function physicalIndirect(s: PhysicalSurface, b: LitBindings, occlusion: float32): PhysicalLight {
 	const turn = b.frameParams.envParams;
 	const nv = saturate(dot(s.normal, s.eye));
 	let irradiance = srgbToLinear(b.lightParams.ambient.rgb);
 	let behind = irradiance;
-	let radiance = vec3f(0.0);
-	let coatRadiance = vec3f(0.0);
+	let radiance = irradiance;
+	let coatRadiance = irradiance;
 	if (turn.x > 0.0) {
 		irradiance = textureSampleLevel(b.envDiffuse, b.envSampler, turnedToMap(s.normal, turn), 0.0).rgb *
 			turn.x;
