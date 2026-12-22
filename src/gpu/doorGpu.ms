@@ -669,7 +669,8 @@ export function doorRegisterReflectedPrograms(
 	return base;
 }
 
-function derivedProgram(program: int32, record: DoorProgram): DoorProgram {
+function deriveProgram(program: int32): void {
+	const record = programs[program];
 	const reflected = record.reflection(record.index);
 	let uniformMask: uint32 = 0;
 	let textureMask: uint32 = 0;
@@ -693,7 +694,7 @@ function derivedProgram(program: int32, record: DoorProgram): DoorProgram {
 			storageMask |= (1 as uint32) << (binding.binding as uint32);
 		}
 	}
-	const out: DoorProgram = {
+	programs[program] = {
 		...record,
 		derived: true,
 		uniformMask,
@@ -702,16 +703,14 @@ function derivedProgram(program: int32, record: DoorProgram): DoorProgram {
 		samplerMask,
 		storageMask,
 	};
-	programs[program] = out;
-	return out;
 }
 
-function programAt(program: int32): DoorProgram {
+function programPlace(program: int32): int32 {
 	if (program < 0 || program >= (programs.length as int32)) {
 		stop("unregistered program id " + String(program));
 	}
-	const record = programs[program];
-	return record.derived ? record : derivedProgram(program, record);
+	if (!programs[program].derived) { deriveProgram(program); }
+	return program;
 }
 
 function layoutAt(layout: int32): DoorLayout {
@@ -723,23 +722,23 @@ function layoutAt(layout: int32): DoorLayout {
 
 export function doorProgramCount(): int32 { return programs.length as int32; }
 export function doorLayoutCount(): int32 { return layouts.length as int32; }
-export function doorProgramLayout(program: int32): int32 { return programAt(program).layout; }
+export function doorProgramLayout(program: int32): int32 { return programs[programPlace(program)].layout; }
 export function doorUniformSlotMask(program: int32): uint32 {
-	return programAt(program).uniformMask;
+	return programs[programPlace(program)].uniformMask;
 }
 export function doorTextureSlotMask(program: int32): uint32 {
-	return programAt(program).textureMask;
+	return programs[programPlace(program)].textureMask;
 }
 export function doorSamplerSlotMask(program: int32): uint32 {
-	return programAt(program).samplerMask;
+	return programs[programPlace(program)].samplerMask;
 }
 export function doorStorageSlotMask(program: int32): uint32 {
-	return programAt(program).storageMask;
+	return programs[programPlace(program)].storageMask;
 }
 
 export function doorUniformBlockBytes(program: int32, slot: int32): int32 {
 	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { return 0; }
-	return programAt(program).uniformBytes[slot];
+	return programs[programPlace(program)].uniformBytes[slot];
 }
 
 function formatFloats(format: GPUVertexFormat): int32 {
@@ -771,7 +770,7 @@ export function doorLayoutPerInstance(layout: int32, buffer: int32): int32 {
 // ---- resources ----
 
 @noinline export function doorMakeShader(program: int32): uint32 {
-	const record = programAt(program);
+	const record = programs[programPlace(program)];
 	const module = device.createShaderModule(record.source(record.index));
 	if (module.id == 0) { return 0; }
 	shaders.push({ module, program });
@@ -928,7 +927,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 
 @noinline export function doorMakePipeline(description: PipelineDescriptor): uint32 {
 	const program = shaderProgram(description.shader);
-	const reflected = programAt(program);
+	const reflected = programs[programPlace(program)];
 	const layout = layoutAt(description.layout);
 	const state = description.state;
 	const srcColor = BLEND_FACTORS[state.blendSource as int32];
