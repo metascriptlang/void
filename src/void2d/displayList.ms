@@ -409,6 +409,7 @@ export interface DrawContext2D {
 	paintedSmooth: boolean;
 	paintedGeneration: int32;
 	paintedTextures: int32;
+	paintedFonts: int32;
 	targetsPending: boolean;
 	uploadAll: boolean;
 	dirtyVertices: boolean;
@@ -542,6 +543,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		paintedSmooth: false,
 		paintedGeneration: 0,
 		paintedTextures: 0,
+		paintedFonts: 0,
 		targetsPending: false,
 		uploadAll: false,
 		dirtyVertices: false,

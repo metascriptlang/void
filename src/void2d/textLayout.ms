@@ -1090,6 +1090,7 @@ export interface LineShapes {
 	style: TextStyle;
 	shaping: boolean;
 	direction: TextDirection;
+	fontEpoch: int32;
 	lines: Vec<ShapedLine>;
 	runMap: Vec<int32>;
 	runMapStarts: Vec<int32>;
@@ -1099,8 +1100,8 @@ export interface LineShapes {
 
 export function emptyLineShapes(style: TextStyle): LineShapes {
 	return {
-		style: style, shaping: false, direction: TextDirection.Auto, lines: new Array(0),
-		runMap: new Array(0), runMapStarts: new Array(0), glyphStarts: new Array(0), rowStarts: new Array(0),
+		style: style, shaping: false, direction: TextDirection.Auto, fontEpoch: fontResolutionEpoch(),
+		lines: new Array(0), runMap: new Array(0), runMapStarts: new Array(0), glyphStarts: new Array(0), rowStarts: new Array(0),
 	};
 }
 
@@ -1267,7 +1268,9 @@ export function shapeLines(
 	ref cache: LineShapes,
 ): Result<void, TextError> {
 	const shaping: boolean = textShapingOn();
-	const reusable: boolean = cache.shaping == shaping && cache.direction == direction &&
+	const fontEpoch: int32 = fontResolutionEpoch();
+	const reusable: boolean = cache.fontEpoch == fontEpoch &&
+		cache.shaping == shaping && cache.direction == direction &&
 		cache.style.font == style.font && cache.style.size == style.size &&
 		cache.style.letterSpacing == style.letterSpacing;
 	const cached: int32 = reusable ? cache.lines.length as int32 : 0;
@@ -1380,6 +1383,7 @@ export function shapeLines(
 	cache.style = style;
 	cache.shaping = shaping;
 	cache.direction = direction;
+	cache.fontEpoch = fontEpoch;
 	cache.lines = lines;
 	return Result.ok(null);
 }

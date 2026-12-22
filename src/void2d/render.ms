@@ -438,7 +438,7 @@ function drawScaleGrid(
 function shapeIfChanged(s: Scene2D, i: int32): void {
 	const payload: int32 = s.payloads[i];
 	const shaped: LabelText = labelTexts[payload];
-	if (!shaped.stale) {
+	if (!shaped.stale && !shaped.fontsChanged()) {
 		refreshSelection(shaped);
 		return;
 	}

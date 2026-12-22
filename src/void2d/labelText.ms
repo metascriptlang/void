@@ -51,7 +51,7 @@ import {
 	isSpriteFace,
 } from "./face";
 import { TextDirection } from "./textDirection";
-import { DEFAULT_FONT, fontFace } from "./font";
+import { DEFAULT_FONT, fontFace, fontResolutionEpoch } from "./font";
 import { Transform2D, Color } from "./types";
 import { Clip, NO_CLIP } from "./displayList";
 
@@ -368,9 +368,15 @@ export function releaseLabelText(index: int32): void {
 	freeLabelTexts.push(index);
 }
 
+// A font that arrived since the text was shaped may draw it with another face, so it is laid out
+// again, as Flutter's paragraphs are (systemFontsDidChange, rendering/paragraph.dart:881).
+export function fontsChanged(this entry: LabelText): boolean {
+	return entry.lineShapes.fontEpoch != fontResolutionEpoch();
+}
+
 function shapeStale(entry: LabelText, text: string, style: TextStyle): boolean {
 	const shapedWith: TextStyle = entry.lineShapes.style;
-	return entry.reshape || (entry.lineShapes.lines.length as int32) == 0 ||
+	return entry.reshape || entry.fontsChanged() || (entry.lineShapes.lines.length as int32) == 0 ||
 		!text.equals(entry.shapedText) ||
 		entry.shapedWithShaping != textShapingOn() || style.font != shapedWith.font ||
 		style.size != shapedWith.size || style.letterSpacing != shapedWith.letterSpacing;
