@@ -324,7 +324,7 @@ function litFacing(toward: boolean, normalBias: float32): float32 {
 	const x: float32 = radial * RECEIVER.x / RECEIVER_DISTANCE;
 	const depth: float32 = ndcOf(viewsOf(values)[0].viewProj, LIGHT_AT + vec3(x, 0, 0)).z;
 	const at: Vec3f = vec3f(LIGHT_AT.x, LIGHT_AT.y, LIGHT_AT.z) + RECEIVER;
-	const normal: Vec3f = RECEIVER * ((toward ? -1.0 : 1.0) / RECEIVER_DISTANCE);
+	const normal: Vec3f = RECEIVER * (((toward ? -1.0 : 1.0) / RECEIVER_DISTANCE) as float32);
 	return cubeShadowAt(at, normal, pointBindings(values, 1.0, depth, 0.0, normalBias));
 }
 
