@@ -3,7 +3,7 @@ import { Buffer } from "std/core/buffer";
 import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
 import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
-import { resolveUrls } from "../loader/file";
+import { loadFile, releaseFile, resolveUrls } from "../loader/file";
 import { composeTransform, inverseAffine } from "../math/math3d";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
 import { GltfEntry, gltfCache, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
@@ -262,5 +262,33 @@ test "a document of two buffer files settles once in a frame while something els
 		assert heard == 1 && entry.state == LoadState.Ready && dataOf(entry).meshes.length == 1;
 		entry.releaseGltf();
 		stalled.letGo();
+	}
+}
+
+when (!emcc && !js) {
+	test "the frame that finds a document's file arrived does not decode it" {
+		for (const url of [GLB, SPLIT]) {
+			const file = loadFile(url);
+			await settled(file);
+			const entry = loadGltfFile(url);
+			assert entry.loadState() == LoadState.Pending && entry.data === null;
+			await settled(entry);
+			assert dataOf(entry).meshes.length > 0;
+			entry.releaseGltf();
+			releaseFile(file);
+		}
+	}
+
+	test "a document let go while it is decoded is forgotten, and loads again" {
+		const file = loadFile(GLB);
+		await settled(file);
+		const gone = loadGltfFile(GLB);
+		assert gone.loadState() == LoadState.Pending;
+		gone.releaseGltf();
+		const again = loadGltfFile(GLB);
+		await settled(again);
+		assert again !== gone && gone.data === null && dataOf(again).meshes.length == 5;
+		again.releaseGltf();
+		releaseFile(file);
 	}
 }
