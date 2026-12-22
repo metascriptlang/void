@@ -406,3 +406,36 @@ test "a box with no corner, border, dash, gradient or shadow shades as the full 
 	assert near(boxColor(plain, vec2f(0.0)), vec4f(0.12, 0.24, 0.36, 0.6));
 	assert boxColor(plain, vec2f(9.0, 0.0)) == vec4f(0.0);
 }
+
+function linearBox(angle: float32, half: Vec2f, fromStop: float32, toStop: float32): UiVaryings {
+	const v = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 1.0, 1.0));
+	return {
+		...v, vLocalHalf: vec4f(0.0, 0.0, half.x, half.y), vParams1: vec4f(angle, fromStop, toStop, 0.0),
+		vFill: vec4f(1.0, 0.0, 0.0, 1.0),
+	};
+}
+
+test "a linear fill keeps its CSS angle in a wide and a tall box, and ends at the corners" {
+	for (const half of [vec2f(100.0, 25.0), vec2f(25.0, 100.0), vec2f(60.0, 60.0)]) {
+		const v = linearBox(45.0, half, 0.0, 1.0);
+		const middle = boxColor(v, vec2f(0.0));
+		assert near(middle, vec4f(0.5, 0.0, 0.5, 1.0));
+		for (const along of [-20.0, -7.0, 11.0, 20.0]) {
+			assert near(boxColor(v, vec2f(along as float32)), middle);
+		}
+		const inset = vec2f(half.x - 2.0, 2.0 - half.y);
+		const toward = 1.0 - 2.0 / (half.x + half.y);
+		assert near(boxColor(v, inset), vec4f(1.0 - toward, 0.0, toward, 1.0));
+		assert near(boxColor(v, vec2f(0.0) - inset), vec4f(toward, 0.0, 1.0 - toward, 1.0));
+	}
+}
+
+test "a linear fill along an axis runs edge to edge, and equal stops switch at the stop" {
+	const right = linearBox(90.0, vec2f(100.0, 25.0), 0.0, 1.0);
+	assert near(boxColor(right, vec2f(-50.0, 10.0)), vec4f(0.75, 0.0, 0.25, 1.0));
+	const up = linearBox(0.0, vec2f(100.0, 25.0), 0.0, 1.0);
+	assert near(boxColor(up, vec2f(60.0, -12.5)), vec4f(0.25, 0.0, 0.75, 1.0));
+	const hard = linearBox(90.0, vec2f(100.0, 25.0), 0.5, 0.5);
+	assert near(boxColor(hard, vec2f(-1.0, 0.0)), vec4f(1.0, 0.0, 0.0, 1.0));
+	assert near(boxColor(hard, vec2f(1.0, 0.0)), vec4f(0.0, 0.0, 1.0, 1.0));
+}

@@ -936,25 +936,19 @@ export function overCoverage(a: Vec4f, b: Vec4f, coverage: float32): Vec4f {
 	return vec4f(alpha > 0.0 ? rgb / alpha : vec3f(0.0), alpha);
 }
 
-// GPUI's gradient_color (shaders.wgsl:430-516) in local units: vParams0.y the fill kind (1 linear,
-// 2 slash, 3 checker), vParams0.z the space plus 2 for dither, vFill and vExtra the two colours,
-// already Oklab for an Oklab gradient (uiVs). Pattern edges ramp over aa, where GPUI's ramp is
-// one device pixel.
+// GPUI's background_color (shaders.wgsl:443 @a923622) in local units: vParams0.y the fill kind
+// (1 linear, 2 slash, 3 checker), vParams0.z the space plus 2 for dither, vFill and vExtra the two
+// colours, already Oklab for an Oklab gradient (uiVs). Pattern edges ramp over aa, where GPUI's
+// ramp is one device pixel.
 function boxFillAt(input: UiInput, p: Vec2f, half: Vec2f, aa: float32): Vec4f {
 	const kind = (input.vParams0.y + 0.5) as int32;
 	const params = input.vParams1;
 	const corner = p + half;
 	if (kind == 1) {
 		const angle = (floorMod(params.x, 360.0) - 90.0) * 0.017453292519943295;
-		let direction = vec2f(cos(angle), sin(angle));
-		const size = max(half * 2.0, vec2f(1e-6));
-		if (size.x > size.y) {
-			direction.y *= size.y / size.x;
-		} else {
-			direction.x *= size.x / size.y;
-		}
-		let t = dot(p, direction) / length(direction);
-		t = abs(direction.x) > abs(direction.y) ? (t + half.x) / size.x : (t + half.y) / size.y;
+		const direction = vec2f(cos(angle), sin(angle));
+		const extent = max(dot(abs(direction), half * 2.0), 1e-6);
+		let t = 0.5 + dot(p, direction) / extent;
 		const span = params.z - params.y;
 		t = span > 0.0 ? clamp((t - params.y) / span, 0.0, 1.0) : step(params.y, t);
 		let c = mix(input.vFill, input.vExtra, t);
