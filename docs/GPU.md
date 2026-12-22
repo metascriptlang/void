@@ -444,6 +444,25 @@ What they agree on, and where Void stands:
   at start, Flutter on workers; Dawn's `CreateRenderPipelineAsync`, Godot and Filament compile on a
   worker pool. Void
   makes a PSO at `createRenderPipeline` on the calling thread, inside the first frame that asks.
+- **On Android the compiled shaders stay on disk between runs**, one `VkPipelineCache` file on Vulkan
+  (`vulkan/pipelineCache.ms`) and one file a linked program on GLES (`gl/keptPrograms.ms`), both in
+  the app's files folder. Port of Filament's `VulkanPipelineCache.cpp` and `OpenGLBlobCache.cpp`
+  @0c00399. Time making pipelines in UnderRealm's duel on the Seeker (Mali-G615, Android 16,
+  2026-12-22, a probe build carrying the port):
+
+  | | nothing kept | Android's own GL cache | Void's files |
+  |---|---|---|---|
+  | Vulkan, 35 pipelines | 2046 ms | none exists | 16, 14 ms |
+  | GLES, 31 pipelines | 2264, 2248 ms | 335, 279 ms | 16 ms |
+
+  The first launch after an install or a driver update still pays the whole price. On Vulkan the file
+  is written once 120 frames pass without a new pipeline (Filament's `PIPELINE_CACHE_SAVE_QUIET`) or
+  at shutdown, so an app killed before that keeps nothing. `glPrograms/` is never cleaned: an update
+  that changes shaders leaves the old files. Not checked: a Void view inside another app's activity,
+  where the files folder may not be the working folder.
+  Not taken to the other platforms: bgfx, Dawn and O3DE keep D3D12 pipelines where Godot and wgpu do
+  not, only O3DE keeps Metal's, and D3D12's driver already does (24 ms on the first run, 2.7 ms after,
+  on d87).
 
 ### The D3D12 submit thread
 
