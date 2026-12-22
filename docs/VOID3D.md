@@ -8374,4 +8374,8 @@ pixel-art lights read no inverse square; a node mirrored later by an animation o
 and LINES take no texture, mask, morph or skin.
 
 Pinned by `gltfPhysicalCheck`, `gltfDocumentCheck`, `physicalShaderCheck` (each lobe against numbers worked out apart)
-and `physicalMaterialCheck` (dummy device). Not compared with three.js pixel by pixel.
+and `physicalMaterialCheck` (dummy device). `tests/integration/physicalMaterials.ms` draws nine materials and holds
+them against three.js 61de141, whose colours `web/physicalThree.html` printed from the same document: on Metal, WebGL2 and
+WebGPU alike the seven that a KHR extension shapes are within 2 of 255, a plain dielectric within 3. One difference is by
+choice: with no environment three.js reflects the flat ambient light, and the stock pbr program does not, so a plain metal is
+darker here.
