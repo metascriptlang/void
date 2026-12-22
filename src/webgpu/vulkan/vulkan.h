@@ -320,6 +320,10 @@ int32_t vulkanRenderPipelineCreate(
 	float depthBiasSlope,
 	float depthBiasClamp,
 	uint64_t *pipeline);
+int32_t vulkanPipelineCacheCreate(const uint8_t *data, uint64_t bytes);
+void vulkanPipelineCacheHeader(uint8_t *header);
+uint64_t vulkanPipelineCacheSize(void);
+uint64_t vulkanPipelineCacheRead(uint8_t *data, uint64_t bytes);
 int32_t vulkanComputePipelineCreate(uint64_t layout, uint64_t module, const char *entry, uint64_t *pipeline);
 void vulkanPipelineDestroy(uint64_t pipeline);
 

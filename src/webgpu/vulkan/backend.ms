@@ -22,6 +22,15 @@ import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFr
 import { frameAcquireSemaphore, frameAcquired } from "./queue";
 import { formatInfo } from "./conv";
 import {
+	KeptPipelines,
+	noKeptPipelines,
+	openKeptPipelines,
+	pipelineMade,
+	quietEnough,
+	takePipelines,
+} from "./pipelineCache";
+import { writeKept, writeKeptOnPool } from "../keptFile";
+import {
 	GPU_MAX_STAGE_BINDINGS,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_UNIFORM_BLOCKS,
@@ -124,6 +133,17 @@ let r: resources.VulkanResources = resources.closedResources();
 let p: pipelines.VulkanPipelines = pipelines.openPipelines();
 let cache: pass.RenderPassCache = pass.newRenderPassCache();
 let ring: FrameRing = newFrameRing(0);
+let kept: KeptPipelines = noKeptPipelines();
+
+// Mali's driver keeps nothing between runs (34 pipelines: 2.0 s, 17 ms from the file); desktop drivers have a cache of their own.
+// The app's working folder is its files folder (bridgeAndroidApp.c enterFilesDir).
+function keptPipelinesPath(): string {
+	when (android) {
+		return "vulkanPipelines.cache";
+	} else {
+		return "";
+	}
+}
 
 @noinline function stopOnResource(call: string, error: resources.ResourceError): never {
 	match (error) {
@@ -158,6 +178,9 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	r = resources.openResources();
 	p = pipelines.openPipelines();
 	cache = pass.newRenderPassCache();
+	const opened = openKeptPipelines(keptPipelinesPath());
+	if (!opened.ok) { stopOnResource("the pipeline cache", opened.error); }
+	kept = opened.value;
 	return { id: 1, queue: { id: 1 } };
 }
 
@@ -173,6 +196,8 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 
 export function shutdown(): void {
 	deviceName = "";
+	if (kept.grew && kept.path != "") { writeKept(kept.path, takePipelines(kept)); }
+	kept = noKeptPipelines();
 	pass.closeRenderPasses(cache);
 	pipelines.closePipelines(p);
 	for (const pool of queryPools) {
@@ -210,6 +235,7 @@ export function endWindowFrame(image: uint64, present: uint64): void {
 	if (image != 0) { resources.presentSwapchain(r, image); }
 	const ended = endFrame(r, ring, present);
 	if (!ended.ok) { stopOnResource("the window's frame", ended.error); }
+	if (quietEnough(kept)) { writeKeptOnPool(kept.path, takePipelines(kept)); }
 }
 
 export function adapterInfo(): GPUAdapterInfo {
@@ -295,6 +321,7 @@ export function destroyShaderModule(module: GPUShaderModule): void {
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	ran("createRenderPipeline", pipelines.createRenderPipeline(p, r, cache, id, descriptor));
+	pipelineMade(kept);
 }
 
 export function destroyRenderPipeline(pipeline: GPURenderPipeline): void {
@@ -428,6 +455,7 @@ export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Read
 
 export function createComputePipeline(id: uint32, descriptor: GPUComputePipelineDescriptor): void {
 	ran("createComputePipeline", pipelines.createComputePipeline(p, id, descriptor));
+	pipelineMade(kept);
 }
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {

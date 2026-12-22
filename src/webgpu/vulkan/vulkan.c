@@ -121,6 +121,9 @@
 	X(vkCreateGraphicsPipelines) \
 	X(vkCreateComputePipelines) \
 	X(vkDestroyPipeline) \
+	X(vkCreatePipelineCache) \
+	X(vkDestroyPipelineCache) \
+	X(vkGetPipelineCacheData) \
 	X(vkCreateRenderPass) \
 	X(vkDestroyRenderPass) \
 	X(vkCreateFramebuffer) \
@@ -216,6 +219,7 @@ static struct {
 	uint32_t features;
 	uint32_t indirectDrawsPerCall;
 	VkPipelineLayout turnLayout;
+	VkPipelineCache pipelineCache;
 	int32_t validation;
 } s_vk;
 
@@ -2297,10 +2301,44 @@ int32_t vulkanRenderPipelineCreate(
 	info.subpass = 0;
 	info.basePipelineIndex = -1;
 	VkPipeline fresh = VK_NULL_HANDLE;
-	VkResult result = vkd.vkCreateGraphicsPipelines(s_vk.device, VK_NULL_HANDLE, 1, &info, NULL, &fresh);
+	VkResult result = vkd.vkCreateGraphicsPipelines(s_vk.device, s_vk.pipelineCache, 1, &info, NULL, &fresh);
 	if (result != VK_SUCCESS) return failCall("vkCreateGraphicsPipelines", result);
 	*pipeline = HANDLE_OUT(fresh);
 	return VULKAN_OK;
+}
+
+int32_t vulkanPipelineCacheCreate(const uint8_t *data, uint64_t bytes) {
+	if (deviceReady("vulkanPipelineCacheCreate") != VULKAN_OK) return VULKAN_ERROR_ORDER;
+	VkPipelineCacheCreateInfo info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+	info.initialDataSize = (size_t)bytes;
+	info.pInitialData = bytes != 0 ? data : NULL;
+	VkPipelineCache fresh = VK_NULL_HANDLE;
+	VkResult result = vkd.vkCreatePipelineCache(s_vk.device, &info, NULL, &fresh);
+	if (result != VK_SUCCESS && bytes != 0) {
+		info.initialDataSize = 0;
+		info.pInitialData = NULL;
+		result = vkd.vkCreatePipelineCache(s_vk.device, &info, NULL, &fresh);
+	}
+	if (result != VK_SUCCESS) return failCall("vkCreatePipelineCache", result);
+	vkd.vkDestroyPipelineCache(s_vk.device, s_vk.pipelineCache, NULL);
+	s_vk.pipelineCache = fresh;
+	return VULKAN_OK;
+}
+
+void vulkanPipelineCacheHeader(uint8_t *header) {
+	VkPipelineCacheHeaderVersionOne own = { sizeof own, VK_PIPELINE_CACHE_HEADER_VERSION_ONE, s_vk.properties.vendorID, s_vk.properties.deviceID };
+	memcpy(own.pipelineCacheUUID, s_vk.properties.pipelineCacheUUID, VK_UUID_SIZE);
+	memcpy(header, &own, sizeof own);
+}
+
+uint64_t vulkanPipelineCacheSize(void) {
+	size_t size = 0;
+	return vkd.vkGetPipelineCacheData(s_vk.device, s_vk.pipelineCache, &size, NULL) == VK_SUCCESS ? size : 0;
+}
+
+uint64_t vulkanPipelineCacheRead(uint8_t *data, uint64_t bytes) {
+	size_t size = (size_t)bytes;
+	return vkd.vkGetPipelineCacheData(s_vk.device, s_vk.pipelineCache, &size, data) == VK_SUCCESS ? size : 0;
 }
 
 int32_t vulkanComputePipelineCreate(uint64_t layout, uint64_t module, const char *entry, uint64_t *pipeline) {
@@ -2311,7 +2349,7 @@ int32_t vulkanComputePipelineCreate(uint64_t layout, uint64_t module, const char
 	info.layout = HANDLE_IN(VkPipelineLayout, layout);
 	info.basePipelineIndex = -1;
 	VkPipeline fresh = VK_NULL_HANDLE;
-	VkResult result = vkd.vkCreateComputePipelines(s_vk.device, VK_NULL_HANDLE, 1, &info, NULL, &fresh);
+	VkResult result = vkd.vkCreateComputePipelines(s_vk.device, s_vk.pipelineCache, 1, &info, NULL, &fresh);
 	if (result != VK_SUCCESS) return failCall("vkCreateComputePipelines", result);
 	*pipeline = HANDLE_OUT(fresh);
 	return VULKAN_OK;
@@ -2696,6 +2734,7 @@ void vulkanShutdown(void) {
 		if (vkd.vkDeviceWaitIdle != NULL) vkd.vkDeviceWaitIdle(s_vk.device);
 		for (uint32_t i = 0; i < s_surfaceCount; i++) swapchainRelease(s_surfaces[i]);
 		if (vkd.vkDestroyPipelineLayout != NULL) vkd.vkDestroyPipelineLayout(s_vk.device, s_vk.turnLayout, NULL);
+		if (vkd.vkDestroyPipelineCache != NULL) vkd.vkDestroyPipelineCache(s_vk.device, s_vk.pipelineCache, NULL);
 		vkd.vkDestroyDevice(s_vk.device, NULL);
 	}
 	free(s_imageBarriers);
