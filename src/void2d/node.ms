@@ -1083,7 +1083,9 @@ const SMOOTH_CLAMP_SAMPLER: int32 = 2;
 // h2d.Drawable.addShader with one shader per drawable: the node and what it draws go through
 // the app's programs, with `block` written as its uniform block (writeUniform of the block type)
 // and one texture per Sampler2D param, each with a sampler index 0 to 3 (smooth bit 2, wrap bit 1;
-// none given is smooth and clamped). The views are read when this is called.
+// none given is smooth and clamped). The views are read when this is called. `PixelColor.uv` is the
+// texture's under an image or a glyph, 0 to 1 over any other box, and (0, 0) in a Graphics fill that
+// has no gradient or picture.
 export function setShader(
 	this n: NodeRef, shader: Shader2D, block: Readonly<Span<float32>>,
 	textures: TextureSource[] = [], samplers: Readonly<Span<int32>> = [],

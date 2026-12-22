@@ -780,8 +780,8 @@ export struct UiAttributes {
 	iColorExtra: Vec4f;
 }
 
-// vLocalHalf.xy the point relative to the rect centre, .zw the half extents; vUvAa.xy the uv, .z
-// one device pixel in local units, .w the mode.
+// vLocalHalf.xy the point relative to the rect centre, .zw the half extents; vUvAa.xy the uv of an
+// image or a glyph and else 0 to 1 over the rect, .z one device pixel in local units, .w the mode.
 export struct UiVaryings {
 	vLocalHalf: Vec4f;
 	vUvAa: Vec4f;
@@ -867,8 +867,9 @@ export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 		world, b.ui_params.clipRoundU, b.ui_params.clipRoundV, clipRadii);
 	const ndc = vec2f(moved.x / viewport.x * 2.0 - 1.0, 1.0 - moved.y / viewport.y * 2.0);
 	const clip = vec4f(ndc, 0.0, 1.0);
-	const t = mix(input.iUvRadii.xy, input.iUvRadii.zw,
-		size.x > 0.0 && size.y > 0.0 ? local / size : vec2f(0.0));
+	const over = size.x > 0.0 && size.y > 0.0 ? local / size : vec2f(0.0);
+	const t = mix(input.iUvRadii.xy, input.iUvRadii.zw, over);
+	const uv = mode == 2.0 || mode == 3.0 ? (viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t) : over;
 	const borders = input.iBorders;
 	// An Oklab box gradient's two stops convert once per vertex, not per fragment, as GPUI's
 	// prepare_gradient_color does: measured 42.4 -> 30.3 ms at 4000 full-screen layers.
@@ -878,7 +879,7 @@ export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 	const extra = input.iColorExtra;
 	return {
 		vLocalHalf: vec4f(local - size * 0.5, size * 0.5),
-		vUvAa: vec4f(viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t, aa, mode),
+		vUvAa: vec4f(uv, aa, mode),
 		vRadii: mode == 2.0 ? vec4f(0.0) : input.iUvRadii,
 		vBorders: mode == 0.0 ? vec4f(
 			dilateStroke(borders.x, sx),

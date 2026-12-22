@@ -104,8 +104,13 @@ test "the 4x4 Bayer threshold is gradient.ms's, floored at negative pixels as GL
 }
 
 function uiAt(mode: float32): Vec4f {
-	const out = uiVs({
-		corner: vec2f(0.0, 0.0),
+	const out = uiVaryings(mode, vec2f(0.0, 0.0), 0.0);
+	return vec4f(out.vRadii.x, out.vUvAa.z, out.vLocalHalf.x, out.clipDistance.x);
+}
+
+function uiVaryings(mode: float32, corner: Vec2f, flipV: float32): UiVaryings {
+	return uiVs({
+		corner,
 		iAffine: vec4f(2.0, 0.0, 0.0, 2.0),
 		iOriginSize: vec4f(10.0, 20.0, 8.0, 6.0),
 		iUvRadii: vec4f(1.0, 2.0, 3.0, 4.0),
@@ -118,7 +123,7 @@ function uiAt(mode: float32): Vec4f {
 		iClipRect: vec4f(8.0, 0.0, 100.0, 100.0),
 	}, {
 		ui_params: {
-			viewport: vec4f(100.0, 100.0, 0.0, 1.0),
+			viewport: vec4f(100.0, 100.0, flipV, 1.0),
 			clipU: vec4f(0.0),
 			clipV: vec4f(0.0),
 			clipRoundU: vec4f(0.0),
@@ -127,12 +132,26 @@ function uiAt(mode: float32): Vec4f {
 			shift: vec4f(0.0),
 		},
 	});
-	return vec4f(out.vRadii.x, out.vUvAa.z, out.vLocalHalf.x, out.clipDistance.x);
 }
 
 test "a glyph keeps no radii and no antialiasing inflation; a box gets one device pixel" {
 	assert uiAt(2.0) == vec4f(0.0, 0.0, -4.0, 2.0);
 	assert uiAt(0.0) == vec4f(1.0, 0.5, -4.5, 1.0);
+}
+
+test "an app's shader reads 0 to 1 over a box and the texture's rect over an image and a glyph" {
+	const centre = vec2f(0.5, 0.5);
+	const quarter = vec2f(0.5, 0.21428571);
+	for (const mode of [0.0, 1.0, 4.0]) {
+		for (const flipV of [0.0, 1.0]) {
+			assert uiVaryings(mode as float32, centre, flipV as float32).vUvAa.xy == centre;
+			assert near(uiVaryings(mode as float32, quarter, flipV as float32).vUvAa.y, 0.16666667);
+		}
+	}
+	for (const mode of [2.0, 3.0]) {
+		assert uiVaryings(mode as float32, centre, 0.0).vUvAa.xy == vec2f(2.0, 3.0);
+		assert uiVaryings(mode as float32, centre, 1.0).vUvAa.xy == vec2f(2.0, -2.0);
+	}
 }
 
 function spriteOf(premultiplied: float32): Vec4f {
