@@ -450,7 +450,7 @@ function indexPrograms(): ProgramRows {
 const programRows: ProgramRows = indexPrograms();
 
 export function declares(key: ProgramKey): boolean {
-	return rowOf(programRows, key.bits()) >= 0;
+	return programRow(key) >= 0;
 }
 
 function stopOnUndeclared(this key: ProgramKey): int32 {
@@ -458,9 +458,18 @@ function stopOnUndeclared(this key: ProgramKey): int32 {
 	unreachable;
 }
 
-// The row of programKeys.txt a declared key is drawn with, -1 when none declares it.
+let askedKey: int32 = -1;
+let askedRow: int32 = -1;
+
+// The row of programKeys.txt a declared key is drawn with, -1 when none declares it. A frame asks
+// for the materials of one program in a row, so the last answer is kept.
 export function programRow(key: ProgramKey): int32 {
-	return rowOf(programRows, key.bits());
+	const asked: int32 = key.bits();
+	if (asked != askedKey) {
+		askedRow = rowOf(programRows, asked);
+		askedKey = asked;
+	}
+	return askedRow;
 }
 
 // The door id of programKeys.txt row `row`.
@@ -470,8 +479,8 @@ export function doorProgramOfRow(row: int32): int32 {
 
 // The door id of one of void3d's programs / layouts.
 export function doorProgram(key: ProgramKey): int32 {
-	if (!declares(key)) { return key.stopOnUndeclared(); }
-	const row: int32 = rowOf(programRows, key.bits());
+	const row: int32 = programRow(key);
+	if (row < 0) { return key.stopOnUndeclared(); }
 	return key.noRecordMaps || key.pointLightsOnly ? frameProgram(key, row) : programBase + row;
 }
 
@@ -491,8 +500,8 @@ function frameSlot(key: ProgramKey, row: int32): int32 {
 // The door id doorProgram(key) answers, without building: -1 for a frame-light variant not yet
 // linked, which doorProgram would build first.
 export function builtDoorProgram(key: ProgramKey): int32 {
-	if (!declares(key)) { return key.stopOnUndeclared(); }
-	const row: int32 = rowOf(programRows, key.bits());
+	const row: int32 = programRow(key);
+	if (row < 0) { return key.stopOnUndeclared(); }
 	if (!key.noRecordMaps && !key.pointLightsOnly) { return programBase + row; }
 	const held = framePrograms.get(frameSlot(key, row));
 	return held !== undefined ? held : -1;
@@ -501,12 +510,15 @@ export function builtDoorProgram(key: ProgramKey): int32 {
 // Row `row` linked without what `key` says the frame's lights lack, registered at its first draw
 // on the row's own layout.
 function frameProgram(key: ProgramKey, row: int32): int32 {
+	const slot: int32 = frameSlot(key, row);
+	const held = framePrograms.get(slot);
+	return held !== undefined ? held : linkFrameProgram(key, row, slot);
+}
+
+function linkFrameProgram(key: ProgramKey, row: int32, slot: int32): int32 {
 	let features: string[] = [];
 	if (key.noRecordMaps) { features.push("NO_RECORD_MAPS"); }
 	if (key.pointLightsOnly) { features.push("POINT_LIGHTS_ONLY"); }
-	const slot: int32 = frameSlot(key, row);
-	const held = framePrograms.get(slot);
-	if (held !== undefined) { return held; }
 	const made: GPUShaderModuleDescriptor = programModuleFor(row, buildTarget(), features);
 	const id: int32 = doorRegisterPrograms((index: int32): GPUShaderModuleDescriptor => made,
 		[layoutBase + PROGRAM_LAYOUTS[row]]);
