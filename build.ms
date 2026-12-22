@@ -3,6 +3,7 @@ import {
 	BuildNode,
 	Command,
 	LazyPath,
+	addArgs,
 	addFileArg,
 	addFileInput,
 	addPrefixedOutputDirectoryArg,
@@ -11,6 +12,7 @@ import {
 	executable,
 	expectStdOutEqual,
 	expectStdOutMatch,
+	file,
 	fail,
 	findProgram,
 	glob,
@@ -571,6 +573,26 @@ function oracle(cases: LazyPath): BuildNode {
 	});
 }
 
+// msc writes the C it emits under out/debug of the folder it runs in.
+const emitInto = 'mkdir -p "$1" && cd "$1" && "$MSC" build "$2" --emit=c --cache-dir="$1/cache" && rm -rf "$1/cache"';
+
+function allocation(): BuildNode {
+	const emitted = command(["bash", "-c", emitInto, "emit"], "emit the C of the frame paths");
+	const dir = emitted.addPrefixedOutputDirectoryArg("", "c");
+	emitted.addArgs([path("tests/capture3d/framePaths.ms").resolved()]);
+	const read = runArtifact(executable({ entry: path("tools/allocation3d.ms") }), [], {
+		expectExitCode: 0,
+		description: "the functions a frame runs copy no array and build no string",
+	});
+	read.addFileArg(dir.file("out/debug"));
+	return read;
+}
+
+export const allocation3d = step({
+	description: "void3d's frame allocates nothing, read in the emitted C",
+	inputs: [allocation()],
+});
+
 const CASES = "tests/oracle/*.cases";
 export const oracles3d = step({
 	description: "void3d against real Heaps' recorded answers",
@@ -582,7 +604,17 @@ export const oracles3d = step({
 
 export const gate3d = step({
 	description: "what a change that reaches void3d is checked by beside the gate",
-	inputs: [readback, captures3d, rules3d, columns3d, entries, layers, stops3d, oracles3d],
+	inputs: [
+		readback,
+		captures3d,
+		rules3d,
+		columns3d,
+		entries,
+		layers,
+		stops3d,
+		oracles3d,
+		allocation3d,
+	],
 });
 
 export const gate =
