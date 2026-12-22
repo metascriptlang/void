@@ -109,6 +109,8 @@ export enum NodeFlag {
 	IgnoreParentTransform,
 	Follows,
 	FollowPositionOnly,
+	// A joint some SkinPose reads: syncWorld marks the pass that last wrote its world.
+	Joint,
 }
 
 export const NO_NODE_3D: int32 = -1;
@@ -329,6 +331,10 @@ export interface Scene3D {
 	flags: Vec<BitSet<NodeFlag>>;
 	locals: Vec<Transform3D>;
 	worlds: Vec<Mat4>;
+	// The pass of syncWorld, `worldPass` the last, that wrote each joint's world, as Bevy marks a
+	// GlobalTransform changed (451aa55b1 bevy_transform/src/systems.rs:417).
+	worldChanges: Vec<uint64>;
+	worldPass: uint64;
 	slots: Slots;
 	meshes: Vec<MeshInstance>;
 	skinNodes: int32;
@@ -343,7 +349,10 @@ export interface Scene3D {
 	// h3d.scene.Scene lighting.ambient, fwd.LightSystem's default grey.
 	ambientLight: Vec3;
 	stack: Vec<int32>;
+	// Scratch of one pose at a time: the joints of skinPose.ms syncSkinPose and the nodes of
+	// gltfPose.ms samplePose.
 	posedJoints: Vec<Mat4>;
+	posedLocals: Vec<Transform3D>;
 	// The node behind each item of the list `refresh` and `collectDrawList` keep.
 	drawNodes: Vec<int32>;
 	// Bevy's change detection, per item: whatever moves a field an item copies queues that
@@ -483,6 +492,7 @@ function newSlot(
 		scene.flags.push(FRESH_FLAGS);
 		scene.locals.push(local);
 		scene.worlds.push(identity());
+		scene.worldChanges.push(scene.worldPass + 1);
 		scene.stack.push(NO_NODE_3D);
 		scene.stackSources.push(NO_RATIO_SOURCE);
 	} else {
@@ -490,7 +500,7 @@ function newSlot(
 		scene.parents[index] = parent;
 		scene.flags[index] = FRESH_FLAGS;
 		scene.locals[index] = local;
-		scene.worlds[index] = identity();
+		scene.resetWorld(index);
 	}
 	scene.markMoved(index);
 	return scene.nodeIdAt(index);
@@ -512,7 +522,7 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		parents: [],
 		flags: [],
 		locals: [],
-		worlds: [],
+		worlds: [], worldChanges: [], worldPass: 0,
 		slots: Slots.empty(),
 		meshes: [],
 		skinNodes: 0,
@@ -525,7 +535,7 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		lightOrder: [],
 		ambientLight: vec3(0.5, 0.5, 0.5),
 		stack: [],
-		posedJoints: [],
+		posedJoints: [], posedLocals: [],
 		drawNodes: [],
 		dirtySlots: [],
 		lodSlots: [],
@@ -1159,7 +1169,7 @@ function placeNode(
 		const count: int32 = collectSubtree(scene, row);
 		for (let i = 0; i < count; i++) {
 			const child: int32 = scene.stack[i];
-			scene.worlds[child] = identity();
+			scene.resetWorld(child);
 			scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
 		}
 	}
@@ -1181,7 +1191,7 @@ export function detach(scene: Scene3D, id: NodeId3D): void {
 	const count: int32 = collectSubtree(scene, row);
 	for (let i = 0; i < count; i++) {
 		const child: int32 = scene.stack[i];
-		scene.worlds[child] = identity();
+		scene.resetWorld(child);
 		scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
 	}
 	scene.posChanged = true;
@@ -1359,15 +1369,15 @@ export function setRetargetAnim(scene: Scene3D, id: NodeId3D, retarget: boolean)
 	}
 }
 
-// setLocal for an animation's pose, which a retargeted node takes without its translation.
+// setLocal for an animation's pose, which a retargeted node takes without its translation. A clip that
+// writes a node the value it has moves nothing, so a held pose costs no walk, skin or upload.
 export function setAnimatedLocal(scene: Scene3D, id: NodeId3D, pose: Transform3D): void {
-	if (scene.retargetRests.size == 0) {
-		setLocal(scene, id, pose);
-		return;
-	}
 	const row: int32 = scene.liveRow(id, "setAnimatedLocal");
-	const rest: Vec3 | null = scene.retargetRests.get(row);
-	setLocal(scene, id, rest === null ? pose : { ...pose, position: rest });
+	const rest: Vec3 | null =
+		scene.retargetRests.size == 0 ? null : scene.retargetRests.get(row);
+	const local: Transform3D = rest === null ? pose : { ...pose, position: rest };
+	if (scene.locals[row] == local) { return; }
+	setLocal(scene, id, local);
 }
 
 function markMoved(this scene: Scene3D, row: int32): void {
@@ -1906,6 +1916,7 @@ export function syncWorld(scene: Scene3D): int32 {
 	const following: boolean = (scene.follows.length as int32) > 0;
 	if (scene.root == NO_NODE_3D || (!scene.posChanged && !following)) { return 0; }
 	scene.posChanged = false;
+	scene.worldPass += 1;
 	let synced: int32 = 0;
 	const listed: int32 = scene.moved.length as int32;
 	let skipped: boolean = true;
@@ -1934,6 +1945,12 @@ export function syncWorld(scene: Scene3D): int32 {
 	return synced;
 }
 
+// A node outside the drawn tree stands at the origin; the pass after this one is the change's.
+function resetWorld(this scene: Scene3D, row: int32): void {
+	scene.worlds[row] = identity();
+	scene.worldChanges[row] = scene.worldPass + 1;
+}
+
 // Recomputes `row` and its subtree. A node that ignores its parent and did not move itself keeps
 // its world and its subtree's, and sets `skipped`.
 function descend(scene: Scene3D, row: int32, ref skipped: boolean): int32 {
@@ -1959,6 +1976,7 @@ function descend(scene: Scene3D, row: int32, ref skipped: boolean): int32 {
 		} else {
 			scene.worlds[index] = local.multiplyAffine(scene.worlds[parent]);
 		}
+		if (flags.has(NodeFlag.Joint)) { scene.worldChanges[index] = scene.worldPass; }
 		scene.flags[index] = flags.excl(NodeFlag.PosChanged);
 		synced = synced + 1;
 		scene.queueItemWrite(index, ItemWrite.World);

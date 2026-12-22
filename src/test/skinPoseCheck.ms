@@ -1,12 +1,12 @@
 import { approx } from "./helpers";
 import { storedJoint } from "./drawHelpers";
-import { identity, translation, Mat4 } from "../math/math3d";
+import { identity, translation, Mat4, vec3 } from "../math/math3d";
 import { DrawContext } from "../void3d/draw";
 import {
-	Scene3D, Transform3D, addGroup, rootId, setLocal, remove, attach, detach,
+	Scene3D, Transform3D, addGroup, rootId, setLocal, setAnimatedLocal, remove, attach, detach, syncWorld,
 } from "../void3d/scene";
 import { SkinPalette, create } from "../void3d/skinPalette";
-import { SkinPose, SkinPoseError, bind, syncSkinPose } from "../void3d/skinPose";
+import { SkinPose, SkinPoseError, bind, jointsMoved, syncSkinPose } from "../void3d/skinPose";
 
 test "skin pose palette uses parent world and IBM, not another mesh model transform" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
@@ -26,7 +26,7 @@ test "skin pose palette uses parent world and IBM, not another mesh model transf
 	assert !pose.value.ready;
 	assert pose.value.syncSkinPose().ok;
 	assert pose.value.ready;
-	assert approx(pose.value.worlds[0].m41, 12.0);
+	assert approx(scene.worlds[bone.index].m41, 12.0);
 	assert approx(storedJoint(pose.value, 0, 3), 10.0);
 	setLocal(scene, actor, { ...Transform3D.identity(), position: { x: 20.0, y: 0.0, z: 0.0 } });
 	assert pose.value.syncSkinPose().ok;
@@ -76,7 +76,7 @@ test "a failed later palette publishes neither earlier palette nor pending joint
 	assert !failed.ok;
 	if (!failed.ok) { assert failed.error == SkinPoseError.Palette; }
 	assert !pose.value.ready;
-	assert storedJoint(pose.value, 0, 3) == 0.0 && pose.value.worlds[0].m41 == 0.0;
+	assert storedJoint(pose.value, 0, 3) == 0.0 && pose.value.jointsMoved();
 	assert pose.value.jointMatrices[0].m41 == 0;
 	pose.value.inverseBindMatrices[1] = identity();
 	assert pose.value.syncSkinPose().ok;
@@ -116,7 +116,33 @@ test "invalid joint cache shape fails without repairing or publishing it" {
 	const failed = pose.value.syncSkinPose();
 	assert !failed.ok && failed.error == SkinPoseError.Shape;
 	assert !pose.value.ready && pose.value.revision == revision;
-	assert pose.value.jointMatrices.length == 0 && pose.value.worlds.length == 1;
+	assert pose.value.jointMatrices.length == 0;
+}
+
+test "a pose is asked for again by a joint that moved, not by a clip that wrote it the same value" {
+	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
+	const actor = addGroup(scene, scene.rootId(), Transform3D.identity());
+	const bone = addGroup(scene, actor, Transform3D.fromTranslation(vec3(1.0, 0.0, 0.0)));
+	const other = addGroup(scene, scene.rootId(), Transform3D.identity());
+	const palette = SkinPalette.create([0]);
+	assert palette.ok;
+	if (!palette.ok) { return; }
+	const pose = SkinPose.bind(scene, [0], [bone], [identity()], [palette.value]);
+	assert pose.ok;
+	if (!pose.ok) { return; }
+	assert pose.value.jointsMoved() && pose.value.syncSkinPose().ok && !pose.value.jointsMoved();
+	setAnimatedLocal(scene, bone, Transform3D.fromTranslation(vec3(1.0, 0.0, 0.0)));
+	setLocal(scene, other, Transform3D.fromTranslation(vec3(3.0, 0.0, 0.0)));
+	assert syncWorld(scene) == 1 && !pose.value.jointsMoved();
+	setLocal(scene, actor, Transform3D.fromTranslation(vec3(0.0, 5.0, 0.0)));
+	assert syncWorld(scene) == 2 && pose.value.jointsMoved();
+	assert pose.value.syncSkinPose().ok && !pose.value.jointsMoved();
+	assert storedJoint(pose.value, 0, 7) == 5.0;
+	detach(scene, bone);
+	assert pose.value.jointsMoved();
+	attach(scene, actor, bone);
+	const _attached: int32 = syncWorld(scene);
+	assert pose.value.jointsMoved() && pose.value.syncSkinPose().ok && !pose.value.jointsMoved();
 }
 
 test "a joint detached after a pose found it connected is refused, and posed again once attached" {

@@ -48,7 +48,7 @@ function uncachedReferencePoint(geometry: SkinGeometry, vertex: int32): Vec3 {
 		if (weight == 0) { continue; }
 		const joint: int32 = geometry.influences.joints[influence];
 		const matrix = geometry.pose.inverseBindMatrices[joint].multiplyAffine(
-			geometry.pose.worlds[joint],
+			geometry.pose.scene.worlds[geometry.pose.joints[joint].index],
 		);
 		const transformed: Vec3 = point * matrix;
 		result.x += transformed.x * weight;

@@ -1,5 +1,5 @@
 import { Mat4, identity, multiplyAffine } from "../math/math3d";
-import { Scene3D, NodeId3D, isConnected, isLive, syncWorld } from "./scene";
+import { Scene3D, NodeFlag, NodeId3D, isConnected, isLive, syncWorld } from "./scene";
 import { SkinPalette, checkPalette, create } from "./skinPalette";
 import { allocateJoints, freeJoints, writeJoints } from "./skinJoints";
 
@@ -16,10 +16,11 @@ export interface SkinPose {
 	palettes: Vec<SkinPalette>;
 	jointBases: Vec<int32>;
 	users: int32;
-	worlds: Vec<Mat4>;
 	jointMatrices: Vec<Mat4>;
 	ready: boolean;
 	revision: uint64;
+	// The scene's world pass the joints were last posed at.
+	posedPass: uint64;
 	// The scene structure the joints were last found connected in.
 	linkedRevision: uint64;
 }
@@ -38,14 +39,15 @@ export function bind(
 	}
 	let pose: SkinPose = {
 		scene: scene, joints: [], inverseBindMatrices: [], palettes: [], jointBases: [], users: 0,
-		worlds: [], jointMatrices: [], ready: false, revision: 0, linkedRevision: 0,
+		jointMatrices: [], ready: false, revision: 0, posedPass: 0, linkedRevision: 0,
 	};
 	for (const source of sourceJoints) {
 		if (source < 0 || source >= mappedNodes.length || !isLive(scene, mappedNodes[source])) {
 			return Result.err(SkinPoseError.Target);
 		}
 		pose.joints.push(mappedNodes[source]);
-		pose.worlds.push(identity());
+		scene.flags[mappedNodes[source].index] =
+			scene.flags[mappedNodes[source].index].incl(NodeFlag.Joint);
 		pose.jointMatrices.push(identity());
 	}
 	for (const matrix of inverseBindMatrices) { pose.inverseBindMatrices.push({ ...matrix }); }
@@ -91,13 +93,6 @@ export function detachSkin(this pose: SkinPose): void {
 	}
 }
 
-function sameWorld(a: Mat4, b: Mat4): boolean {
-	return a.m11 == b.m11 && a.m12 == b.m12 && a.m13 == b.m13 && a.m14 == b.m14 &&
-		a.m21 == b.m21 && a.m22 == b.m22 && a.m23 == b.m23 && a.m24 == b.m24 &&
-		a.m31 == b.m31 && a.m32 == b.m32 && a.m33 == b.m33 && a.m34 == b.m34 &&
-		a.m41 == b.m41 && a.m42 == b.m42 && a.m43 == b.m43 && a.m44 == b.m44;
-}
-
 export function jointsLive(this pose: Readonly<SkinPose>): boolean {
 	if (pose.linkedRevision == pose.scene.structureRevision) { return true; }
 	for (const joint of pose.joints) {
@@ -109,11 +104,9 @@ export function jointsLive(this pose: Readonly<SkinPose>): boolean {
 // Reads joint worlds as they stand, so the caller runs `syncWorld` first. A dead joint counts as
 // moved so that the sync after it reports the error.
 export function jointsMoved(this pose: SkinPose): boolean {
-	if (!pose.ready || pose.worlds.length != pose.joints.length || !pose.jointsLive()) { return true; }
-	for (let i = 0; i < pose.joints.length; i++) {
-		if (!sameWorld(pose.scene.worlds[pose.joints[i].index], pose.worlds[i])) {
-			return true;
-		}
+	if (!pose.ready || !pose.jointsLive()) { return true; }
+	for (const joint of pose.joints) {
+		if (pose.scene.worldChanges[joint.index] > pose.posedPass) { return true; }
 	}
 	return false;
 }
@@ -122,7 +115,7 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 	pose.ready = false;
 	if (pose.revision == (0xffffffffffffffff as uint64)) { return Result.err(SkinPoseError.Shape); }
 	const count: int32 = pose.joints.length as int32;
-	if (count < 1 || pose.inverseBindMatrices.length != count || pose.worlds.length != count ||
+	if (count < 1 || pose.inverseBindMatrices.length != count ||
 		pose.jointMatrices.length != count) {
 		return Result.err(SkinPoseError.Shape);
 	}
@@ -146,7 +139,6 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 		}
 	}
 	for (let joint = 0; joint < count; joint++) {
-		pose.worlds[joint] = scene.worlds[pose.joints[joint].index];
 		pose.jointMatrices[joint] = scene.posedJoints[joint];
 	}
 	for (let part = 0; part < pose.palettes.length; part++) {
@@ -154,6 +146,7 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 		writeJoints(scene.context.joints, pose.jointBases[part], pose.palettes[part], pose.jointMatrices);
 	}
 	pose.revision += 1;
+	pose.posedPass = scene.worldPass;
 	pose.ready = true;
 	return Result.ok(pose.palettes.length as int32);
 }

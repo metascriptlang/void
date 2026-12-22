@@ -200,13 +200,13 @@ function parentJoint(pose: SkinPose, joint: int32): int32 {
 }
 
 // One line per joint from its nearest ancestor joint, or from `skin`'s world
-// origin for a root joint, read from the worlds `syncSkinPose` published.
+// origin for a root joint, for a pose `syncSkinPose` has posed.
 export function jointLines(
 	ref graphics: Graphics3D,
 	pose: SkinPose,
 	skin: NodeId3D,
 ): Result<void, JointLinesError> {
-	if (!pose.ready || pose.worlds.length != pose.joints.length) {
+	if (!pose.ready) {
 		return Result.err(JointLinesError.PoseNotSynced);
 	}
 	const skinWorld = pose.scene.worldOf(skin);
@@ -218,7 +218,7 @@ export function jointLines(
 		const from =
 			parent < 0
 				? translationOf(skinWorld.value)
-				: translationOf(pose.worlds[parent]);
+				: translationOf(pose.scene.worlds[pose.joints[parent].index]);
 		const styled = lineStyle(
 			graphics,
 			1,
@@ -227,7 +227,7 @@ export function jointLines(
 		if (!styled.ok) {
 			return Result.err(JointLinesError.Lines);
 		}
-		const drawn = segment(graphics, from, translationOf(pose.worlds[i]));
+		const drawn = segment(graphics, from, translationOf(pose.scene.worlds[pose.joints[i].index]));
 		if (!drawn.ok) {
 			return Result.err(JointLinesError.Lines);
 		}
