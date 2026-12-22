@@ -35,7 +35,7 @@ import { captureChecks } from "./tools/build/captures";
 import { integrationChecks, shownWindowChecks } from "./tools/build/integration";
 import { readbackChecks } from "./tools/build/readback";
 import { Screen, windowsConsole } from "./tools/build/runs";
-import { stops } from "./tools/build/stops";
+import { stops, stopsAnswers } from "./tools/build/stops";
 
 project({
 	entry: "./src/examples/main2d.ms",
@@ -600,17 +600,23 @@ function opensWindow(source: string): boolean {
 	return source.includes("voidRun") || source.includes("viewCreate(");
 }
 
+function stopsOf(pattern: string): BuildNode[] {
+	return each(
+		pattern,
+		glob(pattern),
+		(file: LazyPath): BuildNode =>
+			stops(file, text(file), readByTests, opensWindow(text(file)) ? display : []),
+	);
+}
+
 export const stops3d = step({
 	description: "void3d's misuse stops and names the call",
-	inputs: ["tests/aborts3d/*.ms", "tests/aborts3d/cases/*.ms"].flatMap(
-		(pattern: string): BuildNode[] =>
-			each(
-				pattern,
-				glob(pattern),
-				(file: LazyPath): BuildNode =>
-					stops(file, text(file), readByTests, opensWindow(text(file)) ? display : []),
-			),
-	),
+	inputs: [
+		stopsAnswers(),
+		...["tests/aborts3d/*.ms", "tests/aborts3d/cases/*.ms"].flatMap(
+			(pattern: string): BuildNode[] => stopsOf(pattern),
+		),
+	],
 });
 
 function oracle(cases: LazyPath): BuildNode {
@@ -643,15 +649,9 @@ export const allocation3d = step({
 	inputs: [allocation()],
 });
 
-const ABORTS = "tests/aborts/cases/*.ms";
 export const stops2d = step({
 	description: "misuse of void2d, the door and the device stops and names the call",
-	inputs: each(
-		ABORTS,
-		glob(ABORTS),
-		(file: LazyPath): BuildNode =>
-			stops(file, text(file), readByTests, opensWindow(text(file)) ? display : []),
-	),
+	inputs: [stopsAnswers(), ...stopsOf("tests/aborts/cases/*.ms")],
 });
 
 // The first line of a file holds `// expect: <line>:<column> <message>`, or `ok`.
