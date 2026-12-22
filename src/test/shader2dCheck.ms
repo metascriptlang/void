@@ -13,6 +13,7 @@ import {
 	blurFs,
 	cornerRadius,
 	coverageFromDistance,
+	dashedBorderAlpha,
 	erfApprox,
 	batchColor,
 	focalRadialT,
@@ -395,7 +396,7 @@ function boxColor(v: UiVaryings, p: Vec2f): Vec4f {
 
 test "a box with no corner, border, dash, gradient or shadow shades as the full box path does" {
 	const plain = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0));
-	const dashed = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0, 1.0, 0.0, 0.0), vec4f(0.0));
+	const dashed = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0, 2.0, 0.0, 0.0), vec4f(0.0));
 	const points: float32[] = [-5.2, -4.5, -4.3, -2.0, 0.0, 1.7, 2.4, 2.5, 2.6, 4.4, 4.5, 4.9];
 	for (const x of points) {
 		for (const y of points) {
@@ -438,4 +439,27 @@ test "a linear fill along an axis runs edge to edge, and equal stops switch at t
 	const hard = linearBox(90.0, vec2f(100.0, 25.0), 0.5, 0.5);
 	assert near(boxColor(hard, vec2f(-1.0, 0.0)), vec4f(1.0, 0.0, 0.0, 1.0));
 	assert near(boxColor(hard, vec2f(1.0, 0.0)), vec4f(0.0, 0.0, 1.0, 1.0));
+}
+
+test "a translucent border shows the fill under it, and an opaque one hides it as the card fades" {
+	const border = vec4f(1.0);
+	const ring = vec2f(-4.0, 0.0);
+	const seeThrough = boxVaryings(vec4f(0.0), border, vec4f(0.0, 0.5, 0.0, 0.0), vec4f(0.0));
+	const under = boxColor({ ...seeThrough, vBorder: vec4f(0.9, 0.1, 0.3, 0.4) }, ring);
+	assert near(under, vec4f(0.36 + 0.06, 0.04 + 0.12, 0.12 + 0.18, 0.7));
+	const opaque = boxVaryings(vec4f(0.0), border, vec4f(0.0), vec4f(0.0));
+	const faded = boxColor({ ...opaque, vBorder: vec4f(0.9, 0.1, 0.3, 0.8) }, ring);
+	assert near(faded, vec4f(0.72, 0.08, 0.24, 0.8));
+}
+
+test "a dashed border's gap shows the fill" {
+	const v = boxVaryings(vec4f(0.0), vec4f(1.0), vec4f(0.0, 2.0, 0.0, 0.0), vec4f(0.0));
+	let gaps: int32 = 0;
+	for (let x: float32 = -3.4; x < 3.5; x += 0.2) {
+		const p = vec2f(x, -2.0);
+		const dash = dashedBorderAlpha(p, vec2f(4.5, 2.5), vec4f(0.0), vec4f(1.0), v.vUvAa.z);
+		if (dash == 0.0) { gaps = gaps + 1; }
+		assert near(boxColor(v, p).w, dash + 0.6 * (1.0 - dash));
+	}
+	assert gaps > 0;
 }

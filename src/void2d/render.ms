@@ -1224,10 +1224,10 @@ function drawBoxShadow(
 }
 
 // cardOneInstance: one visible shadow with no spread over a solid fill is ONE instance carrying
-// shadow, fill and border. Anything else is GPUI's paint order as instances: drop shadows, the
-// fill, inset shadows, then the border. The visible box is snapped before its quad is
-// inflated, otherwise a fractional shadow margin moves the reconstructed fill edge off the
-// device grid.
+// shadow, fill and border; an inset one also needs an opaque solid border, because its shader path
+// draws no fill under the ring. Anything else is GPUI's paint order as instances: drop shadows, the
+// fill, inset shadows, then the border. The visible box is snapped before its quad is inflated,
+// otherwise a fractional shadow margin moves the reconstructed fill edge off the device grid.
 function emitBox(
 	s: Scene2D, i: int32, world: Transform2D, na: float32, col: Color, blend: BlendMode,
 	quad: Bounds2D,
@@ -1261,7 +1261,9 @@ function emitBox(
 	}
 	const source: Color = boxStyles[payload].borderColor;
 	const edge: Color = rgba(source.r, source.g, source.b, source.a * na);
-	const dashed: float32 = boxStyles[payload].borderStyle === BorderStyle.Dashed ? 1.0 : 0.0;
+	const bordered: boolean = borders[0] + borders[1] + borders[2] + borders[3] > 0.0;
+	const dashes: float32 = boxStyles[payload].borderStyle === BorderStyle.Dashed ? 2.0 : 0.0;
+	const seeThrough: float32 = dashes + (bordered ? 1.0 - source.a : 0.0);
 	let visible: int32 = 0;
 	let insets: int32 = 0;
 	let only: int32 = 0;
@@ -1272,8 +1274,8 @@ function emitBox(
 		if (boxStyles[payload].shadows[k].inset) { insets = insets + 1; }
 	}
 	const filled: boolean = fill.kind !== BoxFillKind.Solid;
-	const oneCard: boolean =
-		visible == 0 || (visible == 1 && boxStyles[payload].shadows[only].spread == 0.0);
+	const oneCard: boolean = visible == 0 || (visible == 1 &&
+		boxStyles[payload].shadows[only].spread == 0.0 && (insets == 0 || seeThrough == 0.0));
 	if (!filled && oneCard) {
 		let params1: [float32, float32, float32, float32] = [0.0, 0.0, 0.0, 0.0];
 		let extra: Color = transparent;
@@ -1291,7 +1293,7 @@ function emitBox(
 			...uiInstance(InstanceMode.Box, world, at.x, at.y, w, h, col),
 			uvRadii: radii,
 			borders: borders,
-			params: [dashed, 0.0, 0.0],
+			params: [seeThrough, 0.0, 0.0],
 			params1: params1,
 			border: edge,
 			extra: extra,
@@ -1307,12 +1309,13 @@ function emitBox(
 		if (shadow.inset || !(shadow.color.a > 0.0)) { continue; }
 		drawBoxShadow(world, at, w, h, half, radii, shadow, aligned, deviceAX, deviceDX, na, blend);
 	}
+	const under: float32 = insets > 0 && seeThrough > 0.0 ? 1.0 : seeThrough;
 	drawUiInstance(sharedGlyphView(), blend, {
 		...uiInstance(InstanceMode.Box, world, boxAt.x, boxAt.y, bw, bh,
 			filled ? fill.from.faded(na) : col),
 		uvRadii: radii,
 		borders: borders,
-		params: [dashed, (fill.kind as int32) as float32, fillFlags(fill)],
+		params: [under, (fill.kind as int32) as float32, fillFlags(fill)],
 		params1: fillParams(fill),
 		border: insets > 0 ? transparent : edge,
 		extra: filled ? fill.to.faded(na) : transparent,
@@ -1323,12 +1326,12 @@ function emitBox(
 		drawBoxShadow(world, boxAt, bw, bh, half, radii, shadow, aligned, deviceAX, deviceDX, na,
 			blend);
 	}
-	if (edge.a > 0.0 && borders[0] + borders[1] + borders[2] + borders[3] > 0.0) {
+	if (edge.a > 0.0 && bordered) {
 		drawUiInstance(sharedGlyphView(), blend, {
 			...uiInstance(InstanceMode.Box, world, boxAt.x, boxAt.y, bw, bh, transparent),
 			uvRadii: radii,
 			borders: borders,
-			params: [dashed, 0.0, 0.0],
+			params: [seeThrough, 0.0, 0.0],
 			border: edge,
 		});
 	}

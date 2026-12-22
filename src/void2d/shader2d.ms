@@ -1328,14 +1328,13 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	const innerPoint = p - shift;
 	const dInner = roundedRectDistance(
 		innerPoint, max(halfBox - inset, vec2f(0.0)), cornerRadius(innerPoint, innerRadii));
-	// Area fractions, not a blend factor: the fill covers the inner rect and the border the ring
-	// between the two, so a zero-width border has zero area (snap/zeroBorder: zero stays zero).
+	// Area fractions, not a blend factor: the border covers the ring between the outer and the inner
+	// edge, so a zero-width border has zero area (snap/zeroBorder: zero stays zero), and the fill the
+	// inner rect plus what a dash gap or a translucent border colour lets through of the ring.
 	const outer = coverageFromDistance(dOuter, aa);
 	const inner = coverageFromDistance(dInner, aa);
 	let ring = max(outer - inner, 0.0);
-	if (mode != 2 && input.vParams0.x > 0.5) {
-		ring *= dashedBorderAlpha(p, halfBox, radiiIn, borders, aa);
-	}
+	let under = inner;
 	let fill = filled ? boxFillAt(input, p, halfBox, aa) : input.vFill;
 	if (mode == 2) {
 		let coverage = textureSample(b.uiTex, b.uiSmp, input.vUvAa.xy).x;
@@ -1351,11 +1350,21 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 				b.ui_fx.gammaRatios);
 		}
 		fill.w = fill.w * coverage;
+	} else {
+		// vParams0.x is 1 minus the border colour's own alpha, before the node's fades it, plus 2
+		// for dashes. The faded alpha would show the fill under an opaque border as a card fades.
+		if (input.vParams0.x > 0.0) {
+			const dashed = input.vParams0.x > 1.5;
+			const clear = dashed ? input.vParams0.x - 2.0 : input.vParams0.x;
+			const dash = dashed ? dashedBorderAlpha(p, halfBox, radiiIn, borders, aa) : 1.0;
+			ring *= dash;
+			under = mix(inner, outer, 1.0 - (1.0 - clear) * dash);
+		}
 	}
 	const border = input.vBorder;
 	const offset = input.vParams1.xy;
-	let alpha = fill.w * inner + border.w * ring;
-	let rgb = fill.xyz * (fill.w * inner) + border.xyz * (border.w * ring);
+	let alpha = fill.w * under + border.w * ring;
+	let rgb = fill.xyz * (fill.w * under) + border.xyz * (border.w * ring);
 	if (shadowed && input.vParams1.w > 0.5) {
 		// Inset: the complement of the blurred hole, clipped to the element, over the fill and
 		// under the border, GPUI's paint order (style.rs:711-740) and the multi-instance form's.

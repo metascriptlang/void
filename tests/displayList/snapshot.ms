@@ -990,6 +990,37 @@ test "T1 a box fill rides the box lanes, and a filled box draws its shadow as it
 	assert uiInstanceChannel(5, WORD_UI_COLOR_BORDER, 3) == 255;
 }
 
+function borderLane(borders: BorderWidths, alpha: float32, dashes: boolean): float32 {
+	const style = BoxStyle.create(CornerRadii.uniform(4.0), borders, rgba(1.0, 1.0, 1.0, alpha));
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const box = s.add(s.rect(20.0, 24.0, rgba(1.0, 1.0, 1.0, 1.0)).at(30.0, 20.0));
+	box.setAlpha(0.5);
+	box.setBoxStyle(dashes ? style.dashed() : style);
+	record(s.refOf(s.root), 64.0, 64.0, 1.0);
+	return uiInstanceField(0, WORD_UI_PARAMS0 + 1);
+}
+
+test "T1 a box's border lane is what its colour lets through, whatever the node's alpha" {
+	assert borderLane(BorderWidths.uniform(1.0), 1.0, false) == 0.0;
+	assert borderLane(BorderWidths.uniform(1.0), 0.25, false) == 0.75;
+	assert borderLane(BorderWidths.uniform(1.0), 1.0, true) == 2.0;
+	assert borderLane(BorderWidths.uniform(1.0), 0.25, true) == 2.75;
+	assert borderLane(BorderWidths.uniform(0.0), 0.0, false) == 0.0;
+}
+
+test "T1 an inset shadow under a translucent border draws between a whole fill and the border" {
+	const glass = BoxStyle.create(CornerRadii.uniform(4.0), BorderWidths.uniform(1.0), rgba(1.0, 1.0, 1.0, 0.25));
+	record(oneBox(glass.castInsetShadow(rgba(0.0, 0.0, 0.0, 0.5), 2.0)), 128.0, 64.0, 1.0);
+	assert uiInstanceCount() == 3;
+	assert uiInstanceField(0, WORD_UI_PARAMS0 + 1) == 1.0;
+	assert uiInstanceChannel(0, WORD_UI_COLOR_BORDER, 3) == 0;
+	assert uiInstanceField(1, WORD_UI_PARAMS0) == 1.0;
+	assert uiInstanceChannel(2, WORD_UI_COLOR_BORDER, 3) == 64;
+	const solid = BoxStyle.create(CornerRadii.uniform(4.0), BorderWidths.uniform(1.0), rgba(1.0, 1.0, 1.0, 1.0));
+	record(oneBox(solid.castInsetShadow(rgba(0.0, 0.0, 0.0, 0.5), 2.0)), 128.0, 64.0, 1.0);
+	assert uiInstanceCount() == 1;
+}
+
 test "T1 a view painted only by a box fill draws the fill, not its transparent background" {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const view = s.add(s.group().at(4.0, 4.0));
