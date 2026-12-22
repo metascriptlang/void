@@ -101,7 +101,7 @@ function ran(entry: LazyPath, args: string[], what: string): BuildNode {
 // One compile for each configuration, its binary run once for each shard; each run leaves its counts.
 function indexCounts(args: string[], what: string): LazyPath[] {
 	const compiled = testExecutable({
-		maxRss: 6e9,
+		maxRss: 8e9,
 		entry: index,
 		args: [ownCache(what.replace(" ", "-")), ...args],
 	});
@@ -170,7 +170,7 @@ function dummyDevice(): BuildNode {
 	const compiled = testExecutable({
 		entry: index,
 		args: [ownCache("dummy"), DUMMY],
-		maxRss: 6e9,
+		maxRss: 8e9,
 	});
 	const all = systemCommand(["bash", "-c", everyFileRan, "counts"], {
 		expectExitCode: 0,
