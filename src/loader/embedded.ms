@@ -56,13 +56,24 @@ function embeddedCode(url: string, file: string): string {
 		const plain: boolean = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 		symbol += plain ? url.charAt(i) : "_" + code;
 	}
+	// NDK 28's clang 19.0.0 (r530567c) predates #embed; its assembler's .incbin reads the same file
+	// on ELF. A compiler with neither stops here by name.
 	return "/*VARSECTION*/\n" +
 		"extern void voidEmbeddedAdd(const char *url, const unsigned char *bytes, int size);\n" +
+		"// " + changeStamp(file) + "\n" +
+		"#if defined(__has_embed)\n" +
 		"#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Wc23-extensions\"\n" +
-		"static const unsigned char " + symbol + "[] = { // " + changeStamp(file) + "\n" +
+		"static const unsigned char " + symbol + "[] = {\n" +
 		"#embed \"" + file + "\"\n};\n#pragma clang diagnostic pop\n" +
+		"#define " + symbol + "_size ((int)sizeof " + symbol + ")\n" +
+		"#elif defined(__ELF__)\n" +
+		"__asm__(\".pushsection .rodata\\n.balign 16\\n.hidden " + symbol + "\\n" + symbol + ":\\n" +
+		".incbin \\\"" + file + "\\\"\\n.hidden " + symbol + "_end\\n" + symbol + "_end:\\n.popsection\\n\");\n" +
+		"extern const unsigned char " + symbol + "[], " + symbol + "_end[];\n" +
+		"#define " + symbol + "_size ((int)(" + symbol + "_end - " + symbol + "))\n" +
+		"#else\n#error \"embeddedFile: this C compiler has neither #embed nor an ELF .incbin\"\n#endif\n" +
 		"__attribute__((constructor)) static void " + symbol + "_add(void) {\n" +
-		"\tvoidEmbeddedAdd(\"" + url + "\", " + symbol + ", (int)sizeof " + symbol + ");\n}";
+		"\tvoidEmbeddedAdd(\"" + url + "\", " + symbol + ", " + symbol + "_size);\n}";
 }
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
