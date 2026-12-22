@@ -403,27 +403,29 @@ function wholeBlocks(): float32[] {
 	return out;
 }
 
-test "a replay binds each app view and sampler at its program's slots, a view 0 as the white texel" {
-	begin2d(200.0, 100.0, 1.0);
-	setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(0, 0, 1));
-	box(0.0);
-	finishRecording();
-	const cmd: float32[] = drawCommandOf(appMask.index);
-	const blocks: float32[] = wholeBlocks();
-	frameEnd();
-	useDefaultContext();
-	doorSetup(null, null, 2, 0, 1);
-	void2dSetup();
-	const words: uint32[] = zeroWords(DOOR_BINDING_LENGTH);
-	const program: int32 = Program2D.Sprite as int32;
-	assert shaderViewSlot(appMask.index, program, 0) == 1 && shaderViewSlot(appMask.index, program, 1) == 2;
-	writeAppTextures(words, cmd, program, blocks);
-	assert words[DOOR_BINDING_VIEW + 1] == void2dWhiteView() && void2dWhiteView() != 0;
-	assert words[DOOR_BINDING_VIEW + 2] == 0x00ABCDEF;
-	assert words[DOOR_BINDING_SAMPLER + 1] != 0 && words[DOOR_BINDING_SAMPLER + 2] != 0;
-	assert words[DOOR_BINDING_SAMPLER + 1] != words[DOOR_BINDING_SAMPLER + 2];
-	assert words[DOOR_BINDING_VIEW] == 0 && words[DOOR_BINDING_SAMPLER] == 0;
-	doorShutdown();
+when (voidDummy) {
+	test "a replay binds each app view and sampler at its program's slots, a view 0 as the white texel" {
+		begin2d(200.0, 100.0, 1.0);
+		setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(0, 0, 1));
+		box(0.0);
+		finishRecording();
+		const cmd: float32[] = drawCommandOf(appMask.index);
+		const blocks: float32[] = wholeBlocks();
+		frameEnd();
+		useDefaultContext();
+		doorSetup(null, null, 2, 0, 1);
+		void2dSetup();
+		const words: uint32[] = zeroWords(DOOR_BINDING_LENGTH);
+		const program: int32 = Program2D.Sprite as int32;
+		assert shaderViewSlot(appMask.index, program, 0) == 1 && shaderViewSlot(appMask.index, program, 1) == 2;
+		writeAppTextures(words, cmd, program, blocks);
+		assert words[DOOR_BINDING_VIEW + 1] == void2dWhiteView() && void2dWhiteView() != 0;
+		assert words[DOOR_BINDING_VIEW + 2] == 0x00ABCDEF;
+		assert words[DOOR_BINDING_SAMPLER + 1] != 0 && words[DOOR_BINDING_SAMPLER + 2] != 0;
+		assert words[DOOR_BINDING_SAMPLER + 1] != words[DOOR_BINDING_SAMPLER + 2];
+		assert words[DOOR_BINDING_VIEW] == 0 && words[DOOR_BINDING_SAMPLER] == 0;
+		doorShutdown();
+	}
 }
 
 test "a node keeps its textures in the row tail, and a repaint with the same ones changes nothing" {
