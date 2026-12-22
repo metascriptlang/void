@@ -157,6 +157,14 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   same state p99 6.8e-4 on Metal, the curl's precision). On m1m (Metal,
   2026-12-21) the table returns T0's values bit for bit on the CPU over every segment kind and
   gradient mode, and the GPU follows the CPU's sizes and colours for 90 steps within 4.2e-6.
+- **Spawning is one emitter clock and one block** (`spawnRun.ms`, `shapeBlock.ms`; ledger
+  `gpu-executor.md` R18, R19). T0's clock runs for both targets and hands a step's spawns over as
+  runs (a rate's, a burst's, a distance's); T0 births them, a GPU system uploads up to 16 runs a
+  dispatch and each thread finds its own by the spawns before it, as Unity's `VFXInit.template`
+  searches the prefix sum of its spawn events. The run gives a particle's birth instant and cycle
+  time, `shapeSpot` its place and heading, both the source T0 calls. `particleExecutorCheck` steps
+  one asset on both targets for 40 frames, the emitter moving and turning, for every shape: the same
+  1373 particles by seed, within 1.9e-6 on Metal and 4.7e-6 on D3D12's software device (2026-12-22).
 - **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
   the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
   as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
