@@ -38,6 +38,7 @@ import {
 	vulkanDeviceCreate,
 	vulkanError,
 	vulkanInstanceCreate,
+	vulkanPipelineCacheSize,
 	vulkanLoaderOpen,
 	vulkanShutdown,
 	vulkanValidationErrors,
@@ -139,8 +140,7 @@ function colouredShader(device: GPUDevice): GPUShaderModule {
 	});
 }
 
-function flatPipeline(device: GPUDevice, sampleCount: int32): GPURenderPipeline {
-	const module = flatShader(device);
+function flatDescriptor(module: GPUShaderModule, sampleCount: int32): GPURenderPipelineDescriptor {
 	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
 	descriptor.vertex.module = module;
 	descriptor.vertex.buffers[0].arrayStride = 8;
@@ -148,7 +148,11 @@ function flatPipeline(device: GPUDevice, sampleCount: int32): GPURenderPipeline 
 	descriptor.fragment.module = module;
 	descriptor.fragment.targets[0].format = "rgba8unorm";
 	descriptor.multisample.count = sampleCount;
-	return device.createRenderPipeline(descriptor);
+	return descriptor;
+}
+
+function flatPipeline(device: GPUDevice, sampleCount: int32): GPURenderPipeline {
+	return device.createRenderPipeline(flatDescriptor(flatShader(device), sampleCount));
 }
 
 function stencilTester(device: GPUDevice): GPURenderPipeline {
@@ -1340,4 +1344,33 @@ test "pipelines made on this driver are kept once 120 frames made no other, and 
 	const cut = openKeptPipelines(path);
 	assert cut.ok && cut.value.keptBytes == 0;
 	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "an asked pipeline is compiled into the device's cache on another thread, and making it then adds nothing" {
+	const device = openDevice();
+	const descriptor = flatDescriptor(flatShader(device), 1);
+	const empty = vulkanPipelineCacheSize();
+	const ticket = device.askRenderPipeline(descriptor);
+	assert ticket > 0 && device.renderPipelineWaits(ticket);
+	for (let i = 0; i < 5000 && device.renderPipelineWaits(ticket); i++) { await sleepAsync(1); }
+	assert !device.renderPipelineWaits(ticket);
+	const compiled = vulkanPipelineCacheSize();
+	assert compiled > empty;
+	const _made = device.createRenderPipeline(descriptor);
+	assert vulkanPipelineCacheSize() == compiled;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "pipelines still waiting are given up when a shader module goes, and none is compiled after the device" {
+	const device = openDevice();
+	const doomed = flatShader(device);
+	const kept = flatShader(device);
+	let tickets: int32[] = [];
+	for (let i = 0; i < 4; i++) { tickets.push(device.askRenderPipeline(flatDescriptor(i % 2 == 0 ? doomed : kept, 1))); }
+	doomed.destroy();
+	for (const ticket of tickets) { assert !device.renderPipelineWaits(ticket); }
+	const _made = device.createRenderPipeline(flatDescriptor(kept, 1));
+	const _late = device.askRenderPipeline(flatDescriptor(kept, 4));
+	assert validationErrorsAfterClose(device) == 0;
+	for (let i = 0; i < 20; i++) { await sleepAsync(1); }
 }
