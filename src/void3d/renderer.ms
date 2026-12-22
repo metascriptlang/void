@@ -124,6 +124,7 @@ import {
 	buryDoomed,
 	rebuildMeshes,
 	rebuildTextures,
+	makeTextureStandIns,
 	takeArrivedImages,
 	imagesArrived,
 	uploadDirtyMeshes,
@@ -991,6 +992,7 @@ export function beginFrame(
 	if (generation != renderer.generation) {
 		rebuildMeshes(context);
 		rebuildTextures(context);
+		makeTextureStandIns(context);
 		context.meshes[renderer.screenMesh.index].vertexBuffer = makeScreenTriangle();
 		makeStandIns(renderer);
 		renderer.generation = generation;
@@ -1358,8 +1360,9 @@ function blockFits(program: ProgramKey, block: UniformBlock): boolean {
 }
 
 // Every texture view and sampler `program` declares is bound on `material`, each by one field: a
-// raw view or sampler, or a context texture's role. The shadow map's are the scene's to bind for
-// a shadowed program, the clustered lights' for every program and the scene depth for a decal.
+// raw view or sampler, or a context texture's role, or by the stand-in of a role left unset. The
+// shadow map's are the scene's to bind for a shadowed program, the clustered lights' for every
+// program and the scene depth for a decal.
 function texturesFit(program: ProgramKey, material: Material): boolean {
 	const decal: boolean = program.program == Program.Decal;
 	const sceneViews: uint32 = CLUSTER_SCENE_VIEWS | (decal ? SCENE_DEPTH_SCENE_VIEWS : 0) |
@@ -1396,6 +1399,13 @@ function texturesFit(program: ProgramKey, material: Material): boolean {
 			if ((boundSamplers & read) != 0) { return false; }
 			boundSamplers = boundSamplers | read;
 		}
+	}
+	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
+		const view: uint32 = slotBit(viewSlotOf(role));
+		if (!material.leavesUnset(role) || (views & ~boundViews & view) == 0) { continue; }
+		boundViews = boundViews | view;
+		const sampler: int32 = samplerSlotOf(role);
+		if (sampler >= 0) { boundSamplers = boundSamplers | slotBit(sampler); }
 	}
 	return (views & ~boundViews) == 0 && (samplers & ~boundSamplers) == 0;
 }

@@ -354,13 +354,14 @@ export function namesTexture(this material: Material): boolean {
 // A material's context textures by role: 0 `texture`, 1 `backTexture`, 2 `dissolveTexture`,
 // 3 `emissiveTexture`, 4 `normalTexture`, 5 `metalRoughTexture`, 6 `occlusionTexture`.
 export const MATERIAL_TEXTURE_ROLES: int32 = 7;
+export const NORMAL_TEXTURE_ROLE: int32 = 4;
 
 export function textureOf(this material: Material, role: int32): TextureId {
 	if (role == 0) { return material.texture; }
 	if (role == 1) { return material.backTexture; }
 	if (role == 2) { return material.dissolveTexture; }
 	if (role == 3) { return material.emissiveTexture; }
-	if (role == 4) { return material.normalTexture; }
+	if (role == NORMAL_TEXTURE_ROLE) { return material.normalTexture; }
 	return role == 5 ? material.metalRoughTexture : material.occlusionTexture;
 }
 
@@ -369,7 +370,7 @@ export function viewSlotOf(role: int32): int32 {
 	if (role == 1) { return BACK_VIEW_SLOT; }
 	if (role == 2) { return DISSOLVE_VIEW_SLOT; }
 	if (role == 3) { return EMISSIVE_VIEW_SLOT; }
-	if (role == 4) { return NORMAL_VIEW_SLOT; }
+	if (role == NORMAL_TEXTURE_ROLE) { return NORMAL_VIEW_SLOT; }
 	return role == 5 ? METAL_ROUGH_VIEW_SLOT : OCCLUSION_VIEW_SLOT;
 }
 
@@ -378,6 +379,14 @@ export function viewSlotOf(role: int32): int32 {
 export function samplerSlotOf(role: int32): int32 {
 	if (role == 0) { return 0; }
 	return role == 2 ? DISSOLVE_SAMPLER_SLOT : -1;
+}
+
+// Whether `role` names no texture and no raw handle at its slots, so a program that reads it takes
+// the context's stand-in (draw.ms standInViewOf).
+export function leavesUnset(this material: Material, role: int32): boolean {
+	const sampler: int32 = samplerSlotOf(role);
+	return !material.textureOf(role).isTexture() && material.rawView(viewSlotOf(role)) == 0 &&
+		(sampler < 0 || material.rawSampler(sampler) == 0);
 }
 
 // The roles whose texels are colour, so their alpha must match the program's (M27); the noise,

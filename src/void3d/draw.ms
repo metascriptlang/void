@@ -39,6 +39,7 @@ import {
 	appendBuffer,
 	destroyBuffer,
 	destroyImage,
+	makeImage,
 	textureSlotMask,
 	uniformBlockLength,
 	ProgramKey,
@@ -74,6 +75,8 @@ import {
 	makeSamplerEx,
 	anisotropyPortable,
 	destroyView,
+	makeTextureView,
+	textureSlotMask as doorTextureSlotMask,
 	destroySampler,
 	passState,
 	UNIFORM_SLOTS,
@@ -129,6 +132,7 @@ import {
 	TypedBlock,
 	NO_UNIFORMS,
 	MATERIAL_TEXTURE_ROLES,
+	NORMAL_TEXTURE_ROLE,
 	viewSlotOf,
 	samplerSlotOf,
 	colorRole,
@@ -316,6 +320,18 @@ export struct DoomedBuffer {
 	generation: int32;
 }
 
+struct TextureStandIns {
+	white: uint32;
+	whiteView: uint32;
+	flatNormal: uint32;
+	flatNormalView: uint32;
+	sampler: uint32;
+	generation: int32;
+}
+
+const NO_STAND_INS: TextureStandIns =
+	{ white: 0, whiteView: 0, flatNormal: 0, flatNormalView: 0, sampler: 0, generation: 0 };
+
 // `meshes` and `meshData` are one index space: meshData[i] is the CPU geometry mesh[i] was
 // uploaded from, or an empty MeshData for a mesh whose data its owner keeps (the screen
 // triangle, billboard instances). Everything with CPU data here comes back on its
@@ -358,6 +374,7 @@ export interface DrawContext {
 	doomedTextures: Vec<DoomedTexture>;
 	samplers: Vec<uint32>;
 	samplerGeneration: int32;
+	standIns: TextureStandIns;
 	textureMips: Vec<TextureMipData>;
 	textureImages: Vec<ImageEntry | null>;
 	// Texture slots whose image was still loading when it was last looked at.
@@ -506,6 +523,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		doomedTextures: [],
 		samplers: samplers,
 		samplerGeneration: 0,
+		standIns: NO_STAND_INS,
 		textureMips: [],
 		textureImages: [],
 		awaitedImages: [],
@@ -1993,6 +2011,45 @@ export function rebuildTextures(context: DrawContext): int32 {
 	return count;
 }
 
+// Godot e7cfa29 get_default_texture_id (renderer_rd/storage_rd/material_storage.cpp:1077): a
+// sampler no texture is set for reads white, and a normal map's reads the flat normal.
+export function makeTextureStandIns(context: DrawContext): void {
+	if (context.closed) { stopOnClosedContext("makeTextureStandIns"); }
+	const generation: int32 = contextGeneration();
+	if (context.standIns.generation == generation) { return; }
+	const whiteTexel: uint32[] = [0xFFFFFFFF];
+	const flatNormalTexel: uint32[] = [0xFFFF8080];
+	const white: uint32 = makeImage(whiteTexel, 1, 1);
+	const flatNormal: uint32 = makeImage(flatNormalTexel, 1, 1);
+	const made: TextureStandIns = {
+		white: white,
+		whiteView: makeTextureView(white),
+		flatNormal: flatNormal,
+		flatNormalView: makeTextureView(flatNormal),
+		sampler: samplerFor(context, FilterMode.Linear, Wrap.Clamp),
+		generation: generation,
+	};
+	if (made.whiteView == 0 || made.flatNormalView == 0 || made.sampler == 0) {
+		console.log("void3d: the GPU refused the 1x1 texels a material without a texture reads");
+		unreachable;
+	}
+	context.standIns = made;
+}
+
+function closeStandIns(context: DrawContext): void {
+	if (context.standIns.generation == contextGeneration()) {
+		destroyView(context.standIns.whiteView);
+		destroyView(context.standIns.flatNormalView);
+		destroyImage(context.standIns.white);
+		destroyImage(context.standIns.flatNormal);
+	}
+	context.standIns = NO_STAND_INS;
+}
+
+export function standInViewOf(this context: DrawContext, role: int32): uint32 {
+	return role == NORMAL_TEXTURE_ROLE ? context.standIns.flatNormalView : context.standIns.whiteView;
+}
+
 // Destroys the doomed buffers, images and views of GPU context `generation` and drops the rest:
 // one of an older context died with it, and its handle may name an object of the new one
 // (docs/VOID3D.md, Android lifecycle).
@@ -2204,6 +2261,7 @@ function bindItem(
 				context.textures[texture.index].sampler;
 		}
 	}
+	if (mesh.layout != VertexLayout.Fullscreen) { bindStandIns(context, material, program); }
 	context.bindings[GPU3D_BINDING_VIEW + SHADOW_VIEW_SLOT] = scene.view;
 	context.bindings[GPU3D_BINDING_SAMPLER + SHADOW_SAMPLER_SLOT] = scene.sampler;
 	context.bindings[GPU3D_BINDING_VIEW + SPOT_SHADOW_VIEW_SLOT] = scene.spotView;
@@ -2227,6 +2285,34 @@ function bindItem(
 	}
 	context.storage[KEPT_ROWS_SLOT] = { buffer: kept, offset: 0, size: 0 };
 	applyStorageBindings(context.bindings, context.storage);
+}
+
+// The base texture's sampler also reads the emissive, normal and pbr maps, so while the base is
+// unset it is the first of those maps' own.
+function bindStandIns(context: DrawContext, material: Material, program: int32): void {
+	const read: uint32 = doorTextureSlotMask(program);
+	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
+		const view: int32 = GPU3D_BINDING_VIEW + viewSlotOf(role);
+		if ((read & slotBit(viewSlotOf(role))) == 0 || context.bindings[view] != 0 ||
+			!material.leavesUnset(role)) {
+			continue;
+		}
+		context.bindings[view] = context.standInViewOf(role);
+		const sampler: int32 = samplerSlotOf(role);
+		if (sampler < 0) { continue; }
+		context.bindings[GPU3D_BINDING_SAMPLER + sampler] =
+			role == 0 ? sharedSamplerOf(context, material) : context.standIns.sampler;
+	}
+}
+
+function sharedSamplerOf(context: DrawContext, material: Material): uint32 {
+	for (let role = 1; role < MATERIAL_TEXTURE_ROLES; role++) {
+		const texture: TextureId = material.textureOf(role);
+		if (samplerSlotOf(role) < 0 && texture.isTexture()) {
+			return context.textures[texture.index].sampler;
+		}
+	}
+	return context.standIns.sampler;
 }
 
 function bindAppTextures(context: DrawContext, material: Material, program: int32): void {
@@ -2851,6 +2937,7 @@ export function closeContext(context: DrawContext): void {
 	doom(context, context.rowBuffer, context.rowGeneration);
 	context.rowBuffer = 0;
 	const _buried: int32 = buryDoomed(context, generation);
+	closeStandIns(context);
 	if (context.samplerGeneration == generation) {
 		for (const sampler of context.samplers) {
 			if (sampler != 0) { destroySampler(sampler); }
