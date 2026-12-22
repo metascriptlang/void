@@ -40,12 +40,14 @@ armCommand() {
 	case "$1" in
 	void-sprites10k)   echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_COUNT=10000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
 	void-sprites100k)  echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_COUNT=100000 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
+	void-sprites100kByVelocity) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_COUNT=100000 BENCH_ORDER=velocity BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
 	void-mixed10k)     echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_COUNT=10000 BENCH_TEXTURES=4 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
 	void-mixed100k)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_COUNT=100000 BENCH_TEXTURES=4 BENCH_SECONDS=$SECONDS_PER_RUN BENCH_IMAGE=$ICON $OUT/benchSpritesMoving" ;;
 	void-uiStatic)     echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_MODE=static BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
 	void-uiTouch)      echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BENCH_MODE=touch BENCH_SECONDS=$SECONDS_PER_RUN $OUT/benchUiGrid" ;;
 	bevy-sprites10k)   echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000" ;;
 	bevy-sprites100k)  echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
+	bevy-sprites100kOrdered) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000 --ordered-z" ;;
 	bevy-sprites100k4x4) echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$OUT/asset4x4 BEVY_SPRITE_SIDE=256 $EX/bevymark --benchmark --waves 1 --per-wave 100000" ;;
 	bevy-mixed10k)     echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 10000 --material-texture-count 4 --ordered-z" ;;
 	bevy-mixed100k)    echo "env DYLD_INSERT_LIBRARIES=$OUT/probe.dylib BEVY_ASSET_ROOT=$BEVY $EX/bevymark --benchmark --waves 1 --per-wave 100000 --material-texture-count 4 --ordered-z" ;;

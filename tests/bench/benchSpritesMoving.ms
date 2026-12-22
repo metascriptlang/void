@@ -9,6 +9,10 @@
 // textures, the first the image file and the rest solid colours from a seeded generator, each bird
 // takes one at random and is added in index order, so the draw order is the bird order as ordered z gives.
 //
+// BENCH_ORDER=velocity adds the birds from the leftmost speed to the rightmost, the order bevymark draws in without
+// --ordered-z: its z and velocity generators share seed 42, so sorting by z sorts by speed and neighbours in the
+// draw order overlap on screen. Unset, the speeds are random over the draw order, as bevymark --ordered-z gives.
+//
 // BENCH_COUNT (default 10000), BENCH_BIRD_TENTHS (the sprite's side in tenths of a pixel, 384), BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more),
 // BENCH_IMAGE (the texture file, Bevy's assets/branding/icon.png). bevyBase/probe.m prints the
 // per-second CPU and GPU lines; this entry only runs the scene and exits.
@@ -101,12 +105,14 @@ function init(): void {
 	BIRD = (positiveEnv("BENCH_BIRD_TENTHS", 384) as float32) / 10.0;
 	HALF = BIRD / 2.0;
 	seconds = (positiveEnv("BENCH_SECONDS", 30) as float64) * 1000.0;
+	const byVelocity: boolean = env.get("BENCH_ORDER") == "velocity";
 	for (let k: int32 = 0; k < count; k++) {
 		const bird = s.add(s.sprite(tile(textures[textureCount == 1 ? 0 : pick(textureCount)], BIRD, BIRD)).at(0.0, 0.0));
 		birds.push(bird);
 		xs.push(HALF);
 		ys.push(HALF);
-		vxs.push(MAX_VELOCITY * (unit() - 0.5));
+		const speed: float32 = byVelocity ? ((k as float32) + 0.5) / (count as float32) : unit();
+		vxs.push(MAX_VELOCITY * (speed - 0.5));
 		vys.push(0.0);
 	}
 	console.log(`bench: ${count} birds, ${sheet.width}x${sheet.height} texture, ${textureCount} textures`);
