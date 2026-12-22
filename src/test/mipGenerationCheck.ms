@@ -1,4 +1,4 @@
-when ((macos && !voidDummy && !voidVulkan && !voidGlCore) || (windows && !voidDummy && !voidVulkan && !voidGlCore)) {
+when (!voidDummy && (voidVulkan || (macos && !voidGlCore) || (windows && !voidGlCore))) {
 	import { commit } from "../gpu/door";
 	import { doorDevice } from "../gpu/doorGpu.ms";
 	import { FilterMode, Wrap } from "../gpu/state";

@@ -20,7 +20,7 @@ import {
 	addMaterial,
 } from "../void3d/draw";
 
-when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+when (voidDummy || voidVulkan || (macos && !voidGlCore) || (windows && !voidGlCore)) {
 	import { doorSetupWith, doorShutdown } from "../gpu/doorGpu.ms";
 }
 when (macos && !voidDummy && !voidVulkan && !voidGlCore) {
@@ -30,10 +30,25 @@ when (macos && !voidDummy && !voidVulkan && !voidGlCore) {
 when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
 	import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 }
+when (voidVulkan && !voidDummy) {
+	import {
+		vulkanAdapterSelect, vulkanDeviceCreate, vulkanError, vulkanInstanceCreate, vulkanLoaderOpen,
+		vulkanShutdown, vulkanValidationErrors,
+	} from "../webgpu/vulkan/vulkan.h";
 
-when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+	const VULKAN_POWER_HIGH: int32 = 2;
+}
+
+when (voidDummy || voidVulkan || (macos && !voidGlCore) || (windows && !voidGlCore)) {
 	export function openTestDevice(): void {
 		when (voidDummy) {
+			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
+		} else when (voidVulkan) {
+			if (vulkanLoaderOpen() != 0 || vulkanInstanceCreate() != 0 ||
+				vulkanAdapterSelect(VULKAN_POWER_HIGH, 0) != 0 || vulkanDeviceCreate() != 0) {
+				console.log(`openTestDevice: ${vulkanError() as string}`);
+				unreachable;
+			}
 			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
 		} else when (macos) {
 			doorSetupWith({
@@ -47,7 +62,15 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		}
 	}
 
-	export function closeTestDevice(): void { doorShutdown(); }
+	export function closeTestDevice(): void {
+		doorShutdown();
+		when (voidVulkan && !voidDummy) {
+			vulkanShutdown();
+			if (vulkanValidationErrors() != 0) {
+				throw new Error(`closeTestDevice: ${vulkanValidationErrors()} Vulkan validation errors`);
+			}
+		}
+	}
 }
 
 // `meshes` meshes and `materials` materials that draw nothing and make no GPU object, each held
