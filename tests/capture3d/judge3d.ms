@@ -1,5 +1,6 @@
 // Judges the frames tests/capture3d/captures.ms wrote; a directory holds frame_<n>.ppm.
-//   golden <backend> <baseline> <dir>   against tests/golden3d/d3d12 under golden 2D's policy
+//   golden <backend> <baseline> <dir>   against tests/golden3d/d3d12: byte for byte or a listed budget
+//                                       on d3d12, METAL_MOVES elsewhere
 //   same <dir> <dir> <n>...             the named frames are byte-identical
 //   grey <plain> <greyed>               the greyed ground is the plain one's linear light, scaled
 //   flame <forward>                     the flame's texel colours reach the frame unchanged
@@ -17,7 +18,15 @@ import {
 } from "../../src/examples/campfireColours";
 import { colorSaturated, identity } from "../../src/math/math3d";
 import { Verdict, judgeLoaded, readPendingBudgets } from "../golden/judge";
-import { voidPngDiff, voidPngHeight, voidPngLoad, voidPngPixel, voidPngWidth } from "../golden/pngio.h";
+import {
+	voidPngDiff,
+	voidPngDiffOverOne,
+	voidPngHeight,
+	voidPngLoad,
+	voidPngPixel,
+	voidPngWidth,
+	voidPngWriteDiffMask,
+} from "../golden/pngio.h";
 import { GREY_GROUND } from "./greyGround";
 
 const GOLDEN = "tests/golden3d/d3d12";
@@ -26,6 +35,26 @@ const FRAMES = ["1", "6", "11", "16"];
 const FLAME: Texel[] = [FLAME_CORE, FLAME_BODY, FLAME_EDGE];
 const CLIPPED: float64 = 0.999;
 const RATIO_TOLERANCE: float64 = 0.006;
+// The pixels Metal may draw more than one level off: a thin blade or an outline lands on the next art
+// texel on another rasterizer. The largest count of the four frames, 2026-12-23, rounded up; a frame
+// without its particles or with a stone unturned moves more, and a scene not named here moves none.
+const METAL_MOVES: Record<string, int32> = {
+	before: 5700,
+	m3palette: 3300,
+	m3preview: 3450,
+	m3direct: 3700,
+	m3depth: 3900,
+	m6spin: 5700,
+	m11look: 3900,
+	m11particles: 5700,
+	m12greydirect: 3700,
+	m12greypalette: 3300,
+	m14forward: 3450,
+	m16anchor: 3450,
+	m22textured: 30,
+	m22texturedoutline: 280,
+	m22texturedpixelart: 30,
+};
 
 interface Box {
 	left: int32;
@@ -60,6 +89,20 @@ function loadFrames(frame: string, under: string, over: string): void {
 	}
 }
 
+function nearly(key: string, allowed: int32, mask: string): void {
+	if (voidPngDiff() < 0) {
+		fail(`${key}: the golden and the capture differ in size`);
+		return;
+	}
+	const moved = voidPngDiffOverOne();
+	if (moved > allowed) {
+		voidPngWriteDiffMask(mask);
+		fail(`${key}: ${moved} px are more than one level off, ${allowed} may be`);
+		return;
+	}
+	console.log(`PASS ${key}: ${moved} px are more than one level off, ${allowed} may be`);
+}
+
 function golden(backend: string, baseline: string, dir: string): void {
 	if (!ensureDir(MASKS).ok) {
 		fail(`cannot make ${MASKS}`);
@@ -73,7 +116,11 @@ function golden(backend: string, baseline: string, dir: string): void {
 		load(0, `${GOLDEN}/${key}.png`);
 		load(1, `${dir}/frame_${frame}.ppm`);
 		const mask = `${MASKS}/${key}.${backend}.diff.png`;
-		const verdict = judgeLoaded(key, `${key}@${backend}`, backend != "d3d12", budgets.rows, mask);
+		if (backend != "d3d12") {
+			nearly(key, METAL_MOVES[baseline] ?? 0, mask);
+			continue;
+		}
+		const verdict = judgeLoaded(key, key, false, budgets.rows, mask);
 		if (verdict == Verdict.Fail) {
 			failures += 1;
 		}
@@ -85,7 +132,9 @@ function same(first: string, second: string, frames: string[]): void {
 		loadFrames(frame, first, second);
 		const differ = voidPngDiff();
 		if (differ != 0) {
-			fail(`frame ${frame}: ${differ} pixels differ between two captures that draw one picture`);
+			fail(
+				`frame ${frame}: ${differ} pixels differ between two captures that draw one picture`,
+			);
 		}
 	}
 	if (frames.length == 0) {
@@ -134,8 +183,7 @@ function grey(plain: string, greyed: string): void {
 					changed = changed || before != after;
 					clips = clips || scaled[c][before] >= CLIPPED || before / 255.0 >= CLIPPED;
 					misses =
-						misses ||
-						Math.abs(predicted[c][before] - after / 255.0) > RATIO_TOLERANCE;
+						misses || Math.abs(predicted[c][before] - after / 255.0) > RATIO_TOLERANCE;
 				}
 				if (!changed) {
 					continue;
@@ -149,7 +197,9 @@ function grey(plain: string, greyed: string): void {
 			fail(`frame ${frame}: ${ground} ground pixels changed, ${clipped} of them clip at 255`);
 		}
 		if (off != 0) {
-			fail(`frame ${frame}: ${off} of ${ground} ground pixels are not the scaled linear light`);
+			fail(
+				`frame ${frame}: ${off} of ${ground} ground pixels are not the scaled linear light`,
+			);
 		}
 		console.log(`frame ${frame}: ${ground} ground pixels, ${clipped} clipped, ${off} off`);
 	}

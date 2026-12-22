@@ -387,8 +387,9 @@ What the parts of `gate3d` hold:
   Windows console. Soft shadows (Pcf5) are not ported to D3D12: there those cases must stop by name
   (`tests/PENDING3D.md` `pcf5-comparison-sampler`).
 - `captures3d` (`tools/build/captures.ms`): 31 configurations of void3d drawn from one program and judged
-  against `tests/golden3d/d3d12/` and against each other, under golden 2D's policy. Linux has no
-  committed frames, so the step fails there by name.
+  against `tests/golden3d/d3d12/` and against each other: byte for byte on D3D12, and on Metal by how
+  many pixels each scene may move by more than one level (`METAL_MOVES` in
+  `tests/capture3d/judge3d.ms`). Linux has no committed frames, so the step fails there by name.
 - `allocation3d`: the emitted C of the functions a frame runs copies no array and builds no string.
 - The rest draw nothing and run on any host: `rules3d` (entries that call `main`, the rows of
   `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names
