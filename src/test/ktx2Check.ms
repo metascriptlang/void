@@ -70,7 +70,9 @@ test "a file Void cannot draw is refused by its reason" {
 	assert refusal(whole.slice(0, 150)) == Ktx2Error.BadLevel;
 	assert refusal(changed("gradientBc1.ktx2", 12, 0)) == Ktx2Error.BasisUniversal;
 	assert refusal(changed("gradientBc1.ktx2", 12, 37)) == Ktx2Error.UnknownFormat;
-	assert refusal(changed("gradientBc1.ktx2", 44, 2)) == Ktx2Error.UnknownSupercompression;
+	assert refusal(changed("gradientBc1.ktx2", 44, 2)) == Ktx2Error.Zstandard;
+	assert refusal(changed("gradientBc1.ktx2", 44, 1)) == Ktx2Error.UnknownSupercompression;
+	assert refusal(changed("gradientBc1.ktx2", 44, 4)) == Ktx2Error.UnknownSupercompression;
 	assert refusal(changed("gradientBc1.ktx2", 36, 6)) == Ktx2Error.NotFlat;
 	assert refusal(changed("gradientBc1.ktx2", 20, 15)) == Ktx2Error.BadSize;
 	assert refusal(changed("gradientBc1.ktx2", 23, 1)) == Ktx2Error.BadSize;
