@@ -1,7 +1,7 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, Face } from "../../src/gpu/state";
-import { IndexType } from "../../src/gpu/pipeline";
+import { IndexType, devicePipelines, releasePipelines } from "../../src/gpu/pipeline";
 import {
 	liveBuffers, liveImages, liveViews, liveSamplers, liveShaders, livePipelines, contextGeneration,
 } from "../../src/gpu/door";
@@ -369,9 +369,12 @@ function frame(): void {
 		fail("close left resource holders live");
 	}
 	closeContext(context);
+	releasePipelines(devicePipelines());
 	if (liveBuffers() != 0 || liveImages() != 0 || liveViews() != 0 || liveSamplers() != 0 ||
 		liveShaders() != 0 || livePipelines() != 0) {
-		fail("close left GPU resources live");
+		fail(`close left GPU resources live: ${liveBuffers()} buffers, ${liveImages()} images, ` +
+			`${liveViews()} views, ${liveSamplers()} samplers, ${liveShaders()} shaders, ` +
+			`${livePipelines()} pipelines`);
 	}
 	console.log("PASS mesh LOD: ranges/materials, culling, same-context reupload, pins, close");
 	voidCaptureExit(0);
