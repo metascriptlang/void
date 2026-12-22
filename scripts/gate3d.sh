@@ -2693,7 +2693,9 @@ run_skin_joints() {
 	}
 	readback_control skin-joints skinJoints control \
 		'pixels differ from the rigid frame 0' VOID_SKIN_JOINTS_CONTROL=1 || return
-	held_or_pass skin-joints "nine skinned cubes match nine rigid cubes at their joints' places pixel for pixel, in as many draws where the device stores joints; the control with one joint moved fails"
+	readback_control skin-joints skinJoints morph-control \
+		'frame 3: .* pixels differ from the rigid frame 0' VOID_SKIN_JOINTS_CONTROL=2 || return
+	held_or_pass skin-joints "nine skinned cubes, and nine a morph restores, match nine rigid cubes at their joints' places pixel for pixel, the skins in as many draws where the device stores joints; the controls with one joint moved and with the morphs half way fail"
 }
 
 run_mesh_outline() {
