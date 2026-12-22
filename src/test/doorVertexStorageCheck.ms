@@ -123,6 +123,7 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 		DoorStorageBinding,
 		LoadAction,
 		PixelFormat,
+		doorBindStats,
 		doorMakeBufferOf,
 		doorReadTexture,
 		doorSetup,
@@ -178,6 +179,17 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 		return floats;
 	}
 
+	// rows() with the colours of rows 1 and 3 exchanged.
+	function swappedRows(): Vec<float32> {
+		let floats: Vec<float32> = rows();
+		for (const r of [1, 3]) {
+			const red: float32 = floats[r * 16 + 12];
+			floats[r * 16 + 12] = floats[r * 16 + 13];
+			floats[r * 16 + 13] = red;
+		}
+		return floats;
+	}
+
 	// The pixel of column `x` and row `y` as 0xAABBGGRR.
 	function pixelAt(image: uint32, x: int32, y: int32): uint32 {
 		let out: Vec<uint8> = new Array(SIZE * SIZE * 4);
@@ -215,6 +227,27 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 		when (!voidDummy) {
 			assert pixelAt(color.image, 2, 4) == RED;
 			assert pixelAt(color.image, 6, 4) == GREEN;
+		}
+		const twoTables: uint32 = doorMakeBufferOf(DOOR_BUFFER_STORAGE, [...rows(), ...swappedRows()]);
+		beginPass(colors, NO_DEPTH);
+		applyPipeline(pipelineFor(cache, program, programLayout(program), false, state, layoutOf(colors, NO_DEPTH)));
+		applyStorageBindings(words, storage);
+		const bound: int64 = doorBindStats().bindCalls;
+		applyStorageBindings(words, storage);
+		assert doorBindStats().bindCalls == bound;
+		storage[ROW_SLOT] = { buffer: twoTables, offset: 256, size: 256 };
+		applyStorageBindings(words, storage);
+		assert doorBindStats().bindCalls == bound + 1;
+		storage[ROW_SLOT].offset = 0;
+		applyStorageBindings(words, storage);
+		storage[ROW_SLOT].offset = 256;
+		applyStorageBindings(words, storage);
+		assert doorBindStats().bindCalls == bound + 3;
+		draw(0, 6, 2);
+		endPass();
+		when (!voidDummy) {
+			assert pixelAt(color.image, 2, 4) == GREEN;
+			assert pixelAt(color.image, 6, 4) == RED;
 		}
 		closePipelines(cache);
 		color.close();
