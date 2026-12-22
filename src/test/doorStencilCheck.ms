@@ -120,6 +120,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorDestroyView,
 		doorMakeTargetImage,
 		doorMakeTextureView,
+		doorMakeImage,
 		doorViewIsColorAttachment,
 		doorUniformStamp,
 		doorDraw,
@@ -336,6 +337,9 @@ when (voidDummy || (windows && !voidVulkan)) {
 		assert doorViewIsColorAttachment(0) == 0;
 		doorDestroyView(colorView);
 		assert doorViewIsColorAttachment(colorView) == 0;
+		const picture: uint32[] = new Array(16);
+		const mipped: uint32 = doorMakeTextureView(doorMakeImage(picture, 4, 4, 3));
+		assert mipped != 0 && doorViewIsColorAttachment(mipped) == 0;
 		closeScene(scene);
 	}
 

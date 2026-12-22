@@ -1798,11 +1798,15 @@ function viewIsColorAttachmentRead(view: uint32): boolean {
 	const texture: GPUTexture = { id: image };
 	const format = texture.format();
 	const depth = format == "depth32float" || format == "depth24plus-stencil8";
-	return !depth && (texture.usage() & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) != 0;
+	const usage = texture.usage();
+	return !depth && (usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) != 0 &&
+		(usage & (GPUTextureUsage.COPY_DST as int32)) == 0;
 }
 
 // sokol's sg_query_image_usage(sg_query_view_image(view)).color_attachment, answered from the
-// view's pool slot as sokol answers it from its pool fields.
+// view's pool slot as sokol answers it from its pool fields. A picture is none, though it is made to be
+// drawn into for its mips, or because WebGPU asks that of what copyExternalImageToTexture writes: its rows
+// lie as they were uploaded, and GL alone turns what a pass drew.
 export function doorViewIsColorAttachment(view: uint32): int32 {
 	const slot = slotOf(view);
 	if (slot < viewClasses.length && viewClasses[slot].view == view) {
