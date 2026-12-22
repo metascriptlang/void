@@ -142,6 +142,15 @@ sokol's WebGPU backend does for it:
   frame and 200 keys about 31 (a model of `keyHash` on void3d-shaped keys; sokol's own hash gives 10
   and 37), and bind groups made in the draw took 3% of the main thread of an UnderRealm duel on a
   Mali-G615 (simpleperf, 2026-12-21).
+- **Compressed images** (`makeBlockImage`, `src/gpu/texture.ms` `uploadBlocks`) are uploaded as they
+  were baked: Void neither encodes nor decodes blocks at run time. A device has BC, or ETC2 with
+  ASTC, seldom all three, so an asset ships a file for each family, as Godot does
+  (`resource_importer_texture.cpp:959-992`), and picks by `Feature`. D3D12 reads BC only. The formats
+  are linear: an sRGB image is decoded in the shader, as Void's RGBA8 ones are. `writeTexture` is the
+  one call that takes a compressed format; copies from or to another buffer or texture stop by name,
+  because nothing calls them. The pins draw one solid block of each format and read its colour back:
+  `src/test/compressedTextureCheck.ms` on Metal, Vulkan and D3D12, `tests/integration/blockFrame.ms`
+  on WebGL2 and WebGPU.
 - **Frame statistics** (draws, pipelines, passes, uploaded bytes) are counted through a frame and
   handed over at commit, sokol's `prev_frame` (`_sg_update_stats`); `src/void2d/frameClock.ms`
   reads them through `doorFrameStat`.
