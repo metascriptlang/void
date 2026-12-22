@@ -22,7 +22,7 @@ import {
 	test,
 	testExecutable,
 } from "std/build";
-import { readFile } from "std/fs";
+import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
 
@@ -78,7 +78,13 @@ const BACKENDS: string[][] = [
 	[DUMMY],
 ];
 
-const std = path(`${dirname(dirname(mscExe()))}/std`);
+// An installed msc sits in `bin/` with std one level up; a build host's and a checkout's sit beside it.
+const mscDir = dirname(mscExe());
+const mscHome = exists(`${mscDir}/std`) ? mscDir : dirname(mscDir);
+if (!exists(`${mscHome}/std`)) {
+	throw new Error(`no std beside ${mscExe()} or one level above it`);
+}
+const std = path(`${mscHome}/std`);
 const sources = [path("src"), path("../pulse/src"), path("../yoga/src"), std];
 const index = path("src/test/index.ms");
 // What the tests open while they run; a test node's depfile names only what its compile read.
@@ -193,6 +199,17 @@ function dummyDevice(): BuildNode {
 }
 
 export const dummy = dummyDevice();
+
+// A home named by its commit is that build; `BUILD` beside such homes names the last synced one, which may be another.
+const nameCompiler =
+	'"$1" --version && echo "$1" || exit 1; name=${2##*/}; ' +
+	'if [[ $name =~ ^[0-9a-f]{7,40}$ ]]; then echo "commit $name"; elif [ -f "$2/BUILD" ]; then cat "$2/BUILD"; ' +
+	'else echo "nothing names the commit of $1"; exit 1; fi';
+export const compiler = systemCommand(["bash", "-c", nameCompiler, "compiler", mscExe(), mscHome], {
+	expectExitCode: 0,
+	description: "the compiler under test names its commit",
+});
+compiler.hasSideEffects = true;
 
 export const shaders = systemCommand(["bash", path("scripts/regen-shaders.sh"), "--check"], {
 	env: { MSC: mscExe() },
@@ -377,5 +394,15 @@ export const gate =
 			})
 		: step({
 				description: "Void's gate",
-				inputs: [tests, dummy, shaders, backends, js, raiser, isolated, contracts],
+				inputs: [
+					compiler,
+					tests,
+					dummy,
+					shaders,
+					backends,
+					js,
+					raiser,
+					isolated,
+					contracts,
+				],
 			});
