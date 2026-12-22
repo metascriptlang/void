@@ -2482,9 +2482,9 @@ function textureInfoIndex(
 	uvSets: int32 = 1,
 ): Result<int32, GltfError> {
 	if (info.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
-	const base: int32 = hasField(info, "texCoord") ? intValue(fieldOf(info, "texCoord")) : 0;
-	const set: int32 = stillUvs ? base : textureSetOf(info);
-	if (base < 0 || set < 0 || set >= uvSets) {
+	const set: int32 = textureSetOf(info);
+	if (set < 0) { return Result.err(GltfError.Unsupported); }
+	if ((stillUvs ? intField(info, "texCoord", 0) : set) >= uvSets) {
 		return Result.err(GltfError.UnsupportedMaterial);
 	}
 	const index: int32 = intField(info, "index", INVALID_INT);
@@ -2740,7 +2740,7 @@ function loadMaterial(
 			return physicalMaterial(material, wide.physical, read);
 		}
 	} else {
-		read.material.undrawn = undrawnOf(fieldOf(material, "extensions"), false);
+		read.material.undrawn = undrawnOf(material, false);
 		if (stillUvs) { read.material.undrawn.push(TEXTURE_TRANSFORM); }
 	}
 	if (!unlit) {

@@ -5,7 +5,7 @@
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import { SegmentModule, shaderBuild } from "../shader/program";
 import { AppMaterialFamily, appMaterialFamily } from "./appMaterialFamily";
-import { turnPhysicalOn } from "./gltfPhysical";
+import { turnPhysical } from "./gltfPhysical";
 import { drawPhysicalWith } from "./gltfScene.ms";
 import { writePhysicalParams } from "./physicalBlock";
 import { PHYSICAL_UNIFORM_SLOT } from "./physicalParams";
@@ -15,7 +15,7 @@ import { physicalFs, physicalShadowFs, physicalVs } from "./physicalShader";
 // Call before the first load with GltfMaterialImport.Pbr: a material a stock key cannot draw whole is
 // then drawn as three.js draws a MeshPhysicalMaterial.
 export function usePhysicalMaterials(): void {
-	turnPhysicalOn();
+	turnPhysical(true);
 	copyScenes();
 	drawPhysicalWith({ family: physicalFamily, write: writePhysicalParams, holdScene: holdSceneCopy });
 }

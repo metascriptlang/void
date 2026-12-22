@@ -64,11 +64,12 @@ export function textureTransformOf(info: JsonValue): Result<GltfTextureTransform
 	return Result.ok(transform);
 }
 
-// The uv set a textureInfo reads; KHR_texture_transform's texCoord overrides its own.
+// The uv set a textureInfo reads, below 0 when it or its extension names no whole number from 0 up;
+// KHR_texture_transform's texCoord overrides its own.
 export function textureSetOf(info: JsonValue): int32 {
 	const base: int32 = hasField(info, "texCoord") ? intValue(fieldOf(info, "texCoord")) : 0;
 	const transform: JsonValue = fieldOf(fieldOf(info, "extensions"), TRANSFORM);
-	return hasField(transform, "texCoord") ? intValue(fieldOf(transform, "texCoord")) : base;
+	return base >= 0 && hasField(transform, "texCoord") ? intValue(fieldOf(transform, "texCoord")) : base;
 }
 
 class PhysicalReader {
@@ -90,7 +91,11 @@ class PhysicalReader {
 		const texture: int32 = intField(info, "index", -1);
 		if (texture < 0 || texture >= this.source.textureCount) { return Result.err(GltfError.BadReference); }
 		const uvSet: int32 = textureSetOf(info);
-		if (uvSet < 0 || uvSet > 1) {
+		if (uvSet < 0) {
+			this.cause = `${name} names a texCoord that is no whole number from 0 up`;
+			return Result.err(GltfError.Unsupported);
+		}
+		if (uvSet > 1) {
 			this.cause = `${name} reads TEXCOORD_${uvSet}, and a mesh carries TEXCOORD_0 and TEXCOORD_1`;
 			return Result.err(GltfError.UnsupportedMaterial);
 		}
@@ -308,19 +313,36 @@ export function readPhysical(
 		reader.physical = before;
 		undrawn.push(name);
 	}
-	for (const name of undrawnOf(extensions, true)) { undrawn.push(name); }
+	for (const name of undrawnOf(material, true)) { undrawn.push(name); }
 	return Result.ok({ physical: reader.physical, undrawn: move undrawn });
 }
 
-// The names of `extensions` neither a stock material nor, with `physical`, a GltfPhysical holds.
-export function undrawnOf(extensions: JsonValue, physical: boolean): Vec<string> {
+const CORE_MAPS: readonly string[] = ["normalTexture", "occlusionTexture", "emissiveTexture"];
+const PBR_MAPS: readonly string[] = ["baseColorTexture", "metallicRoughnessTexture"];
+
+// The extensions of `material` and of its core maps neither a stock material nor, with `physical`, a
+// GltfPhysical holds.
+export function undrawnOf(material: JsonValue, physical: boolean): Vec<string> {
 	let names: Vec<string> = [];
-	if (extensions === null || extensions.kind != JsonKind.Object) { return names; }
-	for (const name of extensions.keys) {
+	for (const name of extensionNames(material)) {
 		if (STOCK_EXTENSIONS.includes(name) || (physical && PHYSICAL_EXTENSIONS.includes(name))) { continue; }
 		names.push(name);
 	}
+	const pbr: JsonValue = fieldOf(material, "pbrMetallicRoughness");
+	for (const map of CORE_MAPS) { addUndrawnOfMap(fieldOf(material, map), names); }
+	for (const map of PBR_MAPS) { addUndrawnOfMap(fieldOf(pbr, map), names); }
 	return names;
+}
+
+function addUndrawnOfMap(info: JsonValue, ref names: Vec<string>): void {
+	for (const name of extensionNames(info)) {
+		if (name != TRANSFORM && !names.includes(name)) { names.push(name); }
+	}
+}
+
+function extensionNames(owner: JsonValue): string[] {
+	const extensions: JsonValue = fieldOf(owner, "extensions");
+	return extensions === null || extensions.kind != JsonKind.Object ? [] : extensions.keys;
 }
 
 // Whether the stock pbr key draws the material whole: no extension moves it off its defaults, the

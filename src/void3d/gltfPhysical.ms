@@ -236,7 +236,7 @@ export function setTransformPart(
 
 let physicalOn: boolean = false;
 
-export function turnPhysicalOn(): void { physicalOn = true; }
+export function turnPhysical(on: boolean): void { physicalOn = on; }
 
 export function readsPhysical(): boolean { return physicalOn; }
 
