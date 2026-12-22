@@ -109,6 +109,11 @@ export function readMaybes<T>(from: WireReader, witness: T | null): Vec<T | null
 	return move values;
 }
 
+// For a macro argument that is a call, which each field would make again.
+export function writeWhole<T>(out: WireWriter, value: Readonly<T>): void { wireWrite(out, value); }
+
+export function readWhole<T>(from: WireReader, witness: T | null): T { return wireRead(from, witness); }
+
 export function readEnum<T>(from: WireReader, witness: T | null): T { return (from.number() as int32) as T; }
 
 function shapeOf(type: Node): Node {
@@ -184,6 +189,9 @@ function writes(out: Node, value: Node, type: Node, name: string): Node[] {
 
 // Writes `value` to a WireWriter, field after field.
 export macro wireWrite(out: Node, value: Node): Node {
+	if (out.kind == NodeKind.CallExpr || value.kind == NodeKind.CallExpr) {
+		return call(out, bindSym("writeWhole")!, [out, value]);
+	}
 	const steps: Node[] = [];
 	for (const step of writes(out, value, value, "the value")) {
 		steps.push(createNodeAt(NodeKind.ExprStmt, { expr: step }, value.location));
@@ -218,6 +226,7 @@ function reads(from: Node, type: Node, name: string): Node {
 
 // The value `witness` (null as T | null) names, as wireWrite wrote it.
 export macro wireRead(from: Node, witness: Node): Node {
+	if (from.kind == NodeKind.CallExpr) { return call(from, bindSym("readWhole")!, [from, witness]); }
 	const shape = shapeOf(witness);
 	return reads(from, presentOf(shape) ?? shape, "the value");
 }
