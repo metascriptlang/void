@@ -781,6 +781,12 @@ export const androidFrame = step({
 	inputs: [deviceFrame()],
 });
 
+export const gate2d = step({
+	description:
+		"what a change to void2d, the door, a backend or the host is checked by beside the gate",
+	inputs: [integration, demo, devices, stops2d, refusals],
+});
+
 export const gate3d = step({
 	description: "what a change that reaches void3d is checked by beside the gate",
 	inputs: [

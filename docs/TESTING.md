@@ -317,7 +317,7 @@ Concrete mechanisms, because the phrase on its own does nothing:
 
 `scripts/gate.sh` is the gate every land runs. When a change reaches void3d, `msc build gate3d` runs
 beside it, never instead of it: the step holds only what `gate.sh` does not, so the test index,
-the shader freshness check, `mixedFrame` and `targetOwner` run once, in `gate.sh`. Each step
+the shader freshness check, `mixedFrame` and `targetOwner` run once, in `gate.sh` or `gate2d`. Each step
 prints PASS, FAIL or SKIP **with a reason**; a SKIP is loud and counted, and nothing may report
 PASS for a backend it did not run — the conformance line for a backend is the comparator's own
 output, never a number typed into the script.
@@ -376,14 +376,16 @@ read from the log.
    builds, the dummy), so a function one backend lacks is red on any host rather than on the first
    machine that builds it. `src/webgpu/js/` is not among them: `targetCheck.ms` above is what
    compiles it, so a change to the calls of `device.ms` runs both.
-2. The demo entry builds and runs, then the integration programs, each with its named misuse
-   runs; `mixedFrame` with its controls and both registration orders. Then the backend checks of
-   the host: `webgpuD3d12Check` and the door checks (`doorZeroHandleCheck`, `doorComputeCheck`,
-   `doorStencilCheck`, `pipelinePrewarmCheck`) on WARP with the D3D12 debug layer, which needs the
-   Graphics Tools optional feature (`d3d12SDKLayers.dll`; without it `requestDevice` stops and
-   names it, and `-d:voidD3d12NoDebugLayer` runs the same pins with the layer and its message
-   checks off, proving behaviour, not validation), and `webgpuGlCheck` (`-d:voidGlCore`) on the
-   system device on Windows; `webgpuMetalCheck` on a Mac.
+2. `msc build gate2d`, no longer in the script. `integration` (`tools/build/integration.ms`) runs the
+   void2d, door, host view and device loss programs, each with its named misuse runs, `mixedFrame`
+   with both registration orders among them; `demo` builds the 2D demo and sees it still running
+   after 5 s; `stops2d` runs each `// expect` line of `tests/aborts/cases`; `refusals` holds each file
+   of `tests/refusals` to the line, column and message it names. `devices` runs the backend tests of
+   the host and fails when one is skipped: on Windows D3D12 and the door checks on WARP with the
+   D3D12 debug layer, which needs the Graphics Tools optional feature (`d3d12SDKLayers.dll`; without
+   it `requestDevice` stops and names it, and `-d:voidD3d12NoDebugLayer` runs the same pins with the
+   layer and its message checks off, proving behaviour, not validation), GL core and Vulkan on the
+   system device; on a Mac Metal. Linux has none and says so by failing.
 3. `scripts/golden.sh`: build the runner `--release`, render every scene in its own process,
    twice, compare the two, gate per-scene counters, write the PNG, then
    `tests/golden/compare.ms` judges every scene against `tests/golden/d3d12/` and prints
@@ -409,7 +411,7 @@ Flags:
 
 - `--quick` skips the golden suites.
 - `--web` adds the two web builds, the WebGL2 goldens and the headless-Chrome liveness check.
-- `--window` runs `framePacing`, `macWindow`, `macWindowEscape` and `macWindowFps` in a visible,
+- `msc build shownWindow` runs `framePacing`, `macWindow`, `macWindowEscape` and `macWindowFps` in a visible,
   focused window (`VOID_QUIET_WINDOW` unset for them). They need focus, vsync and real full
   screen, which `macWindow` toggles, and flake about one run in four, so without the flag they
   are one SKIP line. Pass it when a change touches `src/platform/macos/*`,
