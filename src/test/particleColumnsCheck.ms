@@ -7,6 +7,7 @@ import { ColumnsBindings, particleColumnsVs } from "../void3d/particleColumns";
 import { Column, SimStep } from "../particles/simBlocks";
 import { noCurves } from "../particles/simTables";
 import { mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { pointSpawns } from "./particleSpawns";
 
 const STRIDE: int32 = 2;
 const STEP: float32 = 1.0 / 60.0;
@@ -42,16 +43,13 @@ function still(spawnCount: uint32): SimStep {
 	return {
 		gravity: vec3f(0.0, 0.0, 0.0),
 		dt: STEP,
-		origin: vec3f(0.0, 0.0, 0.0),
 		speed: 0.0,
 		turbulence: vec4f(0.0, 1.0, 0.0, 0.0),
 		turbulenceTime: 0.0,
 		turbulenceSpeed: vec4f(0.0, 0.0, 0.0, 0.0),
 		lifetimeMin: 0.5,
 		lifetimeMax: 0.5,
-		firstAge: STEP,
-		ageStep: 0.0,
-		spawnCount,
+		spawns: pointSpawns(vec3f(0.0, 0.0, 0.0), spawnCount, STEP, 0.0),
 		systemSeed: 7,
 		startSize: vec3f(1.0, 1.0, 1.0),
 		startColor: vec4f(1.0, 1.0, 1.0, 1.0),

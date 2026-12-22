@@ -59,6 +59,15 @@ test "the gap names the first part the GPU blocks do not run" {
 	assert gpuBlocksGap(a) == "" && gpuSimGap(a) == "";
 	a.colorBySpeed.enabled = true;
 	assert gpuBlocksGap(a) == "colorBySpeed";
+	let emitting = torch();
+	emitting.main.startDelay = constantCurve(0.5);
+	emitting.main.simulationSpeed = 2.0;
+	emitting.emission.rateOverDistance = constantCurve(3.0);
+	emitting.emission.bursts = [{ time: 0.0, count: constantCurve(8.0), cycleCount: 1, repeatInterval: 0.01, probability: 1.0 }];
+	emitting.shape = { ...emitting.shape, enabled: true, shapeType: ShapeType.Cone, radius: 0.5 };
+	assert gpuBlocksGap(emitting) == "";
+	emitting.shape.arcSpeed = curveOf(1.0, { keys: [key(0.0, 0.0), key(1.0, 1.0)] });
+	assert gpuBlocksGap(emitting) == "shape.arcSpeed over a curve";
 	let sorted = torch();
 	sorted.renderer.sortMode = ParticleSortMode.Distance;
 	assert gpuBlocksGap(sorted).startsWith("renderer.sortMode");

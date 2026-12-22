@@ -15,6 +15,7 @@ import { Vec3, translation, vec3 } from "../../src/math/math3d";
 import { env } from "std/process";
 import { Column, SimStep, Word } from "../../src/particles/simBlocks";
 import { noCurves } from "../../src/particles/simTables";
+import { pointSpawns } from "../../src/test/particleSpawns";
 import { shaderNoiseScale } from "../../src/particles/noise";
 import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../../src/particles/system";
 import { COLUMNS_QUAD_CORNERS, COLUMNS_QUAD_INDICES, ColumnsParams, columnsProgram } from "../../src/void3d/particleColumns";
@@ -144,16 +145,13 @@ function torch(time: float64, spawn: uint32): SimStep {
 	return {
 		gravity: vec3f(0.0, -0.5, 0.0),
 		dt: STEP,
-		origin: vec3f(0.0, 0.0, 0.0),
 		speed: 1.5,
 		turbulence: vec4f(1.0, shaderNoiseScale(9.0), (TURBULENT ? 0.6 : 0.0) as float32, 0.0),
 		turbulenceTime: time,
 		turbulenceSpeed: vec4f(0.3, 0.1, 0.2, 0.2),
 		lifetimeMin: 1.0,
 		lifetimeMax: 1.0,
-		firstAge: STEP,
-		ageStep: STEP / ((spawn + 1) as float32),
-		spawnCount: spawn,
+		spawns: pointSpawns(vec3f(0.0, 0.0, 0.0), spawn, STEP, STEP / ((spawn + 1) as float32)),
 		systemSeed: 0xC0FFEE,
 		startSize: vec3f(1.0, 1.0, 1.0),
 		startColor: vec4f(1.0, 1.0, 1.0, 1.0),
