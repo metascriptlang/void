@@ -1,6 +1,6 @@
 use gpui::{
     App, AnyView, Bounds, ContentMask, Context, Entity, Font, FontFeatureTag, FontFeatures, FontId,
-    FrameEvent, FrameTimingCollector, Hsla, Pixels, Render, ShapedLine, StyleRefinement,
+    FrameEvent, FrameTiming, FrameTimingCollector, Hsla, Pixels, Render, ShapedLine, StyleRefinement,
     TextAlign, TextRenderingMode, TextRun, Window, WindowBounds, WindowOptions,
     canvas, div, fill, font, point, prelude::*, px, size,
 };
@@ -281,6 +281,7 @@ impl Render for Scene {
 struct Tag {
     phase: &'static str, within: usize, step: usize,
     mutation_ns: u128, started: Instant, cpu_ns: u64,
+    draw: Option<FrameTiming>, deferred: usize,
 }
 struct Controller {
     scene: Entity<Scene>,
@@ -295,26 +296,36 @@ struct Controller {
 impl Controller {
     fn phases(&self) -> &[&'static str] { &self.phase_list }
 
-    fn collect(&mut self, window: &Window) {
+    // Whether the tagged frame is on the screen, so the next one may start. GPUI defers a present while
+    // no drawable is free and makes it on a later display tick (window.rs present, DrawOutcome::Deferred).
+    fn collect(&mut self, window: &Window) -> bool {
         let events = self.collector.collect_unseen();
-        let Some(tag) = self.pending.take() else { return; };
-        let mut draw = None;
+        let Some(mut tag) = self.pending.take() else { return true; };
         let mut present = None;
         for event in events {
             match event {
                 FrameEvent::Draw(timing) if timing.window_id == window.window_handle().window_id() => {
-                    if draw.replace(timing).is_some() { fail("multiple Draw events per tagged mutation"); }
+                    if tag.draw.replace(timing).is_some() && tag.within >= WARM { fail("multiple Draw events per tagged mutation"); }
                 }
                 FrameEvent::Present(timing) if timing.window_id == window.window_handle().window_id() => {
-                    if present.replace(timing).is_some() { fail("multiple Present events per tagged mutation"); }
+                    if present.replace(timing).is_some() && tag.within >= WARM { fail("multiple Present events per tagged mutation"); }
                 }
                 _ => fail("foreign profiler event"),
             }
         }
         // macOS: the profiler drops a frame drawn before the window's first visibility event, so warm-up frames may lack Present
-        if tag.within < WARM && (draw.is_none() || present.is_none()) { return; }
-        let (Some(draw), Some(present)) = (draw, present) else { fail(format!("missing Draw/Present for tagged frame: draw={} present={} step={} within={}", draw.is_some(), present.is_some(), tag.step, tag.within)); };
-        if draw.draw_start < tag.started || present.present_start < draw.draw_end { fail("profiler event ordering"); }
+        let Some(present) = present else {
+            if tag.within < WARM && tag.deferred == 2 { return true; }
+            if tag.deferred == 30 { fail(format!("no Present in 30 ticks: draw={} step={} within={}", tag.draw.is_some(), tag.step, tag.within)); }
+            tag.deferred += 1;
+            self.pending = Some(tag);
+            return false;
+        };
+        let Some(draw) = tag.draw else {
+            if tag.within < WARM { return true; }
+            fail(format!("missing Draw for tagged frame: step={} within={}", tag.step, tag.within));
+        };
+        if tag.within >= WARM && (draw.draw_start < tag.started || present.present_start < draw.draw_end) { fail("profiler event ordering"); }
         if tag.within >= WARM {
             println!("SAMPLE {} {} {} {} {} {} {} {} {} {}",
                 self.data.borrow().kind, tag.phase, tag.within - WARM, tag.step, tag.mutation_ns,
@@ -326,17 +337,23 @@ impl Controller {
                 .unwrap_or_else(|| fail("process cpu counter moved backwards"));
             println!("CPU_NS_WITH_HARNESS {} {} {} {}",
                 self.data.borrow().kind, tag.phase, tag.within - WARM, cpu);
+            if tag.deferred > 0 { println!("DEFERRED {} {} {} {}", self.data.borrow().kind, tag.phase, tag.within - WARM, tag.deferred); }
         }
         if tag.within == WARM + MEASURED - 1 {
             println!("PHASE_DONE {} {}", self.data.borrow().kind, tag.phase);
         }
+        true
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if window.scale_factor() != 1.0 || window.viewport_size() != size(px(WIDTH), px(HEIGHT)) {
             fail("requires1280x720 client viewport and physical DPI1");
         }
-        self.collect(window);
+        if !self.collect(window) {
+            let entity = cx.entity();
+            window.on_next_frame(move |window, cx| entity.update(cx, |this, cx| this.tick(window, cx)));
+            return;
+        }
         if self.frame > 0 && self.frame % (WARM + MEASURED) == 0 {
             let completed = self.phases()[self.frame / (WARM + MEASURED) - 1];
             if self.capture_phase.as_deref() == Some(completed) {
@@ -357,7 +374,7 @@ impl Controller {
         if changed { self.scene.update(cx, |_, cx| cx.notify()); }
         self.pending = Some(Tag {
             phase, within, step: self.frame,
-            mutation_ns: started.elapsed().as_nanos(), started, cpu_ns,
+            mutation_ns: started.elapsed().as_nanos(), started, cpu_ns, draw: None, deferred: 0,
         });
         self.frame += 1;
         cx.notify();
