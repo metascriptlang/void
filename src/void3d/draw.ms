@@ -1830,10 +1830,11 @@ export function addImageTexture(
 	wrap: Wrap,
 	mipFilter: TextureMipFilter = TextureMipFilter.None,
 	dataTexels: boolean = false,
+	failedDrawsNothing: boolean = false,
 ): Result<TextureId, TextureUploadError> {
 	if (context.closed) { stopOnClosedContext("addImageTexture"); }
 	const state: LoadState = entry.loadState();
-	if (state == LoadState.Failed) { return Result.err(TextureUploadError.ImageFailed); }
+	if (state == LoadState.Failed && !failedDrawsNothing) { return Result.err(TextureUploadError.ImageFailed); }
 	const settings: TextureData = {
 		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
 		mipFilter: mipFilter, dataTexels: dataTexels,
@@ -1846,7 +1847,7 @@ export function addImageTexture(
 	const index: int32 = claimTexture(context, settings, null, TextureAlpha.Straight);
 	while ((context.textureImages.length as int32) <= index) { context.textureImages.push(null); }
 	context.textureImages[index] = entry.holdImage();
-	if (state == LoadState.Pending) {
+	if (state != LoadState.Ready) {
 		context.awaitedImages.push(index);
 		return Result.ok(context.issuedTextureAt(index));
 	}

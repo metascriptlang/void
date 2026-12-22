@@ -1,7 +1,8 @@
-import { mkdir, writeFile } from "std/fs";
+import { mkdir, writeFile, writeFileBytes } from "std/fs";
 import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
-import { LoadEntry, LoadState } from "../loader/load";
+import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
+import { resolveUrls } from "../loader/file";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
 import { GltfEntry, gltfCache, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
 
@@ -26,7 +27,7 @@ async function failureOf(name: string, text: string): Promise<string> {
 	if (!writeFile(`${SCRATCH}/${name}`, text).ok) { unreachable; }
 	const entry = loadGltfFile(`${SCRATCH}/${name}`);
 	await settled(entry);
-	const why = entry.loadState() == LoadState.Failed && entry.data === null ? entry.error : "";
+	const why = entry.loadState() == LoadState.Failed ? entry.error : "";
 	entry.releaseGltf();
 	return why;
 }
@@ -115,4 +116,93 @@ test "a document that cannot load fails naming the file or the image that stoppe
 		.includes(`${SCRATCH}/gone.bin`);
 	assert (await failureOf("image.gltf", "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[]}],\"images\":[{\"uri\":\"gone.png\"}],\"textures\":[{\"source\":0}]}"))
 		.includes(`${SCRATCH}/gone.png`);
+}
+
+test "a document whose image is missing fails by its name and keeps its meshes" {
+	const _made = mkdir(SCRATCH);
+	assert writeFile(`${SCRATCH}/oneGone.gltf`, "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[]}],\"images\":[{\"uri\":\"gone.png\"}],\"textures\":[{\"source\":0}]}").ok;
+	const entry = loadGltfFile(`${SCRATCH}/oneGone.gltf`);
+	await settled(entry);
+	assert entry.state == LoadState.Failed && entry.error.includes("gone.png");
+	assert dataHeld(entry) && entry.data!.textures.length == 1;
+	entry.releaseGltf();
+	assert !dataHeld(entry);
+}
+
+function dataHeld(entry: GltfEntry): boolean { return entry.data !== null; }
+
+test "the files a document names are asked for where RFC 3986 puts them" {
+	const _made = mkdir(SCRATCH);
+	const named = ["a.bin", "/b.bin", "../c.bin", "./d/../e.bin", "//other.example/f.bin", "https://cdn.example/g.bin", "h%23i.bin"];
+	const buffers = named.map((uri: string): string => `{"uri":"${uri}","byteLength":4}`).join(",");
+	assert writeFile(`${SCRATCH}/named.gltf`, `{"asset":{"version":"2.0"},"buffers":[${buffers}]}`).ok;
+	const asked: string[] = [];
+	resolveUrls((url: string): string => {
+		asked.push(url);
+		return url.includes(".gltf") ? `${SCRATCH}/named.gltf` : `${SCRATCH}/gone.bin`;
+	});
+	defer resolveUrls((url: string): string => url);
+	const entry = loadGltfFile("https://game.example/models/deep/root.gltf?v=2");
+	await settled(entry);
+	entry.releaseGltf();
+	assert asked.slice(1).join(" ") == "https://game.example/models/deep/a.bin https://game.example/b.bin " +
+		"https://game.example/models/c.bin https://game.example/models/deep/e.bin https://other.example/f.bin " +
+		"https://cdn.example/g.bin https://game.example/models/deep/h%23i.bin";
+	asked.length = 0;
+	const local = loadGltfFile("../models/root.gltf");
+	await settled(local);
+	local.releaseGltf();
+	assert asked.slice(1).join(" ") == "../models/a.bin /b.bin ../c.bin ../models/e.bin //other.example/f.bin " +
+		"https://cdn.example/g.bin ../models/h#i.bin";
+}
+
+test "evicting a .glb evicts the images inside it" {
+	const first = loadGltfFile(GLB);
+	await settled(first);
+	const image = dataOf(first).textureImages![0]!;
+	gltfCache().evict(GLB);
+	const second = loadGltfFile(GLB);
+	await settled(second);
+	assert second !== first && dataOf(second).textureImages![0]! !== image;
+	assert image.loadState() == LoadState.Ready;
+	first.releaseGltf();
+	second.releaseGltf();
+}
+
+// Pending for ever: whoever awaits it keeps the loader's own timer armed.
+class Stalled extends LoadEntry {
+	constructor() { super("stalled"); this.holders = 1; }
+	letGo(): void { this.holders = 0; }
+}
+
+function pass(ms: float64): void {
+	const until = performance.now() + ms;
+	while (performance.now() < until) {}
+}
+
+test "a document of two buffer files settles once in a frame while something else is awaited" {
+	const _made = mkdir(SCRATCH);
+	const positions: uint8[] = new Array<uint8>(36);
+	const indices: uint8[] = [0, 0, 1, 0, 2, 0, 0, 0];
+	assert writeFileBytes(`${SCRATCH}/two0.bin`, positions).ok && writeFileBytes(`${SCRATCH}/two1.bin`, indices).ok;
+	assert writeFile(`${SCRATCH}/two.gltf`, `{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],` +
+		`"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"accessors":[` +
+		`{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[0,0,0]},` +
+		`{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],"bufferViews":[` +
+		`{"buffer":0,"byteLength":36},{"buffer":1,"byteLength":6}],"buffers":[` +
+		`{"uri":"two0.bin","byteLength":36},{"uri":"two1.bin","byteLength":8}]}`).ok;
+	const stalled = new Stalled();
+	const _waiting = settled(stalled);
+	for (let round = 0; round < 20; round++) {
+		const entry = loadGltfFile(`${SCRATCH}/two.gltf`);
+		let heard = 0;
+		entry.whenSettled((): void => { heard++; });
+		for (let frame = 0; frame < 100 && heard == 0; frame++) {
+			pass(17.0);
+			settleLoads();
+		}
+		assert heard == 1 && entry.state == LoadState.Ready && dataOf(entry).meshes.length == 1;
+		entry.releaseGltf();
+	}
+	stalled.letGo();
 }
