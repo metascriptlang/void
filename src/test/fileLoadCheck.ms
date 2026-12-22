@@ -44,6 +44,33 @@ test "one call reads a path, a file: URL and a data: URL" {
 	for (const entry of [path, local, spelled, text]) { releaseFile(entry); }
 }
 
+function hexOf(bytes: Buffer): string {
+	let text = "";
+	for (let i = 0; i < bytes.length; i++) { text += (bytes[i] as int32).toString(16).padStart(2, "0"); }
+	return text;
+}
+
+function bytesOf(url: string): string {
+	const entry = loadFile(url);
+	const said = entry.state == LoadState.Ready ? hexOf(entry.bytes()) : entry.error;
+	releaseFile(entry);
+	return said;
+}
+
+// What Chrome's fetch gives for each, or its refusal.
+test "a data: URL gives the bytes a browser gives" {
+	assert bytesOf("data:;base64,UE5%48") == "504e47";
+	assert bytesOf("data:;BASE64,UE5H") == "504e47";
+	assert bytesOf("data:text/plain; base64,U E\n5%20H") == "504e47";
+	assert bytesOf("data:;base64,UE4=") == "504e" && bytesOf("data:;base64,UE4") == "504e";
+	assert bytesOf("data:;base64,") == "";
+	assert bytesOf("data:,%FF%00a") == "ff0061";
+	assert bytesOf("data:,a#b") == "61";
+	assert bytesOf("data:;base64,UE5H?") == "a data: URL with broken base64";
+	assert bytesOf("data:;base64,UE5HA") == "a data: URL with broken base64";
+	assert bytesOf("data:;base64,UE4=UE4=") == "a data: URL with broken base64";
+}
+
 test "a source that cannot answer is a failed entry that says what is missing" {
 	const remote = loadFile("https://example.com/a.png");
 	assert remote.loadState() == LoadState.Failed && remote.error.includes("useHttpFiles");
