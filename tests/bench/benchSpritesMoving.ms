@@ -13,7 +13,8 @@
 // --ordered-z: its z and velocity generators share seed 42, so sorting by z sorts by speed and neighbours in the
 // draw order overlap on screen. Unset, the speeds are random over the draw order, as bevymark --ordered-z gives.
 //
-// BENCH_COUNT (default 10000), BENCH_BIRD_TENTHS (the sprite's side in tenths of a pixel, 384), BENCH_SECONDS (30), BENCH_SAMPLES (1: the macOS window driver refuses more),
+// BENCH_COUNT (default 10000), BENCH_BIRD_TENTHS (the sprite's side in tenths of a pixel, 384), BENCH_SECONDS (30), BENCH_SKIP_STEPS (none: steps the birds take before the first frame, so the
+// first frames need not draw them all in one corner), BENCH_SAMPLES (1: the macOS window driver refuses more),
 // BENCH_IMAGE (the texture file, Bevy's assets/branding/icon.png). bevyBase/probe.m prints the
 // per-second CPU and GPU lines; this entry only runs the scene and exits.
 
@@ -117,11 +118,15 @@ function init(): void {
 	}
 	console.log(`bench: ${count} birds, ${sheet.width}x${sheet.height} texture, ${textureCount} textures`);
 	scene = s;
+	const skipped: string = env.get("BENCH_SKIP_STEPS");
+	if (skipped != "") {
+		const steps: int32 = positiveEnv("BENCH_SKIP_STEPS", 1);
+		for (let k: int32 = 0; k < steps; k++) { stepBirds(); }
+	}
 	started = performance.now();
 }
 
-function frame(): void {
-	if (scene === null) { return; }
+function stepBirds(): void {
 	const w: float32 = WIDTH as float32;
 	const h: float32 = HEIGHT as float32;
 	for (let k: int32 = 0; k < count; k++) {
@@ -142,6 +147,11 @@ function frame(): void {
 		vys[k] = vy;
 		birds[k].setPosition(x - HALF, y - HALF);
 	}
+}
+
+function frame(): void {
+	if (scene === null) { return; }
+	stepBirds();
 	scene.tick(DT);
 	scene.present();
 	if (performance.now() - started >= seconds) { exit(0); }
