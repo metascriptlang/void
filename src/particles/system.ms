@@ -15,6 +15,7 @@ import { DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_SIZE_LIFE, DRAW_TURBULENCE } from "./
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, spreadDirection } from "./shape";
+import { SpawnRun, runInstant } from "./spawnRun";
 import { NoiseDrift, noise3, noiseDirection, noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
 import { vec4f } from "../shader/std";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
@@ -609,16 +610,15 @@ function jitteredDue(sys: ParticleSystem, jitter: float32, ahead: int32): float3
 	return 1.0 + jitter * unitDraw(mix(sys.systemSeed, sys.rateIndex + (ahead as uint32)), DRAW_PHASE);
 }
 
-// The rate spawn `back` seconds before the step's end, its place `index` among the step's `count`.
-function spawnAtRate(
-	ref sys: ParticleSystem, back: float32, span: float32, last: boolean, t1: float32, hs: float32,
-	index: int32, count: int32,
-): void {
-	const duration: float32 = sys.asset.main.duration;
-	const age: float32 = (back < span ? back : span) + (last ? t1 - duration : 0.0);
-	let at: float32 = t1 - (last ? t1 - duration : 0.0) - (back < span ? back : span);
-	if (at >= duration) { at = at - duration; }
-	spawnParticle(sys, age, saturate(at / duration), hs, { index: index, count: count, arcTimer: 0.0, radiusTimer: 0.0 });
+// Births a run's particles, oldest first.
+function emitRun(ref sys: ParticleSystem, run: SpawnRun): void {
+	const count: int32 = run.cycle.x as int32;
+	for (let k = 0; k < count; k++) {
+		const born = runInstant(run, k as float32);
+		spawnParticle(sys, born.age, born.cycleN, {
+			index: (run.place.x as int32) + k, count: run.place.y as int32, arcTimer: 0.0, radiusTimer: 0.0,
+		});
+	}
 }
 
 // Emission over one step from cycle time `t0` to `t1`, which may pass the end of the cycle.
@@ -634,7 +634,7 @@ function emitStep(ref sys: ParticleSystem, t0: float32, t1: float32, h: float64)
 	const end: float32 = wraps ? duration : t1;
 	const after: float32 = wraps ? t1 - duration : 0.0;
 	const span: float32 = last ? duration - t0 : t1 - t0;
-	const hs: float32 = h as float32;
+	const lastAfter: float32 = last ? after : 0.0;
 	const cycleN: float32 = saturate(t0 / duration);
 	const rateDraw: float32 = unitDraw(mix(sys.systemSeed, sys.stepIndex), DRAW_RATE);
 	const rate: float32 = sys.curves.rateOverTime.evaluate(cycleN, rateDraw);
@@ -643,10 +643,10 @@ function emitStep(ref sys: ParticleSystem, t0: float32, t1: float32, h: float64)
 		sys.emitCarry = sys.emitCarry + rate * span;
 		const n: int32 = Math.floor(sys.emitCarry as float64) as int32;
 		sys.emitCarry = sys.emitCarry - (n as float32);
-		for (let k = n - 1; k >= 0; k--) {
-			// The k-th most recent spawn of the step, oldest first.
-			spawnAtRate(sys, (sys.emitCarry + (k as float32)) / rate, span, last, t1, hs, n - 1 - k, n);
-		}
+		emitRun(sys, {
+			due: vec4f(sys.emitCarry, rate, span, lastAfter), cycle: vec4f(n as float32, t1 - lastAfter, duration, -1.0),
+			place: vec4f(0.0, n as float32, 0.0, 0.0),
+		});
 	} else if (rate > 0.0 && span > 0.0) {
 		// Spawn j is due at count (j + 1) + jitter * u_j: later by up to `jitter` of the spacing,
 		// in order because jitter <= 1; the step counts its spawns first, for BurstSpread.
@@ -654,25 +654,31 @@ function emitStep(ref sys: ParticleSystem, t0: float32, t1: float32, h: float64)
 		let n: int32 = 0;
 		while (carried >= (n as float32) + jitteredDue(sys, jitter, n)) { n = n + 1; }
 		for (let j = 0; j < n; j++) {
-			spawnAtRate(sys, (carried - (j as float32) - jitteredDue(sys, jitter, j)) / rate, span, last, t1, hs, j, n);
+			emitRun(sys, {
+				due: vec4f((carried - (j as float32) - jitteredDue(sys, jitter, j)) / rate, 0.0, span, lastAfter),
+				cycle: vec4f(1.0, t1 - lastAfter, duration, -1.0), place: vec4f(j as float32, n as float32, 0.0, 0.0),
+			});
 		}
 		sys.rateIndex = sys.rateIndex + (n as uint32);
 		sys.emitCarry = carried - (n as float32);
 	}
 	const distanceRate: float32 = sys.curves.rateOverDistance.evaluate(cycleN, rateDraw);
 	if (distanceRate > 0.0 && end > t0) {
-		const spanD: float64 = (end - t0) as float64;
+		const spanD: float32 = end - t0;
 		const moved: float32 = (sys.stepTo - sys.stepFrom).length();
-		const share: float64 = h > 0.0 ? spanD / h : 1.0;
+		const share: float64 = h > 0.0 ? (spanD as float64) / h : 1.0;
 		sys.distanceCarry = sys.distanceCarry + ((distanceRate * moved) as float64) * share;
 		const n: int32 = Math.floor(sys.distanceCarry) as int32;
 		sys.distanceCarry = sys.distanceCarry - (n as float64);
-		for (let k = 0; k < n; k++) {
-			const back: float64 = spanD * (((n - k) as float64) - 0.5) / (n as float64);
-			spawnParticle(sys, (back + (after as float64)) as float32, cycleN, hs, { index: k, count: n, arcTimer: 0.0, radiusTimer: 0.0 });
+		if (n > 0) {
+			// Evenly over the span, each in the middle of its share.
+			emitRun(sys, {
+				due: vec4f(0.5, (n as float32) / spanD, spanD, after), cycle: vec4f(n as float32, 0.0, duration, cycleN),
+				place: vec4f(0.0, n as float32, 0.0, 0.0),
+			});
 		}
 	}
-	emitBursts(sys, t0, end, after, hs);
+	emitBursts(sys, t0, end, after, h as float32);
 }
 
 function emitBursts(ref sys: ParticleSystem, a: float32, b: float32, after: float32, h: float32): void {
@@ -706,8 +712,11 @@ function emitBurst(ref sys: ParticleSystem, index: int32, a: float32, b: float32
 				const n: int32 = Math.round(countValue) as int32;
 				const first: boolean = sys.cycle == 0 && j == 0;
 				const age: float32 = first ? (b - at) + after : h;
-				for (let k = 0; k < n; k++) {
-					spawnParticle(sys, age, atN, h, { index: k, count: n, arcTimer: 0.0, radiusTimer: 0.0 });
+				if (n > 0) {
+					emitRun(sys, {
+						due: vec4f(age, 0.0, age, 0.0), cycle: vec4f(n as float32, 0.0, duration, atN),
+						place: vec4f(0.0, n as float32, 0.0, 0.0),
+					});
 				}
 			}
 		}
@@ -739,7 +748,7 @@ function claimSlot(ref sys: ParticleSystem): int32 {
 }
 
 // A particle born `age` seconds before the end of the step, at normalized cycle time `cycleN`.
-function spawnParticle(ref sys: ParticleSystem, age: float32, cycleN: float32, h: float32, slot: ShapeSlot): void {
+function spawnParticle(ref sys: ParticleSystem, age: float32, cycleN: float32, slot: ShapeSlot): void {
 	sys.spawned = sys.spawned + 1;
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	const origin: Mat4 = local ? identity() : emitterAt(sys, age);
