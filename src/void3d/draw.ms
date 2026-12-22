@@ -32,8 +32,10 @@ import {
 	makeVertexBuffer,
 	makeIndexBuffer,
 	makeIndexBuffer32,
+	makeDrawRecord,
 	makeGpuStreamBuffer,
 	makeStreamBuffer,
+	drawCounted,
 	makeTransientBuffer,
 	updateBuffer,
 	updateBufferRange,
@@ -184,6 +186,8 @@ export struct GpuMesh {
 	instanceBuffer: uint32;
 	indexBuffer: uint32;
 	index32: boolean;
+	// The indexed indirect record a GPU-written stream is drawn with, 0 for every other mesh.
+	drawRecord: uint32;
 	vertexCount: int32;
 	indexCount: int32;
 	instanceCount: int32;
@@ -706,6 +710,7 @@ export const EXTERNAL_GENERATION: int32 = -1;
 
 // The vertices a quad layout draws per instance: PARTICLE_CORNERS in shader3d.ms.
 export const QUAD_VERTEX_COUNT: int32 = 6;
+const QUAD_INDICES: uint16[QUAD_VERTEX_COUNT] = [0, 1, 2, 3, 4, 5];
 
 export function fullscreen(
 	this typeof GpuMesh,
@@ -950,12 +955,12 @@ export enum StreamError {
 	BufferRefused,
 	WrittenThisFrame,
 	ForeignMesh,
-	// gpuStreamBuffer on a stream the CPU writes.
+	// gpuStreamBuffers on a stream the CPU writes.
 	WrittenOnCpu,
 }
 
 // Who writes a stream's instances: the CPU through writeStream, or a compute pass into
-// gpuStreamBuffer, as Godot's GPU particles fill their MultiMesh's instance buffer
+// gpuStreamBuffers, as Godot's GPU particles fill their MultiMesh's instance buffer
 // (particles_storage.cpp, _particles_update_instance_buffer @e7cfa29).
 export enum StreamWriter {
 	Cpu,
@@ -998,6 +1003,16 @@ function remakeStream(context: DrawContext, index: int32): Result<int32, StreamE
 		return Result.err(StreamError.BufferRefused);
 	}
 	context.meshes[index] = GpuMesh.streamMesh(capacity, instances, contextGeneration(), layout);
+	if (context.streamOnGpu[index]) {
+		context.meshes[index].indexBuffer = makeIndexBuffer(QUAD_INDICES[0..QUAD_VERTEX_COUNT]);
+		context.meshes[index].indexCount = QUAD_VERTEX_COUNT;
+		context.meshes[index].drawRecord = makeDrawRecord();
+		if (context.meshes[index].indexBuffer == 0 || context.meshes[index].drawRecord == 0) {
+			doomBuffersOf(context, context.meshes[index]);
+			context.meshes[index] = GpuMesh.streamMesh(capacity, 0, 0, layout);
+			return Result.err(StreamError.BufferRefused);
+		}
+	}
 	const rows: int32 = keptRowCount(context, index);
 	if (rows > 0) {
 		context.meshes[index].instanceCount = rows;
@@ -1118,10 +1133,16 @@ export function writeStream(
 	return Result.ok(count);
 }
 
-// The instance buffer of a stream a compute pass writes this frame, remade first when a context
-// loss made it stale; markGpuStream then sets how many instances the draw reads.
-export function gpuStreamBuffer(context: DrawContext, id: MeshId): Result<uint32, StreamError> {
-	if (context.closed) { stopOnClosedContext("gpuStreamBuffer"); }
+// The buffers of a stream a compute pass writes this frame, remade first when a context loss made
+// them stale: the pass fills `instances` and the first two words of `record`, the index and instance
+// counts of an indexed indirect draw; the other three stay 0.
+export struct GpuStreamBuffers {
+	instances: uint32;
+	record: uint32;
+}
+
+export function gpuStreamBuffers(context: DrawContext, id: MeshId): Result<GpuStreamBuffers, StreamError> {
+	if (context.closed) { stopOnClosedContext("gpuStreamBuffers"); }
 	if (!context.hasMesh(id)) {
 		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
 	}
@@ -1131,21 +1152,23 @@ export function gpuStreamBuffer(context: DrawContext, id: MeshId): Result<uint32
 	if (context.meshes[index].isStale(contextGeneration())) {
 		const _remade: int32 = try remakeStream(context, index);
 	}
-	return Result.ok(context.meshes[index].instanceBuffer);
+	return Result.ok({ instances: context.meshes[index].instanceBuffer, record: context.meshes[index].drawRecord });
 }
 
-// The draw of a stream a compute pass wrote reads its first `count` instances.
-export function markGpuStream(
-	context: DrawContext, id: MeshId, count: int32,
-): Result<int32, StreamError> {
-	const _buffer: uint32 = try gpuStreamBuffer(context, id);
-	if (count < 0 || count > context.meshes[id.index].instanceCapacity) {
-		return Result.err(StreamError.OverCapacity);
-	}
-	context.meshes[id.index].instanceCount = count;
-	context.meshes[id.index].writtenFrame = frameIndex();
-	context.meshStorage[id.index] = VertexStorage.Immutable;
-	return Result.ok(count);
+// The layout `id` was made with; a stale or foreign id answers Particle, and the write refuses it.
+export function streamLayout(context: DrawContext, id: MeshId): VertexLayout {
+	return context.hasMesh(id) ? context.meshes[id.index].layout : VertexLayout.Particle;
+}
+
+// Draws the instances a compute pass writes into the stream this frame, as many as its record says;
+// none when `shown` is false.
+export function drawGpuStream(context: DrawContext, id: MeshId, shown: boolean): Result<int32, StreamError> {
+	const _buffers: GpuStreamBuffers = try gpuStreamBuffers(context, id);
+	const index: int32 = id.index;
+	context.meshes[index].instanceCount = shown ? context.meshes[index].instanceCapacity : 0;
+	context.meshes[index].writtenFrame = frameIndex();
+	context.meshStorage[index] = VertexStorage.Immutable;
+	return Result.ok(context.meshes[index].instanceCount);
 }
 
 function keepRows(context: DrawContext, index: int32, rows: Readonly<Span<float32>>): void {
@@ -1273,6 +1296,7 @@ function doomBuffersOf(context: DrawContext, mesh: GpuMesh): void {
 	doom(context, mesh.vertexBuffer, mesh.generation);
 	doom(context, mesh.indexBuffer, mesh.generation);
 	doom(context, mesh.instanceBuffer, mesh.generation);
+	doom(context, mesh.drawRecord, mesh.generation);
 }
 
 function freeMesh(context: DrawContext, index: int32): void {
@@ -3068,11 +3092,21 @@ function drawStaged(
 		context.applyBlockHead(material.uniforms, program, declared);
 	}
 	const range = item.range;
-	if (range === null) {
+	const record: uint32 = run !== null ? context.meshes[run.stream.index].drawRecord : mesh.drawRecord;
+	if (record != 0) {
+		if (!mesh.isIndexed() || range !== null) { stopOnIndirectShape(); }
+		drawCounted(record);
+	} else if (range === null) {
 		draw(0, mesh.elementCount(), instanceCount);
 	} else {
 		draw(range.base, range.count, instanceCount);
 	}
+}
+
+function stopOnIndirectShape(): never {
+	console.log("void3d: a stream a compute pass writes draws a whole indexed mesh; this node's mesh has no " +
+		"index buffer or draws a range of it");
+	unreachable;
 }
 
 // The program an appMaterial family draws `key` with; the renderer refuses a row the family lacks

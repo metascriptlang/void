@@ -10,15 +10,18 @@ import {
 	TextureSheetAnimationModule, SimTarget,
 } from "../particles/asset";
 import {
-	DrawContext, MeshId, StreamWriter, addStreamMesh, gpuStreamBuffer, markGpuStream, writeStream,
+	DrawContext, MeshId, StreamWriter, addStreamMesh, drawGpuStream, gpuStreamBuffers, reserveStream, streamLayout, writeStream,
 } from "./draw";
 import { VertexLayout } from "./gpu3d";
 import { unitDraw } from "../particles/curve";
-import { TrailChains, TrailVertex } from "../particles/trail";
+import { TrailChains, TrailVertex, buildTrails } from "../particles/trail";
+import { TrailEnd, TrailQuad, trailQuad } from "../particles/trailBlock";
 import {
 	ParticleSystem, POS_X, POS_Y, POS_Z, ROT_Z, SIZE_X, SIZE_Y, COLOR_R, COLOR_G, COLOR_B,
 	COLOR_A, FRAME, AGE, DRAW_FLIP_U, DRAW_FLIP_V, MOVE_X, MOVE_Y, MOVE_Z,
 } from "../particles/system";
+import { VisualRows, visualRows } from "../particles/visual";
+import { vec3f, vec4f } from "../shader/std";
 import { AtlasTile } from "./billboard";
 import { sortKeyOf } from "./sortKey";
 
@@ -48,9 +51,12 @@ export enum ParticleWriteError {
 	GpuTarget,
 	// The draw stream refused the write (draw.ms StreamError).
 	StreamRefused,
+	// addParticleMeshes with another number of meshes than renderer.meshCount.
+	MeshCount,
 }
 
-// Scratch for the sort, kept across frames so writing allocates only when the count grows.
+// Scratch for the sort and for a stream's instances, kept across frames so writing allocates only when
+// the count grows.
 export struct ParticleWriter3D {
 	order: Vec<int32>;
 	keys: Vec<float32>;
@@ -58,10 +64,18 @@ export struct ParticleWriter3D {
 	bits: Vec<uint32>;
 	bitsScratch: Vec<uint32>;
 	buckets: Vec<int32>;
+	floats: Vec<float32>;
 }
 
 export function create(this typeof ParticleWriter3D): ParticleWriter3D {
-	return { order: [], keys: [], scratch: [], bits: [], bitsScratch: [], buckets: [] };
+	return { order: [], keys: [], scratch: [], bits: [], bitsScratch: [], buckets: [], floats: [] };
+}
+
+// `w`'s instance floats, `count` of them at least, to be put back when they are written.
+export function lentFloats(ref w: ParticleWriter3D, count: int32): Vec<float32> {
+	let floats: Vec<float32> = move w.floats;
+	if ((floats.length as int32) < count) { floats.length = count; }
+	return floats;
 }
 
 // The frames of a texture sheet laid over `t`, left to right then top to bottom.
@@ -142,6 +156,10 @@ export function placed(sys: ParticleSystem, i: int32): Vec3 {
 // program (`visual` false) for anything but a view billboard, which a point cannot orient.
 function drawn(sys: ParticleSystem, visual: boolean): Result<boolean, ParticleWriteError> {
 	if (sys.simTarget == SimTarget.Gpu) { return Result.err(ParticleWriteError.GpuTarget); }
+	return shown(sys, visual);
+}
+
+function shown(sys: ParticleSystem, visual: boolean): Result<boolean, ParticleWriteError> {
 	const renderer: Borrow<RendererModule> = sys.asset.renderer;
 	if (renderer.renderMode == RenderMode.None) { return Result.ok(false); }
 	if (renderer.renderMode == RenderMode.Mesh) {
@@ -206,7 +224,6 @@ export function writeParticles(
 	const visible = drawn(sys, true);
 	if (!visible.ok) { return Result.err(visible.error); }
 	if (!visible.value) { return Result.ok(0); }
-	const renderer: Borrow<RendererModule> = sys.asset.renderer;
 	const sheet: Borrow<TextureSheetAnimationModule> = sys.asset.textureSheetAnimation;
 	const wanted: int32 = sheet.enabled ? sheet.numTilesX * sheet.numTilesY : 1;
 	if ((frames.length as int32) != wanted) { return Result.err(ParticleWriteError.FrameCount); }
@@ -215,22 +232,8 @@ export function writeParticles(
 	if (!ordered.ok) { return Result.err(ordered.error); }
 	const count: int32 = ordered.value;
 	const cap: int32 = sys.stride;
-	const flipU: float32 = sheet.enabled
-		? renderer.flip.x + sheet.flipU - renderer.flip.x * sheet.flipU
-		: renderer.flip.x;
-	const flipV: float32 = sheet.enabled
-		? renderer.flip.y + sheet.flipV - renderer.flip.y * sheet.flipV
-		: renderer.flip.y;
 	const last: int32 = wanted - 1;
-	// The emitter's axes with its scale taken out, for RenderAlignment.Local.
-	const emitterRight: Vec3 = vec3(1.0, 0.0, 0.0).transformDirection(sys.world).normalized();
-	const emitterUp: Vec3 = vec3(0.0, 1.0, 0.0).transformDirection(sys.world).normalized();
-	const pull: Vec3 = cameraVelocity.scaled(renderer.cameraVelocityScale);
-	// allowRoll off is 1, freeform stretching 2, rotateWithStretchDirection 4.
-	let flags: float32 = 0.0;
-	if (!renderer.allowRoll) { flags = flags + 1.0; }
-	if (renderer.freeformStretching) { flags = flags + 2.0; }
-	if (renderer.rotateWithStretchDirection) { flags = flags + 4.0; }
+	const rows: VisualRows = visualRows(sys.asset, sys.world, true, vec4f(0.0, 0.0, 1.0, 1.0), cameraVelocity);
 	for (let k = 0; k < count; k++) {
 		const i: int32 = w.order[k];
 		const p: Vec3 = placed(sys, i);
@@ -238,18 +241,16 @@ export function writeParticles(
 		if (frame > last) { frame = last; }
 		const t: AtlasTile = frames[frame];
 		const seed: uint32 = sys.seeds[i];
-		const mirrorU: boolean = unitDraw(seed, DRAW_FLIP_U) < flipU;
-		const mirrorV: boolean = unitDraw(seed, DRAW_FLIP_V) < flipV;
+		const mirrorU: boolean = unitDraw(seed, DRAW_FLIP_U) < rows.shape.z;
+		const mirrorV: boolean = unitDraw(seed, DRAW_FLIP_V) < rows.shape.w;
 		const at: int32 = k * stride;
 		out[at] = p.x;
 		out[at + 1] = p.y;
 		out[at + 2] = p.z;
 		out[at + 3] = sys.data[SIZE_X * cap + i];
 		out[at + 4] = sys.data[SIZE_Y * cap + i];
-		// Unity's pivot moves the quad by that many particle sizes; the anchor is the quad
-		// point placed on the particle.
-		out[at + 5] = -renderer.pivot.x;
-		out[at + 6] = -renderer.pivot.y;
+		out[at + 5] = rows.anchor.x;
+		out[at + 6] = rows.anchor.y;
 		out[at + 7] = sys.data[ROT_Z * cap + i];
 		out[at + 8] = mirrorU ? t.u2 : t.u;
 		out[at + 9] = mirrorV ? t.v2 : t.v;
@@ -266,23 +267,23 @@ export function writeParticles(
 		out[at + 16] = world.x;
 		out[at + 17] = world.y;
 		out[at + 18] = world.z;
-		out[at + 19] = renderer.renderMode as float32;
-		out[at + 20] = renderer.alignment as float32;
-		out[at + 21] = renderer.pivot.z;
-		out[at + 22] = flags;
-		out[at + 23] = renderer.lengthScale;
-		out[at + 24] = renderer.velocityScale;
-		out[at + 25] = renderer.minParticleSize;
-		out[at + 26] = renderer.maxParticleSize;
-		out[at + 27] = pull.x;
-		out[at + 28] = pull.y;
-		out[at + 29] = pull.z;
-		out[at + 30] = emitterRight.x;
-		out[at + 31] = emitterRight.y;
-		out[at + 32] = emitterRight.z;
-		out[at + 33] = emitterUp.x;
-		out[at + 34] = emitterUp.y;
-		out[at + 35] = emitterUp.z;
+		out[at + 19] = rows.look.x;
+		out[at + 20] = rows.look.y;
+		out[at + 21] = rows.look.z;
+		out[at + 22] = rows.look.w;
+		out[at + 23] = rows.scale.x;
+		out[at + 24] = rows.scale.y;
+		out[at + 25] = rows.scale.z;
+		out[at + 26] = rows.scale.w;
+		out[at + 27] = rows.pull.x;
+		out[at + 28] = rows.pull.y;
+		out[at + 29] = rows.pull.z;
+		out[at + 30] = rows.right.x;
+		out[at + 31] = rows.right.y;
+		out[at + 32] = rows.right.z;
+		out[at + 33] = rows.up.x;
+		out[at + 34] = rows.up.y;
+		out[at + 35] = rows.up.z;
 		if (!finite(out, at, stride)) { return Result.err(ParticleWriteError.NonFinite); }
 	}
 	return Result.ok(count);
@@ -318,6 +319,13 @@ export function writeParticlePoints(
 	return Result.ok(count);
 }
 
+function trailEnd(v: TrailVertex): TrailEnd {
+	return {
+		place: vec3f(v.position.x, v.position.y, v.position.z), width: v.width,
+		color: vec4f(v.color.r, v.color.g, v.color.b, v.color.a), u: v.u,
+	};
+}
+
 // Writes `chains` as one quad per segment, seen through a camera whose view plane is spanned by
 // `right` and `up`: each quad spans its segment's projection on that plane, as wide as the trail,
 // with u along the trail and v across it on `t`. Returns the instance count.
@@ -329,37 +337,34 @@ export function writeTrails(
 	if (segments > 2147483647 / stride || (out.length as int32) < segments * stride) {
 		return Result.err(ParticleWriteError.ShortInstances);
 	}
+	const tile = vec4f(t.u, t.v, t.u2, t.v2);
 	let n: int32 = 0;
 	for (let c = 0; c < chains.chainCount(); c++) {
 		const end: int32 = chains.chainEnd(c);
 		for (let v = chains.starts[c]; v + 1 < end; v++) {
 			const a: TrailVertex = chains.vertices[v];
 			const b: TrailVertex = chains.vertices[v + 1];
-			const d: Vec3 = b.position - a.position;
-			const across: float32 = d.dot(right);
-			const along: float32 = d.dot(up);
+			const q: TrailQuad = trailQuad(
+				trailEnd(a), trailEnd(b), vec3f(right.x, right.y, right.z), vec3f(up.x, up.y, up.z), tile,
+			);
 			const at: int32 = n * stride;
-			out[at] = (a.position.x + b.position.x) * 0.5;
-			out[at + 1] = (a.position.y + b.position.y) * 0.5;
-			out[at + 2] = (a.position.z + b.position.z) * 0.5;
-			out[at + 3] = Math.sqrt(across * across + along * along) as float32;
-			out[at + 4] = (a.width + b.width) * 0.5;
+			out[at] = q.middle.x;
+			out[at + 1] = q.middle.y;
+			out[at + 2] = q.middle.z;
+			out[at + 3] = q.length;
+			out[at + 4] = q.width;
 			out[at + 5] = 0.0;
 			out[at + 6] = 0.0;
-			// The program turns the quad's x axis clockwise by this, onto the segment.
-			out[at + 7] = Math.atan2(-along, across) as float32;
-			out[at + 8] = t.u + (t.u2 - t.u) * a.u;
-			out[at + 9] = t.v;
-			out[at + 10] = t.u + (t.u2 - t.u) * b.u;
-			out[at + 11] = t.v2;
-			out[at + 12] = (a.color.r + b.color.r) * 0.5;
-			out[at + 13] = (a.color.g + b.color.g) * 0.5;
-			out[at + 14] = (a.color.b + b.color.b) * 0.5;
-			out[at + 15] = (a.color.a + b.color.a) * 0.5;
-			out[at + 16] = 0.0;
-			out[at + 17] = 0.0;
-			out[at + 18] = 0.0;
-			for (let z = 19; z < stride; z++) { out[at + z] = 0.0; }
+			out[at + 7] = q.turn;
+			out[at + 8] = q.uv.x;
+			out[at + 9] = q.uv.y;
+			out[at + 10] = q.uv.z;
+			out[at + 11] = q.uv.w;
+			out[at + 12] = q.color.x;
+			out[at + 13] = q.color.y;
+			out[at + 14] = q.color.z;
+			out[at + 15] = q.color.w;
+			for (let z = 16; z < stride; z++) { out[at + z] = 0.0; }
 			for (let k = 0; k < stride; k++) {
 				if (!Number.isFinite(out[at + k])) {
 					return Result.err(ParticleWriteError.NonFinite);
@@ -371,51 +376,133 @@ export function writeTrails(
 	return Result.ok(n);
 }
 
-// The draw stream `sys` is drawn from as Program.Particle instances: one the CPU writes, or one the
-// GPU target's kernel writes when simTarget chose the GPU.
+// The draw stream of a system's trails, a ParticleVisual quad per segment, and what the CPU target
+// builds them in.
+export struct TrailStream {
+	mesh: MeshId;
+	chains: TrailChains;
+	floats: Vec<float32>;
+}
+
+export function addTrailStream(context: DrawContext, sys: ParticleSystem): Result<TrailStream, ParticleWriteError> {
+	const made = addParticleStream(context, sys, VertexLayout.ParticleVisual);
+	if (!made.ok) { return Result.err(made.error); }
+	return Result.ok({ mesh: made.value, chains: TrailChains.create(), floats: [] });
+}
+
+// Draws this frame's trails of `sys` into `trails.mesh` on whichever target runs it, seen through a
+// camera whose view plane `right` and `up` span; the stream grows to the segments they need. Answers
+// how many it may draw: the segments on the CPU target, room for them on the GPU's.
+export function writeTrailStream(
+	context: DrawContext, ref trails: TrailStream, sys: ParticleSystem, right: Vec3, up: Vec3,
+	tile: AtlasTile = WHOLE_TEXTURE,
+): Result<int32, ParticleWriteError> {
+	if (sys.simTarget == SimTarget.Gpu) { return writeGpuTrails(context, trails.mesh, sys, right, up, tile); }
+	buildTrails(sys, trails.chains);
+	const segments: int32 = (trails.chains.vertices.length as int32) - trails.chains.chainCount();
+	while ((trails.floats.length as int32) < segments * PARTICLE_VISUAL_INSTANCE_STRIDE) { trails.floats.push(0.0); }
+	const written: int32 = try writeTrails(trails.chains, tile, right, up, trails.floats);
+	if (written > 0 && !reserveStream(context, trails.mesh, written).ok) {
+		return Result.err(ParticleWriteError.StreamRefused);
+	}
+	if (!writeStream(context, trails.mesh, trails.floats, written).ok) {
+		return Result.err(ParticleWriteError.StreamRefused);
+	}
+	return Result.ok(written);
+}
+
+// The draw stream `sys` is drawn from: one the CPU writes, or one the GPU target's kernel writes when
+// simTarget chose the GPU. `layout` is the material's program's, Particle or ParticleVisual, which
+// adds height, rotation, sheet frames and the renderer's modes.
 export function addParticleStream(
-	context: DrawContext, sys: ParticleSystem,
+	context: DrawContext, sys: ParticleSystem, layout: VertexLayout = VertexLayout.Particle,
 ): Result<MeshId, ParticleWriteError> {
 	const writer = sys.simTarget == SimTarget.Gpu ? StreamWriter.Gpu : StreamWriter.Cpu;
-	const made = addStreamMesh(context, sys.capacity, VertexLayout.Particle, writer);
+	const made = addStreamMesh(context, sys.capacity, layout, writer);
 	if (!made.ok) { return Result.err(ParticleWriteError.StreamRefused); }
 	return Result.ok(made.value);
 }
 
-// Draws this frame's particles of `sys` into `mesh` (addParticleStream) as Program.Particle
-// instances, on whichever target runs it: the CPU target writes them through `scratch`
-// (writeParticlePoints), the GPU target's kernel writes every slot, a dead one zero-wide.
+const WHOLE_TEXTURE: AtlasTile = { u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 };
+
+// Draws this frame's particles of `sys` into `mesh` (addParticleStream) on whichever target runs it:
+// the CPU target writes them through `w` (writeParticles or writeParticlePoints, by the stream's
+// layout), the GPU target's kernels sort and write them and set how many are drawn, so the
+// count this returns is the capacity there. A ParticleVisual
+// stream lays the texture sheet's frames over `tile` and reads `cameraVelocity` for a stretch.
 export function writeParticleStream(
 	context: DrawContext, mesh: MeshId, ref w: ParticleWriter3D, sys: ParticleSystem, eye: Vec3,
-	forward: Vec3, scratch: Span<float32>,
+	forward: Vec3, tile: AtlasTile = WHOLE_TEXTURE,
+	cameraVelocity: Vec3 = vec3(0.0, 0.0, 0.0),
 ): Result<int32, ParticleWriteError> {
-	if (sys.simTarget != SimTarget.Gpu) {
-		const written: int32 = try writeParticlePoints(w, sys, eye, forward, scratch);
-		if (!writeStream(context, mesh, scratch, written).ok) {
-			return Result.err(ParticleWriteError.StreamRefused);
-		}
-		return Result.ok(written);
+	const visual: boolean = streamLayout(context, mesh) == VertexLayout.ParticleVisual;
+	if (sys.simTarget == SimTarget.Gpu) {
+		const visible: boolean = try shown(sys, visual);
+		return writeGpuStream(context, mesh, sys, visual, visible, eye, forward, tile, cameraVelocity);
 	}
-	return writeGpuStream(context, mesh, sys);
+	let floats: Vec<float32> = lentFloats(w, sys.count * (visual ? PARTICLE_VISUAL_INSTANCE_STRIDE : PARTICLE_INSTANCE_STRIDE));
+	const sheet: Borrow<TextureSheetAnimationModule> = sys.asset.textureSheetAnimation;
+	const wrote: Result<int32, ParticleWriteError> = visual ?
+		writeParticles(
+			w, sys, sheet.enabled ? sheetTiles(tile, sheet.numTilesX, sheet.numTilesY) : [tile], eye, forward,
+			cameraVelocity, floats,
+		) :
+		writeParticlePoints(w, sys, eye, forward, floats);
+	const sent: boolean = wrote.ok && writeStream(context, mesh, floats, wrote.value).ok;
+	w.floats = move floats;
+	const written: int32 = try wrote;
+	if (!sent) { return Result.err(ParticleWriteError.StreamRefused); }
+	return Result.ok(written);
 }
 
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
-	import { writeGpuTargetPoints } from "../particles/system";
+	import {
+		gpuTrailSegments, writeGpuTargetPoints, writeGpuTargetTrails, writeGpuTargetVisuals,
+	} from "../particles/system";
+
+	function writeGpuTrails(
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem, right: Vec3, up: Vec3, tile: AtlasTile,
+	): Result<int32, ParticleWriteError> {
+		const segments: int32 = gpuTrailSegments(sys);
+		if (segments > 0) {
+			if (!reserveStream(context, mesh, segments).ok) { return Result.err(ParticleWriteError.StreamRefused); }
+			const buffers = gpuStreamBuffers(context, mesh);
+			if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+			writeGpuTargetTrails(
+				sys, right, up, vec4f(tile.u, tile.v, tile.u2, tile.v2),
+				{ instances: buffers.value.instances, record: buffers.value.record },
+			);
+		}
+		const drawn = drawGpuStream(context, mesh, segments > 0);
+		return drawn.ok ? Result.ok(drawn.value) : Result.err(ParticleWriteError.StreamRefused);
+	}
 
 	function writeGpuStream(
-		context: DrawContext, mesh: MeshId, sys: ParticleSystem,
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
+		tile: AtlasTile, cameraVelocity: Vec3,
 	): Result<int32, ParticleWriteError> {
-		const buffer = gpuStreamBuffer(context, mesh);
-		if (!buffer.ok) { return Result.err(ParticleWriteError.StreamRefused); }
-		writeGpuTargetPoints(sys, buffer.value);
-		if (!markGpuStream(context, mesh, sys.capacity).ok) {
-			return Result.err(ParticleWriteError.StreamRefused);
+		const buffers = gpuStreamBuffers(context, mesh);
+		if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		const stream = { instances: buffers.value.instances, record: buffers.value.record };
+		if (visible && visual) {
+			writeGpuTargetVisuals(sys, eye, forward, vec4f(tile.u, tile.v, tile.u2, tile.v2), cameraVelocity, stream);
+		} else if (visible) {
+			writeGpuTargetPoints(sys, eye, forward, stream);
 		}
-		return Result.ok(sys.capacity);
+		const drawn = drawGpuStream(context, mesh, visible);
+		if (!drawn.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		return Result.ok(drawn.value);
 	}
 } else {
+	function writeGpuTrails(
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem, right: Vec3, up: Vec3, tile: AtlasTile,
+	): Result<int32, ParticleWriteError> {
+		return Result.err(ParticleWriteError.GpuTarget);
+	}
+
 	function writeGpuStream(
-		context: DrawContext, mesh: MeshId, sys: ParticleSystem,
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
+		tile: AtlasTile, cameraVelocity: Vec3,
 	): Result<int32, ParticleWriteError> {
 		return Result.err(ParticleWriteError.GpuTarget);
 	}
