@@ -29,6 +29,7 @@ import {
 	topologyNative,
 	FORMAT_COUNT,
 	nativeAt,
+	sizeInsideMip,
 	textureFormatFacts,
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_DYNAMIC_OFFSETS,
@@ -165,6 +166,9 @@ import {
 	mtlSupportsFloat32Filtering,
 	mtlSupportsIndirectBaseInstance,
 	mtlSupportsDepthClipControl,
+	mtlSupportsAstc,
+	mtlSupportsBc,
+	mtlSupportsEtc2,
 	mtlSupportsPolygonModeLine,
 	mtlSupportsRg11b10Render,
 	mtlSupportsTimestamps,
@@ -353,6 +357,7 @@ const NO_SAMPLE_BUFFER = null as unknown as Ptr<MtlSampleBufferImpl>;
 struct FormatInfo {
 	pixel: int32;
 	blockBytes: int32;
+	blockSide: int32;
 	depth: boolean;
 	stencil: boolean;
 }
@@ -535,6 +540,9 @@ const PIXEL_FORMATS: int32[] = [
 	55, 105, 125, 123, 53,
 	90, 92,
 	250, PIXEL_DEPTH32_FLOAT, PIXEL_DEPTH32_FLOAT_STENCIL8,
+	130, 134, 140, 142, 152,
+	180, 178, 170, 174,
+	204,
 ];
 
 function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
@@ -542,6 +550,7 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 	return {
 		pixel: nativeAt(PIXEL_FORMATS, FORMAT_COUNT, facts.index, "metal", "pixel format"),
 		blockBytes: facts.blockBytes,
+		blockSide: facts.blockSide,
 		depth: facts.depth,
 		stencil: facts.stencil,
 	};
@@ -665,6 +674,16 @@ function checkMirroredConstants(): void {
 		formatInfo("depth16unorm", "x").pixel,
 		formatInfo("depth32float", "x").pixel,
 		formatInfo("depth24plus-stencil8", "x").pixel,
+		formatInfo("bc1-rgba-unorm", "x").pixel,
+		formatInfo("bc3-rgba-unorm", "x").pixel,
+		formatInfo("bc4-r-unorm", "x").pixel,
+		formatInfo("bc5-rg-unorm", "x").pixel,
+		formatInfo("bc7-rgba-unorm", "x").pixel,
+		formatInfo("etc2-rgb8unorm", "x").pixel,
+		formatInfo("etc2-rgba8unorm", "x").pixel,
+		formatInfo("eac-r11unorm", "x").pixel,
+		formatInfo("eac-rg11unorm", "x").pixel,
+		formatInfo("astc-4x4-unorm", "x").pixel,
 		vertexFormat("uint8x2"),
 		vertexFormat("uint8x4"),
 		vertexFormat("sint8x2"),
@@ -995,8 +1014,11 @@ export function writeTexture<T>(
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	const rowPitch = textureCopyPitch(index, bytes, destination, layout, size);
 	const imageBytes = (rowPitch as int64) * (layout.rowsPerImage as int64);
-	const blockBytes = formatInfo(textureRecords.slots[index].format, "texture format").blockBytes;
-	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (rowPitch as int64) * ((size.height - 1) as int64) + ((size.width * blockBytes) as int64);
+	const info = formatInfo(textureRecords.slots[index].format, "texture format");
+	const rows = size.height / info.blockSide;
+	const rowBytes = size.width / info.blockSide * info.blockBytes;
+	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (rowPitch as int64) * ((rows - 1) as int64) + (rowBytes as int64);
+	const inside = sizeInsideMip(size, textureRecords.slots[index].width, textureRecords.slots[index].height, destination);
 	let target = uploads;
 	if (textures[index].gpuUseFrame == currentFrame()) {
 		if (renderPassOpen() || computePassOpen()) {
@@ -1012,10 +1034,10 @@ export function writeTexture<T>(
 	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUTexture ${textureRecords.slots[index].id}`); }
 	const native = textures[index].native;
 	if (textureRecords.slots[index].volume) {
-		mtlBlitBufferToTexture(target, staging, 0, rowPitch, imageBytes as int32, size.width, size.height, size.depthOrArrayLayers, native, 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
+		mtlBlitBufferToTexture(target, staging, 0, rowPitch, imageBytes as int32, inside.width, inside.height, size.depthOrArrayLayers, native, 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
 	} else {
 		for (let i = 0; i < size.depthOrArrayLayers; i++) {
-			mtlBlitBufferToTexture(target, staging, imageBytes * (i as int64), rowPitch, 0, size.width, size.height, 1, native, destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
+			mtlBlitBufferToTexture(target, staging, imageBytes * (i as int64), rowPitch, 0, inside.width, inside.height, 1, native, destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
 		}
 	}
 	mtlReleaseBuffer(staging);
@@ -1038,12 +1060,14 @@ function textureCopyPitch(
 	const mip = destination.mipLevel;
 	const mips = textureRecords.slots[index].mipLevels;
 	const depth = volume && mip >= 0 && mip < mips ? Math.max(1, textureRecords.slots[index].layers >> mip) : textureRecords.slots[index].layers;
+	const info = formatInfo(textureRecords.slots[index].format, "texture format");
 	return checkedTexelWritePitch(
 		width,
 		height,
 		mips,
 		depth,
-		formatInfo(textureRecords.slots[index].format, "texture format").blockBytes,
+		info.blockBytes,
+		info.blockSide,
 		bytes,
 		destination,
 		layout,
@@ -2078,6 +2102,9 @@ export function features(): GPUSupportedFeatures {
 	if (mtlSupportsIndirectBaseInstance(device) == 1) { bits |= featureBit("indirect-first-instance"); }
 	if (mtlSupportsDepthClipControl(device) == 1) { bits |= featureBit("depth-clip-control"); }
 	if (mtlSupportsPolygonModeLine(device) == 1) { bits |= featureBit("polygon-mode-line"); }
+	if (mtlSupportsBc(device) == 1) { bits |= featureBit("texture-compression-bc"); }
+	if (mtlSupportsEtc2(device) == 1) { bits |= featureBit("texture-compression-etc2"); }
+	if (mtlSupportsAstc(device) == 1) { bits |= featureBit("texture-compression-astc"); }
 	return { bits: bits };
 }
 

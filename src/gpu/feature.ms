@@ -9,6 +9,8 @@ import "../webgpu/device.ms";
 // WebGPU's float32-filterable: without it a filtering sampler cannot read R32f, Rg32f or Rgba32f.
 // DepthClipControl is depth-clip-control: without it no pipeline takes RenderState.depthClamp.
 // PolygonModeLine is polygon-mode-line, native only: without it no pipeline takes RenderState.wireframe.
+// An asset ships one file for BC and one for ETC2 with ASTC (Godot resource_importer_texture.cpp:959-992),
+// so the second feature needs both.
 export enum Feature {
 	Compute,
 	StorageBuffers,
@@ -17,6 +19,8 @@ export enum Feature {
 	Float32Filterable,
 	DepthClipControl,
 	PolygonModeLine,
+	TextureCompressionBc,
+	TextureCompressionEtc2Astc,
 }
 
 let current: GPUDevice = { id: 0, queue: { id: 0 } };
@@ -39,6 +43,8 @@ export function featureName(feature: Feature): string {
 		Feature.Float32Filterable => "Float32Filterable",
 		Feature.DepthClipControl => "DepthClipControl",
 		Feature.PolygonModeLine => "PolygonModeLine",
+		Feature.TextureCompressionBc => "TextureCompressionBc",
+		Feature.TextureCompressionEtc2Astc => "TextureCompressionEtc2Astc",
 	};
 }
 
@@ -53,6 +59,9 @@ export function featureOn(
 		Feature.Float32Filterable => features.has("float32-filterable"),
 		Feature.DepthClipControl => features.has("depth-clip-control"),
 		Feature.PolygonModeLine => features.has("polygon-mode-line"),
+		Feature.TextureCompressionBc => features.has("texture-compression-bc"),
+		Feature.TextureCompressionEtc2Astc => features.has("texture-compression-etc2") &&
+			features.has("texture-compression-astc"),
 	};
 }
 

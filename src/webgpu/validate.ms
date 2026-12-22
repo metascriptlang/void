@@ -39,9 +39,11 @@ import {
 	checkedTimestampWrites,
 	checkedResolveQuerySet,
 	cubeViewRefusal,
+	compressionFeature,
 	depthSliceRefusal,
 	featureBit,
 	firstInstanceRefusal,
+	isCompressedFormat,
 	labelOf,
 	noDepthSliceRefusal,
 	passExtentRefusal,
@@ -52,6 +54,7 @@ import {
 	shaderBindingsRefusal,
 	shaderStageRefusal,
 	stop,
+	textureFormatFacts,
 	vertexFormatBaseType,
 	vertexFormatSize,
 	vertexOffsetRefusal,
@@ -783,7 +786,27 @@ function markVertexRead(slots: int32): void {
 		if ((slots & (1 << slot)) != 0) { markBufferRead(boundFacts.vertexBuffers[slot]); }
 	}
 }
-export function checkedTexture(descriptor: GPUTextureDescriptor, limits: GPUSupportedLimits): void { refuse(textureRefusal(descriptor, limits)); }
+// Dawn Texture.cpp:430-441: without texture-compression-unaligned level 0 is a multiple of the block.
+export function compressedTextureRefusal(descriptor: GPUTextureDescriptor, features: GPUSupportedFeatures): string {
+	const format: string = descriptor.format;
+	const feature = compressionFeature(format);
+	if (feature == null) { return ""; }
+	if ((features.bits & featureBit(feature)) == 0) { return `texture format ${format} needs the feature ${feature}, which this device does not have`; }
+	const block = textureFormatFacts(format, "GPUTextureDescriptor.format", "device").blockSide;
+	const width = descriptor.size.width;
+	const height = descriptor.size.height;
+	if (width % block != 0 || height % block != 0) { return `a texture of ${format}, ${width}x${height}, is not whole ${block}x${block} blocks`; }
+	const drawn = (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.STORAGE_BINDING as int32);
+	if (descriptor.dimension == "3d" || descriptor.sampleCount > 1 || (descriptor.usage & drawn) != 0) {
+		return `a texture of ${format} is 2d, single-sampled and only sampled and copied to`;
+	}
+	return "";
+}
+
+export function checkedTexture(descriptor: GPUTextureDescriptor, limits: GPUSupportedLimits): void {
+	refuse(textureRefusal(descriptor, limits));
+	refuse(compressedTextureRefusal(descriptor, deviceFeatures));
+}
 
 // The descriptor-only rules of a shader module: one kind of code, each binding's stages and group,
 // the binding counts a bind group holds, a uniform block's size against the uniform limit, the
@@ -1401,6 +1424,9 @@ export function checkedCopyBuffer(call: string, buffer: GPUBuffer, source: boole
 export function checkedCopyTexture(call: string, info: GPUTexelCopyTextureInfo, source: boolean, size: GPUExtent3D): void {
 	const t = textureRecords.slotIndex(info.texture.id);
 	refuse(copyTextureRefusal(call, textureRecords.slots[t], source));
+	if (isCompressedFormat(textureRecords.slots[t].format)) {
+		stop(`${call} of GPUTexture ${info.texture.id}, which is ${textureRecords.slots[t].format}: Void ports only writeTexture for a compressed format`);
+	}
 	checkedCopyRegion(`${call} ${source ? "source" : "destination"}`, textureRecords.slots[t], info, size);
 }
 

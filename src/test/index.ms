@@ -228,6 +228,7 @@ import "./textureCheck";
 import "./textureMipCheck";
 import "./textureMipUploadCheck";
 import "./mipGenerationCheck";
+import "./compressedTextureCheck";
 import "./pbrResponseCheck";
 import "./pbrLitCheck";
 import "./pbrMapsCheck";

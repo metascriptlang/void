@@ -101,7 +101,17 @@ export type GPUTextureFormat =
 	| "rg11b10ufloat"
 	| "depth16unorm"
 	| "depth32float"
-	| "depth24plus-stencil8";
+	| "depth24plus-stencil8"
+	| "bc1-rgba-unorm"
+	| "bc3-rgba-unorm"
+	| "bc4-r-unorm"
+	| "bc5-rg-unorm"
+	| "bc7-rgba-unorm"
+	| "etc2-rgb8unorm"
+	| "etc2-rgba8unorm"
+	| "eac-r11unorm"
+	| "eac-rg11unorm"
+	| "astc-4x4-unorm";
 export type GPUTextureSampleType = "float" | "unfilterable-float" | "depth" | "sint" | "uint";
 export type GPUSamplerBindingType = "filtering" | "non-filtering" | "comparison";
 export type GPULoadOp = "load" | "clear";
@@ -655,18 +665,34 @@ export function linearFilter(filter: string, member: string, backend: string): b
 	return value == 1;
 }
 
+// Dawn's TexelBlockInfo: `blockBytes` per block of `blockSide` x `blockSide` texels, 1 for a format
+// that is not compressed.
 export struct TextureFormatFacts {
 	index: int32;
 	blockBytes: int32;
+	blockSide: int32;
 	depth: boolean;
 	stencil: boolean;
 }
 
-export const FORMAT_COUNT = 22;
+export const FORMAT_COUNT = 32;
 
 function colorFacts(index: int32, blockBytes: int32): TextureFormatFacts {
-	return { index: index, blockBytes: blockBytes, depth: false, stencil: false };
+	return { index: index, blockBytes: blockBytes, blockSide: 1, depth: false, stencil: false };
 }
+
+function compressedFacts(index: int32, blockBytes: int32): TextureFormatFacts {
+	return { index: index, blockBytes: blockBytes, blockSide: 4, depth: false, stencil: false };
+}
+
+// The feature a compressed format needs, or null for a format that is not compressed.
+export function compressionFeature(format: string): GPUFeatureName | null {
+	if (format.startsWith("bc")) { return "texture-compression-bc"; }
+	if (format.startsWith("etc2") || format.startsWith("eac")) { return "texture-compression-etc2"; }
+	return format.startsWith("astc") ? "texture-compression-astc" : null;
+}
+
+export function isCompressedFormat(format: string): boolean { return compressionFeature(format) != null; }
 
 @noinline export function stopOnFormat(backend: string, member: string, value: string): TextureFormatFacts {
 	console.log(`webgpu ${backend}: ${member} '${value}' is not supported`);
@@ -694,9 +720,19 @@ export function textureFormatFacts(format: string, member: string, backend: stri
 		"r32uint" => colorFacts(16, 4),
 		"rgb10a2unorm" => colorFacts(17, 4),
 		"rg11b10ufloat" => colorFacts(18, 4),
-		"depth16unorm" => ({ index: 19, blockBytes: 2, depth: true, stencil: false }),
-		"depth32float" => ({ index: 20, blockBytes: 4, depth: true, stencil: false }),
-		"depth24plus-stencil8" => ({ index: 21, blockBytes: 8, depth: true, stencil: true }),
+		"depth16unorm" => ({ index: 19, blockBytes: 2, blockSide: 1, depth: true, stencil: false }),
+		"depth32float" => ({ index: 20, blockBytes: 4, blockSide: 1, depth: true, stencil: false }),
+		"depth24plus-stencil8" => ({ index: 21, blockBytes: 8, blockSide: 1, depth: true, stencil: true }),
+		"bc1-rgba-unorm" => compressedFacts(22, 8),
+		"bc3-rgba-unorm" => compressedFacts(23, 16),
+		"bc4-r-unorm" => compressedFacts(24, 8),
+		"bc5-rg-unorm" => compressedFacts(25, 16),
+		"bc7-rgba-unorm" => compressedFacts(26, 16),
+		"etc2-rgb8unorm" => compressedFacts(27, 8),
+		"etc2-rgba8unorm" => compressedFacts(28, 16),
+		"eac-r11unorm" => compressedFacts(29, 8),
+		"eac-rg11unorm" => compressedFacts(30, 16),
+		"astc-4x4-unorm" => compressedFacts(31, 16),
 		_ => stopOnFormat(backend, member, format),
 	};
 }
@@ -954,13 +990,31 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	if (descriptor.computeBytecode.length > 0) { stopOnUnported(backend, `GPUShaderModuleDescriptor.computeBytecode`); }
 }
 
+export function alignedToBlock(texels: int32, blockSide: int32): int32 {
+	return (texels + blockSide - 1) / blockSide * blockSide;
+}
+
+// WebGPU copies whole blocks, so a copy of a compressed mip smaller than a block names the block's
+// size; Metal, Vulkan and GL take the mip's own size there (Dawn ClampToMipLevelVirtualSize).
+export function sizeInsideMip(size: GPUExtent3D, width: int32, height: int32, destination: GPUTexelCopyTextureInfo): GPUExtent3D {
+	const mipWidth = Math.max(1, width >> destination.mipLevel);
+	const mipHeight = Math.max(1, height >> destination.mipLevel);
+	return {
+		width: Math.min(size.width, mipWidth - destination.origin.x),
+		height: Math.min(size.height, mipHeight - destination.origin.y),
+		depthOrArrayLayers: size.depthOrArrayLayers,
+	};
+}
+
 // `width` and `height` are the texture's mip 0; the validator derives the destination mip's size.
+// For a compressed format a row, bytesPerRow and rowsPerImage count rows of blocks, as WebGPU's do.
 @noinline export function checkedTexelWritePitch(
 	width: int32,
 	height: int32,
 	mipLevelCount: int32,
 	arrayLayers: int32,
 	blockBytes: int32,
+	blockSide: int32,
 	dataBytes: int64,
 	destination: GPUTexelCopyTextureInfo,
 	layout: GPUTexelCopyBufferLayout,
@@ -970,8 +1024,8 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	const origin = destination.origin;
 	const mip = destination.mipLevel;
 	if (mip < 0 || mip >= mipLevelCount) { stop(`writeTexture destination.mipLevel ${mip} of GPUTexture ${id}, which has ${mipLevelCount} mips`); }
-	const mipWidth = Math.max(1, width >> mip);
-	const mipHeight = Math.max(1, height >> mip);
+	const mipWidth = alignedToBlock(Math.max(1, width >> mip), blockSide);
+	const mipHeight = alignedToBlock(Math.max(1, height >> mip), blockSide);
 	if (origin.z < 0 || size.depthOrArrayLayers <= 0 || origin.z + size.depthOrArrayLayers > arrayLayers) {
 		stop(`writeTexture origin.z ${origin.z} / size.depthOrArrayLayers ${size.depthOrArrayLayers} overruns GPUTexture ${id}, which has ${arrayLayers} layers`);
 	}
@@ -979,18 +1033,22 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 	if (origin.x < 0 || origin.y < 0 || origin.x + size.width > mipWidth || origin.y + size.height > mipHeight) {
 		stop(`writeTexture of ${size.width}x${size.height} at origin ${origin.x},${origin.y} overruns mip ${mip} of GPUTexture ${id}, ${mipWidth}x${mipHeight}`);
 	}
-	const rowBytes = size.width * blockBytes;
+	if (origin.x % blockSide != 0 || origin.y % blockSide != 0 || size.width % blockSide != 0 || size.height % blockSide != 0) {
+		stop(`writeTexture of ${size.width}x${size.height} at origin ${origin.x},${origin.y} on GPUTexture ${id} is not whole ${blockSide}x${blockSide} blocks`);
+	}
+	const rowBytes = size.width / blockSide * blockBytes;
+	const rows = size.height / blockSide;
 	const bytesPerRow = layout.bytesPerRow == 0 ? rowBytes : layout.bytesPerRow;
 	if (bytesPerRow < rowBytes) { stop(`writeTexture bytesPerRow ${bytesPerRow} is below a row of ${rowBytes}`); }
 	if (bytesPerRow % blockBytes != 0) {
-		stop(`writeTexture bytesPerRow ${bytesPerRow} is not a whole number of ${blockBytes}-byte texels`);
+		stop(`writeTexture bytesPerRow ${bytesPerRow} is not a whole number of ${blockBytes}-byte ${blockSide == 1 ? "texels" : "blocks"}`);
 	}
-	if (size.depthOrArrayLayers > 1 && layout.rowsPerImage < size.height) {
-		stop(`writeTexture rowsPerImage ${layout.rowsPerImage} is below the copy height ${size.height} of ${size.depthOrArrayLayers} images`);
+	if (size.depthOrArrayLayers > 1 && layout.rowsPerImage < rows) {
+		stop(`writeTexture rowsPerImage ${layout.rowsPerImage} is below the copy height ${rows} of ${size.depthOrArrayLayers} images`);
 	}
 	const imageBytes = (bytesPerRow as int64) * (layout.rowsPerImage as int64);
 	const needed = layout.offset + imageBytes * ((size.depthOrArrayLayers - 1) as int64)
-		+ (bytesPerRow as int64) * ((size.height - 1) as int64) + (rowBytes as int64);
+		+ (bytesPerRow as int64) * ((rows - 1) as int64) + (rowBytes as int64);
 	if (layout.offset < 0 || needed > dataBytes) {
 		stop(`writeTexture needs ${needed} bytes of data and was given ${dataBytes}`);
 	}

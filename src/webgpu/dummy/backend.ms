@@ -331,12 +331,14 @@ export function writeTexture<T>(
 	const mips = textureRecords.slots[index].mipLevels;
 	const layers = textureRecords.slots[index].layers;
 	const depth = volume && mip >= 0 && mip < mips ? Math.max(1, layers >> mip) : layers;
+	const info = formatInfo(textureRecords.slots[index].format, "texture format");
 	checkedTexelWritePitch(
 		textureRecords.slots[index].width,
 		textureRecords.slots[index].height,
 		mips,
 		depth,
-		formatInfo(textureRecords.slots[index].format, "texture format").blockBytes,
+		info.blockBytes,
+		info.blockSide,
 		(data.length as int64) * (sizeof T as int64),
 		destination,
 		layout,
@@ -838,7 +840,10 @@ export function features(): GPUSupportedFeatures {
 		| featureBit("rg11b10ufloat-renderable")
 		| featureBit("indirect-first-instance")
 		| featureBit("depth-clip-control")
-		| featureBit("polygon-mode-line");
+		| featureBit("polygon-mode-line")
+		| featureBit("texture-compression-bc")
+		| featureBit("texture-compression-etc2")
+		| featureBit("texture-compression-astc");
 	return { bits: bits };
 }
 

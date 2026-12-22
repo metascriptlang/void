@@ -1761,6 +1761,7 @@ function uploadError(error: TextureError): TextureUploadError {
 		TextureError.BadSize => TextureUploadError.BadSize,
 		TextureError.ImageRefused => TextureUploadError.ImageRefused,
 		TextureError.ViewRefused => TextureUploadError.ViewRefused,
+		TextureError.FormatNotSupported => TextureUploadError.FormatNotSupported,
 	};
 }
 

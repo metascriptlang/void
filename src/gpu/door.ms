@@ -9,6 +9,7 @@ import {
 } from "./doorGpu.ms";
 
 import {
+	doorMakeBlockImage,
 	doorMakeShader,
 	doorUniformSlotMask,
 	doorUniformBlockBytes,
@@ -152,6 +153,14 @@ export function makeImageMips(
 	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32,
 ): uint32 {
 	return doorMakeImageMips(rgba, width, height, levels);
+}
+
+// `blocks` holds the `levels` of a compressed image back to back, level 0 first, each level's size
+// rounded up to whole blocks.
+export function makeBlockImage(
+	blocks: Readonly<Span<uint8>>, width: int32, height: int32, levels: int32, format: PixelFormat,
+): uint32 {
+	return doorMakeBlockImage(blocks, width, height, levels, format);
 }
 
 export function makeTargetImage(width: int32, height: int32, format: PixelFormat): uint32 {

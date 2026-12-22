@@ -57,6 +57,7 @@ import {
 	bindingKind,
 	featureBit,
 	stop,
+	isCompressedFormat,
 } from "./types.ms";
 import {
 	allocate,
@@ -1054,7 +1055,7 @@ export function getCanvasConfiguration(this self: GPUDevice): GPUCanvasConfigura
 export function isRenderable(this self: GPUDevice, format: GPUTextureFormat): boolean {
 	useDevice("GPUDevice.isRenderable");
 	defer backend.endUse();
-	return backend.formatRenderable(format);
+	return !isCompressedFormat(format) && backend.formatRenderable(format);
 }
 
 export function frameIndex(this self: GPUDevice): uint32 { onDeviceThread("GPUDevice.frameIndex"); return (currentFrame() + 1) as uint32; }

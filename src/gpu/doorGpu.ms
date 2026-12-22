@@ -50,6 +50,11 @@ import {
 	GPU_UNIFORM_GROUP,
 	GPU_RESOURCE_GROUP,
 	DUMMY_SAMPLER_BINDING,
+	TextureFormatFacts,
+	alignedToBlock,
+	compressionFeature,
+	isCompressedFormat,
+	textureFormatFacts,
 } from "../webgpu/types.ms";
 import {
 	GPUNativeEnvironment,
@@ -136,6 +141,16 @@ export enum PixelFormat {
 	Rg32f,
 	Rgb10a2,
 	Rg11b10,
+	Bc1,
+	Bc3,
+	Bc4,
+	Bc5,
+	Bc7,
+	Etc2Rgb8,
+	Etc2Rgba8,
+	EacR11,
+	EacRg11,
+	Astc4x4,
 }
 
 export enum LoadAction {
@@ -531,12 +546,16 @@ export function texelBytes(format: GPUTextureFormat): int64 {
 	if (format == "rg16float" || format == "r32float" || format == "rgb10a2unorm" ||
 		format == "rg11b10ufloat") { return 4; }
 	if (format == "rgba32float" || format == "rgba32uint") { return 16; }
+	if (isCompressedFormat(format)) { stop("a texel of " + format + " has no whole number of bytes"); }
 	stop("no texel size for texture format " + format);
 }
 
 // The bytes of every mip level of every layer; depth24plus-stencil8 counts its nominal 4 bytes,
 // the backend picks the real layout.
 export function textureBytes(format: GPUTextureFormat, size: GPUExtent3D, levels: int32): int64 {
+	if (isCompressedFormat(format)) {
+		return blockChainBytes(format, size.width, size.height, levels) * (size.depthOrArrayLayers as int64);
+	}
 	let texels: int64 = 0;
 	for (let level = 0; level < levels; level++) {
 		texels += (mipSide(size.width, level) as int64) * (mipSide(size.height, level) as int64) *
@@ -871,6 +890,16 @@ function textureFormatOf(format: PixelFormat): GPUTextureFormat {
 	if (format == PixelFormat.Rg32f) { return "rg32float"; }
 	if (format == PixelFormat.Rgb10a2) { return "rgb10a2unorm"; }
 	if (format == PixelFormat.Rg11b10) { return "rg11b10ufloat"; }
+	if (format == PixelFormat.Bc1) { return "bc1-rgba-unorm"; }
+	if (format == PixelFormat.Bc3) { return "bc3-rgba-unorm"; }
+	if (format == PixelFormat.Bc4) { return "bc4-r-unorm"; }
+	if (format == PixelFormat.Bc5) { return "bc5-rg-unorm"; }
+	if (format == PixelFormat.Bc7) { return "bc7-rgba-unorm"; }
+	if (format == PixelFormat.Etc2Rgb8) { return "etc2-rgb8unorm"; }
+	if (format == PixelFormat.Etc2Rgba8) { return "etc2-rgba8unorm"; }
+	if (format == PixelFormat.EacR11) { return "eac-r11unorm"; }
+	if (format == PixelFormat.EacRg11) { return "eac-rg11unorm"; }
+	if (format == PixelFormat.Astc4x4) { return "astc-4x4-unorm"; }
 	stop("PixelFormat " + format.toString() + " names no texture format");
 }
 
@@ -1108,6 +1137,75 @@ export function doorMakeImageMips(
 			texture2dSize(w, h),
 		);
 		offset += (w as int64) * (h as int64);
+	}
+	return texture.id;
+}
+
+function blockLevelBytes(facts: TextureFormatFacts, width: int32, height: int32): int64 {
+	const columns: int32 = alignedToBlock(width, facts.blockSide) / facts.blockSide;
+	const rows: int32 = alignedToBlock(height, facts.blockSide) / facts.blockSide;
+	return (columns as int64) * (rows as int64) * (facts.blockBytes as int64);
+}
+
+function blockChainBytes(format: string, width: int32, height: int32, levels: int32): int64 {
+	const facts = textureFormatFacts(format, "texture format", "door");
+	let bytes: int64 = 0;
+	for (let level = 0; level < levels; level++) {
+		bytes += blockLevelBytes(facts, mipSide(width, level), mipSide(height, level));
+	}
+	return bytes;
+}
+
+// Whether the device samples this compressed format: ETC2 and ASTC are asked apart, so one is on
+// where Feature.TextureCompressionEtc2Astc, which wants both, is off.
+export function blockFormatOn(format: PixelFormat): boolean {
+	const needed = compressionFeature(textureFormatOf(format));
+	return needed != null && device.features().has(needed);
+}
+
+// The bytes `levels` of a compressed image take, back to back from level 0, or -1 when the size is
+// not whole blocks or the chain has no such count of levels.
+export function blockImageBytes(
+	format: PixelFormat, width: int32, height: int32, levels: int32,
+): int64 {
+	const name = textureFormatOf(format);
+	if (!isCompressedFormat(name)) { stop(name + " is not a compressed format"); }
+	const side: int32 = textureFormatFacts(name, "texture format", "door").blockSide;
+	if (width <= 0 || height <= 0 || width % side != 0 || height % side != 0) { return -1; }
+	if (levels < 1 || levels > fullMipChain(Math.max(width, height))) { return -1; }
+	return blockChainBytes(name, width, height, levels);
+}
+
+export function doorMakeBlockImage(
+	blocks: Readonly<Span<uint8>>, width: int32, height: int32, levels: int32, format: PixelFormat,
+): uint32 {
+	const bytes: int64 = blockImageBytes(format, width, height, levels);
+	if (bytes < 0 || (blocks.length as int64) != bytes) { return 0; }
+	const name = textureFormatOf(format);
+	const facts = textureFormatFacts(name, "texture format", "door");
+	const texture = makeTexture({
+		label: "makeBlockImage",
+		size: texture2dSize(width, height),
+		format: name,
+		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+		sampleCount: 1,
+		mipLevelCount: levels,
+	}, false);
+	if (texture.id == 0) { return 0; }
+	let offset: int64 = 0;
+	for (let level = 0; level < levels; level++) {
+		const w: int32 = alignedToBlock(mipSide(width, level), facts.blockSide);
+		const h: int32 = alignedToBlock(mipSide(height, level), facts.blockSide);
+		device.queue.writeTexture(
+			{ texture, mipLevel: level },
+			blocks,
+			{
+				offset: offset, bytesPerRow: w / facts.blockSide * facts.blockBytes,
+				rowsPerImage: h / facts.blockSide,
+			},
+			texture2dSize(w, h),
+		);
+		offset += blockLevelBytes(facts, w, h);
 	}
 	return texture.id;
 }

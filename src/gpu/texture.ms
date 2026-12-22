@@ -3,6 +3,8 @@
 // used (h3d/mat/Texture.hx:166-168), and one without it is lost for good (`isDisposed`, :232-235).
 
 import {
+	PixelFormat,
+	makeBlockImage,
 	makeImage,
 	makeImageMips,
 	makeTextureView,
@@ -12,7 +14,7 @@ import {
 	viewAlive,
 	contextGeneration,
 } from "./door";
-import { fullMipChain, mipSide } from "./doorGpu.ms";
+import { blockFormatOn, blockImageBytes, fullMipChain, mipSide } from "./doorGpu.ms";
 import { longestTextureSide } from "./feature";
 import { stop } from "./stop";
 
@@ -20,6 +22,7 @@ export enum TextureError {
 	BadSize,
 	ImageRefused,
 	ViewRefused,
+	FormatNotSupported,
 }
 
 // `pixels` are RGBA8, one 0xAABBGGRR word each, row by row from the top (void3d's TextureData).
@@ -223,6 +226,18 @@ export function uploadMips(
 		? makeImage(pixels, texture.width, texture.height)
 		: makeImageMips(pixels, texture.width, texture.height, levels);
 	return texture.viewMade(image);
+}
+
+// A compressed image, as makeBlockImage takes it; `levels` is any count up to the full chain.
+export function uploadBlocks(
+	this texture: Texture, blocks: Readonly<Span<uint8>>, levels: int32, format: PixelFormat,
+): Result<int32, TextureError> {
+	if (!blockFormatOn(format)) { return Result.err(TextureError.FormatNotSupported); }
+	if ((blocks.length as int64) != blockImageBytes(format, texture.width, texture.height, levels)) {
+		return Result.err(TextureError.BadSize);
+	}
+	requireVacant(texture, "uploadBlocks");
+	return texture.viewMade(makeBlockImage(blocks, texture.width, texture.height, levels, format));
 }
 
 // Level 0 of an image of `size` and `levels`, for a texture that keeps its own width and height, so

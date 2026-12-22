@@ -262,6 +262,9 @@ int32_t mtlSupportsRg11b10Render(MtlDevice device);
 int32_t mtlSupportsIndirectBaseInstance(MtlDevice device);
 int32_t mtlSupportsDepthClipControl(MtlDevice device);
 int32_t mtlSupportsPolygonModeLine(MtlDevice device);
+int32_t mtlSupportsBc(MtlDevice device);
+int32_t mtlSupportsEtc2(MtlDevice device);
+int32_t mtlSupportsAstc(MtlDevice device);
 int32_t mtlSupportsTimestamps(MtlDevice device);
 
 MtlComputePipeline mtlNewComputePipeline(MtlDevice device, MtlFunction compute, const char *label);

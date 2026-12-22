@@ -38,6 +38,7 @@ export enum TextureUploadError {
 	TargetNotSampled,
 	TargetNotAllocated,
 	ImageFailed,
+	FormatNotSupported,
 }
 
 export enum TextureAlpha {

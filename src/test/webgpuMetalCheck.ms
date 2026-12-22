@@ -2174,7 +2174,7 @@ test "the limits are the constants the backend enforces, and the features say wh
 	assert widePipeline.id != 0;
 	const features = device.features();
 	assert features.has("float32-blendable") && features.has("float32-filterable") && features.has("rg11b10ufloat-renderable");
-	assert !features.has("texture-compression-bc") && !features.has("depth32float-stencil8") && !features.has("shader-f16");
+	assert features.has("texture-compression-bc") && !features.has("depth32float-stencil8") && !features.has("shader-f16");
 	device.destroy();
 }
 

@@ -837,6 +837,16 @@ int32_t mtlSupportsPolygonModeLine(MtlDevice device) {
 	return 1;
 }
 
+// Dawn PhysicalDeviceMTL.mm:640-666.
+int32_t mtlSupportsBc(MtlDevice device) {
+	if (@available(macOS 11.0, iOS 16.4, *)) return [(id<MTLDevice>)device supportsBCTextureCompression] ? 1 : 0;
+	return 0;
+}
+
+int32_t mtlSupportsEtc2(MtlDevice device) { return [(id<MTLDevice>)device supportsFamily:MTLGPUFamilyApple2] ? 1 : 0; }
+
+int32_t mtlSupportsAstc(MtlDevice device) { return [(id<MTLDevice>)device supportsFamily:MTLGPUFamilyApple3] ? 1 : 0; }
+
 int32_t mtlSupportsIndirectBaseInstance(MtlDevice device) {
 #if TARGET_OS_OSX
 	(void)device;
@@ -1025,6 +1035,16 @@ static const DriverConstant driverConstants[] = {
 	DRIVER(MTLPixelFormatDepth16Unorm),
 	DRIVER(MTLPixelFormatDepth32Float),
 	DRIVER(MTLPixelFormatDepth32Float_Stencil8),
+	DRIVER(MTLPixelFormatBC1_RGBA),
+	DRIVER(MTLPixelFormatBC3_RGBA),
+	DRIVER(MTLPixelFormatBC4_RUnorm),
+	DRIVER(MTLPixelFormatBC5_RGUnorm),
+	DRIVER(MTLPixelFormatBC7_RGBAUnorm),
+	DRIVER(MTLPixelFormatETC2_RGB8),
+	DRIVER(MTLPixelFormatEAC_RGBA8),
+	DRIVER(MTLPixelFormatEAC_R11Unorm),
+	DRIVER(MTLPixelFormatEAC_RG11Unorm),
+	DRIVER(MTLPixelFormatASTC_4x4_LDR),
 	DRIVER(MTLVertexFormatUChar2),
 	DRIVER(MTLVertexFormatUChar4),
 	DRIVER(MTLVertexFormatChar2),
