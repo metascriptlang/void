@@ -15,7 +15,12 @@ const STOPS =
 	'echo "$name did not stop with: $says (exit $code)"; tail -3 <<< "$out"; fi; ' +
 	'done < "$source"; echo "$ran runs"; [ $ran -gt 0 ] && [ $failed -eq 0 ]';
 
-export function stops(source: LazyPath, text: string, inputs: LazyPath[]): BuildNode {
+export function stops(
+	source: LazyPath,
+	text: string,
+	inputs: LazyPath[],
+	needs: BuildNode[],
+): BuildNode {
 	const defines: string[] = [];
 	for (const line of text.split("\n")) {
 		if (line.startsWith("// flags: ")) {
@@ -28,10 +33,14 @@ export function stops(source: LazyPath, text: string, inputs: LazyPath[]): Build
 		}
 	}
 	const program = executable({ entry: source, defines });
-	return systemCommand(["bash", "-c", STOPS, "stops", program, source], {
+	const command = systemCommand(["bash", "-c", STOPS, "stops", program, source], {
 		env: { VOID_QUIET_WINDOW: "1" },
 		inputs,
 		expectExitCode: 0,
 		description: `${basename(source.sub)} stops and says why`,
 	});
+	for (const node of needs) {
+		command.deps.push(node);
+	}
+	return command;
 }

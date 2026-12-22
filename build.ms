@@ -434,13 +434,14 @@ export const contracts = step({
 	],
 });
 
+const display = hostOs == "windows" ? [windowsConsole()] : [];
 const xvfb = hostOs == "linux" ? findProgram(["xvfb-run"]) : "";
 export const readback = step({
 	description: "scenes drawn, read back and judged, each with a control that must be refused",
 	inputs:
 		hostOs == "linux" && xvfb === ""
 			? [fail("readback on Linux draws into Xvfb: no xvfb-run on PATH")]
-			: readbackChecks(evidence, xvfb, hostOs == "windows" ? [windowsConsole()] : []),
+			: readbackChecks(evidence, xvfb, display),
 });
 
 // glob() answers [] for a folder that moved, and a step over nothing would pass.
@@ -495,7 +496,8 @@ export const entries = step({
 	),
 });
 
-const HOST_BRIDGE = "voidRunConfigured";
+// A message of src/host/bridge.c, which every system compiles; a Windows binary keeps no names.
+const HOST_BRIDGE = "before voidRun or voidViewCreate chose a driver";
 const decodesAlone =
 	'[ "$("$1" | tr -d "\\r" | tr "\\n" " ")" = "true false " ] || { echo "wrong answers"; exit 1; }; ' +
 	'grep -aq "$3" "$2" || { echo "$3 is not in a program that links the host: this check sees nothing"; exit 1; }; ' +
@@ -504,13 +506,15 @@ const decodesAlone =
 function layers3d(): BuildNode[] {
 	const both = executable({ entry: path("tests/integration/bothLayers.ms") });
 	const decoder = executable({ entry: path("tests/integration/gltfCpu.ms") });
+	// A linker drops the host from a program that calls none of it, so the control opens a window.
+	const windowed = executable({ entry: path("src/examples/mainCampfire.ms") });
 	const resolved = runArtifact(both, [], {
 		expectExitCode: 0,
 		description: "a name void2d and void3d share resolves to its own layer's",
 	});
 	resolved.expectStdOutMatch("PASS both layers");
 	const alone = systemCommand(
-		["bash", "-c", decodesAlone, "decoder", decoder, both, HOST_BRIDGE],
+		["bash", "-c", decodesAlone, "decoder", decoder, windowed, HOST_BRIDGE],
 		{
 			expectExitCode: 0,
 			description: "glTF, GLB and image decoding run without the host bridge",
@@ -524,12 +528,16 @@ export const layers = step({
 	inputs: layers3d(),
 });
 
+function opensWindow(source: string): boolean {
+	return source.includes("voidRun") || source.includes("viewCreate(");
+}
+
 export const stops3d = step({
 	description: "void3d's misuse stops and names the call",
 	inputs: ["tests/aborts3d/*.ms", "tests/aborts3d/cases/*.ms"].flatMap(
 		(pattern: string): BuildNode[] =>
 			each(pattern, glob(pattern), (file: LazyPath): BuildNode =>
-				stops(file, text(file), readByTests),
+				stops(file, text(file), readByTests, opensWindow(text(file)) ? display : []),
 			),
 	),
 });
