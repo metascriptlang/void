@@ -127,7 +127,7 @@ async function run(backend, dir, scene, js, profilePath) {
 	const profile = mkdtempSync(join(tmpdir(), 'void-webbench-'));
 	const browser = spawn(chrome, [
 		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-		'--force-device-scale-factor=1', '--window-size=1280,800', '--no-first-run', 'about:blank',
+		'--password-store=basic', '--force-device-scale-factor=1', '--window-size=1280,800', '--no-first-run', 'about:blank',
 	], { stdio: 'ignore' });
 	try {
 		let page = null;

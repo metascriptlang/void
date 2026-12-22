@@ -93,7 +93,7 @@ const port = Number(process.env.VOID_CDP_PORT || 9337);
 const profile = mkdtempSync(join(tmpdir(), 'void-cdp-'));
 const browser = spawn(chrome, [
 	'--headless=new', '--enable-unsafe-webgpu', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-	'--force-device-scale-factor=1', '--window-size=1024,768', '--no-first-run', 'about:blank',
+	'--password-store=basic', '--force-device-scale-factor=1', '--window-size=1024,768', '--no-first-run', 'about:blank',
 ], { stdio: 'ignore' });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

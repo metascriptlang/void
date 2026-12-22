@@ -140,7 +140,7 @@ async function look(label, pageUrl, png) {
 	const profile = mkdtempSync(join(tmpdir(), 'void-present-'));
 	const browser = spawn(chrome, [
 		'--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-		'--force-device-scale-factor=1', '--window-size=800,600', '--no-first-run', 'about:blank',
+		'--password-store=basic', '--force-device-scale-factor=1', '--window-size=800,600', '--no-first-run', 'about:blank',
 	], { stdio: 'ignore' });
 	try {
 		let page = null, port = null;

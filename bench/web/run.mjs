@@ -143,7 +143,7 @@ async function runOnce(impl) {
 	const profile = mkdtempSync(join(tmpdir(), 'void-bench-'));
 	const chrome = spawn(chromeBinary, [
 		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
-		'--force-device-scale-factor=1', '--window-size=1280,720', '--enable-precise-memory-info',
+		'--password-store=basic', '--force-device-scale-factor=1', '--window-size=1280,720', '--enable-precise-memory-info',
 		'--disable-gpu-vsync', '--disable-frame-rate-limit', 'about:blank',
 	], { stdio: 'ignore' });
 	try {

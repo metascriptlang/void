@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const profile = mkdtempSync(join(tmpdir(), 'void-views-cdp-'));
 const browser = spawn(chrome, [
 	'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-	'--force-device-scale-factor=1', '--window-size=640,480', '--no-first-run',
+	'--password-store=basic', '--force-device-scale-factor=1', '--window-size=640,480', '--no-first-run',
 	// Headless Chrome on macOS hands out neither WebGL2 nor a WebGPU adapter on the GPU; both
 	// come up on SwiftShader.
 	'--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', 'about:blank',
