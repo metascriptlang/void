@@ -89,6 +89,20 @@ function openedImage(
 	return loadImageIn(file, `${url}#Image${image.index}`, binaryStart + image.offset, image.length, image.mime);
 }
 
+when (hcr || voidLiveAssets) {
+	import { keepLive } from "../loader/live";
+
+	// The buffer files each document names, since a change of one changes the document (Bevy
+	// loader_dependents, server/mod.rs:1957-1967).
+	const buffersOf: Map<string, string[]> = new Map<string, string[]>();
+
+	function noteBuffer(document: string, buffer: string): void {
+		const known = buffersOf.get(document);
+		if (known === null) { buffersOf.set(document, [buffer]); return; }
+		if (!known.includes(buffer)) { known.push(buffer); }
+	}
+}
+
 export class GltfEntry extends LoadEntry {
 	// Set once the document is decoded, which may be before the entry is Ready, and still there when
 	// an image of it failed, so the rest is drawn (Bevy, server/mod.rs:1597-1655). Its textures name
@@ -100,7 +114,7 @@ export class GltfEntry extends LoadEntry {
 	private file: FileEntry | null;
 	private document: GltfDocument | null = null;
 	private buffers: GltfBufferFile[] = [];
-	private images: ImageEntry[] = [];
+	images: ImageEntry[] = [];
 
 	constructor(url: string, materials: GltfMaterialImport, queued: boolean) {
 		super(url);
@@ -193,7 +207,9 @@ export class GltfEntry extends LoadEntry {
 		if (!opened.ok) { this.fail(opened.error.describe()); return null; }
 		this.document = opened.value;
 		for (const uri of bufferUris(opened.value)) {
-			this.buffers.push({ uri: percentDecoded(uri), file: loadFile(besideOf(this.url, uri)) });
+			const beside = besideOf(this.url, uri);
+			this.buffers.push({ uri: percentDecoded(uri), file: loadFile(beside) });
+			when (hcr || voidLiveAssets) { noteBuffer(this.url, beside); }
 		}
 		return opened.value;
 	}
@@ -251,6 +267,29 @@ function outdateDocument(url: string): void {
 // The loaded documents of one material import by URL: peek, evict, limitIdle (0 at first), clearIdle.
 export function gltfCache(materials: GltfMaterialImport = GltfMaterialImport.Legacy): LoadTable<GltfEntry> {
 	return materials == GltfMaterialImport.Pbr ? pbr : legacy;
+}
+
+when (hcr || voidLiveAssets) {
+	function keepDocuments(entries: LoadTable<GltfEntry>): void {
+		keepLive<GltfEntry>(entries,
+			(entry: GltfEntry): string[] => [entry.url, ...(buffersOf.get(entry.url) ?? [])],
+			(entry: GltfEntry): GltfEntry => {
+				// Its images were ranges of the file as it was; what still draws them holds them.
+				imageCache().evictInside(entry.url);
+				const fresh = new GltfEntry(entry.url, entry.materials, false);
+				fresh.holders = 1;
+				return fresh;
+			},
+			(entry: GltfEntry, fresh: GltfEntry): void => {
+				const images = entry.images;
+				entry.images = fresh.images;
+				fresh.images = images;
+				entry.data = fresh.data;
+			});
+	}
+
+	keepDocuments(legacy);
+	keepDocuments(pbr);
 }
 
 function held(url: string, materials: GltfMaterialImport, queued: boolean): GltfEntry {

@@ -1853,6 +1853,7 @@ export function addImageTexture(
 	const index: int32 = claimTexture(context, settings, null, TextureAlpha.Straight);
 	while ((context.textureImages.length as int32) <= index) { context.textureImages.push(null); }
 	context.textureImages[index] = entry.holdImage();
+	when (hcr || voidLiveAssets) { entry.whenReloaded((): void => { awaitImageAgain(context, index, entry); }); }
 	if (state != LoadState.Ready) {
 		context.awaitedImages.push(index);
 		return Result.ok(context.issuedTextureAt(index));
@@ -1863,6 +1864,19 @@ export function addImageTexture(
 		return Result.err(uploaded.error);
 	}
 	return Result.ok(context.issuedTextureAt(index));
+}
+
+when (hcr || voidLiveAssets) {
+	import { whenReloaded } from "../loader/live";
+
+	// Gives up the slot's GPU image, so takeArrivedImages uploads the entry's new contents.
+	function awaitImageAgain(context: DrawContext, index: int32, entry: ImageEntry): void {
+		if (context.closed || imageAt(context, index) !== entry) { return; }
+		const owner: Texture | null = context.textures[index].texture;
+		if (owner !== null) { doomOwner(context, owner); }
+		context.textures[index] = VACANT_TEXTURE;
+		if (!context.awaitedImages.includes(index)) { context.awaitedImages.push(index); }
+	}
 }
 
 // The slot already drawing `entry` with this sampling, or -1: one GPU image per image and sampling

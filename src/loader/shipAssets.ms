@@ -1,15 +1,19 @@
 // Void Loader — the step after a build: copy every file the built program names with asset()
 // into <out>/assets, and the program beside them (Dioxus, cli/src/build/assets.rs @88120a7c3).
 //
-//     shipAssets <depfile> <program> <out>
+//     shipAssets <depfile> <program> <out> [--watch]
 //
 // The names are read from the program, so what dead code named is gone; their sources are the
 // files the build read (its depfile). A web program (a .js beside its .wasm) has each name's key
 // replaced by the hash of the file's content, so a CDN may keep it for ever. A native program is
 // copied as it was, because writing into it would break its code signature.
+//
+// With --watch it stays and copies each source edited later over its shipped file, under the name the
+// built program already asks for (Dioxus hotreload_bundled_assets, cli/src/build/builder.rs:769-815);
+// a program built with -d:voidLiveAssets then shows it (live.ms).
 
 import { argv, exit } from "std/process";
-import { chmod, copyFile, isDir, isFile, mkdir, readFile, readFileBytes, writeFileBytes } from "std/fs";
+import { changeStamp, chmod, copyFile, isDir, isFile, mkdir, readFile, readFileBytes, writeFileBytes } from "std/fs";
 import { basename, dirname, join } from "std/fs/path";
 import { sha256Sync } from "std/crypto";
 import { Buffer, toHex } from "std/core/buffer";
@@ -97,7 +101,26 @@ function contentDigits(file: string): string {
 	return digest.value.toHex().substring(0, KEY_DIGITS);
 }
 
-function ship(depfile: string, program: string, out: string): void {
+interface ShippedFile {
+	source: string;
+	shipped: string;
+	stamp: string;
+}
+
+const WATCH_EVERY_MS: int32 = 250;
+
+function copyEdited(files: ShippedFile[]): void {
+	for (const file of files) {
+		const stamp = changeStamp(file.source);
+		if (stamp == "" || stamp == file.stamp) { continue; }
+		file.stamp = stamp;
+		console.log(copyFile(file.source, file.shipped).ok ? `${file.source} -> ${file.shipped}` : `cannot copy ${file.source}`);
+	}
+	setTimeout((): void => { copyEdited(files); }, WATCH_EVERY_MS);
+}
+
+function ship(depfile: string, program: string, out: string): ShippedFile[] {
+	const copied: ShippedFile[] = [];
 	const stem = program.substring(0, program.lastIndexOf("."));
 	const wasm = stem + ".wasm";
 	const web = program.endsWith(".js") && isFile(wasm);
@@ -121,12 +144,13 @@ function ship(depfile: string, program: string, out: string): void {
 				for (let i = 0; i < written.length; i++) { bytes[place + i] = written[i]; }
 			}
 		}
+		copied.push({ source: source, shipped: join(out, shipped), stamp: changeStamp(source) });
 		if (!copyFile(source, join(out, shipped)).ok) { stop(`cannot copy ${source}`); }
 	}
 	if (!web) {
 		const copy = join(out, basename(program));
 		if (!copyFile(program, copy).ok || !chmod(copy, EXECUTABLE_MODE).ok) { stop(`cannot copy ${program}`); }
-		return;
+		return copied;
 	}
 	if (!writeFileBytes(join(out, basename(named)), bytes).ok) { stop(`cannot write ${basename(named)}`); }
 	{
@@ -134,7 +158,11 @@ function ship(depfile: string, program: string, out: string): void {
 			if (isFile(beside) && !copyFile(beside, join(out, basename(beside))).ok) { stop(`cannot copy ${beside}`); }
 		}
 	}
+	return copied;
 }
 
-if (argv.length < 4) { stop("usage: shipAssets <depfile> <program> <out>"); }
-ship(argv[argv.length - 3], argv[argv.length - 2], argv[argv.length - 1]);
+const watches = argv.includes("--watch");
+const args = argv.filter((arg: string): boolean => arg != "--watch");
+if (args.length < 4) { stop("usage: shipAssets <depfile> <program> <out> [--watch]"); }
+const files = ship(args[args.length - 3], args[args.length - 2], args[args.length - 1]);
+if (watches) { copyEdited(files); }

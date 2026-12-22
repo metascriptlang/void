@@ -67,12 +67,25 @@ when (emcc) {
 		voidFileCopy, voidFileDrop, voidObjectUrlMake, voidObjectUrlRevoke,
 	} from "./fileLoad.h";
 
+	when (voidLiveAssets) {
+		import { voidFileStamp } from "./fileStamp.h";
+		import { noteRead } from "./live";
+
+		// The version a server names for a file of this page's own origin: asked for with each call and
+		// answered by a later one, "?" until then.
+		export function sourceStamp(url: string): string | null {
+			const stamp = voidFileStamp(resolver(url)) as string;
+			return stamp == "?" ? null : stamp;
+		}
+	}
+
 	export class FileEntry extends LoadEntry {
 		// Names the file in the page's Module.voidFiles.
 		source: int32;
 
 		constructor(url: string, queued: boolean) {
 			super(url);
+			when (voidLiveAssets) { noteRead(url); }
 			const revalidate = takeOutdated(url);
 			this.source = voidFileStart(resolver(url), queued ? 1 : 0, PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, revalidate ? 1 : 0);
 		}
@@ -213,6 +226,19 @@ when (emcc) {
 		}
 	}
 
+	when (voidLiveAssets) {
+		import { noteRead } from "./live";
+
+		// As the emcc build's sourceStamp above; fileStamp.c is the same rule.
+		extern function pageStamp(url: string): string
+			from "((url) => { const stamps = globalThis.voidStamps ??= new Map(); if (new URL(url, location.href).origin !== location.origin || !/^http/.test(new URL(url, location.href).protocol)) return '?'; let known = stamps.get(url); if (!known) stamps.set(url, known = { value: '?', asking: false }); if (!known.asking) { known.asking = true; fetch(url, { method: 'HEAD', cache: 'no-store' }).then((r) => { known.value = r.ok ? [r.headers.get('etag'), r.headers.get('last-modified'), r.headers.get('content-length')].join('|') : (r.status === 404 ? '' : '?'); }, () => {}).finally(() => { known.asking = false; }); } return known.value; })(#)";
+
+		export function sourceStamp(url: string): string | null {
+			const stamp = pageStamp(resolver(url));
+			return stamp == "?" ? null : stamp;
+		}
+	}
+
 	export class FileEntry extends LoadEntry {
 		read: Buffer = Buffer.alloc(0);
 		abort: PageAbort = pageAbort();
@@ -222,6 +248,7 @@ when (emcc) {
 
 		constructor(url: string, queued: boolean) {
 			super(url);
+			when (voidLiveAssets) { noteRead(url); }
 			this.source = resolver(url);
 			this.cache = takeOutdated(url) ? "no-cache" : "default";
 			if (queued) { waiting.push(this); pump(); } else { run(this); }
@@ -375,12 +402,23 @@ when (emcc) {
 		shippedReader = read;
 	}
 
+	when (hcr || voidLiveAssets) {
+		import { changeStamp } from "std/fs";
+		import { noteRead } from "./live";
+
+		export function sourceStamp(url: string): string | null {
+			const source = resolver(url);
+			return source.includes(":") && !source.startsWith("file://") ? null : changeStamp(localPath(source));
+		}
+	}
+
 	export class FileEntry extends LoadEntry {
-		private read: Buffer = Buffer.alloc(0);
+		read: Buffer = Buffer.alloc(0);
 		private remote: RemoteFile | null = null;
 
 		constructor(url: string, queued: boolean) {
 			super(url);
+			when (hcr || voidLiveAssets) { noteRead(url); }
 			const revalidate = takeOutdated(url);
 			const source = resolver(url);
 			if (source.startsWith("http://") || source.startsWith("https://")) {
@@ -466,6 +504,25 @@ export function prefetchFile(url: string): FileEntry {
 
 export function releaseFile(entry: FileEntry): void {
 	files.release(entry);
+}
+
+when (hcr || voidLiveAssets) {
+	import { checkWith, keepLive } from "./live";
+
+	checkWith(sourceStamp, outdateFile);
+
+	// What loads from the changed file meanwhile shares the fresh entry, so the file is read once.
+	keepLive<FileEntry>(files, (entry: FileEntry): string[] => [entry.url],
+		(entry: FileEntry): FileEntry => { files.evict(entry.url); return loadFile(entry.url); },
+		(entry: FileEntry, fresh: FileEntry): void => {
+			when (emcc) {
+				const source = entry.source;
+				entry.source = fresh.source;
+				fresh.source = source;
+			} else {
+				entry.read = fresh.read;
+			}
+		});
 }
 
 // The loaded files by URL: peek, evict, limitIdle.

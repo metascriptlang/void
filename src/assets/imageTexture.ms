@@ -8,6 +8,8 @@ import { Texture, TextureError, create, upload, uploadBase, close, isClosed, res
 import { LoadState, whenSettled } from "../loader/load";
 import { ImageEntry, holdImage, releaseImage } from "./imageLoad";
 
+when (hcr || voidLiveAssets) { import { whenReloaded } from "../loader/live"; }
+
 export enum ImageTextureError {
 	Failed,
 	ImageRefused,
@@ -70,6 +72,11 @@ export function imageTexture(entry: ImageEntry): Result<ImageTexture, ImageTextu
 		const again: Result<int32, TextureError> = ready ? owner.uploadImage(entry) : owner.upload(CLEAR_TEXEL);
 		if (!again.ok) { stopOnRefusedRecopy(entry, again.error); }
 	});
+	when (hcr || voidLiveAssets) {
+		entry.whenReloaded((): void => {
+			if (!texture.isClosed()) { texture.resize(entry.width, entry.height); }
+		});
+	}
 	if (pending) {
 		entry.whenSettled((): void => {
 			if (entry.loadState() == LoadState.Failed) { console.error(`void2d: ${entry.url} did not load (${entry.error}); it stays clear`); }

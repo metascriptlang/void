@@ -250,7 +250,7 @@ class Loaded {
 
 const loadedPromises: Map<LoadEntry, Loaded> = new Map<LoadEntry, Loaded>();
 
-function forgetLoaded(entry: LoadEntry): void {
+export function forgetLoaded(entry: LoadEntry): void {
 	const known = loadedPromises.get(entry);
 	if (known === null) { return; }
 	answerLoaded(entry);

@@ -172,5 +172,26 @@ export function releaseImage(this entry: ImageEntry): void {
 	images.release(entry);
 }
 
+when (hcr || voidLiveAssets) {
+	import { keepLive } from "../loader/live";
+
+	// An image inside a document has no file of its own; its document reloads it.
+	keepLive<ImageEntry>(images, (entry: ImageEntry): string[] => [entry.url],
+		(entry: ImageEntry): ImageEntry => {
+			const fresh = new ImageEntry(entry.url);
+			fresh.holders = 1;
+			fresh.decodeFrom(loadFile(entry.url));
+			return fresh;
+		},
+		(entry: ImageEntry, fresh: ImageEntry): void => {
+			const external = entry.externalImage;
+			entry.externalImage = fresh.externalImage;
+			fresh.externalImage = external;
+			entry.pixels = fresh.pixels;
+			entry.width = fresh.width;
+			entry.height = fresh.height;
+		});
+}
+
 // The loaded images by URL: peek, evict, limitIdle (100 MiB of unheld ones at first), clearIdle.
 export function imageCache(): LoadTable<ImageEntry> { return images; }

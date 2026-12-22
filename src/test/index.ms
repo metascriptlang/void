@@ -54,6 +54,7 @@ import "./fontArrivalCheck";
 import "./fontLoadCheck";
 import "./ktx2Check";
 import "./meshoptCheck";
+import "./liveCheck";
 import "./sfntBoundsCheck";
 import "./sfntCmapCheck";
 import "./sfntPortCheck";
