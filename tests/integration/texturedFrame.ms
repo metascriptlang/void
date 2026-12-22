@@ -269,8 +269,8 @@ function checkLifetime(): void {
 }
 
 export function initTextured(): void {
-	if (voidCaptureBackend() != 7 && voidCaptureBackend() != 5) {
-		console.log("SKIP textured frame: this consumer requires D3D12 or Metal readback");
+	if (voidCaptureBackend() == 0) {
+		console.log("SKIP textured frame: this backend has no readback");
 		voidCaptureExit(3);
 	}
 	gfxSetup();

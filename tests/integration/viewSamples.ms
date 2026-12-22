@@ -215,7 +215,7 @@ function run(samples: int32, late: boolean): int32 {
 		`the device's pipelines use ${environmentSampleCount()} samples, asked ${samples}`);
 	check(viewFrame(view), "viewFrame returned false");
 	let grabbed: int32 = 0;
-	when (macos) {
+	when (macos || linux) {
 		grabbed = voidCaptureGrab(0);
 	} else {
 		grabbed = voidCaptureGrabSwapChain(0, viewSwapChain(view), PRESENTED_BUFFER);

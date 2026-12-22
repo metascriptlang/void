@@ -89,8 +89,13 @@ function twoViews(hostOs: string): Run[] {
 
 function viewSamples(): Run[] {
 	return [
-		...passes("view samples: ", ["1", "2", "4"].map((n: string): string[] => [`VOID_VIEW_SAMPLES=${n}`])),
-		// Apple GPUs stop at 4, by name.
+		...passes("view samples: ", ["1", "4"].map((n: string): string[] => [`VOID_VIEW_SAMPLES=${n}`])),
+		// Apple GPUs stop at 4 and Mesa's software device has no 2, each by name.
+		{
+			env: ["VOID_VIEW_SAMPLES=2"],
+			says: ["^PASS view samples: |no EGLConfig with 2 samples"],
+			exit: "any",
+		},
 		{
 			env: ["VOID_VIEW_SAMPLES=8"],
 			says: ["^PASS view samples: |sampleCount '8' is not supported"],
@@ -302,10 +307,15 @@ function checks(hostOs: string): Check[] {
 				["VOID_DEVICE_LOSS_PRESET=outlined"],
 			]),
 		},
-		{ name: "fbTrap", release: true, runs: [refused(["the framebuffer is"], [])] },
 		{ name: "twoViews", runs: twoViews(hostOs) },
 		{ name: "viewSamples", runs: viewSamples() },
 	];
+	// Xvfb has no window manager, so nothing there clamps the window the trap waits for.
+	if (hostOs == "linux") {
+		list.push({ name: "linuxViews", runs: passes("linux views") });
+	} else {
+		list.push({ name: "fbTrap", release: true, runs: [refused(["the framebuffer is"], [])] });
+	}
 	if (hostOs == "macos") {
 		list.push({
 			name: "metalReadback",
