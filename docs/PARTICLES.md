@@ -132,7 +132,8 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   to an event list, a kernel turns each event into children by the child's bursts or rates, and the
   child's birth is dispatched indirectly over them (Unity `VFXGPUEvent.hlsl`, hanabi `event.rs`;
   Niagara GPU emitters have no events). A child's seed is T0's, so both targets bear the same children.
-  A whole effect runs on one target. Manual and Trigger sub-emitters keep it on the CPU: the app picks
+  A whole effect runs on one target, the CPU under Auto: an effect is drawn with `writeParticles` today
+  (Neon's `Particles`), which a GPU system refuses, so it takes the GPU when a system asks. Manual and Trigger sub-emitters keep it on the CPU: the app picks
   a particle for the one, and reads the other.
 - **Collision, triggers and fields** (`collisionBlock.ms`, `fieldBlock.ms`; ledger `interaction.md`)
   are one set of blocks: planes, spheres, boxes and capsules, triggers that kill, force fields,

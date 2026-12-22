@@ -9,7 +9,7 @@ import { runParticleModule } from "./particleModule";
 import { SimParticle } from "./simBlocks";
 import { CompiledMinMaxCurve, CurveMode, unitDraw } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
-import { GPU_SIM_MIN_CAPACITY, autoGpu, deviceCompute, gpuSimGap } from "./simTarget";
+import { deviceCompute, gpuSimGap } from "./simTarget";
 import {
 	ParticleSystem, ParticleSystemError, ParticleEvent, StepClock, FrameSteps, MAX_BIRTH_LINKS,
 	DRAW_SUB_EMITTER, frameSteps, beginFrame, stepBy, stepWithin, stopOnCpu, prewarmSteps, spawnFromEvent,
@@ -82,30 +82,24 @@ export function gpuEffectGap(effect: ParticleEffect): string {
 	return "";
 }
 
-// Gpu when a system asks for it, which every part of the effect must then allow, or when Auto may
-// and the systems hold GPU_SIM_MIN_CAPACITY particles each on average.
+// Gpu when a system asks for it or only the GPU runs it, which every part of the effect must then
+// allow. Auto stays on the CPU: Neon draws an effect with writeParticles, which a GPU system refuses.
 function effectTarget(effect: ParticleEffect): Result<SimTarget, EffectError> {
 	let asked: int32 = -1;
 	let cpu: boolean = false;
 	let gpuOnly: int32 = -1;
-	let capacity: int32 = 0;
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
 		const asset: Borrow<ParticleSystemAsset> = effect.systems[s];
 		if (asset.simTarget == SimTarget.Gpu && asked < 0) { asked = s; }
 		if (asset.simTarget == SimTarget.Cpu) { cpu = true; }
 		if (gpuOnly < 0 && cpuSimGap(asset) != "") { gpuOnly = s; }
-		capacity = capacity + asset.main.maxParticles;
 	}
 	if (cpu && gpuOnly >= 0) {
 		return Result.err({ kind: EffectErrorKind.System, system: gpuOnly, cause: ParticleSystemError.CpuTargetCannotRun });
 	}
 	if (asked < 0) { asked = gpuOnly; }
-	if (asked < 0 && (cpu || !autoGpu() || capacity < GPU_SIM_MIN_CAPACITY * (effect.systems.length as int32))) {
-		return Result.ok(SimTarget.Cpu);
-	}
-	const runs: boolean = deviceCompute() && !cpu && gpuEffectGap(effect) == "";
-	if (runs) { return Result.ok(SimTarget.Gpu); }
 	if (asked < 0) { return Result.ok(SimTarget.Cpu); }
+	if (deviceCompute() && !cpu && gpuEffectGap(effect) == "") { return Result.ok(SimTarget.Gpu); }
 	return Result.err({
 		kind: EffectErrorKind.System, system: asked,
 		cause: deviceCompute() ? ParticleSystemError.GpuTargetCannotRun : ParticleSystemError.GpuTargetWithoutCompute,

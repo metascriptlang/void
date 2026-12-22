@@ -57,7 +57,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import { SceneDepth, depthCamera, noSceneDepth } from "../particles/sceneDepth";
 	import { axisRows } from "../particles/spawnRun";
 	import { MeshDrawOrder, MeshRun, meshIndexOf, writeMeshParticles } from "../void3d/particleMeshWriter";
-	import { PARTICLE_MESH_INSTANCE_STRIDE, ParticleWriter3D, drawOrder } from "../void3d/particleWriter";
+	import { PARTICLE_MESH_INSTANCE_STRIDE, PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, drawOrder, writeParticles } from "../void3d/particleWriter";
 	import { Mat4, Vec3, inverse, scaling, vec3 } from "../math/math3d";
 	import { bitcastU32toF32 } from "../shader/std";
 	import {
@@ -521,6 +521,23 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 			],
 		};
 		return [parent, childOf(target, 15.0), childOf(target, 0.0), childOf(target, 0.0)];
+	}
+
+	test "an effect under Auto stays where writeParticles can draw it, however large" {
+		openDoor();
+		let large = emitting(ShapeType.Sphere, SimTarget.Auto);
+		large.main.maxParticles = 4096;
+		const made = EffectInstance.create({ systems: [large] }, 5);
+		if (!made.ok) { throw new Error(`particleParityCheck: effect ${made.error.kind} ${made.error.cause}`); }
+		let effect = made.value;
+		playEffect(effect, identity());
+		for (let n = 0; n < 3; n++) { assert updateEffect(effect, STEP, identity()).ok; }
+		let writer = ParticleWriter3D.create();
+		let rows: Vec<float32> = new Array(4096 * PARTICLE_VISUAL_INSTANCE_STRIDE);
+		const written = writeParticles(
+			writer, effect.systems[0], [{ u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 }], vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 0.0), rows,
+		);
+		assert written.ok && written.value > 0;
 	}
 
 	test "an effect's birth, death and collision sub-emitters bear the same children on both targets" {
