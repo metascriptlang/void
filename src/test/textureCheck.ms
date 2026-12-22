@@ -2,6 +2,7 @@ import { Mat4, Vec4, identity, srgbToLinear, linearToSrgb } from "../math/math3d
 import { RenderState, FilterMode, Wrap } from "../gpu/state";
 import { SWAPCHAIN_LAYOUT, RenderTarget } from "../gpu/target";
 import { PixelFormat, contextGeneration } from "../gpu/door";
+import { BINDING_VIEW, BINDING_SAMPLER } from "../gpu/draw";
 import { Texture, DetachedHandles } from "../gpu/texture";
 import {
 	Program,
@@ -12,6 +13,8 @@ import {
 	LIGHT_UNIFORM_LENGTH,
 	ProgramKey,
 	EMISSIVE_LENGTH,
+	EMISSIVE_VIEW_SLOT,
+	NORMAL_VIEW_SLOT,
 } from "../void3d/gpu3d";
 import { Material, Phase, UniformBlock, movingDefaults } from "../void3d/material";
 import {
@@ -176,8 +179,8 @@ test "a material naming a texture refuses a view or sampler at slot 0 too, and a
 	assert withoutTexture.ok;
 }
 
-test "the core refuses a textured material with nothing at slot 0, or whose texture changed" {
-	const capacity: int32 = RENDERER_UNIFORM_LENGTH + 3 * MATERIAL_UNIFORM_LENGTH;
+test "the core takes a textured material with no texture, and refuses half a binding or a changed one" {
+	const capacity: int32 = RENDERER_UNIFORM_LENGTH + 4 * MATERIAL_UNIFORM_LENGTH;
 	const context: DrawContext = DrawContext.withUniformCapacity(capacity);
 	const created: Result<Renderer, RendererError> = Renderer.create(context);
 	assert created.ok;
@@ -190,9 +193,17 @@ test "the core refuses a textured material with nothing at slot 0, or whose text
 	assert bare.ok;
 	if (!bare.ok) { return; }
 	let bareItems: Vec<DrawItem> = [texturedItem(context, bare.value)];
-	const unbound: Result<boolean, RendererError> =
-		beginFrame(core, bareItems, camera, lights);
-	assert !unbound.ok && unbound.error == RendererError.MaterialTexture;
+	const unset: Result<boolean, RendererError> =
+		beginFrame(core, bareItems, shortCamera, lights);
+	assert !unset.ok && unset.error == RendererError.CameraBlockLength;
+	const unsampled: Result<MaterialId, MaterialError> =
+		addMaterial(context, { ...texturedLit(context), texture0: 1 });
+	assert unsampled.ok;
+	if (!unsampled.ok) { return; }
+	let unsampledItems: Vec<DrawItem> = [texturedItem(context, unsampled.value)];
+	const half: Result<boolean, RendererError> =
+		beginFrame(core, unsampledItems, camera, lights);
+	assert !half.ok && half.error == RendererError.MaterialTexture;
 	const raw: Result<MaterialId, MaterialError> =
 		addMaterial(context, { ...texturedLit(context), texture0: 1, sampler0: 1 });
 	assert raw.ok;
@@ -370,7 +381,7 @@ test "a back or noise texture is refused off its program, beside a raw view, or 
 	assert context.liveMaterials() == 0;
 }
 
-test "the core refuses a moving material missing its back or noise texture, or with one replaced" {
+test "the core takes a moving material with no back or noise texture, and refuses a replaced one" {
 	const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH + 256);
 	const created: Result<Renderer, RendererError> = Renderer.create(context);
 	assert created.ok;
@@ -386,8 +397,8 @@ test "the core refuses a moving material missing its back or noise texture, or w
 		assert bare.ok;
 		if (!bare.ok) { return; }
 		let items: Vec<DrawItem> = [texturedItem(context, bare.value)];
-		const unbound: Result<boolean, RendererError> = beginFrame(core, items, camera, lights);
-		assert !unbound.ok && unbound.error == RendererError.MaterialTexture;
+		const unset: Result<boolean, RendererError> = beginFrame(core, items, shortCamera, lights);
+		assert !unset.ok && unset.error == RendererError.CameraBlockLength;
 		const raw: Material = { ...movingLit(context, key), texture1: 2, texture2: 2, sampler1: 2 };
 		const bound: Result<MaterialId, MaterialError> = addMaterial(context, raw);
 		assert bound.ok;
@@ -433,7 +444,7 @@ test "an emissive or normal map is refused off its program, beside a raw view, o
 	assert context.liveMaterials() == 0;
 }
 
-test "the core refuses an emissive or normal-mapped material missing its map" {
+test "the core takes an emissive or normal-mapped material with no map" {
 	const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH + 256);
 	const created: Result<Renderer, RendererError> = Renderer.create(context);
 	assert created.ok;
@@ -448,8 +459,8 @@ test "the core refuses an emissive or normal-mapped material missing its map" {
 	assert bare.ok;
 	if (!bare.ok) { return; }
 	let items: Vec<DrawItem> = [texturedItem(context, bare.value)];
-	const unbound: Result<boolean, RendererError> = beginFrame(core, items, camera, lights);
-	assert !unbound.ok && unbound.error == RendererError.MaterialTexture;
+	const unset: Result<boolean, RendererError> = beginFrame(core, items, shortCamera, lights);
+	assert !unset.ok && unset.error == RendererError.CameraBlockLength;
 	const raw: Result<MaterialId, MaterialError> =
 		addMaterial(context, { ...movingLit(context, emissive), texture3: 2 });
 	assert raw.ok;
@@ -467,8 +478,9 @@ test "the core refuses an emissive or normal-mapped material missing its map" {
 	const world: Mat4 = identity();
 	let tangentItems: Vec<DrawItem> =
 		[{ mesh: tangentMesh, material: unmapped.value, world: world }];
-	const noMap: Result<boolean, RendererError> = beginFrame(core, tangentItems, camera, lights);
-	assert !noMap.ok && noMap.error == RendererError.MaterialTexture;
+	const noMap: Result<boolean, RendererError> =
+		beginFrame(core, tangentItems, shortCamera, lights);
+	assert !noMap.ok && noMap.error == RendererError.CameraBlockLength;
 	let plainItems: Vec<DrawItem> = [texturedItem(context, unmapped.value)];
 	const wrongLayout: Result<boolean, RendererError> = beginFrame(core, plainItems, camera, lights);
 	assert !wrongLayout.ok && wrongLayout.error == RendererError.VertexLayout;
@@ -512,4 +524,72 @@ test "a texture whose image is of an older context is not ready until it is rema
 	assert context.textureReady(id.index);
 	loseTextureAt(context, id.index);
 	assert !context.textureReady(id.index);
+}
+
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+	import { MeshData, MeshError, Rgba, addTangents, addTexturedQuad } from "../void3d/meshData";
+	import { MeshUploadError, addMeshData } from "../void3d/draw";
+	import { endPrepared, prepareFrame } from "../void3d/forwardRenderer";
+	import { vec3 } from "../math/math3d";
+
+	function mappedQuad(context: DrawContext, tangents: boolean): MeshId {
+		let data: MeshData = MeshData.withUvs();
+		const white: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
+		const built: Result<int32, MeshError> = addTexturedQuad(
+			data, vec3(-1.0, -1.0, 0.0), vec3(1.0, -1.0, 0.0), vec3(1.0, 1.0, 0.0),
+			vec3(-1.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), white,
+		);
+		if (!built.ok || (tangents && !addTangents(data).ok)) { unreachable; }
+		const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
+		if (!uploaded.ok) { unreachable; }
+		return uploaded.value;
+	}
+
+	function drawOne(context: DrawContext, material: Material, tangents: boolean): void {
+		const added: Result<MaterialId, MaterialError> = addMaterial(context, material);
+		if (!added.ok) { unreachable; }
+		const background: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+		const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, background);
+		if (!made.ok) { unreachable; }
+		let items: Vec<DrawItem> =
+			[{ mesh: mappedQuad(context, tangents), material: added.value, world: identity() }];
+		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		const drawn: Result<int32, ForwardError> =
+			prepareFrame(made.value, items, camera, lights, 64, 64);
+		if (!drawn.ok) { console.log(`prepareFrame: ${drawn.error.toString()}`); }
+		if (!drawn.ok || drawn.value != 1) { unreachable; }
+		endPrepared(made.value);
+	}
+
+	test "a base texture left unset reads white with the emissive map's own sampler" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH);
+		const map: Result<TextureId, TextureUploadError> = addTexture(context, sized(1, 1, 1));
+		if (!map.ok) { unreachable; }
+		const key: ProgramKey = ProgramKey.of(Program.LitTextured).withEmissive();
+		drawOne(context, {
+			...movingLit(context, key), texture0: 0, sampler0: 0, emissiveTexture: map.value,
+		}, false);
+		const bound: Vec<uint32> = context.bindings;
+		assert context.standIns.whiteView != 0;
+		assert bound[BINDING_VIEW] == context.standIns.whiteView;
+		assert bound[BINDING_VIEW + EMISSIVE_VIEW_SLOT] == context.viewOf(map.value);
+		assert bound[BINDING_SAMPLER] == context.samplerOf(map.value);
+		assert bound[BINDING_SAMPLER] != context.standIns.sampler;
+	}
+
+	test "a normal map left unset reads the flat normal, not white" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH);
+		const key: ProgramKey = ProgramKey.of(Program.LitTextured).withNormalMap();
+		drawOne(context, { ...movingLit(context, key), texture0: 0, sampler0: 0 }, true);
+		const bound: Vec<uint32> = context.bindings;
+		assert bound[BINDING_VIEW + NORMAL_VIEW_SLOT] == context.standIns.flatNormalView;
+		assert bound[BINDING_VIEW] == context.standIns.whiteView;
+		assert context.standIns.flatNormalView != context.standIns.whiteView;
+	}
 }

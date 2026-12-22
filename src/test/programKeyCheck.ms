@@ -797,7 +797,7 @@ test "the core refuses a distance fade until the camera position is set" {
 	assert fadeRefusal(10.0, 10.0, false) == RendererError.VertexLayout;
 }
 
-test "the core refuses a billboard without its texture and sampler, or off the quad's shape" {
+test "the core refuses a billboard with half its texture binding, or off the quad's shape" {
 	const capacity: int32 = RENDERER_UNIFORM_LENGTH + BILLBOARD_UNIFORM_LENGTH;
 	let context: DrawContext = DrawContext.withUniformCapacity(capacity);
 	const created: Result<Renderer, RendererError> = Renderer.create(context);
@@ -808,9 +808,9 @@ test "the core refuses a billboard without its texture and sampler, or off the q
 		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 		const shortCamera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH - 1);
 		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
-		const textures: Vec<uint32> = [0, 5];
-		for (const texture of textures) {
-			const unsampled: MaterialId = billboardMaterial(context, texture, 0);
+		const halves: Vec<Vec<uint32>> = [[5, 0], [0, 6]];
+		for (const half of halves) {
+			const unsampled: MaterialId = billboardMaterial(context, half[0], half[1]);
 			let items: Vec<DrawItem> = [{ ...itemOf(context, unsampled), mesh: quads }];
 			const began: Result<boolean, RendererError> =
 				beginFrame(core, items, camera, lights);

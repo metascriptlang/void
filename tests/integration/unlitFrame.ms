@@ -4,7 +4,7 @@ import { RenderState, BlendMode, FilterMode, Wrap } from "../../src/gpu/state";
 import { PipelineCache, declaresBlock } from "../../src/gpu/pipeline";
 import { Material, Phase, UniformBlock } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureData, TextureId, TextureUploadError, NO_TEXTURE } from "../../src/void3d/texture";
 import {
 	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH,
 	UNLIT_MATERIAL_COLOR,
@@ -47,7 +47,7 @@ const MATERIAL_TINT: Vec4 = { x: 0.9, y: 0.7, z: 0.3, w: 0.5 };
 const TEXELS: uint32[] = [0xFF408080, 0xFF80C040, 0x80C040A0, 0xFF2080C0];
 const SCREEN: LowResView = { width: 320, height: 240, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 const context: DrawContext = DrawContext.withUniformCapacity(
-	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + 2 * UNLIT_MATERIAL_UNIFORM_LENGTH +
+	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + 3 * UNLIT_MATERIAL_UNIFORM_LENGTH +
 	MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
@@ -58,6 +58,7 @@ let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let baseline: Vec<int64> = new Array(2 * REGION_SIDE * REGION_SIDE);
 const positions: Vec<float32> = [-2.0, 0.0, 2.0];
+const UNTEXTURED_CENTRE: Vec3 = vec3(0.0, 1.6, 0.0);
 const TEXEL_SHIFTS: Vec<uint32> = [0, 8, 16];
 const PIXEL_SHIFTS: Vec<int64> = [24, 16, 8];
 const VERTEX_COMPONENTS: Vec<float32> = [VERTEX_TINT.red, VERTEX_TINT.green, VERTEX_TINT.blue];
@@ -103,6 +104,50 @@ function makePreset(): PixelArtRenderer {
 
 export function configureUnlit(throughPixelArt: boolean): void {
 	pixelArt = throughPixelArt;
+}
+
+function madeUntextured(): MaterialId {
+	const reserved: Result<UniformBlock, UniformError> =
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
+	if (!reserved.ok) { unreachable; }
+	const values: Vec<float32> = [
+		0.0, 0.0, 0.0, 0.0, MATERIAL_TINT.x, MATERIAL_TINT.y, MATERIAL_TINT.z, 1.0,
+	];
+	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
+		...Material.plain(Program.UnlitTextured, RenderState.defaults(), Phase.Opaque),
+		texture: NO_TEXTURE, uniforms: reserved.value,
+	});
+	if (added.ok) { return added.value; }
+	unreachable;
+}
+
+function placeUntextured(): void {
+	let mesh: MeshData = MeshData.withUvs();
+	const built: Result<int32, MeshError> = addTexturedQuad(
+		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0),
+		vec3(HALF, HALF, 0.0), vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
+	);
+	if (!built.ok) { unreachable; }
+	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
+	if (!uploaded.ok) { unreachable; }
+	const placed: Result<NodeId3D, SceneError> = addMeshNode(
+		scene, scene.rootId(), Transform3D.fromTranslation(UNTEXTURED_CENTRE), uploaded.value,
+		madeUntextured(),
+	);
+	if (!placed.ok) { unreachable; }
+}
+
+function checkUntextured(view: CameraView): void {
+	const at: Vec3 = view.project(UNTEXTURED_CENTRE, SCREEN, true);
+	const pixel: int64 = voidCapturePixel(0, at.x as int32, at.y as int32);
+	for (let component = 0; component < 3; component++) {
+		const expected: int32 = Math.round(MATERIAL_COMPONENTS[component] * 255.0) as int32;
+		const drawn: int32 = channel(pixel, PIXEL_SHIFTS[component]);
+		if (Math.abs(drawn - expected) > 1) {
+			fail(`the untextured quad's channel ${component} is ${drawn}, not ${expected}`);
+		}
+	}
 }
 
 function madeMaterial(image: TextureId, lit: boolean, tinted: boolean): MaterialId {
@@ -172,6 +217,7 @@ export function initUnlit(): void {
 		);
 		if (!placed.ok) { unreachable; }
 	}
+	placeUntextured();
 	const light: LightInstance = {
 		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
 		radius: 0.0, power: 0.0, priority: 0,
@@ -252,7 +298,7 @@ export function frameUnlit(frameIndex: int32): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("the framebuffer size changed"); }
 	const lit: boolean = (frameIndex >= 6 && frameIndex < 11) || frameIndex >= 16;
 	setLightPower(scene, sun, lit ? 1.0 : 0.0);
-	if (refresh(scene, items) != 3) { fail("the scene lost a quad"); }
+	if (refresh(scene, items) != 4) { fail("the scene lost a quad"); }
 	const collected: Result<int32, LightError> = collectLights(scene, lights);
 	if (!collected.ok) { unreachable; }
 	const view: CameraView = viewOf();
@@ -270,6 +316,7 @@ export function frameUnlit(frameIndex: int32): void {
 		if (voidCaptureGrab(0) == 0 || voidCaptureGrab(1) == 0) { fail("readback failed"); }
 		if (voidCaptureSlotsDiffer() != 0) { fail("two readbacks of one frame differ"); }
 		checkPixels(view, lit);
+		checkUntextured(view);
 		holdRegions(view, frameIndex);
 		const drawnIn: Preset = pixelArt ? Preset.PixelArt : Preset.Core;
 		const program: ProgramKey = ProgramKey.of(Program.UnlitTextured).withPreset(drawnIn);
