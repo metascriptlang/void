@@ -148,9 +148,10 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   `simTables.ms`; ledger `gpu-executor.md` R15), not Unity's baked curve texture, so the targets
   agree. A segment is three vec4 rows (start and span, the cubic, a weighted Bezier) and a gradient
   key one row; T0's `CompiledCurve` holds those rows and evaluates them through `curveRows.ms`, and
-  a GPU-target system copies them once into a 3 KB uniform block (`SIM_TABLE_ROWS` 192, void3d's
-  skin-row size) that the update kernel searches as T0 does. An asset whose curves overflow it stays
-  on the CPU, `gpuBlocksGap` naming the row count. sizeOverLifetime, colorOverLifetime,
+  a GPU-target system copies them once into 3 KB uniform blocks (`SIM_TABLE_ROWS` 192, void3d's
+  skin-row size) that the kernels search as T0 does: the start values' for init, the lifetime
+  modules' for update. An asset whose curves overflow one stays on the CPU, `gpuBlocksGap` naming
+  the row count. sizeOverLifetime, colorOverLifetime,
   a world-space forceOverLifetime (not `randomized`, which redraws per step) and turbulence's
   influence over a curve run there: the update writes the size and colour columns, which
   `writePointsGpu` reads, and steers each particle by its own influence (one turbulent step from the
@@ -165,6 +166,12 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   time, `shapeSpot` its place and heading, both the source T0 calls. `particleExecutorCheck` steps
   one asset on both targets for 40 frames, the emitter moving and turning, for every shape: the same
   1373 particles by seed, within 1.9e-6 on Metal and 4.7e-6 on D3D12's software device (2026-12-22).
+- **Start values are T0's draws at each particle's cycle time**: lifetime, speed, size (each axis)
+  and colour, over constants, curves and gradients, with T0's salts (`simBlocks.ms` `DRAW_*`). The
+  start size and colour stay in their columns and the update multiplies them, as T0's does. With all
+  four over the cycle the same check matches 1385 of 1385 particles, their sizes and colours too,
+  within 4.6e-6 on D3D12's software device (2026-12-22). A start rotation keeps a system on the CPU:
+  the stream's instance (`Program.Particle`) has no rotation on either target.
 - **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
   the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
   as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
