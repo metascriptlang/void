@@ -1049,14 +1049,14 @@ export function writeTexture<T>(
 	const rows = size.height as uint32;
 	const images = size.depthOrArrayLayers;
 	const rowsPerImage = (layout.rowsPerImage == 0 ? size.height : layout.rowsPerImage) as uint64;
+	const native = r.textures[slotOf(texture.id)];
+	if (r.tracker.holdsWrite(native.native)) { try submit(r); }
 	const staged = try upload(r, rowBytes * (rows as uint64) * (images as uint64));
 	for (let image: int32 = 0; image < images; image++) {
 		const at = staged.offset + rowBytes * (rows as uint64) * (image as uint64);
 		const dataOffset = (layout.offset as uint64) + (sourcePitch as uint64) * rowsPerImage * (image as uint64);
 		try mappedWrite(r, staged.memory, at, data, dataOffset, rowBytes, sourcePitch as uint64, rows);
 	}
-	const native = r.textures[slotOf(texture.id)];
-	if (r.tracker.holdsWrite(native.native)) { try submit(r); }
 	try checked(streamOpen(r.commandQueue));
 	return queued(r, recordBufferToImage(
 		r.queue,
