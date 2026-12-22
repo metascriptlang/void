@@ -1,20 +1,28 @@
 // A system on the GPU drawn through the forward renderer beside the same system forced onto the
 // CPU, both through addParticleStream and writeParticleStream: the app code is the same, the target
-// is chosen once by create (src/particles/simTarget.ms), and both show their particles. Auto puts
+// is chosen once by create (src/particles/simTarget.ms), and both show their particles. A second pair
+// draws one bar a system, turned a quarter over its life and showing its sheet's second frame. Auto puts
 // the first on the GPU where AUTO_GPU_BACKEND holds; elsewhere it is forced there, so a backend can
 // pass this before Auto takes it.
 
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, translation } from "../../src/math/math3d";
 import { Material, MaterialKind } from "../../src/void3d/material";
-import { Program, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH } from "../../src/void3d/gpu3d";
-import { DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMaterial } from "../../src/void3d/draw";
+import {
+	Program, VertexLayout, BILLBOARD_UNIFORM_LENGTH, BILLBOARD_UNIFORM_SLOT, LIGHT_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+} from "../../src/void3d/gpu3d";
+import {
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMaterial, addTexture, reserveUniforms, writeUniforms,
+} from "../../src/void3d/draw";
+import { FilterMode, Wrap } from "../../src/gpu/state";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { ParticleSystemAsset, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
-import { constantCurve, constantColor } from "../../src/particles/curve";
+import { constantCurve, constantColor, rgbaColor } from "../../src/particles/curve";
 import { AUTO_GPU_BACKEND } from "../../src/particles/simTarget";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
-import { ParticleWriter3D, addParticleStream, writeParticleStream } from "../../src/void3d/particleWriter";
+import {
+	ParticleWriter3D, addParticleStream, writeParticleStream,
+} from "../../src/void3d/particleWriter";
 import { LowResView } from "../../src/void3d/blit";
 import { ForwardRenderer, ForwardError, renderFrame } from "../../src/void3d/forwardRenderer";
 import { voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit } from "../capture/capture.h";
@@ -43,7 +51,8 @@ let writer: ParticleWriter3D = ParticleWriter3D.create();
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let frameCount: int32 = 0;
-const XS: Vec<float32> = [-1.5, 1.5];
+const XS: Vec<float32> = [-1.5, 1.5, -1.5, 1.5];
+const YS: Vec<float32> = [0.0, 0.0, -1.4, -1.4];
 
 function fail(message: string): void {
 	console.log(`FAIL particle gpu target: ${message}`);
@@ -70,6 +79,44 @@ function torch(target: SimTarget): ParticleSystemAsset {
 	return a;
 }
 
+// One bar 1.2 by 0.3 that stands upright at the last frame, on the second of two frames.
+function bar(target: SimTarget): ParticleSystemAsset {
+	let a = ParticleSystemAsset.defaults();
+	a.simTarget = target;
+	a.main.maxParticles = 512;
+	a.main.startLifetime = constantCurve(10.0);
+	a.main.startSpeed = constantCurve(0.0);
+	a.main.startSize3D = true;
+	a.main.startSizeX = constantCurve(1.2);
+	a.main.startSizeY = constantCurve(0.3);
+	a.main.startColor = constantColor(rgbaColor(1.0, 1.0, 1.0, 1.0));
+	a.emission.rateOverTime = constantCurve(0.0);
+	a.emission.bursts = [{ time: 0.0, count: constantCurve(1.0), cycleCount: 1, repeatInterval: 0.01, probability: 1.0 }];
+	a.shape.enabled = false;
+	a.rotationOverLifetime.enabled = true;
+	a.rotationOverLifetime.z = constantCurve((Math.PI * 0.5 / ((FRAMES as float64) * STEP)) as float32);
+	a.textureSheetAnimation.enabled = true;
+	a.textureSheetAnimation.numTilesX = 2;
+	a.textureSheetAnimation.numTilesY = 1;
+	a.textureSheetAnimation.frameOverTime = constantCurve(0.75);
+	return a;
+}
+
+function barMaterial(): MaterialId {
+	const texels: uint32[] = [0xFF0000FF, 0xFF00FF00];
+	const atlas = addTexture(context, { pixels: texels, width: 2, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp });
+	if (!atlas.ok) { fail("atlas refused"); unreachable; }
+	const block = reserveUniforms(context, BILLBOARD_UNIFORM_SLOT, BILLBOARD_UNIFORM_LENGTH);
+	if (!block.ok) { fail("billboard block refused"); unreachable; }
+	const uniforms: Vec<float32> = [1, 1, 1, 1, 2, 0, 0.25, 0];
+	if (!writeUniforms(context, block.value, uniforms).ok) { fail("uniform write refused"); }
+	const made = addMaterial(context, {
+		...Material.ofKind(Program.ParticleVisual, MaterialKind.Alpha), texture: atlas.value, uniforms: block.value,
+	});
+	if (!made.ok) { fail("visual material refused"); unreachable; }
+	return made.value;
+}
+
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
@@ -79,20 +126,23 @@ function init(): void {
 	const material: Result<MaterialId, MaterialError> =
 		addMaterial(context, Material.ofKind(Program.Particle, MaterialKind.Opaque));
 	if (!material.ok) { fail("material refused"); return; }
-	for (const target of [GPU_ASKED, SimTarget.Cpu]) {
-		const created = ParticleSystem.create(torch(target), 5);
+	const bars = barMaterial();
+	for (let i = 0; i < 4; i++) {
+		const target = i % 2 == 0 ? GPU_ASKED : SimTarget.Cpu;
+		const created = ParticleSystem.create(i < 2 ? torch(target) : bar(target), 5);
 		if (!created.ok) { fail(`create refused: ${created.error}`); return; }
 		let sys = created.value;
 		sys.clock.fixedStep = STEP;
 		sys.gravity = vec3(0.0, 0.0, 0.0);
-		const stream = addParticleStream(context, sys);
+		const stream = addParticleStream(context, sys, i < 2 ? VertexLayout.Particle : VertexLayout.ParticleVisual);
 		if (!stream.ok) { fail("stream refused"); return; }
-		const world = translation(XS[systems.length as int32], 0.0, 0.0);
+		const world = translation(XS[i], YS[i], 0.0);
 		playSystem(sys, world);
 		streams.push(stream.value);
-		items.push({ mesh: stream.value, material: material.value, world: translation(0.0, 0.0, 0.0) });
+		items.push({ mesh: stream.value, material: i < 2 ? material.value : bars, world: translation(0.0, 0.0, 0.0) });
 		systems.push(sys);
 	}
+	if (systems[2].simTarget != SimTarget.Gpu) { fail(`${ASKED} did not put a turning, sheeted system on the GPU`); }
 	if (systems[0].simTarget != SimTarget.Gpu) { fail(`${ASKED} did not put a covered system of 512 on the GPU`); }
 	if (systems[1].simTarget != SimTarget.Cpu) { fail("Cpu was not obeyed"); }
 }
@@ -108,22 +158,25 @@ function viewOf(): CameraView {
 	unreachable;
 }
 
-// The red byte of the pixel over world (x, y).
-function red(view: CameraView, x: float32, y: float32): int32 {
+// Byte `shift` (24 red, 16 green) of the pixel over world (x, y).
+function byteAt(view: CameraView, x: float32, y: float32, shift: int64): int32 {
 	const point = view.project(vec3(x, y, 0.0), SCREEN, true);
 	const pixel: int64 = voidCapturePixel(0, point.x as int32, point.y as int32);
 	if (pixel < 0) { fail("readback pixel missing"); }
-	return ((pixel >> 24) & 255) as int32;
+	return ((pixel >> shift) & 255) as int32;
+}
+
+function red(view: CameraView, x: float32, y: float32): int32 {
+	return byteAt(view, x, y, 24);
 }
 
 function frame(): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("framebuffer size changed"); }
-	let scratch: Vec<float32> = new Array(512 * 8);
 	for (let i = 0; i < (systems.length as int32); i++) {
 		let sys = systems[i];
-		const world = translation(XS[i], 0.0, 0.0);
+		const world = translation(XS[i], YS[i], 0.0);
 		if (!updateSystem(sys, STEP, world).ok) { fail("update refused"); }
-		const drawn = writeParticleStream(context, streams[i], writer, sys, vec3(0.0, 0.0, 4.0), vec3(0.0, 0.0, -1.0), scratch);
+		const drawn = writeParticleStream(context, streams[i], writer, sys, vec3(0.0, 0.0, 4.0), vec3(0.0, 0.0, -1.0));
 		if (!drawn.ok) { fail(`write refused: ${drawn.error}`); }
 		systems[i] = sys;
 	}
@@ -144,6 +197,15 @@ function frame(): void {
 	if (gpuAt < 200) { fail("the GPU target's particles are not drawn at its emitter"); }
 	if (cpuAt < 200) { fail("the CPU target's particles are not drawn at its emitter"); }
 	if (empty > 80) { fail("particles drawn far from both emitters"); }
+	for (let i = 2; i < 4; i++) {
+		const upright = byteAt(view, XS[i], YS[i] + 0.45, 16);
+		const wrongFrame = red(view, XS[i], YS[i] + 0.45);
+		const beside = byteAt(view, XS[i] + 0.45, YS[i], 16);
+		console.log(`particle gpu target: bar ${i}: green above ${upright}, red above ${wrongFrame}, green beside ${beside}`);
+		if (upright < 200) { fail(`bar ${i} is not turned upright`); }
+		if (wrongFrame > 80) { fail(`bar ${i} does not show the sheet's second frame`); }
+		if (beside > 80) { fail(`bar ${i} still lies across`); }
+	}
 	console.log(`PASS particle gpu target: ${ASKED} chose the GPU, both targets drawn through one stream helper`);
 	voidCaptureExit(0);
 }

@@ -67,17 +67,20 @@ function still(spawnCount: uint32): SimStep {
 		spawns: pointSpawns(vec3f(0.0, 0.0, 0.0), spawnCount, STEP, 0.0),
 		systemSeed: 7,
 		start: rows.start,
-		startSize: rows.startSize,
 		looks: rows.looks,
 		motion: rows.motion,
 		speedLooks: rows.speedLooks,
+		modules: rows.modules,
+		noiseOffset: 0.0,
+		noiseScroll: 0.0,
 		origin: vec3f(0.0, 0.0, 0.0),
 		across: axisRows(identity()),
+		back: axisRows(identity()),
 	};
 }
 
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
-	import { COUNT_DEAD, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../particles/gpuExecutor";
+	import { ARGS_WORDS, COUNTERS, COUNT_DEAD, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../particles/gpuExecutor";
 	import { COLUMNS_QUAD_CORNERS, COLUMNS_QUAD_INDICES, columnsProgram } from "../void3d/particleColumns";
 	import { Vec4 } from "../math/math3d";
 	import { Face, RenderState, Compare } from "../gpu/state";
@@ -164,8 +167,8 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		endPass();
 		let pixels: Vec<uint8> = new Array(SIZE * SIZE * 4);
 		need(doorReadTexture(target.image, 0, 0, SIZE, SIZE, pixels) == 1, "doorReadTexture");
-		const counters = words(sim.countersBuffer(), 4);
-		const record = words(sim.drawRecord(), 9);
+		const counters = words(sim.countersBuffer(), COUNTERS);
+		const record = words(sim.drawRecord(), ARGS_WORDS);
 		need(record[4] == 6 && record[5] == counters[sim.aliveCounter()], "record[5] == alive counter");
 		need(counters[COUNT_DEAD] + record[5] == 256, "dead + drawn == capacity");
 		doorDestroyBuffer(bindings[DOOR_BINDING_VERTEX_BUFFER]);

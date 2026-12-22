@@ -1,4 +1,4 @@
-import { vec3, translation } from "../math/math3d";
+import { Mat4, rotationY, vec3, translation } from "../math/math3d";
 import { ParticleSystemAsset, SimulationSpace, TrailMode, TrailTextureMode } from "../particles/asset";
 import { constantCurve, constantColor, rgbaColor } from "../particles/curve";
 import { ParticleSystem, ParticleSystemError, playSystem, updateSystem } from "../particles/system";
@@ -76,6 +76,29 @@ test "a moving particle's trail runs from the particle back over spaced points" 
 	// Stretch: u runs 0 at the particle to 1 at the oldest point; size scales the width.
 	assert near(chains.vertices[0].u, 0.0, 1e-5) && near(chains.vertices[end - 1].u, 1.0, 1e-5);
 	assert near(chains.vertices[0].width, 0.5, 1e-5);
+}
+
+test "a local system's trail stays in the world where its emitter was" {
+	let a = streak();
+	a.main.simulationSpace = SimulationSpace.Local;
+	a.main.startSpeed = constantCurve(0.0);
+	a.trails.worldSpace = true;
+	const made = ParticleSystem.create(a, 8);
+	if (!made.ok) { unreachable; }
+	let sys = made.value;
+	sys.clock.fixedStep = H;
+	const at = (k: int32): Mat4 => rotationY(0.5) * translation(3.0, 0.0, (k as float32) * 0.25);
+	playSystem(sys, at(0));
+	for (let k = 1; k <= 10; k++) {
+		if (!updateSystem(sys, H, at(k)).ok) { unreachable; }
+	}
+	let chains = TrailChains.create();
+	buildTrails(sys, chains);
+	assert chains.chainCount() == 1 && chains.chainEnd(0) >= 9, String(chains.vertices.length);
+	for (let k = 0; k < chains.chainEnd(0); k++) {
+		const p = chains.vertices[k].position;
+		assert near(p.x, 3.0, 1e-4) && near(p.y, 0.0, 1e-4) && near(p.z, 2.5 - (k as float32) * 0.25, 1e-4), `${k}: ${p.x} ${p.z}`;
+	}
 }
 
 test "trail points expire after the trail's share of the lifetime" {
