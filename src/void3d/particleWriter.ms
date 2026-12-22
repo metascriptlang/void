@@ -241,6 +241,8 @@ export function writeParticles(
 	const world: Mat4 = sys.world;
 	const rows: VisualRows = visualRows(sys.asset, sys.world, true, vec4f(0.0, 0.0, 1.0, 1.0), cameraVelocity);
 	const mirrors: boolean = rows.shape.z > 0.0 || rows.shape.w > 0.0;
+	const varies: boolean = sheet.enabled || mirrors;
+	let tile: AtlasTile = frames[0];
 	const shared: float32[PARTICLE_VISUAL_INSTANCE_STRIDE - OWN_FLOATS] = [
 		rows.look.x, rows.look.y, rows.look.z, rows.look.w, rows.scale.x, rows.scale.y, rows.scale.z, rows.scale.w,
 		rows.pull.x, rows.pull.y, rows.pull.z, rows.right.x, rows.right.y, rows.right.z, rows.up.x, rows.up.y, rows.up.z,
@@ -277,15 +279,18 @@ export function writeParticles(
 			row[5] = rows.anchor.x;
 			row[6] = rows.anchor.y;
 			row[7] = turns[i];
-			let frame: int32 = sheet.enabled ? picked[i] as int32 : 0;
-			if (frame > last) { frame = last; }
-			const t: AtlasTile = frames[frame];
-			const mirrorU: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_U) < rows.shape.z;
-			const mirrorV: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_V) < rows.shape.w;
-			row[8] = mirrorU ? t.u2 : t.u;
-			row[9] = mirrorV ? t.v2 : t.v;
-			row[10] = mirrorU ? t.u : t.u2;
-			row[11] = mirrorV ? t.v : t.v2;
+			if (varies) {
+				let frame: int32 = sheet.enabled ? picked[i] as int32 : 0;
+				if (frame > last) { frame = last; }
+				const t: AtlasTile = frames[frame];
+				const mirrorU: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_U) < rows.shape.z;
+				const mirrorV: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_V) < rows.shape.w;
+				tile = { u: mirrorU ? t.u2 : t.u, v: mirrorV ? t.v2 : t.v, u2: mirrorU ? t.u : t.u2, v2: mirrorV ? t.v : t.v2 };
+			}
+			row[8] = tile.u;
+			row[9] = tile.v;
+			row[10] = tile.u2;
+			row[11] = tile.v2;
 			row[12] = reds[i];
 			row[13] = greens[i];
 			row[14] = blues[i];
