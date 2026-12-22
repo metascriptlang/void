@@ -230,6 +230,15 @@ for isolated in tests/isolated/*.ms; do
 	fi
 done
 	echo "      T1: tests/displayList/*.txt snapshots, recorded with no GPU; VOID_SNAPSHOT=1 rewrites them"
+if ! command -v node >/dev/null; then
+	skip "the loader against a local server: no node on this host"
+elif MSC="$MSC" node --test scripts/asset.test.mjs scripts/fileLoad.test.mjs scripts/fileStore.test.mjs \
+		> out/gate-loader.log 2>&1; then
+	pass "loader: shipped files, requests counted by a local server, and files kept between runs"
+else
+	fail "node --test scripts/{asset,fileLoad,fileStore}.test.mjs — see out/gate-loader.log"
+fi
+
 rm -rf out/instanceLayout && mkdir -p out/instanceLayout
 if INSTANCE_LAYOUT_DIR=out/instanceLayout "$MSC" run scripts/instanceLayout.ms \
 		> out/gate-instance-layout.log 2>&1 \
@@ -1475,6 +1484,11 @@ if [ "$WEB" -eq 1 ]; then
 		skips=$((skips + $(grep -c '^SKIP' out/gate-webViews.log || true)))
 		fails=$((fails + $(grep -c '^FAIL' out/gate-webViews.log || true)))
 		grep -qE '^(PASS|SKIP)' out/gate-webViews.log || fail "web views did not run — see out/gate-webViews.log"
+		if MSC="$MSC" node --test scripts/pageStore.test.mjs > out/gate-pageStore.log 2>&1; then
+			pass "loader in Chrome: files kept between visits, and read back when the server is gone"
+		else
+			fail "node --test scripts/pageStore.test.mjs — see out/gate-pageStore.log"
+		fi
 	else
 		fail "web build — see out/gate-web.log"
 	fi
