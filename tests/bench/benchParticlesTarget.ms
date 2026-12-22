@@ -3,7 +3,7 @@
 // run per frame by T0 (update, write of ParticleVisual rows, upload, draw of the rows) and by the
 // GPU executor (step, draw from the columns), N from 256 to 1M, and 64 systems of 256. A frame
 // ends in a readback; `empty` is that round trip alone. At 1M it also times Godot's copy pass into
-// 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal only.
+// 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal, and D3D12 where `target.adapter` names the device.
 
 import { COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../../src/particles/gpuExecutor";
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
@@ -30,15 +30,21 @@ import { DOOR_BINDING_INDEX_BUFFER, DOOR_BINDING_LENGTH, DOOR_BINDING_VERTEX_BUF
 import {
 	DOOR_BUFFER_INDEX, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, DoorLayout, DoorStorageBinding, LoadAction,
 	PixelFormat, doorApplyPipeline, doorApplyStorageBindings, doorApplyUniformsOf, doorDestroyBuffer, doorDraw,
-	doorDrawIndirect, doorLayout, doorMakeBufferOf, doorReadBuffer, doorSetup, doorShutdown, doorSubmitFrame,
+	doorDrawIndirect, doorLayout, doorMakeBufferOf, doorReadBuffer, doorShutdown, doorSubmitFrame,
 	doorUpdateBufferOf,
 } from "../../src/gpu/doorGpu";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
 	computeDispatch, computePipelineFor, endComputePass,
 } from "../../src/gpu/doorCompute.ms";
-import { metalSystemDevice } from "../../src/test/metalDevice.h";
-@compile("../../src/test/metalDevice.m");
+when (macos) {
+	import { doorSetup } from "../../src/gpu/doorGpu";
+	import { metalSystemDevice } from "../../src/test/metalDevice.h";
+	@compile("../../src/test/metalDevice.m");
+} else {
+	import { doorSetupWith } from "../../src/gpu/doorGpu.ms";
+	import { adapterDescription } from "../../src/webgpu/d3d12/backend.ms";
+}
 
 const STEP: float32 = 1.0 / 60.0;
 const ROW_FLOATS: int32 = 36;
@@ -352,8 +358,16 @@ function sweep(name: string, systems: int32, live: int32): void {
 	for (let i = 0; i < systems; i++) { gpus[i].sim.destroy(); doorDestroyBuffer(cpus[i].rows); }
 }
 
+function openDoor(): void {
+	when (macos) { doorSetup(metalSystemDevice(), null, 2, 0, 1); }
+	else {
+		doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
+		console.log(`target.adapter ${adapterDescription()}`);
+	}
+}
+
 function main(): void {
-	doorSetup(metalSystemDevice(), null, 2, 0, 1);
+	openDoor();
 	targets.push(RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false));
 	const layout = layoutOf([targets[0].asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
 	const cache = PipelineCache.empty();
