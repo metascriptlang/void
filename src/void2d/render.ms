@@ -2251,6 +2251,13 @@ function emitsLines(s: Scene2D, i: int32): boolean {
 	return payload != NO_LABEL_TEXT && labelTexts[payload].linesEmitted;
 }
 
+// The splice after a refused patch copies every row not queued, so the rows this one meant to
+// rewrite in place join the queue.
+function leaveToSplice(s: Scene2D): boolean {
+	for (const i of s.retile) { s.queued[i] = s.patchSerial; }
+	return false;
+}
+
 export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 	s.patchSerial = s.patchSerial + 1;
 	while ((s.repaint.length as int32) > 0) { s.repaint.pop(); }
@@ -2293,7 +2300,7 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 		while ((s.dirtySlots.length as int32) > 0) { s.dirtySlots.pop(); }
 	}
 	if (s.view.viewShift != s.view.culledShift) { panOrder(s, vw, vh); }
-	if (s.scanNeeded) { return false; }
+	if (s.scanNeeded) { return leaveToSplice(s); }
 	for (let k: int32 = 0; k < (s.repaint.length as int32); k++) {
 		const i: int32 = s.repaint[k];
 		const start: PaintIndex = paintStartOf(i);
@@ -2306,7 +2313,7 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 		const kept: boolean = paintIndex() == end && !writesRefused();
 		unlimitWrites();
 		if (segmented) { endSegments(start, end); }
-		if (!kept) { return false; }
+		if (!kept) { return leaveToSplice(s); }
 		if (!segmented) { noteRange(start, end); }
 	}
 	for (let k: int32 = 0; k < (s.retile.length as int32); k++) {
