@@ -30,9 +30,21 @@ function lines(text) { return text.trim().split("\n"); }
 
 function hashed(file) { return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 16); }
 
-test("while developing, a native program reads each file where it lies", async () => {
-	const { stdout } = await run(msc, ["run", "--no-color", "tests/fixtures/assetApp/src/main.ms"]);
-	assert.deepEqual(lines(stdout).slice(-2), [card, note]);
+for (const mode of [[], ["--release"]]) {
+	test(`a native program nobody packaged reads each file where it lies ${mode}`, async () => {
+		const { stdout } = await run(msc, ["run", "--no-color", ...mode, "tests/fixtures/assetApp/src/main.ms"]);
+		assert.deepEqual(lines(stdout).slice(-2), [card, note]);
+	});
+}
+
+test("a packaged native release reads the default font beside it, and only there", async () => {
+	await run(msc, ["build", "--no-color", "text"], { cwd: app });
+	const program = join(app, "out/text/text");
+	const [font] = readdirSync(join(app, "out/text/assets"));
+	assert.match(font, /^font\.[0-9a-f]{16}\.ttf$/);
+	assert.match((await run(program, [], { cwd: tmpdir() })).stdout, /default face \d/);
+	rmSync(join(app, "out/text/assets", font));
+	assert.match((await run(program, [], { cwd: tmpdir() })).stdout, /font\.[0-9a-f]{16}\.ttf did not load[^]*default face -2/);
 });
 
 test("a path to no file stops the build at the call", async () => {

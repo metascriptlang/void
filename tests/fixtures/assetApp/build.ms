@@ -5,6 +5,10 @@ export const native = installDirectory({
 	source: shippedProgram({ entry: path("src/main.ms"), args: ["--release"], output: "app" }),
 	installSubdir: "native",
 });
+export const text = installDirectory({
+	source: shippedProgram({ entry: path("src/text.ms"), args: ["--release"], output: "text" }),
+	installSubdir: "text",
+});
 export const web = installDirectory({
 	source: shippedProgram({ entry: path("src/main.ms"), args: ["--release", "--os=emcc"], output: "app.js" }),
 	installSubdir: "web",
