@@ -24,6 +24,7 @@ function runBench(binary: string): BenchRow[] {
 	const result = execFileCapture(binary, []);
 	if (!result.ok) {
 		console.log(`FAIL ${binary} did not run: ${result.error.message}`);
+		console.log(result.error.errorOutput);
 		return [];
 	}
 	const parsed = parseRows(result.value);
