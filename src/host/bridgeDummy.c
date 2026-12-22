@@ -20,7 +20,6 @@ VoidWindow voidWindow;
 static int s_reqW = 0;
 static int s_reqH = 0;
 static int s_sampleCount = 1;
-static int s_turn = 0;
 static msClosure s_pump;
 
 static int frameCount(void) {
@@ -70,25 +69,17 @@ void voidRun(int w, int h, msClosure init, msClosure frame) {
 	voidRunConfigured(w, h, 4, 1, init, frame);
 }
 
-static bool quarterTurn(void) { return s_turn == 90 || s_turn == 270; }
-
 int32_t voidSwapchainWidth(void) {
 	voidDriverFor("beginPass");
-	return quarterTurn() ? s_reqH : s_reqW;
+	return s_reqW;
 }
 
 int32_t voidSwapchainHeight(void) {
 	voidDriverFor("beginPass");
-	return quarterTurn() ? s_reqW : s_reqH;
+	return s_reqH;
 }
 
 int32_t voidSwapchainSampleCount(void) { return s_sampleCount; }
-int32_t voidSwapchainRotation(void) { return s_turn; }
-
-void voidDummySetSwapchainTurn(int turn) {
-	if (turn != 0 && turn != 90 && turn != 180 && turn != 270) voidFail("voidDummySetSwapchainTurn: %d is no quarter turn", turn);
-	s_turn = turn;
-}
 void *voidSwapchainRenderView(void) { return NULL; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }

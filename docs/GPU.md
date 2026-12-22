@@ -616,8 +616,10 @@ Mach's Vulkan file has gaps, filled from Mach and Heaps first:
   follows Heaps' `DX12Driver.hx` instead: a per-frame bump heap reset each frame (243-296, 1127)
   and descriptor tables built only when the bindings change (2770-2783, 2872-2931).
 
-Where neither has the concern, the backend goes elsewhere. Heaps' `VulkanDriver.hx` is an
-86-line stub abandoned for DX12 in 2021, and Mach has no Android platform (`Core.zig:816`):
+Where neither has the concern, the backend goes elsewhere. Mach has no Android platform
+(`Core.zig:816`). Heaps has a Vulkan driver since `208b0d0e` (2026-10-22, desktop); read at `61ac399b`
+it stores every attachment, waits in every shader stage and presents at identity, so nothing was ported
+from it (`~/metascript/.wt/traces/void-vulkan/vulkan-gpu-refs.md`):
 - **Swapchain loss and present mode:** Dawn `1716e88` `SwapChainVk.cpp` covers SUBOPTIMAL,
   OUT_OF_DATE, SURFACE_LOST and the Adreno/Mali acquire timeout (468-556), and present modes
   fall back to FIFO (245-275).
@@ -627,20 +629,28 @@ Where neither has the concern, the backend goes elsewhere. Heaps' `VulkanDriver.
   which also works from an APK.
 - **Transient attachments:** a texture of usage `TRANSIENT_ATTACHMENT` is lazily allocated and never
   zero-filled, as Dawn `465f8e5` (`TextureVk.cpp:695-697, 1525-1546`), under Dawn's rules
-  (`Texture.cpp:484-504`, `CommandEncoder.cpp:735-748, 848-870`). The canvas depth and the turned
-  screen's depth and multisampled color are such: 12.8 MB each at 2670x1200 by their size, not yet
-  read from a phone's memory report. The other backends allocate it as an ordinary attachment;
+  (`Texture.cpp:484-504`, `CommandEncoder.cpp:735-748, 848-870`). The canvas depth is such:
+  12.8 MB at 2670x1200 by its size, not read apart from a phone's memory report. The other backends allocate it as an ordinary attachment;
   Metal's memoryless storage (`TextureMTL.mm:240`) is not ported.
 - **Android pre-rotation:** the swapchain takes the surface's `currentTransform` as its
-  `preTransform` and the window's extent swapped for a quarter turn, as Godot `e7cfa29` does
-  (`rendering_device_driver_vulkan.cpp:3756-3760, 3872-3888`); the door draws the screen pass
-  upright into a texture at the window's size, and the host's screen hook (`src/host/screenTurn.ms`)
-  turns it into the swapchain image before the submit, as Godot's compositor blit does
-  (`renderer_compositor_rd.cpp:86-95`). Presenting at identity, as Dawn (`SwapChainVk.cpp:326-331`)
-  and Impeller do, left the turn to the display: on the Seeker (Mali-G615, MediaTek) that switches
-  SurfaceFlinger to its decoupled timing, and a frame reached the screen 30.6 ms after its queue
-  against GLES's 14.7; with the turn 22.0 ms, for 0.63 ms of GPU
-  (`~/metascript/.wt/traces/void-vulkan/vulkan-present-latency.md`). `VK_SUBOPTIMAL_KHR` still
+  `preTransform` and the window's extent swapped for a quarter turn, and the backend turns what is
+  drawn, as ANGLE `dd43f14` does (`TranslatorSPIRV.cpp:415-557`, `RewriteDfdy.cpp:46-120`,
+  `ContextVk.cpp:5353-5380`): `printSpirv.ms` turns the clip position, the fragment position and the
+  derivatives by push constants, `src/webgpu/vulkan/turn.ms` holds them with the viewport and scissor
+  rects, and only a pass on the swapchain gets a turn. So the door, the shaders' authors and the other
+  backends see the window's size. Three models were measured on the Seeker (Mali-G615, MediaTek):
+  - Identity, as Dawn (`SwapChainVk.cpp:326-331`), Impeller and Heaps present: SurfaceFlinger goes to
+    its decoupled timing and a frame is shown 30.6 ms after its queue, against GLES's 14.7.
+  - Godot's, an upright texture and a full-screen pass that turns it (`e7cfa29`,
+    `renderer_compositor_rd.cpp:86-95`), what Void had until this: 15.0 ms, one more pass and its target.
+  - ANGLE's: 15.1 ms with no pass. Same tree and compiler, three alternating rounds of UnderRealm's
+    duel at 2670x1200, 1047 MHz: GPU done 11.53, 11.55, 11.47 ms after the queue before and 10.91,
+    11.11, 10.61 after; GPU busy 863, 862, 859 and 832, 841, 824 ms a second; GL memory 2028 and 1949 MB.
+
+  A turned swapchain image cannot be copied out (`refuseTurned`); nothing on Android asks for it.
+  `tests/integration/vulkanTurn.ms` compares every turn with the upright picture. Ledgers:
+  `~/metascript/.wt/traces/void-vulkan/vulkan-present-latency.md`, `angle-prerotation-port.md`.
+- **Swapchain results and size:** `VK_SUBOPTIMAL_KHR`
   counts as success on acquire and present, as in Dawn (482-486) and Godot `876b290`
   (`rendering_device_driver_vulkan.cpp:2826-2842`). The swapchain takes the configured size whenever
   it lies in the surface's image-extent range, as Dawn does (279-286); only a size outside the range

@@ -59,13 +59,11 @@ when (windows && voidGlCore && !voidDummy) {
 when (android && voidVulkan && !voidDummy) {
 	@compile("./bridgeAndroidVulkan.c");
 	import "../webgpu/vulkan/window";
-	import "./screenTurn";
 } else when (android && !voidGles3 && !voidDummy) {
 	@compile("./bridgeAndroidVulkan.c", "-DVOID_ANDROID_SIDE=voidAndroidVk");
 	@compile("./bridgeAndroid.c", "-DVOID_ANDROID_SIDE=voidAndroidGles");
 	import "./androidBackendChoice";
 	import "../webgpu/vulkan/window";
-	import "./screenTurn";
 	@passL("-lEGL");
 	@passL("-lGLESv3");
 } else when (android && !voidDummy) {

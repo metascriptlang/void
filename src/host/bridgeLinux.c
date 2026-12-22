@@ -108,7 +108,6 @@ int32_t voidSwapchainHeight(void) {
 }
 
 int32_t voidSwapchainSampleCount(void) { return voidDriver == VOID_DRIVER_VIEWS ? voidViewsSampleCount() : s_sampleCount; }
-int32_t voidSwapchainRotation(void) { return 0; }
 void *voidSwapchainRenderView(void) { return NULL; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }

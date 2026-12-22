@@ -9,7 +9,6 @@
 int32_t voidSwapchainWidth(void);
 int32_t voidSwapchainHeight(void);
 int32_t voidSwapchainSampleCount(void);
-int32_t voidSwapchainRotation(void);
 void *voidSwapchainRenderView(void);
 void *voidSwapchainResolveView(void);
 void *voidSwapchainDepthStencilView(void);

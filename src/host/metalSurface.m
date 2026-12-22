@@ -137,7 +137,6 @@ static void *drawableTexture(void *drawable) { return (__bridge void *)((__bridg
 int32_t voidSwapchainWidth(void) { return voidMetalScreen()->w; }
 int32_t voidSwapchainHeight(void) { return voidMetalScreen()->h; }
 int32_t voidSwapchainSampleCount(void) { return voidMetalScreen()->msaa ? voidViewsSampleCount() : 1; }
-int32_t voidSwapchainRotation(void) { return 0; }
 
 void *voidSwapchainRenderView(void) {
 	const VoidMetalSurface *s = voidMetalScreen();

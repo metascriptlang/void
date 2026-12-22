@@ -380,7 +380,6 @@ static WinSurface *screenSurface(void) {
 int32_t voidSwapchainWidth(void) { return voidD3d12SurfaceWidth(screenSurface()->surface); }
 int32_t voidSwapchainHeight(void) { return voidD3d12SurfaceHeight(screenSurface()->surface); }
 int32_t voidSwapchainSampleCount(void) { return screenSurface()->samples; }
-int32_t voidSwapchainRotation(void) { return 0; }
 void *voidSwapchainRenderView(void) { return (void *)(uintptr_t)screenSurface()->surface; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }
@@ -408,7 +407,6 @@ long long voidPlatformSurfaceNative(void *surface) { (void)surface; refuseSurfac
 int32_t voidSwapchainWidth(void) { return voidWindowWidth(); }
 int32_t voidSwapchainHeight(void) { return voidWindowHeight(); }
 int32_t voidSwapchainSampleCount(void) { return s_sampleCount; }
-int32_t voidSwapchainRotation(void) { return 0; }
 void *voidSwapchainRenderView(void) { return NULL; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }

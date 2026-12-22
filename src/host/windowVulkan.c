@@ -53,7 +53,6 @@ void voidWindowSurfaceDestroy(void) {
 int32_t voidSwapchainWidth(void) { return voidVulkanSurfaceWidth(s_surface); }
 int32_t voidSwapchainHeight(void) { return voidVulkanSurfaceHeight(s_surface); }
 int32_t voidSwapchainSampleCount(void) { return s_samples; }
-int32_t voidSwapchainRotation(void) { return 0; }
 void *voidSwapchainRenderView(void) { return (void *)(uintptr_t)voidVulkanSurfaceView(s_surface); }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }

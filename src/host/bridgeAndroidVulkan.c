@@ -156,7 +156,6 @@ static uint64_t currentSurface(void) { return ((AndroidVulkanSurface *)voidViews
 int32_t voidSwapchainWidth(void) { return voidVulkanSurfaceWidth(currentSurface()); }
 int32_t voidSwapchainHeight(void) { return voidVulkanSurfaceHeight(currentSurface()); }
 int32_t voidSwapchainSampleCount(void) { return voidViewsSampleCount(); }
-int32_t voidSwapchainRotation(void) { return 0; }
 void *voidSwapchainRenderView(void) { return (void *)(uintptr_t)voidVulkanSurfaceView(currentSurface()); }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }

@@ -598,8 +598,6 @@ int32_t voidSwapchainSampleCount(void) {
 	return voidDriverFor("beginPass") == VOID_DRIVER_VIEWS ? voidViewsSampleCount() : voidWebSampleCount();
 }
 
-int32_t voidSwapchainRotation(void) { return 0; }
-
 void *voidSwapchainRenderView(void) {
 	if (voidDriverFor("beginPass") == VOID_DRIVER_VIEWS) return viewRenderView((const WebSurface *)voidViewsCurrentSurface());
 #if defined(VOID_WGPU)

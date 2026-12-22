@@ -53,7 +53,6 @@ void voidDriverPresent(void);
 	int32_t side##SwapchainWidth(void); \
 	int32_t side##SwapchainHeight(void); \
 	int32_t side##SwapchainSampleCount(void); \
-	int32_t side##SwapchainRotation(void); \
 	void *side##SwapchainRenderView(void); \
 	void *side##SwapchainResolveView(void); \
 	void *side##SwapchainDepthStencilView(void); \

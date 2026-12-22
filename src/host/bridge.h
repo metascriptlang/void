@@ -24,7 +24,6 @@
 #define voidSwapchainWidth VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainWidth)
 #define voidSwapchainHeight VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainHeight)
 #define voidSwapchainSampleCount VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainSampleCount)
-#define voidSwapchainRotation VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainRotation)
 #define voidSwapchainRenderView VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainRenderView)
 #define voidSwapchainResolveView VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainResolveView)
 #define voidSwapchainDepthStencilView VOID_SIDE_JOIN(VOID_ANDROID_SIDE, SwapchainDepthStencilView)
@@ -56,8 +55,6 @@ void voidRun(int w, int h, msClosure init, msClosure frame);
 // against (guardrail 9); `highDpi` 0 makes the framebuffer exactly w x h and
 // voidDpiScale() 1.0 whatever the host display reports.
 void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure init, msClosure frame);
-// The dummy host's swapchain turn (0, 90, 180, 270): a quarter turn swaps its width and height.
-void voidDummySetSwapchainTurn(int turn);
 
 // The window size voidRunConfigured asked the host for; 0 when no windowed run started.
 // Read-only: the OS may lawfully clamp a window (a minimum client width); the framebuffer
