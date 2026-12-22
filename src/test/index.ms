@@ -221,6 +221,7 @@ import "./closeCheck";
 import "./textureCheck";
 import "./textureMipCheck";
 import "./textureMipUploadCheck";
+import "./mipGenerationCheck";
 import "./pbrResponseCheck";
 import "./pbrLitCheck";
 import "./pbrMapsCheck";

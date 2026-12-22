@@ -22,6 +22,7 @@ import {
 	gltfBlockOf,
 } from "../void3d/gltfScene";
 import { DrawContext, reserveUniforms } from "../void3d/draw";
+import { TextureMipFilter } from "../void3d/textureMip";
 import {
 	Program,
 	MATERIAL_UNIFORM_SLOT,
@@ -279,6 +280,29 @@ test "a sampler maps to one filter and one wrap, a mipmap min filter to its base
 		const refused = samplingOf(sampler);
 		assert !refused.ok;
 		if (!refused.ok) { assert refused.error == GltfError.UnsupportedSampler; }
+	}
+}
+
+test "a sampler keeps its mipmap filter, and one that names no minFilter reads trilinear mips" {
+	for (const row of [
+		{ sampler: "{\"minFilter\":9728}", mips: TextureMipFilter.None },
+		{ sampler: "{\"minFilter\":9729}", mips: TextureMipFilter.None },
+		{ sampler: "{\"minFilter\":9984}", mips: TextureMipFilter.Nearest },
+		{ sampler: "{\"minFilter\":9985}", mips: TextureMipFilter.Nearest },
+		{ sampler: "{\"minFilter\":9986}", mips: TextureMipFilter.Linear },
+		{ sampler: "{\"minFilter\":9987}", mips: TextureMipFilter.Linear },
+		{ sampler: "{\"magFilter\":9728}", mips: TextureMipFilter.Linear },
+		{ sampler: "{}", mips: TextureMipFilter.Linear },
+	]) {
+		const read = samplingOf(row.sampler);
+		assert read.ok;
+		if (read.ok) { assert read.value.textures[0].mipFilter == row.mips; }
+	}
+	const absent = loaded({ ...texturedParts(), textures: "{\"source\":0}" });
+	assert absent.ok;
+	if (absent.ok) {
+		assert absent.value.textures[0].mipFilter == TextureMipFilter.Linear;
+		assert !absent.value.textures[0].dataTexels;
 	}
 }
 
@@ -1074,6 +1098,8 @@ test "a TANGENT with no normal map is left out, and a normal map alone takes the
 	assert bare.value.textures[1].pixels[0] == WHITE;
 	assert bare.value.textures[1].filter == FilterMode.Nearest;
 	assert bare.value.textures[1].wrap == Wrap.Clamp;
+	assert bare.value.textures[1].mipFilter == bare.value.textures[0].mipFilter;
+	assert bare.value.textures[0].dataTexels && !bare.value.textures[1].dataTexels;
 	assert bare.value.meshes[0].hasUvs && bare.value.meshes[0].hasTangents;
 }
 
