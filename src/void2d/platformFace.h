@@ -16,7 +16,8 @@ void void2dPlatformFaceUnitsBox(void *face, int glyph, float *box);
 void void2dPlatformFaceBox(void *face, int glyph, float sizePx, float shiftX, float skew,
                            float emboldenPx, int *box);
 int void2dPlatformFaceFill(void *face, int glyph, float sizePx, float shiftX, float skew,
-                           float emboldenPx, unsigned char *at, int w, int h, int stride);
+                           float emboldenPx, int left, int top, unsigned char *at, int w, int h,
+                           int stride);
 
 #ifdef __APPLE__
 int void2dPlatformShape(void *face, const int *codepoints, int count, int capacity, int *glyphs,

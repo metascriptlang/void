@@ -11,7 +11,7 @@ import {
 	void2dGlyphPageImage,
 } from "./glyph";
 import { ShelfAtlas, ShelfAllocation, allocate as allocateSlot, deallocate, clear as clearSlots } from "./shelfAtlas";
-import { glyphBox } from "./glyphBoxes";
+import { glyphTileBox } from "./glyphBoxes";
 import { doorImageReadThisFrame } from "../gpu/doorGpu.ms";
 
 export const SUBPIXEL_VARIANTS: int32 = 4;
@@ -508,7 +508,7 @@ export function acquire(this atlas: GlyphAtlas, key: GlyphKey): Result<int32, At
 	if (key.outline != 0) { return Result.err(AtlasError.KindNotBuilt); }
 	if (!key.fitsKey()) {
 		if (!onlyOversize(key)) { return Result.err(AtlasError.TooLarge); }
-		const huge = glyphBox(key.face, key.glyph, key.sizePx, 0.0);
+		const huge = glyphTileBox(key.face, key.glyph, key.sizePx, 0.0);
 		if (huge[2] > huge[0] && huge[3] > huge[1]) { return Result.err(AtlasError.TooLarge); }
 		return Result.ok(atlas.retainEmpty());
 	}
@@ -521,7 +521,7 @@ export function acquire(this atlas: GlyphAtlas, key: GlyphKey): Result<int32, At
 	const known = atlas.refused.get(packedKey);
 	if (known !== null) { return Result.err(known); }
 	const shift: float32 = (key.variant as float32) / (SUBPIXEL_VARIANTS as float32);
-	const box = glyphBox(key.face, key.glyph, key.sizePx, shift);
+	const box = glyphTileBox(key.face, key.glyph, key.sizePx, shift);
 	const left: int32 = box[0];
 	const top: int32 = box[1];
 	const width: int32 = box[2] - left;

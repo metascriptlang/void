@@ -5,6 +5,7 @@ import {
 	isPlatformFace,
 	glyphIndex,
 	glyphAdvance,
+	glyphInkBox,
 	faceMetrics,
 	pageTexel,
 } from "../void2d/face";
@@ -147,6 +148,40 @@ test "a face whose outlines only the OS draws loads, and its glyphs carry ink" {
 	const ink = inkOf(atlas, face, glyph, 16.0, 0);
 	assert ink.sum > 255.0 * 20.0;
 	assert ink.y < 0.0;
+}
+
+test "a hanzi tile holds the edge pixels CoreText draws past the box it reports" {
+	const face = try loadFace(PING_FANG, 0) catch -1;
+	if (face < 0) {
+		console.log(`platformFace: ${PING_FANG} is not on this Mac; the edge check did not run`);
+		return;
+	}
+	const atlas = GlyphAtlas.create(1024, 2);
+	defer atlas.dispose();
+	const cut: [int32, float32][] = [[0x4E00, 12.0], [0x4E07, 16.0]];
+	for (const [codepoint, size] of cut) {
+		const glyph: int32 = glyphIndex(face, codepoint);
+		const large: float64 = inkOf(atlas, face, glyph, 256.0, 0).sum;
+		const area: float64 = large * (size as float64) * (size as float64) / 65536.0;
+		const kept: float64 = inkOf(atlas, face, glyph, size, 0).sum / area;
+		console.log(`platformFace: U+${codepoint} at ${size} px holds ${kept} of its area in ink`);
+		assert kept > 0.95;
+	}
+}
+
+test "a platform tile is one pixel wider a side than the ink box layout reads" {
+	assert faces();
+	const atlas = GlyphAtlas.create(256, 1);
+	defer atlas.dispose();
+	const glyph: int32 = glyphIndex(osFace, "g".code);
+	const [left, top, right, bottom] = glyphInkBox(osFace, glyph, 13.0);
+	const placed = atlas.acquire({
+		kind: PageKind.Coverage, face: osFace, glyph: glyph, sizePx: 13.0, variant: 0, outline: 0,
+	});
+	assert placed.ok;
+	const t = atlas.tile(placed.value);
+	assert (t.left as float32) == left - 1.0 && (t.top as float32) == top - 1.0;
+	assert (t.width as float32) == right - left + 2.0 && (t.height as float32) == bottom - top + 2.0;
 }
 
 test "a resolver's face whose outlines only the OS draws wins over a file face after it" {

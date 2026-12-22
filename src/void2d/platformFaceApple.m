@@ -102,13 +102,11 @@ void void2dPlatformFaceBox(void *handle, int glyph, float sizePx, float shiftX, 
 }
 
 int void2dPlatformFaceFill(void *handle, int glyph, float sizePx, float shiftX, float skew,
-                           float emboldenPx, unsigned char *at, int w, int h, int stride) {
+                           float emboldenPx, int left, int top, unsigned char *at, int w, int h,
+                           int stride) {
 	PlatformFace *face = (PlatformFace *)handle;
 	CTFontRef font = sizedFont(face, sizePx);
 	if (!font) { return 0; }
-	int box[4];
-	void2dPlatformFaceBox(handle, glyph, sizePx, shiftX, skew, emboldenPx, box);
-	if (box[2] - box[0] != w || box[3] - box[1] != h) { return 0; }
 	for (int row = 0; row < h; row++) { memset(at + (size_t)row * (size_t)stride, 0, (size_t)w); }
 	CGContextRef context = CGBitmapContextCreate(at, (size_t)w, (size_t)h, 8, (size_t)stride, NULL,
 		(CGBitmapInfo)kCGImageAlphaOnly);
@@ -131,7 +129,7 @@ int void2dPlatformFaceFill(void *handle, int glyph, float sizePx, float shiftX, 
 	}
 	CGContextSetTextMatrix(context, CGAffineTransformMake(1.0, 0.0, skew, 1.0, 0.0, 0.0));
 	CGGlyph g = (CGGlyph)glyph;
-	CGPoint pen = CGPointMake(shiftX - box[0], h + box[1]);
+	CGPoint pen = CGPointMake(shiftX - left, h + top);
 	CTFontDrawGlyphs(font, &g, &pen, 1, context);
 	CGContextRelease(context);
 	return 1;

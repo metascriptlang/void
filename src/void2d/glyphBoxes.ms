@@ -1,10 +1,16 @@
 // The glyph rasterizer's boxes, read into an array each call so they read alike on C and JS.
 
-import { void2dGlyphBox } from "./glyph";
+import { void2dGlyphBox, void2dGlyphTileBox } from "./glyph";
 
 export function glyphBox(face: int32, glyph: int32, sizePx: float32, shiftX: float32): Vec<int32> {
 	let box: Vec<int32> = [0, 0, 0, 0];
 	void2dGlyphBox(face, glyph, sizePx, shiftX, box);
+	return box;
+}
+
+export function glyphTileBox(face: int32, glyph: int32, sizePx: float32, shiftX: float32): Vec<int32> {
+	let box: Vec<int32> = [0, 0, 0, 0];
+	void2dGlyphTileBox(face, glyph, sizePx, shiftX, box);
 	return box;
 }
 

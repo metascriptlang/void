@@ -961,3 +961,24 @@ export function void2dGlyphBox(
 		getGlyphBitmapBoxSubpixel(f.info, glyph, scale, scale, shiftX, 0.0),
 	);
 }
+
+// CoreText and the browser antialias up to a pixel past the ink box they report (GPUI's raster_bounds,
+// gpui_platform_apple/src/text_system.rs:649).
+const PLATFORM_TILE_MARGIN: int32 = 1;
+
+export function void2dGlyphTileBox(
+	face: int32,
+	glyph: int32,
+	sizePx: float32,
+	shiftX: float32,
+	out: Span<int32>,
+): void {
+	void2dGlyphBox(face, glyph, sizePx, shiftX, out);
+	if (void2dGlyphFaceIsPlatform(face) == 0 || out[2] <= out[0] || out[3] <= out[1]) {
+		return;
+	}
+	out[0] -= PLATFORM_TILE_MARGIN;
+	out[1] -= PLATFORM_TILE_MARGIN;
+	out[2] += PLATFORM_TILE_MARGIN;
+	out[3] += PLATFORM_TILE_MARGIN;
+}

@@ -167,12 +167,10 @@ void void2dPlatformFaceBox(void *handle, int glyph, float sizePx, float shiftX, 
 }
 
 int void2dPlatformFaceFill(void *handle, int glyph, float sizePx, float shiftX, float skew,
-                           float emboldenPx, unsigned char *at, int w, int h, int stride) {
-	int box[4];
-	void2dPlatformFaceBox(handle, glyph, sizePx, shiftX, skew, emboldenPx, box);
-	if (box[2] - box[0] != w || box[3] - box[1] != h || w <= 0 || h <= 0) { return 0; }
+                           float emboldenPx, int left, int top, unsigned char *at, int w, int h,
+                           int stride) {
 	voidJsBrowserFaceFill(((BrowserFace *)handle)->id, glyph, (double)sizePx,
-		(double)(shiftX - (float)box[0]), (double)-box[1], (double)skew, (double)emboldenPx,
+		(double)(shiftX - (float)left), (double)-top, (double)skew, (double)emboldenPx,
 		at, w, h, stride);
 	return 1;
 }

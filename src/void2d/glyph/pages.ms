@@ -17,7 +17,13 @@ import {
 	faceAt,
 	state,
 } from "./state";
-import { glyphShape, isSynthetic, validFace, void2dGlyphScale } from "./faces";
+import {
+	glyphShape,
+	isSynthetic,
+	validFace,
+	void2dGlyphScale,
+	void2dGlyphTileBox,
+} from "./faces";
 import { shapeBox } from "./outline";
 
 when (voidSprites) {
@@ -298,7 +304,11 @@ export function void2dGlyphRasterize(
 		const platform = f.platform;
 		if (!handled && platform != null) {
 			handled = true;
+			let box: Vec<int32> = [0, 0, 0, 0];
+			void2dGlyphTileBox(face, glyph, sizePx, shiftX, box);
 			if (
+				box[2] - box[0] != w ||
+				box[3] - box[1] != h ||
 				!platformFill(
 					platform,
 					glyph,
@@ -306,6 +316,8 @@ export function void2dGlyphRasterize(
 					shiftX,
 					f.skew,
 					f.emboldenUnits * scale,
+					box[0],
+					box[1],
 					p.texels[at .. p.texels.length],
 					w,
 					h,
