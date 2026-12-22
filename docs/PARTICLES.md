@@ -186,16 +186,21 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   `asset.simTarget` is Auto, Cpu or Gpu, chosen once by `ParticleSystem.create` and read back as
   `sys.simTarget`. Cpu and Gpu are obeyed, as Niagara's Sim Target is; Gpu that cannot run is an
   error naming why (`GpuTargetWithoutCompute`, `GpuTargetCannotRun` with `gpuSimGap`), as Babylon
-  refuses a GPU system the device lacks. Auto takes the GPU only on Metal, the one backend that has
-  run `particleExecutorCheck` (`AUTO_GPU_BACKEND`; the person, 2026-12-22): each other backend joins
-  once that check passes on it, and a forced Gpu runs on any. There, Auto takes the CPU when the device has no compute or the
-  asset uses a part the GPU target lacks (PlayCanvas's rule, `particle-emitter.js:358,562`), and
+  refuses a GPU system the device lacks. Auto takes the GPU only on Metal and D3D12, the backends that
+  have run `particleExecutorCheck` on a graphics card (`AUTO_GPU_BACKEND`; the person, 2026-12-22): each
+  other backend joins once that check passes on it, and a forced Gpu runs on any. There, Auto takes the
+  CPU on a device that is itself a CPU implementation (`GPUAdapterInfo.isFallbackAdapter`: on WARP the
+  GPU target is the slower one), when the device has no compute, when the asset uses a part the GPU
+  target lacks (PlayCanvas's rule, `particle-emitter.js:358,562`), and
   below `GPU_SIM_MIN_CAPACITY` (256), a count threshold as Niagara's `CPUToGPUThreshold` moves sort
   and cull. A WebGL2 build answers "no compute" as a compile-time constant, so a WebGL2 GPU path
   would live in its own `when (webgl2)` arm and cost no other build. Measured on m1m (M1, Metal,
   `benchParticlesTarget.ms`): T0 pays ~0.12 us a particle on the main thread, ~0.44 us with
   turbulence; the GPU target ~7-10 ns and 0.02 ms of encoding; one system costs the same frame on
   both at 128-256 particles, and at 64k the GPU's frame is 1.0 ms against T0's 31 ms with turbulence.
+  On d87 (Radeon RX Vega, D3D12, quiet, 2026-12-22) the GPU's frame is the shorter one from 64 particles
+  on: with turbulence 0.43 ms against 0.61 at 256 and 0.46 against 14.2 at 16k, and 6.6 against 15.0
+  for 64 systems of 256, so both backends share the threshold.
   Each GPU system also pays ~0.1 ms of GPU time in its own compute pass, which batching the systems
   of one asset (Unity VFX instancing) would remove.
 - **The app code is the same on both targets** (`src/void3d/particleWriter.ms`): `addParticleStream`
