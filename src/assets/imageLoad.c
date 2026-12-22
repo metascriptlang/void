@@ -4,7 +4,7 @@
 
 EM_JS_DEPS(voidImageLoad, "$UTF8ToString");
 
-EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length, const char *mime), {
+EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight), {
 	const images = Module.voidExternalImages || (Module.voidExternalImages = new Map());
 	const decodes = Module.voidImageDecodes || (Module.voidImageDecodes = new Map());
 	const id = Module.voidExternalImageNext = (Module.voidExternalImageNext || 0) + 1;
@@ -43,7 +43,19 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 	const readBlocks = (file) => levelsUnpacked(file).catch(() => file.slice()).then((unpacked) => {
 		if (decodes.has(id)) { blocks.set(id, unpacked); decodes.set(id, 3); }
 	});
-	const readPicture = (file) => createImageBitmap(new Blob([file], { type: named || source.type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+	const asStored = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+	const within = (whole) => {
+		const wide = maxWidth > 0 ? Math.min(whole.width, maxWidth) : whole.width;
+		const high = maxHeight > 0 ? Math.min(whole.height, maxHeight) : whole.height;
+		if (wide == whole.width && high == whole.height) return whole;
+		const across = whole.width * high;
+		const down = whole.height * wide;
+		const size = across >= down ? [wide, Math.floor(down / whole.width)] : [Math.floor(across / whole.height), high];
+		return createImageBitmap(whole, { ...asStored, resizeWidth: Math.max(1, size[0]), resizeHeight: Math.max(1, size[1]), resizeQuality: 'high' })
+			.finally(() => whole.close());
+	};
+	const readPicture = (file) => createImageBitmap(new Blob([file], { type: named || source.type }), asStored)
+		.then(within)
 		.then((bitmap) => {
 			if (decodes.has(id)) { images.set(id, bitmap); decodes.set(id, 1); } else { bitmap.close(); }
 		});
@@ -53,7 +65,7 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 		.catch(() => { if (decodes.has(id)) decodes.set(id, 2); });
 	return id;
 });
-int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime) { return jsVoidImageDecode(file, offset, length, mime); }
+int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight) { return jsVoidImageDecode(file, offset, length, mime, maxWidth, maxHeight); }
 
 EM_JS(int32_t, jsVoidImageDecodeState, (int32_t id), {
 	return Module.voidImageDecodes.get(id);

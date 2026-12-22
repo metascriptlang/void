@@ -9,10 +9,19 @@ import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
 import { ImageError, MAX_IMAGE_SIDE, Pixels, isKtx2 } from "./imageTypes";
 import { BlockImage, describe, readKtx2 } from "./ktx2";
+import { shrunk, within } from "./shrink";
 
 // Flutter's ImageCache default (image_cache.dart:19).
 const IDLE_IMAGE_BYTES: int64 = 104857600;
 const WHOLE_FILE: int32 = -1;
+
+// The largest an image is wanted, in pixels: a longer one is decoded to a smaller copy of its shape,
+// and a smaller one stays as it is (Expo ImageLoadOptions, Image.types.ts:930-939 @cb88164). A KTX2
+// file is drawn as it is, and an entry of the whole image, loaded or on its way, serves every size.
+export interface ImageLoadOptions {
+	maxWidth?: int32;
+	maxHeight?: int32;
+}
 
 when (emcc) {
 	import { voidImageBlocksSize, voidImageBlocksTake, voidImageDecode, voidImageDecodeState, voidImageDrop } from "./imageLoad.h";
@@ -24,10 +33,15 @@ when (emcc) {
 		return length == WHOLE_FILE ? bytes.slice() : bytes.slice(start, start + length);
 	}
 
-	function decodedOf(file: Readonly<Span<uint8>>): Result<DecodedImage, string> {
+	function decodedOf(file: Readonly<Span<uint8>>, maxWidth: int32, maxHeight: int32): Result<DecodedImage, string> {
 		if (isKtx2(file)) { return blocksOf(file); }
 		const decoded = decodeImage(file);
-		return decoded.ok ? Result.ok({ pixels: decoded.value, blocks: null }) : Result.err(refusal(decoded.error));
+		if (!decoded.ok) { return Result.err(refusal(decoded.error)); }
+		const whole = decoded.value;
+		const size = within(whole.width, whole.height, maxWidth, maxHeight);
+		if (size.width == whole.width && size.height == whole.height) { return Result.ok({ pixels: whole, blocks: null }); }
+		const pixels = shrunk(whole.pixels, whole.width, whole.height, size.width, size.height);
+		return Result.ok({ pixels: { pixels: pixels, width: size.width, height: size.height }, blocks: null });
 	}
 }
 
@@ -56,13 +70,25 @@ export class ImageEntry extends LoadEntry {
 	externalImage: int32 = 0;
 	pixels: uint32[] = [];
 	blocks: BlockImage | null = null;
+	// The file it is read from, which entries of other sizes share.
+	fileUrl: string;
+	private maxWidth: int32;
+	private maxHeight: int32;
 	private file: FileEntry | null = null;
 	private offset: int32 = 0;
 	private length: int32 = WHOLE_FILE;
 	private decoding: boolean = false;
 	private decoded: Result<DecodedImage, string> | null = null;
 
-	constructor(url: string) { super(url); }
+	constructor(url: string, options: ImageLoadOptions = {}) {
+		super(sizedName(url, options));
+		this.fileUrl = url;
+		this.maxWidth = options.maxWidth ?? 0;
+		this.maxHeight = options.maxHeight ?? 0;
+	}
+
+	// An entry of the same file and size, not loaded yet.
+	again(): ImageEntry { return new ImageEntry(this.fileUrl, { maxWidth: this.maxWidth, maxHeight: this.maxHeight }); }
 
 	// Takes over the caller's hold on `file`. `mime` "" leaves the type to the response's header.
 	decodeFrom(file: FileEntry, offset: int32 = 0, length: int32 = WHOLE_FILE, mime: string = ""): void {
@@ -70,7 +96,7 @@ export class ImageEntry extends LoadEntry {
 		this.offset = offset;
 		this.length = length;
 		when (emcc) {
-			this.externalImage = voidImageDecode(file.source, offset, length, mime);
+			this.externalImage = voidImageDecode(file.source, offset, length, mime, this.maxWidth, this.maxHeight);
 		} else {
 			this.settle();
 		}
@@ -112,7 +138,9 @@ export class ImageEntry extends LoadEntry {
 	private async decodeOnPool(own: uint8[]): Promise<void> {
 		when (!emcc) {
 			this.decoding = true;
-			this.decoded = await spawn((): Result<DecodedImage, string> => decodedOf(own));
+			const maxWidth = this.maxWidth;
+			const maxHeight = this.maxHeight;
+			this.decoded = await spawn((): Result<DecodedImage, string> => decodedOf(own, maxWidth, maxHeight));
 		}
 	}
 
@@ -168,20 +196,33 @@ export class ImageEntry extends LoadEntry {
 	}
 }
 
-const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES, evictFile);
+const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES, evictEverySize);
 
-function held(url: string, queued: boolean): ImageEntry {
-	const found = images.hold(url);
+function evictEverySize(url: string): void {
+	evictFile(url);
+	images.evictInside(url);
+}
+
+// Each size is an entry of its own (Flutter ResizeImageKey, image_provider.dart:801 @f101991), named as
+// a part of the file is.
+function sizedName(url: string, options: ImageLoadOptions): string {
+	const width = options.maxWidth ?? 0;
+	const height = options.maxHeight ?? 0;
+	return width <= 0 && height <= 0 ? url : `${url}#max${width}x${height}`;
+}
+
+function held(url: string, queued: boolean, options: ImageLoadOptions): ImageEntry {
+	const found = images.hold(sizedName(url, options)) ?? images.hold(url);
 	if (found !== null) { return found; }
-	const entry = new ImageEntry(url);
+	const entry = new ImageEntry(url, options);
 	entry.decodeFrom(queued ? prefetchFile(url) : loadFile(url));
 	return images.add(entry);
 }
 
 // The entry for `url`, held once more, starting its load the first time; a URL a prefetch still
 // holds back starts now. Each call is paired with a releaseImage.
-export function loadImage(url: string): ImageEntry {
-	const entry = held(url, false);
+export function loadImage(url: string, options: ImageLoadOptions = {}): ImageEntry {
+	const entry = held(url, false, options);
 	if (entry.state == LoadState.Pending) { entry.hurry(); }
 	return entry;
 }
@@ -199,9 +240,9 @@ export function loadImageIn(
 
 // Starts loading each URL not yet asked for, at most PREFETCH_IN_FLIGHT at a time, and holds each
 // entry once for the caller until it releases what it prefetched.
-export function prefetchImages(urls: readonly string[]): ImageEntry[] {
+export function prefetchImages(urls: readonly string[], options: ImageLoadOptions = {}): ImageEntry[] {
 	const entries: ImageEntry[] = [];
-	for (const url of urls) { entries.push(held(url, true)); }
+	for (const url of urls) { entries.push(held(url, true, options)); }
 	return entries;
 }
 
@@ -218,11 +259,11 @@ when (hcr || voidLiveAssets) {
 	import { keepLive } from "../loader/live";
 
 	// An image inside a document has no file of its own; its document reloads it.
-	keepLive<ImageEntry>(images, (entry: ImageEntry): string[] => [entry.url],
+	keepLive<ImageEntry>(images, (entry: ImageEntry): string[] => [entry.fileUrl],
 		(entry: ImageEntry): ImageEntry => {
-			const fresh = new ImageEntry(entry.url);
+			const fresh = entry.again();
 			fresh.holders = 1;
-			fresh.decodeFrom(loadFile(entry.url));
+			fresh.decodeFrom(loadFile(entry.fileUrl));
 			return fresh;
 		},
 		(entry: ImageEntry, fresh: ImageEntry): void => {
