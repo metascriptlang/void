@@ -4,17 +4,20 @@
 // Unity VFX Graph's ${VFXProcessBlocks} (VFXCodeGenerator.cs:708 @09e812d). The CPU target calls
 // them from cpuExecutor.ms, the GPU target from the kernels of gpuExecutor.ms.
 
-import { unitDraw } from "./curve";
 import { NoiseDrift, noiseDrift, turbulenceDirection } from "./noise";
 import { mix } from "./curve";
 import { ShapeRows, ShapeSpot, shapeSpot } from "./shapeBlock";
-import { EmitterRows, SpawnInstant, SpawnRun, StepSpawns, runInstant } from "./spawnRun";
+import { EmitterRows, SpawnInstant, SpawnRun, StepSpawns } from "./spawnRun";
 import { Vec3f, Vec4f, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 
-// T0's draw of startLifetime.
-const DRAW_LIFETIME: uint32 = 1;
-// T0's draws of colorOverLifetime, sizeOverLifetime, turbulence's influence and forceOverLifetime,
-// which both targets read.
+// T0's draws of the values both targets read: the start values, then colorOverLifetime,
+// sizeOverLifetime, turbulence's influence and forceOverLifetime.
+export const DRAW_LIFETIME: uint32 = 1;
+export const DRAW_SPEED: uint32 = 2;
+export const DRAW_SIZE: uint32 = 3;
+export const DRAW_SIZE_Y: uint32 = 4;
+export const DRAW_SIZE_Z: uint32 = 5;
+export const DRAW_COLOR: uint32 = 10;
 export const DRAW_COLOR_LIFE: uint32 = 17;
 export const DRAW_SIZE_LIFE: uint32 = 19;
 export const DRAW_TURBULENCE: uint32 = 39;
@@ -30,17 +33,14 @@ export struct SimParams {
 	// The turbulence field's NoiseDrift at the frame's TIME: its whole cells, then the rest.
 	driftCell: Vec4f;
 	driftFraction: Vec4f;
-	// x shortest and y longest lifetime, z the start speed; w unused.
-	lifetime: Vec4f;
 	// x column stride, y capacity, z the spawns of the dispatch, w the counter of the alive list
 	// the step reads (the other list's is 3 - w).
 	counts: Vec4f;
 	// The spawns before the dispatch (xy) and the system's seed (zw), each as low and high halves.
 	words: Vec4f;
-	// xyz the start size; w unused.
-	startSize: Vec4f;
-	startColor: Vec4f;
 	// The table rows of the system's curves (simTables.ms SimCurves).
+	start: Vec4f;
+	startSize: Vec4f;
 	looks: Vec4f;
 	motion: Vec4f;
 }
@@ -49,20 +49,17 @@ export struct SimParams {
 export struct SimStep {
 	gravity: Vec3f;
 	dt: float32;
-	speed: float32;
 	// x strength, y shader scale, z influence; w unused.
 	turbulence: Vec4f;
 	// Godot's TIME for turbulence: the frame's total time.
 	turbulenceTime: float64;
 	// xyz the field's drift per second, w its random speed.
 	turbulenceSpeed: Vec4f;
-	lifetimeMin: float32;
-	lifetimeMax: float32;
 	spawns: StepSpawns;
 	systemSeed: uint32;
-	startSize: Vec3f;
-	startColor: Vec4f;
-	// SimCurves.looks and SimCurves.motion of the system's tables.
+	// The rows of the system's SimCurves.
+	start: Vec4f;
+	startSize: Vec4f;
 	looks: Vec4f;
 	motion: Vec4f;
 }
@@ -96,14 +93,13 @@ export function simParams(
 		turbulence: vec4f(step.turbulence.x, step.turbulence.y, step.turbulence.z, 0.0),
 		driftCell: drift.cell,
 		driftFraction: drift.fraction,
-		lifetime: vec4f(step.lifetimeMin, step.lifetimeMax, step.speed, 0.0),
 		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", spawnCount), readSlot as float32),
 		words: vec4f(
 			(spawnBase & 0xFFFF) as float32, (spawnBase >> 16) as float32,
 			(step.systemSeed & 0xFFFF) as float32, (step.systemSeed >> 16) as float32,
 		),
-		startSize: vec4f(step.startSize.x, step.startSize.y, step.startSize.z, 0.0),
-		startColor: step.startColor,
+		start: step.start,
+		startSize: step.startSize,
 		looks: step.looks,
 		motion: step.motion,
 	};
@@ -127,24 +123,33 @@ export struct SimParticle {
 	pending: float32;
 }
 
+// startLifetime, startSpeed, startSize and startColor of one particle, drawn at its cycle time.
+export struct StartValues {
+	lifetime: float32;
+	speed: float32;
+	size: Vec3f;
+	color: Vec4f;
+}
+
 export function spawnSeed(s: SimParams, k: uint32): uint32 {
 	const base: uint32 = count(s.words.x) | (count(s.words.y) << 16);
 	const seed: uint32 = count(s.words.z) | (count(s.words.w) << 16);
 	return mix(seed, base + k + 1);
 }
 
-// Particle `k` of `run`: placed and headed by the shape through the emitter's matrix, where the
-// emitter was when it was born, at the start speed (T0's spawnAt).
+// Particle `k` of `run`, born at `born` with `start`: placed and headed by the shape through the
+// emitter's matrix, where the emitter was at that instant (T0's spawnAt).
 export function initParticle(
-	s: SimParams, e: EmitterRows, shape: ShapeRows, run: SpawnRun, seed: uint32, k: float32,
+	e: EmitterRows, shape: ShapeRows, run: SpawnRun, born: SpawnInstant, start: StartValues,
+	seed: uint32, k: float32,
 ): SimParticle {
-	const born: SpawnInstant = runInstant(run, k);
 	const spot: ShapeSpot = shapeSpot(shape, seed, vec4f(
 		run.place.x + k, run.place.y, e.timers.x - e.timers.y * born.age, e.timers.z - e.timers.w * born.age,
 	));
 	const p: Vec3f = spot.position;
-	const speed: float32 = s.lifetime.z;
-	const v: Vec3f = vec3f(spot.direction.x * speed, spot.direction.y * speed, spot.direction.z * speed);
+	const v: Vec3f = vec3f(
+		spot.direction.x * start.speed, spot.direction.y * start.speed, spot.direction.z * start.speed,
+	);
 	return {
 		position: vec3f(
 			p.x * e.toX.x + p.y * e.toX.y + p.z * e.toX.z + (e.toX.w - e.velocity.x * born.age),
@@ -157,7 +162,7 @@ export function initParticle(
 			v.x * e.toZ.x + v.y * e.toZ.y + v.z * e.toZ.z,
 		),
 		age: 0.0,
-		lifetime: s.lifetime.x + (s.lifetime.y - s.lifetime.x) * unitDraw(seed, DRAW_LIFETIME),
+		lifetime: start.lifetime,
 		pending: born.age,
 	};
 }

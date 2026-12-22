@@ -1,6 +1,7 @@
-// The curves and gradients a GPU-target system's update kernel reads, as the rows of one uniform
-// block, built once when the system opens from T0's compiled forms (curve.ms), so the kernel runs
-// T0's own segments and keys (curveRows.ms).
+// The curves and gradients a GPU-target system's kernels read: the start values' in one uniform
+// block for init, the lifetime modules' in another for update, each built once when the system
+// opens from T0's compiled forms (curve.ms), so a kernel runs T0's own segments and keys
+// (curveRows.ms).
 //
 // A MinMaxCurve at m: (mode, scalar, minScalar, minCurve's row or -1), its max curve from m + 1.
 // A curve at c: (first, firstValue, last, lastValue), (segment count, 0, 0, 0), then each segment's
@@ -20,11 +21,16 @@ export struct SimTables {
 	rows: Vec4f[SIM_TABLE_ROWS];
 }
 
-// The tables of a system's curves and where each starts, -1 when off. `looks`: sizeOverLifetime's
+// The tables of a system's curves and where each starts, -1 when off. `start`: startLifetime,
+// startSpeed and startColor, w unused; `startSize`: x, y and z, y and z -1 when one size is all
+// three, w unused; both in `startTables`. The rest is in `tables`. `looks`: sizeOverLifetime's
 // x, y and z curves and colorOverLifetime's gradient; y and z are -1 when the axes are not
 // separate, and x's value scales all three. `motion`: x turbulence.influence, -1 when it is a
 // constant, which SimStep.turbulence carries; y, z and w forceOverLifetime's x, y and z.
 export struct SimCurves {
+	startTables: SimTables;
+	start: Vec4f;
+	startSize: Vec4f;
 	tables: SimTables;
 	looks: Vec4f;
 	motion: Vec4f;
@@ -90,8 +96,18 @@ function putMinMaxGradient(ref w: TableWriter, g: MinMaxGradient): int32 {
 	return at;
 }
 
-// The looks of `a`, whose curves T0 compiled into `c`; an error names what overflows the table.
+// The curves of `a`, which T0 compiled into `c`; an error names what overflows a table.
 export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<SimCurves, string> {
+	let s: TableWriter = { tables: { rows: [] }, used: 0 };
+	const start = vec4f(
+		putMinMaxCurve(s, c.startLifetime) as float32, putMinMaxCurve(s, c.startSpeed) as float32,
+		putMinMaxGradient(s, a.main.startColor) as float32, 0.0,
+	);
+	let startSize = vec4f(putMinMaxCurve(s, c.startSizeX) as float32, -1.0, -1.0, 0.0);
+	if (a.main.startSize3D) {
+		startSize.y = putMinMaxCurve(s, c.startSizeY) as float32;
+		startSize.z = putMinMaxCurve(s, c.startSizeZ) as float32;
+	}
 	let w: TableWriter = { tables: { rows: [] }, used: 0 };
 	let looks = vec4f(-1.0, -1.0, -1.0, -1.0);
 	let motion = vec4f(-1.0, -1.0, -1.0, -1.0);
@@ -111,13 +127,9 @@ export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<Sim
 		motion.z = putMinMaxCurve(w, c.forceY) as float32;
 		motion.w = putMinMaxCurve(w, c.forceZ) as float32;
 	}
-	if (w.used > SIM_TABLE_ROWS) {
-		return Result.err(`the curves the GPU runs need ${w.used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`);
+	const used = s.used > w.used ? s.used : w.used;
+	if (used > SIM_TABLE_ROWS) {
+		return Result.err(`the curves the GPU runs need ${used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`);
 	}
-	return Result.ok({ tables: w.tables, looks, motion });
-}
-
-// No curves: the start size and colour stay, and turbulence's influence is SimStep's constant.
-export function noCurves(): SimCurves {
-	return { tables: { rows: [] }, looks: vec4f(-1.0, -1.0, -1.0, -1.0), motion: vec4f(-1.0, -1.0, -1.0, -1.0) };
+	return Result.ok({ startTables: s.tables, start, startSize, tables: w.tables, looks, motion });
 }

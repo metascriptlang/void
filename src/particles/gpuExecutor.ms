@@ -9,21 +9,23 @@
 // list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
 
 import {
-	Column, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_SIZE_LIFE, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, Word, ageParticle, initParticle, isDead,
-	moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
+	Column, DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_LIFETIME, DRAW_SIZE, DRAW_SIZE_LIFE, DRAW_SIZE_Y,
+	DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, StartValues, Word, ageParticle,
+	initParticle, isDead, moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
 } from "./simBlocks";
 import {
 	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y,
-	SIZE_Z, VEL_X, VEL_Y, VEL_Z, columnStride,
+	SIZE_Z, START_A, START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z,
+	columnStride,
 } from "./columns";
 import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
 import { unitDraw } from "./curve";
-import { SimTables } from "./simTables";
+import { SimCurves, SimTables } from "./simTables";
 import { ShapeRows } from "./shapeBlock";
-import { EmitterRows, SPAWN_TABLE_RUNS, SpawnRun, SpawnTable, spawnTable } from "./spawnRun";
+import { EmitterRows, SPAWN_TABLE_RUNS, SpawnRun, SpawnTable, runInstant, spawnTable } from "./spawnRun";
 import { shaderCompute } from "../shader/program";
 import {
-	AtomicU32, Vec3f, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, min,
+	AtomicU32, Vec3f, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, max, min,
 	saturate, vec2i, vec2u, vec3f, vec4f,
 } from "../shader/std";
 import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
@@ -67,31 +69,24 @@ export struct Counter {
 	v: AtomicU32;
 }
 
-export struct InitBindings {
+// What init and update bind; a program declares only what its kernel reads.
+export struct StepBindings {
 	@binding(0) params: SimParams;
+	// Init's runs, and the step's curves: the start tables for init, the lifetime tables for update.
 	@binding(1) table: SpawnTable;
+	@binding(2) tables: SimTables;
 	@binding(0) @access(read_write) columns: Column[];
 	@binding(1) @access(read_write) seeds: Word[];
 	@binding(2) @access(read_write) dead: Word[];
 	@binding(3) @access(read_write) counters: Counter[];
 	@binding(4) @access(read_write) readList: Word[];
+	@binding(5) @access(read_write) writeList: Word[];
 }
 
 export struct ArgsBindings {
 	@binding(0) params: SimParams;
 	@binding(3) @access(read_write) counters: Counter[];
 	@binding(6) @access(read_write) args: Word[];
-}
-
-export struct UpdateBindings {
-	@binding(0) params: SimParams;
-	@binding(1) tables: SimTables;
-	@binding(0) @access(read_write) columns: Column[];
-	@binding(1) @access(read) seeds: Word[];
-	@binding(2) @access(read_write) dead: Word[];
-	@binding(3) @access(read_write) counters: Counter[];
-	@binding(4) @access(read_write) readList: Word[];
-	@binding(5) @access(read_write) writeList: Word[];
 }
 
 export struct FinishBindings {
@@ -104,13 +99,13 @@ function cell(column: int32, stride: uint32, slot: uint32): uint32 {
 	return vec2u(vec2i(column, 0)).x * stride + slot;
 }
 
-export function simInitCs(input: SimInput, b: InitBindings): void {
+export function simInitCs(input: SimInput, b: StepBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
 		counts: b.params.counts,
 		words: b.params.words,
-		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
 	};
 	const k = input.id.x;
@@ -134,7 +129,9 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 	const top = atomicSub(b.counters[COUNT_DEAD].v, 1);
 	const slot = b.dead[top - 1].v;
 	const seed = spawnSeed(s, k);
-	const p = initParticle(s, emitter, shape, run, seed, place - run.place.z);
+	const born = runInstant(run, place - run.place.z);
+	const start = startValues(b, s, seed, born.cycleN);
+	const p = initParticle(emitter, shape, run, born, start, seed, place - run.place.z);
 	const stride = simStride(s);
 	b.seeds[slot].v = seed;
 	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
@@ -146,13 +143,20 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 	b.columns[cell(AGE, stride, slot)].v = p.age;
 	b.columns[cell(LIFETIME, stride, slot)].v = p.lifetime;
 	b.columns[cell(PENDING, stride, slot)].v = p.pending;
-	b.columns[cell(SIZE_X, stride, slot)].v = s.startSize.x;
-	b.columns[cell(SIZE_Y, stride, slot)].v = s.startSize.y;
-	b.columns[cell(SIZE_Z, stride, slot)].v = s.startSize.z;
-	b.columns[cell(COLOR_R, stride, slot)].v = s.startColor.x;
-	b.columns[cell(COLOR_G, stride, slot)].v = s.startColor.y;
-	b.columns[cell(COLOR_B, stride, slot)].v = s.startColor.z;
-	b.columns[cell(COLOR_A, stride, slot)].v = s.startColor.w;
+	b.columns[cell(START_SIZE_X, stride, slot)].v = start.size.x;
+	b.columns[cell(START_SIZE_Y, stride, slot)].v = start.size.y;
+	b.columns[cell(START_SIZE_Z, stride, slot)].v = start.size.z;
+	b.columns[cell(START_R, stride, slot)].v = start.color.x;
+	b.columns[cell(START_G, stride, slot)].v = start.color.y;
+	b.columns[cell(START_B, stride, slot)].v = start.color.z;
+	b.columns[cell(START_A, stride, slot)].v = start.color.w;
+	b.columns[cell(SIZE_X, stride, slot)].v = start.size.x;
+	b.columns[cell(SIZE_Y, stride, slot)].v = start.size.y;
+	b.columns[cell(SIZE_Z, stride, slot)].v = start.size.z;
+	b.columns[cell(COLOR_R, stride, slot)].v = start.color.x;
+	b.columns[cell(COLOR_G, stride, slot)].v = start.color.y;
+	b.columns[cell(COLOR_B, stride, slot)].v = start.color.z;
+	b.columns[cell(COLOR_A, stride, slot)].v = start.color.w;
 	const listed = atomicAdd(b.counters[simReadSlot(s)].v, 1);
 	b.readList[listed].v = slot;
 }
@@ -160,10 +164,10 @@ export function simInitCs(input: SimInput, b: InitBindings): void {
 export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
 		counts: b.params.counts,
 		words: b.params.words,
-		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
 	};
 	if (input.id.x != 0) { return; }
@@ -175,7 +179,7 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 
 // The tables of simTables.ms, read as curve.ms evaluates T0's compiled curves and gradients, row
 // for row.
-function tableCurve(b: UpdateBindings, at: int32, t: float32): float32 {
+function tableCurve(b: StepBindings, at: int32, t: float32): float32 {
 	const head = b.tables.rows[at];
 	if (!(t > head.x)) { return head.y; }
 	if (!(t < head.z)) { return head.w; }
@@ -187,7 +191,7 @@ function tableCurve(b: UpdateBindings, at: int32, t: float32): float32 {
 }
 
 // MinMaxCurve.Evaluate (curve.ms) over CurveMode's numbers.
-export function tableMinMaxCurve(b: UpdateBindings, at: int32, t: float32, r: float32): float32 {
+export function tableMinMaxCurve(b: StepBindings, at: int32, t: float32, r: float32): float32 {
 	const head = b.tables.rows[at];
 	if (head.x == 0.0) { return head.y; }
 	if (head.x == 3.0) { return head.z + (head.y - head.z) * r; }
@@ -197,7 +201,7 @@ export function tableMinMaxCurve(b: UpdateBindings, at: int32, t: float32, r: fl
 	return (low + (high - low) * r) * head.y;
 }
 
-function tableGradient(b: UpdateBindings, at: int32, t: float32): Vec4f {
+function tableGradient(b: StepBindings, at: int32, t: float32): Vec4f {
 	const head = b.tables.rows[at];
 	const colors = head.x as int32;
 	let rgb = vec3f(1.0, 1.0, 1.0);
@@ -246,7 +250,7 @@ function lerp4(a: Vec4f, c: Vec4f, u: float32): Vec4f {
 }
 
 // MinMaxGradient.Evaluate (curve.ms) over GradientKind's numbers.
-export function tableMinMaxGradient(b: UpdateBindings, at: int32, t: float32, r: float32): Vec4f {
+export function tableMinMaxGradient(b: StepBindings, at: int32, t: float32, r: float32): Vec4f {
 	const head = b.tables.rows[at];
 	if (head.x == 0.0) { return b.tables.rows[at + 2]; }
 	if (head.x == 1.0) { return tableGradient(b, head.y as int32, t); }
@@ -255,8 +259,27 @@ export function tableMinMaxGradient(b: UpdateBindings, at: int32, t: float32, r:
 	return tableGradient(b, head.y as int32, r);
 }
 
+// T0's spawnAt draws of the start values, a size floored at 0 as Unity floors it.
+function startValues(b: StepBindings, s: SimParams, seed: uint32, cycleN: float32): StartValues {
+	const at = s.startSize;
+	const x = max(0.0, tableMinMaxCurve(b, at.x as int32, cycleN, unitDraw(seed, DRAW_SIZE)));
+	let size = vec3f(x, x, x);
+	if (at.y >= 0.0) {
+		size = vec3f(
+			x, max(0.0, tableMinMaxCurve(b, at.y as int32, cycleN, unitDraw(seed, DRAW_SIZE_Y))),
+			max(0.0, tableMinMaxCurve(b, at.z as int32, cycleN, unitDraw(seed, DRAW_SIZE_Z))),
+		);
+	}
+	return {
+		lifetime: tableMinMaxCurve(b, s.start.x as int32, cycleN, unitDraw(seed, DRAW_LIFETIME)),
+		speed: tableMinMaxCurve(b, s.start.y as int32, cycleN, unitDraw(seed, DRAW_SPEED)),
+		size,
+		color: tableMinMaxGradient(b, s.start.z as int32, cycleN, unitDraw(seed, DRAW_COLOR)),
+	};
+}
+
 // sizeOverLifetime's scale of each axis at the particle's age; 1 when the module is off.
-function lifetimeSize(b: UpdateBindings, s: SimParams, seed: uint32, tN: float32): Vec3f {
+function lifetimeSize(b: StepBindings, s: SimParams, seed: uint32, tN: float32): Vec3f {
 	const at = s.looks;
 	const r = unitDraw(seed, DRAW_SIZE_LIFE);
 	const x = tableMinMaxCurve(b, at.x as int32, tN, r);
@@ -264,13 +287,13 @@ function lifetimeSize(b: UpdateBindings, s: SimParams, seed: uint32, tN: float32
 	return vec3f(x, tableMinMaxCurve(b, at.y as int32, tN, r), tableMinMaxCurve(b, at.z as int32, tN, r));
 }
 
-export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
+export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
 		counts: b.params.counts,
 		words: b.params.words,
-		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
 	};
 	const k = input.id.x;
@@ -319,16 +342,16 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 	if (s.looks.x >= 0.0 || s.looks.w >= 0.0) {
 		if (s.looks.x >= 0.0) {
 			const k = lifetimeSize(b, s, seed, tN);
-			b.columns[cell(SIZE_X, stride, slot)].v = s.startSize.x * k.x;
-			b.columns[cell(SIZE_Y, stride, slot)].v = s.startSize.y * k.y;
-			b.columns[cell(SIZE_Z, stride, slot)].v = s.startSize.z * k.z;
+			b.columns[cell(SIZE_X, stride, slot)].v = b.columns[cell(START_SIZE_X, stride, slot)].v * k.x;
+			b.columns[cell(SIZE_Y, stride, slot)].v = b.columns[cell(START_SIZE_Y, stride, slot)].v * k.y;
+			b.columns[cell(SIZE_Z, stride, slot)].v = b.columns[cell(START_SIZE_Z, stride, slot)].v * k.z;
 		}
 		if (s.looks.w >= 0.0) {
 			const c = tableMinMaxGradient(b, s.looks.w as int32, tN, unitDraw(seed, DRAW_COLOR_LIFE));
-			b.columns[cell(COLOR_R, stride, slot)].v = s.startColor.x * c.x;
-			b.columns[cell(COLOR_G, stride, slot)].v = s.startColor.y * c.y;
-			b.columns[cell(COLOR_B, stride, slot)].v = s.startColor.z * c.z;
-			b.columns[cell(COLOR_A, stride, slot)].v = s.startColor.w * c.w;
+			b.columns[cell(COLOR_R, stride, slot)].v = b.columns[cell(START_R, stride, slot)].v * c.x;
+			b.columns[cell(COLOR_G, stride, slot)].v = b.columns[cell(START_G, stride, slot)].v * c.y;
+			b.columns[cell(COLOR_B, stride, slot)].v = b.columns[cell(START_B, stride, slot)].v * c.z;
+			b.columns[cell(COLOR_A, stride, slot)].v = b.columns[cell(START_A, stride, slot)].v * c.w;
 		}
 	}
 	const listed = atomicAdd(b.counters[simWriteSlot(s)].v, 1);
@@ -338,10 +361,10 @@ export function simUpdateCs(input: SimInput, b: UpdateBindings): void {
 export function simFinishCs(input: SimInput, b: FinishBindings): void {
 	const s: SimParams = {
 		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction, lifetime: b.params.lifetime,
+		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
 		counts: b.params.counts,
 		words: b.params.words,
-		startSize: b.params.startSize, startColor: b.params.startColor, looks: b.params.looks,
+		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
 	};
 	if (input.id.x != 0) { return; }
@@ -456,10 +479,10 @@ function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>
 	applyComputeUniformsOf(0, [params][0..1]);
 }
 
-// One step of `step`'s spawns and every live particle, recorded into the frame's encoder; the
-// update reads the curves and gradients of `step.looks` and `step.motion` from `tables`
-// (simTables.ms simCurves).
-export function stepGpu(ref sim: GpuSimState, step: SimStep, tables: SimTables): void {
+// One step of `step`'s spawns and every live particle, recorded into the frame's encoder; init
+// reads the curves of `step.start` and `step.startSize` from `curves.startTables`, the update those
+// of `step.looks` and `step.motion` from `curves.tables`.
+export function stepGpu(ref sim: GpuSimState, step: SimStep, curves: SimCurves): void {
 	const readA = sim.parity == 0;
 	const list: uint32 = (readA ? COUNT_LIST_A : COUNT_LIST_B) as uint32;
 	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0, list);
@@ -475,13 +498,14 @@ export function stepGpu(ref sim: GpuSimState, step: SimStep, tables: SimTables):
 			step, sim.stride as uint32, sim.capacity as uint32, sim.spawned + before, count, list,
 		), resources[0..SLOTS]);
 		applyComputeUniformsOf(1, [table][0..1]);
+		applyComputeUniformsOf(2, [curves.startTables][0..1]);
 		computeDispatch(((count as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
 		before = before + count;
 	}
 	run(simArgsProgram, s, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);
 	run(simUpdateProgram, s, resources[0..SLOTS]);
-	applyComputeUniformsOf(1, [tables][0..1]);
+	applyComputeUniformsOf(2, [curves.tables][0..1]);
 	computeDispatchIndirect(sim.buffers[SLOT_ARGS], 0);
 	run(simFinishProgram, s, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);

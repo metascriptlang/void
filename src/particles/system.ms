@@ -11,7 +11,10 @@ import {
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
 	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget} from "./asset";
 import { AUTO_GPU_BACKEND, SimTargetError, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
-import { DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_SIZE_LIFE, DRAW_TURBULENCE } from "./simBlocks";
+import {
+	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_LIFETIME, DRAW_SIZE, DRAW_SIZE_LIFE, DRAW_SIZE_Y, DRAW_SIZE_Z,
+	DRAW_SPEED, DRAW_TURBULENCE,
+} from "./simBlocks";
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, shapeRows, spreadDirection } from "./shape";
@@ -183,16 +186,10 @@ export struct ParticleSystem {
 
 // The salts of the per-particle draws: one stream per property, so adding a module never moves
 // another module's values.
-const DRAW_LIFETIME: uint32 = 1;
-const DRAW_SPEED: uint32 = 2;
-const DRAW_SIZE: uint32 = 3;
-const DRAW_SIZE_Y: uint32 = 4;
-const DRAW_SIZE_Z: uint32 = 5;
 const DRAW_ROTATION: uint32 = 6;
 const DRAW_ROTATION_Y: uint32 = 7;
 const DRAW_ROTATION_Z: uint32 = 8;
 const DRAW_FLIP: uint32 = 9;
-const DRAW_COLOR: uint32 = 10;
 const DRAW_GRAVITY: uint32 = 11;
 const DRAW_VELOCITY: uint32 = 12;
 const DRAW_LIMIT: uint32 = 13;
@@ -345,7 +342,7 @@ export function create(
 	const capacity: int32 = asset.main.maxParticles;
 	const target = chooseSimTarget({
 		asked: asset.simTarget,
-		gap: asset.simTarget == SimTarget.Cpu ? "" : gpuSimGap(asset),
+		gap: asset.simTarget == SimTarget.Cpu ? "" : gpuSimGap(asset, compiled.value),
 		compute: asset.simTarget != SimTarget.Cpu && deviceCompute(),
 		autoGpu: AUTO_GPU_BACKEND,
 		capacity,
@@ -1533,7 +1530,6 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	import { GpuSimState, stepGpu, writePointsGpu } from "./gpuExecutor";
 	import { SimStep } from "./simBlocks";
 	import { SimCurves, simCurves } from "./simTables";
-	import { CurveMode } from "./curve";
 	import { vec3f } from "../shader/std";
 	import { contextGeneration } from "../gpu/door";
 
@@ -1588,24 +1584,16 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			gpuSimGenerations[sys.gpuSim] = contextGeneration();
 		}
 		const a = sys.asset;
-		const life = a.main.startLifetime;
 		const turbulence = a.turbulence;
 		const g: float32 = a.main.gravityModifier.scalar;
-		const size: float32 = Math.max(0.0, a.main.startSizeX.scalar);
-		const sizeY: float32 = a.main.startSize3D ? Math.max(0.0, a.main.startSizeY.scalar) : size;
-		const sizeZ: float32 = a.main.startSize3D ? Math.max(0.0, a.main.startSizeZ.scalar) : size;
-		const c = a.main.startColor.maxColor;
 		const step: SimStep = {
 			gravity: vec3f(sys.gravity.x * g, sys.gravity.y * g, sys.gravity.z * g),
 			dt: h,
-			speed: a.main.startSpeed.scalar,
 			turbulence: turbulence.enabled ?
 				vec4f(turbulence.noiseStrength, shaderNoiseScale(turbulence.noiseScale), turbulence.influence.scalar, 0.0) :
 				vec4f(0.0, 1.0, 0.0, 0.0),
 			turbulenceTime: sys.turbulenceTime,
 			turbulenceSpeed: vec4f(turbulence.noiseSpeed.x, turbulence.noiseSpeed.y, turbulence.noiseSpeed.z, turbulence.noiseSpeedRandom),
-			lifetimeMin: life.mode == CurveMode.TwoConstants ? life.minScalar : life.scalar,
-			lifetimeMax: life.scalar,
 			spawns: {
 				shape: shapeRows(a.shape),
 				emitter: emitterRows(emitterAt(sys, 0.0), sys.emitterVelocity, vec4f(
@@ -1615,18 +1603,17 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 				runs: stepRuns,
 			},
 			systemSeed: sys.systemSeed,
-			startSize: vec3f(size, sizeY, sizeZ),
-			startColor: vec4f(c.r, c.g, c.b, c.a),
+			start: gpuSimCurves[sys.gpuSim].start,
+			startSize: gpuSimCurves[sys.gpuSim].startSize,
 			looks: gpuSimCurves[sys.gpuSim].looks,
 			motion: gpuSimCurves[sys.gpuSim].motion,
 		};
 		let sim = gpuSims[sys.gpuSim];
-		stepGpu(sim, step, gpuSimCurves[sys.gpuSim].tables);
+		stepGpu(sim, step, gpuSimCurves[sys.gpuSim]);
 		gpuSims[sys.gpuSim] = sim;
 		sys.spawned = sim.spawned;
 		gpuSimQuiet[sys.gpuSim] = stepRuns.length > 0 ? 0.0 : gpuSimQuiet[sys.gpuSim] + h;
-		const longest: float32 = Math.max(life.scalar, life.mode == CurveMode.TwoConstants ? life.minScalar : 0.0);
-		if (!sys.emitting && sys.playing && gpuSimQuiet[sys.gpuSim] > longest) {
+		if (!sys.emitting && sys.playing && gpuSimQuiet[sys.gpuSim] > sys.curves.startLifetime.maxValue()) {
 			sys.playing = false;
 			sys.finished = true;
 		}
