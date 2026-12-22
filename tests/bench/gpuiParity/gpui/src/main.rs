@@ -1,11 +1,11 @@
 use gpui::{
-    App, AnyView, Bounds, ContentMask, Context, Entity, Font, FontFeatures, FontId,
+    App, AnyView, Bounds, ContentMask, Context, Entity, Font, FontFeatureTag, FontFeatures, FontId,
     FrameEvent, FrameTimingCollector, Hsla, Pixels, Render, ShapedLine, StyleRefinement,
     TextAlign, TextRenderingMode, TextRun, Window, WindowBounds, WindowOptions,
     canvas, div, fill, font, point, prelude::*, px, size,
 };
 use gpui_platform::application;
-use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc, time::Instant};
+use std::{borrow::Cow, cell::RefCell, rc::Rc, time::Instant};
 
 const WIDTH: f32 = 1280.0;
 const HEIGHT: f32 = 720.0;
@@ -406,20 +406,19 @@ fn main() {
         let expected_family = if font_name == "inter" { "Inter" } else { "Void Code Ligatures" };
         if family != expected_family { fail(format!("unexpected {font_name} family {family}")); }
         let mut font = font(family);
-        font.features = FontFeatures(Arc::new(vec![
-            ("kern".into(), 1), ("liga".into(), 0), ("clig".into(), 0),
-            ("dlig".into(), 0), ("hlig".into(), 0), ("calt".into(), 0),
-        ]));
+        font.features = FontFeatures::new([
+            (*b"kern", 1), (*b"liga", 0), (*b"clig", 0), (*b"dlig", 0), (*b"hlig", 0), (*b"calt", 0),
+        ].map(|(tag, value)| (FontFeatureTag::expect_valid(tag), value)));
         let font_id = cx.text_system().resolve_font(&font);
         if cx.text_system().units_per_em(font_id) != u32::from(face.units_per_em()) { fail("resolved font units mismatch"); }
         let scale = 13.0 / f32::from(face.units_per_em());
         let hhea = face.tables().hhea;
         let ascent = f32::from(hhea.ascender) * scale;
         let line_height = f32::from(hhea.ascender - hhea.descender + hhea.line_gap) * scale;
-        println!("INFO source=b961b4950febbc050081554bafe976b5d1b93f39 case={kind} font={font_name} viewport=1280x720 dpi=1 size=13 forceWidth={} hheaAscent={ascent} lineHeight={line_height} aa=grayscale gamma=platform-default", if kind == "terminal" { 8 } else { 0 });
+        println!("INFO source=a923622dad256b17ee2b95f64d7d847f510754cd case={kind} font={font_name} viewport=1280x720 dpi=1 size=13 forceWidth={} hheaAscent={ascent} lineHeight={line_height} aa=grayscale gamma=platform-default", if kind == "terminal" { 8 } else { 0 });
         println!("CONTRACT mutation_ns=model+shape+notify; draw_ns=Window::draw; present_ns=platform render+present (Metal); interval_ns=present interval; callback_to_present_ns=foreground span through platform present, NOT GPU elapsed or Void's pre-host-present span");
         println!("CPU_NS_WITH_HARNESS: own process CPU time (user+system, all threads, CLOCK_PROCESS_CPUTIME_ID, ns NOT cycles) through next callback/sample logging; includes other own threads; not GPU time or WindowServer CPU");
-        println!("SCOPE editor=all5 and terminal=all7 original phases; warm=20 measured=120; selection_path=GPUI editor HighlightedRange::paint_lines at b961; Void uses Makepad connected SDF, so corner pixels are not asserted identical; rasterizer/pixels NOT verified");
+        println!("SCOPE editor=all5 and terminal=all7 original phases; warm=20 measured=120; selection_path=GPUI editor HighlightedRange::paint_lines at zed b961b4950feb; Void uses Makepad connected SDF, so corner pixels are not asserted identical; rasterizer/pixels NOT verified");
         println!("COLUMNS SAMPLE case phase sample step mutation_ns draw_ns present_ns dirty_to_draw_ns interval_ns callback_to_present_ns");
         let mut data = Data { kind, font_bytes, font, font_id, ascent, line_height, rows: Vec::new(), scroll: 0.0, blink_clock: 0.0, blinking: false, selection_length: 0, editor_width: 0.0, validate: true };
         gpui::set_trace_enabled(true);
@@ -455,7 +454,7 @@ fn main() {
             window.on_next_frame(move |window, cx| entity.update(cx, |this, cx| this.tick(window, cx)));
             root
         });
-        if let Err(error) = opened { fail(error); }
+        cx.spawn(async move |_| if let Err(error) = opened.await { fail(error); }).detach();
         cx.activate(true);
     });
 }
