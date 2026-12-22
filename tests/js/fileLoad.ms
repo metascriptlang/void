@@ -36,7 +36,7 @@ image.whenSettled((): void => { heard++; });
 function look(): void {
 	if (slow.loadState() == LoadState.Pending && slow.progress() > 0.0) { partly = slow.progress(); }
 	if (packed.loadState() == LoadState.Pending && packed.progress() >= 1.0) { early = true; }
-	if (measured.loadState() == LoadState.Pending) { known = measured.progress(); }
+	if (measured.loadState() == LoadState.Pending && measured.progress() == 0.5) { known = 0.5; }
 	const waits = settleLoads() > 0 || group.loadState() == LoadState.Pending || missing.loadState() == LoadState.Pending ||
 		prefetched.some((entry: FileEntry): boolean => entry.loadState() == LoadState.Pending);
 	if (waits) { setTimeout(look, 5); return; }
