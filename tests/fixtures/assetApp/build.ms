@@ -13,6 +13,10 @@ export const web = installDirectory({
 	source: shippedProgram({ entry: path("src/main.ms"), args: ["--release", "--os=emcc"], output: "app.js" }),
 	installSubdir: "web",
 });
+export const page = installDirectory({
+	source: shippedProgram({ entry: path("src/page.ms"), args: ["--release", "--os=emcc"], output: "page.js" }),
+	installSubdir: "page",
+});
 
 const config: BuildConfig = { entry: "./src/main.ms" };
 export default config;

@@ -1,0 +1,19 @@
+{
+	"asset": { "version": "2.0" },
+	"extensionsUsed": ["KHR_draco_mesh_compression"],
+	"extensionsRequired": ["KHR_draco_mesh_compression"],
+	"buffers": [{ "uri": "sequentialRaw.drc", "byteLength": 2795 }],
+	"bufferViews": [{ "buffer": 0, "byteLength": 2795 }],
+	"accessors": [
+		{ "count": 462, "componentType": 5123, "type": "SCALAR" },
+		{ "count": 96, "componentType": 5126, "type": "VEC3", "min": [-9, -9, -9], "max": [9, 9, 9] },
+		{ "count": 96, "componentType": 5126, "type": "VEC3" }
+	],
+	"meshes": [{ "primitives": [{
+		"indices": 0, "attributes": { "POSITION": 1, "NORMAL": 2 },
+		"extensions": { "KHR_draco_mesh_compression": { "bufferView": 0, "attributes": { "POSITION": 0, "NORMAL": 1 } } }
+	}] }],
+	"nodes": [{ "mesh": 0 }],
+	"scenes": [{ "nodes": [0] }],
+	"scene": 0
+}

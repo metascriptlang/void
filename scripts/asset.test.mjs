@@ -90,3 +90,15 @@ test("a web release names each file by the hash of its content", { skip: !exists
 	const { stdout } = await run("node", [join(site, "app.js")]);
 	assert.deepEqual(lines(stdout), [...want, id]);
 });
+
+test("a web release builds the program a page names for a Worker, with the defines the page asks for", { skip: !existsSync(join(emsdk, "emsdk_env.sh")) && "no emsdk" }, async () => {
+	await run("bash", ["-c", `. "${emsdk}/emsdk_env.sh" >/dev/null 2>&1 && "${msc}" build --no-color page`], { cwd: app });
+	const site = join(app, "out/page");
+	const shipped = readdirSync(join(site, "assets"));
+	assert.equal(shipped.length, 1);
+	const worker = join(site, "assets", shipped[0]);
+	assert.equal(shipped[0], `counted.${hashed(worker)}.js`);
+	assert.equal(lines((await run("node", [join(site, "page.js")])).stdout)[0], `assets/${shipped[0]}`);
+	const { stdout } = await run("node", ["-e", `globalThis.addEventListener = () => {}; require(${JSON.stringify(worker)})`]);
+	assert.deepEqual(lines(stdout), ["counted twice"]);
+});
