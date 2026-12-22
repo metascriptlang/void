@@ -304,6 +304,24 @@ function oneControl(label: string, says: string[], control: string): Run[] {
 	return [...passes(`${label}: `), refused(says, [`${control}=1`], "1")];
 }
 
+// GL has no buffer a kernel writes and a draw reads as vertices, so there each run stops as it makes one.
+function onGpuTarget(runs: Run[]): Run[] {
+	if (hostOs != "linux") {
+		return runs;
+	}
+	return runs
+		.filter((run: Run): boolean => (run.exit ?? "0") == "0")
+		.map(
+			(run: Run): Run => ({
+				...refused(
+					["a STORAGE or INDIRECT buffer cannot also be UNIFORM, VERTEX or INDEX on GL"],
+					run.env ?? [],
+				),
+				unbuilt: "GL has no GPU particles, must stop by name",
+			}),
+		);
+}
+
 const CHECKS: Check[] = [
 	{
 		name: "targetTexture",
@@ -488,18 +506,20 @@ const CHECKS: Check[] = [
 	{ name: "screenColour", runs: passes("screen colour: ") },
 	{ name: "graphicsLine", runs: passes("graphicsLine: ") },
 	{ name: "particleFade", runs: particleFade() },
-	{ name: "particleGpuTarget", runs: passes("particle gpu target:") },
+	{ name: "particleGpuTarget", runs: onGpuTarget(passes("particle gpu target:")) },
 	{
 		name: "particleScene",
-		runs: [
+		runs: onGpuTarget([
 			...passes("particle scene:"),
 			refused(["the puffs differ between the targets"], ["VOID_PARTICLE_SCENE_CONTROL=1"]),
 			refused(["fell through the floor"], ["VOID_PARTICLE_SCENE_CONTROL=2"]),
-		],
+		]),
 	},
 	{
 		name: "softParticle",
-		runs: passes("soft particle:", [["VOID_SOFT_STENCIL=0"], ["VOID_SOFT_STENCIL=1"]]),
+		runs: onGpuTarget(
+			passes("soft particle:", [["VOID_SOFT_STENCIL=0"], ["VOID_SOFT_STENCIL=1"]]),
+		),
 	},
 	{
 		name: "particleMesh",

@@ -1364,6 +1364,7 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 	if (uniform && has(usage, vertexOrIndex)) {
 		stop("a UNIFORM buffer is a CPU shadow on GL and cannot also be VERTEX or INDEX");
 	}
+	// PENDING3D: particles-gpu-target-on-gl
 	if ((storage || indirect) && (uniform || has(usage, vertexOrIndex))) {
 		stop("a STORAGE or INDIRECT buffer cannot also be UNIFORM, VERTEX or INDEX on GL");
 	}
