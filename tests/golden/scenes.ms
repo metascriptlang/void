@@ -2753,5 +2753,6 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "prim/pictureGradient", build: primPictureGradient },
 		{ name: "views/minimapHud", build: viewsMinimapHud },
 		{ name: "shader/filterOffsets", build: shaderFilterOffsetsScene },
+		{ name: "shader/texture", build: shaderTextureScene },
 	];
 }

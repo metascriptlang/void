@@ -130,7 +130,6 @@ renderer cannot produce. The phase that lands the feature adds the row to
 
 | id | tier | reason | phase | date |
 |---|---|---|---|---|
-| golden-missing:shader/texture | T2 | the scene (`tests/golden/scenes.ms` `shaderTextureScene`: a sprite, a UI box and a Graphics mesh each multiplying by an app texture) draws on every backend, D3D12 included (captured 2026-12-22, 5 draws, no target), but an imageless UI box hands the app's shader its corner radii as `uv` (`shader2d.ms` `uiVs`, `iUvRadii`), so the box shows one texel; a golden would keep that. Closes in the commit that gives a box its own 0 to 1 `uv` and adds the row to `tests/golden/table.ms` with its PNG (`.inbox/void/2026-12-22-app-shader-reads-a-boxs-corner-radii-as-uv.md`) | human | 2026-12-22 |
 | bidi:weak-caret-and-visual-motion | T1 | a second (weak) caret at a direction boundary and cursor motion in visual order are not built: `xForIndex` and `indexAt` answer the strong caret only (VOID2D.md P7, mechanism C), and a boundary between a Latin and a Hebrew run has a second position that nothing can reach. The references are Pango's `get_cursor_pos` (strong and weak) and cosmic-text's `Affinity`; GPUI and Makepad have neither. New public surface with no rendering-layer reference, so the human decides whether Neon needs it; Neon owns focus and key handling. Closes when the human says yes and the surface is specified, or says no and the row is deleted | human | 2026-10-08 |
 
 ## Human inputs for end-game verification
