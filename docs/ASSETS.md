@@ -108,7 +108,7 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 
 - A page sees an edited `asset()` file only while the packaging step stays: build with `VOID_WEB_MSCFLAGS=-d:voidLiveAssets sh scripts/build-web.sh`, then run `out/release/shipAssets out/release/gl/inputs.d out/release/gl/<program>.js web/gl --watch`. It asks the server for each file's version four times a second.
 - Fonts and native http(s) files do not reload, a picture inside a .glb shows once the app builds the document again, and tiles cut from an image that changed size stay as they were.
-- An image a glTF spells as base64 or keeps in a buffer file beside it is decoded natively on the frame, with its document, whose parsing is on the frame everywhere.
+- In a browser a document is parsed, and its meshopt views and Draco meshes unpacked, on the frame: three.js parses there too and gives only Draco to workers (DRACOLoader.js:76,444 @61de141).
 - Native HTTP reports no progress within a file: std reads the whole answer (`.inbox/compiler/2026-12-22-fetch-reports-nothing-until-the-whole-body-arrived.md`).
 - `useHttpFiles` keeps an http(s) URL until it is evicted; use names that change with the content. A file beside the page is asked for each visit and kept only for when its server does not answer.
 - A page opens offline only by the browser's own cache or a service worker of the app's; Void writes none (Flutter dropped its own in 3.41). A store in a page needs https or localhost, and Safari drops one after seven days without a visit.
@@ -124,6 +124,6 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - A `--target=js` program starts drawing before the default font arrives and lays its text out again once it has (not run: such a program that draws text does not type-check yet, `.inbox/void/2026-12-11-a-writable-span-argument-*.md`).
 - `loadFont` names no family: once loaded, `registerFace(entry.url, family, weight, style)` puts it in one.
 - A desktop program nobody packaged reads each `asset()` from the source tree, as `cargo run` does under Dioxus (core-types/src/bundled.rs @88120a7c3), so it runs on the machine that built it only. A page or a phone has no source tree: without the packaging step its files are missing, and the program names each one.
-- Draco unpacks on the frame, with its document. A primitive whose accessors count other triangles or vertices than its stream holds is refused, where three.js takes the stream's.
+- A Draco primitive whose accessors count other triangles or vertices than its stream holds is refused, where three.js takes the stream's.
 - Blocks are drawn as their file holds them: one longer than the device's textures is refused, not made smaller, and sides are multiples of 4. A normal map in BC5 or EAC RG11 has no blue channel, and no shader here works it out yet. A glTF draws a KTX2 image from a file of its own or from inside the .glb, not from base64 or a buffer file. Levels packed with Zstandard are refused by name.
 - Of the 160 Khronos sample files surveyed 123 open, and 14 of their 16 Draco twins; most of the rest need a material or a light the 3D layer has not (ledger `gltf-compression.md` R15). Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).

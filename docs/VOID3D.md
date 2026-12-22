@@ -6028,7 +6028,7 @@ A `.gltf` or `.glb` may declare more than one buffer, and each buffer view reads
 names, as Bevy's `load_buffers` builds one byte vector per buffer
 (`bevy_gltf/src/loader/mod.rs:2094-2134`) and every accessor reads through its view's buffer.
 The first buffer is the GLB `BIN` chunk or the caller's bytes, or a `data:` URI; every buffer
-after it must be a `data:` URI, or a file URI the caller's `GltfFileSystem` reads (next
+after it must be a `data:` URI, or a file URI the caller hands in as a `GltfFile` (next
 section); without one, a file URI past the first is refused as `BufferByUri` at
 `$.buffers[i].uri`. Every view
 is checked when the file loads, not on first use: a view naming a missing buffer is
@@ -6041,24 +6041,19 @@ buffer that does not exist, and a second buffer shorter than its view are refuse
 
 ### glTF files that name other files, as built (2026-10-26)
 
-A `.gltf` exported beside its `.bin` and `.png` files loads when the caller passes a
-`GltfFileSystem` (the last argument of `loadGltf`, `loadGltfDetailed`, `loadGlb` and
-`loadGlbDetailed`). It is the part of Heaps' `hxd.fs.FileSystem` that a loader reads, `exists`
-and `get(path).getBytes()` (`hxd/fs/FileSystem.hx:5-6`, `hxd/fs/FileEntry.hx:13`), handed in by
-the app as `hxd.res.Loader` takes its file system (`hxd/res/Loader.hx:14,31-36`), so Void reads
-no disk or network itself. The path asked for is the URI as written, relative to the `.gltf`;
-where it resolves is the file system's business.
+A `.gltf` exported beside its `.bin` and `.png` files loads when the caller passes them as
+`GltfFile`s (the last argument of `loadGltf`, `loadGltfDetailed`, `loadGlb` and
+`loadGlbDetailed`), as `hxd.res.Loader` is handed its file system (`hxd/res/Loader.hx:14,31-36`),
+so Void reads no disk or network itself. They are bytes by name and not calls, so a pool thread
+can decode the document. A name is the URI percent-decoded, relative to the `.gltf`.
 
-- A buffer with a file URI is read from the file system: any buffer past the first, and the
+- A buffer with a file URI is read from them: any buffer past the first, and the
   first when no bytes are supplied. Supplied bytes still win for the first buffer.
 - An image with a file URI is read from it, its type sniffed from the bytes and checked against
   `mimeType` when declared (`BadImage` on a mismatch or bytes that are no PNG or JPEG).
-- A path the file system does not hold is `FileNotFound`, at `$.buffers[i].uri` or
+- A name none of them has is `FileNotFound`, at `$.buffers[i].uri` or
   `$.images[i]`, naming the URI.
-- A URI with a `%` is refused as `Unsupported` ("a percent-encoded URI is not decoded"): std has
-  no percent decoder yet, and handing the file system an encoded name would miss the file
-  silently. The trigger to lift it is a percent decoder in std.
-- Without a file system nothing changes: `BufferByUri` and `ImageByUri` as before.
+- Without files nothing changes: `BufferByUri` and `ImageByUri` as before.
 
 Pinned by `gltfCheck.ms` (a second buffer read from the file system loads the same vertices as
 the supplied one; the first buffer read from it when none is supplied; missing, encoded and
