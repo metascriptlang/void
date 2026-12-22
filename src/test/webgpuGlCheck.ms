@@ -1,3 +1,7 @@
+import { mkdir } from "std/fs";
+import { writeKept } from "../webgpu/keptFile";
+import { keptProgram, keptProgramPath, programBytes } from "../webgpu/gl/keptPrograms";
+import { oglCompileShader, oglDeleteProgram, oglLinkProgram, oglUniformLocation } from "../webgpu/gl/gl.h";
 import {
 	DUMMY_SAMPLER_BINDING,
 	GPUBindGroupDescriptor,
@@ -1222,5 +1226,33 @@ test "a stencil cleared to 1 while the depth is loaded is loaded by the next pas
 	drawOverLoadedStencil(device, stencilPipeline(device, flatShader(device), "equal", "keep"), target, "load");
 	const pixels = readPixelsBottomUp(target);
 	assert pixel(pixels, 0, 0) == GREEN && pixel(pixels, 63, 63) == GREEN;
+	device.destroy();
+}
+
+test "a program linked from its kept binary has the uniforms of the sources, and a file the driver refuses gives none" {
+	const device = openDevice();
+	const folder = "out/glPrograms";
+	const _out = mkdir("out");
+	const _folder = mkdir(folder);
+	const path = keptProgramPath(folder, [VERTEX_GLSL, FRAGMENT_GLSL, ""]);
+	assert path != keptProgramPath(folder, [VERTEX_GLSL, "", FRAGMENT_GLSL]);
+	const GL_VERTEX = 0x8B31;
+	const GL_FRAGMENT = 0x8B30;
+	const linked = oglLinkProgram(oglCompileShader(GL_VERTEX, VERTEX_GLSL), oglCompileShader(GL_FRAGMENT, FRAGMENT_GLSL));
+	assert linked != 0;
+	const data = programBytes(linked);
+	assert data.length > 4;
+	writeKept(path, data);
+	const kept = keptProgram(path);
+	assert kept != 0 && oglUniformLocation(linked, "params") >= 0;
+	assert oglUniformLocation(kept, "params") == oglUniformLocation(linked, "params");
+	data[0] = data[0] ^ 0xff;
+	writeKept(path, data);
+	assert keptProgram(path) == 0;
+	assert keptProgram(folder + "/none.bin") == 0;
+	oglDeleteProgram(kept);
+	oglDeleteProgram(linked);
+	const pixels = drawTriangle(device, 1, 256);
+	assert pixel(pixels, 32, 32) == GREEN;
 	device.destroy();
 }
