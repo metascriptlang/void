@@ -1,6 +1,7 @@
 // Void Asset — image decoding (PNG and JPEG through stb_image's paths, WebP through libwebp's, GIF
 // animations), alike on every target.
 
+import { orientationOf, turnedUpright } from "./exif";
 import { decodeGif, gifScan, GifScanError } from "./gif";
 import { decodeJpeg, jpegInfo } from "./jpeg";
 import { decodePng, pngInfo } from "./png";
@@ -68,7 +69,7 @@ export function decodeImage(bytes: Readonly<Span<uint8>>): Result<Pixels, ImageE
 		}
 		packed = packRgba(decoded.value.pixels);
 	}
-	return Result.ok({ pixels: move packed, width: width, height: height });
+	return Result.ok(turnedUpright({ pixels: move packed, width: width, height: height }, orientationOf(bytes, format)));
 }
 
 // Disposal method 3 is refused: stb_image reads its "two frames back" canvas from before the

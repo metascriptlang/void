@@ -312,6 +312,26 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 }
 
+test "a phone's picture loads standing, as a browser shows it" {
+	const phone = loadImage("tests/fixtures/jpeg/phoneOnSide.jpg");
+	await settled(phone);
+	assert phone.width == 16 && phone.height == 24;
+	const corner = phone.pixels[4 * 16 + 4];
+	assert (corner & 255) > 200 && ((corner >> 8) & 255) > 200 && ((corner >> 16) & 255) < 60;
+	phone.releaseImage();
+}
+
+test "a shrunk picture is the mean of what each texel covers, and a clear texel's colour stays hidden" {
+	const red: uint32 = 0xFF0000FF;
+	const blue: uint32 = 0xFFFF0000;
+	const clearGreen: uint32 = 0x0000FF00;
+	assert shrunk([red, blue, blue, red], 4, 1, 2, 1)[0] == (0xFF800080 as uint32);
+	assert shrunk([red, clearGreen], 2, 1, 1, 1)[0] == (0x800000FF as uint32);
+	const thirds = shrunk([red, red, blue], 3, 1, 2, 1);
+	assert thirds[0] == red && thirds[1] == (0xFFAA0055 as uint32);
+	assert shrunk([clearGreen, clearGreen], 1, 2, 1, 1)[0] == (0 as uint32);
+}
+
 test "whenSettled runs at once for an entry that is already settled, and nothing stays awaited" {
 	const entry = loadImage(FIXTURE);
 	await settled(entry);

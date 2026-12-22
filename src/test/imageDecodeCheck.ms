@@ -1,6 +1,7 @@
 import {
 	decodeImage, decodeAnimation, imageFormatOf, ImageError, ImageFormat, Pixels, DecodedAnimation,
 } from "../assets/image";
+import { turnedUpright } from "../assets/exif";
 import {
 	COLOR_GREY_ALPHA,
 	COLOR_RGB,
@@ -101,6 +102,67 @@ test "what is no known format, what does not decode and what is too large say wh
 	const wide = decodeImage(pngOf(16385, 1, 8, COLOR_GREY_ALPHA, [], 0, []));
 	assert !wide.ok;
 	if (!wide.ok) { assert wide.error == ImageError.TooLarge; }
+}
+
+// A TIFF block holding the Orientation tag alone, as a camera writes one.
+function orientationBlock(orientation: int32, littleEndian: boolean): int32[] {
+	return littleEndian
+		? [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0]
+		: [0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0];
+}
+
+function insertedAt(bytes: Readonly<Span<uint8>>, at: int32, more: int32[]): Vec<uint8> {
+	let out: Vec<uint8> = [];
+	for (let i: int32 = 0; i < at; i++) { out.push(bytes[i]); }
+	for (const byte of more) { out.push(byte as uint8); }
+	for (let i = at; i < (bytes.length as int32); i++) { out.push(bytes[i]); }
+	return out;
+}
+
+function exifJpeg(block: int32[]): Vec<uint8> {
+	return insertedAt(twoBlockJpeg(), 2, [0xFF, 0xE1, 0, 8 + (block.length as int32), 0x45, 0x78, 0x69, 0x66, 0, 0, ...block]);
+}
+
+test "a picture stands as its camera held it, each orientation as Chrome draws it" {
+	const stored: Pixels = { pixels: [1, 2, 3, 4, 5, 6], width: 3, height: 2 };
+	const seen: uint32[][] = [
+		[1, 2, 3, 4, 5, 6], [3, 2, 1, 6, 5, 4], [6, 5, 4, 3, 2, 1], [4, 5, 6, 1, 2, 3],
+		[1, 4, 2, 5, 3, 6], [4, 1, 5, 2, 6, 3], [6, 3, 5, 2, 4, 1], [3, 6, 2, 5, 1, 4],
+	];
+	for (let orientation: int32 = 1; orientation <= 8; orientation++) {
+		const upright = turnedUpright(stored, orientation);
+		assert upright.width == (orientation >= 5 ? 2 : 3) && upright.height == (orientation >= 5 ? 3 : 2);
+		for (let i = 0; i < 6; i++) { assert upright.pixels[i] == seen[orientation - 1][i]; }
+	}
+}
+
+test "decodeImage turns a phone's JPEG and PNG upright, in either byte order" {
+	for (const littleEndian of [true, false]) {
+		const turned = decodeImage(exifJpeg(orientationBlock(6, littleEndian)));
+		assert turned.ok;
+		if (!turned.ok) { return; }
+		assert turned.value.width == 8 && turned.value.height == 16;
+		assert near(turned.value.pixels[3 * 8 + 3], 200, 100, 50);
+		assert near(turned.value.pixels[12 * 8 + 3], 40, 160, 220);
+		const chunk: int32[] = [0, 0, 0, 26, 0x65, 0x58, 0x49, 0x66, ...orientationBlock(3, littleEndian), 0, 0, 0, 0];
+		const plain = decodeImage(rgbaPng());
+		const flipped = decodeImage(insertedAt(rgbaPng(), 33, chunk));
+		assert plain.ok && flipped.ok;
+		if (!plain.ok || !flipped.ok) { return; }
+		for (let i = 0; i < 4; i++) { assert flipped.value.pixels[i] == plain.value.pixels[3 - i]; }
+	}
+}
+
+test "an Exif block cut short or naming no orientation leaves the picture as stored" {
+	const whole = orientationBlock(6, true);
+	for (let kept: int32 = 0; kept < 22; kept++) {
+		const cut = decodeImage(exifJpeg(whole.slice(0, kept)));
+		assert cut.ok && cut.value.width == 16 && cut.value.height == 8;
+	}
+	for (const strange of [0, 9, 255]) {
+		const stored = decodeImage(exifJpeg(orientationBlock(strange, true)));
+		assert stored.ok && stored.value.width == 16;
+	}
 }
 
 test "a refused image after a decoded one answers its own refusal and nothing stale" {
