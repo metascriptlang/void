@@ -22,7 +22,14 @@ export type DracoDecoder = Sendable<(
 ) => Result<DracoMesh, string>>;
 
 let decoder: DracoDecoder | null = null;
+let codec: string | null = null;
 
-export function decodeDracoWith(decode: DracoDecoder): void { decoder = decode; }
+// `named` as for decodeMeshoptWith.
+export function decodeDracoWith(decode: DracoDecoder, named: string): void {
+	decoder = decode;
+	codec = named;
+}
 
 export function dracoDecoder(): DracoDecoder | null { return decoder; }
+
+export function dracoCodec(): string | null { return codec; }

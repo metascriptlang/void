@@ -34,8 +34,8 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:- blockImage:- gltfBlocks:-"
-WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks skinJoints"
+	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:-"
+WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints"
 # name:file, a file a check fetches from beside its page.
 WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	gltfLoad:tests/fixtures/gltf/texturedScene.glb gltfLoad:tests/fixtures/gltf/texturedSplit.gltf
@@ -43,7 +43,12 @@ WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	blockImage:tests/fixtures/ktx2/gradientBc1.ktx2 blockImage:tests/fixtures/ktx2/gradientBc1Zlib.ktx2
 	blockImage:tests/fixtures/ktx2/gradientEtc2.ktx2 blockImage:tests/fixtures/ktx2/cut.ktx2
 	gltfBlocks:tests/fixtures/gltf/blockWall.gltf gltfBlocks:tests/fixtures/gltf/blockWall.glb
-	gltfBlocks:tests/fixtures/ktx2/gradientBc1.ktx2"
+	gltfBlocks:tests/fixtures/ktx2/gradientBc1.ktx2
+	gltfOffFrame:tests/fixtures/gltf/texturedScene.glb gltfOffFrame:tests/fixtures/gltf/texturedSplit.gltf
+	gltfOffFrame:tests/fixtures/gltf/texturedSplit.bin gltfOffFrame:tests/fixtures/gltf/texturedSplit.png
+	gltfOffFrame:tests/fixtures/gltf/meshopt/morphXor.glb
+	gltfOffFrame:tests/fixtures/gltf/draco/sequentialRaw.gltf
+	gltfOffFrame:tests/fixtures/gltf/draco/sequentialRaw.drc"
 copyWebFiles() {
 	for file in $WEB_FILES; do
 		if [ "${file%%:*}" = "$1" ]; then cp "${file#*:}" "$2/"; fi

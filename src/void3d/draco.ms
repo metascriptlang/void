@@ -15,7 +15,7 @@ import { DracoReader, dracoSymbols, signedOf } from "./dracoEntropy";
 import { DracoCorners, DracoOrder, DracoSeams, DracoTriangles, dracoByDegree, dracoDepthFirst } from "./dracoConnectivity";
 import { DRACO_POSITION, DracoPlace, DracoValues } from "./dracoAttributes";
 
-export function useDraco(): void { decodeDracoWith(decodeDraco); }
+export function useDraco(): void { decodeDracoWith(decodeDraco, "gltfWorker.ms -d:voidGltfDraco"); }
 
 const HEADER = "DRACO";
 const TRIANGLES: int32 = 1;

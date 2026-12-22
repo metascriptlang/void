@@ -9,10 +9,11 @@ import { FileEntry, evictFile, loadFile, percentDecoded, prefetchFile, releaseFi
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { ImageEntry, imageCache, loadImage, loadImageIn, prefetchImages, releaseImage } from "../assets/imageLoad";
 import {
-	GltfData, GltfDocument, GltfFile, GltfImageSource, GltfImages, GltfInputs, GltfMaterialImport, GltfRead, bufferUris,
-	describe, gltfInputs, openDocument, readDocument,
+	GltfData, GltfDocument, GltfFile, GltfImageSource, GltfImages, GltfMaterialImport, GltfRead, bufferUris, describe,
+	gltfInputs, importOf, openDocument, readDocument,
 } from "./gltf";
-import { GltfCrossing, owned, shared } from "./gltfCrossing";
+import { shared } from "./gltfCrossing";
+import { Pooled, pooled } from "./gltfPooled";
 
 // A URI of the document at `url`, resolved beside it (RFC 3986 §5.3, for the forms glTF writes).
 function besideOf(url: string, uri: string): string {
@@ -72,10 +73,17 @@ struct GltfBufferFile {
 
 // The page decodes an image a glTF spells as base64 too; elsewhere it is decoded with the document.
 when (emcc) {
+	import {
+		GltfJobState, addGltfBuffer, dropGltfJob, gltfAnswer, gltfJobError, gltfJobState, openGltfJob, sendGltfJob,
+	} from "./gltfWorkers";
+
 	const LEFT = GltfImages.Left;
 } else {
 	const LEFT = GltfImages.LeftUnlessInline;
 }
+
+// A --target=js program has no Worker to decode in: the packaging step cannot ship one with it.
+when (js) { const ON_FRAME = true; } else { const ON_FRAME = false; }
 
 function openedImage(file: FileEntry, url: string, image: GltfImageSource, binaryStart: int32, queued: boolean): ImageEntry {
 	if (image.uri.startsWith("data:")) { return loadImage(image.uri); }
@@ -84,24 +92,6 @@ function openedImage(file: FileEntry, url: string, image: GltfImageSource, binar
 		return queued ? prefetchImages([beside])[0] : loadImage(beside);
 	}
 	return loadImageIn(file, `${url}#Image${image.index}`, binaryStart + image.offset, image.length, image.mime);
-}
-
-// What a pool thread made of a document: why it cannot be read, else the buffer files it names when
-// it was handed none, else all of it.
-struct Pooled {
-	why: string;
-	buffers: string[];
-	crossing: GltfCrossing | null;
-}
-
-function pooled(bytes: Readonly<Span<uint8>>, url: string, materials: GltfMaterialImport, inputs: Readonly<GltfInputs>): Pooled {
-	const opened = openDocument(bytes, url);
-	if (!opened.ok) { return { why: opened.error.describe(), buffers: [], crossing: null }; }
-	const buffers = inputs.files === null ? bufferUris(opened.value, inputs.meshopt) : [];
-	if (buffers.length > 0) { return { why: "", buffers: buffers, crossing: null }; }
-	let read = readDocument(opened.value, bytes, url, materials, inputs);
-	if (!read.ok) { return { why: read.error.describe(), buffers: [], crossing: null }; }
-	return { why: "", buffers: [], crossing: owned(read.value) };
 }
 
 when (hcr || voidLiveAssets) {
@@ -129,13 +119,15 @@ export class GltfEntry extends LoadEntry {
 	private file: FileEntry | null;
 	private document: GltfDocument | null = null;
 	private buffers: GltfBufferFile[] = [];
-	private onPool: boolean = false;
+	private onFrame: boolean = ON_FRAME;
+	private away: boolean = false;
+	private job: int32 = 0;
 	private pooled: Pooled | null = null;
 	images: ImageEntry[] = [];
 
 	constructor(url: string, materials: GltfMaterialImport, queued: boolean) {
 		super(url);
-		this.materials = materials;
+		this.materials = importOf(materials);
 		this.queued = queued;
 		this.file = queued ? prefetchFile(url) : loadFile(url);
 	}
@@ -203,34 +195,71 @@ export class GltfEntry extends LoadEntry {
 		return state == LoadState.Ready;
 	}
 
-	// Answers whether the document is decoded: not while a buffer it names is on its way.
+	// Answers whether the document is decoded: not while another thread has it, nor while a buffer it names
+	// is on its way.
 	private decode(file: FileEntry): boolean {
-		when (!emcc && !js) {
-			const done = this.pooled;
-			if (done === null) {
-				if (!this.onPool) { this.readOnPool(file, null); }
-				return false;
+		when (emcc) {
+			this.hear();
+			if (this.state != LoadState.Pending) { return false; }
+		}
+		if (this.onFrame) { return this.decodeOnFrame(file); }
+		if (this.away) { return false; }
+		let done = move this.pooled;
+		if (done === null) {
+			if (this.buffersArrived()) { this.sendAway(file, this.buffers.length > 0); }
+			return false;
+		}
+		if (done.why != "") { this.fail(done.why); return false; }
+		if (done.buffers.length > 0) { this.loadBuffers(done.buffers); return false; }
+		if (done.crossing === null) { unreachable; }
+		let read = shared(done.crossing);
+		this.take(read, file);
+		return true;
+	}
+
+	private sendAway(file: FileEntry, buffers: boolean): void {
+		this.away = true;
+		when (emcc) {
+			const job = openGltfJob(this.url, this.materials, file);
+			if (buffers) {
+				for (const buffer of this.buffers) { addGltfBuffer(job, buffer.uri, buffer.file); }
 			}
-			if (done.why != "") { this.fail(done.why); return false; }
-			if (done.buffers.length > 0) {
-				if (this.buffers.length == 0) { this.loadBuffers(done.buffers); }
-				if (!this.buffersArrived()) { return false; }
-				this.pooled = null;
-				this.readOnPool(file, this.bufferFiles());
-				return false;
-			}
-			let crossing = done.crossing;
-			if (crossing === null) { unreachable; }
-			this.take(shared(crossing), file);
-			return true;
+			sendGltfJob(job);
+			this.job = job;
 		} else {
+			this.readOnPool(file, buffers ? this.bufferFiles() : null);
+		}
+	}
+
+	// Takes what the page's Worker answered.
+	private hear(): void {
+		when (emcc) {
+			const job = this.job;
+			if (job == 0) { return; }
+			const state = gltfJobState(job);
+			if (state == GltfJobState.OnItsWay) { return; }
+			this.job = 0;
+			this.away = false;
+			if (state == GltfJobState.Answered) { this.pooled = gltfAnswer(job); }
+			if (state == GltfJobState.OnFrame) { this.onFrame = true; }
+			const why = state == GltfJobState.Stopped ? gltfJobError(job) : "";
+			dropGltfJob(job);
+			if (why != "") { this.fail(`its decoder stopped: ${why}`); }
+		}
+	}
+
+	private decodeOnFrame(file: FileEntry): boolean {
+		when (emcc || js) {
+			if (this.document !== null && !this.buffersArrived()) { return false; }
 			const bytes = file.bytes();
 			const document = this.document ?? this.open(bytes);
 			if (document === null || !this.buffersArrived()) { return false; }
-			const read = readDocument(document, bytes, this.url, this.materials, gltfInputs(this.bufferFiles(), LEFT));
+			let read = readDocument(document, bytes, this.url, this.materials, gltfInputs(this.bufferFiles(), LEFT));
 			if (!read.ok) { this.fail(read.error.describe()); return false; }
 			this.take(read.value, file);
 			return true;
+		} else {
+			return false;
 		}
 	}
 
@@ -238,13 +267,12 @@ export class GltfEntry extends LoadEntry {
 	// its load task, server/mod.rs:418 @451aa55b1).
 	private async readOnPool(file: FileEntry, files: Vec<GltfFile> | null): Promise<void> {
 		when (!emcc && !js) {
-			this.onPool = true;
 			const own = file.bytes().slice();
 			const url = this.url;
 			const materials = this.materials;
 			const inputs = gltfInputs(files, LEFT);
 			const done = await spawn((): Pooled => pooled(own, url, materials, inputs));
-			this.onPool = false;
+			this.away = false;
 			if (this.file !== null) { this.pooled = done; }
 		}
 	}
@@ -254,7 +282,7 @@ export class GltfEntry extends LoadEntry {
 		const opened = openDocument(bytes, this.url);
 		if (!opened.ok) { this.fail(opened.error.describe()); return null; }
 		this.document = opened.value;
-		this.loadBuffers(bufferUris(opened.value));
+		if (this.buffers.length == 0) { this.loadBuffers(bufferUris(opened.value)); }
 		return opened.value;
 	}
 
@@ -280,8 +308,8 @@ export class GltfEntry extends LoadEntry {
 		return files;
 	}
 
-	// Opens each image the decode left once, however many textures share it.
-	private take(read: GltfRead, file: FileEntry): void {
+	// Takes the data out of `read`, and opens each image it left once, however many textures share it.
+	private take(ref read: GltfRead, file: FileEntry): void {
 		const opened = new Map<int32, ImageEntry>();
 		let textureImages: Vec<ImageEntry | null> = [];
 		for (const image of read.left) {
@@ -293,9 +321,9 @@ export class GltfEntry extends LoadEntry {
 			}
 			textureImages.push(entry);
 		}
-		let data = read.data;
+		let data = move read.data;
 		data.textureImages = textureImages;
-		this.data = data;
+		this.data = move data;
 		this.letGoOfFiles();
 	}
 
@@ -310,6 +338,10 @@ export class GltfEntry extends LoadEntry {
 		this.file = null;
 		this.document = null;
 		this.pooled = null;
+		when (emcc) {
+			if (this.job != 0) { dropGltfJob(this.job); }
+			this.job = 0;
+		}
 		const buffers = this.buffers;
 		this.buffers = [];
 		if (file !== null) { releaseFile(file); }
@@ -329,7 +361,7 @@ function outdateDocument(url: string): void {
 
 // The loaded documents of one material import by URL: peek, evict, limitIdle (0 at first), clearIdle.
 export function gltfCache(materials: GltfMaterialImport = GltfMaterialImport.Legacy): LoadTable<GltfEntry> {
-	return materials == GltfMaterialImport.Pbr ? pbr : legacy;
+	return materials == GltfMaterialImport.Legacy ? legacy : pbr;
 }
 
 when (hcr || voidLiveAssets) {

@@ -28,6 +28,9 @@ export function resolveUrls(resolve: (url: string) => string): void {
 	resolver = resolve;
 }
 
+// Where `url` is fetched, for what a page loads itself, such as the program of a Worker.
+export function resolvedUrl(url: string): string { return resolver(url); }
+
 // What a request for a file says beside its URL, named as fetch names it (three.js Loader
 // setRequestHeader and setWithCredentials @61de141, Godot HTTPRequest.timeout @e7cfa29).
 export interface FileRequest {

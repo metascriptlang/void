@@ -9,7 +9,7 @@
 
 import { MeshoptError, MeshoptFilter, MeshoptMode, decodeMeshoptWith } from "./gltfPackedView";
 
-export function useMeshopt(): void { decodeMeshoptWith(decodeMeshopt); }
+export function useMeshopt(): void { decodeMeshoptWith(decodeMeshopt, "gltfWorker.ms -d:voidGltfMeshopt"); }
 
 const VERTEX_HEADER: int32 = 0xa0;
 const INDEX_HEADER: int32 = 0xe0;

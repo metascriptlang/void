@@ -61,7 +61,7 @@ build() {
 			--output="$out/$NAME.js" --depfile="$out/inputs.d" >"$LOG_DIR/void_web_$target.log" 2>&1 || true
 		if grep -q "Built" "$LOG_DIR/void_web_$target.log" && [ -f "$out/$NAME.wasm" ]; then
 			# A page may lie in $DEST (void2d.html) or beside the program (the golden and bench pages).
-			"$SHIP" "$out/inputs.d" "$out/$NAME.js" "$out/shipped" >>"$LOG_DIR/void_web_$target.log" 2>&1 \
+			"$SHIP" "$out/inputs.d" "$out/$NAME.js" "$out/shipped" "--msc=$MSC" >>"$LOG_DIR/void_web_$target.log" 2>&1 \
 				|| { echo "$target packaging FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
 			mkdir -p "$dest/assets" "$DEST/assets"
 			cp "$out/shipped/$NAME.js" "$out/shipped/$NAME.wasm" "$dest/"

@@ -24,10 +24,19 @@ export type MeshoptDecoder = Sendable<(
 ) => Result<void, MeshoptError>>;
 
 let decoder: MeshoptDecoder | null = null;
+let codec: string | null = null;
 
-export function decodeMeshoptWith(decode: MeshoptDecoder): void { decoder = decode; }
+// `named` says how a page's Worker gets the same decoder, "gltfWorker.ms -d:<the define it is built
+// with>": the packaging step reads it in the program (loader/shipAssets.ms). With any other name the
+// page decodes on the frame.
+export function decodeMeshoptWith(decode: MeshoptDecoder, named: string): void {
+	decoder = decode;
+	codec = named;
+}
 
 export function meshoptDecoder(): MeshoptDecoder | null { return decoder; }
+
+export function meshoptCodec(): string | null { return codec; }
 
 export function meshoptMode(name: string): MeshoptMode | null {
 	return match (name) {

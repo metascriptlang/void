@@ -27,5 +27,8 @@ export function shippedProgram(o: ShippedProgramOptions): LazyPath {
 	const ship = systemCommand([tool]);
 	ship.addFileArg(inputs);
 	ship.addFileArg(program);
-	return ship.addPrefixedOutputDirectoryArg("", "shipped");
+	const shipped = ship.addPrefixedOutputDirectoryArg("", "shipped");
+	ship.addArgs([`--msc=${mscExe()}`]);
+	ship.addPrefixedDepFileOutputArg("--depfile=", "shipped.d");
+	return shipped;
 }
