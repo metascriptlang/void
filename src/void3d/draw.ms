@@ -1538,7 +1538,7 @@ export function keepsItsUniforms(this context: DrawContext, id: MaterialId): boo
 }
 
 export function keepsItsTexture(this context: DrawContext, id: MaterialId): boolean {
-	const material: Material = context.materials[id.index];
+	const material: Borrow<Material> = context.materials[id.index];
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		const held: TextureId = context.materialTextures[id.index * MATERIAL_TEXTURE_ROLES + role];
 		if (material.textureOf(role) != held) { return false; }

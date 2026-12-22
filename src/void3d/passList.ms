@@ -699,12 +699,12 @@ export function drawPassList(
 	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
 		const index: int32 = order[i];
 		const program: ProgramKey = items[index].programOf(drawn);
-		const material: Material = context.materials[items[index].material.index];
+		const pass: RenderState = context.materials[items[index].material.index].pass;
 		const end: int32 = i + context.listCounts[batch];
 		if (end - i == 1) {
-			drawItemWith(context, items[index], program, material.pass, targets, globals, scene);
+			drawItemWith(context, items[index], program, pass, targets, globals, scene);
 		} else {
-			drawBatchWith(context, items, order[i..end], program, material.pass,
+			drawBatchWith(context, items, order[i..end], program, pass,
 				targets, globals, scene, culls !== null);
 		}
 		i = end;
@@ -742,16 +742,16 @@ function drawKeptList(
 	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
 		const index: int32 = order[i];
 		const program: ProgramKey = items[index].programOf(drawn);
-		const material: Material = context.materials[items[index].material.index];
+		const pass: RenderState = context.materials[items[index].material.index].pass;
 		const end: int32 = i + context.listCounts[batch];
 		const kept: ProgramKey | null = alone(items[index]) ? program.residentOf() : null;
 		if (kept !== null) {
-			drawKeptBatch(context, items[index], end - i, base + i * 4, kept, material.pass,
+			drawKeptBatch(context, items[index], end - i, base + i * 4, kept, pass,
 				targets, globals, scene, resident.buffer);
 		} else if (end - i == 1) {
-			drawItemWith(context, items[index], program, material.pass, targets, globals, scene);
+			drawItemWith(context, items[index], program, pass, targets, globals, scene);
 		} else {
-			drawBatchWith(context, items, order[i..end], program, material.pass,
+			drawBatchWith(context, items, order[i..end], program, pass,
 				targets, globals, scene, true);
 		}
 		i = end;

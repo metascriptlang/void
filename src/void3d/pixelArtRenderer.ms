@@ -815,7 +815,7 @@ function rampsHaveLevels(
 ): boolean {
 	for (const item of items) {
 		if (!context.hasMaterial(item.material)) { continue; }
-		const material: Material = context.materials[item.material.index];
+		const material: Borrow<Material> = context.materials[item.material.index];
 		if (!context.keepsItsUniforms(item.material)) { continue; }
 		const drawn: Result<ProgramKey, ProgramError> =
 			drawnIn(material.program, preset, shadowed);

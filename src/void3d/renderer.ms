@@ -1180,17 +1180,9 @@ export function drawPhase(
 			"the scene depth is what it tests");
 		unreachable;
 	}
-	const list: PassList = match (phase) {
-		Phase.Opaque => renderer.opaque,
-		Phase.Alpha => renderer.alpha,
-		Phase.Additive => renderer.additive,
-		Phase.BeforeToneMap => renderer.beforeToneMap,
-		Phase.AfterToneMap => renderer.afterToneMap,
-		Phase.Overlay => renderer.overlay,
-		Phase.Decal | Phase.DecalAfterToneMap => { unreachable; },
-	};
+	const count: int32 = renderer.phaseCount(phase);
 	drawPassList(
-		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items,
+		renderer.context, renderer.listOf(phase).indices[0..count], renderer.listOf(phase).bins[0..count], items,
 		renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
 		sceneTextureOf(renderer), renderer.frameCulls, renderer.resident,
 	);
@@ -1234,9 +1226,9 @@ export function drawDecals(
 	const scene: SceneTexture = {
 		...sceneTextureOf(renderer), depthView: depthView, depthSampler: depthSampler,
 	};
-	const list: PassList = phase == Phase.Decal ? renderer.decal : renderer.decalAfterToneMap;
+	const count: int32 = renderer.phaseCount(phase);
 	drawPassList(
-		renderer.context, list.indices[0..list.count], list.bins[0..list.count], items,
+		renderer.context, renderer.listOf(phase).indices[0..count], renderer.listOf(phase).bins[0..count], items,
 		renderer.drawn, targets,
 		renderer.sceneGlobals, scene, renderer.frameCulls, renderer.resident,
 	);
@@ -1245,16 +1237,20 @@ export function drawDecals(
 // How many items of `phase` the frame beginFrame accepted draws, after culling.
 export function phaseCount(this renderer: Renderer, phase: Phase): int32 {
 	if (renderer.closed) { stopOnClosed("phaseCount"); }
-	return match (phase) {
-		Phase.Opaque => renderer.opaque.count,
-		Phase.Alpha => renderer.alpha.count,
-		Phase.Additive => renderer.additive.count,
-		Phase.Decal => renderer.decal.count,
-		Phase.DecalAfterToneMap => renderer.decalAfterToneMap.count,
-		Phase.BeforeToneMap => renderer.beforeToneMap.count,
-		Phase.AfterToneMap => renderer.afterToneMap.count,
-		Phase.Overlay => renderer.overlay.count,
-	};
+	return renderer.listOf(phase).count;
+}
+
+function listOf(this renderer: Renderer, phase: Phase): Borrow<PassList> {
+	match (phase) {
+		Phase.Opaque => { return renderer.opaque; },
+		Phase.Alpha => { return renderer.alpha; },
+		Phase.Additive => { return renderer.additive; },
+		Phase.Decal => { return renderer.decal; },
+		Phase.DecalAfterToneMap => { return renderer.decalAfterToneMap; },
+		Phase.BeforeToneMap => { return renderer.beforeToneMap; },
+		Phase.AfterToneMap => { return renderer.afterToneMap; },
+		Phase.Overlay => { return renderer.overlay; },
+	}
 }
 
 // ScreenFx.render: `material` (a Fullscreen-layout material of the renderer's context, drawn
@@ -1289,7 +1285,7 @@ function pairProgram(
 ): Result<ProgramKey, RendererError> {
 	const context: DrawContext = renderer.context;
 	if (!context.hasMaterial(id)) { return Result.err(materialError(context, id)); }
-	const material: Material = context.materials[id.index];
+	const material: Borrow<Material> = context.materials[id.index];
 	if (material.pass.stencil !== null && !renderer.depthStencil) {
 		return Result.err(RendererError.StencilTarget);
 	}

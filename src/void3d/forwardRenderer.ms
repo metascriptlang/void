@@ -800,7 +800,7 @@ function outlinePhases(
 ): ForwardError | null {
 	for (const item of items) {
 		if (!context.hasMaterial(item.material)) { continue; }
-		const material: Material = context.materials[item.material.index];
+		const material: Borrow<Material> = context.materials[item.material.index];
 		if (material.phase == Phase.Opaque) {
 			if (material.pass.blends()) { return ForwardError.OutlineBlendedOpaque; }
 			if (!material.pass.depthWrite ||
