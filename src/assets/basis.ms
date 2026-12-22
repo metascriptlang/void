@@ -44,7 +44,7 @@ function imageOf(format: BlockFormat, header: Readonly<Ktx2Header>, blocks: uint
 }
 
 function uastcFormat(header: Readonly<Ktx2Header>, targets: Readonly<BasisTargets>): BlockFormat {
-	if (!isWholeBlocks(header)) { return BlockFormat.Rgba8; }
+	if (!isWholeBlocks(header.width, header.height)) { return BlockFormat.Rgba8; }
 	if (targets.bc7) { return BlockFormat.Bc7; }
 	return targets.astc4x4 ? BlockFormat.Astc4x4 : BlockFormat.Rgba8;
 }
@@ -81,7 +81,7 @@ function uastcImage(blocks: uint8[], header: Readonly<Ktx2Header>, targets: Read
 }
 
 function etc1sFormat(header: Readonly<Ktx2Header>, hasAlpha: boolean, targets: Readonly<BasisTargets>): BlockFormat {
-	if (!isWholeBlocks(header)) { return BlockFormat.Rgba8; }
+	if (!isWholeBlocks(header.width, header.height)) { return BlockFormat.Rgba8; }
 	if (targets.bc7) { return BlockFormat.Bc7; }
 	if (!targets.etc2) { return BlockFormat.Rgba8; }
 	return hasAlpha ? BlockFormat.Etc2Rgba8 : BlockFormat.Etc2Rgb8;

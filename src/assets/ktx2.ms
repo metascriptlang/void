@@ -167,8 +167,8 @@ export function chainBytes(format: BlockFormat, header: Readonly<Ktx2Header>): i
 }
 
 // A GPU takes blocks only for a whole number of them (Dawn Texture.cpp:430-441 @da6952f30).
-export function isWholeBlocks(header: Readonly<Ktx2Header>): boolean {
-	return header.width % BLOCK_SIDE == 0 && header.height % BLOCK_SIDE == 0;
+export function isWholeBlocks(width: int32, height: int32): boolean {
+	return width % BLOCK_SIDE == 0 && height % BLOCK_SIDE == 0;
 }
 
 function fullChain(width: int32, height: int32): int32 {
@@ -177,14 +177,17 @@ function fullChain(width: int32, height: int32): int32 {
 	return levels;
 }
 
-function headerOf(file: Readonly<Span<uint8>>): Result<Ktx2Header, Ktx2Error> {
+function headerOf(file: Readonly<Span<uint8>>, inBlocks: boolean): Result<Ktx2Header, Ktx2Error> {
 	const width = word(file, 20);
 	const height = word(file, 24);
 	const depth = word(file, 28);
 	const layers = word(file, 32);
 	const faces = word(file, 36);
 	if (depth != 0 || layers < 0 || layers > 1 || faces != 1) { return Result.err(Ktx2Error.NotFlat); }
-	if (width <= 0 || height <= 0 || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) { return Result.err(Ktx2Error.BadSize); }
+	if (width <= 0 || height <= 0 || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE ||
+		(inBlocks && !isWholeBlocks(width, height))) {
+		return Result.err(Ktx2Error.BadSize);
+	}
 	// 0 asks the reader to make the mips, which blocks do not allow.
 	const levels = Math.max(1, word(file, 40));
 	if (word(file, 40) < 0 || levels > fullChain(width, height) ||
@@ -263,12 +266,11 @@ export function readKtx2(
 ): Result<BlockImage, Ktx2Error> {
 	if (!isKtx2(file) || file.length < LEVEL_INDEX) { return Result.err(Ktx2Error.NotKtx2); }
 	const vkFormat = word(file, 12);
-	const header = try headerOf(file);
+	const header = try headerOf(file, vkFormat != 0);
 	if (vkFormat == 0) {
 		return codecs === null ? Result.err(Ktx2Error.BasisUniversal) : readBasis(file, header, codecs);
 	}
 	const format = try blockFormat(vkFormat);
-	if (!isWholeBlocks(header)) { return Result.err(Ktx2Error.BadSize); }
 	const blocks = try unpackedLevels(file, header, format, codecs);
 	return Result.ok({ format: format, width: header.width, height: header.height, levels: header.levels, blocks: blocks });
 }
