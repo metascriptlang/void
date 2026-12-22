@@ -1265,6 +1265,17 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	const half = input.vLocalHalf.zw;
 	const aa = input.vUvAa.z;
 	const mode = (input.vUvAa.w + 0.5) as int32;
+	const extra = input.vExtra;
+	const radiiIn = input.vRadii;
+	const filled = mode == 0 && input.vParams0.y > 0.5;
+	const shadowed = !filled && extra.w > 0.0;
+	const borderless = max(max(input.vBorders.x, input.vBorders.y),
+		max(input.vBorders.z, input.vBorders.w)) <= 0.0;
+	const unrounded = max(max(radiiIn.x, radiiIn.y), max(radiiIn.z, radiiIn.w)) <= 0.0;
+	if (mode == 0 && !filled && !shadowed && borderless && unrounded) {
+		const alpha = input.vFill.w * coverageFromDistance(roundedRectDistance(p, half, 0.0), aa);
+		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
+	}
 	if (mode == 3) {
 		const radii = clamp(input.vBorders, vec4f(0.0), vec4f(min(half.x, half.y)));
 		const coverage = coverageFromDistance(
@@ -1293,8 +1304,6 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		const alpha = input.vFill.w * coverage;
 		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
 	}
-	const extra = input.vExtra;
-	const radiiIn = input.vRadii;
 	if (mode == 1) {
 		// A standalone drop or inset shadow. The box's half extents and blur ride in the borders
 		// lane and the emitter inflates the quad (3 sigma plus offset plus spread for a drop,
@@ -1321,39 +1330,45 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	// nothing for an inset. vParams1 = (offsetX, offsetY, sigma, inset) while vExtra.a > 0, vExtra
 	// the shadow colour; the margin is one contract with render.ms, as aaWidthForAffine is.
 	let halfBox = half;
-	const filled = mode == 0 && input.vParams0.y > 0.5;
-	const shadowed = !filled && extra.w > 0.0;
-	const borderless = max(max(input.vBorders.x, input.vBorders.y),
-		max(input.vBorders.z, input.vBorders.w)) <= 0.0;
-	const unrounded = max(max(radiiIn.x, radiiIn.y), max(radiiIn.z, radiiIn.w)) <= 0.0;
-	if (mode == 0 && !filled && !shadowed && input.vParams0.x <= 0.5 && borderless && unrounded) {
-		const alpha = input.vFill.w * coverageFromDistance(roundedRectDistance(p, half, 0.0), aa);
-		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
-	}
 	if (shadowed && input.vParams1.w <= 0.5) {
 		halfBox = half - (vec2f(3.0 * input.vParams1.z) + abs(input.vParams1.xy));
 	}
 	const r = cornerRadius(p, radiiIn);
+	const borders = max(input.vBorders, vec4f(0.0));
+	if (mode == 0 && !shadowed) {
+		// GPUI's fast path for a point only the background reaches (shaders.wgsl fs_quad @a923622):
+		// inside the straight borders and off the rounded corners. It takes the thicker of two
+		// opposite sides, since a side past the middle also covers points of the other half.
+		const deep = abs(p) - halfBox + vec2f(aa);
+		const thick = vec2f(max(borders.x, borders.z), max(borders.y, borders.w));
+		if (max(deep.x + thick.x, deep.y + thick.y) < 0.0 && min(deep.x, deep.y) + r < 0.0) {
+			const fill = filled ? boxFillAt(input, p, halfBox, aa) : input.vFill;
+			return withEffect(b, vec4f(fill.xyz * fill.w, fill.w), vec3f(1.0));
+		}
+	}
 	const dOuter = roundedRectDistance(p, halfBox, r);
 	// The border's inner edge is the outer rect inset per side, which moves its centre when two
-	// opposite widths differ; each corner radius shrinks by the thicker side touching it.
-	const borders = max(input.vBorders, vec4f(0.0));
+	// opposite widths differ. CSS's inner corner keeps the outer arc's centre: a circle of what the
+	// side leaves of the radius, an ellipse where its two sides differ.
 	const inset = vec2f(borders.x + borders.z, borders.y + borders.w) * 0.5;
-	const shift = vec2f(borders.x - borders.z, borders.y - borders.w) * 0.5;
-	const innerRadii = max(radiiIn - vec4f(
-		max(borders.x, borders.y),
-		max(borders.y, borders.z),
-		max(borders.z, borders.w),
-		max(borders.w, borders.x),
-	), vec4f(0.0));
-	const innerPoint = p - shift;
-	const dInner = roundedRectDistance(
-		innerPoint, max(halfBox - inset, vec2f(0.0)), cornerRadius(innerPoint, innerRadii));
+	const innerPoint = p - vec2f(borders.x - borders.z, borders.y - borders.w) * 0.5;
+	const innerHalf = max(halfBox - inset, vec2f(0.0));
+	const even = borders.x == borders.y && borders.y == borders.z && borders.z == borders.w;
+	let dInner = roundedRectDistance(innerPoint, innerHalf, even ? max(r - borders.x, 0.0) : 0.0);
+	if (!even && !unrounded) {
+		const sides = vec2f(p.x < 0.0 ? borders.x : borders.z, p.y < 0.0 ? borders.y : borders.w);
+		const arc = min(r, min(halfBox.x, halfBox.y));
+		const q = abs(p) - (halfBox - vec2f(arc));
+		const bend = vec2f(arc) - sides;
+		if (min(min(q.x, q.y), min(bend.x, bend.y)) > 0.0) {
+			dInner = sides.x == sides.y ? length(q) - bend.x : ellipseDistance(q, bend);
+		}
+	}
 	// Area fractions, not a blend factor: the border covers the ring between the outer and the inner
 	// edge, so a zero-width border has zero area (snap/zeroBorder: zero stays zero), and the fill the
 	// inner rect plus what a dash gap or a translucent border colour lets through of the ring.
 	const outer = coverageFromDistance(dOuter, aa);
-	let inner = coverageFromDistance(dInner, aa);
+	const inner = coverageFromDistance(dInner, aa);
 	let ring = max(outer - inner, 0.0);
 	let under = inner;
 	let fill = filled ? boxFillAt(input, p, halfBox, aa) : input.vFill;
@@ -1372,22 +1387,6 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		}
 		fill.w = fill.w * coverage;
 	} else {
-		// CSS's inner corner keeps the outer arc's centre, an ellipse where its two sides differ. The
-		// circle above is centred in the inset rect, the same point only while all four sides match.
-		if (!unrounded &&
-			(borders.x != borders.y || borders.y != borders.z || borders.z != borders.w)) {
-			const sides = vec2f(p.x < 0.0 ? borders.x : borders.z, p.y < 0.0 ? borders.y : borders.w);
-			const arc = min(r, min(halfBox.x, halfBox.y));
-			const q = abs(p) - (halfBox - vec2f(arc));
-			const bend = vec2f(arc) - sides;
-			let edge = roundedRectDistance(innerPoint, max(halfBox - inset, vec2f(0.0)), 0.0);
-			if (min(min(q.x, q.y), min(bend.x, bend.y)) > 0.0) {
-				edge = sides.x == sides.y ? length(q) - bend.x : ellipseDistance(q, bend);
-			}
-			inner = coverageFromDistance(edge, aa);
-			ring = max(outer - inner, 0.0);
-			under = inner;
-		}
 		// vParams0.x is 1 minus the border colour's own alpha, before the node's fades it, plus 2
 		// for dashes. The faded alpha would show the fill under an opaque border as a card fades.
 		if (input.vParams0.x > 0.0) {
