@@ -90,7 +90,8 @@ export function bind(
 	const made: SkinGeometry = {
 		pose: pose, source: copied(source), influences: move canonical,
 		mesh: copied(source), pending: copied(source), ready: false, revision: 0,
-		jointBoxes: [], boxJoints: [], bounds: Bounds3D.empty(), boundsReady: false, boundsRevision: 0,
+		jointBoxes: [], boxJoints: [], bounds: Bounds3D.empty(),
+		boundsReady: false, boundsRevision: 0,
 	};
 	made.fitJointBoxes();
 	return Result.ok(made);
@@ -138,8 +139,8 @@ function fitJointBoxes(this geometry: SkinGeometry): void {
 
 @inline function magnitude(a: float32): float32 { return a < 0.0 ? -a : a; }
 
-// Grows `bounds` by the box that holds the moved joint box (Arvo, Graphics Gems 1990). The answer is
-// finite only when every bound it wrote is: a comparison with NaN is false and would hide one.
+// Grows `bounds` by the box that holds the moved joint box (Arvo, Graphics Gems 1990). The answer
+// is finite only when every bound it wrote is: a comparison with NaN is false and would hide one.
 @inline function growByJointBox(
 	ref bounds: Bounds3D, m: Readonly<Mat4>, centre: Vec3, half: Vec3,
 ): float64 {
@@ -180,7 +181,8 @@ export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeome
 		const at: int32 = box * JOINT_BOX_FLOATS;
 		spread += growByJointBox(bounds, geometry.pose.jointMatrices[geometry.boxJoints[box]],
 			vec3(geometry.jointBoxes[at], geometry.jointBoxes[at + 1], geometry.jointBoxes[at + 2]),
-			vec3(geometry.jointBoxes[at + 3], geometry.jointBoxes[at + 4], geometry.jointBoxes[at + 5]));
+			vec3(geometry.jointBoxes[at + 3], geometry.jointBoxes[at + 4],
+				geometry.jointBoxes[at + 5]));
 	}
 	if (!Number.isFinite(spread)) { return Result.err(SkinGeometryError.NonFinite); }
 	geometry.bounds = bounds;

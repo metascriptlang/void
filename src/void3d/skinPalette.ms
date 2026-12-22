@@ -34,7 +34,7 @@ export function create(
 	return Result.ok(move palette);
 }
 
-// A float64 holds the sum of sixteen finite float32s, so the sum is finite exactly when they all are.
+// A float64 holds the sum of sixteen finite float32s, so it is finite exactly when they all are.
 @inline function isFinite(this m: Readonly<Mat4>): boolean {
 	const row1: float64 = ((m.m11 as float64) + m.m12) + ((m.m13 as float64) + m.m14);
 	const row2: float64 = ((m.m21 as float64) + m.m22) + ((m.m23 as float64) + m.m24);
@@ -48,7 +48,9 @@ export function create(
 		matrix.m34 == 0.0 && matrix.m44 == 1.0;
 }
 
-@inline function writeAffineColumns(this matrix: Readonly<Mat4>, output: Span<float32>, at: int32): void {
+@inline function writeAffineColumns(
+	this matrix: Readonly<Mat4>, output: Span<float32>, at: int32,
+): void {
 	output[at] = matrix.m11; output[at + 1] = matrix.m21;
 	output[at + 2] = matrix.m31; output[at + 3] = matrix.m41;
 	output[at + 4] = matrix.m12; output[at + 5] = matrix.m22;
@@ -67,8 +69,8 @@ export function paletteBlock(): Vec<float32> {
 	return move block;
 }
 
-// `jointMatrices[joint]` is `inverseBindMatrices[joint]` times the joint's affine world, and is finite only
-// when both are.
+// `jointMatrices[joint]` is `inverseBindMatrices[joint]` times the joint's affine world, and is
+// finite only when both are.
 export function checkPalette(
 	this palette: Readonly<SkinPalette>,
 	inverseBindMatrices: Readonly<Span<Mat4>>,
