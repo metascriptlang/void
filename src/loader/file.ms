@@ -1,9 +1,8 @@
-// Void Loader — a file's bytes by URL. One call reads what the program shipped, what it embedded and
-// what a server holds, told apart by the URL (Bevy's AssetSource, path.rs:107-136):
+// Void Loader — a file's bytes by URL. One call reads what the program shipped and what a
+// server holds, told apart by the URL (Bevy's AssetSource, path.rs:107-136):
 //
 //     "art/card.png"         beside the page in a browser, a path natively
 //     "https://…"            fetched; natively once the app called useHttpFiles (http.ms)
-//     "embedded://…"         put into the program by embeddedFile (embedded.ms)
 //     "data:…"               the bytes the URL spells out
 //     "blob:…"               bytes the app holds, named by createObjectURL
 //
@@ -11,7 +10,6 @@
 // into wasm; natively a path is read when asked.
 
 import { Buffer } from "std/core/buffer";
-import { EMBEDDED } from "./embedded";
 import { LoadEntry, LoadState, LoadTable } from "./load";
 
 // Chrome's connections per host on HTTP/1.1: more prefetches in flight only queue in the browser,
@@ -29,8 +27,6 @@ let resolver: (url: string) => string = (url: string): string => url;
 export function resolveUrls(resolve: (url: string) => string): void {
 	resolver = resolve;
 }
-
-const NOT_EMBEDDED = "no embeddedFile put it in the program";
 
 function hexDigit(code: int32): int32 {
 	if (code >= 48 && code <= 57) { return code - 48; }
@@ -67,10 +63,9 @@ function takeOutdated(url: string): boolean {
 
 when (emcc) {
 	import {
-		voidFileStart, voidFileOf, voidFileHurry, voidFileState, voidFileHttpStatus, voidFileProgress, voidFileSize,
+		voidFileStart, voidFileHurry, voidFileState, voidFileHttpStatus, voidFileProgress, voidFileSize,
 		voidFileCopy, voidFileDrop, voidObjectUrlMake, voidObjectUrlRevoke,
 	} from "./fileLoad.h";
-	import { voidEmbeddedBytes, voidEmbeddedSize } from "./embedded.h";
 
 	export class FileEntry extends LoadEntry {
 		// Names the file in the page's Module.voidFiles.
@@ -79,17 +74,7 @@ when (emcc) {
 		constructor(url: string, queued: boolean) {
 			super(url);
 			const revalidate = takeOutdated(url);
-			const resolved = resolver(url);
-			if (!resolved.startsWith(EMBEDDED)) {
-				this.source = voidFileStart(resolved, queued ? 1 : 0, PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, revalidate ? 1 : 0);
-				return;
-			}
-			const size = voidEmbeddedSize(resolved);
-			this.source = voidFileOf(voidEmbeddedBytes(resolved), Math.max(size, 0));
-			if (size < 0) {
-				this.error = NOT_EMBEDDED;
-				this.state = LoadState.Failed;
-			}
+			this.source = voidFileStart(resolver(url), queued ? 1 : 0, PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, revalidate ? 1 : 0);
 		}
 
 		settle(): void {
@@ -241,17 +226,6 @@ when (emcc) {
 	}
 } else {
 	import { readFileBytes } from "std/fs";
-	import { voidEmbeddedCopy, voidEmbeddedSize } from "./embedded.h";
-
-	function embeddedBytes(url: string): Result<Buffer, string> {
-		const size = voidEmbeddedSize(url);
-		if (size < 0) { return Result.err(NOT_EMBEDDED); }
-		const copied: uint8[] = new Array<uint8>(size);
-		if (size > 0) { voidEmbeddedCopy(url, copied[0]); }
-		const out = Buffer.alloc(size);
-		out.set(copied);
-		return Result.ok(out);
-	}
 
 	function dataBytes(url: string): Result<Buffer, string> {
 		const comma = url.indexOf(",") as int32;
@@ -297,7 +271,6 @@ when (emcc) {
 
 	// The bytes of a URL already in memory, or null for a file the pool reads.
 	function bytesInMemory(url: string): Result<Buffer, string> | null {
-		if (url.startsWith(EMBEDDED)) { return embeddedBytes(url); }
 		if (url.startsWith("data:")) { return dataBytes(url); }
 		if (url.startsWith("blob:")) { return objectBytes(url); }
 		return null;

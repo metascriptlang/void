@@ -1,5 +1,4 @@
 import { useHttpFiles } from "../../src/loader/http";
-import { embeddedFile } from "../../src/loader/embedded";
 import { fileCache, loadFile, prefetchFile, releaseFile, FileEntry } from "../../src/loader/file";
 import { LoadGroup, LoadState, settleLoads, whenSettled } from "../../src/loader/load";
 
@@ -20,11 +19,11 @@ const missing = loadFile(`${served}missing`);
 const prefetched: FileEntry[] = [];
 for (let i = 0; i < 9; i++) { prefetched.push(prefetchFile(`${served}a.png?${i}`)); }
 releaseFile(prefetchFile(`${served}a.png?dropped`));
-embeddedFile(embeddedImage, "../fixtures/png/alpha2x2.png");
+const spelled = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4z8DwHwgbGE6kGDlwicgxAAA77wVY8GzMKgAAAABJRU5ErkJggg==";
 const group = new LoadGroup("second");
 const cut = loadFile(`${served}cut`);
 const slow = loadFile(`${served}slow`);
-const inside = loadFile(embeddedImage);
+const inside = loadFile(spelled);
 for (const entry of [cut, slow, inside]) { group.add(entry); }
 let partly = 0.0;
 let heard = 0;

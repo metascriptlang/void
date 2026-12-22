@@ -1,4 +1,3 @@
-import { embeddedFile } from "../loader/embedded";
 import { Buffer } from "std/core/buffer";
 import { createObjectURL, loadFile, releaseFile, resolveUrls, revokeObjectURL } from "../loader/file";
 import { LoadEntry, LoadState } from "../loader/load";
@@ -31,14 +30,9 @@ test "loadFile of a missing path is a failed entry that names why, and a later l
 	releaseFile(again);
 }
 
-embeddedFile(embeddedImage, "../../tests/fixtures/png/alpha2x2.png");
-
-test "one call reads a path, a file: URL, a data: URL and a file the program embedded" {
+test "one call reads a path, a file: URL and a data: URL" {
 	const path = loadFile(FIXTURE);
-	const embedded = loadFile(embeddedImage);
 	await settled(path);
-	assert embeddedImage == "embedded://" + FIXTURE && embedded.loadState() == LoadState.Ready;
-	assert embedded.bytes().length == path.bytes().length && embedded.bytes()[40] == path.bytes()[40];
 	const local = loadFile("file://tests/fixtures/png/alpha2x%32.png");
 	await settled(local);
 	assert local.bytes().length == path.bytes().length;
@@ -46,15 +40,12 @@ test "one call reads a path, a file: URL, a data: URL and a file the program emb
 	assert spelled.bytes().length == 3 && spelled.bytes()[0] == (0x50 as uint8);
 	const text = loadFile("data:text/plain,a%20b");
 	assert text.bytes().length == 3 && text.bytes()[1] == (0x20 as uint8);
-	for (const entry of [path, embedded, local, spelled, text]) { releaseFile(entry); }
+	for (const entry of [path, local, spelled, text]) { releaseFile(entry); }
 }
 
 test "a source that cannot answer is a failed entry that says what is missing" {
-	const unknown = loadFile("embedded://nowhere.png");
-	assert unknown.loadState() == LoadState.Failed && unknown.error.includes("embeddedFile");
 	const remote = loadFile("https://example.com/a.png");
 	assert remote.loadState() == LoadState.Failed && remote.error.includes("useHttpFiles");
-	releaseFile(unknown);
 	releaseFile(remote);
 }
 

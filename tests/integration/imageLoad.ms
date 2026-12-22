@@ -1,5 +1,4 @@
 import { gfxSetup } from "../../src/host/gpu";
-import { embeddedFile } from "../../src/loader/embedded";
 import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from "../../src/assets/imageLoad";
 import { LoadState, settleLoads, whenSettled } from "../../src/loader/load";
 import { Buffer } from "std/core/buffer";
@@ -17,7 +16,6 @@ extern function voidRunConfigured(
 	init: () => void, frame: () => void,
 ): void;
 
-embeddedFile(inProgram, "../fixtures/png/alpha2x2.png");
 // The same file as IMAGE, spelled out.
 const SPELLED = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4z8DwHwgbGE6kGDlwicgxAAA77wVY8GzMKgAAAABJRU5ErkJggg==";
 const IMAGE = "alpha2x2.png";
@@ -27,7 +25,6 @@ let missing: ImageEntry = new ImageEntry(MISSING);
 let reloaded: ImageEntry = new ImageEntry(IMAGE);
 let releasedByListener: ImageEntry = new ImageEntry("gone.png");
 let pendingTexture: ImageTexture | null = null;
-let embedded: ImageEntry = new ImageEntry(inProgram);
 let spelled: ImageEntry = new ImageEntry(SPELLED);
 // The same file again, as bytes the app holds.
 let blobbed: ImageEntry = new ImageEntry("blob:");
@@ -44,7 +41,6 @@ function init(): void {
 	imageCache().limitIdle(0);
 	prefetched = prefetchImages([IMAGE])[0];
 	missing = loadImage(MISSING);
-	embedded = loadImage(inProgram);
 	spelled = loadImage(SPELLED);
 	blobbed = loadImage(createObjectURL(Buffer.fromString(SPELLED.substring(SPELLED.indexOf(",") + 1), "base64")));
 	prefetched.whenSettled((): void => { heard++; });
@@ -78,7 +74,7 @@ function firstLoad(): void {
 	const awaited = settleLoads();
 	const settledCount = (settled(prefetched) ? 1 : 0) + (settled(missing) ? 1 : 0);
 	if (heard != settledCount) { fail(`${heard} listeners ran for ${settledCount} settled entries`); return; }
-	if (awaited != 0 || !settled(embedded) || !settled(spelled) || !settled(blobbed)) { return; }
+	if (awaited != 0 || !settled(spelled) || !settled(blobbed)) { return; }
 	phase = 1;
 	if (settledCount != 2 || releasedByListener.holders != 0 || heardFromReleased != 0) {
 		fail(`nothing awaited: ${settledCount} settled (want 2), ${releasedByListener.holders} holds on gone.png (want 0), ${heardFromReleased} listeners of a released entry ran (want 0)`);
@@ -87,7 +83,7 @@ function firstLoad(): void {
 	if (prefetched.state != LoadState.Ready) { fail(`${IMAGE} is not ready: ${prefetched.error}`); return; }
 	if (!blobbed.url.startsWith("blob:")) { fail(`createObjectURL gave ${blobbed.url}`); return; }
 	revokeObjectURL(blobbed.url);
-	for (const entry of [embedded, spelled, blobbed]) {
+	for (const entry of [spelled, blobbed]) {
 		if (entry.state != LoadState.Ready || entry.width != 2) { fail(`${entry.url.substring(0, 40)} is state ${entry.state as int32}, width ${entry.width}: ${entry.error}`); return; }
 		entry.releaseImage();
 	}

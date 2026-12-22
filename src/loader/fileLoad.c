@@ -80,23 +80,9 @@ EM_JS(int32_t, voidFileFetch, (const char *url, int32_t queued, int32_t inFlight
 	return file.id;
 });
 
-EM_JS(int32_t, voidFileHold, (const uint8_t *bytes, int32_t size), {
-	const file = Module.voidFiles.add("");
-	file.bytes = HEAPU8.slice(Number(bytes), Number(bytes) + size).buffer;
-	file.progress = 1;
-	file.state = 1;
-	file.arrived(file);
-	return file.id;
-});
-
 int32_t voidFileStart(const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate) {
 	voidFilesOpen();
 	return voidFileFetch(url, queued, inFlight, retries, retryDelay, revalidate);
-}
-
-int32_t voidFileOf(const uint8_t *bytes, int32_t size) {
-	voidFilesOpen();
-	return voidFileHold(bytes, size);
 }
 
 EM_JS(void, voidFileHurry, (int32_t id), {

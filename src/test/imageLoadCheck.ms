@@ -2,10 +2,8 @@ import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from 
 import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
-import { embeddedFile } from "../loader/embedded";
 import { loadFile, releaseFile } from "../loader/file";
 
-embeddedFile(embeddedImage, "../../tests/fixtures/png/alpha2x2.png");
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 
 // A local file is read on the pool, so its image settles later, as a fetched one does.
@@ -82,17 +80,13 @@ test "evicting an image sends the next load to the file and leaves its holders t
 	fresh.releaseImage();
 }
 
-test "images load from the program and from a data: URL as from a path" {
-	const embedded = loadImage(embeddedImage);
-	await settled(embedded);
+test "an image loads from a data: URL as from a path" {
 	const file = loadFile(FIXTURE);
 	await settled(file);
 	const bytes = file.bytes();
 	const spelled = loadImage("data:image/png;base64," + bytes.toStringEncoded("base64", 0.0, bytes.length as float64));
-	for (const entry of [embedded, spelled]) {
-		assert entry.loadState() == LoadState.Ready && entry.width == 2 && entry.pixels[1] == (0x8000FF00 as uint32);
-		entry.releaseImage();
-	}
+	assert spelled.loadState() == LoadState.Ready && spelled.width == 2 && spelled.pixels[1] == (0x8000FF00 as uint32);
+	spelled.releaseImage();
 	releaseFile(file);
 }
 

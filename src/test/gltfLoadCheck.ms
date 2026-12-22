@@ -5,9 +5,6 @@ import { LoadEntry, LoadState } from "../loader/load";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
 import { GltfEntry, gltfCache, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
 
-import { embeddedFile } from "../loader/embedded";
-
-embeddedFile(embeddedModel, "../../tests/fixtures/gltf/texturedScene.glb");
 const GLB = "tests/fixtures/gltf/texturedScene.glb";
 const SPLIT = "tests/fixtures/gltf/texturedSplit.gltf";
 const SCRATCH = "out/gltfLoadCheck";
@@ -84,13 +81,6 @@ test "a .gltf loads the buffer and the image beside it, the image once for the t
 	assert dataOf(whole).meshes[0].vertices[7] == data.meshes[0].vertices[7];
 	assert dataOf(whole).textureImages![0]!.pixels[1] == image.pixels[1];
 	whole.releaseGltf();
-	entry.releaseGltf();
-}
-
-test "a document the program embedded loads as one beside it, its image under its own URL" {
-	const entry = loadGltfFile(embeddedModel);
-	assert entry.progress() == 1.0 && dataOf(entry).meshes.length == 5;
-	assert dataOf(entry).textureImages![0]!.url == embeddedModel + "#Image0";
 	entry.releaseGltf();
 }
 

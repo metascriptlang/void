@@ -6,7 +6,6 @@
 // browser decodes it and the frame does not.
 
 import { FileEntry, loadFile, outdateFile, percentDecoded, prefetchFile, releaseFile } from "../loader/file";
-import { EMBEDDED } from "../loader/embedded";
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { ImageEntry, loadImage, loadImageIn, prefetchImages, releaseImage } from "../assets/imageLoad";
 import {
@@ -22,7 +21,7 @@ function besideOf(url: string, uri: string): string {
 
 // Whether a URL's siblings are looked up by name, where a fetched one is sent as it is written.
 when (emcc) {
-	function namesPaths(url: string): boolean { return url.startsWith(EMBEDDED); }
+	function namesPaths(url: string): boolean { return false; }
 } else {
 	function namesPaths(url: string): boolean { return !url.startsWith("http://") && !url.startsWith("https://"); }
 }
