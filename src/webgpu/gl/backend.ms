@@ -137,6 +137,7 @@ import {
 	oglCapabilities,
 	oglCheckFramebufferStatus,
 	oglClearColor,
+	oglClearScreenColor,
 	oglClearDepth,
 	oglClearDepthStencil,
 	oglClearStencil,
@@ -2392,7 +2393,11 @@ function clearAttachments(descriptor: GPURenderPassDescriptor, hasDepth: boolean
 		if (pass.colorViews[i] == 0) { continue; }
 		if (isClear(descriptor.colorAttachments[i].loadOp, i, "loadOp")) {
 			const color = descriptor.colorAttachments[i].clearValue;
-			oglClearColor(i, color.r, color.g, color.b, color.a);
+			if (pass.swapchain) {
+				oglClearScreenColor(color.r, color.g, color.b, color.a);
+			} else {
+				oglClearColor(i, color.r, color.g, color.b, color.a);
+			}
 		}
 	}
 	const depth = descriptor.depthStencilAttachment.depthClearValue;

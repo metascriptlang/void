@@ -1517,6 +1517,10 @@ export function oglClearColor(
 	context.clearBufferfv(GL_COLOR, attachment, floats(r, g, b, a));
 }
 
+export function oglClearScreenColor(r: float64, g: float64, b: float64, a: float64): void {
+	context.clearBufferfv(GL_COLOR, 0, floats(r, g, b, a));
+}
+
 export function oglClearDepth(depth: float64): void {
 	context.clearBufferfv(GL_DEPTH, 0, floats(depth, 0, 0, 0));
 }

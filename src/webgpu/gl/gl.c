@@ -203,6 +203,8 @@ typedef int GLint;
 	OGL_XMACRO(glDrawBuffers,              void, (GLsizei n, const GLenum *bufs)) \
 	OGL_XMACRO(glReadBuffer,               void, (GLenum src)) \
 	OGL_XMACRO(glBlitFramebuffer,          void, (GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)) \
+	OGL_XMACRO(glClear,                    void, (GLbitfield mask)) \
+	OGL_XMACRO(glClearColor,               void, (GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)) \
 	OGL_XMACRO(glClearBufferfv,            void, (GLenum buffer, GLint drawbuffer, const GLfloat *value)) \
 	OGL_XMACRO(glClearBufferfi,            void, (GLenum buffer, GLint drawbuffer, GLfloat depth, GLint stencil)) \
 	OGL_XMACRO(glClearBufferiv,            void, (GLenum buffer, GLint drawbuffer, const GLint *value)) \
@@ -875,6 +877,12 @@ void oglInvalidateAttachment(int32_t attachment) {
 void oglClearColor(int32_t attachment, double r, double g, double b, double a) {
 	const GLfloat color[4] = { (GLfloat)r, (GLfloat)g, (GLfloat)b, (GLfloat)a };
 	glClearBufferfv(GL_COLOR, attachment, color);
+}
+
+// Mesa's glClearBufferfv clears nothing on a pbuffer: it looks for GL_BACK, and a pbuffer has one buffer.
+void oglClearScreenColor(double r, double g, double b, double a) {
+	glClearColor((GLfloat)r, (GLfloat)g, (GLfloat)b, (GLfloat)a);
+	glClear(GL_COLOR_BUFFER_BIT);
 }
 
 void oglClearDepth(double depth) {
