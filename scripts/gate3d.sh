@@ -976,7 +976,7 @@ run_style() {
 # fields copies through `<T>ArrayCopy`, not `msArrayCopy`.
 FRAME_PATH_FUNCTIONS="scene:syncWorld scene:refresh scene:refreshChecked
 	scene:refreshItemsSynced scene:fillDrawList scene:syncSceneSkinGeometry scene:collectLights
-	skinPose:syncSkinPose skinGeometry:deformPublished skinPalette:writePalette
+	skinPose:syncSkinPose skinGeometry:syncBounds skinPalette:writePalette
 	scene:setLocal scene:setMeshOf scene:liveRow scene:kindRow scene:requireOpen scene:requireOwn
 	draw:requireOpen animation:requirePaired animation:update animation:keys animation:blendTo
 	animation:syncPose animation:syncMeshFrame particleWriter:writeParticlePoints
