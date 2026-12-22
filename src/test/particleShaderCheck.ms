@@ -16,7 +16,7 @@ test "typed particle VS rotates asymmetric anchored tile in world camera basis" 
 		emitterRight: vec3f(0, 0, 0), emitterUp: vec3f(0, 0, 0), index: 2,
 	};
 	let bindings: VertexBindings = {
-		keptRows: [],
+		keptRows: [], jointRows: [],
 		vertexParams: {
 			viewProj: mat4x4f(vec4f(1, 0, 0, 0), vec4f(0, 1, 0, 0),
 				vec4f(0, 0, 1, 0), vec4f(0, 0, 0, 1)),
@@ -71,7 +71,7 @@ test "typed particle pixel-art VS keeps root and clip-z FS varying contract" {
 
 function upright(): VertexBindings {
 	return {
-		keptRows: [],
+		keptRows: [], jointRows: [],
 		vertexParams: {
 			viewProj: mat4x4f(vec4f(1, 0, 0, 0), vec4f(0, 1, 0, 0),
 				vec4f(0, 0, 1, 0), vec4f(0, 0, 0, 1)),

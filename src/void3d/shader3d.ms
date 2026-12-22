@@ -405,11 +405,18 @@ export struct KeptRow {
 	color: Vec4f;
 }
 
+export struct JointRow {
+	row0: Vec4f;
+	row1: Vec4f;
+	row2: Vec4f;
+}
+
 export struct VertexBindings {
 	@binding(0) vertexParams: VertexParams;
 	@binding(7) skinParams: SkinParams;
 	@binding(3) outlineParams: OutlineParams;
 	@binding(14) @access(read) keptRows: KeptRow[];
+	@binding(14) @access(read) jointRows: JointRow[];
 }
 
 export struct LitBindings {
@@ -478,6 +485,7 @@ export struct LitKey {
 	@feature(POINT_LIGHTS_ONLY) pointLightsOnly: boolean;
 	@feature(NORMAL_MRT) normalMrt: boolean;
 	@feature(SKINNED) skinned: boolean;
+	@feature(JOINT_STORAGE) jointStorage: boolean;
 	@feature(PREMULTIPLIED) premultiplied: boolean;
 	@feature(UV_TRANSFORM) uvTransform: boolean;
 	@feature(BACK_TEXTURE) backTexture: boolean;
@@ -581,7 +589,28 @@ function skinRow(b: VertexBindings, joints: Vec4f, weights: Vec4f, column: int32
 		b.skinParams.skinRows[(joints.w as int32) * 3 + column] * weights.w;
 }
 
-export function skinWorld(b: VertexBindings, joints: Vec4f, weights: Vec4f): Mat4x4f {
+function jointStoredRow(b: VertexBindings, base: int32, joints: Vec4f, weights: Vec4f, column: int32): Vec4f {
+	const x = b.jointRows[base + (joints.x as int32)];
+	const y = b.jointRows[base + (joints.y as int32)];
+	const z = b.jointRows[base + (joints.z as int32)];
+	const w = b.jointRows[base + (joints.w as int32)];
+	if (column == 0) { return x.row0 * weights.x + y.row0 * weights.y + z.row0 * weights.z + w.row0 * weights.w; }
+	if (column == 1) { return x.row1 * weights.x + y.row1 * weights.y + z.row1 * weights.z + w.row1 * weights.w; }
+	return x.row2 * weights.x + y.row2 * weights.y + z.row2 * weights.z + w.row2 * weights.w;
+}
+
+// A joint-storage instance carries its skin's first joint in the x of its row's first vec4, where
+// a rigid instance carries its world matrix's first row.
+export function skinWorld(
+	b: VertexBindings, key: LitKey, row0: Vec4f, joints: Vec4f, weights: Vec4f,
+): Mat4x4f {
+	if (key.jointStorage) {
+		const base = row0.x as int32;
+		return transpose(mat4x4f(
+			jointStoredRow(b, base, joints, weights, 0), jointStoredRow(b, base, joints, weights, 1),
+			jointStoredRow(b, base, joints, weights, 2), vec4f(0.0, 0.0, 0.0, 1.0),
+		));
+	}
 	return transpose(mat4x4f(
 		skinRow(b, joints, weights, 0), skinRow(b, joints, weights, 1),
 		skinRow(b, joints, weights, 2), vec4f(0.0, 0.0, 0.0, 1.0),
@@ -927,7 +956,7 @@ export function litVs(input: LitAttributes, b: VertexBindings, key: LitKey): Lit
 	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
 	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
 	const placed: VertexWorld = {
@@ -969,7 +998,7 @@ export function litTexturedVs(
 	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
 	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
 	const placed: VertexWorld = {
@@ -997,7 +1026,7 @@ export function unlitTexturedVs(
 	key: LitKey,
 ): UnlitTexturedVaryings {
 	if (key.skinned) {
-		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		const matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		const world = matrix * vec4f(input.position, 1.0);
 		return {
 			clip: b.vertexParams.viewProj * world,
@@ -1122,7 +1151,7 @@ export function outlineDepth(clip: Vec4f, distance: float32): Vec4f {
 export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey): OutlineVaryings {
 	const shape = b.outlineParams.outlineShape;
 	if (key.skinned) {
-		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		const matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		const world = matrix * vec4f(input.position, 1.0);
 		const pushed = outlinePosition(world.xyz, skinNormal(matrix, input.normal), shape.x);
 		return {

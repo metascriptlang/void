@@ -6,7 +6,7 @@
 import { Mat4, Vec3, Vec4, vec4 } from "../math/math3d";
 import { Bounds3D, isEmpty, center } from "./bounds";
 import {
-	DrawItem, MeshId, MaterialId, MESH_INSTANCE_STRIDE, alone, writeWorldRow,
+	DrawItem, MeshId, MaterialId, MESH_INSTANCE_STRIDE, alone, writeItemRow,
 } from "./draw";
 import { MeshData } from "./meshData";
 
@@ -262,7 +262,7 @@ export function writeItemCull(
 	}
 	const floats: int32 = (at + 1) * MESH_INSTANCE_STRIDE;
 	while ((culls.worldRows.length as int32) < floats) { culls.worldRows.push(0.0); }
-	writeWorldRow(culls.worldRows, at, item.world);
+	writeItemRow(culls.worldRows, at, item);
 	while ((culls.marked.length as int32) <= at) { culls.marked.push(false); }
 	if (!culls.marked[at]) {
 		culls.marked[at] = true;

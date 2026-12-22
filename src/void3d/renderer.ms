@@ -20,6 +20,7 @@ import {
 	Preset,
 	ProgramError,
 	drawnIn,
+	withStoredJoints,
 	VertexLayout,
 	SKIN_UNIFORM_SLOT,
 	vertexLayoutOf,
@@ -149,6 +150,7 @@ import { Mat4 } from "../math/math3d";
 import { Frustum3D } from "./frustum";
 import { ItemCulls } from "./itemCull";
 import { ResidentRows, releaseResidentRows, uploadResidentRows } from "./residentRows";
+import { uploadSkinJoints } from "./skinJoints";
 import { Feature, hasFeature } from "../gpu/feature";
 import {
 	STEP_CHECK_ITEMS, STEP_FRAME_BLOCKS, STEP_COLLECT, STEP_SORT_OPAQUE, STEP_SORT_OTHERS,
@@ -1002,6 +1004,9 @@ export function beginFrame(
 	}
 	drawPendingMips(context);
 	if (!uploadDirtyMeshes(context).ok) { return Result.err(RendererError.MeshWrite); }
+	if (hasFeature(Feature.VertexStorage)) {
+		const _joints: int64 = uploadSkinJoints(context.joints);
+	}
 	if (!renderer.clusters.uploadFrame(lights, assigned.value).ok) {
 		return Result.err(RendererError.ClusterUpload);
 	}
@@ -1293,27 +1298,28 @@ function pairProgram(
 		shadowed, renderer.normalMrt && material.phase == Phase.Opaque,
 		sun !== null && sun.samplingKind == ShadowSamplingKind.Pcf5);
 	if (!drawn.ok) { return Result.err(RendererError.ProgramNotDrawn); }
-	if (material.appFamily != 0 && familyOf(material.appFamily).programFor(programRow(drawn.value)) < 0) {
+	const key: ProgramKey = drawn.value.withStoredJoints(material.appFamily);
+	if (material.appFamily != 0 && familyOf(material.appFamily).programFor(programRow(key)) < 0) {
 		return Result.err(RendererError.AppMaterialRow);
 	}
-	if (drawn.value.pbr && renderer.cameraPosition === null) {
+	if (key.pbr && renderer.cameraPosition === null) {
 		return Result.err(RendererError.CameraPosition);
 	}
 	if (!context.keepsItsUniforms(id)) { return Result.err(RendererError.UniformsReplaced); }
 	if (!context.keepsItsTexture(id)) { return Result.err(RendererError.TextureReplaced); }
-	if (!blockFits(drawn.value, material.uniforms)) {
+	if (!blockFits(key, material.uniforms)) {
 		return Result.err(RendererError.MaterialBlock);
 	}
-	if (renderer.cameraPosition === null && fadesWithDistance(context, id.index, drawn.value)) {
+	if (renderer.cameraPosition === null && fadesWithDistance(context, id.index, key)) {
 		return Result.err(RendererError.CameraPosition);
 	}
 	const layout: VertexLayout = context.meshes[mesh.index].layout;
-	if (layout != vertexLayoutOf(drawn.value)) { return Result.err(RendererError.VertexLayout); }
+	if (layout != vertexLayoutOf(key)) { return Result.err(RendererError.VertexLayout); }
 	if (drawsQuads(layout) && !context.meshes[mesh.index].isQuadShaped()) {
 		return Result.err(RendererError.QuadMesh);
 	}
-	if (!texturesFit(drawn.value, material)) { return Result.err(RendererError.MaterialTexture); }
-	return Result.ok(drawn.value);
+	if (!texturesFit(key, material)) { return Result.err(RendererError.MaterialTexture); }
+	return Result.ok(key);
 }
 
 export function fadesWithDistance(context: DrawContext, index: int32, key: ProgramKey): boolean {

@@ -72,6 +72,7 @@ import {
 	doorUpdateTextureOf,
 } from "../gpu/doorGpu.ms";
 import { PixelFormat } from "../gpu/door";
+import { Feature, hasDevice, hasFeature } from "../gpu/feature";
 
 function registerLayouts(): int32 {
 	let entries: Vec<DoorLayout> = [];
@@ -131,6 +132,9 @@ export struct ProgramKey {
 	emissive: boolean;
 	normalMap: boolean;
 	skinned: boolean;
+	// The skin's joints are read from one storage buffer at the instance's joint offset, in place of
+	// the per-draw palette block.
+	jointStorage: boolean;
 	normalMrt: boolean;
 	// Lights the surface with Heaps' direct BRDF (pbrDirect in shader3d.ms) from the material's
 	// metalness, roughness and occlusion (PBR_* below) instead of the legacy lambert.
@@ -171,7 +175,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		shadowPcf5: false, noRecordMaps: false, pointLightsOnly: false,
 		uvTransform: false, backTexture: false,
 		dissolve: false, emissive: false,
-		normalMap: false, skinned: false, normalMrt: false, pbr: false, pbrMaps: false,
+		normalMap: false, skinned: false, jointStorage: false, normalMrt: false, pbr: false, pbrMaps: false,
 		occlusionUvB: false, parallax: false, colorTransform: false, cubeMap: false,
 		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
 	};
@@ -243,6 +247,13 @@ export function withSkin(this key: ProgramKey): ProgramKey {
 		return key.stopOnFeature("skinning");
 	}
 	return { ...key, skinned: true };
+}
+
+// The key of a skinned `key` whose joints sit in the one joint buffer, when the build declares it.
+export function jointsStoredOf(this key: ProgramKey): ProgramKey | null {
+	if (!key.skinned || key.jointStorage) { return null; }
+	const stored: ProgramKey = { ...key, jointStorage: true };
+	return declares(stored) ? stored : null;
 }
 
 export function withNormalMap(this key: ProgramKey): ProgramKey {
@@ -347,7 +358,7 @@ export function bits(this key: ProgramKey): int32 {
 		((key.colorTransform ? 1 : 0) << 21) | ((key.cubeMap ? 1 : 0) << 22) |
 		((key.cubeReflection ? 1 : 0) << 23) | ((key.lodBias ? 1 : 0) << 24) |
 		((key.specularTexture ? 1 : 0) << 25) | ((key.forwardSpecular ? 1 : 0) << 26) |
-		((key.shadowPcf5 ? 1 : 0) << 27);
+		((key.shadowPcf5 ? 1 : 0) << 27) | ((key.jointStorage ? 1 : 0) << 28);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -361,7 +372,7 @@ export function describe(this key: ProgramKey): string {
 	const dissolve: string = key.dissolve ? " dissolve" : "";
 	const emissive: string = key.emissive ? " emissive" : "";
 	const normalMap: string = key.normalMap ? " normal-map" : "";
-	const skin: string = key.skinned ? " skinned" : "";
+	const skin: string = (key.skinned ? " skinned" : "") + (key.jointStorage ? " joint-storage" : "");
 	const normalMrt: string = key.normalMrt ? " normal-MRT" : "";
 	const pbr: string = (key.pbr ? " pbr" : "") + (key.pbrMaps ? " pbr-maps" : "") +
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
@@ -541,6 +552,20 @@ export function isScreenProgram(program: Program): boolean {
 		Program.OutlineMask | Program.OutlineMix | Program.OutlineWidth => true,
 		Program.Sao | Program.Blur | Program.Fxaa | Program.ColorMatrix => true,
 	};
+}
+
+// Whether skins are drawn from the one joint buffer. A scene kept with no device draws nothing, and
+// GLES 3.0 has no storage in the vertex stage.
+export function storesJoints(): boolean {
+	return hasDevice() && hasFeature(Feature.VertexStorage);
+}
+
+// `key` as a frame draws it: a skinned one reads the joint buffer where the device stores joints.
+// An app family builds no VERTEX_STORAGE row (rowStages), so its skins keep a palette block a draw.
+export function withStoredJoints(this key: ProgramKey, appFamily: int32): ProgramKey {
+	if (!key.skinned || appFamily != 0 || !storesJoints()) { return key; }
+	const stored: ProgramKey | null = key.jointsStoredOf();
+	return stored === null ? key : stored;
 }
 
 // What a renderer of `preset` draws for a material's key: the same key in its preset, when the

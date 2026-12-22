@@ -8,6 +8,7 @@
 import { Mat4 } from "../math/math3d";
 import { familyOf, programFor, samplerCount, samplersIn, slotIn, textureCount, viewsIn } from "./appMaterial";
 import { SkinPose } from "./skinPose";
+import { SkinJoints, releaseSkinJoints } from "./skinJoints";
 import { SkinGeometry, boundsCurrent } from "./skinGeometry";
 import { MeshLodPick } from "./meshLod";
 import { CullingCollider } from "./frustum";
@@ -67,6 +68,7 @@ import {
 	SCENE_DEPTH_VIEW_SLOT,
 	SCENE_DEPTH_SAMPLER_SLOT,
 	NORMAL_VIEW_SLOT,
+	storesJoints,
 } from "./gpu3d";
 import {
 	PassState,
@@ -315,6 +317,7 @@ export function validSkin(this item: Readonly<DrawItem>, program: ProgramKey): b
 	for (const joint of pose.joints) {
 		if (!isLive(pose.scene, joint)) { return false; }
 	}
+	if (program.jointStorage) { return item.jointBase() >= 0; }
 	return pose.blocks[item.skinPalette].length == SKIN_UNIFORM_LENGTH;
 }
 
@@ -411,6 +414,7 @@ export interface DrawContext {
 	listNext: int32;
 	listCursor: int32;
 	storage: Vec<DoorStorageBinding>;
+	joints: SkinJoints;
 	closed: boolean;
 }
 
@@ -555,6 +559,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		listNext: 0,
 		listCursor: 0,
 		storage: keptStorage(),
+		joints: SkinJoints.empty(),
 		closed: false,
 	};
 }
@@ -2485,6 +2490,18 @@ export function textureReady(this context: DrawContext, index: int32): boolean {
 	return true;
 }
 
+function stopOnSharedPalette(program: ProgramKey): void {
+	console.log(`void3d: drawItem batches skins on ${program.describe()}, which reads one palette ` +
+		"block a draw; only the joint-storage program reads a palette per instance");
+	unreachable;
+}
+
+function stopOnNoJointBuffer(program: ProgramKey): void {
+	console.log(`void3d: drawItem draws ${program.describe()} with no joint buffer; ` +
+		"beginFrame uploads the joints of the skins bound to the context");
+	unreachable;
+}
+
 function stopOnUntakenInstances(program: ProgramKey, layout: VertexLayout): void {
 	console.log(`void3d: drawItem draws ${program.describe()} on a ${layout.toString()} ` +
 		"mesh with instances it does not take");
@@ -2550,7 +2567,7 @@ export function drawItemWith(
 		rowOffset = context.takeListRows(1);
 	} else {
 		stageRows(context, 1);
-		writeWorldRow(context.rows, 0, item.world);
+		writeItemRow(context.rows, 0, item);
 	}
 	drawStaged(context, item, 1, rowOffset, program, state, targets, globals, scene);
 }
@@ -2584,7 +2601,7 @@ export function drawBatchWith(
 	if (rowOffset == NOT_STAGED || !cutByBins) {
 		for (let i = 0; i < count; i++) {
 			if (!first.sameBatch(items[batch[i]])) { stopOnMixedBatch(i); }
-			if (rowOffset == NOT_STAGED) { writeWorldRow(context.rows, i, items[batch[i]].world); }
+			if (rowOffset == NOT_STAGED) { writeItemRow(context.rows, i, items[batch[i]]); }
 		}
 	}
 	drawStaged(context, first, count, rowOffset, program, state, targets, globals, scene);
@@ -2639,7 +2656,7 @@ export function cutListRows(
 	stepStart = endStep(STEP_STAGE_CUT, stepStart);
 	stageRows(context, count);
 	for (let row = 0; row < count; row++) {
-		writeWorldRow(context.rows, row, items[order[row]].world);
+		writeItemRow(context.rows, row, items[order[row]]);
 	}
 	const _rows: float64 = endStep(STEP_STAGE_ROWS, stepStart);
 }
@@ -2702,7 +2719,11 @@ export function sameBatch(this first: Readonly<DrawItem>, item: Readonly<DrawIte
 }
 
 export function alone(item: Readonly<DrawItem>): boolean {
-	return item.skin === null && item.skinGeometry === null && item.instances === null;
+	if (item.instances !== null) { return false; }
+	if (item.skin === null && item.skinGeometry === null) { return true; }
+	const pose = item.skinPoseOf();
+	return item.jointBase() >= 0 && storesJoints() && pose !== null &&
+		pose.scene.context.materials[item.material.index].appFamily == 0;
 }
 
 function stopOnMixedBatch(at: int32): void {
@@ -2733,6 +2754,23 @@ export function writeWorldRow(ref rows: Vec<float32>, at: int32, world: Mat4): v
 	rows[base + 10] = world.m33;
 	rows[base + 11] = world.m43;
 	for (let i = 12; i < MESH_INSTANCE_STRIDE; i++) { rows[base + i] = 1.0; }
+}
+
+// A skinned instance's row names its skin's first joint in the x of the first vec4; its joints
+// already include the world.
+export function writeItemRow(ref rows: Vec<float32>, at: int32, item: Readonly<DrawItem>): void {
+	writeWorldRow(rows, at, item.world);
+	const base: int32 = item.jointBase();
+	if (base >= 0) { rows[at * MESH_INSTANCE_STRIDE] = base as float32; }
+}
+
+// The first joint of the item's palette in the joint buffer, -1 for an item that is not skinned.
+export function jointBase(this item: Readonly<DrawItem>): int32 {
+	const pose = item.skinPoseOf();
+	if (pose === null || item.skinPalette < 0 || item.skinPalette >= pose.jointBases.length) {
+		return -1;
+	}
+	return pose.jointBases[item.skinPalette];
 }
 
 const MIN_ROW_FLOATS: int32 = 1024 * MESH_INSTANCE_STRIDE;
@@ -2937,6 +2975,7 @@ function drawStaged(
 		unreachable;
 	}
 	if (!item.validInstances(context, program)) { stopOnUntakenInstances(program, mesh.layout); }
+	if (staged > 1 && program.skinned && !program.jointStorage) { stopOnSharedPalette(program); }
 	const run = item.instances;
 	const rowsRead: boolean = readsInstanceRows(mesh.layout);
 	const instanceCount: int32 = run !== null ? run.count : rowsRead ? staged : mesh.instanceCount;
@@ -2967,6 +3006,8 @@ function drawStaged(
 		if (!context.textureReady(texture.index)) { return; }
 	}
 	const globalProgram: int32 = material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
+	if (program.jointStorage && context.joints.buffer == 0) { stopOnNoJointBuffer(program); }
+	const joints: uint32 = program.jointStorage ? context.joints.buffer : 0;
 	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
 	const pipeline: uint32 =
 		context.pipelineOf(globalProgram, mesh, layout, state, targets);
@@ -2984,15 +3025,17 @@ function drawStaged(
 		bindItem(context, mesh, stream.instanceBuffer, run.first * MESH_INSTANCE_STRIDE * 4,
 			material, scene, globalProgram);
 	} else if (rowsRead && rowOffset != NOT_STAGED) {
-		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, globalProgram);
+		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, globalProgram, joints);
 	} else if (rowsRead) {
 		const offset: int32 = appendRows(context, staged);
-		bindItem(context, mesh, context.rowBuffer, offset, material, scene, globalProgram);
+		bindItem(context, mesh, context.rowBuffer, offset, material, scene, globalProgram, joints);
 	} else {
 		bindItem(context, mesh, 0, 0, material, scene, globalProgram);
 	}
 	const pose = item.skinPoseOf();
-	if (pose !== null) { applyUniforms(SKIN_UNIFORM_SLOT, pose.blocks[item.skinPalette]); }
+	if (pose !== null && !program.jointStorage) {
+		applyUniforms(SKIN_UNIFORM_SLOT, pose.blocks[item.skinPalette]);
+	}
 	for (const block of globals) {
 		if (context.pipelines.declaresBlock(globalProgram, block.slot)) {
 			context.applyOnce(block, block.length);
@@ -3044,6 +3087,7 @@ export function closeContext(context: DrawContext): void {
 	const generation: int32 = contextGeneration();
 	doom(context, context.rowBuffer, context.rowGeneration);
 	context.rowBuffer = 0;
+	releaseSkinJoints(context.joints);
 	const _buried: int32 = buryDoomed(context, generation);
 	closeStandIns(context);
 	if (context.samplerGeneration == generation) {

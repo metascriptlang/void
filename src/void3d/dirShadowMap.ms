@@ -14,6 +14,7 @@ import {
 	ProgramKey,
 	ProgramError,
 	castIn,
+	withStoredJoints,
 	programRow,
 	uniformBlockLength,
 	VERTEX_UNIFORM_SLOT,
@@ -290,17 +291,18 @@ export function castsAll(
 			continue;
 		}
 		if (!shadow.castChecked[at]) {
-			const key: Result<ProgramKey, ProgramError> = castIn(context.materials[at].program);
-			if (!key.ok) { return Result.err(key.error); }
+			const cast: Result<ProgramKey, ProgramError> = castIn(context.materials[at].program);
+			if (!cast.ok) { return Result.err(cast.error); }
 			const family: int32 = context.materials[at].appFamily;
-			if (family != 0 && familyOf(family).programFor(programRow(key.value)) < 0) {
+			const key: ProgramKey = cast.value.withStoredJoints(family);
+			if (family != 0 && familyOf(family).programFor(programRow(key)) < 0) {
 				return Result.err(ProgramError.AppMaterialRow);
 			}
 			const block: Readonly<UniformBlock> = context.materials[at].uniforms;
-			if (block.length > 0 && block.length < uniformBlockLength(key.value, block.slot)) {
+			if (block.length > 0 && block.length < uniformBlockLength(key, block.slot)) {
 				return Result.err(ProgramError.BlockShort);
 			}
-			shadow.cast[at] = key.value;
+			shadow.cast[at] = key;
 			shadow.castChecked[at] = true;
 		}
 		count = count + 1;

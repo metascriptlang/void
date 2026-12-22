@@ -288,7 +288,7 @@ export function pixelArtLitVs(
 	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
 	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
 	const placed: VertexWorld = {
@@ -341,7 +341,7 @@ export function pixelArtLitTexturedVs(
 	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
 	let color = input.color * input.instanceColor;
 	if (key.skinned) {
-		matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
 	const placed: VertexWorld = {
@@ -460,7 +460,7 @@ export function pixelArtUnlitTexturedVs(
 	key: LitKey,
 ): PixelArtUnlitTexturedVaryings {
 	if (key.skinned) {
-		const matrix = skinWorld(b, input.skinJoints, input.skinWeights);
+		const matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		const world = matrix * vec4f(input.position, 1.0);
 		const clip = b.vertexParams.viewProj * world;
 		return {

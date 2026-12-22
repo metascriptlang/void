@@ -1,6 +1,7 @@
 import { Mat4, identity, multiplyAffine } from "../math/math3d";
 import { Scene3D, NodeId3D, isLive, syncWorld, worldOf } from "./scene";
 import { SkinPalette, SKIN_PALETTE_FLOATS, create, paletteBlock, writePalette } from "./skinPalette";
+import { allocateJoints, freeJoints, writeJoints } from "./skinJoints";
 
 export enum SkinPoseError {
 	Shape,
@@ -13,6 +14,8 @@ export interface SkinPose {
 	joints: Vec<NodeId3D>;
 	inverseBindMatrices: Vec<Mat4>;
 	palettes: Vec<SkinPalette>;
+	jointBases: Vec<int32>;
+	users: int32;
 	worlds: Vec<Mat4>;
 	pendingWorlds: Vec<Mat4>;
 	jointMatrices: Vec<Mat4>;
@@ -36,7 +39,7 @@ export function bind(
 		return Result.err(SkinPoseError.Shape);
 	}
 	let pose: SkinPose = {
-		scene: scene, joints: [], inverseBindMatrices: [], palettes: [],
+		scene: scene, joints: [], inverseBindMatrices: [], palettes: [], jointBases: [], users: 0,
 		worlds: [], pendingWorlds: [], jointMatrices: [], pendingJointMatrices: [],
 		blocks: [], pendingBlocks: [], ready: false, revision: 0,
 	};
@@ -61,7 +64,38 @@ export function bind(
 		pose.blocks.push(paletteBlock());
 		pose.pendingBlocks.push(paletteBlock());
 	}
+	for (const palette of pose.palettes) {
+		pose.jointBases.push(allocateJoints(scene.context.joints, palette.joints.length as int32));
+	}
 	return Result.ok(pose);
+}
+
+// A mesh node starts drawing with the pose; a pose whose runs were given back takes new ones.
+export function attachSkin(this pose: SkinPose): void {
+	if (pose.users == 0 && pose.jointBases[0] < 0) {
+		for (let part = 0; part < pose.palettes.length; part++) {
+			pose.jointBases[part] =
+				allocateJoints(pose.scene.context.joints, pose.palettes[part].joints.length as int32);
+			writeJoints(pose.scene.context.joints, pose.jointBases[part],
+				pose.palettes[part].joints.length as int32, pose.blocks[part]);
+		}
+	}
+	pose.users += 1;
+}
+
+// A mesh node stops drawing with the pose; the last one gives the pose's runs back.
+export function detachSkin(this pose: SkinPose): void {
+	if (pose.users < 1) {
+		console.log("void3d: detachSkin on a pose no node draws with");
+		unreachable;
+	}
+	pose.users -= 1;
+	if (pose.users > 0) { return; }
+	for (let part = 0; part < pose.palettes.length; part++) {
+		freeJoints(pose.scene.context.joints, pose.jointBases[part],
+			pose.palettes[part].joints.length as int32);
+		pose.jointBases[part] = -1;
+	}
 }
 
 function sameWorld(a: Mat4, b: Mat4): boolean {
@@ -118,6 +152,11 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 			pose.pendingBlocks[part],
 		);
 		if (!written.ok) { return Result.err(SkinPoseError.Palette); }
+	}
+	for (let part = 0; part < pose.palettes.length; part++) {
+		if (pose.jointBases[part] < 0) { continue; }
+		writeJoints(pose.scene.context.joints, pose.jointBases[part],
+			pose.palettes[part].joints.length as int32, pose.pendingBlocks[part]);
 	}
 	const oldMatrices = move pose.jointMatrices;
 	pose.jointMatrices = move pose.pendingJointMatrices;

@@ -54,7 +54,7 @@ import {
 	boundsCurrent,
 	setSourceVertices,
 } from "./skinGeometry";
-import { syncSkinPose, jointsMoved } from "./skinPose";
+import { syncSkinPose, jointsMoved, attachSkin, detachSkin } from "./skinPose";
 import { STEP_SKIN_MOVED, STEP_SKIN_POSE, STEP_SKIN_BOUNDS, stepClock, endStep } from "./frameSteps";
 import {
 	MorphData, MorphGeometry, MorphGeometryError, bind as bindMorphGeometry, publishMorphGeometry,
@@ -828,6 +828,7 @@ export function addSkinMeshNode(
 	scene.meshes[row].skinGeometry = geometry;
 	scene.meshes[row].skinPalette = palette;
 	scene.meshes[row].range = range;
+	geometry.pose.attachSkin();
 	scene.skinNodes += 1;
 	return Result.ok(node);
 }
@@ -958,6 +959,7 @@ export function addSkinMorphMeshNode(
 	scene.meshes[row].range = range;
 	scene.meshes[row].morph = morph;
 	scene.meshes[row].morphPrimitive = primitive;
+	geometry.pose.attachSkin();
 	scene.skinNodes += 1;
 	scene.morphNodes += 1;
 	return Result.ok(node);
@@ -1188,7 +1190,11 @@ function releasePayload(scene: Scene3D, index: int32): void {
 	match (scene.nodes[index].kind) {
 		NodeKind.Mesh => {
 			const instance: MeshInstance = scene.meshes[row];
-			if (instance.skinGeometry !== null) { scene.skinNodes -= 1; }
+			const skin = instance.skinGeometry;
+			if (skin !== null) {
+				scene.skinNodes -= 1;
+				skin.pose.detachSkin();
+			}
 			if (context.hasMesh(instance.mesh) && !unpinMesh(context, instance.mesh).ok) {
 				unreachable;
 			}
