@@ -1764,12 +1764,14 @@ function loadSampler(sampler: JsonValue): Result<Sampling, GltfError> {
 
 const BASIS_TEXTURES = "KHR_texture_basisu";
 const BASIS_CAUSE = "Basis Universal textures are not read; give the texture a PNG, JPEG or WebP source";
+const BLOCKS_CAUSE = "a KTX2 image is drawn from a file of its own or from inside the .glb, opened by loadGltfFile";
 
 function formatForMime(mime: string): Result<ImageFormat, GltfError> {
 	return match (mime) {
 		"image/png" => Result.ok(ImageFormat.Png),
 		"image/jpeg" => Result.ok(ImageFormat.Jpeg),
 		"image/webp" => Result.ok(ImageFormat.Webp),
+		"image/ktx2" => Result.ok(ImageFormat.Ktx2),
 		_ => Result.err(GltfError.BadImage),
 	};
 }
@@ -1971,27 +1973,32 @@ function decodeView(
 		: buffers[view.buffer].bytes[view.offset..view.offset + view.length];
 	const format: Result<ImageFormat, ImageError> = imageFormatOf(bytes);
 	if (!format.ok || format.value != view.format) { return Result.err(GltfError.BadImage); }
+	if (format.value == ImageFormat.Ktx2) { return Result.err(GltfError.Unsupported); }
 	const decoded: Result<Pixels, ImageError> = decodeImage(bytes);
 	if (!decoded.ok) { return Result.err(GltfError.BadImage); }
 	return Result.ok(decoded.value);
 }
 
 // The image a texture draws: the WebP one it names, as three.js and PlayCanvas prefer it
-// (GLTFLoader.js:1565-1592 @61de141, texture-source.js:5-7 @e8346e7), else its core source.
-function imageSourceOf(texture: JsonValue): JsonValue {
-	const webp = fieldOf(fieldOf(fieldOf(texture, "extensions"), "EXT_texture_webp"), "source");
-	return isNull(webp) ? fieldOf(texture, "source") : webp;
+// (GLTFLoader.js:1565-1592 @61de141, texture-source.js:5-7 @e8346e7), else its core source. A KTX2
+// one is the last, since most hold Basis, and only a caller that opens images can draw its blocks.
+function imageSourceOf(texture: JsonValue, opensImages: boolean): JsonValue {
+	const extensions = fieldOf(texture, "extensions");
+	const webp = fieldOf(fieldOf(extensions, "EXT_texture_webp"), "source");
+	const core = isNull(webp) ? fieldOf(texture, "source") : webp;
+	return isNull(core) && opensImages ? fieldOf(fieldOf(extensions, BASIS_TEXTURES), "source") : core;
 }
 
 function loadTexture(
 	texture: JsonValue,
 	imageCount: int32,
 	samplers: Readonly<Span<Sampling>>,
+	opensImages: boolean,
 ): Result<TextureRead, GltfError> {
 	if (texture === null || texture.kind != JsonKind.Object) {
 		return Result.err(GltfError.Unsupported);
 	}
-	const named: JsonValue = imageSourceOf(texture);
+	const named: JsonValue = imageSourceOf(texture, opensImages);
 	if (isNull(named)) { return Result.err(GltfError.Unsupported); }
 	const source: int32 = intValue(named);
 	if (source < 0 || source >= imageCount) { return Result.err(GltfError.BadReference); }
@@ -2568,6 +2575,7 @@ function decodeGltf(
 	if (version != "2.0") {
 		return Result.err(gltfFailure(GltfError.NotGltf, source, "$.asset.version"));
 	}
+	const opensImages: boolean = files !== null && files.openImage !== null;
 	const requiredExtensions: JsonValue = fieldOf(root, "extensionsRequired");
 	if (!isNull(requiredExtensions)) {
 		if (requiredExtensions.kind != JsonKind.Array) {
@@ -2579,6 +2587,7 @@ function decodeGltf(
 				&& name.strVal != "KHR_materials_emissive_strength"
 				&& name.strVal != "KHR_materials_unlit"
 				&& name.strVal != "EXT_texture_webp"
+				&& (!opensImages || name.strVal != BASIS_TEXTURES)
 				&& name.strVal != "KHR_mesh_quantization"
 				&& (dracoDecoder() === null || name.strVal != DRACO)
 				&& (meshoptDecoder() === null || !isMeshopt(name.strVal)))) {
@@ -2652,7 +2661,7 @@ function decodeGltf(
 	const textureCount: int32 = countOf(textureArray);
 	let textureImages: Vec<ImageEntry | null> = [];
 	for (let i = 0; i < textureCount; i++) {
-		const texture = loadTexture(textureArray.at(i), imageCount, samplers);
+		const texture = loadTexture(textureArray.at(i), imageCount, samplers, opensImages);
 		if (!texture.ok) {
 			const basisOnly = texture.error == GltfError.Unsupported &&
 				hasField(fieldOf(textureArray.at(i), "extensions"), BASIS_TEXTURES);
@@ -2670,7 +2679,7 @@ function decodeGltf(
 			const read = readImage(imageArray.at(named), named, view.value, accessorBuffers, files);
 			if (!read.ok) {
 				return Result.err(gltfFailure(read.error, source, `$.textures[${i}]`,
-					sourceName(textureArray.at(i))));
+					sourceName(textureArray.at(i)), read.error == GltfError.Unsupported ? BLOCKS_CAUSE : ""));
 			}
 			imageReads[named] = read.value;
 		}

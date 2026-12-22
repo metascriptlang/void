@@ -1,4 +1,5 @@
-import { mkdir, writeFile, writeFileBytes } from "std/fs";
+import { mkdir, readFileBytes, writeFile, writeFileBytes } from "std/fs";
+import { Buffer } from "std/core/buffer";
 import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
 import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
@@ -131,6 +132,30 @@ test "a document whose image is missing fails by its name and keeps its meshes" 
 }
 
 function dataHeld(entry: GltfEntry): boolean { return entry.data !== null; }
+
+test "a texture whose only image is KTX2 draws a file of blocks, and names Basis when it holds that" {
+	const _made = mkdir(SCRATCH);
+	const read = readFileBytes("tests/fixtures/ktx2/gradientBc1.ktx2");
+	assert read.ok;
+	if (!read.ok) { return; }
+	const bytes: uint8[] = [...read.value];
+	assert writeFileBytes(`${SCRATCH}/wall.ktx2`, Buffer.from(bytes)).ok;
+	bytes[12] = 0;
+	assert writeFileBytes(`${SCRATCH}/basis.ktx2`, Buffer.from(bytes)).ok;
+	const required = '"extensionsRequired":["KHR_texture_basisu"],';
+	const named = '{"extensions":{"KHR_texture_basisu":{"source":0}}}';
+	for (const texture of [named, '{"source":0}']) {
+		assert writeFile(`${SCRATCH}/wall.gltf`,
+			`{"asset":{"version":"2.0"},${required}"scenes":[{"nodes":[]}],"images":[{"uri":"wall.ktx2","mimeType":"image/ktx2"}],"textures":[${texture}]}`).ok;
+		const entry = loadGltfFile(`${SCRATCH}/wall.gltf`);
+		await settled(entry);
+		assert entry.state == LoadState.Ready && entry.images.length == 1 && entry.images[0].blocks !== null;
+		entry.releaseGltf();
+	}
+	assert (await failureOf("basis.gltf",
+		`{"asset":{"version":"2.0"},${required}"scenes":[{"nodes":[]}],"images":[{"uri":"basis.ktx2"}],"textures":[${named}]}`))
+		.includes("Basis Universal");
+}
 
 test "the files a document names are asked for where RFC 3986 puts them" {
 	const _made = mkdir(SCRATCH);
