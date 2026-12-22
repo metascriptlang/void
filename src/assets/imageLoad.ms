@@ -1,11 +1,11 @@
 // Void Asset — images decoded from loaded files (loader/file.ms): one entry per URL. In a browser
 // the page decodes (three.js ImageBitmapLoader) and the entry names an external image for
 // GPUQueue.copyExternalImageToTexture; natively the pool decodes, as Bevy's load task does
-// (server/mod.rs:418 @451aa55b1), and the entry holds the pixels. A KTX2 file gives GPU blocks
+// (server/mod.rs:418 @451aa55b1), and the entry holds the pixels until the GPU has them. A KTX2 file gives GPU blocks
 // instead, on every target. An image inside
 // a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
-import { LoadEntry, LoadState, LoadTable } from "../loader/load";
+import { LoadEntry, LoadState, LoadTable, whenSettled } from "../loader/load";
 import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
 import { ImageError, MAX_IMAGE_SIDE, Pixels, isKtx2 } from "./imageTypes";
 import { BlockImage, describe, readKtx2 } from "./ktx2";
@@ -70,13 +70,18 @@ export class ImageEntry extends LoadEntry {
 	externalImage: int32 = 0;
 	pixels: uint32[] = [];
 	blocks: BlockImage | null = null;
+	private blockBytes: int64 = 0;
 	// The file it is read from, which entries of other sizes share.
 	fileUrl: string;
 	private maxWidth: int32;
 	private maxHeight: int32;
 	private file: FileEntry | null = null;
+	private sourceUrl: string = "";
 	private offset: int32 = 0;
 	private length: int32 = WHOLE_FILE;
+	private mime: string = "";
+	// True while loadAgain is on its way; the entry stays Ready.
+	returning: boolean = false;
 	private decoding: boolean = false;
 	private decoded: Result<DecodedImage, string> | null = null;
 
@@ -93,8 +98,10 @@ export class ImageEntry extends LoadEntry {
 	// Takes over the caller's hold on `file`. `mime` "" leaves the type to the response's header.
 	decodeFrom(file: FileEntry, offset: int32 = 0, length: int32 = WHOLE_FILE, mime: string = ""): void {
 		this.file = file;
+		this.sourceUrl = file.url;
 		this.offset = offset;
 		this.length = length;
+		this.mime = mime;
 		when (emcc) {
 			this.externalImage = voidImageDecode(file.source, offset, length, mime, this.maxWidth, this.maxHeight);
 		} else {
@@ -156,6 +163,7 @@ export class ImageEntry extends LoadEntry {
 		if (decoded.ok) {
 			const blocks = decoded.value.blocks;
 			this.blocks = blocks;
+			this.blockBytes = blocks !== null ? blocks.blocks.length as int64 : 0;
 			this.pixels = decoded.value.pixels.pixels;
 			this.width = blocks !== null ? blocks.width : decoded.value.pixels.width;
 			this.height = blocks !== null ? blocks.height : decoded.value.pixels.height;
@@ -176,11 +184,59 @@ export class ImageEntry extends LoadEntry {
 	letGo(): void { images.release(this); }
 
 	byteSize(): int64 {
+		return this.blocks !== null ? this.blockBytes : (this.width as int64) * (this.height as int64) * 4;
+	}
+
+	hasContents(): boolean {
 		const blocks = this.blocks;
-		return blocks !== null ? blocks.blocks.length as int64 : (this.width as int64) * (this.height as int64) * 4;
+		return this.externalImage != 0 || this.pixels.length > 0 || (blocks !== null && blocks.blocks.length > 0);
+	}
+
+	// Called once the GPU has them (Heaps bmp.dispose(), hxd/res/Image.hx:622). A browser's bitmap
+	// stays, as in three.js: it is outside the program's memory.
+	letGoOfPixels(): void {
+		this.pixels = [];
+		const blocks = this.blocks;
+		if (blocks !== null) { this.blocks = { ...blocks, blocks: [] }; }
+	}
+
+	// Loads the file again for a device that lost the image, then runs `arrived` (Heaps
+	// tex.realloc = () -> loadTexture(), hxd/res/Image.hx:623). An image that no longer loads is Failed.
+	loadAgain(arrived: () => void): void {
+		if (this.returning) { return; }
+		this.returning = true;
+		const fresh = this.again();
+		fresh.holders = 1;
+		fresh.decodeFrom(loadFile(this.sourceUrl), this.offset, this.length, this.mime);
+		fresh.whenSettled((): void => {
+			this.returning = false;
+			if (this.holders > 0) {
+				if (fresh.state == LoadState.Ready) {
+					this.takeContents(fresh);
+				} else {
+					this.error = `lost with the device, and not loaded again: ${fresh.error}`;
+					this.state = LoadState.Failed;
+					console.error(`${this.url} was ${this.error}`);
+				}
+				arrived();
+			}
+			fresh.letGo();
+		});
+	}
+
+	takeContents(fresh: ImageEntry): void {
+		const external = this.externalImage;
+		this.externalImage = fresh.externalImage;
+		fresh.externalImage = external;
+		this.pixels = fresh.pixels;
+		this.blocks = fresh.blocks;
+		this.blockBytes = fresh.blockBytes;
+		this.width = fresh.width;
+		this.height = fresh.height;
 	}
 
 	drop(): void {
+		dropDrawn(this);
 		when (emcc) { voidImageDrop(this.externalImage); }
 		this.externalImage = 0;
 		this.pixels = [];
@@ -195,6 +251,11 @@ export class ImageEntry extends LoadEntry {
 		releaseFile(file);
 	}
 }
+
+// Frees what the GPU holds of an entry (assets/imageTexture.ms), which this module does not know.
+let dropDrawn: (entry: ImageEntry) => void = (entry: ImageEntry): void => {};
+
+export function dropDrawnWith(drop: (entry: ImageEntry) => void): void { dropDrawn = drop; }
 
 const images = new LoadTable<ImageEntry>(IDLE_IMAGE_BYTES, evictEverySize);
 
@@ -266,15 +327,7 @@ when (hcr || voidLiveAssets) {
 			fresh.decodeFrom(loadFile(entry.fileUrl));
 			return fresh;
 		},
-		(entry: ImageEntry, fresh: ImageEntry): void => {
-			const external = entry.externalImage;
-			entry.externalImage = fresh.externalImage;
-			fresh.externalImage = external;
-			entry.pixels = fresh.pixels;
-			entry.blocks = fresh.blocks;
-			entry.width = fresh.width;
-			entry.height = fresh.height;
-		});
+		(entry: ImageEntry, fresh: ImageEntry): void => { entry.takeContents(fresh); });
 }
 
 // The loaded images by URL: peek, evict, limitIdle (100 MiB of unheld ones at first), clearIdle.

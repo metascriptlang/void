@@ -35,6 +35,8 @@ export interface Texture {
 	owned: boolean;
 	closed: boolean;
 	realloc: Owned<(texture: Texture) => void> | null;
+	// Its image has room for levels the caller has still to draw (void3d/mipGeneration.ms).
+	levelsUndrawn: boolean;
 }
 
 export function create(
@@ -52,6 +54,7 @@ export function create(
 		owned: true,
 		closed: false,
 		realloc: realloc,
+		levelsUndrawn: false,
 	};
 }
 
@@ -129,6 +132,7 @@ export function adopt(
 		owned: false,
 		closed: false,
 		realloc: null,
+		levelsUndrawn: false,
 	};
 }
 
@@ -209,7 +213,7 @@ export function uploadBase(
 	}
 	requireVacant(texture, "upload");
 	const levels: int32 = mipLevelCount(texture.width, texture.height);
-	return texture.viewMade(makeImage(pixels, texture.width, texture.height, levels));
+	return texture.baseMade(makeImage(pixels, texture.width, texture.height, levels), levels);
 }
 
 // `pixels` holds the `levels` of the chain back to back, level 0 first.
@@ -249,7 +253,7 @@ export function uploadSized(
 		return Result.err(TextureError.BadSize);
 	}
 	requireVacant(texture, "uploadSized");
-	return texture.viewMade(makeImage(pixels, size.width, size.height, levels));
+	return texture.baseMade(makeImage(pixels, size.width, size.height, levels), levels);
 }
 
 function viewMade(this texture: Texture, image: uint32): Result<int32, TextureError> {
@@ -265,6 +269,12 @@ function viewMade(this texture: Texture, image: uint32): Result<int32, TextureEr
 	return Result.ok(0);
 }
 
+function baseMade(this texture: Texture, image: uint32, levels: int32): Result<int32, TextureError> {
+	const made: Result<int32, TextureError> = texture.viewMade(image);
+	if (made.ok) { texture.levelsUndrawn = levels > 1; }
+	return made;
+}
+
 when (emcc && !voidDummy) {
 	import { makeExternalImage } from "./door";
 
@@ -272,9 +282,7 @@ when (emcc && !voidDummy) {
 		this texture: Texture, externalImage: int32, size: TextureSize, levels: int32,
 	): Result<int32, TextureError> {
 		requireVacant(texture, "copyExternal");
-		return texture.viewMade(
-			makeExternalImage(externalImage, size.width, size.height, levels),
-		);
+		return texture.baseMade(makeExternalImage(externalImage, size.width, size.height, levels), levels);
 	}
 }
 

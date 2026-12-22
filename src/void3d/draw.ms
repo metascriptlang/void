@@ -85,10 +85,11 @@ import {
 } from "../gpu/door";
 import { applyStencilReference } from "../gpu/draw";
 import { FilterMode, Wrap, BlendMode, RenderState, Compare } from "../gpu/state";
+import { hasDevice } from "../gpu/feature";
 import { Texture, TextureError, TextureSize, DetachedHandles, mipLevelCount, sizeOnDevice } from "../gpu/texture";
 import { LoadState } from "../loader/load";
 import { ImageEntry, holdImage, releaseImage } from "../assets/imageLoad";
-import { uploadImage, uploadImageBase } from "../assets/imageTexture";
+import { ImageLevels, textureOf } from "../assets/imageTexture";
 import {
 	MAX_TEXTURE_MIP_LEVELS,
 	TextureMipData,
@@ -376,6 +377,7 @@ export interface DrawContext {
 	textureTargets: Vec<RenderTarget | null>;
 	textureAlphas: Vec<TextureAlpha>;
 	doomedTextures: Vec<DoomedTexture>;
+	doomedImages: Vec<ImageEntry>;
 	samplers: Vec<uint32>;
 	samplerGeneration: int32;
 	standIns: TextureStandIns;
@@ -529,6 +531,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		textureTargets: [],
 		textureAlphas: [],
 		doomedTextures: [],
+		doomedImages: [],
 		samplers: samplers,
 		samplerGeneration: 0,
 		standIns: NO_STAND_INS,
@@ -1729,13 +1732,11 @@ function uploadPixels(
 			context.textureMips[index].levels.length as int32,
 		);
 	}
-	const image: ImageEntry | null = imageAt(context, index);
-	if (image !== null && image.blocks !== null) { return owner.uploadImage(image); }
 	const data: TextureData = context.textureData[index];
 	if (data.mipFilter == TextureMipFilter.None || mipLevelCount(data.width, data.height) == 1) {
-		return image !== null ? owner.uploadImage(image) : owner.upload(data.pixels);
+		return owner.upload(data.pixels);
 	}
-	const uploaded = image !== null ? owner.uploadImageBase(image) : owner.uploadBase(data.pixels);
+	const uploaded = owner.uploadBase(data.pixels);
 	if (uploaded.ok) { context.undrawnMips.push(index); }
 	return uploaded;
 }
@@ -1788,8 +1789,9 @@ function uploadTexture(context: DrawContext, index: int32): Result<int32, Textur
 }
 
 function freeTexture(context: DrawContext, index: int32): void {
+	const image: ImageEntry | null = imageAt(context, index);
 	const owner: Texture | null = context.textures[index].texture;
-	if (owner !== null) { doomOwner(context, owner); }
+	if (owner !== null && image === null) { doomOwner(context, owner); }
 	context.textures[index] = VACANT_TEXTURE;
 	context.textureData[index] = TextureData.empty();
 	if (index < (context.textureMips.length as int32)) {
@@ -1799,10 +1801,9 @@ function freeTexture(context: DrawContext, index: int32): void {
 	context.texturePins[index] = 0;
 	context.textureTargets[index] = null;
 	context.textureAlphas[index] = TextureAlpha.Straight;
-	const image: ImageEntry | null = imageAt(context, index);
 	if (image !== null) {
 		context.textureImages[index] = null;
-		image.releaseImage();
+		context.doomedImages.push(image);
 	}
 	vacate(context.textureSlots, index);
 }
@@ -1828,7 +1829,8 @@ export function addTexture(
 // A texture of a ready image entry (assets/imageLoad.ms), holding the entry until the texture's
 // last holder lets go, so a rebuild copies the same image again. While the entry is Pending, what
 // samples the texture draws nothing (Bevy RetryNextUpdate, render_asset.rs:22; Babylon
-// mesh.pure.ts:4023), and takeArrivedImages gives it its pixels. A Failed entry is refused by name.
+// mesh.pure.ts:4023), and takeArrivedImages gives it its pixels; so it does for a Ready one added
+// before there is a device. A Failed entry is refused by name.
 // The same image with the same sampling is the same texture, held once more.
 export function addImageTexture(
 	context: DrawContext,
@@ -1856,36 +1858,49 @@ export function addImageTexture(
 	while ((context.textureImages.length as int32) <= index) { context.textureImages.push(null); }
 	context.textureImages[index] = entry.holdImage();
 	when (hcr || voidLiveAssets) { entry.whenReloaded((): void => { awaitImageAgain(context, index, entry); }); }
-	if (state != LoadState.Ready) {
+	if (state != LoadState.Ready || !hasDevice()) {
 		context.awaitedImages.push(index);
 		return Result.ok(context.issuedTextureAt(index));
 	}
-	const uploaded: Result<int32, TextureUploadError> = uploadArrived(context, index, entry);
-	if (!uploaded.ok) {
+	const taken: Result<boolean, TextureUploadError> = takeImage(context, index, entry);
+	if (!taken.ok) {
 		freeTexture(context, index);
-		return Result.err(uploaded.error);
+		return Result.err(taken.error);
 	}
+	if (!taken.value) { context.awaitedImages.push(index); }
 	return Result.ok(context.issuedTextureAt(index));
 }
 
 when (hcr || voidLiveAssets) {
 	import { whenReloaded } from "../loader/live";
 
-	// Gives up the slot's GPU image, so takeArrivedImages uploads the entry's new contents.
+	// Empties the slot, so takeArrivedImages gives it the entry's new image.
 	function awaitImageAgain(context: DrawContext, index: int32, entry: ImageEntry): void {
 		if (context.closed || imageAt(context, index) !== entry) { return; }
-		const owner: Texture | null = context.textures[index].texture;
-		if (owner !== null) { doomOwner(context, owner); }
 		context.textures[index] = VACANT_TEXTURE;
 		if (!context.awaitedImages.includes(index)) { context.awaitedImages.push(index); }
 	}
 }
 
-function uploadArrived(context: DrawContext, index: int32, image: ImageEntry): Result<int32, TextureUploadError> {
+// Gives the slot the texture of a ready entry; false while the entry loads its file again, after which
+// takeArrivedImages asks once more.
+function takeImage(context: DrawContext, index: int32, image: ImageEntry): Result<boolean, TextureUploadError> {
 	const size: TextureSize = sizeOnDevice(image.width, image.height);
 	context.textureData[index].width = size.width;
 	context.textureData[index].height = size.height;
-	return uploadTexture(context, index);
+	const data: TextureData = context.textureData[index];
+	const sampler: uint32 = samplerAt(context, index);
+	if (sampler == 0) { return Result.err(TextureUploadError.SamplerRefused); }
+	const levels: ImageLevels = data.mipFilter == TextureMipFilter.None || mipLevelCount(size.width, size.height) == 1
+		? ImageLevels.One
+		: data.dataTexels ? ImageLevels.Data : ImageLevels.Colours;
+	const drawn: Result<Texture | null, TextureError> = textureOf(image, levels);
+	if (!drawn.ok) { return Result.err(uploadError(drawn.error)); }
+	const texture: Texture | null = drawn.value;
+	if (texture === null) { return Result.ok(false); }
+	context.textures[index] = { texture: texture, sampler: sampler, samplerGeneration: contextGeneration() };
+	if (texture.levelsUndrawn) { context.undrawnMips.push(index); }
+	return Result.ok(true);
 }
 
 // The slot already drawing `entry` with this sampling, or -1: one GPU image per image and sampling
@@ -1912,7 +1927,7 @@ function awaitedImage(context: DrawContext, index: int32): ImageEntry | null {
 export function imagesArrived(context: DrawContext): boolean {
 	return context.awaitedImages.some((index: int32): boolean => {
 		const image: ImageEntry | null = awaitedImage(context, index);
-		return image !== null && image.loadState() != LoadState.Pending;
+		return image !== null && image.loadState() != LoadState.Pending && !image.returning;
 	});
 }
 
@@ -1925,14 +1940,16 @@ export function takeArrivedImages(context: DrawContext): void {
 		const image: ImageEntry | null = awaitedImage(context, index);
 		if (image === null) { continue; }
 		const state: LoadState = image.loadState();
-		if (state == LoadState.Pending) { waiting.push(index); continue; }
+		if (state == LoadState.Pending || image.returning) { waiting.push(index); continue; }
 		if (state == LoadState.Failed) {
 			console.error(`void3d: ${image.url} did not load (${image.error}); what samples it draws nothing`);
 			continue;
 		}
-		const uploaded: Result<int32, TextureUploadError> = uploadArrived(context, index, image);
-		if (!uploaded.ok) {
-			console.error(`void3d: ${image.url} did not upload (${uploaded.error.toString()}); what samples it draws nothing`);
+		const taken: Result<boolean, TextureUploadError> = takeImage(context, index, image);
+		if (!taken.ok) {
+			console.error(`void3d: ${image.url} did not upload (${taken.error.toString()}); what samples it draws nothing`);
+		} else if (!taken.value) {
+			waiting.push(index);
 		}
 	}
 	context.awaitedImages = waiting;
@@ -2103,6 +2120,13 @@ export function rebuildTextures(context: DrawContext): int32 {
 		if (owner === null && context.textureTargets[i] === null) { continue; }
 		const imageStale: boolean = owner !== null && owner.generation != generation;
 		if (context.textures[i].samplerGeneration == generation && !imageStale) { continue; }
+		const image: ImageEntry | null = imageAt(context, i);
+		if (image !== null) {
+			context.textures[i] = VACANT_TEXTURE;
+			const taken: Result<boolean, TextureUploadError> = takeImage(context, i, image);
+			if (taken.ok && taken.value) { count = count + 1; } else { context.awaitedImages.push(i); }
+			continue;
+		}
 		if (context.textures[i].samplerGeneration != generation) {
 			const sampler: uint32 = samplerAt(context, i);
 			if (sampler == 0) {
@@ -2178,6 +2202,8 @@ export function buryDoomed(context: DrawContext, generation: int32): int32 {
 		destroyed = destroyed + 1;
 	}
 	while ((context.doomedTextures.length as int32) > 0) { context.doomedTextures.pop(); }
+	for (const image of context.doomedImages) { image.releaseImage(); }
+	while ((context.doomedImages.length as int32) > 0) { context.doomedImages.pop(); }
 	return destroyed;
 }
 

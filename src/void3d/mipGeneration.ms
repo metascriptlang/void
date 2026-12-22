@@ -95,7 +95,8 @@ export function drawPendingMips(context: DrawContext): void {
 	for (const index of context.undrawnMips) {
 		const texture: Texture | null = context.textures[index].texture;
 		if (context.textureData[index].mipFilter == TextureMipFilter.None) { continue; }
-		if (texture === null || texture.image == 0 || texture.generation != generation) { continue; }
+		if (texture === null || !texture.levelsUndrawn || texture.generation != generation) { continue; }
+		texture.levelsUndrawn = false;
 		const levels: int32 = mipLevelCount(texture.width, texture.height);
 		for (let level = 1; level < levels; level++) {
 			drawLevel(context, pipelines, texture, level, context.textureData[index].dataTexels, triangle);
