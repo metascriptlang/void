@@ -146,6 +146,8 @@ test "a plane turned past the eye clips at w = 0: the part behind draws and hits
 }
 
 test "a 3D transform with no perspective joins the local matrix and draws with no target" {
+	begin2d(320.0, 200.0, 1.0);
+	finishRecording();
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const card = s.rect(100.0, 100.0, RED).at(10.0, 10.0);
 	s.add(card);
