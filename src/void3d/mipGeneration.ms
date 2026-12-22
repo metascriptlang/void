@@ -61,12 +61,48 @@ function drawLevel(
 	const generation: int32 = contextGeneration();
 	const source: uint32 = makeLevelView(texture.image, level - 1);
 	const target: uint32 = makeLevelView(texture.image, level);
+	reduceLevel(context, pipelines, source, target, texture.format,
+		mipSide(texture.width, level), mipSide(texture.height, level), !dataTexels, triangle);
+	for (const view of [source, target]) {
+		context.doomedTextures.push({ image: 0, view: view, generation: generation });
+	}
+}
+
+// `target`, a view `width` by `height`, from `source`, one of the level above; `encoded` texels are
+// averaged decoded.
+export function reduceLevel(
+	context: DrawContext,
+	pipelines: PipelineCache,
+	source: uint32,
+	target: uint32,
+	format: PixelFormat,
+	width: int32,
+	height: int32,
+	encoded: boolean,
+	triangle: uint32,
+): void {
+	drawOver(context, pipelines, mipReduceProgram, source, target, format, width, height, encoded, triangle);
+}
+
+// Draws `program`, whose bindings are MipBindings, over all of `target`.
+export function drawOver(
+	context: DrawContext,
+	pipelines: PipelineCache,
+	program: int32,
+	source: uint32,
+	target: uint32,
+	format: PixelFormat,
+	width: int32,
+	height: int32,
+	encoded: boolean,
+	triangle: uint32,
+): void {
 	const colors: ColorAttachment[] = [{
-		view: target, format: PixelFormat.Rgba8, load: LoadAction.DontCare, clear: CLEAR,
-		generation: generation,
+		view: target, format: format, load: LoadAction.DontCare, clear: CLEAR,
+		generation: contextGeneration(),
 	}];
 	beginPass(colors, NO_DEPTH);
-	applyPipeline(pipelineFor(pipelines, mipReduceProgram, programLayout(mipReduceProgram), false,
+	applyPipeline(pipelineFor(pipelines, program, programLayout(program), false,
 		screenState(), layoutOf(colors, NO_DEPTH)));
 	let bindings: Vec<uint32> = new Array(BINDING_LENGTH);
 	bindings[BINDING_VERTEX_BUFFER] = triangle;
@@ -74,15 +110,11 @@ function drawLevel(
 	bindings[BINDING_SAMPLER] = context.linearClampSampler();
 	applyBindings(bindings);
 	const params: Vec<float32> = [
-		mipSide(texture.width, level) as float32, mipSide(texture.height, level) as float32,
-		dataTexels ? 0.0 : 1.0, 0.0,
+		width as float32, height as float32, encoded ? 1.0 : 0.0, 0.0,
 	];
 	applyUniforms(0, params);
 	draw(0, 3, 1);
 	endPass();
-	for (const view of [source, target]) {
-		context.doomedTextures.push({ image: 0, view: view, generation: generation });
-	}
 }
 
 // Draws the levels of every texture uploaded since the last call; outside any pass, before the

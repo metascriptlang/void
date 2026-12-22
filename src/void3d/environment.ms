@@ -74,11 +74,14 @@ export interface Environment {
 	// equiToCube's fake HDR: a panorama texel brighter than `threshold` is multiplied by `scale`.
 	threshold: float32;
 	scale: float32;
-	// The panorama stores sRGB-encoded colour, as an 8-bit image does.
+	// The panorama stores sRGB-encoded colour, as an 8-bit image does. One whose texture is in linear
+	// light (assets/imageTexture.ms panoramaTexture) is taken as it is.
 	srgb: boolean;
 	// Renderer.hx:715-723: the light's multiplier and its turn about the up axis, in radians.
 	power: float32;
 	rotation: float32;
+	// The source's view the cubes were baked from: another one holds another picture.
+	bakedView: uint32;
 	env: CubeTarget;
 	scratch: CubeTarget;
 	diffuse: CubeTarget;
@@ -119,6 +122,7 @@ export function fromPanorama(
 		srgb: true,
 		power: 1.0,
 		rotation: 0.0,
+		bakedView: 0,
 		env: CubeTarget.unallocated(size, cubeFullLevels(size), BAKE_FORMAT),
 		scratch: CubeTarget.unallocated(size >> 1, cubeFullLevels(size) - 1, BAKE_FORMAT),
 		diffuse: CubeTarget.unallocated(diffSize, 1, BAKE_FORMAT),
@@ -142,10 +146,12 @@ export function specLevels(this environment: Environment): int32 {
 	return environment.specular.levels - 1;
 }
 
-// Whether the baked cubes belong to the current GPU context; after context loss compute bakes
-// them again.
+// Whether the baked cubes belong to the current GPU context and to the picture their source holds:
+// after context loss, or once a source that loads its file again has it, compute bakes them again.
 export function isCurrent(this environment: Environment): boolean {
 	if (environment.closed) { stopOnClosedEnvironment("isCurrent"); }
+	const source: Texture = environment.source;
+	if (!source.isClosed() && source.currentView() != environment.bakedView) { return false; }
 	return environment.diffuse.isCurrent() && environment.specular.isCurrent();
 }
 
@@ -245,13 +251,16 @@ export function compute(this environment: Environment): void {
 	allocateGpu(environment);
 	const env: CubeTarget = environment.env;
 	const size: int32 = env.size;
+	const source: Texture = environment.source;
+	const panorama: uint32 = source.asView();
 	environment.params[PARAM_SOURCE] = environment.threshold;
 	environment.params[PARAM_SOURCE + 1] = environment.scale;
 	environment.params[PARAM_SOURCE + 2] = environment.hdrMax;
-	environment.params[PARAM_SOURCE + 3] = environment.srgb ? 1.0 : 0.0;
+	environment.params[PARAM_SOURCE + 3] = environment.srgb && !source.linear ? 1.0 : 0.0;
 
 	writeBake(environment, 0.0, 0.0, size, size);
-	bakeCube(environment, EnvironmentProgram.Panorama, env, 0, environment.source.asView());
+	bakeCube(environment, EnvironmentProgram.Panorama, env, 0, panorama);
+	environment.bakedView = panorama;
 
 	// A cube cannot be read while one of its own mips is drawn, so each mip goes through the
 	// scratch cube, whose mip k - 1 is the env's mip k.
@@ -265,20 +274,20 @@ export function compute(this environment: Environment): void {
 			environment.scratch.asTexture());
 	}
 
-	const source: uint32 = env.asTexture();
+	const baked: uint32 = env.asTexture();
 	writeBake(environment, 0.0, IRRADIANCE_SAMPLES, size, environment.diffSize);
-	bakeCube(environment, EnvironmentProgram.Irradiance, environment.diffuse, 0, source);
+	bakeCube(environment, EnvironmentProgram.Irradiance, environment.diffuse, 0, baked);
 
 	const specular: CubeTarget = environment.specular;
 	const matched: float32 =
 		Math.max(Math.log2((size as float64) / (specular.size as float64)), 0.0) as float32;
 	writeBake(environment, matched, 0.0, size, specular.size);
-	bakeCube(environment, EnvironmentProgram.Resample, specular, 0, source);
+	bakeCube(environment, EnvironmentProgram.Resample, specular, 0, baked);
 	for (let level = 1; level < specular.levels; level++) {
 		const roughness: float32 = (level as float32) / (environment.specLevels() as float32);
 		writeBake(environment, roughness, radianceSamples(roughness), size,
 			mipSize(specular.size, level));
-		bakeCube(environment, EnvironmentProgram.Radiance, specular, level, source);
+		bakeCube(environment, EnvironmentProgram.Radiance, specular, level, baked);
 	}
 }
 

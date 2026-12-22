@@ -1275,6 +1275,18 @@ export function phaseCount(this renderer: Renderer, phase: Phase): int32 {
 	return renderer.listOf(phase).count;
 }
 
+// Whether one of them has a material whose family reads `texture`.
+export function phaseReads(
+	this renderer: Renderer, phase: Phase, items: Readonly<Span<DrawItem>>, texture: TextureId,
+): boolean {
+	const count: int32 = renderer.phaseCount(phase);
+	for (let i = 0; i < count; i++) {
+		const material: MaterialId = items[renderer.listOf(phase).indices[i]].material;
+		if (renderer.context.materials[material.index].appTextures.includes(texture)) { return true; }
+	}
+	return false;
+}
+
 function listOf(this renderer: Renderer, phase: Phase): Borrow<PassList> {
 	match (phase) {
 		Phase.Opaque => { return renderer.opaque; },

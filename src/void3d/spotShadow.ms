@@ -75,7 +75,7 @@ export function spotShadowView(
 	const spot: SpotLightShape = {
 		position: vec3(lights[at], lights[at + 1], lights[at + 2]),
 		forward: forward,
-		range: lights[at + LIGHT_RECORD_COLOR + 3],
+		range: Math.abs(lights[at + LIGHT_RECORD_COLOR + 3]) as float32,
 		cone: { fullAngleRadians: lights[at + CONE + FULL_ANGLE], falloffRadians: 0.0 },
 	};
 	const camera: Result<Camera3D, LightShapeError> = spot.perspectiveCamera(right.cross(forward));

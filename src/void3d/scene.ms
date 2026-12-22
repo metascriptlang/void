@@ -163,6 +163,10 @@ export struct LightInstance {
 	kind: LightKind;
 	color: Vec3;
 	radius: float32;
+	// Its light falls with the square of the distance, `power` in candela, and ends at `radius`, as a
+	// glTF light does (KHR_lights_punctual); without it the light is `power` at its node and fades to
+	// nothing at `radius`. The records keep it as a negative range. A pixel-art renderer reads no flag.
+	inverseSquare: boolean;
 	power: float32;
 	priority: int32;
 	shape: LightShape;
@@ -2547,7 +2551,8 @@ export function collectLightsFor(
 		const at: int32 = out.length as int32;
 		growZeroed(out, at + LIGHT_RECORD_LENGTH);
 		putQuad(out, at, vec4(position.x, position.y, position.z, light.power));
-		putQuad(out, at + 4, vec4(light.color.x, light.color.y, light.color.z, light.radius));
+		putQuad(out, at + 4, vec4(light.color.x, light.color.y, light.color.z,
+			light.inverseSquare ? -light.radius : light.radius));
 		if (point) {
 			out[at + LIGHT_RECORD_SHAPE + 3] = LIGHT_KIND_POINT;
 		} else {

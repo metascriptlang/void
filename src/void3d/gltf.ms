@@ -15,14 +15,32 @@ import { DracoDecoder, DracoMesh, dracoDecoder } from "./gltfPackedMesh";
 import { Buffer } from "std/core/buffer";
 import { parseJson } from "std/serialize/json/parser";
 import { jsonArray, jsonInt, jsonNull, jsonObject } from "std/serialize/json/builder";
-import { asString, asNumber, at } from "std/serialize/json/accessors";
+import { asString, at } from "std/serialize/json/accessors";
 import { JsonKind, JsonValue } from "std/serialize/json/types";
 import {
 	vec3, Vec3, Quat, Mat4, Transform, identity, identityQuat, linearToSrgb,
 	decomposed, toMatrix, writeTo,
 } from "../math/math3d";
+import {
+	GltfError, INVALID_INT, arrayOf, checkedIntField, countOf, fieldOf, hasField, intField, intValue,
+	isArrayOrAbsent, isNull, numberAt, numberOf, optionalIntField, stringField, unitNumberAt,
+} from "./gltfJson";
+import { GltfLight, LIGHTS, lightAt } from "./gltfLight";
+import { LineMeshError, LineMode, lineMesh } from "./gltfLines";
+import {
+	GltfPhysical, GltfTextureTransform, IDENTITY_TEXTURE_TRANSFORM, MapRole, NO_MAP, PHYSICAL_CAUSE, PhysicalField,
+	holdsColour, readsPhysical, readsUvSet,
+} from "./gltfPhysical";
+import {
+	MIN_ROUGHNESS, MovedMaterial, PHYSICAL_EXTENSIONS, PhysicalSource, fitsStock, readPhysical, textureSetOf,
+	textureTransformOf, undrawnOf,
+} from "./gltfPhysicalRead";
+import {
+	GltfPointer, GltfPointerKind, GltfPointerTrack, NodePointer, componentsOf, nodePointerOf, pointerOf,
+} from "./gltfPointer";
 import { percentDecoded } from "../loader/file";
 import { ImageEntry } from "../assets/imageLoad";
+import { ktx2Codec } from "../assets/ktx2";
 import { decodeImage, imageFormatOf, ImageError, ImageFormat, Pixels } from "../assets/image";
 import { FilterMode, Wrap } from "../gpu/state";
 import {
@@ -44,7 +62,7 @@ import {
 	forValues, forWeightValues,
 } from "./gltfCurve";
 import {
-	MorphData, MorphGeometryError, MorphPrimitiveInput, MorphTarget,
+	MorphData, MorphGeometryError, MorphPrimitiveInput, MorphTarget, rebased,
 } from "./morphGeometry";
 import { SkinInfluences, fromAccessor as readSkinInfluences } from "./skinInfluences";
 import { SkinPartition, fromTriangles } from "./skinPartition";
@@ -68,27 +86,11 @@ import {
 	indexAt,
 	indexCount,
 	hasRoomFor,
+	copy,
 } from "./meshData";
 
-export enum GltfError {
-	BadJson,
-	NotGltf,
-	Unsupported,
-	OutOfRange,
-	CountMismatch,
-	MeshTooLarge,
-	BadIndex,
-	BadNode,
-	NotGlb,
-	BadReference,
-	ImageByUri,
-	BufferByUri,
-	FileNotFound,
-	BadImage,
-	UnsupportedSampler,
-	UnsupportedMaterial,
-	MissingTexCoord,
-}
+export { GltfError } from "./gltfJson";
+export { GltfTextureTransform, IDENTITY_TEXTURE_TRANSFORM } from "./gltfPhysical";
 
 export struct GltfDiagnostic {
 	code: GltfError;
@@ -147,7 +149,6 @@ const COMPONENT_UNSIGNED_BYTE: int32 = 5121;
 const COMPONENT_UNSIGNED_SHORT: int32 = 5123;
 const COMPONENT_UNSIGNED_INT: int32 = 5125;
 const NO_MESH: int32 = -1;
-const INVALID_INT: int32 = -1;
 const FILTER_NEAREST: int32 = 9728;
 const FILTER_LINEAR: int32 = 9729;
 const FILTER_NEAREST_MIPMAP_NEAREST: int32 = 9984;
@@ -168,58 +169,25 @@ const WHITE_TEXEL: uint32 = 0xFFFFFFFF;
 export const DEFAULT_MATERIAL: int32 = -1;
 export const NO_TEXTURE_INDEX: int32 = -1;
 
-function fieldOf(obj: JsonValue, key: string): JsonValue {
-	if (obj === null || obj.kind != JsonKind.Object) { return jsonNull(); }
-	const count: int32 = obj.keys.length as int32;
-	for (let i = 0; i < count; i++) {
-		if (obj.keys[i] == key) { return obj.values[i]; }
-	}
-	return jsonNull();
-}
-
-function countOf(v: JsonValue): int32 {
-	if (v === null || v.kind != JsonKind.Array) { return 0; }
-	return v.items.length as int32;
-}
-
-function isNull(v: JsonValue): boolean {
-	return v === null || v.kind == JsonKind.Null;
-}
-
-function intValue(v: JsonValue): int32 {
-	if (v === null || v.kind != JsonKind.Int
-		|| v.intVal < (-2147483647 as int64) - 1
-		|| v.intVal > (2147483647 as int64)) {
-		return INVALID_INT;
-	}
-	return v.intVal as int32;
-}
-
-function intField(obj: JsonValue, key: string, def: int32): int32 {
-	const v: JsonValue = fieldOf(obj, key);
-	if (isNull(v)) { return def; }
-	return intValue(v);
-}
-
-function arrayOf(obj: JsonValue, key: string): JsonValue {
-	const v: JsonValue = fieldOf(obj, key);
-	if (v === null || v.kind != JsonKind.Array) { return jsonNull(); }
-	return v;
-}
-
-function isArrayOrAbsent(obj: JsonValue, key: string): boolean {
-	const v: JsonValue = fieldOf(obj, key);
-	return isNull(v) || v.kind == JsonKind.Array;
-}
-
 export struct GltfTransform {
 	position: Vec3;
 	rotation: Quat;
 	scale: Vec3;
 }
 
+// A primitive as KHR_materials_variants' `variant` shows it: `mesh` in place of its node's own, a mesh
+// of its own because a material decides how its vertices are laid out.
+export struct GltfVariantMesh {
+	variant: string;
+	mesh: int32;
+}
+
 export struct GltfNode {
 	name: string;
+	// KHR_node_visibility: it starts invisible, and all under it.
+	hidden: boolean;
+	light: GltfLight | null;
+	variants: Vec<GltfVariantMesh>;
 	mesh: int32;
 	skin: int32 | null;
 	skinMeshes: Vec<int32>;
@@ -249,26 +217,18 @@ export const GLTF_DEFAULT_CUTOFF: float32 = 0.5;
 // sampler (draw.ms textureFits); a white is made with the sampler its material's textures use.
 // `emissive` is glTF's linear `emissiveFactor`; `emissiveStrength` is
 // KHR_materials_emissive_strength's, default 1.
-// KHR_texture_transform's properties as the file states them; identity is the extension's
-// defaults.
-export struct GltfTextureTransform {
-	offsetU: float32;
-	offsetV: float32;
-	rotation: float32;
-	scaleU: float32;
-	scaleV: float32;
-}
-
-export const IDENTITY_TEXTURE_TRANSFORM: GltfTextureTransform = {
-	offsetU: 0.0, offsetV: 0.0, rotation: 0.0, scaleU: 1.0, scaleV: 1.0,
-};
-
 // Which material model an import produces. Legacy keeps the forward looks (the base colour and
 // the emissive and normal maps); Pbr also reads pbrMetallicRoughness' factors into
-// GltfMaterial.pbr, so the scene can light the material with the direct BRDF.
+// GltfMaterial.pbr, so the scene can light the material with the direct BRDF. Physical reads the
+// KHR_materials extensions too: what Pbr means once usePhysicalMaterials ran (importOf).
 export enum GltfMaterialImport {
 	Legacy,
 	Pbr,
+	Physical,
+}
+
+export function importOf(materials: GltfMaterialImport): GltfMaterialImport {
+	return materials == GltfMaterialImport.Pbr && readsPhysical() ? GltfMaterialImport.Physical : materials;
 }
 
 // pbrMetallicRoughness' factors, each in 0..1 and the glTF default 1 when the file names none;
@@ -277,10 +237,6 @@ export struct GltfPbr {
 	metallic: float32;
 	roughness: float32;
 }
-
-// The direct BRDF has no response at 0, which glTF allows for a mirror; three.js draws one at this
-// roughness (ShaderChunk/lights_physical_fragment.glsl.js:12 @61de141).
-const MIN_ROUGHNESS: float32 = 0.045;
 
 const GLTF_DEFAULT_PBR: GltfPbr = { metallic: 1.0, roughness: 1.0 };
 
@@ -305,12 +261,23 @@ export struct GltfMaterial {
 	pbr: GltfPbr | null;
 	pbrMaps: GltfPbrMaps | null;
 	unlit: boolean;
+	// What a stock key cannot draw, read under the Physical import: the scene draws the material from
+	// it alone, and the texture and pbr fields above name nothing.
+	physical: GltfPhysical | null;
+	// A POINTS or LINES primitive's: unlit, one pixel wide, coloured by its vertices.
+	lines: boolean;
+	// The extensions the file names here and the material is not drawn with.
+	undrawn: Vec<string>;
 }
 
 export struct GltfAnimation {
 	name: string;
 	tracks: Vec<GltfPoseTrack>;
 	weightTracks: Vec<GltfWeightTrack>;
+	// KHR_animation_pointer's, which gltfPointerPose.ms plays.
+	pointerTracks: Vec<GltfPointerTrack>;
+	// The pointers it names and is played without.
+	leftOut: Vec<string>;
 }
 
 export struct GltfMorph {
@@ -359,6 +326,8 @@ struct MaterialRead {
 	realUvs: boolean;
 	emits: boolean;
 	transformRead: boolean;
+	// KHR_texture_transform is optional here and its maps differ, so none of them moves its UVs.
+	stillUvs: boolean;
 }
 
 // A file a .gltf names by URI, handed in by the caller as Heaps' hxd.res.Loader takes an
@@ -382,10 +351,12 @@ export struct GltfInputs {
 	images: GltfImages;
 	draco: DracoDecoder | null;
 	meshopt: MeshoptDecoder | null;
+	// Whether a texture's KTX2 image is drawn before its others, once the app called useBasis().
+	basis: boolean;
 }
 
 export function gltfInputs(files: Vec<GltfFile> | null, images: GltfImages = GltfImages.Decoded): GltfInputs {
-	return { files: files, images: images, draco: dracoDecoder(), meshopt: meshoptDecoder() };
+	return { files: files, images: images, draco: dracoDecoder(), meshopt: meshoptDecoder(), basis: ktx2Codec() !== null };
 }
 
 // A decoded document, and by texture the image it left to the caller. One in the .glb itself lies
@@ -447,26 +418,29 @@ struct Sampling {
 	filter: FilterMode;
 	minFilter: FilterMode | null;
 	wrap: Wrap;
+	wrapV: Wrap | null;
 	mipFilter: TextureMipFilter;
 }
 
-const DEFAULT_READ: MaterialRead = {
-	material: {
-		texture: NO_TEXTURE_INDEX, doubleSided: false,
-		alphaMode: GltfAlphaMode.Opaque, alphaKill: 0.0,
-		emissiveTexture: NO_TEXTURE_INDEX, emissive: { x: 0.0, y: 0.0, z: 0.0 },
-		emissiveStrength: 1.0, normalTexture: NO_TEXTURE_INDEX,
-		uvTransform: IDENTITY_TEXTURE_TRANSFORM, pbr: null, pbrMaps: null, unlit: false,
-	},
-	factor: { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 },
-	realUvs: false,
-	emits: false,
-	transformRead: false,
-};
+function defaultRead(): MaterialRead {
+	return {
+		material: {
+			texture: NO_TEXTURE_INDEX, doubleSided: false,
+			alphaMode: GltfAlphaMode.Opaque, alphaKill: 0.0,
+			emissiveTexture: NO_TEXTURE_INDEX, emissive: { x: 0.0, y: 0.0, z: 0.0 },
+			emissiveStrength: 1.0, normalTexture: NO_TEXTURE_INDEX,
+			uvTransform: IDENTITY_TEXTURE_TRANSFORM, pbr: null, pbrMaps: null, unlit: false,
+		},
+		factor: { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 },
+		realUvs: false,
+		emits: false,
+		transformRead: false,
+		stillUvs: false,
+	};
+}
 
-function animationPath(value: JsonValue): Result<GltfCurvePath, GltfError> {
-	if (value.kind != JsonKind.String) { return Result.err(GltfError.Unsupported); }
-	return match (value.strVal) {
+function animationPath(value: string): Result<GltfCurvePath, GltfError> {
+	return match (value) {
 		"translation" => Result.ok(GltfCurvePath.Translation),
 		"rotation" => Result.ok(GltfCurvePath.Rotation),
 		"scale" => Result.ok(GltfCurvePath.Scale),
@@ -490,12 +464,19 @@ function animationValues(
 	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>,
 	sparseOk: boolean = false,
 	normalizedOk: boolean = false,
+	flags: boolean = false,
 ): Result<Vec<float32>, GltfError> {
 	const source = try accessorSource(accessors, index, GltfAccessorRole.Other);
-	const shape = components == 1 ? GltfAccessorShape.Scalar :
-		(components == 3 ? GltfAccessorShape.Vec3 : GltfAccessorShape.Vec4);
-	const encoded: boolean = source.componentType == COMPONENT_FLOAT ? !source.normalized :
+	const shape: GltfAccessorShape = match (components) {
+		1 => GltfAccessorShape.Scalar,
+		2 => GltfAccessorShape.Vec2,
+		3 => GltfAccessorShape.Vec3,
+		_ => GltfAccessorShape.Vec4,
+	};
+	const numbers: boolean = source.componentType == COMPONENT_FLOAT ? !source.normalized :
 		normalizedOk && source.normalized;
+	const encoded: boolean =
+		flags ? source.componentType == COMPONENT_UNSIGNED_BYTE && !source.normalized : numbers;
 	if (!encoded || source.shape != shape ||
 		(components == 1 && !sparseOk && source.sparse !== null)) {
 		return Result.err(GltfError.Unsupported);
@@ -537,9 +518,44 @@ function weightTrack(
 	return Result.ok({ sourceNode: node, curve: curve.value });
 }
 
+// Why the document cannot move what `pointer` names, "" when it can.
+function pointerCause(
+	root: JsonValue, named: string, pointer: GltfPointer | null, materials: Readonly<Span<GltfMaterial>>,
+): string {
+	if (pointer === null) { return `${named} names nothing that is animated here`; }
+	return match (pointer.kind) {
+		GltfPointerKind.Material | GltfPointerKind.Map =>
+			pointer.index < materials.length && materials[pointer.index].physical !== null ? "" :
+				`${named} moves a material: ${PHYSICAL_CAUSE}`,
+		GltfPointerKind.Light =>
+			pointer.index < countOf(fieldOf(fieldOf(fieldOf(root, "extensions"), LIGHTS), "lights")) ? "" :
+				`${named} names no light of the document`,
+		GltfPointerKind.NodeVisible =>
+			pointer.index < countOf(arrayOf(root, "nodes")) ? "" : `${named} names no node of the document`,
+	};
+}
+
+function pointerTrack(
+	sampler: JsonValue, pointer: Readonly<GltfPointer>, accessors: JsonValue,
+	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>,
+): Result<GltfPointerTrack, GltfError> {
+	const mode = try animationMode(fieldOf(sampler, "interpolation"));
+	const visible: boolean = pointer.kind == GltfPointerKind.NodeVisible;
+	if (visible && mode != GltfCurveMode.Step) { return Result.err(GltfError.Unsupported); }
+	const components: int32 = pointer.componentsOf();
+	const times = try animationValues(accessors, intField(sampler, "input", -1), 1, buffers, accessorViews);
+	const values = try animationValues(accessors, intField(sampler, "output", -1), components,
+		buffers, accessorViews, true, true, visible);
+	const curve = GltfWeightCurve.forWeightValues(mode, components, times, values);
+	if (!curve.ok) { return Result.err(GltfError.CountMismatch); }
+	return Result.ok({ pointer: pointer, curve: curve.value });
+}
+
 function loadAnimations(
 	root: JsonValue, accessors: JsonValue, nodeCount: int32,
 	nodeTargets: Readonly<Span<int32>>,
+	materials: Readonly<Span<GltfMaterial>>,
+	pointersRequired: boolean,
 	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>,
 	ref cause: string,
 ): Result<Vec<GltfAnimation>, GltfError> {
@@ -556,18 +572,45 @@ function loadAnimations(
 		}
 		let clip: GltfAnimation = {
 			name: isNull(name) ? "" : name.asString(), tracks: [], weightTracks: [],
+			pointerTracks: [], leftOut: [],
 		};
 		for (let channelIndex = 0; channelIndex < countOf(channels); channelIndex++) {
 			const channel = channels.at(channelIndex);
 			const target = fieldOf(channel, "target");
-			const node: int32 = intField(target, "node", -1);
 			const samplerIndex: int32 = intField(channel, "sampler", -1);
-			if (node < 0 || node >= nodeCount || samplerIndex < 0 ||
-				samplerIndex >= countOf(samplers)) {
+			if (samplerIndex < 0 || samplerIndex >= countOf(samplers)) {
 				return Result.err(GltfError.BadReference);
 			}
-			const pathName = fieldOf(target, "path");
-			if (pathName.kind == JsonKind.String && pathName.strVal == "weights") {
+			let node: int32 = intField(target, "node", -1);
+			let pathName: string = stringField(target, "path");
+			if (pathName == "pointer") {
+				const named: string = pointerNameOf(target);
+				const own = nodePointerOf(named);
+				if (own === null) {
+					const pointer = pointerOf(named);
+					const why: string = pointerCause(root, named, pointer, materials);
+					if (pointer === null || why != "") {
+						if (pointersRequired) { cause = why; return Result.err(GltfError.Unsupported); }
+						clip.leftOut.push(named);
+						continue;
+					}
+					for (const previous of clip.pointerTracks) {
+						if (previous.pointer != pointer) { continue; }
+						cause = `two channels of one animation move ${named}`;
+						return Result.err(GltfError.Unsupported);
+					}
+					clip.pointerTracks.push(try pointerTrack(
+						samplers.at(samplerIndex), pointer, accessors, buffers, accessorViews,
+					));
+					continue;
+				}
+				node = own.node;
+				pathName = own.path;
+			} else if (!hasField(target, "node")) {
+				continue;
+			}
+			if (node < 0 || node >= nodeCount) { return Result.err(GltfError.BadReference); }
+			if (pathName == "weights") {
 				for (const previous of clip.weightTracks) {
 					if (previous.sourceNode == node) {
 						cause = "two weights channels of one animation target the same node";
@@ -695,6 +738,168 @@ function placePrimitives(
 	}
 }
 
+const INSTANCING = "EXT_mesh_gpu_instancing";
+const VARIANTS = "KHR_materials_variants";
+
+// EXT_mesh_gpu_instancing: a node of its own per instance under the one that names them, which the
+// renderer draws as the instances of one mesh (three.js 61de141 GLTFLoader.js:1801-1870 fills an
+// InstancedMesh). A skinned or morphing mesh is drawn once, where its node stands.
+function placeInstances(
+	ref data: GltfData, nodes: JsonValue, accessors: JsonValue,
+	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>, source: string,
+): Result<void, GltfDiagnostic> {
+	const written: int32 = data.nodes.length as int32;
+	for (let i = 0; i < written; i++) {
+		const extension: JsonValue = fieldOf(fieldOf(nodes.at(i), "extensions"), INSTANCING);
+		const mesh: int32 = data.nodes[i].mesh;
+		if (isNull(extension) || mesh < 0 || data.nodes[i].skin !== null || data.nodes[i].morph !== null) { continue; }
+		const location: string = `$.nodes[${i}].extensions.${INSTANCING}`;
+		let cause: string = "";
+		let placed = instancesOf(fieldOf(extension, "attributes"), accessors, buffers, accessorViews, cause);
+		if (!placed.ok) { return Result.err(gltfFailure(placed.error, source, location, data.nodes[i].name, cause)); }
+		if (placed.value.length == 0) { continue; }
+		data.nodes[i].mesh = NO_MESH;
+		for (const local of placed.value) {
+			if (local.scale.x * local.scale.y * local.scale.z == 0.0) { continue; }
+			data.nodes[i].children.push(data.nodes.length as int32);
+			data.nodes.push({ name: data.nodes[i].name, mesh: mesh, local: local, children: [] });
+		}
+	}
+	return Result.ok(null);
+}
+
+function instancesOf(
+	attributes: JsonValue, accessors: JsonValue,
+	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>, ref cause: string,
+): Result<Vec<GltfTransform>, GltfError> {
+	const moves: Vec<float32> = try instanceValues(attributes, "TRANSLATION", 3, accessors, buffers, accessorViews);
+	const turns: Vec<float32> = try instanceValues(attributes, "ROTATION", 4, accessors, buffers, accessorViews);
+	const scales: Vec<float32> = try instanceValues(attributes, "SCALE", 3, accessors, buffers, accessorViews);
+	const count: int32 = Math.max(Math.max(moves.length / 3, turns.length / 4), scales.length / 3) as int32;
+	if ((moves.length != 0 && moves.length != count * 3) || (turns.length != 0 && turns.length != count * 4) ||
+		(scales.length != 0 && scales.length != count * 3)) {
+		cause = "TRANSLATION, ROTATION and SCALE hold different counts";
+		return Result.err(GltfError.CountMismatch);
+	}
+	let placed: Vec<GltfTransform> = [];
+	for (let i = 0; i < count; i++) {
+		let local: GltfTransform = identityTransform();
+		if (moves.length > 0) { local.position = vec3(moves[i * 3], moves[i * 3 + 1], moves[i * 3 + 2]); }
+		if (scales.length > 0) { local.scale = vec3(scales[i * 3], scales[i * 3 + 1], scales[i * 3 + 2]); }
+		if (turns.length > 0) {
+			const turn = restTurn(turns[i * 4..i * 4 + 4]);
+			if (turn === null) { cause = `ROTATION ${i} is not a unit quaternion`; return Result.err(GltfError.BadNode); }
+			local.rotation = turn;
+		}
+		if (!isFiniteVec3(local.position) || !isFiniteVec3(local.scale)) { return Result.err(GltfError.OutOfRange); }
+		placed.push(local);
+	}
+	return Result.ok(move placed);
+}
+
+function instanceValues(
+	attributes: JsonValue, name: string, components: int32, accessors: JsonValue,
+	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>,
+): Result<Vec<float32>, GltfError> {
+	if (!hasField(attributes, name)) { return Result.ok([]); }
+	return animationValues(accessors, intField(attributes, name, -1), components, buffers, accessorViews, true, true);
+}
+
+// The front of a triangle under a mirroring node is its back, so such a node draws a copy whose
+// triangles run the other way (PlayCanvas e8346e7 flips the cull mode per node instead,
+// src/scene/mesh-instance.js flipFacesFactor). What an animation or the app mirrors later is not
+// turned, nor a skin whose joints mirror.
+function turnMirrored(ref data: GltfData): Result<void, GltfError> {
+	let mirrors: Vec<boolean> = new Array(data.nodes.length as int32);
+	let turned: Vec<int32> = [];
+	for (const _mesh of data.meshes) { turned.push(-1); }
+	let morphs: Vec<int32> = [];
+	for (const _morph of data.morphs) { morphs.push(-1); }
+	let done: Vec<boolean> = new Array(data.nodes.length as int32);
+	let stack: Vec<int32> = [...data.sceneRoots];
+	while (stack.length > 0) {
+		const node: int32 = stack.pop() ?? -1;
+		const scale: Vec3 = data.nodes[node].local.scale;
+		if (scale.x * scale.y * scale.z < 0.0) { mirrors[node] = !mirrors[node]; }
+		for (const child of data.nodes[node].children) {
+			mirrors[child] = mirrors[node];
+			stack.push(child);
+		}
+		if (!mirrors[node] || done[node]) { continue; }
+		const morph = data.nodes[node].morph;
+		if (morph !== null) {
+			if (data.nodes[node].skin === null) { const _turned = try turnMorphNode(data, node, morph, morphs, done); }
+			continue;
+		}
+		if (data.nodes[node].mesh >= 0) { data.nodes[node].mesh = try turnedMesh(data, turned, data.nodes[node].mesh); }
+		for (let i = 0; i < data.nodes[node].variants.length; i++) {
+			data.nodes[node].variants[i].mesh = try turnedMesh(data, turned, data.nodes[node].variants[i].mesh);
+		}
+	}
+	return Result.ok(null);
+}
+
+function turnedMesh(ref data: GltfData, ref turned: Vec<int32>, mesh: int32): Result<int32, GltfError> {
+	const material: int32 = data.meshMaterials[mesh];
+	if (material != DEFAULT_MATERIAL && data.materials[material].lines) { return Result.ok(mesh); }
+	if (mesh >= turned.length || turned[mesh] >= 0) { return Result.ok(mesh >= turned.length ? mesh : turned[mesh]); }
+	turned[mesh] = data.meshes.length as int32;
+	data.meshes.push(try turnedOver(data.meshes[mesh]));
+	data.skinMeshes.push(null);
+	data.meshMaterials.push(material);
+	return Result.ok(turned[mesh]);
+}
+
+function turnedOver(mesh: Readonly<MeshData>): Result<MeshData, GltfError> {
+	const corners: int32 = mesh.indexCount();
+	let copy: MeshData = mesh.copy();
+	copy.indices = [];
+	copy.wideIndices = mesh.wideIndices !== null || mesh.vertexCount() > 65535 ? [] : null;
+	for (let at = 0; at < (corners == 0 ? mesh.vertexCount() : corners); at += 3) {
+		const a: int32 = corners == 0 ? at : mesh.indexAt(at) as int32;
+		const b: int32 = corners == 0 ? at + 1 : mesh.indexAt(at + 1) as int32;
+		const c: int32 = corners == 0 ? at + 2 : mesh.indexAt(at + 2) as int32;
+		if (!addTriangle(copy, a, c, b).ok) { return Result.err(GltfError.MeshTooLarge); }
+	}
+	return Result.ok(move copy);
+}
+
+// The node's primitives are its own mesh or its children's (placePrimitives), and lie together.
+function turnMorphNode(
+	ref data: GltfData, node: int32, morph: int32, ref morphs: Vec<int32>, ref done: Vec<boolean>,
+): Result<void, GltfError> {
+	const first: int32 = data.morphs[morph].firstPrimitive;
+	const count: int32 = data.morphs[morph].data.primitives.length as int32;
+	if (morphs[morph] < 0) {
+		const start: int32 = data.meshes.length as int32;
+		let bases: Vec<MeshData> = [];
+		for (let i = 0; i < count; i++) {
+			bases.push(try turnedOver(data.meshes[first + i]));
+			data.meshes.push(bases[i]);
+			data.skinMeshes.push(null);
+			data.meshMaterials.push(data.meshMaterials[first + i]);
+		}
+		const rebuilt = data.morphs[morph].data.rebased(bases);
+		if (!rebuilt.ok) { return Result.err(GltfError.Unsupported); }
+		morphs[morph] = data.morphs.length as int32;
+		data.morphs.push({
+			meshIndex: data.morphs[morph].meshIndex, firstPrimitive: start,
+			targetCount: data.morphs[morph].targetCount, data: rebuilt.value,
+			meshWeights: [...data.morphs[morph].meshWeights],
+		});
+	}
+	const start: int32 = data.morphs[morphs[morph]].firstPrimitive;
+	data.nodes[node].morph = morphs[morph] as (int32 | null);
+	if (data.nodes[node].mesh >= 0) { data.nodes[node].mesh += start - first; }
+	for (const child of data.nodes[node].children) {
+		const mesh: int32 = data.nodes[child].mesh;
+		if (data.nodes[child].morph !== null || mesh < first || mesh >= first + count) { continue; }
+		data.nodes[child].mesh += start - first;
+		done[child] = true;
+	}
+	return Result.ok(null);
+}
+
 function materialIndexOf(primitive: JsonValue, materialCount: int32): Result<int32, GltfError> {
 	if (isNull(fieldOf(primitive, "material"))) { return Result.ok(DEFAULT_MATERIAL); }
 	const index: int32 = intField(primitive, "material", INVALID_INT);
@@ -735,25 +940,6 @@ function pushTangent(
 	return Result.ok(null);
 }
 
-function hasField(obj: JsonValue, key: string): boolean {
-	if (obj === null || obj.kind != JsonKind.Object) { return false; }
-	for (const name of obj.keys) { if (name == key) { return true; } }
-	return false;
-}
-
-function checkedIntField(obj: JsonValue, key: string, fallback: int32): Result<int32, GltfError> {
-	if (!hasField(obj, key)) { return Result.ok(fallback); }
-	const value: int32 = intValue(fieldOf(obj, key));
-	if (value == INVALID_INT) { return Result.err(GltfError.Unsupported); }
-	return Result.ok(value);
-}
-
-function optionalIntField(obj: JsonValue, key: string): Result<int32 | null, GltfError> {
-	if (!hasField(obj, key)) { return Result.ok(null); }
-	const value: int32 = try checkedIntField(obj, key, 0);
-	return Result.ok(value as (int32 | null));
-}
-
 const MESHOPT_KHRONOS = "KHR_meshopt_compression";
 const MESHOPT_VENDOR = "EXT_meshopt_compression";
 const MESHOPT_CAUSE = "call useMeshopt() from src/void3d/meshopt before loading this file";
@@ -765,11 +951,6 @@ function meshoptOf(value: JsonValue): JsonValue {
 	const extensions = fieldOf(value, "extensions");
 	const khronos = fieldOf(extensions, MESHOPT_KHRONOS);
 	return isNull(khronos) ? fieldOf(extensions, MESHOPT_VENDOR) : khronos;
-}
-
-function stringField(value: JsonValue, key: string): string {
-	const field = fieldOf(value, key);
-	return field.kind == JsonKind.String ? field.strVal : "";
 }
 
 function packedView(view: JsonValue, packed: JsonValue): Result<PackedView, string> {
@@ -1292,6 +1473,7 @@ function loadMorphTargets(
 	views: JsonValue,
 	ref accessorBuffers: Vec<GltfAccessorBuffer>,
 	ref accessorViews: Vec<GltfAccessorView>,
+	generatesTangents: boolean,
 	ref cause: string,
 ): Result<Vec<MorphTarget>, GltfError> {
 	let result: Vec<MorphTarget> = [];
@@ -1302,7 +1484,7 @@ function loadMorphTargets(
 		return Result.err(GltfError.Unsupported);
 	}
 	const attributes: JsonValue = fieldOf(primitive, "attributes");
-	if (base.hasTangents && !hasField(attributes, "TANGENT")) {
+	if (generatesTangents && !hasField(attributes, "TANGENT")) {
 		cause = "morph targets on a primitive whose tangents are generated need tangents " +
 			"recomputed from each morphed position; supply a TANGENT attribute";
 		return Result.err(GltfError.Unsupported);
@@ -1372,9 +1554,106 @@ function resolveMorphNodes(
 	return Result.ok(null);
 }
 
+// COLOR_0, or none.
+function loadColours(
+	attributes: JsonValue,
+	count: int32,
+	accessors: JsonValue,
+	views: JsonValue,
+	ref accessorBuffers: Vec<GltfAccessorBuffer>,
+	ref accessorViews: Vec<GltfAccessorView>,
+): Result<Vec<GltfLinearRgba>, GltfError> {
+	if (!hasField(attributes, "COLOR_0")) { return Result.ok([]); }
+	const source: GltfAccessorSource = try accessorSource(accessors,
+		try checkedIntField(attributes, "COLOR_0", -1));
+	if (source.count < 1) { return Result.err(GltfError.OutOfRange); }
+	const denseView = source.bufferView;
+	if (denseView !== null && (denseView < 0 || denseView >= countOf(views))) {
+		return Result.err(GltfError.Unsupported);
+	}
+	const decoded = GltfColour.fromAccessor(source, accessorBuffers, accessorViews, count);
+	if (!decoded.ok) {
+		return Result.err(match (decoded.error) {
+			GltfColourError.Count => GltfError.CountMismatch,
+			GltfColourError.Bounds | GltfColourError.NonFinite => GltfError.OutOfRange,
+			_ => GltfError.Unsupported,
+		});
+	}
+	return Result.ok(decoded.value.values);
+}
+
+function lineModeOf(primitive: JsonValue): LineMode | null {
+	return match (intField(primitive, "mode", 4)) {
+		0 => LineMode.Points,
+		1 => LineMode.Lines,
+		2 => LineMode.Loop,
+		3 => LineMode.Strip,
+		_ => null,
+	};
+}
+
+function loadLines(
+	primitive: JsonValue,
+	mode: LineMode,
+	read: Readonly<MaterialRead>,
+	accessors: JsonValue,
+	views: JsonValue,
+	ref accessorBuffers: Vec<GltfAccessorBuffer>,
+	ref accessorViews: Vec<GltfAccessorView>,
+	ref cause: string,
+): Result<MeshData, GltfError> {
+	const attributes: JsonValue = fieldOf(primitive, "attributes");
+	if (hasField(primitive, "targets") || hasField(attributes, "JOINTS_0")) {
+		cause = "a POINTS or LINES primitive is drawn without morph targets and without a skin";
+		return Result.err(GltfError.Unsupported);
+	}
+	const source = try accessorSource(accessors, try checkedIntField(attributes, "POSITION", -1));
+	const count: int32 = source.count;
+	if (count < 1) { return Result.err(GltfError.OutOfRange); }
+	const decoded = try source.geometryAttribute(GltfAccessorShape.Vec3, count, views, accessorBuffers, accessorViews);
+	const colours: Vec<GltfLinearRgba> =
+		try loadColours(attributes, count, accessors, views, accessorBuffers, accessorViews);
+	let positions: Vec<Vec3> = [];
+	let shown: Vec<Rgba> = [];
+	for (let i = 0; i < count; i++) {
+		positions.push(vec3At(decoded.values, i));
+		if (!isFiniteVec3(positions[i])) { return Result.err(GltfError.OutOfRange); }
+		const rgba: GltfLinearRgba = colours.length > 0
+			? colours[i] : { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
+		shown.push({
+			red: linearToSrgb(rgba.red * read.factor.red), green: linearToSrgb(rgba.green * read.factor.green),
+			blue: linearToSrgb(rgba.blue * read.factor.blue),
+			alpha: read.material.alphaMode == GltfAlphaMode.Blend ? rgba.alpha * read.factor.alpha : 1.0,
+		});
+	}
+	let order: Vec<int32> = [];
+	if (hasField(primitive, "indices")) {
+		const named = try accessorSource(accessors,
+			try checkedIntField(primitive, "indices", -1), GltfAccessorRole.Indices);
+		const indices = GltfAccessorIndices.readIndices(named, accessorBuffers, accessorViews, count as uint32);
+		if (!indices.ok) { return Result.err(indexError(indices.error)); }
+		for (const index of indices.value.values) { order.push(index as int32); }
+	} else {
+		for (let i = 0; i < count; i++) { order.push(i); }
+	}
+	const mesh = lineMesh(mode, order, positions, shown);
+	if (!mesh.ok) {
+		return Result.err(mesh.error == LineMeshError.Count ? GltfError.CountMismatch : GltfError.MeshTooLarge);
+	}
+	return Result.ok(mesh.value);
+}
+
+function indexError(error: GltfAccessorError): GltfError {
+	return match (error) {
+		GltfAccessorError.Index => GltfError.BadIndex,
+		GltfAccessorError.Bounds | GltfAccessorError.Count | GltfAccessorError.NonFinite => GltfError.OutOfRange,
+		_ => GltfError.Unsupported,
+	};
+}
+
 function loadMesh(
 	primitive: JsonValue,
-	read: MaterialRead,
+	read: Readonly<MaterialRead>,
 	accessors: JsonValue,
 	views: JsonValue,
 	ref accessorBuffers: Vec<GltfAccessorBuffer>,
@@ -1396,7 +1675,8 @@ function loadMesh(
 	const count = positionSource.count;
 	if (count < 1) { return Result.err(GltfError.OutOfRange); }
 	sourceCount = count;
-	const textured: boolean = read.material.texture != NO_TEXTURE_INDEX;
+	const physical = read.material.physical;
+	const textured: boolean = physical !== null || read.material.texture != NO_TEXTURE_INDEX;
 	let data: MeshData = textured ? MeshData.withUvs() : MeshData.empty();
 	if (!data.hasRoomFor(count)) { return Result.err(GltfError.MeshTooLarge); }
 	const positions = try positionSource.geometryAttribute(GltfAccessorShape.Vec3, count,
@@ -1412,25 +1692,8 @@ function loadMesh(
 		normalValues = move decoded.values;
 		quantizedNormals = source.isQuantized();
 	}
-	let colors: Vec<GltfLinearRgba> = [];
-	if (hasField(attributes, "COLOR_0")) {
-		const source: GltfAccessorSource = try accessorSource(accessors,
-			try checkedIntField(attributes, "COLOR_0", -1));
-		if (source.count < 1) { return Result.err(GltfError.OutOfRange); }
-		const denseView = source.bufferView;
-		if (denseView !== null && (denseView < 0 || denseView >= countOf(views))) {
-			return Result.err(GltfError.Unsupported);
-		}
-		const decoded = GltfColour.fromAccessor(source, accessorBuffers, accessorViews, count);
-		if (!decoded.ok) {
-			return Result.err(match (decoded.error) {
-				GltfColourError.Count => GltfError.CountMismatch,
-				GltfColourError.Bounds | GltfColourError.NonFinite => GltfError.OutOfRange,
-				_ => GltfError.Unsupported,
-			});
-		}
-		colors = decoded.value.values;
-	}
+	const colors: Vec<GltfLinearRgba> =
+		try loadColours(attributes, count, accessors, views, accessorBuffers, accessorViews);
 	let uvValues: Vec<float64> = [];
 	if (read.realUvs) {
 		if (isNull(fieldOf(attributes, "TEXCOORD_0"))) {
@@ -1443,9 +1706,10 @@ function loadMesh(
 		uvValues = move decoded.values;
 	}
 	const maps = read.material.pbrMaps;
-	const secondSet: boolean = maps !== null && maps.occlusionUvB;
+	const secondSet: boolean = physical !== null || (maps !== null && maps.occlusionUvB);
+	const readsSecond: boolean = physical === null ? secondSet : physical.readsUvSet(1);
 	let uvBValues: Vec<float64> = [];
-	if (secondSet) {
+	if (readsSecond) {
 		if (isNull(fieldOf(attributes, "TEXCOORD_1"))) {
 			return Result.err(GltfError.MissingTexCoord);
 		}
@@ -1455,7 +1719,9 @@ function loadMesh(
 			views, accessorBuffers, accessorViews);
 		uvBValues = move decoded.values;
 	}
-	const tangented: boolean = read.material.normalTexture != NO_TEXTURE_INDEX;
+	const tangented: boolean = physical !== null || read.material.normalTexture != NO_TEXTURE_INDEX;
+	// physicalShader.ms keeps the factor in its block, where a clip can move it.
+	const factor: Rgba = physical === null ? read.factor : { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 	let tangentValues: Vec<float64> = [];
 	let quantizedTangents: boolean = false;
 	if (tangented && !flat && !isNull(fieldOf(attributes, "TANGENT"))) {
@@ -1487,12 +1753,12 @@ function loadMesh(
 		}
 		// glTF's COLOR_0 and baseColorFactor are linear; the API's colours are gamma-encoded.
 		const color: Rgba = {
-			red: linearToSrgb(rgba.red * read.factor.red),
-			green: linearToSrgb(rgba.green * read.factor.green),
-			blue: linearToSrgb(rgba.blue * read.factor.blue),
+			red: linearToSrgb(rgba.red * factor.red),
+			green: linearToSrgb(rgba.green * factor.green),
+			blue: linearToSrgb(rgba.blue * factor.blue),
 			alpha: read.material.alphaMode == GltfAlphaMode.Opaque
 				? 1.0
-				: rgba.alpha * read.factor.alpha,
+				: rgba.alpha * factor.alpha,
 		};
 		const added: Result<int32, MeshError> = textured
 			? addTexturedVertex(data, position, normal, uv, color)
@@ -1520,14 +1786,7 @@ function loadMesh(
 		}
 		const indices = GltfAccessorIndices.readIndices(source, accessorBuffers, accessorViews,
 			count as uint32);
-		if (!indices.ok) {
-			return Result.err(match (indices.error) {
-				GltfAccessorError.Index => GltfError.BadIndex,
-				GltfAccessorError.Bounds | GltfAccessorError.Count | GltfAccessorError.NonFinite =>
-					GltfError.OutOfRange,
-				_ => GltfError.Unsupported,
-			});
-		}
+		if (!indices.ok) { return Result.err(indexError(indices.error)); }
 		const corners: int32 = indices.value.values.length as int32;
 		if (connected ? corners < 3 : corners % 3 != 0) {
 			return Result.err(GltfError.CountMismatch);
@@ -1551,7 +1810,11 @@ function loadMesh(
 	} else {
 		for (let i = 0; i < count; i++) { vertexSources.push(i); }
 	}
-	if (tangented) {
+	if (physical !== null && tangentValues.length == 0) {
+		// A tangent of 0 has physicalShader.ms take the frame from the uvs' derivatives, as three.js does.
+		for (let i = 0; i < data.vertexCount() * 4; i++) { tangents.push(0.0); }
+		if (!addGivenTangents(data, tangents).ok) { return Result.err(GltfError.Unsupported); }
+	} else if (tangented) {
 		let appended: Vec<int32> = [];
 		const closed: Result<int32, MeshError> =
 			tangentValues.length > 0 ? addGivenTangents(data, tangents) :
@@ -1562,7 +1825,7 @@ function loadMesh(
 	if (secondSet) {
 		let uvB: Vec<float32> = [];
 		for (const source of vertexSources) {
-			const uv: Uv = uvAt(uvBValues, source);
+			const uv: Uv = readsSecond ? uvAt(uvBValues, source) : { u: 0.0, v: 0.0 };
 			uvB.push(uv.u);
 			uvB.push(uv.v);
 		}
@@ -1573,22 +1836,6 @@ function loadMesh(
 		}
 	}
 	return Result.ok(data);
-}
-
-function numberAt(values: JsonValue, index: int32): Result<float32, GltfError> {
-	return numberOf(at(values, index));
-}
-
-function numberOf(value: JsonValue): Result<float32, GltfError> {
-	if (value === null || (value.kind != JsonKind.Number && value.kind != JsonKind.Int)) {
-		return Result.err(GltfError.Unsupported);
-	}
-	const number: float64 = asNumber(value, 0.0);
-	const narrowed: float32 = number as float32;
-	if (!Number.isFinite(number) || !Number.isFinite(narrowed)) {
-		return Result.err(GltfError.OutOfRange);
-	}
-	return Result.ok(narrowed);
 }
 
 const MATRIX_ROUNDTRIP_TOLERANCE: float32 = 0.00001;
@@ -1609,7 +1856,6 @@ function matrixTransform(value: JsonValue): Result<GltfTransform, GltfError> {
 	if (!parts.ok) { return Result.err(GltfError.Unsupported); }
 	const local: Transform = parts.value;
 	const scales: Vec3 = local.scale;
-	if (scales.x <= 0) { return Result.err(GltfError.Unsupported); }
 	let rebuilt: Vec<float32> = new Array(16);
 	local.rotation.toMatrix().writeTo(rebuilt, 0);
 	const axisScales: float32[] = [scales.x, scales.y, scales.z];
@@ -1639,7 +1885,40 @@ function weightsField(owner: JsonValue): Result<Vec<float32>, GltfError> {
 	return Result.ok(move weights);
 }
 
-function loadNode(node: JsonValue): Result<GltfNode, GltfError> {
+// A rotation under a key's rule, so a pose blends with the node's rest: one that rounding moved is
+// normalised, and one further off is null.
+function restTurn(turn: Readonly<Span<float32>>): Quat | null {
+	const curve = GltfCurve.forValues(GltfCurvePath.Rotation, GltfCurveMode.Step, [0.0], turn);
+	if (!curve.ok) { return null; }
+	const unitTurn: Readonly<Span<float32>> = curve.value.values;
+	return { x: unitTurn[0], y: unitTurn[1], z: unitTurn[2], w: unitTurn[3] };
+}
+
+// KHR_node_visibility's flag, true when the node does not carry it.
+function visibleOf(node: JsonValue): Result<boolean, GltfError> {
+	const extension: JsonValue = fieldOf(fieldOf(node, "extensions"), "KHR_node_visibility");
+	if (!hasField(extension, "visible")) { return Result.ok(true); }
+	const visible: JsonValue = fieldOf(extension, "visible");
+	if (visible.kind != JsonKind.Bool) { return Result.err(GltfError.Unsupported); }
+	return Result.ok(visible.boolVal);
+}
+
+function lightOf(
+	node: JsonValue, lights: Readonly<Span<GltfLight>>, ref cause: string,
+): Result<GltfLight | null, GltfError> {
+	const extension: JsonValue = fieldOf(fieldOf(node, "extensions"), LIGHTS);
+	if (!hasField(extension, "light")) { return Result.ok(null); }
+	const index: int32 = intValue(fieldOf(extension, "light"));
+	if (index < 0 || index >= lights.length) {
+		cause = `light ${index} is not one of the document's ${lights.length}`;
+		return Result.err(GltfError.BadReference);
+	}
+	return Result.ok(lights[index] as (GltfLight | null));
+}
+
+function loadNode(
+	node: JsonValue, lights: Readonly<Span<GltfLight>>, ref cause: string,
+): Result<GltfNode, GltfError> {
 	if (node === null || node.kind != JsonKind.Object) {
 		return Result.err(GltfError.Unsupported);
 	}
@@ -1670,11 +1949,12 @@ function loadNode(node: JsonValue): Result<GltfNode, GltfError> {
 		const y: float32 = try numberAt(rotation, 1);
 		const z: float32 = try numberAt(rotation, 2);
 		const w: float32 = try numberAt(rotation, 3);
-		local.rotation = { x: x, y: y, z: z, w: w };
-		const lengthSquared: float32 = x * x + y * y + z * z + w * w;
-		if (lengthSquared < 0.999 || lengthSquared > 1.001) {
-			return Result.err(GltfError.Unsupported);
+		const rest = restTurn([x, y, z, w]);
+		if (rest === null) {
+			cause = `rotation [${x}, ${y}, ${z}, ${w}] is not a unit quaternion`;
+			return Result.err(GltfError.BadNode);
 		}
+		local.rotation = rest;
 	}
 	const scale: JsonValue = fieldOf(node, "scale");
 	if (!isNull(scale)) {
@@ -1685,8 +1965,9 @@ function loadNode(node: JsonValue): Result<GltfNode, GltfError> {
 		const y: float32 = try numberAt(scale, 1);
 		const z: float32 = try numberAt(scale, 2);
 		const determinant: float32 = x * y * z;
-		if (!Number.isFinite(determinant) || determinant <= 0.0) {
-			return Result.err(GltfError.Unsupported);
+		if (!Number.isFinite(determinant) || determinant == 0.0) {
+			cause = `scale [${x}, ${y}, ${z}] has no inverse`;
+			return Result.err(GltfError.BadNode);
 		}
 		local.scale = vec3(x, y, z);
 	}
@@ -1717,6 +1998,7 @@ function loadNode(node: JsonValue): Result<GltfNode, GltfError> {
 	}
 	return Result.ok({
 		name: isNull(nameField) ? "" : nameField.asString(),
+		hidden: !(try visibleOf(node)), light: try lightOf(node, lights, cause), variants: [],
 		mesh: mesh,
 		skin: try optionalIntField(node, "skin"), skinMeshes: [],
 		morph: null, weights: move nodeWeights,
@@ -1771,20 +2053,21 @@ function loadSampler(sampler: JsonValue): Result<Sampling, GltfError> {
 	if (min === null) { return Result.err(GltfError.UnsupportedSampler); }
 	const wrapS: Wrap | null = wrapOf(intField(sampler, "wrapS", WRAP_REPEAT));
 	const wrapT: Wrap | null = wrapOf(intField(sampler, "wrapT", WRAP_REPEAT));
-	if (wrapS === null || wrapT === null || wrapS != wrapT) {
+	if (wrapS === null || wrapT === null) {
 		return Result.err(GltfError.UnsupportedSampler);
 	}
 	const out: Sampling = {
 		filter: filterMode(isNull(magField) ? min : mag),
 		minFilter: isNull(magField) || min == mag ? null : filterMode(min),
 		wrap: wrapS,
+		wrapV: wrapT == wrapS ? null : wrapT,
 		mipFilter: isNull(minField) ? TextureMipFilter.Linear : mipFilterOf(intValue(minField)),
 	};
 	return Result.ok(out);
 }
 
 const BASIS_TEXTURES = "KHR_texture_basisu";
-const BASIS_CAUSE = "Basis Universal textures are not read; give the texture a PNG, JPEG or WebP source";
+const BASIS_CAUSE = "Basis Universal textures are drawn by loadGltfFile alone; give the texture a PNG, JPEG or WebP source to read it here";
 const BLOCKS_CAUSE = "a KTX2 image is drawn from a file of its own or from inside the .glb, opened by loadGltfFile";
 
 function formatForMime(mime: string): Result<ImageFormat, GltfError> {
@@ -2004,14 +2287,17 @@ function decodeView(
 	return Result.ok(decoded.value);
 }
 
-// The image a texture draws: the WebP one it names, as three.js and PlayCanvas prefer it
-// (GLTFLoader.js:1565-1592 @61de141, texture-source.js:5-7 @e8346e7), else its core source. A KTX2
-// one is the last, since most hold Basis, and only a caller that opens images can draw its blocks.
-function imageSourceOf(texture: JsonValue, opensImages: boolean): JsonValue {
+// The image a texture draws: the KTX2 one it names when Basis Universal is read, then the WebP one, as
+// three.js and PlayCanvas prefer them (GLTFLoader.js:1503-1592 @61de141, texture-source.js:5-7
+// @e8346e7), else its core source. Without useBasis a KTX2 one is the last, since most hold Basis. Only a
+// caller that opens images can draw its blocks.
+function imageSourceOf(texture: JsonValue, opensImages: boolean, basis: boolean): JsonValue {
 	const extensions = fieldOf(texture, "extensions");
+	const blocks = fieldOf(fieldOf(extensions, BASIS_TEXTURES), "source");
+	if (opensImages && basis && !isNull(blocks)) { return blocks; }
 	const webp = fieldOf(fieldOf(extensions, "EXT_texture_webp"), "source");
 	const core = isNull(webp) ? fieldOf(texture, "source") : webp;
-	return isNull(core) && opensImages ? fieldOf(fieldOf(extensions, BASIS_TEXTURES), "source") : core;
+	return isNull(core) && opensImages ? blocks : core;
 }
 
 function loadTexture(
@@ -2019,11 +2305,12 @@ function loadTexture(
 	imageCount: int32,
 	samplers: Readonly<Span<Sampling>>,
 	opensImages: boolean,
+	basis: boolean,
 ): Result<TextureRead, GltfError> {
 	if (texture === null || texture.kind != JsonKind.Object) {
 		return Result.err(GltfError.Unsupported);
 	}
-	const named: JsonValue = imageSourceOf(texture, opensImages);
+	const named: JsonValue = imageSourceOf(texture, opensImages, basis);
 	if (isNull(named)) { return Result.err(GltfError.Unsupported); }
 	const source: int32 = intValue(named);
 	if (source < 0 || source >= imageCount) { return Result.err(GltfError.BadReference); }
@@ -2037,12 +2324,6 @@ function loadTexture(
 		sampling = samplers[index];
 	}
 	return Result.ok({ image: source, sampling: sampling });
-}
-
-function unitNumberAt(values: JsonValue, index: int32): Result<float32, GltfError> {
-	const value: float32 = try numberAt(values, index);
-	if (value < 0.0 || value > 1.0) { return Result.err(GltfError.OutOfRange); }
-	return Result.ok(value);
 }
 
 function sharedSampling(
@@ -2064,10 +2345,11 @@ function sharedSampling(
 			filter: textures[index].filter,
 			minFilter: textures[index].minFilter,
 			wrap: textures[index].wrap,
+			wrapV: textures[index].wrapV,
 			mipFilter: mipped ? textures[index].mipFilter : shared.mipFilter,
 		};
 		if (found && (sampling.filter != shared.filter || sampling.minFilter != shared.minFilter ||
-			sampling.wrap != shared.wrap)) {
+			sampling.wrap != shared.wrap || sampling.wrapV != shared.wrapV)) {
 			return Result.err(GltfError.UnsupportedSampler);
 		}
 		shared = sampling;
@@ -2081,6 +2363,7 @@ function whiteFor(ref data: GltfData, ref whites: Vec<int32>, sampling: Sampling
 		if (data.textures[index].filter == sampling.filter
 			&& data.textures[index].minFilter == sampling.minFilter
 			&& data.textures[index].wrap == sampling.wrap
+			&& data.textures[index].wrapV == sampling.wrapV
 			&& data.textures[index].mipFilter == sampling.mipFilter) {
 			return index;
 		}
@@ -2088,12 +2371,16 @@ function whiteFor(ref data: GltfData, ref whites: Vec<int32>, sampling: Sampling
 	const index: int32 = data.textures.length as int32;
 	data.textures.push({
 		pixels: [WHITE_TEXEL], width: 1, height: 1, filter: sampling.filter, minFilter: sampling.minFilter,
-		wrap: sampling.wrap,
+		wrap: sampling.wrap, wrapV: sampling.wrapV,
 		mipFilter: sampling.mipFilter,
 	});
 	whites.push(index);
 	return index;
 }
+
+const PLAIN_SAMPLING: Sampling = {
+	filter: FilterMode.Linear, minFilter: null, wrap: Wrap.Repeat, wrapV: null, mipFilter: TextureMipFilter.None,
+};
 
 // Gives a material the white texture for each role it needs and has no image for: the emissive
 // map of an emitting one, and the base texture of an emitting or normal-mapped one.
@@ -2104,6 +2391,13 @@ function substituteWhites(
 	let whites: Vec<int32> = [];
 	for (let i = 0; i < (reads.length as int32); i++) {
 		const material: GltfMaterial = data.materials[i];
+		let physical = material.physical;
+		if (physical !== null) {
+			physical.white = whiteFor(data, whites, PLAIN_SAMPLING);
+			data.materials[i].physical = physical;
+			reads[i].material = data.materials[i];
+			continue;
+		}
 		const sampling: Sampling = try sharedSampling(data.textures, material);
 		const wantsEmissive: boolean =
 			reads[i].emits && material.emissiveTexture == NO_TEXTURE_INDEX;
@@ -2128,6 +2422,17 @@ function substituteWhites(
 	return Result.ok(null);
 }
 
+function markPhysical(ref data: GltfData, material: Readonly<GltfMaterial>, colours: boolean): void {
+	const physical = material.physical;
+	if (physical === null) { return; }
+	for (let role = 0; role < physical.roles.length; role++) {
+		const at: int32 = physical.roles[role];
+		if (at == NO_MAP || holdsColour(role as MapRole) != colours) { continue; }
+		data.textures[physical.maps[at].texture].dataTexels = !colours;
+	}
+}
+
+// A texture that a colour role reads too is averaged as colour.
 function markDataTexels(ref data: GltfData): void {
 	for (const material of data.materials) {
 		const maps = material.pbrMaps;
@@ -2136,8 +2441,10 @@ function markDataTexels(ref data: GltfData): void {
 		for (const index of [material.normalTexture, packed, occluding]) {
 			if (index != NO_TEXTURE_INDEX) { data.textures[index].dataTexels = true; }
 		}
+		markPhysical(data, material, false);
 	}
 	for (const material of data.materials) {
+		markPhysical(data, material, true);
 		for (const index of [material.texture, material.emissiveTexture]) {
 			if (index != NO_TEXTURE_INDEX) { data.textures[index].dataTexels = false; }
 		}
@@ -2171,11 +2478,12 @@ function alphaCutoffOf(material: JsonValue): Result<float32, GltfError> {
 function textureInfoIndex(
 	info: JsonValue,
 	textureCount: int32,
+	stillUvs: boolean,
 	uvSets: int32 = 1,
 ): Result<int32, GltfError> {
 	if (info.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
 	const base: int32 = hasField(info, "texCoord") ? intValue(fieldOf(info, "texCoord")) : 0;
-	const set: int32 = textureSetOf(info);
+	const set: int32 = stillUvs ? base : textureSetOf(info);
 	if (base < 0 || set < 0 || set >= uvSets) {
 		return Result.err(GltfError.UnsupportedMaterial);
 	}
@@ -2184,50 +2492,10 @@ function textureInfoIndex(
 	return Result.ok(index);
 }
 
-function textureSetOf(info: JsonValue): int32 {
-	const base: int32 = hasField(info, "texCoord") ? intValue(fieldOf(info, "texCoord")) : 0;
-	const transform: JsonValue = fieldOf(fieldOf(info, "extensions"), "KHR_texture_transform");
-	return hasField(transform, "texCoord") ? intValue(fieldOf(transform, "texCoord")) : base;
-}
-
-// A textureInfo's KHR_texture_transform, the only extension a texture reference may carry here.
-function textureTransformOf(info: JsonValue): Result<GltfTextureTransform, GltfError> {
-	const extensions: JsonValue = fieldOf(info, "extensions");
-	if (isNull(extensions)) { return Result.ok(IDENTITY_TEXTURE_TRANSFORM); }
-	if (extensions.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
-	for (const name of extensions.keys) {
-		if (name != "KHR_texture_transform") { return Result.err(GltfError.UnsupportedMaterial); }
-	}
-	const extension: JsonValue = fieldOf(extensions, "KHR_texture_transform");
-	if (extension.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
-	if (intField(extension, "texCoord", 0) != 0) {
-		return Result.err(GltfError.UnsupportedMaterial);
-	}
-	let transform: GltfTextureTransform = IDENTITY_TEXTURE_TRANSFORM;
-	const offset: JsonValue = fieldOf(extension, "offset");
-	if (!isNull(offset)) {
-		if (offset.kind != JsonKind.Array || countOf(offset) != 2) {
-			return Result.err(GltfError.Unsupported);
-		}
-		transform.offsetU = try numberAt(offset, 0);
-		transform.offsetV = try numberAt(offset, 1);
-	}
-	const rotation: JsonValue = fieldOf(extension, "rotation");
-	if (!isNull(rotation)) { transform.rotation = try numberOf(rotation); }
-	const scale: JsonValue = fieldOf(extension, "scale");
-	if (!isNull(scale)) {
-		if (scale.kind != JsonKind.Array || countOf(scale) != 2) {
-			return Result.err(GltfError.Unsupported);
-		}
-		transform.scaleU = try numberAt(scale, 0);
-		transform.scaleV = try numberAt(scale, 1);
-	}
-	return Result.ok(transform);
-}
-
 // The material's textures share the one UV transform its program reads (Bevy takes the base
 // colour's and warns on another, bevy_gltf loader/mod.rs:1301-1350); one that differs is refused.
 function shareTransform(info: JsonValue, ref read: MaterialRead): Result<void, GltfError> {
+	if (read.stillUvs) { return Result.ok(null); }
 	const transform: GltfTextureTransform = try textureTransformOf(info);
 	if (!read.transformRead) {
 		read.material.uvTransform = transform;
@@ -2276,7 +2544,7 @@ function loadEmission(
 	const strength: float32 = try emissiveStrengthOf(material);
 	let index: int32 = NO_TEXTURE_INDEX;
 	const info: JsonValue = fieldOf(material, "emissiveTexture");
-	if (hasField(material, "emissiveTexture")) { index = try textureInfoIndex(info, textureCount); }
+	if (hasField(material, "emissiveTexture")) { index = try textureInfoIndex(info, textureCount, read.stillUvs); }
 	const lit: boolean = factor.x != 0.0 || factor.y != 0.0 || factor.z != 0.0;
 	if (!lit || strength == 0.0) { return Result.ok(false); }
 	read.material.emissive = factor;
@@ -2291,7 +2559,8 @@ function loadEmission(
 }
 
 // glTF 2.0 §3.9.3 normalTexture: `scale` multiplies the map's xy (three.js GLTFLoader.js:3747-3756
-// sets normalScale from it). The normal-map key has no scale, so one other than 1 is refused.
+// sets normalScale from it). The normal-map key has no scale, so one other than 1 is refused here and
+// drawn under the Physical import.
 function loadNormalTexture(
 	material: JsonValue,
 	textureCount: int32,
@@ -2299,7 +2568,7 @@ function loadNormalTexture(
 ): Result<boolean, GltfError> {
 	const info: JsonValue = fieldOf(material, "normalTexture");
 	if (!hasField(material, "normalTexture")) { return Result.ok(false); }
-	const index: int32 = try textureInfoIndex(info, textureCount);
+	const index: int32 = try textureInfoIndex(info, textureCount, read.stillUvs);
 	const scale: JsonValue = fieldOf(info, "scale");
 	if (hasField(info, "scale")) {
 		const value: float32 = try numberOf(scale);
@@ -2346,7 +2615,7 @@ function loadPbr(
 	if (hasField(pbr, "metallicRoughnessTexture")) {
 		const info: JsonValue = fieldOf(pbr, "metallicRoughnessTexture");
 		let maps: GltfPbrMaps = read.heldPbrMaps();
-		maps.metalRough = try textureInfoIndex(info, textureCount);
+		maps.metalRough = try textureInfoIndex(info, textureCount, read.stillUvs);
 		read.material.pbrMaps = maps;
 		read.realUvs = true;
 		const _shared = try shareTransform(info, read);
@@ -2365,8 +2634,8 @@ function loadOcclusion(
 	if (!hasField(material, "occlusionTexture")) { return Result.ok(false); }
 	const info: JsonValue = fieldOf(material, "occlusionTexture");
 	let maps: GltfPbrMaps = read.heldPbrMaps();
-	maps.occlusion = try textureInfoIndex(info, textureCount, 2);
-	maps.occlusionUvB = textureSetOf(info) == 1;
+	maps.occlusion = try textureInfoIndex(info, textureCount, read.stillUvs, 2);
+	maps.occlusionUvB = (read.stillUvs ? intField(info, "texCoord", 0) : textureSetOf(info)) == 1;
 	if (hasField(info, "strength")) {
 		const strength: float32 = try numberOf(fieldOf(info, "strength"));
 		if (strength < 0.0 || strength > 1.0) {
@@ -2394,28 +2663,9 @@ function unlitOf(material: JsonValue): Result<boolean, GltfError> {
 	return Result.ok(true);
 }
 
-function loadMaterial(
-	material: JsonValue,
-	textureCount: int32,
-	materials: GltfMaterialImport,
-	ref cause: string,
-): Result<MaterialRead, GltfError> {
-	if (material === null || material.kind != JsonKind.Object) {
-		return Result.err(GltfError.Unsupported);
-	}
-	const unlit: boolean = try unlitOf(material);
-	if (!unlit && hasField(material, "occlusionTexture") && materials != GltfMaterialImport.Pbr) {
-		return Result.err(GltfError.UnsupportedMaterial);
-	}
-	let read: MaterialRead = DEFAULT_READ;
-	read.material.name = sourceName(material);
-	read.material.unlit = unlit;
-	if (!unlit) {
-		if (materials == GltfMaterialImport.Pbr) { read.material.pbr = GLTF_DEFAULT_PBR; }
-		const _emits: boolean = try loadEmission(material, textureCount, read);
-		const _normals: boolean = try loadNormalTexture(material, textureCount, read);
-		const _occludes: boolean = try loadOcclusion(material, textureCount, read, cause);
-	}
+const TEXTURE_TRANSFORM = "KHR_texture_transform";
+
+function loadSurface(material: JsonValue, ref read: MaterialRead): Result<void, GltfError> {
 	read.material.alphaMode = try alphaModeOf(material);
 	if (read.material.alphaMode == GltfAlphaMode.Mask) {
 		read.material.alphaKill = try alphaCutoffOf(material);
@@ -2426,10 +2676,84 @@ function loadMaterial(
 		if (doubleSided.kind != JsonKind.Bool) { return Result.err(GltfError.Unsupported); }
 		read.material.doubleSided = doubleSided.boolVal;
 	}
+	return Result.ok(null);
+}
+
+// The stock key reads every map of a material but occlusion through the base texture's sampler.
+function sharesSampling(textures: Readonly<Span<TextureData>>, physical: Readonly<GltfPhysical>): boolean {
+	for (let i = 1; i < physical.maps.length; i++) {
+		const first: int32 = physical.maps[0].texture;
+		const other: int32 = physical.maps[i].texture;
+		if (textures[first].filter != textures[other].filter ||
+			textures[first].minFilter != textures[other].minFilter ||
+			textures[first].wrap != textures[other].wrap || textures[first].wrapV != textures[other].wrapV) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function physicalMaterial(
+	material: JsonValue, whole: GltfPhysical, stock: MaterialRead,
+): Result<MaterialRead, GltfError> {
+	let read: MaterialRead = stock;
+	const _surface = try loadSurface(material, read);
+	let physical: GltfPhysical = whole;
+	physical.alphaCutoff = read.material.alphaKill;
+	read.material.pbr = { metallic: physical.metallic, roughness: Math.max(physical.roughness, MIN_ROUGHNESS) };
+	read.material.emissive = physical.emissive;
+	read.material.emissiveStrength = physical.emissiveStrength;
+	read.factor = {
+		red: physical.baseColor.x, green: physical.baseColor.y, blue: physical.baseColor.z,
+		alpha: physical.baseColor.w,
+	};
+	read.realUvs = physical.readsUvSet(0);
+	read.material.physical = physical;
+	return Result.ok(read);
+}
+
+function loadMaterial(
+	material: JsonValue,
+	textures: Readonly<Span<TextureData>>,
+	materials: GltfMaterialImport,
+	source: Readonly<PhysicalSource>,
+	stillUvs: boolean,
+	ref cause: string,
+): Result<MaterialRead, GltfError> {
+	if (material === null || material.kind != JsonKind.Object) {
+		return Result.err(GltfError.Unsupported);
+	}
+	const textureCount: int32 = source.textureCount;
+	const unlit: boolean = try unlitOf(material);
+	const lit: boolean = materials != GltfMaterialImport.Legacy;
+	if (!unlit && hasField(material, "occlusionTexture") && !lit) {
+		return Result.err(GltfError.UnsupportedMaterial);
+	}
+	let read: MaterialRead = defaultRead();
+	read.stillUvs = stillUvs;
+	read.material.name = sourceName(material);
+	read.material.unlit = unlit;
+	if (materials == GltfMaterialImport.Physical && !unlit) {
+		const wide = try readPhysical(material, source, cause);
+		read.material.undrawn = wide.undrawn;
+		if (source.moved.moved || !fitsStock(wide.physical) || !sharesSampling(textures, wide.physical)) {
+			return physicalMaterial(material, wide.physical, read);
+		}
+	} else {
+		read.material.undrawn = undrawnOf(fieldOf(material, "extensions"), false);
+		if (stillUvs) { read.material.undrawn.push(TEXTURE_TRANSFORM); }
+	}
+	if (!unlit) {
+		if (lit) { read.material.pbr = GLTF_DEFAULT_PBR; }
+		const _emits: boolean = try loadEmission(material, textureCount, read);
+		const _normals: boolean = try loadNormalTexture(material, textureCount, read);
+		const _occludes: boolean = try loadOcclusion(material, textureCount, read, cause);
+	}
+	const _surface = try loadSurface(material, read);
 	const pbr: JsonValue = fieldOf(material, "pbrMetallicRoughness");
 	if (!hasField(material, "pbrMetallicRoughness")) { return Result.ok(read); }
 	if (pbr.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
-	if (materials == GltfMaterialImport.Pbr && !unlit) {
+	if (lit && !unlit) {
 		read.material.pbr = try loadPbr(pbr, textureCount, read, cause);
 	}
 	const factor: JsonValue = fieldOf(pbr, "baseColorFactor");
@@ -2446,7 +2770,7 @@ function loadMaterial(
 	}
 	const info: JsonValue = fieldOf(pbr, "baseColorTexture");
 	if (!hasField(pbr, "baseColorTexture")) { return Result.ok(read); }
-	read.material.texture = try textureInfoIndex(info, textureCount);
+	read.material.texture = try textureInfoIndex(info, textureCount, read.stillUvs);
 	read.realUvs = true;
 	const _shared = try shareTransform(info, read);
 	return Result.ok(read);
@@ -2585,6 +2909,131 @@ function parsedGltf(json: string, source: string): Result<JsonValue, GltfDiagnos
 	return Result.err(gltfFailure(GltfError.BadJson, source, "$", "", parsed.error));
 }
 
+const POINTER = "KHR_animation_pointer";
+
+const ALWAYS_READ: readonly string[] = [
+	TEXTURE_TRANSFORM, "KHR_materials_emissive_strength", "KHR_materials_unlit", "EXT_texture_webp",
+	"KHR_mesh_quantization", LIGHTS, "KHR_node_visibility", POINTER, VARIANTS, INSTANCING,
+];
+
+function reads(extension: string, materials: GltfMaterialImport, inputs: Readonly<GltfInputs>): boolean {
+	if (extension == BASIS_TEXTURES) { return inputs.images != GltfImages.Decoded; }
+	if (extension == DRACO) { return inputs.draco !== null; }
+	if (isMeshopt(extension)) { return inputs.meshopt !== null; }
+	if (PHYSICAL_EXTENSIONS.includes(extension)) { return materials == GltfMaterialImport.Physical; }
+	return ALWAYS_READ.includes(extension);
+}
+
+function unreadCause(extension: string): string {
+	if (extension == BASIS_TEXTURES) { return BASIS_CAUSE; }
+	if (extension == DRACO) { return DRACO_CAUSE; }
+	if (isMeshopt(extension)) { return MESHOPT_CAUSE; }
+	return PHYSICAL_EXTENSIONS.includes(extension) ? PHYSICAL_CAUSE : "";
+}
+
+function documentLights(root: JsonValue, source: string): Result<Vec<GltfLight>, GltfDiagnostic> {
+	let lights: Vec<GltfLight> = [];
+	const list: JsonValue = fieldOf(fieldOf(fieldOf(root, "extensions"), LIGHTS), "lights");
+	for (let i = 0; i < countOf(list); i++) {
+		let cause: string = "";
+		const light = lightAt(list.at(i), i, cause);
+		if (!light.ok) {
+			return Result.err(gltfFailure(light.error, source, `$.extensions.${LIGHTS}.lights[${i}]`,
+				sourceName(list.at(i)), cause));
+		}
+		lights.push(light.value);
+	}
+	return Result.ok(move lights);
+}
+
+function pointerNameOf(target: JsonValue): string {
+	return stringField(fieldOf(fieldOf(target, "extensions"), POINTER), "pointer");
+}
+
+// By material, what the document's animations move of it.
+function movedMaterials(root: JsonValue, count: int32): Vec<MovedMaterial> {
+	let moved: Vec<MovedMaterial> = [];
+	for (let i = 0; i < count; i++) { moved.push({ moved: false, roles: [], transmission: false }); }
+	const animations: JsonValue = arrayOf(root, "animations");
+	for (let clip = 0; clip < countOf(animations); clip++) {
+		const channels: JsonValue = arrayOf(animations.at(clip), "channels");
+		for (let i = 0; i < countOf(channels); i++) {
+			const pointer = pointerOf(pointerNameOf(fieldOf(channels.at(i), "target")));
+			if (pointer === null || pointer.index >= count) { continue; }
+			if (pointer.kind != GltfPointerKind.Material && pointer.kind != GltfPointerKind.Map) { continue; }
+			moved[pointer.index].moved = true;
+			if (pointer.kind == GltfPointerKind.Map) { moved[pointer.index].roles.push(pointer.field); }
+			else if (pointer.field == (PhysicalField.Transmission as int32)) { moved[pointer.index].transmission = true; }
+		}
+	}
+	return move moved;
+}
+
+// A mesh of `base`'s primitive for each other material a KHR_materials_variants variant gives it.
+function loadVariants(
+	ref data: GltfData, reads: Readonly<Span<MaterialRead>>, primitive: JsonValue, base: int32,
+	names: Readonly<Span<string>>, accessors: JsonValue, views: JsonValue,
+	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>,
+): Result<Vec<GltfVariantMesh>, GltfError> {
+	let shown: Vec<GltfVariantMesh> = [];
+	const mappings: JsonValue = fieldOf(fieldOf(fieldOf(primitive, "extensions"), VARIANTS), "mappings");
+	for (let i = 0; i < countOf(mappings); i++) {
+		const material: int32 = intField(mappings.at(i), "material", -1);
+		const variants: JsonValue = fieldOf(mappings.at(i), "variants");
+		if (material < 0 || material >= reads.length) { return Result.err(GltfError.BadReference); }
+		if (material == data.meshMaterials[base]) { continue; }
+		let sources: Vec<int32> = [];
+		let count: int32 = 0;
+		const mesh: MeshData =
+			try loadMesh(primitive, reads[material], accessors, views, buffers, accessorViews, sources, count);
+		const at: int32 = data.meshes.length as int32;
+		data.meshes.push(mesh);
+		data.skinMeshes.push(null);
+		data.meshMaterials.push(material);
+		for (let v = 0; v < countOf(variants); v++) {
+			const variant: int32 = intValue(variants.at(v));
+			if (variant < 0 || variant >= names.length) { return Result.err(GltfError.BadReference); }
+			shown.push({ variant: names[variant], mesh: at });
+		}
+	}
+	return Result.ok(move shown);
+}
+
+function variantNames(root: JsonValue): string[] {
+	const names: string[] = [];
+	const list: JsonValue = fieldOf(fieldOf(fieldOf(root, "extensions"), VARIANTS), "variants");
+	for (let i = 0; i < countOf(list); i++) { names.push(stringField(list.at(i), "name")); }
+	return names;
+}
+
+// The variants a document's primitives take, each once, in the order they first name them.
+export function gltfVariants(data: Readonly<GltfData>): string[] {
+	const names: string[] = [];
+	for (const node of data.nodes) {
+		for (const shown of node.variants) { if (!names.includes(shown.variant)) { names.push(shown.variant); } }
+	}
+	return names;
+}
+
+// The material a POINTS or LINES primitive of `material` is drawn with, made once.
+function lineMaterial(ref data: GltfData, ref reads: Vec<MaterialRead>, ref made: Map<int32, int32>, material: int32): int32 {
+	const known = made.get(material);
+	if (known !== null) { return known; }
+	const own: MaterialRead = material == DEFAULT_MATERIAL ? defaultRead() : reads[material];
+	let read: MaterialRead = defaultRead();
+	read.factor = own.factor;
+	read.material.name = own.material.name;
+	read.material.alphaMode =
+		own.material.alphaMode == GltfAlphaMode.Blend ? GltfAlphaMode.Blend : GltfAlphaMode.Opaque;
+	read.material.unlit = true;
+	read.material.lines = true;
+	const at: int32 = reads.length as int32;
+	made.set(material, at);
+	data.materials.push(read.material);
+	reads.push(read);
+	return at;
+}
+
 function decodeGltf(
 	root: JsonValue,
 	supplied: Readonly<Span<uint8>>,
@@ -2601,6 +3050,7 @@ function decodeGltf(
 		return Result.err(gltfFailure(GltfError.NotGltf, source, "$.asset.version"));
 	}
 	const opensImages: boolean = inputs.images != GltfImages.Decoded;
+	const required: string[] = [];
 	const requiredExtensions: JsonValue = fieldOf(root, "extensionsRequired");
 	if (!isNull(requiredExtensions)) {
 		if (requiredExtensions.kind != JsonKind.Array) {
@@ -2608,19 +3058,11 @@ function decodeGltf(
 		}
 		for (let i = 0; i < countOf(requiredExtensions); i++) {
 			const name: JsonValue = at(requiredExtensions, i);
-			if (name.kind != JsonKind.String || (name.strVal != "KHR_texture_transform"
-				&& name.strVal != "KHR_materials_emissive_strength"
-				&& name.strVal != "KHR_materials_unlit"
-				&& name.strVal != "EXT_texture_webp"
-				&& (!opensImages || name.strVal != BASIS_TEXTURES)
-				&& name.strVal != "KHR_mesh_quantization"
-				&& (inputs.draco === null || name.strVal != DRACO)
-				&& (inputs.meshopt === null || !isMeshopt(name.strVal)))) {
-				return Result.err(gltfFailure(GltfError.Unsupported, source,
-					`$.extensionsRequired[${i}]`, name.asString(),
-					name.asString() == BASIS_TEXTURES ? BASIS_CAUSE :
-						(name.asString() == DRACO ? DRACO_CAUSE : (isMeshopt(name.asString()) ? MESHOPT_CAUSE : ""))));
+			if (name.kind != JsonKind.String || !reads(name.strVal, materials, inputs)) {
+				return Result.err(gltfFailure(GltfError.Unsupported, source, `$.extensionsRequired[${i}]`,
+					name.asString(), unreadCause(name.asString())));
 			}
+			required.push(name.strVal);
 		}
 	}
 	for (const key of [
@@ -2686,7 +3128,7 @@ function decodeGltf(
 	const textureCount: int32 = countOf(textureArray);
 	let left: Vec<GltfImageSource | null> = [];
 	for (let i = 0; i < textureCount; i++) {
-		const texture = loadTexture(textureArray.at(i), imageCount, samplers, opensImages);
+		const texture = loadTexture(textureArray.at(i), imageCount, samplers, opensImages, inputs.basis);
 		if (!texture.ok) {
 			const basisOnly = texture.error == GltfError.Unsupported &&
 				hasField(fieldOf(textureArray.at(i), "extensions"), BASIS_TEXTURES);
@@ -2714,28 +3156,37 @@ function decodeGltf(
 		data.textures.push({
 			pixels: image.pixels.pixels, width: image.pixels.width, height: image.pixels.height,
 			filter: texture.value.sampling.filter, minFilter: texture.value.sampling.minFilter,
-			wrap: texture.value.sampling.wrap,
+			wrap: texture.value.sampling.wrap, wrapV: texture.value.sampling.wrapV,
 			mipFilter: texture.value.sampling.mipFilter,
 		});
 	}
 	const materialArray: JsonValue = arrayOf(root, "materials");
 	const materialCount: int32 = countOf(materialArray);
-	let reads: Vec<MaterialRead> = [];
+	let materialReads: Vec<MaterialRead> = [];
+	const moved: Vec<MovedMaterial> = movedMaterials(root, materialCount);
 	for (let i = 0; i < materialCount; i++) {
+		const from: PhysicalSource = { textureCount: textureCount, required: required, moved: moved[i] };
 		let materialCause: string = "";
-		const material = loadMaterial(materialArray.at(i), textureCount, materials, materialCause);
-		if (!material.ok) {
-			return Result.err(gltfFailure(material.error, source, `$.materials[${i}]`,
-				sourceName(materialArray.at(i)), materialCause));
+		let material = loadMaterial(materialArray.at(i), data.textures, materials, from, false, materialCause);
+		if (!material.ok && material.error == GltfError.UnsupportedMaterial && !required.includes(TEXTURE_TRANSFORM)) {
+			const still = loadMaterial(materialArray.at(i), data.textures, materials, from, true, materialCause);
+			if (still.ok) { material = still; }
 		}
-		reads.push(material.value);
+		if (!material.ok) {
+			const wide: boolean = material.error == GltfError.UnsupportedMaterial &&
+				materials == GltfMaterialImport.Pbr && materialCause == "";
+			return Result.err(gltfFailure(material.error, source, `$.materials[${i}]`,
+				sourceName(materialArray.at(i)), wide ? PHYSICAL_CAUSE : materialCause));
+		}
+		materialReads.push(material.value);
 		data.materials.push(material.value.material);
 	}
-	const whites = substituteWhites(data, reads);
+	const whites = substituteWhites(data, materialReads);
 	if (!whites.ok) { return Result.err(gltfFailure(whites.error, source, "$.materials")); }
 	markDataTexels(data);
 	let runs: Vec<PrimitiveRun> = [];
 	let pbrDefault: int32 = DEFAULT_MATERIAL;
+	let lineMaterials: Map<int32, int32> = new Map<int32, int32>();
 	const nameRepeats = new Map<string, int32>();
 	for (let i = 0; i < meshCount; i++) {
 		const primitiveRead = primitivesOf(meshArray.at(i));
@@ -2770,18 +3221,33 @@ function decodeGltf(
 					`$.meshes[${i}].primitives[${p}].material`, base));
 			}
 			let material: int32 = materialRead.value;
-			if (material == DEFAULT_MATERIAL && materials == GltfMaterialImport.Pbr) {
+			if (material == DEFAULT_MATERIAL && materials != GltfMaterialImport.Legacy) {
 				if (pbrDefault == DEFAULT_MATERIAL) {
-					let fallback: MaterialRead = DEFAULT_READ;
+					let fallback: MaterialRead = defaultRead();
 					fallback.material.pbr = GLTF_DEFAULT_PBR;
-					pbrDefault = reads.length as int32;
-					reads.push(fallback);
+					pbrDefault = materialReads.length as int32;
+					materialReads.push(fallback);
 					data.materials.push(fallback.material);
 				}
 				material = pbrDefault;
 			}
+			const lineMode = lineModeOf(primitive);
+			if (lineMode !== null) {
+				material = lineMaterial(data, materialReads, lineMaterials, material);
+				let cause: string = morphed ? "a POINTS or LINES primitive beside morph targets" : "";
+				const lines: Result<MeshData, GltfError> = morphed ? Result.err(GltfError.Unsupported) :
+					loadLines(primitive, lineMode, materialReads[material], accessors, views, accessorBuffers,
+						accessorViews, cause);
+				if (!lines.ok) {
+					return Result.err(gltfFailure(lines.error, source, `$.meshes[${i}].primitives[${p}]`, base, cause));
+				}
+				data.meshes.push(lines.value);
+				data.skinMeshes.push(null);
+				data.meshMaterials.push(material);
+				continue;
+			}
 			const read: MaterialRead =
-				material == DEFAULT_MATERIAL ? DEFAULT_READ : reads[material];
+				material == DEFAULT_MATERIAL ? defaultRead() : materialReads[material];
 			let vertexSources: Vec<int32> = [];
 			let sourceCount: int32 = 0;
 			const mesh: Result<MeshData, GltfError> =
@@ -2802,7 +3268,8 @@ function decodeGltf(
 			if (morphed) {
 				let cause: string = "";
 				const targets = loadMorphTargets(primitive, mesh.value, sourceCount, accessors,
-					views, accessorBuffers, accessorViews, cause);
+					views, accessorBuffers, accessorViews,
+					mesh.value.hasTangents && read.material.physical === null, cause);
 				if (!targets.ok) {
 					return Result.err(gltfFailure(targets.error, source,
 						`$.meshes[${i}].primitives[${p}].targets`, base, cause));
@@ -2871,13 +3338,33 @@ function decodeGltf(
 		});
 		runs[i].morph = (data.morphs.length as int32) - 1;
 	}
+	const variants: string[] = variantNames(root);
+	let shownAs: Vec<Vec<GltfVariantMesh>> = [];
+	for (let i = 0; i < meshCount; i++) {
+		const primitives: JsonValue = arrayOf(meshArray.at(i), "primitives");
+		for (let p = 0; p < countOf(primitives); p++) {
+			// A variant of a skinned or morphing primitive is not made: its node draws a mesh of its own.
+			const whole: boolean = variants.length > 0 && runs[i].morph < 0 && lineModeOf(primitives.at(p)) === null &&
+				!hasField(fieldOf(primitives.at(p), "attributes"), "JOINTS_0");
+			if (!whole) { shownAs.push([]); continue; }
+			const shown = loadVariants(data, materialReads, primitives.at(p), runs[i].first + p, variants,
+				accessors, views, accessorBuffers, accessorViews);
+			if (!shown.ok) {
+				return Result.err(gltfFailure(shown.error, source,
+					`$.meshes[${i}].primitives[${p}].extensions.${VARIANTS}`, sourceName(meshArray.at(i))));
+			}
+			shownAs.push(shown.value);
+		}
+	}
+	const lights: Vec<GltfLight> = try documentLights(root, source);
 	const nodeArray: JsonValue = arrayOf(root, "nodes");
 	const nodeCount: int32 = countOf(nodeArray);
 	for (let i = 0; i < nodeCount; i++) {
-		const node: Result<GltfNode, GltfError> = loadNode(nodeArray.at(i));
+		let nodeCause: string = "";
+		const node: Result<GltfNode, GltfError> = loadNode(nodeArray.at(i), lights, nodeCause);
 		if (!node.ok) {
 			return Result.err(gltfFailure(node.error, source, `$.nodes[${i}]`,
-				sourceName(nodeArray.at(i))));
+				sourceName(nodeArray.at(i)), nodeCause));
 		}
 		const skin = node.value.skin;
 		if (skin !== null && (skin < 0 || skin >= countOf(arrayOf(root, "skins"))
@@ -2898,13 +3385,18 @@ function decodeGltf(
 	}
 	let animationCause: string = "";
 	let animations = loadAnimations(root, accessors, nodeCount,
-		nodeTargets, accessorBuffers, accessorViews, animationCause);
+		nodeTargets, data.materials, required.includes(POINTER), accessorBuffers, accessorViews, animationCause);
 	if (!animations.ok) {
 		return Result.err(gltfFailure(animations.error, source, "$.animations", "",
 			animationCause));
 	}
 	data.animations = move animations.value;
-	placePrimitives(data, runs, nodeCount);
+	const _instances = try placeInstances(data, nodeArray, accessors, accessorBuffers, accessorViews, source);
+	placePrimitives(data, runs, data.nodes.length as int32);
+	for (let i = 0; i < data.nodes.length; i++) {
+		const mesh: int32 = data.nodes[i].mesh;
+		if (mesh >= 0 && mesh < shownAs.length) { data.nodes[i].variants = shownAs[mesh]; }
+	}
 	const scenes: JsonValue = arrayOf(root, "scenes");
 	if (isNull(scenes)) { return Result.err(gltfFailure(GltfError.NotGltf, source, "$.scenes")); }
 	const sceneIndex: int32 = intField(root, "scene", 0);
@@ -2931,6 +3423,8 @@ function decodeGltf(
 		return Result.err(gltfFailure(valid.error, source, "$.nodes", "",
 			"node graph, skin references, joint hierarchy, or canonical influences are invalid"));
 	}
+	const turned = turnMirrored(data);
+	if (!turned.ok) { return Result.err(gltfFailure(turned.error, source, "$.nodes")); }
 	return Result.ok({ data: move data, left: move left, binaryStart: 0 });
 }
 
@@ -2952,7 +3446,7 @@ export function loadGltfDetailed(
 	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 	files: Vec<GltfFile> | null = null,
 ): Result<GltfData, GltfDiagnostic> {
-	let read = try decodeGltf(try parsedGltf(json, source), buffer, false, source, materials, gltfInputs(files));
+	let read = try decodeGltf(try parsedGltf(json, source), buffer, false, source, importOf(materials), gltfInputs(files));
 	return Result.ok(move read.data);
 }
 
@@ -3078,7 +3572,7 @@ export function decodeDocument(
 	materials: GltfMaterialImport,
 	files: Vec<GltfFile> | null,
 ): Result<GltfData, GltfDiagnostic> {
-	let read = try readDocument(document, bytes, source, materials, gltfInputs(files));
+	let read = try readDocument(document, bytes, source, importOf(materials), gltfInputs(files));
 	return Result.ok(move read.data);
 }
 

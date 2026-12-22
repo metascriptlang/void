@@ -213,6 +213,7 @@ function churnErrorOf(error: GltfSceneError): ChurnError {
 		GltfSceneError.MorphRefused => ChurnError.ModelRefused,
 		GltfSceneError.PbrFeatureRefused => ChurnError.ModelRefused,
 		GltfSceneError.PbrValueRefused => ChurnError.ModelRefused,
+		GltfSceneError.PhysicalOff => ChurnError.ModelRefused,
 	};
 }
 

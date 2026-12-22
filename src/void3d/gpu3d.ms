@@ -611,14 +611,15 @@ export function drawnIn(
 
 // Depth output has no colour, so premultiplied input and shadow receiving do not reach it; a
 // dissolve cuts depth as it cuts colour. A cut reads its texel at the UV the colour program
-// reads it at, so a cutout keeps its UV features; no such caster is declared, so a cutout that
-// moves its UV is refused as not cast rather than cut at the wrong texel.
+// reads it at, so a cutout keeps its UV features, a pbr one's being in the pbr block; one that no
+// caster is declared for is refused as not cast rather than cut at the wrong texel.
 export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 	if (key.preset != Preset.Core) { return Result.err(ProgramError.NotDrawn); }
 	const cast: ProgramKey = {
 		...key.withPreset(Preset.Shadow), premultiplied: false, shadowed: false, shadowPcf5: false,
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
-		emissive: false, normalMrt: false, pbr: false, pbrMaps: false, occlusionUvB: false,
+		emissive: false, normalMrt: false, pbrMaps: false,
+		pbr: key.pbr && key.cutout && key.program == Program.LitTextured,
 		parallax: key.parallax && key.cutout, colorTransform: false, cubeMap: false,
 		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
 	};

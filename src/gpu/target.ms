@@ -11,6 +11,7 @@ import {
 	StoreAction,
 	makeTargetImage,
 	makeTextureView,
+	makeLevelView,
 	makeSampler,
 	makeComparisonSampler,
 	destroyImage,
@@ -28,7 +29,7 @@ import {
 	environmentSampleCount,
 	MAX_COLOR_ATTACHMENTS,
 } from "./door";
-import { ColorAttachment, DepthAttachment, TargetLayout } from "./doorGpu.ms";
+import { ColorAttachment, DepthAttachment, TargetLayout, fullMipChain } from "./doorGpu.ms";
 import { stop } from "./stop";
 import { FilterMode, Wrap } from "./state";
 
@@ -39,6 +40,8 @@ export interface RenderTarget {
 	height: int32;
 	format: PixelFormat;
 	sampled: boolean;
+	// Has every level down to one texel; `attachment` is the first, and makeLevelView gives the others.
+	mipped: boolean;
 	image: uint32;
 	attachment: uint32;
 	texture: uint32;
@@ -155,12 +158,14 @@ export function unallocated(
 	this typeof RenderTarget,
 	format: PixelFormat,
 	sampled: boolean,
+	mipped: boolean = false,
 ): RenderTarget {
 	return {
 		width: 0,
 		height: 0,
 		format: format,
 		sampled: sampled,
+		mipped: mipped,
 		image: 0,
 		attachment: 0,
 		texture: 0,
@@ -185,18 +190,23 @@ function stopOnRefusedTarget(target: RenderTarget, what: string): never {
 		`${target.format.toString()} target ${what}`);
 }
 
-export function resize(this target: RenderTarget, width: int32, height: int32): void {
+export function resize(
+	this target: RenderTarget, width: int32, height: int32, format: PixelFormat | null = null,
+): void {
 	if (target.closed) { stopOnClosedTarget("resize"); }
+	const asked: PixelFormat = format ?? target.format;
 	if (target.holdsLive("resize")) {
-		if (target.width == width && target.height == height) { return; }
+		if (target.width == width && target.height == height && target.format == asked) { return; }
 		destroyHandles(target);
 	}
 	forgetHandles(target);
+	target.format = asked;
 	target.width = width;
 	target.height = height;
-	target.image = makeTargetImage(width, height, target.format);
+	const levels: int32 = target.mipped ? fullMipChain(Math.max(width, height)) : 1;
+	target.image = makeTargetImage(width, height, target.format, levels);
 	if (target.image == 0) { stopOnRefusedTarget(target, "image"); }
-	target.attachment = makeTextureView(target.image);
+	target.attachment = target.mipped ? makeLevelView(target.image, 0) : makeTextureView(target.image);
 	if (target.attachment == 0) { stopOnRefusedTarget(target, "attachment view"); }
 	target.texture = target.sampled ? makeTextureView(target.image) : 0;
 	if (target.sampled && target.texture == 0) { stopOnRefusedTarget(target, "texture view"); }

@@ -84,6 +84,8 @@ import {
 	keepPrepared,
 	sceneDepthFormat,
 } from "./renderer";
+import { sceneCopier } from "./sceneCopyHook";
+import { TextureId } from "./texture";
 import { CameraView } from "./camera";
 import { SceneDepth, depthCamera, noSceneDepth } from "../particles/sceneDepth";
 import { ItemCulls } from "./itemCull";
@@ -537,17 +539,18 @@ export function prepareFrame(
 	const keepsDepth: boolean = renderer.keepsSeen || renderer.core.phaseCount(Phase.Decal) +
 		renderer.core.phaseCount(Phase.DecalAfterToneMap) + renderer.core.phaseCount(Phase.BeforeToneMap) +
 		renderer.core.phaseCount(Phase.AfterToneMap) + renderer.core.phaseCount(Phase.Overlay) > 0;
-	renderer.sceneDepth.store = keepsDepth || renderer.core.softParticles ?
+	const lookedThrough: boolean = !outlined && looksThrough(renderer.core, items);
+	renderer.sceneDepth.store = keepsDepth || renderer.core.softParticles || lookedThrough ?
 		StoreAction.Store : StoreAction.DontCare;
 	renderer.blendedDepth.store = keepsDepth ? StoreAction.Store : StoreAction.DontCare;
 	if (outlined && outline !== null) {
 		drawOutlined(renderer, outline, items, width, height);
 	} else if (toneMap !== null) {
-		drawSceneLists(renderer, items, renderer.hdrColors);
+		drawSceneLists(renderer, items, renderer.hdrColors, lookedThrough ? toneMap.target : null);
 		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
 			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
 	} else {
-		drawSceneLists(renderer, items, renderer.sceneColors);
+		drawSceneLists(renderer, items, renderer.sceneColors, lookedThrough ? renderer.colorTarget : null);
 		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
 			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
 	}
@@ -580,14 +583,16 @@ function viewProjOf(camera: Readonly<Span<float32>>): Mat4 {
 }
 
 // The core's three lists, with the sky after the opaque one, so only what nothing opaque covered
-// shows it and translucent items blend over it. One pass, or two in a frame with soft particles:
-// they read the depth the first one left, copied between them after the sky as URP's
-// DepthCopySchedule.AfterSkybox does (UniversalRendererRenderGraph.cs:1281), because WebGL2 refuses
-// to sample the depth a pass attaches.
+// shows it and translucent items blend over it. One pass, or two in a frame with soft particles or
+// with a translucent item that looks through to what is behind it. Soft particles read the depth the
+// first one left, copied between them after the sky as URP's DepthCopySchedule.AfterSkybox does
+// (UniversalRendererRenderGraph.cs:1281), because WebGL2 refuses to sample the depth a pass attaches;
+// `behind` is the colour the first one drew, which is copied there too (sceneCopy.ms).
 function drawSceneLists(
 	renderer: ForwardRenderer,
 	items: Readonly<Span<DrawItem>>,
 	colors: Readonly<Span<ColorAttachment>>,
+	behind: RenderTarget | null,
 ): void {
 	const core: Renderer = renderer.core;
 	const layout: TargetLayout = renderer.sceneLayout();
@@ -595,9 +600,10 @@ function drawSceneLists(
 	drawPhase(core, Phase.Opaque, items, layout);
 	drawSkyPass(renderer, layout);
 	let depthView: uint32 = 0;
-	if (core.softParticles) {
+	if (core.softParticles || behind !== null) {
 		endPass();
-		depthView = copySoftDepth(renderer, renderer.depthTarget);
+		if (core.softParticles) { depthView = copySoftDepth(renderer, renderer.depthTarget); }
+		if (behind !== null) { takeBehind(renderer, behind); }
 		beginPass(renderer.decalColors, renderer.blendedDepth);
 	}
 	drawPhase(core, Phase.Alpha, items, layout, depthView);
@@ -612,6 +618,17 @@ function copySoftDepth(renderer: ForwardRenderer, depth: RenderTarget): uint32 {
 	drawSceneDepthCopy(renderer.softDepthCopy, depth.asTexture(), SOFT_DEPTH_LAYOUT);
 	endPass();
 	return renderer.softDepth.asTexture();
+}
+
+function looksThrough(core: Renderer, items: Readonly<Span<DrawItem>>): boolean {
+	const copier = sceneCopier();
+	const copied: TextureId | null = copier === null ? null : copier.texture(core.context);
+	return copied !== null && core.phaseReads(Phase.Alpha, items, copied);
+}
+
+function takeBehind(renderer: ForwardRenderer, scene: RenderTarget): void {
+	const copier = sceneCopier();
+	if (copier !== null) { copier.take(renderer.core.context, scene, screenTriangle(renderer)); }
 }
 
 function drawSkyPass(renderer: ForwardRenderer, layout: TargetLayout): void {
@@ -1017,6 +1034,11 @@ function drawOutlined(
 		beginPass(outline.translucentColors, outline.translucentDepth);
 		const layout: TargetLayout = hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
 		drawSkyPass(renderer, layout);
+		if (looksThrough(core, items)) {
+			endPass();
+			takeBehind(renderer, toneMap === null ? outline.lit : toneMap.target);
+			beginPass(outline.translucentColors, outline.translucentDepth);
+		}
 		drawPhase(core, Phase.Alpha, items, layout, depthView);
 		drawPhase(core, Phase.Additive, items, layout, depthView);
 		endPass();

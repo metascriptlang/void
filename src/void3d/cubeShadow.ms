@@ -43,7 +43,7 @@ export function cubeNear(lights: Readonly<Span<float32>>, light: int32): float32
 }
 
 export function cubeRange(lights: Readonly<Span<float32>>, light: int32): float32 {
-	return lights[recordAt(light) + LIGHT_RECORD_COLOR + 3];
+	return Math.abs(lights[recordAt(light) + LIGHT_RECORD_COLOR + 3]) as float32;
 }
 
 export function cubePosition(lights: Readonly<Span<float32>>, light: int32): Vec3 {

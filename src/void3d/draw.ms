@@ -73,6 +73,7 @@ import {
 } from "./gpu3d";
 import {
 	PassState,
+	PixelFormat,
 	contextGeneration,
 	frameIndex,
 	makeSampler,
@@ -1731,15 +1732,19 @@ function samplerAt(context: DrawContext, index: int32): uint32 {
 	}
 	const data: TextureData = context.textureData[index];
 	const minFilter: FilterMode = data.minFilter ?? data.filter;
-	if (data.mipFilter == TextureMipFilter.None && minFilter == data.filter) {
+	const wrapV: Wrap = data.wrapV ?? data.wrap;
+	if (data.mipFilter == TextureMipFilter.None && minFilter == data.filter && wrapV == data.wrap) {
 		return samplerFor(context, data.filter, data.wrap);
 	}
 	if (data.mipFilter == TextureMipFilter.None) {
-		return mipSamplerFor(context, { ...TextureSampler2D.unmipped(data.filter, data.wrap), minFilter: minFilter });
+		return mipSamplerFor(context, {
+			...TextureSampler2D.unmipped(data.filter, data.wrap), minFilter: minFilter, wrapV: wrapV,
+		});
 	}
 	return mipSamplerFor(context, {
 		...TextureSampler2D.unmipped(data.filter, data.wrap),
 		minFilter: minFilter,
+		wrapV: wrapV,
 		mipFilter: data.mipFilter,
 		maxLod: (MAX_TEXTURE_MIP_LEVELS - 1) as float32,
 	});
@@ -1865,12 +1870,13 @@ export function addImageTexture(
 	dataTexels: boolean = false,
 	failedDrawsNothing: boolean = false,
 	minFilter: FilterMode | null = null,
+	wrapV: Wrap | null = null,
 ): Result<TextureId, TextureUploadError> {
 	if (context.closed) { stopOnClosedContext("addImageTexture"); }
 	const state: LoadState = entry.loadState();
 	if (state == LoadState.Failed && !failedDrawsNothing) { return Result.err(TextureUploadError.ImageFailed); }
 	const settings: TextureData = {
-		pixels: [], width: 0, height: 0, filter: filter, minFilter: minFilter, wrap: wrap,
+		pixels: [], width: 0, height: 0, filter: filter, minFilter: minFilter, wrap: wrap, wrapV: wrapV,
 		mipFilter: mipFilter, dataTexels: dataTexels,
 	};
 	const shared: int32 = sharedImageSlot(context, entry, settings);
@@ -1916,7 +1922,7 @@ function takeImage(context: DrawContext, index: int32, image: ImageEntry): Resul
 	const sampler: uint32 = samplerAt(context, index);
 	if (sampler == 0) { return Result.err(TextureUploadError.SamplerRefused); }
 	const levels: ImageLevels = data.mipFilter == TextureMipFilter.None || mipLevelCount(size.width, size.height) == 1
-		? ImageLevels.One
+		? (data.dataTexels ? ImageLevels.Linear : ImageLevels.One)
 		: data.dataTexels ? ImageLevels.Data : ImageLevels.Colours;
 	const drawn: Result<Texture | null, TextureError> = textureOf(image, levels);
 	if (!drawn.ok) { return Result.err(uploadError(drawn.error)); }
@@ -1935,7 +1941,7 @@ function sharedImageSlot(context: DrawContext, entry: ImageEntry, settings: Text
 		if (image === null || image !== entry) { continue; }
 		const data: TextureData = context.textureData[i];
 		if (data.filter == settings.filter && data.minFilter == settings.minFilter && data.wrap == settings.wrap &&
-			data.mipFilter == settings.mipFilter && data.dataTexels == settings.dataTexels) {
+			data.wrapV == settings.wrapV && data.mipFilter == settings.mipFilter && data.dataTexels == settings.dataTexels) {
 			return i;
 		}
 	}
@@ -2062,6 +2068,7 @@ export function addTargetTexture(
 	filter: FilterMode,
 	wrap: Wrap,
 	alpha: TextureAlpha,
+	mipFilter: TextureMipFilter = TextureMipFilter.None,
 ): Result<TextureId, TextureUploadError> {
 	if (context.closed) { stopOnClosedContext("addTargetTexture"); }
 	if (target.isClosed()) {
@@ -2072,10 +2079,15 @@ export function addTargetTexture(
 	if (target.image == 0 || target.generation != contextGeneration()) {
 		return Result.err(TextureUploadError.TargetNotAllocated);
 	}
-	const sampler: uint32 = samplerFor(context, filter, wrap);
-	if (sampler == 0) { return Result.err(TextureUploadError.SamplerRefused); }
-	const settings: TextureData = { ...TextureData.empty(), filter: filter, wrap: wrap };
+	const settings: TextureData = {
+		...TextureData.empty(), filter: filter, wrap: wrap, mipFilter: mipFilter,
+	};
 	const index: int32 = claimTexture(context, settings, target, alpha);
+	const sampler: uint32 = samplerAt(context, index);
+	if (sampler == 0) {
+		freeTexture(context, index);
+		return Result.err(TextureUploadError.SamplerRefused);
+	}
 	context.textures[index] = {
 		texture: null,
 		sampler: sampler,
@@ -2558,6 +2570,13 @@ function stopOnAlphaMismatch(program: ProgramKey, alpha: TextureAlpha): void {
 	console.log(`void3d: drawItem draws ${program.describe()} for a ${alpha.toString()} ` +
 		"material or texture; premultiplied input needs a premultiplied program, straight a " +
 		"straight one");
+	unreachable;
+}
+
+// A float picture keeps its own values only as data texels, and is encoded as a colour otherwise.
+function stopOnFloatRole(texture: TextureId, colour: boolean): void {
+	console.log(`void3d: drawItem reads float texture ${texture.index} as ${colour ? "a colour" : "data"}; ` +
+		`add it with dataTexels ${colour ? "false" : "true"}`);
 	unreachable;
 }
 
@@ -3057,6 +3076,10 @@ function drawStaged(
 			stopOnAlphaMismatch(program, alpha);
 		}
 		if (!context.textureReady(texture.index)) { return; }
+		const texels: Texture | null = context.textures[texture.index].texture;
+		if (colored && texels !== null && texels.format == PixelFormat.Rgba16f && texels.linear == colorRole(role)) {
+			stopOnFloatRole(texture, colorRole(role));
+		}
 	}
 	for (const texture of material.appTextures) {
 		if (!context.textureReady(texture.index)) { return; }

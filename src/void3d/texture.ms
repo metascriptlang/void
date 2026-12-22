@@ -15,6 +15,8 @@ export struct TextureData {
 	// How a texture drawn smaller is read, when not as `filter` reads one drawn larger.
 	minFilter: FilterMode | null;
 	wrap: Wrap;
+	// How it is read past its top and bottom, when not as `wrap` reads it past every side.
+	wrapV: Wrap | null;
 	// Other than None, the GPU draws the mips from the pixels (mipGeneration.ms). They average
 	// decoded colour unless `dataTexels`: a normal map or a pbr map holds numbers, not colour.
 	mipFilter: TextureMipFilter;

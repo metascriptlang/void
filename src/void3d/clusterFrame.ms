@@ -170,7 +170,7 @@ export function holdsShapedLight(lights: Readonly<Span<float32>>): boolean {
 // the same question of a record it just wrote, so the frustum test of the two agrees.
 export function recordRange(lights: Readonly<Span<float32>>, at: int32): float32 {
 	const shape: int32 = at + LIGHT_RECORD_SHAPE;
-	return lights[at + LIGHT_RECORD_COLOR + 3] + shapeReach(lights, shape, lights[shape + 3]);
+	return (Math.abs(lights[at + LIGHT_RECORD_COLOR + 3]) as float32) + shapeReach(lights, shape, lights[shape + 3]);
 }
 
 function shapeReach(lights: Readonly<Span<float32>>, shape: int32, kind: float32): float32 {
@@ -267,7 +267,7 @@ export function assignFrame(
 		writeQuad(block, LIGHT_CLUSTER_GRID, 1.0, 1.0, 1.0, EMPTY_GRID_SLICES_LINEARLY);
 		writeQuad(block, LIGHT_CLUSTER_FACTORS, 0.0, 0.0, 0.0, 0.0);
 		writeQuad(block, LIGHT_CLUSTER_VIEW, 0.0, 0.0, 0.0, 0.0);
-		writeQuad(block, LIGHT_CLUSTER_SCREEN, bottom, 0.0, 0.0, 0.0);
+		writeQuad(block, LIGHT_CLUSTER_SCREEN, bottom, (view === null ? 0 : view.texelHeight) as float32, 0.0, 0.0);
 		return Result.ok(emptyAssignment());
 	}
 	if (view === null) { return Result.err(ClusterFrameError.NoView); }

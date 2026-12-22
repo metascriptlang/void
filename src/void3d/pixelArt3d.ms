@@ -229,7 +229,7 @@ export function toonPointLightAt(
 ): Vec3f {
 	const toLight = at.xyz - position;
 	const distance = length(toLight);
-	const falloff = clamp(1.0 - distance / tint.a, 0.0, 1.0);
+	const falloff = clamp(1.0 - distance / abs(tint.a), 0.0, 1.0);
 	const facing = mix(1.0, max(dot(normal, toLight / max(distance, 0.0001)), 0.0), normalWeight);
 	const energy = falloff * falloff * facing * at.w;
 	let level = energy;

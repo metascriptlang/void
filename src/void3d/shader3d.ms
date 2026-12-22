@@ -47,6 +47,7 @@ import {
 	reflect,
 	sampleType,
 	sin,
+	sqrt,
 	textureDimensions,
 	textureLoad,
 	textureSample,
@@ -84,6 +85,7 @@ import {
 import {
 	dataTexelOf, fragmentClusterOf, indexOfWord, indexTexelOf, recordTexelOf,
 } from "./clusterLookup";
+import { PhysicalParams } from "./physicalParams";
 
 export struct CopyInput {
 	@builtin(position) position: Vec4f;
@@ -468,6 +470,16 @@ export struct LitBindings {
 	@binding(15) reflectionTexture: TextureCube;
 	@binding(15) specularTexture: Texture2d;
 	@binding(8) reflectionSampler: Sampler;
+	// physicalShader.ms alone reads these: its block, and a sampler for each of its maps 2 to 7, which
+	// lie in the slots of the pbr maps, the emissive, normal and specular textures, and in slot 14.
+	@binding(4) physicalParams: PhysicalParams;
+	@binding(1) mapSampler2: Sampler;
+	@binding(7) mapSampler3: Sampler;
+	@binding(8) mapSampler4: Sampler;
+	@binding(9) mapSampler5: Sampler;
+	@binding(14) mapTexture6: Texture2d;
+	@binding(10) mapSampler6: Sampler;
+	@binding(11) mapSampler7: Sampler;
 }
 
 export struct UnlitBindings {
@@ -1168,6 +1180,7 @@ export struct LineParams {
 
 export struct LineVertexBindings {
 	@binding(0) vertexParams: VertexParams;
+	@binding(1) lightParams: LightParams;
 	@binding(3) lineParams: LineParams;
 }
 
@@ -1194,10 +1207,26 @@ export function lineVs(input: TexturedAttributes, b: LineVertexBindings): LineVa
 	const root = matrix * vec4f(input.position, 1.0);
 	const world = root.xyz + direction * (input.uv.x * shape.y);
 	const clip = b.vertexParams.viewProj * vec4f(world, 1.0);
-	const across = lineScreenDirection(direction, b.vertexParams.cameraRight,
-		b.vertexParams.cameraUp);
-	const depth = lineViewDepth(clip.z / clip.w, depthRange.x, depthRange.y);
-	const offset = lineClipOffset(across, input.uv.y, depth, shape.zw, shape.x);
+	let offset = vec2f(0.0, 0.0);
+	// A block with no pixel size is a glTF primitive's (gltfLines.ms): it takes the view's, and a point,
+	// which has no way to go, is a square of the line's width.
+	if (shape.z == 0.0) {
+		const rows = b.lightParams.clusterScreen.y;
+		const pixel = vec2f(b.vertexParams.cameraRight.w / b.vertexParams.cameraUp.w, 1.0) *
+			(2.0 / (rows > 0.0 ? rows : 1080.0));
+		if (dot(direction, direction) == 0.0) {
+			offset = (input.uv - vec2f(0.5, 0.5)) * pixel * (clip.w * shape.x);
+		} else {
+			const across = lineScreenDirection(direction, b.vertexParams.cameraRight,
+				b.vertexParams.cameraUp);
+			offset = lineClipOffset(across, input.uv.y, clip.w, pixel, shape.x);
+		}
+	} else {
+		const across = lineScreenDirection(direction, b.vertexParams.cameraRight,
+			b.vertexParams.cameraUp);
+		const depth = lineViewDepth(clip.z / clip.w, depthRange.x, depthRange.y);
+		offset = lineClipOffset(across, input.uv.y, depth, shape.zw, shape.x);
+	}
 	const color = input.color * input.instanceColor;
 	return {
 		baseColor: unlitShade(vec4f(1.0, 1.0, 1.0, 1.0), color, b.lineParams.lineColor, 1.0),
@@ -1332,9 +1361,8 @@ export function toneMapped(rgb: Vec3f, tone: Vec4f): Vec3f {
 export function pointLightAt(position: Vec3f, normal: Vec3f, at: Vec4f, tint: Vec4f): Vec3f {
 	const toLight = at.xyz - position;
 	const distance = length(toLight);
-	const falloff = clamp(1.0 - distance / tint.a, 0.0, 1.0);
 	const facing = max(dot(normal, toLight / max(distance, 0.0001)), 0.0);
-	return srgbToLinear(tint.rgb) * (falloff * falloff * facing * at.w);
+	return srgbToLinear(tint.rgb) * (lightWindow(distance, tint.a) * facing * at.w);
 }
 
 // Heaps' forward specular for one light (DirLight.hx, PointLight.hx calcLighting with
@@ -1356,7 +1384,14 @@ export function forwardSpecularAt(
 // already replaces. The sample is xyz toward the light, w the window times the cone, and a ray
 // or segment the shape cannot place (a surface seen edge on, a receiver on the light) gives w 0
 // where Heaps divides by zero.
+// A negative range is that of a light with `inverseSquare` (scene.ms LightInstance): three 61de141
+// lights_pars_begin.glsl.js getDistanceAttenuation at its decay of 2.
 export function lightWindow(distance: float32, range: float32): float32 {
+	if (range < 0.0) {
+		const near = distance / range;
+		const kept = clamp(1.0 - near * near * near * near, 0.0, 1.0);
+		return kept * kept / max(distance * distance, 0.01);
+	}
 	const window = clamp(1.0 - distance / range, 0.0, 1.0);
 	return window * window;
 }
@@ -1372,7 +1407,9 @@ export function spotSample(position: Vec3f, at: Vec4f, tint: Vec4f, a: Vec4f, b:
 	}
 	const toLight = delta / distance;
 	const cone = clamp((dot(toLight, -a.xyz) - b.x) / (b.y - b.x), 0.0, 1.0);
-	return vec4f(toLight, lightWindow(distance, tint.a) * cone);
+	// three 61de141 lights_pars_begin.glsl.js getSpotAttenuation, for a glTF spot (lightWindow).
+	const soft = tint.a < 0.0 ? cone * cone * (3.0 - 2.0 * cone) : cone;
+	return vec4f(toLight, lightWindow(distance, tint.a) * soft);
 }
 
 // The cookie spot's sample: pbr/Light.hx multiplies the cookie in where a spot without one takes
@@ -1694,8 +1731,17 @@ export function mappedNormal(normal: Vec3f, tangent: Vec4f, face: float32, texel
 	const t = normalize(tangent.xyz);
 	const sign: float32 = tangent.w < 0.0 ? -1.0 : 1.0;
 	const bitangent = normalize(cross(normal, t)) * sign;
-	const mapped = texel * 2.0 - 1.0;
+	const mapped = unpackedNormal(texel);
 	return normalize(mapped.x * t + mapped.y * bitangent + mapped.z * normal) * face;
+}
+
+// A map of two channels (BC5, EAC RG11) reads 0 in blue on every backend, which glTF 2.0 §3.9.3
+// keeps no tangent-space normal at, so its z is the one that makes a unit vector: three 61de141
+// normal_fragment_maps.glsl.js USE_PACKED_NORMALMAP.
+export function unpackedNormal(texel: Vec3f): Vec3f {
+	const mapped = texel * 2.0 - 1.0;
+	const z: float32 = texel.z > 0.0 ? mapped.z : sqrt(max(1.0 - dot(mapped.xy, mapped.xy), 0.0));
+	return vec3f(mapped.x, mapped.y, z);
 }
 
 // What the material block holds, from the layout the key gives it.
@@ -2709,8 +2755,7 @@ export function pbrShade(
 				recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		} else if (a.w < 0.5) {
 			const toLight = at.xyz - position;
-			const falloff = clamp(1.0 - length(toLight) / tint.a, 0.0, 1.0);
-			const radiance = srgbToLinear(tint.rgb) * (falloff * falloff * at.w);
+			const radiance = srgbToLinear(tint.rgb) * (lightWindow(length(toLight), tint.a) * at.w);
 			light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, toLight,
 				radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		} else {
@@ -2763,7 +2808,7 @@ export function recordDiffuse(
 	const incoming: LightIncoming = {
 		normal: n, position: position, albedo: albedo, direction: normalize(at.xyz - position),
 		color: srgbToLinear(tint.rgb) * at.w, attenuation: shadow, lightPosition: at.xyz,
-		range: tint.a, diffuse: diffuse,
+		range: abs(tint.a), diffuse: diffuse,
 	};
 	return lightDiffuse(incoming);
 }
@@ -3029,7 +3074,14 @@ export function shadowLitTexturedFs(
 ): void {
 	let texel = vec4f(1.0);
 	if (key.cutout) {
-		texel = textureSample(b.baseTexture, b.baseSampler, input.surfaceUv);
+		let uv = input.surfaceUv;
+		if (key.uvTransform || key.pbr) {
+			uv = movedUv(input.surfaceUv, uvMatrixOf(b, key), uvMotionOf(b, key), b.frameParams.frame.x);
+			if (key.uvTransform) {
+				uv = sinusUv(uv, b.movingMaterialParams.sinusDeform, b.frameParams.frame.x);
+			}
+		}
+		texel = textureSample(b.baseTexture, b.baseSampler, uv);
 	}
 	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
 	const surface = hook(surfaceTexel);

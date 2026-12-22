@@ -2,7 +2,7 @@ import { RenderState, Face } from "../gpu/state";
 import { PassState, passState } from "../gpu/door";
 import {
 	GltfData, GltfMaterial, GltfAlphaMode, validateGltfGraph, DEFAULT_MATERIAL, NO_TEXTURE_INDEX,
-	GltfTextureTransform, IDENTITY_TEXTURE_TRANSFORM,
+	GltfPbr, GltfTextureTransform, IDENTITY_TEXTURE_TRANSFORM,
 } from "./gltf";
 import { GltfWeightTrack, sampleWeights } from "./gltfCurve";
 import { MorphData, rebased } from "./morphGeometry";
@@ -28,6 +28,10 @@ import {
 } from "./draw";
 import {
 	Program,
+	LINE_COLOR,
+	LINE_LENGTH_SCALE,
+	LINE_UNIFORM_LENGTH,
+	LINE_WIDTH,
 	MATERIAL_UNIFORM_SLOT,
 	MATERIAL_UNIFORM_LENGTH,
 	MATERIAL_DOUBLE_SIDED,
@@ -51,12 +55,20 @@ import {
 	movingBase,
 	withEmissive,
 	withNormalMap,
+	withOcclusionUvB,
 	withPbr,
 	withPbrMaps,
 	withUvTransform,
 	withSkin,
 } from "./gpu3d";
-import { Material, MaterialKind, UniformBlock, passFor, pbrBlock } from "./material";
+import { AppMaterialFamily } from "./appMaterialFamily";
+import { addGltfLight } from "./gltfLightNode";
+import { MAP_ROLES, NO_MAP, PHYSICAL_MAPS } from "./gltfPhysical";
+import type { GltfPhysical } from "./gltfPhysical";
+import {
+	Material, MaterialKind, Phase, UniformBlock, passFor, pbrBlock, withSegmentTextures, withSegments,
+} from "./material";
+import { PHYSICAL_PARAMS_LENGTH, PHYSICAL_UNIFORM_SLOT } from "./physicalParams";
 import { PbrProperties } from "./pbrResponse";
 import { vec3, identityQuat, linearToSrgb } from "../math/math3d";
 import { SkinPose, bind as bindSkinPose } from "./skinPose";
@@ -83,8 +95,11 @@ import {
 	SceneMorph,
 	isLive,
 	remove,
+	setMaterialOf,
+	setMeshOf,
 	setName,
 	setReceiveShadows,
+	setVisible,
 	NO_NODE_ID,
 } from "./scene";
 
@@ -102,7 +117,25 @@ export enum GltfSceneError {
 	MorphRefused,
 	PbrFeatureRefused,
 	PbrValueRefused,
+	// The document was read for usePhysicalMaterials (physicalMaterial.ms), and this program never
+	// called it.
+	PhysicalOff,
 }
+
+// What physicalMaterial.ms draws a GltfPhysical with.
+export interface PhysicalDrawing {
+	family: () => AppMaterialFamily;
+	// The block of PhysicalParams; `flags` as gpu3d.ms MATERIAL_DOUBLE_SIDED holds them.
+	write: (physical: Readonly<GltfPhysical>, flags: float32, out: Span<float32>) => void;
+	// One hold on the scene's copy, which a transmitting material reads.
+	holdScene: (context: DrawContext) => TextureId | null;
+}
+
+let physicalDrawing: PhysicalDrawing | null = null;
+
+export function drawPhysicalWith(drawing: PhysicalDrawing): void { physicalDrawing = drawing; }
+
+export function physicalDrawingOf(): PhysicalDrawing | null { return physicalDrawing; }
 
 export struct GltfMeshBinding {
 	skinMesh: MeshId | null;
@@ -111,11 +144,25 @@ export struct GltfMeshBinding {
 	material: MaterialId;
 }
 
+// The scene light standing for `light` of the document, one a glTF node that has it.
+export struct GltfLightNode {
+	light: int32;
+	node: NodeId3D;
+}
+
 // `morphs[i]` is glTF node i's shared morph state when its mesh has morph targets, else null.
 export struct GltfNodeBinding {
 	nodes: Vec<NodeId3D>;
 	count: int32;
 	morphs: Vec<SceneMorph | null>;
+	lights: Vec<GltfLightNode>;
+}
+
+// The block a GltfPhysical is drawn from, `material` its place in the document's.
+export struct GltfPhysicalBlock {
+	material: int32;
+	flags: float32;
+	block: UniformBlock;
 }
 
 // `block` is the lit block every material starts from, a preset's floats included (RAMP_LEVELS);
@@ -133,6 +180,7 @@ export interface GltfAssets {
 	meshes: Vec<MeshId>;
 	materials: Vec<MaterialId>;
 	textures: Vec<TextureId>;
+	physical: Vec<GltfPhysicalBlock>;
 	closed: boolean;
 }
 
@@ -145,20 +193,34 @@ function usesDefaultMaterial(data: GltfData): boolean {
 
 function isTexturedAt(data: GltfData, mesh: int32): boolean {
 	const material: int32 = data.meshMaterials[mesh];
-	return material != DEFAULT_MATERIAL && data.materials[material].texture != NO_TEXTURE_INDEX;
+	if (material == DEFAULT_MATERIAL) { return false; }
+	const source: Readonly<GltfMaterial> = data.materials[material];
+	return source.texture != NO_TEXTURE_INDEX || source.lines || source.physical !== null;
 }
 
 function isNormalMappedAt(data: GltfData, mesh: int32): boolean {
 	const material: int32 = data.meshMaterials[mesh];
-	return material != DEFAULT_MATERIAL
-		&& data.materials[material].normalTexture != NO_TEXTURE_INDEX;
+	if (material == DEFAULT_MATERIAL) { return false; }
+	const source: Readonly<GltfMaterial> = data.materials[material];
+	return source.normalTexture != NO_TEXTURE_INDEX || source.physical !== null;
 }
 
 function readsUvBAt(data: GltfData, mesh: int32): boolean {
 	const material: int32 = data.meshMaterials[mesh];
 	if (material == DEFAULT_MATERIAL) { return false; }
 	const maps = data.materials[material].pbrMaps;
-	return maps !== null && maps.occlusionUvB;
+	return data.materials[material].physical !== null || (maps !== null && maps.occlusionUvB);
+}
+
+function namesItsMaps(physical: Readonly<GltfPhysical>, textureCount: int32): boolean {
+	const room: int32 = physical.transmits ? PHYSICAL_MAPS - 1 : PHYSICAL_MAPS;
+	if (physical.maps.length > room || physical.roles.length != MAP_ROLES ||
+		physical.white < 0 || physical.white >= textureCount) {
+		return false;
+	}
+	for (const map of physical.maps) { if (map.texture < 0 || map.texture >= textureCount) { return false; } }
+	for (const at of physical.roles) { if (at < NO_MAP || at >= physical.maps.length) { return false; } }
+	return true;
 }
 
 function hasTextureOrNone(texture: int32, textureCount: int32): boolean {
@@ -171,6 +233,8 @@ function isConsistent(data: GltfData): boolean {
 	const textureCount: int32 = data.textures.length as int32;
 	if ((data.meshMaterials.length as int32) != meshCount) { return false; }
 	for (const material of data.materials) {
+		const physical = material.physical;
+		if (physical !== null && !namesItsMaps(physical, textureCount)) { return false; }
 		if (!hasTextureOrNone(material.texture, textureCount)
 			|| !hasTextureOrNone(material.emissiveTexture, textureCount)) {
 			return false;
@@ -218,6 +282,12 @@ function kindOf(mode: GltfAlphaMode): MaterialKind {
 // declares no program for is refused by addGltfAssets before anything is made
 // (UndeclaredProgram).
 export function gltfProgramOf(source: GltfMaterial, receiveShadows: boolean = true): ProgramKey {
+	if (source.lines) { return Material.ofKind(Program.Line, kindOf(source.alphaMode)).program; }
+	if (source.physical !== null) {
+		const surface: ProgramKey = Material.ofKind(Program.LitTextured, kindOf(source.alphaMode)).program;
+		const shown: ProgramKey = receiveShadows ? surface : { ...surface, shadowed: false };
+		return shown.withPbr().withPbrMaps().withOcclusionUvB().withNormalMap();
+	}
 	if (source.unlit) {
 		const unlit: ProgramKey = Material.ofKind(Program.UnlitTextured, kindOf(source.alphaMode)).program;
 		const moved: ProgramKey = source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
@@ -264,7 +334,8 @@ function pbrValuesOf(
 	source: GltfMaterial,
 	program: ProgramKey,
 ): Result<Vec<float32>, GltfSceneError> {
-	const pbr = source.pbr;
+	// A GltfPhysical has its factors in its own block, and this one is only the key's.
+	const pbr: GltfPbr | null = source.physical === null ? source.pbr : { metallic: 1.0, roughness: 1.0 };
 	if (pbr === null) { return Result.err(GltfSceneError.PbrValueRefused); }
 	const properties = PbrProperties.gltfMap(pbr.metallic, pbr.roughness);
 	if (!properties.ok) { return Result.err(GltfSceneError.PbrValueRefused); }
@@ -286,6 +357,13 @@ export function gltfBlockOf(
 	program: ProgramKey,
 ): Vec<float32> {
 	let values: Vec<float32> = [];
+	if (source.lines) {
+		values = new Array(LINE_UNIFORM_LENGTH);
+		values[LINE_WIDTH] = 1.0;
+		values[LINE_LENGTH_SCALE] = 1.0;
+		for (let i = 0; i < 4; i++) { values[LINE_COLOR + i] = 1.0; }
+		return values;
+	}
 	for (const value of setup.block) { values.push(value); }
 	const sides: float32 = source.doubleSided ? 1.0 : 0.0;
 	values[MATERIAL_DOUBLE_SIDED] =
@@ -354,13 +432,46 @@ export function gltfTextureRoles(
 	};
 }
 
+// A material from a GltfPhysical, its key's own block in `material` already.
+function physicalMaterial(
+	assets: GltfAssets, index: int32, physical: Readonly<GltfPhysical>, material: Material, flags: float32,
+): Result<Material, GltfSceneError> {
+	const context: DrawContext = assets.context;
+	const drawing = physicalDrawing;
+	if (drawing === null) { return Result.err(GltfSceneError.PhysicalOff); }
+	let textures: Vec<TextureId> = [];
+	for (let map = 0; map < PHYSICAL_MAPS; map++) {
+		textures.push(assets.textures[map < physical.maps.length ? physical.maps[map].texture : physical.white]);
+	}
+	const base: TextureId = textures[0];
+	textures.shift();
+	let shown: Material = { ...material, texture: base };
+	if (physical.transmits) {
+		const behind = drawing.holdScene(context);
+		if (behind === null) { return Result.err(GltfSceneError.TextureRefused); }
+		assets.textures.push(behind);
+		textures[PHYSICAL_MAPS - 2] = behind;
+		shown = { ...shown, phase: Phase.Alpha, layer: -1 };
+	}
+	const reserved = reserveUniforms(context, PHYSICAL_UNIFORM_SLOT, PHYSICAL_PARAMS_LENGTH);
+	if (!reserved.ok) { return Result.err(GltfSceneError.UniformsFull); }
+	assets.physical.push({ material: index, flags: flags, block: reserved.value });
+	let values: Vec<float32> = new Array(PHYSICAL_PARAMS_LENGTH);
+	drawing.write(physical, flags, values);
+	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	return Result.ok(shown.withSegments(drawing.family(), reserved.value).withSegmentTextures(textures));
+}
+
+// `index` is the material's place in the document's, DEFAULT_MATERIAL for none.
 function madeMaterial(
-	context: DrawContext,
+	assets: GltfAssets,
+	index: int32,
 	setup: GltfMaterialSetup,
 	source: GltfMaterial,
 	roles: GltfTextureRoles,
 	skinned: boolean = false,
 ): Result<MaterialId, GltfSceneError> {
+	const context: DrawContext = assets.context;
 	let program: ProgramKey = gltfProgramOf(source, (setup.receiveShadows ?? true));
 	if (skinned) { program = program.withSkin(); }
 	const doubleSided: boolean = source.doubleSided;
@@ -370,10 +481,10 @@ function madeMaterial(
 	if (!reserved.ok) { return Result.err(GltfSceneError.UniformsFull); }
 	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, values);
 	if (!written.ok) { unreachable; }
-	const sided: RenderState = doubleSided ? { ...setup.pass, culling: Face.None } : setup.pass;
+	const sided: RenderState = doubleSided || source.lines ? { ...setup.pass, culling: Face.None } : setup.pass;
 	const kind: MaterialKind = kindOf(source.alphaMode);
 	const pass: RenderState = passFor(kind, sided);
-	const material: Material = {
+	let material: Material = {
 		...Material.ofKind(program.program, kind),
 		program: program,
 		pass: pass,
@@ -384,6 +495,15 @@ function madeMaterial(
 		occlusionTexture: roles.occlusion,
 		uniforms: reserved.value,
 	};
+	const physical = source.physical;
+	if (physical !== null) {
+		const shaded = physicalMaterial(assets, index, physical, material, values[MATERIAL_DOUBLE_SIDED]);
+		if (!shaded.ok) {
+			if (!releaseUniforms(context, reserved.value).ok) { unreachable; }
+			return Result.err(shaded.error);
+		}
+		material = shaded.value;
+	}
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, material);
 	if (!added.ok) {
 		const released: Result<int32, UniformError> = releaseUniforms(context, reserved.value);
@@ -446,6 +566,7 @@ export function addGltfAssets(
 		}
 	}
 	for (const material of data.materials) {
+		if (material.physical !== null && physicalDrawing === null) { return Result.err(GltfSceneError.PhysicalOff); }
 		const key: ProgramKey = gltfProgramOf(material, (setup.receiveShadows ?? true));
 		if (key.pbr) {
 			if (!declaresPbr(key)) { return Result.err(GltfSceneError.PbrFeatureRefused); }
@@ -462,6 +583,7 @@ export function addGltfAssets(
 		meshes: [],
 		materials: [],
 		textures: [],
+		physical: [],
 		closed: false,
 	};
 	const images = data.textureImages;
@@ -471,20 +593,21 @@ export function addGltfAssets(
 		const added: Result<TextureId, TextureUploadError> = image === null
 			? addTexture(context, texture)
 			: addImageTexture(context, image, texture.filter, texture.wrap, texture.mipFilter,
-				texture.dataTexels, true, texture.minFilter);
+				texture.dataTexels, true, texture.minFilter, texture.wrapV);
 		if (!added.ok) { return undone(context, assets, GltfSceneError.TextureRefused); }
 		assets.textures.push(added.value);
 	}
-	for (const material of data.materials) {
+	for (let i = 0; i < data.materials.length; i++) {
+		const material: GltfMaterial = data.materials[i];
 		const made: Result<MaterialId, GltfSceneError> =
-			madeMaterial(context, setup, material, gltfTextureRoles(material, assets.textures));
+			madeMaterial(assets, i, setup, material, gltfTextureRoles(material, assets.textures));
 		if (!made.ok) { return undone(context, assets, made.error); }
 		assets.materials.push(made.value);
 	}
 	const defaultIndex: int32 = assets.materials.length as int32;
 	if (usesDefaultMaterial(data)) {
 		const made: Result<MaterialId, GltfSceneError> =
-			madeMaterial(context, setup, DEFAULT_SOURCE, NO_ROLES);
+			madeMaterial(assets, DEFAULT_MATERIAL, setup, DEFAULT_SOURCE, NO_ROLES);
 		if (!made.ok) { return undone(context, assets, made.error); }
 		assets.materials.push(made.value);
 	}
@@ -510,7 +633,7 @@ export function addGltfAssets(
 					normal: base.normalTexture,
 					metalRough: base.metalRoughTexture, occlusion: base.occlusionTexture,
 				};
-				const made = madeMaterial(context, setup, source, roles, true);
+				const made = madeMaterial(assets, material, setup, source, roles, true);
 				if (!made.ok) { return undone(context, assets, made.error); }
 				skinMaterials[index] = made.value;
 				assets.materials.push(made.value);
@@ -556,6 +679,9 @@ function releaseHolds(assets: GltfAssets): Result<void, HandleError> {
 	for (const material of assets.materials) {
 		const _materialLeft: int32 = try releaseMaterial(context, material);
 	}
+	for (const shaded of assets.physical) {
+		if (!releaseUniforms(context, shaded.block).ok) { unreachable; }
+	}
 	for (const texture of assets.textures) {
 		const _textureLeft: int32 = try releaseTexture(context, texture);
 	}
@@ -577,6 +703,7 @@ export function closeGltfAssets(assets: GltfAssets): void {
 	while ((assets.meshes.length as int32) > 0) { assets.meshes.pop(); }
 	while ((assets.materials.length as int32) > 0) { assets.materials.pop(); }
 	while ((assets.textures.length as int32) > 0) { assets.textures.pop(); }
+	while ((assets.physical.length as int32) > 0) { assets.physical.pop(); }
 	assets.closed = true;
 }
 
@@ -783,7 +910,7 @@ export function addGltfBoundNodes(
 		nodes.push(data.sceneRoots[i]);
 		parents.push(parent);
 	}
-	let mapped: GltfNodeBinding = { nodes: [], count: 0, morphs: [] };
+	let mapped: GltfNodeBinding = { nodes: [], count: 0, morphs: [], lights: [] };
 	for (let index = 0; index < data.nodes.length; index++) { mapped.nodes.push(NO_NODE_ID); }
 	while ((nodes.length as int32) > 0) {
 		const last: int32 = (nodes.length as int32) - 1;
@@ -824,6 +951,12 @@ export function addGltfBoundNodes(
 		setName(scene, id, data.nodes[index].name);
 		mapped.nodes[index] = id;
 		mapped.count++;
+		if (data.nodes[index].hidden) { setVisible(scene, id, false); }
+		const light = data.nodes[index].light;
+		if (light !== null) {
+			mapped.lights.push({ light: light.index, node: addGltfLight(scene, id, light) });
+			mapped.count++;
+		}
 		const childCount: int32 = data.nodes[index].children.length as int32;
 		for (let i = childCount - 1; i >= 0; i--) {
 			nodes.push(data.nodes[index].children[i]);
@@ -835,6 +968,37 @@ export function addGltfBoundNodes(
 	mapped.count += attached.value;
 	mapped.morphs = move morphs;
 	return Result.ok(move mapped);
+}
+
+// KHR_materials_variants: every node the variant changes shows its material, and every other its own;
+// `variant` null shows the document as it loaded. How many nodes changed what they show.
+export function showGltfVariant(
+	scene: Scene3D,
+	data: GltfData,
+	bindings: Readonly<Span<GltfMeshBinding>>,
+	mapped: GltfNodeBinding,
+	variant: string | null,
+): Result<int32, GltfSceneError> {
+	if (bindings.length != data.meshes.length || mapped.nodes.length != data.nodes.length) {
+		return Result.err(GltfSceneError.BadMeshBinding);
+	}
+	let changed: int32 = 0;
+	for (let index = 0; index < data.nodes.length; index++) {
+		const node: NodeId3D = mapped.nodes[index];
+		if (data.nodes[index].variants.length == 0 || !isLive(scene, node)) { continue; }
+		let mesh: int32 = data.nodes[index].mesh;
+		for (const shown of data.nodes[index].variants) {
+			if (shown.variant == variant) { mesh = shown.mesh; }
+		}
+		if (mesh < 0 || mesh >= bindings.length) { return Result.err(GltfSceneError.InvalidData); }
+		if (!setMeshOf(scene, node, bindings[mesh].mesh).ok ||
+			!setMaterialOf(scene, node, bindings[mesh].material).ok) {
+			return Result.err(GltfSceneError.SceneRefused);
+		}
+		setReceiveShadows(scene, node, !unlitMesh(data, mesh));
+		changed++;
+	}
+	return Result.ok(changed);
 }
 
 // KHR_materials_unlit: "additional lighting should not be applied", so its node starts as no
