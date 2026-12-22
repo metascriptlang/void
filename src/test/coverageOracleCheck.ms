@@ -1,6 +1,5 @@
 import {
 	roundedRectDistance, coverageFromDistance, aaWidthForAffine,
-	smoothUnionDistance,
 	erfApprox, shadowCoverage, insetShadowCoverage,
 } from "../void2d/sdf";
 import { trs2d } from "../void2d/types";
@@ -87,12 +86,6 @@ test "the antialiasing width is one device pixel in local units" {
 	assert approx(aaWidthForAffine(2.0, 0.0, 0.0, 2.0), 0.5);
 	const r: float32 = 0.7071068;
 	assert approx(aaWidthForAffine(r, r, -r, r), 1.0);
-}
-test "selection gloop is a hard union outside its radius and fillets a join inside it" {
-	assert smoothUnionDistance(-4.0, 8.0, 8.0) == -4.0;
-	assert smoothUnionDistance(8.0, -4.0, 8.0) == -4.0;
-	assert smoothUnionDistance(1.0, 1.0, 8.0) == -1.0;
-	assert smoothUnionDistance(-2.0, 3.0, 8.0) == smoothUnionDistance(3.0, -2.0, 8.0);
 }
 
 test "analytic coverage equals true area across a straight edge" {

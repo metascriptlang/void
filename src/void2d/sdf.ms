@@ -69,13 +69,6 @@ export function aaWidthForAffine(a: float32, b: float32, c: float32, d: float32)
 	if (s <= 0.0) { return 0.0; }
 	return (1.0 / s) as float32;
 }
-export function smoothUnionDistance(a: float32, b: float32, k: float32): float32 {
-	if (k <= 0.0) { return a < b ? a : b; }
-	let h: float32 = 0.5 + 0.5 * (a - b) / k;
-	if (h < 0.0) { h = 0.0; }
-	if (h > 1.0) { h = 1.0; }
-	return (a * (1.0 - h) + b * h - k * h * (1.0 - h)) as float32;
-}
 
 // ===== the analytic shadow: GPUI's erf integral, ported =====
 //

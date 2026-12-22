@@ -76,7 +76,7 @@ test "underline factory reserves GPUI's three-thickness wavy bounds" {
 	assert approx(wavy.content().borderT, 1.0);
 }
 
-test "selection factory retains adjacent-row geometry and gloop bounds" {
+test "selection factory retains adjacent-row geometry and its margin" {
 	const n = fresh().selection(80.0, 20.0, rgba(0.2, 0.4, 0.8, 0.6), -12.0, 60.0, 8.0, 90.0)
 		.at(40.0, 30.0);
 	assert n.kind() === DrawKind.Selection;

@@ -24,7 +24,6 @@ import {
 	roundedRectDistance,
 	sdfCoverage,
 	shadowCoverage,
-	smoothUnionDistance,
 	spriteFs,
 	UiInput,
 	UiVaryings,
@@ -67,7 +66,6 @@ test "the SDF helpers agree with sdf.ms, where the coverage oracle judges them" 
 		assert near(coverageFromDistance(x * 0.1, 0.75), sdf.coverageFromDistance(x * 0.1, 0.75));
 		assert near(erfApprox(x * 0.3), sdf.erfApprox(x * 0.3));
 		assert near(gaussianPdf(x, 2.5), sdf.gaussianPdf(x, 2.5));
-		assert near(smoothUnionDistance(x, 1.0, 2.0), sdf.smoothUnionDistance(x, 1.0, 2.0));
 	}
 	assert coverageFromDistance(0.0, 0.0) == 1.0 && coverageFromDistance(0.1, 0.0) == 0.0;
 }
@@ -630,4 +628,53 @@ test "a Graphics gradient dithers the colour its tint fades" {
 	const at = (x: float32): float32 => batchAt(ramp, vec2f(0.5, 0.0), vec4f(1.0, 1.0, 1.0, 0.25),
 		vec2f(x, 0.5), vec2f(0.0), vec2f(0.0)).w;
 	assert at(0.5) < 0.25 && at(1.5) > 0.25;
+}
+
+// A selected row 100 wide and 20 tall, its neighbours as the emitter hands them: the x of the row
+// above or below from this row's left edge, and its width.
+function rowCoverage(neighbours: Vec4f, p: Vec2f): float32 {
+	const v = boxVaryings(vec4f(0.0), vec4f(50.0, 10.0, 2.0, 0.0), vec4f(0.0), vec4f(0.0));
+	return boxColor({
+		...v, vLocalHalf: vec4f(0.0, 0.0, 58.0, 10.0), vUvAa: vec4f(0.0, 0.0, 1.0, 5.0),
+		vBorders: vec4f(50.0, 10.0, 2.0, 0.0), vParams1: neighbours, vFill: vec4f(1.0),
+	}, p).w;
+}
+
+test "rows of one width keep a straight selection edge through every join" {
+	const same = vec4f(0.0, 100.0, 0.0, 100.0);
+	for (let y: float32 = -9.5; y < 10.0; y += 1.0) {
+		assert rowCoverage(same, vec2f(-49.5, y)) == 1.0;
+		assert rowCoverage(same, vec2f(49.5, y)) == 1.0;
+		assert rowCoverage(same, vec2f(-50.5, y)) == 0.0;
+		assert rowCoverage(same, vec2f(50.5, y)) == 0.0;
+	}
+}
+
+test "a ragged selection rounds the longer row's corner and fills the shorter row's" {
+	const shorterBelow = vec4f(0.0, 0.0, 0.0, 70.0);
+	const longerAbove = vec4f(0.0, 130.0, 0.0, 0.0);
+	for (const d of [0.5, 1.5]) {
+		const round = rowCoverage(shorterBelow, vec2f(50.0 - d as float32, 9.5));
+		const inner = rowCoverage(longerAbove, vec2f(50.0 + d as float32, -9.5));
+		assert inner > 0.0 && round < 1.0;
+		assert near(round + inner, 1.0);
+	}
+	assert rowCoverage(longerAbove, vec2f(53.5, -9.5)) == 0.0;
+	for (let x: float32 = -45.0; x < 18.0; x += 1.0) {
+		assert rowCoverage(shorterBelow, vec2f(x, 9.9)) == 1.0;
+		assert rowCoverage(longerAbove, vec2f(x, -9.9)) == 1.0;
+	}
+	assert rowCoverage(shorterBelow, vec2f(-49.5, 9.5)) == 1.0;
+	assert rowCoverage(shorterBelow, vec2f(-49.5, -9.5)) < 1.0;
+}
+
+test "a selected row whose neighbour does not reach it keeps its own four corners" {
+	const alone = vec4f(0.0);
+	const apart = vec4f(120.0, 40.0, -90.0, 60.0);
+	for (const x of [-50.5, -49.5, -48.5, 0.5, 48.5, 49.5, 50.5]) {
+		for (const y of [-9.5, -8.5, 0.5, 8.5, 9.5]) {
+			const p = vec2f(x as float32, y as float32);
+			assert rowCoverage(apart, p) == rowCoverage(alone, p);
+		}
+	}
 }

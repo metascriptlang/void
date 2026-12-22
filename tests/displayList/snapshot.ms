@@ -1610,11 +1610,11 @@ function selectedSpans(root: NodeRef, w: float32, h: float32): Vec<float32> {
 		if (uiInstanceField(i, WORD_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
 			continue;
 		}
-		const x0: float32 = uiInstanceField(i, WORD_UI_ORIGIN_SIZE) +
-			uiInstanceField(i, WORD_UI_BORDERS + 3);
-		const x1: float32 = x0 + uiInstanceField(i, WORD_UI_BORDERS) * 2.0;
-		spans.push(x0);
-		spans.push(x1);
+		const centre: float32 = uiInstanceField(i, WORD_UI_ORIGIN_SIZE) +
+			uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 2) * 0.5;
+		const half: float32 = uiInstanceField(i, WORD_UI_BORDERS);
+		spans.push(centre - half);
+		spans.push(centre + half);
 	}
 	frameEnd();
 	return spans;
@@ -1703,7 +1703,7 @@ test "under setForceWidth a selected row that ends in a mark reaches its last ce
 	assert approx(spans[1], 20.0);
 }
 
-test "text query bounds exclude editing gloop while its visible selection still records" {
+test "text query bounds exclude the editing margin while its visible selection still records" {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const text = s.add(s.label("ab", 16.0, rgba(0.9, 0.9, 0.9, 1.0)));
 	text.setX(-text.textWidth() - 4.0);

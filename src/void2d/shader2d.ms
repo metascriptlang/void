@@ -918,12 +918,25 @@ export function roundedRectDistance(p: Vec2f, half: Vec2f, r: float32): float32 
 	return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - rr;
 }
 
-export function smoothUnionDistance(a: float32, b: float32, k: float32): float32 {
-	if (k <= 0.0) {
-		return min(a, b);
+// One row of a selection, as Zed's HighlightedRange turns its corners (editor/src/element.rs:11384
+// @424843ec): where the row above or below reaches as far the edge runs straight on, where it stops
+// short this row's corner is round, and where it reaches further the inner corner is filled.
+// `reach` is that row's x from this row's left edge and its width, 0 for none.
+export function selectionDistance(
+	p: Vec2f, half: Vec2f, radius: float32, reach: Vec2f,
+): float32 {
+	const width = half.x * 2.0;
+	const end = reach.x + reach.y;
+	const joined = reach.y > 0.0 && reach.x < width && end > 0.0;
+	const beyond = joined ? (p.x < 0.0 ? -reach.x : end - width) : -2.0 * radius;
+	const r = min(min(radius, min(half.x, half.y)), abs(beyond) * 0.5);
+	const past = abs(p) - half;
+	const q = vec2f(beyond > 0.0 ? r - past.x : r + past.x, r + past.y);
+	const corner = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
+	if (beyond > 0.0) {
+		return max(-corner, past.x - r);
 	}
-	const h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0);
-	return mix(a, b, h) - k * h * (1.0 - h);
+	return joined ? min(corner, past.x - beyond) : corner;
 }
 
 export function cornerRadius(p: Vec2f, radii: Vec4f): float32 {
@@ -1268,24 +1281,9 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
 	}
 	if (mode == 5) {
-		const boxHalf = input.vBorders.xy;
-		const radius = input.vBorders.z;
-		const gloopiness = input.vBorders.w;
-		const params = input.vParams1;
-		let distance = roundedRectDistance(p, boxHalf, radius);
-		if (params.y > 0.0) {
-			const prevCenter = vec2f(params.x + params.y * 0.5 - boxHalf.x, -boxHalf.y * 2.0);
-			const prev = roundedRectDistance(
-				p - prevCenter, vec2f(params.y * 0.5, boxHalf.y), radius);
-			distance = smoothUnionDistance(distance, prev, gloopiness);
-		}
-		if (params.w > 0.0) {
-			const nextCenter = vec2f(params.z + params.w * 0.5 - boxHalf.x, boxHalf.y * 2.0);
-			const next = roundedRectDistance(
-				p - nextCenter, vec2f(params.w * 0.5, boxHalf.y), radius);
-			distance = smoothUnionDistance(distance, next, gloopiness);
-		}
-		const coverage = coverageFromDistance(distance, aa);
+		const reach = p.y < 0.0 ? input.vParams1.xy : input.vParams1.zw;
+		const coverage = coverageFromDistance(
+			selectionDistance(p, input.vBorders.xy, input.vBorders.z, reach), aa);
 		const alpha = input.vFill.w * coverage;
 		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
 	}

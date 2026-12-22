@@ -217,7 +217,7 @@ function fmax4(a: float32, b: float32, c: float32, d: float32): float32 {
 }
 
 const SELECTION_RADIUS: float32 = 2.0;
-const SELECTION_GLOOP: float32 = 8.0;
+const SELECTION_MARGIN: float32 = 8.0;
 
 function animFrame(s: Scene2D, i: int32): int32 {
 	if (s.kinds[i] !== DrawKind.Anim) { return NO_FRAME; }
@@ -329,8 +329,8 @@ function ownBounds(s: Scene2D, i: int32, query: boolean): Bounds2D {
 		const lineSpacing: float32 = labelTexts[payload].style.lineSpacing;
 		const leading: float32 = lineSpacing > 0.0 ? lineSpacing * 0.5 : 0.0;
 		return {
-			xMin: s.bounds[i].xMin - SELECTION_GLOOP, yMin: s.bounds[i].yMin - leading,
-			xMax: labelTexts[payload].rowsXMax + SELECTION_GLOOP, yMax: s.bounds[i].yMax + leading,
+			xMin: s.bounds[i].xMin - SELECTION_MARGIN, yMin: s.bounds[i].yMin - leading,
+			xMax: labelTexts[payload].rowsXMax + SELECTION_MARGIN, yMax: s.bounds[i].yMax + leading,
 		};
 	}
 	if (kind === DrawKind.Label && payload != NO_LABEL_TEXT &&
@@ -348,7 +348,7 @@ function ownBounds(s: Scene2D, i: int32, query: boolean): Bounds2D {
 		return s.bounds[i];
 	}
 	if (kind === DrawKind.Selection) {
-		return { xMin: -SELECTION_GLOOP, yMin: 0.0, xMax: w + SELECTION_GLOOP, yMax: h };
+		return { xMin: -SELECTION_MARGIN, yMin: 0.0, xMax: w + SELECTION_MARGIN, yMax: h };
 	}
 	if (kind === DrawKind.Sprite || kind === DrawKind.Anim || kind === DrawKind.ScaleGrid) {
 		const frame: int32 = animFrame(s, i);
@@ -695,7 +695,7 @@ function neighbourSpan(
 }
 
 // Makepad's selection (draw_selection.rs:5-113): a quad per row carrying its neighbours' x and
-// width, unioned by smooth-min in the fragment shader, so a ragged edge is filleted.
+// width; the fragment shader joins them with Zed's corners (selectionDistance).
 function emitSelection(blend: BlendMode, text: LabelText, world: Transform2D, na: float32): void {
 	const fill: Color = text.selectionColor.faded(na);
 	for (let li = 0; li < (text.layout.lines.length as int32); li++) {
@@ -709,13 +709,13 @@ function emitSelection(blend: BlendMode, text: LabelText, world: Transform2D, na
 			const w: float32 = x1 - x0;
 			const leading: float32 = text.style.lineSpacing * 0.5;
 			const h: float32 = line.height + text.style.lineSpacing;
-			const origin = vec2(x0 - SELECTION_GLOOP, line.top - leading) * world;
+			const origin = vec2(x0 - SELECTION_MARGIN, line.top - leading) * world;
 			drawUiInstance(sharedGlyphView(), blend, {
 				...uiInstance(
-					InstanceMode.Selection, world, origin.x, origin.y, w + SELECTION_GLOOP * 2.0, h,
+					InstanceMode.Selection, world, origin.x, origin.y, w + SELECTION_MARGIN * 2.0, h,
 					fill,
 				),
-				borders: [w * 0.5, h * 0.5, SELECTION_RADIUS, SELECTION_GLOOP],
+				borders: [w * 0.5, h * 0.5, SELECTION_RADIUS, 0.0],
 				params1: [
 					p1 > p0 ? p0 - x0 : 0.0, p1 > p0 ? p1 - p0 : 0.0,
 					q1 > q0 ? q0 - x0 : 0.0, q1 > q0 ? q1 - q0 : 0.0,
@@ -1397,7 +1397,7 @@ function emitNode(
 			const band: Content2D = s.contents[i];
 			drawUiInstance(sharedGlyphView(), blend, {
 				...uiInstance(InstanceMode.Selection, world, tl.x, tl.y, sizeX, sizeY, col),
-				borders: [band.w * 0.5, band.h * 0.5, SELECTION_RADIUS, SELECTION_GLOOP],
+				borders: [band.w * 0.5, band.h * 0.5, SELECTION_RADIUS, 0.0],
 				params1: [band.borderL, band.borderT, band.borderR, band.borderB],
 			});
 		},
