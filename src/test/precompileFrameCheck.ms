@@ -1,10 +1,28 @@
 // A precompile frame builds programs within its budget and holds back the draws it did not reach,
 // so a host repeats it until nothing is held and then draws with nothing left to build.
 
+import { Vec4f } from "../shader/std";
+import { VertexWorld } from "../void3d/shader3d";
+import { AppMaterialFamily, appMaterial, appMaterialFamily, blockSlot } from "../void3d/appMaterial";
+
+struct LiftBlock {
+	lift: Vec4f;
+}
+
+struct LiftBindings {
+	liftParams: LiftBlock;
+}
+
+function lifted(v: VertexWorld, b: LiftBindings): VertexWorld {
+	return { local: v.local, position: v.position + b.liftParams.lift.xyz, normal: v.normal };
+}
+
+appMaterial(liftedFamily, ["lit", "litCutout"], [lifted]);
+
 when (voidDummy) {
 	import { Vec4, identity, vec3 } from "../math/math3d";
-	import { RenderState } from "../gpu/state";
-	import { liveShaders } from "../gpu/door";
+	import { Face, RenderState, withCulling } from "../gpu/state";
+	import { livePipelines } from "../gpu/door";
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import {
 		Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT,
@@ -12,9 +30,9 @@ when (voidDummy) {
 	} from "../void3d/gpu3d";
 	import {
 		DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMaterial, addMeshData,
-		reserveUniforms, writeUniforms,
+		reserveBlock, reserveUniforms, writeUniforms,
 	} from "../void3d/draw";
-	import { Material, Phase, UniformBlock } from "../void3d/material";
+	import { Material, Phase, TypedBlock, UniformBlock, withSegments } from "../void3d/material";
 	import { MATERIAL_ALPHA_KILL } from "../void3d/materialBlock";
 	import { UniformError } from "../void3d/uniformPool";
 	import { MeshData, MeshError, Rgba, addQuad } from "../void3d/meshData";
@@ -24,7 +42,11 @@ when (voidDummy) {
 
 	const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
-	function material(context: DrawContext, key: ProgramKey, state: RenderState, phase: Phase): MaterialId {
+	// What tells the scene's two materials apart: their stock program, the row of an app's own
+	// material, or a render state on one program.
+	enum Apart { Program, AppRow, State }
+
+	function material(context: DrawContext, key: ProgramKey, state: RenderState, app: boolean): MaterialId {
 		const block: Result<UniformBlock, UniformError> =
 			reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
 		if (!block.ok) { console.error("reserveUniforms failed"); unreachable; }
@@ -32,10 +54,15 @@ when (voidDummy) {
 		values[MATERIAL_ALPHA_KILL] = 0.5;
 		const written: Result<int32, UniformError> = writeUniforms(context, block.value, values);
 		if (!written.ok) { console.error("writeUniforms failed"); unreachable; }
-		const made: Result<MaterialId, MaterialError> = addMaterial(context, {
-			...Material.keyed(key, state, phase),
-			uniforms: block.value,
-		});
+		const stock: Material = { ...Material.keyed(key, state, Phase.Opaque), uniforms: block.value };
+		let whole: Material = stock;
+		if (app) {
+			const lift: Result<TypedBlock<LiftBlock>, UniformError> =
+				reserveBlock<LiftBlock>(context, liftedFamily.blockSlot());
+			if (!lift.ok) { console.error("reserveBlock failed"); unreachable; }
+			whole = stock.withSegments(liftedFamily, lift.value.block);
+		}
+		const made: Result<MaterialId, MaterialError> = addMaterial(context, whole);
 		if (!made.ok) { console.error("addMaterial: " + made.error.toString()); unreachable; }
 		return made.value;
 	}
@@ -55,29 +82,31 @@ when (voidDummy) {
 
 	interface Shown { renderer: ForwardRenderer; items: Vec<DrawItem>; }
 
-	function sceneOn(context: DrawContext): Shown {
+	function sceneOn(context: DrawContext, apart: Apart): Shown {
 		const mesh: MeshId = quad(context);
 		const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, CLEAR, true);
 		if (!made.ok) { console.error("create: " + made.error.toString()); unreachable; }
-		const opaque: MaterialId =
-			material(context, ProgramKey.of(Program.Lit), RenderState.defaults(), Phase.Opaque);
-		const cutout: MaterialId =
-			material(context, ProgramKey.of(Program.Lit).withCutout(), RenderState.defaults(), Phase.Opaque);
+		const plain = RenderState.defaults();
+		const app = apart == Apart.AppRow;
+		const opaque: MaterialId = material(context, ProgramKey.of(Program.Lit), plain, app);
+		const other: MaterialId = apart == Apart.State
+			? material(context, ProgramKey.of(Program.Lit), plain.withCulling(Face.None), app)
+			: material(context, ProgramKey.of(Program.Lit).withCutout(), plain, app);
 		return {
 			renderer: made.value,
 			items: [
 				{ mesh: mesh, material: opaque, world: identity() },
-				{ mesh: mesh, material: cutout, world: identity() },
+				{ mesh: mesh, material: other, world: identity() },
 			],
 		};
 	}
 
 	// Answers what each precompile frame held back with `budgetMs`, until one held none, then
-	// how many shaders a shown frame after them made, on the same scene or on a second one with
+	// how many pipelines a shown frame after them made, on the same scene or on a second one with
 	// a DrawContext of its own.
-	function heldPerFrame(budgetMs: float64, secondScene: boolean): int32[] {
+	function heldPerFrame(budgetMs: float64, secondScene: boolean, apart: Apart = Apart.Program): int32[] {
 		doorSetup(null, null, 2, 0, 1);
-		let scene: Shown = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH));
+		let scene: Shown = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH), apart);
 		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 		let held: int32[] = [];
@@ -88,14 +117,14 @@ when (voidDummy) {
 			held.push(step.value);
 			if (step.value == 0) { break; }
 		}
-		if (secondScene) { scene = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH)); }
-		const shaders: int32 = liveShaders();
+		if (secondScene) { scene = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH), apart); }
+		const pipelines: int32 = livePipelines();
 		const shown: Result<int32, ForwardError> =
 			prepareFrame(scene.renderer, scene.items, camera, lights, 64, 64);
 		if (!shown.ok) { console.error("prepareFrame: " + shown.error.toString()); unreachable; }
 		if (shown.value != 2) { console.error("prepareFrame drew " + String(shown.value)); unreachable; }
 		endPrepared(scene.renderer);
-		held.push(liveShaders() - shaders);
+		held.push(livePipelines() - pipelines);
 		doorShutdown();
 		return held;
 	}
@@ -120,5 +149,21 @@ when (voidDummy) {
 		assert held.length == 2;
 		assert held[0] == 0;
 		assert held[1] == 0;
+	}
+
+	test "an app's own materials are built within the budget too, one program a frame past it" {
+		const held = heldPerFrame(0.0, false, Apart.AppRow);
+		assert held.length == 3;
+		assert held[0] == 1;
+		assert held[1] == 0;
+		assert held[2] == 0;
+	}
+
+	test "a second pipeline of a program already made is built within the budget too" {
+		const held = heldPerFrame(0.0, false, Apart.State);
+		assert held.length == 3;
+		assert held[0] == 1;
+		assert held[1] == 0;
+		assert held[2] == 0;
 	}
 }
