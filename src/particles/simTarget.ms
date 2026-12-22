@@ -2,10 +2,10 @@
 // ~/metascript/.wt/traces/void-particles/sim-target.md). Cpu and Gpu are obeyed, as Niagara's Sim
 // Target is; Gpu that cannot run is an error, as Babylon refuses a GPU system the device lacks
 // (particleHelper.ts:89 @dafb8b0). Auto takes the CPU on a backend whose GPU target has not passed
-// particleExecutorCheck (AUTO_GPU_BACKEND), when the device has no compute or the asset
-// needs a part only the CPU target has, as PlayCanvas does (particle-emitter.js:358,562
-// @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as Niagara's
-// GPUSorting.CPUToGPUThreshold moves a stage between targets.
+// particleExecutorCheck (AUTO_GPU_BACKEND), on a device that is itself a CPU implementation, when
+// the device has no compute or the asset needs a part only the CPU target has, as PlayCanvas does
+// (particle-emitter.js:358,562 @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as
+// Niagara's GPUSorting.CPUToGPUThreshold moves a stage between targets.
 
 import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, SimTarget, SimulationSpace } from "./asset";
 import { CurveMode } from "./curve";
@@ -30,7 +30,7 @@ export struct SimTargetFacts {
 	// gpuSimGap of the asset: empty when the GPU target runs all of it.
 	gap: string;
 	compute: boolean;
-	// AUTO_GPU_BACKEND of the build.
+	// autoGpu of the running device.
 	autoGpu: boolean;
 	capacity: int32;
 }
@@ -98,9 +98,10 @@ export function gpuBlocksGap(a: ParticleSystemAsset, c: CompiledCurves): string 
 	return curves.ok ? "" : curves.error;
 }
 
-// Whether Auto may take the GPU on this build's backend: only Metal has run particleExecutorCheck
-// (m1m, 2026-12-21). A backend joins once that check passes on it; a forced Gpu runs on any.
-when ((macos || ios) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
+// Whether Auto may take the GPU on this build's backend: Metal (m1m, 2026-12-21) and D3D12 (a Radeon
+// RX Vega, d87, 2026-12-22) have run particleExecutorCheck. A backend joins once that check passes on
+// it; a forced Gpu runs on any.
+when ((macos || ios || windows) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
 	export const AUTO_GPU_BACKEND: boolean = true;
 } else {
 	export const AUTO_GPU_BACKEND: boolean = false;
@@ -112,7 +113,12 @@ when ((macos || ios) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
 // is never chosen; system.ms and particleWriter.ms leave it out under the same condition.
 when (webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser) {
 	export function deviceCompute(): boolean { return false; }
+	export function autoGpu(): boolean { return false; }
 } else {
-	import { Feature, hasDevice, hasFeature } from "../gpu/feature";
+	import { Feature, hasDevice, hasFeature, onFallbackAdapter } from "../gpu/feature";
 	export function deviceCompute(): boolean { return hasDevice() && hasFeature(Feature.Compute); }
+	// Whether Auto may take the GPU on the running device: the build's backend is proven, and the
+	// device is a GPU. On D3D12's WARP 65536 turbulent particles took 106 ms a frame, on the CPU
+	// target 57 (d87, 2026-12-22).
+	export function autoGpu(): boolean { return AUTO_GPU_BACKEND && hasDevice() && !onFallbackAdapter(); }
 }

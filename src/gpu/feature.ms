@@ -70,6 +70,13 @@ export function hasFeature(feature: Feature): boolean {
 	return featureOn(feature, current.limits(), current.features());
 }
 
+// Whether the device set up now is a CPU implementation (GPUAdapterInfo.isFallbackAdapter), whose
+// compute costs the frame more than the same work on the CPU.
+export function onFallbackAdapter(): boolean {
+	if (current.id == 0) { stop("onFallbackAdapter with no device set up"); }
+	return current.getAdapterInfo().isFallbackAdapter;
+}
+
 // The longest side a 2D texture can have on the device set up now.
 export function longestTextureSide(): int32 {
 	if (current.id == 0) { stop("longestTextureSide with no device set up"); }

@@ -138,6 +138,8 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		ParticleSystem, closeGpuTarget, gpuTargetOf, playSystem, stopSystem, updateSystem,
 	} from "../particles/system";
 	import { EffectInstance, playEffect, updateEffect } from "../particles/effect";
+	import { AUTO_GPU_BACKEND } from "../particles/simTarget";
+	import { onFallbackAdapter } from "../gpu/feature";
 	import { ShapeMultiModeValue, ShapeType, SimTarget } from "../particles/asset";
 	import { identity, rotationY, translation, vec3 } from "../math/math3d";
 
@@ -418,6 +420,16 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		doorSubmitFrame();
 		assert sys.finished && !sys.playing && aliveNow() == 0;
 		closeGpuTarget(sys);
+		doorShutdown();
+	}
+
+	test "Auto takes the GPU on a graphics card and the CPU where the device is a CPU implementation" {
+		openDoor();
+		const made = ParticleSystem.create(emitting(ShapeType.Sphere, SimTarget.Auto), 9);
+		if (!made.ok) { throw new Error("particleExecutorCheck: refused"); }
+		const picked = AUTO_GPU_BACKEND && !onFallbackAdapter() ? SimTarget.Gpu : SimTarget.Cpu;
+		console.log(`particleExecutorCheck Auto: fallback adapter ${onFallbackAdapter()}, picked ${made.value.simTarget}`);
+		assert made.value.simTarget == picked;
 		doorShutdown();
 	}
 

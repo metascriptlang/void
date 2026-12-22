@@ -10,7 +10,7 @@ import {
 	TextureSheetAnimationType, TextureSheetRowMode, TextureSheetTimeMode, CustomDataMode,
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
 	ParticleCollider, ForceField, TriggerAction, CollisionType, TrailMode, MainModule, EmissionModule, NoiseModule, CollisionModule, TriggerModule, TextureSheetAnimationModule, TrailModule, SimTarget} from "./asset";
-import { AUTO_GPU_BACKEND, SimTargetError, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
+import { SimTargetError, autoGpu, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
 import {
 	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_LIFETIME, DRAW_SIZE, DRAW_SIZE_LIFE, DRAW_SIZE_Y, DRAW_SIZE_Z,
 	DRAW_SPEED, DRAW_TURBULENCE,
@@ -344,7 +344,7 @@ export function create(
 		asked: asset.simTarget,
 		gap: asset.simTarget == SimTarget.Cpu ? "" : gpuSimGap(asset, compiled.value),
 		compute: asset.simTarget != SimTarget.Cpu && deviceCompute(),
-		autoGpu: AUTO_GPU_BACKEND,
+		autoGpu: autoGpu(),
 		capacity,
 	});
 	if (!target.ok) {
