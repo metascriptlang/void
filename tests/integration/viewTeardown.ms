@@ -329,8 +329,8 @@ function report(): void {
 }
 
 function init(): void {
-	if (voidCaptureBackend() != 7 && voidCaptureBackend() != 5) {
-		console.log("SKIP view teardown: this consumer requires D3D12 or Metal readback");
+	if (voidCaptureBackend() == 0) {
+		console.log("SKIP view teardown: this backend has no readback");
 		voidCaptureExit(3);
 	}
 	gfxSetup();
