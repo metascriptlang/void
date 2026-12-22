@@ -4,6 +4,7 @@
 import { Mat4, Quat, Vec3, vec3, identity, quatOfRotation } from "../../src/math/math3d";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { Transform3D } from "../../src/void3d/scene";
+import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 
 // WIDTH and HEIGHT of many_cubes.rs, which size the sphere and the cube layout.
 export const LAYOUT_WIDTH: float64 = 200.0;
@@ -68,4 +69,32 @@ export function cubesCamera(
 	const view: Result<CameraView, CameraError> = camera.value.resolve(width, height);
 	if (view.ok) { return view.value; }
 	unreachable;
+}
+
+export const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
+
+// Bevy's Cuboid: six faces of four vertices, each with its own normal, 24 vertices, 36 indices.
+export function cuboidData(half: Vec3, color: Rgba): MeshData {
+	let data: MeshData = MeshData.empty();
+	const faces: Vec<Vec3> = [
+		vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 1.0, 0.0),
+		vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0),
+		vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0),
+		vec3(0.0, -1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0),
+		vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0),
+		vec3(0.0, 0.0, -1.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0),
+	];
+	for (let f = 0; f < 6; f++) {
+		const n: Vec3 = faces[f * 3];
+		const u: Vec3 = faces[f * 3 + 1];
+		const v: Vec3 = faces[f * 3 + 2];
+		const c: Vec3 = vec3(n.x * half.x, n.y * half.y, n.z * half.z);
+		const du: Vec3 = vec3(u.x * half.x, u.y * half.y, u.z * half.z);
+		const dv: Vec3 = vec3(v.x * half.x, v.y * half.y, v.z * half.z);
+		const built: Result<int32, MeshError> = addQuad(
+			data, c - du - dv, c + du - dv, c + du + dv, c - du + dv, n, color,
+		);
+		if (!built.ok) { unreachable; }
+	}
+	return move data;
 }

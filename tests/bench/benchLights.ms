@@ -13,7 +13,7 @@
 
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";
-import { cubesCamera, placed } from "./cubesLayout";
+import { WHITE, cubesCamera, cuboidData, placed } from "./cubesLayout";
 import { Mat4, Vec3, vec3, identity, identityQuat, rotationX, rotationZ, Vec4 } from "../../src/math/math3d";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
@@ -25,7 +25,7 @@ import { GPU_TIMER_ON } from "../../src/gpu/gpuTimer.ms";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { RenderState } from "../../src/gpu/state";
 import {
-	MeshData, MeshError, Rgba, addQuad, addGeoSphere,
+	MeshData, MeshError, Rgba, addGeoSphere,
 } from "../../src/void3d/meshData";
 import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
@@ -75,7 +75,6 @@ const AMBIENT: float32 = (80.0 * EXPOSURE) as float32;
 // many_lights.rs move_camera: rotate_z then rotate_x by 0.15 rad per second of frame time.
 const TURN_PER_SECOND: float64 = 0.15;
 const SCREEN_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 
 let context: DrawContext =
 	DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + PBR_MATERIAL_UNIFORM_LENGTH);
@@ -233,30 +232,6 @@ function hslLight(hue: float64): Vec3 {
 	return vec3(srgbToLinear(red), srgbToLinear(green), srgbToLinear(blue));
 }
 
-// Bevy's Cuboid: six faces of four vertices, each with its own normal, 24 vertices, 36 indices.
-function cuboid(half: float32, color: Rgba): MeshId {
-	let data: MeshData = MeshData.empty();
-	const faces: Vec<Vec3> = [
-		vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 1.0, 0.0),
-		vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0),
-		vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0),
-		vec3(0.0, -1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0),
-		vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0),
-		vec3(0.0, 0.0, -1.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0),
-	];
-	for (let f = 0; f < 6; f++) {
-		const n: Vec3 = faces[f * 3];
-		const c: Vec3 = n.scaled(half);
-		const du: Vec3 = faces[f * 3 + 1].scaled(half);
-		const dv: Vec3 = faces[f * 3 + 2].scaled(half);
-		const built: Result<int32, MeshError> = addQuad(
-			data, c - du - dv, c + du - dv, c + du + dv, c - du + dv, n, color,
-		);
-		if (!built.ok) { unreachable; }
-	}
-	return upload(data);
-}
-
 // Sphere::new(50).mesh().ico(9) is 2000 triangles; the geosphere's nearest count is level 4, 2048.
 function sphereMesh(): MeshId {
 	let data: MeshData = MeshData.empty();
@@ -328,7 +303,7 @@ function init(): void {
 		red: srgbToLinear(1.0), green: srgbToLinear(20.0 / 255.0), blue: srgbToLinear(147.0 / 255.0),
 		alpha: 1.0,
 	};
-	addMesh(cuboid(0.5, pink), material, placed(vec3(0.0, SPHERE_RADIUS, 0.0), identityQuat(), 5.0));
+	addMesh(upload(cuboidData(vec3(0.5, 0.5, 0.5), pink)), material, placed(vec3(0.0, SPHERE_RADIUS, 0.0), identityQuat(), 5.0));
 	for (let i = 0; i < LIGHT_COUNT; i++) {
 		const light: LightInstance = {
 			kind: LightKind.Point, color: hslLight(nextUnit() * 360.0),
