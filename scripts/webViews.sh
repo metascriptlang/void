@@ -28,7 +28,7 @@ if [ "${1:-}" != "--run" ]; then
 	done
 	root=$(pwd)
 	outside=$(mktemp -d)
-	if (cd "$outside" && "${MSC:-msc}" build "$root/src/examples/webViews.ms" --os=emcc -d:webgl2 \
+	if (. "${EMSDK_DIR:-$HOME/projects/emsdk}/emsdk_env.sh" >/dev/null 2>&1; cd "$outside" && "${MSC:-msc}" build "$root/src/examples/webViews.ms" --os=emcc -d:webgl2 \
 		--output="$outside/webViews.js" > "$root/$OUT.outside.log" 2>&1); then
 		echo "PASS webViews builds from outside the repo"
 	else
