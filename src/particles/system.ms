@@ -1061,27 +1061,42 @@ function outOfSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3):
 	return v;
 }
 
-// What the Noise module gives a particle where its field reads `read`, remapped by its curves when they are on.
-function noiseAt(sys: ParticleSystem, read: Vec3f, seed: uint32, tN: float32): NoisePush {
+// What the Noise module gives a batch where its field reads (x, y, z), remapped by its curves when they
+// are on: the velocity in place of the field, the spin and the factor of the size.
+function noisePushes(
+	ref sys: ParticleSystem, seeds: uint32[BATCH], tNs: float32[BATCH], m: int32,
+	ref x: float32[BATCH], ref y: float32[BATCH], ref z: float32[BATCH], ref spins: float32[BATCH], ref swells: float32[BATCH],
+): void {
 	const n: Borrow<NoiseModule> = sys.asset.noise;
 	const c: Borrow<CompiledCurves> = sys.curves;
-	const r: float32 = unitDraw(seed, DRAW_NOISE);
-	let field: Vec3f = read;
+	let rs: float32[BATCH] = [0.0]; let at: float32[BATCH] = [0.0]; let places: float32[BATCH] = [0.0];
+	let sx: float32[BATCH] = [0.0]; let sy: float32[BATCH] = [0.0]; let sz: float32[BATCH] = [0.0];
+	for (let k = 0; k < m; k++) { rs[k] = unitDraw(seeds[k], DRAW_NOISE); }
 	if (n.remapEnabled) {
-		field = vec3f(
-			c.noiseRemapX.evaluate((field.x + 1.0) * 0.5, r), c.noiseRemapY.evaluate((field.y + 1.0) * 0.5, r),
-			c.noiseRemapZ.evaluate((field.z + 1.0) * 0.5, r),
-		);
+		for (let k = 0; k < m; k++) { at[k] = (x[k] + 1.0) * 0.5; }
+		evaluateBatch(c.noiseRemapX, at, rs, m, x);
+		for (let k = 0; k < m; k++) { at[k] = (y[k] + 1.0) * 0.5; }
+		evaluateBatch(c.noiseRemapY, at, rs, m, y);
+		for (let k = 0; k < m; k++) { at[k] = (z[k] + 1.0) * 0.5; }
+		evaluateBatch(c.noiseRemapZ, at, rs, m, z);
 	}
-	const x: float32 = c.noiseStrengthX.evaluate(tN, r);
-	const strength: Vec3f = n.separateAxes ?
-		vec3f(x, c.noiseStrengthY.evaluate(tN, r), c.noiseStrengthZ.evaluate(tN, r)) : vec3f(x, x, x);
+	evaluateBatch(c.noiseStrengthX, tNs, rs, m, sx);
+	evaluateBatch(n.separateAxes ? c.noiseStrengthY : c.noiseStrengthX, tNs, rs, m, sy);
+	evaluateBatch(n.separateAxes ? c.noiseStrengthZ : c.noiseStrengthX, tNs, rs, m, sz);
+	evaluateBatch(c.noisePosition, tNs, rs, m, places);
+	evaluateBatch(c.noiseRotation, tNs, rs, m, spins);
+	evaluateBatch(c.noiseSize, tNs, rs, m, swells);
 	// Damping keeps the displacement of the field the same at any frequency (measured 2x the undamped
 	// amplitude at frequency 0.5, tests/unity/goldens/noise_*).
 	const damp: float32 = n.damping ? 1.0 / n.frequency : 1.0;
-	return noisePush(
-		field, strength, c.noisePosition.evaluate(tN, r) * damp, c.noiseRotation.evaluate(tN, r), c.noiseSize.evaluate(tN, r),
-	);
+	for (let k = 0; k < m; k++) {
+		const push: NoisePush = noisePush(vec3f(x[k], y[k], z[k]), vec3f(sx[k], sy[k], sz[k]), places[k] * damp, spins[k], swells[k]);
+		x[k] = push.velocity.x;
+		y[k] = push.velocity.y;
+		z[k] = push.velocity.z;
+		spins[k] = push.spin;
+		swells[k] = push.size;
+	}
 }
 
 // Godot's linear, radial and tangential accelerations of a particle `diff` from the emitter's origin,
@@ -1364,13 +1379,13 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 		} else if (noises) {
 			noiseBatch(field, px, py, pz, m, tx, ty, tz);
 		}
-		for (let k = 0; noises && k < m; k++) {
-			const push: NoisePush = noiseAt(sys, vec3f(tx[k], ty[k], tz[k]), seeds[k], tNs[k]);
-			ax[k] = ax[k] + push.velocity.x;
-			ay[k] = ay[k] + push.velocity.y;
-			az[k] = az[k] + push.velocity.z;
-			spins[k] = push.spin;
-			swells[k] = push.size;
+		if (noises) {
+			noisePushes(sys, seeds, tNs, m, tx, ty, tz, spins, swells);
+			for (let k = 0; k < m; k++) {
+				ax[k] = ax[k] + tx[k];
+				ay[k] = ay[k] + ty[k];
+				az[k] = az[k] + tz[k];
+			}
 		}
 		for (let k = 0; limits && k < m; k++) {
 			let drag: float32 = sys.curves.drag.evaluate(tNs[k], unitDraw(seeds[k], DRAW_LIMIT));
@@ -1579,6 +1594,7 @@ function writeLooks(ref sys: ParticleSystem, h: float32): void {
 	const live: int32 = sys.count;
 	const keeps: boolean = sys.kept.length > 0;
 	const noises: boolean = sys.asset.noise.enabled;
+	const noiseTurns: boolean = sys.curves.noiseRotation.mode != CurveMode.Constant || sys.curves.noiseRotation.scalar != 0.0;
 	const turns: boolean = sys.asset.rotationOverLifetime.enabled;
 	const turnsBySpeed: boolean = sys.asset.rotationBySpeed.enabled;
 	const sizesBySpeed: boolean = sys.asset.sizeBySpeed.enabled;
@@ -1601,11 +1617,16 @@ function writeLooks(ref sys: ParticleSystem, h: float32): void {
 			{ const from = sys.data[MOVE_Z * stride + at..MOVE_Z * stride + at + m]; for (let k = 0; k < m; k++) { z[k] = from[k]; } }
 			for (let k = 0; k < m; k++) { speeds[k] = vec3(x[k], y[k], z[k]).length(); }
 		}
-		for (let k = 0; (noises || turns || turnsBySpeed) && k < m; k++) {
-			const i: int32 = at + k;
-			const pending: float32 = get(sys, PENDING, i);
-			const tN: float32 = keeps ? sys.kept[KEPT_LIFE * stride + i] : tNs[k];
-			integrateRotation(sys, i, tN, speeds[k], pending >= 0.0 ? pending : h, noises ? sys.kept[KEPT_SPIN * stride + i] : 0.0);
+		if (turns || turnsBySpeed || noises && noiseTurns) {
+			{ const from = sys.data[PENDING * stride + at..PENDING * stride + at + m]; for (let k = 0; k < m; k++) { by[k] = from[k]; } }
+			for (let k = 0; k < m; k++) {
+				by[k] = by[k] >= 0.0 ? by[k] : h;
+				us[k] = tNs[k];
+				rs[k] = 0.0;
+			}
+			if (keeps) { const from = sys.kept[KEPT_LIFE * stride + at..KEPT_LIFE * stride + at + m]; for (let k = 0; k < m; k++) { us[k] = from[k]; } }
+			if (noises) { const from = sys.kept[KEPT_SPIN * stride + at..KEPT_SPIN * stride + at + m]; for (let k = 0; k < m; k++) { rs[k] = from[k]; } }
+			turnBatch(sys, at, m, seeds, us, speeds, by, rs);
 		}
 		{ const from = sys.data[START_SIZE_X * stride + at..START_SIZE_X * stride + at + m]; for (let k = 0; k < m; k++) { x[k] = from[k]; } }
 		{ const from = sys.data[START_SIZE_Y * stride + at..START_SIZE_Y * stride + at + m]; for (let k = 0; k < m; k++) { y[k] = from[k]; } }
@@ -1835,38 +1856,58 @@ function moveSlot(ref sys: ParticleSystem, from: int32, to: int32): void {
 	if (sys.trails.perSlot > 0) { sys.trails.moveSlot(from, to); }
 }
 
-// Rotation over lifetime and by speed are angular velocities in rad/s, integrated per step.
-function integrateRotation(ref sys: ParticleSystem, i: int32, tN: float32, speed: float32, h: float32, noiseSpin: float32): void {
+// Turns the batch at `at` by its spins, radians a second about z from the noise, and the angular
+// velocities of rotation over lifetime and by speed, integrated per step.
+function turnBatch(
+	ref sys: ParticleSystem, at: int32, m: int32, seeds: uint32[BATCH], tNs: float32[BATCH], speeds: float32[BATCH],
+	dts: float32[BATCH], spins: float32[BATCH],
+): void {
+	const stride: int32 = sys.stride;
 	const asset: Borrow<ParticleSystemAsset> = sys.asset;
-	const c: Borrow<CompiledCurves> = sys.curves;
-	const seed: uint32 = sys.seeds[i];
-	let wx: float32 = 0.0;
-	let wy: float32 = 0.0;
-	let wz: float32 = noiseSpin;
-	if (asset.rotationOverLifetime.enabled) {
-		const r: float32 = unitDraw(seed, DRAW_ROTATION_LIFE);
-		wz = wz + c.rotationZ.evaluate(tN, r);
+	const overLife: boolean = asset.rotationOverLifetime.enabled;
+	const bySpeed: boolean = asset.rotationBySpeed.enabled;
+	const flips: boolean = asset.main.flipRotation > 0.0;
+	let rs: float32[BATCH] = [0.0]; let us: float32[BATCH] = [0.0]; let by: float32[BATCH] = [0.0];
+	let wx: float32[BATCH] = [0.0]; let wy: float32[BATCH] = [0.0]; let wz: float32[BATCH] = [0.0];
+	for (let k = 0; k < m; k++) { wz[k] = spins[k]; }
+	if (overLife) {
+		for (let k = 0; k < m; k++) { rs[k] = unitDraw(seeds[k], DRAW_ROTATION_LIFE); }
+		evaluateBatch(sys.curves.rotationZ, tNs, rs, m, by);
+		for (let k = 0; k < m; k++) { wz[k] = wz[k] + by[k]; }
 		if (asset.rotationOverLifetime.separateAxes) {
-			wx = wx + c.rotationX.evaluate(tN, r);
-			wy = wy + c.rotationY.evaluate(tN, r);
+			evaluateBatch(sys.curves.rotationX, tNs, rs, m, wx);
+			evaluateBatch(sys.curves.rotationY, tNs, rs, m, wy);
 		}
 	}
-	if (asset.rotationBySpeed.enabled) {
-		const r: float32 = unitDraw(seed, DRAW_ROTATION_SPEED);
-		const u: float32 = within(asset.rotationBySpeed.range, speed);
-		wz = wz + c.rotationBySpeedZ.evaluate(u, r);
+	if (bySpeed) {
+		for (let k = 0; k < m; k++) {
+			rs[k] = unitDraw(seeds[k], DRAW_ROTATION_SPEED);
+			us[k] = within(asset.rotationBySpeed.range, speeds[k]);
+		}
+		evaluateBatch(sys.curves.rotationBySpeedZ, us, rs, m, by);
+		for (let k = 0; k < m; k++) { wz[k] = wz[k] + by[k]; }
 		if (asset.rotationBySpeed.separateAxes) {
-			wx = wx + c.rotationBySpeedX.evaluate(u, r);
-			wy = wy + c.rotationBySpeedY.evaluate(u, r);
+			evaluateBatch(sys.curves.rotationBySpeedX, us, rs, m, by);
+			for (let k = 0; k < m; k++) { wx[k] = wx[k] + by[k]; }
+			evaluateBatch(sys.curves.rotationBySpeedY, us, rs, m, by);
+			for (let k = 0; k < m; k++) { wy[k] = wy[k] + by[k]; }
 		}
 	}
-	const angles: Vec3f = turned(
-		vec3f(get(sys, ROT_X, i), get(sys, ROT_Y, i), get(sys, ROT_Z, i)), vec3f(wx, wy, wz),
-		rotationSign(seed, asset.main.flipRotation), h,
-	);
-	put(sys, ROT_X, i, angles.x);
-	put(sys, ROT_Y, i, angles.y);
-	put(sys, ROT_Z, i, angles.z);
+	let x: float32[BATCH] = [0.0]; let y: float32[BATCH] = [0.0]; let z: float32[BATCH] = [0.0];
+	{ const from = sys.data[ROT_X * stride + at..ROT_X * stride + at + m]; for (let k = 0; k < m; k++) { x[k] = from[k]; } }
+	{ const from = sys.data[ROT_Y * stride + at..ROT_Y * stride + at + m]; for (let k = 0; k < m; k++) { y[k] = from[k]; } }
+	{ const from = sys.data[ROT_Z * stride + at..ROT_Z * stride + at + m]; for (let k = 0; k < m; k++) { z[k] = from[k]; } }
+	for (let k = 0; k < m; k++) {
+		const angles: Vec3f = turned(
+			vec3f(x[k], y[k], z[k]), vec3f(wx[k], wy[k], wz[k]), flips ? rotationSign(seeds[k], asset.main.flipRotation) : 1.0, dts[k],
+		);
+		x[k] = angles.x;
+		y[k] = angles.y;
+		z[k] = angles.z;
+	}
+	{ let to = sys.data[ROT_X * stride + at..ROT_X * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = x[k]; } }
+	{ let to = sys.data[ROT_Y * stride + at..ROT_Y * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = y[k]; } }
+	{ let to = sys.data[ROT_Z * stride + at..ROT_Z * stride + at + m]; for (let k = 0; k < m; k++) { to[k] = z[k]; } }
 }
 
 // Texture Sheet Animation: the frame over lifetime, by speed or at a frame rate, offset by the
