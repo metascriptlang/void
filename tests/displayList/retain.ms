@@ -49,15 +49,15 @@ import { TextRun, UnderlineStyle } from "../../src/void2d/textLayout";
 import { DEFAULT_FONT } from "../../src/void2d/font";
 import { CornerRadii } from "../../src/void2d/boxStyle";
 
-const W: float32 = 200.0;
-const H: float32 = 120.0;
+export const W: float32 = 200.0;
+export const H: float32 = 120.0;
 
-struct Recording {
+export struct Recording {
 	counts: Vec<int32>;
 	floats: Vec<float64>;
 }
 
-function capture(): Recording {
+export function capture(): Recording {
 	const counts: Vec<int32> = [
 		commandCount(), effectCount(), vertexCount(), uiInstanceCount(), spriteInstanceCount(),
 		targetCommandCount(),
@@ -86,20 +86,24 @@ function capture(): Recording {
 	return { counts: counts, floats: floats };
 }
 
-function same(a: Recording, b: Recording): boolean {
+export function difference(a: Recording, b: Recording): string {
 	for (let k: int32 = 0; k < (a.counts.length as int32); k++) {
 		if (a.counts[k] != b.counts[k]) {
-			console.log(`recordings differ in count ${k}: ${a.counts[k]} against ${b.counts[k]}`);
-			return false;
+			return `recordings differ in count ${k}: ${a.counts[k]} against ${b.counts[k]}`;
 		}
 	}
 	for (let k: int32 = 0; k < (a.floats.length as int32); k++) {
 		if (a.floats[k] != b.floats[k]) {
-			console.log(`recordings differ at float ${k}: ${a.floats[k]} against ${b.floats[k]}`);
-			return false;
+			return `recordings differ at float ${k}: ${a.floats[k]} against ${b.floats[k]}`;
 		}
 	}
-	return true;
+	return "";
+}
+
+function same(a: Recording, b: Recording): boolean {
+	const found: string = difference(a, b);
+	if (found != "") { console.log(found); }
+	return found == "";
 }
 
 function walked(s: Scene2D): Recording {
@@ -203,7 +207,7 @@ function fullFrame(s: Scene2D): Recording {
 let reusedByRetained: int32 = 0;
 let visitsByRetained: int32 = 0;
 
-function ranges(s: Scene2D): Vec<int32> {
+export function ranges(s: Scene2D): Vec<int32> {
 	let out: Vec<int32> = [];
 	for (let r: int32 = 0; r < (s.kinds.length as int32); r++) {
 		if (s.slots[r] == NO_SLOT || paintStateOf(r) != PaintState.Painted) { continue; }
@@ -407,6 +411,43 @@ struct DirtyChain {
 	rows: NodeRef[];
 }
 
+test "a sprite whose parent moved or faded is written again in a frame that also splices" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const cart = s.add(s.group().at(10.0, 10.0));
+	cart.addChild(s.sprite(tile(fakeTexture(11), 8.0, 8.0)).at(2.0, 2.0));
+	s.add(s.rect(8.0, 8.0, rgba(1.0, 0.0, 0.0, 1.0)).at(60.0, 10.0));
+	frame(s);
+	cart.setX(24.0);
+	s.add(s.rect(4.0, 4.0, rgba(0.0, 1.0, 0.0, 1.0)).at(90.0, 10.0));
+	assert check(s, "a moved parent beside a new node", "splice");
+	cart.setAlpha(0.5);
+	s.add(s.rect(4.0, 4.0, rgba(0.0, 1.0, 0.0, 1.0)).at(100.0, 10.0));
+	assert check(s, "a faded parent beside a new node", "splice");
+}
+
+test "a change made outside the tree is drawn once the node is back in it" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const white = rgba(1.0, 1.0, 1.0, 1.0);
+	const panel = s.add(s.group().at(10.0, 10.0));
+	const inner = s.group();
+	const label = s.label("12", 8.0, white);
+	const deep = s.rect(4.0, 4.0, white).at(30.0, 0.0);
+	inner.addChild(deep);
+	panel.addChild(label);
+	panel.addChild(inner);
+	frame(s);
+	panel.remove();
+	frame(s);
+	label.setText("345");
+	deep.setX(50.0);
+	inner.addChild(s.label("new", 8.0, white));
+	frame(s);
+	assert !s.isDirty();
+	s.add(panel);
+	assert check(s, "a panel added back with the edits it took outside", "splice");
+	assert uiInstanceCount() == 3 + 3 + 1;
+}
+
 function dirtyChain(depth: int32, offscreen: boolean): DirtyChain {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const rows: NodeRef[] = [];
@@ -554,7 +595,7 @@ test "a card's colour marks one UI range one record long, and an undone write ma
 	assert !s.view.context.dirtySprites && !s.view.context.dirtyVertices;
 }
 
-function plainRun(len: int32, color: Color): TextRun {
+export function plainRun(len: int32, color: Color): TextRun {
 	const clear: Color = rgba(0.0, 0.0, 0.0, 0.0);
 	return {
 		len: len, font: DEFAULT_FONT, color: color, background: clear, underline: clear,
@@ -808,7 +849,7 @@ test "a camera pan emits the rows it brings on screen and drops the rows it take
 	assert check(s, "a zoom", "full");
 }
 
-function tileCell(x: float32, y: float32, view: uint32): TileCell {
+export function tileCell(x: float32, y: float32, view: uint32): TileCell {
 	return {
 		x: x, y: y, tile: tile(fakeTexture(view), 8.0, 8.0), color: rgba(1.0, 1.0, 1.0, 1.0), scaleX: 1.0,
 		scaleY: 1.0, rotation: 0.0, skew: 0.0,
