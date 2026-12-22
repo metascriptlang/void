@@ -319,6 +319,12 @@ prints PASS, FAIL or SKIP **with a reason**; a SKIP is loud and counted, and not
 PASS for a backend it did not run — the conformance line for a backend is the comparator's own
 output, never a number typed into the script.
 
+`msc build readback` (`tools/build/readback.ms`) draws the void3d scenes of `tests/integration`,
+reads the pixels back and judges each run by the line it must print; a control draws the scene
+without the feature and must be refused by the line that names what is missing. It needs Metal or
+D3D12, so it runs on a Mac and on Windows, where it repeats the checks on GL core, and it fails by
+name on Linux.
+
 Both gates and `scripts/golden.sh` export `VOID_QUIET_WINDOW=1`: every window they open is
 invisible, takes no focus and puts no icon in the Dock. Every section header prints the seconds
 since the gate started (`=== 3. T2 — golden images === at N s`), so what a section costs is
