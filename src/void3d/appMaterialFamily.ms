@@ -19,7 +19,7 @@ import { VertexLayout, doorLayout, doorProgramOfRow } from "./gpu3d";
 // For each stock row the family covers (an index into programKeys.txt's rows), the door program
 // that row is drawn with under the app's segments, and the view and sampler slots that program
 // reads the segments' own textures and samplers at, in the order the segments declare them.
-export struct AppMaterialFamily {
+export class AppMaterialFamily {
 	// 1 and up, the family's place in `families`; a Material's appFamily 0 names none.
 	id: int32;
 	name: string;
