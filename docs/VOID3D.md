@@ -6218,8 +6218,9 @@ Pinned by `src/test/tonePhaseCheck.ms` (lists through both walks, tail order for
 and culling, the late block's values, the pixel-art refusal; 3 of 5 red with Overlay placed in the
 AfterToneMap list and the last two stages swapped), rtx, msc `1ba31510767`, `-d:voidDummy`. GPU
 readback: seven stages in `tests/integration/decal.ms` (an unlit half-red quad in each phase, LDR
-and HDR at exposure 2, and a quad behind the backdrop that must stay hidden), **not run**: m1m was
-down. The outline path with these phases is not exercised.
+and HDR at exposure 2, and a quad behind the backdrop that must stay hidden), passing on Metal
+(m1m, 2026-12-22) and in the runs of 2026-12-05 on D3D12 and WebGL2. The outline path with these
+phases is not exercised.
 
 ### Ambient occlusion: what ports, traced (2026-10-27)
 
@@ -7052,7 +7053,9 @@ skinned row of `programKeys.txt` has a `JOINT_STORAGE` twin (`skinJointsCheck` f
 one); `withStoredJoints` picks it when a frame resolves its programs. A palette block a draw stays
 where the vertex stage has no storage (GLES 3.0, WebGL2; Bevy's `skins_use_uniform_buffers`) and for a
 material of an `appMaterial` family, whose rows cannot need `VERTEX_STORAGE` (`rowStages`).
-`tests/integration/skinJoints.ms` compares nine skinned cubes with nine rigid ones, pixels and draws.
+`tests/integration/skinJoints.ms` compares nine skinned cubes with nine rigid ones, pixels and draws, and
+nine whose vertices a morph restores before the skin; it passes and both controls fail on Metal and
+WebGL2 (2026-12-22).
 benchFoxes, 1000 foxes, four cascades, dummy backend, `--release`, rtx under load (average 28-40, so
 the times compare the arms and are not frame costs), three interleaved rounds, palettes -> joint
 buffer: draws 4041 -> 11, uniform bytes 12.4 MB -> 6.7 KB, buffer bytes 0.33 -> 1.38 MB, shadowCasters
@@ -7666,8 +7669,8 @@ size (`fxaa.ms` `FxaaPass`, `colorMatrixPass.ms` `ColorMatrixPass`); a size mism
 
 Pinned on the CPU in `post3dCheck.ms` (a flat colour stays, a staircase blends) and
 `colorMatrixPassCheck.ms` (the useAlpha pair, the mask mix and its invert, the mask UV, the
-refusals), with both programs' slots in `programKeyCheck.ms`. Not yet regenerated into
-`shader3dGen.glsl` nor read back on a GPU.
+refusals), with both programs' slots in `programKeyCheck.ms`, and read back by
+`tests/integration/screenColour.ms` on Metal, D3D12 and WebGL2 (2026-12-05).
 
 ### One walk fills the pass lists; a steady frame keeps its items (2026-10-30)
 
@@ -7690,6 +7693,12 @@ walked the items once per phase (`collect`, then `filterFrustum`).
   `Changed<Mesh3d>`, ... are re-extracted). A new field an item copies needs its setter to call
   `markItemDirty`, or the item keeps the old value; `renderOrderCheck.ms` pins that for
   `setRenderOrder` and `setLocal`.
+- Since 2026-12-22 a slot `syncWorld` alone queued rewrites the item's world, its cull sphere and
+  its instance row, and keeps its pair and its bin (`ItemWrite.World`, `moveItemCull`). Bevy too
+  queues a mesh again for a new mesh or material and not for a new transform (`451aa55b1`
+  `bevy_pbr/src/material.rs:912-939`). 20 000 meshes of 1000 moving groups, `--release` on an M3
+  Max at load 51, the two arms interleaved three times: 1.80-2.13 -> 0.83-0.84 ms, with every
+  kept row, sphere, bin and pair the same.
 - `syncWorld` skips a subtree no moved node is under. Heaps' `syncRec` (`Object.hx:783-830`)
   visits every visible node each frame; the skip is Bevy's (`84e2d2c`
   `bevy_transform/src/systems.rs:111-150` `mark_dirty_trees` marks the ancestors of a changed
