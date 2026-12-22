@@ -1,11 +1,12 @@
 // Void's counterpart of Bevy's many_materials stress test at 2bddbdfd7 (docs/VOID3D.md "Bevy
 // comparison bench", row 3): a GRID x GRID grid of unit cubes sharing one mesh, each with its own
 // StandardMaterial whose base colour is written every frame, under a sun with Bevy's default four
-// cascades. BENCH_MATERIALS_GRID is many_materials' --grid-size; _SECONDS, _SAMPLES and _PHASES are
-// benchFoxes' settings.
+// cascades. BENCH_MATERIALS_GRID is many_materials' --grid-size; _SECONDS, _SAMPLES, _PHASES and
+// _GPU are benchFoxes' settings.
 
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";
+import { startGpuPasses, readGpuPasses, printGpuPasses } from "./gpuPasses";
 import { WHITE, cubesCamera, cuboidData, lookingAt } from "./cubesLayout";
 import { Quat, Vec3, Vec4, vec3, hslToRgb, quatBetween } from "../../src/math/math3d";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
@@ -53,6 +54,7 @@ const HEIGHT: int32 = 1080;
 const SAMPLES: int32 = positiveEnv("BENCH_MATERIALS_SAMPLES", 4);
 const GRID: int32 = positiveEnv("BENCH_MATERIALS_GRID", 10);
 const PHASES: boolean = env.get("BENCH_MATERIALS_PHASES") == "1";
+const GPU: boolean = env.get("BENCH_MATERIALS_GPU") == "1";
 const SHADOW_MAP_SIZE: int32 = 2048;
 const CLEAR: Vec4 = { x: 43.0 / 255.0, y: 44.0 / 255.0, z: 47.0 / 255.0, w: 1.0 };
 const EXPOSURE: float64 = Math.pow(2.0, -9.7) / 1.2;
@@ -138,6 +140,7 @@ function sunRotation(): Quat {
 
 function init(): void {
 	gfxSetup();
+	if (GPU) { startGpuPasses("materials"); }
 	const key: ProgramKey = ProgramKey.of(Program.Lit).withPbr();
 	const block: Result<Vec<float32>, PbrResponseError> =
 		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
@@ -194,8 +197,10 @@ function printPhases(): void {
 }
 
 function frame(): void {
+	if (GPU) { readGpuPasses(); }
 	if (tick(frameLog, performance.now())) {
 		console.log(`materials.frames ${frameLog.frames}`);
+		if (GPU) { printGpuPasses("materials"); }
 		if (PHASES) { printPhases(); }
 		exit(0);
 	}

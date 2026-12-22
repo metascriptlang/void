@@ -10,10 +10,12 @@
 // to print before exiting, BENCH_FOXES_SAMPLES the MSAA count (4 by default as Bevy; the macOS
 // window driver takes only 1). BENCH_FOXES_PHASES=1 also prints one `foxes.window` line a second
 // and, at exit, the median CPU time of each frame phase and prepareFrame's steps as benchLights does.
+// BENCH_FOXES_GPU=1 prints the GPU time of each pass at exit (gpuPasses.ms).
 
 import { env, exit } from "std/process";
 import { readFileBytes } from "std/fs";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";
+import { startGpuPasses, readGpuPasses, printGpuPasses } from "./gpuPasses";
 import { cubesCamera, lookingAt } from "./cubesLayout";
 import {
 	Mat4, Quat, Vec3, Vec4, vec3, identityQuat, axisAngle, quatBetween,
@@ -115,6 +117,7 @@ let elapsed: float64 = 0.0;
 let cameraPosition: Vec3 = vec3(0.0, 0.0, 0.0);
 let cameraTarget: Vec3 = vec3(0.0, 0.0, 0.0);
 const PHASES: boolean = env.get("BENCH_FOXES_PHASES") == "1";
+const GPU: boolean = env.get("BENCH_FOXES_GPU") == "1";
 let ringsMs: Vec<float64> = [];
 let sampleMs: Vec<float64> = [];
 let worldMs: Vec<float64> = [];
@@ -354,6 +357,7 @@ function sunRotation(): Quat {
 
 function init(): void {
 	gfxSetup();
+	if (GPU) { startGpuPasses("foxes"); }
 	const data: GltfData = loadFox();
 	if (data.animations.length <= RUN_CLIP || data.animations[RUN_CLIP].name != "Run") {
 		stop("animation 2 of the file is not Run");
@@ -429,8 +433,10 @@ function frame(): void {
 	const linesBefore: int32 = frameLog.lines;
 	const done: boolean = tick(frameLog, performance.now());
 	if (PHASES && frameLog.lines != linesBefore) { printWindow(); }
+	if (GPU) { readGpuPasses(); }
 	if (done) {
 		console.log(`foxes.frames ${frameLog.frames}`);
+		if (GPU) { printGpuPasses("foxes"); }
 		if (PHASES) { printPhases(); }
 		exit(0);
 	}

@@ -18,10 +18,9 @@ import { Mat4, Vec3, vec3, identity, identityQuat, rotationX, rotationZ, Vec4 } 
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
 	DOOR_STAT_DRAWS, DOOR_STAT_PIPELINE_CHANGES, DOOR_STAT_BUFFER_BYTES, DOOR_STAT_UNIFORM_APPLIES,
-	DOOR_STAT_UNIFORM_RING_BYTES, doorFrameStat, doorEnableGpuTimer, doorGpuTimerFrame,
-	doorGpuTimerPassCount, doorGpuTimerPassMs, doorGpuTimerPassLabel,
+	DOOR_STAT_UNIFORM_RING_BYTES, doorFrameStat,
 } from "../../src/gpu/doorGpu.ms";
-import { GPU_TIMER_ON } from "../../src/gpu/gpuTimer.ms";
+import { startGpuPasses, readGpuPasses, printGpuPasses } from "./gpuPasses";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { RenderState } from "../../src/gpu/state";
 import {
@@ -95,11 +94,6 @@ let commitMs: Vec<float64> = [];
 let stepMs: Vec<Vec<float64>> = [];
 let otherMs: Vec<float64> = [];
 const GPU: boolean = env.get("BENCH_LIGHTS_GPU") == "1";
-const GPU_PASSES: int32 = 16;
-let gpuFrame: int64 = -1;
-let gpuLabels: Vec<string> = [];
-let gpuPassMs: Vec<Vec<float64>> = [];
-let gpuTotalMs: Vec<float64> = [];
 let windowStart: int32 = 0;
 let seed: uint32 = 0x9e3779b9;
 const STEP_NAMES: Vec<string> = [
@@ -150,31 +144,6 @@ function printWindow(): void {
 	line = line + ` refresh ${windowMedian(refreshMs, windowStart)} collectLights ${windowMedian(lightsMs, windowStart)}`;
 	console.log(line);
 	windowStart = prepareMs.length as int32;
-}
-
-function readGpuTimer(): void {
-	if (doorGpuTimerFrame() < 0 || doorGpuTimerFrame() == gpuFrame) { return; }
-	gpuFrame = doorGpuTimerFrame();
-	let total: float64 = 0.0;
-	const count: int32 = doorGpuTimerPassCount();
-	for (let i = 0; i < count; i++) {
-		if (i == (gpuLabels.length as int32)) {
-			gpuLabels.push(doorGpuTimerPassLabel(i));
-			gpuPassMs.push([]);
-		}
-		gpuPassMs[i].push(doorGpuTimerPassMs(i));
-		total = total + doorGpuTimerPassMs(i);
-	}
-	gpuTotalMs.push(total);
-}
-
-function printGpu(): void {
-	if (gpuTotalMs.length == 0) { console.log("lights.gpu no frame was read"); return; }
-	console.log(`lights.gpu frames ${gpuTotalMs.length} total ${median(gpuTotalMs)} ms`);
-	for (let i = 0; i < (gpuLabels.length as int32); i++) {
-		let own: Vec<float64> = gpuPassMs[i];
-		console.log(`lights.gpu pass ${i} ${gpuLabels[i]} ${median(own)} ms`);
-	}
 }
 
 function printPhases(): void {
@@ -292,10 +261,7 @@ function lightPosition(i: int32): Vec3 {
 
 function init(): void {
 	gfxSetup();
-	if (GPU && doorEnableGpuTimer(GPU_PASSES) != GPU_TIMER_ON) {
-		console.log("benchLights: this device has no timestamp-query");
-		unreachable;
-	}
+	if (GPU) { startGpuPasses("lights"); }
 	const material: MaterialId = standardMaterial();
 	addMesh(sphereMesh(), material, placed(vec3(0.0, 0.0, 0.0), identityQuat(), -1.0));
 	// StandardMaterial base_color DEEP_PINK, srgb (255, 20, 147).
@@ -329,10 +295,10 @@ function frame(): void {
 	const linesBefore: int32 = frameLog.lines;
 	const done: boolean = tick(frameLog, performance.now());
 	if (PHASES && frameLog.lines != linesBefore) { printWindow(); }
-	if (GPU) { readGpuTimer(); }
+	if (GPU) { readGpuPasses(); }
 	if (done) {
 		console.log(`lights.frames ${frameLog.frames}`);
-		if (GPU) { printGpu(); }
+		if (GPU) { printGpuPasses("lights"); }
 		if (PHASES) { printPhases(); }
 		exit(0);
 	}
