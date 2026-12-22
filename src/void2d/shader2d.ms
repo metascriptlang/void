@@ -683,16 +683,25 @@ export function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvD
 	const params = b.void2d_fx.gradientParams;
 	const gradientKind = (meta.x + 0.5) as int32;
 	let texel = vec4f(0.0);
+	let tint = input.color;
 	if (gradientKind == 1 || gradientKind == 2) {
 		const t = gradientKind == 1 ? clamp(input.uv.x, 0.0, 1.0) :
 			clamp(length(input.uv), 0.0, 1.0);
 		texel = gradientAt(b, t);
+		if (meta.z > 0.5) {
+			texel = ditherColor(texel * tint, input.pixel);
+			tint = vec4f(1.0);
+		}
 	} else if (gradientKind == 5 || gradientKind == 6) {
 		let t = input.uv.x;
 		if (gradientKind == 6) {
 			t = focalRadialT(input.uv, params.yz);
 		}
 		texel = gradientRampAt(b, t);
+		if (meta.z > 0.5) {
+			texel = ditherColor(texel * tint, input.pixel);
+			tint = vec4f(1.0);
+		}
 	} else if (gradientKind == 3) {
 		const spacing = max(params.x, 1.0);
 		const width = clamp(params.y, 0.0, spacing);
@@ -727,10 +736,7 @@ export function batchColor(input: BatchInput, b: BatchBindings, uvDx: Vec2f, uvD
 			texel.w = 0.0;
 		}
 	}
-	let c = texel * input.color;
-	if (meta.z > 0.5) {
-		c = ditherColor(c, input.pixel);
-	}
+	let c = texel * tint;
 	// A premultiplied source (a render target the pass wrote through premultiplied blending)
 	// already carries its coverage in rgb, so a tint alpha scales rgb as well; otherwise fading it
 	// changes only the coverage, measured on filter/groupOpacity.
