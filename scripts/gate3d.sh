@@ -1315,6 +1315,50 @@ run_particle_mesh() {
 	done
 }
 
+# The GPU target of the particles beside the CPU's: one picture from both, a fade over the scene's depth,
+# and a stream helper that leaves the target to create. A backend with no compute has no GPU target.
+run_particle_targets() {
+	if [ "${GATE_SKIP_CAPTURE:-0}" = "1" ]; then
+		skip "particle-targets: GATE_SKIP_CAPTURE=1 — nothing was read back"
+		return
+	fi
+	for name in particleGpuTarget particleScene softParticle; do
+		exe="$WORK/$name.exe"
+		if ! msc build "tests/integration/$name.ms" --output="$exe" > "$WORK/$name.build.log" 2>&1; then
+			fail "particle-targets: tests/integration/$name.ms does not build — see $WORK/$name.build.log"
+			continue
+		fi
+		settings="VOID_SOFT_STENCIL=0"
+		[ "$name" = softParticle ] && settings="VOID_SOFT_STENCIL=0 VOID_SOFT_STENCIL=1"
+		for setting in $settings; do
+			log="$WORK/$name.$setting.log"
+			status=0
+			env "$setting" "$exe" > "$log" 2>&1 || status=$?
+			if [ "$status" -eq 3 ]; then
+				skip "particle-targets: no readback backend"
+				return
+			fi
+			if [ "$status" -ne 0 ] || ! grep -q '^PASS ' "$log"; then
+				fail "particle-targets: $name $setting — see $log"
+				continue
+			fi
+			pass "particle-targets: $name $setting"
+		done
+	done
+	for control in 1 2; do
+		wanted='the puffs differ between the targets'
+		[ "$control" = 2 ] && wanted='fell through the floor'
+		log="$WORK/particleScene.control$control.log"
+		status=0
+		VOID_PARTICLE_SCENE_CONTROL=$control "$WORK/particleScene.exe" > "$log" 2>&1 || status=$?
+		if [ "$status" -eq 0 ] || ! grep -q "$wanted" "$log"; then
+			fail "particle-targets: control $control not red — see $log"
+			return
+		fi
+	done
+	pass "particle-targets: no sort and no depth are red"
+}
+
 run_bloom() {
 	if [ "${GATE_SKIP_CAPTURE:-0}" = "1" ]; then
 		skip "bloom: GATE_SKIP_CAPTURE=1 — nothing was read back"
@@ -3357,6 +3401,7 @@ stage run_screen_colour
 stage run_graphics_line
 stage run_particle_fade
 stage run_particle_mesh
+stage run_particle_targets
 stage run_mesh_lod
 stage run_gl_core
 stage run_stores
