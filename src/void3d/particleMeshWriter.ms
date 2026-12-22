@@ -128,7 +128,7 @@ export function writeMeshParticles(
 		out[at + 13] = sys.data[COLOR_G * cap + i];
 		out[at + 14] = sys.data[COLOR_B * cap + i];
 		out[at + 15] = sys.data[COLOR_A * cap + i];
-		if (!finite(out, at, stride)) { return Result.err(ParticleWriteError.NonFinite); }
+		if (!finite(out[at..at + stride])) { return Result.err(ParticleWriteError.NonFinite); }
 	}
 	return Result.ok(runCount);
 }

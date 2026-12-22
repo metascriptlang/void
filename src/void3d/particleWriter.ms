@@ -4,7 +4,7 @@
 // velocity, then the system's render mode, which shader3d.ms particleVisualPoint reads).
 // Trails write the same instances, one view-facing quad per trail segment.
 
-import { Vec3, vec3, transformDirection } from "../math/math3d";
+import { Mat4, Vec3, vec3, transformDirection } from "../math/math3d";
 import {
 	ParticleSortMode, RenderMode, RenderAlignment, SimulationSpace, RendererModule,
 	TextureSheetAnimationModule, SimTarget,
@@ -13,7 +13,7 @@ import {
 	DrawContext, MeshId, StreamWriter, addStreamMesh, drawGpuStream, gpuStreamBuffers, reserveStream, streamLayout, writeStream,
 } from "./draw";
 import { VertexLayout } from "./gpu3d";
-import { unitDraw } from "../particles/curve";
+import { BATCH, unitDraw } from "../particles/curve";
 import { TrailChains, TrailVertex, buildTrails } from "../particles/trail";
 import { TrailEnd, TrailQuad, trailQuad } from "../particles/trailBlock";
 import {
@@ -32,6 +32,8 @@ import { sortKeyOf } from "./sortKey";
 // stage has no block of its own to read it from (docs/PARTICLES-RENDER.md A.2).
 export const PARTICLE_INSTANCE_STRIDE: int32 = 8;
 export const PARTICLE_VISUAL_INSTANCE_STRIDE: int32 = 36;
+// The first of them, a particle's own; the rest are the same for every particle of a system.
+const OWN_FLOATS: int32 = 19;
 // A mesh instance: three rows of the world-space 3x4 affine, then rgba (particleMeshWriter.ms).
 export const PARTICLE_MESH_INSTANCE_STRIDE: int32 = 16;
 
@@ -59,7 +61,6 @@ export enum ParticleWriteError {
 // the count grows.
 export struct ParticleWriter3D {
 	order: Vec<int32>;
-	keys: Vec<float32>;
 	scratch: Vec<int32>;
 	bits: Vec<uint32>;
 	bitsScratch: Vec<uint32>;
@@ -68,7 +69,7 @@ export struct ParticleWriter3D {
 }
 
 export function create(this typeof ParticleWriter3D): ParticleWriter3D {
-	return { order: [], keys: [], scratch: [], bits: [], bitsScratch: [], buckets: [], floats: [] };
+	return { order: [], scratch: [], bits: [], bitsScratch: [], buckets: [], floats: [] };
 }
 
 // `w`'s instance floats, `count` of them at least, to be put back when they are written.
@@ -97,7 +98,6 @@ export function sheetTiles(t: AtlasTile, across: int32, down: int32): Vec<AtlasT
 function grow(ref w: ParticleWriter3D, count: int32): void {
 	while ((w.order.length as int32) < count) {
 		w.order.push(0);
-		w.keys.push(0.0);
 		w.scratch.push(0);
 		w.bits.push(0);
 		w.bitsScratch.push(0);
@@ -109,11 +109,12 @@ function grow(ref w: ParticleWriter3D, count: int32): void {
 // `toKeys`/`toSlots`.
 function scatter(
 	fromKeys: Span<uint32>, fromSlots: Span<int32>, toKeys: Span<uint32>, toSlots: Span<int32>,
-	buckets: Span<int32>, count: int32, shift: uint32,
+	all: Span<int32>, count: int32, shift: uint32,
 ): void {
+	const buckets = all[0..RADIX_BUCKETS];
 	for (let d = 0; d < RADIX_BUCKETS; d++) { buckets[d] = 0; }
 	for (let i = 0; i < count; i++) {
-		const d: int32 = ((fromKeys[i] >> shift) & 2047) as int32;
+		const d: uint32 = (fromKeys[i] >> shift) & 2047;
 		buckets[d] = buckets[d] + 1;
 	}
 	let start: int32 = 0;
@@ -124,7 +125,7 @@ function scatter(
 	}
 	for (let i = 0; i < count; i++) {
 		const key: uint32 = fromKeys[i];
-		const d: int32 = ((key >> shift) & 2047) as int32;
+		const d: uint32 = (key >> shift) & 2047;
 		const at: int32 = buckets[d];
 		buckets[d] = at + 1;
 		toKeys[at] = key;
@@ -132,10 +133,9 @@ function scatter(
 	}
 }
 
-// Sorts `order[0, count)`, slot i keyed by `keys[i]`, ascending and stable: an LSD radix sort
-// of the keys' bits in 11-bit digits (docs/PARTICLES-RUNTIME.md §3, sorting).
+// Sorts the slots `order[0, count)`, keyed by `bits`, ascending and stable: an LSD radix sort in
+// 11-bit digits (docs/PARTICLES-RUNTIME.md §3, sorting).
 function sortOrder(ref w: ParticleWriter3D, count: int32): void {
-	for (let i = 0; i < count; i++) { w.bits[i] = sortKeyOf(w.keys[w.order[i]]); }
 	scatter(w.bits, w.order, w.bitsScratch, w.scratch, w.buckets, count, 0);
 	scatter(w.bitsScratch, w.scratch, w.bits, w.order, w.buckets, count, RADIX_BITS as uint32);
 	scatter(
@@ -186,32 +186,36 @@ export function drawOrder(
 	grow(w, count);
 	const cap: int32 = sys.stride;
 	for (let i = 0; i < count; i++) { w.order[i] = i; }
-	// Keys sort ascending, so whatever is drawn first gets the smallest key.
 	const mode: ParticleSortMode = sys.asset.renderer.sortMode;
-	if (mode != ParticleSortMode.None) {
+	if (mode == ParticleSortMode.None || count == 0) { return Result.ok(count); }
+	// Keys sort ascending, so whatever is drawn first gets the smallest key.
+	const sign: float32 = mode == ParticleSortMode.Distance || mode == ParticleSortMode.Depth || mode == ParticleSortMode.YoungestInFront ? -1.0 : 1.0;
+	const bits = w.bits[0..count];
+	if (mode == ParticleSortMode.OldestInFront || mode == ParticleSortMode.YoungestInFront) {
+		const ages = sys.data[AGE * cap..AGE * cap + count];
+		for (let i = 0; i < count; i++) { bits[i] = sortKeyOf(sign * ages[i]); }
+	} else {
+		const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
+		const byDepth: boolean = mode == ParticleSortMode.Depth || mode == ParticleSortMode.DepthReverse;
+		const world: Mat4 = sys.world;
+		const xs = sys.data[POS_X * cap..POS_X * cap + count];
+		const ys = sys.data[POS_Y * cap..POS_Y * cap + count];
+		const zs = sys.data[POS_Z * cap..POS_Z * cap + count];
 		for (let i = 0; i < count; i++) {
-			const p: Vec3 = placed(sys, i);
-			const age: float32 = sys.data[AGE * cap + i];
-			w.keys[i] = match (mode) {
-				ParticleSortMode.None => 0.0,
-				ParticleSortMode.Distance => -(p - eye).length(),
-				ParticleSortMode.DistanceReverse => (p - eye).length(),
-				ParticleSortMode.Depth => -(p - eye).dot(forward),
-				ParticleSortMode.DepthReverse => (p - eye).dot(forward),
-				ParticleSortMode.OldestInFront => age,
-				ParticleSortMode.YoungestInFront => -age,
-			};
+			const p: Vec3 = vec3(xs[i], ys[i], zs[i]);
+			const from: Vec3 = (local ? p * world : p) - eye;
+			bits[i] = sortKeyOf(sign * (byDepth ? from.dot(forward) : from.length()));
 		}
-		sortOrder(w, count);
 	}
+	sortOrder(w, count);
 	return Result.ok(count);
 }
 
-export function finite(out: Span<float32>, at: int32, stride: int32): boolean {
-	for (let c = 0; c < stride; c++) {
-		if (!Number.isFinite(out[at + c])) { return false; }
-	}
-	return true;
+// A number less itself is zero unless it is infinite or no number.
+export function finite(row: Readonly<Span<float32>>): boolean {
+	let bad: int32 = 0;
+	for (let c = 0; c < row.length; c++) { bad = bad | (row[c] - row[c] != 0.0 ? 1 : 0); }
+	return bad == 0;
 }
 
 // Writes `sys`'s particles into `out`, drawn first to last, seen from `eye` looking along
@@ -233,58 +237,67 @@ export function writeParticles(
 	const count: int32 = ordered.value;
 	const cap: int32 = sys.stride;
 	const last: int32 = wanted - 1;
+	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
+	const world: Mat4 = sys.world;
 	const rows: VisualRows = visualRows(sys.asset, sys.world, true, vec4f(0.0, 0.0, 1.0, 1.0), cameraVelocity);
-	for (let k = 0; k < count; k++) {
-		const i: int32 = w.order[k];
-		const p: Vec3 = placed(sys, i);
-		let frame: int32 = sheet.enabled ? sys.data[FRAME * cap + i] as int32 : 0;
-		if (frame > last) { frame = last; }
-		const t: AtlasTile = frames[frame];
-		const seed: uint32 = sys.seeds[i];
-		const mirrorU: boolean = unitDraw(seed, DRAW_FLIP_U) < rows.shape.z;
-		const mirrorV: boolean = unitDraw(seed, DRAW_FLIP_V) < rows.shape.w;
-		const at: int32 = k * stride;
-		out[at] = p.x;
-		out[at + 1] = p.y;
-		out[at + 2] = p.z;
-		out[at + 3] = sys.data[SIZE_X * cap + i];
-		out[at + 4] = sys.data[SIZE_Y * cap + i];
-		out[at + 5] = rows.anchor.x;
-		out[at + 6] = rows.anchor.y;
-		out[at + 7] = sys.data[ROT_Z * cap + i];
-		out[at + 8] = mirrorU ? t.u2 : t.u;
-		out[at + 9] = mirrorV ? t.v2 : t.v;
-		out[at + 10] = mirrorU ? t.u : t.u2;
-		out[at + 11] = mirrorV ? t.v : t.v2;
-		out[at + 12] = sys.data[COLOR_R * cap + i];
-		out[at + 13] = sys.data[COLOR_G * cap + i];
-		out[at + 14] = sys.data[COLOR_B * cap + i];
-		out[at + 15] = sys.data[COLOR_A * cap + i];
-		const move: Vec3 = vec3(
-			sys.data[MOVE_X * cap + i], sys.data[MOVE_Y * cap + i], sys.data[MOVE_Z * cap + i]);
-		const world: Vec3 = sys.asset.main.simulationSpace == SimulationSpace.Local ?
-			move.transformDirection(sys.world) : move;
-		out[at + 16] = world.x;
-		out[at + 17] = world.y;
-		out[at + 18] = world.z;
-		out[at + 19] = rows.look.x;
-		out[at + 20] = rows.look.y;
-		out[at + 21] = rows.look.z;
-		out[at + 22] = rows.look.w;
-		out[at + 23] = rows.scale.x;
-		out[at + 24] = rows.scale.y;
-		out[at + 25] = rows.scale.z;
-		out[at + 26] = rows.scale.w;
-		out[at + 27] = rows.pull.x;
-		out[at + 28] = rows.pull.y;
-		out[at + 29] = rows.pull.z;
-		out[at + 30] = rows.right.x;
-		out[at + 31] = rows.right.y;
-		out[at + 32] = rows.right.z;
-		out[at + 33] = rows.up.x;
-		out[at + 34] = rows.up.y;
-		out[at + 35] = rows.up.z;
-		if (!finite(out, at, stride)) { return Result.err(ParticleWriteError.NonFinite); }
+	const mirrors: boolean = rows.shape.z > 0.0 || rows.shape.w > 0.0;
+	const shared: float32[PARTICLE_VISUAL_INSTANCE_STRIDE - OWN_FLOATS] = [
+		rows.look.x, rows.look.y, rows.look.z, rows.look.w, rows.scale.x, rows.scale.y, rows.scale.z, rows.scale.w,
+		rows.pull.x, rows.pull.y, rows.pull.z, rows.right.x, rows.right.y, rows.right.z, rows.up.x, rows.up.y, rows.up.z,
+	];
+	const posX = sys.data[POS_X * cap..POS_X * cap + count];
+	const posY = sys.data[POS_Y * cap..POS_Y * cap + count];
+	const posZ = sys.data[POS_Z * cap..POS_Z * cap + count];
+	const moveX = sys.data[MOVE_X * cap..MOVE_X * cap + count];
+	const moveY = sys.data[MOVE_Y * cap..MOVE_Y * cap + count];
+	const moveZ = sys.data[MOVE_Z * cap..MOVE_Z * cap + count];
+	const sizeX = sys.data[SIZE_X * cap..SIZE_X * cap + count];
+	const sizeY = sys.data[SIZE_Y * cap..SIZE_Y * cap + count];
+	const turns = sys.data[ROT_Z * cap..ROT_Z * cap + count];
+	const reds = sys.data[COLOR_R * cap..COLOR_R * cap + count];
+	const greens = sys.data[COLOR_G * cap..COLOR_G * cap + count];
+	const blues = sys.data[COLOR_B * cap..COLOR_B * cap + count];
+	const alphas = sys.data[COLOR_A * cap..COLOR_A * cap + count];
+	const picked = sys.data[FRAME * cap..FRAME * cap + count];
+	for (let first = 0; first < count; first += BATCH) {
+		const n: int32 = count - first < BATCH ? count - first : BATCH;
+		const slots = w.order[first..first + n];
+		const block = out[first * stride..(first + n) * stride];
+		for (let k = 0; k < n; k++) {
+			const i: int32 = slots[k];
+			const at: int32 = k * stride;
+			const row = block[at..at + stride];
+			const stood: Vec3 = vec3(posX[i], posY[i], posZ[i]);
+			const p: Vec3 = local ? stood * world : stood;
+			row[0] = p.x;
+			row[1] = p.y;
+			row[2] = p.z;
+			row[3] = sizeX[i];
+			row[4] = sizeY[i];
+			row[5] = rows.anchor.x;
+			row[6] = rows.anchor.y;
+			row[7] = turns[i];
+			let frame: int32 = sheet.enabled ? picked[i] as int32 : 0;
+			if (frame > last) { frame = last; }
+			const t: AtlasTile = frames[frame];
+			const mirrorU: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_U) < rows.shape.z;
+			const mirrorV: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_V) < rows.shape.w;
+			row[8] = mirrorU ? t.u2 : t.u;
+			row[9] = mirrorV ? t.v2 : t.v;
+			row[10] = mirrorU ? t.u : t.u2;
+			row[11] = mirrorV ? t.v : t.v2;
+			row[12] = reds[i];
+			row[13] = greens[i];
+			row[14] = blues[i];
+			row[15] = alphas[i];
+			const went: Vec3 = vec3(moveX[i], moveY[i], moveZ[i]);
+			const velocity: Vec3 = local ? went.transformDirection(world) : went;
+			row[16] = velocity.x;
+			row[17] = velocity.y;
+			row[18] = velocity.z;
+			for (let c = OWN_FLOATS; c < PARTICLE_VISUAL_INSTANCE_STRIDE; c++) { row[c] = shared[c - OWN_FLOATS]; }
+		}
+		if (!finite(block)) { return Result.err(ParticleWriteError.NonFinite); }
 	}
 	return Result.ok(count);
 }
@@ -302,19 +315,36 @@ export function writeParticlePoints(
 	if (!ordered.ok) { return Result.err(ordered.error); }
 	const count: int32 = ordered.value;
 	const cap: int32 = sys.stride;
-	for (let k = 0; k < count; k++) {
-		const i: int32 = w.order[k];
-		const p: Vec3 = placed(sys, i);
-		const at: int32 = k * stride;
-		out[at] = p.x;
-		out[at + 1] = p.y;
-		out[at + 2] = p.z;
-		out[at + 3] = sys.data[SIZE_X * cap + i];
-		out[at + 4] = sys.data[COLOR_R * cap + i];
-		out[at + 5] = sys.data[COLOR_G * cap + i];
-		out[at + 6] = sys.data[COLOR_B * cap + i];
-		out[at + 7] = sys.data[COLOR_A * cap + i];
-		if (!finite(out, at, stride)) { return Result.err(ParticleWriteError.NonFinite); }
+	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
+	const world: Mat4 = sys.world;
+	const posX = sys.data[POS_X * cap..POS_X * cap + count];
+	const posY = sys.data[POS_Y * cap..POS_Y * cap + count];
+	const posZ = sys.data[POS_Z * cap..POS_Z * cap + count];
+	const sizeX = sys.data[SIZE_X * cap..SIZE_X * cap + count];
+	const reds = sys.data[COLOR_R * cap..COLOR_R * cap + count];
+	const greens = sys.data[COLOR_G * cap..COLOR_G * cap + count];
+	const blues = sys.data[COLOR_B * cap..COLOR_B * cap + count];
+	const alphas = sys.data[COLOR_A * cap..COLOR_A * cap + count];
+	for (let first = 0; first < count; first += BATCH) {
+		const n: int32 = count - first < BATCH ? count - first : BATCH;
+		const slots = w.order[first..first + n];
+		const block = out[first * stride..(first + n) * stride];
+		for (let k = 0; k < n; k++) {
+			const i: int32 = slots[k];
+			const at: int32 = k * stride;
+			const row = block[at..at + stride];
+			const stood: Vec3 = vec3(posX[i], posY[i], posZ[i]);
+			const p: Vec3 = local ? stood * world : stood;
+			row[0] = p.x;
+			row[1] = p.y;
+			row[2] = p.z;
+			row[3] = sizeX[i];
+			row[4] = reds[i];
+			row[5] = greens[i];
+			row[6] = blues[i];
+			row[7] = alphas[i];
+		}
+		if (!finite(block)) { return Result.err(ParticleWriteError.NonFinite); }
 	}
 	return Result.ok(count);
 }
@@ -365,11 +395,7 @@ export function writeTrails(
 			out[at + 14] = q.color.z;
 			out[at + 15] = q.color.w;
 			for (let z = 16; z < stride; z++) { out[at + z] = 0.0; }
-			for (let k = 0; k < stride; k++) {
-				if (!Number.isFinite(out[at + k])) {
-					return Result.err(ParticleWriteError.NonFinite);
-				}
-			}
+			if (!finite(out[at..at + stride])) { return Result.err(ParticleWriteError.NonFinite); }
 			n = n + 1;
 		}
 	}
