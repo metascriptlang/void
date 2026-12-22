@@ -23,6 +23,7 @@ when (voidDummy) {
 	import { Vec4, identity, vec3 } from "../math/math3d";
 	import { Face, RenderState, withCulling } from "../gpu/state";
 	import { livePipelines } from "../gpu/door";
+	import { finishAskedPipelines, holdAskedPipelines } from "../webgpu/dummy/backend.ms";
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import {
 		Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT,
@@ -165,5 +166,40 @@ when (voidDummy) {
 		assert held[0] == 1;
 		assert held[1] == 0;
 		assert held[2] == 0;
+	}
+
+	test "a pipeline compiled on another thread holds its draw back until it is ready, whatever the budget" {
+		doorSetup(null, null, 2, 0, 1);
+		const scene: Shown = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH), Apart.Program);
+		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		holdAskedPipelines(true);
+		const before: int32 = livePipelines();
+		for (let frame = 0; frame < 3; frame++) {
+			const step = precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, 60000.0);
+			assert step.ok && step.value == 2;
+			assert livePipelines() == before;
+		}
+		finishAskedPipelines();
+		const ready = precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, 60000.0);
+		assert ready.ok && ready.value == 0;
+		assert livePipelines() == before + 2;
+		holdAskedPipelines(false);
+		doorShutdown();
+	}
+
+	test "a frame shown before its pipelines are ready makes them in place and draws everything" {
+		doorSetup(null, null, 2, 0, 1);
+		const scene: Shown = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH), Apart.Program);
+		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		holdAskedPipelines(true);
+		const step = precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, 60000.0);
+		assert step.ok && step.value == 2;
+		const shown = prepareFrame(scene.renderer, scene.items, camera, lights, 64, 64);
+		assert shown.ok && shown.value == 2;
+		endPrepared(scene.renderer);
+		holdAskedPipelines(false);
+		doorShutdown();
 	}
 }
