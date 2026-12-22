@@ -4,7 +4,7 @@
 
 EM_JS_DEPS(voidImageLoad, "$UTF8ToString");
 
-EM_JS(int32_t, voidImageDecode, (int32_t file, int32_t offset, int32_t length, const char *mime), {
+EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length, const char *mime), {
 	const images = Module.voidExternalImages || (Module.voidExternalImages = new Map());
 	const decodes = Module.voidImageDecodes || (Module.voidImageDecodes = new Map());
 	const id = Module.voidExternalImageNext = (Module.voidExternalImageNext || 0) + 1;
@@ -19,13 +19,16 @@ EM_JS(int32_t, voidImageDecode, (int32_t file, int32_t offset, int32_t length, c
 		}, () => { if (decodes.has(id)) decodes.set(id, 2); });
 	return id;
 });
+int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime) { return jsVoidImageDecode(file, offset, length, mime); }
 
-EM_JS(int32_t, voidImageDecodeState, (int32_t id), {
+EM_JS(int32_t, jsVoidImageDecodeState, (int32_t id), {
 	return Module.voidImageDecodes.get(id);
 });
+int32_t voidImageDecodeState(int32_t id) { return jsVoidImageDecodeState(id); }
 
-EM_JS(void, voidImageDrop, (int32_t id), {
+EM_JS(void, jsVoidImageDrop, (int32_t id), {
 	Module.voidImageDecodes.delete(id);
 	const image = Module.voidExternalImages.get(id);
 	if (image) { Module.voidExternalImages.delete(id); image.close(); }
 });
+void voidImageDrop(int32_t id) { jsVoidImageDrop(id); }

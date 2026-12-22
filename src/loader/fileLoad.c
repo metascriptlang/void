@@ -2,6 +2,8 @@
 
 #include "fileLoad.h"
 
+// An EM_JS function called from another unit does not link under LTO ("undefined symbol"), so each
+// has a C function in front.
 EM_JS_DEPS(voidFileLoad, "$UTF8ToString,$stringToUTF8");
 
 // A request that got no answer is sent again, as Babylon does (Misc/retryStrategy.ts:6-22); an HTTP
@@ -85,7 +87,7 @@ int32_t voidFileStart(const char *url, int32_t queued, int32_t inFlight, int32_t
 	return voidFileFetch(url, queued, inFlight, retries, retryDelay, revalidate);
 }
 
-EM_JS(void, voidFileHurry, (int32_t id), {
+EM_JS(void, jsVoidFileHurry, (int32_t id), {
 	const files = Module.voidFiles;
 	const file = files.byId.get(id);
 	const at = files.waiting.indexOf(file);
@@ -93,28 +95,34 @@ EM_JS(void, voidFileHurry, (int32_t id), {
 	files.waiting.splice(at, 1);
 	files.run(file);
 });
+void voidFileHurry(int32_t id) { jsVoidFileHurry(id); }
 
-EM_JS(int32_t, voidFileState, (int32_t id), {
+EM_JS(int32_t, jsVoidFileState, (int32_t id), {
 	return Module.voidFiles.byId.get(id).state;
 });
+int32_t voidFileState(int32_t id) { return jsVoidFileState(id); }
 
-EM_JS(int32_t, voidFileHttpStatus, (int32_t id), {
+EM_JS(int32_t, jsVoidFileHttpStatus, (int32_t id), {
 	return Module.voidFiles.byId.get(id).status;
 });
+int32_t voidFileHttpStatus(int32_t id) { return jsVoidFileHttpStatus(id); }
 
-EM_JS(double, voidFileProgress, (int32_t id), {
+EM_JS(double, jsVoidFileProgress, (int32_t id), {
 	return Module.voidFiles.byId.get(id).progress;
 });
+double voidFileProgress(int32_t id) { return jsVoidFileProgress(id); }
 
-EM_JS(int32_t, voidFileSize, (int32_t id), {
+EM_JS(int32_t, jsVoidFileSize, (int32_t id), {
 	return Module.voidFiles.byId.get(id).bytes.byteLength;
 });
+int32_t voidFileSize(int32_t id) { return jsVoidFileSize(id); }
 
-EM_JS(void, voidFileCopy, (int32_t id, uint8_t *bytes), {
+EM_JS(void, jsVoidFileCopy, (int32_t id, uint8_t *bytes), {
 	HEAPU8.set(new Uint8Array(Module.voidFiles.byId.get(id).bytes), Number(bytes));
 });
+void voidFileCopy(int32_t id, uint8_t *bytes) { jsVoidFileCopy(id, bytes); }
 
-EM_JS(void, voidFileDrop, (int32_t id), {
+EM_JS(void, jsVoidFileDrop, (int32_t id), {
 	const files = Module.voidFiles;
 	const file = files.byId.get(id);
 	files.byId.delete(id);
@@ -122,6 +130,7 @@ EM_JS(void, voidFileDrop, (int32_t id), {
 	if (at >= 0) files.waiting.splice(at, 1);
 	file.abort.abort();
 });
+void voidFileDrop(int32_t id) { jsVoidFileDrop(id); }
 
 // The File API's object URLs: the Blob copies the bytes, so the app may change its own afterwards.
 EM_JS(void, voidObjectUrlWrite, (const uint8_t *bytes, int32_t size, char *out, int32_t capacity), {
@@ -129,9 +138,10 @@ EM_JS(void, voidObjectUrlWrite, (const uint8_t *bytes, int32_t size, char *out, 
 	stringToUTF8(URL.createObjectURL(blob), out, capacity);
 });
 
-EM_JS(void, voidObjectUrlRevoke, (const char *url), {
+EM_JS(void, jsVoidObjectUrlRevoke, (const char *url), {
 	URL.revokeObjectURL(UTF8ToString(url));
 });
+void voidObjectUrlRevoke(const char *url) { jsVoidObjectUrlRevoke(url); }
 
 // "blob:" + the page's origin + "/" + a UUID; the caller copies it before the next call.
 static char objectUrl[2048];
