@@ -35,6 +35,8 @@ import {
 	doorUniformGroupThisFrame,
 	doorUniformRingId,
 	doorUniformRingsMixed,
+	doorLingerComputePass,
+	doorTakeLingeringComputePass,
 	frameEncoder,
 } from "./doorGpu.ms";
 
@@ -197,7 +199,8 @@ export function beginComputePass(): void {
 	requireFeature(Feature.Compute, "beginComputePass");
 	adoptContext();
 	doorOpenComputePass();
-	computePass = frameEncoder().beginComputePass({ label: null });
+	computePass = doorTakeLingeringComputePass();
+	if (computePass.id == 0) { computePass = frameEncoder().beginComputePass({ label: null }); }
 	applied = -1;
 	bound = false;
 	appliedBlocks = 0;
@@ -267,8 +270,8 @@ export function applyComputeResources(
 export function applyComputeUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): void {
 	doorRequireComputePass("applyComputeUniforms");
 	if (applied < 0) { stop("applyComputeUniforms before applyComputePipeline"); }
-	const record = programs[applied];
-	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS || (record.uniforms & bitOf(slot)) == 0) {
+	const reads: uint32 = programs[applied].uniforms;
+	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS || (reads & bitOf(slot)) == 0) {
 		stop(`applyComputeUniforms to slot ${slot}, where the program reads no uniform block`);
 	}
 	uniformOffsets[slot] = doorStageUniformsOf(data);
@@ -277,7 +280,7 @@ export function applyComputeUniformsOf<T>(slot: int32, data: Readonly<Span<T>>):
 	let offsets: uint32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
 	let n = 0;
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
-		if ((record.uniforms & bitOf(s)) == 0) { continue; }
+		if ((reads & bitOf(s)) == 0) { continue; }
 		offsets[n] = uniformOffsets[s];
 		n++;
 	}
@@ -323,7 +326,7 @@ export function computeDispatchIndirect(buffer: uint32, offset: int64): void {
 
 export function endComputePass(): void {
 	doorCloseComputePass();
-	computePass.end();
+	doorLingerComputePass(computePass);
 	computePass = { id: 0 };
 	applied = -1;
 	bound = false;

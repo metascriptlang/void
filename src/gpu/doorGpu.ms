@@ -17,10 +17,12 @@ import {
 	GPUMapMode,
 	GPUPassTimestampWrites,
 	GPUCommandEncoder,
+	GPUComputePassEncoder,
 	GPUComputePipeline,
 	GPUCompareFunction,
 	GPUCullMode,
 	GPUDevice,
+	GPUQueue,
 	GPUExtent3D,
 	GPUFilterMode,
 	GPUMipmapFilterMode,
@@ -404,6 +406,7 @@ export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	retiredUniformGroups.length = 0;
 	uniformStamps = [0, 0, 0, 0, 0, 0, 0, 0];
 	encoder = { id: 0 };
+	lingering = { id: 0 };
 	pass = { id: 0 };
 	openPass = PassState.None;
 	passViews = [0, 0, 0, 0, 0];
@@ -1045,7 +1048,7 @@ export function doorMakeImage(
 		mipLevelCount: levels,
 	}, false);
 	if (texture.id == 0) { return 0; }
-	device.queue.writeTexture(
+	writeQueue().writeTexture(
 		{ texture },
 		rgba,
 		{ offset: 0, bytesPerRow: width * 4, rowsPerImage: height },
@@ -1071,7 +1074,7 @@ when (emcc && !voidDummy) {
 			mipLevelCount: levels,
 		}, false);
 		if (texture.id == 0) { return 0; }
-		device.queue.copyExternalImageToTexture(
+		writeQueue().copyExternalImageToTexture(
 			{ id: externalImage },
 			{ texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
 			texture2dSize(width, height),
@@ -1113,7 +1116,7 @@ export function doorMakeImageMips(
 	for (let level = 0; level < levels; level++) {
 		const w = mipSide(width, level);
 		const h = mipSide(height, level);
-		device.queue.writeTexture(
+		writeQueue().writeTexture(
 			{ texture, mipLevel: level },
 			rgba,
 			{ offset: offset * 4, bytesPerRow: w * 4, rowsPerImage: h },
@@ -1179,7 +1182,7 @@ export function doorMakeBlockImage(
 	for (let level = 0; level < levels; level++) {
 		const w: int32 = alignedToBlock(mipSide(width, level), facts.blockSide);
 		const h: int32 = alignedToBlock(mipSide(height, level), facts.blockSide);
-		device.queue.writeTexture(
+		writeQueue().writeTexture(
 			{ texture, mipLevel: level },
 			blocks,
 			{
@@ -1208,7 +1211,7 @@ export function doorMakeCubeImage(rgba: Readonly<Span<uint32>>, size: int32): ui
 		sampleCount: 1,
 	}, false);
 	if (texture.id == 0) { return 0; }
-	device.queue.writeTexture(
+	writeQueue().writeTexture(
 		{ texture },
 		rgba,
 		{ offset: 0, bytesPerRow: size * 4, rowsPerImage: size },
@@ -1303,7 +1306,7 @@ function updateDataImage<T>(image: uint32, data: Readonly<Span<T>>, format: Pixe
 		if (d.format != format || data.length != (d.width as int64) * (d.height as int64) * 4) {
 			return 0;
 		}
-		device.queue.writeTexture(
+		writeQueue().writeTexture(
 			{ texture: { id: image } },
 			data,
 			{ offset: 0, bytesPerRow: d.width * 16, rowsPerImage: d.height },
@@ -1363,7 +1366,7 @@ export function doorMakeArrayImage<T>(
 		textureBindingViewDimension: "2d-array",
 	}, false);
 	if (texture.id == 0) { return 0; }
-	device.queue.writeTexture(
+	writeQueue().writeTexture(
 		{ texture },
 		data,
 		{ offset: 0, bytesPerRow: width * (texelBytes(textureFormat) as int32), rowsPerImage: height },
@@ -1395,7 +1398,7 @@ export function doorMakeVolumeImage<T>(
 		dimension: "3d",
 	}, false);
 	if (texture.id == 0) { return 0; }
-	device.queue.writeTexture(
+	writeQueue().writeTexture(
 		{ texture },
 		data,
 		{ offset: 0, bytesPerRow: width * (texelBytes(textureFormat) as int32), rowsPerImage: height },
@@ -1587,7 +1590,7 @@ export function doorMakeBuffer(usage: int32, data: Readonly<Span<uint8>>, size: 
 		usage: doorBufferUsage(usage),
 		transient: (usage & DOOR_BUFFER_TRANSIENT) != 0,
 	});
-	if (buffer.id != 0 && data.length > 0) { device.queue.writeBuffer(buffer, 0, data); }
+	if (buffer.id != 0 && data.length > 0) { writeQueue().writeBuffer(buffer, 0, data); }
 	return buffer.id;
 }
 
@@ -1599,7 +1602,7 @@ export function doorMakeBufferOf<T>(usage: int32, data: Readonly<Span<T>>): uint
 		usage: doorBufferUsage(usage),
 		transient: (usage & DOOR_BUFFER_TRANSIENT) != 0,
 	});
-	if (buffer.id != 0) { device.queue.writeBuffer(buffer, 0, data); }
+	if (buffer.id != 0) { writeQueue().writeBuffer(buffer, 0, data); }
 	return buffer.id;
 }
 
@@ -1634,7 +1637,7 @@ export function doorUpdateBufferRangeOf<T>(id: uint32, byteOffset: int64, data: 
 	const buffer: GPUBuffer = { id };
 	const bytes = (data.length as int64) * (sizeof(T) as int64);
 	if (bytes <= 0 || !buffer.isAlive() || byteOffset < 0 || (byteOffset & 3) != 0 || byteOffset + bytes > buffer.size()) { return 0; }
-	device.queue.writeBuffer(buffer, byteOffset, data);
+	writeQueue().writeBuffer(buffer, byteOffset, data);
 	frameStats[DOOR_STAT_BUFFER_BYTES] += bytes;
 	return 1;
 }
@@ -1678,7 +1681,7 @@ export function doorAppendBufferOf<T>(id: uint32, data: Readonly<Span<T>>): int6
 	if (offset + bytes > appendCursors[at].size) { return -1; }
 	if (bytes > 0) {
 		const buffer: GPUBuffer = { id };
-		device.queue.writeBuffer(buffer, offset, data);
+		writeQueue().writeBuffer(buffer, offset, data);
 	}
 	frameStats[DOOR_STAT_BUFFER_BYTES] += bytes;
 	appendCursors[at].position = alignedToFour(offset + bytes);
@@ -1745,7 +1748,7 @@ export function doorUpdateTextureOf<T>(id: uint32, data: Readonly<Span<T>>): voi
 	}
 	const rowBytes = bytes / (height as int64);
 	frameStats[DOOR_STAT_IMAGE_BYTES] += bytes;
-	device.queue.writeTexture(
+	writeQueue().writeTexture(
 		{ texture },
 		data,
 		{ offset: 0, bytesPerRow: rowBytes as int32, rowsPerImage: height },
@@ -1767,7 +1770,7 @@ export function doorUpdateTextureRect(
 	const texture: GPUTexture = { id };
 	if (!texture.isAlive()) { return; }
 	frameStats[DOOR_STAT_IMAGE_BYTES] += data.length as int64;
-	device.queue.writeTexture(
+	writeQueue().writeTexture(
 		{ texture, origin: { x, y, z: 0 } },
 		data,
 		{ offset: 0, bytesPerRow, rowsPerImage: height },
@@ -2242,13 +2245,24 @@ export function doorDraw(base: int32, count: int32, instances: int32): void {
 // Heaps' drawInstanced with a command buffer: `drawCount` records of five uint32 (index count,
 // instance count, first index, base vertex, first instance) from byte `offset` of `buffer`.
 export function doorDrawIndirect(buffer: uint32, offset: int64, drawCount: int32): void {
-	stopInComputePass("drawIndirect");
+	beforeIndirect("drawIndirect");
+	pass.multiDrawIndexedIndirect({ id: buffer }, offset, drawCount);
+}
+
+// One record at the start of `buffer` whose last three words stay 0: a compute pass writes its two
+// counts alone, and the vertex stage may read vertex_index and instance_index.
+export function doorDrawCounted(buffer: uint32): void {
+	beforeIndirect("drawCounted");
+	pass.drawIndexedCounted({ id: buffer }, 0);
+}
+
+function beforeIndirect(call: string): void {
+	stopInComputePass(call);
 	frameStats[DOOR_STAT_DRAWS]++;
 	if (current < 0 || !pipelines[current].indexed) {
-		stop("doorDrawIndirect needs an applied pipeline with an index buffer");
+		stop(call + " needs an applied pipeline with an index buffer");
 	}
 	requireAppliedBlocks();
-	pass.multiDrawIndexedIndirect({ id: buffer }, offset, drawCount);
 }
 
 export function doorApplyScissor(x: int32, y: int32, width: int32, height: int32): void {
@@ -2504,7 +2518,33 @@ function withStencilOps(
 	return stencil;
 }
 
+// The compute pass endComputePass left open, for the next beginComputePass to go on in: each pass
+// costs the GPU a fixed time (0.1 ms on an M1, docs/PARTICLES.md) and the dispatches of one pass
+// run in order as those of two do. Whatever else needs the encoder ends it first.
+let lingering: GPUComputePassEncoder = { id: 0 };
+
+export function doorLingerComputePass(open: GPUComputePassEncoder): void { lingering = open; }
+
+export function doorTakeLingeringComputePass(): GPUComputePassEncoder {
+	const open = lingering;
+	lingering = { id: 0 };
+	return open;
+}
+
+function endLingering(): void {
+	if (lingering.id == 0) { return; }
+	lingering.end();
+	lingering = { id: 0 };
+}
+
+// The queue for a write made outside a pass: a backend may copy it on the frame's own commands.
+function writeQueue(): GPUQueue {
+	endLingering();
+	return device.queue;
+}
+
 export function frameEncoder(): GPUCommandEncoder {
+	endLingering();
 	if (encoder.id == 0) { encoder = device.createCommandEncoder(); }
 	return encoder;
 }

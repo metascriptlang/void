@@ -2,6 +2,7 @@ import "./door";
 import { stop } from "./stop";
 import {
 	DOOR_BUFFER_INDEX,
+	DOOR_BUFFER_INDIRECT,
 	DOOR_BUFFER_STORAGE,
 	DOOR_BUFFER_TRANSIENT,
 	DOOR_BUFFER_VERTEX,
@@ -15,6 +16,7 @@ import {
 	doorBufferAlive,
 	doorDestroyBuffer,
 	doorDraw,
+	doorDrawCounted,
 	doorDrawIndirect,
 	doorMakeBuffer,
 	doorMakeBufferOf,
@@ -59,6 +61,12 @@ export function makeStreamBuffer(floats: int32): uint32 {
 // A stream a compute pass writes and a draw reads as instances.
 export function makeGpuStreamBuffer(floats: int32): uint32 {
 	return doorMakeBuffer(DOOR_BUFFER_VERTEX | DOOR_BUFFER_STORAGE, [], (floats as int64) * 4);
+}
+
+// The indexed indirect draw record a compute pass fills for such a stream.
+export function makeDrawRecord(): uint32 {
+	const words: uint32[5] = [0, 0, 0, 0, 0];
+	return doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, words[0..5]);
 }
 
 // Its bytes last one frame: each frame appends to it from its start before drawing from it.
@@ -122,3 +130,6 @@ export function draw(base: int32, count: int32, instances: int32): void {
 export function drawIndirect(buffer: uint32, offset: int64, drawCount: int32): void {
 	doorDrawIndirect(buffer, offset, drawCount);
 }
+
+// The record of makeDrawRecord, whose offsets stay 0.
+export function drawCounted(record: uint32): void { doorDrawCounted(record); }

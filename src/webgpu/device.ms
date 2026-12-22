@@ -106,6 +106,7 @@ import {
 	checkedCopyTexture,
 	checkedCreateEncoder,
 	checkedDispatch,
+	checkedDrawCounted,
 	checkedDrawIndirect,
 	checkedDrawOffsets,
 	checkedDrawRange,
@@ -1007,6 +1008,17 @@ function mappedLength(member: string, buffer: GPUBuffer, mode: GPUMapMode, offse
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "drawIndexedIndirect");
 	checkedDrawIndirect("drawIndexedIndirect", indirectBuffer.id, indirectOffset, 1);
+	markBufferRead(indirectBuffer.id);
+	backend.multiDrawIndexedIndirect(indirectBuffer, indirectOffset, 1);
+}
+
+// drawIndexedIndirect of a record whose firstIndex, baseVertex and firstInstance the caller keeps 0. Every
+// backend counts vertex_index and instance_index alike from there, so a stage may read them.
+@inline export function drawIndexedCounted(this self: GPURenderPassEncoder, indirectBuffer: GPUBuffer, indirectOffset: int64): void {
+	useDevice("GPURenderPassEncoder.drawIndexedCounted");
+	defer backend.endUse();
+	checkedInPass(PASS_RENDER, "drawIndexedCounted");
+	checkedDrawCounted("drawIndexedCounted", indirectBuffer.id, indirectOffset, 1);
 	markBufferRead(indirectBuffer.id);
 	backend.multiDrawIndexedIndirect(indirectBuffer, indirectOffset, 1);
 }

@@ -743,7 +743,9 @@ Each item is built once a probe shows the cost it removes; the A/B against main 
   instead the three cases that pass would make safe: a device without `indirect-first-instance`,
   a vertex stage reading `instance_index` or `vertex_index`, and on GL an index buffer set at a
   nonzero offset, which Dawn folds into firstIndex (`:199-200`). Heaps binds its index buffer at 0
-  (`DirectXDriver.hx:1431`). The upgrade is that validation pass, once a caller needs one of the
+  (`DirectXDriver.hx:1431`). `doorDrawCounted` draws a record whose three offsets its maker keeps 0, a
+  particle stream's, where every backend counts both indices alike, so its vertex stage may read
+  them. The upgrade is that validation pass, once a caller needs one of the
   three; the count buffer waits on GPU culling (Heaps `h3d/shader/InstanceIndirect.hx`).
 - **Instance data:** void2d builds instances in a CPU `Vec` and uploads once per flush, as Heaps
   (`h2d/RenderContext.hx:595-605`) and Mach (`gfx/Sprite.zig:540-561`) do. Writing straight

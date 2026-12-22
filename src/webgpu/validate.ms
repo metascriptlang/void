@@ -960,10 +960,15 @@ export function indirectFeatureRefusal(call: string, firstInstance: boolean): st
 	return `${call} on a device without 'indirect-first-instance': a record's firstInstance would be undefined there`;
 }
 
-export function checkedDrawIndirect(call: string, buffer: uint32, offset: int64, drawCount: int32): void {
+// The checks of a record that holds counts alone.
+export function checkedDrawCounted(call: string, buffer: uint32, offset: int64, drawCount: int32): void {
 	checkedDrawState(call, true);
 	const b = bufferRecords.slotIndex(buffer);
 	refuse(drawIndirectRefusal(call, buffer, bufferRecords.slots[b].usage, bufferRecords.slots[b].size, offset, drawCount));
+}
+
+export function checkedDrawIndirect(call: string, buffer: uint32, offset: int64, drawCount: int32): void {
+	checkedDrawCounted(call, buffer, offset, drawCount);
 	refuse(indirectPipelineRefusal(pipelineRecords.slots[pipelineRecords.slotIndex(boundFacts.pipeline)], call));
 	refuse(indirectFeatureRefusal(call, (deviceFeatures.bits & featureBit("indirect-first-instance")) != 0));
 }
