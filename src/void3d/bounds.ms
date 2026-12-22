@@ -53,6 +53,25 @@ export function addPos(ref bounds: Bounds3D, x: float32, y: float32, z: float32)
 	if (z > bounds.max.z) { bounds.max.z = z; }
 }
 
+// A NaN leaves the box as it was, so the caller answers for finite numbers; addSpherePos checks them.
+export function growBySphere(
+	ref bounds: Bounds3D, x: float32, y: float32, z: float32, radius: float32,
+): void {
+	const r: float64 = radius as float64;
+	const minX: float64 = (x as float64) - r;
+	const minY: float64 = (y as float64) - r;
+	const minZ: float64 = (z as float64) - r;
+	const maxX: float64 = (x as float64) + r;
+	const maxY: float64 = (y as float64) + r;
+	const maxZ: float64 = (z as float64) + r;
+	if (minX < (bounds.min.x as float64)) { bounds.min.x = minX as float32; }
+	if (minY < (bounds.min.y as float64)) { bounds.min.y = minY as float32; }
+	if (minZ < (bounds.min.z as float64)) { bounds.min.z = minZ as float32; }
+	if (maxX > (bounds.max.x as float64)) { bounds.max.x = maxX as float32; }
+	if (maxY > (bounds.max.y as float64)) { bounds.max.y = maxY as float32; }
+	if (maxZ > (bounds.max.z as float64)) { bounds.max.z = maxZ as float32; }
+}
+
 export function addSpherePos(
 	ref bounds: Bounds3D,
 	x: float32,
@@ -75,12 +94,7 @@ export function addSpherePos(
 		|| maxX > FLOAT32_LIMIT || maxY > FLOAT32_LIMIT || maxZ > FLOAT32_LIMIT) {
 		return Result.err(SphereBoundsError.OutOfRange);
 	}
-	if (minX < (bounds.min.x as float64)) { bounds.min.x = minX as float32; }
-	if (minY < (bounds.min.y as float64)) { bounds.min.y = minY as float32; }
-	if (minZ < (bounds.min.z as float64)) { bounds.min.z = minZ as float32; }
-	if (maxX > (bounds.max.x as float64)) { bounds.max.x = maxX as float32; }
-	if (maxY > (bounds.max.y as float64)) { bounds.max.y = maxY as float32; }
-	if (maxZ > (bounds.max.z as float64)) { bounds.max.z = maxZ as float32; }
+	growBySphere(bounds, x, y, z, radius);
 	return Result.ok(null);
 }
 

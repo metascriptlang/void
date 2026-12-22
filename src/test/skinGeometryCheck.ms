@@ -493,6 +493,15 @@ test "joint bounds publish without deforming and a pick deforms once per pose" {
 	assert pose.value.syncSkinPose().ok;
 	assert !geometry.value.boundsCurrent() && !geometry.value.spatialReady();
 	assert pickDeforms(geometry.value) == vertices;
+	const posed: Mat4 = pose.value.jointMatrices[1];
+	for (const far of [NaN as float32, 3.0e38 as float32]) {
+		pose.value.jointMatrices[1] = { ...posed, m41: far, m11: far };
+		const refused = geometry.value.syncBounds();
+		assert !refused.ok && refused.error == SkinGeometryError.NonFinite;
+		assert !geometry.value.boundsCurrent();
+	}
+	pose.value.jointMatrices[1] = posed;
+	assert geometry.value.syncBounds().ok;
 }
 
 test "a joint that weighs no vertex has no sphere and adds nothing to the bounds" {

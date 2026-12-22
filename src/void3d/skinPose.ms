@@ -1,5 +1,5 @@
 import { Mat4, identity, multiplyAffine } from "../math/math3d";
-import { Scene3D, NodeId3D, isLive, syncWorld, worldOf } from "./scene";
+import { Scene3D, NodeId3D, isConnected, isLive, syncWorld } from "./scene";
 import { SkinPalette, SKIN_PALETTE_FLOATS, checkPalette, create, paletteBlock, writePalette } from "./skinPalette";
 import { allocateJoints, freeJoints, writeJoints } from "./skinJoints";
 
@@ -21,6 +21,8 @@ export interface SkinPose {
 	blocks: Vec<Vec<float32>>;
 	ready: boolean;
 	revision: uint64;
+	// The scene structure the joints were last found connected in.
+	linkedRevision: uint64;
 }
 
 export function bind(
@@ -37,7 +39,7 @@ export function bind(
 	}
 	let pose: SkinPose = {
 		scene: scene, joints: [], inverseBindMatrices: [], palettes: [], jointBases: [], users: 0,
-		worlds: [], jointMatrices: [], blocks: [], ready: false, revision: 0,
+		worlds: [], jointMatrices: [], blocks: [], ready: false, revision: 0, linkedRevision: 0,
 	};
 	for (const source of sourceJoints) {
 		if (source < 0 || source >= mappedNodes.length || !isLive(scene, mappedNodes[source])) {
@@ -98,12 +100,19 @@ function sameWorld(a: Mat4, b: Mat4): boolean {
 		a.m41 == b.m41 && a.m42 == b.m42 && a.m43 == b.m43 && a.m44 == b.m44;
 }
 
+export function jointsLive(this pose: Readonly<SkinPose>): boolean {
+	if (pose.linkedRevision == pose.scene.structureRevision) { return true; }
+	for (const joint of pose.joints) {
+		if (!isLive(pose.scene, joint)) { return false; }
+	}
+	return true;
+}
+
 // Reads joint worlds as they stand, so the caller runs `syncWorld` first. A dead joint counts as
 // moved so that the sync after it reports the error.
 export function jointsMoved(this pose: SkinPose): boolean {
-	if (!pose.ready || pose.worlds.length != pose.joints.length) { return true; }
+	if (!pose.ready || pose.worlds.length != pose.joints.length || !pose.jointsLive()) { return true; }
 	for (let i = 0; i < pose.joints.length; i++) {
-		if (!isLive(pose.scene, pose.joints[i])) { return true; }
 		if (!sameWorld(pose.scene.worlds[pose.joints[i].index], pose.worlds[i])) {
 			return true;
 		}
@@ -123,10 +132,11 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 		if (pose.blocks[part].length != SKIN_PALETTE_FLOATS) { return Result.err(SkinPoseError.Shape); }
 	}
 	const scene: Scene3D = pose.scene;
-	for (const joint of pose.joints) {
-		if (!isLive(scene, joint) || !worldOf(scene, joint).ok) {
-			return Result.err(SkinPoseError.Target);
+	if (pose.linkedRevision != scene.structureRevision) {
+		for (const joint of pose.joints) {
+			if (!isConnected(scene, joint)) { return Result.err(SkinPoseError.Target); }
 		}
+		pose.linkedRevision = scene.structureRevision;
 	}
 	const _synced: int32 = syncWorld(scene);
 	while (scene.posedJoints.length < count) { scene.posedJoints.push(identity()); }

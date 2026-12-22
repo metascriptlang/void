@@ -1869,6 +1869,10 @@ export function containsNode(
 	return Result.ok(false);
 }
 
+export function isConnected(this scene: Scene3D, id: NodeId3D): boolean {
+	return scene.isLive(id) && connectedRow(scene, id.index);
+}
+
 export function worldOf(this scene: Scene3D, id: NodeId3D): Result<Mat4, SceneError> {
 	if (!scene.isLive(id)) { return Result.err(SceneError.StaleNode); }
 	if (!connectedRow(scene, id.index)) { return Result.err(SceneError.DetachedNode); }

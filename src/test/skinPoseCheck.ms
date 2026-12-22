@@ -2,7 +2,7 @@ import { approx } from "./helpers";
 import { identity, translation, Mat4 } from "../math/math3d";
 import { DrawContext } from "../void3d/draw";
 import {
-	Scene3D, Transform3D, addGroup, rootId, setLocal, remove,
+	Scene3D, Transform3D, addGroup, rootId, setLocal, remove, attach, detach,
 } from "../void3d/scene";
 import { SkinPalette, create } from "../void3d/skinPalette";
 import { SkinPose, SkinPoseError, bind, syncSkinPose } from "../void3d/skinPose";
@@ -116,4 +116,21 @@ test "invalid joint cache shape fails without repairing or publishing it" {
 	assert !failed.ok && failed.error == SkinPoseError.Shape;
 	assert !pose.value.ready && pose.value.revision == revision;
 	assert pose.value.jointMatrices.length == 0 && pose.value.worlds.length == 1;
+}
+
+test "a joint detached after a pose found it connected is refused, and posed again once attached" {
+	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
+	const bone = addGroup(scene, scene.rootId(), Transform3D.identity());
+	const palette = SkinPalette.create([0]);
+	assert palette.ok;
+	if (!palette.ok) { return; }
+	const pose = SkinPose.bind(scene, [0], [bone], [identity()], [palette.value]);
+	assert pose.ok;
+	if (!pose.ok) { return; }
+	assert pose.value.syncSkinPose().ok;
+	detach(scene, bone);
+	const failed = pose.value.syncSkinPose();
+	assert !failed.ok && failed.error == SkinPoseError.Target;
+	attach(scene, scene.rootId(), bone);
+	assert pose.value.syncSkinPose().ok;
 }

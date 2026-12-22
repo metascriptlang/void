@@ -11,8 +11,8 @@ import { Ray } from "./ray";
 import { Face } from "../gpu/state";
 import { isLive } from "./scene";
 import { SkinInfluences } from "./skinInfluences";
-import { SkinPose, syncSkinPose } from "./skinPose";
-import { Bounds3D, addPoint, addSpherePos } from "./bounds";
+import { SkinPose, jointsLive, syncSkinPose } from "./skinPose";
+import { Bounds3D, addPoint, growBySphere } from "./bounds";
 import { finiteVec } from "./colliderMath";
 
 const JOINT_STRIDE: int32 = 7;
@@ -170,10 +170,9 @@ export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeome
 	if (geometry.jointSpheres.length != joints * JOINT_STRIDE) {
 		return Result.err(SkinGeometryError.Shape);
 	}
-	for (const joint of geometry.pose.joints) {
-		if (!isLive(geometry.pose.scene, joint)) { return Result.err(SkinGeometryError.Pose); }
-	}
+	if (!geometry.pose.jointsLive()) { return Result.err(SkinGeometryError.Pose); }
 	let bounds = Bounds3D.empty();
+	let spread: float64 = 0.0;
 	for (let joint = 0; joint < joints; joint++) {
 		const radius: float32 = geometry.jointSpheres[joint * JOINT_STRIDE + 6];
 		if (radius < 0) { continue; }
@@ -186,9 +185,12 @@ export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeome
 				geometry.jointSpheres[at + 1],
 				geometry.jointSpheres[at + 2],
 			) * matrix;
-			const added = addSpherePos(bounds, centre.x, centre.y, centre.z, reach);
-			if (!added.ok) { return Result.err(SkinGeometryError.NonFinite); }
+			growBySphere(bounds, centre.x, centre.y, centre.z, reach);
+			spread += Math.abs(centre.x) + Math.abs(centre.y) + Math.abs(centre.z) + reach;
 		}
+	}
+	if (!Number.isFinite(spread) || !finiteVec(bounds.min) || !finiteVec(bounds.max)) {
+		return Result.err(SkinGeometryError.NonFinite);
 	}
 	geometry.bounds = bounds;
 	geometry.boundsRevision = geometry.pose.revision;
