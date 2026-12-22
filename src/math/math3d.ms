@@ -484,10 +484,17 @@ export function inverse(this m: Mat4): Mat4 {
 			+ m.m21 * m.m13 * m.m32 + m.m31 * m.m12 * m.m23 - m.m31 * m.m13 * m.m22,
 	};
 	const det: float32 = m.m11 * r.m11 + m.m12 * r.m21 + m.m13 * r.m31 + m.m14 * r.m41;
-	if (absolute(det) < EPSILON) {
+	if (isSingular(det)) {
 		return zeroMatrix();
 	}
 	return r.scaledBy(1.0 / det);
+}
+
+// Whether a matrix of this determinant has no inverse. Heaps stops at 1e-10, which a mesh of 16-bit
+// positions scaled to 1e-4 is under; three.js (Matrix4.js:762 @61de141) and Godot (basis.cpp:47
+// @e7cfa29) take only 0.
+function isSingular(determinant: float32): boolean {
+	return determinant == 0.0 || !Number.isFinite(determinant) || !Number.isFinite(1.0 / determinant);
 }
 
 function scaledBy(this m: Mat4, k: float32): Mat4 {
@@ -523,7 +530,7 @@ export function inverseAffine(this m: Mat4): Mat4 {
 		m44: 1.0,
 	};
 	const det: float32 = m.m11 * r.m11 + m.m12 * r.m21 + m.m13 * r.m31;
-	if (absolute(det) < EPSILON) {
+	if (isSingular(det)) {
 		return zeroMatrix();
 	}
 	const k: float32 = 1.0 / det;
@@ -615,7 +622,7 @@ export function decomposed(this m: Mat4): Result<Transform, DecomposeError> {
 		return Result.err(DecomposeError.NotAffine);
 	}
 	const determinant: float32 = m.determinant3x3();
-	if (!Number.isFinite(determinant) || absolute(determinant) < EPSILON) {
+	if (isSingular(determinant)) {
 		return Result.err(DecomposeError.Singular);
 	}
 	const scale: Vec3 = m.signedScale();

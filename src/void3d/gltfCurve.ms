@@ -75,6 +75,10 @@ function checkedValues(values: Readonly<Span<float32>>): Result<float32[], GltfC
 	return Result.ok(move checked);
 }
 
+// What rounding leaves of a unit quaternion: each component stored as a signed byte is off by at most
+// half of 1/127, and four of them together by twice that. The Khronos samples round to 3 decimals.
+const QUATERNION_ROUNDING: float64 = 0.0079;
+
 function bracketStart(times: Readonly<Span<float32>>, seconds: float64): int32 {
 	let left: int32 = 0;
 	let right: int32 = (times.length as int32) - 1;
@@ -146,9 +150,13 @@ export function forValues(
 	if (path == GltfCurvePath.Rotation) {
 		const offset: int32 = mode == GltfCurveMode.CubicSpline ? components : 0;
 		for (let key = 0; key < times.length; key++) {
-			const squared: float64 = curve.readValue(key * stride + offset).lengthSquared();
-			if (Math.abs(squared - 1.0) > 0.0001) {
+			const at: int32 = key * stride + offset;
+			const length: float64 = Math.sqrt(curve.readValue(at).lengthSquared());
+			if (Math.abs(length - 1.0) > QUATERNION_ROUNDING) {
 				return Result.err(GltfCurveError.InvalidQuaternion);
+			}
+			for (let i = at; i < at + components; i++) {
+				curve.values[i] = ((curve.values[i] as float64) / length) as float32;
 			}
 		}
 	}

@@ -64,6 +64,19 @@ test "glTF cubic triples scale tangents by seconds and clamp to property values"
 	assert made.value.hasX(4.0, 4.0);
 }
 
+test "a rotation key rounded by its encoder is taken as the unit quaternion it stands for" {
+	const rounded = GltfCurve.forValues(GltfCurvePath.Rotation, GltfCurveMode.Linear, [0.0, 1.0],
+		[0.0, 0.0, 0.707, 0.707, 0.0, 0.0, 0.0, 1.0]);
+	assert rounded.ok;
+	if (rounded.ok) {
+		const first = rounded.value.sample(0.0);
+		assert first.ok && approx(first.value.z ** 2 + first.value.w ** 2, 1.0);
+		assert Math.abs(rounded.value.values[2] - 0.70710678) < 0.000001;
+	}
+	const wrong = GltfCurve.forValues(GltfCurvePath.Rotation, GltfCurveMode.Linear, [0.0], [0.0, 0.0, 0.7, 0.7]);
+	assert !wrong.ok && wrong.error == GltfCurveError.InvalidQuaternion;
+}
+
 test "glTF cubic rotations normalize Hermite without shortest-path sign repair" {
 	const made = GltfCurve.forValues(
 		GltfCurvePath.Rotation, GltfCurveMode.CubicSpline,
