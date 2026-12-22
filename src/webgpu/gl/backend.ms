@@ -287,7 +287,6 @@ const UNIFORM_OFFSET_ALIGNMENT = 256;
 const INFLIGHT_SLOTS = 2;
 const MAX_TEXTURE_UNITS = 16;
 const MAX_TEXTURE_PAIRS = 16;
-const MAX_SHADER_RESOURCES = 24;
 const MAX_DEBUG_GROUPS = 63;
 const STORAGE_OFFSET_ALIGNMENT = 256;
 const BARRIER_BETWEEN_DISPATCHES = 0x2068;
@@ -596,7 +595,7 @@ struct ShaderSlot {
 	uniformCount: int32;
 	pairs: TexturePair[16];
 	pairCount: int32;
-	resources: ResourceBinding[24];
+	resources: ResourceBinding[GPU_MAX_BIND_GROUP_ENTRIES];
 	resourceCount: int32;
 	attributes: GPUShaderAttribute[16];
 	compute: boolean;
@@ -1846,7 +1845,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 			if (writable) { slot.writes = true; }
 		}
 		const dummy = kind == BindingKind.Sampler && binding == DUMMY_SAMPLER_BINDING;
-		if (!dummy) { addResource(slot, resource, descriptor.label); }
+		if (!dummy) { addResource(slot, resource); }
 		if (kind == BindingKind.Sampler) {
 			if (descriptor.bindings[i].textureBinding < 0) {
 				stop(`sampler binding ${binding} names no texture binding; GL samples through combined pairs`);
@@ -1917,11 +1916,10 @@ function bindingWritable(binding: GPUShaderBinding): boolean {
 	return false;
 }
 
-function addResource(ref slot: ShaderSlot, resource: ResourceBinding, label: string | null): void {
+function addResource(ref slot: ShaderSlot, resource: ResourceBinding): void {
 	for (let r = 0; r < slot.resourceCount; r++) {
 		if (slot.resources[r].binding == resource.binding && slot.resources[r].kind == resource.kind) { return; }
 	}
-	if (slot.resourceCount == MAX_SHADER_RESOURCES) { stop(`shader ${labelOf(label)} has over ${MAX_SHADER_RESOURCES} resources (binding ${resource.binding})`); }
 	slot.resources[slot.resourceCount] = resource;
 	slot.resourceCount += 1;
 }

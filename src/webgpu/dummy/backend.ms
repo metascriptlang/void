@@ -153,7 +153,7 @@ struct ShaderSlot {
 	computeEntry: string;
 	uniforms: ShaderBinding[8];
 	uniformCount: int32;
-	resources: ShaderBinding[24];
+	resources: ShaderBinding[GPU_MAX_BIND_GROUP_ENTRIES];
 	resourceCount: int32;
 }
 
@@ -167,7 +167,7 @@ struct PipelineSlot {
 
 struct BindGroupSlot {
 	group: int32;
-	entries: GPUBindGroupEntry[16];
+	entries: GPUBindGroupEntry[GPU_MAX_BIND_GROUP_ENTRIES];
 	entryCount: int32;
 }
 
