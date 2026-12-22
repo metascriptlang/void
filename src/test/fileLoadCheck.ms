@@ -1,6 +1,7 @@
 import { Buffer } from "std/core/buffer";
-import { createObjectURL, loadFile, releaseFile, resolveUrls, revokeObjectURL } from "../loader/file";
-import { LoadEntry, LoadState } from "../loader/load";
+import { FileEntry, createObjectURL, loadFile, releaseFile, resolveUrls, revokeObjectURL } from "../loader/file";
+import { assetName, digitsAt } from "../loader/assetName";
+import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 
 // A local file is read on the pool, so its entry settles later, as a fetched one does.
 async function settled(entry: LoadEntry): Promise<void> {
@@ -78,4 +79,43 @@ test "createObjectURL names a copy of bytes the app holds until revokeObjectURL"
 	await settled(gone);
 	assert gone.loadState() == LoadState.Failed && gone.error.includes("revoked");
 	releaseFile(gone);
+}
+
+// Pending for ever: whoever awaits it keeps the loader's own timer armed.
+class Stalled extends LoadEntry {
+	constructor() { super("stalled"); this.holders = 1; }
+	letGo(): void { this.holders = 0; }
+}
+
+function pass(ms: float64): void {
+	const until = performance.now() + ms;
+	while (performance.now() < until) {}
+}
+
+test "a frame that settles files hears each once while something else is awaited" {
+	const stalled = new Stalled();
+	const _waiting = settled(stalled);
+	const paths = ["assets/font.ttf", "assets/test.png", "build.ms", "setup.sh", "CLAUDE.md"];
+	for (let round = 0; round < 20; round++) {
+		const heard: int32[] = [0, 0, 0, 0, 0];
+		const entries = paths.map((path: string, index: number): FileEntry => {
+			const entry = loadFile(path);
+			const at = index as int32;
+			entry.whenSettled((): void => { heard[at]++; });
+			return entry;
+		});
+		for (let frame = 0; frame < 100 && heard.includes(0); frame++) {
+			pass(17.0);
+			settleLoads();
+		}
+		for (const times of heard) { assert times == 1; }
+		for (const entry of entries) { releaseFile(entry); }
+	}
+	stalled.letGo();
+}
+
+test "a shipped name holds nothing a URL reads as its own, and stays apart from its twin" {
+	const marked = assetName("/game/art/card #2?50%.png");
+	assert marked.startsWith("assets/card _2_50_.") && marked.endsWith(".png") && digitsAt(marked) > 0;
+	assert marked != assetName("/game/art/card _2_50_.png");
 }

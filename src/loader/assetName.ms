@@ -42,10 +42,20 @@ function keyDigits(key: string): string {
 export function assetName(file: string): string {
 	const root = packageRoot(file);
 	const digits = keyDigits(basename(root) + "/" + relative(root, file));
-	const name = basename(file);
+	const name = plainName(basename(file));
 	const dot = name.lastIndexOf(".");
 	if (dot <= 0) { return ASSET_FOLDER + name + "." + digits; }
 	return ASSET_FOLDER + name.substring(0, dot) + "." + digits + name.substring(dot);
+}
+
+// A URL reads "#", "?" and "%" as its own; the digits keep two such names apart.
+function plainName(name: string): string {
+	let plain = "";
+	for (let i = 0; i < name.length; i++) {
+		const char = name.charAt(i);
+		plain += char == "#" || char == "?" || char == "%" ? "_" : char;
+	}
+	return plain;
 }
 
 // Where the digits of `name` start, or -1 when it is not shaped as assetName makes it.
