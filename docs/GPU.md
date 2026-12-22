@@ -449,7 +449,9 @@ What they agree on, and where Void stands:
   and `createRenderPipeline` then hits the cache. void3d's `precompileFrame` is its caller and holds a
   draw until its pipeline is ready, as PlayCanvas' `createAsync`
   (`webgpu-render-pipeline.js:601-646` @e8346e7). The other backends answer 0 and compile in place
-  within the frame's budget. Not reached: void2d's pipelines, which the first frame needs. The thread
+  within the frame's budget. UnderRealm's
+  longest launch frame with no kept file, on the Seeker: 2018 ms before, 1038 to 1063 ms after in four
+  launches, 1038 with the file (2026-12-23, void tree of b3509efeb). Not reached: void2d's pipelines, which the first frame needs. The thread
   sanitizer is clean on Mesa's lavapipe; NVIDIA's driver crashes under it with or without the worker.
 - **On Android the compiled shaders stay on disk between runs**, one `VkPipelineCache` file on Vulkan
   (`vulkan/pipelineCache.ms`) and one file a linked program on GLES (`gl/keptPrograms.ms`), both in
