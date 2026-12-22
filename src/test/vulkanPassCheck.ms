@@ -227,10 +227,10 @@ test "a second write in an unchanged layout carries the first write's access as 
 	let t = newTracker();
 	const rest = textureRest((GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32), ASPECT_COLOR);
 	assert rest.layout == LAYOUT_COLOR_ATTACHMENT;
-	writeToTexture(t, 3, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
+	writeToTexture(t, 3, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
 	assert t.images.length == 0 && t.targetAccess == COLOR_ACCESS;
 	cleared(t);
-	writeToTexture(t, 3, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
+	writeToTexture(t, 3, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
 	assert t.images.length == 0;
 	assert t.sourceStages == STAGE_COLOR_ATTACHMENT_OUTPUT;
 	assert t.sourceAccess == COLOR_ACCESS && t.targetAccess == COLOR_ACCESS;
@@ -244,7 +244,7 @@ test "an acquired swapchain image leaves undefined for the attachment, then retu
 	let t = newTracker();
 	const rest = swapchainRest();
 	acquireTexture(t, 4, rest);
-	writeToTexture(t, 4, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
+	writeToTexture(t, 4, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
 	assert t.images.length == 1;
 	assert t.images[0].oldLayout == LAYOUT_UNDEFINED && t.images[0].newLayout == LAYOUT_COLOR_ATTACHMENT;
 	assert t.images[0].sourceAccess == 0 && t.sourceStages == STAGE_COLOR_ATTACHMENT_OUTPUT;

@@ -55,6 +55,8 @@ export struct CommandQueue {
 	frames: Vec<FrameSlot>;
 	open: int32;
 	commands: uint64;
+	ahead: uint64;
+	closed: Vec<uint64>;
 	transfer: uint64;
 	mark: uint64;
 	callerMark: uint64;
@@ -74,6 +76,8 @@ export function closedQueue(): CommandQueue {
 		frames: [],
 		open: -1,
 		commands: 0,
+		ahead: 0,
+		closed: [],
 		transfer: 0,
 		mark: 0,
 		callerMark: 0,
@@ -165,7 +169,7 @@ function recorded(q: CommandQueue): boolean {
 }
 
 function pending(q: CommandQueue): boolean {
-	return q.transfer != 0 || recorded(q);
+	return q.transfer != 0 || q.closed.length > 0 || recorded(q);
 }
 
 export function framing(q: CommandQueue): boolean {
@@ -198,6 +202,30 @@ export function streamOpen(ref q: CommandQueue): int32 {
 	return vulkanQueueStream(1);
 }
 
+// wgpu-core's close_and_swap (command/mod.rs:576-655 @4fb3cca) and ANGLE's outside-render-pass commands: a
+// pass's barriers are known once its draws are recorded, so they go into the buffer submitted ahead of it.
+export function passBuffer(ref q: CommandQueue): int32 {
+	let commands: uint64 = 0;
+	const taken = q.open >= 0 ? frameBuffer(q, commands) : outsideBuffer(q, commands);
+	if (taken != VULKAN_OK) { return taken; }
+	q.ahead = q.commands;
+	q.commands = commands;
+	if (q.open < 0) { q.outside = commands; }
+	vulkanRecordInto(commands, q.transfer);
+	q.mark = vulkanRecordCount();
+	return VULKAN_OK;
+}
+
+export function recordAhead(q: CommandQueue): void { vulkanRecordInto(q.ahead, q.transfer); }
+
+export function closeAhead(ref q: CommandQueue): int32 {
+	const code = vulkanCommandsEnd(q.ahead);
+	q.closed.push(q.ahead);
+	q.ahead = 0;
+	vulkanRecordInto(q.commands, q.transfer);
+	return code;
+}
+
 export function keepFramebuffer(ref q: CommandQueue, framebuffer: uint64): void {
 	q.framebuffers.push(framebuffer);
 }
@@ -208,6 +236,7 @@ function ended(ref q: CommandQueue, ref buffers: Vec<uint64>): int32 {
 		if (code != VULKAN_OK) { return code; }
 		buffers.push(q.transfer);
 	}
+	for (const closed of q.closed) { buffers.push(closed); }
 	if (recorded(q)) {
 		const code = vulkanCommandsEnd(q.commands);
 		if (code != VULKAN_OK) { return code; }
@@ -246,10 +275,12 @@ function outsideSubmit(ref q: CommandQueue): int32 {
 	if (code != VULKAN_OK) {
 		if (fence != 0) { vulkanFenceDestroy(fence); }
 		if (q.transfer != 0) { vulkanCommandsFree(q.pool, q.transfer); }
+		for (const closed of q.closed) { vulkanCommandsFree(q.pool, closed); }
 		if (commandsRecorded) { vulkanCommandsFree(q.pool, q.commands); }
 		dropFramebuffers(q);
 	}
 	q.transfer = 0;
+	q.closed = [];
 	if (!commandsRecorded) {
 		vulkanRecordInto(q.commands, 0);
 		return code;
@@ -274,6 +305,7 @@ function frameFlush(ref q: CommandQueue): int32 {
 	if (wait != 0) { q.waitPending = false; }
 	q.frames[slot].serial = q.submitted;
 	q.transfer = 0;
+	q.closed = [];
 	if (!commandsRecorded) {
 		vulkanRecordInto(q.commands, 0);
 		return VULKAN_OK;
@@ -341,6 +373,7 @@ export function queueEndFrame(ref q: CommandQueue, present: uint64, ref serial: 
 	}
 	q.open = -1;
 	q.transfer = 0;
+	q.closed = [];
 	q.holding = false;
 	q.waitPending = false;
 	q.screen = false;

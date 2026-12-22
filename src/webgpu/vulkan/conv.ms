@@ -290,6 +290,14 @@ export function shaderStages(visibility: int32): uint32 {
 	return stages;
 }
 
+export function samplingStages(shaderStage: uint32): uint32 {
+	let stages: uint32 = 0;
+	if ((shaderStage & SHADER_STAGE_VERTEX) != 0) { stages |= STAGE_VERTEX_SHADER; }
+	if ((shaderStage & SHADER_STAGE_FRAGMENT) != 0) { stages |= STAGE_FRAGMENT_SHADER; }
+	if ((shaderStage & SHADER_STAGE_COMPUTE) != 0) { stages |= STAGE_COMPUTE_SHADER; }
+	return stages;
+}
+
 const TOPOLOGIES: int32[] = [0, 1, TOPOLOGY_LINE_STRIP as int32, 3, TOPOLOGY_TRIANGLE_STRIP as int32];
 
 export function topology(value: GPUPrimitiveTopology | null): uint32 {

@@ -2,6 +2,10 @@ export const STAGE_TRANSFER: uint32 = 0x1000;
 export const ACCESS_TRANSFER_READ: uint32 = 0x800;
 export const LAYOUT_UNDEFINED: int32 = 0;
 export const LAYOUT_TRANSFER_SRC: int32 = 6;
+export const ALL_MIPS: int32 = -1;
+const LAYOUT_GENERAL: int32 = 1;
+const LAYOUT_SAMPLED: int32 = 5;
+const ACCESS_SAMPLED: uint32 = 0x20;
 
 export struct BufferRest {
 	stages: uint32;
@@ -17,6 +21,7 @@ export struct TextureRest {
 
 export struct ImageBarrier {
 	image: uint64;
+	mip: int32;
 	aspect: uint32;
 	sourceAccess: uint32;
 	targetAccess: uint32;
@@ -33,6 +38,8 @@ struct BufferWrite {
 
 struct TextureWrite {
 	id: uint64;
+	mip: int32;
+	pass: int32;
 	stages: uint32;
 	access: uint32;
 	layout: int32;
@@ -41,7 +48,15 @@ struct TextureWrite {
 
 struct TextureCopy {
 	id: uint64;
+	mip: int32;
 	rest: TextureRest;
+}
+
+// The shader stages a level's last write was made visible to, when they are not every stage.
+struct TextureSeen {
+	id: uint64;
+	mip: int32;
+	stages: uint32;
 }
 
 export struct StateTracker {
@@ -49,6 +64,8 @@ export struct StateTracker {
 	copyBuffers: Vec<uint64>;
 	writtenTextures: Vec<TextureWrite>;
 	settledTextures: Vec<TextureWrite>;
+	seenTextures: Vec<TextureSeen>;
+	pass: int32;
 	copyTextures: Vec<TextureCopy>;
 	images: Vec<ImageBarrier>;
 	sourceStages: uint32;
@@ -63,6 +80,8 @@ export function newTracker(): StateTracker {
 		copyBuffers: [],
 		writtenTextures: [],
 		settledTextures: [],
+		seenTextures: [],
+		pass: 0,
 		copyTextures: [],
 		images: [],
 		sourceStages: 0,
@@ -86,30 +105,30 @@ function copiedBuffer(this t: StateTracker, id: uint64): int32 {
 	return -1;
 }
 
-function writtenTexture(this t: StateTracker, id: uint64): int32 {
+function writtenTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
 	for (let i: int32 = 0; i < t.writtenTextures.length; i++) {
-		if (t.writtenTextures[i].id == id) { return i; }
+		if (t.writtenTextures[i].id == id && t.writtenTextures[i].mip == mip) { return i; }
 	}
 	return -1;
 }
 
-function settledTexture(this t: StateTracker, id: uint64): int32 {
+function settledTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
 	for (let i: int32 = 0; i < t.settledTextures.length; i++) {
-		if (t.settledTextures[i].id == id) { return i; }
+		if (t.settledTextures[i].id == id && t.settledTextures[i].mip == mip) { return i; }
 	}
 	return -1;
 }
 
-function restingAccess(ref t: StateTracker, id: uint64): uint32 {
-	const settled = t.settledTexture(id);
+function restingAccess(ref t: StateTracker, id: uint64, mip: int32): uint32 {
+	const settled = t.settledTexture(id, mip);
 	if (settled < 0) { return 0; }
 	t.sourceStages |= t.settledTextures[settled].stages;
 	return t.settledTextures[settled].access;
 }
 
-function copiedTexture(this t: StateTracker, id: uint64): int32 {
+function copiedTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
 	for (let i: int32 = 0; i < t.copyTextures.length; i++) {
-		if (t.copyTextures[i].id == id) { return i; }
+		if (t.copyTextures[i].id == id && t.copyTextures[i].mip == mip) { return i; }
 	}
 	return -1;
 }
@@ -117,6 +136,7 @@ function copiedTexture(this t: StateTracker, id: uint64): int32 {
 function addImageBarrier(
 	ref t: StateTracker,
 	image: uint64,
+	mip: int32,
 	aspect: uint32,
 	sourceAccess: uint32,
 	targetAccess: uint32,
@@ -125,6 +145,7 @@ function addImageBarrier(
 ): void {
 	t.images.push({
 		image: image,
+		mip: mip,
 		aspect: aspect,
 		sourceAccess: sourceAccess,
 		targetAccess: targetAccess,
@@ -136,6 +157,7 @@ function addImageBarrier(
 function textureDependency(
 	ref t: StateTracker,
 	image: uint64,
+	mip: int32,
 	aspect: uint32,
 	sourceAccess: uint32,
 	targetAccess: uint32,
@@ -143,7 +165,7 @@ function textureDependency(
 	newLayout: int32,
 ): void {
 	if (oldLayout != newLayout) {
-		addImageBarrier(t, image, aspect, sourceAccess, targetAccess, oldLayout, newLayout);
+		addImageBarrier(t, image, mip, aspect, sourceAccess, targetAccess, oldLayout, newLayout);
 		return;
 	}
 	t.sourceAccess |= sourceAccess;
@@ -171,13 +193,14 @@ export function writeToBuffer(ref t: StateTracker, id: uint64, rest: BufferRest,
 export function writeToTexture(
 	ref t: StateTracker,
 	id: uint64,
+	mip: int32,
 	rest: TextureRest,
 	stages: uint32,
 	access: uint32,
 	layout: int32,
 ): void {
-	const written = t.writtenTexture(id);
-	const copied = t.copiedTexture(id);
+	const written = t.writtenTexture(id, mip);
+	const copied = t.copiedTexture(id, mip);
 	let sourceAccess: uint32 = 0;
 	let oldLayout = rest.layout;
 	if (written >= 0) {
@@ -191,11 +214,14 @@ export function writeToTexture(
 		t.copyTextures.splice(copied, 1);
 	} else {
 		t.sourceStages |= rest.stages;
-		if (oldLayout != layout) { sourceAccess = restingAccess(t, id); }
+		if (oldLayout != layout) { sourceAccess = restingAccess(t, id, mip); }
 	}
 	t.targetStages |= stages;
-	textureDependency(t, id, rest.aspect, sourceAccess, access, oldLayout, layout);
-	t.writtenTextures.push({ id: id, stages: stages, access: access, layout: layout, rest: rest });
+	textureDependency(t, id, mip, rest.aspect, sourceAccess, access, oldLayout, layout);
+	t.writtenTextures.push({ id: id, mip: mip, pass: t.pass, stages: stages, access: access, layout: layout, rest: rest });
+	for (let i: int32 = t.seenTextures.length - 1; i >= 0; i--) {
+		if (t.seenTextures[i].id == id && t.seenTextures[i].mip == mip) { t.seenTextures.splice(i, 1); }
+	}
 }
 
 export function readFromBuffer(ref t: StateTracker, id: uint64, stages: uint32, access: uint32): void {
@@ -220,13 +246,14 @@ export function copyFromBuffer(ref t: StateTracker, id: uint64): void {
 export function readFromTexture(
 	ref t: StateTracker,
 	id: uint64,
+	mip: int32,
 	rest: TextureRest,
 	stages: uint32,
 	access: uint32,
 	layout: int32,
 ): void {
-	const written = t.writtenTexture(id);
-	const copied = t.copiedTexture(id);
+	const written = t.writtenTexture(id, mip);
+	const copied = t.copiedTexture(id, mip);
 	let sourceAccess: uint32 = 0;
 	let oldLayout = rest.layout;
 	if (written >= 0) {
@@ -240,25 +267,64 @@ export function readFromTexture(
 		t.copyTextures.splice(copied, 1);
 	} else if (oldLayout != layout) {
 		t.sourceStages |= rest.stages;
-		sourceAccess = restingAccess(t, id);
+		sourceAccess = restingAccess(t, id, mip);
 	}
 	t.targetStages |= stages;
-	textureDependency(t, id, rest.aspect, sourceAccess, access, oldLayout, layout);
+	textureDependency(t, id, mip, rest.aspect, sourceAccess, access, oldLayout, layout);
 }
 
-export function copyFromTexture(ref t: StateTracker, id: uint64, rest: TextureRest): void {
-	readFromTexture(t, id, rest, STAGE_TRANSFER, ACCESS_TRANSFER_READ, LAYOUT_TRANSFER_SRC);
-	t.copyTextures.push({ id: id, rest: rest });
+// Dawn's rule (TextureVk.cpp:957-1070 @da6952f30): a sampled level's barrier waits only in the shader
+// stages that read it, and a later read in another stage extends the last one's. False when the open
+// pass draws into one of the levels.
+export function sampleTexture(ref t: StateTracker, id: uint64, firstMip: int32, mipCount: int32, rest: TextureRest, stages: uint32): boolean {
+	for (let i: int32 = t.writtenTextures.length - 1; i >= 0; i--) {
+		const write = t.writtenTextures[i];
+		if (write.id != id || write.mip < firstMip || write.mip >= firstMip + mipCount) { continue; }
+		if (write.pass == t.pass && write.layout != LAYOUT_GENERAL) { return false; }
+		readFromTexture(t, id, write.mip, rest, stages, ACCESS_SAMPLED, rest.layout);
+		t.seenTextures.push({ id: id, mip: write.mip, stages: stages });
+	}
+	for (let i: int32 = 0; i < t.seenTextures.length; i++) {
+		const seen = t.seenTextures[i];
+		if (seen.id != id || seen.mip < firstMip || seen.mip >= firstMip + mipCount || (stages & ~seen.stages) == 0) { continue; }
+		t.sourceStages |= seen.stages;
+		t.targetStages |= stages;
+		t.sourceAccess |= ACCESS_SAMPLED;
+		t.targetAccess |= ACCESS_SAMPLED;
+		t.seenTextures[i].stages |= stages;
+	}
+	return true;
+}
+
+export function holdsWrite(this t: StateTracker, id: uint64): boolean {
+	for (const write of t.writtenTextures) {
+		if (write.id == id) { return true; }
+	}
+	return false;
+}
+
+export function forgetTexture(ref t: StateTracker, id: uint64): void {
+	for (let i: int32 = t.writtenTextures.length - 1; i >= 0; i--) {
+		if (t.writtenTextures[i].id == id) { t.writtenTextures.splice(i, 1); }
+	}
+	for (let i: int32 = t.seenTextures.length - 1; i >= 0; i--) {
+		if (t.seenTextures[i].id == id) { t.seenTextures.splice(i, 1); }
+	}
+}
+
+export function copyFromTexture(ref t: StateTracker, id: uint64, mip: int32, rest: TextureRest): void {
+	readFromTexture(t, id, mip, rest, STAGE_TRANSFER, ACCESS_TRANSFER_READ, LAYOUT_TRANSFER_SRC);
+	t.copyTextures.push({ id: id, mip: mip, rest: rest });
 }
 
 export function acquireTexture(ref t: StateTracker, id: uint64, rest: TextureRest): void {
-	t.writtenTextures.push({ id: id, stages: rest.stages, access: 0, layout: LAYOUT_UNDEFINED, rest: rest });
+	t.writtenTextures.push({ id: id, mip: 0, pass: t.pass, stages: rest.stages, access: 0, layout: LAYOUT_UNDEFINED, rest: rest });
 }
 
 export function initTexture(ref t: StateTracker, id: uint64, rest: TextureRest, stages: uint32, access: uint32, layout: int32): void {
 	t.targetStages |= stages;
-	addImageBarrier(t, id, rest.aspect, 0, access, LAYOUT_UNDEFINED, layout);
-	t.writtenTextures.push({ id: id, stages: stages, access: access, layout: layout, rest: rest });
+	addImageBarrier(t, id, ALL_MIPS, rest.aspect, 0, access, LAYOUT_UNDEFINED, layout);
+	t.writtenTextures.push({ id: id, mip: ALL_MIPS, pass: t.pass, stages: stages, access: access, layout: layout, rest: rest });
 }
 
 export function pending(this t: StateTracker): boolean {
@@ -274,6 +340,18 @@ export function cleared(ref t: StateTracker): void {
 	t.settledTextures.length = 0;
 }
 
+export function endPassKeepingSampled(ref t: StateTracker): void {
+	let kept: Vec<TextureWrite> = [];
+	let settling: Vec<TextureWrite> = [];
+	for (const write of t.writtenTextures) {
+		if (write.rest.layout == LAYOUT_SAMPLED) { kept.push(write); } else { settling.push(write); }
+	}
+	t.writtenTextures = settling;
+	endPass(t);
+	t.writtenTextures = kept;
+	t.pass += 1;
+}
+
 export function endPass(ref t: StateTracker): void {
 	for (const write of t.writtenBuffers) {
 		t.sourceStages |= write.stages;
@@ -286,7 +364,7 @@ export function endPass(ref t: StateTracker): void {
 	for (const write of t.writtenTextures) {
 		t.sourceStages |= write.stages;
 		t.targetStages |= write.rest.stages;
-		textureDependency(t, write.id, write.rest.aspect, write.access, write.rest.access, write.layout, write.rest.layout);
+		textureDependency(t, write.id, write.mip, write.rest.aspect, write.access, write.rest.access, write.layout, write.rest.layout);
 		if (write.layout == write.rest.layout) { t.settledTextures.push(write); }
 	}
 	t.writtenTextures.length = 0;
@@ -294,7 +372,7 @@ export function endPass(ref t: StateTracker): void {
 		if (copy.rest.layout != LAYOUT_TRANSFER_SRC) {
 			t.sourceStages |= STAGE_TRANSFER;
 			t.targetStages |= copy.rest.stages;
-			addImageBarrier(t, copy.id, copy.rest.aspect, 0, copy.rest.access, LAYOUT_TRANSFER_SRC, copy.rest.layout);
+			addImageBarrier(t, copy.id, copy.mip, copy.rest.aspect, 0, copy.rest.access, LAYOUT_TRANSFER_SRC, copy.rest.layout);
 		}
 	}
 	t.copyTextures.length = 0;

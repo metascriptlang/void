@@ -339,6 +339,7 @@ export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURende
 
 export function endPass(): void {
 	pass.endRenderPass();
+	ran("endPass", resources.flushAhead(r));
 	endTimestamps();
 	resources.settle(r);
 	ran("endPass", resources.passEnded(r));

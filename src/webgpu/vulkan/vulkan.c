@@ -1455,7 +1455,7 @@ int32_t vulkanQueueStream(uint32_t on) {
 	return VULKAN_OK;
 }
 
-int32_t vulkanBarrierImage(uint64_t image, uint32_t aspect, uint32_t sourceAccess, uint32_t targetAccess, int32_t oldLayout, int32_t newLayout) {
+int32_t vulkanBarrierImage(uint64_t image, int32_t mip, uint32_t aspect, uint32_t sourceAccess, uint32_t targetAccess, int32_t oldLayout, int32_t newLayout) {
 	if (s_imageBarrierCount == s_imageBarrierCapacity) {
 		uint32_t capacity = s_imageBarrierCapacity > 0 ? s_imageBarrierCapacity * 2 : 16;
 		VkImageMemoryBarrier *grown = realloc(s_imageBarriers, sizeof *grown * capacity);
@@ -1474,8 +1474,8 @@ int32_t vulkanBarrierImage(uint64_t image, uint32_t aspect, uint32_t sourceAcces
 	barrier->dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier->image = HANDLE_IN(VkImage, image);
 	barrier->subresourceRange.aspectMask = aspect;
-	barrier->subresourceRange.baseMipLevel = 0;
-	barrier->subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
+	barrier->subresourceRange.baseMipLevel = mip < 0 ? 0 : (uint32_t)mip;
+	barrier->subresourceRange.levelCount = mip < 0 ? VK_REMAINING_MIP_LEVELS : 1;
 	barrier->subresourceRange.baseArrayLayer = 0;
 	barrier->subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
 	return VULKAN_OK;

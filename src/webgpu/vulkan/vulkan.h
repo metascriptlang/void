@@ -184,7 +184,7 @@ int32_t vulkanSamplerCreate(
 	uint64_t *sampler);
 void vulkanSamplerDestroy(uint64_t sampler);
 
-int32_t vulkanBarrierImage(uint64_t image, uint32_t aspect, uint32_t sourceAccess, uint32_t targetAccess, int32_t oldLayout, int32_t newLayout);
+int32_t vulkanBarrierImage(uint64_t image, int32_t mip, uint32_t aspect, uint32_t sourceAccess, uint32_t targetAccess, int32_t oldLayout, int32_t newLayout);
 int32_t vulkanBarrierFlush(uint32_t sourceStages, uint32_t targetStages, uint32_t sourceAccess, uint32_t targetAccess);
 int32_t vulkanQueueStream(uint32_t on);
 

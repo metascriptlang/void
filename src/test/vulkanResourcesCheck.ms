@@ -24,6 +24,7 @@ import {
 } from "../webgpu/vulkan/conv";
 import {
 	ACCESS_TRANSFER_READ,
+	ALL_MIPS,
 	LAYOUT_TRANSFER_SRC,
 	LAYOUT_UNDEFINED,
 	STAGE_TRANSFER,
@@ -31,9 +32,13 @@ import {
 	copyFromBuffer,
 	copyFromTexture,
 	endPass,
+	endPassKeepingSampled,
+	forgetTexture,
+	holdsWrite,
 	initTexture,
 	newTracker,
 	readFromTexture,
+	sampleTexture,
 	writeToBuffer,
 	writeToTexture,
 } from "../webgpu/vulkan/tracker";
@@ -101,13 +106,13 @@ test "a new texture goes from undefined to transfer-dst for its zero fill, and a
 	let t = newTracker();
 	const rest = textureRest(sampled(), ASPECT_COLOR);
 	initTexture(t, 5, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
-	assert t.images.length == 1;
+	assert t.images.length == 1 && t.images[0].mip == ALL_MIPS;
 	assert t.images[0].oldLayout == LAYOUT_UNDEFINED && t.images[0].newLayout == LAYOUT_TRANSFER_DST;
 	assert t.images[0].sourceAccess == 0 && t.images[0].targetAccess == ACCESS_TRANSFER_WRITE;
 	assert t.sourceStages == 0 && t.targetStages == STAGE_TRANSFER;
 	assert t.writtenTextures.length == 1;
 	cleared(t);
-	copyFromTexture(t, 5, rest);
+	copyFromTexture(t, 5, ALL_MIPS, rest);
 	assert t.sourceStages == STAGE_TRANSFER;
 	assert t.images[0].oldLayout == LAYOUT_TRANSFER_DST && t.images[0].newLayout == LAYOUT_TRANSFER_SRC;
 	assert t.images[0].sourceAccess == ACCESS_TRANSFER_WRITE && t.images[0].targetAccess == ACCESS_TRANSFER_READ;
@@ -117,11 +122,11 @@ test "a copy that leaves a target's layout before the flush carries the attachme
 	let t = newTracker();
 	const rest = textureRest((GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32), ASPECT_COLOR);
 	assert rest.layout == LAYOUT_COLOR_ATTACHMENT;
-	writeToTexture(t, 5, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
+	writeToTexture(t, 5, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
 	cleared(t);
 	endPass(t);
 	assert t.images.length == 0;
-	copyFromTexture(t, 5, rest);
+	copyFromTexture(t, 5, 0, rest);
 	assert t.images.length == 1;
 	assert t.images[0].oldLayout == LAYOUT_COLOR_ATTACHMENT && t.images[0].newLayout == LAYOUT_TRANSFER_SRC;
 	assert t.images[0].sourceAccess == ACCESS_COLOR_ATTACHMENT_WRITE;
@@ -131,11 +136,11 @@ test "a copy that leaves a target's layout before the flush carries the attachme
 test "after a flush the settled write is gone, so a copy leaves the resting layout from its reads" {
 	let t = newTracker();
 	const rest = textureRest((GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32), ASPECT_COLOR);
-	writeToTexture(t, 5, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
+	writeToTexture(t, 5, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
 	cleared(t);
 	endPass(t);
 	cleared(t);
-	copyFromTexture(t, 5, rest);
+	copyFromTexture(t, 5, 0, rest);
 	assert t.images.length == 1;
 	assert t.images[0].sourceAccess == 0;
 	assert t.sourceStages == rest.stages;
@@ -144,23 +149,85 @@ test "after a flush the settled write is gone, so a copy leaves the resting layo
 test "a layout change on a read waits on the stages it leaves" {
 	let t = newTracker();
 	const rest = textureRest(sampled(), ASPECT_COLOR);
-	copyFromTexture(t, 5, rest);
+	copyFromTexture(t, 5, 0, rest);
 	assert t.sourceStages == rest.stages;
 	assert t.targetStages == STAGE_TRANSFER;
 	cleared(t);
-	readFromTexture(t, 5, rest, rest.stages, rest.access, rest.layout);
+	readFromTexture(t, 5, 0, rest, rest.stages, rest.access, rest.layout);
 	assert t.sourceStages == STAGE_TRANSFER;
 	assert t.images[0].oldLayout == LAYOUT_TRANSFER_SRC && t.images[0].newLayout == LAYOUT_SHADER_READ_ONLY;
 	cleared(t);
-	readFromTexture(t, 5, rest, rest.stages, rest.access, rest.layout);
+	readFromTexture(t, 5, 0, rest, rest.stages, rest.access, rest.layout);
 	assert t.sourceStages == 0;
 	assert t.images.length == 0;
+}
+
+function target(): int32 {
+	return (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.TEXTURE_BINDING as int32);
+}
+
+test "a target a later pass samples waits only in the stage that samples it, and a later vertex read extends the fragment read" {
+	let t = newTracker();
+	const rest = textureRest(target(), ASPECT_COLOR);
+	writeToTexture(t, 5, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
+	cleared(t);
+	endPassKeepingSampled(t);
+	assert !t.pending();
+	assert sampleTexture(t, 5, 0, 1, rest, STAGE_FRAGMENT_SHADER);
+	assert t.sourceStages == STAGE_COLOR_ATTACHMENT_OUTPUT && t.targetStages == STAGE_FRAGMENT_SHADER;
+	assert t.images.length == 1;
+	assert t.images[0].oldLayout == LAYOUT_COLOR_ATTACHMENT && t.images[0].newLayout == LAYOUT_SHADER_READ_ONLY;
+	assert t.images[0].sourceAccess == ACCESS_COLOR_ATTACHMENT_WRITE && t.images[0].targetAccess == ACCESS_SHADER_READ;
+	cleared(t);
+	assert sampleTexture(t, 5, 0, 1, rest, STAGE_FRAGMENT_SHADER);
+	assert !t.pending();
+	assert sampleTexture(t, 5, 0, 1, rest, STAGE_VERTEX_SHADER);
+	assert t.sourceStages == STAGE_FRAGMENT_SHADER && t.targetStages == STAGE_VERTEX_SHADER;
+	assert t.images.length == 0 && t.targetAccess == ACCESS_SHADER_READ;
+	cleared(t);
+	assert sampleTexture(t, 5, 0, 1, rest, STAGE_VERTEX_SHADER);
+	assert !t.pending();
+}
+
+test "a pass draws mip 2 while it samples mip 1 of the same image, and may not sample the mip it draws" {
+	let t = newTracker();
+	const rest = textureRest(target(), ASPECT_COLOR);
+	writeToTexture(t, 5, 1, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
+	assert t.images.length == 1 && t.images[0].mip == 1;
+	cleared(t);
+	endPassKeepingSampled(t);
+	writeToTexture(t, 5, 2, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
+	cleared(t);
+	assert sampleTexture(t, 5, 1, 1, rest, STAGE_FRAGMENT_SHADER);
+	assert t.images.length == 1 && t.images[0].mip == 1;
+	assert t.images[0].oldLayout == LAYOUT_COLOR_ATTACHMENT && t.images[0].newLayout == LAYOUT_SHADER_READ_ONLY;
+	assert !sampleTexture(t, 5, 0, 3, rest, STAGE_FRAGMENT_SHADER);
+	cleared(t);
+	endPassKeepingSampled(t);
+	assert sampleTexture(t, 5, 0, 3, rest, STAGE_FRAGMENT_SHADER);
+	assert t.images.length == 1 && t.images[0].mip == 2;
+	assert !t.holdsWrite(5);
+}
+
+test "a target no pass sampled settles for every stage at the submit, and a destroyed one leaves the tracker" {
+	let t = newTracker();
+	const rest = textureRest(target(), ASPECT_COLOR);
+	writeToTexture(t, 5, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
+	writeToTexture(t, 6, 0, rest, STAGE_COLOR_ATTACHMENT_OUTPUT, ACCESS_COLOR_ATTACHMENT_WRITE, LAYOUT_COLOR_ATTACHMENT);
+	cleared(t);
+	endPassKeepingSampled(t);
+	forgetTexture(t, 6);
+	assert t.holdsWrite(5) && !t.holdsWrite(6);
+	endPass(t);
+	assert t.images.length == 1 && t.images[0].image == 5;
+	assert (t.targetStages & SHADER_STAGES) == SHADER_STAGES;
+	assert !t.holdsWrite(5);
 }
 
 test "endPass returns a copied-from texture to its rest after the transfer" {
 	let t = newTracker();
 	const rest = textureRest(sampled(), ASPECT_COLOR);
-	copyFromTexture(t, 5, rest);
+	copyFromTexture(t, 5, 0, rest);
 	cleared(t);
 	endPass(t);
 	assert t.sourceStages == STAGE_TRANSFER;

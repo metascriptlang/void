@@ -55,6 +55,8 @@ import {
 } from "./memory";
 import { DescriptorCache, closeDescriptors, finishDeallocations, newDescriptorCache } from "./descriptor";
 import {
+	closeAhead,
+	recordAhead,
 	CommandQueue,
 	closeQueue,
 	closedQueue,
@@ -107,6 +109,8 @@ import {
 	copyFromBuffer,
 	copyFromTexture,
 	endPass,
+	endPassKeepingSampled,
+	forgetTexture,
 	initTexture,
 	newTracker,
 	writeToBuffer,
@@ -460,6 +464,7 @@ function flushTracker(ref t: StateTracker): Result<void, ResourceError> {
 	for (const barrier of t.images) {
 		const code = vulkanBarrierImage(
 			barrier.image,
+			barrier.mip,
 			barrier.aspect,
 			barrier.sourceAccess,
 			barrier.targetAccess,
@@ -474,6 +479,13 @@ function flushTracker(ref t: StateTracker): Result<void, ResourceError> {
 	const code = vulkanBarrierFlush(t.sourceStages, t.targetStages, t.sourceAccess, t.targetAccess);
 	cleared(t);
 	return checked(code);
+}
+
+export function flushAhead(ref r: VulkanResources): Result<void, ResourceError> {
+	recordAhead(r.commandQueue);
+	const flushed = flush(r);
+	const closed = checked(closeAhead(r.commandQueue));
+	return flushed.ok ? closed : flushed;
 }
 
 function queued(ref r: VulkanResources, recorded: Result<void, ResourceError>): Result<void, ResourceError> {
@@ -732,7 +744,7 @@ export function presentSwapchain(ref r: VulkanResources, image: uint64): void {
 }
 
 export function settle(ref r: VulkanResources): void {
-	endPass(r.tracker);
+	endPassKeepingSampled(r.tracker);
 	if (r.acquired != 0) {
 		acquireTexture(r.tracker, r.acquired, swapchainRest());
 		r.acquired = 0;
@@ -770,6 +782,7 @@ export function destroyBuffer(ref r: VulkanResources, id: uint32): void {
 
 export function destroyTexture(ref r: VulkanResources, id: uint32): void {
 	const index = textureRecords.slotIndex(id);
+	forgetTexture(r.tracker, r.textures[index].native);
 	retire(r, RetiredKind.Image, r.textures[index].native, r.textures[index].memory);
 	vacate(r.textures, id);
 }
@@ -1001,7 +1014,7 @@ function recordBufferToImage(
 	size: GPUExtent3D,
 ): Result<void, ResourceError> {
 	copyFromBuffer(t, buffer);
-	writeToTexture(t, native.native, native.rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
+	writeToTexture(t, native.native, destination.mipLevel, native.rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
 	try flushTracker(t);
 	return copyImageBuffer(buffer, offset, bytesPerRow, texelBytes, rowsPerImage, texture, native, destination, size, true);
 }
@@ -1043,6 +1056,7 @@ export function writeTexture<T>(
 		try mappedWrite(r, staged.memory, at, data, dataOffset, rowBytes, sourcePitch as uint64, rows);
 	}
 	const native = r.textures[slotOf(texture.id)];
+	if (r.tracker.holdsWrite(native.native)) { try submit(r); }
 	try checked(streamOpen(r.commandQueue));
 	return queued(r, recordBufferToImage(
 		r.queue,
@@ -1091,7 +1105,7 @@ export function copyTextureToBuffer(
 		stop(`copyTextureToBuffer into GPUBuffer ${destination.buffer.id}, a transient buffer whose bytes only writeBuffer sets`);
 	}
 	const native = r.textures[slotOf(texture.id)];
-	copyFromTexture(r.tracker, native.native, native.rest);
+	copyFromTexture(r.tracker, native.native, source.mipLevel, native.rest);
 	writeToBuffer(r.tracker, r.buffers[target].native, r.buffers[target].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
 	try flush(r);
 	try copyImageBuffer(r.buffers[target].native, destination.offset, bytesPerRow, texelBytes, rowsPerImage, texture, native, source, size, false);
@@ -1115,14 +1129,14 @@ export function copyTextureToTexture(
 	size: GPUExtent3D,
 ): Result<void, ResourceError> {
 	if (source.texture.id == destination.texture.id) {
-		stop(`copyTextureToTexture within GPUTexture ${source.texture.id} is not built on Vulkan: the tracker keeps one layout per image`);
+		stop(`copyTextureToTexture within GPUTexture ${source.texture.id} is not built on Vulkan`);
 	}
 	const fromRecord = textureRecords.record(source.texture.id);
 	const toRecord = textureRecords.record(destination.texture.id);
 	const from = r.textures[slotOf(fromRecord.id)];
 	const to = r.textures[slotOf(toRecord.id)];
-	copyFromTexture(r.tracker, from.native, from.rest);
-	writeToTexture(r.tracker, to.native, to.rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
+	copyFromTexture(r.tracker, from.native, source.mipLevel, from.rest);
+	writeToTexture(r.tracker, to.native, destination.mipLevel, to.rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
 	try flush(r);
 	const images = size.depthOrArrayLayers;
 	return checked(vulkanCopyImage(

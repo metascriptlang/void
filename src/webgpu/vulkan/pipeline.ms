@@ -43,6 +43,7 @@ import {
 	indexType,
 	inputRate,
 	pipelineCompare,
+	samplingStages,
 	shaderStages,
 	sourceFactor,
 	stencilOp,
@@ -60,7 +61,7 @@ import {
 	rememberPass,
 	unusedColorKeyWords,
 } from "./pass";
-import { readFromBuffer, readFromTexture, writeToBuffer, writeToTexture } from "./tracker";
+import { readFromBuffer, sampleTexture, writeToBuffer, writeToTexture } from "./tracker";
 import {
 	FRAME_SLOTS,
 	NO_ALLOCATION,
@@ -154,7 +155,10 @@ struct PipelineNative {
 struct GroupAccess {
 	kind: BindingKind;
 	writable: boolean;
+	stages: uint32;
 	id: uint32;
+	firstMip: int32;
+	mipCount: int32;
 }
 
 struct BindGroupNative {
@@ -564,7 +568,7 @@ export function createBindGroup(
 		let offset: uint64 = 0;
 		let slice: uint64 = 0;
 		let range: uint64 = 0;
-		let access: GroupAccess = { kind: binding.kind, writable: binding.writable, id: 0 };
+		let access: GroupAccess = { kind: binding.kind, writable: binding.writable, stages: samplingStages(binding.stages), id: 0, firstMip: 0, mipCount: 0 };
 		if (binding.kind == BindingKind.Uniform || binding.kind == BindingKind.StorageBuffer) {
 			const b = slotOf(entry.buffer.id);
 			range = binding.kind == BindingKind.Uniform ? binding.size as uint64 : entryBytes(entry, bufferRecords.slots[b].size) as uint64;
@@ -581,6 +585,8 @@ export function createBindGroup(
 			imageLayout = binding.kind == BindingKind.Texture ? LAYOUT_SHADER_READ_ONLY : LAYOUT_GENERAL;
 			handle = r.views[slotOf(entry.textureView.id)].binding;
 			access.id = view.texture;
+			access.firstMip = view.baseMip;
+			access.mipCount = view.mipCount;
 		}
 		words.push(binding.binding as uint32);
 		words.push(descriptorType(binding.kind));
@@ -665,6 +671,7 @@ function applyBindings(ref p: VulkanPipelines, ref r: VulkanResources): void {
 		const native = p.bindGroups[slotOf(id)];
 		if (p.bound.compute) { accessGroup(r, native); }
 		if (!relayout && !p.bound.dirty[g]) { continue; }
+		if (!p.bound.compute) { sampleGroup(r, native); }
 		const dynamics = g == GPU_UNIFORM_GROUP ? bindGroupRecords.slots[slotOf(id)].dynamicCount : 0;
 		const odd = r.frames % FRAME_SLOTS == 1;
 		commanded(vulkanCmdBindSet(
@@ -678,6 +685,20 @@ function applyBindings(ref p: VulkanPipelines, ref r: VulkanResources): void {
 		p.bound.dirty[g] = false;
 	}
 	p.bound.appliedLayout = layout;
+}
+
+function sampleAccess(ref r: VulkanResources, access: GroupAccess): void {
+	const index = slotOf(access.id);
+	const native = r.textures[index].native;
+	if (!sampleTexture(r.tracker, native, access.firstMip, access.mipCount, r.textures[index].rest, access.stages)) {
+		stop(`a draw samples GPUTexture ${access.id} at a mip level its own render pass draws into`);
+	}
+}
+
+function sampleGroup(ref r: VulkanResources, group: BindGroupNative): void {
+	for (let a = 0; a < group.accessCount; a++) {
+		if (group.accesses[a].kind == BindingKind.Texture) { sampleAccess(r, group.accesses[a]); }
+	}
 }
 
 function accessGroup(ref r: VulkanResources, group: BindGroupNative): void {
@@ -694,9 +715,9 @@ function accessGroup(ref r: VulkanResources, group: BindGroupNative): void {
 		}
 		const texture = r.textures[slotOf(access.id)];
 		if (access.kind == BindingKind.Texture) {
-			readFromTexture(r.tracker, texture.native, texture.rest, texture.rest.stages, texture.rest.access, texture.rest.layout);
+			sampleAccess(r, access);
 		} else {
-			writeToTexture(r.tracker, texture.native, texture.rest, STAGE_COMPUTE_SHADER, ACCESS_SHADER_READ | ACCESS_SHADER_WRITE, LAYOUT_GENERAL);
+			writeToTexture(r.tracker, texture.native, access.firstMip, texture.rest, STAGE_COMPUTE_SHADER, ACCESS_SHADER_READ | ACCESS_SHADER_WRITE, LAYOUT_GENERAL);
 		}
 	}
 }

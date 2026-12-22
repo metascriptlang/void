@@ -16,7 +16,7 @@ import {
 	storeOp,
 } from "./conv";
 import { writeToTexture } from "./tracker";
-import { keepFramebuffer } from "./queue";
+import { keepFramebuffer, passBuffer } from "./queue";
 import { slotOf, textureRecords, viewRecords } from "../pool.ms";
 import {
 	ResourceError,
@@ -158,12 +158,12 @@ export function beginRenderPass(
 			const swapchain = r.textures[t];
 			resolveFormat = swapchain.info.native;
 			views.push(r.views[slotOf(attachment.view.id)].native);
-			writeToTexture(r.tracker, swapchain.native, swapchain.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
+			writeToTexture(r.tracker, swapchain.native, 0, swapchain.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
 		} else if (attachment.resolveTarget.id != 0) {
 			const resolve = r.textures[attached(`colorAttachments[${i}].resolveTarget`, attachment.resolveTarget.id)];
 			resolveFormat = resolve.info.native;
 			views.push(r.views[slotOf(attachment.resolveTarget.id)].native);
-			writeToTexture(r.tracker, resolve.native, resolve.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
+			writeToTexture(r.tracker, resolve.native, viewRecords.record(attachment.resolveTarget.id).baseMip, resolve.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
 		}
 		colorKeyWords(
 			key,
@@ -177,7 +177,7 @@ export function beginRenderPass(
 		clears.push(attachment.clearValue.g as float32);
 		clears.push(attachment.clearValue.b as float32);
 		clears.push(attachment.clearValue.a as float32);
-		writeToTexture(r.tracker, texture.native, texture.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
+		writeToTexture(r.tracker, texture.native, viewRecords.record(attachment.view.id).baseMip, texture.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
 	}
 	const depth = descriptor.depthStencilAttachment;
 	if (depth.view.id != 0) {
@@ -197,7 +197,7 @@ export function beginRenderPass(
 		views.push(r.views[slotOf(depth.view.id)].native);
 		clears.push(depth.depthClearValue);
 		clears.push((depth.stencilClearValue & 0xFF) as float32);
-		writeToTexture(r.tracker, texture.native, texture.rest, DEPTH_STAGES, DEPTH_ACCESS, LAYOUT_DEPTH_STENCIL_ATTACHMENT);
+		writeToTexture(r.tracker, texture.native, viewRecords.record(depth.view.id).baseMip, texture.rest, DEPTH_STAGES, DEPTH_ACCESS, LAYOUT_DEPTH_STENCIL_ATTACHMENT);
 	} else {
 		noDepthKeyWords(key);
 	}
@@ -207,6 +207,7 @@ export function beginRenderPass(
 		try checked(vulkanRenderPassCreate(key[0], key.length as uint32, native));
 		rememberPass(cache, key, native);
 	}
+	try checked(passBuffer(r.commandQueue));
 	let framebuffer: uint64 = 0;
 	try checked(vulkanPassBegin(
 		native,
