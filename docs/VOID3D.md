@@ -7110,11 +7110,21 @@ and 11-degree minimax polynomials (glam 0.30.10 `sse2/quat.rs:737-779`, `math.rs
 an M3 Max: 0.70 -> 0.17 ms, no component moved by more than 3.6e-7; `math3dCheck` holds it to the sines
 at every degree of a half turn.
 
-**A clip's tracks search their key times once (2026-12-22).** `sampleNear` tries the key the last track used
-before it searches, so tracks that share their key times search once; Fox.glb's Run has 21 tracks on one
-input accessor of 25 keys. Bevy searches per curve (`bevy_math` `curve/cores.rs:675-694` at `2bddbdfd7`); the
-result is the same. `sampleCost`, 1000 foxes at their own seeks, M3 Max under load, three runs: 2.20, 2.26, 2.40
--> 1.47, 1.48, 1.66 ms, sums equal. Not measured in a frame.
+**A skin asks whether its joints were written, not whether they differ (2026-12-23).** A pose kept a copy of every
+joint's world, 64 bytes each, to compare with. `syncWorld` now marks the pass that wrote a joint
+(`Scene3D.worldChanges`, `NodeFlag.Joint`), as Bevy marks a `GlobalTransform` changed
+(`bevy_transform/src/systems.rs:417` at `451aa55b1`), and the copy is gone. The mark is one line in `descend` on
+purpose: comparing or calling a helper there made trees with no joints up to 30% slower. A clip that writes a node
+the value it has is stopped in `setAnimatedLocal`, so a held pose costs no walk, skin or upload. The scratch of
+`samplePose` is the scene's, no longer one a pose. d87, `transform_hierarchy`, the best of eight runs, main -> this:
+large_tree 9.07 -> 8.94 ms, humanoids_active 11.67 -> 11.69.
+
+**A clip's tracks share one place among their keys (2026-12-23).** `spanAt` finds where a time falls among a
+track's keys, the search and the division, and `sampleIn` samples a curve there; `GltfPose` asks once for the
+tracks whose times are equal (`trackTimes`, compared at `bind`). Fox.glb's Run has 21 tracks on one input
+accessor of 25 keys. Bevy searches per curve (`bevy_math` `curve/cores.rs:675-694` at `2bddbdfd7`); the result is the
+same. 1000 foxes at their own seeks, `--release`, rtx, three runs, sums equal: 0.88, 0.80, 0.80 ms with the search
+alone shared -> 0.34, 0.34, 0.33 with the division shared too. A search a track had cost 1.4 times the first.
 
 **A draw of its own material asks once (2026-12-22).** `benchMaterials` at 60 x 60 draws 3600 materials of one
 program, and each was looked up in the program table about eight times a frame, asked which shader language the
@@ -7229,6 +7239,29 @@ across 7 configurations against 24 unique baselines**, zero frame-state growth o
 frames, and a 2,371,960-byte arm64 library. The only final skip was the physical-device run.
 The scene oracle also survives fault injection: reversing `local * parent` made 4 of its 16
 cases fail.
+
+### many_foxes and many_materials beside Bevy on D3D12 (2026-12-22)
+
+d87 (Radeon RX Vega, driver 22.20.27, D3D12) in a quiet window, Bevy `2bddbdfd7` release and void `d695c0e18`
+`--release`, 1920x1080, 4x MSAA, no vsync, 6 s of void and 12 s of Bevy a run, three interleaved rounds. Each number
+is the median of a run's one-second averages after two warm-up seconds.
+
+| Workload | void | Bevy |
+|---|---|---|
+| `many_materials`, 10 x 10 | 0.81, 0.64, 0.63 ms | 4.29, 3.26, 3.42 ms |
+| `many_materials --grid-size 60` | 16.4, 10.3, 11.0 ms | 55.2, 44.4, 42.6 ms |
+| `many_foxes`, 1000 | 6.20, 7.57, 8.16 ms | 5.21, 6.89, 7.02 ms |
+
+many_foxes trails by 10 to 19% and the CPU holds it: its passes take 3.5 ms of the GPU, while the phase run gives
+cpuFrame 7.68 ms, samplePose 2.16, skinSync 1.93, prepareFrame 1.47 and syncWorld 1.05. Bevy samples its clips on
+every thread (`bevy_animation/src/lib.rs:1029-1041`), void on one. At 60 x 60 void is CPU bound too, 1.6 ms of GPU
+under 11.0 ms of CPU for 7473 draws. A new executable's first run on Windows took up to 1200 ms a frame and is not
+a measurement.
+
+With the two changes of 2026-12-23 above, same exe settings: void 7.09, 6.91 and 7.08 ms against 8.50, 7.32 and 7.38
+before them and 6.82, 6.41 and 6.58 for Bevy, so it trails by 4 to 8%. The first of each comes from a run beside one
+other job, the rest from a quiet window whose stalled runs are left out: every arm met stalls there, up to 712 ms in
+void and 59 ms in Bevy, while Windows' indexer and Defender ran outside the queue.
 
 ### M8 delta
 
