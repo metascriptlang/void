@@ -31,7 +31,10 @@ useDraco();                                // once, for files with KHR_draco_mes
 // a texture already in the GPU's own blocks: smaller in memory, with its mips in the file
 loadImage(textureVariant({ bc: asset("./wall.bc.ktx2"), astc: asset("./wall.astc.ktx2"), other: asset("./wall.webp") }));
 
+loadImage("photos/4000x3000.jpg", { maxWidth: 400 });    // decoded to 400x300, 0.5 MB in place of 48
+
 imageCache().limitIdle(64 * 1048576);
+imageCache().clearIdle();                  // on a memory warning
 imageCache().evict("art/card.png");
 table.letGo();                             // frees what nothing draws
 await clearHttpFiles();                    // forgets every kept file
@@ -75,6 +78,7 @@ await config.loaded;                       // rejects with the entry's error
 | `requestFilesWith`: headers, cookies and the time a server may stay silent, by URL | three.js Loader.js:154, 194 @61de141; Babylon webRequest.ts:29; Godot http_request.cpp:128. The 30 s it takes by default are std's own for a native request |
 | A picture longer than the device's textures is drawn from a smaller copy and says so; its `width` and `height` stay the file's | three.js `resizeImage`, WebGLTextures.js:49-91; Babylon thinEngine.pure.ts:3366-3368 |
 | A JPEG or PNG stands as its Exif orientation says, natively too | Chrome's `createImageBitmap`, all eight compared; a WebP's is ignored, as there |
+| `maxWidth` and `maxHeight` of `loadImage`: the picture keeps its shape and is never enlarged, each size is an entry of its own, and an entry of the whole image serves every size. A KTX2 file is drawn as it is | Expo `ImageLoadOptions`, Image.types.ts:930-939 @cb88164; Flutter `ResizeImageKey`, image_provider.dart:801 @f101991 |
 | `data:` URLs, broken base64 refused | WHATWG fetch "data: URL processor"; eleven spellings compared with Chrome |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
 | A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
