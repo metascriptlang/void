@@ -1374,7 +1374,8 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	} else {
 		// CSS's inner corner keeps the outer arc's centre, an ellipse where its two sides differ. The
 		// circle above is centred in the inset rect, the same point only while all four sides match.
-		if (borders.x != borders.y || borders.y != borders.z || borders.z != borders.w) {
+		if (!unrounded &&
+			(borders.x != borders.y || borders.y != borders.z || borders.z != borders.w)) {
 			const sides = vec2f(p.x < 0.0 ? borders.x : borders.z, p.y < 0.0 ? borders.y : borders.w);
 			const arc = min(r, min(halfBox.x, halfBox.y));
 			const q = abs(p) - (halfBox - vec2f(arc));
