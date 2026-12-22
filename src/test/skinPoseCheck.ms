@@ -1,4 +1,5 @@
 import { approx } from "./helpers";
+import { storedJoint } from "./drawHelpers";
 import { identity, translation, Mat4 } from "../math/math3d";
 import { DrawContext } from "../void3d/draw";
 import {
@@ -26,10 +27,10 @@ test "skin pose palette uses parent world and IBM, not another mesh model transf
 	assert pose.value.syncSkinPose().ok;
 	assert pose.value.ready;
 	assert approx(pose.value.worlds[0].m41, 12.0);
-	assert approx(pose.value.blocks[0][3], 10.0);
+	assert approx(storedJoint(pose.value, 0, 3), 10.0);
 	setLocal(scene, actor, { ...Transform3D.identity(), position: { x: 20.0, y: 0.0, z: 0.0 } });
 	assert pose.value.syncSkinPose().ok;
-	assert approx(pose.value.blocks[0][3], 20.0);
+	assert approx(storedJoint(pose.value, 0, 3), 20.0);
 }
 
 test "instances own palette outputs even when definitions and materials are shared" {
@@ -47,8 +48,8 @@ test "instances own palette outputs even when definitions and materials are shar
 	if (!first.ok || !second.ok) { return; }
 	assert first.value.syncSkinPose().ok;
 	assert second.value.syncSkinPose().ok;
-	assert approx(first.value.blocks[0][3], 0.0);
-	assert approx(second.value.blocks[0][3], 5.0);
+	assert approx(storedJoint(first.value, 0, 3), 0.0);
+	assert approx(storedJoint(second.value, 0, 3), 5.0);
 	assert first.value.jointMatrices[0].m41 == 0 && second.value.jointMatrices[0].m41 == 5;
 	setLocal(scene, a, { ...Transform3D.identity(), position: { x: 3.0, y: 0.0, z: 0.0 } });
 	assert first.value.syncSkinPose().ok;
@@ -75,11 +76,11 @@ test "a failed later palette publishes neither earlier palette nor pending joint
 	assert !failed.ok;
 	if (!failed.ok) { assert failed.error == SkinPoseError.Palette; }
 	assert !pose.value.ready;
-	assert pose.value.blocks[0][3] == 0.0 && pose.value.worlds[0].m41 == 0.0;
+	assert storedJoint(pose.value, 0, 3) == 0.0 && pose.value.worlds[0].m41 == 0.0;
 	assert pose.value.jointMatrices[0].m41 == 0;
 	pose.value.inverseBindMatrices[1] = identity();
 	assert pose.value.syncSkinPose().ok;
-	assert pose.value.jointMatrices[0].m41 == 7 && pose.value.blocks[0][3] == 7;
+	assert pose.value.jointMatrices[0].m41 == 7 && storedJoint(pose.value, 0, 3) == 7;
 }
 
 test "stale joint ids invalidate the pose before a recycled node can be read" {

@@ -2237,6 +2237,7 @@ export function syncSceneSkinGeometry(scene: Scene3D): Result<int32, SkinGeometr
 	if (scene.skinNodes < 0) { return Result.err(SkinGeometryError.Shape); }
 	if (scene.skinNodes == 0) { return Result.ok(0); }
 	const _synced: int32 = syncWorld(scene);
+	let published: int32 = 0;
 	for (let i = 0; i < scene.meshes.length; i++) {
 		const geometry = scene.meshes[i].skinGeometry;
 		if (geometry === null) { continue; }
@@ -2249,18 +2250,12 @@ export function syncSceneSkinGeometry(scene: Scene3D): Result<int32, SkinGeometr
 		if (moved && !geometry.pose.syncSkinPose().ok) {
 			return Result.err(SkinGeometryError.Pose);
 		}
-		const _posed: float64 = endStep(STEP_SKIN_POSE, moveStart);
-	}
-	const boundsStart: float64 = stepClock();
-	let published: int32 = 0;
-	for (const instance of scene.meshes) {
-		const geometry = instance.skinGeometry;
-		if (geometry === null) { continue; }
+		const boundsStart: float64 = endStep(STEP_SKIN_POSE, moveStart);
 		if (geometry.boundsCurrent()) { continue; }
 		const _joints: int32 = try geometry.syncBounds();
+		const _bounded: float64 = endStep(STEP_SKIN_BOUNDS, boundsStart);
 		published += 1;
 	}
-	const _bounded: float64 = endStep(STEP_SKIN_BOUNDS, boundsStart);
 	return Result.ok(published);
 }
 

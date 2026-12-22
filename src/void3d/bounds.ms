@@ -54,7 +54,7 @@ export function addPos(ref bounds: Bounds3D, x: float32, y: float32, z: float32)
 }
 
 // A NaN leaves the box as it was, so the caller answers for finite numbers; addSpherePos checks them.
-export function growBySphere(
+function growBySphere(
 	ref bounds: Bounds3D, x: float32, y: float32, z: float32, radius: float32,
 ): void {
 	const r: float64 = radius as float64;

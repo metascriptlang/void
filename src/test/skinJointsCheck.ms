@@ -8,7 +8,7 @@ import { SkinJoints, allocateJoints, freeJoints } from "../void3d/skinJoints";
 import { meshInputOfItem, viewWorkOf } from "../void3d/gpuWork";
 import { CullWork, CullRun } from "../void3d/gpuCull";
 import { SkinGeometry, bind as bindGeometry } from "../void3d/skinGeometry";
-import { SkinPalette, SKIN_JOINT_FLOATS, create } from "../void3d/skinPalette";
+import { SkinPalette, SKIN_JOINT_FLOATS, create, paletteBlock, writePalette } from "../void3d/skinPalette";
 import { MeshData, addVertex, addTriangle, addSkinAttributes } from "../void3d/meshData";
 import { DrawContext, DrawItem, alone, sameBatch, writeItemRow, jointBase, MESH_INSTANCE_STRIDE } from "../void3d/draw";
 import {
@@ -44,7 +44,7 @@ function poseAt(scene: Scene3D, x: float32, scaleY: float32): SkinPose {
 	return pose.value;
 }
 
-test "each skin takes its own run of the joint buffer, and a sync fills it from the palette block" {
+test "each skin takes its own run of the joint buffer, and a sync fills it as the palette block" {
 	const scene = Scene3D.create(contextOf(1, 1));
 	defer closeScene(scene);
 	const first = poseAt(scene, 3.0, 1.0);
@@ -52,8 +52,10 @@ test "each skin takes its own run of the joint buffer, and a sync fills it from 
 	const joints = scene.context.joints;
 	assert first.jointBases[0] == 0 && second.jointBases[0] == 2 && joints.count == 4;
 	for (const pose of [first, second]) {
+		let block = paletteBlock();
+		pose.palettes[0].writePalette(pose.jointMatrices, block);
 		for (let f = 0; f < 2 * SKIN_JOINT_FLOATS; f++) {
-			assert joints.floats[pose.jointBases[0] * SKIN_JOINT_FLOATS + f] == pose.blocks[0][f];
+			assert joints.floats[pose.jointBases[0] * SKIN_JOINT_FLOATS + f] == block[f];
 		}
 	}
 	assert joints.floats[2 * SKIN_JOINT_FLOATS + 3] == 8.0 && joints.floats[3] == 3.0;
@@ -87,8 +89,9 @@ test "the joint-storage vertex stage poses a vertex as the palette block does, b
 		});
 	}
 	let skinRows: Vec4f[192] = [vec4f(0.0)];
+	let f = paletteBlock();
+	second.palettes[0].writePalette(second.jointMatrices, f);
 	for (let i = 0; i < 192; i++) {
-		const f = second.blocks[0];
 		skinRows[i] = vec4f(f[i * 4], f[i * 4 + 1], f[i * 4 + 2], f[i * 4 + 3]);
 	}
 	const none = vec4f(0.0);
@@ -179,7 +182,7 @@ test "a skin's run is given back with its last node and the next skin reuses it"
 	assert joints.floats.length as int32 == staged && keep.pose.jointBases[0] == 0;
 	const reused = nodeOf(fixture, scene, second);
 	assert second.pose.jointBases[0] == 2 && joints.count == 4;
-	assert joints.floats[2 * SKIN_JOINT_FLOATS + 3] == second.pose.blocks[0][3];
+	assert joints.floats[2 * SKIN_JOINT_FLOATS + 3] == second.pose.jointMatrices[0].m41;
 }
 
 test "a pose drawn by two nodes keeps its run until both are removed" {

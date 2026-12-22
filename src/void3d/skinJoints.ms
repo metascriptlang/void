@@ -7,7 +7,8 @@
 import { DOOR_BUFFER_STORAGE, doorMakeBuffer, doorUpdateBufferRangeOf } from "../gpu/doorGpu.ms";
 import { contextGeneration } from "../gpu/door";
 import { destroyBuffer } from "../gpu/draw";
-import { SKIN_JOINT_FLOATS } from "./skinPalette";
+import { Mat4 } from "../math/math3d";
+import { SkinPalette, SKIN_JOINT_FLOATS, paletteBlock, writePalette } from "./skinPalette";
 
 // A joint's offset rides in a float32 instance row, which holds integers exactly up to 2^24.
 export const MAX_STORED_JOINTS: int32 = 1 << 24;
@@ -27,10 +28,15 @@ export interface SkinJoints {
 	capacity: int32;
 	generation: int32;
 	dirty: boolean;
+	// The uniform block of the skin being drawn, where the vertex stage reads no storage buffer.
+	block: Vec<float32>;
 }
 
 export function empty(this typeof SkinJoints): SkinJoints {
-	return { floats: [], count: 0, free: [], buffer: 0, capacity: 0, generation: 0, dirty: false };
+	return {
+		floats: [], count: 0, free: [], buffer: 0, capacity: 0, generation: 0, dirty: false,
+		block: paletteBlock(),
+	};
 }
 
 export function releaseSkinJoints(joints: SkinJoints): void {
@@ -100,21 +106,21 @@ export function freeJoints(joints: SkinJoints, first: int32, count: int32): void
 	}
 }
 
-// The first `count` joints of a palette block, written to the run at `base`.
+// The palette's joints of a pose, written to the run at `base`.
 export function writeJoints(
 	joints: SkinJoints,
 	base: int32,
-	count: int32,
-	palette: Readonly<Span<float32>>,
+	palette: Readonly<SkinPalette>,
+	jointMatrices: Readonly<Span<Mat4>>,
 ): void {
-	if (base < 0 || count < 1 || base + count > joints.count ||
-		(palette.length as int32) < count * SKIN_JOINT_FLOATS) {
-		console.log(`void3d: ${count} joints written at ${base} of ${joints.count} stored, from ` +
-			`${palette.length} floats`);
+	const count: int32 = palette.joints.length as int32;
+	if (base < 0 || count < 1 || base + count > joints.count) {
+		console.log(`void3d: ${count} joints written at ${base} of ${joints.count} stored`);
 		unreachable;
 	}
-	const from: int32 = base * SKIN_JOINT_FLOATS;
-	for (let f = 0; f < count * SKIN_JOINT_FLOATS; f++) { joints.floats[from + f] = palette[f]; }
+	palette.writePalette(
+		jointMatrices, joints.floats[base * SKIN_JOINT_FLOATS..(base + count) * SKIN_JOINT_FLOATS],
+	);
 	joints.dirty = true;
 }
 

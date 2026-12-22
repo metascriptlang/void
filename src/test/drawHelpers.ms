@@ -7,6 +7,8 @@ import { claim } from "../void3d/slots";
 import { contextGeneration } from "../gpu/door";
 import { MeshData, copy } from "../void3d/meshData";
 import { PassList } from "../void3d/passList";
+import { SkinPose } from "../void3d/skinPose";
+import { SKIN_JOINT_FLOATS } from "../void3d/skinPalette";
 import {
 	DrawContext,
 	DrawItem,
@@ -196,4 +198,9 @@ export function collect(
 		}
 	}
 	list.count = count;
+}
+
+// A field of the first joint of the pose's run for `part`, as the joint buffer uploads it.
+export function storedJoint(pose: SkinPose, part: int32, field: int32): float32 {
+	return pose.scene.context.joints.floats[pose.jointBases[part] * SKIN_JOINT_FLOATS + field];
 }

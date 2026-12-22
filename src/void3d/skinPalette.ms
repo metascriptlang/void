@@ -34,33 +34,29 @@ export function create(
 	return Result.ok(move palette);
 }
 
-function isFinite(this matrix: Mat4): boolean {
-	return Number.isFinite(matrix.m11) && Number.isFinite(matrix.m12) &&
-		Number.isFinite(matrix.m13) && Number.isFinite(matrix.m14) &&
-		Number.isFinite(matrix.m21) && Number.isFinite(matrix.m22) &&
-		Number.isFinite(matrix.m23) && Number.isFinite(matrix.m24) &&
-		Number.isFinite(matrix.m31) && Number.isFinite(matrix.m32) &&
-		Number.isFinite(matrix.m33) && Number.isFinite(matrix.m34) &&
-		Number.isFinite(matrix.m41) && Number.isFinite(matrix.m42) &&
-		Number.isFinite(matrix.m43) && Number.isFinite(matrix.m44);
+// A float64 holds the sum of sixteen finite float32s, so the sum is finite exactly when they all are.
+@inline function isFinite(this m: Readonly<Mat4>): boolean {
+	const row1: float64 = ((m.m11 as float64) + m.m12) + ((m.m13 as float64) + m.m14);
+	const row2: float64 = ((m.m21 as float64) + m.m22) + ((m.m23 as float64) + m.m24);
+	const row3: float64 = ((m.m31 as float64) + m.m32) + ((m.m33 as float64) + m.m34);
+	const row4: float64 = ((m.m41 as float64) + m.m42) + ((m.m43 as float64) + m.m44);
+	return Number.isFinite((row1 + row2) + (row3 + row4));
 }
 
-function isAffine(this matrix: Mat4): boolean {
+@inline function isAffine(this matrix: Readonly<Mat4>): boolean {
 	return matrix.m14 == 0.0 && matrix.m24 == 0.0 &&
 		matrix.m34 == 0.0 && matrix.m44 == 1.0;
 }
 
-function writeAffineColumns(this matrix: Mat4, output: Span<float32>): void {
-	output[0] = matrix.m11; output[1] = matrix.m21;
-	output[2] = matrix.m31; output[3] = matrix.m41;
-	output[4] = matrix.m12; output[5] = matrix.m22;
-	output[6] = matrix.m32; output[7] = matrix.m42;
-	output[8] = matrix.m13; output[9] = matrix.m23;
-	output[10] = matrix.m33; output[11] = matrix.m43;
+@inline function writeAffineColumns(this matrix: Readonly<Mat4>, output: Span<float32>, at: int32): void {
+	output[at] = matrix.m11; output[at + 1] = matrix.m21;
+	output[at + 2] = matrix.m31; output[at + 3] = matrix.m41;
+	output[at + 4] = matrix.m12; output[at + 5] = matrix.m22;
+	output[at + 6] = matrix.m32; output[at + 7] = matrix.m42;
+	output[at + 8] = matrix.m13; output[at + 9] = matrix.m23;
+	output[at + 10] = matrix.m33; output[at + 11] = matrix.m43;
 }
 
-// A block whose slots past a palette's joints stay identity for good: writePalette writes only the
-// palette's own slots, as a skin's joint buffer holds only its joints.
 export function paletteBlock(): Vec<float32> {
 	let block: Vec<float32> = [];
 	for (let slot = 0; slot < MAX_SKIN_PALETTE_JOINTS; slot++) {
@@ -74,7 +70,7 @@ export function paletteBlock(): Vec<float32> {
 // `jointMatrices[joint]` is `inverseBindMatrices[joint]` times the joint's affine world, and is finite only
 // when both are.
 export function checkPalette(
-	this palette: SkinPalette,
+	this palette: Readonly<SkinPalette>,
 	inverseBindMatrices: Readonly<Span<Mat4>>,
 	jointMatrices: Readonly<Span<Mat4>>,
 ): Result<void, SkinPaletteError> {
@@ -97,14 +93,11 @@ export function checkPalette(
 
 // The palette's own slots, in joint-map order, of a pose `checkPalette` accepted.
 export function writePalette(
-	this palette: SkinPalette,
+	this palette: Readonly<SkinPalette>,
 	jointMatrices: Readonly<Span<Mat4>>,
 	output: Span<float32>,
 ): void {
 	for (let slot = 0; slot < palette.joints.length; slot++) {
-		const start: int32 = slot * SKIN_JOINT_FLOATS;
-		jointMatrices[palette.joints[slot]].writeAffineColumns(
-			output[start..start + SKIN_JOINT_FLOATS],
-		);
+		jointMatrices[palette.joints[slot]].writeAffineColumns(output, slot * SKIN_JOINT_FLOATS);
 	}
 }

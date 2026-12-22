@@ -7,16 +7,15 @@
 
 import { Mat4 } from "../math/math3d";
 import { familyOf, programFor, samplerCount, samplersIn, slotIn, textureCount, viewsIn } from "./appMaterial";
-import { SkinPose } from "./skinPose";
+import { SkinPose, jointsLive } from "./skinPose";
 import { SkinJoints, releaseSkinJoints } from "./skinJoints";
+import { writePalette } from "./skinPalette";
 import { SkinGeometry, boundsCurrent } from "./skinGeometry";
 import { MeshLodPick } from "./meshLod";
 import { CullingCollider } from "./frustum";
-import { isLive } from "./scene";
 import {
 	VertexLayout,
 	SKIN_UNIFORM_SLOT,
-	SKIN_UNIFORM_LENGTH,
 	Program,
 	drawsQuads,
 	vertexLayoutOf,
@@ -313,12 +312,8 @@ export function validSkin(this item: Readonly<DrawItem>, program: ProgramKey): b
 	const pose = item.skinPoseOf();
 	if (!program.skinned) { return pose === null; }
 	if (pose === null || !pose.ready || item.skinPalette < 0 ||
-		item.skinPalette >= pose.blocks.length) { return false; }
-	for (const joint of pose.joints) {
-		if (!isLive(pose.scene, joint)) { return false; }
-	}
-	if (program.jointStorage) { return item.jointBase() >= 0; }
-	return pose.blocks[item.skinPalette].length == SKIN_UNIFORM_LENGTH;
+		item.skinPalette >= pose.palettes.length || !pose.jointsLive()) { return false; }
+	return !program.jointStorage || item.jointBase() >= 0;
 }
 
 export struct DoomedBuffer {
@@ -3035,7 +3030,8 @@ function drawStaged(
 	}
 	const pose = item.skinPoseOf();
 	if (pose !== null && !program.jointStorage) {
-		applyUniforms(SKIN_UNIFORM_SLOT, pose.blocks[item.skinPalette]);
+		pose.palettes[item.skinPalette].writePalette(pose.jointMatrices, context.joints.block);
+		applyUniforms(SKIN_UNIFORM_SLOT, context.joints.block);
 	}
 	for (const block of globals) {
 		if (context.pipelines.declaresBlock(globalProgram, block.slot)) {

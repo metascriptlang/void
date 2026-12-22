@@ -1,6 +1,6 @@
 import { loadGltf, GltfError, validateGltfGraph } from "../void3d/gltf";
 import { approx } from "./helpers";
-import { contextOf, meshAt, materialAt } from "./drawHelpers";
+import { contextOf, meshAt, materialAt, storedJoint } from "./drawHelpers";
 import { vec3 } from "../math/math3d";
 import { Face } from "../gpu/state";
 import {
@@ -315,9 +315,9 @@ test "imported skin Scene rolls back missing bindings and keeps independent worl
 			assert geometryA.deformIfStale().ok && geometryB.deformIfStale().ok;
 			assert approx(geometryA.mesh.vertices[0], 3.0);
 			assert geometryA.mesh.bounds.max.x < 5.0;
-			const accepted = geometryA.pose.blocks[0][3];
+			const accepted = storedJoint(geometryA.pose, 0, 3);
 			setLocal(scene, actorA.value.nodes[2], Transform3D.fromTranslation(vec3(2, 0, 0)));
-			assert geometryA.pose.revision == 1 && geometryA.pose.blocks[0][3] == accepted;
+			assert geometryA.pose.revision == 1 && storedJoint(geometryA.pose, 0, 3) == accepted;
 			assert refreshChecked(scene, items).ok;
 			assert geometryA.pose.revision == 2;
 			assert geometryB.pose.revision == 1;

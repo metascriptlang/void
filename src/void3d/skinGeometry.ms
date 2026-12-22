@@ -12,10 +12,10 @@ import { Face } from "../gpu/state";
 import { isLive } from "./scene";
 import { SkinInfluences } from "./skinInfluences";
 import { SkinPose, jointsLive, syncSkinPose } from "./skinPose";
-import { Bounds3D, addPoint, growBySphere } from "./bounds";
+import { Bounds3D, addPoint } from "./bounds";
 import { finiteVec } from "./colliderMath";
 
-const JOINT_STRIDE: int32 = 7;
+const JOINT_BOX_FLOATS: int32 = 6;
 
 export enum SkinGeometryError {
 	Shape,
@@ -33,7 +33,9 @@ export interface SkinGeometry {
 	pending: MeshData;
 	ready: boolean;
 	revision: uint64;
-	jointSpheres: Vec<float32>;
+	// The box of the vertices each weighing joint moves, as its centre then half its size.
+	jointBoxes: Vec<float32>;
+	boxJoints: Vec<int32>;
 	bounds: Bounds3D;
 	boundsReady: boolean;
 	boundsRevision: uint64;
@@ -88,15 +90,13 @@ export function bind(
 	const made: SkinGeometry = {
 		pose: pose, source: copied(source), influences: move canonical,
 		mesh: copied(source), pending: copied(source), ready: false, revision: 0,
-		jointSpheres: [], bounds: Bounds3D.empty(), boundsReady: false, boundsRevision: 0,
+		jointBoxes: [], boxJoints: [], bounds: Bounds3D.empty(), boundsReady: false, boundsRevision: 0,
 	};
-	made.fitJointSpheres();
+	made.fitJointBoxes();
 	return Result.ok(made);
 }
 
-// The radius is the half diagonal of the box's cross-section, not half its larger side: a
-// smaller one leaves the box's edges outside and a posed mesh is culled while in view.
-function fitJointSpheres(this geometry: SkinGeometry): void {
+function fitJointBoxes(this geometry: SkinGeometry): void {
 	const joints: int32 = geometry.pose.joints.length as int32;
 	let low: Vec<float32> = [];
 	let high: Vec<float32> = [];
@@ -121,44 +121,47 @@ function fitJointSpheres(this geometry: SkinGeometry): void {
 			used[joint] = true;
 		}
 	}
-	geometry.jointSpheres = [];
+	geometry.jointBoxes = [];
+	geometry.boxJoints = [];
 	for (let joint = 0; joint < joints; joint++) {
-		if (!used[joint]) {
-			for (let i = 0; i < 6; i++) { geometry.jointSpheres.push(0.0); }
-			geometry.jointSpheres.push(-1.0);
-			continue;
+		if (!used[joint]) { continue; }
+		geometry.boxJoints.push(joint);
+		for (let axis = 0; axis < 3; axis++) {
+			geometry.jointBoxes.push((low[joint * 3 + axis] + high[joint * 3 + axis]) * 0.5);
 		}
-		const dx: float32 = high[joint * 3] - low[joint * 3];
-		const dy: float32 = high[joint * 3 + 1] - low[joint * 3 + 1];
-		const dz: float32 = high[joint * 3 + 2] - low[joint * 3 + 2];
-		const long: int32 = dx > dy && dx > dz ? 0 : dy > dz ? 1 : 2;
-		for (let end = 0; end < 2; end++) {
-			for (let axis = 0; axis < 3; axis++) {
-				const at: int32 = joint * 3 + axis;
-				geometry.jointSpheres.push(axis != long ? (low[at] + high[at]) * 0.5 :
-					end == 0 ? low[at] : high[at]);
-			}
+		for (let axis = 0; axis < 3; axis++) {
+			geometry.jointBoxes.push((high[joint * 3 + axis] - low[joint * 3 + axis]) * 0.5);
 		}
-		const across: float64 = long == 0 ? dy * dy + dz * dz :
-			long == 1 ? dx * dx + dz * dz : dx * dx + dy * dy;
-		geometry.jointSpheres.push((Math.sqrt(across) * 0.5) as float32);
 	}
 	geometry.boundsReady = false;
 }
 
-// The largest factor the linear part of an affine matrix stretches a vector by is at most
-// sqrt(max column sum * max row sum) of its absolute values; it is exact for rotation and
-// uniform scale.
-function stretchOf(matrix: Readonly<Mat4>): float32 {
-	const row1: float64 = Math.abs(matrix.m11) + Math.abs(matrix.m12) + Math.abs(matrix.m13);
-	const row2: float64 = Math.abs(matrix.m21) + Math.abs(matrix.m22) + Math.abs(matrix.m23);
-	const row3: float64 = Math.abs(matrix.m31) + Math.abs(matrix.m32) + Math.abs(matrix.m33);
-	const col1: float64 = Math.abs(matrix.m11) + Math.abs(matrix.m21) + Math.abs(matrix.m31);
-	const col2: float64 = Math.abs(matrix.m12) + Math.abs(matrix.m22) + Math.abs(matrix.m32);
-	const col3: float64 = Math.abs(matrix.m13) + Math.abs(matrix.m23) + Math.abs(matrix.m33);
-	const rows: float64 = Math.max(row1, Math.max(row2, row3));
-	const cols: float64 = Math.max(col1, Math.max(col2, col3));
-	return Math.sqrt(rows * cols) as float32;
+@inline function magnitude(a: float32): float32 { return a < 0.0 ? -a : a; }
+
+// Grows `bounds` by the box that holds the moved joint box (Arvo, Graphics Gems 1990). The answer is
+// finite only when every bound it wrote is: a comparison with NaN is false and would hide one.
+@inline function growByJointBox(
+	ref bounds: Bounds3D, m: Readonly<Mat4>, centre: Vec3, half: Vec3,
+): float64 {
+	const x: float32 = centre.x * m.m11 + centre.y * m.m21 + centre.z * m.m31 + m.m41;
+	const y: float32 = centre.x * m.m12 + centre.y * m.m22 + centre.z * m.m32 + m.m42;
+	const z: float32 = centre.x * m.m13 + centre.y * m.m23 + centre.z * m.m33 + m.m43;
+	const alongX: float32 =
+		half.x * magnitude(m.m11) + half.y * magnitude(m.m21) + half.z * magnitude(m.m31);
+	const alongY: float32 =
+		half.x * magnitude(m.m12) + half.y * magnitude(m.m22) + half.z * magnitude(m.m32);
+	const alongZ: float32 =
+		half.x * magnitude(m.m13) + half.y * magnitude(m.m23) + half.z * magnitude(m.m33);
+	const minX: float32 = x - alongX; const maxX: float32 = x + alongX;
+	const minY: float32 = y - alongY; const maxY: float32 = y + alongY;
+	const minZ: float32 = z - alongZ; const maxZ: float32 = z + alongZ;
+	if (minX < bounds.min.x) { bounds.min.x = minX; }
+	if (minY < bounds.min.y) { bounds.min.y = minY; }
+	if (minZ < bounds.min.z) { bounds.min.z = minZ; }
+	if (maxX > bounds.max.x) { bounds.max.x = maxX; }
+	if (maxY > bounds.max.y) { bounds.max.y = maxY; }
+	if (maxZ > bounds.max.z) { bounds.max.z = maxZ; }
+	return ((minX as float64) + maxX) + ((minY as float64) + maxY) + ((minZ as float64) + maxZ);
 }
 
 export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeometryError> {
@@ -167,31 +170,19 @@ export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeome
 	if (!geometry.pose.ready || geometry.pose.jointMatrices.length != joints) {
 		return Result.err(SkinGeometryError.Pose);
 	}
-	if (geometry.jointSpheres.length != joints * JOINT_STRIDE) {
+	if (geometry.jointBoxes.length != geometry.boxJoints.length * JOINT_BOX_FLOATS) {
 		return Result.err(SkinGeometryError.Shape);
 	}
 	if (!geometry.pose.jointsLive()) { return Result.err(SkinGeometryError.Pose); }
 	let bounds = Bounds3D.empty();
 	let spread: float64 = 0.0;
-	for (let joint = 0; joint < joints; joint++) {
-		const radius: float32 = geometry.jointSpheres[joint * JOINT_STRIDE + 6];
-		if (radius < 0) { continue; }
-		const matrix = geometry.pose.jointMatrices[joint];
-		const reach: float32 = radius * stretchOf(matrix);
-		for (let end = 0; end < 2; end++) {
-			const at: int32 = joint * JOINT_STRIDE + end * 3;
-			const centre: Vec3 = vec3(
-				geometry.jointSpheres[at],
-				geometry.jointSpheres[at + 1],
-				geometry.jointSpheres[at + 2],
-			) * matrix;
-			growBySphere(bounds, centre.x, centre.y, centre.z, reach);
-			spread += Math.abs(centre.x) + Math.abs(centre.y) + Math.abs(centre.z) + reach;
-		}
+	for (let box = 0; box < geometry.boxJoints.length; box++) {
+		const at: int32 = box * JOINT_BOX_FLOATS;
+		spread += growByJointBox(bounds, geometry.pose.jointMatrices[geometry.boxJoints[box]],
+			vec3(geometry.jointBoxes[at], geometry.jointBoxes[at + 1], geometry.jointBoxes[at + 2]),
+			vec3(geometry.jointBoxes[at + 3], geometry.jointBoxes[at + 4], geometry.jointBoxes[at + 5]));
 	}
-	if (!Number.isFinite(spread) || !finiteVec(bounds.min) || !finiteVec(bounds.max)) {
-		return Result.err(SkinGeometryError.NonFinite);
-	}
+	if (!Number.isFinite(spread)) { return Result.err(SkinGeometryError.NonFinite); }
 	geometry.bounds = bounds;
 	geometry.boundsRevision = geometry.pose.revision;
 	geometry.boundsReady = true;
@@ -218,7 +209,7 @@ export function setSourceVertices(
 	}
 	for (let i = 0; i < vertices.length; i++) { geometry.source.vertices[i] = vertices[i]; }
 	geometry.ready = false;
-	geometry.fitJointSpheres();
+	geometry.fitJointBoxes();
 	return Result.ok(geometry.source.vertexCount());
 }
 

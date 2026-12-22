@@ -3,6 +3,7 @@ import {
 	syncBounds, boundsCurrent, deformIfStale,
 	rayIntersection as intersectSkin,
 } from "../void3d/skinGeometry";
+import { storedJoint } from "./drawHelpers";
 import { SkinPose, bind as bindPose, syncSkinPose } from "../void3d/skinPose";
 import { SkinPalette, create } from "../void3d/skinPalette";
 import { MeshData, addVertex, addTriangle, rayIntersection, stride } from "../void3d/meshData";
@@ -291,7 +292,7 @@ test "skin geometries use one published inverse-bind snapshot until the next pos
 	pose.value.inverseBindMatrices[0] = translation(7, 0, 0);
 	assert second.value.deformPublished().ok;
 	assert first.value.mesh.vertices[0] == 2;
-	assert second.value.mesh.vertices[0] == pose.value.blocks[0][3];
+	assert second.value.mesh.vertices[0] == storedJoint(pose.value, 0, 3);
 	assert second.value.mesh.vertices[0] == 2;
 	assert pose.value.syncSkinPose().ok;
 	assert !first.value.spatialReady() && !second.value.spatialReady();
@@ -334,8 +335,8 @@ test "97 canonical joints match uncached deformation with reordered overlapping 
 		});
 		assert pose.value.syncSkinPose().ok;
 		assert pose.value.jointMatrices.length == 97;
-		assert pose.value.blocks[0][3] == pose.value.jointMatrices[96].m41;
-		assert pose.value.blocks[1][3] == pose.value.jointMatrices[1].m41;
+		assert storedJoint(pose.value, 0, 3) == pose.value.jointMatrices[96].m41;
+		assert storedJoint(pose.value, 1, 3) == pose.value.jointMatrices[1].m41;
 		assert geometry.value.deformPublished().ok;
 		let expectedBounds = Bounds3D.empty();
 		for (let vertex = 0; vertex < 3; vertex++) {
@@ -374,7 +375,7 @@ function boundsHoldDeformed(geometry: SkinGeometry): boolean {
 	return true;
 }
 
-test "joint sphere bounds hold every vertex of a skin posed by translated joints" {
+test "joint box bounds hold every vertex of a skin posed by translated joints" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	const first = addGroup(scene, scene.rootId(), {
 		...Transform3D.identity(), position: vec3(10, 0, 0),
@@ -401,7 +402,7 @@ test "joint sphere bounds hold every vertex of a skin posed by translated joints
 	assert boundsHoldDeformed(geometry.value);
 }
 
-test "joint sphere bounds hold a skin posed by a rotated and scaled two joint chain" {
+test "joint box bounds hold a skin posed by a rotated and scaled two joint chain" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	const root = addGroup(scene, scene.rootId(), {
 		position: vec3(5, 0, 0), rotation: { x: 0, y: 0, z: 0.70710678, w: 0.70710678 },
@@ -439,7 +440,7 @@ function squareBar(): MeshData {
 	return move mesh;
 }
 
-test "joint bounds hold the edges of a square bar turned about its long side" {
+test "joint bounds hold a square bar turned about its long side, and are no wider than it" {
 	for (const turn of [0.38268343 as float32, 0.70710678 as float32]) {
 		const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 		const bar = addGroup(scene, scene.rootId(), {
@@ -461,6 +462,8 @@ test "joint bounds hold the edges of a square bar turned about its long side" {
 		if (!geometry.ok) { return; }
 		assert geometry.value.syncGeometry().ok;
 		assert boundsHoldDeformed(geometry.value);
+		const across: float32 = geometry.value.bounds.max.y - geometry.value.bounds.min.y;
+		assert Math.abs(across - (2.0 * turn * Math.sqrt(1 - turn * turn) + Math.abs(1 - 2.0 * turn * turn))) < 0.0001;
 	}
 }
 
@@ -504,7 +507,7 @@ test "joint bounds publish without deforming and a pick deforms once per pose" {
 	assert geometry.value.syncBounds().ok;
 }
 
-test "a joint that weighs no vertex has no sphere and adds nothing to the bounds" {
+test "a joint that weighs no vertex has no box and adds nothing to the bounds" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	const used = addGroup(scene, scene.rootId(), {
 		...Transform3D.identity(), position: vec3(10, 0, 0),
@@ -523,7 +526,7 @@ test "a joint that weighs no vertex has no sphere and adds nothing to the bounds
 	const geometry = SkinGeometry.bind(triangle(), values, pose.value);
 	assert geometry.ok;
 	if (!geometry.ok) { return; }
-	assert geometry.value.jointSpheres[6] >= 0 && geometry.value.jointSpheres[13] == -1;
+	assert geometry.value.boxJoints.length == 1 && geometry.value.boxJoints[0] == 0;
 	assert geometry.value.syncGeometry().ok;
 	const before: Bounds3D = geometry.value.bounds;
 	setLocal(scene, idle, { ...Transform3D.identity(), position: vec3(900, 900, 900) });
