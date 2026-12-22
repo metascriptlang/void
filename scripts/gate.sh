@@ -188,6 +188,12 @@ if "$MSC" run --target=raiser tests/raiser/particleEffectJson.ms > out/gate-rais
 else
 	fail "Raiser guest: msc run --target=raiser tests/raiser/particleEffectJson.ms — see out/gate-raiser-particles.log"
 fi
+if "$MSC" run --target=raiser tests/raiser/particleSystem.ms > out/gate-raiser-particle-system.log 2>&1 \
+		&& grep -qx ok out/gate-raiser-particle-system.log; then
+	pass "Raiser guest: a ParticleSystem plays on the CPU and refuses a forced GPU"
+else
+	fail "Raiser guest: msc run --target=raiser tests/raiser/particleSystem.ms — see out/gate-raiser-particle-system.log"
+fi
 if "$MSC" run --target=raiser tests/raiser/appMaterialFamily.ms > out/gate-raiser-app-material.log 2>&1 \
 		&& grep -qx ok out/gate-raiser-app-material.log; then
 	pass "Raiser guest: an appMaterial declares the rows and segment IR its host links"
