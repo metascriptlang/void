@@ -18,13 +18,16 @@
 #
 # Environment:
 #   HAXE_BIN, NEKO_DIR   where scoop put them (defaults below)
-#   ORACLE_KEEP=1        leave the generated programs in out/tmp/oracle for reading
+#   MSC, PYTHON          the compiler and the Python the check uses
+#   ORACLE_KEEP=1        leave the generated programs in out/tmp/oracle-<cases> for reading
 set -eu
 
 cd "$(dirname "$0")/.."
 MODE=${1:-check}
 CASES=${2:-tests/oracle/bounds3d.cases}
-WORK=out/tmp/oracle
+MSC=${MSC:-msc}
+PYTHON=${PYTHON:-python}
+WORK=out/tmp/oracle-$(basename "$CASES" .cases)
 mkdir -p "$WORK"
 
 [ -f "$CASES" ] || { echo "oracle: no case file at $CASES" >&2; exit 2; }
@@ -159,10 +162,10 @@ check() {
 		echo 'main();'
 	} > "$WORK/oracleCheck.ms"
 
-	msc build "$WORK/oracleCheck.ms" --output=out/debug/oracleCheck.exe > "$WORK/build.log" 2>&1 || {
+	"$MSC" build "$WORK/oracleCheck.ms" --output="$WORK/oracleCheck.exe" > "$WORK/build.log" 2>&1 || {
 		echo "oracle: the port's side did not build; see $WORK/build.log and $WORK/oracleCheck.ms" >&2
 		tail -12 "$WORK/build.log" >&2; exit 1; }
-	./out/debug/oracleCheck.exe > "$WORK/port.out" 2>&1 || {
+	"./$WORK/oracleCheck.exe" > "$WORK/port.out" 2>&1 || {
 		echo "oracle: the port's side did not run; see $WORK/port.out" >&2; exit 1; }
 
 	grep '^CASE ' "$WORK/port.out" | sed 's|^CASE ||' > "$WORK/port.rows"
@@ -181,7 +184,7 @@ check() {
 			echo "MISSING  $id — the port emitted nothing"
 			failures=$((failures + 1)); continue
 		fi
-		agree=$(AGREE_WANT="$want" AGREE_GOT="$got" AGREE_TOL="$tol" python -c '
+		agree=$(AGREE_WANT="$want" AGREE_GOT="$got" AGREE_TOL="$tol" "$PYTHON" -c '
 import os, sys
 w = os.environ["AGREE_WANT"].split()
 g = os.environ["AGREE_GOT"].split()

@@ -266,7 +266,7 @@ Three traps, one of which no document had:
   more than "just wiring".
 
 Two things about the case format that will bite whoever adds cases: the generated MetaScript
-lands in `out/tmp/oracle/`, so preludes import `../../../src/...`, three levels up; and the two
+lands in `out/tmp/oracle-<cases>/`, so preludes import `../../../src/...`, three levels up; and the two
 sides of a case must emit the **same number of values** under the same id, so a six-value Heaps
 row and two three-value port rows silently mismatch rather than failing usefully.
 
