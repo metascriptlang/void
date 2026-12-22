@@ -133,5 +133,6 @@ test "a factor out of its extension's range is refused, and so is a texture the 
 		'{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":"1"}}}',
 		'{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1.0,"clearcoatTexture":{"index":12}}}}',
 		'{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1.0,"clearcoatTexture":{"index":0,"texCoord":2}}}}',
+		'{"normalTexture":{"index":0,"scale":0.5,"extensions":{"KHR_texture_transform":{"texCoord":-1}}}}',
 	]) { assert !read(material).ok; }
 }

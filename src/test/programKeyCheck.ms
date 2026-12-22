@@ -298,7 +298,11 @@ test "every key packs to bits of its own, and each declared one reads its progra
 			assert vertexLayoutOf(key) == layoutFor(key);
 		}
 	}
-	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4 + 3 + 26 + 2;
+	// A lit cut under a UV transform: core and pixel-art, each alone and shadowed, and its caster.
+	const movedCuts: int32 = (2 * 2 + 1) * 2;
+	// The caster of a cut with a normal map; both also skinned.
+	const mappedCuts: int32 = 2;
+	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4 + 3 + 26 + 2 + movedCuts + mappedCuts;
 }
 
 test "every declared key finds its own row in the sorted table, and an undeclared key none" {
@@ -434,7 +438,8 @@ test "every core normal MRT mesh key retains its skinned palette and separate fe
 			checked++;
 		}
 	}
-	assert checked == 37 + 6;
+	// The last two are a lit cut under a UV transform, alone and shadowed.
+	assert checked == 37 + 6 + 2;
 }
 
 test "both presets draw every scene program's key in their own, and no screen program" {
@@ -1439,7 +1444,12 @@ test "an occlusion-uv-b key sets bit 19 and is declared on a uv-b layout whereve
 				const cast = castIn(second);
 				const plain = castIn(made);
 				assert cast.ok == plain.ok;
-				if (cast.ok && plain.ok) { assert cast.value.bits() == plain.value.bits(); }
+				// The mesh's uvB lies before its instance rows (shader3d.ms TexturedAttributes), so a
+				// caster without the bit would read them one attribute off.
+				if (cast.ok && plain.ok) {
+					assert cast.value.bits() == plain.value.bits() + 524288;
+					assert vertexLayoutOf(cast.value) == vertexLayoutOf(second);
+				}
 			}
 		}
 	}

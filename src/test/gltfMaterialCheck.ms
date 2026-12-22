@@ -416,14 +416,16 @@ test "a material this renderer cannot draw is refused by name" {
 	for (const material of [
 		"{\"occlusionTexture\":{\"index\":0}}",
 		"{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,\"texCoord\":1}}}",
-		"{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,"
-			+ "\"extensions\":{\"EXT_texture_webp\":{\"source\":0}}}}}",
-		"{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,"
-			+ "\"extensions\":{\"KHR_texture_transform\":{\"texCoord\":1}}}}}",
 	]) {
 		const parts: Parts = { ...texturedParts(), materials: material };
 		assert refusedAs(parts, GltfError.UnsupportedMaterial);
 	}
+	// glTF 2.0 §3.12: a file that does not require an extension opens without it.
+	const extended = loaded({
+		...texturedParts(), materials: baseWith(",\"extensions\":{\"EXT_texture_webp\":{\"source\":0}}"),
+	});
+	assert extended.ok;
+	if (extended.ok) { assert extended.value.materials[0].undrawn.join(",") == "EXT_texture_webp"; }
 	const factor = "{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.5,1.0,1.0,1.0]}}";
 	assert refusedAs({ ...texturedParts(), materials: factor }, GltfError.OutOfRange);
 	const sides = "{\"doubleSided\":\"yes\"}";
@@ -1572,16 +1574,19 @@ test "texture coordinate selectors reject malformed values and active nonzero se
 			GltfError.UnsupportedMaterial);
 	}
 	// The extension's own set goes with the extension, and the core one is read.
-	const own = loaded({ ...texturedParts(), materials: baseWith(transformed("{\"texCoord\":1}")) });
+	const redirected: Parts = { ...texturedParts(), materials: baseWith(transformed("{\"texCoord\":1}")) };
+	const own = loaded(redirected);
 	assert own.ok;
 	if (own.ok) { assert own.value.materials[0].undrawn.includes("KHR_texture_transform"); }
+	const needed = loadGltf(requiringExtensions(documentOf(redirected), "\"KHR_texture_transform\""), quadBuffer());
+	assert !needed.ok;
+	if (!needed.ok) { assert needed.error == GltfError.UnsupportedMaterial; }
 	for (const invalid of ["null", "true", "\"0\"", "0.5", "-1", "2147483648"]) {
 		for (const extra of [
 			",\"texCoord\":" + invalid + transformed("{\"texCoord\":0}"),
 			transformed("{\"texCoord\":" + invalid + "}"),
 		]) {
-			const read = loaded({ ...texturedParts(), materials: baseWith(extra) });
-			assert !read.ok;
+			assert refusedAs({ ...texturedParts(), materials: baseWith(extra) }, GltfError.Unsupported);
 		}
 	}
 }

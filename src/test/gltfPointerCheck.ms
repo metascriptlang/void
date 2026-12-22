@@ -1,7 +1,7 @@
 import { GltfData, GltfDiagnostic, GltfMaterialImport, GltfRead, loadGltfDetailed } from "../void3d/gltf";
 import { owned, shared } from "../void3d/gltfCrossing";
 import { GltfPointerKind, componentsOf, nodePointerOf, pointerOf } from "../void3d/gltfPointer";
-import { MapRole, PhysicalField, TransformPart } from "../void3d/gltfPhysical";
+import { MapRole, PhysicalField, TransformPart, turnPhysical } from "../void3d/gltfPhysical";
 import { usePhysicalMaterials } from "../void3d/physicalMaterial";
 import { GltfParts, QUAD_ATTRIBUTES, quadParts } from "./gltfPartsHelpers";
 import { approx } from "./helpers";
@@ -31,6 +31,8 @@ struct Channel { pointer: string; values: int32; mode: string; }
 function read(
 	parts: GltfParts, times: int32, channels: Readonly<Vec<Channel>>, required: boolean,
 ): Result<GltfData, GltfDiagnostic> {
+	usePhysicalMaterials();
+	defer turnPhysical(false);
 	const samplers: string[] = [];
 	const targets: string[] = [];
 	for (let i = 0; i < channels.length; i++) {
@@ -66,7 +68,6 @@ function moving(): Made {
 }
 
 test "a clip keeps its pointer tracks across threads, and a node's own pointer is a pose track" {
-	usePhysicalMaterials();
 	const made = moving();
 	const result = read(made.parts, made.times, made.channels, true);
 	assert result.ok;
@@ -82,7 +83,6 @@ test "a clip keeps its pointer tracks across threads, and a node's own pointer i
 }
 
 test "a pointer the document cannot follow is left out and named, and refused when the extension is required" {
-	usePhysicalMaterials();
 	const parts: GltfParts = quadParts();
 	const times: int32 = parts.floats([0.0, 1.0], 1);
 	const values: int32 = parts.floats([0.0, 1.0], 1);
@@ -111,7 +111,6 @@ when (voidDummy) {
 	function shown(scene: Scene3D, node: NodeId3D): boolean { return scene.flags[node.index].has(NodeFlag.Visible); }
 
 	test "a pointer pose moves the material's block, the scene's light and what is seen" {
-		usePhysicalMaterials();
 		doorSetup(null, null, 2, 0, 1);
 		defer doorShutdown();
 		const made = moving();
