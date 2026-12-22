@@ -1867,7 +1867,10 @@ function writeCustom(ref sys: ParticleSystem, i: int32, second: boolean, tN: flo
 // A build whose deviceCompute is constantly false (simTarget.ms, the same condition) carries none of
 // this.
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
-	import { GpuSimState, WANTS_BIRTH, WANTS_COLLISION, WANTS_DEATH, stepGpu } from "./gpuExecutor";
+	import {
+		GpuSimState, GpuStepPlan, GpuUpdate, WANTS_BIRTH, WANTS_COLLISION, WANTS_DEATH, endPart, firstPart, planStep, recordPart,
+	} from "./gpuExecutor";
+	import { GpuOrdered, GpuTurns, add, isEmpty, taken } from "./gpuTurns";
 	import { GpuLink, emitGpu } from "./gpuEvents";
 	import {
 		DrawView, GpuOrder, GpuStream, MeshStream, orderGpu, writeMeshesGpu, writePointsGpu, writeVisualsGpu,
@@ -1885,6 +1888,8 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	import { SimCurves, simCurves } from "./simTables";
 	import { vec3f } from "../shader/std";
 	import { contextGeneration } from "../gpu/door";
+	import { beginComputePass, endComputePass } from "../gpu/doorCompute";
+	import { doorBeforeSubmit } from "../gpu/doorGpu";
 
 	let gpuSims: Vec<GpuSimState> = [];
 	let gpuSimGenerations: Vec<int32> = [];
@@ -1972,6 +1977,10 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	export function freeGpuTarget(at: int32): void {
 		if (at < 0) { return; }
+		if (!waiting.isEmpty()) {
+			leaving.push(at);
+			return;
+		}
 		const trails: int32 = gpuSimTrails[at];
 		if (gpuSimGenerations[at] == contextGeneration()) {
 			gpuSims[at].destroy();
@@ -2080,7 +2089,76 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		}
 	}
 
-	// Records the step. A context loss takes the particles with it; the system then starts again empty.
+	// Work of the frame not recorded yet: a step of system `sim` with its app modules and trail points, or,
+	// with a link, the events of `sim`'s last step handed to `child`. `state` is the system as the work
+	// left it, because a later step of the frame swaps its lists.
+	struct GpuWork {
+		sim: int32;
+		state: GpuSimState;
+		plan: GpuStepPlan | null;
+		update: GpuUpdate | null;
+		modules: Vec<ModuleUse>;
+		dt: float32;
+		time: float32;
+		trailPlace: Mat4;
+		link: GpuLink | null;
+		child: int32;
+		stepIndex: uint32;
+	}
+
+	let waiting: GpuTurns<GpuWork> = { works: [], entries: [], last: [], turns: 0 };
+	// The context the work was made in.
+	let waitingFor: int32 = -1;
+	let recordsBeforeSubmit: boolean = false;
+	// Systems freed while their work waits.
+	let leaving: Vec<int32> = [];
+
+	function wait(work: GpuWork, parts: int32): void {
+		if (waitingFor != contextGeneration()) {
+			waitingFor = contextGeneration();
+			waiting = { works: [], entries: [], last: [], turns: 0 };
+		}
+		if (!recordsBeforeSubmit) {
+			recordsBeforeSubmit = true;
+			doorBeforeSubmit(recordWaiting);
+		}
+		waiting.add(work, parts, work.sim, work.child);
+	}
+
+	// Records the work that waits, the systems side by side. Whatever reads a system's particles on the GPU
+	// asks for it first, and the frame's submit does last.
+	export function recordWaiting(): void {
+		if (waiting.isEmpty()) { return; }
+		const now: GpuOrdered<GpuWork> = waiting.taken();
+		if (waitingFor == contextGeneration()) {
+			for (const turn of now.order) { recordWork(now.works[turn.work], turn.part); }
+		}
+		for (const at of leaving) { freeGpuTarget(at); }
+		leaving.length = 0;
+	}
+
+	function recordWork(w: Borrow<GpuWork>, part: int32): void {
+		const link = w.link;
+		if (link !== null) {
+			emitGpu(w.state, gpuSims[w.child], link, w.stepIndex);
+			return;
+		}
+		const plan = w.plan;
+		if (plan === null) { return; }
+		const at: int32 = plan.firstPart() + part;
+		const module: int32 = at - plan.endPart();
+		if (module < 0) {
+			beginComputePass();
+			recordPart(plan, at, gpuSimCurves[w.sim], w.update);
+			endComputePass();
+		} else if (module < (w.modules.length as int32)) {
+			runModuleGpu(w.state, w.modules[module].module, w.modules[module].values, w.dt, w.time);
+		} else {
+			recordTrailsGpu(gpuTrails[gpuSimTrails[w.sim]], w.state, w.dt, w.trailPlace);
+		}
+	}
+
+	// Takes the step. A context loss takes the particles with it; the system then starts again empty.
 	export function runGpuStep(s: GpuStep): void {
 		let sim = gpuSims[s.sim];
 		if (gpuSimGenerations[s.sim] != contextGeneration()) {
@@ -2090,16 +2168,19 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			gpuSimOrders[s.sim] = GpuOrder.none();
 			if (gpuSimTrails[s.sim] >= 0) { gpuTrails[gpuSimTrails[s.sim]] = gpuTrails[gpuSimTrails[s.sim]].remade(); }
 		}
+		let update: GpuUpdate | null = null;
 		if (gpuSimInteractions[s.sim].needed) {
 			let met = gpuSimInteractions[s.sim];
-			stepGpu(sim, s.step, gpuSimCurves[s.sim], updateOf(met));
+			update = updateOf(met);
 			gpuSimInteractions[s.sim] = met;
-		} else {
-			stepGpu(sim, s.step, gpuSimCurves[s.sim]);
 		}
-		for (const use of s.modules) { runModuleGpu(sim, use.module, use.values, s.step.dt, s.time); }
-		if (gpuSimTrails[s.sim] >= 0) { recordTrailsGpu(gpuTrails[gpuSimTrails[s.sim]], sim, s.step.dt, s.trailPlace); }
+		const plan: GpuStepPlan = planStep(sim, s.step);
 		gpuSims[s.sim] = sim;
+		const parts: int32 = plan.endPart() - plan.firstPart() + (s.modules.length as int32) + (gpuSimTrails[s.sim] >= 0 ? 1 : 0);
+		wait({
+			sim: s.sim, state: sim, plan, update, modules: s.modules, dt: s.step.dt, time: s.time, trailPlace: s.trailPlace,
+			link: null, child: -1, stepIndex: 0,
+		}, parts);
 	}
 
 	function stepGpuTarget(ref sys: ParticleSystem, h: float32): void {
@@ -2118,11 +2199,17 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	// Hands the events of the system `parent`'s last step, numbered `stepIndex`, to the sub-emitter
 	// `link`, before the system `child` steps; both are their gpuSim.
 	export function emitWithinGpu(parent: int32, child: int32, link: GpuLink, stepIndex: uint32): void {
-		emitGpu(gpuSims[parent], gpuSims[child], link, stepIndex);
+		wait({
+			sim: parent, state: gpuSims[parent], plan: null, update: null, modules: [], dt: 0.0, time: 0.0, trailPlace: identity(),
+			link, child, stepIndex,
+		}, 1);
 	}
 
 	// The executor holding a GPU-target system's particles.
-	export function gpuTargetOf(sys: ParticleSystem): GpuSimState { return gpuSims[sys.gpuSim]; }
+	export function gpuTargetOf(sys: ParticleSystem): GpuSimState {
+		recordWaiting();
+		return gpuSims[sys.gpuSim];
+	}
 
 	function drawViewOf(sys: ParticleSystem, eye: Vec3, forward: Vec3): DrawView {
 		const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
@@ -2135,6 +2222,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	// sortMode draws them seen from `eye` along `forward`.
 	export function writeGpuTargetPoints(sys: ParticleSystem, eye: Vec3, forward: Vec3, stream: GpuStream): void {
 		if (sys.gpuSim < 0) { return; }
+		recordWaiting();
 		let order = gpuSimOrders[sys.gpuSim];
 		writePointsGpu(order, gpuSims[sys.gpuSim], drawViewOf(sys, eye, forward), stream);
 		gpuSimOrders[sys.gpuSim] = order;
@@ -2145,6 +2233,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		sys: ParticleSystem, eye: Vec3, forward: Vec3, tile: Vec4f, cameraVelocity: Vec3, stream: GpuStream,
 	): void {
 		if (sys.gpuSim < 0) { return; }
+		recordWaiting();
 		const readsMove: boolean = gpuSimCurves[sys.gpuSim].speedLooks.z == 1.0;
 		const rows = visualRows(sys.asset, sys.world, readsMove, tile, cameraVelocity);
 		let order = gpuSimOrders[sys.gpuSim];
@@ -2161,6 +2250,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	// segment as particleWriter.ms writeTrails writes them; a ribbon joins its particles oldest first.
 	export function writeGpuTargetTrails(sys: ParticleSystem, right: Vec3, up: Vec3, tile: Vec4f, stream: GpuStream): void {
 		if (sys.gpuSim < 0 || gpuSimTrails[sys.gpuSim] < 0) { return; }
+		recordWaiting();
 		const trails = gpuTrails[gpuSimTrails[sys.gpuSim]];
 		let slots: uint32 = 0;
 		if (trails.isRibbon()) {
@@ -2180,6 +2270,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		sys: ParticleSystem, eye: Vec3, forward: Vec3, up: Vec3, streams: Readonly<Span<MeshStream>>,
 	): void {
 		if (sys.gpuSim < 0) { return; }
+		recordWaiting();
 		const renderer: Borrow<RendererModule> = sys.asset.renderer;
 		const rows = meshRows(renderer, sys.world, eye, forward, up);
 		let order = gpuSimOrders[sys.gpuSim];

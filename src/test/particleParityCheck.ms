@@ -427,6 +427,44 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		return a;
 	}
 
+	test "systems of several assets stepped in one frame each keep to the CPU target" {
+		openDoor();
+		const makes: Vec<(target: SimTarget) => ParticleSystemAsset> = [
+			(target: SimTarget): ParticleSystemAsset => plainLooks(ShapeType.Sphere, target),
+			(target: SimTarget): ParticleSystemAsset => pushedBy(target),
+			(target: SimTarget): ParticleSystemAsset => plainLooks(ShapeType.Box, target),
+			(target: SimTarget): ParticleSystemAsset => struck(target),
+		];
+		let cpus: Vec<ParticleSystem> = [];
+		let gpus: Vec<ParticleSystem> = [];
+		for (const make of makes) {
+			for (const target of [SimTarget.Cpu, SimTarget.Gpu]) {
+				const made = ParticleSystem.create(make(target), 11);
+				if (!made.ok) { throw new Error(`particleParityCheck: ${made.error}`); }
+				let sys = made.value;
+				playSystem(sys, worldAt(0, identity()));
+				if (target == SimTarget.Cpu) { cpus.push(sys); } else { gpus.push(sys); }
+			}
+		}
+		for (let n = 1; n <= 60; n++) {
+			for (let i = 0; i < makes.length; i++) {
+				let cpu = cpus[i];
+				let gpu = gpus[i];
+				assert updateSystem(cpu, STEP as float64, worldAt(n, identity())).ok;
+				assert updateSystem(gpu, STEP as float64, worldAt(n, identity())).ok;
+				cpus[i] = cpu;
+				gpus[i] = gpu;
+			}
+			doorSubmitFrame();
+		}
+		for (let i = 0; i < makes.length; i++) {
+			assert differs(`together ${i}`, cpus[i], gpus[i], { ...EXACT, strays: 0.02, least: 100, near: 0.01, velocity: false }) == "";
+			let gpu = gpus[i];
+			closeGpuTarget(gpu);
+			gpus[i] = gpu;
+		}
+	}
+
 	test "each mesh's stream holds the particles that draw it, placed as the CPU target places them" {
 		openDoor();
 		const sizes: Vec<Vec3> = [vec3(1.0, 1.0, 1.0), vec3(2.0, 1.0, 0.5), vec3(0.3, 0.6, 1.5)];

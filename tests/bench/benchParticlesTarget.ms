@@ -5,7 +5,10 @@
 // ends in a readback; `empty` is that round trip alone. At 1M it also times Godot's copy pass into
 // 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal, and D3D12 where `target.adapter` names the device.
 
-import { COUNTERS, COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../../src/particles/gpuExecutor";
+import {
+	COUNTERS, COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, GpuStepPlan, endPart, firstPart, planStep, recordPart,
+} from "../../src/particles/gpuExecutor";
+import { GpuTurns, add, taken } from "../../src/particles/gpuTurns";
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve } from "../../src/particles/curve";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
@@ -144,6 +147,7 @@ const rowProgram = shaderProgramRegister(rowDrawModule, rowLayout());
 const TURBULENT: boolean = env.get("BENCH_TURBULENCE") != "0";
 // BENCH_MODULES=1 adds velocity, drag, limit, noise, rotation, looks by speed and a texture sheet.
 const MODULES: boolean = env.get("BENCH_MODULES") == "1";
+// BENCH_SYSTEMS=1 adds the many-systems rows to the counts BENCH_TARGET names.
 // BENCH_CPU=0 leaves the CPU arm out, for counts it takes minutes over.
 const CPU_ARM: boolean = env.get("BENCH_CPU") != "0";
 
@@ -310,13 +314,22 @@ function drawCpu(arms: Vec<CpuArm>): void {
 	endPass();
 }
 
+// The systems' dispatches in turns, as system.ms records a frame's.
 function stepAll(ref arms: Vec<GpuArm>): void {
+	let turns: GpuTurns<GpuStepPlan> = { works: [], entries: [], last: [], turns: 0 };
 	for (let i = 0; i < arms.length; i++) {
 		let arm = arms[i];
-		stepGpu(arm.sim, torch(arm.time, arm.spawn), torchRows);
+		const plan = planStep(arm.sim, torch(arm.time, arm.spawn));
+		turns.add(plan, plan.endPart() - plan.firstPart(), i as int32);
 		arm.time = arm.time + (STEP as float64);
 		arms[i] = arm;
 	}
+	const steps = turns.taken();
+	beginComputePass();
+	for (const turn of steps.order) {
+		recordPart(steps.works[turn.work], steps.works[turn.work].firstPart() + turn.part, torchRows);
+	}
+	endComputePass();
 }
 
 function drawGpu(arms: Vec<GpuArm>): void {
@@ -421,7 +434,7 @@ function main(): void {
 	}
 	const tag = TURBULENT ? "turbulent" : "plain";
 	for (const live of counts) { sweep(`${tag}.n${live}`, 1, live); }
-	if (only == "") {
+	if (only == "" || env.get("BENCH_SYSTEMS") == "1") {
 		sweep(`${tag}.s64x256`, 64, 256);
 		sweep(`${tag}.s16x4096`, 16, 4096);
 	}

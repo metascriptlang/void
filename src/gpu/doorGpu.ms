@@ -2735,8 +2735,14 @@ export function doorCommit(): void {
 	frameEnd();
 }
 
+let beforeSubmit: Vec<() => void> = [];
+
+// `run` records, at the end of every frame from now on, compute that was held for the whole frame.
+export function doorBeforeSubmit(run: () => void): void { beforeSubmit.push(run); }
+
 export function doorSubmitFrame(): void {
 	stopOnOpenPass("commit");
+	for (const run of beforeSubmit) { run(); }
 	if (timerState() == GPU_TIMER_ON) { timerFrameEnd(frameEncoder()); }
 	device.queue.submit(frameEncoder().finish());
 	encoder = { id: 0 };
