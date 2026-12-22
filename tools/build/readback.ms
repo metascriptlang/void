@@ -4,8 +4,12 @@
 import {
 	Arg,
 	BuildNode,
+	Command,
+	Executable,
 	LazyPath,
 	Optimize,
+	addArgs,
+	addArtifactArg,
 	addPrefixedOutputDirectoryArg,
 	executable,
 	path,
@@ -15,7 +19,7 @@ import { define } from "std/meta";
 
 const hostOs: string = @comptime { return define("os"); };
 
-interface Run {
+export interface Run {
 	env?: string[];
 	says: string[];
 	// "0", "1", or "!0" for any refusal.
@@ -24,6 +28,12 @@ interface Run {
 	unbuilt?: string;
 	lines?: number;
 	line?: string;
+}
+
+// Where a run draws: into Xvfb's display on Linux, and after the session check on Windows.
+export interface Screen {
+	xvfb: string;
+	needs: BuildNode[];
 }
 
 interface Check {
@@ -48,7 +58,7 @@ function passes(line: string, envs: string[][] = [[]]): Run[] {
 	return envs.map((env: string[]): Run => ({ env, says: [`^PASS ${line}`] }));
 }
 
-function refused(says: string[], env: string[], exit: string = "!0"): Run {
+export function refused(says: string[], env: string[], exit: string = "!0"): Run {
 	return { env, says, exit };
 }
 
@@ -543,41 +553,62 @@ export function windowsConsole(): BuildNode {
 	return check;
 }
 
-function judged(check: Check, inputs: LazyPath[], xvfb: string, needs: BuildNode[]): BuildNode[] {
+function judgeCommand(
+	run: Run,
+	inputs: LazyPath[],
+	screen: Screen,
+	what: string,
+	script: string,
+): Command {
+	const env: Record<string, Arg> = { VOID_QUIET_WINDOW: "1", VOID_XVFB: screen.xvfb };
+	for (const pair of run.env ?? []) {
+		const at = pair.indexOf("=");
+		env[pair.slice(0, at)] = pair.slice(at + 1);
+	}
+	const control = (run.exit ?? "0") == "0" ? "" : `, ${run.unbuilt ?? "must be refused"}`;
+	const command = systemCommand(["bash", "-c", script, "readback"], {
+		env,
+		inputs,
+		expectExitCode: 0,
+		description: [what, ...(run.env ?? [])].join(" ") + control,
+	});
+	for (const node of screen.needs) {
+		command.deps.push(node);
+	}
+	return command;
+}
+
+function addExpectations(command: Command, program: Executable, run: Run): void {
+	command.addArgs([run.exit ?? "0", String(run.lines ?? 0), run.line ?? ""]);
+	command.addArtifactArg(program);
+	command.addArgs(run.says);
+}
+
+const INTO_FRAMES = 'frames=$1; shift; mkdir -p "$frames"; export CAPTURE_PREFIX="$frames/frame"; ';
+
+// The directory the run's captures land in.
+export function captured(
+	program: Executable,
+	run: Run,
+	inputs: LazyPath[],
+	screen: Screen,
+	what: string,
+): LazyPath {
+	const command = judgeCommand(run, inputs, screen, what, INTO_FRAMES + JUDGE);
+	const frames = command.addPrefixedOutputDirectoryArg("", "frames");
+	addExpectations(command, program, run);
+	return frames;
+}
+
+function judged(check: Check, inputs: LazyPath[], screen: Screen): BuildNode[] {
 	const program = executable({
 		entry: path(`../../tests/integration/${check.name}.ms`),
 		defines: check.defines ?? [],
 		optimize: (check.release ?? false) ? Optimize.ReleaseSafe : Optimize.Debug,
 	});
 	return check.runs.map((run: Run): BuildNode => {
-		const argv: Arg[] = [
-			"bash",
-			"-c",
-			JUDGE,
-			"readback",
-			run.exit ?? "0",
-			String(run.lines ?? 0),
-			run.line ?? "",
-			program,
-		];
-		for (const line of run.says) {
-			argv.push(line);
-		}
-		const env: Record<string, Arg> = { VOID_QUIET_WINDOW: "1", VOID_XVFB: xvfb };
-		for (const pair of run.env ?? []) {
-			const at = pair.indexOf("=");
-			env[pair.slice(0, at)] = pair.slice(at + 1);
-		}
-		const control = (run.exit ?? "0") == "0" ? "" : `, ${run.unbuilt ?? "must be refused"}`;
-		const command = systemCommand(argv, {
-			env,
-			inputs,
-			expectExitCode: 0,
-			description: [check.name, ...(run.env ?? [])].join(" ") + control,
-		});
-		for (const node of needs) {
-			command.deps.push(node);
-		}
+		const command = judgeCommand(run, inputs, screen, check.name, JUDGE);
+		addExpectations(command, program, run);
 		return command;
 	});
 }
@@ -611,9 +642,9 @@ function judgeAnswers(): BuildNode {
 
 // Each host reads its own backend back: Metal, D3D12, and GL core on Linux, where the build hosts
 // have no display and a run draws into Xvfb's.
-export function readbackChecks(inputs: LazyPath[], xvfb: string, needs: BuildNode[]): BuildNode[] {
+export function readbackChecks(inputs: LazyPath[], screen: Screen): BuildNode[] {
 	return [
 		judgeAnswers(),
-		...CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, xvfb, needs)),
+		...CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, screen)),
 	];
 }

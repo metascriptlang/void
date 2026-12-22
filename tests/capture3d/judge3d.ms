@@ -6,6 +6,7 @@
 //   anchor <forward> <anchored>         a bottom-left anchor moves the flame right by one shift
 //   hud <campfire> <over> <under>       the HUD changes only its own pixels, and by its own colours
 
+import { ensureDir } from "std/fs";
 import { argv, exit } from "std/process";
 import {
 	FLAME_BODY,
@@ -20,6 +21,7 @@ import { voidPngDiff, voidPngHeight, voidPngLoad, voidPngPixel, voidPngWidth } f
 import { GREY_GROUND } from "./greyGround";
 
 const GOLDEN = "tests/golden3d/d3d12";
+const MASKS = "out/golden3d";
 const FRAMES = ["1", "6", "11", "16"];
 const FLAME: Texel[] = [FLAME_CORE, FLAME_BODY, FLAME_EDGE];
 const CLIPPED: float64 = 0.999;
@@ -59,6 +61,9 @@ function loadFrames(frame: string, under: string, over: string): void {
 }
 
 function golden(backend: string, baseline: string, dir: string): void {
+	if (!ensureDir(MASKS).ok) {
+		fail(`cannot make ${MASKS}`);
+	}
 	const budgets = readPendingBudgets("golden3d:");
 	if (budgets.malformed > 0) {
 		fail(`${budgets.malformed} unreadable golden3d rows`);
@@ -67,7 +72,7 @@ function golden(backend: string, baseline: string, dir: string): void {
 		const key = `${baseline}_${frame}`;
 		load(0, `${GOLDEN}/${key}.png`);
 		load(1, `${dir}/frame_${frame}.ppm`);
-		const mask = `${dir}/${key}.diff.png`;
+		const mask = `${MASKS}/${key}.${backend}.diff.png`;
 		const verdict = judgeLoaded(key, `${key}@${backend}`, backend != "d3d12", budgets.rows, mask);
 		if (verdict == Verdict.Fail) {
 			failures += 1;

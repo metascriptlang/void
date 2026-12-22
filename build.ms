@@ -27,7 +27,8 @@ import {
 import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
-import { readbackChecks, windowsConsole } from "./tools/build/readback";
+import { captureChecks } from "./tools/build/captures";
+import { Screen, readbackChecks, windowsConsole } from "./tools/build/readback";
 import { stops } from "./tools/build/stops";
 
 project({
@@ -436,16 +437,30 @@ export const contracts = step({
 
 const display = hostOs == "windows" ? [windowsConsole()] : [];
 const xvfb = hostOs == "linux" ? findProgram(["xvfb-run"]) : "";
+const screen: Screen = { xvfb, needs: display };
+
 export const readback = step({
 	description: "scenes drawn, read back and judged, each with a control that must be refused",
 	inputs:
 		hostOs == "linux" && xvfb === ""
 			? [fail("readback on Linux draws into Xvfb: no xvfb-run on PATH")]
-			: readbackChecks(evidence, xvfb, display),
+			: readbackChecks(evidence, screen),
+});
+
+export const captures3d = step({
+	description: "the void3d frames against the committed ones and against each other",
+	inputs:
+		hostOs == "linux"
+			? [fail("captures3d has no committed frames for GL core; run it on Windows or a Mac")]
+			: captureChecks(evidence, screen, hostOs == "windows" ? "d3d12" : "metal"),
 });
 
 // glob() answers [] for a folder that moved, and a step over nothing would pass.
-function each(pattern: string, files: LazyPath[], node: (file: LazyPath) => BuildNode): BuildNode[] {
+function each(
+	pattern: string,
+	files: LazyPath[],
+	node: (file: LazyPath) => BuildNode,
+): BuildNode[] {
 	return files.length > 0 ? files.map(node) : [fail(`no file to check in ${pattern}`)];
 }
 
@@ -491,8 +506,10 @@ function runsOnTheHost(file: LazyPath): boolean {
 const EXAMPLES = "src/examples/*.ms";
 export const entries = step({
 	description: "the example entries build",
-	inputs: each(EXAMPLES, glob(EXAMPLES).filter(runsOnTheHost), (entry: LazyPath): BuildNode =>
-		executable({ entry }),
+	inputs: each(
+		EXAMPLES,
+		glob(EXAMPLES).filter(runsOnTheHost),
+		(entry: LazyPath): BuildNode => executable({ entry }),
 	),
 });
 
@@ -536,8 +553,11 @@ export const stops3d = step({
 	description: "void3d's misuse stops and names the call",
 	inputs: ["tests/aborts3d/*.ms", "tests/aborts3d/cases/*.ms"].flatMap(
 		(pattern: string): BuildNode[] =>
-			each(pattern, glob(pattern), (file: LazyPath): BuildNode =>
-				stops(file, text(file), readByTests, opensWindow(text(file)) ? display : []),
+			each(
+				pattern,
+				glob(pattern),
+				(file: LazyPath): BuildNode =>
+					stops(file, text(file), readByTests, opensWindow(text(file)) ? display : []),
 			),
 	),
 });
@@ -562,7 +582,7 @@ export const oracles3d = step({
 
 export const gate3d = step({
 	description: "what a change that reaches void3d is checked by beside the gate",
-	inputs: [readback, rules3d, columns3d, entries, layers, stops3d, oracles3d],
+	inputs: [readback, captures3d, rules3d, columns3d, entries, layers, stops3d, oracles3d],
 });
 
 export const gate =
