@@ -704,7 +704,16 @@ export function acquireMask(
 	return Result.ok(index);
 }
 
+function dropUnusedEmpties(atlas: GlyphAtlas): void {
+	for (let i = 0; i < (atlas.tiles.length as int32); i++) {
+		if (atlas.tiles[i].page == NO_GLYPH_PAGE && atlas.tiles[i].refs == 0 && i != atlas.emptyTile) {
+			forget(atlas, i);
+		}
+	}
+}
+
 function record(this atlas: GlyphAtlas, packedKey: uint64, tile: GlyphTile): int32 {
+	if (tile.page == NO_GLYPH_PAGE) { dropUnusedEmpties(atlas); }
 	let index: int32 = atlas.tiles.length as int32;
 	if ((atlas.freeTiles.length as int32) > 0) {
 		index = atlas.freeTiles.pop();

@@ -1268,7 +1268,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 						retryable = retryable || transientRefusal(lane.error);
 					}
 				}
-				if (outlineLaneValue > 0 && !isSpriteFace(g.face)) {
+				if (outlineLaneValue > 0 && t.width > 0 && !isSpriteFace(g.face)) {
 					const outlined = outlinePlacedGlyph(
 						g, baseline, devicePerLocal, pixelExact, outlineLaneValue, variant, whole,
 						baselineDevice,

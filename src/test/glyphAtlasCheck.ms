@@ -198,6 +198,28 @@ test "an empty glyph is cached without a tile on any page" {
 	assert atlas.pageCount() == 0;
 }
 
+test "a new empty glyph takes the record of one nothing shows any more" {
+	const face = testFace();
+	const atlas = GlyphAtlas.create(256, 1);
+	defer atlas.dispose();
+	const shown = atlas.acquire(keyFor(face, " ".code, 9.0, 0));
+	assert shown.ok;
+	for (let size: int32 = 10; size < 74; size++) {
+		const key = keyFor(face, " ".code, size as float32, size % SUBPIXEL_VARIANTS);
+		const first = atlas.acquire(key);
+		const second = atlas.acquire(key);
+		assert first.ok && second.ok && first.value == second.value;
+		atlas.release(first.value);
+		atlas.release(second.value);
+		const made = atlas.rasterizations;
+		const again = atlas.acquire(key);
+		assert again.ok && atlas.rasterizations == made;
+		atlas.release(again.value);
+		assert atlas.tileSlots() == 2;
+	}
+	assert atlas.cached(keyFor(face, " ".code, 9.0, 0)) && atlas.tile(shown.value).refs == 1;
+}
+
 test "a glyph larger than a page is refused, not clipped" {
 	const face = testFace();
 	const atlas = GlyphAtlas.create(64, 1);
