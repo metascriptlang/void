@@ -80,7 +80,7 @@ export class ImageEntry extends LoadEntry {
 		if (this.decoding) { this.takeDecoded(); return; }
 		const file = this.file;
 		if (file === null) { return; }
-		const arrived = file.stateNow();
+		const arrived = file.loadState();
 		if (arrived == LoadState.Pending) { return; }
 		if (arrived == LoadState.Failed) {
 			this.error = file.error;
@@ -140,10 +140,10 @@ export class ImageEntry extends LoadEntry {
 
 	hurry(): void {
 		const file = this.file;
-		if (file !== null && file.stateNow() == LoadState.Pending) { file.hurry(); }
+		if (file !== null && file.loadState() == LoadState.Pending) { file.hurry(); }
 	}
 
-	pendingProgress(): float32 { return this.decoding ? 1.0 : this.file?.progressNow() ?? 0.0; }
+	pendingProgress(): float32 { return this.decoding ? 1.0 : this.file?.progress() ?? 0.0; }
 
 	letGo(): void { images.release(this); }
 

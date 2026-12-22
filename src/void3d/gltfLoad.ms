@@ -131,7 +131,7 @@ export class GltfEntry extends LoadEntry {
 		}
 		let missing: string = "";
 		for (const image of this.images) {
-			const state = image.stateNow();
+			const state = image.loadState();
 			if (state == LoadState.Pending) { return; }
 			if (state == LoadState.Failed && missing == "") { missing = `${image.url}: ${image.error}`; }
 		}
@@ -143,12 +143,12 @@ export class GltfEntry extends LoadEntry {
 	pendingProgress(): float32 {
 		const file = this.file;
 		if (file !== null) {
-			let sum: float32 = file.progressNow();
-			for (const buffer of this.buffers) { sum += buffer.file.progressNow(); }
+			let sum: float32 = file.progress();
+			for (const buffer of this.buffers) { sum += buffer.file.progress(); }
 			return sum / ((this.buffers.length as float32) + 1.0) * 0.5;
 		}
 		let sum: float32 = 0.0;
-		for (const image of this.images) { sum += image.progressNow(); }
+		for (const image of this.images) { sum += image.progress(); }
 		return 0.5 + sum / (this.images.length as float32) * 0.5;
 	}
 
@@ -166,9 +166,9 @@ export class GltfEntry extends LoadEntry {
 	hurry(): void {
 		this.queued = false;
 		const file = this.file;
-		if (file !== null && file.stateNow() == LoadState.Pending) { file.hurry(); }
+		if (file !== null && file.loadState() == LoadState.Pending) { file.hurry(); }
 		for (const image of this.images) {
-			if (image.stateNow() == LoadState.Pending) { image.hurry(); }
+			if (image.loadState() == LoadState.Pending) { image.hurry(); }
 		}
 	}
 
@@ -181,7 +181,7 @@ export class GltfEntry extends LoadEntry {
 
 	// False while `file` is pending, and after its failure, which fails the entry.
 	private arrived(file: FileEntry): boolean {
-		const state = file.stateNow();
+		const state = file.loadState();
 		if (state == LoadState.Failed) { this.fail(file === this.file ? file.error : `${file.url}: ${file.error}`); }
 		return state == LoadState.Ready;
 	}

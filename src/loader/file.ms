@@ -429,33 +429,46 @@ when (emcc) {
 		hurry(): void {}
 
 		abandon(): void {}
-	}
 
-	extern function msRunOnce(timeoutMs: int32): boolean from "msRunOnce";
+		// Settles on this thread before it returns.
+		finish(): void {}
+	}
 
 	struct LocalRead {
 		error: string;
 		bytes: Buffer;
 	}
 
+	function readLocal(path: string): LocalRead {
+		const found = localBytes(path);
+		return found.ok ? { error: "", bytes: found.value } : { error: found.error, bytes: Buffer.alloc(0) };
+	}
+
 	// A file on this machine, read on the pool so a large one does not stop the frame that asks for
 	// it (Bevy's FileAssetReader runs on its IO pool, as http.ms reads a kept file here).
 	class LocalFile extends RemoteFile {
+		private path: string;
 		private abandoned: boolean = false;
 
 		constructor(path: string) {
 			super();
+			this.path = path;
 			this.readOnPool(path);
 		}
 
 		abandon(): void { this.abandoned = true; }
 
+		finish(): void {
+			this.abandon();
+			this.take(readLocal(this.path));
+		}
+
 		private async readOnPool(path: string): Promise<void> {
-			const done = await spawn((): LocalRead => {
-				const found = localBytes(path);
-				return found.ok ? { error: "", bytes: found.value } : { error: found.error, bytes: Buffer.alloc(0) };
-			});
-			if (this.abandoned) { return; }
+			const done = await spawn((): LocalRead => readLocal(path));
+			if (!this.abandoned) { this.take(done); }
+		}
+
+		private take(done: LocalRead): void {
 			if (done.error != "") {
 				this.error = done.error;
 				this.state = LoadState.Failed;
@@ -467,12 +480,13 @@ when (emcc) {
 		}
 	}
 
-	// Waits on this thread until the entry settles, as Godot's load_threaded_get waits when asked
-	// early (doc/classes/ResourceLoader.xml:122-131); for what cannot draw without it. A page cannot
-	// wait, so a browser build has no such call.
+	// Settles the entry before it returns, as Godot's load_threaded_get waits when asked early
+	// (doc/classes/ResourceLoader.xml:122-131); for what cannot draw without it. It reads the file on
+	// this thread and not by turning the loop, which would run the app's timers inside the caller. A
+	// page cannot wait, so a browser build has no such call.
 	export function finishLoad(entry: FileEntry): LoadState {
-		while (entry.loadState() == LoadState.Pending) { const _ran = msRunOnce(1); }
-		return entry.state;
+		if (entry.loadState() == LoadState.Pending) { entry.finish(); }
+		return entry.loadState();
 	}
 
 	let openRemote: ((url: string, queued: boolean, revalidate: boolean, request: RequestLines) => RemoteFile) | null = null;
@@ -543,6 +557,8 @@ when (emcc) {
 		}
 
 		hurry(): void { this.remote?.hurry(); }
+
+		finish(): void { this.remote?.finish(); }
 
 		pendingProgress(): float32 { return this.remote?.ratio ?? 0.0; }
 

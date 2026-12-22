@@ -22,7 +22,7 @@ export class FontFileEntry extends LoadEntry {
 	settle(): void {
 		const file = this.file;
 		if (file === null) { return; }
-		const arrived = file.stateNow();
+		const arrived = file.loadState();
 		if (arrived == LoadState.Pending) { return; }
 		if (arrived == LoadState.Failed) {
 			this.error = file.error;
@@ -37,7 +37,7 @@ export class FontFileEntry extends LoadEntry {
 
 	hurry(): void { this.file?.hurry(); }
 
-	pendingProgress(): float32 { return this.file?.progressNow() ?? 0.0; }
+	pendingProgress(): float32 { return this.file?.progress() ?? 0.0; }
 
 	letGo(): void { entries.release(this); }
 

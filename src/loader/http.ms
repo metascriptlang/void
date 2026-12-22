@@ -232,6 +232,21 @@ when (!emcc && !js) {
 			line = line.filter((file: HttpFile): boolean => file !== this);
 		}
 
+		// Without the waits between tries, which would hold the caller's thread.
+		finish(): void {
+			this.abandon();
+			let answer = ask(this.url, this.kept, this.partial(), this.revalidate, this.request);
+			for (let i = 0; i < RETRIES && answer.unanswered; i++) {
+				answer = ask(this.url, this.kept, this.partial(), this.revalidate, this.request);
+			}
+			this.take(answer);
+		}
+
+		private partial(): string {
+			asked++;
+			return `${this.kept}.${performance.now()}-${asked}${PART}`;
+		}
+
 		private standInLine(): void {
 			if (this.abandoned) { return; }
 			line.push(this);
@@ -244,23 +259,26 @@ when (!emcc && !js) {
 			const kept = this.kept;
 			const revalidate = this.revalidate;
 			const request = this.request;
-			asked++;
-			const partial = `${kept}.${performance.now()}-${asked}${PART}`;
+			const partial = this.partial();
 			const answer = await spawn((): Answer => ask(url, kept, partial, revalidate, request));
 			running--;
-			keepWithin(answer.added);
-			if (answer.error == "") {
-				this.read = answer.bytes;
-				this.state = LoadState.Ready;
+			if (this.abandoned) {
+				keepWithin(answer.added);
 			} else if (answer.unanswered && this.attempt < RETRIES) {
 				const wait = RETRY_DELAY_MS * (1 << this.attempt);
 				this.attempt++;
 				setTimeout((): void => { this.standInLine(); }, wait);
 			} else {
-				this.error = answer.error;
-				this.state = LoadState.Failed;
+				this.take(answer);
 			}
 			pump();
+		}
+
+		private take(answer: Answer): void {
+			keepWithin(answer.added);
+			this.read = answer.bytes;
+			this.error = answer.error;
+			this.state = answer.error == "" ? LoadState.Ready : LoadState.Failed;
 		}
 	}
 

@@ -15,10 +15,8 @@ when (!emcc && !js) {
 
 let turning = false;
 
-// Runs what finished on this thread's loop, for a native program that reads a state with no frame
-// between. It may run the app's own awaits and the timer below, so only a read from outside the
-// loader turns it: one entry reading another uses stateNow, as Bevy and Godot settle loads in one
-// place and a read runs nothing else (server/mod.rs:1896-1925 @451aa55b1, resource_loader.cpp:887).
+// Runs what finished on this thread's loop. It may run the app's own awaits and timers, so only
+// settleLoads turns it, and a read of a state never does (Bevy, server/mod.rs:1896-1925 @451aa55b1).
 function turnLoop(): void {
 	when (!emcc && !js) {
 		if (turning) { return; }
@@ -62,22 +60,15 @@ export class LoadEntry {
 		return loaded.promise;
 	}
 
-	// Godot's load_threaded_get_status: a pending entry is checked when read.
+	// A pending entry is checked when read, and no code of the app runs. What arrives is taken between
+	// frames or by settleLoads, so a loop that only reads this never ends: await `loaded` instead.
 	loadState(): LoadState {
 		if (this.holders == 0) { stopOnReleased(this.url, "loadState"); }
-		if (this.state == LoadState.Pending) { turnLoop(); }
-		// What the turn ran may have released the last hold.
-		return this.holders == 0 ? this.state : this.stateNow();
-	}
-
-	// loadState for the loader's own code and an entry made of others: it runs no code of the app.
-	stateNow(): LoadState {
-		if (this.holders == 0) { stopOnReleased(this.url, "stateNow"); }
 		if (this.state == LoadState.Pending) { this.settle(); }
 		return this.state;
 	}
 
-	// Moves a Pending entry to Ready or Failed once its source has. It asks other entries by stateNow.
+	// Moves a Pending entry to Ready or Failed once its source has.
 	settle(): void {}
 
 	// Starts now a load a prefetch still holds back.
@@ -86,11 +77,6 @@ export class LoadEntry {
 	// How much has arrived, from 0 to 1. A failed entry has nothing left to wait for, so it is 1.
 	progress(): float32 {
 		return this.loadState() == LoadState.Pending ? this.pendingProgress() : 1.0;
-	}
-
-	// progress as stateNow is loadState.
-	progressNow(): float32 {
-		return this.stateNow() == LoadState.Pending ? this.pendingProgress() : 1.0;
 	}
 
 	pendingProgress(): float32 { return 0.0; }
@@ -128,7 +114,7 @@ export class LoadTable<T extends LoadEntry> {
 	hold(url: string): T | null {
 		const found = this.entries.get(url);
 		if (found === null) { return null; }
-		if (found.holders > 0 && found.stateNow() == LoadState.Failed) {
+		if (found.holders > 0 && found.loadState() == LoadState.Failed) {
 			this.entries.delete(url);
 			return null;
 		}
@@ -152,7 +138,7 @@ export class LoadTable<T extends LoadEntry> {
 	release(entry: T): void {
 		if (entry.holders == 0) { stopOnReleased(entry.url, "release"); }
 		if (entry.holders > 1) { entry.holders--; return; }
-		const keeps = entry.stateNow() == LoadState.Ready && entry.byteSize() <= this.idleLimit &&
+		const keeps = entry.loadState() == LoadState.Ready && entry.byteSize() <= this.idleLimit &&
 			this.idleLimit > 0;
 		entry.holders = 0;
 		const current = this.entries.get(entry.url);
@@ -309,7 +295,7 @@ export function settleLoads(): int32 {
 	for (let i = 0; i < (awaited.length as int32); i++) {
 		const waiting = awaited[i];
 		if (waiting.entry.holders == 0) { continue; }
-		if (waiting.entry.stateNow() == LoadState.Pending) {
+		if (waiting.entry.loadState() == LoadState.Pending) {
 			awaited[kept] = waiting;
 			kept++;
 		} else {
@@ -367,13 +353,13 @@ export class LoadGroup extends LoadEntry {
 	settledCount(): int32 {
 		let settled: int32 = 0;
 		for (const member of this.members) {
-			if (member.stateNow() != LoadState.Pending) { settled++; }
+			if (member.loadState() != LoadState.Pending) { settled++; }
 		}
 		return settled;
 	}
 
 	failures(): LoadEntry[] {
-		return this.members.filter((member: LoadEntry): boolean => member.stateNow() == LoadState.Failed);
+		return this.members.filter((member: LoadEntry): boolean => member.loadState() == LoadState.Failed);
 	}
 
 	settle(): void {
@@ -388,14 +374,14 @@ export class LoadGroup extends LoadEntry {
 	// max_reported_progress), since a connection tried again starts over.
 	pendingProgress(): float32 {
 		let sum: float32 = 0.0;
-		for (const member of this.members) { sum += member.progressNow(); }
+		for (const member of this.members) { sum += member.progress(); }
 		this.furthest = Math.max(this.furthest, sum / (this.members.length as float32));
 		return this.furthest;
 	}
 
 	hurry(): void {
 		for (const member of this.members) {
-			if (member.stateNow() == LoadState.Pending) { member.hurry(); }
+			if (member.loadState() == LoadState.Pending) { member.hurry(); }
 		}
 	}
 

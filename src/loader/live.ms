@@ -85,7 +85,7 @@ when (hcr || voidLiveAssets) {
 			settle: (): void => {
 				const waiting: Replacing<T>[] = [];
 				for (const one of replacing) {
-					const arrived = one.fresh.stateNow();
+					const arrived = one.fresh.loadState();
 					if (arrived == LoadState.Pending) { waiting.push(one); continue; }
 					if (one.entry.holders > 0) {
 						const current = table.peek(one.entry.url);
