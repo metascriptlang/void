@@ -120,10 +120,11 @@ when ((macos || ios) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
 	export const AUTO_GPU_BACKEND: boolean = false;
 }
 
-// Whether the running device has compute. A WebGL2 build has no compute backend, the dummy backend
-// runs no kernels and a Raiser guest has no device, so the answer is a constant there and the GPU
-// target is never chosen.
-when (webgl2 || voidDummy || raiser) {
+// Whether the running device has compute. A build that carries GLES 3.0 (WebGL2, Android beside its
+// Vulkan, Linux under voidGles3) prints every program in it, which has no storage; the dummy backend
+// runs no kernels and a Raiser guest has no device. The answer is a constant there and the GPU target
+// is never chosen; system.ms and particleWriter.ms leave it out under the same condition.
+when (webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser) {
 	export function deviceCompute(): boolean { return false; }
 } else {
 	import { Feature, hasDevice, hasFeature } from "../gpu/feature";

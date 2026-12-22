@@ -1516,9 +1516,9 @@ function writeCustom(
 
 // ---- the GPU target (simTarget.ms chose it; gpuExecutor.ms runs it) ----
 
-// A build with no compute backend never chooses the GPU target (simTarget.ms deviceCompute), so it
-// carries none of this; nor does a Raiser guest, which no GPU module can run in.
-when (!webgl2 && !voidDummy && !raiser) {
+// A build whose deviceCompute is constantly false (simTarget.ms, the same condition) carries none of
+// this.
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
 	import { GpuSimState, stepGpu, writePointsGpu } from "./gpuExecutor";
 	import { SimStep } from "./simBlocks";
 	import { SimCurves, simCurves } from "./simTables";

@@ -399,7 +399,7 @@ export function writeParticleStream(
 	return writeGpuStream(context, mesh, sys);
 }
 
-when (!webgl2 && !voidDummy) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
 	import { writeGpuTargetPoints } from "../particles/system";
 
 	function writeGpuStream(
