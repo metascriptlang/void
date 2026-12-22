@@ -1266,6 +1266,22 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	const half = input.vLocalHalf.zw;
 	const aa = input.vUvAa.z;
 	const mode = (input.vUvAa.w + 0.5) as int32;
+	if (mode == 2) {
+		let coverage = textureSample(b.uiTex, b.uiSmp, input.vUvAa.xy).x;
+		if (input.vParams0.x > 0.5) {
+			const pageSize = vec2f(textureDimensions(b.uiTex, 0));
+			coverage = sdfCoverage(coverage, sdfTexelsPerPixel(
+				dpdx(input.vUvAa.xy), dpdy(input.vUvAa.xy), pageSize));
+		}
+		// A picture's mask (RAW_COVERAGE_FLAG) is a shape, not text: it takes the coverage its mesh
+		// would, as Skia keeps its glyph mask gamma off path masks.
+		if (input.vParams0.x > -0.5) {
+			coverage = applyContrastAndGamma(coverage, input.vFill.xyz, b.ui_fx.textParams.x,
+				b.ui_fx.gammaRatios);
+		}
+		const alpha = input.vFill.w * coverage;
+		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
+	}
 	const extra = input.vExtra;
 	const radiiIn = input.vRadii;
 	const filled = mode == 0 && input.vParams0.y > 0.5;
@@ -1336,7 +1352,7 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	}
 	const r = cornerRadius(p, radiiIn);
 	const borders = max(input.vBorders, vec4f(0.0));
-	if (mode == 0 && !shadowed) {
+	if (!shadowed) {
 		// GPUI's fast path for a point only the background reaches (shaders.wgsl fs_quad @a923622):
 		// inside the straight borders and off the rounded corners. It takes the thicker of two
 		// opposite sides, since a side past the middle also covers points of the other half.
@@ -1372,31 +1388,15 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	const inner = coverageFromDistance(dInner, aa);
 	let ring = max(outer - inner, 0.0);
 	let under = inner;
-	let fill = filled ? boxFillAt(input, p, halfBox, aa) : input.vFill;
-	if (mode == 2) {
-		let coverage = textureSample(b.uiTex, b.uiSmp, input.vUvAa.xy).x;
-		if (input.vParams0.x > 0.5) {
-			const pageSize = vec2f(textureDimensions(b.uiTex, 0));
-			coverage = sdfCoverage(coverage, sdfTexelsPerPixel(
-				dpdx(input.vUvAa.xy), dpdy(input.vUvAa.xy), pageSize));
-		}
-		// A picture's mask (RAW_COVERAGE_FLAG) is a shape, not text: it takes the coverage its mesh
-		// would, as Skia keeps its glyph mask gamma off path masks.
-		if (input.vParams0.x > -0.5) {
-			coverage = applyContrastAndGamma(coverage, fill.xyz, b.ui_fx.textParams.x,
-				b.ui_fx.gammaRatios);
-		}
-		fill.w = fill.w * coverage;
-	} else {
-		// vParams0.x is 1 minus the border colour's own alpha, before the node's fades it, plus 2
-		// for dashes. The faded alpha would show the fill under an opaque border as a card fades.
-		if (input.vParams0.x > 0.0) {
-			const dashed = input.vParams0.x > 1.5;
-			const clear = dashed ? input.vParams0.x - 2.0 : input.vParams0.x;
-			const dash = dashed ? dashedBorderAlpha(p, halfBox, radiiIn, borders, aa) : 1.0;
-			ring *= dash;
-			under = mix(inner, outer, 1.0 - (1.0 - clear) * dash);
-		}
+	const fill = filled ? boxFillAt(input, p, halfBox, aa) : input.vFill;
+	// vParams0.x is 1 minus the border colour's own alpha, before the node's fades it, plus 2 for
+	// dashes. The faded alpha would show the fill under an opaque border as a card fades.
+	if (input.vParams0.x > 0.0) {
+		const dashed = input.vParams0.x > 1.5;
+		const clear = dashed ? input.vParams0.x - 2.0 : input.vParams0.x;
+		const dash = dashed ? dashedBorderAlpha(p, halfBox, radiiIn, borders, aa) : 1.0;
+		ring *= dash;
+		under = mix(inner, outer, 1.0 - (1.0 - clear) * dash);
 	}
 	const border = input.vBorder;
 	const offset = input.vParams1.xy;
