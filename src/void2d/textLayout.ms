@@ -2595,12 +2595,50 @@ export function lineBoxAt(this l: TextLayout, index: int32): LineBox {
 	return l.lines[l.lineOfIndex(index)];
 }
 
+function lineUnder(this l: TextLayout, y: float32): int32 {
+	let li: int32 = 0;
+	while (li + 1 < (l.lines.length as int32) && y >= l.lines[li + 1].top) { li = li + 1; }
+	return li;
+}
+
+export const NO_CHARACTER: int32 = -1;
+
+// GPUI's index_for_position (line_layout.rs:833-855): the character the point is on, where
+// indexAt is the caret stop nearest to it.
+export function characterAt(this l: TextLayout, x: float32, y: float32): int32 {
+	if ((l.lines.length as int32) == 0 || y < 0.0 || y >= l.height) { return NO_CHARACTER; }
+	const line: LineBox = l.lines[l.lineUnder(y)];
+	const end: int32 = line.firstGlyph + line.glyphCount;
+	let found: int32 = NO_CHARACTER;
+	let nearest: float32 = Infinity as float32;
+	let rowLeft: float32 = Infinity as float32;
+	let rowRight: float32 = -Infinity as float32;
+	let k: int32 = line.firstGlyph;
+	while (k < end) {
+		const first: int32 = k;
+		let left: float32 = l.glyphs[k].x;
+		let right: float32 = left + l.glyphs[k].advance;
+		k = k + 1;
+		while (k < end && !l.glyphs[k].clusterStart) {
+			left = Math.min(left, l.glyphs[k].x);
+			right = Math.max(right, l.glyphs[k].x + l.glyphs[k].advance);
+			k = k + 1;
+		}
+		rowLeft = Math.min(rowLeft, left);
+		rowRight = Math.max(rowRight, right);
+		const apart: float32 = x < left ? left - x : x < right ? -1.0 : x - right;
+		if (apart <= nearest) {
+			nearest = apart;
+			found = l.glyphs[first].index;
+		}
+	}
+	return rowLeft <= x && x < rowRight ? found : NO_CHARACTER;
+}
+
 // GPUI's closest_index_for_x on the line under `y`: the grapheme boundary nearest to `x`.
 export function indexAt(this l: TextLayout, x: float32, y: float32): int32 {
-	const count: int32 = l.lines.length as int32;
-	if (count == 0) { return 0; }
-	let li: int32 = 0;
-	while (li + 1 < count && y >= l.lines[li + 1].top) { li = li + 1; }
+	if ((l.lines.length as int32) == 0) { return 0; }
+	const li: int32 = l.lineUnder(y);
 	const line: LineBox = l.lines[li];
 	const end: int32 = line.firstGlyph + line.glyphCount;
 	if (l.isBidiLine(li)) {

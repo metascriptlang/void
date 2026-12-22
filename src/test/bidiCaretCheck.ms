@@ -1,10 +1,12 @@
 import {
 	Align,
 	LineOptions,
+	NO_CHARACTER,
 	PLAIN_LINES,
 	ShapedText,
 	TextLayout,
 	TextStyle,
+	characterAt,
 	indexAt,
 	lineBoxAt,
 	setTextShaping,
@@ -154,6 +156,21 @@ test "a left-to-right run in a right-to-left paragraph answers like the plain pa
 		const between: float32 = (plain.xForIndex(i) + plain.xForIndex(i + 1)) * 0.5;
 		assert forced.indexAt(between + 0.3, 1.0) == plain.indexAt(between + 0.3, 1.0);
 		assert forced.indexAt(between - 0.3, 1.0) == plain.indexAt(between - 0.3, 1.0);
+	}
+	setTextShaping(was);
+}
+
+test "the character under a point is the one drawn there, in both directions of a mixed line" {
+	const was = plainShaping();
+	const font = hebrewFont();
+	for (const text of [MIXED, HEBREW_PHRASE]) {
+		const l = laidIn(text, styleOf(font, 0.0), TextDirection.Auto);
+		for (const g of l.glyphs) {
+			assert l.characterAt(g.x + 0.01, 1.0) == g.index;
+			assert l.characterAt(g.x + g.advance * 0.5, 1.0) == g.index;
+		}
+		assert l.characterAt(-0.01, 1.0) == NO_CHARACTER;
+		assert l.characterAt(l.lines[0].width, 1.0) == NO_CHARACTER;
 	}
 	setTextShaping(was);
 }

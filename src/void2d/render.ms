@@ -2910,6 +2910,10 @@ export function indexAt(this n: NodeRef, x: float32, y: float32): int32 {
 	return labelTexts[shapedPayload(n, "indexAt")].layout.indexAt(x, y);
 }
 
+export function characterAt(this n: NodeRef, x: float32, y: float32): int32 {
+	return labelTexts[shapedPayload(n, "characterAt")].layout.characterAt(x, y);
+}
+
 export function lineBoxAt(this n: NodeRef, index: int32): LineBox {
 	return labelTexts[shapedPayload(n, "lineBoxAt")].layout.lineBoxAt(index);
 }

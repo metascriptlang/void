@@ -781,6 +781,7 @@ test "a label's line options reach its layout, and its hit tests read it" {
 	assert n.lineBoxAt(3).top == n.textLayout().lines[1].top;
 	assert n.indexAt(0.0, n.textLayout().lines[1].top + 1.0) == 3;
 	assert n.xForIndex(3) == 6.0;
+	assert n.characterAt(6.0, n.textLayout().lines[1].top + 1.0) == 3;
 	n.setTruncate(Truncate.End);
 	const truncated = n.textLayout();
 	assert (truncated.lines.length as int32) == 1;

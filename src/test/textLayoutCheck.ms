@@ -13,6 +13,7 @@ import {
 	Truncate,
 	LineOptions,
 	PLAIN_LINES,
+	NO_CHARACTER,
 	NO_GLYPH,
 	wrapText,
 	TAB_STOP_SPACES,
@@ -780,6 +781,29 @@ test "the caret, the hit test and the line box agree across lines" {
 	assert l.indexAt(0.0, second.top + 1.0) == 6;
 	assert l.indexAt(1000.0, second.top + 1.0) == second.indexEnd;
 	assert l.indexAt(l.glyphs[1].x + 0.1, 0.0) == 1;
+}
+
+test "the character under a point is the one its box holds, not the caret stop nearest to it" {
+	const l = wrapped("aa e\u{301}b", widthOf("aa", style()) + 1.0, PLAIN_LINES);
+	const second = l.lines[1];
+	const y: float32 = second.top + 1.0;
+	const b: float32 = l.glyphs[second.firstGlyph + 2].x;
+	assert l.characterAt(b - 0.1, y) == 3 && l.indexAt(b - 0.1, y) == 5;
+	assert l.characterAt(0.0, y) == 3 && l.characterAt(b, y) == 5;
+	assert l.characterAt(0.0, 0.0) == 0;
+	for (const x of [-0.1 as float32, second.width]) { assert l.characterAt(x, y) == NO_CHARACTER; }
+	for (const off of [-0.1 as float32, l.height]) { assert l.characterAt(1.0, off) == NO_CHARACTER; }
+	const empty = laid("a\n", style());
+	assert empty.characterAt(0.0, empty.lines[1].top + 1.0) == NO_CHARACTER;
+}
+
+test "a point between two spaced letters is on one of them, one on an ellipsis on the text it hides" {
+	const spaced = laid("ab", { ...style(), letterSpacing: 4.0 });
+	const gap: float32 = spaced.glyphs[0].x + spaced.glyphs[0].advance;
+	assert spaced.characterAt(gap + 1.0, 0.0) == 0 && spaced.characterAt(gap + 3.0, 0.0) == 1;
+	const l = wrapped("abcdefghij", 40.0, { ...PLAIN_LINES, truncate: Truncate.End });
+	const dots = l.glyphs[(l.glyphs.length as int32) - 1];
+	assert dots.codepoint == 0x2026 && l.characterAt(dots.x + 1.0, 0.0) == dots.index;
 }
 
 test "a wrapped row measures its tabs from its own start" {
