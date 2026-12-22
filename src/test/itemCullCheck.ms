@@ -19,6 +19,7 @@ import {
 	Scene3D, NodeId3D, Transform3D, addMeshNode, refresh, setLocal, setMeshRange, setMaterialOf,
 } from "../void3d/scene";
 import { PassList, collectVisible, collectVisibleCulled } from "../void3d/passList";
+import { cullRanges } from "../void3d/cullFanOut";
 import { added, litShape } from "./drawHelpers";
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
@@ -132,6 +133,17 @@ test "cull rows answer as the per-item walk near every plane of two views" {
 		const excluded: int32 = agreed(scene, items, Frustum3D.fromMatrix(view));
 		assert excluded > 1000 && excluded < (items.length as int32) - 1000;
 	}
+}
+
+test "a scene of few rows is culled in one walk" {
+	let nodes: Vec<NodeId3D> = [];
+	const scene = sweptScene(1000, nodes);
+	let items: Vec<DrawItem> = [];
+	assert refresh(scene, items) == 1000;
+	const trusted: Vec<boolean> = [true];
+	const shadowOnly: Vec<boolean> = [false, false];
+	const frustum: Frustum3D = Frustum3D.fromMatrix(perspective());
+	assert cullRanges(scene.itemCulls, frustum, trusted, shadowOnly, true).length == 1;
 }
 
 test "rows of a moved node and of changed mesh bounds still answer as the per-item walk" {
