@@ -11,7 +11,8 @@
 # varying and the discard: an upper bound, wrong for a clipped draw), fbonly+noclip, and for the mixed-texture row S2
 # (BENCH_TEXTURES=4 reaches the bench from the caller's environment): noswitch (spriteMultiSample always samples
 # spriteTex0: wrong pixels, the upper bound of the slot switch), slots4 (SPRITE_MULTI_SLOTS = 4: four texture bindings
-# and a four-way switch). Both regenerate the shader modules.
+# and a four-way switch). Both regenerate the shader modules. bevyfs keeps the varyings and samples times colour; bevyio also
+# passes only uv and a flat colour, Bevy's sprite.wgsl interface (both an upper bound, wrong for a clipped or premultiplied draw).
 # Prints "RESULT round variant n cpu_ms gpu_ms busy_ms wall_ms drawable" per run (summary.awk).
 set -eu
 ROUNDS="$1"; SECS="$2"; COUNT="$3"; shift 3
@@ -85,6 +86,24 @@ b = s.index("export struct SpriteMultiPlainVaryings")
 body = ("export function spritePlainFs(input: SpritePlainInput, b: SpriteBindings): Vec4f {\n"
 	"\treturn textureSample(b.spriteTex, b.spriteSmp, input.uv) * input.color;\n}\n\n")
 open(p, "w").write(s[:a] + body + s[b:])
+PY
+		regenCachedByShader2dHash ;;
+	esac
+	case "$1" in
+	*bevyio*)
+		python3 - <<'PY'
+p = "src/void2d/shader2d.ms"
+s = open(p).read()
+a = s.index("export struct SpritePlainVaryings")
+b = s.index("export struct SpriteMultiPlainVaryings")
+lanes = "\tuv: Vec2f;\n\t@interpolate(flat) color: Vec4f;\n"
+body = ("export struct SpritePlainVaryings {\n" + lanes + "\t@builtin(position) clip: Vec4f;\n}\n\n"
+	"export struct SpritePlainInput {\n" + lanes + "}\n\n"
+	"export function spritePlainVs(input: SpriteAttributes, b: SpriteVertexBindings): SpritePlainVaryings {\n"
+	"\tconst v = spriteVs(input, b);\n\treturn { uv: v.uv, color: v.color, clip: v.clip };\n}\n\n"
+	"export function spritePlainFs(input: SpritePlainInput, b: SpriteBindings): Vec4f {\n"
+	"\treturn textureSample(b.spriteTex, b.spriteSmp, input.uv) * input.color;\n}\n\n")
+open(p, "w").write(s[:a].replace("\thook,\n", "\thook,\n\tinterpolate,\n", 1) + body + s[b:])
 PY
 		regenCachedByShader2dHash ;;
 	esac
