@@ -180,8 +180,8 @@ function hermite(
 }
 
 // Where a time falls among a track's keys: `u` of the `duration` from key `left` to the next, or
-// `onKey` when it is key `left`, or outside the keys with `left` the nearest. Tracks whose times are
-// equal share one.
+// `onKey` when it is key `left`, or outside the keys with `left` the nearest. Tracks whose times
+// are equal share one.
 export struct KeySpan {
 	left: int32;
 	onKey: boolean;

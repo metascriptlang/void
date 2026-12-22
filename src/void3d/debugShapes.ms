@@ -227,7 +227,8 @@ export function jointLines(
 		if (!styled.ok) {
 			return Result.err(JointLinesError.Lines);
 		}
-		const drawn = segment(graphics, from, translationOf(pose.scene.worlds[pose.joints[i].index]));
+		const to = translationOf(pose.scene.worlds[pose.joints[i].index]);
+		const drawn = segment(graphics, from, to);
 		if (!drawn.ok) {
 			return Result.err(JointLinesError.Lines);
 		}

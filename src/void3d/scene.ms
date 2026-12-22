@@ -1369,8 +1369,8 @@ export function setRetargetAnim(scene: Scene3D, id: NodeId3D, retarget: boolean)
 	}
 }
 
-// setLocal for an animation's pose, which a retargeted node takes without its translation. A clip that
-// writes a node the value it has moves nothing, so a held pose costs no walk, skin or upload.
+// setLocal for an animation's pose, which a retargeted node takes without its translation. A clip
+// that writes a node the value it has moves nothing, so a held pose costs no walk, skin or upload.
 export function setAnimatedLocal(scene: Scene3D, id: NodeId3D, pose: Transform3D): void {
 	const row: int32 = scene.liveRow(id, "setAnimatedLocal");
 	const rest: Vec3 | null =
