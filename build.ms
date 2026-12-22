@@ -78,6 +78,7 @@ const BACKENDS: string[][] = [
 	[DUMMY],
 ];
 
+const hostOs: string = @comptime { return define("os"); };
 // An installed msc sits in `bin/` with std one level up; a build host's and a checkout's sit beside it.
 const mscDir = dirname(mscExe());
 const mscHome = exists(`${mscDir}/std`) ? mscDir : dirname(mscDir);
@@ -211,6 +212,54 @@ export const compiler = systemCommand(["bash", "-c", nameCompiler, "compiler", m
 });
 compiler.hasSideEffects = true;
 
+const DESKTOPS = ["linux", "macos", "windows"];
+// A top-level block that names another desktop system and neither this one nor the dummy device
+// holds tests that no step here compiles.
+function testsElsewhere(file: LazyPath): number {
+	let condition = "";
+	let count = 0;
+	for (const line of text(file).split("\n")) {
+		if (line.startsWith("when (") || line.startsWith("} else when (")) {
+			condition = line.replaceAll("!voidDummy", "");
+		} else if (line.startsWith("}")) {
+			condition = "";
+		} else if (
+			line.startsWith('\ttest "') &&
+			!condition.includes(hostOs) &&
+			!condition.includes("voidDummy") &&
+			DESKTOPS.some((os: string): boolean => condition.includes(os))
+		) {
+			count += 1;
+		}
+	}
+	return count;
+}
+
+function notRunHere(): string[] {
+	const lines = [`NOT RUN on ${hostOs}: the tests below, which only another system compiles`];
+	for (const file of [...glob("src/test/*.ms"), ...glob("tests/isolated/*.ms")]) {
+		const count = testsElsewhere(file);
+		if (count > 0) {
+			lines.push(`  ${count} in ${file.sub}`);
+		}
+	}
+	if (hostOs == "linux") {
+		lines.push(
+			"NOT READ on linux: pixels; a file with a dummy-device block runs on that device, which draws nothing",
+		);
+	}
+	return lines;
+}
+
+export const elsewhere = systemCommand(
+	["bash", "-c", 'printf "%s\\n" "$@"', "elsewhere", ...notRunHere()],
+	{
+		expectExitCode: 0,
+		description: `what the gate does not run on ${hostOs}`,
+	},
+);
+elsewhere.hasSideEffects = true;
+
 export const shaders = systemCommand(["bash", path("scripts/regen-shaders.sh"), "--check"], {
 	env: { MSC: mscExe() },
 	inputs: [...sources, path("tools")],
@@ -326,11 +375,10 @@ function rangeSpan(): BuildNode {
 	return run;
 }
 
-const hostOs: string = @comptime { return define("os"); };
 // The Linux hosts have no GL context, so there a file that opens a device runs on the dummy one, which
 // counts its uploads and draws nothing. Its pixels are read back on Windows (WARP) and on a Mac (Metal).
 function deviceFlags(file: LazyPath): string[] {
-	return hostOs == "linux" && text(file).includes("when (voidDummy)") ? [DUMMY] : [];
+	return hostOs == "linux" && text(file).includes("voidDummy") ? [DUMMY] : [];
 }
 
 export const isolated = step({
@@ -396,6 +444,7 @@ export const gate =
 				description: "Void's gate",
 				inputs: [
 					compiler,
+					elsewhere,
 					tests,
 					dummy,
 					shaders,
