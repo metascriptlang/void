@@ -1,6 +1,7 @@
 // The files an entry reads from disk on native, handed over by the page as voidAssets before a
 // --target=js bundle runs, because a browser has no files.
 
+import { defaultFontBytes } from "../void2d/font";
 import { fontBytesAdd } from "../void2d/fontBytes";
 
 extern function pageAssetPaths(): string[] from "Object.keys(globalThis.voidAssets??{})";
@@ -10,6 +11,9 @@ export function holdPageAssets(entry: string): void {
 	for (const path of pageAssetPaths()) {
 		if (!fontBytesAdd(path, pageAsset(path))) {
 			throw new Error(`${entry}: ${path} is held with other bytes`);
+		}
+		if (path == "assets/font.ttf" && !defaultFontBytes(pageAsset(path)).ok) {
+			throw new Error(`${entry}: the default font is held with other bytes`);
 		}
 	}
 }

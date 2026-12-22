@@ -16,19 +16,9 @@ import {
 import { graphemeProperty } from "./grapheme";
 import { fontBytesFind } from "./fontBytes";
 
-// The default font is a URL the loader reads, as any other file (ledger default-font.md): shipped
-// beside the program by asset(), built in with -d:voidBuiltInFont as Godot, Bevy and Expo's config
-// plugin build theirs in, left out with -d:voidNoDefaultFont as Bevy's default_font feature.
-when (voidBuiltInFont) {
-	import { embeddedFile } from "../loader/embedded";
-
-	embeddedFile(DEFAULT_URL, "../../assets/font.ttf");
-} else when (!voidNoDefaultFont) {
+// The default font is a file the loader reads, never bytes in the program (ledger default-font.md).
+when (!voidNoDefaultFont) {
 	import { asset } from "../loader/asset";
-
-	const DEFAULT_URL: string = asset("../../assets/font.ttf");
-}
-when (voidBuiltInFont || !voidNoDefaultFont) {
 	import { FileEntry, loadFile } from "../loader/file";
 	import { LoadState } from "../loader/load";
 
@@ -37,6 +27,8 @@ when (voidBuiltInFont || !voidNoDefaultFont) {
 	} else when (!js) {
 		import { finishLoad } from "../loader/file";
 	}
+
+	const DEFAULT_URL: string = asset("../../assets/font.ttf");
 }
 import { FontId, DEFAULT_FONT } from "./textStyle";
 export { FontId, DEFAULT_FONT } from "./textStyle";
@@ -103,7 +95,8 @@ export struct CodepointFace {
 	scale: float32;
 }
 
-const DEFAULT_PATH: string = "assets/font.ttf";
+// Names the held bytes; an app's own "assets/font.ttf" is another font.
+const DEFAULT_PATH: string = "void:default-font";
 const DEFAULT_FAMILY: string = "Inter";
 const NO_FACE: int32 = -1;
 const NOT_LOADED: int32 = -1;
@@ -307,7 +300,7 @@ function ensureDefaultFont(): void {
 	fonts.push(plainFont(NOT_LOADED, DEFAULT_PATH));
 }
 
-when (voidBuiltInFont || !voidNoDefaultFont) {
+when (!voidNoDefaultFont) {
 	let defaultEntry: FileEntry | null = null;
 
 	// Held for the program's life, so its bytes are never read twice.
@@ -316,17 +309,13 @@ when (voidBuiltInFont || !voidNoDefaultFont) {
 		if (known !== null) { return known; }
 		const entry = loadFile(DEFAULT_URL);
 		defaultEntry = entry;
+		when (js) { const _arriving = resolveAgainOnceLoaded(entry); }
 		return entry;
 	}
 
-	// A browser starts the default font with the program, so it loads beside the device setup. On
-	// emcc voidRun's first frame waits for it, as Flutter web's waits on its fonts (engine
-	// initialization.dart:165-170). On --target=js text lays out again once it arrives, as Flutter's
-	// systemFontsDidChange (paragraph.dart:881).
 	when (js) {
-		async function awaitDefaultFont(): Promise<void> {
-			try { await defaultFontEntry().loaded; } catch (e) {}
-			const _held = defaultBytesHeld();
+		async function resolveAgainOnceLoaded(entry: FileEntry): Promise<void> {
+			try { await entry.loaded; } catch (e) {}
 			forgetResolutions();
 		}
 	}
@@ -337,7 +326,7 @@ when (voidBuiltInFont || !voidNoDefaultFont) {
 // Godot's load_threaded_get waits when asked early (doc/classes/ResourceLoader.xml:122-131).
 function defaultBytesHeld(): boolean {
 	if (fontBytesFind(DEFAULT_PATH) >= 0) { return true; }
-	when (voidBuiltInFont || !voidNoDefaultFont) {
+	when (!voidNoDefaultFont) {
 		const entry = defaultFontEntry();
 		when (!emcc && !js) { const _settled = finishLoad(entry); }
 		if (entry.loadState() != LoadState.Ready) { return false; }
@@ -351,7 +340,7 @@ function defaultBytesHeld(): boolean {
 
 function defaultFace(): int32 {
 	if (!defaultBytesHeld()) {
-		when (voidBuiltInFont || !voidNoDefaultFont) {
+		when (!voidNoDefaultFont) {
 			const entry = defaultFontEntry();
 			if (entry.loadState() == LoadState.Pending) { return NOT_LOADED; }
 			defaultLoads = defaultLoads + 1;
@@ -968,11 +957,9 @@ export function faceForCodepoint(font: FontId, codepoint: int32): int32 {
 	return codepointFace(font, codepoint).face;
 }
 
-when (voidBuiltInFont || !voidNoDefaultFont) {
-	when (emcc) {
-		const loading = defaultFontEntry();
-		holdFirstFrame((): boolean => loading.loadState() != LoadState.Pending);
-	} else when (js) {
-		const _started = awaitDefaultFont();
-	}
+// A page cannot wait where text first needs the font, so it loads beside the device setup and
+// voidRun's first frame waits for it (Flutter web, engine initialization.dart:165-170).
+when (emcc && !voidNoDefaultFont) {
+	const loading = defaultFontEntry();
+	holdFirstFrame((): boolean => loading.loadState() != LoadState.Pending);
 }
