@@ -575,7 +575,8 @@ function oracle(cases: LazyPath): BuildNode {
 }
 
 // msc writes the C it emits under out/debug of the folder it runs in.
-const emitInto = 'mkdir -p "$1" && cd "$1" && "$MSC" build "$2" --emit=c --cache-dir="$1/cache" && rm -rf "$1/cache"';
+const emitInto =
+	'mkdir -p "$1" && cd "$1" && "$MSC" build "$2" --emit=c --cache-dir="$1/cache" && rm -rf "$1/cache"';
 
 function allocation(): BuildNode {
 	const emitted = command(["bash", "-c", emitInto, "emit"], "emit the C of the frame paths");
