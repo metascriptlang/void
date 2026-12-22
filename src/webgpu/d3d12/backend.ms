@@ -71,7 +71,7 @@ import * as descriptor from "./descriptor.ms";
 import * as resources from "./resources.ms";
 import * as pipeline from "./pipeline.ms";
 import * as surface from "./surface.ms";
-import { SubresourceRange, flushTransitions, queueUavBarrier, settledAt, transition, transitionRange, untrack } from "./tracker.ms";
+import { SubresourceRange, flushTransitions, countDispatch, settledAt, transition, transitionRange, untrack } from "./tracker.ms";
 import { boundFacts, occlusionQueryIndex, occlusionSetId, renderPassOpen } from "../validate.ms";
 import {
 	GPU_MAX_STAGE_BINDINGS,
@@ -1104,14 +1104,14 @@ export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 	if (x == 0 || y == 0 || z == 0) { return; }
 	prepareDispatch();
 	commanded(dx12Dispatch(ring.list, x as uint32, y as uint32, z as uint32));
-	queueUavBarrier(r.tracker);
+	countDispatch(r.tracker);
 }
 
 export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): void {
 	const used = usedBuffer(buffer.id, STATE_INDIRECT_ARGUMENT);
 	prepareDispatch();
 	commanded(dx12ExecuteIndirect(ring.list, dispatchSignature, 1, used.native, used.base + (offset as uint64)));
-	queueUavBarrier(r.tracker);
+	countDispatch(r.tracker);
 }
 
 export function endComputePass(): void {

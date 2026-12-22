@@ -37,6 +37,8 @@ struct Tracked {
 	mips: int32;
 	layers: int32;
 	planes: int32;
+	// The last dispatch that bound it for unordered access.
+	uavTurn: int64;
 }
 
 export struct StateTracker {
@@ -44,6 +46,9 @@ export struct StateTracker {
 	free: Vec<int32>;
 	queued: Vec<int32>;
 	uav: boolean;
+	// The next dispatch's number, and the last one a UAV barrier made everything after it wait for.
+	turn: int64;
+	settledTurn: int64;
 }
 
 function untracked(): Tracked {
@@ -55,11 +60,12 @@ function untracked(): Tracked {
 		mips: 1,
 		layers: 1,
 		planes: 1,
+		uavTurn: 0,
 	};
 }
 
 export function newTracker(): StateTracker {
-	return { resources: [], free: [], queued: [], uav: false };
+	return { resources: [], free: [], queued: [], uav: false, turn: 1, settledTurn: 0 };
 }
 
 function place(ref t: StateTracker, tracked: Tracked): int32 {
@@ -164,7 +170,16 @@ function recompress(ref t: StateTracker, index: int32): void {
 	t.resources[index].subs.length = 0;
 }
 
+// Two dispatches with one resource in unordered access need a UAV barrier between them (Dawn
+// BufferD3D12.cpp:389-397 @da6952f30); any other pair runs side by side.
+function useUnordered(ref t: StateTracker, index: int32): void {
+	const last = t.resources[index].uavTurn;
+	if (last > t.settledTurn && last < t.turn) { t.uav = true; }
+	t.resources[index].uavTurn = t.turn;
+}
+
 export function transition(ref t: StateTracker, index: int32, to: uint32): void {
+	if ((to & STATE_UNORDERED_ACCESS) != 0) { useUnordered(t, index); }
 	const was = pending(t.resources[index]);
 	const tracking = t.resources[index].tracking;
 	if (t.resources[index].subs.length == 0) {
@@ -185,6 +200,7 @@ export function transitionRange(ref t: StateTracker, index: int32, to: uint32, r
 		transition(t, index, to);
 		return;
 	}
+	if ((to & STATE_UNORDERED_ACCESS) != 0) { useUnordered(t, index); }
 	const was = pending(t.resources[index]);
 	const tracking = t.resources[index].tracking;
 	split(t, index);
@@ -204,7 +220,7 @@ export function settledAt(t: StateTracker, index: int32, state: uint32): boolean
 	return t.resources[index].subs.length == 0 && whole.state == state && whole.target == state;
 }
 
-export function queueUavBarrier(ref t: StateTracker): void { t.uav = true; }
+export function countDispatch(ref t: StateTracker): void { t.turn += 1; }
 
 function settled(sub: SubState, tracking: Tracking): SubState {
 	return { state: sub.target, target: sub.target, decays: tracking == Tracking.Texture ? false : sub.decays };
@@ -244,6 +260,7 @@ export function flushTransitions(ref t: StateTracker, list: uint64): int32 {
 	t.queued.length = 0;
 	const uav = t.uav;
 	t.uav = false;
+	if (uav) { t.settledTurn = t.turn - 1; }
 	return dx12BarrierFlush(list, uav ? 1 : 0);
 }
 

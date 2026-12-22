@@ -1943,6 +1943,43 @@ test "a compute pass doubles a storage buffer, then again through an indirect di
 	device.destroy();
 }
 
+test "dispatches of one pass on one buffer each see the last one's writes, and on two run in either order" {
+	const device = openDevice();
+	const count = 65536;
+	const pipeline = device.createComputePipeline({
+		label: "double", compute: { module: storageBufferModule(device, DOUBLE_MSL, "", 4), entryPoint: "" },
+	});
+	let ones: Vec<uint32> = [];
+	for (let i = 0; i < count; i++) { ones.push(1); }
+	let storage: Vec<GPUBuffer> = [];
+	let groups: Vec<GPUBindGroup> = [];
+	for (let i = 0; i < 2; i++) {
+		storage.push(device.createBuffer({ label: "storage", size: count * 4, usage: STORAGE_BUFFER_USAGE }));
+		device.queue.writeBuffer(storage[i], 0, ones);
+		groups.push(computeGroup(device, pipeline, { binding: 0, buffer: storage[i] }, noEntry()));
+	}
+	const encoder = device.createCommandEncoder();
+	const noOffsets: Vec<uint32> = [];
+	const pass = encoder.beginComputePass({ label: null });
+	pass.setPipeline(pipeline);
+	for (let n = 0; n < 48; n++) {
+		pass.setBindGroup(1, groups[n % 2], noOffsets);
+		pass.dispatchWorkgroups(count / 4, 1, 1);
+	}
+	pass.end();
+	for (let i = 0; i < 2; i++) {
+		const read = device.createBuffer({ label: "read", size: count * 4, usage: MAP_READ_USAGE });
+		const copy = i == 0 ? encoder : device.createCommandEncoder();
+		copy.copyBufferToBuffer(storage[i], 0, read, 0, count * 4);
+		device.queue.submit(copy.finish());
+		const bytes = mappedRead(read, 0, count * 4);
+		let wrong = 0;
+		for (let k = 0; k < count; k++) { if (bytes[k * 4 + 3] != 1 || bytes[k * 4] != 0) { wrong++; } }
+		assert wrong == 0;
+	}
+	device.destroy();
+}
+
 test "a compute pass reads a read-only float buffer and writes a read-write one at a bound offset" {
 	const device = openDevice();
 	let descriptor = computeDescriptor(HALVE_MSL, "halve", 4, 1);

@@ -897,7 +897,8 @@ void mtlReleaseComputePipeline(MtlComputePipeline pipeline) { deferRelease((id<M
 
 MtlEncoder mtlBeginComputePass(MtlCommandBuffer commandBuffer, const char *label) {
 	@autoreleasepool {
-		id<MTLComputeCommandEncoder> encoder = [(id<MTLCommandBuffer>)commandBuffer computeCommandEncoder];
+		id<MTLComputeCommandEncoder> encoder =
+			[(id<MTLCommandBuffer>)commandBuffer computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
 		if (encoder && label[0]) encoder.label = labelString(label);
 		return (MtlEncoder)[encoder retain];
 	}
@@ -925,6 +926,10 @@ void mtlComputeSetTexture(MtlEncoder encoder, MtlTexture texture, int32_t index)
 
 void mtlComputeSetSampler(MtlEncoder encoder, MtlSampler sampler, int32_t index) {
 	[(id<MTLComputeCommandEncoder>)encoder setSamplerState:(id<MTLSamplerState>)sampler atIndex:(NSUInteger)index];
+}
+
+void mtlComputeBarrier(MtlEncoder encoder) {
+	[(id<MTLComputeCommandEncoder>)encoder memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
 }
 
 void mtlDispatch(MtlEncoder encoder, int32_t x, int32_t y, int32_t z, int32_t threadsX, int32_t threadsY, int32_t threadsZ) {

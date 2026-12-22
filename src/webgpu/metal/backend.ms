@@ -141,6 +141,7 @@ import {
 	mtlConstantsDisagreement,
 	mtlCopyIn,
 	mtlCopyOut,
+	mtlComputeBarrier,
 	mtlDispatch,
 	mtlDispatchIndirect,
 	mtlEncoderInsertSignpost,
@@ -368,11 +369,19 @@ struct BufferSlot {
 	inPlace: boolean;
 	gpuUseFrame: int64;
 	cpuWriteFrame: int64;
+	turns: DispatchTurns;
 }
 
 struct TextureSlot {
 	native: Ptr<MtlTextureImpl>;
 	gpuUseFrame: int64;
+	turns: DispatchTurns;
+}
+
+// The last dispatches that read and wrote a resource, numbered from 1.
+struct DispatchTurns {
+	read: int64;
+	wrote: int64;
 }
 
 struct ViewSlot {
@@ -496,6 +505,9 @@ let encoder: Ptr<MtlEncoderImpl> = NO_ENCODER;
 let pass: PassState = { width: 0 };
 let computeBound: ComputeState = { dirty: false };
 let computeEncoder: Ptr<MtlEncoderImpl> = NO_ENCODER;
+// The next dispatch's number, and the last one everything after it waits for.
+let dispatchTurn: int64 = 1;
+let settledTurn: int64 = 0;
 let bound: BoundState = { appliedPipeline: 0 };
 let boundBuffers: Vec<Ptr<MtlBufferImpl>> = [];
 let boundOffsets: Vec<int64> = [];
@@ -1993,6 +2005,7 @@ export function beginComputePass(passEncoder: GPUCommandEncoder, descriptor: GPU
 	computeEncoder = mtlBeginComputePass(commandBuffer, labelText(descriptor.label));
 	if (computeEncoder == null) { stop("computeCommandEncoder returned nil"); }
 	computeBound = { dirty: false };
+	settledTurn = dispatchTurn - 1;
 	clearBinds();
 	return { id: 1 };
 }
@@ -2049,9 +2062,38 @@ function applyComputeResources(s: int32, g: int32): void {
 	if (lengths) { pushLengths(STAGE_COMPUTE); }
 }
 
+function meets(ref turns: DispatchTurns, writes: boolean): boolean {
+	const met = turns.wrote > settledTurn && turns.wrote < dispatchTurn ||
+		writes && turns.read > settledTurn && turns.read < dispatchTurn;
+	if (writes) { turns.wrote = dispatchTurn; } else { turns.read = dispatchTurn; }
+	return met;
+}
+
+// A pass's dispatches run side by side, but for one that reads what an earlier one wrote, or writes what
+// it read or wrote: that one waits for all before it, as WebGPU orders a dispatch's usage scope.
+function waitForEarlier(s: int32, indirect: int32): void {
+	let waits = indirect >= 0 && meets(buffers[indirect].turns, false);
+	const g = shaders[s].resourceCount > 0 ? bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]) : 0;
+	for (let r = 0; r < shaders[s].resourceCount; r++) {
+		const binding = shaders[s].resources[r];
+		if (binding.kind == BindingKind.Sampler) { continue; }
+		const entry = bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)];
+		const met = binding.kind == BindingKind.StorageBuffer ?
+			meets(buffers[bufferRecords.slotIndex(entry.buffer.id)].turns, binding.writable) :
+			meets(textures[textureRecords.slotIndex(viewRecords.slots[viewRecords.slotIndex(entry.textureView.id)].texture)].turns, binding.writable);
+		waits = waits || met;
+	}
+	if (waits) {
+		mtlComputeBarrier(computeEncoder);
+		settledTurn = dispatchTurn - 1;
+	}
+	dispatchTurn += 1;
+}
+
 export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 	const s = applyCompute();
 	if (x == 0 || y == 0 || z == 0) { return; }
+	waitForEarlier(s, -1);
 	const size: int32[3] = shaders[s].workgroup;
 	mtlDispatch(computeEncoder, x, y, z, size[0], size[1], size[2]);
 }
@@ -2059,6 +2101,7 @@ export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): void {
 	const b = slotOf(buffer.id);
 	const s = applyCompute();
+	waitForEarlier(s, b);
 	const size: int32[3] = shaders[s].workgroup;
 	mtlDispatchIndirect(computeEncoder, liveBuffer(b), offset, size[0], size[1], size[2]);
 }
