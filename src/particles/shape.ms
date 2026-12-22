@@ -1,11 +1,15 @@
-// Unity's Shape module (docs/PARTICLES-SIM.md §2): a spawn position and direction in the shape's
-// local space, where cone, circle, rectangle and box emit along +Z as Unity's do. Every draw is
-// keyed on the particle's seed, so a sample is a pure function of the seed and the emitter's arc
-// and radius timers.
+// Unity's Shape module (docs/PARTICLES-SIM.md §2) for T0: its checks, its rows for the block both
+// targets sample (shapeBlock.ms), and Godot's spread.
 
-import { Vec3, vec3, Mat4, scaling, rotationX, rotationY, rotationZ, translation, transformDirection } from "../math/math3d";
+import { Vec3, vec3, Mat4, identity, scaling, rotationX, rotationY, rotationZ, translation } from "../math/math3d";
 import { ShapeModule, ShapeType, ShapeMultiModeValue, SpreadModule } from "./asset";
 import { unitDraw } from "./curve";
+import { vec4f } from "../shader/std";
+import {
+	MODE_BURST_SPREAD, MODE_LOOP, MODE_PING_PONG, MODE_RANDOM, SHAPE_BOX, SHAPE_BOX_EDGE, SHAPE_BOX_SHELL,
+	SHAPE_CIRCLE, SHAPE_CONE, SHAPE_CONE_VOLUME, SHAPE_DONUT, SHAPE_EDGE, SHAPE_GODOT_SPHERE, SHAPE_HEMISPHERE,
+	SHAPE_POINT, SHAPE_RECTANGLE, SHAPE_SPHERE, ShapeRows, shapeSpot,
+} from "./shapeBlock";
 
 export struct ShapeSample {
 	position: Vec3;
@@ -27,22 +31,8 @@ export enum ShapeError {
 	ThicknessOutOfRange,
 }
 
-const TWO_PI: float32 = 6.283185307179586;
 const DEGREE: float32 = 0.017453292519943295;
 
-const DRAW_A: uint32 = 101;
-const DRAW_B: uint32 = 102;
-const DRAW_C: uint32 = 103;
-const DRAW_ARC: uint32 = 104;
-const DRAW_RADIUS: uint32 = 105;
-const DRAW_FACE: uint32 = 106;
-const DRAW_SIDE: uint32 = 107;
-const DRAW_DIR_A: uint32 = 108;
-const DRAW_DIR_B: uint32 = 109;
-const DRAW_POS_X: uint32 = 110;
-const DRAW_POS_Y: uint32 = 111;
-const DRAW_POS_Z: uint32 = 112;
-const DRAW_VOLUME: uint32 = 113;
 const DRAW_SPREAD_A: uint32 = 114;
 const DRAW_SPREAD_B: uint32 = 115;
 // Godot's own constant in get_random_direction_from_spread.
@@ -72,142 +62,61 @@ export function shapeMatrix(this shape: ShapeModule): Mat4 {
 		* translation(shape.position.x, shape.position.y, shape.position.z);
 }
 
-function fract(x: float32): float32 {
-	return x - (Math.floor(x as float64) as float32);
-}
-
-// One multi-mode value in [0, 1]: Random, Loop, PingPong or BurstSpread, then quantized by spread.
-// BurstSpread reaches both ends of an open range and stops one step short of closing a full
-// circle (tests/unity/goldens/shape_circle_arc180_burstspread4, _arc360_).
-function multiMode(
-	mode: ShapeMultiModeValue, spread: float32, timer: float32, random: float32, slot: ShapeSlot,
-	closed: boolean,
-): float32 {
-	let u: float32 = match (mode) {
-		ShapeMultiModeValue.Random => random,
-		ShapeMultiModeValue.Loop => fract(timer),
-		ShapeMultiModeValue.PingPong => {
-			const x: float32 = fract(timer * 0.5) * 2.0;
-			x > 1.0 ? 2.0 - x : x
-		},
-		ShapeMultiModeValue.BurstSpread => {
-			const steps: int32 = closed ? slot.count : slot.count - 1;
-			steps > 0 ? (slot.index as float32) / (steps as float32) : 0.0
-		},
+function shapeKind(shape: ShapeModule): float32 {
+	if (!shape.enabled) { return SHAPE_POINT; }
+	return match (shape.shapeType) {
+		ShapeType.Sphere => SHAPE_SPHERE,
+		ShapeType.Hemisphere => SHAPE_HEMISPHERE,
+		ShapeType.Cone => SHAPE_CONE,
+		ShapeType.ConeVolume => SHAPE_CONE_VOLUME,
+		ShapeType.Box => SHAPE_BOX,
+		ShapeType.BoxShell => SHAPE_BOX_SHELL,
+		ShapeType.BoxEdge => SHAPE_BOX_EDGE,
+		ShapeType.Circle => SHAPE_CIRCLE,
+		ShapeType.SingleSidedEdge => SHAPE_EDGE,
+		ShapeType.Donut => SHAPE_DONUT,
+		ShapeType.Rectangle => SHAPE_RECTANGLE,
+		ShapeType.GodotSphere => SHAPE_GODOT_SPHERE,
+		ShapeType.Mesh | ShapeType.MeshRenderer | ShapeType.SkinnedMeshRenderer
+			| ShapeType.Sprite | ShapeType.SpriteRenderer => SHAPE_POINT,
 	};
-	if (spread > 0.0) { u = (Math.floor((u / spread) as float64) as float32) * spread; }
-	return u;
 }
 
-function unitSphere(seed: uint32): Vec3 {
-	const z: float32 = unitDraw(seed, DRAW_A) * 2.0 - 1.0;
-	const phi: float32 = unitDraw(seed, DRAW_B) * TWO_PI;
-	const ring: float32 = Math.sqrt((1.0 - z * z) as float64) as float32;
-	return vec3(ring * (Math.cos(phi as float64) as float32), ring * (Math.sin(phi as float64) as float32), z);
+function modeKind(mode: ShapeMultiModeValue): float32 {
+	return match (mode) {
+		ShapeMultiModeValue.Random => MODE_RANDOM,
+		ShapeMultiModeValue.Loop => MODE_LOOP,
+		ShapeMultiModeValue.PingPong => MODE_PING_PONG,
+		ShapeMultiModeValue.BurstSpread => MODE_BURST_SPREAD,
+	};
 }
 
-// The radial fraction that fills a shell of `thickness` uniformly in `dimensions` (2 or 3).
-function shellFraction(u: float32, thickness: float32, dimensions: int32): float32 {
-	const inner: float32 = 1.0 - thickness;
-	if (dimensions == 3) {
-		const cube: float32 = inner * inner * inner;
-		return Math.cbrt((cube + (1.0 - cube) * u) as float64) as float32;
-	}
-	const square: float32 = inner * inner;
-	return Math.sqrt((square + (1.0 - square) * u) as float64) as float32;
+// The rows shapeSpot reads. A disabled module emits from the origin along +Z, its transform unused.
+export function shapeRows(shape: ShapeModule): ShapeRows {
+	const m: Mat4 = shape.enabled ? shape.shapeMatrix() : identity();
+	return {
+		kind: vec4f(shapeKind(shape), shape.radius, shape.radiusThickness, shape.donutRadius),
+		cone: vec4f(
+			Math.tan((shape.angle * DEGREE) as float64) as float32, shape.length, shape.arc,
+			(shape.arc >= 360.0 ? 1.0 : 0.0) as float32,
+		),
+		modes: vec4f(modeKind(shape.arcMode), shape.arcSpread, modeKind(shape.radiusMode), shape.radiusSpread),
+		blend: shape.enabled ?
+			vec4f(shape.sphericalDirectionAmount, shape.randomDirectionAmount, shape.randomPositionAmount, 0.0) :
+			vec4f(0.0, 0.0, 0.0, 0.0),
+		toX: vec4f(m.m11, m.m21, m.m31, m.m41),
+		toY: vec4f(m.m12, m.m22, m.m32, m.m42),
+		toZ: vec4f(m.m13, m.m23, m.m33, m.m43),
+	};
 }
 
-function arcAngle(shape: ShapeModule, seed: uint32, slot: ShapeSlot): float32 {
-	const u: float32 =
-		multiMode(shape.arcMode, shape.arcSpread, slot.arcTimer, unitDraw(seed, DRAW_ARC), slot, shape.arc >= 360.0);
-	return u * shape.arc * DEGREE;
-}
-
-function radialFraction(shape: ShapeModule, seed: uint32, slot: ShapeSlot, dimensions: int32): float32 {
-	const u: float32 = multiMode(
-		shape.radiusMode, shape.radiusSpread, slot.radiusTimer, unitDraw(seed, DRAW_RADIUS), slot, false,
+export function sampleShape(shape: ShapeModule, seed: uint32, slot: ShapeSlot): ShapeSample {
+	const spot = shapeSpot(
+		shapeRows(shape), seed, vec4f(slot.index as float32, slot.count as float32, slot.arcTimer, slot.radiusTimer),
 	);
-	return shellFraction(u, shape.radiusThickness, dimensions);
-}
-
-function boxSample(shape: ShapeModule, seed: uint32): Vec3 {
-	const x: float32 = unitDraw(seed, DRAW_A) - 0.5;
-	const y: float32 = unitDraw(seed, DRAW_B) - 0.5;
-	const z: float32 = unitDraw(seed, DRAW_C) - 0.5;
-	if (shape.shapeType == ShapeType.Box) { return vec3(x, y, z); }
-	const side: float32 = unitDraw(seed, DRAW_SIDE) < 0.5 ? -0.5 : 0.5;
-	const pick: float32 = unitDraw(seed, DRAW_FACE) * 3.0;
-	if (shape.shapeType == ShapeType.BoxShell) {
-		if (pick < 1.0) { return vec3(side, y, z); }
-		if (pick < 2.0) { return vec3(x, side, z); }
-		return vec3(x, y, side);
-	}
-	const other: float32 = unitDraw(seed, DRAW_VOLUME) < 0.5 ? -0.5 : 0.5;
-	if (pick < 1.0) { return vec3(x, side, other); }
-	if (pick < 2.0) { return vec3(side, y, other); }
-	return vec3(side, other, z);
-}
-
-// The shape-local sample before the direction options.
-function rawSample(shape: ShapeModule, seed: uint32, slot: ShapeSlot): ShapeSample {
-	const up: Vec3 = vec3(0.0, 0.0, 1.0);
-	match (shape.shapeType) {
-		ShapeType.Sphere | ShapeType.Hemisphere => {
-			let dir: Vec3 = unitSphere(seed);
-			if (shape.shapeType == ShapeType.Hemisphere && dir.z < 0.0) { dir = vec3(dir.x, dir.y, -dir.z); }
-			const rad: float32 = shape.radius * radialFraction(shape, seed, slot, 3);
-			return { position: dir.scaled(rad), direction: dir };
-		},
-		ShapeType.Circle => {
-			const theta: float32 = arcAngle(shape, seed, slot);
-			const radial: Vec3 = vec3(Math.cos(theta as float64) as float32, Math.sin(theta as float64) as float32, 0.0);
-			return { position: radial.scaled(shape.radius * radialFraction(shape, seed, slot, 2)), direction: radial };
-		},
-		ShapeType.Cone | ShapeType.ConeVolume => {
-			const theta: float32 = arcAngle(shape, seed, slot);
-			const radial: Vec3 = vec3(Math.cos(theta as float64) as float32, Math.sin(theta as float64) as float32, 0.0);
-			const f: float32 = radialFraction(shape, seed, slot, 2);
-			const spread: float32 = Math.tan((shape.angle * DEGREE) as float64) as float32;
-			const dir: Vec3 = (radial.scaled(f * spread) + up).normalized();
-			let position: Vec3 = radial.scaled(shape.radius * f);
-			if (shape.shapeType == ShapeType.ConeVolume) {
-				const along: float32 = shape.length * unitDraw(seed, DRAW_VOLUME);
-				position = position + dir.scaled(along / dir.z);
-			}
-			return { position: position, direction: dir };
-		},
-		ShapeType.Box | ShapeType.BoxShell | ShapeType.BoxEdge => {
-			return { position: boxSample(shape, seed), direction: up };
-		},
-		ShapeType.Rectangle => {
-			const x: float32 = unitDraw(seed, DRAW_A) - 0.5;
-			const y: float32 = unitDraw(seed, DRAW_B) - 0.5;
-			return { position: vec3(x, y, 0.0), direction: up };
-		},
-		ShapeType.SingleSidedEdge => {
-			const u: float32 = multiMode(
-				shape.radiusMode, shape.radiusSpread, slot.radiusTimer, unitDraw(seed, DRAW_RADIUS), slot, false,
-			);
-			return { position: vec3((u * 2.0 - 1.0) * shape.radius, 0.0, 0.0), direction: vec3(0.0, 1.0, 0.0) };
-		},
-		ShapeType.Donut => {
-			const theta: float32 = arcAngle(shape, seed, slot);
-			const radial: Vec3 = vec3(Math.cos(theta as float64) as float32, Math.sin(theta as float64) as float32, 0.0);
-			const phi: float32 = unitDraw(seed, DRAW_C) * TWO_PI;
-			const tube: Vec3 = radial.scaled(Math.cos(phi as float64) as float32) + up.scaled(Math.sin(phi as float64) as float32);
-			const tubeRadius: float32 = shape.donutRadius * radialFraction(shape, seed, slot, 2);
-			return { position: radial.scaled(shape.radius) + tube.scaled(tubeRadius), direction: tube };
-		},
-		ShapeType.GodotSphere => {
-			const s: float32 = unitDraw(seed, DRAW_A) * 2.0 - 1.0;
-			const t: float32 = unitDraw(seed, DRAW_B) * TWO_PI;
-			const p: float32 = unitDraw(seed, DRAW_C);
-			const ring: float32 = shape.radius * (Math.sqrt((1.0 - s * s) as float64) as float32);
-			const surface: Vec3 = vec3(ring * (Math.cos(t as float64) as float32),
-				ring * (Math.sin(t as float64) as float32), shape.radius * s);
-			return { position: surface.scaled(p), direction: surface.lengthSquared() > 0.0 ? surface.normalized() : up };
-		},
-		_ => { return { position: vec3(0.0, 0.0, 0.0), direction: up }; },
+	return {
+		position: vec3(spot.position.x, spot.position.y, spot.position.z),
+		direction: vec3(spot.direction.x, spot.direction.y, spot.direction.z),
 	};
 }
 
@@ -234,38 +143,4 @@ export function spreadDirection(spread: SpreadModule, seed: uint32, space2D: boo
 	binormal = binormal.normalized();
 	const normal: Vec3 = binormal.cross(axis);
 	return (binormal.scaled(local.x) + normal.scaled(local.y) + axis.scaled(local.z)).normalized();
-}
-
-function blendDirection(from: Vec3, to: Vec3, amount: float32): Vec3 {
-	const mixed: Vec3 = from.lerp(to, amount);
-	return mixed.lengthSquared() > 0.0 ? mixed.normalized() : from;
-}
-
-// The sample in the shape's own space with Unity's direction and position options applied
-// (SIM §2.3: spherize, then randomize, then the random position offset).
-export function sampleShape(shape: ShapeModule, seed: uint32, slot: ShapeSlot): ShapeSample {
-	if (!shape.enabled) { return { position: vec3(0.0, 0.0, 0.0), direction: vec3(0.0, 0.0, 1.0) }; }
-	const raw: ShapeSample = rawSample(shape, seed, slot);
-	let direction: Vec3 = raw.direction;
-	let position: Vec3 = raw.position;
-	if (shape.sphericalDirectionAmount > 0.0 && position.lengthSquared() > 0.0) {
-		direction = blendDirection(direction, position.normalized(), shape.sphericalDirectionAmount);
-	}
-	if (shape.randomDirectionAmount > 0.0) {
-		const z: float32 = unitDraw(seed, DRAW_DIR_A) * 2.0 - 1.0;
-		const phi: float32 = unitDraw(seed, DRAW_DIR_B) * TWO_PI;
-		const ring: float32 = Math.sqrt((1.0 - z * z) as float64) as float32;
-		const random: Vec3 = vec3(ring * (Math.cos(phi as float64) as float32), ring * (Math.sin(phi as float64) as float32), z);
-		direction = blendDirection(direction, random, shape.randomDirectionAmount);
-	}
-	if (shape.randomPositionAmount > 0.0) {
-		const a: float32 = shape.randomPositionAmount;
-		position = position + vec3(
-			(unitDraw(seed, DRAW_POS_X) * 2.0 - 1.0) * a,
-			(unitDraw(seed, DRAW_POS_Y) * 2.0 - 1.0) * a,
-			(unitDraw(seed, DRAW_POS_Z) * 2.0 - 1.0) * a,
-		);
-	}
-	const m: Mat4 = shape.shapeMatrix();
-	return { position: position * m, direction: direction.transformDirection(m).normalized() };
 }
