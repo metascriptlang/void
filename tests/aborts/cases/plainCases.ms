@@ -33,7 +33,6 @@
 // expect tileOutOfRange: setTile(3) on tile group 1, which holds 3 tiles
 // expect tileRangeNegative: setRange(-1, 4) on tile group 1: a range starts at tile 0 or later
 // expect unregisteredProgram: gpu door: program id 2000000000 was never registered
-// expect writeBufferRewriteUniform: rewrites bytes this frame already wrote, up to 16
 // expect shaperOff: void2d shaper: shaperBegin needs the shaper module; build with -d:voidShaper
 import { argv } from "std/process";
 import "../../../src/host/gpu";
@@ -57,9 +56,7 @@ import { RenderState } from "../../../src/gpu/state";
 import { sqrt } from "../../../src/shader/std";
 import { svgMaskParse } from "../../../src/void2d/svgMask";
 import { shaperBegin, ShapeDirection } from "../../../src/void2d/shaper";
-import { GPUBufferUsage } from "../../../src/webgpu/types.ms";
 import "../../../src/webgpu/device.ms";
-import { openTestDevice } from "../../../src/test/testDevice";
 
 function run(name: string): void {
 	if (name == "addChildCycle") {
@@ -298,14 +295,6 @@ function run(name: string): void {
 			cache, 2000000000, 0, false, RenderState.defaults(), SWAPCHAIN_LAYOUT,
 		);
 		console.log(`an unregistered program made pipeline ${pipeline}`);
-	} else if (name == "writeBufferRewriteUniform") {
-		const device = openTestDevice();
-		const buffer = device.createBuffer({ label: "rewritten", size: 512, usage: (GPUBufferUsage.UNIFORM as int32) | (GPUBufferUsage.COPY_DST as int32) });
-		const first: Vec<float32> = [1.0, 0.0, 0.0, 1.0];
-		const second: Vec<float32> = [0.0, 1.0];
-		device.queue.writeBuffer(buffer, 0, first);
-		device.queue.writeBuffer(buffer, 8, second);
-		console.log("a second write over bytes the frame already wrote returned");
 	} else if (name == "shaperOff") {
 		shaperBegin(0, ShapeDirection.Ltr);
 		console.log("the shaper began with the module off");

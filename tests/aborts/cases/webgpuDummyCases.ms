@@ -17,6 +17,7 @@
 // expect transientUnwritten: is read in a frame that has not written it
 // expect offThread: ; the device is called only from thread
 // expect uintIntoFloatInput: vertex.buffers[0].attributes[0] feeds uint32 (uint) to shader location 0, which the vertex stage reads as float
+// expect writeBufferRewriteUniform: rewrites bytes this frame already wrote, up to 16
 // expect afterDestroy: GPUDevice.createCommandEncoder with no device
 import { argv } from "std/process";
 
@@ -52,6 +53,16 @@ function run(name: string): void {
 		device.destroy();
 		device.createCommandEncoder();
 		console.log("createCommandEncoder on a destroyed device returned");
+		return;
+	}
+	if (name == "writeBufferRewriteUniform") {
+		const usage = (GPUBufferUsage.UNIFORM as int32) | (GPUBufferUsage.COPY_DST as int32);
+		const buffer = device.createBuffer({ label: "rewritten", size: 512, usage: usage });
+		const first: Vec<float32> = [1.0, 0.0, 0.0, 1.0];
+		const second: Vec<float32> = [0.0, 1.0];
+		device.queue.writeBuffer(buffer, 0, first);
+		device.queue.writeBuffer(buffer, 8, second);
+		console.log("a second write over bytes the frame already wrote returned");
 		return;
 	}
 	const encoder = device.createCommandEncoder();
