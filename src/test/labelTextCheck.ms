@@ -300,6 +300,71 @@ test "an edit places only its line again and the placement equals a fresh one" {
 	assert glyphAtlas.tile(betaTile).refs == heldBeta - 1;
 }
 
+function retext(index: int32, text: string, runs: TextRun[], world: Transform2D): void {
+	setLabelRuns(index, runs);
+	shapeLabel(index, text, labelTexts[index].style);
+	placeLabel(index, world, 1.0);
+}
+
+function tileRefs(index: int32): int32 {
+	let total: int32 = 0;
+	for (const p of labelTexts[index].placed) { total = total + glyphAtlas.tile(p.tile).refs; }
+	return total;
+}
+
+test "an edit that keeps the glyph count touches no other line, and one that changes it moves them" {
+	const world: Transform2D = trs2d(4.25, 3.5, 0.0, 1.0, 1.0);
+	const index = placedFresh("alpha\nbeta\ngamma", [plainRun(16)], world, 1.0);
+	markPlaced(index);
+	retext(index, "alpha\nzeta\ngamma", [plainRun(16)], world);
+	assert markedOf(index) == 10 && labelTexts[index].placed[9].u0 == -1.0;
+	assert labelTexts[index].placedLines[2].first == 9;
+	retext(index, "alpha\nz ta\ngamma", [plainRun(16)], world);
+	const lines = labelTexts[index].placedLines;
+	assert (labelTexts[index].placed.length as int32) ==
+		lines[2].first + lines[2].count;
+	releaseLabelText(index);
+}
+
+test "400 seeded edits place as a fresh label does and give every tile back" {
+	const world: Transform2D = trs2d(4.25, 3.5, 0.0, 1.0, 1.0);
+	const pieces: string[] = ["a", " ", "\n", "fi", "WAV", "z", "x\ny", "."];
+	let seed: uint32 = 88172645;
+	const next = (below: int32): int32 => {
+		seed = seed ^ (seed << 13);
+		seed = seed ^ (seed >> 17);
+		seed = seed ^ (seed << 5);
+		return (seed % (below as uint32)) as int32;
+	};
+	const watch = placedFresh("a fiWAVzxy.\u{FB01}", [plainRun(12)], world, 1.0);
+	const held: int32 = tileRefs(watch);
+	let text: string[] = ["let", " ", "total", "\n", "one", "\n", "\n", "two three four", "\n", "end"];
+	const first: string = text.join("");
+	const index = placedFresh(first, [plainRun(first.length as int32)], world, 1.0);
+	for (let edit: int32 = 0; edit < 400; edit++) {
+		const at: int32 = next(text.length as int32);
+		const piece: string = pieces[next(pieces.length as int32)];
+		const kind: int32 = next(3);
+		if (kind == 0) { text[at] = piece; }
+		if (kind == 1) { text.splice(at, 0, piece); }
+		if (kind == 2 && (text.length as int32) > 4) { text.splice(at, 1); }
+		const joined: string = text.join("");
+		const units: int32 = joined.length as int32;
+		const cut: int32 = units > 1 ? next(units) : 0;
+		const runs: TextRun[] = next(3) == 0 ? [plainRun(cut), plainRun(units - cut)] : [plainRun(units)];
+		retext(index, joined, runs, world);
+		const fresh = placedFresh(joined, runs, world, 1.0);
+		if (!samePlaced(index, fresh)) {
+			console.log(`labelTextCheck: edit ${edit}, kind ${kind} at ${at}: ${JSON.stringify(joined)}`);
+			assert false;
+		}
+		releaseLabelText(fresh);
+	}
+	releaseLabelText(index);
+	assert tileRefs(watch) == held;
+	releaseLabelText(watch);
+}
+
 test "a new line moves the lines below it and they are placed again where they now sit" {
 	const world: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
 	const index = placedFresh("alpha\nbeta\ngamma", [plainRun(16)], world, 1.0);
