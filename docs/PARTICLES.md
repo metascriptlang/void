@@ -124,15 +124,22 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   draws dead slots degenerate instead; not followed.
 - **Randoms** stay a stateless hash of the particle's seed, as T0's already are (Unity WangHash of
   id and system seed, hanabi PCG, Godot hash of NUMBER).
-- **Sort** is a GPU bitonic sort of (key, index) (Unity `Sort.compute:159`, Godot's copy pass);
-  **bounds** a workgroup reduction plus atomic min/max (Unity `VFXBoundsUtils.hlsl`).
-- **Sub-emitters**: the parent's update appends parent indices to the child's event list, and the
-  child's Init is dispatched indirectly and reads the parent's attributes (Unity `VFXGPUEvent.hlsl`,
-  hanabi `event.rs`). Niagara GPU emitters have no events.
-- **Collision** keeps one block interface with a body per target: analytic shapes on both, scene
-  queries on the CPU, the camera depth buffer and an SDF march on the GPU, feeding one shared
-  response (Unity `CollisionBase.cs:209`, `CollisionDepth.cs`, `CollisionSDF.cs`; Niagara keeps CPU
-  ray traces and GPU depth/distance-field collision apart on purpose).
+- **Sort** (`gpuDraw.ms`) is Unity's: a key per live particle from `renderer.sortMode`, blocks of 1024
+  sorted bitonically in workgroup memory, then merge-path merges (`Sort.compute:159`), every dispatch
+  indirect on the live count. The instances are written in that order and compacted, so a blended
+  system draws back to front with nothing read back.
+- **Sub-emitters** (`gpuEvents.ms`): an update appends the births, landings and deaths of its particles
+  to an event list, a kernel turns each event into children by the child's bursts or rates, and the
+  child's birth is dispatched indirectly over them (Unity `VFXGPUEvent.hlsl`, hanabi `event.rs`;
+  Niagara GPU emitters have no events). A child's seed is T0's, so both targets bear the same children.
+  A whole effect runs on one target. Manual and Trigger sub-emitters keep it on the CPU: the app picks
+  a particle for the one, and reads the other.
+- **Collision, triggers and fields** (`collisionBlock.ms`, `fieldBlock.ms`; ledger `interaction.md`)
+  are one set of blocks: planes, spheres, boxes and capsules, triggers that kill, force fields,
+  Godot's accelerations, and Unity's vector field, conform to a sphere and to a distance field, and
+  collision with one (`CollisionSDF.cs`, a march both targets run). The camera's depth buffer is read
+  on the GPU alone (`CollisionDepth.cs`). All of them answer with Void's Shuriken response. A system
+  that uses none runs the smaller update kernel; `gpuInteract.ms` holds the other.
 - **CPU and GPU agree within a per-step tolerance**, not bitwise; Niagara claims determinism per
   target only.
 - **The executor** (`src/particles/simBlocks.ms`, `cpuExecutor.ms`, `gpuExecutor.ms`; ledger
@@ -150,14 +157,11 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   key one row; T0's `CompiledCurve` holds those rows and evaluates them through `curveRows.ms`, and
   a GPU-target system copies them once into 3 KB uniform blocks (`SIM_TABLE_ROWS` 192, void3d's
   skin-row size) that the kernels search as T0 does: the start values' for init, the lifetime
-  modules' for update. An asset whose curves overflow one stays on the CPU, `gpuBlocksGap` naming
-  the row count. sizeOverLifetime, colorOverLifetime,
-  forceOverLifetime (not `randomized`, which redraws per step) and turbulence's
-  influence over a curve run there: the update writes the size and colour columns, which
-  `writePointsGpu` reads, and steers each particle by its own influence (one turbulent step from the
-  same state p99 6.8e-4 on Metal, the curl's precision). On m1m (Metal,
-  2026-12-21) the table returns T0's values bit for bit on the CPU over every segment kind and
-  gradient mode, and the GPU follows the CPU's sizes and colours for 90 steps within 4.2e-6.
+  modules' for update. A constant is folded into a row on the CPU and only a value that varies is an
+  "ask", a row naming its curve, so a kernel evaluates curves in one loop whatever modules an asset
+  turns on. An asset whose curves overflow a table stays on the CPU, `gpuBlocksGap` naming the row
+  count. `particleExecutorCheck` holds the table to T0's values bit for bit over every segment kind and
+  gradient mode.
 - **Spawning is one emitter clock and one block** (`spawnRun.ms`, `shapeBlock.ms`; ledger
   `gpu-executor.md` R18, R19). T0's clock runs for both targets and hands a step's spawns over as
   runs (a rate's, a burst's, a distance's); T0 births them, a GPU system uploads up to 16 runs a
@@ -170,8 +174,8 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   and colour, over constants, curves and gradients, with T0's salts (`simBlocks.ms` `DRAW_*`). The
   start size and colour stay in their columns and the update multiplies them, as T0's does. With all
   four over the cycle the same check matches 1385 of 1385 particles, their sizes and colours too,
-  within 4.6e-6 on D3D12's software device (2026-12-22). A start rotation keeps a system on the CPU:
-  the stream's instance (`Program.Particle`) has no rotation on either target.
+  within 4.6e-6 on D3D12's software device (2026-12-22). A start rotation and a sheet frame show in a
+  `Program.ParticleVisual` stream, which the kernels write float for float as `writeParticles` does.
 - **Either simulation space runs there**, the emitter's (the default) or the world's. As Unity's
   `ConvertSpace` (`VFXModel.cs:471`) and T0 do, the CPU carries gravity and forceOverLifetime's axes
   into the simulation's space once a step, a local system spawns at its own origin, and only the
@@ -187,8 +191,8 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   since the eight took that device many minutes. An orbit is computed as the offset the turn adds,
   not as the turned point less the old one: over the short step of a newborn that difference, divided
   by the step, was rounding, and on Metal it put looks by speed 7e-3 off. A limit per axis whose space
-  is not the simulation's keeps a system on the CPU; T0 clamps it along the axes of its own space,
-  which no Unity capture has measured.
+  is not the simulation's is clamped along the axes of its own space on both targets, which no Unity
+  capture has measured.
 - **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
   the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
   as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
@@ -220,16 +224,34 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   for 64 systems of 256, so both backends share the threshold.
   Each GPU system also pays ~0.1 ms of GPU time in its own compute pass, which batching the systems
   of one asset (Unity VFX instancing) would remove.
-- **The app code is the same on both targets** (`src/void3d/particleWriter.ms`): `addParticleStream`
-  makes the system's draw stream, `writeParticleStream` fills it each frame as Program.Particle
-  instances. On the GPU target the stream is one a compute pass writes (`StreamWriter.Gpu`, storage
-  usage) and `writePointsGpu` writes every slot from its position, size and colour columns, a dead
-  one zero-wide, as Godot's copy fills its
-  MultiMesh's instance buffer (`particles_copy.glsl`); the forward renderer draws it as any stream.
-  `writeParticles` and `writeParticlePoints` refuse a GPU-target system by name. An effect's
-  systems stay on the CPU, because sub-emitters trade events there. A context loss restarts a
-  GPU-target system empty. `tests/integration/particleGpuTarget.ms` on m1m (Metal, 2026-12-21): Auto
-  puts a covered system of 512 on the GPU and it draws beside the same system forced onto the CPU.
+- **The app code is the same on both targets** (`src/void3d/particleWriter.ms`,
+  `particleMeshWriter.ms`): `addParticleStream` and `writeParticleStream` draw quads,
+  `addTrailStream` and `writeTrailStream` trails and ribbons, `addParticleMeshes` and
+  `writeParticleMeshes` meshes. On the GPU target the stream is one a compute pass writes
+  (`StreamWriter.Gpu`) with the instance count of its indirect record, as Unity's outputs are drawn;
+  the forward renderer draws it as any stream. A mesh system has a stream per mesh, each particle
+  keeping its place in the draw order in all of them, so blended meshes stay sorted. `writeParticles`
+  and `writeParticlePoints` refuse a GPU-target system by name. A context loss restarts a GPU-target
+  system empty. `tests/integration/particleScene.ms` draws one scene on both targets and holds the two
+  pictures to each other.
+- **An app's own module** (`src/particles/particleModule.ms`) is a MetaScript function in the shader
+  vocabulary, the counterpart of VFX Graph's Custom HLSL block and of a Niagara module script:
+
+  ```ts
+  function swirl(p: SimParticle, m: ModuleInput): SimParticle {
+  	const around = vec3f(-p.position.z, 0.0, p.position.x) * (m.a.x * m.dt);
+  	return moved(p, p.position + around, p.velocity);
+  }
+  particleModule(swirlModule, swirl);
+  asset.modules.push({ module: swirlModule, values: [vec4f(2.0, 0.0, 0.0, 0.0)] });
+  ```
+
+  It runs after the asset's own modules on whichever target has the system: a call a particle on the
+  CPU, a compute pass a module on the GPU.
+- **Collision with what the camera drew**: `asset.collision.depth` with
+  `sys.sceneDepth = renderer.depthSeen()` before each update. The depth is the last frame's, as the
+  one Unity's effects read is; the first call asks the renderer to keep it. No CPU can read it, so
+  Auto puts such a system on the GPU at any capacity, and a forced Cpu is refused.
 - **The noise field hashes integers** (`src/particles/noise.ms`; ledger `gpu-executor.md` R8-R12,
   the person's choice 2026-12-21). Godot's `grad` is `fract` of float dot products: its error grows
   with the coordinate and `noise_3x`'s sheets sit at w = +-3547.8, so the same GLSL on Metal and in C
@@ -367,6 +389,54 @@ Ceilings, each with what lifts it:
   particles. The Tile and repeat texture modes need the tile to be the whole texture.
 - Noise follows a curl field with Unity's parameters, not Unity's own pattern.
 
+## Against Unity VFX Graph and Unreal Niagara
+
+Unity is read from `com.unity.visualeffectgraph` at 09e812d; Niagara from Epic's public documentation, its
+source being closed to us. "Both" is the CPU and the GPU target from one asset.
+
+| | Unity VFX Graph | Niagara | Void |
+|---|---|---|---|
+| Spawn: rate, burst, over distance, prewarm | yes | yes | both |
+| Shapes | sphere, box, circle, cone, line, torus; mesh, SDF, depth | the same families, mesh through a data interface | both, 12 analytic shapes; **not built**: from a mesh, an SDF, depth |
+| Start values, curves and gradients | yes | yes | both, to the same bits on the CPU's table |
+| Forces: constant, drag, gravity, turbulence, limit, orbital, inherit velocity | yes | yes | both |
+| Fields: force fields, vector field, conform to sphere and SDF | yes | yes | both |
+| Looks: size, colour, rotation, flipbook, over life and by speed | yes | yes | both |
+| Collision: plane, sphere, box, capsule | yes (cone, no capsule) | CPU ray traces, GPU analytic planes | both |
+| Collision: SDF | GPU | GPU global distance field | both |
+| Collision: scene depth | GPU | GPU | GPU; a CPU cannot read it |
+| Triggers that kill, by overlap | kill shapes | kill volumes | both |
+| Sub-emitters on birth, over time and distance, on death and collision | GPU events | CPU events only | both; a child of an event bursts, only a Birth child has a rate |
+| Output: quads, stretch, alignments, mesh, trails, ribbons | yes | yes | both; trails are view-facing quads without mitres |
+| Soft particles | yes | in the material | both, forward renderer |
+| Sort | GPU | GPU or CPU by count | both, six modes |
+| Indirect draw, no readback | yes | yes | GPU |
+| An author's own module | Custom HLSL | module scripts | both, one MetaScript function |
+| Which side runs it | GPU only | per emitter, the author picks | the system picks, or the author |
+| Bounds | authored or recorded; automatic by a readback | fixed for GPU emitters | the node's culling collider, given by the author: an automatic one needs a readback |
+| Events or data the app reads | output events, by a readback | data interface readback | CPU only: collision messages, trigger callbacks, custom data, lights |
+| One dispatch for many systems of an asset | instancing | system batching | **not built**: a pass a system, adjacent passes merged |
+| CPU simulation over threads and SIMD | none on the CPU | VectorVM on workers | **not built**: one thread |
+| Grids and simulation stages (fluids) | none | yes | not built; the person decides |
+| Browsers with no compute | none | none | the CPU target, same asset |
+
+How fast it is, on an M1 (m1m, `tests/bench/benchParticlesTarget.ms` and `benchParticles.ms`, 2026-12-22;
+milliseconds, 1080p offscreen, opaque and unsorted, a GPU frame ending in a readback):
+
+| | 16k | 100k | 262k | 1M |
+|---|---|---|---|---|
+| GPU frame, turbulence | 0.56-0.60 | | 2.71-2.77 | 10.3-10.4 |
+| GPU frame, turbulence, velocity, limits, noise, rotation, looks by speed and a sheet | 0.62 | | 3.67 | 14.9 |
+| CPU step, no turbulence | | 5.11-5.15 | | |
+| CPU step and write, turbulence | 7.66-7.85 | | 125-126 | |
+| CPU write of `ParticleVisual` rows | | 4.06-4.08 | | |
+
+Neither engine has been timed beside it: the head-to-head with Unity is not run.
+
+What holds the "both" rows: `particleParityCheck`, `particleExecutorCheck` and `gpuTrailsCheck` play one asset on
+the two targets and compare every particle, instance and trail; `particleUnityCheck` holds the CPU target to
+Unity's own captures. They pass on Metal (M3 Max) and on D3D12, a Radeon RX Vega included for the first two.
+
 ## New mechanisms
 
 | item | adds | can regress |
@@ -375,10 +445,10 @@ Ceilings, each with what lifts it:
 | `Program` key widened by one bit (15 of 16 slots are used, `src/void3d/gpu3d.ms:46-62`) | the particle and ribbon programs | every program table: regenerate, never hand-merge |
 | T2a fragment ping-pong simulation | GPU state on WebGL2 | not built; raised only if T2 is needed |
 
-Soft particles need a scene depth texture during the alpha pass, which the forward renderer does
-not produce yet. The idiom to extend is the pixel-art preset's depth-in-MRT
-(`src/void3d/pixelArtRenderer.ms:118-125`). The Lights module is capped by void3d's four forward
-point lights.
+Soft particles are `Program.SoftParticle` with `softParticleBlock(near, far)`
+(`src/void3d/softParticle.ms`; ledger `soft.md`): URP's fade over a copy of the opaque depth, made once
+in a frame that draws one. The pixel-art preset has none. The Lights module is capped by void3d's four
+forward point lights.
 
 ## Measurement plan
 
