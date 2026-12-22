@@ -11,11 +11,14 @@ when (js) {
 	extern const asked: string from "process.env.VOID_FILES_ASK";
 } else {
 	import { env } from "std/process";
-	import { finishLoad } from "../../src/loader/file";
 	const served = env.get("VOID_FILES_URL");
 	const kept = env.get("VOID_FILES_KEPT");
 	const most = env.get("VOID_FILES_MAX");
 	const asked = env.get("VOID_FILES_ASK");
+}
+
+when (!js && !emcc) {
+	import { finishLoad } from "../../src/loader/file";
 }
 
 useHttpFiles(kept, { maxBytes: parseInt(most) });
@@ -34,7 +37,7 @@ async function main(): Promise<void> {
 			console.log("prefetch waited");
 			continue;
 		}
-		when (!js) {
+		when (!js && !emcc) {
 			if (word.startsWith("=")) {
 				let timers = 0;
 				setTimeout((): void => { timers++; }, 0);
