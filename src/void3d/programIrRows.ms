@@ -926,4 +926,6 @@ export const PROGRAM_IR_ROWS: string[] = [
 	"skinUnlitTexturedDissolveNormalMrtShadowedPcf5JointStorage CORE unlitTexturedVs unlitTexturedFs DISSOLVE:SHADOWED:SHADOW_PCF5:NORMAL_MRT:SKINNED:JOINT_STORAGE VERTEX_STORAGE",
 	"skinUnlitTexturedMovingNormalMrtShadowedJointStorage CORE unlitTexturedVs unlitTexturedFs UV_TRANSFORM:BACK_TEXTURE:DISSOLVE:SHADOWED:NORMAL_MRT:SKINNED:JOINT_STORAGE VERTEX_STORAGE",
 	"skinUnlitTexturedMovingNormalMrtShadowedPcf5JointStorage CORE unlitTexturedVs unlitTexturedFs UV_TRANSFORM:BACK_TEXTURE:DISSOLVE:SHADOWED:SHADOW_PCF5:NORMAL_MRT:SKINNED:JOINT_STORAGE VERTEX_STORAGE",
+	"softParticle CORE softParticleVs softParticleFs - -",
+	"softParticlePremultiplied CORE softParticleVs softParticleFs PREMULTIPLIED -",
 ];

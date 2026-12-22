@@ -22,6 +22,8 @@ import {
 	shadowLitFs,
 	shadowLitTexturedFs,
 	shadowUnlitTexturedFs,
+	softParticleFs,
+	softParticleVs,
 	unlitTexturedFs,
 	unlitTexturedVs,
 } from "./shader3d";
@@ -71,6 +73,8 @@ export const PROGRAM_STAGES: string[][] = [
 	["CORE", "particleFs", glslLinkedIr(particleFs, particleVs)],
 	["CORE", "billboardVs", glslIr(billboardVs)],
 	["CORE", "billboardFs", glslLinkedIr(billboardFs, billboardVs)],
+	["CORE", "softParticleVs", glslIr(softParticleVs)],
+	["CORE", "softParticleFs", glslLinkedIr(softParticleFs, softParticleVs)],
 	["CORE", "litVs", glslIr(litVs)],
 	["CORE", "litFs", glslLinkedIr(litFs, litVs)],
 	["CORE", "shadowLitFs", glslLinkedIr(shadowLitFs, litVs)],

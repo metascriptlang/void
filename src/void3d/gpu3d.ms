@@ -13,6 +13,8 @@ import {
 	BILLBOARD_UNIFORM_LENGTH,
 	BILLBOARD_COLOR,
 	BILLBOARD_LIGHT,
+	SOFT_PARTICLE_NEAR,
+	SOFT_PARTICLE_INVERSE_LENGTH,
 } from "./materialBlock";
 export {
 	MATERIAL_UNIFORM_SLOT,
@@ -29,6 +31,8 @@ export {
 	BILLBOARD_UNIFORM_LENGTH,
 	BILLBOARD_COLOR,
 	BILLBOARD_LIGHT,
+	SOFT_PARTICLE_NEAR,
+	SOFT_PARTICLE_INVERSE_LENGTH,
 } from "./materialBlock";
 import { Program } from "./program";
 export { Program } from "./program";
@@ -187,7 +191,8 @@ function stopOnFeature(this key: ProgramKey, feature: string): ProgramKey {
 }
 
 export function withPremultiplied(this key: ProgramKey): ProgramKey {
-	if (key.program != Program.Billboard && key.program != Program.ParticleVisual) {
+	if (key.program != Program.Billboard && key.program != Program.ParticleVisual &&
+		key.program != Program.SoftParticle) {
 		key.stopOnUntextured("premultiplied");
 	}
 	return { ...key, premultiplied: true };
@@ -558,7 +563,7 @@ export function isScreenProgram(program: Program): boolean {
 	return match (program) {
 		Program.Lit | Program.Particle | Program.Billboard | Program.ParticleVisual => false,
 		Program.LitTextured | Program.UnlitTextured | Program.Decal | Program.Line => false,
-		Program.Outline | Program.LitResident => false,
+		Program.Outline | Program.LitResident | Program.SoftParticle => false,
 		Program.Copy | Program.Post | Program.Blit => true,
 		Program.BloomDownsampleFirst | Program.BloomDownsample | Program.BloomUpsample => true,
 		Program.OutlineMask | Program.OutlineMix | Program.OutlineWidth => true,
@@ -772,7 +777,8 @@ export const CLUSTER_SCENE_VIEWS: uint32 = (1 << (LIGHT_RECORDS_VIEW_SLOT as uin
 	(1 << (COOKIE_VIEW_SLOT as uint32));
 export const CLUSTER_SCENE_SAMPLERS: uint32 =
 	(1 << (CLUSTER_SAMPLER_SLOT as uint32)) | (1 << (COOKIE_SAMPLER_SLOT as uint32));
-// The scene's depth as a texture (Heaps' `depthMap` global), bound only while the decals draw.
+// The scene's depth as a texture (Heaps' `depthMap` global), bound only while the decals and the
+// soft particles draw.
 export const SCENE_DEPTH_VIEW_SLOT: int32 = 14;
 export const SCENE_DEPTH_SAMPLER_SLOT: int32 = 7;
 // A material's cube (Heaps' CubeMap `texture`), a raw view and sampler of the material, past the
@@ -1037,8 +1043,11 @@ export {
 	makeVertexBuffer,
 	makeIndexBuffer,
 	makeIndexBuffer32,
+	makeDrawRecord,
 	makeGpuStreamBuffer,
 	makeStreamBuffer,
+	drawCounted,
+	drawIndirect,
 	makeTransientBuffer,
 	updateBuffer,
 	updateBufferRange,

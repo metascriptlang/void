@@ -29,4 +29,6 @@ export enum Program {
 	ColorMatrix,
 	Outline,
 	LitResident,
+	// ParticleVisual faded by the scene depth behind it (softParticle.ms), in Alpha and Additive only.
+	SoftParticle,
 }

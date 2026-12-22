@@ -26,3 +26,7 @@ export const BILLBOARD_UNIFORM_SLOT: int32 = 2;
 export const BILLBOARD_UNIFORM_LENGTH: int32 = 8;
 export const BILLBOARD_COLOR: int32 = 0;
 export const BILLBOARD_LIGHT: int32 = 5;
+// Program.SoftParticle's fade in that block: where it starts behind the particle, and 1 over its
+// length (softParticle.ms).
+export const SOFT_PARTICLE_NEAR: int32 = 6;
+export const SOFT_PARTICLE_INVERSE_LENGTH: int32 = 7;

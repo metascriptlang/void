@@ -769,6 +769,7 @@ function fromCore(error: RendererError): PixelArtError {
 		RendererError.ClusterAssign => PixelArtError.ClusterAssign,
 		RendererError.ClusterUpload => PixelArtError.ClusterUpload,
 		RendererError.StencilTarget => PixelArtError.StencilTarget,
+		RendererError.SoftParticlePhase | RendererError.SoftParticleBlend => { unreachable; },
 	};
 }
 
@@ -826,7 +827,7 @@ function rampsHaveLevels(
 			Program.Billboard | Program.ParticleVisual =>
 				billboardLevels(context, material.uniforms),
 			Program.Particle | Program.UnlitTextured | Program.Decal | Program.Line => true,
-			Program.Outline => true,
+			Program.Outline | Program.SoftParticle => true,
 			Program.Copy | Program.Post | Program.Blit => true,
 			Program.BloomDownsampleFirst | Program.BloomDownsample |
 				Program.BloomUpsample => true,

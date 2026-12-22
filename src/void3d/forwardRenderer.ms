@@ -3,7 +3,7 @@
 // preset (createHdr) draws the scene into an Rgba16f target and tone maps it into the colour
 // target, as h3d.scene.pbr.Renderer draws into `hdr` and runs its ToneMapping ScreenFx into `ldr`.
 
-import { Vec4 } from "../math/math3d";
+import { Mat4, Vec4 } from "../math/math3d";
 import {
 	Program,
 	VERTEX_UNIFORM_LENGTH,
@@ -21,6 +21,8 @@ import {
 	passState,
 	contextGeneration,
 	depthZeroToOne,
+	originTopLeft,
+	viewAlive,
 } from "../gpu/door";
 import { BlendMode, FilterMode, Wrap, Compare } from "../gpu/state";
 import { Material, Phase } from "./material";
@@ -83,7 +85,9 @@ import {
 	sceneDepthFormat,
 } from "./renderer";
 import { CameraView } from "./camera";
+import { SceneDepth, depthCamera, noSceneDepth } from "../particles/sceneDepth";
 import { ItemCulls } from "./itemCull";
+import { DepthCopy, closeDepthCopy, drawSceneDepthCopy } from "./shadowCopy";
 import { STEP_PICK_LODS, STEP_SHADOW_PASS, STEP_BEGIN_FRAME, stepClock, endStep } from "./frameSteps";
 
 export interface ForwardRenderer {
@@ -100,6 +104,8 @@ export interface ForwardRenderer {
 	sceneDepth: DepthAttachment;
 	// The scene depth the stored pass left, loaded for the tone-map phases, which test it.
 	toneDepth: DepthAttachment;
+	// The same, loaded for the Alpha and Additive lists of a frame with soft particles.
+	blendedDepth: DepthAttachment;
 	decalColors: Vec<ColorAttachment>;
 	toneMappedColors: Vec<ColorAttachment>;
 	outlineLitColors: Vec<ColorAttachment>;
@@ -109,6 +115,12 @@ export interface ForwardRenderer {
 	outlineBlend: float32;
 	outlineSettings: ForwardOutlineSettings;
 	outline: ForwardOutlinePass | null;
+	// The opaque scene's depth as a frame's soft particles read it; allocated by the first of them.
+	softDepth: RenderTarget;
+	softDepthCopy: DepthCopy;
+	// Whether depthSeen was asked for what `seen` holds, the last frame's depth.
+	keepsSeen: boolean;
+	seen: SceneDepth;
 	// An HDR preset's target and tone map; null for an LDR one.
 	toneMap: ToneMapPass | null;
 	hdrColors: Vec<ColorAttachment>;
@@ -169,8 +181,10 @@ export enum ForwardError {
 	ClusterViewSize,
 	// setSky shows a sky and no environment is attached to draw it from.
 	SkyWithoutEnvironment,
-	// RendererError.StencilTarget.
+	// RendererError.StencilTarget, SoftParticlePhase and SoftParticleBlend.
 	StencilTarget,
+	SoftParticlePhase,
+	SoftParticleBlend,
 }
 
 // Floats of the uniform pool the preset needs: the core's blocks, and nothing of its own.
@@ -199,6 +213,9 @@ export const FORWARD_HDR_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, color0: Pix
 // The decal pass's: the scene's colour, kept, and no depth, which the decals read as a texture.
 const FORWARD_DECAL_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, depth: PixelFormat.None };
 const FORWARD_HDR_DECAL_LAYOUT: TargetLayout = { ...FORWARD_HDR_LAYOUT, depth: PixelFormat.None };
+
+const NO_COLORS: Vec<ColorAttachment> = [];
+const SOFT_DEPTH_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, color0: PixelFormat.None };
 
 const FAR_DEPTH: float32 = 1.0;
 const SCREEN_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
@@ -283,6 +300,7 @@ function make(
 		sceneColors: new Array(1),
 		sceneDepth: NO_DEPTH,
 		toneDepth: NO_DEPTH,
+		blendedDepth: NO_DEPTH,
 		decalColors: new Array(1),
 		toneMappedColors: new Array(1),
 		outlineLitColors: new Array(1),
@@ -292,6 +310,10 @@ function make(
 		outlineBlend: 0.0,
 		outlineSettings: ForwardOutlineSettings.defaults(),
 		outline: null,
+		softDepth: RenderTarget.unallocated(PixelFormat.Depth, true),
+		softDepthCopy: DepthCopy.empty(),
+		keepsSeen: false,
+		seen: noSceneDepth(),
 		toneMap: toneMap,
 		hdrColors: new Array(1),
 		toneMapColors: new Array(1),
@@ -349,6 +371,8 @@ function fromCore(error: RendererError): ForwardError {
 		RendererError.ClusterAssign => ForwardError.ClusterAssign,
 		RendererError.ClusterUpload => ForwardError.ClusterUpload,
 		RendererError.StencilTarget => ForwardError.StencilTarget,
+		RendererError.SoftParticlePhase => ForwardError.SoftParticlePhase,
+		RendererError.SoftParticleBlend => ForwardError.SoftParticleBlend,
 	};
 }
 
@@ -378,6 +402,7 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 		);
 	renderer.toneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store);
+	renderer.blendedDepth = renderer.toneDepth;
 	renderer.decalColors[0] = renderer.colorTarget.asColor(LoadAction.Load, SCREEN_CLEAR);
 	renderer.toneMappedColors[0] = renderer.colorTarget.asColor(LoadAction.Load, SCREEN_CLEAR);
 	const toneMap: ToneMapPass | null = renderer.toneMap;
@@ -509,40 +534,84 @@ export function prepareFrame(
 	const shadowStart: float64 = stepClock();
 	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
 	const _shadowed: float64 = endStep(STEP_SHADOW_PASS, shadowStart);
-	const keepsDepth: boolean = renderer.core.phaseCount(Phase.Decal) +
+	const keepsDepth: boolean = renderer.keepsSeen || renderer.core.phaseCount(Phase.Decal) +
 		renderer.core.phaseCount(Phase.DecalAfterToneMap) + renderer.core.phaseCount(Phase.BeforeToneMap) +
 		renderer.core.phaseCount(Phase.AfterToneMap) + renderer.core.phaseCount(Phase.Overlay) > 0;
-	renderer.sceneDepth.store = keepsDepth ? StoreAction.Store : StoreAction.DontCare;
+	renderer.sceneDepth.store = keepsDepth || renderer.core.softParticles ?
+		StoreAction.Store : StoreAction.DontCare;
+	renderer.blendedDepth.store = keepsDepth ? StoreAction.Store : StoreAction.DontCare;
 	if (outlined && outline !== null) {
 		drawOutlined(renderer, outline, items, width, height);
 	} else if (toneMap !== null) {
-		beginPass(renderer.hdrColors, renderer.sceneDepth);
-		drawSceneLists(renderer, items, renderer.sceneLayout());
-		endPass();
+		drawSceneLists(renderer, items, renderer.hdrColors);
 		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
 			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
 	} else {
-		beginPass(renderer.sceneColors, renderer.sceneDepth);
-		drawSceneLists(renderer, items, renderer.sceneLayout());
-		endPass();
+		drawSceneLists(renderer, items, renderer.sceneColors);
 		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
 			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
+	}
+	if (renderer.keepsSeen) {
+		const depth: RenderTarget = outlined && outline !== null ? outline.depth : renderer.depthTarget;
+		renderer.seen = {
+			view: depth.asTexture(),
+			camera: depthCamera(viewProjOf(camera), width, height, originTopLeft(), depthZeroToOne()),
+		};
 	}
 	closePrepare(renderer.core);
 	return Result.ok((items.length as int32) - renderer.core.culledCount);
 }
 
+// The last prepared frame's depth and camera, for a particle system that collides with what was drawn
+// (ParticleSystem.sceneDepth); it holds no depth until the frame after the first call. A frame stores
+// its depth from then on, which a tiled GPU otherwise skips.
+export function depthSeen(this renderer: ForwardRenderer): SceneDepth {
+	renderer.keepsSeen = true;
+	return viewAlive(renderer.seen.view) ? renderer.seen : noSceneDepth();
+}
+
+function viewProjOf(camera: Readonly<Span<float32>>): Mat4 {
+	return {
+		m11: camera[0], m12: camera[1], m13: camera[2], m14: camera[3],
+		m21: camera[4], m22: camera[5], m23: camera[6], m24: camera[7],
+		m31: camera[8], m32: camera[9], m33: camera[10], m34: camera[11],
+		m41: camera[12], m42: camera[13], m43: camera[14], m44: camera[15],
+	};
+}
+
 // The core's three lists, with the sky after the opaque one, so only what nothing opaque covered
-// shows it and translucent items blend over it.
+// shows it and translucent items blend over it. One pass, or two in a frame with soft particles:
+// they read the depth the first one left, copied between them after the sky as URP's
+// DepthCopySchedule.AfterSkybox does (UniversalRendererRenderGraph.cs:1281), because WebGL2 refuses
+// to sample the depth a pass attaches.
 function drawSceneLists(
 	renderer: ForwardRenderer,
 	items: Readonly<Span<DrawItem>>,
-	layout: TargetLayout,
+	colors: Readonly<Span<ColorAttachment>>,
 ): void {
-	drawPhase(renderer.core, Phase.Opaque, items, layout);
+	const core: Renderer = renderer.core;
+	const layout: TargetLayout = renderer.sceneLayout();
+	beginPass(colors, renderer.sceneDepth);
+	drawPhase(core, Phase.Opaque, items, layout);
 	drawSkyPass(renderer, layout);
-	drawPhase(renderer.core, Phase.Alpha, items, layout);
-	drawPhase(renderer.core, Phase.Additive, items, layout);
+	let depthView: uint32 = 0;
+	if (core.softParticles) {
+		endPass();
+		depthView = copySoftDepth(renderer, renderer.depthTarget);
+		beginPass(renderer.decalColors, renderer.blendedDepth);
+	}
+	drawPhase(core, Phase.Alpha, items, layout, depthView);
+	drawPhase(core, Phase.Additive, items, layout, depthView);
+	endPass();
+}
+
+function copySoftDepth(renderer: ForwardRenderer, depth: RenderTarget): uint32 {
+	renderer.softDepth.resize(depth.width, depth.height);
+	beginPass(NO_COLORS,
+		renderer.softDepth.asDepth(LoadAction.DontCare, FAR_DEPTH, StoreAction.Store));
+	drawSceneDepthCopy(renderer.softDepthCopy, depth.asTexture(), SOFT_DEPTH_LAYOUT);
+	endPass();
+	return renderer.softDepth.asTexture();
 }
 
 function drawSkyPass(renderer: ForwardRenderer, layout: TargetLayout): void {
@@ -711,6 +780,8 @@ export function closeForward(renderer: ForwardRenderer): void {
 	}
 	renderer.colorTarget.close();
 	renderer.depthTarget.close();
+	renderer.softDepth.close();
+	closeDepthCopy(renderer.softDepthCopy);
 	renderer.sampler = renderer.sampler.released();
 	renderer.linearSampler = renderer.linearSampler.released();
 	closeSky(renderer.sky);
@@ -942,11 +1013,12 @@ function drawOutlined(
 	endPass();
 	if (core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0 ||
 		renderer.sky.shows()) {
+		const depthView: uint32 = core.softParticles ? copySoftDepth(renderer, outline.depth) : 0;
 		beginPass(outline.translucentColors, outline.translucentDepth);
 		const layout: TargetLayout = hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
 		drawSkyPass(renderer, layout);
-		drawPhase(core, Phase.Alpha, items, layout);
-		drawPhase(core, Phase.Additive, items, layout);
+		drawPhase(core, Phase.Alpha, items, layout, depthView);
+		drawPhase(core, Phase.Additive, items, layout, depthView);
 		endPass();
 	}
 	renderer.outlineLitColors[0] = outline.lit.asColor(LoadAction.Load, SCREEN_CLEAR);

@@ -1,5 +1,7 @@
 import { shaderProgram } from "../shader/program";
-import { Texture2dArray, binding, builtin, sampleType, textureLoad, vec2i } from "../shader/std";
+import {
+	Texture2d, Texture2dArray, binding, builtin, sampleType, textureLoad, vec2i,
+} from "../shader/std";
 import { PipelineCache, devicePipelines, pipelineFor } from "../gpu/pipeline";
 import { contextGeneration, programLayout } from "../gpu/door";
 import { Compare, Face, RenderState } from "../gpu/state";
@@ -30,8 +32,18 @@ export function depthCopyFs(input: PostInput, b: DepthCopyBindings): DepthCopyOu
 
 shaderProgram(depthCopyProgram, fullscreenVs, depthCopyFs);
 
-// Layer 0 of a depth array into the open depth-only pass of the same size, texel for texel,
-// written whatever the pass holds.
+export struct SceneDepthCopyBindings {
+	@binding(0) @sampleType(unfilterable_float) copiedDepth: Texture2d;
+}
+
+export function sceneDepthCopyFs(input: PostInput, b: SceneDepthCopyBindings): DepthCopyOutput {
+	return { depth: textureLoad(b.copiedDepth, vec2i(input.position.xy), 0).x };
+}
+
+shaderProgram(sceneDepthCopyProgram, fullscreenVs, sceneDepthCopyFs);
+
+// Layer 0 of a depth array, or a scene's depth, into the open depth-only pass of the same size,
+// texel for texel, written whatever the pass holds.
 export interface DepthCopy {
 	pipelines: PipelineCache;
 	bindings: Vec<uint32>;
@@ -56,12 +68,23 @@ export function copyState(): RenderState {
 
 export function drawDepthCopy(copy: DepthCopy, source: uint32, targets: TargetLayout): void {
 	if (copy.closed) { stopOnClosedCopy("drawDepthCopy"); }
+	drawCopyWith(copy, depthCopyProgram, source, targets);
+}
+
+export function drawSceneDepthCopy(copy: DepthCopy, source: uint32, targets: TargetLayout): void {
+	if (copy.closed) { stopOnClosedCopy("drawSceneDepthCopy"); }
+	drawCopyWith(copy, sceneDepthCopyProgram, source, targets);
+}
+
+function drawCopyWith(
+	copy: DepthCopy, program: int32, source: uint32, targets: TargetLayout,
+): void {
 	if (copy.triangle == 0 || copy.generation != contextGeneration()) {
 		copy.triangle = makeScreenTriangle();
 		copy.generation = contextGeneration();
 	}
-	const pipeline: uint32 = pipelineFor(copy.pipelines, depthCopyProgram,
-		programLayout(depthCopyProgram), false, copyState(), targets);
+	const pipeline: uint32 = pipelineFor(copy.pipelines, program, programLayout(program), false,
+		copyState(), targets);
 	applyPipeline(pipeline);
 	for (let i = 0; i < BINDING_LENGTH; i++) { copy.bindings[i] = 0; }
 	copy.bindings[BINDING_VERTEX_BUFFER] = copy.triangle;

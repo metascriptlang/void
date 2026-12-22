@@ -953,3 +953,5 @@ skinUnlitTexturedDissolveNormalMrtShadowedJointStorage UNLIT_TEXTURED CORE DISSO
 skinUnlitTexturedDissolveNormalMrtShadowedPcf5JointStorage UNLIT_TEXTURED CORE DISSOLVE:SHADOWED:SHADOW_PCF5:NORMAL_MRT:SKINNED:JOINT_STORAGE unlitTexturedVs unlitTexturedFs SKIN_LIT_TEXTURED VERTEX_STORAGE
 skinUnlitTexturedMovingNormalMrtShadowedJointStorage UNLIT_TEXTURED CORE UV_TRANSFORM:BACK_TEXTURE:DISSOLVE:SHADOWED:NORMAL_MRT:SKINNED:JOINT_STORAGE unlitTexturedVs unlitTexturedFs SKIN_LIT_TEXTURED VERTEX_STORAGE
 skinUnlitTexturedMovingNormalMrtShadowedPcf5JointStorage UNLIT_TEXTURED CORE UV_TRANSFORM:BACK_TEXTURE:DISSOLVE:SHADOWED:SHADOW_PCF5:NORMAL_MRT:SKINNED:JOINT_STORAGE unlitTexturedVs unlitTexturedFs SKIN_LIT_TEXTURED VERTEX_STORAGE
+softParticle                            SOFT_PARTICLE   CORE      -                                            softParticleVs  softParticleFs        PARTICLE_VISUAL
+softParticlePremultiplied               SOFT_PARTICLE   CORE      PREMULTIPLIED                                softParticleVs  softParticleFs        PARTICLE_VISUAL

@@ -109,7 +109,7 @@ import {
 	originTopLeft,
 	depthZeroToOne,
 } from "../gpu/door";
-import { FilterMode, Wrap } from "../gpu/state";
+import { Blend, FilterMode, Wrap } from "../gpu/state";
 import { Environment, compute, isCurrent, specLevels } from "./environment";
 import "../gpu/cubeTarget";
 import {
@@ -194,6 +194,9 @@ export interface Renderer {
 	beforeToneMap: PassList;
 	afterToneMap: PassList;
 	overlay: PassList;
+	// The last accepted frame draws a SoftParticle in `alpha` or `additive`, so drawPhase needs the
+	// scene depth for both.
+	softParticles: boolean;
 	cameraBlock: UniformBlock;
 	lightBlock: UniformBlock;
 	frameBlock: UniformBlock;
@@ -334,6 +337,12 @@ export enum RendererError {
 	StaleCookie,
 	// A material's pass has a stencil and the scene depth has no stencil bits (depthStencil).
 	StencilTarget,
+	// A SoftParticle material outside Alpha and Additive, the lists drawn over a copy of the scene
+	// depth.
+	SoftParticlePhase,
+	// A SoftParticle material whose blend does not weigh the colour by its alpha (SoftAdd), so the
+	// fade would not show.
+	SoftParticleBlend,
 }
 
 // The scene depth a renderer allocates: DepthStencil only when it opted into stencils.
@@ -406,6 +415,7 @@ export function createDrawing(
 		beforeToneMap: PassList.forPhase(Phase.BeforeToneMap),
 		afterToneMap: PassList.forPhase(Phase.AfterToneMap),
 		overlay: PassList.forPhase(Phase.Overlay),
+		softParticles: false,
 		cameraBlock: cameraBlock,
 		lightBlock: lightBlock,
 		frameBlock: frameBlock,
@@ -804,6 +814,7 @@ export function beginFrame(
 	let decal: boolean = false;
 	let decalAfterToneMap: boolean = false;
 	let tonePhase: boolean = false;
+	let soft: boolean = false;
 	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
 		renderer.pairs.push(ProgramKey.of(Program.Lit));
 	}
@@ -829,6 +840,7 @@ export function beginFrame(
 			decal = decal || phase == Phase.Decal;
 			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
 			tonePhase = tonePhase || isTonePhase(phase);
+			soft = soft || pair.value.program == Program.SoftParticle;
 			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
 		}
 	}
@@ -855,6 +867,7 @@ export function beginFrame(
 			decal = decal || phase == Phase.Decal;
 			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
 			tonePhase = tonePhase || isTonePhase(phase);
+			soft = soft || checked.program == Program.SoftParticle;
 		}
 		if (!items[i].validSkin(checked)) { return Result.err(RendererError.SkinPose); }
 		if (!items[i].validInstances(context, checked)) {
@@ -1032,6 +1045,8 @@ export function beginFrame(
 		items, context.materials, context.meshData, frustum, culls, renderer.cullTrusted,
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
+	renderer.softParticles =
+		soft && (drawsSoft(renderer, renderer.alpha, items) || drawsSoft(renderer, renderer.additive, items));
 	renderer.frameCulls = culls;
 	if (culls !== null && hasFeature(Feature.VertexStorage)) {
 		const _uploaded: int64 = uploadResidentRows(renderer.resident, culls);
@@ -1156,12 +1171,14 @@ function stopOnColourSpace(renderer: Renderer, targets: TargetLayout): void {
 // BeforeToneMap into the colour the scene passes write, AfterToneMap and Overlay into the
 // tone-mapped one, which is encoded, never Rgba16f; each with the scene depth attached, which they
 // test and write as a mesh drawn into the pass does (the targets carry the depth the scene
-// pass stored).
+// pass stored). `depthView` is the opaque scene's depth, a texture the pass does not attach, which
+// Alpha and Additive need in a frame with `softParticles`.
 export function drawPhase(
 	renderer: Renderer,
 	phase: Phase,
 	items: Readonly<Span<DrawItem>>,
 	targets: TargetLayout,
+	depthView: uint32 = 0,
 ): void {
 	if (renderer.closed) { stopOnClosed("drawPhase"); }
 	if (isDecalPhase(phase)) { stopOnDecalPhase(phase); }
@@ -1180,12 +1197,30 @@ export function drawPhase(
 			"the scene depth is what it tests");
 		unreachable;
 	}
+	const blended: boolean = phase == Phase.Alpha || phase == Phase.Additive;
+	if (blended && renderer.softParticles && depthView == 0) {
+		console.log(`void3d: drawPhase(${phase.toString()}) with a soft particle and no scene depth to ` +
+			"bind; pass a copy of the depth the opaque list left");
+		unreachable;
+	}
+	const scene: SceneTexture = { ...sceneTextureOf(renderer), depthView: depthView };
 	const count: int32 = renderer.phaseCount(phase);
 	drawPassList(
 		renderer.context, renderer.listOf(phase).indices[0..count], renderer.listOf(phase).bins[0..count], items,
 		renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
-		sceneTextureOf(renderer), renderer.frameCulls, renderer.resident,
+		scene, renderer.frameCulls, renderer.resident,
 	);
+}
+
+function drawsSoft(renderer: Renderer, list: PassList, items: Readonly<Span<DrawItem>>): boolean {
+	for (let i = 0; i < list.count; i++) {
+		const item: Borrow<DrawItem> = items[list.indices[i]];
+		if (renderer.drawn[item.material.index].program == Program.SoftParticle &&
+			!renderer.context.meshes[item.mesh.index].hasNothingToDraw()) {
+			return true;
+		}
+	}
+	return false;
 }
 
 function stopOnDecalPhase(phase: Phase): void {
@@ -1309,6 +1344,14 @@ function pairProgram(
 	if (renderer.cameraPosition === null && fadesWithDistance(context, id.index, key)) {
 		return Result.err(RendererError.CameraPosition);
 	}
+	if (key.program == Program.SoftParticle) {
+		if (material.phase != Phase.Alpha && material.phase != Phase.Additive) {
+			return Result.err(RendererError.SoftParticlePhase);
+		}
+		if (!key.premultiplied && material.pass.blendSource != Blend.SourceAlpha) {
+			return Result.err(RendererError.SoftParticleBlend);
+		}
+	}
 	const layout: VertexLayout = context.meshes[mesh.index].layout;
 	if (layout != vertexLayoutOf(key)) { return Result.err(RendererError.VertexLayout); }
 	if (drawsQuads(layout) && !context.meshes[mesh.index].isQuadShaped()) {
@@ -1366,13 +1409,14 @@ function blockFits(program: ProgramKey, block: UniformBlock): boolean {
 // Every texture view and sampler `program` declares is bound on `material`, each by one field: a
 // raw view or sampler, or a context texture's role, or by the stand-in of a role left unset. The
 // shadow map's are the scene's to bind for a shadowed program, the clustered lights' for every
-// program and the scene depth for a decal.
+// program and the scene depth for a decal and a soft particle.
 function texturesFit(program: ProgramKey, material: Material): boolean {
-	const decal: boolean = program.program == Program.Decal;
-	const sceneViews: uint32 = CLUSTER_SCENE_VIEWS | (decal ? SCENE_DEPTH_SCENE_VIEWS : 0) |
+	const readsDepth: boolean =
+		program.program == Program.Decal || program.program == Program.SoftParticle;
+	const sceneViews: uint32 = CLUSTER_SCENE_VIEWS | (readsDepth ? SCENE_DEPTH_SCENE_VIEWS : 0) |
 		(program.shadowed ? SHADOW_SCENE_VIEWS : 0) | (program.pbr ? ENV_SCENE_VIEWS : 0);
 	const sceneSamplers: uint32 = CLUSTER_SCENE_SAMPLERS |
-		(decal ? SCENE_DEPTH_SCENE_SAMPLERS : 0) |
+		(readsDepth ? SCENE_DEPTH_SCENE_SAMPLERS : 0) |
 		(program.shadowed ? SHADOW_SCENE_SAMPLERS : 0) | (program.pbr ? ENV_SCENE_SAMPLERS : 0);
 	const views: uint32 = textureSlotMask(program) & ~sceneViews;
 	const samplers: uint32 = samplerSlotMask(program) & ~sceneSamplers;

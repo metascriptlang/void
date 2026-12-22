@@ -205,6 +205,7 @@ function cutoutOf(program: Program): ProgramKey {
 		Program.ColorMatrix => stopOnNoCutout(program),
 		Program.Outline => stopOnNoCutout(program),
 		Program.LitResident => ProgramKey.of(program).withCutout(),
+		Program.SoftParticle => stopOnNoCutout(program),
 	};
 }
 
@@ -219,7 +220,8 @@ function stopOnNoCutout(program: Program): ProgramKey {
 // (h3d/mat/Material.hx:240-246): the quads of a particle or a billboard are seen from either side.
 function culledByDefault(program: Program): boolean {
 	return program != Program.Billboard && program != Program.Particle &&
-		program != Program.ParticleVisual && program != Program.Line;
+		program != Program.ParticleVisual && program != Program.SoftParticle &&
+		program != Program.Line;
 }
 
 // The caller writes alphaKillFor(kind) into the material block, as every other uniform value.

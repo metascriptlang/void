@@ -929,6 +929,8 @@ const LABELS: string[] = [
 	"skinUnlitTexturedDissolveNormalMrtShadowedPcf5JointStorage",
 	"skinUnlitTexturedMovingNormalMrtShadowedJointStorage",
 	"skinUnlitTexturedMovingNormalMrtShadowedPcf5JointStorage",
+	"softParticle",
+	"softParticlePremultiplied",
 ];
 
 const TEXTS: string[] = [
@@ -1100,7 +1102,7 @@ const ATTRIBUTES: GPUShaderAttribute[] = [
 	{ location: 3, nativeName: "rowSlot", semanticIndex: 0, baseType: "uint" },
 ];
 
-const STARTS: int32[924] = [
+const STARTS: int32[926] = [
 	0,
 	26,
 	37,
@@ -2025,9 +2027,11 @@ const STARTS: int32[924] = [
 	30760,
 	30788,
 	30818,
+	30848,
+	30879,
 ];
 
-const ROWS: int32[30848] = [
+const ROWS: int32[30910] = [
 	-1, -1, -1, -1, 0, 12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 7, 0, 1, 2, 3, 4, 5, 6,
 	-1, -1, -1, -1, 1, 2, 0, 3, 2, 7, 8,
 	-1, -1, -1, -1, 1, 2, 0, 3, 2, 7, 8,
@@ -2952,6 +2956,8 @@ const ROWS: int32[30848] = [
 	-1, -1, -1, -1, 0, 11, 0, 40, 31, 3, 13, 43, 99, 101, 29, 44, 100, 10, 0, 1, 22, 15, 34, 35, 36, 37, 38, 39,
 	-1, -1, -1, -1, 0, 13, 0, 40, 31, 3, 13, 17, 43, 32, 101, 29, 42, 44, 35, 10, 0, 1, 22, 15, 34, 35, 36, 37, 38, 39,
 	-1, -1, -1, -1, 0, 13, 0, 40, 31, 3, 13, 17, 43, 99, 101, 29, 42, 44, 100, 10, 0, 1, 22, 15, 34, 35, 36, 37, 38, 39,
+	-1, -1, -1, -1, 1, 14, 0, 1, 12, 3, 13, 4, 5, 6, 72, 14, 8, 9, 10, 74, 10, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+	-1, -1, -1, -1, 1, 14, 0, 1, 12, 3, 13, 4, 5, 6, 72, 14, 8, 9, 10, 74, 10, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21,
 ];
 
 export function gpu3dShaderModuleReflection(index: int32): GPUShaderModuleDescriptor {
