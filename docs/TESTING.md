@@ -329,6 +329,8 @@ own backend back: Metal on a Mac, D3D12 on Windows, GL core on Linux, where a ru
 `WGL_ARB_create_context_robustness` and Void stops there by name.
 D3D12 needs the console session: ssh on Windows has no display, so build with `run-remote.sh --windows`
 and run the step from the same folder with `desk.sh run`, once nobody uses that screen.
+Soft shadows (Pcf5) are not ported to D3D12: there those cases must stop by name (`tests/PENDING3D.md`
+`pcf5-comparison-sampler`).
 
 The other steps of `gate3d` draw nothing and run on any host: `rules3d` (entries that call `main`,
 the rows of `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names

@@ -11,12 +11,17 @@ import {
 	path,
 	systemCommand,
 } from "std/build";
+import { define } from "std/meta";
+
+const hostOs: string = @comptime { return define("os"); };
 
 interface Run {
 	env?: string[];
 	says: string[];
 	// "0", "1", or "!0" for any refusal.
 	exit?: string;
+	// Why a run that is no control must be refused.
+	unbuilt?: string;
 	lines?: number;
 	line?: string;
 }
@@ -168,9 +173,22 @@ function dirShadow(): Run[] {
 		detached(preset);
 		runs.push(refused(["dissolved half still cast"], env(preset, "7")));
 		for (const shadowCase of ["0", "2", "3", "4", "5", "16", "17"]) {
-			casts(preset, shadowCase, ["VOID_DIR_SHADOW_PCF5=1"]);
+			if (hostOs == "windows") {
+				runs.push({
+					...refused(
+						["GPUShaderBinding.sampleType 'depth' is not ported to d3d12 yet"],
+						env(preset, shadowCase, ["VOID_DIR_SHADOW_PCF5=1"]),
+					),
+					unbuilt: "soft shadows are not ported to D3D12, must stop by name",
+				});
+			} else {
+				casts(preset, shadowCase, ["VOID_DIR_SHADOW_PCF5=1"]);
+			}
 		}
-		detached(preset, ["VOID_DIR_SHADOW_PCF5=1"]);
+		// It draws without the map, so where Pcf5 stops it would only repeat the control above.
+		if (hostOs != "windows") {
+			detached(preset, ["VOID_DIR_SHADOW_PCF5=1"]);
+		}
 	}
 	for (const shadowCase of ["0", "14", "15"]) {
 		casts("0", shadowCase, ["VOID_DIR_SHADOW_PERSPECTIVE=1"]);
@@ -483,7 +501,7 @@ const ON_THE_CONSOLE =
 	"session=$(powershell -NoProfile -Command '(Get-Process -Id $PID).SessionId' | tr -d '\\r'); " +
 	"case $session in [1-9]*) exit 0 ;; esac; " +
 	'echo "a D3D12 run needs the console session, and this is session $session (ssh is 0). Build here, then from the ' +
-	'same folder: desk.sh run --cwd <folder> -- bash -lc \'msc build readback\' (~/metascript/.gate-host/README.md)"; exit 1';
+	"same folder: desk.sh run --cwd <folder> -- bash -lc 'msc build readback' (~/metascript/.gate-host/README.md)\"; exit 1";
 
 export function windowsConsole(): BuildNode {
 	const check = systemCommand(["bash", "-c", ON_THE_CONSOLE], {
@@ -494,12 +512,7 @@ export function windowsConsole(): BuildNode {
 	return check;
 }
 
-function judged(
-	check: Check,
-	inputs: LazyPath[],
-	xvfb: string,
-	needs: BuildNode[],
-): BuildNode[] {
+function judged(check: Check, inputs: LazyPath[], xvfb: string, needs: BuildNode[]): BuildNode[] {
 	const program = executable({
 		entry: path(`../../tests/integration/${check.name}.ms`),
 		defines: check.defines ?? [],
@@ -524,7 +537,7 @@ function judged(
 			const at = pair.indexOf("=");
 			env[pair.slice(0, at)] = pair.slice(at + 1);
 		}
-		const control = (run.exit ?? "0") == "0" ? "" : ", must be refused";
+		const control = (run.exit ?? "0") == "0" ? "" : `, ${run.unbuilt ?? "must be refused"}`;
 		const command = systemCommand(argv, {
 			env,
 			inputs,
@@ -541,7 +554,7 @@ function judged(
 // answers <accepts|refuses> <exit> <printed> <wanted exit> <count> <counted> <line>
 const FAKE_RUNS =
 	'judge=$1 fake=$2/fake; mkdir -p "$2"; bad=0; ' +
-	"printf '#!/bin/bash\\nprintf \"%%b\\\\n\" \"$SAYS\"; exit \"$ENDS\"\\n' > \"$fake\"; chmod +x \"$fake\"; " +
+	'printf \'#!/bin/bash\\nprintf "%%b\\\\n" "$SAYS"; exit "$ENDS"\\n\' > "$fake"; chmod +x "$fake"; ' +
 	'answers() { got=refuses; ! SAYS=$3 ENDS=$2 bash -c "$judge" judge "$4" "$5" "$6" "$fake" "$7" > /dev/null || got=accepts; ' +
 	'[ $got = "$1" ] || { bad=1; echo "the judge $got exit $2 saying [$3], wanting exit $4, $5 of [$6], a line [$7]"; }; }; ' +
 	"answers accepts 1 'FAIL quad' 1 0 '' '^FAIL quad'; " +
@@ -567,11 +580,7 @@ function judgeAnswers(): BuildNode {
 
 // Each host reads its own backend back: Metal, D3D12, and GL core on Linux, where the build hosts
 // have no display and a run draws into Xvfb's.
-export function readbackChecks(
-	inputs: LazyPath[],
-	xvfb: string,
-	needs: BuildNode[],
-): BuildNode[] {
+export function readbackChecks(inputs: LazyPath[], xvfb: string, needs: BuildNode[]): BuildNode[] {
 	return [
 		judgeAnswers(),
 		...CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, xvfb, needs)),

@@ -964,6 +964,7 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 
 // A backend that has not ported a descriptor member calls the helper for its descriptor: a member
 // at WebGPU's default passes, any other value stops naming the member, the value and the backend.
+// PENDING3D: pcf5-comparison-sampler
 @noinline export function stopOnUnportedShaderBindings(backend: string, descriptor: GPUShaderModuleDescriptor): void {
 	for (const b of descriptor.bindings) {
 		const sampleType: string = b.sampleType ?? "";
