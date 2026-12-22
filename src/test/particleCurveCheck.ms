@@ -118,6 +118,22 @@ test "too many gradient keys are refused" {
 	assert !g.validate().ok;
 }
 
+test "maxValue bounds a peak between two 64ths, a weighted overshoot, a step and a negative multiplier" {
+	const peak: AnimationCurve = linearCurve([key(0.0, 0.0), key(0.4921, 5.0), key(0.5, 0.0), key(1.0, 1.0)]);
+	assert compiledValue(curveOf(2.0, peak)).maxValue() >= 10.0;
+	const overshoot: CurveKey = { ...key(0.3, 1.0), outSlope: 9.0, weightedMode: WeightedMode.Both, outWeight: 0.8 };
+	const stepped: CurveKey = { ...key(0.7, 0.5), outSlope: Number.POSITIVE_INFINITY as float32 };
+	const rough: AnimationCurve = { keys: [key(0.0, -2.0), overshoot, stepped, key(1.0, 0.25)] };
+	for (const c of [compiledValue(curveOf(-1.5, rough)), compiledValue(twoCurves(1.0, peak, rough))]) {
+		const bound: float32 = c.maxValue();
+		for (let i = 0; i <= 4096; i++) {
+			const t: float32 = (i as float32) / 4096.0;
+			assert c.evaluate(t, 0.0) <= bound + 1e-5 && c.evaluate(t, 1.0) <= bound + 1e-5;
+		}
+	}
+	assert compiledValue(twoConstants(0.5, 1.1)).maxValue() == compiledValue(constantCurve(1.1)).maxValue();
+}
+
 test "stable draws are in [0, 1), repeat for a seed and differ across streams" {
 	let sum: float64 = 0.0;
 	for (let s: uint32 = 0; s < 4096; s++) {
