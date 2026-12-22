@@ -1175,7 +1175,7 @@ export function detach(scene: Scene3D, id: NodeId3D): void {
 		scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
 	}
 	scene.posChanged = true;
-	scene.structureChanged = true;
+	markStructureChanged(scene);
 }
 
 export function insertBefore(

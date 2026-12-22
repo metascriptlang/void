@@ -1237,6 +1237,26 @@ test "a detached camera refuses and its live mount survives moving between paren
 	assert scene.activeCamera == camera;
 }
 
+test "a detached light lights nothing until it is attached again" {
+	const scene: Scene3D = Scene3D.create(DrawContext.withUniformCapacity(0));
+	const lamp: NodeId3D = oneLight(scene, vec3(1.0, 2.0, 3.0), {
+		kind: LightKind.Point,
+		color: vec3(1.0, 1.0, 1.0),
+		radius: 9.0,
+		power: 1.0,
+		priority: 0,
+	});
+	let block: Vec<float32> = blockOf();
+	const lit: Result<int32, LightError> = collectLights(scene, block);
+	assert lit.ok && lit.value == 1;
+	detach(scene, lamp);
+	const dark: Result<int32, LightError> = collectLights(scene, block);
+	assert dark.ok && dark.value == 0;
+	attach(scene, scene.rootId(), lamp);
+	const again: Result<int32, LightError> = collectLights(scene, block);
+	assert again.ok && again.value == 1;
+}
+
 test "detach takes a subtree out of the drawn tree without freeing it, and attach brings it back" {
 	const context: DrawContext = contextOf(1, 1);
 	const scene: Scene3D = Scene3D.create(context);
