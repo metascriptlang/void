@@ -59,6 +59,7 @@ import {
 	uiInstanceCount, spriteInstanceCount, spriteInstanceField, uiInstanceField, NO_EFFECT,
 	uiInstanceWord, uiInstanceChannel, NO_INSTANCE_CLIP,
 	targetDepth, currentContext, resolveScopes, DrawContext2D,
+	useDefaultContext,
 } from "../../src/void2d/displayList";
 import {
 	REC_SPRITE_AFFINE, REC_SPRITE_ORIGIN_SIZE, REC_SPRITE_UV, REC_SPRITE_COLOR,
@@ -325,6 +326,8 @@ function record(root: NodeRef, w: float32, h: float32, dpi: float32): string {
 }
 
 test "scene smoothing seeds the first run before recording begins" {
+	// begin2d records into the default context, whichever the test before left current.
+	useDefaultContext();
 	setSceneSmooth(false);
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const root = s.rect(8.0, 8.0, rgba(1.0, 1.0, 1.0, 1.0));
