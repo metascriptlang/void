@@ -28,6 +28,9 @@ if (board.data !== null && !mounted) { mount(board.data); }   // before its imag
 useMeshopt();                              // once, for files gltfpack or Blender packed
 useDraco();                                // once, for files with KHR_draco_mesh_compression
 
+// a texture already in the GPU's own blocks: smaller in memory, with its mips in the file
+loadImage(textureVariant({ bc: asset("./wall.bc.ktx2"), astc: asset("./wall.astc.ktx2"), other: asset("./wall.webp") }));
+
 imageCache().limitIdle(64 * 1048576);
 imageCache().evict("art/card.png");
 table.letGo();                             // frees what nothing draws
@@ -60,7 +63,9 @@ await config.loaded;                       // rejects with the entry's error
 | A read of a state runs no code of the app; every waiter is answered | Bevy server/mod.rs:1590-1650, 1896-1925; Godot resource_loader.cpp:887-930 |
 | At most six native requests at once, those a prefetch asked for last | a browser's own limit per server; PlayCanvas http.js:95 @e8346e7 |
 | A document whose image failed is Failed and keeps its meshes | Bevy server/mod.rs:1597-1655 |
-| KTX2 blocks (`src/assets/ktx2.ms`), read and not yet drawn | Bevy bevy_image/src/ktx2.rs:32-262 |
+| KTX2 blocks (`src/assets/ktx2.ms`) with the mips of their file; a format the device lacks is refused by name | Bevy bevy_image/src/ktx2.rs:32-262; three.js KTX2Loader.js:492-507 @61de141 |
+| `textureVariant`: one file per family of GPU, BC asked first | Godot core/io/resource_importer.cpp:93-107 @e7cfa29; PlayCanvas asset.js:463-475 @e8346e7 |
+| A glTF texture whose only image is KTX2, in the core source or in KHR_texture_basisu | Bevy bevy_gltf/src/loader/mod.rs:1310-1322 |
 | KHR_mesh_quantization, and rotation keys rounded by their encoder | Bevy, three.js; Khronos' own samples |
 | `useMeshopt()`: EXT_ and KHR_meshopt_compression, unpacked view by view, with nothing linked in a program that does not call it | meshoptimizer @67a14bf4 (`src/void3d/meshopt.ms`); three.js `setMeshoptDecoder`, GLTFLoader.js:1669-1684; the checks, Bevy khr_meshopt_compression.rs:98-212 |
 | `useDraco()`: KHR_draco_mesh_compression, unpacked primitive by primitive, with nothing linked in a program that does not call it | google/draco @d6c1acf (`src/void3d/draco.ms`), with the features of its glTF build; three.js `setDRACOLoader`, GLTFLoader.js:1941-2005; 1081 streams, 253 of them Khronos', give the bytes Google's decoder gives |
@@ -120,4 +125,5 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - `loadFont` names no family: once loaded, `registerFace(entry.url, family, weight, style)` puts it in one.
 - A desktop program nobody packaged reads each `asset()` from the source tree, as `cargo run` does under Dioxus (core-types/src/bundled.rs @88120a7c3), so it runs on the machine that built it only. A page or a phone has no source tree: without the packaging step its files are missing, and the program names each one.
 - Draco unpacks on the frame, with its document. A primitive whose accessors count other triangles or vertices than its stream holds is refused, where three.js takes the stream's.
-- Not here yet: drawing KTX2. Of the 160 Khronos sample files surveyed 123 open, and 14 of their 16 Draco twins; most of the rest need a material or a light the 3D layer has not (ledger `gltf-compression.md` R15). Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).
+- Blocks are drawn as their file holds them: one longer than the device's textures is refused, not made smaller, and sides are multiples of 4. A normal map in BC5 or EAC RG11 has no blue channel, and no shader here works it out yet. A glTF draws a KTX2 image from a file of its own or from inside the .glb, not from base64 or a buffer file. Levels packed with Zstandard are refused by name.
+- Of the 160 Khronos sample files surveyed 123 open, and 14 of their 16 Draco twins; most of the rest need a material or a light the 3D layer has not (ledger `gltf-compression.md` R15). Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).
