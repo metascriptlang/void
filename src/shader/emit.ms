@@ -1804,9 +1804,11 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	}
 
 	function local(n: Node, type: ShaderType, value: ShaderExpr): int32 {
-		checkName(n.declName, n);
+		// A local of a macro's quote is renamed `name$q1`, which no shader language spells.
+		const name = n.declName.split("$").join("_");
+		checkName(name, n);
 		const index = current.locals.length as int32;
-		current.locals.push(shaderField(n.declName, type));
+		current.locals.push(shaderField(name, type));
 		localKeys.push(declKey(scopeModule, n));
 		localIndices.push(index);
 		if (n.declKind == DeclKind.Const) {
