@@ -96,7 +96,7 @@ const FRAME: [string, string][] = [
 	["glyphAtlas", "tile markDrawn beginFrame pageHandle"],
 	[
 		"displayList",
-		"resetContext growTo pushUiInstance pushSpriteInstance pushVertex recordDraw " +
+		"resetContext growTo pushUiInstance pushSpriteInstance pushVertex recordProjectiveDraw " +
 			"recordUiDraw recordSpriteDraw startCommand pushEffect recordClip " +
 			"putSpriteInstance layLanes lanesReorderable laneSourceHolding",
 	],
@@ -132,7 +132,9 @@ const MEASURE: [string, string][] = [
 ];
 // A struct that holds no Vec copies only its references. The compiler copies these around a call that
 // may run Texture.realloc, a closure that could write the borrowed source.
-const VEC_FREE = "types:TextureSource types:Tile node:Content2D labelText:PlacedLine";
+const VEC_FREE =
+	"types:TextureSource types:Tile node:Content2D labelText:PlacedLine " +
+	"textLayout:WrapSlot font:LoadedPath font:PeekedPath";
 
 function keys(paths: [string, string][]): string {
 	return paths

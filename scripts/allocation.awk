@@ -52,6 +52,8 @@ FNR == 1 {
 	current = ""
 }
 
+{ sub(/^__attribute__\(\([a-z_]+\)\) /, "") }
+
 current == "" && $0 ~ defRe {
 	if (match($0, /[A-Za-z_][A-Za-z0-9_]*__M?[A-Za-z0-9_]*\(/)) {
 		head = substr($0, RSTART, RLENGTH)
