@@ -443,7 +443,14 @@ What they agree on, and where Void stands:
 - **A frame does not compile.** Flutter and gpui ship compiled shaders and make their fixed pipelines
   at start, Flutter on workers; Dawn's `CreateRenderPipelineAsync`, Godot and Filament compile on a
   worker pool. Void
-  makes a PSO at `createRenderPipeline` on the calling thread, inside the first frame that asks.
+  makes a PSO at `createRenderPipeline` on the calling thread, inside the first frame that asks,
+  unless `askRenderPipeline` came before it: on Vulkan that compiles the pipeline into the device's
+  `VkPipelineCache` on one worker and drops it (Filament, `VulkanPipelineCache.cpp:346-385` @0c00399),
+  and `createRenderPipeline` then hits the cache. void3d's `precompileFrame` is its caller and holds a
+  draw until its pipeline is ready, as PlayCanvas' `createAsync`
+  (`webgpu-render-pipeline.js:601-646` @e8346e7). The other backends answer 0 and compile in place
+  within the frame's budget. Not reached: void2d's pipelines, which the first frame needs. The thread
+  sanitizer is clean on Mesa's lavapipe; NVIDIA's driver crashes under it with or without the worker.
 - **On Android the compiled shaders stay on disk between runs**, one `VkPipelineCache` file on Vulkan
   (`vulkan/pipelineCache.ms`) and one file a linked program on GLES (`gl/keptPrograms.ms`), both in
   the app's files folder. Port of Filament's `VulkanPipelineCache.cpp` and `OpenGLBlobCache.cpp`
