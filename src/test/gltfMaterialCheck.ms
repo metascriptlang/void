@@ -1315,7 +1315,7 @@ test "extensionsRequired accepts texture transforms and rejects unknown names" {
 	);
 	assert required.ok;
 	const unknown = loadGltf(
-		"{\"extensionsRequired\":[\"KHR_draco_mesh_compression\"]," + tail, quadBuffer(),
+		"{\"extensionsRequired\":[\"VOID_no_such_extension\"]," + tail, quadBuffer(),
 	);
 	assert !unknown.ok;
 	if (!unknown.ok) { assert unknown.error == GltfError.Unsupported; }
@@ -1388,7 +1388,7 @@ test "required emissive strength preserves payload and unknown-extension refusal
 		...parts, materials: emitting("[1.0,0.0,0.0]", STRENGTH_THREE.replace("3.0", "-1.0")),
 	};
 	assert refusedAs(negative, GltfError.OutOfRange);
-	for (const unknown of ["\"KHR_draco_mesh_compression\"", "\"\"", "7", "null", "{}"]) {
+	for (const unknown of ["\"VOID_no_such_extension\"", "\"\"", "7", "null", "{}"]) {
 		const refused = loadGltf(requiringExtensions(documentOf(parts),
 			"\"KHR_materials_emissive_strength\"," + unknown), quadBuffer());
 		assert !refused.ok;
