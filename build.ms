@@ -517,6 +517,7 @@ export const entries = step({
 
 // A message of src/host/bridge.c, which every system compiles; a Windows binary keeps no names.
 const HOST_BRIDGE = "before voidRun or voidViewCreate chose a driver";
+// The linker drops a host nothing calls, so this sees a decoder that calls the host, not an import.
 const decodesAlone =
 	'[ "$("$1" | tr -d "\\r" | tr "\\n" " ")" = "true false " ] || { echo "wrong answers"; exit 1; }; ' +
 	'grep -aq "$3" "$2" || { echo "$3 is not in a program that links the host: this check sees nothing"; exit 1; }; ' +
