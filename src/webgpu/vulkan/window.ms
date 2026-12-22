@@ -1,4 +1,4 @@
-import { acquireSemaphore, beginWindowFrame, endWindowFrame, imageAcquired } from "./backend.ms";
+import { acquireSemaphore, beginWindowFrame, endWindowFrame, imageAcquired, turnCanvas } from "./backend.ms";
 import {
 	Swapchain,
 	SurfaceError,
@@ -9,6 +9,7 @@ import {
 	presentSemaphore,
 	releaseSurface,
 } from "./surface";
+import { quarterTurn } from "./turn";
 import { cachedCanvas } from "../validate.ms";
 import { GPUTextureUsage, stop } from "../types.ms";
 
@@ -96,6 +97,7 @@ export function surfaceAwait(surface: uint64, width: int32, height: int32): int3
 		stopOnSurface("acquireImage", image.error);
 	}
 	imageAcquired();
+	turnCanvas(screens[at].chain.plan.rotation);
 	holding = surface;
 	return 1;
 }
@@ -122,13 +124,16 @@ export function surfaceView(surface: uint64): uint64 {
 }
 
 @exportName("voidVulkanSurfaceWidth")
-export function surfaceWidth(surface: uint64): int32 { return screens[screenAt(surface, "voidVulkanSurfaceWidth")].chain.plan.width as int32; }
+export function surfaceWidth(surface: uint64): int32 {
+	const plan = screens[screenAt(surface, "voidVulkanSurfaceWidth")].chain.plan;
+	return (quarterTurn(plan.rotation) ? plan.height : plan.width) as int32;
+}
 
 @exportName("voidVulkanSurfaceHeight")
-export function surfaceHeight(surface: uint64): int32 { return screens[screenAt(surface, "voidVulkanSurfaceHeight")].chain.plan.height as int32; }
-
-@exportName("voidVulkanSurfaceRotation")
-export function surfaceRotation(surface: uint64): int32 { return screens[screenAt(surface, "voidVulkanSurfaceRotation")].chain.plan.rotation; }
+export function surfaceHeight(surface: uint64): int32 {
+	const plan = screens[screenAt(surface, "voidVulkanSurfaceHeight")].chain.plan;
+	return (quarterTurn(plan.rotation) ? plan.width : plan.height) as int32;
+}
 
 @exportName("voidVulkanSurfaceClose")
 export function closeSurface(surface: uint64): void {

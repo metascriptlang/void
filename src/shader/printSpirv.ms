@@ -13,6 +13,7 @@ import {
 	ShaderEntry,
 	ShaderExpr,
 	ShaderFunction,
+	ShaderIo,
 	ShaderModule,
 	ShaderStage,
 	ShaderStmt,
@@ -229,6 +230,7 @@ const WORKGROUP = 4;
 const PRIVATE = 6;
 const FUNCTION = 7;
 const STORAGE_BUFFER = 12;
+const PUSH_CONSTANT = 9;
 
 const IMAGE_BIAS = 1;
 const IMAGE_LOD = 2;
@@ -263,6 +265,9 @@ class Spirv {
 	glsl: int32 = 0;
 	capabilities: int32[] = [];
 	depthReplacing: boolean = false;
+	turnVar: int32 = 0;
+	rawPosition: int32 = 0;
+	main: int32 = 0;
 	names: int32[] = [];
 	annotations: int32[] = [];
 	globals: int32[] = [];
@@ -809,7 +814,7 @@ function placeOf(p: Spirv, e: ShaderExpr): Place {
 				refusal(p, "io '" + io.name + "' belongs to the " + io.stage.toString() + " stage");
 			}
 			place.base = p.ioVars[e.index];
-			place.storage = io.direction == IoDirection.In ? INPUT : OUTPUT;
+			place.storage = turnsRead(io) ? PRIVATE : io.direction == IoDirection.In ? INPUT : OUTPUT;
 			if (io.builtin == Builtin.SampleMask) {
 				place.indices.push(intConstant(p, ScalarKind.I32, 0));
 			}
@@ -1254,15 +1259,96 @@ function glslNumber(op: Intrinsic): int32 {
 	};
 }
 
-function controlledDerivative(p: Spirv, op: Intrinsic): int32 {
+// ANGLE's pre-rotation (TranslatorSPIRV.cpp:415-557, RewriteDfdy.cpp:46-120 @dd43f14): the backend
+// pushes the screen's quarter turn, the rows of a 2x2 and an origin, the identity off the screen.
+function turnMember(p: Spirv, member: int32, type: int32): int32 {
+	const f32 = scalarTypeId(p, ScalarKind.F32);
+	const rows = vectorTypeId(p, ScalarKind.F32, 4);
+	const vec2 = vectorTypeId(p, ScalarKind.F32, 2);
+	if (p.turnVar == 0) {
+		const block = fresh(p);
+		inst(p.globals, OP_TYPE_STRUCT, [block, rows, vec2]);
+		decorate(p, block, DECORATION_BLOCK, []);
+		memberDecorate(p, block, 0, DECORATION_OFFSET, [0]);
+		memberDecorate(p, block, 1, DECORATION_OFFSET, [16]);
+		p.turnVar = fresh(p);
+		inst(p.globals, OP_VARIABLE, [pointerTypeId(p, PUSH_CONSTANT, block), p.turnVar, PUSH_CONSTANT]);
+		name(p, p.turnVar, "screenTurn");
+	}
+	const at = typed(p, OP_ACCESS_CHAIN, pointerTypeId(p, PUSH_CONSTANT, type),
+		[p.turnVar, intConstant(p, ScalarKind.I32, member)]);
+	return typed(p, OP_LOAD, type, [at]);
+}
+
+function turnRow(p: Spirv, rows: int32, first: int32): int32 {
+	return typed(p, OP_VECTOR_SHUFFLE, vectorTypeId(p, ScalarKind.F32, 2), [rows, rows, first, first + 1]);
+}
+
+function turnedDerivative(p: Spirv, t: ShaderType, of: int32, x: int32, y: int32, row: int32): int32 {
+	const type = typeId(p, t);
+	const f32 = scalarTypeId(p, ScalarKind.F32);
+	const rows = turnMember(p, 0, vectorTypeId(p, ScalarKind.F32, 4));
+	const along = (opcode: int32, component: int32): int32 => {
+		const weight = typed(p, OP_COMPOSITE_EXTRACT, f32, [rows, component]);
+		return typed(p, OP_F_MUL, type, [typed(p, opcode, type, [of]), splat(p, t, weight)]);
+	};
+	const across = along(x, row);
+	return typed(p, OP_F_ADD, type, [across, along(y, row + 1)]);
+}
+
+function turnedPosition(p: Spirv, position: int32, origin: boolean): int32 {
+	const f32 = scalarTypeId(p, ScalarKind.F32);
+	const vec2 = vectorTypeId(p, ScalarKind.F32, 2);
+	const vec4 = vectorTypeId(p, ScalarKind.F32, 4);
+	const rows = turnMember(p, 0, vec4);
+	const xy = turnRow(p, position, 0);
+	const x = typed(p, OP_DOT, f32, [xy, turnRow(p, rows, 0)]);
+	const y = typed(p, OP_DOT, f32, [xy, turnRow(p, rows, 2)]);
+	let turned = typed(p, OP_COMPOSITE_CONSTRUCT, vec2, [x, y]);
+	if (origin) { turned = typed(p, OP_F_ADD, vec2, [turned, turnMember(p, 1, vec2)]); }
+	return typed(p, OP_VECTOR_SHUFFLE, vec4, [turned, position, 0, 1, 4, 5]);
+}
+
+function turnsRead(io: ShaderIo): boolean {
+	return io.builtin == Builtin.Position && io.stage == ShaderStage.Fragment;
+}
+
+function emitMain(p: Spirv, e: ShaderEntry): void {
+	const position = p.module.ios.findIndex((io) =>
+		io.stage == e.stage && io.builtin == Builtin.Position) as int32;
+	p.main = p.functionIds[e.functionIndex];
+	if (position < 0 || p.ioVars[position] == 0) { return; }
+	p.body = [];
+	p.vars = [];
+	p.terminated = false;
+	p.main = fresh(p);
+	const none = typeId(p, p.module.functions[e.functionIndex].result);
+	const vec4 = vectorTypeId(p, ScalarKind.F32, 4);
+	let head: int32[] = [];
+	inst(head, OP_FUNCTION, [none, p.main, 0, functionTypeId(p, none, [])]);
+	const first = fresh(p);
+	inst(head, OP_LABEL, [first]);
+	p.block = first;
+	const store = p.ioVars[position];
+	if (p.rawPosition != 0) {
+		const raw = typed(p, OP_LOAD, vec4, [p.rawPosition]);
+		emit(p, OP_STORE, [store, turnedPosition(p, raw, true)]);
+	}
+	typed(p, OP_FUNCTION_CALL, none, [p.functionIds[e.functionIndex]]);
+	if (p.rawPosition == 0) {
+		const upright = typed(p, OP_LOAD, vec4, [store]);
+		emit(p, OP_STORE, [store, turnedPosition(p, upright, false)]);
+	}
+	emit(p, OP_RETURN, []);
+	inst(p.body, OP_FUNCTION_END, []);
+	for (const w of head.concat(p.body)) { p.functionWords.push(w); }
+}
+
+function controlledFwidth(p: Spirv, op: Intrinsic): int32 {
 	return match (op) {
-		Intrinsic.DpdxCoarse => OP_DPDX_COARSE,
-		Intrinsic.DpdxFine => OP_DPDX_FINE,
-		Intrinsic.DpdyCoarse => OP_DPDY_COARSE,
-		Intrinsic.DpdyFine => OP_DPDY_FINE,
 		Intrinsic.FwidthCoarse => OP_FWIDTH_COARSE,
 		Intrinsic.FwidthFine => OP_FWIDTH_FINE,
-		_ => refusal(p, op.toString() + " is no coarse or fine derivative"),
+		_ => refusal(p, op.toString() + " is no coarse or fine fwidth"),
 	};
 }
 
@@ -1329,12 +1415,18 @@ function math(p: Spirv, e: ShaderExpr): int32 {
 			refusal(p, "Dot of integer vectors is not printed yet");
 	}
 	if (op == Intrinsic.Transpose) { return typed(p, OP_TRANSPOSE, type, args); }
-	if (op == Intrinsic.Dpdx) { return typed(p, OP_DPDX, type, args); }
-	if (op == Intrinsic.Dpdy) { return typed(p, OP_DPDY, type, args); }
+	if (op == Intrinsic.Dpdx) { return turnedDerivative(p, t, args[0], OP_DPDX, OP_DPDY, 0); }
+	if (op == Intrinsic.Dpdy) { return turnedDerivative(p, t, args[0], OP_DPDX, OP_DPDY, 2); }
 	if (op == Intrinsic.Fwidth) { return typed(p, OP_FWIDTH, type, args); }
 	if (isDerivative(op)) {
 		need(p, CAP_DERIVATIVE_CONTROL);
-		return typed(p, controlledDerivative(p, op), type, args);
+		const fine = op == Intrinsic.DpdxFine || op == Intrinsic.DpdyFine;
+		if (fine || op == Intrinsic.DpdxCoarse || op == Intrinsic.DpdyCoarse) {
+			const row = op == Intrinsic.DpdxFine || op == Intrinsic.DpdxCoarse ? 0 : 2;
+			return turnedDerivative(p, t, args[0], fine ? OP_DPDX_FINE : OP_DPDX_COARSE,
+				fine ? OP_DPDY_FINE : OP_DPDY_COARSE, row);
+		}
+		return typed(p, controlledFwidth(p, op), type, args);
 	}
 	if (op == Intrinsic.Bitcast) { return typed(p, OP_BITCAST, type, args); }
 	if (op == Intrinsic.CountLeadingZeros) {
@@ -2086,6 +2178,12 @@ function declareIos(p: Spirv, e: ShaderEntry): int32[] {
 		name(p, id, io.name);
 		p.ioVars[i] = id;
 		interfaces.push(id);
+		if (turnsRead(io)) {
+			p.rawPosition = id;
+			p.ioVars[i] = fresh(p);
+			inst(p.globals, OP_VARIABLE, [pointerTypeId(p, PRIVATE, type), p.ioVars[i], PRIVATE]);
+			name(p, p.ioVars[i], io.name + "Upright");
+		}
 		if (io.builtin != Builtin.None) {
 			decorate(p, id, DECORATION_BUILT_IN, [builtinWord(io.builtin, io.stage)]);
 			if (io.builtin == Builtin.SampleIndex) { need(p, CAP_SAMPLE_RATE_SHADING); }
@@ -2177,7 +2275,7 @@ function assembled(p: Spirv, e: ShaderEntry, interfaces: int32[]): uint32[] {
 	for (const c of p.capabilities) { inst(words, OP_CAPABILITY, [c]); }
 	inst(words, OP_EXT_INST_IMPORT, [p.glsl].concat(stringWords("GLSL.std.450")));
 	inst(words, OP_MEMORY_MODEL, [0, 1]);
-	const entry = p.functionIds[e.functionIndex];
+	const entry = p.main;
 	inst(words, OP_ENTRY_POINT, [executionModel(e.stage), entry].concat(stringWords("main"))
 		.concat(interfaces));
 	if (e.stage == ShaderStage.Fragment) {
@@ -2249,6 +2347,7 @@ export function printSpirv(source: ShaderModule, entry: int32, bindings: Binding
 	for (const i of functions) {
 		if (p.error == "") { emitFunction(p, i); }
 	}
+	if (p.error == "") { emitMain(p, e); }
 	if (p.error != "") { return Result.err(p.error); }
 	return Result.ok(assembled(p, e, interfaces));
 }

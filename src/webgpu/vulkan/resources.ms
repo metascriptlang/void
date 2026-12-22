@@ -116,6 +116,7 @@ import {
 	writeToBuffer,
 	writeToTexture,
 } from "./tracker";
+import { ScreenTurn, UPRIGHT, quarterTurn } from "./turn";
 import {
 	GPUBuffer,
 	GPUBufferDescriptor,
@@ -245,6 +246,8 @@ export struct VulkanResources {
 	canvasMsaa: TextureNative;
 	canvasMsaaView: uint64;
 	canvasExtent: CanvasExtent;
+	canvasTurn: int32;
+	passTurn: ScreenTurn;
 	frames: uint64;
 	slotSerials: Vec<uint64>;
 	slotReady: boolean;
@@ -375,6 +378,8 @@ function resourcesOn(device: MemoryDevice, depthStencil: int32): VulkanResources
 		canvasMsaa: NO_TEXTURE,
 		canvasMsaaView: 0,
 		canvasExtent: { width: 0, height: 0 },
+		canvasTurn: 0,
+		passTurn: UPRIGHT,
 		frames: 0,
 		slotSerials: [0, 0],
 		slotReady: false,
@@ -741,13 +746,17 @@ function sizeCanvas(ref r: VulkanResources, width: int32, height: int32): Result
 	if (r.swapchainDepth != 0) {
 		let record = textureRecords.record(r.swapchainDepth);
 		record.usage |= GPUTextureUsage.TRANSIENT_ATTACHMENT as int32;
+		record.width = width;
+		record.height = height;
 		const t = slotOf(r.swapchainDepth);
 		const image = try createImage(r, r.textures[t].info, record);
 		r.textures[t] = image;
 		r.views[slotOf(r.swapchainDepthView)] = try createNativeView(image, "2d", 0, 1, 0, 1);
 	}
-	const color = textureRecords.record(r.swapchainColor);
+	let color = textureRecords.record(r.swapchainColor);
 	if (color.sampleCount > 1) {
+		color.width = width;
+		color.height = height;
 		r.canvasMsaa = try createImage(r, r.textures[slotOf(r.swapchainColor)].info, color);
 		r.canvasMsaaView = (try createNativeView(r.canvasMsaa, "2d", 0, 1, 0, 1)).native;
 	}
@@ -762,7 +771,7 @@ export function acquireSwapchain(ref r: VulkanResources, width: int32, height: i
 	r.views[slotOf(textureRecords.slots[color].swapchainView)] = { native: view, binding: view };
 	r.acquired = image;
 	r.adopted = image;
-	return sizeCanvas(r, width, height);
+	return quarterTurn(r.canvasTurn) ? sizeCanvas(r, height, width) : sizeCanvas(r, width, height);
 }
 
 export function presentSwapchain(ref r: VulkanResources, image: uint64): void {
@@ -964,6 +973,13 @@ export function copyBufferToBuffer(
 	return Result.ok(null);
 }
 
+// ANGLE turns such a copy on the CPU (FramebufferVk.cpp readPixels); no caller here reads a turned screen back.
+function refuseTurned(r: VulkanResources, member: string, texture: TextureRecord): void {
+	if (texture.swapchainView != 0 && r.canvasTurn != 0) {
+		stop(`${member} is the swapchain, turned ${r.canvasTurn} degrees: copying it upright is not built`);
+	}
+}
+
 function copiedTexel(ref r: VulkanResources, member: string, texture: TextureRecord, writes: boolean, mipLevel: int32, size: GPUExtent3D): int32 {
 	const info = r.textures[slotOf(texture.id)].info;
 	if (info.depth) {
@@ -1125,6 +1141,7 @@ export function copyTextureToBuffer(
 ): Result<void, ResourceError> {
 	const texture = textureRecords.record(source.texture.id);
 	const target = bufferRecords.slotIndex(destination.buffer.id);
+	refuseTurned(r, "copyTextureToBuffer source", texture);
 	const texelBytes = copiedTexel(r, "copyTextureToBuffer source", texture, false, source.mipLevel, size);
 	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", texelBytes, bufferRecords.slots[target].size, destination, size);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
@@ -1160,6 +1177,7 @@ export function copyTextureToTexture(
 	}
 	const fromRecord = textureRecords.record(source.texture.id);
 	const toRecord = textureRecords.record(destination.texture.id);
+	refuseTurned(r, "copyTextureToTexture source", fromRecord);
 	const from = r.textures[slotOf(fromRecord.id)];
 	const to = r.textures[slotOf(toRecord.id)];
 	copyFromTexture(r.tracker, from.native, source.mipLevel, from.rest);

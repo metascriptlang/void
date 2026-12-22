@@ -200,6 +200,8 @@ static struct {
 
 #define VALIDATION_LAYER "VK_LAYER_KHRONOS_validation"
 
+static const VkPushConstantRange SCREEN_TURN = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 6 * sizeof(float) };
+
 static struct {
 	void *library;
 	VkInstance instance;
@@ -213,6 +215,7 @@ static struct {
 	VkQueue queue;
 	uint32_t features;
 	uint32_t indirectDrawsPerCall;
+	VkPipelineLayout turnLayout;
 	int32_t validation;
 } s_vk;
 
@@ -926,7 +929,10 @@ int32_t vulkanDeviceCreate(void) {
 	VULKAN_DEVICE_FUNCS(VULKAN_LOAD_DEVICE)
 	if (s_missing[0] != 0) return failMissing("vkGetDeviceProcAddr");
 	vkd.vkGetDeviceQueue(s_vk.device, s_vk.queueFamily, 0, &s_vk.queue);
-	return VULKAN_OK;
+	uint64_t layout = 0;
+	int32_t status = vulkanPipelineLayoutCreate(NULL, 0, &layout);
+	s_vk.turnLayout = HANDLE_IN(VkPipelineLayout, layout);
+	return status;
 }
 
 uint32_t vulkanDeviceFeatures(void) { return s_vk.features; }
@@ -2050,6 +2056,8 @@ int32_t vulkanPipelineLayoutCreate(const uint64_t *setLayouts, uint32_t count, u
 	VkDescriptorSetLayout sets[MAX_PIPELINE_SETS];
 	for (uint32_t i = 0; i < count; i++) sets[i] = HANDLE_IN(VkDescriptorSetLayout, setLayouts[i]);
 	VkPipelineLayoutCreateInfo info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+	info.pushConstantRangeCount = 1;
+	info.pPushConstantRanges = &SCREEN_TURN;
 	info.setLayoutCount = count;
 	info.pSetLayouts = count != 0 ? sets : NULL;
 	VkPipelineLayout fresh = VK_NULL_HANDLE;
@@ -2374,6 +2382,13 @@ int32_t vulkanCmdViewport(float x, float y, float width, float height, float min
 	return VULKAN_OK;
 }
 
+int32_t vulkanCmdTurn(const float *words) {
+	int32_t status = inPass("vulkanCmdTurn");
+	if (status != VULKAN_OK) return status;
+	vkd.vkCmdPushConstants(s_recording, s_vk.turnLayout, SCREEN_TURN.stageFlags, 0, SCREEN_TURN.size, words);
+	return VULKAN_OK;
+}
+
 int32_t vulkanCmdScissor(int32_t x, int32_t y, uint32_t width, uint32_t height) {
 	int32_t status = inPass("vulkanCmdScissor");
 	if (status != VULKAN_OK) return status;
@@ -2680,6 +2695,7 @@ void vulkanShutdown(void) {
 	if (s_vk.device != NULL && vkd.vkDestroyDevice != NULL) {
 		if (vkd.vkDeviceWaitIdle != NULL) vkd.vkDeviceWaitIdle(s_vk.device);
 		for (uint32_t i = 0; i < s_surfaceCount; i++) swapchainRelease(s_surfaces[i]);
+		if (vkd.vkDestroyPipelineLayout != NULL) vkd.vkDestroyPipelineLayout(s_vk.device, s_vk.turnLayout, NULL);
 		vkd.vkDestroyDevice(s_vk.device, NULL);
 	}
 	free(s_imageBarriers);

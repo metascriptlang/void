@@ -203,6 +203,9 @@ export function imageAcquired(): void {
 	frameAcquired(r.commandQueue);
 }
 
+// The quarter turn (VkSwapchainCreateInfoKHR.preTransform) of the canvas getCurrentTexture hands out next.
+export function turnCanvas(degrees: int32): void { r.canvasTurn = degrees; }
+
 export function endWindowFrame(image: uint64, present: uint64): void {
 	if (image != 0) { resources.presentSwapchain(r, image); }
 	const ended = endFrame(r, ring, present);
@@ -366,11 +369,11 @@ export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffse
 }
 
 export function setScissorRect(x: int32, y: int32, width: int32, height: int32): void {
-	pipelines.setScissorRect(x, y, width, height);
+	pipelines.setScissorRect(r.passTurn, x, y, width, height);
 }
 
 export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
-	pipelines.setViewport(x, y, width, height, minDepth, maxDepth);
+	pipelines.setViewport(r.passTurn, x, y, width, height, minDepth, maxDepth);
 }
 
 export function setBlendConstant(color: GPUColor): void {

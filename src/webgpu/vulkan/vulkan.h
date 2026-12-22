@@ -328,6 +328,7 @@ int32_t vulkanCmdBindSet(int32_t compute, uint64_t layout, uint32_t index, uint6
 int32_t vulkanCmdBindVertexBuffer(uint32_t slot, uint64_t buffer, uint64_t offset);
 int32_t vulkanCmdBindIndexBuffer(uint64_t buffer, uint64_t offset, int32_t indexType);
 int32_t vulkanCmdViewport(float x, float y, float width, float height, float minDepth, float maxDepth);
+int32_t vulkanCmdTurn(const float *words);
 int32_t vulkanCmdScissor(int32_t x, int32_t y, uint32_t width, uint32_t height);
 int32_t vulkanCmdBlendConstants(float r, float g, float b, float a);
 int32_t vulkanCmdStencilReference(uint32_t reference);

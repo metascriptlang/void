@@ -76,6 +76,7 @@ import {
 	retire,
 	stopOnVulkan,
 } from "./resources";
+import { ScreenTurn, turned } from "./turn";
 import {
 	BindingKind,
 	GPUBindGroupDescriptor,
@@ -743,12 +744,14 @@ export function setIndexBuffer(ref r: VulkanResources, buffer: GPUBuffer, format
 	commanded(vulkanCmdBindIndexBuffer(r.buffers[b].native, r.buffers[b].frameBase(r) + (offset as uint64), kind));
 }
 
-export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
-	commanded(vulkanCmdViewport(x, y, width, height, minDepth, maxDepth));
+export function setViewport(turn: ScreenTurn, x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
+	const at = turn.turned(x, y, width, height);
+	commanded(vulkanCmdViewport(at.x, at.y, at.width, at.height, minDepth, maxDepth));
 }
 
-export function setScissorRect(x: int32, y: int32, width: int32, height: int32): void {
-	commanded(vulkanCmdScissor(x, y, width as uint32, height as uint32));
+export function setScissorRect(turn: ScreenTurn, x: int32, y: int32, width: int32, height: int32): void {
+	const at = turn.turned(x as float32, y as float32, width as float32, height as float32);
+	commanded(vulkanCmdScissor(at.x as int32, at.y as int32, at.width as uint32, at.height as uint32));
 }
 
 export function setBlendConstant(color: GPUColor): void {

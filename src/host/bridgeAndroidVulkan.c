@@ -19,7 +19,6 @@ void voidVulkanSurfacePresent(uint64_t surface);
 uint64_t voidVulkanSurfaceView(uint64_t surface);
 int32_t voidVulkanSurfaceWidth(uint64_t surface);
 int32_t voidVulkanSurfaceHeight(uint64_t surface);
-int32_t voidVulkanSurfaceRotation(uint64_t surface);
 void voidVulkanSurfaceClose(uint64_t surface);
 
 static const int32_t FORMAT_RGBA8_UNORM = 37;
@@ -157,7 +156,7 @@ static uint64_t currentSurface(void) { return ((AndroidVulkanSurface *)voidViews
 int32_t voidSwapchainWidth(void) { return voidVulkanSurfaceWidth(currentSurface()); }
 int32_t voidSwapchainHeight(void) { return voidVulkanSurfaceHeight(currentSurface()); }
 int32_t voidSwapchainSampleCount(void) { return voidViewsSampleCount(); }
-int32_t voidSwapchainRotation(void) { return voidVulkanSurfaceRotation(currentSurface()); }
+int32_t voidSwapchainRotation(void) { return 0; }
 void *voidSwapchainRenderView(void) { return (void *)(uintptr_t)voidVulkanSurfaceView(currentSurface()); }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }

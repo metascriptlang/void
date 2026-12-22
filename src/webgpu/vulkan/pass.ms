@@ -1,4 +1,4 @@
-import { vulkanPassBegin, vulkanPassEnd, vulkanRenderPassCreate, vulkanRenderPassDestroy } from "./vulkan.h";
+import { vulkanCmdTurn, vulkanPassBegin, vulkanPassEnd, vulkanRenderPassCreate, vulkanRenderPassDestroy } from "./vulkan.h";
 import {
 	ACCESS_COLOR_ATTACHMENT_READ,
 	ACCESS_COLOR_ATTACHMENT_WRITE,
@@ -17,6 +17,7 @@ import {
 } from "./conv";
 import { writeToTexture } from "./tracker";
 import { keepFramebuffer, passBuffer } from "./queue";
+import { UPRIGHT, quarterTurn, turnWords } from "./turn";
 import { slotOf, textureRecords, viewRecords } from "../pool.ms";
 import {
 	ResourceError,
@@ -136,6 +137,7 @@ export function beginRenderPass(
 	let views: Vec<uint64> = [];
 	let clears: Vec<float32> = [];
 	let colors: int32 = 0;
+	r.passTurn = UPRIGHT;
 	for (let i: int32 = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		if (descriptor.colorAttachments[i].view.id != 0) { colors = i + 1; }
 	}
@@ -147,7 +149,9 @@ export function beginRenderPass(
 			continue;
 		}
 		const t = attached(`colorAttachments[${i}].view`, attachment.view.id);
-		const canvas = viewRecords.record(attachment.view.id).swapchain && r.canvasMsaa.native != 0;
+		const screen = viewRecords.record(attachment.view.id).swapchain;
+		if (screen) { r.passTurn = { degrees: r.canvasTurn, width: extent.width, height: extent.height }; }
+		const canvas = screen && r.canvasMsaa.native != 0;
 		const texture = canvas ? r.canvasMsaa : r.textures[t];
 		let resolveFormat: int32 = 0;
 		views.push(canvas ? r.canvasMsaaView : r.views[slotOf(attachment.view.id)].native);
@@ -209,19 +213,22 @@ export function beginRenderPass(
 	}
 	try checked(passBuffer(r.commandQueue));
 	let framebuffer: uint64 = 0;
+	const sideways = quarterTurn(r.passTurn.degrees);
 	try checked(vulkanPassBegin(
 		native,
 		key[0],
 		key.length as uint32,
 		views[0],
 		views.length as uint32,
-		extent.width as uint32,
-		extent.height as uint32,
+		(sideways ? extent.height : extent.width) as uint32,
+		(sideways ? extent.width : extent.height) as uint32,
 		clears[0],
 		clears.length as uint32,
 		framebuffer,
 	));
 	keepFramebuffer(r.commandQueue, framebuffer);
+	const words = turnWords(r.passTurn);
+	try checked(vulkanCmdTurn(words[0]));
 	return Result.ok(null);
 }
 
