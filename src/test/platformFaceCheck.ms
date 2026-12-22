@@ -17,6 +17,7 @@ import {
 
 const PING_FANG: string = "/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/" +
 	"Resources/Reserved/PingFangUI.ttc";
+const HIRAGINO: string = "/System/Library/Fonts/Hiragino Sans GB.ttc";
 const ST_HEITI: string = "/System/Library/Fonts/STHeiti Light.ttc";
 const SAMPLE: string = "Hgjy@&Q";
 const SIZES: float32[] = [11.0, 13.0, 16.0, 32.0];
@@ -151,14 +152,14 @@ test "a face whose outlines only the OS draws loads, and its glyphs carry ink" {
 }
 
 test "a hanzi tile holds the edge pixels CoreText draws past the box it reports" {
-	const face = try loadFace(PING_FANG, 0) catch -1;
+	const face = try loadFace(HIRAGINO, 0) catch -1;
 	if (face < 0) {
-		console.log(`platformFace: ${PING_FANG} is not on this Mac; the edge check did not run`);
+		console.log(`platformFace: ${HIRAGINO} is not on this Mac; the edge check did not run`);
 		return;
 	}
 	const atlas = GlyphAtlas.create(1024, 2);
 	defer atlas.dispose();
-	const cut: [int32, float32][] = [[0x4E00, 12.0], [0x4E07, 16.0]];
+	const cut: [int32, float32][] = [[0x5DE5, 12.0], [0x5E72, 16.0]];
 	for (const [codepoint, size] of cut) {
 		const glyph: int32 = glyphIndex(face, codepoint);
 		const large: float64 = inkOf(atlas, face, glyph, 256.0, 0).sum;
