@@ -26,6 +26,22 @@ cp "$W/tests/unity/ParticleCapture.cs" "$W/out/unity/ParticleCapture/Assets/Edit
 
 The log ends with `ParticleCapture: done, failed cases = 0`. If any case fails, the exit code is 1.
 
+## The step beside Void's
+
+`SpeedProbe.cs` times `ParticleSystem.Simulate` on the system of `tests/bench/benchParticles.ms`, 16384 and
+100000 live particles, without and with the Noise module; `BENCH_NOISE=1` turns the same module on there.
+Same project as above, on the machine that runs the bench, the two in turns:
+
+```sh
+cp "$W/tests/unity/SpeedProbe.cs" "$W/out/unity/ParticleCapture/Assets/Editor/"
+"$UNITY" -batchmode -nographics -quit -projectPath "$W/out/unity/ParticleCapture" \
+  -executeMethod SpeedProbe.Run -logFile "$W/out/unity/speed.log" && grep "^SpeedProbe: noise" "$W/out/unity/speed.log"
+BENCH_NOISE=1 BENCH_PARTICLES=100000 out/benchParticles
+```
+
+It reads the particle count after each call, which waits for Unity's jobs. Compare the bests
+(`particles.updateBest<N>.ms`): both sides use every core, so a busy machine moves the medians.
+
 ## Prefab fixtures
 
 `prefabs/*.prefab` are the importer's fixtures (`src/test/particleUnityPrefabCheck.ms`).

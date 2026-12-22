@@ -2,11 +2,12 @@
 // workload (docs/TESTING.md "Particle bench"). CPU only: no window, no upload.
 
 import { Vec3, vec3, translation } from "../../src/math/math3d";
-import { ParticleSystemAsset, SimulationSpace, ShapeType, ParticleSortMode } from "../../src/particles/asset";
+import { NoiseQuality, ParticleSystemAsset, SimulationSpace, ShapeType, ParticleSortMode } from "../../src/particles/asset";
 import { constantCurve, linearCurve, curveOf, key, gradientOf, rgbaColor, GradientMode, ParticleColorSpace } from "../../src/particles/curve";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
 import { ParticleWriter3D, writeParticles, PARTICLE_VISUAL_INSTANCE_STRIDE } from "../../src/void3d/particleWriter";
 import { AtlasTile } from "../../src/void3d/billboard";
+import { env } from "std/process";
 import { benchCounts, stepsFor, millisecondsSince, row, isHeadline, WARM_STEPS, STEP } from "./benchParticlesRows";
 
 function makeSystem(count: int32): ParticleSystem {
@@ -33,6 +34,12 @@ function makeSystem(count: int32): ParticleSystem {
 		mode: GradientMode.Blend,
 		colorSpace: ParticleColorSpace.Gamma,
 	});
+	// tests/unity/SpeedProbe.cs times Unity on this system with and without the module.
+	a.noise.enabled = env.get("BENCH_NOISE") == "1";
+	a.noise.strengthX = constantCurve(1.0);
+	a.noise.frequency = 0.5;
+	a.noise.octaveCount = 1;
+	a.noise.quality = NoiseQuality.High;
 	a.renderer.sortMode = ParticleSortMode.None;
 	const made = ParticleSystem.create(a, count as uint32);
 	if (!made.ok) { console.log(`create failed ${made.error}`); unreachable; }
@@ -46,8 +53,13 @@ function measure(count: int32, headline: boolean): void {
 	playSystem(sys, world);
 	for (let k = 0; k < WARM_STEPS; k++) { const d = updateSystem(sys, STEP, world); }
 	const steps: int32 = stepsFor(count);
+	let updateBest: float64 = 1e9;
 	const updateStarted: float64 = performance.now();
-	for (let k = 0; k < steps; k++) { const d = updateSystem(sys, STEP, world); }
+	for (let k = 0; k < steps; k++) {
+		const started: float64 = performance.now();
+		const d = updateSystem(sys, STEP, world);
+		updateBest = Math.min(updateBest, millisecondsSince(started, 1));
+	}
 	const updateMs: float64 = millisecondsSince(updateStarted, steps);
 
 	let writer = ParticleWriter3D.create();
@@ -69,6 +81,7 @@ function measure(count: int32, headline: boolean): void {
 
 	row(`live${count}`, sys.count as float64);
 	row(`update${count}.ms`, updateMs);
+	row(`updateBest${count}.ms`, updateBest);
 	row(`sort${count}.ms`, sortMs);
 	row(`write${count}.ms`, writeMs);
 	if (headline) { row("present.ms", updateMs + writeMs + sortMs); }
