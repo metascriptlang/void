@@ -1,5 +1,5 @@
 import { GltfFile, GltfImages, GltfMaterialImport } from "../void3d/gltf";
-import { srgbToLinear, vec3 } from "../math/math3d";
+import { vec3 } from "../math/math3d";
 import { stride, triangleCount } from "../void3d/meshData";
 import { ModelRead } from "../void3d/modelDocument";
 import { modelMesh, smoothedNormals, triangulate } from "../void3d/modelMesh";
@@ -8,6 +8,8 @@ import { realAt, wholeAt, writtenPath } from "../void3d/modelText";
 import { objLibraries, readObj } from "../void3d/objModel";
 import { apart, drawnCorners, volumeOf } from "./modelPose";
 
+// After a vertex's position and normal.
+const UV_AT: int32 = 6;
 const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\n";
 const CUBE_FACES = "f 4 3 2 1\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
 
@@ -76,8 +78,8 @@ test "a texture's options place it, and its name keeps its spaces" {
 	let least: float32 = 9.0;
 	let most: float32 = -9.0;
 	for (let i = 0; i < 3; i++) {
-		least = Math.min(least, mesh.vertices[i * mesh.stride() + 10]) as float32;
-		most = Math.max(most, mesh.vertices[i * mesh.stride() + 10]) as float32;
+		least = Math.min(least, mesh.vertices[i * mesh.stride() + UV_AT]) as float32;
+		most = Math.max(most, mesh.vertices[i * mesh.stride() + UV_AT]) as float32;
 	}
 	assert isNear(least as float64, 0.5) && isNear(most as float64, 2.5);
 	assert model.leftOut.includes("wall: map_Bump bump.png") && model.leftOut.includes("wall: map_d mask.png");
@@ -90,10 +92,14 @@ test "a material no library holds is drawn plain and named" {
 	assert model.leftOut.includes("lines (l)") && model.leftOut.includes('"what" statements');
 }
 
-test "vertex colours and material colours are taken from sRGB" {
-	const data = opened("v 0 0 0 0.5 0.5 0.5\nv 1 0 0 0.5 0.5 0.5\nv 0 1 0 0.5 0.5 0.5\nf 1 2 3\n").read.data;
-	const mesh = data.meshes[0];
-	assert isNear(mesh.vertices[6] as float64, srgbToLinear(0.5) as float64);
+test "vertex colours and material colours are taken from sRGB, which a mesh keeps" {
+	const corners = "v 1 0 0\nv 0 1 0\n";
+	const coloured = opened("v 0 0 0 0.5 0.5 0.5\nv 1 0 0 0.5 0.5 0.5\nv 0 1 0 0.5 0.5 0.5\nf 1 2 3\n");
+	const painted = opened("v 0 0 0\n" + corners + "usemtl grey\nf 1 2 3\n", "newmtl grey\nKd 0.5 0.5 0.5\n");
+	for (const model of [coloured, painted]) {
+		const mesh = model.read.data.meshes[0];
+		assert mesh.stride() == 10 && isNear(mesh.vertices[6] as float64, 0.5);
+	}
 }
 
 test "faces of one smoothing group share a normal, and the rest are flat" {

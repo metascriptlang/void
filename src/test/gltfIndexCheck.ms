@@ -374,7 +374,7 @@ test "glTF strips still reject short streams malformed indices and restart senti
 		assert !loaded.ok;
 		if (!loaded.ok) { assert loaded.error == GltfError.OutOfRange; }
 	}
-	for (const mode of [0, 1, 2, 3]) {
+	for (const mode of [-1, 7]) {
 		const loaded = loadGltf(fixture.json.replace(`"mode":5`, `"mode":${mode}`),
 			fixture.bytes);
 		assert !loaded.ok;
