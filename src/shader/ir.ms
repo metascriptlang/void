@@ -1276,6 +1276,11 @@ function exprErrors(c: Checker, e: ShaderExpr, f: ShaderFunction, owner: string)
 		c.errors.push(owner + ": index " + String(e.operands[1].value) + " is outside the " +
 			String(count) + " elements it indexes");
 	}
+	if (e.kind == ExprKind.Construct && e.type.kind == ShaderTypeKind.Array &&
+		e.operands.length != e.type.length) {
+		c.errors.push(owner + ": an array of " + String(e.type.length) + " elements built from " +
+			String(e.operands.length));
+	}
 	if (e.type.kind == ShaderTypeKind.RuntimeArray && e.kind != ExprKind.Resource) {
 		c.errors.push(owner + ": a runtime array is read only through its storage buffer");
 	}

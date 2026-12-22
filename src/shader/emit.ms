@@ -159,6 +159,7 @@ import {
 	texelScalar,
 	textureType,
 	vectorType,
+	zeroOf,
 } from "./ir";
 import { suffixed } from "./names";
 import { irText } from "./irText";
@@ -2198,7 +2199,16 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			NodeKind.ArrayLiteral => {
 				let elements: ShaderExpr[] = [];
 				for (const e of n.elements) { elements.push(lower(e)); }
-				return exprOf(ExprKind.Construct, valueType(getType(n), n), -1, elements);
+				const made = valueType(getType(n), n);
+				if (made.kind == ShaderTypeKind.Array && elements.length < made.length) {
+					const element = made.element[0];
+					if (element.kind != ShaderTypeKind.Scalar && element.kind != ShaderTypeKind.Vector) {
+						fail(n, "write all " + String(made.length) + " elements: only a number or a " +
+							"vector left out of a literal is zero on the GPU");
+					}
+					while (elements.length < made.length) { elements.push(zeroOf(element)); }
+				}
+				return exprOf(ExprKind.Construct, made, -1, elements);
 			},
 			NodeKind.TypeAssertion => {
 				const from = kindOf(n.asExpr);
