@@ -1,0 +1,7 @@
+newmtl wood
+Kd 1 1 1
+map_Kd ../png/alpha2x2.png
+newmtl iron
+Kd 0.2 0.2 0.2
+Pr 0.4
+Pm 1
