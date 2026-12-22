@@ -9,7 +9,9 @@ import {
 	ParticleSortMode, RenderMode, RenderAlignment, SimulationSpace, RendererModule,
 	TextureSheetAnimationModule, SimTarget,
 } from "../particles/asset";
-import { DrawContext, MeshId, StreamWriter, addStreamMesh, gpuStreamBuffer, markGpuStream, writeStream } from "./draw";
+import {
+	DrawContext, MeshId, StreamWriter, addStreamMesh, gpuStreamBuffer, markGpuStream, writeStream,
+} from "./draw";
 import { VertexLayout } from "./gpu3d";
 import { unitDraw } from "../particles/curve";
 import { TrailChains, TrailVertex } from "../particles/trail";
@@ -371,9 +373,11 @@ export function writeTrails(
 
 // The draw stream `sys` is drawn from as Program.Particle instances: one the CPU writes, or one the
 // GPU target's kernel writes when simTarget chose the GPU.
-export function addParticleStream(context: DrawContext, sys: ParticleSystem): Result<MeshId, ParticleWriteError> {
-	const gpu: boolean = sys.simTarget == SimTarget.Gpu;
-	const made = addStreamMesh(context, sys.capacity, VertexLayout.Particle, gpu ? StreamWriter.Gpu : StreamWriter.Cpu);
+export function addParticleStream(
+	context: DrawContext, sys: ParticleSystem,
+): Result<MeshId, ParticleWriteError> {
+	const writer = sys.simTarget == SimTarget.Gpu ? StreamWriter.Gpu : StreamWriter.Cpu;
+	const made = addStreamMesh(context, sys.capacity, VertexLayout.Particle, writer);
 	if (!made.ok) { return Result.err(ParticleWriteError.StreamRefused); }
 	return Result.ok(made.value);
 }
@@ -387,7 +391,9 @@ export function writeParticleStream(
 ): Result<int32, ParticleWriteError> {
 	if (sys.simTarget != SimTarget.Gpu) {
 		const written: int32 = try writeParticlePoints(w, sys, eye, forward, scratch);
-		if (!writeStream(context, mesh, scratch, written).ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		if (!writeStream(context, mesh, scratch, written).ok) {
+			return Result.err(ParticleWriteError.StreamRefused);
+		}
 		return Result.ok(written);
 	}
 	return writeGpuStream(context, mesh, sys);
@@ -396,15 +402,21 @@ export function writeParticleStream(
 when (!webgl2 && !voidDummy) {
 	import { writeGpuTargetPoints } from "../particles/system";
 
-	function writeGpuStream(context: DrawContext, mesh: MeshId, sys: ParticleSystem): Result<int32, ParticleWriteError> {
+	function writeGpuStream(
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem,
+	): Result<int32, ParticleWriteError> {
 		const buffer = gpuStreamBuffer(context, mesh);
 		if (!buffer.ok) { return Result.err(ParticleWriteError.StreamRefused); }
 		writeGpuTargetPoints(sys, buffer.value);
-		if (!markGpuStream(context, mesh, sys.capacity).ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		if (!markGpuStream(context, mesh, sys.capacity).ok) {
+			return Result.err(ParticleWriteError.StreamRefused);
+		}
 		return Result.ok(sys.capacity);
 	}
 } else {
-	function writeGpuStream(context: DrawContext, mesh: MeshId, sys: ParticleSystem): Result<int32, ParticleWriteError> {
+	function writeGpuStream(
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem,
+	): Result<int32, ParticleWriteError> {
 		return Result.err(ParticleWriteError.GpuTarget);
 	}
 }

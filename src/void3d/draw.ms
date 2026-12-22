@@ -988,7 +988,8 @@ function remakeStream(context: DrawContext, index: int32): Result<int32, StreamE
 	const capacity: int32 = context.meshes[index].instanceCapacity;
 	const layout = context.meshes[index].layout;
 	const floats: int32 = capacity * streamStride(layout);
-	const instances: uint32 = context.streamOnGpu[index] ? makeGpuStreamBuffer(floats) : makeStreamBuffer(floats);
+	const instances: uint32 = context.streamOnGpu[index] ?
+		makeGpuStreamBuffer(floats) : makeStreamBuffer(floats);
 	if (instances == 0) {
 		context.meshes[index] = GpuMesh.streamMesh(capacity, 0, 0, layout);
 		return Result.err(StreamError.BufferRefused);
@@ -1131,7 +1132,9 @@ export function gpuStreamBuffer(context: DrawContext, id: MeshId): Result<uint32
 }
 
 // The draw of a stream a compute pass wrote reads its first `count` instances.
-export function markGpuStream(context: DrawContext, id: MeshId, count: int32): Result<int32, StreamError> {
+export function markGpuStream(
+	context: DrawContext, id: MeshId, count: int32,
+): Result<int32, StreamError> {
 	const _buffer: uint32 = try gpuStreamBuffer(context, id);
 	if (count < 0 || count > context.meshes[id.index].instanceCapacity) {
 		return Result.err(StreamError.OverCapacity);
