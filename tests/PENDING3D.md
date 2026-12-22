@@ -12,18 +12,18 @@ aggressively. void2d keeps its own list; this file is void3d's, so the two never
 way `docs/REVIEWS.md` and `docs/REVIEWS-3D.md` are kept apart.
 
 **How a row is enforced.** Each row carries a **sentinel**: a `// PENDING3D: <id>` comment at
-the site of the divergence, or a sentence in a doc that states the gap. The `pending` stage of
-`scripts/gate3d.sh` checks both directions and fails on either:
+the site of the divergence, or a sentence in a doc that states the gap. The `rules3d` step of
+`build.ms` (`tools/sourceRules.ms`) checks both directions and fails on either:
 
 - a row here whose sentinel is **gone** — the divergence was fixed and the row was not deleted;
 - a sentinel in the tree with **no row** here — a divergence was marked and never written down.
 
 So deleting the code comment without deleting the row turns the gate red, and so does the
 reverse. A prose list has no forcing function; this one does. There is no escape hatch: the
-`pending` stage's default branch requires a tag for every id it does not special-case, so a row
+step requires a tag for every id `PROSE_SENTINELS` does not name, so a row
 naming a sentinel nobody wrote fails rather than being skipped.
 
-**How far that reaches, measured rather than implied.** The `pending` stage observes that a
+**How far that reaches, measured rather than implied.** The step observes that a
 **sentinel is present**, not that the **divergence still holds**. Those are different claims,
 and fifteen oracle rows below have the second one enforced: `bounds-transformed-or` and
 `bounds-empty-size-zero` each carry a `diverges=` case in
@@ -31,10 +31,10 @@ and fifteen oracle rows below have the second one enforced: `bounds-transformed-
 `tests/oracle/anim3d.cases`, `ray-bounds-parallel-on-face` two, and `pick-origin-inside-bounds`
 and `pick-culling-follows-material` one each in `tests/oracle/ray3d.cases`, and `particle-random-per-life` one in `tests/oracle/particles3d.cases`, and the six
 `capsule-*`, `cylinder-*`, `heightmap-*` and `transform-collider-*` rows theirs in the collider
-cases, `anim-frozen-rotation-unscaled` one in `tests/oracle/animSmoothTarget3d.cases`, which the `oracle`
-stage checks in both directions against real Heaps. The control: making `size()` answer
+cases, `anim-frozen-rotation-unscaled` one in `tests/oracle/animSmoothTarget3d.cases`, which the `oracles3d`
+step checks in both directions against real Heaps. The control: making `size()` answer
 Heaps' −2e20 while leaving its `// PENDING3D:` line
-untouched leaves `pending` **green** and turns `oracle` **red** with two GRADUATED lines.
+untouched leaves `rules3d` **green** and turns `oracles3d` **red** with two GRADUATED lines.
 The two capture rows additionally enforce exact current fingerprints and old-hash graduation
 in the capture stage (below). For every remaining row there is no second stage, so fixing the
 divergence and forgetting the comment keeps the gate green — the row survives until noticed.

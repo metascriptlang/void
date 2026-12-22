@@ -325,6 +325,12 @@ without the feature and must be refused by the line that names what is missing. 
 D3D12, so it runs on a Mac and on Windows, where it repeats the checks on GL core, and it fails by
 name on Linux.
 
+The other void3d steps draw nothing and run on any host: `rules3d` (line width, entries that call
+`main`, the rows of `tests/PENDING3D.md`), `entries` (the example programs build), `layers` (names
+both layers share, and glTF decoding without the host bridge), `stops3d` (each `// expect` line of
+`tests/aborts3d` stops the program with that message) and `oracles3d` (`scripts/oracle.sh check`
+over every `tests/oracle/*.cases`).
+
 Both gates and `scripts/golden.sh` export `VOID_QUIET_WINDOW=1`: every window they open is
 invisible, takes no focus and puts no icon in the Dock. Every section header prints the seconds
 since the gate started (`=== 3. T2 — golden images === at N s`), so what a section costs is

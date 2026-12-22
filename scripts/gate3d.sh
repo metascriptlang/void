@@ -1,7 +1,7 @@
 #!/bin/sh
 # The void3d gate: what a void3d commit has to survive beyond scripts/gate.sh, which every land
 # runs too and which alone runs the test index, the shader freshness check, the mixed frame and
-# the target owner. `msc build readback` runs the scenes that draw and read their pixels back.
+# the target owner. The steps of build.ms hold the rest (docs/TESTING.md, "The gate").
 #
 #     sh scripts/gate3d.sh
 #
@@ -311,47 +311,6 @@ configureCampfireFlameAnchor({ x: -0.5, y: -0.5 });"
 	write_frame_entry reparentPixelArtCapture "configureReparent(true);" \
 		reparentFrame initReparent frameReparent configureReparent
 	note "prepare: capture entries written to $CAPTURE"
-}
-
-# ---- entries ------------------------------------------------------------------------------
-
-# msc 0.2.53 on Windows does not call main(): a module that only declares `function main()`
-# builds into a binary that exits at once, and under --os=emcc it links the renderer out
-# entirely. It has now been the same bug five times — main2d (fixed in ef1de70), and the
-# four void3d entries mainSokol, mainCampfire, iosEntryAnim and iosEmbedEntry. A recurring bug
-# class is infrastructure, not a fifth spot fix, so the sixth one fails here instead of
-# shipping. Compiler card: 2026-09-20-main-not-called-windows.md.
-run_entries() {
-	missing=""
-	checked=0
-	for entry in src/examples/*.ms; do
-		grep -qE '^(export )?function main\(' "$entry" || continue
-		checked=$((checked + 1))
-		grep -qE '^main\(\);' "$entry" || missing="$missing $(basename "$entry")"
-	done
-	if [ "$checked" -eq 0 ]; then
-		skip "entries: no entry point declares main(), so there was nothing to check"
-		return
-	fi
-	if [ -n "$missing" ]; then
-		fail "entries: declared main() with no top-level call:$missing"
-		echo "         each of those builds a binary that exits at once — add \`main();\` at the end"
-		return
-	fi
-	broken=""
-	for entry in src/examples/*.ms; do
-		grep -qE '^(export )?function main\(' "$entry" || continue
-		case "$(basename "$entry")" in
-			ios*|android*|main2d.ms) continue ;;
-		esac
-		msc build "$entry" > "$WORK/entry-build.log" 2>&1 || broken="$broken $(basename "$entry")"
-	done
-	if [ -n "$broken" ]; then
-		fail "entries: declared main() and calls it, but does not build:$broken"
-		tail -4 "$WORK/entry-build.log" | sed 's/^/         /'
-		return
-	fi
-	pass "entries: $checked entry points declare main() and call it; the host ones build (main2d in scripts/gate.sh)"
 }
 
 # The bench entry: warm up, measure, print machine-readable rows, quit. It reuses the capture
@@ -880,86 +839,6 @@ run_device() {
 	pass "device: $target ($kind, egl=$egl) rendering, $colours colours, largest $dominant% — NOT a baseline comparison"
 }
 
-# ---- oracle -------------------------------------------------------------------------------
-
-# Heaps is the reference for everything this port copies, and until scripts/oracle.sh existed
-# every claim about what Heaps does rested on somebody having read the file. This runs the
-# port's side of tests/oracle/*.cases against a snapshot taken from real Heaps and committed,
-# so an ordinary gate needs no Haxe. `sh scripts/oracle.sh regen <cases>` retakes the snapshot
-# and is the only part that does. Every file in that directory is checked, so adding a case
-# file needs no edit here — which is how it was written when only bounds3d existed, and
-# scene3d would then have been added and silently never run.
-run_oracle() {
-	found=0
-	agreed=0
-	diverged=0
-	broken=0
-	for cases in tests/oracle/*.cases; do
-		[ -f "$cases" ] || continue
-		found=$((found + 1))
-		snapshot=${cases%.cases}.snapshot
-		if [ ! -f "$snapshot" ]; then
-			fail "oracle: no snapshot for $cases — run 'sh scripts/oracle.sh regen $cases' with Haxe"
-			broken=$((broken + 1))
-			continue
-		fi
-		if sh scripts/oracle.sh check "$cases" > "$WORK/oracle.log" 2>&1; then
-			agreed=$((agreed + $(grep -c '^AGREES' "$WORK/oracle.log")))
-			diverged=$((diverged + $(grep -c '^DIVERGES' "$WORK/oracle.log")))
-		else
-			fail "oracle: $cases and real Heaps disagree in a way nothing declared"
-			grep -E '^(MISMATCH|GRADUATED|MISSING)' "$WORK/oracle.log" | head -8 | sed 's/^/         /'
-			broken=$((broken + 1))
-		fi
-	done
-	if [ "$found" = 0 ]; then
-		skip "oracle: no tests/oracle/*.cases to check"
-		return
-	fi
-	[ "$broken" -gt 0 ] && return
-	pass "oracle: $agreed case(s) agree with real Heaps and $diverged diverge as declared, over $found file(s)"
-}
-
-# ---- style --------------------------------------------------------------------------------
-
-# CODE-STYLE section 16 caps a line at 100 columns with a tab counted as 4. The M5 review found
-# five over-long lines and the M6 review found thirteen more, in the files M5 had just fixed. A
-STYLE_PATHS="src/gpu src/void3d src/test/scene3dCheck.ms src/test/boundsCheck.ms src/test/meshDataCheck.ms src/test/drawCheck.ms src/test/billboardCheck.ms
-	src/test/slotsCheck.ms src/test/uniformPoolCheck.ms src/test/lifetimeCheck.ms src/test/textureCheck.ms
-	src/test/drawHelpers.ms src/examples/campfireScene.ms src/examples/churnScene.ms
-	src/assets/image.ms src/test/imageBytes.ms src/test/imageDecodeCheck.ms
-	src/test/gltfMaterialCheck.ms src/test/storeCheck.ms src/test/closeCheck.ms
-	tests/integration/mixedFrame.ms tests/integration/bothLayers.ms tests/integration/texturedFrame.ms
-	tests/integration/perspectiveFrame.ms tests/integration/gltfFrame.ms
-	tests/integration/gpuRegistrationFixture.ms tests/integration/storeIdentity.ms
-	tests/integration/viewTeardown.ms tests/aborts3d
-	tests/integration/targetOwner.ms tests/integration/targetPresetEpoch.ms
-	src/test/cameraCheck.ms src/test/pickCheck.ms
-	src/test/animationCheck.ms tests/integration/cameraRigFrame.ms
-	tests/integration/reparentFrame.ms tests/integration/dirShadow.ms src/test/dirShadowCheck.ms
-	src/test/programKeyCheck.ms tests/integration/movingMaterial.ms
-	tests/integration/mapMaterial.ms tests/integration/billboardBlend.ms
-	tests/integration/lightShadows.ms tests/integration/parallaxFrame.ms
-	tests/integration/spotCookie.ms"
-
-run_style() {
-	long=$(
-		for path in $STYLE_PATHS; do
-			find "$path" -name '*.ms' 2>/dev/null
-		done | while read -r file; do
-			head -1 "$file" | grep -q '^// Generated by ' && continue
-			expand -t 4 "$file" | LC_ALL=C.UTF-8 awk -v f="$file" '!/^\/\/ expect / && length($0) > 100 { print f ":" FNR " (" length($0) " cols)" }'
-		done
-	)
-	if [ -n "$long" ]; then
-		count=$(echo "$long" | grep -c .)
-		fail "style: $count line(s) over 100 columns (CODE-STYLE section 16)"
-		echo "$long" | head -8 | sed 's/^/         /'
-		return
-	fi
-	pass "style: no line over 100 columns in $(echo $STYLE_PATHS | wc -w) path(s)"
-}
-
 # ---- allocation ---------------------------------------------------------------------------
 
 # "Frame state is preallocated... nothing in `frame` allocates" (docs/VOID3D.md, Data types) is
@@ -1137,16 +1016,7 @@ run_allocation() {
 
 # ---- pending ------------------------------------------------------------------------------
 
-# tests/PENDING3D.md on rexa's rule: a listed case that stops holding fails the run, and its row
-# is deleted in the same commit as the fix. Enforced in both directions, because a list with a
-# forcing function in only one direction rots from the other end.
-#
-# What this stage sees is that a **sentinel is present**, not that the **divergence still
-# holds** — measured: fixing `size()` while leaving its `// PENDING3D:` line in place passes
-# here and fails `oracle`. Only the rows with a `diverges=` oracle case are enforced
-# behaviourally; tests/PENDING3D.md names them. The `*)` branch
-# below is deliberately a requirement and not a skip: a row naming a sentinel nobody wrote
-# fails rather than passing quietly.
+# The held capture fingerprints of tests/PENDING3D.md; `msc build rules3d` holds its other rows.
 run_pending() {
 	if [ ! -f "$PENDING" ]; then
 		skip "pending: $PENDING is missing, so nothing holds the known divergences to account"
@@ -1166,67 +1036,6 @@ run_pending() {
 			return
 		fi
 	done
-	rows=$(grep -oE '^\| `[a-z0-9-]+`' "$PENDING" | tr -d '|` ' | sort)
-	tags=$(grep -rhoE 'PENDING3D: [a-z0-9-]+' src/ tests/integration/ | sed 's/PENDING3D: //' | sort -u)
-	graduated=""
-	for row in $rows; do
-		case "$row" in
-			baselines-adopted-circular)
-				grep -q 'plausible\* M4 images' docs/VOID3D.md || graduated="$graduated $row" ;;
-			gles3-emulator-only)
-				grep -q 'not a device' docs/VOID3D.md || graduated="$graduated $row" ;;
-			capture-m14forward|capture-m16anchor)
-				grep -qF "$row" docs/VOID3D.md || graduated="$graduated $row"
-				for frame in $FRAMES; do
-					key="${row#capture-}_$frame.ppm"
-					old=$(expected_hash "$key")
-					verdict=$(capture_pending_verdict "$PENDING" "$key" "$old" "") || verdict=invalid
-					if [ "$verdict" != "listed" ]; then
-						fail "pending: $row has missing, duplicate or invalid hash data for $key"
-						return
-					fi
-				done ;;
-			*)
-				echo "$tags" | grep -qx "$row" || graduated="$graduated $row" ;;
-		esac
-	done
-	unlisted=""
-	for tag in $tags; do
-		echo "$rows" | grep -qx "$tag" || unlisted="$unlisted $tag"
-	done
-	if [ -n "$graduated" ]; then
-		fail "pending: listed but no longer holding — delete the row in the commit that fixed it:$graduated"
-		return
-	fi
-	if [ -n "$unlisted" ]; then
-		fail "pending: marked in the tree with no row in $PENDING:$unlisted"
-		return
-	fi
-	count=$(echo "$rows" | grep -c .)
-	pass "pending: $count rows in $PENDING, every sentinel present and every sentinel listed"
-}
-
-run_gltf_cpu() {
-	printf '%s\n' \
-		'import { loadGltf, loadGlb } from "../../../src/void3d/gltf";' \
-		'const loaded = loadGltf("{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[]}],\"nodes\":[],\"meshes\":[],\"accessors\":[],\"bufferViews\":[],\"buffers\":[]}", []);' \
-		'console.log(loaded.ok);' \
-		'console.log(loadGlb([]).ok);' \
-		> "$WORK/gltfCpu.ms"
-	if ! msc build "$WORK/gltfCpu.ms" --output=out/debug/gltfCpu.exe > "$WORK/gltfCpu.build.log" 2>&1; then
-		fail "gltf-cpu: the decoder does not build without sokol"
-		tail -20 "$WORK/gltfCpu.build.log"
-		return
-	fi
-	if [ "$(./out/debug/gltfCpu.exe 2>&1 | tr -d '\r\n')" != "truefalse" ]; then
-		fail "gltf-cpu: the smoke did not decode an empty glTF scene and refuse an empty GLB"
-		return
-	fi
-	if grep -aq 'sg_setup' out/debug/gltfCpu.exe; then
-		fail "gltf-cpu: the decoder binary links sokol (sg_setup is in it)"
-		return
-	fi
-	pass "gltf-cpu: glTF, GLB and image decoding build and run without the sokol GPU bridge"
 }
 
 # ---- capture ------------------------------------------------------------------------------
@@ -1911,71 +1720,6 @@ run_gltf() {
 	pass "gltf: texels, factor colour, both sides lit, culling, rollback, release and a rebuild, both presets"
 }
 
-# A file that imports both layers: every function name void2d and void3d both export resolves to
-# its own layer's (tests/integration/bothLayers.ms). Headless; the GPU calls are compiled only.
-run_both_layers() {
-	if ! msc build tests/integration/bothLayers.ms --output=out/tmp/bothLayers.exe \
-		> "$WORK/both.build.log" 2>&1; then
-		fail "both layers: tests/integration/bothLayers.ms does not build"
-		tail -30 "$WORK/both.build.log"
-		return
-	fi
-	if out/tmp/bothLayers.exe > "$WORK/both.run.log" 2> "$WORK/both.run.err" && grep -q '^PASS both layers' "$WORK/both.run.log"; then
-		pass "$(grep '^PASS both layers' "$WORK/both.run.log" | sed 's/^PASS //')"
-	else
-		fail "both layers: a shared name resolved to the other layer — see $WORK/both.run.log and .err"
-		grep -E '^FAIL' "$WORK/both.run.log" | sed 's/^/      /'
-	fi
-}
-
-# The tests/aborts protocol of void2d's gate: the first line names what the program must say as it
-# stops, and a program that runs to the end fails. A `// flags:` line adds msc build flags.
-run_aborts() {
-	for program in tests/aborts3d/*.ms; do
-		name=$(basename "$program" .ms)
-		expected=$(sed -n '1s#^// expect: ##p' "$program" | tr -d '\r')
-		flags=$(sed -n 's#^// flags: ##p' "$program" | tr -d '\r')
-		log="$WORK/abort-$name.log"
-		status=0
-		rm -f "out/tmp/abort-$name.exe"
-		if ! msc build "$program" $flags --output="out/tmp/abort-$name.exe" > "$WORK/abort-$name.build.log" 2>&1; then
-			fail "aborts: $name does not build — see $WORK/abort-$name.build.log"
-			continue
-		fi
-		VOID_QUIET_WINDOW=1 "out/tmp/abort-$name.exe" > "$log" 2>&1 || status=$?
-		if [ -n "$expected" ] && [ "$status" -ne 0 ] && grep -qF "$expected" "$log"; then
-			pass "aborts: $name stops and says: $expected"
-		else
-			fail "aborts: $name did not stop with '$expected' (exit $status) — see $log"
-		fi
-	done
-	for program in tests/aborts3d/cases/*.ms; do
-		name=$(basename "$program" .ms)
-		cases=$(sed -n 's#^// expect \([A-Za-z0-9_.]*\): .*#\1#p' "$program" | tr -d '\r')
-		if [ -z "$cases" ]; then
-			fail "aborts: $name names no case"
-			continue
-		fi
-		rm -f "out/tmp/abort-$name.exe"
-		if ! msc build "$program" --output="out/tmp/abort-$name.exe" > "$WORK/abort-$name.build.log" 2>&1; then
-			fail "aborts: $name does not build — see $WORK/abort-$name.build.log"
-			continue
-		fi
-		for case in $cases; do
-			pattern=$(printf '%s' "$case" | sed 's/\./\\./g')
-			expected=$(sed -n "s#^// expect $pattern: ##p" "$program" | tr -d '\r')
-			log="$WORK/abort-$name-$case.log"
-			status=0
-			VOID_QUIET_WINDOW=1 "out/tmp/abort-$name.exe" "$case" > "$log" 2>&1 || status=$?
-			if [ -n "$expected" ] && [ "$status" -ne 0 ] && grep -qF "$expected" "$log"; then
-				pass "aborts: $name $case stops and says: $expected"
-			else
-				fail "aborts: $name $case did not stop with '$expected' (exit $status) — see $log"
-			fi
-		done
-	done
-}
-
 # ---- manifest -----------------------------------------------------------------------------
 
 MANIFEST=docs/baselines3d.sha256
@@ -2060,9 +1804,7 @@ if prepare_scene; then
 else
 	fail "prepare: the capture entries were not written"
 fi
-stage run_entries
 stage run_pending
-stage run_gltf_cpu
 stage run_captures
 stage run_perspective
 stage run_textured
@@ -2070,12 +1812,8 @@ stage run_unlit_textured
 stage run_camera_rig
 stage run_reparent
 stage run_gltf
-stage run_both_layers
-stage run_aborts
 stage run_manifest
 stage run_allocation
-stage run_oracle
-stage run_style
 stage run_device
 stage run_pick
 stage run_bench
