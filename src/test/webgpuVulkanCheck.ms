@@ -57,19 +57,22 @@ import {
 } from "./webgpuFixtures.ms";
 import { spirvColoured, spirvCompute, spirvFlat, spirvTextured, spirvTint } from "./vulkanSpirv.ms";
 import { programModule, programSource, shaderModuleDescriptor } from "../shader/descriptor";
-import { glslIr } from "../shader/emit";
+import { glslIr, glslLinkedIr } from "../shader/emit";
 import { ShaderTarget } from "../shader/layout";
 import {
 	SamplerComparison,
+	Texture2d,
 	TextureDepth2d,
 	TextureDepth2dArray,
 	Vec2f,
 	Vec4f,
 	binding,
 	builtin,
+	textureLoad,
 	textureSampleCompare,
 	textureSampleCompareLevel,
 	vec2f,
+	vec2i,
 	vec4f,
 } from "../shader/std";
 
@@ -925,6 +928,120 @@ test "textureSampleCompareLevel reads layer 0 of a 2d-array depth view as the 2d
 	const half = (centre & 0xFF) as int32;
 	assert (centre & 0xFFFFFF00) == 0xFF00FF00;
 	assert half >= 124 && half <= 132;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+export struct TintedPixel {
+	@builtin(position) clip: Vec4f;
+	tint: Vec4f;
+}
+
+export struct TintTexture {
+	@binding(0) source: Texture2d;
+}
+
+export function vertexReadVs(input: StepCorner, b: TintTexture): TintedPixel {
+	return {
+		clip: vec4f(input.position.x, input.position.y, 0.0, 1.0),
+		tint: textureLoad(b.source, vec2i(16, 48), 0),
+	};
+}
+
+export function tintFs(input: TintedPixel): Vec4f {
+	return input.tint;
+}
+
+test "a target one pass draws is sampled by the next pass's fragments, then by a third pass's vertices" {
+	const device = openDevice();
+	const textured = texturedPipeline(device);
+	const checker = checkerTexture(device);
+	writeChecker(device, checker, CHECKER);
+	const drawn = device.createTexture({
+		label: "drawn",
+		size: { width: SIZE, height: SIZE, depthOrArrayLayers: 1 },
+		format: "rgba8unorm",
+		usage: (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.TEXTURE_BINDING as int32),
+		sampleCount: 1,
+	});
+	const source = printedDescriptor("vertexRead", glslIr(vertexReadVs), glslLinkedIr(tintFs, vertexReadVs));
+	const slot = source.bindings[0].binding;
+	assert source.bindings[0].visibility == (GPUShaderStage.VERTEX as int32);
+	const module = device.createShaderModule(source);
+	let descriptor: GPURenderPipelineDescriptor = { label: "vertexRead" };
+	descriptor.vertex.module = module;
+	descriptor.vertex.buffers[0].arrayStride = 8;
+	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
+	descriptor.fragment.module = module;
+	descriptor.fragment.targets[0].format = "rgba8unorm";
+	const pipeline = device.createRenderPipeline(descriptor);
+	let entries: GPUBindGroupDescriptor = { label: "vertexRead", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) };
+	entries.entries[0] = { binding: slot, textureView: drawn.createView({ label: null }) };
+	const vertexGroup = device.createBindGroup(entries);
+	const checkerGroup = samplingGroup(device, textured, checker);
+	const drawnGroup = samplingGroup(device, textured, drawn);
+	const vertices = quadVertices(device);
+	const byFragment = colourTarget(device, 1);
+	const byVertex = colourTarget(device, 1);
+	for (let frame = 0; frame < 2; frame++) {
+		const encoder = device.createCommandEncoder();
+		drawSampled(encoder, textured, checkerGroup, vertices, drawn);
+		drawSampled(encoder, textured, drawnGroup, vertices, byFragment);
+		drawSampled(encoder, pipeline, vertexGroup, vertices, byVertex);
+		device.queue.submit(encoder.finish());
+	}
+	const fragmentPixels = readTexture(device, byFragment);
+	assert pixel(fragmentPixels, 16, 16) == RED && pixel(fragmentPixels, 48, 16) == GREEN;
+	assert pixel(readTexture(device, byVertex), 32, 32) == RED;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "each mip is drawn from the one before it in the same image, and the last keeps the uploaded colours" {
+	const device = openDevice();
+	const pipeline = texturedPipeline(device);
+	const mips = 3;
+	const image = device.createTexture({
+		label: "mips",
+		size: { width: 8, height: 8, depthOrArrayLayers: 1 },
+		format: "rgba8unorm",
+		usage: (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.TEXTURE_BINDING as int32) |
+			(GPUTextureUsage.COPY_DST as int32) | (GPUTextureUsage.COPY_SRC as int32),
+		sampleCount: 1,
+		mipLevelCount: mips,
+	});
+	let texels: Vec<uint8> = [];
+	for (let at = 0; at < 64; at++) {
+		const quadrant = (at % 8 >= 4 ? 1 : 0) + (at >= 32 ? 2 : 0);
+		for (let b = 0; b < 4; b++) { texels.push(CHECKER[quadrant * 4 + b]); }
+	}
+	device.queue.writeTexture({ texture: image }, texels, { offset: 0, bytesPerRow: 32, rowsPerImage: 8 }, { width: 8, height: 8, depthOrArrayLayers: 1 });
+	const vertices = quadVertices(device);
+	const noOffsets: Vec<uint32> = [];
+	const encoder = device.createCommandEncoder();
+	for (let mip = 1; mip < mips; mip++) {
+		let entries: GPUBindGroupDescriptor = { label: "mip", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) };
+		entries.entries[0] = { binding: 0, textureView: image.createView({ label: null, baseMipLevel: mip - 1, mipLevelCount: 1 }) };
+		entries.entries[1] = { binding: 1, sampler: device.createSampler({ label: "nearest", magFilter: "nearest", minFilter: "nearest" }) };
+		const pass = encoder.beginRenderPass(clearingPass(image.createView({ label: null, baseMipLevel: mip, mipLevelCount: 1 }), { id: 0 }));
+		pass.setPipeline(pipeline);
+		pass.setVertexBuffer(0, vertices, 0);
+		pass.setBindGroup(GPU_RESOURCE_GROUP, device.createBindGroup(entries), noOffsets);
+		pass.draw(6, 1, 0, 0);
+		pass.end();
+	}
+	const target = colourTarget(device, 1);
+	drawSampled(encoder, pipeline, samplingGroup(device, pipeline, image), vertices, target);
+	const last = readbackBuffer(device, ROW * 2);
+	encoder.copyTextureToBuffer(
+		{ texture: image, mipLevel: mips - 1 },
+		{ buffer: last, offset: 0, bytesPerRow: ROW, rowsPerImage: 2 },
+		{ width: 2, height: 2, depthOrArrayLayers: 1 },
+	);
+	device.queue.submit(encoder.finish());
+	const drawn = readBack(last);
+	const sampled = readTexture(device, target);
+	assert pixel(drawn, 0, 0) == RED && pixel(drawn, 1, 0) == GREEN;
+	assert pixel(drawn, 0, 1) == BLUE && pixel(drawn, 1, 1) == WHITE;
+	assert pixel(sampled, 16, 48) == RED && pixel(sampled, 48, 16) == WHITE;
 	assert validationErrorsAfterClose(device) == 0;
 }
 
