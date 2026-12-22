@@ -217,6 +217,7 @@ const EVERY_PROGRAM: Vec<Program> = [
 	Program.BloomDownsample, Program.BloomUpsample, Program.OutlineMask, Program.OutlineMix,
 	Program.OutlineWidth, Program.ParticleVisual, Program.Decal, Program.Sao, Program.Blur,
 	Program.Line, Program.Fxaa, Program.ColorMatrix, Program.Outline, Program.LitResident,
+	Program.SoftParticle,
 ];
 
 const SCENE_PROGRAMS: Vec<Program> = [
@@ -237,6 +238,7 @@ function layoutFor(key: ProgramKey): VertexLayout {
 		Program.Particle => VertexLayout.Particle,
 		Program.Billboard => VertexLayout.Billboard,
 		Program.ParticleVisual => VertexLayout.ParticleVisual,
+		Program.SoftParticle => VertexLayout.ParticleVisual,
 		Program.Decal => VertexLayout.Lit,
 		Program.Copy => VertexLayout.Fullscreen,
 		Program.Post => VertexLayout.Fullscreen,
@@ -296,7 +298,7 @@ test "every key packs to bits of its own, and each declared one reads its progra
 			assert vertexLayoutOf(key) == layoutFor(key);
 		}
 	}
-	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4 + 3 + 26;
+	assert declared == 174 + 6 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 4 + 3 + 26 + 2;
 }
 
 test "every declared key finds its own row in the sorted table, and an undeclared key none" {
@@ -1079,7 +1081,8 @@ test "a core mesh key that reads the light records reads the cookie; a sprite do
 		if (!declares(key)) { continue; }
 		const views: uint32 = textureSlotMask(key);
 		const sprite: boolean =
-			key.program == Program.Billboard || key.program == Program.ParticleVisual;
+			key.program == Program.Billboard || key.program == Program.ParticleVisual ||
+			key.program == Program.SoftParticle;
 		const lit: boolean =
 			bit(views, LIGHT_RECORDS_VIEW_SLOT) && key.preset == Preset.Core && !sprite;
 		assert lit == bit(views, COOKIE_VIEW_SLOT);

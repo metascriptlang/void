@@ -207,6 +207,7 @@ test "pixel-art billboard lights by distance and writes cutout alpha 0" {
 		frameParams: { frame: vec4f(0, 1, 0, 0) },
 		billboardTexture: grid(1, 1, vec4f(1, 1, 1, 1)),
 		billboardSampler: { nearest: true },
+		sceneDepth: grid(1, 1, vec4f(1, 1, 1, 1)),
 	};
 	const plain = pixelArtBillboardFs(input, b, { cutout: false, premultiplied: false });
 	assert plain.color.x == 0.5 && plain.color.w == 0.75;

@@ -30,6 +30,7 @@
 // expect renderer.encoded.intoLinear: void3d: drawPhase writes encoded colour into a Rgba16f target
 // expect renderer.closed.drawDecals: void3d: drawDecals on a renderer that was closed
 // expect renderer.decal.drawPhase: void3d: drawPhase(Decal) has no scene depth to bind
+// expect renderer.soft.drawPhase: void3d: drawPhase(Alpha) with a soft particle and no scene depth to bind
 // expect renderer.decal.withDepth: void3d: drawDecals into a pass with a depth attachment
 // expect renderer.decalAfter.drawPhase: void3d: drawPhase(DecalAfterToneMap) has no scene depth to bind
 // expect renderer.opaque.drawDecals: void3d: drawDecals(Opaque); drawPhase draws that list
@@ -370,6 +371,10 @@ function rendererCase(name: string): boolean {
 		drawDecals(closedCore(), Phase.Decal, items, SWAPCHAIN_LAYOUT, 0, 0);
 	} else if (name == "renderer.decal.drawPhase") {
 		drawPhase(openCore(false), Phase.Decal, items, SWAPCHAIN_LAYOUT);
+	} else if (name == "renderer.soft.drawPhase") {
+		let core: Renderer = openCore(false);
+		core.softParticles = true;
+		drawPhase(core, Phase.Alpha, items, SWAPCHAIN_LAYOUT);
 	} else if (name == "renderer.decal.withDepth") {
 		drawDecals(openCore(false), Phase.Decal, items, SWAPCHAIN_LAYOUT, 0, 0);
 	} else if (name == "renderer.decalAfter.drawPhase") {
