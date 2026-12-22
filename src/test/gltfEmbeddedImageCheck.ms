@@ -1,5 +1,5 @@
 import {
-	loadGltf, loadGlb, GltfError, GltfFileSystem, GltfMaterialImport,
+	loadGltf, loadGltfDetailed, loadGlb, describe, GltfError, GltfFileSystem, GltfMaterialImport,
 } from "../void3d/gltf";
 import { FilterMode, Wrap } from "../gpu/state";
 import { rgbaPng } from "./imageBytes";
@@ -190,11 +190,42 @@ test "an image named by URI decodes from the caller's file system, its type snif
 	assert !notImage.ok && notImage.error == GltfError.BadImage;
 }
 
-// glTF 2.0 §5.18.3 takes image/png and image/jpeg alone.
-test "a WebP that decodes is still no core glTF image" {
+// glTF 2.0 §5.18.3 names image/png and image/jpeg alone; Bevy and three.js draw a WebP source too.
+test "a WebP file is drawn when a texture's core source names it" {
 	const webp: Vec<uint8> = [...hexBytes(webpLossyCases[0].split(" ")[2])];
 	assert decodeImage(webp).ok;
 	const named = loadGltf(imageDocument(uriImage("textures/a.webp")), [],
 		GltfMaterialImport.Legacy, filesHolding("textures/a.webp", webp));
-	assert !named.ok && named.error == GltfError.BadImage;
+	assert named.ok && named.value.textures[0].width == decodedWidth(webp);
+}
+
+function decodedWidth(file: Vec<uint8>): int32 {
+	const decoded = decodeImage(file);
+	return decoded.ok ? decoded.value.width : 0;
+}
+
+const KTX2_URI: string = "data:image/ktx2;base64,q0tUWA==";
+
+function sourcesDocument(images: string, texture: string, required: string = ""): string {
+	return `{"asset":{"version":"2.0"},"scenes":[{}]${required},"images":[${images}],"textures":[${texture}]}`;
+}
+
+test "a texture draws its WebP source, and its PNG when the other source is Basis" {
+	const webp: Vec<uint8> = [...hexBytes(webpLossyCases[0].split(" ")[2])];
+	const files = filesHolding("a.webp", webp);
+	const both = `${uriImage(PNG_URI)},${uriImage("a.webp")}`;
+	const webpSource = '"extensions":{"EXT_texture_webp":{"source":1}}';
+	for (const texture of [`{"source":0,${webpSource}}`, `{${webpSource}}`]) {
+		const read = loadGltf(sourcesDocument(both, texture, ',"extensionsRequired":["EXT_texture_webp"]'), [],
+			GltfMaterialImport.Legacy, files);
+		assert read.ok && read.value.textures[0].width == decodedWidth(webp);
+	}
+	const basis = '"extensions":{"KHR_texture_basisu":{"source":1}}';
+	const packed = `${uriImage(PNG_URI)},${uriImage(KTX2_URI)}`;
+	const fallback = loadGltf(sourcesDocument(packed, `{"source":0,${basis}}`), []);
+	assert fallback.ok && fallback.value.textures[0].width == 2;
+	for (const required of ["", ',"extensionsRequired":["KHR_texture_basisu"]']) {
+		const only = loadGltfDetailed(sourcesDocument(packed, `{${basis}}`, required), [], "basis.gltf");
+		assert !only.ok && only.error.code == GltfError.Unsupported && only.error.describe().includes("Basis");
+	}
 }

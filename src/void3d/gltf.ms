@@ -116,7 +116,7 @@ function gltfCause(code: GltfError): string {
 		GltfError.BufferByUri => "a buffer named by an external URI needs a GltfFileSystem; " +
 			"pass one, embed it, or pass the first buffer's bytes to the loader",
 		GltfError.FileNotFound => "the GltfFileSystem has no file at this URI",
-		GltfError.BadImage => "embedded PNG/JPEG bytes or image dimensions are invalid",
+		GltfError.BadImage => "embedded PNG, JPEG or WebP bytes or image dimensions are invalid",
 		GltfError.UnsupportedSampler => "sampler filter or wrap is unsupported or incompatible",
 		GltfError.UnsupportedMaterial => "material property or texture combination is unsupported",
 		GltfError.MissingTexCoord =>
@@ -1501,10 +1501,14 @@ function loadSampler(sampler: JsonValue): Result<Sampling, GltfError> {
 	return Result.ok(out);
 }
 
+const BASIS_TEXTURES = "KHR_texture_basisu";
+const BASIS_CAUSE = "Basis Universal textures are not read; give the texture a PNG, JPEG or WebP source";
+
 function formatForMime(mime: string): Result<ImageFormat, GltfError> {
 	return match (mime) {
 		"image/png" => Result.ok(ImageFormat.Png),
 		"image/jpeg" => Result.ok(ImageFormat.Jpeg),
+		"image/webp" => Result.ok(ImageFormat.Webp),
 		_ => Result.err(GltfError.BadImage),
 	};
 }
@@ -1533,7 +1537,6 @@ function fileImage(
 	const sniffed: Result<ImageFormat, ImageError> = imageFormatOf(bytes);
 	if (!sniffed.ok) { return Result.err(GltfError.BadImage); }
 	const format: ImageFormat = sniffed.value;
-	if (format == ImageFormat.Webp) { return Result.err(GltfError.BadImage); }
 	if (hasField(image, "mimeType")) {
 		const declared: ImageFormat = try formatForMime(fieldOf(image, "mimeType").asString());
 		if (declared != format) { return Result.err(GltfError.BadImage); }
@@ -1700,6 +1703,13 @@ function decodeView(
 	return Result.ok(decoded.value);
 }
 
+// The image a texture draws: the WebP one it names, as three.js and PlayCanvas prefer it
+// (GLTFLoader.js:1565-1592 @61de141, texture-source.js:5-7 @e8346e7), else its core source.
+function imageSourceOf(texture: JsonValue): JsonValue {
+	const webp = fieldOf(fieldOf(fieldOf(texture, "extensions"), "EXT_texture_webp"), "source");
+	return isNull(webp) ? fieldOf(texture, "source") : webp;
+}
+
 function loadTexture(
 	texture: JsonValue,
 	imageCount: int32,
@@ -1708,8 +1718,9 @@ function loadTexture(
 	if (texture === null || texture.kind != JsonKind.Object) {
 		return Result.err(GltfError.Unsupported);
 	}
-	if (isNull(fieldOf(texture, "source"))) { return Result.err(GltfError.Unsupported); }
-	const source: int32 = intField(texture, "source", INVALID_INT);
+	const named: JsonValue = imageSourceOf(texture);
+	if (isNull(named)) { return Result.err(GltfError.Unsupported); }
+	const source: int32 = intValue(named);
 	if (source < 0 || source >= imageCount) { return Result.err(GltfError.BadReference); }
 	let sampling: Sampling =
 		{ filter: FilterMode.Linear, wrap: Wrap.Repeat, mipFilter: TextureMipFilter.Linear };
@@ -2293,9 +2304,11 @@ function decodeGltf(
 			const name: JsonValue = at(requiredExtensions, i);
 			if (name.kind != JsonKind.String || (name.strVal != "KHR_texture_transform"
 				&& name.strVal != "KHR_materials_emissive_strength"
-				&& name.strVal != "KHR_materials_unlit")) {
+				&& name.strVal != "KHR_materials_unlit"
+				&& name.strVal != "EXT_texture_webp")) {
 				return Result.err(gltfFailure(GltfError.Unsupported, source,
-					`$.extensionsRequired[${i}]`, name.asString()));
+					`$.extensionsRequired[${i}]`, name.asString(),
+					name.asString() == BASIS_TEXTURES ? BASIS_CAUSE : ""));
 			}
 		}
 	}
@@ -2352,29 +2365,28 @@ function decodeGltf(
 		}
 		samplers.push(sampler.value);
 	}
-	let images: Vec<ImageView> = [];
 	let imageReads: Vec<ImageRead | null> = [];
-	for (let i = 0; i < imageCount; i++) {
-		const image = loadImageView(imageArray.at(i), accessorViews, files);
-		if (!image.ok) {
-			return Result.err(gltfFailure(image.error, source, `$.images[${i}]`,
-				sourceName(imageArray.at(i))));
-		}
-		images.push(image.value);
-		imageReads.push(null);
-	}
+	for (let i = 0; i < imageCount; i++) { imageReads.push(null); }
 	const textureArray: JsonValue = arrayOf(root, "textures");
 	const textureCount: int32 = countOf(textureArray);
 	let textureImages: Vec<ImageEntry | null> = [];
 	for (let i = 0; i < textureCount; i++) {
 		const texture = loadTexture(textureArray.at(i), imageCount, samplers);
 		if (!texture.ok) {
+			const basisOnly = texture.error == GltfError.Unsupported &&
+				hasField(fieldOf(textureArray.at(i), "extensions"), BASIS_TEXTURES);
 			return Result.err(gltfFailure(texture.error, source, `$.textures[${i}]`,
-				sourceName(textureArray.at(i))));
+				sourceName(textureArray.at(i)), basisOnly ? BASIS_CAUSE : ""));
 		}
+		// An image no texture draws is not read: it may be the Basis copy of one that is.
 		const named: int32 = texture.value.image;
 		if (imageReads[named] === null) {
-			const read = readImage(imageArray.at(named), named, images[named], accessorBuffers, files);
+			const view = loadImageView(imageArray.at(named), accessorViews, files);
+			if (!view.ok) {
+				return Result.err(gltfFailure(view.error, source, `$.images[${named}]`,
+					sourceName(imageArray.at(named))));
+			}
+			const read = readImage(imageArray.at(named), named, view.value, accessorBuffers, files);
 			if (!read.ok) {
 				return Result.err(gltfFailure(read.error, source, `$.textures[${i}]`,
 					sourceName(textureArray.at(i))));
