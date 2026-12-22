@@ -2684,6 +2684,18 @@ run_mesh_instances() {
 	held_or_pass mesh-instances "three rows of a MeshInstances stream draw in one draw, a partial write moves one row and leaves the others, and pick names the row under a ray; the control without the partial write fails"
 }
 
+run_skin_joints() {
+	readback_skipped skin-joints && return
+	readback_build skin-joints skinJoints || return
+	readback_run skin-joints skinJoints run "skin joints" || {
+		[ $? -eq 3 ] && skip "skin-joints: no native readback backend"
+		return
+	}
+	readback_control skin-joints skinJoints control \
+		'pixels differ from the rigid frame 0' VOID_SKIN_JOINTS_CONTROL=1 || return
+	held_or_pass skin-joints "nine skinned cubes match nine rigid cubes at their joints' places pixel for pixel, in as many draws where the device stores joints; the control with one joint moved fails"
+}
+
 run_mesh_outline() {
 	readback_skipped mesh-outline && return
 	readback_build mesh-outline meshOutline || return
@@ -3320,6 +3332,7 @@ stage run_material_stencil
 stage run_pbr_specular
 stage run_forward_specular
 stage run_mesh_instances
+stage run_skin_joints
 stage run_mesh_outline
 stage run_trail_draw
 stage run_map_material
