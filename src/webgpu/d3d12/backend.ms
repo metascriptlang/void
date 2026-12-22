@@ -1,6 +1,7 @@
 import {
 	dx12AdapterDescribe,
 	dx12AdapterDescription,
+	dx12AdapterIsSoftware,
 	dx12ClearDepthStencil,
 	dx12ClearRenderTarget,
 	dx12CommandSignatureCreate,
@@ -524,7 +525,10 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "d3d12", originTopLeft: true, depthZeroToOne: true, device: deviceName };
+	return {
+		backend: "d3d12", originTopLeft: true, depthZeroToOne: true, device: deviceName,
+		isFallbackAdapter: dx12AdapterIsSoftware() == 1,
+	};
 }
 
 export function adapterDescription(): string {

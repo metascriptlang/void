@@ -214,6 +214,7 @@ extern function canvasContextOf(
 ): Js from "document.querySelector(#).getContext('webgpu')";
 extern function preferredFormat(): string from "navigator.gpu.getPreferredCanvasFormat()";
 extern function isNone(value: Js): boolean from "(# == null)";
+extern function onFallbackAdapter(device: Js): boolean from "(!!#.adapterInfo?.isFallbackAdapter)";
 extern function same(a: Js, b: Js): boolean from "(# === #)";
 extern function jsNull(): Js from "(null)";
 extern function jsNew(): Js from "({})";
@@ -349,6 +350,7 @@ let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;
 let onDeviceLost: () => void = () => {};
 let deviceLive = false;
+let isFallbackAdapter = false;
 let pendingDevice: Promise<void> | null = null;
 
 export class Surface {
@@ -474,6 +476,7 @@ async function openDevice(): Promise<void> {
 		const opened = await adapter.requestDevice(deviceDescriptor(adapter));
 		device = opened;
 		queue = queueOf(opened);
+		isFallbackAdapter = onFallbackAdapter(opened);
 		deviceLive = true;
 		watchDevice(opened, (reason: int32, message: string): void => {
 			const action = lostAction(reason);
@@ -605,7 +608,7 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "" };
+	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "", isFallbackAdapter };
 }
 
 export function createBuffer(

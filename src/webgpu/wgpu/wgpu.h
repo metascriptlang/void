@@ -15,6 +15,7 @@ int32_t wgSetup(void *device);
 void wgShutdown(void);
 int64_t wgLimit(int32_t which);
 int32_t wgHasFeature(int32_t feature);
+int32_t wgAdapterIsFallback(void);
 WgView wgViewFrom(void *native);
 void *wgTextureNative(WgTexture texture);
 

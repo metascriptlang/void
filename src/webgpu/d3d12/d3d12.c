@@ -24,6 +24,7 @@
 
 static char s_error[512];
 static char s_adapter[256];
+static UINT s_adapterFlags;
 static D3D12_RESOURCE_BARRIER *s_barriers;
 static uint32_t s_barrierCount;
 static uint32_t s_barrierCapacity;
@@ -152,12 +153,14 @@ int32_t dx12AdapterDescribe(uint64_t adapter, uint32_t *vendorId, uint32_t *devi
 	HRESULT hr = IDXGIAdapter1_GetDesc1((IDXGIAdapter1 *)(uintptr_t)adapter, &desc);
 	if (FAILED(hr)) return failCall("IDXGIAdapter1::GetDesc1", hr);
 	WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, s_adapter, sizeof s_adapter, NULL, NULL);
+	s_adapterFlags = desc.Flags;
 	*vendorId = desc.VendorId;
 	*deviceId = desc.DeviceId;
 	return DX12_OK;
 }
 
 const char *dx12AdapterDescription(void) { return s_adapter; }
+int32_t dx12AdapterIsSoftware(void) { return (s_adapterFlags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ? 1 : 0; }
 
 int32_t dx12QueueCreate(uint64_t device, uint64_t *queue) {
 	D3D12_COMMAND_QUEUE_DESC desc = {0};

@@ -105,6 +105,13 @@ int64_t wgLimit(int32_t which) {
 int32_t wgHasFeature(int32_t feature) {
 	return wgpuDeviceHasFeature(device, (WGPUFeatureName)feature) ? 1 : 0;
 }
+int32_t wgAdapterIsFallback(void) {
+	WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+	if (wgpuDeviceGetAdapterInfo(device, &info) != WGPUStatus_Success) return 0;
+	int32_t fallback = info.adapterType == WGPUAdapterType_CPU ? 1 : 0;
+	wgpuAdapterInfoFreeMembers(info);
+	return fallback;
+}
 WgView wgViewFrom(void *native) { return (WgView)native; }
 void *wgTextureNative(WgTexture texture) { return texture; }
 

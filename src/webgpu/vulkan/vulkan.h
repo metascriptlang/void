@@ -91,6 +91,7 @@ int32_t vulkanAdapterSelect(int32_t powerPreference, uint64_t compatibleSurface)
 uint32_t vulkanAdapterVendorId(void);
 uint32_t vulkanAdapterDeviceId(void);
 const char *vulkanAdapterName(void);
+int32_t vulkanAdapterIsCpu(void);
 uint32_t vulkanAdapterDriverVersion(void);
 uint32_t vulkanAdapterApiVersion(void);
 int32_t vulkanAdapterQueueFamily(void);

@@ -1,5 +1,6 @@
 import {
 	vulkanAdapterLimit,
+	vulkanAdapterIsCpu,
 	vulkanAdapterName,
 	vulkanCmdInsertLabel,
 	vulkanCmdPopLabel,
@@ -209,7 +210,10 @@ export function endWindowFrame(image: uint64, present: uint64): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "vulkan", originTopLeft: true, depthZeroToOne: true, device: deviceName };
+	return {
+		backend: "vulkan", originTopLeft: true, depthZeroToOne: true, device: deviceName,
+		isFallbackAdapter: vulkanAdapterIsCpu() == 1,
+	};
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {

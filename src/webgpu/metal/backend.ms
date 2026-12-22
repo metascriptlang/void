@@ -848,7 +848,7 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "metal", originTopLeft: true, depthZeroToOne: true, device: deviceName };
+	return { backend: "metal", originTopLeft: true, depthZeroToOne: true, device: deviceName, isFallbackAdapter: false };
 }
 
 export function nativeTexture(texture: GPUTexture): Ptr<void> {

@@ -1247,6 +1247,10 @@ function checkMirroredConstants(): void {
 }
 
 let deviceName: string = "";
+let rendersOnCpu = false;
+
+// wgpu-hal gles/adapter.rs:143 @4fb3cca, whose list holds the one name Dawn reads.
+const CPU_RENDERERS: string[] = ["mesa offscreen", "swiftshader", "llvmpipe"];
 
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (oglLoad() == 0) {
@@ -1262,6 +1266,8 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	if (cachedCanvas().sampleCount > oglGetInteger(GL_MAX_SAMPLES)) { stopOnMember("NativeEnvironment.sampleCount", `${cachedCanvas().sampleCount}`); }
 	contextVersion = version;
 	deviceName = oglRenderer() as string;
+	const renderer = deviceName.toLowerCase();
+	rendersOnCpu = CPU_RENDERERS.some((name) => renderer.includes(name));
 	const capabilities = oglCapabilities();
 	computeSupported = (capabilities & OGL_CAPABILITY_COMPUTE) != 0 && version >= COMPUTE_CONTEXT_VERSION;
 	debugSupported = (capabilities & OGL_CAPABILITY_DEBUG) != 0 && version >= DEBUG_CONTEXT_VERSION;
@@ -1330,9 +1336,15 @@ export function shutdown(): void {
 
 export function adapterInfo(): GPUAdapterInfo {
 	when (webgl2 || android || (linux && voidGles3)) {
-		return { backend: "gles3", originTopLeft: false, depthZeroToOne: false, device: deviceName };
+		return {
+			backend: "gles3", originTopLeft: false, depthZeroToOne: false, device: deviceName,
+			isFallbackAdapter: rendersOnCpu,
+		};
 	} else {
-		return { backend: "glcore", originTopLeft: false, depthZeroToOne: false, device: deviceName };
+		return {
+			backend: "glcore", originTopLeft: false, depthZeroToOne: false, device: deviceName,
+			isFallbackAdapter: rendersOnCpu,
+		};
 	}
 }
 

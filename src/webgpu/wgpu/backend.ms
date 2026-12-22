@@ -159,6 +159,7 @@ import {
 	wgReleaseSampler,
 	wgReleaseTexture,
 	wgReleaseView,
+	wgAdapterIsFallback,
 	wgHasFeature,
 	wgResolveQuerySet,
 	wgSetBindGroup,
@@ -987,6 +988,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	}
 	checkMirroredConstants();
 	if (wgSetup(environment.device) == 0) { stop("the WGPUDevice gave no queue or no limits"); }
+	isFallbackAdapter = wgAdapterIsFallback() == 1;
 	const sampleCount = cachedCanvas().sampleCount;
 	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`); }
 	return { id: 1, queue: { id: 1 } };
@@ -1013,8 +1015,10 @@ export function shutdown(): void {
 	wgShutdown();
 }
 
+let isFallbackAdapter = false;
+
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "" };
+	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "", isFallbackAdapter };
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {

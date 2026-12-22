@@ -814,6 +814,7 @@ int32_t vulkanAdapterSelect(int32_t powerPreference, uint64_t compatibleSurface)
 uint32_t vulkanAdapterVendorId(void) { return s_vk.properties.vendorID; }
 uint32_t vulkanAdapterDeviceId(void) { return s_vk.properties.deviceID; }
 const char *vulkanAdapterName(void) { return s_vk.properties.deviceName; }
+int32_t vulkanAdapterIsCpu(void) { return s_vk.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 1 : 0; }
 uint32_t vulkanAdapterDriverVersion(void) { return s_vk.properties.driverVersion; }
 uint32_t vulkanAdapterApiVersion(void) { return s_vk.properties.apiVersion; }
 int32_t vulkanAdapterQueueFamily(void) { return s_vk.physicalDevice != NULL ? (int32_t)s_vk.queueFamily : -1; }
