@@ -1703,11 +1703,16 @@ function samplerAt(context: DrawContext, index: int32): uint32 {
 		return mipSamplerFor(context, context.textureMips[index].sampler);
 	}
 	const data: TextureData = context.textureData[index];
-	if (data.mipFilter == TextureMipFilter.None) {
+	const minFilter: FilterMode = data.minFilter ?? data.filter;
+	if (data.mipFilter == TextureMipFilter.None && minFilter == data.filter) {
 		return samplerFor(context, data.filter, data.wrap);
+	}
+	if (data.mipFilter == TextureMipFilter.None) {
+		return mipSamplerFor(context, { ...TextureSampler2D.unmipped(data.filter, data.wrap), minFilter: minFilter });
 	}
 	return mipSamplerFor(context, {
 		...TextureSampler2D.unmipped(data.filter, data.wrap),
+		minFilter: minFilter,
 		mipFilter: data.mipFilter,
 		maxLod: (MAX_TEXTURE_MIP_LEVELS - 1) as float32,
 	});
@@ -1831,12 +1836,13 @@ export function addImageTexture(
 	mipFilter: TextureMipFilter = TextureMipFilter.None,
 	dataTexels: boolean = false,
 	failedDrawsNothing: boolean = false,
+	minFilter: FilterMode | null = null,
 ): Result<TextureId, TextureUploadError> {
 	if (context.closed) { stopOnClosedContext("addImageTexture"); }
 	const state: LoadState = entry.loadState();
 	if (state == LoadState.Failed && !failedDrawsNothing) { return Result.err(TextureUploadError.ImageFailed); }
 	const settings: TextureData = {
-		pixels: [], width: entry.width, height: entry.height, filter: filter, wrap: wrap,
+		pixels: [], width: entry.width, height: entry.height, filter: filter, minFilter: minFilter, wrap: wrap,
 		mipFilter: mipFilter, dataTexels: dataTexels,
 	};
 	const shared: int32 = sharedImageSlot(context, entry, settings);
@@ -1866,7 +1872,7 @@ function sharedImageSlot(context: DrawContext, entry: ImageEntry, settings: Text
 		const image: ImageEntry | null = context.textureImages[i];
 		if (image === null || image !== entry) { continue; }
 		const data: TextureData = context.textureData[i];
-		if (data.filter == settings.filter && data.wrap == settings.wrap &&
+		if (data.filter == settings.filter && data.minFilter == settings.minFilter && data.wrap == settings.wrap &&
 			data.mipFilter == settings.mipFilter && data.dataTexels == settings.dataTexels) {
 			return i;
 		}

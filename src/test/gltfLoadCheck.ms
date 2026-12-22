@@ -3,6 +3,7 @@ import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
 import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
 import { resolveUrls } from "../loader/file";
+import { composeTransform, inverseAffine } from "../math/math3d";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
 import { GltfEntry, gltfCache, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
 
@@ -154,6 +155,36 @@ test "the files a document names are asked for where RFC 3986 puts them" {
 	local.releaseGltf();
 	assert asked.slice(1).join(" ") == "../models/a.bin /b.bin ../c.bin ../models/e.bin //other.example/f.bin " +
 		"https://cdn.example/g.bin ../models/h#i.bin";
+}
+
+// Khronos glTF-Sample-Assets AnimatedMorphCube/glTF-Quantized (CC0), a cube from -0.01 to 0.01.
+const QUANTIZED = "tests/fixtures/gltf/quantized/AnimatedMorphCube.gltf";
+
+function near(a: float32, b: float32): boolean { return Math.abs(a - b) < 0.00001; }
+
+test "a mesh of 16-bit positions and 8-bit normals is its cube, and its tiny scale is inverted" {
+	const entry = loadGltfFile(QUANTIZED);
+	await settled(entry);
+	const data = dataOf(entry);
+	const local = data.nodes[0].local;
+	const mesh = data.meshes[0];
+	const stride = mesh.vertices.length / 24;
+	for (let i = 0; i < 24; i++) {
+		const at = i * stride;
+		for (const placed of [
+			mesh.vertices[at] * local.scale.x + local.position.x,
+			mesh.vertices[at + 1] * local.scale.y + local.position.y,
+			mesh.vertices[at + 2] * local.scale.z + local.position.z,
+		]) { assert near(Math.abs(placed) as float32, 0.01); }
+		const normal = mesh.vertices[at + 3] ** 2 + mesh.vertices[at + 4] ** 2 + mesh.vertices[at + 5] ** 2;
+		assert near(normal, 1.0);
+	}
+	const placing = composeTransform(local.position, local.rotation, local.scale);
+	const back = placing * placing.inverseAffine();
+	assert near(back.m11, 1.0) && near(back.m22, 1.0) && near(back.m33, 1.0);
+	// In the mesh's own units, which run to 10932.
+	assert Math.abs(back.m41) < 0.01 && Math.abs(back.m42) < 0.01 && Math.abs(back.m43) < 0.01;
+	entry.releaseGltf();
 }
 
 test "evicting a .glb evicts the images inside it" {

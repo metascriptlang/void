@@ -184,7 +184,7 @@ test "loadGltf interleaved attributes still reject invalid stride bounds count a
 		json.replace(`"byteStride":24`, `"byteStride":23`),
 		json.replace(`"byteStride":24`, `"byteStride":8`),
 		json.replace(`"byteOffset":12,`, `"byteOffset":12,"normalized":true,`),
-		json.replace(`"componentType":5126`, `"componentType":5123`),
+		json.replace(`"componentType":5126`, `"componentType":5125`),
 	]) {
 		const loaded = loadGltf(bad, bytes);
 		assert !loaded.ok;
@@ -695,13 +695,13 @@ test "glTF matrix nodes refuse nonaffine shear singular mirrored and mixed TRS i
 		"{\"matrix\":[1,0.0001,0,0,0,1,0,0,0,0,1,0,1e20,0,0,1]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1]}",
 		"{\"matrix\":[-1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}",
-		"{\"matrix\":[1e-4,0,0,0,0,1e-4,0,0,0,0,1e-4,0,0,0,0,1]}",
 		"{\"matrix\":[1e999,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],\"translation\":[0,0,0]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],\"rotation\":[0,0,0,1]}",
 		"{\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],\"scale\":[1,1,1]}",
 	];
 	for (const node of invalid) { assert !loadGltf(nodeOnlyGltf(node), []).ok; }
+	assert loadGltf(nodeOnlyGltf("{\"matrix\":[1e-4,0,0,0,0,1e-4,0,0,0,0,1e-4,0,0,0,0,1]}"), []).ok;
 }
 
 test "unsupported inputs fail loudly beside valid non-indexed geometry" {

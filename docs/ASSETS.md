@@ -24,6 +24,8 @@ settleLoads();
 bar.setProgress(table.progress());         // 0 to 1
 if (board.data !== null && !mounted) { mount(board.data); }   // before its images arrive
 
+useMeshopt();                              // once, for files gltfpack or Blender packed
+
 imageCache().limitIdle(64 * 1048576);
 imageCache().evict("art/card.png");
 table.letGo();                             // frees what nothing draws
@@ -53,6 +55,8 @@ await config.loaded;                       // rejects with the entry's error
 | At most six native requests at once, those a prefetch asked for last | a browser's own limit per server; PlayCanvas http.js:95 @e8346e7 |
 | A document whose image failed is Failed and keeps its meshes | Bevy server/mod.rs:1597-1655 |
 | KTX2 blocks (`src/assets/ktx2.ms`), read and not yet drawn | Bevy bevy_image/src/ktx2.rs:32-262 |
+| KHR_mesh_quantization, and rotation keys rounded by their encoder | Bevy, three.js; Khronos' own samples |
+| `useMeshopt()`: EXT_ and KHR_meshopt_compression, unpacked view by view, with nothing linked in a program that does not call it | meshoptimizer @67a14bf4 (`src/void3d/meshopt.ms`); three.js `setMeshoptDecoder`, GLTFLoader.js:1669-1684; the checks, Bevy khr_meshopt_compression.rs:98-212 |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
 | A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
@@ -97,4 +101,4 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - A `--target=js` program starts drawing before the default font arrives and lays its text out again once it has (not run: such a program that draws text does not type-check yet, `.inbox/void/2026-12-11-a-writable-span-argument-*.md`).
 - `loadFont` names no family: once loaded, `registerFace(entry.url, family, weight, style)` puts it in one.
 - A desktop program nobody packaged reads each `asset()` from the source tree, as `cargo run` does under Dioxus (core-types/src/bundled.rs @88120a7c3), so it runs on the machine that built it only. A page or a phone has no source tree: without the packaging step its files are missing, and the program names each one.
-- Not here yet: drawing KTX2, meshopt and Draco. Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).
+- Not here yet: drawing KTX2, and Draco. Of the 157 Khronos sample models 120 open; most of the rest need a material or a light the 3D layer has not (ledger `gltf-compression.md` R15). Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).

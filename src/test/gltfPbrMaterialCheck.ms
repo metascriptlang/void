@@ -2,6 +2,7 @@
 // import maps pbrMetallicRoughness' factors to a pbr key and block, and a value or map the
 // block cannot carry is refused by name.
 
+import { approx } from "./helpers";
 import {
 	loadGltf,
 	loadGltfDetailed,
@@ -156,8 +157,9 @@ test "a factor outside 0..1, not a number, or roughness 0 is refused by name" {
 		GltfError.OutOfRange, "");
 	assert refusedWith("{\"pbrMetallicRoughness\":{\"roughnessFactor\":\"rough\"}}", pbr,
 		GltfError.Unsupported, "");
-	assert refusedWith("{\"pbrMetallicRoughness\":{\"roughnessFactor\":0.0}}", pbr,
-		GltfError.UnsupportedMaterial, "roughnessFactor 0");
+	const mirror = importedAs("{\"pbrMetallicRoughness\":{\"roughnessFactor\":0.0}}", pbr);
+	assert mirror.ok;
+	if (mirror.ok) { assert approx(mirror.value.materials[0].pbr!.roughness, 0.045); }
 	const legacyZero = importedAs("{\"pbrMetallicRoughness\":{\"roughnessFactor\":0.0}}",
 		GltfMaterialImport.Legacy);
 	assert legacyZero.ok;

@@ -53,6 +53,7 @@ import "./defaultFontCheck";
 import "./fontArrivalCheck";
 import "./fontLoadCheck";
 import "./ktx2Check";
+import "./meshoptCheck";
 import "./sfntBoundsCheck";
 import "./sfntCmapCheck";
 import "./sfntPortCheck";

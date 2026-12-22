@@ -8,6 +8,9 @@
 // a loader that reads files it has never seen is a claim this port does not make.
 // PENDING3D: gltf-real-export-not-exercised
 
+import {
+	PackedView, meshoptDecoder, meshoptFilter, meshoptMode, problem,
+} from "./gltfPackedView";
 import { Buffer } from "std/core/buffer";
 import { parseJson } from "std/serialize/json/parser";
 import { jsonNull } from "std/serialize/json/builder";
@@ -274,6 +277,10 @@ export struct GltfPbr {
 	roughness: float32;
 }
 
+// The direct BRDF has no response at 0, which glTF allows for a mirror; three.js draws one at this
+// roughness (ShaderChunk/lights_physical_fragment.glsl.js:12 @61de141).
+const MIN_ROUGHNESS: float32 = 0.045;
+
 const GLTF_DEFAULT_PBR: GltfPbr = { metallic: 1.0, roughness: 1.0 };
 
 export struct GltfPbrMaps {
@@ -414,6 +421,7 @@ export struct GltfDocument {
 
 struct Sampling {
 	filter: FilterMode;
+	minFilter: FilterMode | null;
 	wrap: Wrap;
 	mipFilter: TextureMipFilter;
 }
@@ -564,7 +572,7 @@ function loadAnimations(
 				intField(sampler, "input", -1), 1, buffers, accessorViews);
 			const values = try animationValues(accessors,
 				intField(sampler, "output", -1), path == GltfCurvePath.Rotation ? 4 : 3,
-				buffers, accessorViews);
+				buffers, accessorViews, false, path == GltfCurvePath.Rotation);
 			const curve = GltfCurve.forValues(path, mode, times, values);
 			if (!curve.ok) { return Result.err(GltfError.Unsupported); }
 			clip.tracks.push({ sourceNode: node, curve: curve.value });
@@ -672,16 +680,25 @@ function materialIndexOf(primitive: JsonValue, materialCount: int32): Result<int
 	return Result.ok(index);
 }
 
+// A normal or tangent stored as integers is a unit vector only to their precision, so it is
+// normalized once decoded (KHR_mesh_quantization, "Encoding Quantized Data").
+function unit(v: Vec3): Vec3 {
+	const length: float32 = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) as float32;
+	return length > 0.0 ? vec3(v.x / length, v.y / length, v.z / length) : v;
+}
+
 // glTF 2.0 §3.7.2.1 TANGENT: xyz a unit vector, w the bitangent's sign, +1 or -1.
 function pushTangent(
 	ref tangents: Vec<float32>,
 	values: Readonly<Span<float64>>,
 	i: int32,
+	quantized: boolean,
 ): Result<void, GltfError> {
 	const at: int32 = i * 4;
-	const direction: Vec3 = vec3(
+	const stored: Vec3 = vec3(
 		values[at] as float32, values[at + 1] as float32, values[at + 2] as float32,
 	);
+	const direction: Vec3 = quantized ? unit(stored) : stored;
 	const sign: float32 = values[at + 3] as float32;
 	if (!isFiniteVec3(direction)) { return Result.err(GltfError.OutOfRange); }
 	const lengthSquared: float32 =
@@ -714,6 +731,87 @@ function optionalIntField(obj: JsonValue, key: string): Result<int32 | null, Glt
 	const value: int32 = try checkedIntField(obj, key, 0);
 	return Result.ok(value as (int32 | null));
 }
+
+const MESHOPT_KHRONOS = "KHR_meshopt_compression";
+const MESHOPT_VENDOR = "EXT_meshopt_compression";
+const MESHOPT_CAUSE = "call useMeshopt() from src/void3d/meshopt before loading this file";
+
+function isMeshopt(name: string): boolean { return name == MESHOPT_KHRONOS || name == MESHOPT_VENDOR; }
+
+// What a view or a buffer says under either name, the Khronos one first; null when neither.
+function meshoptOf(value: JsonValue): JsonValue {
+	const extensions = fieldOf(value, "extensions");
+	const khronos = fieldOf(extensions, MESHOPT_KHRONOS);
+	return isNull(khronos) ? fieldOf(extensions, MESHOPT_VENDOR) : khronos;
+}
+
+function stringField(value: JsonValue, key: string): string {
+	const field = fieldOf(value, key);
+	return field.kind == JsonKind.String ? field.strVal : "";
+}
+
+function packedView(view: JsonValue, packed: JsonValue): Result<PackedView, string> {
+	const mode = meshoptMode(stringField(packed, "mode"));
+	if (mode === null) { return Result.err(`mode "${stringField(packed, "mode")}" is not known`); }
+	const khronos = !isNull(fieldOf(fieldOf(view, "extensions"), MESHOPT_KHRONOS));
+	const filter = meshoptFilter(stringField(packed, "filter"), khronos);
+	if (filter === null) { return Result.err(`filter "${stringField(packed, "filter")}" is not known`); }
+	return Result.ok({
+		buffer: intField(packed, "buffer", -1), byteOffset: intField(packed, "byteOffset", 0),
+		byteLength: intField(packed, "byteLength", -1), byteStride: intField(packed, "byteStride", -1),
+		count: intField(packed, "count", -1), mode: mode, filter: filter,
+	});
+}
+
+// Gives each packed view a buffer of its own that holds it decoded, as three.js and Babylon do per
+// view (GLTFLoader.js:1660 @61de141, EXT_meshopt_compression.pure.ts:52-69 @dafb8b0), so the
+// fallback buffer beside it is never read.
+function unpackViews(
+	views: JsonValue,
+	source: string,
+	ref buffers: Vec<GltfAccessorBuffer>,
+	ref accessorViews: Vec<GltfAccessorView>,
+): Result<void, GltfDiagnostic> {
+	const decode = meshoptDecoder();
+	if (decode === null) { return Result.ok(null); }
+	const written: int32 = buffers.length as int32;
+	let total: int64 = 0;
+	for (let i = 0; i < countOf(views); i++) {
+		const at: string = `$.bufferViews[${i}]`;
+		const packed = meshoptOf(views.at(i));
+		if (isNull(packed)) {
+			if (accessorViews[i].byteOffset + accessorViews[i].byteLength > (buffers[accessorViews[i].buffer].bytes.length as int32)) {
+				return Result.err(gltfFailure(GltfError.OutOfRange, source, at));
+			}
+			continue;
+		}
+		const read = packedView(views.at(i), packed);
+		if (!read.ok) { return Result.err(gltfFailure(GltfError.Unsupported, source, at, "", read.error)); }
+		const view: PackedView = read.value;
+		if (view.buffer < 0 || view.buffer >= written) {
+			return Result.err(gltfFailure(GltfError.BadReference, source, at));
+		}
+		const target: int32 = accessorViews[i].byteLength;
+		const why = view.problem(buffers[view.buffer].bytes.length as int32, target, accessorViews[i].byteStride);
+		if (why != "") { return Result.err(gltfFailure(GltfError.OutOfRange, source, at, "", why)); }
+		total += target;
+		if (total > MAX_UNPACKED_BYTES) {
+			return Result.err(gltfFailure(GltfError.OutOfRange, source, at, "", "the document unpacks to more than 2 GiB"));
+		}
+		let decoded: Vec<uint8> = new Array(target);
+		const bytes: Readonly<Span<uint8>> = buffers[view.buffer].bytes[view.byteOffset..view.byteOffset + view.byteLength];
+		const done = decode(bytes, decoded, view.count, view.byteStride, view.mode, view.filter);
+		if (!done.ok) {
+			return Result.err(gltfFailure(GltfError.OutOfRange, source, at, "", `its meshopt stream is broken (${done.error.toString()})`));
+		}
+		buffers.push({ bytes: move decoded, byteLength: target });
+		accessorViews[i].buffer = (buffers.length as int32) - 1;
+		accessorViews[i].byteOffset = 0;
+	}
+	return Result.ok(null);
+}
+
+const MAX_UNPACKED_BYTES: int64 = 2147483647;
 
 function readAccessorViews(
 	views: JsonValue,
@@ -979,6 +1077,12 @@ function loadSkinMesh(
 	return Result.ok(skin as (GltfSkinMesh | null));
 }
 
+// The component types KHR_mesh_quantization adds to a mesh's attributes; core glTF has the unsigned
+// two for texture coordinates.
+function isQuantized(this source: GltfAccessorSource): boolean {
+	return source.componentType != COMPONENT_FLOAT && source.componentType != COMPONENT_UNSIGNED_INT;
+}
+
 function geometryAttribute(
 	this source: GltfAccessorSource,
 	shape: GltfAccessorShape,
@@ -988,10 +1092,7 @@ function geometryAttribute(
 	ref accessorViews: Vec<GltfAccessorView>,
 ): Result<GltfAccessorValues, GltfError> {
 	const floats = source.componentType == COMPONENT_FLOAT && !source.normalized;
-	const normalizedUvs = shape == GltfAccessorShape.Vec2 && source.normalized &&
-		(source.componentType == COMPONENT_UNSIGNED_BYTE ||
-			source.componentType == COMPONENT_UNSIGNED_SHORT);
-	if (source.shape != shape || (!floats && !normalizedUvs)) {
+	if (source.shape != shape || (!floats && !source.isQuantized())) {
 		return Result.err(GltfError.Unsupported);
 	}
 	if (source.count < 1) { return Result.err(GltfError.OutOfRange); }
@@ -1130,12 +1231,14 @@ function loadMesh(
 		views, accessorBuffers, accessorViews);
 	const flat: boolean = !hasField(attributes, "NORMAL");
 	let normalValues: Vec<float64> = [];
+	let quantizedNormals: boolean = false;
 	if (!flat) {
 		const source = try accessorSource(accessors,
 			try checkedIntField(attributes, "NORMAL", -1));
 		let decoded = try source.geometryAttribute(GltfAccessorShape.Vec3, count,
 			views, accessorBuffers, accessorViews);
 		normalValues = move decoded.values;
+		quantizedNormals = source.isQuantized();
 	}
 	let colors: Vec<GltfLinearRgba> = [];
 	if (hasField(attributes, "COLOR_0")) {
@@ -1182,17 +1285,20 @@ function loadMesh(
 	}
 	const tangented: boolean = read.material.normalTexture != NO_TEXTURE_INDEX;
 	let tangentValues: Vec<float64> = [];
+	let quantizedTangents: boolean = false;
 	if (tangented && !flat && !isNull(fieldOf(attributes, "TANGENT"))) {
 		const source = try accessorSource(accessors,
 			try checkedIntField(attributes, "TANGENT", -1));
 		let decoded = try source.geometryAttribute(GltfAccessorShape.Vec4, count,
 			views, accessorBuffers, accessorViews);
 		tangentValues = move decoded.values;
+		quantizedTangents = source.isQuantized();
 	}
 	let tangents: Vec<float32> = [];
 	for (let i = 0; i < count; i++) {
 		const position: Vec3 = vec3At(positions.values, i);
-		const normal: Vec3 = flat ? vec3(0.0, 0.0, 0.0) : vec3At(normalValues, i);
+		const storedNormal: Vec3 = flat ? vec3(0.0, 0.0, 0.0) : vec3At(normalValues, i);
+		const normal: Vec3 = quantizedNormals ? unit(storedNormal) : storedNormal;
 		const rgba: GltfLinearRgba = colors.length > 0
 			? colors[i] : { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 		if (!isFiniteVec3(position) || !isFiniteVec3(normal)) {
@@ -1221,7 +1327,7 @@ function loadMesh(
 			: addVertex(data, position, normal, color);
 		if (!added.ok) { return Result.err(GltfError.MeshTooLarge); }
 		if (tangentValues.length > 0) {
-			const _tangent = try pushTangent(tangents, tangentValues, i);
+			const _tangent = try pushTangent(tangents, tangentValues, i, quantizedTangents);
 		}
 	}
 	if (!hasField(primitive, "indices")) {
@@ -1407,7 +1513,7 @@ function loadNode(node: JsonValue): Result<GltfNode, GltfError> {
 		const y: float32 = try numberAt(scale, 1);
 		const z: float32 = try numberAt(scale, 2);
 		const determinant: float32 = x * y * z;
-		if (!Number.isFinite(determinant) || determinant <= 1e-10) {
+		if (!Number.isFinite(determinant) || determinant <= 0.0) {
 			return Result.err(GltfError.Unsupported);
 		}
 		local.scale = vec3(x, y, z);
@@ -1475,6 +1581,10 @@ function mipFilterOf(code: int32): TextureMipFilter {
 	};
 }
 
+function filterMode(code: int32): FilterMode {
+	return code == FILTER_NEAREST ? FilterMode.Nearest : FilterMode.Linear;
+}
+
 function loadSampler(sampler: JsonValue): Result<Sampling, GltfError> {
 	if (sampler === null || sampler.kind != JsonKind.Object) {
 		return Result.err(GltfError.UnsupportedSampler);
@@ -1487,14 +1597,14 @@ function loadSampler(sampler: JsonValue): Result<Sampling, GltfError> {
 		return Result.err(GltfError.UnsupportedSampler);
 	}
 	if (min === null) { return Result.err(GltfError.UnsupportedSampler); }
-	if (!isNull(magField) && min != mag) { return Result.err(GltfError.UnsupportedSampler); }
 	const wrapS: Wrap | null = wrapOf(intField(sampler, "wrapS", WRAP_REPEAT));
 	const wrapT: Wrap | null = wrapOf(intField(sampler, "wrapT", WRAP_REPEAT));
 	if (wrapS === null || wrapT === null || wrapS != wrapT) {
 		return Result.err(GltfError.UnsupportedSampler);
 	}
 	const out: Sampling = {
-		filter: min == FILTER_NEAREST ? FilterMode.Nearest : FilterMode.Linear,
+		filter: filterMode(isNull(magField) ? min : mag),
+		minFilter: isNull(magField) || min == mag ? null : filterMode(min),
 		wrap: wrapS,
 		mipFilter: isNull(minField) ? TextureMipFilter.Linear : mipFilterOf(intValue(minField)),
 	};
@@ -1558,6 +1668,12 @@ function inlineBuffer(uri: string): Result<Vec<uint8>, GltfError> {
 	return base64Bytes(uri.substring(comma + 1), GltfError.Unsupported);
 }
 
+// A buffer that only stands in for packed views where no decoder is.
+function isFallback(buffer: JsonValue): boolean {
+	const field = fieldOf(meshoptOf(buffer), "fallback");
+	return field.kind == JsonKind.Bool && field.boolVal;
+}
+
 function loadBuffer(
 	info: JsonValue,
 	index: int32,
@@ -1568,6 +1684,12 @@ function loadBuffer(
 ): Result<GltfAccessorBuffer, GltfDiagnostic> {
 	const path: string = `$.buffers[${index}]`;
 	const uri: JsonValue = fieldOf(info, "uri");
+	if (isFallback(info)) {
+		if (meshoptDecoder() !== null) {
+			return Result.ok({ bytes: [], byteLength: intField(info, "byteLength", -1) });
+		}
+		if (isNull(uri)) { return Result.err(gltfFailure(GltfError.Unsupported, source, path, "", MESHOPT_CAUSE)); }
+	}
 	const embedded: boolean =
 		!isNull(uri) && uri.kind == JsonKind.String && uri.strVal.startsWith("data:");
 	let bytes: Vec<uint8> = [];
@@ -1757,10 +1879,12 @@ function sharedSampling(
 		const mipped: boolean = textures[index].mipFilter != TextureMipFilter.None;
 		const sampling: Sampling = {
 			filter: textures[index].filter,
+			minFilter: textures[index].minFilter,
 			wrap: textures[index].wrap,
 			mipFilter: mipped ? textures[index].mipFilter : shared.mipFilter,
 		};
-		if (found && (sampling.filter != shared.filter || sampling.wrap != shared.wrap)) {
+		if (found && (sampling.filter != shared.filter || sampling.minFilter != shared.minFilter ||
+			sampling.wrap != shared.wrap)) {
 			return Result.err(GltfError.UnsupportedSampler);
 		}
 		shared = sampling;
@@ -1772,6 +1896,7 @@ function sharedSampling(
 function whiteFor(ref data: GltfData, ref whites: Vec<int32>, sampling: Sampling): int32 {
 	for (const index of whites) {
 		if (data.textures[index].filter == sampling.filter
+			&& data.textures[index].minFilter == sampling.minFilter
 			&& data.textures[index].wrap == sampling.wrap
 			&& data.textures[index].mipFilter == sampling.mipFilter) {
 			return index;
@@ -1779,7 +1904,8 @@ function whiteFor(ref data: GltfData, ref whites: Vec<int32>, sampling: Sampling
 	}
 	const index: int32 = data.textures.length as int32;
 	data.textures.push({
-		pixels: [WHITE_TEXEL], width: 1, height: 1, filter: sampling.filter, wrap: sampling.wrap,
+		pixels: [WHITE_TEXEL], width: 1, height: 1, filter: sampling.filter, minFilter: sampling.minFilter,
+		wrap: sampling.wrap,
 		mipFilter: sampling.mipFilter,
 	});
 	whites.push(index);
@@ -2044,11 +2170,7 @@ function loadPbr(
 	}
 	const metallic: float32 = try pbrFactor(pbr, "metallicFactor", cause);
 	const roughness: float32 = try pbrFactor(pbr, "roughnessFactor", cause);
-	if (roughness == 0.0) {
-		cause = "roughnessFactor 0 has no response in the direct BRDF (pbrBlock refuses it)";
-		return Result.err(GltfError.UnsupportedMaterial);
-	}
-	return Result.ok({ metallic: metallic, roughness: roughness });
+	return Result.ok({ metallic: metallic, roughness: Math.max(roughness, MIN_ROUGHNESS) });
 }
 
 function loadOcclusion(
@@ -2305,10 +2427,13 @@ function decodeGltf(
 			if (name.kind != JsonKind.String || (name.strVal != "KHR_texture_transform"
 				&& name.strVal != "KHR_materials_emissive_strength"
 				&& name.strVal != "KHR_materials_unlit"
-				&& name.strVal != "EXT_texture_webp")) {
+				&& name.strVal != "EXT_texture_webp"
+				&& name.strVal != "KHR_mesh_quantization"
+				&& (meshoptDecoder() === null || !isMeshopt(name.strVal)))) {
 				return Result.err(gltfFailure(GltfError.Unsupported, source,
 					`$.extensionsRequired[${i}]`, name.asString(),
-					name.asString() == BASIS_TEXTURES ? BASIS_CAUSE : ""));
+					name.asString() == BASIS_TEXTURES ? BASIS_CAUSE :
+						(isMeshopt(name.asString()) ? MESHOPT_CAUSE : "")));
 			}
 		}
 	}
@@ -2355,6 +2480,7 @@ function decodeGltf(
 			"a buffer view names a missing buffer or reaches past its end"));
 	}
 	let accessorViews: Vec<GltfAccessorView> = move viewRead.value;
+	const _unpacked = try unpackViews(views, source, accessorBuffers, accessorViews);
 	const samplerArray: JsonValue = arrayOf(root, "samplers");
 	let samplers: Vec<Sampling> = [];
 	for (let i = 0; i < countOf(samplerArray); i++) {
@@ -2398,7 +2524,8 @@ function decodeGltf(
 		textureImages.push(image.entry);
 		data.textures.push({
 			pixels: image.pixels.pixels, width: image.pixels.width, height: image.pixels.height,
-			filter: texture.value.sampling.filter, wrap: texture.value.sampling.wrap,
+			filter: texture.value.sampling.filter, minFilter: texture.value.sampling.minFilter,
+			wrap: texture.value.sampling.wrap,
 			mipFilter: texture.value.sampling.mipFilter,
 		});
 	}
@@ -2731,6 +2858,8 @@ export function bufferUris(document: GltfDocument): string[] {
 	const buffers: JsonValue = arrayOf(document.root, "buffers");
 	if (isNull(buffers) || buffers.kind != JsonKind.Array) { return uris; }
 	for (let i = 0; i < countOf(buffers); i++) {
+		// Nothing reads a fallback once its views are decoded (PlayCanvas meshopt-compression.js:28-33).
+		if (meshoptDecoder() !== null && isFallback(buffers.at(i))) { continue; }
 		const uri: JsonValue = fieldOf(buffers.at(i), "uri");
 		if (isNull(uri) || uri.kind != JsonKind.String || uri.strVal.startsWith("data:")) { continue; }
 		if (!uris.includes(uri.strVal)) { uris.push(uri.strVal); }

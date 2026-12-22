@@ -471,7 +471,7 @@ export function addGltfAssets(
 		const added: Result<TextureId, TextureUploadError> = image === null
 			? addTexture(context, texture)
 			: addImageTexture(context, image, texture.filter, texture.wrap, texture.mipFilter,
-				texture.dataTexels, true);
+				texture.dataTexels, true, texture.minFilter);
 		if (!added.ok) { return undone(context, assets, GltfSceneError.TextureRefused); }
 		assets.textures.push(added.value);
 	}

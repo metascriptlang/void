@@ -251,7 +251,7 @@ test "loadGlb reads the same document from a binary container" {
 	assert loadGlb(glbOf(documentOf(texturedParts()), buffer, trailing)).ok;
 }
 
-test "a sampler maps to one filter and one wrap, a mipmap min filter to its base" {
+test "a sampler maps to its filters and one wrap, a mipmap min filter to its base" {
 	const absent = loaded({ ...texturedParts(), textures: "{\"source\":0}" });
 	assert absent.ok;
 	if (absent.ok) {
@@ -260,7 +260,16 @@ test "a sampler maps to one filter and one wrap, a mipmap min filter to its base
 	}
 	const trilinear = samplingOf("{\"magFilter\":9729,\"minFilter\":9987}");
 	assert trilinear.ok;
-	if (trilinear.ok) { assert trilinear.value.textures[0].filter == FilterMode.Linear; }
+	if (trilinear.ok) {
+		assert trilinear.value.textures[0].filter == FilterMode.Linear && trilinear.value.textures[0].minFilter === null;
+	}
+	const duck = samplingOf("{\"magFilter\":9729,\"minFilter\":9986}");
+	assert duck.ok;
+	if (duck.ok) {
+		assert duck.value.textures[0].filter == FilterMode.Linear;
+		assert duck.value.textures[0].minFilter == FilterMode.Nearest;
+		assert duck.value.textures[0].mipFilter == TextureMipFilter.Linear;
+	}
 	const minOnly = samplingOf("{\"minFilter\":9986,\"wrapS\":33648,\"wrapT\":33648}");
 	assert minOnly.ok;
 	if (minOnly.ok) {
@@ -271,7 +280,6 @@ test "a sampler maps to one filter and one wrap, a mipmap min filter to its base
 	assert noFilters.ok;
 	if (noFilters.ok) { assert noFilters.value.textures[0].filter == FilterMode.Linear; }
 	for (const sampler of [
-		"{\"magFilter\":9728,\"minFilter\":9729}",
 		"{\"wrapS\":33071,\"wrapT\":10497}",
 		"{\"magFilter\":9984}",
 		"{\"minFilter\":1234}",

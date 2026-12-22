@@ -104,7 +104,7 @@ test "loadImage of a missing file is a failed entry that names why" {
 when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
 	import { openTestDevice, closeTestDevice } from "./drawHelpers";
 	import {
-		DrawContext, addImageTexture, closeContext, imagesArrived, releaseTexture, takeArrivedImages, textureReady,
+		DrawContext, addImageTexture, addTexture, closeContext, imagesArrived, releaseTexture, takeArrivedImages, textureReady,
 	} from "../void3d/draw";
 	import { TextureUploadError } from "../void3d/texture";
 	import { FilterMode, Wrap } from "../gpu/state";
@@ -150,6 +150,26 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert core.needsFrame();
 		takeArrivedImages(context);
 		assert !core.needsFrame();
+	}
+
+	test "a texture read one way larger and another smaller has a sampler of both filters" {
+		openTestDevice();
+		defer closeTestDevice();
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const same = addTexture(context, {
+			pixels: [0xFFFFFFFF as uint32], width: 1, height: 1, filter: FilterMode.Linear, wrap: Wrap.Repeat,
+		});
+		assert same.ok && context.mipSamplers.length == 0;
+		const apart = addTexture(context, {
+			pixels: [0xFFFFFFFF as uint32], width: 1, height: 1, filter: FilterMode.Linear,
+			minFilter: FilterMode.Nearest, wrap: Wrap.Repeat,
+		});
+		assert apart.ok && context.mipSamplers.length == 1;
+		const sampling = context.mipSamplers[0].sampling;
+		assert sampling.magFilter == FilterMode.Linear && sampling.minFilter == FilterMode.Nearest;
+		if (same.ok) { assert releaseTexture(context, same.value).ok; }
+		if (apart.ok) { assert releaseTexture(context, apart.value).ok; }
+		closeContext(context);
 	}
 
 	class SlowImage extends ImageEntry {
