@@ -195,6 +195,12 @@ async function run(backend) {
 			if (await evaluate(s, released[api(backend)](id))) console.log(`PASS ${backend} ${id} stop releases the context`);
 			else fail(`${id} stop still holds the canvas context`);
 		}
+		if (!backend.startsWith('js-')) {
+			for (const font of ['default', 'loaded']) {
+				if (s.logs.includes(`views: ${font} font measured true`)) console.log(`PASS ${backend} a view measures text in the ${font} font`);
+				else fail(`a view did not measure text in the ${font} font: ${s.logs.filter((line) => line.startsWith('views:')).join('; ') || 'nothing logged'}`);
+			}
+		}
 	} finally {
 		for (const line of s.logs) {
 			if (/^(EXCEPTION|Aborted|void)/.test(line)) fail(`page logged: ${line}`);
