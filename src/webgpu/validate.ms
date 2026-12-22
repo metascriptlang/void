@@ -646,6 +646,10 @@ export function textureRefusal(descriptor: GPUTextureDescriptor, limits: GPUSupp
 		return "a multisampled texture must be a RENDER_ATTACHMENT";
 	}
 	if (volume && isDepthFormat(descriptor.format)) { return "WebGPU allows a depth or stencil format only on a 2d texture"; }
+	const transient = GPUTextureUsage.TRANSIENT_ATTACHMENT as int32;
+	if ((descriptor.usage & transient) != 0 && (volume || descriptor.usage != (transient | (GPUTextureUsage.RENDER_ATTACHMENT as int32)))) {
+		return "GPUTextureUsage TRANSIENT_ATTACHMENT combines only with RENDER_ATTACHMENT, on a 2d texture";
+	}
 	return "";
 }
 
@@ -1444,6 +1448,7 @@ export struct AttachmentFacts {
 	depth: boolean;
 	stencil: boolean;
 	renderable: boolean;
+	transient: boolean;
 	single: boolean;
 	volume: boolean;
 	baseMip: int32;
@@ -1465,6 +1470,7 @@ export function attachmentFactsOf(view: ViewRecord, texture: TextureRecord): Att
 		depth: isDepthFormat(texture.format),
 		stencil: isStencilFormat(texture.format),
 		renderable: (texture.usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) != 0,
+		transient: (texture.usage & (GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) != 0,
 		single: view.attachable,
 		volume: view.dimension == "3d",
 		baseMip: view.baseMip,
@@ -1478,10 +1484,19 @@ export function attachmentFactsOf(view: ViewRecord, texture: TextureRecord): Att
 @inline function mipWidth(view: AttachmentFacts): int32 { return Math.max(1, view.width >> view.baseMip); }
 @inline function mipHeight(view: AttachmentFacts): int32 { return Math.max(1, view.height >> view.baseMip); }
 
+// Dawn's rule (CommandEncoder.cpp:735-748, :848-870 @465f8e5): a transient attachment has no memory
+// for a pass to load from or store to.
+function transientOpsRefusal(member: string, transient: boolean, load: string | null, store: string | null): string {
+	if (!transient || (load == "clear" && store == "discard")) { return ""; }
+	return `${member} is a TRANSIENT_ATTACHMENT, which a pass clears and discards`;
+}
+
 function colorAttachmentRefusal(i: int32, descriptor: GPURenderPassDescriptor, view: AttachmentFacts, resolve: AttachmentFacts): string {
 	if (view.depth || !view.renderable) { return `colorAttachments[${i}].view is not a color RENDER_ATTACHMENT`; }
 	const single = singleSubresourceRefusal(i, "view", view.single);
 	if (single != "") { return single; }
+	const transient = transientOpsRefusal(`colorAttachments[${i}].view`, view.transient, descriptor.colorAttachments[i].loadOp, descriptor.colorAttachments[i].storeOp);
+	if (transient != "") { return transient; }
 	const slice = descriptor.colorAttachments[i].depthSlice;
 	const slices = view.volume ? depthSliceRefusal(i, slice, Math.max(1, view.layers >> view.baseMip), view.baseMip, view.texture) : noDepthSliceRefusal(i, slice);
 	if (slices != "" || descriptor.colorAttachments[i].resolveTarget.id == 0) { return slices; }
@@ -1489,7 +1504,7 @@ function colorAttachmentRefusal(i: int32, descriptor: GPURenderPassDescriptor, v
 	if (resolveSingle != "") { return resolveSingle; }
 	const sizes = resolveTargetRefusal(i, view.sampleCount, view.width, view.height, mipWidth(resolve), mipHeight(resolve));
 	if (sizes != "") { return sizes; }
-	if (resolve.sampleCount != 1 || resolve.depth || !resolve.renderable) {
+	if (resolve.sampleCount != 1 || resolve.depth || !resolve.renderable || resolve.transient) {
 		return `colorAttachments[${i}].resolveTarget needs a single-sample color RENDER_ATTACHMENT`;
 	}
 	return "";
@@ -1525,6 +1540,11 @@ export function renderPassRefusal(descriptor: GPURenderPassDescriptor, facts: Re
 		if (!view.depth || !view.renderable) { return "depthStencilAttachment.view is not a depth RENDER_ATTACHMENT"; }
 		const stencilOps = stencilOpsRefusal(descriptor.depthStencilAttachment.stencilLoadOp, descriptor.depthStencilAttachment.stencilStoreOp, view.stencil);
 		if (stencilOps != "") { return stencilOps; }
+		const depth = descriptor.depthStencilAttachment;
+		const transient = transientOpsRefusal("depthStencilAttachment.view", view.transient, depth.depthLoadOp, depth.depthStoreOp);
+		if (transient != "") { return transient; }
+		const transientStencil = transientOpsRefusal("depthStencilAttachment.view", view.transient && view.stencil, depth.stencilLoadOp, depth.stencilStoreOp);
+		if (transientStencil != "") { return transientStencil; }
 		const single = singleSubresourceRefusal(-1, "view", view.single);
 		if (single != "") { return single; }
 		const extent = passExtentRefusal(width, height, mipWidth(view), mipHeight(view));

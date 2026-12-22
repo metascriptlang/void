@@ -1029,7 +1029,8 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	if (sampleCount != 1 && sampleCount != 4) {
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
 	}
-	const usage = texture.usage;
+	// Not every browser knows the bit, and leaving it off changes only the memory the texture takes.
+	const usage = texture.usage & ~(GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
 	const attachment = has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	if (sampleCount > 1 && has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { stop("a multisampled texture cannot be STORAGE_BINDING"); }
 	if (attachment && info.native == FORMAT_RG11B10_UFLOAT && wgHasFeature(FEATURE_RG11B10_UFLOAT_RENDERABLE) == 0) {

@@ -322,6 +322,7 @@ const COPY_DST = GPUBufferUsage.COPY_DST as int32;
 const VERTEX = GPUBufferUsage.VERTEX as int32;
 const STORAGE = GPUBufferUsage.STORAGE as int32;
 const ATTACHMENT = GPUTextureUsage.RENDER_ATTACHMENT as int32;
+const TRANSIENT = GPUTextureUsage.TRANSIENT_ATTACHMENT as int32;
 const SAMPLED = GPUTextureUsage.TEXTURE_BINDING as int32;
 const RENDER_STAGES = (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32);
 
@@ -531,6 +532,52 @@ test "a multisampled texture is a single-mip single-layer 2d render attachment" 
 	t.size.depthOrArrayLayers = 1;
 	t.mipLevelCount = 2;
 	assert textureRefusal(t, limits) == "WebGPU allows a multisampled texture only as a 2d texture with one mip level and one array layer";
+}
+
+test "a transient attachment is a 2d render attachment and nothing else" {
+	const limits = smallLimits();
+	const refused = "GPUTextureUsage TRANSIENT_ATTACHMENT combines only with RENDER_ATTACHMENT, on a 2d texture";
+	let t = texture(16, 16, 1);
+	t.usage = ATTACHMENT | TRANSIENT;
+	assert textureRefusal(t, limits) == "";
+	t.sampleCount = 4;
+	assert textureRefusal(t, limits) == "";
+	t.sampleCount = 1;
+	t.usage = TRANSIENT;
+	assert textureRefusal(t, limits) == refused;
+	t.usage = ATTACHMENT | TRANSIENT | (GPUTextureUsage.TEXTURE_BINDING as int32);
+	assert textureRefusal(t, limits) == refused;
+	t.usage = ATTACHMENT | TRANSIENT;
+	t.dimension = "3d";
+	assert textureRefusal(t, limits) == refused;
+}
+
+test "a pass clears and discards a transient attachment, and never resolves into one" {
+	const colorRefused = "colorAttachments[0].view is a TRANSIENT_ATTACHMENT, which a pass clears and discards";
+	const depthRefused = "depthStencilAttachment.view is a TRANSIENT_ATTACHMENT, which a pass clears and discards";
+	let descriptor = colorPass();
+	let facts = onePass({ ...colorTarget(16, 16, 4), transient: true });
+	descriptor.colorAttachments[0].loadOp = "clear";
+	descriptor.colorAttachments[0].storeOp = "store";
+	assert renderPassRefusal(descriptor, facts) == colorRefused;
+	descriptor.colorAttachments[0].storeOp = "discard";
+	assert renderPassRefusal(descriptor, facts) == "";
+	descriptor.colorAttachments[0].loadOp = "load";
+	assert renderPassRefusal(descriptor, facts) == colorRefused;
+	descriptor.colorAttachments[0].loadOp = "clear";
+	descriptor.colorAttachments[0].resolveTarget = { id: 3 };
+	facts.resolves[0] = { ...colorTarget(16, 16, 1), transient: true };
+	assert renderPassRefusal(descriptor, facts) == "colorAttachments[0].resolveTarget needs a single-sample color RENDER_ATTACHMENT";
+	facts.resolves[0].transient = false;
+	descriptor.depthStencilAttachment = {
+		view: { id: 2 }, depthLoadOp: "clear", depthStoreOp: "store", stencilLoadOp: "clear", stencilStoreOp: "discard",
+	};
+	facts.depth = { ...colorTarget(16, 16, 4), depth: true, stencil: true, transient: true };
+	assert renderPassRefusal(descriptor, facts) == depthRefused;
+	descriptor.depthStencilAttachment.depthStoreOp = "discard";
+	assert renderPassRefusal(descriptor, facts) == "";
+	descriptor.depthStencilAttachment.stencilStoreOp = "store";
+	assert renderPassRefusal(descriptor, facts) == depthRefused;
 }
 
 test "a depth or stencil format is a 2d texture only" {

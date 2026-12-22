@@ -432,7 +432,7 @@ function placeBuffer(ref r: VulkanResources, native: uint64, kind: MemoryKind): 
 	return Result.ok(placed);
 }
 
-function placeImage(ref r: VulkanResources, native: uint64): Result<MemoryAllocation, ResourceError> {
+function placeImage(ref r: VulkanResources, native: uint64, kind: MemoryKind): Result<MemoryAllocation, ResourceError> {
 	let size: uint64 = 0;
 	let alignment: uint64 = 0;
 	let typeBits: uint32 = 0;
@@ -442,7 +442,7 @@ function placeImage(ref r: VulkanResources, native: uint64): Result<MemoryAlloca
 		size: size,
 		alignment: alignment,
 		typeBits: typeBits,
-		kind: MemoryKind.DeviceLocal,
+		kind: kind,
 		tiling: Tiling.Optimal,
 		dedication: dedicationOf(dedication),
 		owner: { buffer: 0, image: native },
@@ -592,7 +592,8 @@ function createImage(
 		cubeCompatible(volume, texture.width, texture.height, layers, texture.sampleCount) ? IMAGE_CREATE_CUBE_COMPATIBLE : 0,
 		native,
 	));
-	const placed = placeImage(r, native);
+	const transient = has(texture.usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
+	const placed = placeImage(r, native, transient ? MemoryKind.LazilyAllocated : MemoryKind.DeviceLocal);
 	if (!placed.ok) {
 		vulkanImageDestroy(native);
 		return Result.err(placed.error);
@@ -600,9 +601,13 @@ function createImage(
 	const rest = textureRest(texture.usage, info.aspect);
 	let initialized = checked(streamOpen(r.commandQueue));
 	if (initialized.ok) {
-		initTexture(r.queue, native, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
+		if (transient) {
+			initTexture(r.queue, native, rest, rest.stages, rest.access, rest.layout);
+		} else {
+			initTexture(r.queue, native, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
+		}
 		let zeroed = flushTracker(r.queue);
-		if (zeroed.ok) { zeroed = checked(vulkanImageZero(native, rest.aspect)); }
+		if (zeroed.ok && !transient) { zeroed = checked(vulkanImageZero(native, rest.aspect)); }
 		initialized = queued(r, zeroed);
 	}
 	if (!initialized.ok) {
@@ -713,7 +718,8 @@ function sizeCanvas(ref r: VulkanResources, width: int32, height: int32): Result
 	if (r.canvasExtent.width == width && r.canvasExtent.height == height) { return Result.ok(null); }
 	retireCanvas(r);
 	if (r.swapchainDepth != 0) {
-		const record = textureRecords.record(r.swapchainDepth);
+		let record = textureRecords.record(r.swapchainDepth);
+		record.usage |= GPUTextureUsage.TRANSIENT_ATTACHMENT as int32;
 		const t = slotOf(r.swapchainDepth);
 		const image = try createImage(r, r.textures[t].info, record);
 		r.textures[t] = image;

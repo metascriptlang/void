@@ -5,6 +5,7 @@ import {
 	GPUBufferUsage,
 	GPUCommandEncoder,
 	GPUDevice,
+	GPUExtent3D,
 	GPUMapMode,
 	GPURenderPassDescriptor,
 	GPURenderPipeline,
@@ -305,6 +306,52 @@ test "a 4x multisampled target resolves into its single-sample resolve target" {
 	const pixels = drawTriangle(device, 4, 0);
 	assert pixel(pixels, 0, 0) == BLUE;
 	assert pixel(pixels, 32, 32) == RED;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "two passes draw through one transient multisampled colour and depth, and only the resolve keeps their picture" {
+	const device = openDevice();
+	const attachment = (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
+	const size = { width: SIZE, height: SIZE, depthOrArrayLayers: 1 } as GPUExtent3D;
+	const colour = device.createTexture({ label: "transient colour", size: size, format: "rgba8unorm", usage: attachment, sampleCount: 4 });
+	const depth = device.createTexture({ label: "transient depth", size: size, format: "depth32float", usage: attachment, sampleCount: 4 });
+	const module = flatShader(device);
+	let flat: GPURenderPipelineDescriptor = { label: "flat over depth" };
+	flat.vertex.module = module;
+	flat.vertex.buffers[0].arrayStride = 8;
+	flat.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
+	flat.fragment.module = module;
+	flat.fragment.targets[0].format = "rgba8unorm";
+	flat.multisample.count = 4;
+	flat.depthStencil.format = "depth32float";
+	flat.depthStencil.depthCompare = "less";
+	flat.depthStencil.depthWriteEnabled = true;
+	const pipeline = device.createRenderPipeline(flat);
+	const group = uniformGroup(device, pipeline, colourUniforms(device));
+	const vertices = vertexBuffer(device, 24);
+	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
+	device.queue.writeBuffer(vertices, 0, triangle);
+	const kept: Vec<GPUTexture> = [colourTarget(device, 1), colourTarget(device, 1)];
+	const encoder = device.createCommandEncoder();
+	for (let i = 0; i < 2; i++) {
+		let descriptor = clearingPass(colour.createView({ label: null }), kept[i].createView({ label: null }));
+		descriptor.colorAttachments[0].storeOp = "discard";
+		descriptor.depthStencilAttachment = {
+			view: depth.createView({ label: null }), depthClearValue: 1.0, depthLoadOp: "clear", depthStoreOp: "discard",
+		};
+		const pass = encoder.beginRenderPass(descriptor);
+		pass.setPipeline(pipeline);
+		pass.setVertexBuffer(0, vertices, 0);
+		const offsets: Vec<uint32> = [(i * 256) as uint32];
+		pass.setBindGroup(GPU_UNIFORM_GROUP, group, offsets);
+		pass.draw(3, 1, 0, 0);
+		pass.end();
+	}
+	device.queue.submit(encoder.finish());
+	const first = readTexture(device, kept[0]);
+	const second = readTexture(device, kept[1]);
+	assert pixel(first, 0, 0) == BLUE && pixel(first, 32, 32) == RED;
+	assert pixel(second, 0, 0) == BLUE && pixel(second, 32, 32) == GREEN;
 	assert validationErrorsAfterClose(device) == 0;
 }
 

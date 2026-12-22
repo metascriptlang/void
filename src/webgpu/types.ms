@@ -62,6 +62,7 @@ export enum GPUTextureUsage {
 	TEXTURE_BINDING = 0x4,
 	STORAGE_BINDING = 0x8,
 	RENDER_ATTACHMENT = 0x10,
+	TRANSIENT_ATTACHMENT = 0x20,
 }
 
 export enum GPUShaderStage {

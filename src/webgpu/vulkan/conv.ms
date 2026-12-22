@@ -128,11 +128,13 @@ export function imageUsageBits(usage: int32, depth: boolean): uint32 {
 	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= 0x4; }
 	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= 0x8; }
 	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { flags |= (depth ? 0x20 : 0x10) as uint32; }
+	if (has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) { flags |= 0x40; }
 	return flags;
 }
 
 export function imageUsageFlags(usage: int32, depth: boolean): uint32 {
-	return imageUsageBits(usage, depth) | TRANSFER_DST;
+	const flags = imageUsageBits(usage, depth);
+	return has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32) ? flags : flags | TRANSFER_DST;
 }
 
 export function bufferMemoryKind(usage: int32): MemoryKind {
