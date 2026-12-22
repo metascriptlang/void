@@ -31,7 +31,7 @@ function hasTag(bytes: uint8[], at: int32, tag: string): boolean {
 
 // WebPDecodeRGBA for a file that starts with RIFF and WEBP.
 export function decodeWebp(file: Readonly<Span<uint8>>): Result<Pixels, string> {
-	const bytes: uint8[] = [...file];
+	const bytes: uint8[] = file.slice();
 	const length = bytes.length;
 	if (length < RIFF_HEADER_SIZE + CHUNK_HEADER_SIZE) { return Result.err("truncated WebP"); }
 	const riffSize = le32(bytes, TAG_SIZE);

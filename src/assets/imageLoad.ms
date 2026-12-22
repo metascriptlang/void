@@ -1,11 +1,12 @@
 // Void Asset — images decoded from loaded files (loader/file.ms): one entry per URL. In a browser
 // the page decodes (three.js ImageBitmapLoader) and the entry names an external image for
-// GPUQueue.copyExternalImageToTexture; natively the entry holds the decoded pixels. An image inside
+// GPUQueue.copyExternalImageToTexture; natively the pool decodes, as Bevy's load task does
+// (server/mod.rs:418 @451aa55b1), and the entry holds the pixels. An image inside
 // a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { FileEntry, loadFile, outdateFile, prefetchFile, releaseFile } from "../loader/file";
-import { ImageError } from "./imageTypes";
+import { ImageError, Pixels } from "./imageTypes";
 
 // Flutter's ImageCache default (image_cache.dart:19).
 const IDLE_IMAGE_BYTES: int64 = 104857600;
@@ -16,6 +17,10 @@ when (emcc) {
 	import { voidExternalImageWidth, voidExternalImageHeight } from "../webgpu/externalImage.h";
 } else {
 	import { decodeImage } from "./image";
+
+	function copyOf(bytes: Readonly<Span<uint8>>, start: int32, length: int32): uint8[] {
+		return length == WHOLE_FILE ? bytes.slice() : bytes.slice(start, start + length);
+	}
 }
 
 export class ImageEntry extends LoadEntry {
@@ -26,6 +31,8 @@ export class ImageEntry extends LoadEntry {
 	private file: FileEntry | null = null;
 	private offset: int32 = 0;
 	private length: int32 = WHOLE_FILE;
+	private decoding: boolean = false;
+	private decoded: Result<Pixels, ImageError> | null = null;
 
 	constructor(url: string) { super(url); }
 
@@ -42,9 +49,10 @@ export class ImageEntry extends LoadEntry {
 	}
 
 	settle(): void {
+		if (this.decoding) { this.takeDecoded(); return; }
 		const file = this.file;
 		if (file === null) { return; }
-		const arrived = file.loadState();
+		const arrived = file.stateNow();
 		if (arrived == LoadState.Pending) { return; }
 		if (arrived == LoadState.Failed) {
 			this.error = file.error;
@@ -62,29 +70,42 @@ export class ImageEntry extends LoadEntry {
 					this.state = LoadState.Failed;
 				}
 			} else {
-				const held = file.bytes();
-				const decoded = decodeImage(
-					this.length == WHOLE_FILE ? held : held.subarray(this.offset, this.offset + this.length));
-				if (decoded.ok) {
-					this.pixels = decoded.value.pixels;
-					this.width = decoded.value.width;
-					this.height = decoded.value.height;
-					this.state = LoadState.Ready;
-				} else {
-					this.error = decoded.error == ImageError.UnknownFormat ? "not a PNG, JPEG or WebP" : "undecodable";
-					this.state = LoadState.Failed;
-				}
+				this.decodeOnPool(copyOf(file.bytes(), this.offset, this.length));
 			}
 		}
 		this.letGoOfFile();
 	}
 
-	hurry(): void {
-		const file = this.file;
-		if (file !== null && file.loadState() == LoadState.Pending) { file.hurry(); }
+	// The task has a copy of its own, since the file's other holders share its bytes.
+	private async decodeOnPool(own: uint8[]): Promise<void> {
+		when (!emcc) {
+			this.decoding = true;
+			this.decoded = await spawn((): Result<Pixels, ImageError> => decodeImage(own));
+		}
 	}
 
-	pendingProgress(): float32 { return this.file?.progress() ?? 0.0; }
+	private takeDecoded(): void {
+		const decoded = this.decoded;
+		if (decoded === null) { return; }
+		this.decoding = false;
+		this.decoded = null;
+		if (decoded.ok) {
+			this.pixels = decoded.value.pixels;
+			this.width = decoded.value.width;
+			this.height = decoded.value.height;
+			this.state = LoadState.Ready;
+		} else {
+			this.error = decoded.error == ImageError.UnknownFormat ? "not a PNG, JPEG or WebP" : "undecodable";
+			this.state = LoadState.Failed;
+		}
+	}
+
+	hurry(): void {
+		const file = this.file;
+		if (file !== null && file.stateNow() == LoadState.Pending) { file.hurry(); }
+	}
+
+	pendingProgress(): float32 { return this.decoding ? 1.0 : this.file?.progressNow() ?? 0.0; }
 
 	letGo(): void { images.release(this); }
 

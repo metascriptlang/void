@@ -458,7 +458,7 @@ class PngDecoder {
 	failure: Failure = new Failure();
 
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
-		this.bytes = [...bytes];
+		this.bytes = bytes.slice();
 		this.maxSide = maxSide;
 	}
 }

@@ -85,7 +85,8 @@ test "an image loads from a data: URL as from a path" {
 	await settled(file);
 	const bytes = file.bytes();
 	const spelled = loadImage("data:image/png;base64," + bytes.toStringEncoded("base64", 0.0, bytes.length as float64));
-	assert spelled.loadState() == LoadState.Ready && spelled.width == 2 && spelled.pixels[1] == (0x8000FF00 as uint32);
+	await settled(spelled);
+	assert spelled.state == LoadState.Ready && spelled.width == 2 && spelled.pixels[1] == (0x8000FF00 as uint32);
 	spelled.releaseImage();
 	releaseFile(file);
 }

@@ -72,6 +72,7 @@ export function imageTexture(entry: ImageEntry): Result<ImageTexture, ImageTextu
 	});
 	if (pending) {
 		entry.whenSettled((): void => {
+			if (entry.loadState() == LoadState.Failed) { console.error(`void2d: ${entry.url} did not load (${entry.error}); it stays clear`); }
 			if (entry.loadState() == LoadState.Ready && !texture.isClosed()) { texture.resize(entry.width, entry.height); }
 		});
 		return Result.ok(new ImageTexture(entry.holdImage(), texture));

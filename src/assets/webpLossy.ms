@@ -38,7 +38,7 @@ const I4_AC: int32 = 3 * TYPE_PROBAS;
 
 const BANDS: readonly int32[] = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0];
 const ZIGZAG: readonly int32[] = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
-const LARGE_VALUE_PROBAS: readonly (readonly uint8[])[] = [
+const LARGE_VALUE_PROBAS: Readonly<(readonly uint8[])[]> = [
 	[173, 148, 140],
 	[176, 155, 140, 135],
 	[180, 157, 141, 134, 130],
