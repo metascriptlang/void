@@ -4,7 +4,7 @@
 // ascending order with touching and near ranges merged, and a grown buffer is written whole. On Vulkan, whose
 // range writes are not pinned yet, every edit writes the whole stream and draws the same pixels.
 
-import { doorSetup, doorSubmitFrame, doorReadTexture } from "../../src/gpu/doorGpu";
+import { doorSubmitFrame, doorReadTexture } from "../../src/gpu/doorGpu";
 import { RenderTarget } from "../../src/gpu/target";
 import { PixelFormat } from "../../src/gpu/door";
 import { Scene2D, NodeRef } from "../../src/void2d/node";
@@ -12,23 +12,7 @@ import { create, add, prepare, drawTarget, close } from "../../src/void2d/scene"
 import { setup2d, frameEnd, uploadBytes, uploadCount } from "../../src/void2d/draw";
 import { rgba, Color } from "../../src/void2d/types";
 import { UI_STRIDE } from "../../src/void2d/instanceLayout";
-
-when (voidDummy) {
-} else when (voidVulkan) {
-	import {
-		vulkanAdapterSelect,
-		vulkanDeviceCreate,
-		vulkanError,
-		vulkanInstanceCreate,
-		vulkanLoaderOpen,
-	} from "../../src/webgpu/vulkan/vulkan.h";
-} else when (windows) {
-	import { doorSetupWith } from "../../src/gpu/doorGpu.ms";
-	import { D3D12_DEBUG_LAYER } from "../../src/test/d3d12DebugLayer";
-} else when (macos) {
-	import { metalSystemDevice } from "../../src/test/metalDevice.h";
-	@compile("../../src/test/metalDevice.m");
-}
+import { closeTestDevice, openTestDevice } from "../../src/test/drawHelpers";
 
 const W: int32 = 128;
 const H: int32 = 96;
@@ -38,22 +22,6 @@ const BOX: float32 = 6.0;
 const STEP: int32 = 8;
 const OLD: Color = rgba(0.2, 0.7, 0.4, 1.0);
 const NEW: Color = rgba(1.0, 0.0, 0.0, 1.0);
-
-function setupDevice(): void {
-	when (voidDummy) {
-		doorSetup(null, null, 2, PixelFormat.Depth as int32, 1);
-	} else when (voidVulkan) {
-		if (vulkanLoaderOpen() != 0 || vulkanInstanceCreate() != 0 || vulkanAdapterSelect(2, 0) != 0 || vulkanDeviceCreate() != 0) {
-			console.log(`dirtyUiUpload: ${(vulkanError() as string)}`);
-			unreachable;
-		}
-		doorSetup(null, null, 2, 0, 1);
-	} else when (windows) {
-		doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
-	} else when (macos) {
-		doorSetup(metalSystemDevice(), null, 2, 0, 1);
-	}
-}
 
 function frame(s: Scene2D, target: RenderTarget): void {
 	s.prepare(W as float32, H as float32, 1.0);
@@ -81,7 +49,8 @@ function pixelOf(target: RenderTarget, index: int32): uint32 {
 }
 
 test "an edited UI instance uploads its own bytes, and touching edits merge into one write" {
-	setupDevice();
+	openTestDevice();
+	defer closeTestDevice();
 	setup2d();
 	const target = RenderTarget.allocate(W, H, PixelFormat.Rgba8, true);
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
@@ -135,7 +104,8 @@ test "an edited UI instance uploads its own bytes, and touching edits merge into
 }
 
 test "dirty ranges a few instances apart upload as one write over the clean instances between them" {
-	setupDevice();
+	openTestDevice();
+	defer closeTestDevice();
 	setup2d();
 	const target = RenderTarget.allocate(W, H, PixelFormat.Rgba8, true);
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
