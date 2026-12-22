@@ -23,7 +23,7 @@ import {
 	targetArms,
 	wordsBase64,
 } from "./descriptor";
-import { readFileBytes } from "std/fs";
+import { readPublished } from "./cacheScratch";
 import { dxbcStage, findFxc } from "./dxbcCache";
 import { shaderBytecodeFromBase64 } from "./dxbc";
 import { metalFlags, metallibStage } from "./metallibCache";
@@ -477,7 +477,7 @@ export macro shaderBuild(
 			const found = stageBlob(arm.language, stage, code, s.entryPoint, fxc);
 			if (found.error != "") { refused(found.error); }
 			if (found.path != "") {
-				const blob = readFileBytes(found.path);
+				const blob = readPublished(found.path);
 				if (!blob.ok) { refused(stage + " bytecode " + found.path + " did not read: " + blob.error.message); }
 				return bytesBase64(blob.value);
 			}
