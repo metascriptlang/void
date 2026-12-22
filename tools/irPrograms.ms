@@ -329,7 +329,10 @@ function keep(path: string, text: string): void {
 	if (!writeFile(path, text).ok) { fail("cannot write " + path); }
 }
 
-function keepStage(path: string, language: string, words: uint32[], code: string): void {
+let stages: string = "out/irPrograms";
+
+function keepStage(name: string, language: string, words: uint32[], code: string): void {
+	const path = `${stages}/${name}`;
 	if (language != "spirv") { keep(path, code); return; }
 	if (!writeFileBytes(path, spirvFile(words)).ok) { fail("cannot write " + path); }
 }
@@ -559,12 +562,12 @@ function moduleText(
 				fail(program.name + " " + language + ": " + printed.refusal);
 			}
 			if (!withoutStorage && program.compute != "") {
-				keepStage("out/irPrograms/" + program.name + computeFile(language), language, printed.computeWords, printed.computeCode);
+				keepStage(program.name + computeFile(language), language, printed.computeWords, printed.computeCode);
 				counts.printed += 1;
 			} else if (!withoutStorage) {
 				const files = stageFiles(language);
-				keepStage("out/irPrograms/" + program.name + files[0], language, printed.vertexWords, printed.vertexCode);
-				keepStage("out/irPrograms/" + program.name + files[1], language, printed.fragmentWords, printed.fragmentCode);
+				keepStage(program.name + files[0], language, printed.vertexWords, printed.vertexCode);
+				keepStage(program.name + files[1], language, printed.fragmentWords, printed.fragmentCode);
 				counts.printed += 2;
 			}
 			row.push(printed);
@@ -851,13 +854,16 @@ function main(): void {
 		if (args[i] == "--fxc" && i + 1 < args.length) {
 			i++;
 			dxbc.fxc = args[i];
+		} else if (args[i] == "--stages" && i + 1 < args.length) {
+			i++;
+			stages = args[i];
 		} else if (args[i] != "--") {
 			dirs.push(args[i]);
 		}
 	}
 	if (dirs.length != 3) {
 		fail("usage: irPrograms <out dir> <dxbc cache dir> <metallib cache dir> " +
-			"[--fxc <fxc path>]");
+			"[--fxc <fxc path>] [--stages <dir for each printed stage>]");
 	}
 	const out = dirs[0];
 	dxbc.cache = dirs[1];
@@ -865,7 +871,7 @@ function main(): void {
 	metallib.cache = dirs[2];
 	metallib.fresh = out + "/metallib";
 	const _out = mkdir("out");
-	const _probes = mkdir("out/irPrograms");
+	const _stages = mkdir(stages);
 	const _dir = mkdir(out);
 	const _fresh = mkdir(dxbc.fresh);
 	const _metalFresh = mkdir(metallib.fresh);

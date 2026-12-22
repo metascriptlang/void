@@ -413,10 +413,10 @@ Flags:
 - `--web` adds the two web builds, the WebGL2 goldens and the headless-Chrome liveness check.
 - `msc build shownWindow` runs `framePacing`, `macWindow`, `macWindowEscape` and `macWindowFps` in a visible,
   focused window (`VOID_QUIET_WINDOW` unset for them). They need focus, vsync and real full
-  screen, which `macWindow` toggles, and flake about one run in four, so without the flag they
-  are one SKIP line. Pass it when a change touches `src/platform/macos/*`,
-  `src/host/bridgeEmbed.m` or `tests/capture/capture.c`. `gpuTimer` runs on every Mac gate,
-  in the quiet window.
+  screen, which `macWindow` toggles, and flake about one run in four, so no other step holds them.
+  Run it when a change touches `src/platform/macos/*`,
+  `src/host/bridgeEmbed.m` or `tests/capture/capture.c`. `gpuTimer` is in `integration`
+  on a Mac, in the quiet window.
 - `--ios` runs the Metal goldens and view samples on an attached iPhone or iPad
   (`scripts/iosDevice.sh`); without it they are one SKIP line. The device must be paired and
   unlocked, or every iOS line fails by name.

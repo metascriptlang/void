@@ -3,6 +3,7 @@ import {
 	BuildNode,
 	Command,
 	LazyPath,
+	Optimize,
 	addArgs,
 	addFileArg,
 	addFileInput,
@@ -781,10 +782,125 @@ export const androidFrame = step({
 	inputs: [deviceFrame()],
 });
 
+const PICTURE_ORACLES: string[][] = [
+	["tests/oracle/captureCheck.ms", "the captures' antialiasing is true area"],
+	["tests/oracle/textSdfCheck.ms", "the SDF captures read as true coverage"],
+	["tests/golden/invariants.ms", "each committed golden holds what it must hold within itself"],
+];
+
+function judgesPictures(entry: string, what: string, defines: string[]): BuildNode {
+	return runArtifact(executable({ entry: path(entry), defines }), [], {
+		inputs: evidence,
+		expectExitCode: 0,
+		description: what,
+	});
+}
+
+export const pictures = step({
+	description: "the committed goldens against geometry, outlines and Pillow, with no device",
+	inputs: [
+		...PICTURE_ORACLES.map(
+			(row: string[]): BuildNode => judgesPictures(row[0], row[1], [] as string[]),
+		),
+		judgesPictures(
+			"tests/oracle/textOutlineCheck.ms",
+			"the outline captures read as Pillow strokes",
+			MODULES.map((flag: string): string => flag.slice("-d:".length)),
+		),
+		command(
+			["sh", path("scripts/golden.sh"), "--self-check"],
+			"golden.sh's verdict on fixed logs",
+			[path("scripts"), path("tests/golden")],
+		),
+	],
+});
+
+// A validator writes beside the stages it reads, so it gets a copy.
+const VALIDATES = 'mkdir -p "$1" && cp -R "$2/." "$1" && sh "$3" "$1"';
+
+function printedStages(): BuildNode[] {
+	const printer = runArtifact(
+		executable({ entry: path("tools/irPrograms.ms"), optimize: Optimize.ReleaseSafe }),
+		[],
+		{
+			inputs: [...sources, path("tests/integration")],
+			expectExitCode: 0,
+			description: "print every shader stage in each language",
+		},
+	);
+	const _modules = printer.addPrefixedOutputDirectoryArg("", "modules");
+	printer.addArgs(["src/shader/dxbc", "src/shader/metallib", "--stages"]);
+	const stages = printer.addPrefixedOutputDirectoryArg("", "stages");
+	const own = hostOs == "windows" ? ["Hlsl"] : hostOs == "macos" ? ["Msl"] : [];
+	return ["Wgsl", "Spirv", "Glsl", ...own].map((language: string): BuildNode => {
+		const run = command(
+			["bash", "-c", VALIDATES, "validate"],
+			`the ${language} validator accepts every printed stage`,
+			[path("scripts")],
+		);
+		const _work = run.addPrefixedOutputDirectoryArg("", "work");
+		run.addFileArg(stages);
+		run.addFileArg(path(`scripts/validate${language}.sh`));
+		return run;
+	});
+}
+
+// The shader checks print their own MSL into out/mslProbe on a Mac.
+const PROBES =
+	'rm -rf out/mslProbe; validate=$1 index=$2; shift 2; for f in "$@"; do ' +
+	'"$index" "--module=$f" > /dev/null || { echo "$f failed"; exit 1; }; done; sh "$validate" out/mslProbe';
+
+function probedMsl(): BuildNode {
+	const run = command(
+		["bash", "-c", PROBES, "probes", path("scripts/validateMsl.sh")],
+		"Metal accepts what the shader checks print",
+	);
+	run.addArtifactArg(
+		testExecutable({ maxRss: 8e9, entry: index, args: [ownCache("modules-off")] }),
+	);
+	for (const file of testFiles.filter((f: LazyPath): boolean =>
+		text(f).includes("out/mslProbe/"),
+	)) {
+		run.addArgs([file.resolved()]);
+	}
+	return run;
+}
+
+export const validators = step({
+	description: "each language's own compiler accepts the printed shaders; it must be installed",
+	inputs: hostOs == "macos" ? [...printedStages(), probedMsl()] : printedStages(),
+});
+
+const LITERALS = "find src tests -name '*.ms' -print0 | xargs -0 awk -f \"$1\"";
+const ESCAPES =
+	'found=$(grep -n -F -f "$1" scripts/*.sh); [ -z "$found" ] || ' +
+	'{ echo "$found"; echo "a literal backslash-n where a line continuation belongs"; exit 1; }';
+
+export const records = step({
+	description: "what the documents claim against the code, and the shape of the sources",
+	inputs: [
+		runArtifact(executable({ entry: path("tests/record/check.ms") }), [], {
+			inputs: [path("docs"), path("tests"), path("src")],
+			expectExitCode: 0,
+			description: "the record agrees with the code",
+		}),
+		command(
+			["bash", "-c", LITERALS, "literals", path("scripts/stringLiterals.awk")],
+			"every string literal closes on its line, with no raw tab or CR",
+			[path("src"), path("tests")],
+		),
+		command(
+			["bash", "-c", ESCAPES, "escapes", path("scripts/scriptEscapes.txt")],
+			"no script holds a literal backslash-n for a line continuation",
+			[path("scripts")],
+		),
+	],
+});
+
 export const gate2d = step({
 	description:
 		"what a change to void2d, the door, a backend or the host is checked by beside the gate",
-	inputs: [integration, demo, devices, stops2d, refusals],
+	inputs: [integration, demo, devices, stops2d, refusals, pictures, validators, records],
 });
 
 export const gate3d = step({
