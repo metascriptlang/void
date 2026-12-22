@@ -80,6 +80,13 @@ when ((android || ios) && !voidDummy) {
 
 const appWindow = new AppWindow(platform);
 
+extern function msRunOnce(timeoutMs: int32): boolean from "msRunOnce";
+
+// Runs the timers and awaits that are due, between two frames: the platform's own loop drives a
+// frame and never turns MetaScript's (Bevy ticks its pools each frame, task_pool_plugin.rs).
+@exportName("voidTurnLoop")
+export function exportTurnLoop(): void { const _ran = msRunOnce(0); }
+
 function copyEvent(source: Ptr<NativeAppEvent>): NativeAppEvent { return source[0]; }
 
 @exportName("voidSetEventHandler")

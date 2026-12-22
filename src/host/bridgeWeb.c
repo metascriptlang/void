@@ -146,6 +146,7 @@ static void _init(void) {
 static void _frame(void) {
 	voidRestoreContextIfLost(restoreDoor);
 	const int64_t started = voidFrameWorkStart();
+	voidTurnLoop();
 	voidCallClosure(s_frame);
 	voidFrameWorkEnd(started);
 }

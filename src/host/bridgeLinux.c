@@ -45,6 +45,7 @@ static void _frame(void) {
 	voidRestoreContextIfLost(voidWindowDoorSetup);
 	s_committed = false;
 	const int64_t started = voidFrameWorkStart();
+	voidTurnLoop();
 	voidCallClosure(s_frame);
 	if (s_committed) {
 		voidLinuxSwapBuffers();

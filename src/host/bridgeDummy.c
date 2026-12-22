@@ -54,6 +54,7 @@ void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure ini
 	voidCallClosure(init);
 	for (int i = 0; i < frames && !voidWindow.quitRequested; i++) {
 		voidRestoreContextIfLost(voidWindowDoorSetup);
+		voidTurnLoop();
 		voidCallClosure(frame);
 	}
 	if (doorValid()) doorShutdown();

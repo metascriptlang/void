@@ -306,6 +306,7 @@ JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeFrame(JNIEn
 	s_frameCount++;
 	if (s_frameCount % DISPLAY_RATE_FRAMES == 0) readDisplayRate(e, self);
 	voidFrameTimingUpdate(&s_timing, 0.0);
+	voidTurnLoop();
 	voidViewFrame(s_viewId);
 }
 

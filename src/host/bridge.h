@@ -119,6 +119,7 @@ double voidFrameDuration(void);
 // before it does not compare backends (docs/GPU-MS.md 2026-11-11). Windows, Linux and macOS time through
 // their present; the browser presents after the callback returns, so there it stops at the callback's end.
 int64_t voidFrameWorkStart(void);
+void voidTurnLoop(void);
 void voidFrameWorkEnd(int64_t started);
 double voidFrameWorkMs(void);
 

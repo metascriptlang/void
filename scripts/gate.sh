@@ -776,6 +776,13 @@ else
 	fail "device loss 3d — see out/gate-device-loss-3d.log"
 fi
 
+if "$MSC" build -d:voidDummy tests/integration/awaitInApp.ms --output=out/awaitInApp.exe > out/gate-await-in-app.log 2>&1 \
+		&& VOID_DUMMY_FRAMES=1000000 out/awaitInApp.exe >> out/gate-await-in-app.log 2>&1; then
+	pass "await in an app resumes between two frames"
+else
+	fail "await in an app — see out/gate-await-in-app.log"
+fi
+
 if "$MSC" build tests/integration/fbTrap.ms --release --output=out/fbTrap.exe \
 		> out/gate-fb-trap.log 2>&1; then
 	fb_status=0

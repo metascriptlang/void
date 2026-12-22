@@ -275,6 +275,7 @@ static VoidAppView *s_view;
 	if (s_stamp > 0.0) s_frameDuration = voidFrameTimingClamp(&s_timing, self.link.timestamp - s_stamp);
 	s_stamp = self.link.timestamp;
 	s_frameCount++;
+	voidTurnLoop();
 	voidViewFrame(self.viewId);
 }
 
