@@ -121,6 +121,9 @@ void oglDeleteSampler(uint32_t sampler);
 
 uint32_t oglCompileShader(int32_t stage, const char *source);
 uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader);
+uint32_t oglProgramFromBinary(uint32_t format, const uint8_t *data, int32_t bytes);
+int32_t oglProgramBinaryLength(uint32_t program);
+uint32_t oglProgramBinary(uint32_t program, uint8_t *data, int32_t bytes);
 const char *oglLog(void);
 void oglDeleteProgram(uint32_t program);
 void oglUseProgram(uint32_t program);

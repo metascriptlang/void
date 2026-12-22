@@ -156,6 +156,8 @@ typedef int GLint;
 	OGL_XMACRO(glAttachShader,             void, (GLuint program, GLuint shader)) \
 	OGL_XMACRO(glLinkProgram,              void, (GLuint program)) \
 	OGL_XMACRO(glGetProgramiv,             void, (GLuint program, GLenum pname, GLint *params)) \
+	OGL_XMACRO(glProgramBinary,            void, (GLuint program, GLenum binaryFormat, const void *binary, GLsizei length)) \
+	OGL_XMACRO(glGetProgramBinary,         void, (GLuint program, GLsizei bufSize, GLsizei *length, GLenum *binaryFormat, void *binary)) \
 	OGL_XMACRO(glGetProgramInfoLog,        void, (GLuint program, GLsizei bufSize, GLsizei *length, GLchar *infoLog)) \
 	OGL_XMACRO(glDeleteProgram,            void, (GLuint program)) \
 	OGL_XMACRO(glUseProgram,               void, (GLuint program)) \
@@ -277,6 +279,9 @@ void oglUnload(void) {
 #define OGL_TIMER 1
 #endif
 
+#ifndef GL_PROGRAM_BINARY_LENGTH
+#define GL_PROGRAM_BINARY_LENGTH 0x8741
+#endif
 #ifndef GL_R8
 #define GL_R8 0x8229
 #endif
@@ -573,6 +578,31 @@ uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader) {
 	}
 	return program;
 }
+
+#if !defined(__EMSCRIPTEN__)
+uint32_t oglProgramFromBinary(uint32_t format, const uint8_t *data, int32_t bytes) {
+	GLuint program = glCreateProgram();
+	glProgramBinary(program, format, data, bytes);
+	GLint status = GL_FALSE;
+	if (glGetError() == GL_NO_ERROR) glGetProgramiv(program, GL_LINK_STATUS, &status);
+	if (status) return program;
+	glDeleteProgram(program);
+	return 0;
+}
+
+int32_t oglProgramBinaryLength(uint32_t program) {
+	GLint bytes = 0;
+	glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &bytes);
+	return bytes;
+}
+
+uint32_t oglProgramBinary(uint32_t program, uint8_t *data, int32_t bytes) {
+	GLenum format = 0;
+	GLsizei written = 0;
+	glGetProgramBinary(program, bytes, &written, &format, data);
+	return glGetError() == GL_NO_ERROR && written == bytes ? format : 0;
+}
+#endif
 
 const char *oglLog(void) { return s_log; }
 void oglDeleteProgram(uint32_t program) { if (program) glDeleteProgram(program); }

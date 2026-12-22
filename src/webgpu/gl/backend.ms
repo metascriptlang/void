@@ -232,6 +232,9 @@ import {
 	oglVertexAttribPointer,
 	oglViewport,
 } from "./glCalls";
+when (android) {
+	import { keepProgram, keptProgram, keptProgramPath } from "./keptPrograms";
+}
 
 when (webgl2) {
 	import { oglQueryAvailable } from "./glCalls";
@@ -1861,9 +1864,29 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	}
 	for (let p = 0; p < slot.pairCount; p++) { checkPairTexture(slot, slot.pairs[p].textureBinding); }
 	slot.attributes = descriptor.attributes;
-	if (compute) {
-		slot.compute = true;
-		slot.computeEntry = descriptor.computeEntryPoint == "" ? "main" : descriptor.computeEntryPoint;
+	slot.compute = compute;
+	if (compute) { slot.computeEntry = descriptor.computeEntryPoint == "" ? "main" : descriptor.computeEntryPoint; }
+	when (android) {
+		const folder = "glPrograms";
+		const path = keptProgramPath(folder, [descriptor.vertexCode, descriptor.fragmentCode, descriptor.computeCode]);
+		readDeferredGlError();
+		slot.program = keptProgram(path);
+		if (slot.program == 0) {
+			link(slot, descriptor);
+			keepProgram(folder, path, slot.program);
+		}
+	} else {
+		link(slot, descriptor);
+	}
+	resolveUniforms(slot, descriptor);
+	resolveTextureUnits(slot, descriptor);
+	nameObject(GL_PROGRAM, slot.program, descriptor.label);
+	deferGlErrorCheck("createShaderModule", descriptor.label);
+	put(shaders, id, slot);
+}
+
+function link(ref slot: ShaderSlot, descriptor: GPUShaderModuleDescriptor): void {
+	if (slot.compute) {
 		const shader = compileStage(GL_COMPUTE_SHADER, descriptor.computeCode, descriptor.computeEntryPoint, descriptor.label);
 		slot.program = oglLinkComputeProgram(shader);
 	} else {
@@ -1875,11 +1898,6 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		const log: string = oglLog() as string;
 		stop(`linking the program of ${labelOf(descriptor.label)} failed:\n${log}`);
 	}
-	resolveUniforms(slot, descriptor);
-	resolveTextureUnits(slot, descriptor);
-	nameObject(GL_PROGRAM, slot.program, descriptor.label);
-	deferGlErrorCheck("createShaderModule", descriptor.label);
-	put(shaders, id, slot);
 }
 
 function bindingWritable(binding: GPUShaderBinding): boolean {
