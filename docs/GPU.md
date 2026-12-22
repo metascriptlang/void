@@ -135,8 +135,13 @@ sokol's WebGPU backend does for it:
   of 2026-11-12). A block applied before a growth stays in the old buffer until the frame's
   submit, and a draw whose blocks sit in both binds a group made for that frame.
 - **Textures and samplers** of a draw become a group 1 bind group looked up in a cache keyed
-  by the pipeline and the bound ids; a collision replaces the entry, as sokol's
-  `_sg_wgpu_bindgroups_cache` does (`:18462-18763`).
+  by the pipeline and the bound ids (`doorGpu.ms` `cacheGroup`). Keys of one hash live side by side
+  and a full cache gives up the group used longest ago, bgfx's `StateCacheLru` (`renderer.h:578-600`
+  @0d1856c). sokol's cache keeps one key a bucket and replaces it (`:18754`, `:18868-18925`), which
+  the door did until 2026-12-22: with 1024 buckets, 100 live keys then remade about 8 groups every
+  frame and 200 keys about 31 (a model of `keyHash` on void3d-shaped keys; sokol's own hash gives 10
+  and 37), and bind groups made in the draw took 3% of the main thread of an UnderRealm duel on a
+  Mali-G615 (simpleperf, 2026-12-21).
 - **Frame statistics** (draws, pipelines, passes, uploaded bytes) are counted through a frame and
   handed over at commit, sokol's `prev_frame` (`_sg_update_stats`); `src/void2d/frameClock.ms`
   reads them through `doorFrameStat`.
@@ -611,6 +616,12 @@ Where neither has the concern, the backend goes elsewhere. Heaps' `VulkanDriver.
 - **Mobile driver workarounds:** Dawn's vendor toggles (`PhysicalDeviceVk.cpp:1025-1417`).
 - **Validation layer:** wgpu `100c142` probes for it before enabling it (`instance.rs:847-915`),
   which also works from an APK.
+- **Transient attachments:** a texture of usage `TRANSIENT_ATTACHMENT` is lazily allocated and never
+  zero-filled, as Dawn `465f8e5` (`TextureVk.cpp:695-697, 1525-1546`), under Dawn's rules
+  (`Texture.cpp:484-504`, `CommandEncoder.cpp:735-748, 848-870`). The canvas depth and the turned
+  screen's depth and multisampled color are such: 12.8 MB each at 2670x1200 by their size, not yet
+  read from a phone's memory report. The other backends allocate it as an ordinary attachment;
+  Metal's memoryless storage (`TextureMTL.mm:240`) is not ported.
 - **Android pre-rotation:** the swapchain takes the surface's `currentTransform` as its
   `preTransform` and the window's extent swapped for a quarter turn, as Godot `e7cfa29` does
   (`rendering_device_driver_vulkan.cpp:3756-3760, 3872-3888`); the door draws the screen pass
