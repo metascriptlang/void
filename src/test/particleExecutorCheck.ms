@@ -126,6 +126,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import {
 		ParticleSystem, closeGpuTarget, gpuTargetOf, playSystem, stopSystem, updateSystem,
 	} from "../particles/system";
+	import { EffectInstance, playEffect, updateEffect } from "../particles/effect";
 	import { ShapeMultiModeValue, ShapeType, SimTarget } from "../particles/asset";
 	import { twoConstants } from "../particles/curve";
 	import { identity, rotationY, translation, vec3 } from "../math/math3d";
@@ -393,6 +394,18 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		doorSubmitFrame();
 		assert sys.finished && !sys.playing && aliveNow() == 0;
 		closeGpuTarget(sys);
+		doorShutdown();
+	}
+
+	test "an effect steps its systems on the CPU in a build that has the GPU target" {
+		openDoor();
+		const asset = emitting(ShapeType.Sphere, SimTarget.Auto);
+		const made = EffectInstance.create({ systems: [asset, asset] }, 5);
+		if (!made.ok) { throw new Error(`particleExecutorCheck: effect ${made.error.kind}`); }
+		let fx = made.value;
+		playEffect(fx, identity());
+		for (let n = 0; n < 20; n++) { assert updateEffect(fx, STEP, identity()).ok; }
+		for (const sys of fx.systems) { assert sys.simTarget == SimTarget.Cpu && sys.count > 300; }
 		doorShutdown();
 	}
 
