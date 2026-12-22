@@ -100,7 +100,7 @@ test "stale joint ids invalidate the pose before a recycled node can be read" {
 	assert !pose.value.ready;
 }
 
-test "invalid pending joint cache shape fails without repairing or publishing it" {
+test "invalid joint cache shape fails without repairing or publishing it" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	const bone = addGroup(scene, scene.rootId(), Transform3D.identity());
 	const palette = SkinPalette.create([0]);
@@ -111,9 +111,9 @@ test "invalid pending joint cache shape fails without repairing or publishing it
 	if (!pose.ok) { return; }
 	assert pose.value.syncSkinPose().ok;
 	const revision: uint64 = pose.value.revision;
-	pose.value.pendingJointMatrices.pop();
+	pose.value.jointMatrices.pop();
 	const failed = pose.value.syncSkinPose();
 	assert !failed.ok && failed.error == SkinPoseError.Shape;
 	assert !pose.value.ready && pose.value.revision == revision;
-	assert pose.value.jointMatrices.length == 1 && pose.value.pendingJointMatrices.length == 0;
+	assert pose.value.jointMatrices.length == 0 && pose.value.worlds.length == 1;
 }

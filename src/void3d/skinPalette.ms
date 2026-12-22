@@ -10,7 +10,6 @@ export enum SkinPaletteError {
 	PaletteTooLarge,
 	JointOutOfRange,
 	PoseLength,
-	OutputLength,
 	NotAffine,
 	NonFinite,
 }
@@ -72,44 +71,40 @@ export function paletteBlock(): Vec<float32> {
 	return move block;
 }
 
-// `jointMatrices[joint]` is `inverseBindMatrices[joint] * jointWorlds[joint]`, computed once per
-// joint by the caller; the palette's slots copy it in the joint-map order.
-export function writePalette(
+// `jointMatrices[joint]` is `inverseBindMatrices[joint]` times the joint's affine world, and is finite only
+// when both are.
+export function checkPalette(
 	this palette: SkinPalette,
-	jointWorlds: Readonly<Span<Mat4>>,
 	inverseBindMatrices: Readonly<Span<Mat4>>,
 	jointMatrices: Readonly<Span<Mat4>>,
-	output: Span<float32>,
 ): Result<void, SkinPaletteError> {
 	if (palette.joints.length < 1) { return Result.err(SkinPaletteError.Empty); }
 	if (palette.joints.length > MAX_SKIN_PALETTE_JOINTS) {
 		return Result.err(SkinPaletteError.PaletteTooLarge);
 	}
-	const count: int32 = palette.joints.length as int32;
-	if (jointWorlds.length != inverseBindMatrices.length ||
-		jointMatrices.length != jointWorlds.length) {
+	if (jointMatrices.length != inverseBindMatrices.length) {
 		return Result.err(SkinPaletteError.PoseLength);
 	}
-	if (output.length != SKIN_PALETTE_FLOATS) {
-		return Result.err(SkinPaletteError.OutputLength);
-	}
 	for (const joint of palette.joints) {
-		if (joint < 0 || joint >= jointWorlds.length) {
+		if (joint < 0 || joint >= jointMatrices.length) {
 			return Result.err(SkinPaletteError.JointOutOfRange);
 		}
-		if (!jointWorlds[joint].isFinite() || !inverseBindMatrices[joint].isFinite()) {
-			return Result.err(SkinPaletteError.NonFinite);
-		}
-		if (!jointWorlds[joint].isAffine() || !inverseBindMatrices[joint].isAffine()) {
-			return Result.err(SkinPaletteError.NotAffine);
-		}
+		if (!inverseBindMatrices[joint].isAffine()) { return Result.err(SkinPaletteError.NotAffine); }
 		if (!jointMatrices[joint].isFinite()) { return Result.err(SkinPaletteError.NonFinite); }
 	}
-	for (let slot = 0; slot < count; slot++) {
+	return Result.ok(null);
+}
+
+// The palette's own slots, in joint-map order, of a pose `checkPalette` accepted.
+export function writePalette(
+	this palette: SkinPalette,
+	jointMatrices: Readonly<Span<Mat4>>,
+	output: Span<float32>,
+): void {
+	for (let slot = 0; slot < palette.joints.length; slot++) {
 		const start: int32 = slot * SKIN_JOINT_FLOATS;
 		jointMatrices[palette.joints[slot]].writeAffineColumns(
 			output[start..start + SKIN_JOINT_FLOATS],
 		);
 	}
-	return Result.ok(null);
 }

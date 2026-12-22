@@ -15,6 +15,7 @@ import {
 	SKIN_PALETTE_FLOATS,
 	SKIN_PALETTE_BYTES,
 	create,
+	checkPalette,
 	paletteBlock,
 	writePalette,
 } from "../void3d/skinPalette";
@@ -65,8 +66,9 @@ test "palette packs IBM before joint world in the joint-map order" {
 	];
 	const inverses: Vec<Mat4> = [identity(), translation(-2.0, 0.0, 0.0)];
 	let packed = paletteScratch();
-	const written = made.value.writePalette(worlds, inverses, posed(worlds, inverses), packed);
-	assert written.ok;
+	const joints = posed(worlds, inverses);
+	assert made.value.checkPalette(inverses, joints).ok;
+	made.value.writePalette(joints, packed);
 	const point = vec3(2.0, 0.0, 0.0).project(inverses[1].multiplyAffine(worlds[1]));
 	assert approx(packed[0] * 2.0 + packed[3], point.x);
 	assert approx(packed[4] * 2.0 + packed[7], point.y);
@@ -81,7 +83,7 @@ test "a palette block is identity past the joints a write fills, and a write lea
 	if (!made.ok) { return; }
 	let packed = paletteBlock();
 	const moved: Vec<Mat4> = [translation(1.0, 2.0, 3.0)];
-	assert made.value.writePalette(moved, [identity()], posed(moved, [identity()]), packed).ok;
+	made.value.writePalette(moved, packed);
 	assert approx(packed[11], 3.0);
 	for (let joint = 1; joint < 64; joint++) {
 		for (let field = 0; field < 12; field++) {
@@ -90,53 +92,56 @@ test "a palette block is identity past the joints a write fills, and a write lea
 		}
 	}
 	packed[5 * 12 + 3] = 7.0;
-	assert made.value.writePalette(moved, [identity()], posed(moved, [identity()]), packed).ok;
+	made.value.writePalette(moved, packed);
 	assert packed[5 * 12 + 3] == 7.0;
 }
 
-test "a global joint index outside the pose refuses without a partial palette write" {
+test "a global joint index outside the pose refuses" {
 	const made = SkinPalette.create([0, 2]);
 	assert made.ok;
 	if (!made.ok) { return; }
-	let packed = paletteScratch();
-	const written = made.value.writePalette([identity()], [identity()], [identity()], packed);
-	assert !written.ok;
-	if (!written.ok) { assert written.error == SkinPaletteError.JointOutOfRange; }
-	for (const field of packed) { assert field == 99.0; }
+	const checked = made.value.checkPalette([identity()], [identity()]);
+	assert !checked.ok && checked.error == SkinPaletteError.JointOutOfRange;
 }
 
-test "affine pose validation and declared output length happen before mutation" {
+test "a palette refuses an inverse bind that is not affine and a pose of another length" {
 	const made = SkinPalette.create([0]);
 	assert made.ok;
 	if (!made.ok) { return; }
-	let packed = paletteScratch();
-	const projective: Mat4 = { ...identity(), m14: 1.0 };
-	const badMatrix = made.value.writePalette([projective], [identity()], [identity()], packed);
-	assert !badMatrix.ok;
-	if (!badMatrix.ok) { assert badMatrix.error == SkinPaletteError.NotAffine; }
-	for (const field of packed) { assert field == 99.0; }
-	const short = made.value.writePalette([identity()], [identity()], [identity()], packed[0..12]);
-	assert !short.ok;
-	if (!short.ok) { assert short.error == SkinPaletteError.OutputLength; }
-}
-
-test "palette validation rejects a mismatched pose and overflow before writing" {
-	const made = SkinPalette.create([0]);
-	assert made.ok;
-	if (!made.ok) { return; }
-	let packed = paletteScratch();
-	const mismatch = made.value.writePalette([identity()], [], [identity()], packed);
-	assert !mismatch.ok;
-	if (!mismatch.ok) { assert mismatch.error == SkinPaletteError.PoseLength; }
-	const large: float32 = 1e20;
-	const huge: Vec<Mat4> = [scaling(large, large, large)];
-	const overflow = made.value.writePalette(huge, huge, posed(huge, huge), packed);
-	assert !overflow.ok;
-	if (!overflow.ok) { assert overflow.error == SkinPaletteError.NonFinite; }
-	for (const field of packed) { assert field == 99.0; }
+	const projective = made.value.checkPalette([{ ...identity(), m14: 1.0 }], [identity()]);
+	assert !projective.ok && projective.error == SkinPaletteError.NotAffine;
+	const mismatch = made.value.checkPalette([], [identity()]);
+	assert !mismatch.ok && mismatch.error == SkinPaletteError.PoseLength;
 	const negative = SkinPalette.create([-1]);
-	assert !negative.ok;
-	if (!negative.ok) { assert negative.error == SkinPaletteError.JointOutOfRange; }
+	assert !negative.ok && negative.error == SkinPaletteError.JointOutOfRange;
+}
+
+test "a palette refuses an overflow and a non-finite entry of either factor, against zeros too" {
+	const made = SkinPalette.create([0]);
+	assert made.ok;
+	if (!made.ok) { return; }
+	const large: float32 = 1e20;
+	const none: float32 = 0.0;
+	const holes: Vec<float32> = [NaN as float32, 1.0 / none, -1.0 / none];
+	let worlds: Vec<Mat4> = [scaling(large, large, large)];
+	let inverses: Vec<Mat4> = [scaling(large, large, large)];
+	for (const hole of holes) {
+		for (const bad of [
+			{ ...identity(), m11: hole }, { ...identity(), m23: hole }, { ...identity(), m31: hole },
+			{ ...identity(), m42: hole },
+		]) {
+			worlds.push(bad); inverses.push(identity());
+			worlds.push(identity()); inverses.push(bad);
+			worlds.push(bad); inverses.push(scaling(0.0, 0.0, 0.0));
+			worlds.push(scaling(0.0, 0.0, 0.0)); inverses.push(bad);
+		}
+	}
+	const joints = posed(worlds, inverses);
+	for (let i = 0; i < worlds.length; i++) {
+		const refused = made.value.checkPalette(inverses[i..i + 1], joints[i..i + 1]);
+		assert !refused.ok && refused.error == SkinPaletteError.NonFinite;
+	}
+	assert worlds.length == 49;
 }
 
 test "palette map may repeat a joint to fill the reference splitter's index holes" {
@@ -145,7 +150,7 @@ test "palette map may repeat a joint to fill the reference splitter's index hole
 	if (!made.ok) { return; }
 	let packed = paletteScratch();
 	const shifted: Vec<Mat4> = [translation(2.0, 0.0, 0.0), translation(3.0, 0.0, 0.0)];
-	const bind: Vec<Mat4> = [identity(), identity()];
-	assert made.value.writePalette(shifted, bind, posed(shifted, bind), packed).ok;
+	assert made.value.checkPalette([identity(), identity()], shifted).ok;
+	made.value.writePalette(shifted, packed);
 	assert approx(packed[3], 2.0) && approx(packed[15], 3.0) && approx(packed[27], 2.0);
 }

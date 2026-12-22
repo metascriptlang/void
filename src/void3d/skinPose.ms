@@ -1,6 +1,6 @@
 import { Mat4, identity, multiplyAffine } from "../math/math3d";
 import { Scene3D, NodeId3D, isLive, syncWorld, worldOf } from "./scene";
-import { SkinPalette, SKIN_PALETTE_FLOATS, create, paletteBlock, writePalette } from "./skinPalette";
+import { SkinPalette, SKIN_PALETTE_FLOATS, checkPalette, create, paletteBlock, writePalette } from "./skinPalette";
 import { allocateJoints, freeJoints, writeJoints } from "./skinJoints";
 
 export enum SkinPoseError {
@@ -17,11 +17,8 @@ export interface SkinPose {
 	jointBases: Vec<int32>;
 	users: int32;
 	worlds: Vec<Mat4>;
-	pendingWorlds: Vec<Mat4>;
 	jointMatrices: Vec<Mat4>;
-	pendingJointMatrices: Vec<Mat4>;
 	blocks: Vec<Vec<float32>>;
-	pendingBlocks: Vec<Vec<float32>>;
 	ready: boolean;
 	revision: uint64;
 }
@@ -40,8 +37,7 @@ export function bind(
 	}
 	let pose: SkinPose = {
 		scene: scene, joints: [], inverseBindMatrices: [], palettes: [], jointBases: [], users: 0,
-		worlds: [], pendingWorlds: [], jointMatrices: [], pendingJointMatrices: [],
-		blocks: [], pendingBlocks: [], ready: false, revision: 0,
+		worlds: [], jointMatrices: [], blocks: [], ready: false, revision: 0,
 	};
 	for (const source of sourceJoints) {
 		if (source < 0 || source >= mappedNodes.length || !isLive(scene, mappedNodes[source])) {
@@ -49,9 +45,7 @@ export function bind(
 		}
 		pose.joints.push(mappedNodes[source]);
 		pose.worlds.push(identity());
-		pose.pendingWorlds.push(identity());
 		pose.jointMatrices.push(identity());
-		pose.pendingJointMatrices.push(identity());
 	}
 	for (const matrix of inverseBindMatrices) { pose.inverseBindMatrices.push({ ...matrix }); }
 	for (const palette of palettes) {
@@ -62,7 +56,6 @@ export function bind(
 		}
 		pose.palettes.push(made.value);
 		pose.blocks.push(paletteBlock());
-		pose.pendingBlocks.push(paletteBlock());
 	}
 	for (const palette of pose.palettes) {
 		pose.jointBases.push(allocateJoints(scene.context.joints, palette.joints.length as int32));
@@ -123,50 +116,40 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 	if (pose.revision == (0xffffffffffffffff as uint64)) { return Result.err(SkinPoseError.Shape); }
 	const count: int32 = pose.joints.length as int32;
 	if (count < 1 || pose.inverseBindMatrices.length != count || pose.worlds.length != count ||
-		pose.pendingWorlds.length != count || pose.jointMatrices.length != count ||
-		pose.pendingJointMatrices.length != count || pose.palettes.length != pose.blocks.length ||
-		pose.blocks.length != pose.pendingBlocks.length) {
+		pose.jointMatrices.length != count || pose.palettes.length != pose.blocks.length) {
 		return Result.err(SkinPoseError.Shape);
 	}
+	for (let part = 0; part < pose.blocks.length; part++) {
+		if (pose.blocks[part].length != SKIN_PALETTE_FLOATS) { return Result.err(SkinPoseError.Shape); }
+	}
+	const scene: Scene3D = pose.scene;
 	for (const joint of pose.joints) {
-		if (!isLive(pose.scene, joint) || !worldOf(pose.scene, joint).ok) {
+		if (!isLive(scene, joint) || !worldOf(scene, joint).ok) {
 			return Result.err(SkinPoseError.Target);
 		}
 	}
-	const _synced: int32 = syncWorld(pose.scene);
-	for (let i = 0; i < count; i++) {
-		pose.pendingWorlds[i] = pose.scene.worlds[pose.joints[i].index];
+	const _synced: int32 = syncWorld(scene);
+	while (scene.posedJoints.length < count) { scene.posedJoints.push(identity()); }
+	for (let joint = 0; joint < count; joint++) {
+		scene.posedJoints[joint] = pose.inverseBindMatrices[joint].multiplyAffine(
+			scene.worlds[pose.joints[joint].index],
+		);
+	}
+	for (let part = 0; part < pose.palettes.length; part++) {
+		if (!pose.palettes[part].checkPalette(pose.inverseBindMatrices, scene.posedJoints[0..count]).ok) {
+			return Result.err(SkinPoseError.Palette);
+		}
 	}
 	for (let joint = 0; joint < count; joint++) {
-		pose.pendingJointMatrices[joint] = pose.inverseBindMatrices[joint].multiplyAffine(
-			pose.pendingWorlds[joint],
-		);
+		pose.worlds[joint] = scene.worlds[pose.joints[joint].index];
+		pose.jointMatrices[joint] = scene.posedJoints[joint];
 	}
 	for (let part = 0; part < pose.palettes.length; part++) {
-		if (pose.blocks[part].length != SKIN_PALETTE_FLOATS ||
-			pose.pendingBlocks[part].length != SKIN_PALETTE_FLOATS) {
-			return Result.err(SkinPoseError.Shape);
-		}
-		const written = pose.palettes[part].writePalette(
-			pose.pendingWorlds, pose.inverseBindMatrices, pose.pendingJointMatrices,
-			pose.pendingBlocks[part],
-		);
-		if (!written.ok) { return Result.err(SkinPoseError.Palette); }
-	}
-	for (let part = 0; part < pose.palettes.length; part++) {
+		pose.palettes[part].writePalette(pose.jointMatrices, pose.blocks[part]);
 		if (pose.jointBases[part] < 0) { continue; }
-		writeJoints(pose.scene.context.joints, pose.jointBases[part],
-			pose.palettes[part].joints.length as int32, pose.pendingBlocks[part]);
+		writeJoints(scene.context.joints, pose.jointBases[part],
+			pose.palettes[part].joints.length as int32, pose.blocks[part]);
 	}
-	const oldMatrices = move pose.jointMatrices;
-	pose.jointMatrices = move pose.pendingJointMatrices;
-	pose.pendingJointMatrices = move oldMatrices;
-	const oldWorlds = move pose.worlds;
-	pose.worlds = move pose.pendingWorlds;
-	pose.pendingWorlds = move oldWorlds;
-	const oldBlocks = move pose.blocks;
-	pose.blocks = move pose.pendingBlocks;
-	pose.pendingBlocks = move oldBlocks;
 	pose.revision += 1;
 	pose.ready = true;
 	return Result.ok(pose.palettes.length as int32);

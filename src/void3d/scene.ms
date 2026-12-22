@@ -333,6 +333,7 @@ export interface Scene3D {
 	// h3d.scene.Scene lighting.ambient, fwd.LightSystem's default grey.
 	ambientLight: Vec3;
 	stack: Vec<int32>;
+	posedJoints: Vec<Mat4>;
 	// The node behind each item of the list `refresh` and `collectDrawList` keep.
 	drawNodes: Vec<int32>;
 	// Bevy's change detection, per item: whatever moves a field an item copies queues that
@@ -514,6 +515,7 @@ export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 		lightOrder: [],
 		ambientLight: vec3(0.5, 0.5, 0.5),
 		stack: [],
+		posedJoints: [],
 		drawNodes: [],
 		dirtySlots: [],
 		lodSlots: [],
