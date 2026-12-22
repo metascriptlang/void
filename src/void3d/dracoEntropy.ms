@@ -3,7 +3,7 @@
 // compression/bit_coders/rans_bit_decoder.cc of google/draco d6c1acf.
 // Copyright 2016 The Draco Authors, Apache License 2.0: draco-LICENSE.txt.
 
-import { Buffer } from "std/core/buffer";
+import { floatOfBits } from "../void2d/floatBits";
 
 const INT32_LIMIT: uint32 = 2147483647;
 
@@ -18,8 +18,6 @@ export function signedOf(symbol: uint32): int32 {
 	const half = (symbol >> 1) as int32;
 	return (symbol & 1) == 0 ? half : -half - 1;
 }
-
-const scratch = Buffer.alloc(4);
 
 // Reads past the end give 0 and leave a reason; whoever loops or allocates by what it read looks first.
 export class DracoReader {
@@ -62,8 +60,7 @@ export class DracoReader {
 	}
 
 	float(): float32 {
-		for (let i = 0; i < 4; i++) { scratch[i] = this.byte() as uint8; }
-		return scratch.readFloatLE(0) as float32;
+		return floatOfBits(this.word());
 	}
 
 	// A varint that counts something, so one past int32 is as broken as one past the end.
