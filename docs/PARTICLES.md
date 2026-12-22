@@ -152,7 +152,7 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   skin-row size) that the kernels search as T0 does: the start values' for init, the lifetime
   modules' for update. An asset whose curves overflow one stays on the CPU, `gpuBlocksGap` naming
   the row count. sizeOverLifetime, colorOverLifetime,
-  a world-space forceOverLifetime (not `randomized`, which redraws per step) and turbulence's
+  forceOverLifetime (not `randomized`, which redraws per step) and turbulence's
   influence over a curve run there: the update writes the size and colour columns, which
   `writePointsGpu` reads, and steers each particle by its own influence (one turbulent step from the
   same state p99 6.8e-4 on Metal, the curl's precision). On m1m (Metal,
@@ -172,6 +172,14 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   four over the cycle the same check matches 1385 of 1385 particles, their sizes and colours too,
   within 4.6e-6 on D3D12's software device (2026-12-22). A start rotation keeps a system on the CPU:
   the stream's instance (`Program.Particle`) has no rotation on either target.
+- **Either simulation space runs there**, the emitter's (the default) or the world's. As Unity's
+  `ConvertSpace` (`VFXModel.cs:471`) and T0 do, the CPU carries gravity and forceOverLifetime's axes
+  into the simulation's space once a step, a local system spawns at its own origin, and only the
+  copy into the instances applies the emitter's matrix, so particles follow an emitter that moves. With
+  the emitter scaled, turning and moving, `particleExecutorCheck` matches 1385 of 1385 particles and
+  the instances they are drawn from for each pairing of system and force space, within 2.2e-6 on
+  Metal and 3.8e-6 on D3D12's software device (2026-12-22, on e685bc1e1). What the matrix adds to the
+  copy's cost was not measured.
 - **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
   the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
   as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
