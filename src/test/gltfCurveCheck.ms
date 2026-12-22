@@ -22,6 +22,26 @@ test "glTF uneven timestamps clamp independently and preserve exact STEP keys" {
 	assert made.value.hasX(20.0, 10.0);
 }
 
+test "a sample answers the same whichever key its search tries first, and answers with the key it used" {
+	const made = GltfCurve.forValues(GltfCurvePath.Translation, GltfCurveMode.Linear,
+		[0.5, 1.0, 1.75, 4.0], [0, 0, 0, 1, 2, 3, 5, 5, 5, 9, 8, 7]);
+	assert made.ok;
+	if (!made.ok) { return; }
+	for (const seconds of [0.0, 0.5, 0.75, 1.0, 1.5, 1.75, 3.9, 4.0, 9.0]) {
+		const searched = made.value.sample(seconds);
+		assert searched.ok;
+		if (!searched.ok) { return; }
+		for (let first = -2; first < 7; first++) {
+			let key: int32 = first;
+			const near = made.value.sampleNear(seconds, key);
+			assert near.ok && near.value.x == searched.value.x && near.value.z == searched.value.z;
+			if (seconds > 0.5 && seconds < 4.0) {
+				assert key == (seconds < 1.0 ? 0 : seconds < 1.75 ? 1 : 2);
+			}
+		}
+	}
+}
+
 test "glTF linear vectors use interval duration rather than frame indices" {
 	const made = GltfCurve.forValues(
 		GltfCurvePath.Scale, GltfCurveMode.Linear,

@@ -90,6 +90,10 @@ function bracketStart(times: Readonly<Span<float32>>, seconds: float64): int32 {
 	return left;
 }
 
+function holdsKey(times: Readonly<Span<float32>>, seconds: float64, key: int32): boolean {
+	return key >= 0 && key + 1 < (times.length as int32) && seconds >= times[key] && seconds < times[key + 1];
+}
+
 function linear(first: float32, second: float32, u: float64): float32 {
 	return ((1.0 - u) * (first as float64) + u * (second as float64)) as float32;
 }
@@ -183,10 +187,21 @@ export function sample(
 	this curve: Readonly<GltfCurve>,
 	seconds: float64,
 ): Result<Vec4, GltfCurveError> {
+	let key: int32 = 0;
+	return curve.sampleNear(seconds, key);
+}
+
+// `key` is the key the search tries first and answers with, so the tracks of a clip that share
+// their key times search once.
+export function sampleNear(
+	this curve: Readonly<GltfCurve>,
+	seconds: float64,
+	ref key: int32,
+): Result<Vec4, GltfCurveError> {
 	if (!Number.isFinite(seconds)) { return Result.err(GltfCurveError.NonFinite); }
 	const stride: int32 = curve.keyStride();
-	if (curve.times.length < 1 || stride < 1 || curve.times.length > 0x7fffffff / stride ||
-		curve.values.length != curve.times.length * stride) {
+	if (curve.times.length < 1 || stride < 1 ||
+		(curve.values.length as int64) != (curve.times.length as int64) * stride) {
 		return Result.err(GltfCurveError.Shape);
 	}
 	if (!curve.mode.isKnown()) { return Result.err(GltfCurveError.Mode); }
@@ -196,7 +211,8 @@ export function sample(
 	if (seconds >= curve.times[last]) {
 		return curve.checked(curve.readValue(last * stride + offset));
 	}
-	const left: int32 = bracketStart(curve.times, seconds);
+	const left: int32 = holdsKey(curve.times, seconds, key) ? key : bracketStart(curve.times, seconds);
+	key = left;
 	const right: int32 = left + 1;
 	const firstAt: int32 = left * stride + offset;
 	const secondAt: int32 = right * stride + offset;

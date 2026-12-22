@@ -1,5 +1,5 @@
 import { Vec4, vec3 } from "../math/math3d";
-import { GltfCurvePath, GltfPoseTrack, sample } from "./gltfCurve";
+import { GltfCurvePath, GltfPoseTrack, sample, sampleNear } from "./gltfCurve";
 export { GltfPoseTrack } from "./gltfCurve";
 import {
 	Scene3D, NodeId3D, Transform3D, SceneError, isLive, findByName, setAnimatedLocal,
@@ -145,8 +145,9 @@ export function stageTrsChildInto(
 		if (i < pose.seeded.length) { pose.seeded[i] = seed; } else { pose.seeded.push(seed); }
 	}
 	while (pose.seeded.length > targets.length) { pose.seeded.pop(); }
+	let key: int32 = 0;
 	for (let i = 0; i < pose.tracks.length; i++) {
-		const sampled = pose.tracks[i].curve.sample(seconds);
+		const sampled = pose.tracks[i].curve.sampleNear(seconds, key);
 		if (!sampled.ok) { return Result.err(GltfPoseError.Curve); }
 		const path = pose.tracks[i].curve.path;
 		const index: int32 = pose.trackTarget[i];
@@ -287,8 +288,9 @@ export function samplePose(this pose: GltfPose, seconds: float64): Result<int32,
 			!pose.scene.isLive(pose.nodes[source])) { return Result.err(GltfPoseError.Target); }
 		pose.pending[source] = pose.scene.locals[pose.nodes[source].index];
 	}
+	let key: int32 = 0;
 	for (let i = 0; i < pose.tracks.length; i++) {
-		const sampled = pose.tracks[i].curve.sample(seconds);
+		const sampled = pose.tracks[i].curve.sampleNear(seconds, key);
 		if (!sampled.ok) { return Result.err(GltfPoseError.Curve); }
 		const source: int32 = pose.tracks[i].sourceNode;
 		pose.pending[source] =
