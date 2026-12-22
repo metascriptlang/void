@@ -212,7 +212,7 @@ base64, and the base64 (`bytesBase64`, run in the macro VM) is what a cached 25 
 ## The oracle
 
 sokol-shdc is on no build or regeneration path, and `deps/sokol-tools-bin` is not fetched. The
-golden captures (`docs/baselines3d.sha256`, `scripts/web3d.sh`) drawn from the IR-printed modules
+golden captures (`tests/golden3d`, `scripts/web3d.sh`) drawn from the IR-printed modules
 are the oracle; the GLSL 450 printer's text is only a regression pin.
 
 ## Decided at the arc's reviews

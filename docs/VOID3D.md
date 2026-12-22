@@ -2,7 +2,7 @@
 
 The opt-in 3D consumer above Void's GPU bridge, sibling to [void2d](VOID2D.md). It is a renderer for any game, ported from Heaps `h3d` (`~/projects/heaps`): Heaps owns the shape, and where Heaps has no answer, a reference engine does (Bevy first, read from its source). Hibernal is one customer. M1–M11 were taken in the order it needed them; from M16 the order is what any game needs.
 
-**Status (2026-10-07):** M1–M36 are built and reviewed; M35, M36 and M37 passed native acceptance below. From M33 the rows build toward a URG-class game ("Roadmap from M33"). Their as-built sections own the evidence. The 3D gate is `sh scripts/gate3d.sh`, run beside `sh scripts/gate.sh`; web/device coverage and deployment remain separate.
+**Status (2026-10-07):** M1–M36 are built and reviewed; M35, M36 and M37 passed native acceptance below. From M33 the rows build toward a URG-class game ("Roadmap from M33"). Their as-built sections own the evidence. The 3D gate is `msc build gate3d`, run beside `sh scripts/gate.sh` (docs/TESTING.md, "The gate"); a receipt below that names `scripts/gate3d.sh` is of the script it replaced; web/device coverage and deployment remain separate.
 
 Earlier as-built sections record the APIs at their milestone. Current names and ownership
 are mapped in "M19 as built", "M20 as built", "M21 as built" and "M35a as built"; old `pass.ms`,
@@ -5947,8 +5947,7 @@ face directions equal `pbrEnvironment.ms` `cubeFaceDirection`, Hammersley and bo
 `pbrEnvironment.ms`, constant sources stay constant, the hdrMax clamp, panorama orientation and fake
 HDR), `pbrLitCheck` 19 (`splitSum` equals `splitSumAnalytic`, `pbrEnvironmentLight` equals
 `pbrIndirect`, the quarter turn reads the +Z face), `programKeyCheck` (every pbr key and no other
-reads the env slots). GPU: `tests/integration/environmentLight.ms` in `scripts/gate3d.sh`
-(`run_environment_light`), built, not yet run; it compares a pbr quad under a baked grey panorama
+reads the env slots). GPU: `tests/integration/environmentLight.ms` in `msc build readback`, built, not yet run; it compares a pbr quad under a baked grey panorama
 with the CPU shader.
 
 Not built: a float (HDR) panorama upload, so `threshold`/`scale` stand in for HDR as in Heaps'

@@ -1,5 +1,5 @@
 // The image judgement both comparators share: golden 2D (tests/golden/compare.ms) and gate3d's
-// Metal frames (tests/capture3d/compare3d.ms). Slot 0 holds the golden, slot 1 the capture, and
+// Metal frames (tests/capture3d/judge3d.ms). Slot 0 holds the golden, slot 1 the capture, and
 // the policy is docs/TESTING.md "T2".
 
 import { readLines } from "std/fs";

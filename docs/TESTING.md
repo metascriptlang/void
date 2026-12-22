@@ -315,18 +315,18 @@ Concrete mechanisms, because the phrase on its own does nothing:
 
 ## The gate
 
-`scripts/gate.sh` is the gate every land runs. When a change reaches void3d, `msc build gate3d` and
-`scripts/gate3d.sh` run beside it, never instead of it: the step holds the checks that have moved to
-`build.ms`, the script the captures, the allocation reading, pick, bench, churn, Android and the
-device. Together they hold only what `gate.sh` does not, so the test index,
+`scripts/gate.sh` is the gate every land runs. When a change reaches void3d, `msc build gate3d` runs
+beside it, never instead of it: the step holds only what `gate.sh` does not, so the test index,
 the shader freshness check, `mixedFrame` and `targetOwner` run once, in `gate.sh`. Each step
 prints PASS, FAIL or SKIP **with a reason**; a SKIP is loud and counted, and nothing may report
 PASS for a backend it did not run — the conformance line for a backend is the comparator's own
 output, never a number typed into the script.
 
-`msc build readback` (`tools/build/readback.ms`) draws the void3d scenes of `tests/integration`,
-reads the pixels back and judges each run by the line it must print; a control draws the scene
-without the feature and must be refused by the line that names what is missing. Each host reads its
+`msc build` takes one step a call. `readback` (`tools/build/readback.ms`) runs the void3d programs of
+`tests/integration` in a window and judges each run by the line it must print: most read their
+pixels back, `campfirePick` taps through the drawn view, `campfireSteady` and `levelChurn` count
+what a frame and a released level leave behind. A control runs without the feature and must be
+refused by the line that names what is missing. Each host reads its
 own backend back: Metal on a Mac, D3D12 on Windows, GL core on Linux, where a run draws into
 `xvfb-run`'s display. Windows has no GL core run, because d87's AMD driver lacks
 `WGL_ARB_create_context_robustness` and Void stops there by name.
@@ -334,6 +334,17 @@ D3D12 needs the console session: ssh on Windows has no display, so build with `r
 and run the step from the same folder with `desk.sh run`, once nobody uses that screen.
 Soft shadows (Pcf5) are not ported to D3D12: there those cases must stop by name (`tests/PENDING3D.md`
 `pcf5-comparison-sampler`).
+
+`captures3d` (`tools/build/captures.ms`) draws 31 configurations of void3d from one program and judges
+the frames against `tests/golden3d/d3d12/` and against each other, under golden 2D's policy. It needs
+the same display as `readback`; Linux has no committed frames, so the step fails there by name.
+`allocation3d` reads the emitted C of the functions a frame runs: none may copy an array or build a
+string.
+
+Two steps stand outside `gate3d`, because they need a tool or a device few hosts have, and each
+fails by name without it: `androidLib` links the campfire for
+arm64 with the NDK, on Vulkan and on GLES, and `androidFrame`
+checks that the sample app on the attached device draws something (`tests/device/README.md`).
 
 The other steps of `gate3d` draw nothing and run on any host: `rules3d` (entries that call `main`,
 the rows of `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names
@@ -345,7 +356,7 @@ A change to `src/webgpu/vulkan/` runs `scripts/validateVulkan.sh`, which the gat
 Khronos validation layer installed: `VK_LAYER_PATH` names an unpacked copy. It is red without the layer and
 starts with a planted fault of each kind, because a run that loaded no layer counts no error and reads as clean.
 
-Both gates and `scripts/golden.sh` export `VOID_QUIET_WINDOW=1`: every window they open is
+`scripts/gate.sh`, `scripts/golden.sh` and the drawing steps set `VOID_QUIET_WINDOW=1`: every window they open is
 invisible, takes no focus and puts no icon in the Dock. Every section header prints the seconds
 since the gate started (`=== 3. T2 — golden images === at N s`), so what a section costs is
 read from the log.
