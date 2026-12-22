@@ -34,12 +34,14 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:-"
-WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame skinJoints"
+	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:- blockImage:-"
+WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage skinJoints"
 # name:file, a file a check fetches from beside its page.
 WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	gltfLoad:tests/fixtures/gltf/texturedScene.glb gltfLoad:tests/fixtures/gltf/texturedSplit.gltf
-	gltfLoad:tests/fixtures/gltf/texturedSplit.bin gltfLoad:tests/fixtures/gltf/texturedSplit.png"
+	gltfLoad:tests/fixtures/gltf/texturedSplit.bin gltfLoad:tests/fixtures/gltf/texturedSplit.png
+	blockImage:tests/fixtures/ktx2/gradientBc1.ktx2 blockImage:tests/fixtures/ktx2/gradientBc1Zlib.ktx2
+	blockImage:tests/fixtures/ktx2/gradientEtc2.ktx2 blockImage:tests/fixtures/ktx2/cut.ktx2"
 copyWebFiles() {
 	for file in $WEB_FILES; do
 		if [ "${file%%:*}" = "$1" ]; then cp "${file#*:}" "$2/"; fi
