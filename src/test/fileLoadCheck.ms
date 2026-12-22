@@ -92,9 +92,9 @@ function pass(ms: float64): void {
 	while (performance.now() < until) {}
 }
 
+// The wait that arms the loader's timer comes after the files in line: the walk is then at a file when the
+// timer is due.
 test "a frame that settles files hears each once while something else is awaited" {
-	const stalled = new Stalled();
-	const _waiting = settled(stalled);
 	const paths = ["assets/font.ttf", "assets/test.png", "build.ms", "setup.sh", "CLAUDE.md"];
 	for (let round = 0; round < 20; round++) {
 		const heard: int32[] = [0, 0, 0, 0, 0];
@@ -104,14 +104,16 @@ test "a frame that settles files hears each once while something else is awaited
 			entry.whenSettled((): void => { heard[at]++; });
 			return entry;
 		});
+		const stalled = new Stalled();
+		const _waiting = settled(stalled);
 		for (let frame = 0; frame < 100 && heard.includes(0); frame++) {
 			pass(17.0);
 			settleLoads();
 		}
 		for (const times of heard) { assert times == 1; }
 		for (const entry of entries) { releaseFile(entry); }
+		stalled.letGo();
 	}
-	stalled.letGo();
 }
 
 test "a shipped name holds nothing a URL reads as its own, and stays apart from its twin" {

@@ -180,6 +180,8 @@ function pass(ms: float64): void {
 	while (performance.now() < until) {}
 }
 
+// The wait that arms the loader's timer comes after the files in line: the walk is then at a file when the
+// timer is due.
 test "a document of two buffer files settles once in a frame while something else is awaited" {
 	const _made = mkdir(SCRATCH);
 	const positions: uint8[] = new Array<uint8>(36);
@@ -191,18 +193,18 @@ test "a document of two buffer files settles once in a frame while something els
 		`{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],"bufferViews":[` +
 		`{"buffer":0,"byteLength":36},{"buffer":1,"byteLength":6}],"buffers":[` +
 		`{"uri":"two0.bin","byteLength":36},{"uri":"two1.bin","byteLength":8}]}`).ok;
-	const stalled = new Stalled();
-	const _waiting = settled(stalled);
 	for (let round = 0; round < 20; round++) {
 		const entry = loadGltfFile(`${SCRATCH}/two.gltf`);
 		let heard = 0;
 		entry.whenSettled((): void => { heard++; });
+		const stalled = new Stalled();
+		const _waiting = settled(stalled);
 		for (let frame = 0; frame < 100 && heard == 0; frame++) {
 			pass(17.0);
 			settleLoads();
 		}
 		assert heard == 1 && entry.state == LoadState.Ready && dataOf(entry).meshes.length == 1;
 		entry.releaseGltf();
+		stalled.letGo();
 	}
-	stalled.letGo();
 }
