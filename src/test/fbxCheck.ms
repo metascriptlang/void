@@ -206,12 +206,12 @@ test "a base64 image in an ASCII file is a data URI in one piece, and a path is 
 	const more = `Material: 20, "Material::m", "" { Properties70: { P: "DiffuseFactor", "Number", "", "A",0.5 } }
 	Texture: 30, "Texture::t", "" { RelativeFilename: "..\\work\\t.png" }
 	Texture: 31, "Texture::n", "" { RelativeFilename: "tex\\n.png" }
-	Video: 40, "Video::v", "Clip" { Content: , "iVBORw0KGgo", "AAAA" }`;
+	Video: 40, "Video::v", "Clip" { Content: , "iVBORw0KGgoA", "AAAA" }`;
 	const model = opened(ascii("", 'Model: 1, "Model::a", "Mesh" { }',
 		'C: "OO",1,0\nC: "OO",10,1\nC: "OO",20,1\nC: "OP",30,20, "DiffuseColor"\nC: "OO",40,30\nC: "OP",31,20, "NormalMap"', more));
 	const inside = model.read.left[0];
 	const beside = model.read.left[1];
-	assert inside !== null && inside.uri == "data:image/png;base64,iVBORw0KGgoAAAA";
+	assert inside !== null && inside.uri == "data:image/png;base64,iVBORw0KGgoAAAAA";
 	assert beside !== null && beside.uri == "tex/n.png";
 }
 
