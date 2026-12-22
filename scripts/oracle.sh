@@ -159,7 +159,7 @@ check() {
 		echo 'main();'
 	} > "$WORK/oracleCheck.ms"
 
-	msc build "$WORK/oracleCheck.ms" > "$WORK/build.log" 2>&1 || {
+	msc build "$WORK/oracleCheck.ms" --output=out/debug/oracleCheck.exe > "$WORK/build.log" 2>&1 || {
 		echo "oracle: the port's side did not build; see $WORK/build.log and $WORK/oracleCheck.ms" >&2
 		tail -12 "$WORK/build.log" >&2; exit 1; }
 	./out/debug/oracleCheck.exe > "$WORK/port.out" 2>&1 || {
