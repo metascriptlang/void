@@ -314,6 +314,72 @@ test "a style change shapes every line again" {
 	);
 }
 
+test "an edit that keeps a line's length writes no other line's records again" {
+	const runs: Vec<TextRun> = [runOf(6, DEFAULT_FONT), runOf(5, DEFAULT_FONT), runOf(5, DEFAULT_FONT)];
+	const noBreaks: Vec<int32> = [];
+	let cache: LineShapes = emptyLineShapes(STYLE);
+	assert matchesWhole("alpha\nbeta\ngamma", runs, noBreaks, cache);
+	const above: int32 = reused.glyphs[0].codepoint;
+	const below: int32 = reused.glyphs[13].codepoint;
+	reused.glyphs[0].codepoint = -7;
+	reused.glyphs[13].codepoint = -7;
+	const noCells: Vec<uint8> = [];
+	byLines("alpha\nzeta\ngamma", STYLE, PLAIN_LINES, noCells, runs, noBreaks, TextDirection.Auto, cache);
+	assert reused.glyphs[0].codepoint == -7 && reused.glyphs[13].codepoint == -7;
+	reused.glyphs[0].codepoint = above;
+	reused.glyphs[13].codepoint = below;
+	assert matchesWhole("alpha\nzeta\ngamma", runs, noBreaks, cache);
+}
+
+test "an empty run put before a kept line renumbers that line's runs" {
+	const noBreaks: Vec<int32> = [];
+	let cache: LineShapes = emptyLineShapes(STYLE);
+	const two: Vec<TextRun> = [runOf(6, DEFAULT_FONT), runOf(4, DEFAULT_FONT)];
+	assert matchesWhole("alpha\nbeta", two, noBreaks, cache);
+	const three: Vec<TextRun> = [runOf(6, DEFAULT_FONT), runOf(0, DEFAULT_FONT), runOf(4, DEFAULT_FONT)];
+	assert matchesWhole("alpha\nbeta", three, noBreaks, cache);
+	assert matchesWhole("alpha\nbeta", two, noBreaks, cache);
+}
+
+const EDIT_PIECES: string[] = ["a", " ", "\n", "fi", "WAV", "\t", "\u{1F600}", "x\ny", "."];
+
+test "400 seeded edits lay out as the whole text does, whatever the alignment" {
+	const noBreaks: Vec<int32> = [];
+	const noCells: Vec<uint8> = [];
+	const aligns: Align[] = [Align.Left, Align.Right, Align.MultilineCenter, Align.Left];
+	let seed: uint32 = 2463534242;
+	const next = (below: int32): int32 => {
+		seed = seed ^ (seed << 13);
+		seed = seed ^ (seed >> 17);
+		seed = seed ^ (seed << 5);
+		return (seed % (below as uint32)) as int32;
+	};
+	let cache: LineShapes = emptyLineShapes(STYLE);
+	let text: string[] = ["let", " ", "total", "\n", "one", "\n", "\n", "two three four", "\n", "end"];
+	for (let edit: int32 = 0; edit < 400; edit++) {
+		const at: int32 = next(text.length as int32);
+		const piece: string = EDIT_PIECES[next(EDIT_PIECES.length as int32)];
+		const kind: int32 = next(3);
+		if (kind == 0) { text[at] = piece; }
+		if (kind == 1) { text.splice(at, 0, piece); }
+		if (kind == 2 && (text.length as int32) > 4) { text.splice(at, 1); }
+		const joined: string = text.join("");
+		const units: int32 = joined.length as int32;
+		let cut: int32 = units > 1 ? next(units) : 0;
+		const at16: int32 = units > 0 ? joined.charCodeAt(cut) as int32 : 0;
+		if (at16 >= 0xDC00 && at16 < 0xE000) { cut = cut - 1; }
+		const runs: Vec<TextRun> = next(4) == 0
+			? [runOf(cut, DEFAULT_FONT), runOf(0, DEFAULT_FONT), runOf(units - cut, DEFAULT_FONT)]
+			: [runOf(units, DEFAULT_FONT)];
+		const align: Align = aligns[(edit / 25) % 4];
+		const style: TextStyle = { ...STYLE, maxWidth: (edit / 50) % 2 == 0 ? 0.0 : 90.0, align: align };
+		if (!laysOutWhole(joined, style, PLAIN_LINES, noCells, runs, noBreaks, TextDirection.Auto, cache)) {
+			console.log(`lineShapesCheck: edit ${edit}, kind ${kind} at ${at}: ${JSON.stringify(joined)}`);
+			assert false;
+		}
+	}
+}
+
 const PROSE: string = "the quick brown fox jumps over the lazy dog\n\nshort\n" +
 	"a second paragraph that wraps more than once at this width\ttab\n";
 

@@ -1096,12 +1096,34 @@ export interface LineShapes {
 	runMapStarts: Vec<int32>;
 	glyphStarts: Vec<int32>;
 	rowStarts: Vec<int32>;
+	written: Vec<WrittenLine>;
+	writtenRuns: Vec<int32>;
+	writtenShifted: boolean;
 }
+
+// Where wrapLines last wrote a line of the layout it fills. A line whose wrap, offsets and run
+// indices are the same is already there; `stamp` names that writing, so placeLabel keeps the
+// glyphs it placed from it. No two writings share a stamp.
+export struct WrittenLine {
+	wrap: LineWrap;
+	stamp: float64;
+	glyphs: int32;
+	rows: int32;
+	chars: int32;
+	units: int32;
+	bytes: int32;
+	shaped: int32;
+	top: float32;
+	runs: int32;
+}
+
+let lineWritings: float64 = 0.0;
 
 export function emptyLineShapes(style: TextStyle): LineShapes {
 	return {
 		style: style, shaping: false, direction: TextDirection.Auto, fontEpoch: fontResolutionEpoch(),
 		lines: new Array(0), runMap: new Array(0), runMapStarts: new Array(0), glyphStarts: new Array(0), rowStarts: new Array(0),
+		written: new Array(0), writtenRuns: new Array(0), writtenShifted: false,
 	};
 }
 
@@ -2154,6 +2176,18 @@ function keepWrap(cached: CachedShape, wrap: LineWrap): void {
 	return fresh;
 }
 
+function sameRunIndices(shapes: LineShapes, li: int32, from: int32): boolean {
+	const start: int32 = shapes.runMapStarts[li];
+	const end: int32 = li + 1 < (shapes.runMapStarts.length as int32)
+		? shapes.runMapStarts[li + 1]
+		: shapes.runMap.length as int32;
+	if (from + end - start > (shapes.writtenRuns.length as int32)) { return false; }
+	for (let k: int32 = start; k < end; k++) {
+		if (shapes.runMap[k] != shapes.writtenRuns[from + k - start]) { return false; }
+	}
+	return true;
+}
+
 // GPUI's WrappedLineLayout (line_layout.rs:277), cached with its wrap width per line
 // (line_layout.rs:457-719): each hard line wraps on its own and keeps its rows while its shape,
 // width, options and cells hold.
@@ -2184,6 +2218,9 @@ export function wrapLines(
 	out.width = 0.0;
 	shapes.glyphStarts.length = 0;
 	shapes.rowStarts.length = 0;
+	const shifts: boolean = alignShare(style.align) != 0.0;
+	if (shifts || shapes.writtenShifted) { shapes.written.length = 0; }
+	shapes.writtenShifted = shifts;
 	let top: float32 = 0.0;
 	let chars: int32 = 0;
 	let units: int32 = 0;
@@ -2211,32 +2248,53 @@ export function wrapLines(
 		const rowEnd: int32 = rowBase + (wrap.rows.length as int32);
 		if ((out.glyphs.length as int32) < glyphEnd) { out.glyphs.length = glyphEnd; }
 		if ((out.lines.length as int32) < rowEnd) { out.lines.length = rowEnd; }
-		for (let k: int32 = 0; k < (wrap.glyphs.length as int32); k++) {
-			const g: LaidGlyph = wrap.glyphs[k];
-			out.glyphs[glyphBase + k] = {
-				...g,
-				line: g.line + rowBase,
-				charIndex: g.charIndex + chars,
-				index: g.index + units,
-				byteStart: g.byteStart + bytes,
-				byteEnd: g.byteEnd + bytes,
-				run: g.run == NO_RUN ? NO_RUN : shapes.runMap[shapes.runMapStarts[li] + g.run],
-			};
+		let there: boolean = false;
+		if (li < (shapes.written.length as int32)) {
+			const w: WrittenLine = shapes.written[li];
+			there = w.wrap === wrap && w.glyphs == glyphBase && w.rows == rowBase && w.chars == chars &&
+				w.units == units && w.bytes == bytes && w.shaped == shapedBase && w.top == top &&
+				sameRunIndices(shapes, li, w.runs);
 		}
-		for (let k: int32 = 0; k < (wrap.rows.length as int32); k++) {
-			const r: LineBox = wrap.rows[k];
-			out.lines[rowBase + k] = {
-				...r,
-				firstGlyph: r.firstGlyph + glyphBase,
-				top: r.top + top,
-				baseline: r.baseline + top,
-				charStart: r.charStart + shapedBase,
-				charEnd: r.charEnd + shapedBase,
-				indexStart: r.indexStart + units,
-				indexEnd: r.indexEnd + units,
-				byteStart: r.byteStart + bytes,
-				byteEnd: r.byteEnd + bytes,
+		if (there) {
+			shapes.written[li].runs = shapes.runMapStarts[li];
+		} else {
+			lineWritings = lineWritings + 1.0;
+			const writing: WrittenLine = {
+				wrap: wrap, stamp: lineWritings, glyphs: glyphBase, rows: rowBase, chars: chars,
+				units: units, bytes: bytes, shaped: shapedBase, top: top, runs: shapes.runMapStarts[li],
 			};
+			if (li < (shapes.written.length as int32)) {
+				shapes.written[li] = writing;
+			} else {
+				shapes.written.push(writing);
+			}
+			for (let k: int32 = 0; k < (wrap.glyphs.length as int32); k++) {
+				const g: LaidGlyph = wrap.glyphs[k];
+				out.glyphs[glyphBase + k] = {
+					...g,
+					line: g.line + rowBase,
+					charIndex: g.charIndex + chars,
+					index: g.index + units,
+					byteStart: g.byteStart + bytes,
+					byteEnd: g.byteEnd + bytes,
+					run: g.run == NO_RUN ? NO_RUN : shapes.runMap[shapes.runMapStarts[li] + g.run],
+				};
+			}
+			for (let k: int32 = 0; k < (wrap.rows.length as int32); k++) {
+				const r: LineBox = wrap.rows[k];
+				out.lines[rowBase + k] = {
+					...r,
+					firstGlyph: r.firstGlyph + glyphBase,
+					top: r.top + top,
+					baseline: r.baseline + top,
+					charStart: r.charStart + shapedBase,
+					charEnd: r.charEnd + shapedBase,
+					indexStart: r.indexStart + units,
+					indexEnd: r.indexEnd + units,
+					byteStart: r.byteStart + bytes,
+					byteEnd: r.byteEnd + bytes,
+				};
+			}
 		}
 		for (const level of wrap.bidi.levels) { out.bidi.levels.push(level); }
 		for (const reset of wrap.bidi.resets) { out.bidi.resets.push(reset); }
@@ -2254,6 +2312,9 @@ export function wrapLines(
 	}
 	out.glyphs.length = glyphBase;
 	out.lines.length = rowBase;
+	shapes.written.shrink(count);
+	shapes.writtenRuns.length = 0;
+	for (const r of shapes.runMap) { shapes.writtenRuns.push(r); }
 	alignLines(out.glyphs, out.lines, style, out.width);
 	const metrics = faceMetrics(primary, style.size);
 	out.ascent = metrics.ascent;
