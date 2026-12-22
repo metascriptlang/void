@@ -1999,8 +1999,10 @@ style.
 
 Recorded, not defects: a sub-pixel dot or square collapses in two dimensions, so its peak is
 right and its ink overshoots (P6 "Sub-pixel fills"); `castShadow` appends since P8, by design;
-a translucent border shows no fill under its ring, the area-fraction model since P2, where GPUI
-paints the fill under the border.
+a translucent border showed no fill under its ring. That last one was a divergence from GPUI and
+from CSS's border-box background and is closed (VOID2D.md P8 "What a border lets through"). The
+gradient angle checked above matched a GPUI defect that GPUI fixed on 2026-12-18 (`edf25d5`); the
+box now takes the fixed geometry.
 
 Owed on the native slot: `prim/subpixelFill` moves at its strip ends (each end now insets half
 a pixel where it inset the strip's own limit), recaptured with the next gate.

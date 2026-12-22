@@ -106,7 +106,7 @@ Reasons as in [GPUI.md](GPUI.md): **N** Neon/host covers it, **W** worse than wh
 | **Lane batching** (backgrounds may cross a content barrier of the same parent) | **Take, adapted** | fallback where the unified UI pipeline cannot absorb a draw (custom shader, second atlas page). Needs the non-overlap flag; Makepad needs a depth buffer for it. Landed at VOID2D.md P5 step 11, a lane being a run's place in its child's sequence |
 | `begin_many_instances` — resolve the command once, append N | **Take** | inner loop of glyph runs and `TileGroup` |
 | Shadow + fill + border in **one instance**, quad inflated by the shadow extent | **Take** | half the instances of GPUI's separate shadow primitive for the common card; keep a standalone shadow mode too |
-| Selection as per-row quads with neighbour x/w and a smooth-min union | **Take** | a mode of the UI pipeline; editor-grade selection with no geometry |
+| Selection as per-row quads with neighbour x/w and a smooth-min union | **Take, adapted** | a mode of the UI pipeline; editor-grade selection with no geometry. The union bulged every join, equal rows included; since 2026-12-22 the rows join with Zed's corners (VOID2D.md P2) |
 | `dpi_dilate` pass uniform | **Take** | hairline compensation inside SDF shaders, where CPU `snap_stroke` cannot reach |
 | `clamp(clamp(p, instance clip) + view_shift, view_clip)` — list-level shift applied after the per-instance clip | **Take the formulation** | the shader shape of `Mask.scrollX/Y`. Makepad wrote it and does not use it |
 | **SDF text recipe**: 32 px/em ESDT, pad 4 / radius 8, derivative-scaled ramp, luma bias | **Take, for the transformed regime only** | one raster serves every size, so zoom and animation cost nothing. It is not the UI-text path (below) |

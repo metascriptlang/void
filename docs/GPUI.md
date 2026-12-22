@@ -140,9 +140,9 @@ How the taken items are adapted — the display list, the unified UI pipeline, S
 | Display list: build → upload once → draw ranges | **Take** | VOID2D.md "Frame shape" |
 | Instance buffer growth `max(2×, pow2)`, no shrink, cap, drop-frame-with-error | **Take** | |
 | CPU cull of primitives with empty `bounds ∩ mask` | **Take** | cull against the active clip, not only the viewport |
-| Rounded-rect SDF, per-corner radii, per-side borders, dashes | **Take, adapted** | re-derived for local space |
+| Rounded-rect SDF, per-corner radii, per-side borders, dashes | **Take, adapted** | re-derived for local space; the elliptical inner corner is normalised by its gradient, GPUI's own TODO (VOID2D.md P8 "What a border lets through") |
 | `erf` shadow, drop + inset, own instance | **Take, adapted** | isotropic → rotation is free |
-| Per-pixel gradient, sRGB/Oklab; slash + checkerboard patterns; dither | **Take** | keep Void's radial and multi-stop |
+| Per-pixel gradient, sRGB/Oklab; slash + checkerboard patterns; dither | **Take, adapted** | keep Void's radial and multi-stop; dither is opt-in for a box and leaves an opaque fill opaque (VOID2D.md P8 "Row 1 as built") |
 | `corner_radii` + `grayscale` on image instances; `ObjectFit` math; animated frames keyed by `frame_index` | **Take** | decoding stays in `assets/` |
 | Premultiplied sources made straight once, at upload (`color.rs:26-34`); colour ops on straight colour; premultiply at output (`shaders.wgsl:391-395`) | **Take, adapted (W)** | void2d makes them straight at the sample, only under a colour effect, because it composites render targets it draws every frame, where an upload pass would cost a copy per target per frame (VOID2D.md "Door closure" G) |
 | SVG → R8 mask at 2× → tinted sprite (icons) | **Take**, opt-in module | rasterizer: a single-header C one; resvg is Rust |
@@ -152,7 +152,7 @@ How the taken items are adapted — the display list, the unified UI pipeline, S
 | Gamma/contrast correction function + `gamma_ratios` table | **Take** | one GLSL function; same UNORM/gamma-space blending as Void |
 | Atlas: R8 + RGBA kinds, fixed 1024² pages, new page when full, oversized item → own page | **Take, adapted** | 1 px gutter; dirty-page upload; eviction. An oversized item is not given its own page: an icon draws from the largest mask that fits one, scaled up, and a glyph is refused (`AtlasError.TooLarge`), those sizes belonging to the SDF regime (VOID2D.md "Text", Atlas) |
 | `Font { family, weight, style, features, fallbacks }` → `FontId`; fonts from bytes; per-grapheme fallback by coverage | **Take** | |
-| `TextRun`, run backgrounds, underline / strikethrough / wavy primitive | **Take** | |
+| `TextRun`, run backgrounds, underline / strikethrough / wavy primitive | **Take** | the wave is sized by the unrounded thickness, as GPUI's since `5a8fc77` |
 | Wrap boundaries, truncation, `x_for_index` / `index_for_x`, `force_width`, `split_at` — all over shaped glyphs | **Take** | text layout is rendering: native Neon hosts get it from the OS, the Void host gets it from Void |
 | Break rule: after a space, or before any char outside `is_word_char`'s list (`line_wrapper.rs:450`) | **W**, decided 2026-09-26 | UAX #14 instead: against UCD 18.0.0 the list agrees on 58.9 % of `LineBreakTest` rows and breaks inside every alphabet it does not name; OS text systems, browsers and `kb_text_shape` break by UAX #14 (VOID2D.md P4) |
 | Shaping with OpenType features (ligatures, `calt`), colour-change splits the run | **Take**, compile-time module | shaper candidate `kb_text_shape` |
