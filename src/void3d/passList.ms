@@ -354,6 +354,12 @@ export function collectVisible(
 	return excluded;
 }
 
+function stopOnRowCount(rows: int32, items: int32): void {
+	console.log(`void3d: ${rows} cull rows for ${items} items; the rows describe the items their ` +
+		"owner's refresh wrote");
+	unreachable;
+}
+
 // collectVisible over `culls`, the rows its items' owner wrote (itemCull.ms): a row with a sphere
 // of a trusted mesh is refused by its sphere first and, when the sphere survives, by its box over
 // the world the rows kept (keptWorld), so it never reads its item; any other row is culled as
@@ -377,9 +383,7 @@ export function collectVisibleCulled(
 	ref trusted: Vec<boolean>,
 ): int32 {
 	if ((culls.rows.length as int32) != (items.length as int32)) {
-		console.log(`void3d: ${culls.rows.length} cull rows for ${items.length} items; the ` +
-			"rows describe the items their owner's refresh wrote");
-		unreachable;
+		stopOnRowCount(culls.rows.length as int32, items.length as int32);
 	}
 	opaque.count = 0;
 	alpha.count = 0;
@@ -404,9 +408,9 @@ export function collectVisibleCulled(
 	}
 	let excluded: int32 = 0;
 	const ranges: VisibleRange[] = cullRanges(culls, frustum, trusted, shadowOnly, early);
-	for (const range of ranges) {
-		excluded = excluded + range.excluded;
-		for (const entry of range.kept) {
+	for (let r = 0; r < (ranges.length as int32); r++) {
+		excluded = excluded + ranges[r].excluded;
+		for (const entry of ranges[r].kept) {
 			const i: int32 = entry < 0 ? -entry - 1 : entry;
 			if (entry < 0 && !visibleIn(items[i], meshes, frustum)) {
 				excluded = excluded + 1;
