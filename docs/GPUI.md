@@ -106,28 +106,28 @@ Weak spots in GPUI's text path: 112-byte glyph instances carrying HSLA and a `Tr
 
 Defects found in void2d while tracing are listed in [VOID2D.md](VOID2D.md) "Known defects".
 
-### Measured timing, editor and terminal (macOS, 2026-11-04)
+### Measured timing, editor and terminal (macOS, 2026-12-23)
 
-Harness `tests/bench/gpuiParity/` (`pairs.sh 3 <dir>`, then `compare.py`): the same editor (5 phases) and terminal (7 phases) scenes in Void and in GPUI at `b961b49`, 1280x720 at scale 1, 3 rounds x 120 samples per phase, Void then GPUI back to back each round. Host m1m (8 cores, Retina 3024x1964, load 4-5 during the run), msc `f357ebc1c7a`, void at `a6d00945`.
+Harness `tests/bench/gpuiParity/` (`pairs.sh 3 <dir>`, then `compare.py`): the same editor (5 phases) and terminal (7 phases) scenes in Void and in GPUI at `a923622`, after its renderer rewrite of 2026-11, 1280x720 at scale 1, 120 samples per phase and round, the sides in turn. Host m1m (8 cores, load 17-21 with the queue held), msc `ff9a698add67`, Void with a keystroke that writes only the line it changed. Milliseconds are the median of three rounds' medians with their range, cycles and instructions the mean of two rounds' medians, all threads of the process.
 
-The claim is CPU per frame (`CLOCK_PROCESS_CPUTIME_ID`, all threads of the process), median ms, Void / GPUI:
+| case | phase | Void ms | GPUI ms | Void Mcycles | GPUI Mcycles | Void Minstr | GPUI Minstr |
+|---|---|---|---|---|---|---|---|
+| editor | still | 1.83 [1.79-1.86] | 2.57 [2.42-2.61] | 3.55 | 3.96 | 0.98 | 2.08 |
+| editor | caret | 1.33 [1.24-2.22] | 3.38 [2.89-3.91] | 4.25 | 6.55 | 1.23 | 7.62 |
+| editor | selection | 1.91 [1.33-2.27] | 3.87 [3.80-3.95] | 3.36 | 8.14 | 1.30 | 7.68 |
+| editor | editSame | 2.54 [1.62-2.72] | 3.96 [3.21-4.03] | 4.28 | 7.70 | 2.50 | 8.71 |
+| editor | splice | 3.61 [3.56-3.66] | 4.07 [4.02-4.08] | 7.23 | 7.68 | 12.34 | 8.73 |
+| terminal | still | 1.85 [1.85-1.89] | 2.85 [2.85-2.91] | 4.00 | 5.67 | 0.96 | 1.80 |
+| terminal | oneRow | 2.05 [1.51-2.40] | 4.06 [3.10-4.09] | 3.98 | 6.53 | 1.79 | 7.42 |
+| terminal | spliceRow | 2.11 [1.92-2.69] | 4.12 [4.08-4.16] | 5.40 | 7.43 | 1.81 | 7.45 |
+| terminal | scroll | 1.72 [1.01-1.76] | 4.06 [3.04-4.08] | 3.46 | 6.77 | 0.94 | 7.30 |
+| terminal | recycle | 3.84 [3.67-3.89] | 3.97 [3.89-4.07] | 6.97 | 7.21 | 9.68 | 7.54 |
+| terminal | rewrite | 3.34 [3.31-3.63] | 3.98 [3.58-4.01] | 4.93 | 7.42 | 16.74 | 7.94 |
+| terminal | perCellRuns | 3.46 [3.46-3.46] | 3.77 [3.76-3.82] | 6.92 | 7.63 | 21.57 | 19.47 |
 
-| case | phase | Void | GPUI |
-|---|---|---|---|
-| editor | still | 1.03 | 2.03 |
-| editor | caret | 1.30 | 2.80 |
-| editor | selection | 1.79 | 2.62 |
-| editor | editSame | 2.89 | 3.00 |
-| editor | splice | 3.43 | 3.10 |
-| terminal | still | 1.02 | 2.51 |
-| terminal | oneRow | 1.85 | 3.38 |
-| terminal | spliceRow | 2.04 | 3.52 |
-| terminal | scroll | 0.94 | 3.44 |
-| terminal | recycle | 3.54 | 3.63 |
-| terminal | rewrite | 3.43 | 3.67 |
-| terminal | perCellRuns | 3.83 | 3.91 |
+Void takes less CPU time and fewer cycles than GPUI in every phase; terminal recycle is the closest, 0.97x of both. CPU time on m1m follows the core clock (one frame reads 1 ms and 3 ms in the same run), so ranges overlap in the heavy phases; instructions repeat within 1% in the heavy phases and 9% in the light ones, and are what a change to Void is judged by. Void still executes more instructions than GPUI in editor splice (1.41x), terminal recycle (1.28x), rewrite (2.11x) and perCellRuns (1.11x): that is the room left there. Frame time is not the claim: Void's `totalMs` ends before the host present while GPUI's `callback_to_present_ns` includes the Metal present wait.
 
-Void spends 1.5-3.7x less CPU on the light phases. The heavy phases (editor editSame and splice, terminal recycle, rewrite, perCellRuns) are parity: Void's per-round medians on editor splice range 2.4-3.6 ms, wider than the difference. Frame time is not the claim: Void's `totalMs` ends before the host present while GPUI's `callback_to_present_ns` includes the Metal present wait (bimodal 0.38 / 1.2 ms on still), which inflates GPUI by 1.1-17x.
+Against GPUI at `b961b49` (2026-11-04, three rounds, load 4-5) the light phases read 1.5-3.7x less and the heavy ones were parity.
 
 The GPUI window is placed at an integral origin: `Bounds::centered` gave a 1280x721 viewport on this display, which the harness refuses.
 
