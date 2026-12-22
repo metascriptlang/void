@@ -995,3 +995,14 @@ export function spirvProbe(m: ShaderModule, entry: int32, name: string): uint32[
 	}
 	return out;
 }
+
+export const SPIRV_UNIFORM: uint32 = 2;
+export const SPIRV_PUSH_CONSTANT: uint32 = 9;
+
+export function spirvBlockOffsets(words: uint32[][], storage: uint32): int32[][] {
+	const ofOpcode = (opcode: uint32): uint32[][] => words.filter((i) => (i[0] & 0xffff) == opcode);
+	return ofOpcode(59).filter((v) => v[3] == storage).map((v) => {
+		const pointer = ofOpcode(32).filter((t) => t[1] == v[1]);
+		return ofOpcode(72).filter((d) => d[1] == pointer[0][3] && d[3] == 35).map((d) => d[4] as int32);
+	});
+}

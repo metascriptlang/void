@@ -44,7 +44,7 @@ import {
 	vec4i,
 	vec4u,
 } from "../shader/std";
-import { opcodeOf, spirvProbe } from "./shaderProbeModules";
+import { SPIRV_PUSH_CONSTANT, opcodeOf, spirvBlockOffsets, spirvProbe } from "./shaderProbeModules";
 import { VEC4, tiny } from "./shaderProbeModules";
 
 export struct Corner {
@@ -404,9 +404,18 @@ test "SPIR-V counts with FindUMsb and FindILsb, casts with OpBitcast, takes the 
 	const slopeModule = slopeProgram();
 	const _slopeVertex = spirvProbe(slopeModule, 0, "mathSlope");
 	const slope = spirvProbe(slopeModule, 1, "mathSlope");
-	assert opcodes(slope, 213) == 1 && opcodes(slope, 211) == 1 && opcodes(slope, 215) == 1;
-	assert opcodes(slope, 212) == 1 && opcodes(slope, 210) == 2 && opcodes(slope, 214) == 1;
+	assert opcodes(slope, 215) == 1 && opcodes(slope, 212) == 1;
 	assert opcodes(slope, 17) == 2;
+}
+
+test "SPIR-V turns each dpdx and dpdy with the screen, an x and a y of its precision from one pushed block" {
+	const slope = spirvProbe(slopeProgram(), 1, "mathSlope");
+	const coarse = 2;
+	const fine = 3;
+	assert opcodes(slope, 213) == coarse && opcodes(slope, 214) == coarse;
+	assert opcodes(slope, 210) == fine && opcodes(slope, 211) == fine;
+	const pushed = spirvBlockOffsets(slope, SPIRV_PUSH_CONSTANT);
+	assert pushed.length == 1 && pushed[0].length == 2 && pushed[0][0] == 0 && pushed[0][1] == 16;
 }
 
 test "bitcast keeps the shape, ldexp takes an i32 shape, coarse and fine are fragment-only" {

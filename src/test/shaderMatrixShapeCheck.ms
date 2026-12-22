@@ -11,7 +11,7 @@ import { glslCompute, glslComputeIr, glslIr, glslLinked, glslLinkedIr } from "..
 import { ShaderModule } from "../shader/ir";
 import { ShaderTarget, storageElementLayout, uniformBlockLayout } from "../shader/layout";
 import { reflectProgram } from "../shader/reflect";
-import { opcodeOf, spirvProbe } from "./shaderProbeModules";
+import { SPIRV_PUSH_CONSTANT, SPIRV_UNIFORM, opcodeOf, spirvBlockOffsets, spirvProbe } from "./shaderProbeModules";
 import {
 	Mat2x2f,
 	Mat2x3f,
@@ -594,10 +594,14 @@ test "SPIR-V hoists each two-row column into the block as a vec2 eight bytes aft
 	const m = twosProgram();
 	const _vertex = spirvProbe(m, 0, "twosMat");
 	const words = spirvProbe(m, 1, "twosMat");
-	const offsets = offsetsOf(words);
+	const blocks = spirvBlockOffsets(words, SPIRV_UNIFORM);
+	assert blocks.length == 1, String(blocks.length);
+	const offsets = blocks[0];
 	const wanted = [0, 8, 16, 24, 32, 40, 48, 56, 64, 72];
 	assert offsets.length == wanted.length, String(offsets.length);
 	for (let i = 0; i < wanted.length; i++) { assert offsets[i] == wanted[i], String(i); }
+	const pushed = spirvBlockOffsets(words, SPIRV_PUSH_CONSTANT);
+	assert pushed.length == 1 && pushed[0].length == 2 && pushed[0][0] == 0 && pushed[0][1] == 16;
 	assert decorations(words, 7).length == 0 && decorations(words, 5).length == 0;
 }
 
