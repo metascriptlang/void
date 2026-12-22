@@ -426,6 +426,12 @@ const PREWARM_MAX_STEP: float32 = 0.03;
 // ParticleSystem.Play: starts a cycle from time 0, draws the start delay once, and prewarms.
 export function playSystem(ref sys: ParticleSystem, world: Mat4): void {
 	if (sys.simTarget == SimTarget.Gpu) { openGpuTarget(sys); }
+	playOnCpu(sys, world);
+}
+
+// playSystem of a system the CPU runs, as every system of an effect is: no call an effect makes
+// reaches the GPU target, whose door msc cannot prove leaves the effect's systems in place.
+export function playOnCpu(ref sys: ParticleSystem, world: Mat4): void {
 	sys.playing = true;
 	sys.emitting = true;
 	sys.finished = false;
@@ -455,9 +461,14 @@ export function playSystem(ref sys: ParticleSystem, world: Mat4): void {
 
 // ParticleSystem.Stop: emission ends; `clear` also removes the live particles.
 export function stopSystem(ref sys: ParticleSystem, clear: boolean): void {
+	if (clear && sys.simTarget == SimTarget.Gpu && sys.gpuSim >= 0) { openGpuTarget(sys); }
+	stopOnCpu(sys, clear);
+}
+
+// stopSystem of a system the CPU runs.
+export function stopOnCpu(ref sys: ParticleSystem, clear: boolean): void {
 	sys.emitting = false;
 	if (clear) {
-		if (sys.simTarget == SimTarget.Gpu && sys.gpuSim >= 0) { openGpuTarget(sys); }
 		sys.count = 0;
 		sys.trails.orphans.length = 0;
 	}

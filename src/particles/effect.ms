@@ -7,7 +7,7 @@ import { ParticleEffect, SimTarget, SubEmitter, SubEmitterType } from "./asset";
 import { CompiledMinMaxCurve, CurveMode, unitDraw } from "./curve";
 import {
 	ParticleSystem, ParticleSystemError, ParticleEvent, StepClock, FrameSteps, MAX_BIRTH_LINKS,
-	DRAW_SUB_EMITTER, frameSteps, beginFrame, stepWithin, playSystem, stopSystem, spawnFromEvent,
+	DRAW_SUB_EMITTER, frameSteps, beginFrame, stepWithin, playOnCpu, stopOnCpu, spawnFromEvent,
 	eventOf, mix, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
 } from "./system";
 
@@ -124,12 +124,12 @@ export function create(this typeof EffectInstance, effect: ParticleEffect, seed:
 // Plays every system that is no one's sub-emitter; children emit only from their parents' events.
 export function playEffect(ref effect: EffectInstance, world: Mat4): void {
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
-		if (effect.roots[s]) { playSystem(effect.systems[s], world); }
+		if (effect.roots[s]) { playOnCpu(effect.systems[s], world); }
 	}
 }
 
 export function stopEffect(ref effect: EffectInstance, clear: boolean): void {
-	for (let s = 0; s < (effect.systems.length as int32); s++) { stopSystem(effect.systems[s], clear); }
+	for (let s = 0; s < (effect.systems.length as int32); s++) { stopOnCpu(effect.systems[s], clear); }
 }
 
 export function isAlive(this effect: EffectInstance): boolean {
