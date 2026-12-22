@@ -6,6 +6,7 @@ import {
 	BuildNode,
 	LazyPath,
 	Optimize,
+	addPrefixedOutputDirectoryArg,
 	executable,
 	path,
 	systemCommand,
@@ -537,6 +538,33 @@ function judged(
 	});
 }
 
+// answers <accepts|refuses> <exit> <printed> <wanted exit> <count> <counted> <line>
+const FAKE_RUNS =
+	'judge=$1 fake=$2/fake; mkdir -p "$2"; bad=0; ' +
+	"printf '#!/bin/bash\\nprintf \"%%b\\\\n\" \"$SAYS\"; exit \"$ENDS\"\\n' > \"$fake\"; chmod +x \"$fake\"; " +
+	'answers() { got=refuses; ! SAYS=$3 ENDS=$2 bash -c "$judge" judge "$4" "$5" "$6" "$fake" "$7" > /dev/null || got=accepts; ' +
+	'[ $got = "$1" ] || { bad=1; echo "the judge $got exit $2 saying [$3], wanting exit $4, $5 of [$6], a line [$7]"; }; }; ' +
+	"answers accepts 1 'FAIL quad' 1 0 '' '^FAIL quad'; " +
+	"answers refuses 0 'FAIL quad' 1 0 '' '^FAIL quad'; " +
+	"answers refuses 2 'FAIL quad' 1 0 '' '^FAIL quad'; " +
+	"answers refuses 1 'FAIL load' 1 0 '' '^FAIL quad'; " +
+	"answers accepts 3 'FAIL quad' '!0' 0 '' '^FAIL quad'; " +
+	"answers refuses 0 'FAIL quad' '!0' 0 '' '^FAIL quad'; " +
+	"answers accepts 0 'PASS a\\nPASS b' 0 2 '^PASS' ''; " +
+	"answers refuses 0 'PASS a' 0 2 '^PASS' ''; " +
+	"answers refuses 0 'PASS a\\nPASS b\\nPASS c' 0 2 '^PASS' ''; " +
+	"exit $bad";
+
+function judgeAnswers(): BuildNode {
+	const command = systemCommand(["bash", "-c", FAKE_RUNS, "judge", JUDGE], {
+		env: { VOID_XVFB: "" },
+		expectExitCode: 0,
+		description: "the judge refuses a wrong exit, another line and a wrong count",
+	});
+	const _dir = command.addPrefixedOutputDirectoryArg("", "judge");
+	return command;
+}
+
 // Each host reads its own backend back: Metal, D3D12, and GL core on Linux, where the build hosts
 // have no display and a run draws into Xvfb's.
 export function readbackChecks(
@@ -544,5 +572,8 @@ export function readbackChecks(
 	xvfb: string,
 	needs: BuildNode[],
 ): BuildNode[] {
-	return CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, xvfb, needs));
+	return [
+		judgeAnswers(),
+		...CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, xvfb, needs)),
+	];
 }
