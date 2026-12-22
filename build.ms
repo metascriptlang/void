@@ -27,7 +27,7 @@ import {
 import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
 import { define } from "std/meta";
-import { readbackChecks } from "./tools/build/readback";
+import { readbackChecks, windowsConsole } from "./tools/build/readback";
 import { stops } from "./tools/build/stops";
 
 project({
@@ -440,7 +440,7 @@ export const readback = step({
 	inputs:
 		hostOs == "linux" && xvfb === ""
 			? [fail("readback on Linux draws into Xvfb: no xvfb-run on PATH")]
-			: readbackChecks(evidence, xvfb),
+			: readbackChecks(evidence, xvfb, hostOs == "windows" ? [windowsConsole()] : []),
 });
 
 // glob() answers [] for a folder that moved, and a step over nothing would pass.

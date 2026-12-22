@@ -327,6 +327,8 @@ without the feature and must be refused by the line that names what is missing. 
 own backend back: Metal on a Mac, D3D12 on Windows, GL core on Linux, where a run draws into
 `xvfb-run`'s display. Windows has no GL core run, because d87's AMD driver lacks
 `WGL_ARB_create_context_robustness` and Void stops there by name.
+D3D12 needs the console session: ssh on Windows has no display, so build with `run-remote.sh --windows`
+and run the step from the same folder with `desk.sh run`, once nobody uses that screen.
 
 The other steps of `gate3d` draw nothing and run on any host: `rules3d` (entries that call `main`,
 the rows of `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names
@@ -645,15 +647,16 @@ No browser/GPU was run and no renderer policy changed.
 A capture program reads back GL core on a Linux host with no display through EGL under Xvfb:
 
 ```sh
-msc build tests/integration/materialStencil.ms --release -d:voidEgl --output=out/materialStencilL
+msc build tests/integration/materialStencil.ms --release --output=out/materialStencilL
 xvfb-run -a -s "-screen 0 1280x1024x24" ./out/materialStencilL
 ```
 
 On rtx (llvmpipe, LLVM 21) cascadeClamp modes 0 and 1, materialStencil and dirShadow pass, and the
-cascadeClamp mode 2 and `VOID_STENCIL_CONTROL=1` controls go red. Without `-d:voidEgl` the GLX window
-stops at start: Xvfb's server does not list `GLX_ARB_create_context_robustness` (only the client
-does), and Void refuses a GL context without bounded buffer reads. Windows GL core has no such host:
-d87's WGL driver lacks `WGL_ARB_create_context_robustness`.
+cascadeClamp mode 2 and `VOID_STENCIL_CONTROL=1` controls go red. That is GL core on a software
+renderer, not on a GPU driver. A Linux build opens EGL by default; with `-d:voidGlx` the window
+stops at start under Xvfb, whose server does not list `GLX_ARB_create_context_robustness`, and Void
+refuses a GL context without bounded buffer reads. Windows GL core has no such host: d87's WGL driver
+lacks `WGL_ARB_create_context_robustness`.
 
 ## Where each tier lands
 

@@ -477,7 +477,28 @@ const CHECKS: Check[] = [
 	{ name: "viewTeardown", release: true, runs: passes("view teardown:") },
 ];
 
-function judged(check: Check, inputs: LazyPath[], xvfb: string): BuildNode[] {
+// A swapchain needs a display, and ssh on Windows runs in session 0, which has none.
+const ON_THE_CONSOLE =
+	"session=$(powershell -NoProfile -Command '(Get-Process -Id $PID).SessionId' | tr -d '\\r'); " +
+	"case $session in [1-9]*) exit 0 ;; esac; " +
+	'echo "a D3D12 run needs the console session, and this is session $session (ssh is 0). Build here, then from the ' +
+	'same folder: desk.sh run --cwd <folder> -- bash -lc \'msc build readback\' (~/metascript/.gate-host/README.md)"; exit 1';
+
+export function windowsConsole(): BuildNode {
+	const check = systemCommand(["bash", "-c", ON_THE_CONSOLE], {
+		expectExitCode: 0,
+		description: "this session has a display to draw into",
+	});
+	check.hasSideEffects = true;
+	return check;
+}
+
+function judged(
+	check: Check,
+	inputs: LazyPath[],
+	xvfb: string,
+	needs: BuildNode[],
+): BuildNode[] {
 	const program = executable({
 		entry: path(`../../tests/integration/${check.name}.ms`),
 		defines: check.defines ?? [],
@@ -503,17 +524,25 @@ function judged(check: Check, inputs: LazyPath[], xvfb: string): BuildNode[] {
 			env[pair.slice(0, at)] = pair.slice(at + 1);
 		}
 		const control = (run.exit ?? "0") == "0" ? "" : ", must be refused";
-		return systemCommand(argv, {
+		const command = systemCommand(argv, {
 			env,
 			inputs,
 			expectExitCode: 0,
 			description: [check.name, ...(run.env ?? [])].join(" ") + control,
 		});
+		for (const node of needs) {
+			command.deps.push(node);
+		}
+		return command;
 	});
 }
 
 // Each host reads its own backend back: Metal, D3D12, and GL core on Linux, where the build hosts
 // have no display and a run draws into Xvfb's.
-export function readbackChecks(inputs: LazyPath[], xvfb: string): BuildNode[] {
-	return CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, xvfb));
+export function readbackChecks(
+	inputs: LazyPath[],
+	xvfb: string,
+	needs: BuildNode[],
+): BuildNode[] {
+	return CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, xvfb, needs));
 }
