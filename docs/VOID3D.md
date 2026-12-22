@@ -7077,7 +7077,9 @@ non-finite (`skinPaletteCheck`); the walk to the root runs again only when `stru
 as the light list's does; and the bounds test one sum a skin instead of each sphere. benchFoxes, 1000
 foxes, dummy backend, rtx, instructions a frame from runs of 100 and 500 frames: 90.7M -> 79.6M, the
 same within 0.1M in every round. Dropping the second copies did not move cache misses (0.20M a frame
-in both arms), so the gain is the work removed. Not measured: d87. `detach` did not raise
+in both arms), so the gain is the work removed. d87 (D3D12, quiet window, medians of three interleaved
+rounds of 8 s), before -> after: 9.57, 9.47, 9.40 -> 8.20, 8.34, 9.15 ms a frame; the last round held one
+second at 18.6. Bevy's 5.2 ms there is of 2026-12-04. `detach` did not raise
 `structureRevision`, so a detached light stayed in the kept light list and lit; it raises it now
 (`scene3dCheck`).
 
