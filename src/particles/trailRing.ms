@@ -4,9 +4,11 @@
 // A trail whose particle died, when it outlives it, moves to the orphans and drains there.
 
 import { Vec3, vec3 } from "../math/math3d";
+import { ParticleSystemAsset, TrailMode } from "./asset";
+import { CompiledCurves } from "./compiled";
 import { ParticleColor } from "./curve";
+import { TRAIL_POINT_FLOATS, pointExpired, pointTravel } from "./trailBlock";
 
-export const TRAIL_POINT_FLOATS: int32 = 5;
 const AT_X: int32 = 0;
 const AT_Y: int32 = 1;
 const AT_Z: int32 = 2;
@@ -45,6 +47,22 @@ export function create(this typeof TrailRings, capacity: int32, perSlot: int32):
 	return { perSlot: perSlot, points: points, head: head, count: count, orphans: [] };
 }
 
+// The longest a point of the asset's trails lives, in seconds.
+export function maxTrailSeconds(a: ParticleSystemAsset, c: CompiledCurves): float64 {
+	let seconds: float64 = (c.trailLifetime.maxValue() * c.startLifetime.maxValue()) as float64;
+	if (a.trails.sizeAffectsLifetime) { seconds = seconds * (c.startSizeX.maxValue() as float64); }
+	return seconds > 0.0 ? seconds : 0.0;
+}
+
+export function recordsTrails(a: ParticleSystemAsset): boolean {
+	return a.trails.enabled && a.trails.mode == TrailMode.PerParticle;
+}
+
+// The points a particle's ring holds when one is recorded every `step` seconds.
+export function ringPoints(a: ParticleSystemAsset, c: CompiledCurves, step: float64): int32 {
+	return (Math.ceil(maxTrailSeconds(a, c) / step) as int32) + 2;
+}
+
 function at(r: TrailRings, slot: int32, k: int32): int32 {
 	return (slot * r.perSlot + (r.head[slot] + k) % r.perSlot) * TRAIL_POINT_FLOATS;
 }
@@ -75,16 +93,15 @@ export function distanceOf(this r: TrailRings, slot: int32, k: int32): float32 {
 // Drops the points older than `seconds` at particle age `age`, then records `p` when it lies at
 // least `minDistance` from the newest point. A full ring drops its oldest point.
 export function record(this ref r: TrailRings, slot: int32, p: Vec3, age: float32, seconds: float32, minDistance: float32): void {
-	while (r.count[slot] > 0 && age - r.ageOf(slot, 0) > seconds) {
+	while (r.count[slot] > 0 && pointExpired(age, r.ageOf(slot, 0), seconds)) {
 		r.head[slot] = (r.head[slot] + 1) % r.perSlot;
 		r.count[slot] = r.count[slot] - 1;
 	}
 	let travelled: float32 = 0.0;
 	if (r.count[slot] > 0) {
 		const last: Vec3 = r.pointOf(slot, r.count[slot] - 1);
-		const step: float32 = (p - last).length();
-		if (step < minDistance) { return; }
-		travelled = r.distanceOf(slot, r.count[slot] - 1) + step;
+		travelled = pointTravel(r.distanceOf(slot, r.count[slot] - 1), (p - last).length(), minDistance);
+		if (travelled < 0.0) { return; }
 	}
 	if (r.count[slot] == r.perSlot) {
 		r.head[slot] = (r.head[slot] + 1) % r.perSlot;
@@ -131,7 +148,7 @@ export function drainOrphans(this ref r: TrailRings, dt: float32): void {
 		let trail: OrphanTrail = r.orphans[o];
 		trail.age = trail.age + dt;
 		let first: int32 = 0;
-		while (first < trail.count && trail.age - trail.points[first * TRAIL_POINT_FLOATS + AT_AGE] > trail.seconds) {
+		while (first < trail.count && pointExpired(trail.age, trail.points[first * TRAIL_POINT_FLOATS + AT_AGE], trail.seconds)) {
 			first = first + 1;
 		}
 		if (first == trail.count) { continue; }

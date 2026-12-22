@@ -3,12 +3,18 @@
 // the step its parent's particle died, collided or was born (tests/unity/goldens/subemitter_*).
 
 import { Vec3, vec3, Mat4 } from "../math/math3d";
-import { ParticleEffect, SimTarget, SubEmitter, SubEmitterType } from "./asset";
+import { ModuleUse, ParticleEffect, ParticleSystemAsset, SimTarget, SubEmitter, SubEmitterType } from "./asset";
+import { cpuSimGap } from "./collision";
+import { runParticleModule } from "./particleModule";
+import { SimParticle } from "./simBlocks";
 import { CompiledMinMaxCurve, CurveMode, unitDraw } from "./curve";
+import { CompiledCurves, compileCurves } from "./compiled";
+import { GPU_SIM_MIN_CAPACITY, autoGpu, deviceCompute, gpuSimGap } from "./simTarget";
 import {
 	ParticleSystem, ParticleSystemError, ParticleEvent, StepClock, FrameSteps, MAX_BIRTH_LINKS,
-	DRAW_SUB_EMITTER, frameSteps, beginFrame, stepWithin, playOnCpu, stopOnCpu, spawnFromEvent,
-	eventOf, mix, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
+	DRAW_SUB_EMITTER, frameSteps, beginFrame, stepBy, stepWithin, stopOnCpu, prewarmSteps, spawnFromEvent,
+	moduleParticle, moduleInput, keepModule, recordModuleTrails,
+	eventOf, mix, freeGpuTarget, gpuTargetFor, leaveGpuTarget, startPlaying, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
 } from "./system";
 
 export enum EffectErrorKind {
@@ -49,6 +55,61 @@ export struct EffectInstance {
 	// Per system: whether it plays on its own, and the first event not yet handed to children.
 	roots: Vec<boolean>;
 	cursors: Vec<int32>;
+	// The target every system runs on: events pass between systems of one target only.
+	simTarget: SimTarget;
+	// Its links' kernels on the GPU target (openEffectLinks), else -1.
+	gpuLinks: int32;
+	// On the GPU target: seconds since the last root stopped, and how long its children can outlive it.
+	quiet: float64;
+	outlives: float64;
+}
+
+// The part of an effect the GPU target does not run, or "".
+export function gpuEffectGap(effect: ParticleEffect): string {
+	for (let s = 0; s < (effect.systems.length as int32); s++) {
+		const asset: ParticleSystemAsset = effect.systems[s];
+		const compiled = compileCurves(asset);
+		if (!compiled.ok) { return `system ${s}'s curves`; }
+		const gap = gpuSimGap(asset, compiled.value);
+		if (gap != "") { return `system ${s}: ${gap}`; }
+		if (!asset.subEmitters.enabled) { continue; }
+		for (const entry of asset.subEmitters.subEmitters) {
+			if (entry.system <= s || entry.system >= (effect.systems.length as int32)) { continue; }
+			const link = linkGap(entry, effect.systems[entry.system].emission.bursts.length as int32);
+			if (link != "") { return `system ${s}: ${link}`; }
+		}
+	}
+	return "";
+}
+
+// Gpu when a system asks for it, which every part of the effect must then allow, or when Auto may
+// and the systems hold GPU_SIM_MIN_CAPACITY particles each on average.
+function effectTarget(effect: ParticleEffect): Result<SimTarget, EffectError> {
+	let asked: int32 = -1;
+	let cpu: boolean = false;
+	let gpuOnly: int32 = -1;
+	let capacity: int32 = 0;
+	for (let s = 0; s < (effect.systems.length as int32); s++) {
+		const asset: Borrow<ParticleSystemAsset> = effect.systems[s];
+		if (asset.simTarget == SimTarget.Gpu && asked < 0) { asked = s; }
+		if (asset.simTarget == SimTarget.Cpu) { cpu = true; }
+		if (gpuOnly < 0 && cpuSimGap(asset) != "") { gpuOnly = s; }
+		capacity = capacity + asset.main.maxParticles;
+	}
+	if (cpu && gpuOnly >= 0) {
+		return Result.err({ kind: EffectErrorKind.System, system: gpuOnly, cause: ParticleSystemError.CpuTargetCannotRun });
+	}
+	if (asked < 0) { asked = gpuOnly; }
+	if (asked < 0 && (cpu || !autoGpu() || capacity < GPU_SIM_MIN_CAPACITY * (effect.systems.length as int32))) {
+		return Result.ok(SimTarget.Cpu);
+	}
+	const runs: boolean = deviceCompute() && !cpu && gpuEffectGap(effect) == "";
+	if (runs) { return Result.ok(SimTarget.Gpu); }
+	if (asked < 0) { return Result.ok(SimTarget.Cpu); }
+	return Result.err({
+		kind: EffectErrorKind.System, system: asked,
+		cause: deviceCompute() ? ParticleSystemError.GpuTargetCannotRun : ParticleSystemError.GpuTargetWithoutCompute,
+	});
 }
 
 function fail(kind: EffectErrorKind, system: int32): EffectError {
@@ -60,16 +121,13 @@ function emitsNothing(c: CompiledMinMaxCurve): boolean {
 }
 
 export function create(this typeof EffectInstance, effect: ParticleEffect, seed: uint32): Result<EffectInstance, EffectError> {
+	const target: SimTarget = try effectTarget(effect);
 	let systems: Vec<ParticleSystem> = [];
 	let roots: Vec<boolean> = [];
 	let cursors: Vec<int32> = [];
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
-		// An effect's systems trade events on the CPU; the GPU target has no events.
 		let asset = effect.systems[s];
-		if (asset.simTarget == SimTarget.Gpu) {
-			return Result.err({ kind: EffectErrorKind.System, system: s, cause: ParticleSystemError.GpuTargetCannotRun });
-		}
-		asset.simTarget = SimTarget.Cpu;
+		asset.simTarget = target;
 		const made = ParticleSystem.create(asset, mix(seed, s as uint32));
 		if (!made.ok) { return Result.err({ kind: EffectErrorKind.System, system: s, cause: made.error }); }
 		systems.push(made.value);
@@ -96,6 +154,7 @@ export function create(this typeof EffectInstance, effect: ParticleEffect, seed:
 				return Result.err(fail(EffectErrorKind.ChildEmission, child));
 			}
 			roots[child] = false;
+			systems[child].bears = target == SimTarget.Gpu;
 			let birthIndex: int32 = -1;
 			if (birth) {
 				birthIndex = systems[p].births.length as int32;
@@ -112,35 +171,68 @@ export function create(this typeof EffectInstance, effect: ParticleEffect, seed:
 			links.push({ parent: p, entry: entry, birth: birthIndex });
 		}
 	}
+	let outlives: float64 = 0.0;
+	for (let s = 0; s < (systems.length as int32); s++) {
+		if (!roots[s]) { outlives = outlives + systems[s].curves.startLifetime.maxValue(); }
+	}
+	const gpuLinks: int32 = target == SimTarget.Gpu ? openEffectLinks(links, systems) : -1;
 	return Result.ok({
 		systems: systems,
 		clock: { fixedStep: 1.0 / 60.0, maxSubSteps: 8, maxFrameTime: 0.1, remainder: 0.0 },
 		links: links,
 		roots: roots,
 		cursors: cursors,
+		simTarget: target,
+		gpuLinks,
+		quiet: 0.0,
+		outlives,
 	});
 }
 
 // Plays every system that is no one's sub-emitter; children emit only from their parents' events.
 export function playEffect(ref effect: EffectInstance, world: Mat4): void {
+	if (effect.simTarget == SimTarget.Gpu) {
+		playEffectOnGpu(effect, world);
+		return;
+	}
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
-		if (effect.roots[s]) { playOnCpu(effect.systems[s], world); }
+		if (!effect.roots[s]) { continue; }
+		startPlaying(effect.systems[s], world);
+		const warm: FrameSteps = prewarmSteps(effect.systems[s]);
+		for (let k = 0; k < warm.count; k++) {
+			stepBy(effect.systems[s], warm.h);
+			runModules(effect, s, warm.h as float32);
+		}
 	}
 }
 
 export function stopEffect(ref effect: EffectInstance, clear: boolean): void {
-	for (let s = 0; s < (effect.systems.length as int32); s++) { stopOnCpu(effect.systems[s], clear); }
+	for (let s = 0; s < (effect.systems.length as int32); s++) {
+		stopOnCpu(effect.systems[s], clear);
+		if (clear && effect.systems[s].gpuSim >= 0) {
+			freeGpuTarget(leaveGpuTarget(effect.systems[s]));
+			effect.systems[s].gpuSim = gpuTargetFor(effect.systems[s]);
+		}
+	}
+}
+
+// Frees what the GPU target holds for the effect; playEffect makes it again. Nothing to free on the
+// CPU target.
+export function closeEffect(ref effect: EffectInstance): void {
+	for (let s = 0; s < (effect.systems.length as int32); s++) { freeGpuTarget(leaveGpuTarget(effect.systems[s])); }
 }
 
 export function isAlive(this effect: EffectInstance): boolean {
-	for (const sys of effect.systems) {
-		if (sys.isAlive()) { return true; }
+	if (effect.simTarget == SimTarget.Gpu && effect.quiet < effect.outlives) { return true; }
+	for (let s = 0; s < (effect.systems.length as int32); s++) {
+		if (effect.systems[s].isAlive()) { return true; }
 	}
 	return false;
 }
 
 // Advances the effect by `frameTime` with its root at `world`. Each system's `events` then holds
-// what happened to its particles during the frame. Returns the live particle count.
+// what happened to its particles during the frame. Returns the live particle count; on the GPU target
+// nothing is read back, so there are no events to read and the count is 0.
 export function updateEffect(ref effect: EffectInstance, frameTime: float64, world: Mat4): Result<int32, ParticleSystemError> {
 	if (!Number.isFinite(frameTime) || frameTime < 0.0) {
 		return Result.err(ParticleSystemError.NonFiniteStep);
@@ -151,15 +243,32 @@ export function updateEffect(ref effect: EffectInstance, frameTime: float64, wor
 		beginFrame(effect.systems[s], world, frame);
 		effect.cursors[s] = 0;
 	}
+	if (effect.simTarget == SimTarget.Gpu) {
+		stepEffectOnGpu(effect, frame);
+		return Result.ok(0);
+	}
 	for (let k = 0; k < frame.count; k++) {
 		for (let s = 0; s < n; s++) {
-			stepWithin(effect.systems[s], frame, k);
+			const h: float32 = stepWithin(effect.systems[s], frame, k);
+			runModules(effect, s, h);
 			dispatch(effect, s);
 		}
 	}
 	let count: int32 = 0;
-	for (const sys of effect.systems) { count = count + sys.count; }
+	for (let s = 0; s < n; s++) { count = count + effect.systems[s].count; }
 	return Result.ok(count);
+}
+
+function runModules(ref effect: EffectInstance, s: int32, h: float32): void {
+	const uses: Vec<ModuleUse> = effect.systems[s].asset.modules;
+	for (const use of uses) {
+		for (let i = 0; i < effect.systems[s].count; i++) {
+			const p: SimParticle = moduleParticle(effect.systems[s], i);
+			const after: SimParticle = runParticleModule(use.module, p, moduleInput(effect.systems[s], use, i, p, h));
+			keepModule(effect.systems[s], i, after);
+		}
+	}
+	recordModuleTrails(effect.systems[s]);
 }
 
 // Hands system `s`'s new events to the sub-emitters that consume them.
@@ -205,4 +314,70 @@ export function triggerSubEmitter(ref effect: EffectInstance, parent: int32, ent
 		seen = seen + 1;
 	}
 	return Result.err(fail(EffectErrorKind.NotASubEmitter, parent));
+}
+
+// ---- the GPU target ----
+
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+	import { GpuLink, gpuLink, gpuLinkGap } from "./gpuEvents";
+	import { GpuStep, advanceForGpu, emitWithinGpu, runGpuStep } from "./system";
+
+	let effectLinks: Vec<Vec<GpuLink>> = [];
+
+	function linkGap(entry: SubEmitter, bursts: int32): string { return gpuLinkGap(entry, bursts); }
+
+	function openEffectLinks(links: Vec<EffectLink>, systems: Vec<ParticleSystem>): int32 {
+		let made: Vec<GpuLink> = [];
+		for (let l = 0; l < (links.length as int32); l++) {
+			const link: EffectLink = links[l];
+			const child = link.entry.system;
+			const curves: CompiledCurves = systems[child].curves;
+			const one = gpuLink(link.entry, l, link.birth, systems[link.parent].stride, systems[child].capacity, curves);
+			if (!one.ok) {
+				console.log(`particles: ${one.error}`);
+				unreachable;
+			}
+			made.push(one.value);
+		}
+		effectLinks.push(made);
+		return (effectLinks.length as int32) - 1;
+	}
+
+	function playEffectOnGpu(ref effect: EffectInstance, world: Mat4): void {
+		effect.quiet = 0.0;
+		for (let s = 0; s < (effect.systems.length as int32); s++) {
+			let sys = effect.systems[s];
+			freeGpuTarget(leaveGpuTarget(sys));
+			sys.gpuSim = gpuTargetFor(sys);
+			sys.world = world;
+			sys.placed = true;
+			if (effect.roots[s]) { startPlaying(sys, world); }
+			effect.systems[s] = sys;
+		}
+	}
+
+	// Each system's step hands its events to its children before they step, as dispatch does.
+	function stepEffectOnGpu(ref effect: EffectInstance, frame: FrameSteps): void {
+		for (let k = 0; k < frame.count; k++) {
+			for (let s = 0; s < (effect.systems.length as int32); s++) {
+				const step: GpuStep = advanceForGpu(effect.systems[s], frame, k);
+				runGpuStep(step);
+				for (let l = 0; l < (effect.links.length as int32); l++) {
+					if (effect.links[l].parent != s) { continue; }
+					const child = effect.links[l].entry.system;
+					emitWithinGpu(
+						step.sim, effect.systems[child].gpuSim, effectLinks[effect.gpuLinks][l], effect.systems[s].stepIndex,
+					);
+				}
+			}
+		}
+		let playing: boolean = false;
+		for (let s = 0; s < (effect.systems.length as int32); s++) { playing = playing || effect.systems[s].playing; }
+		effect.quiet = playing ? 0.0 : effect.quiet + frame.h * (frame.count as float64);
+	}
+} else {
+	function linkGap(entry: SubEmitter, bursts: int32): string { return "the GPU target in a build with no compute backend"; }
+	function openEffectLinks(links: Vec<EffectLink>, systems: Vec<ParticleSystem>): int32 { return -1; }
+	function playEffectOnGpu(ref effect: EffectInstance, world: Mat4): void {}
+	function stepEffectOnGpu(ref effect: EffectInstance, frame: FrameSteps): void {}
 }

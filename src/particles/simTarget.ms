@@ -7,10 +7,12 @@
 // (particle-emitter.js:358,562 @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as
 // Niagara's GPUSorting.CPUToGPUThreshold moves a stage between targets.
 
-import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, SimTarget } from "./asset";
+import { ParticleSystemAsset, RingBufferMode, SimTarget, TriggerAction, TriggerModule } from "./asset";
+import { colliderTable } from "./collision";
 import { CurveMode } from "./curve";
 import { CompiledCurves } from "./compiled";
 import { simCurves } from "./simTables";
+import { trailGap } from "./trailTables";
 
 // The capacity from which Auto takes the GPU: below it a system's GPU passes cost more than its
 // CPU work (m1m, Metal, 2026-12-21: one system of 128 to 256 live particles costs the same frame
@@ -22,6 +24,8 @@ export enum SimTargetError {
 	GpuWithoutCompute,
 	// Gpu asked for an asset with a part the GPU target does not run; gpuSimGap names it.
 	GpuCannotRun,
+	// Cpu asked for an asset with a part only the GPU runs; cpuSimGap (collision.ms) names it.
+	CpuCannotRun,
 }
 
 // The facts the choice reads, apart so a test can give any of them.
@@ -29,6 +33,8 @@ export struct SimTargetFacts {
 	asked: SimTarget;
 	// gpuSimGap of the asset: empty when the GPU target runs all of it.
 	gap: string;
+	// cpuSimGap of the asset: empty when the CPU target runs all of it.
+	cpuGap: string;
 	compute: boolean;
 	// autoGpu of the running device.
 	autoGpu: boolean;
@@ -36,8 +42,10 @@ export struct SimTargetFacts {
 }
 
 export function chooseSimTarget(f: SimTargetFacts): Result<SimTarget, SimTargetError> {
-	if (f.asked == SimTarget.Cpu) { return Result.ok(SimTarget.Cpu); }
-	if (f.asked == SimTarget.Gpu) {
+	if (f.asked == SimTarget.Cpu) {
+		return f.cpuGap == "" ? Result.ok(SimTarget.Cpu) : Result.err(SimTargetError.CpuCannotRun);
+	}
+	if (f.asked == SimTarget.Gpu || f.cpuGap != "") {
 		if (!f.compute) { return Result.err(SimTargetError.GpuWithoutCompute); }
 		if (f.gap != "") { return Result.err(SimTargetError.GpuCannotRun); }
 		return Result.ok(SimTarget.Gpu);
@@ -57,43 +65,30 @@ export function gpuSimGap(a: ParticleSystemAsset, c: CompiledCurves): string {
 	return GPU_TARGET_DRAWN ? "" : "void3d drawing a GPU-target system";
 }
 
-// The first part of `a` the GPU blocks of simBlocks.ms do not run, or "": every emission and shape
-// T0 has, its start lifetime, speed, size and colour, scene gravity, force, velocity
-// and limit over lifetime, turbulence, size and colour over lifetime and by speed when their curves
-// fit the GPU tables (simTables.ms), in either simulation space, drawn as billboards. A start rotation waits for a stream that
-// draws one: Program.Particle's instance has none.
+// The first part of `a` the GPU kernels do not run, or "". What is left to the CPU is what the app reads
+// or lists there, which Unity's and Unreal's GPU particles leave out too, Shuriken's ring buffer, and
+// what Godot has for 2D.
 export function gpuBlocksGap(a: ParticleSystemAsset, c: CompiledCurves): string {
-	if (a.main.prewarm) { return "main.prewarm"; }
-	if (a.main.gravityModifier.mode != CurveMode.Constant) { return "main.gravityModifier other than a constant"; }
-	if (a.main.startRotation3D || a.main.startRotationZ.mode != CurveMode.Constant || a.main.startRotationZ.scalar != 0.0) { return "main.startRotation"; }
-	if (a.shape.arcSpeed.mode != CurveMode.Constant) { return "shape.arcSpeed over a curve"; }
-	if (a.shape.radiusSpeed.mode != CurveMode.Constant) { return "shape.radiusSpeed over a curve"; }
-	const limit = a.limitVelocityOverLifetime;
-	if (limit.enabled && limit.separateAxes && limit.space != a.main.simulationSpace) {
-		return "limitVelocityOverLifetime.separateAxes in the space the system does not simulate in";
-	}
-	if (a.inheritVelocity.enabled) { return "inheritVelocity"; }
-	if (a.lifetimeByEmitterSpeed.enabled) { return "lifetimeByEmitterSpeed"; }
-	if (a.forceOverLifetime.enabled && a.forceOverLifetime.randomized) { return "forceOverLifetime.randomized"; }
-	if (a.externalForces.enabled) { return "externalForces"; }
-	if (a.rotationOverLifetime.enabled) { return "rotationOverLifetime"; }
-	if (a.rotationBySpeed.enabled) { return "rotationBySpeed"; }
-	if (a.noise.enabled) { return "noise"; }
-	if (a.accelerations.enabled) { return "accelerations"; }
+	if (a.main.ringBufferMode != RingBufferMode.Disabled) { return "main.ringBufferMode, which replaces the oldest particle"; }
 	if (a.spread.enabled) { return "spread"; }
-	if (a.collision.enabled) { return "collision"; }
-	if (a.trigger.enabled) { return "trigger"; }
-	if (a.subEmitters.enabled) { return "subEmitters"; }
-	if (a.textureSheetAnimation.enabled) { return "textureSheetAnimation"; }
-	if (a.lights.enabled) { return "lights"; }
-	if (a.trails.enabled) { return "trails"; }
-	if (a.customData.enabled) { return "customData"; }
-	if (a.renderer.sortMode != ParticleSortMode.None) { return "renderer.sortMode, which PlayCanvas also keeps on the CPU"; }
-	if (a.renderer.renderMode != RenderMode.Billboard) { return "renderer.renderMode other than Billboard"; }
-	if (a.renderer.alignment != RenderAlignment.View) { return "renderer.alignment other than View"; }
 	if (a.space2D) { return "space2D"; }
+	if (a.lights.enabled) { return "lights, which the scene's CPU light list holds"; }
+	if (a.customData.enabled) { return "customData, which the app reads from the CPU's columns"; }
+	if (a.collision.enabled && a.collision.sendCollisionMessages) {
+		return "collision.sendCollisionMessages, which the app reads on the CPU";
+	}
+	if (a.trigger.enabled && calls(a.trigger)) { return "a trigger's Callback, which the app reads on the CPU"; }
+	const surfaces = colliderTable(a, []);
+	if (!surfaces.ok) { return surfaces.error; }
+	const trails = trailGap(a, c, a.main.maxParticles, 1.0 / 60.0);
+	if (trails != "") { return trails; }
 	const curves = simCurves(a, c);
 	return curves.ok ? "" : curves.error;
+}
+
+function calls(t: TriggerModule): boolean {
+	return t.enter == TriggerAction.Callback || t.exit == TriggerAction.Callback
+		|| t.inside == TriggerAction.Callback || t.outside == TriggerAction.Callback;
 }
 
 // Whether Auto may take the GPU on this build's backend: Metal (m1m, 2026-12-21) and D3D12 (a Radeon

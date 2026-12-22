@@ -4,13 +4,14 @@
 // emission order. A chain is ready for any writer: 2D triangles, 3D segments.
 
 import { Vec3, vec3, position } from "../math/math3d";
-import { SimulationSpace, TrailMode, TrailTextureMode, TrailModule } from "./asset";
+import { SimulationSpace, TrailMode, TrailModule } from "./asset";
 import { ParticleColor, rgbaColor, unitDraw } from "./curve";
 import {
 	ParticleSystem, POS_X, POS_Y, POS_Z, SIZE_X, COLOR_R, COLOR_G, COLOR_B, COLOR_A, AGE, LIFETIME,
-	RIBBON, DRAW_TRAIL, hasTrail,
+	RIBBON, hasTrail,
 } from "./system";
-import { TRAIL_POINT_FLOATS } from "./trailRing";
+import { distanceOf, pointCount, pointOf } from "./trailRing";
+import { DRAW_TRAIL_LOOK, TRAIL_POINT_FLOATS, trailShare, trailU, trailWidth } from "./trailBlock";
 
 export struct TrailVertex {
 	position: Vec3;
@@ -139,21 +140,16 @@ function finishChain(sys: ParticleSystem, ref out: TrailChains, start: int32, se
 		out.distances.push(along);
 	}
 	const total: float32 = along;
-	const r: float32 = unitDraw(seed, DRAW_TRAIL + 2);
+	const r: float32 = unitDraw(seed, DRAW_TRAIL_LOOK);
+	const mode: float32 = (t.textureMode as int32) as float32;
+	const bySize: float32 = t.sizeAffectsWidth ? 1.0 : 0.0;
 	for (let k = 0; k < n; k++) {
 		const s: float32 = out.distances[k];
-		const share: float32 = total > 0.0 ? s / total : 0.0;
+		const share: float32 = trailShare(s, total);
 		let v: TrailVertex = out.vertices[start + k];
-		const width: float32 = sys.curves.trailWidth.evaluate(share, r);
-		v.width = t.sizeAffectsWidth ? width * v.width : width;
+		v.width = trailWidth(sys.curves.trailWidth.evaluate(share, r), v.width, bySize);
 		v.color = times(v.color, t.colorOverTrail.evaluate(share, r));
-		v.u = match (t.textureMode) {
-			TrailTextureMode.Stretch => share,
-			TrailTextureMode.Tile => s * t.textureScale.x,
-			TrailTextureMode.DistributePerSegment => n > 1 ? (k as float32) / ((n - 1) as float32) : 0.0,
-			TrailTextureMode.RepeatPerSegment => k as float32,
-			TrailTextureMode.Static => (travelled - s) * t.textureScale.x,
-		};
+		v.u = trailU(mode, t.textureScale.x, share, s, k as float32, n as float32, travelled);
 		out.vertices[start + k] = v;
 	}
 }
