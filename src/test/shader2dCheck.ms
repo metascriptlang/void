@@ -485,6 +485,29 @@ test "a box with no corner, border, dash, gradient or shadow shades as the full 
 	assert boxColor(plain, vec2f(9.0, 0.0)) == vec4f(0.0);
 }
 
+test "a box and its drop shadow in one instance shade as the box over the shadow, opaque or not" {
+	const alone = boxVaryings(vec4f(1.5), vec4f(1.0), vec4f(0.0), vec4f(0.0));
+	const halfBox = alone.vLocalHalf.zw;
+	const offset = vec2f(1.0, -1.0);
+	const sigma = 1.5;
+	for (const alpha of [0.6, 1.0]) {
+		const box: UiVaryings = { ...alone, vFill: vec4f(0.2, 0.4, 0.6, alpha as float32) };
+		const both: UiVaryings = {
+			...box, vLocalHalf: vec4f(vec2f(0.0), halfBox + vec2f(3.0 * sigma + 1.0)),
+			vParams1: vec4f(offset, sigma, 0.0), vExtra: vec4f(0.1, 0.7, 0.2, 0.5),
+		};
+		for (let x: float32 = -9.75; x < 10.0; x += 0.75) {
+			for (let y: float32 = -7.75; y < 8.0; y += 0.75) {
+				const p = vec2f(x, y);
+				const over = boxColor(box, p);
+				const cast = shadowCoverage(p, halfBox, vec4f(1.5), offset, sigma, box.vUvAa.z) * 0.5;
+				const under = vec4f(0.1 * cast, 0.7 * cast, 0.2 * cast, cast);
+				assert near(boxColor(both, p), over + under * (1.0 - over.w));
+			}
+		}
+	}
+}
+
 function linearBox(angle: float32, half: Vec2f, fromStop: float32, toStop: float32): UiVaryings {
 	const v = boxVaryings(vec4f(0.0), vec4f(0.0), vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 1.0, 1.0));
 	return {
