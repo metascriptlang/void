@@ -30,13 +30,13 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["door", "frameIndex passState beginPassWith beginScreenPassWith endPass passAttachesView"],
 	[
 		"renderer",
-		"beginFrame blockFits texturesFit drawPassLists drawScreen openPrepare " +
+		"beginFrame blockFits texturesFit drawScreen openPrepare " +
 			"closePrepare openScreen drawPhase phaseCount drawShadowPass sceneTextureOf",
 	],
 	["gpu3d", "vertexLayoutOf drawsQuads drawnIn withPreset bits declares doorProgram castIn"],
 	[
 		"passList",
-		"collect sortBackToFront sortByLayer drawPassList filterFrustum depthOf " +
+		"collectVisible collectVisibleCulled sortBackToFront sortByLayer drawPassList filterFrustumInto depthOf " +
 			"collectCasters reserve",
 	],
 	["pipeline", "pipelineFor pipelineKey"],
@@ -72,7 +72,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["ray", "transformed"],
 	[
 		"dirShadowMap",
-		"drawShadows castsAll lightBasis shadowBounds casterBounds widened mapMatrix " +
+		"drawShadows castsAll lightBasis rangedShadowBounds casterBounds widened mapMatrix " +
 			"sceneTexture",
 	],
 	[
@@ -162,16 +162,17 @@ function copiedStruct(call: string): string | null {
 }
 
 function linesOf(dir: string, files: string[], module: string): string[] {
-	const found = files.filter((file: string): boolean =>
-		FOLDERS.some((folder: string): boolean =>
+	// src/gpu and src/void3d both hold a draw.ms and a texture.ms; the list means void3d's.
+	const found = FOLDERS.map((folder: string): string | undefined =>
+		files.find((file: string): boolean =>
 			file.endsWith(`srcZ${folder}Z${emittedName(module)}Oms.c`),
 		),
-	);
-	if (found.length != 1) {
-		fail(`${found.length} emitted files for ${module}.ms`);
+	).find((file: string | undefined): boolean => file !== undefined);
+	if (found == null) {
+		fail(`no emitted file for ${module}.ms`);
 		return [];
 	}
-	const read = readFile(`${dir}/${found[0]}`);
+	const read = readFile(`${dir}/${found}`);
 	return read.ok ? read.value.split("\n") : [];
 }
 

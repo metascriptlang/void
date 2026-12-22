@@ -4,3 +4,8 @@ import "../integration/cardTable";
 import "../integration/dirShadow";
 import "../integration/renderOrder";
 import "../integration/worldLabel";
+import { NodeId3D, Scene3D, detach } from "../../src/void3d/scene";
+
+export function reaches(scene: Scene3D, id: NodeId3D): void {
+	detach(scene, id);
+}
