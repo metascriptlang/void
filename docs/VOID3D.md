@@ -598,7 +598,7 @@ The control fails where the fire lights the ground and holds elsewhere, which is
   - The ramp check refuses a lit billboard without levels and lets an unlit one through; a block too short to hold them is the core's `MaterialBlock`.
 - **`beginFrame` refuses two more things by name, before anything is written** (found by the review). It already refused a program the map does not draw and a block the drawn program does not read. Now:
   - a mesh whose vertex layout is not the drawn program's (`RendererError.VertexLayout`). `vertexLayoutOf` is an exhaustive `match`, so a new program does not compile until it names its layout. M15 made this matter: `Particle` and `Billboard` are two instanced layouts on the same corner buffers;
-  - a material without a texture view or sampler that the drawn program declares (`RendererError.MaterialTexture`), read off the shader desc as the block lengths are (`textureSlotMask`, `samplerSlotMask`). `Billboard` is the first core scene program that samples a texture.
+  - a material with half a raw binding, or without a texture that is no material role and that the drawn program declares (`RendererError.MaterialTexture`; a role left unset reads its stand-in, M22 below), read off the shader desc as the block lengths are (`textureSlotMask`, `samplerSlotMask`). `Billboard` is the first core scene program that samples a texture.
   - Both presets pass them on (`PixelArtError`, `ForwardError`).
 - **Every vertex layout is held to its writer** (found by the review). sokol lays a buffer out in attribute slot order, so `gpu3d.c` asserts that order for `Lit`, `Particle` and `Billboard` at compile time. `layoutFloats` reads each buffer's floats back off `describeLayout`, and a test holds them to `LIT_VERTEX_STRIDE`, `STREAM_INSTANCE_STRIDE`, `PARTICLE_INSTANCE_STRIDE` and `BILLBOARD_INSTANCE_STRIDE`.
 - **Names.** M11's stream layout (root, side, rgba) is `VertexLayout.Particle`; `Billboard` is the new layout. The preset's `SPRITE_*` constants are gone: `gpu3d.ms` has `BILLBOARD_UNIFORM_SLOT`, `BILLBOARD_UNIFORM_LENGTH`, `BILLBOARD_COLOR` and `BILLBOARD_LIGHT`, and `pixelArtRenderer.ms` has `BILLBOARD_RAMP_LEVELS` and `BILLBOARD_LIGHT_HEIGHT`.
@@ -1055,8 +1055,10 @@ The control fails where the fire lights the ground and holds elsewhere, which is
     remake the driver refused has no view, and its items draw nothing until the next rebuild,
     as a mesh with nothing to draw does (M16); the count `rebuildTextures` answers is not reported.
   - Heaps binds a grey loading texture for a missing or disposed one
-    (`h3d/impl/DirectXDriver.hx:1308-1312`); here a program's texture slot with nothing bound is
-    M15's `RendererError.MaterialTexture`.
+    (`h3d/impl/DirectXDriver.hx:1308-1312`); here a role left at `NO_TEXTURE` reads the context's
+    1x1 white, or the flat normal for a normal map, as Godot's `get_default_texture_id` does
+    (`material_storage.cpp:1077` @ e7cfa29), so the material draws its colour. A stale, foreign or
+    replaced id is still refused, and so is a slot no role owns (a cube map) left empty.
 - **Found on the way.**
   - The gate's `style` stage counted bytes, so a line with four `…` passed under a UTF-8 locale
     and failed without one (`src/gpu/pipeline.ms:157`, 94 columns, 102 bytes). It counts
