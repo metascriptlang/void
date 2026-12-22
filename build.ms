@@ -604,6 +604,54 @@ export const oracles3d = step({
 			: each(CASES, glob(CASES), oracle),
 });
 
+const NDK_CLANG =
+	"case $(uname -s) in Darwin) sdk=$HOME/Library/Android/sdk host=darwin exe= ;; Linux) sdk=$HOME/Android/Sdk host=linux exe= ;; " +
+	"*) sdk=$HOME/AppData/Local/Android/Sdk host=windows exe=.exe ;; esac; " +
+	"cc=${ANDROID_NDK:-$sdk/ndk/28.0.13004108}/toolchains/llvm/prebuilt/$host-x86_64/bin/clang$exe; " +
+	'[ -f "$cc" ] || { echo "no NDK clang at $cc: set ANDROID_NDK"; exit 1; }; ' +
+	'"$MSC" build "$2" $3 --os=android --cpu=arm64 --app=lib --cc="$cc --target=aarch64-linux-android26" --output="$1"';
+
+function androidLibrary(backend: string, flags: string): BuildNode {
+	const built = command(
+		["bash", "-c", NDK_CLANG, "ndk"],
+		`link the campfire for arm64 Android on ${backend}`,
+	);
+	built.addPrefixedOutputFileArg("", "libVoidAndroid.so");
+	built.addFileArg(path("src/examples/androidCampfireEntry.ms"));
+	built.addArgs([flags]);
+	return built;
+}
+
+export const androidLib = step({
+	description: "the arm64 library an Android app loads; needs the NDK",
+	inputs: [androidLibrary("Vulkan", ""), androidLibrary("GLES", "-d:voidGles3")],
+});
+
+const SCREENSHOT =
+	'adb=${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}; ' +
+	'device=$("$adb" devices | awk \'NR > 1 && $2 == "device" { print $1; exit }\'); ' +
+	'[ -n "$device" ] || { echo "adb sees no device: set ADB, or start one"; exit 1; }; ' +
+	'"$adb" -s "$device" shell pidof com.metascript.voidsample > /dev/null || ' +
+	'{ echo "the app is not running on $device: tests/device/README.md"; exit 1; }; ' +
+	'"$adb" -s "$device" exec-out screencap -p > "$1"';
+
+function deviceFrame(): BuildNode {
+	const shot = command(["bash", "-c", SCREENSHOT, "adb"], "the frame an Android device shows");
+	const png = shot.addPrefixedOutputFileArg("", "device.png");
+	shot.hasSideEffects = true;
+	const judge = runArtifact(executable({ entry: path("tests/device/blankFrame.ms") }), [], {
+		expectExitCode: 0,
+		description: "the device's frame is not blank",
+	});
+	judge.addFileArg(png);
+	return judge;
+}
+
+export const androidFrame = step({
+	description: "the sample app on the attached Android device draws something",
+	inputs: [deviceFrame()],
+});
+
 export const gate3d = step({
 	description: "what a change that reaches void3d is checked by beside the gate",
 	inputs: [

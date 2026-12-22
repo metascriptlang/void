@@ -11,7 +11,7 @@ being true, and of exactly how far that goes.
 What produced it, so it can be reproduced:
 
 ```
-msc build out/tmp/android/campfireEntry.ms --os=android --app=lib \
+msc build src/examples/androidCampfireEntry.ms --os=android --cpu=arm64 --app=lib \
   --cc="$NDK/.../clang.exe --target=aarch64-linux-android26" \
   --output=android/app/src/main/jniLibs/arm64-v8a/libVoidAndroid.so
 $CC --target=aarch64-linux-android26 -shared -fPIC android/app/src/main/jni/voidJni.c \
@@ -26,7 +26,7 @@ adb exec-out screencap -p > gles3Campfire.png
 After the emulator boots, `adb shell am force-stop com.metascript.voidsample` before the `am start`.
 A quickboot snapshot resumes the app's old process, which then draws black at 30 fps with no
 `EGL_CONTEXT_LOST` reaching Void (measured 2026-09-24 on `pixellight`; a cold start draws the
-campfire). The gate's `device` stage screenshots whatever is running and fails on that frame.
+campfire). `msc build androidFrame` screenshots whatever is running and fails on that frame.
 
 Read `docs/VOID3D.md`, "The scope of every pixel claim", for what this frame does and does not
 establish. The short version: it ran on the **Android emulator**, not on a device.
@@ -47,7 +47,7 @@ configureCampfireParticles(true);
 ```
 
 The build, install and screenshot are the recipe above, with that entry in place of
-`out/tmp/android/campfireEntry.ms` (the file used was `out/tmp/android/campfireParticlesEntry.ms`).
+`src/examples/androidCampfireEntry.ms` (the file used was `out/tmp/android/campfireParticlesEntry.ms`).
 
 ## `gles3GreyGround.png`
 
@@ -65,7 +65,7 @@ configureCampfireGreyGround(-0.75, false);
 ```
 
 The build, install and screenshot are the recipe above, with that entry in place of
-`out/tmp/android/campfireEntry.ms` (the files used were `out/tmp/android/campfireGreyEntry.ms`
+`src/examples/androidCampfireEntry.ms` (the files used were `out/tmp/android/campfireGreyEntry.ms`
 and, for the comparison, `campfireGreyOffEntry.ms`).
 
 ## `gles3Lambert.png`
@@ -98,7 +98,7 @@ configureCampfireGreyGround(0.0, false);
 ```
 
 The build, install and screenshot are the recipe above, with that entry in place of
-`out/tmp/android/campfireEntry.ms` (the file used was `out/tmp/android/campfireGreyOffEntry.ms`).
+`src/examples/androidCampfireEntry.ms` (the file used was `out/tmp/android/campfireGreyOffEntry.ms`).
 
 ## `gles3Forward.png`
 
@@ -120,7 +120,7 @@ configureCampfireForward(true);
 ```
 
 The build, install and screenshot are the recipe above, with that entry in place of
-`out/tmp/android/campfireEntry.ms` (the file used was `out/tmp/android/campfireForwardEntry.ms`).
+`src/examples/androidCampfireEntry.ms` (the file used was `out/tmp/android/campfireForwardEntry.ms`).
 
 ## `gles3Billboard.png`
 
