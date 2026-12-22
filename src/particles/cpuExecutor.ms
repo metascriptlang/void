@@ -4,8 +4,8 @@
 
 import {
 	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_LIFETIME, DRAW_SIZE, DRAW_SIZE_LIFE, DRAW_SIZE_Y, DRAW_SIZE_Z, DRAW_SPEED,
-	DRAW_TURBULENCE, SimParams, SimParticle, SimStep, StartValues, ageParticle, initParticle, isDead, moveParticle, simParams,
-	spawnSeed,
+	DRAW_TURBULENCE, SimParams, SimParticle, SimStep, StartValues, ageParticle, forceInSimulation, initParticle,
+	isDead, moveParticle, simParams, spawnSeed,
 } from "./simBlocks";
 import {
 	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y,
@@ -167,7 +167,8 @@ export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAs
 			saturate(c.turbulenceInfluence.evaluate(tN, unitDraw(sim.seeds[i], DRAW_TURBULENCE))) : saturate(s.turbulence.z);
 		const r = unitDraw(sim.seeds[i], DRAW_FORCE);
 		const force = s.motion.y >= 0.0 ?
-			vec3f(c.forceX.evaluate(tN, r), c.forceY.evaluate(tN, r), c.forceZ.evaluate(tN, r)) : vec3f(0.0, 0.0, 0.0);
+			forceInSimulation(s, vec3f(c.forceX.evaluate(tN, r), c.forceY.evaluate(tN, r), c.forceZ.evaluate(tN, r))) :
+			vec3f(0.0, 0.0, 0.0);
 		const moved = moveParticle(aged, s, influence, force);
 		storeParticle(sim, i, moved);
 		writeLooks(sim, i, moved, a, c);

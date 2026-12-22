@@ -7,7 +7,7 @@
 // (particle-emitter.js:358,562 @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as
 // Niagara's GPUSorting.CPUToGPUThreshold moves a stage between targets.
 
-import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, SimTarget, SimulationSpace } from "./asset";
+import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, SimTarget } from "./asset";
 import { CurveMode } from "./curve";
 import { CompiledCurves } from "./compiled";
 import { simCurves } from "./simTables";
@@ -58,12 +58,11 @@ export function gpuSimGap(a: ParticleSystemAsset, c: CompiledCurves): string {
 }
 
 // The first part of `a` the GPU blocks of simBlocks.ms do not run, or "": every emission and shape
-// T0 has, its start lifetime, speed, size and colour, scene gravity, a world-space force over
-// lifetime, turbulence, size and colour over lifetime when their curves fit the GPU tables
-// (simTables.ms), in world space, drawn as billboards. A start rotation waits for a stream that
+// T0 has, its start lifetime, speed, size and colour, scene gravity, force over lifetime,
+// turbulence, size and colour over lifetime when their curves fit the GPU tables (simTables.ms),
+// in either simulation space, drawn as billboards. A start rotation waits for a stream that
 // draws one: Program.Particle's instance has none.
 export function gpuBlocksGap(a: ParticleSystemAsset, c: CompiledCurves): string {
-	if (a.main.simulationSpace != SimulationSpace.World) { return "main.simulationSpace other than World"; }
 	if (a.main.prewarm) { return "main.prewarm"; }
 	if (a.main.gravityModifier.mode != CurveMode.Constant) { return "main.gravityModifier other than a constant"; }
 	if (a.main.startRotation3D || a.main.startRotationZ.mode != CurveMode.Constant || a.main.startRotationZ.scalar != 0.0) { return "main.startRotation"; }
@@ -73,7 +72,6 @@ export function gpuBlocksGap(a: ParticleSystemAsset, c: CompiledCurves): string 
 	if (a.limitVelocityOverLifetime.enabled) { return "limitVelocityOverLifetime"; }
 	if (a.inheritVelocity.enabled) { return "inheritVelocity"; }
 	if (a.lifetimeByEmitterSpeed.enabled) { return "lifetimeByEmitterSpeed"; }
-	if (a.forceOverLifetime.enabled && a.forceOverLifetime.space != SimulationSpace.World) { return "forceOverLifetime in local space"; }
 	if (a.forceOverLifetime.enabled && a.forceOverLifetime.randomized) { return "forceOverLifetime.randomized"; }
 	if (a.externalForces.enabled) { return "externalForces"; }
 	if (a.colorBySpeed.enabled) { return "colorBySpeed"; }

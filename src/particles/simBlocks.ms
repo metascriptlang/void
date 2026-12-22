@@ -7,7 +7,7 @@
 import { NoiseDrift, noiseDrift, turbulenceDirection } from "./noise";
 import { mix } from "./curve";
 import { ShapeRows, ShapeSpot, shapeSpot } from "./shapeBlock";
-import { EmitterRows, SpawnInstant, SpawnRun, StepSpawns } from "./spawnRun";
+import { AxisRows, EmitterRows, SpawnInstant, SpawnRun, StepSpawns } from "./spawnRun";
 import { Vec3f, Vec4f, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 
 // T0's draws of the values both targets read: the start values, then colorOverLifetime,
@@ -43,6 +43,9 @@ export struct SimParams {
 	startSize: Vec4f;
 	looks: Vec4f;
 	motion: Vec4f;
+	forceX: Vec4f;
+	forceY: Vec4f;
+	forceZ: Vec4f;
 }
 
 // What the app sets for one step; packed into SimParams by simParams.
@@ -62,6 +65,7 @@ export struct SimStep {
 	startSize: Vec4f;
 	looks: Vec4f;
 	motion: Vec4f;
+	forceSpace: AxisRows;
 }
 
 // A cell of the column buffer and a word of a list, as a storage array's element.
@@ -102,6 +106,9 @@ export function simParams(
 		startSize: step.startSize,
 		looks: step.looks,
 		motion: step.motion,
+		forceX: step.forceSpace.x,
+		forceY: step.forceSpace.y,
+		forceZ: step.forceSpace.z,
 	};
 }
 
@@ -175,6 +182,14 @@ export function ageParticle(p: SimParticle, s: SimParams): SimParticle {
 
 export function isDead(p: SimParticle): boolean {
 	return p.age > p.lifetime;
+}
+
+export function forceInSimulation(s: SimParams, f: Vec3f): Vec3f {
+	return vec3f(
+		f.x * s.forceX.x + f.y * s.forceX.y + f.z * s.forceX.z,
+		f.x * s.forceY.x + f.y * s.forceY.y + f.z * s.forceY.z,
+		f.x * s.forceZ.x + f.y * s.forceZ.y + f.z * s.forceZ.z,
+	);
 }
 
 // forceOverLifetime's `force`, then gravity, as T0 adds them, then Godot's turbulence

@@ -11,11 +11,12 @@ import { constantCurve } from "../../src/particles/curve";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
 import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, writeParticles } from "../../src/void3d/particleWriter";
 import { AtlasTile } from "../../src/void3d/billboard";
-import { Vec3, translation, vec3 } from "../../src/math/math3d";
+import { Vec3, identity, translation, vec3 } from "../../src/math/math3d";
 import { env } from "std/process";
 import { Column, SimStep, Word } from "../../src/particles/simBlocks";
 import { SimCurves, simCurves } from "../../src/particles/simTables";
 import { compileCurves } from "../../src/particles/compiled";
+import { axisRows } from "../../src/particles/spawnRun";
 import { pointSpawns } from "../../src/test/particleSpawns";
 import { shaderNoiseScale } from "../../src/particles/noise";
 import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../../src/particles/system";
@@ -165,6 +166,7 @@ function torch(time: float64, spawn: uint32): SimStep {
 		startSize: torchRows.startSize,
 		looks: torchRows.looks,
 		motion: torchRows.motion,
+		forceSpace: axisRows(identity()),
 	};
 }
 

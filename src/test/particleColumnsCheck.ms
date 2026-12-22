@@ -10,6 +10,8 @@ import { ParticleSystemAsset } from "../particles/asset";
 import { compileCurves } from "../particles/compiled";
 import { constantCurve } from "../particles/curve";
 import { mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { axisRows } from "../particles/spawnRun";
+import { identity } from "../math/math3d";
 import { pointSpawns } from "./particleSpawns";
 
 const STRIDE: int32 = 2;
@@ -68,6 +70,7 @@ function still(spawnCount: uint32): SimStep {
 		startSize: rows.startSize,
 		looks: rows.looks,
 		motion: rows.motion,
+		forceSpace: axisRows(identity()),
 	};
 }
 

@@ -15,6 +15,8 @@ import {
 } from "../particles/curve";
 import { shaderNoiseScale } from "../particles/noise";
 import { vec3f, vec4f } from "../shader/std";
+import { axisRows } from "../particles/spawnRun";
+import { identity } from "../math/math3d";
 import { pointSpawns } from "./particleSpawns";
 
 const STEP: float32 = 1.0 / 60.0;
@@ -32,6 +34,7 @@ function torch(spawnCount: uint32, influence: float32, time: float64, curves: Si
 		startSize: curves.startSize,
 		looks: curves.looks,
 		motion: curves.motion,
+		forceSpace: axisRows(identity()),
 	};
 }
 
@@ -141,7 +144,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import { AUTO_GPU_BACKEND } from "../particles/simTarget";
 	import { onFallbackAdapter } from "../gpu/feature";
 	import { ShapeMultiModeValue, ShapeType, SimTarget } from "../particles/asset";
-	import { identity, rotationY, translation, vec3 } from "../math/math3d";
+	import { rotationY, translation, vec3 } from "../math/math3d";
 
 	when (macos) {
 		import { doorSetup } from "../gpu/doorGpu";

@@ -82,7 +82,11 @@ test "the gap names the first part the GPU blocks do not run" {
 	assert gapOf(sorted).startsWith("renderer.sortMode");
 	let local = torch();
 	local.main.simulationSpace = SimulationSpace.Local;
-	assert gapOf(local).startsWith("main.simulationSpace");
+	local.forceOverLifetime.enabled = true;
+	for (const space of [SimulationSpace.Local, SimulationSpace.World]) {
+		local.forceOverLifetime.space = space;
+		assert gapOf(local) == "";
+	}
 }
 
 test "size, colour and turbulence's influence over lifetime run on the GPU while their curves fit the GPU table" {
@@ -99,9 +103,6 @@ test "size, colour and turbulence's influence over lifetime run on the GPU while
 	a.forceOverLifetime.randomized = true;
 	assert gapOf(a) == "forceOverLifetime.randomized";
 	a.forceOverLifetime.randomized = false;
-	a.forceOverLifetime.space = SimulationSpace.Local;
-	assert gapOf(a) == "forceOverLifetime in local space";
-	a.forceOverLifetime.space = SimulationSpace.World;
 	let long: AnimationCurve = { keys: [] };
 	for (let k = 0; k < 80; k++) { long.keys.push(key((k as float32) / 79.0, (k % 2) as float32)); }
 	a.sizeOverLifetime.x = curveOf(1.0, long);

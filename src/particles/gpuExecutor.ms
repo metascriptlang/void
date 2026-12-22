@@ -11,7 +11,8 @@
 import {
 	Column, DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_FORCE, DRAW_LIFETIME, DRAW_SIZE, DRAW_SIZE_LIFE, DRAW_SIZE_Y,
 	DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE, SimParams, SimParticle, SimStep, StartValues, Word, ageParticle,
-	initParticle, isDead, moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnSeed,
+	forceInSimulation, initParticle, isDead, moveParticle, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot,
+	spawnSeed,
 } from "./simBlocks";
 import {
 	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y,
@@ -22,7 +23,7 @@ import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
 import { unitDraw } from "./curve";
 import { SimCurves, SimTables } from "./simTables";
 import { ShapeRows } from "./shapeBlock";
-import { EmitterRows, SPAWN_TABLE_RUNS, SpawnRun, SpawnTable, runInstant, spawnTable } from "./spawnRun";
+import { AxisRows, EmitterRows, SPAWN_TABLE_RUNS, SpawnRun, SpawnTable, runInstant, spawnTable } from "./spawnRun";
 import { shaderCompute } from "../shader/program";
 import {
 	AtomicU32, Vec3f, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, max, min,
@@ -107,6 +108,7 @@ export function simInitCs(input: SimInput, b: StepBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
+		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
 	};
 	const k = input.id.x;
 	const place = k as float32;
@@ -169,6 +171,7 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
+		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
 	};
 	if (input.id.x != 0) { return; }
 	const n = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -295,6 +298,7 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
+		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
 	};
 	const k = input.id.x;
 	const alive = atomicLoad(b.counters[simReadSlot(s)].v);
@@ -325,10 +329,10 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	let force = vec3f(0.0, 0.0, 0.0);
 	if (s.motion.y >= 0.0) {
 		const r = unitDraw(seed, DRAW_FORCE);
-		force = vec3f(
+		force = forceInSimulation(s, vec3f(
 			tableMinMaxCurve(b, s.motion.y as int32, tN, r), tableMinMaxCurve(b, s.motion.z as int32, tN, r),
 			tableMinMaxCurve(b, s.motion.w as int32, tN, r),
-		);
+		));
 	}
 	const p = moveParticle(aged, s, influence, force);
 	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
@@ -366,6 +370,7 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 		words: b.params.words,
 		start: b.params.start, startSize: b.params.startSize, looks: b.params.looks,
 		motion: b.params.motion,
+		forceX: b.params.forceX, forceY: b.params.forceY, forceZ: b.params.forceZ,
 	};
 	if (input.id.x != 0) { return; }
 	const dead = atomicLoad(b.counters[COUNT_DEAD].v);
@@ -382,6 +387,9 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 export struct PointParams {
 	// x the columns' stride, y the capacity.
 	shape: Vec4f;
+	toX: Vec4f;
+	toY: Vec4f;
+	toZ: Vec4f;
 }
 
 export struct Instance {
@@ -401,9 +409,18 @@ export function simPointsCs(input: SimInput, b: PointBindings): void {
 	const lifetime = b.columns[cell(LIFETIME, stride, slot)].v;
 	const live = lifetime > 0.0 && b.columns[cell(AGE, stride, slot)].v <= lifetime;
 	const width = b.columns[cell(SIZE_X, stride, slot)].v;
-	b.instances[slot * 2].v = vec4f(
+	const p = vec3f(
 		b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v,
-		b.columns[cell(POS_Z, stride, slot)].v, live ? width : 0.0,
+		b.columns[cell(POS_Z, stride, slot)].v,
+	);
+	const toX = b.params.toX;
+	const toY = b.params.toY;
+	const toZ = b.params.toZ;
+	b.instances[slot * 2].v = vec4f(
+		p.x * toX.x + p.y * toX.y + p.z * toX.z + toX.w,
+		p.x * toY.x + p.y * toY.y + p.z * toY.z + toY.w,
+		p.x * toZ.x + p.y * toZ.y + p.z * toZ.z + toZ.w,
+		live ? width : 0.0,
 	);
 	b.instances[slot * 2 + 1].v = vec4f(
 		b.columns[cell(COLOR_R, stride, slot)].v, b.columns[cell(COLOR_G, stride, slot)].v,
@@ -516,8 +533,11 @@ export function stepGpu(ref sim: GpuSimState, step: SimStep, curves: SimCurves):
 
 // Writes every slot as a Program.Particle instance into `instances` (2 * capacity vec4), in its
 // own compute pass after the step.
-export function writePointsGpu(sim: GpuSimState, instances: uint32): void {
-	const params: PointParams = { shape: vec4f(sim.stride as float32, sim.capacity as float32, 0.0, 0.0) };
+export function writePointsGpu(sim: GpuSimState, instances: uint32, toWorld: AxisRows): void {
+	const params: PointParams = {
+		shape: vec4f(sim.stride as float32, sim.capacity as float32, 0.0, 0.0),
+		toX: toWorld.x, toY: toWorld.y, toZ: toWorld.z,
+	};
 	beginComputePass();
 	applyComputePipeline(computePipelineFor(simPointsProgram) as uint32);
 	applyComputeResources([sim.buffers[SLOT_COLUMNS], instances][0..2], [], [], []);

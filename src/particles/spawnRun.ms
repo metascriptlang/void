@@ -20,6 +20,20 @@ export struct SpawnRun {
 	place: Vec4f;
 }
 
+export struct AxisRows {
+	x: Vec4f;
+	y: Vec4f;
+	z: Vec4f;
+}
+
+export function axisRows(m: Mat4): AxisRows {
+	return {
+		x: vec4f(m.m11, m.m21, m.m31, m.m41),
+		y: vec4f(m.m12, m.m22, m.m32, m.m42),
+		z: vec4f(m.m13, m.m23, m.m33, m.m43),
+	};
+}
+
 // The emitter of a step: its matrix by output axis (xyz the row vector's factors, w the
 // translation at the step's end), the velocity that moves a spawn back along its path (T0's
 // emitterAt), and the shape's timers.
@@ -80,10 +94,9 @@ export function runInstant(r: SpawnRun, k: float32): SpawnInstant {
 }
 
 export function emitterRows(world: Mat4, velocity: Vec3, timers: Vec4f): EmitterRows {
+	const to: AxisRows = axisRows(world);
 	return {
-		toX: vec4f(world.m11, world.m21, world.m31, world.m41),
-		toY: vec4f(world.m12, world.m22, world.m32, world.m42),
-		toZ: vec4f(world.m13, world.m23, world.m33, world.m43),
+		toX: to.x, toY: to.y, toZ: to.z,
 		velocity: vec4f(velocity.x, velocity.y, velocity.z, 0.0),
 		timers,
 	};

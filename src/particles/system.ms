@@ -18,7 +18,7 @@ import {
 import { ParticleColor, CompiledMinMaxCurve, MinMaxGradient, unitDraw, pcgHash } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
 import { ShapeSample, ShapeSlot, sampleShape, shapeRows, spreadDirection } from "./shape";
-import { SpawnRun, emitterRows, runInstant } from "./spawnRun";
+import { SpawnRun, axisRows, emitterRows, runInstant } from "./spawnRun";
 import { NoiseDrift, noise3, noiseDirection, noiseDrift, shaderNoiseScale, turbulenceDrift } from "./noise";
 import { vec4f } from "../shader/std";
 import { Hit, MISS, sweep, overlaps, fieldPush, FieldPush } from "./collision";
@@ -1585,9 +1585,14 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		}
 		const a = sys.asset;
 		const turbulence = a.turbulence;
-		const g: float32 = a.main.gravityModifier.scalar;
+		const local: boolean = a.main.simulationSpace == SimulationSpace.Local;
+		const toLocal: Mat4 = sys.world.inverseAffine();
+		const g: Vec3 = (local ? sys.gravity.transformDirection(toLocal) : sys.gravity).scaled(a.main.gravityModifier.scalar);
+		const timers = vec4f(
+			sys.arcPhase as float32, a.shape.arcSpeed.scalar, sys.radiusPhase as float32, a.shape.radiusSpeed.scalar,
+		);
 		const step: SimStep = {
-			gravity: vec3f(sys.gravity.x * g, sys.gravity.y * g, sys.gravity.z * g),
+			gravity: vec3f(g.x, g.y, g.z),
 			dt: h,
 			turbulence: turbulence.enabled ?
 				vec4f(turbulence.noiseStrength, shaderNoiseScale(turbulence.noiseScale), turbulence.influence.scalar, 0.0) :
@@ -1596,10 +1601,8 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			turbulenceSpeed: vec4f(turbulence.noiseSpeed.x, turbulence.noiseSpeed.y, turbulence.noiseSpeed.z, turbulence.noiseSpeedRandom),
 			spawns: {
 				shape: shapeRows(a.shape),
-				emitter: emitterRows(emitterAt(sys, 0.0), sys.emitterVelocity, vec4f(
-					sys.arcPhase as float32, a.shape.arcSpeed.scalar,
-					sys.radiusPhase as float32, a.shape.radiusSpeed.scalar,
-				)),
+				emitter: local ? emitterRows(identity(), vec3(0.0, 0.0, 0.0), timers) :
+					emitterRows(emitterAt(sys, 0.0), sys.emitterVelocity, timers),
 				runs: stepRuns,
 			},
 			systemSeed: sys.systemSeed,
@@ -1607,6 +1610,9 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			startSize: gpuSimCurves[sys.gpuSim].startSize,
 			looks: gpuSimCurves[sys.gpuSim].looks,
 			motion: gpuSimCurves[sys.gpuSim].motion,
+			forceSpace: axisRows(
+				a.forceOverLifetime.space == a.main.simulationSpace ? identity() : local ? toLocal : sys.world,
+			),
 		};
 		let sim = gpuSims[sys.gpuSim];
 		stepGpu(sim, step, gpuSimCurves[sys.gpuSim]);
@@ -1626,7 +1632,8 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	// in rows, each as wide as its SIZE_X and coloured by its colour columns.
 	export function writeGpuTargetPoints(sys: ParticleSystem, instances: uint32): void {
 		if (sys.gpuSim < 0) { return; }
-		writePointsGpu(gpuSims[sys.gpuSim], instances);
+		const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
+		writePointsGpu(gpuSims[sys.gpuSim], instances, axisRows(local ? sys.world : identity()));
 	}
 } else {
 	function openGpuTarget(ref sys: ParticleSystem): void {
