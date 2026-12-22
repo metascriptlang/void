@@ -324,6 +324,8 @@ struct MaterialRead {
 	material: GltfMaterial;
 	factor: Rgba;
 	realUvs: boolean;
+	// The TEXCOORD the mesh's first uv set is read from: an unlit material has one image, at any set.
+	uvSet: int32;
 	emits: boolean;
 	transformRead: boolean;
 	// KHR_texture_transform is optional here and its maps differ, so none of them moves its UVs.
@@ -433,6 +435,7 @@ function defaultRead(): MaterialRead {
 		},
 		factor: { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 },
 		realUvs: false,
+		uvSet: 0,
 		emits: false,
 		transformRead: false,
 		stillUvs: false,
@@ -588,16 +591,12 @@ function loadAnimations(
 				const own = nodePointerOf(named);
 				if (own === null) {
 					const pointer = pointerOf(named);
-					const why: string = pointerCause(root, named, pointer, materials);
+					const why: string = clip.pointerTracks.some((each: GltfPointerTrack): boolean => each.pointer == pointer)
+						? `two channels of one animation move ${named}` : pointerCause(root, named, pointer, materials);
 					if (pointer === null || why != "") {
 						if (pointersRequired) { cause = why; return Result.err(GltfError.Unsupported); }
 						clip.leftOut.push(named);
 						continue;
-					}
-					for (const previous of clip.pointerTracks) {
-						if (previous.pointer != pointer) { continue; }
-						cause = `two channels of one animation move ${named}`;
-						return Result.err(GltfError.Unsupported);
 					}
 					clip.pointerTracks.push(try pointerTrack(
 						samplers.at(samplerIndex), pointer, accessors, buffers, accessorViews,
@@ -914,6 +913,14 @@ function unit(v: Vec3): Vec3 {
 	return length > 0.0 ? vec3(v.x / length, v.y / length, v.z / length) : v;
 }
 
+// As far from unit length as Khronos's validator lets a normal or a tangent be (glTF-Validator
+// lib/src/errors.dart:35 @40a561dad).
+const UNIT_TOLERANCE: float32 = 0.00674;
+
+function isUnit(v: Vec3): boolean {
+	return Math.abs(Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) - 1.0) <= UNIT_TOLERANCE;
+}
+
 // glTF 2.0 §3.7.2.1 TANGENT: xyz a unit vector, w the bitangent's sign, +1 or -1.
 function pushTangent(
 	ref tangents: Vec<float32>,
@@ -928,9 +935,7 @@ function pushTangent(
 	const direction: Vec3 = quantized ? unit(stored) : stored;
 	const sign: float32 = values[at + 3] as float32;
 	if (!isFiniteVec3(direction)) { return Result.err(GltfError.OutOfRange); }
-	const lengthSquared: float32 =
-		direction.x * direction.x + direction.y * direction.y + direction.z * direction.z;
-	if (lengthSquared < 0.999 || lengthSquared > 1.001 || (sign != 1.0 && sign != -1.0)) {
+	if (!isUnit(direction) || (sign != 1.0 && sign != -1.0)) {
 		return Result.err(GltfError.Unsupported);
 	}
 	tangents.push(direction.x);
@@ -1696,11 +1701,11 @@ function loadMesh(
 		try loadColours(attributes, count, accessors, views, accessorBuffers, accessorViews);
 	let uvValues: Vec<float64> = [];
 	if (read.realUvs) {
-		if (isNull(fieldOf(attributes, "TEXCOORD_0"))) {
+		const set: string = `TEXCOORD_${read.uvSet}`;
+		if (isNull(fieldOf(attributes, set))) {
 			return Result.err(GltfError.MissingTexCoord);
 		}
-		const source = try accessorSource(accessors,
-			try checkedIntField(attributes, "TEXCOORD_0", -1));
+		const source = try accessorSource(accessors, try checkedIntField(attributes, set, -1));
 		let decoded = try source.geometryAttribute(GltfAccessorShape.Vec2, count,
 			views, accessorBuffers, accessorViews);
 		uvValues = move decoded.values;
@@ -1746,9 +1751,7 @@ function loadMesh(
 		if (!Number.isFinite(uv.u) || !Number.isFinite(uv.v)) {
 			return Result.err(GltfError.OutOfRange);
 		}
-		const normalLength: float32 =
-			normal.x * normal.x + normal.y * normal.y + normal.z * normal.z;
-		if (!flat && (normalLength < 0.999 || normalLength > 1.001)) {
+		if (!flat && !isUnit(normal)) {
 			return Result.err(GltfError.Unsupported);
 		}
 		// glTF's COLOR_0 and baseColorFactor are linear; the API's colours are gamma-encoded.
@@ -2471,6 +2474,11 @@ function alphaCutoffOf(material: JsonValue): Result<float32, GltfError> {
 	return Result.ok(value);
 }
 
+// The uv set read: a texCoord inside a KHR_texture_transform goes with it when it is left out.
+function readSetOf(info: JsonValue, stillUvs: boolean): int32 {
+	return stillUvs ? intField(info, "texCoord", 0) : textureSetOf(info);
+}
+
 // A textureInfo: the index of a texture sampled at one of the first `uvSets` UV sets. Bevy
 // gives each role a channel (bevy_gltf loader/mod.rs:1369-1471, uv_channel); here only the
 // occlusion texture reads TEXCOORD_1, and a set a role cannot read is refused rather than
@@ -2482,9 +2490,8 @@ function textureInfoIndex(
 	uvSets: int32 = 1,
 ): Result<int32, GltfError> {
 	if (info.kind != JsonKind.Object) { return Result.err(GltfError.Unsupported); }
-	const set: int32 = textureSetOf(info);
-	if (set < 0) { return Result.err(GltfError.Unsupported); }
-	if ((stillUvs ? intField(info, "texCoord", 0) : set) >= uvSets) {
+	if (textureSetOf(info) < 0) { return Result.err(GltfError.Unsupported); }
+	if (readSetOf(info, stillUvs) >= uvSets) {
 		return Result.err(GltfError.UnsupportedMaterial);
 	}
 	const index: int32 = intField(info, "index", INVALID_INT);
@@ -2635,7 +2642,7 @@ function loadOcclusion(
 	const info: JsonValue = fieldOf(material, "occlusionTexture");
 	let maps: GltfPbrMaps = read.heldPbrMaps();
 	maps.occlusion = try textureInfoIndex(info, textureCount, read.stillUvs, 2);
-	maps.occlusionUvB = (read.stillUvs ? intField(info, "texCoord", 0) : textureSetOf(info)) == 1;
+	maps.occlusionUvB = readSetOf(info, read.stillUvs) == 1;
 	if (hasField(info, "strength")) {
 		const strength: float32 = try numberOf(fieldOf(info, "strength"));
 		if (strength < 0.0 || strength > 1.0) {
@@ -2770,8 +2777,9 @@ function loadMaterial(
 	}
 	const info: JsonValue = fieldOf(pbr, "baseColorTexture");
 	if (!hasField(pbr, "baseColorTexture")) { return Result.ok(read); }
-	read.material.texture = try textureInfoIndex(info, textureCount, read.stillUvs);
+	read.material.texture = try textureInfoIndex(info, textureCount, read.stillUvs, unlit ? 2 : 1);
 	read.realUvs = true;
+	read.uvSet = readSetOf(info, read.stillUvs);
 	const _shared = try shareTransform(info, read);
 	return Result.ok(read);
 }

@@ -96,7 +96,10 @@ test "a pointer the document cannot follow is left out and named, and refused wh
 	assert !read(parts, times, [{ pointer: shown, values: flags, mode: "LINEAR" }], false).ok;
 	assert !read(parts, times, [{ pointer: shown, values: values, mode: "STEP" }], false).ok;
 	const cutoff: Channel = { pointer: "/materials/1/alphaCutoff", values: values, mode: "LINEAR" };
-	assert !read(parts, times, [cutoff, cutoff], false).ok;
+	const twice = read(parts, times, [cutoff, cutoff], false);
+	assert twice.ok && twice.value.animations[0].pointerTracks.length == 1;
+	assert twice.value.animations[0].leftOut.join(",") == cutoff.pointer;
+	assert !read(parts, times, [cutoff, cutoff], true).ok;
 }
 
 when (voidDummy) {

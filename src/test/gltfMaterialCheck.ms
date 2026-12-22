@@ -1224,8 +1224,7 @@ test "a TANGENT is held to unit length within the normals' tolerance" {
 	const inside = withTangentX(0x3F800D1B as uint32);
 	assert inside.ok;
 	if (inside.ok) { assert inside.value.meshes[0].vertices[12] > 1.0; }
-	const outside = withTangentX(0x3F802000 as uint32);
-	assert !outside.ok;
+	assert withTangentX(0x3F80DB8B as uint32).ok && !withTangentX(0x3F80E560 as uint32).ok;
 }
 
 test "an emissive material with a zero factor loads under MASK, its map dropped" {

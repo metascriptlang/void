@@ -4,10 +4,13 @@ import {
 import { MAP_ROLES, MapRole, NO_MAP, PHYSICAL_MAPS } from "../void3d/gltfPhysical";
 import { gltfProgramOf } from "../void3d/gltfScene";
 import { castIn, declares } from "../void3d/gpu3d";
+import { LIT_TEXTURED_VERTEX_STRIDE } from "../void3d/meshData";
 import { GltfParts, QUAD_ATTRIBUTES, quadParts } from "./gltfPartsHelpers";
 import { approx } from "./helpers";
 
 const TEXTURES: int32 = 12;
+// After a vertex's position and normal.
+const UV_AT: int32 = 6;
 
 function read(
 	material: string, required: string = "", materials: GltfMaterialImport = GltfMaterialImport.Physical,
@@ -123,6 +126,26 @@ test "the Pbr import draws without an optional extension and names it, and says 
 	const scaled = read('{"normalTexture":{"index":0,"scale":0.5}}', "", GltfMaterialImport.Pbr);
 	assert !scaled.ok && scaled.error.describe().includes("usePhysicalMaterials()");
 	assert read('{"normalTexture":{"index":0,"scale":0.5}}').ok;
+}
+
+test "an unlit image is drawn at the uv set it names, under every import" {
+	for (const materials of [GltfMaterialImport.Pbr, GltfMaterialImport.Physical]) {
+		const at = (set: int32): Result<GltfData, GltfDiagnostic> => read(
+			`{"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":${set}}}}`,
+			"", materials);
+		const first = at(0);
+		const second = at(1);
+		assert first.ok && second.ok && !at(2).ok;
+		if (!first.ok || !second.ok) { return; }
+		const mesh = second.value.meshes[0];
+		assert !mesh.hasUvB && mesh.stride() == LIT_TEXTURED_VERTEX_STRIDE;
+		for (let v = 0; v < 4; v++) {
+			for (const uv of [UV_AT, UV_AT + 1]) {
+				const i = v * LIT_TEXTURED_VERTEX_STRIDE + uv;
+				assert mesh.vertices[i] == first.value.meshes[0].vertices[i] * 0.5;
+			}
+		}
+	}
 }
 
 test "a factor out of its extension's range is refused, and so is a texture the file does not have" {
