@@ -41,12 +41,9 @@ import {
 	NO_MATERIAL,
 	MaterialError,
 	MeshUploadError,
-	StreamError,
 	addMesh,
 	addMeshData,
 	addMaterial,
-	addStreamMesh,
-	writeStream,
 	rebuildMeshes,
 	reserveUniforms,
 	writeUniforms,
@@ -155,9 +152,7 @@ import {
 } from "../void3d/fromHeaps";
 import { ParticleSystem, ParticleSystemError, playSystem, updateSystem } from "../particles/system";
 import { ParticleSystemAsset } from "../particles/asset";
-import {
-	ParticleWriter3D, ParticleWriteError, writeParticlePoints, PARTICLE_INSTANCE_STRIDE,
-} from "../void3d/particleWriter";
+import { ParticleWriter3D, ParticleWriteError, addParticleStream, writeParticleStream } from "../void3d/particleWriter";
 
 const UNITS_ON_SHORT_SIDE: float32 = 20.0;
 const CAMERA_YAW: float32 = 0.785398;
@@ -321,8 +316,6 @@ let snowNode: NodeId3D = NO_NODE_ID;
 let emberNode: NodeId3D = NO_NODE_ID;
 let snowMesh: MeshId = NO_MESH;
 let emberMesh: MeshId = NO_MESH;
-let snowInstances: Vec<float32> = new Array(snowState().maxParts * PARTICLE_INSTANCE_STRIDE);
-let emberInstances: Vec<float32> = new Array(emberState().maxParts * PARTICLE_INSTANCE_STRIDE);
 
 let grassBuffer: uint32 = 0;
 let grassCount: int32 = 0;
@@ -993,8 +986,8 @@ function setupParticles(root: NodeId3D, state: RenderState): Result<int32, Parti
 			Material.keyed(ProgramKey.of(Program.Particle).withCutout(), state, Phase.Opaque));
 	if (!particleAdded.ok) { return Result.err(ParticleSetupError.MaterialRefused); }
 	particleMaterial = particleAdded.value;
-	const snowStream: Result<MeshId, StreamError> = addStreamMesh(context, snow.capacity);
-	const emberStream: Result<MeshId, StreamError> = addStreamMesh(context, embers.capacity);
+	const snowStream: Result<MeshId, ParticleWriteError> = addParticleStream(context, snow);
+	const emberStream: Result<MeshId, ParticleWriteError> = addParticleStream(context, embers);
 	if (!snowStream.ok || !emberStream.ok) { return Result.err(ParticleSetupError.StreamRefused); }
 	snowMesh = snowStream.value;
 	emberMesh = emberStream.value;
@@ -1038,15 +1031,8 @@ function advanceEmitter(ref emitter: ParticleSystem, node: NodeId3D): boolean {
 	return updateSystem(emitter, PARTICLE_STEP, world.value).ok;
 }
 
-function drawEmitter(
-	ref emitter: ParticleSystem,
-	mesh: MeshId,
-	instances: Span<float32>,
-): boolean {
-	const written: Result<int32, ParticleWriteError> = writeParticlePoints(
-		particleWriter, emitter, vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), instances);
-	if (!written.ok) { return false; }
-	return writeStream(context, mesh, instances, written.value).ok;
+function drawEmitter(ref emitter: ParticleSystem, mesh: MeshId): boolean {
+	return writeParticleStream(context, mesh, particleWriter, emitter, vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)).ok;
 }
 
 function applyLookSchedule(): void {
@@ -1364,8 +1350,8 @@ function stepScene(): boolean {
 		const stepped: boolean =
 			advanceEmitter(snow, snowNode) && advanceEmitter(embers, emberNode);
 		const drawn: boolean = stepped &&
-			drawEmitter(snow, snowMesh, snowInstances) &&
-			drawEmitter(embers, emberMesh, emberInstances);
+			drawEmitter(snow, snowMesh) &&
+			drawEmitter(embers, emberMesh);
 		if (!drawn) {
 			console.log("campfire: a particle emitter failed to step or draw");
 			return false;
