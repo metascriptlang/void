@@ -10,6 +10,7 @@ publish = false
 # zed-industries/gpui checkout at a923622dad256b17ee2b95f64d7d847f510754cd (m1m: ~/work/gpui-a923622)
 gpui = { path = "../../../../../gpui-a923622/crates/gpui", features = ["profiler"] }
 gpui_platform = { path = "../../../../../gpui-a923622/crates/gpui_platform", features = ["font-kit"] }
+libc = "0.2"
 ttf-parser = "=0.25.1"
 
 [profile.release]

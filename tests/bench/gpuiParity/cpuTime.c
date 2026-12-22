@@ -5,3 +5,20 @@ uint64_t processCpuNs(void) {
 	if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
 	return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
+
+#ifdef __APPLE__
+#include <libproc.h>
+#include <unistd.h>
+
+static struct rusage_info_v4 processUsage(void) {
+	struct rusage_info_v4 usage = {0};
+	proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&usage);
+	return usage;
+}
+
+uint64_t processCycles(void) { return processUsage().ri_cycles; }
+uint64_t processInstructions(void) { return processUsage().ri_instructions; }
+#else
+uint64_t processCycles(void) { return 0; }
+uint64_t processInstructions(void) { return 0; }
+#endif

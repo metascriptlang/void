@@ -55,6 +55,15 @@ fn process_cpu_ns() -> u64 {
     ts[0] as u64 * 1_000_000_000 + ts[1] as u64
 }
 
+/// This process's core cycles and instructions so far; what they are for: ../../cpuTime.h.
+fn process_counters() -> (u64, u64) {
+    let mut usage: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+    if unsafe { libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, (&raw mut usage).cast()) } != 0 {
+        fail(format!("proc_pid_rusage: {}", std::io::Error::last_os_error()));
+    }
+    (usage.ri_cycles, usage.ri_instructions)
+}
+
 struct Row {
     line: ShapedLine,
     top: f32,
@@ -280,7 +289,7 @@ impl Render for Scene {
 
 struct Tag {
     phase: &'static str, within: usize, step: usize,
-    mutation_ns: u128, started: Instant, cpu_ns: u64,
+    mutation_ns: u128, started: Instant, cpu_ns: u64, counters: (u64, u64),
     draw: Option<FrameTiming>, deferred: usize,
 }
 struct Controller {
@@ -335,8 +344,11 @@ impl Controller {
                 present.present_end.duration_since(tag.started).as_nanos());
             let cpu = process_cpu_ns().checked_sub(tag.cpu_ns)
                 .unwrap_or_else(|| fail("process cpu counter moved backwards"));
+            let (cycles, instructions) = process_counters();
             println!("CPU_NS_WITH_HARNESS {} {} {} {}",
                 self.data.borrow().kind, tag.phase, tag.within - WARM, cpu);
+            println!("CPU_CYCLES_WITH_HARNESS {} {} {} {} {}", self.data.borrow().kind, tag.phase, tag.within - WARM,
+                cycles - tag.counters.0, instructions - tag.counters.1);
             if tag.deferred > 0 { println!("DEFERRED {} {} {} {}", self.data.borrow().kind, tag.phase, tag.within - WARM, tag.deferred); }
         }
         if tag.within == WARM + MEASURED - 1 {
@@ -368,13 +380,14 @@ impl Controller {
             return;
         };
         let within = self.frame % (WARM + MEASURED);
+        let counters = process_counters();
         let cpu_ns = process_cpu_ns();
         let started = Instant::now();
         let changed = self.data.borrow_mut().mutate(phase, within, self.frame, window);
         if changed { self.scene.update(cx, |_, cx| cx.notify()); }
         self.pending = Some(Tag {
             phase, within, step: self.frame,
-            mutation_ns: started.elapsed().as_nanos(), started, cpu_ns, draw: None, deferred: 0,
+            mutation_ns: started.elapsed().as_nanos(), started, cpu_ns, counters, draw: None, deferred: 0,
         });
         self.frame += 1;
         cx.notify();

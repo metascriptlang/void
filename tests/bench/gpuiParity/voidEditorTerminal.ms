@@ -11,7 +11,7 @@ import { BlendMode } from "../../../src/gpu/state";
 import { FontId, DEFAULT_FONT, addFont } from "../../../src/void2d/font";
 import { TextRun, UnderlineStyle } from "../../../src/void2d/textLayout";
 import { glyphRasterizations, glyphRefusals } from "../../../src/void2d/labelText";
-import { processCpuNs } from "./cpuTime.h";
+import { processCpuNs, processCycles, processInstructions } from "./cpuTime.h";
 
 @include("../../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -34,6 +34,8 @@ let within: int32 = 0;
 let step: int32 = 0;
 let previousStart: float64 = 0.0;
 let previousCpu: uint64 = 0;
+let previousCycles: uint64 = 0;
+let previousInstructions: uint64 = 0;
 let previousPhase: int32 = -1;
 let previousSample: int32 = -1;
 
@@ -174,10 +176,14 @@ function mutate(): void {
 
 function frame(): void {
 	const cpu: uint64 = processCpuNs();
+	const cycles: uint64 = processCycles();
+	const instructions: uint64 = processInstructions();
 	if (previousPhase >= 0) {
 		if (cpu < previousCpu) { fail("process cpu counter moved backwards"); }
 		console.log(`CPU_NS_WITH_HARNESS ${kind} ${phases[previousPhase]}` +
 			` ${previousSample} ${cpu - previousCpu}`);
+		console.log(`CPU_CYCLES_WITH_HARNESS ${kind} ${phases[previousPhase]} ${previousSample}` +
+			` ${cycles - previousCycles} ${instructions - previousInstructions}`);
 		previousPhase = -1;
 	}
 	if (scene === null) { fail("missing scene"); return; }
@@ -190,9 +196,10 @@ function frame(): void {
 		process.exit(0);
 	}
 	const beforeRaster: int32 = glyphRasterizations();
-	const cpuStart: uint64 = processCpuNs();
 	if (within >= WARMUP) {
-		previousCpu = cpuStart;
+		previousCycles = processCycles();
+		previousInstructions = processInstructions();
+		previousCpu = processCpuNs();
 		previousPhase = phase;
 		previousSample = within - WARMUP;
 	}
