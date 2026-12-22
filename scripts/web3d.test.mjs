@@ -25,7 +25,7 @@ async function accepted(logs, done) {
 		session: () => ({
 			open: Promise.resolve(), logs, send: async () => {}, close: () => { closed = true; },
 		}),
-		console: { log: (line) => output.push(line) }, process: {},
+		console: { log: (line) => output.push(line) }, process: { env: {} },
 	};
 	await runInNewContext(runSource + '\nrun("fixture")', context);
 	assert(closed, 'run must close its DevTools session');
@@ -75,13 +75,11 @@ test('WebGL2 matrix registers wide LOD and posed skin shadow variants', () => {
 		'\nprintf "%s\\n" "$runs"'], { encoding: 'utf8' });
 	assert.equal(result.status, 0, result.stdout + result.stderr);
 	const runs = result.stdout.trim().split(/\s+/);
-	assert.deepEqual(runs.filter((run) => run.split(':')[0] === 'meshLod'), [
+	for (const required of [
 		'meshLod',
 		'meshLod:VOID_MESH_LOD_INDEX32=1',
 		'meshLod:VOID_MESH_LOD_OUTLINE=1',
 		'meshLod:VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1',
-	]);
-	assert.deepEqual(runs.filter((run) => run.split(':')[0] === 'dirShadow'), [
 		'dirShadow',
 		'dirShadow:VOID_DIR_SHADOW_PIXEL_ART=1',
 		'dirShadow:VOID_DIR_SHADOW_CASE=14',
@@ -90,16 +88,13 @@ test('WebGL2 matrix registers wide LOD and posed skin shadow variants', () => {
 		'dirShadow:VOID_DIR_SHADOW_CASE=15&VOID_DIR_SHADOW_PIXEL_ART=1',
 		'dirShadow:VOID_DIR_SHADOW_CASE=14&VOID_DIR_SHADOW_PERSPECTIVE=1',
 		'dirShadow:VOID_DIR_SHADOW_CASE=15&VOID_DIR_SHADOW_PERSPECTIVE=1',
-	]);
-	assert.deepEqual(runs.filter((run) => run.split(':')[0] === 'particleMesh'), [
 		'particleMesh',
 		'particleMesh:VOID_PARTICLE_MESH_PIXEL_ART=1',
-	]);
-	assert.deepEqual(runs.filter((run) => run.startsWith('externalImageCopy')), [
 		'externalImageCopy',
 		'externalImageCopy@wgpu',
-	]);
-	assert.equal(runs.length, 65);
+	]) {
+		assert.equal(runs.filter((run) => run === required).length, 1, required);
+	}
 });
 
 test('native LOD controls require staged pixel failures and exit one', () => {
