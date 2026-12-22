@@ -477,6 +477,12 @@ function stopOnForeignShadow(): void {
 	unreachable;
 }
 
+function stopOnCullRows(rows: int32, items: int32): void {
+	console.log(`void3d: beginFrame got ${rows} cull rows for ${items} ` +
+		"items; the rows describe the items their owner's refresh wrote");
+	unreachable;
+}
+
 function stopOnClosedShadow(call: string): void {
 	console.log(`void3d: ${call} with a shadow map that was closed`);
 	unreachable;
@@ -819,9 +825,7 @@ export function beginFrame(
 		renderer.pairs.push(ProgramKey.of(Program.Lit));
 	}
 	if (culls !== null && (culls.rows.length as int32) != (items.length as int32)) {
-		console.log(`void3d: beginFrame got ${culls.rows.length} cull rows for ${items.length} ` +
-			"items; the rows describe the items their owner's refresh wrote");
-		unreachable;
+		stopOnCullRows(culls.rows.length as int32, items.length as int32);
 	}
 	let stepStart: float64 = stepClock();
 	const byPair: boolean = culls !== null && culls.itemChecks == 0;
@@ -1185,23 +1189,17 @@ export function drawPhase(
 	const late: boolean = isLatePhase(phase);
 	if (late) {
 		if (targets.color0 == PixelFormat.Rgba16f) {
-			console.log(`void3d: drawPhase(${phase.toString()}) into a ${targets.color0.toString()} ` +
-				"target; the tone-mapped colour is encoded");
-			unreachable;
+			stopOnLinearTarget(phase, targets);
 		}
 	} else if ((targets.color0 == PixelFormat.Rgba16f) != renderer.linearOutput) {
 		stopOnColourSpace(renderer, targets);
 	}
 	if (isTonePhase(phase) && targets.depth == PixelFormat.None) {
-		console.log(`void3d: drawPhase(${phase.toString()}) into a pass with no depth attachment; ` +
-			"the scene depth is what it tests");
-		unreachable;
+		stopOnMissingDepth(phase);
 	}
 	const blended: boolean = phase == Phase.Alpha || phase == Phase.Additive;
 	if (blended && renderer.softParticles && depthView == 0) {
-		console.log(`void3d: drawPhase(${phase.toString()}) with a soft particle and no scene depth to ` +
-			"bind; pass a copy of the depth the opaque list left");
-		unreachable;
+		stopOnMissingSceneDepth(phase);
 	}
 	const scene: SceneTexture = { ...sceneTextureOf(renderer), depthView: depthView };
 	const count: int32 = renderer.phaseCount(phase);
@@ -1221,6 +1219,24 @@ function drawsSoft(renderer: Renderer, list: PassList, items: Readonly<Span<Draw
 		}
 	}
 	return false;
+}
+
+function stopOnLinearTarget(phase: Phase, targets: TargetLayout): void {
+	console.log(`void3d: drawPhase(${phase.toString()}) into a ${targets.color0.toString()} ` +
+		"target; the tone-mapped colour is encoded");
+	unreachable;
+}
+
+function stopOnMissingSceneDepth(phase: Phase): void {
+	console.log(`void3d: drawPhase(${phase.toString()}) with a soft particle and no scene depth to ` +
+		"bind; pass a copy of the depth the opaque list left");
+	unreachable;
+}
+
+function stopOnMissingDepth(phase: Phase): void {
+	console.log(`void3d: drawPhase(${phase.toString()}) into a pass with no depth attachment; ` +
+		"the scene depth is what it tests");
+	unreachable;
 }
 
 function stopOnDecalPhase(phase: Phase): void {
