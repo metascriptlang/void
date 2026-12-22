@@ -5,7 +5,7 @@
 // partitioning the capacity.
 
 import { CpuSimState, loadParticle, stepCpu } from "../particles/cpuExecutor";
-import { SimStep } from "../particles/simBlocks";
+import { SimStep, orbitVelocity } from "../particles/simBlocks";
 import { SimCurves, simCurves } from "../particles/simTables";
 import { ParticleSystemAsset, SimulationSpace } from "../particles/asset";
 import { CompiledCurves, compileCurves } from "../particles/compiled";
@@ -114,6 +114,14 @@ test "the CPU target spawns into free slots, drops what does not fit and frees t
 	assert sim.count == 64 && sim.spawned == 80;
 	for (let n = 0; n < 90; n++) { stepCpu(sim, torch(0, 0.0, 0.0, plainRows), plain, plainCurves); }
 	assert sim.count == 0;
+}
+
+test "an orbit's velocity keeps its precision over the short step of a newborn" {
+	const from = vec3f(0.7, -0.4, 1.3);
+	for (const dt of [1e-2, 1e-4, 1e-6]) {
+		const v = orbitVelocity(from, vec3f(0.0, 0.0, 3.0), 0.0, dt as float32);
+		assert Math.abs(v.x - 1.2) < 4.0 * dt + 1e-5 && Math.abs(v.y - 2.1) < 4.0 * dt + 1e-5;
+	}
 }
 
 test "a newborn moves only for the part of the step after its birth" {
@@ -431,6 +439,47 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 					return a;
 				}, scaling(1.5, 0.75, 2.0));
 				assert held == "";
+			}
+		}
+	}
+
+	// Velocity, drag and limit over lifetime, and size and colour by speed, over curves and draws.
+	function driven(target: SimTarget, space: SimulationSpace, moduleSpace: SimulationSpace, perAxis: boolean): ParticleSystemAsset {
+		let a = emitting(ShapeType.Cone, target);
+		a.main.simulationSpace = space;
+		a.velocityOverLifetime.enabled = true;
+		a.velocityOverLifetime.space = moduleSpace;
+		a.velocityOverLifetime.x = twoConstants(-1.0, 2.0);
+		a.velocityOverLifetime.y = curveOf(1.5, { keys: [key(0.0, 0.0), key(1.0, 1.0)] });
+		a.velocityOverLifetime.orbitalX = constantCurve(0.7);
+		a.velocityOverLifetime.orbitalZ = twoConstants(1.0, 4.0);
+		a.velocityOverLifetime.orbitalOffsetY = constantCurve(0.4);
+		a.velocityOverLifetime.radial = twoConstants(-3.0, 1.0);
+		a.velocityOverLifetime.speedModifier = curveOf(1.0, { keys: [key(0.0, 1.0), key(1.0, 0.5)] });
+		a.limitVelocityOverLifetime = {
+			...a.limitVelocityOverLifetime, enabled: true, separateAxes: perAxis, space,
+			limit: twoConstants(1.0, 3.0), limitX: constantCurve(0.8), limitY: constantCurve(1.2), limitZ: twoConstants(0.5, 2.0),
+			dampen: 0.35, drag: twoConstants(0.2, 1.5), multiplyDragByParticleSize: perAxis, multiplyDragByParticleVelocity: !perAxis,
+		};
+		a.sizeBySpeed.enabled = true;
+		a.sizeBySpeed.separateAxes = perAxis;
+		a.sizeBySpeed.range = { min: 0.5, max: 4.0 };
+		a.sizeBySpeed.x = curveOf(1.0, { keys: [key(0.0, 0.4), key(1.0, 1.6)] });
+		a.sizeBySpeed.y = twoConstants(0.5, 1.5);
+		a.colorBySpeed.enabled = true;
+		a.colorBySpeed.range = { min: 0.0, max: 5.0 };
+		a.colorBySpeed.color = looked().colorOverLifetime.color;
+		return a;
+	}
+
+	test "velocity, drag and limit over lifetime, and looks by speed, match on both targets in either space" {
+		for (const space of [SimulationSpace.Local, SimulationSpace.World]) {
+			for (const moduleSpace of [SimulationSpace.Local, SimulationSpace.World]) {
+				const perAxis = space != moduleSpace;
+				assert bothTargets(
+					`driven in ${space}, velocity in ${moduleSpace}, ${perAxis ? "axis" : "speed"} limits`,
+					(target: SimTarget) => driven(target, space, moduleSpace, perAxis), identity(),
+				) == "";
 			}
 		}
 	}
