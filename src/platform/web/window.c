@@ -745,10 +745,6 @@ static void setEventHandlers(bool on) {
 #endif
 }
 
-// Answers whether what voidRun's first frame waits for has arrived, such as the default font
-// (holdFirstFrame, host/gpu.wms).
-int voidWebFirstFrameReady(void);
-
 static void frameUnlessHeld(void) {
 	if (!voidWindow.initCalled && !voidWebFirstFrameReady()) return;
 	voidWindowFrame();

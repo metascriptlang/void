@@ -25,6 +25,9 @@ typedef struct {
 // Returns once the first animation frame is requested; init and every frame run from it, and
 // on WebGPU only after the device and surface exist.
 void voidWebRun(const VoidWebDesc *desc);
+// Answers whether what the first frame of a page waits for has arrived, such as the default font
+// (holdFirstFrame, host/gpu.wms).
+int voidWebFirstFrameReady(void);
 int voidWebSampleCount(void);
 // Inside the event callback: the browser's default action for this event does not run.
 void voidWebConsumeEvent(void);

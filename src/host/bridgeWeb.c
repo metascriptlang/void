@@ -209,6 +209,7 @@ EM_JS(void, voidWebInstallStart, (int needsDevice), {
 	}
 	function tick() {
 		pending = 0;
+		_voidWebTurnLoop();
 		live.forEach(function(v) {
 			var size = measure(v.canvas);
 			if (size.w != v.w || size.h != v.h || size.dpr != v.dpr) {
@@ -219,7 +220,12 @@ EM_JS(void, voidWebInstallStart, (int needsDevice), {
 		});
 		if (live.size) pending = requestAnimationFrame(tick);
 	}
-	function begin(id, canvas) {
+	function begin(id, canvas, isStopped) {
+		if (isStopped()) return;
+		if (!_voidWebMayStart()) {
+			requestAnimationFrame(function() { begin(id, canvas, isStopped); });
+			return;
+		}
 		var key = '#void-view-' + id;
 		specialHTMLTargets[key] = canvas;
 		var size = measure(canvas);
@@ -230,6 +236,7 @@ EM_JS(void, voidWebInstallStart, (int needsDevice), {
 	Module.voidStart = function(canvas, onError) {
 		var id = nextId++;
 		var stopped = false;
+		function isStopped() { return stopped; }
 		if (needsDevice && !Module.preinitializedWebGPUDevice) {
 			Promise.resolve()
 				.then(function() { return navigator.gpu.requestAdapter(); })
@@ -239,14 +246,14 @@ EM_JS(void, voidWebInstallStart, (int needsDevice), {
 				})
 				.then(function(device) {
 					Module.preinitializedWebGPUDevice = Module.preinitializedWebGPUDevice || device;
-					if (!stopped) begin(id, canvas);
+					begin(id, canvas, isStopped);
 				}, function(error) {
 					if (stopped) return;
 					var failure = new Error('void: this browser gave no WebGPU device: ' + (error && error.message || error));
 					if (onError) onError(failure); else console.error(failure.message);
 				});
 		} else {
-			begin(id, canvas);
+			begin(id, canvas, isStopped);
 		}
 		return function stop() {
 			if (stopped) return;
@@ -274,6 +281,9 @@ void voidWebInstall(void) {
 	leaveCallerSuspendedWhileFramesRun();
 }
 
+// A view starts, its init included, once what voidRun's first frame would wait for has arrived.
+EMSCRIPTEN_KEEPALIVE int voidWebMayStart(void) { return voidWebFirstFrameReady(); }
+EMSCRIPTEN_KEEPALIVE void voidWebTurnLoop(void) { voidTurnLoop(); }
 EMSCRIPTEN_KEEPALIVE int voidWebViewCreate(int id, int w, int h, float scale) {
 	return voidViewCreate(id, w, h, scale);
 }
