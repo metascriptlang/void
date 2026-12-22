@@ -6,7 +6,6 @@ import {
 	BuildNode,
 	LazyPath,
 	Optimize,
-	addCMacro,
 	executable,
 	path,
 	systemCommand,
@@ -26,14 +25,12 @@ interface Check {
 	defines?: string[];
 	release?: boolean;
 	runs: Run[];
-	// The environment of each run repeated on the GL core backend, where the desktop has one.
-	glCore?: string[][];
 }
 
-const GL_CORE = ["voidGlCore"];
-
 const JUDGE =
-	'want=$1 count=$2 counted=$3 program=$4; shift 4; out=$("$program" 2>&1); code=$?; ' +
+	'want=$1 count=$2 counted=$3 program=$4; shift 4; run=("$program"); ' +
+	'[ -z "$VOID_XVFB" ] || run=("$VOID_XVFB" -a -s "-screen 0 1280x1024x24" "$program"); ' +
+	'out=$("${run[@]}" 2>&1); code=$?; ' +
 	"out=${out//$'\\r'/}; printf '%s\\n' \"$out\"; " +
 	'if [ "$want" = "!0" ]; then [ $code -ne 0 ]; else [ $code -eq "$want" ]; fi || ' +
 	'{ echo "exit $code, expected $want"; exit 1; }; ' +
@@ -292,9 +289,8 @@ const CHECKS: Check[] = [
 	{
 		name: "targetTexture",
 		runs: targetTexture(),
-		glCore: [[], ["VOID_TARGET_TEXTURE_PRESET=pixelArt"]],
 	},
-	{ name: "mrtBlend", runs: passes("mrt blend: "), glCore: [[]] },
+	{ name: "mrtBlend", runs: passes("mrt blend: ") },
 	{
 		name: "alphaKill",
 		runs: [
@@ -304,7 +300,6 @@ const CHECKS: Check[] = [
 				(env: string[]): Run => refused(["quarter-alpha texel drew"], env),
 			),
 		],
-		glCore: [[], ["VOID_ALPHA_KILL_PIXEL_ART=1"]],
 	},
 	{
 		name: "billboardBlend",
@@ -314,19 +309,16 @@ const CHECKS: Check[] = [
 				"VOID_BILLBOARD_BLEND_CONTROL=1",
 			]).map((env: string[]): Run => refused(["did not blend over the backdrop"], env)),
 		],
-		glCore: [[], ["VOID_BILLBOARD_BLEND_PIXEL_ART=1"]],
 	},
 	{
 		name: "sortLayer",
 		runs: twoOrders("sort layer", "VOID_SORT_LAYER"),
-		glCore: [[], ["VOID_SORT_LAYER_PIXEL_ART=1"]],
 	},
 	{
 		name: "renderOrder",
 		runs: twoOrders("render order", "VOID_RENDER_ORDER"),
-		glCore: [[], ["VOID_RENDER_ORDER_PIXEL_ART=1"]],
 	},
-	{ name: "dirShadow", runs: dirShadow(), glCore: [[], ["VOID_DIR_SHADOW_PIXEL_ART=1"]] },
+	{ name: "dirShadow", runs: dirShadow() },
 	{
 		name: "cascadeClamp",
 		runs: [
@@ -345,7 +337,6 @@ const CHECKS: Check[] = [
 				(env: string[]): Run => refused(PIXEL_ART_FEATURES, env),
 			),
 		],
-		glCore: [[], ["VOID_MOVING_PIXEL_ART=1"]],
 	},
 	{
 		name: "shadowFlags",
@@ -424,7 +415,6 @@ const CHECKS: Check[] = [
 				(env: string[]): Run => refused(MAP_FEATURES, env),
 			),
 		],
-		glCore: [[], ["VOID_MAP_PIXEL_ART=1"]],
 	},
 	{ name: "lightShadows", runs: lightShadows() },
 	{
@@ -438,7 +428,7 @@ const CHECKS: Check[] = [
 			["VOID_SPOT_COOKIE_CONTROL=1"],
 		]),
 	},
-	{ name: "worldLabel", runs: worldLabel(), glCore: [[], ["VOID_WORLD_LABEL_PRESET=pixelArt"]] },
+	{ name: "worldLabel", runs: worldLabel() },
 	{
 		name: "worldLabel",
 		defines: ["voidTextOutline"],
@@ -453,28 +443,24 @@ const CHECKS: Check[] = [
 			...passes("card table: "),
 			refused(CARD_TABLE_FEATURES, ["VOID_CARD_TABLE_CONTROL=1"]),
 		],
-		glCore: [[]],
 	},
 	{
 		name: "exposure",
 		runs: passes("exposure: ", bothPresets("VOID_EXPOSURE_PIXEL_ART")),
-		glCore: [[], ["VOID_EXPOSURE_PIXEL_ART=1"]],
 	},
 	{ name: "environmentLight", runs: passes("environmentLight: ") },
 	{
 		name: "hdr",
 		runs: passes("hdr: ", bothPresets("VOID_HDR_PIXEL_ART")),
-		glCore: [[], ["VOID_HDR_PIXEL_ART=1"]],
 	},
 	{
 		name: "bloom",
 		runs: passes("bloom: ", bothPresets("VOID_BLOOM_PIXEL_ART")),
-		glCore: [[], ["VOID_BLOOM_PIXEL_ART=1"]],
 	},
-	{ name: "decal", runs: passes("decal: ", [[], ["VOID_DECAL_STENCIL=1"]]), glCore: [[]] },
-	{ name: "sao", runs: passes("sao: "), glCore: [[]] },
-	{ name: "screenColour", runs: passes("screen colour: "), glCore: [[]] },
-	{ name: "graphicsLine", runs: passes("graphicsLine: "), glCore: [[]] },
+	{ name: "decal", runs: passes("decal: ", [[], ["VOID_DECAL_STENCIL=1"]]) },
+	{ name: "sao", runs: passes("sao: ") },
+	{ name: "screenColour", runs: passes("screen colour: ") },
+	{ name: "graphicsLine", runs: passes("graphicsLine: ") },
 	{ name: "particleFade", runs: particleFade() },
 	{
 		name: "particleMesh",
@@ -491,22 +477,13 @@ const CHECKS: Check[] = [
 	{ name: "viewTeardown", release: true, runs: passes("view teardown:") },
 ];
 
-function judged(
-	check: Check,
-	defines: string[],
-	runs: Run[],
-	inputs: LazyPath[],
-	backend: string,
-): BuildNode[] {
+function judged(check: Check, inputs: LazyPath[], xvfb: string): BuildNode[] {
 	const program = executable({
 		entry: path(`../../tests/integration/${check.name}.ms`),
-		defines,
+		defines: check.defines ?? [],
 		optimize: (check.release ?? false) ? Optimize.ReleaseSafe : Optimize.Debug,
 	});
-	if (defines.includes("voidGlCore")) {
-		program.addCMacro("VOID_GLCORE", "1");
-	}
-	return runs.map((run: Run): BuildNode => {
+	return check.runs.map((run: Run): BuildNode => {
 		const argv: Arg[] = [
 			"bash",
 			"-c",
@@ -520,7 +497,7 @@ function judged(
 		for (const line of run.says) {
 			argv.push(line);
 		}
-		const env: Record<string, Arg> = { VOID_QUIET_WINDOW: "1" };
+		const env: Record<string, Arg> = { VOID_QUIET_WINDOW: "1", VOID_XVFB: xvfb };
 		for (const pair of run.env ?? []) {
 			const at = pair.indexOf("=");
 			env[pair.slice(0, at)] = pair.slice(at + 1);
@@ -530,17 +507,13 @@ function judged(
 			env,
 			inputs,
 			expectExitCode: 0,
-			description: [`${check.name}${backend}`, ...(run.env ?? [])].join(" ") + control,
+			description: [check.name, ...(run.env ?? [])].join(" ") + control,
 		});
 	});
 }
 
-export function readbackChecks(inputs: LazyPath[], desktopGl: boolean): BuildNode[] {
-	return CHECKS.flatMap((check: Check): BuildNode[] => {
-		const native = judged(check, check.defines ?? [], check.runs, inputs, "");
-		const glRuns = check.name == "particleFade" ? check.runs : passes("", check.glCore ?? []);
-		return desktopGl
-			? native.concat(judged(check, GL_CORE, glRuns, inputs, " on GL core"))
-			: native;
-	});
+// Each host reads its own backend back: Metal, D3D12, and GL core on Linux, where the build hosts
+// have no display and a run draws into Xvfb's.
+export function readbackChecks(inputs: LazyPath[], xvfb: string): BuildNode[] {
+	return CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, xvfb));
 }

@@ -323,9 +323,10 @@ output, never a number typed into the script.
 
 `msc build readback` (`tools/build/readback.ms`) draws the void3d scenes of `tests/integration`,
 reads the pixels back and judges each run by the line it must print; a control draws the scene
-without the feature and must be refused by the line that names what is missing. It needs Metal or
-D3D12, so it runs on a Mac and on Windows, where it repeats the checks on GL core, and it fails by
-name on Linux.
+without the feature and must be refused by the line that names what is missing. Each host reads its
+own backend back: Metal on a Mac, D3D12 on Windows, GL core on Linux, where a run draws into
+`xvfb-run`'s display. Windows has no GL core run, because d87's AMD driver lacks
+`WGL_ARB_create_context_robustness` and Void stops there by name.
 
 The other steps of `gate3d` draw nothing and run on any host: `rules3d` (entries that call `main`,
 the rows of `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names

@@ -434,13 +434,13 @@ export const contracts = step({
 	],
 });
 
-// Linux has no readback backend, so there the step says so instead of passing.
+const xvfb = hostOs == "linux" ? findProgram(["xvfb-run"]) : "";
 export const readback = step({
 	description: "scenes drawn, read back and judged, each with a control that must be refused",
 	inputs:
-		hostOs == "linux"
-			? [fail("readback: no backend on Linux reads pixels back; run it on Windows or a Mac")]
-			: readbackChecks(evidence, hostOs == "windows"),
+		hostOs == "linux" && xvfb === ""
+			? [fail("readback on Linux draws into Xvfb: no xvfb-run on PATH")]
+			: readbackChecks(evidence, xvfb),
 });
 
 // glob() answers [] for a folder that moved, and a step over nothing would pass.
