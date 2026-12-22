@@ -1,4 +1,4 @@
-// Run in a process of its own (scripts/gate.sh): it reads the process heap, which every other
+// Run in a process of its own (`msc build isolated`): it reads the process heap, which every other
 // test in src/test/index.ms would move.
 
 import { Scene2D, NodeRef } from "../../src/void2d/node";

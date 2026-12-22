@@ -201,7 +201,7 @@ above be written without Neon working around Void.
    then draw it. The call opens and closes its own pass, never commits, and consumes that
    same-frame preparation just as `drawScreen` does. Existing filter targets finish in prepare.
    Refused targets and lifecycle misuse stop by name; `tests/integration/sceneTarget.ms` is the
-   native consumer and `scripts/gate.sh` runs its pixel comparisons and misuse cases.
+   native consumer and `msc build integration` runs its pixel comparisons and misuse cases.
 
    The redraw policy stays the caller's: `isDirty()` does not know that an image was recreated.
    Remember the last drawn `target.image` or attachment as well; resize can replace both while
@@ -328,7 +328,7 @@ above be written without Neon working around Void.
    today's behaviour — it just sets the colour (GPUI `style.rs:713` paints whatever background
    is set); `clearBackground` on such a Rect demotes it to a Group, as Flutter's `ColoredBox`
    exists only while a colour is set. Native consumer `tests/integration/viewPaint.ms`
-   (gate.sh): pixels after promote and demote, a child kept over both, a transparent
+   (`msc build integration`): pixels after promote and demote, a child kept over both, a transparent
    background emitting zero draws, a border-only interior showing the background through it,
    and a label background stopping by name. The harness refuses a framebuffer smaller than
    requested, naming both sizes: Windows enforces a minimum client width, which once read as

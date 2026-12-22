@@ -1,4 +1,4 @@
-// Run in a process of its own (scripts/gate.sh): runPin sets the door's device up twice, which
+// Run in a process of its own (`msc build isolated`): runPin sets the door's device up twice, which
 // would pull the device from under every test that ran after it in src/test/index.ms.
 
 import { runPin, PinRun } from "./batcherPortScript";

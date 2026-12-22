@@ -1,6 +1,6 @@
 # bench/web — Void against itself and other web renderers
 
-This is not a test. Nothing here passes or fails, and no gate runs it. `tests/` and `scripts/gate.sh`
+This is not a test. Nothing here passes or fails, and no gate runs it. `tests/` and the steps of `build.ms`
 say whether Void is correct. This directory says how Void feels to an app author next to the
 alternatives: bytes to download, time to the first frame, CPU per frame, frame rate, memory. It is kept
 up to date so that the comparison can be repeated after any change, on either side.

@@ -4,7 +4,7 @@ What a void change has to prove before it is committed, and who can re-run the p
 
 **The problem this doc closed.** Before P0, `msc test src/test/index.ms` was the only thing in this repo that anyone else could run — 425 tests including std's prelude. Everything the last sessions used to judge their work lived in `out/tmp/`, which `.gitignore:5` excludes: the D3D11 readback harness (`out/tmp/capture/capture.{c,h}`, `demo2dCapture.ms`, `cmp.py`, twelve 800×600 `base_*.ppm` goldens) and the two seven-line entry points that made `src/examples/bench2d.ms` runnable. The baseline in [VOID2D.md](VOID2D.md) and the "byte-identical readback" acceptance clauses in [VOID3D.md](VOID3D.md) were produced by files no one could check out, and there was no gate script anywhere in the repo.
 
-**As of P0 (2026-09-20) that is fixed**: `tests/capture/`, `tests/golden/`, `tests/bench/`, `tests/PENDING.md`, `scripts/gate.sh`, `scripts/golden.sh` and `scripts/web-liveness.sh` are committed, and `sh scripts/gate.sh` runs the whole thing. What each tier actually covers today is at the end of this doc.
+**As of P0 (2026-09-20) that is fixed**: `tests/capture/`, `tests/golden/`, `tests/bench/`, `tests/PENDING.md`, `scripts/golden.sh` and `scripts/web-liveness.sh` are committed, and the steps of `build.ms` run the whole thing ("The gate"). What each tier actually covers today is at the end of this doc.
 
 **The model.** Taken from `~/projects/rexa` (`AGENTS.md:132-147`, the Testing block of "Engineering workflow"), which runs it against Neovim for vim and pyte for the terminal: an oracle instead of hand-written expectations wherever a reference implementation exists; cases as data rows with a regenerated, committed snapshot, so CI never needs the oracle; a `PENDING` list of known divergences with reasons, where **a listed case that starts passing fails the run** (`crates/rexa-editor/tests/vim_spec.rs:877-899`); pass rate as the correctness metric with an absolute build-breaking condition; distrust the harness before the engine; a hand-written suite for what the oracle cannot express; a regression test in the same change as the bug; green before every commit.
 
@@ -284,11 +284,11 @@ Pass rate is printed per tier and per backend and is the correctness metric. The
 
 ## The record checks itself
 
-Both of P3's send-backs were the written record drifting from the code: counts left stale in files nobody named, an owner with no Lands line, a fix that over-claimed. Two mechanisms, in this order. A number lives in one place and every other doc points at it; this doc's tier table points at `tests/bench/check.ms` and `tests/golden/table.ms` rather than copying their counts. What has to be repeated is checked by the gate (`scripts/gate.sh` "the record against the code", `tests/record/check.ms`, parsers tested in T0 from `tests/harness/record.ms`):
+Both of P3's send-backs were the written record drifting from the code: counts left stale in files nobody named, an owner with no Lands line, a fix that over-claimed. Two mechanisms, in this order. A number lives in one place and every other doc points at it; this doc's tier table points at `tests/bench/check.ms` and `tests/golden/table.ms` rather than copying their counts. What has to be repeated is checked by `msc build records` (`tests/record/check.ms`, parsers tested in T0 from `tests/harness/record.ms`):
 
 - every line of a PENDING table, one whose header starts `| id | tier |`, is a row with a one-word id, a tier from T0 to T5, an owner and a date, or the stage fails naming the line and the cell it could not read. Until P4 such a line was skipped in silence (REVIEWS.md "P3.5 re-review" #3);
 - every PENDING row's owner is a roadmap phase (read from VOID2D.md's headings) or `compiler`, `human` or `declared`, the last for an oracle divergence the module refuses or accepts by design and so never closes (an SVG feature outside nanosvg's allowlist, nanosvg's tessellation); a `declared` row names the upstream limit it records and is never a parking place for something we intend to fix; every row a phase owns is on that phase's **Closes** line, and every id on a **Closes** line is a row that phase owns. A **Closes** line lists ids, not work: an id with no Lands bullet behind it still passes, so a reviewer reads the bullets;
-- the D3D12 row of "Guardrail 9" below equals the scene count of `tests/golden/table.ms` and the run's `golden d3d12` line, and the WebGL2 row equals the `golden webgl2` line of a `--web` run;
+- the D3D12 row of "Guardrail 9" below equals the scene count of `tests/golden/table.ms` and, when `goldens` runs on Windows, that run's `golden d3d12` line;
 - a `conformance:webgl2-pixel-centre` row, while one exists, fails the run when one of its scenes starts passing, or when a run has no failure and the row is still there (REVIEWS.md P3 F13). How far a listed scene is off is not bounded; its failures are structural, not budgeted.
 
 Each was proven to fail on a planted drift. Test counts are not pinned: they change every commit, and the gate prints them.
@@ -315,111 +315,84 @@ Concrete mechanisms, because the phrase on its own does nothing:
 
 ## The gate
 
-`scripts/gate.sh` is the gate every land runs. When a change reaches void3d, `msc build gate3d` runs
-beside it, never instead of it: the step holds only what `gate.sh` does not, so the test index,
-the shader freshness check, `mixedFrame` and `targetOwner` run once, in `gate.sh` or `gate2d`. Each step
-prints PASS, FAIL or SKIP **with a reason**; a SKIP is loud and counted, and nothing may report
-PASS for a backend it did not run — the conformance line for a backend is the comparator's own
-output, never a number typed into the script.
+The gate is steps of `build.ms`, one step a call: `msc build <step>`, and `msc build --list` names
+them all. A step is green or it fails with a reason; there is no SKIP. A step that cannot run on this
+system fails by name, so a green one always means its checks ran, and `gate` prints which tests only
+another system compiles.
 
-`msc build` takes one step a call. `readback` (`tools/build/readback.ms`) runs the void3d programs of
-`tests/integration` in a window and judges each run by the line it must print: most read their
-pixels back, `campfirePick` taps through the drawn view, `campfireSteady` and `levelChurn` count
-what a frame and a released level leave behind. A control runs without the feature and must be
-refused by the line that names what is missing. Each host reads its
-own backend back: Metal on a Mac, D3D12 on Windows, GL core on Linux, where a run draws into
-`xvfb-run`'s display. Windows has no GL core run, because d87's AMD driver lacks
+| step | what it holds | where it runs |
+|---|---|---|
+| `gate` | what every land runs: the compiler names its commit, the test index with every module off and on (T0 and T1), the dummy device, the generated shaders are fresh, every backend type-checks, the JavaScript target, the Raiser guest, the tests that need a process of their own, the loaders and the script contracts | every host |
+| `gate2d` | void2d, the door, a backend or the host: `integration`, `demo`, `devices`, `stops2d`, `refusals`, `pictures`, `validators`, `records`, `budgets`, `goldens` | each part where its row below says |
+| `gate3d` | void3d: `readback`, `captures3d`, `rules3d`, `columns3d`, `entries`, `layers`, `stops3d`, `oracles3d`, `allocation3d` | each part where its row below says |
+| `web` | both web backends built, then the WebGL2 goldens, liveness, host views and the kept files in headless Chrome | a host with emsdk and Chrome |
+| `ios` | the golden scenes, and a host view at 1, 2, 4 and 8 samples, on the attached device | a Mac with a paired, unlocked iPhone or iPad |
+| `androidLib` | the campfire linked for arm64, on Vulkan and on GLES | a host with the NDK |
+| `androidFrame` | the sample app on the attached device draws something (`tests/device/README.md`) | a host with the device attached |
+| `shownWindow` | `framePacing`, `macWindow`, `macWindowEscape` and `macWindowFps` in a visible, focused window | a Mac nobody is using |
+
+**Which hosts a change needs.** `gate` and the parts that open no window run on any free host. A part
+that opens a window draws with the system's own backend: GL core on Linux, into `xvfb-run`'s display;
+Metal on a Mac; D3D12 on Windows, from the console session only, because ssh there has no display. So build
+with `run-remote.sh --windows` and run the step from the same folder with `desk.sh run`, once nobody
+uses that screen. A change in `src/webgpu/<backend>/`, `src/platform/<system>/` or a shader's printer
+runs its window parts on that backend's system; one above the device runs them on Linux, and on a Mac
+and Windows before a release. Windows has no GL core run, because d87's AMD driver lacks
 `WGL_ARB_create_context_robustness` and Void stops there by name.
-D3D12 needs the console session: ssh on Windows has no display, so build with `run-remote.sh --windows`
-and run the step from the same folder with `desk.sh run`, once nobody uses that screen.
-Soft shadows (Pcf5) are not ported to D3D12: there those cases must stop by name (`tests/PENDING3D.md`
-`pcf5-comparison-sampler`).
 
-`captures3d` (`tools/build/captures.ms`) draws 31 configurations of void3d from one program and judges
-the frames against `tests/golden3d/d3d12/` and against each other, under golden 2D's policy. It needs
-the same display as `readback`; Linux has no committed frames, so the step fails there by name.
-`allocation3d` reads the emitted C of the functions a frame runs: none may copy an array or build a
-string.
+A change to the calls of `device.ms` needs two parts of `gate`: `backends` type-checks every backend but
+`src/webgpu/js/`, which `js` compiles (`tests/js/targetCheck.ms`).
 
-Two steps stand outside `gate3d`, because they need a tool or a device few hosts have, and each
-fails by name without it: `androidLib` links the campfire for
-arm64 with the NDK, on Vulkan and on GLES, and `androidFrame`
-checks that the sample app on the attached device draws something (`tests/device/README.md`).
-
-The other steps of `gate3d` draw nothing and run on any host: `rules3d` (entries that call `main`,
-the rows of `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names
-both layers share, and glTF decoding without the host bridge), `stops3d` (each `// expect` line of
-`tests/aborts3d` stops the program with that message) and `oracles3d` (`scripts/oracle.sh check`
-over every `tests/oracle/*.cases`).
-
-A change to `src/webgpu/vulkan/` runs `scripts/validateVulkan.sh`, which the gate leaves out because rtx has no
+A change to `src/webgpu/vulkan/` runs `scripts/validateVulkan.sh`, which no step holds because rtx has no
 Khronos validation layer installed: `VK_LAYER_PATH` names an unpacked copy. It is red without the layer and
 starts with a planted fault of each kind, because a run that loaded no layer counts no error and reads as clean.
 
-`scripts/gate.sh`, `scripts/golden.sh` and the drawing steps set `VOID_QUIET_WINDOW=1`: every window they open is
-invisible, takes no focus and puts no icon in the Dock. Every section header prints the seconds
-since the gate started (`=== 3. T2 — golden images === at N s`), so what a section costs is
-read from the log.
+Every step sets `VOID_QUIET_WINDOW=1`, `shownWindow` apart: its windows are invisible, take no focus and
+put no icon in the Dock. `shownWindow` needs focus, vsync and real full screen and flakes about one run
+in four, so no other step holds it; run it when a change touches `src/platform/macos/*`,
+`src/host/bridgeEmbed.m` or `tests/capture/capture.c`.
 
-0. Name the compiler: `msc --version`, its path, and the `BUILD` file beside the binary. A gate
-   that cannot name what it certified fails.
-1. `msc test src/test/index.ms` — T0 and T1, with every module flag off and then on; then each
-   `tests/isolated/*.ms` in a process of its own, for a test that exhausts process-wide state
-   (the glyph page table) and would starve the tests after it. Then the check files with a
-   `when (… voidDummy …)` block, on the dummy backend: the only run that reaches the dummy-only tests,
-   and on Linux the only one that opens a device. Then `msc test --target=js
-   tests/js/targetCheck.ms` with every module flag off and on: Void compiles on JS, and what needs
-   C (decoding images, loading fonts) answers with a named error there, because JS has no C to call.
-   `-d:voidCff` is one of the flags: off, `tests/fonts/cffSynthetic.otf` is refused by name; on, the CFF tests run.
-   Then `msc check tests/integration/backendContract.ms` (a 2D program and the particles) for every
-   backend the host does not run (D3D12, GL on Windows, Linux and Android, Metal on iOS, both web
-   builds, the dummy), so a function one backend lacks is red on any host rather than on the first
-   machine that builds it. `src/webgpu/js/` is not among them: `targetCheck.ms` above is what
-   compiles it, so a change to the calls of `device.ms` runs both.
-2. `msc build gate2d`, no longer in the script. `integration` (`tools/build/integration.ms`) runs the
-   void2d, door, host view and device loss programs, each with its named misuse runs, `mixedFrame`
-   with both registration orders among them; `demo` builds the 2D demo and sees it still running
-   after 5 s; `stops2d` runs each `// expect` line of `tests/aborts/cases`; `refusals` holds each file
-   of `tests/refusals` to the line, column and message it names. `devices` runs the backend tests of
-   the host and fails when one is skipped: on Windows D3D12 and the door checks on WARP with the
-   D3D12 debug layer, which needs the Graphics Tools optional feature (`d3d12SDKLayers.dll`; without
-   it `requestDevice` stops and names it, and `-d:voidD3d12NoDebugLayer` runs the same pins with the
-   layer and its message checks off, proving behaviour, not validation), GL core and Vulkan on the
-   system device; on a Mac Metal. Linux has none and says so by failing.
-3. `scripts/golden.sh`: build the runner `--release`, render every scene in its own process,
-   twice, compare the two, gate per-scene counters, write the PNG, then
-   `tests/golden/compare.ms` judges every scene against `tests/golden/d3d12/` and prints
-   `N px differ, max delta M, bbox` and a pass rate. Then the bare build, every module flag off,
-   on D3D12 on Windows and on Metal on a Mac. A Mac has no D3D12, so there the D3D12 suite is
-   a SKIP that names the host.
-4. The three coverage oracles and the two font oracles, plus two named SKIPs for oracles not wired yet;
-   then the shader modules' freshness (`regen-shaders.sh --check`) and every printed stage through
-   fxc, naga and, on a Mac, `xcrun metal`, which also compiles the shader checks' `out/mslProbe/`;
-   GLSL is a named SKIP, as is MSL off a Mac (docs/SHADER-IR.md "Validators").
-5. `tests/bench/check.ms` — counters gated against `tests/bench/baseline.json`, milliseconds
-   reported with a warn threshold; a bench program that does not build fails by name. Object-growth
-   checks and linked wasm budget declarations also gate; declaration validation does not re-link
-   the measured entries.
-6. Guardrail 9: the D3D12 and GL core conformance lines on Windows, the Metal line on a Mac, each
-   absent backend a SKIP that names the host, then one named SKIP per backend that has no readback.
-   With `--web`, also `scripts/build-web.sh` and `scripts/web-liveness.sh`.
-7. The record against the code: `tests/record/check.ms`, the style checks, and the conformance
-   rows of this file against this run's logs (the D3D12 row is a SKIP on a Mac).
-8. The tier table, the PENDING count, and the SKIP and FAIL totals.
+What the parts of `gate2d` hold:
 
-Flags:
+- `integration` (`tools/build/integration.ms`): the void2d, door, host view and device loss programs, each
+  with its named misuse runs. Linux, a Mac, the Windows console.
+- `demo`: the 2D demo is still running after 5 s. Same hosts.
+- `devices`: the backend tests of the system, none skipped. On Windows D3D12 and the door checks on WARP
+  with the D3D12 debug layer, which needs the Graphics Tools optional feature (`d3d12SDKLayers.dll`;
+  without it `requestDevice` stops and names it, and `-d:voidD3d12NoDebugLayer` runs the same pins
+  without validation), GL core and Vulkan on the system device; on a Mac Metal. Linux has none and
+  fails by name.
+- `stops2d` and `refusals`: each `// expect` line of `tests/aborts/cases` stops the program with that
+  message, and each file of `tests/refusals` is refused at the line, column and message it names.
+- `pictures`: the committed goldens against true coverage, Pillow's strokes and their own invariants, with
+  no device. The font, shaping, Unicode and h2d oracles are tests of the index.
+- `validators`: every printed shader stage through fxc, naga, spirv-val and glslang, and through
+  `xcrun metal` on a Mac (docs/SHADER-IR.md "Validators").
+- `records`: `tests/record/check.ms` ("The record checks itself") and two style rules of the sources.
+- `budgets`: the bench counters against `tests/bench/baseline.json`, the functions a frame runs copy no
+  array and build none (`scripts/allocation.awk`), a module left out leaves no symbol, and the wasm and
+  JavaScript sizes. Milliseconds are printed and never judged.
+- `goldens`: `scripts/golden.sh` renders every scene twice, then `scripts/goldenJudge.sh` holds the verdict
+  to the lists the repository keeps: byte-identical on D3D12, where the row of "Guardrail 9" must also
+  say so, and within the cross-backend bound elsewhere, where a failing scene must be a listed PENDING
+  row and a listed one that passes is a failure. A second run has every module off.
 
-- `--quick` skips the golden suites.
-- `--web` adds the two web builds, the WebGL2 goldens and the headless-Chrome liveness check.
-- `msc build shownWindow` runs `framePacing`, `macWindow`, `macWindowEscape` and `macWindowFps` in a visible,
-  focused window (`VOID_QUIET_WINDOW` unset for them). They need focus, vsync and real full
-  screen, which `macWindow` toggles, and flake about one run in four, so no other step holds them.
-  Run it when a change touches `src/platform/macos/*`,
-  `src/host/bridgeEmbed.m` or `tests/capture/capture.c`. `gpuTimer` is in `integration`
-  on a Mac, in the quiet window.
-- `--ios` runs the Metal goldens and view samples on an attached iPhone or iPad
-  (`scripts/iosDevice.sh`); without it they are one SKIP line. The device must be paired and
-  unlocked, or every iOS line fails by name.
+What the parts of `gate3d` hold:
+
+- `readback` (`tools/build/readback.ms`): the void3d programs of `tests/integration`, each run judged by
+  the line it must print. Most read their pixels back, `campfirePick` taps through the drawn view, and
+  `campfireSteady` and `levelChurn` count what a frame and a released level leave behind. A control runs
+  without the feature and must be refused by the line that names what is missing. Linux, a Mac, the
+  Windows console. Soft shadows (Pcf5) are not ported to D3D12: there those cases must stop by name
+  (`tests/PENDING3D.md` `pcf5-comparison-sampler`).
+- `captures3d` (`tools/build/captures.ms`): 31 configurations of void3d drawn from one program and judged
+  against `tests/golden3d/d3d12/` and against each other, under golden 2D's policy. Linux has no
+  committed frames, so the step fails there by name.
+- `allocation3d`: the emitted C of the functions a frame runs copies no array and builds no string.
+- The rest draw nothing and run on any host: `rules3d` (entries that call `main`, the rows of
+  `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names
+  both layers share, and glTF decoding without the host bridge), `stops3d` (the `// expect` lines of
+  `tests/aborts3d`) and `oracles3d` (`scripts/oracle.sh check` over every `tests/oracle/*.cases`).
 
 `tests/integration/sceneTarget.ms` holds the caller-owned target boundary in a native process:
 prepared replay inside the 3D prepare phase, full-RGBA comparisons against direct screen replay,
@@ -429,7 +402,7 @@ unprepared, consumed, expired, open-pass, wrong-size/DPI, empty, closed/destroye
 foreign-context and non-Rgba8 targets; the same gate stage runs each mode in a separate process
 and requires both a nonzero exit and its diagnostic.
 
-`tests/integration/targetOwner.ms` holds the shared reference-owner lifecycle in `gate.sh`:
+`tests/integration/targetOwner.ms` holds the shared reference-owner lifecycle in `integration`:
 real sampled pixels through a value holder after in-place resize, same-size storage reuse,
 exact image/view retirement on terminal close, and an independent owner's surviving pixels.
 Its older-epoch adoption and `targetPresetEpoch.ms`'s all-target preset rebuild are generation-write
@@ -456,7 +429,7 @@ in the same change as the fix.
 
 ## Guardrail 9 — how "same pixels on every platform" is actually checked
 
-**Current status, 2026-11-24: six backends of seven measured (D3D12, GL core 4.3 desktop (glsl430), WebGL2, WebGPU, Metal on macOS and Metal on iOS devices); the gate prints D3D12, GL core, Metal macOS and, with `--web`, WebGL2, and runs Metal iOS on an attached iPhone or iPad. Android waits on the human's device.**
+**Current status, 2026-11-24: six backends of seven measured (D3D12, GL core 4.3 desktop (glsl430), WebGL2, WebGPU, Metal on macOS and Metal on iOS devices); `goldens` prints the backend of its system, `web` WebGL2, and `ios` Metal on an attached iPhone or iPad. Android waits on the human's device.**
 
 | Backend | Conformance | Runs |
 |---|---|---|
@@ -468,13 +441,13 @@ in the same change as the fix.
 | WebGPU | Headless Chrome on an Apple M3 Max, 2026-11-24, main `23c4ca74`, msc `f66a1b9997f`: 17 pass, 99 pending, 7 fail of 123 against the D3D12 set. The 7 are the same scenes as WebGL2's, each inside its `@metal` budget in pixels and delta (`filter/blur` 4481 px at delta 2 against 7861 at 2), so the Apple GPU floor, not the backend; no `@webgpu` rows yet. The JS runner equals wasm on 123 / 123 (2026-11-22, `docs/WEB-JS.md`). The frame is read from its canvas in the frame's task (`tests/capture/capture.c`) | `sh scripts/golden-web.sh --wgpu`; the gate does not run it |
 | WebGL2 | On m1m, ANGLE on Metal, 2026-11-20: 17 pass, 99 pending, 7 fail of 123 against the D3D12 set; the 7 are the Apple GPU floor Metal already budgets (`@webgl2` rows on `wt/void2d-gpui`). The JS runner equals wasm on 123 / 123, byte for byte (2026-11-22, `docs/WEB-JS.md`). Before, **120 / 120**: 88 byte-identical, 32 within the cross-backend bound, 0 structural failures; measured 2026-10-19, BUILD `4fe2a5eec`, with the runner built on the same module defines as D3D11 (`scripts/goldenDefines.sh`). Before that the web runner carried only `voidProfiler`, so 37 scenes of the text, SVG, emoji and sprite modules failed for want of their module, not for WebGL2; `conformance:webgl2-pixel-centre` is deleted, its four scenes passing. ANGLE on D3D11 on the same GPU proves the GLSL ES path and GL conventions, not a second driver | `sh scripts/golden-web.sh`, and the gate with `--web` |
 
-So guardrail 9 is a number now, and the number is **6 of 7 surfaces measured**; the full gate runs D3D12 and GL core on Windows, Metal on macOS on a Mac, Metal on iOS with `--ios`, and WebGL2 with `--web`. The WebGL2 path is the golden runner itself compiled with `--os=emcc`: `tests/golden/web/runner.html` passes the scene in the query, `tests/capture/capture.c` reads the frame with `glReadPixels` into the in-memory file system and sets `window.voidDone`, and `scripts/webGolden.mjs` drives headless Chrome over the DevTools protocol (node's own `WebSocket`) and copies each PNG out; `tests/golden/compare.ms` judges it against the D3D11 goldens with `VOID_CONFORM=webgl2`. Its first run found a real cross-backend bug, not a tolerance: the Bayer dither was indexed by `gl_FragCoord`, whose origin is bottom-left on GL, so the 4x4 pattern flipped and every dithered pixel moved by up to 5 levels (gradients, `prim/ditherBand`, all four demo frames). The mesh pipeline now carries the fragment's device pixel as a varying and D3D11 stayed byte-identical. The first run also taught one harness lesson: `golden-web.sh` reused a stale `goldenCompare.exe`, which compared the D3D11 captures with themselves and printed 100 %; the script now always rebuilds the comparator. What exists
+So guardrail 9 is a number now, and the number is **6 of 7 surfaces measured**; `goldens` runs D3D12 on Windows, GL core on Linux and Metal on a Mac, `ios` runs Metal on a device, and `web` runs WebGL2. The WebGL2 path is the golden runner itself compiled with `--os=emcc`: `tests/golden/web/runner.html` passes the scene in the query, `tests/capture/capture.c` reads the frame with `glReadPixels` into the in-memory file system and sets `window.voidDone`, and `scripts/webGolden.mjs` drives headless Chrome over the DevTools protocol (node's own `WebSocket`) and copies each PNG out; `tests/golden/compare.ms` judges it against the D3D11 goldens with `VOID_CONFORM=webgl2`. Its first run found a real cross-backend bug, not a tolerance: the Bayer dither was indexed by `gl_FragCoord`, whose origin is bottom-left on GL, so the 4x4 pattern flipped and every dithered pixel moved by up to 5 levels (gradients, `prim/ditherBand`, all four demo frames). The mesh pipeline now carries the fragment's device pixel as a varying and D3D11 stayed byte-identical. The first run also taught one harness lesson: `golden-web.sh` reused a stale `goldenCompare.exe`, which compared the D3D11 captures with themselves and printed 100 %; the script now always rebuilds the comparator. What exists
 for WebGPU today is liveness, not conformance: `scripts/webPresent.mjs` loads a built page in
 headless Chrome over DevTools, counts the frames it presents (WebGPU: a rAF tick that took the
 canvas texture and submitted; WebGL2: a draw or clear on the default framebuffer), and screenshots
 the canvas after three. It fails a page that presents fewer in 30 s, reports a GPU error, loses its
 device or throws, or whose canvas is one colour; it skips only when `requestAdapter` returns null.
-`scripts/web-liveness.sh` runs it on the 2D demo for both backends in the gate's `--web` stage, and
+`scripts/web-liveness.sh` runs it on the 2D demo for both backends in `msc build web`, and
 `scripts/web3d.sh` on `mainCampfire` for WebGPU; `scripts/webPresent.test.mjs` pins the PNG decode
 and the verdicts. The 2026-09-20 reading that headless Chrome hands WebGPU no adapter was a
 fixed-time screenshot taken before anything presented: on 2026-10-20 `--headless=new` with no ANGLE
@@ -517,7 +490,7 @@ the missing piece is the readback and not the driver:
 The comparator does not change: `tests/golden/compare.ms` reads two PNGs and knows nothing
 about where they came from.
 
-**Cadence**, because not every backend is on this machine: D3D11 runs in every gate, WebGL2 with `--web` since P3, and WebGPU once it has a readback (P6). Metal on macOS runs in every full gate on a Mac, and on iOS devices in a gate with `--ios`; GLES3 on the Android device runs **once per phase**, and additionally at every change that touches a shader, the snapping rules or the atlas — the three places where backends actually diverge. The conformance report carries the date and the commit it was taken at, so a stale one is visible rather than assumed.
+**Cadence**, because not every backend is on this machine: `goldens` runs on each system before a release and when a change reaches its backend, and `web` and `ios` with it; GLES3 on the Android device runs **once per phase**, and additionally at every change that touches a shader, the snapping rules or the atlas — the three places where backends actually diverge. The conformance report carries the date and the commit it was taken at, so a stale one is visible rather than assumed.
 
 **Cross-backend tolerance is not the same as within-backend tolerance.** Different GPUs round rasterization and interpolation differently. The starting bound is: delta ≤ 1 ignored, fail at max delta ≥ 4 or above 0.05% of pixels at delta 2–3; every scene that cannot meet it gets a PENDING entry naming the backend and the cause. A scene that differs **structurally** between backends — a glyph one pixel over, a border one device pixel wide instead of two, a gradient banded on one backend and dithered on another — is not a tolerance question and never gets a budget. That is the class of bug guardrail 9 exists to catch, and it is the class that hand-ported shaders produce in all three references (GPUI's gradients and dither, Ghostty's cursor colour, Makepad's `modf` — VOID2D.md "Frame shape").
 

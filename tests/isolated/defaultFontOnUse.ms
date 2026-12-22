@@ -1,4 +1,4 @@
-// Run in a process of its own (scripts/gate.sh): src/test/index.ms draws in the default font
+// Run in a process of its own (`msc build isolated`): src/test/index.ms draws in the default font
 // before a test there could see it still unloaded.
 
 import {

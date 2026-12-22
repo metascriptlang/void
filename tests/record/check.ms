@@ -1,5 +1,5 @@
 // The record against the code (docs/TESTING.md "The record checks itself"): what the tracked
-// docs must repeat, checked where it is repeated. Run by scripts/gate.sh from the repo root.
+// docs must repeat, checked where it is repeated. Run by `msc build records` from the repo root.
 
 import { readFile } from "std/fs";
 import {

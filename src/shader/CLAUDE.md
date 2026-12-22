@@ -153,7 +153,7 @@ later replaces the hand-written GLSL source of each base.
   pairing, `glslCompute`'s size, a compute entry passed to `glsl`. The file shown is the expansion
   site's, so a shader in another module prints its line under the caller's file
   (`~/metascript/.inbox/compiler/2026-10-16-macro-error-loses-node-file.md`). Measured 2026-10-16,
-  BUILD `fd03df3e`: the `tests/refusals/` loop of `scripts/gate.sh` (each file's first line the
+  BUILD `fd03df3e`: `msc build refusals` over `tests/refusals/` (each file's first line the
   expected `line:col` and message) passes 13 of 13 on this emitter, 1 of 13 (the control that must
   pass) on the emitter of tree `8f8ab730`.
 - **Builtins by declaring module.** A call to a function declared in `std.ms` is a builtin; a struct

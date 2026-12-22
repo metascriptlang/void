@@ -2569,7 +2569,7 @@ changes described above on today's compiler; the P4 web archive also takes its r
   `when (voidSprites)`, and `isSpriteFace` is the one name that exists in both builds (false
   without the flag) so `labelText.ms` and `textLayout.ms` carry no `when`. A flagless object
   holds no sprite symbol (`scripts/wasmModuleDelta.sh` reads that from the objects, native and
-  wasm32; `scripts/gate.sh` reads it from the flagless `main2d.exe`), and
+  wasm32; `msc build budgets` reads it from the flagless `main2d.exe`), and
   `src/test/spriteOffCheck.ms` runs only without the flag: a sprite codepoint resolves to the
   font's own face and glyph. `void2dGlyphFaceSprite(base)` makes a
   face that copies its base's tables for metrics only (never its embolden, skew or colour tables)
@@ -4003,7 +4003,7 @@ number the same (`out/tmp/finalGate/gate.land.log`). Logs: `out/tmp/finalGate/`.
   **Red before:** both real C consumers naming the bridge entries compiled against the
   `2bd0601` header. After removal they are rejected as undeclared identifiers, while a consumer
   using `doorBeginScreenPass`/`doorEndPass`/`doorCommit` compiles. `tests/compile/bridgePass.c`
-  and `scripts/checkBridgePass.sh` enforce that boundary in `gate.sh`, not by reading source text.
+  and `scripts/checkBridgePass.sh` enforce that boundary in `msc build contracts`, not by reading source text.
 
   **Short bindings descriptors now stop by name** in `src/void3d/gpu3d.c` `gpu3dApplyBindings`,
   before any word is read or bindings are changed, with the same diagnostic shape as door A.
