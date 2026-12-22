@@ -25,6 +25,7 @@ import {
 	LineWrap,
 	TextError,
 	TextErrorKind,
+	WrapAffinity,
 	describe,
 	emptyLineShapes,
 	lineIsBidi,
@@ -199,6 +200,7 @@ export interface LabelText {
 	selectionLength: int32;
 	selectionColor: Color;
 	cursorIndex: int32;
+	cursorAffinity: WrapAffinity;
 	cursorColor: Color;
 	cursorBlinkTime: float32;
 	blinkClock: float32;
@@ -323,6 +325,7 @@ export function allocateLabelText(): int32 {
 		selectionLength: 0,
 		selectionColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
 		cursorIndex: NO_CURSOR,
+		cursorAffinity: WrapAffinity.Upstream,
 		cursorColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
 		cursorBlinkTime: CURSOR_BLINK_TIME,
 		blinkClock: 0.0,
@@ -729,11 +732,14 @@ export function refreshSelection(entry: LabelText): void {
 	entry.selectionRowFirst = first;
 	entry.cursorX = entry.cursorIndex == NO_CURSOR || rows == 0
 		? 0.0
-		: entry.layout.xForIndex(entry.cursorIndex);
+		: entry.layout.xForIndex(entry.cursorIndex, entry.cursorAffinity);
 }
 
-export function setLabelCursor(index: int32, at: int32, color: Color): void {
+export function setLabelCursor(
+	index: int32, at: int32, color: Color, affinity: WrapAffinity,
+): void {
 	labelTexts[index].cursorIndex = at;
+	labelTexts[index].cursorAffinity = affinity;
 	labelTexts[index].cursorColor = color;
 	labelTexts[index].blinkClock = 0.0;
 	labelTexts[index].selectionStale = true;

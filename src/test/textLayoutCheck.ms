@@ -12,6 +12,7 @@ import {
 	Align,
 	Truncate,
 	LineOptions,
+	WrapAffinity,
 	PLAIN_LINES,
 	NO_CHARACTER,
 	NO_GLYPH,
@@ -828,4 +829,15 @@ test "a click past a row that wraps with no separator keeps the caret on that ro
 	assert index == 5;
 	assert l.lineBoxAt(index).top == first.top;
 	assert approx(l.xForIndex(index), first.x + first.width);
+	assert l.lineBoxAt(index, WrapAffinity.Downstream).top == l.lines[1].top;
+	assert l.xForIndex(index, WrapAffinity.Downstream) == l.lines[1].x;
+}
+
+test "a wrap affinity moves only an index two rows share" {
+	const l = wrapped("aa bb\ncc", widthOf("aa", style()) + 1.0, PLAIN_LINES);
+	assert (l.lines.length as int32) == 3;
+	for (let i = 0; i <= 8; i++) {
+		assert l.lineBoxAt(i, WrapAffinity.Downstream).top == l.lineBoxAt(i).top;
+		assert l.xForIndex(i, WrapAffinity.Downstream) == l.xForIndex(i);
+	}
 }

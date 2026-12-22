@@ -1,5 +1,6 @@
 import {
 	Align, LineOptions, NO_GLYPH, PLAIN_LINES, TextRun, TextStyle, Truncate, UnderlineStyle,
+	WrapAffinity,
 } from "../void2d/textLayout";
 import { DEFAULT_FONT, FontId, addFont, fontFace } from "../void2d/font";
 import {
@@ -32,6 +33,8 @@ import {
 import { quantizeX, snapBaseline } from "../void2d/glyphAtlas";
 import { Transform2D, trs2d, rgba, identity2d, emptyBounds } from "../void2d/types";
 import { begin2d, frameEnd } from "../void2d/draw";
+import { uiInstanceCount, uiInstanceField } from "../void2d/displayList";
+import { WORD_UI_ORIGIN_SIZE } from "../void2d/instanceLayout";
 import { Changed, NodeRef, Scene2D } from "../void2d/node";
 import "../void2d/scene";
 import { renderTargetsAlive, segmentBox } from "../void2d/render";
@@ -769,6 +772,31 @@ test "setMaxLines and setWordBreak reach the label's rows" {
 	assert (n.textLayout().lines.length as int32) == 1;
 	n.setWordBreak(true);
 	assert (n.textLayout().lines.length as int32) > 1 && n.textWidth() <= 30.0;
+	n.dispose();
+}
+
+function drawnCaret(n: NodeRef, affinity: WrapAffinity): [float32, float32] {
+	n.setCursorIndex(5, rgba(1.0, 1.0, 1.0, 1.0), affinity);
+	n.scene.paint(200.0, 120.0, 1.0);
+	const at: int32 = uiInstanceCount() - 1;
+	const x: float32 = uiInstanceField(at, WORD_UI_ORIGIN_SIZE);
+	const y: float32 = uiInstanceField(at, WORD_UI_ORIGIN_SIZE + 1);
+	frameEnd();
+	n.scene.clearChanges();
+	return [x, y];
+}
+
+test "a caret at a wrap with no separator is drawn on the row its affinity names" {
+	const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const white = rgba(1.0, 1.0, 1.0, 1.0);
+	const room: float32 = scene.label("well-", 13.0, white).textWidth() + 1.0;
+	const n = scene.label("well-known", 13.0, white).setMaxWidth(room);
+	scene.add(n);
+	const [endX, endY] = drawnCaret(n, WrapAffinity.Upstream);
+	const [startX, startY] = drawnCaret(n, WrapAffinity.Downstream);
+	assert startX == 0.0 && endX > startX && startY > endY;
+	assert n.lineBoxAt(5, WrapAffinity.Downstream).top == n.textLayout().lines[1].top;
+	assert n.xForIndex(5, WrapAffinity.Downstream) == 0.0;
 	n.dispose();
 }
 

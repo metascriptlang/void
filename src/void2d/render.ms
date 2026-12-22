@@ -158,6 +158,7 @@ import {
 	PLAIN_LINES,
 	NO_RUN,
 	TextError,
+	WrapAffinity,
 	shapeText,
 	wrapText,
 } from "./textLayout";
@@ -728,7 +729,7 @@ function emitSelection(blend: BlendMode, text: LabelText, world: Transform2D, na
 // Ghostty's caret (GHOSTTY.md:90): an instance of its own, so a blink rewrites no glyph.
 function emitCaret(blend: BlendMode, text: LabelText, world: Transform2D, na: float32): void {
 	if (text.cursorIndex == NO_CURSOR || (text.layout.lines.length as int32) == 0) { return; }
-	const line: LineBox = text.layout.lineBoxAt(text.cursorIndex);
+	const line: LineBox = text.layout.lineBoxAt(text.cursorIndex, text.cursorAffinity);
 	const x: float32 = text.cursorX;
 	const scale: float32 = currentRenderScale();
 	let box: [float32, float32, float32, float32] = [x, line.top, CURSOR_WIDTH, line.height];
@@ -2902,8 +2903,10 @@ export function textStatus(this n: NodeRef): Result<void, TextError> {
 	return labelRefusal(shapedPayload(n, "textStatus"));
 }
 
-export function xForIndex(this n: NodeRef, index: int32): float32 {
-	return labelTexts[shapedPayload(n, "xForIndex")].layout.xForIndex(index);
+export function xForIndex(
+	this n: NodeRef, index: int32, affinity: WrapAffinity = WrapAffinity.Upstream,
+): float32 {
+	return labelTexts[shapedPayload(n, "xForIndex")].layout.xForIndex(index, affinity);
 }
 
 export function indexAt(this n: NodeRef, x: float32, y: float32): int32 {
@@ -2914,6 +2917,8 @@ export function characterAt(this n: NodeRef, x: float32, y: float32): int32 {
 	return labelTexts[shapedPayload(n, "characterAt")].layout.characterAt(x, y);
 }
 
-export function lineBoxAt(this n: NodeRef, index: int32): LineBox {
-	return labelTexts[shapedPayload(n, "lineBoxAt")].layout.lineBoxAt(index);
+export function lineBoxAt(
+	this n: NodeRef, index: int32, affinity: WrapAffinity = WrapAffinity.Upstream,
+): LineBox {
+	return labelTexts[shapedPayload(n, "lineBoxAt")].layout.lineBoxAt(index, affinity);
 }

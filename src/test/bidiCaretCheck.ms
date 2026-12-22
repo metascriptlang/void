@@ -6,6 +6,7 @@ import {
 	ShapedText,
 	TextLayout,
 	TextStyle,
+	WrapAffinity,
 	characterAt,
 	indexAt,
 	lineBoxAt,
@@ -172,6 +173,22 @@ test "the character under a point is the one drawn there, in both directions of 
 		assert l.characterAt(-0.01, 1.0) == NO_CHARACTER;
 		assert l.characterAt(l.lines[0].width, 1.0) == NO_CHARACTER;
 	}
+	setTextShaping(was);
+}
+
+test "a caret two right-to-left rows share is at the left of the upper one or the right of the lower one" {
+	const was = plainShaping();
+	const style = styleOf(hebrewFont(), 24.0);
+	const word: string = "\u{5D0}\u{5D1}\u{5D2}\u{5D3}\u{5D4}";
+	const l = wrapText(
+		shapedIn(word, style, TextDirection.Auto), style, { ...PLAIN_LINES, wordBreak: true },
+	);
+	assert (l.lines.length as int32) > 1;
+	const at: int32 = l.lines[0].indexEnd;
+	assert at > 0 && l.lines[1].indexStart == at;
+	assert approx(l.xForIndex(at), 0.0) && l.lineBoxAt(at).top == 0.0;
+	assert approx(l.xForIndex(at, WrapAffinity.Downstream), l.lines[1].width);
+	assert l.lineBoxAt(at, WrapAffinity.Downstream).top == l.lines[1].top;
 	setTextShaping(was);
 }
 

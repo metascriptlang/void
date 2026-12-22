@@ -72,7 +72,7 @@ import {
 import { PICTURE_SETTLED_FRAMES, releasePictureMask } from "./pictureMask";
 import { FontId } from "./font";
 import { Picture } from "./pictureData";
-import { Align, TextRun, TextStyle, Truncate } from "./textLayout";
+import { Align, TextRun, TextStyle, Truncate, WrapAffinity } from "./textLayout";
 import { TextDirection } from "./textDirection";
 import {
 	ImageStyle, NO_IMAGE_STYLE, allocateImageStyle, updateImageStyle, releaseImageStyle,
@@ -2092,9 +2092,11 @@ export function setSelectionRange(this n: NodeRef, range: SelectionRange, color:
 }
 
 // h2d's TextInput.cursorIndex; -1 hides the caret, and moving it restarts the blink.
-export function setCursorIndex(this n: NodeRef, index: int32, color: Color): NodeRef {
+export function setCursorIndex(
+	this n: NodeRef, index: int32, color: Color, affinity: WrapAffinity = WrapAffinity.Upstream,
+): NodeRef {
 	const i: int32 = n.labelRow("setCursorIndex");
-	setLabelCursor(n.scene.payloads[i], index, color);
+	setLabelCursor(n.scene.payloads[i], index, color, affinity);
 	n.scene.markChanged(i, Changed.Text);
 	return n;
 }

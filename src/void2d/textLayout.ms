@@ -2423,19 +2423,31 @@ export function splitText(this l: TextLayout, text: string): string {
 	return out;
 }
 
-function lineOfIndex(this l: TextLayout, index: int32): int32 {
+// GPUI's WrapAffinity (line_layout.rs:581-588): an index two rows share at a wrap with no
+// separator is the end of the upper row, or the start of the lower one.
+export enum WrapAffinity {
+	Upstream,
+	Downstream,
+}
+
+function lineOfIndex(this l: TextLayout, index: int32, affinity: WrapAffinity): int32 {
 	const last: int32 = (l.lines.length as int32) - 1;
 	for (let i = 0; i < last; i++) {
-		if (index <= l.lines[i].indexEnd || index < l.lines[i + 1].indexStart) { return i; }
+		if (index < l.lines[i + 1].indexStart ||
+			(index == l.lines[i].indexEnd && affinity == WrapAffinity.Upstream)) {
+			return i;
+		}
 	}
 	return last;
 }
 
 // GPUI's x_for_index (line_layout.rs:61-129), over every line: the x of the caret before
 // `index`, a UTF-16 unit; past a line's last glyph it is the line's end.
-export function xForIndex(this l: TextLayout, index: int32): float32 {
+export function xForIndex(
+	this l: TextLayout, index: int32, affinity: WrapAffinity = WrapAffinity.Upstream,
+): float32 {
 	if ((l.lines.length as int32) == 0) { return 0.0; }
-	const li: int32 = l.lineOfIndex(index);
+	const li: int32 = l.lineOfIndex(index, affinity);
 	const line: LineBox = l.lines[li];
 	const end: int32 = line.firstGlyph + line.glyphCount;
 	if (l.isBidiLine(li)) {
@@ -2591,8 +2603,10 @@ function clusterEnd(this l: TextLayout, line: LineBox): float32 {
 	return right;
 }
 
-export function lineBoxAt(this l: TextLayout, index: int32): LineBox {
-	return l.lines[l.lineOfIndex(index)];
+export function lineBoxAt(
+	this l: TextLayout, index: int32, affinity: WrapAffinity = WrapAffinity.Upstream,
+): LineBox {
+	return l.lines[l.lineOfIndex(index, affinity)];
 }
 
 function lineUnder(this l: TextLayout, y: float32): int32 {
