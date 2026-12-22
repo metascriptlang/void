@@ -38,7 +38,7 @@ export function tableDescriptor(
 	if (rows[at + 3] != ROW_ABSENT) { out.fragmentBytecode = shaderBytecodeFromBase64(blobs[rows[at + 3]]); }
 	at += 5;
 	const bindingCount: int32 = rows[at];
-	for (let i = 0; i < bindingCount; i++) { out.bindings[i] = bindings[rows[at + 1 + i]]; }
+	for (let i = 0; i < bindingCount; i++) { out.bindings.push(bindings[rows[at + 1 + i]]); }
 	at += 1 + bindingCount;
 	const attributeCount: int32 = rows[at];
 	for (let i = 0; i < attributeCount; i++) { out.attributes[i] = attributes[rows[at + 1 + i]]; }

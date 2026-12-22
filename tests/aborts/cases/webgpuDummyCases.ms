@@ -85,14 +85,14 @@ function run(name: string): void {
 		fragmentCode: "f",
 		fragmentEntryPoint: "fmain",
 	};
-	sd.bindings[0] = {
+	sd.bindings.push({
 		group: 0,
 		binding: 0,
 		kind: "uniform",
 		visibility: GPUShaderStage.FRAGMENT as int32,
 		size: 16,
 		nativeSlot: 0,
-	};
+	});
 	sd.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0, baseType: "float" };
 	const module = device.createShaderModule(sd);
 	let pd: GPURenderPipelineDescriptor = { label: "strip" };

@@ -334,7 +334,7 @@ export struct GPUShaderModuleDescriptor {
 	// no reassociation) where the default is relaxed. Read where MSL compiles at load.
 	strictMath: boolean;
 	workgroupSize: int32[3];
-	bindings: GPUShaderBinding[GPU_MAX_SHADER_BINDINGS];
+	bindings: Vec<GPUShaderBinding>;
 	attributes: GPUShaderAttribute[GPU_MAX_VERTEX_ATTRIBUTES];
 }
 
@@ -928,8 +928,7 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 // A backend that has not ported a descriptor member calls the helper for its descriptor: a member
 // at WebGPU's default passes, any other value stops naming the member, the value and the backend.
 @noinline export function stopOnUnportedShaderBindings(backend: string, descriptor: GPUShaderModuleDescriptor): void {
-	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
-		const b = descriptor.bindings[i];
+	for (const b of descriptor.bindings) {
 		const sampleType: string = b.sampleType ?? "";
 		if (sampleType != "" && sampleType != "float" && sampleType != "unfilterable-float" && sampleType != "uint" && sampleType != "sint") {
 			stopOnUnported(backend, `GPUShaderBinding.sampleType '${sampleType}'`);
@@ -943,8 +942,8 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 // A backend that samples depth bindings and comparison samplers, as GL does through its
 // sampler objects' compare mode, refuses only a multisampled binding.
 @noinline export function stopOnUnportedMultisampledBindings(backend: string, descriptor: GPUShaderModuleDescriptor): void {
-	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
-		if (descriptor.bindings[i].multisampled) { stopOnUnported(backend, `GPUShaderBinding.multisampled`); }
+	for (const b of descriptor.bindings) {
+		if (b.multisampled) { stopOnUnported(backend, `GPUShaderBinding.multisampled`); }
 	}
 }
 

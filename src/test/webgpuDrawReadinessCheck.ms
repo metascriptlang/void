@@ -21,7 +21,7 @@ import { clearingPass, colourTarget, colourUniforms, readbackBuffer, vertexBuffe
 when (voidDummy) {
 	function flatPipeline(device: GPUDevice): GPURenderPipeline {
 		let sd: GPUShaderModuleDescriptor = { label: "flat", vertexCode: "v", vertexEntryPoint: "vmain", fragmentCode: "f", fragmentEntryPoint: "fmain" };
-		sd.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 };
+		sd.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 });
 		sd.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 		const module = device.createShaderModule(sd);
 		let pd: GPURenderPipelineDescriptor = { label: "flat" };
@@ -185,8 +185,8 @@ when (voidDummy) {
 
 	function sampledPipeline(device: GPUDevice): GPURenderPipeline {
 		let sd: GPUShaderModuleDescriptor = { label: "sampled", vertexCode: "v", vertexEntryPoint: "vmain", fragmentCode: "f", fragmentEntryPoint: "fmain" };
-		sd.bindings[0] = { group: GPU_RESOURCE_GROUP, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, sampleType: "float", nativeSlot: 0 };
-		sd.bindings[1] = { group: GPU_RESOURCE_GROUP, binding: 1, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, samplerType: "filtering", nativeSlot: 0 };
+		sd.bindings.push({ group: GPU_RESOURCE_GROUP, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, sampleType: "float", nativeSlot: 0 });
+		sd.bindings.push({ group: GPU_RESOURCE_GROUP, binding: 1, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, samplerType: "filtering", nativeSlot: 0 });
 		sd.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 		const module = device.createShaderModule(sd);
 		let pd: GPURenderPipelineDescriptor = { label: "sampled" };

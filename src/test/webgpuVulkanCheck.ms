@@ -17,7 +17,6 @@ import {
 	GPUTextureUsage,
 	GPUTextureViewDimension,
 	GPUTextureView,
-	GPU_MAX_SHADER_BINDINGS,
 	GPU_NO_QUERY_INDEX,
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
@@ -113,7 +112,7 @@ function flatShader(device: GPUDevice): GPUShaderModule {
 		vertexBytecode: spirvFlat(),
 		fragmentBytecode: spirvFlat(),
 	};
-	descriptor.bindings[0] = { group: GPU_UNIFORM_GROUP, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16 };
+	descriptor.bindings.push({ group: GPU_UNIFORM_GROUP, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16 });
 	return device.createShaderModule(descriptor);
 }
 
@@ -315,13 +314,13 @@ test "back-face-culled ccw quads take one uniform group at three dynamic offsets
 		vertexBytecode: spirvTint(),
 		fragmentBytecode: spirvTint(),
 	};
-	shader.bindings[0] = {
+	shader.bindings.push({
 		group: GPU_UNIFORM_GROUP,
 		binding: 0,
 		kind: "uniform",
 		visibility: (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32),
 		size: TINT_BLOCK,
-	};
+	});
 	const module = device.createShaderModule(shader);
 	let descriptor: GPURenderPipelineDescriptor = { label: "tint" };
 	descriptor.vertex.module = module;
@@ -735,8 +734,8 @@ function texturedPipeline(device: GPUDevice): GPURenderPipeline {
 		vertexBytecode: spirvTextured(),
 		fragmentBytecode: spirvTextured(),
 	};
-	shader.bindings[0] = { group: GPU_RESOURCE_GROUP, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, sampleType: "float" };
-	shader.bindings[1] = { group: GPU_RESOURCE_GROUP, binding: 1, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, samplerType: "filtering" };
+	shader.bindings.push({ group: GPU_RESOURCE_GROUP, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, sampleType: "float" });
+	shader.bindings.push({ group: GPU_RESOURCE_GROUP, binding: 1, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, samplerType: "filtering" });
 	const module = device.createShaderModule(shader);
 	let descriptor: GPURenderPipelineDescriptor = { label: "textured" };
 	descriptor.vertex.module = module;
@@ -879,8 +878,8 @@ function printedDescriptor(name: string, vertexText: string, fragmentText: strin
 }
 
 function bindingNamed(descriptor: GPUShaderModuleDescriptor, kind: string): int32 {
-	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
-		if (descriptor.bindings[i].kind == kind) { return descriptor.bindings[i].binding; }
+	for (const binding of descriptor.bindings) {
+		if (binding.kind == kind) { return binding.binding; }
 	}
 	throw new Error(`${descriptor.label ?? ""} reflects no ${kind} binding`);
 }
@@ -1010,8 +1009,8 @@ test "a compute pass triples-plus-one 256 elements twice, the second dispatch in
 	const device = openDevice();
 	let shader: GPUShaderModuleDescriptor = { label: "triple", computeEntryPoint: "main", computeBytecode: spirvCompute() };
 	shader.workgroupSize = [64, 1, 1];
-	shader.bindings[0] = { group: GPU_RESOURCE_GROUP, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage" };
-	shader.bindings[1] = { group: GPU_RESOURCE_GROUP, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage" };
+	shader.bindings.push({ group: GPU_RESOURCE_GROUP, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage" });
+	shader.bindings.push({ group: GPU_RESOURCE_GROUP, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage" });
 	const pipeline = device.createComputePipeline({ label: "triple", compute: { module: device.createShaderModule(shader), entryPoint: "main" } });
 	const usage = (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_SRC as int32) | (GPUBufferUsage.COPY_DST as int32);
 	const input = device.createBuffer({ label: "input", size: 1024, usage: usage });

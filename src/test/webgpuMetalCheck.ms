@@ -86,7 +86,7 @@ function flatShader(device: GPUDevice): GPUShaderModule {
 		fragmentCode: FRAGMENT_MSL,
 		fragmentEntryPoint: "fmain",
 	};
-	descriptor.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 });
 	descriptor.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	return device.createShaderModule(descriptor);
 }
@@ -299,7 +299,7 @@ test "a uniform block both stages read reaches the vertex and the fragment stage
 		fragmentCode: FRAGMENT_MSL,
 		fragmentEntryPoint: "fmain",
 	};
-	descriptor.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32), size: 16, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32), size: 16, nativeSlot: 0 });
 	descriptor.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	const pixels = drawTriangleWith(device, device.createShaderModule(descriptor), 1, 256, 0);
 	assert pixel(pixels, 30, 32) == BLUE;
@@ -368,8 +368,8 @@ function sampledShader(device: GPUDevice, fragmentCode: string, entryPoint: stri
 		fragmentCode: fragmentCode,
 		fragmentEntryPoint: entryPoint,
 	};
-	descriptor.bindings[0] = texture;
-	descriptor.bindings[1] = sampler;
+	descriptor.bindings.push(texture);
+	descriptor.bindings.push(sampler);
 	descriptor.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	return device.createShaderModule(descriptor);
 }
@@ -683,7 +683,7 @@ function depthBiasScene(device: GPUDevice, compare: GPUCompareFunction, depthBia
 		fragmentCode: FRAGMENT_MSL,
 		fragmentEntryPoint: "fmain",
 	};
-	shader.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 };
+	shader.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 });
 	shader.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	const module = device.createShaderModule(shader);
 	let descriptor: GPURenderPipelineDescriptor = { label: "depth" };
@@ -767,7 +767,7 @@ function drawTopology(device: GPUDevice, vertexCode: string, entryPoint: string,
 		fragmentCode: FRAGMENT_MSL,
 		fragmentEntryPoint: "fmain",
 	};
-	shader.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 };
+	shader.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 });
 	shader.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	const module = device.createShaderModule(shader);
 	const pipeline = device.createRenderPipeline(topologyDescriptor(module, topology));
@@ -1217,8 +1217,8 @@ test "a texture both stages read is bound to the vertex and the fragment stage" 
 	};
 	let binding = textureBinding("float", "2d", false);
 	binding.visibility = (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32);
-	descriptor.bindings[0] = binding;
-	descriptor.bindings[1] = NO_BINDING;
+	descriptor.bindings.push(binding);
+	descriptor.bindings.push(NO_BINDING);
 	descriptor.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	const pixels = sampledPixelsWith(device, device.createShaderModule(descriptor), viewOf(texture, "2d", 0, 1, 0, 1), { id: 0 });
 	assert pixel(pixels, 30, 32) == BLUE;
@@ -1862,13 +1862,13 @@ function computeDescriptor(code: string, entry: string, x: int32, y: int32): GPU
 
 function storageBufferModule(device: GPUDevice, code: string, entry: string, workgroup: int32): GPUShaderModule {
 	let descriptor = computeDescriptor(code, entry, workgroup, 1);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 });
 	return device.createShaderModule(descriptor);
 }
 
 function storageTextureModule(device: GPUDevice, code: string, access: GPUStorageTextureAccess, format: GPUTextureFormat): GPUShaderModule {
 	let descriptor = computeDescriptor(code, "", 4, 4);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-texture", visibility: GPUShaderStage.COMPUTE as int32, storageAccess: access, storageFormat: format, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-texture", visibility: GPUShaderStage.COMPUTE as int32, storageAccess: access, storageFormat: format, nativeSlot: 0 });
 	return device.createShaderModule(descriptor);
 }
 
@@ -1893,7 +1893,7 @@ function dispatchGroups(device: GPUDevice, encoder: GPUCommandEncoder, pipeline:
 test "a module that asks for strictMath keeps the x == x guard of a NaN" {
 	const device = openDevice();
 	let strict = computeDescriptor(NAN_GUARD_MSL, "", 4, 1);
-	strict.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 };
+	strict.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 });
 	strict.strictMath = true;
 	const module = device.createShaderModule(strict);
 	const storage = device.createBuffer({ label: "storage", size: 16, usage: STORAGE_BUFFER_USAGE });
@@ -1946,8 +1946,8 @@ test "a compute pass doubles a storage buffer, then again through an indirect di
 test "a compute pass reads a read-only float buffer and writes a read-write one at a bound offset" {
 	const device = openDevice();
 	let descriptor = computeDescriptor(HALVE_MSL, "halve", 4, 1);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage", nativeSlot: 0 };
-	descriptor.bindings[1] = { group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 1 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage", nativeSlot: 0 });
+	descriptor.bindings.push({ group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 1 });
 	const module = device.createShaderModule(descriptor);
 	const source = device.createBuffer({ label: "source", size: 16, usage: STORAGE_BUFFER_USAGE });
 	device.queue.writeBuffer(source, 0, [2.0, 4.0, 6.0, 8.0] as Vec<float32>);
@@ -1979,7 +1979,7 @@ test "a bind group holds the device's 16 resources: fifteen read buffers summed 
 	let buffers: GPUBuffer[] = [];
 	for (let i = 0; i < GPU_MAX_STAGE_BINDINGS; i++) {
 		const read = i < 15;
-		descriptor.bindings[i] = { group: 1, binding: i, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: read ? "read-only-storage" : "storage", nativeSlot: i };
+		descriptor.bindings.push({ group: 1, binding: i, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: read ? "read-only-storage" : "storage", nativeSlot: i });
 		const buffer = device.createBuffer({ label: "slot", size: 16, usage: STORAGE_BUFFER_USAGE });
 		device.queue.writeBuffer(buffer, 0, [read ? (1 as uint32) << (i as uint32) : 0] as Vec<uint32>);
 		buffers.push(buffer);
@@ -2029,8 +2029,8 @@ function u32At(bytes: Vec<uint8>, index: int32): uint32 {
 
 function loadTexels<T>(device: GPUDevice, format: GPUTextureFormat, msl: string, sampleType: GPUTextureSampleType, texels: Vec<T>): Vec<uint8> {
 	let descriptor = computeDescriptor(msl, "", 4, 2);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.COMPUTE as int32, sampleType: sampleType, nativeSlot: 0 };
-	descriptor.bindings[1] = { group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.COMPUTE as int32, sampleType: sampleType, nativeSlot: 0 });
+	descriptor.bindings.push({ group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 });
 	const module = device.createShaderModule(descriptor);
 	const texture = device.createTexture({
 		label: "data",
@@ -2125,7 +2125,7 @@ test "a render pass reads the read-only storage buffer a compute pass of the sam
 		fragmentCode: STORAGE_FRAGMENT_MSL,
 		fragmentEntryPoint: "smain",
 	};
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.FRAGMENT as int32, bufferType: "read-only-storage", nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.FRAGMENT as int32, bufferType: "read-only-storage", nativeSlot: 0 });
 	descriptor.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	const renderPipeline = flatPipeline(device, device.createShaderModule(descriptor), 1);
 	let render: GPUBindGroupDescriptor = { label: "colours", layout: renderPipeline.getBindGroupLayout(1) };
@@ -2405,8 +2405,8 @@ test "a texture both stages read counts one bind per stage, and a repeat of the 
 	};
 	let binding = textureBinding("float", "2d", false);
 	binding.visibility = (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32);
-	descriptor.bindings[0] = binding;
-	descriptor.bindings[1] = NO_BINDING;
+	descriptor.bindings.push(binding);
+	descriptor.bindings.push(NO_BINDING);
 	descriptor.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	const pipeline = flatPipeline(device, device.createShaderModule(descriptor), 1);
 	let entries: GPUBindGroupDescriptor = { label: "resources", layout: pipeline.getBindGroupLayout(1) };
@@ -2440,8 +2440,8 @@ test "a texture both stages read counts one bind per stage, and a repeat of the 
 test "a compute pass skips a buffer it already holds, moves it by offset alone, and starts empty in the next pass" {
 	const device = openDevice();
 	let descriptor = computeDescriptor(HALVE_MSL, "halve", 4, 1);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage", nativeSlot: 0 };
-	descriptor.bindings[1] = { group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 1 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage", nativeSlot: 0 });
+	descriptor.bindings.push({ group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 1 });
 	const pipeline = device.createComputePipeline({ label: "halve", compute: { module: device.createShaderModule(descriptor), entryPoint: "halve" } });
 	const source = device.createBuffer({ label: "source", size: 16, usage: STORAGE_BUFFER_USAGE });
 	device.queue.writeBuffer(source, 0, [2.0, 4.0, 6.0, 8.0] as Vec<float32>);
@@ -2670,7 +2670,7 @@ test "a Metal render module made from metallib bytes draws what its source draws
 		fragmentBytecode: metallibOf("fragment", FRAGMENT_MSL),
 		fragmentEntryPoint: "fmain",
 	};
-	descriptor.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 });
 	descriptor.attributes[0] = { location: 0, nativeName: null, semanticIndex: 0 };
 	const fromBytes = drawTriangleWith(device, device.createShaderModule(descriptor), 1, 0, 0);
 	assert same(fromBytes, drawTriangle(device, 1, 0));
@@ -2681,7 +2681,7 @@ test "a Metal compute module made from metallib bytes doubles a storage buffer a
 	const device = openDevice();
 	let descriptor = computeDescriptor("", "", 4, 1);
 	descriptor.computeBytecode = metallibOf("double", DOUBLE_MSL);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 });
 	const module = device.createShaderModule(descriptor);
 	const storage = device.createBuffer({ label: "storage", size: 16, usage: STORAGE_BUFFER_USAGE });
 	device.queue.writeBuffer(storage, 0, [1, 2, 3, 40000] as Vec<uint32>);

@@ -762,7 +762,7 @@ function blobModule(label: string, vertex: string, fragment: string): GPUShaderM
 
 function flatShader(device: GPUDevice): GPUShaderModule {
 	let descriptor = blobModule("flat", VERTEX_HLSL, FRAGMENT_HLSL);
-	descriptor.bindings[0] = { group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 });
 	return device.createShaderModule(descriptor);
 }
 
@@ -906,7 +906,7 @@ const DOUBLE_HLSL = "RWStructuredBuffer<uint> data : register(u0);\n[numthreads(
 test "a compute module from HLSL text compiles its cs_5_0 stage" {
 	const device = openDevice();
 	let descriptor: GPUShaderModuleDescriptor = { label: "compute", computeCode: DOUBLE_HLSL, computeEntryPoint: "" };
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 4, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 4, nativeSlot: 0 });
 	device.createShaderModule(descriptor);
 	assert debugLayerMessages() == 0;
 	device.destroy();
@@ -941,8 +941,8 @@ test "two draws with group 0 at dynamic offsets 0 and 256 take two colours" {
 test "a full-target quad samples a 2x2 texture through group 1 with a nearest sampler" {
 	const device = openDevice();
 	let descriptor = blobModule("textured", VERTEX_HLSL, TEXTURED_FRAGMENT_HLSL);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, size: 0, nativeSlot: 0 };
-	descriptor.bindings[1] = { group: 1, binding: 32, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, size: 0, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.FRAGMENT as int32, size: 0, nativeSlot: 0 });
+	descriptor.bindings.push({ group: 1, binding: 32, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, size: 0, nativeSlot: 0 });
 	const pipeline = flatPipeline(device, device.createShaderModule(descriptor), 1);
 	const texture = device.createTexture({
 		label: "sampled",
@@ -1113,9 +1113,9 @@ test "a flip swapchain takes bgra8 and rgba8 unorm, rgb10a2 and rgba16float, and
 function computeModule(device: GPUDevice, code: string, kind: string): GPUShaderModule {
 	let descriptor: GPUShaderModuleDescriptor = { label: "compute", computeCode: code, computeEntryPoint: "" };
 	if (kind == "storage-buffer") {
-		descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 4, nativeSlot: 0 };
+		descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 4, nativeSlot: 0 });
 	} else {
-		descriptor.bindings[0] = {
+		descriptor.bindings.push({
 			group: 1,
 			binding: 0,
 			kind: "storage-texture",
@@ -1123,7 +1123,7 @@ function computeModule(device: GPUDevice, code: string, kind: string): GPUShader
 			storageAccess: "write-only",
 			storageFormat: "r32uint",
 			nativeSlot: 0,
-		};
+		});
 	}
 	return device.createShaderModule(descriptor);
 }
@@ -1236,8 +1236,8 @@ function u32At(bytes: Vec<uint8>, index: int32): uint32 {
 
 function loadTexels<T>(device: GPUDevice, format: GPUTextureFormat, hlsl: string, sampleType: GPUTextureSampleType, values: Vec<T>): Vec<uint8> {
 	let descriptor: GPUShaderModuleDescriptor = { label: "load", computeCode: hlsl, computeEntryPoint: "" };
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.COMPUTE as int32, sampleType: sampleType, nativeSlot: 0 };
-	descriptor.bindings[1] = { group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 16, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.COMPUTE as int32, sampleType: sampleType, nativeSlot: 0 });
+	descriptor.bindings.push({ group: 1, binding: 1, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 16, nativeSlot: 0 });
 	const module = device.createShaderModule(descriptor);
 	const texture = device.createTexture({
 		label: "data",
@@ -1629,7 +1629,7 @@ test "a blend constant of 0.5 weights a red source over black to half red" {
 test "a fragment shader reads a read-only storage buffer" {
 	const device = openDevice();
 	let descriptor = blobModule("storage fragment", VERTEX_HLSL, "StructuredBuffer<uint4> colors : register(t0);\nfloat4 main() : SV_Target0 { return asfloat(colors[0]); }");
-	descriptor.bindings[0] = {
+	descriptor.bindings.push({
 		group: 1,
 		binding: 0,
 		kind: "storage-buffer",
@@ -1637,7 +1637,7 @@ test "a fragment shader reads a read-only storage buffer" {
 		bufferType: "read-only-storage",
 		size: 16,
 		nativeSlot: 0,
-	};
+	});
 	const pipeline = flatPipeline(device, device.createShaderModule(descriptor), 1);
 	const colours = device.createBuffer({
 		label: "colours",
@@ -1681,8 +1681,8 @@ function readTexel(device: GPUDevice, texture: GPUTexture, mipLevel: int32, laye
 
 function sampledModule(device: GPUDevice, label: string, vertex: string, fragment: string, visibility: int32): GPUShaderModule {
 	let descriptor = blobModule(label, vertex, fragment);
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "texture", visibility: visibility, size: 0, nativeSlot: 0 };
-	descriptor.bindings[1] = { group: 1, binding: 32, kind: "sampler", visibility: visibility, size: 0, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "texture", visibility: visibility, size: 0, nativeSlot: 0 });
+	descriptor.bindings.push({ group: 1, binding: 32, kind: "sampler", visibility: visibility, size: 0, nativeSlot: 0 });
 	return device.createShaderModule(descriptor);
 }
 
@@ -2202,7 +2202,7 @@ test "a MAP_READ buffer mapped over its first 8 bytes returns exactly those byte
 test "a compute module built from precompiled DXBC with empty text doubles a storage buffer" {
 	const device = openDevice();
 	let descriptor: GPUShaderModuleDescriptor = { label: "compute", computeCode: "", computeEntryPoint: "", computeBytecode: dxbc(DOUBLE_HLSL, "cs_5_0") };
-	descriptor.bindings[0] = { group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 4, nativeSlot: 0 };
+	descriptor.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", size: 4, nativeSlot: 0 });
 	const values: Vec<uint32> = [1, 2, 3, 4];
 	const storage = storageBuffer(device, values);
 	dispatchTimes(device, device.createShaderModule(descriptor), { binding: 0, buffer: storage }, 1);

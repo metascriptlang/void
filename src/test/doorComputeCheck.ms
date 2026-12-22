@@ -113,7 +113,7 @@ function kernelDescriptor(label: string, text: string): GPUShaderModuleDescripto
 		source.value.reflection.workgroupSize[2],
 	];
 	for (let i = 0; i < source.value.reflection.bindings.length; i++) {
-		descriptor.bindings[i] = source.value.reflection.bindings[i];
+		descriptor.bindings.push(source.value.reflection.bindings[i]);
 	}
 	return descriptor;
 }

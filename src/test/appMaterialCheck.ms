@@ -25,7 +25,7 @@ import {
 	viewsIn,
 } from "../void3d/appMaterial";
 import { linkAppMaterial, linkedSegmentModule } from "../void3d/appMaterialLink";
-import { buildArm } from "../shader/program";
+import { SegmentModule, buildArm } from "../shader/program";
 import { targetArms } from "../shader/descriptor";
 
 struct TintBlock {
@@ -409,4 +409,8 @@ test "a family a guest got wrong is an error that names it" {
 	assert !twoBlocks.ok && twoBlocks.error.includes("2 uniform blocks");
 	const noBlock = linkAppMaterial("none", ["litTextured"], []);
 	assert !noBlock.ok && noBlock.error.includes("0 uniform blocks");
+}
+
+test "a family's modules are small enough that a many-row init fits the 1 MiB web stack" {
+	assert sizeof SegmentModule <= 4096;
 }

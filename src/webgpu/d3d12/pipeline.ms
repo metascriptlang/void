@@ -3,7 +3,6 @@ import { formatInfo } from "./conv.ms";
 import { DX12_OK, NativeError, checked, checkedFor, stop } from "./frame.ms";
 import {
 	GPU_MAX_COLOR_ATTACHMENTS,
-	GPU_MAX_SHADER_BINDINGS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
 	GPUBlendComponent,
@@ -126,7 +125,7 @@ export struct ShaderNative {
 	pixel: Vec<uint8>;
 	computeBytes: Vec<uint8>;
 	computeEntry: string;
-	bindings: GPUShaderBinding[GPU_MAX_SHADER_BINDINGS];
+	bindings: Vec<GPUShaderBinding>;
 	attributes: GPUShaderAttribute[GPU_MAX_VERTEX_ATTRIBUTES];
 }
 
@@ -136,7 +135,7 @@ export struct PipelineNative {
 	strides: int32[GPU_MAX_VERTEX_BUFFERS];
 }
 
-export const NO_SHADER: ShaderNative = { label: null, compute: false, vertex: [], pixel: [], computeBytes: [], computeEntry: "" };
+export const NO_SHADER: ShaderNative = { label: null, compute: false, vertex: [], pixel: [], computeBytes: [], computeEntry: "", bindings: [] };
 export const NO_PIPELINE: PipelineNative = { state: 0, topology: 0 };
 
 @noinline function stopOnMember(member: string, value: string): never {

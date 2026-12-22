@@ -6,6 +6,7 @@ import {
 	GPUCanvasConfiguration,
 	GPUDepthStencilState,
 	GPU_MAX_DYNAMIC_OFFSETS,
+	GPU_MAX_SHADER_BINDINGS,
 	GPUMapMode,
 	GPUPrimitiveState,
 	GPURenderPassDescriptor,
@@ -589,6 +590,16 @@ test "a shader module is a compute module or a vertex and fragment module, in co
 	assert shaderModuleRefusal(render, limits) == "";
 }
 
+test "a shader module that declares more bindings than a record holds is refused by count" {
+	let wide = computeModule(1, 1, 1);
+	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS + 1; i++) {
+		wide.bindings.push({ group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.COMPUTE as int32 });
+	}
+	assert shaderModuleRefusal(wide, computeLimits()) == "a shader module declares 85 bindings, over the limit of 84";
+	wide.bindings.pop();
+	assert shaderModuleRefusal(wide, computeLimits()) == "";
+}
+
 test "a compute workgroup is refused past any one axis or the invocation total of the backend's limits" {
 	const limits = computeLimits();
 	assert shaderModuleRefusal(computeModule(1024, 1, 1), limits) == "";
@@ -607,28 +618,28 @@ test "a GL module's combined pairs count each sampler binding once and its dummy
 	const limits = computeLimits();
 	let pairs: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
 	for (let i = 0; i < 15; i++) {
-		pairs.bindings[2 * i] = { binding: i, kind: "texture", group: 1, visibility: RENDER_STAGES };
-		pairs.bindings[2 * i + 1] = {
+		pairs.bindings.push({ binding: i, kind: "texture", group: 1, visibility: RENDER_STAGES });
+		pairs.bindings.push({
 			binding: i % 2 == 0 ? 32 : -1, kind: "sampler", group: 1, visibility: RENDER_STAGES,
 			textureBinding: i,
-		};
+		});
 	}
 	assert shaderModuleRefusal(pairs, limits) == "";
-	pairs.bindings[30] = { binding: 15, kind: "texture", group: 1, visibility: RENDER_STAGES };
+	pairs.bindings.push({ binding: 15, kind: "texture", group: 1, visibility: RENDER_STAGES });
 	assert shaderModuleRefusal(pairs, limits) == "";
-	pairs.bindings[31] = { binding: 16, kind: "texture", group: 1, visibility: RENDER_STAGES };
+	pairs.bindings.push({ binding: 16, kind: "texture", group: 1, visibility: RENDER_STAGES });
 	assert shaderModuleRefusal(pairs, limits) == "the vertex stage binds 17 sampled textures, over maxSampledTexturesPerShaderStage 16";
 }
 
 test "a shader module holds at most 8 uniform blocks, and a block has a size inside the limit" {
 	const limits = computeLimits();
 	let blocks: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	for (let i = 0; i < 8; i++) { blocks.bindings[i] = { binding: i, kind: "uniform", size: 16, visibility: RENDER_STAGES }; }
+	for (let i = 0; i < 8; i++) { blocks.bindings.push({ binding: i, kind: "uniform", size: 16, visibility: RENDER_STAGES }); }
 	assert shaderModuleRefusal(blocks, limits) == "";
-	blocks.bindings[8] = { binding: 8, kind: "uniform", size: 16, visibility: RENDER_STAGES };
+	blocks.bindings.push({ binding: 8, kind: "uniform", size: 16, visibility: RENDER_STAGES });
 	assert shaderModuleRefusal(blocks, limits) == "a shader module has over 8 uniform blocks";
 	let sized: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	sized.bindings[0] = { binding: 3, kind: "uniform", size: 0, visibility: RENDER_STAGES };
+	sized.bindings.push({ binding: 3, kind: "uniform", size: 0, visibility: RENDER_STAGES });
 	assert shaderModuleRefusal(sized, limits) == "uniform binding 3 needs its block size";
 	sized.bindings[0].size = 65536;
 	assert shaderModuleRefusal(sized, limits) == "";
@@ -640,11 +651,11 @@ test "a shader module counts views, samplers and storage per stage against the d
 	const limits = computeLimits();
 	let resources: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
 	for (let i = 0; i < 16; i++) {
-		resources.bindings[i] = { binding: i, kind: "texture", group: 1, visibility: RENDER_STAGES };
-		resources.bindings[16 + i] = { binding: 32 + i, kind: "sampler", group: 1, visibility: RENDER_STAGES };
+		resources.bindings.push({ binding: i, kind: "texture", group: 1, visibility: RENDER_STAGES });
+		resources.bindings.push({ binding: 32 + i, kind: "sampler", group: 1, visibility: RENDER_STAGES });
 	}
 	assert shaderModuleRefusal(resources, limits) == "";
-	resources.bindings[32] = { binding: 16, kind: "texture", group: 1, visibility: RENDER_STAGES };
+	resources.bindings.push({ binding: 16, kind: "texture", group: 1, visibility: RENDER_STAGES });
 	assert shaderModuleRefusal(resources, limits) == "the vertex stage binds 17 sampled textures, over maxSampledTexturesPerShaderStage 16";
 	resources.bindings[32].visibility = GPUShaderStage.FRAGMENT as int32;
 	resources.bindings[0].visibility = GPUShaderStage.VERTEX as int32;
@@ -657,7 +668,7 @@ test "a shader module counts views, samplers and storage per stage against the d
 	assert shaderModuleRefusal(resources, narrow) == "the vertex stage binds 16 sampled textures, over maxSampledTexturesPerShaderStage 8";
 	let storage: GPUShaderModuleDescriptor = { computeCode: "kernel", workgroupSize: [1, 1, 1] };
 	for (let i = 0; i < 9; i++) {
-		storage.bindings[i] = { binding: i, kind: "storage-buffer", group: 1, visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage" };
+		storage.bindings.push({ binding: i, kind: "storage-buffer", group: 1, visibility: GPUShaderStage.COMPUTE as int32, bufferType: "read-only-storage" });
 	}
 	assert shaderModuleRefusal(storage, limits) == "the compute stage binds 9 storage buffers, over maxStorageBuffersPerShaderStage 8";
 }
@@ -665,7 +676,7 @@ test "a shader module counts views, samplers and storage per stage against the d
 test "a shader binding is visible only to its module's stages and lives in its kind's group" {
 	const limits = computeLimits();
 	let render: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	render.bindings[0] = { binding: 2, kind: "texture", group: 1, visibility: GPUShaderStage.FRAGMENT as int32 };
+	render.bindings.push({ binding: 2, kind: "texture", group: 1, visibility: GPUShaderStage.FRAGMENT as int32 });
 	assert shaderModuleRefusal(render, limits) == "";
 	render.bindings[0].visibility = 0;
 	assert shaderModuleRefusal(render, limits) == "shader binding 2 has visibility 0, but a vertex and fragment module allows only 3";
@@ -675,7 +686,7 @@ test "a shader binding is visible only to its module's stages and lives in its k
 	render.bindings[0].group = 0;
 	assert shaderModuleRefusal(render, limits) == "shader binding 2 (texture) belongs in group 1, not 0";
 	let kernel = computeModule(8, 1, 1);
-	kernel.bindings[0] = { binding: 0, kind: "uniform", size: 16, group: 1, visibility: GPUShaderStage.COMPUTE as int32 };
+	kernel.bindings.push({ binding: 0, kind: "uniform", size: 16, group: 1, visibility: GPUShaderStage.COMPUTE as int32 });
 	assert shaderModuleRefusal(kernel, limits) == "shader binding 0 (uniform) belongs in group 0, not 1";
 	kernel.bindings[0].visibility = GPUShaderStage.VERTEX as int32;
 	assert shaderModuleRefusal(kernel, limits) == "shader binding 0 has visibility 1, but a compute module allows only 4";
@@ -684,8 +695,8 @@ test "a shader binding is visible only to its module's stages and lives in its k
 test "an integer texture pairs only with a non-filtering sampler" {
 	const limits = computeLimits();
 	let module: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	module.bindings[0] = { binding: 0, kind: "texture", sampleType: "uint", group: 1, visibility: RENDER_STAGES };
-	module.bindings[1] = { binding: 1, kind: "sampler", textureBinding: 0, samplerType: "non-filtering", group: 1, visibility: RENDER_STAGES };
+	module.bindings.push({ binding: 0, kind: "texture", sampleType: "uint", group: 1, visibility: RENDER_STAGES });
+	module.bindings.push({ binding: 1, kind: "sampler", textureBinding: 0, samplerType: "non-filtering", group: 1, visibility: RENDER_STAGES });
 	assert shaderModuleRefusal(module, limits) == "";
 	module.bindings[1].samplerType = "filtering";
 	assert shaderModuleRefusal(module, limits) == "sampler binding 1 is 'filtering' but pairs with the uint texture binding 0; an integer texture needs a non-filtering sampler";
@@ -696,7 +707,7 @@ test "an integer texture pairs only with a non-filtering sampler" {
 test "the vertex stage reads storage and never writes it, and the fragment stage may write it" {
 	const limits = computeLimits();
 	let module: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	module.bindings[0] = { binding: 3, kind: "storage-buffer", bufferType: "read-only-storage", group: 1, visibility: GPUShaderStage.VERTEX as int32 };
+	module.bindings.push({ binding: 3, kind: "storage-buffer", bufferType: "read-only-storage", group: 1, visibility: GPUShaderStage.VERTEX as int32 });
 	assert shaderModuleRefusal(module, limits) == "";
 	module.bindings[0].visibility = RENDER_STAGES;
 	assert shaderModuleRefusal(module, limits) == "";
@@ -705,7 +716,7 @@ test "the vertex stage reads storage and never writes it, and the fragment stage
 	module.bindings[0].visibility = GPUShaderStage.FRAGMENT as int32;
 	assert shaderModuleRefusal(module, limits) == "";
 	let image: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	image.bindings[0] = { binding: 1, kind: "storage-texture", storageAccess: "write-only", group: 1, visibility: GPUShaderStage.VERTEX as int32 };
+	image.bindings.push({ binding: 1, kind: "storage-texture", storageAccess: "write-only", group: 1, visibility: GPUShaderStage.VERTEX as int32 });
 	assert shaderModuleRefusal(image, limits) == "shader binding 1 is writable storage in the vertex stage, which WebGPU does not allow";
 	image.bindings[0].storageAccess = "read-only";
 	assert shaderModuleRefusal(image, limits) == "";
@@ -722,13 +733,13 @@ test "a render-stage storage buffer on a GL context with no storage blocks in th
 test "a module with two faults is refused for its bindings' own rules first, then its sampler pairs, then its workgroup" {
 	const limits = computeLimits();
 	let module: GPUShaderModuleDescriptor = { vertexCode: "vs", fragmentCode: "fs" };
-	module.bindings[0] = { binding: 0, kind: "texture", sampleType: "uint", group: 1, visibility: RENDER_STAGES };
-	module.bindings[1] = { binding: 1, kind: "sampler", textureBinding: 0, samplerType: "filtering", group: 1, visibility: RENDER_STAGES };
-	module.bindings[2] = { binding: 2, kind: "uniform", size: 65552, visibility: RENDER_STAGES };
+	module.bindings.push({ binding: 0, kind: "texture", sampleType: "uint", group: 1, visibility: RENDER_STAGES });
+	module.bindings.push({ binding: 1, kind: "sampler", textureBinding: 0, samplerType: "filtering", group: 1, visibility: RENDER_STAGES });
+	module.bindings.push({ binding: 2, kind: "uniform", size: 65552, visibility: RENDER_STAGES });
 	assert shaderModuleRefusal(module, limits) == "uniform binding 2 of 65552 bytes is over the limit of 65536";
 	let kernel = computeModule(1025, 1, 1);
-	kernel.bindings[0] = { binding: 0, kind: "texture", sampleType: "uint", group: 1, visibility: GPUShaderStage.COMPUTE as int32 };
-	kernel.bindings[1] = { binding: 1, kind: "sampler", textureBinding: 0, group: 1, visibility: GPUShaderStage.COMPUTE as int32 };
+	kernel.bindings.push({ binding: 0, kind: "texture", sampleType: "uint", group: 1, visibility: GPUShaderStage.COMPUTE as int32 });
+	kernel.bindings.push({ binding: 1, kind: "sampler", textureBinding: 0, group: 1, visibility: GPUShaderStage.COMPUTE as int32 });
 	assert shaderModuleRefusal(kernel, limits) == "sampler binding 1 is 'filtering' but pairs with the uint texture binding 0; an integer texture needs a non-filtering sampler";
 }
 

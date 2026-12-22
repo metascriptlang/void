@@ -53,6 +53,7 @@ function sameDescriptor(generated: GPUShaderModuleDescriptor,
 	for (let i = 0; i < 3; i++) {
 		if (generated.workgroupSize[i] != printed.workgroupSize[i]) { return "workgroup size"; }
 	}
+	if (generated.bindings.length != printed.bindings.length) { return "binding count"; }
 	for (let i = 0; i < generated.bindings.length; i++) {
 		const a = bindingFields(generated.bindings[i]).map((f) => f.key + "=" + f.text).join(",");
 		const b = bindingFields(printed.bindings[i]).map((f) => f.key + "=" + f.text).join(",");

@@ -273,7 +273,7 @@ export function createShaderModule(
 	stopOnUnportedMultisampledBindings("vulkan", descriptor);
 	const compute = descriptor.computeCode != "" || descriptor.computeBytecode.length > 0;
 	let shader: ShaderNative = { compute: compute };
-	for (let i = 0; i < GPU_MAX_SHADER_BINDINGS; i++) {
+	for (let i = 0; i < descriptor.bindings.length; i++) {
 		const kindName = descriptor.bindings[i].kind;
 		if (kindName == null) { continue; }
 		const binding: ShaderBinding = {

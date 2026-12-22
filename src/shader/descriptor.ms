@@ -575,9 +575,7 @@ export function shaderModuleDescriptor(name: string, s: ProgramSource): GPUShade
 		out.readsVertexIndex = s.reflection.readsVertexIndex;
 		out.readsInstanceIndex = s.reflection.readsInstanceIndex;
 	}
-	for (let i = 0; i < s.reflection.bindings.length; i++) {
-		out.bindings[i] = s.reflection.bindings[i];
-	}
+	for (const binding of s.reflection.bindings) { out.bindings.push(binding); }
 	for (let i = 0; i < s.reflection.attributes.length; i++) {
 		out.attributes[i] = s.reflection.attributes[i];
 	}

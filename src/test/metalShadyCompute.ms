@@ -79,7 +79,7 @@ export function shadyComputeDescriptor(label: string, text: string): GPUShaderMo
 	let descriptor: GPUShaderModuleDescriptor = { label: label, computeCode: source.value.computeCode, computeEntryPoint: source.value.entryPoint };
 	descriptor.workgroupSize = [source.value.reflection.workgroupSize[0], source.value.reflection.workgroupSize[1], source.value.reflection.workgroupSize[2]];
 	for (let i = 0; i < source.value.reflection.bindings.length; i++) {
-		descriptor.bindings[i] = source.value.reflection.bindings[i];
+		descriptor.bindings.push(source.value.reflection.bindings[i]);
 	}
 	return descriptor;
 }

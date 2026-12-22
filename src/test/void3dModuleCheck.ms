@@ -12,8 +12,7 @@ import {
 } from "../void3d/gpu3d";
 
 function uniformBytes(module: GPUShaderModuleDescriptor, slot: int32): int32 {
-	for (let b = 0; b < 24; b++) {
-		const binding = module.bindings[b];
+	for (const binding of module.bindings) {
 		if (binding.kind == "uniform" && binding.binding == slot) { return binding.size; }
 	}
 	return -1;

@@ -28,6 +28,7 @@ import {
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_DYNAMIC_OFFSETS,
 	GPU_MAX_COLOR_ATTACHMENTS,
+	GPU_MAX_SHADER_BINDINGS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
 	GPU_RESOURCE_GROUP,
@@ -787,6 +788,9 @@ export function shaderModuleRefusal(descriptor: GPUShaderModuleDescriptor, limit
 	const compute = descriptor.computeCode != "" || descriptor.computeBytecode.length > 0;
 	if (compute && (descriptor.vertexCode != "" || descriptor.fragmentCode != "" || descriptor.vertexBytecode.length > 0 || descriptor.fragmentBytecode.length > 0)) {
 		return "a GPUShaderModule is either a compute module or a vertex and fragment module";
+	}
+	if (descriptor.bindings.length > GPU_MAX_SHADER_BINDINGS) {
+		return `a shader module declares ${descriptor.bindings.length} bindings, over the limit of ${GPU_MAX_SHADER_BINDINGS}`;
 	}
 	const bindings = shaderBindingsRefusal(descriptor.bindings, compute, limits.maxUniformBufferBindingSize);
 	if (bindings != "") { return bindings; }
