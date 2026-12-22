@@ -413,28 +413,33 @@ export function shapeLabel(index: int32, text: string, style: TextStyle): void {
 	wrapLines(
 		entry.lineShapes, style, entry.options, entry.cellWidths, entry.constraintWidths, entry.layout,
 	);
-	entry.decorations = entry.layout.runDecorations(entry.runs, style.size, entry.options.forceWidth);
+	entry.decorations = entry.runDecorations();
+}
+
+function decorated(runs: Readonly<Span<TextRun>>): boolean {
+	for (const run of runs) {
+		if (run.background.a > 0.0 || run.underline.a > 0.0 || run.strikethrough.a > 0.0 ||
+			run.overline.a > 0.0) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // GPUI's segments (line.rs:790-937): one per run per line; the backgrounds fill the line box,
 // underline and strikethrough sit where the run's face puts them. A dotted or dashed underline
 // repeats per cell as Ghostty's sprites do (font/sprite/draw/special.zig:15-140), the grid's
 // cell, or else the run's `0` advance as CSS's `ch`.
-function runDecorations(
-	this layout: TextLayout,
-	runs: Readonly<Span<TextRun>>,
-	size: float32,
-	gridCell: float32,
-): Vec<Decoration> {
+function runDecorations(this entry: LabelText): Vec<Decoration> {
 	let out: Vec<Decoration> = new Array(0);
-	if ((runs.length as int32) == 0) { return out; }
-	for (let li = 0; li < (layout.lines.length as int32); li++) {
-		const segments: Vec<RunSegment> = layout.runSegments(li);
-		const line: LineBox = layout.lines[li];
-		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Background, out);
-		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Underline, out);
-		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Strikethrough, out);
-		lineDecorations(runs, size, gridCell, line, segments, DecorationKind.Overline, out);
+	if (!decorated(entry.runs)) { return out; }
+	for (let li = 0; li < (entry.layout.lines.length as int32); li++) {
+		const segments: Vec<RunSegment> = entry.layout.runSegments(li);
+		const line: LineBox = entry.layout.lines[li];
+		entry.lineDecorations(line, segments, DecorationKind.Background, out);
+		entry.lineDecorations(line, segments, DecorationKind.Underline, out);
+		entry.lineDecorations(line, segments, DecorationKind.Strikethrough, out);
+		entry.lineDecorations(line, segments, DecorationKind.Overline, out);
 	}
 	return out;
 }
@@ -468,14 +473,14 @@ function slotColor(run: TextRun, slot: DecorationKind): Color {
 }
 
 function lineDecorations(
-	runs: Readonly<Span<TextRun>>,
-	size: float32,
-	gridCell: float32,
+	this entry: LabelText,
 	line: LineBox,
 	segments: Readonly<Span<RunSegment>>,
 	slot: DecorationKind,
 	ref out: Vec<Decoration>,
 ): void {
+	const size: float32 = entry.style.size;
+	const gridCell: float32 = entry.options.forceWidth;
 	let open: boolean = false;
 	let openKind: DecorationKind = slot;
 	let openX: float32 = 0.0;
@@ -494,10 +499,10 @@ function lineDecorations(
 		let h: float32 = line.height;
 		let cell: float32 = 0.0;
 		if (run != NO_RUN) {
-			color = slotColor(runs[run], slot);
+			color = slotColor(entry.runs[run], slot);
 		}
 		if (color.a > 0.0 && slot != DecorationKind.Background) {
-			const style: TextRun = runs[run];
+			const style: TextRun = entry.runs[run];
 			const face: int32 = fontFace(style.font);
 			const deco = decorationMetrics(face, size);
 			if (slot == DecorationKind.Underline) {
@@ -581,9 +586,7 @@ export function setLabelRuns(index: int32, runs: Readonly<Span<TextRun>>): boole
 	const redecorates: boolean = decorationsDiffer(entry.runs, runs);
 	for (let r: int32 = 0; r < (runs.length as int32); r++) { entry.runs[r] = runs[r]; }
 	if (redecorates) {
-		entry.decorations = entry.layout.runDecorations(
-			entry.runs, entry.style.size, entry.options.forceWidth,
-		);
+		entry.decorations = entry.runDecorations();
 	}
 	return false;
 }
