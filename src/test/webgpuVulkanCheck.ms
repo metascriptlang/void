@@ -1,3 +1,12 @@
+import { exists, mkdir, writeFileBytes } from "std/fs";
+import {
+	QUIET_FRAMES,
+	openKeptPipelines,
+	pipelineMade,
+	quietEnough,
+	takePipelines,
+} from "../webgpu/vulkan/pipelineCache";
+import { writeKept } from "../webgpu/keptFile";
 import {
 	GPUBindGroup,
 	GPUBindGroupDescriptor,
@@ -1300,5 +1309,35 @@ test "timestamps around a render pass and an empty compute pass resolve to non-d
 	assert times[1] >= times[0];
 	assert times[2] >= times[1];
 	set.destroy();
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "pipelines made on this driver are kept once 120 frames made no other, and a file of another driver is not read" {
+	const path = "out/vulkanPipelines.cache";
+	const _out = mkdir("out");
+	const _emptied = writeFileBytes(path, []);
+	const device = openDevice();
+	let first = openKeptPipelines(path);
+	assert first.ok && first.value.keptBytes == 0;
+	let kept = first.value;
+	assert !quietEnough(kept);
+	const _flat = flatPipeline(device, 1);
+	pipelineMade(kept);
+	for (let i = 1; i < QUIET_FRAMES; i++) { assert !quietEnough(kept); }
+	assert quietEnough(kept);
+	const data = takePipelines(kept);
+	assert data.length > 32 && (data.length as int32) == kept.keptBytes;
+	assert !quietEnough(kept) && takePipelines(kept).length == 0;
+	writeKept(path, data);
+	assert !exists(path + ".part");
+	const again = openKeptPipelines(path);
+	assert again.ok && again.value.keptBytes == (data.length as int32);
+	data[16] = data[16] ^ 0xff;
+	writeKept(path, data);
+	const foreign = openKeptPipelines(path);
+	assert foreign.ok && foreign.value.keptBytes == 0;
+	writeKept(path, data.slice(0, 20));
+	const cut = openKeptPipelines(path);
+	assert cut.ok && cut.value.keptBytes == 0;
 	assert validationErrorsAfterClose(device) == 0;
 }
