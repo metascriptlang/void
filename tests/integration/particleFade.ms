@@ -38,6 +38,8 @@ extern function voidRunConfigured(
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
 const BACKGROUND: float32 = 0.2;
+// At 1.0 the blend is 0.30, halfway between two of the palette's 16 steps, and drivers round it apart.
+const SORTED_GREEN: float32 = 0.9;
 const GREY: Vec4 = { x: BACKGROUND, y: BACKGROUND, z: BACKGROUND, w: 1.0 };
 const SCREEN: LowResView = { width: WIDTH, height: HEIGHT, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 const ALPHAS: Vec<float32> = [0.0, 0.1, 0.25, 0.49, 0.51, 0.75, 1.0, 0.0];
@@ -139,7 +141,7 @@ function init(): void {
 		emitter.data[POS_Z * cap + i] = i == 0 ? 1.0 : 0.0;
 		emitter.data[SIZE_X * cap + i] = 0.6;
 		emitter.data[COLOR_R * cap + i] = i == 0 ? 1.0 : 0.0;
-		emitter.data[COLOR_G * cap + i] = i == 0 ? 0.0 : 1.0;
+		emitter.data[COLOR_G * cap + i] = i == 0 ? 0.0 : SORTED_GREEN;
 		emitter.data[COLOR_B * cap + i] = 0.0;
 		emitter.data[COLOR_A * cap + i] = 0.5;
 	}
@@ -225,7 +227,8 @@ function frame(): void {
 	if (!hdr && green(view, 2.1) != 255) { fail("three-quarter cutout was not kept"); }
 	const floor: float32 = (hdr ? srgbToLinear(BACKGROUND) : BACKGROUND) * 0.25;
 	const red: float32 = hdr ? linearToSrgb(0.5 + floor) : 0.5 + floor;
-	const sortedGreen: float32 = hdr ? linearToSrgb(0.25 + floor) : 0.25 + floor;
+	const greenOver: float32 = (hdr ? srgbToLinear(SORTED_GREEN) : SORTED_GREEN) * 0.25 + floor;
+	const sortedGreen: float32 = hdr ? linearToSrgb(greenOver) : greenOver;
 	if (Math.abs(channel(view, 0.0, 1.2, 24) - shownByte(red)) > 2 ||
 		Math.abs(channel(view, 0.0, 1.2, 16) - shownByte(sortedGreen)) > 2) {
 		fail("per-emitter back-to-front colors did not blend in order");
