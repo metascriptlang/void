@@ -50,6 +50,7 @@ when (voidSprites) {
 }
 import "./fontOracleCheck";
 import "./defaultFontCheck";
+import "./fontArrivalCheck";
 import "./sfntBoundsCheck";
 import "./sfntCmapCheck";
 import "./sfntPortCheck";
