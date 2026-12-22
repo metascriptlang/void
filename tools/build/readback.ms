@@ -488,6 +488,19 @@ const CHECKS: Check[] = [
 	{ name: "screenColour", runs: passes("screen colour: ") },
 	{ name: "graphicsLine", runs: passes("graphicsLine: ") },
 	{ name: "particleFade", runs: particleFade() },
+	{ name: "particleGpuTarget", runs: passes("particle gpu target:") },
+	{
+		name: "particleScene",
+		runs: [
+			...passes("particle scene:"),
+			refused(["the puffs differ between the targets"], ["VOID_PARTICLE_SCENE_CONTROL=1"]),
+			refused(["fell through the floor"], ["VOID_PARTICLE_SCENE_CONTROL=2"]),
+		],
+	},
+	{
+		name: "softParticle",
+		runs: passes("soft particle:", [["VOID_SOFT_STENCIL=0"], ["VOID_SOFT_STENCIL=1"]]),
+	},
 	{
 		name: "particleMesh",
 		runs: bothPresets("VOID_PARTICLE_MESH_PIXEL_ART").flatMap((env: string[]): Run[] => [
