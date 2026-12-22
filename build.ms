@@ -443,28 +443,55 @@ export const readback = step({
 			: readbackChecks(evidence, hostOs == "windows"),
 });
 
+// glob() answers [] for a folder that moved, and a step over nothing would pass.
+function each(pattern: string, files: LazyPath[], node: (file: LazyPath) => BuildNode): BuildNode[] {
+	return files.length > 0 ? files.map(node) : [fail(`no file to check in ${pattern}`)];
+}
+
+const sourceRules = executable({ entry: path("tools/sourceRules.ms") });
+
 function sourceRule(rule: string, what: string): BuildNode {
-	return command([mscExe(), "run", path("tools/sourceRules.ms"), "--", rule], what, [
-		path("src"),
-		path("tests"),
-		path("docs/VOID3D.md"),
-	]);
+	return runArtifact(sourceRules, [rule], {
+		inputs: [path("src"), path("tests"), path("docs/VOID3D.md")],
+		expectExitCode: 0,
+		description: what,
+	});
 }
 
 export const rules3d = step({
-	description: "void3d's source rules: line width, entries that call main, the pending list",
+	description: "void3d's source rules: entries that call main, the pending list",
 	inputs: [
-		sourceRule("columns", "no void3d line over 100 columns"),
 		sourceRule("mains", "every example that declares main() calls it"),
 		sourceRule("pending", "every pending row has its sentinel and every sentinel its row"),
 	],
 });
 
-// The host builds the entries a phone does not own; main2d is the project's own entry.
+export const columns3d = step({
+	description: "void3d's lines are at most 100 columns",
+	inputs: [sourceRule("columns", "no void3d line over 100 columns")],
+});
+
+// A phone's entry builds only for that phone, and main2d is the project's own entry.
+function runsOnTheHost(file: LazyPath): boolean {
+	const name = basename(file.sub);
+	return (
+		!name.startsWith("ios") &&
+		!name.startsWith("android") &&
+		name != "main2d.ms" &&
+		text(file)
+			.split("\n")
+			.some(
+				(line: string): boolean =>
+					line.startsWith("function main(") || line.startsWith("export function main("),
+			)
+	);
+}
+
+const EXAMPLES = "src/examples/*.ms";
 export const entries = step({
 	description: "the example entries build",
-	inputs: ["mainCampfire", "mainCardTable", "windowApi"].map((name: string): BuildNode =>
-		executable({ entry: path(`src/examples/${name}.ms`) }),
+	inputs: each(EXAMPLES, glob(EXAMPLES).filter(runsOnTheHost), (entry: LazyPath): BuildNode =>
+		executable({ entry }),
 	),
 });
 
@@ -499,8 +526,11 @@ export const layers = step({
 
 export const stops3d = step({
 	description: "void3d's misuse stops and names the call",
-	inputs: [...glob("tests/aborts3d/*.ms"), ...glob("tests/aborts3d/cases/*.ms")].map(
-		(file: LazyPath): BuildNode => stops(file, text(file), readByTests),
+	inputs: ["tests/aborts3d/*.ms", "tests/aborts3d/cases/*.ms"].flatMap(
+		(pattern: string): BuildNode[] =>
+			each(pattern, glob(pattern), (file: LazyPath): BuildNode =>
+				stops(file, text(file), readByTests),
+			),
 	),
 });
 
@@ -513,12 +543,18 @@ function oracle(cases: LazyPath): BuildNode {
 	});
 }
 
+const CASES = "tests/oracle/*.cases";
 export const oracles3d = step({
 	description: "void3d against real Heaps' recorded answers",
 	inputs:
 		python === ""
 			? [fail("scripts/oracle.sh needs python3 or python on PATH")]
-			: glob("tests/oracle/*.cases").map(oracle),
+			: each(CASES, glob(CASES), oracle),
+});
+
+export const gate3d = step({
+	description: "what a change that reaches void3d is checked by beside the gate",
+	inputs: [readback, rules3d, columns3d, entries, layers, stops3d, oracles3d],
 });
 
 export const gate =

@@ -312,8 +312,10 @@ Concrete mechanisms, because the phrase on its own does nothing:
 
 ## The gate
 
-`scripts/gate.sh` is the gate every land runs. `scripts/gate3d.sh` runs beside it when a change
-reaches void3d, never instead of it: it holds only what `gate.sh` does not, so the test index,
+`scripts/gate.sh` is the gate every land runs. When a change reaches void3d, `msc build gate3d` and
+`scripts/gate3d.sh` run beside it, never instead of it: the step holds the checks that have moved to
+`build.ms`, the script the captures, the allocation reading, pick, bench, churn, Android and the
+device. Together they hold only what `gate.sh` does not, so the test index,
 the shader freshness check, `mixedFrame` and `targetOwner` run once, in `gate.sh`. Each step
 prints PASS, FAIL or SKIP **with a reason**; a SKIP is loud and counted, and nothing may report
 PASS for a backend it did not run — the conformance line for a backend is the comparator's own
@@ -325,8 +327,8 @@ without the feature and must be refused by the line that names what is missing. 
 D3D12, so it runs on a Mac and on Windows, where it repeats the checks on GL core, and it fails by
 name on Linux.
 
-The other void3d steps draw nothing and run on any host: `rules3d` (line width, entries that call
-`main`, the rows of `tests/PENDING3D.md`), `entries` (the example programs build), `layers` (names
+The other steps of `gate3d` draw nothing and run on any host: `rules3d` (entries that call `main`,
+the rows of `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names
 both layers share, and glTF decoding without the host bridge), `stops3d` (each `// expect` line of
 `tests/aborts3d` stops the program with that message) and `oracles3d` (`scripts/oracle.sh check`
 over every `tests/oracle/*.cases`).

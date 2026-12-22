@@ -1827,7 +1827,7 @@ if [ "$FAILURES" -gt 0 ]; then
 	exit 1
 fi
 if [ "$SKIPPED" -gt 0 ]; then
-	echo "GATE GREEN with $SKIPPED skipped stage(s) — read the SKIP lines before trusting this"
+	echo "THIS SCRIPT'S STAGES GREEN with $SKIPPED skipped — read the SKIP lines; msc build gate3d runs the rest"
 	exit 0
 fi
-echo "GATE GREEN"
+echo "THIS SCRIPT'S STAGES GREEN — msc build gate3d runs the rest"
