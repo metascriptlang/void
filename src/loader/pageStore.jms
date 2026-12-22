@@ -1,0 +1,118 @@
+// Void Loader — the files useHttpFiles keeps in a browser, for --target=js: the store of fileLoad.c
+// (voidFilesStore), rule for rule.
+
+export extern class PageBytes { byteLength: float64; }
+
+extern class PageHeaders { extern get(name: string): string | null; }
+
+extern class PageEntry {
+	headers: PageHeaders;
+	extern arrayBuffer(): Promise<PageBytes>;
+}
+
+extern class PageRequest {}
+
+extern class PageCache {
+	extern match(url: string): Promise<PageEntry | null>;
+	extern keys(): Promise<PageRequest[]>;
+	extern put(url: string, entry: PageEntry): Promise<void>;
+	extern delete(url: string): Promise<boolean>;
+}
+
+extern function pageKeeps(): boolean from "(typeof caches !== 'undefined')";
+extern function pageOpen(name: string): Promise<PageCache> from "caches.open(#)";
+extern function pageForget(name: string): Promise<boolean> from "caches.delete(#)";
+extern function pageNote(bytes: float64): PageEntry from "new Response(null, { headers: { 'x-file-size': String(#) } })";
+extern function pageCopy(bytes: PageBytes): PageEntry from "new Response(#)";
+extern function requestUrl(request: PageRequest): string from "#.url";
+extern function pageWarn(line: string): void from "console.warn(#)";
+extern function reason(error: unknown): string from "String(#)";
+
+let storeName = "";
+let keepAtMost = 0.0;
+let total = -1.0;
+let warned = false;
+let trimming = false;
+
+function warn(why: string): void {
+	if (!warned) { pageWarn(`useHttpFiles: files are not kept, ${why}`); }
+	warned = true;
+}
+
+function used(): string { return `${storeName}.used`; }
+
+export function keepPageFiles(name: string, maxBytes: float64): void {
+	storeName = name;
+	keepAtMost = maxBytes;
+	total = -1.0;
+	if (name != "" && !pageKeeps()) {
+		storeName = "";
+		warn("a page needs https or localhost for it");
+	}
+}
+
+export async function clearPageFiles(): Promise<void> {
+	if (storeName == "") { return; }
+	await pageForget(storeName);
+	await pageForget(used());
+	total = -1.0;
+}
+
+export async function takePageFile(url: string): Promise<PageBytes | null> {
+	if (storeName == "") { return null; }
+	try {
+		const found = await (await pageOpen(storeName)).match(url);
+		if (found == null) { return null; }
+		const bytes = await found.arrayBuffer();
+		await (await pageOpen(used())).put(url, pageNote(bytes.byteLength));
+		return bytes;
+	} catch (e) {
+		return null;
+	}
+}
+
+export async function keepPageFile(url: string, bytes: PageBytes): Promise<void> {
+	if (storeName == "") { return; }
+	try {
+		await (await pageOpen(used())).put(url, pageNote(bytes.byteLength));
+		await (await pageOpen(storeName)).put(url, pageCopy(bytes));
+		const counted = total >= 0.0;
+		total += bytes.byteLength;
+		if (keepAtMost > 0.0 && (!counted || total > keepAtMost) && !trimming) {
+			trimming = true;
+			await trim();
+			trimming = false;
+		}
+	} catch (e) {
+		trimming = false;
+		warn(reason(e));
+		await forgetPageFile(url);
+	}
+}
+
+async function forgetPageFile(url: string): Promise<void> {
+	try {
+		await (await pageOpen(storeName)).delete(url);
+		await (await pageOpen(used())).delete(url);
+	} catch (e) {}
+}
+
+async function trim(): Promise<void> {
+	const kept = await pageOpen(storeName);
+	const notes = await pageOpen(used());
+	const urls = (await notes.keys()).map((request: PageRequest): string => requestUrl(request));
+	const sizes: float64[] = [];
+	total = 0.0;
+	for (const url of urls) {
+		const note = await notes.match(url);
+		const size = note == null ? 0.0 : parseFloat(note.headers.get("x-file-size") ?? "0");
+		sizes.push(size);
+		total += size;
+	}
+	if (total <= keepAtMost) { return; }
+	for (let i = 0; i < urls.length && total > keepAtMost / 2.0; i++) {
+		await kept.delete(urls[i]);
+		await notes.delete(urls[i]);
+		total -= sizes[i];
+	}
+}

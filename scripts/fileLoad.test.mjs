@@ -7,13 +7,35 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, test } from "node:test";
 import { promisify } from "node:util";
+import { constants, createGzip } from "node:zlib";
+import { randomBytes } from "node:crypto";
 
 const run = promisify(execFile);
 const png = readFileSync("tests/fixtures/png/alpha2x2.png");
 const script = "out/test/fileLoad.js";
 const native = "out/test/fileLoad.exe";
+const half = Buffer.concat(Array(50).fill(randomBytes(1000)));
+let packed = [];
+
+// Two halves, each readable on its own, as a server that compresses while it sends.
+async function gzipHalves() {
+	const gzip = createGzip();
+	const parts = [[]];
+	gzip.on("data", (part) => parts.at(-1).push(part));
+	gzip.write(half);
+	await new Promise((flushed) => gzip.flush(constants.Z_SYNC_FLUSH, flushed));
+	parts.push([]);
+	await new Promise((ended) => { gzip.on("end", ended); gzip.end(half); });
+	return parts.map((part) => Buffer.concat(part));
+}
+
+// What a page sees of a file from another origin: the length of the compressed body, and not that it
+// is compressed. Node shows every header, so it is taken away.
+const crossOrigin = "data:text/javascript," + encodeURIComponent(
+	`const get = Headers.prototype.get; Headers.prototype.get = function (name) { return name === "content-encoding" ? null : get.call(this, name); };`);
 
 before(async () => {
+	packed = await gzipHalves();
 	const msc = process.env.MSC ?? "msc";
 	await run(msc, ["build", "--target=js", "tests/js/fileLoad.ms", `--output=${script}`]);
 	await run(msc, ["build", "tests/js/fileLoad.ms", `--output=${native}`]);
@@ -33,6 +55,15 @@ async function load(command, kept = "", port = 0) {
 			response.setHeader("content-length", 4000);
 			response.write(Buffer.alloc(1000));
 			setTimeout(() => response.end(Buffer.alloc(3000)), 100);
+			return;
+		}
+		if (request.url === "/packed" || request.url === "/measured") {
+			const parts = request.headers["accept-encoding"]?.includes("gzip") ? packed : [half, half];
+			if (parts === packed) response.setHeader("content-encoding", "gzip");
+			if (request.url === "/measured") response.setHeader("x-file-size", 2 * half.length);
+			response.setHeader("content-length", parts[0].length + parts[1].length);
+			response.write(parts[0]);
+			setTimeout(() => response.end(parts[1]), 100);
 			return;
 		}
 		most = Math.max(most, ++open);
@@ -57,6 +88,7 @@ function assertLoaded(seen, partly) {
 	assert.deepEqual(seen.lines, [
 		`same=true bytes=${png.length} heard=1 missing=HTTP 404 prefetched=9`,
 		`cut=${png.length} slow=4000 partly=${partly} inside=${png.length} group=1 `,
+		`packed=${2 * half.length} early=false measured=${2 * half.length} known=${partly ? 0.5 : 0}`,
 		`fresh=true ${png.length}`,
 	]);
 	assert.equal(seen.asked.get("/cut"), 3);
@@ -66,7 +98,7 @@ function assertLoaded(seen, partly) {
 }
 
 test("in JS a URL is fetched once, prefetches six at a time, a cut connection again, an evicted file revalidated", async () => {
-	const seen = await load(["node", script]);
+	const seen = await load(["node", "--import", crossOrigin, script]);
 	assertLoaded(seen, true);
 	assert.ok(seen.most <= 6 + 1, `${seen.most} requests at once`);
 	assert.deepEqual(seen.revalidated, ["/a.png"]);

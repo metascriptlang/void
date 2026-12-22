@@ -23,20 +23,27 @@ const spelled = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAAByt
 const group = new LoadGroup("second");
 const cut = loadFile(`${served}cut`);
 const slow = loadFile(`${served}slow`);
+const packed = loadFile(`${served}packed`);
+const measured = loadFile(`${served}measured`);
 const inside = loadFile(spelled);
-for (const entry of [cut, slow, inside]) { group.add(entry); }
+for (const entry of [cut, slow, packed, measured, inside]) { group.add(entry); }
 let partly = 0.0;
+let early = false;
+let known = 0.0;
 let heard = 0;
 image.whenSettled((): void => { heard++; });
 
 function look(): void {
 	if (slow.loadState() == LoadState.Pending && slow.progress() > 0.0) { partly = slow.progress(); }
+	if (packed.loadState() == LoadState.Pending && packed.progress() >= 1.0) { early = true; }
+	if (measured.loadState() == LoadState.Pending) { known = measured.progress(); }
 	const waits = settleLoads() > 0 || group.loadState() == LoadState.Pending || missing.loadState() == LoadState.Pending ||
 		prefetched.some((entry: FileEntry): boolean => entry.loadState() == LoadState.Pending);
 	if (waits) { setTimeout(look, 5); return; }
 	const ready = prefetched.filter((entry: FileEntry): boolean => entry.state == LoadState.Ready).length;
 	console.log(`same=${same} bytes=${image.bytes().length} heard=${heard} missing=${missing.error} prefetched=${ready}`);
 	console.log(`cut=${cut.bytes().length} slow=${slow.bytes().length} partly=${partly > 0.0 && partly < 1.0} inside=${inside.bytes().length} group=${group.progress()} ${group.error}`);
+	console.log(`packed=${packed.bytes().length} early=${early} measured=${measured.bytes().length} known=${known}`);
 	group.letGo();
 	fileCache().evict(image.url);
 	const fresh = loadFile(image.url);

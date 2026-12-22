@@ -116,7 +116,7 @@ when (emcc) {
 
 	export function revokeObjectURL(url: string): void { voidObjectUrlRevoke(url); }
 } else when (js) {
-	extern class PageBytes {}
+	import { PageBytes, keepPageFile, takePageFile } from "./pageStore";
 
 	extern class PageResponse {
 		ok: boolean;
@@ -139,9 +139,10 @@ when (emcc) {
 		from "fetch(#, { mode: 'cors', credentials: 'same-origin', cache: #, signal: #.signal })";
 	extern function pageAborted(abort: PageAbort): boolean from "#.signal.aborted";
 	extern function pageProgress(): PageProgress from "({ ratio: 0 })";
-	// The body by chunks, for its progress, when the server says how long it is.
+	// The body by chunks, for its progress, when the server says how long it is; the total as in
+	// fileLoad.c.
 	extern function pageBody(response: PageResponse, progress: PageProgress): Promise<PageBytes>
-		from "(async (response, progress) => { const total = Number(response.headers.get('content-length')) || 0; if (!response.body || !total || response.headers.get('content-encoding')) return response.arrayBuffer(); const parts = []; let received = 0; for await (const part of response.body) { parts.push(part); received += part.length; progress.ratio = Math.min(received / total, 1); } return new Blob(parts).arrayBuffer(); })(#, #)";
+		from "(async (response, progress) => { const spelled = response.headers.get('content-encoding') ? 0 : response.headers.get('content-length'); const total = Number(response.headers.get('x-file-size') || spelled) || 0; if (!response.body || !total) return response.arrayBuffer(); const reader = response.body.getReader(); const parts = []; let received = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); received += value.length; if (received < total) progress.ratio = received / total; } return new Blob(parts).arrayBuffer(); })(#, #)";
 	extern function pageWait(ms: int32): Promise<void> from "new Promise((done) => setTimeout(done, #))";
 	extern function pageObjectUrl(bytes: Buffer): string from "URL.createObjectURL(new Blob([#]))";
 	extern function pageRevokeObjectUrl(url: string): void from "URL.revokeObjectURL(#)";
@@ -154,23 +155,44 @@ when (emcc) {
 	let running: int32 = 0;
 	let waiting: FileEntry[] = [];
 
+	function arrived(entry: FileEntry, bytes: PageBytes): void {
+		const body = pageBytes(bytes);
+		const read = Buffer.alloc(body.length);
+		read.set(body);
+		entry.read = read;
+		entry.state = LoadState.Ready;
+	}
+
+	// The copy useHttpFiles keeps, when there is one; when it answers is fileLoad.c's rule.
+	async function takeKept(entry: FileEntry): Promise<boolean> {
+		if (!inStore(entry.source)) { return false; }
+		const kept = await takePageFile(entry.source);
+		if (kept === null || entry.state != LoadState.Pending) { return false; }
+		arrived(entry, kept);
+		return true;
+	}
+
+	function inStore(url: string): boolean { return !url.startsWith("data:") && !url.startsWith("blob:"); }
+
+	function namesServer(url: string): boolean { return url.startsWith("http://") || url.startsWith("https://"); }
+
 	async function run(entry: FileEntry): Promise<void> {
 		running++;
+		if (entry.cache == "default" && namesServer(entry.source)) { await takeKept(entry); }
 		let attempt = 0;
 		while (entry.state == LoadState.Pending) {
 			try {
 				const response = await pageFetch(entry.source, entry.cache, entry.abort);
 				if (response.ok) {
-					const body = pageBytes(await pageBody(response, entry.received));
-					const read = Buffer.alloc(body.length);
-					read.set(body);
-					entry.read = read;
-					entry.state = LoadState.Ready;
-				} else {
+					const body = await pageBody(response, entry.received);
+					arrived(entry, body);
+					if (inStore(entry.source)) { keepPageFile(entry.source, body); }
+				} else if (response.status < 500 || !await takeKept(entry)) {
 					entry.error = `HTTP ${response.status}`;
 					entry.state = LoadState.Failed;
 				}
 			} catch (e) {
+				if (!pageAborted(entry.abort) && await takeKept(entry)) { break; }
 				if (attempt < RETRIES && !pageAborted(entry.abort)) { await pageWait(RETRY_DELAY_MS * 2 ** attempt); }
 				if (attempt >= RETRIES || pageAborted(entry.abort)) {
 					entry.error = "network or CORS failure";
@@ -287,16 +309,12 @@ when (emcc) {
 		read: Buffer = Buffer.alloc(0);
 		ratio: float32 = 0.0;
 
-		// Lets the request move on.
-		poll(): void {}
-
 		// Starts now a request a prefetch still holds back.
 		hurry(): void {}
 
 		abandon(): void {}
 	}
 
-	// Runs what finished on this thread's loop, which a native frame loop does not turn by itself.
 	extern function msRunOnce(timeoutMs: int32): boolean from "msRunOnce";
 
 	struct LocalRead {
@@ -313,8 +331,6 @@ when (emcc) {
 			super();
 			this.readOnPool(path);
 		}
-
-		poll(): void { const _ran = msRunOnce(0); }
 
 		abandon(): void { this.abandoned = true; }
 
@@ -392,7 +408,6 @@ when (emcc) {
 		settle(): void {
 			const remote = this.remote;
 			if (remote === null) { return; }
-			remote.poll();
 			if (remote.state == LoadState.Pending) { return; }
 			this.remote = null;
 			if (remote.state == LoadState.Failed) { this.fail(remote.error); return; }

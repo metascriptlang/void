@@ -8,12 +8,16 @@ EM_JS_DEPS(voidFileLoad, "$UTF8ToString,$stringToUTF8");
 
 // A request that got no answer is sent again, as Babylon does (Misc/retryStrategy.ts:6-22); an HTTP
 // status is an answer. The body is read by chunks for its progress (three.js FileLoader.js:159-197).
+// The total may be the length of a compressed body: from another origin a page cannot see that it is
+// (Godot http_client_web.cpp:154-164), so once more arrives than the total the last ratio stands, and
+// only a file that is all there answers 1.
 EM_JS(void, voidFilesOpen, (void), {
 	if (Module.voidFiles) return;
 	const files = Module.voidFiles = { running: 0, inFlight: 0, waiting: [], next: 0, byId: new Map() };
 	const body = async (file, response) => {
-		const total = Number(response.headers.get('content-length')) || 0;
-		if (!response.body || !total || response.headers.get('content-encoding')) return response.arrayBuffer();
+		const spelled = response.headers.get('content-encoding') ? 0 : response.headers.get('content-length');
+		const total = Number(response.headers.get('x-file-size') || spelled) || 0;
+		if (!response.body || !total) return response.arrayBuffer();
 		const reader = response.body.getReader();
 		let bytes = new Uint8Array(total);
 		let received = 0;
@@ -27,19 +31,37 @@ EM_JS(void, voidFilesOpen, (void), {
 			}
 			bytes.set(value, received);
 			received += value.length;
-			file.progress = Math.min(received / total, 1);
+			if (received < total) file.progress = received / total;
 		}
 		return received === bytes.length ? bytes.buffer : bytes.buffer.slice(0, received);
 	};
 	const load = async (file) => {
+		const store = /^(data|blob):/i.test(file.url) ? null : files.store;
+		const keptCopy = async () => {
+			const kept = store && await store.take(file.url);
+			if (kept) file.type = kept.type;
+			return kept && kept.bytes;
+		};
+		// A file beside the page is asked for first, so a new version of the page is seen; natively a
+		// path always reads the current file too.
+		if (store && file.cache === 'default' && /^https?:/i.test(file.url)) {
+			const kept = await keptCopy();
+			if (kept) return kept;
+		}
 		for (let attempt = 0; ; attempt++) {
 			let response = null;
 			try {
 				response = await fetch(file.url, { mode: 'cors', credentials: 'same-origin', cache: file.cache, signal: file.abort.signal });
 				if (!response.ok) { file.status = response.status; throw new Error('HTTP ' + response.status); }
 				file.type = response.headers.get('content-type') || "";
-				return await body(file, response);
+				const bytes = await body(file, response);
+				if (store) store.keep(file.url, file.type, bytes);
+				return bytes;
 			} catch (error) {
+				if (!file.abort.signal.aborted && (!file.status || file.status > 499)) {
+					const kept = await keptCopy();
+					if (kept) return kept;
+				}
 				if (file.status || file.abort.signal.aborted || attempt >= file.retries) throw error;
 				await new Promise((again) => setTimeout(again, file.retryDelay * 2 ** attempt));
 				if (file.abort.signal.aborted) throw error;
@@ -65,6 +87,89 @@ EM_JS(void, voidFilesOpen, (void), {
 		return file;
 	};
 });
+
+// The files useHttpFiles keeps in a browser: a Cache the page opens (transformers.js cache.js:59-71,
+// hub.js:106-124 @26ad3dd0b), filled with a Response of our own, since a Cache refuses `Vary: *`. Its
+// twin `.used` holds an empty entry per file with its size, put again on each use, so its order is the
+// order of use. pageStore.jms is the same for --target=js.
+EM_JS(void, voidFilesStore, (const char *namePointer, double maxBytes), {
+	const files = Module.voidFiles;
+	const name = UTF8ToString(Number(namePointer));
+	const useName = name + '.used';
+	let warned = false;
+	const warn = (why) => {
+		if (!warned) console.warn('useHttpFiles: files are not kept, ' + why);
+		warned = true;
+	};
+	if (!name) { files.store = null; return; }
+	if (typeof caches === 'undefined') { files.store = null; warn('a page needs https or localhost for it'); return; }
+	const open = () => Promise.all([caches.open(name), caches.open(useName)]).catch((error) => { warn(error.message); return null; });
+	let opened = open();
+	let total = -1;
+	let trimming = Promise.resolve();
+	const note = (used, url, size) => used.put(url, new Response(null, { headers: { 'x-file-size': String(size) } }));
+	const sizeOf = (entry) => Number(entry.headers.get('x-file-size'));
+	const trim = async (kept, used) => {
+		const urls = await used.keys();
+		const sizes = await Promise.all(urls.map(async (url) => { const entry = await used.match(url); return entry ? sizeOf(entry) : 0; }));
+		total = sizes.reduce((sum, size) => sum + size, 0);
+		if (total <= maxBytes) return;
+		for (let i = 0; i < urls.length && total > maxBytes / 2; i++) {
+			await kept.delete(urls[i]);
+			await used.delete(urls[i]);
+			total -= sizes[i];
+		}
+	};
+	files.store = {
+		async take(url) {
+			try {
+				const both = await opened;
+				const found = both && await both[0].match(url);
+				if (!found) return null;
+				const bytes = await found.arrayBuffer();
+				note(both[1], url, bytes.byteLength).catch(() => {});
+				return { bytes, type: found.headers.get('content-type') || "" };
+			} catch (error) { return null; }
+		},
+		async keep(url, type, bytes) {
+			const both = await opened;
+			if (!both) return;
+			const [kept, used] = both;
+			try {
+				await note(used, url, bytes.byteLength);
+				await kept.put(url, new Response(bytes, { headers: { 'content-type': type } }));
+				if (maxBytes <= 0) return;
+				total += bytes.byteLength;
+				if (total < bytes.byteLength || total > maxBytes) {
+					trimming = trimming.then(() => trim(kept, used));
+					await trimming;
+				}
+			} catch (error) {
+				warn(error.name + ': ' + error.message);
+				await Promise.allSettled([kept.delete(url), used.delete(url)]);
+			}
+		},
+		async clear() {
+			await Promise.allSettled([caches.delete(name), caches.delete(useName)]);
+			opened = open();
+			total = -1;
+		},
+	};
+});
+void voidFilesKeep(const char *name, double maxBytes) {
+	voidFilesOpen();
+	voidFilesStore(name, maxBytes);
+}
+
+EM_JS(void, jsVoidFilesClear, (void), {
+	const files = Module.voidFiles;
+	files.clearing = (files.clearing || 0) + 1;
+	Promise.resolve(files.store && files.store.clear()).finally(() => { files.clearing--; });
+});
+void voidFilesClear(void) { voidFilesOpen(); jsVoidFilesClear(); }
+
+EM_JS(int32_t, jsVoidFilesClearing, (void), { return Module.voidFiles.clearing || 0; });
+int32_t voidFilesClearing(void) { return jsVoidFilesClearing(); }
 
 EM_JS(int32_t, voidFileFetch, (const char *url, int32_t queued, int32_t inFlight, int32_t retries, int32_t retryDelay, int32_t revalidate), {
 	const files = Module.voidFiles;
