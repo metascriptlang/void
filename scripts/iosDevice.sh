@@ -91,14 +91,17 @@ buildApp() {
 	"$clang" -c -fobjc-arc -target $target -isysroot "$sdk" src/examples/iosAppEntry.m -o out/ios/iosAppEntry.o
 	if ! MSC_NO_GLOBAL_CACHE=1 msc build "$@" "$entry" --os=ios --cpu=arm64 "--link=$PWD/out/ios/iosAppEntry.o" \
 		--cc="$clang" "--passC=-target $target -isysroot \"$sdk\"" "--passL=-target $target -isysroot \"$sdk\"" \
-		--output="out/ios/$name.bin" > "out/ios/$name.build.log" 2>&1; then
+		--output="out/ios/$name.bin" "--depfile=$PWD/out/ios/$name.d" > "out/ios/$name.build.log" 2>&1; then
 		echo "iosDevice: $entry does not build for iOS — see out/ios/$name.build.log"
 		exit 1
 	fi
-	rm -rf "$app"
+	rm -rf "$app" "out/ios/$name.shipped"
+	msc run --release src/loader/shipAssets.ms -- "out/ios/$name.d" "out/ios/$name.bin" "out/ios/$name.shipped" >> "out/ios/$name.build.log" 2>&1 \
+		|| die "$entry does not package its files — see out/ios/$name.build.log"
 	mkdir -p "$app/tests"
 	cp "out/ios/$name.bin" "$app/$name"
 	cp -R assets "$app/assets"
+	cp -R "out/ios/$name.shipped/assets/." "$app/assets/"
 	cp -R tests/fonts "$app/tests/fonts"
 	cp "$profile" "$app/embedded.mobileprovision"
 	cat > "$app/Info.plist" <<-EOF
