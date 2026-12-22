@@ -519,7 +519,7 @@ test "a partial writeTexture changes only its sub-rect, read from an offset with
 	device.destroy();
 }
 
-test "a bind that did not change issues no native call, and a texture rotation or a new pass issues one" {
+test "a bind that did not change issues no native call, and the next frame's pass binds the copy written for it" {
 	const device = openDevice();
 	const module = texturedShader(device);
 	let pipelineDescriptor: GPURenderPipelineDescriptor = { label: "textured" };
@@ -547,7 +547,7 @@ test "a bind that did not change issues no native call, and a texture rotation o
 	const target = colourTarget(device, 1);
 	const view = target.createView({ label: null });
 	const noOffsets: Vec<uint32> = [];
-	const encoder = device.createCommandEncoder();
+	let encoder = device.createCommandEncoder();
 	let pass = encoder.beginRenderPass(clearingPass(view, { id: 0 }));
 	pass.setPipeline(pipeline);
 	pass.setVertexBuffer(0, vertices, 0);
@@ -560,14 +560,23 @@ test "a bind that did not change issues no native call, and a texture rotation o
 	let now = bindStats();
 	assert now.vertexBuffers == first.vertexBuffers && now.indexBuffers == first.indexBuffers;
 	assert now.shaderResources == first.shaderResources && now.samplers == first.samplers;
-	device.queue.writeTexture({ texture: texture }, texel, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
-	const beforeRotation = bindStats();
-	pass.draw(6, 1, 0, 0);
-	now = bindStats();
-	assert now.shaderResources > beforeRotation.shaderResources;
-	assert now.vertexBuffers == beforeRotation.vertexBuffers;
 	pass.end();
 	device.queue.submit(encoder.finish());
+	assert pixel(readPixelsBottomUp(target), 32, 32) == RED;
+	const green: Vec<uint8> = [0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255];
+	device.queue.writeTexture({ texture: texture }, green, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
+	const written = bindStats();
+	encoder = device.createCommandEncoder();
+	pass = encoder.beginRenderPass(clearingPass(view, { id: 0 }));
+	pass.setPipeline(pipeline);
+	pass.setVertexBuffer(0, vertices, 0);
+	pass.setBindGroup(1, group, noOffsets);
+	pass.draw(6, 1, 0, 0);
+	pass.end();
+	now = bindStats();
+	assert now.shaderResources > written.shaderResources;
+	device.queue.submit(encoder.finish());
+	assert pixel(readPixelsBottomUp(target), 32, 32) == GREEN;
 	device.destroy();
 }
 
