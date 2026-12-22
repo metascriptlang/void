@@ -5,10 +5,10 @@
 // them from cpuExecutor.ms, the GPU target from the kernels of gpuExecutor.ms.
 
 import { NoiseDrift, noiseDrift, turbulenceDirection } from "./noise";
-import { mix } from "./curve";
+import { mix, unitDraw } from "./curve";
 import { ShapeRows, ShapeSpot, lengthSquared, scaled, shapeSpot, unitOrZero } from "./shapeBlock";
 import { AxisRows, EmitterRows, SpawnInstant, SpawnRun, StepSpawns } from "./spawnRun";
-import { Vec3f, Vec4f, pow, saturate, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
+import { Vec3f, Vec4f, ceil, floor, fract, pow, saturate, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 
 // T0's draws of the values both targets read.
 export const DRAW_LIFETIME: uint32 = 1;
@@ -25,56 +25,99 @@ export const DRAW_VELOCITY: uint32 = 12;
 export const DRAW_LIMIT: uint32 = 13;
 export const DRAW_COLOR_SPEED: uint32 = 18;
 export const DRAW_SIZE_SPEED: uint32 = 20;
+export const DRAW_ROTATION: uint32 = 6;
+export const DRAW_ROTATION_Y: uint32 = 7;
+export const DRAW_ROTATION_Z: uint32 = 8;
+export const DRAW_FLIP: uint32 = 9;
+export const DRAW_GRAVITY: uint32 = 11;
+export const DRAW_INHERIT: uint32 = 14;
+export const DRAW_NOISE: uint32 = 16;
+export const DRAW_ROTATION_LIFE: uint32 = 21;
+export const DRAW_ROTATION_SPEED: uint32 = 22;
+export const DRAW_FRAME: uint32 = 23;
+export const DRAW_START_FRAME: uint32 = 24;
+export const DRAW_ROW: uint32 = 25;
+export const DRAW_LIFETIME_SPEED: uint32 = 27;
+export const DRAW_BIRTH: uint32 = 29;
+export const DRAW_SUB_EMITTER: uint32 = 30;
+export const DRAW_BURST_COUNT: uint32 = 43;
+// The renderer's and the texture sheet's flip proportions.
+export const DRAW_FLIP_U: uint32 = 31;
+export const DRAW_FLIP_V: uint32 = 32;
+
+const DEGREE: float32 = 0.017453292519943295;
 
 // One step's inputs, the same for every particle, as the vec4 rows a GL uniform block carries.
 // A count rides a float exactly below 2^24; a 32-bit word rides as two 16-bit halves.
 export struct SimParams {
 	// xyz scene gravity, w the step in seconds.
 	gravity: Vec4f;
-	// x strength, y shader scale (shaderNoiseScale), z influence when it is a constant.
+	// x strength, y shader scale (shaderNoiseScale), z influence when it is a constant, w the
+	// emitter's time over its duration.
 	turbulence: Vec4f;
 	// The turbulence field's NoiseDrift at the frame's TIME: its whole cells, then the rest.
 	driftCell: Vec4f;
 	driftFraction: Vec4f;
+	// The Noise module's NoiseDrift at its scroll so far.
+	noiseCell: Vec4f;
+	noiseFraction: Vec4f;
 	// x column stride, y capacity, z the spawns of the dispatch, w the counter of the alive list
 	// the step reads (the other list's is 3 - w).
 	counts: Vec4f;
 	// The spawns before the dispatch (xy) and the system's seed (zw), each as low and high halves.
 	words: Vec4f;
-	// The table rows of the system's curves (simTables.ms SimCurves).
+	// The table rows of the system's curves (simTables.ms SimCurves); start's x is the events the step
+	// records (gpuEvents.ms), its y the ribbons a newborn joins one of.
 	start: Vec4f;
-	startSize: Vec4f;
 	looks: Vec4f;
 	motion: Vec4f;
 	speedLooks: Vec4f;
-	// xyz the emitter in the simulation's space, w unused.
+	modules: Vec4f;
+	// xyz the emitter in the simulation's space, w the step's number for a draw made anew each step.
 	origin: Vec4f;
+	// xyz the velocity a particle inherits, w where the emitter's speed lies in lifetimeByEmitterSpeed's
+	// range.
+	emitter: Vec4f;
+	// Turns a direction of the other space into the simulation's, and back.
 	acrossX: Vec4f;
 	acrossY: Vec4f;
 	acrossZ: Vec4f;
+	backX: Vec4f;
+	backY: Vec4f;
+	backZ: Vec4f;
 }
 
 // What the app sets for one step; packed into SimParams by simParams.
 export struct SimStep {
 	gravity: Vec3f;
 	dt: float32;
-	// x strength, y shader scale, z influence; w unused.
+	// x strength, y shader scale, z influence, w the emitter's time over its duration.
 	turbulence: Vec4f;
 	// Godot's TIME for turbulence: the frame's total time.
 	turbulenceTime: float64;
 	// xyz the field's drift per second, w its random speed.
 	turbulenceSpeed: Vec4f;
+	// The Noise module's place in its field: the system's offset and its scroll so far.
+	noiseOffset: float64;
+	noiseScroll: float64;
 	spawns: StepSpawns;
 	systemSeed: uint32;
+	// The sum of the EVENT_ kinds a sub-emitter waits for, 0 without one.
+	events: int32;
+	// How many ribbons the system's trails join, 0 without ribbons.
+	ribbons: int32;
 	// The rows of the system's SimCurves.
 	start: Vec4f;
-	startSize: Vec4f;
 	looks: Vec4f;
 	motion: Vec4f;
 	speedLooks: Vec4f;
+	modules: Vec4f;
 	origin: Vec3f;
-	// From the space the system does not simulate in to the one it does.
+	stepIndex: uint32;
+	emitter: Vec4f;
+	// From the space the system does not simulate in to the one it does, and back.
 	across: AxisRows;
+	back: AxisRows;
 }
 
 // A cell of the column buffer and a word of a list, as a storage array's element.
@@ -101,25 +144,32 @@ export function simParams(
 	const drift: NoiseDrift = noiseDrift(
 		t * step.turbulenceSpeed.x, t * step.turbulenceSpeed.y, t * step.turbulenceSpeed.z, t * step.turbulenceSpeed.w,
 	);
+	const noise: NoiseDrift = noiseDrift(step.noiseOffset, 0.0, 0.0, step.noiseScroll);
 	return {
 		gravity: vec4f(step.gravity.x, step.gravity.y, step.gravity.z, step.dt),
-		turbulence: vec4f(step.turbulence.x, step.turbulence.y, step.turbulence.z, 0.0),
+		turbulence: step.turbulence,
 		driftCell: drift.cell,
 		driftFraction: drift.fraction,
+		noiseCell: noise.cell,
+		noiseFraction: noise.fraction,
 		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", spawnCount), readSlot as float32),
 		words: vec4f(
 			(spawnBase & 0xFFFF) as float32, (spawnBase >> 16) as float32,
 			(step.systemSeed & 0xFFFF) as float32, (step.systemSeed >> 16) as float32,
 		),
-		start: step.start,
-		startSize: step.startSize,
+		start: vec4f(step.events as float32, step.ribbons as float32, step.start.z, step.start.w),
 		looks: step.looks,
 		motion: step.motion,
 		speedLooks: step.speedLooks,
-		origin: vec4f(step.origin, 0.0),
+		modules: step.modules,
+		emitter: step.emitter,
+		origin: vec4f(step.origin, (step.stepIndex % SIM_COUNT_LIMIT) as float32),
 		acrossX: step.across.x,
 		acrossY: step.across.y,
 		acrossZ: step.across.z,
+		backX: step.back.x,
+		backY: step.back.y,
+		backZ: step.back.z,
 	};
 }
 
@@ -143,16 +193,35 @@ export struct SimParticle {
 	pending: float32;
 }
 
-// startLifetime, startSpeed, startSize and startColor of one particle, drawn at its cycle time.
+// startLifetime, startSpeed, startSize, startRotation and startColor of one particle, drawn at its
+// cycle time.
 export struct StartValues {
 	lifetime: float32;
 	speed: float32;
 	size: Vec3f;
+	rotation: Vec3f;
 	color: Vec4f;
+	// The emitter's arc and radius speeds at that time.
+	arcSpeed: float32;
+	radiusSpeed: float32;
+	// The share of the emitter's velocity it is born with.
+	inherit: float32;
+}
+
+export function inheriting(p: SimParticle, velocity: Vec3f, share: float32): SimParticle {
+	return {
+		position: p.position, velocity: p.velocity + scaled(velocity, share), move: p.move, age: p.age, lifetime: p.lifetime,
+		pending: p.pending,
+	};
+}
+
+// The spawns before the dispatch.
+export function spawnBase(s: SimParams): uint32 {
+	return count(s.words.x) | (count(s.words.y) << 16);
 }
 
 export function spawnSeed(s: SimParams, k: uint32): uint32 {
-	const base: uint32 = count(s.words.x) | (count(s.words.y) << 16);
+	const base: uint32 = spawnBase(s);
 	const seed: uint32 = count(s.words.z) | (count(s.words.w) << 16);
 	return mix(seed, base + k + 1);
 }
@@ -212,6 +281,15 @@ export function intoSimulation(s: SimParams, v: Vec3f, crosses: float32): Vec3f 
 		v.x * s.acrossX.x + v.y * s.acrossX.y + v.z * s.acrossX.z,
 		v.x * s.acrossY.x + v.y * s.acrossY.y + v.z * s.acrossY.z,
 		v.x * s.acrossZ.x + v.y * s.acrossZ.y + v.z * s.acrossZ.z,
+	);
+}
+
+// `v` of the simulation's space in the other one.
+export function outOfSimulation(s: SimParams, v: Vec3f): Vec3f {
+	return vec3f(
+		v.x * s.backX.x + v.y * s.backX.y + v.z * s.backX.z,
+		v.x * s.backY.x + v.y * s.backY.y + v.z * s.backY.z,
+		v.x * s.backZ.x + v.y * s.backZ.y + v.z * s.backZ.z,
 	);
 }
 
@@ -288,8 +366,81 @@ export function limited(velocity: Vec3f, animated: Vec3f, cap: Vec4f, dampen: fl
 	return velocity;
 }
 
+// What the Noise module gives a particle: a velocity set anew each step, radians a second about z
+// and a factor of its size.
+export struct NoisePush {
+	velocity: Vec3f;
+	spin: float32;
+	size: float32;
+}
+
+// The push of the field value `n`, already remapped, with the module's curves at the particle's age:
+// `strength` per axis, `position` the damped position amount, `spin` degrees a second, `grow`.
+export function noisePush(n: Vec3f, strength: Vec3f, position: float32, spin: float32, grow: float32): NoisePush {
+	return {
+		velocity: scaled(vec3f(n.x * strength.x, n.y * strength.y, n.z * strength.z), position),
+		spin: n.x * spin * DEGREE,
+		size: 1.0 + n.y * grow,
+	};
+}
+
+// -1 for the share `proportion` of particles that main.flipRotation turns the other way.
+export function rotationSign(seed: uint32, proportion: float32): float32 {
+	return unitDraw(seed, DRAW_FLIP) < proportion ? -1.0 : 1.0;
+}
+
+// The Euler angles after `dt` at `spin` radians a second, each angle integrated on its own as
+// Unity's AngularEulerIntegration.cs does (@09e812d).
+export function turned(rotation: Vec3f, spin: Vec3f, sign: float32, dt: float32): Vec3f {
+	return vec3f(
+		rotation.x + spin.x * sign * dt, rotation.y + spin.y * sign * dt, rotation.z + spin.z * sign * dt,
+	);
+}
+
+// The Texture Sheet Animation module: `mode` is (TextureSheetTimeMode's number, cycles, frames a
+// second, 1 when one row plays or 0); `tiles` is (across, down, the row or -1 for one drawn per
+// particle, 0); `speeds` is the range Speed mode reads, zw unused.
+export struct SheetRows {
+	mode: Vec4f;
+	tiles: Vec4f;
+	speeds: Vec4f;
+}
+
+// Where frameOverTime is read at normalized age `tN` of `cycles` cycles.
+export function sheetTime(tN: float32, cycles: float32): float32 {
+	return tN >= 1.0 ? 1.0 : fract(tN * cycles);
+}
+
+// a % b of whole numbers. Not a - floor(a / b) * b: a graphics card divides by a rounded reciprocal, and
+// a Radeon makes 12 / 12 less than 1.
+export function wrapped(a: float32, b: float32): float32 {
+	const whole = vec2u(vec2i(a as int32, b as int32));
+	return (whole.x % whole.y) as float32;
+}
+
+// The frame `seed` shows: `overTime` is frameOverTime at sheetTime, `start` startFrame, both
+// fractions of the frames that play. A frame starts just after its boundary: tN 1/16 of a 16-frame
+// sheet is still frame 0 (tests/unity/goldens/texture_sheet_4x4_wholesheet).
+export function sheetFrame(
+	sheet: SheetRows, seed: uint32, overTime: float32, start: float32, age: float32, speed: float32,
+): float32 {
+	const oneRow: boolean = sheet.mode.w == 1.0;
+	const frames: float32 = oneRow ? sheet.tiles.x : sheet.tiles.x * sheet.tiles.y;
+	let progress: float32 = overTime;
+	if (sheet.mode.x == 1.0) { progress = within(sheet.speeds.x, sheet.speeds.y, speed); }
+	if (sheet.mode.x == 2.0) { progress = fract(age * sheet.mode.z / frames); }
+	let index: float32 = ceil((start + progress) * frames) - 1.0;
+	if (index >= frames) { index = wrapped(index, frames); }
+	if (index < 0.0) { index = 0.0; }
+	if (!oneRow) { return index; }
+	const row: float32 = sheet.tiles.z < 0.0 ? floor(unitDraw(seed, DRAW_ROW) * sheet.tiles.y) : sheet.tiles.z;
+	return index + row * sheet.tiles.x;
+}
+
 // What a particle's modules give its move, evaluated at its age.
 export struct MoveValues {
+	// The share of the scene's gravity the particle feels.
+	gravity: float32;
 	// turbulence.influence in [0, 1].
 	influence: float32;
 	force: Vec3f;
@@ -298,7 +449,7 @@ export struct MoveValues {
 	speedScale: float32;
 	drag: float32;
 	dragBySpeed: float32;
-	// limited's cap, its w -1 when the module is off.
+	// limited's cap, its w -1 when the module is off and 2 for a cap per axis of the other space.
 	cap: Vec4f;
 	dampen: float32;
 }
@@ -311,12 +462,27 @@ function steered(v: Vec3f, toward: Vec3f, influence: float32): Vec3f {
 	);
 }
 
+// `v` after the particle's own force, then the share of gravity it feels: the first of the move, which
+// a step with fields (interactBlock.ms) splits to put them between and after the two.
+export function forced(v: Vec3f, m: MoveValues, dt: float32): Vec3f {
+	return v + scaled(m.force, dt);
+}
+
+export function fallen(v: Vec3f, s: SimParams, m: MoveValues, dt: float32): Vec3f {
+	const fall: float32 = m.gravity * dt;
+	return vec3f(v.x + s.gravity.x * fall, v.y + s.gravity.y * fall, v.z + s.gravity.z * fall);
+}
+
 // The move over the particle's step, in T0's order: force, gravity, drag, Godot's turbulence
 // (particle_process_material.cpp:1039-1062 @f62fdbde), the limit.
 export function moveParticle(p: SimParticle, s: SimParams, m: MoveValues): SimParticle {
 	const dt: float32 = particleStep(p, s);
-	const pushed: Vec3f = p.velocity + scaled(m.force, dt);
-	let v: Vec3f = vec3f(pushed.x + s.gravity.x * dt, pushed.y + s.gravity.y * dt, pushed.z + s.gravity.z * dt);
+	return settled(p, s, m, fallen(forced(p.velocity, m, dt), s, m, dt), dt);
+}
+
+// The rest of the move, from the velocity `pushed` its forces left.
+export function settled(p: SimParticle, s: SimParams, m: MoveValues, pushed: Vec3f, dt: float32): SimParticle {
+	let v: Vec3f = pushed;
 	if (m.drag > 0.0) { v = dragged(v, m.drag, m.dragBySpeed, dt); }
 	let animated: Vec3f = m.animated;
 	if (m.influence > 0.0) {
@@ -325,7 +491,18 @@ export function moveParticle(p: SimParticle, s: SimParams, m: MoveValues): SimPa
 		v = steered(v, toward, m.influence);
 		animated = steered(animated, toward, m.influence);
 	}
-	if (m.cap.w >= 0.0) { v = limited(v, animated, m.cap, m.dampen, dt); }
+	if (m.cap.w >= 0.0) {
+		let along: Vec3f = v;
+		let beside: Vec3f = animated;
+		let cap: Vec4f = m.cap;
+		if (cap.w == 2.0) {
+			along = outOfSimulation(s, v);
+			beside = outOfSimulation(s, animated);
+			cap.w = 1.0;
+		}
+		v = limited(along, beside, cap, m.dampen, dt);
+		if (m.cap.w == 2.0) { v = intoSimulation(s, v, 1.0); }
+	}
 	const move: Vec3f = v + animated;
 	return {
 		position: p.position + scaled(move, m.speedScale * dt),

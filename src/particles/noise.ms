@@ -154,13 +154,39 @@ export function noise4(p: Vec4f, drift: NoiseDrift): float32 {
 }
 
 // `noise_3x`: three decorrelated samples, one sheet per salt.
-export function noise3(p: Vec4f, drift: NoiseDrift): Vec3 {
+export function noise3(p: Vec4f, drift: NoiseDrift): Vec3f {
 	const s: Vec4f = skewed(p, drift);
-	return vec3(
-		noiseSkewed(s, drift, 0),
-		noiseSkewed(s, drift, SHEET_SALT_1),
-		noiseSkewed(s, drift, SHEET_SALT_2),
-	);
+	let v: Vec3f = vec3f(0.0, 0.0, 0.0);
+	for (let i: int32 = 0; i < 3; i++) {
+		const n: float32 = noiseSkewed(s, drift, i == 0 ? 0 : (i == 1 ? SHEET_SALT_1 : SHEET_SALT_2));
+		if (i == 0) { v.x = n; } else if (i == 1) { v.y = n; } else { v.z = n; }
+	}
+	return v;
+}
+
+// The Noise module's field at `p`: `octaves` is (frequency, count, multiplier, scale), each octave
+// `multiplier` times weaker and `scale` times finer than the last, and the sum is their weighted
+// mean. `quality` is NoiseQuality's number: Low has one component, Medium two, High three.
+export function noiseField(p: Vec3f, octaves: Vec4f, quality: float32, drift: NoiseDrift): Vec3f {
+	let sum: Vec3f = vec3f(0.0, 0.0, 0.0);
+	let amplitude: float32 = 1.0;
+	let frequency: float32 = octaves.x;
+	let total: float32 = 0.0;
+	const count: int32 = octaves.y as int32;
+	for (let o: int32 = 0; o < count; o++) {
+		const v: Vec3f = noise3(vec4f(p.x * frequency, p.y * frequency, p.z * frequency, 0.0), drift);
+		sum = vec3f(sum.x + v.x * amplitude, sum.y + v.y * amplitude, sum.z + v.z * amplitude);
+		total = total + amplitude;
+		amplitude = amplitude * octaves.z;
+		frequency = frequency * octaves.w;
+	}
+	if (total > 0.0) {
+		const k: float32 = 1.0 / total;
+		sum = vec3f(sum.x * k, sum.y * k, sum.z * k);
+	}
+	if (quality == 0.0) { return vec3f(sum.x, sum.x, sum.x); }
+	if (quality == 1.0) { return vec3f(sum.x, sum.y, sum.x); }
+	return sum;
 }
 
 @inline function sameCell(a: Vec4f, b: Vec4f): boolean {
@@ -178,10 +204,11 @@ function sheetSamples(p: Vec4f, a: Vec4f, b: Vec4f, e: float32, drift: NoiseDrif
 	const s3: Vec4f = skewed(vec4f(p.x - b.x * e, p.y - b.y * e, p.z - b.z * e, p.w), drift);
 	const cell: Vec4f = cellOf(s0);
 	if (!sameCell(cellOf(s1), cell) || !sameCell(cellOf(s2), cell) || !sameCell(cellOf(s3), cell)) {
-		return vec4f(
-			noiseSkewed(s0, drift, salt), noiseSkewed(s1, drift, salt),
-			noiseSkewed(s2, drift, salt), noiseSkewed(s3, drift, salt),
-		);
+		let v: float32[4] = [0.0, 0.0, 0.0, 0.0];
+		for (let k: int32 = 0; k < 4; k++) {
+			v[k] = noiseSkewed(k == 0 ? s0 : (k == 1 ? s1 : (k == 2 ? s2 : s3)), drift, salt);
+		}
+		return vec4f(v[0], v[1], v[2], v[3]);
 	}
 	// Flat arrays, because the C compiler vectorizes the loops over them.
 	let gx: float32[16] = [0.0];
@@ -226,12 +253,18 @@ export function curlNoise(p: Vec4f, c: float32, drift: NoiseDrift): Vec3f {
 	const alongX: Vec4f = vec4f(1.0, 0.0, 0.0, 0.0);
 	const alongY: Vec4f = vec4f(0.0, 1.0, 0.0, 0.0);
 	const alongZ: Vec4f = vec4f(0.0, 0.0, 1.0, 0.0);
-	const first: Vec4f = sheetSamples(p, alongY, alongZ, e, drift, 0);
-	const second: Vec4f = sheetSamples(p, alongX, alongZ, e, drift, SHEET_SALT_1);
-	const third: Vec4f = sheetSamples(p, alongX, alongY, e, drift, SHEET_SALT_2);
-	const x: float32 = (third.z - third.w) - (second.z - second.w);
-	const y: float32 = (first.z - first.w) - (third.x - third.y);
-	const z: float32 = (second.x - second.y) - (first.x - first.y);
+	let sheets: float32[12] = [0.0];
+	// A loop, because a shader compiler inlines each call: three would make its program three times as long.
+	for (let i: int32 = 0; i < 3; i++) {
+		const v: Vec4f = sheetSamples(
+			p, i == 0 ? alongY : alongX, i == 2 ? alongY : alongZ, e, drift, i == 0 ? 0 : (i == 1 ? SHEET_SALT_1 : SHEET_SALT_2),
+		);
+		sheets[i * 4] = v.x - v.y;
+		sheets[i * 4 + 1] = v.z - v.w;
+	}
+	const x: float32 = sheets[9] - sheets[5];
+	const y: float32 = sheets[1] - sheets[8];
+	const z: float32 = sheets[4] - sheets[0];
 	const length: float32 = sqrt(x * x + y * y + z * z);
 	if (!(length > 0.0)) { return vec3f(0.0, 0.0, 0.0); }
 	return vec3f(x / length, y / length, z / length);

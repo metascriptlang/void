@@ -80,7 +80,8 @@ function modeValue(
 		u = x > 1.0 ? 2.0 - x : x;
 	}
 	if (mode == MODE_BURST_SPREAD) { u = steps > 0.0 ? index / steps : 0.0; }
-	if (spread > 0.0) { u = floor(u / spread) * spread; }
+	// A share on a step belongs to it on both targets, whichever way the quotient rounds.
+	if (spread > 0.0) { u = floor(u / spread + 0.00001) * spread; }
 	return u;
 }
 

@@ -7,6 +7,7 @@ import {
 	MinMaxCurve, MinMaxGradient, ParticleColor, AnimationCurve, WHITE,
 	constantCurve, constantColor, curveOf, linearCurve, key,
 } from "./curve";
+import { Texture3d, Vec4f } from "../shader/std";
 
 export struct Range {
 	min: float32;
@@ -261,6 +262,59 @@ export struct ExternalForcesModule {
 	influenceMask: uint32;
 }
 
+// A 3D texture the app places in the simulation space: the box it fills, scaled, turned in the Shape
+// module's order and moved. The vector field's texels hold a vector in xyz; the distance field's x
+// holds the distance to the surface over the box's longest side, negative inside.
+export struct ParticleVolume {
+	texture: Texture3d;
+	position: Vec3;
+	rotation: Vec3;
+	scale: Vec3;
+}
+
+// The volume of a system whose app placed none.
+export function noVolume(): ParticleVolume {
+	const unit: Vec3 = vec3(1.0, 1.0, 1.0);
+	return {
+		texture: { width: 0, height: 0, depth: 0, texels: [] }, position: vec3(0.0, 0.0, 0.0),
+		rotation: vec3(0.0, 0.0, 0.0), scale: unit,
+	};
+}
+
+// VFX Graph's Vector Field Force over ParticleSystem.vectorField. A relative force draws the velocity
+// to the field's value at `drag` a second, an absolute one adds it.
+export struct VectorFieldModule {
+	enabled: boolean;
+	intensity: float32;
+	relative: boolean;
+	drag: float32;
+	// Texels from 0 to 1 that stand for -1 to 1.
+	unsignedNormalized: boolean;
+	// Nothing is felt outside the box; otherwise the texture repeats.
+	closed: boolean;
+	conserveMagnitude: boolean;
+}
+
+// VFX Graph's Conform to Sphere, in the simulation space.
+export struct ConformToSphereModule {
+	enabled: boolean;
+	center: Vec3;
+	radius: float32;
+	attractionSpeed: float32;
+	attractionForce: float32;
+	stickDistance: float32;
+	stickForce: float32;
+}
+
+// VFX Graph's Conform to Signed Distance Field, over ParticleSystem.distanceField.
+export struct ConformToSdfModule {
+	enabled: boolean;
+	attractionSpeed: float32;
+	attractionForce: float32;
+	stickDistance: float32;
+	stickForce: float32;
+}
+
 // ---- appearance over lifetime and by speed ----
 
 export struct ColorOverLifetimeModule {
@@ -411,6 +465,15 @@ export struct ParticleCollider {
 	layer: int32;
 }
 
+// VFX Graph's collider mode: particles stay out of a distance field's inside, or in it.
+export enum SdfCollision {
+	None,
+	Solid,
+	Inverted,
+}
+
+// `sdf` collides with ParticleSystem.distanceField, `depth` with what the camera drew, its surfaces
+// `depthThickness` deep or, below 0, without a far side. Both take this module's response.
 export struct CollisionModule {
 	enabled: boolean;
 	collisionType: CollisionType;
@@ -424,6 +487,9 @@ export struct CollisionModule {
 	radiusScale: float32;
 	collidesWith: uint32;
 	sendCollisionMessages: boolean;
+	sdf: SdfCollision;
+	depth: boolean;
+	depthThickness: float32;
 }
 
 export enum TriggerAction {
@@ -661,6 +727,12 @@ export enum SimTarget {
 	Gpu,
 }
 
+// One use of an app's own module (particleModule.ms), its values read by the module as `a` to `d`.
+export struct ModuleUse {
+	module: int32;
+	values: Vec4f[4];
+}
+
 export struct ParticleSystemAsset {
 	simTarget: SimTarget;
 	main: MainModule;
@@ -672,6 +744,9 @@ export struct ParticleSystemAsset {
 	lifetimeByEmitterSpeed: LifetimeByEmitterSpeedModule;
 	forceOverLifetime: ForceOverLifetimeModule;
 	externalForces: ExternalForcesModule;
+	vectorField: VectorFieldModule;
+	conformToSphere: ConformToSphereModule;
+	conformToSdf: ConformToSdfModule;
 	colorOverLifetime: ColorOverLifetimeModule;
 	colorBySpeed: ColorBySpeedModule;
 	sizeOverLifetime: SizeOverLifetimeModule;
@@ -689,6 +764,8 @@ export struct ParticleSystemAsset {
 	lights: LightsModule;
 	trails: TrailModule;
 	customData: CustomDataModule;
+	// Run in this order, after every module above.
+	modules: Vec<ModuleUse>;
 	renderer: RendererModule;
 	// Godot's PARTICLE_FLAG_DISABLE_Z: the integrator keeps z at zero, for void2d.
 	space2D: boolean;
@@ -773,6 +850,17 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 			randomized: false,
 		},
 		externalForces: { enabled: false, multiplier: one(), influenceMask: 0xFFFFFFFF },
+		vectorField: {
+			enabled: false, intensity: 1.0, relative: true, drag: 1.0, unsignedNormalized: true, closed: false,
+			conserveMagnitude: false,
+		},
+		conformToSphere: {
+			enabled: false, center: vec3(0.0, 0.0, 0.0), radius: 1.0, attractionSpeed: 5.0, attractionForce: 20.0,
+			stickDistance: 0.1, stickForce: 50.0,
+		},
+		conformToSdf: {
+			enabled: false, attractionSpeed: 5.0, attractionForce: 20.0, stickDistance: 0.1, stickForce: 50.0,
+		},
 		colorOverLifetime: { enabled: false, color: constantColor(WHITE) },
 		colorBySpeed: { enabled: false, color: constantColor(WHITE), range: unitRange() },
 		sizeOverLifetime: {
@@ -810,7 +898,7 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 			enabled: false, collisionType: CollisionType.Planes, mode: CollisionMode.Collision3D,
 			planes: [], dampen: zero(), bounce: one(), lifetimeLoss: zero(), minKillSpeed: 0.0,
 			maxKillSpeed: 10000.0, radiusScale: 1.0, collidesWith: 0xFFFFFFFF,
-			sendCollisionMessages: false,
+			sendCollisionMessages: false, sdf: SdfCollision.None, depth: false, depthThickness: -1.0,
 		},
 		trigger: {
 			enabled: false, inside: TriggerAction.Kill, outside: TriggerAction.Ignore,
@@ -840,6 +928,7 @@ export function defaults(this typeof ParticleSystemAsset): ParticleSystemAsset {
 			attachRibbonsToTransform: false,
 		},
 		customData: { enabled: false, first: disabledStream(), second: disabledStream() },
+		modules: [],
 		renderer: {
 			renderMode: RenderMode.Billboard, alignment: RenderAlignment.View,
 			sortMode: ParticleSortMode.None, sortingFudge: 0.0, sortingOrder: 0,
