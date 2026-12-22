@@ -14,7 +14,8 @@ import { AtlasTile } from "../../src/void3d/billboard";
 import { Vec3, translation, vec3 } from "../../src/math/math3d";
 import { env } from "std/process";
 import { Column, SimStep, Word } from "../../src/particles/simBlocks";
-import { noCurves } from "../../src/particles/simTables";
+import { SimCurves, simCurves } from "../../src/particles/simTables";
+import { compileCurves } from "../../src/particles/compiled";
 import { pointSpawns } from "../../src/test/particleSpawns";
 import { shaderNoiseScale } from "../../src/particles/noise";
 import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../../src/particles/system";
@@ -141,22 +142,29 @@ const rowProgram = shaderProgramRegister(rowDrawModule, rowLayout());
 // BENCH_TURBULENCE=0 runs the torch without turbulence on both targets.
 const TURBULENT: boolean = env.get("BENCH_TURBULENCE") != "0";
 
+function rowsOf(a: ParticleSystemAsset): SimCurves {
+	const compiled = compileCurves(a);
+	if (!compiled.ok) { throw new Error("benchParticlesTarget: curves refused"); }
+	const rows = simCurves(a, compiled.value);
+	if (!rows.ok) { throw new Error(`benchParticlesTarget: ${rows.error}`); }
+	return rows.value;
+}
+
+const torchRows: SimCurves = rowsOf(torchAsset(256));
+
 function torch(time: float64, spawn: uint32): SimStep {
 	return {
 		gravity: vec3f(0.0, -0.5, 0.0),
 		dt: STEP,
-		speed: 1.5,
 		turbulence: vec4f(1.0, shaderNoiseScale(9.0), (TURBULENT ? 0.6 : 0.0) as float32, 0.0),
 		turbulenceTime: time,
 		turbulenceSpeed: vec4f(0.3, 0.1, 0.2, 0.2),
-		lifetimeMin: 1.0,
-		lifetimeMax: 1.0,
 		spawns: pointSpawns(vec3f(0.0, 0.0, 0.0), spawn, STEP, STEP / ((spawn + 1) as float32)),
 		systemSeed: 0xC0FFEE,
-		startSize: vec3f(1.0, 1.0, 1.0),
-		startColor: vec4f(1.0, 1.0, 1.0, 1.0),
-		looks: noCurves().looks,
-		motion: noCurves().motion,
+		start: torchRows.start,
+		startSize: torchRows.startSize,
+		looks: torchRows.looks,
+		motion: torchRows.motion,
 	};
 }
 
@@ -278,7 +286,7 @@ function drawCpu(arms: Vec<CpuArm>): void {
 function stepAll(ref arms: Vec<GpuArm>): void {
 	for (let i = 0; i < arms.length; i++) {
 		let arm = arms[i];
-		stepGpu(arm.sim, torch(arm.time, arm.spawn), noCurves().tables);
+		stepGpu(arm.sim, torch(arm.time, arm.spawn), torchRows);
 		arm.time = arm.time + (STEP as float64);
 		arms[i] = arm;
 	}

@@ -5,7 +5,10 @@
 import { AGE, LIFETIME, PARTICLE_COLUMNS, POS_X, POS_Y, POS_Z } from "../particles/system";
 import { ColumnsBindings, particleColumnsVs } from "../void3d/particleColumns";
 import { Column, SimStep } from "../particles/simBlocks";
-import { noCurves } from "../particles/simTables";
+import { SimCurves, simCurves } from "../particles/simTables";
+import { ParticleSystemAsset } from "../particles/asset";
+import { compileCurves } from "../particles/compiled";
+import { constantCurve } from "../particles/curve";
 import { mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
 import { pointSpawns } from "./particleSpawns";
 
@@ -39,22 +42,32 @@ test "an instance is drawn at the columns of its slot, fading over its lifetime"
 	assert Math.abs(third.particleColor.w - 0.6) < 0.000001 && third.particleColor.x == 1.0;
 }
 
+function stillRows(): SimCurves {
+	let a = ParticleSystemAsset.defaults();
+	a.main.startLifetime = constantCurve(0.5);
+	a.main.startSpeed = constantCurve(0.0);
+	const compiled = compileCurves(a);
+	if (!compiled.ok) { throw new Error("particleColumnsCheck: curves refused"); }
+	const rows = simCurves(a, compiled.value);
+	if (!rows.ok) { throw new Error(`particleColumnsCheck: ${rows.error}`); }
+	return rows.value;
+}
+
+const rows: SimCurves = stillRows();
+
 function still(spawnCount: uint32): SimStep {
 	return {
 		gravity: vec3f(0.0, 0.0, 0.0),
 		dt: STEP,
-		speed: 0.0,
 		turbulence: vec4f(0.0, 1.0, 0.0, 0.0),
 		turbulenceTime: 0.0,
 		turbulenceSpeed: vec4f(0.0, 0.0, 0.0, 0.0),
-		lifetimeMin: 0.5,
-		lifetimeMax: 0.5,
 		spawns: pointSpawns(vec3f(0.0, 0.0, 0.0), spawnCount, STEP, 0.0),
 		systemSeed: 7,
-		startSize: vec3f(1.0, 1.0, 1.0),
-		startColor: vec4f(1.0, 1.0, 1.0, 1.0),
-		looks: noCurves().looks,
-		motion: noCurves().motion,
+		start: rows.start,
+		startSize: rows.startSize,
+		looks: rows.looks,
+		motion: rows.motion,
 	};
 }
 
@@ -120,7 +133,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		defer doorShutdown();
 		let sim = GpuSimState.create(256);
 		defer sim.destroy();
-		for (let n = 0; n < steps; n++) { stepGpu(sim, still(n < spawnSteps ? 8 : 0), noCurves().tables); }
+		for (let n = 0; n < steps; n++) { stepGpu(sim, still(n < spawnSteps ? 8 : 0), rows); }
 		const target = RenderTarget.allocate(SIZE, SIZE, PixelFormat.Rgba8, false);
 		defer target.close();
 		const layout = layoutOf([target.asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);

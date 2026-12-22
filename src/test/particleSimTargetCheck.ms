@@ -3,7 +3,8 @@
 // records the choice, the CPU when no device is set up.
 
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../particles/asset";
-import { AnimationCurve, constantCurve, curveOf, key } from "../particles/curve";
+import { AnimationCurve, GradientKind, constantCurve, curveOf, key, twoConstants, twoCurves } from "../particles/curve";
+import { CompiledCurves, compileCurves } from "../particles/compiled";
 import { ParticleSystem, ParticleSystemError } from "../particles/system";
 import {
 	GPU_SIM_MIN_CAPACITY, SimTargetError, SimTargetFacts, chooseSimTarget, gpuBlocksGap, gpuSimGap,
@@ -18,6 +19,14 @@ function chosen(f: SimTargetFacts): string {
 	if (!r.ok) { return r.error == SimTargetError.GpuWithoutCompute ? "no compute" : "cannot run"; }
 	return r.value == SimTarget.Gpu ? "gpu" : "cpu";
 }
+
+function curvesOf(a: ParticleSystemAsset): CompiledCurves {
+	const c = compileCurves(a);
+	if (!c.ok) { throw new Error(`particleSimTargetCheck: curves ${c.error}`); }
+	return c.value;
+}
+
+function gapOf(a: ParticleSystemAsset): string { return gpuBlocksGap(a, curvesOf(a)); }
 
 // A torch made only of what the GPU blocks run.
 function torch(): ParticleSystemAsset {
@@ -56,24 +65,24 @@ test "Auto stays on the CPU on a backend whose GPU target is unproven, and a for
 
 test "the gap names the first part the GPU blocks do not run" {
 	let a = torch();
-	assert gpuBlocksGap(a) == "" && gpuSimGap(a) == "";
+	assert gapOf(a) == "" && gpuSimGap(a, curvesOf(a)) == "";
 	a.colorBySpeed.enabled = true;
-	assert gpuBlocksGap(a) == "colorBySpeed";
+	assert gapOf(a) == "colorBySpeed";
 	let emitting = torch();
 	emitting.main.startDelay = constantCurve(0.5);
 	emitting.main.simulationSpeed = 2.0;
 	emitting.emission.rateOverDistance = constantCurve(3.0);
 	emitting.emission.bursts = [{ time: 0.0, count: constantCurve(8.0), cycleCount: 1, repeatInterval: 0.01, probability: 1.0 }];
 	emitting.shape = { ...emitting.shape, enabled: true, shapeType: ShapeType.Cone, radius: 0.5 };
-	assert gpuBlocksGap(emitting) == "";
+	assert gapOf(emitting) == "";
 	emitting.shape.arcSpeed = curveOf(1.0, { keys: [key(0.0, 0.0), key(1.0, 1.0)] });
-	assert gpuBlocksGap(emitting) == "shape.arcSpeed over a curve";
+	assert gapOf(emitting) == "shape.arcSpeed over a curve";
 	let sorted = torch();
 	sorted.renderer.sortMode = ParticleSortMode.Distance;
-	assert gpuBlocksGap(sorted).startsWith("renderer.sortMode");
+	assert gapOf(sorted).startsWith("renderer.sortMode");
 	let local = torch();
 	local.main.simulationSpace = SimulationSpace.Local;
-	assert gpuBlocksGap(local).startsWith("main.simulationSpace");
+	assert gapOf(local).startsWith("main.simulationSpace");
 }
 
 test "size, colour and turbulence's influence over lifetime run on the GPU while their curves fit the GPU table" {
@@ -86,20 +95,35 @@ test "size, colour and turbulence's influence over lifetime run on the GPU while
 	a.forceOverLifetime.enabled = true;
 	a.forceOverLifetime.space = SimulationSpace.World;
 	a.forceOverLifetime.y = constantCurve(2.4);
-	assert gpuBlocksGap(a) == "";
+	assert gapOf(a) == "";
 	a.forceOverLifetime.randomized = true;
-	assert gpuBlocksGap(a) == "forceOverLifetime.randomized";
+	assert gapOf(a) == "forceOverLifetime.randomized";
 	a.forceOverLifetime.randomized = false;
 	a.forceOverLifetime.space = SimulationSpace.Local;
-	assert gpuBlocksGap(a) == "forceOverLifetime in local space";
+	assert gapOf(a) == "forceOverLifetime in local space";
 	a.forceOverLifetime.space = SimulationSpace.World;
-	a.main.startSizeY = curveOf(1.0, { keys: [key(0.0, 0.0), key(1.0, 1.0)] });
-	assert gpuBlocksGap(a) == "main.startSize other than constants";
-	a.main.startSizeY = constantCurve(0.5);
 	let long: AnimationCurve = { keys: [] };
 	for (let k = 0; k < 80; k++) { long.keys.push(key((k as float32) / 79.0, (k % 2) as float32)); }
 	a.sizeOverLifetime.x = curveOf(1.0, long);
-	assert gpuBlocksGap(a).startsWith("the curves the GPU runs need ");
+	assert gapOf(a).startsWith("the curves the GPU runs need ");
+}
+
+test "start values over the cycle run on the GPU while they fit its table; a start rotation waits for a draw that turns" {
+	let a = torch();
+	const ramp: AnimationCurve = { keys: [key(0.0, 0.2), key(1.0, 1.0)] };
+	a.main.startLifetime = twoCurves(2.0, ramp, ramp);
+	a.main.startSpeed = twoConstants(0.5, 3.0);
+	a.main.startSize3D = true;
+	a.main.startSizeY = curveOf(1.0, ramp);
+	a.main.startColor = { ...a.main.startColor, mode: GradientKind.TwoColors };
+	assert gapOf(a) == "";
+	a.main.startRotationZ = twoConstants(0.0, 3.0);
+	assert gapOf(a) == "main.startRotation";
+	a.main.startRotationZ = constantCurve(0.0);
+	let long: AnimationCurve = { keys: [] };
+	for (let k = 0; k < 80; k++) { long.keys.push(key((k as float32) / 79.0, 1.0)); }
+	a.main.startSpeed = curveOf(1.0, long);
+	assert gapOf(a).startsWith("the curves the GPU runs need ");
 }
 
 test "create records the choice: the CPU under Auto with no device, Gpu refused without compute" {

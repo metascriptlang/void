@@ -6,12 +6,12 @@
 
 import { CpuSimState, loadParticle, stepCpu } from "../particles/cpuExecutor";
 import { SimStep } from "../particles/simBlocks";
-import { SimCurves, noCurves, simCurves } from "../particles/simTables";
+import { SimCurves, simCurves } from "../particles/simTables";
 import { ParticleSystemAsset, SimulationSpace } from "../particles/asset";
 import { CompiledCurves, compileCurves } from "../particles/compiled";
 import {
-	CurveKey, GradientKind, constantCurve, GradientMode, MinMaxGradient, ParticleColorSpace, WeightedMode, curveOf, key, rgbaColor,
-	twoCurves,
+	CurveKey, GradientKind, constantColor, constantCurve, GradientMode, MinMaxGradient, ParticleColorSpace, WeightedMode, curveOf,
+	key, rgbaColor, twoConstants, twoCurves,
 } from "../particles/curve";
 import { shaderNoiseScale } from "../particles/noise";
 import { vec3f, vec4f } from "../shader/std";
@@ -19,22 +19,19 @@ import { pointSpawns } from "./particleSpawns";
 
 const STEP: float32 = 1.0 / 60.0;
 
-function torch(spawnCount: uint32, influence: float32, time: float64): SimStep {
+function torch(spawnCount: uint32, influence: float32, time: float64, curves: SimCurves): SimStep {
 	return {
 		gravity: vec3f(0.0, -9.81, 0.0),
 		dt: STEP,
-		speed: 1.5,
 		turbulence: vec4f(1.0, shaderNoiseScale(9.0), influence, 0.0),
 		turbulenceTime: time,
 		turbulenceSpeed: vec4f(0.3, 0.1, 0.2, 0.2),
-		lifetimeMin: 0.4,
-		lifetimeMax: 1.2,
 		spawns: pointSpawns(vec3f(0.5, 1.0, -2.0), spawnCount, STEP, STEP / ((spawnCount + 1) as float32)),
 		systemSeed: 0xC0FFEE,
-		startSize: vec3f(1.0, 1.0, 1.0),
-		startColor: vec4f(1.0, 1.0, 1.0, 1.0),
-		looks: noCurves().looks,
-		motion: noCurves().motion,
+		start: curves.start,
+		startSize: curves.startSize,
+		looks: curves.looks,
+		motion: curves.motion,
 	};
 }
 
@@ -50,14 +47,27 @@ function simCurvesOf(a: ParticleSystemAsset, c: CompiledCurves): SimCurves {
 	return l.value;
 }
 
+function started(): ParticleSystemAsset {
+	let a = ParticleSystemAsset.defaults();
+	a.main.startLifetime = twoConstants(0.4, 1.2);
+	a.main.startSpeed = constantCurve(1.5);
+	return a;
+}
+
 // Looks off: the start size and colour stay.
-const plain: ParticleSystemAsset = ParticleSystemAsset.defaults();
+const plain: ParticleSystemAsset = started();
 const plainCurves: CompiledCurves = curvesOf(plain);
+const plainRows: SimCurves = simCurvesOf(plain, plainCurves);
 
 // Size and colour over lifetime through every kind of segment and gradient the table carries: two
 // curves per axis with a step and a weighted key, two gradients blended in linear and Oklab.
 function looked(): ParticleSystemAsset {
-	let a = ParticleSystemAsset.defaults();
+	let a = started();
+	a.main.startSize3D = true;
+	a.main.startSizeX = constantCurve(0.5);
+	a.main.startSizeY = twoConstants(-0.2, 0.75);
+	a.main.startSizeZ = constantCurve(1.25);
+	a.main.startColor = constantColor(rgbaColor(0.9, 0.8, 0.7, 0.6));
 	const weighted: CurveKey = {
 		...key(0.6, 0.4), inSlope: -1.5, outSlope: -1.5, weightedMode: WeightedMode.Both, inWeight: 0.7, outWeight: 0.2,
 	};
@@ -93,17 +103,17 @@ function looked(): ParticleSystemAsset {
 
 test "the CPU target spawns into free slots, drops what does not fit and frees the dead" {
 	let sim = CpuSimState.create(64);
-	stepCpu(sim, torch(40, 0.0, 0.0), plain, plainCurves);
+	stepCpu(sim, torch(40, 0.0, 0.0, plainRows), plain, plainCurves);
 	assert sim.count == 40;
-	stepCpu(sim, torch(40, 0.0, 0.0), plain, plainCurves);
+	stepCpu(sim, torch(40, 0.0, 0.0, plainRows), plain, plainCurves);
 	assert sim.count == 64 && sim.spawned == 80;
-	for (let n = 0; n < 90; n++) { stepCpu(sim, torch(0, 0.0, 0.0), plain, plainCurves); }
+	for (let n = 0; n < 90; n++) { stepCpu(sim, torch(0, 0.0, 0.0, plainRows), plain, plainCurves); }
 	assert sim.count == 0;
 }
 
 test "a newborn moves only for the part of the step after its birth" {
 	let sim = CpuSimState.create(8);
-	let step = torch(1, 0.0, 0.0);
+	let step = torch(1, 0.0, 0.0, plainRows);
 	step.spawns = pointSpawns(vec3f(0.5, 1.0, -2.0), 1, STEP * 0.25, 0.0);
 	stepCpu(sim, step, plain, plainCurves);
 	const p = loadParticle(sim, 0);
@@ -113,13 +123,14 @@ test "a newborn moves only for the part of the step after its birth" {
 
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import {
-		GpuSimState, COUNT_DEAD, UpdateBindings, stepGpu, tableMinMaxCurve, tableMinMaxGradient,
+		GpuSimState, COUNT_DEAD, StepBindings, stepGpu, tableMinMaxCurve, tableMinMaxGradient,
 	} from "../particles/gpuExecutor";
 	import {
-		AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y, SIZE_Z, VEL_X,
-		VEL_Y, VEL_Z,
+		AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y, SIZE_Z, START_A,
+		START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z,
 	} from "../particles/columns";
 	import { simParams } from "../particles/simBlocks";
+	import { spawnTable } from "../particles/spawnRun";
 	import { bitcastU32toF32 } from "../shader/std";
 	import { doorReadBuffer, doorShutdown, doorSubmitFrame } from "../gpu/doorGpu";
 	import { PARTICLE_COLUMNS } from "../particles/columns";
@@ -128,7 +139,6 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	} from "../particles/system";
 	import { EffectInstance, playEffect, updateEffect } from "../particles/effect";
 	import { ShapeMultiModeValue, ShapeType, SimTarget } from "../particles/asset";
-	import { twoConstants } from "../particles/curve";
 	import { identity, rotationY, translation, vec3 } from "../math/math3d";
 
 	when (macos) {
@@ -264,7 +274,8 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		for (let k = 0; k < alive; k++) {
 			const slot = list[k] as int32;
 			cpu.seeds[k] = seeds[slot];
-			for (const c of [POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, AGE, LIFETIME, PENDING, SIZE_X, SIZE_Y, SIZE_Z, COLOR_R, COLOR_G, COLOR_B, COLOR_A]) {
+			for (const c of [POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, AGE, LIFETIME, PENDING, SIZE_X, SIZE_Y, SIZE_Z, COLOR_R, COLOR_G, COLOR_B, COLOR_A,
+				START_SIZE_X, START_SIZE_Y, START_SIZE_Z, START_R, START_G, START_B, START_A]) {
 				cpu.columns[c * cpu.stride + k] = bitcastU32toF32(columns[c * gpu.stride + slot]);
 			}
 		}
@@ -278,8 +289,8 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		let gpu = GpuSimState.create(4096);
 		let cpu = CpuSimState.create(4096);
 		for (let n = 0; n < 90; n++) {
-			const step = torch(n < 60 ? 70 : 0, 0.0, ((n as float32) * STEP) as float64);
-			stepGpu(gpu, step, noCurves().tables);
+			const step = torch(n < 60 ? 70 : 0, 0.0, ((n as float32) * STEP) as float64, plainRows);
+			stepGpu(gpu, step, plainRows);
 			stepCpu(cpu, step, plain, plainCurves);
 		}
 		doorSubmitFrame();
@@ -292,15 +303,25 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		doorShutdown();
 	}
 
-	// An emitter with a delay, bursts, a rate and a distance rate, its shape turned and scaled.
+	// An emitter with a delay, bursts, a rate and a distance rate, its shape turned and scaled, whose
+	// start values run over the cycle and between two curves or gradients.
 	function emitting(shapeType: ShapeType, simTarget: SimTarget): ParticleSystemAsset {
 		let a = ParticleSystemAsset.defaults();
 		a.simTarget = simTarget;
 		a.main.maxParticles = 4096;
 		a.main.duration = 0.4;
 		a.main.startDelay = constantCurve(0.03);
-		a.main.startSpeed = constantCurve(2.0);
-		a.main.startLifetime = twoConstants(0.5, 1.1);
+		a.main.startSpeed = twoCurves(2.0, { keys: [key(0.0, 0.5), key(1.0, 0.9)] }, { keys: [key(0.0, 1.0), key(1.0, 1.4)] });
+		a.main.startLifetime = twoCurves(1.1, { keys: [key(0.0, 0.5), key(1.0, 0.7)] }, { keys: [key(0.2, 0.8), key(0.8, 1.0)] });
+		a.main.startSize3D = true;
+		a.main.startSizeX = curveOf(0.5, { keys: [key(0.0, 0.2), key(0.6, 1.0), key(1.0, 0.4)] });
+		a.main.startSizeY = twoConstants(0.3, 0.9);
+		a.main.startSizeZ = twoConstants(-0.4, 0.6);
+		a.main.startColor = looked().colorOverLifetime.color;
+		a.sizeOverLifetime.enabled = true;
+		a.sizeOverLifetime.x = curveOf(1.0, { keys: [key(0.0, 0.3), key(1.0, 1.0)] });
+		a.colorOverLifetime.enabled = true;
+		a.colorOverLifetime.color = a.main.startColor;
 		a.main.gravityModifier = constantCurve(1.0);
 		a.main.simulationSpace = SimulationSpace.World;
 		a.emission.rateOverTime = constantCurve(1500.0);
@@ -360,6 +381,9 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 				compare(at(LIFETIME), want(LIFETIME));
 				compareVec(at(POS_X), at(POS_Y), at(POS_Z), want(POS_X), want(POS_Y), want(POS_Z));
 				compareVec(at(VEL_X), at(VEL_Y), at(VEL_Z), want(VEL_X), want(VEL_Y), want(VEL_Z));
+				compareVec(at(SIZE_X), at(SIZE_Y), at(SIZE_Z), want(SIZE_X), want(SIZE_Y), want(SIZE_Z));
+				compareVec(at(COLOR_R), at(COLOR_G), at(COLOR_B), want(COLOR_R), want(COLOR_G), want(COLOR_B));
+				compare(at(COLOR_A), want(COLOR_A));
 			}
 			console.log(`particleExecutorCheck shape ${shapeType}: T0 ${cpu.count} GPU ${alive} matched ${matched}, worst ${worst}`);
 			assert cpu.spawned == gpu.spawned;
@@ -410,11 +434,19 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	}
 
 	test "the GPU table evaluates T0's curves and gradients to the same bits" {
-		const a = looked();
+		let a = looked();
+		a.main.startLifetime = twoCurves(1.1, a.sizeOverLifetime.x.minCurve, a.sizeOverLifetime.x.maxCurve);
+		a.main.startSpeed = a.turbulence.influence;
+		a.main.startColor = a.colorOverLifetime.color;
 		const curves = curvesOf(a);
 		const looks = simCurvesOf(a, curves);
-		const b: UpdateBindings = {
-			params: simParams(torch(0, 0.0, 0.0), 16, 16, 0, 0, 1), tables: looks.tables,
+		const step = torch(0, 0.0, 0.0, looks);
+		const starts: StepBindings = {
+			params: simParams(step, 16, 16, 0, 0, 1), table: spawnTable(step.spawns, 0, 0.0), tables: looks.startTables,
+			columns: [], seeds: [], dead: [], counters: [], readList: [], writeList: [],
+		};
+		const b: StepBindings = {
+			params: starts.params, table: starts.table, tables: looks.tables,
 			columns: [], seeds: [], dead: [], counters: [], readList: [], writeList: [],
 		};
 		let differ = 0;
@@ -425,9 +457,17 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 				if (tableMinMaxCurve(b, looks.looks.x as int32, t, r) != curves.sizeX.evaluate(t, r)) { differ++; }
 				if (tableMinMaxCurve(b, looks.looks.y as int32, t, r) != curves.sizeY.evaluate(t, r)) { differ++; }
 				if (tableMinMaxCurve(b, looks.looks.z as int32, t, r) != curves.sizeZ.evaluate(t, r)) { differ++; }
-				const g = tableMinMaxGradient(b, looks.looks.w as int32, t, r);
 				const c = a.colorOverLifetime.color.evaluate(t, r);
-				if (g.x != c.r || g.y != c.g || g.z != c.b || g.w != c.a) { differ++; }
+				for (const g of [
+					tableMinMaxGradient(b, looks.looks.w as int32, t, r), tableMinMaxGradient(starts, looks.start.z as int32, t, r),
+				]) {
+					if (g.x != c.r || g.y != c.g || g.z != c.b || g.w != c.a) { differ++; }
+				}
+				if (tableMinMaxCurve(starts, looks.start.x as int32, t, r) != curves.startLifetime.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(starts, looks.start.y as int32, t, r) != curves.startSpeed.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(starts, looks.startSize.x as int32, t, r) != curves.startSizeX.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(starts, looks.startSize.y as int32, t, r) != curves.startSizeY.evaluate(t, r)) { differ++; }
+				if (tableMinMaxCurve(starts, looks.startSize.z as int32, t, r) != curves.startSizeZ.evaluate(t, r)) { differ++; }
 				if (tableMinMaxCurve(b, looks.motion.x as int32, t, r) != curves.turbulenceInfluence.evaluate(t, r)) { differ++; }
 				if (tableMinMaxCurve(b, looks.motion.y as int32, t, r) != curves.forceX.evaluate(t, r)) { differ++; }
 				if (tableMinMaxCurve(b, looks.motion.z as int32, t, r) != curves.forceY.evaluate(t, r)) { differ++; }
@@ -446,12 +486,9 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		let gpu = GpuSimState.create(4096);
 		let cpu = CpuSimState.create(4096);
 		for (let n = 0; n < 90; n++) {
-			let step = torch(n < 60 ? 70 : 0, 0.0, ((n as float32) * STEP) as float64);
-			step.startSize = vec3f(0.5, 0.75, 1.25);
-			step.startColor = vec4f(0.9, 0.8, 0.7, 0.6);
-			step.looks = looks.looks;
+			let step = torch(n < 60 ? 70 : 0, 0.0, ((n as float32) * STEP) as float64, looks);
 			step.motion = vec4f(-1.0, looks.motion.y, looks.motion.z, looks.motion.w);
-			stepGpu(gpu, step, looks.tables);
+			stepGpu(gpu, step, looks);
 			stepCpu(cpu, step, a, curves);
 		}
 		doorSubmitFrame();
@@ -470,17 +507,12 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	function turbulentStep(a: ParticleSystemAsset, curves: CompiledCurves, sc: SimCurves, what: string): string {
 		openDoor();
 		let gpu = GpuSimState.create(4096);
-		const at = (n: float32): SimStep => {
-			let step = torch(70, 0.6, (n * STEP) as float64);
-			step.looks = sc.looks;
-			step.motion = sc.motion;
-			return step;
-		};
-		for (let n = 0; n < 60; n++) { stepGpu(gpu, at(n as float32), sc.tables); }
+		const at = (n: float32): SimStep => torch(70, 0.6, (n * STEP) as float64, sc);
+		for (let n = 0; n < 60; n++) { stepGpu(gpu, at(n as float32), sc); }
 		doorSubmitFrame();
 		let cpu = cpuOf(gpu);
 		const step = at(60.0);
-		stepGpu(gpu, step, sc.tables);
+		stepGpu(gpu, step, sc);
 		stepCpu(cpu, step, a, curves);
 		doorSubmitFrame();
 		const alive = holdsCpu(gpu, cpu);
@@ -495,7 +527,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	}
 
 	test "with turbulence one GPU step from the CPU target's state stays within the curl's float32 precision" {
-		assert turbulentStep(plain, plainCurves, noCurves(), "") == "";
+		assert turbulentStep(plain, plainCurves, plainRows, "") == "";
 	}
 
 	test "turbulence's influence over a curve steers each particle on the GPU as on the CPU" {
