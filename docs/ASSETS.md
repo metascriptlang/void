@@ -8,6 +8,7 @@ What the code cannot say about `src/loader`, `src/assets/imageLoad.ms`, `src/ass
 loadImage(asset("./card.png"));            // shipped beside the program, checked by the compiler
 useHttpFiles("cache/files", { maxBytes: 200 * 1048576 });   // kept for the next run, and offline
 resolveUrls((url) => manifest.get(url) ?? url);
+requestFilesWith((url) => url.startsWith(API) ? { headers: { authorization: `Bearer ${token}` } } : {});
 
 const board = loadGltfFile("art/board.glb", GltfMaterialImport.Pbr);
 const table = new LoadGroup("table");
@@ -63,12 +64,16 @@ await config.loaded;                       // rejects with the entry's error
 | `useMeshopt()`: EXT_ and KHR_meshopt_compression, unpacked view by view, with nothing linked in a program that does not call it | meshoptimizer @67a14bf4 (`src/void3d/meshopt.ms`); three.js `setMeshoptDecoder`, GLTFLoader.js:1669-1684; the checks, Bevy khr_meshopt_compression.rs:98-212 |
 | A file edited while the program runs is loaded again beside its entry, which then takes the contents; one that fails leaves what was drawn | Godot `Resource::reload_from_file`, core/io/resource.cpp:234-276; Heaps hxd/res/Image.hx:524-541, LocalFileSystem.hx:143-199 @61ac399b |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
+| `requestFilesWith`: headers, cookies and the time a server may stay silent, by URL | three.js Loader.js:154, 194 @61de141; Babylon webRequest.ts:29; Godot http_request.cpp:128. The 30 s it takes by default are std's own for a native request |
+| A picture longer than the device's textures is drawn from a smaller copy and says so; its `width` and `height` stay the file's | three.js `resizeImage`, WebGLTextures.js:49-91; Babylon thinEngine.pure.ts:3366-3368 |
+| A JPEG or PNG stands as its Exif orientation says, natively too | Chrome's `createImageBitmap`, all eight compared; a WebP's is ignored, as there |
+| `data:` URLs, broken base64 refused | WHATWG fetch "data: URL processor"; eleven spellings compared with Chrome |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
 | A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
 | Progress of a document: half the file, half its images | Godot `_dependency_get_progress`, core/io/resource_loader.cpp @e7cfa29 |
 | A group is done when no member waits, failures listed | Babylon assetsManager.ts:1330-1460 |
 | A request without an answer is sent three more times | Babylon retryStrategy.ts:6-22 |
-| `limitIdle`, `clearIdle`, `evict`, `peek` | Flutter image_cache.dart:138-244 @f101991; Godot `get_cached_ref` |
+| `limitIdle`, `clearIdle`, `evict`, `peek`; at most 1000 unheld entries | Flutter image_cache.dart:138-262, 498 @f101991; Godot `get_cached_ref` |
 | A failed URL is tried again by the next load | Babylon baseTexture.pure.ts:662-666; Bevy server/info.rs:275-290 |
 | One GPU texture per image and sampling | Babylon baseTexture.pure.ts:654-690 |
 
@@ -100,6 +105,10 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - Native HTTP reports no progress within a file: std reads the whole answer (`.inbox/compiler/2026-12-22-fetch-reports-nothing-until-the-whole-body-arrived.md`).
 - `useHttpFiles` keeps an http(s) URL until it is evicted; use names that change with the content. A file beside the page is asked for each visit and kept only for when its server does not answer.
 - A page opens offline only by the browser's own cache or a service worker of the app's; Void writes none (Flutter dropped its own in 3.41). A store in a page needs https or localhost, and Safari drops one after seven days without a visit.
+- A native request with headers of its own follows no redirect and says so: std would send them to the host it leads to (`.inbox/compiler/2026-12-22-fetch-sends-authorization-to-another-host-after-a-redirect.md`). A native program has no cookies, so `credentials` changes nothing there.
+- A file kept by `useHttpFiles` is found by its URL alone, whichever user's token fetched it: call `clearHttpFiles` when the user changes.
+- A native picture longer than 16384 pixels a side is refused by name; a browser decodes any size.
+- glTF asks a client to ignore Exif in its JPEGs; Void turns them, as three.js does through the browser.
 - A native answer that names no length (`Content-Length` or chunked) is loaded and not kept: over plain http std reports a cut one as whole.
 - `asset` takes a path written out; a name made at run time is a URL or goes through `resolveUrls`. A native program keeps each name's key, because writing into it would break its signature; only a web program gets content hashes.
 - `asset` cannot package a `--target=js` program until msc writes its depfile (`.inbox/compiler/2026-12-21-msc-build-target-js-writes-no-depfile.md`); a JS program would also keep the files of dead code.
