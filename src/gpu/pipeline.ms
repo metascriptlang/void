@@ -256,6 +256,22 @@ export function devicePipelines(): PipelineCache {
 	return made;
 }
 
+// Whether pipelineFor would answer these arguments without making a pipeline.
+export function holdsPipeline(
+	cache: PipelineCache,
+	program: int32,
+	layout: int32,
+	indexed: boolean,
+	state: RenderState,
+	targets: TargetLayout,
+	format: IndexType = IndexType.Uint16,
+): boolean {
+	if (cache.closed) { stopOnClosed("holdsPipeline"); }
+	adoptContext(cache);
+	const found: int32 = cache.indexOf(pipelineKey(program, layout, indexed, state, targets.resolved(), format));
+	return found >= 0 && cache.entries[found].pipeline != 0;
+}
+
 // PipelineBuilder.lookup + the driver's makePipeline on a miss.
 export function pipelineFor(
 	cache: PipelineCache,

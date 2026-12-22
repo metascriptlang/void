@@ -665,8 +665,8 @@ export function endPrepared(renderer: ForwardRenderer): void {
 
 // prepareFrame's work for a scene the host does not show yet, as PlayCanvas' AppBase.precompile
 // prepares the next frame's shaders before it renders (src/framework/app-base.js:1260-1398
-// @e8346e7): programs are built until `budgetMs` has passed, one at least, and a draw whose
-// program is still unbuilt is held back. Answers how many were; a host calls it once a frame
+// @e8346e7): pipelines are built until `budgetMs` has passed, one at least, and a draw whose
+// pipeline is still unbuilt is held back. Answers how many were; a host calls it once a frame
 // until it answers 0, then shows the scene with nothing left to build.
 export function precompileFrame(
 	renderer: ForwardRenderer,

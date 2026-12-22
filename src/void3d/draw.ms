@@ -146,7 +146,7 @@ import {
 	STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
 } from "./frameSteps";
 import { BILLBOARD_INSTANCE_STRIDE } from "./billboard";
-import { PipelineCache, IndexType, devicePipelines, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, IndexType, devicePipelines, holdsPipeline, pipelineFor } from "../gpu/pipeline";
 import { DoorStorageBinding, doorAppendBufferOf } from "../gpu/doorGpu.ms";
 import { applyStorageBindings } from "../gpu/draw";
 import { TargetLayout, RenderTarget } from "../gpu/target";
@@ -2854,8 +2854,8 @@ export function holds(
 
 let pipelineMemo: PipelineMemo | null = null;
 
-// A frame that only prepares programs (forwardRenderer precompileFrame) builds them until its
-// budget is spent, then holds back each draw whose program is unbuilt, as Babylon skips a submesh
+// A frame that only prepares pipelines (forwardRenderer precompileFrame) builds them until its
+// budget is spent, then holds back each draw whose pipeline is unbuilt, as Babylon skips a submesh
 // whose effect is not ready (Meshes/mesh.pure.ts:4021-4035 @dafb8b0); one build always runs, so
 // every frame advances.
 class Precompile { until: float64 = 0.0; built: int32 = 0; held: int32 = 0; }
@@ -2872,7 +2872,7 @@ export function openPrecompile(budgetMs: float64): void {
 	precompiling = p;
 }
 
-// The draws this precompile frame held back for an unbuilt program.
+// The draws this precompile frame held back for an unbuilt pipeline.
 export function closePrecompile(): int32 {
 	const p = precompiling;
 	if (p === null) {
@@ -2881,14 +2881,6 @@ export function closePrecompile(): int32 {
 	}
 	precompiling = null;
 	return p.held;
-}
-
-// Whether `globalProgram`'s shader is made in `context`'s cache on the running device.
-function shaderMade(context: DrawContext, globalProgram: int32): boolean {
-	return globalProgram >= 0 && !context.pipelines.closed &&
-		context.pipelines.generation == contextGeneration() &&
-		globalProgram < (context.pipelines.shaders.length as int32) &&
-		context.pipelines.shaders[globalProgram] != 0;
 }
 
 // In a precompile frame, builds the item's program and pipeline before its textures are read,
@@ -2904,15 +2896,16 @@ function precompiled(
 ): boolean {
 	const p = precompiling;
 	if (p === null) { return true; }
-	if (material.appFamily == 0 && !shaderMade(context, builtDoorProgram(program))) {
+	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
+	const linked: int32 = material.appFamily == 0 ? builtDoorProgram(program) : appProgramOf(material, program);
+	if (linked < 0 || !holdsPipeline(context.pipelines, linked, doorLayout(layout), mesh.isIndexed(), state, targets, mesh.indexType())) {
 		if (p.built > 0 && performance.now() > p.until) {
 			p.held++;
 			return false;
 		}
 		p.built++;
 	}
-	const globalProgram: int32 = material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
-	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
+	const globalProgram: int32 = linked < 0 ? doorProgram(program) : linked;
 	const _pipeline: uint32 = context.pipelineOf(globalProgram, mesh, layout, state, targets);
 	return true;
 }
