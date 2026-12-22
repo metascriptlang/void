@@ -171,10 +171,10 @@ for target in "--os=windows" "--os=windows -d:voidGlCore" "--os=linux" "--os=and
 		"--os=windows -d:voidVulkan" "--os=linux -d:voidVulkan" "--os=android -d:voidVulkan" \
 		"--os=emcc -d:webgpu" "--os=emcc -d:webgl2" "-d:voidDummy"; do
 	log="out/gate-backend-check$(echo "$target" | tr -c 'a-zA-Z0-9\n' '-').log"
-	if "$MSC" check $target src/examples/main2d.ms > "$log" 2>&1; then
-		pass "backend contract, msc check $target: device.ms and its backend type-check"
+	if "$MSC" check $target tests/integration/backendContract.ms > "$log" 2>&1; then
+		pass "backend contract, msc check $target: device.ms, its backend and the particles type-check"
 	else
-		fail "backend contract, msc check $target src/examples/main2d.ms — see $log"
+		fail "backend contract, msc check $target tests/integration/backendContract.ms — see $log"
 	fi
 done
 if "$MSC" check --target=raiser tests/raiser/guestValues.ms > out/gate-raiser-guest.log 2>&1; then

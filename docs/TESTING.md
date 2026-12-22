@@ -334,9 +334,10 @@ read from the log.
    tests/js/targetCheck.ms` with every module flag off and on: Void compiles on JS, and what needs
    C (decoding images, loading fonts) answers with a named error there, because JS has no C to call.
    `-d:voidCff` is one of the flags: off, `tests/fonts/cffSynthetic.otf` is refused by name; on, the CFF tests run.
-   Then `msc check src/examples/main2d.ms` for every backend the host does not run (D3D12,
-   GL on Windows, Linux and Android, Metal on iOS, both web builds, the dummy), about 15 s in all, so
-   a function one backend lacks is red on any host rather than on the first machine that builds it.
+   Then `msc check tests/integration/backendContract.ms` (a 2D program and the particles) for every
+   backend the host does not run (D3D12, GL on Windows, Linux and Android, Metal on iOS, both web
+   builds, the dummy), so a function one backend lacks is red on any host rather than on the first
+   machine that builds it.
 2. The demo entry builds and runs, then the integration programs, each with its named misuse
    runs; `mixedFrame` with its controls and both registration orders. Then the backend checks of
    the host: `webgpuD3d12Check` and the door checks (`doorZeroHandleCheck`, `doorComputeCheck`,
