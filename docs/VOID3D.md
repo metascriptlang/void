@@ -7116,6 +7116,17 @@ input accessor of 25 keys. Bevy searches per curve (`bevy_math` `curve/cores.rs:
 result is the same. `sampleCost`, 1000 foxes at their own seeks, M3 Max under load, three runs: 2.20, 2.26, 2.40
 -> 1.47, 1.48, 1.66 ms, sums equal. Not measured in a frame.
 
+**A draw of its own material asks once (2026-12-22).** `benchMaterials` at 60 x 60 draws 3600 materials of one
+program, and each was looked up in the program table about eight times a frame, asked which shader language the
+build has through a freshly built table of strings, and had its unchanged storage bindings set again. Bevy keeps
+the specialized pipeline per entity until its mesh or material changes (`bevy_pbr/src/material.rs:895-939` at
+`451aa55b1`). `programRow` now keeps its last answer, `buildTarget` is worked out once,
+`doorApplyStorageBindings` returns when the bound buffers, offsets and sizes are the same
+(`doorVertexStorageCheck` counts the calls and reads the rows back on Metal), and a frame program is looked up
+before its feature list is built. Dummy backend, `--release`, rtx, two runs alike: 126.2M -> 81.7M user
+instructions a frame; many_foxes, whose 11 draws share one material, 65.2M -> 64.7M. `programRow`'s kept answer
+is the main thread's. What is left there is mostly the draw call's own checks and copies of `DrawItem`.
+
 **A small scene is culled in one walk (2026-12-22).** The batched cull split any number of rows into 16
 batches a thread, so 1000 rows became 200 tasks of five rows. `cullFanOut.cms` now has the reference's
 `min_batch_size` (`bevy_ecs/src/batching.rs:55` at `2bddbdfd7`), 4096 rows, and calls no task for fewer.
