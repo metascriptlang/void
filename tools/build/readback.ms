@@ -314,6 +314,34 @@ function oneControl(label: string, says: string[], control: string): Run[] {
 	return [...passes(`${label}: `), refused(says, [`${control}=1`], "1")];
 }
 
+const HELD_WITHOUT_RELEASE = [
+	"meshSlots",
+	"materialSlots",
+	"liveMeshes",
+	"liveMaterials",
+	"uniformsUsed",
+	"liveBuffers",
+	"sceneNodes",
+	"sceneSlots",
+	"textureSlots",
+	"liveTextures",
+	"liveImages",
+	"liveViews",
+];
+
+function levelChurn(): Run[] {
+	const grew = HELD_WITHOUT_RELEASE.map(
+		(name: string): string => `^FAIL level churn: ${name} grew by [1-9]`,
+	);
+	// Any other end is a scene that broke, not one that ran out.
+	const ranOut =
+		"^level churn: [0-9]+ frames, ended by (no refusal|MeshRefused|StreamRefused|TextureRefused)$";
+	return [
+		...passes("level churn: 310 levels"),
+		refused([ranOut, ...grew], ["VOID_CHURN_CONTROL=1"], "1"),
+	];
+}
+
 const CHECKS: Check[] = [
 	{
 		name: "targetTexture",
@@ -535,6 +563,19 @@ const CHECKS: Check[] = [
 	{ name: "meshLod", runs: meshLod() },
 	{ name: "storeIdentity", release: true, runs: passes("store identity:") },
 	{ name: "viewTeardown", release: true, runs: passes("view teardown:") },
+	{
+		name: "campfirePick",
+		runs: [{ says: [], lines: 3, line: "^PASS campfire pick:" }],
+	},
+	{
+		name: "campfireSteady",
+		release: true,
+		runs: [
+			...passes("campfire steady:"),
+			refused(["^FAIL campfire steady: pipelines went from"], ["VOID_STEADY_CONTROL=1"], "1"),
+		],
+	},
+	{ name: "levelChurn", runs: levelChurn() },
 ];
 
 // A swapchain needs a display, and ssh on Windows runs in session 0, which has none.

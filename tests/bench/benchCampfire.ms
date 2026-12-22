@@ -1,5 +1,5 @@
-// T4 entry: the void3d campfire of scripts/gate3d.sh's bench, with the log group turning and the
-// particles on. Every draw item applies its pipeline and its uniform blocks again, so this is the
+// T4 entry: the void3d campfire of tests/integration/campfireSteady.ms, with the log group turning
+// and the particles on. Every draw item applies its pipeline and its uniform blocks again, so this is the
 // row that prices the door's per-draw uniform path; present.ms is the CPU time of one frame's
 // recording and submission, frame.ms the wall time between frames.
 

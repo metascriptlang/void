@@ -1,4 +1,4 @@
-// The gate's churn stage runs this, releasing (churnBench) and not releasing (churnControl).
+// The scene of tests/integration/levelChurn.ms, releasing or not releasing what it loads.
 
 import { gfxSetup } from "../host/gpu";
 import { vec3, identityQuat } from "../math/math3d";
