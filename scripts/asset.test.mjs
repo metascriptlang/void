@@ -83,7 +83,7 @@ test("inside a macOS app bundle the program reads its files from Resources", { s
 });
 
 test("a web release names each file by the hash of its content", { skip: !existsSync(join(emsdk, "emsdk_env.sh")) && "no emsdk" }, async () => {
-	await run("sh", ["-c", `. "${emsdk}/emsdk_env.sh" >/dev/null 2>&1 && "${msc}" build --no-color web`], { cwd: app });
+	await run("bash", ["-c", `. "${emsdk}/emsdk_env.sh" >/dev/null 2>&1 && "${msc}" build --no-color web`], { cwd: app });
 	const site = join(app, "out/web");
 	const want = [`assets/card.${hashed(card)}.png`, `assets/note.${hashed(note)}.txt`];
 	assert.deepEqual(readdirSync(join(site, "assets")).map((name) => `assets/${name}`).sort(), want);

@@ -21,7 +21,7 @@ let profile = "";
 
 before(async () => {
 	await Promise.all([
-		run("sh", ["-c", `. "\${EMSDK_DIR:-$HOME/projects/emsdk}/emsdk_env.sh" >/dev/null 2>&1; mkdir -p out/test/pageStore; ${msc} build tests/js/fileStore.ms --os=emcc --output=${builds.emcc}`], { maxBuffer: 1 << 26 }),
+		run("bash", ["-c", `. "\${EMSDK_DIR:-$HOME/projects/emsdk}/emsdk_env.sh" >/dev/null 2>&1; mkdir -p out/test/pageStore; ${msc} build tests/js/fileStore.ms --os=emcc --output=${builds.emcc}`], { maxBuffer: 1 << 26 }),
 		run(msc, ["build", "--target=js", "tests/js/fileStore.ms", `--output=${builds["--target=js"]}`], { maxBuffer: 1 << 26 }),
 	]);
 	profile = mkdtempSync(join(tmpdir(), "void-page-store-"));
