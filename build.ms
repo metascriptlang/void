@@ -1,8 +1,30 @@
 import {
-	Arg, BuildNode, LazyPath, describe, glob, mscExe, option, path, project, step, systemCommand, test,
+	Arg,
+	BuildNode,
+	Command,
+	LazyPath,
+	addFileArg,
+	addFileInput,
+	addPrefixedOutputDirectoryArg,
+	addPrefixedOutputFileArg,
+	describe,
+	expectStdOutMatch,
+	fail,
+	findProgram,
+	glob,
+	mscExe,
+	option,
+	path,
+	project,
+	runArtifact,
+	step,
+	systemCommand,
+	test,
+	testExecutable,
 } from "std/build";
 import { readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
+import { define } from "std/meta";
 
 project({
 	entry: "./src/examples/main2d.ms",
@@ -12,7 +34,7 @@ project({
 		useTabs: true,
 	},
 	deps: {
-		"pulse": "file:../pulse",
+		pulse: "file:../pulse",
 	},
 	package: {
 		name: "@metascript/void",
@@ -23,75 +45,154 @@ project({
 	},
 });
 
-const chosenTests = option("tests",
-	"only these test files, one -Dtests= each (the gate runs every one by default)", [] as string[]);
+const chosenTests = option(
+	"tests",
+	"only these test files, one -Dtests= each (the gate runs every one by default)",
+	[] as string[],
+);
 
 const SHARDS = 6;
 const MODULES = [
-	"voidProfiler", "voidShaper", "voidSdfText", "voidColourEmoji", "voidSvg", "voidSprites",
-	"voidTextOutline", "voidCff",
+	"voidProfiler",
+	"voidShaper",
+	"voidSdfText",
+	"voidColourEmoji",
+	"voidSvg",
+	"voidSprites",
+	"voidTextOutline",
+	"voidCff",
 ].map((name: string): string => `-d:${name}`);
 const DUMMY = "-d:voidDummy";
 const BACKENDS: string[][] = [
-	["--os=windows"], ["--os=windows", "-d:voidGlCore"], ["--os=windows", "-d:voidVulkan"],
-	["--os=linux"], ["--os=linux", "-d:voidVulkan"],
-	["--os=android"], ["--os=android", "-d:voidVulkan"],
-	["--os=macos"], ["--os=ios"],
-	["--os=emcc", "-d:webgpu"], ["--os=emcc", "-d:webgl2"],
+	["--os=windows"],
+	["--os=windows", "-d:voidGlCore"],
+	["--os=windows", "-d:voidVulkan"],
+	["--os=linux"],
+	["--os=linux", "-d:voidVulkan"],
+	["--os=android"],
+	["--os=android", "-d:voidVulkan"],
+	["--os=macos"],
+	["--os=ios"],
+	["--os=emcc", "-d:webgpu"],
+	["--os=emcc", "-d:webgl2"],
 	[DUMMY],
 ];
 
 const std = path(`${dirname(dirname(mscExe()))}/std`);
-const sources = [path("src"), path("../pulse"), path("../yoga"), std];
+const sources = [path("src"), path("../pulse/src"), path("../yoga/src"), std];
 const index = path("src/test/index.ms");
+// What the tests open while they run; a test node's depfile names only what its compile read.
+const readByTests = [path("src"), path("tests"), path("assets"), ...glob("deps/ucd/*")];
+
+// Nodes that compile at once write one local cache unless each names its own.
+function ownCache(name: string): string {
+	return `--cache-dir=out/gate-cache/${name}`;
+}
 
 function ran(entry: LazyPath, args: string[], what: string): BuildNode {
-	const t = test({ entry, args });
+	const t = test({ entry, args: [ownCache(basename(entry.sub).replace(".ms", "")), ...args] });
+	for (const file of readByTests) {
+		t.addFileInput(file);
+	}
 	t.describe(`test ${what}`);
 	return t;
 }
 
-function indexShards(args: string[], what: string): BuildNode[] {
-	const nodes: BuildNode[] = [];
+// One compile for each configuration, its binary run once for each shard; each run leaves its counts.
+function indexCounts(args: string[], what: string): LazyPath[] {
+	const compiled = testExecutable({
+		maxRss: 6e9,
+		entry: index,
+		args: [ownCache(what.replace(" ", "-")), ...args],
+	});
+	const counts: LazyPath[] = [];
 	for (let i = 0; i < SHARDS; i++) {
-		nodes.push(ran(index, [`--tests-shard=${i}/${SHARDS}`, ...args], `index ${i + 1}/${SHARDS}, ${what}`));
+		const run = runArtifact(compiled, [`--shard=${i}/${SHARDS}`], {
+			inputs: readByTests,
+			expectExitCode: 0,
+			description: `test index ${i + 1}/${SHARDS}, ${what}`,
+		});
+		counts.push(run.addPrefixedOutputFileArg("--counts=", "counts"));
 	}
-	return nodes;
+	return counts;
 }
+
+// A module's tests exist only under its -d: flag, so an equal count means the flags reached no code.
+const moreWithModules =
+	'shards=$1; shift; cat "$@" | awk -v shards="$shards" \'NR <= shards { off += $1; next } { on += $1 } ' +
+	'END { print off " tests with modules off, " on " with modules on"; exit !(on > off) }\'';
 
 function text(file: LazyPath): string {
 	const read = readFile(file.resolved());
-	if (!read.ok) { throw new Error(`cannot read ${file.sub}`); }
+	if (!read.ok) {
+		throw new Error(`cannot read ${file.sub}`);
+	}
 	return read.value;
 }
 
 const testFiles = glob("src/test/*Check.ms");
 // A test only the dummy device runs sits in a `when (voidDummy)` block of its file.
 const dummyFiles = testFiles.filter((file: LazyPath): boolean =>
-	text(file).split("\n").some((line: string): boolean =>
-		line.startsWith("when (") && line.includes("voidDummy") && !line.includes("!voidDummy")));
-const unknown = chosenTests.filter((name: string): boolean =>
-	!testFiles.some((file: LazyPath): boolean => file.sub.endsWith(name)));
+	text(file)
+		.split("\n")
+		.some(
+			(line: string): boolean =>
+				line.startsWith("when (") &&
+				line.includes("voidDummy") &&
+				!line.includes("!voidDummy"),
+		),
+);
+const unknown = chosenTests.filter(
+	(name: string): boolean =>
+		!testFiles.some((file: LazyPath): boolean => file.sub.endsWith(name)),
+);
 if (unknown.length > 0) {
 	throw new Error(`-Dtests names no file of src/test/*Check.ms: ${unknown.join(", ")}`);
 }
 
-export const tests = step({
+export const tests = systemCommand(["bash", "-c", moreWithModules, "counts", `${SHARDS}`], {
+	expectExitCode: 0,
 	description: "the test index, every module off and every module on",
-	inputs: [...indexShards([], "modules off"), ...indexShards(MODULES, "modules on")],
 });
+for (const counts of indexCounts([], "modules off")) {
+	tests.addFileArg(counts);
+}
+for (const counts of indexCounts(MODULES, "modules on")) {
+	tests.addFileArg(counts);
+}
 
-const indexed = text(index);
-const inIndex = (file: LazyPath): boolean => indexed.includes(`"./${basename(file.sub).replace(".ms", "")}"`);
-export const dummy = step({
-	description: "the test files with a dummy-device block, on that device",
-	inputs: [
-		ran(index, [DUMMY, ...dummyFiles.filter(inIndex)
-			.map((file: LazyPath): string => `--tests-filter=${file.sub} >`)], "index, dummy device"),
-		...dummyFiles.filter((file: LazyPath): boolean => !inIndex(file))
-			.map((file: LazyPath): BuildNode => ran(file, [DUMMY], `${file.sub}, dummy device`)),
-	],
-});
+// The index compiled once for the dummy device, then one run for each file with a dummy block; a file
+// the binary does not know runs nothing and exits 0, so each must leave a passed test.
+const everyFileRan =
+	'for f in "$@"; do read -r passed failed < "$f"; [ "$passed" -gt 0 ] || { echo "$f: no test ran"; exit 1; }; done';
+
+function dummyDevice(): BuildNode {
+	const compiled = testExecutable({
+		entry: index,
+		args: [ownCache("dummy"), DUMMY],
+		maxRss: 6e9,
+	});
+	const all = systemCommand(["bash", "-c", everyFileRan, "counts"], {
+		expectExitCode: 0,
+		description: "the test files with a dummy-device block, on that device",
+	});
+	const indexed = text(index);
+	for (const file of dummyFiles) {
+		if (!indexed.includes(`"./${basename(file.sub).replace(".ms", "")}"`)) {
+			all.deps.push(ran(file, [DUMMY], `${file.sub}, dummy device`));
+			continue;
+		}
+		const run = runArtifact(compiled, [`--module=${file.resolved()}`], {
+			inputs: readByTests,
+			expectExitCode: 0,
+			description: `test ${file.sub}, dummy device`,
+		});
+		all.addFileArg(run.addPrefixedOutputFileArg("--counts=", "counts"));
+	}
+	return all;
+}
+
+export const dummy = dummyDevice();
 
 export const shaders = systemCommand(["bash", path("scripts/regen-shaders.sh"), "--check"], {
 	env: { MSC: mscExe() },
@@ -104,7 +205,9 @@ export const backends = step({
 	description: "every backend type-checks",
 	inputs: BACKENDS.map((target: string[]): BuildNode => {
 		const argv: Arg[] = [mscExe(), "check"];
-		for (const flag of target) { argv.push(flag); }
+		for (const flag of target) {
+			argv.push(flag);
+		}
 		argv.push(path("tests/integration/backendContract.ms"));
 		return systemCommand(argv, {
 			inputs: sources,
@@ -114,11 +217,165 @@ export const backends = step({
 	}),
 });
 
-export const gate = chosenTests.length > 0
-	? step({
-		description: "the chosen test files",
-		inputs: testFiles
-			.filter((file: LazyPath): boolean => chosenTests.some((name: string): boolean => file.sub.endsWith(name)))
-			.map((file: LazyPath): BuildNode => ran(file, [], file.sub)),
-	})
-	: step({ description: "Void's gate", inputs: [tests, dummy, shaders, backends] });
+const evidence = [...sources, path("tests"), path("assets")];
+const python = findProgram(["python3", "python"]);
+
+function command(argv: Arg[], description: string, inputs: LazyPath[] = evidence): Command {
+	return systemCommand(argv, { env: { MSC: mscExe() }, inputs, expectExitCode: 0, description });
+}
+
+function bundle(entry: string, backend: string): LazyPath {
+	const built = command(
+		[
+			mscExe(),
+			"build",
+			"--target=js",
+			backend == "gl" ? "-d:webgl2" : "-d:webgpu",
+			path(`src/examples/${entry}.jms`),
+		],
+		`build ${entry} for ${backend}`,
+	);
+	return built.addPrefixedOutputFileArg("--output=", `${entry}-${backend}.js`);
+}
+
+function harness(name: string, bundled: LazyPath, words: string[]): BuildNode {
+	const argv: Arg[] = ["node", path(`tests/js/${name}.mjs`), bundled];
+	for (const word of words) {
+		argv.push(word);
+	}
+	return command(argv, `${name} ${words.join(" ")}`, [path("tests/js")]);
+}
+
+function jsHarnesses(): BuildNode[] {
+	const nodes: BuildNode[] = [harness("webgl2FrameHarness", bundle("webgl2JsFrame", "gl"), [])];
+	for (const backend of ["gl", "gpu"]) {
+		const views = bundle("viewsJsEntry", backend);
+		const window = bundle("windowJsEntry", backend);
+		for (const minified of [[] as string[], ["--minify"]]) {
+			nodes.push(harness("gpuLostHarness", views, [backend, "views", ...minified]));
+			nodes.push(harness("gpuLostHarness", window, [backend, "window", ...minified]));
+			nodes.push(harness("gpuViewsHarness", views, [backend, ...minified]));
+		}
+	}
+	return nodes;
+}
+
+// A command and not test(): msc writes no depfile for a JavaScript test.
+function jsTarget(modules: string[], what: string): BuildNode {
+	const argv: Arg[] = [mscExe(), "test", "--target=js", "-d:webgpu", ownCache(`js-${what}`)];
+	for (const flag of modules) {
+		argv.push(flag);
+	}
+	argv.push(path("tests/js/targetCheck.ms"));
+	return command(argv, `test JS target, ${what}`);
+}
+
+export const js = step({
+	description: "the JavaScript target: refusals, lost devices, views and one WebGL2 frame",
+	inputs: [jsTarget([], "modules-off"), jsTarget(MODULES, "modules-on"), ...jsHarnesses()],
+});
+
+function guest(name: string): BuildNode {
+	const run = command(
+		[mscExe(), "run", "--target=raiser", path(`tests/raiser/${name}.ms`)],
+		`Raiser guest ${name}`,
+	);
+	run.expectStdOutMatch("ok\n");
+	return run;
+}
+
+export const raiser = step({
+	description: "what a Raiser guest imports and runs",
+	inputs: [
+		command(
+			[mscExe(), "check", "--target=raiser", path("tests/raiser/guestValues.ms")],
+			"Raiser guest guestValues",
+		),
+		guest("particleEffectJson"),
+		guest("particleSystem"),
+		guest("appMaterialFamily"),
+	],
+});
+
+function rangeSpan(): BuildNode {
+	if (python === "") {
+		return fail("tests/isolated/rangeSpan.py needs python3 or python on PATH");
+	}
+	const run = command(
+		[python, path("tests/isolated/rangeSpan.py")],
+		"noteRange refuses truncated spans",
+	);
+	run.expectStdOutMatch("PASS noteRange spans:");
+	return run;
+}
+
+const hostOs: string = @comptime { return define("os"); };
+// The Linux hosts have no GL context, so there a file that opens a device runs on the dummy one, which
+// counts its uploads and draws nothing. Its pixels are read back on Windows (WARP) and on a Mac (Metal).
+function deviceFlags(file: LazyPath): string[] {
+	return hostOs == "linux" && text(file).includes("when (voidDummy)") ? [DUMMY] : [];
+}
+
+export const isolated = step({
+	description: "the tests that need a process of their own",
+	inputs: [
+		...glob("tests/isolated/*.ms")
+			.filter((file: LazyPath): boolean => text(file).includes('\ntest "'))
+			.map((file: LazyPath): BuildNode => ran(file, deviceFlags(file), file.sub)),
+		ran(
+			path("tests/isolated/colourMemory/colourRefusal.ms"),
+			["-d:voidColourEmoji"],
+			"a malformed colour PNG stays refused",
+		),
+		ran(
+			path("src/test/liveCheck.ms"),
+			["-d:voidLiveAssets", DUMMY],
+			"files edited while the program runs",
+		),
+		rangeSpan(),
+	],
+});
+
+const sameLayout =
+	'mkdir -p "$1" && INSTANCE_LAYOUT_DIR="$1" "$MSC" run "$2" && diff --strip-trailing-cr "$1/instanceLayout.ms" "$3"';
+function instanceLayout(): BuildNode {
+	const run = command(
+		["bash", "-c", sameLayout, "layout"],
+		"src/void2d/instanceLayout.ms is what its script generates",
+	);
+	const _made = run.addPrefixedOutputDirectoryArg("", "layout");
+	run.addFileArg(path("scripts/instanceLayout.ms"));
+	run.addFileArg(path("src/void2d/instanceLayout.ms"));
+	return run;
+}
+
+export const contracts = step({
+	description: "generated layout, the public C pass and the oracle case ids",
+	inputs: [
+		instanceLayout(),
+		command(
+			["sh", path("scripts/checkBridgePass.sh")],
+			"only the door header offers begin, end and commit",
+		),
+		command(
+			["sh", path("scripts/oracle.test.sh")],
+			"invalid and duplicate oracle ids fail closed",
+			[path("scripts"), ...evidence],
+		),
+	],
+});
+
+export const gate =
+	chosenTests.length > 0
+		? step({
+				description: "the chosen test files",
+				inputs: testFiles
+					.filter((file: LazyPath): boolean =>
+						chosenTests.some((name: string): boolean => file.sub.endsWith(name)),
+					)
+					.map((file: LazyPath): BuildNode => ran(file, [], file.sub)),
+			})
+		: step({
+				description: "Void's gate",
+				inputs: [tests, dummy, shaders, backends, js, raiser, isolated, contracts],
+			});
