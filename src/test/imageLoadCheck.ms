@@ -4,7 +4,7 @@ import { imageTexture, release, ImageTextureError } from "../assets/imageTexture
 
 import { Buffer } from "std/core/buffer";
 import { createObjectURL, fileCache, loadFile, releaseFile, revokeObjectURL } from "../loader/file";
-import { shrunk } from "../assets/shrink";
+import { shrunk, within } from "../assets/shrink";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 
@@ -455,4 +455,36 @@ test "whenSettled runs at once for an entry that is already settled, and nothing
 	assert heard == 1;
 	assert settleLoads() == 0 && heard == 1;
 	entry.releaseImage();
+}
+
+test "an image asked for at a size is an entry of its own, no longer than it and never enlarged" {
+	const small = loadImage(FIXTURE, { maxWidth: 1 });
+	const large = loadImage(FIXTURE, { maxWidth: 64, maxHeight: 64 });
+	const whole = loadImage(FIXTURE);
+	await settled(small);
+	await settled(large);
+	await settled(whole);
+	assert small.width == 1 && small.height == 1 && small.pixels.length == 1 && small.byteSize() == 4;
+	assert large !== whole && large.width == 2 && large.height == 2;
+	assert loadImage(FIXTURE, { maxWidth: 1 }) === small && small.holders == 2;
+	small.releaseImage();
+	assert loadImage(FIXTURE, { maxHeight: 1 }) === whole && whole.holders == 2;
+	whole.releaseImage();
+	assert imageCache().evict(FIXTURE);
+	const again = loadImage(FIXTURE, { maxWidth: 1 });
+	assert again !== small;
+	await settled(again);
+	assert again.width == 1;
+	for (const entry of [small, large, whole, again]) { entry.releaseImage(); }
+}
+
+test "a picture is fitted within either side, keeps its shape and never vanishes" {
+	const cases: int32[][] = [
+		[4000, 3000, 400, 0, 400, 300], [4000, 3000, 0, 300, 400, 300], [4000, 3000, 400, 100, 133, 100],
+		[3000, 4000, 400, 400, 300, 400], [100, 50, 400, 400, 100, 50], [20000, 1, 100, 0, 100, 1], [7, 7, 0, 0, 7, 7],
+	];
+	for (const [width, height, maxWidth, maxHeight, wide, high] of cases) {
+		const size = within(width, height, maxWidth, maxHeight);
+		assert size.width == wide && size.height == high;
+	}
 }
