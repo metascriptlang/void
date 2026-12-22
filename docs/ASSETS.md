@@ -26,6 +26,7 @@ bar.setProgress(table.progress());         // 0 to 1
 if (board.data !== null && !mounted) { mount(board.data); }   // before its images arrive
 
 useMeshopt();                              // once, for files gltfpack or Blender packed
+useDraco();                                // once, for files with KHR_draco_mesh_compression
 
 imageCache().limitIdle(64 * 1048576);
 imageCache().evict("art/card.png");
@@ -62,6 +63,7 @@ await config.loaded;                       // rejects with the entry's error
 | KTX2 blocks (`src/assets/ktx2.ms`), read and not yet drawn | Bevy bevy_image/src/ktx2.rs:32-262 |
 | KHR_mesh_quantization, and rotation keys rounded by their encoder | Bevy, three.js; Khronos' own samples |
 | `useMeshopt()`: EXT_ and KHR_meshopt_compression, unpacked view by view, with nothing linked in a program that does not call it | meshoptimizer @67a14bf4 (`src/void3d/meshopt.ms`); three.js `setMeshoptDecoder`, GLTFLoader.js:1669-1684; the checks, Bevy khr_meshopt_compression.rs:98-212 |
+| `useDraco()`: KHR_draco_mesh_compression, unpacked primitive by primitive, with nothing linked in a program that does not call it | google/draco @d6c1acf (`src/void3d/draco.ms`), with the features of its glTF build; three.js `setDRACOLoader`, GLTFLoader.js:1941-2005; 1081 streams, 253 of them Khronos', give the bytes Google's decoder gives |
 | A file edited while the program runs is loaded again beside its entry, which then takes the contents; one that fails leaves what was drawn | Godot `Resource::reload_from_file`, core/io/resource.cpp:234-276; Heaps hxd/res/Image.hx:524-541, LocalFileSystem.hx:143-199 @61ac399b |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | `requestFilesWith`: headers, cookies and the time a server may stay silent, by URL | three.js Loader.js:154, 194 @61de141; Babylon webRequest.ts:29; Godot http_request.cpp:128. The 30 s it takes by default are std's own for a native request |
@@ -117,4 +119,5 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - A `--target=js` program starts drawing before the default font arrives and lays its text out again once it has (not run: such a program that draws text does not type-check yet, `.inbox/void/2026-12-11-a-writable-span-argument-*.md`).
 - `loadFont` names no family: once loaded, `registerFace(entry.url, family, weight, style)` puts it in one.
 - A desktop program nobody packaged reads each `asset()` from the source tree, as `cargo run` does under Dioxus (core-types/src/bundled.rs @88120a7c3), so it runs on the machine that built it only. A page or a phone has no source tree: without the packaging step its files are missing, and the program names each one.
-- Not here yet: drawing KTX2, and Draco. Of the 157 Khronos sample models 120 open; most of the rest need a material or a light the 3D layer has not (ledger `gltf-compression.md` R15). Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).
+- Draco unpacks on the frame, with its document. A primitive whose accessors count other triangles or vertices than its stream holds is refused, where three.js takes the stream's.
+- Not here yet: drawing KTX2. Of the 160 Khronos sample files surveyed 123 open, and 14 of their 16 Draco twins; most of the rest need a material or a light the 3D layer has not (ledger `gltf-compression.md` R15). Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).
