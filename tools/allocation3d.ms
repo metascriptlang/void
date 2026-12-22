@@ -21,7 +21,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 		"draw",
 		"requireOpen writeStream pinMesh unpinMesh letGoOfMesh meshPinned hasMesh " +
 			"issuedMesh slotBit isQuadShaped hasNothingToDraw drawItem bindItem " +
-			"writeUniforms applyBlock applyBlockHead hasMaterial keepsItsUniforms " +
+			"writeUniforms applyBlockHead hasMaterial keepsItsUniforms " +
 			"buryDoomed issuedMaterial keepsItsTexture viewAt textureReady drawItemWith",
 	],
 	["animation", "requirePaired update keys blendTo syncPose syncMeshFrame"],
