@@ -43,7 +43,7 @@ export function work(): void {
 	for (let part = 2; part < parts; part += 2) { files.push({ name: asked(part).asString(), bytes: asked(part + 1) }); }
 	const inputs = gltfInputs(files.length > 0 ? files : null, GltfImages.Left);
 	const done = pooled(bytes, url, voidGltfAskedMaterials() as GltfMaterialImport, inputs);
-	const out = new WireWriter((from: Readonly<Ptr<uint8>>, size: int32): void => { voidGltfGive(from, size); });
+	const out = new WireWriter((from: Readonly<Ptr<uint8>>, size: int32): void => { voidGltfGive(from[0], size); });
 	wireWrite(out, done);
 	voidGltfAnswer(out.numbers[0], out.numbers.length as int32);
 }
