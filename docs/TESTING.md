@@ -366,8 +366,9 @@ What the parts of `gate2d` hold:
   message, and each file of `tests/refusals` is refused at the line, column and message it names.
 - `pictures`: the committed goldens against true coverage, Pillow's strokes and their own invariants, with
   no device. The font, shaping, Unicode and h2d oracles are tests of the index.
-- `validators`: every printed shader stage through fxc, naga, spirv-val and glslang, and through
-  `xcrun metal` on a Mac (docs/SHADER-IR.md "Validators").
+- `validators`: every printed shader stage through its language's own compiler: naga, spirv-val and
+  glslang on Linux, fxc on Windows, `xcrun metal` on a Mac (docs/SHADER-IR.md "Validators"). The
+  printed text is the same on every system, so a shader change runs the step on all three.
 - `records`: `tests/record/check.ms` ("The record checks itself") and two style rules of the sources.
 - `budgets`: the bench counters against `tests/bench/baseline.json`, the functions a frame runs copy no
   array and build none (`scripts/allocation.awk`), a module left out leaves no symbol, and the wasm and

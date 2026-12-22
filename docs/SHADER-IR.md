@@ -153,15 +153,13 @@ fxc (`scripts/validateHlsl.sh`, the flags `D3DCompile` gets at load), naga for W
 probe directories (`out/hlslProbe/`, `out/wgslProbe/`, `out/glslProbe/`, `out/shadyPrograms/`),
 which the shader checks write. They are developer and CI tools: no binary carries a validator,
 and an app's program is printed by `shaderProgram` while msc compiles it, then compiled by the
-driver as any source. The gate's oracle step runs `regen-shaders.sh --check`, which leaves every
-stage of every program in `out/irPrograms/`, then fxc and naga over it: 518 HLSL stages in 26 s
-and 518 WGSL files in 18 s, the regen itself about 4 min (2026-10-24, Windows); a missing tool
-is a named SKIP. glslang (`scripts/validateGlsl.sh`) compiles every GLSL 430 and ES 3.00 stage
-with GL semantics: 1528 stages in 4 s, batched 200 to a process (2026-10-31, Windows). On a Mac
-`scripts/validateMsl.sh` compiles every MSL stage with `xcrun metal -c`, the `_ios` ones against
-the iphoneos SDK, with no options, as `newLibraryWithSource` gets none: 1036 stages in 2.5 min,
-plus the shader checks' `out/mslProbe/` (2026-10-24). Other hosts have no Metal compiler and
-SKIP it.
+driver as any source. `msc build validators` prints every stage of every program and gives each
+distinct text once to its language's compiler, on the system that has it: naga, spirv-val and
+glslang (`scripts/validateGlsl.sh`, GL semantics, GLSL 430 and ES 3.00) on Linux, fxc on Windows,
+and `xcrun metal -c` on a Mac (`scripts/validateMsl.sh`), the `_ios` stages against the iphoneos SDK
+and with the relaxed math `newLibraryWithSource` gets, the shader checks' `out/mslProbe/` with them.
+A missing compiler fails the step by name. Of 1869 stages a language, 493 texts are distinct
+(2026-12-23).
 
 ## The DXBC cache
 

@@ -816,8 +816,14 @@ export const pictures = step({
 	],
 });
 
-// A validator writes beside the stages it reads, so it gets a copy.
-const VALIDATES = 'mkdir -p "$1" && cp -R "$2/." "$1" && sh "$3" "$1"';
+// A validator writes beside the stages it reads, so it gets a copy: one file of each text, because three
+// programs of four print a stage another has printed. A name's first dot starts the kind that picks its rules.
+const VALIDATES =
+	'set -o pipefail; mkdir -p "$1" && work=$(cd "$1" && pwd) && script=$(cd "$(dirname "$3")" && pwd)/$(basename "$3") && cd "$2" && ' +
+	'ls > "$work/names" && git hash-object --no-filters --stdin-paths < "$work/names" | paste -d " " - "$work/names" | ' +
+	'awk \'{ kind = $2; sub(/^[^.]*/, "", kind); if (!seen[$1 kind]++) print $2 }\' > "$work/once" && ' +
+	'[ -s "$work/once" ] && echo "$(grep -c . "$work/once") texts of $(grep -c . "$work/names") files" && ' +
+	'xargs -I{} cp {} "$work/" < "$work/once" && sh "$script" "$work"';
 
 function printedStages(): BuildNode[] {
 	const printer = runArtifact(
@@ -832,8 +838,10 @@ function printedStages(): BuildNode[] {
 	const _modules = printer.addPrefixedOutputDirectoryArg("", "modules");
 	printer.addArgs(["src/shader/dxbc", "src/shader/metallib", "--stages"]);
 	const stages = printer.addPrefixedOutputDirectoryArg("", "stages");
-	const own = hostOs == "windows" ? ["Hlsl"] : hostOs == "macos" ? ["Msl"] : [];
-	return ["Wgsl", "Spirv", "Glsl", ...own].map((language: string): BuildNode => {
+	// The printed text is the same on every system, so each language is read where its compiler lives.
+	const languages =
+		hostOs == "windows" ? ["Hlsl"] : hostOs == "macos" ? ["Msl"] : ["Wgsl", "Spirv", "Glsl"];
+	return languages.map((language: string): BuildNode => {
 		const run = command(
 			["bash", "-c", VALIDATES, "validate"],
 			`the ${language} validator accepts every printed stage`,
