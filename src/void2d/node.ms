@@ -308,6 +308,8 @@ export interface Scene2D {
 	payloads: Vec<int32>;
 	changed: Vec<BitSet<Changed>>;
 	dirty: Vec<int32>;
+	// Rows changed while outside the tree: their bits stay until a frame has them in its order.
+	waiting: Vec<int32>;
 	structureChanged: boolean;
 	frameOwed: boolean;
 	maskSources: Vec<boolean>;
@@ -691,6 +693,34 @@ export function refreshOrder(this s: Scene2D): void {
 		s.orderEnd[p] = count > 0 ? s.orderEnd[s.slots[s.children[i][count - 1]]] : p + 1;
 	}
 	s.orderBuilds = s.orderBuilds + 1;
+	let kept: int32 = 0;
+	for (let k: int32 = 0; k < (s.waiting.length as int32); k++) {
+		const i: int32 = s.waiting[k];
+		if (s.slots[i] != NO_SLOT) {
+			s.dirty.push(i);
+		} else {
+			s.waiting[kept] = i;
+			kept = kept + 1;
+		}
+	}
+	s.waiting.length = kept;
+}
+
+// Takes the rows outside the tree off the dirty list, so the frame about to be drawn, which does not
+// visit them, does not clear their marks either.
+export function parkOutside(this s: Scene2D): void {
+	let kept: int32 = 0;
+	for (let k: int32 = 0; k < (s.dirty.length as int32); k++) {
+		const i: int32 = s.dirty[k];
+		if (s.slots[i] != NO_SLOT) {
+			s.dirty[kept] = i;
+			kept = kept + 1;
+			continue;
+		}
+		s.waiting.push(i);
+		if (s.kinds[i] === DrawKind.TileGroup) { s.settleTiles(i); }
+	}
+	s.dirty.length = kept;
 }
 
 export function clearChanges(this s: Scene2D): void {

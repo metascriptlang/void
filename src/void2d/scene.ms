@@ -60,7 +60,7 @@ export function create(this typeof View2D, primary: boolean): View2D {
 export function create(this typeof Scene2D, clear: Color): Scene2D {
 	const s: Scene2D = {
 		closed: false,
-		generations: [], free: [], retired: 0, kinds: [], payloads: [], changed: [], dirty: [],
+		generations: [], free: [], retired: 0, kinds: [], payloads: [], changed: [], dirty: [], waiting: [],
 		structureChanged: true, frameOwed: true, maskSources: [], locals: [], paints: [], contents: [], filters: [], projections: [], orders: [],
 		layouts: [], parents: [], children: [], order: [], orderEnd: [], slots: [],
 		orderBuilds: 0, localMatrices: [], worlds: [], bounds: [], alphas: [], moved: [],
@@ -509,6 +509,7 @@ function paintPrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void 
 	v.viewFold = foldOf(s, v, vp);
 	v.viewport = vp;
 	s.refreshOrder();
+	s.parkOutside();
 	const l: DrawContext2D = v.context;
 	const kept: boolean = l.painted && !viewChanged && !mostlyDirty(s) &&
 		l.paintedW == wf && l.paintedH == hf && l.paintedDpi == dpi &&
