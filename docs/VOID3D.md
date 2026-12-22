@@ -7043,11 +7043,32 @@ and writes only the skin's joints (`bevy_pbr/src/render/skin.rs` `extract_joints
 block is made (`skinPaletteCheck` red when a write touches a padding slot): skinSync 2.82 ->
 2.08 ms, cpuFrame 13.53 -> 12.89 ms, three interleaved rounds on rtx outside a quiet window (they
 agree within 0.1 ms). What is left of the gap to Bevy's 5.2 ms is the per-draw palette upload,
-which the reference replaces by one joint buffer per frame bound at an offset (parked F1,
-`park/void3d-m5-f1-joints`, compiler card 2026-12-02), and animation sampling and propagation on
+which the reference replaces by one joint buffer per frame bound at an offset ("One joint buffer
+for every skin" below), and animation sampling and propagation on
 one thread, which the reference runs with `par_iter_mut` (`bevy_animation/src/lib.rs:1029`;
 compiler design card 2026-12-03). `syncBounds` (0.7 ms, joint-sphere bounds) has no counterpart
 in the reference and stays for its result.
+
+**One joint buffer for every skin (2026-12-22).** `skinJoints.ms` keeps every bound skin's joints in
+one storage buffer uploaded once a frame, each skin at a stable run, and an instance row names its
+run's first joint, as `bevy_pbr/src/render/skin.rs` does (`SkinUniforms`, `SkinByteOffset`). So skins
+of one mesh and material batch like rigid items (`alone`, `sameBatch`), in the shadow pass too. Every
+skinned row of `programKeys.txt` has a `JOINT_STORAGE` twin (`skinJointsCheck` fails on a row without
+one); `withStoredJoints` picks it when a frame resolves its programs. A palette block a draw stays
+where the vertex stage has no storage (GLES 3.0, WebGL2; Bevy's `skins_use_uniform_buffers`) and for a
+material of an `appMaterial` family, whose rows cannot need `VERTEX_STORAGE` (`rowStages`).
+`tests/integration/skinJoints.ms` compares nine skinned cubes with nine rigid ones, pixels and draws.
+benchFoxes, 1000 foxes, four cascades, dummy backend, `--release`, rtx under load (average 28-40, so
+the times compare the arms and are not frame costs), three interleaved rounds, palettes -> joint
+buffer: draws 4041 -> 11, uniform bytes 12.4 MB -> 6.7 KB, buffer bytes 0.33 -> 1.38 MB, shadowCasters
+7.7-11.9 -> 1.3-1.4 ms, prepareFrame 12.0-18.4 -> 3.8-4.0, cpuFrame 19.2-27.5 -> 12.8-14.3. The palette
+arm is the same tree with `storesJoints` answering false and no joint staging. Not measured: a quiet
+host, and d87 against Bevy.
+
+**A shadow layer stages the casters it draws (2026-12-22).** `drawCasters` staged the rows of every
+caster and then drew the layer's culled list, so a layer that saw part of a batch stopped the program
+("the list staged another number"), rigid casters included. Pinned by `shadowFlagsCheck` with a point
+light between two equal boxes.
 
 **many_lights: records only for listed lights (2026-12-02).** The reference assigns lights to
 clusters with the same per-light sphere refinement and the same grid as `clusters.ms` (`bevy_light`
