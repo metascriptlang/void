@@ -37,7 +37,9 @@ cat > "$tmp/scripts/jsMinify.sh" <<'EOF'
 set -eu
 cp "$1" "$2"
 EOF
-printf ': > "$SDK_USED"\n' > "$tmp/sdk/emsdk_env.sh"
+printf '[ ! -f emsdk_env.sh ] || { : > "$SDK_USED"; PATH=$PWD/upstream/emscripten:$PATH; }\n' > "$tmp/sdk/emsdk_env.sh"
+printf '#!/bin/sh\n' > "$tmp/sdk/upstream/emscripten/emcc"
+chmod +x "$tmp/sdk/upstream/emscripten/emcc"
 cp .emscripten-version "$tmp/sdk/upstream/emscripten/emscripten-version.txt"
 chmod +x "$tmp/bin/msc" "$tmp/bin/uname"
 export CALLS="$tmp/calls" SDK_USED="$tmp/sdkUsed"
@@ -80,4 +82,4 @@ check wrongWasmPin 1 'wgpu js-gl' "$tmp/sdk"
 [ ! -s "$CALLS" ] && grep -q '.emscripten-version pins' "$tmp/wrongWasmPin.log" || {
 	echo 'FAIL build-web wrongWasmPin: expected refusal before any build'; exit 1;
 }
-echo 'PASS build-web setup: 4 cases (JS-only without SDK, GL-only, mixed backends, wrong wasm pin); stub builds, Unix setup branch'
+echo 'PASS build-web setup: 4 cases (JS-only without SDK, GL-only with an SDK that loads only from its own folder, mixed backends, wrong wasm pin); stub builds, Unix setup branch'
