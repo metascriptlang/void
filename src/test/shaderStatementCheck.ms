@@ -318,6 +318,20 @@ test "a negated literal is written as one, and a negation of a negation keeps it
 	assert negateFs(at(1.0, 0.0)) == 7.5;
 }
 
+function shortFs(input: ProbeInput): float32 {
+	let falls: float32[3] = [0.5];
+	let tints: Vec4f[2] = [vec4f(1.0, 2.0, 3.0, 4.0)];
+	falls[1] = falls[1] + input.position.x;
+	return falls[0] + falls[1] + falls[2] + tints[1].x;
+}
+
+test "a literal shorter than its array is written out to its length, the rest zero as on the CPU" {
+	const text = glsl(shortFs);
+	assert text.includes("float[3] falls = float[3](0.5, 0.0, 0.0);");
+	assert text.includes("vec4[2] tints = vec4[2](vec4(1.0, 2.0, 3.0, 4.0), vec4(0.0));");
+	assert shortFs(at(1.0, 0.0)) == 1.5;
+}
+
 function countFs(input: ProbeInput): float32 {
 	const n = 6 as uint32;
 	const m = n % (4 as uint32);

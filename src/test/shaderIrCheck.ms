@@ -284,6 +284,14 @@ test "an attribute, varying or output is no array" {
 	assert irErrors(m)[0] == "io 'weights': an attribute, varying or output is no array, as WGSL's";
 }
 
+test "an array is built from every element" {
+	let m = texturedModule();
+	const pair = arrayType(scalarType(ScalarKind.F32), 2);
+	const one = exprOf(ExprKind.Construct, pair, -1, [literal(scalarType(ScalarKind.F32), 1.0)]);
+	m.functions[0].body.push(stmtOf(StmtKind.Let, one, []));
+	assert irErrors(m).some((e) => e.endsWith("an array of 2 elements built from 1"));
+}
+
 test "varyings link by name, type, order and condition" {
 	let m = texturedModule();
 	m.ios[4].condition = featureOn("CUTOUT");
