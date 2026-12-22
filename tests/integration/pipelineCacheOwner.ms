@@ -257,6 +257,8 @@ function buildScene(): void {
 
 function init(): void {
 	gfxSetup();
+	// Contexts share the device's cache; A needs one that B does not draw from.
+	contextA.pipelines = PipelineCache.empty();
 	buildScene();
 	baseline = counts();
 }
@@ -272,7 +274,7 @@ function drawB(slot: int32): void {
 	drawToScreen(forward);
 	endPass();
 	commit();
-	if (voidCaptureGrab(slot) == 0) { stop("D3D12 readback failed"); }
+	if (voidCaptureGrab(slot) == 0) { stop("readback failed"); }
 }
 
 function checkFirstPicture(): void {
