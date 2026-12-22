@@ -8,6 +8,7 @@ import {
 	addPrefixedOutputDirectoryArg,
 	addPrefixedOutputFileArg,
 	describe,
+	expectStdOutEqual,
 	expectStdOutMatch,
 	fail,
 	findProgram,
@@ -127,7 +128,7 @@ function indexCounts(args: string[], what: string): LazyPath[] {
 // A module's tests exist only under its -d: flag, so an equal count means the flags reached no code.
 const moreWithModules =
 	'shards=$1; shift; cat "$@" | awk -v shards="$shards" \'NR <= shards { off += $1; next } { on += $1 } ' +
-	'END { print off " tests with modules off, " on " with modules on"; exit !(on > off) }\'';
+	'END { print off " tests with modules off, " on " with modules on"; exit !(off > 0 && on > off) }\'';
 
 function text(file: LazyPath): string {
 	const read = readFile(file.resolved());
@@ -346,7 +347,7 @@ function guest(name: string): BuildNode {
 		[mscExe(), "run", "--target=raiser", path(`tests/raiser/${name}.ms`)],
 		`Raiser guest ${name}`,
 	);
-	run.expectStdOutMatch("ok\n");
+	run.expectStdOutEqual("ok\n");
 	return run;
 }
 
