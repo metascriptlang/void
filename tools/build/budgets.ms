@@ -17,7 +17,7 @@ import {
 	resolved,
 	systemCommand,
 } from "std/build";
-import { Screen } from "./runs";
+import { Screen, XVFB_SCREEN } from "./runs";
 
 const BENCHES: [string, string[]][] = [
 	["Ui", []],
@@ -38,7 +38,7 @@ const BENCHES: [string, string[]][] = [
 const JUDGE_BENCHES =
 	'mkdir -p "$1"; export BENCH_DIR=$1; judge=$2; shift 2; ' +
 	'while [ $# -gt 0 ]; do cp "$2" "$BENCH_DIR/bench$1.exe" || exit 1; shift 2; done; ' +
-	'if [ -n "$VOID_XVFB" ]; then "$VOID_XVFB" -a -s "-screen 0 1280x1024x24" "$judge"; else "$judge"; fi';
+	`if [ -n "$VOID_XVFB" ]; then "$VOID_XVFB" -a -s "${XVFB_SCREEN}" "$judge"; else "$judge"; fi`;
 
 function counters(more: string[], what: string, inputs: LazyPath[], screen: Screen): BuildNode {
 	const run = systemCommand(["bash", "-c", JUDGE_BENCHES, "benches"], {

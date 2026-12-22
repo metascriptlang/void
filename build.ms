@@ -34,7 +34,7 @@ import { allocations, benchCounters, modulesOff } from "./tools/build/budgets";
 import { captureChecks } from "./tools/build/captures";
 import { integrationChecks, shownWindowChecks } from "./tools/build/integration";
 import { readbackChecks } from "./tools/build/readback";
-import { Screen, windowsConsole } from "./tools/build/runs";
+import { Screen, XVFB_SCREEN, windowsConsole } from "./tools/build/runs";
 import { stops, stopsAnswers } from "./tools/build/stops";
 
 project({
@@ -475,7 +475,7 @@ const STAYS_OPEN =
 	'wait $app; echo "the demo ended by itself within 5 s, exit $?"; exit 1';
 
 function demoRuns(): BuildNode {
-	const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", "-screen 0 1280x1024x24"];
+	const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", XVFB_SCREEN];
 	for (const word of ["bash", "-c", STAYS_OPEN, "demo"]) {
 		argv.push(word);
 	}
@@ -930,7 +930,7 @@ export const budgets = step({
 function goldenSuites(rules: string[]): BuildNode[] {
 	let before: BuildNode[] = display;
 	return rules.map((rule: string): BuildNode => {
-		const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", "-screen 0 1280x1024x24"];
+		const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", XVFB_SCREEN];
 		argv.push("bash");
 		argv.push(path("scripts/goldenJudge.sh"));
 		for (const word of rule.split(" ")) {

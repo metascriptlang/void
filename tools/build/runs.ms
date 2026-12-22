@@ -28,6 +28,9 @@ export interface Run {
 	line?: string;
 }
 
+// An X server starts over when its last client leaves, and refuses the client that comes meanwhile.
+export const XVFB_SCREEN = "-screen 0 1280x1024x24 -noreset";
+
 // Where a run draws: into Xvfb's display on Linux, and after the session check on Windows.
 export interface Screen {
 	xvfb: string;
@@ -43,7 +46,7 @@ export interface Check {
 
 const JUDGE =
 	'want=$1 count=$2 counted=$3 never=$4 program=$5; shift 5; run=("$program"); ' +
-	'[ -z "$VOID_XVFB" ] || run=("$VOID_XVFB" -a -s "-screen 0 1280x1024x24" "$program"); ' +
+	`[ -z "$VOID_XVFB" ] || run=("$VOID_XVFB" -a -s "${XVFB_SCREEN}" "$program"); ` +
 	'out=$("${run[@]}" 2>&1); code=$?; ' +
 	"out=${out//$'\\r'/}; printf '%s\\n' \"$out\"; " +
 	'if [ "$want" = any ]; then :; elif [ "$want" = "!0" ]; then [ $code -ne 0 ]; else [ $code -eq "$want" ]; fi || ' +
@@ -89,7 +92,9 @@ function judgeCommand(
 		const at = pair.indexOf("=");
 		env[pair.slice(0, at)] = pair.slice(at + 1);
 	}
-	const control = ["0", "any"].includes(run.exit ?? "0") ? "" : `, ${run.unbuilt ?? "must be refused"}`;
+	const control = ["0", "any"].includes(run.exit ?? "0")
+		? ""
+		: `, ${run.unbuilt ?? "must be refused"}`;
 	const command = systemCommand(["bash", "-c", script, "readback"], {
 		env,
 		inputs,
