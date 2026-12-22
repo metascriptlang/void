@@ -32,3 +32,16 @@ EM_JS(void, jsVoidImageDrop, (int32_t id), {
 	if (image) { Module.voidExternalImages.delete(id); image.close(); }
 });
 void voidImageDrop(int32_t id) { jsVoidImageDrop(id); }
+
+EM_JS(int32_t, jsVoidImageShrunk, (int32_t id, int32_t width, int32_t height), {
+	const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height)
+		: Object.assign(document.createElement('canvas'), { width, height });
+	const context = canvas.getContext('2d');
+	context.imageSmoothingQuality = 'high';
+	context.drawImage(Module.voidExternalImages.get(id), 0, 0, width, height);
+	canvas.close = () => {};
+	const smaller = Module.voidExternalImageNext = Module.voidExternalImageNext + 1;
+	Module.voidExternalImages.set(smaller, canvas);
+	return smaller;
+});
+int32_t voidImageShrunk(int32_t id, int32_t width, int32_t height) { return jsVoidImageShrunk(id, width, height); }

@@ -124,6 +124,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	import { TextureUploadError } from "../void3d/texture";
 	import { FilterMode, Wrap } from "../gpu/state";
 	import { asView, currentView } from "../gpu/texture";
+	import { cacheLimits, cachedLimits } from "../webgpu/validate.ms";
+	import { TextureMipFilter } from "../void3d/textureMip";
 	import { contextGeneration, liveImages } from "../gpu/door";
 	import { Renderer, RENDERER_UNIFORM_LENGTH, create, needsFrame } from "../void3d/renderer";
 
@@ -295,6 +297,34 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		reused.releaseImage();
 		closeContext(context);
 		broken.releaseImage();
+	}
+
+	test "a picture longer than the device's textures is drawn smaller and measured at its own size" {
+		openTestDevice();
+		defer closeTestDevice();
+		cacheLimits({ ...cachedLimits(), maxTextureDimension2D: 16 });
+		const url = "tests/fixtures/png/cardBack22.png";
+		const entry = loadImage(url);
+		const early = imageTexture(entry);
+		await settled(entry);
+		const _left = settleLoads();
+		const late = imageTexture(entry);
+		assert early.ok && late.ok && entry.width > 16;
+		if (!early.ok || !late.ok) { return; }
+		for (const made of [early.value, late.value]) {
+			assert made.texture.asView() != 0;
+			assert made.texture.width == entry.width && made.texture.height == entry.height;
+			made.release();
+		}
+		const context: DrawContext = DrawContext.withUniformCapacity(0);
+		const mapped = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp, TextureMipFilter.Linear);
+		assert mapped.ok;
+		if (!mapped.ok) { return; }
+		const data = context.textureData[mapped.value.index];
+		assert Math.max(data.width, data.height) == 16 && context.textureReady(mapped.value.index);
+		assert releaseTexture(context, mapped.value).ok;
+		closeContext(context);
+		entry.releaseImage();
 	}
 
 	test "an image texture of an entry draws its view and releases the entry with itself" {

@@ -200,10 +200,14 @@ async function run(backend) {
 				if (s.logs.includes(`views: ${font} font measured true`)) console.log(`PASS ${backend} a view measures text in the ${font} font`);
 				else fail(`a view did not measure text in the ${font} font: ${s.logs.filter((line) => line.startsWith('views:')).join('; ') || 'nothing logged'}`);
 			}
+			for (const picture of ['wide', 'phone']) {
+				if (s.logs.includes(`views: ${picture} picture shown true`)) console.log(`PASS ${backend} a view shows the ${picture} picture`);
+				else fail(`a view did not show the ${picture} picture: ${s.logs.filter((line) => line.includes('picture')).join('; ') || 'nothing logged'}`);
+			}
 		}
 	} finally {
 		for (const line of s.logs) {
-			if (/^(EXCEPTION|Aborted|void)/.test(line)) fail(`page logged: ${line}`);
+			if (/^(EXCEPTION|Aborted|void)/.test(line) && !/wide20000.*it is drawn from/.test(line)) fail(`page logged: ${line}`);
 		}
 		s.close();
 		await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`);

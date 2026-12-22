@@ -4,7 +4,9 @@
 // image arrives the texture is one clear texel, as three.js draws its default texture
 // (Textures.js:475-480), and then takes the image and its size by itself.
 
-import { Texture, TextureError, create, upload, uploadBase, close, isClosed, resize } from "../gpu/texture";
+import {
+	Texture, TextureError, TextureSize, create, upload, close, isClosed, mipLevelCount, resize, sizeOnDevice,
+} from "../gpu/texture";
 import { LoadState, whenSettled } from "../loader/load";
 import { ImageEntry, holdImage, releaseImage } from "./imageLoad";
 
@@ -27,23 +29,46 @@ export class ImageTexture {
 }
 
 when (emcc && !voidDummy) {
-	import { copyExternal, mipLevelCount } from "../gpu/texture";
+	import { copyExternal } from "../gpu/texture";
+	import { voidImageDrop, voidImageShrunk } from "./imageLoad.h";
 
-	export function uploadImage(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
-		return texture.copyExternal(entry.externalImage);
-	}
-
-	export function uploadImageBase(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
-		return texture.copyExternal(entry.externalImage, mipLevelCount(texture.width, texture.height));
+	function copyImage(texture: Texture, entry: ImageEntry, size: TextureSize, levels: int32): Result<int32, TextureError> {
+		if (size.width == entry.width && size.height == entry.height) {
+			return texture.copyExternal(entry.externalImage, size, levels);
+		}
+		const smaller = voidImageShrunk(entry.externalImage, size.width, size.height);
+		defer voidImageDrop(smaller);
+		return texture.copyExternal(smaller, size, levels);
 	}
 } else {
-	export function uploadImage(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
-		return texture.upload(entry.pixels);
-	}
+	import { uploadSized } from "../gpu/texture";
+	import { shrunk } from "./shrink";
 
-	export function uploadImageBase(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
-		return texture.uploadBase(entry.pixels);
+	function copyImage(texture: Texture, entry: ImageEntry, size: TextureSize, levels: int32): Result<int32, TextureError> {
+		if (size.width == entry.width && size.height == entry.height) {
+			return texture.uploadSized(entry.pixels, size, levels);
+		}
+		return texture.uploadSized(shrunk(entry.pixels, entry.width, entry.height, size.width, size.height), size, levels);
 	}
+}
+
+// The size `entry` takes on this device, told when it is not its own.
+function sizeOf(entry: ImageEntry): TextureSize {
+	const size = sizeOnDevice(entry.width, entry.height);
+	if (size.width != entry.width || size.height != entry.height) {
+		console.error(`void: ${entry.url} is ${entry.width}x${entry.height}, longer than a texture of this device; ` +
+			`it is drawn from ${size.width}x${size.height}`);
+	}
+	return size;
+}
+
+export function uploadImage(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
+	return copyImage(texture, entry, sizeOf(entry), 1);
+}
+
+export function uploadImageBase(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
+	const size = sizeOf(entry);
+	return copyImage(texture, entry, size, mipLevelCount(size.width, size.height));
 }
 
 function stopOnRefusedRecopy(entry: ImageEntry, error: TextureError): never {

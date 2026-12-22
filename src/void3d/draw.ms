@@ -84,7 +84,7 @@ import {
 } from "../gpu/door";
 import { applyStencilReference } from "../gpu/draw";
 import { FilterMode, Wrap, BlendMode, RenderState, Compare } from "../gpu/state";
-import { Texture, TextureError, DetachedHandles, mipLevelCount } from "../gpu/texture";
+import { Texture, TextureError, TextureSize, DetachedHandles, mipLevelCount, sizeOnDevice } from "../gpu/texture";
 import { LoadState } from "../loader/load";
 import { ImageEntry, holdImage, releaseImage } from "../assets/imageLoad";
 import { uploadImage, uploadImageBase } from "../assets/imageTexture";
@@ -1842,7 +1842,7 @@ export function addImageTexture(
 	const state: LoadState = entry.loadState();
 	if (state == LoadState.Failed && !failedDrawsNothing) { return Result.err(TextureUploadError.ImageFailed); }
 	const settings: TextureData = {
-		pixels: [], width: entry.width, height: entry.height, filter: filter, minFilter: minFilter, wrap: wrap,
+		pixels: [], width: 0, height: 0, filter: filter, minFilter: minFilter, wrap: wrap,
 		mipFilter: mipFilter, dataTexels: dataTexels,
 	};
 	const shared: int32 = sharedImageSlot(context, entry, settings);
@@ -1858,7 +1858,7 @@ export function addImageTexture(
 		context.awaitedImages.push(index);
 		return Result.ok(context.issuedTextureAt(index));
 	}
-	const uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
+	const uploaded: Result<int32, TextureUploadError> = uploadArrived(context, index, entry);
 	if (!uploaded.ok) {
 		freeTexture(context, index);
 		return Result.err(uploaded.error);
@@ -1877,6 +1877,13 @@ when (hcr || voidLiveAssets) {
 		context.textures[index] = VACANT_TEXTURE;
 		if (!context.awaitedImages.includes(index)) { context.awaitedImages.push(index); }
 	}
+}
+
+function uploadArrived(context: DrawContext, index: int32, image: ImageEntry): Result<int32, TextureUploadError> {
+	const size: TextureSize = sizeOnDevice(image.width, image.height);
+	context.textureData[index].width = size.width;
+	context.textureData[index].height = size.height;
+	return uploadTexture(context, index);
 }
 
 // The slot already drawing `entry` with this sampling, or -1: one GPU image per image and sampling
@@ -1921,9 +1928,7 @@ export function takeArrivedImages(context: DrawContext): void {
 			console.error(`void3d: ${image.url} did not load (${image.error}); what samples it draws nothing`);
 			continue;
 		}
-		context.textureData[index].width = image.width;
-		context.textureData[index].height = image.height;
-		const uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
+		const uploaded: Result<int32, TextureUploadError> = uploadArrived(context, index, image);
 		if (!uploaded.ok) {
 			console.error(`void3d: ${image.url} did not upload (${uploaded.error.toString()}); what samples it draws nothing`);
 		}

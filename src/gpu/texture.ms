@@ -13,6 +13,7 @@ import {
 	contextGeneration,
 } from "./door";
 import { fullMipChain, mipSide } from "./doorGpu.ms";
+import { longestTextureSide } from "./feature";
 import { stop } from "./stop";
 
 export enum TextureError {
@@ -65,6 +66,23 @@ export function mipChainWords(width: int32, height: int32, levels: int32): int64
 		words += (mipSide(width, level) as int64) * (mipSide(height, level) as int64);
 	}
 	return words;
+}
+
+export struct TextureSize {
+	width: int32;
+	height: int32;
+}
+
+// The size a picture of `width` by `height` takes on this device: its own, or its shape within the
+// longest side a texture can have (three.js resizeImage, WebGLTextures.js:49-91 @61de141).
+export function sizeOnDevice(width: int32, height: int32): TextureSize {
+	const longest = Math.max(width, height);
+	const limit = longestTextureSide();
+	if (longest <= limit) { return { width: width, height: height }; }
+	return {
+		width: Math.max(1, ((width as int64) * (limit as int64) / (longest as int64)) as int32),
+		height: Math.max(1, ((height as int64) * (limit as int64) / (longest as int64)) as int32),
+	};
 }
 
 function reuploadKept(pixels: Vec<uint32>): Owned<(texture: Texture) => void> {
@@ -207,6 +225,18 @@ export function uploadMips(
 	return texture.viewMade(image);
 }
 
+// Level 0 of an image of `size` and `levels`, for a texture that keeps its own width and height, so
+// what measures it in texels still does when the device holds fewer.
+export function uploadSized(
+	this texture: Texture, pixels: Readonly<Span<uint32>>, size: TextureSize, levels: int32,
+): Result<int32, TextureError> {
+	if ((pixels.length as int64) != mipChainWords(size.width, size.height, 1)) {
+		return Result.err(TextureError.BadSize);
+	}
+	requireVacant(texture, "uploadSized");
+	return texture.viewMade(makeImage(pixels, size.width, size.height, levels));
+}
+
 function viewMade(this texture: Texture, image: uint32): Result<int32, TextureError> {
 	if (image == 0) { return Result.err(TextureError.ImageRefused); }
 	const view: uint32 = makeTextureView(image);
@@ -224,11 +254,11 @@ when (emcc && !voidDummy) {
 	import { makeExternalImage } from "./door";
 
 	export function copyExternal(
-		this texture: Texture, externalImage: int32, levels: int32 = 1,
+		this texture: Texture, externalImage: int32, size: TextureSize, levels: int32,
 	): Result<int32, TextureError> {
 		requireVacant(texture, "copyExternal");
 		return texture.viewMade(
-			makeExternalImage(externalImage, texture.width, texture.height, levels),
+			makeExternalImage(externalImage, size.width, size.height, levels),
 		);
 	}
 }

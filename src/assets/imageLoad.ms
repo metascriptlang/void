@@ -23,6 +23,14 @@ when (emcc) {
 	}
 }
 
+function refusal(error: ImageError): string {
+	return match (error) {
+		ImageError.UnknownFormat => "not a PNG, JPEG or WebP",
+		ImageError.TooLarge => `longer than ${MAX_IMAGE_SIDE} pixels a side`,
+		_ => "undecodable",
+	};
+}
+
 export class ImageEntry extends LoadEntry {
 	width: int32 = 0;
 	height: int32 = 0;
@@ -95,7 +103,7 @@ export class ImageEntry extends LoadEntry {
 			this.height = decoded.value.height;
 			this.state = LoadState.Ready;
 		} else {
-			this.error = decoded.error == ImageError.UnknownFormat ? "not a PNG, JPEG or WebP" : "undecodable";
+			this.error = refusal(decoded.error);
 			this.state = LoadState.Failed;
 		}
 	}

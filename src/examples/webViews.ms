@@ -11,12 +11,47 @@ import { loadFont } from "../void2d/fontLoad";
 import { textWidth } from "../void2d/render";
 import { rgba } from "../void2d/types";
 import { beginScreenPassWith, endPass, commit } from "../gpu/door";
+import { loadImage, releaseImage } from "../assets/imageLoad";
+import { imageTexture, release } from "../assets/imageTexture";
+import { asView } from "../gpu/texture";
+
+when (webgl2) {
+	import { doorReadTexture } from "../gpu/doorGpu.ms";
+	import { sizeOnDevice } from "../gpu/texture";
+}
 
 let clear: Vec<float32> = [0.1, 0.4];
 
 function init(): void {
 	if (clear.length == 2) clear.push(0.9);
 	measureText();
+	showPictures();
+}
+
+// A picture longer than a texture is drawn smaller, and a phone's picture stands upright.
+async function showPictures(): Promise<void> {
+	const wide = loadImage(asset("../../tests/fixtures/png/wide20000.png"));
+	const phone = loadImage(asset("../../tests/fixtures/jpeg/phoneOnSide.jpg"));
+	await wide.loaded;
+	await phone.loaded;
+	const made = imageTexture(wide);
+	if (!made.ok) { console.log("views: the wide picture was refused"); return; }
+	const texture = made.value.texture;
+	let shown = texture.asView() != 0 && texture.width == 20000;
+	when (webgl2) {
+		const held = sizeOnDevice(wide.width, wide.height);
+		let first: Vec<uint8> = new Array(4);
+		let last: Vec<uint8> = new Array(4);
+		let under: Vec<uint8> = new Array(4);
+		shown = shown && doorReadTexture(texture.image, 0, 0, 1, 1, first) == 1 && first[0] > 200 && first[2] < 50 &&
+			doorReadTexture(texture.image, held.width - 1, 0, 1, 1, last) == 1 && last[2] > 200 && last[0] < 50 &&
+			doorReadTexture(texture.image, 0, held.height - 1, 1, 1, under) == 1 && under[1] > 200 && under[0] < 50;
+	}
+	console.log(`views: wide picture shown ${shown}`);
+	console.log(`views: phone picture shown ${phone.width == 16 && phone.height == 24}`);
+	made.value.release();
+	wide.releaseImage();
+	phone.releaseImage();
 }
 
 // Init measures text, so the default font is there before a view starts, and a font that arrives

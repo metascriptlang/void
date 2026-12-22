@@ -61,6 +61,12 @@ export function hasFeature(feature: Feature): boolean {
 	return featureOn(feature, current.limits(), current.features());
 }
 
+// The longest side a 2D texture can have on the device set up now.
+export function longestTextureSide(): int32 {
+	if (current.id == 0) { stop("longestTextureSide with no device set up"); }
+	return current.limits().maxTextureDimension2D;
+}
+
 export function featureRefusal(feature: Feature, call: string): string {
 	return call + " needs the " + featureName(feature) +
 		" feature, which this device does not have";
