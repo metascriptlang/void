@@ -1,5 +1,5 @@
 import {
-	loadGltf, loadGltfDetailed, loadGlb, describe, GltfError, GltfFileSystem, GltfMaterialImport,
+	loadGltf, loadGltfDetailed, loadGlb, describe, GltfError, GltfFile, GltfMaterialImport,
 } from "../void3d/gltf";
 import { FilterMode, Wrap } from "../gpu/state";
 import { rgbaPng } from "./imageBytes";
@@ -158,15 +158,12 @@ test "embedded image support neither resolves external URIs nor accepts two imag
 	if (!both.ok) { assert both.error == GltfError.Unsupported; }
 }
 
-function filesHolding(path: string, bytes: Vec<uint8>): GltfFileSystem {
-	return {
-		exists: (name: string): boolean => name == path,
-		getBytes: (name: string): Vec<uint8> => bytes,
-	};
+function filesHolding(path: string, bytes: Vec<uint8>): Vec<GltfFile> {
+	return [{ name: path, bytes: bytes }];
 }
 
 test "an image named by URI decodes from the caller's file system, its type sniffed or declared" {
-	const files: GltfFileSystem = filesHolding("textures/a.png", rgbaPng());
+	const files: Vec<GltfFile> = filesHolding("textures/a.png", rgbaPng());
 	const legacy: GltfMaterialImport = GltfMaterialImport.Legacy;
 	for (const mime of ["", ',"mimeType":"image/png"']) {
 		const result = loadGltf(imageDocument(uriImage("textures/a.png", mime)), [], legacy, files);

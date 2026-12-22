@@ -68,7 +68,7 @@ function meshShape(this source: Readonly<MeshData>): boolean {
 	return true;
 }
 
-function copiedMesh(source: Readonly<MeshData>): MeshData {
+export function copiedMesh(source: Readonly<MeshData>): MeshData {
 	let mesh = MeshData.empty();
 	mesh.hasUvs = source.hasUvs;
 	mesh.hasTangents = source.hasTangents;

@@ -2,7 +2,7 @@ import { readFileBytes } from "std/fs";
 import { MeshoptFilter, MeshoptMode, PackedView, problem } from "../void3d/gltfPackedView";
 import { decodeMeshopt, useMeshopt } from "../void3d/meshopt";
 import {
-	GltfData, GltfDiagnostic, GltfFileSystem, GltfMaterialImport, bufferUris, decodeDocument, describe, openDocument,
+	GltfData, GltfDiagnostic, GltfFile, GltfMaterialImport, bufferUris, decodeDocument, describe, openDocument,
 } from "../void3d/gltf";
 
 // CUBES is Khronos glTF-Sample-Assets MeshoptCubeTest (CC0, Arseny Kapoulkine) without its materials:
@@ -19,11 +19,10 @@ function read(name: string): uint8[] {
 let asked: string[] = [];
 
 function decoded(name: string, bytes: uint8[]): Result<GltfData, GltfDiagnostic> {
-	const files: GltfFileSystem = {
-		exists: (file: string): boolean => true,
-		getBytes: (file: string): Vec<uint8> => { asked.push(file); return [...read(file)]; },
-	};
 	const document = try openDocument(bytes, name);
+	asked = bufferUris(document);
+	let files: Vec<GltfFile> = [];
+	for (const uri of asked) { files.push({ name: uri, bytes: [...read(uri)] }); }
 	return decodeDocument(document, bytes, name, GltfMaterialImport.Legacy, files);
 }
 

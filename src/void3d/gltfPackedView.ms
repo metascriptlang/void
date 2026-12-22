@@ -18,10 +18,10 @@ export struct PackedView {
 	filter: MeshoptFilter;
 }
 
-export type MeshoptDecoder = (
+export type MeshoptDecoder = Sendable<(
 	source: Readonly<Span<uint8>>, target: Span<uint8>, count: int32, stride: int32,
 	mode: MeshoptMode, filter: MeshoptFilter,
-) => Result<void, MeshoptError>;
+) => Result<void, MeshoptError>>;
 
 let decoder: MeshoptDecoder | null = null;
 

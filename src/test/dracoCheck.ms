@@ -1,7 +1,7 @@
 import { readFile, readFileBytes } from "std/fs";
 import { decodeDraco, useDraco } from "../void3d/draco";
 import {
-	GltfData, GltfDiagnostic, GltfFileSystem, GltfMaterialImport, decodeDocument, describe, openDocument,
+	GltfData, GltfDiagnostic, GltfFile, GltfMaterialImport, decodeDocument, describe, openDocument,
 } from "../void3d/gltf";
 import { vertexCount } from "../void3d/meshData";
 
@@ -114,10 +114,7 @@ function documentOf(stream: Expected, bytes: int32, extra: string): uint8[] {
 }
 
 function decoded(stream: Expected, extra: string): Result<GltfData, GltfDiagnostic> {
-	const files: GltfFileSystem = {
-		exists: (file: string): boolean => true,
-		getBytes: (file: string): Vec<uint8> => [...read(file)],
-	};
+	const files: Vec<GltfFile> = [{ name: stream.file, bytes: [...read(stream.file)] }];
 	const bytes = documentOf(stream, read(stream.file).length as int32, extra);
 	return decodeDocument(try openDocument(bytes, "packed.gltf"), bytes, "packed.gltf", GltfMaterialImport.Legacy, files);
 }

@@ -9,9 +9,10 @@ import { FileEntry, evictFile, loadFile, percentDecoded, prefetchFile, releaseFi
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import { ImageEntry, imageCache, loadImage, loadImageIn, prefetchImages, releaseImage } from "../assets/imageLoad";
 import {
-	GltfData, GltfDocument, GltfFileSystem, GltfImageSource, GltfMaterialImport, bufferUris,
-	decodeDocument, describe, openDocument,
+	GltfData, GltfDocument, GltfFile, GltfImageSource, GltfImages, GltfInputs, GltfMaterialImport, GltfRead, bufferUris,
+	describe, gltfInputs, openDocument, readDocument,
 } from "./gltf";
+import { GltfCrossing, owned, shared } from "./gltfCrossing";
 
 // A URI of the document at `url`, resolved beside it (RFC 3986 §5.3, for the forms glTF writes).
 function besideOf(url: string, uri: string): string {
@@ -69,24 +70,38 @@ struct GltfBufferFile {
 	file: FileEntry;
 }
 
+// The page decodes an image a glTF spells as base64 too; elsewhere it is decoded with the document.
 when (emcc) {
-	function inlineImage(uri: string): ImageEntry | null { return loadImage(uri); }
+	const LEFT = GltfImages.Left;
 } else {
-	function inlineImage(uri: string): ImageEntry | null { return null; }
+	const LEFT = GltfImages.LeftUnlessInline;
 }
 
-// `binaryStart` is where the .glb's binary chunk begins when it holds the image, else -1. An image
-// in another buffer has no file range of its own and is decoded with the document.
-function openedImage(
-	file: FileEntry, url: string, image: GltfImageSource, binaryStart: int32, queued: boolean,
-): ImageEntry | null {
-	if (image.uri.startsWith("data:")) { return inlineImage(image.uri); }
+function openedImage(file: FileEntry, url: string, image: GltfImageSource, binaryStart: int32, queued: boolean): ImageEntry {
+	if (image.uri.startsWith("data:")) { return loadImage(image.uri); }
 	if (image.uri.length > 0) {
 		const beside = besideOf(url, image.uri);
 		return queued ? prefetchImages([beside])[0] : loadImage(beside);
 	}
-	if (binaryStart < 0) { return null; }
 	return loadImageIn(file, `${url}#Image${image.index}`, binaryStart + image.offset, image.length, image.mime);
+}
+
+// What a pool thread made of a document: why it cannot be read, else the buffer files it names when
+// it was handed none, else all of it.
+struct Pooled {
+	why: string;
+	buffers: string[];
+	crossing: GltfCrossing | null;
+}
+
+function pooled(bytes: Readonly<Span<uint8>>, url: string, materials: GltfMaterialImport, inputs: Readonly<GltfInputs>): Pooled {
+	const opened = openDocument(bytes, url);
+	if (!opened.ok) { return { why: opened.error.describe(), buffers: [], crossing: null }; }
+	const buffers = inputs.files === null ? bufferUris(opened.value, inputs.meshopt) : [];
+	if (buffers.length > 0) { return { why: "", buffers: buffers, crossing: null }; }
+	let read = readDocument(opened.value, bytes, url, materials, inputs);
+	if (!read.ok) { return { why: read.error.describe(), buffers: [], crossing: null }; }
+	return { why: "", buffers: [], crossing: owned(read.value) };
 }
 
 when (hcr || voidLiveAssets) {
@@ -114,6 +129,8 @@ export class GltfEntry extends LoadEntry {
 	private file: FileEntry | null;
 	private document: GltfDocument | null = null;
 	private buffers: GltfBufferFile[] = [];
+	private onPool: boolean = false;
+	private pooled: Pooled | null = null;
 	images: ImageEntry[] = [];
 
 	constructor(url: string, materials: GltfMaterialImport, queued: boolean) {
@@ -188,17 +205,48 @@ export class GltfEntry extends LoadEntry {
 
 	// Answers whether the document is decoded: not while a buffer it names is on its way.
 	private decode(file: FileEntry): boolean {
-		const bytes = file.bytes();
-		const document = this.document ?? this.open(bytes);
-		if (document === null) { return false; }
-		for (const buffer of this.buffers) {
-			if (!this.arrived(buffer.file)) { return false; }
+		when (!emcc && !js) {
+			const done = this.pooled;
+			if (done === null) {
+				if (!this.onPool) { this.readOnPool(file, null); }
+				return false;
+			}
+			if (done.why != "") { this.fail(done.why); return false; }
+			if (done.buffers.length > 0) {
+				if (this.buffers.length == 0) { this.loadBuffers(done.buffers); }
+				if (!this.buffersArrived()) { return false; }
+				this.pooled = null;
+				this.readOnPool(file, this.bufferFiles());
+				return false;
+			}
+			let crossing = done.crossing;
+			if (crossing === null) { unreachable; }
+			this.take(shared(crossing), file);
+			return true;
+		} else {
+			const bytes = file.bytes();
+			const document = this.document ?? this.open(bytes);
+			if (document === null || !this.buffersArrived()) { return false; }
+			const read = readDocument(document, bytes, this.url, this.materials, gltfInputs(this.bufferFiles(), LEFT));
+			if (!read.ok) { this.fail(read.error.describe()); return false; }
+			this.take(read.value, file);
+			return true;
 		}
-		const read = decodeDocument(document, bytes, this.url, this.materials, this.fileSystem(file, document));
-		if (!read.ok) { this.fail(read.error.describe()); return false; }
-		this.data = read.value;
-		this.letGoOfFiles();
-		return true;
+	}
+
+	// The task has a copy of its own, since the file's other holders share its bytes (Bevy decodes in
+	// its load task, server/mod.rs:418 @451aa55b1).
+	private async readOnPool(file: FileEntry, files: Vec<GltfFile> | null): Promise<void> {
+		when (!emcc && !js) {
+			this.onPool = true;
+			const own = file.bytes().slice();
+			const url = this.url;
+			const materials = this.materials;
+			const inputs = gltfInputs(files, LEFT);
+			const done = await spawn((): Pooled => pooled(own, url, materials, inputs));
+			this.onPool = false;
+			if (this.file !== null) { this.pooled = done; }
+		}
 	}
 
 	// Parses the document and starts the buffers it names.
@@ -206,35 +254,49 @@ export class GltfEntry extends LoadEntry {
 		const opened = openDocument(bytes, this.url);
 		if (!opened.ok) { this.fail(opened.error.describe()); return null; }
 		this.document = opened.value;
-		for (const uri of bufferUris(opened.value)) {
+		this.loadBuffers(bufferUris(opened.value));
+		return opened.value;
+	}
+
+	private loadBuffers(uris: string[]): void {
+		for (const uri of uris) {
 			const beside = besideOf(this.url, uri);
 			this.buffers.push({ uri: percentDecoded(uri), file: loadFile(beside) });
 			when (hcr || voidLiveAssets) { noteBuffer(this.url, beside); }
 		}
-		return opened.value;
 	}
 
-	private fileSystem(file: FileEntry, document: GltfDocument): GltfFileSystem {
-		const buffers = this.buffers;
-		const images = this.images;
-		const url = this.url;
-		const queued = this.queued;
-		const binaryStart = document.binaryStart;
-		const fromGlb = document.fromGlb;
-		return {
-			exists: (uri: string): boolean => buffers.some((held: GltfBufferFile): boolean => held.uri == uri),
-			getBytes: (uri: string): Vec<uint8> => {
-				for (const held of buffers) {
-					if (held.uri == uri) { return [...held.file.bytes()]; }
-				}
-				return [];
-			},
-			openImage: (image: GltfImageSource): ImageEntry | null => {
-				const entry = openedImage(file, url, image, fromGlb && image.buffer == 0 ? binaryStart : -1, queued);
-				if (entry !== null) { images.push(entry); }
-				return entry;
-			},
-		};
+	// False while a buffer is on its way, and once one failed, which fails the entry.
+	private buffersArrived(): boolean {
+		for (const buffer of this.buffers) {
+			if (!this.arrived(buffer.file)) { return false; }
+		}
+		return true;
+	}
+
+	private bufferFiles(): Vec<GltfFile> {
+		let files: Vec<GltfFile> = [];
+		for (const buffer of this.buffers) { files.push({ name: buffer.uri, bytes: [...buffer.file.bytes()] }); }
+		return files;
+	}
+
+	// Opens each image the decode left once, however many textures share it.
+	private take(read: GltfRead, file: FileEntry): void {
+		const opened = new Map<int32, ImageEntry>();
+		let textureImages: Vec<ImageEntry | null> = [];
+		for (const image of read.left) {
+			if (image === null) { textureImages.push(null); continue; }
+			const entry = opened.get(image.index) ?? openedImage(file, this.url, image, read.binaryStart, this.queued);
+			if (!opened.has(image.index)) {
+				opened.set(image.index, entry);
+				this.images.push(entry);
+			}
+			textureImages.push(entry);
+		}
+		let data = read.data;
+		data.textureImages = textureImages;
+		this.data = data;
+		this.letGoOfFiles();
 	}
 
 	private fail(why: string): void {
@@ -247,6 +309,7 @@ export class GltfEntry extends LoadEntry {
 		const file = this.file;
 		this.file = null;
 		this.document = null;
+		this.pooled = null;
 		const buffers = this.buffers;
 		this.buffers = [];
 		if (file !== null) { releaseFile(file); }

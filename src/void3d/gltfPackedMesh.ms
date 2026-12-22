@@ -17,9 +17,9 @@ export interface DracoMesh {
 
 // `corners` and `points` are what the primitive's accessors count: a stream that holds another mesh
 // is refused before anything is allocated for it.
-export type DracoDecoder = (
+export type DracoDecoder = Sendable<(
 	source: Readonly<Span<uint8>>, corners: int32, points: int32,
-) => Result<DracoMesh, string>;
+) => Result<DracoMesh, string>>;
 
 let decoder: DracoDecoder | null = null;
 

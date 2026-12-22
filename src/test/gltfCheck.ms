@@ -2,7 +2,7 @@ import { approx } from "./helpers";
 import { contextOf } from "./drawHelpers";
 import { DrawContext, MeshId, releaseMesh } from "../void3d/draw";
 import { Mat4, composeTransform, writeTo } from "../math/math3d";
-import { loadGltf, GltfError, GltfFileSystem, GltfMaterialImport } from "../void3d/gltf";
+import { loadGltf, GltfError, GltfFile, GltfMaterialImport } from "../void3d/gltf";
 import { addGltfNodes, GltfMeshBinding, GltfSceneError } from "../void3d/gltfScene";
 import { Scene3D, SceneError, syncWorld, findByName, worldOf, rootId } from "../void3d/scene";
 import { MeshData, vertexCount, triangleCount, indexCount } from "../void3d/meshData";
@@ -518,11 +518,8 @@ test "a view reads the buffer it names, the first supplied or embedded and the r
 	assert !short.ok && short.error == GltfError.OutOfRange;
 }
 
-function filesHolding(path: string, bytes: Vec<uint8>): GltfFileSystem {
-	return {
-		exists: (name: string): boolean => name == path,
-		getBytes: (name: string): Vec<uint8> => bytes,
-	};
+function filesHolding(path: string, bytes: Vec<uint8>): Vec<GltfFile> {
+	return [{ name: path, bytes: bytes }];
 }
 
 test "a buffer named by URI reads from the caller's file system, refused by name without the file" {
@@ -530,7 +527,7 @@ test "a buffer named by URI reads from the caller's file system, refused by name
 	assert one.ok;
 	if (!one.ok) { return; }
 	const legacy: GltfMaterialImport = GltfMaterialImport.Legacy;
-	const files: GltfFileSystem = filesHolding("parts/second.bin", triangleBuffer());
+	const files: Vec<GltfFile> = filesHolding("parts/second.bin", triangleBuffer());
 	const split = loadGltf(twoBuffers("triangle.bin", "parts/second.bin", 1, 114),
 		triangleBuffer(), legacy, files);
 	assert split.ok;
