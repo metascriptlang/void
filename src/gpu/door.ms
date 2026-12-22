@@ -34,6 +34,7 @@ import {
 	doorUpdateDataFloats,
 	doorUpdateDataWords,
 	doorMakeTextureView,
+	doorMakeLevelView,
 	doorMakeSampler,
 	doorMakeComparisonSampler,
 	doorMakeSamplerEx,
@@ -130,15 +131,20 @@ export function makePipeline(descriptor: PipelineDescriptor): uint32 {
 	return doorMakePipeline(descriptor);
 }
 
-export function makeImage(rgba: Readonly<Span<uint32>>, width: int32, height: int32): uint32 {
-	return doorMakeImage(rgba, width, height);
+// Levels past the first start empty; whoever asks for them draws them through makeLevelView.
+export function makeImage(
+	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32 = 1,
+): uint32 {
+	return doorMakeImage(rgba, width, height, levels);
 }
 
 when (emcc && !voidDummy) {
 	import { doorMakeExternalImage } from "./doorGpu.ms";
 
-	export function makeExternalImage(externalImage: int32, width: int32, height: int32): uint32 {
-		return doorMakeExternalImage(externalImage, width, height);
+	export function makeExternalImage(
+		externalImage: int32, width: int32, height: int32, levels: int32 = 1,
+	): uint32 {
+		return doorMakeExternalImage(externalImage, width, height, levels);
 	}
 }
 
@@ -194,6 +200,11 @@ export function makeVolumeImage<T>(
 
 export function makeArrayAttachmentView(image: uint32, layer: int32): uint32 {
 	return doorMakeArrayAttachmentView(image, layer);
+}
+
+// One mip of a 2D image, to sample it alone or to draw into it.
+export function makeLevelView(image: uint32, level: int32): uint32 {
+	return doorMakeLevelView(image, level);
 }
 
 export function makeTextureView(image: uint32): uint32 {

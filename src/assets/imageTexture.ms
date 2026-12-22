@@ -4,7 +4,7 @@
 // image arrives the texture is one clear texel, as three.js draws its default texture
 // (Textures.js:475-480), and then takes the image and its size by itself.
 
-import { Texture, TextureError, create, upload, close, isClosed, resize } from "../gpu/texture";
+import { Texture, TextureError, create, upload, uploadBase, close, isClosed, resize } from "../gpu/texture";
 import { LoadState, whenSettled } from "../loader/load";
 import { ImageEntry, holdImage, releaseImage } from "./imageLoad";
 
@@ -25,14 +25,22 @@ export class ImageTexture {
 }
 
 when (emcc && !voidDummy) {
-	import { copyExternal } from "../gpu/texture";
+	import { copyExternal, mipLevelCount } from "../gpu/texture";
 
 	export function uploadImage(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
 		return texture.copyExternal(entry.externalImage);
 	}
+
+	export function uploadImageBase(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
+		return texture.copyExternal(entry.externalImage, mipLevelCount(texture.width, texture.height));
+	}
 } else {
 	export function uploadImage(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
 		return texture.upload(entry.pixels);
+	}
+
+	export function uploadImageBase(this texture: Texture, entry: ImageEntry): Result<int32, TextureError> {
+		return texture.uploadBase(entry.pixels);
 	}
 }
 

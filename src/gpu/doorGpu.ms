@@ -992,7 +992,17 @@ function texture2dSize(width: int32, height: int32): GPUExtent3D {
 	return { width, height, depthOrArrayLayers: 1 };
 }
 
-export function doorMakeImage(rgba: Readonly<Span<uint32>>, width: int32, height: int32): uint32 {
+// The usage of an image whose levels past the first are drawn after its upload.
+function imageUsage(levels: int32): int32 {
+	const sampled = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
+	return levels > 1
+		? sampled | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+		: sampled;
+}
+
+export function doorMakeImage(
+	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32 = 1,
+): uint32 {
 	if (width <= 0 || height <= 0 || rgba.length != (width as int64) * (height as int64)) {
 		return 0;
 	}
@@ -1000,8 +1010,9 @@ export function doorMakeImage(rgba: Readonly<Span<uint32>>, width: int32, height
 		label: "makeImage",
 		size: texture2dSize(width, height),
 		format: "rgba8unorm",
-		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+		usage: imageUsage(levels),
 		sampleCount: 1,
+		mipLevelCount: levels,
 	}, false);
 	if (texture.id == 0) { return 0; }
 	device.queue.writeTexture(
@@ -1016,7 +1027,9 @@ export function doorMakeImage(rgba: Readonly<Span<uint32>>, width: int32, height
 when (emcc && !voidDummy) {
 	import { copyExternalImageToTexture } from "../webgpu/device.ms";
 
-	export function doorMakeExternalImage(externalImage: int32, width: int32, height: int32): uint32 {
+	export function doorMakeExternalImage(
+		externalImage: int32, width: int32, height: int32, levels: int32 = 1,
+	): uint32 {
 		if (width <= 0 || height <= 0) { return 0; }
 		const texture = makeTexture({
 			label: "makeExternalImage",
@@ -1025,6 +1038,7 @@ when (emcc && !voidDummy) {
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC |
 				GPUTextureUsage.RENDER_ATTACHMENT,
 			sampleCount: 1,
+			mipLevelCount: levels,
 		}, false);
 		if (texture.id == 0) { return 0; }
 		device.queue.copyExternalImageToTexture(
@@ -1299,6 +1313,14 @@ export function doorMakeArrayAttachmentView(image: uint32, layer: int32): uint32
 		dimension: "2d",
 		baseArrayLayer: layer,
 		arrayLayerCount: 1,
+	}).id;
+}
+
+export function doorMakeLevelView(image: uint32, level: int32): uint32 {
+	if (level < 0) { return 0; }
+	const texture: GPUTexture = { id: image };
+	return texture.createView({
+		label: "makeLevelView", dimension: "2d", baseMipLevel: level, mipLevelCount: 1,
 	}).id;
 }
 

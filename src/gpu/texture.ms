@@ -161,11 +161,34 @@ export function isLost(this texture: Texture): boolean {
 	return texture.generation != 0 && texture.generation != contextGeneration();
 }
 
+function requireVacant(texture: Texture, call: string): void {
+	if (texture.closed) { stopOnClosed(call); }
+	if (!texture.owned) { stop(`${call} on an adopted texture; its image is the caller's`); }
+	if (texture.holdsCurrent()) {
+		stop(`${call} on a texture that holds a live image; its image is ` +
+			"immutable, so make a new Texture for new pixels");
+	}
+	forgetHandles(texture);
+}
+
 export function upload(
 	this texture: Texture,
 	pixels: Readonly<Span<uint32>>,
 ): Result<int32, TextureError> {
 	return texture.uploadMips(pixels, 1);
+}
+
+// Level 0 of an image of the full chain, whose other levels the caller draws (makeLevelView).
+export function uploadBase(
+	this texture: Texture,
+	pixels: Readonly<Span<uint32>>,
+): Result<int32, TextureError> {
+	if ((pixels.length as int64) != mipChainWords(texture.width, texture.height, 1)) {
+		return Result.err(TextureError.BadSize);
+	}
+	requireVacant(texture, "upload");
+	const levels: int32 = mipLevelCount(texture.width, texture.height);
+	return texture.viewMade(makeImage(pixels, texture.width, texture.height, levels));
 }
 
 // `pixels` holds the `levels` of the chain back to back, level 0 first.
@@ -174,18 +197,10 @@ export function uploadMips(
 	pixels: Readonly<Span<uint32>>,
 	levels: int32,
 ): Result<int32, TextureError> {
-	if (texture.closed) { stopOnClosed("upload"); }
-	if (!texture.owned) {
-		stop("upload on an adopted texture; its image is the caller's");
-	}
 	if ((pixels.length as int64) != mipChainWords(texture.width, texture.height, levels)) {
 		return Result.err(TextureError.BadSize);
 	}
-	if (texture.holdsCurrent()) {
-		stop("upload on a texture that holds a live image; its image is " +
-			"immutable, so make a new Texture for new pixels");
-	}
-	forgetHandles(texture);
+	requireVacant(texture, "upload");
 	const image: uint32 = levels == 1
 		? makeImage(pixels, texture.width, texture.height)
 		: makeImageMips(pixels, texture.width, texture.height, levels);
@@ -208,14 +223,13 @@ function viewMade(this texture: Texture, image: uint32): Result<int32, TextureEr
 when (emcc && !voidDummy) {
 	import { makeExternalImage } from "./door";
 
-	export function copyExternal(this texture: Texture, externalImage: int32): Result<int32, TextureError> {
-		if (texture.closed) { stopOnClosed("copyExternal"); }
-		if (!texture.owned) { stop("copyExternal on an adopted texture; its image is the caller's"); }
-		if (texture.holdsCurrent()) {
-			stop("copyExternal on a texture that holds a live image; make a new Texture for a new image");
-		}
-		forgetHandles(texture);
-		return texture.viewMade(makeExternalImage(externalImage, texture.width, texture.height));
+	export function copyExternal(
+		this texture: Texture, externalImage: int32, levels: int32 = 1,
+	): Result<int32, TextureError> {
+		requireVacant(texture, "copyExternal");
+		return texture.viewMade(
+			makeExternalImage(externalImage, texture.width, texture.height, levels),
+		);
 	}
 }
 
