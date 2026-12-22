@@ -624,18 +624,16 @@ function emitRunLine(
 	world: Transform2D,
 	box: [float32, float32, float32, float32],
 	pattern: float32,
-	cell: float32,
+	repeat: float32,
 	fill: Color,
 ): void {
 	const [x, y, w, h] = box;
 	if (w <= 0.0 || h <= 0.0) { return; }
-	const wavy: boolean = pattern == LINE_WAVY;
-	const quadY: float32 = wavy ? y - h : y;
-	const quadH: float32 = wavy ? h * 3.0 : h;
-	const origin = vec2(x, quadY) * world;
+	const quadH: float32 = pattern == LINE_WAVY ? repeat * 3.0 : h;
+	const origin = vec2(x, y + (h - quadH) * 0.5) * world;
 	drawUiInstance(sharedGlyphView(), blend, {
 		...uiInstance(InstanceMode.Underline, world, origin.x, origin.y, w, quadH, fill),
-		borders: [h, pattern, x, cell],
+		borders: [h, pattern, x, repeat],
 	});
 }
 
@@ -672,7 +670,8 @@ function emitDecorations(
 		if (background) {
 			emitRunBox(blend, world, box, d.color.faded(na));
 		} else {
-			emitRunLine(blend, world, box, linePattern(d.kind), d.cell, d.color.faded(na));
+			const repeat: float32 = d.kind == DecorationKind.WavyUnderline ? d.h : d.cell;
+			emitRunLine(blend, world, box, linePattern(d.kind), repeat, d.color.faded(na));
 		}
 	}
 }
@@ -1391,7 +1390,7 @@ function emitNode(
 		DrawKind.Underline => {
 			drawUiInstance(sharedGlyphView(), blend, {
 				...uiInstance(InstanceMode.Underline, world, tl.x, tl.y, sizeX, sizeY, col),
-				borders: [s.contents[i].borderL, s.contents[i].borderT, 0.0, 0.0],
+				borders: [s.contents[i].borderL, s.contents[i].borderT, 0.0, s.contents[i].borderL],
 			});
 		},
 		DrawKind.Selection => {

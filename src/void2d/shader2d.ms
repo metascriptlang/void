@@ -1187,15 +1187,15 @@ export function shadowCoverage(
 
 // The underline's signed distance: shape.x the thickness, shape.y the pattern (1 wavy, 2 dotted,
 // 3 dashed, else the straight bar filling the quad), shape.z the quad's x on its line and shape.w
-// the cell a dotted or dashed pattern repeats in.
+// the cell a dotted or dashed pattern repeats in, or the unrounded thickness a wave is sized by.
 export function underlineDistance(p: Vec2f, half: Vec2f, shape: Vec4f, aa: float32): float32 {
 	const thickness = shape.x;
 	const pattern = (shape.y + 0.5) as int32;
 	if (pattern == 1) {
 		const height = half.y * 2.0;
-		const frequency = 6.283185307179586 * thickness / height;
-		const amplitude = thickness * 0.8 / height;
-		const phase = ((p.x + half.x) / height) * frequency;
+		const frequency = 6.283185307179586 * shape.w / height;
+		const amplitude = shape.w * 0.8 / height;
+		const phase = ((p.x + half.x + shape.z) / height) * frequency;
 		const slope = cos(phase) * amplitude * frequency;
 		const distance = (p.y / height - sin(phase) * amplitude) * height /
 			sqrt(1.0 + slope * slope);

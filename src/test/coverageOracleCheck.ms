@@ -1,6 +1,6 @@
 import {
 	roundedRectDistance, coverageFromDistance, aaWidthForAffine,
-	smoothUnionDistance, wavyUnderlineDistance,
+	smoothUnionDistance,
 	erfApprox, shadowCoverage, insetShadowCoverage,
 } from "../void2d/sdf";
 import { trs2d } from "../void2d/types";
@@ -93,15 +93,6 @@ test "selection gloop is a hard union outside its radius and fillets a join insi
 	assert smoothUnionDistance(8.0, -4.0, 8.0) == -4.0;
 	assert smoothUnionDistance(1.0, 1.0, 8.0) == -1.0;
 	assert smoothUnionDistance(-2.0, 3.0, 8.0) == smoothUnionDistance(3.0, -2.0, 8.0);
-}
-
-test "wavy underline distance follows the sine centreline" {
-	const height: float32 = 6.0;
-	const thickness: float32 = 2.0;
-	const peakX: float32 = 4.5;
-	assert approx(wavyUnderlineDistance(0.0, 0.0, height, thickness), -1.0);
-	assert approx(wavyUnderlineDistance(peakX, 1.6, height, thickness), -1.0);
-	assert wavyUnderlineDistance(peakX, 0.0, height, thickness) > 0.0;
 }
 
 test "analytic coverage equals true area across a straight edge" {

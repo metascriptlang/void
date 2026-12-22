@@ -172,7 +172,22 @@ test "an underline is the straight bar, or a wave centred on the quad's left edg
 	const p = vec2f(4.0, 1.0);
 	assert underlineDistance(p, half, vec4f(1.5, 0.0, 0.0, 0.0), 1.0) ==
 		roundedRectDistance(p, half, 0.0);
-	assert near(underlineDistance(vec2f(-20.0, 0.0), half, vec4f(1.5, 1.0, 0.0, 0.0), 1.0), -0.75);
+	assert near(underlineDistance(vec2f(-20.0, 0.0), half, vec4f(1.5, 1.0, 0.0, 1.5), 1.0), -0.75);
+}
+
+test "a wave's period and height follow its unrounded thickness, its stroke the rounded one" {
+	const half = vec2f(20.0, 2.25);
+	const start = vec4f(1.0, 1.0, 0.0, 1.5);
+	for (const crossing of [0.0, 6.75, 13.5, 20.25]) {
+		assert near(underlineDistance(vec2f(crossing as float32 - 20.0, 0.0), half, start, 1.0), -0.5);
+	}
+	assert near(underlineDistance(vec2f(3.375 - 20.0, 1.2), half, start, 1.0), -0.5);
+	const later = vec4f(1.0, 1.0, 5.0, 1.5);
+	for (const x of [6.0, 8.5, 11.0]) {
+		const p = vec2f(x as float32 - 20.0, 0.4);
+		assert near(underlineDistance(p, half, start, 1.0),
+			underlineDistance(p - vec2f(5.0, 0.0), half, later, 1.0));
+	}
 }
 
 test "a dotted underline puts Ghostty's dots in each cell, phased by the line so runs join" {

@@ -73,9 +73,10 @@ import {
 import { BlendMode } from "../../src/gpu/state";
 import { RenderTarget } from "../../src/gpu/target";
 import { PixelFormat, contextGeneration } from "../../src/gpu/door";
-import { TextLayout, TextRun } from "../../src/void2d/textLayout";
+import { TextLayout, TextRun, UnderlineStyle } from "../../src/void2d/textLayout";
 import { nodeWidth } from "../../src/test/nodeTextHelpers";
-import { DEFAULT_FONT } from "../../src/void2d/font";
+import { DEFAULT_FONT, fontFace } from "../../src/void2d/font";
+import { decorationMetrics } from "../../src/void2d/face";
 import {
 	BoxStyle, BoxShadow, CornerRadii, BorderWidths, linearFill, slashFill, checkerFill,
 	ditheredFill, castShadows,
@@ -1464,6 +1465,30 @@ test "T1 a run's colour multiplies with its label's, as h2d's colour segments do
 	assert glyphs == 2;
 }
 
+
+test "T1 a wavy run's wave takes the font's thickness at every scale, its stroke the snapped one" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const clear = rgba(0.0, 0.0, 0.0, 0.0);
+	const runs: TextRun[] = [{
+		len: 5, font: DEFAULT_FONT, color: rgba(1.0, 1.0, 1.0, 1.0), background: clear,
+		underline: rgba(1.0, 0.0, 0.0, 1.0), underlineStyle: UnderlineStyle.Wavy, strikethrough: clear,
+	}];
+	s.add(s.label("error", 16.0, rgba(1.0, 1.0, 1.0, 1.0)).setTextRuns(runs).at(4.0, 4.0));
+	const thickness: float32 = decorationMetrics(fontFace(DEFAULT_FONT), 16.0).underlineThickness;
+	for (const scale of [1.0, 1.25, 1.5]) {
+		record(s.refOf(s.root), 96.0, 32.0, scale as float32);
+		let waves: int32 = 0;
+		for (let i: int32 = 0; i < uiInstanceCount(); i++) {
+			if (uiInstanceField(i, WORD_UI_PARAMS0) != (InstanceMode.Underline as int32) as float32) { continue; }
+			waves = waves + 1;
+			assert approx(uiInstanceField(i, WORD_UI_BORDERS + 3), thickness);
+			assert approx(uiInstanceField(i, WORD_UI_ORIGIN_SIZE + 3), thickness * 3.0);
+			assert approx(uiInstanceField(i, WORD_UI_BORDERS) * scale as float32,
+				Math.round(uiInstanceField(i, WORD_UI_BORDERS) * scale as float32) as float32);
+		}
+		assert waves == 1;
+	}
+}
 
 test "recording an unchanged tree twice is byte-identical" {
 	// The precondition for persistent instance ranges in P5. Without it, "a node that did not
