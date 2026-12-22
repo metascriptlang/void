@@ -7041,8 +7041,8 @@ agree within 0.1 ms). What is left of the gap to Bevy's 5.2 ms is the per-draw p
 which the reference replaces by one joint buffer per frame bound at an offset ("One joint buffer
 for every skin" below), and animation sampling and propagation on
 one thread, which the reference runs with `par_iter_mut` (`bevy_animation/src/lib.rs:1029`;
-compiler design card 2026-12-03). `syncBounds` (0.7 ms, joint-sphere bounds) has no counterpart
-in the reference and stays for its result.
+compiler design card 2026-12-03). `syncBounds` (0.7 ms) has no counterpart at `2bddbdfd7` and stays for
+its result ("A posed joint is stored once and bounded by its box" below).
 
 **One joint buffer for every skin (2026-12-22).** `skinJoints.ms` keeps every bound skin's joints in
 one storage buffer uploaded once a frame, each skin at a stable run, and an instance row names its
@@ -7082,6 +7082,39 @@ rounds of 8 s), before -> after: 9.57, 9.47, 9.40 -> 8.20, 8.34, 9.15 ms a frame
 second at 18.6. Bevy's 5.2 ms there is of 2026-12-04. `detach` did not raise
 `structureRevision`, so a detached light stayed in the kept light list and lit; it raises it now
 (`scene3dCheck`).
+
+**A posed joint is stored once and bounded by its box (2026-12-22).** `poseLayers`, a probe that adds
+one part of the pose at a time over 1000 skins of 24 joints, put the flat work at 0.55-0.63 ms and today's
+at 1.9-2.5 (M3 Max, under load): the two spheres a joint with their stretch and float64 bounds took
+0.5-0.7 ms, the palette block copied into the joint run 0.35-0.6, the finite test of each element 0.3-0.4.
+Threads were the smaller lever: posing and bounding the same skins from flat arrays on eight threads took
+0.27-0.31 ms against 0.41-0.45 on one (rtx). So a pose writes its joints straight into the joint run, as
+the reference's `extract_joints_for_skin` does, and the palette block is built when a draw needs one
+(WebGL2, app materials) into one block of the context. A joint's vertices are bounded by one box moved by
+the absolute matrix (`bevy_mesh` `skinning.rs:190-300` at `451aa55b1`), which the old capsule held, so the
+bounds are never wider: 4% narrower in the probe, and equal to a turned bar's own box
+(`skinGeometryCheck`, red on the capsules). A matrix is tested by one float64 sum, and each skin is
+bounded in the walk that poses it. The real `syncSceneSkinGeometry` on 1000 skins, before -> after, joint
+rows identical: rtx 0.87-1.00 -> 0.37-0.52 ms, instructions of the run 7634M -> 4643M. benchFoxes, 1000
+foxes, dummy backend, rtx, three interleaved rounds, with the slerp and the small cull below: cpuFrame
+5.49, 5.12, 5.83 -> 3.83, 3.99, 4.46 ms (skinSync 1.56-1.85 -> 0.95-1.22, samplePose 1.38-1.46 ->
+1.08-1.17, collectVisible 0.19-0.25 -> 0.03-0.04). `skinJoints` passes with its control failing on Metal
+and on WebGL2, the palette path.
+
+**A slerp uses the reference's polynomials (2026-12-22).** Void sampled a clip with Bevy's algorithm but
+called `Math.acos` once and `Math.sin` three times a rotation, where glam's `slerp` uses DirectXMath's 7-
+and 11-degree minimax polynomials (glam 0.30.10 `sse2/quat.rs:737-779`, `math.rs:3-33`). 24,000 slerps on
+an M3 Max: 0.70 -> 0.17 ms, no component moved by more than 3.6e-7; `math3dCheck` holds it to the sines
+at every degree of a half turn.
+
+**A small scene is culled in one walk (2026-12-22).** The batched cull split any number of rows into 16
+batches a thread, so 1000 rows became 200 tasks of five rows. `cullFanOut.cms` now has the reference's
+`min_batch_size` (`bevy_ecs/src/batching.rs:55` at `2bddbdfd7`), 4096 rows, and calls no task for fewer.
+`cullBatch`, medians of 60 on an M3 Max under heavy load (14 threads, two runs), one walk / split as before
+/ 4096 a batch: 1000 rows 0.03 / 1.8-2.0 / 0.03 ms, 16,000 rows 0.57 / 2.2-3.0 / 0.43-1.37, 64,000 rows
+2.0-2.3 / 3.7 / 1.2-1.3, 256,000 rows 8.1-9.2 / 4.7-5.6 / 3.1-3.3. rtx, 8 threads: 1000 rows 0.016 /
+0.13-0.30 / 0.018 ms, 16,000 rows 0.28 / 0.15-0.30 / 0.09, 256,000 rows 5.0 / 0.95-1.04 / 1.11. `itemCullCheck` holds 1000 rows to one
+walk; its per-item oracle still crosses three batches at 9801 rows.
 
 **A shadow layer stages the casters it draws (2026-12-22).** `drawCasters` staged the rows of every
 caster and then drew the layer's culled list, so a layer that saw part of a batch stopped the program
