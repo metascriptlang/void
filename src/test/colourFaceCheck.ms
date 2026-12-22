@@ -24,6 +24,7 @@ import {
 	GlyphKey,
 	PageKind,
 	NO_GLYPH_PAGE_HANDLE,
+	colourKey,
 } from "../void2d/glyphAtlas";
 import { void2dGlyphPageTexelRgba } from "../void2d/glyph";
 import { colourEmojiReason } from "../void2d/colourEmoji/colourEmoji";
@@ -109,7 +110,34 @@ test "every outline walk on a colour-only face answers empty instead of reading 
 	assert glyphIndex(face, -1) == 0;
 }
 
-test "tile boxes and premultiplied area-average pixels agree with the oracle at every size" {
+test "a strike drawn at twice its size steps between its texels instead of doubling them" {
+	const face = try loadFace("tests/fonts/NotoColorEmoji-subset.ttf") catch -1;
+	assert face >= 0;
+	const id: int32 = glyphIndex(face, 0x1F600);
+	const box = colourTileBox(face, id, 218.0);
+	assert box.ppem == 109;
+	const width: int32 = box.right - box.left;
+	const height: int32 = box.bottom - box.top;
+	const atlas = GlyphAtlas.create(PAGE_SIZE, 1);
+	defer atlas.dispose();
+	const index = atlas.acquireColour(colourKey(face, id, 218.0), width, height, box.left, box.top);
+	assert index.ok;
+	const tile = atlas.tile(index.value);
+	const page: int32 = atlas.pageHandle(tile.page) as int32;
+	let stepped: int32 = 0;
+	for (let y: int32 = 0; y < height; y++) {
+		for (let x: int32 = 0; x < width; x += 2) {
+			const left: uint32 = void2dGlyphPageTexelRgba(page, tile.x + x, tile.y + y);
+			if (left != void2dGlyphPageTexelRgba(page, tile.x + x + 1, tile.y + y)) { stepped++; }
+			const alpha: uint32 = left >> 24;
+			assert (left & 255) <= alpha && ((left >> 8) & 255) <= alpha && ((left >> 16) & 255) <= alpha;
+		}
+	}
+	console.log(`colour enlarge: ${stepped} of ${width * height / 2} doubled pairs step`);
+	assert stepped > width * height / 8;
+}
+
+test "tile boxes and premultiplied resized pixels agree with the oracle at every size" {
 	const text = readFile(ORACLE_PATH);
 	assert text.ok;
 	const parsed = JSON.parseValue(text.value);

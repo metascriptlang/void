@@ -61,6 +61,37 @@ def areaAverage(texels, sw, sh, dw, dh):
     return out
 
 
+def mitchell(distance):
+    x = abs(distance)
+    if x < 1:
+        return abs((16 + x * x * (21 * x - 36)) / 18)
+    if x < 2:
+        return abs((32 + x * (-60 + x * (36 - 7 * x))) / 18)
+    return 0.0
+
+
+def enlargeTaps(source, target):
+    rows = []
+    for o in range(target):
+        centre = (2 * o + 1) * source / (2 * target) - 0.5
+        first = math.floor(centre) - 1
+        rows.append([(at, math.floor(mitchell(at - centre) * 4096 + 0.5))
+                     for at in range(first, first + 4) if 0 <= at < source])
+    return rows
+
+
+def enlarge(texels, sw, sh, dw, dh):
+    across, down = enlargeTaps(sw, dw), enlargeTaps(sh, dh)
+    out = []
+    for rows in down:
+        for columns in across:
+            taps = [(wy * wx, texels[y * sw + x]) for y, wy in rows for x, wx in columns]
+            total = sum(weight for weight, _ in taps)
+            out.append(tuple((sum(weight * texel[c] for weight, texel in taps) + total // 2) // total
+                             for c in range(4)))
+    return out
+
+
 def scaled(value, size, ppem):
     return math.floor(value * size / ppem + 0.5)
 
@@ -108,7 +139,8 @@ def tileRow(strike, size):
     top = -scaled(strike["bearingY"], size, strike["ppem"])
     sw, sh, texels = decode(strike["png"])
     assert (sw, sh) == (strike["width"], strike["height"])
-    tile = areaAverage(texels, sw, sh, width, height)
+    resize = enlarge if width > sw or height > sh else areaAverage
+    tile = resize(texels, sw, sh, width, height)
     row = describe(size, left, top, width, height, tile)
     row["ppem"] = strike["ppem"]
     return row
