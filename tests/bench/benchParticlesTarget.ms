@@ -5,11 +5,11 @@
 // ends in a readback; `empty` is that round trip alone. At 1M it also times Godot's copy pass into
 // 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal, and D3D12 where `target.adapter` names the device.
 
-import { COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../../src/particles/gpuExecutor";
+import { COUNTERS, COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../../src/particles/gpuExecutor";
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve } from "../../src/particles/curve";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
-import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, writeParticles } from "../../src/void3d/particleWriter";
+import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, sheetTiles, writeParticles } from "../../src/void3d/particleWriter";
 import { AtlasTile } from "../../src/void3d/billboard";
 import { Vec3, identity, translation, vec3 } from "../../src/math/math3d";
 import { env } from "std/process";
@@ -142,6 +142,10 @@ const rowProgram = shaderProgramRegister(rowDrawModule, rowLayout());
 
 // BENCH_TURBULENCE=0 runs the torch without turbulence on both targets.
 const TURBULENT: boolean = env.get("BENCH_TURBULENCE") != "0";
+// BENCH_MODULES=1 adds velocity, drag, limit, noise, rotation, looks by speed and a texture sheet.
+const MODULES: boolean = env.get("BENCH_MODULES") == "1";
+// BENCH_CPU=0 leaves the CPU arm out, for counts it takes minutes over.
+const CPU_ARM: boolean = env.get("BENCH_CPU") != "0";
 
 function rowsOf(a: ParticleSystemAsset): SimCurves {
 	const compiled = compileCurves(a);
@@ -163,12 +167,15 @@ function torch(time: float64, spawn: uint32): SimStep {
 		spawns: pointSpawns(vec3f(0.0, 0.0, 0.0), spawn, STEP, STEP / ((spawn + 1) as float32)),
 		systemSeed: 0xC0FFEE,
 		start: torchRows.start,
-		startSize: torchRows.startSize,
 		looks: torchRows.looks,
 		motion: torchRows.motion,
 		speedLooks: torchRows.speedLooks,
+		modules: torchRows.modules,
+		noiseOffset: 0.0,
+		noiseScroll: 0.0,
 		origin: vec3f(0.0, 0.0, 0.0),
 		across: axisRows(identity()),
+		back: axisRows(identity()),
 	};
 }
 
@@ -194,6 +201,22 @@ function torchAsset(live: int32): ParticleSystemAsset {
 	a.turbulence.influence = constantCurve(0.6);
 	a.renderer.sortMode = ParticleSortMode.None;
 	a.simTarget = SimTarget.Cpu;
+	if (MODULES) {
+		a.velocityOverLifetime.enabled = true;
+		a.velocityOverLifetime.orbitalY = constantCurve(2.0);
+		a.limitVelocityOverLifetime.enabled = true;
+		a.limitVelocityOverLifetime.limit = constantCurve(1.0);
+		a.limitVelocityOverLifetime.drag = constantCurve(0.3);
+		a.noise.enabled = true;
+		a.noise.strengthX = constantCurve(0.5);
+		a.rotationOverLifetime.enabled = true;
+		a.rotationBySpeed.enabled = true;
+		a.sizeBySpeed.enabled = true;
+		a.colorBySpeed.enabled = true;
+		a.textureSheetAnimation.enabled = true;
+		a.textureSheetAnimation.numTilesX = 4;
+		a.textureSheetAnimation.numTilesY = 4;
+	}
 	return a;
 }
 
@@ -212,7 +235,7 @@ struct GpuArm {
 }
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-const tiles: Vec<AtlasTile> = [{ u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 }];
+const tiles: Vec<AtlasTile> = sheetTiles({ u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 }, MODULES ? 4 : 1, MODULES ? 4 : 1);
 
 function median(values: Vec<float64>): float64 {
 	let sorted = values;
@@ -225,7 +248,7 @@ let columnsPipeline: uint32 = 0;
 let rowPipeline: uint32 = 0;
 let corners: uint32 = 0;
 let indices: uint32 = 0;
-let counterBytes: Vec<uint8> = new Array(16);
+let counterBytes: Vec<uint8> = new Array(COUNTERS * 4);
 const vertexParams: VertexParams = {
 	viewProj: mat4x4f(vec4f(0.3, 0, 0, 0), vec4f(0, 0.53, 0, 0), vec4f(0, 0, 0.1, 0), vec4f(0, 0, 0.5, 1)),
 	cameraRight: vec4f(1, 0, 0, 0), cameraUp: vec4f(0, 1, 0, 0), cameraPosition: vec4f(0, 0, 0, 1),
@@ -319,7 +342,10 @@ function finish(buffer: uint32): void {
 function sweep(name: string, systems: int32, live: int32): void {
 	let cpus: Vec<CpuArm> = [];
 	let gpus: Vec<GpuArm> = [];
-	for (let i = 0; i < systems; i++) { cpus.push(makeCpu(live)); gpus.push(makeGpu(live)); }
+	for (let i = 0; i < systems; i++) {
+		if (CPU_ARM) { cpus.push(makeCpu(live)); }
+		gpus.push(makeGpu(live));
+	}
 	const sync = gpus[0].sim.countersBuffer();
 	finish(sync);
 	for (let n = 0; n < WARM; n++) {
@@ -365,7 +391,8 @@ function sweep(name: string, systems: int32, live: int32): void {
 	console.log(`target.${name}.gpu.encode.ms ${median(gpuEncode)}`);
 	console.log(`target.${name}.gpu.frame.ms ${median(gpuFrame)}`);
 	console.log(`target.${name}.empty.ms ${median(empty)}`);
-	for (let i = 0; i < systems; i++) { gpus[i].sim.destroy(); doorDestroyBuffer(cpus[i].rows); }
+	for (const arm of gpus) { arm.sim.destroy(); }
+	for (const arm of cpus) { doorDestroyBuffer(arm.rows); }
 }
 
 function openDoor(): void {
