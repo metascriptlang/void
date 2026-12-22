@@ -18,7 +18,10 @@ import {
 	remove,
 	setRenderOrder,
 	setLocal,
+	syncWorld,
 } from "../void3d/scene";
+import { Bounds3D } from "../void3d/bounds";
+import { keptWorld } from "../void3d/itemCull";
 import { Camera3D, ProjectionKind } from "../void3d/camera";
 import { collect, contextOf } from "./drawHelpers";
 
@@ -111,6 +114,36 @@ test "a frame rewrites only the items a setter or a move reached" {
 	setLocal(scene, a, Transform3D.fromTranslation(vec3(0.0, 0.0, 4.0)));
 	assert refresh(scene, items) == 2 && items[0].world.m43 == 4.0 && items[1].order == 7;
 	assert (scene.dirtySlots.length as int32) == 0;
+}
+
+test "a node moved and given an order in one frame shows both, whichever came first" {
+	const context: DrawContext = contextOf(2, 1);
+	for (let m = 0; m < 2; m++) {
+		context.meshData[m] = {
+			...context.meshData[m], bounds: Bounds3D.fromValues(-1.0, -1.0, -1.0, 2.0, 2.0, 2.0),
+		};
+	}
+	const scene: Scene3D = Scene3D.create(context);
+	const a: NodeId3D = meshAt(scene, context, 0, 0.0);
+	const b: NodeId3D = meshAt(scene, context, 1, 0.0);
+	let items: Vec<DrawItem> = [];
+	assert refresh(scene, items) == 2;
+	setLocal(scene, a, Transform3D.fromTranslation(vec3(0.0, 0.0, 4.0)));
+	assert syncWorld(scene) == 1;
+	setRenderOrder(scene, a, 3);
+	setRenderOrder(scene, b, 5);
+	setLocal(scene, b, Transform3D.fromTranslation(vec3(0.0, 0.0, 6.0)));
+	assert refresh(scene, items) == 2;
+	for (let i = 0; i < 2; i++) {
+		const order: int32 = 3 + (i as int32) * 2;
+		assert items[i].order == order && scene.itemCulls.rows[i].order == order;
+		assert scene.itemCulls.bins[scene.itemCulls.rows[i].bin].order == order;
+		assert items[i].world.m43 == (4 + i * 2) as float32;
+		assert scene.itemCulls.spheres[i].z == items[i].world.m43;
+	}
+	setLocal(scene, a, Transform3D.fromTranslation(vec3(0.0, 0.0, 8.0)));
+	assert refresh(scene, items) == 2 && items[0].world.m43 == 8.0 && items[0].order == 3;
+	assert scene.itemCulls.keptWorld(0).m43 == 8.0 && scene.itemCulls.spheres[0].z == 8.0;
 }
 
 test "swapping two orders between frames swaps the draw order of an alpha list" {
