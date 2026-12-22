@@ -662,7 +662,9 @@ static void createWindow(void) {
 	if (s.hwnd == NULL) fail("CreateWindowExW");
 	updateDimensions();
 	updateDisplayRate();
-	ShowWindow(s.hwnd, SW_SHOW);
+	const char *quietValue = getenv("VOID_QUIET_WINDOW");
+	const bool quiet = quietValue != NULL && strcmp(quietValue, "1") == 0;
+	ShowWindow(s.hwnd, quiet ? SW_SHOWNOACTIVATE : SW_SHOW);
 	DragAcceptFiles(s.hwnd, TRUE);
 }
 
