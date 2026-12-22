@@ -29,6 +29,16 @@ function ready(table: LoadTable<Sized>, url: string, bytes: int64): Sized {
 	return entry;
 }
 
+test "past a thousand entries nobody holds, the longest unused leaves though all fit the limit" {
+	const table = new LoadTable<Sized>(1000000);
+	const first = ready(table, "0", 1);
+	table.release(first);
+	for (let i = 1; i < 1000; i++) { table.release(ready(table, `${i}`, 1)); }
+	assert !first.dropped && table.idle.length == 1000;
+	table.release(ready(table, "1000", 1));
+	assert first.dropped && table.idle.length == 1000 && table.idleBytes == 1000;
+}
+
 test "an unheld entry stays for the next load of its URL while it fits the limit" {
 	const table = new LoadTable<Sized>(10);
 	const a = ready(table, "a", 4);

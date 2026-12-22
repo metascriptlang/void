@@ -28,6 +28,10 @@ function turnLoop(): void {
 	}
 }
 
+// Flutter's ImageCache default (image_cache.dart:498 maximumSize @f101991): an entry costs more than
+// its bytes, and a wake looks through them all.
+const IDLE_AT_MOST: int32 = 1000;
+
 function stopOnReleased(url: string, call: string): never {
 	console.log(`${call} on the entry of ${url}, which its last holder released`);
 	unreachable;
@@ -102,7 +106,7 @@ export class LoadEntry {
 }
 
 // The entries of one kind by URL. A ready entry nobody holds stays for the next load of its URL
-// while all such entries fit in `idleLimit` bytes, the longest unused leaving first (Flutter
+// while all such entries fit in `idleLimit` bytes and IDLE_AT_MOST, the longest unused leaving first (Flutter
 // image_cache.dart _checkCacheSize).
 export class LoadTable<T extends LoadEntry> {
 	entries: Map<string, T> = new Map<string, T>();
@@ -208,7 +212,7 @@ export class LoadTable<T extends LoadEntry> {
 
 	private trim(): void {
 		let leaving: int32 = 0;
-		while (this.idleBytes > this.idleLimit) {
+		while (this.idleBytes > this.idleLimit || (this.idle.length as int32) - leaving > IDLE_AT_MOST) {
 			const entry = this.idle[leaving];
 			this.idleBytes -= entry.byteSize();
 			this.entries.delete(entry.url);
