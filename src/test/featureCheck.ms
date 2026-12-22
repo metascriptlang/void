@@ -1,6 +1,7 @@
 import { Feature, featureOn, featureRefusal, featureSetup, hasFeature, requireFeature } from "../gpu/feature.ms";
 import { GPUSupportedFeatures, GPUSupportedLimits, featureBit } from "../webgpu/types.ms";
 import "../webgpu/device.ms";
+import { cacheFeatures } from "../webgpu/validate.ms";
 
 when (voidDummy || windows) {
 	import { openTestDevice } from "./testDevice.ms";
@@ -69,6 +70,14 @@ when (voidDummy || windows) {
 		requireFeature(Feature.Compute, "dispatchWorkgroups");
 		requireFeature(Feature.StorageBuffers, "createBindGroup");
 		requireFeature(Feature.TimestampQuery, "enableGpuTimer");
+		device.destroy();
+	}
+
+	test "a feature is answered from what the device reported when it was made, not by asking the driver again" {
+		const device = openTestDevice();
+		featureSetup(device);
+		cacheFeatures({ bits: 0 });
+		assert !hasFeature(Feature.TimestampQuery);
 		device.destroy();
 	}
 }
