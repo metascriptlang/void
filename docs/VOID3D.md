@@ -7067,6 +7067,20 @@ palettes -> joint buffer: 19.2, 19.5, 17.9 -> 11.4, 10.5, 11.2 ms a frame. One p
 buffer: cpuFrame 11.8, of which prepareFrame 2.6, skinSync 4.2, samplePose 2.4, refreshRest 1.2,
 syncWorld 1.1. Not measured since: Bevy (5.2 ms on 2026-12-04), Metal and Vulkan frame times.
 
+**A skin's pose is checked once and written once (2026-12-22).** `syncSkinPose` kept its worlds, joint
+matrices and palette blocks twice, current and pending, tested both factors and the product of every
+joint for finite numbers, and walked each joint's parents to the root every frame. The reference
+multiplies and stores once (`bevy_pbr` `render/skin.rs` `extract_joints_for_skin` at `2bddbdfd7`). A
+pose is now computed in one scratch array of the scene (`posedJoints`), checked whole, then written, so
+a refused pose still publishes nothing; the product alone is tested, since a non-finite factor makes it
+non-finite (`skinPaletteCheck`); the walk to the root runs again only when `structureRevision` moved,
+as the light list's does; and the bounds test one sum a skin instead of each sphere. benchFoxes, 1000
+foxes, dummy backend, rtx, instructions a frame from runs of 100 and 500 frames: 90.7M -> 79.6M, the
+same within 0.1M in every round. Dropping the second copies did not move cache misses (0.20M a frame
+in both arms), so the gain is the work removed. Not measured: d87. `detach` did not raise
+`structureRevision`, so a detached light stayed in the kept light list and lit; it raises it now
+(`scene3dCheck`).
+
 **A shadow layer stages the casters it draws (2026-12-22).** `drawCasters` staged the rows of every
 caster and then drew the layer's culled list, so a layer that saw part of a batch stopped the program
 ("the list staged another number"), rigid casters included. Pinned by `shadowFlagsCheck` with a point
