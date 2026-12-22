@@ -3,11 +3,11 @@
 //
 //     loadImage(asset("./logo.png"));
 //
-// A missing file is a compile error, and the file is an input of the build. While developing on
-// a desktop the value is the file's own path, so the program runs from any directory. A release
-// names it under assets/ beside the program; the web reads that folder beside the page. The step
-// that copies what the program names is assetBuild.ms: a file only dead code names is left out,
-// and a library's file comes along with the code that uses it.
+// A missing file is a compile error, and the file is an input of the build. A desktop program is
+// given the file's own path, so it runs from any directory of this machine, until assetBuild.ms
+// packages it (-d:voidShipAssets): then the file lies under assets/ beside the program, as a page's
+// and a phone's always does. A file only dead code names is left out, and a library's file comes
+// along with the code that uses it.
 
 import { Node, NodeKind, bindSym, createNodeAt, error, expansionFile, stringValue } from "std/meta";
 import { readFile } from "std/fs";
@@ -38,7 +38,7 @@ export macro asset(path: Node): Node {
 	}
 	const file = normalize(join(dirname(expansionFile()), stringValue(path)));
 	if (!readFile(file).ok) { error("asset: there is no file " + file, path); }
-	when (debug && !js && !emcc) {
+	when (!voidShipAssets && !js && !emcc && !android && !ios) {
 		return createNodeAt(NodeKind.StringLiteral, { value: file }, path.location);
 	}
 	const name: Node = createNodeAt(NodeKind.StringLiteral, { value: assetName(file) }, path.location);

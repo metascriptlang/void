@@ -19,7 +19,7 @@ export interface ShippedProgramOptions {
 
 export function shippedProgram(o: ShippedProgramOptions): LazyPath {
 	const build = systemCommand([mscExe(), "build"]);
-	build.addArgs(o.args ?? []);
+	build.addArgs(["-d:voidShipAssets", ...(o.args ?? [])]);
 	build.addFileArg(o.entry);
 	const program = build.addPrefixedOutputFileArg("--output=", o.output);
 	const inputs = build.addPrefixedDepFileOutputArg("--depfile=", "inputs.d");
