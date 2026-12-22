@@ -8345,3 +8345,33 @@ context rebuild too.
 
 Pinned by `mipGenerationCheck` (each level read back), `gltfMaterialCheck` (sampler codes, roles) and
 `tests/integration/mipFrame.ms` (a minified quad; `VOID_MIP_OFF=1` is the control).
+
+## glTF physical materials, lights and variants (2026-12-22)
+
+```ts
+usePhysicalMaterials();                    // src/void3d/physicalMaterial.ms, once, before the first load
+const car = loadGltfFile("car.glb", GltfMaterialImport.Pbr);
+showGltfVariant(scene, data, assets.bindings, nodes, gltfVariants(data)[1]);
+```
+
+- **A material pays only for what it has.** The import asks whether a stock key draws the material whole
+  (`gltfPhysicalRead.ms` `fitsStock`); only one that needs more gets a `GltfPhysical` and the physical family, an
+  `AppMaterialFamily` over the stock rows of a pbr surface with a normal map and a second uv set. No stock block or
+  program grew for it, and a program that never calls `usePhysicalMaterials` links no part of it.
+- **The shading is three.js's MeshPhysicalMaterial** @61de141, chunk by chunk (`physicalShader.ms`). One block of 120
+  floats (WebGL2 promises 224 vectors to a fragment stage), and seven maps in the slots the stock roles have, so a
+  frame still holds 16 views. Two roles of one map with one transform share a slot.
+- **Glass reads a copy of the scene.** The preset splits its pass after the opaque items and the sky when an alpha
+  item reads the copy, and draws its mips (`sceneCopy.ms`, WebGLRenderer.js `renderTransmissionPass`). A frame without
+  glass has the passes it had. As in three.js, glass does not see glass.
+- **A glTF light falls with the square of the distance** (`LightInstance.inverseSquare`, written as a negative range in
+  the light's record), with three.js's window at its range and its soft cone. Other lights keep Heaps' falloff.
+- **LINES and POINTS are quads one pixel wide** through `Program.Line`, whose block says a pixel size of 0 for "the view's own".
+
+Ceilings: under LDR, transmission sees the scene after its tone curve; the back faces of double-sided glass are not
+drawn first; the pixel-art preset and the outlined frame refuse a physical material, as they do a stock pbr one; the
+pixel-art lights read no inverse square; a node mirrored later by an animation or by the app keeps its winding; POINTS
+and LINES take no texture, mask, morph or skin.
+
+Pinned by `gltfPhysicalCheck`, `gltfDocumentCheck`, `physicalShaderCheck` (each lobe against numbers worked out apart)
+and `physicalMaterialCheck` (dummy device). Not compared with three.js pixel by pixel.

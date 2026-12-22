@@ -27,6 +27,15 @@ if (board.data !== null && !mounted) { mount(board.data); }   // before its imag
 
 useMeshopt();                              // once, for files gltfpack or Blender packed
 useDraco();                                // once, for files with KHR_draco_mesh_compression
+usePhysicalMaterials();                    // once, for glass, clearcoat, sheen and the other KHR_materials_*
+useExr();                                  // once, for OpenEXR pictures; a Radiance .hdr needs no call
+useBasis();                                // once, for KTX2 files of Basis Universal, or packed with Zstandard
+
+// a sky that lights a scene
+const sky = loadImage(asset("./sky.hdr"), { maxWidth: 4096 });
+await sky.loaded;
+const panorama = panoramaTexture(sky);     // linear light; imageTexture(sky) draws it as a picture
+if (panorama.ok) { const light = Environment.fromPanorama(panorama.value.texture); }
 
 // a texture already in the GPU's own blocks: smaller in memory, with its mips in the file
 loadImage(textureVariant({ bc: asset("./wall.bc.ktx2"), astc: asset("./wall.astc.ktx2"), other: asset("./wall.webp") }));
@@ -58,6 +67,7 @@ await config.loaded;                       // rejects with the entry's error
 | `entry.loaded`, settled with no frame; a release first rejects | three.js `loadAsync`, Loader.js:108-116 @61de141; CSS Font Loading `FontFace.loaded`; Bevy `wait_for_asset` and `NotLoaded`, server/mod.rs:1533, 2379 |
 | A native local file is read on the pool: 85 MB asked in 1 ms, read in 100-149 ms (was 153 ms on the frame) | Bevy's `FileAssetReader` on its IO pool |
 | Natively a document is decoded on the pool, with its meshopt views, Draco meshes and inline images: a .glb of 62,500 vertices holds a frame 1.1 ms (was 32) and is ready as soon (39 ms) | Bevy server/mod.rs:418 @451aa55b1; Godot resource_loader.cpp:845 @e7cfa29 |
+| In a browser a document is decoded in a Worker (`gltfWorker.ms`, `gltfWorkers.c`): a program of its own with the codecs the page turned on, built and shipped by the packaging step; up to four, let go after a second idle | Babylon `AutoReleaseWorkerPool`, Misc/workerPool.ts:113-231, and dracoCodec.ts:51-58 @dafb8b0; three.js DRACOLoader.js:405-500 @61de141. Both parse the document on the page. Ledger `parity/webgltf.md` |
 | `createObjectURL` and `revokeObjectURL`: a real blob: URL in a browser, natively `blob:void/<n>` naming a copy | File API `URL.createObjectURL`; Babylon fileTools.pure.ts:399 takes blob: as any URL; Bevy memory `Dir::insert_asset`, io/memory.rs:65 |
 | The default font is a file named by `asset()` and read by the loader, left out with `-d:voidNoDefaultFont`; natively the first text reads it on the spot when it has not arrived, in a browser the first frame of `voidRun` and the start of a host view do | Flutter web initialization.dart:165-170 @6c7c938f; Godot `load_threaded_get`, doc/classes/ResourceLoader.xml:122-131 @e7cfa29; ledger `default-font.md` |
 | `loadFont`: one font per URL, its `FontId` usable at once, never unloaded | Expo `loadAsync`, expo-font Font.ts @cb88164; the text shown meanwhile, CSS `font-display: swap` |
@@ -69,13 +79,19 @@ await config.loaded;                       // rejects with the entry's error
 | A document whose image failed is Failed and keeps its meshes | Bevy server/mod.rs:1597-1655 |
 | KTX2 blocks (`src/assets/ktx2.ms`) with the mips of their file; a format the device lacks is refused by name | Bevy bevy_image/src/ktx2.rs:32-262; three.js KTX2Loader.js:492-507 @61de141 |
 | `textureVariant`: one file per family of GPU, BC asked first | Godot core/io/resource_importer.cpp:93-107 @e7cfa29; PlayCanvas asset.js:463-475 @e8346e7 |
-| A glTF texture whose only image is KTX2, in the core source or in KHR_texture_basisu | Bevy bevy_gltf/src/loader/mod.rs:1310-1322 |
+| A glTF texture whose only image is KTX2, in the core source or in KHR_texture_basisu; after `useBasis()` a KTX2 image comes before the texture's others | Bevy bevy_gltf/src/loader/mod.rs:1310-1322; three.js GLTFLoader.js:1503-1547 @61de141 |
+| `usePhysicalMaterials()`: the KHR_materials_* extensions, with a transform, a uv set and a sampler per map; a program that does not call it links none of it, and a material that needs none is drawn by the stock programs either way | three.js MeshPhysicalMaterial @61de141 (`src/void3d/physicalShader.ms`; [VOID3D.md](VOID3D.md) "glTF physical materials") |
+| KHR_lights_punctual, KHR_node_visibility, KHR_materials_variants, EXT_mesh_gpu_instancing, POINTS and LINES, mirrored nodes | three.js GLTFLoader.js:731-790, 3380-3440 @61de141; PlayCanvas mesh-instance.js `flipFacesFactor` @e8346e7; ledger `parity/samples.md` |
+| An extension a file uses without requiring it never refuses the file; `GltfMaterial.undrawn` names it when it changes the look | glTF 2.0 §3.12 |
 | KHR_mesh_quantization, and rotation keys rounded by their encoder | Bevy, three.js; Khronos' own samples |
 | `useMeshopt()`: EXT_ and KHR_meshopt_compression, unpacked view by view, with nothing linked in a program that does not call it | meshoptimizer @67a14bf4 (`src/void3d/meshopt.ms`); three.js `setMeshoptDecoder`, GLTFLoader.js:1669-1684; the checks, Bevy khr_meshopt_compression.rs:98-212 |
 | `useDraco()`: KHR_draco_mesh_compression, unpacked primitive by primitive, with nothing linked in a program that does not call it | google/draco @d6c1acf (`src/void3d/draco.ms`), with the features of its glTF build; three.js `setDRACOLoader`, GLTFLoader.js:1941-2005; 1081 streams, 253 of them Khronos', give the bytes Google's decoder gives |
 | A file edited while the program runs is loaded again beside its entry, which then takes the contents; one that fails leaves what was drawn | Godot `Resource::reload_from_file`, core/io/resource.cpp:234-276; Heaps hxd/res/Image.hx:524-541, LocalFileSystem.hx:143-199 @61ac399b |
 | `resolveUrls` | three.js `LoadingManager.setURLModifier` @61de141 |
 | `requestFilesWith`: headers, cookies and the time a server may stay silent, by URL | three.js Loader.js:154, 194 @61de141; Babylon webRequest.ts:29; Godot http_request.cpp:128. The 30 s it takes by default are std's own for a native request |
+| `useBasis()`: a KTX2 file of Basis Universal, ETC1S or UASTC LDR, becomes BC7, ASTC 4x4, ETC2 or RGBA8, whichever the device samples, with the mips of its file; levels packed with Zstandard are read. Nothing of it is linked in a program that does not call it | basis_universal as Godot @e7cfa29 has it (`src/assets/basis*.ms`), held to what three.js' and Babylon's builds of it give; the choice of blocks, three.js KTX2Loader.js:745-900 @61de141; Zig's Zstandard decoder @16d31ceed5 (`src/assets/zstd.ms`). Ledger `parity/basis.md` |
+| Radiance `.hdr` (`src/assets/hdr.ms`) and, after `useExr()`, OpenEXR `.exr` (`src/assets/exr.ms`): half floats on every target, since WebGL2 filters no 32-bit ones. A program that does not call `useExr` links no EXR decoder | Babylon hdr.ts @dafb8b0 and Radiance's color.c @3b06e450; three.js EXRLoader.js @61de141 and OpenEXRCore v3.4.6; Bevy keeps both behind features. Ledger `parity/hdr.md` |
+| Float colour drawn as a picture is encoded as 8-bit colour is and goes on past white; `panoramaTexture` and data texels keep the file's own values | three.js `LinearSRGBColorSpace` on both loaders; void3d's own `srgbToLinear` |
 | A picture longer than the device's textures is drawn from a smaller copy and says so; its `width` and `height` stay the file's | three.js `resizeImage`, WebGLTextures.js:49-91; Babylon thinEngine.pure.ts:3366-3368 |
 | A JPEG or PNG stands as its Exif orientation says, natively too | Chrome's `createImageBitmap`, all eight compared; a WebP's is ignored, as there |
 | `maxWidth` and `maxHeight` of `loadImage`: the picture keeps its shape and is never enlarged, each size is an entry of its own, and an entry of the whole image serves every size. A KTX2 file is drawn as it is | Coil's `Precision.INEXACT`, MemoryCacheService.kt:126 @e297601; Expo `ImageLoadOptions`, Image.types.ts:930-939 @cb88164; Flutter `ResizeImageKey`, image_provider.dart:801 @f101991 |
@@ -113,13 +129,18 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 
 - A page sees an edited `asset()` file only while the packaging step stays: build with `VOID_WEB_MSCFLAGS=-d:voidLiveAssets sh scripts/build-web.sh`, then run `out/release/shipAssets out/release/gl/inputs.d out/release/gl/<program>.js web/gl --watch`. It asks the server for each file's version four times a second.
 - Fonts and native http(s) files do not reload, a picture inside a .glb shows once the app builds the document again, and tiles cut from an image that changed size stay as they were.
-- In a browser a document is parsed, and its meshopt views and Draco meshes unpacked, on the frame: three.js parses there too and gives only Draco to workers (DRACOLoader.js:76,444 @61de141).
+- In a browser a document is decoded on the frame, and the console says so once, when no Worker starts (its policy needs `worker-src 'self'`, with `blob:` when the assets come from another server) or when the page was not packaged. A page built without `build-web.sh` or `shippedProgram` runs `shipAssets <depfile> <program>.js <out> --msc=<path>` on its build. A `--target=js` page always decodes on the frame, since `asset` cannot package one.
+- The file a Worker decodes is copied for it on the frame, because the images inside are read from the page's own copy, and what it answers is copied into the program's memory there.
 - Native HTTP reports no progress within a file: std reads the whole answer (`.inbox/compiler/2026-12-22-fetch-reports-nothing-until-the-whole-body-arrived.md`).
 - `useHttpFiles` keeps an http(s) URL until it is evicted; use names that change with the content. A file beside the page is asked for each visit and kept only for when its server does not answer.
 - A page opens offline only by the browser's own cache or a service worker of the app's; Void writes none (Flutter dropped its own in 3.41). A store in a page needs https or localhost, and Safari drops one after seven days without a visit.
 - A native request with headers of its own follows no redirect and says so: std would send them to the host it leads to (`.inbox/compiler/2026-12-22-fetch-sends-authorization-to-another-host-after-a-redirect.md`). A native program has no cookies, so `credentials` changes nothing there.
 - A file kept by `useHttpFiles` is found by its URL alone, whichever user's token fetched it: call `clearHttpFiles` when the user changes.
-- A native picture longer than 16384 pixels a side is refused by name; a browser decodes any size.
+- A native picture longer than 16384 pixels a side is refused by name; a browser decodes any size. A float picture is held to 16384 a side and 1 GB on every target.
+- A browser decodes a float picture on the frame, once its file is there: use `maxWidth`, or a smaller file.
+- A Radiance file is read with its rows from the top only, and its EXPOSURE is not applied. An OpenEXR's chromaticities are not looked at: its colour is taken as Rec. 709. Refused by name: deep pictures, HTJ2K and Zstandard, whole-number colour, and files whose only colour is in named layers.
+- `maxWidth` shrinks a panorama to any width; an environment needs one exactly twice as wide as high, so ask for an even one. An environment's own `hdrMax` caps its light at 10.
+- WebGL2 draws the mips of a float picture only with EXT_color_buffer_float; without it the texture is refused by name, and one without mips draws.
 - After a lost device a native image is clear until its file has loaded again. One whose source is gone by then (a revoked `blob:` URL, a server that no longer answers) is Failed, named, and stays clear. A browser keeps its bitmap and draws at once, except for KTX2.
 - An image drawn both with void3d's mips and without them is decoded twice natively, and the second one appears once it has loaded.
 - glTF asks a client to ignore Exif in its JPEGs; Void turns them, as three.js does through the browser.
@@ -132,5 +153,8 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 - `loadFont` names no family: once loaded, `registerFace(entry.url, family, weight, style)` puts it in one.
 - A desktop program nobody packaged reads each `asset()` from the source tree, as `cargo run` does under Dioxus (core-types/src/bundled.rs @88120a7c3), so it runs on the machine that built it only. A page or a phone has no source tree: without the packaging step its files are missing, and the program names each one.
 - A Draco primitive whose accessors count other triangles or vertices than its stream holds is refused, where three.js takes the stream's.
-- Blocks are drawn as their file holds them: one longer than the device's textures is refused, not made smaller, and sides are multiples of 4. A normal map in BC5 or EAC RG11 has no blue channel, and no shader here works it out yet. A glTF draws a KTX2 image from a file of its own or from inside the .glb, not from base64 or a buffer file. Levels packed with Zstandard are refused by name.
-- Of the 160 Khronos sample files surveyed 123 open, and 14 of their 16 Draco twins; most of the rest need a material or a light the 3D layer has not (ledger `gltf-compression.md` R15). Basis Universal is refused by name: an app's own textures need no transcoder (ledger `compressed-textures.md`).
+- Blocks are drawn as their file holds them: one longer than the device's textures is refused, not made smaller, and sides are multiples of 4; a Basis Universal picture of other sides comes as RGBA8. A normal map in BC5 or EAC RG11 has no blue channel, and the lit programs work it out from the other two. A glTF draws a KTX2 image from a file of its own or from inside the .glb, not from base64 or a buffer file.
+- Of the 160 Khronos samples surveyed 123 opened, and 14 of their 16 Draco twins (ledger `gltf-compression.md` R15). Each cause of the other 37 was read from their JSON and closed, but for SpecGlossVsMetalRough, which requires the archived KHR_materials_pbrSpecularGlossiness; the survey was not run again (ledger `parity/samples.md`). An app's own textures need no transcoder (ledger `compressed-textures.md`).
+- Opened and not shown: KHR_materials_scatter and KHR_materials_diffuse_roughness, JOINTS_1, TEXCOORD_2 and up, variants of a skinned or morphed primitive, and the instances of a skinned or morphed mesh, which is drawn once.
+- A physical material reads seven maps, or six when it transmits: the extension whose maps find no place is left out whole and named in `undrawn`, or refused by name when the file requires it. No Khronos sample needs more than six.
+- Basis Universal, after `useBasis()`: in a browser a picture is transcoded on the frame, once its file is there. One read before there is a device comes as RGBA8, as UASTC does where the device has ETC2 alone. BC7 made of ETC1S is not smoothed between blocks, which Godot's newer copy of the transcoder does and those three.js and Babylon ship do not. A two-channel normal map keeps its RRRG layout. Refused by name: UASTC HDR, arrays, cubes, volumes and video. A Zstandard checksum is passed over.
