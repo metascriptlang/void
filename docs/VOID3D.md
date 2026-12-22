@@ -7062,8 +7062,15 @@ benchFoxes, 1000 foxes, four cascades, dummy backend, `--release`, rtx under loa
 the times compare the arms and are not frame costs), three interleaved rounds, palettes -> joint
 buffer: draws 4041 -> 11, uniform bytes 12.4 MB -> 6.7 KB, buffer bytes 0.33 -> 1.38 MB, shadowCasters
 7.7-11.9 -> 1.3-1.4 ms, prepareFrame 12.0-18.4 -> 3.8-4.0, cpuFrame 19.2-27.5 -> 12.8-14.3. The palette
-arm is the same tree with `storesJoints` answering false and no joint staging. Not measured: a quiet
-host, and d87 against Bevy.
+arm is the same tree with `storesJoints` answering false and no joint staging. The dummy backend hid a
+cost: `alone` asks `hasFeature` for each item of each pass, and `GPUDevice.features()` asked the driver
+every time, so on D3D12 the joint buffer drew the same scene in 171-207 ms against 14.2-16.2 for
+palettes (d87, quiet window, medians of three interleaved rounds of 10 s). `features()` now answers from
+the set cached at `requestDevice`, as `limits()` does (Dawn `Device.cpp:1928`, wgpu-core
+`device/resource.rs:456`; `featureCheck`). d87, a later quiet window, three interleaved rounds of 8 s,
+palettes -> joint buffer: 19.2, 19.5, 17.9 -> 11.4, 10.5, 11.2 ms a frame. One phase run of the joint
+buffer: cpuFrame 11.8, of which prepareFrame 2.6, skinSync 4.2, samplePose 2.4, refreshRest 1.2,
+syncWorld 1.1. Not measured since: Bevy (5.2 ms on 2026-12-04), Metal and Vulkan frame times.
 
 **A shadow layer stages the casters it draws (2026-12-22).** `drawCasters` staged the rows of every
 caster and then drew the layer's culled list, so a layer that saw part of a batch stopped the program
