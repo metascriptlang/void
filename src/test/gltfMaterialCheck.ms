@@ -428,8 +428,6 @@ test "a material this renderer cannot draw is refused by name" {
 test "images, uvs and references that cannot be read are refused by name" {
 	const withoutUvs = "\"POSITION\":0,\"NORMAL\":1,\"COLOR_0\":3";
 	assert refusedAs({ ...texturedParts(), attributes: withoutUvs }, GltfError.MissingTexCoord);
-	const integerUvs = "\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":5,\"COLOR_0\":3";
-	assert refusedAs({ ...texturedParts(), attributes: integerUvs }, GltfError.Unsupported);
 	const byUri = "{\"uri\":\"texture.png\"}";
 	assert refusedAs({ ...texturedParts(), images: byUri }, GltfError.ImageByUri);
 	const gif = "{\"bufferView\":5,\"mimeType\":\"image/gif\"}";
@@ -1004,7 +1002,7 @@ test "normalized byte and short UVs preserve dense strided and sparse tangent me
 	}
 }
 
-test "normalized UVs divide by component maximum and refuse unnormalized integers" {
+test "integer UVs divide by their component maximum when normalized and stay whole when not" {
 	for (const wide of [false, true]) {
 		const json = normalizedUvDocument(wide, "dense");
 		let bytes = normalizedUvBuffer(wide, "dense");
@@ -1014,12 +1012,23 @@ test "normalized UVs divide by component maximum and refuse unnormalized integer
 		assert read.ok;
 		if (read.ok) { assert approx(read.value.meshes[0].vertices[6], 1.0 / 3.0); }
 		const component = wide ? 5123 : 5121;
+		// These load whether or not the file names KHR_mesh_quantization, as in three.js and Bevy.
+		const whole: { kind: string; value: float32 }[] = [
+			{ kind: `"componentType":${component},"normalized":false`, value: wide ? 21845.0 : 85.0 },
+			{ kind: `"componentType":5122,"normalized":true`, value: ((wide ? 21845.0 : -171.0) / 32767.0) as float32 },
+		];
+		const signedByte = `"componentType":5120,"normalized":true`;
+		if (!wide) { whole.push({ kind: signedByte, value: 85.0 / 127.0 }); }
+		for (const one of whole) {
+			const quantized = loadGltf(json.replace(`"componentType":${component},"normalized":true`, one.kind), bytes);
+			assert quantized.ok, one.kind;
+			if (quantized.ok) { assert approx(quantized.value.meshes[0].vertices[6], one.value), one.kind; }
+		}
+		if (wide) {
+			const rowsOfTwoBytes = loadGltf(json.replace(`"componentType":5123,"normalized":true`, signedByte), bytes);
+			assert !rowsOfTwoBytes.ok;
+		}
 		for (const invalid of [
-			json.replace(`"normalized":true`, `"normalized":false`),
-			json.replace(`"componentType":${component},"normalized":true`,
-				`"componentType":5120,"normalized":true`),
-			json.replace(`"componentType":${component},"normalized":true`,
-				`"componentType":5122,"normalized":true`),
 			json.replace(`"componentType":${component},"normalized":true`,
 				`"componentType":5125,"normalized":true`),
 			json.replace(`"componentType":${component},"normalized":true`,
