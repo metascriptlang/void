@@ -1,4 +1,4 @@
-import { Vec3, vec3, Mat4, identity, translation } from "../math/math3d";
+import { Vec3, vec3, Mat4, identity, rotationX, translation } from "../math/math3d";
 import {
 	ParticleSystemAsset, RingBufferMode, SimulationSpace, ColliderShape, ForceFieldShape, TriggerAction,
 	RenderMode, MeshDistribution,
@@ -147,6 +147,29 @@ test "drag takes a fixed amount off the speed" {
 	let sys = started(a, 1.0 / 60.0);
 	run(sys, 1.0 / 60.0, 60);
 	assert near(speedOf(sys, 0), 9.0, 1e-3);
+}
+
+test "a limit per axis clamps along the axes of its own space" {
+	const turned: Mat4 = rotationX(TWO_PI / 4.0);
+	for (const simulated of [SimulationSpace.World, SimulationSpace.Local]) {
+		const simulatedInWorld: boolean = simulated == SimulationSpace.World;
+		let a = oneShot(10.0);
+		a.main.simulationSpace = simulated;
+		a.limitVelocityOverLifetime.enabled = true;
+		a.limitVelocityOverLifetime.separateAxes = true;
+		a.limitVelocityOverLifetime.space = simulatedInWorld ? SimulationSpace.Local : SimulationSpace.World;
+		a.limitVelocityOverLifetime.limitX = constantCurve(100.0);
+		a.limitVelocityOverLifetime.limitY = constantCurve(simulatedInWorld ? 100.0 : 2.0);
+		a.limitVelocityOverLifetime.limitZ = constantCurve(simulatedInWorld ? 2.0 : 100.0);
+		a.limitVelocityOverLifetime.dampen = 1.0;
+		const made = ParticleSystem.create(a, 7);
+		if (!made.ok) { unreachable; }
+		let sys = made.value;
+		sys.clock.fixedStep = 1.0 / 60.0;
+		playSystem(sys, turned);
+		assert updateSystem(sys, 1.0 / 60.0, turned).ok && updateSystem(sys, 1.0 / 60.0, turned).ok;
+		assert sys.count == 1 && near(speedOf(sys, 0), 2.0, 1e-4);
+	}
 }
 
 test "an orbit turns exactly: one revolution a second returns to the start at radius 1" {

@@ -971,6 +971,12 @@ function intoSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3): 
 	return v;
 }
 
+function outOfSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3): Vec3 {
+	if (spaces.local && moduleSpace == SimulationSpace.World) { return v.transformDirection(spaces.toWorld); }
+	if (!spaces.local && moduleSpace == SimulationSpace.Local) { return v.transformDirection(spaces.toLocal); }
+	return v;
+}
+
 function noiseAt(sys: ParticleSystem, p: Vec3, drift: NoiseDrift): Vec3 {
 	const n: Borrow<NoiseModule> = sys.asset.noise;
 	let sum: Vec3 = vec3(0.0, 0.0, 0.0);
@@ -1187,12 +1193,13 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 			const removed: float32 = 1.0 - (Math.pow((1.0 - limit.dampen) as float64, (30.0 * dt) as float64) as float32);
 			const total: Vec3 = vel + animated;
 			if (limit.separateAxes) {
-				const t: Vec3 = intoSimulation(spaces, limit.space, total);
-				vel = vel - vec3(
+				const t: Vec3 = outOfSimulation(spaces, limit.space, total);
+				const over: Vec3 = vec3(
 					excess(t.x, c.limitX.evaluate(tN, r)),
 					excess(t.y, c.limitY.evaluate(tN, r)),
 					excess(t.z, c.limitZ.evaluate(tN, r)),
-				).scaled(removed);
+				);
+				vel = vel - intoSimulation(spaces, limit.space, over).scaled(removed);
 			} else {
 				const speed: float32 = total.length();
 				const cap: float32 = c.limit.evaluate(tN, r);
