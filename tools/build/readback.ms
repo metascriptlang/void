@@ -413,6 +413,7 @@ const CHECKS: Check[] = [
 			refused(
 				["frame 3: .* pixels differ from the rigid frame 0"],
 				["VOID_SKIN_JOINTS_CONTROL=2"],
+				"1",
 			),
 		],
 	},
