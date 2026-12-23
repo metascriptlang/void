@@ -67,6 +67,15 @@ version and the msc build.
   `benchSpritesMoving.ms` built with `-d:benchMaterial` beside Bevy's `shader_material_2d`. Read its first scene and its
   bytes; one quad says nothing about a frame. Void's canvas is 1800×1080 and Bevy's its own 1280×720.
 
+### `editor` and `terminal`
+
+- GPUI in the browser, closure row T4 of docs/VOID2D.md, the web half of the native pair T1: the two cases of
+  `tests/bench/gpuiParity`, on both backends. `void-wasm-*` is `voidEditorTerminal.ms`, `gpui-*` its `gpui/` crate, built by
+  `buildGpui.sh web`, which says what it needs. Both read the same two font files.
+- GPUI is built with one thread, which its stable toolchain allows. With threads it needs a nightly compiler.
+- The canvas is 1280×720. The phases run in turn, five of the editor and seven of the terminal, each 20 warm-up frames and 120 measured ones.
+  A page says on the console when a phase ends, and the result has a row for each.
+
 ## What is measured, and how to read it
 
 `driver.js` loads before any library. It wraps `requestAnimationFrame`, so one clock measures
@@ -79,7 +88,7 @@ timer.
 - **first frame ms**: from navigation start to the end of the first animation-frame callback. It
   includes download from localhost, compile, and setup.
 - **first scene ms**: from navigation start to the first frame whose canvas shows the scene, because a page that waits
-  for its picture or its pipelines clears the canvas until then. The two scenes paired with Bevy have it. `driver.js`
+  for its picture or its pipelines clears the canvas until then. The paired scenes have it. `driver.js`
   reads a region of the canvas after each frame until it holds two colours, and leaves its own reading time out.
 - **CPU/frame ms**: time spent inside the animation-frame callbacks of one frame, median and p95 over 600
   frames after 120 warm-up frames (`--frames` sets the first number, and a fifth of it warms up). This is main-thread JS and wasm work only. The GPU, and the browser's

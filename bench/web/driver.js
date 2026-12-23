@@ -1,9 +1,10 @@
 // Loaded before every implementation's code. It times each requestAnimationFrame callback, so the
 // same clock measures every library without touching its loop: CPU is the time spent in the
 // callbacks of one frame, interval the time between two frames. window.benchResult holds the
-// summary once WARMUP + FRAMES frames ran.
+// summary once WARMUP + FRAMES frames, or the scene's phases, ran.
 (() => {
-	const { warmup: WARMUP, frames: FRAMES, region } = window.benchSpan;
+	const { warmup: WARMUP, frames: FRAMES, region, phases: PHASES } = window.benchSpan;
+	const LAST = PHASES > 0 ? Infinity : WARMUP + FRAMES;
 	const raf = window.requestAnimationFrame.bind(window);
 	const frames = [];
 	let current = null;
@@ -19,14 +20,29 @@
 	window.addEventListener('unhandledrejection', (e) => window.benchErrors.push(String(e.reason?.stack ?? e.reason)));
 	const median = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 	const p95 = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * 0.95))]; };
-	function finish() {
-		const measured = frames.slice(WARMUP, WARMUP + FRAMES);
+	function span(from, to) {
+		const measured = frames.slice(from + WARMUP, to);
 		const cpu = measured.map((f) => f.cpu);
 		const interval = measured.slice(1).map((f, i) => f.t - measured[i].t);
+		return { cpuMedianMs: median(cpu), cpuP95Ms: p95(cpu), intervalMedianMs: median(interval), intervalP95Ms: p95(interval) };
+	}
+	// A scene of phases says on the console when each one ends; every phase warms up on its own first frames.
+	const phases = [];
+	let phaseStart = 0;
+	if (PHASES > 0) {
+		const log = console.log.bind(console);
+		console.log = (...line) => {
+			log(...line);
+			const done = /^PHASE_DONE \S+ (\S+)/.exec(line[0]);
+			if (done === null) return;
+			phases.push({ name: done[1], ...span(phaseStart, frames.length) });
+			phaseStart = frames.length;
+			if (phases.length === PHASES) setTimeout(finish);
+		};
+	}
+	function finish() {
 		window.benchResult = {
-			firstFrameMs, firstSceneMs,
-			cpuMedianMs: median(cpu), cpuP95Ms: p95(cpu),
-			intervalMedianMs: median(interval), intervalP95Ms: p95(interval),
+			firstFrameMs, firstSceneMs, ...(PHASES > 0 ? { phases } : span(0, LAST)),
 			jsHeapMB: performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null,
 			isolated: self.crossOriginIsolated,
 		};
@@ -48,7 +64,7 @@
 	window.requestAnimationFrame = (callback) => raf((t) => {
 		if (last !== t) { last = t; seen++; }
 		if (current === null || current.t !== t) {
-			if (frames.length >= WARMUP + FRAMES) { if (window.benchResult === null) finish(); }
+			if (frames.length >= LAST) { if (window.benchResult === null) finish(); }
 			else { current = { t, cpu: 0 }; frames.push(current); }
 		}
 		const started = performance.now();
