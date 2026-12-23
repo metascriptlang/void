@@ -17,8 +17,14 @@ import { trailGap } from "./trailTables";
 
 // The capacity from which Auto takes the GPU: below it a system's GPU passes cost more than its
 // CPU work (m1m, Metal, 2026-12-21: one system of 128 to 256 live particles costs the same frame
-// on both targets; 64 systems of 256 cost 0.1 ms of GPU each; sim-target.md R5).
-export const GPU_SIM_MIN_CAPACITY: int32 = 256;
+// on both targets; 64 systems of 256 cost 0.1 ms of GPU each; sim-target.md R5). D3D12 agrees; GL core
+// draws the CPU's rows sooner, and at 512 turbulent particles costs 0.32 ms there against 0.42 on the
+// GPU, at 1024 0.50 against 0.37 (a Radeon RX Vega, d87, 2026-12-23).
+when (voidGlCore) {
+	export const GPU_SIM_MIN_CAPACITY: int32 = 1024;
+} else {
+	export const GPU_SIM_MIN_CAPACITY: int32 = 256;
+}
 
 export enum SimTargetError {
 	// Gpu asked on a device with no compute, or in a build whose backend has none (WebGL2).
@@ -108,10 +114,10 @@ function calls(t: TriggerModule): boolean {
 }
 
 // Whether Auto may take the GPU on this build's backend: Metal (m1m, 2026-12-21) and D3D12 (a Radeon
-// RX Vega, d87, 2026-12-22) have run particleExecutorCheck. A backend joins once that check passes on
-// it and benchParticlesTarget.ms gives its threshold: GL core passes the check (the same Radeon,
-// 2026-12-23) and is not timed. A forced Gpu runs on GL as well.
-when ((macos || ios || windows) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
+// RX Vega, d87, 2026-12-22) have run particleExecutorCheck, and so has GL core on the same Radeon under
+// Windows (2026-12-23). A backend joins once that check passes on it and benchParticlesTarget.ms gives
+// its threshold. A forced Gpu runs on every GL with compute.
+when (((macos && !voidGlCore) || ios || windows) && !js && !voidDummy && !voidVulkan) {
 	export const AUTO_GPU_BACKEND: boolean = true;
 } else {
 	export const AUTO_GPU_BACKEND: boolean = false;
