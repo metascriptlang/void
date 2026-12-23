@@ -1158,12 +1158,12 @@ const char *mtlConstantsDisagreement(const int32_t *values, int32_t count) {
 	int32_t known = (int32_t)(sizeof driverConstants / sizeof driverConstants[0]);
 	s_constantsDisagreement[0] = 0;
 	if (count != known) {
-		snprintf(s_constantsDisagreement, sizeof s_constantsDisagreement, "backend.ms lists %d constants and metal.m checks %d", (int)count, (int)known);
+		snprintf(s_constantsDisagreement, sizeof s_constantsDisagreement, "the backend lists %d constants and metal.m checks %d", (int)count, (int)known);
 		return s_constantsDisagreement;
 	}
 	for (int32_t i = 0; i < known; i++) {
 		if (values[i] == driverConstants[i].value) continue;
-		snprintf(s_constantsDisagreement, sizeof s_constantsDisagreement, "entry %d: %s is %d in Metal and %d in backend.ms",
+		snprintf(s_constantsDisagreement, sizeof s_constantsDisagreement, "entry %d: %s is %d in Metal and %d in constants.ms",
 			(int)i, driverConstants[i].name, (int)driverConstants[i].value, (int)values[i]);
 		break;
 	}

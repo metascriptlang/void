@@ -242,6 +242,25 @@ import {
 	mtlDeviceName,
 	mtlWriteBuffer,
 } from "./metal.h";
+import {
+	MTLBlendFactor,
+	MTLBlendOperation,
+	MTLColorWriteMask,
+	MTLCompareFunction,
+	MTLCullMode,
+	MTLIndexType,
+	MTLLoadAction,
+	MTLPixelFormat,
+	MTLPrimitiveType,
+	MTLSamplerAddressMode,
+	MTLSamplerMinMagFilter,
+	MTLSamplerMipFilter,
+	MTLStencilOperation,
+	MTLStoreAction,
+	MTLTextureType,
+	MTLVertexFormat,
+	MTLWinding,
+} from "./constants";
 
 @compile("./metal.m");
 @passL("-framework Metal");
@@ -279,74 +298,9 @@ const STAGE_FRAGMENT = 1;
 const STAGE_COMPUTE = 2;
 const STAGE_COUNT = 3;
 
-const PIXEL_INVALID = 0;
-const PIXEL_R8_UNORM = 10;
-const PIXEL_RGBA8_UNORM = 70;
-const PIXEL_BGRA8_UNORM = 80;
-const PIXEL_RGBA16_FLOAT = 115;
-const PIXEL_DEPTH32_FLOAT = 252;
-const PIXEL_DEPTH32_FLOAT_STENCIL8 = 260;
-
-const VERTEX_UCHAR4_NORMALIZED = 9;
-const VERTEX_FLOAT = 28;
-const VERTEX_FLOAT2 = 29;
-const VERTEX_FLOAT3 = 30;
-const VERTEX_FLOAT4 = 31;
-
-const BLEND_ZERO = 0;
-const BLEND_ONE = 1;
-const BLEND_SRC_COLOR = 2;
-const BLEND_ONE_MINUS_SRC_COLOR = 3;
-const BLEND_SRC_ALPHA = 4;
-const BLEND_ONE_MINUS_SRC_ALPHA = 5;
-const BLEND_DST_COLOR = 6;
-const BLEND_ONE_MINUS_DST_COLOR = 7;
-const BLEND_DST_ALPHA = 8;
-const BLEND_ONE_MINUS_DST_ALPHA = 9;
-const BLEND_SRC_ALPHA_SATURATED = 10;
-const TYPE_2D = 2;
-const TYPE_2D_ARRAY = 3;
-const TYPE_2D_MULTISAMPLE = 4;
-const TYPE_CUBE = 5;
-const TYPE_CUBE_ARRAY = 6;
-const TYPE_3D = 7;
 const MAX_TEXTURE_DIMENSION_2D = 16384;
 const MAX_TEXTURE_DIMENSION_3D = 2048;
 const MAX_TEXTURE_ARRAY_LAYERS = 2048;
-const BLEND_COLOR = 11;
-const BLEND_ONE_MINUS_COLOR = 12;
-
-const WRITE_RED = 0x8;
-const WRITE_GREEN = 0x4;
-const WRITE_BLUE = 0x2;
-const WRITE_ALPHA = 0x1;
-
-const CULL_NONE = 0;
-const CULL_FRONT = 1;
-const CULL_BACK = 2;
-const WINDING_CLOCKWISE = 0;
-const WINDING_COUNTER_CLOCKWISE = 1;
-const FILTER_NEAREST = 0;
-const FILTER_LINEAR = 1;
-const MIP_FILTER_NEAREST = 1;
-const MIP_FILTER_LINEAR = 2;
-const ADDRESS_CLAMP_TO_EDGE = 0;
-const ADDRESS_REPEAT = 2;
-const ADDRESS_MIRROR_REPEAT = 3;
-const INDEX_UINT16 = 0;
-const INDEX_UINT32 = 1;
-const PRIMITIVE_LINE_STRIP = 2;
-const PRIMITIVE_TRIANGLE = 3;
-const PRIMITIVE_TRIANGLE_STRIP = 4;
-const LOAD_LOAD = 1;
-const LOAD_CLEAR = 2;
-const STORE_DONT_CARE = 0;
-const STORE_STORE = 1;
-const STORE_RESOLVE = 2;
-const STORE_STORE_AND_RESOLVE = 3;
-const COMPARE_NEVER = 0;
-const COMPARE_ALWAYS = 7;
-
 const NO_SAMPLER = null as unknown as Ptr<MtlSamplerImpl>;
 const NO_BUFFER = null as unknown as Ptr<MtlBufferImpl>;
 const NO_TEXTURE = null as unknown as Ptr<MtlTextureImpl>;
@@ -356,7 +310,7 @@ const NO_COMPUTE_PIPELINE = null as unknown as Ptr<MtlComputePipelineImpl>;
 const NO_SAMPLE_BUFFER = null as unknown as Ptr<MtlSampleBufferImpl>;
 
 struct FormatInfo {
-	pixel: int32;
+	pixel: MTLPixelFormat;
 	blockBytes: int32;
 	blockSide: int32;
 	depth: boolean;
@@ -385,7 +339,7 @@ struct DispatchTurns {
 }
 
 struct ViewSlot {
-	viewType: int32;
+	viewType: MTLTextureType;
 	direct: boolean;
 	native: Ptr<MtlTextureImpl>;
 	swapchainTexture: Ptr<MtlTextureImpl>;
@@ -430,14 +384,14 @@ struct PipelineSlot {
 	computeState: Ptr<MtlComputePipelineImpl>;
 	compute: boolean;
 	depth: Ptr<MtlDepthStateImpl>;
-	cullMode: int32;
-	winding: int32;
+	cullMode: MTLCullMode;
+	winding: MTLWinding;
 	depthBias: float32;
 	depthBiasSlope: float32;
 	depthBiasClamp: float32;
 	depthClamp: int32;
 	wireframe: int32;
-	primitive: int32;
+	primitive: MTLPrimitiveType;
 	strides: int32[2];
 }
 
@@ -485,7 +439,7 @@ struct QuerySetSlot {
 
 struct BoundState {
 	appliedPipeline: uint32;
-	indexType: int32;
+	indexType: MTLIndexType;
 	indexBytes: int64;
 	vertexDirty: boolean;
 	resourcesDirty: boolean;
@@ -539,22 +493,46 @@ function stop(message: string): never {
 	unreachable;
 }
 
-function stopOnMember(member: string, value: string): int32 {
+function stopOnMember(member: string, value: string): never {
 	console.log(`webgpu metal: ${member} '${value}' is not supported`);
 	unreachable;
 }
 
 @inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
-const PIXEL_FORMATS: int32[] = [
-	PIXEL_R8_UNORM, 30, PIXEL_RGBA8_UNORM, 71, PIXEL_BGRA8_UNORM, 81, 73, 74,
-	25, 65, PIXEL_RGBA16_FLOAT, 113,
-	55, 105, 125, 123, 53,
-	90, 92,
-	250, PIXEL_DEPTH32_FLOAT, PIXEL_DEPTH32_FLOAT_STENCIL8,
-	130, 134, 140, 142, 152,
-	180, 178, 170, 174,
-	204,
+const PIXEL_FORMATS: MTLPixelFormat[] = [
+	MTLPixelFormat.R8Unorm,
+	MTLPixelFormat.RG8Unorm,
+	MTLPixelFormat.RGBA8Unorm,
+	MTLPixelFormat.RGBA8UnormSrgb,
+	MTLPixelFormat.BGRA8Unorm,
+	MTLPixelFormat.BGRA8UnormSrgb,
+	MTLPixelFormat.RGBA8Uint,
+	MTLPixelFormat.RGBA8Sint,
+	MTLPixelFormat.R16Float,
+	MTLPixelFormat.RG16Float,
+	MTLPixelFormat.RGBA16Float,
+	MTLPixelFormat.RGBA16Uint,
+	MTLPixelFormat.R32Float,
+	MTLPixelFormat.RG32Float,
+	MTLPixelFormat.RGBA32Float,
+	MTLPixelFormat.RGBA32Uint,
+	MTLPixelFormat.R32Uint,
+	MTLPixelFormat.RGB10A2Unorm,
+	MTLPixelFormat.RG11B10Float,
+	MTLPixelFormat.Depth16Unorm,
+	MTLPixelFormat.Depth32Float,
+	MTLPixelFormat.Depth32FloatStencil8,
+	MTLPixelFormat.BC1RGBA,
+	MTLPixelFormat.BC3RGBA,
+	MTLPixelFormat.BC4RUnorm,
+	MTLPixelFormat.BC5RGUnorm,
+	MTLPixelFormat.BC7RGBAUnorm,
+	MTLPixelFormat.ETC2RGB8,
+	MTLPixelFormat.EACRGBA8,
+	MTLPixelFormat.EACR11Unorm,
+	MTLPixelFormat.EACRG11Unorm,
+	MTLPixelFormat.ASTC4x4LDR,
 ];
 
 function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
@@ -568,237 +546,260 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 	};
 }
 
-const COMPARE_FUNCTIONS: int32[] = [0, 1, 2, 3, 4, 5, 6, COMPARE_ALWAYS];
+const COMPARE_FUNCTIONS: MTLCompareFunction[] = [
+	MTLCompareFunction.Never,
+	MTLCompareFunction.Less,
+	MTLCompareFunction.Equal,
+	MTLCompareFunction.LessEqual,
+	MTLCompareFunction.Greater,
+	MTLCompareFunction.NotEqual,
+	MTLCompareFunction.GreaterEqual,
+	MTLCompareFunction.Always,
+];
 
-function compareFunction(compare: string | null, member: string): int32 { return compareNative(COMPARE_FUNCTIONS, compare, member, "metal"); }
+function compareFunction(compare: string | null, member: string): MTLCompareFunction {
+	return compareNative(COMPARE_FUNCTIONS, compare, member, "metal");
+}
 
-function cullMode(cull: string): int32 {
+function cullMode(cull: string): MTLCullMode {
 	return match (cull) {
-		"none" => CULL_NONE,
-		"front" => CULL_FRONT,
-		"back" => CULL_BACK,
+		"none" => MTLCullMode.None,
+		"front" => MTLCullMode.Front,
+		"back" => MTLCullMode.Back,
 		_ => stopOnMember("primitive.cullMode", cull),
 	};
 }
 
-function winding(face: string): int32 {
+function winding(face: string): MTLWinding {
 	return match (face) {
-		"ccw" => WINDING_COUNTER_CLOCKWISE,
-		"cw" => WINDING_CLOCKWISE,
+		"ccw" => MTLWinding.CounterClockwise,
+		"cw" => MTLWinding.Clockwise,
 		_ => stopOnMember("primitive.frontFace", face),
 	};
 }
 
-const BLEND_FACTORS: int32[] = [
-	BLEND_ZERO, BLEND_ONE, BLEND_SRC_COLOR, BLEND_ONE_MINUS_SRC_COLOR, BLEND_SRC_ALPHA, BLEND_ONE_MINUS_SRC_ALPHA, BLEND_DST_COLOR, BLEND_ONE_MINUS_DST_COLOR,
-	BLEND_DST_ALPHA, BLEND_ONE_MINUS_DST_ALPHA, BLEND_SRC_ALPHA_SATURATED, BLEND_COLOR, BLEND_ONE_MINUS_COLOR,
+const BLEND_FACTORS: MTLBlendFactor[] = [
+	MTLBlendFactor.Zero,
+	MTLBlendFactor.One,
+	MTLBlendFactor.SourceColor,
+	MTLBlendFactor.OneMinusSourceColor,
+	MTLBlendFactor.SourceAlpha,
+	MTLBlendFactor.OneMinusSourceAlpha,
+	MTLBlendFactor.DestinationColor,
+	MTLBlendFactor.OneMinusDestinationColor,
+	MTLBlendFactor.DestinationAlpha,
+	MTLBlendFactor.OneMinusDestinationAlpha,
+	MTLBlendFactor.SourceAlphaSaturated,
+	MTLBlendFactor.BlendColor,
+	MTLBlendFactor.OneMinusBlendColor,
 ];
 
-function blendFactor(factor: string | null, member: string): int32 { return blendFactorNative(BLEND_FACTORS, factor, member, "metal"); }
+function blendFactor(factor: string | null, member: string): MTLBlendFactor {
+	return blendFactorNative(BLEND_FACTORS, factor, member, "metal");
+}
 
-function destinationFactor(factor: string | null, member: string): int32 {
-	if (factor == null) { return BLEND_ZERO; }
+function destinationFactor(factor: string | null, member: string): MTLBlendFactor {
+	if (factor == null) { return MTLBlendFactor.Zero; }
 	return blendFactor(factor, member);
 }
 
-const BLEND_OPERATIONS: int32[] = [0, 1, 2, 3, 4];
+const BLEND_OPERATIONS: MTLBlendOperation[] = [
+	MTLBlendOperation.Add,
+	MTLBlendOperation.Subtract,
+	MTLBlendOperation.ReverseSubtract,
+	MTLBlendOperation.Min,
+	MTLBlendOperation.Max,
+];
 
-function blendOperation(operation: string, member: string): int32 { return blendOperationNative(BLEND_OPERATIONS, operation, member, "metal"); }
+function blendOperation(operation: string, member: string): MTLBlendOperation {
+	return blendOperationNative(BLEND_OPERATIONS, operation, member, "metal");
+}
 
-const STENCIL_OPERATIONS: int32[] = [0, 1, 2, 5, 3, 4, 6, 7];
+const STENCIL_OPERATIONS: MTLStencilOperation[] = [
+	MTLStencilOperation.Keep,
+	MTLStencilOperation.Zero,
+	MTLStencilOperation.Replace,
+	MTLStencilOperation.Invert,
+	MTLStencilOperation.IncrementClamp,
+	MTLStencilOperation.DecrementClamp,
+	MTLStencilOperation.IncrementWrap,
+	MTLStencilOperation.DecrementWrap,
+];
 
-function stencilOperation(operation: string, member: string): int32 { return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "metal"); }
+function stencilOperation(operation: string, member: string): MTLStencilOperation {
+	return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "metal");
+}
 
 function colorWriteMask(mask: int32 | null): int32 {
 	const bits = colorWriteBits(mask);
 	let native = 0;
-	if (has(bits, GPUColorWrite.RED as int32)) { native |= WRITE_RED; }
-	if (has(bits, GPUColorWrite.GREEN as int32)) { native |= WRITE_GREEN; }
-	if (has(bits, GPUColorWrite.BLUE as int32)) { native |= WRITE_BLUE; }
-	if (has(bits, GPUColorWrite.ALPHA as int32)) { native |= WRITE_ALPHA; }
+	if (has(bits, GPUColorWrite.RED as int32)) { native |= MTLColorWriteMask.Red as int32; }
+	if (has(bits, GPUColorWrite.GREEN as int32)) { native |= MTLColorWriteMask.Green as int32; }
+	if (has(bits, GPUColorWrite.BLUE as int32)) { native |= MTLColorWriteMask.Blue as int32; }
+	if (has(bits, GPUColorWrite.ALPHA as int32)) { native |= MTLColorWriteMask.Alpha as int32; }
 	return native;
 }
 
-const VERTEX_FORMATS: int32[] = [
-	1, 3, 4, 6, 7, VERTEX_UCHAR4_NORMALIZED, 10, 12,
-	13, 15, 16, 18, 19, 21, 22, 24,
-	25, 27, VERTEX_FLOAT, VERTEX_FLOAT2, VERTEX_FLOAT3, VERTEX_FLOAT4, 36, 37,
-	38, 39, 32, 33, 34, 35,
+const VERTEX_FORMATS: MTLVertexFormat[] = [
+	MTLVertexFormat.UChar2,
+	MTLVertexFormat.UChar4,
+	MTLVertexFormat.Char2,
+	MTLVertexFormat.Char4,
+	MTLVertexFormat.UChar2Normalized,
+	MTLVertexFormat.UChar4Normalized,
+	MTLVertexFormat.Char2Normalized,
+	MTLVertexFormat.Char4Normalized,
+	MTLVertexFormat.UShort2,
+	MTLVertexFormat.UShort4,
+	MTLVertexFormat.Short2,
+	MTLVertexFormat.Short4,
+	MTLVertexFormat.UShort2Normalized,
+	MTLVertexFormat.UShort4Normalized,
+	MTLVertexFormat.Short2Normalized,
+	MTLVertexFormat.Short4Normalized,
+	MTLVertexFormat.Half2,
+	MTLVertexFormat.Half4,
+	MTLVertexFormat.Float,
+	MTLVertexFormat.Float2,
+	MTLVertexFormat.Float3,
+	MTLVertexFormat.Float4,
+	MTLVertexFormat.UInt,
+	MTLVertexFormat.UInt2,
+	MTLVertexFormat.UInt3,
+	MTLVertexFormat.UInt4,
+	MTLVertexFormat.Int,
+	MTLVertexFormat.Int2,
+	MTLVertexFormat.Int3,
+	MTLVertexFormat.Int4,
 ];
 
-function vertexFormat(format: string): int32 { return vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "metal"); }
+function vertexFormat(format: string): MTLVertexFormat {
+	return vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "metal");
+}
 
-const ADDRESS_MODES: int32[] = [ADDRESS_CLAMP_TO_EDGE, ADDRESS_REPEAT, ADDRESS_MIRROR_REPEAT];
+const ADDRESS_MODES: MTLSamplerAddressMode[] = [
+	MTLSamplerAddressMode.ClampToEdge,
+	MTLSamplerAddressMode.Repeat,
+	MTLSamplerAddressMode.MirrorRepeat,
+];
 
-function addressMode(mode: string, member: string): int32 { return addressModeNative(ADDRESS_MODES, mode, member, "metal"); }
+function addressMode(mode: string, member: string): MTLSamplerAddressMode {
+	return addressModeNative(ADDRESS_MODES, mode, member, "metal");
+}
 
-function filterMode(filter: string, member: string): int32 {
+function filterMode(filter: string, member: string): MTLSamplerMinMagFilter {
 	return match (filter) {
-		"" | "nearest" => FILTER_NEAREST,
-		"linear" => FILTER_LINEAR,
+		"" | "nearest" => MTLSamplerMinMagFilter.Nearest,
+		"linear" => MTLSamplerMinMagFilter.Linear,
 		_ => stopOnMember(member, filter),
 	};
 }
 
-function mipFilterMode(filter: string, member: string): int32 {
+function mipFilterMode(filter: string, member: string): MTLSamplerMipFilter {
 	return match (filter) {
-		"" | "nearest" => MIP_FILTER_NEAREST,
-		"linear" => MIP_FILTER_LINEAR,
+		"" | "nearest" => MTLSamplerMipFilter.Nearest,
+		"linear" => MTLSamplerMipFilter.Linear,
 		_ => stopOnMember(member, filter),
 	};
 }
 
-const PRIMITIVE_TYPES: int32[] = [0, 1, PRIMITIVE_LINE_STRIP, PRIMITIVE_TRIANGLE, PRIMITIVE_TRIANGLE_STRIP];
+const PRIMITIVE_TYPES: MTLPrimitiveType[] = [
+	MTLPrimitiveType.Point,
+	MTLPrimitiveType.Line,
+	MTLPrimitiveType.LineStrip,
+	MTLPrimitiveType.Triangle,
+	MTLPrimitiveType.TriangleStrip,
+];
 
-function primitiveType(topology: string | null): int32 { return topologyNative(PRIMITIVE_TYPES, topology, "primitive.topology", "metal"); }
+function primitiveType(topology: string | null): MTLPrimitiveType {
+	return topologyNative(PRIMITIVE_TYPES, topology, "primitive.topology", "metal");
+}
 
-function indexType(format: GPUIndexFormat): int32 {
+function indexType(format: GPUIndexFormat): MTLIndexType {
 	const value: string = format;
 	return match (value) {
-		"uint16" => INDEX_UINT16,
-		"uint32" => INDEX_UINT32,
+		"uint16" => MTLIndexType.UInt16,
+		"uint32" => MTLIndexType.UInt32,
 		_ => stopOnMember("setIndexBuffer indexFormat", value),
 	};
 }
 
+// In the order of metal.m's driverConstants.
+const CHECKED_PIXEL_FORMATS: GPUTextureFormat[] = [
+	"r8unorm", "rg8unorm", "rgba8unorm", "rgba8unorm-srgb", "bgra8unorm", "bgra8unorm-srgb",
+	"rgba8uint", "rgba8sint", "r16float", "rg16float", "rgba16float", "rgba16uint", "r32float",
+	"rg32float", "rgba32float", "rgba32uint", "r32uint", "rgb10a2unorm", "rg11b10ufloat",
+	"depth16unorm", "depth32float", "depth24plus-stencil8", "bc1-rgba-unorm", "bc3-rgba-unorm",
+	"bc4-r-unorm", "bc5-rg-unorm", "bc7-rgba-unorm", "etc2-rgb8unorm", "etc2-rgba8unorm",
+	"eac-r11unorm", "eac-rg11unorm", "astc-4x4-unorm",
+];
+const CHECKED_VERTEX_FORMATS: string[] = [
+	"uint8x2", "uint8x4", "sint8x2", "sint8x4", "unorm8x2", "unorm8x4", "snorm8x2", "snorm8x4",
+	"uint16x2", "uint16x4", "sint16x2", "sint16x4", "unorm16x2", "unorm16x4", "snorm16x2",
+	"snorm16x4", "float16x2", "float16x4", "float32", "float32x2", "float32x3", "float32x4",
+	"sint32", "sint32x2", "sint32x3", "sint32x4", "uint32", "uint32x2", "uint32x3", "uint32x4",
+];
+const CHECKED_BLEND_FACTORS: string[] = [
+	"zero", "one", "src", "one-minus-src", "src-alpha", "one-minus-src-alpha", "dst",
+	"one-minus-dst", "dst-alpha", "one-minus-dst-alpha", "src-alpha-saturated", "constant",
+	"one-minus-constant",
+];
+const CHECKED_BLEND_OPERATIONS: string[] = [
+	"add", "subtract", "reverse-subtract", "min", "max",
+];
+const CHECKED_STENCIL_OPERATIONS: string[] = [
+	"keep", "zero", "replace", "increment-clamp", "decrement-clamp", "invert", "increment-wrap",
+	"decrement-wrap",
+];
+const CHECKED_COMPARE_FUNCTIONS: string[] = [
+	"never", "less", "equal", "less-equal", "greater", "not-equal", "greater-equal", "always",
+];
+const CHECKED_TOPOLOGIES: string[] = [
+	"point-list", "line-list", "line-strip", "triangle-list", "triangle-strip",
+];
+
 function checkMirroredConstants(): void {
-	const values: int32[] = [
-		PIXEL_INVALID,
-		formatInfo("r8unorm", "x").pixel,
-		formatInfo("rg8unorm", "x").pixel,
-		formatInfo("rgba8unorm", "x").pixel,
-		formatInfo("rgba8unorm-srgb", "x").pixel,
-		formatInfo("bgra8unorm", "x").pixel,
-		formatInfo("bgra8unorm-srgb", "x").pixel,
-		formatInfo("rgba8uint", "x").pixel,
-		formatInfo("rgba8sint", "x").pixel,
-		formatInfo("r16float", "x").pixel,
-		formatInfo("rg16float", "x").pixel,
-		formatInfo("rgba16float", "x").pixel,
-		formatInfo("rgba16uint", "x").pixel,
-		formatInfo("r32float", "x").pixel,
-		formatInfo("rg32float", "x").pixel,
-		formatInfo("rgba32float", "x").pixel,
-		formatInfo("rgba32uint", "x").pixel,
-		formatInfo("r32uint", "x").pixel,
-		formatInfo("rgb10a2unorm", "x").pixel,
-		formatInfo("rg11b10ufloat", "x").pixel,
-		formatInfo("depth16unorm", "x").pixel,
-		formatInfo("depth32float", "x").pixel,
-		formatInfo("depth24plus-stencil8", "x").pixel,
-		formatInfo("bc1-rgba-unorm", "x").pixel,
-		formatInfo("bc3-rgba-unorm", "x").pixel,
-		formatInfo("bc4-r-unorm", "x").pixel,
-		formatInfo("bc5-rg-unorm", "x").pixel,
-		formatInfo("bc7-rgba-unorm", "x").pixel,
-		formatInfo("etc2-rgb8unorm", "x").pixel,
-		formatInfo("etc2-rgba8unorm", "x").pixel,
-		formatInfo("eac-r11unorm", "x").pixel,
-		formatInfo("eac-rg11unorm", "x").pixel,
-		formatInfo("astc-4x4-unorm", "x").pixel,
-		vertexFormat("uint8x2"),
-		vertexFormat("uint8x4"),
-		vertexFormat("sint8x2"),
-		vertexFormat("sint8x4"),
-		vertexFormat("unorm8x2"),
-		vertexFormat("unorm8x4"),
-		vertexFormat("snorm8x2"),
-		vertexFormat("snorm8x4"),
-		vertexFormat("uint16x2"),
-		vertexFormat("uint16x4"),
-		vertexFormat("sint16x2"),
-		vertexFormat("sint16x4"),
-		vertexFormat("unorm16x2"),
-		vertexFormat("unorm16x4"),
-		vertexFormat("snorm16x2"),
-		vertexFormat("snorm16x4"),
-		vertexFormat("float16x2"),
-		vertexFormat("float16x4"),
-		vertexFormat("float32"),
-		vertexFormat("float32x2"),
-		vertexFormat("float32x3"),
-		vertexFormat("float32x4"),
-		vertexFormat("sint32"),
-		vertexFormat("sint32x2"),
-		vertexFormat("sint32x3"),
-		vertexFormat("sint32x4"),
-		vertexFormat("uint32"),
-		vertexFormat("uint32x2"),
-		vertexFormat("uint32x3"),
-		vertexFormat("uint32x4"),
-		blendFactor("zero", "x"),
-		blendFactor("one", "x"),
-		blendFactor("src", "x"),
-		blendFactor("one-minus-src", "x"),
-		blendFactor("src-alpha", "x"),
-		blendFactor("one-minus-src-alpha", "x"),
-		blendFactor("dst", "x"),
-		blendFactor("one-minus-dst", "x"),
-		blendFactor("dst-alpha", "x"),
-		blendFactor("one-minus-dst-alpha", "x"),
-		blendFactor("src-alpha-saturated", "x"),
-		blendFactor("constant", "x"),
-		blendFactor("one-minus-constant", "x"),
-		blendOperation("add", "x"),
-		blendOperation("subtract", "x"),
-		blendOperation("reverse-subtract", "x"),
-		blendOperation("min", "x"),
-		blendOperation("max", "x"),
-		stencilOperation("keep", "x"),
-		stencilOperation("zero", "x"),
-		stencilOperation("replace", "x"),
-		stencilOperation("increment-clamp", "x"),
-		stencilOperation("decrement-clamp", "x"),
-		stencilOperation("invert", "x"),
-		stencilOperation("increment-wrap", "x"),
-		stencilOperation("decrement-wrap", "x"),
-		COMPARE_NEVER,
-		compareFunction("never", "x"),
-		compareFunction("less", "x"),
-		compareFunction("equal", "x"),
-		compareFunction("less-equal", "x"),
-		compareFunction("greater", "x"),
-		compareFunction("not-equal", "x"),
-		compareFunction("greater-equal", "x"),
-		compareFunction("always", "x"),
-		cullMode("none"),
-		cullMode("front"),
-		cullMode("back"),
-		winding("cw"),
-		winding("ccw"),
-		WRITE_RED,
-		WRITE_GREEN,
-		WRITE_BLUE,
-		WRITE_ALPHA,
-		filterMode("nearest", "x"),
-		filterMode("linear", "x"),
-		mipFilterMode("nearest", "x"),
-		mipFilterMode("linear", "x"),
-		addressMode("clamp-to-edge", "x"),
-		addressMode("repeat", "x"),
-		addressMode("mirror-repeat", "x"),
-		primitiveType("point-list"),
-		primitiveType("line-list"),
-		primitiveType("line-strip"),
-		primitiveType("triangle-list"),
-		primitiveType("triangle-strip"),
-		indexType("uint16"),
-		indexType("uint32"),
-		TYPE_2D,
-		TYPE_2D_ARRAY,
-		TYPE_2D_MULTISAMPLE,
-		TYPE_CUBE,
-		TYPE_CUBE_ARRAY,
-		TYPE_3D,
-		LOAD_LOAD,
-		LOAD_CLEAR,
-		STORE_DONT_CARE,
-		STORE_STORE,
-		STORE_RESOLVE,
-		STORE_STORE_AND_RESOLVE,
-	];
+	let values: Vec<int32> = [MTLPixelFormat.Invalid as int32];
+	for (const format of CHECKED_PIXEL_FORMATS) { values.push(formatInfo(format, "x").pixel as int32); }
+	for (const format of CHECKED_VERTEX_FORMATS) { values.push(vertexFormat(format) as int32); }
+	for (const factor of CHECKED_BLEND_FACTORS) { values.push(blendFactor(factor, "x") as int32); }
+	for (const operation of CHECKED_BLEND_OPERATIONS) { values.push(blendOperation(operation, "x") as int32); }
+	for (const operation of CHECKED_STENCIL_OPERATIONS) { values.push(stencilOperation(operation, "x") as int32); }
+	values.push(MTLCompareFunction.Never as int32);
+	for (const compare of CHECKED_COMPARE_FUNCTIONS) { values.push(compareFunction(compare, "x") as int32); }
+	values.push(cullMode("none") as int32);
+	values.push(cullMode("front") as int32);
+	values.push(cullMode("back") as int32);
+	values.push(winding("cw") as int32);
+	values.push(winding("ccw") as int32);
+	values.push(MTLColorWriteMask.Red as int32);
+	values.push(MTLColorWriteMask.Green as int32);
+	values.push(MTLColorWriteMask.Blue as int32);
+	values.push(MTLColorWriteMask.Alpha as int32);
+	values.push(filterMode("nearest", "x") as int32);
+	values.push(filterMode("linear", "x") as int32);
+	values.push(mipFilterMode("nearest", "x") as int32);
+	values.push(mipFilterMode("linear", "x") as int32);
+	values.push(addressMode("clamp-to-edge", "x") as int32);
+	values.push(addressMode("repeat", "x") as int32);
+	values.push(addressMode("mirror-repeat", "x") as int32);
+	for (const topology of CHECKED_TOPOLOGIES) { values.push(primitiveType(topology) as int32); }
+	values.push(indexType("uint16") as int32);
+	values.push(indexType("uint32") as int32);
+	values.push(MTLTextureType.TwoD as int32);
+	values.push(MTLTextureType.TwoDArray as int32);
+	values.push(MTLTextureType.TwoDMultisample as int32);
+	values.push(MTLTextureType.Cube as int32);
+	values.push(MTLTextureType.CubeArray as int32);
+	values.push(MTLTextureType.ThreeD as int32);
+	values.push(MTLLoadAction.Load as int32);
+	values.push(MTLLoadAction.Clear as int32);
+	values.push(MTLStoreAction.DontCare as int32);
+	values.push(MTLStoreAction.Store as int32);
+	values.push(MTLStoreAction.MultisampleResolve as int32);
+	values.push(MTLStoreAction.StoreAndMultisampleResolve as int32);
 	const disagreement: string = mtlConstantsDisagreement(values[0], values.length as int32) as string;
-	if (disagreement != "") { stop(`a constant of backend.ms disagrees with metal.m, ${disagreement}`); }
+	if (disagreement != "") { stop(`a constant of constants.ms disagrees with metal.m, ${disagreement}`); }
 }
 
 export function bindStats(): BindStats { return stats; }
@@ -975,10 +976,10 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	put(textures, texture.id, { native: native, gpuUseFrame: -1 });
 }
 
-function naturalType(volume: boolean, layers: int32, sampleCount: int32): int32 {
-	if (volume) { return TYPE_3D; }
-	if (sampleCount > 1) { return TYPE_2D_MULTISAMPLE; }
-	return layers > 1 ? TYPE_2D_ARRAY : TYPE_2D;
+function naturalType(volume: boolean, layers: int32, sampleCount: int32): MTLTextureType {
+	if (volume) { return MTLTextureType.ThreeD; }
+	if (sampleCount > 1) { return MTLTextureType.TwoDMultisample; }
+	return layers > 1 ? MTLTextureType.TwoDArray : MTLTextureType.TwoD;
 }
 
 function newTexture(
@@ -987,7 +988,7 @@ function newTexture(
 	layers: int32,
 	mipLevels: int32,
 	volume: boolean,
-	pixel: int32,
+	pixel: MTLPixelFormat,
 	sampleCount: int32,
 	attachment: boolean,
 	storage: boolean,
@@ -998,8 +999,8 @@ function newTexture(
 		height,
 		layers,
 		mipLevels,
-		naturalType(volume, layers, sampleCount),
-		pixel,
+		naturalType(volume, layers, sampleCount) as int32,
+		pixel as int32,
 		sampleCount,
 		attachment ? 1 : 0,
 		storage ? 1 : 0,
@@ -1087,13 +1088,15 @@ function textureCopyPitch(
 	);
 }
 
-function viewTypeOf(name: string, t: int32): int32 {
-	if (name == "2d") { return textureRecords.slots[t].sampleCount > 1 ? TYPE_2D_MULTISAMPLE : TYPE_2D; }
-	if (name == "2d-array") { return TYPE_2D_ARRAY; }
-	if (name == "cube") { return TYPE_CUBE; }
-	if (name == "cube-array") { return TYPE_CUBE_ARRAY; }
-	if (name == "3d") { return TYPE_3D; }
-	return stopOnMember("GPUTextureViewDescriptor.dimension", name);
+function viewTypeOf(name: string, t: int32): MTLTextureType {
+	return match (name) {
+		"2d" => textureRecords.slots[t].sampleCount > 1 ? MTLTextureType.TwoDMultisample : MTLTextureType.TwoD,
+		"2d-array" => MTLTextureType.TwoDArray,
+		"cube" => MTLTextureType.Cube,
+		"cube-array" => MTLTextureType.CubeArray,
+		"3d" => MTLTextureType.ThreeD,
+		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
+	};
 }
 
 export function createView(view: ViewRecord, descriptor: GPUTextureViewDescriptor): void {
@@ -1121,11 +1124,11 @@ function viewNative(v: int32): Ptr<MtlTextureImpl> {
 	if (viewRecords.slots[v].swapchain || views[v].direct) { return base; }
 	const t = textureRecords.slotIndex(viewRecords.slots[v].texture);
 	if (views[v].native == null) {
-		const layerCount = views[v].viewType == TYPE_3D ? 1 : viewRecords.slots[v].layerCount;
+		const layerCount = views[v].viewType == MTLTextureType.ThreeD ? 1 : viewRecords.slots[v].layerCount;
 		views[v].native = mtlNewTextureView(
 			base,
-			formatInfo(textureRecords.slots[t].format, "texture format").pixel,
-			views[v].viewType,
+			formatInfo(textureRecords.slots[t].format, "texture format").pixel as int32,
+			views[v].viewType as int32,
 			viewRecords.slots[v].baseMip,
 			viewRecords.slots[v].mipCount,
 			viewRecords.slots[v].baseLayer,
@@ -1161,16 +1164,16 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 	const compare = descriptor.compare;
 	const native = mtlNewSampler(
 		device,
-		minFilter,
-		magFilter,
-		mipFilter,
-		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
-		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
-		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
+		minFilter as int32,
+		magFilter as int32,
+		mipFilter as int32,
+		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU") as int32,
+		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV") as int32,
+		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW") as int32,
 		descriptor.lodMinClamp,
 		maxLod,
 		maxAnisotropy,
-		compare == null ? COMPARE_NEVER : compareFunction(compare, "GPUSamplerDescriptor.compare"),
+		(compare == null ? MTLCompareFunction.Never : compareFunction(compare, "GPUSamplerDescriptor.compare")) as int32,
 		labelText(descriptor.label),
 	);
 	if (native == null) { stop(`newSamplerStateWithDescriptor failed for ${labelOf(descriptor.label)}`); }
@@ -1265,13 +1268,13 @@ function bindingWritable(binding: GPUShaderBinding): boolean {
 		const bufferType: string = binding.bufferType ?? "";
 		if (bufferType == "storage") { return true; }
 		if (bufferType == "read-only-storage") { return false; }
-		return stopOnMember("GPUShaderBinding.bufferType", bufferType) == 0;
+		stopOnMember("GPUShaderBinding.bufferType", bufferType);
 	}
 	if (kind == "storage-texture") {
 		const access: string = binding.storageAccess ?? "";
 		if (access == "write-only" || access == "read-write") { return true; }
 		if (access == "read-only") { return false; }
-		return stopOnMember("GPUShaderBinding.storageAccess", access) == 0;
+		stopOnMember("GPUShaderBinding.storageAccess", access);
 	}
 	return false;
 }
@@ -1332,8 +1335,8 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	describeVertexLayout(s, descriptor, slot);
 	describeColorTargets(descriptor);
 	const depthFormat = descriptor.depthStencil.format;
-	let depthPixel = PIXEL_INVALID;
-	let stencilPixel = PIXEL_INVALID;
+	let depthPixel = MTLPixelFormat.Invalid;
+	let stencilPixel = MTLPixelFormat.Invalid;
 	if (depthFormat != null) {
 		const info = formatInfo(depthFormat, "depthStencil.format");
 		if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
@@ -1341,31 +1344,31 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		if (info.stencil) { stencilPixel = info.pixel; }
 	}
 	const sampleCount = descriptor.multisample.count;
-	slot.state = mtlNewPipeline(device, shaders[s].vertex, shaders[s].fragment, depthPixel, stencilPixel, sampleCount);
+	slot.state = mtlNewPipeline(device, shaders[s].vertex, shaders[s].fragment, depthPixel as int32, stencilPixel as int32, sampleCount);
 	if (slot.state == null) {
 		const log: string = mtlErrorLog() as string;
 		stop(`newRenderPipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}:\n${log}`);
 	}
-	const stencil = stencilPixel != PIXEL_INVALID;
+	const stencil = stencilPixel != MTLPixelFormat.Invalid;
 	const front: GPUStencilFaceState = descriptor.depthStencil.stencilFront;
 	const back: GPUStencilFaceState = descriptor.depthStencil.stencilBack;
 	const readMask = stencilMask(descriptor.depthStencil.stencilReadMask);
 	const writeMask = stencilMask(descriptor.depthStencil.stencilWriteMask);
 	slot.depth = mtlNewDepthState(
 		device,
-		depthFormat == null ? COMPARE_ALWAYS : compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare"),
+		(depthFormat == null ? MTLCompareFunction.Always : compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare")) as int32,
 		depthFormat != null && descriptor.depthStencil.depthWriteEnabled ? 1 : 0,
 		stencil ? 1 : 0,
 		readMask,
 		writeMask,
-		stencilOperation(front.failOp ?? "", "depthStencil.stencilFront.failOp"),
-		stencilOperation(front.depthFailOp ?? "", "depthStencil.stencilFront.depthFailOp"),
-		stencilOperation(front.passOp ?? "", "depthStencil.stencilFront.passOp"),
-		compareFunction(front.compare, "depthStencil.stencilFront.compare"),
-		stencilOperation(back.failOp ?? "", "depthStencil.stencilBack.failOp"),
-		stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp"),
-		stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp"),
-		compareFunction(back.compare, "depthStencil.stencilBack.compare"),
+		stencilOperation(front.failOp ?? "", "depthStencil.stencilFront.failOp") as int32,
+		stencilOperation(front.depthFailOp ?? "", "depthStencil.stencilFront.depthFailOp") as int32,
+		stencilOperation(front.passOp ?? "", "depthStencil.stencilFront.passOp") as int32,
+		compareFunction(front.compare, "depthStencil.stencilFront.compare") as int32,
+		stencilOperation(back.failOp ?? "", "depthStencil.stencilBack.failOp") as int32,
+		stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp") as int32,
+		stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp") as int32,
+		compareFunction(back.compare, "depthStencil.stencilBack.compare") as int32,
 	);
 	if (slot.depth == null) { stop(`newDepthStencilStateWithDescriptor failed for ${labelOf(descriptor.label)}`); }
 	slot.depthBias = descriptor.depthStencil.depthBias as float32;
@@ -1391,7 +1394,7 @@ function describeVertexLayout(shader: int32, descriptor: GPURenderPipelineDescri
 			if (format == null) { continue; }
 			const location = descriptor.vertex.buffers[b].attributes[a].shaderLocation;
 			checkAttribute(shader, location);
-			mtlPipelineAttribute(location, vertexFormat(format), descriptor.vertex.buffers[b].attributes[a].offset, VERTEX_BUFFER_BASE + b);
+			mtlPipelineAttribute(location, vertexFormat(format) as int32, descriptor.vertex.buffers[b].attributes[a].offset, VERTEX_BUFFER_BASE + b);
 			used = true;
 		}
 		const stride = descriptor.vertex.buffers[b].arrayStride;
@@ -1412,14 +1415,14 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor): void {
 		const alpha: GPUBlendComponent = descriptor.fragment.targets[i].blend.alpha;
 		mtlPipelineColor(
 			i,
-			info.pixel,
+			info.pixel as int32,
 			descriptor.fragment.targets[i].blendEnabled ? 1 : 0,
-			blendFactor(color.srcFactor, "blend.color.srcFactor"),
-			destinationFactor(color.dstFactor, "blend.color.dstFactor"),
-			blendOperation(color.operation ?? "", "blend.color.operation"),
-			blendFactor(alpha.srcFactor, "blend.alpha.srcFactor"),
-			destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor"),
-			blendOperation(alpha.operation ?? "", "blend.alpha.operation"),
+			blendFactor(color.srcFactor, "blend.color.srcFactor") as int32,
+			destinationFactor(color.dstFactor, "blend.color.dstFactor") as int32,
+			blendOperation(color.operation ?? "", "blend.color.operation") as int32,
+			blendFactor(alpha.srcFactor, "blend.alpha.srcFactor") as int32,
+			destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor") as int32,
+			blendOperation(alpha.operation ?? "", "blend.alpha.operation") as int32,
 			colorWriteMask(descriptor.fragment.targets[i].writeMask),
 		);
 	}
@@ -1515,20 +1518,20 @@ function attachmentMember(slot: int32, member: string): string {
 	return slot < 0 ? member : `colorAttachments[${slot}].${member}`;
 }
 
-function loadAction(loadOp: string | null, slot: int32, member: string): int32 {
+function loadAction(loadOp: string | null, slot: int32, member: string): MTLLoadAction {
 	const name = loadOp ?? "";
 	return match (name) {
-		"clear" => LOAD_CLEAR,
-		"load" => LOAD_LOAD,
+		"clear" => MTLLoadAction.Clear,
+		"load" => MTLLoadAction.Load,
 		_ => stopOnMember(attachmentMember(slot, member), name),
 	};
 }
 
-function storeAction(storeOp: string | null, resolve: boolean, slot: int32, member: string): int32 {
+function storeAction(storeOp: string | null, resolve: boolean, slot: int32, member: string): MTLStoreAction {
 	const name = storeOp ?? "";
 	return match (name) {
-		"store" => resolve ? STORE_STORE_AND_RESOLVE : STORE_STORE,
-		"discard" => resolve ? STORE_RESOLVE : STORE_DONT_CARE,
+		"store" => resolve ? MTLStoreAction.StoreAndMultisampleResolve : MTLStoreAction.Store,
+		"discard" => resolve ? MTLStoreAction.MultisampleResolve : MTLStoreAction.DontCare,
 		_ => stopOnMember(attachmentMember(slot, member), name),
 	};
 }
@@ -1557,8 +1560,8 @@ export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPUR
 			resolve,
 			viewRecords.slots[r].baseMip,
 			viewRecords.slots[r].baseLayer,
-			loadAction(descriptor.colorAttachments[i].loadOp, i, "loadOp"),
-			storeAction(descriptor.colorAttachments[i].storeOp, resolve != null, i, "storeOp"),
+			loadAction(descriptor.colorAttachments[i].loadOp, i, "loadOp") as int32,
+			storeAction(descriptor.colorAttachments[i].storeOp, resolve != null, i, "storeOp") as int32,
 			color.r,
 			color.g,
 			color.b,
@@ -1574,12 +1577,12 @@ export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPUR
 			attachmentNative(v),
 			viewRecords.slots[v].baseMip,
 			viewRecords.slots[v].baseLayer,
-			loadAction(attachment.depthLoadOp, -1, "depthStencilAttachment.depthLoadOp"),
-			storeAction(attachment.depthStoreOp, false, -1, "depthStencilAttachment.depthStoreOp"),
+			loadAction(attachment.depthLoadOp, -1, "depthStencilAttachment.depthLoadOp") as int32,
+			storeAction(attachment.depthStoreOp, false, -1, "depthStencilAttachment.depthStoreOp") as int32,
 			attachment.depthClearValue,
 			info.stencil ? 1 : 0,
-			info.stencil ? loadAction(attachment.stencilLoadOp, -1, "depthStencilAttachment.stencilLoadOp") : 0,
-			info.stencil ? storeAction(attachment.stencilStoreOp, false, -1, "depthStencilAttachment.stencilStoreOp") : 0,
+			info.stencil ? loadAction(attachment.stencilLoadOp, -1, "depthStencilAttachment.stencilLoadOp") as int32 : 0,
+			info.stencil ? storeAction(attachment.stencilStoreOp, false, -1, "depthStencilAttachment.stencilStoreOp") as int32 : 0,
 			attachment.stencilClearValue & 0xFF,
 		);
 	}
@@ -1622,7 +1625,7 @@ export function setVertexBuffer(slot: int32, buffer: GPUBuffer, offset: int64): 
 
 export function setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat, offset: int64): void {
 	bound.indexType = indexType(format);
-	bound.indexBytes = bound.indexType == INDEX_UINT16 ? 2 : 4;
+	bound.indexBytes = bound.indexType == MTLIndexType.UInt16 ? 2 : 4;
 }
 
 export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
@@ -1661,7 +1664,7 @@ export function setStencilReference(reference: uint32): void {
 export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
 	if (instanceCount == 0) { return; }
 	flush();
-	mtlDraw(encoder, pipelines[slotOf(boundFacts.pipeline)].primitive, vertexCount, instanceCount, firstVertex, firstInstance);
+	mtlDraw(encoder, pipelines[slotOf(boundFacts.pipeline)].primitive as int32, vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
 export function drawIndexed(
@@ -1673,13 +1676,13 @@ export function drawIndexed(
 ): void {
 	if (instanceCount == 0) { return; }
 	flush();
-	const primitive = pipelines[slotOf(boundFacts.pipeline)].primitive;
+	const primitive = pipelines[slotOf(boundFacts.pipeline)].primitive as int32;
 	const b = bufferRecords.slotIndex(boundFacts.indexBuffer);
 	mtlDrawIndexed(
 		encoder,
 		primitive,
 		buffers[b].natives[buffers[b].active],
-		bound.indexType,
+		bound.indexType as int32,
 		boundFacts.indexOffset + (firstIndex as int64) * bound.indexBytes,
 		indexCount,
 		instanceCount,
@@ -1690,7 +1693,7 @@ export function drawIndexed(
 
 export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawCount: int32): void {
 	flush();
-	const primitive = pipelines[slotOf(boundFacts.pipeline)].primitive;
+	const primitive = pipelines[slotOf(boundFacts.pipeline)].primitive as int32;
 	const indices = liveBuffer(bufferRecords.slotIndex(boundFacts.indexBuffer));
 	const records = liveBuffer(slotOf(buffer.id));
 	for (let i = 0; i < drawCount; i++) {
@@ -1698,7 +1701,7 @@ export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawC
 			encoder,
 			primitive,
 			indices,
-			bound.indexType,
+			bound.indexType as int32,
 			boundFacts.indexOffset,
 			records,
 			offset + (i as int64) * GPU_DRAW_INDEXED_INDIRECT_STRIDE,
@@ -1716,7 +1719,7 @@ function flush(): void {
 
 function applyPipeline(): void {
 	const p = slotOf(boundFacts.pipeline);
-	mtlSetPipeline(encoder, pipelines[p].state, pipelines[p].depth, pipelines[p].cullMode, pipelines[p].winding, pipelines[p].depthBias, pipelines[p].depthBiasSlope, pipelines[p].depthBiasClamp, pipelines[p].depthClamp, pipelines[p].wireframe);
+	mtlSetPipeline(encoder, pipelines[p].state, pipelines[p].depth, pipelines[p].cullMode as int32, pipelines[p].winding as int32, pipelines[p].depthBias, pipelines[p].depthBiasSlope, pipelines[p].depthBiasClamp, pipelines[p].depthClamp, pipelines[p].wireframe);
 	bound.appliedPipeline = boundFacts.pipeline;
 	bound.vertexDirty = true;
 	bound.resourcesDirty = true;
