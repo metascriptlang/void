@@ -70,6 +70,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 		"basisOf makeCameraMatrix fromWorld boundedAxis preciseCross validOrientation " +
 			"rotationOfBasis",
 	],
+	["colliderMath", "finiteMatrix"],
 	["camera/projection", "orthoBounds projectionMatrix snapEye floored"],
 	["camera/screen", "project rayFromScreen unproject pointAt ndcOf texelOf supportsScreenRays"],
 	["blit", "writeBlitParams lowResView"],
