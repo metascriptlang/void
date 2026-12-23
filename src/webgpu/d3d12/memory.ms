@@ -112,7 +112,7 @@ function unreserve(ref m: Memory, placement: Placement): void {
 	if (!freed.ok) { stop(`heap ${placement.heap} of list ${placement.list} gave back range ${placement.node} twice`); }
 }
 
-function committed(ref m: Memory, size: uint64, heapType: HeapType, state: uint32, unordered: boolean): Result<Allocation, NativeError> {
+function committed(m: Memory, size: uint64, heapType: HeapType, state: uint32, unordered: boolean): Result<Allocation, NativeError> {
 	let native: uint64 = 0;
 	try checked(dx12BufferCreate(m.device, 0, 0, size, heapType as int32, state, unordered ? 1 : 0, native));
 	return Result.ok({ native: native, placement: COMMITTED, holdsOldBytes: false });

@@ -50,7 +50,7 @@ export struct CopySplit {
 
 export function copyBufferToBuffer(
 	ref r: Resources,
-	ref ring: FrameRing,
+	ring: FrameRing,
 	source: GPUBuffer,
 	sourceOffset: int64,
 	destination: GPUBuffer,
@@ -66,7 +66,7 @@ export function copyBufferToBuffer(
 	return Result.ok(null);
 }
 
-export function resolveQueries(ref r: Resources, ref ring: FrameRing, heap: uint64, kind: int32, first: int32, count: int32, destination: GPUBuffer, destinationOffset: int64): Result<void, NativeError> {
+export function resolveQueries(ref r: Resources, ring: FrameRing, heap: uint64, kind: int32, first: int32, count: int32, destination: GPUBuffer, destinationOffset: int64): Result<void, NativeError> {
 	const target = bufferRecords.slotIndex(destination.id);
 	useBuffer(r, destination.id, target, STATE_COPY_DEST);
 	try checked(flushTransitions(r.tracker, ring.list));
@@ -81,7 +81,7 @@ function rangeOf(texture: TextureRecord, mipLevel: int32, z: int32, images: int3
 		: { baseMip: mipLevel, mips: 1, baseLayer: z, layers: images };
 }
 
-function copiedTexel(ref r: Resources, member: string, texture: TextureRecord, writes: boolean, mipLevel: int32, size: GPUExtent3D): FormatInfo {
+function copiedTexel(r: Resources, member: string, texture: TextureRecord, writes: boolean, mipLevel: int32, size: GPUExtent3D): FormatInfo {
 	const info = r.textures[slotOf(texture.id)].info;
 	if (info.depth) {
 		checkedDepthTexelCopy(member, texture.id, texture.format, info.stencil, writes, texture.width, texture.height, mipLevel, size);
@@ -91,7 +91,7 @@ function copiedTexel(ref r: Resources, member: string, texture: TextureRecord, w
 
 export function writeTexture<T>(
 	ref r: Resources,
-	ref ring: FrameRing,
+	ring: FrameRing,
 	destination: GPUTexelCopyTextureInfo,
 	data: Readonly<Span<T>>,
 	layout: GPUTexelCopyBufferLayout,
@@ -228,7 +228,7 @@ export function splitTextureCopy(
 
 function copyBufferTexture(
 	ref r: Resources,
-	ref ring: FrameRing,
+	ring: FrameRing,
 	toTexture: boolean,
 	buffer: uint64,
 	offset: int64,
@@ -280,7 +280,7 @@ function copyBufferTexture(
 
 export function copyBufferToTexture(
 	ref r: Resources,
-	ref ring: FrameRing,
+	ring: FrameRing,
 	source: GPUTexelCopyBufferInfo,
 	destination: GPUTexelCopyTextureInfo,
 	size: GPUExtent3D,
@@ -300,7 +300,7 @@ export function copyBufferToTexture(
 
 export function copyTextureToBuffer(
 	ref r: Resources,
-	ref ring: FrameRing,
+	ring: FrameRing,
 	source: GPUTexelCopyTextureInfo,
 	destination: GPUTexelCopyBufferInfo,
 	size: GPUExtent3D,
@@ -326,7 +326,7 @@ export function copyTextureToBuffer(
 
 export function copyTextureToTexture(
 	ref r: Resources,
-	ref ring: FrameRing,
+	ring: FrameRing,
 	source: GPUTexelCopyTextureInfo,
 	destination: GPUTexelCopyTextureInfo,
 	size: GPUExtent3D,

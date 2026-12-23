@@ -71,7 +71,7 @@ function placeTables(ref d: Descriptors, g: int32, layout: ShaderLayout, serial:
 	return Result.ok(full);
 }
 
-function useGroup(ref d: Descriptors, ref r: Resources, ref ring: FrameRing, uses: Readonly<Span<GroupUse>>): void {
+function useGroup(d: Descriptors, ref r: Resources, ring: FrameRing, uses: Readonly<Span<GroupUse>>): void {
 	for (const used of uses) {
 		if (used.buffer != 0) {
 			const b = bufferRecords.slotIndex(used.buffer);
@@ -89,7 +89,7 @@ function useGroup(ref d: Descriptors, ref r: Resources, ref ring: FrameRing, use
 	stop(`the pipeline reads bind group ${index}, which is not set`);
 }
 
-function applyUniforms(ref d: Descriptors, ref r: Resources, ref ring: FrameRing, layout: PipelineLayout): Result<void, NativeError> {
+function applyUniforms(d: Descriptors, ref r: Resources, ring: FrameRing, layout: PipelineLayout): Result<void, NativeError> {
 	const id = d.bound.groups[GPU_UNIFORM_GROUP];
 	if (id == 0) { stopOnUnsetGroup(GPU_UNIFORM_GROUP); }
 	const g = bindGroupRecords.slotIndex(id);

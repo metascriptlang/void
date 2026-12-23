@@ -63,7 +63,7 @@ function compactIndex(descriptor: GPUBindGroupDescriptor, e: int32): int32 {
 	return compact;
 }
 
-function uniformsOf(ref r: Resources, ref native: GroupNative, layout: ShaderLayout, id: uint32, descriptor: GPUBindGroupDescriptor): void {
+function uniformsOf(r: Resources, ref native: GroupNative, layout: ShaderLayout, id: uint32, descriptor: GPUBindGroupDescriptor): void {
 	const record = bindGroupRecords.record(id);
 	for (const uniform of layout.uniforms) {
 		const e = entryFor(descriptor, GPU_UNIFORM_GROUP, uniform.binding, BindingKind.Uniform);
@@ -85,7 +85,7 @@ function readState(stage: int32): uint32 {
 // HLSL declares every storage buffer as a StructuredBuffer of its element struct, so the view carries the
 // element's std430 size as its stride (D3D12: a structured buffer view needs DXGI_FORMAT_UNKNOWN and a
 // StructureByteStride, and a raw view under a StructuredBuffer declaration reads every element at byte 0).
-function storageBufferView(ref d: Descriptors, ref r: Resources, entry: GPUBindGroupEntry, isWritable: boolean, stride: int32): Result<int32, NativeError> {
+function storageBufferView(ref d: Descriptors, r: Resources, entry: GPUBindGroupEntry, isWritable: boolean, stride: int32): Result<int32, NativeError> {
 	if (stride <= 0 || entry.offset % stride != 0) {
 		stop(`storage buffer binding ${entry.binding} at offset ${entry.offset} is not a multiple of its ${stride} byte element`);
 	}
@@ -99,7 +99,7 @@ function storageBufferView(ref d: Descriptors, ref r: Resources, entry: GPUBindG
 	return Result.ok(index);
 }
 
-function slotDescriptor(ref d: Descriptors, ref r: Resources, ref owned: int32[GPU_MAX_BIND_GROUP_ENTRIES], slot: TableSlot, e: int32, entry: GPUBindGroupEntry): Result<int32, NativeError> {
+function slotDescriptor(ref d: Descriptors, r: Resources, ref owned: int32[GPU_MAX_BIND_GROUP_ENTRIES], slot: TableSlot, e: int32, entry: GPUBindGroupEntry): Result<int32, NativeError> {
 	return match (slot.kind) {
 		BindingKind.Texture => Result.ok(viewDescriptor(d, entry, false)),
 		BindingKind.StorageTexture => Result.ok(viewDescriptor(d, entry, true)),
@@ -121,7 +121,7 @@ function samplerSlot(entry: GPUBindGroupEntry): int32 {
 	return slotOf(entry.sampler.id);
 }
 
-function viewDescriptor(ref d: Descriptors, entry: GPUBindGroupEntry, unordered: boolean): int32 {
+function viewDescriptor(d: Descriptors, entry: GPUBindGroupEntry, unordered: boolean): int32 {
 	if (entry.textureView.id == 0) { stop(`bind group entry ${entry.binding} needs a texture view`); }
 	const view = d.viewNatives[slotOf(entry.textureView.id)];
 	const index = unordered ? view.unordered : view.shaderResource;
@@ -131,7 +131,7 @@ function viewDescriptor(ref d: Descriptors, entry: GPUBindGroupEntry, unordered:
 	return index;
 }
 
-function tablesOf(ref d: Descriptors, ref r: Resources, ref native: GroupNative, layout: ShaderLayout, descriptor: GPUBindGroupDescriptor): Result<void, NativeError> {
+function tablesOf(ref d: Descriptors, r: Resources, ref native: GroupNative, layout: ShaderLayout, descriptor: GPUBindGroupDescriptor): Result<void, NativeError> {
 	const entries = tableEntries(layout, GPU_RESOURCE_GROUP, descriptor);
 	let owned: int32[GPU_MAX_BIND_GROUP_ENTRIES] = [NO_DESCRIPTOR];
 	for (let e: int32 = 0; e < GPU_MAX_BIND_GROUP_ENTRIES; e++) { owned[e] = NO_DESCRIPTOR; }
@@ -157,7 +157,7 @@ function tablesOf(ref d: Descriptors, ref r: Resources, ref native: GroupNative,
 	return Result.ok(null);
 }
 
-export function createGroup(ref d: Descriptors, ref r: Resources, id: uint32, layout: ShaderLayout, descriptor: GPUBindGroupDescriptor): Result<void, NativeError> {
+export function createGroup(ref d: Descriptors, r: Resources, id: uint32, layout: ShaderLayout, descriptor: GPUBindGroupDescriptor): Result<void, NativeError> {
 	let native: GroupNative = { uniforms: [], tables: [], owned: [], uses: [] };
 	const group = bindGroupRecords.record(id).group;
 	if (group == GPU_UNIFORM_GROUP) {
@@ -169,7 +169,7 @@ export function createGroup(ref d: Descriptors, ref r: Resources, id: uint32, la
 	return Result.ok(null);
 }
 
-export function destroyGroup(ref d: Descriptors, ref ring: FrameRing, id: uint32): void {
+export function destroyGroup(ref d: Descriptors, ring: FrameRing, id: uint32): void {
 	for (const index of d.groups[slotOf(id)].owned) { retireView(d, ring, index); }
 	vacate(d.groups, id);
 }

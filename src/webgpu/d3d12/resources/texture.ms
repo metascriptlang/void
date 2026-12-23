@@ -46,7 +46,7 @@ function textureFlags(texture: TextureRecord, info: FormatInfo): uint32 {
 	return flags;
 }
 
-export function createTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+export function createTexture(ref r: Resources, ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
 	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
 	const flags = textureFlags(texture, info);
 	const pooled = flags == 0 && !info.depth && texture.sampleCount == 1;
@@ -80,7 +80,7 @@ function placeTexture(ref r: Resources, texture: TextureRecord, info: FormatInfo
 	return Result.ok({ texture: { native: made.native, placement: made.placement, info: info, tracked: tracked, target: NO_TARGET }, holdsOldBytes: made.holdsOldBytes });
 }
 
-function zeroTexture(ref r: Resources, ref ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+function zeroTexture(ref r: Resources, ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
 	const index = slotOf(texture.id);
 	const side = r.textures[index].info.blockSide;
 	const format = copyableFormat(r.textures[index].info);
@@ -138,7 +138,7 @@ export function sliceOf(texture: TextureRecord, z: int32): uint32 {
 	return (texture.volume ? z : 0) as uint32;
 }
 
-export function footprintOf(ref r: Resources, format: int32, width: int32, height: int32): Result<Footprint, NativeError> {
+export function footprintOf(r: Resources, format: int32, width: int32, height: int32): Result<Footprint, NativeError> {
 	let rowPitch: uint32 = 0;
 	let rows: uint32 = 0;
 	let rowBytes: uint64 = 0;

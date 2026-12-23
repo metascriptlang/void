@@ -55,14 +55,14 @@ function rotates(descriptor: GPUBufferDescriptor): boolean {
 		&& !has(usage, GPUBufferUsage.STORAGE as int32) && !has(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
 }
 
-function zeroBuffer(ref r: Resources, ref ring: FrameRing, id: uint32, bytes: uint64): Result<void, NativeError> {
+function zeroBuffer(ref r: Resources, ring: FrameRing, id: uint32, bytes: uint64): Result<void, NativeError> {
 	const staged = try upload(r, ring.slot(), bytes, UPLOAD_ALIGNMENT);
 	try checked(dx12MemoryZero(staged.pointer, bytes));
 	useBuffer(r, id, slotOf(id), STATE_COPY_DEST);
 	return copyRegion(r, ring, slotOf(id), 0, staged.native, staged.offset, bytes);
 }
 
-export function createBuffer(ref r: Resources, ref ring: FrameRing, id: uint32, descriptor: GPUBufferDescriptor): Result<void, NativeError> {
+export function createBuffer(ref r: Resources, ring: FrameRing, id: uint32, descriptor: GPUBufferDescriptor): Result<void, NativeError> {
 	const frames = ring.allocators.length as uint64;
 	const size = has(descriptor.usage, GPUBufferUsage.UNIFORM as int32)
 		? alignUp(descriptor.size as uint64, CONSTANT_BUFFER_ALIGNMENT)
@@ -115,7 +115,7 @@ export function useBuffer(ref r: Resources, id: uint32, index: int32, state: uin
 
 export function copyRegion(
 	ref r: Resources,
-	ref ring: FrameRing,
+	ring: FrameRing,
 	target: int32,
 	targetOffset: uint64,
 	source: uint64,
@@ -128,7 +128,7 @@ export function copyRegion(
 	return Result.ok(null);
 }
 
-export function writeBuffer<T>(ref r: Resources, ref ring: FrameRing, buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): Result<void, NativeError> {
+export function writeBuffer<T>(ref r: Resources, ring: FrameRing, buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): Result<void, NativeError> {
 	const target = bufferRecords.slotIndex(buffer.id);
 	const bytes = (data.length as uint64) * (sizeof T as uint64);
 	const native = r.buffers[target];
@@ -139,7 +139,7 @@ export function writeBuffer<T>(ref r: Resources, ref ring: FrameRing, buffer: GP
 	return copyRegion(r, ring, target, offset as uint64, staged.native, staged.offset, bytes);
 }
 
-export function readMapped(ref r: Resources, buffer: GPUBuffer, offset: int64, size: int64): Result<Vec<uint8>, NativeError> {
+export function readMapped(r: Resources, buffer: GPUBuffer, offset: int64, size: int64): Result<Vec<uint8>, NativeError> {
 	const native = r.buffers[bufferRecords.slotIndex(buffer.id)].native;
 	let pointer: uint64 = 0;
 	try checked(dx12ResourceMap(native, offset as uint64, (offset + size) as uint64, pointer));
@@ -149,7 +149,7 @@ export function readMapped(ref r: Resources, buffer: GPUBuffer, offset: int64, s
 	return Result.ok(bytes);
 }
 
-export function writeMapped<T>(ref r: Resources, buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): Result<void, NativeError> {
+export function writeMapped<T>(r: Resources, buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): Result<void, NativeError> {
 	const native = r.buffers[bufferRecords.slotIndex(buffer.id)].native;
 	const bytes = (data.length as uint64) * (sizeof T as uint64);
 	let pointer: uint64 = 0;

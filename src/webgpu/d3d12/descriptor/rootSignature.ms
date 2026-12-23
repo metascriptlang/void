@@ -195,7 +195,7 @@ export function serializeRootSignature(layout: ShaderLayout): Result<SerializedR
 	return Result.ok({ blob: blob, bytes: bytes });
 }
 
-export function createPipelineLayout(ref d: Descriptors, bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean): Result<PipelineLayout, NativeError> {
+export function createPipelineLayout(d: Descriptors, bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean): Result<PipelineLayout, NativeError> {
 	const shader = shaderLayout(bindings, compute);
 	const serialized = try serializeRootSignature(shader);
 	let signature: uint64 = 0;

@@ -176,11 +176,11 @@ export function allocateView(ref d: Descriptors): Result<int32, NativeError> {
 	return allocateIn(d.device, d.views);
 }
 
-export function retireView(ref d: Descriptors, ref ring: FrameRing, index: int32): void {
+export function retireView(ref d: Descriptors, ring: FrameRing, index: int32): void {
 	if (index != NO_DESCRIPTOR) { d.retiredViews.push({ serial: ring.recording(), index: index }); }
 }
 
-export function beginFrame(ref d: Descriptors, ref ring: FrameRing): void {
+export function beginFrame(ref d: Descriptors, ring: FrameRing): void {
 	d.targets.cursor = 0;
 	d.depths.cursor = 0;
 	d.heapsSet = false;

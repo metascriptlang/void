@@ -28,7 +28,7 @@ function viewDimensionOf(name: string): int32 {
 	stop(`GPUTextureViewDescriptor.dimension '${name}' is not supported`);
 }
 
-export function createView(ref d: Descriptors, ref r: Resources, view: ViewRecord): Result<void, NativeError> {
+export function createView(ref d: Descriptors, r: Resources, view: ViewRecord): Result<void, NativeError> {
 	const t = textureRecords.slotIndex(view.texture);
 	const texture = textureRecords.slots[t];
 	const info = r.textures[t].info;
@@ -76,7 +76,7 @@ export function createView(ref d: Descriptors, ref r: Resources, view: ViewRecor
 	return Result.ok(null);
 }
 
-export function destroyView(ref d: Descriptors, ref ring: FrameRing, id: uint32): void {
+export function destroyView(ref d: Descriptors, ring: FrameRing, id: uint32): void {
 	const native = d.viewNatives[slotOf(id)];
 	retireView(d, ring, native.shaderResource);
 	retireView(d, ring, native.unordered);
