@@ -17,20 +17,21 @@ export function noGpuVolume(): GpuVolume {
 	return { image: 0, view: 0, words: [], width: 0, height: 0, depth: 0 };
 }
 
-export function freed(v: GpuVolume): GpuVolume {
+export function destroy(this ref v: GpuVolume): void {
 	if (v.view != 0) { destroyView(v.view); }
 	if (v.image != 0) { destroyImage(v.image); }
-	return noGpuVolume();
+	v = noGpuVolume();
 }
 
 // A volume's texels until updateOf uploads them: read once, at the system's first step and after a
 // context loss took the textures.
-export function waitingVolume(t: Texture3d): GpuVolume {
+export function waitingVolume(t: Borrow<Texture3d>): GpuVolume {
 	return { image: 0, view: 0, words: volumeWords(t), width: t.width, height: t.height, depth: t.depth };
 }
 
-export function uploaded(v: GpuVolume): GpuVolume {
-	if (v.words.length == 0) { return v; }
-	const image = makeVolumeImage(v.width, v.height, v.depth, PixelFormat.Rgba16f, v.words);
-	return { image, view: makeTextureView(image), words: [], width: v.width, height: v.height, depth: v.depth };
+export function upload(this ref v: GpuVolume): void {
+	if (v.words.length == 0) { return; }
+	v.image = makeVolumeImage(v.width, v.height, v.depth, PixelFormat.Rgba16f, v.words);
+	v.view = makeTextureView(v.image);
+	v.words = [];
 }

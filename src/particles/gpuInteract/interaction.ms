@@ -16,7 +16,7 @@ import {
 	contextGeneration, makeImage, makeSampler, makeTextureView, makeVolumeImage,
 } from "../../gpu/door";
 import { simInteractCs } from "./kernel";
-import { GpuVolume, freed, noGpuVolume, uploaded } from "./volume";
+import { GpuVolume, destroy, noGpuVolume, upload } from "./volume";
 
 shaderCompute(simInteractProgram, simInteractCs, [64, 1, 1]);
 
@@ -55,8 +55,8 @@ export function create(this typeof GpuInteraction, asset: ParticleSystemAsset): 
 }
 
 export function freeInteraction(ref it: GpuInteraction): void {
-	it.vectorField = freed(it.vectorField);
-	it.distanceField = freed(it.distanceField);
+	it.vectorField.destroy();
+	it.distanceField.destroy();
 	if (it.patches != 0) { doorDestroyBuffer(it.patches); }
 	it.patches = 0;
 }
@@ -115,8 +115,8 @@ function sparesNow(): Spares {
 }
 
 export function updateOf(ref it: GpuInteraction): GpuUpdate {
-	it.vectorField = uploaded(it.vectorField);
-	it.distanceField = uploaded(it.distanceField);
+	it.vectorField.upload();
+	it.distanceField.upload();
 	const spare = sparesNow();
 	return {
 		program: it.updates ? simInteractProgram : -1, init: it.spawns ? spawnOnProgram() : -1,
