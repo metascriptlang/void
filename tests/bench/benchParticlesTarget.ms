@@ -1,15 +1,16 @@
 // Where the CPU target stops paying (ledger ~/metascript/.wt/traces/void-particles/sim-target.md):
 // one workload, a torch in steady state at N live particles (1 s lifetime, gravity, turbulence),
 // run per frame by T0 (update, write of ParticleVisual rows, upload, draw of the rows) and by the
-// GPU executor (step, draw from the columns), N from 256 to 1M, and 64 systems of 256. A frame
-// ends in a readback; `empty` is that round trip alone. At 1M it also times Godot's copy pass into
-// 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal, and D3D12 where `target.adapter` names the device.
+// GPU executor (step, write of an app's stream, draw of it), N from 256 to 1M, and 64 systems of 256.
+// A frame ends in a readback; `empty` is that round trip alone. Metal, and D3D12 where `target.adapter` names the device.
 // BENCH_BATCH=60 runs that many GPU frames to one wait, on a pixel of the target when they draw, as the VFX Graph
 // player it is timed beside does (vfx-graph-speed.md); gpu.frame is then one of them.
 
 import {
-	COUNTERS, COUNT_ALIVE, DRAW_RECORD_OFFSET, GpuSimState, GpuStepPlan, endPart, firstPart, planStep, recordPart,
+	COUNTERS, COUNT_ALIVE, GpuSimState, GpuStepPlan, endPart, firstPart, planStep, recordPart,
 } from "../../src/particles/gpuExecutor";
+import { DrawView, GpuOrder, writePointsGpu, writeVisualsGpu } from "../../src/particles/gpuDraw";
+import { everything } from "../../src/particles/gpuCull";
 import { GpuTurns, add, taken } from "../../src/particles/gpuTurns";
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve } from "../../src/particles/curve";
@@ -18,33 +19,38 @@ import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, sheetTiles, writePar
 import { AtlasTile } from "../../src/void3d/billboard";
 import { Vec3, identity, translation, vec3 } from "../../src/math/math3d";
 import { env } from "std/process";
-import { Column, SimStep, Word } from "../../src/particles/simBlocks";
+import { SimStep } from "../../src/particles/simBlocks";
 import { SimCurves, simCurves } from "../../src/particles/simTables";
 import { compileCurves } from "../../src/particles/compiled";
 import { axisRows } from "../../src/particles/spawnRun";
 import { pointSpawns } from "../../src/test/particleSpawns";
 import { shaderNoiseScale } from "../../src/particles/noise";
-import { AGE, LIFETIME, POS_X, POS_Y, POS_Z } from "../../src/particles/system";
-import { COLUMNS_QUAD_CORNERS, COLUMNS_QUAD_INDICES, ColumnsParams, columnsProgram } from "../../src/void3d/particleColumns";
+import { VisualRows, visualRows } from "../../src/particles/visual";
+import {
+	CLUSTER_INDICES_VIEW_SLOT, CLUSTER_RECORDS_VIEW_SLOT, FRAME_UNIFORM_SLOT, LIGHT_RECORDS_VIEW_SLOT, Program, ProgramKey,
+	SCENE_DEPTH_VIEW_SLOT, VERTEX_UNIFORM_SLOT, doorProgram, makeDrawRecord, makeGpuStreamBuffer,
+} from "../../src/void3d/gpu3d";
+import { BILLBOARD_UNIFORM_SLOT } from "../../src/void3d/materialBlock";
+import { QUAD_INDICES, QUAD_VERTEX_COUNT } from "../../src/void3d/draw/gpuMesh";
+import { PARTICLE_INSTANCE_STRIDE } from "../../src/void3d/particleWriter";
 import { VertexParams } from "../../src/void3d/shader3d";
-import { shaderCompute, shaderModule, shaderProgramRegister } from "../../src/shader/program";
-import { Vec2f, Vec3u, Vec4f, access, binding, builtin, mat4x4f, max, vec2i, vec2u, vec3f, vec4f } from "../../src/shader/std";
+import { shaderModule, shaderProgramRegister } from "../../src/shader/program";
+import { Vec2f, Vec4f, binding, builtin, mat4x4f, vec3f, vec4f } from "../../src/shader/std";
 import { Vec4 } from "../../src/math/math3d";
-import { Compare, Face, RenderState } from "../../src/gpu/state";
+import { Compare, Face, FilterMode, RenderState, Wrap } from "../../src/gpu/state";
 import { PipelineCache, closePipelines, pipelineFor } from "../../src/gpu/pipeline";
-import { NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../../src/gpu/target";
-import { endPass, programLayout } from "../../src/gpu/door";
-import { DOOR_BINDING_INDEX_BUFFER, DOOR_BINDING_LENGTH, DOOR_BINDING_VERTEX_BUFFER } from "../../src/gpu/doorWords";
+import { NO_DEPTH, RenderTarget, TargetLayout, beginPass, layoutOf } from "../../src/gpu/target";
+import { endPass, makeDataImage, makeImage, makeSampler, makeTextureView, programLayout } from "../../src/gpu/door";
 import {
-	DOOR_BUFFER_INDEX, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, DoorLayout, DoorStorageBinding, LoadAction,
-	PixelFormat, doorApplyPipeline, doorApplyStorageBindings, doorApplyUniformsOf, doorDestroyBuffer, doorDraw,
-	doorDrawIndirect, doorLayout, doorMakeBufferOf, doorReadBuffer, doorReadTexture, doorShutdown, doorSubmitFrame,
-	doorUpdateBufferOf, doorDevice,
+	DOOR_BINDING_INDEX_BUFFER, DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VERTEX_BUFFER, DOOR_BINDING_VIEW,
+} from "../../src/gpu/doorWords";
+import {
+	DOOR_BUFFER_INDEX, DOOR_BUFFER_VERTEX, DoorLayout, LoadAction, PixelFormat, doorApplyPipeline,
+	doorApplyStorageBindings, doorApplyUniformsOf, doorDestroyBuffer, doorDevice, doorDraw, doorDrawCounted, doorLayout,
+	doorMakeBufferOf, doorReadBuffer, doorReadTexture, doorShutdown, doorSubmitFrame, doorUniformBlockBytes,
+	doorUniformSlotMask, doorUpdateBufferOf,
 } from "../../src/gpu/doorGpu";
-import {
-	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
-	computeDispatch, computePipelineFor, endComputePass,
-} from "../../src/gpu/doorCompute.ms";
+import { beginComputePass, endComputePass } from "../../src/gpu/doorCompute.ms";
 import { getAdapterInfo } from "../../src/webgpu/device.ms";
 import { openTargetDoor } from "../../src/test/targetDoor";
 
@@ -56,46 +62,6 @@ const WARM: int32 = 90;
 const BATCH: int32 = env.get("BENCH_BATCH") == "" ? 1 : parseInt(env.get("BENCH_BATCH")) as int32;
 const FRAMES: int32 = BATCH > 1 ? 4 : 60;
 const ROUNDS: int32 = 3;
-
-struct CopyParams {
-	// x the columns' stride, y the capacity.
-	counts: Vec4f;
-}
-
-struct CopyInput {
-	@builtin(globalInvocationId) id: Vec3u;
-}
-
-struct Row {
-	v: Vec4f;
-}
-
-struct CopyBindings {
-	@binding(0) params: CopyParams;
-	@binding(0) @access(read) columns: Column[];
-	@binding(1) @access(read) alive: Word[];
-	@binding(2) @access(read) counters: Word[];
-	@binding(3) @access(read_write) rows: Row[];
-}
-
-function cell(column: int32, stride: uint32, slot: uint32): uint32 {
-	return vec2u(vec2i(column, 0)).x * stride + slot;
-}
-
-// Godot's copy: one 36-float row per particle, its first two vec4 the ones the row program reads.
-function copyCs(input: CopyInput, b: CopyBindings): void {
-	const k = input.id.x;
-	if (k >= b.counters[COUNT_ALIVE].v) { return; }
-	const slot = b.alive[k].v;
-	const stride = vec2u(vec2i(b.params.counts.x as int32, 0)).x;
-	const left: float32 = 1.0 - b.columns[cell(AGE, stride, slot)].v / max(b.columns[cell(LIFETIME, stride, slot)].v, 0.000001);
-	const at = k * 9;
-	b.rows[at].v = vec4f(b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v, 0.004);
-	b.rows[at + 1].v = vec4f(1.0, 0.5, 0.25, max(left, 0.0));
-	for (let i: uint32 = 2; i < 9; i++) { b.rows[at + i].v = vec4f(0.0, 0.0, 0.0, 0.0); }
-}
-
-shaderCompute(copyProgram, copyCs, [64, 1, 1]);
 
 struct RowInput {
 	corner: Vec2f;
@@ -149,6 +115,9 @@ const MODULES: boolean = env.get("BENCH_MODULES") == "1";
 const CPU_ARM: boolean = env.get("BENCH_CPU") != "0";
 // BENCH_DRAW=0 leaves the GPU target's draw out, so its frame is the step.
 const DRAWS: boolean = env.get("BENCH_DRAW") != "0";
+// BENCH_VISUAL=1 draws the GPU target's particles as Program.ParticleVisual, whose rows carry a turn, a sheet frame and
+// a velocity; Program.Particle's place, size and colour otherwise.
+const VISUAL: boolean = env.get("BENCH_VISUAL") == "1";
 
 function rowsOf(a: ParticleSystemAsset): SimCurves {
 	const compiled = compileCurves(a);
@@ -233,6 +202,9 @@ struct CpuArm {
 
 struct GpuArm {
 	sim: GpuSimState;
+	order: GpuOrder;
+	instances: uint32;
+	record: uint32;
 	spawn: uint32;
 	time: float64;
 }
@@ -247,8 +219,12 @@ function median(values: Vec<float64>): float64 {
 }
 
 let targets: Vec<RenderTarget> = [];
-let columnsPipeline: uint32 = 0;
+let streamPipeline: uint32 = 0;
+let streamProgram: int32 = 0;
+let streamBindings: Vec<uint32> = [];
 let rowPipeline: uint32 = 0;
+const QUAD_CORNERS: float32[8] = [-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5];
+const CORNER_INDICES: uint16[6] = [0, 1, 2, 0, 2, 3];
 let corners: uint32 = 0;
 let indices: uint32 = 0;
 const vertexParams: VertexParams = {
@@ -258,6 +234,10 @@ const vertexParams: VertexParams = {
 const world = translation(0.0, 0.0, 0.0);
 const eye: Vec3 = vec3(0.0, 0.0, 10.0);
 const forward: Vec3 = vec3(0.0, 0.0, -1.0);
+const everyParticle: DrawView = {
+	sort: ParticleSortMode.None, eye, forward, toWorld: axisRows(identity()), seen: everything(),
+};
+const looks: VisualRows = visualRows(torchAsset(256), identity(), false, vec4f(0.0, 0.0, 1.0, 1.0), vec3(0.0, 0.0, 0.0));
 
 function makeCpu(live: int32): CpuArm {
 	const made = ParticleSystem.create(torchAsset(live), 7);
@@ -272,7 +252,15 @@ function makeCpu(live: int32): CpuArm {
 }
 
 function makeGpu(live: int32): GpuArm {
-	return { sim: GpuSimState.create(live + live / 8 + 64), spawn: Math.ceil((live as float64) / 60.0) as uint32, time: 0.0 };
+	const capacity: int32 = live + live / 8 + 64;
+	return {
+		sim: GpuSimState.create(capacity),
+		order: GpuOrder.none(),
+		instances: makeGpuStreamBuffer(capacity * (VISUAL ? PARTICLE_VISUAL_INSTANCE_STRIDE : PARTICLE_INSTANCE_STRIDE)),
+		record: makeDrawRecord(),
+		spawn: Math.ceil((live as float64) / 60.0) as uint32,
+		time: 0.0,
+	};
 }
 
 // The CPU part of T0's frame: update, write, upload.
@@ -330,18 +318,68 @@ function stepAll(ref arms: Vec<GpuArm>): void {
 	endComputePass();
 }
 
-function drawGpu(arms: Vec<GpuArm>): void {
+// What a material of its own binds to Program.ParticleVisual: a white texture, no lights, and no scene depth.
+function openStream(cache: PipelineCache, state: RenderState, layout: TargetLayout): void {
+	streamProgram = doorProgram(
+		VISUAL ? { ...ProgramKey.of(Program.ParticleVisual), noRecordMaps: true } : ProgramKey.of(Program.Particle),
+	);
+	streamPipeline = pipelineFor(cache, streamProgram, programLayout(streamProgram), true, state, layout);
+	streamBindings = new Array(DOOR_BINDING_LENGTH);
+	streamBindings[DOOR_BINDING_INDEX_BUFFER] = doorMakeBufferOf(DOOR_BUFFER_INDEX, QUAD_INDICES[0..QUAD_VERTEX_COUNT]);
+	const texel: uint32[1] = [0xFFFFFFFF];
+	streamBindings[DOOR_BINDING_VIEW] = makeTextureView(makeImage(texel[0..1], 1, 1));
+	streamBindings[DOOR_BINDING_SAMPLER] = makeSampler(FilterMode.Nearest, Wrap.Clamp);
+	if (!VISUAL) { return; }
+	const floats = makeTextureView(makeDataImage(1, 1, PixelFormat.Rgba32f));
+	const counts = makeTextureView(makeDataImage(1, 1, PixelFormat.Rgba32ui));
+	streamBindings[DOOR_BINDING_VIEW + LIGHT_RECORDS_VIEW_SLOT] = floats;
+	streamBindings[DOOR_BINDING_VIEW + CLUSTER_RECORDS_VIEW_SLOT] = counts;
+	streamBindings[DOOR_BINDING_VIEW + CLUSTER_INDICES_VIEW_SLOT] = counts;
+	streamBindings[DOOR_BINDING_VIEW + SCENE_DEPTH_VIEW_SLOT] = floats;
+}
+
+function applyStreamUniforms(): void {
+	doorApplyUniformsOf(VERTEX_UNIFORM_SLOT, [vertexParams][0..1]);
+	const read = doorUniformSlotMask(streamProgram);
+	for (let slot = VERTEX_UNIFORM_SLOT + 1; (read >> (slot as uint32)) != 0; slot++) {
+		if (((read >> (slot as uint32)) & 1) == 0) { continue; }
+		let block: Vec<Vec4f> = [];
+		for (let k = 0; k < doorUniformBlockBytes(streamProgram, slot) / 16; k++) { block.push(vec4f(0.0, 0.0, 0.0, 0.0)); }
+		if (slot == BILLBOARD_UNIFORM_SLOT) { block[0] = vec4f(1.0, 1.0, 1.0, 1.0); }
+		if (slot == FRAME_UNIFORM_SLOT) { block[0] = vec4f(0.0, 1.0, 0.0, 0.0); }
+		doorApplyUniformsOf(slot, block[0..block.length]);
+	}
+}
+
+// An app's writeParticleStream and the forward renderer's draw of it.
+function drawGpu(ref arms: Vec<GpuArm>): void {
+	for (let i = 0; i < arms.length; i++) {
+		let arm = arms[i];
+		let order = arm.order;
+		const stream = { instances: arm.instances, record: arm.record };
+		if (VISUAL) { writeVisualsGpu(order, arm.sim, everyParticle, looks, stream); }
+		else { writePointsGpu(order, arm.sim, everyParticle, stream); }
+		arm.order = order;
+		arms[i] = arm;
+	}
 	beginPass([targets[0].asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
-	doorApplyPipeline(columnsPipeline);
+	doorApplyPipeline(streamPipeline);
 	for (const arm of arms) {
-		const columnsParams: ColumnsParams = { shape: vec4f(arm.sim.stride as float32, 0.004, 0, 0), color: vec4f(1, 0.5, 0.25, 1) };
-		const storage: Vec<DoorStorageBinding> = [{ buffer: arm.sim.columnsBuffer(), offset: 0, size: 0 }];
-		doorApplyStorageBindings(bindingsOf(arm.sim.aliveList()), [0, 0], storage);
-		doorApplyUniformsOf(0, [vertexParams][0..1]);
-		doorApplyUniformsOf(1, [columnsParams][0..1]);
-		doorDrawIndirect(arm.sim.drawRecord(), DRAW_RECORD_OFFSET, 1);
+		streamBindings[DOOR_BINDING_VERTEX_BUFFER] = arm.instances;
+		doorApplyStorageBindings(streamBindings, [0, 0], []);
+		applyStreamUniforms();
+		doorDrawCounted(arm.record);
 	}
 	endPass();
+}
+
+// The pixels the last draw covered, without which a fast draw proves nothing.
+function litPixels(): int32 {
+	let pixels: Vec<uint8> = new Array(WIDTH * HEIGHT * 4);
+	if (doorReadTexture(targets[0].image, 0, 0, WIDTH, HEIGHT, pixels) != 1) { throw new Error("benchParticlesTarget: readTexture refused"); }
+	let lit: int32 = 0;
+	for (let i = 0; i < pixels.length; i += 4) { if (pixels[i] > 0 || pixels[i + 1] > 0) { lit++; } }
+	return lit;
 }
 
 function finish(buffer: uint32): Vec<uint8> {
@@ -426,7 +464,16 @@ function sweep(name: string, systems: int32, live: int32): void {
 	console.log(`target.${name}.gpu.encode.ms ${median(gpuEncode)}`);
 	console.log(`target.${name}.gpu.frame.ms ${median(gpuFrame)}`);
 	console.log(`target.${name}.empty.ms ${median(empty)}`);
-	for (const arm of gpus) { arm.sim.destroy(); }
+	if (DRAWS) {
+		const lit = litPixels();
+		console.log(`target.${name}.gpu.lit ${lit}`);
+		if (lit == 0) { throw new Error("benchParticlesTarget: the GPU's draw covers no pixel, its time says nothing"); }
+	}
+	for (const arm of gpus) {
+		arm.sim.destroy();
+		doorDestroyBuffer(arm.instances);
+		doorDestroyBuffer(arm.record);
+	}
 	for (const arm of cpus) { doorDestroyBuffer(arm.rows); }
 }
 
@@ -437,10 +484,10 @@ function main(): void {
 	const layout = layoutOf([targets[0].asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
 	const cache = PipelineCache.empty();
 	const state = RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
-	columnsPipeline = pipelineFor(cache, columnsProgram(), programLayout(columnsProgram()), true, state, layout);
+	openStream(cache, state, layout);
 	rowPipeline = pipelineFor(cache, rowProgram, programLayout(rowProgram), true, state, layout);
-	corners = doorMakeBufferOf(DOOR_BUFFER_VERTEX, COLUMNS_QUAD_CORNERS[0..8]);
-	indices = doorMakeBufferOf(DOOR_BUFFER_INDEX, COLUMNS_QUAD_INDICES[0..6]);
+	corners = doorMakeBufferOf(DOOR_BUFFER_VERTEX, QUAD_CORNERS[0..8]);
+	indices = doorMakeBufferOf(DOOR_BUFFER_INDEX, CORNER_INDICES[0..6]);
 	const only = env.get("BENCH_TARGET");
 	let counts: Vec<int32> = [16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576];
 	if (only != "") {
