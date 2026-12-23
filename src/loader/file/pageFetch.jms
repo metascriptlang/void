@@ -1,0 +1,31 @@
+import { PageBytes } from "../pageStore";
+
+export extern class PageResponse {
+	ok: boolean;
+	status: int32;
+	extern arrayBuffer(): Promise<PageBytes>;
+}
+
+// What has arrived of one file; the page's own loop writes it.
+export extern class PageProgress {
+	ratio: float64;
+}
+
+export extern class PageAbort {
+	extern abort(): void;
+}
+
+export extern function pageAbort(): PageAbort from "new AbortController()";
+export extern function pageBytes(body: PageBytes): Uint8Array from "new Uint8Array(#)";
+export extern function pageFetch(url: string, cache: string, abort: PageAbort, credentials: string, headers: string): Promise<PageResponse>
+	from "fetch(#, { mode: 'cors', cache: #, signal: #.signal, credentials: #, headers: #.split('\\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1)]) })";
+export extern function pageProgress(): PageProgress from "({ ratio: 0 })";
+// Aborts the request once nothing has come for `ms`; pageBody says when something does.
+export extern function pageListen(progress: PageProgress, abort: PageAbort, ms: int32): void
+	from "((progress, abort, ms) => { progress.heard = () => { clearTimeout(progress.timer); progress.timer = setTimeout(() => abort.abort(), ms); }; progress.heard(); })(#, #, #)";
+export extern function pageListened(progress: PageProgress): void from "clearTimeout(#.timer)";
+// The body by chunks, for its progress when the server says how long it is; the total as in
+// fileLoad.c.
+export extern function pageBody(response: PageResponse, progress: PageProgress): Promise<PageBytes>
+	from "(async (response, progress) => { const spelled = response.headers.get('content-encoding') ? 0 : response.headers.get('content-length'); const total = Number(response.headers.get('x-file-size') || spelled) || 0; if (!response.body) return response.arrayBuffer(); const reader = response.body.getReader(); const parts = []; let received = 0; for (;;) { const { done, value } = await reader.read(); if (done) break; progress.heard(); parts.push(value); received += value.length; if (received < total) progress.ratio = received / total; } return new Blob(parts).arrayBuffer(); })(#, #)";
+export extern function pageWait(ms: int32): Promise<void> from "new Promise((done) => setTimeout(done, #))";
