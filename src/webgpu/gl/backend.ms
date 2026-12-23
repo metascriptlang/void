@@ -451,7 +451,7 @@ when (webgl2 && !js) {
 	// The GL name a draw reads of `buffer`, for feedback.ms to capture into.
 	export function bufferNameOf(buffer: GPUBuffer): uint32 {
 		const at = bufferRecords.slotIndex(buffer.id);
-		return buffers[at].names[buffers[at].activeSlot];
+		return bufferName(at);
 	}
 
 	// An upload past the cache reads its rows one after the other.
@@ -1501,10 +1501,14 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 		bound.uniformsDirty = true;
 		return;
 	}
+	uploadBytes(index, offset, data);
+}
+
+function uploadBytes<T>(index: int32, offset: int64, data: Readonly<Span<T>>): void {
 	const target = buffers[index].target;
 	cacheStoreBuffer(target);
-	cacheBindBuffer(target, buffers[index].names[buffers[index].activeSlot]);
-	oglBufferSubData(target, offset, data[0], bytes);
+	cacheBindBuffer(target, bufferName(index));
+	oglBufferSubData(target, offset, data[0], (data.length as int64) * (sizeof T as int64));
 	cacheRestoreBuffer(target);
 }
 
@@ -1612,7 +1616,7 @@ export function destroyTexture(texture: GPUTexture): void {
 export function nativeTexture(texture: GPUTexture): Ptr<void> {
 	const t = textureRecords.slotIndex(texture.id);
 	if (textureRecords.slots[t].swapchainView != 0) { stop("the swapchain texture is the default framebuffer and has no GL texture"); }
-	return oglTextureNative(textures[t].names[textures[t].activeSlot]);
+	return oglTextureNative(textureName(t));
 }
 
 function rotateOnWholeWrite(index: int32, size: GPUExtent3D): void {
@@ -1633,7 +1637,7 @@ when (emcc) {
 		rotateOnWholeWrite(index, size);
 		const target = textures[index].target;
 		cacheStoreUnit0();
-		cacheBindTextureSampler(0, target, textures[index].names[textures[index].activeSlot], 0);
+		cacheBindTextureSampler(0, target, textureName(index), 0);
 		cacheUnpack(target, size.width, size.height);
 		voidExternalImageCopyGl(source.id, target, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z, size.width, size.height, info.pixelFormat, info.pixelType);
 		deferGlErrorCheck("copyExternalImageToTexture", null);
@@ -1674,7 +1678,7 @@ export function writeTexture<T>(
 	const first = destination.origin.z;
 	const count = size.depthOrArrayLayers;
 	cacheStoreUnit0();
-	cacheBindTextureSampler(0, target, textures[index].names[textures[index].activeSlot], 0);
+	cacheBindTextureSampler(0, target, textureName(index), 0);
 	if (info.blockSide != 1) {
 		writeBlocks(index, info, destination, data, layout, size, rowPitch);
 		cacheRestoreUnit0();
@@ -3046,7 +3050,7 @@ function applyVertexBuffers(): void {
 			continue;
 		}
 		const b = bufferRecords.slotIndex(boundFacts.vertexBuffers[attribute.bufferSlot]);
-		const name = buffers[b].names[buffers[b].activeSlot];
+		const name = bufferName(b);
 		const shift = attribute.divisor != 0 ? bound.firstInstance : bound.baseVertex;
 		const offset = boundFacts.vertexOffsets[attribute.bufferSlot] + (attribute.offset as int64) + (shift as int64) * (attribute.stride as int64);
 		if (offset < 0) { stop(`baseVertex ${bound.baseVertex} moves vertex attribute ${i} before the start of its buffer`); }
@@ -3090,7 +3094,7 @@ function applyVertexBuffers(): void {
 
 function applyIndexBuffer(): void {
 	const b = bufferRecords.slotIndex(boundFacts.indexBuffer);
-	cacheBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[b].names[buffers[b].activeSlot]);
+	cacheBindBuffer(GL_ELEMENT_ARRAY_BUFFER, bufferName(b));
 	bound.indexDirty = false;
 }
 
@@ -3111,7 +3115,7 @@ function bindResources(s: int32, g: int32): void {
 		const sampler = pair.samplerBinding == DUMMY_SAMPLER_BINDING
 			? dummySampler
 			: samplers[samplerRecords.slotIndex(bindGroups[g].entries[entryOf(bindGroups[g], pair.samplerBinding)].sampler.id)].native;
-		cacheBindTextureSampler(pair.unit, textures[t].target, textures[t].names[textures[t].activeSlot], sampler);
+		cacheBindTextureSampler(pair.unit, textures[t].target, textureName(t), sampler);
 		if (pair.levels != -1) { oglUniform1i(pair.levels, viewRecords.slots[view].mipCount); }
 		if (pair.samples != -1) { oglUniform1i(pair.samples, textureRecords.slots[t].sampleCount); }
 		const lastMip = viewRecords.slots[view].baseMip + viewRecords.slots[view].mipCount - 1;
@@ -3214,11 +3218,7 @@ function flipBufferRows(index: int32, offset: int64, span: int64, rowStride: int
 		oglCopyBytes(bytes[0], upper, bytes[lower], rowBytes as int64);
 		oglCopyBytes(bytes[0], lower, swap[0], rowBytes as int64);
 	}
-	const target = buffers[index].target;
-	cacheStoreBuffer(target);
-	cacheBindBuffer(target, bufferName(index));
-	oglBufferSubData(target, offset, bytes[0], span);
-	cacheRestoreBuffer(target);
+	uploadBytes(index, offset, bytes);
 }
 
 export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
@@ -3377,13 +3377,7 @@ export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64):
 }
 
 export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
-	const bytes = (data.length as int64) * (sizeof T as int64);
-	const index = bufferRecords.slotIndex(buffer.id);
-	const target = buffers[index].target;
-	cacheStoreBuffer(target);
-	cacheBindBuffer(target, bufferName(index));
-	oglBufferSubData(target, offset, data[0], bytes);
-	cacheRestoreBuffer(target);
+	uploadBytes(bufferRecords.slotIndex(buffer.id), offset, data);
 }
 
 export function createComputePipeline(id: uint32, descriptor: GPUComputePipelineDescriptor): void {
@@ -3589,7 +3583,6 @@ function writeTimestamp(querySet: uint32, queryIndex: int32): void {
 export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
 	const q = querySetRecords.slotIndex(querySet.id);
 	const b = bufferRecords.slotIndex(destination.id);
-	const bytes = (queryCount as int64) * 8;
 	let values: Vec<uint64> = new Array(queryCount);
 	for (let i = 0; i < queryCount; i++) {
 		const name = querySets[q].names[firstQuery + i];
@@ -3600,11 +3593,7 @@ export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryC
 		}
 		values[i] = oglQueryResult(name);
 	}
-	const target = buffers[b].target;
-	cacheStoreBuffer(target);
-	cacheBindBuffer(target, bufferName(b));
-	oglBufferSubData(target, destinationOffset, values[0], bytes);
-	cacheRestoreBuffer(target);
+	uploadBytes(b, destinationOffset, values);
 	deferGlErrorCheck("resolveQuerySet", null);
 }
 
