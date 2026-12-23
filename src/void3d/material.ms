@@ -160,7 +160,8 @@ export function ofKind(this typeof Material, program: Program, kind: MaterialKin
 	const faces: RenderState = culledByDefault(program) ?
 		RenderState.defaults() : RenderState.defaults().withCulling(Face.None);
 	const material: Material = Material.keyed(key, passFor(kind, faces), phaseFor(kind));
-	const cast: ShadowCasting = castsShadowsByDefault(program) ? ShadowCasting.On : ShadowCasting.Off;
+	const cast: ShadowCasting =
+		castsShadowsByDefault(program) ? ShadowCasting.On : ShadowCasting.Off;
 	return material.withShadows(cast, lit);
 }
 
@@ -209,9 +210,14 @@ export function withWireframe(this material: Material, wireframe: boolean): Mate
 
 // The material drawn with `family`'s programs (appMaterial.ms), reading `block`, which the app
 // reserved at the family's blockSlot() and writes with writeBlock.
-export function withSegments(this material: Material, family: AppMaterialFamily, block: UniformBlock): Material {
+export function withSegments(
+	this material: Material,
+	family: AppMaterialFamily,
+	block: UniformBlock,
+): Material {
 	if (block.slot != family.blockSlot()) {
-		console.log(`void3d: withSegments: ${family.name}'s block is at slot ${family.blockSlot()}, the block given is at ${block.slot}`);
+		console.log(`void3d: withSegments: ${family.name}'s block is at slot ` +
+			`${family.blockSlot()}, the block given is at ${block.slot}`);
 		unreachable;
 	}
 	return { ...material, appFamily: family.id, appBlock: block };
