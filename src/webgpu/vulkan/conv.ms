@@ -110,27 +110,38 @@ export function formatInfo(format: GPUTextureFormat, depthStencil: int32, member
 	return { native: native, texelBytes: facts.blockBytes, blockSide: facts.blockSide, aspect: facts.depth ? ASPECT_DEPTH : ASPECT_COLOR, depth: facts.depth };
 }
 
+const TRANSFER_SRC: uint32 = 0x1;
 const TRANSFER_DST: uint32 = 0x2;
+const BUFFER_UNIFORM: uint32 = 0x10;
+const BUFFER_STORAGE: uint32 = 0x20;
+const BUFFER_INDEX: uint32 = 0x40;
+const BUFFER_VERTEX: uint32 = 0x80;
+const BUFFER_INDIRECT: uint32 = 0x100;
+const IMAGE_SAMPLED: uint32 = 0x4;
+const IMAGE_STORAGE: uint32 = 0x8;
+const IMAGE_COLOR_ATTACHMENT: uint32 = 0x10;
+const IMAGE_DEPTH_STENCIL_ATTACHMENT: uint32 = 0x20;
+const IMAGE_TRANSIENT_ATTACHMENT: uint32 = 0x40;
 
 export function bufferUsageFlags(usage: int32): uint32 {
 	let flags: uint32 = TRANSFER_DST;
-	if (has(usage, GPUBufferUsage.COPY_SRC as int32)) { flags |= 0x1; }
-	if (has(usage, GPUBufferUsage.UNIFORM as int32)) { flags |= 0x10; }
-	if (has(usage, GPUBufferUsage.STORAGE as int32) || has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)) { flags |= 0x20; }
-	if (has(usage, GPUBufferUsage.INDEX as int32)) { flags |= 0x40; }
-	if (has(usage, GPUBufferUsage.VERTEX as int32)) { flags |= 0x80; }
-	if (has(usage, GPUBufferUsage.INDIRECT as int32)) { flags |= 0x100; }
+	if (has(usage, GPUBufferUsage.COPY_SRC as int32)) { flags |= TRANSFER_SRC; }
+	if (has(usage, GPUBufferUsage.UNIFORM as int32)) { flags |= BUFFER_UNIFORM; }
+	if (has(usage, GPUBufferUsage.STORAGE as int32) || has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)) { flags |= BUFFER_STORAGE; }
+	if (has(usage, GPUBufferUsage.INDEX as int32)) { flags |= BUFFER_INDEX; }
+	if (has(usage, GPUBufferUsage.VERTEX as int32)) { flags |= BUFFER_VERTEX; }
+	if (has(usage, GPUBufferUsage.INDIRECT as int32)) { flags |= BUFFER_INDIRECT; }
 	return flags;
 }
 
 export function imageUsageBits(usage: int32, depth: boolean): uint32 {
 	let flags: uint32 = 0;
-	if (has(usage, GPUTextureUsage.COPY_SRC as int32)) { flags |= 0x1; }
+	if (has(usage, GPUTextureUsage.COPY_SRC as int32)) { flags |= TRANSFER_SRC; }
 	if (has(usage, GPUTextureUsage.COPY_DST as int32)) { flags |= TRANSFER_DST; }
-	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= 0x4; }
-	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= 0x8; }
-	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { flags |= (depth ? 0x20 : 0x10) as uint32; }
-	if (has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) { flags |= 0x40; }
+	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= IMAGE_SAMPLED; }
+	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= IMAGE_STORAGE; }
+	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { flags |= depth ? IMAGE_DEPTH_STENCIL_ATTACHMENT : IMAGE_COLOR_ATTACHMENT; }
+	if (has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) { flags |= IMAGE_TRANSIENT_ATTACHMENT; }
 	return flags;
 }
 
