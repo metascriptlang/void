@@ -81,6 +81,7 @@ import "./storedRowsCheck";
 import "./skinJointsCheck";
 import "./morphStoreCheck";
 import "./morphCoverCheck";
+import "./gltfLevelsCheck";
 import "./skinMeshCheck";
 import "./skinTangentCheck";
 import "./skinGeometryCheck";

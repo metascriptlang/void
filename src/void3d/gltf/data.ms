@@ -1,4 +1,5 @@
 import { vec3, Vec3, Quat, Mat4, identityQuat } from "../../math/math3d";
+import { GltfLevels } from "../gltfLevels";
 import { GltfLight } from "../gltfLight";
 import { GltfPhysical, GltfTextureTransform } from "../gltfPhysical";
 import { GltfPointerTrack } from "../gltfPointer";
@@ -40,6 +41,8 @@ export struct GltfNode {
 	weights: Vec<float32>;
 	local: GltfTransform;
 	children: Vec<int32>;
+	// The lower levels of detail stand among the children, for the graph to be one tree.
+	levels: GltfLevels | null;
 }
 
 // glTF 2.0 §3.9.4 alphaMode; the decoder stays free of the renderer, gltfScene.ms maps it.

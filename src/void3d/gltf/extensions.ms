@@ -13,6 +13,7 @@ import { POINTER } from "./animations";
 const ALWAYS_READ: readonly string[] = [
 	TEXTURE_TRANSFORM, "KHR_materials_emissive_strength", "KHR_materials_unlit", "EXT_texture_webp",
 	"KHR_mesh_quantization", LIGHTS, "KHR_node_visibility", POINTER, VARIANTS, INSTANCING,
+	"MSFT_lod",
 ];
 
 export function reads(

@@ -21,6 +21,7 @@ import { reads, unreadCause } from "./extensions";
 import { validateGltfGraph } from "./graph";
 import { GltfImageSource, GltfInputs, GltfMaterialImport, GltfRead } from "./inputs";
 import { placeInstances } from "./instances";
+import { placeLevels } from "./levels";
 import { MaterialReads } from "./materialRead";
 import { loadMaterials } from "./materials";
 import { loadMeshes } from "./meshes";
@@ -70,6 +71,7 @@ export function decodeGltf(
 		if (mesh >= 0 && mesh < shownAs.length) { data.nodes[i].variants = shownAs[mesh]; }
 	}
 	data.sceneRoots = try sceneRoots(root, source);
+	const _levels = try placeLevels(data, arrayOf(root, "nodes"), source);
 	const valid = validateGltfGraph(data);
 	if (!valid.ok) {
 		return Result.err(gltfFailure(valid.error, source, "$.nodes", "",

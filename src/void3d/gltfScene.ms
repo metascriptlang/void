@@ -62,6 +62,7 @@ import {
 	withSkin,
 } from "./gpu3d";
 import { AppMaterialFamily } from "./appMaterialFamily";
+import { GltfLevelPlaces, addLevelNode, levelPlaces } from "./gltfLevelNode";
 import { addGltfLight } from "./gltfLightNode";
 import { MAP_ROLES, NO_MAP, PHYSICAL_MAPS } from "./gltfPhysical";
 import type { GltfPhysical } from "./gltfPhysical";
@@ -924,6 +925,7 @@ export function addGltfBoundNodes(
 		nodes.push(data.sceneRoots[i]);
 		parents.push(parent);
 	}
+	const places: GltfLevelPlaces = levelPlaces(data);
 	let mapped: GltfNodeBinding = { nodes: [], count: 0, morphs: [], lights: [] };
 	for (let index = 0; index < data.nodes.length; index++) { mapped.nodes.push(NO_NODE_ID); }
 	while ((nodes.length as int32) > 0) {
@@ -952,10 +954,11 @@ export function addGltfBoundNodes(
 			}
 			id = added.value;
 		} else {
-			const added: Result<NodeId3D, SceneError> = addMeshNode(
-				scene, under, transformOf(data, index),
-				bindings[mesh].mesh, bindings[mesh].material,
-			);
+			const added: Result<NodeId3D, SceneError> = places.finest[index] >= 0
+				? addLevelNode(scene, under, transformOf(data, index), bindings[mesh].mesh,
+					bindings[mesh].material, data, places, index)
+				: addMeshNode(scene, under, transformOf(data, index), bindings[mesh].mesh,
+					bindings[mesh].material);
 			if (!added.ok) {
 				return failedGltfNodes(scene, data, mapped, GltfSceneError.SceneRefused);
 			}

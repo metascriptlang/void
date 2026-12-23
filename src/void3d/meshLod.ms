@@ -214,6 +214,8 @@ export interface MeshLodPick {
 	material: int32;
 	boundsCenter: Vec3;
 	boundsRadius: float64;
+	// The sphere is setLodSphere's and stays when the mesh changes.
+	sphereShared: boolean;
 	forcedLod: int32;
 	inheritLod: boolean;
 }
@@ -270,6 +272,6 @@ export function rangeFor(
 ): Result<MeshLodRange | null, MeshLodError> {
 	const chosen = try pick.config.select(ratio, pick.forcedLod);
 	if (chosen.culled) { return Result.ok(null); }
-	const range: MeshLodRange | null = try pick.ranges.rangeAt(pick.material, chosen.lod);
-	return Result.ok(range);
+	const range: MeshLodRange = try pick.ranges.rangeAt(pick.material, chosen.lod);
+	return Result.ok(range.count == 0 ? null : range as (MeshLodRange | null));
 }

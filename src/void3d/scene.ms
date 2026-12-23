@@ -96,7 +96,13 @@ export {
 	setReceiveShadows,
 	setMeshRange,
 } from "./scene/meshSettings";
-export { addLodMeshNode, addLodSkinMeshNode, setForcedLod, setInheritLod } from "./scene/lodNodes";
+export {
+	addLodMeshNode,
+	addLodSkinMeshNode,
+	setForcedLod,
+	setInheritLod,
+	setLodSphere,
+} from "./scene/lodNodes";
 export {
 	MorphNodeError,
 	bindSceneMorph,

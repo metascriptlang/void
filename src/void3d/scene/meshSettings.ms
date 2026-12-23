@@ -8,6 +8,7 @@ import {
 	pinMaterial,
 	unpinMaterial,
 } from "../draw";
+import { boundingSphereRadius, center } from "../bounds";
 import { NodeKind, NodeId3D } from "./node";
 import { SceneError, Scene3D, meshError, materialError, kindRow } from "./state";
 import { validateSkinNode, validateSkinMesh } from "./skinCheck";
@@ -49,7 +50,7 @@ export function setMeshOf(scene: Scene3D, id: NodeId3D, mesh: MeshId): Result<in
 	if (!pinMesh(context, mesh).ok) { return Result.err(meshError(context, mesh)); }
 	if (holds && !unpinMesh(context, shown).ok) { unreachable; }
 	scene.meshes[row].mesh = mesh;
-	if (lod !== null) {
+	if (lod !== null && !lod.sphereShared) {
 		lod.boundsCenter = context.meshData[mesh.index].bounds.center();
 		lod.boundsRadius = context.meshData[mesh.index].bounds.boundingSphereRadius() as float64;
 	}

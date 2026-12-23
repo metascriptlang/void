@@ -1,3 +1,4 @@
+import { Vec3 } from "../../math/math3d";
 import { SkinGeometry } from "../skinGeometry";
 import { DrawContext, DrawRange, MeshId, MaterialId } from "../draw";
 import { MeshLod, MeshLodRanges, MeshLodPick } from "../meshLod";
@@ -64,9 +65,25 @@ function lodPickOf(
 		material: slot,
 		boundsCenter: context.meshData[mesh.index].bounds.center(),
 		boundsRadius: context.meshData[mesh.index].bounds.boundingSphereRadius() as float64,
+		sphereShared: false,
 		forcedLod: -1,
 		inheritLod: false,
 	});
+}
+
+// The sphere, in the mesh's own space, a LOD node picks its level by in place of its mesh's: meshes
+// given one sphere change level together.
+export function setLodSphere(
+	scene: Scene3D, id: NodeId3D, center: Vec3, radius: float64,
+): Result<void, SceneError> {
+	const lod = scene.meshes[scene.payloadRow(id, NodeKind.Mesh, "setLodSphere")].lod;
+	if (lod === null || !(radius >= 0.0) || !Number.isFinite(radius)) {
+		return Result.err(SceneError.MeshLod);
+	}
+	lod.boundsCenter = center;
+	lod.boundsRadius = radius;
+	lod.sphereShared = true;
+	return Result.ok(null);
 }
 
 export function setForcedLod(scene: Scene3D, id: NodeId3D, level: int32): Result<void, SceneError> {
