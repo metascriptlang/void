@@ -19,6 +19,7 @@ import {
 	GPUCommandEncoder,
 	GPUExtent3D,
 	GPUIndexFormat,
+	GPURenderPassDepthStencilAttachment,
 	GPURenderPassDescriptor,
 	GPURenderPassEncoder,
 	GPURenderPipeline,
@@ -77,22 +78,27 @@ export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPUR
 		const color = passDescriptor.colorAttachments[i].clearValue;
 		commanded(dx12ClearRenderTarget(ring.list, targets[i], color.r, color.g, color.b, color.a));
 	}
-	if (depth != 0) {
-		const clearDepth = isClear(depthAttachment.depthLoadOp, -1, "depthLoadOp");
-		const clearStencil = stencil && isClear(depthAttachment.stencilLoadOp, -1, "stencilLoadOp");
-		const flags = (clearDepth ? CLEAR_DEPTH : 0) | (clearStencil ? CLEAR_STENCIL : 0);
-		if (flags != 0) {
-			commanded(dx12ClearDepthStencil(ring.list, depth, flags, depthAttachment.depthClearValue as float64, depthAttachment.stencilClearValue & 0xFF));
-		}
-	}
-	commanded(dx12SetViewport(ring.list, 0.0, 0.0, extent.width as float64, extent.height as float64, 0.0, 1.0));
-	commanded(dx12SetScissorRect(ring.list, 0, 0, extent.width, extent.height));
-	commanded(dx12SetBlendFactor(ring.list, 0.0, 0.0, 0.0, 0.0));
-	commanded(dx12SetStencilReference(ring.list, 0));
+	if (depth != 0) { clearDepthStencil(depth, stencil, depthAttachment); }
+	resetDrawState(extent);
 	invalidateBindings();
 	const label = passDescriptor.label;
 	if (label != null) { commanded(dx12Event(ring.list, EVENT_BEGIN, label)); }
 	return { id: 1 };
+}
+
+function clearDepthStencil(target: uint64, stencil: boolean, attachment: GPURenderPassDepthStencilAttachment): void {
+	const clearDepth = isClear(attachment.depthLoadOp, -1, "depthLoadOp");
+	const clearStencil = stencil && isClear(attachment.stencilLoadOp, -1, "stencilLoadOp");
+	const flags = (clearDepth ? CLEAR_DEPTH : 0) | (clearStencil ? CLEAR_STENCIL : 0);
+	if (flags == 0) { return; }
+	commanded(dx12ClearDepthStencil(ring.list, target, flags, attachment.depthClearValue as float64, attachment.stencilClearValue & 0xFF));
+}
+
+function resetDrawState(extent: GPUExtent3D): void {
+	commanded(dx12SetViewport(ring.list, 0.0, 0.0, extent.width as float64, extent.height as float64, 0.0, 1.0));
+	commanded(dx12SetScissorRect(ring.list, 0, 0, extent.width, extent.height));
+	commanded(dx12SetBlendFactor(ring.list, 0.0, 0.0, 0.0, 0.0));
+	commanded(dx12SetStencilReference(ring.list, 0));
 }
 
 @noinline function stopOnUnboundSwapchain(texture: uint32): never {
