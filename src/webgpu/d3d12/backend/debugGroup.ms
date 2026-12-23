@@ -1,18 +1,20 @@
 import { dx12Event } from "../d3d12.h";
 import { commanded, ring } from "./device.ms";
 
-export const EVENT_BEGIN: int32 = 0;
-export const EVENT_END: int32 = 1;
-const EVENT_MARKER: int32 = 2;
+export enum GroupEvent {
+	Begin,
+	End,
+	Marker,
+}
 
 export function pushDebugGroup(label: string): void {
-	commanded(dx12Event(ring.list, EVENT_BEGIN, label));
+	commanded(dx12Event(ring.list, GroupEvent.Begin as int32, label));
 }
 
 export function popDebugGroup(): void {
-	commanded(dx12Event(ring.list, EVENT_END, ""));
+	commanded(dx12Event(ring.list, GroupEvent.End as int32, ""));
 }
 
 export function insertDebugMarker(label: string): void {
-	commanded(dx12Event(ring.list, EVENT_MARKER, label));
+	commanded(dx12Event(ring.list, GroupEvent.Marker as int32, label));
 }

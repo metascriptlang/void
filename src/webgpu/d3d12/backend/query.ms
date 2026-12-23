@@ -21,11 +21,17 @@ import {
 	stopOnFrame,
 } from "./device.ms";
 
-const QUERY_HEAP_OCCLUSION: int32 = 0;
-const QUERY_HEAP_TIMESTAMP: int32 = 1;
-const QUERY_OCCLUSION: int32 = 0;
-const QUERY_TIMESTAMP: int32 = 2;
 const NANOSECONDS: uint64 = 1000000000;
+
+enum QueryHeap {
+	Occlusion = 0,
+	Timestamp = 1,
+}
+
+enum QueryType {
+	Occlusion = 0,
+	Timestamp = 2,
+}
 
 struct QuerySetNative {
 	heap: uint64;
@@ -49,7 +55,7 @@ function makeQuerySet(timestamp: boolean, count: int32): Result<QuerySetNative, 
 	let heap: uint64 = 0;
 	try checked(dx12QueryHeapCreate(
 		device,
-		timestamp ? QUERY_HEAP_TIMESTAMP : QUERY_HEAP_OCCLUSION,
+		(timestamp ? QueryHeap.Timestamp : QueryHeap.Occlusion) as int32,
 		count as uint32,
 		heap,
 	));
@@ -66,7 +72,7 @@ export function writeTimestamp(querySet: uint32, queryIndex: int32): void {
 	commanded(dx12QueryEnd(
 		ring.list,
 		querySets[slotOf(querySet)].heap,
-		QUERY_TIMESTAMP,
+		QueryType.Timestamp as int32,
 		queryIndex as uint32,
 	));
 }
@@ -79,14 +85,14 @@ export function resolveQuerySet(
 	destinationOffset: int64,
 ): void {
 	const set = querySets[slotOf(querySet.id)];
-	const kind = set.timestamp ? QUERY_TIMESTAMP : QUERY_OCCLUSION;
+	const kind = set.timestamp ? QueryType.Timestamp : QueryType.Occlusion;
 	ran(
 		"resolveQuerySet",
 		resources.resolveQueries(
 			natives,
 			ring,
 			set.heap,
-			kind,
+			kind as int32,
 			firstQuery,
 			queryCount,
 			destination,
@@ -105,7 +111,7 @@ export function beginOcclusionQuery(queryIndex: int32): void {
 	commanded(dx12QueryBegin(
 		ring.list,
 		querySets[slotOf(occlusionSetId())].heap,
-		QUERY_OCCLUSION,
+		QueryType.Occlusion as int32,
 		queryIndex as uint32,
 	));
 }
@@ -114,7 +120,7 @@ export function endOcclusionQuery(): void {
 	commanded(dx12QueryEnd(
 		ring.list,
 		querySets[slotOf(occlusionSetId())].heap,
-		QUERY_OCCLUSION,
+		QueryType.Occlusion as int32,
 		occlusionQueryIndex() as uint32,
 	));
 }

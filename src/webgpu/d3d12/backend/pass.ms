@@ -31,7 +31,7 @@ import {
 	resolveInto,
 } from "./attachment.ms";
 import { swapchainColor } from "./canvas.ms";
-import { EVENT_BEGIN } from "./debugGroup.ms";
+import { GroupEvent } from "./debugGroup.ms";
 import { commanded, natives, ring } from "./device.ms";
 import { closePass, invalidateBindings, openPass, pass } from "./passState.ms";
 import { pipelines } from "./pipeline.ms";
@@ -82,7 +82,7 @@ export function beginRenderPass(
 	resetDrawState(extent);
 	invalidateBindings();
 	const label = passDescriptor.label;
-	if (label != null) { commanded(dx12Event(ring.list, EVENT_BEGIN, label)); }
+	if (label != null) { commanded(dx12Event(ring.list, GroupEvent.Begin as int32, label)); }
 	return { id: 1 };
 }
 

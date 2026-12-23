@@ -13,7 +13,7 @@ import { boundFacts } from "../../validate.ms";
 import { STATE_INDIRECT_ARGUMENT, countDispatch, flushTransitions } from "../tracker.ms";
 import { applyBindings } from "./bindGroup.ms";
 import { usedBuffer } from "./buffer.ms";
-import { EVENT_BEGIN } from "./debugGroup.ms";
+import { GroupEvent } from "./debugGroup.ms";
 import { commanded, descriptors, natives, ring } from "./device.ms";
 import { dispatchSignature } from "./indirect.ms";
 import { closePass, openPass } from "./passState.ms";
@@ -26,7 +26,7 @@ export function beginComputePass(
 	openPass(descriptor.label != null, descriptor.timestampWrites);
 	descriptors.bound.signature = 0;
 	const label = descriptor.label;
-	if (label != null) { commanded(dx12Event(ring.list, EVENT_BEGIN, label)); }
+	if (label != null) { commanded(dx12Event(ring.list, GroupEvent.Begin as int32, label)); }
 	return { id: 1 };
 }
 

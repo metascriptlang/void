@@ -1,6 +1,6 @@
 import { dx12Event } from "../d3d12.h";
 import { GPUPassTimestampWrites, GPU_MAX_COLOR_ATTACHMENTS } from "../../types.ms";
-import { EVENT_END } from "./debugGroup.ms";
+import { GroupEvent } from "./debugGroup.ms";
 import { commanded, descriptors, ring } from "./device.ms";
 import { writeTimestamp } from "./query.ms";
 
@@ -31,7 +31,7 @@ export let pass: PassState = { labeled: false };
 	if (pass.timestampSet != 0 && pass.timestampEnd >= 0) {
 		writeTimestamp(pass.timestampSet, pass.timestampEnd);
 	}
-	if (pass.labeled) { commanded(dx12Event(ring.list, EVENT_END, "")); }
+	if (pass.labeled) { commanded(dx12Event(ring.list, GroupEvent.End as int32, "")); }
 	pass = { labeled: false };
 }
 
