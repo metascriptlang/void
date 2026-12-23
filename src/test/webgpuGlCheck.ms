@@ -882,6 +882,7 @@ test "a buffer region at an offset with a 256-byte row copies into a texture sub
 
 const DOUBLE_GLSL = "#version 430\nlayout(local_size_x = 4) in;\nlayout(std430, binding = 0) buffer Data { uint data[]; };\nvoid main() { data[gl_GlobalInvocationID.x] *= 2u; }\n";
 const FILL_GLSL = "#version 430\nlayout(local_size_x = 4, local_size_y = 4) in;\nlayout(r32ui, binding = 0) writeonly uniform uimage2D image;\nvoid main() { imageStore(image, ivec2(gl_GlobalInvocationID.xy), uvec4(gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * 10u)); }\n";
+const SCALE_GLSL = "#version 430\nlayout(local_size_x = 4) in;\nuniform vec4 params[2];\nlayout(std430, binding = 0) buffer Data { uint data[]; };\nvoid main() { data[gl_GlobalInvocationID.x] = data[gl_GlobalInvocationID.x] * uint(params[0].x) + uint(params[1].y); }\n";
 const STORAGE_FRAGMENT_GLSL = "#version 430\nlayout(std430, binding = 0) readonly buffer Colors { vec4 colors[]; };\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = colors[0]; }\n";
 
 function computeModule(device: GPUDevice, code: string, kind: string, workgroupX: int32, workgroupY: int32): GPUShaderModule {
@@ -958,6 +959,51 @@ test "a compute pass doubles a storage buffer, directly and through an indirect 
 	device.queue.submit(encoder.finish());
 	read = readBack(readback);
 	assert read[0] == 4 && read[4] == 8 && read[8] == 12;
+	device.destroy();
+}
+
+test "each dispatch of a compute pass reads its own uniform block" {
+	const device = openDevice();
+	let shader: GPUShaderModuleDescriptor = { label: "scale", computeCode: SCALE_GLSL, computeEntryPoint: "" };
+	shader.workgroupSize = [4, 1, 1];
+	shader.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.COMPUTE as int32, size: 32, nativeSlot: -1, nativeName: "params", textureBinding: -1 });
+	shader.bindings.push({ group: 1, binding: 0, kind: "storage-buffer", visibility: GPUShaderStage.COMPUTE as int32, bufferType: "storage", nativeSlot: 0 });
+	const pipeline = device.createComputePipeline({ label: "scale", compute: { module: device.createShaderModule(shader), entryPoint: "" } });
+	const storage = device.createBuffer({
+		label: "storage",
+		size: 16,
+		usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.COPY_DST as int32) | (GPUBufferUsage.COPY_SRC as int32),
+	});
+	const values: Vec<uint32> = [1, 2, 3, 4];
+	device.queue.writeBuffer(storage, 0, values);
+	const uniforms = device.createBuffer({
+		label: "uniforms", size: 512, usage: (GPUBufferUsage.UNIFORM as int32) | (GPUBufferUsage.COPY_DST as int32),
+	});
+	const first: Vec<float32> = [3.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+	const second: Vec<float32> = [10.0, 0.0, 0.0, 0.0, 0.0, 7.0, 0.0, 0.0];
+	device.queue.writeBuffer(uniforms, 0, first);
+	device.queue.writeBuffer(uniforms, 256, second);
+	let rows: GPUBindGroupDescriptor = { label: "rows", layout: pipeline.getBindGroupLayout(0) };
+	rows.entries[0] = { binding: 0, buffer: uniforms, size: 32 };
+	let data: GPUBindGroupDescriptor = { label: "data", layout: pipeline.getBindGroupLayout(1) };
+	data.entries[0] = { binding: 0, buffer: storage };
+	const rowsGroup = device.createBindGroup(rows);
+	const noOffsets: Vec<uint32> = [];
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginComputePass({ label: null });
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(1, device.createBindGroup(data), noOffsets);
+	const offsets: Vec<uint32> = [0, 256];
+	for (let d = 0; d < 2; d++) {
+		pass.setBindGroup(0, rowsGroup, offsets[d..d + 1]);
+		pass.dispatchWorkgroups(1, 1, 1);
+	}
+	pass.end();
+	const readback = readbackBuffer(device, 16);
+	encoder.copyBufferToBuffer(storage, 0, readback, 0, 16);
+	device.queue.submit(encoder.finish());
+	const read = readBack(readback);
+	assert read[0] == 47 && read[4] == 77 && read[8] == 107 && read[12] == 137;
 	device.destroy();
 }
 

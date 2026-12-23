@@ -1364,9 +1364,8 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 	if (uniform && has(usage, vertexOrIndex)) {
 		stop("a UNIFORM buffer is a CPU shadow on GL and cannot also be VERTEX or INDEX");
 	}
-	// PENDING3D: particles-gpu-target-on-gl
-	if ((storage || indirect) && (uniform || has(usage, vertexOrIndex))) {
-		stop("a STORAGE or INDIRECT buffer cannot also be UNIFORM, VERTEX or INDEX on GL");
+	if (uniform && (storage || indirect)) {
+		stop("a UNIFORM buffer is a CPU shadow on GL and cannot also be STORAGE or INDIRECT");
 	}
 	if (resolve && (uniform || has(usage, vertexOrIndex))) {
 		stop("a QUERY_RESOLVE buffer cannot also be UNIFORM, VERTEX or INDEX on GL");
@@ -1814,7 +1813,6 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		}
 		if (kind == BindingKind.StorageBuffer && !compute) { stopOnRenderStorage(descriptor.bindings[i]); }
 		if (kind == BindingKind.Uniform) {
-			if (compute) { stop(`uniform binding ${binding} in a compute stage is not ported to gl yet`); }
 			const size = descriptor.bindings[i].size;
 			if (size % 16 != 0) { stop(`uniform binding ${binding} needs a block size in whole vec4s, not ${size}`); }
 			slot.uniforms[slot.uniformCount] = { binding: binding, size: size, location: -1, count: size / 16 };
@@ -3304,11 +3302,12 @@ export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComp
 
 export function setComputePipeline(pipeline: GPUComputePipeline): void {
 	computeBound.dirty = true;
+	bound.uniformsDirty = true;
 }
 
 export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
-	if (index != GPU_RESOURCE_GROUP) { return; }
-	computeBound.dirty = true;
+	if (index == GPU_UNIFORM_GROUP) { bound.uniformsDirty = true; }
+	if (index == GPU_RESOURCE_GROUP) { computeBound.dirty = true; }
 }
 
 function applyCompute(): int32 {
@@ -3317,14 +3316,17 @@ function applyCompute(): int32 {
 		oglMemoryBarrier(BARRIER_BETWEEN_DISPATCHES);
 		computeBound.pendingBarrier = false;
 	}
-	if (!computeBound.dirty) { return s; }
-	computeBound.dirty = false;
-	if (shaders[s].program != cache.program) {
-		cache.program = shaders[s].program;
-		oglUseProgram(cache.program);
+	if (computeBound.dirty) {
+		computeBound.dirty = false;
+		if (shaders[s].program != cache.program) {
+			cache.program = shaders[s].program;
+			oglUseProgram(cache.program);
+		}
+		if (shaders[s].pairCount > 0 || shaders[s].storageCount > 0) {
+			bindResources(s, bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]));
+		}
 	}
-	if (shaders[s].pairCount == 0 && shaders[s].storageCount == 0) { return s; }
-	bindResources(s, bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]));
+	if (bound.uniformsDirty) { applyUniforms(); }
 	return s;
 }
 
