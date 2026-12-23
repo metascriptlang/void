@@ -11,7 +11,7 @@ import { ParticleSystemAsset, SimulationSpace } from "../particles/asset";
 import { CompiledCurves } from "../particles/compiled";
 import { constantCurve, curveOf, key, twoConstants, twoCurves } from "../particles/curve";
 import { shaderNoiseScale } from "../particles/noise";
-import { vec3f, vec4f } from "../shader/std";
+import { length, vec3f, vec4f } from "../shader/std";
 import { axisRows } from "../particles/spawnRun";
 import { identity } from "../math/math3d";
 import { STEP, curvesOf, looked, simCurvesOf, started } from "./particlePairs";
@@ -52,6 +52,17 @@ test "the CPU target spawns into free slots, drops what does not fit and frees t
 	assert sim.count == 64 && sim.spawned == 80;
 	for (let n = 0; n < 90; n++) { stepCpu(sim, torch(0, 0.0, 0.0, plainRows), plain, plainCurves); }
 	assert sim.count == 0;
+}
+
+test "a birth on the step's edge orbits as fast with none of the step left as with an ulp of it" {
+	const from = vec3f(0.6, -0.3, 0.2);
+	for (const radial of [-1.0, 0.0, 2.0] as float32[3]) {
+		const none = orbitVelocity(from, vec3f(0.7, 0.0, 2.5), radial, 0.0);
+		const ulp = orbitVelocity(from, vec3f(0.7, 0.0, 2.5), radial, 0.000000001);
+		const step = orbitVelocity(from, vec3f(0.7, 0.0, 2.5), radial, 0.0001);
+		assert length(none - ulp) == 0.0 && length(none) > 0.5;
+		assert length(none - step) < 0.001;
+	}
 }
 
 test "an orbit's velocity keeps its precision over the short step of a newborn" {
@@ -98,7 +109,8 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	} from "../particles/asset";
 	import { scaling, vec3 } from "../math/math3d";
 	import {
-		allWithin, bothTargets, closeDoor, compare, compareVec, emitting, openDoor, percentile, resetDiffs, words, worstDiff,
+		EXACT, allWithin, bothTargets, closeDoor, compare, compareVec, differs, emitting, nothingAround, openDoor, percentile,
+		played, resetDiffs, words, worstDiff,
 	} from "./particlePairs";
 
 	// Checks the dead stack and the alive list partition the capacity, then holds every live GPU
@@ -269,6 +281,30 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 				) == "";
 			}
 		}
+	}
+
+	test "a particle born on the step's edge is turned by turbulence and orbit on both targets alike" {
+		openDoor();
+		const make = (target: SimTarget): ParticleSystemAsset => {
+			let a = emitting(ShapeType.Cone, target);
+			a.main.startDelay = constantCurve(0.0);
+			a.main.duration = 1.0;
+			a.emission.rateOverTime = constantCurve(6400.0);
+			a.emission.rateOverDistance = constantCurve(0.0);
+			a.emission.bursts = [];
+			a.velocityOverLifetime.enabled = true;
+			a.velocityOverLifetime.orbitalZ = constantCurve(2.0);
+			a.turbulence.enabled = true;
+			a.turbulence.influence = constantCurve(0.5);
+			return a;
+		};
+		// The rate and the step are exact in binary, so every step ends on a birth.
+		let pair = played("born on the edge", make, identity(), nothingAround(), 12, 1.0 / 64.0);
+		let onEdge = 0;
+		for (let i = 0; i < pair.cpu.count; i++) { if (pair.cpu.data[AGE * pair.cpu.stride + i] == 0.0) { onEdge++; } }
+		assert onEdge == 1;
+		assert differs("born on the edge", pair.cpu, pair.gpu, { ...EXACT, near: 0.01 }) == "";
+		closeGpuTarget(pair.gpu);
 	}
 
 	// Noise, rotation and the texture sheet, each run through another quality, sheet mode and render mode.

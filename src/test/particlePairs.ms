@@ -258,17 +258,22 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 
 	export function played(
 		what: string, make: (target: SimTarget) => ParticleSystemAsset, scale: Mat4, around: Around, steps: int32 = 40,
+		step: float32 = STEP,
 	): Pair {
 		const onCpu = ParticleSystem.create(make(SimTarget.Cpu), 77);
 		const onGpu = ParticleSystem.create(make(SimTarget.Gpu), 77);
 		if (!onCpu.ok || !onGpu.ok) { throw new Error(`particlePairs: ${what} refused`); }
 		let cpu = placeAround(onCpu.value, around);
 		let gpu = placeAround(onGpu.value, around);
+		if (step != STEP) {
+			cpu.clock.fixedStep = step;
+			gpu.clock.fixedStep = step;
+		}
 		playSystem(cpu, scale);
 		playSystem(gpu, scale);
 		for (let n = 1; n <= steps; n++) {
-			const a = updateSystem(cpu, STEP, worldAt(n, scale));
-			const b = updateSystem(gpu, STEP, worldAt(n, scale));
+			const a = updateSystem(cpu, step, worldAt(n, scale));
+			const b = updateSystem(gpu, step, worldAt(n, scale));
 			if (!a.ok || !b.ok) { throw new Error(`particlePairs: ${what}'s update refused`); }
 		}
 		return { cpu, gpu };

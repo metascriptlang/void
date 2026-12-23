@@ -8,7 +8,7 @@ import { NoiseDrift, noiseDrift, turbulenceDirection } from "./noise";
 import { mix, unitDraw } from "./curve";
 import { ShapeRows, ShapeSpot, lengthSquared, scaled, shapeSpot, unitOrZero } from "./shapeBlock";
 import { AxisRows, EmitterRows, SpawnInstant, SpawnRun, StepSpawns } from "./spawnRun";
-import { Vec3f, Vec4f, ceil, floor, fract, pow, saturate, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
+import { Vec3f, Vec4f, ceil, floor, fract, max, pow, saturate, sin, sqrt, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 
 // T0's draws of the values both targets read.
 export const DRAW_LIFETIME: uint32 = 1;
@@ -317,18 +317,23 @@ function turnOffset(v: Vec3f, turn: Vec3f): Vec3f {
 	return y + vec3f(c.x * cosLess1.z - c.y * sine.z, c.x * sine.z + c.y * cosLess1.z, 0.0);
 }
 
+// A particle born on a step's edge has none of the step left on one target and an ulp of it on the other.
+// It turns as fast on both.
+const SHORTEST_TURN: float32 = 1e-6;
+
 // velocityOverLifetime's orbital and radial parts for a particle `from` the orbit's centre: Godot's
 // exact orbit, the offset turned by the step's angle so the radius holds, and a pull that never
 // overshoots the centre in one step.
 export function orbitVelocity(from: Vec3f, orbital: Vec3f, radial: float32, dt: float32): Vec3f {
 	let v: Vec3f = vec3f(0.0, 0.0, 0.0);
-	if ((orbital.x != 0.0 || orbital.y != 0.0 || orbital.z != 0.0) && dt > 0.0) {
-		v = scaled(turnOffset(from, scaled(orbital, dt)), 1.0 / dt);
+	const span: float32 = max(dt, SHORTEST_TURN);
+	if (orbital.x != 0.0 || orbital.y != 0.0 || orbital.z != 0.0) {
+		v = scaled(turnOffset(from, scaled(orbital, span)), 1.0 / span);
 	}
 	if (radial != 0.0) {
 		const distance: float32 = sqrt(lengthSquared(from));
 		let push: float32 = radial;
-		if (push < 0.0 && -push * dt > distance) { push = dt > 0.0 ? -distance / dt : 0.0; }
+		if (push < 0.0 && -push * span > distance) { push = -distance / span; }
 		v = v + scaled(unitOrZero(from), push);
 	}
 	return v;

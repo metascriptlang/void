@@ -1409,7 +1409,6 @@ function updateParticles(ref sys: ParticleSystem, h: float32): void {
 			noiseBatch(turbulence, px, py, pz, m, tx, ty, tz);
 		}
 		for (let k = 0; steers && k < m; k++) {
-			if (!(dts[k] > 0.0)) { continue; }
 			const share: float32 = saturate(sys.curves.turbulenceInfluence.evaluate(tNs[k], unitDraw(seeds[k], DRAW_TURBULENCE)));
 			const toward: Vec3 = vec3(tx[k], ty[k], tz[k]);
 			const vel: Vec3 = steered(vec3(vx[k], vy[k], vz[k]), toward, share);
