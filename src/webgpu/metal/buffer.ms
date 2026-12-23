@@ -121,7 +121,7 @@ function writeBufferInPlace<T>(
 	if (renderPassOpen() || computePassOpen()) {
 		stop(
 			`writeBuffer on GPUBuffer ${bufferRecords.slots[index].id} inside a pass: ` +
-				`its copies are GPU commands`,
+				"its copies are GPU commands",
 		);
 	}
 	beginFrame();
@@ -169,7 +169,7 @@ export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: 
 	if (commandBuffer != null && used == currentFrame()) {
 		stop(
 			`mapAsync on GPUBuffer ${buffer.id} would wait for the frame's command buffer, ` +
-				`which is not committed: submit the copy first`,
+				"which is not committed: submit the copy first",
 		);
 	}
 	if (mtlWaitFrame(used) == 0) {

@@ -182,7 +182,7 @@ function writeCommands(index: int32, size: GPUExtent3D): Ptr<MtlCommandBufferImp
 		stop(
 			`writeTexture of ${size.width}x${size.height} on GPUTexture ` +
 				`${textureRecords.slots[index].id} inside a pass: a command of this frame ` +
-				`already uses it, and a blit cannot join the frame inside a pass`,
+				"already uses it, and a blit cannot join the frame inside a pass",
 		);
 	}
 	beginFrame();

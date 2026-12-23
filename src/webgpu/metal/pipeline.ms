@@ -239,7 +239,7 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 	if (size[0] * size[1] * size[2] > invocations) {
 		stop(
 			`workgroupSize ${size[0]}x${size[1]}x${size[2]} is over the ${invocations} ` +
-				`invocations this compute pipeline can run`,
+				"invocations this compute pipeline can run",
 		);
 	}
 	const slot: PipelineSlot = {

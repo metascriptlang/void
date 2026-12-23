@@ -125,7 +125,7 @@ function checkSlot(this native: NativeBinding): void {
 	if (native.kind == BindingKind.StorageBuffer && native.writable && !native.computeStage) {
 		stop(
 			`shader binding ${native.binding} is writable storage in a render stage: ` +
-				`not ported to metal`,
+				"not ported to metal",
 		);
 	}
 	const limit = match (native.kind) {
@@ -207,7 +207,7 @@ function compileLibrary(
 		if (strictMath) {
 			stop(
 				`${labelOf(label)} asks for strictMath with precompiled ${stage} bytecode, ` +
-					`which was built relaxed; give it MSL`,
+					"which was built relaxed; give it MSL",
 			);
 		}
 		const loaded = mtlNewLibraryFromBytes(device, bytecode[0], bytecode.length as int64);
