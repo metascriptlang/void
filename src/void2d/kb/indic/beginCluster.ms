@@ -9,7 +9,7 @@ import {
 	kbInsertGlyphBefore,
 	kbZeroGlyph,
 } from "../glyph";
-import { kbInSet32, kbInSet64, kbSet32, kbSet64 } from "../inset";
+import { kbInSet32 } from "../inset";
 import { KbScratch } from "../scratch";
 import { kbSubstitute1, kbWouldSubstitute } from "../shapeConfig";
 import {
@@ -18,26 +18,17 @@ import {
 	KB_GLYPH_FLAG_HALF,
 	KB_GLYPH_FLAG_PREF,
 	KB_GLYPH_FLAG_PSTF,
-	KB_GLYPH_FLAG_RPHF,
-	KB_INDIC_SYLLABIC_CLASS_CONSONANT,
 	KB_INDIC_SYLLABIC_CLASS_COUNT,
 	KB_INDIC_SYLLABIC_CLASS_DOTTED_CIRCLE,
 	KB_INDIC_SYLLABIC_CLASS_HALANT,
-	KB_INDIC_SYLLABIC_CLASS_MATRA,
-	KB_INDIC_SYLLABIC_CLASS_MATRA_POST,
 	KB_INDIC_SYLLABIC_CLASS_NUKTA,
 	KB_INDIC_SYLLABIC_CLASS_OTHER,
 	KB_INDIC_SYLLABIC_CLASS_PLACEHOLDER,
 	KB_INDIC_SYLLABIC_CLASS_RA,
 	KB_INDIC_SYLLABIC_CLASS_REPHA,
-	KB_INDIC_SYLLABIC_CLASS_SYLLABLE_MODIFIER,
-	KB_INDIC_SYLLABIC_CLASS_SYMBOL,
-	KB_INDIC_SYLLABIC_CLASS_VEDIC_SIGN,
 	KB_INDIC_SYLLABIC_CLASS_VOWEL,
 	KB_INDIC_SYLLABIC_CLASS_ZWJ,
 	KB_INDIC_SYLLABIC_CLASS_ZWNJ,
-	KB_INDIC_SYLLABIC_STATE_COUNT,
-	KB_INDIC_TRANSITION,
 	KB_REPH_ENCODING_EXPLICIT,
 	KB_REPH_ENCODING_IMPLICIT,
 	KB_REPH_ENCODING_LOGICAL_REPHA,
@@ -46,117 +37,19 @@ import {
 	KB_SKIP_FLAG_ZWNJ,
 	KB_SYLLABIC_POSITION_BELOWBASE_CONSONANT,
 	KB_SYLLABIC_POSITION_POSTBASE_CONSONANT,
-	KB_SYLLABIC_POSITION_PREBASE_CONSONANT,
-	KB_SYLLABIC_POSITION_PREBASE_MATRA,
-	KB_SYLLABIC_POSITION_RA_TO_BECOME_REPH,
 	KB_SYLLABIC_POSITION_SYLLABLE_BASE,
 } from "../shapeTables";
 import { NO_GLYPH, JOINER_CLASSES, CONSONANT_CLASSES } from "./classes";
-
-const BROKEN_CLEARING_CLASSES: uint32 = kbSet32([
-	KB_INDIC_SYLLABIC_CLASS_RA,
-	KB_INDIC_SYLLABIC_CLASS_CONSONANT,
-	KB_INDIC_SYLLABIC_CLASS_VOWEL,
-	KB_INDIC_SYLLABIC_CLASS_DOTTED_CIRCLE,
-	KB_INDIC_SYLLABIC_CLASS_PLACEHOLDER,
-	KB_INDIC_SYLLABIC_CLASS_SYMBOL,
-]);
-const HALANT_OR_VEDIC_CLASSES: uint32 = kbSet32([
-	KB_INDIC_SYLLABIC_CLASS_HALANT,
-	KB_INDIC_SYLLABIC_CLASS_VEDIC_SIGN,
-]);
-const BASE_INHERITING_CLASSES: uint64 = kbSet64([
-	KB_INDIC_SYLLABIC_CLASS_HALANT,
-	KB_INDIC_SYLLABIC_CLASS_VEDIC_SIGN,
-	KB_INDIC_SYLLABIC_CLASS_NUKTA,
-	KB_INDIC_SYLLABIC_CLASS_ZWJ,
-	KB_INDIC_SYLLABIC_CLASS_ZWNJ,
-]);
-
-struct KbSyllable {
-	firstGlyphs: int32[3];
-	glyphCount: int64;
-	broken: boolean;
-	oneBefore: int32;
-	onePastLast: int32;
-	rephFlags: uint32;
-	rephGlyphCount: int32;
-	onePastReph: int32;
-	base: int32;
-	lastConsonant: int32;
-	lastConsonantPosition: int32;
-}
-
-function indicTransition(classValue: int64, state: int64): int64 {
-	if (classValue >= (KB_INDIC_SYLLABIC_CLASS_COUNT as int64)) {
-		throw kbBoundsFail("Indic syllabic class outside the transition table", classValue);
-	}
-	const row = classValue * (KB_INDIC_SYLLABIC_STATE_COUNT as int64);
-	return KB_INDIC_TRANSITION[(row + state) as int32] as int64;
-}
-
-function scanSyllable(s: KbScratch, start: int32): KbSyllable {
-	const g = s.storage.glyphs;
-	const stateCount = KB_INDIC_SYLLABIC_STATE_COUNT as int64;
-	let firstGlyphs: int32[3] = [NO_GLYPH, NO_GLYPH, NO_GLYPH];
-
-	let glyph = start;
-	let glyphCount: int64 = 0;
-	let state: int64 = 0;
-	let broken: uint64 = 1;
-	let brokenState: uint64 = 0;
-
-	while (glyph != KB_GLYPH_SENTINEL && state < stateCount) {
-		const classValue = g[glyph].syllabicClass as int64;
-
-		if (kbInSet32(classValue, BROKEN_CLEARING_CLASSES)) {
-			broken = 0;
-		}
-		brokenState = (brokenState << 1) | broken;
-
-		if (glyphCount < 3) {
-			firstGlyphs[glyphCount as int32] = glyph;
-		}
-
-		state = indicTransition(classValue, state) - 1;
-		if (state < 0) {
-			throw kbBoundsFail("Indic transition table produced state zero", classValue);
-		}
-		glyph = g[glyph].next;
-		glyphCount += 1;
-	}
-
-	if (state > stateCount) {
-		const back = state - stateCount;
-		glyphCount -= back;
-		brokenState = brokenState >> ((back & 63) as uint64);
-
-		for (let step: int64 = 0; step < back; step++) {
-			glyph = g[glyph].prev;
-		}
-
-		if (glyphCount < 0) {
-			throw kbBoundsFail("Indic syllable backtracked past its first glyph", glyphCount);
-		}
-		if (glyphCount == 0) {
-			glyphCount = 1;
-		}
-	}
-
-	return {
-		firstGlyphs,
-		glyphCount,
-		broken: (brokenState & 1) != 0,
-		oneBefore: g[firstGlyphs[0]].prev,
-		onePastLast: glyph,
-		rephFlags: KB_GLYPH_FLAG_RPHF,
-		rephGlyphCount: 0,
-		onePastReph: firstGlyphs[0],
-		base: glyph,
-		lastConsonant: NO_GLYPH,
-		lastConsonantPosition: KB_SYLLABIC_POSITION_SYLLABLE_BASE,
-	};
-}
+import {
+	positionReph,
+	positionBase,
+	moveNuktasBeforeHalants,
+	widenPositions,
+	narrowPositions,
+	attachToTheRight,
+	inheritBasePosition,
+} from "./syllablePositions";
+import { KbSyllable, scanSyllable } from "./syllable";
 
 function reorderKannadaRaViramaZwj(this ref syllable: KbSyllable, storage: KbGlyphStorage): void {
 	const g = storage.glyphs;
@@ -336,170 +229,6 @@ function findBase(
 	}
 }
 
-function positionReph(this ref syllable: KbSyllable, g: KbGlyph[]): void {
-	const firstGlyph = syllable.firstGlyphs[0];
-	if (syllable.onePastReph == firstGlyph) {
-		return;
-	}
-	let rephPosition: int32 = KB_SYLLABIC_POSITION_RA_TO_BECOME_REPH;
-	let flags = syllable.rephFlags;
-	if (syllable.base == syllable.onePastLast) {
-		rephPosition = KB_SYLLABIC_POSITION_SYLLABLE_BASE;
-		flags = 0;
-
-		syllable.onePastReph = firstGlyph;
-		syllable.base = firstGlyph;
-	}
-
-	for (let rephIndex = 0; rephIndex < syllable.rephGlyphCount; rephIndex++) {
-		const rephGlyph = syllable.firstGlyphs[rephIndex];
-		g[rephGlyph].syllabicPosition = rephPosition as uint8;
-		g[rephGlyph].flags |= flags;
-	}
-}
-
-function positionBase(this ref syllable: KbSyllable, g: KbGlyph[]): void {
-	if (syllable.base == syllable.onePastLast) {
-		return;
-	}
-	g[syllable.base].syllabicPosition = KB_SYLLABIC_POSITION_SYLLABLE_BASE;
-
-	if (syllable.lastConsonant == NO_GLYPH) {
-		syllable.lastConsonant = syllable.base;
-	}
-}
-
-function moveNuktasBeforeHalants(this syllable: KbSyllable, storage: KbGlyphStorage): void {
-	const g = storage.glyphs;
-	let glyph = g[syllable.onePastLast].prev;
-	while (glyph != syllable.oneBefore) {
-		let prev = g[glyph].prev;
-		if (g[glyph].syllabicClass == KB_INDIC_SYLLABIC_CLASS_NUKTA) {
-			while (
-				prev != syllable.oneBefore &&
-				kbInSet32(g[prev].syllabicClass, HALANT_OR_VEDIC_CLASSES)
-			) {
-				const nextPrev = g[prev].prev;
-
-				kbDllistSwap(storage, prev, g[prev].next);
-
-				prev = nextPrev;
-			}
-		}
-		glyph = prev;
-	}
-}
-
-// The low nibble orders the left matras backwards until the sort; narrowPositions drops it.
-function widenPositions(this syllable: KbSyllable, g: KbGlyph[]): void {
-	const leftMatra = (KB_SYLLABIC_POSITION_PREBASE_MATRA as int64) << 4;
-	let leftMatraCount: int64 = 0;
-
-	let glyph = g[syllable.oneBefore].next;
-	while (glyph != syllable.onePastLast) {
-		let syllabicPosition = (g[glyph].syllabicPosition as int64) << 4;
-
-		if (syllabicPosition == leftMatra) {
-			syllabicPosition += (15 - leftMatraCount) & 0xF;
-			leftMatraCount += 1;
-		}
-
-		g[glyph].syllabicPosition = (syllabicPosition & 0xFF) as uint8;
-		glyph = g[glyph].next;
-	}
-}
-
-function narrowPositions(this syllable: KbSyllable, g: KbGlyph[]): void {
-	let glyph = g[syllable.oneBefore].next;
-	while (glyph != syllable.onePastLast) {
-		g[glyph].syllabicPosition = g[glyph].syllabicPosition >> 4;
-		glyph = g[glyph].next;
-	}
-}
-
-struct KbAttachRange {
-	at: int32;
-	end: int32;
-	position: int32;
-	lastPositionThatWasNotPreBaseMatra: int32;
-	lastClass: int32;
-}
-
-function attachRangeFrom(at: int32, end: int32, position: int32): KbAttachRange {
-	return {
-		at,
-		end,
-		position,
-		lastPositionThatWasNotPreBaseMatra: position,
-		lastClass: KB_INDIC_SYLLABIC_CLASS_COUNT,
-	};
-}
-
-function attachNext(this ref range: KbAttachRange, g: KbGlyph[]): void {
-	const glyph = range.at;
-	if (glyph == range.end) {
-		return;
-	}
-
-	const classValue = g[glyph].syllabicClass as int32;
-	if (kbInSet32(classValue, CONSONANT_CLASSES)) {
-		range.position = (KB_SYLLABIC_POSITION_PREBASE_CONSONANT as int32) << 4;
-		g[glyph].syllabicPosition = range.position as uint8;
-	} else if (
-		classValue == KB_INDIC_SYLLABIC_CLASS_MATRA_POST ||
-		classValue == KB_INDIC_SYLLABIC_CLASS_MATRA
-	) {
-		if (
-			classValue == KB_INDIC_SYLLABIC_CLASS_MATRA_POST &&
-			range.lastClass == KB_INDIC_SYLLABIC_CLASS_SYLLABLE_MODIFIER
-		) {
-			g[g[glyph].prev].syllabicPosition = g[glyph].syllabicPosition;
-		}
-
-		range.position = g[glyph].syllabicPosition as int32;
-		if (range.position >> 4 != KB_SYLLABIC_POSITION_PREBASE_MATRA) {
-			range.lastPositionThatWasNotPreBaseMatra = range.position;
-		}
-	} else if (classValue == KB_INDIC_SYLLABIC_CLASS_HALANT) {
-		g[glyph].syllabicPosition = (
-			range.position >> 4 == KB_SYLLABIC_POSITION_PREBASE_MATRA
-				? range.lastPositionThatWasNotPreBaseMatra
-				: range.position
-		) as uint8;
-	} else if (
-		classValue == KB_INDIC_SYLLABIC_CLASS_NUKTA ||
-		classValue == KB_INDIC_SYLLABIC_CLASS_ZWJ ||
-		classValue == KB_INDIC_SYLLABIC_CLASS_ZWNJ
-	) {
-		g[glyph].syllabicPosition = range.position as uint8;
-	}
-
-	range.lastClass = classValue;
-	range.at = g[glyph].next;
-}
-
-function attachToTheRight(this syllable: KbSyllable, g: KbGlyph[]): void {
-	const afterLastConsonant =
-		syllable.lastConsonant != NO_GLYPH
-			? g[syllable.lastConsonant].next
-			: syllable.onePastLast;
-	let preBase = attachRangeFrom(
-		syllable.onePastReph,
-		syllable.base,
-		(KB_SYLLABIC_POSITION_RA_TO_BECOME_REPH as int32) << 4,
-	);
-	let postConsonant = attachRangeFrom(
-		afterLastConsonant,
-		syllable.onePastLast,
-		(syllable.lastConsonantPosition << 4) & 0xFF,
-	);
-
-	while (preBase.at != preBase.end || postConsonant.at != postConsonant.end) {
-		preBase.attachNext(g);
-		postConsonant.attachNext(g);
-	}
-}
-
 function flagPreBaseGlyphs(this syllable: KbSyllable, g: KbGlyph[], blwfPostOnly: uint8): void {
 	const baseFlags: uint32 = blwfPostOnly == 0 ? KB_GLYPH_FLAG_BLWF : 0;
 
@@ -538,23 +267,6 @@ function flagPostBaseGlyphs(
 		scratch[0] = scratch[1];
 		lastGlyph = glyph;
 		glyph = g[glyph].next;
-	}
-}
-
-function inheritBasePosition(this syllable: KbSyllable, g: KbGlyph[]): void {
-	if (syllable.base == syllable.onePastLast) {
-		return;
-	}
-	g[syllable.base].syllabicPosition = KB_SYLLABIC_POSITION_SYLLABLE_BASE;
-
-	let next = g[syllable.base].next;
-	while (
-		next != syllable.onePastLast &&
-		g[next].syllabicPosition < KB_SYLLABIC_POSITION_SYLLABLE_BASE &&
-		kbInSet64(g[next].syllabicClass, BASE_INHERITING_CLASSES)
-	) {
-		g[next].syllabicPosition = KB_SYLLABIC_POSITION_SYLLABLE_BASE;
-		next = g[next].next;
 	}
 }
 
