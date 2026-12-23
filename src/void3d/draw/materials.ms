@@ -1,28 +1,11 @@
-import { Program, declares } from "../gpu3d";
-import { Compare } from "../../gpu/state";
 import { TextureId, NO_TEXTURE } from "../texture";
-import { Material, isDecalPhase, NO_UNIFORMS, MATERIAL_TEXTURE_ROLES } from "../material";
+import { Material, NO_UNIFORMS, MATERIAL_TEXTURE_ROLES } from "../material";
 import { UniformError, ownRange, disownRange } from "../uniformPool";
 import { claim, vacate } from "../slots";
-import {
-	MaterialId,
-	HandleError,
-	issuedMaterial,
-	hasMaterial,
-	materialRefusal,
-	hasTexture,
-} from "./handles";
+import { MaterialId, HandleError, issuedMaterial, hasMaterial, materialRefusal } from "./handles";
 import { DrawContext, requireOpen } from "./context";
-import {
-	MaterialError,
-	uniformsError,
-	cutsAbove,
-	stepsFit,
-	blendsPremultiplied,
-	textureFits,
-	appTexturesFit,
-} from "./materialFits";
-import { letGoOfTexture } from "./textureSlots";
+import { MaterialError, materialFits, uniformsError } from "./materialFits";
+import { pinTexture, unpinTexture } from "./textureSlots";
 
 export function materialPinned(this context: DrawContext, id: MaterialId): int32 {
 	return context.hasMaterial(id) ? context.materialPins[id.index] : 0;
@@ -36,37 +19,25 @@ export function addMaterial(
 	material: Material,
 ): Result<MaterialId, MaterialError> {
 	context.requireOpen("addMaterial");
-	if (!declares(material.program)) { return Result.err(MaterialError.UndeclaredProgram); }
-	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
-		if (!material.textureOf(role).isTexture()) { continue; }
-		const fits: Result<int32, MaterialError> = textureFits(context, material, role);
-		if (!fits.ok) { return Result.err(fits.error); }
-	}
-	const appTextures: Result<int32, MaterialError> = appTexturesFit(context, material);
-	if (!appTextures.ok) { return Result.err(appTextures.error); }
-	if (material.program.premultiplied && !blendsPremultiplied(material.pass)) {
-		return Result.err(MaterialError.StraightBlend);
-	}
-	const fixedCut: boolean = material.program.program == Program.Billboard ||
-		material.program.program == Program.Particle ||
-		material.program.program == Program.ParticleVisual;
-	if (material.program.cutout && !fixedCut && !context.cutsAbove(material.uniforms)) {
-		return Result.err(MaterialError.NoAlphaKill);
-	}
-	if (material.program.parallax && !context.stepsFit(material.uniforms)) {
-		return Result.err(MaterialError.BadParallaxSteps);
-	}
-	if (isDecalPhase(material.phase) &&
-		(material.pass.depthWrite || material.pass.depthTest != Compare.Always)) {
-		return Result.err(MaterialError.DecalDepth);
-	}
-	if (material.program.program == Program.Decal && !isDecalPhase(material.phase)) {
-		return Result.err(MaterialError.DecalPhase);
-	}
+	const _fits = try materialFits(context, material);
 	const owned: Result<int32, UniformError> = ownRange(context.uniforms, material.uniforms);
 	if (!owned.ok) {
 		return Result.err(uniformsError(owned.error));
 	}
+	const index: int32 = claimMaterial(context, material);
+	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
+		const texture: TextureId = material.textureOf(role);
+		if (texture.isTexture()) { pinTexture(context, texture.index); }
+	}
+	for (const texture of material.appTextures) { pinTexture(context, texture.index); }
+	return Result.ok({
+		store: context.serial,
+		index: index,
+		generation: context.materialSlots.generations[index],
+	});
+}
+
+function claimMaterial(context: DrawContext, material: Material): int32 {
 	const index: int32 = claim(context.materialSlots);
 	if (index == (context.materials.length as int32)) {
 		context.materials.push(material);
@@ -90,21 +61,7 @@ export function addMaterial(
 		}
 		context.materialAppTextures[index] = material.appTextures;
 	}
-	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
-		if (!material.textureOf(role).isTexture()) { continue; }
-		let texture: int32 = material.textureOf(role).index;
-		context.texturePins[texture] = context.texturePins[texture] + 1;
-		context.textureHolders[texture] = context.textureHolders[texture] + 1;
-	}
-	for (const held of material.appTextures) {
-		context.texturePins[held.index] = context.texturePins[held.index] + 1;
-		context.textureHolders[held.index] = context.textureHolders[held.index] + 1;
-	}
-	return Result.ok({
-		store: context.serial,
-		index: index,
-		generation: context.materialSlots.generations[index],
-	});
+	return index;
 }
 
 // Whether `id`'s `uniforms` still names the range it was added with; beginFrame refuses a
@@ -143,19 +100,11 @@ function letGoOfMaterial(context: DrawContext, index: int32): int32 {
 	if (!disowned.ok) { unreachable; }
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		const at: int32 = index * MATERIAL_TEXTURE_ROLES + role;
-		let held: TextureId = context.materialTextures[at];
-		if (held.isTexture()) {
-			if (!context.hasTexture(held)) { unreachable; }
-			context.texturePins[held.index] = context.texturePins[held.index] - 1;
-			let _left: int32 = letGoOfTexture(context, held.index);
-		}
+		const held: TextureId = context.materialTextures[at];
+		if (held.isTexture()) { unpinTexture(context, held); }
 		context.materialTextures[at] = NO_TEXTURE;
 	}
-	for (const held of context.materialAppTextures[index]) {
-		if (!context.hasTexture(held)) { unreachable; }
-		context.texturePins[held.index] = context.texturePins[held.index] - 1;
-		let _left: int32 = letGoOfTexture(context, held.index);
-	}
+	for (const held of context.materialAppTextures[index]) { unpinTexture(context, held); }
 	context.materialAppTextures[index] = [];
 	context.materials[index].appTextures = [];
 	context.materials[index].uniforms = NO_UNIFORMS;

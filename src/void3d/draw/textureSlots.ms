@@ -99,7 +99,18 @@ export function retainTexture(
 	return Result.ok(context.textureHolders[id.index]);
 }
 
-export function letGoOfTexture(context: DrawContext, index: int32): int32 {
+export function pinTexture(context: DrawContext, index: int32): void {
+	context.texturePins[index] = context.texturePins[index] + 1;
+	context.textureHolders[index] = context.textureHolders[index] + 1;
+}
+
+export function unpinTexture(context: DrawContext, id: TextureId): void {
+	if (!context.hasTexture(id)) { unreachable; }
+	context.texturePins[id.index] = context.texturePins[id.index] - 1;
+	const _left: int32 = letGoOfTexture(context, id.index);
+}
+
+function letGoOfTexture(context: DrawContext, index: int32): int32 {
 	let left: int32 = context.textureHolders[index] - 1;
 	if (left > 0) {
 		context.textureHolders[index] = left;

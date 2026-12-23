@@ -1,8 +1,22 @@
 import { familyOf, samplerCount, textureCount } from "../appMaterial";
-import { textureSlotMask, MATERIAL_ALPHA_KILL, PBR_PARALLAX_STEPS } from "../gpu3d";
-import { BlendMode, RenderState } from "../../gpu/state";
+import {
+	Program,
+	declares,
+	textureSlotMask,
+	MATERIAL_ALPHA_KILL,
+	PBR_PARALLAX_STEPS,
+} from "../gpu3d";
+import { BlendMode, Compare, RenderState } from "../../gpu/state";
 import { TextureId, TextureAlpha } from "../texture";
-import { Material, UniformBlock, viewSlotOf, samplerSlotOf, colorRole } from "../material";
+import {
+	Material,
+	UniformBlock,
+	MATERIAL_TEXTURE_ROLES,
+	isDecalPhase,
+	viewSlotOf,
+	samplerSlotOf,
+	colorRole,
+} from "../material";
 import { UniformError, holds } from "../uniformPool";
 import { DrawContext } from "./context";
 import { issuedTexture, hasTexture } from "./handles";
@@ -46,7 +60,7 @@ export function uniformsError(error: UniformError): MaterialError {
 }
 
 // A block ownRange refuses is ownRange's to name.
-export function cutsAbove(this context: DrawContext, block: UniformBlock): boolean {
+function cutsAbove(this context: DrawContext, block: UniformBlock): boolean {
 	if (block.length <= MATERIAL_ALPHA_KILL) { return false; }
 	if (!context.uniforms.holds(block)) { return true; }
 	return context.uniforms.values[block.offset + MATERIAL_ALPHA_KILL] > 0.0;
@@ -54,7 +68,7 @@ export function cutsAbove(this context: DrawContext, block: UniformBlock): boole
 
 // A step count past 255, below 0 or between whole numbers is no count PbrMaterial can hold, and
 // a large one stalls the GPU in the step loop.
-export function stepsFit(this context: DrawContext, block: UniformBlock): boolean {
+function stepsFit(this context: DrawContext, block: UniformBlock): boolean {
 	if (block.length <= PBR_PARALLAX_STEPS || !context.uniforms.holds(block)) { return true; }
 	const steps: float32 = context.uniforms.values[block.offset + PBR_PARALLAX_STEPS];
 	return steps >= 0.0 && steps <= 255.0 && Math.floor(steps) == steps;
@@ -62,7 +76,7 @@ export function stepsFit(this context: DrawContext, block: UniformBlock): boolea
 
 const PREMULTIPLIED_OVER: RenderState = RenderState.defaults().withBlendMode(BlendMode.AlphaAdd);
 
-export function blendsPremultiplied(pass: RenderState): boolean {
+function blendsPremultiplied(pass: RenderState): boolean {
 	return pass.blendSource == PREMULTIPLIED_OVER.blendSource
 		&& pass.blendDestination == PREMULTIPLIED_OVER.blendDestination
 		&& pass.blendAlphaSource == PREMULTIPLIED_OVER.blendAlphaSource
@@ -78,11 +92,11 @@ export function slotBit(slot: int32): uint32 {
 // A context texture the material names in `role`: not also a raw view or sampler at its slots,
 // read there by the program, live in this context, and, for a colour role, of the program's
 // alpha.
-export function textureFits(
+function textureFits(
 	context: DrawContext,
 	material: Material,
 	role: int32,
-): Result<int32, MaterialError> {
+): Result<void, MaterialError> {
 	const texture: TextureId = material.textureOf(role);
 	const view: int32 = viewSlotOf(role);
 	const sampler: int32 = samplerSlotOf(role);
@@ -103,15 +117,16 @@ export function textureFits(
 			premultiplied ? MaterialError.PremultipliedTexture : MaterialError.StraightTexture,
 		);
 	}
-	return Result.ok(role);
+	return Result.ok(null);
 }
 
 // One live context texture per texture the family's segments add, and one for each sampler they
 // add to read with; none without a family.
-export function appTexturesFit(context: DrawContext, material: Material): Result<int32, MaterialError> {
+function appTexturesFit(context: DrawContext, material: Material): Result<void, MaterialError> {
 	const given: int32 = material.appTextures.length as int32;
 	const added: int32 = material.appFamily == 0 ? 0 : familyOf(material.appFamily).textureCount();
-	const samplers: int32 = material.appFamily == 0 ? 0 : familyOf(material.appFamily).samplerCount();
+	const samplers: int32 =
+		material.appFamily == 0 ? 0 : familyOf(material.appFamily).samplerCount();
 	if (given != added || samplers > given) { return Result.err(MaterialError.AppTextureCount); }
 	for (const texture of material.appTextures) {
 		if (!context.hasTexture(texture)) {
@@ -119,5 +134,37 @@ export function appTexturesFit(context: DrawContext, material: Material): Result
 			return Result.err(issued ? MaterialError.StaleTexture : MaterialError.ForeignTexture);
 		}
 	}
-	return Result.ok(given);
+	return Result.ok(null);
+}
+
+export function materialFits(
+	context: DrawContext,
+	material: Material,
+): Result<void, MaterialError> {
+	if (!declares(material.program)) { return Result.err(MaterialError.UndeclaredProgram); }
+	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
+		if (!material.textureOf(role).isTexture()) { continue; }
+		const _texture = try textureFits(context, material, role);
+	}
+	const _appTextures = try appTexturesFit(context, material);
+	if (material.program.premultiplied && !blendsPremultiplied(material.pass)) {
+		return Result.err(MaterialError.StraightBlend);
+	}
+	const fixedCut: boolean = material.program.program == Program.Billboard ||
+		material.program.program == Program.Particle ||
+		material.program.program == Program.ParticleVisual;
+	if (material.program.cutout && !fixedCut && !context.cutsAbove(material.uniforms)) {
+		return Result.err(MaterialError.NoAlphaKill);
+	}
+	if (material.program.parallax && !context.stepsFit(material.uniforms)) {
+		return Result.err(MaterialError.BadParallaxSteps);
+	}
+	if (isDecalPhase(material.phase) &&
+		(material.pass.depthWrite || material.pass.depthTest != Compare.Always)) {
+		return Result.err(MaterialError.DecalDepth);
+	}
+	if (material.program.program == Program.Decal && !isDecalPhase(material.phase)) {
+		return Result.err(MaterialError.DecalPhase);
+	}
+	return Result.ok(null);
 }
