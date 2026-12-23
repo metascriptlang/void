@@ -6,11 +6,12 @@ import {
 	vulkanCopyQueryResults,
 	vulkanMappedZero,
 } from "../vulkan.h";
-import { ACCESS_TRANSFER_WRITE, bufferMemoryKind, bufferRest, bufferUsageFlags } from "../conv";
+import { ACCESS_TRANSFER_WRITE, STAGE_TRANSFER } from "../constants";
+import { bufferMemoryKind, bufferRest, bufferUsageFlags } from "../conv";
 import { MemoryKind, mappedRange } from "../memory";
 import { recordingSerial, streamOpen } from "../queue";
 import { ResourceError, checked } from "../status";
-import { STAGE_TRANSFER, StateTracker, copyFromBuffer, writeToBuffer } from "../tracker";
+import { StateTracker, copyFromBuffer, writeToBuffer } from "../tracker";
 import { GPUBuffer, GPUBufferDescriptor, stop } from "../../types.ms";
 import { bufferRecords, put, vacate } from "../../pool.ms";
 import { flush, flushTracker, queued } from "./barriers";

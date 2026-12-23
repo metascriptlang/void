@@ -6,7 +6,7 @@ import {
 	vulkanTimestampPeriod,
 	vulkanTimestampValidBits,
 } from "./vulkan.h";
-import { QUERY_TIMESTAMP } from "./conv";
+import { QUERY_TIMESTAMP } from "./constants";
 
 @passC("-I../../../deps/vulkan-headers/include");
 

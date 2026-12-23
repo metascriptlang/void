@@ -1,5 +1,5 @@
 import { vulkanRenderPassCreate, vulkanRenderPassDestroy } from "../vulkan.h";
-import { LOAD_OP_DONT_CARE, STORE_OP_DONT_CARE } from "../conv";
+import { LOAD_OP_DONT_CARE, STORE_OP_DONT_CARE } from "../constants";
 import { ResourceError, checked } from "../status";
 
 export const COLOR_KEY_WORDS: int32 = 5;

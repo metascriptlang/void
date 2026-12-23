@@ -4,6 +4,8 @@ import {
 	LOAD_OP_LOAD,
 	STORE_OP_DONT_CARE,
 	STORE_OP_STORE,
+} from "../constants";
+import {
 	blendOp,
 	cullMode,
 	destinationFactor,
@@ -25,9 +27,9 @@ import {
 	renderPassFor,
 	unusedColorKeyWords,
 } from "../pass";
-import { VulkanResources } from "../resources";
 import { ResourceError } from "../status";
 import { PipelineWords } from "../warmPipelines";
+import { VulkanResources } from "../resources";
 import {
 	GPURenderPipelineDescriptor,
 	GPUStencilFaceState,

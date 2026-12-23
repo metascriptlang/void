@@ -20,9 +20,8 @@ import {
 	STAGE_EARLY_FRAGMENT_TESTS,
 	STAGE_LATE_FRAGMENT_TESTS,
 	STORE_OP_DONT_CARE,
-	loadOp,
-	storeOp,
-} from "../conv";
+} from "../constants";
+import { loadOp, storeOp } from "../conv";
 import { keepFramebuffer, passBuffer } from "../queue";
 import { ResourceError, checked, commanded } from "../status";
 import { writeToTexture } from "../tracker";

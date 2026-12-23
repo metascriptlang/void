@@ -5,8 +5,8 @@ import {
 	DESCRIPTOR_STORAGE_BUFFER,
 	DESCRIPTOR_STORAGE_IMAGE,
 	DESCRIPTOR_UNIFORM_BUFFER_DYNAMIC,
-	shaderStages,
-} from "../conv";
+} from "../constants";
+import { shaderStages } from "../conv";
 import { pipelineLayoutFor, setLayoutIndex } from "../descriptor";
 import { ResourceError, checked } from "../status";
 import { giveUpPipelines } from "../warmPipelines";

@@ -1,6 +1,6 @@
 import * as resources from "../resources";
 import { vulkanCmdTimestamp, vulkanQueryPoolCreate, vulkanTimestampPeriod } from "../vulkan.h";
-import { QUERY_TIMESTAMP } from "../conv";
+import { QUERY_TIMESTAMP } from "../constants";
 import { commanded } from "../status";
 import {
 	GPUBuffer,

@@ -3,13 +3,12 @@ import {
 	ACCESS_TRANSFER_WRITE,
 	ASPECT_STENCIL,
 	LAYOUT_TRANSFER_DST,
-	has,
-	rowLength,
-} from "../conv";
+	STAGE_TRANSFER,
+} from "../constants";
+import { has, rowLength } from "../conv";
 import { recordingSerial } from "../queue";
 import { ResourceError, checked } from "../status";
 import {
-	STAGE_TRANSFER,
 	StateTracker,
 	copyFromBuffer,
 	copyFromTexture,

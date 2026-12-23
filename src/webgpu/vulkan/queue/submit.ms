@@ -9,7 +9,7 @@ import {
 	vulkanRecordInto,
 	vulkanSubmitReady,
 } from "../vulkan.h";
-import { STAGE_COLOR_ATTACHMENT_OUTPUT } from "../conv";
+import { STAGE_COLOR_ATTACHMENT_OUTPUT } from "../constants";
 import { stampEnd } from "../frameTime";
 import { ResourceError, checked } from "../status";
 import { stop } from "../../types.ms";

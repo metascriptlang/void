@@ -3,6 +3,12 @@ import {
 	vulkanFormatOptimalFeatures,
 	vulkanTimestampValidBits,
 } from "../vulkan.h";
+import {
+	FORMAT_FEATURE_COLOR_ATTACHMENT,
+	FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND,
+	FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT,
+	FORMAT_FEATURE_FILTER_LINEAR,
+} from "../constants";
 import { formatInfo } from "../conv";
 import { AdapterLimit, adapterLimit } from "../limits";
 import {
@@ -20,10 +26,6 @@ import {
 import { natives } from "./device";
 
 const INT32_LIMIT: int64 = 2147483647;
-const FORMAT_FEATURE_COLOR_ATTACHMENT: uint32 = 0x80;
-const FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND: uint32 = 0x100;
-const FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT: uint32 = 0x200;
-const FORMAT_FEATURE_FILTER_LINEAR: uint32 = 0x1000;
 
 function capped(limit: AdapterLimit, ceiling: int64): int32 {
 	return Math.min(adapterLimit(limit), ceiling) as int32;

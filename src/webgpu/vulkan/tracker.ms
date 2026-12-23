@@ -1,11 +1,21 @@
-export const STAGE_TRANSFER: uint32 = 0x1000;
-export const ACCESS_TRANSFER_READ: uint32 = 0x800;
-export const LAYOUT_UNDEFINED: int32 = 0;
-export const LAYOUT_TRANSFER_SRC: int32 = 6;
+import {
+	ACCESS_SHADER_READ,
+	ACCESS_TRANSFER_READ,
+	LAYOUT_GENERAL,
+	LAYOUT_SHADER_READ_ONLY,
+	LAYOUT_TRANSFER_SRC,
+	LAYOUT_UNDEFINED,
+	STAGE_TRANSFER,
+} from "./constants";
+
+export {
+	ACCESS_TRANSFER_READ,
+	LAYOUT_TRANSFER_SRC,
+	LAYOUT_UNDEFINED,
+	STAGE_TRANSFER,
+} from "./constants";
+
 export const ALL_MIPS: int32 = -1;
-const LAYOUT_GENERAL: int32 = 1;
-const LAYOUT_SAMPLED: int32 = 5;
-const ACCESS_SAMPLED: uint32 = 0x20;
 
 export struct BufferRest {
 	stages: uint32;
@@ -287,7 +297,7 @@ export function sampleTexture(ref t: StateTracker, id: uint64, firstMip: int32, 
 		const write = t.writtenTextures[i];
 		if (write.id != id || write.mip < firstMip || write.mip >= firstMip + mipCount) { continue; }
 		if (write.pass == t.pass && write.layout != LAYOUT_GENERAL) { return false; }
-		readFromTexture(t, id, write.mip, rest, stages, ACCESS_SAMPLED, rest.layout);
+		readFromTexture(t, id, write.mip, rest, stages, ACCESS_SHADER_READ, rest.layout);
 		t.seenTextures.push({ id: id, mip: write.mip, stages: stages });
 	}
 	for (let i: int32 = 0; i < t.seenTextures.length; i++) {
@@ -295,8 +305,8 @@ export function sampleTexture(ref t: StateTracker, id: uint64, firstMip: int32, 
 		if (seen.id != id || seen.mip < firstMip || seen.mip >= firstMip + mipCount || (stages & ~seen.stages) == 0) { continue; }
 		t.sourceStages |= seen.stages;
 		t.targetStages |= stages;
-		t.sourceAccess |= ACCESS_SAMPLED;
-		t.targetAccess |= ACCESS_SAMPLED;
+		t.sourceAccess |= ACCESS_SHADER_READ;
+		t.targetAccess |= ACCESS_SHADER_READ;
 		t.seenTextures[i].stages |= stages;
 	}
 	return true;
@@ -350,7 +360,7 @@ export function endPassKeepingSampled(ref t: StateTracker): void {
 	let kept: Vec<TextureWrite> = [];
 	let settling: Vec<TextureWrite> = [];
 	for (const write of t.writtenTextures) {
-		if (write.rest.layout == LAYOUT_SAMPLED) { kept.push(write); } else { settling.push(write); }
+		if (write.rest.layout == LAYOUT_SHADER_READ_ONLY) { kept.push(write); } else { settling.push(write); }
 	}
 	t.writtenTextures = settling;
 	endPass(t);

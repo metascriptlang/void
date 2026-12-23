@@ -1,5 +1,6 @@
 import { vulkanDescriptorSetWrite } from "../vulkan.h";
-import { LAYOUT_GENERAL, LAYOUT_SHADER_READ_ONLY, samplingStages } from "../conv";
+import { LAYOUT_GENERAL, LAYOUT_SHADER_READ_ONLY } from "../constants";
+import { samplingStages } from "../conv";
 import { NO_SET, SetAllocation, allocateSet, deallocateSet } from "../descriptor";
 import { recordingSerial } from "../queue";
 import { ResourceError, checked } from "../status";

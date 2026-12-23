@@ -6,21 +6,17 @@ import {
 } from "../vulkan.h";
 import {
 	ACCESS_TRANSFER_WRITE,
-	FormatInfo,
 	IMAGE_CREATE_CUBE_COMPATIBLE,
 	IMAGE_TYPE_2D,
 	IMAGE_TYPE_3D,
 	LAYOUT_TRANSFER_DST,
-	cubeCompatible,
-	formatInfo,
-	has,
-	imageUsageFlags,
-	textureRest,
-} from "../conv";
+	STAGE_TRANSFER,
+} from "../constants";
+import { FormatInfo, cubeCompatible, formatInfo, has, imageUsageFlags, textureRest } from "../conv";
 import { MemoryKind } from "../memory";
 import { streamOpen } from "../queue";
 import { ResourceError, checked } from "../status";
-import { STAGE_TRANSFER, copyFromBuffer, forgetTexture, initTexture } from "../tracker";
+import { copyFromBuffer, forgetTexture, initTexture } from "../tracker";
 import { GPUTextureDescriptor, GPUTextureUsage, alignedToBlock, stop } from "../../types.ms";
 import { TextureRecord, put, textureRecords, vacate } from "../../pool.ms";
 import { flushTracker, queued } from "./barriers";

@@ -1,5 +1,6 @@
 import { vulkanViewCreate, vulkanViewDestroy } from "../vulkan.h";
-import { ASPECT_DEPTH, ASPECT_STENCIL, LAYOUT_SHADER_READ_ONLY, viewType } from "../conv";
+import { ASPECT_DEPTH, ASPECT_STENCIL, LAYOUT_SHADER_READ_ONLY } from "../constants";
+import { viewType } from "../conv";
 import { ResourceError, checked } from "../status";
 import { GPUTextureViewDescriptor } from "../../types.ms";
 import { ViewRecord, put, textureRecords, vacate, viewRecords } from "../../pool.ms";
