@@ -21,13 +21,17 @@ before(async () => {
 // A server whose files are `<name>-<version>`, with an ETag of the version.
 async function serving(use) {
 	const state = { version: 1, fault: 0, unsized: false, asked: [] };
+	const credentials = (request) => `${request.headers.authorization} ${request.headers["x-app"]}`;
+	const elsewhere = createServer((request, response) => { response.end(credentials(request)); });
+	await new Promise((listening) => elsewhere.listen(0, "127.0.0.1", listening));
 	const server = createServer((request, response) => {
 		const conditions = [request.headers["if-none-match"], request.headers["if-modified-since"]];
 		state.asked.push([request.url.slice(1), ...conditions.filter(Boolean)].join(" "));
 		if (state.fault) { response.statusCode = state.fault; response.end("fault"); return; }
 		if (request.url === "/silent" && state.asked.length < 2) return;
-		if (request.url === "/private") { response.end(`${request.headers.authorization} ${request.headers["x-app"]}`); return; }
-		if (request.url === "/privateMoved") { response.statusCode = 302; response.setHeader("location", "/private"); response.end(); return; }
+		if (request.url === "/private") { response.end(credentials(request)); return; }
+		const moved = { "/privateMoved": "/private", "/privateGone": `http://127.0.0.1:${elsewhere.address().port}/` }[request.url];
+		if (moved) { response.statusCode = 302; response.setHeader("location", moved); response.end(); return; }
 		const tag = `"v${state.version}"`;
 		response.setHeader("etag", tag);
 		response.setHeader("last-modified", "Tue, 22 Dec 2026 00:00:00 GMT");
@@ -48,6 +52,7 @@ async function serving(use) {
 		await use({ state, ask, kept, close });
 	} finally {
 		if (server.listening) await close();
+		elsewhere.close();
 		rmSync(kept, { recursive: true });
 	}
 }
@@ -119,13 +124,12 @@ test("prefetched files all arrive though nobody reads them, and a dropped load i
 	});
 });
 
-test("a request carries the app's headers and follows no redirect with them; a silent server is asked again", async () => {
+test("a request carries the app's headers through a redirect, its credentials only within the origin; a silent server is asked again", async () => {
 	await serving(async ({ state, ask }) => {
-		assert.deepEqual(await ask("silent private privateMoved"), [
-			"silent silent-1", "private Bearer token void",
-			"privateMoved failed: it redirects, and a native request with headers of its own follows no redirect",
+		assert.deepEqual(await ask("silent private privateMoved privateGone"), [
+			"silent silent-1", "private Bearer token void", "privateMoved Bearer token void", "privateGone undefined void",
 		]);
-		assert.deepEqual(state.asked, ["silent", "silent", "private", "privateMoved"]);
+		assert.deepEqual(state.asked, ["silent", "silent", "private", "privateMoved", "private", "privateGone"]);
 	});
 });
 

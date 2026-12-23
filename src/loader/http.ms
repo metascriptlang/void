@@ -76,7 +76,7 @@ when (!emcc && !js) {
 			if (lines.length > 0 && lines[0] != "") { setHeader(headers, "if-none-match", lines[0]); }
 			if (lines.length > 1 && lines[1] != "") { setHeader(headers, "if-modified-since", lines[1]); }
 		}
-		return { method: "GET", body: "", headers: headers, timeout: request.timeout, maxRedirects: request.headers == "" ? DEFAULT : 0 };
+		return { method: "GET", body: "", headers: headers, timeout: request.timeout, maxRedirects: DEFAULT };
 	}
 
 	// Without either header a body ends when the connection does, so one cut short looks whole
@@ -107,9 +107,6 @@ when (!emcc && !js) {
 		if (status == 304 || status > 499) {
 			const copy = keptCopy(kept);
 			if (copy !== null) { return copy; }
-		}
-		if (status > 299 && status < 400 && request.headers != "") {
-			return answered(status, "it redirects, and a native request with headers of its own follows no redirect", Buffer.alloc(0));
 		}
 		if (status < 200 || status > 299) { return answered(status, `HTTP ${status}`, Buffer.alloc(0)); }
 		const bytes = response.value.bytes;
