@@ -341,6 +341,10 @@ both layers share, and glTF decoding without the host bridge), `stops3d` (each `
 `tests/aborts3d` stops the program with that message) and `oracles3d` (`scripts/oracle.sh check`
 over every `tests/oracle/*.cases`).
 
+A change to `src/webgpu/vulkan/` runs `scripts/validateVulkan.sh`, which the gate leaves out because rtx has no
+Khronos validation layer installed: `VK_LAYER_PATH` names an unpacked copy. It is red without the layer and
+starts with a planted fault of each kind, because a run that loaded no layer counts no error and reads as clean.
+
 Both gates and `scripts/golden.sh` export `VOID_QUIET_WINDOW=1`: every window they open is
 invisible, takes no focus and puts no icon in the Dock. Every section header prints the seconds
 since the gate started (`=== 3. T2 — golden images === at N s`), so what a section costs is
