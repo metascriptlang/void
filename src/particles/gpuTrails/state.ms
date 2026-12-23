@@ -106,7 +106,8 @@ export function isRibbon(this trails: GpuTrails): boolean { return trails.shape.
 
 // The Program.ParticleVisual instances writeTrailsGpu may fill: the stream's capacity.
 export function segmentCapacity(this trails: GpuTrails): int32 {
-	return trails.shape.ribbons > 0 ? trails.capacity : trails.capacity * trails.shape.ringsEach * trails.shape.pointsEach;
+	if (trails.isRibbon()) { return trails.capacity; }
+	return trails.capacity * trails.shape.ringsEach * trails.shape.pointsEach;
 }
 
 // The indirect draw of what writeTrailsGpu wrote: vertex count, instance count, first vertex and first

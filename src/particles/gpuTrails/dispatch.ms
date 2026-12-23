@@ -15,7 +15,7 @@ import { ribbonWalkCs, ribbonWriteCs } from "./ribbons";
 import { trailBeginCs, trailWriteCs } from "./segments";
 import {
 	GpuTrails, SLOTS, SLOT_COLUMNS, SLOT_COUNTERS, SLOT_INSTANCES, SLOT_ORDER, SLOT_RECORD,
-	SLOT_SEEDS,
+	SLOT_SEEDS, isRibbon,
 } from "./state";
 
 const TRAIL_WORKGROUP: int32 = 64;
@@ -44,7 +44,7 @@ function bound(trails: GpuTrails, sim: GpuSimState): uint32[SLOTS] {
 // Records the points of the step stepGpu just ran over `dt` seconds, moved by `place` into the space
 // they are kept in, in a compute pass of its own; call it after every step. Ribbons keep no points.
 export function recordTrailsGpu(trails: GpuTrails, sim: GpuSimState, dt: float32, place: Mat4): void {
-	if (trails.shape.ribbons > 0) { return; }
+	if (trails.isRibbon()) { return; }
 	let params = trails.params;
 	params.counts.x = sim.stride as float32;
 	params.step.x = dt;
@@ -102,7 +102,7 @@ export function writeTrailsGpu(
 	beginComputePass();
 	apply(trailBeginProgram, params, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);
-	if (trails.shape.ribbons > 0) {
+	if (trails.isRibbon()) {
 		apply(ribbonWalkProgram, params, resources[0..SLOTS]);
 		computeDispatch(trails.shape.ribbons, 1, 1);
 		apply(ribbonWriteProgram, params, resources[0..SLOTS]);
