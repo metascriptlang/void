@@ -731,7 +731,7 @@ function drawKeptList(
 	culls: ItemCulls,
 	resident: ResidentRows,
 ): void {
-	if (resident.buffer == 0 || resident.capacity < (culls.rows.length as int32)) {
+	if (resident.capacity < (culls.rows.length as int32)) {
 		console.log(`void3d: ${culls.rows.length} cull rows and ${resident.capacity} kept rows; ` +
 			"prepareFrame uploads every row before the lists draw");
 		unreachable;

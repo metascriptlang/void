@@ -21,6 +21,7 @@
 // expect renderer.closed.beginFrame: void3d: beginFrame on a renderer that was closed
 // expect renderer.closed.drawPassLists: void3d: drawPassLists on a renderer that was closed
 // expect renderer.closed.drawPhase: void3d: drawPhase on a renderer that was closed
+// expect renderer.keptRows.notUploaded: void3d: 1 cull rows and 0 kept rows; prepareFrame uploads every row before the lists draw
 // expect renderer.closed.phaseCount: void3d: phaseCount on a renderer that was closed
 // expect renderer.closed.drawScreen: void3d: drawScreen on a renderer that was closed
 // expect renderer.closed.closeRenderer: void3d: closeRenderer on a renderer that was closed
@@ -67,7 +68,7 @@
 // expect outline.uniformBudget: void3d: setOutlineBlend needs FORWARD_OUTLINE_PASS_UNIFORM_LENGTH
 import { argv } from "std/process";
 import { gfxSetup } from "../../../src/host/gpu";
-import { Vec4 } from "../../../src/math/math3d";
+import { Vec4, identity } from "../../../src/math/math3d";
 import { SWAPCHAIN_LAYOUT, beginScreenPass } from "../../../src/gpu/target";
 import { PixelFormat } from "../../../src/gpu/door";
 import {
@@ -88,6 +89,7 @@ import {
 	addMesh,
 	closeContext,
 } from "../../../src/void3d/draw";
+import { ItemCulls, writeItemCull } from "../../../src/void3d/itemCull";
 import { Scene3D, closeScene } from "../../../src/void3d/scene";
 import {
 	AnimationClock,
@@ -488,6 +490,18 @@ function passOpenCase(name: string, context: DrawContext): boolean {
 		let forward: ForwardRenderer = forwardOn(context);
 		beginScreenPass(BLACK);
 		closeForward(forward);
+	} else if (name == "renderer.keptRows.notUploaded") {
+		let core: Renderer = coreOn(context);
+		let culls: ItemCulls = ItemCulls.create();
+		culls.writeItemCull(0, {
+			mesh: { store: 1, index: 0, generation: 1 },
+			material: { store: 1, index: 0, generation: 1 },
+			world: identity(),
+		}, []);
+		core.frameCulls = culls;
+		const none: Vec<DrawItem> = [];
+		beginScreenPass(BLACK);
+		drawPhase(core, Phase.Opaque, none, SWAPCHAIN_LAYOUT);
 	} else if (name == "forward.insideScreen.prepareFrame") {
 		let forward: ForwardRenderer = forwardOn(context);
 		let items: Vec<DrawItem> = [];

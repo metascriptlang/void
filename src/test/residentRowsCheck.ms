@@ -1,8 +1,8 @@
 // The kept rows on the GPU (residentRows.ms) against the cull rows they copy, read back on the
-// dummy device after sparse, idle, whole and grown uploads.
+// dummy device after sparse, idle, whole and grown uploads, and a frame of a scene without rows.
 
 import { translation, rotationY } from "../math/math3d";
-import { DrawItem, MESH_INSTANCE_STRIDE } from "../void3d/draw";
+import { DrawContext, DrawItem, MESH_INSTANCE_STRIDE } from "../void3d/draw";
 import { MeshData } from "../void3d/meshData";
 import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { ResidentRows, uploadResidentRows } from "../void3d/residentRows";
@@ -12,6 +12,9 @@ when (voidDummy) {
 		DOOR_BUFFER_STORAGE, doorMakeBufferOf, doorReadBuffer, doorSetup, doorShutdown,
 	} from "../gpu/doorGpu.ms";
 	import { destroyBuffer } from "../gpu/draw";
+	import { LIGHT_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH } from "../void3d/gpu3d";
+	import { Scene3D, refresh } from "../void3d/scene";
+	import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, prepareFrame } from "../void3d/forwardRenderer";
 
 	const ROW_BYTES: int32 = MESH_INSTANCE_STRIDE * 4;
 
@@ -64,6 +67,21 @@ when (voidDummy) {
 		assert uploadResidentRows(resident, culls) == (5000 * ROW_BYTES) as int64;
 		assert resident.capacity >= 5000;
 		assert keptMatches(resident, culls);
+		doorShutdown();
+	}
+
+	test "a scene with no items prepares and draws with its rows given" {
+		doorSetup(null, null, 2, 0, 1);
+		const context = DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH);
+		const scene = Scene3D.create(context);
+		const made = ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
+		if (!made.ok) { console.error("create: " + made.error.toString()); unreachable; }
+		let items: Vec<DrawItem> = [];
+		assert refresh(scene, items) == 0;
+		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		const drawn = prepareFrame(made.value, items, camera, lights, 64, 64, scene.itemCulls);
+		assert drawn.ok && drawn.value == 0;
 		doorShutdown();
 	}
 }
