@@ -11,7 +11,7 @@ const GAP: float32 = 10.0;
 const EDGE: float32 = 3.0;
 const PANEL_W: float32 = 300.0;
 const PANEL_H: float32 = 180.0;
-const BAR_SLOTS: int32 = 10 as int32;
+const BAR_SLOTS: int32 = 10;
 
 const TILE_OFF: Color = rgba(0.18, 0.21, 0.28, 1.0);
 const TILE_ON: Color = rgba(0.95, 0.72, 0.25, 1.0);
@@ -29,33 +29,24 @@ export interface BoardState {
 
 export function boardState(cols: int32, rows: int32): BoardState {
 	const lit: boolean[] = [];
-	for (let i: int32 = 0 as int32; i < cols * rows; i++) lit.push(false);
+	for (let i = 0; i < cols * rows; i++) { lit.push(false); }
 	return { cols, rows, lit, tiles: [], edges: [], tileW: 0.0, tileH: 0.0 };
 }
 
 export function boardScene(b: BoardState): Scene2D {
 	const s = Scene2D.create(rgba(0.07, 0.08, 0.11, 1.0));
-	for (let i: int32 = 0 as int32; i < b.cols * b.rows; i++) {
-		const t = s.rect(1.0, 1.0, TILE_OFF);
-		b.tiles.push(t);
-		s.add(t);
-	}
-	for (let i = 0; i < 4; i++) {
-		const e = s.rect(1.0, 1.0, EDGE_COLOR);
-		b.edges.push(e);
-		s.add(e);
-	}
+	for (let i = 0; i < b.cols * b.rows; i++) { b.tiles.push(s.add(s.rect(1.0, 1.0, TILE_OFF))); }
+	for (let i = 0; i < 4; i++) { b.edges.push(s.add(s.rect(1.0, 1.0, EDGE_COLOR))); }
 	return s;
 }
 
 export function layoutBoard(b: BoardState, w: float32, h: float32): void {
 	b.tileW = (w - 2.0 * MARGIN - ((b.cols - 1) as float32) * GAP) / (b.cols as float32);
 	b.tileH = (h - 2.0 * MARGIN - ((b.rows - 1) as float32) * GAP) / (b.rows as float32);
-	for (let i: int32 = 0 as int32; i < b.cols * b.rows; i++) {
-		const t = b.tiles[i];
-		const col: int32 = i % b.cols;
-		const row: int32 = (i / b.cols) as int32;
-		t.at(MARGIN + (col as float32) * (b.tileW + GAP), MARGIN + (row as float32) * (b.tileH + GAP));
+	for (let i = 0; i < b.cols * b.rows; i++) {
+		const x = MARGIN + ((i % b.cols) as float32) * (b.tileW + GAP);
+		const y = MARGIN + ((i / b.cols) as float32) * (b.tileH + GAP);
+		const t = b.tiles[i].at(x, y);
 		t.setSize(Math.max(b.tileW, 0.0), Math.max(b.tileH, 0.0));
 		t.setColor(b.lit[i] ? TILE_ON : TILE_OFF);
 	}
@@ -70,16 +61,16 @@ function placeEdge(e: NodeRef, x: float32, y: float32, w: float32, h: float32): 
 }
 
 export function toggleTileAt(b: BoardState, x: float32, y: float32): boolean {
-	if (b.tileW <= 0.0 || b.tileH <= 0.0) return false;
-	const cx: float32 = x - MARGIN;
-	const cy: float32 = y - MARGIN;
-	if (cx < 0.0 || cy < 0.0) return false;
-	const col: int32 = (cx / (b.tileW + GAP)) as int32;
-	const row: int32 = (cy / (b.tileH + GAP)) as int32;
-	if (col >= b.cols || row >= b.rows) return false;
-	if (cx - (col as float32) * (b.tileW + GAP) > b.tileW) return false;
-	if (cy - (row as float32) * (b.tileH + GAP) > b.tileH) return false;
-	const i: int32 = row * b.cols + col;
+	if (b.tileW <= 0.0 || b.tileH <= 0.0) { return false; }
+	const cx = x - MARGIN;
+	const cy = y - MARGIN;
+	if (cx < 0.0 || cy < 0.0) { return false; }
+	const col = (cx / (b.tileW + GAP)) as int32;
+	const row = (cy / (b.tileH + GAP)) as int32;
+	if (col >= b.cols || row >= b.rows) { return false; }
+	if (cx - (col as float32) * (b.tileW + GAP) > b.tileW) { return false; }
+	if (cy - (row as float32) * (b.tileH + GAP) > b.tileH) { return false; }
+	const i = row * b.cols + col;
 	b.lit[i] = !b.lit[i];
 	return true;
 }
@@ -96,15 +87,15 @@ export interface OverlayState {
 export function overlayState(): OverlayState {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 0.0));
 	return {
-		scene: s, clicks: 0 as int32, x: 0.0, y: 0.0,
+		scene: s, clicks: 0, x: 0.0, y: 0.0,
 		panel: s.rect(PANEL_W, PANEL_H, rgba(0.85, 0.30, 0.40, 0.92)), bars: [],
 	};
 }
 
 export function overlayScene(o: OverlayState): Scene2D {
 	const s = o.scene;
-	const barW: float32 = (PANEL_W - 2.0 * GAP) / (BAR_SLOTS as float32);
-	for (let i: int32 = 0 as int32; i < BAR_SLOTS; i++) {
+	const barW = (PANEL_W - 2.0 * GAP) / (BAR_SLOTS as float32);
+	for (let i = 0; i < BAR_SLOTS; i++) {
 		const bar = s.rect(barW - 4.0, PANEL_H - 2.0 * GAP, rgba(1.0, 1.0, 1.0, 0.9))
 			.at(GAP + (i as float32) * barW, GAP);
 		o.bars.push(bar);
@@ -118,8 +109,8 @@ export function layoutOverlay(o: OverlayState, w: float32, h: float32): void {
 	o.x = w - PANEL_W - MARGIN;
 	o.y = MARGIN;
 	o.panel.at(o.x, o.y);
-	const shown: int32 = o.clicks % (BAR_SLOTS + 1);
-	for (let i: int32 = 0 as int32; i < BAR_SLOTS; i++) o.bars[i].setVisible(i < shown);
+	const shown = o.clicks % (BAR_SLOTS + 1);
+	for (let i = 0; i < BAR_SLOTS; i++) { o.bars[i].setVisible(i < shown); }
 }
 
 export function overlayHit(o: OverlayState, x: float32, y: float32): boolean {
@@ -127,5 +118,5 @@ export function overlayHit(o: OverlayState, x: float32, y: float32): boolean {
 }
 
 export function bumpOverlay(o: OverlayState): void {
-	o.clicks = o.clicks + (1 as int32);
+	o.clicks++;
 }

@@ -18,12 +18,23 @@ import { asView } from "../gpu/texture";
 when (webgl2) {
 	import { doorReadTexture } from "../gpu/doorGpu.ms";
 	import { sizeOnDevice } from "../gpu/texture";
+
+	// Whether the texel is bright in the channel `high` and dark in `low`.
+	function texelShows(image: uint32, x: int32, y: int32, high: int32, low: int32): boolean {
+		let texel: Vec<uint8> = new Array(4);
+		return doorReadTexture(image, x, y, 1, 1, texel) == 1 && texel[high] > 200 &&
+			texel[low] < 50;
+	}
 }
+
+const RED: int32 = 0;
+const GREEN: int32 = 1;
+const BLUE: int32 = 2;
 
 let clear: Vec<float32> = [0.1, 0.4];
 
 function init(): void {
-	if (clear.length == 2) clear.push(0.9);
+	if (clear.length == 2) { clear.push(0.9); }
 	measureText();
 	showPictures();
 }
@@ -40,12 +51,9 @@ async function showPictures(): Promise<void> {
 	let shown = texture.asView() != 0 && texture.width == 20000;
 	when (webgl2) {
 		const held = sizeOnDevice(wide.width, wide.height);
-		let first: Vec<uint8> = new Array(4);
-		let last: Vec<uint8> = new Array(4);
-		let under: Vec<uint8> = new Array(4);
-		shown = shown && doorReadTexture(texture.image, 0, 0, 1, 1, first) == 1 && first[0] > 200 && first[2] < 50 &&
-			doorReadTexture(texture.image, held.width - 1, 0, 1, 1, last) == 1 && last[2] > 200 && last[0] < 50 &&
-			doorReadTexture(texture.image, 0, held.height - 1, 1, 1, under) == 1 && under[1] > 200 && under[0] < 50;
+		shown = shown && texelShows(texture.image, 0, 0, RED, BLUE) &&
+			texelShows(texture.image, held.width - 1, 0, BLUE, RED) &&
+			texelShows(texture.image, 0, held.height - 1, GREEN, RED);
 	}
 	console.log(`views: wide picture shown ${shown}`);
 	console.log(`views: phone picture shown ${phone.width == 16 && phone.height == 24}`);
