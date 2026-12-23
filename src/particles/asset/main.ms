@@ -1,4 +1,4 @@
-import { Transform, Vec3, vec3 } from "../../math/math3d";
+import { Vec3, vec3 } from "../../math/math3d";
 import { constantColor, constantCurve, MinMaxCurve, MinMaxGradient, WHITE } from "../curve";
 import { one, Range, unitRange, zero } from "./values";
 
