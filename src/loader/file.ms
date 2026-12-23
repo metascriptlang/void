@@ -130,7 +130,7 @@ when (emcc) {
 		// The version a server names for a file of this page's own origin: asked for with each call and
 		// answered by a later one, "?" until then.
 		export function sourceStamp(url: string): string | null {
-			const stamp = voidFileStamp(resolver(url)) as string;
+			const stamp = voidFileStamp(resolvedUrl(url)) as string;
 			return stamp == "?" ? null : stamp;
 		}
 	}
@@ -143,7 +143,7 @@ when (emcc) {
 			super(url);
 			when (voidLiveAssets) { noteRead(url); }
 			const revalidate = takeOutdated(url);
-			const source = resolver(url);
+			const source = resolvedUrl(url);
 			const request = requestLines(source);
 			this.source = voidFileStart(source, queued ? 1 : 0, PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, revalidate ? 1 : 0,
 				request.headers, request.credentials, request.timeout);
@@ -300,7 +300,7 @@ when (emcc) {
 			from "((url) => { const stamps = globalThis.voidStamps ??= new Map(); if (new URL(url, location.href).origin !== location.origin || !/^http/.test(new URL(url, location.href).protocol)) return '?'; let known = stamps.get(url); if (!known) stamps.set(url, known = { value: '?', asking: false }); if (!known.asking) { known.asking = true; fetch(url, { method: 'HEAD', cache: 'no-store' }).then((r) => { known.value = r.ok ? [r.headers.get('etag'), r.headers.get('last-modified'), r.headers.get('content-length')].join('|') : (r.status === 404 ? '' : '?'); }, () => {}).finally(() => { known.asking = false; }); } return known.value; })(#)";
 
 		export function sourceStamp(url: string): string | null {
-			const stamp = pageStamp(resolver(url));
+			const stamp = pageStamp(resolvedUrl(url));
 			return stamp == "?" ? null : stamp;
 		}
 	}
@@ -317,7 +317,7 @@ when (emcc) {
 		constructor(url: string, queued: boolean) {
 			super(url);
 			when (voidLiveAssets) { noteRead(url); }
-			this.source = resolver(url);
+			this.source = resolvedUrl(url);
 			this.request = requestLines(this.source);
 			this.cache = takeOutdated(url) ? "no-cache" : "default";
 			if (queued) { waiting.push(this); pump(); } else { run(this); }
@@ -498,6 +498,12 @@ when (emcc) {
 		openRemote = open;
 	}
 
+	// Null when the app turned no source of remote files on.
+	function openRemoteFile(url: string, queued: boolean, revalidate: boolean): RemoteFile | null {
+		const open = openRemote;
+		return open === null ? null : open(url, queued, revalidate, requestLines(url));
+	}
+
 	let shippedReader: ((name: string) => Result<Buffer, string>) | null = null;
 
 	// Reads the files an Android app ships, which stay inside its APK with no path: an Ion app passes
@@ -508,12 +514,18 @@ when (emcc) {
 		shippedReader = read;
 	}
 
+	function readShippedFile(name: string): Result<Buffer, string> {
+		const read = shippedReader;
+		const missing = "a file of the APK needs readShippedFilesWith, such as Ion's readResource";
+		return read === null ? Result.err(missing) : read(name);
+	}
+
 	when (hcr || voidLiveAssets) {
 		import { changeStamp } from "std/fs";
 		import { noteRead } from "./live";
 
 		export function sourceStamp(url: string): string | null {
-			const source = resolver(url);
+			const source = resolvedUrl(url);
 			return source.includes(":") && !source.startsWith("file://") ? null : changeStamp(localPath(source));
 		}
 	}
@@ -526,27 +538,26 @@ when (emcc) {
 			super(url);
 			when (hcr || voidLiveAssets) { noteRead(url); }
 			const revalidate = takeOutdated(url);
-			const source = resolver(url);
+			const source = resolvedUrl(url);
 			if (source.startsWith("http://") || source.startsWith("https://")) {
-				const open = openRemote;
-				if (open === null) {
+				this.remote = openRemoteFile(source, queued, revalidate);
+				if (this.remote === null) {
 					this.fail("call useHttpFiles (loader/http.ms) to load from a server");
-				} else {
-					this.remote = open(source, queued, revalidate, requestLines(source));
 				}
 				return;
 			}
 			const found = bytesInMemory(source);
 			if (found === null) {
 				when (android) {
-					if (!localPath(source).startsWith("/")) { this.readShipped(localPath(source)); return; }
+					if (!localPath(source).startsWith("/")) {
+						this.take(readShippedFile(localPath(source)));
+						return;
+					}
 				}
 				this.remote = new LocalFile(localPath(source));
 				return;
 			}
-			if (!found.ok) { this.fail(found.error); return; }
-			this.read = found.value;
-			this.state = LoadState.Ready;
+			this.take(found);
 		}
 
 		settle(): void {
@@ -580,10 +591,7 @@ when (emcc) {
 			this.state = LoadState.Failed;
 		}
 
-		private readShipped(name: string): void {
-			const read = shippedReader;
-			if (read === null) { this.fail("a file of the APK needs readShippedFilesWith, such as Ion's readResource"); return; }
-			const found = read(name);
+		private take(found: Result<Buffer, string>): void {
 			if (!found.ok) { this.fail(found.error); return; }
 			this.read = found.value;
 			this.state = LoadState.Ready;
