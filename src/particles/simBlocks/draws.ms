@@ -1,0 +1,34 @@
+// T0's draws of the values both targets read.
+export const DRAW_LIFETIME: uint32 = 1;
+export const DRAW_SPEED: uint32 = 2;
+export const DRAW_SIZE: uint32 = 3;
+export const DRAW_SIZE_Y: uint32 = 4;
+export const DRAW_SIZE_Z: uint32 = 5;
+export const DRAW_COLOR: uint32 = 10;
+export const DRAW_COLOR_LIFE: uint32 = 17;
+export const DRAW_SIZE_LIFE: uint32 = 19;
+export const DRAW_TURBULENCE: uint32 = 39;
+export const DRAW_FORCE: uint32 = 15;
+export const DRAW_VELOCITY: uint32 = 12;
+export const DRAW_LIMIT: uint32 = 13;
+export const DRAW_COLOR_SPEED: uint32 = 18;
+export const DRAW_SIZE_SPEED: uint32 = 20;
+export const DRAW_ROTATION: uint32 = 6;
+export const DRAW_ROTATION_Y: uint32 = 7;
+export const DRAW_ROTATION_Z: uint32 = 8;
+export const DRAW_FLIP: uint32 = 9;
+export const DRAW_GRAVITY: uint32 = 11;
+export const DRAW_INHERIT: uint32 = 14;
+export const DRAW_NOISE: uint32 = 16;
+export const DRAW_ROTATION_LIFE: uint32 = 21;
+export const DRAW_ROTATION_SPEED: uint32 = 22;
+export const DRAW_FRAME: uint32 = 23;
+export const DRAW_START_FRAME: uint32 = 24;
+export const DRAW_ROW: uint32 = 25;
+export const DRAW_LIFETIME_SPEED: uint32 = 27;
+export const DRAW_BIRTH: uint32 = 29;
+export const DRAW_SUB_EMITTER: uint32 = 30;
+export const DRAW_BURST_COUNT: uint32 = 43;
+// The renderer's and the texture sheet's flip proportions.
+export const DRAW_FLIP_U: uint32 = 31;
+export const DRAW_FLIP_V: uint32 = 32;
