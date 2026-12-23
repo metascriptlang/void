@@ -4,7 +4,7 @@
 // which must abort (`msc build integration` checks the exit status).
 
 import {
-	embedRegister, viewCreate, viewResize, viewFrame, viewSwapChain, currentView,
+	embedRegister, viewCreate, viewResize, viewReady, viewFrame, viewSwapChain, currentView,
 	fbWidth, fbHeight, dpiScale, gfxSetup, ViewId, ViewInvalid,
 } from "../../src/host/gpu";
 import { setup2d } from "../../src/void2d/draw";
@@ -27,6 +27,7 @@ import {
 
 const PRESENTED_BUFFER: int32 = 1 as int32;
 const TOLERANCE: int64 = 3 as int64;
+const READY_WITHIN_MS: float64 = 2000.0;
 
 const EDGE_RGB: int64 = 0x4DCCF2 as int64;
 const BOARD_RGB: int64 = 0x12141C as int64;
@@ -100,6 +101,12 @@ function expectAlpha(slot: int32, x: int32, y: int32, low: int64, high: int64, w
 	check(a >= low && a <= high, `${what}: alpha at (${x}, ${y}) is ${a}, expected ${low}..${high}`);
 }
 
+function awaitReady(view: ViewId, what: string): void {
+	const asked: float64 = performance.now();
+	while (!viewReady(view) && performance.now() - asked < READY_WITHIN_MS) {}
+	check(viewReady(view), `${what}: the view took no frame within ${READY_WITHIN_MS} ms`);
+}
+
 function drawAndGrab(
 	view: ViewId,
 	slot: int32,
@@ -108,6 +115,7 @@ function drawAndGrab(
 	scale: float32,
 	what: string,
 ): void {
+	awaitReady(view, what);
 	check(viewFrame(view), `${what}: viewFrame returned false`);
 	check(_seenView === view, `${what}: the frame closure saw view ${_seenView}`);
 	check(_seenW === w && _seenH === h,
