@@ -20,10 +20,13 @@ export function gpuTargetOf(sys: ParticleSystem): GpuSimState {
 	return targets[sys.gpuSim].sim;
 }
 
-function drawViewOf(sys: ParticleSystem, eye: Vec3, forward: Vec3, seen: Seen = everything()): DrawView {
+function drawViewOf(
+	sys: ParticleSystem, eye: Vec3, forward: Vec3, sink seen: Seen = everything(),
+): DrawView {
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	return {
-		sort: sys.asset.renderer.sortMode, eye, forward, toWorld: axisRows(local ? sys.world : identity()), seen,
+		sort: sys.asset.renderer.sortMode, eye, forward,
+		toWorld: axisRows(local ? sys.world : identity()), seen,
 	};
 }
 
