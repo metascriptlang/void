@@ -554,6 +554,8 @@ export function sceneRows(): SceneRow[] {
 			steps: 0, demo: false },
 		{ name: "text/runSizes", phase: "9d", width: 320, height: 180, dpi: 1.25,
 			steps: 0, demo: false },
+		{ name: "prim/outlines", phase: "9d", width: 320, height: 250, dpi: 1.25,
+			steps: 0, demo: false },
 	];
 }
 
@@ -574,7 +576,7 @@ export function sceneDrawCounts(): int32[] {
 		1, 1, 1, 2, 1, 2, 1, 2, 1, 2,
 		8, 6,
 		5, 2,
-		3, 4, 4, 2, 5, 1, 2, 2, 1,
+		3, 4, 4, 2, 5, 1, 2, 2, 1, 1,
 	];
 }
 
@@ -590,7 +592,7 @@ export function sceneRenderTargetCounts(): int32[] {
 		0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
 		0, 19,
 		0, 8,
-		6, 0, 0, 2, 0, 0, 12, 0, 0,
+		6, 0, 0, 2, 0, 0, 12, 0, 0, 0,
 	];
 }
 

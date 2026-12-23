@@ -565,6 +565,32 @@ function primDashedBorder(): Scene2D {
 	return s;
 }
 
+// Large boxes with an edge and no fill, over colours that show anything drawn inside them.
+function primOutlines(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const clear = rgba(0.0, 0.0, 0.0, 0.0);
+	s.add(s.rect(256.0, 200.0, rgba(1.0, 1.0, 1.0, 1.0))).setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(0.0), BorderWidths.uniform(0.0), clear,
+	).checkerFill(rgba(0.20, 0.34, 0.52, 1.0), rgba(0.42, 0.24, 0.62, 1.0), 9.0));
+	s.add(s.rect(230.0, 170.0, clear).at(12.3, 10.6)).setBoxStyle(BoxStyle.create(
+		{ topLeft: 10.0, topRight: 24.0, bottomRight: 40.0, bottomLeft: 0.0 },
+		{ left: 1.0, top: 2.0, right: 3.0, bottom: 4.0 },
+		rgba(0.98, 0.65, 0.24, 0.7),
+	));
+	s.add(s.rect(200.0, 146.0, clear).at(28.0, 24.0)).setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(14.0), BorderWidths.uniform(3.0), rgba(0.94, 0.96, 1.0, 1.0),
+	).dashed());
+	const clip = s.mask(150.0, 140.0).at(60.0, 34.0);
+	clip.addChild(s.rect(220.0, 130.0, clear).at(-30.0, 20.0).setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(8.0), BorderWidths.uniform(2.0), rgba(0.30, 0.92, 0.48, 1.0),
+	)));
+	s.add(clip);
+	s.add(s.rect(300.0, 110.0, clear).at(-60.0, 72.0)).setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(30.0), BorderWidths.uniform(1.0), rgba(1.0, 0.3, 0.3, 1.0),
+	));
+	return s;
+}
+
 function primCardWithLabel(): Scene2D {
 	const s = Scene2D.create(DARK);
 	const card = s.rect(220.0, 96.0, rgba(0.20, 0.34, 0.52, 0.92)).at(56.0, 66.0);
@@ -2855,5 +2881,6 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "shader/filterReach", build: shaderFilterReachScene },
 		{ name: "order/openingFill", build: orderOpeningFill },
 		{ name: "text/runSizes", build: textRunSizes },
+		{ name: "prim/outlines", build: primOutlines },
 	];
 }
