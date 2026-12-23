@@ -165,10 +165,7 @@ function springStep(
 	return [eydt * (j0 + j1 * dt) + goal, eydt * (velocity - j1 * halfDamping * dt)];
 }
 
-function refreshTriangle(ref space: AnimationBlendSpace2D): void {
-	if (space.triangles.length < 1 || space.current != -1) { return; }
-	const px: float64 = space.xSmoothed;
-	const py: float64 = space.ySmoothed;
+function enterTriangle(ref space: AnimationBlendSpace2D, px: float64, py: float64): boolean {
 	for (let index = 0; index < space.triangles.length; index++) {
 		const t = space.triangles[index];
 		const ax: float64 = space.pointX[t.a]; const ay: float64 = space.pointY[t.a];
@@ -182,48 +179,51 @@ function refreshTriangle(ref space: AnimationBlendSpace2D): void {
 			space.weights[0] = 1.0 - s - u;
 			space.weights[1] = s;
 			space.weights[2] = u;
-			break;
+			return true;
 		}
 	}
-	if (space.current == -1) {
-		let closestSquared: float64 = Infinity;
-		let closestX: float64 = 0.0;
-		let closestY: float64 = 0.0;
-		for (let index = 0; index < space.triangles.length; index++) {
-			const corners: int32[3] = [
-				space.triangles[index].a,
-				space.triangles[index].b,
-				space.triangles[index].c,
-			];
-			for (let i = 0; i < 3; i++) {
-				const next: int32 = (i + 1) % 3;
-				const x1: float64 = space.pointX[corners[i]];
-				const y1: float64 = space.pointY[corners[i]];
-				const dx: float64 = space.pointX[corners[next]] - x1;
-				const dy: float64 = space.pointY[corners[next]] - y1;
-				const k: float64 = Math.min(1.0, Math.max(
-					0.0, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
-				const mx: float64 = dx * k + x1 - px;
-				const my: float64 = dy * k + y1 - py;
-				if (mx * mx + my * my < closestSquared) {
-					closestSquared = mx * mx + my * my;
-					space.current = index as int32;
-					closestX = mx;
-					closestY = my;
-					space.weights[i] = 1.0 - k;
-					space.weights[next] = k;
-					space.weights[(i + 2) % 3] = 0.0;
-				}
+	return false;
+}
+
+function takeClosestEdge(ref space: AnimationBlendSpace2D, px: float64, py: float64): void {
+	let closestSquared: float64 = Infinity;
+	let closestX: float64 = 0.0;
+	let closestY: float64 = 0.0;
+	for (let index = 0; index < space.triangles.length; index++) {
+		const corners: int32[3] = [
+			space.triangles[index].a,
+			space.triangles[index].b,
+			space.triangles[index].c,
+		];
+		for (let i = 0; i < 3; i++) {
+			const next: int32 = (i + 1) % 3;
+			const x1: float64 = space.pointX[corners[i]];
+			const y1: float64 = space.pointY[corners[i]];
+			const dx: float64 = space.pointX[corners[next]] - x1;
+			const dy: float64 = space.pointY[corners[next]] - y1;
+			const k: float64 = Math.min(1.0, Math.max(
+				0.0, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
+			const mx: float64 = dx * k + x1 - px;
+			const my: float64 = dy * k + y1 - py;
+			if (mx * mx + my * my < closestSquared) {
+				closestSquared = mx * mx + my * my;
+				space.current = index as int32;
+				closestX = mx;
+				closestY = my;
+				space.weights[i] = 1.0 - k;
+				space.weights[next] = k;
+				space.weights[(i + 2) % 3] = 0.0;
 			}
 		}
-		closestX += px;
-		closestY += py;
-		const epsilon: float64 = 1e-10;
-		space.outsideSpeedScale = (Math.sqrt(px * px + py * py) + epsilon) /
-			(Math.sqrt(closestX * closestX + closestY * closestY) + epsilon);
-	} else {
-		space.outsideSpeedScale = 1.0;
 	}
+	closestX += px;
+	closestY += py;
+	const epsilon: float64 = 1e-10;
+	space.outsideSpeedScale = (Math.sqrt(px * px + py * py) + epsilon) /
+		(Math.sqrt(closestX * closestX + closestY * closestY) + epsilon);
+}
+
+function measureBlendLength(ref space: AnimationBlendSpace2D): void {
 	const corners: int32[3] = [
 		space.triangles[space.current].a,
 		space.triangles[space.current].b,
@@ -243,6 +243,18 @@ function refreshTriangle(ref space: AnimationBlendSpace2D): void {
 				space.sides[corners[i]].clip.seconds * (space.weights[i] + unsyncedWeight);
 		}
 	}
+}
+
+function refreshTriangle(ref space: AnimationBlendSpace2D): void {
+	if (space.triangles.length < 1 || space.current != -1) { return; }
+	const px: float64 = space.xSmoothed;
+	const py: float64 = space.ySmoothed;
+	if (enterTriangle(space, px, py)) {
+		space.outsideSpeedScale = 1.0;
+	} else {
+		takeClosestEdge(space, px, py);
+	}
+	measureBlendLength(space);
 }
 
 export function advanceBlendSpace(

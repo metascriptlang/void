@@ -30,9 +30,12 @@ export function decodeMeshopt(
 		MeshoptMode.Indices => decodeSequence(source, target, count, stride),
 	};
 	if (!decoded.ok) { return decoded; }
-	if (filter == MeshoptFilter.Octahedral) { filterOctahedral(target, count, stride); }
-	else if (filter == MeshoptFilter.Quaternion) { filterQuaternion(target, count); }
-	else if (filter == MeshoptFilter.Exponential) { filterExponential(target, count, stride); }
-	else if (filter == MeshoptFilter.Color) { filterColor(target, count, stride); }
+	match (filter) {
+		MeshoptFilter.None => {},
+		MeshoptFilter.Octahedral => { filterOctahedral(target, count, stride); },
+		MeshoptFilter.Quaternion => { filterQuaternion(target, count); },
+		MeshoptFilter.Exponential => { filterExponential(target, count, stride); },
+		MeshoptFilter.Color => { filterColor(target, count, stride); },
+	}
 	return Result.ok(null);
 }
