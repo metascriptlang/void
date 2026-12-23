@@ -252,7 +252,6 @@ let columnsPipeline: uint32 = 0;
 let rowPipeline: uint32 = 0;
 let corners: uint32 = 0;
 let indices: uint32 = 0;
-let counterBytes: Vec<uint8> = new Array(COUNTERS * 4);
 const vertexParams: VertexParams = {
 	viewProj: mat4x4f(vec4f(0.3, 0, 0, 0), vec4f(0, 0.53, 0, 0), vec4f(0, 0, 0.1, 0), vec4f(0, 0, 0.5, 1)),
 	cameraRight: vec4f(1, 0, 0, 0), cameraUp: vec4f(0, 1, 0, 0), cameraPosition: vec4f(0, 0, 0, 1),
@@ -347,6 +346,7 @@ function drawGpu(arms: Vec<GpuArm>): void {
 }
 
 function finish(buffer: uint32): void {
+	let counterBytes: Vec<uint8> = new Array(COUNTERS * 4);
 	doorSubmitFrame();
 	if (doorReadBuffer(buffer, counterBytes) != 1) { console.log("readBuffer refused"); unreachable; }
 }
