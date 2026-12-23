@@ -91,7 +91,7 @@ export function slotLevels(this l: TextLayout, line: int32): Vec<int32> {
 	return out;
 }
 
-export function isBidiLine(this l: TextLayout, li: int32): boolean {
+export function lineIsBidi(this l: TextLayout, li: int32): boolean {
 	if ((l.bidi.lineLevels.length as int32) == 0 || l.lines[li].glyphCount == 0) { return false; }
 	if ((l.bidi.lineLevels[li] & 1) == 1) { return true; }
 	for (const level of l.slotLevels(li)) {

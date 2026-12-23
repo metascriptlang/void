@@ -1,5 +1,5 @@
 import { clusterEdges } from "../bidiLayout";
-import { slotLevels, isBidiLine } from "./bidiRows";
+import { slotLevels, lineIsBidi } from "./bidiRows";
 import { LineBox, TextLayout } from "./layout";
 
 export function splitText(this l: TextLayout, text: string): string {
@@ -38,7 +38,7 @@ export function xForIndex(
 	const li: int32 = l.lineOfIndex(index, affinity);
 	const line: LineBox = l.lines[li];
 	const end: int32 = line.firstGlyph + line.glyphCount;
-	if (l.isBidiLine(li)) {
+	if (l.lineIsBidi(li)) {
 		const edges = l.lineEdges(li);
 		const clusters: int32 = edges.starts.length as int32;
 		for (let k = line.firstGlyph; k < end; k++) {
@@ -147,7 +147,7 @@ export function indexAt(this l: TextLayout, x: float32, y: float32): int32 {
 	const li: int32 = l.lineUnder(y);
 	const line: LineBox = l.lines[li];
 	const end: int32 = line.firstGlyph + line.glyphCount;
-	if (l.isBidiLine(li)) {
+	if (l.lineIsBidi(li)) {
 		const edges = l.lineEdges(li);
 		const clusters: int32 = edges.starts.length as int32;
 		let best: int32 = l.glyphs[edges.starts[0]].index;

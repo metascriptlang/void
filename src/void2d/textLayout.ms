@@ -21,7 +21,7 @@ export { Truncate, LineOptions, PLAIN_LINES } from "./textLayout/lineOptions";
 export { TextErrorKind, TextError, describe } from "./textLayout/refusal";
 export { setTextShaping, textShapingOn } from "./textLayout/shaperCells";
 export { TAB_STOP_SPACES, shapeTextCalls, shapeText } from "./textLayout/shapeText";
-export { slotLevels } from "./textLayout/bidiRows";
+export { slotLevels, lineIsBidi } from "./textLayout/bidiRows";
 export { WrapKey, LineWrap, NO_INK } from "./textLayout/lineWrap";
 export { wrapText, wrapOnGrid, layout, layoutRuns, calcTextWidth } from "./textLayout/layoutText";
 export { CachedShape, advanceShapeFrame, clearShapeCache } from "./textLayout/shapeStore";
@@ -42,5 +42,5 @@ export {
 	characterAt,
 	indexAt,
 } from "./textLayout/caret";
-export { selectedExtents, lineIsBidi, RunSegment, runSegments, boxOfRun } from "./textLayout/spans";
+export { selectedExtents, RunSegment, runSegments, boxOfRun } from "./textLayout/spans";
 export { splitAt } from "./textLayout/splitAt";

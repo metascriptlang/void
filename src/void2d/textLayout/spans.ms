@@ -1,6 +1,6 @@
 import { Bounds2D } from "../types";
 import { selectedSpans } from "../bidiLayout";
-import { isBidiLine } from "./bidiRows";
+import { lineIsBidi } from "./bidiRows";
 import { LaidGlyph, TextLayout } from "./layout";
 import { OBJECT_REPLACEMENT, TextBox } from "./runs";
 
@@ -35,10 +35,6 @@ export function selectedExtents(
 	return out;
 }
 
-export function lineIsBidi(this l: TextLayout, li: int32): boolean {
-	return l.isBidiLine(li);
-}
-
 export struct RunSegment {
 	run: int32;
 	x0: float32;
@@ -49,7 +45,7 @@ export function runSegments(this l: TextLayout, li: int32): Vec<RunSegment> {
 	let out: Vec<RunSegment> = new Array(0);
 	const first: int32 = l.lines[li].firstGlyph;
 	const end: int32 = first + l.lines[li].glyphCount;
-	if (!l.isBidiLine(li)) {
+	if (!l.lineIsBidi(li)) {
 		let k: int32 = first;
 		while (k < end) {
 			const run: int32 = l.glyphs[k].run;
