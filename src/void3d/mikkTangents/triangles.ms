@@ -24,7 +24,6 @@ struct EdgeRef {
 	edge: int32;
 }
 
-// The corner, 0 to 2, at which `triangle` holds `value`, or -1.
 @inline export function cornerHolding(
 	corners: Readonly<Span<int32>>, triangle: int32, value: int32,
 ): int32 {
