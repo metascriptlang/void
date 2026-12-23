@@ -4,7 +4,7 @@
 
 EM_JS_DEPS(voidImageLoad, "$UTF8ToString");
 
-EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight), {
+EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight, int32_t cover), {
 	const images = Module.voidExternalImages || (Module.voidExternalImages = new Map());
 	const decodes = Module.voidImageDecodes || (Module.voidImageDecodes = new Map());
 	const id = Module.voidExternalImageNext = (Module.voidExternalImageNext || 0) + 1;
@@ -58,7 +58,8 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 		if (wide == whole.width && high == whole.height) return whole;
 		const across = whole.width * high;
 		const down = whole.height * wide;
-		const size = across >= down ? [wide, Math.floor(down / whole.width)] : [Math.floor(across / whole.height), high];
+		const covers = cover && maxWidth > 0 && maxHeight > 0;
+		const size = (across >= down) != covers ? [wide, Math.floor(down / whole.width)] : [Math.floor(across / whole.height), high];
 		return createImageBitmap(whole, { ...asStored, resizeWidth: Math.max(1, size[0]), resizeHeight: Math.max(1, size[1]), resizeQuality: 'high' })
 			.finally(() => whole.close());
 	};
@@ -77,7 +78,7 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 		.catch(() => { if (decodes.has(id)) decodes.set(id, 2); });
 	return id;
 });
-int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight) { return jsVoidImageDecode(file, offset, length, mime, maxWidth, maxHeight); }
+int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight, int32_t cover) { return jsVoidImageDecode(file, offset, length, mime, maxWidth, maxHeight, cover); }
 
 EM_JS(int32_t, jsVoidImageDecodeState, (int32_t id), {
 	return Module.voidImageDecodes.get(id);

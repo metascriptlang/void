@@ -25,11 +25,13 @@ when (voidPictureExr) {
 	useExr();
 }
 
-// Sent: the longest the picture is wanted, across and down, the blocks the device samples, and the file.
+// Sent: the longest the picture is wanted, across and down, the blocks the device samples, whether it covers
+// that size, and the file.
 @exportName("voidWork")
 export function work(): void {
 	const read = keptOf(askedPart(0), {
-		maxWidth: voidAskedNumber(0) as int32, maxHeight: voidAskedNumber(1) as int32, exr: exrDecoder(), ktx2: ktx2(),
+		maxWidth: voidAskedNumber(0) as int32, maxHeight: voidAskedNumber(1) as int32, cover: voidAskedNumber(5) != 0.0,
+		exr: exrDecoder(), ktx2: ktx2(),
 	});
 	const done: PictureAnswer = read.ok ? { why: "", image: read.value } : { why: read.error, image: null };
 	const out = answerWriter();

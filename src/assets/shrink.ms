@@ -30,15 +30,18 @@ export struct PictureSize {
 	height: int32;
 }
 
-// `width` by `height` no longer than either limit, in the same shape and never larger; a limit of 0 is
-// none. imageLoad.c is the same rule in the page.
-export function within(width: int32, height: int32, maxWidth: int32, maxHeight: int32): PictureSize {
+// `width` by `height` in the same shape and never larger: no longer than either limit, or, to `cover`
+// them, no shorter than both. A limit of 0 is none. imageLoad.c is the same rule in the page.
+export function within(
+	width: int32, height: int32, maxWidth: int32, maxHeight: int32, cover: boolean,
+): PictureSize {
 	const wide = maxWidth > 0 ? Math.min(width, maxWidth) : width;
 	const high = maxHeight > 0 ? Math.min(height, maxHeight) : height;
 	if (wide == width && high == height) { return { width: width, height: height }; }
 	const across = (width as int64) * (high as int64);
 	const down = (height as int64) * (wide as int64);
-	return across >= down
+	const covers = cover && maxWidth > 0 && maxHeight > 0;
+	return (across >= down) != covers
 		? { width: wide, height: Math.max(1, (down / (width as int64)) as int32) }
 		: { width: Math.max(1, (across / (height as int64)) as int32), height: high };
 }

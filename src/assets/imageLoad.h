@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight);
+int32_t voidImageDecode(int32_t file, int32_t offset, int32_t length, const char *mime, int32_t maxWidth, int32_t maxHeight, int32_t cover);
 // 0 on its way, 1 a picture the page decoded, 2 refused, 3 a file the page does not decode, 4 one that takes
 // long to: Basis Universal, Zstandard, Radiance and OpenEXR.
 int32_t voidImageDecodeState(int32_t id);

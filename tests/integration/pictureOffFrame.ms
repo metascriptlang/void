@@ -45,7 +45,7 @@ function fail(why: string): void { finish(`FAIL picture off frame: ${why}`, 1); 
 function start(): void {
 	settled = false;
 	longest = 0.0;
-	entry = loadImage(urls[at], urls[at] == SMALLER ? { maxWidth: 16 } : {});
+	entry = loadImage(urls[at], urls[at] == SMALLER ? { maxWidth: 16, maxHeight: 16, fit: "cover" } : {});
 }
 
 function init(): void {

@@ -29,6 +29,9 @@ let spelled: ImageEntry = new ImageEntry(SPELLED);
 // The same file again, as bytes the app holds.
 let blobbed: ImageEntry = new ImageEntry("blob:");
 let halved: ImageEntry = new ImageEntry(SPELLED);
+// 16 by 4.
+const WIDE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAECAYAAACHtL/sAAAAE0lEQVR42mM4kWL0nxLMMPQNAADFmJdBRisMdwAAAABJRU5ErkJggg==";
+let covering: ImageEntry = new ImageEntry(WIDE);
 let phase = 0;
 let heard = 0;
 let rawBytes: int32 = 0;
@@ -45,6 +48,7 @@ function init(): void {
 	spelled = loadImage(SPELLED);
 	blobbed = loadImage(createObjectURL(Buffer.fromString(SPELLED.substring(SPELLED.indexOf(",") + 1), "base64")));
 	halved = loadImage(SPELLED + "#halved", { maxWidth: 1 });
+	covering = loadImage(WIDE, { maxWidth: 4, maxHeight: 2, fit: "cover" });
 	prefetched.whenSettled((): void => { heard++; });
 	missing.whenSettled((): void => { heard++; });
 	const raw = loadFile(IMAGE);
@@ -76,7 +80,7 @@ function firstLoad(): void {
 	const awaited = settleLoads();
 	const settledCount = (settled(prefetched) ? 1 : 0) + (settled(missing) ? 1 : 0);
 	if (heard != settledCount) { fail(`${heard} listeners ran for ${settledCount} settled entries`); return; }
-	if (awaited != 0 || !settled(spelled) || !settled(blobbed) || !settled(halved)) { return; }
+	if (awaited != 0 || !settled(spelled) || !settled(blobbed) || !settled(halved) || !settled(covering)) { return; }
 	phase = 1;
 	if (settledCount != 2 || releasedByListener.holders != 0 || heardFromReleased != 0) {
 		fail(`nothing awaited: ${settledCount} settled (want 2), ${releasedByListener.holders} holds on gone.png (want 0), ${heardFromReleased} listeners of a released entry ran (want 0)`);
@@ -94,6 +98,11 @@ function firstLoad(): void {
 		return;
 	}
 	halved.releaseImage();
+	if (covering.state != LoadState.Ready || covering.width != 8 || covering.height != 2) {
+		fail(`asked to cover 4x2, 16x4 came as ${covering.width}x${covering.height}: ${covering.error}`);
+		return;
+	}
+	covering.releaseImage();
 	if (!rawIsPng) { fail(`loadFile gave ${rawBytes} bytes of ${IMAGE}, which are not its PNG`); return; }
 	if (prefetched.width != 2 || prefetched.height != 2) { fail(`${IMAGE} is ${prefetched.width}x${prefetched.height}`); return; }
 	const again = loadImage(IMAGE);

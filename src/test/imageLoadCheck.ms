@@ -9,6 +9,8 @@ import { createObjectURL, fileCache, loadFile, releaseFile, revokeObjectURL } fr
 import { shrunk, within } from "../assets/shrink";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
+// 16 by 4.
+const WIDE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAECAYAAACHtL/sAAAAE0lEQVR42mM4kWL0nxLMMPQNAADFmJdBRisMdwAAAABJRU5ErkJggg==";
 
 // A local file is read on the pool, so its image settles later, as a fetched one does.
 async function settled(entry: LoadEntry): Promise<void> {
@@ -625,7 +627,31 @@ test "a picture is fitted within either side, keeps its shape and never vanishes
 		[3000, 4000, 400, 400, 300, 400], [100, 50, 400, 400, 100, 50], [20000, 1, 100, 0, 100, 1], [7, 7, 0, 0, 7, 7],
 	];
 	for (const [width, height, maxWidth, maxHeight, wide, high] of cases) {
-		const size = within(width, height, maxWidth, maxHeight);
+		const size = within(width, height, maxWidth, maxHeight, false);
 		assert size.width == wide && size.height == high;
 	}
+}
+
+test "a picture that covers a box is the smallest of its shape that fills it, and is never enlarged" {
+	const cases: int32[][] = [
+		[4000, 1000, 400, 400, 1600, 400], [1000, 4000, 400, 400, 400, 1600], [4000, 3000, 400, 300, 400, 300],
+		[200, 100, 400, 400, 200, 100], [4000, 100, 400, 400, 4000, 100], [4000, 3000, 400, 0, 400, 300],
+		[4000, 3000, 0, 300, 400, 300], [7, 7, 0, 0, 7, 7],
+	];
+	for (const [width, height, maxWidth, maxHeight, wide, high] of cases) {
+		const size = within(width, height, maxWidth, maxHeight, true);
+		assert size.width == wide && size.height == high;
+	}
+}
+
+test "an image that covers a box and one that fits inside it are two entries" {
+	const inside = loadImage(WIDE, { maxWidth: 4, maxHeight: 2 });
+	const over = loadImage(WIDE, { maxWidth: 4, maxHeight: 2, fit: "cover" });
+	const across = loadImage(WIDE, { maxWidth: 4, fit: "cover" });
+	for (const entry of [inside, over, across]) { await settled(entry); }
+	assert inside.width == 4 && inside.height == 1 && over.width == 8 && over.height == 2;
+	assert across !== inside && across.width == 4 && across.height == 1;
+	assert loadImage(WIDE, { maxWidth: 4, maxHeight: 2, fit: "contain" }) === inside;
+	inside.releaseImage();
+	for (const entry of [inside, over, across]) { entry.releaseImage(); }
 }

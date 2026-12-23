@@ -23,6 +23,7 @@ function blocksOf(file: Readonly<Span<uint8>>, codecs: Readonly<Ktx2Codecs> | nu
 export struct DecodeAsked {
 	maxWidth: int32;
 	maxHeight: int32;
+	cover: boolean;
 	exr: ExrDecoder | null;
 	ktx2: Ktx2Codecs | null;
 }
@@ -38,7 +39,7 @@ export function keptOf(file: Readonly<Span<uint8>>, asked: Readonly<DecodeAsked>
 	if (isKtx2(file)) { return blocksOf(file, asked.ktx2); }
 	const whole = floatsOf(file, asked.exr);
 	if (!whole.ok) { return Result.err(whole.error); }
-	const size = within(whole.value.width, whole.value.height, asked.maxWidth, asked.maxHeight);
+	const size = within(whole.value.width, whole.value.height, asked.maxWidth, asked.maxHeight, asked.cover);
 	const same = size.width == whole.value.width && size.height == whole.value.height;
 	const halves = same ? whole.value.halves
 		: shrunkHalves(whole.value.halves, whole.value.width, whole.value.height, size.width, size.height);

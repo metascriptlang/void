@@ -26,6 +26,7 @@ function openPicture(image: int32, asked: Readonly<DecodeAsked>): int32 {
 	addNumber(job, flag(ktx2 !== null && ktx2.targets.bc7));
 	addNumber(job, flag(ktx2 !== null && ktx2.targets.astc4x4));
 	addNumber(job, flag(ktx2 !== null && ktx2.targets.etc2));
+	addNumber(job, flag(asked.cover));
 	voidImageBlocksAdd(image, job);
 	sendJob(job);
 	return job;

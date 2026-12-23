@@ -21,9 +21,12 @@ const WHOLE_FILE: int32 = -1;
 // The largest an image is wanted, in pixels: a longer one is decoded to a smaller copy of its shape,
 // and a smaller one stays as it is (Expo ImageLoadOptions, Image.types.ts:930-939 @cb88164). A KTX2
 // file is drawn as it is, and an entry of the whole image, loaded or on its way, serves every size.
+// `fit` says what the two are as a box, as CSS object-fit does: "contain" keeps the copy inside it, and
+// "cover" takes the smallest copy that fills it (Coil Scale.FILL, DecodeUtils.kt:64-67 @e297601).
 export interface ImageLoadOptions {
 	maxWidth?: int32;
 	maxHeight?: int32;
+	fit?: "contain" | "cover";
 }
 
 when (emcc) {
@@ -45,7 +48,7 @@ when (emcc) {
 		const decoded = decodeImage(file);
 		if (!decoded.ok) { return Result.err(refusal(decoded.error)); }
 		const whole = decoded.value;
-		const size = within(whole.width, whole.height, asked.maxWidth, asked.maxHeight);
+		const size = within(whole.width, whole.height, asked.maxWidth, asked.maxHeight, asked.cover);
 		if (size.width == whole.width && size.height == whole.height) { return Result.ok({ pixels: whole, blocks: null, floats: null }); }
 		const pixels = shrunk(whole.pixels, whole.width, whole.height, size.width, size.height);
 		return Result.ok({ pixels: { pixels: pixels, width: size.width, height: size.height }, blocks: null, floats: null });
@@ -73,6 +76,7 @@ export class ImageEntry extends LoadEntry {
 	fileUrl: string;
 	private maxWidth: int32;
 	private maxHeight: int32;
+	private cover: boolean;
 	private file: FileEntry | null = null;
 	private sourceUrl: string = "";
 	private offset: int32 = 0;
@@ -90,10 +94,14 @@ export class ImageEntry extends LoadEntry {
 		this.fileUrl = url;
 		this.maxWidth = options.maxWidth ?? 0;
 		this.maxHeight = options.maxHeight ?? 0;
+		this.cover = options.fit == "cover";
 	}
 
 	// An entry of the same file and size, not loaded yet.
-	again(): ImageEntry { return new ImageEntry(this.fileUrl, { maxWidth: this.maxWidth, maxHeight: this.maxHeight }); }
+	again(): ImageEntry {
+		return new ImageEntry(this.fileUrl,
+			{ maxWidth: this.maxWidth, maxHeight: this.maxHeight, fit: this.cover ? "cover" : "contain" });
+	}
 
 	// Takes over the caller's hold on `file`. `mime` "" leaves the type to the response's header.
 	decodeFrom(file: FileEntry, offset: int32 = 0, length: int32 = WHOLE_FILE, mime: string = ""): void {
@@ -103,7 +111,7 @@ export class ImageEntry extends LoadEntry {
 		this.length = length;
 		this.mime = mime;
 		when (emcc) {
-			this.externalImage = voidImageDecode(file.source, offset, length, mime, this.maxWidth, this.maxHeight);
+			this.externalImage = voidImageDecode(file.source, offset, length, mime, this.maxWidth, this.maxHeight, this.cover ? 1 : 0);
 		} else {
 			this.settle();
 		}
@@ -144,7 +152,11 @@ export class ImageEntry extends LoadEntry {
 		this.letGoOfFile();
 	}
 
-	private asked(): DecodeAsked { return { maxWidth: this.maxWidth, maxHeight: this.maxHeight, exr: exrDecoder(), ktx2: ktx2Codecs() }; }
+	private asked(): DecodeAsked {
+		return {
+			maxWidth: this.maxWidth, maxHeight: this.maxHeight, cover: this.cover, exr: exrDecoder(), ktx2: ktx2Codecs(),
+		};
+	}
 
 	// True while a Worker of the page has the picture. The entry is still Pending afterwards when the frame
 	// has to decode it.
@@ -313,7 +325,8 @@ function evictEverySize(url: string): void {
 function sizedName(url: string, options: ImageLoadOptions): string {
 	const width = options.maxWidth ?? 0;
 	const height = options.maxHeight ?? 0;
-	return width <= 0 && height <= 0 ? url : `${url}#max${width}x${height}`;
+	const fit = options.fit == "cover" && width > 0 && height > 0 ? "cover" : "max";
+	return width <= 0 && height <= 0 ? url : `${url}#${fit}${width}x${height}`;
 }
 
 function held(url: string, queued: boolean, options: ImageLoadOptions): ImageEntry {
