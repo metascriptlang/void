@@ -1,0 +1,74 @@
+import { unavailable } from "./stop";
+
+export function oglGetIntegeri(name: int32, index: int32): int32 {
+	return unavailable("glGetIntegeri_v");
+}
+
+export function oglLinkComputeProgram(computeShader: uint32): uint32 {
+	return unavailable("compute shaders");
+}
+
+export function oglDispatchCompute(x: int32, y: int32, z: int32): void {
+	unavailable("glDispatchCompute");
+}
+
+export function oglDispatchComputeIndirectUncached(
+	buffer: uint32,
+	offset: int64,
+): void {
+	unavailable("glDispatchComputeIndirect");
+}
+
+export function oglMemoryBarrier(barriers: int32): void {
+	unavailable("glMemoryBarrier");
+}
+
+export function oglBindBufferRange(
+	target: int32,
+	index: uint32,
+	buffer: uint32,
+	offset: int64,
+	bytes: int64,
+): void {
+	unavailable("glBindBufferRange");
+}
+
+export function oglBindImageTexture(
+	unit: int32,
+	texture: uint32,
+	level: int32,
+	layered: int32,
+	layer: int32,
+	access: int32,
+	format: int32,
+): void {
+	unavailable("glBindImageTexture");
+}
+
+export function oglQueryCounter(query: uint32): void {
+	unavailable("glQueryCounter");
+}
+
+export function oglQueryCounterBits(): int32 {
+	return unavailable("glGetQueryiv(GL_TIMESTAMP)");
+}
+
+export function oglPushDebugGroup(label: string): void {
+	unavailable("glPushDebugGroup");
+}
+
+export function oglPopDebugGroup(): void {
+	unavailable("glPopDebugGroup");
+}
+
+export function oglDebugMarker(label: string): void {
+	unavailable("glDebugMessageInsert");
+}
+
+export function oglObjectLabel(
+	identifier: int32,
+	name: uint32,
+	label: string,
+): void {
+	unavailable("glObjectLabel");
+}

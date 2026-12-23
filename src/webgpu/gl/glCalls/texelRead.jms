@@ -1,0 +1,242 @@
+import {
+	GL_BACK,
+	GL_COLOR_ATTACHMENT0,
+	GL_DEPTH_ATTACHMENT,
+	GL_DEPTH_COMPONENT,
+	GL_FRAMEBUFFER_COMPLETE,
+	GL_NONE,
+	GL_NO_ERROR,
+	GL_PACK_ALIGNMENT,
+	GL_PACK_ROW_LENGTH,
+	GL_PIXEL_PACK_BUFFER,
+	GL_READ_FRAMEBUFFER,
+	GL_READ_FRAMEBUFFER_BINDING,
+	GL_TEXTURE_2D,
+	GL_TEXTURE_CUBE_MAP,
+	GL_TEXTURE_CUBE_MAP_POSITIVE_X,
+} from "../constants";
+import { context } from "./context";
+import { Js, NONE, num } from "./native";
+import { handle } from "./objects";
+import { clearErrors } from "./state";
+
+extern function parameterObject(
+	context: Js,
+	name: int32,
+): Js from "#.getParameter(#)";
+
+function faceOf(target: int32, layer: int32): int32 {
+	return target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : target;
+}
+
+function attachTexel(
+	texture: uint32,
+	target: int32,
+	level: int32,
+	layer: int32,
+	attachment: int32,
+): void {
+	if (target == GL_TEXTURE_2D || target == GL_TEXTURE_CUBE_MAP) {
+		context.framebufferTexture2D(
+			GL_READ_FRAMEBUFFER,
+			attachment,
+			faceOf(target, layer),
+			handle(texture),
+			level,
+		);
+	} else {
+		context.framebufferTextureLayer(
+			GL_READ_FRAMEBUFFER,
+			attachment,
+			handle(texture),
+			level,
+			layer,
+		);
+	}
+}
+
+function beginTexelRead(
+	readFramebuffer: uint32,
+	texture: uint32,
+	target: int32,
+	level: int32,
+	layer: int32,
+	attachment: int32,
+): Js {
+	const previous = parameterObject(context, GL_READ_FRAMEBUFFER_BINDING);
+	context.bindFramebuffer(GL_READ_FRAMEBUFFER, handle(readFramebuffer));
+	attachTexel(texture, target, level, layer, attachment);
+	context.readBuffer(
+		attachment == GL_COLOR_ATTACHMENT0 ? GL_COLOR_ATTACHMENT0 : GL_NONE,
+	);
+	return previous;
+}
+
+function endTexelRead(attachment: int32, previous: Js): void {
+	context.framebufferTexture2D(
+		GL_READ_FRAMEBUFFER,
+		attachment,
+		GL_TEXTURE_2D,
+		NONE,
+		0,
+	);
+	context.bindFramebuffer(GL_READ_FRAMEBUFFER, previous);
+}
+
+function readPixels(
+	x: int32,
+	y: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	type: int32,
+	rowLength: int32,
+	buffer: uint32,
+	offset: int64,
+): boolean {
+	context.pixelStorei(GL_PACK_ALIGNMENT, 1);
+	context.pixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+	context.bindBuffer(GL_PIXEL_PACK_BUFFER, handle(buffer));
+	clearErrors();
+	context.readPixels(x, y, width, height, format, type, num(offset));
+	const read = context.getError() == GL_NO_ERROR;
+	context.bindBuffer(GL_PIXEL_PACK_BUFFER, NONE);
+	context.pixelStorei(GL_PACK_ROW_LENGTH, 0);
+	context.pixelStorei(GL_PACK_ALIGNMENT, 4);
+	return read;
+}
+
+export function oglReadTexelsToBufferUncached(
+	readFramebuffer: uint32,
+	texture: uint32,
+	target: int32,
+	level: int32,
+	layer: int32,
+	x: int32,
+	y: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	type: int32,
+	rowLength: int32,
+	buffer: uint32,
+	offset: int64,
+): int32 {
+	const attachment =
+		format == GL_DEPTH_COMPONENT ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+	const previous = beginTexelRead(
+		readFramebuffer,
+		texture,
+		target,
+		level,
+		layer,
+		attachment,
+	);
+	let result = 1;
+	if (
+		context.checkFramebufferStatus(GL_READ_FRAMEBUFFER) !=
+		GL_FRAMEBUFFER_COMPLETE
+	) {
+		result = 0;
+	} else {
+		const read = readPixels(x, y, width, height, format, type, rowLength, buffer, offset);
+		result = read ? 1 : -1;
+	}
+	endTexelRead(attachment, previous);
+	return result;
+}
+
+export function oglReadScreenRectUncached(
+	x: int32,
+	y: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	type: int32,
+	rowLength: int32,
+	buffer: uint32,
+	offset: int64,
+): int32 {
+	const previous = parameterObject(context, GL_READ_FRAMEBUFFER_BINDING);
+	context.bindFramebuffer(GL_READ_FRAMEBUFFER, NONE);
+	context.readBuffer(GL_BACK);
+	const read = readPixels(x, y, width, height, format, type, rowLength, buffer, offset);
+	context.bindFramebuffer(GL_READ_FRAMEBUFFER, previous);
+	return read ? 1 : 0;
+}
+
+export function oglCopyTexels(
+	readFramebuffer: uint32,
+	source: uint32,
+	sourceTarget: int32,
+	sourceLevel: int32,
+	sourceLayer: int32,
+	sourceX: int32,
+	sourceY: int32,
+	destinationTarget: int32,
+	destinationLevel: int32,
+	destinationX: int32,
+	destinationY: int32,
+	destinationLayer: int32,
+	width: int32,
+	height: int32,
+	count: int32,
+): int32 {
+	const previous = beginTexelRead(
+		readFramebuffer,
+		source,
+		sourceTarget,
+		sourceLevel,
+		sourceLayer,
+		GL_COLOR_ATTACHMENT0,
+	);
+	let result = 1;
+	if (
+		context.checkFramebufferStatus(GL_READ_FRAMEBUFFER) !=
+		GL_FRAMEBUFFER_COMPLETE
+	) {
+		result = 0;
+	} else {
+		clearErrors();
+		for (let i = 0; i < count && result == 1; i++) {
+			if (i > 0) {
+				attachTexel(
+					source,
+					sourceTarget,
+					sourceLevel,
+					sourceLayer + i,
+					GL_COLOR_ATTACHMENT0,
+				);
+			}
+			if (destinationTarget == GL_TEXTURE_2D || destinationTarget == GL_TEXTURE_CUBE_MAP) {
+				context.copyTexSubImage2D(
+					faceOf(destinationTarget, destinationLayer + i),
+					destinationLevel,
+					destinationX,
+					destinationY,
+					sourceX,
+					sourceY,
+					width,
+					height,
+				);
+			} else {
+				context.copyTexSubImage3D(
+					destinationTarget,
+					destinationLevel,
+					destinationX,
+					destinationY,
+					destinationLayer + i,
+					sourceX,
+					sourceY,
+					width,
+					height,
+				);
+			}
+			if (context.getError() != GL_NO_ERROR) {
+				result = -1;
+			}
+		}
+	}
+	endTexelRead(GL_COLOR_ATTACHMENT0, previous);
+	return result;
+}

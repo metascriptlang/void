@@ -1,0 +1,120 @@
+import { elementKind } from "../../js/elementKind";
+import {
+	GL_COMPILE_STATUS,
+	GL_COMPLETION_STATUS_KHR,
+	GL_FRAGMENT_SHADER,
+	GL_LINK_STATUS,
+	GL_VERTEX_SHADER,
+} from "../constants";
+import { bytesOf, typedOver } from "./bytes";
+import { context } from "./context";
+import { Js, isNone } from "./native";
+import { handle, lookup, objects, register, release } from "./objects";
+
+extern function jsList(): Js from "([])";
+
+let locations: Js = jsList();
+let log = "";
+
+export function oglCompileShader(stage: int32, source: string): uint32 {
+	log = "";
+	const shader = context.createShader(stage);
+	context.shaderSource(shader, source);
+	context.compileShader(shader);
+	if (!context.getShaderParameter(shader, GL_COMPILE_STATUS)) {
+		log = context.getShaderInfoLog(shader);
+		context.deleteShader(shader);
+		return 0;
+	}
+	return register(objects, shader);
+}
+
+export function oglLinkProgram(
+	vertexShader: uint32,
+	fragmentShader: uint32,
+): uint32 {
+	log = "";
+	const program = context.createProgram();
+	context.attachShader(program, handle(vertexShader));
+	context.attachShader(program, handle(fragmentShader));
+	context.linkProgram(program);
+	context.deleteShader(handle(vertexShader));
+	context.deleteShader(handle(fragmentShader));
+	release(objects, vertexShader);
+	release(objects, fragmentShader);
+	if (!context.getProgramParameter(program, GL_LINK_STATUS)) {
+		log = context.getProgramInfoLog(program);
+		context.deleteProgram(program);
+		return 0;
+	}
+	return register(objects, program);
+}
+
+function startStage(program: Js, stage: int32, source: string): void {
+	const shader = context.createShader(stage);
+	context.shaderSource(shader, source);
+	context.compileShader(shader);
+	context.attachShader(program, shader);
+	context.deleteShader(shader);
+}
+
+export function oglStartProgram(vertexSource: string, fragmentSource: string): uint32 {
+	const program = context.createProgram();
+	startStage(program, GL_VERTEX_SHADER, vertexSource);
+	startStage(program, GL_FRAGMENT_SHADER, fragmentSource);
+	context.linkProgram(program);
+	return register(objects, program);
+}
+
+export function oglProgramReady(program: uint32): int32 {
+	return context.getProgramParameter(handle(program), GL_COMPLETION_STATUS_KHR) ? 1 : 0;
+}
+
+export function oglProgramLinked(program: uint32): int32 {
+	return context.getProgramParameter(handle(program), GL_LINK_STATUS) ? 1 : 0;
+}
+
+export function oglLog(): string {
+	return log;
+}
+
+export function oglDeleteProgram(program: uint32): void {
+	if (program == 0) {
+		return;
+	}
+	context.deleteProgram(handle(program));
+	release(objects, program);
+}
+
+export function oglUseProgram(program: uint32): void {
+	context.useProgram(handle(program));
+}
+
+export function oglUniformLocation(program: uint32, name: string): int32 {
+	const location = context.getUniformLocation(handle(program), name);
+	return isNone(location) ? -1 : (register(locations, location) as int32);
+}
+
+export function oglAttribLocation(program: uint32, name: string): int32 {
+	return context.getAttribLocation(handle(program), name);
+}
+
+export function oglUniform1i(location: int32, value: int32): void {
+	context.uniform1i(lookup(locations, location), value);
+}
+
+export function oglUniform4fv<T>(
+	location: int32,
+	count: int32,
+	data: Borrow<T>,
+	offset: int64,
+): void {
+	const bytes = bytesOf(
+		data,
+		elementKind(data),
+		offset,
+		(count as int64) * 16,
+		"oglUniform4fv",
+	);
+	context.uniform4fv(lookup(locations, location), typedOver(bytes, 0));
+}

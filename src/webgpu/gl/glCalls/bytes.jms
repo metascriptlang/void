@@ -1,0 +1,115 @@
+import { elementKind } from "../../js/elementKind";
+import { Js } from "./native";
+import { stop } from "./stop";
+
+export const KIND_SIZES: int32[] = [4, 8, 1, 1, 2, 2, 4, 4, 8, 8];
+
+// The typed view WebGL2 takes pixels of each type through, as emscripten's heapObjectForWebGLType
+// (src/lib/libwebgl.js) picks the heap the wasm build hands over: a view of another type is
+// INVALID_OPERATION. Returned as an elementKind.
+export function pixelViewKind(type: int32): int32 {
+	return match (type) {
+		0x1400 => 2,
+		0x1401 => 3,
+		0x1402 => 4,
+		0x1404 => 6,
+		0x1406 => 0,
+		0x1405 | 0x84FA | 0x8368 | 0x8C3B | 0x8C3E => 7,
+		0x1403 | 0x140B | 0x8033 | 0x8034 | 0x8363 | 0x8D61 => 5,
+		_ => stop(`pixel type 0x${type.toString(16)} has no typed view in WebGL2`),
+	};
+}
+
+export extern function typedOf(
+	items: Js,
+	kind: int32,
+): Js from "((a,k)=>{switch(k){case 0:return Float32Array.from(a);case 1:return Float64Array.from(a);case 2:return Int8Array.from(a);case 3:return Uint8Array.from(a);case 4:return Int16Array.from(a);case 5:return Uint16Array.from(a);case 6:return Int32Array.from(a);case 7:return Uint32Array.from(a);case 8:return BigInt64Array.from(a,(v)=>BigInt.asIntN(64,BigInt(v)));default:return BigUint64Array.from(a,(v)=>BigInt.asUintN(64,BigInt(v)));}})(#,#)";
+
+export extern function typedOver(
+	bytes: Js,
+	kind: int32,
+): Js from "((b,k)=>{const C=[Float32Array,Float64Array,Int8Array,Uint8Array,Int16Array,Uint16Array,Int32Array,Uint32Array,BigInt64Array,BigUint64Array][k];return new C(b.buffer,b.byteOffset,b.byteLength/C.BYTES_PER_ELEMENT);})(#,#)";
+
+export extern function asBytes(
+	typed: Js,
+): Js from "((t)=>new Uint8Array(t.buffer,t.byteOffset,t.byteLength))(#)";
+
+export extern function newBytes(count: int64): Js from "new Uint8Array(Number(#))";
+
+extern function elementsAt<T>(
+	location: Borrow<T>,
+	first: int64,
+	count: int64,
+): Js from "((l,f,n)=>{const i=l[1]+Number(f);return l[0].slice(i,i+Number(n));})(#,#,#)";
+
+export extern function tailAt<T>(
+	location: Borrow<T>,
+): Js from "((l)=>l[0].slice(l[1]))(#)";
+
+export extern function elementAt<T>(
+	location: Borrow<T>,
+	at: int32,
+): number from "((l,i)=>l[0][l[1]+i])(#,#)";
+
+extern function storeAt<T>(
+	location: Borrow<T>,
+	first: int64,
+	items: Js,
+): void from "((l,f,t)=>{const a=l[0],i=l[1]+Number(f);for(let j=0;j<t.length;j++)a[i+j]=t[j];})(#,#,#)";
+
+function checkAligned(
+	call: string,
+	kind: int32,
+	byteOffset: int64,
+	bytes: int64,
+): int64 {
+	const size = KIND_SIZES[kind] as int64;
+	if (byteOffset % size != 0 || bytes % size != 0) {
+		stop(
+			`${call}: byte offset ${byteOffset} and size ${bytes} must be multiples of the ${size}-byte element`,
+		);
+	}
+	return size;
+}
+
+export function bytesOf<T>(
+	location: Borrow<T>,
+	kind: int32,
+	byteOffset: int64,
+	bytes: int64,
+	call: string,
+): Js {
+	const size = checkAligned(call, kind, byteOffset, bytes);
+	return asBytes(
+		typedOf(elementsAt(location, byteOffset / size, bytes / size), kind),
+	);
+}
+
+export function writeBytes<T>(
+	location: Borrow<T>,
+	kind: int32,
+	byteOffset: int64,
+	bytes: Js,
+	count: int64,
+	call: string,
+): void {
+	const size = checkAligned(call, kind, byteOffset, count);
+	storeAt(location, byteOffset / size, typedOver(bytes, kind));
+}
+
+export function oglCopyBytes<D, S>(
+	destination: Borrow<D>,
+	destinationOffset: int64,
+	source: Borrow<S>,
+	bytes: int64,
+): void {
+	const copy = bytesOf(source, elementKind(source), 0, bytes, "oglCopyBytes");
+	writeBytes(
+		destination,
+		elementKind(destination),
+		destinationOffset,
+		copy,
+		bytes,
+		"oglCopyBytes",
+	);
+}

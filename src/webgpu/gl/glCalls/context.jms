@@ -1,0 +1,82 @@
+import { Js, NONE, isNone } from "./native";
+import { forgetObjects } from "./objects";
+import { stop } from "./stop";
+
+extern function canvasOf(selector: string): Js from "document.querySelector(#)";
+
+extern function contextOf(
+	canvas: Js,
+	antialias: boolean,
+): Js from "#.getContext('webgl2',{alpha:true,depth:true,stencil:false,antialias:#,premultipliedAlpha:true,preserveDrawingBuffer:false})";
+
+extern function watchContext(
+	canvas: Js,
+	onLost: () => void,
+	onRestored: () => void,
+): () => void from "((c,l,r)=>{const lost=(e)=>{e.preventDefault();l();};const back=()=>r();c.addEventListener('webglcontextlost',lost);c.addEventListener('webglcontextrestored',back);return ()=>{c.removeEventListener('webglcontextlost',lost);c.removeEventListener('webglcontextrestored',back);};})(#,#,#)";
+
+extern function enableExtensions(
+	context: Js,
+): void from "((g)=>{for(const n of ['EXT_color_buffer_float','EXT_color_buffer_half_float','EXT_float_blend','EXT_texture_norm16','OES_texture_float_linear','EXT_texture_filter_anisotropic','EXT_texture_compression_bptc','EXT_texture_compression_rgtc','WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_etc1','WEBGL_compressed_texture_s3tc','WEBGL_compressed_texture_s3tc_srgb'])g.getExtension(n);})(#)";
+
+extern function loseContext(gl: Js): void from "((g)=>{const l=g.getExtension('WEBGL_lose_context');if(l)l.loseContext();})(#)";
+extern function renderer(context: Js): string from "String(#.getParameter(0x1F01))";
+
+export let context: Js = NONE;
+let unwatch: () => void = (): void => {};
+
+export function acquireContext(
+	canvasSelector: string,
+	sampleCount: int32,
+	onLost: () => void,
+	onRestored: () => void,
+): void {
+	const canvas = canvasOf(canvasSelector);
+	if (isNone(canvas)) {
+		stop(`the selector '${canvasSelector}' matches no canvas`);
+	}
+	const opened = contextOf(canvas, sampleCount > 1);
+	if (isNone(opened)) {
+		stop(
+			"canvas.getContext('webgl2') gave no context: this browser has no WebGL2",
+		);
+	}
+	context = opened;
+	forgetObjects();
+	enableExtensions(opened);
+	unwatch();
+	unwatch = watchContext(canvas, onLost, (): void => {
+		forgetObjects();
+		enableExtensions(opened);
+		onRestored();
+	});
+}
+
+export function releaseContext(): void {
+	if (isNone(context)) { return; }
+	unwatch();
+	unwatch = (): void => {};
+	loseContext(context);
+	context = NONE;
+	forgetObjects();
+}
+
+export function oglLoad(): int32 {
+	return isNone(context) ? 0 : 1;
+}
+
+export function oglLoadMissing(): string {
+	return "the WebGL2 context that acquireContext opens";
+}
+
+export function oglUnload(): void {}
+
+export function oglCapabilities(): int32 {
+	return 0;
+}
+
+export function oglHasExtension(name: string): int32 {
+	return isNone(context.getExtension(name)) ? 0 : 1;
+}
+
+export function oglRenderer(): string { return renderer(context); }

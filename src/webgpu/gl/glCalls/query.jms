@@ -1,0 +1,39 @@
+import { GL_QUERY_RESULT, GL_QUERY_RESULT_AVAILABLE } from "../constants";
+import { context } from "./context";
+import { Js } from "./native";
+import { handle, objects, register, release } from "./objects";
+
+extern function queryNumber(value: Js): uint64 from "BigInt(#)";
+extern function queryFlag(value: Js): boolean from "(#===true)";
+
+export function oglCreateQuery(): uint32 {
+	return register(objects, context.createQuery());
+}
+
+export function oglDeleteQuery(query: uint32): void {
+	if (query == 0) {
+		return;
+	}
+	context.deleteQuery(handle(query));
+	release(objects, query);
+}
+
+export function oglBeginQuery(target: int32, query: uint32): void {
+	context.beginQuery(target, handle(query));
+}
+
+export function oglEndQuery(target: int32): void {
+	context.endQuery(target);
+}
+
+export function oglQueryAvailable(query: uint32): int32 {
+	return queryFlag(
+		context.getQueryParameter(handle(query), GL_QUERY_RESULT_AVAILABLE),
+	)
+		? 1
+		: 0;
+}
+
+export function oglQueryResult(query: uint32): uint64 {
+	return queryNumber(context.getQueryParameter(handle(query), GL_QUERY_RESULT));
+}

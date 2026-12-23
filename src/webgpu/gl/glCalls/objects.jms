@@ -1,0 +1,23 @@
+import { Js } from "./native";
+
+extern function emptyTable(): Js from "([null])";
+
+export extern function register(
+	table: Js,
+	object: Js,
+): uint32 from "((t,o)=>{t.push(o);return t.length-1;})(#,#)";
+
+export extern function lookup(table: Js, id: int32): Js from "#[#]";
+
+export extern function release(
+	table: Js,
+	id: uint32,
+): void from "((t,i)=>{t[i]=null;})(#,#)";
+
+export let objects: Js = emptyTable();
+
+export function forgetObjects(): void { objects = emptyTable(); }
+
+export function handle(id: uint32): Js {
+	return lookup(objects, id as int32);
+}

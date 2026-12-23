@@ -1,0 +1,161 @@
+import {
+	GL_COLOR,
+	GL_COLOR_BUFFER_BIT,
+	GL_DEPTH,
+	GL_DEPTH_STENCIL,
+	GL_FRAMEBUFFER,
+	GL_NEAREST,
+	GL_RENDERBUFFER,
+	GL_STENCIL,
+	GL_TEXTURE_2D,
+} from "../constants";
+import { context } from "./context";
+import { Js, NONE } from "./native";
+import { handle, objects, register, release } from "./objects";
+
+extern function attachmentList(a: int32): Js from "[#]";
+
+extern function drawTargets(
+	count: int32,
+	colorMask: int32,
+): Js from "((n,m)=>{const a=[];for(let i=0;i<n;i++)a.push((m&(1<<i))?0x8CE0+i:0);return a;})(#,#)";
+
+extern function floats(
+	a: float64,
+	b: float64,
+	c: float64,
+	d: float64,
+): Js from "new Float32Array([#,#,#,#])";
+
+extern function integers(a: int32): Js from "new Int32Array([#])";
+
+export function oglCreateFramebuffer(): uint32 {
+	return register(objects, context.createFramebuffer());
+}
+
+export function oglBindFramebuffer(target: int32, framebuffer: uint32): void {
+	context.bindFramebuffer(target, handle(framebuffer));
+}
+
+export function oglDeleteFramebuffer(framebuffer: uint32): void {
+	if (framebuffer == 0) {
+		return;
+	}
+	context.deleteFramebuffer(handle(framebuffer));
+	release(objects, framebuffer);
+}
+
+export function oglFramebufferRenderbuffer(
+	attachment: int32,
+	renderbuffer: uint32,
+): void {
+	context.framebufferRenderbuffer(
+		GL_FRAMEBUFFER,
+		attachment,
+		GL_RENDERBUFFER,
+		handle(renderbuffer),
+	);
+}
+
+export function oglFramebufferTexture2D(
+	attachment: int32,
+	textureTarget: int32,
+	texture: uint32,
+	level: int32,
+): void {
+	context.framebufferTexture2D(
+		GL_FRAMEBUFFER,
+		attachment,
+		textureTarget,
+		handle(texture),
+		level,
+	);
+}
+
+export function oglFramebufferTextureLayer(
+	attachment: int32,
+	texture: uint32,
+	level: int32,
+	layer: int32,
+): void {
+	context.framebufferTextureLayer(
+		GL_FRAMEBUFFER,
+		attachment,
+		handle(texture),
+		level,
+		layer,
+	);
+}
+
+export function oglFramebufferDetach(attachment: int32): void {
+	context.framebufferRenderbuffer(
+		GL_FRAMEBUFFER,
+		attachment,
+		GL_RENDERBUFFER,
+		NONE,
+	);
+	context.framebufferTexture2D(
+		GL_FRAMEBUFFER,
+		attachment,
+		GL_TEXTURE_2D,
+		NONE,
+		0,
+	);
+}
+
+export function oglCheckFramebufferStatus(): int32 {
+	return context.checkFramebufferStatus(GL_FRAMEBUFFER);
+}
+
+export function oglDrawBuffers(count: int32, colorMask: int32): void {
+	context.drawBuffers(drawTargets(count > 8 ? 8 : count, colorMask));
+}
+
+export function oglReadBuffer(attachment: int32): void {
+	context.readBuffer(attachment);
+}
+
+export function oglBlitColor(width: int32, height: int32): void {
+	context.blitFramebuffer(
+		0,
+		0,
+		width,
+		height,
+		0,
+		0,
+		width,
+		height,
+		GL_COLOR_BUFFER_BIT,
+		GL_NEAREST,
+	);
+}
+
+export function oglInvalidateAttachment(attachment: int32): void {
+	context.invalidateFramebuffer(GL_FRAMEBUFFER, attachmentList(attachment));
+}
+
+export function oglClearColor(
+	attachment: int32,
+	r: float64,
+	g: float64,
+	b: float64,
+	a: float64,
+): void {
+	context.clearBufferfv(GL_COLOR, attachment, floats(r, g, b, a));
+}
+
+export function oglClearScreenColor(r: float64, g: float64, b: float64, a: float64): void {
+	context.clearBufferfv(GL_COLOR, 0, floats(r, g, b, a));
+}
+
+export function oglClearDepth(depth: float64): void {
+	context.clearBufferfv(GL_DEPTH, 0, floats(depth, 0, 0, 0));
+}
+
+export function oglClearDepthStencil(depth: float64, stencil: int32): void {
+	context.clearBufferfi(GL_DEPTH_STENCIL, 0, depth, stencil);
+}
+
+export function oglClearStencil(stencil: int32): void {
+	context.clearBufferiv(GL_STENCIL, 0, integers(stencil));
+}

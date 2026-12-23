@@ -1,0 +1,35 @@
+import { context } from "./context";
+import { Js } from "./native";
+import { handle, objects, register, release } from "./objects";
+
+export function oglCreateSampler(): uint32 {
+	return register(objects, context.createSampler());
+}
+
+export function oglSamplerParameteri(
+	sampler: uint32,
+	name: int32,
+	value: int32,
+): void {
+	context.samplerParameteri(handle(sampler), name, value);
+}
+
+export function oglSamplerParameterf(
+	sampler: uint32,
+	name: int32,
+	value: float64,
+): void {
+	context.samplerParameterf(handle(sampler), name, value);
+}
+
+export function oglBindSampler(unit: int32, sampler: uint32): void {
+	context.bindSampler(unit, handle(sampler));
+}
+
+export function oglDeleteSampler(sampler: uint32): void {
+	if (sampler == 0) {
+		return;
+	}
+	context.deleteSampler(handle(sampler));
+	release(objects, sampler);
+}

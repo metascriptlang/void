@@ -1,0 +1,80 @@
+import { elementKind } from "../../js/elementKind";
+import { GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER } from "../constants";
+import { bytesOf, newBytes, writeBytes } from "./bytes";
+import { context } from "./context";
+import { Js, NONE, num } from "./native";
+import { handle, objects, register, release } from "./objects";
+
+export function oglCreateBuffer(): uint32 {
+	return register(objects, context.createBuffer());
+}
+
+export function oglBindBuffer(target: int32, buffer: uint32): void {
+	context.bindBuffer(target, handle(buffer));
+}
+
+export function oglBufferData(target: int32, bytes: int64, usage: int32): void {
+	context.bufferData(target, num(bytes), usage);
+}
+
+export function oglDeleteBuffer(buffer: uint32): void {
+	if (buffer == 0) {
+		return;
+	}
+	context.deleteBuffer(handle(buffer));
+	release(objects, buffer);
+}
+
+export function oglBufferSubData<T>(
+	target: int32,
+	offset: int64,
+	data: Borrow<T>,
+	bytes: int64,
+): void {
+	context.bufferSubData(
+		target,
+		num(offset),
+		bytesOf(data, elementKind(data), 0, bytes, "oglBufferSubData"),
+	);
+}
+
+export function oglGetBufferDataUncached<T>(
+	buffer: uint32,
+	offset: int64,
+	destination: Borrow<T>,
+	bytes: int64,
+): int32 {
+	const read = newBytes(bytes);
+	context.bindBuffer(GL_COPY_READ_BUFFER, handle(buffer));
+	context.getBufferSubData(GL_COPY_READ_BUFFER, num(offset), read);
+	context.bindBuffer(GL_COPY_READ_BUFFER, NONE);
+	writeBytes(
+		destination,
+		elementKind(destination),
+		0,
+		read,
+		bytes,
+		"oglGetBufferDataUncached",
+	);
+	return 1;
+}
+
+export function oglCopyBufferDataUncached(
+	source: uint32,
+	sourceOffset: int64,
+	destination: uint32,
+	destinationOffset: int64,
+	bytes: int64,
+): void {
+	context.bindBuffer(GL_COPY_READ_BUFFER, handle(source));
+	context.bindBuffer(GL_COPY_WRITE_BUFFER, handle(destination));
+	context.copyBufferSubData(
+		GL_COPY_READ_BUFFER,
+		GL_COPY_WRITE_BUFFER,
+		num(sourceOffset),
+		num(destinationOffset),
+		num(bytes),
+	);
+	context.bindBuffer(GL_COPY_READ_BUFFER, NONE);
+	context.bindBuffer(GL_COPY_WRITE_BUFFER, NONE);
+}

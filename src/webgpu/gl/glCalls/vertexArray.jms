@@ -1,0 +1,59 @@
+import { context } from "./context";
+import { Js, num } from "./native";
+import { handle, objects, register, release } from "./objects";
+
+export function oglCreateVertexArray(): uint32 {
+	return register(objects, context.createVertexArray());
+}
+
+export function oglBindVertexArray(vertexArray: uint32): void {
+	context.bindVertexArray(handle(vertexArray));
+}
+
+export function oglDeleteVertexArray(vertexArray: uint32): void {
+	if (vertexArray == 0) {
+		return;
+	}
+	context.deleteVertexArray(handle(vertexArray));
+	release(objects, vertexArray);
+}
+
+export function oglVertexAttribPointer(
+	index: int32,
+	size: int32,
+	type: int32,
+	normalized: int32,
+	stride: int32,
+	offset: int64,
+): void {
+	context.vertexAttribPointer(
+		index,
+		size,
+		type,
+		normalized != 0,
+		stride,
+		num(offset),
+	);
+}
+
+export function oglVertexAttribIPointer(
+	index: int32,
+	size: int32,
+	type: int32,
+	stride: int32,
+	offset: int64,
+): void {
+	context.vertexAttribIPointer(index, size, type, stride, num(offset));
+}
+
+export function oglVertexAttribDivisor(index: int32, divisor: int32): void {
+	context.vertexAttribDivisor(index, divisor);
+}
+
+export function oglEnableVertexAttribArray(index: int32): void {
+	context.enableVertexAttribArray(index);
+}
+
+export function oglDisableVertexAttribArray(index: int32): void {
+	context.disableVertexAttribArray(index);
+}

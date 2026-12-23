@@ -1,0 +1,261 @@
+export extern class Js {
+	extern bufferSubData(target: number, offset: number, data: Js): void;
+	extern getBufferSubData(
+		target: number,
+		offset: number,
+		destination: Js,
+	): void;
+	extern uniform4fv(location: Js, data: Js): void;
+	extern createVertexArray(): Js;
+	extern bindVertexArray(vertexArray: Js): void;
+	extern deleteVertexArray(vertexArray: Js): void;
+	extern createBuffer(): Js;
+	extern bindBuffer(target: number, buffer: Js): void;
+	extern bufferData(target: number, size: number, usage: number): void;
+	extern deleteBuffer(buffer: Js): void;
+	extern copyBufferSubData(
+		readTarget: number,
+		writeTarget: number,
+		readOffset: number,
+		writeOffset: number,
+		size: number,
+	): void;
+	extern createTexture(): Js;
+	extern activeTexture(unit: number): void;
+	extern bindTexture(target: number, texture: Js): void;
+	extern texStorage2D(
+		target: number,
+		levels: number,
+		internalFormat: number,
+		width: number,
+		height: number,
+	): void;
+	extern texStorage3D(
+		target: number,
+		levels: number,
+		internalFormat: number,
+		width: number,
+		height: number,
+		depth: number,
+	): void;
+	extern texParameteri(target: number, name: number, value: number): void;
+	extern deleteTexture(texture: Js): void;
+	extern createRenderbuffer(): Js;
+	extern bindRenderbuffer(target: number, renderbuffer: Js): void;
+	extern renderbufferStorageMultisample(
+		target: number,
+		samples: number,
+		internalFormat: number,
+		width: number,
+		height: number,
+	): void;
+	extern deleteRenderbuffer(renderbuffer: Js): void;
+	extern framebufferRenderbuffer(
+		target: number,
+		attachment: number,
+		renderbufferTarget: number,
+		renderbuffer: Js,
+	): void;
+	extern texSubImage2D(
+		target: number,
+		level: number,
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+		format: number,
+		type: number,
+		offset: number,
+	): void;
+	extern texSubImage3D(
+		target: number,
+		level: number,
+		x: number,
+		y: number,
+		z: number,
+		width: number,
+		height: number,
+		depth: number,
+		format: number,
+		type: number,
+		offset: number,
+	): void;
+	extern createSampler(): Js;
+	extern samplerParameteri(sampler: Js, name: number, value: number): void;
+	extern samplerParameterf(sampler: Js, name: number, value: number): void;
+	extern bindSampler(unit: number, sampler: Js): void;
+	extern deleteSampler(sampler: Js): void;
+	extern createShader(stage: number): Js;
+	extern shaderSource(shader: Js, source: string): void;
+	extern compileShader(shader: Js): void;
+	extern getShaderParameter(shader: Js, name: number): boolean;
+	extern getShaderInfoLog(shader: Js): string;
+	extern deleteShader(shader: Js): void;
+	extern createProgram(): Js;
+	extern attachShader(program: Js, shader: Js): void;
+	extern linkProgram(program: Js): void;
+	extern getProgramParameter(program: Js, name: number): boolean;
+	extern getProgramInfoLog(program: Js): string;
+	extern deleteProgram(program: Js): void;
+	extern useProgram(program: Js): void;
+	extern getUniformLocation(program: Js, name: string): Js;
+	extern getAttribLocation(program: Js, name: string): int32;
+	extern uniform1i(location: Js, value: number): void;
+	extern depthFunc(compare: number): void;
+	extern depthMask(write: boolean): void;
+	extern depthRange(near: number, far: number): void;
+	extern stencilMask(mask: number): void;
+	extern stencilFunc(compare: number, reference: number, mask: number): void;
+	extern stencilOp(fail: number, depthFail: number, pass: number): void;
+	extern stencilFuncSeparate(
+		face: number,
+		compare: number,
+		reference: number,
+		mask: number,
+	): void;
+	extern stencilOpSeparate(
+		face: number,
+		fail: number,
+		depthFail: number,
+		pass: number,
+	): void;
+	extern blendFuncSeparate(
+		sourceColor: number,
+		destinationColor: number,
+		sourceAlpha: number,
+		destinationAlpha: number,
+	): void;
+	extern blendEquationSeparate(color: number, alpha: number): void;
+	extern blendColor(r: number, g: number, b: number, a: number): void;
+	extern colorMask(r: boolean, g: boolean, b: boolean, a: boolean): void;
+	extern polygonOffset(factor: number, units: number): void;
+	extern cullFace(face: number): void;
+	extern frontFace(winding: number): void;
+	extern viewport(x: number, y: number, width: number, height: number): void;
+	extern scissor(x: number, y: number, width: number, height: number): void;
+	extern createFramebuffer(): Js;
+	extern bindFramebuffer(target: number, framebuffer: Js): void;
+	extern deleteFramebuffer(framebuffer: Js): void;
+	extern framebufferTexture2D(
+		target: number,
+		attachment: number,
+		textureTarget: number,
+		texture: Js,
+		level: number,
+	): void;
+	extern framebufferTextureLayer(
+		target: number,
+		attachment: number,
+		texture: Js,
+		level: number,
+		layer: number,
+	): void;
+	extern checkFramebufferStatus(target: number): int32;
+	extern drawBuffers(buffers: Js): void;
+	extern readBuffer(attachment: number): void;
+	extern blitFramebuffer(
+		srcX0: number,
+		srcY0: number,
+		srcX1: number,
+		srcY1: number,
+		dstX0: number,
+		dstY0: number,
+		dstX1: number,
+		dstY1: number,
+		mask: number,
+		filter: number,
+	): void;
+	extern invalidateFramebuffer(target: number, attachments: Js): void;
+	extern clearBufferfv(buffer: number, drawBuffer: number, value: Js): void;
+	extern clearBufferiv(buffer: number, drawBuffer: number, value: Js): void;
+	extern clearBufferfi(
+		buffer: number,
+		drawBuffer: number,
+		depth: number,
+		stencil: number,
+	): void;
+	extern vertexAttribPointer(
+		index: number,
+		size: number,
+		type: number,
+		normalized: boolean,
+		stride: number,
+		offset: number,
+	): void;
+	extern vertexAttribIPointer(
+		index: number,
+		size: number,
+		type: number,
+		stride: number,
+		offset: number,
+	): void;
+	extern vertexAttribDivisor(index: number, divisor: number): void;
+	extern enableVertexAttribArray(index: number): void;
+	extern disableVertexAttribArray(index: number): void;
+	extern drawArrays(mode: number, first: number, count: number): void;
+	extern drawArraysInstanced(
+		mode: number,
+		first: number,
+		count: number,
+		instances: number,
+	): void;
+	extern drawElements(
+		mode: number,
+		count: number,
+		type: number,
+		offset: number,
+	): void;
+	extern drawElementsInstanced(
+		mode: number,
+		count: number,
+		type: number,
+		offset: number,
+		instances: number,
+	): void;
+	extern createQuery(): Js;
+	extern deleteQuery(query: Js): void;
+	extern beginQuery(target: number, query: Js): void;
+	extern endQuery(target: number): void;
+	extern getQueryParameter(query: Js, name: number): Js;
+	extern getError(): int32;
+	extern enable(capability: number): void;
+	extern disable(capability: number): void;
+	extern pixelStorei(name: number, value: number): void;
+	extern getExtension(name: string): Js;
+	extern readPixels(
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+		format: number,
+		type: number,
+		offset: number,
+	): void;
+	extern copyTexSubImage2D(
+		target: number,
+		level: number,
+		xOffset: number,
+		yOffset: number,
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+	): void;
+	extern copyTexSubImage3D(
+		target: number,
+		level: number,
+		xOffset: number,
+		yOffset: number,
+		zOffset: number,
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+	): void;
+}
+
+extern function jsNull(): Js from "(null)";
+export extern function isNone(value: Js): boolean from "(# == null)";
+export extern function num(value: int64): number from "Number(#)";
+
+export const NONE: Js = jsNull();

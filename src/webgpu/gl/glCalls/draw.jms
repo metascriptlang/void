@@ -1,0 +1,34 @@
+import { context } from "./context";
+import { Js, num } from "./native";
+
+export function oglDrawArrays(mode: int32, first: int32, count: int32): void {
+	context.drawArrays(mode, first, count);
+}
+
+export function oglDrawArraysInstanced(
+	mode: int32,
+	first: int32,
+	count: int32,
+	instances: int32,
+): void {
+	context.drawArraysInstanced(mode, first, count, instances);
+}
+
+export function oglDrawElements(
+	mode: int32,
+	count: int32,
+	type: int32,
+	offset: int64,
+): void {
+	context.drawElements(mode, count, type, num(offset));
+}
+
+export function oglDrawElementsInstanced(
+	mode: int32,
+	count: int32,
+	type: int32,
+	offset: int64,
+	instances: int32,
+): void {
+	context.drawElementsInstanced(mode, count, type, num(offset), instances);
+}

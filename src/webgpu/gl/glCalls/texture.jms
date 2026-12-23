@@ -1,0 +1,264 @@
+import { elementKind } from "../../js/elementKind";
+import {
+	GL_PIXEL_UNPACK_BUFFER,
+	GL_RENDERBUFFER,
+	GL_TEXTURE0,
+	GL_TEXTURE_2D_ARRAY,
+	GL_TEXTURE_3D,
+} from "../constants";
+import { KIND_SIZES, asBytes, bytesOf, pixelViewKind, tailAt, typedOf, typedOver } from "./bytes";
+import { context } from "./context";
+import { Js, NONE, num } from "./native";
+import { handle, objects, register, release } from "./objects";
+import { stop } from "./stop";
+
+extern function texSubImageView(
+	context: Js,
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	depth: int32,
+	format: int32,
+	type: int32,
+	view: Js,
+	offset: int64,
+): void from "((g,t,l,x,y,z,w,h,d,f,p,v,o)=>{if(t===0x806F||t===0x8C1A)g.texSubImage3D(t,l,x,y,z,w,h,d,f,p,v,Number(o));else g.texSubImage2D(t,l,x,y,w,h,f,p,v,Number(o));})(#,#,#,#,#,#,#,#,#,#,#,#,#)";
+
+extern function compressedTexSubImageView(
+	context: Js,
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	view: Js,
+): void from "((g,t,l,x,y,z,w,h,f,v)=>{if(t===0x8C1A)g.compressedTexSubImage3D(t,l,x,y,z,w,h,1,f,v);else g.compressedTexSubImage2D(t,l,x,y,w,h,f,v);})(#,#,#,#,#,#,#,#,#,#)";
+
+extern function nativeHandle(handle: Js): Ptr<void> from "#";
+
+export function oglTextureNative(texture: uint32): Ptr<void> {
+	return nativeHandle(handle(texture));
+}
+
+export function oglCreateTexture(): uint32 {
+	return register(objects, context.createTexture());
+}
+
+export function oglActiveTexture(unit: int32): void {
+	context.activeTexture(GL_TEXTURE0 + unit);
+}
+
+export function oglBindTexture(target: int32, texture: uint32): void {
+	context.bindTexture(target, handle(texture));
+}
+
+export function oglTexStorage(
+	target: int32,
+	levels: int32,
+	internalFormat: int32,
+	width: int32,
+	height: int32,
+	depth: int32,
+): void {
+	if (target == GL_TEXTURE_3D || target == GL_TEXTURE_2D_ARRAY) {
+		context.texStorage3D(target, levels, internalFormat, width, height, depth);
+	} else {
+		context.texStorage2D(target, levels, internalFormat, width, height);
+	}
+}
+
+export function oglTexParameteri(
+	target: int32,
+	name: int32,
+	value: int32,
+): void {
+	context.texParameteri(target, name, value);
+}
+
+export function oglDeleteTexture(texture: uint32): void {
+	if (texture == 0) {
+		return;
+	}
+	context.deleteTexture(handle(texture));
+	release(objects, texture);
+}
+
+export function oglCreateRenderbufferUncached(
+	samples: int32,
+	internalFormat: int32,
+	width: int32,
+	height: int32,
+): uint32 {
+	const renderbuffer = context.createRenderbuffer();
+	context.bindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
+	context.renderbufferStorageMultisample(
+		GL_RENDERBUFFER,
+		samples,
+		internalFormat,
+		width,
+		height,
+	);
+	context.bindRenderbuffer(GL_RENDERBUFFER, NONE);
+	return register(objects, renderbuffer);
+}
+
+export function oglDeleteRenderbuffer(renderbuffer: uint32): void {
+	if (renderbuffer == 0) {
+		return;
+	}
+	context.deleteRenderbuffer(handle(renderbuffer));
+	release(objects, renderbuffer);
+}
+
+export function oglTexSubImage<T>(
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	depth: int32,
+	format: int32,
+	type: int32,
+	data: Borrow<T>,
+	offset: int64,
+): void {
+	const kind = elementKind(data);
+	const size = KIND_SIZES[kind] as int64;
+	if (offset % size != 0) {
+		stop(
+			`oglTexSubImage: byte offset ${offset} must be a multiple of the ${size}-byte element`,
+		);
+	}
+	const pixelKind = pixelViewKind(type);
+	const pixelSize = KIND_SIZES[pixelKind] as int64;
+	if (offset % pixelSize != 0) {
+		stop(
+			`oglTexSubImage: byte offset ${offset} must be a multiple of the ${pixelSize}-byte pixel element`,
+		);
+	}
+	const pixels = typedOver(asBytes(typedOf(tailAt(data), kind)), pixelKind);
+	texSubImageView(
+		context,
+		target,
+		level,
+		x,
+		y,
+		z,
+		width,
+		height,
+		depth,
+		format,
+		type,
+		pixels,
+		offset / pixelSize,
+	);
+}
+
+export function oglCompressedTexSubImage<T>(
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	data: Borrow<T>,
+	offset: int64,
+	bytes: int32,
+): void {
+	compressedTexSubImageView(
+		context,
+		target,
+		level,
+		x,
+		y,
+		z,
+		width,
+		height,
+		format,
+		bytesOf(data, elementKind(data), offset, bytes, "oglCompressedTexSubImage"),
+	);
+}
+
+function texSubImageAt(
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	depth: int32,
+	format: int32,
+	type: int32,
+	offset: int64,
+): void {
+	if (target == GL_TEXTURE_3D || target == GL_TEXTURE_2D_ARRAY) {
+		context.texSubImage3D(
+			target,
+			level,
+			x,
+			y,
+			z,
+			width,
+			height,
+			depth,
+			format,
+			type,
+			num(offset),
+		);
+	} else {
+		context.texSubImage2D(
+			target,
+			level,
+			x,
+			y,
+			width,
+			height,
+			format,
+			type,
+			num(offset),
+		);
+	}
+}
+
+export function oglTexSubImageFromBufferUncached(
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	z: int32,
+	width: int32,
+	height: int32,
+	depth: int32,
+	format: int32,
+	type: int32,
+	buffer: uint32,
+	offset: int64,
+): void {
+	context.bindBuffer(GL_PIXEL_UNPACK_BUFFER, handle(buffer));
+	texSubImageAt(
+		target,
+		level,
+		x,
+		y,
+		z,
+		width,
+		height,
+		depth,
+		format,
+		type,
+		offset,
+	);
+	context.bindBuffer(GL_PIXEL_UNPACK_BUFFER, NONE);
+}

@@ -1,0 +1,9 @@
+export function stop(message: string): never {
+	throw new Error(`webgpu gl js: ${message}`);
+}
+
+export function unavailable(what: string): never {
+	return stop(
+		`${what} is not built into this GL target; the backend checks oglCapabilities before it calls`,
+	);
+}
