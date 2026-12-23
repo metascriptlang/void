@@ -82,13 +82,7 @@ export function pickNearestOn(
 			const hit: MeshHit = try scene.nodeHit(index, ray);
 			const nearer: boolean = best.distance < 0.0 || hit.distance < best.distance;
 			if (hit.distance >= 0.0 && nearer) {
-				best = {
-					owner: scene.nodeIdAt(owner),
-					mesh: scene.nodeIdAt(index),
-					distance: hit.distance,
-					point: hit.point,
-					uv: hit.uv,
-				};
+				best = scene.pickHitOf(owner, index, hit);
 			}
 		}
 		top = scene.pushChildren(index, top);
@@ -114,13 +108,7 @@ export function pickEachOn(
 		if (owner != NO_NODE_3D) {
 			const hit: MeshHit = try scene.nodeHit(index, ray);
 			if (hit.distance >= 0.0) {
-				const found: PickHit = {
-					owner: scene.nodeIdAt(owner),
-					mesh: scene.nodeIdAt(index),
-					distance: hit.distance,
-					point: hit.point,
-					uv: hit.uv,
-				};
+				const found: PickHit = scene.pickHitOf(owner, index, hit);
 				const at: int32 = indexOfOwner(hits, owner);
 				if (at < 0) {
 					hits.push(found);
@@ -132,6 +120,16 @@ export function pickEachOn(
 		top = scene.pushChildren(index, top);
 	}
 	return Result.ok(move hits);
+}
+
+function pickHitOf(this scene: Scene3D, owner: int32, mesh: int32, hit: MeshHit): PickHit {
+	return {
+		owner: scene.nodeIdAt(owner),
+		mesh: scene.nodeIdAt(mesh),
+		distance: hit.distance,
+		point: hit.point,
+		uv: hit.uv,
+	};
 }
 
 function indexOfOwner(hits: Readonly<Span<PickHit>>, owner: int32): int32 {
