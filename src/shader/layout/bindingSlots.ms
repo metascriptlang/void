@@ -12,7 +12,7 @@ import {
 } from "../ir";
 import { stmtExprs } from "../irWalk";
 import { TexturePair, readsFrom } from "../specialize";
-import { ShaderTarget } from "./shaderTarget";
+import { ShaderTarget, isGl } from "./shaderTarget";
 import { uniformBlockLayout } from "./hostLayout";
 
 export const MAX_UNIFORM_SLOTS = 8;
@@ -84,7 +84,6 @@ function sameSpace(a: ShaderResource, b: ShaderResource): boolean {
 function slotOf(m: ShaderModule, u: Used, target: ShaderTarget): BindingSlot {
 	const r = m.resources[u.resource];
 	const native = target == ShaderTarget.Hlsl5 || target == ShaderTarget.Msl;
-	const gl = target == ShaderTarget.Glsl430 || target == ShaderTarget.Glsl300es;
 	const uniform = r.kind == ResourceKind.UniformBlock;
 	return {
 		resource: u.resource,
@@ -93,7 +92,7 @@ function slotOf(m: ShaderModule, u: Used, target: ShaderTarget): BindingSlot {
 		group: uniform ? 0 : 1,
 		binding: r.kind == ResourceKind.Sampler ? SAMPLER_BINDING_BASE + r.binding : r.binding,
 		nativeSlot: native && (uniform || r.kind == ResourceKind.Sampler) ? r.binding : -1,
-		nativeName: gl && uniform ? r.name : "",
+		nativeName: uniform && isGl(target) ? r.name : "",
 		textureBinding: -1,
 	};
 }
@@ -136,45 +135,61 @@ function esUniformBudget(m: ShaderModule, used: Used[]): Result<void, string> {
 		const vertex = stage == ShaderStage.Vertex;
 		const limit = vertex ? ES_VERTEX_UNIFORM_VECTORS : ES_FRAGMENT_UNIFORM_VECTORS;
 		if (vectors > limit) {
-			return Result.err("the " + (vertex ? "vertex" : "fragment") + " stage reads " + String(vectors) +
-				" uniform vec4s; GLSL ES 3.0 guarantees " + String(limit));
+			return Result.err("the " + (vertex ? "vertex" : "fragment") + " stage reads " +
+				String(vectors) + " uniform vec4s; GLSL ES 3.0 guarantees " + String(limit));
 		}
 	}
 	return Result.ok(null);
 }
 
-export function bindingSlots(m: ShaderModule, entries: int32[], target: ShaderTarget):
-	Result<BindingSlot[], string> {
-	let used: Used[] = [];
+function useResource(
+	m: ShaderModule,
+	used: Used[],
+	index: int32,
+	stage: ShaderStage,
+	target: ShaderTarget,
+): Result<void, string> {
+	const r = m.resources[index];
+	const owner = "resource '" + r.name + "'";
+	const seen = used.filter((u) => u.resource == index);
+	if (seen.some((u) => u.stage == stage)) { return Result.ok(null); }
+	if (seen.length > 0) {
+		used.push({ resource: index, stage });
+		return Result.ok(null);
+	}
+	if (r.binding < 0 || r.binding >= slotLimit(r.kind)) {
+		return Result.err(owner + ": @binding(" + String(r.binding) + ") is outside 0.." +
+			String(slotLimit(r.kind) - 1));
+	}
+	for (const u of used) {
+		const other = m.resources[u.resource];
+		if (other.binding == r.binding && sameSpace(other, r)) {
+			return Result.err(owner + ": @binding(" + String(r.binding) + ") is also '" +
+				other.name + "', and this program reads both");
+		}
+	}
+	if (target == ShaderTarget.Glsl300es && (r.kind == ResourceKind.StorageBuffer ||
+		r.kind == ResourceKind.StorageTexture)) {
+		return Result.err(owner + ": GLSL ES 3.0 has no storage resources");
+	}
+	used.push({ resource: index, stage });
+	return Result.ok(null);
+}
+
+struct ProgramUses {
+	resources: Used[];
+	pairs: PairUse[];
+}
+
+function programUses(m: ShaderModule, entries: int32[], target: ShaderTarget):
+	Result<ProgramUses, string> {
+	let resources: Used[] = [];
 	let pairs: PairUse[] = [];
 	for (const entryIndex of entries) {
 		const entry = m.entries[entryIndex];
 		const reads = try readsFrom(m, entry.functionIndex);
 		for (const index of reads.resources) {
-			const r = m.resources[index];
-			const owner = "resource '" + r.name + "'";
-			const seen = used.filter((u) => u.resource == index);
-			if (seen.some((u) => u.stage == entry.stage)) { continue; }
-			if (seen.length > 0) {
-				used.push({ resource: index, stage: entry.stage });
-				continue;
-			}
-			if (r.binding < 0 || r.binding >= slotLimit(r.kind)) {
-				return Result.err(owner + ": @binding(" + String(r.binding) + ") is outside 0.." +
-					String(slotLimit(r.kind) - 1));
-			}
-			for (const u of used) {
-				const other = m.resources[u.resource];
-				if (other.binding == r.binding && sameSpace(other, r)) {
-					return Result.err(owner + ": @binding(" + String(r.binding) + ") is also '" +
-						other.name + "', and this program reads both");
-				}
-			}
-			if (target == ShaderTarget.Glsl300es && (r.kind == ResourceKind.StorageBuffer ||
-				r.kind == ResourceKind.StorageTexture)) {
-				return Result.err(owner + ": GLSL ES 3.0 has no storage resources");
-			}
-			used.push({ resource: index, stage: entry.stage });
+			try useResource(m, resources, index, entry.stage, target);
 		}
 		for (const p of reads.pairs) { pairs.push({ pair: p, stage: entry.stage }); }
 		let samplerless: int32[] = [];
@@ -186,15 +201,17 @@ export function bindingSlots(m: ShaderModule, entries: int32[], target: ShaderTa
 			pairs.push({ pair: { texture, sampler: -1 }, stage: entry.stage });
 		}
 	}
-	if (target == ShaderTarget.Glsl300es) { try esUniformBudget(m, used); }
-	used.sort((a, b) => m.resources[a.resource].binding - m.resources[b.resource].binding);
+	return Result.ok({ resources, pairs });
+}
 
+function slotsOfKind(m: ShaderModule, used: Used[], kind: ResourceKind, target: ShaderTarget):
+	BindingSlot[] {
+	return used.filter((u) => m.resources[u.resource].kind == kind)
+		.map((u) => slotOf(m, u, target));
+}
+
+function viewSlots(m: ShaderModule, used: Used[], target: ShaderTarget): BindingSlot[] {
 	let slots: BindingSlot[] = [];
-	for (const u of used) {
-		if (m.resources[u.resource].kind == ResourceKind.UniformBlock) {
-			slots.push(slotOf(m, u, target));
-		}
-	}
 	let viewT = [0, 0, 0];
 	let viewU = [0, 0, 0];
 	let mslTexture = [0, 0, 0];
@@ -212,66 +229,67 @@ export function bindingSlots(m: ShaderModule, entries: int32[], target: ShaderTa
 			continue;
 		}
 		const stages = used.filter((v) => v.resource == u.resource).map((v) => stageIndex(v.stage));
-		const writable = r.kind == ResourceKind.StorageTexture ||
-			r.kind == ResourceKind.StorageBuffer && r.access != Access.Read;
+		const buffer = r.kind == ResourceKind.StorageBuffer;
+		const image = r.kind == ResourceKind.StorageTexture;
+		const writable = image || buffer && r.access != Access.Read;
 		const hlsl = highest(writable ? viewU : viewT, stages);
-		const msl = highest(r.kind == ResourceKind.StorageBuffer ? mslBuffer : mslTexture, stages);
-		const image = highest(glImage, stages);
+		const msl = highest(buffer ? mslBuffer : mslTexture, stages);
+		const gl = highest(glImage, stages);
 		s.nativeSlot = match (target) {
 			ShaderTarget.Hlsl5 => hlsl,
 			ShaderTarget.Msl => msl,
-			ShaderTarget.Glsl430 => match (r.kind) {
-				ResourceKind.StorageBuffer => r.binding,
-				ResourceKind.StorageTexture => image,
-				_ => -1,
-			},
+			ShaderTarget.Glsl430 => buffer ? r.binding : image ? gl : -1,
 			_ => -1,
 		};
 		for (const st of stages) {
 			if (writable) { viewU[st] = hlsl + 1; } else { viewT[st] = hlsl + 1; }
-			if (r.kind == ResourceKind.StorageBuffer) {
-				mslBuffer[st] = msl + 1;
-			} else {
-				mslTexture[st] = msl + 1;
-			}
-			if (r.kind == ResourceKind.StorageTexture) { glImage[st] = image + 1; }
+			if (buffer) { mslBuffer[st] = msl + 1; } else { mslTexture[st] = msl + 1; }
+			if (image) { glImage[st] = gl + 1; }
 		}
 		placed[u.resource] = s.nativeSlot;
 		slots.push(s);
 	}
-	if (target != ShaderTarget.Glsl430 && target != ShaderTarget.Glsl300es) {
-		for (const u of used) {
-			if (m.resources[u.resource].kind == ResourceKind.Sampler) {
-				slots.push(slotOf(m, u, target));
-			}
-		}
-		return Result.ok(slots);
+	return slots;
+}
+
+function pairSlot(m: ShaderModule, p: PairUse, target: ShaderTarget): BindingSlot {
+	const texture = m.resources[p.pair.texture];
+	let s: BindingSlot = {
+		resource: -1,
+		texture: -1,
+		stage: p.stage,
+		group: 1,
+		binding: -1,
+		nativeSlot: -1,
+		nativeName: "",
+		textureBinding: -1,
+	};
+	if (p.pair.sampler >= 0) {
+		s = slotOf(m, { resource: p.pair.sampler, stage: p.stage }, target);
+	}
+	s.texture = p.pair.texture;
+	s.nativeName = texture.name + "_" +
+		(p.pair.sampler >= 0 ? m.resources[p.pair.sampler].name : DUMMY_SAMPLER);
+	s.textureBinding = texture.binding;
+	return s;
+}
+
+export function bindingSlots(m: ShaderModule, entries: int32[], target: ShaderTarget):
+	Result<BindingSlot[], string> {
+	const uses = try programUses(m, entries, target);
+	const used = uses.resources;
+	const pairs = uses.pairs;
+	if (target == ShaderTarget.Glsl300es) { try esUniformBudget(m, used); }
+	used.sort((a, b) => m.resources[a.resource].binding - m.resources[b.resource].binding);
+	const placed = slotsOfKind(m, used, ResourceKind.UniformBlock, target)
+		.concat(viewSlots(m, used, target));
+	if (!isGl(target)) {
+		return Result.ok(placed.concat(slotsOfKind(m, used, ResourceKind.Sampler, target)));
 	}
 	pairs.sort((a, b) => {
 		const byTexture = m.resources[a.pair.texture].binding - m.resources[b.pair.texture].binding;
 		return byTexture != 0 ? byTexture :
 			pairSamplerBinding(m, a.pair) - pairSamplerBinding(m, b.pair);
 	});
-	for (const p of pairs) {
-		const texture = m.resources[p.pair.texture];
-		let s: BindingSlot = {
-			resource: -1,
-			texture: -1,
-			stage: p.stage,
-			group: 1,
-			binding: -1,
-			nativeSlot: -1,
-			nativeName: "",
-			textureBinding: -1,
-		};
-		if (p.pair.sampler >= 0) {
-			s = slotOf(m, { resource: p.pair.sampler, stage: p.stage }, target);
-		}
-		s.texture = p.pair.texture;
-		s.nativeName = texture.name + "_" +
-			(p.pair.sampler >= 0 ? m.resources[p.pair.sampler].name : DUMMY_SAMPLER);
-		s.textureBinding = texture.binding;
-		slots.push(s);
-	}
-	return Result.ok(slots);
+	return Result.ok(placed.concat(pairs.map((p) => pairSlot(m, p, target))));
 }

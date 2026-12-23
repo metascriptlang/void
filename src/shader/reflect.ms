@@ -20,6 +20,7 @@ import {
 	storageElementLayout,
 	uniformBlockLayout,
 } from "./layout";
+import { isGl } from "./layout/shaderTarget";
 import {
 	GPUBufferBindingType,
 	GPUSamplerBindingType,
@@ -243,7 +244,6 @@ export function reflectProgram(m: ShaderModule, vertex: int32, fragment: int32,
 	const v = try entryOf(m, vertex, ShaderStage.Vertex);
 	const f = try entryOf(m, fragment, ShaderStage.Fragment);
 	const bindings = try bindingsOf(m, [v, f], target);
-	const gl = target == ShaderTarget.Glsl430 || target == ShaderTarget.Glsl300es;
 	let attributes: GPUShaderAttribute[] = [];
 	let ordinal = 0;
 	for (const io of m.ios) {
@@ -259,7 +259,7 @@ export function reflectProgram(m: ShaderModule, vertex: int32, fragment: int32,
 			semanticIndex: target == ShaderTarget.Hlsl5 ? location : 0,
 			baseType: baseType,
 		};
-		if (gl) { a.nativeName = io.name; } else { a.nativeName = null; }
+		if (isGl(target)) { a.nativeName = io.name; } else { a.nativeName = null; }
 		attributes.push(a);
 	}
 	if (attributes.length > GPU_MAX_VERTEX_ATTRIBUTES) {
