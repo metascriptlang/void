@@ -1,14 +1,7 @@
 import { sha256 } from "std/crypto/sha256";
-import { exists, readDir, removeAll, writeFile } from "std/fs";
+import { exists, readDir, writeFile } from "std/fs";
 import { execFileResult } from "std/process";
-import { claimScratch, keepRefused, publish } from "./cacheScratch";
-
-class DxbcStage {
-	key: string = "";
-	path: string = "";
-	compiled: boolean = false;
-	error: string = "";
-}
+import { StageBlob, claimScratch, heldBlob, keepRefused, publishBlob } from "./cacheScratch";
 
 // The flags dx12ShaderCompile in src/webgpu/d3d12/d3d12.c passes D3DCompile, in fxc's spelling; keep them in step.
 function fxcFlags(): string[] { return ["-Zpc", "-O3"]; }
@@ -25,20 +18,13 @@ export function dxbcStage(
 	profile: string,
 	entry: string,
 	code: string,
-): DxbcStage {
-	const stage = new DxbcStage();
-	stage.key = dxbcKey(profile, entry, code);
-	const cached = cache + "/" + stage.key + ".dxbc";
-	if (exists(cached)) {
-		stage.path = cached;
+): StageBlob {
+	const stage = heldBlob(dxbcKey(profile, entry, code), ".dxbc", [cache, fresh]);
+	if (stage.path != "") { return stage; }
+	if (fxc == "") {
+		stage.missing = "fxc";
 		return stage;
 	}
-	const made = fresh + "/" + stage.key + ".dxbc";
-	if (exists(made)) {
-		stage.path = made;
-		return stage;
-	}
-	if (fxc == "") { return stage; }
 	const scratch = claimScratch(fresh, stage.key);
 	const source = scratch + "/stage.hlsl";
 	if (scratch == "" || !writeFile(source, code).ok) {
@@ -55,14 +41,7 @@ export function dxbcStage(
 			"fxc " + profile + " refused " + source + ":\n" + run.output + run.errorOutput);
 		return stage;
 	}
-	const published = publish(partial, made);
-	const _scratch = removeAll(scratch);
-	if (!published) {
-		stage.error = "cannot move " + partial + " to " + made;
-		return stage;
-	}
-	stage.path = made;
-	stage.compiled = true;
+	publishBlob(stage, scratch, partial, fresh + "/" + stage.key + ".dxbc");
 	return stage;
 }
 

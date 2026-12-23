@@ -1,13 +1,7 @@
-import { readPublished } from "../cacheScratch";
+import { StageBlob, readPublished } from "../cacheScratch";
 import { bytesBase64 } from "../descriptor/base64";
 import { dxbcStage } from "../dxbcCache";
 import { metalFlags, metallibStage } from "../metallibCache";
-
-class StageBlob {
-	path: string = "";
-	missing: string = "";
-	error: string = "";
-}
 
 function dxbcProfile(stage: string): string {
 	if (stage == "vertex") { return "vs_5_0"; }
@@ -26,21 +20,11 @@ export function stageBlob(
 	entry: string,
 	fxc: string,
 ): StageBlob {
-	const blob = new StageBlob();
 	if (language == "hlsl5") {
-		const found = dxbcStage("shaders/dxbc", "out/shaders/dxbc",
-			fxc, dxbcProfile(stage), entry, code);
-		blob.path = found.path;
-		blob.error = found.error;
-		if (found.path == "" && found.error == "") { blob.missing = "fxc"; }
-	} else if (metalFlags(language).length > 0) {
-		const found = metallibStage("shaders/metallib", "out/shaders/metallib", language, entry,
-			code);
-		blob.path = found.path;
-		blob.error = found.error;
-		blob.missing = found.missing;
+		return dxbcStage("shaders/dxbc", "out/shaders/dxbc", fxc, dxbcProfile(stage), entry, code);
 	}
-	return blob;
+	if (metalFlags(language).length == 0) { return new StageBlob(); }
+	return metallibStage("shaders/metallib", "out/shaders/metallib", language, entry, code);
 }
 
 export function blobBase64(blob: StageBlob, stage: string): Result<string, string> {

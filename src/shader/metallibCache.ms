@@ -1,15 +1,7 @@
 import { sha256 } from "std/crypto/sha256";
-import { exists, removeAll, writeFile } from "std/fs";
+import { removeAll, writeFile } from "std/fs";
 import { execFileResult } from "std/process";
-import { claimScratch, keepRefused, publish } from "./cacheScratch";
-
-class MetallibStage {
-	key: string = "";
-	path: string = "";
-	compiled: boolean = false;
-	error: string = "";
-	missing: string = "";
-}
+import { StageBlob, claimScratch, heldBlob, keepRefused, publishBlob } from "./cacheScratch";
 
 // What each Metal language compiles with: the SDK, MSL 2.4 and the OS it starts on (iOS 15.0 as in
 // scripts/iosDevice.sh, macOS 12.0; the printed stages compile down to MSL 2.2) and relaxed math,
@@ -50,42 +42,33 @@ function xcrunMetal(sdk: string, args: string[]): string {
 	return "";
 }
 
-// A stage with no path and no error is one this host cannot compile: `missing` names the tool.
 export function metallibStage(
 	cache: string,
 	fresh: string,
 	language: string,
 	entry: string,
 	code: string,
-): MetallibStage {
-	const stage = new MetallibStage();
+): StageBlob {
 	const flags = metalFlags(language);
 	const sdk = flags[0];
-	stage.key = sha256((flags.join(" ") + " " + entry + "\n" + code).asBytes()).toHex();
-	const cached = cache + "/" + stage.key + ".metallib";
-	if (exists(cached)) {
-		stage.path = cached;
-		return stage;
-	}
-	const made = fresh + "/" + stage.key + ".metallib";
-	if (exists(made)) {
-		stage.path = made;
-		return stage;
-	}
+	const key = sha256((flags.join(" ") + " " + entry + "\n" + code).asBytes()).toHex();
+	const stage = heldBlob(key, ".metallib", [cache, fresh]);
+	if (stage.path != "") { return stage; }
 	if (!hasMetalSdk(sdk)) {
 		stage.missing = "xcrun -sdk " + sdk + " metal";
 		return stage;
 	}
-	const scratch = claimScratch(fresh, stage.key);
+	const scratch = claimScratch(fresh, key);
 	const source = scratch + "/stage.metal";
 	const air = scratch + "/stage.air";
 	if (scratch == "" || !writeFile(source, code).ok) {
 		stage.error = "cannot write a stage's source under " + fresh;
 		return stage;
 	}
-	const compile = xcrunMetal(sdk, ["metal", "-c"].concat(flags.slice(1)).concat(["-o", air, source]));
+	const compile = xcrunMetal(sdk,
+		["metal", "-c"].concat(flags.slice(1)).concat(["-o", air, source]));
 	if (compile != "") {
-		stage.error = keepRefused(scratch, source, fresh + "/" + stage.key + ".metal",
+		stage.error = keepRefused(scratch, source, fresh + "/" + key + ".metal",
 			compile + " (" + source + ")");
 		return stage;
 	}
@@ -96,13 +79,6 @@ export function metallibStage(
 		const _scratch = removeAll(scratch);
 		return stage;
 	}
-	const published = publish(partial, made);
-	const _scratch = removeAll(scratch);
-	if (!published) {
-		stage.error = "cannot move " + partial + " to " + made;
-		return stage;
-	}
-	stage.path = made;
-	stage.compiled = true;
+	publishBlob(stage, scratch, partial, fresh + "/" + key + ".metallib");
 	return stage;
 }

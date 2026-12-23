@@ -22,6 +22,38 @@ export function publish(finished: string, cached: string): boolean {
 	return exists(cached) || rename(finished, cached).ok || exists(cached);
 }
 
+// The blob of one compiled stage: with no path and no error, this host lacks the tool `missing`
+// names.
+export class StageBlob {
+	key: string = "";
+	path: string = "";
+	compiled: boolean = false;
+	error: string = "";
+	missing: string = "";
+}
+
+export function heldBlob(key: string, extension: string, directories: string[]): StageBlob {
+	const blob = new StageBlob();
+	blob.key = key;
+	for (const directory of directories) {
+		const path = directory + "/" + key + extension;
+		if (blob.path == "" && exists(path)) { blob.path = path; }
+	}
+	return blob;
+}
+
+export function publishBlob(blob: StageBlob, scratch: string, finished: string, cached: string):
+	void {
+	const published = publish(finished, cached);
+	const _scratch = removeAll(scratch);
+	if (published) {
+		blob.path = cached;
+		blob.compiled = true;
+	} else {
+		blob.error = "cannot move " + finished + " to " + cached;
+	}
+}
+
 const READ_TURNS: int32 = 1000;
 
 // Two builds that both found no file in `publish` still replace each other's, and Windows refuses a
