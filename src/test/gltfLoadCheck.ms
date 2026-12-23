@@ -37,6 +37,8 @@ async function failureOf(name: string, text: string): Promise<string> {
 }
 
 test "a .glb is ready with its image as an entry of its own, named by the file and the image" {
+	const limit = imageCache().idleLimit;
+	defer imageCache().limitIdle(limit);
 	imageCache().limitIdle(0);
 	const entry = loadGltfFile(GLB);
 	await settled(entry);

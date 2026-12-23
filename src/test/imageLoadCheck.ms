@@ -40,6 +40,8 @@ test "loadImage of the same URL returns the same entry while one holder keeps it
 }
 
 test "an image nobody holds stays for a later load until the idle limit frees it" {
+	const limit = imageCache().idleLimit;
+	defer imageCache().limitIdle(limit);
 	const idle = loadImage(FIXTURE);
 	await settled(idle);
 	idle.releaseImage();
@@ -50,6 +52,8 @@ test "an image nobody holds stays for a later load until the idle limit frees it
 }
 
 test "with no idle limit the last release frees the pixels and a later load reads the file again" {
+	const limit = imageCache().idleLimit;
+	defer imageCache().limitIdle(limit);
 	imageCache().limitIdle(0);
 	const entry = loadImage(FIXTURE);
 	await settled(entry);
@@ -136,6 +140,7 @@ test "loadImage of a missing file is a failed entry that names why" {
 
 when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
 	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+	import { closeAlone, openAlone } from "./imageHelpers";
 	import { PixelFormat } from "../gpu/door";
 	import { blockFormatOn } from "../gpu/doorGpu.ms";
 	import { textureVariant } from "../assets/textureVariant";
@@ -153,8 +158,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	import { Renderer, RENDERER_UNIFORM_LENGTH, create, needsFrame } from "../void3d/renderer";
 
 	test "a void3d texture of an entry holds the entry until the texture's last holder lets go" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const entry = loadImage(FIXTURE);
 		await settled(entry);
@@ -175,8 +180,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a renderer that skips unchanged frames draws one when an image arrives" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH);
 		const created = Renderer.create(context);
 		assert created.ok;
@@ -195,8 +200,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a texture read one way larger and another smaller has a sampler of both filters" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const same = addTexture(context, {
 			pixels: [0xFFFFFFFF as uint32], width: 1, height: 1, filter: FilterMode.Linear, wrap: Wrap.Repeat,
@@ -232,8 +237,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a void3d texture of a pending image is not drawable until the image arrives" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const slow = new SlowImage("slow");
 		const made = addImageTexture(context, slow, FilterMode.Nearest, Wrap.Clamp);
@@ -253,8 +258,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "the same image with the same sampling is one void3d texture, held once per call" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const entry = loadImage(FIXTURE);
 		await settled(entry);
@@ -276,8 +281,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "void2d and void3d draw one GPU image of an entry, which stays while the entry is idle" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		imageCache().limitIdle(1048576);
 		const before = liveImages();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
@@ -315,8 +320,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert flat.ok && deep.ok;
 		if (!flat.ok || !deep.ok) { return; }
 		assert flat.value.texture.width == entry.width && entry.hasContents() && imagesArrived(context);
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		assert flat.value.texture.asView() != 0 && flat.value.texture.width == entry.width;
 		takeArrivedImages(context);
 		assert context.textureReady(deep.value.index) && !entry.hasContents();
@@ -331,9 +336,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a picture mounted while it loads is drawn once it arrives, though the app never settles loads" {
-		openTestDevice();
-		defer closeTestDevice();
-		imageCache().clearIdle();
+		openAlone();
+		defer closeAlone();
 		const entry = loadImage(FIXTURE);
 		const flat = imageTexture(entry);
 		assert flat.ok && entry.state == LoadState.Pending;
@@ -345,8 +349,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a picture asked for with mips after its pixels went loads again, and the one without stays drawn" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const entry = loadImage(FIXTURE);
 		await settled(entry);
@@ -366,7 +370,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a device lost after the upload loads the file again, and what is gone by then is named" {
-		openTestDevice();
+		openAlone();
+		defer closeAlone();
 		const lasting = loadImage(FIXTURE);
 		const path = "out/test/lostWithTheDevice.png";
 		const _made = mkdir("out/test");
@@ -383,7 +388,6 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert remove(path).ok;
 		closeTestDevice();
 		openTestDevice();
-		defer closeTestDevice();
 		assert rebuildTextures(context) == 0 && !context.textureReady(deep.value.index);
 		assert flat.value.texture.asView() != 0 && flat.value.texture.width == 1;
 		await returned(lasting);
@@ -401,8 +405,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a void2d texture of a pending image is one clear texel until the image arrives" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const slow = new SlowImage("slow 2d");
 		const broken = new SlowImage("broken 2d");
 		const made = imageTexture(slow);
@@ -427,8 +431,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a failed or released image leaves its slot waiting for nothing" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const broken = new SlowImage("broken");
 		const unseen = new SlowImage("unseen");
@@ -456,8 +460,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a picture longer than the device's textures is drawn smaller and measured at its own size" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		cacheLimits({ ...cachedLimits(), maxTextureDimension2D: 16 });
 		const url = "tests/fixtures/png/cardBack22.png";
 		const entry = loadImage(url);
@@ -488,8 +492,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	const BLOCKS = "tests/fixtures/ktx2/gradientBc1Zlib.ktx2";
 
 	test "a KTX2 file is an image of its own blocks and mips, drawn by void2d and void3d" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const entry = loadImage(BLOCKS);
 		const early = imageTexture(entry);
 		await settled(entry);
@@ -515,8 +519,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "blocks longer than the device's textures are refused by name, and one that was pending stays clear" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		cacheLimits({ ...cachedLimits(), maxTextureDimension2D: 8 });
 		const entry = loadImage(BLOCKS);
 		const early = imageTexture(entry);
@@ -538,8 +542,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "a device without a family of blocks refuses it by name, and textureVariant picks one it has" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const entry = loadImage("tests/fixtures/ktx2/gradientEtc2.ktx2");
 		await settled(entry);
 		const made = imageTexture(entry);
@@ -556,8 +560,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	test "an image texture of an entry draws its view and releases the entry with itself" {
-		openTestDevice();
-		defer closeTestDevice();
+		openAlone();
+		defer closeAlone();
 		const entry = loadImage(FIXTURE);
 		await settled(entry);
 		const made = imageTexture(entry);
@@ -601,6 +605,7 @@ test "whenSettled runs at once for an entry that is already settled, and nothing
 }
 
 test "an image asked for at a size is an entry of its own, no longer than it and never enlarged" {
+	imageCache().clearIdle();
 	const small = loadImage(FIXTURE, { maxWidth: 1 });
 	const large = loadImage(FIXTURE, { maxWidth: 64, maxHeight: 64 });
 	const whole = loadImage(FIXTURE);

@@ -33,6 +33,8 @@ function dataOf(entry: ModelEntry): GltfData {
 }
 
 test "an OBJ is ready with its library's materials and the image beside it" {
+	const limit = imageCache().idleLimit;
+	defer imageCache().limitIdle(limit);
 	imageCache().limitIdle(0);
 	const entry = loadModelFile(CRATE, GltfMaterialImport.Pbr);
 	assert loadModelFile(CRATE, GltfMaterialImport.Pbr) === entry && entry.holders == 2;

@@ -57,6 +57,7 @@ test "a Radiance picture loads as any image does, and is made smaller where it i
 
 when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
 	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+	import { closeAlone, openAlone } from "./imageHelpers";
 	import { PixelFormat, contextGeneration } from "../gpu/door";
 	import { asView, currentView } from "../gpu/texture";
 	import { FilterMode, Wrap } from "../gpu/state";
@@ -75,15 +76,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		}
 	}
 
-	// The cache keeps a released picture without its pixels, which would come back a frame later.
-	function openAlone(): void {
-		imageCache().limitIdle(0);
-		openTestDevice();
-	}
-
 	test "a float picture is one half-float texture as a colour, and another in linear light for an environment" {
 		openAlone();
-		defer closeTestDevice();
+		defer closeAlone();
 		const entry = loadImage(SKY);
 		await settled(entry);
 		const colour = imageTexture(entry);
@@ -108,7 +103,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 
 	test "an 8-bit panorama stays sRGB-encoded" {
 		openAlone();
-		defer closeTestDevice();
+		defer closeAlone();
 		const entry = loadImage(PICTURE);
 		await settled(entry);
 		const made = panoramaTexture(entry);
@@ -122,7 +117,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 
 	test "a panorama longer than the device's textures takes a size it holds, still twice as wide as high" {
 		openAlone();
-		defer closeTestDevice();
+		defer closeAlone();
 		const limits = cachedLimits();
 		cacheLimits({ ...limits, maxTextureDimension2D: 16 });
 		defer cacheLimits(limits);
@@ -139,14 +134,14 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 
 	test "a device lost after the upload brings a float picture back with its light" {
 		openAlone();
+		defer closeAlone();
 		const entry = loadImage(SKY);
 		await settled(entry);
 		const made = panoramaTexture(entry);
 		assert made.ok;
 		if (!made.ok) { return; }
 		closeTestDevice();
-		openAlone();
-		defer closeTestDevice();
+		openTestDevice();
 		assert made.value.texture.asView() != 0 && made.value.texture.width == 1 && !made.value.texture.linear;
 		await returned(entry);
 		assert made.value.texture.currentView() == 0 && made.value.texture.asView() != 0;
@@ -157,7 +152,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 
 	test "a void3d texture of a float picture has room for its mips" {
 		openAlone();
-		defer closeTestDevice();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const entry = loadImage(SKY);
 		await settled(entry);
@@ -201,7 +196,7 @@ when (!voidDummy && !voidVulkan && ((macos && !voidGlCore) || (windows && !voidG
 
 	test "an even linear sky of 4 lights every direction with 4, not with 4 decoded as a colour" {
 		openAlone();
-		defer closeTestDevice();
+		defer closeAlone();
 		const halves: uint16[] = [];
 		for (let i: int32 = 0; i < 32 * 16; i++) { for (const value of [4.0, 2.0, 1.0, 1.0]) { halves.push(halfOf(value as float32)); } }
 		const sky: Texture = Texture.create(32, 16, null);
@@ -218,7 +213,7 @@ when (!voidDummy && !voidVulkan && ((macos && !voidGlCore) || (windows && !voidG
 
 	test "the mips of a float picture keep light brighter than white" {
 		openAlone();
-		defer closeTestDevice();
+		defer closeAlone();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const entry = loadImage("tests/fixtures/hdr/flat.hdr");
 		await settled(entry);
