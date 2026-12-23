@@ -358,7 +358,9 @@ in four, so no other step holds it; run it when a change touches `src/platform/m
 What the parts of `gate2d` hold:
 
 - `integration` (`tools/build/integration.ms`): the void2d, door, host view and device loss programs, each
-  with its named misuse runs. Linux, a Mac, the Windows console.
+  with its named misuse runs. Linux, a Mac, the Windows console. On Linux `viewSamples` at 4 and 8 has to
+  report edges without smoothing: Mesa's llvmpipe smooths a multisampled target it resolves, not a window
+  or a pbuffer (2026-12-23, a plain C program beside it). A Mesa that starts to turns the rows red.
 - `demo`: the 2D demo is still running after 5 s. Same hosts.
 - `devices`: the backend tests of the system, none skipped. On Windows D3D12 and the door checks on WARP
   with the D3D12 debug layer, which needs the Graphics Tools optional feature (`d3d12SDKLayers.dll`;

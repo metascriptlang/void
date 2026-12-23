@@ -87,20 +87,35 @@ function twoViews(hostOs: string): Run[] {
 	return runs;
 }
 
-function viewSamples(): Run[] {
+function unsmoothed(samples: string): Run {
+	return {
+		env: [`VOID_VIEW_SAMPLES=${samples}`],
+		says: [`^FAIL view samples: only 0 edge pixels are partly covered with ${samples} samples$`],
+		exit: "1",
+		lines: 1,
+		line: "^FAIL",
+		unbuilt: "Mesa's software device smooths no window or pbuffer, for a plain C program either",
+	};
+}
+
+function viewSamples(hostOs: string): Run[] {
+	const onMesa: boolean = hostOs == "linux";
 	return [
-		...passes("view samples: ", ["1", "4"].map((n: string): string[] => [`VOID_VIEW_SAMPLES=${n}`])),
+		...passes("view samples: ", [["VOID_VIEW_SAMPLES=1"]]),
+		...(onMesa ? [unsmoothed("4")] : passes("view samples: ", [["VOID_VIEW_SAMPLES=4"]])),
 		// Apple GPUs stop at 4 and Mesa's software device has no 2, each by name.
 		{
 			env: ["VOID_VIEW_SAMPLES=2"],
 			says: ["^PASS view samples: |no EGLConfig with 2 samples"],
 			exit: "any",
 		},
-		{
-			env: ["VOID_VIEW_SAMPLES=8"],
-			says: ["^PASS view samples: |sampleCount '8' is not supported"],
-			exit: "any",
-		},
+		onMesa
+			? unsmoothed("8")
+			: {
+					env: ["VOID_VIEW_SAMPLES=8"],
+					says: ["^PASS view samples: |sampleCount '8' is not supported"],
+					exit: "any",
+				},
 		refused(["after the first voidViewCreate"], ["VOID_VIEW_SAMPLES_LATE=1"]),
 		refused(["takes 1, 2, 4 or 8 samples"], ["VOID_VIEW_SAMPLES=3"]),
 	];
@@ -308,7 +323,7 @@ function checks(hostOs: string): Check[] {
 			]),
 		},
 		{ name: "twoViews", runs: twoViews(hostOs) },
-		{ name: "viewSamples", runs: viewSamples() },
+		{ name: "viewSamples", runs: viewSamples(hostOs) },
 	];
 	// Xvfb has no window manager, so nothing there clamps the window the trap waits for.
 	if (hostOs == "linux") {
