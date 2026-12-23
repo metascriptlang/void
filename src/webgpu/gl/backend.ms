@@ -82,6 +82,9 @@ import {
 	stageStorageRefusal,
 	labelOf,
 } from "../types.ms";
+import { hasFlag } from "../types/flags.ms";
+import { NativeEnvironment, NativeSwapchain } from "../types/nativeHandles.ms";
+import { attachmentMember } from "../types/stop.ms";
 import {
 	currentFrame,
 	replacesWrittenBytes,
@@ -492,22 +495,6 @@ when (!(webgl2 || android || (linux && voidGles3))) {
 	} from "./glCalls";
 }
 
-export struct NativeEnvironment {
-	device: Ptr<void> | null;
-	context: Ptr<void> | null;
-	colorFormat: GPUTextureFormat;
-	depthFormat: GPUTextureFormat | null;
-	sampleCount: int32;
-}
-export struct NativeSwapchain {
-	width: int32;
-	height: int32;
-	sampleCount: int32;
-	renderView: Ptr<void> | null;
-	resolveView: Ptr<void> | null;
-	depthStencilView: Ptr<void> | null;
-}
-
 const UNIFORM_OFFSET_ALIGNMENT = 256;
 const INFLIGHT_SLOTS = 2;
 const MAX_TEXTURE_UNITS = 16;
@@ -820,8 +807,8 @@ let maxTextureUnits: int32 = 0;
 function readContext(): void {
 	contextVersion = oglGetInteger(GL_MAJOR_VERSION) * 100 + oglGetInteger(GL_MINOR_VERSION) * 10;
 	checkContext(contextVersion);
-	maxVertexAttributes = smaller(oglGetInteger(GL_MAX_VERTEX_ATTRIBS), GPU_MAX_VERTEX_ATTRIBUTES);
-	maxTextureUnits = smaller(oglGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), MAX_TEXTURE_UNITS);
+	maxVertexAttributes = Math.min(oglGetInteger(GL_MAX_VERTEX_ATTRIBS), GPU_MAX_VERTEX_ATTRIBUTES);
+	maxTextureUnits = Math.min(oglGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), MAX_TEXTURE_UNITS);
 	const capabilities = oglCapabilities();
 	computeSupported = (capabilities & OGL_CAPABILITY_COMPUTE) != 0 && contextVersion >= COMPUTE_CONTEXT_VERSION;
 	debugSupported = (capabilities & OGL_CAPABILITY_DEBUG) != 0 && contextVersion >= DEBUG_CONTEXT_VERSION;
@@ -898,6 +885,7 @@ function closeFramebuffers(): void {
 }
 
 export const BACKEND = "gl";
+export { NativeEnvironment, NativeSwapchain } from "../types/nativeHandles.ms";
 
 let buffers: Vec<BufferSlot> = [{}];
 let textures: Vec<TextureSlot> = [{}];
@@ -963,11 +951,7 @@ function readDeferredGlError(): void {
 	uncheckedLabels.length = 0;
 }
 
-@inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
-
 @inline function roundUp16(bytes: int64): int64 { return (bytes + 15) & ~(15 as int64); }
-
-@inline function smaller(a: int32, b: int32): int32 { return a < b ? a : b; }
 
 struct GlFormat {
 	internalFormat: int32;
@@ -1437,22 +1421,22 @@ export function adapterInfo(): GPUAdapterInfo {
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
 	const usage = descriptor.usage;
-	const storage = has(usage, GPUBufferUsage.STORAGE as int32);
-	const indirect = has(usage, GPUBufferUsage.INDIRECT as int32);
-	const resolve = has(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
+	const storage = hasFlag(usage, GPUBufferUsage.STORAGE as int32);
+	const indirect = hasFlag(usage, GPUBufferUsage.INDIRECT as int32);
+	const resolve = hasFlag(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
 	if (storage) { stopOnNoCompute("GPUBufferUsage.STORAGE"); }
 	if (indirect) { stopOnNoCompute("GPUBufferUsage.INDIRECT"); }
-	const mapRead = has(usage, GPUBufferUsage.MAP_READ as int32);
-	const mapWrite = has(usage, GPUBufferUsage.MAP_WRITE as int32);
+	const mapRead = hasFlag(usage, GPUBufferUsage.MAP_READ as int32);
+	const mapWrite = hasFlag(usage, GPUBufferUsage.MAP_WRITE as int32);
 	const vertexOrIndex = (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.INDEX as int32);
-	const uniform = has(usage, GPUBufferUsage.UNIFORM as int32);
-	if (uniform && has(usage, vertexOrIndex)) {
+	const uniform = hasFlag(usage, GPUBufferUsage.UNIFORM as int32);
+	if (uniform && hasFlag(usage, vertexOrIndex)) {
 		stop("a UNIFORM buffer is a CPU shadow on GL and cannot also be VERTEX or INDEX");
 	}
 	if (uniform && (storage || indirect)) {
 		stop("a UNIFORM buffer is a CPU shadow on GL and cannot also be STORAGE or INDIRECT");
 	}
-	if (resolve && (uniform || has(usage, vertexOrIndex))) {
+	if (resolve && (uniform || hasFlag(usage, vertexOrIndex))) {
 		stop("a QUERY_RESOLVE buffer cannot also be UNIFORM, VERTEX or INDEX on GL");
 	}
 	if (storage && descriptor.size > cachedLimits().maxStorageBufferBindingSize) {
@@ -1461,12 +1445,12 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 	when (webgl2) {
 		if ((usage & vertexOrIndex) == vertexOrIndex) { stop("WebGL2 binds a buffer as VERTEX or as INDEX, not both"); }
 	}
-	const writable = has(usage, GPUBufferUsage.COPY_DST as int32);
+	const writable = hasFlag(usage, GPUBufferUsage.COPY_DST as int32);
 	let slot: BufferSlot = {
 		uniform: uniform,
 		storage: storage,
 		mapRead: mapRead,
-		target: has(usage, GPUBufferUsage.INDEX as int32) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER,
+		target: hasFlag(usage, GPUBufferUsage.INDEX as int32) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER,
 		slotCount: writable && !mapRead && !storage && !indirect && !resolve ? INFLIGHT_SLOTS : 1,
 		activeSlot: 0,
 	};
@@ -1553,9 +1537,9 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
 	}
 	const usage = texture.usage;
-	const attachment = has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
-	const copyDestination = has(usage, GPUTextureUsage.COPY_DST as int32);
-	const storage = has(usage, GPUTextureUsage.STORAGE_BINDING as int32);
+	const attachment = hasFlag(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
+	const copyDestination = hasFlag(usage, GPUTextureUsage.COPY_DST as int32);
+	const storage = hasFlag(usage, GPUTextureUsage.STORAGE_BINDING as int32);
 	if (storage) {
 		stopOnNoCompute("GPUTextureUsage.STORAGE_BINDING");
 		if (info.depth || info.internalFormat == GL_SRGB8_ALPHA8 || sampleCount > 1) {
@@ -1664,7 +1648,7 @@ export function writeTexture<T>(
 ): void {
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof T as int64);
-	if (!has(textureRecords.slots[index].usage, GPUTextureUsage.COPY_DST as int32)) {
+	if (!hasFlag(textureRecords.slots[index].usage, GPUTextureUsage.COPY_DST as int32)) {
 		stop(`writeTexture on GPUTexture ${textureRecords.slots[index].id}, created without COPY_DST`);
 	}
 	const info = textures[index].info;
@@ -2529,10 +2513,6 @@ function clearAttachments(descriptor: GPURenderPassDescriptor, hasDepth: boolean
 		views[r].resolveFramebuffer = resolveFramebuffer;
 	}
 	return resolveId;
-}
-
-function attachmentMember(index: int32, field: string): string {
-	return index < 0 ? `depthStencilAttachment.${field}` : `colorAttachments[${index}].${field}`;
 }
 
 function isClear(loadOp: string | null, index: int32, field: string): boolean {
@@ -3516,8 +3496,8 @@ function nameObject(identifier: int32, name: uint32, label: string | null): void
 
 export function limits(): GPUSupportedLimits {
 	const textureSize = oglGetInteger(GL_MAX_TEXTURE_SIZE);
-	const units = smaller(smaller(oglGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS), maxTextureUnits), GPU_MAX_STAGE_BINDINGS);
-	const uniformComponents = smaller(oglGetInteger(GL_MAX_VERTEX_UNIFORM_COMPONENTS), oglGetInteger(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS));
+	const units = Math.min(Math.min(oglGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS), maxTextureUnits), GPU_MAX_STAGE_BINDINGS);
+	const uniformComponents = Math.min(oglGetInteger(GL_MAX_VERTEX_UNIFORM_COMPONENTS), oglGetInteger(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS));
 	let value: GPUSupportedLimits = {
 		maxTextureDimension1D: textureSize,
 		maxTextureDimension2D: textureSize,
@@ -3534,7 +3514,7 @@ export function limits(): GPUSupportedLimits {
 		maxStorageBufferBindingSize: 0,
 		maxVertexBuffers: GPU_MAX_VERTEX_BUFFERS,
 		maxVertexAttributes: maxVertexAttributes,
-		maxColorAttachments: smaller(oglGetInteger(GL_MAX_COLOR_ATTACHMENTS), GPU_MAX_COLOR_ATTACHMENTS),
+		maxColorAttachments: Math.min(oglGetInteger(GL_MAX_COLOR_ATTACHMENTS), GPU_MAX_COLOR_ATTACHMENTS),
 		maxComputeWorkgroupSizeX: 0,
 		maxComputeWorkgroupSizeY: 0,
 		maxComputeWorkgroupSizeZ: 0,
@@ -3544,16 +3524,16 @@ export function limits(): GPUSupportedLimits {
 		minStorageBufferOffsetAlignment: STORAGE_OFFSET_ALIGNMENT,
 	};
 	if (!computeSupported) { return value; }
-	value.maxStorageBuffersPerShaderStage = smaller(smaller(oglGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), maxStorageBindings), GPU_MAX_STAGE_BINDINGS);
-	value.maxStorageTexturesPerShaderStage = smaller(smaller(oglGetInteger(GL_MAX_COMPUTE_IMAGE_UNIFORMS), maxImageUnits), GPU_MAX_STAGE_BINDINGS);
-	value.maxStorageBuffersInVertexStage = smaller(vertexStorageBlocks, value.maxStorageBuffersPerShaderStage);
+	value.maxStorageBuffersPerShaderStage = Math.min(Math.min(oglGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), maxStorageBindings), GPU_MAX_STAGE_BINDINGS);
+	value.maxStorageTexturesPerShaderStage = Math.min(Math.min(oglGetInteger(GL_MAX_COMPUTE_IMAGE_UNIFORMS), maxImageUnits), GPU_MAX_STAGE_BINDINGS);
+	value.maxStorageBuffersInVertexStage = Math.min(vertexStorageBlocks, value.maxStorageBuffersPerShaderStage);
 	value.maxStorageBufferBindingSize = oglGetInteger64(GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
 	value.maxComputeWorkgroupSizeX = oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0);
 	value.maxComputeWorkgroupSizeY = oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_SIZE, 1);
 	value.maxComputeWorkgroupSizeZ = oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_SIZE, 2);
 	value.maxComputeInvocationsPerWorkgroup = oglGetInteger(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS);
-	value.maxComputeWorkgroupsPerDimension = smaller(
-		smaller(oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0), oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1)),
+	value.maxComputeWorkgroupsPerDimension = Math.min(
+		Math.min(oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0), oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1)),
 		oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 2),
 	);
 	return value;
@@ -3567,7 +3547,7 @@ function extensionOn(name: string): boolean {
 // A driver without the extension draws as if the author had asked for 1.
 function setSamplerAnisotropy(native: uint32, maxAnisotropy: int32): void {
 	if (maxAnisotropy > 1 && (extensionOn("EXT_texture_filter_anisotropic") || extensionOn("ARB_texture_filter_anisotropic"))) {
-		oglSamplerParameteri(native, GL_TEXTURE_MAX_ANISOTROPY, smaller(maxAnisotropy, oglGetInteger(GL_MAX_TEXTURE_MAX_ANISOTROPY)));
+		oglSamplerParameteri(native, GL_TEXTURE_MAX_ANISOTROPY, Math.min(maxAnisotropy, oglGetInteger(GL_MAX_TEXTURE_MAX_ANISOTROPY)));
 	}
 }
 
