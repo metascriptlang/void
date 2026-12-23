@@ -116,29 +116,34 @@ function applyResources(): void {
 	let fragmentLengths = false;
 	for (let r = 0; r < bindGroups[g].resolvedCount; r++) {
 		const binding = bindGroups[g].resolved[r];
-		if (binding.entry < 0) { entryOf(bindGroups[g], binding.binding); }
-		if (binding.kind == BindingKind.Texture) {
-			const texture = viewNative(viewRecords.slotIndex(binding.id));
-			if (binding.vertexStage) { bindTexture(Stage.Vertex, texture, binding.nativeSlot); }
-			if (binding.fragmentStage) { bindTexture(Stage.Fragment, texture, binding.nativeSlot); }
-		} else if (binding.kind == BindingKind.StorageBuffer) {
-			const b = bufferRecords.slotIndex(binding.id);
-			const native = liveBuffer(b);
-			const bytes = entryBytes(bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)], bufferRecords.slots[b].size);
-			if (binding.vertexStage) {
-				bindBuffer(Stage.Vertex, native, binding.offset, binding.nativeSlot);
-				noteLength(Stage.Vertex, binding.nativeSlot, bytes);
-				vertexLengths = true;
-			}
-			if (binding.fragmentStage) {
-				bindBuffer(Stage.Fragment, native, binding.offset, binding.nativeSlot);
-				noteLength(Stage.Fragment, binding.nativeSlot, bytes);
-				fragmentLengths = true;
-			}
-		} else {
-			const sampler = samplers[samplerRecords.slotIndex(binding.id)].native;
-			if (binding.vertexStage) { bindSampler(Stage.Vertex, sampler, binding.nativeSlot); }
-			if (binding.fragmentStage) { bindSampler(Stage.Fragment, sampler, binding.nativeSlot); }
+		const e = binding.entry ?? entryOf(bindGroups[g], binding.binding);
+		match (binding.kind) {
+			BindingKind.Texture => {
+				const texture = viewNative(viewRecords.slotIndex(binding.id));
+				if (binding.vertexStage) { bindTexture(Stage.Vertex, texture, binding.nativeSlot); }
+				if (binding.fragmentStage) { bindTexture(Stage.Fragment, texture, binding.nativeSlot); }
+			},
+			BindingKind.StorageBuffer => {
+				const b = bufferRecords.slotIndex(binding.id);
+				const native = liveBuffer(b);
+				const bytes = entryBytes(bindGroups[g].entries[e], bufferRecords.slots[b].size);
+				if (binding.vertexStage) {
+					bindBuffer(Stage.Vertex, native, binding.offset, binding.nativeSlot);
+					noteLength(Stage.Vertex, binding.nativeSlot, bytes);
+					vertexLengths = true;
+				}
+				if (binding.fragmentStage) {
+					bindBuffer(Stage.Fragment, native, binding.offset, binding.nativeSlot);
+					noteLength(Stage.Fragment, binding.nativeSlot, bytes);
+					fragmentLengths = true;
+				}
+			},
+			BindingKind.Sampler => {
+				const sampler = samplers[samplerRecords.slotIndex(binding.id)].native;
+				if (binding.vertexStage) { bindSampler(Stage.Vertex, sampler, binding.nativeSlot); }
+				if (binding.fragmentStage) { bindSampler(Stage.Fragment, sampler, binding.nativeSlot); }
+			},
+			BindingKind.Uniform | BindingKind.StorageTexture => { unreachable; },
 		}
 	}
 	if (vertexLengths) { pushLengths(Stage.Vertex); }
@@ -152,7 +157,7 @@ function applyUniforms(): void {
 	const g = bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_UNIFORM_GROUP]);
 	for (let u = 0; u < bindGroups[g].resolvedCount; u++) {
 		const binding = bindGroups[g].resolved[u];
-		if (binding.entry < 0) { entryOf(bindGroups[g], binding.binding); }
+		if (binding.entry === null) { entryOf(bindGroups[g], binding.binding); }
 		const offset = (boundFacts.dynamicOffsets[binding.dynamicIndex] as int64) + binding.offset;
 		const native = liveBuffer(bufferRecords.slotIndex(binding.id));
 		if (binding.vertexStage) { bindBuffer(Stage.Vertex, native, offset, binding.nativeSlot); }
