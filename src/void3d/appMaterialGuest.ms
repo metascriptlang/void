@@ -31,11 +31,13 @@ export macro appMaterial(name: Node, rows: Node, effects: Node): Node {
 	}
 	const texts: Node[] = [];
 	for (const e of effects.elements) {
-		const text: Node = createNodeAt(NodeKind.CallExpr, { callee: segment, arguments: [e] }, e.location);
+		const text: Node = createNodeAt(NodeKind.CallExpr,
+			{ callee: segment, arguments: [e] }, e.location);
 		texts.push(text);
 	}
 	const label: Node = createNodeAt(NodeKind.StringLiteral, { value: name.name }, name.location);
-	const segments: Node = createNodeAt(NodeKind.ArrayLiteral, { elements: texts }, effects.location);
+	const segments: Node = createNodeAt(NodeKind.ArrayLiteral,
+		{ elements: texts }, effects.location);
 	const value: Node = createNodeAt(NodeKind.CallExpr, {
 		callee: family,
 		arguments: [label, rows, segments],

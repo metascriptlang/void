@@ -53,8 +53,8 @@ export function appMaterialFamily(
 	for (const m of modules) {
 		if (m.views.length != modules[0].views.length ||
 			m.samplers.length != modules[0].samplers.length) {
-			stop("appMaterial " + name + ": a row's base declares a texture or sampler its segments " +
-				"name, so its rows add different textures");
+			stop("appMaterial " + name + ": a row's base declares a texture or sampler its " +
+				"segments name, so its rows add different textures");
 		}
 		views.push(m.views);
 		samplers.push(m.samplers);
@@ -207,12 +207,15 @@ export macro appMaterial(name: Node, rows: Node, effects: Node): Node {
 	for (let k = 0; k < rows.elements.length; k++) {
 		const rowName = stringValue(rows.elements[k]);
 		const stages = rowStages(rowName);
-		if (!stages.ok) { error("appMaterial '" + name.name + "': " + stages.error, rows.elements[k]); }
+		if (!stages.ok) {
+			error("appMaterial '" + name.name + "': " + stages.error, rows.elements[k]);
+		}
 		const row = stages.value;
 		const segments: Node[] = [];
 		for (const own of row.effects) { segments.push(textNode(own, rows.elements[k])); }
 		for (const e of effects.elements) {
-			segments.push(createNodeAt(NodeKind.CallExpr, { callee: segment, arguments: [e] }, e.location));
+			segments.push(createNodeAt(NodeKind.CallExpr,
+				{ callee: segment, arguments: [e] }, e.location));
 		}
 		const moduleName = name.name + "Row" + String(k);
 		declarations.push(createNodeAt(NodeKind.VariableDecl, {
