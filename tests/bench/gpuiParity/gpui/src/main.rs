@@ -4,8 +4,23 @@ use gpui::{
     TextAlign, TextRenderingMode, TextRun, Window, WindowBounds, WindowOptions,
     canvas, div, fill, font, point, prelude::*, px, quad, size,
 };
-use gpui_platform::application;
-use std::{borrow::Cow, cell::RefCell, rc::Rc, time::Instant};
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
+use web_time::Instant;
+
+/// In a browser the page's console takes the lines, and the page's `benchEnv(name)` answers for the environment.
+#[cfg(target_family = "wasm")]
+mod page {
+    use wasm_bindgen::prelude::wasm_bindgen;
+    #[wasm_bindgen]
+    unsafe extern "C" {
+        #[wasm_bindgen(js_namespace = console)]
+        pub fn log(line: &str);
+        #[wasm_bindgen(js_name = benchEnv)]
+        pub fn env(name: &str) -> Option<String>;
+    }
+}
+#[cfg(target_family = "wasm")]
+macro_rules! println { ($($line:tt)*) => { page::log(&format!($($line)*)) } }
 
 const WIDTH: f32 = 1280.0;
 const HEIGHT: f32 = 720.0;
@@ -20,6 +35,10 @@ const CARDS: usize = 2000;
 const CARDS_ACROSS: usize = 50;
 const TERMINAL_PHASES: &[&str] = &["still", "oneRow", "spliceRow", "scroll", "recycle", "rewrite", "perCellRuns"];
 
+#[cfg(target_family = "wasm")]
+fn fail(message: impl std::fmt::Display) -> ! { panic!("FAIL currentGpuiBench: {message}") }
+
+#[cfg(not(target_family = "wasm"))]
 fn fail(message: impl std::fmt::Display) -> ! {
     eprintln!("FAIL currentGpuiBench: {message}");
     std::process::exit(1);
@@ -36,6 +55,10 @@ fn face(bytes: &'static [u8]) -> ttf_parser::Face<'static> {
     ttf_parser::Face::parse(bytes, 0).unwrap_or_else(|error| fail(error))
 }
 
+#[cfg(target_family = "wasm")]
+fn optional_env(name: &str) -> Option<String> { page::env(name) }
+
+#[cfg(not(target_family = "wasm"))]
 fn optional_env(name: &str) -> Option<String> {
     match std::env::var(name) {
         Ok(value) => Some(value),
@@ -44,7 +67,14 @@ fn optional_env(name: &str) -> Option<String> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_family = "wasm")]
+mod counters {
+    pub fn host_seconds() -> f64 { 0.0 }
+    pub fn process_cpu_ns() -> u64 { 0 }
+    pub fn process_counters() -> (u64, u64) { (0, 0) }
+}
+
+#[cfg(not(any(windows, target_family = "wasm")))]
 mod counters {
     unsafe extern "C" {
         fn clock_gettime(clock: i32, ts: *mut [i64; 2]) -> i32;
@@ -505,8 +535,24 @@ impl Render for Controller {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
+fn start(launched: impl FnOnce(&mut App) + 'static) { gpui_platform::application().run(launched); }
+
+#[cfg(target_family = "wasm")]
+fn start(launched: impl FnOnce(&mut App) + 'static) {
+    use gpui_platform::WebBackendPreference;
+    let backend = match optional_env("GPUI_BENCH_BACKEND").as_deref() {
+        Some("webgpu") => WebBackendPreference::WebGpu,
+        Some("webgl") => WebBackendPreference::WebGl,
+        other => fail(format!("unsupported GPUI_BENCH_BACKEND={other:?}")),
+    };
+    std::mem::forget(gpui_platform::application_with_web_backend(backend).run_embedded(launched));
+}
+
 fn main() {
-    let kind = std::env::var("GPUI_BENCH_CASE").unwrap_or_else(|_| fail("set GPUI_BENCH_CASE=editor|terminal|cards"));
+    #[cfg(target_family = "wasm")]
+    gpui_platform::web_init();
+    let kind = optional_env("GPUI_BENCH_CASE").unwrap_or_else(|| fail("set GPUI_BENCH_CASE=editor|terminal|cards"));
     if kind != "editor" && kind != "terminal" && kind != "cards" { fail("unsupported workload"); }
     let font_name = optional_env("GPUI_BENCH_FONT").unwrap_or_else(|| {
         if kind == "terminal" { "cascadia".into() } else { "inter".into() }
@@ -525,7 +571,7 @@ fn main() {
     };
     let phases = all_phases;
     if capture_phase.as_ref().is_some_and(|phase| !phases.contains(&phase.as_str())) { fail("unsupported capture phase"); }
-    application().run(move |cx: &mut App| {
+    start(move |cx: &mut App| {
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
         if let Err(error) = cx.text_system().add_fonts(vec![Cow::Borrowed(font_bytes)]) { fail(error); }
         let face = face(font_bytes);
