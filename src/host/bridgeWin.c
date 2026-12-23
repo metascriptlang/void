@@ -291,7 +291,7 @@ void *voidPlatformSurfaceCreate(const void *native, int w, int h) {
 	WinSurface *s = (WinSurface *)calloc(1, sizeof(WinSurface));
 	if (s == NULL) voidFail("voidViewCreate: out of memory for a D3D12 surface");
 	s->samples = voidViewsSampleCount();
-	openSurfaceOn(s, NULL, 1, w, h, 0);
+	openSurfaceOn(s, NULL, 1, w, h, voidPresentMode());
 	return s;
 }
 
