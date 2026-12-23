@@ -40,6 +40,7 @@ when (voidDummy) {
 	import {
 		ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, endPrepared, precompileFrame, prepareFrame,
 	} from "../void3d/forwardRenderer";
+	import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 
 	const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
@@ -81,7 +82,7 @@ when (voidDummy) {
 		return uploaded.value;
 	}
 
-	interface Shown { renderer: ForwardRenderer; items: Vec<DrawItem>; }
+	interface Shown { renderer: ForwardRenderer; items: Vec<DrawItem>; culls: ItemCulls; }
 
 	function sceneOn(context: DrawContext, apart: Apart): Shown {
 		const mesh: MeshId = quad(context);
@@ -93,19 +94,23 @@ when (voidDummy) {
 		const other: MaterialId = apart == Apart.State
 			? material(context, ProgramKey.of(Program.Lit), plain.withCulling(Face.None), app)
 			: material(context, ProgramKey.of(Program.Lit).withCutout(), plain, app);
-		return {
-			renderer: made.value,
-			items: [
-				{ mesh: mesh, material: opaque, world: identity() },
-				{ mesh: mesh, material: other, world: identity() },
-			],
-		};
+		const items: Vec<DrawItem> = [
+			{ mesh: mesh, material: opaque, world: identity() },
+			{ mesh: mesh, material: other, world: identity() },
+		];
+		let culls: ItemCulls = ItemCulls.create();
+		for (let i = 0; i < (items.length as int32); i++) {
+			culls.writeItemCull(i, items[i], context.meshData);
+		}
+		return { renderer: made.value, items: items, culls: culls };
 	}
 
 	// Answers what each precompile frame held back with `budgetMs`, until one held none, then
 	// how many pipelines a shown frame after them made, on the same scene or on a second one with
-	// a DrawContext of its own.
-	function heldPerFrame(budgetMs: float64, secondScene: boolean, apart: Apart = Apart.Program): int32[] {
+	// a DrawContext of its own; with `kept`, every frame draws from the scene's kept rows.
+	function heldPerFrame(
+		budgetMs: float64, secondScene: boolean, apart: Apart = Apart.Program, kept: boolean = false,
+	): int32[] {
 		doorSetup(null, null, 2, 0, 1);
 		let scene: Shown = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH), apart);
 		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -113,15 +118,17 @@ when (voidDummy) {
 		let held: int32[] = [];
 		for (let frame = 0; frame < 8; frame++) {
 			const step: Result<int32, ForwardError> =
-				precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, budgetMs);
+				precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, budgetMs,
+					kept ? scene.culls : null);
 			if (!step.ok) { console.error("precompileFrame: " + step.error.toString()); unreachable; }
 			held.push(step.value);
 			if (step.value == 0) { break; }
 		}
 		if (secondScene) { scene = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH), apart); }
 		const pipelines: int32 = livePipelines();
-		const shown: Result<int32, ForwardError> =
-			prepareFrame(scene.renderer, scene.items, camera, lights, 64, 64);
+		const shown: Result<int32, ForwardError> = prepareFrame(
+			scene.renderer, scene.items, camera, lights, 64, 64, kept ? scene.culls : null,
+		);
 		if (!shown.ok) { console.error("prepareFrame: " + shown.error.toString()); unreachable; }
 		if (shown.value != 2) { console.error("prepareFrame drew " + String(shown.value)); unreachable; }
 		endPrepared(scene.renderer);
@@ -162,6 +169,14 @@ when (voidDummy) {
 
 	test "a second pipeline of a program already made is built within the budget too" {
 		const held = heldPerFrame(0.0, false, Apart.State);
+		assert held.length == 3;
+		assert held[0] == 1;
+		assert held[1] == 0;
+		assert held[2] == 0;
+	}
+
+	test "a precompile given the scene's kept rows builds what the shown frame draws from them" {
+		const held = heldPerFrame(0.0, false, Apart.Program, true);
 		assert held.length == 3;
 		assert held[0] == 1;
 		assert held[1] == 0;

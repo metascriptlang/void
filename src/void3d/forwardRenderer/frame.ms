@@ -318,7 +318,8 @@ export function endPrepared(renderer: ForwardRenderer): void {
 // prepares the next frame's shaders before it renders (src/framework/app-base.js:1260-1398
 // @e8346e7): pipelines are built until `budgetMs` has passed, one at least, and a draw whose
 // pipeline is still unbuilt is held back. Answers how many were; a host calls it once a frame
-// until it answers 0, then shows the scene with nothing left to build.
+// until it answers 0, then shows the scene with nothing left to build. `culls` as prepareFrame's:
+// a shown frame given rows draws with other programs than one without.
 export function precompileFrame(
 	renderer: ForwardRenderer,
 	ref items: Vec<DrawItem>,
@@ -327,10 +328,11 @@ export function precompileFrame(
 	width: int32,
 	height: int32,
 	budgetMs: float64,
+	culls: ItemCulls | null = null,
 ): Result<int32, ForwardError> {
 	openPrecompile(budgetMs);
 	const frame: Result<int32, ForwardError> =
-		prepareFrame(renderer, items, camera, lights, width, height);
+		prepareFrame(renderer, items, camera, lights, width, height, culls);
 	const held: int32 = closePrecompile();
 	if (!frame.ok) { return Result.err(frame.error); }
 	endPrepared(renderer);
