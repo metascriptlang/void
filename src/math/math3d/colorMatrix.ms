@@ -99,16 +99,3 @@ export function colorAdjusted(this m: Mat4, adjust: ColorAdjust): Mat4 {
 	}
 	return out;
 }
-// h3d.shader.ColorSpaces' srgb2linear/linear2srgb (ColorSpaces.hx:56-76), one channel: the
-// exact piecewise curve. Colours cross the void3d API gamma-encoded; only lighting is linear.
-export function srgbToLinear(channel: float32): float32 {
-	const low: float32 = 0.04045;
-	const linearScale: float32 = 0.0773993808;
-	const curveScale: float32 = 0.9478672986;
-	const curveOffset: float32 = 0.0521327014;
-	const exponent: float32 = 2.4;
-	if (channel <= low) {
-		return channel * linearScale;
-	}
-	return Math.pow(channel * curveScale + curveOffset, exponent) as float32;
-}
