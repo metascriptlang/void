@@ -97,16 +97,17 @@ for, and it is why the two bounds divergence rows are the ones to copy.
 | `material-saturation-only` | A material changes colour only by a saturation amount, and only on the lit programs: the material block's `MATERIAL_SATURATION`, applied to the material's colour before the lights, where `h3d.shader.ColorMatrix` acts on `pixelColor` before `AmbientLight` multiplies the light in. Heaps attaches a whole colour matrix to any pass. The saturation is the one Heaps computes (`tests/oracle/color3d.cases` agrees with `Matrix.colorSaturate`); what is missing is the rest of the matrix and every other program. | `src/void3d/shader3d.ms` | when a caller needs another colour change on one object, or on a billboard or particle |
 | `pixel-art-depth-orthographic` | The pixel-art programs write `gl_Position.z` as the depth their post pass outlines and fogs by, which is `[0, 1]` only when `w` is 1, under an orthographic camera. With a perspective camera the post pass draws no outline: the outlined textured capture run with the perspective camera fails its silhouette check (measured, M22). Found by M22, from M21, which claimed perspective without the pixel-art post pass. | `src/void3d/pixelArt3d.ms` | when the pixel-art preset is asked to outline a perspective scene |
 | `pcf5-comparison-sampler` | `ShadowSamplingKind.Pcf5` samples the shadow map through a comparison sampler, which Metal, GL and Vulkan bind and D3D12, `wgpu` and the browser's WebGPU do not: there the app stops as the lit program is made, naming `GPUShaderBinding.sampleType 'depth'`. On Windows `readback` requires that stop of the seven Pcf5 cases in both presets, so they go red the day D3D12 takes the sampler. | `src/webgpu/types.ms` | when D3D12 binds a comparison sampler: give the Windows rows of `tools/build/readback.ms` their PASS back |
-| `capture-m14forward` | Unexplained 0.3.0 bytes in the Forward capture; held exactly below, **not accepted as correct**. Card `2026-10-03-msc-030-renders-void3d-campfire-captures-differently.md`. | `docs/VOID3D.md` `capture-m14forward` and the per-frame hash records below | when the card's controlled old-toolchain comparison explains it |
-| `capture-m16anchor` | Unexplained 0.3.0 bytes in the Anchor capture; held exactly below, **not accepted as correct**. Same compiler inbox card as `capture-m14forward`. | `docs/VOID3D.md` `capture-m16anchor` and the per-frame hash records below | when the card's controlled old-toolchain comparison explains it |
+| `capture-m14forward` | Unexplained 0.3.0 bytes in the Forward capture; recorded below, **not accepted as correct**. Card `2026-10-03-msc-030-renders-void3d-campfire-captures-differently.md`. | `docs/VOID3D.md` `capture-m14forward` and the per-frame hash records below | when the card's controlled old-toolchain comparison explains it |
+| `capture-m16anchor` | Unexplained 0.3.0 bytes in the Anchor capture; recorded below, **not accepted as correct**. Same compiler inbox card as `capture-m14forward`. | `docs/VOID3D.md` `capture-m16anchor` and the per-frame hash records below | when the card's controlled old-toolchain comparison explains it |
 
-## Capture fingerprints — held, not accepted
+## Capture fingerprints — recorded, not accepted
 
-`scripts/gate3d.sh` holds these two configurations byte for byte while their card is open.
-There is no pixel tolerance. Matching the held 0.3.0 hash is a loud SKIP, not an accepted
-baseline PASS; unknown bytes fail, and a return to the old M26 hash fails with
-`row stale: remove it`. Missing, duplicate, orphan or malformed records fail too.
-The original hashes in `docs/baselines3d.sha256` remain unchanged for these configurations.
+`msc build captures3d` judges a scene on D3D12 byte for byte against its committed frames in
+`tests/golden3d/d3d12/`. These two configurations have none while their card is open, so the
+step is red on them by name; commit their frames only with the commit that explains the bytes.
+The hashes are the last two states on record and no step reads them: M26's, which
+`docs/baselines3d.sha256` also keeps, and msc 0.3.0's. The frames drawn on 2026-12-23 match
+neither.
 
 | frame | M26 SHA-256 | held 0.3.0 SHA-256 |
 |---|---|---|
