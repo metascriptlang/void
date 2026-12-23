@@ -167,8 +167,8 @@ function adoptContext(): void {
 }
 
 export function computePipelineFor(program: int32): uint32 {
-	const record = programAt(program);
 	adoptContext();
+	const record = programAt(program);
 	if (record.pipeline.id != 0) { return record.pipeline.id; }
 	const device = doorDevice();
 	const descriptor = record.source(record.index);

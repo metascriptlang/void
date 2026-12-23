@@ -346,6 +346,21 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorShutdown();
 	}
 
+	test "a compute pipeline asked for on a new device is not the one the lost device made" {
+		openDoor();
+		const base = registerComputePrograms(doubleDescriptor, 2);
+		const _first = computePipelineFor(base);
+		const _second = computePipelineFor(base + 1);
+		doorShutdown();
+		openDoor();
+		const made = computePipelineFor(base + 1);
+		assert computePipelineFor(base + 1) == made;
+		beginComputePass();
+		applyComputePipeline(made);
+		endComputePass();
+		doorShutdown();
+	}
+
 	test "a dispatch writes a storage buffer bound at an offset and leaves the bytes before it" {
 		openDoor();
 		const base = registerComputePrograms(doubleDescriptor, 1);
