@@ -26,8 +26,7 @@ function newBucketedGlyphBlock(s: KbScratch): int32 {
 	}
 	const block = s.blockCounts.length as int32;
 	s.blockCounts.push(0);
-	for (let entryIndex = 0; entryIndex <
-	KB_BUCKETED_GLYPHS_PER_BLOCK; entryIndex++) {
+	for (let entryIndex = 0; entryIndex < KB_BUCKETED_GLYPHS_PER_BLOCK; entryIndex++) {
 		s.blockEntries.push({ glyph: 0, sortKey: 0, featureValue: 0 });
 	}
 	return block;
