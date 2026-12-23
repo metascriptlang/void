@@ -2463,9 +2463,9 @@ function runStep(
 	s: Scene2D, i: int32, k: int32, src: RenderTarget, subtree: RenderTarget, plan: FilterPlan,
 	xMin: float32, yMin: float32, vw: float32, vh: float32,
 ): RenderTarget {
-	const mask: RenderTarget = s.filters[i].steps[k].kind === FilterKind.Mask
+	const beside: RenderTarget = s.filters[i].steps[k].kind === FilterKind.Mask
 		? maskTarget(s, i, k, plan, xMin, yMin, vw, vh) : subtree;
-	return filterStage(s, i, k, src, mask, plan.width, plan.height, plan.scale);
+	return filterStage(s, i, k, src, beside, plan.width, plan.height, plan.scale);
 }
 
 function compositeFilter(
@@ -2580,7 +2580,7 @@ function maskTarget(
 }
 
 function filterStage(
-	s: Scene2D, i: int32, k: int32, src: RenderTarget, mask: RenderTarget, w: int32, h: int32,
+	s: Scene2D, i: int32, k: int32, src: RenderTarget, beside: RenderTarget, w: int32, h: int32,
 	scale: float32,
 ): RenderTarget {
 	const kind: FilterKind = s.filters[i].steps[k].kind;
@@ -2597,8 +2597,9 @@ function filterStage(
 		beginTarget(shaded, wf, hf, 1.0, 0.0, 0.0, transparent);
 		const bound: AppTexture[] = [];
 		for (let t: int32 = 0; t < (s.filters[i].steps[k].shaderViews.length as int32); t++) {
-			const view: uint32 = t == s.filters[i].steps[k].shaderInput
-				? src.asTexture() : s.filters[i].steps[k].shaderViews[t];
+			const view: uint32 = t == s.filters[i].steps[k].shaderInput ? src.asTexture()
+				: t == s.filters[i].steps[k].shaderSource ? beside.asTexture()
+				: s.filters[i].steps[k].shaderViews[t];
 			bound.push({ view: view, sampler: s.filters[i].steps[k].shaderSamplers[t] });
 		}
 		setShader(s.filters[i].steps[k].shader, s.filters[i].steps[k].shaderBlock, bound);
@@ -2625,7 +2626,7 @@ function filterStage(
 		// Any alpha above zero keeps the pixel unless smoothAlpha: an 8-bit coverage of 1/255 or
 		// more saturates the gain, which is Heaps' `float(k.a > 0)`.
 		setEffect(colorMatrixAlphaMask(s.filters[i].steps[k].smoothAlpha ? 1.0 : 255.0), none, none);
-		imageQuad(premultipliedTargetTile(mask, wf, hf), vec2(0.0, 0.0), vec2(wf, 0.0),
+		imageQuad(premultipliedTargetTile(beside, wf, hf), vec2(0.0, 0.0), vec2(wf, 0.0),
 			vec2(wf, hf), vec2(0.0, hf), rgba(1.0, 1.0, 1.0, 1.0), BlendMode.Multiply);
 		setEffect(NO_COLOR_MATRIX, none, none);
 		endTarget();

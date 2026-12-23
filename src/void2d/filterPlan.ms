@@ -54,6 +54,12 @@ export function checkFilterChain(c: FilterChain): void {
 		if (!(f.radius >= 0.0)) {
 			stopOn(`step ${k} (${f.kind.toString()}) has radius ${f.radius}; it must be 0 or more`);
 		}
+		if (!(f.reach >= 0.0)) {
+			stopOn(`step ${k} (${f.kind.toString()}) has reach ${f.reach}; it must be 0 or more`);
+		}
+		if (f.kind === FilterKind.Shader && f.radius != 0.0) {
+			stopOn(`step ${k} (Shader) has radius ${f.radius}, and it does not blur; withReach lets it draw past its box`);
+		}
 		if (f.kind === FilterKind.Outline && f.samples < 1) {
 			stopOn(`step ${k} (Outline) has ${f.samples} samples; it needs at least 1`);
 		}
@@ -74,9 +80,10 @@ export function paddedBounds(b: Bounds2D, c: FilterChain): Bounds2D {
 	let out: Bounds2D = b;
 	for (let k: int32 = 0; k < (c.steps.length as int32); k++) {
 		const f: Filter = c.steps[k];
+		const past: float32 = f.radius + f.reach;
 		out = {
-			xMin: out.xMin - f.radius, yMin: out.yMin - f.radius,
-			xMax: out.xMax + f.radius, yMax: out.yMax + f.radius,
+			xMin: out.xMin - past, yMin: out.yMin - past,
+			xMax: out.xMax + past, yMax: out.yMax + past,
 		};
 		if (f.kind !== FilterKind.DropShadow) { continue; }
 		if (f.offsetX < 0.0) { out = { ...out, xMin: out.xMin + f.offsetX }; }

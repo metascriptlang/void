@@ -50,6 +50,8 @@ export struct Filter {
 	shaderViews: Vec<uint32>;
 	shaderSamplers: Vec<int32>;
 	shaderInput: int32;
+	shaderSource: int32;
+	reach: float32;
 }
 
 // The steps a node applies in order, each reading the previous step's target. Empty is no filter.
@@ -61,7 +63,8 @@ export function noFilter(): Filter {
 	return { kind: FilterKind.None, radius: 0.0, color: rgba(1.0, 1.0, 1.0, 1.0), gain: 1.0,
 		offsetX: 0.0, offsetY: 0.0, resolutionScale: 1.0, samples: 0,
 		mask: -1, maskGeneration: 0, smoothAlpha: false, shader: 0, shaderBlock: [],
-		matrix: identity(), shaderViews: [], shaderSamplers: [], shaderInput: -1 };
+		matrix: identity(), shaderViews: [], shaderSamplers: [], shaderInput: -1,
+		shaderSource: -1, reach: 0.0 };
 }
 
 export function noFilters(): FilterChain {
@@ -114,6 +117,11 @@ export function isIdentityStep(this f: Readonly<Filter>): boolean {
 
 export function withResolutionScale(this f: Filter, scale: float32): Filter {
 	return { ...f, resolutionScale: scale };
+}
+
+// h2d.filter.Filter.boundsExtend: how far past the box, in logical units, the step may draw.
+export function withReach(this f: Filter, reach: float32): Filter {
+	return { ...f, reach: reach };
 }
 
 export struct TextureSource {

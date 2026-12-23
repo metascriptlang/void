@@ -2,7 +2,7 @@ import { Scene2D } from "../void2d/node";
 import "../void2d/scene";
 import {
 	Bounds2D, Filter, rgba, vec2, blurFilter, glowFilter, dropShadowFilter,
-	outlineFilter, withResolutionScale, FilterKind,
+	outlineFilter, withResolutionScale, withReach, noFilter, FilterKind,
 } from "../void2d/types";
 import { FilterPlan, planFilter, paddedBounds } from "../void2d/filterPlan";
 import { approx } from "./helpers";
@@ -55,6 +55,15 @@ test "an outline reaches by its size on every side" {
 	const padded = paddedBounds(subject, { steps: [outlineFilter(rgba(1.0, 0.0, 0.0, 1.0), 3.0, 0.3)] });
 	assert approx(padded.xMin, -3.0);
 	assert approx(padded.yMax, 53.0);
+}
+
+test "a step reaches past its box by its reach, added to its radius and to the other steps'" {
+	const shaded: Filter = { ...noFilter(), kind: FilterKind.Shader };
+	const padded = paddedBounds(subject, {
+		steps: [blurFilter(4.0).withReach(1.0), shaded.withReach(12.0)],
+	});
+	assert approx(padded.xMin, -17.0);
+	assert approx(padded.yMax, 67.0);
 }
 
 test "outline quality is the tap count, at least one" {

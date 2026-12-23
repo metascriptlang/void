@@ -484,4 +484,6 @@ test "a Shader filter step keeps its app textures and the param that takes its i
 	assert f.shaderViews[0] == 11 && f.shaderSamplers[0] == 3 && f.shaderSamplers[1] == 2;
 	const none: Filter = shaderFilter(appTint, tintBlock(0.0, 1.0));
 	assert none.shaderInput == -1 && none.shaderViews.length == 0;
+	const both: Filter = shaderFilter(appMask, tintBlock(0.0, 1.0), [], 1, [], 0);
+	assert both.shaderInput == 1 && both.shaderSource == 0 && both.shaderViews.length == 2;
 }
