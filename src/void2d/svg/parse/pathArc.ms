@@ -37,12 +37,65 @@ function vecang(ux: float32, uy: float32, vx: float32, vy: float32): float32 {
 	return result;
 }
 
+// The handle length of each of `ndivs` equal cubic pieces of a sweep of `da`, signed with it.
+function arcKappa(da: float32, ndivs: int32): float32 {
+	let hda: float32 = da / (ndivs as float32) / 2.0;
+	if (hda < 0.001 && hda > -0.001) {
+		hda = hda * 0.5;
+	} else {
+		const cosHda: float32 = Math.cos(hda as float64) as float32;
+		const sinHda: float32 = Math.sin(hda as float64) as float32;
+		hda = (1.0 - cosHda) / sinHda;
+	}
+	const kappa: float32 = absf((4.0 / 3.0) * hda);
+	return da < 0.0 ? -kappa : kappa;
+}
+
+// The ellipse arc of radii rx, ry from angle a1 over da, placed by t.
+function arcCurves(
+	p: Parser,
+	rx: float32,
+	ry: float32,
+	a1: float32,
+	da: float32,
+	t: float32[],
+): void {
+	const divs: float32 = absf(da) / (NSVG_PI * 0.5) + 1.0;
+	const ndivs: int32 = floatToInt(divs);
+	const kappa = arcKappa(da, ndivs);
+	let px: float32 = 0.0;
+	let py: float32 = 0.0;
+	let ptanx: float32 = 0.0;
+	let ptany: float32 = 0.0;
+	for (let i: int32 = 0; i <= ndivs; i++) {
+		const fraction: float32 = (i as float32) / (ndivs as float32);
+		const a: float32 = a1 + da * fraction;
+		const dx: float32 = Math.cos(a as float64) as float32;
+		const dy: float32 = Math.sin(a as float64) as float32;
+		const ex: float32 = dx * rx;
+		const ey: float32 = dy * ry;
+		const x: float32 = ex * t[0] + ey * t[2] + t[4];
+		const y: float32 = ex * t[1] + ey * t[3] + t[5];
+		const tx0: float32 = -dy * rx * kappa;
+		const ty0: float32 = dx * ry * kappa;
+		const tanx: float32 = tx0 * t[0] + ty0 * t[2];
+		const tany: float32 = tx0 * t[1] + ty0 * t[3];
+		if (i > 0) {
+			cubicBezTo(p, px + ptanx, py + ptany, x - tanx, y - tany, x, y);
+		}
+		px = x;
+		py = y;
+		ptanx = tanx;
+		ptany = tany;
+	}
+}
+
 export function pathArcTo(p: Parser, pen: Pen, args: float32[], rel: boolean): void {
 	let rx: float32 = absf(args[0]);
 	let ry: float32 = absf(args[1]);
 	const rotx: float32 = (args[2] / 180.0) * NSVG_PI;
-	const fa: int32 = (absf(args[3]) as float64) > 1e-6 ? 1 : 0;
-	const fs: int32 = (absf(args[4]) as float64) > 1e-6 ? 1 : 0;
+	const fa = (absf(args[3]) as float64) > 1e-6;
+	const fs = (absf(args[4]) as float64) > 1e-6;
 	const x1 = pen.cpx;
 	const y1 = pen.cpy;
 	let x2: float32 = 0.0;
@@ -55,8 +108,8 @@ export function pathArcTo(p: Parser, pen: Pen, args: float32[], rel: boolean): v
 		y2 = args[6];
 	}
 
-	let dx: float32 = x1 - x2;
-	let dy: float32 = y1 - y2;
+	const dx: float32 = x1 - x2;
+	const dy: float32 = y1 - y2;
 	let d: float32 = sqrtf(dx * dx + dy * dy);
 	if (d < 0.000001 || rx < 0.000001 || ry < 0.000001) {
 		lineTo(p, x2, y2);
@@ -102,9 +155,9 @@ export function pathArcTo(p: Parser, pen: Pen, args: float32[], rel: boolean): v
 	const a1: float32 = vecang(1.0, 0.0, ux, uy);
 	let da: float32 = vecang(ux, uy, vx, vy);
 
-	if (fs == 0 && da > 0) {
+	if (!fs && da > 0) {
 		da = da - 2 * NSVG_PI;
-	} else if (fs == 1 && da < 0) {
+	} else if (fs && da < 0) {
 		da = da + 2 * NSVG_PI;
 	}
 
@@ -114,48 +167,7 @@ export function pathArcTo(p: Parser, pen: Pen, args: float32[], rel: boolean): v
 		pen.cpy = y2;
 		return;
 	}
-	const t: float32[] = [cosrx, sinrx, -sinrx, cosrx, cx, cy];
-
-	const divs: float32 = absf(da) / (NSVG_PI * 0.5) + 1.0;
-	const ndivs: int32 = floatToInt(divs);
-	let hda: float32 = da / (ndivs as float32) / 2.0;
-	if (hda < 0.001 && hda > -0.001) {
-		hda = hda * 0.5;
-	} else {
-		const cosHda: float32 = Math.cos(hda as float64) as float32;
-		const sinHda: float32 = Math.sin(hda as float64) as float32;
-		hda = (1.0 - cosHda) / sinHda;
-	}
-	let kappa: float32 = absf((4.0 / 3.0) * hda);
-	if (da < 0.0) {
-		kappa = -kappa;
-	}
-
-	let px: float32 = 0.0;
-	let py: float32 = 0.0;
-	let ptanx: float32 = 0.0;
-	let ptany: float32 = 0.0;
-	for (let i: int32 = 0; i <= ndivs; i++) {
-		const fraction: float32 = (i as float32) / (ndivs as float32);
-		const a: float32 = a1 + da * fraction;
-		dx = Math.cos(a as float64) as float32;
-		dy = Math.sin(a as float64) as float32;
-		const ex: float32 = dx * rx;
-		const ey: float32 = dy * ry;
-		const x: float32 = ex * t[0] + ey * t[2] + t[4];
-		const y: float32 = ex * t[1] + ey * t[3] + t[5];
-		const tx0: float32 = -dy * rx * kappa;
-		const ty0: float32 = dx * ry * kappa;
-		const tanx: float32 = tx0 * t[0] + ty0 * t[2];
-		const tany: float32 = tx0 * t[1] + ty0 * t[3];
-		if (i > 0) {
-			cubicBezTo(p, px + ptanx, py + ptany, x - tanx, y - tany, x, y);
-		}
-		px = x;
-		py = y;
-		ptanx = tanx;
-		ptany = tany;
-	}
+	arcCurves(p, rx, ry, a1, da, [cosrx, sinrx, -sinrx, cosrx, cx, cy]);
 	pen.cpx = x2;
 	pen.cpy = y2;
 }

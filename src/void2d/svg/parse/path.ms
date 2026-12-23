@@ -19,6 +19,73 @@ import {
 import { pathArcTo } from "./pathArc";
 import { Item, nextArcFlagItem, nextPathItem, itemStr } from "./token";
 
+function dropControl(pen: Pen): void {
+	pen.cpx2 = pen.cpx;
+	pen.cpy2 = pen.cpy;
+}
+
+function pathCommand(
+	p: Parser,
+	pen: Pen,
+	cmd: int32,
+	args: float32[],
+	nargs: int32,
+): void {
+	const rel = cmd >= "a".code;
+	match (lowerCase(cmd)) {
+		"m".code => {
+			pathMoveTo(p, pen, args, rel);
+			dropControl(pen);
+		},
+		"l".code => {
+			pathLineTo(p, pen, args, rel);
+			dropControl(pen);
+		},
+		"h".code => {
+			pathHLineTo(p, pen, args, rel);
+			dropControl(pen);
+		},
+		"v".code => {
+			pathVLineTo(p, pen, args, rel);
+			dropControl(pen);
+		},
+		"c".code => {
+			pathCubicBezTo(p, pen, args, rel);
+		},
+		"s".code => {
+			pathCubicBezShortTo(p, pen, args, rel);
+		},
+		"q".code => {
+			pathQuadBezTo(p, pen, args, rel);
+		},
+		"t".code => {
+			pathQuadBezShortTo(p, pen, args, rel);
+		},
+		"a".code => {
+			pathArcTo(p, pen, args, rel);
+			dropControl(pen);
+		},
+		_ => {
+			if (nargs >= 2) {
+				pen.cpx = args[nargs - 2];
+				pen.cpy = args[nargs - 1];
+				dropControl(pen);
+			}
+		},
+	};
+}
+
+function closePath(p: Parser, pen: Pen): void {
+	if (p.npts > 0) {
+		pen.cpx = p.pts[0];
+		pen.cpy = p.pts[1];
+		dropControl(pen);
+		addPath(p, true);
+	}
+	resetPath(p);
+	moveTo(p, pen.cpx, pen.cpy);
+}
+
 export function parsePath(p: Parser, attrs: Attr[]): void {
 	let d: Str = { b: [], s: 0, e: 0 };
 	let hasD = false;
@@ -39,7 +106,6 @@ export function parsePath(p: Parser, attrs: Attr[]): void {
 		let nargs: int32 = 0;
 		let rargs: int32 = 0;
 		let initPoint = false;
-		let closedFlag = false;
 		const item = new Item();
 		let s: int32 = 0;
 
@@ -62,83 +128,27 @@ export function parsePath(p: Parser, attrs: Attr[]): void {
 					nargs += 1;
 				}
 				if (nargs >= rargs) {
-					const rel = cmd >= "a".code;
-					match (lowerCase(cmd)) {
-						"m".code => {
-							pathMoveTo(p, pen, args, rel);
-							cmd = rel ? "l".code : "L".code;
-							rargs = argsPerElement(cmd);
-							pen.cpx2 = pen.cpx;
-							pen.cpy2 = pen.cpy;
-							initPoint = true;
-						},
-						"l".code => {
-							pathLineTo(p, pen, args, rel);
-							pen.cpx2 = pen.cpx;
-							pen.cpy2 = pen.cpy;
-						},
-						"h".code => {
-							pathHLineTo(p, pen, args, rel);
-							pen.cpx2 = pen.cpx;
-							pen.cpy2 = pen.cpy;
-						},
-						"v".code => {
-							pathVLineTo(p, pen, args, rel);
-							pen.cpx2 = pen.cpx;
-							pen.cpy2 = pen.cpy;
-						},
-						"c".code => {
-							pathCubicBezTo(p, pen, args, rel);
-						},
-						"s".code => {
-							pathCubicBezShortTo(p, pen, args, rel);
-						},
-						"q".code => {
-							pathQuadBezTo(p, pen, args, rel);
-						},
-						"t".code => {
-							pathQuadBezShortTo(p, pen, args, rel);
-						},
-						"a".code => {
-							pathArcTo(p, pen, args, rel);
-							pen.cpx2 = pen.cpx;
-							pen.cpy2 = pen.cpy;
-						},
-						_ => {
-							if (nargs >= 2) {
-								pen.cpx = args[nargs - 2];
-								pen.cpy = args[nargs - 1];
-								pen.cpx2 = pen.cpx;
-								pen.cpy2 = pen.cpy;
-							}
-						},
-					};
+					pathCommand(p, pen, cmd, args, nargs);
+					if (lowerCase(cmd) == "m".code) {
+						cmd = cmd == "m".code ? "l".code : "L".code;
+						rargs = argsPerElement(cmd);
+						initPoint = true;
+					}
 					nargs = 0;
 				}
 			} else {
 				cmd = text.ch(0);
 				if (lowerCase(cmd) == "m".code) {
 					if (p.npts > 0) {
-						addPath(p, closedFlag);
+						addPath(p, false);
 					}
 					resetPath(p);
-					closedFlag = false;
 					nargs = 0;
 				} else if (!initPoint) {
 					cmd = 0;
 				}
 				if (lowerCase(cmd) == "z".code) {
-					closedFlag = true;
-					if (p.npts > 0) {
-						pen.cpx = p.pts[0];
-						pen.cpy = p.pts[1];
-						pen.cpx2 = pen.cpx;
-						pen.cpy2 = pen.cpy;
-						addPath(p, closedFlag);
-					}
-					resetPath(p);
-					moveTo(p, pen.cpx, pen.cpy);
-					closedFlag = false;
+					closePath(p, pen);
 					nargs = 0;
 				}
 				rargs = argsPerElement(cmd);
@@ -149,7 +159,7 @@ export function parsePath(p: Parser, attrs: Attr[]): void {
 			}
 		}
 		if (p.npts != 0) {
-			addPath(p, closedFlag);
+			addPath(p, false);
 		}
 	}
 	addShape(p);

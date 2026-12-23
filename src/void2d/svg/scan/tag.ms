@@ -34,6 +34,78 @@ const ELEMENTS: string[] = [
 	"metadata",
 ];
 
+function skipBlanks(sc: Scan, from: int32): int32 {
+	let i = from;
+	while (i < sc.length && isBlank(sc.bytes[i] as int32)) {
+		i += 1;
+	}
+	return i;
+}
+
+// Checks the attribute that starts at sc.at and moves past it.
+function scanAttribute(sc: Scan, inGradient: boolean): int32 {
+	const s = sc.bytes;
+	const length = sc.length;
+	const attrStart = sc.at;
+	let i = attrStart;
+	while (
+		i < length &&
+		!isBlank(s[i] as int32) &&
+		s[i] != "=".code &&
+		s[i] != "/".code &&
+		s[i] != ">".code
+	) {
+		i += 1;
+	}
+	const attr: Str = { b: s, s: attrStart, e: i };
+	if (i == attrStart) {
+		return notSvg(sc, "a malformed attribute");
+	}
+	i = skipBlanks(sc, i);
+	let value = emptyAt(sc);
+	if (i < length && s[i] == "=".code) {
+		i = skipBlanks(sc, i + 1);
+		if (i >= length || (s[i] != "\"".code && s[i] != "'".code)) {
+			return refuse(
+				sc,
+				SVG_NOT_SVG,
+				"attribute ",
+				attr,
+				" without a quoted value",
+			);
+		}
+		const quote = s[i];
+		i += 1;
+		const valueStart = i;
+		while (i < length && s[i] != quote) {
+			i += 1;
+		}
+		if (i >= length) {
+			return notSvg(sc, "an unterminated attribute value");
+		}
+		value = { b: s, s: valueStart, e: i };
+		i += 1;
+		if (findText(sc, value.e, value.s, ">") < value.e) {
+			return refuse(
+				sc,
+				SVG_REFUSED,
+				"attribute ",
+				attr,
+				" value holding '>'",
+			);
+		}
+	}
+	const code = checkProperty(sc, attr, value, false);
+	if (code != 0) {
+		return code;
+	}
+	if (inGradient && attr.eq("id")) {
+		addSpan(sc.gradientIds, value);
+	}
+	sc.at = i;
+	return 0;
+}
+
 // scanTag: sc.at sits on '<' and moves past the tag; the result is the status.
 export function scanTag(sc: Scan): int32 {
 	const s = sc.bytes;
@@ -73,9 +145,7 @@ export function scanTag(sc: Scan): int32 {
 	const isGradient = name.eq("linearGradient") || name.eq("radialGradient");
 	sc.opacityRefusedAs = name.eq("g") ? OPACITY_ON_GROUP : 0;
 	while (true) {
-		while (i < length && isBlank(s[i] as int32)) {
-			i += 1;
-		}
+		i = skipBlanks(sc, i);
 		if (i >= length) {
 			return notSvg(sc, "an unterminated tag");
 		}
@@ -88,68 +158,13 @@ export function scanTag(sc: Scan): int32 {
 			i += 2;
 			break;
 		}
-		const attrStart = i;
-		while (
-			i < length &&
-			!isBlank(s[i] as int32) &&
-			s[i] != "=".code &&
-			s[i] != "/".code &&
-			s[i] != ">".code
-		) {
-			i += 1;
-		}
-		const attr: Str = { b: s, s: attrStart, e: i };
-		if (i == attrStart) {
-			return notSvg(sc, "a malformed attribute");
-		}
-		while (i < length && isBlank(s[i] as int32)) {
-			i += 1;
-		}
-		let value = emptyAt(sc);
-		if (i < length && s[i] == "=".code) {
-			i += 1;
-			while (i < length && isBlank(s[i] as int32)) {
-				i += 1;
-			}
-			if (i >= length || (s[i] != "\"".code && s[i] != "'".code)) {
-				return refuse(
-					sc,
-					SVG_NOT_SVG,
-					"attribute ",
-					attr,
-					" without a quoted value",
-				);
-			}
-			const quote = s[i];
-			i += 1;
-			const valueStart = i;
-			while (i < length && s[i] != quote) {
-				i += 1;
-			}
-			if (i >= length) {
-				return notSvg(sc, "an unterminated attribute value");
-			}
-			value = { b: s, s: valueStart, e: i };
-			i += 1;
-			if (findText(sc, value.e, value.s, ">") < value.e) {
-				sc.opacityRefusedAs = 0;
-				return refuse(
-					sc,
-					SVG_REFUSED,
-					"attribute ",
-					attr,
-					" value holding '>'",
-				);
-			}
-		}
-		const code = checkProperty(sc, attr, value, false);
+		sc.at = i;
+		const code = scanAttribute(sc, isGradient);
 		if (code != 0) {
 			sc.opacityRefusedAs = 0;
 			return code;
 		}
-		if (isGradient && attr.eq("id")) {
-			addSpan(sc.gradientIds, value);
-		}
+		i = sc.at;
 	}
 	sc.opacityRefusedAs = 0;
 	if (name.eq("style") && !selfClosing) {
