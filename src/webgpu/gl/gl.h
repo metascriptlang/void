@@ -121,6 +121,10 @@ void oglDeleteSampler(uint32_t sampler);
 
 uint32_t oglCompileShader(int32_t stage, const char *source);
 uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader);
+// WebGL2 alone: a program whose vertex stage writes `varyings`, names a space apart, one after the other.
+// oglCapturePoints runs it over the points from `first` on into `bytes` of a buffer, and draws nothing.
+uint32_t oglLinkFeedbackProgram(uint32_t vertexShader, uint32_t fragmentShader, const char *varyings);
+void oglCapturePoints(uint32_t target, int64_t offset, int64_t bytes, int32_t first, int32_t count);
 uint32_t oglProgramFromBinary(uint32_t format, const uint8_t *data, int32_t bytes);
 int32_t oglProgramBinaryLength(uint32_t program);
 uint32_t oglProgramBinary(uint32_t program, uint8_t *data, int32_t bytes);

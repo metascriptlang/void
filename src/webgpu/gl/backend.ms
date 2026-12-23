@@ -240,6 +240,25 @@ when (webgl2) {
 	import { oglQueryAvailable } from "./glCalls";
 }
 
+when (webgl2 && !js) {
+	// The GL name a draw reads of `buffer`, for feedback.ms to capture into.
+	export function bufferNameOf(buffer: GPUBuffer): uint32 {
+		const at = bufferRecords.slotIndex(buffer.id);
+		return buffers[at].names[buffers[at].activeSlot];
+	}
+
+	// The state feedback.ms binds past the cache, put back.
+	export function restoreAfterCapture(): void {
+		oglBindVertexArray(vertexArray);
+		oglUseProgram(cache.program);
+		cacheClearBuffers(true);
+		oglActiveTexture(0);
+		oglBindTexture(GL_TEXTURE_2D, 0);
+		cachedUnits[0] = { target: 0, texture: 0, sampler: cachedUnits[0].sampler };
+		cache.activeTexture = 0;
+	}
+}
+
 when (webgl2) {
 	export function beginUse(): void {}
 	export function endUse(): void {}

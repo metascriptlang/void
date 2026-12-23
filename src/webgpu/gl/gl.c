@@ -561,9 +561,8 @@ uint32_t oglCompileShader(int32_t stage, const char *source) {
 	return shader;
 }
 
-uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader) {
+static uint32_t linkStages(GLuint program, uint32_t vertexShader, uint32_t fragmentShader) {
 	s_log[0] = 0;
-	GLuint program = glCreateProgram();
 	glAttachShader(program, vertexShader);
 	glAttachShader(program, fragmentShader);
 	glLinkProgram(program);
@@ -578,6 +577,38 @@ uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader) {
 	}
 	return program;
 }
+
+uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader) {
+	return linkStages(glCreateProgram(), vertexShader, fragmentShader);
+}
+
+#if defined(__EMSCRIPTEN__)
+uint32_t oglLinkFeedbackProgram(uint32_t vertexShader, uint32_t fragmentShader, const char *varyings) {
+	enum { MOST = 16 };
+	char names[1024];
+	const char *each[MOST];
+	GLsizei count = 0;
+	if (strlen(varyings) >= sizeof names) return 0;
+	strcpy(names, varyings);
+	for (char *name = strtok(names, " "); name; name = strtok(NULL, " ")) {
+		if (count == MOST) return 0;
+		each[count++] = name;
+	}
+	GLuint program = glCreateProgram();
+	glTransformFeedbackVaryings(program, count, each, GL_INTERLEAVED_ATTRIBS);
+	return linkStages(program, vertexShader, fragmentShader);
+}
+
+void oglCapturePoints(uint32_t target, int64_t offset, int64_t bytes, int32_t first, int32_t count) {
+	glEnable(GL_RASTERIZER_DISCARD);
+	glBindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, target, (GLintptr)offset, (GLsizeiptr)bytes);
+	glBeginTransformFeedback(GL_POINTS);
+	glDrawArrays(GL_POINTS, first, count);
+	glEndTransformFeedback();
+	glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
+	glDisable(GL_RASTERIZER_DISCARD);
+}
+#endif
 
 #if !defined(__EMSCRIPTEN__)
 uint32_t oglProgramFromBinary(uint32_t format, const uint8_t *data, int32_t bytes) {
