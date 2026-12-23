@@ -120,6 +120,22 @@ test "morphGeometry adds unequal xyz deltas with signed unnormalized mesh-wide w
 	assert geometry.meshes[0].vertices[4] == 1 && geometry.meshes[0].vertices[13] == 0;
 }
 
+test "morphGeometry keeps the 32-bit indices of its base" {
+	let input = remappedTangentPrimitive();
+	input.base.wideIndices = [0, 1, 2, 0, 2, 3];
+	input.base.indices = [];
+	const data = MorphData.create([input], 2);
+	assert data.ok;
+	if (!data.ok) { return; }
+	const bound = MorphGeometry.bind(data.value);
+	assert bound.ok;
+	if (!bound.ok) { return; }
+	let geometry = move bound.value;
+	assert publishMorphGeometry(geometry, [0.5, -2]).ok;
+	assert publishMorphGeometry(geometry, [0, 0]).ok;
+	assert geometry.meshes[0].indexCount() == 6 && geometry.meshes[0].indexAt(5) == 3;
+}
+
 test "morphGeometry shares immutable offsets but two instances own weights and staging" {
 	let inputs = mixedPrimitives();
 	const data = MorphData.create(inputs, 2);

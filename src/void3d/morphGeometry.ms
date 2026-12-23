@@ -1,4 +1,4 @@
-import { MeshData, MAX_MESH_VERTICES } from "./meshData";
+import { MeshData, MAX_MESH_VERTICES, copy, recomputeBounds } from "./meshData";
 import { Bounds3D, addPoint } from "./bounds";
 import { vec3 } from "../math/math3d";
 
@@ -56,35 +56,22 @@ function meshShape(this source: Readonly<MeshData>): boolean {
 	const stride: int32 = source.stride();
 	if (source.vertices.length < stride ||
 		(source.vertices.length as int64) > (MAX_MESH_VERTICES as int64) * stride ||
-		source.vertices.length % stride != 0 || source.indices.length > 0x7fffffff) {
+		source.vertices.length % stride != 0 || !source.validIndexStorage()) {
 		return false;
 	}
 	const count: int32 = source.vertexCount();
-	if (source.indices.length == 0) { return count % 3 == 0; }
-	if (source.indices.length % 3 != 0) { return false; }
-	for (const index of source.indices) {
-		if ((index as int32) >= count) { return false; }
+	const corners: int32 = source.indexCount();
+	if (corners == 0) { return count % 3 == 0; }
+	if (corners % 3 != 0) { return false; }
+	for (let corner = 0; corner < corners; corner++) {
+		if (source.indexAt(corner) >= (count as uint32)) { return false; }
 	}
 	return true;
 }
 
 export function copiedMesh(source: Readonly<MeshData>): MeshData {
-	let mesh = MeshData.empty();
-	mesh.hasUvs = source.hasUvs;
-	mesh.hasTangents = source.hasTangents;
-	mesh.hasUvB = source.hasUvB;
-	mesh.hasSkin = source.hasSkin;
-	for (const value of source.vertices) { mesh.vertices.push(value); }
-	for (const index of source.indices) { mesh.indices.push(index); }
-	const first = vec3(source.vertices[0], source.vertices[1], source.vertices[2]);
-	let bounds: Bounds3D = { min: first, max: first };
-	for (let vertex = 1; vertex < source.vertexCount(); vertex++) {
-		const at: int32 = vertex * source.stride();
-		addPoint(bounds, vec3(
-			source.vertices[at], source.vertices[at + 1], source.vertices[at + 2],
-		));
-	}
-	mesh.bounds = bounds;
+	let mesh = source.copy();
+	recomputeBounds(mesh);
 	return move mesh;
 }
 
@@ -254,7 +241,8 @@ function stagePrimitive(
 	const count: int32 = primitive.base.vertexCount();
 	const stride: int32 = primitive.base.stride();
 	if (pending.vertices.length != primitive.base.vertices.length ||
-		pending.indices.length != primitive.base.indices.length ||
+		pending.indexCount() != primitive.base.indexCount() ||
+		(pending.wideIndices === null) != (primitive.base.wideIndices === null) ||
 		pending.hasUvs != primitive.base.hasUvs ||
 		pending.hasTangents != primitive.base.hasTangents ||
 		pending.hasUvB != primitive.base.hasUvB ||
@@ -290,6 +278,11 @@ function stagePrimitive(
 	}
 	for (let index = 0; index < primitive.base.indices.length; index++) {
 		pending.indices[index] = primitive.base.indices[index];
+	}
+	if (primitive.base.wideIndices !== null && pending.wideIndices !== null) {
+		for (let index = 0; index < primitive.base.wideIndices.length; index++) {
+			pending.wideIndices[index] = primitive.base.wideIndices[index];
+		}
 	}
 	pending.bounds = bounds;
 	return Result.ok(null);
