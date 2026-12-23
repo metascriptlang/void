@@ -343,19 +343,20 @@ export function kbClearActiveGlyphs(storage: KbGlyphStorage): void {
 	);
 }
 
-// kbts__SetGlyphPreserveLinksAndUserId: the new glyph keeps the old links and user id, and nothing else.
+// kbts__SetGlyphPreserveLinksAndUserId: the new glyph keeps the old links and user id only.
 export function kbSetGlyphPreserveLinksAndUserId(
 	storage: KbGlyphStorage,
 	dest: int32,
 	source: KbGlyph,
 ): void {
-	const prev = storage.glyphs[dest].prev;
-	const next = storage.glyphs[dest].next;
-	const userId = storage.glyphs[dest].userIdOrCodepointIndex;
+	const glyphs = storage.glyphs;
+	const prev = glyphs[dest].prev;
+	const next = glyphs[dest].next;
+	const userId = glyphs[dest].userIdOrCodepointIndex;
 
-	storage.glyphs[dest] = source;
+	glyphs[dest] = source;
 
-	storage.glyphs[dest].prev = prev;
-	storage.glyphs[dest].next = next;
-	storage.glyphs[dest].userIdOrCodepointIndex = userId;
+	glyphs[dest].prev = prev;
+	glyphs[dest].next = next;
+	glyphs[dest].userIdOrCodepointIndex = userId;
 }
