@@ -1,7 +1,5 @@
 import {
-	KbUnpackedLookup,
 	kbCoverGlyph,
-	kbGetChainedClassSequenceRule,
 	kbGetChainedClassSequenceRuleSet,
 	kbGetChainedSequenceRule,
 	kbGetChainedSequenceRuleSet,
@@ -13,255 +11,146 @@ import { KB_GLYPH_SENTINEL } from "../glyph";
 import { KbScratch } from "../scratch";
 import {
 	KbSequenceLookupResult,
+	KbSequenceQuery,
+	acceptRule,
 	arrayMatches,
-	classDefinitionClass,
-	pushChecked,
+	comparedValue,
 	emptyResult,
+	nextInputGlyph,
+	pushChecked,
+	scanInputAfter,
 } from "./sequenceRules";
-import { kbSkipGlyph, kbMatchCoverageSequence } from "./skip";
+import { kbMatchCoverageSequence, kbNextGlyph } from "./skip";
 
-export function chainedSequenceContext1(
+struct KbChainedClassDefinitions {
+	backtrack: int64 | null;
+	input: int64 | null;
+	lookahead: int64 | null;
+}
+
+function matchChainedRuleSet(
 	s: KbScratch,
-	lookup: KbUnpackedLookup,
-	base: int64,
-	coverIndex: int64,
-	atGlyph: int32,
-	skipFlags: uint32,
+	m: Readonly<Span<uint8>>,
+	query: Readonly<KbSequenceQuery>,
+	set: int64,
+	classes: Readonly<KbChainedClassDefinitions>,
 ): KbSequenceLookupResult {
-	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
-	let result = emptyResult(s, atGlyph);
-	let inputGlyph = s.storage.glyphs[atGlyph].next;
-	let inputGlyphsTraversed: int32 = 1;
-	let backtrackGlyph = s.storage.glyphs[atGlyph].prev;
+	let result = emptyResult(s, query.atGlyph);
+	if (set == 0) {
+		return result;
+	}
 
-	const set = kbGetChainedSequenceRuleSet(m, base, coverIndex);
-	if (set != 0) {
-		const backtrackIds: int32[] = [];
-		const inputIds: int32[] = [];
-		const inputOffsets: int32[] = [];
-		const inputGlyphs: int32[] = [];
+	let scan = scanInputAfter(s, query.atGlyph);
+	let backtrackGlyph = s.storage.glyphs[query.atGlyph].prev;
+	const backtrackValues: int32[] = [];
+	const inputValues: int32[] = [];
+	const lookaheadValues: int32[] = [];
 
-		const ruleCount = m.kbU16(set);
-		for (let ruleIndex = 0; ruleIndex < ruleCount; ruleIndex++) {
-			const rule = kbGetChainedSequenceRule(m, set, ruleIndex);
-			const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
-			if (unpacked.inputCount == 0) {
-				throw kbBoundsFail("chained rule with no input glyph", rule);
-			}
+	const ruleCount = m.kbU16(set);
+	for (let ruleIndex = 0; ruleIndex < ruleCount; ruleIndex++) {
+		const rule = kbGetChainedSequenceRule(m, set, ruleIndex);
+		const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
+		if (unpacked.inputCount == 0) {
+			throw kbBoundsFail("chained rule with no input glyph", rule);
+		}
 
-			while (
-				backtrackGlyph != KB_GLYPH_SENTINEL &&
-				backtrackIds.length < unpacked.backtrackCount
-			) {
-				if (
-					!kbSkipGlyph(s, backtrackGlyph, lookup, skipFlags)
-				) {
-					pushChecked(
-						backtrackIds,
-						s.storage.glyphs[backtrackGlyph].id as int32,
-					);
-				}
-				backtrackGlyph = s.storage.glyphs[backtrackGlyph].prev;
-			}
-
-			const totalInputGlyphsRequired =
-				unpacked.inputCount - 1 + unpacked.lookaheadCount;
-			while (
-				inputGlyph != KB_GLYPH_SENTINEL &&
-				inputIds.length < totalInputGlyphsRequired
-			) {
-				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags)) {
-					pushChecked(inputGlyphs, inputGlyph);
-					pushChecked(inputOffsets, inputGlyphsTraversed & 0xFFFF);
-					pushChecked(inputIds, s.storage.glyphs[inputGlyph].id as int32);
-				}
-
-				inputGlyph = s.storage.glyphs[inputGlyph].next;
-				inputGlyphsTraversed += 1;
-			}
-
-			if (
-				backtrackIds.length >= unpacked.backtrackCount &&
-				inputIds.length >= totalInputGlyphsRequired &&
-				arrayMatches(
-					m,
-					backtrackIds,
-					0,
-					unpacked.backtrack,
-					unpacked.backtrackCount,
-				) &&
-				arrayMatches(m, inputIds, 0, unpacked.input, unpacked.inputCount - 1) &&
-				arrayMatches(
-					m,
-					inputIds,
-					unpacked.inputCount - 1,
-					unpacked.lookahead,
-					unpacked.lookaheadCount,
-				)
-			) {
-				result.records = unpacked.records;
-				result.recordCount = unpacked.recordCount;
-				result.inputSequenceCountIncludingSkippedGlyphs = 1;
-				if (unpacked.inputCount > 1) {
-					result.inputSequenceCountIncludingSkippedGlyphs =
-						inputOffsets[unpacked.inputCount - 2] + 1;
-					result.onePastLastGlyphMatched =
-						s.storage.glyphs[inputGlyphs[unpacked.inputCount - 2]].next;
-				}
-				result.matched = true;
+		while (backtrackValues.length < unpacked.backtrackCount) {
+			backtrackGlyph = kbNextGlyph(s, query.lookup, backtrackGlyph, query.skipFlags, true);
+			if (backtrackGlyph == KB_GLYPH_SENTINEL) {
 				break;
 			}
+			pushChecked(
+				backtrackValues,
+				comparedValue(s, m, backtrackGlyph, classes.backtrack),
+			);
+			backtrackGlyph = s.storage.glyphs[backtrackGlyph].prev;
+		}
+
+		const lookaheadFrom = unpacked.inputCount - 1;
+		const inputCountRequired = lookaheadFrom + unpacked.lookaheadCount;
+		while (inputValues.length < inputCountRequired) {
+			const glyph = scan.nextInputGlyph(s, query);
+			if (glyph == KB_GLYPH_SENTINEL) {
+				break;
+			}
+			pushChecked(inputValues, comparedValue(s, m, glyph, classes.input));
+			if (classes.lookahead != null) {
+				pushChecked(lookaheadValues, comparedValue(s, m, glyph, classes.lookahead));
+			}
+		}
+
+		if (
+			backtrackValues.length >= unpacked.backtrackCount &&
+			inputValues.length >= inputCountRequired &&
+			arrayMatches(m, backtrackValues, 0, unpacked.backtrack, unpacked.backtrackCount) &&
+			arrayMatches(m, inputValues, 0, unpacked.input, lookaheadFrom) &&
+			arrayMatches(
+				m,
+				classes.lookahead == null ? inputValues : lookaheadValues,
+				lookaheadFrom,
+				unpacked.lookahead,
+				unpacked.lookaheadCount,
+			)
+		) {
+			result.acceptRule(
+				s,
+				scan,
+				unpacked.inputCount,
+				unpacked.records,
+				unpacked.recordCount,
+			);
+			break;
 		}
 	}
 	return result;
+}
+
+export function chainedSequenceContext1(
+	s: KbScratch,
+	m: Readonly<Span<uint8>>,
+	query: Readonly<KbSequenceQuery>,
+): KbSequenceLookupResult {
+	return matchChainedRuleSet(
+		s,
+		m,
+		query,
+		kbGetChainedSequenceRuleSet(m, query.base, query.coverIndex),
+		{ backtrack: null, input: null, lookahead: null },
+	);
+}
+
+function classDefinitionAt(m: Readonly<Span<uint8>>, base: int64, field: int64): int64 {
+	const offset = m.kbU16(base + field);
+	return offset != 0 ? base + offset : 0;
 }
 
 export function chainedSequenceContext2(
 	s: KbScratch,
-	lookup: KbUnpackedLookup,
-	base: int64,
-	atGlyph: int32,
-	skipFlags: uint32,
+	m: Readonly<Span<uint8>>,
+	query: Readonly<KbSequenceQuery>,
 ): KbSequenceLookupResult {
-	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
-	let result = emptyResult(s, atGlyph);
-	let inputGlyph = s.storage.glyphs[atGlyph].next;
-	let inputGlyphsTraversed: int32 = 1;
-	let backtrackGlyph = s.storage.glyphs[atGlyph].prev;
-
-	const backtrackClassDefinition: int64 =
-		m.kbU16(base + 4) != 0 ? base + m.kbU16(base + 4) : 0;
-	const inputClassDefinition: int64 =
-		m.kbU16(base + 6) != 0 ? base + m.kbU16(base + 6) : 0;
-	const lookaheadClassDefinition: int64 =
-		m.kbU16(base + 8) != 0 ? base + m.kbU16(base + 8) : 0;
-	const ruleSetCount = m.kbU16(base + 10);
-
-	const backtrackClasses: int32[] = [];
-	const inputClasses: int32[] = [];
-	const inputClassOffsets: int32[] = [];
-	const inputGlyphs: int32[] = [];
-	const lookaheadClasses: int32[] = [];
-
-	const currentGlyphClass = classDefinitionClass(
-		m,
-		inputClassDefinition,
-		s.storage.glyphs[atGlyph].id as int32,
-	);
+	const base = query.base;
+	const input = classDefinitionAt(m, base, 6);
+	const lookahead = classDefinitionAt(m, base, 8);
+	const currentGlyphClass = comparedValue(s, m, query.atGlyph, input);
 	const set =
-		currentGlyphClass < ruleSetCount
+		currentGlyphClass < m.kbU16(base + 10)
 			? kbGetChainedClassSequenceRuleSet(m, base, currentGlyphClass)
 			: 0;
-
-	if (set != 0) {
-		const ruleCount = m.kbU16(set);
-		for (let ruleIndex = 0; ruleIndex < ruleCount; ruleIndex++) {
-			const rule = kbGetChainedClassSequenceRule(m, set, ruleIndex);
-			const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
-			if (unpacked.inputCount == 0) {
-				throw kbBoundsFail("chained rule with no input class", rule);
-			}
-
-			while (
-				backtrackGlyph != KB_GLYPH_SENTINEL &&
-				backtrackClasses.length < unpacked.backtrackCount
-			) {
-				if (
-					!kbSkipGlyph(s, backtrackGlyph, lookup, skipFlags)
-				) {
-					pushChecked(
-						backtrackClasses,
-						classDefinitionClass(
-							m,
-							backtrackClassDefinition,
-							s.storage.glyphs[backtrackGlyph].id as int32,
-						),
-					);
-				}
-				backtrackGlyph = s.storage.glyphs[backtrackGlyph].prev;
-			}
-
-			const inputClassCountRequired =
-				unpacked.inputCount - 1 + unpacked.lookaheadCount;
-			while (
-				inputGlyph != KB_GLYPH_SENTINEL &&
-				inputClasses.length < inputClassCountRequired
-			) {
-				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags)) {
-					const id = s.storage.glyphs[inputGlyph].id as int32;
-					const inputClass = classDefinitionClass(m, inputClassDefinition, id);
-					let lookaheadClass = inputClass;
-					if (
-						lookaheadClassDefinition != 0 &&
-						lookaheadClassDefinition != inputClassDefinition
-					) {
-						lookaheadClass = classDefinitionClass(
-							m,
-							lookaheadClassDefinition,
-							id,
-						);
-					}
-
-					pushChecked(inputGlyphs, inputGlyph);
-					pushChecked(inputClassOffsets, inputGlyphsTraversed & 0xFFFF);
-					pushChecked(inputClasses, inputClass);
-					pushChecked(lookaheadClasses, lookaheadClass);
-				}
-
-				inputGlyph = s.storage.glyphs[inputGlyph].next;
-				inputGlyphsTraversed += 1;
-			}
-
-			if (
-				backtrackClasses.length >= unpacked.backtrackCount &&
-				inputClasses.length >= inputClassCountRequired &&
-				arrayMatches(
-					m,
-					backtrackClasses,
-					0,
-					unpacked.backtrack,
-					unpacked.backtrackCount,
-				) &&
-				arrayMatches(
-					m,
-					inputClasses,
-					0,
-					unpacked.input,
-					unpacked.inputCount - 1,
-				) &&
-				arrayMatches(
-					m,
-					lookaheadClasses,
-					unpacked.inputCount - 1,
-					unpacked.lookahead,
-					unpacked.lookaheadCount,
-				)
-			) {
-				result.records = unpacked.records;
-				result.recordCount = unpacked.recordCount;
-				result.inputSequenceCountIncludingSkippedGlyphs = 1;
-				if (unpacked.inputCount > 1) {
-					result.inputSequenceCountIncludingSkippedGlyphs =
-						inputClassOffsets[unpacked.inputCount - 2] + 1;
-					result.onePastLastGlyphMatched =
-						s.storage.glyphs[inputGlyphs[unpacked.inputCount - 2]].next;
-				}
-				result.matched = true;
-				break;
-			}
-		}
-	}
-	return result;
+	return matchChainedRuleSet(s, m, query, set, {
+		backtrack: classDefinitionAt(m, base, 4),
+		input,
+		lookahead: lookahead == 0 || lookahead == input ? null : lookahead,
+	});
 }
 
 export function chainedSequenceContext3(
 	s: KbScratch,
-	lookup: KbUnpackedLookup,
-	base: int64,
-	atGlyph: int32,
-	skipFlags: uint32,
+	m: Readonly<Span<uint8>>,
+	query: Readonly<KbSequenceQuery>,
 ): KbSequenceLookupResult {
-	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
+	const base = query.base;
+	const atGlyph = query.atGlyph;
 	let result = emptyResult(s, atGlyph);
 	const inputGlyph = s.storage.glyphs[atGlyph].next;
 	const backtrackGlyph = s.storage.glyphs[atGlyph].prev;
@@ -281,8 +170,8 @@ export function chainedSequenceContext3(
 	if (currentCover.valid) {
 		const backtrackMatch = kbMatchCoverageSequence(
 			s,
-			lookup,
-			skipFlags,
+			query.lookup,
+			query.skipFlags,
 			base,
 			unpacked.backtrackCoverageOffsets,
 			unpacked.backtrackCount,
@@ -291,8 +180,8 @@ export function chainedSequenceContext3(
 		);
 		const inputMatch = kbMatchCoverageSequence(
 			s,
-			lookup,
-			skipFlags,
+			query.lookup,
+			query.skipFlags,
 			base,
 			unpacked.inputCoverageOffsets + 2,
 			unpacked.inputCount - 1,
@@ -303,8 +192,8 @@ export function chainedSequenceContext3(
 		const matchedOrSkippedInputGlyphCount = 1 + inputMatch.matchOrSkipCount;
 		const lookaheadMatch = kbMatchCoverageSequence(
 			s,
-			lookup,
-			skipFlags,
+			query.lookup,
+			query.skipFlags,
 			base,
 			unpacked.lookaheadCoverageOffsets,
 			unpacked.lookaheadCount,
