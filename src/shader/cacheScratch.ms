@@ -1,5 +1,6 @@
 import { ensureDir, exists, mkdirExclusive, readFileBytes, removeAll, rename } from "std/fs";
 import { IoError, IoErrorKind } from "std/io/errors";
+import { ExecFileResult } from "std/process";
 
 // Zig 16d31ceed5 Compilation.zig:3297 renameTmpIntoCache: a build writes in a directory of its own
 // and renames the finished file into the cache, so builds sharing the cache never share a file
@@ -65,6 +66,13 @@ export function readPublished(cached: string): Result<Buffer, IoError> {
 		read = readFileBytes(cached);
 	}
 	return read;
+}
+
+export function howItFailed(run: ExecFileResult): string {
+	const said = "\n" + run.output + run.errorOutput;
+	if (!run.started) { return "it did not start" + said; }
+	if (run.signal != 0) { return "signal " + run.signal.toString() + " ended it" + said; }
+	return run.exitCode == 0 ? "" : "it exited with " + run.exitCode.toString() + said;
 }
 
 // Moves a refused source out of the scratch directory, to the one path every build of `key` names.

@@ -1,7 +1,14 @@
 import { sha256 } from "std/crypto/sha256";
 import { removeAll, writeFile } from "std/fs";
 import { execFileResult } from "std/process";
-import { StageBlob, claimScratch, heldBlob, keepRefused, publishBlob } from "./cacheScratch";
+import {
+	StageBlob,
+	claimScratch,
+	heldBlob,
+	howItFailed,
+	keepRefused,
+	publishBlob,
+} from "./cacheScratch";
 
 // What each Metal language compiles with: the SDK, MSL 2.4 and the OS it starts on (iOS 15.0 as in
 // scripts/iosDevice.sh, macOS 12.0; the printed stages compile down to MSL 2.2) and relaxed math,
@@ -39,11 +46,8 @@ function hasMetalSdk(sdk: string): boolean {
 }
 
 function xcrunMetal(sdk: string, args: string[]): string {
-	const run = execFileResult("xcrun", ["-sdk", sdk].concat(args));
-	if (!run.started || run.exitCode != 0) {
-		return "xcrun " + args.join(" ") + " refused:\n" + run.output + run.errorOutput;
-	}
-	return "";
+	const failed = howItFailed(execFileResult("xcrun", ["-sdk", sdk].concat(args)));
+	return failed == "" ? "" : "xcrun " + args.join(" ") + " refused: " + failed;
 }
 
 export function metallibStage(

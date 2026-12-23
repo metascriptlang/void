@@ -1,7 +1,14 @@
 import { sha256 } from "std/crypto/sha256";
 import { exists, readDir, writeFile } from "std/fs";
 import { execFileResult } from "std/process";
-import { StageBlob, claimScratch, heldBlob, keepRefused, publishBlob } from "./cacheScratch";
+import {
+	StageBlob,
+	claimScratch,
+	heldBlob,
+	howItFailed,
+	keepRefused,
+	publishBlob,
+} from "./cacheScratch";
 
 // The flags dx12ShaderCompile in src/webgpu/d3d12/d3d12.c passes D3DCompile, in fxc's spelling;
 // keep them in step.
@@ -37,9 +44,10 @@ export function dxbcStage(
 		fxc,
 		["-nologo", "-T", profile, "-E", entry].concat(fxcFlags()).concat(["-Fo", partial, source]),
 	);
-	if (!run.started || run.exitCode != 0) {
+	const failed = howItFailed(run);
+	if (failed != "") {
 		stage.error = keepRefused(scratch, source, fresh + "/" + stage.key + ".hlsl",
-			"fxc " + profile + " refused " + source + ":\n" + run.output + run.errorOutput);
+			"fxc " + profile + " refused " + source + ": " + failed);
 		return stage;
 	}
 	publishBlob(stage, scratch, partial, fresh + "/" + stage.key + ".dxbc");
