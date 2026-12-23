@@ -5,7 +5,7 @@ import {
 	vulkanMappedZero,
 } from "../vulkan.h";
 import { bufferMemoryKind, bufferRest } from "../conv";
-import { MemoryKind, mappedRange } from "../memory";
+import { MemoryKind, alignUp, mappedRange } from "../memory";
 import { recordingSerial, streamOpen } from "../queue";
 import { ResourceError, checked } from "../status";
 import { StateTracker, copyFromBuffer, copyToBuffer } from "../tracker";
@@ -16,7 +16,7 @@ import { frameBase, rotates, slotWritable } from "./frameSlots";
 import { newBuffer } from "./placement";
 import { retire } from "./retire";
 import { BufferNative, FRAME_SLOTS, RetiredKind, VulkanResources } from "./state";
-import { UPLOAD_ALIGNMENT, alignUp, byteLength, upload, writeBytes } from "./upload";
+import { UPLOAD_ALIGNMENT, byteLength, upload, writeBytes } from "./upload";
 
 const FILL_ALIGNMENT: uint64 = 4;
 

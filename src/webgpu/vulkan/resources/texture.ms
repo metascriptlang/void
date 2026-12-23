@@ -12,13 +12,14 @@ import {
 	LAYOUT_TRANSFER_DST,
 	STAGE_TRANSFER,
 } from "../constants";
-import { FormatInfo, cubeCompatible, formatInfo, has, imageUsageFlags, textureRest } from "../conv";
+import { FormatInfo, cubeCompatible, formatInfo, imageUsageFlags, textureRest } from "../conv";
 import { MemoryKind } from "../memory";
 import { streamOpen } from "../queue";
 import { ResourceError, checked } from "../status";
 import { TextureRest, copyFromBuffer, forgetTexture, initTexture } from "../tracker";
 import { GPUTextureDescriptor, GPUTextureUsage, alignedToBlock, stop } from "../../types.ms";
 import { TextureRecord, put, textureRecords, vacate } from "../../pool.ms";
+import { hasFlag } from "../../types/flags.ms";
 import { flushTracker, queued } from "./barriers";
 import { freeMemory, placeImage } from "./placement";
 import { retire } from "./retire";
@@ -113,7 +114,7 @@ function initialized(
 }
 
 function transient(this texture: TextureRecord): boolean {
-	return has(texture.usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
+	return hasFlag(texture.usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
 }
 
 export function createImage(

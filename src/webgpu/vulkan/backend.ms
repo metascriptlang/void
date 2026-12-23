@@ -1,6 +1,6 @@
+export { NativeEnvironment, NativeSwapchain } from "../types/nativeHandles.ms";
 export {
 	BACKEND,
-	NativeEnvironment,
 	adapterInfo,
 	beginUse,
 	endUse,
@@ -9,7 +9,6 @@ export {
 } from "./backend/adapter";
 export { features, formatRenderable, limits } from "./backend/capabilities";
 export {
-	NativeSwapchain,
 	acquireSemaphore,
 	acquireSwapchain,
 	adoptSwapchain,

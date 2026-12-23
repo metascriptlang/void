@@ -11,16 +11,8 @@ import {
 import { frameAcquireSemaphore, frameAcquired, frameUsed, queueFrameMs } from "../queue";
 import { commanded } from "../status";
 import { stop } from "../../types.ms";
+import { NativeSwapchain } from "../../types/nativeHandles.ms";
 import { natives, ran, stopOnResource } from "./device";
-
-export struct NativeSwapchain {
-	width: int32;
-	height: int32;
-	sampleCount: int32;
-	renderView: Ptr<void> | null;
-	resolveView: Ptr<void> | null;
-	depthStencilView: Ptr<void> | null;
-}
 
 let ring: FrameRing = newFrameRing(0);
 

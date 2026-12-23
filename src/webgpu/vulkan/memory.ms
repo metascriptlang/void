@@ -31,6 +31,7 @@ export {
 	MemoryRequest,
 	Tiling,
 	WHOLE_SIZE,
+	alignUp,
 	clamped,
 	forDevice,
 	mappedRange,

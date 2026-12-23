@@ -19,7 +19,7 @@ import {
 	LAYOUT_GENERAL,
 	STAGE_COMPUTE_SHADER,
 } from "../constants";
-import { has, indexType } from "../conv";
+import { indexType } from "../conv";
 import { ResourceError, checked, commanded } from "../status";
 import { readFromBuffer, sampleTexture, writeToBuffer, writeToTexture } from "../tracker";
 import { ScreenTurn } from "../turn";
@@ -35,6 +35,7 @@ import {
 } from "../../types.ms";
 import { boundFacts } from "../../validate.ms";
 import { bindGroupRecords, bufferRecords, pipelineRecords, slotOf } from "../../pool.ms";
+import { hasFlag } from "../../types/flags.ms";
 import { BindGroupNative, GROUPS, GroupAccess, VulkanPipelines } from "./state";
 
 export function beginBindings(ref p: VulkanPipelines, compute: boolean): void {
@@ -149,7 +150,7 @@ export function setVertexBuffer(
 ): void {
 	if (buffer.id == 0) { return; }
 	const b = bufferRecords.slotIndex(buffer.id);
-	if (!has(bufferRecords.slots[b].usage, GPUBufferUsage.VERTEX as int32)) {
+	if (!hasFlag(bufferRecords.slots[b].usage, GPUBufferUsage.VERTEX as int32)) {
 		stop(`setVertexBuffer: GPUBuffer ${buffer.id} was created without VERTEX`);
 	}
 	if (offset < 0 || offset > bufferRecords.slots[b].size) {
@@ -172,7 +173,7 @@ export function setIndexBuffer(
 	offset: int64,
 ): void {
 	const b = bufferRecords.slotIndex(buffer.id);
-	if (!has(bufferRecords.slots[b].usage, GPUBufferUsage.INDEX as int32)) {
+	if (!hasFlag(bufferRecords.slots[b].usage, GPUBufferUsage.INDEX as int32)) {
 		stop(`setIndexBuffer: GPUBuffer ${buffer.id} was created without INDEX`);
 	}
 	const kind = indexType(format, "setIndexBuffer format");

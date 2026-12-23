@@ -1,5 +1,5 @@
 import { vulkanMappedWrite } from "../vulkan.h";
-import { MemoryAllocation, MemoryKind, mappedRange } from "../memory";
+import { MemoryAllocation, MemoryKind, alignUp, mappedRange } from "../memory";
 import { streamOpen } from "../queue";
 import { ResourceError, checked } from "../status";
 import { GPUBufferUsage } from "../../types.ms";
@@ -14,10 +14,6 @@ struct Staged {
 	native: uint64;
 	memory: MemoryAllocation;
 	offset: uint64;
-}
-
-@inline export function alignUp(value: uint64, alignment: uint64): uint64 {
-	return (value + alignment - 1) / alignment * alignment;
 }
 
 function uploadPage(ref r: VulkanResources, bytes: uint64): Result<UploadPage, ResourceError> {

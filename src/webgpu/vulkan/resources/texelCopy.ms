@@ -1,6 +1,6 @@
 import { vulkanCopyBufferToImage, vulkanCopyImage, vulkanCopyImageToBuffer } from "../vulkan.h";
 import { ASPECT_STENCIL } from "../constants";
-import { FormatInfo, has, rowLength } from "../conv";
+import { FormatInfo, rowLength } from "../conv";
 import { ResourceError, checked } from "../status";
 import {
 	StateTracker,
@@ -20,6 +20,7 @@ import {
 	stop,
 } from "../../types.ms";
 import { TextureRecord, bufferRecords, slotOf, textureRecords } from "../../pool.ms";
+import { hasFlag } from "../../types/flags.ms";
 import { checkedDepthCopy, checkedTextureWrite } from "../../validate/copy.ms";
 import { flush, flushTracker, queued } from "./barriers";
 import { noteBufferUse, refuseTransient } from "./buffer";
@@ -130,7 +131,7 @@ export function writeTexture<T>(
 	size: GPUExtent3D,
 ): Result<void, ResourceError> {
 	const texture = textureRecords.record(destination.texture.id);
-	if (!has(texture.usage, GPUTextureUsage.COPY_DST as int32)) {
+	if (!hasFlag(texture.usage, GPUTextureUsage.COPY_DST as int32)) {
 		stop(`writeTexture on GPUTexture ${texture.id}, created without COPY_DST`);
 	}
 	if (texture.sampleCount != 1) {

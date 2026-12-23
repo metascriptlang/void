@@ -65,6 +65,8 @@ import {
 	topologyNative,
 	vertexFormatNative,
 } from "../types.ms";
+import { hasFlag } from "../types/flags.ms";
+import { stopOnMember } from "../types/stop.ms";
 
 export {
 	ACCESS_COLOR_ATTACHMENT_READ,
@@ -129,13 +131,6 @@ export struct FormatInfo {
 	depth: boolean;
 }
 
-@noinline function refuse(member: string, value: string): never {
-	console.log(`webgpu vulkan: ${member} '${value}' is not supported`);
-	unreachable;
-}
-
-@inline export function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
-
 export function depthStencilNative(d24s8Features: uint32): int32 {
 	return (d24s8Features & FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT) != 0
 		? FORMAT_D24_UNORM_S8_UINT
@@ -169,30 +164,30 @@ const IMAGE_TRANSIENT_ATTACHMENT: uint32 = 0x40;
 
 export function bufferUsageFlags(usage: int32): uint32 {
 	let flags: uint32 = TRANSFER_DST;
-	if (has(usage, GPUBufferUsage.COPY_SRC as int32)) { flags |= TRANSFER_SRC; }
-	if (has(usage, GPUBufferUsage.UNIFORM as int32)) { flags |= BUFFER_UNIFORM; }
+	if (hasFlag(usage, GPUBufferUsage.COPY_SRC as int32)) { flags |= TRANSFER_SRC; }
+	if (hasFlag(usage, GPUBufferUsage.UNIFORM as int32)) { flags |= BUFFER_UNIFORM; }
 	if (
-		has(usage, GPUBufferUsage.STORAGE as int32) ||
-		has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)
+		hasFlag(usage, GPUBufferUsage.STORAGE as int32) ||
+		hasFlag(usage, GPUBufferUsage.QUERY_RESOLVE as int32)
 	) {
 		flags |= BUFFER_STORAGE;
 	}
-	if (has(usage, GPUBufferUsage.INDEX as int32)) { flags |= BUFFER_INDEX; }
-	if (has(usage, GPUBufferUsage.VERTEX as int32)) { flags |= BUFFER_VERTEX; }
-	if (has(usage, GPUBufferUsage.INDIRECT as int32)) { flags |= BUFFER_INDIRECT; }
+	if (hasFlag(usage, GPUBufferUsage.INDEX as int32)) { flags |= BUFFER_INDEX; }
+	if (hasFlag(usage, GPUBufferUsage.VERTEX as int32)) { flags |= BUFFER_VERTEX; }
+	if (hasFlag(usage, GPUBufferUsage.INDIRECT as int32)) { flags |= BUFFER_INDIRECT; }
 	return flags;
 }
 
 export function imageUsageBits(usage: int32, depth: boolean): uint32 {
 	let flags: uint32 = 0;
-	if (has(usage, GPUTextureUsage.COPY_SRC as int32)) { flags |= TRANSFER_SRC; }
-	if (has(usage, GPUTextureUsage.COPY_DST as int32)) { flags |= TRANSFER_DST; }
-	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= IMAGE_SAMPLED; }
-	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= IMAGE_STORAGE; }
-	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) {
+	if (hasFlag(usage, GPUTextureUsage.COPY_SRC as int32)) { flags |= TRANSFER_SRC; }
+	if (hasFlag(usage, GPUTextureUsage.COPY_DST as int32)) { flags |= TRANSFER_DST; }
+	if (hasFlag(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= IMAGE_SAMPLED; }
+	if (hasFlag(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= IMAGE_STORAGE; }
+	if (hasFlag(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) {
 		flags |= depth ? IMAGE_DEPTH_STENCIL_ATTACHMENT : IMAGE_COLOR_ATTACHMENT;
 	}
-	if (has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) {
+	if (hasFlag(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) {
 		flags |= IMAGE_TRANSIENT_ATTACHMENT;
 	}
 	return flags;
@@ -200,46 +195,46 @@ export function imageUsageBits(usage: int32, depth: boolean): uint32 {
 
 export function imageUsageFlags(usage: int32, depth: boolean): uint32 {
 	const flags = imageUsageBits(usage, depth);
-	return has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32) ? flags : flags | TRANSFER_DST;
+	return hasFlag(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32) ? flags : flags | TRANSFER_DST;
 }
 
 export function bufferMemoryKind(usage: int32): MemoryKind {
-	if (has(usage, GPUBufferUsage.MAP_READ as int32)) { return MemoryKind.ReadMappable; }
-	if (has(usage, GPUBufferUsage.MAP_WRITE as int32)) { return MemoryKind.WriteMappable; }
+	if (hasFlag(usage, GPUBufferUsage.MAP_READ as int32)) { return MemoryKind.ReadMappable; }
+	if (hasFlag(usage, GPUBufferUsage.MAP_WRITE as int32)) { return MemoryKind.WriteMappable; }
 	return MemoryKind.DeviceLocal;
 }
 
 export function bufferRest(usage: int32): BufferRest {
-	const shader = has(usage, GPUBufferUsage.UNIFORM as int32) || has(usage, GPUBufferUsage.STORAGE as int32);
+	const shader = hasFlag(usage, GPUBufferUsage.UNIFORM as int32) || hasFlag(usage, GPUBufferUsage.STORAGE as int32);
 	let stages: uint32 = 0;
 	let access: uint32 = 0;
-	if (has(usage, GPUBufferUsage.INDIRECT as int32)) {
+	if (hasFlag(usage, GPUBufferUsage.INDIRECT as int32)) {
 		stages |= STAGE_DRAW_INDIRECT;
 		access |= ACCESS_INDIRECT_COMMAND_READ;
 	}
-	if (has(usage, GPUBufferUsage.INDEX as int32) || has(usage, GPUBufferUsage.VERTEX as int32)) {
+	if (hasFlag(usage, GPUBufferUsage.INDEX as int32) || hasFlag(usage, GPUBufferUsage.VERTEX as int32)) {
 		stages |= STAGE_VERTEX_INPUT;
 	}
-	if (has(usage, GPUBufferUsage.INDEX as int32)) { access |= ACCESS_INDEX_READ; }
-	if (has(usage, GPUBufferUsage.VERTEX as int32)) { access |= ACCESS_VERTEX_ATTRIBUTE_READ; }
+	if (hasFlag(usage, GPUBufferUsage.INDEX as int32)) { access |= ACCESS_INDEX_READ; }
+	if (hasFlag(usage, GPUBufferUsage.VERTEX as int32)) { access |= ACCESS_VERTEX_ATTRIBUTE_READ; }
 	if (shader) { stages |= STAGE_VERTEX_SHADER | STAGE_FRAGMENT_SHADER | STAGE_COMPUTE_SHADER; }
-	if (has(usage, GPUBufferUsage.UNIFORM as int32)) { access |= ACCESS_UNIFORM_READ; }
-	if (has(usage, GPUBufferUsage.STORAGE as int32)) { access |= ACCESS_SHADER_READ; }
-	if (has(usage, GPUBufferUsage.MAP_READ as int32)) {
+	if (hasFlag(usage, GPUBufferUsage.UNIFORM as int32)) { access |= ACCESS_UNIFORM_READ; }
+	if (hasFlag(usage, GPUBufferUsage.STORAGE as int32)) { access |= ACCESS_SHADER_READ; }
+	if (hasFlag(usage, GPUBufferUsage.MAP_READ as int32)) {
 		stages |= STAGE_HOST;
 		access |= ACCESS_HOST_READ;
 	}
-	if (has(usage, GPUBufferUsage.COPY_SRC as int32) || has(usage, GPUBufferUsage.COPY_DST as int32)) {
+	if (hasFlag(usage, GPUBufferUsage.COPY_SRC as int32) || hasFlag(usage, GPUBufferUsage.COPY_DST as int32)) {
 		stages |= STAGE_TRANSFER;
 	}
-	if (has(usage, GPUBufferUsage.COPY_SRC as int32)) { access |= ACCESS_TRANSFER_READ; }
+	if (hasFlag(usage, GPUBufferUsage.COPY_SRC as int32)) { access |= ACCESS_TRANSFER_READ; }
 	return { stages: stages, access: access };
 }
 
 export function textureRest(usage: int32, aspect: uint32): TextureRest {
 	const depth = aspect != ASPECT_COLOR;
-	const shader = has(usage, GPUTextureUsage.TEXTURE_BINDING as int32) || has(usage, GPUTextureUsage.STORAGE_BINDING as int32);
-	const attachment = has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
+	const shader = hasFlag(usage, GPUTextureUsage.TEXTURE_BINDING as int32) || hasFlag(usage, GPUTextureUsage.STORAGE_BINDING as int32);
+	const attachment = hasFlag(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	let stages: uint32 = 0;
 	let access: uint32 = 0;
 	if (shader) {
@@ -254,12 +249,12 @@ export function textureRest(usage: int32, aspect: uint32): TextureRest {
 		stages |= STAGE_COLOR_ATTACHMENT_OUTPUT;
 		access |= ACCESS_COLOR_ATTACHMENT_READ;
 	}
-	if (has(usage, GPUTextureUsage.COPY_SRC as int32) || has(usage, GPUTextureUsage.COPY_DST as int32)) {
+	if (hasFlag(usage, GPUTextureUsage.COPY_SRC as int32) || hasFlag(usage, GPUTextureUsage.COPY_DST as int32)) {
 		stages |= STAGE_TRANSFER;
 	}
-	if (has(usage, GPUTextureUsage.COPY_SRC as int32)) { access |= ACCESS_TRANSFER_READ; }
+	if (hasFlag(usage, GPUTextureUsage.COPY_SRC as int32)) { access |= ACCESS_TRANSFER_READ; }
 	let layout = LAYOUT_GENERAL;
-	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
+	if (hasFlag(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
 		layout = LAYOUT_SHADER_READ_ONLY;
 	} else if (attachment) {
 		layout = depth ? LAYOUT_DEPTH_STENCIL_ATTACHMENT : LAYOUT_COLOR_ATTACHMENT;
@@ -276,7 +271,7 @@ export function loadOp(op: GPULoadOp | null, member: string): uint32 {
 	return match (value) {
 		"load" => LOAD_OP_LOAD,
 		"clear" => LOAD_OP_CLEAR,
-		_ => refuse(member, value),
+		_ => stopOnMember("vulkan", member, value),
 	};
 }
 
@@ -285,7 +280,7 @@ export function storeOp(op: GPUStoreOp | null, member: string): uint32 {
 	return match (value) {
 		"store" => STORE_OP_STORE,
 		"discard" => STORE_OP_DONT_CARE,
-		_ => refuse(member, value),
+		_ => stopOnMember("vulkan", member, value),
 	};
 }
 
@@ -300,7 +295,7 @@ export function viewType(dimension: string): int32 {
 		"cube" => 3,
 		"2d-array" => 5,
 		"cube-array" => 6,
-		_ => refuse("GPUTextureViewDescriptor.dimension", dimension),
+		_ => stopOnMember("vulkan", "GPUTextureViewDescriptor.dimension", dimension),
 	};
 }
 
@@ -308,7 +303,7 @@ export function filter(mode: string, member: string): int32 {
 	return match (mode) {
 		"" | "nearest" => 0,
 		"linear" => 1,
-		_ => refuse(member, mode),
+		_ => stopOnMember("vulkan", member, mode),
 	};
 }
 
@@ -338,9 +333,9 @@ const BLEND_ONE: int32 = 1;
 
 export function shaderStages(visibility: int32): uint32 {
 	let stages: uint32 = 0;
-	if (has(visibility, GPUShaderStage.VERTEX as int32)) { stages |= SHADER_STAGE_VERTEX; }
-	if (has(visibility, GPUShaderStage.FRAGMENT as int32)) { stages |= SHADER_STAGE_FRAGMENT; }
-	if (has(visibility, GPUShaderStage.COMPUTE as int32)) { stages |= SHADER_STAGE_COMPUTE; }
+	if (hasFlag(visibility, GPUShaderStage.VERTEX as int32)) { stages |= SHADER_STAGE_VERTEX; }
+	if (hasFlag(visibility, GPUShaderStage.FRAGMENT as int32)) { stages |= SHADER_STAGE_FRAGMENT; }
+	if (hasFlag(visibility, GPUShaderStage.COMPUTE as int32)) { stages |= SHADER_STAGE_COMPUTE; }
 	return stages;
 }
 
@@ -363,7 +358,7 @@ export function indexType(format: GPUIndexFormat, member: string): int32 {
 	return match (name) {
 		"uint16" => 0,
 		"uint32" => 1,
-		_ => refuse(member, name),
+		_ => stopOnMember("vulkan", member, name),
 	};
 }
 
@@ -373,7 +368,7 @@ export function cullMode(cull: GPUCullMode | null): uint32 {
 		"none" => 0,
 		"front" => 1,
 		"back" => 2,
-		_ => refuse("primitive.cullMode", name),
+		_ => stopOnMember("vulkan", "primitive.cullMode", name),
 	};
 }
 
@@ -382,7 +377,7 @@ export function frontFace(face: GPUFrontFace | null): uint32 {
 	return match (name) {
 		"ccw" => 0,
 		"cw" => 1,
-		_ => refuse("primitive.frontFace", name),
+		_ => stopOnMember("vulkan", "primitive.frontFace", name),
 	};
 }
 
@@ -428,6 +423,6 @@ export function inputRate(stepMode: GPUVertexStepMode | null, member: string): u
 	return match (name) {
 		"vertex" => INPUT_RATE_VERTEX,
 		"instance" => INPUT_RATE_INSTANCE,
-		_ => refuse(member, name),
+		_ => stopOnMember("vulkan", member, name),
 	};
 }
