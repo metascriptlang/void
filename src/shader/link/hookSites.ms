@@ -10,6 +10,7 @@ import {
 	StmtKind,
 	sameShaderType,
 } from "../ir";
+import { discards } from "../irWalk";
 
 function phaseOf(m: ShaderModule, f: ShaderFunction): string {
 	if (f.params.length != 1 || f.result.kind != ShaderTypeKind.Struct ||
@@ -45,12 +46,6 @@ export function hookSites(m: ShaderModule): int32[] {
 		if (isHookSite(m, m.functions[i])) { sites.push(i as int32); }
 	}
 	return sites;
-}
-
-function discards(stmts: ShaderStmt[]): boolean {
-	return stmts.some((s) => s.kind == StmtKind.Discard || discards(s.init) ||
-		discards(s.update) || discards(s.body) || discards(s.otherwise) ||
-		s.cases.some((c) => discards(c.body)));
 }
 
 function writesNoColour(m: ShaderModule): boolean {

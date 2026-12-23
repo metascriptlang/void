@@ -7,58 +7,31 @@
 // always fits and keeps its text.
 
 import {
+	BinaryOp,
 	ExprKind,
 	Intrinsic,
 	ResourceKind,
 	ScalarKind,
-	ShaderCase,
 	ShaderExpr,
-	ShaderFunction,
 	ShaderModule,
 	ShaderStmt,
 	ShaderType,
 	ShaderTypeKind,
-	BinaryOp,
 	TextureShape,
+	binaryOf,
+	exprOf,
 	indexCount,
+	intrinsicOf,
 	isArrayTexture,
+	literal,
 	scalarType,
 	vectorType,
 } from "./ir";
+import { exprWith, functionWith, moduleWith, stmtWith } from "./ir/copy";
 import { hasCallOrEffect } from "./irWalk";
 
-function u32Expr(kind: ExprKind, operands: ShaderExpr[]): ShaderExpr {
-	let e = new ShaderExpr();
-	e.kind = kind;
-	e.type = scalarType(ScalarKind.U32);
-	e.operands = operands;
-	return e;
-}
-
-function asU32(index: ShaderExpr): ShaderExpr {
-	if (index.type.kind == ShaderTypeKind.Scalar && index.type.scalar == ScalarKind.U32) { return index; }
-	return u32Expr(ExprKind.Convert, [index]);
-}
-
-// The largest index the binding holds: its length less one (WebGPU binds at least one element).
-function lastIndex(array: ShaderExpr): ShaderExpr {
-	let length = u32Expr(ExprKind.Intrinsic, [array]);
-	length.intrinsic = Intrinsic.ArrayLength;
-	let last = u32Expr(ExprKind.Binary, [length, u32Literal(1)]);
-	last.binary = BinaryOp.Sub;
-	return last;
-}
-
 function u32Literal(value: int32): ShaderExpr {
-	let e = u32Expr(ExprKind.Literal, []);
-	e.value = value as float64;
-	return e;
-}
-
-function minExpr(index: ShaderExpr, last: ShaderExpr): ShaderExpr {
-	let min = u32Expr(ExprKind.Intrinsic, [asU32(index), last]);
-	min.intrinsic = Intrinsic.Min;
-	return min;
+	return literal(scalarType(ScalarKind.U32), value as float64);
 }
 
 function knownMax(index: ShaderExpr): float64 {
@@ -76,21 +49,7 @@ function u32Like(t: ShaderType): ShaderType {
 
 function asU32Like(e: ShaderExpr): ShaderExpr {
 	if (e.type.scalar == ScalarKind.U32) { return e; }
-	return node(ExprKind.Convert, u32Like(e.type), [e]);
-}
-
-function node(kind: ExprKind, t: ShaderType, operands: ShaderExpr[]): ShaderExpr {
-	let e = new ShaderExpr();
-	e.kind = kind;
-	e.type = t;
-	e.operands = operands;
-	return e;
-}
-
-function intrinsicOf(op: Intrinsic, t: ShaderType, operands: ShaderExpr[]): ShaderExpr {
-	let e = node(ExprKind.Intrinsic, t, operands);
-	e.intrinsic = op;
-	return e;
+	return exprOf(ExprKind.Convert, u32Like(e.type), -1, [e]);
 }
 
 function lastOf(count: ShaderExpr): ShaderExpr {
@@ -98,19 +57,17 @@ function lastOf(count: ShaderExpr): ShaderExpr {
 	if (count.type.kind == ShaderTypeKind.Vector) {
 		let ones: ShaderExpr[] = [];
 		for (let i = 0; i < count.type.rows; i++) { ones.push(u32Literal(1)); }
-		one = node(ExprKind.Construct, count.type, ones);
+		one = exprOf(ExprKind.Construct, count.type, -1, ones);
 	}
-	let last = node(ExprKind.Binary, count.type, [count, one]);
-	last.binary = BinaryOp.Sub;
-	return last;
+	return binaryOf(BinaryOp.Sub, count.type, count, one);
 }
 
 function below(x: ShaderExpr, last: ShaderExpr): ShaderExpr {
 	return intrinsicOf(Intrinsic.Min, last.type, [asU32Like(x), last]);
 }
 
-function countOf(op: Intrinsic, texture: ShaderExpr): ShaderExpr {
-	return intrinsicOf(op, scalarType(ScalarKind.U32), [texture]);
+function countOf(op: Intrinsic, resource: ShaderExpr): ShaderExpr {
+	return intrinsicOf(op, scalarType(ScalarKind.U32), [resource]);
 }
 
 function isZero(e: ShaderExpr): boolean {
@@ -118,23 +75,24 @@ function isZero(e: ShaderExpr): boolean {
 }
 
 function copyOf(e: ShaderExpr): ShaderExpr {
-	let c = node(e.kind, e.type, e.operands.map((o) => copyOf(o)));
-	c.intrinsic = e.intrinsic;
-	c.value = e.value;
-	c.index = e.index;
-	c.member = e.member;
-	c.unary = e.unary;
-	c.binary = e.binary;
-	c.components = e.components;
-	c.rgba = e.rgba;
-	return c;
+	return exprWith(e, e.operands.map((o) => copyOf(o)));
+}
+
+function withoutSamplerPositions(operands: ShaderExpr[]): int32[] {
+	let at: int32[] = [];
+	for (let i = 0; i < operands.length; i++) {
+		if (operands[i].type.kind != ShaderTypeKind.Sampler) { at.push(i); }
+	}
+	return at;
+}
+
+function clampedLevel(level: ShaderExpr, texture: ShaderExpr): ShaderExpr {
+	return below(level, texture.type.shape == TextureShape.D1 ? u32Literal(0) :
+		lastOf(countOf(Intrinsic.TextureNumLevels, texture)));
 }
 
 function clampTexel(c: ShaderExpr): void {
-	let at: int32[] = [];
-	for (let i = 0; i < c.operands.length; i++) {
-		if (c.operands[i].type.kind != ShaderTypeKind.Sampler) { at.push(i); }
-	}
+	const at = withoutSamplerPositions(c.operands);
 	const texture = c.operands[at[0]];
 	const t = texture.type;
 	let sizeOperands = [texture];
@@ -145,7 +103,8 @@ function clampTexel(c: ShaderExpr): void {
 	if (isArrayTexture(t)) {
 		const layer = c.operands[at[next]];
 		if (!isZero(layer)) {
-			c.operands[at[next]] = below(layer, lastOf(countOf(Intrinsic.TextureNumLayers, texture)));
+			c.operands[at[next]] = below(layer,
+				lastOf(countOf(Intrinsic.TextureNumLayers, texture)));
 		}
 		next += 1;
 	}
@@ -161,10 +120,7 @@ function clampTexel(c: ShaderExpr): void {
 		if (hasCallOrEffect(level)) {
 			throw new Error("internal: a texel load whose level calls a function passed irErrors");
 		}
-		if (!isZero(level)) {
-			c.operands[at[next]] = t.shape == TextureShape.D1 ? below(level, u32Literal(0)) :
-				below(level, lastOf(countOf(Intrinsic.TextureNumLevels, texture)));
-		}
+		if (!isZero(level)) { c.operands[at[next]] = clampedLevel(level, texture); }
 		sizeOperands.push(copyOf(c.operands[at[next]]));
 	}
 	const coordinate = c.operands[at[1]];
@@ -174,74 +130,43 @@ function clampTexel(c: ShaderExpr): void {
 }
 
 function clampDimensionsLevel(c: ShaderExpr): void {
-	let at: int32[] = [];
-	for (let i = 0; i < c.operands.length; i++) {
-		if (c.operands[i].type.kind != ShaderTypeKind.Sampler) { at.push(i); }
-	}
+	const at = withoutSamplerPositions(c.operands);
 	if (at.length < 2) { return; }
 	const texture = c.operands[at[0]];
 	const level = c.operands[at[1]];
 	if (texture.type.kind != ShaderTypeKind.Texture || isZero(level)) { return; }
-	c.operands[at[1]] = texture.type.shape == TextureShape.D1 ? below(level, u32Literal(0)) :
-		below(level, lastOf(countOf(Intrinsic.TextureNumLevels, texture)));
+	c.operands[at[1]] = clampedLevel(level, texture);
 }
 
-function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
-	let c = new ShaderExpr();
-	c.kind = e.kind;
-	c.type = e.type;
-	c.value = e.value;
-	c.index = e.index;
-	c.member = e.member;
-	c.unary = e.unary;
-	c.binary = e.binary;
-	c.intrinsic = e.intrinsic;
-	c.components = e.components;
-	c.rgba = e.rgba;
-	c.operands = e.operands.map((o) => clampedExpr(m, o));
-	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureLoad) {
-		clampTexel(c);
-		return c;
-	}
-	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureDimensions) {
-		clampDimensionsLevel(c);
-		return c;
-	}
-	if (e.kind != ExprKind.Index) { return c; }
+function clampIndex(m: ShaderModule, c: ShaderExpr): void {
 	const base = c.operands[0];
 	const count = indexCount(base.type);
 	if (count > 0) {
 		const max = knownMax(c.operands[1]);
 		if (max < 0.0 || max > ((count - 1) as float64)) {
-			c.operands[1] = minExpr(c.operands[1], u32Literal(count - 1));
+			c.operands[1] = below(c.operands[1], u32Literal(count - 1));
 		}
 	} else if (base.kind == ExprKind.Resource &&
 		m.resources[base.index].kind == ResourceKind.StorageBuffer) {
-		c.operands[1] = minExpr(c.operands[1], lastIndex(base));
+		c.operands[1] = below(c.operands[1], lastOf(countOf(Intrinsic.ArrayLength, base)));
+	}
+}
+
+function clampedExpr(m: ShaderModule, e: ShaderExpr): ShaderExpr {
+	let c = exprWith(e, e.operands.map((o) => clampedExpr(m, o)));
+	if (e.kind == ExprKind.Index) { clampIndex(m, c); }
+	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureLoad) { clampTexel(c); }
+	if (e.kind == ExprKind.Intrinsic && e.intrinsic == Intrinsic.TextureDimensions) {
+		clampDimensionsLevel(c);
 	}
 	return c;
 }
 
 function clampedStmts(m: ShaderModule, stmts: ShaderStmt[]): ShaderStmt[] {
 	return stmts.map((s) => {
-		let c = new ShaderStmt();
-		c.kind = s.kind;
-		c.local = s.local;
-		c.assign = s.assign;
+		let c = stmtWith(s, (nested) => clampedStmts(m, nested));
 		c.target = clampedExpr(m, s.target);
 		c.expr = clampedExpr(m, s.expr);
-		c.condition = s.condition;
-		c.init = clampedStmts(m, s.init);
-		c.update = clampedStmts(m, s.update);
-		c.body = clampedStmts(m, s.body);
-		c.otherwise = clampedStmts(m, s.otherwise);
-		c.cases = s.cases.map((k) => {
-			let arm = new ShaderCase();
-			arm.labels = k.labels;
-			arm.isDefault = k.isDefault;
-			arm.body = clampedStmts(m, k.body);
-			return arm;
-		});
 		return c;
 	});
 }
@@ -249,25 +174,5 @@ function clampedStmts(m: ShaderModule, stmts: ShaderStmt[]): ShaderStmt[] {
 // A module whose functions clamp their indices; everything else is shared with `m`, which is
 // left as it was.
 export function robust(m: ShaderModule): ShaderModule {
-	let out = new ShaderModule();
-	out.features = m.features;
-	out.structs = m.structs;
-	out.constants = m.constants;
-	out.resources = m.resources;
-	out.ios = m.ios;
-	out.entries = m.entries;
-	out.declarations = m.declarations;
-	out.workgroups = m.workgroups;
-	out.privates = m.privates;
-	out.functions = m.functions.map((f) => {
-		let c = new ShaderFunction();
-		c.name = f.name;
-		c.params = f.params;
-		c.locals = f.locals;
-		c.result = f.result;
-		c.condition = f.condition;
-		c.body = clampedStmts(m, f.body);
-		return c;
-	});
-	return out;
+	return moduleWith(m, m.functions.map((f) => functionWith(f, clampedStmts(m, f.body))));
 }

@@ -2,7 +2,6 @@ import {
 	ExprKind,
 	ResourceKind,
 	ScalarKind,
-	ShaderCase,
 	ShaderExpr,
 	ShaderField,
 	ShaderFunction,
@@ -20,7 +19,8 @@ import {
 	rootOf,
 	stmtOf,
 } from "./ir";
-import { functionOrder } from "./irWalk";
+import { functionWith, moduleWith, stmtWith } from "./ir/copy";
+import { discards, functionOrder } from "./irWalk";
 
 // WGSL's discard demotes the invocation to a helper: it runs on, so the derivatives its quad
 // takes stay defined, and only its writes are dropped. A target whose discard ends the
@@ -32,12 +32,6 @@ class Demotion {
 	flag: ShaderExpr = new ShaderExpr();
 	entry: int32 = -1;
 	errors: string[] = [];
-}
-
-function discards(stmts: ShaderStmt[]): boolean {
-	return stmts.some((s) => s.kind == StmtKind.Discard ||
-		[s.init, s.update, s.body, s.otherwise].some((list) => discards(list)) ||
-		s.cases.some((arm) => discards(arm.body)));
 }
 
 function hasIntrinsicEffect(e: ShaderExpr): boolean {
@@ -69,21 +63,7 @@ function lowered(d: Demotion, stmts: ShaderStmt[], owner: string, entry: boolean
 			continue;
 		}
 		if (s.kind == StmtKind.Return && entry) { out.push(discardIfDemoted(d)); }
-		let copy = stmtOf(s.kind, s.expr, lowered(d, s.body, owner, entry));
-		copy.local = s.local;
-		copy.assign = s.assign;
-		copy.target = s.target;
-		copy.condition = s.condition;
-		copy.init = lowered(d, s.init, owner, entry);
-		copy.update = lowered(d, s.update, owner, entry);
-		copy.otherwise = lowered(d, s.otherwise, owner, entry);
-		copy.cases = s.cases.map((arm) => {
-			let c = new ShaderCase();
-			c.labels = arm.labels;
-			c.isDefault = arm.isDefault;
-			c.body = lowered(d, arm.body, owner, entry);
-			return c;
-		});
+		const copy = stmtWith(s, (nested) => lowered(d, nested, owner, entry));
 		const effect = s.kind == StmtKind.Call && s.expr.kind == ExprKind.Intrinsic &&
 			isEffect(s.expr.intrinsic);
 		if (effect || writesStorage(d, s)) {
@@ -103,13 +83,7 @@ function demotedFunction(d: Demotion, index: int32): ShaderFunction {
 	const f = d.module.functions[index];
 	const owner = "function '" + f.name + "'";
 	const entry = index == d.entry;
-	let out = new ShaderFunction();
-	out.name = f.name;
-	out.params = f.params;
-	out.locals = f.locals;
-	out.result = f.result;
-	out.condition = f.condition;
-	out.body = lowered(d, f.body, owner, entry);
+	let out = functionWith(f, lowered(d, f.body, owner, entry));
 	const last = f.body.length > 0 ? f.body[f.body.length - 1].kind : StmtKind.Block;
 	if (entry && last != StmtKind.Return) { out.body.push(discardIfDemoted(d)); }
 	if (!entry && f.result.kind != ShaderTypeKind.Void && last != StmtKind.Return) {
@@ -127,26 +101,16 @@ export function demotedDiscards(m: ShaderModule, entryIndex: int32): Result<Shad
 	functionOrder(m, entry.functionIndex, [], reached);
 	if (!reached.some((f) => discards(m.functions[f].body))) { return Result.ok(m); }
 
-	let out = new ShaderModule();
-	out.features = m.features;
-	out.structs = m.structs;
-	out.constants = m.constants;
-	out.resources = m.resources;
-	out.ios = m.ios;
-	out.entries = m.entries;
-	out.declarations = m.declarations;
-	out.workgroups = m.workgroups;
 	let flag = new ShaderField();
 	flag.name = "demoted";
 	flag.type = scalarType(ScalarKind.Bool);
-	out.privates = m.privates.concat([flag]);
-
 	let d = new Demotion();
 	d.module = m;
 	d.entry = entry.functionIndex;
-	d.flag = exprOf(ExprKind.Private, flag.type, (out.privates.length - 1) as int32, []);
-	out.functions = m.functions.map((f, i) => reached.includes(i as int32) ?
-		demotedFunction(d, i as int32) : f);
+	d.flag = exprOf(ExprKind.Private, flag.type, m.privates.length as int32, []);
+	let out = moduleWith(m, m.functions.map((f, i) => reached.includes(i as int32) ?
+		demotedFunction(d, i as int32) : f));
+	out.privates = m.privates.concat([flag]);
 	if (d.errors.length > 0) { return Result.err("demote: " + d.errors.join("; ")); }
 	return Result.ok(out);
 }

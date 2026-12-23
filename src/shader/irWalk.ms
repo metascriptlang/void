@@ -76,6 +76,23 @@ export function hasEffect(m: ShaderModule, effects: int32[], e: ShaderExpr): boo
 	return e.operands.some((o) => hasEffect(m, effects, o));
 }
 
+export function discards(stmts: ShaderStmt[]): boolean {
+	return stmts.some((s) => s.kind == StmtKind.Discard ||
+		[s.init, s.update, s.body, s.otherwise].some((list) => discards(list)) ||
+		s.cases.some((arm) => discards(arm.body)));
+}
+
+export function rewriteNested(
+	s: ShaderStmt,
+	rewrite: (stmts: ShaderStmt[]) => ShaderStmt[],
+): void {
+	s.init = rewrite(s.init);
+	s.update = rewrite(s.update);
+	s.body = rewrite(s.body);
+	s.otherwise = rewrite(s.otherwise);
+	for (const arm of s.cases) { arm.body = rewrite(arm.body); }
+}
+
 // Calls visit on the expressions every statement of stmts holds, nested statements and case
 // labels included, in source order.
 export function stmtExprs(stmts: ShaderStmt[], visit: (e: ShaderExpr) => void): void {

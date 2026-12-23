@@ -1,7 +1,6 @@
 import {
 	DeclarationKind,
 	ExprKind,
-	ShaderCase,
 	ShaderConstant,
 	ShaderDeclaration,
 	ShaderEntry,
@@ -18,6 +17,7 @@ import {
 	StmtKind,
 	holds,
 } from "./ir";
+import { exprWith, stmtWith } from "./ir/copy";
 import { Reads, Walk, note, returns, walkFunction, walkType } from "./specialize/reads";
 export { Reads, TexturePair, printableEntry, readsFrom } from "./specialize/reads";
 
@@ -68,10 +68,8 @@ function copyField(r: Remap, f: ShaderField): ShaderField {
 }
 
 function copyExpr(r: Remap, e: ShaderExpr): ShaderExpr {
-	let c = new ShaderExpr();
-	c.kind = e.kind;
+	let c = exprWith(e, e.operands.map((o) => copyExpr(r, o)));
 	c.type = copyType(r, e.type);
-	c.value = e.value;
 	c.index = match (e.kind) {
 		ExprKind.Constant => r.constants[e.index],
 		ExprKind.Io => r.ios[e.index],
@@ -80,13 +78,7 @@ function copyExpr(r: Remap, e: ShaderExpr): ShaderExpr {
 		ExprKind.Workgroup => r.workgroups[e.index],
 		_ => e.index,
 	};
-	c.member = e.member;
-	c.unary = e.unary;
-	c.binary = e.binary;
-	c.intrinsic = e.intrinsic;
-	c.components = e.components.map((n) => n);
-	c.rgba = e.rgba;
-	c.operands = e.operands.map((o) => copyExpr(r, o));
+	c.components = e.components.slice(0);
 	return c;
 }
 
@@ -107,24 +99,115 @@ function copyStmts(r: Remap, stmts: ShaderStmt[]): ShaderStmt[] {
 }
 
 function copyStmt(r: Remap, s: ShaderStmt): ShaderStmt {
-	let c = new ShaderStmt();
-	c.kind = s.kind;
-	c.local = s.local;
-	c.assign = s.assign;
+	let c = stmtWith(s, (nested) => copyStmts(r, nested));
 	c.target = copyExpr(r, s.target);
 	c.expr = copyExpr(r, s.expr);
-	c.init = copyStmts(r, s.init);
-	c.update = copyStmts(r, s.update);
-	c.body = copyStmts(r, s.body);
-	c.otherwise = copyStmts(r, s.otherwise);
-	c.cases = s.cases.map((k) => {
-		let copied = new ShaderCase();
-		copied.labels = k.labels.map((label) => copyExpr(r, label));
-		copied.isDefault = k.isDefault;
-		copied.body = copyStmts(r, k.body);
-		return copied;
-	});
+	for (const arm of c.cases) { arm.labels = arm.labels.map((label) => copyExpr(r, label)); }
 	return c;
+}
+
+function copyResource(r: Remap, from: ShaderResource): ShaderResource {
+	let c = new ShaderResource();
+	c.kind = from.kind;
+	c.name = from.name;
+	c.group = from.group;
+	c.binding = from.binding;
+	c.type = copyType(r, from.type);
+	c.access = from.access;
+	c.sampleType = from.sampleType;
+	c.samplerType = from.samplerType;
+	return c;
+}
+
+function copyIo(r: Remap, from: ShaderIo): ShaderIo {
+	let c = new ShaderIo();
+	c.name = from.name;
+	c.stage = from.stage;
+	c.direction = from.direction;
+	c.type = copyType(r, from.type);
+	c.location = from.location;
+	c.builtin = from.builtin;
+	c.interpolation = from.interpolation;
+	c.sampling = from.sampling;
+	return c;
+}
+
+function copyStruct(r: Remap, from: ShaderStruct): ShaderStruct {
+	let c = new ShaderStruct();
+	c.name = from.name;
+	c.members = from.members.map((f) => copyField(r, f));
+	return c;
+}
+
+function copyConstant(r: Remap, from: ShaderConstant): ShaderConstant {
+	let c = new ShaderConstant();
+	c.name = from.name;
+	c.type = copyType(r, from.type);
+	c.value = copyExpr(r, from.value);
+	return c;
+}
+
+function copyFunction(r: Remap, from: ShaderFunction): ShaderFunction {
+	let c = new ShaderFunction();
+	c.name = from.name;
+	c.params = from.params.map((f) => copyField(r, f));
+	c.locals = from.locals.map((f) => copyField(r, f));
+	c.result = copyType(r, from.result);
+	c.body = copyStmts(r, from.body);
+	return c;
+}
+
+function copyEntry(r: Remap, from: ShaderEntry): ShaderEntry {
+	let c = new ShaderEntry();
+	c.name = from.name;
+	c.stage = from.stage;
+	c.functionIndex = r.functions[from.functionIndex];
+	c.workgroupSize = from.workgroupSize.slice(0);
+	return c;
+}
+
+function keptDeclarations(r: Remap, declarations: ShaderDeclaration[]): ShaderDeclaration[] {
+	let out: ShaderDeclaration[] = [];
+	for (const d of declarations) {
+		const index = match (d.kind) {
+			DeclarationKind.Struct => r.structs[d.index],
+			DeclarationKind.Constant => r.constants[d.index],
+			DeclarationKind.Function => r.functions[d.index],
+			DeclarationKind.Workgroup => r.workgroups[d.index],
+		};
+		if (index < 0) { continue; }
+		let c = new ShaderDeclaration();
+		c.kind = d.kind;
+		c.index = index;
+		out.push(c);
+	}
+	return out;
+}
+
+function rebuilt(m: ShaderModule, on: string[], reads: Reads, ios: int32[]): ShaderModule {
+	const r: Remap = {
+		on,
+		structs: keptIndices(m.structs.length as int32, reads.structs),
+		constants: keptIndices(m.constants.length as int32, reads.constants),
+		resources: keptIndices(m.resources.length as int32, reads.resources),
+		ios: keptIndices(m.ios.length as int32, ios),
+		functions: keptIndices(m.functions.length as int32, reads.functions),
+		workgroups: keptIndices(m.workgroups.length as int32, reads.workgroups),
+	};
+	let out = new ShaderModule();
+	out.structs = m.structs.filter((_, i) => r.structs[i] >= 0).map((s) => copyStruct(r, s));
+	out.constants = m.constants.filter((_, i) => r.constants[i] >= 0)
+		.map((c) => copyConstant(r, c));
+	out.resources = m.resources.filter((_, i) => r.resources[i] >= 0)
+		.map((from) => copyResource(r, from));
+	out.ios = m.ios.filter((_, i) => r.ios[i] >= 0).map((io) => copyIo(r, io));
+	out.functions = m.functions.filter((_, i) => r.functions[i] >= 0)
+		.map((f) => copyFunction(r, f));
+	out.workgroups = m.workgroups.filter((_, i) => r.workgroups[i] >= 0)
+		.map((w) => copyField(r, w));
+	out.entries = m.entries.map((e) => copyEntry(r, e));
+	out.declarations = keptDeclarations(r, m.declarations);
+	return out;
 }
 
 export function specialize(m: ShaderModule, on: string[]): Result<ShaderModule, string> {
@@ -161,97 +244,4 @@ export function withoutUnread(m: ShaderModule): Result<ShaderModule, string> {
 	}
 	if (w.errors.length > 0) { return Result.err(w.errors.join("\n")); }
 	return Result.ok(rebuilt(m, [], w.reads, ios));
-}
-
-function rebuilt(m: ShaderModule, on: string[], reads: Reads, ios: int32[]): ShaderModule {
-	const r: Remap = {
-		on,
-		structs: keptIndices(m.structs.length as int32, reads.structs),
-		constants: keptIndices(m.constants.length as int32, reads.constants),
-		resources: keptIndices(m.resources.length as int32, reads.resources),
-		ios: keptIndices(m.ios.length as int32, ios),
-		functions: keptIndices(m.functions.length as int32, reads.functions),
-		workgroups: keptIndices(m.workgroups.length as int32, reads.workgroups),
-	};
-
-	let out = new ShaderModule();
-	for (let i = 0; i < m.structs.length; i++) {
-		if (r.structs[i] < 0) { continue; }
-		let s = new ShaderStruct();
-		s.name = m.structs[i].name;
-		s.members = m.structs[i].members.map((f) => copyField(r, f));
-		out.structs.push(s);
-	}
-	for (let i = 0; i < m.constants.length; i++) {
-		if (r.constants[i] < 0) { continue; }
-		let c = new ShaderConstant();
-		c.name = m.constants[i].name;
-		c.type = copyType(r, m.constants[i].type);
-		c.value = copyExpr(r, m.constants[i].value);
-		out.constants.push(c);
-	}
-	for (let i = 0; i < m.resources.length; i++) {
-		if (r.resources[i] < 0) { continue; }
-		const from = m.resources[i];
-		let c = new ShaderResource();
-		c.kind = from.kind;
-		c.name = from.name;
-		c.group = from.group;
-		c.binding = from.binding;
-		c.type = copyType(r, from.type);
-		c.access = from.access;
-		c.sampleType = from.sampleType;
-		c.samplerType = from.samplerType;
-		out.resources.push(c);
-	}
-	for (let i = 0; i < m.ios.length; i++) {
-		if (r.ios[i] < 0) { continue; }
-		const from = m.ios[i];
-		let c = new ShaderIo();
-		c.name = from.name;
-		c.stage = from.stage;
-		c.direction = from.direction;
-		c.type = copyType(r, from.type);
-		c.location = from.location;
-		c.builtin = from.builtin;
-		c.interpolation = from.interpolation;
-		c.sampling = from.sampling;
-		out.ios.push(c);
-	}
-	for (let i = 0; i < m.functions.length; i++) {
-		if (r.functions[i] < 0) { continue; }
-		const from = m.functions[i];
-		let c = new ShaderFunction();
-		c.name = from.name;
-		c.params = from.params.map((f) => copyField(r, f));
-		c.locals = from.locals.map((f) => copyField(r, f));
-		c.result = copyType(r, from.result);
-		c.body = copyStmts(r, from.body);
-		out.functions.push(c);
-	}
-	for (let i = 0; i < m.workgroups.length; i++) {
-		if (r.workgroups[i] >= 0) { out.workgroups.push(copyField(r, m.workgroups[i])); }
-	}
-	for (const e of m.entries) {
-		let c = new ShaderEntry();
-		c.name = e.name;
-		c.stage = e.stage;
-		c.functionIndex = r.functions[e.functionIndex];
-		c.workgroupSize = e.workgroupSize.map((n) => n);
-		out.entries.push(c);
-	}
-	for (const d of m.declarations) {
-		const index = match (d.kind) {
-			DeclarationKind.Struct => r.structs[d.index],
-			DeclarationKind.Constant => r.constants[d.index],
-			DeclarationKind.Function => r.functions[d.index],
-			DeclarationKind.Workgroup => r.workgroups[d.index],
-		};
-		if (index < 0) { continue; }
-		let c = new ShaderDeclaration();
-		c.kind = d.kind;
-		c.index = index;
-		out.declarations.push(c);
-	}
-	return out;
 }
