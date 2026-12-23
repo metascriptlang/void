@@ -111,16 +111,14 @@ test "a sampler reaches the door as enum ordinals, with a max lod of 0 written p
 	assert flat.minLod == 0.0 && flat.maxLod > 0.0 && flat.maxLod < 0.0001;
 }
 
-test "anisotropy is admitted only where the backend can promise it, and only all-linear" {
+test "anisotropy is taken only all-linear" {
 	const aniso: TextureSampler2D = { ...trilinear(2.0), maxAnisotropy: 8 };
-	assert aniso.admitFor(3, true).ok;
-	const refused: Result<void, TextureSamplerError> = aniso.admitFor(3, false);
-	assert !refused.ok && refused.error == TextureSamplerError.AnisotropyNeedsCapability;
+	assert aniso.validate(3).ok;
 	const nearestMag: TextureSampler2D = { ...aniso, magFilter: FilterMode.Nearest };
-	const named: Result<void, TextureSamplerError> = nearestMag.admitFor(3, true);
+	const named: Result<void, TextureSamplerError> = nearestMag.validate(3);
 	assert !named.ok && named.error == TextureSamplerError.NonlinearAnisotropy;
-	assert trilinear(2.0).admitFor(3, false).ok && trilinear(2.0).admitPortable(3).ok;
-	const outside: Result<void, TextureSamplerError> = trilinear(3.0).admitFor(3, true);
+	assert trilinear(2.0).validate(3).ok;
+	const outside: Result<void, TextureSamplerError> = trilinear(3.0).validate(3);
 	assert !outside.ok && outside.error == TextureSamplerError.LodOutsideChain;
 }
 

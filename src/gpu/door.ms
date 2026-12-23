@@ -43,7 +43,6 @@ import {
 	doorMakeSampler,
 	doorMakeComparisonSampler,
 	doorMakeSamplerEx,
-	doorAnisotropyPortable,
 	doorImageAlive,
 	doorViewAlive,
 	doorSamplerAlive,
@@ -248,7 +247,6 @@ export function makeComparisonSampler(filter: FilterMode, wrap: Wrap): uint32 {
 	return doorMakeComparisonSampler(filter as int32, wrap as int32);
 }
 
-export function anisotropyPortable(): boolean { return doorAnisotropyPortable() != 0; }
 
 // Ordinals of FilterMode, TextureMipFilter and Wrap (void3d/textureMip.ms `doorCall`).
 export function makeSamplerEx(

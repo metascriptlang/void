@@ -503,6 +503,10 @@ const CHECKS: Check[] = [
 			),
 		]),
 	},
+	{
+		name: "anisotropy",
+		runs: [...passes("anisotropy:"), refused(["blurred together"], ["VOID_ANISOTROPY=1"])],
+	},
 	{ name: "meshLod", runs: meshLod() },
 	{
 		name: "gltfLevels",

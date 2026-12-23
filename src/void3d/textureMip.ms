@@ -24,7 +24,6 @@ export enum TextureSamplerError {
 	NoMipLod,
 	AnisotropyRange,
 	NonlinearAnisotropy,
-	AnisotropyNeedsCapability,
 }
 
 export struct TextureSampler2D {
@@ -106,25 +105,6 @@ export function unmipped(
 		maxLod: 0.0,
 		maxAnisotropy: 1,
 	};
-}
-
-export function admitPortable(
-	this sampler: TextureSampler2D,
-	levelCount: int32,
-): Result<void, TextureSamplerError> {
-	return sampler.admitFor(levelCount, false);
-}
-
-export function admitFor(
-	this sampler: TextureSampler2D,
-	levelCount: int32,
-	anisotropyAvailable: boolean,
-): Result<void, TextureSamplerError> {
-	const checked = try sampler.validate(levelCount);
-	if (sampler.maxAnisotropy > 1 && !anisotropyAvailable) {
-		return Result.err(TextureSamplerError.AnisotropyNeedsCapability);
-	}
-	return Result.ok(null);
 }
 
 export function sameSampling(this sampler: TextureSampler2D, other: TextureSampler2D): boolean {

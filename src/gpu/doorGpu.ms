@@ -1505,11 +1505,6 @@ export function doorMakeComparisonSampler(filter: int32, wrap: int32): uint32 {
 	}).id;
 }
 
-export function doorAnisotropyPortable(): int32 {
-	const backend: string = device.getAdapterInfo().backend;
-	return backend == "glcore" || backend == "gles3" ? 0 : 1;
-}
-
 export function doorMakeSamplerEx(
 	minFilter: int32, magFilter: int32, mipFilter: int32, wrapU: int32, wrapV: int32,
 	minLod: float32, maxLod: float32, maxAnisotropy: int32,
@@ -1518,8 +1513,7 @@ export function doorMakeSamplerEx(
 		mipFilter >= 3 || wrapU < 0 || wrapU >= 3 || wrapV < 0 || wrapV >= 3) { return 0; }
 	if (!(minLod >= 0.0) || !(maxLod > 0.0) || maxLod < minLod) { return 0; }
 	if (maxAnisotropy < 1 || maxAnisotropy > 16) { return 0; }
-	if (maxAnisotropy > 1 && (doorAnisotropyPortable() == 0 || minFilter != 1 || magFilter != 1 ||
-		mipFilter != 2)) { return 0; }
+	if (maxAnisotropy > 1 && (minFilter != 1 || magFilter != 1 || mipFilter != 2)) { return 0; }
 	return device.createSampler({
 		label: "makeSamplerEx",
 		addressModeU: WRAPS[wrapU],

@@ -2777,8 +2777,6 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	@inline function setSamplerBorderColor(native: uint32): void {}
 
-	@inline function setSamplerAnisotropy(native: uint32, maxAnisotropy: int32): void {}
-
 	function checkTargetsAlike(ref slot: PipelineSlot, i: int32, first: int32): void {
 		if (first != -1 && slot.writeMasks[i] != slot.writeMasks[first]) {
 			stop(`fragment.targets[${i}].writeMask differs from target ${first}; GLES3 masks every target alike`);
@@ -2895,12 +2893,6 @@ when (webgl2 || android || (linux && voidGles3)) {
 	}
 
 	function setSamplerBorderColor(native: uint32): void { oglSamplerBorderColor(native, 0, 0, 0, 1); }
-
-	function setSamplerAnisotropy(native: uint32, maxAnisotropy: int32): void {
-		if (maxAnisotropy > 1) {
-			oglSamplerParameteri(native, GL_TEXTURE_MAX_ANISOTROPY, smaller(maxAnisotropy, oglGetInteger(GL_MAX_TEXTURE_MAX_ANISOTROPY)));
-		}
-	}
 
 	@inline function checkTargetsAlike(ref slot: PipelineSlot, i: int32, first: int32): void {}
 
@@ -3469,6 +3461,13 @@ export function limits(): GPUSupportedLimits {
 // A driver names an extension with GL_ in front, a WebGL context without.
 function extensionOn(name: string): boolean {
 	return oglHasExtension("GL_" + name) != 0 || oglHasExtension(name) != 0;
+}
+
+// A driver without the extension draws as if the author had asked for 1.
+function setSamplerAnisotropy(native: uint32, maxAnisotropy: int32): void {
+	if (maxAnisotropy > 1 && (extensionOn("EXT_texture_filter_anisotropic") || extensionOn("ARB_texture_filter_anisotropic"))) {
+		oglSamplerParameteri(native, GL_TEXTURE_MAX_ANISOTROPY, smaller(maxAnisotropy, oglGetInteger(GL_MAX_TEXTURE_MAX_ANISOTROPY)));
+	}
 }
 
 function queryFeatures(): GPUSupportedFeatures {

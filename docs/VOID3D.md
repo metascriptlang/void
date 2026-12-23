@@ -5858,9 +5858,9 @@ identity; `draw.ms` `addTextureMip` uploads it through `doorMakeImageMips` (`src
 count as `Texture.hx:80-90`: one level or the full chain to 1x1) with one shared sampler per
 distinct sampling (`doorMakeSamplerEx`: min, mag and mip filter, wrap, lod range, anisotropy).
 Refused by name: `TextureSamplerError` (lod range, lod outside the chain, no-mip lod, anisotropy
-range, a non-linear filter with anisotropy, `AnisotropyNeedsCapability`) and
-`TextureUploadError.AnisotropyUnavailable`. `doorAnisotropyPortable` is false on GLCORE and GLES3,
-so anisotropy above 1 is refused there rather than dropped. Acceptance: `textureMipUploadCheck` 6.
+range, a non-linear filter with anisotropy). `maxAnisotropy` is clamped to what the device has, as
+WebGPU's createSampler says; a GL driver without EXT_texture_filter_anisotropic samples once.
+Acceptance: `textureMipUploadCheck` 6, `tests/integration/anisotropy.ms`.
 
 **Clip composition.** `animationTransition.ms` (cross-fade with masks and weight tracks),
 `animationSmoothTarget.ms` (freeze the current pose, ease into a target clip, clip and blend
@@ -5902,7 +5902,7 @@ collider file here: the posed-mesh ray query is `skinGeometry.ms` `rayIntersecti
   (next section).
 - Texture mips: automatic mip generation, so a caller supplies every level (Heaps calls the driver's
   `generateMipMaps`; sokol has no equivalent, so it is a new mechanism for the person); `lodBias`
-  (`sg_sampler_desc` has `min_lod`/`max_lod` and no bias); anisotropy above 1 on GLCORE and GLES3 (the limit is not portable). The GL
+  (`sg_sampler_desc` has `min_lod`/`max_lod` and no bias). The GL
   and WebGL2 paths have no mip receipt.
 - Dynamic mesh upload: a second write in one frame, an index or format change, a GPU readback.
 - Anything rendered: no skinned, morphed or pbr frame, no web or device run.

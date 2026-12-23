@@ -193,7 +193,7 @@ test "textureMip no-mip fixes LOD0 and accepts only base or complete supplied st
 	let pixels: Vec<uint32> = new Array(16);
 	assert TextureMipData.create(base, pixels, sampler).ok;
 	assert TextureMipData.create(squareLevels(), colours(16, 4), sampler).ok;
-	assert sampler.admitPortable(1).ok;
+	assert sampler.validate(1).ok;
 	const wrongLod: TextureSampler2D = { ...sampler, maxLod: 1.0 };
 	assert samplerError(wrongLod.validate(3)) == TextureSamplerError.NoMipLod;
 	assert mipError(TextureMipData.create(base, pixels,
@@ -238,9 +238,6 @@ test "textureMip sampler identity distinguishes mip V wrap and every supported f
 	assert sixteenData.value.sampler.maxAnisotropy == 16;
 	assert !linear.sameSampling(two) && !two.sameSampling(sixteen);
 	assert linear != two && two != sixteen && linear != sixteen;
-	assert linear.admitPortable(3).ok;
-	assert samplerError(two.admitPortable(3)) == TextureSamplerError.AnisotropyNeedsCapability;
-	assert samplerError(sixteen.admitPortable(3)) == TextureSamplerError.AnisotropyNeedsCapability;
 }
 
 test "textureMip names unsupported anisotropy filtering and LOD requests" {

@@ -1,8 +1,8 @@
-import { contextGeneration, anisotropyPortable } from "../../gpu/door";
+import { contextGeneration } from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
 import { Texture, TextureError } from "../../gpu/texture";
 import { ImageEntry } from "../../assets/imageLoad";
-import { TextureMipData, TextureMipFilter, TextureSamplerError } from "../textureMip";
+import { TextureMipData, TextureMipFilter } from "../textureMip";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../texture";
 import { RenderTarget } from "../../gpu/target";
 import { DrawContext, requireOpen } from "./context";
@@ -81,7 +81,7 @@ export function addTexture(
 
 // A texture with an explicit mip chain and its own sampler (Heaps' `mipMap`, `filter`, `wrap`,
 // `anisotropicMaxLevel`). Takes a copy of `mips`; the same upload and rebuild as `addTexture`,
-// from the chain. An anisotropic sampler is refused on a backend that cannot promise it.
+// from the chain. A device that samples fewer times than `maxAnisotropy` asks samples its most.
 export function addTextureMip(
 	context: DrawContext,
 	mips: TextureMipData,
@@ -89,13 +89,7 @@ export function addTextureMip(
 	context.requireOpen("addTextureMip");
 	const levels: int32 = mips.levels.length as int32;
 	if (levels < 1) { return Result.err(TextureUploadError.BadSize); }
-	const admitted: Result<void, TextureSamplerError> =
-		mips.sampler.admitFor(levels, anisotropyPortable());
-	if (!admitted.ok) {
-		return Result.err(admitted.error == TextureSamplerError.AnisotropyNeedsCapability
-			? TextureUploadError.AnisotropyUnavailable
-			: TextureUploadError.SamplerRefused);
-	}
+	if (!mips.sampler.validate(levels).ok) { return Result.err(TextureUploadError.SamplerRefused); }
 	const base: TextureData = {
 		pixels: [],
 		width: mips.levels[0].width,
