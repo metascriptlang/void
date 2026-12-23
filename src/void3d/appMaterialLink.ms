@@ -6,7 +6,7 @@ import { addedSlots, linkedProgram } from "../shader/link";
 import { programSource, shaderModuleDescriptor } from "../shader/descriptor";
 import { ShaderTarget } from "../shader/layout";
 import { buildTarget } from "../shader/buildTarget";
-import { SegmentModule } from "../shader/program";
+import { SegmentModule, segmentModuleOf } from "../shader/program";
 import { UNLIMITED_UNIFORM_BYTES, shaderBindingsRefusal } from "../webgpu/types.ms";
 import { AppMaterialFamily, appMaterialFamily, rowStages } from "./appMaterialFamily";
 
@@ -23,20 +23,21 @@ export function linkedSegmentModule(
 	const program = try linkedProgram(row.vertexText, row.fragmentText, row.features, texts);
 	const source = try programSource(program, target);
 	if (source.refusal != "") { return Result.err(source.refusal); }
-	const refusal = shaderBindingsRefusal(source.reflection.bindings, false, UNLIMITED_UNIFORM_BYTES);
+	const refusal = shaderBindingsRefusal(
+		source.reflection.bindings, false, UNLIMITED_UNIFORM_BYTES,
+	);
 	if (refusal != "") { return Result.err(refusal); }
-	const blocks = try addedSlots(program, row.vertexText, row.fragmentText, row.features, texts,
-		ResourceKind.UniformBlock);
+	const slotsOf = (kind: ResourceKind): Result<int32[], string> =>
+		addedSlots(program, row.vertexText, row.fragmentText, row.features, texts, kind);
+	const blocks = try slotsOf(ResourceKind.UniformBlock);
 	if (blocks.length != 1) {
 		return Result.err("its segments add " + String(blocks.length) + " uniform blocks, not one");
 	}
 	let views: Vec<int32> = [];
 	let samplers: Vec<int32> = [];
-	for (const slot of try addedSlots(program, row.vertexText, row.fragmentText, row.features, texts,
-		ResourceKind.Texture)) { views.push(slot); }
-	for (const slot of try addedSlots(program, row.vertexText, row.fragmentText, row.features, texts,
-		ResourceKind.Sampler)) { samplers.push(slot); }
-	return Result.ok({ module: shaderModuleDescriptor(label, source), views: views, samplers: samplers, vulkanModule: null });
+	for (const slot of try slotsOf(ResourceKind.Texture)) { views.push(slot); }
+	for (const slot of try slotsOf(ResourceKind.Sampler)) { samplers.push(slot); }
+	return Result.ok(segmentModuleOf(shaderModuleDescriptor(label, source), views, samplers));
 }
 
 // The same name, rows and segments give the same family back, so its programs are linked once.
@@ -48,7 +49,9 @@ export function linkAppMaterial(
 	const key = [name, rowNames.join(" ")].concat(segments).join("\n");
 	const held = linked.get(key);
 	if (held !== undefined) { return Result.ok(held); }
-	if (rowNames.length == 0) { return Result.err("appMaterial '" + name + "' names no program row"); }
+	if (rowNames.length == 0) {
+		return Result.err("appMaterial '" + name + "' names no program row");
+	}
 	let modules: SegmentModule[] = [];
 	for (const rowName of rowNames) {
 		const made = linkedSegmentModule(name + "." + rowName, rowName, segments, buildTarget());
