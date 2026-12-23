@@ -121,6 +121,10 @@ function scanlineHalf(hx: float32, hy: float32, ay: float32, r: float32): float3
 	return hx - r + chord;
 }
 
+function clampRadius(r: float32, largest: float32): float32 {
+	return r < 0.0 ? 0.0 : (r > largest ? largest : r);
+}
+
 // The coverage of the shadow the box casts, at a point relative to the BOX centre. The blur
 // is applied by evaluating the un-offset box's integral at (p - offset), which is the same
 // thing GPUI does by offsetting the bounds on the CPU. A non-positive sigma is the hard
@@ -134,10 +138,10 @@ export function shadowCoverage(
 	aa: float32,
 ): float32 {
 	const rMax: float32 = hx < hy ? hx : hy;
-	const tl: float32 = rTL < 0.0 ? 0.0 : (rTL > rMax ? rMax : rTL);
-	const tr: float32 = rTR < 0.0 ? 0.0 : (rTR > rMax ? rMax : rTR);
-	const br: float32 = rBR < 0.0 ? 0.0 : (rBR > rMax ? rMax : rBR);
-	const bl: float32 = rBL < 0.0 ? 0.0 : (rBL > rMax ? rMax : rBL);
+	const tl: float32 = clampRadius(rTL, rMax);
+	const tr: float32 = clampRadius(rTR, rMax);
+	const br: float32 = clampRadius(rBR, rMax);
+	const bl: float32 = clampRadius(rBL, rMax);
 	const cx: float32 = px - offsetX;
 	const cy: float32 = py - offsetY;
 	if (sigma <= 0.0) {
