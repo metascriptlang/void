@@ -133,7 +133,7 @@ export function acquireIconMask(
 	}
 	const tile = atlas.reserveMask(key, maskWidth, maskHeight);
 	if (!tile.ok) { return Result.err(tile.error.toString()); }
-	rasterizedIcons = rasterizedIcons + 1;
+	rasterizedIcons += 1;
 	const drawn = svgMaskRasterize(icons[icon as int32].source, maskWidth, maskHeight);
 	if (!drawn.ok) {
 		atlas.discard(tile.value);
@@ -150,10 +150,10 @@ export function acquireIconMask(
 export function allocateIconPlacement(icon: IconId): int32 {
 	requireIcon(icon, "scene.icon");
 	const row: IconPlacement = {
-		icon: icon, tile: -1, maskWidth: 0, maskHeight: 0, refusal: "",
+		icon, tile: -1, maskWidth: 0, maskHeight: 0, refusal: "",
 		deviceW: 0.0, deviceH: 0.0, drawnFrame: -1, stillFrames: PICTURE_SETTLED_FRAMES,
 	};
-	icons[icon as int32].held = icons[icon as int32].held + 1;
+	icons[icon as int32].held += 1;
 	if ((freePlacements.length as int32) > 0) {
 		const index: int32 = freePlacements.pop();
 		placements[index] = row;
@@ -167,31 +167,31 @@ export function iconOf(index: int32): IconId { return placements[index].icon; }
 
 export function iconTile(index: int32): int32 { return placements[index].tile; }
 
-function dropTile(index: int32): void {
-	if (placements[index].tile >= 0) { glyphAtlas.release(placements[index].tile); }
-	placements[index].tile = -1;
-	placements[index].maskWidth = 0;
-	placements[index].maskHeight = 0;
+function dropTile(this ref row: IconPlacement): void {
+	if (row.tile >= 0) { glyphAtlas.release(row.tile); }
+	row.tile = -1;
+	row.maskWidth = 0;
+	row.maskHeight = 0;
 }
 
-export function releaseIconTile(index: int32): void { dropTile(index); }
+export function releaseIconTile(index: int32): void { placements[index].dropTile(); }
 
 export function retargetIconPlacement(index: int32, icon: IconId): boolean {
 	requireIcon(icon, "setIcon");
 	const old: int32 = placements[index].icon as int32;
 	if (old == (icon as int32)) { return false; }
-	icons[icon as int32].held = icons[icon as int32].held + 1;
-	icons[old].held = icons[old].held - 1;
-	dropTile(index);
+	icons[icon as int32].held += 1;
+	icons[old].held -= 1;
+	placements[index].dropTile();
 	placements[index].icon = icon;
 	placements[index].refusal = "";
 	return true;
 }
 
 export function releaseIconPlacement(index: int32): void {
-	dropTile(index);
+	placements[index].dropTile();
 	const icon: int32 = placements[index].icon as int32;
-	icons[icon].held = icons[icon].held - 1;
+	icons[icon].held -= 1;
 	freePlacements.push(index);
 }
 
@@ -205,28 +205,66 @@ function pageSides(maskWidth: int32, maskHeight: int32): [int32, int32] {
 	return [width < 1 ? 1 : width, height < 1 ? 1 : height];
 }
 
-function settled(index: int32, deviceW: float32, deviceH: float32): boolean {
-	if (Math.abs(deviceW - placements[index].deviceW) > ICON_SIZE_NOISE ||
-		Math.abs(deviceH - placements[index].deviceH) > ICON_SIZE_NOISE) {
-		if (placements[index].tile >= 0) { placements[index].stillFrames = 0; }
-		placements[index].deviceW = deviceW;
-		placements[index].deviceH = deviceH;
+function settled(this ref row: IconPlacement, deviceW: float32, deviceH: float32): boolean {
+	if (Math.abs(deviceW - row.deviceW) > ICON_SIZE_NOISE ||
+		Math.abs(deviceH - row.deviceH) > ICON_SIZE_NOISE) {
+		if (row.tile >= 0) { row.stillFrames = 0; }
+		row.deviceW = deviceW;
+		row.deviceH = deviceH;
 	}
-	if (placements[index].drawnFrame != glyphAtlas.frame) {
-		placements[index].drawnFrame = glyphAtlas.frame;
-		placements[index].stillFrames += 1;
+	if (row.drawnFrame != glyphAtlas.frame) {
+		row.drawnFrame = glyphAtlas.frame;
+		row.stillFrames += 1;
 	}
-	return placements[index].stillFrames > PICTURE_SETTLED_FRAMES;
+	return row.stillFrames > PICTURE_SETTLED_FRAMES;
 }
 
-function showsAt(index: int32, maskWidth: int32, maskHeight: int32, settling: boolean): boolean {
-	const heldWidth: int32 = placements[index].maskWidth;
-	const heldHeight: int32 = placements[index].maskHeight;
-	if (placements[index].tile < 0) { return false; }
-	if (heldWidth == maskWidth && heldHeight == maskHeight) { return true; }
-	return settling &&
-		maskWidth <= heldWidth * ICON_SUPERSAMPLE && heldWidth <= maskWidth * ICON_SUPERSAMPLE &&
-		maskHeight <= heldHeight * ICON_SUPERSAMPLE && heldHeight <= maskHeight * ICON_SUPERSAMPLE;
+function near(held: int32, wanted: int32): boolean {
+	return wanted <= held * ICON_SUPERSAMPLE && held <= wanted * ICON_SUPERSAMPLE;
+}
+
+function shows(
+	this row: IconPlacement, maskWidth: int32, maskHeight: int32, settling: boolean,
+): boolean {
+	if (row.tile < 0) { return false; }
+	if (row.maskWidth == maskWidth && row.maskHeight == maskHeight) { return true; }
+	return settling && near(row.maskWidth, maskWidth) && near(row.maskHeight, maskHeight);
+}
+
+function remask(index: int32, maskWidth: int32, maskHeight: int32): boolean {
+	placements[index].dropTile();
+	const acquired = acquireIconMask(glyphAtlas, placements[index].icon, maskWidth, maskHeight);
+	if (!acquired.ok) {
+		refusedIcons += 1;
+		if (placements[index].refusal != acquired.error) {
+			reportedIcons += 1;
+			console.log(`void2d: an icon mask was refused (${acquired.error})`);
+		}
+		placements[index].refusal = acquired.error;
+		return false;
+	}
+	placements[index].tile = acquired.value;
+	placements[index].maskWidth = maskWidth;
+	placements[index].maskHeight = maskHeight;
+	placements[index].refusal = "";
+	return true;
+}
+
+function undrawn(refused: boolean, exact: boolean): PlacedIcon {
+	return { drawn: false, refused, settling: false, exact, glyph: hidden };
+}
+
+// Where a quad of `size` device pixels, centred on an icon of `deviceSize`, starts past the pixel
+// the icon's origin is in; a settled icon starts on a whole pixel.
+function pixelStart(
+	origin: float32, scale: float32, deviceSize: float32, size: float32, settling: boolean,
+): float32 {
+	const centred: float32 = origin * scale + (deviceSize - size) * 0.5;
+	const start: float32 = settling
+		? centred
+		: Math.floor((centred + 0.5) as float64) as float32;
+	const pixel: float32 = Math.floor((origin * scale) as float64) as float32;
+	return start - pixel;
 }
 
 export function placeIcon(
@@ -247,53 +285,34 @@ export function placeIcon(
 	const maskWidth: int32 = maskSide(deviceW);
 	const maskHeight: int32 = maskSide(deviceH);
 	if (maskWidth == 0 || maskHeight == 0) {
-		dropTile(index);
-		return { drawn: false, refused: false, settling: false, exact: exact, glyph: hidden };
+		placements[index].dropTile();
+		return undrawn(false, exact);
 	}
-	const settling: boolean = oneView && !settled(index, deviceW, deviceH);
+	const settling: boolean = oneView && !placements[index].settled(deviceW, deviceH);
 	const [tileWidth, tileHeight] = pageSides(maskWidth, maskHeight);
-	if (!showsAt(index, tileWidth, tileHeight, settling)) {
-		dropTile(index);
-		const acquired = acquireIconMask(glyphAtlas, placements[index].icon, tileWidth, tileHeight);
-		if (!acquired.ok) {
-			refusedIcons = refusedIcons + 1;
-			if (placements[index].refusal != acquired.error) {
-				reportedIcons = reportedIcons + 1;
-				console.log(`void2d: an icon mask was refused (${acquired.error})`);
-			}
-			placements[index].refusal = acquired.error;
-			return { drawn: false, refused: true, settling: false, exact: exact, glyph: hidden };
-		}
-		placements[index].tile = acquired.value;
-		placements[index].maskWidth = tileWidth;
-		placements[index].maskHeight = tileHeight;
-		placements[index].refusal = "";
+	if (!placements[index].shows(tileWidth, tileHeight, settling) &&
+		!remask(index, tileWidth, tileHeight)) {
+		return undrawn(true, exact);
 	}
 	const tile: GlyphTile = glyphAtlas.tile(placements[index].tile);
 	const [u0, v0, u1, v1] = tile.uvRect();
-	const quadW: float32 = settling ? deviceW : (maskWidth as float32) / (ICON_SUPERSAMPLE as float32);
-	const quadH: float32 = settling ? deviceH : (maskHeight as float32) / (ICON_SUPERSAMPLE as float32);
-	let glyph: PlacedGlyph = hidden;
-	if (exact) {
-		const originX: float32 = Math.floor((world.tx * scale) as float64) as float32;
-		const originY: float32 = Math.floor((world.ty * scale) as float64) as float32;
-		const centredX: float32 = world.tx * scale + (deviceW - quadW) * 0.5;
-		const centredY: float32 = world.ty * scale + (deviceH - quadH) * 0.5;
-		const left: float32 = settling ? centredX : Math.floor((centredX + 0.5) as float64) as float32;
-		const top: float32 = settling ? centredY : Math.floor((centredY + 0.5) as float64) as float32;
-		glyph = {
-			tile: placements[index].tile, page: tile.page,
-			x: left - originX, y: top - originY, w: quadW, h: quadH,
-			u0: u0, v0: v0, u1: u1, v1: v1, run: NO_RUN,
-		};
-	} else {
-		const localW: float32 = quadW / devicePerLocal;
-		const localH: float32 = quadH / devicePerLocal;
-		glyph = {
-			tile: placements[index].tile, page: tile.page,
-			x: (width - localW) * 0.5, y: (height - localH) * 0.5, w: localW, h: localH,
-			u0: u0, v0: v0, u1: u1, v1: v1, run: NO_RUN,
-		};
-	}
-	return { drawn: true, refused: false, settling: settling, exact: exact, glyph: glyph };
+	const supersample: float32 = ICON_SUPERSAMPLE as float32;
+	const quadW: float32 = settling ? deviceW : (maskWidth as float32) / supersample;
+	const quadH: float32 = settling ? deviceH : (maskHeight as float32) / supersample;
+	const w: float32 = exact ? quadW : quadW / devicePerLocal;
+	const h: float32 = exact ? quadH : quadH / devicePerLocal;
+	const glyph: PlacedGlyph = {
+		tile: placements[index].tile,
+		page: tile.page,
+		x: exact ? pixelStart(world.tx, scale, deviceW, w, settling) : (width - w) * 0.5,
+		y: exact ? pixelStart(world.ty, scale, deviceH, h, settling) : (height - h) * 0.5,
+		w,
+		h,
+		u0,
+		v0,
+		u1,
+		v1,
+		run: NO_RUN,
+	};
+	return { drawn: true, refused: false, settling, exact, glyph };
 }
