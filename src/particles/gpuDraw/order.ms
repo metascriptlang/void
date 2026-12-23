@@ -69,36 +69,39 @@ function reserveSort(ref order: GpuOrder, capacity: int32): void {
 }
 
 function recordKeys(order: GpuOrder, sim: GpuSimState, view: DrawView, shown: Listed): void {
-	const params: KeyParams = {
+	const params: KeyParams[1] = [{
 		shape: vec4f(
 			sim.stride as float32, shown.counter as float32, (view.sort as int32) as float32, 0.0,
 		),
 		toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 		eye: vec4f(view.eye.x, view.eye.y, view.eye.z, 0.0),
 		forward: vec4f(view.forward.x, view.forward.y, view.forward.z, 0.0),
-	};
-	bindKernel(simKeysProgram, [
+	}];
+	const storage: uint32[5] = [
 		sim.columnsBuffer(), shown.slots, shown.counters, order.keys[0], order.slots[0],
-	][0..5]);
-	applyComputeUniformsOf(0, [params][0..1]);
+	];
+	bindKernel(simKeysProgram, storage[0..5]);
+	applyComputeUniformsOf(0, params[0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 }
 
 // Answers which half of the scratch holds the slots in order.
 function recordSort(order: GpuOrder, sim: GpuSimState, shown: Listed): int32 {
 	const counter = shown.counter as float32;
-	const blocks: SortParams = { shape: vec4f(counter, SORT_BLOCK as float32, 0.0, 0.0) };
-	bindKernel(simSortBlocksProgram, [shown.counters, order.keys[0], order.slots[0]][0..3]);
-	applyComputeUniformsOf(0, [blocks][0..1]);
+	const blocks: SortParams[1] = [{ shape: vec4f(counter, SORT_BLOCK as float32, 0.0, 0.0) }];
+	const sorted: uint32[3] = [shown.counters, order.keys[0], order.slots[0]];
+	bindKernel(simSortBlocksProgram, sorted[0..3]);
+	applyComputeUniformsOf(0, blocks[0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), SORT_ARGS_OFFSET);
 	let from: int32 = 0;
 	for (let run: int32 = SORT_BLOCK; run < sim.capacity; run = run * 2) {
-		const merge: SortParams = { shape: vec4f(counter, run as float32, 0.0, 0.0) };
+		const merge: SortParams[1] = [{ shape: vec4f(counter, run as float32, 0.0, 0.0) }];
 		const to: int32 = 1 - from;
-		bindKernel(simMergeProgram, [
+		const merged: uint32[5] = [
 			shown.counters, order.keys[from], order.slots[from], order.keys[to], order.slots[to],
-		][0..5]);
-		applyComputeUniformsOf(0, [merge][0..1]);
+		];
+		bindKernel(simMergeProgram, merged[0..5]);
+		applyComputeUniformsOf(0, merge[0..1]);
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 		from = to;
 	}

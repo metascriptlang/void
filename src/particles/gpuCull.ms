@@ -120,7 +120,7 @@ export function destroy(this ref list: CullList): void {
 }
 
 // Records the cull of `sim`'s live particles inside an open compute pass.
-export function culled(ref list: CullList, sim: GpuSimState, toWorld: AxisRows, seen: Seen): Listed {
+export function culled(ref list: CullList, sim: GpuSimState, toWorld: AxisRows, seen: Borrow<Seen>): Listed {
 	const alive = everyLiving(sim);
 	if (seen.planes.length == 0) { return alive; }
 	if ((seen.planes.length as int32) != PLANES) { throw new Error(`particles: a view of ${seen.planes.length} planes`); }
