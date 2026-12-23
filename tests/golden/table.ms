@@ -550,6 +550,8 @@ export function sceneRows(): SceneRow[] {
 			steps: 0, demo: false },
 		{ name: "shader/filterReach", phase: "9a", width: 256, height: 160, dpi: 1.0,
 			steps: 0, demo: false },
+		{ name: "order/openingFill", phase: "P5", width: 320, height: 200, dpi: 1.25,
+			steps: 0, demo: false },
 	];
 }
 
@@ -570,7 +572,7 @@ export function sceneDrawCounts(): int32[] {
 		1, 1, 1, 2, 1, 2, 1, 2, 1, 2,
 		8, 6,
 		5, 2,
-		3, 4, 4, 2, 5, 1, 2,
+		3, 4, 4, 2, 5, 1, 2, 2,
 	];
 }
 
@@ -586,7 +588,7 @@ export function sceneRenderTargetCounts(): int32[] {
 		0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
 		0, 19,
 		0, 8,
-		6, 0, 0, 2, 0, 0, 12,
+		6, 0, 0, 2, 0, 0, 12, 0,
 	];
 }
 

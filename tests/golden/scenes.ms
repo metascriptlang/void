@@ -1868,6 +1868,17 @@ function orderNoOverlapLanes(): Scene2D {
 	return s;
 }
 
+// Two opaque boxes over the whole window open the list, so the pass is cleared to the second's
+// colour and draws neither; the translucent one blends over that clear.
+function orderOpeningFill(): Scene2D {
+	const s = Scene2D.create(DARK);
+	s.add(s.rect(256.0, 160.0, rgba(0.86, 0.24, 0.22, 1.0)));
+	s.add(s.rect(264.0, 168.0, rgba(0.07, 0.45, 0.61, 1.0)).at(-4.0, -4.0));
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(20.0, 20.0));
+	s.add(s.rect(150.0, 80.0, rgba(0.95, 0.78, 0.30, 0.37)).at(60.5, 50.5));
+	return s;
+}
+
 function tileCellAt(x: float32, y: float32, t: Tile, color: Color): TileCell {
 	return { x: x, y: y, tile: t, color: color, scaleX: 1.0, scaleY: 1.0, rotation: 0.0, skew: 0.0 };
 }
@@ -2799,5 +2810,6 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "shader/texture", build: shaderTextureScene },
 		{ name: "image/scaleGridRepeat", build: imageScaleGridRepeat },
 		{ name: "shader/filterReach", build: shaderFilterReachScene },
+		{ name: "order/openingFill", build: orderOpeningFill },
 	];
 }
