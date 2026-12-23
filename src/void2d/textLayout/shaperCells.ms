@@ -106,6 +106,22 @@ when (voidShaper) {
 		};
 	}
 
+	function logicalOrder(
+		direction: ShapeDirection, total: int32, segmentOf: Readonly<Span<int32>>, segments: int32,
+	): Vec<int32> {
+		let order: Vec<int32> = new Array(0);
+		if (direction != ShapeDirection.Rtl) {
+			for (let j = 0; j < total; j++) { order.push(j); }
+			return order;
+		}
+		for (let segment = 0; segment < segments; segment++) {
+			for (let j = total - 1; j >= 0; j--) {
+				if (segmentOf[shaperGlyph(j).index] == segment) { order.push(j); }
+			}
+		}
+		return order;
+	}
+
 	function shapeFresh(
 		cps: Readonly<Span<Codepoint>>,
 		from: int32,
@@ -125,18 +141,8 @@ when (voidShaper) {
 			}
 		}
 		const total: int32 = shaperEnd();
-		let order: Vec<int32> = new Array(0);
-		if (direction == ShapeDirection.Rtl) {
-			for (let segment = 0; segment < segments; segment++) {
-				for (let j = total - 1; j >= 0; j--) {
-					if (segmentOf[shaperGlyph(j).index] == segment) { order.push(j); }
-				}
-			}
-		} else {
-			for (let j = 0; j < total; j++) { order.push(j); }
-		}
 		let glyphs: Vec<ShapedGlyph> = new Array(0);
-		for (const j of order) {
+		for (const j of logicalOrder(direction, total, segmentOf, segments)) {
 			const g: ShapedGlyph = shaperGlyph(j);
 			const expected: ShapeDirection = direction == ShapeDirection.Unknown
 				? ShapeDirection.Ltr
@@ -155,6 +161,66 @@ when (voidShaper) {
 		return glyphs;
 	}
 
+	function featuresOf(
+		cps: Readonly<Span<Codepoint>>, from: int32, to: int32, style: TextStyle,
+	): Vec<FontFeature> {
+		let features: Vec<FontFeature> = [...fontFeatures(cps[from].font)];
+		if (style.letterSpacing != 0.0 && !joins(cps, from, to)) {
+			for (const tag of OPTIONAL_LIGATURES) { features.push({ tag: tag, value: 0 }); }
+		}
+		return features;
+	}
+
+	struct GroupInput {
+		values: Vec<int32>;
+		segmentOf: Vec<int32>;
+		segments: int32;
+	}
+
+	function inputOf(cps: Readonly<Span<Codepoint>>, from: int32, to: int32): GroupInput {
+		let breaks: int32 = 0;
+		for (let k = from + 1; k < to; k++) {
+			if (segmentStarts(cps, k)) { breaks = breaks + 1; }
+		}
+		let values: Vec<int32> = new Array<int32>(to - from + breaks);
+		let segmentOf: Vec<int32> = new Array<int32>(to - from);
+		let segments: int32 = 1;
+		let at: int32 = 0;
+		for (let k = from; k < to; k++) {
+			if (k > from && segmentStarts(cps, k)) {
+				values[at] = SHAPE_BREAK;
+				at = at + 1;
+				segments = segments + 1;
+			}
+			segmentOf[k - from] = segments - 1;
+			values[at] = cps[k].value;
+			at = at + 1;
+		}
+		return { values: values, segmentOf: segmentOf, segments: segments };
+	}
+
+	function shapedRunOf(
+		cps: Readonly<Span<Codepoint>>, from: int32, to: int32, style: TextStyle, bidi: BidiRuns,
+	): ShapedRun | null {
+		let input: GroupInput = inputOf(cps, from, to);
+		const key: ShapeKey = {
+			face: cps[from].face,
+			direction: directionOf(levelAt(bidi, from)),
+			features: featuresOf(cps, from, to, style),
+			input: move input.values,
+		};
+		const hash: int64 = shapeKeyHash(key);
+		const kept: ShapedRun | null = shapeCacheGet(key, hash);
+		if (kept != null) { return kept; }
+		const fresh: Vec<ShapedGlyph> | null =
+			shapeFresh(cps, from, key, input.segmentOf, input.segments, bidi);
+		if (fresh == null) { return null; }
+		const made: ShapedRun = new ShapedRun();
+		made.glyphs = fresh;
+		shapeCachePut(key, hash, made);
+		return made;
+	}
+
 	function shapeGroup(
 		cps: Readonly<Span<Codepoint>>,
 		from: int32,
@@ -164,67 +230,41 @@ when (voidShaper) {
 		ref cells: Vec<Cell>,
 		ref extras: Vec<Extra>,
 	): void {
-		const first: Codepoint = cps[from];
-		let features: Vec<FontFeature> = [...fontFeatures(first.font)];
-		if (style.letterSpacing != 0.0 && !joins(cps, from, to)) {
-			for (const tag of OPTIONAL_LIGATURES) { features.push({ tag: tag, value: 0 }); }
-		}
-		let breaks: int32 = 0;
-		for (let k = from + 1; k < to; k++) {
-			if (segmentStarts(cps, k)) { breaks = breaks + 1; }
-		}
-		let input: Vec<int32> = new Array<int32>(to - from + breaks);
-		let segmentOf: Vec<int32> = new Array<int32>(to - from);
-		let segments: int32 = 1;
-		let at: int32 = 0;
-		for (let k = from; k < to; k++) {
-			if (k > from && segmentStarts(cps, k)) {
-				input[at] = SHAPE_BREAK;
-				at = at + 1;
-				segments = segments + 1;
-			}
-			segmentOf[k - from] = segments - 1;
-			input[at] = cps[k].value;
-			at = at + 1;
-		}
-		const key: ShapeKey = {
-			face: first.face,
-			direction: directionOf(levelAt(bidi, from)),
-			features: features,
-			input: input,
-		};
-		const hash: int64 = shapeKeyHash(key);
-		let run: ShapedRun | null = shapeCacheGet(key, hash);
-		if (run == null) {
-			const fresh: Vec<ShapedGlyph> | null = shapeFresh(cps, from, key, segmentOf, segments, bidi);
-			if (fresh == null) { return; }
-			const made: ShapedRun = new ShapedRun();
-			made.glyphs = fresh;
-			shapeCachePut(key, hash, made);
-			run = made;
-		}
-		const glyphs: ShapedRun = run;
-		const total: int32 = glyphs.glyphs.length as int32;
+		const run: ShapedRun | null = shapedRunOf(cps, from, to, style, bidi);
+		if (run == null) { return; }
 		for (let k = from; k < to; k++) {
 			cells[k] = { ...UNSHAPED, shaped: true, shapeStart: false };
 		}
+		fillCells(cps, from, to, run.glyphs, cells, extras);
+	}
+
+	function fillCells(
+		cps: Readonly<Span<Codepoint>>,
+		from: int32,
+		to: int32,
+		glyphs: Readonly<Span<ShapedGlyph>>,
+		ref cells: Vec<Cell>,
+		ref extras: Vec<Extra>,
+	): void {
+		const total: int32 = glyphs.length as int32;
 		let tail: Vec<int32> = new Array<int32>(total + 1);
 		for (let j = 0; j <= total; j++) { tail[j] = 0x7fffffff; }
 		for (let j = total - 1; j >= 0; j--) {
-			tail[j] = Math.min(glyphs.glyphs[j].index, tail[j + 1]);
+			tail[j] = Math.min(glyphs[j].index, tail[j + 1]);
 		}
-		const size: float32 = first.size * first.scale;
-		const perUnit: float32 = glyphScale(first.face, size);
-		const bold: float32 = glyphEmbolden(first.face, size);
+		const face: int32 = cps[from].face;
+		const size: float32 = cps[from].size * cps[from].scale;
+		const perUnit: float32 = glyphScale(face, size);
+		const bold: float32 = glyphEmbolden(face, size);
 		let clusterFirst: int32 = 0;
 		let highest: int32 = -1;
 		for (let j = 0; j < total; j++) {
-			highest = Math.max(highest, glyphs.glyphs[j].index);
+			highest = Math.max(highest, glyphs[j].index);
 			if (j + 1 < total && highest >= tail[j + 1]) { continue; }
 			const lo: int32 = clusterFirst == 0 ? 0 : tail[clusterFirst];
 			const hi: int32 = j + 1 == total ? to - from : tail[j + 1];
 			fillCluster(
-				cps, from, from + lo, from + hi, glyphs.glyphs[clusterFirst..(j + 1)], perUnit, bold,
+				cps, from, from + lo, from + hi, glyphs[clusterFirst..(j + 1)], perUnit, bold,
 				cells, extras,
 			);
 			clusterFirst = j + 1;
@@ -235,6 +275,25 @@ when (voidShaper) {
 		cps: Readonly<Span<Codepoint>>, origin: int32, g: ShapedGlyph,
 	): boolean {
 		return g.advanceX == 0 && isJoiner(cps[origin + g.index].value);
+	}
+
+	function shareLigature(
+		cps: Readonly<Span<Codepoint>>,
+		first: int32,
+		end: int32,
+		graphemes: int32,
+		ligature: ShapedGlyph,
+		perUnit: float32,
+		bold: float32,
+		ref cells: Vec<Cell>,
+	): void {
+		const share: float32 = advanceOf(ligature, perUnit, bold) / (graphemes as float32);
+		cells[first].glyph = ligature.glyph;
+		cells[first].offsetX = (ligature.offsetX as float32) * perUnit;
+		cells[first].offsetY = -(ligature.offsetY as float32) * perUnit;
+		for (let k = first; k < end; k++) {
+			if (cps[k].clusterStart) { cells[k].advance = share; }
+		}
 	}
 
 	function fillCluster(
@@ -256,14 +315,7 @@ when (voidShaper) {
 			if (cps[k].clusterStart) { graphemes = graphemes + 1; }
 		}
 		if (count == 1 && graphemes > 1) {
-			const whole: float32 = advanceOf(glyphs[0], perUnit, bold);
-			const share: float32 = whole / (graphemes as float32);
-			cells[first] = { ...cells[first], glyph: glyphs[0].glyph };
-			cells[first].offsetX = (glyphs[0].offsetX as float32) * perUnit;
-			cells[first].offsetY = -(glyphs[0].offsetY as float32) * perUnit;
-			for (let k = first; k < end; k++) {
-				if (cps[k].clusterStart) { cells[k].advance = share; }
-			}
+			shareLigature(cps, first, end, graphemes, glyphs[0], perUnit, bold, cells);
 			return;
 		}
 		for (let j = 0; j < count; j++) {
