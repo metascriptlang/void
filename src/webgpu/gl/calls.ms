@@ -1,6 +1,6 @@
 import { oglDisable, oglEnable, oglHasExtension } from "./glCalls";
 
-@inline export function setCapability(capability: int32, on: boolean): void {
+export function setCapability(capability: int32, on: boolean): void {
 	if (on) { oglEnable(capability); } else { oglDisable(capability); }
 }
 

@@ -190,6 +190,6 @@ export function rotateOnWholeWrite(index: int32, size: GPUExtent3D): void {
 	}
 }
 
-@inline export function imageTarget(target: int32, layer: int32): int32 {
+export function imageTarget(target: int32, layer: int32): int32 {
 	return target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : target;
 }

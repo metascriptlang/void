@@ -43,7 +43,7 @@ struct SamplerSlot {
 
 let samplers: Vec<SamplerSlot> = [{}];
 
-@inline export function samplerNameOf(id: uint32): uint32 {
+export function samplerNameOf(id: uint32): uint32 {
 	return samplers[samplerRecords.slotIndex(id)].native;
 }
 

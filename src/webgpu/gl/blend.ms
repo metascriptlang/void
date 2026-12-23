@@ -10,14 +10,14 @@ export struct BlendState {
 	operationAlpha: int32;
 }
 
-@inline export function sameFactors(this a: BlendState, b: BlendState): boolean {
+export function sameFactors(this a: BlendState, b: BlendState): boolean {
 	return a.sourceColor == b.sourceColor &&
 		a.destinationColor == b.destinationColor &&
 		a.sourceAlpha == b.sourceAlpha &&
 		a.destinationAlpha == b.destinationAlpha;
 }
 
-@inline export function sameOperations(this a: BlendState, b: BlendState): boolean {
+export function sameOperations(this a: BlendState, b: BlendState): boolean {
 	return a.operationColor == b.operationColor && a.operationAlpha == b.operationAlpha;
 }
 
