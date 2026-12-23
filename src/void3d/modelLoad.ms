@@ -204,7 +204,7 @@ export class ModelEntry extends LoadEntry {
 	private async readOnPool(file: FileEntry): Promise<void> {
 		when (!emcc && !js) {
 			this.away = true;
-			const own = file.bytes().slice();
+			const own = Buffer.from(file.bytes());
 			const url = this.url;
 			const materials = this.materials;
 			const libraries = this.libraryFiles();

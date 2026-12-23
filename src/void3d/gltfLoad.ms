@@ -267,7 +267,7 @@ export class GltfEntry extends LoadEntry {
 	// its load task, server/mod.rs:418 @451aa55b1).
 	private async readOnPool(file: FileEntry, files: Vec<GltfFile> | null): Promise<void> {
 		when (!emcc && !js) {
-			const own = file.bytes().slice();
+			const own = Buffer.from(file.bytes());
 			const url = this.url;
 			const materials = this.materials;
 			const inputs = gltfInputs(files, LEFT);
