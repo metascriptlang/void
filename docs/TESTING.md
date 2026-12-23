@@ -331,14 +331,17 @@ another system compiles.
 | `androidFrame` | the sample app on the attached device draws something (`tests/device/README.md`) | a host with the device attached |
 | `shownWindow` | `framePacing`, `macWindow`, `macWindowEscape` and `macWindowFps` in a visible, focused window | a Mac nobody is using |
 
-**Which hosts a change needs.** `gate` and the parts that open no window run on any free host. A part
-that opens a window draws with the system's own backend: GL core on Linux, into `xvfb-run`'s display;
-Metal on a Mac; D3D12 on Windows, from the console session only, because ssh there has no display. So build
-with `run-remote.sh --windows` and run the step from the same folder with `desk.sh run`, once nobody
-uses that screen. A change in `src/webgpu/<backend>/`, `src/platform/<system>/` or a shader's printer
-runs its window parts on that backend's system; one above the device runs them on Linux, and on a Mac
-and Windows before a release. Windows has no GL core run, because d87's AMD driver lacks
-`WGL_ARB_create_context_robustness` and Void stops there by name.
+**Which hosts a change needs.** A land runs `gate` on any free host, and also on Windows when it
+reaches `src/gpu`, `src/webgpu`, `src/host`, `src/shader`, `src/void2d`, `src/void3d`, `src/particles`,
+`src/assets`, `tests/isolated` or `deps`. A release runs it on Linux, Windows and a Mac, with `gate2d`,
+`gate3d` and `web` where their parts run.
+
+A part that opens a window draws with the system's own backend: GL core on Linux, into `xvfb-run`'s
+display, which Mesa's software device draws; Metal on a Mac; D3D12 on Windows, from the console session
+only, because ssh there has no display. So build with `run-remote.sh --windows` and run the step from
+the same folder with `desk.sh run`, once nobody uses that screen. A change in one backend, one
+system's window code or one shader printer runs its window parts on that system. Windows has no GL core
+run, because d87's AMD driver lacks `WGL_ARB_create_context_robustness` and Void stops there by name.
 
 A change to the calls of `device.ms` needs two parts of `gate`: `backends` type-checks every backend but
 `src/webgpu/js/`, which `js` compiles (`tests/js/targetCheck.ms`).
