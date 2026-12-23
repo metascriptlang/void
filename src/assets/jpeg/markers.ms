@@ -1,6 +1,6 @@
 import { atEof, get16be, get8, mad2Valid, mad3Valid, skip, zeros32, zeros8 } from "../stbCommon";
 import { DEZIGZAG, FAST_SIZE, JpegDecoder, MARKER_NONE } from "./decoder";
-import { buildFastAc, buildHuffman } from "./entropy";
+import { buildFastAc, buildHuffman, reason } from "./entropy";
 import { isRestart, jpegFinish, parseEntropyCodedData } from "./scan";
 
 export enum Scan {
@@ -269,7 +269,8 @@ export function decodeJpegImage(this j: JpegDecoder): Result<void, string> {
 	while (m != 0xD9) {
 		if (m == 0xDA) {
 			try j.processScanHeader();
-			try j.parseEntropyCodedData();
+			const scanned = j.parseEntropyCodedData();
+			if (!scanned.ok) { return Result.err(scanned.error.reason()); }
 			if (j.marker == MARKER_NONE) { j.marker = j.skipJunkAtEnd(); }
 			m = j.getMarker();
 			if (isRestart(m)) { m = j.getMarker(); }

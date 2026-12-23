@@ -180,23 +180,37 @@ function getBit(this j: JpegDecoder): boolean {
 	return (k & 0x80000000) != 0;
 }
 
+export enum BlockError {
+	BadCode,
+	BadDelta,
+	MergedDcAc,
+}
+
+export function reason(this error: BlockError): string {
+	return match (error) {
+		BlockError.BadCode => "bad huffman code",
+		BlockError.BadDelta => "bad delta",
+		BlockError.MergedDcAc => "can't merge dc and ac",
+	};
+}
+
 // One 64-entry block into data at dataOff, dequantized and de-zigzagged.
 export function decodeBlock(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hdc: Huffman, hac: Huffman, fac: int32,
 	b: int32, dq: int32,
-): Result<void, string> {
+): Result<void, BlockError> {
 	if (j.codeBits < 16) { j.growBuffer(); }
 	const t = j.huffDecode(hdc);
-	if (t < 0 || t > 15) { return Result.err("bad huffman code"); }
+	if (t < 0 || t > 15) { return Result.err(BlockError.BadCode); }
 
 	for (let i: int32 = 0; i < 64; i++) { data[dataOff + i] = 0; }
 
 	const diff = t != 0 ? j.extendReceive(t) : 0;
 	const comp = j.comps[b];
-	if (!addintsValid(comp.dcPred, diff)) { return Result.err("bad delta"); }
+	if (!addintsValid(comp.dcPred, diff)) { return Result.err(BlockError.BadDelta); }
 	const dc = comp.dcPred + diff;
 	comp.dcPred = dc;
-	if (!mul2shortsValid(dc, j.dequant[dq])) { return Result.err("can't merge dc and ac"); }
+	if (!mul2shortsValid(dc, j.dequant[dq])) { return Result.err(BlockError.MergedDcAc); }
 	data[dataOff] = wrapShort(dc * j.dequant[dq]);
 
 	let k: int32 = 1;
@@ -207,14 +221,14 @@ export function decodeBlock(
 		if (r != 0) {
 			k += (r >> 4) & 15;
 			const s = r & 15;
-			if (s > j.codeBits) { return Result.err("bad huffman code"); }
+			if (s > j.codeBits) { return Result.err(BlockError.BadCode); }
 			j.drop(s);
 			const zig = DEZIGZAG[k];
 			k++;
 			data[dataOff + zig] = wrapShort((r >> 8) * j.dequant[dq + zig]);
 		} else {
 			const rs = j.huffDecode(hac);
-			if (rs < 0) { return Result.err("bad huffman code"); }
+			if (rs < 0) { return Result.err(BlockError.BadCode); }
 			const s = rs & 15;
 			r = rs >> 4;
 			if (s == 0) {
@@ -233,22 +247,22 @@ export function decodeBlock(
 
 export function decodeBlockProgDc(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hdc: Huffman, b: int32,
-): Result<void, string> {
-	if (j.specEnd != 0) { return Result.err("can't merge dc and ac"); }
+): Result<void, BlockError> {
+	if (j.specEnd != 0) { return Result.err(BlockError.MergedDcAc); }
 
 	if (j.codeBits < 16) { j.growBuffer(); }
 
 	if (j.succHigh == 0) {
 		for (let i: int32 = 0; i < 64; i++) { data[dataOff + i] = 0; }
 		const t = j.huffDecode(hdc);
-		if (t < 0 || t > 15) { return Result.err("can't merge dc and ac"); }
+		if (t < 0 || t > 15) { return Result.err(BlockError.MergedDcAc); }
 		const diff = t != 0 ? j.extendReceive(t) : 0;
 
 		const comp = j.comps[b];
-		if (!addintsValid(comp.dcPred, diff)) { return Result.err("bad delta"); }
+		if (!addintsValid(comp.dcPred, diff)) { return Result.err(BlockError.BadDelta); }
 		const dc = comp.dcPred + diff;
 		comp.dcPred = dc;
-		if (!mul2shortsValid(dc, 1 << j.succLow)) { return Result.err("can't merge dc and ac"); }
+		if (!mul2shortsValid(dc, 1 << j.succLow)) { return Result.err(BlockError.MergedDcAc); }
 		data[dataOff] = wrapShort(dc * (1 << j.succLow));
 	} else {
 		if (j.getBit()) { data[dataOff] = wrapShort(data[dataOff] + (1 << j.succLow)); }
@@ -271,7 +285,7 @@ function refine(this j: JpegDecoder, data: int32[], at: int32, bit: int32): void
 
 function decodeAcFirst(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hac: Huffman, fac: int32,
-): Result<void, string> {
+): Result<void, BlockError> {
 	const shift = j.succLow;
 
 	if (j.eobRun != 0) {
@@ -287,14 +301,14 @@ function decodeAcFirst(
 		if (r != 0) {
 			k += (r >> 4) & 15;
 			const s = r & 15;
-			if (s > j.codeBits) { return Result.err("bad huffman code"); }
+			if (s > j.codeBits) { return Result.err(BlockError.BadCode); }
 			j.drop(s);
 			const zig = DEZIGZAG[k];
 			k++;
 			data[dataOff + zig] = wrapShort((r >> 8) * (1 << shift));
 		} else {
 			const rs = j.huffDecode(hac);
-			if (rs < 0) { return Result.err("bad huffman code"); }
+			if (rs < 0) { return Result.err(BlockError.BadCode); }
 			const s = rs & 15;
 			r = rs >> 4;
 			if (s == 0) {
@@ -318,7 +332,7 @@ function decodeAcFirst(
 
 function decodeAcRefined(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hac: Huffman,
-): Result<void, string> {
+): Result<void, BlockError> {
 	const bit = 1 << j.succLow;
 
 	if (j.eobRun != 0) {
@@ -333,7 +347,7 @@ function decodeAcRefined(
 			let s: int32;
 			let r: int32;
 			const rs = j.huffDecode(hac);
-			if (rs < 0) { return Result.err("bad huffman code"); }
+			if (rs < 0) { return Result.err(BlockError.BadCode); }
 			s = rs & 15;
 			r = rs >> 4;
 			if (s == 0) {
@@ -343,7 +357,7 @@ function decodeAcRefined(
 					r = 64;
 				}
 			} else {
-				if (s != 1) { return Result.err("bad huffman code"); }
+				if (s != 1) { return Result.err(BlockError.BadCode); }
 				if (j.getBit()) {
 					s = bit;
 				} else {
@@ -371,8 +385,8 @@ function decodeAcRefined(
 
 export function decodeBlockProgAc(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hac: Huffman, fac: int32,
-): Result<void, string> {
-	if (j.specStart == 0) { return Result.err("can't merge dc and ac"); }
+): Result<void, BlockError> {
+	if (j.specStart == 0) { return Result.err(BlockError.MergedDcAc); }
 	return j.succHigh == 0
 		? j.decodeAcFirst(data, dataOff, hac, fac)
 		: j.decodeAcRefined(data, dataOff, hac);

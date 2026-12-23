@@ -1,6 +1,6 @@
 import { FAST_SIZE, JpegDecoder, MARKER_NONE } from "./decoder";
 import {
-	decodeBlock, decodeBlockProgAc, decodeBlockProgDc, growBuffer, wrapShort,
+	BlockError, decodeBlock, decodeBlockProgAc, decodeBlockProgDc, growBuffer, wrapShort,
 } from "./entropy";
 import { idctBlock } from "./idct";
 
@@ -37,7 +37,7 @@ function mcuDone(this j: JpegDecoder): boolean {
 // progressive picture into its coefficients. A scan of several components holds no AC.
 function decodeComponentBlock(
 	this j: JpegDecoder, n: int32, bx: int32, by: int32,
-): Result<void, string> {
+): Result<void, BlockError> {
 	const comp = j.comps[n];
 	const ha = comp.ha;
 	if (!j.progressive) {
@@ -55,7 +55,7 @@ function decodeComponentBlock(
 }
 
 // The blocks of every component of the scan in one MCU.
-function decodeMcu(this j: JpegDecoder, x: int32, y: int32): Result<void, string> {
+function decodeMcu(this j: JpegDecoder, x: int32, y: int32): Result<void, BlockError> {
 	for (let k: int32 = 0; k < j.scanN; k++) {
 		const n = j.order[k];
 		const comp = j.comps[n];
@@ -69,7 +69,7 @@ function decodeMcu(this j: JpegDecoder, x: int32, y: int32): Result<void, string
 }
 
 // A scan of one component goes block by block, without the padding that whole MCUs have.
-export function parseEntropyCodedData(this j: JpegDecoder): Result<void, string> {
+export function parseEntropyCodedData(this j: JpegDecoder): Result<void, BlockError> {
 	j.jpegReset();
 	const one = j.scanN == 1;
 	const n = j.order[0];
