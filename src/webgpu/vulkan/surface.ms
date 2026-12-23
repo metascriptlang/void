@@ -357,7 +357,6 @@ export function acquireImage(ref chain: Swapchain, semaphore: uint64): Result<Sw
 		code = acquireOnce(chain, semaphore);
 	}
 	if (code == VULKAN_OK || code == VULKAN_SUBOPTIMAL) { return Result.ok(chain.images[chain.current]); }
-	if (code == VULKAN_SURFACE_LOST) { try releaseSurface(chain); }
 	return Result.err(surfaceFailure(code));
 }
 
@@ -371,7 +370,6 @@ export function present(ref chain: Swapchain): Result<void, SurfaceError> {
 	const code = vulkanSwapchainPresent(chain.surface);
 	chain.current = -1;
 	if (code == VULKAN_OK || code == VULKAN_SUBOPTIMAL) { return Result.ok(null); }
-	if (code == VULKAN_SURFACE_LOST) { try releaseSurface(chain); }
 	return Result.err(surfaceFailure(code));
 }
 

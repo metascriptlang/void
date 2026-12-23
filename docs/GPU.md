@@ -687,6 +687,12 @@ from it (`~/metascript/.wt/traces/void-vulkan/vulkan-gpu-refs.md`):
   (`rendering_device_driver_vulkan.cpp:2826-2842`). The swapchain takes the configured size whenever
   it lies in the surface's image-extent range, as Dawn does (279-286); only a size outside the range
   falls back to `currentExtent`.
+- **The image is taken at the screen pass, and a frame without one is dropped.** `window.ms` acquires at
+  the image's first use, as ANGLE defers it (`SurfaceVk.cpp:1498-1510`, `3143-3205` `dd43f14`), so a frame
+  that ends in `skipFrame()` takes no image and submits nothing. When the surface is lost or out of date
+  twice, the swapchain's width reads 0 and the door skips the pass's draws, as sokol skips those of an
+  `sg_swapchain.invalid` (`sokol_gfx.h:27247-27310`); `views.ms` then draws the next frame instead of
+  skipping it, because the screen never got the picture.
 - **A frame's submits:** Impeller `6c7c938` (`context_vk.cc:726-748`,
   `khr_swapchain_impl_vk.cc:417-494`), as Godot splits the swapchain into its own command buffer
   (`rendering_device.h:203-207`). At `getCurrentTexture` the frame's work so far is submitted with

@@ -109,7 +109,10 @@ int voidPlatformSurfaceAcquire(void *surface) {
 	return 1;
 }
 
-void voidPlatformSurfacePresent(void *surface) { s_presented = (VoidMetalSurface *)surface; }
+int voidPlatformSurfacePresent(void *surface) {
+	s_presented = (VoidMetalSurface *)surface;
+	return 1;
+}
 
 void voidPlatformSurfaceDestroy(void *surface) {
 	VoidMetalSurface *s = (VoidMetalSurface *)surface;

@@ -69,14 +69,17 @@ void voidRun(int w, int h, msClosure init, msClosure frame) {
 	voidRunConfigured(w, h, 4, 1, init, frame);
 }
 
+static bool s_noImage = false;
+void voidDummyNoImage(int32_t on) { s_noImage = on != 0; }
+
 int32_t voidSwapchainWidth(void) {
 	voidDriverFor("beginPass");
-	return s_reqW;
+	return s_noImage ? 0 : s_reqW;
 }
 
 int32_t voidSwapchainHeight(void) {
 	voidDriverFor("beginPass");
-	return s_reqH;
+	return s_noImage ? 0 : s_reqH;
 }
 
 int32_t voidSwapchainSampleCount(void) { return s_sampleCount; }

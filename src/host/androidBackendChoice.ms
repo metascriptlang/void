@@ -37,7 +37,7 @@ extern function voidAndroidGlesPlatformSurfaceCreate(native: Readonly<Ptr<void>>
 extern function voidAndroidGlesPlatformSurfaceResize(surface: Ptr<void> | null, w: int32, h: int32): void;
 extern function voidAndroidGlesPlatformSurfaceReady(surface: Ptr<void> | null): int32;
 extern function voidAndroidGlesPlatformSurfaceAcquire(surface: Ptr<void> | null): int32;
-extern function voidAndroidGlesPlatformSurfacePresent(surface: Ptr<void> | null): void;
+extern function voidAndroidGlesPlatformSurfacePresent(surface: Ptr<void> | null): int32;
 extern function voidAndroidGlesPlatformSurfaceDestroy(surface: Ptr<void> | null): void;
 extern function voidAndroidGlesEmbedLoseContext(): void;
 extern function voidAndroidGlesEmbedDetach(): void;
@@ -55,7 +55,7 @@ extern function voidAndroidVkPlatformSurfaceCreate(native: Readonly<Ptr<void>> |
 extern function voidAndroidVkPlatformSurfaceResize(surface: Ptr<void> | null, w: int32, h: int32): void;
 extern function voidAndroidVkPlatformSurfaceReady(surface: Ptr<void> | null): int32;
 extern function voidAndroidVkPlatformSurfaceAcquire(surface: Ptr<void> | null): int32;
-extern function voidAndroidVkPlatformSurfacePresent(surface: Ptr<void> | null): void;
+extern function voidAndroidVkPlatformSurfacePresent(surface: Ptr<void> | null): int32;
 extern function voidAndroidVkPlatformSurfaceDestroy(surface: Ptr<void> | null): void;
 extern function voidAndroidVkEmbedLoseContext(): void;
 extern function voidAndroidVkEmbedDetach(): void;
@@ -331,8 +331,8 @@ export function platformSurfaceAcquire(surface: Ptr<void> | null): int32 {
 }
 
 @exportName("voidPlatformSurfacePresent")
-export function platformSurfacePresent(surface: Ptr<void> | null): void {
-	if (onVulkan()) { voidAndroidVkPlatformSurfacePresent(surface); } else { voidAndroidGlesPlatformSurfacePresent(surface); }
+export function platformSurfacePresent(surface: Ptr<void> | null): int32 {
+	return onVulkan() ? voidAndroidVkPlatformSurfacePresent(surface) : voidAndroidGlesPlatformSurfacePresent(surface);
 }
 
 @exportName("voidPlatformSurfaceDestroy")

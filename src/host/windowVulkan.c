@@ -7,7 +7,7 @@
 
 void voidVulkanSurfaceOpen(uint64_t surface);
 int32_t voidVulkanSurfaceAwait(uint64_t surface, int32_t width, int32_t height);
-void voidVulkanSurfacePresent(uint64_t surface);
+int32_t voidVulkanSurfacePresent(uint64_t surface);
 uint64_t voidVulkanSurfaceView(uint64_t surface);
 int32_t voidVulkanSurfaceWidth(uint64_t surface);
 int32_t voidVulkanSurfaceHeight(uint64_t surface);

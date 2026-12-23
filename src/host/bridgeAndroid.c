@@ -182,9 +182,11 @@ int voidPlatformSurfaceAcquire(void *surface) {
 	return !s_acquired->gone;
 }
 
-void voidPlatformSurfacePresent(void *surface) {
+int voidPlatformSurfacePresent(void *surface) {
 	AndroidSurface *s = (AndroidSurface *)surface;
-	if (!eglSwapBuffers(g_dpy, s->surf) && eglGetError() == EGL_CONTEXT_LOST) voidLoseContext();
+	if (eglSwapBuffers(g_dpy, s->surf)) return 1;
+	if (eglGetError() == EGL_CONTEXT_LOST) voidLoseContext();
+	return 0;
 }
 
 void voidPlatformSurfaceDestroy(void *surface) {

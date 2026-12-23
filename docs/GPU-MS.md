@@ -680,7 +680,8 @@ question is settled.
 - no copy within one texture;
 - no 3d slice as an attachment;
 - one swapchain per process;
-- a lost surface or device stops the window rather than recreating it.
+- a lost device stops the program; a lost surface stops a Windows window, and on Android drops the frame
+  until the host opens the next surface (`docs/GPU.md`, Swapchain results and size).
 
 **The window host runs on Vulkan** (`src/webgpu/vulkan/window.ms`, `src/sokol/windowVulkan.c`):
 a `-d:voidVulkan` Windows build compiles `bridgeWin.c` with `VOID_VULKAN` and links

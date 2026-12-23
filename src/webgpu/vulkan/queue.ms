@@ -176,6 +176,10 @@ export function framing(q: CommandQueue): boolean {
 	return q.open >= 0;
 }
 
+export function frameUsed(q: CommandQueue): boolean {
+	return pending(q) || q.frames[q.open].flushesTaken > 0;
+}
+
 export function recordingSerial(q: CommandQueue): uint64 {
 	return q.open >= 0 || pending(q) ? q.submitted + 1 : q.submitted;
 }

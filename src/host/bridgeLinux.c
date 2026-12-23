@@ -156,10 +156,11 @@ int voidPlatformSurfaceAcquire(void *surface) {
 	return 1;
 }
 
-void voidPlatformSurfacePresent(void *surface) {
+int voidPlatformSurfacePresent(void *surface) {
 	voidLinuxViewSwap((const VoidLinuxView *)surface);
 	s_presented = (VoidLinuxView *)surface;
 	voidLinuxUseEnd();
+	return 1;
 }
 
 void voidPlatformSurfaceDestroy(void *surface) {

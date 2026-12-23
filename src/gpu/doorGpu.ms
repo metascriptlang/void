@@ -333,6 +333,9 @@ let current: int32 = -1;
 // The stencil reference the open pass has set: 0 at a pass's begin, as on every backend.
 let stencilReference: uint8 = 0;
 let openPass: PassState = PassState.None;
+// A screen pass the window gave no image for: its draws are skipped, as sokol skips those of an invalid
+// swapchain (sokol_gfx.h:27247-27310 @2e75443d).
+let screenDropped = false;
 let passViews: uint32[PASS_VIEW_SLOTS] = [0, 0, 0, 0, 0];
 let passWidth: int32 = 0;
 let passHeight: int32 = 0;
@@ -409,6 +412,7 @@ export function doorSetupWith(environment: GPUNativeEnvironment): void {
 	lingering = { id: 0 };
 	pass = { id: 0 };
 	openPass = PassState.None;
+	screenDropped = false;
 	passViews = [0, 0, 0, 0, 0];
 	current = -1;
 	resetStats();
@@ -1862,6 +1866,7 @@ export function doorViewIsColorAttachment(view: uint32): int32 {
 
 export function doorApplyPipeline(pipeline: uint32): void {
 	stopInComputePass("applyPipeline");
+	if (screenDropped) { return; }
 	frameStats[DOOR_STAT_PIPELINES]++;
 	const index = pipelineIndex(pipeline);
 	if (index != current) {
@@ -1878,6 +1883,7 @@ export function doorApplyPipeline(pipeline: uint32): void {
 // The pipeline applied last must have a stencil.
 export function doorApplyStencilReference(reference: uint8): void {
 	stopInComputePass("applyStencilReference");
+	if (screenDropped) { return; }
 	if (current < 0) { stop("applyStencilReference before applyPipeline"); }
 	if (!pipelines[current].stenciled) {
 		stop("applyStencilReference on pipeline " + String(pipelines[current].pipeline.id) +
@@ -2097,6 +2103,7 @@ export function doorApplyStorageBindings(
 	storage: Readonly<Span<DoorStorageBinding>>,
 ): void {
 	stopInComputePass("applyBindings");
+	if (screenDropped) { return; }
 	if (bindings.length < DOOR_BINDING_LENGTH) {
 		stop("applyBindings descriptor holds " + String(bindings.length) + " of " +
 			String(DOOR_BINDING_LENGTH) + " words");
@@ -2243,6 +2250,7 @@ function currentUniformGroup(): GPUBindGroup {
 
 export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): void {
 	stopInComputePass("applyUniforms");
+	if (screenDropped) { return; }
 	if (current < 0) { stop("applyUniforms before applyPipeline"); }
 	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop("applyUniforms to slot " + String(slot)); }
 	uniformOffsets[slot] = doorStageUniformsOf(data);
@@ -2270,6 +2278,7 @@ function requireAppliedBlocks(): void {
 
 export function doorDraw(base: int32, count: int32, instances: int32): void {
 	stopInComputePass("draw");
+	if (screenDropped) { return; }
 	frameStats[DOOR_STAT_DRAWS]++;
 	if (current >= 0) { requireAppliedBlocks(); }
 	if (current >= 0 && pipelines[current].indexed) {
@@ -2282,6 +2291,7 @@ export function doorDraw(base: int32, count: int32, instances: int32): void {
 // Heaps' drawInstanced with a command buffer: `drawCount` records of five uint32 (index count,
 // instance count, first index, base vertex, first instance) from byte `offset` of `buffer`.
 export function doorDrawIndirect(buffer: uint32, offset: int64, drawCount: int32): void {
+	if (screenDropped) { return; }
 	beforeIndirect("drawIndirect");
 	pass.multiDrawIndexedIndirect({ id: buffer }, offset, drawCount);
 }
@@ -2289,6 +2299,7 @@ export function doorDrawIndirect(buffer: uint32, offset: int64, drawCount: int32
 // One record at the start of `buffer` whose last three words stay 0: a compute pass writes its two
 // counts alone, and the vertex stage may read vertex_index and instance_index.
 export function doorDrawCounted(buffer: uint32): void {
+	if (screenDropped) { return; }
 	beforeIndirect("drawCounted");
 	pass.drawIndexedCounted({ id: buffer }, 0);
 }
@@ -2304,6 +2315,7 @@ function beforeIndirect(call: string): void {
 
 export function doorApplyScissor(x: int32, y: int32, width: int32, height: int32): void {
 	stopInComputePass("applyScissor");
+	if (screenDropped) { return; }
 	const left = Math.min(Math.max(x, 0), passWidth);
 	const top = Math.min(Math.max(y, 0), passHeight);
 	const right = Math.max(Math.min(x + width, passWidth), left);
@@ -2685,6 +2697,14 @@ export function doorBeginScreenPass(
 ): void {
 	stopOnOpenPass("beginScreenPass");
 	const swapchain = currentSwapchain();
+	stencilReference = 0;
+	passViews = [0, 0, 0, 0, 0];
+	passWidth = swapchain.width;
+	passHeight = swapchain.height;
+	current = -1;
+	openPass = PassState.Screen;
+	screenDropped = swapchain.width == 0;
+	if (screenDropped) { return; }
 	const screen = getCurrentTexture(swapchain).createView({ label: null });
 	const depth = getCurrentDepthTexture();
 	if (screenPass.colorAttachments[0].view.id != screen.id || screenDepth != depth.id) {
@@ -2710,18 +2730,13 @@ export function doorBeginScreenPass(
 	screenPass.timestampWrites = timestampsOf("screen");
 	pass = frameEncoder().beginRenderPass(screenPass);
 	frameStats[DOOR_STAT_PASSES]++;
-	openPass = PassState.Screen;
-	stencilReference = 0;
-	passViews = [0, 0, 0, 0, 0];
-	passWidth = swapchain.width;
-	passHeight = swapchain.height;
-	current = -1;
 }
 
 export function doorEndPass(): void {
 	if (openPass == PassState.None) { stop("endPass with no pass open"); }
 	stopInComputePass("endPass");
-	pass.end();
+	if (!screenDropped) { pass.end(); }
+	screenDropped = false;
 	openPass = PassState.None;
 	passViews = [0, 0, 0, 0, 0];
 	current = -1;

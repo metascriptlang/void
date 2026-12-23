@@ -69,7 +69,10 @@ class ScriptPlatform extends ViewsPlatform {
 		this.script.log.push(`P acquire ${this.script.serials[slot]} -> ${this.script.acquire ? 1 : 0}`);
 		return this.script.acquire;
 	}
-	surfacePresent(slot: int32): void { this.script.log.push(`P present ${this.script.serials[slot]}`); }
+	surfacePresent(slot: int32): boolean {
+		this.script.log.push(`P present ${this.script.serials[slot]}`);
+		return true;
+	}
 	surfaceDestroy(slot: int32): void { this.script.log.push(`P destroy ${this.script.serials[slot]}`); }
 	surfaceNative(slot: int32): int64 {
 		this.script.log.push(`P native ${this.script.serials[slot]}`);

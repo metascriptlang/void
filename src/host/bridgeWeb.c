@@ -428,12 +428,13 @@ int voidPlatformSurfaceAcquire(void *surface) {
 static void *viewRenderView(const WebSurface *s) { return s->msaaView ? s->msaaView : s->view; }
 static void *viewResolveView(const WebSurface *s) { return s->msaaView ? s->view : NULL; }
 
-void voidPlatformSurfacePresent(void *surface) {
+int voidPlatformSurfacePresent(void *surface) {
 	WebSurface *s = (WebSurface *)surface;
 	if (s->view) wgpuTextureViewRelease(s->view);
 	if (s->texture) wgpuTextureRelease(s->texture);
 	s->view = NULL;
 	s->texture = NULL;
+	return 1;
 }
 
 static void dropSurface(WebSurface *s) {
@@ -536,7 +537,7 @@ static void *viewResolveView(const WebSurface *s) {
 	return NULL;
 }
 
-void voidPlatformSurfacePresent(void *surface) { (void)surface; }
+int voidPlatformSurfacePresent(void *surface) { (void)surface; return 1; }
 
 EM_JS(void, voidWebLoseContext, (EMSCRIPTEN_WEBGL_CONTEXT_HANDLE handle), {
 	var gl = GL.getContext(handle).GLctx;

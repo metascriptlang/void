@@ -307,11 +307,12 @@ int voidPlatformSurfaceAcquire(void *surface) {
 	return 1;
 }
 
-void voidPlatformSurfacePresent(void *surface) {
+int voidPlatformSurfacePresent(void *surface) {
 	WinSurface *s = (WinSurface *)surface;
 	s->admitted = false;
 	HRESULT hr = (HRESULT)voidD3d12SurfacePresent(s->surface, 0);
 	if (hr != 0) deviceRemoved("IDXGISwapChain3::Present", hr);
+	return 1;
 }
 
 void voidPlatformSurfaceDestroy(void *surface) {
@@ -397,7 +398,7 @@ void *voidPlatformSurfaceCreate(const void *native, int w, int h) { (void)native
 void voidPlatformSurfaceResize(void *surface, int w, int h) { (void)surface; (void)w; (void)h; refuseSurface("voidPlatformSurfaceResize"); }
 int voidPlatformSurfaceReady(void *surface) { (void)surface; refuseSurface("voidPlatformSurfaceReady"); return 0; }
 int voidPlatformSurfaceAcquire(void *surface) { (void)surface; refuseSurface("voidPlatformSurfaceAcquire"); return 0; }
-void voidPlatformSurfacePresent(void *surface) { (void)surface; refuseSurface("voidPlatformSurfacePresent"); }
+int voidPlatformSurfacePresent(void *surface) { (void)surface; refuseSurface("voidPlatformSurfacePresent"); return 0; }
 void voidPlatformSurfaceDestroy(void *surface) { (void)surface; refuseSurface("voidPlatformSurfaceDestroy"); }
 long long voidPlatformSurfaceNative(void *surface) { (void)surface; refuseSurface("voidPlatformSurfaceNative"); return 0; }
 #endif

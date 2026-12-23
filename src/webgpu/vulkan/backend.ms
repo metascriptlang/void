@@ -19,7 +19,7 @@ import * as resources from "./resources";
 import * as pass from "./pass";
 import * as pipelines from "./pipeline";
 import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFrames } from "./frame";
-import { frameAcquireSemaphore, frameAcquired } from "./queue";
+import { frameAcquireSemaphore, frameAcquired, frameUsed } from "./queue";
 import { formatInfo } from "./conv";
 import {
 	KeptPipelines,
@@ -237,6 +237,13 @@ export function endWindowFrame(image: uint64, present: uint64): void {
 	if (image != 0) { resources.presentSwapchain(r, image); }
 	const ended = endFrame(r, ring, present);
 	if (!ended.ok) { stopOnResource("the window's frame", ended.error); }
+}
+
+// Whether the open window frame has work of its own, submitted or still to submit.
+export function windowFrameUsed(): boolean { return frameUsed(r.commandQueue); }
+
+// Once per frame the host offers, drawn or not, so a still screen counts as quiet too.
+export function keepQuietPipelines(): void {
 	if (quietEnough(kept)) { writeKeptOnPool(kept.path, takePipelines(kept)); }
 }
 

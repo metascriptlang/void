@@ -48,6 +48,8 @@ __attribute__((noreturn, format(printf, 1, 2))) void voidFail(const char *fmt, .
 
 // Lifecycle — MetaScript main() drives via init/frame closures.
 void voidRun(int w, int h, msClosure init, msClosure frame);
+// The dummy window only: on, the window has no image to draw into, as while Android takes a surface back.
+void voidDummyNoImage(int32_t on);
 
 // Same, with the two window knobs a capture harness has to pin (tests/golden/runner.ms):
 // `sampleCount` is the swapchain sample count — 1 is what iOS, Android and the embed

@@ -17,7 +17,8 @@ export class ViewsPlatform {
 	surfaceResize(slot: int32, width: int32, height: int32): void { throw new Error("ViewsPlatform.surfaceResize is not provided"); }
 	surfaceReady(slot: int32): boolean { throw new Error("ViewsPlatform.surfaceReady is not provided"); }
 	surfaceAcquire(slot: int32): boolean { throw new Error("ViewsPlatform.surfaceAcquire is not provided"); }
-	surfacePresent(slot: int32): void { throw new Error("ViewsPlatform.surfacePresent is not provided"); }
+	// Whether the frame's picture went to the surface.
+	surfacePresent(slot: int32): boolean { throw new Error("ViewsPlatform.surfacePresent is not provided"); }
 	surfaceDestroy(slot: int32): void { throw new Error("ViewsPlatform.surfaceDestroy is not provided"); }
 	contextGeneration(): int32 { return 0; }
 	surfaceNative(slot: int32): int64 { throw new Error("ViewsPlatform.surfaceNative is not provided"); }
@@ -195,8 +196,7 @@ export class Views {
 	present(): void {
 		const index = this.currentSlot("commit");
 		this.currentView = NO_VIEW;
-		this.platform.surfacePresent(index);
-		this.slots[index].shown = true;
+		this.slots[index].shown = this.platform.surfacePresent(index);
 		this.slots[index].shownGeneration = this.platform.contextGeneration();
 	}
 

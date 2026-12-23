@@ -6,7 +6,6 @@
 
 import { define } from "std/meta";
 import { Views, ViewsPlatform, VIEW_LAST_GENERATION } from "./views";
-import { runningVulkan } from "../webgpu/running.ms";
 
 extern function voidFail(format: cstring, message: cstring): never;
 extern function voidViewsPoolPush(): Ptr<void> | null;
@@ -17,7 +16,7 @@ extern function voidPlatformSurfaceCreate(native: Ptr<void> | null, width: int32
 extern function voidPlatformSurfaceResize(surface: Ptr<void> | null, width: int32, height: int32): void;
 extern function voidPlatformSurfaceReady(surface: Ptr<void> | null): int32;
 extern function voidPlatformSurfaceAcquire(surface: Ptr<void> | null): int32;
-extern function voidPlatformSurfacePresent(surface: Ptr<void> | null): void;
+extern function voidPlatformSurfacePresent(surface: Ptr<void> | null): int32;
 extern function voidPlatformSurfaceDestroy(surface: Ptr<void> | null): void;
 extern function doorContextGeneration(): int32;
 extern function voidPlatformSurfaceNative(surface: Ptr<void> | null): int64;
@@ -43,7 +42,7 @@ class CPlatform extends ViewsPlatform {
 	}
 	surfaceReady(slot: int32): boolean { return voidPlatformSurfaceReady(this.surfaces[slot]) != 0; }
 	surfaceAcquire(slot: int32): boolean { return voidPlatformSurfaceAcquire(this.surfaces[slot]) != 0; }
-	surfacePresent(slot: int32): void { voidPlatformSurfacePresent(this.surfaces[slot]); }
+	surfacePresent(slot: int32): boolean { return voidPlatformSurfacePresent(this.surfaces[slot]) != 0; }
 	surfaceDestroy(slot: int32): void {
 		voidPlatformSurfaceDestroy(this.surfaces[slot]);
 		this.surfaces[slot] = null;
@@ -145,9 +144,7 @@ export function exportCurrentSurface(): Ptr<void> | null { return platform.surfa
 export function exportPresent(): void { views.present(); }
 
 // Elsewhere the platform's acquire already holds a drawable, an image or a lock that only present gives back.
-when (android && !voidVulkan && !voidGles3) {
-	export function exportSkipFrame(): int32 { return !runningVulkan() && views.skip() ? 1 : 0; }
-} else when (android && !voidVulkan) {
+when (android) {
 	export function exportSkipFrame(): int32 { return views.skip() ? 1 : 0; }
 } else {
 	export function exportSkipFrame(): int32 { return 0; }

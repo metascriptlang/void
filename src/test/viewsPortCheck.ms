@@ -43,13 +43,17 @@ test "a view id is refused after its view is destroyed, and a full table says so
 class Surfaces extends ViewsPlatform {
 	generation: int32 = 1;
 	presents: int32 = 0;
+	taken: boolean = true;
 	deviceEnsure(): void {}
 	runInit(init: () => void): void { init(); }
 	surfaceCreate(slot: int32, native: int64, width: int32, height: int32): boolean { return true; }
 	surfaceResize(slot: int32, width: int32, height: int32): void {}
 	surfaceReady(slot: int32): boolean { return true; }
 	surfaceAcquire(slot: int32): boolean { return true; }
-	surfacePresent(slot: int32): void { this.presents++; }
+	surfacePresent(slot: int32): boolean {
+		this.presents++;
+		return this.taken;
+	}
 	surfaceDestroy(slot: int32): void {}
 	contextGeneration(): int32 { return this.generation; }
 }
@@ -77,4 +81,19 @@ test "a frame is skipped only while the surface still shows the last picture" {
 	assert platform.presents == 4;
 	views.frame(view);
 	assert platform.presents == 4;
+}
+
+test "a frame the surface did not take is drawn again, not skipped" {
+	const platform = new Surfaces();
+	const views = new Views(platform);
+	views.register((): void => {}, (): void => { if (!views.skip()) { views.present(); } });
+	const view = views.create(1, 10, 10, 1.0);
+	platform.taken = false;
+	views.frame(view);
+	views.frame(view);
+	assert platform.presents == 2;
+	platform.taken = true;
+	views.frame(view);
+	views.frame(view);
+	assert platform.presents == 3;
 }

@@ -32,7 +32,7 @@ void *voidPlatformSurfaceCreate(const void *native, int w, int h);
 void voidPlatformSurfaceResize(void *surface, int w, int h);
 int voidPlatformSurfaceReady(void *surface);
 int voidPlatformSurfaceAcquire(void *surface);
-void voidPlatformSurfacePresent(void *surface);
+int voidPlatformSurfacePresent(void *surface);
 void voidPlatformSurfaceDestroy(void *surface);
 long long voidPlatformSurfaceNative(void *surface);
 
@@ -45,7 +45,7 @@ void voidDriverPresent(void);
 	void side##PlatformSurfaceResize(void *surface, int w, int h); \
 	int side##PlatformSurfaceReady(void *surface); \
 	int side##PlatformSurfaceAcquire(void *surface); \
-	void side##PlatformSurfacePresent(void *surface); \
+	int side##PlatformSurfacePresent(void *surface); \
 	void side##PlatformSurfaceDestroy(void *surface); \
 	void side##EmbedLoseContext(void); \
 	void side##EmbedDetach(void); \

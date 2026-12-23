@@ -288,6 +288,10 @@ JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurface
 	if (s_viewId == 0) {
 		s_window = ANativeWindow_fromSurface(e, surface);
 		if (!s_window) return JNI_FALSE;
+		if (ANativeWindow_getWidth(s_window) < 0) {
+			dropView();
+			return JNI_FALSE;
+		}
 		s_viewId = voidViewCreate((long long)(intptr_t)s_window, s_fbW, s_fbH, s_scale);
 	} else {
 		voidViewResize(s_viewId, s_fbW, s_fbH, s_scale);

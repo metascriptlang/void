@@ -88,7 +88,7 @@ class BrowserPlatform extends ViewsPlatform {
 		return true;
 	}
 
-	surfacePresent(slot: int32): void {}
+	surfacePresent(slot: int32): boolean { return true; }
 
 	surfaceDestroy(slot: int32): void {
 		surfaceClose(this.surfaceAt(slot));
