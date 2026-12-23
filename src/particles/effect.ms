@@ -354,22 +354,24 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	// Each system's step hands its events to its children before they step, as dispatch does.
 	function stepEffectOnGpu(ref effect: EffectInstance, frame: FrameSteps): void {
+		let systems: Vec<ParticleSystem> = move effect.systems;
 		for (let k = 0; k < frame.count; k++) {
-			for (let s = 0; s < (effect.systems.length as int32); s++) {
-				const step: GpuStep = advanceForGpu(effect.systems[s], frame, k);
+			for (let s = 0; s < (systems.length as int32); s++) {
+				const step: GpuStep = advanceForGpu(systems[s], frame, k);
 				runGpuStep(step);
 				for (let l = 0; l < (effect.links.length as int32); l++) {
 					if (effect.links[l].parent != s) { continue; }
 					const child = effect.links[l].entry.system;
 					emitWithinGpu(
-						step.sim, effect.systems[child].gpuSim, effectLinks[effect.gpuLinks][l], effect.systems[s].stepIndex,
+						step.sim, systems[child].gpuSim, effectLinks[effect.gpuLinks][l], systems[s].stepIndex,
 					);
 				}
 			}
 		}
 		let playing: boolean = false;
-		for (let s = 0; s < (effect.systems.length as int32); s++) { playing = playing || effect.systems[s].playing; }
+		for (let s = 0; s < (systems.length as int32); s++) { playing = playing || systems[s].playing; }
 		effect.quiet = playing ? 0.0 : effect.quiet + frame.h * (frame.count as float64);
+		effect.systems = move systems;
 	}
 } else {
 	function linkGap(entry: SubEmitter, bursts: int32): string { return "the GPU target in a build with no compute backend"; }
