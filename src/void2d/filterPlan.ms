@@ -78,8 +78,7 @@ export function checkFilterChain(c: FilterChain): void {
 // The bounds the chain needs: each step can reach past the one before it.
 export function paddedBounds(b: Bounds2D, c: FilterChain): Bounds2D {
 	let out: Bounds2D = b;
-	for (let k: int32 = 0; k < (c.steps.length as int32); k++) {
-		const f: Filter = c.steps[k];
+	for (const f of c.steps) {
 		const past: float32 = f.radius + f.reach;
 		out = {
 			xMin: out.xMin - past, yMin: out.yMin - past,
