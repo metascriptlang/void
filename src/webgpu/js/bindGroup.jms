@@ -7,6 +7,7 @@ import {
 	GPU_UNIFORM_GROUP,
 } from "../types.ms";
 import { addressesBinding, entryBytes } from "../validate.ms";
+import { uniformEntryBytes } from "../validate/bindGroup.ms";
 import {
 	bufferRecords,
 	layoutRecords,
@@ -34,35 +35,32 @@ struct BindGroupSlot {
 
 export let bindGroups: Vec<BindGroupSlot> = [{ group: 0, native: NONE }];
 
-function uniformEntrySize(shader: int32, entry: GPUBindGroupEntry): int64 {
-	for (let uniformIndex = 0; uniformIndex <
-	shaders[shader].uniformCount; uniformIndex++) {
-		const binding = shaders[shader].uniforms[uniformIndex];
-		if (
-			addressesBinding(
-				GPU_UNIFORM_GROUP,
-				entry.binding,
-				binding.binding,
-				BindingKind.Uniform,
-			)
-		) {
-			return entry.size == 0 ? binding.size as int64 : entry.size;
-		}
-	}
-	stop(
-		`bind group entry ${entry.binding} (Uniform) ` +
-			"is not a binding of the pipeline's shader",
-	);
-}
-
-function resourceIndex(shader: int32, group: int32, binding: int32): int32 {
+function storageViewDimension(shader: int32, group: int32, binding: int32): string | null {
 	for (let index = 0; index < shaders[shader].resourceCount; index++) {
 		const resource = shaders[shader].resources[index];
-		if (addressesBinding(group, binding, resource.binding, resource.kind)) {
-			return index;
+		if (
+			resource.kind == BindingKind.StorageTexture &&
+			addressesBinding(group, binding, resource.binding, resource.kind)
+		) {
+			return resource.viewDimension;
 		}
 	}
-	return -1;
+	return null;
+}
+
+function boundView(view: uint32, shader: int32, group: int32, binding: int32): Js {
+	const slot = views[viewRecords.slotIndex(view)];
+	const expected = storageViewDimension(shader, group, binding);
+	if (expected === null) {
+		return slot.binding;
+	}
+	if (slot.dimension != expected) {
+		stop(
+			`bind group entry ${binding}: the view dimension ${slot.dimension} ` +
+				`differs from the shader's ${expected}`,
+		);
+	}
+	return slot.native;
 }
 
 export function createBindGroup(
@@ -92,29 +90,12 @@ export function createBindGroup(
 			setNumber(range, "offset", num(entry.offset));
 			const size =
 				group == GPU_UNIFORM_GROUP
-					? uniformEntrySize(shader, entry)
+					? uniformEntryBytes(entry, shaderRecords.slots[shader])
 					: entryBytes(entry, bufferRecords.slots[bufferIndex].size);
 			setNumber(range, "size", num(size));
 			setObject(native, "resource", range);
 		} else if (entry.textureView.id != 0) {
-			const viewIndex = viewRecords.slotIndex(entry.textureView.id);
-			const resourceAt = resourceIndex(shader, group, entry.binding);
-			if (
-				resourceAt >= 0 &&
-				shaders[shader].resources[resourceAt].kind == BindingKind.StorageTexture
-			) {
-				const expected = shaders[shader].resources[resourceAt].viewDimension;
-				if (views[viewIndex].dimension != expected) {
-					stop(
-						`bind group entry ${entry.binding}: ` +
-							`the view dimension ${views[viewIndex].dimension} ` +
-							`differs from the shader's ${expected}`,
-					);
-				}
-				setObject(native, "resource", views[viewIndex].native);
-			} else {
-				setObject(native, "resource", views[viewIndex].binding);
-			}
+			setObject(native, "resource", boundView(entry.textureView.id, shader, group, entry.binding));
 		} else {
 			const samplerIndex = samplerRecords.slotIndex(entry.sampler.id);
 			setObject(native, "resource", samplers[samplerIndex].native);

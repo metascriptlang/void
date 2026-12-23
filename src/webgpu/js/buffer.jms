@@ -1,9 +1,10 @@
 import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage } from "../types.ms";
+import { hasFlag } from "../types/flags.ms";
 import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
 import { device, queue } from "./device";
 import { elementKind } from "./elementKind";
 import { Js, NONE, jsNew, labelled, num, padded, setNumber, typedElements } from "./native";
-import { has, stop } from "./stop";
+import { stop } from "./stop";
 
 struct BufferSlot {
 	native: Js;
@@ -17,7 +18,7 @@ export function createBuffer(
 ): void {
 	const usage = descriptor.usage;
 	if (
-		has(
+		hasFlag(
 			usage,
 			(GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.MAP_WRITE as int32),
 		)

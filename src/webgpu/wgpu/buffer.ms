@@ -1,6 +1,7 @@
 import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage, labelOf, labelText } from "../types.ms";
+import { hasFlag } from "../types/flags.ms";
 import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
-import { has, stop } from "./stop";
+import { stop } from "./stop";
 import { WgBufferImpl, wgCreateBuffer, wgReleaseBuffer, wgWriteBuffer } from "./wgpu.h";
 
 export const NO_BUFFER = null as unknown as Ptr<WgBufferImpl>;
@@ -13,7 +14,7 @@ export let buffers: Vec<BufferSlot> = [{}];
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
 	const usage = descriptor.usage;
-	if (has(usage, (GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.MAP_WRITE as int32))) {
+	if (hasFlag(usage, (GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.MAP_WRITE as int32))) {
 		stop("GPUBufferUsage MAP_READ and MAP_WRITE are not ported to wgpu: mapAsync completes in the browser's event loop and cannot block here without ASYNCIFY or JSPI");
 	}
 	const native = wgCreateBuffer(descriptor.size, usage, labelText(descriptor.label));

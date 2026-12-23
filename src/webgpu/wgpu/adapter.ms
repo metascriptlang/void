@@ -18,7 +18,7 @@ import { cachedCanvas } from "../validate.ms";
 import { Limit, WGPUFeatureName, checkMirroredConstants } from "./constants";
 import { formatInfo, hasFeature } from "./conv";
 import { stop, stopOnMember } from "./stop";
-import { wgAdapterIsFallback, wgLimit, wgSetup, wgShutdown } from "./wgpu.h";
+import { wgAdapterIsFallback, wgHasFeature, wgLimit, wgSetup, wgShutdown } from "./wgpu.h";
 
 @passC("--use-port=emdawnwebgpu");
 @passL("--use-port=emdawnwebgpu");

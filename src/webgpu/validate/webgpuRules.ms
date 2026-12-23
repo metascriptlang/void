@@ -36,11 +36,13 @@ export function storageFormatRefusal(format: GPUTextureFormat, member: string, f
 }
 
 export function textureUsageRefusal(texture: TextureRecord, features: GPUSupportedFeatures): string {
-	if (texture.sampleCount > 1 && hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
+	const storage = hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32);
+	if (texture.sampleCount > 1 && storage) {
 		return "a multisampled texture cannot be STORAGE_BINDING";
 	}
-	const attachment = hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
-	if (attachment && texture.format == "rg11b10ufloat" && !features.has("rg11b10ufloat-renderable")) {
+	const rendered = hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
+	const needsFeature = rendered && texture.format == "rg11b10ufloat";
+	if (needsFeature && !features.has("rg11b10ufloat-renderable")) {
 		return "rg11b10ufloat as RENDER_ATTACHMENT needs the device feature rg11b10ufloat-renderable, which this device was not created with";
 	}
 	return "";

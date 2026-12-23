@@ -12,13 +12,17 @@ import {
 	GPU_UNIFORM_GROUP,
 	labelOf,
 	labelText,
+	refuse,
 } from "../types.ms";
 import {
+	cachedFeatures,
 	checkedComputeModule,
 	checkedRenderModule,
 	colorWriteBits,
 	stencil8Mask,
 } from "../validate.ms";
+import { entryPoint } from "../validate/shader.ms";
+import { float32BlendRefusal } from "../validate/webgpuRules.ms";
 import { pipelineRecords, put, shaderRecords, slotIndex, vacate } from "../pool.ms";
 import {
 	PL_BUFFERS,
@@ -42,8 +46,6 @@ import {
 	PL_TARGET_STRIDE,
 	PL_TOPOLOGY,
 	PL_UNCLIPPED_DEPTH,
-	WGPUFeatureName,
-	WGPUTextureFormat,
 } from "./constants";
 import {
 	blendFactor,
@@ -53,14 +55,13 @@ import {
 	destinationFactor,
 	formatInfo,
 	frontFace,
-	hasFeature,
 	indexFormat,
 	primitiveTopology,
 	stencilOperation,
 	stepMode,
 	vertexFormat,
 } from "./conv";
-import { entryPoint, shaders } from "./shader";
+import { shaders } from "./shader";
 import { stop, stopOnMember } from "./stop";
 import {
 	WgPipelineImpl,
@@ -186,10 +187,7 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor, state: in
 		const member = `fragment.targets[${i}].format`;
 		const info = formatInfo(format, member);
 		if (info.depth) { stopOnMember(member, format); }
-		const float32 = info.native == WGPUTextureFormat.R32Float || info.native == WGPUTextureFormat.RG32Float || info.native == WGPUTextureFormat.RGBA32Float;
-		if (float32 && descriptor.fragment.targets[i].blendEnabled && !hasFeature(WGPUFeatureName.Float32Blendable)) {
-			stop(`fragment.targets[${i}] blends a ${format} target, which needs the device feature float32-blendable`);
-		}
+		refuse(float32BlendRefusal(descriptor.fragment.targets[i], i, cachedFeatures()));
 		const color: GPUBlendComponent = descriptor.fragment.targets[i].blend.color;
 		const alpha: GPUBlendComponent = descriptor.fragment.targets[i].blend.alpha;
 		const writeMask = descriptor.fragment.targets[i].writeMask;

@@ -9,11 +9,15 @@ import {
 	GPUTextureView,
 	GPUTextureViewDescriptor,
 	TextureFormatFacts,
-	checkedTexelWritePitch,
+	refuse,
 } from "../types.ms";
+import { hasFlag } from "../types/flags.ms";
+import { cachedFeatures } from "../validate.ms";
+import { checkedTextureWrite } from "../validate/copy.ms";
+import { storageFormatRefusal, textureUsageRefusal } from "../validate/webgpuRules.ms";
 import { TextureRecord, ViewRecord, put, slotIndex, textureRecords, vacate } from "../pool.ms";
 import { formatInfo, viewDimensionOf } from "./conv";
-import { device, hasFeature, queue } from "./device";
+import { device, queue } from "./device";
 import { elementKind } from "./elementKind";
 import {
 	Js,
@@ -28,7 +32,7 @@ import {
 	toJs,
 	typedElements,
 } from "./native";
-import { has, stop, stopOnMember } from "./stop";
+import { stop, stopOnMember } from "./stop";
 
 struct TextureSlot {
 	info: TextureFormatFacts;
@@ -65,22 +69,10 @@ export function createTexture(
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
 	}
 	const usage = texture.usage;
-	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
+	if (hasFlag(usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
 		storageFormatOf(descriptor.format, "GPUTextureDescriptor.format");
 	}
-	if (sampleCount > 1 && has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
-		stop("a multisampled texture cannot be STORAGE_BINDING");
-	}
-	if (
-		has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32) &&
-		descriptor.format == "rg11b10ufloat" &&
-		!hasFeature("rg11b10ufloat-renderable")
-	) {
-		stop(
-			"rg11b10ufloat as RENDER_ATTACHMENT needs the device feature " +
-				"rg11b10ufloat-renderable, which this device was not created with",
-		);
-	}
+	refuse(textureUsageRefusal(texture, cachedFeatures()));
 	const native = jsNew();
 	setObject(
 		native,
@@ -111,28 +103,14 @@ export function writeTexture<T>(
 ): void {
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof (T) as int64);
-	const record = textureRecords.slots[index];
-	if (!has(record.usage, GPUTextureUsage.COPY_DST as int32)) {
-		stop(
-			`writeTexture on GPUTexture ${destination.texture.id}, created without COPY_DST`,
-		);
-	}
-	const mip = destination.mipLevel;
-	const depth =
-		record.volume && mip >= 0 && mip < record.mipLevels
-			? Math.max(1, record.layers >> mip)
-			: record.layers;
-	const bytesPerRow = checkedTexelWritePitch(
-		record.width,
-		record.height,
-		record.mipLevels,
-		depth,
-		textures[index].info.blockBytes,
-		textures[index].info.blockSide,
-		bytes,
+	const info = textures[index].info;
+	const bytesPerRow = checkedTextureWrite(
 		destination,
+		bytes,
 		layout,
 		size,
+		info.blockBytes,
+		info.blockSide,
 	);
 	if (data.length == 0) {
 		return;
@@ -143,7 +121,7 @@ export function writeTexture<T>(
 	setNumber(
 		shape,
 		"rowsPerImage",
-		layout.rowsPerImage == 0 ? size.height / textures[index].info.blockSide : layout.rowsPerImage,
+		layout.rowsPerImage == 0 ? size.height / info.blockSide : layout.rowsPerImage,
 	);
 	queue.writeTexture(
 		destination.toJs(index),
@@ -169,7 +147,7 @@ export function createView(
 	const created = textures[textureIndex].native.createView(native);
 	let binding = NONE;
 	const usage = textureRecords.slots[textureIndex].usage;
-	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
+	if (hasFlag(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
 		binding = created;
 		if (textures[textureIndex].info.stencil) {
 			setText(native, "aspect", "depth-only");
@@ -188,15 +166,6 @@ export function destroyView(view: GPUTextureView): void {
 	vacate(views, view.id);
 }
 
-function storageCapable(format: string): boolean {
-	return match (format) {
-		"bgra8unorm" => hasFeature("bgra8unorm-storage"),
-		"rgba8unorm" | "rgba8uint" | "rgba8sint" | "rgba16uint" | "rgba16float" => true,
-		"r32uint" | "r32float" | "rg32float" | "rgba32float" => true,
-		_ => false,
-	};
-}
-
 export function storageFormatOf(
 	format: GPUTextureFormat | null,
 	member: string,
@@ -204,15 +173,9 @@ export function storageFormatOf(
 	if (format == null) {
 		stop(`${member} is required for a storage-texture binding`);
 	}
-	const name: string = format;
 	formatInfo(format, member);
-	if (!storageCapable(name)) {
-		stop(
-			`${member} '${name}' is not a WebGPU storage texture format ` +
-				"(bgra8unorm needs the device feature bgra8unorm-storage)",
-		);
-	}
-	return name;
+	refuse(storageFormatRefusal(format, member, cachedFeatures()));
+	return format;
 }
 
 export function toJs(this info: GPUTexelCopyTextureInfo, index: int32): Js {

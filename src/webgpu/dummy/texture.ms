@@ -20,7 +20,8 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	if (dimension != null && dimension != "2d" && dimension != "3d") { stopOnMember("GPUTextureDescriptor.dimension", dimension); }
 	const sampleCount = texture.sampleCount;
 	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`); }
-	if (hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32) && (sampleCount != 1 || info.depth)) {
+	const storage = hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32);
+	if (storage && (sampleCount != 1 || info.depth)) {
 		stop("GPUTextureUsage.STORAGE_BINDING takes a single-sample colour texture");
 	}
 }

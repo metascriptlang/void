@@ -3,8 +3,6 @@ import {
 	GPUShaderBinding,
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
-	GPUShaderStage,
-	GPUTextureFormat,
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_SHADER_BINDINGS,
 	GPU_MAX_UNIFORM_BLOCKS,
@@ -13,17 +11,14 @@ import {
 	bindingKind,
 	labelOf,
 	labelText,
+	refuse,
 	stopOnUnportedShaderBindings,
 	stopOnUnportedShaderBytecode,
 } from "../types.ms";
+import { entryPoint } from "../validate/shader.ms";
+import { wgslBindingRefusal } from "../validate/webgpuRules.ms";
 import { put, shaderRecords, slotIndex, vacate } from "../pool.ms";
-import {
-	LAYOUT_STRIDE,
-	LayoutKind,
-	WGPUBufferBindingType,
-	WGPUStorageTextureAccess,
-	WGPUTextureViewDimension,
-} from "./constants";
+import { LAYOUT_STRIDE, LayoutKind, WGPUTextureViewDimension } from "./constants";
 import {
 	bindingViewDimension,
 	sampleType,
@@ -42,9 +37,6 @@ import {
 	wgReleaseModule,
 } from "./wgpu.h";
 
-const MAX_UNIFORM_WGSL_BINDING = 16;
-const MAX_RESOURCE_WGSL_BINDING = 128;
-
 struct ShaderBinding {
 	binding: int32;
 	kind: BindingKind;
@@ -52,8 +44,6 @@ struct ShaderBinding {
 	bindingType: int32;
 	viewDimension: WGPUTextureViewDimension;
 	storageFormat: int32;
-	size: int32;
-	format: GPUTextureFormat | null;
 }
 
 struct ShaderSlot {
@@ -82,8 +72,6 @@ function bindingType(binding: GPUShaderBinding, kind: BindingKind): int32 {
 	};
 }
 
-export function entryPoint(name: string): string { return name == "" ? "main" : name; }
-
 function createModule(code: string, label: string | null): Ptr<WgModuleImpl> {
 	const module = wgCreateModule(code, labelText(label));
 	if (module == null) { stop(`wgpuDeviceCreateShaderModule failed for ${labelOf(label)}`); }
@@ -95,21 +83,21 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	stopOnUnportedShaderBytecode("wgpu", descriptor);
 	const compute = descriptor.computeCode != "";
 	let slot: ShaderSlot = {};
-	for (let i = 0; i < descriptor.bindings.length; i++) {
-		const kindName = descriptor.bindings[i].kind;
+	for (const source of descriptor.bindings) {
+		const kindName = source.kind;
 		if (kindName == null) { continue; }
 		const kind = bindingKind(kindName, "wgpu");
 		const native: ShaderBinding = {
-			binding: descriptor.bindings[i].binding,
+			binding: source.binding,
 			kind: kind,
-			visibility: descriptor.bindings[i].visibility,
-			bindingType: bindingType(descriptor.bindings[i], kind),
-			viewDimension: bindingViewDimension(descriptor.bindings[i].viewDimension ?? ""),
-			storageFormat: kind == BindingKind.StorageTexture ? storageFormatOf(descriptor.bindings[i].storageFormat, "GPUShaderBinding.storageFormat") as int32 : 0,
-			size: descriptor.bindings[i].size,
-			format: descriptor.bindings[i].storageFormat,
+			visibility: source.visibility,
+			bindingType: bindingType(source, kind),
+			viewDimension: bindingViewDimension(source.viewDimension ?? ""),
+			storageFormat: kind == BindingKind.StorageTexture
+				? storageFormatOf(source.storageFormat, "GPUShaderBinding.storageFormat") as int32
+				: 0,
 		};
-		checkBinding(native, descriptor.bindings[i].group);
+		refuse(wgslBindingRefusal(source, kind));
 		if (kind == BindingKind.Uniform) {
 			slot.uniforms[slot.uniformCount] = native;
 			slot.uniformCount += 1;
@@ -130,68 +118,36 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		slot.vertexEntry = entryPoint(descriptor.vertexEntryPoint);
 		slot.fragmentEntry = entryPoint(descriptor.fragmentEntryPoint);
 	}
-	const uniformEntries = new Array<int32>(GPU_MAX_SHADER_BINDINGS * LAYOUT_STRIDE);
-	for (let u = 0; u < slot.uniformCount; u++) {
-		const binding = slot.uniforms[u];
-		packLayoutEntry(uniformEntries, u, binding.binding, binding.visibility, LayoutKind.Uniform, 0, WGPUTextureViewDimension.TwoD, 0);
-	}
-	slot.groupLayouts[GPU_UNIFORM_GROUP] = wgCreateLayout(uniformEntries[0], slot.uniformCount, labelText(descriptor.label));
-	const resourceEntries = new Array<int32>(GPU_MAX_SHADER_BINDINGS * LAYOUT_STRIDE);
-	for (let r = 0; r < slot.resourceCount; r++) {
-		const binding = slot.resources[r];
-		const layoutKind = match (binding.kind) {
-			BindingKind.Texture => LayoutKind.Texture,
-			BindingKind.Sampler => LayoutKind.Sampler,
-			BindingKind.StorageBuffer => LayoutKind.StorageBuffer,
-			BindingKind.StorageTexture => LayoutKind.StorageTexture,
-			BindingKind.Uniform => LayoutKind.Uniform,
-		};
-		packLayoutEntry(resourceEntries, r, binding.binding, binding.visibility, layoutKind, binding.bindingType, binding.viewDimension, binding.storageFormat);
-	}
-	slot.groupLayouts[GPU_RESOURCE_GROUP] = wgCreateLayout(resourceEntries[0], slot.resourceCount, labelText(descriptor.label));
-	const uniformLayout = slot.groupLayouts[GPU_UNIFORM_GROUP];
-	if (uniformLayout == null || slot.groupLayouts[GPU_RESOURCE_GROUP] == null) {
-		stop(`wgpuDeviceCreateBindGroupLayout failed for ${labelOf(descriptor.label)}`);
-	}
+	slot.groupLayouts[GPU_UNIFORM_GROUP] = createLayout(slot.uniforms, slot.uniformCount, descriptor.label);
+	slot.groupLayouts[GPU_RESOURCE_GROUP] = createLayout(slot.resources, slot.resourceCount, descriptor.label);
 	put(shaders, id, slot);
 }
 
-function packLayoutEntry(
-	entries: int32[],
-	index: int32,
-	binding: int32,
-	visibility: int32,
-	kind: LayoutKind,
-	bindingType: int32,
-	viewDimension: WGPUTextureViewDimension,
-	storageFormat: int32,
-): void {
-	const at = index * LAYOUT_STRIDE;
-	entries[at] = binding;
-	entries[at + 1] = visibility;
-	entries[at + 2] = kind as int32;
-	entries[at + 3] = bindingType;
-	entries[at + 4] = viewDimension as int32;
-	entries[at + 5] = storageFormat;
+function createLayout(bindings: Readonly<Span<ShaderBinding>>, count: int32, label: string | null): Ptr<WgLayoutImpl> {
+	const entries = new Array<int32>(GPU_MAX_SHADER_BINDINGS * LAYOUT_STRIDE);
+	for (let i = 0; i < count; i++) { packLayoutEntry(entries, i * LAYOUT_STRIDE, bindings[i]); }
+	const layout = wgCreateLayout(entries[0], count, labelText(label));
+	if (layout == null) { stop(`wgpuDeviceCreateBindGroupLayout failed for ${labelOf(label)}`); }
+	return layout;
 }
 
-@noinline function checkBinding(native: ShaderBinding, group: int32): void {
-	const uniform = native.kind == BindingKind.Uniform;
-	const kind = native.kind.toString();
-	const limit = uniform ? MAX_UNIFORM_WGSL_BINDING : MAX_RESOURCE_WGSL_BINDING;
-	if (native.binding < 0 || native.binding >= limit) {
-		const last = limit - 1;
-		const binding = native.binding;
-		stop(`shader binding ${binding} is outside the WGSL group ${group} range 0..${last}`);
-	}
-	const writable = (native.kind == BindingKind.StorageBuffer && native.bindingType == (WGPUBufferBindingType.Storage as int32))
-		|| (native.kind == BindingKind.StorageTexture && native.bindingType != (WGPUStorageTextureAccess.ReadOnly as int32));
-	if (writable && (native.visibility & (GPUShaderStage.VERTEX as int32)) != 0) {
-		stop(`shader binding ${native.binding} is writable storage in the vertex stage, which WebGPU does not allow`);
-	}
-	if (native.kind == BindingKind.StorageTexture && (native.viewDimension == WGPUTextureViewDimension.Cube || native.viewDimension == WGPUTextureViewDimension.CubeArray)) {
-		stop(`shader binding ${native.binding} is a storage texture with a cube viewDimension, which WebGPU does not allow`);
-	}
+function packLayoutEntry(entries: int32[], at: int32, binding: ShaderBinding): void {
+	entries[at] = binding.binding;
+	entries[at + 1] = binding.visibility;
+	entries[at + 2] = layoutKind(binding.kind) as int32;
+	entries[at + 3] = binding.bindingType;
+	entries[at + 4] = binding.viewDimension as int32;
+	entries[at + 5] = binding.storageFormat;
+}
+
+function layoutKind(kind: BindingKind): LayoutKind {
+	return match (kind) {
+		BindingKind.Uniform => LayoutKind.Uniform,
+		BindingKind.Texture => LayoutKind.Texture,
+		BindingKind.Sampler => LayoutKind.Sampler,
+		BindingKind.StorageBuffer => LayoutKind.StorageBuffer,
+		BindingKind.StorageTexture => LayoutKind.StorageTexture,
+	};
 }
 
 export function destroyShaderModule(module: GPUShaderModule): void {

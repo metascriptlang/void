@@ -7,15 +7,19 @@ import {
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
+	refuse,
 	topologyNative,
 	vertexFormatNative,
 } from "../types.ms";
 import {
+	cachedFeatures,
 	checkedComputeModule,
 	checkedRenderModule,
 	colorWriteBits,
 	stencil8Mask,
 } from "../validate.ms";
+import { entryPoint } from "../validate/shader.ms";
+import { float32BlendRefusal } from "../validate/webgpuRules.ms";
 import { put, shaderRecords, slotIndex, vacate } from "../pool.ms";
 import {
 	TOPOLOGIES,
@@ -28,11 +32,10 @@ import {
 	formatInfo,
 	frontFace,
 	indexFormat,
-	isFloat32Format,
 	stencilOperation,
 	stepMode,
 } from "./conv";
-import { device, hasFeature } from "./device";
+import { device } from "./device";
 import {
 	Js,
 	NONE,
@@ -44,8 +47,8 @@ import {
 	setObject,
 	setText,
 } from "./native";
-import { ShaderSlot, entryPoint, shaders } from "./shader";
-import { stop, stopOnMember } from "./stop";
+import { ShaderSlot, shaders } from "./shader";
+import { stopOnMember } from "./stop";
 
 struct PipelineSlot {
 	shader: uint32;
@@ -178,16 +181,7 @@ function colorTargets(this descriptor: GPURenderPipelineDescriptor): Js {
 		if (info.depth) {
 			stopOnMember(member, format);
 		}
-		if (
-			isFloat32Format(format) &&
-			target.blendEnabled &&
-			!hasFeature("float32-blendable")
-		) {
-			stop(
-				`fragment.targets[${i}] blends a ${format} target, ` +
-					"which needs the device feature float32-blendable",
-			);
-		}
+		refuse(float32BlendRefusal(target, i, cachedFeatures()));
 		const native = jsNew();
 		setText(native, "format", format);
 		setNumber(native, "writeMask", colorWriteBits(target.writeMask));

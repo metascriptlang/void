@@ -3,12 +3,14 @@ import {
 	GPUShaderBinding,
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
-	GPUShaderStage,
 	GPU_MAX_SHADER_BINDINGS,
 	bindingKind,
+	refuse,
 	stopOnUnportedShaderBindings,
 	stopOnUnportedShaderBytecode,
 } from "../types.ms";
+import { entryPoint } from "../validate/shader.ms";
+import { wgslBindingRefusal } from "../validate/webgpuRules.ms";
 import { put, vacate } from "../pool.ms";
 import {
 	bindingViewDimension,
@@ -39,8 +41,6 @@ struct ShaderBinding {
 	bindingType: string;
 	viewDimension: string;
 	storageFormat: string;
-	size: int32;
-	writable: boolean;
 }
 
 export struct ShaderSlot {
@@ -73,10 +73,6 @@ export let shaders: Vec<ShaderSlot> = [
 	},
 ];
 
-export function entryPoint(name: string): string {
-	return name == "" ? "main" : name;
-}
-
 function createModule(code: string, label: string | null): Js {
 	const native = jsNew();
 	setText(native, "code", code);
@@ -94,41 +90,6 @@ function bindingType(
 		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? ""),
 		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? ""),
 	};
-}
-
-const MAX_UNIFORM_WGSL_BINDING = 16;
-const MAX_RESOURCE_WGSL_BINDING = 128;
-
-@noinline
-function checkBinding(this binding: ShaderBinding, group: int32): void {
-	const limit =
-		binding.kind == BindingKind.Uniform
-			? MAX_UNIFORM_WGSL_BINDING
-			: MAX_RESOURCE_WGSL_BINDING;
-	if (binding.binding < 0 || binding.binding >= limit) {
-		const last = limit - 1;
-		stop(
-			`shader binding ${binding.binding} is outside the WGSL group ${group} ` +
-				`range 0..${last}`,
-		);
-	}
-	if (
-		binding.writable &&
-		(binding.visibility & (GPUShaderStage.VERTEX as int32)) != 0
-	) {
-		stop(
-			`shader binding ${binding.binding} is writable storage in the vertex stage, ` +
-				"which WebGPU does not allow",
-		);
-	}
-	const cube =
-		binding.viewDimension == "cube" || binding.viewDimension == "cube-array";
-	if (binding.kind == BindingKind.StorageTexture && cube) {
-		stop(
-			`shader binding ${binding.binding} is a storage texture with a cube viewDimension, ` +
-				"which WebGPU does not allow",
-		);
-	}
 }
 
 function layoutEntry(this binding: ShaderBinding): Js {
@@ -202,12 +163,11 @@ export function createShaderModule(
 			continue;
 		}
 		const kind = bindingKind(kindName, "js");
-		const type = source.bindingType(kind);
 		const native: ShaderBinding = {
 			binding: source.binding,
 			kind: kind,
 			visibility: source.visibility,
-			bindingType: type,
+			bindingType: source.bindingType(kind),
 			viewDimension: bindingViewDimension(source.viewDimension ?? ""),
 			storageFormat:
 				kind == BindingKind.StorageTexture
@@ -216,12 +176,8 @@ export function createShaderModule(
 							"GPUShaderBinding.storageFormat",
 						)
 					: "",
-			size: source.size,
-			writable:
-				(kind == BindingKind.StorageBuffer && type == "storage") ||
-				(kind == BindingKind.StorageTexture && type != "read-only"),
 		};
-		native.checkBinding(source.group);
+		refuse(wgslBindingRefusal(source, kind));
 		if (kind == BindingKind.Uniform) {
 			slot.uniforms[slot.uniformCount] = native;
 			slot.uniformCount += 1;

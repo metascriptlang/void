@@ -62,7 +62,16 @@ export function checkedTextureWrite(
 	const halves = texture.volume && mip >= 0 && mip < texture.mipLevels;
 	const layers = halves ? Math.max(1, texture.layers >> mip) : texture.layers;
 	return checkedTexelWritePitch(
-		texture.width, texture.height, texture.mipLevels, layers, blockBytes, blockSide, dataBytes, destination, layout, size,
+		texture.width,
+		texture.height,
+		texture.mipLevels,
+		layers,
+		blockBytes,
+		blockSide,
+		dataBytes,
+		destination,
+		layout,
+		size,
 	);
 }
 
