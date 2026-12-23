@@ -1,5 +1,5 @@
 import { MotionValue, numberValue } from "pulse/src/document";
-import { Quat, eulerQuat } from "../../math/math3d";
+import { Quat, Vec3, eulerQuat } from "../../math/math3d";
 import { NodeId3D, Scene3D, Transform3D, liveRow, setLocal } from "../../void3d/scene";
 import { fail, numberOf, uniformScale } from "./values";
 
@@ -21,23 +21,23 @@ export enum ObjectProperty {
 }
 
 export function objectProperty(slot: string, name: string): ObjectProperty {
-	switch (name) {
-		case "x": return ObjectProperty.X;
-		case "y": return ObjectProperty.Y;
-		case "z": return ObjectProperty.Z;
-		case "rotationX": return ObjectProperty.RotationX;
-		case "rotationY": return ObjectProperty.RotationY;
-		case "rotationZ": return ObjectProperty.RotationZ;
-		case "scale": return ObjectProperty.Scale;
-		case "scaleX": return ObjectProperty.ScaleX;
-		case "scaleY": return ObjectProperty.ScaleY;
-		case "scaleZ": return ObjectProperty.ScaleZ;
-		case "quatX": return ObjectProperty.QuatX;
-		case "quatY": return ObjectProperty.QuatY;
-		case "quatZ": return ObjectProperty.QuatZ;
-		case "quatW": return ObjectProperty.QuatW;
-		default: fail(slot + "." + name + " is not a Void 3D object property");
-	}
+	return match (name) {
+		"x" => ObjectProperty.X,
+		"y" => ObjectProperty.Y,
+		"z" => ObjectProperty.Z,
+		"rotationX" => ObjectProperty.RotationX,
+		"rotationY" => ObjectProperty.RotationY,
+		"rotationZ" => ObjectProperty.RotationZ,
+		"scale" => ObjectProperty.Scale,
+		"scaleX" => ObjectProperty.ScaleX,
+		"scaleY" => ObjectProperty.ScaleY,
+		"scaleZ" => ObjectProperty.ScaleZ,
+		"quatX" => ObjectProperty.QuatX,
+		"quatY" => ObjectProperty.QuatY,
+		"quatZ" => ObjectProperty.QuatZ,
+		"quatW" => ObjectProperty.QuatW,
+		_ => fail(slot + "." + name + " is not a Void 3D object property"),
+	};
 }
 
 struct Euler {
@@ -130,44 +130,54 @@ function rotateQuat(b: ObjectBinding, t: Transform3D, raw: Quat): void {
 	setLocal(b.scene, b.id, { ...t, rotation: r.rawWritten });
 }
 
+function moveTo(b: ObjectBinding, t: Transform3D, position: Vec3): void {
+	setLocal(b.scene, b.id, { ...t, position: position });
+}
+
+function resize(b: ObjectBinding, t: Transform3D, scale: Vec3): void {
+	setLocal(b.scene, b.id, { ...t, scale: scale });
+}
+
 export function writeObject(b: ObjectBinding, value: MotionValue): void {
 	const v = numberOf(b.slot, b.name, value);
 	if (!b.scene.isLive(b.id)) { return; }
 	const t = current(b);
-	switch (b.property) {
-		case ObjectProperty.X: setLocal(b.scene, b.id, { ...t, position: { ...t.position, x: v } }); break;
-		case ObjectProperty.Y: setLocal(b.scene, b.id, { ...t, position: { ...t.position, y: v } }); break;
-		case ObjectProperty.Z: setLocal(b.scene, b.id, { ...t, position: { ...t.position, z: v } }); break;
-		case ObjectProperty.RotationX: rotate(b, t, { ...b.rotation.held(t.rotation), x: v }); break;
-		case ObjectProperty.RotationY: rotate(b, t, { ...b.rotation.held(t.rotation), y: v }); break;
-		case ObjectProperty.RotationZ: rotate(b, t, { ...b.rotation.held(t.rotation), z: v }); break;
-		case ObjectProperty.QuatX: rotateQuat(b, t, { ...b.rotation.components(t.rotation), x: v }); break;
-		case ObjectProperty.QuatY: rotateQuat(b, t, { ...b.rotation.components(t.rotation), y: v }); break;
-		case ObjectProperty.QuatZ: rotateQuat(b, t, { ...b.rotation.components(t.rotation), z: v }); break;
-		case ObjectProperty.QuatW: rotateQuat(b, t, { ...b.rotation.components(t.rotation), w: v }); break;
-		case ObjectProperty.Scale: setLocal(b.scene, b.id, { ...t, scale: { x: v, y: v, z: v } }); break;
-		case ObjectProperty.ScaleX: setLocal(b.scene, b.id, { ...t, scale: { ...t.scale, x: v } }); break;
-		case ObjectProperty.ScaleY: setLocal(b.scene, b.id, { ...t, scale: { ...t.scale, y: v } }); break;
-		case ObjectProperty.ScaleZ: setLocal(b.scene, b.id, { ...t, scale: { ...t.scale, z: v } }); break;
+	const turn = t.rotation;
+	match (b.property) {
+		ObjectProperty.X => { moveTo(b, t, { ...t.position, x: v }); },
+		ObjectProperty.Y => { moveTo(b, t, { ...t.position, y: v }); },
+		ObjectProperty.Z => { moveTo(b, t, { ...t.position, z: v }); },
+		ObjectProperty.RotationX => { rotate(b, t, { ...b.rotation.held(turn), x: v }); },
+		ObjectProperty.RotationY => { rotate(b, t, { ...b.rotation.held(turn), y: v }); },
+		ObjectProperty.RotationZ => { rotate(b, t, { ...b.rotation.held(turn), z: v }); },
+		ObjectProperty.QuatX => { rotateQuat(b, t, { ...b.rotation.components(turn), x: v }); },
+		ObjectProperty.QuatY => { rotateQuat(b, t, { ...b.rotation.components(turn), y: v }); },
+		ObjectProperty.QuatZ => { rotateQuat(b, t, { ...b.rotation.components(turn), z: v }); },
+		ObjectProperty.QuatW => { rotateQuat(b, t, { ...b.rotation.components(turn), w: v }); },
+		ObjectProperty.Scale => { resize(b, t, { x: v, y: v, z: v }); },
+		ObjectProperty.ScaleX => { resize(b, t, { ...t.scale, x: v }); },
+		ObjectProperty.ScaleY => { resize(b, t, { ...t.scale, y: v }); },
+		ObjectProperty.ScaleZ => { resize(b, t, { ...t.scale, z: v }); },
 	}
 }
 
 export function readObject(b: ObjectBinding): MotionValue {
 	const t = current(b);
-	switch (b.property) {
-		case ObjectProperty.X: return numberValue(t.position.x);
-		case ObjectProperty.Y: return numberValue(t.position.y);
-		case ObjectProperty.Z: return numberValue(t.position.z);
-		case ObjectProperty.RotationX: return numberValue(b.rotation.held(t.rotation).x);
-		case ObjectProperty.RotationY: return numberValue(b.rotation.held(t.rotation).y);
-		case ObjectProperty.RotationZ: return numberValue(b.rotation.held(t.rotation).z);
-		case ObjectProperty.QuatX: return numberValue(b.rotation.components(t.rotation).x);
-		case ObjectProperty.QuatY: return numberValue(b.rotation.components(t.rotation).y);
-		case ObjectProperty.QuatZ: return numberValue(b.rotation.components(t.rotation).z);
-		case ObjectProperty.QuatW: return numberValue(b.rotation.components(t.rotation).w);
-		case ObjectProperty.Scale: return numberValue(uniformScale(b.slot, [t.scale.x, t.scale.y, t.scale.z]));
-		case ObjectProperty.ScaleX: return numberValue(t.scale.x);
-		case ObjectProperty.ScaleY: return numberValue(t.scale.y);
-		case ObjectProperty.ScaleZ: return numberValue(t.scale.z);
-	}
+	return match (b.property) {
+		ObjectProperty.X => numberValue(t.position.x),
+		ObjectProperty.Y => numberValue(t.position.y),
+		ObjectProperty.Z => numberValue(t.position.z),
+		ObjectProperty.RotationX => numberValue(b.rotation.held(t.rotation).x),
+		ObjectProperty.RotationY => numberValue(b.rotation.held(t.rotation).y),
+		ObjectProperty.RotationZ => numberValue(b.rotation.held(t.rotation).z),
+		ObjectProperty.QuatX => numberValue(b.rotation.components(t.rotation).x),
+		ObjectProperty.QuatY => numberValue(b.rotation.components(t.rotation).y),
+		ObjectProperty.QuatZ => numberValue(b.rotation.components(t.rotation).z),
+		ObjectProperty.QuatW => numberValue(b.rotation.components(t.rotation).w),
+		ObjectProperty.Scale =>
+			numberValue(uniformScale(b.slot, [t.scale.x, t.scale.y, t.scale.z])),
+		ObjectProperty.ScaleX => numberValue(t.scale.x),
+		ObjectProperty.ScaleY => numberValue(t.scale.y),
+		ObjectProperty.ScaleZ => numberValue(t.scale.z),
+	};
 }
