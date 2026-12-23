@@ -267,9 +267,11 @@ int32_t vulkanCmdPopLabel(void);
 int32_t vulkanCmdInsertLabel(const char *label);
 uint32_t vulkanTimestampValidBits(void);
 float vulkanTimestampPeriod(void);
-int32_t vulkanQueryPoolCreate(uint32_t count, uint64_t *pool);
+int32_t vulkanQueryPoolCreate(uint32_t kind, uint32_t count, uint64_t *pool);
 void vulkanQueryPoolDestroy(uint64_t pool);
 int32_t vulkanCmdTimestamp(uint64_t pool, uint32_t index, uint32_t ending);
+int32_t vulkanCmdResetQuery(uint64_t pool, uint32_t index);
+int32_t vulkanCmdEmptyQuery(uint64_t pool, uint32_t index);
 int32_t vulkanCopyQueryResults(uint64_t pool, uint32_t first, uint32_t count, uint64_t target, uint64_t targetOffset);
 
 int32_t vulkanRenderPassCreate(const uint32_t *key, uint32_t words, uint64_t *renderPass);

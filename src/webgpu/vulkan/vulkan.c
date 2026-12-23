@@ -1741,9 +1741,9 @@ uint32_t vulkanTimestampValidBits(void) {
 
 float vulkanTimestampPeriod(void) { return s_vk.properties.limits.timestampPeriod; }
 
-int32_t vulkanQueryPoolCreate(uint32_t count, uint64_t *pool) {
+int32_t vulkanQueryPoolCreate(uint32_t kind, uint32_t count, uint64_t *pool) {
 	VkQueryPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
-	info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+	info.queryType = (VkQueryType)kind;
 	info.queryCount = count;
 	VkQueryPool fresh = VK_NULL_HANDLE;
 	VkResult result = vkd.vkCreateQueryPool(s_vk.device, &info, NULL, &fresh);
@@ -1763,6 +1763,14 @@ int32_t vulkanCmdTimestamp(uint64_t pool, uint32_t index, uint32_t ending) {
 	VkQueryPool native = HANDLE_IN(VkQueryPool, pool);
 	vkd.vkCmdResetQueryPool(commands, native, index, 1);
 	vkd.vkCmdWriteTimestamp(commands, ending ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, native, index);
+	return VULKAN_OK;
+}
+
+int32_t vulkanCmdResetQuery(uint64_t pool, uint32_t index) {
+	VkCommandBuffer commands = NULL;
+	int32_t status = recording("vulkanCmdResetQuery", &commands);
+	if (status != VULKAN_OK) return status;
+	vkd.vkCmdResetQueryPool(commands, HANDLE_IN(VkQueryPool, pool), index, 1);
 	return VULKAN_OK;
 }
 
@@ -2514,6 +2522,14 @@ int32_t vulkanCmdStencilReference(uint32_t reference) {
 	int32_t status = inPass("vulkanCmdStencilReference");
 	if (status != VULKAN_OK) return status;
 	vkd.vkCmdSetStencilReference(s_recording, VK_STENCIL_FACE_FRONT_AND_BACK, reference);
+	return VULKAN_OK;
+}
+
+int32_t vulkanCmdEmptyQuery(uint64_t pool, uint32_t index) {
+	int32_t status = inPass("vulkanCmdEmptyQuery");
+	if (status != VULKAN_OK) return status;
+	vkd.vkCmdBeginQuery(s_recording, HANDLE_IN(VkQueryPool, pool), index, 0);
+	vkd.vkCmdEndQuery(s_recording, HANDLE_IN(VkQueryPool, pool), index);
 	return VULKAN_OK;
 }
 

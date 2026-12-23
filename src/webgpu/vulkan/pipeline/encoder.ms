@@ -67,6 +67,7 @@ export function setBindGroup(ref p: VulkanPipelines, index: int32): void {
 // Sets are bound at the draw or dispatch, against the pipeline current then, because WebGPU
 // lets setBindGroup come before setPipeline and Vulkan binds a set through a pipeline layout.
 function applyBindings(ref p: VulkanPipelines, ref r: VulkanResources): void {
+	p.bound.drew = true;
 	const pipeline = slotOf(boundFacts.pipeline);
 	const layout = p.pipelines[pipeline].layout;
 	const groups = pipelineRecords.slots[pipeline].groups;

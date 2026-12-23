@@ -21,7 +21,7 @@ import * as pass from "./pass";
 import * as pipelines from "./pipeline";
 import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFrames } from "./frame";
 import { closedBuffers, computeBuffer, frameAcquireSemaphore, frameAcquired, frameUsed } from "./queue";
-import { formatInfo } from "./conv";
+import { QUERY_TIMESTAMP, formatInfo } from "./conv";
 import {
 	KeptPipelines,
 	noKeptPipelines,
@@ -207,6 +207,8 @@ export function shutdown(): void {
 		if (pool != 0) { resources.retire(r, resources.RetiredKind.QueryPool, pool, resources.NO_ALLOCATION); }
 	}
 	queryPools = [0];
+	if (cache.work != 0) { resources.retire(r, resources.RetiredKind.QueryPool, cache.work, resources.NO_ALLOCATION); }
+	cache = pass.newRenderPassCache();
 	const closed = resources.closeResources(r);
 	r = resources.closedResources();
 	ring = newFrameRing(0);
@@ -300,6 +302,8 @@ export function submittedSerial(): uint64 { return r.commandQueue.submitted; }
 
 // The command buffers behind the one being recorded, not submitted yet.
 export function closedCommandBuffers(): int32 { return closedBuffers(r.commandQueue); }
+
+export function emptyPassWorked(): boolean { return cache.workSpent; }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.resolveView !== null) {
@@ -395,7 +399,7 @@ export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURende
 }
 
 export function endPass(): void {
-	pass.endRenderPass();
+	pass.endRenderPass(cache, p.bound.drew);
 	ran("endPass", resources.flushAhead(r));
 	endTimestamps();
 	resources.settle(r);
@@ -575,7 +579,7 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 	const kind: string = descriptor.type ?? "";
 	if (kind != "timestamp") { refuseOcclusion(); }
 	let pool: uint64 = 0;
-	commanded(vulkanQueryPoolCreate(descriptor.count as uint32, pool));
+	commanded(vulkanQueryPoolCreate(QUERY_TIMESTAMP, descriptor.count as uint32, pool));
 	put(queryPools, id, pool);
 }
 

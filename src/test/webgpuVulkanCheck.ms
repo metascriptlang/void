@@ -38,6 +38,7 @@ import { requestDevice } from "../webgpu/device.ms";
 import {
 	beginWindowFrame,
 	closedCommandBuffers,
+	emptyPassWorked,
 	endWindowFrame,
 	screenPassBegins,
 	submittedSerial,
@@ -332,6 +333,24 @@ test "a 4x multisampled target resolves into its single-sample resolve target" {
 	const pixels = drawTriangle(device, 4, 0);
 	assert pixel(pixels, 0, 0) == BLUE;
 	assert pixel(pixels, 32, 32) == RED;
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "a 4x pass that draws nothing resolves its clear colour and records the work a Qualcomm driver resolves for" {
+	const device = openDevice();
+	for (let i = 0; i < 2; i++) {
+		const resolved = colourTarget(device, 1);
+		const encoder = device.createCommandEncoder();
+		encoder.beginRenderPass(clearingPass(
+			colourTarget(device, 4).createView({ label: null }),
+			resolved.createView({ label: null }),
+		)).end();
+		assert emptyPassWorked();
+		device.queue.submit(encoder.finish());
+		assert pixel(readTexture(device, resolved), 32, 32) == BLUE;
+	}
+	assert pixel(drawTriangle(device, 4, 0), 32, 32) == RED;
+	assert !emptyPassWorked();
 	assert validationErrorsAfterClose(device) == 0;
 }
 

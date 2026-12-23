@@ -1,4 +1,13 @@
-import { vulkanCmdTurn, vulkanPassBegin, vulkanPassEnd, vulkanRenderPassCreate, vulkanRenderPassDestroy } from "./vulkan.h";
+import {
+	vulkanCmdEmptyQuery,
+	vulkanCmdResetQuery,
+	vulkanCmdTurn,
+	vulkanPassBegin,
+	vulkanPassEnd,
+	vulkanQueryPoolCreate,
+	vulkanRenderPassCreate,
+	vulkanRenderPassDestroy,
+} from "./vulkan.h";
 import {
 	ACCESS_COLOR_ATTACHMENT_READ,
 	ACCESS_COLOR_ATTACHMENT_WRITE,
@@ -8,6 +17,7 @@ import {
 	LAYOUT_COLOR_ATTACHMENT,
 	LAYOUT_DEPTH_STENCIL_ATTACHMENT,
 	LOAD_OP_DONT_CARE,
+	QUERY_OCCLUSION,
 	STAGE_COLOR_ATTACHMENT_OUTPUT,
 	STAGE_EARLY_FRAGMENT_TESTS,
 	STAGE_LATE_FRAGMENT_TESTS,
@@ -56,10 +66,13 @@ struct CachedPass {
 export struct RenderPassCache {
 	keys: Vec<uint32>;
 	passes: Vec<CachedPass>;
+	resolves: boolean;
+	work: uint64;
+	workSpent: boolean;
 }
 
 export function newRenderPassCache(): RenderPassCache {
-	return { keys: [], passes: [] };
+	return { keys: [], passes: [], resolves: false, work: 0, workSpent: false };
 }
 
 export function newPassKey(): Vec<uint32> {
@@ -150,6 +163,7 @@ struct PassAttachments {
 	key: Vec<uint32>;
 	views: Vec<uint64>;
 	clears: Vec<float32>;
+	resolves: boolean;
 }
 
 function writesColor(ref r: VulkanResources, texture: TextureNative, mip: int32): void {
@@ -205,6 +219,7 @@ function attachColor(
 		pass.views.push(r.views[slotOf(attachment.resolveTarget.id)].native);
 		writesColor(r, resolve, viewRecords.record(attachment.resolveTarget.id).baseMip);
 	}
+	if (resolveFormat != 0) { pass.resolves = true; }
 	colorKeyWords(
 		pass.key,
 		texture.info.native,
@@ -256,6 +271,18 @@ function attachDepth(
 	);
 }
 
+// A Qualcomm driver skips the resolve of a pass without work, so one that draws nothing runs an occlusion query
+// (Dawn, PhysicalDeviceVk.cpp:1071-1074, CommandBufferVk.cpp:2022-2030, DeviceVk.cpp:1423-1453 @da6952f30).
+function readyWork(ref cache: RenderPassCache): Result<void, ResourceError> {
+	if (cache.work == 0) {
+		try checked(vulkanQueryPoolCreate(QUERY_OCCLUSION, 1, cache.work));
+		cache.workSpent = true;
+	}
+	if (cache.workSpent) { try checked(vulkanCmdResetQuery(cache.work, 0)); }
+	cache.workSpent = false;
+	return Result.ok(null);
+}
+
 export function beginRenderPass(
 	ref r: VulkanResources,
 	ref cache: RenderPassCache,
@@ -263,7 +290,7 @@ export function beginRenderPass(
 	extent: GPUExtent3D,
 ): Result<void, ResourceError> {
 	settle(r);
-	let pass: PassAttachments = { key: newPassKey(), views: [], clears: [] };
+	let pass: PassAttachments = { key: newPassKey(), views: [], clears: [], resolves: false };
 	let colors: int32 = 0;
 	r.passTurn = UPRIGHT;
 	for (let i: int32 = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
@@ -284,6 +311,8 @@ export function beginRenderPass(
 	try flush(r);
 	const native = try renderPassFor(cache, pass.key);
 	try checked(passBuffer(r.commandQueue));
+	cache.resolves = pass.resolves;
+	if (pass.resolves) { try readyWork(cache); }
 	let framebuffer: uint64 = 0;
 	const sideways = quarterTurn(r.passTurn.degrees);
 	try checked(vulkanPassBegin(
@@ -304,6 +333,10 @@ export function beginRenderPass(
 	return Result.ok(null);
 }
 
-export function endRenderPass(): void {
+export function endRenderPass(ref cache: RenderPassCache, drew: boolean): void {
+	if (cache.resolves && !drew) {
+		if (vulkanCmdEmptyQuery(cache.work, 0) != VULKAN_OK) { stopOnVulkan(); }
+		cache.workSpent = true;
+	}
 	if (vulkanPassEnd() != VULKAN_OK) { stopOnVulkan(); }
 }

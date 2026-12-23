@@ -62,6 +62,8 @@ export const LAYOUT_PRESENT: int32 = 1000001002;
 export const LOAD_OP_LOAD: uint32 = 0;
 export const LOAD_OP_CLEAR: uint32 = 1;
 export const LOAD_OP_DONT_CARE: uint32 = 2;
+export const QUERY_OCCLUSION: uint32 = 0;
+export const QUERY_TIMESTAMP: uint32 = 2;
 export const STORE_OP_STORE: uint32 = 0;
 export const STORE_OP_DONT_CARE: uint32 = 1;
 

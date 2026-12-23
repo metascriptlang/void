@@ -58,6 +58,7 @@ export struct BindGroupNative {
 
 struct Bound {
 	compute: boolean;
+	drew: boolean;
 	appliedLayout: uint64;
 	dirty: boolean[GROUPS];
 }
