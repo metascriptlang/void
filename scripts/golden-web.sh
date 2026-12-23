@@ -16,7 +16,7 @@ set -e
 cd "$(dirname "$0")/.."
 MSC="${MSC:-msc}"
 . scripts/goldenDefines.sh
-PORT="${VOID_WEB_PORT:-8741}"
+. scripts/serveDir.sh
 OUT=out/web-golden
 mkdir -p "$OUT"
 
@@ -74,10 +74,7 @@ if [ "$COMPARE_ONLY" = 0 ]; then
 	fi
 	cp "tests/golden/web/$PAGE" "$SERVE/$PAGE"
 
-	( exec python scripts/serveDir.py "$PORT" "$SERVE" > /dev/null 2>&1 ) &
-	server=$!
-	trap 'kill "$server" 2>/dev/null || true' EXIT
-	sleep 2
+	serveDir "$SERVE" "$OUT/port"
 	LOG="out/golden-web-$CAPTURED-capture.log"
 	rm -f "$OUT/capture.status"
 	# shellcheck disable=SC2086

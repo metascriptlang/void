@@ -67,7 +67,7 @@ test('WebGL2 matrix registers wide LOD and posed skin shadow variants', () => {
 	const declarationStart = shell.indexOf('WEB_CHECKS="');
 	const declarationEnd = shell.indexOf('\n\n', declarationStart);
 	const loopStart = shell.indexOf('runs=""');
-	const loopEnd = shell.indexOf('\n\n(', loopStart);
+	const loopEnd = shell.indexOf('\n\nserveDir ', loopStart);
 	assert(declarationStart >= 0 && declarationEnd > declarationStart);
 	assert(loopStart >= 0 && loopEnd > loopStart);
 	const result = spawnSync('sh', ['-c', `set -e\nset -- --run\n` +

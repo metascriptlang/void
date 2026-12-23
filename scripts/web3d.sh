@@ -8,7 +8,7 @@
 #   sh scripts/web3d.sh --run      run what out/web3d already holds
 set -e
 cd "$(dirname "$0")/.."
-PORT="${VOID_WEB_PORT:-8751}"
+. scripts/serveDir.sh
 OUT=out/web3d
 mkdir -p out
 CHROME="${CHROME:-$(node scripts/chromePath.mjs)}"
@@ -119,10 +119,7 @@ else
 	echo "SKIP web3d physicalThree: no three.js $THREE_COMMIT at $THREE"
 fi
 
-( exec python scripts/serveDir.py "$PORT" "$OUT" > /dev/null 2>&1 ) &
-server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
-sleep 2
+serveDir "$OUT" "$OUT.port"
 runnerStatus=0
 node scripts/web3d.mjs "http://127.0.0.1:$PORT" $runs > "$OUT.log" 2>&1 || runnerStatus=$?
 cat "$OUT.log"

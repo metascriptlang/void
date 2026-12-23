@@ -12,7 +12,7 @@
 set -e
 cd "$(dirname "$0")/.."
 
-PORT="${VOID_WEB_PORT:-8731}"
+. scripts/serveDir.sh
 SHOTS=out/webshot
 CHROME="${CHROME:-$(node scripts/chromePath.mjs)}"
 
@@ -23,12 +23,7 @@ node --test scripts/webPresent.test.mjs > out/webPresent.test.log 2>&1 \
 	|| { echo "FAIL  web liveness: scripts/webPresent.test.mjs — see out/webPresent.test.log"; exit 1; }
 
 mkdir -p "$SHOTS"
-( exec python scripts/serveDir.py "$PORT" web >/dev/null 2>&1 ) &
-server=$!
-# Before the sleep, not after: a Ctrl-C in that window would otherwise leave the server
-# bound to the port and the next run would talk to the orphan.
-trap 'kill "$server" 2>/dev/null || true' EXIT
-sleep 2
+serveDir web "$SHOTS/port"
 
 # node on Windows does not read an MSYS-style path.
 chrome=$(cygpath -m "$CHROME" 2>/dev/null || echo "$CHROME")

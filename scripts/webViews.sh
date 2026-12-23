@@ -8,7 +8,7 @@
 #   sh scripts/webViews.sh --run    run what out/webViews already holds
 set -e
 cd "$(dirname "$0")/.."
-PORT="${VOID_WEB_PORT:-8761}"
+. scripts/serveDir.sh
 OUT=out/webViews
 CHROME="${CHROME:-$(node scripts/chromePath.mjs)}"
 export CHROME
@@ -43,8 +43,5 @@ if [ "${1:-}" != "--run" ]; then
 	rm -rf "$outside"
 fi
 
-( exec python scripts/serveDir.py "$PORT" "$OUT" > /dev/null 2>&1 ) &
-server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
-sleep 2
+serveDir "$OUT" "$OUT.port"
 node scripts/webViews.mjs "http://127.0.0.1:$PORT" wgpu gl js-wgpu js-gl
