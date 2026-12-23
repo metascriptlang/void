@@ -25,7 +25,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 			"buryDoomed issuedMaterial keepsItsTexture viewAt textureReady drawItemWith",
 	],
 	["animation", "requirePaired update keys blendTo syncPose syncMeshFrame"],
-	["particleWriter", "writeParticlePoints drawOrder sortOrder scatter placed finite"],
+	["particleWriter", "writeParticlePoints drawOrder sortOrder scatter finite"],
 	["slots", "isCurrent"],
 	["door", "frameIndex passState beginPassWith beginScreenPassWith endPass passAttachesView"],
 	[
