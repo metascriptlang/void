@@ -4,6 +4,8 @@
 // GPU executor (step, draw from the columns), N from 256 to 1M, and 64 systems of 256. A frame
 // ends in a readback; `empty` is that round trip alone. At 1M it also times Godot's copy pass into
 // 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal, and D3D12 where `target.adapter` names the device.
+// BENCH_BATCH=60 runs that many GPU frames to one wait, on a pixel of the target when they draw, as the VFX Graph
+// player it is timed beside does (vfx-graph-speed.md); gpu.frame is then one of them.
 
 import {
 	COUNTERS, COUNT_ALIVE, DRAW_RECORD_OFFSET, GpuSimState, GpuStepPlan, endPart, firstPart, planStep, recordPart,
@@ -36,7 +38,7 @@ import { DOOR_BINDING_INDEX_BUFFER, DOOR_BINDING_LENGTH, DOOR_BINDING_VERTEX_BUF
 import {
 	DOOR_BUFFER_INDEX, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, DoorLayout, DoorStorageBinding, LoadAction,
 	PixelFormat, doorApplyPipeline, doorApplyStorageBindings, doorApplyUniformsOf, doorDestroyBuffer, doorDraw,
-	doorDrawIndirect, doorLayout, doorMakeBufferOf, doorReadBuffer, doorShutdown, doorSubmitFrame,
+	doorDrawIndirect, doorLayout, doorMakeBufferOf, doorReadBuffer, doorReadTexture, doorShutdown, doorSubmitFrame,
 	doorUpdateBufferOf, doorDevice,
 } from "../../src/gpu/doorGpu";
 import {
@@ -51,7 +53,8 @@ const ROW_FLOATS: int32 = 36;
 const WIDTH: int32 = 1920;
 const HEIGHT: int32 = 1080;
 const WARM: int32 = 90;
-const FRAMES: int32 = 60;
+const BATCH: int32 = env.get("BENCH_BATCH") == "" ? 1 : parseInt(env.get("BENCH_BATCH")) as int32;
+const FRAMES: int32 = BATCH > 1 ? 4 : 60;
 const ROUNDS: int32 = 3;
 
 struct CopyParams {
@@ -348,6 +351,13 @@ function finish(buffer: uint32): Vec<uint8> {
 	return counterBytes;
 }
 
+// Waits on a pixel, which the draw writes and a readback of the counters does not wait for.
+function finishShown(): void {
+	let texel: Vec<uint8> = new Array(4);
+	doorSubmitFrame();
+	if (doorReadTexture(targets[0].image, 0, 0, 1, 1, texel) != 1) { console.log("readTexture refused"); unreachable; }
+}
+
 // What the kernels say is alive, without which a fast step proves nothing.
 function livingOnGpu(sim: GpuSimState): int32 {
 	const bytes = finish(sim.countersBuffer());
@@ -387,12 +397,17 @@ function sweep(name: string, systems: int32, live: int32): void {
 		}
 		for (let n = 0; n < FRAMES; n++) {
 			const started = performance.now();
+			for (let s = 1; s < BATCH; s++) {
+				stepAll(gpus);
+				if (DRAWS) { drawGpu(gpus); }
+				doorSubmitFrame();
+			}
 			stepAll(gpus);
 			if (DRAWS) { drawGpu(gpus); }
 			const encoded = performance.now();
-			const _done = finish(sync);
-			gpuEncode.push(encoded - started);
-			gpuFrame.push(performance.now() - started);
+			if (BATCH > 1 && DRAWS) { finishShown(); } else { const _done = finish(sync); }
+			gpuEncode.push((encoded - started) / BATCH);
+			gpuFrame.push((performance.now() - started) / BATCH);
 		}
 		for (let n = 0; n < FRAMES; n++) {
 			const started = performance.now();
