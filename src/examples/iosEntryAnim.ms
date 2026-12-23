@@ -12,10 +12,9 @@ extern function voidEmbedRegister(init: () => void, frame: () => void): void;
 // GDScript message_received. Game logic goes here; no-op in this demo.
 function onMsg(m: string): void {}
 
-function main(): int32 {
+function main(): void {
 	voidEmbedRegister(init2d, frame2d);
 	voidOnMessage(onMsg);
-	return 0;
 }
 
 main();

@@ -10,10 +10,9 @@ extern function voidEmbedRegister(init: () => void, frame: () => void): void;
 // Host (React-Native) messages arrive here; game logic hooks in via voidOnMessage.
 function onMsg(m: string): void {}
 
-function main(): int32 {
+function main(): void {
 	voidEmbedRegister(initIos, frameIos);
 	voidOnMessage(onMsg);
-	return 0;
 }
 
 main();

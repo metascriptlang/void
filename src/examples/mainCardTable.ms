@@ -17,12 +17,11 @@ function frame(): void {
 		console.log(`card table: frame ${frames} stopped, ${drawn.error.toString()}`);
 		unreachable;
 	}
-	frames = frames + 1;
+	frames++;
 }
 
-function main(): int32 {
+function main(): void {
 	voidRun(960, 720, init, frame);
-	return 0;
 }
 
 main();
