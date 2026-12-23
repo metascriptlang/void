@@ -17,7 +17,8 @@ import {
 import { DrawView, GpuOrder, ordered } from "./order";
 import { GpuStream, Instance, QUAD_INDICES, asCount, placed } from "./shared";
 
-// Program.ParticleVisual, float for float what particleWriter.ms writeParticles writes, in nine vec4.
+// Program.ParticleVisual, float for float what particleWriter.ms writeParticles writes, in nine
+// vec4.
 export struct VisualBindings {
 	@binding(0) params: VisualRows;
 	@binding(0) @access(read) columns: Column[];
@@ -72,7 +73,8 @@ export function simVisualsCs(input: SimInput, b: VisualBindings): void {
 		b.columns[cell(COLOR_B, stride, slot)].v, b.columns[cell(COLOR_A, stride, slot)].v,
 	);
 	b.instances[at + 4].v = vec4f(
-		move.x * toX.x + move.y * toX.y + move.z * toX.z, move.x * toY.x + move.y * toY.y + move.z * toY.z,
+		move.x * toX.x + move.y * toX.y + move.z * toX.z,
+		move.x * toY.x + move.y * toY.y + move.z * toY.z,
 		move.x * toZ.x + move.y * toZ.y + move.z * toZ.z, look.x,
 	);
 	b.instances[at + 5].v = vec4f(look.y, look.z, look.w, scale.x);

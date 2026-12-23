@@ -27,8 +27,8 @@ export struct TrailParams {
 	// that holds the live particles; w unused.
 	ribbon: Vec4f;
 	emitter: Vec4f;
-	// From the simulation's space to the world, then from the space the points are in; a record takes
-	// the second from the simulation's space to the one the points are kept in.
+	// From the simulation's space to the world, then from the space the points are in; a record
+	// takes the second from the simulation's space to the one the points are kept in.
 	headX: Vec4f;
 	headY: Vec4f;
 	headZ: Vec4f;

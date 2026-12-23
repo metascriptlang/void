@@ -26,7 +26,9 @@ export function destroy(this ref v: GpuVolume): void {
 // A volume's texels until updateOf uploads them: read once, at the system's first step and after a
 // context loss took the textures.
 export function waitingVolume(t: Borrow<Texture3d>): GpuVolume {
-	return { image: 0, view: 0, words: volumeWords(t), width: t.width, height: t.height, depth: t.depth };
+	return {
+		image: 0, view: 0, words: volumeWords(t), width: t.width, height: t.height, depth: t.depth,
+	};
 }
 
 export function upload(this ref v: GpuVolume): void {

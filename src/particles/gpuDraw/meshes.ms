@@ -23,7 +23,8 @@ import { GpuStream, Instance, asCount, placed } from "./shared";
 // another mesh as an affine of zeros, so blended meshes stay sorted; Unity draws each mesh from its
 // own indirect buffer too (VFXOutputUpdate.template:219-237 @09e812d).
 export struct MeshParams {
-	// x the columns' stride, y the alive list's counter, z the mesh this stream draws, w its indices.
+	// x the columns' stride, y the alive list's counter, z the mesh this stream draws, w its
+	// indices.
 	shape: Vec4f;
 	toX: Vec4f;
 	toY: Vec4f;
@@ -108,8 +109,8 @@ export function simMeshesCs(input: SimInput, b: MeshBindings): void {
 
 shaderCompute(simMeshesProgram, simMeshesCs, [64, 1, 1]);
 
-// A mesh of a Mesh-mode renderer as the kernel needs it: the extent of its vertices, its indices, and
-// the stream its instances fill.
+// A mesh of a Mesh-mode renderer as the kernel needs it: the extent of its vertices, its indices,
+// and the stream its instances fill.
 export struct MeshStream {
 	bounds: Vec3;
 	indices: int32;
@@ -125,7 +126,10 @@ export function writeMeshesGpu(
 	const listed = ordered(order, sim, view);
 	for (let m = 0; m < (streams.length as int32); m++) {
 		const params: MeshParams[1] = [{
-			shape: vec4f(sim.stride as float32, listed.counter as float32, m as float32, streams[m].indices as float32),
+			shape: vec4f(
+				sim.stride as float32, listed.counter as float32, m as float32,
+				streams[m].indices as float32,
+			),
 			toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 			bounds: vec4f(streams[m].bounds.x, streams[m].bounds.y, streams[m].bounds.z, 0.0),
 			...rows,

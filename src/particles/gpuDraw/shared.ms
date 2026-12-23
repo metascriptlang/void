@@ -17,7 +17,8 @@ export struct Instance {
 	v: Vec4f;
 }
 
-// The stream a pass fills: its instances and the indirect record whose instance count the pass sets.
+// The stream a pass fills: its instances and the indirect record whose instance count the pass
+// sets.
 export struct GpuStream {
 	instances: uint32;
 	record: uint32;

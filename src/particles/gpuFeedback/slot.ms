@@ -1,7 +1,8 @@
 import { Vec4f, vec2i, vec2u } from "../../shader/std";
 
 export const SLOT_FLOATS: int32 = 32;
-export const SLOT_VARYINGS: string = "hasMotion hasSpeed hasMoved hasSize hasStart hasTurn hasColor hasBirth";
+export const SLOT_VARYINGS: string =
+	"hasMotion hasSpeed hasMoved hasSize hasStart hasTurn hasColor hasBirth";
 
 // The same as vertex attributes, then as what the stage captures.
 export struct SlotInput {

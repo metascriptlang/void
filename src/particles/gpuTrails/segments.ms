@@ -29,9 +29,10 @@ export function trailBeginCs(input: TrailInput, b: TrailBindings): void {
 	atomicStore(b.record[3].v, 0);
 }
 
-// One ring as a chain: a live particle, then its points back to the oldest, the newest left out when
-// the particle sits on it; a dead one's points alone. Two walks: the length, then the segments, in a
-// run of instances the ring takes with one add, as Unity's outputs append (VFXParticleCommon.template:380).
+// One ring as a chain: a live particle, then its points back to the oldest, the newest left out
+// when the particle sits on it; a dead one's points alone. Two walks: the length, then the
+// segments, in a run of instances the ring takes with one add, as Unity's outputs append
+// (VFXParticleCommon.template:380).
 export function trailWriteCs(input: TrailInput, b: TrailBindings): void {
 	const ring = input.id.x;
 	if (ring >= whole(b.params.counts.y) * whole(b.params.counts.z)) { return; }
@@ -40,10 +41,14 @@ export function trailWriteCs(input: TrailInput, b: TrailBindings): void {
 	if (state == RING_EMPTY || count == 0) { return; }
 	const first = b.rings[ring].first;
 	const newest = pointCell(b, ring, first + count - 1);
-	const newestPlace = through(pointAt(b, newest), b.params.pointX, b.params.pointY, b.params.pointZ);
+	const newestPlace = through(
+		pointAt(b, newest), b.params.pointX, b.params.pointY, b.params.pointZ,
+	);
 	const live = state == RING_LIVE;
 	let head = newestPlace;
-	if (live) { head = through(b.rings[ring].head.xyz, b.params.headX, b.params.headY, b.params.headZ); }
+	if (live) {
+		head = through(b.rings[ring].head.xyz, b.params.headX, b.params.headY, b.params.headZ);
+	}
 	const gap = length(head - newestPlace);
 	// Points shown: all, but one the particle still sits on.
 	const shown: uint32 = live && !(gap > 0.0) ? count - 1 : count;
@@ -54,7 +59,8 @@ export function trailWriteCs(input: TrailInput, b: TrailBindings): void {
 	let from = head;
 	for (let v: uint32 = 1; v < vertices; v++) {
 		const p = through(
-			pointAt(b, pointCell(b, ring, first + shown + lead - 1 - v)), b.params.pointX, b.params.pointY, b.params.pointZ,
+			pointAt(b, pointCell(b, ring, first + shown + lead - 1 - v)), b.params.pointX,
+			b.params.pointY, b.params.pointZ,
 		);
 		total = total + length(p - from);
 		from = p;
@@ -72,14 +78,19 @@ export function trailWriteCs(input: TrailInput, b: TrailBindings): void {
 		let p = head;
 		if (v > 0) {
 			p = through(
-				pointAt(b, pointCell(b, ring, first + shown + lead - 1 - v)), b.params.pointX, b.params.pointY, b.params.pointZ,
+				pointAt(b, pointCell(b, ring, first + shown + lead - 1 - v)), b.params.pointX,
+				b.params.pointY, b.params.pointZ,
 			);
 			s = s + length(p - from);
 		}
-		const end = endOf(b, p, life.z, color, tN, seed, s, total, v as float32, vertices as float32, travelled);
+		const end = endOf(
+			b, p, life.z, color, tN, seed, s, total, v as float32, vertices as float32, travelled,
+		);
 		if (v > 0) {
 			const q = trailQuad(newer, end, b.params.right.xyz, b.params.up.xyz, b.params.tile);
-			for (let r: uint32 = 0; r < QUAD_ROWS; r++) { b.instances[(base + v - 1) * QUAD_ROWS + r].v = quadRow(q, r); }
+			for (let r: uint32 = 0; r < QUAD_ROWS; r++) {
+				b.instances[(base + v - 1) * QUAD_ROWS + r].v = quadRow(q, r);
+			}
 		}
 		newer = end;
 		from = p;

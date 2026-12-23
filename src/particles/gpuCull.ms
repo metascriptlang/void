@@ -1,6 +1,7 @@
-// The live particles a camera can show, listed before the draw's sort as Unity's output update lists them
-// (VFXOutputUpdate.template:68-75, :164-174 @09e812d): a sphere around each against the six planes of the
-// view. What is outside costs neither an instance nor a vertex. The list keeps no order of its own.
+// The live particles a camera can show, listed before the draw's sort as Unity's output update
+// lists them (VFXOutputUpdate.template:68-75, :164-174 @09e812d): a sphere around each against the
+// six planes of the view. What is outside costs neither an instance nor a vertex. The list keeps no
+// order of its own.
 
 import { Column, Word } from "./simBlocks";
 import { MOVE_X, MOVE_Y, MOVE_Z, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y, SIZE_Z } from "./columns";
@@ -8,13 +9,15 @@ import { Vec4 } from "../math/math3d";
 import { AxisRows } from "./spawnRun";
 import { throughRows } from "./visual";
 import {
-	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, COUNT_ALIVE, aliveList, cell, columnsBuffer, countersBuffer,
+	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, COUNT_ALIVE, aliveList, cell,
+	columnsBuffer, countersBuffer,
 } from "./gpuExecutor";
 import { bindKernel } from "./gpuKernel";
 import { Counter } from "./stepBindings";
 import { shaderCompute } from "../shader/program";
 import {
-	Vec4f, abs, access, atomicAdd, atomicLoad, atomicStore, binding, dot, length, vec2i, vec2u, vec3f, vec4f,
+	Vec4f, abs, access, atomicAdd, atomicLoad, atomicStore, binding, dot, length, vec2i, vec2u,
+	vec3f, vec4f,
 } from "../shader/std";
 import { DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBuffer } from "../gpu/doorGpu.ms";
 import {
@@ -29,8 +32,8 @@ export struct CullParams {
 	toX: Vec4f;
 	toY: Vec4f;
 	toZ: Vec4f;
-	// How far a particle reaches from its place: x halves of its diagonal, y of its heights, z of its
-	// velocities, and w more.
+	// How far a particle reaches from its place: x halves of its diagonal, y of its heights, z of
+	// its velocities, and w more.
 	reach: Vec4f;
 	// Inwards, a unit normal and its distance.
 	planes: Vec4f[PLANES];
@@ -64,7 +67,9 @@ export function simCullCs(input: SimInput, b: CullBindings): void {
 		b.columns[cell(POS_Z, stride, slot)].v,
 	), 1.0, b.params.toX, b.params.toY, b.params.toZ);
 	const high = b.columns[cell(SIZE_Y, stride, slot)].v;
-	const size = vec3f(b.columns[cell(SIZE_X, stride, slot)].v, high, b.columns[cell(SIZE_Z, stride, slot)].v);
+	const size = vec3f(
+		b.columns[cell(SIZE_X, stride, slot)].v, high, b.columns[cell(SIZE_Z, stride, slot)].v,
+	);
 	const reach = b.params.reach;
 	let radius: float32 = length(size) * 0.5 * reach.x + abs(high) * reach.y + reach.w;
 	if (reach.z > 0.0) {
@@ -120,10 +125,14 @@ export function destroy(this ref list: CullList): void {
 }
 
 // Records the cull of `sim`'s live particles inside an open compute pass.
-export function culled(ref list: CullList, sim: GpuSimState, toWorld: AxisRows, seen: Borrow<Seen>): Listed {
+export function culled(
+	ref list: CullList, sim: GpuSimState, toWorld: AxisRows, seen: Borrow<Seen>,
+): Listed {
 	const alive = everyLiving(sim);
 	if (seen.planes.length == 0) { return alive; }
-	if ((seen.planes.length as int32) != PLANES) { throw new Error(`particles: a view of ${seen.planes.length} planes`); }
+	if ((seen.planes.length as int32) != PLANES) {
+		throw new Error(`particles: a view of ${seen.planes.length} planes`);
+	}
 	if (list.capacity != sim.capacity) {
 		list.destroy();
 		list = {

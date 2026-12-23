@@ -1,6 +1,6 @@
-// A mesh as the patches a spawn draws from (surfaceBlock.ms), by the shape's meshShapeType: every vertex
-// alike, or a triangle by its area and then one of its edges or a point on it, as Unity's captures show
-// (tests/unity/goldens shape_mesh_*).
+// A mesh as the patches a spawn draws from (surfaceBlock.ms), by the shape's meshShapeType: every
+// vertex alike, or a triangle by its area and then one of its edges or a point on it, as Unity's
+// captures show (tests/unity/goldens shape_mesh_*).
 
 import { Vec3, cross, length } from "../math/math3d";
 import { MeshShapeType } from "./asset";
@@ -26,8 +26,8 @@ function between(a: Vec3, b: Vec3, w: float32): Vec4f {
 }
 
 function addPatch(
-	ref out: Weighted, positions: Readonly<Span<Vec3>>, normals: Readonly<Span<Vec3>>, a: int32, b: int32, c: int32,
-	triangle: boolean, weight: float32,
+	ref out: Weighted, positions: Readonly<Span<Vec3>>, normals: Readonly<Span<Vec3>>, a: int32,
+	b: int32, c: int32, triangle: boolean, weight: float32,
 ): void {
 	const p: Vec3 = positions[a];
 	const n: Vec3 = normals[a];
@@ -49,7 +49,8 @@ function alias(ref out: Weighted): void {
 	let small: Vec<int32> = [];
 	let large: Vec<int32> = [];
 	for (let k = 0; k < count; k++) {
-		const share: float64 = total > 0.0 ? (out.weights[k] as float64) * (count as float64) / total : 1.0;
+		const share: float64 = total > 0.0
+			? (out.weights[k] as float64) * (count as float64) / total : 1.0;
 		left.push(share);
 		if (share < 1.0) { small.push(k); } else { large.push(k); }
 	}
@@ -64,27 +65,36 @@ function alias(ref out: Weighted): void {
 }
 
 export function spawnPatches(
-	by: MeshShapeType, positions: Readonly<Span<Vec3>>, normals: Readonly<Span<Vec3>>, indices: Readonly<Span<int32>>,
+	by: MeshShapeType, positions: Readonly<Span<Vec3>>, normals: Readonly<Span<Vec3>>,
+	indices: Readonly<Span<int32>>,
 ): Result<Vec<Vec4f>, SpawnMeshError> {
 	const vertices: int32 = positions.length as int32;
 	if (vertices == 0) { return Result.err(SpawnMeshError.NoVertices); }
 	if ((normals.length as int32) != vertices) { return Result.err(SpawnMeshError.NormalCount); }
 	for (let i = 0; i < vertices; i++) {
-		const sum: float32 = positions[i].x + positions[i].y + positions[i].z + normals[i].x + normals[i].y + normals[i].z;
+		const sum: float32 = positions[i].x + positions[i].y + positions[i].z + normals[i].x +
+			normals[i].y + normals[i].z;
 		if (!Number.isFinite(sum)) { return Result.err(SpawnMeshError.NonFinite); }
 	}
 	let out: Weighted = { rows: [], weights: [] };
 	if (by == MeshShapeType.Vertex) {
-		for (let i = 0; i < vertices; i++) { addPatch(out, positions, normals, i, i, i, false, 1.0); }
+		for (let i = 0; i < vertices; i++) {
+			addPatch(out, positions, normals, i, i, i, false, 1.0);
+		}
 		return Result.ok(out.rows);
 	}
-	if (indices.length == 0 || indices.length % 3 != 0) { return Result.err(SpawnMeshError.Triangles); }
-	for (const i of indices) { if (i < 0 || i >= vertices) { return Result.err(SpawnMeshError.Triangles); } }
+	if (indices.length == 0 || indices.length % 3 != 0) {
+		return Result.err(SpawnMeshError.Triangles);
+	}
+	for (const i of indices) {
+		if (i < 0 || i >= vertices) { return Result.err(SpawnMeshError.Triangles); }
+	}
 	for (let t = 0; t < indices.length; t += 3) {
 		const a: int32 = indices[t];
 		const b: int32 = indices[t + 1];
 		const c: int32 = indices[t + 2];
-		const area: float32 = (positions[b] - positions[a]).cross(positions[c] - positions[a]).length();
+		const area: float32 =
+			(positions[b] - positions[a]).cross(positions[c] - positions[a]).length();
 		if (by == MeshShapeType.Triangle) {
 			addPatch(out, positions, normals, a, b, c, true, area);
 			continue;

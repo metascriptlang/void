@@ -18,7 +18,8 @@ import { stepParams } from "./stepParams";
 
 // Fills `slot` with a newborn, the system's `number`-th from 1; answers the slot.
 function storeBorn(
-	b: StepBindings, s: SimParams, slot: uint32, seed: uint32, number: uint32, p: SimParticle, start: StartValues,
+	b: StepBindings, s: SimParams, slot: uint32, seed: uint32, number: uint32, p: SimParticle,
+	start: StartValues,
 ): uint32 {
 	const stride = simStride(s);
 	b.seeds[slot].v = seed;
@@ -54,7 +55,8 @@ function storeBorn(
 	}
 	b.columns[cell(INSIDE, stride, slot)].v = 0.0;
 	if (s.start.y > 0.0) {
-		b.columns[cell(RIBBON, stride, slot)].v = (number % vec2u(vec2i(s.start.y as int32, 0)).x) as float32;
+		b.columns[cell(RIBBON, stride, slot)].v =
+			(number % vec2u(vec2i(s.start.y as int32, 0)).x) as float32;
 	}
 	return slot;
 }
@@ -72,9 +74,12 @@ export function shapeAsked(b: StepBindings): ShapeRows {
 	};
 }
 
-// Bears the k-th spawn of the dispatch: from the shape's own numbers, or at `spot` when it stands on what the
-// app placed, moved by the emitter unless that lies in the simulation's space. Answers its slot.
-export function bear(b: StepBindings, s: SimParams, k: uint32, shape: ShapeRows, spot: ShapeSpot): uint32 {
+// Bears the k-th spawn of the dispatch: from the shape's own numbers, or at `spot` when it stands
+// on what the app placed, moved by the emitter unless that lies in the simulation's space. Answers
+// its slot.
+export function bear(
+	b: StepBindings, s: SimParams, k: uint32, shape: ShapeRows, spot: ShapeSpot,
+): uint32 {
 	const place = k as float32;
 	let at: int32 = 0;
 	for (let i = 1; i < SPAWN_TABLE_RUNS; i++) {
@@ -94,10 +99,13 @@ export function bear(b: StepBindings, s: SimParams, k: uint32, shape: ShapeRows,
 		timers: vec4f(timers.x, start.arcSpeed, timers.z, start.radiusSpeed),
 	};
 	let from: ShapeSpot = spot;
-	if (shape.kind.x < SHAPE_MESH) { from = shapeSpot(shape, seed, spawnPlace(emitter, run, born, place - run.place.z)); }
+	if (shape.kind.x < SHAPE_MESH) {
+		from = shapeSpot(shape, seed, spawnPlace(emitter, run, born, place - run.place.z));
+	}
 	if (shape.kind.x >= SHAPE_FIELD) {
 		emitter = {
-			toX: vec4f(1.0, 0.0, 0.0, 0.0), toY: vec4f(0.0, 1.0, 0.0, 0.0), toZ: vec4f(0.0, 0.0, 1.0, 0.0),
+			toX: vec4f(1.0, 0.0, 0.0, 0.0), toY: vec4f(0.0, 1.0, 0.0, 0.0),
+			toZ: vec4f(0.0, 0.0, 1.0, 0.0),
 			velocity: vec4f(0.0, 0.0, 0.0, 0.0), timers: emitter.timers,
 		};
 	}
@@ -113,8 +121,9 @@ export function simInitCs(input: SimInput, b: StepBindings): void {
 	const _slot = bear(b, s, k, shapeAsked(b), nowhere);
 }
 
-// Bears the k-th child a parent's event asked for (gpuEvents.ms), T0's spawnFromEvent: in place of the
-// emitter stands the event, unturned in a local system, and what it inherits scales the start values.
+// Bears the k-th child a parent's event asked for (gpuEvents.ms), T0's spawnFromEvent: in place of
+// the emitter stands the event, unturned in a local system, and what it inherits scales the start
+// values.
 export function simBirthCs(input: SimInput, b: StepBindings): void {
 	const s: SimParams = stepParams(b);
 	const k = input.id.x;
@@ -131,14 +140,16 @@ export function simBirthCs(input: SimInput, b: StepBindings): void {
 	const top = atomicSub(b.counters[COUNT_DEAD].v, 1);
 	const slot = b.dead[top - 1].v;
 	const run: SpawnRun = {
-		due: vec4f(0.0, 0.0, 0.0, 0.0), cycle: vec4f(velocity.w, 0.0, 0.0, 0.0), place: vec4f(0.0, velocity.w, 0.0, 0.0),
+		due: vec4f(0.0, 0.0, 0.0, 0.0), cycle: vec4f(velocity.w, 0.0, 0.0, 0.0),
+		place: vec4f(0.0, velocity.w, 0.0, 0.0),
 	};
 	const shape: ShapeRows = {
 		kind: b.table.kind, cone: b.table.cone, modes: b.table.modes, blend: b.table.blend,
 		toX: b.table.shapeX, toY: b.table.shapeY, toZ: b.table.shapeZ,
 	};
 	const emitter: EmitterRows = {
-		toX: vec4f(b.table.toX.xyz, place.x), toY: vec4f(b.table.toY.xyz, place.y), toZ: vec4f(b.table.toZ.xyz, place.z),
+		toX: vec4f(b.table.toX.xyz, place.x), toY: vec4f(b.table.toY.xyz, place.y),
+		toZ: vec4f(b.table.toZ.xyz, place.z),
 		velocity: vec4f(0.0, 0.0, 0.0, 0.0), timers: vec4f(0.0, 0.0, 0.0, 0.0),
 	};
 	const born: SpawnInstant = { age: place.w, cycleN: 0.0 };
@@ -149,6 +160,7 @@ export function simBirthCs(input: SimInput, b: StepBindings): void {
 	start.color = start.color * color;
 	const before = atomicAdd(b.counters[COUNT_BORN].v, 1);
 	const _slot = storeBorn(b, s, slot, seed, before + 1, inheriting(
-		initParticle(emitter, shape, run, born, start, seed, rotation.w), velocity.xyz, start.inherit,
+		initParticle(emitter, shape, run, born, start, seed, rotation.w), velocity.xyz,
+		start.inherit,
 	), start);
 }

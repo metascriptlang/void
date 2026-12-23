@@ -41,9 +41,12 @@ function bound(trails: GpuTrails, sim: GpuSimState): uint32[SLOTS] {
 	return resources;
 }
 
-// Records the points of the step stepGpu just ran over `dt` seconds, moved by `place` into the space
-// they are kept in, in a compute pass of its own; call it after every step. Ribbons keep no points.
-export function recordTrailsGpu(trails: GpuTrails, sim: GpuSimState, dt: float32, place: Mat4): void {
+// Records the points of the step stepGpu just ran over `dt` seconds, moved by `place` into the
+// space they are kept in, in a compute pass of its own; call it after every step. Ribbons keep no
+// points.
+export function recordTrailsGpu(
+	trails: GpuTrails, sim: GpuSimState, dt: float32, place: Mat4,
+): void {
 	if (trails.isRibbon()) { return; }
 	let params = trails.params;
 	params.counts.x = sim.stride as float32;
@@ -71,9 +74,9 @@ function row(v: Vec3): Vec4f {
 	return vec4f(v.x, v.y, v.z, 0.0);
 }
 
-// Writes the segments of every trail into `instances`, segmentCapacity() of them, and the first four
-// words of their draw into `record`, or drawRecord() when it is 0, in a compute pass of its own.
-// `order` holds the live slots, youngest first, and is read by ribbons only.
+// Writes the segments of every trail into `instances`, segmentCapacity() of them, and the first
+// four words of their draw into `record`, or drawRecord() when it is 0, in a compute pass of its
+// own. `order` holds the live slots, youngest first, and is read by ribbons only.
 export function writeTrailsGpu(
 	trails: GpuTrails, sim: GpuSimState, view: TrailView, instances: uint32, order: uint32 = 0,
 	record: uint32 = 0,
@@ -111,7 +114,10 @@ export function writeTrailsGpu(
 	} else {
 		apply(trailWriteProgram, params, resources[0..SLOTS]);
 		applyComputeUniformsOf(1, trails.tables.rows[0..SIM_TABLE_ROWS]);
-		computeDispatch((trails.capacity * trails.shape.ringsEach + TRAIL_WORKGROUP - 1) / TRAIL_WORKGROUP, 1, 1);
+		computeDispatch(
+			(trails.capacity * trails.shape.ringsEach + TRAIL_WORKGROUP - 1) / TRAIL_WORKGROUP, 1,
+			1,
+		);
 	}
 	endComputePass();
 }

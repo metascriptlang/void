@@ -8,9 +8,9 @@ import { Mat4, Vec3 } from "../math/math3d";
 import { ShapeRows } from "./shapeBlock";
 
 export struct SpawnRun {
-	// Particle k of the run was due (x + count - 1 - k) / y seconds before the end of its span, or x
-	// seconds when y is 0, never before the span began, z seconds; the span ended w seconds before
-	// the step did.
+	// Particle k of the run was due (x + count - 1 - k) / y seconds before the end of its span, or
+	// x seconds when y is 0, never before the span began, z seconds; the span ended w seconds
+	// before the step did.
 	due: Vec4f;
 	// x count, y the cycle time at the span's end, z the cycle's duration, w the normalized cycle
 	// time every particle reads, or -1 when each reads its own.

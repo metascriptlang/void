@@ -38,8 +38,8 @@ export function simBirthArgsCs(input: SimInput, b: ArgsBindings): void {
 	b.args[BIRTH_WORD].v = (min(asked, vec2u(vec2i(b.params.counts.y as int32, 0)).x) + 63) / 64;
 }
 
-// How far the update walks. A fresh dead stack gives out slot 0 first and no birth reaches below the
-// stack's lowest height, so the slots never held are the last ones, as many as that height.
+// How far the update walks. A fresh dead stack gives out slot 0 first and no birth reaches below
+// the stack's lowest height, so the slots never held are the last ones, as many as that height.
 export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 	if (input.id.x != 0) { return; }
 	const free = atomicLoad(b.counters[COUNT_DEAD].v);

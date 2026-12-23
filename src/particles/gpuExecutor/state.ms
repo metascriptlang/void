@@ -52,14 +52,20 @@ export function create(
 		DOOR_BUFFER_STORAGE, [], rows * (kinds > 0 ? (capacity as int64) * kinds * EVENT_ROWS : 1),
 	);
 	if (bears) {
-		buffers[SLOT_BIRTHS] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], rows * capacity * BIRTH_ROWS);
-		buffers[SLOT_BIRTH_SEEDS] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (capacity as int64) * 4);
+		buffers[SLOT_BIRTHS] = doorMakeBuffer(
+			DOOR_BUFFER_STORAGE, [], rows * capacity * BIRTH_ROWS,
+		);
+		buffers[SLOT_BIRTH_SEEDS] = doorMakeBuffer(
+			DOOR_BUFFER_STORAGE, [], (capacity as int64) * 4,
+		);
 	}
 	buffers[SLOT_COLUMNS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, columns[0..columns.length]);
 	buffers[SLOT_SEEDS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
 	buffers[SLOT_DEAD] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, dead[0..dead.length]);
 	buffers[SLOT_COUNTERS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, counters[0..COUNTERS]);
-	buffers[SLOT_ARGS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, args[0..ARGS_WORDS]);
+	buffers[SLOT_ARGS] = doorMakeBufferOf(
+		DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, args[0..ARGS_WORDS],
+	);
 	buffers[SLOT_ALIVE] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
 	return { buffers, capacity, stride, spawned: 0, bears };
 }
@@ -77,7 +83,9 @@ export function seedsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[
 export function countersBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COUNTERS]; }
 export function eventsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_EVENTS]; }
 export function birthsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_BIRTHS]; }
-export function birthSeedsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_BIRTH_SEEDS]; }
+export function birthSeedsBuffer(this sim: GpuSimState): uint32 {
+	return sim.buffers[SLOT_BIRTH_SEEDS];
+}
 export function deadBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_DEAD]; }
 
 // Dispatch indirectly from ALIVE_ARGS_OFFSET or SORT_ARGS_OFFSET of it, in a later compute pass.

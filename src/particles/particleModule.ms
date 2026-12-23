@@ -17,8 +17,8 @@ import { Vec3f, Vec4f, saturate, vec2i, vec2u, vec3f, vec4f } from "../shader/st
 export const MODULE_VALUES: int32 = 4;
 
 export struct ModuleInput {
-	// The step's seconds, the system's seconds since it began to play, and the particle's age over its
-	// lifetime.
+	// The step's seconds, the system's seconds since it began to play, and the particle's age over
+	// its lifetime.
 	dt: float32;
 	time: float32;
 	tN: float32;
@@ -31,7 +31,9 @@ export struct ModuleInput {
 }
 
 export function moved(p: SimParticle, position: Vec3f, velocity: Vec3f): SimParticle {
-	return { position, velocity, move: p.move, age: p.age, lifetime: p.lifetime, pending: p.pending };
+	return {
+		position, velocity, move: p.move, age: p.age, lifetime: p.lifetime, pending: p.pending,
+	};
 }
 
 export type ModuleStep = (p: SimParticle, m: ModuleInput) => SimParticle;
@@ -93,10 +95,12 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		const stride = vec2u(vec2i(b.params.shape.x as int32, 0)).x;
 		return {
 			position: vec3f(
-				b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v,
+				b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v,
+				b.columns[cell(POS_Z, stride, slot)].v,
 			),
 			velocity: vec3f(
-				b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v, b.columns[cell(VEL_Z, stride, slot)].v,
+				b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v,
+				b.columns[cell(VEL_Z, stride, slot)].v,
 			),
 			move: vec3f(0.0, 0.0, 0.0),
 			age: b.columns[cell(AGE, stride, slot)].v,
@@ -107,13 +111,15 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	export function moduleInput(b: ModuleBindings, slot: uint32, p: SimParticle): ModuleInput {
 		return {
-			dt: b.params.shape.z, time: b.params.shape.w, tN: saturate(p.age / p.lifetime), seed: b.seeds[slot].v,
-			a: b.params.a, b: b.params.b, c: b.params.c, d: b.params.d,
+			dt: b.params.shape.z, time: b.params.shape.w, tN: saturate(p.age / p.lifetime),
+			seed: b.seeds[slot].v, a: b.params.a, b: b.params.b, c: b.params.c, d: b.params.d,
 		};
 	}
 
 	// One module over the particles the step just run left alive, in a compute pass of its own.
-	export function runModuleGpu(sim: GpuSimState, module: int32, values: Vec4f[4], dt: float32, time: float32): void {
+	export function runModuleGpu(
+		sim: GpuSimState, module: int32, values: Vec4f[4], dt: float32, time: float32,
+	): void {
 		const params: ModuleParams[1] = [{
 			shape: vec4f(sim.stride as float32, COUNT_ALIVE as float32, dt, time),
 			a: values[0], b: values[1], c: values[2], d: values[3],
@@ -129,9 +135,15 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	}
 
 	export macro particleModule(name: Node, step: Node): Node {
-		if (name.kind != NodeKind.Identifier) { error("particleModule: the first argument names the module it declares", name); }
-		const kernel: Node = createNodeAt(NodeKind.Identifier, { name: name.name + "Cs" }, name.location);
-		const program: Node = createNodeAt(NodeKind.Identifier, { name: name.name + "Program" }, name.location);
+		if (name.kind != NodeKind.Identifier) {
+			error("particleModule: the first argument names the module it declares", name);
+		}
+		const kernel: Node = createNodeAt(
+			NodeKind.Identifier, { name: name.name + "Cs" }, name.location,
+		);
+		const program: Node = createNodeAt(
+			NodeKind.Identifier, { name: name.name + "Program" }, name.location,
+		);
 		const declared: Node = quote {
 			function moduleKernel(input: SimInput, b: ModuleBindings): void {
 				const listed = listedSlot(input, b);
@@ -154,12 +166,15 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		if (declared.kind == NodeKind.BlockStmt) {
 			for (const statement of declared.statements) {
 				// A quote splices an expression, not a declared name.
-				if (statement.kind == NodeKind.FunctionDecl) { statement.fnName = name.name + "Cs"; }
+				if (statement.kind == NodeKind.FunctionDecl) {
+					statement.fnName = name.name + "Cs";
+				}
 				out.push(statement);
 			}
 		}
 		out.push({
-			kind: NodeKind.VariableDecl, line: name.line, column: name.column, declName: name.name, declType: "int32",
+			kind: NodeKind.VariableDecl, line: name.line, column: name.column, declName: name.name,
+			declType: "int32",
 			initializer: quote { addParticleModule(${program}, ${step}) }, declKind: DeclKind.Const,
 			nameLocation: { line: name.line, column: name.column },
 		});
@@ -167,11 +182,14 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	}
 } else {
 	export macro particleModule(name: Node, step: Node): Node {
-		if (name.kind != NodeKind.Identifier) { error("particleModule: the first argument names the module it declares", name); }
+		if (name.kind != NodeKind.Identifier) {
+			error("particleModule: the first argument names the module it declares", name);
+		}
 		return {
 			kind: NodeKind.SpliceMany, line: name.line, column: name.column,
 			spliceNodes: [{
-				kind: NodeKind.VariableDecl, line: name.line, column: name.column, declName: name.name, declType: "int32",
+				kind: NodeKind.VariableDecl, line: name.line, column: name.column,
+				declName: name.name, declType: "int32",
 				initializer: quote { addParticleModule(-1, ${step}) }, declKind: DeclKind.Const,
 				nameLocation: { line: name.line, column: name.column },
 			}],

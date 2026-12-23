@@ -43,11 +43,11 @@ export function vacate(b: StepBindings, s: SimParams, slot: uint32, age: float32
 	return slot;
 }
 
-// Records the particle's events, then keeps it with its looks at its new age and speed, or gives its
-// slot back when it is `dead`; answers the slot.
+// Records the particle's events, then keeps it with its looks at its new age and speed, or gives
+// its slot back when it is `dead`; answers the slot.
 export function kept(
-	b: StepBindings, s: SimParams, slot: uint32, seed: uint32, aged: SimParticle, p: SimParticle, values: ModuleValues,
-	struck: Struck, dead: boolean, dt: float32,
+	b: StepBindings, s: SimParams, slot: uint32, seed: uint32, aged: SimParticle, p: SimParticle,
+	values: ModuleValues, struck: Struck, dead: boolean, dt: float32,
 ): uint32 {
 	const wants = vec2u(vec2i(s.start.x as int32, 0)).x;
 	const stride = simStride(s);
@@ -87,18 +87,23 @@ export function kept(
 				b.events[n + 1].v = vec4f(to.x, to.y, to.z, aged01);
 				b.events[n + 2].v = vec4f(p.velocity.x, p.velocity.y, p.velocity.z, kind);
 				b.events[n + 3].v = vec4f(
-					b.columns[cell(COLOR_R, stride, slot)].v, b.columns[cell(COLOR_G, stride, slot)].v,
-					b.columns[cell(COLOR_B, stride, slot)].v, b.columns[cell(COLOR_A, stride, slot)].v,
+					b.columns[cell(COLOR_R, stride, slot)].v,
+					b.columns[cell(COLOR_G, stride, slot)].v,
+					b.columns[cell(COLOR_B, stride, slot)].v,
+					b.columns[cell(COLOR_A, stride, slot)].v,
 				);
 				b.events[n + 4].v = vec4f(
-					b.columns[cell(SIZE_X, stride, slot)].v, b.columns[cell(SIZE_Y, stride, slot)].v,
+					b.columns[cell(SIZE_X, stride, slot)].v,
+					b.columns[cell(SIZE_Y, stride, slot)].v,
 					b.columns[cell(SIZE_Z, stride, slot)].v, slot as float32,
 				);
 				b.events[n + 5].v = vec4f(
 					b.columns[cell(ROT_X, stride, slot)].v, b.columns[cell(ROT_Y, stride, slot)].v,
 					b.columns[cell(ROT_Z, stride, slot)].v, (seed % 65536) as float32,
 				);
-				b.events[n + 6].v = vec4f(struck.normal.x, struck.normal.y, struck.normal.z, (seed / 65536) as float32);
+				b.events[n + 6].v = vec4f(
+					struck.normal.x, struck.normal.y, struck.normal.z, (seed / 65536) as float32,
+				);
 			}
 		}
 	}
@@ -119,7 +124,10 @@ export function kept(
 	const speed = sqrt(p.move.x * p.move.x + p.move.y * p.move.y + p.move.z * p.move.z);
 	const fast = speedValuesOf(b, s, seed, speed);
 	if (s.modules.x >= 0.0 || s.modules.y >= 0.0 || s.modules.z >= 0.0) {
-		const from = vec3f(b.columns[cell(ROT_X, stride, slot)].v, b.columns[cell(ROT_Y, stride, slot)].v, b.columns[cell(ROT_Z, stride, slot)].v);
+		const from = vec3f(
+			b.columns[cell(ROT_X, stride, slot)].v, b.columns[cell(ROT_Y, stride, slot)].v,
+			b.columns[cell(ROT_Z, stride, slot)].v,
+		);
 		const spin = vec3f(
 			values.spin.x + fast.spin.x, values.spin.y + fast.spin.y,
 			noise.spin + values.spin.z + fast.spin.z,
@@ -134,11 +142,14 @@ export function kept(
 	}
 	if (s.looks.x >= 0.0 || s.speedLooks.x >= 0.0 || s.modules.x >= 0.0) {
 		b.columns[cell(SIZE_X, stride, slot)].v =
-			b.columns[cell(START_SIZE_X, stride, slot)].v * values.size.x * fast.size.x * noise.size;
+			b.columns[cell(START_SIZE_X, stride, slot)].v * values.size.x * fast.size.x *
+				noise.size;
 		b.columns[cell(SIZE_Y, stride, slot)].v =
-			b.columns[cell(START_SIZE_Y, stride, slot)].v * values.size.y * fast.size.y * noise.size;
+			b.columns[cell(START_SIZE_Y, stride, slot)].v * values.size.y * fast.size.y *
+				noise.size;
 		b.columns[cell(SIZE_Z, stride, slot)].v =
-			b.columns[cell(START_SIZE_Z, stride, slot)].v * values.size.z * fast.size.z * noise.size;
+			b.columns[cell(START_SIZE_Z, stride, slot)].v * values.size.z * fast.size.z *
+				noise.size;
 	}
 	if (s.looks.w >= 0.0 || s.speedLooks.y >= 0.0) {
 		const c = tintOf(b, s, seed, tN, speed);
@@ -158,8 +169,14 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	if (vacant(b, s, slot)) { return; }
 	const stride = simStride(s);
 	const loaded: SimParticle = {
-		position: vec3f(b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v),
-		velocity: vec3f(b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v, b.columns[cell(VEL_Z, stride, slot)].v),
+		position: vec3f(
+			b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v,
+			b.columns[cell(POS_Z, stride, slot)].v,
+		),
+		velocity: vec3f(
+			b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v,
+			b.columns[cell(VEL_Z, stride, slot)].v,
+		),
 		move: vec3f(0.0, 0.0, 0.0),
 		age: b.columns[cell(AGE, stride, slot)].v,
 		lifetime: b.columns[cell(LIFETIME, stride, slot)].v,

@@ -109,13 +109,13 @@ export function slotBornVs(input: BornInput, b: StepBindings): SlotOutput {
 function stepped(b: StepBindings, now: SlotState): SlotState {
 	const s = paramsOf(b);
 	const loaded: SimParticle = {
-		position: now.motion.xyz, velocity: now.speed.xyz, move: vec3f(0.0, 0.0, 0.0), age: now.motion.w,
-		lifetime: now.speed.w, pending: now.moved.w,
+		position: now.motion.xyz, velocity: now.speed.xyz, move: vec3f(0.0, 0.0, 0.0),
+		age: now.motion.w, lifetime: now.speed.w, pending: now.moved.w,
 	};
 	const aged = ageParticle(loaded, s);
 	let next: SlotState = {
-		motion: now.motion, speed: vec4f(0.0, 0.0, 0.0, -1.0), moved: vec4f(0.0, 0.0, 0.0, -1.0), size: now.size,
-		start: now.start, turn: now.turn, color: now.color, birth: now.birth,
+		motion: now.motion, speed: vec4f(0.0, 0.0, 0.0, -1.0), moved: vec4f(0.0, 0.0, 0.0, -1.0),
+		size: now.size, start: now.start, turn: now.turn, color: now.color, birth: now.birth,
 	};
 	if (isDead(aged)) { return next; }
 	const seed = seedOf(now.start, now.turn);
@@ -130,8 +130,13 @@ function stepped(b: StepBindings, now: SlotState): SlotState {
 	next.speed = vec4f(p.velocity, p.lifetime);
 	next.moved = vec4f(p.move, p.pending);
 	if (s.modules.x >= 0.0 || s.modules.y >= 0.0 || s.modules.z >= 0.0) {
-		const spin = vec3f(values.spin.x + fast.spin.x, values.spin.y + fast.spin.y, noise.spin + values.spin.z + fast.spin.z);
-		next.turn = vec4f(turned(now.turn.xyz, spin, rotationSign(seed, s.speedLooks.w), dt), now.turn.w);
+		const spin = vec3f(
+			values.spin.x + fast.spin.x, values.spin.y + fast.spin.y,
+			noise.spin + values.spin.z + fast.spin.z,
+		);
+		next.turn = vec4f(
+			turned(now.turn.xyz, spin, rotationSign(seed, s.speedLooks.w), dt), now.turn.w,
+		);
 	}
 	if (s.modules.w >= 0.0) { next.size.w = sheetFrameOf(b, s, seed, values, p.age, speed); }
 	if (s.looks.x >= 0.0 || s.speedLooks.x >= 0.0 || s.modules.x >= 0.0) {
@@ -139,7 +144,9 @@ function stepped(b: StepBindings, now: SlotState): SlotState {
 		next.size.y = now.start.y * values.size.y * fast.size.y * noise.size;
 		next.size.z = now.start.z * values.size.z * fast.size.z * noise.size;
 	}
-	if (s.looks.w >= 0.0 || s.speedLooks.y >= 0.0) { next.color = now.birth * tintOf(b, s, seed, tN, speed); }
+	if (s.looks.w >= 0.0 || s.speedLooks.y >= 0.0) {
+		next.color = now.birth * tintOf(b, s, seed, tN, speed);
+	}
 	return next;
 }
 

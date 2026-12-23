@@ -10,15 +10,21 @@ import { SubEmitter, SubEmitterProperty, SubEmitterType } from "./asset";
 import { BIRTH_CARRY } from "./columns";
 import { DRAW_BURST_COUNT, DRAW_SUB_EMITTER } from "./simBlocks";
 import {
-	COUNT_BIRTHS, COUNT_EVENTS, EVENT_ARGS_OFFSET, EVENT_BIRTH, EVENT_BORN, EVENT_COLLISION, EVENT_DEATH, GpuSimState,
-	SimInput, aliveArgs, birthSeedsBuffer, birthsBuffer, cell, columnsBuffer, countersBuffer, eventsBuffer,
+	COUNT_BIRTHS, COUNT_EVENTS, EVENT_ARGS_OFFSET, EVENT_BIRTH, EVENT_BORN, EVENT_COLLISION,
+	EVENT_DEATH, GpuSimState,
+	SimInput, aliveArgs, birthSeedsBuffer, birthsBuffer, cell, columnsBuffer, countersBuffer,
+	eventsBuffer,
 } from "./gpuExecutor";
 import { bindKernel } from "./gpuKernel";
 import { LINK_BURSTS, LinkParams, StepBindings } from "./stepBindings";
 import { asked } from "./moduleValues";
-import { ASK_CONSTANTS, ASK_HEADER, SIM_TABLE_ROWS, SimTables, V_RATE, flag, rateTables } from "./simTables";
+import {
+	ASK_CONSTANTS, ASK_HEADER, SIM_TABLE_ROWS, SimTables, V_RATE, flag, rateTables,
+} from "./simTables";
 import { shaderCompute } from "../shader/program";
-import { Vec4f, atomicAdd, atomicLoad, floor, length, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
+import {
+	Vec4f, atomicAdd, atomicLoad, floor, length, vec2i, vec2u, vec3f, vec4f,
+} from "../shader/std";
 import {
 	applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
 } from "../gpu/doorCompute.ms";
@@ -53,8 +59,11 @@ export function simEmitCs(input: SimInput, b: StepBindings): void {
 			const value = asked(b, q, seed, seed, vec3f(to.w, 0.0, 0.0));
 			if (q.y == 0.0) { perSecond = value; } else { perUnit = value; }
 		}
-		const carried = cell(BIRTH_CARRY + (b.link.shape.w as int32), word(b.link.shape.x), word(size.w));
-		const carry: float32 = b.columns[carried].v + perSecond * from.w + perUnit * length(to.xyz - from.xyz);
+		const carried = cell(
+			BIRTH_CARRY + (b.link.shape.w as int32), word(b.link.shape.x), word(size.w),
+		);
+		const carry: float32 = b.columns[carried].v + perSecond * from.w +
+			perUnit * length(to.xyz - from.xyz);
 		rate = floor(carry);
 		b.columns[carried].v = carry - rate;
 	}
@@ -82,7 +91,9 @@ export function simEmitCs(input: SimInput, b: StepBindings): void {
 				const along: float32 = burst ? 1.0 : ((k + 1) as float32) / children;
 				let place = from.xyz + (to.xyz - from.xyz) * along;
 				if (burst && moved.w == EVENT_BORN) { place = from.xyz; }
-				b.births[n * 5].v = vec4f(place.x, place.y, place.z, burst ? from.w : from.w * (1.0 - along));
+				b.births[n * 5].v = vec4f(
+					place.x, place.y, place.z, burst ? from.w : from.w * (1.0 - along),
+				);
 				b.births[n * 5 + 1].v = inherit.x == 1.0 ? color : vec4f(1.0, 1.0, 1.0, 1.0);
 				let factor = vec4f(1.0, 1.0, 1.0, inherit.w == 1.0 ? 1.0 - to.w : 1.0);
 				if (inherit.y == 1.0) { factor = vec4f(size.x, size.y, size.z, factor.w); }
@@ -107,16 +118,21 @@ export struct GpuLink {
 
 // Why the GPU target cannot run a sub-emitter, or "".
 export function gpuLinkGap(entry: SubEmitter, bursts: int32): string {
-	if (entry.subEmitterType == SubEmitterType.Manual) { return "a Manual sub-emitter, which the app triggers for a particle it reads"; }
+	if (entry.subEmitterType == SubEmitterType.Manual) {
+		return "a Manual sub-emitter, which the app triggers for a particle it reads";
+	}
 	if (entry.subEmitterType == SubEmitterType.Trigger) { return "a Trigger sub-emitter"; }
-	if (bursts > LINK_BURSTS) { return `a sub-emitter of ${bursts} bursts, past the GPU's ${LINK_BURSTS}`; }
+	if (bursts > LINK_BURSTS) {
+		return `a sub-emitter of ${bursts} bursts, past the GPU's ${LINK_BURSTS}`;
+	}
 	return "";
 }
 
 // Link `number` of the effect, whose child's curves are `child`; `birth` is its place among the
 // parent's Birth links, or -1.
 export function gpuLink(
-	entry: SubEmitter, number: int32, birth: int32, parentStride: int32, childCapacity: int32, child: CompiledCurves,
+	entry: SubEmitter, number: int32, birth: int32, parentStride: int32, childCapacity: int32,
+	child: CompiledCurves,
 ): Result<GpuLink, string> {
 	const kind: float32 = match (entry.subEmitterType) {
 		SubEmitterType.Birth => EVENT_BIRTH,
@@ -134,11 +150,14 @@ export function gpuLink(
 	const has = (p: SubEmitterProperty): float32 => flag(entry.properties.has(p));
 	return Result.ok({
 		params: {
-			shape: vec4f(parentStride as float32, childCapacity as float32, kind, (birth < 0 ? 0 : birth) as float32),
+			shape: vec4f(
+				parentStride as float32, childCapacity as float32, kind,
+				(birth < 0 ? 0 : birth) as float32,
+			),
 			entry: vec4f(entry.emitProbability, number as float32, 0.0, count as float32),
 			inherit: vec4f(
-				has(SubEmitterProperty.InheritColor), has(SubEmitterProperty.InheritSize), has(SubEmitterProperty.InheritRotation),
-				has(SubEmitterProperty.InheritLifetime),
+				has(SubEmitterProperty.InheritColor), has(SubEmitterProperty.InheritSize),
+				has(SubEmitterProperty.InheritRotation), has(SubEmitterProperty.InheritLifetime),
 			),
 			bursts,
 		},
@@ -147,7 +166,9 @@ export function gpuLink(
 }
 
 // Asks `child` for the children the events of `parent`'s last step give it, before the child steps.
-export function emitGpu(parent: GpuSimState, child: GpuSimState, link: GpuLink, stepIndex: uint32): void {
+export function emitGpu(
+	parent: GpuSimState, child: GpuSimState, link: GpuLink, stepIndex: uint32,
+): void {
 	let params: LinkParams[1] = [link.params];
 	params[0].entry.z = (stepIndex % 16777216) as float32;
 	const storage: uint32[11] = [

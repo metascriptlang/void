@@ -51,7 +51,9 @@ export struct GpuUpdate {
 }
 
 // `program` with a step's buffers and what the app placed around the system.
-function bindPlaced(program: int32, params: SimParams, buffers: uint32[SLOTS], placed: GpuUpdate): void {
+function bindPlaced(
+	program: int32, params: SimParams, buffers: uint32[SLOTS], placed: GpuUpdate,
+): void {
 	let bound: uint32[BOUND_SLOTS] = [0];
 	for (let i = 0; i < SLOTS; i++) { bound[i] = buffers[i]; }
 	bound[SLOT_VECTOR_FIELD] = placed.vectorField;
@@ -69,14 +71,19 @@ function bindPlaced(program: int32, params: SimParams, buffers: uint32[SLOTS], p
 	applyComputeUniformsOf(6, view[0..1]);
 }
 
-// Records dispatch `part` of `plan`; init reads the start values' curves from `curves.startTables`, the
-// update the modules' from `curves.tables`.
-export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, update: GpuUpdate | null = null): void {
+// Records dispatch `part` of `plan`; init reads the start values' curves from `curves.startTables`,
+// the update the modules' from `curves.tables`.
+export function recordPart(
+	plan: GpuStepPlan, part: int32, curves: SimCurves, update: GpuUpdate | null = null,
+): void {
 	const init: int32 = part - PART_INIT;
 	const after: int32 = init - (plan.tables.length as int32);
 	const args: uint32 = plan.resources[SLOT_ARGS];
 	if (init < 0) {
-		run(part == PART_BIRTH ? simBirthProgram : simBirthArgsProgram, plan.params, plan.resources[0..SLOTS]);
+		run(
+			part == PART_BIRTH ? simBirthProgram : simBirthArgsProgram, plan.params,
+			plan.resources[0..SLOTS],
+		);
 		if (part != PART_BIRTH) { computeDispatch(1, 1, 1); return; }
 		applyComputeUniformsOf(1, plan.births[0..1]);
 		applyComputeUniformsOf(2, curves.startTables.rows[0..SIM_TABLE_ROWS]);
@@ -91,7 +98,9 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 		}
 		applyComputeUniformsOf(1, plan.tables[init..init + 1]);
 		applyComputeUniformsOf(2, curves.startTables.rows[0..SIM_TABLE_ROWS]);
-		computeDispatch(((plan.tables[init].batch.y as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
+		computeDispatch(
+			((plan.tables[init].batch.y as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1,
+		);
 		return;
 	}
 	if (after == 0) {
@@ -116,9 +125,13 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 }
 
 // One step of `step`'s spawns and every live particle, recorded into the frame's encoder.
-export function stepGpu(ref sim: GpuSimState, step: SimStep, curves: SimCurves, update: GpuUpdate | null = null): void {
+export function stepGpu(
+	ref sim: GpuSimState, step: SimStep, curves: SimCurves, update: GpuUpdate | null = null,
+): void {
 	const plan: GpuStepPlan = planStep(sim, step);
 	beginComputePass();
-	for (let part = plan.firstPart(); part < plan.endPart(); part++) { recordPart(plan, part, curves, update); }
+	for (let part = plan.firstPart(); part < plan.endPart(); part++) {
+		recordPart(plan, part, curves, update);
+	}
 	endComputePass();
 }

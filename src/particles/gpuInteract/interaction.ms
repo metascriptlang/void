@@ -45,7 +45,8 @@ export function inTable<T>(table: Result<T, string>): T {
 
 export function create(this typeof GpuInteraction, asset: ParticleSystemAsset): GpuInteraction {
 	return {
-		needed: interacts(asset) || onPlaced(asset.shape), updates: interacts(asset), spawns: onPlaced(asset.shape),
+		needed: interacts(asset) || onPlaced(asset.shape), updates: interacts(asset),
+		spawns: onPlaced(asset.shape),
 		patches: 0, patchRows: 0, patchesAt: 0, colliders: inTable(colliderTable(asset, [])),
 		fields: inTable(fieldTable(
 			asset, [], vectorFieldRows(asset.vectorField, noVolume()), sdfRows(false, noVolume()),
@@ -61,9 +62,11 @@ export function freeInteraction(ref it: GpuInteraction): void {
 	it.patches = 0;
 }
 
-// Puts the mesh's rows on the GPU, in the buffer that held the last ones when they fit it; `alive` is false
-// after a context loss took that.
-export function placePatches(ref it: GpuInteraction, rows: Vec<Vec4f>, at: int32, alive: boolean): void {
+// Puts the mesh's rows on the GPU, in the buffer that held the last ones when they fit it; `alive`
+// is false after a context loss took that.
+export function placePatches(
+	ref it: GpuInteraction, rows: Vec<Vec4f>, at: int32, alive: boolean,
+): void {
 	if (!alive) { it.patches = 0; }
 	it.patchesAt = at;
 	const count: int32 = rows.length as int32;
@@ -79,7 +82,8 @@ export function placePatches(ref it: GpuInteraction, rows: Vec<Vec4f>, at: int32
 
 // What the step meets and is pushed by.
 export function gather(
-	ref it: GpuInteraction, colliders: ColliderTable, fields: FieldTable, view: DepthRows, sceneDepth: uint32,
+	ref it: GpuInteraction, colliders: ColliderTable, fields: FieldTable, view: DepthRows,
+	sceneDepth: uint32,
 ): void {
 	it.colliders = colliders;
 	it.fields = fields;
@@ -107,7 +111,8 @@ function sparesNow(): Spares {
 			generation: contextGeneration(),
 			volume: makeTextureView(makeVolumeImage(1, 1, 1, PixelFormat.Rgba16f, volume[0..2])),
 			image: makeTextureView(makeImage(image[0..1], 1, 1)),
-			repeats: makeSampler(FilterMode.Linear, Wrap.Repeat), held: makeSampler(FilterMode.Linear, Wrap.Clamp),
+			repeats: makeSampler(FilterMode.Linear, Wrap.Repeat),
+			held: makeSampler(FilterMode.Linear, Wrap.Clamp),
 			rows: doorMakeBufferOf(DOOR_BUFFER_STORAGE, ([0.0] as float32[24])[0..24]),
 		};
 	}
@@ -120,7 +125,8 @@ export function updateOf(ref it: GpuInteraction): GpuUpdate {
 	const spare = sparesNow();
 	return {
 		program: it.updates ? simInteractProgram : -1, init: it.spawns ? spawnOnProgram() : -1,
-		patches: it.patches != 0 ? it.patches : spare.rows, colliders: it.colliders, fields: it.fields, view: it.view,
+		patches: it.patches != 0 ? it.patches : spare.rows, colliders: it.colliders,
+		fields: it.fields, view: it.view,
 		vectorField: it.vectorField.view != 0 ? it.vectorField.view : spare.volume,
 		distanceField: it.distanceField.view != 0 ? it.distanceField.view : spare.volume,
 		sceneDepth: it.sceneDepth != 0 ? it.sceneDepth : spare.image,

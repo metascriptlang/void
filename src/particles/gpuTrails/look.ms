@@ -5,7 +5,9 @@ import { DRAW_TRAIL_LOOK, TrailEnd, trailShare, trailU, trailWidth } from "../tr
 import { TrailBindings } from "./bindings";
 
 function mixed(a: Vec4f, c: Vec4f, u: float32): Vec4f {
-	return vec4f(a.x + (c.x - a.x) * u, a.y + (c.y - a.y) * u, a.z + (c.z - a.z) * u, a.w + (c.w - a.w) * u);
+	return vec4f(
+		a.x + (c.x - a.x) * u, a.y + (c.y - a.y) * u, a.z + (c.z - a.z) * u, a.w + (c.w - a.w) * u,
+	);
 }
 
 function curveAt(b: TrailBindings, at: int32, t: float32): float32 {
@@ -49,7 +51,11 @@ function gradientAt(b: TrailBindings, at: int32, t: float32): Vec4f {
 					const left = b.tables.rows[at + i];
 					const span: float32 = right.w - left.w;
 					const u: float32 = span > 0.0 ? (t - left.w) / span : 1.0;
-					if (head.z == GRADIENT_FIXED) { rgb = right.xyz; } else { rgb = keyColorMix(left.xyz, right.xyz, u, head.z, head.w); }
+					if (head.z == GRADIENT_FIXED) {
+						rgb = right.xyz;
+					} else {
+						rgb = keyColorMix(left.xyz, right.xyz, u, head.z, head.w);
+					}
 					break;
 				}
 			}
@@ -95,8 +101,8 @@ function colorAt(b: TrailBindings, at: int32, t: float32, r: float32): Vec4f {
 // Vertex `k` of a chain of `n`, newest first, `s` along its `total`: trail.ms trailTint and
 // finishChain for a particle of size `size` and colour `color` at `tN` of its lifetime.
 export function endOf(
-	b: TrailBindings, place: Vec3f, size: float32, color: Vec4f, tN: float32, seed: uint32, s: float32, total: float32,
-	k: float32, n: float32, travelled: float32,
+	b: TrailBindings, place: Vec3f, size: float32, color: Vec4f, tN: float32, seed: uint32,
+	s: float32, total: float32, k: float32, n: float32, travelled: float32,
 ): TrailEnd {
 	const share = trailShare(s, total);
 	const r = unitDraw(seed, DRAW_TRAIL_LOOK);

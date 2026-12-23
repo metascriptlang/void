@@ -74,7 +74,9 @@ export function trailRecordCs(input: TrailInput, b: TrailBindings): void {
 		b.rings[ring].first = 0;
 		b.rings[ring].count = 0;
 		b.rings[ring].state = RING_LIVE;
-		seconds = pointSeconds(share, lifetime, columnAt(b, START_SIZE_X, slot), b.params.seconds.z);
+		seconds = pointSeconds(
+			share, lifetime, columnAt(b, START_SIZE_X, slot), b.params.seconds.z,
+		);
 	}
 	const own = vec3f(columnAt(b, POS_X, slot), columnAt(b, POS_Y, slot), columnAt(b, POS_Z, slot));
 	const p = through(own, b.params.pointX, b.params.pointY, b.params.pointZ);
@@ -84,7 +86,9 @@ export function trailRecordCs(input: TrailInput, b: TrailBindings): void {
 	let travelled: float32 = 0.0;
 	if (count > 0) {
 		const newest = pointCell(b, ring, first + count - 1);
-		travelled = pointTravel(b.points[newest + 4].v, length(p - pointAt(b, newest)), b.params.step.y);
+		travelled = pointTravel(
+			b.points[newest + 4].v, length(p - pointAt(b, newest)), b.params.step.y,
+		);
 	}
 	if (travelled >= 0.0) {
 		if (count == pointsEach) {
@@ -104,7 +108,10 @@ export function trailRecordCs(input: TrailInput, b: TrailBindings): void {
 	b.rings[ring].count = count;
 	b.rings[ring].head = vec4f(own.x, own.y, own.z, 0.0);
 	b.rings[ring].color = vec4f(
-		columnAt(b, COLOR_R, slot), columnAt(b, COLOR_G, slot), columnAt(b, COLOR_B, slot), columnAt(b, COLOR_A, slot),
+		columnAt(b, COLOR_R, slot), columnAt(b, COLOR_G, slot), columnAt(b, COLOR_B, slot),
+		columnAt(b, COLOR_A, slot),
 	);
-	b.rings[ring].life = vec4f(age, lifetime, size, pointSeconds(share, lifetime, size, b.params.seconds.z));
+	b.rings[ring].life = vec4f(
+		age, lifetime, size, pointSeconds(share, lifetime, size, b.params.seconds.z),
+	);
 }

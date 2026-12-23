@@ -13,7 +13,8 @@ import {
 import { DrawView, GpuOrder, ordered } from "./order";
 import { GpuStream, Instance, QUAD_INDICES, asCount, placed } from "./shared";
 
-// Program.Particle: position, width, then rgba; particleWriter.ms writeParticlePoints writes the same.
+// Program.Particle: position, width, then rgba; particleWriter.ms writeParticlePoints writes the
+// same.
 export struct PointParams {
 	// x the columns' stride, y the alive list's counter.
 	shape: Vec4f;
@@ -54,7 +55,9 @@ export function simPointsCs(input: SimInput, b: PointBindings): void {
 
 shaderCompute(simPointsProgram, simPointsCs, [64, 1, 1]);
 
-export function writePointsGpu(ref order: GpuOrder, sim: GpuSimState, view: DrawView, stream: GpuStream): void {
+export function writePointsGpu(
+	ref order: GpuOrder, sim: GpuSimState, view: DrawView, stream: GpuStream,
+): void {
 	beginComputePass();
 	const listed = ordered(order, sim, view);
 	const params: PointParams[1] = [{

@@ -1,12 +1,15 @@
-// A system of the GPU target on WebGL2: two buffers of slots stepped from one into the other by the stages of
-// gpuFeedback.ms, and its curve tables as textures.
+// A system of the GPU target on WebGL2: two buffers of slots stepped from one into the other by the
+// stages of gpuFeedback.ms, and its curve tables as textures.
 
 when (webgl2 && !js) {
 	import {
-		CaptureProgram, PointBuffer, beginCaptures, capture, captureBlock, captureProgram, capturedName, destroy,
-		dropRowTexture, endCaptures, pointBuffer, readPoints, rowTexture,
+		CaptureProgram, PointBuffer, beginCaptures, capture, captureBlock, captureProgram,
+		capturedName, destroy, dropRowTexture, endCaptures, pointBuffer, readPoints, rowTexture,
 	} from "../webgpu/gl/feedback.ms";
-	import { POINT_VARYINGS, SLOT_VARYINGS, VISUAL_VARYINGS, bornStage, pointStage, stepStage, visualStage } from "./gpuFeedback";
+	import {
+		POINT_VARYINGS, SLOT_VARYINGS, VISUAL_VARYINGS, bornStage, pointStage, stepStage,
+		visualStage,
+	} from "./gpuFeedback";
 	import { SPAWN_TABLE_RUNS, SpawnTable, spawnTable } from "./spawnRun";
 	import { SimCurves } from "./simTables";
 	import { SimParams, SimStep, simParams } from "./simBlocks";
@@ -42,14 +45,17 @@ when (webgl2 && !js) {
 	function ready(): void {
 		if (stagesMadeIn == contextGeneration()) { return; }
 		stages = [{
-			born: captureProgram(bornStage(), SLOT_VARYINGS), step: captureProgram(stepStage(), SLOT_VARYINGS),
-			visual: captureProgram(visualStage(), VISUAL_VARYINGS), point: captureProgram(pointStage(), POINT_VARYINGS),
-			none: pointBuffer(16, 0),
+			born: captureProgram(bornStage(), SLOT_VARYINGS),
+			step: captureProgram(stepStage(), SLOT_VARYINGS),
+			visual: captureProgram(visualStage(), VISUAL_VARYINGS),
+			point: captureProgram(pointStage(), POINT_VARYINGS), none: pointBuffer(16, 0),
 		}];
 		stagesMadeIn = contextGeneration();
 	}
 
-	export function create(this typeof FeedbackSim, capacity: int32, curves: SimCurves, spawned: uint32): FeedbackSim {
+	export function create(
+		this typeof FeedbackSim, capacity: int32, curves: SimCurves, spawned: uint32,
+	): FeedbackSim {
 		ready();
 		const bytes: int64 = (capacity as int64) * SLOT_BYTES;
 		return {
@@ -67,7 +73,8 @@ when (webgl2 && !js) {
 		dropRowTexture(sim.lifeRows);
 	}
 
-	// Spawn n goes to slot n % capacity: a table's spawns lie in one run of slots, or two where they pass the end.
+	// Spawn n goes to slot n % capacity: a table's spawns lie in one run of slots, or two where
+	// they pass the end.
 	function bear(sim: FeedbackSim, base: uint32, count: int32): void {
 		const skipped: int32 = count > sim.capacity ? count - sim.capacity : 0;
 		const first: int32 = ((base + (skipped as uint32)) % (sim.capacity as uint32)) as int32;
@@ -110,14 +117,20 @@ when (webgl2 && !js) {
 		return readPoints(sim.now, sim.capacity * SLOT_VEC4S * 4);
 	}
 
-	// Writes every slot into the instances of a stream (makeGpuStreamBuffer) of ParticleVisual, or of Particle.
-	export function writeInstances(this sim: FeedbackSim, rows: VisualRows, visual: boolean, instances: uint32): void {
+	// Writes every slot into the instances of a stream (makeGpuStreamBuffer) of ParticleVisual, or
+	// of Particle.
+	export function writeInstances(
+		this sim: FeedbackSim, rows: VisualRows, visual: boolean, instances: uint32,
+	): void {
 		ready();
 		const stage = visual ? stages[0].visual : stages[0].point;
 		beginCaptures(stage, sim.now, 0);
 		const block: VisualRows[1] = [rows];
 		captureBlock(stage, 0, block[0..1]);
-		capture(capturedName({ id: instances }), 0, visual ? VISUAL_BYTES : POINT_BYTES, 0, sim.capacity);
+		capture(
+			capturedName({ id: instances }), 0, visual ? VISUAL_BYTES : POINT_BYTES, 0,
+			sim.capacity,
+		);
 		endCaptures();
 	}
 }

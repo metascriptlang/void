@@ -7,8 +7,8 @@ import { TrailBindings, TrailInput, columnAt, through, whole } from "./bindings"
 import { endOf } from "./look";
 import { QUAD_ROWS, quadRow } from "./segments";
 
-// Ribbon `id` through the live particles, youngest first in `order`: each particle's link to the next
-// newer of its ribbon, and the ribbon's length and vertices (trail.ms buildRibbons).
+// Ribbon `id` through the live particles, youngest first in `order`: each particle's link to the
+// next newer of its ribbon, and the ribbon's length and vertices (trail.ms buildRibbons).
 export function ribbonWalkCs(input: TrailInput, b: TrailBindings): void {
 	const chain = input.id.x;
 	if (chain >= whole(b.params.ribbon.x)) { return; }
@@ -70,14 +70,18 @@ export function ribbonWriteCs(input: TrailInput, b: TrailBindings): void {
 			place = ids.y - 1.0;
 		}
 		const color = vec4f(
-			columnAt(b, COLOR_R, from), columnAt(b, COLOR_G, from), columnAt(b, COLOR_B, from), columnAt(b, COLOR_A, from),
+			columnAt(b, COLOR_R, from), columnAt(b, COLOR_G, from), columnAt(b, COLOR_B, from),
+			columnAt(b, COLOR_A, from),
 		);
 		const end = endOf(
-			b, at.xyz, columnAt(b, SIZE_X, from), color, columnAt(b, AGE, from) / columnAt(b, LIFETIME, from), chain + 1,
+			b, at.xyz, columnAt(b, SIZE_X, from), color,
+			columnAt(b, AGE, from) / columnAt(b, LIFETIME, from), chain + 1,
 			at.w, total, place, vertices, 0.0,
 		);
 		if (e == 0) { first = end; } else { second = end; }
 	}
 	const q = trailQuad(first, second, b.params.right.xyz, b.params.up.xyz, b.params.tile);
-	for (let r: uint32 = 0; r < QUAD_ROWS; r++) { b.instances[i * QUAD_ROWS + r].v = quadRow(q, r); }
+	for (let r: uint32 = 0; r < QUAD_ROWS; r++) {
+		b.instances[i * QUAD_ROWS + r].v = quadRow(q, r);
+	}
 }

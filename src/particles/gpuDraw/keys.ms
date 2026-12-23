@@ -45,7 +45,8 @@ export function simKeysCs(input: SimInput, b: KeyBindings): void {
 			b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v,
 			b.columns[cell(POS_Z, stride, slot)].v,
 		), b.params.toX, b.params.toY, b.params.toZ) - b.params.eye.xyz;
-		const near: float32 = mode == BY_DISTANCE || mode == BY_DISTANCE_REVERSE ? length(p) : dot(p, b.params.forward.xyz);
+		const near: float32 = mode == BY_DISTANCE || mode == BY_DISTANCE_REVERSE
+			? length(p) : dot(p, b.params.forward.xyz);
 		key = mode == BY_DISTANCE || mode == BY_DEPTH ? -near : near;
 	}
 	b.keys[k].v = key;

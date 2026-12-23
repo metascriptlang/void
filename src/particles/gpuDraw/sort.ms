@@ -1,7 +1,7 @@
-// The sort is Unity's (Shaders/Sort.compute @09e812d): blocks of SORT_BLOCK sorted in workgroup memory
-// by the bitonic network whose first pass of each step mirrors its partner, then merges of runs twice
-// as long each pass, every output found by a binary search along the merge path. Equal keys keep the
-// lower slot first, so one input has one order.
+// The sort is Unity's (Shaders/Sort.compute @09e812d): blocks of SORT_BLOCK sorted in workgroup
+// memory by the bitonic network whose first pass of each step mirrors its partner, then merges of
+// runs twice as long each pass, every output found by a binary search along the merge path. Equal
+// keys keep the lower slot first, so one input has one order.
 
 import { Column, Word } from "../simBlocks";
 import { SORT_BLOCK, SimInput } from "../gpuExecutor";
@@ -109,13 +109,21 @@ export function simMergeCs(input: SimInput, b: MergeBindings): void {
 		const middle = (low + high) / 2;
 		const l = left + middle;
 		const r = right + (reach - 1 - middle);
-		if (before(b.keys[r].v, b.slots[r].v, b.keys[l].v, b.slots[l].v)) { high = middle; } else { low = middle + 1; }
+		if (before(b.keys[r].v, b.slots[r].v, b.keys[l].v, b.slots[l].v)) {
+			high = middle;
+		} else {
+			low = middle + 1;
+		}
 	}
 	const l = left + low;
 	const r = right + (reach - low);
 	let from = r;
 	if (l < right) {
-		if (r >= end) { from = l; } else if (!before(b.keys[r].v, b.slots[r].v, b.keys[l].v, b.slots[l].v)) { from = l; }
+		if (r >= end) {
+			from = l;
+		} else if (!before(b.keys[r].v, b.slots[r].v, b.keys[l].v, b.slots[l].v)) {
+			from = l;
+		}
 	}
 	b.mergedKeys[k].v = b.keys[from].v;
 	b.mergedSlots[k].v = b.slots[from].v;

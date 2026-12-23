@@ -9,8 +9,8 @@ export struct VisualSlotBindings {
 	@binding(0) rows: VisualRows;
 }
 
-// One Program.ParticleVisual instance, as gpuDraw.ms simVisualsCs writes it; a slot with no particle is a quad
-// of no size, as Godot's particles_copy.glsl leaves an inactive one.
+// One Program.ParticleVisual instance, as gpuDraw.ms simVisualsCs writes it; a slot with no
+// particle is a quad of no size, as Godot's particles_copy.glsl leaves an inactive one.
 export struct VisualOutput {
 	i0: Vec4f;
 	i1: Vec4f;
@@ -43,11 +43,16 @@ export function undrawnVisualFs(input: NoVisualFragment): Vec4f { return input.i
 export function slotVisualVs(input: SlotInput, b: VisualSlotBindings): VisualOutput {
 	const shown: float32 = input.hadSpeed.w >= 0.0 ? 1.0 : 0.0;
 	const at = throughRows(input.hadMotion.xyz, 1.0, b.rows.toX, b.rows.toY, b.rows.toZ);
-	const move = throughRows(scaled(input.hadMoved.xyz, b.rows.sheet.w), 0.0, b.rows.toX, b.rows.toY, b.rows.toZ);
+	const move = throughRows(
+		scaled(input.hadMoved.xyz, b.rows.sheet.w), 0.0, b.rows.toX, b.rows.toY, b.rows.toZ,
+	);
 	return {
 		i0: vec4f(at, input.hadSize.x * shown),
 		i1: vec4f(input.hadSize.y * shown, b.rows.anchor.x, b.rows.anchor.y, input.hadTurn.z),
-		i2: visualUv(b.rows.shape, b.rows.tile, b.rows.sheet, seedOf(input.hadStart, input.hadTurn), input.hadSize.w),
+		i2: visualUv(
+			b.rows.shape, b.rows.tile, b.rows.sheet, seedOf(input.hadStart, input.hadTurn),
+			input.hadSize.w,
+		),
 		i3: input.hadColor,
 		i4: vec4f(move, b.rows.look.x),
 		i5: vec4f(b.rows.look.y, b.rows.look.z, b.rows.look.w, b.rows.scale.x),
@@ -77,7 +82,10 @@ export function undrawnPointFs(input: NoPointFragment): Vec4f { return input.i0;
 export function slotPointVs(input: SlotInput, b: VisualSlotBindings): PointOutput {
 	const shown: float32 = input.hadSpeed.w >= 0.0 ? 1.0 : 0.0;
 	return {
-		i0: vec4f(throughRows(input.hadMotion.xyz, 1.0, b.rows.toX, b.rows.toY, b.rows.toZ), input.hadSize.x * shown),
+		i0: vec4f(
+			throughRows(input.hadMotion.xyz, 1.0, b.rows.toX, b.rows.toY, b.rows.toZ),
+			input.hadSize.x * shown,
+		),
 		i1: input.hadColor,
 		clip: vec4f(0.0, 0.0, 0.0, 1.0),
 	};

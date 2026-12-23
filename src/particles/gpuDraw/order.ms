@@ -49,7 +49,8 @@ function freeSort(ref order: GpuOrder): void {
 	order.capacity = 0;
 }
 
-// Where the draw is seen from and how its particles are ordered; positions reach the world by `toWorld`.
+// Where the draw is seen from and how its particles are ordered; positions reach the world by
+// `toWorld`.
 export struct DrawView {
 	sort: ParticleSortMode;
 	eye: Vec3;

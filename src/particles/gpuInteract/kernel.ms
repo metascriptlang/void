@@ -27,35 +27,44 @@ function sdfTexel(b: StepBindings, at: Vec3f): float32 {
 
 function distanceRows(b: StepBindings): SdfRows {
 	return {
-		toX: b.fields.sdfX, toY: b.fields.sdfY, toZ: b.fields.sdfZ, size: b.fields.sdfSize, center: b.fields.sdfCenter,
+		toX: b.fields.sdfX, toY: b.fields.sdfY, toZ: b.fields.sdfZ, size: b.fields.sdfSize,
+		center: b.fields.sdfCenter,
 	};
 }
 
-function pushed(b: StepBindings, p: Vec3f, velocity: Vec3f, size: float32, multiplier: float32, dt: float32): Vec3f {
+function pushed(
+	b: StepBindings, p: Vec3f, velocity: Vec3f, size: float32, multiplier: float32, dt: float32,
+): Vec3f {
 	let v: Vec3f = velocity;
 	for (let k = 0; k < (b.fields.fieldCounts.x as int32); k++) {
 		v = throughForceField(v, p, size, {
-			at: b.fields.fieldRows[k * 4], push: b.fields.fieldRows[k * 4 + 1], range: b.fields.fieldRows[k * 4 + 2],
-			drag: b.fields.fieldRows[k * 4 + 3],
+			at: b.fields.fieldRows[k * 4], push: b.fields.fieldRows[k * 4 + 1],
+			range: b.fields.fieldRows[k * 4 + 2], drag: b.fields.fieldRows[k * 4 + 3],
 		}, multiplier, dt);
 	}
 	if (b.fields.fieldCounts.y == 1.0) {
 		const f: VectorFieldRows = {
-			intoFieldX: b.fields.intoFieldX, intoFieldY: b.fields.intoFieldY, intoFieldZ: b.fields.intoFieldZ,
-			outOfFieldX: b.fields.outOfFieldX, outOfFieldY: b.fields.outOfFieldY, outOfFieldZ: b.fields.outOfFieldZ,
-			decode: b.fields.fieldDecode,
+			intoFieldX: b.fields.intoFieldX, intoFieldY: b.fields.intoFieldY,
+			intoFieldZ: b.fields.intoFieldZ,
+			outOfFieldX: b.fields.outOfFieldX, outOfFieldY: b.fields.outOfFieldY,
+			outOfFieldZ: b.fields.outOfFieldZ, decode: b.fields.fieldDecode,
 		};
 		const at: Vec4f = vectorFieldPoint(p, f);
 		if (at.w > 0.0) {
-			v = throughVectorField(v, textureSampleLevel(b.vectorField, b.repeats, at.xyz, 0.0).xyz, f, dt);
+			v = throughVectorField(
+				v, textureSampleLevel(b.vectorField, b.repeats, at.xyz, 0.0).xyz, f, dt,
+			);
 		}
 	}
-	if (b.fields.fieldCounts.z == 1.0) { v = conformToSphere(v, p, b.fields.sphere, b.fields.spherePull, dt); }
+	if (b.fields.fieldCounts.z == 1.0) {
+		v = conformToSphere(v, p, b.fields.sphere, b.fields.spherePull, dt);
+	}
 	if (b.fields.fieldCounts.w == 1.0) {
 		const f: SdfRows = distanceRows(b);
 		const at: Vec4f = sdfPoint(p, f);
 		const texels: Vec4f = vec4f(
-			sdfTexel(b, sdfTap(at, 0)), sdfTexel(b, sdfTap(at, 1)), sdfTexel(b, sdfTap(at, 2)), sdfTexel(b, sdfTap(at, 3)),
+			sdfTexel(b, sdfTap(at, 0)), sdfTexel(b, sdfTap(at, 1)), sdfTexel(b, sdfTap(at, 2)),
+			sdfTexel(b, sdfTap(at, 3)),
 		);
 		v = conformToSdf(v, p, texels, f, b.fields.sdfPull, dt);
 	}
@@ -65,24 +74,32 @@ function pushed(b: StepBindings, p: Vec3f, velocity: Vec3f, size: float32, multi
 function firstMet(b: StepBindings, path: SweepPath): Contact {
 	let best: Contact = noContact();
 	for (let k = 0; k < (b.colliders.surfaceCounts.x as int32); k++) {
-		best = sweepSurface(best, k, b.colliders.surfaceRows[k * 2], b.colliders.surfaceRows[k * 2 + 1], path);
+		best = sweepSurface(
+			best, k, b.colliders.surfaceRows[k * 2], b.colliders.surfaceRows[k * 2 + 1], path,
+		);
 	}
 	if (best.surface >= 0) {
-		best = landed(best, b.colliders.surfaceRows[best.surface * 2], b.colliders.surfaceRows[best.surface * 2 + 1], path);
+		best = landed(
+			best, b.colliders.surfaceRows[best.surface * 2],
+			b.colliders.surfaceRows[best.surface * 2 + 1], path,
+		);
 	}
 	if (b.colliders.surfaceResponse.w != 0.0) {
 		const f: SdfRows = distanceRows(b);
 		let q = sdfSweep(path);
 		for (let k = 0; k < SDF_READS; k++) {
 			if (q.read > 5) { break; }
-			q = sdfRead(q, sdfTexel(b, sdfPoint(q.at, f).xyz), f, b.colliders.surfaceResponse.w, path);
+			q = sdfRead(
+				q, sdfTexel(b, sdfPoint(q.at, f).xyz), f, b.colliders.surfaceResponse.w, path,
+			);
 		}
 		best = nearer(best, sdfContact(q, path));
 	}
 	if (b.view.viewScreen.x > 0.0) {
 		const view: DepthRows = {
 			toPixelX: b.view.toPixelX, toPixelY: b.view.toPixelY, toPixelW: b.view.toPixelW,
-			toSimX: b.view.toSimX, toSimY: b.view.toSimY, toSimZ: b.view.toSimZ, toSimW: b.view.toSimW,
+			toSimX: b.view.toSimX, toSimY: b.view.toSimY, toSimZ: b.view.toSimZ,
+			toSimW: b.view.toSimW,
 			viewEye: b.view.viewEye, viewForward: b.view.viewForward, viewScreen: b.view.viewScreen,
 		};
 		let q: DepthSweep = depthSweep(path, view);
@@ -101,7 +118,8 @@ function overlapped(b: StepBindings, p: Vec3f, size: float32): uint32 {
 	for (let k = 0; k < (b.colliders.surfaceCounts.y as int32); k++) {
 		const at: int32 = (first + k) * 2;
 		now = withOverlap(
-			now, k, b.colliders.surfaceRows[at], b.colliders.surfaceRows[at + 1], p, size * b.colliders.surfaceCounts.w,
+			now, k, b.colliders.surfaceRows[at], b.colliders.surfaceRows[at + 1], p,
+			size * b.colliders.surfaceCounts.w,
 		);
 	}
 	return now;
@@ -113,8 +131,14 @@ export function simInteractCs(input: SimInput, b: StepBindings): void {
 	if (vacant(b, s, slot)) { return; }
 	const stride = simStride(s);
 	const loaded: SimParticle = {
-		position: vec3f(b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v),
-		velocity: vec3f(b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v, b.columns[cell(VEL_Z, stride, slot)].v),
+		position: vec3f(
+			b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v,
+			b.columns[cell(POS_Z, stride, slot)].v,
+		),
+		velocity: vec3f(
+			b.columns[cell(VEL_X, stride, slot)].v, b.columns[cell(VEL_Y, stride, slot)].v,
+			b.columns[cell(VEL_Z, stride, slot)].v,
+		),
 		move: vec3f(0.0, 0.0, 0.0),
 		age: b.columns[cell(AGE, stride, slot)].v,
 		lifetime: b.columns[cell(LIFETIME, stride, slot)].v,
@@ -134,26 +158,36 @@ export function simInteractCs(input: SimInput, b: StepBindings): void {
 	const m = movesOf(b, s, aged, values, size, dt);
 	let v: Vec3f = forced(aged.velocity, m, dt);
 	v = v + accelerations(
-		v, aged.position - s.origin.xyz, s.gravity.xyz * m.gravity, values.acceleration, b.colliders.surfaceResponse.z == 1.0,
+		v, aged.position - s.origin.xyz, s.gravity.xyz * m.gravity, values.acceleration,
+		b.colliders.surfaceResponse.z == 1.0,
 	) * dt;
 	v = pushed(b, aged.position, fallen(v, s, m, dt), size, values.external, dt);
 	let p: SimParticle = settled(aged, s, m, v, dt);
 	let struck: Struck = { met: false, at: p.position, normal: vec3f(0.0, 1.0, 0.0), left: 0.0 };
 	if (!dead) {
 		const path: SweepPath = {
-			start: aged.position, displacement: p.move * (m.speedScale * dt), radius: size * b.colliders.surfaceCounts.z,
+			start: aged.position, displacement: p.move * (m.speedScale * dt),
+			radius: size * b.colliders.surfaceCounts.z,
 		};
 		const c: Contact = firstMet(b, path);
 		if (c.surface != SURFACE_NONE) {
-			p = collided(p, p.move - p.velocity, path, c, m.speedScale * dt, values.collision, b.colliders.surfaceResponse);
-			struck = { met: c.meets, at: contactPoint(path, c), normal: c.normal, left: dt * (1.0 - c.fraction) };
+			p = collided(
+				p, p.move - p.velocity, path, c, m.speedScale * dt, values.collision,
+				b.colliders.surfaceResponse,
+			);
+			struck = {
+				met: c.meets, at: contactPoint(path, c), normal: c.normal,
+				left: dt * (1.0 - c.fraction),
+			};
 		}
 		const triggers = vec2u(vec2i(b.colliders.surfaceCounts.y as int32, 0)).x;
 		if (triggers > 0) {
 			const was = vec2u(vec2i(b.columns[cell(INSIDE, stride, slot)].v as int32, 0)).x;
 			const now = overlapped(b, p.position, size);
 			b.columns[cell(INSIDE, stride, slot)].v = now as float32;
-			dead = triggerKills(triggerBits(now, was, (1 << triggers) - 1), b.colliders.triggerKill);
+			dead = triggerKills(
+				triggerBits(now, was, (1 << triggers) - 1), b.colliders.triggerKill,
+			);
 		}
 	}
 	const _slot = kept(b, s, slot, seed, aged, p, values, struck, dead, dt);
