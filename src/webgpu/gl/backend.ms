@@ -873,10 +873,6 @@ function closeDummySampler(): void {
 
 let framebuffer: uint32 = 0;
 let readFramebuffer: uint32 = 0;
-// glCheckFramebufferStatus waits for the GPU process on WebGL, so a set of attachments is checked
-// on its first pass only; a destroyed view takes its sets with it.
-let completeTargets: Vec<FramebufferTargets> = [];
-
 function openFramebuffers(): void {
 	framebuffer = oglCreateFramebuffer();
 	readFramebuffer = oglCreateFramebuffer();
@@ -884,7 +880,7 @@ function openFramebuffers(): void {
 
 function closeFramebuffers(): void {
 	oglDeleteFramebuffer(framebuffer);
-	completeTargets = [];
+	forgetTargets();
 	oglDeleteFramebuffer(readFramebuffer);
 	framebuffer = 0;
 	readFramebuffer = 0;
@@ -2469,7 +2465,7 @@ function bindOffscreenFramebuffer(): void {
 	};
 	if (!checkedComplete(targets)) {
 		stopOnIncomplete("the render pass framebuffer");
-		completeTargets.push(targets);
+		noteComplete(targets);
 	}
 	oglDrawBuffers(GPU_MAX_COLOR_ATTACHMENTS, pass.colorMask);
 }
@@ -2478,6 +2474,14 @@ function stopOnIncomplete(what: string): void {
 	const status = oglCheckFramebufferStatus();
 	if (status != GL_FRAMEBUFFER_COMPLETE) { stop(`${what} is incomplete (status 0x${status.toString(16)})`); }
 }
+
+// glCheckFramebufferStatus waits for the GPU process on WebGL, so a set of attachments is checked
+// on its first pass only; a destroyed view takes its sets with it.
+let completeTargets: Vec<FramebufferTargets> = [];
+
+function noteComplete(targets: FramebufferTargets): void { completeTargets.push(targets); }
+
+function forgetTargets(): void { completeTargets = []; }
 
 function checkedComplete(targets: FramebufferTargets): boolean {
 	for (const known of completeTargets) {
@@ -2789,11 +2793,6 @@ function applyRasterState(pipeline: PipelineSlot): void {
 	}
 }
 
-// WebGL2 always restarts a strip at the all-ones index and refuses the capability's enum.
-function setPrimitiveRestart(on: boolean): void {
-	when (!webgl2) { setCapability(GL_PRIMITIVE_RESTART_FIXED_INDEX, on); }
-}
-
 function applyDepthState(pipeline: PipelineSlot): void {
 	if (pipeline.depthCompare != cache.depthCompare) {
 		cache.depthCompare = pipeline.depthCompare;
@@ -2894,6 +2893,11 @@ when (webgl2 || android || (linux && voidGles3)) {
 	}
 
 	@inline function setDepthClamp(on: boolean): void {}
+
+	// WebGL2 always restarts a strip at the all-ones index and refuses the capability's enum.
+	function setPrimitiveRestart(on: boolean): void {
+		when (!webgl2) { setCapability(GL_PRIMITIVE_RESTART_FIXED_INDEX, on); }
+	}
 
 	function setPolygonLine(on: boolean): void {
 		if (on) { stop("primitive.polygonMode 'line' needs glPolygonMode, which GLES3 and WebGL2 lack"); }
@@ -3011,6 +3015,8 @@ when (webgl2 || android || (linux && voidGles3)) {
 	@inline function checkUnclippedDepth(on: boolean): void {}
 
 	function setDepthClamp(on: boolean): void { setCapability(GL_DEPTH_CLAMP, on); }
+
+	function setPrimitiveRestart(on: boolean): void { setCapability(GL_PRIMITIVE_RESTART_FIXED_INDEX, on); }
 
 	function setPolygonLine(on: boolean): void { oglPolygonMode(on ? GL_LINE : GL_FILL); }
 
