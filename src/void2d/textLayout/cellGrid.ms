@@ -36,7 +36,9 @@ function inkExtent(g: LaidGlyph): [float32, float32] {
 	return [box[0], box[2]];
 }
 
-function fitCluster(glyphs: Span<LaidGlyph>, head: int32, end: int32, cells: int32, cell: float32): void {
+function fitCluster(
+	glyphs: Span<LaidGlyph>, head: int32, end: int32, cells: int32, cell: float32,
+): void {
 	if (isSpriteFace(glyphs[head].face)) { return; }
 	const origin: float32 = glyphs[head].x;
 	let inked: boolean = false;
@@ -51,10 +53,11 @@ function fitCluster(glyphs: Span<LaidGlyph>, head: int32, end: int32, cells: int
 		if (!inked || at + inkRight > right) { right = at + inkRight; }
 		inked = true;
 	}
-	const room: float32 = ((cells < 1 ? 1 : cells) as float32 + OVERFLOW_CELLS) * cell;
+	const held: float32 = Math.max(cells, 1) as float32;
+	const room: float32 = (held + OVERFLOW_CELLS) * cell;
 	if (!inked || right - left <= room) { return; }
 	const fit: float32 = isFontFace(glyphs[head].face)
-		? 1.0 / ((cells < 1 ? 1 : cells) as float32)
+		? 1.0 / held
 		: room / (right - left);
 	for (let k = head; k < end; k++) {
 		glyphs[k].size = glyphs[k].size * fit;
@@ -68,10 +71,9 @@ export function fitOrConstrain(
 	glyphs: Span<LaidGlyph>, head: int32, end: int32, cells: int32, cell: float32,
 	constraintWidths: Readonly<Span<uint8>>, box: CellMetrics,
 ): void {
-	if ((constraintWidths.length as int32) != 0 && constrainCluster(glyphs, head, end, constraintWidths, box)) {
-		return;
-	}
-	fitCluster(glyphs, head, end, cells, cell);
+	const constrained: boolean = (constraintWidths.length as int32) != 0 &&
+		constrainCluster(glyphs, head, end, constraintWidths, box);
+	if (!constrained) { fitCluster(glyphs, head, end, cells, cell); }
 }
 
 const INK_PROBE_SIZE: float32 = 1024.0;
@@ -103,7 +105,9 @@ function constrainCluster(
 	}
 	const [left, top, right, bottom] = preciseInk(g);
 	if (!(right > left && bottom > top)) { return false; }
-	const ink: InkBox = { x: left, y: box.baseline - bottom, width: right - left, height: bottom - top };
+	const ink: InkBox = {
+		x: left, y: box.baseline - bottom, width: right - left, height: bottom - top,
+	};
 	const placed: InkBox = constrainInk(uniformEquivalent(constraint), ink, box, cells);
 	const k: float32 = placed.width / ink.width;
 	glyphs[head].size = g.size * k;
@@ -112,12 +116,16 @@ function constrainCluster(
 	return true;
 }
 
-const NO_CELL_BOX: CellMetrics = { cell: 0.0, height: 0.0, baseline: 0.0, iconHeight: 0.0, iconHeightSingle: 0.0 };
+const NO_CELL_BOX: CellMetrics = {
+	cell: 0.0, height: 0.0, baseline: 0.0, iconHeight: 0.0, iconHeightSingle: 0.0,
+};
 
 function cellBoxOf(face: int32, size: float32, metrics: FaceMetrics, cell: float32): CellMetrics {
 	const height: float32 = metrics.ascent + metrics.descent + metrics.lineGap;
 	const heights = faceHeights(face);
-	const cap: float32 = (heights.capHeight > 0.0 ? heights.capHeight : heights.capHeightEstimate) * size;
+	const capHeight: float32 =
+		heights.capHeight > 0.0 ? heights.capHeight : heights.capHeightEstimate;
+	const cap: float32 = capHeight * size;
 	return {
 		cell: cell,
 		height: height,
@@ -137,7 +145,9 @@ export function mismatchedCells(bytes: int32, cellWidths: Readonly<Span<uint8>>)
 	return true;
 }
 
-export function mismatchedConstraints(bytes: int32, constraintWidths: Readonly<Span<uint8>>): boolean {
+export function mismatchedConstraints(
+	bytes: int32, constraintWidths: Readonly<Span<uint8>>,
+): boolean {
 	const constrained: int32 = constraintWidths.length as int32;
 	if (constrained == 0 || constrained == bytes) { return false; }
 	console.log(

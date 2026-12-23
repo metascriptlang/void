@@ -56,8 +56,9 @@ export struct WrittenLine {
 
 export function emptyLineShapes(style: TextStyle): LineShapes {
 	return {
-		style: style, shaping: false, direction: TextDirection.Auto, fontEpoch: fontResolutionEpoch(),
-		lines: new Array(0), runMap: new Array(0), runMapStarts: new Array(0),
+		style: style, shaping: false, direction: TextDirection.Auto,
+		fontEpoch: fontResolutionEpoch(), lines: new Array(0),
+		runMap: new Array(0), runMapStarts: new Array(0),
 		glyphStarts: new Array(0), rowStarts: new Array(0),
 		written: new Array(0), writtenRuns: new Array(0), writtenShifted: false,
 	};

@@ -56,8 +56,8 @@ export function wrapOnGrid(
 			textBelow: holdsText(shaped.glyphs, paragraphEnd),
 		};
 		wrapParagraph(
-			shaped, start, paragraphEnd, style, options, cellWidths, constraintWidths, cellBox, wrapping,
-			limit, primary, rows,
+			shaped, start, paragraphEnd, style, options, cellWidths, constraintWidths, cellBox,
+			wrapping, limit, primary, rows,
 		);
 		if (paragraphEnd >= count || (rows.rows.length as int32) == options.maxLines) { break; }
 		start = paragraphEnd + 1;

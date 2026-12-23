@@ -71,7 +71,9 @@ const EAST_ASIAN: int32 = 1 << 6;
 let lineBreakRangesCache: uint32[] = new Array(0);
 
 function lineBreakRanges(): uint32[] {
-	if (lineBreakRangesCache.length == 0) { lineBreakRangesCache = unpackRanges(LINE_BREAK_PACKED, 11); }
+	if (lineBreakRangesCache.length == 0) {
+		lineBreakRangesCache = unpackRanges(LINE_BREAK_PACKED, 11);
+	}
 	return lineBreakRangesCache;
 }
 

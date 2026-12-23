@@ -80,7 +80,9 @@ export function unitEnd(this cp: Codepoint): int32 {
 	return cp.index + unitsOfCodepoint(cp.value);
 }
 
-export function assignRuns(cps: Span<Codepoint>, runs: Readonly<Span<TextRun>>, units: int32): void {
+export function assignRuns(
+	cps: Span<Codepoint>, runs: Readonly<Span<TextRun>>, units: int32,
+): void {
 	let total: int32 = 0;
 	for (const run of runs) { total = total + run.len; }
 	if (total != units) {
@@ -106,8 +108,8 @@ export function assignRuns(cps: Span<Codepoint>, runs: Readonly<Span<TextRun>>, 
 		cps[i].box = cps[i].value == OBJECT_REPLACEMENT && runs[run].len == 1;
 		if (!cps[i].box && runs[run].box != NO_TEXT_BOX) {
 			console.log(
-				`void2d: text run ${run} holds a box and covers ${runs[run].len} UTF-16 units from ` +
-				`${cps[i].index}, not one U+FFFC`,
+				`void2d: text run ${run} holds a box and covers ${runs[run].len} UTF-16 units ` +
+				`from ${cps[i].index}, not one U+FFFC`,
 			);
 			unreachable;
 		}
@@ -117,7 +119,9 @@ export function assignRuns(cps: Span<Codepoint>, runs: Readonly<Span<TextRun>>, 
 export function refuseBreaksOutside(breaks: Readonly<Span<int32>>, units: int32): void {
 	for (const at of breaks) {
 		if (at < 0 || at >= units) {
-			console.log(`void2d: shaping break ${at} falls outside the text's ${units} UTF-16 units`);
+			console.log(
+				`void2d: shaping break ${at} falls outside the text's ${units} UTF-16 units`,
+			);
 			unreachable;
 		}
 	}
@@ -137,7 +141,8 @@ export function markShapingBreaks(cps: Span<Codepoint>, breaks: Readonly<Span<in
 			cps[lo].shapingBreak = true;
 		} else if (lo > 0 && cps[lo - 1].unitEnd() > at) {
 			console.log(
-				`void2d: shaping break ${at} falls inside the surrogate pair at ${cps[lo - 1].index}`,
+				`void2d: shaping break ${at} falls inside the surrogate pair ` +
+				`at ${cps[lo - 1].index}`,
 			);
 			unreachable;
 		}

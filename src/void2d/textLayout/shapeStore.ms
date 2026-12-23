@@ -98,9 +98,13 @@ export function shapedLine(
 	shaping: boolean,
 ): Result<CachedShape, TextError> {
 	syncShapeEpoch();
-	const now = findShape(shapesThisFrame, lineText, style, runLens, runShapes, breaks, direction, shaping);
+	const now = findShape(
+		shapesThisFrame, lineText, style, runLens, runShapes, breaks, direction, shaping,
+	);
 	if (now !== null) { return Result.ok(now); }
-	const before = findShape(shapesLastFrame, lineText, style, runLens, runShapes, breaks, direction, shaping);
+	const before = findShape(
+		shapesLastFrame, lineText, style, runLens, runShapes, breaks, direction, shaping,
+	);
 	if (before !== null) {
 		keepShape(lineText, before);
 		return Result.ok(before);
@@ -108,9 +112,9 @@ export function shapedLine(
 	const shaped = shapeText(lineText, style, lineRuns, breaks, direction);
 	if (!shaped.ok) { return Result.err(shaped.error); }
 	const entry: CachedShape = {
-		font: style.font, size: style.size, letterSpacing: style.letterSpacing, direction: direction,
-		shaping: shaping, runLens: [...runLens], runShapes: [...runShapes], breaks: [...breaks],
-		shaped: shaped.value, wraps: new Array(0),
+		font: style.font, size: style.size, letterSpacing: style.letterSpacing,
+		direction: direction, shaping: shaping, runLens: [...runLens],
+		runShapes: [...runShapes], breaks: [...breaks], shaped: shaped.value, wraps: new Array(0),
 	};
 	keepShape(lineText, entry);
 	return Result.ok(entry);
@@ -134,7 +138,8 @@ export function sharedWrap(
 	syncShapeEpoch();
 	for (let k: int32 = 0; k < (cached.wraps.length as int32); k++) {
 		const slot: WrapSlot = cached.wraps[k];
-		if (liveWrap(slot) && wrapHolds(slot.wrap.key, style, options, limit, cells, constraints, bidi)) {
+		if (liveWrap(slot) &&
+			wrapHolds(slot.wrap.key, style, options, limit, cells, constraints, bidi)) {
 			cached.wraps[k].generation = shapeGeneration;
 			return slot.wrap;
 		}
