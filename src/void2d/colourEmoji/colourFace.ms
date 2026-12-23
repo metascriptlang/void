@@ -123,6 +123,10 @@ export function colourFaceReason(): string {
 	return lastReason;
 }
 
+function clearReason(): void {
+	lastReason = "";
+}
+
 function fail(text: string): int32 {
 	lastReason = text;
 	return COLOUR_BAD_TABLE;
@@ -536,7 +540,7 @@ function layersOf(
 	out: ColourLayer[],
 	capacity: int32,
 ): int32 {
-	lastReason = "";
+	clearReason();
 	if (!face.colr.found || glyph < 0 || glyph >= 0x10000) {
 		return 0;
 	}
@@ -625,7 +629,7 @@ export function colourGlyphLayers(
 ): int32 {
 	const count = layersOf(face, bytes, glyph, out, capacity);
 	if (count < 0 && !reportedBefore(face, glyph)) {
-		console.error(`void2d: colour glyph ${glyph} refused: ${lastReason}`);
+		console.error(`void2d: colour glyph ${glyph} refused: ${colourFaceReason()}`);
 	}
 	return count;
 }
@@ -675,7 +679,7 @@ export function colourFaceOpen(
 	fontStart: int64,
 ): ColourFaceOpened {
 	const result = new ColourFaceOpened();
-	lastReason = "";
+	clearReason();
 	const length = bytes.length as int64;
 	if (fontStart > length || length - fontStart < 12) {
 		result.status = fail("the file is shorter than an sfnt header");
@@ -1047,7 +1051,7 @@ function findBitmap(
 	glyph: int32,
 	out: Bitmap,
 ): int32 {
-	lastReason = "";
+	clearReason();
 	if (strike.kind == KIND_SBIX) {
 		return findSbix(face, bytes, strike, glyph, 0, out);
 	}
@@ -1139,7 +1143,7 @@ export function colourGlyphBox(
 	if (glyph <= 0 || glyph >= 0x10000 || !(sizePx > 0.0)) {
 		return COLOUR_ABSENT;
 	}
-	lastReason = "";
+	clearReason();
 	let status = COLOUR_ABSENT;
 	let bitmap = new Bitmap();
 	if (!(sizePx <= MAX_SIZE_PX)) {
@@ -1163,8 +1167,8 @@ export function colourGlyphBox(
 		}
 	}
 	if (status != COLOUR_PRESENT && status != COLOUR_ABSENT) {
-		if (lastReason != "" && !reportedBefore(face, glyph)) {
-			console.error(`void2d: colour glyph ${glyph} refused: ${lastReason}`);
+		if (colourFaceReason() != "" && !reportedBefore(face, glyph)) {
+			console.error(`void2d: colour glyph ${glyph} refused: ${colourFaceReason()}`);
 		}
 		return COLOUR_REFUSED;
 	}
