@@ -164,7 +164,7 @@ const VULKAN_OUT_OF_MEMORY: int32 = 10;
 const VULKAN_DEVICE_LOST: int32 = 11;
 const LIMIT_NON_COHERENT_ATOM_SIZE: int32 = 22;
 const LIMIT_MEMORY_ALLOCATION_COUNT: int32 = 23;
-const UPLOAD_PAGE_SIZE: uint64 = 64 * 1024 * 1024;
+const UPLOAD_PAGE_SIZE: uint64 = 4 * 1024 * 1024;
 const UPLOAD_ALIGNMENT: uint64 = 256;
 const FILL_ALIGNMENT: uint64 = 4;
 export const FRAME_SLOTS: uint64 = 2;
@@ -857,7 +857,7 @@ export function collect(ref r: VulkanResources): Result<uint64, ResourceError> {
 	for (const retired of r.retired) {
 		if (retired.serial > completed) {
 			kept.push(retired);
-		} else if (retired.kind == RetiredKind.Page) {
+		} else if (retired.kind == RetiredKind.Page && r.freePages.length == 0) {
 			r.freePages.push({ native: retired.native, memory: retired.memory, next: 0 });
 		} else {
 			freeRetired(r, retired);
@@ -880,7 +880,8 @@ function uploadPage(ref r: VulkanResources, bytes: uint64): Result<UploadPage, R
 	return Result.ok({ native: native, memory: placed.value, next: 0 });
 }
 
-// The recording opens first, so what is retired here lives until the copy the caller records ends.
+// The recording opens first, so what is retired here lives until the copy the caller records ends. A page takes
+// the uploads of many submits, and one empty page is kept, as Dawn's rings (DynamicUploader.cpp:43-143, 170-190 @da6952f30).
 function upload(ref r: VulkanResources, bytes: uint64): Result<Staged, ResourceError> {
 	try checked(streamOpen(r.commandQueue));
 	if (bytes > UPLOAD_PAGE_SIZE) {
@@ -1214,10 +1215,6 @@ function recorded(ref r: VulkanResources): Result<void, ResourceError> {
 function submittedAt(ref r: VulkanResources, serial: uint64): uint64 {
 	if (serial == r.submitted) { return serial; }
 	r.submitted = serial;
-	if (r.page.native != 0) {
-		r.retired.push({ serial: serial, kind: RetiredKind.Page, native: r.page.native, memory: r.page.memory });
-		r.page = NO_PAGE;
-	}
 	return serial;
 }
 

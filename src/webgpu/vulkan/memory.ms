@@ -51,6 +51,7 @@ const MANTISSA_MASK: uint32 = 7;
 const MEGABYTE: uint64 = 1024 * 1024;
 const BLOCK_SIZE_STEP: uint64 = 4 * MEGABYTE;
 const BLOCK_SIZE_MAX: uint64 = 256 * MEGABYTE;
+const BLOCK_BYTES_PER_ALLOCATION: uint64 = BLOCK_SIZE_MAX / (DEFAULT_MAX_ALLOCATIONS as uint64);
 
 struct OffsetNode {
 	dataOffset: uint32;
@@ -463,7 +464,8 @@ export function forDevice(this typeof MemoryAllocator, device: MemoryDevice): Me
 	}
 	return {
 		device: device,
-		sizes: AllocationSizes.clamped(256 * MEGABYTE, 64 * MEGABYTE),
+		// "picked by looking at memory usage of Android apps" (ANGLE, vk_renderer.cpp:2965-2973 @dd43f14).
+		sizes: AllocationSizes.clamped(8 * MEGABYTE, 8 * MEGABYTE),
 		groups: groups,
 		blockCount: 0,
 	};
@@ -505,7 +507,7 @@ function addBlock(
 		dedicatedAllocated: 0,
 		offsets: dedicated
 			? emptyOffsets()
-			: OffsetAllocator.sized(size as uint32, DEFAULT_MAX_ALLOCATIONS),
+			: OffsetAllocator.sized(size as uint32, (size / BLOCK_BYTES_PER_ALLOCATION) as uint32),
 	};
 	if (replace >= 0) {
 		m.groups[group].blocks[replace] = block;
@@ -576,7 +578,7 @@ export function memoryAllocate(
 
 	const blockSize = m.blockSizeOf(typeIndex);
 	const padded = request.size + alignment - 1;
-	if (padded > blockSize || m.wantsDedicated(request.dedication)) {
+	if (padded > blockSize / 2 || m.wantsDedicated(request.dedication)) {
 		let free: int32 = -1;
 		for (let i: int32 = 0; i < m.groups[group].blocks.length && free < 0; i++) {
 			if (m.groups[group].blocks[i].memory == 0) { free = i; }
@@ -587,15 +589,18 @@ export function memoryAllocate(
 	}
 
 	let empty: int32 = -1;
+	let opened = false;
 	for (let i: int32 = 0; i < m.groups[group].blocks.length; i++) {
 		if (m.groups[group].blocks[i].memory == 0) {
 			if (empty < 0) { empty = i; }
 			continue;
 		}
+		if (m.groups[group].blocks[i].dedicated) { continue; }
+		opened = true;
 		const inBlock = blockAllocate(m.groups[group].blocks[i], padded);
 		if (inBlock.ok) { return Result.ok(m.placed(group, i, inBlock.value, request, alignment)); }
 	}
-	const slot = try addBlock(m, group, blockSize, NO_OWNER, false, empty);
+	const slot = try addBlock(m, group, opened ? blockSize : blockSize / 2, NO_OWNER, false, empty);
 	const inBlock = try blockAllocate(m.groups[group].blocks[slot], padded);
 	return Result.ok(m.placed(group, slot, inBlock, request, alignment));
 }

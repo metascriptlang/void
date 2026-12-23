@@ -303,7 +303,7 @@ test "transient attachments take lazily allocated memory on a tiler" {
 test "allocations of mixed sizes free back to no open block" {
 	openBlocks = 0;
 	let m = MemoryAllocator.forDevice(lavapipe());
-	const sizes: Vec<uint64> = [1337, 64 * 1024, 3, 5 * MB, 256, 1 * MB, 7777];
+	const sizes: Vec<uint64> = [1337, 64 * 1024, 3, 2 * MB, 256, 1 * MB, 7777];
 	let live: Vec<MemoryAllocation> = [];
 	for (const size of sizes) {
 		live.push(take(m, request(size, 1, MemoryKind.DeviceLocal, Tiling.Linear)));
@@ -319,15 +319,15 @@ test "allocations of mixed sizes free back to no open block" {
 test "freed neighbours coalesce so the whole block fits again" {
 	let m = MemoryAllocator.forDevice(lavapipe());
 	const keep = take(m, request(1, 1, MemoryKind.DeviceLocal, Tiling.Linear));
-	const first = take(m, request(10 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
-	const second = take(m, request(20 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
-	const third = take(m, request(30 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
+	const first = take(m, request(1 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
+	const second = take(m, request(1 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
+	const third = take(m, request(1 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
 	assert first.memory == keep.memory && second.memory == keep.memory && third.memory == keep.memory;
 	give(m, second);
 	give(m, first);
 	give(m, third);
 	assert m.groups[keep.group].blocks[keep.slot].offsets.allocated() == 1;
-	const rest = take(m, request(48 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
+	const rest = take(m, request(3 * MB, 1, MemoryKind.DeviceLocal, Tiling.Linear));
 	assert rest.memory == keep.memory;
 	assert rest.offset == 1;
 	give(m, keep);
@@ -391,7 +391,7 @@ test "a coherent block needs no flush range" {
 	give(m, mapped);
 }
 
-test "a request larger than a block gets a dedicated block of its own size" {
+test "a request over half a block gets a dedicated block of its own size" {
 	openedSizes = [];
 	let m = MemoryAllocator.forDevice(nvidia(4096));
 	const small = take(m, request(1 * MB, 256, MemoryKind.DeviceLocal, Tiling.Linear));
@@ -399,10 +399,10 @@ test "a request larger than a block gets a dedicated block of its own size" {
 	assert huge.memory != small.memory;
 	assert huge.offset == 0;
 	assert openedSizes.length == 2;
-	assert openedSizes[0] == 256 * MB;
+	assert openedSizes[0] == 4 * MB;
 	assert openedSizes[1] == 300 * MB;
 	assert m.groups[huge.group].blocks[huge.slot].dedicated;
-	const edge = take(m, request(256 * MB, 256, MemoryKind.DeviceLocal, Tiling.Linear));
+	const edge = take(m, request(4 * MB, 256, MemoryKind.DeviceLocal, Tiling.Linear));
 	assert m.groups[edge.group].blocks[edge.slot].dedicated;
 	give(m, huge);
 	give(m, edge);
@@ -410,22 +410,25 @@ test "a request larger than a block gets a dedicated block of its own size" {
 	assert m.blockCount == 0;
 }
 
-test "exhausting a block opens a new one and an emptied slot is reused" {
+test "a type's first block is 4 MB and the next 8 MB, and an emptied slot is reused" {
 	openedSizes = [];
 	let m = MemoryAllocator.forDevice(nvidia(4096));
-	const first = take(m, request(40 * MB, 1, MemoryKind.WriteMappable, Tiling.Linear));
-	const second = take(m, request(40 * MB, 1, MemoryKind.WriteMappable, Tiling.Linear));
+	const part = request(3 * MB, 1, MemoryKind.WriteMappable, Tiling.Linear);
+	const first = take(m, part);
+	const second = take(m, part);
+	const beside = take(m, part);
 	assert first.typeIndex == 2;
-	assert second.memory != first.memory;
+	assert second.memory != first.memory && beside.memory == second.memory;
 	assert second.slot == first.slot + 1;
-	assert openedSizes[0] == 64 * MB && openedSizes[1] == 64 * MB;
+	assert openedSizes[0] == 4 * MB && openedSizes[1] == 8 * MB;
 	assert m.blockCount == 2;
 	give(m, first);
 	assert m.blockCount == 1;
-	const third = take(m, request(40 * MB, 1, MemoryKind.WriteMappable, Tiling.Linear));
+	const third = take(m, part);
 	assert third.slot == first.slot;
 	assert third.memory != first.memory;
 	give(m, second);
+	give(m, beside);
 	give(m, third);
 	assert m.blockCount == 0;
 }
