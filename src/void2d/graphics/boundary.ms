@@ -39,23 +39,23 @@ function positiveSweepBetween(from: Vec2, to: Vec2): float64 {
 	return a < 0.0 ? a + 6.283185307179586 : a;
 }
 
-// Fringe the resolved region's boundary, never the input edges, as Skia f52da78e does
-// (GrAATriangulator.cpp:154 removeNonBoundaryEdges, :586 extractBoundary).
-export function fillBoundary(fill: FillTessellation): ResolvedFill {
-	const p: Vec2[] = fill.positions;
-	const triCount: int32 = (fill.triangles.length as int32) / 3;
-	const signs: int32[] = [];
+// The three sides of every triangle, the sides two triangles share next to each other.
+function triangleSides(triangles: Readonly<Span<int32>>): TriangleSide[] {
 	const sides: TriangleSide[] = [];
-	for (let t: int32 = 0; t < triCount; t++) {
-		const a: int32 = fill.triangles[t * 3];
-		const b: int32 = fill.triangles[t * 3 + 1];
-		const c: int32 = fill.triangles[t * 3 + 2];
-		signs.push(triangleSign(p, a, b, c));
+	for (let t: int32 = 0; t < (triangles.length as int32) / 3; t++) {
+		const a: int32 = triangles[t * 3];
+		const b: int32 = triangles[t * 3 + 1];
+		const c: int32 = triangles[t * 3 + 2];
 		sides.push({ lo: a < b ? a : b, hi: a < b ? b : a, tri: t, from: a, to: b });
 		sides.push({ lo: b < c ? b : c, hi: b < c ? c : b, tri: t, from: b, to: c });
 		sides.push({ lo: c < a ? c : a, hi: c < a ? a : c, tri: t, from: c, to: a });
 	}
 	sides.sort((x, y) => x.lo != y.lo ? x.lo - y.lo : x.hi - y.hi);
+	return sides;
+}
+
+// Where each run of equal sides starts, and the end of the last.
+function sideRuns(sides: TriangleSide[]): int32[] {
 	const runStart: int32[] = [];
 	for (let i: int32 = 0; i < (sides.length as int32); i++) {
 		if (i == 0 || sides[i].lo != sides[i - 1].lo || sides[i].hi != sides[i - 1].hi) {
@@ -63,6 +63,11 @@ export function fillBoundary(fill: FillTessellation): ResolvedFill {
 		}
 	}
 	runStart.push(sides.length as int32);
+	return runStart;
+}
+
+// Gives a triangle of no area the winding its neighbour across a shared side implies.
+function settleSigns(sides: TriangleSide[], runStart: int32[], signs: int32[]): void {
 	let settled: boolean = false;
 	while (!settled) {
 		settled = true;
@@ -78,19 +83,27 @@ export function fillBoundary(fill: FillTessellation): ResolvedFill {
 			settled = false;
 		}
 	}
+}
+
+function boundaryEdges(sides: TriangleSide[], runStart: int32[], signs: int32[]): BoundaryEdge[] {
 	const edges: BoundaryEdge[] = [];
-	const used: boolean[] = [];
-	const outgoing: int32[][] = [];
-	for (let v: int32 = 0; v < (p.length as int32); v++) { outgoing.push([]); }
 	for (let r: int32 = 0; r + 1 < (runStart.length as int32); r++) {
 		if (runStart[r + 1] - runStart[r] != 1) { continue; }
 		const side: TriangleSide = sides[runStart[r]];
 		const sign: int32 = signs[side.tri];
 		if (sign == 0) { continue; }
-		const from: int32 = sign > 0 ? side.from : side.to;
-		const to: int32 = sign > 0 ? side.to : side.from;
-		outgoing[from].push(edges.length as int32);
-		edges.push({ from: from, to: to });
+		edges.push(sign > 0 ? { from: side.from, to: side.to } : { from: side.to, to: side.from });
+	}
+	return edges;
+}
+
+// The boundary as loops of vertices, each leaving a vertex by the edge that turns most.
+function boundaryLoops(p: Readonly<Span<Vec2>>, edges: BoundaryEdge[]): int32[][] {
+	const used: boolean[] = [];
+	const outgoing: int32[][] = [];
+	for (let v: int32 = 0; v < (p.length as int32); v++) { outgoing.push([]); }
+	for (let k: int32 = 0; k < (edges.length as int32); k++) {
+		outgoing[edges[k].from].push(k);
 		used.push(false);
 	}
 	const loops: int32[][] = [];
@@ -120,15 +133,37 @@ export function fillBoundary(fill: FillTessellation): ResolvedFill {
 		}
 		loops.push(loop);
 	}
-	let outer: int32 = -1;
-	for (let k: int32 = 0; k < (loops.length as int32) && outer < 0; k++) {
+	return loops;
+}
+
+function firstOuterLoop(p: Readonly<Span<Vec2>>, loops: int32[][]): int32 {
+	for (let k: int32 = 0; k < (loops.length as int32); k++) {
 		let area: float32 = 0.0;
 		const loop: int32[] = loops[k];
 		for (let i: int32 = 0; i < (loop.length as int32); i++) {
 			area = area + crossOf(p[loop[i]], p[loop[(i + 1) % (loop.length as int32)]]);
 		}
-		if (area > 0.0) { outer = k; }
+		if (area > 0.0) { return k; }
 	}
+	return -1;
+}
+
+// Fringe the resolved region's boundary, never the input edges, as Skia f52da78e does
+// (GrAATriangulator.cpp:154 removeNonBoundaryEdges, :586 extractBoundary).
+export function fillBoundary(fill: FillTessellation): ResolvedFill {
+	const p: Vec2[] = fill.positions;
+	const triCount: int32 = (fill.triangles.length as int32) / 3;
+	const sides: TriangleSide[] = triangleSides(fill.triangles);
+	const runStart: int32[] = sideRuns(sides);
+	const signs: int32[] = [];
+	for (let t: int32 = 0; t < triCount; t++) {
+		signs.push(triangleSign(
+			p, fill.triangles[t * 3], fill.triangles[t * 3 + 1], fill.triangles[t * 3 + 2],
+		));
+	}
+	settleSigns(sides, runStart, signs);
+	const loops: int32[][] = boundaryLoops(p, boundaryEdges(sides, runStart, signs));
+	const outer: int32 = firstOuterLoop(p, loops);
 	const points: Vec2[] = [];
 	const loopEnds: int32[] = [];
 	const corners: int32[][] = [];

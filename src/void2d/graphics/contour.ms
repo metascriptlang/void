@@ -22,46 +22,23 @@ function loopStart(loopEnds: Readonly<Span<int32>>, k: int32): int32 {
 	return k == 0 ? 0 : loopEnds[k - 1];
 }
 
-// A filled region bounded by `pts`: loop k ends before `loopEnds[k]`, a hole is wound against
-// loop 0, and `tris` index `pts`. With antialias the body is drawn half a device pixel inside
-// every edge and a fringe ramps coverage to zero half a pixel outside it.
-export function contourFill(
-	n: GraphicsMesh,
-	counted: boolean,
-	pts: Readonly<Span<Vec2>>,
-	loopEnds: Readonly<Span<int32>>,
-	tris: Readonly<Span<int32>>,
-	map: UvMap,
-	color: Color,
-	rule: EdgeLimit,
-): void {
-	if ((loopEnds.length as int32) == 0) { return; }
-	const total: int32 = loopEnds[(loopEnds.length as int32) - 1];
-	if (total < 3) { return; }
-	if (!n.antialias) {
-		for (const k of tris) { plainVtx(n, counted, pts[k], map, color); }
-		return;
-	}
+// The sign that turns a left normal of `loop` away from the region it bounds.
+function outwardSign(loop: Readonly<Span<Vec2>>): float32 {
 	let area: float32 = 0.0;
-	const firstEnd: int32 = loopEnds[0];
-	for (let i: int32 = 0; i < firstEnd; i++) {
-		const j: int32 = i + 1 < firstEnd ? i + 1 : 0;
-		area = area + pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+	const count: int32 = loop.length as int32;
+	for (let i: int32 = 0; i < count; i++) {
+		const j: int32 = i + 1 < count ? i + 1 : 0;
+		area = area + loop[i].x * loop[j].y - loop[j].x * loop[i].y;
 	}
-	const outward: float32 = area > 0.0 ? -1.0 : 1.0;
-	const edgeNormals: Vec2[] = [];
-	const nextOf: int32[] = [];
-	for (let k: int32 = 0; k < (loopEnds.length as int32); k++) {
-		const start: int32 = loopStart(loopEnds, k);
-		const end: int32 = loopEnds[k];
-		for (let i: int32 = start; i < end; i++) {
-			const j: int32 = i + 1 < end ? i + 1 : start;
-			const left: Vec2 = segNormal(pts[i].x, pts[i].y, pts[j].x, pts[j].y);
-			edgeNormals.push(vec2(left.x * outward, left.y * outward));
-			nextOf.push(j);
-		}
-	}
-	const edgeLimits: float32[] = edgeHalfWidths(pts, loopEnds, edgeNormals, rule);
+	return area > 0.0 ? -1.0 : 1.0;
+}
+
+// Every point with the normals and limits of its nearest edges of any length, which a point no
+// edge reaches has none of.
+function cornersOf(
+	pts: Readonly<Span<Vec2>>, loopEnds: Readonly<Span<int32>>, edgeNormals: Vec2[],
+	edgeLimits: float32[],
+): Corner[] {
 	const corners: Corner[] = [];
 	for (let k: int32 = 0; k < (loopEnds.length as int32); k++) {
 		const start: int32 = loopStart(loopEnds, k);
@@ -94,11 +71,49 @@ export function contourFill(
 			});
 		}
 	}
-	for (let i: int32 = total; i < (pts.length as int32); i++) {
+	for (let i: int32 = loopEnds[(loopEnds.length as int32) - 1]; i < (pts.length as int32); i++) {
 		corners.push({
 			p: pts[i], before: NO_NORMAL, after: NO_NORMAL, limitBefore: 0.0, limitAfter: 0.0,
 		});
 	}
+	return corners;
+}
+
+// A filled region bounded by `pts`: loop k ends before `loopEnds[k]`, a hole is wound against
+// loop 0, and `tris` index `pts`. With antialias the body is drawn half a device pixel inside
+// every edge and a fringe ramps coverage to zero half a pixel outside it.
+export function contourFill(
+	n: GraphicsMesh,
+	counted: boolean,
+	pts: Readonly<Span<Vec2>>,
+	loopEnds: Readonly<Span<int32>>,
+	tris: Readonly<Span<int32>>,
+	map: UvMap,
+	color: Color,
+	rule: EdgeLimit,
+): void {
+	if ((loopEnds.length as int32) == 0) { return; }
+	const total: int32 = loopEnds[(loopEnds.length as int32) - 1];
+	if (total < 3) { return; }
+	if (!n.antialias) {
+		for (const k of tris) { plainVtx(n, counted, pts[k], map, color); }
+		return;
+	}
+	const outward: float32 = outwardSign(pts[0..loopEnds[0]]);
+	const edgeNormals: Vec2[] = [];
+	const nextOf: int32[] = [];
+	for (let k: int32 = 0; k < (loopEnds.length as int32); k++) {
+		const start: int32 = loopStart(loopEnds, k);
+		const end: int32 = loopEnds[k];
+		for (let i: int32 = start; i < end; i++) {
+			const j: int32 = i + 1 < end ? i + 1 : start;
+			const left: Vec2 = segNormal(pts[i].x, pts[i].y, pts[j].x, pts[j].y);
+			edgeNormals.push(vec2(left.x * outward, left.y * outward));
+			nextOf.push(j);
+		}
+	}
+	const edgeLimits: float32[] = edgeHalfWidths(pts, loopEnds, edgeNormals, rule);
+	const corners: Corner[] = cornersOf(pts, loopEnds, edgeNormals, edgeLimits);
 	for (const k of tris) {
 		edgeVtx(n, counted, corners[k], map, color, -FRINGE_HALF_WIDTH);
 	}
