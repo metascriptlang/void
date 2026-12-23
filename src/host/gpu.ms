@@ -15,10 +15,6 @@ when (macos && !voidDummy) {
 	@compile("../platform/macos/window.m", "-fobjc-arc");
 	@compile("./bridgeEmbed.m");
 	@compile("./metalSurface.m", "-fobjc-arc");
-	@compile("./appWindowPlatform.c");
-	import "./appWindowExports";
-	import "./viewsExports";
-	@compile("./bridge.c");
 }
 
 when (windows && voidVulkan && !voidDummy) {
@@ -37,10 +33,6 @@ when (windows && voidVulkan && !voidDummy) {
 
 when (windows && !voidDummy) {
 	@compile("../platform/win32/window.c");
-	@compile("./appWindowPlatform.c");
-	import "./appWindowExports";
-	import "./viewsExports";
-	@compile("./bridge.c");
 	@passL("-ldxgi");
 	@passL("-ldxguid");
 	@passL("-ldwmapi");
@@ -74,10 +66,6 @@ when (android && voidVulkan && !voidDummy) {
 
 when (android && !voidDummy) {
 	@compile("./bridgeAndroidApp.c");
-	@compile("./appWindowPlatform.c");
-	import "./appWindowExports";
-	import "./viewsExports";
-	@compile("./bridge.c");
 	@passL("-landroid");
 	@passL("-llog");
 }
@@ -87,10 +75,6 @@ when (ios && !voidDummy) {
 	@compile("./metalSurface.m", "-fobjc-arc");
 	@compile("./presentGate.m", "-fobjc-arc");
 	@compile("./bridgeIosApp.m", "-fobjc-arc");
-	@compile("./appWindowPlatform.c");
-	import "./appWindowExports";
-	import "./viewsExports";
-	@compile("./bridge.c");
 	@passL("-framework Metal");
 	@passL("-framework QuartzCore");
 	@passL("-framework CoreGraphics");
@@ -101,10 +85,6 @@ when (ios && !voidDummy) {
 when (linux && !voidDummy) {
 	@compile("../platform/linux/window.c");
 	@compile("./bridgeLinux.c");
-	@compile("./appWindowPlatform.c");
-	import "./appWindowExports";
-	import "./viewsExports";
-	@compile("./bridge.c");
 	@passL("-lX11");
 	@passL("-ldl");
 	@passL("-lm");
@@ -122,6 +102,13 @@ when (linux && voidGles3 && !voidDummy) {
 	@passC("-DVOID_FORCE_EGL");
 	@passL("-lEGL");
 	@passL("-lGL");
+}
+
+when ((macos || windows || linux || ios || android) && !voidDummy) {
+	@compile("./appWindowPlatform.c");
+	import "./appWindowExports";
+	import "./viewsExports";
+	@compile("./bridge.c");
 }
 
 when (voidDummy) {
