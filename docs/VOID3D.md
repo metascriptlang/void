@@ -7104,6 +7104,17 @@ foxes, dummy backend, rtx, three interleaved rounds, with the slerp and the smal
 1.08-1.17, collectVisible 0.19-0.25 -> 0.03-0.04). `skinJoints` passes with its control failing on Metal
 and on WebGL2, the palette path.
 
+**The skins of one file share its bind mesh (2026-12-23).** `SkinGeometry.bind` copied the bind mesh three
+times and its influences once for every character. A `SkinShape` now holds the bind mesh, the influences and the
+joint boxes once: `addGltfAssets` makes it with the file's other assets (`GltfMeshBinding.skinShape`), and
+`SkinGeometry.bindShape` binds a character to it. A pose holds the file's own `inverseBindMatrices`, as Bevy's
+`SkinnedMesh` holds a handle (`bevy_mesh/src/skinning.rs:16-17` at `451aa55b1`). The posed vertices are made
+at the first deform, which a pick or a morph asks for and a draw does not. A morphed character takes a shape of its
+own at its first morph, since the morph writes the bind vertices. benchFoxes, 1000 foxes, dummy backend, rtx, two
+runs each, before -> after: peak memory 701 -> 54 MB, the first frame 0.37-0.38 -> 0.10 s; instructions a frame
+63.5M -> 62.8M. Its frame time was not separated from the host's noise there and is not measured on d87. A clip's
+tracks are still copied by each `GltfPose`, 672 bytes a fox.
+
 **A slerp uses the reference's polynomials (2026-12-22).** Void sampled a clip with Bevy's algorithm but
 called `Math.acos` once and `Math.sin` three times a rotation, where glam's `slerp` uses DirectXMath's 7-
 and 11-degree minimax polynomials (glam 0.30.10 `sse2/quat.rs:737-779`, `math.rs:3-33`). 24,000 slerps on

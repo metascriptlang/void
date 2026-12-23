@@ -1,5 +1,6 @@
 import {
-	SkinGeometry, SkinGeometryError, bind, syncGeometry, deformPublished, spatialReady,
+	SkinGeometry, SkinGeometryError, SkinShape, bind, bindShape, of, setSourceVertices,
+	syncGeometry, deformPublished, spatialReady,
 	syncBounds, boundsCurrent, deformIfStale,
 	rayIntersection as intersectSkin,
 } from "../void3d/skinGeometry";
@@ -38,15 +39,15 @@ function influences(): SkinInfluences {
 }
 
 function uncachedReferencePoint(geometry: SkinGeometry, vertex: int32): Vec3 {
-	const at: int32 = vertex * geometry.source.stride();
-	const point: Vec3 = vec3(geometry.source.vertices[at], geometry.source.vertices[at + 1],
-		geometry.source.vertices[at + 2]);
+	const at: int32 = vertex * geometry.shape.source.stride();
+	const vertices = geometry.shape.source.vertices;
+	const point: Vec3 = vec3(vertices[at], vertices[at + 1], vertices[at + 2]);
 	let result: Vec3 = vec3(0, 0, 0);
 	for (let slot = 0; slot < 4; slot++) {
 		const influence: int32 = vertex * 4 + slot;
-		const weight: float32 = geometry.influences.weights[influence];
+		const weight: float32 = geometry.shape.influences.weights[influence];
 		if (weight == 0) { continue; }
-		const joint: int32 = geometry.influences.joints[influence];
+		const joint: int32 = geometry.shape.influences.joints[influence];
 		const matrix = geometry.pose.inverseBindMatrices[joint].multiplyAffine(
 			geometry.pose.scene.worlds[geometry.pose.joints[joint].index],
 		);
@@ -81,8 +82,9 @@ test "skin source publication and pending copies retain independent uint32 topol
 	assert first.ok && second.ok;
 	if (!first.ok || !second.ok) { return; }
 	if (source.wideIndices !== null) { source.wideIndices[0] = 0; }
-	assert first.value.source.indexAt(0) == 65536;
+	assert first.value.shape.source.indexAt(0) == 65536;
 	assert pose.value.syncSkinPose().ok;
+	assert first.value.deformPublished().ok && second.value.deformPublished().ok;
 	assert first.value.deformPublished().ok && second.value.deformPublished().ok;
 	assert first.value.mesh.indexAt(0) == 65536 && first.value.pending.indexAt(0) == 65536;
 	const ray: Ray = { origin: vec3(0.25, 0.25, 1.0), direction: vec3(0.0, 0.0, -1.0) };
@@ -116,7 +118,7 @@ test "posed bounds and triangle picking use canonical joints, not GPU palette sl
 	assert geometry.value.mesh.bounds.max.x == 18.5;
 	const ray: Ray = { origin: vec3(17.75, 0.25, 2), direction: vec3(0, 0, -1) };
 	assert geometry.value.mesh.rayIntersection(ray, Face.None).distance == 2;
-	assert geometry.value.source.bounds.min.x == 0;
+	assert geometry.value.shape.source.bounds.min.x == 0;
 	setLocal(scene, second, { ...Transform3D.identity(), position: vec3(40, 0, 0) });
 	assert geometry.value.syncGeometry().ok;
 	assert geometry.value.mesh.bounds.min.x == 32.5;
@@ -239,12 +241,51 @@ test "two geometries consume one pose publication and never share pending vertex
 	if (!first.ok || !second.ok) { return; }
 	assert pose.value.syncSkinPose().ok;
 	assert first.value.deformPublished().ok && second.value.deformPublished().ok;
+	assert first.value.deformPublished().ok && second.value.deformPublished().ok;
 	assert first.value.spatialReady() && second.value.spatialReady();
 	first.value.pending.vertices[0] = 99;
 	assert second.value.pending.vertices[0] == 0;
 	pose.value.revision = 0xffffffffffffffff as uint64;
 	assert !pose.value.syncSkinPose().ok;
 	assert !first.value.spatialReady() && !second.value.spatialReady();
+}
+
+test "a morph on one geometry of a shared shape leaves the others on the bind mesh" {
+	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
+	const bone = addGroup(scene, scene.rootId(), Transform3D.identity());
+	const palette = SkinPalette.create([0]);
+	assert palette.ok;
+	if (!palette.ok) { return; }
+	const pose = SkinPose.bindPose(scene, [0], [bone], [identity()], [palette.value]);
+	assert pose.ok;
+	if (!pose.ok) { return; }
+	let values = influences();
+	const tooWide = SkinShape.of(triangle(), values);
+	assert tooWide.ok;
+	if (!tooWide.ok) { return; }
+	const refused = SkinGeometry.bindShape(tooWide.value, pose.value);
+	assert !refused.ok && refused.error == SkinGeometryError.Influence;
+	for (let at = 0; at < values.joints.length; at++) { values.joints[at] = 0; }
+	const shape = SkinShape.of(triangle(), values);
+	values.joints[0] = -1;
+	assert !SkinShape.of(triangle(), values).ok;
+	assert shape.ok;
+	if (!shape.ok) { return; }
+	const first = SkinGeometry.bindShape(shape.value, pose.value);
+	const second = SkinGeometry.bindShape(shape.value, pose.value);
+	assert first.ok && second.ok;
+	if (!first.ok || !second.ok) { return; }
+	assert first.value.shape === second.value.shape;
+	let morphed = triangle();
+	morphed.vertices[0] = -5;
+	assert first.value.setSourceVertices(morphed.vertices).ok;
+	assert first.value.syncGeometry().ok && second.value.syncGeometry().ok;
+	assert first.value.mesh.vertices[0] == -5 && first.value.bounds.min.x == -5;
+	assert second.value.mesh.vertices[0] == 0 && second.value.bounds.min.x == 0;
+	assert second.value.shape === shape.value && shape.value.source.vertices[0] == 0;
+	const own = first.value.shape;
+	morphed.vertices[0] = -6;
+	assert first.value.setSourceVertices(morphed.vertices).ok && first.value.shape === own;
 }
 
 test "skin geometry owns canonical inputs and refuses invalid influence shapes" {
@@ -264,7 +305,7 @@ test "skin geometry owns canonical inputs and refuses invalid influence shapes" 
 	if (!geometry.ok) { return; }
 	values.weights[0] = -1;
 	assert geometry.value.syncGeometry().ok;
-	assert geometry.value.influences.weights[0] == 0.25;
+	assert geometry.value.shape.influences.weights[0] == 0.25;
 	values.weights.pop();
 	const short = SkinGeometry.bind(triangle(), values, pose.value);
 	assert !short.ok && short.error == SkinGeometryError.Shape;
@@ -278,7 +319,8 @@ test "skin geometries use one published inverse-bind snapshot until the next pos
 	const palette = SkinPalette.create([0]);
 	assert palette.ok;
 	if (!palette.ok) { return; }
-	const pose = SkinPose.bindPose(scene, [0], [bone], [translation(-1, 0, 0)], [palette.value]);
+	let inverseBinds: Mat4[] = [translation(-1, 0, 0)];
+	const pose = SkinPose.bindPose(scene, [0], [bone], inverseBinds, [palette.value]);
 	assert pose.ok;
 	if (!pose.ok) { return; }
 	let values = influences();
@@ -289,7 +331,7 @@ test "skin geometries use one published inverse-bind snapshot until the next pos
 	if (!first.ok || !second.ok) { return; }
 	assert pose.value.syncSkinPose().ok;
 	assert first.value.deformPublished().ok;
-	pose.value.inverseBindMatrices[0] = translation(7, 0, 0);
+	inverseBinds[0] = translation(7, 0, 0);
 	assert second.value.deformPublished().ok;
 	assert first.value.mesh.vertices[0] == 2;
 	assert second.value.mesh.vertices[0] == storedJoint(pose.value, 0, 3);
@@ -304,7 +346,7 @@ test "97 canonical joints match uncached deformation with reordered overlapping 
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	let nodes: Vec<NodeId3D> = [];
 	let ids: Vec<int32> = [];
-	let ibms: Vec<Mat4> = [];
+	let ibms: Mat4[] = [];
 	for (let joint = 0; joint < 97; joint++) {
 		const x: float32 = (joint as float32) * 0.125;
 		nodes.push(addGroup(scene, scene.rootId(), {
@@ -341,7 +383,7 @@ test "97 canonical joints match uncached deformation with reordered overlapping 
 		let expectedBounds = Bounds3D.empty();
 		for (let vertex = 0; vertex < 3; vertex++) {
 			const expected = uncachedReferencePoint(geometry.value, vertex);
-			const at: int32 = vertex * geometry.value.source.stride();
+			const at: int32 = vertex * geometry.value.shape.source.stride();
 			assert geometry.value.mesh.vertices[at] == expected.x;
 			assert geometry.value.mesh.vertices[at + 1] == expected.y;
 			assert geometry.value.mesh.vertices[at + 2] == expected.z;
@@ -360,7 +402,7 @@ function pickDeforms(geometry: SkinGeometry): int32 {
 
 function boundsHoldDeformed(geometry: SkinGeometry): boolean {
 	const slack: float32 = 0.0001;
-	const stride: int32 = geometry.source.stride();
+	const stride: int32 = geometry.shape.source.stride();
 	for (let vertex = 0; vertex < geometry.mesh.vertexCount(); vertex++) {
 		const at: int32 = vertex * stride;
 		const x: float32 = geometry.mesh.vertices[at];
@@ -487,8 +529,8 @@ test "joint bounds publish without deforming and a pick deforms once per pose" {
 	assert pose.value.syncSkinPose().ok;
 	assert geometry.value.syncBounds().ok;
 	assert geometry.value.boundsCurrent() && !geometry.value.ready;
-	assert geometry.value.revision == 0 && geometry.value.mesh.vertices[0] == 0;
-	const vertices: int32 = geometry.value.source.vertexCount();
+	assert geometry.value.revision == 0 && geometry.value.mesh.vertices.length == 0;
+	const vertices: int32 = geometry.value.shape.source.vertexCount();
 	assert pickDeforms(geometry.value) == vertices && geometry.value.spatialReady();
 	assert boundsHoldDeformed(geometry.value);
 	assert pickDeforms(geometry.value) == 0;
@@ -526,7 +568,8 @@ test "a joint that weighs no vertex has no box and adds nothing to the bounds" {
 	const geometry = SkinGeometry.bind(triangle(), values, pose.value);
 	assert geometry.ok;
 	if (!geometry.ok) { return; }
-	assert geometry.value.boxJoints.length == 1 && geometry.value.boxJoints[0] == 0;
+	assert geometry.value.shape.jointBoxes.length == 1;
+	assert geometry.value.shape.jointBoxes[0].joint == 0;
 	assert geometry.value.syncGeometry().ok;
 	const before: Bounds3D = geometry.value.bounds;
 	setLocal(scene, idle, { ...Transform3D.identity(), position: vec3(900, 900, 900) });

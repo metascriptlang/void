@@ -12,7 +12,7 @@ export enum SkinPoseError {
 export interface SkinPose {
 	readonly scene: Scene3D;
 	joints: Vec<NodeId3D>;
-	inverseBindMatrices: Vec<Mat4>;
+	readonly inverseBindMatrices: Readonly<Mat4[]>;
 	palettes: Vec<SkinPalette>;
 	jointBases: Vec<int32>;
 	users: int32;
@@ -30,7 +30,7 @@ export function bind(
 	scene: Scene3D,
 	sourceJoints: Readonly<Span<int32>>,
 	mappedNodes: Readonly<Span<NodeId3D>>,
-	inverseBindMatrices: Readonly<Span<Mat4>>,
+	inverseBindMatrices: Readonly<Mat4[]>,
 	palettes: Readonly<Span<SkinPalette>>,
 ): Result<SkinPose, SkinPoseError> {
 	if (sourceJoints.length < 1 || sourceJoints.length > 0x7fffffff ||
@@ -38,8 +38,9 @@ export function bind(
 		return Result.err(SkinPoseError.Shape);
 	}
 	let pose: SkinPose = {
-		scene: scene, joints: [], inverseBindMatrices: [], palettes: [], jointBases: [], users: 0,
-		jointMatrices: [], ready: false, revision: 0, posedPass: 0, linkedRevision: 0,
+		scene: scene, joints: [], inverseBindMatrices: inverseBindMatrices, palettes: [],
+		jointBases: [], users: 0, jointMatrices: [],
+		ready: false, revision: 0, posedPass: 0, linkedRevision: 0,
 	};
 	for (const source of sourceJoints) {
 		if (source < 0 || source >= mappedNodes.length || !isLive(scene, mappedNodes[source])) {
@@ -50,7 +51,6 @@ export function bind(
 			scene.flags[mappedNodes[source].index].incl(NodeFlag.Joint);
 		pose.jointMatrices.push(identity());
 	}
-	for (const matrix of inverseBindMatrices) { pose.inverseBindMatrices.push({ ...matrix }); }
 	for (const palette of palettes) {
 		const made = SkinPalette.create(palette.joints);
 		if (!made.ok) { return Result.err(SkinPoseError.Palette); }

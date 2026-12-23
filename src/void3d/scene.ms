@@ -670,63 +670,63 @@ function validateSkinMesh(
 		return Result.err(SceneError.SkinPalette);
 	}
 	const key = context.materials[material.index].program;
-	if (!geometry.source.validIndexStorage() ||
+	if (!geometry.shape.source.validIndexStorage() ||
 		!context.meshData[mesh.index].validIndexStorage()) {
 		return Result.err(SceneError.SkinMesh);
 	}
-	const count: int32 = geometry.source.vertexCount();
+	const count: int32 = geometry.shape.source.vertexCount();
 	const total: int32 = context.meshes[mesh.index].elementCount();
-	if (!key.skinned || !declares(key) || !geometry.source.hasSkin ||
+	if (!key.skinned || !declares(key) || !geometry.shape.source.hasSkin ||
 		context.meshes[mesh.index].layout != vertexLayoutOf(key) ||
 		context.meshes[mesh.index].vertexCount != count ||
-		context.meshes[mesh.index].isIndexed() != geometry.source.isIndexed() ||
+		context.meshes[mesh.index].isIndexed() != geometry.shape.source.isIndexed() ||
 		count < 1 ||
-		geometry.source.vertices.length != count * geometry.source.stride() ||
-		geometry.influences.joints.length != count * 4 ||
-		geometry.influences.weights.length != count * 4 ||
-		context.meshData[mesh.index].vertices.length != geometry.source.vertices.length ||
-		context.meshData[mesh.index].indexCount() != geometry.source.indexCount() ||
-		context.meshes[mesh.index].index32 != (geometry.source.wideIndices !== null) ||
-		context.meshData[mesh.index].hasSkin != geometry.source.hasSkin ||
-		context.meshData[mesh.index].hasUvs != geometry.source.hasUvs ||
-		context.meshData[mesh.index].hasTangents != geometry.source.hasTangents ||
-		context.meshData[mesh.index].hasUvB != geometry.source.hasUvB ||
-		total != (geometry.source.isIndexed() ? geometry.source.indexCount() : count)) {
+		geometry.shape.source.vertices.length != count * geometry.shape.source.stride() ||
+		geometry.shape.influences.joints.length != count * 4 ||
+		geometry.shape.influences.weights.length != count * 4 ||
+		context.meshData[mesh.index].vertices.length != geometry.shape.source.vertices.length ||
+		context.meshData[mesh.index].indexCount() != geometry.shape.source.indexCount() ||
+		context.meshes[mesh.index].index32 != (geometry.shape.source.wideIndices !== null) ||
+		context.meshData[mesh.index].hasSkin != geometry.shape.source.hasSkin ||
+		context.meshData[mesh.index].hasUvs != geometry.shape.source.hasUvs ||
+		context.meshData[mesh.index].hasTangents != geometry.shape.source.hasTangents ||
+		context.meshData[mesh.index].hasUvB != geometry.shape.source.hasUvB ||
+		total != (geometry.shape.source.isIndexed() ? geometry.shape.source.indexCount() : count)) {
 		return Result.err(SceneError.SkinMesh);
 	}
 	const base: int32 = range === null ? 0 : range.base;
 	const elements: int32 = range === null ? total : range.count;
 	if (base < 0 || elements < 0 || base % 3 != 0 || elements % 3 != 0 ||
 		base > total || elements > total - base) { return Result.err(SceneError.DrawRange); }
-	for (let i = 0; i < geometry.source.vertices.length; i++) {
-		if (context.meshData[mesh.index].vertices[i] != geometry.source.vertices[i]) {
+	for (let i = 0; i < geometry.shape.source.vertices.length; i++) {
+		if (context.meshData[mesh.index].vertices[i] != geometry.shape.source.vertices[i]) {
 			return Result.err(SceneError.SkinMesh);
 		}
 	}
-	for (let i = 0; i < geometry.source.indexCount(); i++) {
-		if (context.meshData[mesh.index].indexAt(i) != geometry.source.indexAt(i)) {
+	for (let i = 0; i < geometry.shape.source.indexCount(); i++) {
+		if (context.meshData[mesh.index].indexAt(i) != geometry.shape.source.indexAt(i)) {
 			return Result.err(SceneError.SkinMesh);
 		}
 	}
-	const stride: int32 = geometry.source.stride();
+	const stride: int32 = geometry.shape.source.stride();
 	for (let element = base; element < base + elements; element++) {
-		const sourceIndex: uint32 = geometry.source.isIndexed()
-			? geometry.source.indexAt(element) : (element as uint32);
+		const sourceIndex: uint32 = geometry.shape.source.isIndexed()
+			? geometry.shape.source.indexAt(element) : (element as uint32);
 		if (sourceIndex >= (count as uint32)) { return Result.err(SceneError.SkinMesh); }
 		const vertex: int32 = sourceIndex as int32;
 		for (let influence = 0; influence < 4; influence++) {
 			const at: int32 = vertex * 4 + influence;
-			if (geometry.source.vertices[vertex * stride + stride - 4 + influence] !=
-				geometry.influences.weights[at]) {
+			if (geometry.shape.source.vertices[vertex * stride + stride - 4 + influence] !=
+				geometry.shape.influences.weights[at]) {
 				return Result.err(SceneError.SkinMesh);
 			}
-			if (geometry.influences.weights[at] == 0) { continue; }
+			if (geometry.shape.influences.weights[at] == 0) { continue; }
 			const slot: float32 =
-				geometry.source.vertices[vertex * stride + stride - 8 + influence];
+				geometry.shape.source.vertices[vertex * stride + stride - 8 + influence];
 			if (!Number.isFinite(slot) || slot < 0 ||
 				slot >= geometry.pose.palettes[palette].joints.length || Math.floor(slot) != slot ||
 				geometry.pose.palettes[palette].joints[slot as int32] !=
-				geometry.influences.joints[at]) {
+				geometry.shape.influences.joints[at]) {
 				return Result.err(SceneError.SkinMesh);
 			}
 		}
@@ -969,7 +969,7 @@ export function addSkinMorphMeshNode(
 	const skin: Result<int32, SceneError> =
 		validateSkinMesh(scene, mesh, material, geometry, palette, range);
 	if (!skin.ok) { return Result.err(MorphNodeError.SkinMesh); }
-	if (morph.geometry.meshes[primitive].vertices.length != geometry.source.vertices.length) {
+	if (morph.geometry.meshes[primitive].vertices.length != geometry.shape.source.vertices.length) {
 		return Result.err(MorphNodeError.SkinMesh);
 	}
 	const added: Result<NodeId3D, SceneError> = addMeshNode(scene, parent, local, mesh, material);

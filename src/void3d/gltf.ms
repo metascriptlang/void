@@ -290,7 +290,7 @@ export struct GltfMorph {
 
 export struct GltfSkin {
 	joints: Vec<int32>;
-	inverseBindMatrices: Vec<Mat4>;
+	inverseBindMatrices: Mat4[];
 	skeleton: int32 | null;
 }
 

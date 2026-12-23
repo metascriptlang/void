@@ -2,13 +2,15 @@ import { loadGltf, GltfError, validateGltfGraph } from "../void3d/gltf";
 import { approx } from "./helpers";
 import { contextOf, meshAt, materialAt, storedJoint } from "./drawHelpers";
 import { vec3 } from "../math/math3d";
-import { Face } from "../gpu/state";
+import { Face, RenderState } from "../gpu/state";
 import {
-	DrawItem, EXTERNAL_GENERATION, meshFor, closeContext, releaseMesh, releaseMaterial,
+	DrawContext, DrawItem, EXTERNAL_GENERATION, meshFor, closeContext, releaseMesh, releaseMaterial,
 } from "../void3d/draw";
 import { Program, ProgramKey, withSkin } from "../void3d/gpu3d";
 import { indexAt, indexCount, vertexCount } from "../void3d/meshData";
-import { GltfMeshBinding, GltfSceneError, addGltfBoundNodes } from "../void3d/gltfScene";
+import {
+	GltfMeshBinding, GltfSceneError, addGltfAssets, addGltfBoundNodes, closeGltfAssets,
+} from "../void3d/gltfScene";
 import {
 	Scene3D, Transform3D, fromTranslation, rootId, nodeIdAt, closeScene, refreshChecked,
 	setLocal, setPickable,
@@ -390,5 +392,44 @@ test "imported skin late binding refusal rolls back earlier mesh pins and permit
 		for (let slot = 0; slot < 2; slot++) {
 			assert context.meshPins[slot] == 1 && context.materialPins[slot] == 1;
 		}
+	}
+}
+
+when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVulkan && !voidGlCore)) {
+	import { openTestDevice, closeTestDevice } from "./drawHelpers";
+
+	test "instances of one file share its bind shape and inverse binds and keep their own poses" {
+		openTestDevice();
+		defer closeTestDevice();
+		const loaded = loadGltf(document(false, true, true), payload(false, true));
+		assert loaded.ok;
+		if (!loaded.ok) { return; }
+		const context = DrawContext.withUniformCapacity(256);
+		const assets = addGltfAssets(context, loaded.value, {
+			pass: RenderState.defaults(), block: [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+		});
+		assert assets.ok;
+		if (!assets.ok) { return; }
+		const scene = Scene3D.create(context);
+		const actorA = addGltfBoundNodes(scene, scene.rootId(), loaded.value, assets.value.bindings);
+		const actorB = addGltfBoundNodes(scene, scene.rootId(), loaded.value, assets.value.bindings);
+		assert actorA.ok && actorB.ok;
+		if (!actorA.ok || !actorB.ok) { return; }
+		const geometryA = scene.meshes[0].skinGeometry;
+		const geometryB = scene.meshes[1].skinGeometry;
+		assert geometryA !== null && geometryB !== null;
+		if (geometryA === null || geometryB === null) { return; }
+		assert geometryA.shape === geometryB.shape && geometryA.pose !== geometryB.pose;
+		const inverseBinds = loaded.value.skins[0].inverseBindMatrices;
+		assert geometryA.pose.inverseBindMatrices === inverseBinds;
+		assert geometryB.pose.inverseBindMatrices === inverseBinds;
+		setLocal(scene, actorA.value.nodes[2], Transform3D.fromTranslation(vec3(2, 0, 0)));
+		let items: Vec<DrawItem> = [];
+		assert refreshChecked(scene, items).ok && items.length == 2;
+		assert geometryA.deformIfStale().ok && geometryB.deformIfStale().ok;
+		assert approx(geometryA.mesh.vertices[0], 4.0) && approx(geometryB.mesh.vertices[0], 3.0);
+		closeScene(scene);
+		closeGltfAssets(assets.value);
+		closeContext(context);
 	}
 }

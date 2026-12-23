@@ -5,7 +5,7 @@ import {
 } from "../void3d/scene";
 import { MeshLod, MeshLodRanges, pickFor } from "../void3d/meshLod";
 import {
-	SkinGeometry, SkinGeometryError, bind, spatialReady, deformIfStale, boundsCurrent,
+	SkinGeometry, SkinGeometryError, bind, bindShape, spatialReady, deformIfStale, boundsCurrent,
 } from "../void3d/skinGeometry";
 import { SkinPose, bind as bindPose } from "../void3d/skinPose";
 import { SkinPalette, create } from "../void3d/skinPalette";
@@ -70,7 +70,7 @@ function fixture(two: boolean = false): SkinSceneFixture {
 test "retained skin publishes shared pose once and emits independent geometries without model" {
 	const f = fixture();
 	defer closeScene(f.scene);
-	const second = SkinGeometry.bind(f.geometry.source, f.geometry.influences, f.geometry.pose);
+	const second = SkinGeometry.bindShape(f.geometry.shape, f.geometry.pose);
 	assert second.ok;
 	if (!second.ok) { return; }
 	const a = addSkinMeshNode(f.scene, f.scene.rootId(),
@@ -169,20 +169,20 @@ test "a skinned LOD node checks the skin of every level, not only the first" {
 	defer closeScene(f.scene);
 	let joints: Vec<int32> = [];
 	let weights: Vec<float32> = [];
-	for (let at = 0; at < f.geometry.influences.joints.length; at++) {
-		joints.push(f.geometry.influences.joints[at]);
-		weights.push(f.geometry.influences.weights[at]);
+	for (let at = 0; at < f.geometry.shape.influences.joints.length; at++) {
+		joints.push(f.geometry.shape.influences.joints[at]);
+		weights.push(f.geometry.shape.influences.weights[at]);
 	}
 	weights[3 * 4] = 0.5;
 	weights[3 * 4 + 1] = 0.5;
-	const mismatched = SkinGeometry.bind(f.geometry.source,
+	const mismatched = SkinGeometry.bind(f.geometry.shape.source,
 		{ joints: joints, weights: weights }, f.geometry.pose);
 	assert mismatched.ok;
 	if (!mismatched.ok) { return; }
 	const levelZero = addSkinMeshNode(f.scene, f.scene.rootId(), Transform3D.identity(),
 		f.mesh, f.material, mismatched.value, 0, { base: 0, count: 3 });
 	assert levelZero.ok;
-	const second = SkinGeometry.bind(f.geometry.source,
+	const second = SkinGeometry.bind(f.geometry.shape.source,
 		{ joints: joints, weights: weights }, f.geometry.pose);
 	assert second.ok;
 	if (!second.ok) { return; }
@@ -275,7 +275,7 @@ test "retained actors share mesh and material but keep pose bounds and attachmen
 	const pose = SkinPose.bindPose(f.scene, [0], [bone], [identity()], f.geometry.pose.palettes);
 	assert pose.ok;
 	if (!pose.ok) { return; }
-	const geometry = SkinGeometry.bind(f.geometry.source, f.geometry.influences, pose.value);
+	const geometry = SkinGeometry.bindShape(f.geometry.shape, pose.value);
 	assert geometry.ok;
 	if (!geometry.ok) { return; }
 	const first = addSkinMeshNode(f.scene, f.scene.rootId(), Transform3D.identity(),
@@ -320,7 +320,7 @@ test "a steady skin sync deforms nothing and a moved joint deforms only the mesh
 	const pose = SkinPose.bindPose(f.scene, [0], [bone], [identity()], f.geometry.pose.palettes);
 	assert pose.ok;
 	if (!pose.ok) { return; }
-	const geometry = SkinGeometry.bind(f.geometry.source, f.geometry.influences, pose.value);
+	const geometry = SkinGeometry.bindShape(f.geometry.shape, pose.value);
 	assert geometry.ok;
 	if (!geometry.ok) { return; }
 	assert addSkinMeshNode(f.scene, f.scene.rootId(), Transform3D.identity(),
@@ -349,7 +349,7 @@ test "a steady skin sync deforms nothing and a moved joint deforms only the mesh
 test "two meshes sharing one pose deform once per joint move and not for an unrelated node" {
 	const f = fixture();
 	defer closeScene(f.scene);
-	const second = SkinGeometry.bind(f.geometry.source, f.geometry.influences, f.geometry.pose);
+	const second = SkinGeometry.bindShape(f.geometry.shape, f.geometry.pose);
 	assert second.ok;
 	if (!second.ok) { return; }
 	assert addSkinMeshNode(f.scene, f.scene.rootId(), Transform3D.identity(),

@@ -72,7 +72,7 @@ import { PHYSICAL_PARAMS_LENGTH, PHYSICAL_UNIFORM_SLOT } from "./physicalParams"
 import { PbrProperties } from "./pbrResponse";
 import { vec3, identityQuat, linearToSrgb } from "../math/math3d";
 import { SkinPose, bind as bindSkinPose } from "./skinPose";
-import { SkinGeometry, bind as bindSkinGeometry } from "./skinGeometry";
+import { SkinGeometry, SkinShape, bindShape, of } from "./skinGeometry";
 import { SkinPalette } from "./skinPalette";
 import { MeshData } from "./meshData";
 import { sinf, cosf } from "../math/mat4";
@@ -140,6 +140,8 @@ export function physicalDrawingOf(): PhysicalDrawing | null { return physicalDra
 export struct GltfMeshBinding {
 	skinMesh: MeshId | null;
 	skinMaterial: MaterialId | null;
+	// The skin mesh's bind shape, shared by every instance; without it each builds its own.
+	skinShape: SkinShape | null;
 	mesh: MeshId;
 	material: MaterialId;
 }
@@ -620,6 +622,7 @@ export function addGltfAssets(
 		const index: int32 = material == DEFAULT_MATERIAL ? defaultIndex : material;
 		let skinMaterial: MaterialId | null = null;
 		let skinMesh: MeshId | null = null;
+		let skinShape: SkinShape | null = null;
 		if ((usage[i] & 2) != 0) {
 			const cached = skinMaterials[index];
 			if (cached !== null) {
@@ -663,9 +666,15 @@ export function addGltfAssets(
 			assets.meshes.push(uploaded.value);
 			skinMesh = uploaded.value;
 		}
+		const skinned = data.skinMeshes[i];
+		if (skinMesh !== null && skinned !== null) {
+			const shape = SkinShape.of(skinned.mesh, skinned.influences);
+			if (!shape.ok) { return undone(context, assets, GltfSceneError.InvalidData); }
+			skinShape = shape.value;
+		}
 		assets.bindings.push({
 			mesh: added.value, material: primaryMaterial,
-			skinMesh: skinMesh, skinMaterial: skinMaterial,
+			skinMesh: skinMesh, skinMaterial: skinMaterial, skinShape: skinShape,
 		});
 	}
 	return Result.ok(assets);
@@ -777,9 +786,13 @@ function attachGltfSkins(
 			if (source === null || skinMesh === null || skinMaterial === null) {
 				return Result.err(GltfSceneError.BadMeshBinding);
 			}
-			const geometry = SkinGeometry.bindSkinGeometry(
-				source.mesh, source.influences, pose.value,
-			);
+			let shape = bindings[mesh].skinShape;
+			if (shape === null) {
+				const built = SkinShape.of(source.mesh, source.influences);
+				if (!built.ok) { return Result.err(GltfSceneError.SceneRefused); }
+				shape = built.value;
+			}
+			const geometry = SkinGeometry.bindShape(shape, pose.value);
 			if (!geometry.ok) { return Result.err(GltfSceneError.SceneRefused); }
 			let base: int32 = 0;
 			for (const part of source.partition.parts) {

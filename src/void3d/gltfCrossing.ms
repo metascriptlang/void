@@ -85,6 +85,13 @@ function ownedAnimation(clip: Readonly<GltfAnimation>): OwnedAnimation {
 	} satisfies OwnedAnimation;
 }
 
+function ownedSkin(skin: Readonly<GltfSkin>): GltfSkin {
+	return {
+		joints: [...skin.joints], inverseBindMatrices: [...skin.inverseBindMatrices],
+		skeleton: skin.skeleton,
+	} satisfies GltfSkin;
+}
+
 function ownedMorph(morph: Readonly<GltfMorph>): OwnedMorph {
 	let primitives: Vec<MorphPrimitiveData> = [];
 	for (const primitive of morph.data.primitives) {
@@ -96,15 +103,17 @@ function ownedMorph(morph: Readonly<GltfMorph>): OwnedMorph {
 	};
 }
 
-// Takes everything out of `read`; only curves and morphs are copied.
+// Takes everything out of `read`; only curves, morphs and skins are copied.
 export function owned(ref read: GltfRead): GltfCrossing {
 	let morphs: Vec<OwnedMorph> = [];
 	for (const morph of read.data.morphs) { morphs.push(ownedMorph(morph)); }
 	let animations: Vec<OwnedAnimation> = [];
 	for (const clip of read.data.animations) { animations.push(ownedAnimation(clip)); }
+	let skins: Vec<GltfSkin> = [];
+	for (const skin of read.data.skins) { skins.push(ownedSkin(skin)); }
 	return {
 		morphs: move morphs, animations: move animations,
-		skins: move read.data.skins, skinMeshes: move read.data.skinMeshes, meshes: move read.data.meshes,
+		skins: move skins, skinMeshes: move read.data.skinMeshes, meshes: move read.data.meshes,
 		meshMaterials: move read.data.meshMaterials, materials: move read.data.materials,
 		textures: move read.data.textures, nodes: move read.data.nodes, sceneRoots: move read.data.sceneRoots,
 		left: move read.left, binaryStart: read.binaryStart,

@@ -64,21 +64,21 @@ test "a failed later palette publishes neither earlier palette nor pending joint
 	const second = SkinPalette.create([1]);
 	assert first.ok && second.ok;
 	if (!first.ok || !second.ok) { return; }
-	const pose = SkinPose.bind(scene, [0, 1], [a, b], [identity(), identity()],
-		[first.value, second.value]);
+	let inverseBinds: Mat4[] = [identity(), identity()];
+	const pose = SkinPose.bind(scene, [0, 1], [a, b], inverseBinds, [first.value, second.value]);
 	assert pose.ok;
 	if (!pose.ok) { return; }
 	assert pose.value.syncSkinPose().ok;
 	setLocal(scene, a, { ...Transform3D.identity(), position: { x: 7.0, y: 0.0, z: 0.0 } });
 	const invalid: Mat4 = { ...identity(), m14: 1.0 };
-	pose.value.inverseBindMatrices[1] = invalid;
+	inverseBinds[1] = invalid;
 	const failed = pose.value.syncSkinPose();
 	assert !failed.ok;
 	if (!failed.ok) { assert failed.error == SkinPoseError.Palette; }
 	assert !pose.value.ready;
 	assert storedJoint(pose.value, 0, 3) == 0.0 && pose.value.jointsMoved();
 	assert pose.value.jointMatrices[0].m41 == 0;
-	pose.value.inverseBindMatrices[1] = identity();
+	inverseBinds[1] = identity();
 	assert pose.value.syncSkinPose().ok;
 	assert pose.value.jointMatrices[0].m41 == 7 && storedJoint(pose.value, 0, 3) == 7;
 }
