@@ -8007,7 +8007,7 @@ multiplies its base colour, as Heaps' shader multiplies `pixelColor`. `UnlitBind
 A reflection starts at the eye, so a frame drawing one before `setCameraPosition` is refused, as a pbr one is
 (`programKeyCheck`). `cubeReflectionCheck` runs both presets' fragment stages on the CPU; `cubeReflection.ms` draws a lit, a pbr (a plain textured
 one in pixel-art) and an unlit surface beside their references in both presets, and is a row of `msc build readback`: Metal (m1m), D3D12
-(d87) and WebGL2 (headless Chrome) pass and their controls fail on every surface. Not built: skinned, cutout, moving, emissive and
+(d87), Vulkan (d87, Radeon, over a9a5d2917) and WebGL2 (headless Chrome) pass and their controls fail on every surface. Not built: skinned, cutout, moving, emissive and
 normal-mapped keys with a cube.
 
 **Specular texture (2026-12-05).** `ProgramKey.withSpecularTexture()` (bit 25) scales a textured pbr
