@@ -65,15 +65,10 @@ function addSortedJoint(ref joints: Vec<int32>, joint: int32): void {
 	joints[at] = joint;
 }
 
-function removeGroup(ref groups: Vec<JointGroup>, at: int32): void {
-	for (let i = at; i + 1 < groups.length; i++) { groups[i] = groups[i + 1]; }
-	groups.pop();
-}
-
 function mergeGroupPair(ref groups: Vec<JointGroup>, first: int32, second: int32): void {
 	for (const joint of groups[first].joints) { addSortedJoint(groups[second].joints, joint); }
 	for (const triangle of groups[first].triangles) { groups[second].triangles.push(triangle); }
-	removeGroup(groups, first);
+	groups.splice(first, 1);
 }
 
 function mergeOneSubset(ref groups: Vec<JointGroup>): boolean {
@@ -123,16 +118,36 @@ function mergeJointGroups(ref groups: Vec<JointGroup>): void {
 function membershipCount(groups: Readonly<Span<JointGroup>>, joint: int32): int32 {
 	let count: int32 = 0;
 	for (let i = 0; i < groups.length; i++) {
-		for (const member of groups[i].joints) {
-			if (member == joint) { count++; break; }
-		}
+		if (groups[i].joints.includes(joint)) { count++; }
 	}
 	return count;
 }
 
-function groupContains(this group: JointGroup, joint: int32): boolean {
-	for (const member of group.joints) { if (member == joint) { return true; } }
-	return false;
+function clearSlots(ref groups: Vec<JointGroup>): void {
+	for (let group = 0; group < groups.length; group++) {
+		while (groups[group].assigned.length > 0) { groups[group].assigned.pop(); }
+		for (let slot = 0; slot < MAX_SKIN_PALETTE_JOINTS; slot++) {
+			groups[group].assigned.push(-1);
+		}
+	}
+}
+
+function takeSlot(ref groups: Vec<JointGroup>, joint: int32): int32 {
+	for (let slot = 0; slot < MAX_SKIN_PALETTE_JOINTS; slot++) {
+		let free: boolean = true;
+		for (let group = 0; group < groups.length; group++) {
+			if (groups[group].joints.includes(joint) && groups[group].assigned[slot] >= 0) {
+				free = false;
+				break;
+			}
+		}
+		if (!free) { continue; }
+		for (let group = 0; group < groups.length; group++) {
+			if (groups[group].joints.includes(joint)) { groups[group].assigned[slot] = joint; }
+		}
+		return slot;
+	}
+	return -1;
 }
 
 function assignJointSlots(
@@ -163,32 +178,10 @@ function assignJointSlots(
 			}
 			order[at] = joint;
 		}
-		for (let group = 0; group < groups.length; group++) {
-			while (groups[group].assigned.length > 0) { groups[group].assigned.pop(); }
-			for (let slot = 0; slot < MAX_SKIN_PALETTE_JOINTS; slot++) {
-				groups[group].assigned.push(-1);
-			}
-		}
+		clearSlots(groups);
 		let assignedAll: boolean = true;
 		for (const joint of order) {
-			slots[joint] = -1;
-			for (let slot = 0; slot < MAX_SKIN_PALETTE_JOINTS; slot++) {
-				let free: boolean = true;
-				for (let group = 0; group < groups.length; group++) {
-					if (groups[group].groupContains(joint) && groups[group].assigned[slot] >= 0) {
-						free = false;
-						break;
-					}
-				}
-				if (!free) { continue; }
-				slots[joint] = slot;
-				for (let group = 0; group < groups.length; group++) {
-					if (groups[group].groupContains(joint)) {
-						groups[group].assigned[slot] = joint;
-					}
-				}
-				break;
-			}
+			slots[joint] = takeSlot(groups, joint);
 			if (slots[joint] < 0) {
 				priority[joint]++;
 				if (priority[joint] > 10) {
@@ -200,6 +193,67 @@ function assignJointSlots(
 		}
 		if (assignedAll) { return Result.ok(move slots); }
 	}
+}
+
+function usedJoints(
+	jointIndices: Readonly<Span<int32>>,
+	weights: Readonly<Span<float32>>,
+	jointCount: int32,
+): Result<Vec<int32>, SkinPartitionError> {
+	let used: Vec<int32> = [];
+	for (let vertex = 0; vertex < jointIndices.length / 4; vertex++) {
+		let total: float64 = 0.0;
+		for (let influence = 0; influence < 4; influence++) {
+			const at: int32 = vertex * 4 + influence;
+			const joint: int32 = jointIndices[at];
+			const weight: float32 = weights[at];
+			if (joint < 0 || joint >= jointCount) {
+				return Result.err(SkinPartitionError.JointOutOfRange);
+			}
+			if (!Number.isFinite(weight) || weight < 0.0) {
+				return Result.err(SkinPartitionError.BadWeight);
+			}
+			total += weight as float64;
+			if (weight > 0.0) { addSortedJoint(used, joint); }
+		}
+		if (total < 0.99999 || total > 1.00001) {
+			return Result.err(SkinPartitionError.BadWeight);
+		}
+	}
+	return Result.ok(move used);
+}
+
+function groupTriangle(
+	ref groups: Vec<JointGroup>, material: int32, triangle: int32, joints: Vec<int32>,
+): void {
+	for (let group = 0; group < groups.length; group++) {
+		if (groups[group].material == material && isJointSubset(joints, groups[group].joints)) {
+			groups[group].triangles.push(triangle);
+			return;
+		}
+	}
+	for (let group = 0; group < groups.length; group++) {
+		if (groups[group].material == material && isJointSubset(groups[group].joints, joints)) {
+			groups[group].joints = joints;
+			groups[group].triangles.push(triangle);
+			return;
+		}
+	}
+	groups.push({ material: material, joints: joints, triangles: [triangle], assigned: [] });
+}
+
+function paletteOf(
+	this group: Readonly<JointGroup>, spare: int32,
+): Result<SkinPalette, SkinPartitionError> {
+	let last: int32 = MAX_SKIN_PALETTE_JOINTS - 1;
+	while (last > 0 && group.assigned[last] < 0) { last--; }
+	let joints: Vec<int32> = [];
+	for (let slot = 0; slot <= last; slot++) {
+		const joint: int32 = group.assigned[slot];
+		joints.push(joint < 0 ? spare : joint);
+	}
+	const made = SkinPalette.create(joints);
+	return made.ok ? Result.ok(made.value) : Result.err(SkinPartitionError.PaletteAssignment);
 }
 
 export function fromTriangles(
@@ -229,26 +283,7 @@ export function fromTriangles(
 	if (materials.length != 0 && materials.length != triangles) {
 		return Result.err(SkinPartitionError.MaterialLength);
 	}
-	let used: Vec<int32> = [];
-	for (let vertex = 0; vertex < jointIndices.length / 4; vertex++) {
-		let total: float64 = 0.0;
-		for (let influence = 0; influence < 4; influence++) {
-			const at: int32 = vertex * 4 + influence;
-			const joint: int32 = jointIndices[at];
-			const weight: float32 = weights[at];
-			if (joint < 0 || joint >= jointCount) {
-				return Result.err(SkinPartitionError.JointOutOfRange);
-			}
-			if (!Number.isFinite(weight) || weight < 0.0) {
-				return Result.err(SkinPartitionError.BadWeight);
-			}
-			total += weight as float64;
-			if (weight > 0.0) { addSortedJoint(used, joint); }
-		}
-		if (total < 0.99999 || total > 1.00001) {
-			return Result.err(SkinPartitionError.BadWeight);
-		}
-	}
+	const used: Vec<int32> = try usedJoints(jointIndices, weights, jointCount);
 	let groups: Vec<JointGroup> = [];
 	for (let triangle = 0; triangle < triangles; triangle++) {
 		let joints: Vec<int32> = [];
@@ -267,50 +302,18 @@ export function fromTriangles(
 			}
 		}
 		const material: int32 = materials.length == 0 ? 0 : materials[triangle];
-		let found: boolean = false;
-		for (let group = 0; group < groups.length; group++) {
-			if (groups[group].material == material && isJointSubset(joints, groups[group].joints)) {
-				groups[group].triangles.push(triangle);
-				found = true;
-				break;
-			}
-		}
-		if (found) { continue; }
-		for (let group = 0; group < groups.length; group++) {
-			if (groups[group].material == material && isJointSubset(groups[group].joints, joints)) {
-				groups[group].joints = joints;
-				groups[group].triangles.push(triangle);
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
-			groups.push({
-				material: material,
-				joints: move joints,
-				triangles: [triangle],
-				assigned: [],
-			});
-		}
+		groupTriangle(groups, material, triangle, joints);
 	}
 	mergeJointGroups(groups);
 	const slots = try assignJointSlots(groups, used, jointCount);
 	let result: SkinPartition = { parts: [], triangleGroups: [], remappedJoints: [] };
 	for (let triangle = 0; triangle < triangles; triangle++) { result.triangleGroups.push(-1); }
 	for (let group = 0; group < groups.length; group++) {
-		let last: int32 = MAX_SKIN_PALETTE_JOINTS - 1;
-		while (last > 0 && groups[group].assigned[last] < 0) { last--; }
-		let joints: Vec<int32> = [];
-		for (let slot = 0; slot <= last; slot++) {
-			const joint: int32 = groups[group].assigned[slot];
-			joints.push(joint < 0 ? used[0] : joint);
-		}
-		const made = SkinPalette.create(joints);
-		if (!made.ok) { return Result.err(SkinPartitionError.PaletteAssignment); }
+		const palette: SkinPalette = try groups[group].paletteOf(used[0]);
 		for (const triangle of groups[group].triangles) { result.triangleGroups[triangle] = group; }
 		result.parts.push({
 			material: groups[group].material,
-			palette: made.value,
+			palette: palette,
 			triangles: groups[group].triangles,
 		});
 	}
