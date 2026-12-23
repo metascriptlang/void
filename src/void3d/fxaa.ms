@@ -3,11 +3,18 @@
 import { Program } from "./gpu3d";
 import { LoadAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
-import { RenderTarget, ColorAttachment, Sampler, NO_DEPTH, layoutOf } from "../gpu/target";
+import {
+	RenderTarget,
+	ColorAttachment,
+	Sampler,
+	NO_DEPTH,
+	layoutOf,
+	beginPass,
+} from "../gpu/target";
 import { NO_UNIFORMS } from "./material";
 import { DrawContext, MaterialId } from "./draw";
 import { screenState, addScreenMaterial, releaseScreenMaterial } from "./screenFx";
-import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
 
 export interface FxaaPass {
@@ -51,7 +58,8 @@ export function draw(
 	context.materials[pass.material.index].texture0 = source.asTexture();
 	context.materials[pass.material.index].sampler0 = pass.sampler.asHandle();
 	pass.colors[0] = target.asColor(LoadAction.DontCare, NO_CLEAR);
-	drawScreenPass(core, pass.material, pass.colors, layoutOf(pass.colors, NO_DEPTH));
+	beginPass(pass.colors, NO_DEPTH);
+	finishScreenPass(core, pass.material, layoutOf(pass.colors, NO_DEPTH));
 }
 
 export function close(this pass: FxaaPass, context: DrawContext, call: string): void {

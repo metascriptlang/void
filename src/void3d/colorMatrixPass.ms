@@ -5,7 +5,14 @@
 import { Program } from "./gpu3d";
 import { LoadAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
-import { RenderTarget, ColorAttachment, Sampler, NO_DEPTH, layoutOf } from "../gpu/target";
+import {
+	RenderTarget,
+	ColorAttachment,
+	Sampler,
+	NO_DEPTH,
+	layoutOf,
+	beginPass,
+} from "../gpu/target";
 import { UniformBlock } from "./material";
 import { Mat4, Vec3, Vec4, vec4, identity } from "../math/math3d";
 import { DrawContext, MaterialId, writeUniforms } from "./draw";
@@ -16,7 +23,7 @@ import {
 	releaseScreenMaterial,
 	reserveScreenUniforms,
 } from "./screenFx";
-import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
 
 export enum ColorMatrixError {
@@ -218,7 +225,8 @@ export function draw(
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
 	if (!written.ok) { stopOnFailedWrite("ColorMatrixPass.draw", written.error); }
 	pass.colors[0] = target.asColor(LoadAction.DontCare, NO_CLEAR);
-	drawScreenPass(core, pass.material, pass.colors, layoutOf(pass.colors, NO_DEPTH));
+	beginPass(pass.colors, NO_DEPTH);
+	finishScreenPass(core, pass.material, layoutOf(pass.colors, NO_DEPTH));
 }
 
 export function close(this pass: ColorMatrixPass, context: DrawContext, call: string): void {

@@ -18,7 +18,14 @@ import { PixelFormat, LoadAction, depthZeroToOne } from "../gpu/door";
 import { dot, writeTo } from "../math/math3d";
 import { FilterMode, Wrap } from "../gpu/state";
 import { Texture, TextureError } from "../gpu/texture";
-import { RenderTarget, ColorAttachment, TargetLayout, Sampler } from "../gpu/target";
+import {
+	RenderTarget,
+	ColorAttachment,
+	TargetLayout,
+	Sampler,
+	NO_DEPTH,
+	beginPass,
+} from "../gpu/target";
 import { UniformBlock } from "./material";
 import { DrawContext, MaterialId, writeUniforms } from "./draw";
 import { UniformError, stopOnFailedWrite } from "./uniformPool";
@@ -28,7 +35,7 @@ import {
 	releaseScreenMaterial,
 	reserveScreenUniforms,
 } from "./screenFx";
-import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
 import { Camera3D, CameraView, ProjectionKind } from "./camera";
 import { pcgHash } from "../particles/curve";
@@ -260,7 +267,8 @@ export function draw(
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
 	if (!written.ok) { stopOnFailedWrite("ScalableAoPass.draw", written.error); }
 	pass.colors[0] = pass.occlusion.asColor(LoadAction.DontCare, NO_CLEAR);
-	drawScreenPass(core, pass.material, pass.colors, SAO_LAYOUT);
+	beginPass(pass.colors, NO_DEPTH);
+	finishScreenPass(core, pass.material, SAO_LAYOUT);
 }
 
 export function close(this pass: ScalableAoPass, context: DrawContext, call: string): void {

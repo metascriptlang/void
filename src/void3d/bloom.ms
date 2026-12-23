@@ -11,7 +11,14 @@ import { TypedBlock } from "./material";
 import { Vec4f } from "../shader/std";
 import { BloomParams } from "./post3d";
 import { uniformSize } from "../shader/uniform";
-import { RenderTarget, ColorAttachment, TargetLayout, Sampler } from "../gpu/target";
+import {
+	RenderTarget,
+	ColorAttachment,
+	TargetLayout,
+	Sampler,
+	NO_DEPTH,
+	beginPass,
+} from "../gpu/target";
 import { DrawContext, MaterialId, writeBlock } from "./draw";
 import { UniformError, stopOnFailedWrite } from "./uniformPool";
 import {
@@ -20,7 +27,7 @@ import {
 	releaseScreenMaterial,
 	reserveScreenBlock,
 } from "./screenFx";
-import { NO_CLEAR, drawScreenPass, screenRefusal } from "./screenPass";
+import { NO_CLEAR, finishScreenPass, screenRefusal } from "./screenPass";
 import { Renderer, RendererError } from "./renderer";
 
 // settings.rs BloomCompositeMode.
@@ -287,7 +294,8 @@ function drawMip(
 		paramsOf(source.width, source.height, target.width, target.height, blend, threshold));
 	if (!written.ok) { stopOnFailedWrite("BloomPass.draw", written.error); }
 	pass.colors[0] = target.asColor(load, NO_CLEAR);
-	drawScreenPass(core, material, pass.colors, BLOOM_LAYOUT);
+	beginPass(pass.colors, NO_DEPTH);
+	finishScreenPass(core, material, BLOOM_LAYOUT);
 }
 
 // mod.rs:184-270: the first downsample from `hdr`, the downsamples, the upsamples, and the final

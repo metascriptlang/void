@@ -7,6 +7,7 @@ import { PixelFormat, LoadAction, StoreAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
 import {
 	RenderTarget, Sampler, ColorAttachment, DepthAttachment, TargetLayout, NO_DEPTH,
+	beginPass,
 } from "../gpu/target";
 import { Program } from "./gpu3d";
 import { TypedBlock } from "./material";
@@ -21,7 +22,7 @@ import {
 	releaseScreenMaterial,
 	reserveScreenBlock,
 } from "./screenFx";
-import { NO_CLEAR, drawScreenPass, screenRefusal } from "./screenPass";
+import { NO_CLEAR, finishScreenPass, screenRefusal } from "./screenPass";
 
 export struct ForwardOutlineSettings {
 	// Straight RGBA in [0,1]; premultiplied once after the coverage filter.
@@ -292,11 +293,13 @@ export function refusal(this pass: ForwardOutlinePass, context: DrawContext): Re
 }
 
 export function drawMask(this pass: ForwardOutlinePass, core: Renderer): void {
-	drawScreenPass(core, pass.maskMaterial, pass.maskColors, OUTLINE_SCREEN_LAYOUT);
+	beginPass(pass.maskColors, NO_DEPTH);
+	finishScreenPass(core, pass.maskMaterial, OUTLINE_SCREEN_LAYOUT);
 }
 
 export function drawWidth(this pass: ForwardOutlinePass, core: Renderer): void {
-	drawScreenPass(core, pass.widthMaterial, pass.widthColors, OUTLINE_SCREEN_LAYOUT);
+	beginPass(pass.widthColors, NO_DEPTH);
+	finishScreenPass(core, pass.widthMaterial, OUTLINE_SCREEN_LAYOUT);
 }
 
 export function drawMix(
@@ -304,7 +307,8 @@ export function drawMix(
 	core: Renderer,
 	colors: Vec<ColorAttachment>,
 ): void {
-	drawScreenPass(core, pass.mixMaterial, colors, OUTLINE_SCREEN_LAYOUT);
+	beginPass(colors, NO_DEPTH);
+	finishScreenPass(core, pass.mixMaterial, OUTLINE_SCREEN_LAYOUT);
 }
 
 export function close(this pass: ForwardOutlinePass, context: DrawContext): void {

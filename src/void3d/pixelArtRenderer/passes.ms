@@ -1,11 +1,11 @@
 import { Vec4 } from "../../math/math3d";
 import { StoreAction, endPass } from "../../gpu/door";
 import { Phase } from "../material";
-import { TargetLayout, beginPass } from "../../gpu/target";
+import { TargetLayout, beginPass, NO_DEPTH } from "../../gpu/target";
 import { DrawItem } from "../draw";
 import { ToneMapPass } from "../toneMap";
 import { Renderer, drawPhase } from "../renderer";
-import { copyToScreen, drawScreenPass } from "../screenPass";
+import { copyToScreen, finishScreenPass } from "../screenPass";
 import { PixelArtRenderer, POST_LAYOUT, sceneLayout, stopOnClosed } from "./state";
 import { postReadsDepth } from "./settings";
 
@@ -37,7 +37,8 @@ export function drawScene(renderer: PixelArtRenderer, items: Readonly<Span<DrawI
 // prepareFrame refused the frame before any pass if either screen material, its texture, its block
 // or the screen mesh were gone.
 export function drawPost(renderer: PixelArtRenderer): void {
-	drawScreenPass(renderer.core, renderer.postMaterial, renderer.postColors, POST_LAYOUT);
+	beginPass(renderer.postColors, NO_DEPTH);
+	finishScreenPass(renderer.core, renderer.postMaterial, POST_LAYOUT);
 }
 
 // prepareFrame refused the frame before any pass if the tone map material was gone; Stage.ToneMap

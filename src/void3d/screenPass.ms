@@ -4,12 +4,9 @@
 import { Vec4 } from "../math/math3d";
 import { contextGeneration, endPass } from "../gpu/door";
 import {
-	ColorAttachment,
 	RenderTarget,
 	TargetLayout,
-	NO_DEPTH,
 	SWAPCHAIN_LAYOUT,
-	beginPass,
 } from "../gpu/target";
 import { CameraView } from "./camera";
 import {
@@ -24,13 +21,11 @@ import { Renderer, RendererError, drawScreen, openScreen } from "./renderer";
 
 export const NO_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
-export function drawScreenPass(
+export function finishScreenPass(
 	core: Renderer,
 	material: MaterialId,
-	colors: Readonly<Span<ColorAttachment>>,
 	layout: TargetLayout,
 ): void {
-	beginPass(colors, NO_DEPTH);
 	const drawn: Result<int32, RendererError> = drawScreen(core, material, layout);
 	if (!drawn.ok) { stopOnRefusedPass(drawn.error); }
 	endPass();

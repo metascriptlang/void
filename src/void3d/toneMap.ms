@@ -8,7 +8,7 @@ import { PixelFormat } from "../gpu/door";
 import { TypedBlock } from "./material";
 import { ToneMapParams } from "./post3d";
 import { uniformSize } from "../shader/uniform";
-import { RenderTarget, ColorAttachment, TargetLayout } from "../gpu/target";
+import { RenderTarget, ColorAttachment, TargetLayout, NO_DEPTH, beginPass } from "../gpu/target";
 import { DrawContext, MaterialId, writeBlock } from "./draw";
 import { UniformError, stopOnFailedWrite } from "./uniformPool";
 import {
@@ -23,7 +23,7 @@ import {
 	releaseScreenMaterial,
 	reserveScreenBlock,
 } from "./screenFx";
-import { drawScreenPass, screenRefusal } from "./screenPass";
+import { finishScreenPass, screenRefusal } from "./screenPass";
 import { Renderer, RendererError, ToneMode, exposureMultiplier } from "./renderer";
 
 export const TONE_MAP_UNIFORM_SLOT: int32 = 0;
@@ -211,7 +211,8 @@ export function draw(
 	colors: Readonly<Span<ColorAttachment>>,
 ): void {
 	pass.bloom.draw(core, pass.target);
-	drawScreenPass(core, pass.material, colors, TONE_MAP_LAYOUT);
+	beginPass(colors, NO_DEPTH);
+	finishScreenPass(core, pass.material, TONE_MAP_LAYOUT);
 }
 
 export function close(this pass: ToneMapPass, context: DrawContext, call: string): void {
