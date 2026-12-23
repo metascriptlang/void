@@ -15,6 +15,7 @@ import {
 	SAO_VIEW_DEPTH,
 } from "./gpu3d";
 import { PixelFormat, LoadAction, depthZeroToOne } from "../gpu/door";
+import { dot, writeTo } from "../math/math3d";
 import { FilterMode, Wrap } from "../gpu/state";
 import { Texture, TextureError } from "../gpu/texture";
 import { RenderTarget, ColorAttachment, TargetLayout, Sampler } from "../gpu/target";
