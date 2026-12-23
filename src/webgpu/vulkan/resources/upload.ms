@@ -36,7 +36,7 @@ function uploadPage(ref r: VulkanResources, bytes: uint64): Result<UploadPage, R
 // The recording opens first, so what is retired here lives until the copy the caller records ends. A page takes
 // the uploads of many submits, and one empty page is kept, as Dawn's rings (DynamicUploader.cpp:43-143, 170-190 @da6952f30).
 export function upload(ref r: VulkanResources, bytes: uint64): Result<Staged, ResourceError> {
-	try checked(streamOpen(r.commandQueue));
+	try streamOpen(r.commandQueue);
 	if (bytes > UPLOAD_PAGE_SIZE) {
 		const own = try uploadPage(r, bytes);
 		retire(r, RetiredKind.Buffer, own.native, own.memory);

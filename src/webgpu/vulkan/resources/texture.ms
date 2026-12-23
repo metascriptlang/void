@@ -76,7 +76,7 @@ export function createImage(
 		return Result.err(placed.error);
 	}
 	const rest = textureRest(texture.usage, info.aspect);
-	let initialized = checked(streamOpen(r.commandQueue));
+	let initialized = streamOpen(r.commandQueue);
 	if (initialized.ok) {
 		if (transient) {
 			initTexture(r.queue, native, rest, rest.stages, rest.access, rest.layout);

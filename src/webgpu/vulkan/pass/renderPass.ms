@@ -212,7 +212,7 @@ export function beginRenderPass(
 	}
 	try flush(r);
 	const native = try renderPassFor(cache, pass.key);
-	try checked(passBuffer(r.commandQueue));
+	try passBuffer(r.commandQueue);
 	cache.resolves = pass.resolves;
 	if (pass.resolves) { try readyWork(cache); }
 	let framebuffer: uint64 = 0;

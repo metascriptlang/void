@@ -2,7 +2,7 @@ import { vulkanFormatOptimalFeatures } from "../vulkan.h";
 import { d24s8Format, depthStencilNative } from "../conv";
 import { closeDescriptors } from "../descriptor";
 import { closeQueue, openQueue } from "../queue";
-import { ResourceError, VULKAN_OK, stopOnVulkan } from "../status";
+import { ResourceError, stopOnVulkan } from "../status";
 import { retireCanvas } from "./canvas";
 import { closedMemory, memoryDevice } from "./placement";
 import { freeRetired, retire } from "./retire";
@@ -23,7 +23,7 @@ export function closedResources(): VulkanResources {
 
 export function openResources(): VulkanResources {
 	let r = resourcesOn(memoryDevice(), depthStencilNative(vulkanFormatOptimalFeatures(d24s8Format())));
-	if (openQueue(r.commandQueue) != VULKAN_OK) { stopOnVulkan(); }
+	if (!openQueue(r.commandQueue).ok) { stopOnVulkan(); }
 	return r;
 }
 

@@ -71,7 +71,6 @@ export struct VulkanResources {
 	depthStencil: int32;
 	acquired: uint64;
 	adopted: uint64;
-	submitted: uint64;
 	swapchainColor: uint32;
 	swapchainDepth: uint32;
 	swapchainDepthView: uint32;
@@ -125,7 +124,6 @@ export function resourcesOn(device: MemoryDevice, depthStencil: int32): VulkanRe
 		depthStencil: depthStencil,
 		acquired: 0,
 		adopted: 0,
-		submitted: 0,
 		swapchainColor: 0,
 		swapchainDepth: 0,
 		swapchainDepthView: 0,

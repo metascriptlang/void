@@ -49,7 +49,7 @@ function zeroBuffer(ref r: VulkanResources, id: uint32, kind: MemoryKind, size: 
 		const range = r.memory.mappedRange(memory, 0, size);
 		return checked(vulkanMappedZero(memory.memory, memory.mapped, memory.offset, size, range.offset, range.size));
 	}
-	try checked(streamOpen(r.commandQueue));
+	try streamOpen(r.commandQueue);
 	writeToBuffer(r.queue, r.buffers[index].native, r.buffers[index].rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
 	let zeroed = flushTracker(r.queue);
 	if (zeroed.ok) { zeroed = checked(vulkanBufferZero(r.buffers[index].native, size)); }

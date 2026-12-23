@@ -10,7 +10,7 @@ import {
 import { finishDeallocations } from "../descriptor";
 import { MemoryAllocation } from "../memory";
 import { queueCompleted, recordingSerial } from "../queue";
-import { ResourceError, checked } from "../status";
+import { ResourceError } from "../status";
 import { freeMemory } from "./placement";
 import { Retired, RetiredKind, VulkanResources } from "./state";
 
@@ -32,8 +32,7 @@ export function freeRetired(ref r: VulkanResources, retired: Retired): void {
 }
 
 export function collect(ref r: VulkanResources): Result<uint64, ResourceError> {
-	let completed: uint64 = 0;
-	try checked(queueCompleted(r.commandQueue, completed));
+	const completed = try queueCompleted(r.commandQueue);
 	let kept: Vec<Retired> = [];
 	for (const retired of r.retired) {
 		if (retired.serial > completed) {

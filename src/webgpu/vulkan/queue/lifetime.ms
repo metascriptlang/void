@@ -5,17 +5,14 @@ import {
 	vulkanRecordInto,
 } from "../vulkan.h";
 import { closeFrameTime } from "../frameTime";
-import { VULKAN_OK } from "../status";
+import { ResourceError, checked } from "../status";
 import { released } from "./completion";
 import { frameReleased } from "./frames";
 import { outsideOpened } from "./recording";
 import { CommandQueue, closedQueue } from "./state";
 
-export function openQueue(ref q: CommandQueue): int32 {
-	let pool: uint64 = 0;
-	const made = vulkanCommandPoolCreate(pool);
-	if (made != VULKAN_OK) { return made; }
-	q.pool = pool;
+export function openQueue(ref q: CommandQueue): Result<void, ResourceError> {
+	try checked(vulkanCommandPoolCreate(q.pool));
 	return outsideOpened(q);
 }
 

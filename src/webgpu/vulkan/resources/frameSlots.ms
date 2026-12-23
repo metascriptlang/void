@@ -1,6 +1,6 @@
 import { has } from "../conv";
 import { queueWait } from "../queue";
-import { ResourceError, checked } from "../status";
+import { ResourceError } from "../status";
 import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage } from "../../types.ms";
 import { bufferRecords } from "../../pool.ms";
 import { BufferNative, FRAME_SLOTS, VulkanResources } from "./state";
@@ -34,8 +34,8 @@ export function frameSubmitted(ref r: VulkanResources, serial: uint64): void {
 export function slotWritable(ref r: VulkanResources): Result<void, ResourceError> {
 	if (r.slotReady) { return Result.ok(null); }
 	const serial = r.slotSerials[(r.frames % FRAME_SLOTS) as int32];
-	if (serial > r.submitted) { try submit(r); }
-	if (serial != 0) { try checked(queueWait(r.commandQueue, serial)); }
+	if (serial > r.commandQueue.submitted) { try submit(r); }
+	if (serial != 0) { try queueWait(r.commandQueue, serial); }
 	r.slotReady = true;
 	return Result.ok(null);
 }

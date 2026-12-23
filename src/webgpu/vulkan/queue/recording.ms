@@ -8,42 +8,40 @@ import {
 	vulkanRecordInto,
 	vulkanSubmitReady,
 } from "../vulkan.h";
-import { VULKAN_OK } from "../status";
-import { CommandQueue } from "./state";
+import { ResourceError, checked } from "../status";
+import { CommandQueue, FrameSlot } from "./state";
 
-function outsideBuffer(ref q: CommandQueue, ref commands: uint64): int32 {
-	let fresh: uint64 = 0;
-	const made = vulkanCommandsAllocate(q.pool, fresh);
-	if (made != VULKAN_OK) { return made; }
-	const begun = vulkanCommandsBegin(fresh);
-	if (begun != VULKAN_OK) {
-		vulkanCommandsFree(q.pool, fresh);
-		return begun;
-	}
-	commands = fresh;
-	return VULKAN_OK;
-}
-
-export function outsideOpened(ref q: CommandQueue): int32 {
+function outsideBuffer(ref q: CommandQueue): Result<uint64, ResourceError> {
 	let commands: uint64 = 0;
-	const made = outsideBuffer(q, commands);
-	if (made != VULKAN_OK) { return made; }
-	q.outside = commands;
-	staged(q, commands);
-	return VULKAN_OK;
+	try checked(vulkanCommandsAllocate(q.pool, commands));
+	const begun = checked(vulkanCommandsBegin(commands));
+	if (!begun.ok) {
+		vulkanCommandsFree(q.pool, commands);
+		return Result.err(begun.error);
+	}
+	return Result.ok(commands);
 }
 
-export function frameBuffer(ref q: CommandQueue, ref commands: uint64): int32 {
-	const slot = q.open;
-	if (q.frames[slot].taken == q.frames[slot].buffers.length) {
+export function outsideOpened(ref q: CommandQueue): Result<void, ResourceError> {
+	q.outside = try outsideBuffer(q);
+	staged(q, q.outside);
+	return Result.ok(null);
+}
+
+export function frameBuffer(ref frame: FrameSlot): Result<uint64, ResourceError> {
+	if (frame.taken == frame.buffers.length) {
 		let fresh: uint64 = 0;
-		const made = vulkanCommandsAllocate(q.frames[slot].pool, fresh);
-		if (made != VULKAN_OK) { return made; }
-		q.frames[slot].buffers.push(fresh);
+		try checked(vulkanCommandsAllocate(frame.pool, fresh));
+		frame.buffers.push(fresh);
 	}
-	commands = q.frames[slot].buffers[q.frames[slot].taken];
-	q.frames[slot].taken += 1;
-	return vulkanCommandsBegin(commands);
+	const commands = frame.buffers[frame.taken];
+	frame.taken += 1;
+	try checked(vulkanCommandsBegin(commands));
+	return Result.ok(commands);
+}
+
+function freshBuffer(ref q: CommandQueue): Result<uint64, ResourceError> {
+	return q.open >= 0 ? frameBuffer(q.frames[q.open]) : outsideBuffer(q);
 }
 
 export function staged(ref q: CommandQueue, commands: uint64): void {
@@ -54,62 +52,55 @@ export function staged(ref q: CommandQueue, commands: uint64): void {
 	q.callerMark = q.mark;
 }
 
-export function held(ref q: CommandQueue): int32 {
-	const ready = vulkanSubmitReady();
-	if (ready != VULKAN_OK) { return ready; }
+export function held(ref q: CommandQueue): Result<void, ResourceError> {
+	try checked(vulkanSubmitReady());
 	q.callerMark = vulkanRecordCount();
-	return VULKAN_OK;
+	return Result.ok(null);
 }
 
-export function streamOpen(ref q: CommandQueue): int32 {
+export function streamOpen(ref q: CommandQueue): Result<void, ResourceError> {
 	if (q.transfer == 0) {
-		let transfer: uint64 = 0;
-		const taken = q.open >= 0 ? frameBuffer(q, transfer) : outsideBuffer(q, transfer);
-		if (taken != VULKAN_OK) { return taken; }
-		q.transfer = transfer;
-		vulkanRecordInto(q.commands, transfer);
+		q.transfer = try freshBuffer(q);
+		vulkanRecordInto(q.commands, q.transfer);
 	}
-	return vulkanQueueStream(1);
+	return checked(vulkanQueueStream(1));
 }
 
-function nextBuffer(ref q: CommandQueue): int32 {
-	let commands: uint64 = 0;
-	const taken = q.open >= 0 ? frameBuffer(q, commands) : outsideBuffer(q, commands);
-	if (taken != VULKAN_OK) { return taken; }
+function nextBuffer(ref q: CommandQueue): Result<void, ResourceError> {
+	const commands = try freshBuffer(q);
 	q.ahead = q.commands;
 	q.commands = commands;
 	if (q.open < 0) { q.outside = commands; }
 	vulkanRecordInto(commands, q.transfer);
 	q.mark = vulkanRecordCount();
-	return VULKAN_OK;
+	return Result.ok(null);
 }
 
 // wgpu-core's close_and_swap (command/mod.rs:576-655 @4fb3cca) and ANGLE's outside-render-pass commands: a
 // pass's barriers are known once its draws are recorded, so they go into the buffer submitted ahead of it.
-export function passBuffer(ref q: CommandQueue): int32 {
-	const code = nextBuffer(q);
+export function passBuffer(ref q: CommandQueue): Result<void, ResourceError> {
+	try nextBuffer(q);
 	q.drawn = true;
-	return code;
+	return Result.ok(null);
 }
 
 // A compute pass recorded behind a render pass in one buffer "frequently causes a crash on Qualcomm GPUs"
 // (Dawn, PhysicalDeviceVk.cpp:1059-1064, CommandBufferVk.cpp:1390-1400 @da6952f30); no driver minds the split.
-export function computeBuffer(ref q: CommandQueue): int32 {
-	if (!q.drawn) { return VULKAN_OK; }
-	const code = nextBuffer(q);
-	if (code != VULKAN_OK) { return code; }
+export function computeBuffer(ref q: CommandQueue): Result<void, ResourceError> {
+	if (!q.drawn) { return Result.ok(null); }
+	try nextBuffer(q);
 	q.drawn = false;
 	return closeAhead(q);
 }
 
 export function recordAhead(q: CommandQueue): void { vulkanRecordInto(q.ahead, q.transfer); }
 
-export function closeAhead(ref q: CommandQueue): int32 {
-	const code = vulkanCommandsEnd(q.ahead);
+export function closeAhead(ref q: CommandQueue): Result<void, ResourceError> {
+	const ended = checked(vulkanCommandsEnd(q.ahead));
 	q.closed.push(q.ahead);
 	q.ahead = 0;
 	vulkanRecordInto(q.commands, q.transfer);
-	return code;
+	return ended;
 }
 
 export function keepFramebuffer(ref q: CommandQueue, framebuffer: uint64): void {

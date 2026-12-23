@@ -1,6 +1,6 @@
 import { queueFrameBegin, queueFramesCreate } from "./queue";
-import { FRAME_SLOTS, VulkanResources, collect, closeFrame, submit } from "./resources";
-import { ResourceError, checked } from "./status";
+import { ResourceError } from "./status";
+import { FRAME_SLOTS, VulkanResources, closeFrame, collect, submit } from "./resources";
 
 export const FRAMES_IN_FLIGHT: int32 = FRAME_SLOTS as int32;
 
@@ -29,13 +29,13 @@ export function frameSubmitted(ref ring: FrameRing, serial: uint64): void {
 }
 
 export function openFrames(ref r: VulkanResources, count: int32): Result<FrameRing, ResourceError> {
-	try checked(queueFramesCreate(r.commandQueue, count));
+	try queueFramesCreate(r.commandQueue, count);
 	return Result.ok(newFrameRing(count));
 }
 
 export function beginFrame(ref r: VulkanResources, ring: FrameRing): Result<uint32, ResourceError> {
 	try submit(r);
-	try checked(queueFrameBegin(r.commandQueue, ring.slot(), ring.reuseSerial()));
+	try queueFrameBegin(r.commandQueue, ring.slot(), ring.reuseSerial());
 	try collect(r);
 	return Result.ok(ring.slot());
 }

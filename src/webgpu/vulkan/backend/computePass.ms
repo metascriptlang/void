@@ -1,7 +1,7 @@
 import * as pipelines from "../pipeline";
 import * as resources from "../resources";
 import { computeBuffer } from "../queue";
-import { commanded } from "../status";
+import { stopOnVulkan } from "../status";
 import {
 	GPUBuffer,
 	GPUCommandEncoder,
@@ -14,7 +14,7 @@ import { beginTimestamps, endTimestamps } from "./query";
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
 	resources.settle(natives);
-	commanded(computeBuffer(natives.commandQueue));
+	if (!computeBuffer(natives.commandQueue).ok) { stopOnVulkan(); }
 	beginTimestamps(descriptor.timestampWrites);
 	pipelines.beginBindings(programs, true);
 	return { id: 1 };

@@ -5,7 +5,7 @@ import {
 	vulkanFencesWait,
 	vulkanFramebufferDestroy,
 } from "../vulkan.h";
-import { VULKAN_NOT_READY, VULKAN_OK } from "../status";
+import { ResourceError, VULKAN_NOT_READY, VULKAN_OK, checked, failure } from "../status";
 import { stop } from "../../types.ms";
 import { CommandQueue, Submission } from "./state";
 
@@ -24,39 +24,35 @@ function retired(ref q: CommandQueue, count: int32): void {
 	q.submissions.splice(0, count);
 }
 
-export function waitThrough(ref q: CommandQueue, serial: uint64): int32 {
-	if (serial <= q.completed) { return VULKAN_OK; }
+export function waitThrough(ref q: CommandQueue, serial: uint64): Result<void, ResourceError> {
+	if (serial <= q.completed) { return Result.ok(null); }
 	let fences: Vec<uint64> = [];
-	let count = 0;
-	while (count < q.submissions.length && q.submissions[count].serial <= serial) {
-		fences.push(q.submissions[count].fence);
-		count++;
+	for (let i = 0; i < q.submissions.length && q.submissions[i].serial <= serial; i++) {
+		fences.push(q.submissions[i].fence);
 	}
-	if (count == 0) { return VULKAN_OK; }
-	const code = vulkanFencesWait(fences[0], count as uint32);
-	if (code != VULKAN_OK) { return code; }
-	retired(q, count);
-	return VULKAN_OK;
+	if (fences.length == 0) { return Result.ok(null); }
+	try checked(vulkanFencesWait(fences[0], fences.length as uint32));
+	retired(q, fences.length);
+	return Result.ok(null);
 }
 
-export function queueWait(ref q: CommandQueue, serial: uint64): int32 {
-	if (serial > q.submitted) { stop(`vulkan: vulkanWaitSerial ${serial} is past the last submission ${q.submitted}`); }
+export function queueWait(ref q: CommandQueue, serial: uint64): Result<void, ResourceError> {
+	if (serial > q.submitted) {
+		stop(
+			`vulkan: vulkanWaitSerial ${serial} is past the last submission ${q.submitted}`,
+		);
+	}
 	return waitThrough(q, serial);
 }
 
-export function queueCompleted(ref q: CommandQueue, ref serial: uint64): int32 {
+export function queueCompleted(ref q: CommandQueue): Result<uint64, ResourceError> {
 	let done = 0;
-	let code = VULKAN_OK;
-	while (done < q.submissions.length) {
-		const status = vulkanFenceStatus(q.submissions[done].fence);
-		if (status == VULKAN_NOT_READY) { break; }
-		if (status != VULKAN_OK) {
-			code = status;
-			break;
-		}
-		done++;
+	let status = VULKAN_OK;
+	while (done < q.submissions.length && status == VULKAN_OK) {
+		status = vulkanFenceStatus(q.submissions[done].fence);
+		if (status == VULKAN_OK) { done++; }
 	}
 	retired(q, done);
-	serial = q.completed;
-	return code;
+	if (status != VULKAN_OK && status != VULKAN_NOT_READY) { return Result.err(failure(status)); }
+	return Result.ok(q.completed);
 }

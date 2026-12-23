@@ -33,7 +33,7 @@ export function flushTracker(ref t: StateTracker): Result<void, ResourceError> {
 export function flushAhead(ref r: VulkanResources): Result<void, ResourceError> {
 	recordAhead(r.commandQueue);
 	const flushed = flush(r);
-	const closed = checked(closeAhead(r.commandQueue));
+	const closed = closeAhead(r.commandQueue);
 	return flushed.ok ? closed : flushed;
 }
 
