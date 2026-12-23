@@ -163,10 +163,6 @@ function kbNewLoadFontState(): KbLoadFontState {
 	return state;
 }
 
-function u16At(m: Span<uint8>, at: int64): int64 {
-	return m.kbU16(at) as int64;
-}
-
 function fileU16(data: Readonly<Span<uint8>>, at: int64): int64 {
 	return data.kbFileU16(at) as int64;
 }
@@ -247,7 +243,7 @@ function selectCmapSubtable(
 
 	const preferredFormat = 1;
 	for (let subtableIndex: int64 = 0; subtableIndex <
-	u16At(m, cmap + 2); subtableIndex++) {
+	m.kbUn16(cmap + 2); subtableIndex++) {
 		const subtable = kbGetCmapSubtable(m, cmap, subtableIndex);
 		if (subtable.at + 2 <= tableEnd) {
 			let format = m.kbU16(subtable.at);
@@ -542,8 +538,8 @@ function markMatrixCoverage(
 			1 => {
 				const glyphIds = coverage + 4;
 				for (let glyphIndex: int64 = 0; glyphIndex <
-				u16At(m, coverage + 2); glyphIndex++) {
-					const glyphId = u16At(m, glyphIds + glyphIndex * 2);
+				m.kbUn16(coverage + 2); glyphIndex++) {
+					const glyphId = m.kbUn16(glyphIds + glyphIndex * 2);
 					if (glyphId < glyphCount) {
 						setMatrixBit(m, matrix, row, glyphId, glyphCount);
 					}
@@ -552,10 +548,10 @@ function markMatrixCoverage(
 			2 => {
 				const ranges = coverage + 4;
 				for (let rangeIndex: int64 = 0; rangeIndex <
-				u16At(m, coverage + 2); rangeIndex++) {
+				m.kbUn16(coverage + 2); rangeIndex++) {
 					const range = ranges + rangeIndex * 6;
-					for (let glyphId = u16At(m, range); glyphId <
-					u16At(m, range + 2) + 1; glyphId++) {
+					for (let glyphId = m.kbUn16(range); glyphId <
+					m.kbUn16(range + 2) + 1; glyphId++) {
 						if (glyphId < glyphCount) {
 							setMatrixBit(m, matrix, row, glyphId, glyphCount);
 						}
@@ -596,9 +592,9 @@ function markMatrixClassDef(
 			1 => {
 				const glyphClasses = classDefBase + 6;
 				for (let glyphIndex: int64 = 0; glyphIndex <
-				u16At(m, classDefBase + 4); glyphIndex++) {
-					const glyphId = u16At(m, classDefBase + 2) + glyphIndex;
-					const glyphClass = u16At(m, glyphClasses + glyphIndex * 2);
+				m.kbUn16(classDefBase + 4); glyphIndex++) {
+					const glyphId = m.kbUn16(classDefBase + 2) + glyphIndex;
+					const glyphClass = m.kbUn16(glyphClasses + glyphIndex * 2);
 
 					if (
 						glyphId >= KB_CLASSES_INCLUDED_LENGTH ||
@@ -611,20 +607,20 @@ function markMatrixClassDef(
 			2 => {
 				const ranges = classDefBase + 4;
 				for (let rangeIndex: int64 = 0; rangeIndex <
-				u16At(m, classDefBase + 2); rangeIndex++) {
+				m.kbUn16(classDefBase + 2); rangeIndex++) {
 					const range = ranges + rangeIndex * 6;
-					const rangeClass = u16At(m, range + 4);
+					const rangeClass = m.kbUn16(range + 4);
 
 					if (
 						rangeClass >= KB_CLASSES_INCLUDED_LENGTH ||
 						classIncluded(classesIncluded, rangeClass)
 					) {
-						let onePastLastGlyphId = u16At(m, range + 2) + 1;
+						let onePastLastGlyphId = m.kbUn16(range + 2) + 1;
 						if (onePastLastGlyphId > glyphCount) {
 							onePastLastGlyphId = glyphCount;
 						}
 
-						for (let glyphId = u16At(m, range); glyphId <
+						for (let glyphId = m.kbUn16(range); glyphId <
 						onePastLastGlyphId; glyphId++) {
 							setMatrixBit(m, matrix, row, glyphId, glyphCount);
 						}
@@ -646,7 +642,7 @@ function markMatrixGlyphIds(
 	count: int64,
 ): void {
 	for (let glyphIndex: int64 = 0; glyphIndex < count; glyphIndex++) {
-		const glyphId = u16At(m, glyphIds + glyphIndex * 2);
+		const glyphId = m.kbUn16(glyphIds + glyphIndex * 2);
 		setMatrixBit(m, matrix, row, glyphId, glyphCount);
 	}
 }
@@ -661,7 +657,7 @@ function markMatrixCoverages(
 	count: int64,
 ): void {
 	for (let coverageIndex: int64 = 0; coverageIndex < count; coverageIndex++) {
-		const coverage = base + u16At(m, coverageOffsets + coverageIndex * 2);
+		const coverage = base + m.kbUn16(coverageOffsets + coverageIndex * 2);
 		markMatrixCoverage(m, matrix, row, glyphCount, coverage);
 	}
 }
@@ -673,7 +669,7 @@ function includeClasses(
 	count: int64,
 ): void {
 	for (let classIndex: int64 = 0; classIndex < count; classIndex++) {
-		includeClass(classesIncluded, u16At(m, classIds + classIndex * 2));
+		includeClass(classesIncluded, m.kbUn16(classIds + classIndex * 2));
 	}
 }
 
@@ -713,9 +709,9 @@ function swapCmapSubtable(
 
 	const records = cmap + KB_SIZE_CMAP;
 
-	if (records + u16At(m, cmap + 2) * KB_SIZE_ENCODING_RECORD <= tableEnd) {
+	if (records + m.kbUn16(cmap + 2) * KB_SIZE_ENCODING_RECORD <= tableEnd) {
 		for (let recordIndex: int64 = 0; recordIndex <
-		u16At(m, cmap + 2); recordIndex++) {
+		m.kbUn16(cmap + 2); recordIndex++) {
 			const record = records + recordIndex * KB_SIZE_ENCODING_RECORD;
 			m.kbSwapU16At(record + 2);
 			m.kbSwapU16At(record);
@@ -738,7 +734,7 @@ function swapCmapSubtable(
 					if (m.kbSwapArray16(subtable + 2, 258, tableEnd)) {
 						let subHeaderCount: int64 = 0;
 						for (let highByte: int64 = 0; highByte < 256; highByte++) {
-							const subHeaderIndex = u16At(m, subtable + 6 + highByte * 2);
+							const subHeaderIndex = m.kbUn16(subtable + 6 + highByte * 2);
 							if (subHeaderIndex + 1 > subHeaderCount) {
 								subHeaderCount = subHeaderIndex + 1;
 							}
@@ -756,7 +752,7 @@ function swapCmapSubtable(
 								const onePastLastGlyphId =
 									subHeader +
 									6 +
-									(u16At(m, subHeader + 6) / 2 + u16At(m, subHeader + 2)) * 2;
+									(m.kbUn16(subHeader + 6) / 2 + m.kbUn16(subHeader + 2)) * 2;
 								const difference = (onePastLastGlyphId - glyphIds) / 2;
 								if (difference > glyphIdCount) {
 									glyphIdCount = difference;
@@ -774,11 +770,11 @@ function swapCmapSubtable(
 						m.kbSwapArray16(subtable + 2, 5, tableEnd) &&
 						m.kbSwapArray16(
 							subtable + 14,
-							u16At(m, subtable + 6) * 2 + 1,
+							m.kbUn16(subtable + 6) * 2 + 1,
 							tableEnd,
 						)
 					) {
-						const segmentCount = u16At(m, subtable + 6) / 2;
+						const segmentCount = m.kbUn16(subtable + 6) / 2;
 						const endCodes = subtable + 14;
 						const startCodes = endCodes + (segmentCount + 1) * 2;
 						const idDeltas = startCodes + segmentCount * 2;
@@ -789,9 +785,9 @@ function swapCmapSubtable(
 
 						for (let segmentIndex: int64 = 0; segmentIndex <
 						segmentCount; segmentIndex++) {
-							let offset = u16At(m, idRangeOffsets + segmentIndex * 2);
-							const startCode = u16At(m, startCodes + segmentIndex * 2);
-							const endCode = u16At(m, endCodes + segmentIndex * 2);
+							let offset = m.kbUn16(idRangeOffsets + segmentIndex * 2);
+							const startCode = m.kbUn16(startCodes + segmentIndex * 2);
+							const endCode = m.kbUn16(endCodes + segmentIndex * 2);
 
 							if (startCode == 0xFFFF && endCode == 0xFFFF) {
 								m.kbSetU16(idRangeOffsets + segmentIndex * 2, 0);
@@ -819,7 +815,7 @@ function swapCmapSubtable(
 				6 => {
 					if (
 						m.kbSwapArray16(subtable + 2, 4, tableEnd) &&
-						m.kbSwapArray16(subtable + 10, u16At(m, subtable + 8), tableEnd)
+						m.kbSwapArray16(subtable + 10, m.kbUn16(subtable + 8), tableEnd)
 					) {
 						tableValid = true;
 					}
@@ -875,11 +871,11 @@ function swapHeadAndTables(m: Span<uint8>, font: KbFont): boolean {
 		const tableEnd = gdef + gdefLength;
 
 		if (m.kbSwapArray16(gdef, 6, tableEnd)) {
-			if (u16At(m, gdef + 2) >= 2) {
+			if (m.kbUn16(gdef + 2) >= 2) {
 				if (gdefLength >= 14) {
 					m.kbSwapU16At(gdef + 12);
 
-					if (u16At(m, gdef + 2) == 3) {
+					if (m.kbUn16(gdef + 2) == 3) {
 						if (gdefLength >= KB_SIZE_GDEF) {
 							m.kbSwapU32At(gdef + 14);
 						} else {
@@ -927,9 +923,9 @@ function swapHeadAndTables(m: Span<uint8>, font: KbFont): boolean {
 			m.kbSwapU16At(maxp + 2);
 
 			let u16Count: int64 = 0;
-			if (u16At(m, maxp) == 0 && u16At(m, maxp + 2) == 0x5000) {
+			if (m.kbUn16(maxp) == 0 && m.kbUn16(maxp + 2) == 0x5000) {
 				u16Count = 1;
-			} else if (u16At(m, maxp) == 1 && u16At(m, maxp + 2) == 0) {
+			} else if (m.kbUn16(maxp) == 1 && m.kbUn16(maxp + 2) == 0) {
 				u16Count = 14;
 			}
 
@@ -952,7 +948,7 @@ function swapHeadAndTables(m: Span<uint8>, font: KbFont): boolean {
 			m.kbSwapArray32Unchecked(os2 + 42, 4);
 			m.kbSwapArray16Unchecked(os2 + 62, 3);
 
-			const version = u16At(m, os2);
+			const version = m.kbUn16(os2);
 
 			if (os2Length >= 78) {
 				m.kbSwapArray16Unchecked(os2 + 68, 5);
@@ -993,7 +989,7 @@ function swapHeadAndTables(m: Span<uint8>, font: KbFont): boolean {
 
 		const nameRecords = name.at + KB_SIZE_NAME;
 
-		const u16Count = u16At(m, name.at + 2) * 6;
+		const u16Count = m.kbUn16(name.at + 2) * 6;
 		if (!m.kbSwapArray16(nameRecords, u16Count, name.end)) {
 			invalid = true;
 		}
@@ -1021,15 +1017,15 @@ function swapVariationTables(m: Span<uint8>, c: KbSwapContext): boolean {
 	if (fvar.at != 0) {
 		m.kbSwapArray16Unchecked(fvar.at, 8);
 
-		const axes = fvar.at + u16At(m, fvar.at + 4);
-		const axisCount = u16At(m, fvar.at + 8);
+		const axes = fvar.at + m.kbUn16(fvar.at + 4);
+		const axisCount = m.kbUn16(fvar.at + 8);
 
 		const instances = axes + axisCount * KB_SIZE_VARIATION_AXIS_RECORD;
-		const instanceCount = u16At(m, fvar.at + 12);
-		const instanceSize = u16At(m, fvar.at + 14);
+		const instanceCount = m.kbUn16(fvar.at + 12);
+		const instanceSize = m.kbUn16(fvar.at + 14);
 
 		if (
-			instances + kbWrap32(u16At(m, fvar.at + 12) * u16At(m, fvar.at + 14)) <=
+			instances + kbWrap32(m.kbUn16(fvar.at + 12) * m.kbUn16(fvar.at + 14)) <=
 			fvar.end
 		) {
 			for (let axisIndex: int64 = 0; axisIndex < axisCount; axisIndex++) {
@@ -1066,7 +1062,7 @@ function swapVariationTables(m: Span<uint8>, c: KbSwapContext): boolean {
 
 		let at = avar.at + KB_SIZE_AVAR;
 		for (let axisIndex: int64 = 0; axisIndex <
-		u16At(m, avar.at + 6); axisIndex++) {
+		m.kbUn16(avar.at + 6); axisIndex++) {
 			const segmentMaps = at;
 
 			if (segmentMaps + 2 <= avar.end) {
@@ -1074,9 +1070,9 @@ function swapVariationTables(m: Span<uint8>, c: KbSwapContext): boolean {
 
 				const axisValueMaps = segmentMaps + 2;
 				if (
-					m.kbSwapArray16(axisValueMaps, 2 * u16At(m, segmentMaps), avar.end)
+					m.kbSwapArray16(axisValueMaps, 2 * m.kbUn16(segmentMaps), avar.end)
 				) {
-					at = axisValueMaps + u16At(m, segmentMaps) * 4;
+					at = axisValueMaps + m.kbUn16(segmentMaps) * 4;
 				} else {
 					invalid = true;
 					break;
@@ -1123,8 +1119,8 @@ function swapVariationTables(m: Span<uint8>, c: KbSwapContext): boolean {
 	if (mvar.at != 0) {
 		m.kbSwapArray16Unchecked(mvar.at, 6);
 
-		const valueRecordCount = u16At(m, mvar.at + 8);
-		const valueRecordSize = u16At(m, mvar.at + 6);
+		const valueRecordCount = m.kbUn16(mvar.at + 8);
+		const valueRecordSize = m.kbUn16(mvar.at + 6);
 
 		let valueRecordAt = mvar.at + KB_SIZE_MVAR;
 		if (
@@ -1138,7 +1134,7 @@ function swapVariationTables(m: Span<uint8>, c: KbSwapContext): boolean {
 				valueRecordAt += valueRecordSize;
 			}
 
-			kbSwapItemVariationStore(m, c, mvar.at + u16At(m, mvar.at + 10));
+			kbSwapItemVariationStore(m, c, mvar.at + m.kbUn16(mvar.at + 10));
 		} else {
 			invalid = true;
 		}
@@ -1151,16 +1147,16 @@ function swapGdefDefinitions(m: Span<uint8>, c: KbSwapContext): void {
 	if (m.kbBlobTableLength(KB_BLOB_TABLE_ID_GDEF) != 0) {
 		const gdef = m.kbBlobTableOffset(KB_BLOB_TABLE_ID_GDEF);
 
-		if (u16At(m, gdef + 4) != 0) {
-			kbSwapClassDefinition(m, c, gdef + u16At(m, gdef + 4));
+		if (m.kbUn16(gdef + 4) != 0) {
+			kbSwapClassDefinition(m, c, gdef + m.kbUn16(gdef + 4));
 		}
 
-		if (u16At(m, gdef + 10) != 0) {
-			kbSwapClassDefinition(m, c, gdef + u16At(m, gdef + 10));
+		if (m.kbUn16(gdef + 10) != 0) {
+			kbSwapClassDefinition(m, c, gdef + m.kbUn16(gdef + 10));
 		}
 
-		if (u16At(m, gdef + 2) >= 2 && u16At(m, gdef + 12) != 0) {
-			const markGlyphSets = gdef + u16At(m, gdef + 12);
+		if (m.kbUn16(gdef + 2) >= 2 && m.kbUn16(gdef + 12) != 0) {
+			const markGlyphSets = gdef + m.kbUn16(gdef + 12);
 			kbSwapArray16Context(m, c, markGlyphSets, 2);
 			if (m.kbU16(markGlyphSets) == 1) {
 				const coverageOffsets = markGlyphSets + 4;
@@ -1168,11 +1164,11 @@ function swapGdefDefinitions(m: Span<uint8>, c: KbSwapContext): void {
 					m,
 					c,
 					coverageOffsets,
-					u16At(m, markGlyphSets + 2),
+					m.kbUn16(markGlyphSets + 2),
 				);
 
 				for (let markGlyphSetIndex: int64 = 0; markGlyphSetIndex <
-				u16At(m, markGlyphSets + 2); markGlyphSetIndex++) {
+				m.kbUn16(markGlyphSets + 2); markGlyphSetIndex++) {
 					const coverageOffset = m.kbU32(
 						coverageOffsets + markGlyphSetIndex * 4,
 					);
@@ -1181,7 +1177,7 @@ function swapGdefDefinitions(m: Span<uint8>, c: KbSwapContext): void {
 			}
 		}
 
-		if (u16At(m, gdef + 2) >= 3 && m.kbU32(gdef + 14) != 0) {
+		if (m.kbUn16(gdef + 2) >= 3 && m.kbU32(gdef + 14) != 0) {
 			kbSwapItemVariationStore(m, c, gdef + m.kbU32(gdef + 14));
 		}
 	}
@@ -1200,10 +1196,10 @@ function swapLookupLists(m: Span<uint8>, c: KbSwapContext): void {
 
 			const lookupList = kbGetLookupList(m, gsubGpos);
 			m.kbSwapU16At(lookupList);
-			kbSwapArray16Context(m, c, lookupList + 2, u16At(m, lookupList));
+			kbSwapArray16Context(m, c, lookupList + 2, m.kbUn16(lookupList));
 
 			for (let lookupIndex: int64 = 0; lookupIndex <
-			u16At(m, lookupList); lookupIndex++) {
+			m.kbUn16(lookupList); lookupIndex++) {
 				const packedLookup = kbGetLookup(m, lookupList, lookupIndex);
 
 				if (kbSwapLookup(m, c, packedLookup)) {
@@ -1213,7 +1209,7 @@ function swapLookupLists(m: Span<uint8>, c: KbSwapContext): void {
 					(lookup.subtableCount as int64); subtableIndex++) {
 						const base =
 							packedLookup +
-							u16At(m, lookup.subtableOffsets + subtableIndex * 2);
+							m.kbUn16(lookup.subtableOffsets + subtableIndex * 2);
 
 						if (inGpos) {
 							kbSwapGposLookupSubtable(m, c, lookup.type, base);
@@ -1237,12 +1233,12 @@ function bakeSequenceContext(
 	let coverage: int64 = 0;
 	match (m.kbU16(base)) {
 		1 => {
-			for (let setIndex: int64 = 0; setIndex < u16At(m, base + 4); setIndex++) {
+			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 4); setIndex++) {
 				const set = kbGetSequenceRuleSet(m, base, setIndex);
 
 				if (set != 0) {
 					for (let ruleIndex: int64 = 0; ruleIndex <
-					u16At(m, set); ruleIndex++) {
+					m.kbUn16(set); ruleIndex++) {
 						const rule = kbGetSequenceRule(m, set, ruleIndex);
 
 						markMatrixGlyphIds(
@@ -1251,26 +1247,26 @@ function bakeSequenceContext(
 							runningSubtableIndex,
 							glyphCount,
 							rule + 4,
-							u16At(m, rule) - 1,
+							m.kbUn16(rule) - 1,
 						);
 					}
 				}
 			}
 		},
 		2 => {
-			const classDefBase = base + u16At(m, base + 4);
+			const classDefBase = base + m.kbUn16(base + 4);
 
 			const classesIncluded: int32[] = new Array<int32>(
 				KB_CLASSES_INCLUDED_WORDS,
 			);
 
-			for (let setIndex: int64 = 0; setIndex < u16At(m, base + 6); setIndex++) {
+			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 6); setIndex++) {
 				const set = kbGetClassSequenceRuleSet(m, base, setIndex);
 				if (set != 0) {
 					for (let ruleIndex: int64 = 0; ruleIndex <
-					u16At(m, set); ruleIndex++) {
+					m.kbUn16(set); ruleIndex++) {
 						const rule = kbGetClassSequenceRule(m, set, ruleIndex);
-						includeClasses(classesIncluded, m, rule + 4, u16At(m, rule) - 1);
+						includeClasses(classesIncluded, m, rule + 4, m.kbUn16(rule) - 1);
 					}
 				}
 			}
@@ -1294,10 +1290,10 @@ function bakeSequenceContext(
 				glyphCount,
 				base,
 				coverageOffsets + 2,
-				u16At(m, base + 2) - 1,
+				m.kbUn16(base + 2) - 1,
 			);
 
-			coverage = base + u16At(m, coverageOffsets);
+			coverage = base + m.kbUn16(coverageOffsets);
 		},
 		_ => {
 		},
@@ -1317,9 +1313,9 @@ function bakeChainedSequenceContext(
 		1 => {
 			const ruleSetOffsets = base + 6;
 
-			for (let setIndex: int64 = 0; setIndex < u16At(m, base + 4); setIndex++) {
-				const set = base + u16At(m, ruleSetOffsets + setIndex * 2);
-				for (let ruleIndex: int64 = 0; ruleIndex < u16At(m, set); ruleIndex++) {
+			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 4); setIndex++) {
+				const set = base + m.kbUn16(ruleSetOffsets + setIndex * 2);
+				for (let ruleIndex: int64 = 0; ruleIndex < m.kbUn16(set); ruleIndex++) {
 					const rule = kbGetChainedClassSequenceRule(m, set, ruleIndex);
 					const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
 
@@ -1351,9 +1347,9 @@ function bakeChainedSequenceContext(
 			}
 		},
 		2 => {
-			const backtrackClassDefOffset = u16At(m, base + 4);
-			const inputClassDefOffset = u16At(m, base + 6);
-			const lookaheadClassDefOffset = u16At(m, base + 8);
+			const backtrackClassDefOffset = m.kbUn16(base + 4);
+			const inputClassDefOffset = m.kbUn16(base + 6);
+			const lookaheadClassDefOffset = m.kbUn16(base + 8);
 			let backtrackClassDefinition: int64 = 0;
 			if (backtrackClassDefOffset != 0) {
 				backtrackClassDefinition = base + backtrackClassDefOffset;
@@ -1378,11 +1374,11 @@ function bakeChainedSequenceContext(
 			);
 
 			for (let setIndex: int64 = 0; setIndex <
-			u16At(m, base + 10); setIndex++) {
+			m.kbUn16(base + 10); setIndex++) {
 				const set = kbGetChainedClassSequenceRuleSet(m, base, setIndex);
 				if (set != 0) {
 					for (let ruleIndex: int64 = 0; ruleIndex <
-					u16At(m, set); ruleIndex++) {
+					m.kbUn16(set); ruleIndex++) {
 						const rule = kbGetChainedSequenceRule(m, set, ruleIndex);
 						const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
 
@@ -1436,7 +1432,7 @@ function bakeChainedSequenceContext(
 		3 => {
 			const unpacked = kbUnpackChainedSequenceContext3(m, base, false);
 
-			coverage = base + u16At(m, unpacked.inputCoverageOffsets);
+			coverage = base + m.kbUn16(unpacked.inputCoverageOffsets);
 
 			markMatrixCoverages(
 				m,
@@ -1505,7 +1501,7 @@ function bakeMatrices(
 
 			const lookupList = kbGetLookupList(m, shapingTable);
 			for (let lookupIndex: int64 = 0; lookupIndex <
-			u16At(m, lookupList); lookupIndex++) {
+			m.kbUn16(lookupList); lookupIndex++) {
 				const packedLookup = kbGetLookup(m, lookupList, lookupIndex);
 				const lookup = kbUnpackLookup(m, gdef, packedLookup);
 
@@ -1518,7 +1514,7 @@ function bakeMatrices(
 				(lookup.subtableCount as int64); subtableIndex++) {
 					let lookupType = lookup.type;
 					let base =
-						packedLookup + u16At(m, lookup.subtableOffsets + subtableIndex * 2);
+						packedLookup + m.kbUn16(lookup.subtableOffsets + subtableIndex * 2);
 
 					let extensionSteps: int64 = 0;
 					while ((!inGpos && lookupType == 7) || (inGpos && lookupType == 9)) {
@@ -1536,15 +1532,15 @@ function bakeMatrices(
 					let coverage: int64 = 0;
 
 					if (kbLookupBeginsWithCoverage(inGpos, lookupType, m.kbU16(base))) {
-						coverage = base + u16At(m, base + 2);
+						coverage = base + m.kbUn16(base + 2);
 					}
 
 					if (!inGpos && lookupType == 4) {
 						for (let setIndex: int64 = 0; setIndex <
-						u16At(m, base + 4); setIndex++) {
+						m.kbUn16(base + 4); setIndex++) {
 							const set = kbGetLigatureSet(m, base, setIndex);
 							for (let ligatureIndex: int64 = 0; ligatureIndex <
-							u16At(m, set); ligatureIndex++) {
+							m.kbUn16(set); ligatureIndex++) {
 								const ligature = kbGetLigature(m, set, ligatureIndex);
 								markMatrixGlyphIds(
 									m,
@@ -1552,7 +1548,7 @@ function bakeMatrices(
 									runningSubtableIndex,
 									glyphCount,
 									ligature + 4,
-									u16At(m, ligature + 2) - 1,
+									m.kbUn16(ligature + 2) - 1,
 								);
 							}
 						}
@@ -1776,7 +1772,7 @@ export function kbCodepointToGlyphId(
 					high = codepoint & 0xFF;
 				}
 
-				const subHeaderIndex = u16At(m, cmapBase + 6 + high * 2) / 8;
+				const subHeaderIndex = m.kbUn16(cmapBase + 6 + high * 2) / 8;
 				const subHeader = subHeaders + subHeaderIndex * 8;
 
 				if (subHeaderIndex == 0) {
@@ -1785,10 +1781,10 @@ export function kbCodepointToGlyphId(
 					codepoint = codepoint & 0xFF;
 				}
 
-				const offset = (codepoint - u16At(m, subHeader)) & 0xFFFFFFFF;
-				if (offset < u16At(m, subHeader + 2)) {
-					const glyphIds = subHeader + 6 + u16At(m, subHeader + 6);
-					let glyphId = u16At(m, glyphIds + offset * 2);
+				const offset = (codepoint - m.kbUn16(subHeader)) & 0xFFFFFFFF;
+				if (offset < m.kbUn16(subHeader + 2)) {
+					const glyphIds = subHeader + 6 + m.kbUn16(subHeader + 6);
+					let glyphId = m.kbUn16(glyphIds + offset * 2);
 
 					if (glyphId != 0) {
 						glyphId += m.kbS16(subHeader + 4) as int64;
@@ -1798,7 +1794,7 @@ export function kbCodepointToGlyphId(
 				}
 			},
 			4 => {
-				let segmentCount = u16At(m, cmapBase + 6) / 2;
+				let segmentCount = m.kbUn16(cmapBase + 6) / 2;
 				const endCodes = cmapBase + 14;
 				const startCodes = endCodes + (segmentCount + 1) * 2;
 				const idDeltas = startCodes + segmentCount * 2;
@@ -1809,7 +1805,7 @@ export function kbCodepointToGlyphId(
 					while (segmentCount > 1) {
 						const halfCount = segmentCount / 2;
 						segmentIndexOffset =
-							u16At(m, endCodes + (segmentIndexOffset + halfCount - 1) * 2) <
+							m.kbUn16(endCodes + (segmentIndexOffset + halfCount - 1) * 2) <
 							codepoint
 								? segmentIndexOffset + halfCount
 								: segmentIndexOffset;
@@ -1817,20 +1813,19 @@ export function kbCodepointToGlyphId(
 					}
 				}
 
-				const start = u16At(m, startCodes + segmentIndexOffset * 2);
+				const start = m.kbUn16(startCodes + segmentIndexOffset * 2);
 				if (
 					codepoint >= start &&
-					codepoint <= u16At(m, endCodes + segmentIndexOffset * 2)
+					codepoint <= m.kbUn16(endCodes + segmentIndexOffset * 2)
 				) {
 					const delta = m.kbS16(idDeltas + segmentIndexOffset * 2) as int64;
-					const rangeOffset = u16At(m, idRangeOffsets + segmentIndexOffset * 2);
+					const rangeOffset = m.kbUn16(idRangeOffsets + segmentIndexOffset * 2);
 
 					let glyphId = delta & 0xFFFF;
 					if (rangeOffset != 0) {
 						glyphId =
 							(glyphId +
-								u16At(
-									m,
+								m.kbUn16(
 									idRangeOffsets +
 										segmentIndexOffset * 2 +
 										(codepoint - start) * 2 +
@@ -1846,8 +1841,8 @@ export function kbCodepointToGlyphId(
 			6 => {
 				const glyphIds = cmapBase + 10;
 
-				const offset = (codepoint - u16At(m, cmapBase + 6)) & 0xFFFFFFFF;
-				if (offset < u16At(m, cmapBase + 8)) {
+				const offset = (codepoint - m.kbUn16(cmapBase + 6)) & 0xFFFFFFFF;
+				if (offset < m.kbUn16(cmapBase + 8)) {
 					result = m.kbU16(glyphIds + offset * 2);
 				}
 			},

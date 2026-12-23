@@ -116,6 +116,10 @@ export function kbU16(this m: Readonly<Span<uint8>>, at: int64): int32 {
 	return (m[at] as int32) | ((m[at + 1] as int32) << 8);
 }
 
+export function kbUn16(this m: Readonly<Span<uint8>>, at: int64): int64 {
+	return m.kbU16(at) as int64;
+}
+
 export function kbS16(this m: Readonly<Span<uint8>>, at: int64): int32 {
 	const value = m.kbU16(at);
 	return value >= 0x8000 ? value - 0x10000 : value;

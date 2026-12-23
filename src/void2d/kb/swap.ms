@@ -61,10 +61,6 @@ export function kbNewSwapContext(
 	return context;
 }
 
-function u16At(m: Span<uint8>, at: int64): int64 {
-	return m.kbU16(at) as int64;
-}
-
 export function kbSwapArray16Context(
 	m: Span<uint8>,
 	c: KbSwapContext,
@@ -128,9 +124,9 @@ function swapFeature(m: Span<uint8>, c: KbSwapContext, feature: int64): void {
 	if (!kbAlreadyVisited(c, feature)) {
 		const lookupIndices = feature + KB_SIZE_FEATURE;
 		kbSwapArray16Context(m, c, feature, 2);
-		kbSwapArray16Context(m, c, lookupIndices, u16At(m, feature + 2));
+		kbSwapArray16Context(m, c, lookupIndices, m.kbUn16(feature + 2));
 
-		const lookupIndexCount = u16At(m, feature + 2);
+		const lookupIndexCount = m.kbUn16(feature + 2);
 		for (let sortPass: int64 = 0; sortPass < lookupIndexCount; sortPass++) {
 			for (let indexIndex: int64 = 1; indexIndex <
 			lookupIndexCount; indexIndex++) {
@@ -147,7 +143,7 @@ function swapFeature(m: Span<uint8>, c: KbSwapContext, feature: int64): void {
 
 function swapLangsys(m: Span<uint8>, c: KbSwapContext, langsys: int64): void {
 	kbSwapArray16Context(m, c, langsys, 3);
-	kbSwapArray16Context(m, c, langsys + 6, u16At(m, langsys + 4));
+	kbSwapArray16Context(m, c, langsys + 6, m.kbUn16(langsys + 4));
 }
 
 function swapFeatureVariations(
@@ -173,10 +169,10 @@ function swapFeatureVariations(
 			m.kbSwapU16At(set);
 
 			const conditionOffsets = set + 2;
-			kbSwapArray32Context(m, c, conditionOffsets, u16At(m, set));
+			kbSwapArray32Context(m, c, conditionOffsets, m.kbUn16(set));
 
 			for (let conditionIndex: int64 = 0; conditionIndex <
-			u16At(m, set); conditionIndex++) {
+			m.kbUn16(set); conditionIndex++) {
 				const condition = set + m.kbU32(conditionOffsets + conditionIndex * 4);
 				if (!kbAlreadyVisited(c, condition)) {
 					kbSwapArray16Context(m, c, condition, 4);
@@ -189,7 +185,7 @@ function swapFeatureVariations(
 
 				const substRecords = featureSubst + 6;
 				for (let substIndex: int64 = 0; substIndex <
-				u16At(m, featureSubst + 4); substIndex++) {
+				m.kbUn16(featureSubst + 4); substIndex++) {
 					const substRecord = substRecords + substIndex * 6;
 					m.kbSwapU16At(substRecord);
 					m.kbSwapU32At(substRecord + 2);
@@ -208,21 +204,21 @@ export function kbSwapGsubGposCommon(
 ): void {
 	kbSwapArray16Context(m, c, header, 5);
 
-	if (u16At(m, header + 2) == 1) {
+	if (m.kbUn16(header + 2) == 1) {
 		m.kbSwapU32At(header + 10);
 	}
 
-	const scriptList = header + u16At(m, header + 4);
+	const scriptList = header + m.kbUn16(header + 4);
 	if (!kbAlreadyVisited(c, scriptList)) {
 		m.kbSwapU16At(scriptList);
 
 		const scriptRecords = scriptList + 2;
 		for (let scriptIndex: int64 = 0; scriptIndex <
-		u16At(m, scriptList); scriptIndex++) {
+		m.kbUn16(scriptList); scriptIndex++) {
 			const scriptRecord = scriptRecords + scriptIndex * 6;
 			m.kbSwapU16At(scriptRecord + 4);
 
-			const script = scriptList + u16At(m, scriptRecord + 4);
+			const script = scriptList + m.kbUn16(scriptRecord + 4);
 			if (!kbAlreadyVisited(c, script)) {
 				m.kbSwapU16At(script);
 				m.kbSwapU16At(script + 2);
@@ -234,11 +230,11 @@ export function kbSwapGsubGposCommon(
 
 				const langsysRecords = script + 4;
 				for (let langsysIndex: int64 = 0; langsysIndex <
-				u16At(m, script + 2); langsysIndex++) {
+				m.kbUn16(script + 2); langsysIndex++) {
 					const langsysRecord = langsysRecords + langsysIndex * 6;
 					m.kbSwapU16At(langsysRecord + 4);
 
-					const langsys = script + u16At(m, langsysRecord + 4);
+					const langsys = script + m.kbUn16(langsysRecord + 4);
 					if (!kbAlreadyVisited(c, langsys)) {
 						swapLangsys(m, c, langsys);
 					}
@@ -246,21 +242,21 @@ export function kbSwapGsubGposCommon(
 			}
 		}
 
-		if (u16At(m, header + 2) == 1 && m.kbU32(header + 10) != 0) {
+		if (m.kbUn16(header + 2) == 1 && m.kbU32(header + 10) != 0) {
 			swapFeatureVariations(m, c, header);
 		}
 	}
 
-	const featureList = header + u16At(m, header + 6);
+	const featureList = header + m.kbUn16(header + 6);
 	if (!kbAlreadyVisited(c, featureList)) {
 		m.kbSwapU16At(featureList);
 		const featureRecords = featureList + 2;
 		for (let featureRecordIndex: int64 = 0; featureRecordIndex <
-		u16At(m, featureList); featureRecordIndex++) {
+		m.kbUn16(featureList); featureRecordIndex++) {
 			const featureRecord = featureRecords + featureRecordIndex * 6;
 			if (!kbAlreadyVisited(c, featureRecord)) {
 				m.kbSwapU16At(featureRecord + 4);
-				swapFeature(m, c, featureList + u16At(m, featureRecord + 4));
+				swapFeature(m, c, featureList + m.kbUn16(featureRecord + 4));
 			}
 		}
 	}
@@ -276,7 +272,7 @@ export function kbSwapLookup(
 	}
 	kbSwapArray16Context(m, c, lookup, 3);
 	const subtableOffsets = lookup + KB_SIZE_LOOKUP;
-	const subtableCount = u16At(m, lookup + 4);
+	const subtableCount = m.kbUn16(lookup + 4);
 	const markFilteringSetCount: int64 =
 		(m.kbU16(lookup + 2) & KB_LOOKUP_FLAG_USE_MARK_FILTERING_SET) != 0 ? 1 : 0;
 	kbSwapArray16Context(
@@ -297,7 +293,7 @@ export function kbSwapCoverage(
 		kbSwapArray16Context(m, c, coverage, 2);
 
 		const u16Count: int64 = match (m.kbU16(coverage)) {
-			1 => u16At(m, coverage + 2),2 => u16At(m, coverage + 2) * 3,_ => 0,
+			1 => m.kbUn16(coverage + 2),2 => m.kbUn16(coverage + 2) * 3,_ => 0,
 		};
 		kbSwapArray16Context(m, c, coverage + KB_SIZE_COVERAGE, u16Count);
 	}
@@ -326,12 +322,12 @@ function swapBaseArray(
 			m,
 			c,
 			baseAnchorOffsets,
-			kbUn(kbWrap32(u16At(m, array) * markClassCount)),
+			kbUn(kbWrap32(m.kbUn16(array) * markClassCount)),
 		);
 
 		for (let offsetIndex: int64 = 0; offsetIndex <
-		u16At(m, array) * markClassCount; offsetIndex++) {
-			const offset = u16At(m, baseAnchorOffsets + offsetIndex * 2);
+		m.kbUn16(array) * markClassCount; offsetIndex++) {
+			const offset = m.kbUn16(baseAnchorOffsets + offsetIndex * 2);
 			if (offset != 0) {
 				swapAnchor(m, c, array + offset);
 			}
@@ -382,7 +378,7 @@ export function kbSwapDeltaSetIndexMap(
 			if (format == 0) {
 				m.kbSwapU16At(map + 2);
 				entries = map + 4;
-				entryCount = u16At(m, map + 2);
+				entryCount = m.kbUn16(map + 2);
 			} else if (format == 1) {
 				m.kbSwapU32At(map + 2);
 				entries = map + 6;
@@ -437,7 +433,7 @@ export function kbSwapItemVariationStore(
 				kbUn(
 					kbWrap32(
 						kbWrap32(
-							u16At(m, variationRegionList + 2) * u16At(m, variationRegionList),
+							m.kbUn16(variationRegionList + 2) * m.kbUn16(variationRegionList),
 						) * 3,
 					),
 				),
@@ -456,13 +452,13 @@ export function kbSwapItemVariationStore(
 						kbSwapArray16Context(m, c, data, 3);
 
 						const regionIndices = data + KB_SIZE_ITEM_VARIATION_DATA;
-						if (kbSwapArray16Context(m, c, regionIndices, u16At(m, data + 4))) {
-							const wordDeltaCount = u16At(m, data + 2) & 0x7FFF;
+						if (kbSwapArray16Context(m, c, regionIndices, m.kbUn16(data + 4))) {
+							const wordDeltaCount = m.kbUn16(data + 2) & 0x7FFF;
 
-							let deltaRow = regionIndices + u16At(m, data + 4) * 2;
-							const deltaRowSize = u16At(m, data + 4) + wordDeltaCount;
+							let deltaRow = regionIndices + m.kbUn16(data + 4) * 2;
+							const deltaRowSize = m.kbUn16(data + 4) + wordDeltaCount;
 							for (let dataItemIndex: int64 = 0; dataItemIndex <
-							u16At(m, data); dataItemIndex++) {
+							m.kbUn16(data); dataItemIndex++) {
 								if (!kbSwapArray16Context(m, c, deltaRow, wordDeltaCount)) {
 									break;
 								}
@@ -487,13 +483,13 @@ function swapMarkArray(
 ): void {
 	if (!kbAlreadyVisited(c, markArray)) {
 		m.kbSwapU16At(markArray);
-		kbSwapArray16Context(m, c, markArray + 2, u16At(m, markArray) * 2);
+		kbSwapArray16Context(m, c, markArray + 2, m.kbUn16(markArray) * 2);
 
 		const markRecords = markArray + 2;
 		for (let markRecordIndex: int64 = 0; markRecordIndex <
-		u16At(m, markArray); markRecordIndex++) {
+		m.kbUn16(markArray); markRecordIndex++) {
 			const markRecord = markRecords + markRecordIndex * 4;
-			swapAnchor(m, c, markArray + u16At(m, markRecord + 2));
+			swapAnchor(m, c, markArray + m.kbUn16(markRecord + 2));
 		}
 	}
 }
@@ -505,9 +501,9 @@ function swapChainedSequenceRuleSet(
 ): void {
 	if (set != 0 && !kbAlreadyVisited(c, set)) {
 		m.kbSwapU16At(set);
-		kbSwapArray16Context(m, c, set + 2, u16At(m, set));
+		kbSwapArray16Context(m, c, set + 2, m.kbUn16(set));
 
-		for (let ruleIndex: int64 = 0; ruleIndex < u16At(m, set); ruleIndex++) {
+		for (let ruleIndex: int64 = 0; ruleIndex < m.kbUn16(set); ruleIndex++) {
 			const rule = kbGetChainedSequenceRule(m, set, ruleIndex);
 
 			if (!kbAlreadyVisited(c, rule)) {
@@ -535,7 +531,7 @@ export function kbSwapClassDefinition(
 		match (m.kbU16(base)) {
 			1 => {
 				kbSwapArray16Context(m, c, base + 2, 2);
-				kbSwapArray16Context(m, c, base + 6, u16At(m, base + 4));
+				kbSwapArray16Context(m, c, base + 6, m.kbUn16(base + 4));
 			},
 			2 => {
 				m.kbSwapU16At(base + 2);
@@ -543,7 +539,7 @@ export function kbSwapClassDefinition(
 					m,
 					c,
 					base + KB_SIZE_CLASS_DEFINITION_2,
-					u16At(m, base + 2) * 3,
+					m.kbUn16(base + 2) * 3,
 				);
 			},
 			_ => {
@@ -559,9 +555,9 @@ function swapSequenceRuleSet(
 ): void {
 	if (set != 0 && !kbAlreadyVisited(c, set)) {
 		m.kbSwapU16At(set);
-		kbSwapArray16Context(m, c, set + 2, u16At(m, set));
+		kbSwapArray16Context(m, c, set + 2, m.kbUn16(set));
 
-		for (let ruleIndex: int64 = 0; ruleIndex < u16At(m, set); ruleIndex++) {
+		for (let ruleIndex: int64 = 0; ruleIndex < m.kbUn16(set); ruleIndex++) {
 			const rule = kbGetSequenceRule(m, set, ruleIndex);
 
 			if (!kbAlreadyVisited(c, rule)) {
@@ -570,7 +566,7 @@ function swapSequenceRuleSet(
 					m,
 					c,
 					rule + 4,
-					kbUn(u16At(m, rule) - 1 + u16At(m, rule + 2) * 2),
+					kbUn(m.kbUn16(rule) - 1 + m.kbUn16(rule + 2) * 2),
 				);
 			}
 		}
@@ -586,7 +582,7 @@ function swapCoverages(
 ): void {
 	for (let coverageIndex: int64 = 0; coverageIndex <
 	(count as int64); coverageIndex++) {
-		kbSwapCoverage(m, c, base + u16At(m, coverageOffsets + coverageIndex * 2));
+		kbSwapCoverage(m, c, base + m.kbUn16(coverageOffsets + coverageIndex * 2));
 	}
 }
 
@@ -602,10 +598,10 @@ function swapSequenceContextSubtable(
 				m,
 				c,
 				base + KB_SIZE_SEQUENCE_CONTEXT_1,
-				u16At(m, base + 4),
+				m.kbUn16(base + 4),
 			);
 
-			for (let setIndex: int64 = 0; setIndex < u16At(m, base + 4); setIndex++) {
+			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 4); setIndex++) {
 				swapSequenceRuleSet(m, c, kbGetSequenceRuleSet(m, base, setIndex));
 			}
 		},
@@ -615,13 +611,13 @@ function swapSequenceContextSubtable(
 				m,
 				c,
 				base + KB_SIZE_SEQUENCE_CONTEXT_2,
-				u16At(m, base + 6),
+				m.kbUn16(base + 6),
 			);
 
-			const classDefBase = base + u16At(m, base + 4);
+			const classDefBase = base + m.kbUn16(base + 4);
 			kbSwapClassDefinition(m, c, classDefBase);
 
-			for (let setIndex: int64 = 0; setIndex < u16At(m, base + 6); setIndex++) {
+			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 6); setIndex++) {
 				swapSequenceRuleSet(m, c, kbGetClassSequenceRuleSet(m, base, setIndex));
 			}
 		},
@@ -631,16 +627,16 @@ function swapSequenceContextSubtable(
 				m,
 				c,
 				base + 6,
-				u16At(m, base + 2) + 2 * u16At(m, base + 4),
+				m.kbUn16(base + 2) + 2 * m.kbUn16(base + 4),
 			);
 
 			const coverageOffsets = base + 6;
 			for (let coverageIndex: int64 = 0; coverageIndex <
-			u16At(m, base + 2); coverageIndex++) {
+			m.kbUn16(base + 2); coverageIndex++) {
 				kbSwapCoverage(
 					m,
 					c,
-					base + u16At(m, coverageOffsets + coverageIndex * 2),
+					base + m.kbUn16(coverageOffsets + coverageIndex * 2),
 				);
 			}
 		},
@@ -661,10 +657,10 @@ function swapChainedSequenceContextSubtable(
 				m,
 				c,
 				base + KB_SIZE_CHAINED_SEQUENCE_CONTEXT_1,
-				u16At(m, base + 4),
+				m.kbUn16(base + 4),
 			);
 
-			for (let setIndex: int64 = 0; setIndex < u16At(m, base + 4); setIndex++) {
+			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 4); setIndex++) {
 				swapChainedSequenceRuleSet(
 					m,
 					c,
@@ -678,15 +674,15 @@ function swapChainedSequenceContextSubtable(
 				m,
 				c,
 				base + KB_SIZE_CHAINED_SEQUENCE_CONTEXT_2,
-				u16At(m, base + 10),
+				m.kbUn16(base + 10),
 			);
 
-			kbSwapClassDefinition(m, c, base + u16At(m, base + 4));
-			kbSwapClassDefinition(m, c, base + u16At(m, base + 6));
-			kbSwapClassDefinition(m, c, base + u16At(m, base + 8));
+			kbSwapClassDefinition(m, c, base + m.kbUn16(base + 4));
+			kbSwapClassDefinition(m, c, base + m.kbUn16(base + 6));
+			kbSwapClassDefinition(m, c, base + m.kbUn16(base + 8));
 
 			for (let setIndex: int64 = 0; setIndex <
-			u16At(m, base + 10); setIndex++) {
+			m.kbUn16(base + 10); setIndex++) {
 				swapChainedSequenceRuleSet(
 					m,
 					c,
@@ -758,7 +754,7 @@ export function kbSwapGsubLookupSubtable(
 
 		if (kbLookupBeginsWithCoverage(false, lookupType, m.kbU16(base))) {
 			m.kbSwapU16At(base + 2);
-			kbSwapCoverage(m, c, base + u16At(m, base + 2));
+			kbSwapCoverage(m, c, base + m.kbUn16(base + 2));
 		}
 
 		match (lookupType) {
@@ -766,51 +762,51 @@ export function kbSwapGsubLookupSubtable(
 				m.kbSwapU16At(base + 4);
 
 				if (m.kbU16(base) == 2) {
-					kbSwapArray16Context(m, c, base + 6, u16At(m, base + 4));
+					kbSwapArray16Context(m, c, base + 6, m.kbUn16(base + 4));
 				}
 			},
 			2 => {
 				m.kbSwapU16At(base + 4);
-				kbSwapArray16Context(m, c, base + 6, u16At(m, base + 4));
+				kbSwapArray16Context(m, c, base + 6, m.kbUn16(base + 4));
 
 				for (let sequenceIndex: int64 = 0; sequenceIndex <
-				u16At(m, base + 4); sequenceIndex++) {
+				m.kbUn16(base + 4); sequenceIndex++) {
 					const sequence = kbGetSequence(m, base, sequenceIndex);
 
 					if (!kbAlreadyVisited(c, sequence)) {
 						m.kbSwapU16At(sequence);
-						kbSwapArray16Context(m, c, sequence + 2, u16At(m, sequence));
+						kbSwapArray16Context(m, c, sequence + 2, m.kbUn16(sequence));
 					}
 				}
 			},
 			3 => {
 				m.kbSwapU16At(base + 4);
-				kbSwapArray16Context(m, c, base + 6, u16At(m, base + 4));
+				kbSwapArray16Context(m, c, base + 6, m.kbUn16(base + 4));
 
 				for (let setIndex: int64 = 0; setIndex <
-				u16At(m, base + 4); setIndex++) {
+				m.kbUn16(base + 4); setIndex++) {
 					const set = kbGetAlternateSet(m, base, setIndex);
 
 					if (!kbAlreadyVisited(c, set)) {
 						m.kbSwapU16At(set);
-						kbSwapArray16Context(m, c, set + 2, u16At(m, set));
+						kbSwapArray16Context(m, c, set + 2, m.kbUn16(set));
 					}
 				}
 			},
 			4 => {
 				m.kbSwapU16At(base + 4);
-				kbSwapArray16Context(m, c, base + 6, u16At(m, base + 4));
+				kbSwapArray16Context(m, c, base + 6, m.kbUn16(base + 4));
 
 				for (let setIndex: int64 = 0; setIndex <
-				u16At(m, base + 4); setIndex++) {
+				m.kbUn16(base + 4); setIndex++) {
 					const set = kbGetLigatureSet(m, base, setIndex);
 
 					if (!kbAlreadyVisited(c, set)) {
 						m.kbSwapU16At(set);
-						kbSwapArray16Context(m, c, set + 2, u16At(m, set));
+						kbSwapArray16Context(m, c, set + 2, m.kbUn16(set));
 
 						for (let ligatureIndex: int64 = 0; ligatureIndex <
-						u16At(m, set); ligatureIndex++) {
+						m.kbUn16(set); ligatureIndex++) {
 							const ligature = kbGetLigature(m, set, ligatureIndex);
 
 							if (!kbAlreadyVisited(c, ligature)) {
@@ -819,7 +815,7 @@ export function kbSwapGsubLookupSubtable(
 									m,
 									c,
 									ligature + KB_SIZE_LIGATURE,
-									kbUn(u16At(m, ligature + 2) - 1),
+									kbUn(m.kbUn16(ligature + 2) - 1),
 								);
 							}
 						}
@@ -874,7 +870,7 @@ export function kbSwapGposLookupSubtable(
 
 		if (kbLookupBeginsWithCoverage(true, lookupType, m.kbU16(base))) {
 			m.kbSwapU16At(base + 2);
-			kbSwapCoverage(m, c, base + u16At(m, base + 2));
+			kbSwapCoverage(m, c, base + m.kbUn16(base + 2));
 		}
 
 		match (lookupType) {
@@ -890,7 +886,7 @@ export function kbSwapGposLookupSubtable(
 
 						let at = base + 8;
 						for (let recordIndex: int64 = 0; recordIndex <
-						u16At(m, base + 6); recordIndex++) {
+						m.kbUn16(base + 6); recordIndex++) {
 							const size = swapValueRecord(m, c, base, m.kbU16(base + 4), at);
 							at += size * 2;
 						}
@@ -905,15 +901,15 @@ export function kbSwapGposLookupSubtable(
 						kbSwapArray16Context(m, c, base + 4, 3);
 
 						const setOffsets = base + KB_SIZE_PAIR_ADJUSTMENT_1;
-						kbSwapArray16Context(m, c, setOffsets, u16At(m, base + 8));
+						kbSwapArray16Context(m, c, setOffsets, m.kbUn16(base + 8));
 
 						const size1 = kbPopCount32(m.kbU16(base + 4));
 						const size2 = kbPopCount32(m.kbU16(base + 6));
 						const pairRecordSize = size1 + size2 + 1;
 
 						for (let setIndex: int64 = 0; setIndex <
-						u16At(m, base + 8); setIndex++) {
-							const set = base + u16At(m, setOffsets + setIndex * 2);
+						m.kbUn16(base + 8); setIndex++) {
+							const set = base + m.kbUn16(setOffsets + setIndex * 2);
 
 							if (!kbAlreadyVisited(c, set)) {
 								m.kbSwapU16At(set);
@@ -921,7 +917,7 @@ export function kbSwapGposLookupSubtable(
 								const at = set + 2;
 
 								for (let recordIndex: int64 = 0; recordIndex <
-								u16At(m, set); recordIndex++) {
+								m.kbUn16(set); recordIndex++) {
 									const pairRecord = at + recordIndex * pairRecordSize * 2;
 
 									m.kbSwapU16At(pairRecord);
@@ -943,15 +939,15 @@ export function kbSwapGposLookupSubtable(
 					2 => {
 						kbSwapArray16Context(m, c, base + 4, 6);
 
-						kbSwapClassDefinition(m, c, base + u16At(m, base + 8));
-						kbSwapClassDefinition(m, c, base + u16At(m, base + 10));
+						kbSwapClassDefinition(m, c, base + m.kbUn16(base + 8));
+						kbSwapClassDefinition(m, c, base + m.kbUn16(base + 10));
 
 						const size1 = kbPopCount32(m.kbU16(base + 4));
 						const size2 = kbPopCount32(m.kbU16(base + 6));
 
 						let recordPair = base + KB_SIZE_PAIR_ADJUSTMENT_2;
 						for (let recordIndex: int64 = 0; recordIndex <
-						u16At(m, base + 12) * u16At(m, base + 14); recordIndex++) {
+						m.kbUn16(base + 12) * m.kbUn16(base + 14); recordIndex++) {
 							swapValueRecord(m, c, base, m.kbU16(base + 4), recordPair);
 							recordPair += size1 * 2;
 
@@ -965,47 +961,47 @@ export function kbSwapGposLookupSubtable(
 			},
 			3 => {
 				m.kbSwapU16At(base + 4);
-				kbSwapArray16Context(m, c, base + 6, u16At(m, base + 4) * 2);
+				kbSwapArray16Context(m, c, base + 6, m.kbUn16(base + 4) * 2);
 
 				const entryExits = base + 6;
 				for (let entryExitIndex: int64 = 0; entryExitIndex <
-				u16At(m, base + 4); entryExitIndex++) {
+				m.kbUn16(base + 4); entryExitIndex++) {
 					const entryExit = entryExits + entryExitIndex * 4;
 
 					if (m.kbU16(entryExit) != 0) {
-						swapAnchor(m, c, base + u16At(m, entryExit));
+						swapAnchor(m, c, base + m.kbUn16(entryExit));
 					}
 
 					if (m.kbU16(entryExit + 2) != 0) {
-						swapAnchor(m, c, base + u16At(m, entryExit + 2));
+						swapAnchor(m, c, base + m.kbUn16(entryExit + 2));
 					}
 				}
 			},
 			4 | 6 => {
 				kbSwapArray16Context(m, c, base + 4, 4);
 
-				kbSwapCoverage(m, c, base + u16At(m, base + 4));
-				swapMarkArray(m, c, base + u16At(m, base + 8));
-				swapBaseArray(m, c, u16At(m, base + 6), base + u16At(m, base + 10));
+				kbSwapCoverage(m, c, base + m.kbUn16(base + 4));
+				swapMarkArray(m, c, base + m.kbUn16(base + 8));
+				swapBaseArray(m, c, m.kbUn16(base + 6), base + m.kbUn16(base + 10));
 			},
 			5 => {
 				kbSwapArray16Context(m, c, base + 4, 4);
 
-				kbSwapCoverage(m, c, base + u16At(m, base + 4));
-				swapMarkArray(m, c, base + u16At(m, base + 8));
+				kbSwapCoverage(m, c, base + m.kbUn16(base + 4));
+				swapMarkArray(m, c, base + m.kbUn16(base + 8));
 
-				const ligatureArray = base + u16At(m, base + 10);
+				const ligatureArray = base + m.kbUn16(base + 10);
 				if (!kbAlreadyVisited(c, ligatureArray)) {
 					m.kbSwapU16At(ligatureArray);
 					kbSwapArray16Context(
 						m,
 						c,
 						ligatureArray + 2,
-						u16At(m, ligatureArray),
+						m.kbUn16(ligatureArray),
 					);
 
 					for (let attachIndex: int64 = 0; attachIndex <
-					u16At(m, ligatureArray); attachIndex++) {
+					m.kbUn16(ligatureArray); attachIndex++) {
 						const attach = kbGetLigatureAttach(m, ligatureArray, attachIndex);
 
 						if (!kbAlreadyVisited(c, attach)) {
@@ -1016,13 +1012,13 @@ export function kbSwapGposLookupSubtable(
 								m,
 								c,
 								attachAnchorOffsets,
-								kbUn(kbWrap32(u16At(m, attach) * u16At(m, base + 6))),
+								kbUn(kbWrap32(m.kbUn16(attach) * m.kbUn16(base + 6))),
 							);
 
 							for (let componentIndex: int64 = 0; componentIndex <
-							u16At(m, attach); componentIndex++) {
+							m.kbUn16(attach); componentIndex++) {
 								for (let markClass: int64 = 0; markClass <
-								u16At(m, base + 6); markClass++) {
+								m.kbUn16(base + 6); markClass++) {
 									const anchor = kbGetLigatureAttachAnchor(
 										m,
 										base,
