@@ -3,9 +3,9 @@ import { SubEmitterType, TriggerAction } from "../asset";
 import { DRAW_BIRTH } from "../simBlocks";
 import { unitDraw } from "../curve";
 import {
-	SIZE_X, SIZE_Y, SIZE_Z, ROT_X, ROT_Y, ROT_Z, COLOR_R, COLOR_G, COLOR_B, COLOR_A, BIRTH_CARRY,
+	SIZE_X, ROT_X, COLOR_R, COLOR_G, COLOR_B, COLOR_A, BIRTH_CARRY,
 } from "../columns";
-import { TriggerEvent, ParticleEvent, ParticleSystem, put, get } from "./state";
+import { TriggerEvent, ParticleEvent, ParticleSystem, get, getAxes, put } from "./state";
 
 // The event a particle makes, carrying the state its children may inherit.
 export function eventOf(
@@ -16,8 +16,7 @@ export function eventOf(
 		kind: kind, trigger: TriggerEvent.Inside, link: -1, count: -1,
 		position: position, from: position, velocity: velocity, normal: vec3(0.0, 1.0, 0.0), collider: -1,
 		color: { r: get(sys, COLOR_R, i), g: get(sys, COLOR_G, i), b: get(sys, COLOR_B, i), a: get(sys, COLOR_A, i) },
-		size: vec3(get(sys, SIZE_X, i), get(sys, SIZE_Y, i), get(sys, SIZE_Z, i)),
-		rotation: vec3(get(sys, ROT_X, i), get(sys, ROT_Y, i), get(sys, ROT_Z, i)),
+		size: getAxes(sys, SIZE_X, i), rotation: getAxes(sys, ROT_X, i),
 		ageFraction: ageFraction, before: before, seed: sys.seeds[i],
 	};
 }

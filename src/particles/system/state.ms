@@ -1,4 +1,4 @@
-import { Vec3, Mat4 } from "../../math/math3d";
+import { Vec3, vec3, Mat4 } from "../../math/math3d";
 import {
 	ParticleSystemAsset, SubEmitterType, ParticleCollider, ParticleVolume, ForceField, SimTarget,
 } from "../asset";
@@ -155,4 +155,15 @@ export function isAlive(this sys: ParticleSystem): boolean {
 
 @inline export function get(sys: ParticleSystem, c: int32, i: int32): float32 {
 	return sys.data[c * sys.stride + i];
+}
+
+// The three columns from `c` on, one an axis.
+@inline export function putAxes(ref sys: ParticleSystem, c: int32, i: int32, v: Vec3): void {
+	put(sys, c, i, v.x);
+	put(sys, c + 1, i, v.y);
+	put(sys, c + 2, i, v.z);
+}
+
+@inline export function getAxes(sys: ParticleSystem, c: int32, i: int32): Vec3 {
+	return vec3(get(sys, c, i), get(sys, c + 1, i), get(sys, c + 2, i));
 }

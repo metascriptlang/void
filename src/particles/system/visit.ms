@@ -15,11 +15,8 @@ import {
 	triggerBits,
 } from "../collisionBlock";
 import { SdfRows } from "../fieldBlock";
-import {
-	POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, MOVE_X, MOVE_Y, MOVE_Z, AGE, LIFETIME, SIZE_X,
-	PENDING,
-} from "../columns";
-import { TriggerEvent, ParticleSystem, put, get } from "./state";
+import { POS_X, VEL_X, MOVE_X, AGE, LIFETIME, SIZE_X, PENDING } from "../columns";
+import { TriggerEvent, ParticleSystem, get, getAxes, put, putAxes } from "./state";
 import { saturate, forBlock, ofBlock } from "./values";
 import { allBits, eventOf, applyTrigger, emitBirth } from "./events";
 import { KEPT_X, KEPT_Y, KEPT_Z, KEPT_SCALE, KEPT_LIFE } from "./kept";
@@ -79,8 +76,8 @@ function moverAt(sys: Borrow<ParticleSystem>, i: int32, h: float32): Mover {
 	const pending: float32 = get(sys, PENDING, i);
 	const dt: float32 = pending >= 0.0 ? pending : h;
 	const reach: float32 = sys.kept[KEPT_SCALE * stride + i] * dt;
-	const move: Vec3 = vec3(get(sys, MOVE_X, i), get(sys, MOVE_Y, i), get(sys, MOVE_Z, i));
-	const start: Vec3 = vec3(get(sys, POS_X, i), get(sys, POS_Y, i), get(sys, POS_Z, i));
+	const move: Vec3 = getAxes(sys, MOVE_X, i);
+	const start: Vec3 = getAxes(sys, POS_X, i);
 	const displacement: Vec3 = move.scaled(reach);
 	return {
 		start, displacement,
@@ -89,9 +86,7 @@ function moverAt(sys: Borrow<ParticleSystem>, i: int32, h: float32): Mover {
 			sys.kept[KEPT_Z * stride + i],
 		),
 		tN: sys.kept[KEPT_LIFE * stride + i], lifetime: get(sys, LIFETIME, i), pending, dt, reach,
-		pos: start + displacement,
-		vel: vec3(get(sys, VEL_X, i), get(sys, VEL_Y, i), get(sys, VEL_Z, i)), move,
-		age: get(sys, AGE, i),
+		pos: start + displacement, vel: getAxes(sys, VEL_X, i), move, age: get(sys, AGE, i),
 	};
 }
 
@@ -128,7 +123,10 @@ export function visitParticles(
 			continue;
 		}
 		if (sys.asset.modules.length == 0) { recordTrail(sys, i, one.pos, one.age); }
-		settle(sys, i, one);
+		putAxes(sys, POS_X, i, one.pos);
+		putAxes(sys, VEL_X, i, one.vel);
+		putAxes(sys, MOVE_X, i, one.move);
+		put(sys, AGE, i, one.age);
 		i = i + 1;
 	}
 	return live;
@@ -201,17 +199,4 @@ function triggered(
 		sys, i, sys.asset.trigger.outside, TriggerEvent.Outside, bits.outside, one.pos, one.vel,
 	);
 	return enters || exits || stays || lacks;
-}
-
-function settle(ref sys: ParticleSystem, i: int32, one: Borrow<Mover>): void {
-	put(sys, POS_X, i, one.pos.x);
-	put(sys, POS_Y, i, one.pos.y);
-	put(sys, POS_Z, i, one.pos.z);
-	put(sys, VEL_X, i, one.vel.x);
-	put(sys, VEL_Y, i, one.vel.y);
-	put(sys, VEL_Z, i, one.vel.z);
-	put(sys, MOVE_X, i, one.move.x);
-	put(sys, MOVE_Y, i, one.move.y);
-	put(sys, MOVE_Z, i, one.move.z);
-	put(sys, AGE, i, one.age);
 }
