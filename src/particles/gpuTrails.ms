@@ -25,7 +25,7 @@ import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
 import {
 	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, POS_X, POS_Y, POS_Z, RIBBON, SIZE_X, START_SIZE_X,
 } from "./columns";
-import { ALIVE_ARGS_OFFSET, GpuSimState } from "./gpuExecutor";
+import { ALIVE_ARGS_OFFSET, COUNT_ALIVE, GpuSimState } from "./gpuExecutor";
 import { Counter } from "./stepBindings";
 import { Column, Word } from "./simBlocks";
 import { SimTables, flag } from "./simTables";
@@ -682,7 +682,7 @@ export function writeTrailsGpu(
 	const point = trails.pointsInWorld ? same : placed;
 	let params = trails.params;
 	params.counts.x = sim.stride as float32;
-	params.ribbon.z = sim.aliveCounter() as float32;
+	params.ribbon.z = COUNT_ALIVE as float32;
 	params.emitter = row(view.world.position());
 	params.headX = head.x;
 	params.headY = head.y;

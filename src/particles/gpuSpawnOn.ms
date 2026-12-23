@@ -74,7 +74,7 @@ export function simInitOnCs(input: SimInput, b: StepBindings): void {
 			seenPoint(down, textureLoad(b.sceneDepth, down, 0).x, view), view,
 		);
 	}
-	const _listed = bear(b, s, k, shape, placedSpot(shape, seed, raw));
+	const _slot = bear(b, s, k, shape, placedSpot(shape, seed, raw));
 }
 
 shaderCompute(simInitOnProgram, simInitOnCs, [64, 1, 1]);

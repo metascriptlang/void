@@ -8,7 +8,7 @@ import { Vec4 } from "../math/math3d";
 import { AxisRows } from "./spawnRun";
 import { throughRows } from "./visual";
 import {
-	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, aliveCounter, aliveList, cell, columnsBuffer, countersBuffer,
+	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, COUNT_ALIVE, aliveList, cell, columnsBuffer, countersBuffer,
 } from "./gpuExecutor";
 import { Counter } from "./stepBindings";
 import { shaderCompute } from "../shader/program";
@@ -92,7 +92,7 @@ export struct Listed {
 }
 
 export function everyLiving(sim: GpuSimState): Listed {
-	return { slots: sim.aliveList(), counters: sim.countersBuffer(), counter: sim.aliveCounter() };
+	return { slots: sim.aliveList(), counters: sim.countersBuffer(), counter: COUNT_ALIVE };
 }
 
 // What the camera sees by: no planes is everything.

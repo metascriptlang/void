@@ -287,7 +287,7 @@ function moveLooks(ref sim: CpuSimState, to: int32, from: int32): void {
 // One step: the spawns that fit, then every live particle aged, killed or moved, its modules over
 // the curves T0 compiled into `c`.
 export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAsset, c: CompiledCurves): void {
-	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0, 1);
+	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0);
 	let spawned: uint32 = 0;
 	for (const run of step.spawns.runs) {
 		for (let k = 0; k < (run.cycle.x as int32); k++) {

@@ -61,8 +61,7 @@ export struct SimParams {
 	// The Noise module's NoiseDrift at its scroll so far.
 	noiseCell: Vec4f;
 	noiseFraction: Vec4f;
-	// x column stride, y capacity, z the spawns of the dispatch, w the counter of the alive list
-	// the step reads (the other list's is 3 - w).
+	// x column stride, y capacity, z the spawns of the dispatch, w unused.
 	counts: Vec4f;
 	// The spawns before the dispatch (xy) and the system's seed (zw), each as low and high halves.
 	words: Vec4f;
@@ -138,7 +137,7 @@ function exact(name: string, v: uint32): float32 {
 }
 
 export function simParams(
-	step: SimStep, stride: uint32, capacity: uint32, spawnBase: uint32, spawnCount: uint32, readSlot: uint32,
+	step: SimStep, stride: uint32, capacity: uint32, spawnBase: uint32, spawnCount: uint32,
 ): SimParams {
 	const t: float64 = step.turbulenceTime;
 	const drift: NoiseDrift = noiseDrift(
@@ -152,7 +151,7 @@ export function simParams(
 		driftFraction: drift.fraction,
 		noiseCell: noise.cell,
 		noiseFraction: noise.fraction,
-		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", spawnCount), readSlot as float32),
+		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", spawnCount), 0.0),
 		words: vec4f(
 			(spawnBase & 0xFFFF) as float32, (spawnBase >> 16) as float32,
 			(step.systemSeed & 0xFFFF) as float32, (step.systemSeed >> 16) as float32,
@@ -178,9 +177,8 @@ function count(v: float32): uint32 {
 }
 
 export function simStride(s: SimParams): uint32 { return count(s.counts.x); }
+export function simCapacity(s: SimParams): uint32 { return count(s.counts.y); }
 export function simSpawnCount(s: SimParams): uint32 { return count(s.counts.z); }
-export function simReadSlot(s: SimParams): uint32 { return count(s.counts.w); }
-export function simWriteSlot(s: SimParams): uint32 { return 3 - count(s.counts.w); }
 
 export struct SimParticle {
 	position: Vec3f;

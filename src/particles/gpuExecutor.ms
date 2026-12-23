@@ -1,23 +1,25 @@
 // The GPU target of the block executor (ledger ~/metascript/.wt/traces/void-particles/
 // gpu-executor.md). State stays on the GPU and nothing is read back: T0's column buffer, Unity's
 // dead stack popped by Init up to a snapshot of its count (VFXInit.template:117-121,186-189
-// @09e812d) and pushed by Update (VFXUpdate.template:119-123), and hanabi's two alive lists,
-// Update walking one by an indirect dispatch and appending survivors to the other
-// (vfx_update.wesl:171-189 @e5d3279). A step is four dispatches in one compute pass:
-// init, args (the read list's count into the update's workgroups), update, finish (snapshot the
-// dead count, empty the list the next step writes, and set the draw's instance count to the alive
-// list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
+// @09e812d) and pushed by Update, which takes its thread as the slot, skips one that holds no particle
+// and appends the living to the draw's list (VFXUpdate.template:67-123). In slot order the columns are
+// read as they lie: through a list the last step had shuffled, one integration of 1M cost 1.98 ms on
+// m1m against 0.42 (vfx-graph-speed.md R13). Unity walks the capacity; here it ends at the highest slot
+// ever held, so a system pays for the most it has had alive. A step is four dispatches in one compute
+// pass: init, args (how far the update walks), update, finish (snapshot the dead count and set the
+// draw's instance count to the alive list's length, so the draw reads the count where the GPU wrote
+// it, as Unity's output does).
 
 import { Counter, StepBindings } from "./stepBindings";
 import { ModuleValues, modulesOf, movesOf, sheetFrameOf, speedValuesOf, startOf, tintOf } from "./moduleValues";
 import {
 	SimParams, SimParticle, SimStep, StartValues, Word, ageParticle, emitted, inheriting, initParticle, isDead,
-	moveParticle, particleStep, rotationSign, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot,
-	spawnBase, spawnPlace, spawnSeed, turned,
+	moveParticle, particleStep, rotationSign, simCapacity, simParams, simSpawnCount, simStride, spawnBase, spawnPlace,
+	spawnSeed, turned,
 } from "./simBlocks";
 import {
 	AGE, BIRTH_CARRY, COLOR_A, COLOR_B, COLOR_G, COLOR_R, CUSTOM1_X, EVENT_ROWS, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z,
-	PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, RIBBON, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y, SIZE_Z, START_A,
+	NO_PARTICLE, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, RIBBON, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y, SIZE_Z, START_A,
 	START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z, columnStride,
 } from "./columns";
 import { SimCurves } from "./simTables";
@@ -40,11 +42,11 @@ import {
 
 export const SIM_WORKGROUP: int32 = 64;
 
-// The counters buffer: the dead stack's height, the two alive lists' lengths, and the dead
-// height Init may pop down to this step.
+// The counters buffer: the dead stack's height, the alive list's length, how many slots from the first
+// have ever held a particle, and the dead height Init may pop down to this step.
 export const COUNT_DEAD: int32 = 0;
-export const COUNT_LIST_A: int32 = 1;
-export const COUNT_LIST_B: int32 = 2;
+export const COUNT_ALIVE: int32 = 1;
+export const COUNT_REACH: int32 = 2;
 export const COUNT_DEAD_SNAPSHOT: int32 = 3;
 // The events the step recorded, and the children its parents' events ask it to bear.
 export const COUNT_EVENTS: int32 = 4;
@@ -94,8 +96,7 @@ const SLOT_COLUMNS: int32 = 0;
 const SLOT_SEEDS: int32 = 1;
 const SLOT_DEAD: int32 = 2;
 const SLOT_COUNTERS: int32 = 3;
-const SLOT_READ: int32 = 4;
-const SLOT_WRITE: int32 = 5;
+const SLOT_ALIVE: int32 = 5;
 const SLOT_ARGS: int32 = 6;
 const SLOT_EVENTS: int32 = 7;
 const SLOT_BIRTHS: int32 = 8;
@@ -116,7 +117,6 @@ export struct ArgsBindings {
 }
 
 export struct FinishBindings {
-	@binding(0) params: SimParams;
 	@binding(3) @access(read_write) counters: Counter[];
 	@binding(6) @access(read_write) args: Word[];
 }
@@ -125,7 +125,7 @@ export function cell(column: int32, stride: uint32, slot: uint32): uint32 {
 	return vec2u(vec2i(column, 0)).x * stride + slot;
 }
 
-// Fills `slot` with a newborn, the system's `number`-th from 1, and lists it among the particles this step updates; answers its place.
+// Fills `slot` with a newborn, the system's `number`-th from 1; answers the slot.
 function storeBorn(
 	b: StepBindings, s: SimParams, slot: uint32, seed: uint32, number: uint32, p: SimParticle, start: StartValues,
 ): uint32 {
@@ -165,9 +165,7 @@ function storeBorn(
 	if (s.start.y > 0.0) {
 		b.columns[cell(RIBBON, stride, slot)].v = (number % vec2u(vec2i(s.start.y as int32, 0)).x) as float32;
 	}
-	const listed = atomicAdd(b.counters[simReadSlot(s)].v, 1);
-	b.readList[listed].v = slot;
-	return listed;
+	return slot;
 }
 
 // Whether the k-th spawn of the dispatch is asked for and finds a free slot.
@@ -184,7 +182,7 @@ export function shapeAsked(b: StepBindings): ShapeRows {
 }
 
 // Bears the k-th spawn of the dispatch: from the shape's own numbers, or at `spot` when it stands on what the
-// app placed, moved by the emitter unless that lies in the simulation's space. Answers its place in the list.
+// app placed, moved by the emitter unless that lies in the simulation's space. Answers its slot.
 export function bear(b: StepBindings, s: SimParams, k: uint32, shape: ShapeRows, spot: ShapeSpot): uint32 {
 	const place = k as float32;
 	let at: int32 = 0;
@@ -233,7 +231,7 @@ export function simInitCs(input: SimInput, b: StepBindings): void {
 	const k = input.id.x;
 	if (!spawns(b, s, k)) { return; }
 	const nowhere: ShapeSpot = { position: vec3f(0.0, 0.0, 0.0), direction: vec3f(0.0, 0.0, 1.0) };
-	const _listed = bear(b, s, k, shapeAsked(b), nowhere);
+	const _slot = bear(b, s, k, shapeAsked(b), nowhere);
 }
 
 // Bears the k-th child a parent's event asked for (gpuEvents.ms), T0's spawnFromEvent: in place of the
@@ -283,7 +281,7 @@ export function simBirthCs(input: SimInput, b: StepBindings): void {
 	start.rotation = start.rotation + rotation.xyz;
 	start.color = start.color * color;
 	const before = atomicAdd(b.counters[COUNT_BORN].v, 1);
-	const _listed = storeBorn(b, s, slot, seed, before + 1, inheriting(
+	const _slot = storeBorn(b, s, slot, seed, before + 1, inheriting(
 		initParticle(emitter, shape, run, born, start, seed, rotation.w), velocity.xyz, start.inherit,
 	), start);
 }
@@ -295,25 +293,18 @@ export function simBirthArgsCs(input: SimInput, b: ArgsBindings): void {
 	b.args[BIRTH_WORD].v = (min(asked, vec2u(vec2i(b.params.counts.y as int32, 0)).x) + 63) / 64;
 }
 
+// How far the update walks. A fresh dead stack gives out slot 0 first and no birth reaches below the
+// stack's lowest height, so the slots never held are the last ones, as many as that height.
 export function simArgsCs(input: SimInput, b: ArgsBindings): void {
-	const s: SimParams = {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts,
-		words: b.params.words,
-		start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion,
-		speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
 	if (input.id.x != 0) { return; }
-	const n = atomicLoad(b.counters[simReadSlot(s)].v);
-	b.args[0].v = (n + 63) / 64;
+	const free = atomicLoad(b.counters[COUNT_DEAD].v);
+	const before = atomicLoad(b.counters[COUNT_REACH].v);
+	const reach = max(before, vec2u(vec2i(b.params.counts.y as int32, 0)).x - free);
+	atomicStore(b.counters[COUNT_REACH].v, reach);
+	b.args[0].v = (reach + 63) / 64;
 	b.args[1].v = 1;
 	b.args[2].v = 1;
+	atomicStore(b.counters[COUNT_ALIVE].v, 0);
 	atomicStore(b.counters[COUNT_EVENTS].v, 0);
 	atomicStore(b.counters[COUNT_BIRTHS].v, 0);
 }
@@ -327,8 +318,24 @@ export struct Struck {
 	left: float32;
 }
 
+// Whether the update passes `slot` by: it holds no particle, or lies past the last one.
+export function vacant(b: StepBindings, s: SimParams, slot: uint32): boolean {
+	if (slot >= simCapacity(s)) { return true; }
+	return b.columns[cell(PENDING, simStride(s), slot)].v == NO_PARTICLE;
+}
+
+// Gives back the slot of a particle that died at `age`; answers the slot.
+export function vacate(b: StepBindings, s: SimParams, slot: uint32, age: float32): uint32 {
+	const stride = simStride(s);
+	b.columns[cell(AGE, stride, slot)].v = age;
+	b.columns[cell(PENDING, stride, slot)].v = NO_PARTICLE;
+	const top = atomicAdd(b.counters[COUNT_DEAD].v, 1);
+	b.dead[top].v = slot;
+	return slot;
+}
+
 // Records the particle's events, then keeps it with its looks at its new age and speed, or gives its
-// slot back when it is `dead`; answers its place in the list it joins.
+// slot back when it is `dead`; answers the slot.
 export function kept(
 	b: StepBindings, s: SimParams, slot: uint32, seed: uint32, aged: SimParticle, p: SimParticle, values: ModuleValues,
 	struck: Struck, dead: boolean, dt: float32,
@@ -386,12 +393,7 @@ export function kept(
 			}
 		}
 	}
-	if (dead) {
-		b.columns[cell(AGE, stride, slot)].v = aged.age;
-		const top = atomicAdd(b.counters[COUNT_DEAD].v, 1);
-		b.dead[top].v = slot;
-		return top;
-	}
+	if (dead) { return vacate(b, s, slot, aged.age); }
 	b.columns[cell(POS_X, stride, slot)].v = p.position.x;
 	b.columns[cell(POS_Y, stride, slot)].v = p.position.y;
 	b.columns[cell(POS_Z, stride, slot)].v = p.position.z;
@@ -436,9 +438,9 @@ export function kept(
 		b.columns[cell(COLOR_B, stride, slot)].v = b.columns[cell(START_B, stride, slot)].v * c.z;
 		b.columns[cell(COLOR_A, stride, slot)].v = b.columns[cell(START_A, stride, slot)].v * c.w;
 	}
-	const listed = atomicAdd(b.counters[simWriteSlot(s)].v, 1);
-	b.writeList[listed].v = slot;
-	return listed;
+	const listed = atomicAdd(b.counters[COUNT_ALIVE].v, 1);
+	b.alive[listed].v = slot;
+	return slot;
 }
 
 export function simUpdateCs(input: SimInput, b: StepBindings): void {
@@ -455,10 +457,8 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
 		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
 	};
-	const k = input.id.x;
-	const alive = atomicLoad(b.counters[simReadSlot(s)].v);
-	if (k >= alive) { return; }
-	const slot = b.readList[k].v;
+	const slot = input.id.x;
+	if (vacant(b, s, slot)) { return; }
 	const stride = simStride(s);
 	const loaded: SimParticle = {
 		position: vec3f(b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v),
@@ -472,9 +472,7 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	const wants = vec2u(vec2i(s.start.x as int32, 0)).x;
 	const dead = isDead(aged);
 	if (dead && wants < 4) {
-		b.columns[cell(AGE, stride, slot)].v = aged.age;
-		const top = atomicAdd(b.counters[COUNT_DEAD].v, 1);
-		b.dead[top].v = slot;
+		const _slot = vacate(b, s, slot, aged.age);
 		return;
 	}
 	const seed = b.seeds[slot].v;
@@ -484,28 +482,14 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	if (s.motion.w >= 0.0) { width = b.columns[cell(SIZE_X, stride, slot)].v; }
 	const p = moveParticle(aged, s, movesOf(b, s, aged, values, width, dt));
 	const struck: Struck = { met: false, at: p.position, normal: vec3f(0.0, 1.0, 0.0), left: 0.0 };
-	const _listed = kept(b, s, slot, seed, aged, p, values, struck, dead, dt);
+	const _slot = kept(b, s, slot, seed, aged, p, values, struck, dead, dt);
 }
 
 export function simFinishCs(input: SimInput, b: FinishBindings): void {
-	const s: SimParams = {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts,
-		words: b.params.words,
-		start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion,
-		speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
 	if (input.id.x != 0) { return; }
 	const dead = atomicLoad(b.counters[COUNT_DEAD].v);
 	atomicStore(b.counters[COUNT_DEAD_SNAPSHOT].v, dead);
-	atomicStore(b.counters[simReadSlot(s)].v, 0);
-	const written = atomicLoad(b.counters[simWriteSlot(s)].v);
+	const written = atomicLoad(b.counters[COUNT_ALIVE].v);
 	b.args[DRAW_INSTANCES_WORD].v = written;
 	b.args[ALIVE_WORD].v = max(1, (written + 63) / 64);
 	b.args[SORT_WORD].v = max(1, (written + 1023) / 1024);
@@ -522,13 +506,9 @@ shaderCompute(simFinishProgram, simFinishCs, [1, 1, 1]);
 
 export struct GpuSimState {
 	buffers: uint32[SLOTS];
-	listA: uint32;
-	listB: uint32;
 	capacity: int32;
 	stride: int32;
 	spawned: uint32;
-	// 0 when this step reads list A and writes list B, 1 the other way round.
-	parity: int32;
 	// Whether parents' events bear its particles (gpuEvents.ms).
 	bears: boolean;
 }
@@ -542,7 +522,10 @@ export function create(
 	let columns: Vec<float32> = [];
 	columns.length = PARTICLE_COLUMNS * stride;
 	let dead: Vec<uint32> = [];
-	for (let i = 0; i < capacity; i++) { dead.push(i as uint32); }
+	for (let i = 0; i < capacity; i++) {
+		columns[PENDING * stride + i] = NO_PARTICLE;
+		dead.push((capacity - 1 - i) as uint32);
+	}
 	let zeros: Vec<uint32> = [];
 	zeros.length = capacity;
 	const counters: uint32[COUNTERS] = [capacity as uint32, 0, 0, capacity as uint32, 0, 0, 0];
@@ -564,28 +547,18 @@ export function create(
 	buffers[SLOT_DEAD] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, dead[0..dead.length]);
 	buffers[SLOT_COUNTERS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, counters[0..COUNTERS]);
 	buffers[SLOT_ARGS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, args[0..ARGS_WORDS]);
-	const listA = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_VERTEX, zeros[0..zeros.length]);
-	const listB = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_VERTEX, zeros[0..zeros.length]);
-	return { buffers, listA, listB, capacity, stride, spawned: 0, parity: 0, bears };
+	buffers[SLOT_ALIVE] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_VERTEX, zeros[0..zeros.length]);
+	return { buffers, capacity, stride, spawned: 0, bears };
 }
 
 export function destroy(this sim: GpuSimState): void {
 	for (let i = 0; i < SLOTS; i++) {
-		if (i != SLOT_READ && i != SLOT_WRITE && sim.buffers[i] != 0) { doorDestroyBuffer(sim.buffers[i]); }
+		if (sim.buffers[i] != 0) { doorDestroyBuffer(sim.buffers[i]); }
 	}
-	doorDestroyBuffer(sim.listA);
-	doorDestroyBuffer(sim.listB);
 }
 
-// The alive list the last step wrote, and the counter that holds its length.
-export function aliveList(this sim: GpuSimState): uint32 {
-	return sim.parity == 0 ? sim.listA : sim.listB;
-}
-
-export function aliveCounter(this sim: GpuSimState): int32 {
-	return sim.parity == 0 ? COUNT_LIST_A : COUNT_LIST_B;
-}
-
+// The slots of the particles the last step left alive, COUNT_ALIVE of them.
+export function aliveList(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_ALIVE]; }
 export function columnsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COLUMNS]; }
 export function seedsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_SEEDS]; }
 export function countersBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COUNTERS]; }
@@ -644,25 +617,20 @@ export function endPart(this plan: GpuStepPlan): int32 { return PART_INIT + (pla
 
 // Plans the next step of `sim`, which then stands as if the step had run.
 export function planStep(ref sim: GpuSimState, step: SimStep): GpuStepPlan {
-	const readA = sim.parity == 0;
-	const list: uint32 = (readA ? COUNT_LIST_A : COUNT_LIST_B) as uint32;
 	let plan: GpuStepPlan = {
-		params: simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0, list),
+		params: simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0),
 		resources: sim.buffers, inits: [], tables: [], births: [],
 	};
-	plan.resources[SLOT_READ] = readA ? sim.listA : sim.listB;
-	plan.resources[SLOT_WRITE] = readA ? sim.listB : sim.listA;
 	if (sim.bears) { plan.births.push(spawnTable(step.spawns, 0, 0.0)); }
 	let before: uint32 = 0;
 	for (let first = 0; first < (step.spawns.runs.length as int32); first += SPAWN_TABLE_RUNS) {
 		const table: SpawnTable = spawnTable(step.spawns, first, before as float32);
 		const count: uint32 = table.batch.y as uint32;
 		plan.tables.push(table);
-		plan.inits.push(simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned + before, count, list));
+		plan.inits.push(simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned + before, count));
 		before = before + count;
 	}
 	sim.spawned = sim.spawned + before;
-	sim.parity = readA ? 1 : 0;
 	return plan;
 }
 
@@ -706,8 +674,14 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 		computeDispatch(((plan.tables[init].batch.y as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
 		return;
 	}
-	if (after != 1) {
-		run(after == 0 ? simArgsProgram : simFinishProgram, plan.params, plan.resources[0..SLOTS]);
+	if (after == 0) {
+		run(simArgsProgram, plan.params, plan.resources[0..SLOTS]);
+		computeDispatch(1, 1, 1);
+		return;
+	}
+	if (after == 2) {
+		applyComputePipeline(computePipelineFor(simFinishProgram) as uint32);
+		applyComputeResources(plan.resources[0..SLOTS], [], [], []);
 		computeDispatch(1, 1, 1);
 		return;
 	}

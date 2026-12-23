@@ -50,7 +50,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	} from "../particles/asset";
 	import { curveOf, key, twoConstants, twoCurves } from "../particles/curve";
 	import { AGE, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y, SIZE_Z } from "../particles/columns";
-	import { COUNTERS, aliveCounter, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
+	import { COUNTERS, COUNT_ALIVE, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
 	import { GpuOrder, MeshStream, orderGpu } from "../particles/gpuDraw";
 	import { everything } from "../particles/gpuCull";
 	import { closeGpuTarget, gpuTargetOf, writeGpuTargetMeshes, writeGpuTargetVisuals } from "../particles/system";
@@ -370,11 +370,11 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 				const placed = translation(0.4, 0.2, 0.0);
 				playSystem(sys, placed);
 				assert updateSystem(sys, STEP, placed).ok;
-				assert words(gpuTargetOf(sys).countersBuffer(), COUNTERS)[gpuTargetOf(sys).aliveCounter()] == 0;
+				assert words(gpuTargetOf(sys).countersBuffer(), COUNTERS)[COUNT_ALIVE] == 0;
 				sys.sceneDepth = floorDepth(lookingAt(vec3(0.0, 5.0, -5.0), orthographic));
 				for (let n = 0; n < 20; n++) { assert updateSystem(sys, STEP, placed).ok; }
 				const sim = gpuTargetOf(sys);
-				const count = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+				const count = words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 				const list = words(sim.aliveList(), sim.capacity);
 				const columns = words(sim.columnsBuffer(), PARTICLE_COLUMNS * sim.stride);
 				const floor: float32 = space == SimulationSpace.Local ? FLOOR - 0.2 : FLOOR;
@@ -464,7 +464,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		let order = GpuOrder.none();
 		const slots = orderGpu(order, sim, { sort: mode, eye: EYE, forward: FORWARD, toWorld: axisRows(identity()), seen: everything() });
 		doorSubmitFrame();
-		const count = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+		const count = words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 		const listed = words(slots, sim.capacity);
 		const columns = words(sim.columnsBuffer(), sim.stride * PARTICLE_COLUMNS);
 		let writer = ParticleWriter3D.create();
@@ -642,7 +642,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 			let writer = ParticleWriter3D.create();
 			const wrote = writeMeshParticles(writer, pair.cpu, EYE, FORWARD, up, sizes, MeshDrawOrder.AsDrawn, rows, runs);
 			if (!wrote.ok) { throw new Error(`particleParityCheck: writeMeshParticles refused ${wrote.error}`); }
-			const count = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+			const count = words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 			const list = words(sim.aliveList(), sim.capacity);
 			const seeds = words(sim.seedsBuffer(), sim.capacity);
 			let bySeed = new Map<uint32, int32>();

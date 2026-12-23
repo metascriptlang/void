@@ -78,7 +78,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, POS_X, POS_Y,
 		POS_Z, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y, SIZE_Z, VEL_X, VEL_Y, VEL_Z,
 	} from "../particles/columns";
-	import { COUNTERS, aliveCounter, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
+	import { COUNTERS, COUNT_ALIVE, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
 	import {
 		ParticleSystem, closeGpuTarget, gpuTargetOf, placeSpawnMesh, playSystem, updateSystem, writeGpuTargetPoints, writeGpuTargetVisuals,
 	} from "../particles/system";
@@ -340,7 +340,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		const tiles: Vec<AtlasTile> = sheet.enabled ? sheetTiles(region, sheet.numTilesX, sheet.numTilesY) : [region];
 		const rows: Vec<float32> = allowed.quads ? quadsOf(cpu, tiles, vec3(0.5, 0.0, -0.25)) : [];
 		const readsMove = drawsVelocity(cpu.asset.renderer);
-		const alive = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+		const alive = words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 		const list = words(sim.aliveList(), sim.capacity);
 		const seeds = words(sim.seedsBuffer(), sim.capacity);
 		const columns = words(sim.columnsBuffer(), PARTICLE_COLUMNS * sim.stride);

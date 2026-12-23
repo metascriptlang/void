@@ -469,7 +469,7 @@ when (webgl2 || webgpu) {
 	import { loadImageFile } from "../../src/assets/imageFile";
 	import { doorReadBuffer } from "../../src/gpu/doorGpu";
 	import { PARTICLE_COLUMNS, POS_Y } from "../../src/particles/columns";
-	import { COUNTERS, aliveCounter, aliveList, columnsBuffer, countersBuffer } from "../../src/particles/gpuExecutor";
+	import { COUNTERS, COUNT_ALIVE, aliveList, columnsBuffer, countersBuffer } from "../../src/particles/gpuExecutor";
 	import { gpuTargetOf } from "../../src/particles/system";
 	import { bitcastU32toF32 } from "../../src/shader/std";
 	const BROWSER: boolean = false;
@@ -497,7 +497,7 @@ when (webgl2 || webgpu) {
 
 	function landed(): void {
 		const sim = gpuTargetOf(systems[0]);
-		const count = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+		const count = words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 		const list = words(sim.aliveList(), sim.capacity);
 		const columns = words(sim.columnsBuffer(), sim.stride * PARTICLE_COLUMNS);
 		let lowest: float32 = 100.0;

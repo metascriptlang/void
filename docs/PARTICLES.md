@@ -120,8 +120,11 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
 - **Alive and dead**: a dead-slot stack popped by Init and pushed by Update with atomics
   (`VFXInit.template:187`, `VFXUpdate.template:122`), and the survivors appended to a compacted index
   list that is also the indirect draw list; indirect args are written on the GPU, nothing is read
-  back (`VFXFillIndirectArgs.compute`; hanabi `vfx_init.wesl:146`, `vfx_update.wesl:187`). Godot
-  draws dead slots degenerate instead; not followed.
+  back (`VFXFillIndirectArgs.compute`). Update walks the slots in order and passes by the empty ones, as
+  Unity's does (`VFXUpdate.template:67-105`), not the last step's list as hanabi's does
+  (`vfx_update.wesl:171-189`): atomics shuffle that list, and reading columns through it cost 1.98 ms at
+  1M where slots in order cost 0.42 (m1m; ledger `vfx-graph-speed.md` R13). Godot draws dead slots
+  degenerate instead; not followed.
 - **Randoms** stay a stateless hash of the particle's seed, as T0's already are (Unity WangHash of
   id and system seed, hanabi PCG, Godot hash of NUMBER).
 - **Sort** (`gpuDraw.ms`) is Unity's: a key per live particle from `renderer.sortMode`, blocks of 1024
@@ -146,8 +149,8 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
 - **The executor** (`src/particles/simBlocks.ms`, `cpuExecutor.ms`, `gpuExecutor.ms`; ledger
   `~/metascript/.wt/traces/void-particles/gpu-executor.md`): a step is four dispatches in one compute
   pass, init up to a snapshot of the dead count (`VFXInit.template:117-121`), args, an indirect update
-  over hanabi's ping-pong alive list (a sparse system pays for its live particles, not its capacity),
-  and finish. `src/test/particleExecutorCheck.ms` on Metal (m1m, 2026-12-21): without turbulence
+  over the slots up to the highest ever held (Unity walks the whole capacity; here a system pays for the
+  most particles it has had alive), and finish. `src/test/particleExecutorCheck.ms` on Metal (m1m, 2026-12-21): without turbulence
   the two targets follow each other for 90 steps (1272 live particles, worst 1.2e-6); with
   turbulence one step from the same state stays within the curl's float32 precision (p99 6.5e-4,
   worst 3.6e-3 of the vector's length), since a chaotic field parts two targets an ulp apart over

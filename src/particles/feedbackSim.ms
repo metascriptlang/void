@@ -86,14 +86,14 @@ when (webgl2 && !js) {
 		for (let first = 0; first < runs; first += SPAWN_TABLE_RUNS) {
 			const table = spawnTable(step.spawns, first, before as float32);
 			const count: uint32 = table.batch.y as uint32;
-			captureBlock(stages[0].born, 0, [simParams(step, slots, slots, sim.spawned + before, count, 0)][0..1]);
+			captureBlock(stages[0].born, 0, [simParams(step, slots, slots, sim.spawned + before, count)][0..1]);
 			captureBlock(stages[0].born, 1, [table][0..1]);
 			bear(sim, sim.spawned + before, count as int32);
 			before = before + count;
 		}
 		sim.spawned = sim.spawned + before;
 		beginCaptures(stages[0].step, sim.now, sim.lifeRows);
-		captureBlock(stages[0].step, 0, [simParams(step, slots, slots, sim.spawned, 0, 0)][0..1]);
+		captureBlock(stages[0].step, 0, [simParams(step, slots, slots, sim.spawned, 0)][0..1]);
 		capture(sim.next.name, 0, SLOT_BYTES, 0, sim.capacity);
 		endCaptures();
 		const stale = sim.now;

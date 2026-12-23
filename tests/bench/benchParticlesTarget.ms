@@ -6,7 +6,7 @@
 // 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal, and D3D12 where `target.adapter` names the device.
 
 import {
-	COUNTERS, COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, aliveCounter, GpuStepPlan, endPart, firstPart, planStep, recordPart,
+	COUNTERS, COUNT_ALIVE, DRAW_RECORD_OFFSET, GpuSimState, GpuStepPlan, endPart, firstPart, planStep, recordPart,
 } from "../../src/particles/gpuExecutor";
 import { GpuTurns, add, taken } from "../../src/particles/gpuTurns";
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
@@ -82,7 +82,7 @@ function cell(column: int32, stride: uint32, slot: uint32): uint32 {
 // Godot's copy: one 36-float row per particle, its first two vec4 the ones the row program reads.
 function copyCs(input: CopyInput, b: CopyBindings): void {
 	const k = input.id.x;
-	if (k >= b.counters[COUNT_LIST_A].v + b.counters[COUNT_LIST_A + 1].v) { return; }
+	if (k >= b.counters[COUNT_ALIVE].v) { return; }
 	const slot = b.alive[k].v;
 	const stride = vec2u(vec2i(b.params.counts.x as int32, 0)).x;
 	const left: float32 = 1.0 - b.columns[cell(AGE, stride, slot)].v / max(b.columns[cell(LIFETIME, stride, slot)].v, 0.000001);
@@ -351,7 +351,7 @@ function finish(buffer: uint32): Vec<uint8> {
 // What the kernels say is alive, without which a fast step proves nothing.
 function livingOnGpu(sim: GpuSimState): int32 {
 	const bytes = finish(sim.countersBuffer());
-	const at = sim.aliveCounter() * 4;
+	const at = COUNT_ALIVE * 4;
 	return (bytes[at] as int32) + (bytes[at + 1] as int32) * 256 + (bytes[at + 2] as int32) * 65536 + (bytes[at + 3] as int32) * 16777216;
 }
 

@@ -35,8 +35,10 @@ export const COLOR_A: int32 = 27;
 export const FRAME: int32 = 28;
 export const CUSTOM1_X: int32 = 29;
 export const CUSTOM2_X: int32 = 33;
-// The seconds a particle born this step still has to simulate; -1 once it has.
+// The seconds a particle born this step still has to simulate; -1 once it has, and on the GPU target
+// NO_PARTICLE in a slot that holds none.
 export const PENDING: int32 = 37;
+export const NO_PARTICLE: float32 = -2.0;
 // Each Birth sub-emitter's emission carry for this parent particle (Unity's m_EmitAccumulator0/1).
 export const BIRTH_CARRY: int32 = 38;
 export const MAX_BIRTH_LINKS: int32 = 2;

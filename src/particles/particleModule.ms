@@ -65,7 +65,7 @@ export struct ModuleParams {
 }
 
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
-	import { ALIVE_ARGS_OFFSET, GpuSimState, SimInput, cell } from "./gpuExecutor";
+	import { ALIVE_ARGS_OFFSET, COUNT_ALIVE, GpuSimState, SimInput, cell } from "./gpuExecutor";
 	import { Counter } from "./stepBindings";
 	import { shaderCompute } from "../shader/program";
 	import { access, atomicLoad, binding } from "../shader/std";
@@ -115,7 +115,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	// One module over the particles the step just run left alive, in a compute pass of its own.
 	export function runModuleGpu(sim: GpuSimState, module: int32, values: Vec4f[4], dt: float32, time: float32): void {
 		const params: ModuleParams = {
-			shape: vec4f(sim.stride as float32, sim.aliveCounter() as float32, dt, time),
+			shape: vec4f(sim.stride as float32, COUNT_ALIVE as float32, dt, time),
 			a: values[0], b: values[1], c: values[2], d: values[3],
 		};
 		beginComputePass();

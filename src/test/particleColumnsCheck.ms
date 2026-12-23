@@ -80,7 +80,7 @@ function still(spawnCount: uint32): SimStep {
 }
 
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
-	import { ARGS_WORDS, COUNTERS, COUNT_DEAD, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../particles/gpuExecutor";
+	import { ARGS_WORDS, COUNTERS, COUNT_ALIVE, COUNT_DEAD, DRAW_RECORD_OFFSET, GpuSimState, stepGpu } from "../particles/gpuExecutor";
 	import { COLUMNS_QUAD_CORNERS, COLUMNS_QUAD_INDICES, columnsProgram } from "../void3d/particleColumns";
 	import { Vec4 } from "../math/math3d";
 	import { Face, RenderState, Compare } from "../gpu/state";
@@ -169,7 +169,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		need(doorReadTexture(target.image, 0, 0, SIZE, SIZE, pixels) == 1, "doorReadTexture");
 		const counters = words(sim.countersBuffer(), COUNTERS);
 		const record = words(sim.drawRecord(), ARGS_WORDS);
-		need(record[4] == 6 && record[5] == counters[sim.aliveCounter()], "record[5] == alive counter");
+		need(record[4] == 6 && record[5] == counters[COUNT_ALIVE], "record[5] == alive counter");
 		need(counters[COUNT_DEAD] + record[5] == 256, "dead + drawn == capacity");
 		doorDestroyBuffer(bindings[DOOR_BINDING_VERTEX_BUFFER]);
 		doorDestroyBuffer(bindings[DOOR_BINDING_INDEX_BUFFER]);

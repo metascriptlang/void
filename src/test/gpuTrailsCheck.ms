@@ -127,7 +127,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	} from "../particles/gpuTrails";
 	import { TRAIL_POINT_FLOATS } from "../particles/trailBlock";
 	import { ageOf, distanceOf, pointCount, pointOf } from "../particles/trailRing";
-	import { COUNTERS, aliveCounter, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
+	import { COUNTERS, COUNT_ALIVE, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
 	import { TrailChains, buildTrails } from "../particles/trail";
 	import { AtlasTile } from "../void3d/billboard";
 	import { PARTICLE_VISUAL_INSTANCE_STRIDE, writeTrails } from "../void3d/particleWriter";
@@ -408,7 +408,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 			}
 		}
 		if (quad != want.count) { throw new Error(`gpuTrailsCheck: T0 wrote ${want.count} quads for ${quad} links`); }
-		const alive = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+		const alive = words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 		const list = words(sim.aliveList(), sim.capacity);
 		const seeds = words(sim.seedsBuffer(), sim.capacity);
 		let columns: Vec<float32> = [];

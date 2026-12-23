@@ -84,7 +84,7 @@ test "a newborn moves only for the part of the step after its birth" {
 }
 
 when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
-	import { COUNTERS, COUNT_DEAD, GpuSimState, stepGpu } from "../particles/gpuExecutor";
+	import { COUNTERS, COUNT_ALIVE, COUNT_DEAD, COUNT_REACH, GpuSimState, stepGpu } from "../particles/gpuExecutor";
 	import { StepBindings } from "../particles/stepBindings";
 	import { tableMinMaxCurve, tableMinMaxGradient } from "../particles/moduleValues";
 	import {
@@ -113,7 +113,8 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		played, resetDiffs, words, worstDiff,
 	} from "./particlePairs";
 
-	// Checks the dead stack and the alive list partition the capacity, then holds every live GPU
+	// Checks the dead stack and the alive list partition the capacity, that the living lie in the slots the
+	// update walks and those end before the capacity, then holds every live GPU
 	// particle to the CPU particle of its seed; returns the live count.
 	// The first broken expectation of holdsCpu, empty when none broke.
 	let problem = "";
@@ -128,9 +129,11 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		const capacity = gpu.capacity;
 		const counters = words(gpu.countersBuffer(), COUNTERS);
 		need(counters.length == COUNTERS, `counters.length == COUNTERS`);
-		const alive = counters[gpu.aliveCounter()] as int32;
+		const alive = counters[COUNT_ALIVE] as int32;
 		const deadCount = counters[COUNT_DEAD] as int32;
 		need(deadCount + alive == capacity, `deadCount + alive == capacity`);
+		const reach = counters[COUNT_REACH] as int32;
+		need(reach >= alive && reach < capacity, `reach >= alive && reach < capacity`);
 		const list = words(gpu.aliveList(), capacity);
 		const dead = words(gpu.deadBuffer(), capacity);
 		const seeds = words(gpu.seedsBuffer(), capacity);
@@ -150,7 +153,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		let onGpu = new Set<uint32>();
 		for (let k = 0; k < alive; k++) {
 			const slot = list[k] as int32;
-			need(slot >= 0 && slot < capacity && !seen[slot], `slot >= 0 && slot < capacity && !seen[slot]`);
+			need(slot >= 0 && slot < reach && !seen[slot], `slot >= 0 && slot < reach && !seen[slot]`);
 			seen[slot] = true;
 			const at = (c: int32): float32 => bitcastU32toF32(columns[c * gpu.stride + slot]);
 			onGpu.add(seeds[slot]);
@@ -181,7 +184,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	function cpuOf(gpu: GpuSimState): CpuSimState {
 		let cpu = CpuSimState.create(gpu.capacity);
 		const counters = words(gpu.countersBuffer(), COUNTERS);
-		const alive = counters[gpu.aliveCounter()] as int32;
+		const alive = counters[COUNT_ALIVE] as int32;
 		const list = words(gpu.aliveList(), gpu.capacity);
 		const seeds = words(gpu.seedsBuffer(), gpu.capacity);
 		const columns = words(gpu.columnsBuffer(), (cpu.columns.length as int32));
@@ -359,7 +362,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		let sys = made.value;
 		const aliveNow = (): int32 => {
 			const sim = gpuTargetOf(sys);
-			return words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
+			return words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 		};
 		playSystem(sys, identity());
 		for (let n = 0; n < 20; n++) { assert updateSystem(sys, STEP, identity()).ok; }
@@ -394,8 +397,8 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		const fields = fieldTable(none, [], vectorFieldRows(none.vectorField, noVolume()), sdfRows(false, noVolume()));
 		if (!colliders.ok || !fields.ok) { throw new Error("particleExecutorCheck: empty tables refused"); }
 		return {
-			params: simParams(step, 16, 16, 0, 0, 1), table: spawnTable(step.spawns, 0, 0.0), tables,
-			columns: [], seeds: [], dead: [], counters: [], readList: [], writeList: [], events: [], births: [], birthSeeds: [],
+			params: simParams(step, 16, 16, 0, 0), table: spawnTable(step.spawns, 0, 0.0), tables,
+			columns: [], seeds: [], dead: [], counters: [], alive: [], events: [], births: [], birthSeeds: [],
 			childCounters: [], patches: [], colliders: colliders.value, fields: fields.value, view: noDepth(),
 			vectorField: noVolume().texture, distanceField: noVolume().texture, sceneDepth: { width: 0, height: 0, texels: [] },
 			repeats: { nearest: false }, held: { nearest: false },

@@ -57,8 +57,7 @@ when (webgl2) {
 		@binding(1) @access(read_write) seeds: Word[];
 		@binding(2) @access(read_write) dead: Word[];
 		@binding(3) @access(read_write) counters: Counter[];
-		@binding(4) @access(read_write) readList: Word[];
-		@binding(5) @access(read_write) writeList: Word[];
+		@binding(5) @access(read_write) alive: Word[];
 		@binding(7) @access(read_write) events: Row[];
 		@binding(8) @access(read_write) births: Row[];
 		@binding(9) @access(read_write) birthSeeds: Word[];

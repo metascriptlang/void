@@ -16,15 +16,15 @@ import {
 	FieldTable, SdfRows, VectorFieldRows, accelerations, conformToSdf, conformToSphere, sdfPoint, sdfTap, throughForceField,
 	throughVectorField, vectorFieldPoint,
 } from "./fieldBlock";
-import { COUNT_DEAD, GpuUpdate, INSIDE, SimInput, Struck, cell, kept } from "./gpuExecutor";
+import { GpuUpdate, INSIDE, SimInput, Struck, cell, kept, vacant, vacate } from "./gpuExecutor";
 import { StepBindings } from "./stepBindings";
 import { modulesOf, movesOf } from "./moduleValues";
 import {
-	SimParams, SimParticle, ageParticle, fallen, forced, isDead, particleStep, settled, simReadSlot, simStride,
+	SimParams, SimParticle, ageParticle, fallen, forced, isDead, particleStep, settled, simStride,
 } from "./simBlocks";
 import { shaderCompute } from "../shader/program";
 import {
-	Texture3d, Vec3f, Vec4f, atomicAdd, atomicLoad, saturate, textureLoad, textureSampleLevel, vec2i, vec2u, vec3f, vec4f,
+	Texture3d, Vec3f, Vec4f, saturate, textureLoad, textureSampleLevel, vec2i, vec2u, vec3f, vec4f,
 } from "../shader/std";
 import { FilterMode, Wrap } from "../gpu/state";
 import { DOOR_BUFFER_STORAGE, PixelFormat, doorDestroyBuffer, doorMakeBufferOf, doorUpdateBufferOf } from "../gpu/doorGpu";
@@ -134,10 +134,8 @@ export function simInteractCs(input: SimInput, b: StepBindings): void {
 		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
 		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
 	};
-	const k = input.id.x;
-	const alive = atomicLoad(b.counters[simReadSlot(s)].v);
-	if (k >= alive) { return; }
-	const slot = b.readList[k].v;
+	const slot = input.id.x;
+	if (vacant(b, s, slot)) { return; }
 	const stride = simStride(s);
 	const loaded: SimParticle = {
 		position: vec3f(b.columns[cell(POS_X, stride, slot)].v, b.columns[cell(POS_Y, stride, slot)].v, b.columns[cell(POS_Z, stride, slot)].v),
@@ -151,9 +149,7 @@ export function simInteractCs(input: SimInput, b: StepBindings): void {
 	const wants = vec2u(vec2i(s.start.x as int32, 0)).x;
 	let dead: boolean = isDead(aged);
 	if (dead && wants < 4) {
-		b.columns[cell(AGE, stride, slot)].v = aged.age;
-		const top = atomicAdd(b.counters[COUNT_DEAD].v, 1);
-		b.dead[top].v = slot;
+		const _slot = vacate(b, s, slot, aged.age);
 		return;
 	}
 	const seed = b.seeds[slot].v;
@@ -185,7 +181,7 @@ export function simInteractCs(input: SimInput, b: StepBindings): void {
 			dead = triggerKills(triggerBits(now, was, (1 << triggers) - 1), b.colliders.triggerKill);
 		}
 	}
-	const _listed = kept(b, s, slot, seed, aged, p, values, struck, dead, dt);
+	const _slot = kept(b, s, slot, seed, aged, p, values, struck, dead, dt);
 }
 
 shaderCompute(simInteractProgram, simInteractCs, [64, 1, 1]);
