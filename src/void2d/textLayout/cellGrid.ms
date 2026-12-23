@@ -22,14 +22,17 @@ import { LineOptions } from "./lineOptions";
 // the cells of the graphemes it consumed.
 const OVERFLOW_CELLS: float32 = 0.25;
 
+function colourInk(g: LaidGlyph): [float32, float32, float32, float32] | null {
+	if (!hasColourTables(g.face)) { return null; }
+	const tile: ColourTileBox = colourTileBox(g.face, g.glyph, g.size);
+	if (tile.glyph != ColourGlyph.Present) { return null; }
+	return [
+		tile.left as float32, tile.top as float32, tile.right as float32, tile.bottom as float32,
+	];
+}
+
 function inkExtent(g: LaidGlyph): [float32, float32] {
-	if (hasColourTables(g.face)) {
-		const colour: ColourTileBox = colourTileBox(g.face, g.glyph, g.size);
-		if (colour.glyph == ColourGlyph.Present) {
-			return [colour.left as float32, colour.right as float32];
-		}
-	}
-	const box = glyphInkBox(g.face, g.glyph, g.size);
+	const box = colourInk(g) ?? glyphInkBox(g.face, g.glyph, g.size);
 	return [box[0], box[2]];
 }
 
@@ -74,12 +77,8 @@ export function fitOrConstrain(
 const INK_PROBE_SIZE: float32 = 1024.0;
 
 function preciseInk(g: LaidGlyph): [float32, float32, float32, float32] {
-	if (hasColourTables(g.face)) {
-		const colour: ColourTileBox = colourTileBox(g.face, g.glyph, g.size);
-		if (colour.glyph == ColourGlyph.Present) {
-			return [colour.left as float32, colour.top as float32, colour.right as float32, colour.bottom as float32];
-		}
-	}
+	const colour = colourInk(g);
+	if (colour != null) { return colour; }
 	const box = glyphInkBox(g.face, g.glyph, INK_PROBE_SIZE);
 	const k: float32 = g.size / INK_PROBE_SIZE;
 	return [box[0] * k, box[1] * k, box[2] * k, box[3] * k];
