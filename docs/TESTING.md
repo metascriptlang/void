@@ -414,6 +414,22 @@ What the parts of `gate3d` hold:
   both layers share, and glTF decoding without the host bridge), `stops3d` (the `// expect` lines of
   `tests/aborts3d`) and `oracles3d` (`scripts/oracle.sh check` over every `tests/oracle/*.cases`).
 
+**Writing a step.** Each of these cost a run. Choose tests at run time (`--shard`, `--module`) and not at compile time: an index
+compiled for a part of the files broke the compiler's data segment (`DATA_BYTES`). Give each compile a `--cache-dir` of its own. Declare
+every directory a step reads: since msc 1ce402e2a047 a missing input fails and names the path, before that it passed in silence. On
+Windows the first compile of the index is not stored, because `stageBlob` writes `out/shaders/dxbc` while it runs.
+
+**Known reds of the steps.** A red outside this table is new. Whoever fixes a row takes it out in the same land.
+
+| step | red | record |
+|---|---|---|
+| `captures3d` | `m14forward` and `m16anchor`, whose frames have no committed golden: msc 0.3.0 draws them otherwise and no commit explains the bytes | `.inbox/compiler/2026-10-03-msc-030-renders-void3d-campfire-captures-differently.md` |
+| `pictures` | `text/filteredDpi125`, one level off on d87's GPU | `.inbox/void/2026-11-08-filtered-text-off-by-one-on-amd.md` |
+| `goldens` on d87 | `text/sdfRotated`, `text/outlineSdfRotated`, `text/outlineSdfZoom4` | "Guardrail 9" below |
+| `columns3d` | lines over 100 columns | `.inbox/void/2026-12-22-gate3d-bindings-short-expects-an-old-length.md` |
+| `stops3d` and `oracles3d` on Windows | ten programs do not link | `.inbox/void/2026-12-22-oracle-programs-do-not-link-on-windows.md` |
+| `web` | the JavaScript demo does not build | `.inbox/compiler/2026-12-16-js-refuses-a-writable-span-lend-of-a-record-field-the-callee-only-writes-through.md` |
+
 `tests/integration/sceneTarget.ms` holds the caller-owned target boundary in a native process:
 prepared replay inside the 3D prepare phase, full-RGBA comparisons against direct screen replay,
 premultiplied transparent RGBA, mask/scissor and analytic-edge parity, @2×/@1.5× DPI,
