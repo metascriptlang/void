@@ -50,9 +50,16 @@ export function strokeRefuse(what: string): never {
 	unreachable;
 }
 
-export function pointCount(verb: int32): int32 {
-	if (verb == PathVerb.Close as int32) { return 0; }
-	if (verb == PathVerb.Quad as int32) { return 2; }
-	if (verb == PathVerb.Cubic as int32) { return 3; }
-	return 1;
+export function pointCount(verb: PathVerb): int32 {
+	return match (verb) {
+		PathVerb.Move => 1,
+		PathVerb.Line => 1,
+		PathVerb.Quad => 2,
+		PathVerb.Cubic => 3,
+		PathVerb.Close => 0,
+	};
+}
+
+export function drawsSegment(verb: PathVerb): boolean {
+	return verb != PathVerb.Move && verb != PathVerb.Close;
 }

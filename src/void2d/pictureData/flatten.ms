@@ -4,6 +4,8 @@ import { FillRule } from "../fillTessellator";
 import {
 	PathVerb, StrokeStyle, Path, Loops, strokePath, dashPath, quadSegments, cubicSegments,
 } from "../stroke";
+import { cubicAt, quadAt } from "../stroke/curve";
+import { drawsSegment, pointCount } from "../stroke/path";
 import { PaintKind, GradientStop, Paint, unitFocal } from "./paint";
 import { PictureDraw, Picture } from "./recorder";
 
@@ -86,6 +88,8 @@ function maxStretch(m: Transform2D): float32 {
 	return Math.sqrt((t + disc) / 2.0) as float32;
 }
 
+function pointAt(p: Picture, at: int32): Vec2 { return vec2(p.points[at], p.points[at + 1]); }
+
 // The draw's path mapped back through its matrix, with SkPath::Iter's closing line before a close
 // that does not end where the contour started, and its moveTo to the contour's start when a
 // segment follows a close.
@@ -96,31 +100,30 @@ function userPath(p: Picture, d: PictureDraw, inv: Transform2D): Path {
 	let last: Vec2 = start;
 	let closed: boolean = false;
 	for (let vi: int32 = d.verbStart; vi < d.verbEnd; vi++) {
-		const verb: int32 = p.verbs[vi];
-		if (closed && verb != PathVerb.Move as int32 && verb != PathVerb.Close as int32) {
+		const verb: PathVerb = p.verbs[vi] as PathVerb;
+		if (closed && drawsSegment(verb)) {
 			path.verbs.push(PathVerb.Move as int32);
 			path.pts.push(start);
 			last = start;
 		}
 		closed = false;
-		if (verb == PathVerb.Close as int32) {
+		if (verb == PathVerb.Close) {
 			if (last.x != start.x || last.y != start.y) {
 				path.verbs.push(PathVerb.Line as int32);
 				path.pts.push(start);
 				last = start;
 			}
-			path.verbs.push(verb);
+			path.verbs.push(verb as int32);
 			closed = true;
 			continue;
 		}
-		const n: int32 = verb == PathVerb.Quad as int32 ? 2 : (verb == PathVerb.Cubic as int32 ? 3 : 1);
-		path.verbs.push(verb);
-		for (let k: int32 = 0; k < n; k++) {
-			last = vec2(p.points[at], p.points[at + 1]) * inv;
+		path.verbs.push(verb as int32);
+		for (let k: int32 = 0; k < pointCount(verb); k++) {
+			last = pointAt(p, at) * inv;
 			path.pts.push(last);
 			at += 2;
 		}
-		if (verb == PathVerb.Move as int32) { start = last; }
+		if (verb == PathVerb.Move) { start = last; }
 	}
 	return path;
 }
@@ -140,89 +143,74 @@ function strokeDraw(p: Picture, d: PictureDraw, style: StrokeStyle, tolerance: f
 	return flat;
 }
 
+function fillDraw(p: Picture, d: PictureDraw, tolerance: float32): FlatDraw {
+	const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: d.rule, gradient: null };
+	if (!paintFlat(flat, d.paint, d.matrix)) { return flat; }
+	let at: int32 = d.pointStart;
+	let loopStart: int32 = 0;
+	let pen: Vec2 = vec2(0.0, 0.0);
+	let start: Vec2 = pen;
+	let reopen: boolean = false;
+	for (let vi: int32 = d.verbStart; vi < d.verbEnd; vi++) {
+		const verb: PathVerb = p.verbs[vi] as PathVerb;
+		if (reopen && drawsSegment(verb)) {
+			flat.points.push(start);
+			reopen = false;
+		}
+		match (verb) {
+			PathVerb.Move => {
+				reopen = false;
+				closeLoop(flat, loopStart);
+				loopStart = flat.points.length as int32;
+				pen = pointAt(p, at);
+				start = pen;
+				flat.points.push(pen);
+			},
+			PathVerb.Line => {
+				pen = pointAt(p, at);
+				flat.points.push(pen);
+			},
+			PathVerb.Quad => {
+				const c: Vec2 = pointAt(p, at);
+				const end: Vec2 = pointAt(p, at + 2);
+				const n: int32 = quadSegments(pen, c, end, tolerance);
+				for (let i: int32 = 1; i <= n; i++) {
+					flat.points.push(quadAt(pen, c, end, (i as float32) / (n as float32)));
+				}
+				pen = end;
+			},
+			PathVerb.Cubic => {
+				const c1: Vec2 = pointAt(p, at);
+				const c2: Vec2 = pointAt(p, at + 2);
+				const end: Vec2 = pointAt(p, at + 4);
+				const n: int32 = cubicSegments(pen, c1, c2, end, tolerance);
+				for (let i: int32 = 1; i <= n; i++) {
+					flat.points.push(cubicAt(pen, c1, c2, end, (i as float32) / (n as float32)));
+				}
+				pen = end;
+			},
+			PathVerb.Close => {
+				closeLoop(flat, loopStart);
+				loopStart = flat.points.length as int32;
+				pen = start;
+				reopen = true;
+			},
+		}
+		at += pointCount(verb) * 2;
+	}
+	closeLoop(flat, loopStart);
+	return flat;
+}
+
 // Each draw's contours as point loops within `tolerance` local pixels of the curves; a stroke
 // draw gives the outline its nonzero fill covers.
 export function flatten(this p: Picture, tolerance: float32): FlatDraw[] {
 	const out: FlatDraw[] = [];
 	for (const d of p.draws) {
 		const style: StrokeStyle | null = d.stroke;
-		if (style != null) {
-			const stroked: FlatDraw = strokeDraw(p, d, style, tolerance);
-			if ((stroked.loopEnds.length as int32) > 0) { out.push(stroked); }
-			continue;
-		}
-		const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: d.rule, gradient: null };
-		if (!paintFlat(flat, d.paint, d.matrix)) { continue; }
-		let at: int32 = d.pointStart;
-		let loopStart: int32 = 0;
-		let x: float32 = 0.0;
-		let y: float32 = 0.0;
-		let startX: float32 = 0.0;
-		let startY: float32 = 0.0;
-		let reopen: boolean = false;
-		for (let vi: int32 = d.verbStart; vi < d.verbEnd; vi++) {
-			const verb: int32 = p.verbs[vi];
-			if (reopen && verb != PathVerb.Move as int32 && verb != PathVerb.Close as int32) {
-				flat.points.push(vec2(startX, startY));
-				reopen = false;
-			}
-			if (verb == PathVerb.Move as int32) {
-				reopen = false;
-				closeLoop(flat, loopStart);
-				loopStart = flat.points.length as int32;
-				x = p.points[at];
-				y = p.points[at + 1];
-				startX = x;
-				startY = y;
-				at += 2;
-				flat.points.push(vec2(x, y));
-			} else if (verb == PathVerb.Line as int32) {
-				x = p.points[at];
-				y = p.points[at + 1];
-				at += 2;
-				flat.points.push(vec2(x, y));
-			} else if (verb == PathVerb.Quad as int32) {
-				const cx: float32 = p.points[at];
-				const cy: float32 = p.points[at + 1];
-				const ex: float32 = p.points[at + 2];
-				const ey: float32 = p.points[at + 3];
-				at += 4;
-				const n: int32 = quadSegments(vec2(x, y), vec2(cx, cy), vec2(ex, ey), tolerance);
-				for (let i: int32 = 1; i <= n; i++) {
-					const t: float32 = (i as float32) / (n as float32);
-					const u: float32 = 1.0 - t;
-					flat.points.push(vec2(u * u * x + 2.0 * u * t * cx + t * t * ex, u * u * y + 2.0 * u * t * cy + t * t * ey));
-				}
-				x = ex;
-				y = ey;
-			} else if (verb == PathVerb.Cubic as int32) {
-				const c1x: float32 = p.points[at];
-				const c1y: float32 = p.points[at + 1];
-				const c2x: float32 = p.points[at + 2];
-				const c2y: float32 = p.points[at + 3];
-				const ex: float32 = p.points[at + 4];
-				const ey: float32 = p.points[at + 5];
-				at += 6;
-				const n: int32 = cubicSegments(vec2(x, y), vec2(c1x, c1y), vec2(c2x, c2y), vec2(ex, ey), tolerance);
-				for (let i: int32 = 1; i <= n; i++) {
-					const t: float32 = (i as float32) / (n as float32);
-					const u: float32 = 1.0 - t;
-					flat.points.push(vec2(
-						u * u * u * x + 3.0 * u * u * t * c1x + 3.0 * u * t * t * c2x + t * t * t * ex,
-						u * u * u * y + 3.0 * u * u * t * c1y + 3.0 * u * t * t * c2y + t * t * t * ey,
-					));
-				}
-				x = ex;
-				y = ey;
-			} else {
-				closeLoop(flat, loopStart);
-				loopStart = flat.points.length as int32;
-				x = startX;
-				y = startY;
-				reopen = true;
-			}
-		}
-		closeLoop(flat, loopStart);
+		const flat: FlatDraw = style != null
+			? strokeDraw(p, d, style, tolerance)
+			: fillDraw(p, d, tolerance);
 		if ((flat.loopEnds.length as int32) > 0) { out.push(flat); }
 	}
 	return out;

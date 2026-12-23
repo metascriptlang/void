@@ -1,5 +1,7 @@
 import { Vec2, vec2 } from "../types";
-import { PathVerb, StrokeCap, StrokeJoin, StrokeStyle, Path, Loops, pointCount } from "./path";
+import {
+	PathVerb, StrokeCap, StrokeJoin, StrokeStyle, Path, Loops, pointCount, drawsSegment,
+} from "./path";
 import { quadSegments, cubicSegments, quadAt, cubicAt } from "./curve";
 import { add, sub, scale, dot, same, length, unitNormal } from "./vector";
 import { PI, NEARLY_ZERO, Stroker, roundJoin, joiner, capper } from "./join";
@@ -154,8 +156,8 @@ function curveTo(s: Stroker, ctrl: Vec2[], laterTangent: boolean): void {
 function hasLaterTangent(path: Path, verbIndex: int32, pointIndex: int32, from: Vec2): boolean {
 	let at: int32 = pointIndex;
 	for (let vi: int32 = verbIndex; vi < (path.verbs.length as int32); vi++) {
-		const verb: int32 = path.verbs[vi];
-		if (verb == PathVerb.Move as int32 || verb == PathVerb.Close as int32) { return false; }
+		const verb: PathVerb = path.verbs[vi] as PathVerb;
+		if (!drawsSegment(verb)) { return false; }
 		const n: int32 = pointCount(verb);
 		for (let k: int32 = 0; k < n; k++) {
 			if (!same(path.pts[at + k], from)) { return true; }
@@ -170,6 +172,16 @@ function isZeroLength(side: Vec2[]): boolean {
 		if (!same(p, side[0])) { return false; }
 	}
 	return true;
+}
+
+// Draws a closed contour of no length as its cap's dot; false when it has a length or no dot.
+function closeAsDot(s: Stroker): boolean {
+	if (s.cap == StrokeCap.Butt) { return false; }
+	if (s.segmentCount == 0) {
+		lineTo(s, s.firstPt, false);
+		return true;
+	}
+	return isZeroLength(s.inner) && isZeroLength(s.outer);
 }
 
 // SkStroke::strokePath: the outline of `path` stroked with `style`, every chord and arc within
@@ -196,34 +208,30 @@ export function strokePath(path: Path, style: StrokeStyle, tolerance: float32): 
 	let lastIsLine: boolean = false;
 	let at: int32 = 0;
 	for (let vi: int32 = 0; vi < (path.verbs.length as int32); vi++) {
-		const verb: int32 = path.verbs[vi];
-		if (verb == PathVerb.Move as int32) {
-			moveTo(s, path.pts[at]);
-			lastIsLine = false;
-		} else if (verb == PathVerb.Line as int32) {
-			lineTo(s, path.pts[at], hasLaterTangent(path, vi + 1, at + 1, path.pts[at]));
-			lastIsLine = true;
-		} else if (verb == PathVerb.Quad as int32 || verb == PathVerb.Cubic as int32) {
-			const ctrl: Vec2[] = [];
-			for (let k: int32 = 0; k < pointCount(verb); k++) { ctrl.push(path.pts[at + k]); }
-			const end: Vec2 = ctrl[(ctrl.length as int32) - 1];
-			curveTo(s, ctrl, hasLaterTangent(path, vi + 1, at + pointCount(verb), end));
-			lastIsLine = false;
-		} else {
-			let zeroLength: boolean = false;
-			if (s.cap != StrokeCap.Butt) {
-				if (s.segmentCount == 0) {
-					lineTo(s, s.firstPt, false);
-					zeroLength = true;
-				} else if (isZeroLength(s.inner) && isZeroLength(s.outer)) {
-					zeroLength = true;
-				}
-			}
-			if (zeroLength) {
+		const verb: PathVerb = path.verbs[vi] as PathVerb;
+		match (verb) {
+			PathVerb.Move => {
+				moveTo(s, path.pts[at]);
+				lastIsLine = false;
+			},
+			PathVerb.Line => {
+				lineTo(s, path.pts[at], hasLaterTangent(path, vi + 1, at + 1, path.pts[at]));
 				lastIsLine = true;
-			} else {
-				finishContour(s, true, lastIsLine);
-			}
+			},
+			PathVerb.Quad | PathVerb.Cubic => {
+				const ctrl: Vec2[] = [];
+				for (let k: int32 = 0; k < pointCount(verb); k++) { ctrl.push(path.pts[at + k]); }
+				const end: Vec2 = ctrl[(ctrl.length as int32) - 1];
+				curveTo(s, ctrl, hasLaterTangent(path, vi + 1, at + pointCount(verb), end));
+				lastIsLine = false;
+			},
+			PathVerb.Close => {
+				if (closeAsDot(s)) {
+					lastIsLine = true;
+				} else {
+					finishContour(s, true, lastIsLine);
+				}
+			},
 		}
 		at += pointCount(verb);
 	}

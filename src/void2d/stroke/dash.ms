@@ -21,11 +21,23 @@ interface Contour {
 }
 
 function segmentPoint(path: Path, verb: int32, point: int32, t: float32): Vec2 {
-	const v: int32 = path.verbs[verb];
 	const p0: Vec2 = path.pts[point - 1];
-	if (v == PathVerb.Line as int32) { return t == 1.0 ? path.pts[point] : lerp(p0, path.pts[point], t); }
-	if (v == PathVerb.Quad as int32) { return quadAt(p0, path.pts[point], path.pts[point + 1], t); }
-	return cubicAt(p0, path.pts[point], path.pts[point + 1], path.pts[point + 2], t);
+	const p1: Vec2 = path.pts[point];
+	return match (path.verbs[verb] as PathVerb) {
+		PathVerb.Line => t == 1.0 ? p1 : lerp(p0, p1, t),
+		PathVerb.Quad => quadAt(p0, p1, path.pts[point + 1], t),
+		PathVerb.Cubic => cubicAt(p0, p1, path.pts[point + 1], path.pts[point + 2], t),
+		PathVerb.Move | PathVerb.Close => strokeRefuse("a move or a close holds no point between its ends"),
+	};
+}
+
+function segmentCount(path: Path, verb: PathVerb, at: int32, tolerance: float32): int32 {
+	const p0: Vec2 = path.pts[at - 1];
+	if (verb == PathVerb.Quad) { return quadSegments(p0, path.pts[at], path.pts[at + 1], tolerance); }
+	if (verb == PathVerb.Cubic) {
+		return cubicSegments(p0, path.pts[at], path.pts[at + 1], path.pts[at + 2], tolerance);
+	}
+	return 1;
 }
 
 // The contours of `path` with the arc length at the end of each measured piece; a contour of no
@@ -35,20 +47,15 @@ function measure(path: Path, tolerance: float32): Contour[] {
 	let current: Contour = { segments: [], length: 0.0, closed: false };
 	let at: int32 = 0;
 	for (let vi: int32 = 0; vi < (path.verbs.length as int32); vi++) {
-		const verb: int32 = path.verbs[vi];
-		if (verb == PathVerb.Move as int32) {
+		const verb: PathVerb = path.verbs[vi] as PathVerb;
+		if (verb == PathVerb.Move) {
 			if (current.length > 0.0) { out.push(current); }
 			current = { segments: [], length: 0.0, closed: false };
-		} else if (verb == PathVerb.Close as int32) {
+		} else if (verb == PathVerb.Close) {
 			current.closed = true;
 		} else {
-			const p0: Vec2 = path.pts[at - 1];
-			let n: int32 = 1;
-			if (verb == PathVerb.Quad as int32) { n = quadSegments(p0, path.pts[at], path.pts[at + 1], tolerance); }
-			if (verb == PathVerb.Cubic as int32) {
-				n = cubicSegments(p0, path.pts[at], path.pts[at + 1], path.pts[at + 2], tolerance);
-			}
-			let prev: Vec2 = p0;
+			const n: int32 = segmentCount(path, verb, at, tolerance);
+			let prev: Vec2 = path.pts[at - 1];
 			for (let i: int32 = 1; i <= n; i++) {
 				const t: float32 = (i as float32) / (n as float32);
 				const p: Vec2 = segmentPoint(path, vi, at, t);
@@ -130,8 +137,8 @@ function segTo(path: Path, verb: int32, point: int32, t0: float32, t1: float32, 
 		}
 		return;
 	}
-	const v: int32 = path.verbs[verb];
-	if (v == PathVerb.Line as int32) {
+	const v: PathVerb = path.verbs[verb] as PathVerb;
+	if (v == PathVerb.Line) {
 		dst.verbs.push(PathVerb.Line as int32);
 		dst.pts.push(segmentPoint(path, verb, point, t1));
 		return;
@@ -139,7 +146,7 @@ function segTo(path: Path, verb: int32, point: int32, t0: float32, t1: float32, 
 	const whole: Vec2[] = [path.pts[point - 1]];
 	for (let k: int32 = 0; k < pointCount(v); k++) { whole.push(path.pts[point + k]); }
 	const piece: Vec2[] = t0 == 0.0 && t1 == 1.0 ? whole : chop(whole, t0, t1);
-	dst.verbs.push(v);
+	dst.verbs.push(v as int32);
 	for (let k: int32 = 1; k < (piece.length as int32); k++) { dst.pts.push(piece[k]); }
 }
 
