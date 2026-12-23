@@ -9,7 +9,6 @@ import {
 	ViewRecord,
 	bindGroupRecords,
 	bufferRecords,
-	samplerRecords,
 	shaderRecords,
 	slotIndex,
 	slotOf,
@@ -23,7 +22,7 @@ import { bufferName, buffers, growUniformShadowTo } from "./buffer";
 import { cacheActiveTexture, cacheBindTextureSampler } from "./cache";
 import { GL_SHADER_STORAGE_BUFFER, GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL } from "./constants";
 import { pipelines } from "./pipeline";
-import { dummySampler, samplers } from "./sampler";
+import { dummySampler, samplerNameOf } from "./sampler";
 import { ResourceBinding, ShaderSlot, TexturePair, UniformBinding } from "./shaderSlot";
 import { textureName, textures } from "./texture";
 import { ViewDimension, views } from "./view";
@@ -65,7 +64,7 @@ function bindSampledView(pair: TexturePair, view: ViewRecord, group: BindGroupSl
 	const t = textureRecords.slotIndex(view.texture);
 	const sampler = pair.samplerBinding == DUMMY_SAMPLER_BINDING
 		? dummySampler
-		: samplers[samplerRecords.slotIndex(group.entries[entryOf(group, pair.samplerBinding)].sampler.id)].native;
+		: samplerNameOf(group.entries[entryOf(group, pair.samplerBinding)].sampler.id);
 	cacheBindTextureSampler(pair.unit, textures[t].target, textureName(t), sampler);
 	if (pair.levels != -1) { oglUniform1i(pair.levels, view.mipCount); }
 	if (pair.samples != -1) { oglUniform1i(pair.samples, textureRecords.slots[t].sampleCount); }
