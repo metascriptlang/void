@@ -5931,7 +5931,9 @@ a few dozen.
   occlusion`. Heaps' `irrLut` is replaced by Bevy's analytic split sum (`pbr_lighting.wesl:527-538`,
   `splitSum`), so no LUT texture is baked or bound. Heaps rotates about its up axis z; void3d's is y,
   and the panorama's longitude and latitude are read with the same swap. A pbr key with power 0
-  is lit by the flat ambient through the same sum.
+  is lit by the flat ambient through the same sum. That reflection costs a pbr pixel without maps or
+  shadow 7.8% on a Mali-G615 (Vulkan, 2026-12-23): eight full-screen half-transparent plates took
+  38.74 ms a frame without it and 41.76 with it, the same in three rounds by turns, one GPU clock.
 - **Bake, Bevy.** `generate.rs` and `environment_filter.wesl`: the source cube gets a full mip chain
   (each mip from the one above through a scratch cube, because sokol refuses to sample an image
   that is a pass attachment), every sample reads the mip whose texel covers the sample's solid
@@ -8447,6 +8449,6 @@ and LINES take no texture, mask, morph or skin.
 Pinned by `gltfPhysicalCheck`, `gltfDocumentCheck`, `physicalShaderCheck` (each lobe against numbers worked out apart)
 and `physicalMaterialCheck` (dummy device). `tests/integration/physicalMaterials.ms` draws nine materials and holds
 them against three.js 61de141, whose colours `web/physicalThree.html` printed from the same document: on Metal, WebGL2 and
-WebGPU alike the seven that a KHR extension shapes are within 2 of 255, a plain dielectric within 3. One difference is by
-choice: with no environment three.js reflects the flat ambient light, and the stock pbr program does not, so a plain metal is
-darker here.
+WebGPU alike the seven that a KHR extension shapes are within 2 of 255, a plain dielectric within 3. A plain metal, drawn by
+the stock pbr program, is up to 21 of 255 darker (Metal, 2026-12-23): its visibility term differs, and it has no multiple
+scattering.
