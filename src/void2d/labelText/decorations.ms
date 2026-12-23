@@ -4,6 +4,20 @@ import { LineBox, NO_RUN, RunSegment, TextRun, UnderlineStyle, runSegments } fro
 import { Color } from "../types";
 import { Decoration, DecorationKind, LabelText } from "./records";
 
+enum RunSlot {
+	Background,
+	Underline,
+	Strikethrough,
+	Overline,
+}
+
+struct Band {
+	kind: DecorationKind;
+	y: float32;
+	h: float32;
+	cell: float32;
+}
+
 function decorated(runs: Readonly<Span<TextRun>>): boolean {
 	for (const run of runs) {
 		if (run.background.a > 0.0 || run.underline.a > 0.0 || run.strikethrough.a > 0.0 ||
@@ -24,125 +38,137 @@ export function runDecorations(this entry: LabelText): Vec<Decoration> {
 	for (let li = 0; li < (entry.layout.lines.length as int32); li++) {
 		const segments: Vec<RunSegment> = entry.layout.runSegments(li);
 		const line: LineBox = entry.layout.lines[li];
-		entry.lineDecorations(line, segments, DecorationKind.Background, out);
-		entry.lineDecorations(line, segments, DecorationKind.Underline, out);
-		entry.lineDecorations(line, segments, DecorationKind.Strikethrough, out);
-		entry.lineDecorations(line, segments, DecorationKind.Overline, out);
+		entry.lineDecorations(line, segments, RunSlot.Background, out);
+		entry.lineDecorations(line, segments, RunSlot.Underline, out);
+		entry.lineDecorations(line, segments, RunSlot.Strikethrough, out);
+		entry.lineDecorations(line, segments, RunSlot.Overline, out);
 	}
 	return out;
-}
-
-function underlineKind(run: TextRun): DecorationKind {
-	return match (run.underlineStyle) {
-		UnderlineStyle.Solid => DecorationKind.Underline,
-		UnderlineStyle.Double => DecorationKind.DoubleUnderline,
-		UnderlineStyle.Dotted => DecorationKind.DottedUnderline,
-		UnderlineStyle.Dashed => DecorationKind.DashedUnderline,
-		UnderlineStyle.Wavy => DecorationKind.WavyUnderline,
-	};
-}
-
-function cellOf(face: int32, size: float32, gridCell: float32): float32 {
-	if (gridCell > 0.0) { return gridCell; }
-	return glyphAdvance(face, glyphIndex(face, "0".code), size);
-}
-
-function slotColor(run: TextRun, slot: DecorationKind): Color {
-	return match (slot) {
-		DecorationKind.Background => run.background,
-		DecorationKind.Underline => run.underline,
-		DecorationKind.Overline => run.overline,
-		DecorationKind.Strikethrough => run.strikethrough,
-		_ => {
-			console.log(`void2d: no run colour for decoration slot ${slot}`);
-			unreachable;
-		},
-	};
 }
 
 function lineDecorations(
 	this entry: LabelText,
 	line: LineBox,
 	segments: Readonly<Span<RunSegment>>,
-	slot: DecorationKind,
+	slot: RunSlot,
 	ref out: Vec<Decoration>,
 ): void {
-	const gridCell: float32 = entry.options.forceWidth;
 	let open: boolean = false;
-	let openKind: DecorationKind = slot;
-	let openX: float32 = 0.0;
-	let openRight: float32 = 0.0;
-	let openY: float32 = 0.0;
-	let openH: float32 = 0.0;
-	let openCell: float32 = 0.0;
-	let openColor: Color = { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
 	for (const segment of segments) {
-		const run: int32 = segment.run;
-		const x0: float32 = segment.x0;
-		const right: float32 = segment.right;
-		let color: Color = { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
-		let kind: DecorationKind = slot;
-		let y: float32 = line.top;
-		let h: float32 = line.height;
-		let cell: float32 = 0.0;
-		if (run != NO_RUN) {
-			color = slotColor(entry.runs[run], slot);
-		}
-		if (color.a > 0.0 && slot != DecorationKind.Background) {
-			const style: TextRun = entry.runs[run];
-			const face: int32 = fontFace(style.font);
-			const size: float32 = style.size > 0.0 ? style.size : entry.style.size;
-			const deco = decorationMetrics(face, size);
-			if (slot == DecorationKind.Underline) {
-				kind = underlineKind(style);
-				y = line.baseline + deco.underlineTop;
-				h = deco.underlineThickness;
-				if (kind == DecorationKind.DoubleUnderline) {
-					y = y - h;
-					h = h * 3.0;
-				}
-				if (kind == DecorationKind.DottedUnderline || kind == DecorationKind.DashedUnderline) {
-					cell = cellOf(face, size, gridCell);
-				}
-			} else if (slot == DecorationKind.Overline) {
-				y = line.baseline - faceMetrics(face, size).ascent;
-				h = deco.underlineThickness;
-			} else {
-				y = line.baseline + deco.strikethroughTop;
-				h = deco.strikethroughThickness;
-			}
-		}
-		const same: boolean = open && color.a > 0.0 && kind == openKind && y == openY &&
-			h == openH && cell == openCell && color.r == openColor.r && color.g == openColor.g &&
-			color.b == openColor.b && color.a == openColor.a;
-		if (same) {
-			openRight = right;
+		const drawn: Decoration | null = entry.decorationOf(line, segment, slot);
+		if (drawn === null) {
+			open = false;
 			continue;
 		}
-		if (open) {
-			out.push({
-				kind: openKind, x: openX, y: openY, w: openRight - openX, h: openH,
-				color: openColor, cell: openCell,
-			});
+		const last: int32 = (out.length as int32) - 1;
+		if (open && drawn.continues(out[last])) {
+			out[last].w = segment.right - out[last].x;
+		} else {
+			out.push(drawn);
+			open = true;
 		}
-		open = color.a > 0.0;
-		openKind = kind;
-		openX = x0;
-		openRight = right;
-		openY = y;
-		openH = h;
-		openCell = cell;
-		openColor = color;
-	}
-	if (open) {
-		out.push({
-			kind: openKind, x: openX, y: openY, w: openRight - openX, h: openH, color: openColor,
-			cell: openCell,
-		});
 	}
 }
 
-export function decorationsDiffer(stored: Readonly<Span<TextRun>>, runs: Readonly<Span<TextRun>>): boolean {
+function continues(this a: Decoration, b: Decoration): boolean {
+	return a.kind == b.kind && a.y == b.y && a.h == b.h && a.cell == b.cell && a.color == b.color;
+}
+
+function decorationOf(
+	this entry: LabelText,
+	line: LineBox,
+	segment: RunSegment,
+	slot: RunSlot,
+): Decoration | null {
+	if (segment.run == NO_RUN) { return null; }
+	const run: TextRun = entry.runs[segment.run];
+	const color: Color = run.slotColor(slot);
+	if (!(color.a > 0.0)) { return null; }
+	const band: Band = match (slot) {
+		RunSlot.Background => backgroundBand(line),
+		RunSlot.Underline => entry.underlineBand(line, run),
+		RunSlot.Strikethrough => entry.strikethroughBand(line, run),
+		RunSlot.Overline => entry.overlineBand(line, run),
+	};
+	return {
+		kind: band.kind,
+		x: segment.x0,
+		y: band.y,
+		w: segment.right - segment.x0,
+		h: band.h,
+		color: color,
+		cell: band.cell,
+	};
+}
+
+function slotColor(this run: TextRun, slot: RunSlot): Color {
+	return match (slot) {
+		RunSlot.Background => run.background,
+		RunSlot.Underline => run.underline,
+		RunSlot.Strikethrough => run.strikethrough,
+		RunSlot.Overline => run.overline,
+	};
+}
+
+function backgroundBand(line: LineBox): Band {
+	return { kind: DecorationKind.Background, y: line.top, h: line.height, cell: 0.0 };
+}
+
+function underlineBand(this entry: LabelText, line: LineBox, run: TextRun): Band {
+	const face: int32 = fontFace(run.font);
+	const size: float32 = entry.sizeOf(run);
+	const metrics = decorationMetrics(face, size);
+	const y: float32 = line.baseline + metrics.underlineTop;
+	const h: float32 = metrics.underlineThickness;
+	return match (run.underlineStyle) {
+		UnderlineStyle.Solid => ({ kind: DecorationKind.Underline, y: y, h: h, cell: 0.0 }),
+		UnderlineStyle.Double => ({
+			kind: DecorationKind.DoubleUnderline, y: y - h, h: h * 3.0, cell: 0.0,
+		}),
+		UnderlineStyle.Dotted => ({
+			kind: DecorationKind.DottedUnderline, y: y, h: h, cell: entry.cellOf(face, size),
+		}),
+		UnderlineStyle.Dashed => ({
+			kind: DecorationKind.DashedUnderline, y: y, h: h, cell: entry.cellOf(face, size),
+		}),
+		UnderlineStyle.Wavy => ({ kind: DecorationKind.WavyUnderline, y: y, h: h, cell: 0.0 }),
+	};
+}
+
+function strikethroughBand(this entry: LabelText, line: LineBox, run: TextRun): Band {
+	const metrics = decorationMetrics(fontFace(run.font), entry.sizeOf(run));
+	return {
+		kind: DecorationKind.Strikethrough,
+		y: line.baseline + metrics.strikethroughTop,
+		h: metrics.strikethroughThickness,
+		cell: 0.0,
+	};
+}
+
+function overlineBand(this entry: LabelText, line: LineBox, run: TextRun): Band {
+	const face: int32 = fontFace(run.font);
+	const size: float32 = entry.sizeOf(run);
+	return {
+		kind: DecorationKind.Overline,
+		y: line.baseline - faceMetrics(face, size).ascent,
+		h: decorationMetrics(face, size).underlineThickness,
+		cell: 0.0,
+	};
+}
+
+function sizeOf(this entry: LabelText, run: TextRun): float32 {
+	return run.size > 0.0 ? run.size : entry.style.size;
+}
+
+function cellOf(this entry: LabelText, face: int32, size: float32): float32 {
+	if (entry.options.forceWidth > 0.0) { return entry.options.forceWidth; }
+	return glyphAdvance(face, glyphIndex(face, "0".code), size);
+}
+
+export function decorationsDiffer(
+	stored: Readonly<Span<TextRun>>,
+	runs: Readonly<Span<TextRun>>,
+): boolean {
 	for (let r: int32 = 0; r < (runs.length as int32); r++) {
 		if (stored[r].background != runs[r].background || stored[r].underline != runs[r].underline ||
 			stored[r].underlineStyle != runs[r].underlineStyle ||
