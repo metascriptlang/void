@@ -113,13 +113,13 @@ export function destroyTexture(texture: GPUTexture): void {
 	vacate(textures, texture.id);
 }
 
-export function liveTexture(index: int32): Ptr<MtlTextureImpl> {
+export function useTexture(index: int32): Ptr<MtlTextureImpl> {
 	textures[index].gpuUseFrame = currentFrame();
 	return textures[index].native;
 }
 
 export function nativeTexture(texture: GPUTexture): Ptr<void> {
-	return mtlTextureNative(liveTexture(textureRecords.slotIndex(texture.id)));
+	return mtlTextureNative(useTexture(textureRecords.slotIndex(texture.id)));
 }
 
 // A sampled texture is Private as wgpu-hal makes every texture (metal/device.rs:559-572 at 4fb3cca),
@@ -226,7 +226,7 @@ export function destroyView(view: GPUTextureView): void {
 
 export function attachmentNative(v: int32): Ptr<MtlTextureImpl> {
 	if (viewRecords.slots[v].swapchain) { return views[v].swapchainTexture; }
-	return liveTexture(textureRecords.slotIndex(viewRecords.slots[v].texture));
+	return useTexture(textureRecords.slotIndex(viewRecords.slots[v].texture));
 }
 
 export function viewNative(v: int32): Ptr<MtlTextureImpl> {

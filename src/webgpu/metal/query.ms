@@ -1,7 +1,7 @@
 import { GPUBuffer, GPUQuerySet, GPUQuerySetDescriptor, labelOf, labelText } from "../types.ms";
 import { bufferRecords, put, querySetRecords, slotIndex, vacate } from "../pool.ms";
-import { currentFrame, occlusionQueryIndex } from "../validate.ms";
-import { NO_BUFFER, buffers, liveBuffer } from "./buffer";
+import { occlusionQueryIndex } from "../validate.ms";
+import { NO_BUFFER, useBuffer } from "./buffer";
 import { device } from "./device";
 import { beginFrame, commandBuffer, encoder } from "./frame";
 import { stop } from "./stop";
@@ -68,11 +68,10 @@ export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryC
 	const bytes = (queryCount as int64) * QUERY_BYTES;
 	beginFrame();
 	if (querySetRecords.slots[q].timestamp) {
-		mtlResolveCounters(commandBuffer, querySets[q].samples, firstQuery, queryCount, liveBuffer(b), destinationOffset);
+		mtlResolveCounters(commandBuffer, querySets[q].samples, firstQuery, queryCount, useBuffer(b), destinationOffset);
 	} else {
-		mtlBlitBufferToBuffer(commandBuffer, querySets[q].visibility, (firstQuery as int64) * QUERY_BYTES, liveBuffer(b), destinationOffset, bytes);
+		mtlBlitBufferToBuffer(commandBuffer, querySets[q].visibility, (firstQuery as int64) * QUERY_BYTES, useBuffer(b), destinationOffset, bytes);
 	}
-	buffers[b].gpuUseFrame = currentFrame();
 }
 
 export function beginOcclusionQuery(queryIndex: int32): void {

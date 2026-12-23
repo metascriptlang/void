@@ -67,7 +67,14 @@ export function destroyBuffer(buffer: GPUBuffer): void {
 	vacate(buffers, buffer.id);
 }
 
-export function liveBuffer(index: int32): Ptr<MtlBufferImpl> { return buffers[index].natives[buffers[index].active]; }
+export function liveBuffer(index: int32): Ptr<MtlBufferImpl> {
+	return buffers[index].natives[buffers[index].active];
+}
+
+export function useBuffer(index: int32): Ptr<MtlBufferImpl> {
+	buffers[index].gpuUseFrame = currentFrame();
+	return liveBuffer(index);
+}
 
 export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
 	const bytes = (data.length as int64) * (sizeof T as int64);
@@ -84,8 +91,7 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 	beginFrame();
 	if (record.writtenFrame >= 0 && record.writtenFrame != currentFrame()) { nextBufferCopy(index); }
 	buffers[index].cpuWriteFrame = currentFrame();
-	const native = buffers[index].natives[buffers[index].active];
-	mtlWriteBuffer(native, offset, data[0], bytes, sharedStorage ? 0 : 1);
+	mtlWriteBuffer(liveBuffer(index), offset, data[0], bytes, sharedStorage ? 0 : 1);
 }
 
 // Committed ahead of the frame's command buffer, so the write lands before every command of the
@@ -94,7 +100,7 @@ function uploadBuffer<T>(index: int32, offset: int64, data: Readonly<Span<T>>, b
 	openUploads();
 	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
 	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`); }
-	mtlBlitBufferToBuffer(uploads, staging, 0, buffers[index].natives[buffers[index].active], offset, bytes);
+	mtlBlitBufferToBuffer(uploads, staging, 0, liveBuffer(index), offset, bytes);
 	mtlReleaseBuffer(staging);
 }
 
@@ -105,9 +111,8 @@ function writeBufferInPlace<T>(index: int32, offset: int64, data: Readonly<Span<
 	beginFrame();
 	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
 	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`); }
-	mtlBlitBufferToBuffer(commandBuffer, staging, 0, buffers[index].natives[buffers[index].active], offset, bytes);
+	mtlBlitBufferToBuffer(commandBuffer, staging, 0, useBuffer(index), offset, bytes);
 	mtlReleaseBuffer(staging);
-	buffers[index].gpuUseFrame = currentFrame();
 }
 
 function nextBufferCopy(index: int32): void {

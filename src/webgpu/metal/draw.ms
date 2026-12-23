@@ -18,7 +18,7 @@ import {
 import { boundFacts, entryBytes, entryOf } from "../validate.ms";
 import { bindGroups } from "./bindGroup";
 import { bound, invalidateBindings } from "./bound";
-import { buffers, liveBuffer } from "./buffer";
+import { liveBuffer } from "./buffer";
 import { encoder } from "./frame";
 import { VERTEX_BUFFER_BASE, pipelines } from "./pipeline";
 import { samplers } from "./sampler";
@@ -54,7 +54,7 @@ export function drawIndexed(
 	mtlDrawIndexed(
 		encoder,
 		primitive,
-		buffers[b].natives[buffers[b].active],
+		liveBuffer(b),
 		bound.indexType as int32,
 		boundFacts.indexOffset + (firstIndex as int64) * bound.indexBytes,
 		indexCount,
@@ -102,7 +102,7 @@ function applyVertexBuffers(): void {
 		if (pipelines[p].strides[slot] == 0) { continue; }
 		if (boundFacts.vertexBuffers[slot] == 0) { continue; }
 		const b = bufferRecords.slotIndex(boundFacts.vertexBuffers[slot]);
-		bindBuffer(Stage.Vertex, buffers[b].natives[buffers[b].active], boundFacts.vertexOffsets[slot], VERTEX_BUFFER_BASE + slot);
+		bindBuffer(Stage.Vertex, liveBuffer(b), boundFacts.vertexOffsets[slot], VERTEX_BUFFER_BASE + slot);
 	}
 	bound.vertexDirty = false;
 }

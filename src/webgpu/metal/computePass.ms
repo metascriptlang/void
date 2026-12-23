@@ -89,7 +89,7 @@ function applyComputeUniforms(s: int32, g: int32): void {
 		const e = entryOf(bindGroups[g], shaders[s].uniforms[u].binding);
 		const offset = (boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]] as int64) + bindGroups[g].entries[e].offset;
 		const b = bufferRecords.slotIndex(bindGroups[g].entries[e].buffer.id);
-		bindBuffer(Stage.Compute, buffers[b].natives[buffers[b].active], offset, shaders[s].uniforms[u].nativeSlot);
+		bindBuffer(Stage.Compute, liveBuffer(b), offset, shaders[s].uniforms[u].nativeSlot);
 	}
 }
 

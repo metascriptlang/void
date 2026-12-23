@@ -7,12 +7,11 @@ import {
 	checkedTexelBufferLayout,
 } from "../types.ms";
 import { bufferRecords, slotIndex, textureRecords } from "../pool.ms";
-import { currentFrame } from "../validate.ms";
-import { buffers, liveBuffer } from "./buffer";
+import { buffers, useBuffer } from "./buffer";
 import { formatInfo } from "./conv";
 import { beginFrame, commandBuffer } from "./frame";
 import { stop } from "./stop";
-import { liveTexture, textures } from "./texture";
+import { textures, useTexture } from "./texture";
 import {
 	mtlBlitBufferToBuffer,
 	mtlBlitBufferToTexture,
@@ -44,9 +43,7 @@ export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, desti
 	const from = bufferRecords.slotIndex(source.id);
 	const to = copyDestinationBuffer(destination);
 	beginFrame();
-	mtlBlitBufferToBuffer(commandBuffer, liveBuffer(from), sourceOffset, liveBuffer(to), destinationOffset, size);
-	buffers[from].gpuUseFrame = currentFrame();
-	buffers[to].gpuUseFrame = currentFrame();
+	mtlBlitBufferToBuffer(commandBuffer, useBuffer(from), sourceOffset, useBuffer(to), destinationOffset, size);
 }
 
 export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
@@ -58,13 +55,12 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	beginFrame();
 	if (textureRecords.slots[from].volume) {
-		mtlBlitTextureToBuffer(commandBuffer, liveTexture(from), 0, source.mipLevel, source.origin.x, source.origin.y, source.origin.z, size.width, size.height, size.depthOrArrayLayers, liveBuffer(to), destination.offset, bytesPerRow, imageBytes as int32);
+		mtlBlitTextureToBuffer(commandBuffer, useTexture(from), 0, source.mipLevel, source.origin.x, source.origin.y, source.origin.z, size.width, size.height, size.depthOrArrayLayers, useBuffer(to), destination.offset, bytesPerRow, imageBytes as int32);
 	} else {
 		for (let i = 0; i < size.depthOrArrayLayers; i++) {
-			mtlBlitTextureToBuffer(commandBuffer, liveTexture(from), source.origin.z + i, source.mipLevel, source.origin.x, source.origin.y, 0, size.width, size.height, 1, liveBuffer(to), destination.offset + imageBytes * (i as int64), bytesPerRow, (bytesPerRow * size.height));
+			mtlBlitTextureToBuffer(commandBuffer, useTexture(from), source.origin.z + i, source.mipLevel, source.origin.x, source.origin.y, 0, size.width, size.height, 1, useBuffer(to), destination.offset + imageBytes * (i as int64), bytesPerRow, (bytesPerRow * size.height));
 		}
 	}
-	buffers[to].gpuUseFrame = currentFrame();
 }
 
 export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
@@ -76,13 +72,12 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	beginFrame();
 	if (textureRecords.slots[to].volume) {
-		mtlBlitBufferToTexture(commandBuffer, liveBuffer(from), source.offset, bytesPerRow, imageBytes as int32, size.width, size.height, size.depthOrArrayLayers, liveTexture(to), 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
+		mtlBlitBufferToTexture(commandBuffer, useBuffer(from), source.offset, bytesPerRow, imageBytes as int32, size.width, size.height, size.depthOrArrayLayers, useTexture(to), 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
 	} else {
 		for (let i = 0; i < size.depthOrArrayLayers; i++) {
-			mtlBlitBufferToTexture(commandBuffer, liveBuffer(from), source.offset + imageBytes * (i as int64), bytesPerRow, 0, size.width, size.height, 1, liveTexture(to), destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
+			mtlBlitBufferToTexture(commandBuffer, useBuffer(from), source.offset + imageBytes * (i as int64), bytesPerRow, 0, size.width, size.height, 1, useTexture(to), destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
 		}
 	}
-	buffers[from].gpuUseFrame = currentFrame();
 }
 
 export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
@@ -90,10 +85,10 @@ export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destinatio
 	const to = copyableTexture(destination, "copyTextureToTexture destination");
 	beginFrame();
 	if (textureRecords.slots[from].volume) {
-		mtlBlitTextureToTexture(commandBuffer, liveTexture(from), 0, source.mipLevel, source.origin.x, source.origin.y, source.origin.z, size.width, size.height, size.depthOrArrayLayers, liveTexture(to), 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
+		mtlBlitTextureToTexture(commandBuffer, useTexture(from), 0, source.mipLevel, source.origin.x, source.origin.y, source.origin.z, size.width, size.height, size.depthOrArrayLayers, useTexture(to), 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
 		return;
 	}
 	for (let i = 0; i < size.depthOrArrayLayers; i++) {
-		mtlBlitTextureToTexture(commandBuffer, liveTexture(from), source.origin.z + i, source.mipLevel, source.origin.x, source.origin.y, 0, size.width, size.height, 1, liveTexture(to), destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
+		mtlBlitTextureToTexture(commandBuffer, useTexture(from), source.origin.z + i, source.mipLevel, source.origin.x, source.origin.y, 0, size.width, size.height, 1, useTexture(to), destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
 	}
 }
