@@ -12,10 +12,9 @@ export macro stepParams(b: Node): Node {
 			words: ${b}.params.words,
 			start: ${b}.params.start, looks: ${b}.params.looks,
 			motion: ${b}.params.motion,
-			speedLooks: ${b}.params.speedLooks, modules: ${b}.params.modules,
-			origin: ${b}.params.origin, emitter: ${b}.params.emitter,
-			acrossX: ${b}.params.acrossX, acrossY: ${b}.params.acrossY,
-			acrossZ: ${b}.params.acrossZ,
+			speedLooks: ${b}.params.speedLooks, modules: ${b}.params.modules, origin: ${b}.params.origin,
+			emitter: ${b}.params.emitter,
+			acrossX: ${b}.params.acrossX, acrossY: ${b}.params.acrossY, acrossZ: ${b}.params.acrossZ,
 			backX: ${b}.params.backX, backY: ${b}.params.backY, backZ: ${b}.params.backZ,
 		})
 	};

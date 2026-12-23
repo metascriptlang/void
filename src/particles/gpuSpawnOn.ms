@@ -13,25 +13,14 @@ import {
 } from "./surfaceBlock";
 import { shaderCompute } from "../shader/program";
 import { Vec3f, textureLoad, textureSampleLevel, vec3f, vec4f } from "../shader/std";
+import { stepParams } from "./gpuExecutor/stepParams";
 
 function fieldTexel(b: StepBindings, at: Vec3f): float32 {
 	return textureSampleLevel(b.distanceField, b.held, at, 0.0).x;
 }
 
 export function simInitOnCs(input: SimInput, b: StepBindings): void {
-	const s: SimParams = {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts,
-		words: b.params.words,
-		start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion,
-		speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
+	const s: SimParams = stepParams(b);
 	const k = input.id.x;
 	if (!spawns(b, s, k)) { return; }
 	const shape = shapeAsked(b);

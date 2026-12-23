@@ -19,6 +19,7 @@ import {
 import {
 	Vec3f, Vec4f, saturate, textureLoad, textureSampleLevel, vec2i, vec2u, vec3f, vec4f,
 } from "../../shader/std";
+import { stepParams } from "../gpuExecutor/stepParams";
 
 function sdfTexel(b: StepBindings, at: Vec3f): float32 {
 	return textureSampleLevel(b.distanceField, b.held, at, 0.0).x;
@@ -107,19 +108,7 @@ function overlapped(b: StepBindings, p: Vec3f, size: float32): uint32 {
 }
 
 export function simInteractCs(input: SimInput, b: StepBindings): void {
-	const s: SimParams = {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts,
-		words: b.params.words,
-		start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion,
-		speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
+	const s: SimParams = stepParams(b);
 	const slot = input.id.x;
 	if (vacant(b, s, slot)) { return; }
 	const stride = simStride(s);

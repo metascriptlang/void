@@ -12,6 +12,7 @@ import { shaderModule } from "../../shader/program";
 import { GPUShaderModuleDescriptor } from "../../webgpu/types.ms";
 import { Vec4f, builtin, saturate, sqrt, vec3f, vec4f } from "../../shader/std";
 import { SlotInput, seedOf } from "./slot";
+import { stepParams } from "../gpuExecutor/stepParams";
 
 // A slot's state. A slot with no particle has a lifetime below 0.
 struct SlotState {
@@ -62,16 +63,7 @@ export struct NoFragment {
 export function undrawnFs(input: NoFragment): Vec4f { return input.hasColor; }
 
 function paramsOf(b: StepBindings): SimParams {
-	return {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts, words: b.params.words, start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion, speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
+	return stepParams(b);
 }
 
 // Spawn `index` of the table, as gpuExecutor.ms bear makes it.

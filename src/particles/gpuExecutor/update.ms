@@ -16,6 +16,7 @@ import { SimInput, cell } from "./cells";
 import {
 	COUNT_ALIVE, COUNT_DEAD, COUNT_EVENTS, EVENT_BIRTH, EVENT_BORN, EVENT_COLLISION, EVENT_DEATH,
 } from "./counters";
+import { stepParams } from "./stepParams";
 
 // What a particle met in the step, for the event it records.
 export struct Struck {
@@ -152,19 +153,7 @@ export function kept(
 }
 
 export function simUpdateCs(input: SimInput, b: StepBindings): void {
-	const s: SimParams = {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts,
-		words: b.params.words,
-		start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion,
-		speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
+	const s: SimParams = stepParams(b);
 	const slot = input.id.x;
 	if (vacant(b, s, slot)) { return; }
 	const stride = simStride(s);

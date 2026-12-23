@@ -14,6 +14,7 @@ import { EmitterRows, SPAWN_TABLE_RUNS, SpawnInstant, SpawnRun, runInstant } fro
 import { atomicAdd, atomicLoad, atomicSub, vec2i, vec2u, vec3f, vec4f } from "../../shader/std";
 import { INSIDE, SimInput, cell } from "./cells";
 import { COUNT_BIRTHS, COUNT_BORN, COUNT_DEAD, COUNT_DEAD_SNAPSHOT } from "./counters";
+import { stepParams } from "./stepParams";
 
 // Fills `slot` with a newborn, the system's `number`-th from 1; answers the slot.
 function storeBorn(
@@ -105,19 +106,7 @@ export function bear(b: StepBindings, s: SimParams, k: uint32, shape: ShapeRows,
 }
 
 export function simInitCs(input: SimInput, b: StepBindings): void {
-	const s: SimParams = {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts,
-		words: b.params.words,
-		start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion,
-		speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
+	const s: SimParams = stepParams(b);
 	const k = input.id.x;
 	if (!spawns(b, s, k)) { return; }
 	const nowhere: ShapeSpot = { position: vec3f(0.0, 0.0, 0.0), direction: vec3f(0.0, 0.0, 1.0) };
@@ -127,19 +116,7 @@ export function simInitCs(input: SimInput, b: StepBindings): void {
 // Bears the k-th child a parent's event asked for (gpuEvents.ms), T0's spawnFromEvent: in place of the
 // emitter stands the event, unturned in a local system, and what it inherits scales the start values.
 export function simBirthCs(input: SimInput, b: StepBindings): void {
-	const s: SimParams = {
-		gravity: b.params.gravity, turbulence: b.params.turbulence,
-		driftCell: b.params.driftCell, driftFraction: b.params.driftFraction,
-		noiseCell: b.params.noiseCell, noiseFraction: b.params.noiseFraction,
-		counts: b.params.counts,
-		words: b.params.words,
-		start: b.params.start, looks: b.params.looks,
-		motion: b.params.motion,
-		speedLooks: b.params.speedLooks, modules: b.params.modules, origin: b.params.origin,
-		emitter: b.params.emitter,
-		acrossX: b.params.acrossX, acrossY: b.params.acrossY, acrossZ: b.params.acrossZ,
-		backX: b.params.backX, backY: b.params.backY, backZ: b.params.backZ,
-	};
+	const s: SimParams = stepParams(b);
 	const k = input.id.x;
 	const free = atomicLoad(b.counters[COUNT_DEAD_SNAPSHOT].v);
 	const asked = atomicLoad(b.counters[COUNT_BIRTHS].v);
