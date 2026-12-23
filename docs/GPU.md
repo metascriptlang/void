@@ -449,14 +449,22 @@ What they agree on, and where Void stands:
   worker pool. Void
   makes a PSO at `createRenderPipeline` on the calling thread, inside the first frame that asks,
   unless `askRenderPipeline` came before it: on Vulkan that compiles the pipeline into the device's
-  `VkPipelineCache` on one worker and drops it (Filament, `VulkanPipelineCache.cpp:346-385` @0c00399),
+  `VkPipelineCache` on a pool thread and drops it, one job for what was asked so far, in that order
+  (Filament's one compiler thread, `VulkanPipelineCache.cpp:219-232, 346-385` @0c00399),
   and `createRenderPipeline` then hits the cache. void3d's `precompileFrame` is its caller and holds a
   draw until its pipeline is ready, as PlayCanvas' `createAsync`
   (`webgpu-render-pipeline.js:601-646` @e8346e7). The other backends answer 0 and compile in place
   within the frame's budget. UnderRealm's
   longest launch frame with no kept file, on the Seeker: 2018 ms before, 1038 to 1063 ms after in four
-  launches, 1038 with the file (2026-12-23, void tree of b3509efeb). Not reached: void2d's pipelines, which the first frame needs. The thread
+  launches, 1038 with the file (2026-12-23, void tree of b3509efeb). The thread
   sanitizer is clean on Mesa's lavapipe; NVIDIA's driver crashes under it with or without the worker.
+- **void2d asks for its own pipelines at start**, the plain programs first (`draw.ms` `preparePipelines`), as
+  Impeller lists the pipelines it will need. UnderRealm's launcher after an install, no kept file, on the
+  Seeker (2026-12-23, one game on two Voids, by turns): the first picture 1194, 1161, 1175 ms after the
+  process start before and 804, 795, 788, 767 after, and the longest gap after it 781, 905, 1113 ms and 590,
+  565, 540, 565. Refuted there: two threads, 831 to 926 ms, and four, 931 to 1086; likely each target's pipeline
+  of a shader then compiles it, where the second in order takes 0.2 ms. An actor made by the drawing thread:
+  it runs its jobs on that thread when it yields, a gap of 1.69 s.
 - **On Android the compiled shaders stay on disk between runs**, one `VkPipelineCache` file on Vulkan
   (`vulkan/pipelineCache.ms`) and one file a linked program on GLES (`gl/keptPrograms.ms`), both in
   the app's files folder. Port of Filament's `VulkanPipelineCache.cpp` and `OpenGLBlobCache.cpp`
@@ -558,7 +566,7 @@ names the D3D11 set it replaced.
 | GLES3 | Android | links with NDK 28, never run on a device (`docs/TESTING.md` T5: a device's first run is the person's) |
 | Vulkan | Windows | goldens 119 pass, 4 pending of 123, D3D11 set (2026-10-28); `webgpuVulkanCheck` on AMD and NVIDIA |
 | Vulkan | Linux X11 | device, copy, clear, draw, compute and swapchain tests on lavapipe with sync validation; no goldens |
-| Vulkan | Android | links with NDK clang, never run on a device |
+| Vulkan | Android | the default; UnderRealm's launcher and duel on one phone, the Seeker (Mali-G615); no Adreno yet, no goldens |
 | WebGL2 | browser | goldens 17 pass, 99 pending, 7 fail of 123, ANGLE on Metal (2026-11-20; the 7 are the Apple GPU floor Metal budgets, whose `@webgl2` rows wait on `wt/void2d-gpui`); JS equals wasm on 123/123 (2026-11-22, `docs/WEB-JS.md`) |
 | WebGPU | browser | goldens 17 pass, 99 pending, 7 fail of 123, Chrome on an Apple M3 Max (2026-11-24, main `23c4ca74`); the 7 are WebGL2's seven, each inside its `@metal` budget, so the same Apple GPU floor; JS equals wasm on 123/123, Dawn on Metal (2026-11-22, `docs/WEB-JS.md`) |
 | Metal | macOS | goldens 17 identical, 106 within the bound or their budgets, 0 fail of 123 (2026-11-22), 0 fail again at the 2026-11-23 land; `webgpuMetalCheck` 591/591 (2026-11-23) |
@@ -643,6 +651,12 @@ dedicated requirements of ordinary resources.
 Mach's Vulkan file has gaps, filled from Mach and Heaps first:
 - **Memory:** Mach allocates per resource (vulkan.zig:1247, 1416). The backend suballocates
   through Mach's own `gpu_allocator.zig`, which only its D3D12 backend uses (d3d12.zig:696-872).
+  Its 256 MB blocks are not taken: a phone paid 512 MB before the first frame. Blocks open at 4 MB, then
+  8, inside ANGLE's 1 to 8 MB, and what is over half a block gets its own. Uploads go through pages of 4 MB
+  that outlive a submit, as Dawn's ring buffers do; a page of 64 MB for each submit that uploaded, never
+  returned, was the rest. UnderRealm's duel on the Seeker (2026-12-23, three rounds by turns, one game on two
+  Voids): GL memory 1961 to 1964 MB before, 306 to 312 after; fps and GPU time the same. The launcher uses 23
+  to 60 MB of 33 to 69 opened.
 - **Frames and descriptors:** Mach has one descriptor pool per bind group (vulkan.zig:1731),
   a framebuffer per pass (vulkan.zig:3295) and a fence per submit (vulkan.zig:3531). The backend
   follows Heaps' `DX12Driver.hx` instead: a per-frame bump heap reset each frame (243-296, 1127)
@@ -692,7 +706,11 @@ from it (`~/metascript/.wt/traces/void-vulkan/vulkan-gpu-refs.md`):
   that ends in `skipFrame()` takes no image and submits nothing. When the surface is lost or out of date
   twice, the swapchain's width reads 0 and the door skips the pass's draws, as sokol skips those of an
   `sg_swapchain.invalid` (`sokol_gfx.h:27247-27310`); `views.ms` then draws the next frame instead of
-  skipping it, because the screen never got the picture.
+  skipping it, because the screen never got the picture. On the Seeker (2026-12-23), HOME pressed inside a
+  2.5 s frame closed a small Neon app 3 times of 4 before and never after, and a still screen drew 605 frames
+  in 605 ticks before and none after, as on GLES. UnderRealm's duel, three rounds by turns: the GPU is done
+  13.42, 13.46, 13.47 ms after the queue before, 13.31, 13.24, 13.27 after. Not tried: a driver that answers a
+  timeout twice.
 - **A frame's submits:** Impeller `6c7c938` (`context_vk.cc:726-748`,
   `khr_swapchain_impl_vk.cc:417-494`), as Godot splits the swapchain into its own command buffer
   (`rendering_device.h:203-207`). At `getCurrentTexture` the frame's work so far is submitted with
