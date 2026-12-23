@@ -116,46 +116,18 @@ function unhandledAdjustmentType(type: int32, base: int64): boolean {
 	throw kbBoundsFail(`unhandled positioning lookup type ${type}`, base);
 }
 
-export function kbDoSingleAdjustment(
-	s: KbScratch,
-	lookupList: int64,
-	lookupIndex: int64,
-	subtableIndex: int64,
-	lookup: KbUnpackedLookup,
-	base: int64,
-	currentGlyph: int32,
-	startIndex: int64,
-	requestedSkipFlags: uint32,
-): boolean {
-	if (!kbGlyphIncludedInLookupSubtable(s, true, lookupIndex, subtableIndex, currentGlyph)) {
-		return false;
-	}
-
-	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
-	const glyphs = s.storage.glyphs;
-	let step: KbGposStep = {
-		lookup,
-		base,
-		coverIndex: 0,
-		glyph: currentGlyph,
-		lookupList,
-		startIndex,
-		requestedSkipFlags,
-		regularSkipFlags: kbSkipFlagsGposRegular(requestedSkipFlags),
-		onePastLastGlyphIndex: startIndex + 1,
-		onePastLastGlyph: glyphs[currentGlyph].next,
-	};
+function adjust(this ref step: KbGposStep, s: KbScratch, m: Readonly<Span<uint8>>): boolean {
 	while (step.lookup.type == 9) {
 		step.lookup.type = m.kbU16(step.base + 2);
 		step.base += m.kbU32(step.base + 4);
 	}
 
-	if (!kbGlyphPassesLookupFilter(s, currentGlyph, step.lookup)) {
+	if (!kbGlyphPassesLookupFilter(s, step.glyph, step.lookup)) {
 		return false;
 	}
 	if (kbLookupBeginsWithCoverage(true, step.lookup.type, m.kbU16(step.base))) {
 		const coverage = step.base + m.kbU16(step.base + 2);
-		const cover = kbCoverGlyph(m, coverage, glyphs[currentGlyph].id as int32);
+		const cover = kbCoverGlyph(m, coverage, s.storage.glyphs[step.glyph].id as int32);
 		if (!cover.valid) {
 			return false;
 		}
@@ -173,4 +145,33 @@ export function kbDoSingleAdjustment(
 	};
 	kbSetLookupOnePastLastGlyph(s, step.onePastLastGlyphIndex, step.onePastLastGlyph);
 	return result;
+}
+
+export function kbDoSingleAdjustment(
+	s: KbScratch,
+	lookupList: int64,
+	lookupIndex: int64,
+	subtableIndex: int64,
+	lookup: KbUnpackedLookup,
+	base: int64,
+	currentGlyph: int32,
+	startIndex: int64,
+	requestedSkipFlags: uint32,
+): boolean {
+	if (!kbGlyphIncludedInLookupSubtable(s, true, lookupIndex, subtableIndex, currentGlyph)) {
+		return false;
+	}
+	let step: KbGposStep = {
+		lookup,
+		base,
+		coverIndex: 0,
+		glyph: currentGlyph,
+		lookupList,
+		startIndex,
+		requestedSkipFlags,
+		regularSkipFlags: kbSkipFlagsGposRegular(requestedSkipFlags),
+		onePastLastGlyphIndex: startIndex + 1,
+		onePastLastGlyph: s.storage.glyphs[currentGlyph].next,
+	};
+	return step.adjust(s, s.font.blob);
 }

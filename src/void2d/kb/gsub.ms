@@ -253,8 +253,9 @@ function pushNextRecord(
 	s.frameCount += 1;
 }
 
-export function kbDoSubstitution(
+function substitution(
 	s: KbScratch,
+	m: Readonly<Span<uint8>>,
 	lookupList: int64,
 	sequentialLookupIndex: int32,
 	featureValue: int32,
@@ -262,7 +263,6 @@ export function kbDoSubstitution(
 	requestedSkipFlags: uint32,
 	generatedGlyphFlags: uint32,
 ): uint32 {
-	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	const frameIndex = s.frameCount - 1;
 	const packedLookup = kbGetLookup(m, lookupList, s.frames[frameIndex].lookupIndex);
 	const lookup = kbUnpackLookup(m, m.kbBlobTableData(KB_BLOB_TABLE_ID_GDEF), packedLookup);
@@ -305,4 +305,25 @@ export function kbDoSubstitution(
 		s.frameCount -= 1;
 	}
 	return step.result;
+}
+
+export function kbDoSubstitution(
+	s: KbScratch,
+	lookupList: int64,
+	sequentialLookupIndex: int32,
+	featureValue: int32,
+	checkOnly: boolean,
+	requestedSkipFlags: uint32,
+	generatedGlyphFlags: uint32,
+): uint32 {
+	return substitution(
+		s,
+		s.font.blob,
+		lookupList,
+		sequentialLookupIndex,
+		featureValue,
+		checkOnly,
+		requestedSkipFlags,
+		generatedGlyphFlags,
+	);
 }
