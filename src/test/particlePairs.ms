@@ -110,9 +110,9 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	// one. The file's last test calls closeDoor.
 	export function openDoor(): void {
 		if (shared) { return; }
+		openTargetDoor(!HARDWARE, D3D12_DEBUG_LAYER);
 		shared = true;
 		devices++;
-		openTargetDoor(!HARDWARE, D3D12_DEBUG_LAYER);
 	}
 
 	// How many devices the file's tests opened.
