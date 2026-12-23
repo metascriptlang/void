@@ -31,7 +31,6 @@ import {
 	makeTextureView,
 	textureSlotMask as doorTextureSlotMask,
 } from "../../gpu/door";
-import { FilterMode, Wrap } from "../../gpu/state";
 import { Texture } from "../../gpu/texture";
 import { TextureId } from "../texture";
 import {
@@ -59,7 +58,7 @@ import {
 	requireOpen,
 } from "./context";
 import { slotBit } from "./materialFits";
-import { samplerFor } from "./samplers";
+import { linearClampSampler } from "./samplers";
 
 // Godot e7cfa29 get_default_texture_id (renderer_rd/storage_rd/material_storage.cpp:1077): a
 // sampler no texture is set for reads white, and a normal map's reads the flat normal.
@@ -76,7 +75,7 @@ export function makeTextureStandIns(context: DrawContext): void {
 		whiteView: makeTextureView(white),
 		flatNormal: flatNormal,
 		flatNormalView: makeTextureView(flatNormal),
-		sampler: samplerFor(context, FilterMode.Linear, Wrap.Clamp),
+		sampler: context.linearClampSampler(),
 		generation: generation,
 	};
 	if (made.whiteView == 0 || made.flatNormalView == 0 || made.sampler == 0) {
@@ -97,7 +96,8 @@ export function closeStandIns(context: DrawContext): void {
 }
 
 export function standInViewOf(this context: DrawContext, role: int32): uint32 {
-	return role == NORMAL_TEXTURE_ROLE ? context.standIns.flatNormalView : context.standIns.whiteView;
+	return role == NORMAL_TEXTURE_ROLE ?
+		context.standIns.flatNormalView : context.standIns.whiteView;
 }
 
 // An hxsl global texture (Heaps' `shadow.map`) of the sun, the shadowing spot and point, the
@@ -223,7 +223,8 @@ function bindAppTextures(context: DrawContext, material: Material, program: int3
 	const samplers: Vec<int32> = family.samplersIn(program);
 	for (let k = 0; k < (views.length as int32); k++) {
 		if (views[k] < 0) { continue; }
-		context.bindings[GPU3D_BINDING_VIEW + views[k]] = context.viewAt(material.appTextures[k].index);
+		context.bindings[GPU3D_BINDING_VIEW + views[k]] =
+			context.viewAt(material.appTextures[k].index);
 	}
 	for (let k = 0; k < (samplers.length as int32); k++) {
 		if (samplers[k] < 0) { continue; }

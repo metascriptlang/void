@@ -100,13 +100,17 @@ export function precompiled(
 	const p = precompiling;
 	if (p === null) { return true; }
 	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
-	let linked: int32 = material.appFamily == 0 ? builtDoorProgram(program) : appProgramOf(material, program);
+	let linked: int32 =
+		material.appFamily == 0 ? builtDoorProgram(program) : appProgramOf(material, program);
 	const unlinked = linked < 0;
 	if (unlinked) {
 		if (p.spent()) { return false; }
 		linked = doorProgram(program);
 	}
-	const standing = pipelineAhead(context.pipelines, linked, doorLayout(layout), mesh.isIndexed(), state, targets, mesh.indexType());
+	const standing = pipelineAhead(
+		context.pipelines, linked, doorLayout(layout), mesh.isIndexed(), state, targets,
+		mesh.indexType(),
+	);
 	if (standing == PipelineStanding.Waits) {
 		p.held++;
 		return false;
