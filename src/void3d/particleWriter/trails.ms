@@ -8,7 +8,7 @@ import { ParticleSystem } from "../../particles/system";
 import { vec3f, vec4f } from "../../shader/std";
 import { AtlasTile } from "../billboard";
 import { writeGpuTrails } from "./gpuStream";
-import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriteError, finite } from "./instance";
+import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriteError, finite, streamed, uvRect } from "./instance";
 import { WHOLE_TEXTURE, addParticleStream } from "./stream";
 
 function trailEnd(v: TrailVertex): TrailEnd {
@@ -29,7 +29,7 @@ export function writeTrails(
 	if (segments > 2147483647 / stride || (out.length as int32) < segments * stride) {
 		return Result.err(ParticleWriteError.ShortInstances);
 	}
-	const tile = vec4f(t.u, t.v, t.u2, t.v2);
+	const tile = t.uvRect();
 	let n: int32 = 0;
 	for (let c = 0; c < chains.chainCount(); c++) {
 		const end: int32 = chains.chainEnd(c);
@@ -73,9 +73,8 @@ export struct TrailStream {
 }
 
 export function addTrailStream(context: DrawContext, sys: ParticleSystem): Result<TrailStream, ParticleWriteError> {
-	const made = addParticleStream(context, sys, VertexLayout.ParticleVisual);
-	if (!made.ok) { return Result.err(made.error); }
-	return Result.ok({ mesh: made.value, chains: TrailChains.create(), floats: [] });
+	const mesh = try addParticleStream(context, sys, VertexLayout.ParticleVisual);
+	return Result.ok({ mesh, chains: TrailChains.create(), floats: [] });
 }
 
 // Draws this frame's trails of `sys` into `trails.mesh` on whichever target runs it, seen through a
@@ -90,11 +89,7 @@ export function writeTrailStream(
 	const segments: int32 = (trails.chains.vertices.length as int32) - trails.chains.chainCount();
 	while ((trails.floats.length as int32) < segments * PARTICLE_VISUAL_INSTANCE_STRIDE) { trails.floats.push(0.0); }
 	const written: int32 = try writeTrails(trails.chains, tile, right, up, trails.floats);
-	if (written > 0 && !reserveStream(context, trails.mesh, written).ok) {
-		return Result.err(ParticleWriteError.StreamRefused);
-	}
-	if (!writeStream(context, trails.mesh, trails.floats, written).ok) {
-		return Result.err(ParticleWriteError.StreamRefused);
-	}
+	if (written > 0) { const _reserved = try streamed(reserveStream(context, trails.mesh, written)); }
+	const _sent = try streamed(writeStream(context, trails.mesh, trails.floats, written));
 	return Result.ok(written);
 }

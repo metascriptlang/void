@@ -1,10 +1,9 @@
 import { Vec3, Vec4 } from "../../math/math3d";
 import { DrawContext, MeshId, drawGpuStream, gpuStreamBuffers, reserveStream } from "../draw";
 import { ParticleSystem } from "../../particles/system";
-import { vec4f } from "../../shader/std";
 import { AtlasTile } from "../billboard";
 import { Frustum3D } from "../frustum";
-import { ParticleWriteError } from "./instance";
+import { ParticleWriteError, streamed, uvRect } from "./instance";
 
 export function planesOf(view: Frustum3D | null): Vec<Vec4> {
 	return view === null ? [] : [view.left, view.right, view.bottom, view.top, view.nearPlane, view.farPlane];
@@ -20,35 +19,30 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	): Result<int32, ParticleWriteError> {
 		const segments: int32 = gpuTrailSegments(sys);
 		if (segments > 0) {
-			if (!reserveStream(context, mesh, segments).ok) { return Result.err(ParticleWriteError.StreamRefused); }
-			const buffers = gpuStreamBuffers(context, mesh);
-			if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+			const _reserved = try streamed(reserveStream(context, mesh, segments));
+			const buffers = try streamed(gpuStreamBuffers(context, mesh));
 			writeGpuTargetTrails(
-				sys, right, up, vec4f(tile.u, tile.v, tile.u2, tile.v2),
-				{ instances: buffers.value.instances, record: buffers.value.record },
+				sys, right, up, tile.uvRect(),
+				{ instances: buffers.instances, record: buffers.record },
 			);
 		}
-		const drawn = drawGpuStream(context, mesh, segments > 0);
-		return drawn.ok ? Result.ok(drawn.value) : Result.err(ParticleWriteError.StreamRefused);
+		return streamed(drawGpuStream(context, mesh, segments > 0));
 	}
 
 	export function writeGpuStream(
 		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
 		tile: AtlasTile, cameraVelocity: Vec3, view: Frustum3D | null,
 	): Result<int32, ParticleWriteError> {
-		const buffers = gpuStreamBuffers(context, mesh);
-		if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
-		const stream = { instances: buffers.value.instances, record: buffers.value.record };
+		const buffers = try streamed(gpuStreamBuffers(context, mesh));
+		const stream = { instances: buffers.instances, record: buffers.record };
 		if (visible && visual) {
 			writeGpuTargetVisuals(
-				sys, eye, forward, vec4f(tile.u, tile.v, tile.u2, tile.v2), cameraVelocity, stream, planesOf(view),
+				sys, eye, forward, tile.uvRect(), cameraVelocity, stream, planesOf(view),
 			);
 		} else if (visible) {
 			writeGpuTargetPoints(sys, eye, forward, stream, planesOf(view));
 		}
-		const drawn = drawGpuStream(context, mesh, visible);
-		if (!drawn.ok) { return Result.err(ParticleWriteError.StreamRefused); }
-		return Result.ok(drawn.value);
+		return streamed(drawGpuStream(context, mesh, visible));
 	}
 } else when (webgl2 && !js) {
 	import { writeCaptured } from "../../particles/system";
@@ -63,13 +57,11 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
 		tile: AtlasTile, cameraVelocity: Vec3, view: Frustum3D | null,
 	): Result<int32, ParticleWriteError> {
-		const buffers = gpuStreamBuffers(context, mesh);
-		if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		const buffers = try streamed(gpuStreamBuffers(context, mesh));
 		if (visible) {
-			writeCaptured(sys, visual, vec4f(tile.u, tile.v, tile.u2, tile.v2), cameraVelocity, buffers.value.instances);
+			writeCaptured(sys, visual, tile.uvRect(), cameraVelocity, buffers.instances);
 		}
-		const drawn = drawGpuStream(context, mesh, visible);
-		return drawn.ok ? Result.ok(drawn.value) : Result.err(ParticleWriteError.StreamRefused);
+		return streamed(drawGpuStream(context, mesh, visible));
 	}
 } else {
 	export function writeGpuTrails(

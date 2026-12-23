@@ -1,3 +1,7 @@
+import { Vec4f, vec4f } from "../../shader/std";
+import { AtlasTile } from "../billboard";
+import { StreamError } from "../draw";
+
 // Floats per instance of the Particle layout (position, size, rgba) and of ParticleVisual
 // (position, width, height, anchor, rotation, uv rect, rgba, velocity, look, scale, pull and the
 // emitter's right and up). The render mode is the same for every particle of a system; it rides
@@ -26,6 +30,14 @@ export enum ParticleWriteError {
 	// addParticleMeshes with another number of meshes than renderer.meshCount.
 	MeshCount,
 }
+
+// What a draw stream answered, as the writer answers it.
+export function streamed<T>(answer: Result<T, StreamError>): Result<T, ParticleWriteError> {
+	if (!answer.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+	return Result.ok(answer.value);
+}
+
+export function uvRect(this t: AtlasTile): Vec4f { return vec4f(t.u, t.v, t.u2, t.v2); }
 
 // A number less itself is zero unless it is infinite or no number.
 export function finite(row: Readonly<Span<float32>>): boolean {

@@ -10,6 +10,7 @@ import { Frustum3D } from "../frustum";
 import { writeGpuStream } from "./gpuStream";
 import {
 	PARTICLE_INSTANCE_STRIDE, PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriteError,
+	streamed,
 } from "./instance";
 import { ParticleWriter3D, lentFloats } from "./order";
 import { sheetTiles, shown, writeParticlePoints, writeParticles } from "./particles";
@@ -21,9 +22,7 @@ export function addParticleStream(
 	context: DrawContext, sys: ParticleSystem, layout: VertexLayout = VertexLayout.Particle,
 ): Result<MeshId, ParticleWriteError> {
 	const writer = sys.simTarget == SimTarget.Gpu ? StreamWriter.Gpu : StreamWriter.Cpu;
-	const made = addStreamMesh(context, sys.capacity, layout, writer);
-	if (!made.ok) { return Result.err(ParticleWriteError.StreamRefused); }
-	return Result.ok(made.value);
+	return streamed(addStreamMesh(context, sys.capacity, layout, writer));
 }
 
 export const WHOLE_TEXTURE: AtlasTile = { u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 };
