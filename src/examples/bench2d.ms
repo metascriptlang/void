@@ -10,6 +10,7 @@
 import { gfxSetup } from "../host/gpu";
 import { BlendMode } from "../gpu/state";
 import { setup2d, preparePipelines, uploadBytes } from "../void2d/draw";
+import { pageCount } from "../void2d/glyphAtlas";
 import { glyphAtlas } from "../void2d/labelText";
 import { NodeRef, Scene2D } from "../void2d/node";
 import { present, tick } from "../void2d/scene";

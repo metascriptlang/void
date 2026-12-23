@@ -16,6 +16,7 @@ import {
 import { renderTargetsAlive } from "../../void2d/render";
 import { glyphAtlas, glyphRasterizations } from "../../void2d/labelText";
 import { PageKind } from "../../void2d/glyphAtlas";
+import { getChildAt } from "../../void2d/node";
 import { isDirty } from "../../void2d/scene";
 import { Align, calcTextWidth, describe } from "../../void2d/textLayout";
 import { glyphLookups } from "../../void2d/face";
