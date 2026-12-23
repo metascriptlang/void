@@ -18,7 +18,8 @@ import { trailGap } from "./trailTables";
 
 // The capacity from which Auto takes the GPU: below it a system's GPU passes cost more than its
 // CPU work (m1m, Metal, 2026-12-21: one system of 128 to 256 live particles costs the same frame
-// on both targets; 64 systems of 256 cost 0.1 ms of GPU each; sim-target.md R5). D3D12 agrees; GL core
+// on both targets; 64 systems of 256 cost 0.1 ms of GPU each; sim-target.md R5). D3D12 agrees, and so does
+// Vulkan (an RTX 5090, 2026-12-23: at 256 turbulent 1.42 ms against 1.30, plain 1.37 against 1.35); GL core
 // draws the CPU's rows sooner, and at 512 turbulent particles costs 0.32 ms there against 0.42 on the
 // GPU, at 1024 0.50 against 0.37 (a Radeon RX Vega, d87, 2026-12-23). Chrome agrees with GL core on both
 // of its backends (m1m, 2026-12-23; sim-target.md R15).
@@ -123,9 +124,10 @@ function calls(t: TriggerModule): boolean {
 // Whether Auto may take the GPU on this build's backend: Metal (m1m, 2026-12-21) and D3D12 (a Radeon
 // RX Vega, d87, 2026-12-22) have run particleExecutorCheck, and so has GL core on the same Radeon under
 // Windows (2026-12-23). A browser reads no buffer back at once, so there tests/integration/particleScene.ms
-// holds the two targets' pictures together. A backend joins once its check passes on it and a bench gives
+// holds the two targets' pictures together. Vulkan ran the check on an RTX 5090 under Linux and on the Radeon
+// (2026-12-23); Android's has not. A backend joins once its check passes on it and a bench gives
 // its threshold. A forced Gpu runs on every GL with compute.
-when (((macos && !voidGlCore) || ios || windows || webgl2 || webgpu) && !js && !voidDummy && !voidVulkan) {
+when (((macos && !voidGlCore) || ios || windows || (linux && voidVulkan) || webgl2 || webgpu) && !js && !voidDummy) {
 	export const AUTO_GPU_BACKEND: boolean = true;
 } else {
 	export const AUTO_GPU_BACKEND: boolean = false;
