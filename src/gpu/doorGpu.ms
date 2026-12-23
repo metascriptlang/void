@@ -215,6 +215,8 @@ export struct PipelineDescriptor {
 	state: RenderState;
 	targets: TargetLayout;
 	indexType: IndexType;
+	// doorAskPipeline's ticket for the same description, 0 when nothing asked.
+	asked: int32;
 }
 
 export struct DoorLayout { buffers: GPUVertexBufferLayout[GPU_MAX_VERTEX_BUFFERS]; }
@@ -948,6 +950,7 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 		},
 		multisample: { count: description.targets.sampleCount },
 		fragment: { module },
+		asked: description.asked,
 	} as GPURenderPipelineDescriptor;
 	if (depthFormat != PixelFormat.None) {
 		descriptor.depthStencil = {

@@ -227,6 +227,9 @@ export struct GPURenderPipelineDescriptor {
 	depthStencil: GPUDepthStencilState;
 	multisample: GPUMultisampleState;
 	fragment: GPUFragmentState;
+	// askRenderPipeline's ticket for this same descriptor, 0 when nothing asked: a backend that
+	// kept what the ticket compiled hands it over.
+	asked: int32;
 }
 
 export struct GPUProgrammableStage {

@@ -323,7 +323,10 @@ function describe(
 	concrete: TargetLayout,
 	key: PipelineKey,
 ): uint32 {
-	const pipeline: uint32 = makePipeline(describe(cache, program, layout, state, concrete, key));
+	let description = describe(cache, program, layout, state, concrete, key);
+	const at: int32 = cache.indexOf(key);
+	if (at >= 0) { description.asked = cache.entries[at].ticket; }
+	const pipeline: uint32 = makePipeline(description);
 	if (pipeline == 0) { stopOnRefusedPipeline(key); }
 	record(cache, key, pipeline);
 	return pipeline;

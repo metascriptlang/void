@@ -67,11 +67,18 @@ import { shaders } from "./shader";
 import { stop, stopOnMember } from "./stop";
 import {
 	WgPipelineImpl,
+	wgAskPipeline,
 	wgCreateComputePipeline,
 	wgCreatePipeline,
+	wgGiveUpPipeline,
+	wgPipelineAnswered,
+	wgPipelinesCompiling,
+	wgProcessors,
 	wgReleaseComputePipeline,
 	wgReleasePipeline,
+	wgTakePipeline,
 } from "./wgpu.h";
+import { mostCompiling, queuePipeline, startWaiting } from "../askedPipelines.ms";
 
 struct PipelineSlot {
 	shader: uint32;
@@ -81,16 +88,12 @@ struct PipelineSlot {
 
 export let pipelines: Vec<PipelineSlot> = [{}];
 
-// Pipelines are made at createRenderPipeline here, so no draw waits for one.
-export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int32 { return 0; }
+struct PipelineParts {
+	state: int32[];
+	depthBias: float64[2];
+}
 
-export function startAskedPipelines(): void {}
-
-export function renderPipelineWaits(_ticket: int32): boolean { return false; }
-
-export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
-	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
-	checkedRenderModule(shaders[s].compute != null);
+function partsOf(descriptor: GPURenderPipelineDescriptor): PipelineParts {
 	const state = new Array<int32>(PL_SIZE);
 	let depthBias: float64[2] = [0, 0];
 	const topology = primitiveTopology(descriptor.primitive.topology);
@@ -109,17 +112,59 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	state[PL_FRONT_FACE] = frontFace(descriptor.primitive.frontFace ?? "ccw") as int32;
 	state[PL_UNCLIPPED_DEPTH] = descriptor.primitive.unclippedDepth ? 1 : 0;
 	state[PL_SAMPLE_COUNT] = descriptor.multisample.count;
-	const native = wgCreatePipeline(
+	return { state: state, depthBias: depthBias };
+}
+
+function askNow(ticket: int32, descriptor: GPURenderPipelineDescriptor): void {
+	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
+	const parts = partsOf(descriptor);
+	wgAskPipeline(
 		shaders[s].vertex,
 		shaders[s].vertexEntry,
 		shaders[s].fragment,
 		shaders[s].fragmentEntry,
 		shaders[s].groupLayouts[GPU_UNIFORM_GROUP],
 		shaders[s].groupLayouts[GPU_RESOURCE_GROUP],
-		state[0],
-		depthBias[0],
+		parts.state[0],
+		parts.depthBias[0],
 		labelText(descriptor.label),
+		ticket,
 	);
+}
+
+export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
+	checkedRenderModule(shaders[shaderRecords.slotIndex(descriptor.vertex.module.id)].compute != null);
+	return queuePipeline(descriptor);
+}
+
+export function startAskedPipelines(): void {
+	const free = mostCompiling(wgProcessors()) - wgPipelinesCompiling();
+	startWaiting(free, askNow, (ticket) => { wgGiveUpPipeline(ticket); });
+}
+
+export function renderPipelineWaits(ticket: int32): boolean {
+	startAskedPipelines();
+	return wgPipelineAnswered(ticket) == 0;
+}
+
+export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
+	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
+	checkedRenderModule(shaders[s].compute != null);
+	let native: Ptr<WgPipelineImpl> = wgTakePipeline(descriptor.asked);
+	if (native == null) {
+		const parts = partsOf(descriptor);
+		native = wgCreatePipeline(
+			shaders[s].vertex,
+			shaders[s].vertexEntry,
+			shaders[s].fragment,
+			shaders[s].fragmentEntry,
+			shaders[s].groupLayouts[GPU_UNIFORM_GROUP],
+			shaders[s].groupLayouts[GPU_RESOURCE_GROUP],
+			parts.state[0],
+			parts.depthBias[0],
+			labelText(descriptor.label),
+		);
+	}
 	if (native == null) {
 		stop(`wgpuDeviceCreateRenderPipeline failed for ${labelOf(descriptor.label)}`);
 	}

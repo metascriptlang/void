@@ -28,6 +28,7 @@ import {
 } from "./device";
 import { Js, isNone, same } from "./native";
 import { dropPasses } from "./pass";
+import { dropAskedPipelines } from "./pipeline";
 import { dropCommands } from "./queue";
 import { stop, stopOnMember } from "./stop";
 import { reconfigureSurfaces } from "./surface";
@@ -95,6 +96,7 @@ async function openDevice(): Promise<void> {
 			console.log(`webgpu js: the WebGPU device was lost: ${message}`);
 			if (action == (DeviceLoss.Recover as int32)) {
 				loseDevice();
+				dropAskedPipelines();
 				onDeviceLost();
 			} else {
 				stop(

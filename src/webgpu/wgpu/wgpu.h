@@ -131,6 +131,25 @@ WgPipeline wgCreatePipeline(
 	const int32_t *state,
 	const double *depthBias,
 	const char *label);
+// Compiles what wgCreatePipeline(the same) would make while the page goes on. `ticket` counts up
+// from 1; once wgPipelineAnswered says 1 for it, wgTakePipeline gives the pipeline, or NULL where
+// it failed or is no longer kept.
+void wgAskPipeline(
+	WgModule vertex,
+	const char *vertexEntry,
+	WgModule fragment,
+	const char *fragmentEntry,
+	WgLayout uniformLayout,
+	WgLayout resourceLayout,
+	const int32_t *state,
+	const double *depthBias,
+	const char *label,
+	int32_t ticket);
+int32_t wgPipelinesCompiling(void);
+int32_t wgProcessors(void);
+int32_t wgPipelineAnswered(int32_t ticket);
+void wgGiveUpPipeline(int32_t ticket);
+WgPipeline wgTakePipeline(int32_t ticket);
 void wgReleasePipeline(WgPipeline pipeline);
 WgPipeline wgCreateComputePipeline(
 	WgModule module,

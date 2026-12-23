@@ -3,6 +3,7 @@
 #include <webgpu/webgpu.h>
 #include "wgpu.h"
 #include <emscripten.h>
+#include <emscripten/threading.h>
 
 #define MAX_ENTRIES 64
 #define MAX_BUFFERS 2
@@ -36,7 +37,10 @@ int32_t wgSetup(void *native) {
 	return 1;
 }
 
+static void forgetTickets(void);
+
 void wgShutdown(void) {
+	forgetTickets();
 	if (pass) wgpuRenderPassEncoderRelease(pass);
 	if (computePass) wgpuComputePassEncoderRelease(computePass);
 	if (commands) wgpuCommandBufferRelease(commands);
@@ -455,7 +459,68 @@ static WGPUPipelineLayout pipelineLayoutOf(WgLayout uniformLayout, WgLayout reso
 	return wgpuDeviceCreatePipelineLayout(device, &desc);
 }
 
-WgPipeline wgCreatePipeline(
+enum { TICKET_SLOTS = 256 };
+
+// The newest ticket answered in each slot, with its pipeline until wgTakePipeline hands it over.
+// A ticket whose slot a later one covers reads as answered without a pipeline.
+static struct { int32_t ticket; WGPURenderPipeline pipeline; } asked[TICKET_SLOTS];
+static int32_t compiling;
+static uintptr_t askedDevice;
+
+static void answerTicket(int32_t ticket, WGPURenderPipeline pipeline) {
+	int32_t slot = ticket % TICKET_SLOTS;
+	if (asked[slot].ticket > ticket) {
+		if (pipeline) wgpuRenderPipelineRelease(pipeline);
+		return;
+	}
+	if (asked[slot].pipeline) wgpuRenderPipelineRelease(asked[slot].pipeline);
+	asked[slot].ticket = ticket;
+	asked[slot].pipeline = pipeline;
+}
+
+static void forgetTickets(void) {
+	for (int32_t i = 0; i < TICKET_SLOTS; i++) {
+		if (asked[i].pipeline) wgpuRenderPipelineRelease(asked[i].pipeline);
+		asked[i].pipeline = NULL;
+	}
+	compiling = 0;
+	askedDevice++;
+}
+
+static void onPipelineCompiled(
+	WGPUCreatePipelineAsyncStatus status,
+	WGPURenderPipeline pipeline,
+	WGPUStringView message,
+	void *ticket,
+	void *askingDevice) {
+	(void)status;
+	(void)message;
+	if ((uintptr_t)askingDevice != askedDevice) {
+		if (pipeline) wgpuRenderPipelineRelease(pipeline);
+		return;
+	}
+	compiling--;
+	answerTicket((int32_t)(intptr_t)ticket, pipeline);
+}
+
+int32_t wgPipelinesCompiling(void) { return compiling; }
+
+int32_t wgProcessors(void) { return emscripten_num_logical_cores(); }
+
+int32_t wgPipelineAnswered(int32_t ticket) { return asked[ticket % TICKET_SLOTS].ticket >= ticket; }
+
+void wgGiveUpPipeline(int32_t ticket) { answerTicket(ticket, NULL); }
+
+WgPipeline wgTakePipeline(int32_t ticket) {
+	int32_t slot = ticket % TICKET_SLOTS;
+	if (ticket == 0 || asked[slot].ticket != ticket) return NULL;
+	WGPURenderPipeline pipeline = asked[slot].pipeline;
+	asked[slot].pipeline = NULL;
+	return (WgPipeline)pipeline;
+}
+
+// With a ticket above 0 the browser compiles the pipeline and answers later, and this returns NULL.
+static WGPURenderPipeline createPipeline(
 	WgModule vertex,
 	const char *vertexEntry,
 	WgModule fragment,
@@ -464,7 +529,8 @@ WgPipeline wgCreatePipeline(
 	WgLayout resourceLayout,
 	const int32_t *state,
 	const double *depthBias,
-	const char *label) {
+	const char *label,
+	int32_t ticket) {
 	WGPUPipelineLayout layout = pipelineLayoutOf(uniformLayout, resourceLayout, label);
 	WGPURenderPipeline pipeline = NULL;
 	if (layout) {
@@ -542,10 +608,49 @@ WgPipeline wgCreatePipeline(
 			fragmentState.targets = colorTargets;
 			desc.fragment = &fragmentState;
 		}
-		pipeline = wgpuDeviceCreateRenderPipeline(device, &desc);
+		if (ticket > 0) {
+			WGPUCreateRenderPipelineAsyncCallbackInfo answer = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+			answer.mode = WGPUCallbackMode_AllowSpontaneous;
+			answer.callback = onPipelineCompiled;
+			answer.userdata1 = (void *)(intptr_t)ticket;
+			answer.userdata2 = (void *)askedDevice;
+			compiling++;
+			wgpuDeviceCreateRenderPipelineAsync(device, &desc, answer);
+		} else {
+			pipeline = wgpuDeviceCreateRenderPipeline(device, &desc);
+		}
 		wgpuPipelineLayoutRelease(layout);
+	} else if (ticket > 0) {
+		answerTicket(ticket, NULL);
 	}
-	return (WgPipeline)pipeline;
+	return pipeline;
+}
+
+WgPipeline wgCreatePipeline(
+	WgModule vertex,
+	const char *vertexEntry,
+	WgModule fragment,
+	const char *fragmentEntry,
+	WgLayout uniformLayout,
+	WgLayout resourceLayout,
+	const int32_t *state,
+	const double *depthBias,
+	const char *label) {
+	return (WgPipeline)createPipeline(vertex, vertexEntry, fragment, fragmentEntry, uniformLayout, resourceLayout, state, depthBias, label, 0);
+}
+
+void wgAskPipeline(
+	WgModule vertex,
+	const char *vertexEntry,
+	WgModule fragment,
+	const char *fragmentEntry,
+	WgLayout uniformLayout,
+	WgLayout resourceLayout,
+	const int32_t *state,
+	const double *depthBias,
+	const char *label,
+	int32_t ticket) {
+	createPipeline(vertex, vertexEntry, fragment, fragmentEntry, uniformLayout, resourceLayout, state, depthBias, label, ticket);
 }
 
 void wgReleasePipeline(WgPipeline pipeline) {
