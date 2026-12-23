@@ -20,7 +20,7 @@ import { readFile, writeFile, ensureDir } from "std/fs";
 import { env } from "std/process";
 import { GLYPH_GUTTER, GLYPH_PAGE_SIZE, dispose, release } from "../../src/void2d/glyphAtlas";
 import { add } from "../../src/void2d/scene";
-import { NodeRef, Scene2D, TileCell } from "../../src/void2d/node";
+import { NodeRef, Scene2D, TextHighlight, TileCell } from "../../src/void2d/node";
 import { sync, draw } from "../../src/void2d/render";
 import {
 	begin2d,
@@ -1621,6 +1621,58 @@ function selectedSpans(root: NodeRef, w: float32, h: float32): Vec<float32> {
 	}
 	frameEnd();
 	return spans;
+}
+
+test "a highlight draws what a selection of its range and colour draws" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const text = s.add(s.label("abcdef\nab\nabcdefgh", 16.0, rgba(0.9, 0.9, 0.9, 1.0)));
+	const color = rgba(0.3, 0.5, 0.9, 0.5);
+	const bare = recordedInstances(s.refOf(s.root), 200.0, 80.0);
+	text.setSelectionRange({ start: 2, length: 14 }, color);
+	const selected = recordedInstances(s.refOf(s.root), 200.0, 80.0);
+	text.setSelectionRange({ start: 0, length: 0 }, color);
+	text.setHighlights([{ start: 2, length: 14, color: color }]);
+	const lit = recordedInstances(s.refOf(s.root), 200.0, 80.0);
+	assert (selected.length as int32) == (bare.length as int32) + 3 * UI_WORDS;
+	assert (lit.length as int32) == (selected.length as int32);
+	for (let i = 0; i < (lit.length as int32); i++) { assert lit[i] == selected[i]; }
+	const none: TextHighlight[] = [];
+	text.setHighlights(none);
+	assert (recordedInstances(s.refOf(s.root), 200.0, 80.0).length as int32) == (bare.length as int32);
+}
+
+test "highlights lie in their order under the selection, each joined to its own rows alone" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const text = s.add(s.label("abcdef\nabcdef\nabcdef", 16.0, rgba(0.9, 0.9, 0.9, 1.0)));
+	const found = rgba(1.0, 1.0, 0.0, 1.0);
+	const peer = rgba(0.0, 1.0, 0.0, 1.0);
+	const own = rgba(0.0, 0.0, 1.0, 1.0);
+	text.setSelectionRange({ start: 8, length: 3 }, own);
+	text.setHighlights([
+		{ start: 0, length: 2, color: found }, { start: 9, length: 7, color: peer },
+		{ start: 14, length: 2, color: found },
+	]);
+	setSceneSmooth(true);
+	begin2d(200.0, 80.0, 1.0);
+	s.refOf(s.root).sync(identity2d(), true);
+	s.refOf(s.root).draw(1.0, 200.0, 80.0);
+	finishRecording();
+	let fills: Vec<uint32> = new Array(0);
+	let joins: Vec<boolean> = new Array(0);
+	for (let i = 0; i < uiInstanceCount(); i++) {
+		if (uiInstanceField(i, WORD_UI_PARAMS0) != (InstanceMode.Selection as int32) as float32) {
+			continue;
+		}
+		fills.push(uiInstanceWord(i, WORD_UI_COLOR_FILL));
+		joins.push(uiInstanceField(i, WORD_UI_PARAMS1 + 1) > 0.0);
+		joins.push(uiInstanceField(i, WORD_UI_PARAMS1 + 3) > 0.0);
+	}
+	frameEnd();
+	assert (fills.length as int32) == 5;
+	assert fills[1] == fills[2] && fills[0] == fills[3];
+	assert fills[0] != fills[1] && fills[4] != fills[0] && fills[4] != fills[1];
+	const joined: boolean[] = [false, false, false, true, true, false, false, false, false, false];
+	for (let k = 0; k < 10; k++) { assert joins[k] == joined[k]; }
 }
 
 test "a selection across a wrap with no separator lights only the text it covers" {

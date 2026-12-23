@@ -130,6 +130,7 @@ import {
 	markGlyphPageDrawn,
 	labelTexts,
 	LabelText,
+	HighlightSpan,
 	PlacedGlyph,
 	PlacedLine,
 	LineEmitKey,
@@ -236,7 +237,7 @@ function placedBounds(t: Tile, w: float32, h: float32): Bounds2D {
 function showsEditing(s: Scene2D, i: int32): boolean {
 	if (s.payloads[i] == NO_LABEL_TEXT) { return false; }
 	const text: LabelText = labelTexts[s.payloads[i]];
-	return text.selectionLength > 0 || text.cursorIndex != NO_CURSOR;
+	return text.highlighted() || text.cursorIndex != NO_CURSOR;
 }
 
 function tileOffsetX(t: Tile, width: float32): float32 {
@@ -716,52 +717,53 @@ function emitDecorations(
 	}
 }
 
-function neighbourSpan(
-	this text: LabelText, row: int32, x0: float32, x1: float32,
-): [float32, float32] {
-	if (row < 0 || row >= (text.layout.lines.length as int32)) { return [0.0, -1.0]; }
-	let best: [float32, float32] = [0.0, -1.0];
+const NO_SPAN: [float32, float32] = [0.0, -1.0];
+
+// The span of the same highlight on the row above (`step` -1) or below (1) that shares the most
+// of span `k`'s width.
+function neighbourSpan(this text: LabelText, k: int32, step: int32): [float32, float32] {
+	const own: HighlightSpan = text.highlightSpans[k];
+	let best: [float32, float32] = NO_SPAN;
 	let reach: float32 = -1e30;
-	for (let s = text.selectionRowFirst[row]; s < text.selectionRowFirst[row + 1]; s += 2) {
-		const lo: float32 = text.selectionSpans[s];
-		const hi: float32 = text.selectionSpans[s + 1];
-		const overlap: float32 = Math.min(hi, x1) - Math.max(lo, x0);
-		if (overlap > reach) {
+	for (let n: int32 = k + step; n >= 0 && n < (text.highlightSpans.length as int32); n += step) {
+		const span: HighlightSpan = text.highlightSpans[n];
+		if (span.highlight != own.highlight || Math.abs(span.row - own.row) > 1) { break; }
+		if (span.row == own.row) { continue; }
+		const overlap: float32 = Math.min(span.x1, own.x1) - Math.max(span.x0, own.x0);
+		if (overlap > reach || (step < 0 && overlap == reach)) {
 			reach = overlap;
-			best = [lo, hi];
+			best = [span.x0, span.x1];
 		}
 	}
 	return best;
 }
 
 // Makepad's selection (draw_selection.rs:5-113): a quad per row carrying its neighbours' x and
-// width; the fragment shader joins them with Zed's corners (selectionDistance).
-function emitSelection(blend: BlendMode, text: LabelText, world: Transform2D, na: float32): void {
-	const fill: Color = text.selectionColor.faded(na);
-	for (let li = 0; li < (text.layout.lines.length as int32); li++) {
-		for (let s = text.selectionRowFirst[li]; s < text.selectionRowFirst[li + 1]; s += 2) {
-			const x0: float32 = text.selectionSpans[s];
-			const x1: float32 = text.selectionSpans[s + 1];
-			if (x1 <= x0) { continue; }
-			const [p0, p1] = text.neighbourSpan(li - 1, x0, x1);
-			const [q0, q1] = text.neighbourSpan(li + 1, x0, x1);
-			const line: LineBox = text.layout.lines[li];
-			const w: float32 = x1 - x0;
-			const leading: float32 = text.style.lineSpacing * 0.5;
-			const h: float32 = line.height + text.style.lineSpacing;
-			const origin = vec2(x0 - SELECTION_MARGIN, line.top - leading) * world;
-			drawUiInstance(sharedGlyphView(), blend, {
-				...uiInstance(
-					InstanceMode.Selection, world, origin.x, origin.y, w + SELECTION_MARGIN * 2.0, h,
-					fill,
-				),
-				borders: [w * 0.5, h * 0.5, SELECTION_RADIUS, 0.0],
-				params1: [
-					p1 > p0 ? p0 - x0 : 0.0, p1 > p0 ? p1 - p0 : 0.0,
-					q1 > q0 ? q0 - x0 : 0.0, q1 > q0 ? q1 - q0 : 0.0,
-				],
-			});
-		}
+// width; the fragment shader joins them with Zed's corners (selectionDistance). Highlights are
+// drawn in the order given, the selection over them.
+function emitHighlights(blend: BlendMode, text: LabelText, world: Transform2D, na: float32): void {
+	const leading: float32 = text.style.lineSpacing * 0.5;
+	for (let k: int32 = 0; k < (text.highlightSpans.length as int32); k++) {
+		const span: HighlightSpan = text.highlightSpans[k];
+		const x0: float32 = span.x0;
+		if (span.x1 <= x0) { continue; }
+		const [p0, p1] = text.neighbourSpan(k, -1);
+		const [q0, q1] = text.neighbourSpan(k, 1);
+		const line: LineBox = text.layout.lines[span.row];
+		const w: float32 = span.x1 - x0;
+		const h: float32 = line.height + text.style.lineSpacing;
+		const origin = vec2(x0 - SELECTION_MARGIN, line.top - leading) * world;
+		drawUiInstance(sharedGlyphView(), blend, {
+			...uiInstance(
+				InstanceMode.Selection, world, origin.x, origin.y, w + SELECTION_MARGIN * 2.0, h,
+				text.highlightColor(span.highlight).faded(na),
+			),
+			borders: [w * 0.5, h * 0.5, SELECTION_RADIUS, 0.0],
+			params1: [
+				p1 > p0 ? p0 - x0 : 0.0, p1 > p0 ? p1 - p0 : 0.0,
+				q1 > q0 ? q0 - x0 : 0.0, q1 > q0 ? q1 - q0 : 0.0,
+			],
+		});
 	}
 }
 
@@ -915,12 +917,12 @@ function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, na: flo
 	};
 	const text = placeLabel(payload, designWorld, scale * fold);
 	if (text.placementRetryable) { s.retry.push(i); }
-	const editing: boolean = (text.runs.length as int32) > 0 || text.selectionLength > 0 ||
+	const editing: boolean = (text.runs.length as int32) > 0 || text.highlighted() ||
 		text.cursorIndex != NO_CURSOR;
 	const instanced: boolean = uiInstancingAvailable() || editing;
 	const styled: boolean = (text.runs.length as int32) > 0;
 	if (styled) { emitDecorations(blend, text, world, na, true); }
-	if (text.selectionLength > 0) { emitSelection(blend, text, world, na); }
+	if (text.highlighted()) { emitHighlights(blend, text, world, na); }
 	const originX: float32 = Math.floor(world.tx * scale) as float32;
 	const originY: float32 = Math.floor(world.ty * scale) as float32;
 	const exact: boolean = text.regime == TextRegime.PixelExact;

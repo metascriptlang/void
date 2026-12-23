@@ -58,6 +58,8 @@ import {
 	setLabelConstraintWidths,
 	labelLines,
 	setLabelSelection,
+	setLabelHighlights,
+	TextHighlight,
 	setLabelCursor,
 	setLabelBlinkTime,
 	setLabelOutline,
@@ -2118,6 +2120,8 @@ export function setWordBreak(this n: NodeRef, on: boolean): NodeRef {
 	return n;
 }
 
+export { TextHighlight } from "./labelText";
+
 // h2d's TextInput.selectionRange; a length of 0 clears it.
 export struct SelectionRange {
 	start: int32;
@@ -2127,6 +2131,15 @@ export struct SelectionRange {
 export function setSelectionRange(this n: NodeRef, range: SelectionRange, color: Color): NodeRef {
 	const i: int32 = n.labelRow("setSelectionRange");
 	setLabelSelection(n.scene.payloads[i], range.start, range.length, color);
+	n.scene.markChanged(i, Changed.Text);
+	return n;
+}
+
+// Ranges filled behind the text and under the selection, in the order given, each joined across its
+// rows as the selection is: search results, other people's selections. An empty list clears them.
+export function setHighlights(this n: NodeRef, highlights: Readonly<Span<TextHighlight>>): NodeRef {
+	const i: int32 = n.labelRow("setHighlights");
+	setLabelHighlights(n.scene.payloads[i], highlights);
 	n.scene.markChanged(i, Changed.Text);
 	return n;
 }

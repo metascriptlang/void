@@ -35,8 +35,10 @@ function spansOf(n: NodeRef, row: int32): Vec<float32> {
 	n.textWidth();
 	const entry = labelTexts[payloadOf(n)];
 	let out: Vec<float32> = new Array(0);
-	for (let s = entry.selectionRowFirst[row]; s < entry.selectionRowFirst[row + 1]; s++) {
-		out.push(entry.selectionSpans[s]);
+	for (const span of entry.highlightSpans) {
+		if (span.row != row) { continue; }
+		out.push(span.x0);
+		out.push(span.x1);
 	}
 	return out;
 }

@@ -170,6 +170,21 @@ export struct Decoration {
 	cell: float32;
 }
 
+export struct TextHighlight {
+	start: int32;
+	length: int32;
+	color: Color;
+}
+
+// What one row shows of a highlight; `highlight` past the last one is the selection. Kept in
+// highlight order, then row order.
+export struct HighlightSpan {
+	highlight: int32;
+	row: int32;
+	x0: float32;
+	x1: float32;
+}
+
 export interface LabelText {
 	text: string;
 	stale: boolean;
@@ -196,9 +211,8 @@ export interface LabelText {
 	shapingBreaks: Vec<int32>;
 	cellWidths: Vec<uint8>;
 	constraintWidths: Vec<uint8>;
-	selectionStart: int32;
-	selectionLength: int32;
-	selectionColor: Color;
+	highlights: Vec<TextHighlight>;
+	selection: TextHighlight;
 	cursorIndex: int32;
 	cursorAffinity: WrapAffinity;
 	cursorColor: Color;
@@ -206,8 +220,7 @@ export interface LabelText {
 	blinkClock: float32;
 	rowsXMax: float32;
 	selectionStale: boolean;
-	selectionSpans: Vec<float32>;
-	selectionRowFirst: Vec<int32>;
+	highlightSpans: Vec<HighlightSpan>;
 	cursorX: float32;
 	outlineWidth: float32;
 	outlineColor: Color;
@@ -321,9 +334,8 @@ export function allocateLabelText(): int32 {
 		shapingBreaks: new Array(0),
 		cellWidths: new Array(0),
 		constraintWidths: new Array(0),
-		selectionStart: 0,
-		selectionLength: 0,
-		selectionColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+		highlights: new Array(0),
+		selection: { start: 0, length: 0, color: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } },
 		cursorIndex: NO_CURSOR,
 		cursorAffinity: WrapAffinity.Upstream,
 		cursorColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
@@ -331,8 +343,7 @@ export function allocateLabelText(): int32 {
 		blinkClock: 0.0,
 		rowsXMax: 0.0,
 		selectionStale: true,
-		selectionSpans: new Array(0),
-		selectionRowFirst: new Array(0),
+		highlightSpans: new Array(0),
 		cursorX: 0.0,
 		outlineWidth: 0.0,
 		outlineColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
@@ -656,10 +667,24 @@ export function labelLines(index: int32): LineOptions {
 }
 
 export function setLabelSelection(index: int32, start: int32, length: int32, color: Color): void {
-	labelTexts[index].selectionStart = start;
-	labelTexts[index].selectionLength = length;
-	labelTexts[index].selectionColor = color;
+	labelTexts[index].selection = { start: start, length: length, color: color };
 	labelTexts[index].selectionStale = true;
+}
+
+export function setLabelHighlights(index: int32, highlights: Readonly<Span<TextHighlight>>): void {
+	labelTexts[index].highlights = [...highlights];
+	labelTexts[index].selectionStale = true;
+}
+
+// Whether the label draws a highlight or a selection.
+export function highlighted(this entry: LabelText): boolean {
+	return entry.selection.length > 0 || (entry.highlights.length as int32) > 0;
+}
+
+export function highlightColor(this entry: LabelText, highlight: int32): Color {
+	return highlight < (entry.highlights.length as int32)
+		? entry.highlights[highlight].color
+		: entry.selection.color;
 }
 
 export const EMPTY_ROW_WIDTH: float32 = 4.0;
@@ -693,46 +718,61 @@ function xOnRow(this layout: TextLayout, li: int32, index: int32): float32 {
 	return layout.rowEnd(li);
 }
 
-function rowSpans(entry: LabelText, li: int32, ref out: Vec<float32>): void {
+function rowSpans(
+	entry: LabelText, li: int32, start: int32, end: int32, highlight: int32,
+	ref out: Vec<HighlightSpan>,
+): void {
 	const count: int32 = entry.layout.lines.length as int32;
-	const start: int32 = entry.selectionStart;
-	const end: int32 = start + entry.selectionLength;
 	const line: LineBox = entry.layout.lines[li];
 	const owned: int32 = li + 1 < count ? entry.layout.lines[li + 1].indexStart : line.indexEnd;
-	if (end <= line.indexStart || start >= owned || entry.selectionLength <= 0) { return; }
+	if (end <= line.indexStart || start >= owned) { return; }
 	const tails: boolean = end > line.indexEnd && owned > line.indexEnd;
 	if (entry.layout.lineIsBidi(li)) {
 		const gap: float32 = entry.style.letterSpacing + SPAN_GAP;
 		const tail: float32 = tails ? EMPTY_ROW_WIDTH : 0.0;
-		const spans = entry.layout.selectedExtents(li, start, end, gap, tail);
-		for (const edge of spans) { out.push(edge); }
+		const edges = entry.layout.selectedExtents(li, start, end, gap, tail);
+		for (let k: int32 = 0; k + 1 < (edges.length as int32); k += 2) {
+			out.push({ highlight: highlight, row: li, x0: edges[k], x1: edges[k + 1] });
+		}
 		return;
 	}
 	const lineEnd: float32 = entry.layout.rowEnd(li);
 	const x0: float32 = start <= line.indexStart ? line.x : entry.layout.xOnRow(li, start);
 	let x1: float32 = end >= line.indexEnd ? lineEnd : entry.layout.xOnRow(li, end);
 	if (tails) { x1 = x1 + EMPTY_ROW_WIDTH; }
-	if (x1 > x0) {
-		out.push(x0);
-		out.push(x1);
+	if (x1 > x0) { out.push({ highlight: highlight, row: li, x0: x0, x1: x1 }); }
+}
+
+function firstRowPast(layout: TextLayout, index: int32): int32 {
+	let lo: int32 = 0;
+	let hi: int32 = layout.lines.length as int32;
+	while (lo < hi) {
+		const mid: int32 = (lo + hi) >> 1;
+		if (layout.lines[mid].indexStart <= index) { lo = mid + 1; } else { hi = mid; }
+	}
+	return lo;
+}
+
+function spansOf(
+	entry: LabelText, range: TextHighlight, highlight: int32, ref out: Vec<HighlightSpan>,
+): void {
+	if (range.length <= 0) { return; }
+	const end: int32 = range.start + range.length;
+	const past: int32 = firstRowPast(entry.layout, end - 1);
+	for (let li: int32 = Math.max(0, firstRowPast(entry.layout, range.start) - 1); li < past; li++) {
+		rowSpans(entry, li, range.start, end, highlight, out);
 	}
 }
 
 export function refreshSelection(entry: LabelText): void {
 	if (!entry.selectionStale) { return; }
 	entry.selectionStale = false;
-	let spans: Vec<float32> = new Array(0);
-	let first: Vec<int32> = new Array(0);
 	const rows: int32 = entry.layout.lines.length as int32;
-	if (entry.selectionLength > 0) {
-		for (let li = 0; li < rows; li++) {
-			first.push(spans.length as int32);
-			rowSpans(entry, li, spans);
-		}
-	}
-	first.push(spans.length as int32);
-	entry.selectionSpans = spans;
-	entry.selectionRowFirst = first;
+	const count: int32 = entry.highlights.length as int32;
+	let spans: Vec<HighlightSpan> = new Array(0);
+	for (let h: int32 = 0; h < count; h++) { spansOf(entry, entry.highlights[h], h, spans); }
+	spansOf(entry, entry.selection, count, spans);
+	entry.highlightSpans = spans;
 	entry.cursorX = entry.cursorIndex == NO_CURSOR || rows == 0
 		? 0.0
 		: entry.layout.xForIndex(entry.cursorIndex, entry.cursorAffinity);
