@@ -1,4 +1,4 @@
-import { Str } from "../text";
+import { Str, isDigit } from "../text";
 import {
 	SVG_REFUSED,
 	Scan,
@@ -14,13 +14,12 @@ import { OPACITY_IN_STYLE_RULE, isLetter, checkDeclarations } from "./property";
 
 function isClassSelector(x: Str): boolean {
 	const length = x.e - x.s;
-	if (length < 2 || x.b[x.s] != 46) {
+	if (length < 2 || x.b[x.s] != ".".code) {
 		return false;
 	}
 	for (let i: int32 = 1; i < length; i++) {
 		const c = x.b[x.s + i] as int32;
-		const ok = isLetter(c) || (c >= 48 && c <= 57) || c == 95 || c == 45;
-		if (!ok) {
+		if (!isLetter(c) && !isDigit(c) && c != "_".code && c != "-".code) {
 			return false;
 		}
 	}
@@ -31,7 +30,7 @@ function checkSelectors(sc: Scan, from: int32, to: int32): int32 {
 	let i = from;
 	while (i <= to) {
 		let end = i;
-		while (end < to && sc.bytes[end] != 44) {
+		while (end < to && sc.bytes[end] != ",".code) {
 			end += 1;
 		}
 		const part = trim({ b: sc.bytes, s: i, e: end });
@@ -70,7 +69,7 @@ export function checkStyleElement(sc: Scan, from: int32, to: int32): int32 {
 		if (startsAt(sc, i, to, "<![CDATA[")) {
 			return refuse(sc, SVG_REFUSED, "css in a CDATA section", emptyAt(sc), "");
 		}
-		if (sc.bytes[i] == 64) {
+		if (sc.bytes[i] == "@".code) {
 			return refuse(
 				sc,
 				SVG_REFUSED,
@@ -80,7 +79,7 @@ export function checkStyleElement(sc: Scan, from: int32, to: int32): int32 {
 			);
 		}
 		let open = i;
-		while (open < to && sc.bytes[open] != 123) {
+		while (open < to && sc.bytes[open] != "{".code) {
 			open += 1;
 		}
 		if (open == to) {
@@ -91,7 +90,7 @@ export function checkStyleElement(sc: Scan, from: int32, to: int32): int32 {
 			return code;
 		}
 		let close = open + 1;
-		while (close < to && sc.bytes[close] != 125) {
+		while (close < to && sc.bytes[close] != "}".code) {
 			close += 1;
 		}
 		if (close == to) {

@@ -100,21 +100,25 @@ function content(p: Parser, s: Str): void {
 	while (s.ch(at) != 0) {
 		const staged: StyleDecl[] = [];
 		const selectors: Str[] = [];
-		while (s.ch(at) != 0 && s.ch(at) != 123) {
-			while (s.ch(at) != 0 && (isSpace(s.ch(at)) || s.ch(at) == 44)) {
+		while (s.ch(at) != 0 && s.ch(at) != "{".code) {
+			while (s.ch(at) != 0 && (isSpace(s.ch(at)) || s.ch(at) == ",".code)) {
 				at += 1;
 			}
-			if (s.ch(at) == 0 || s.ch(at) == 123) {
+			if (s.ch(at) == 0 || s.ch(at) == "{".code) {
 				break;
 			}
 			const selStart = at;
 			while (
-				s.ch(at) != 0 && !isSpace(s.ch(at)) && s.ch(at) != 44 && s.ch(at) != 123
+				s.ch(at) != 0 &&
+				!isSpace(s.ch(at)) &&
+				s.ch(at) != ",".code &&
+				s.ch(at) != "{".code
 			) {
 				at += 1;
 			}
 			const selEnd = at;
-			if (s.ch(selStart) != 46 || (selectors.length as int32) >= MAX_CLASSES) {
+			const full = (selectors.length as int32) >= MAX_CLASSES;
+			if (s.ch(selStart) != ".".code || full) {
 				continue;
 			}
 			selectors.push(s.sub(selStart + 1, selEnd));
@@ -124,7 +128,7 @@ function content(p: Parser, s: Str): void {
 		}
 		at += 1;
 		const propsStart = at;
-		while (s.ch(at) != 0 && s.ch(at) != 125) {
+		while (s.ch(at) != 0 && s.ch(at) != "}".code) {
 			at += 1;
 		}
 		const properties = s.sub(propsStart, at);
@@ -144,13 +148,13 @@ function parseElement(p: Parser, text: Str): void {
 	while (text.ch(at) != 0 && isSpace(text.ch(at))) {
 		at += 1;
 	}
-	if (text.ch(at) == 47) {
+	if (text.ch(at) == "/".code) {
 		at += 1;
 		end = true;
 	} else {
 		start = true;
 	}
-	if (text.ch(at) == 0 || text.ch(at) == 63 || text.ch(at) == 33) {
+	if (text.ch(at) == 0 || text.ch(at) == "?".code || text.ch(at) == "!".code) {
 		return;
 	}
 	const nameStart = at;
@@ -171,19 +175,23 @@ function parseElement(p: Parser, text: Str): void {
 		if (text.ch(at) == 0) {
 			break;
 		}
-		if (text.ch(at) == 47) {
+		if (text.ch(at) == "/".code) {
 			end = true;
 			break;
 		}
 		const attrStart = at;
-		while (text.ch(at) != 0 && !isSpace(text.ch(at)) && text.ch(at) != 61) {
+		while (
+			text.ch(at) != 0 && !isSpace(text.ch(at)) && text.ch(at) != "=".code
+		) {
 			at += 1;
 		}
 		const attrName = text.sub(attrStart, at);
 		if (text.ch(at) != 0) {
 			at += 1;
 		}
-		while (text.ch(at) != 0 && text.ch(at) != 34 && text.ch(at) != 39) {
+		while (
+			text.ch(at) != 0 && text.ch(at) != "\"".code && text.ch(at) != "'".code
+		) {
 			at += 1;
 		}
 		if (text.ch(at) == 0) {
@@ -217,7 +225,7 @@ export function parseXml(p: Parser, length: int32): void {
 	let inTag = false;
 	while (s < length) {
 		const c = input[s] as int32;
-		if (c == 60 && !inTag) {
+		if (c == "<".code && !inTag) {
 			let from = mark;
 			while (from < s && isSpace(input[from] as int32)) {
 				from += 1;
@@ -228,7 +236,7 @@ export function parseXml(p: Parser, length: int32): void {
 			s += 1;
 			mark = s;
 			inTag = true;
-		} else if (c == 62 && inTag) {
+		} else if (c == ">".code && inTag) {
 			parseElement(p, { b: input, s: mark, e: s });
 			s += 1;
 			mark = s;

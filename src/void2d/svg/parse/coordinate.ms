@@ -48,31 +48,31 @@ export function convertToPixels(
 function parseUnits(x: Str, at: int32): int32 {
 	const a = x.ch(at);
 	const b = x.ch(at + 1);
-	if (a == 112 && b == 120) {
+	if (a == "p".code && b == "x".code) {
 		return UNITS_PX;
 	}
-	if (a == 112 && b == 116) {
+	if (a == "p".code && b == "t".code) {
 		return UNITS_PT;
 	}
-	if (a == 112 && b == 99) {
+	if (a == "p".code && b == "c".code) {
 		return UNITS_PC;
 	}
-	if (a == 109 && b == 109) {
+	if (a == "m".code && b == "m".code) {
 		return UNITS_MM;
 	}
-	if (a == 99 && b == 109) {
+	if (a == "c".code && b == "m".code) {
 		return UNITS_CM;
 	}
-	if (a == 105 && b == 110) {
+	if (a == "i".code && b == "n".code) {
 		return UNITS_IN;
 	}
-	if (a == 37) {
+	if (a == "%".code) {
 		return UNITS_PERCENT;
 	}
-	if (a == 101 && b == 109) {
+	if (a == "e".code && b == "m".code) {
 		return UNITS_EM;
 	}
-	if (a == 101 && b == 120) {
+	if (a == "e".code && b == "x".code) {
 		return UNITS_EX;
 	}
 	return UNITS_USER;
@@ -81,10 +81,10 @@ function parseUnits(x: Str, at: int32): int32 {
 export function isCoordinate(x: Str): boolean {
 	let at: int32 = 0;
 	const c = x.ch(0);
-	if (c == 45 || c == 43) {
+	if (c == "-".code || c == "+".code) {
 		at = 1;
 	}
-	return isDigit(x.ch(at)) || x.ch(at) == 46;
+	return isDigit(x.ch(at)) || x.ch(at) == ".".code;
 }
 
 export function parseCoordinateRaw(x: Str): Coord {

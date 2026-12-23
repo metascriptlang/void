@@ -29,14 +29,14 @@ function parseTransformArgs(
 ): int32 {
 	na[0] = 0;
 	let ptr: int32 = 0;
-	while (x.ch(ptr) != 0 && x.ch(ptr) != 40) {
+	while (x.ch(ptr) != 0 && x.ch(ptr) != "(".code) {
 		ptr += 1;
 	}
 	if (x.ch(ptr) == 0) {
 		return 1;
 	}
 	let end = ptr;
-	while (x.ch(end) != 0 && x.ch(end) != 41) {
+	while (x.ch(end) != 0 && x.ch(end) != ")".code) {
 		end += 1;
 	}
 	if (x.ch(end) == 0) {
@@ -44,7 +44,7 @@ function parseTransformArgs(
 	}
 	while (ptr < end) {
 		const c = x.ch(ptr);
-		if (c == 45 || c == 43 || c == 46 || isDigit(c)) {
+		if (c == "-".code || c == "+".code || c == ".".code || isDigit(c)) {
 			if (na[0] >= maxNa) {
 				return 0;
 			}

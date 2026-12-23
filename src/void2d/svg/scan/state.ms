@@ -3,6 +3,7 @@ import { Str, eq } from "../text";
 export const SVG_NOT_SVG: int32 = -1;
 export const SVG_REFUSED: int32 = -2;
 export const NAME_SHOWN: int32 = 48;
+const FORM_FEED: int32 = 12;
 const LOWER_LETTERS: string = "abcdefghijklmnopqrstuvwxyz";
 
 export class Scan {
@@ -19,7 +20,8 @@ export class Scan {
 
 // isSpace of svgMask.c: the five characters, not \v and not the terminator.
 export function isBlank(c: int32): boolean {
-	return c == 32 || c == 9 || c == 10 || c == 13 || c == 12;
+	return c == " ".code || c == "\t".code || c == "\n".code ||
+		c == "\r".code || c == FORM_FEED;
 }
 
 function isContinuation(c: int32): boolean {
@@ -47,7 +49,8 @@ function shown(sc: Scan, name: Str): string {
 		const c = name.b[i] as int32;
 		if (c != (sc.bytes[i] as int32)) {
 			out += sc.text.byteSlice(run, i);
-			out += LOWER_LETTERS.byteSlice(c - 97, c - 96);
+			const letter = c - "a".code;
+			out += LOWER_LETTERS.byteSlice(letter, letter + 1);
 			run = i + 1;
 		}
 	}

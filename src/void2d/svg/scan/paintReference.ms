@@ -26,11 +26,11 @@ export function notePaintReference(sc: Scan, value: Str): void {
 		return;
 	}
 	let s = v.s + 4;
-	if (s < v.e && v.b[s] == 35) {
+	if (s < v.e && v.b[s] == "#".code) {
 		s += 1;
 	}
 	let end = s;
-	while (end < v.e && v.b[end] != 41) {
+	while (end < v.e && v.b[end] != ")".code) {
 		end += 1;
 	}
 	addSpan(sc.paintRefs, { b: v.b, s: s, e: end });

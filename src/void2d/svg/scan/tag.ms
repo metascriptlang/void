@@ -40,7 +40,12 @@ export function scanTag(sc: Scan, cursor: int32[]): int32 {
 	const length = sc.length;
 	let i = cursor[0] + 1;
 	const nameStart = i;
-	while (i < length && !isBlank(s[i] as int32) && s[i] != 47 && s[i] != 62) {
+	while (
+		i < length &&
+		!isBlank(s[i] as int32) &&
+		s[i] != "/".code &&
+		s[i] != ">".code
+	) {
 		i += 1;
 	}
 	const name: Str = { b: s, s: nameStart, e: i };
@@ -74,11 +79,11 @@ export function scanTag(sc: Scan, cursor: int32[]): int32 {
 		if (i >= length) {
 			return notSvg(sc, "an unterminated tag");
 		}
-		if (s[i] == 62) {
+		if (s[i] == ">".code) {
 			i += 1;
 			break;
 		}
-		if (s[i] == 47 && i + 1 < length && s[i + 1] == 62) {
+		if (s[i] == "/".code && i + 1 < length && s[i + 1] == ">".code) {
 			selfClosing = true;
 			i += 2;
 			break;
@@ -87,9 +92,9 @@ export function scanTag(sc: Scan, cursor: int32[]): int32 {
 		while (
 			i < length &&
 			!isBlank(s[i] as int32) &&
-			s[i] != 61 &&
-			s[i] != 47 &&
-			s[i] != 62
+			s[i] != "=".code &&
+			s[i] != "/".code &&
+			s[i] != ">".code
 		) {
 			i += 1;
 		}
@@ -101,12 +106,12 @@ export function scanTag(sc: Scan, cursor: int32[]): int32 {
 			i += 1;
 		}
 		let value = emptyAt(sc);
-		if (i < length && s[i] == 61) {
+		if (i < length && s[i] == "=".code) {
 			i += 1;
 			while (i < length && isBlank(s[i] as int32)) {
 				i += 1;
 			}
-			if (i >= length || (s[i] != 34 && s[i] != 39)) {
+			if (i >= length || (s[i] != "\"".code && s[i] != "'".code)) {
 				return refuse(
 					sc,
 					SVG_NOT_SVG,

@@ -1,4 +1,4 @@
-import { Str, eq, startsWith } from "../text";
+import { Str, eq, isDigit, startsWith } from "../text";
 import {
 	SVG_REFUSED,
 	NAME_SHOWN,
@@ -54,11 +54,13 @@ const COLOUR_NAMES: string[] = [
 ];
 
 function isHex(c: int32): boolean {
-	return (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
+	return isDigit(c) ||
+		(c >= "a".code && c <= "f".code) ||
+		(c >= "A".code && c <= "F".code);
 }
 
 export function isLetter(c: int32): boolean {
-	return (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+	return (c >= "a".code && c <= "z".code) || (c >= "A".code && c <= "Z".code);
 }
 
 function colourRefused(value: Str): boolean {
@@ -70,7 +72,7 @@ function colourRefused(value: Str): boolean {
 	if (v.startsWith("url(") || v.startsWith("rgb(")) {
 		return false;
 	}
-	if (length > 0 && v.b[v.s] == 35) {
+	if (length > 0 && v.b[v.s] == "#".code) {
 		if (length != 4 && length != 7) {
 			return true;
 		}
@@ -98,7 +100,7 @@ function valueRefused(value: Str, allowed: string[]): boolean {
 
 function hasPercent(x: Str): boolean {
 	for (let i = x.s; i < x.e; i++) {
-		if (x.b[i] == 37) {
+		if (x.b[i] == "%".code) {
 			return true;
 		}
 	}
@@ -161,11 +163,11 @@ export function checkDeclarations(sc: Scan, text: Str): int32 {
 	let i = text.s;
 	while (i < text.e) {
 		let end = i;
-		while (end < text.e && text.b[end] != 59) {
+		while (end < text.e && text.b[end] != ";".code) {
 			end += 1;
 		}
 		let colon = i;
-		while (colon < end && text.b[colon] != 58) {
+		while (colon < end && text.b[colon] != ":".code) {
 			colon += 1;
 		}
 		if (colon < end) {

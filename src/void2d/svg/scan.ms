@@ -22,7 +22,7 @@ export function scanSource(text: string, bytes: uint8[]): ScanResult {
 	sc.length = bytes.length as int32;
 	for (let i: int32 = 0; i < sc.length; i++) {
 		const c = bytes[i] as int32;
-		sc.lowered.push((c >= 65 && c <= 90 ? c + 32 : c) as uint8);
+		sc.lowered.push((c >= "A".code && c <= "Z".code ? c + 32 : c) as uint8);
 	}
 	const result = new ScanResult();
 	result.code = scanAll(sc);
@@ -36,7 +36,7 @@ function scanAll(sc: Scan): int32 {
 	const cursor: int32[] = [0];
 	let i: int32 = 0;
 	while (i < length) {
-		if (s[i] != 60) {
+		if (s[i] != "<".code) {
 			i += 1;
 			continue;
 		}
@@ -61,11 +61,11 @@ function scanAll(sc: Scan): int32 {
 		} else if (startsAt(sc, i, length, "<!")) {
 			let depth: int32 = 0;
 			i += 2;
-			while (i < length && !(s[i] == 62 && depth == 0)) {
-				if (s[i] == 91) {
+			while (i < length && !(s[i] == ">".code && depth == 0)) {
+				if (s[i] == "[".code) {
 					depth += 1;
 				}
-				if (s[i] == 93) {
+				if (s[i] == "]".code) {
 					depth -= 1;
 				}
 				i += 1;

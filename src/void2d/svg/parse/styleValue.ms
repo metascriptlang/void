@@ -42,10 +42,10 @@ export function parseMiterLimit(value: Str): float32 {
 export function parseUrl(x: Str): uint8[] {
 	const id: uint8[] = [];
 	let i: int32 = 4;
-	if (x.ch(i) == 35) {
+	if (x.ch(i) == "#".code) {
 		i += 1;
 	}
-	while (id.length < ID_BYTES && x.ch(i) != 0 && x.ch(i) != 41) {
+	while (id.length < ID_BYTES && x.ch(i) != 0 && x.ch(i) != ")".code) {
 		id.push(x.ch(i) as uint8);
 		i += 1;
 	}
@@ -149,7 +149,7 @@ export function parsePaintOrder(x: Str): int32 {
 }
 
 export function parseStrokeDashArray(p: Parser, x: Str, dashes: float32[]): int32 {
-	if (x.ch(0) == 110) {
+	if (x.ch(0) == "n".code) {
 		return 0;
 	}
 	let count: int32 = 0;

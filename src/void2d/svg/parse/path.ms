@@ -6,6 +6,7 @@ import { parseAttribs } from "./attribute";
 import {
 	Pen,
 	argsPerElement,
+	lowerCase,
 	pathMoveTo,
 	pathLineTo,
 	pathHLineTo,
@@ -46,7 +47,7 @@ export function parsePath(p: Parser, attrs: Attr[]): void {
 		while (d.ch(s) != 0) {
 			item.from = s;
 			item.to = s;
-			if ((cmd == 65 || cmd == 97) && (nargs == 3 || nargs == 4)) {
+			if (lowerCase(cmd) == "a".code && (nargs == 3 || nargs == 4)) {
 				s = nextArcFlagItem(d, s, item);
 			}
 			if (item.to == item.from) {
@@ -62,44 +63,45 @@ export function parsePath(p: Parser, attrs: Attr[]): void {
 					nargs += 1;
 				}
 				if (nargs >= rargs) {
-					match (cmd) {
-						109 | 77 => {
-							pathMoveTo(p, pen, args, cmd == 109);
-							cmd = cmd == 109 ? 108 : 76;
+					const rel = cmd >= "a".code;
+					match (lowerCase(cmd)) {
+						"m".code => {
+							pathMoveTo(p, pen, args, rel);
+							cmd = rel ? "l".code : "L".code;
 							rargs = argsPerElement(cmd);
 							pen.cpx2 = pen.cpx;
 							pen.cpy2 = pen.cpy;
 							initPoint = true;
 						},
-						108 | 76 => {
-							pathLineTo(p, pen, args, cmd == 108);
+						"l".code => {
+							pathLineTo(p, pen, args, rel);
 							pen.cpx2 = pen.cpx;
 							pen.cpy2 = pen.cpy;
 						},
-						72 | 104 => {
-							pathHLineTo(p, pen, args, cmd == 104);
+						"h".code => {
+							pathHLineTo(p, pen, args, rel);
 							pen.cpx2 = pen.cpx;
 							pen.cpy2 = pen.cpy;
 						},
-						86 | 118 => {
-							pathVLineTo(p, pen, args, cmd == 118);
+						"v".code => {
+							pathVLineTo(p, pen, args, rel);
 							pen.cpx2 = pen.cpx;
 							pen.cpy2 = pen.cpy;
 						},
-						67 | 99 => {
-							pathCubicBezTo(p, pen, args, cmd == 99);
+						"c".code => {
+							pathCubicBezTo(p, pen, args, rel);
 						},
-						83 | 115 => {
-							pathCubicBezShortTo(p, pen, args, cmd == 115);
+						"s".code => {
+							pathCubicBezShortTo(p, pen, args, rel);
 						},
-						81 | 113 => {
-							pathQuadBezTo(p, pen, args, cmd == 113);
+						"q".code => {
+							pathQuadBezTo(p, pen, args, rel);
 						},
-						84 | 116 => {
-							pathQuadBezShortTo(p, pen, args, cmd == 116);
+						"t".code => {
+							pathQuadBezShortTo(p, pen, args, rel);
 						},
-						65 | 97 => {
-							pathArcTo(p, pen, args, cmd == 97);
+						"a".code => {
+							pathArcTo(p, pen, args, rel);
 							pen.cpx2 = pen.cpx;
 							pen.cpy2 = pen.cpy;
 						},
@@ -116,7 +118,7 @@ export function parsePath(p: Parser, attrs: Attr[]): void {
 				}
 			} else {
 				cmd = text.ch(0);
-				if (cmd == 77 || cmd == 109) {
+				if (lowerCase(cmd) == "m".code) {
 					if (p.npts > 0) {
 						addPath(p, closedFlag);
 					}
@@ -126,7 +128,7 @@ export function parsePath(p: Parser, attrs: Attr[]): void {
 				} else if (!initPoint) {
 					cmd = 0;
 				}
-				if (cmd == 90 || cmd == 122) {
+				if (lowerCase(cmd) == "z".code) {
 					closedFlag = true;
 					if (p.npts > 0) {
 						pen.cpx = p.pts[0];

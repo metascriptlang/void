@@ -37,7 +37,10 @@ const ALIGN_SLICE: int32 = 2;
 
 function skipViewBoxSeparators(x: Str, from: int32): int32 {
 	let s = from;
-	while (x.ch(s) != 0 && (isSpace(x.ch(s)) || x.ch(s) == 37 || x.ch(s) == 44)) {
+	while (
+		x.ch(s) != 0 &&
+		(isSpace(x.ch(s)) || x.ch(s) == "%".code || x.ch(s) == ",".code)
+	) {
 		s += 1;
 	}
 	return s;

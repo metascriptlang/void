@@ -56,11 +56,11 @@ export function same(this x: Str, other: Str): boolean {
 
 // nsvg__isspace: strchr over " \t\n\v\f\r" also finds the terminator, so 0 counts.
 export function isSpace(c: int32): boolean {
-	return c == 32 || (c >= 9 && c <= 13) || c == 0;
+	return c == " ".code || (c >= "\t".code && c <= "\r".code) || c == 0;
 }
 
 export function isDigit(c: int32): boolean {
-	return c >= 48 && c <= 57;
+	return c >= "0".code && c <= "9".code;
 }
 
 export function contains(this x: Str, literal: string): boolean {
@@ -93,7 +93,7 @@ function digitsValue(this x: Str, from: int32, to: int32): float64 {
 	if (to - from <= BIG_DIGITS) {
 		let sum: float64 = 0.0;
 		for (let i = from; i < to; i++) {
-			sum = sum * 10.0 + ((x.ch(i) - 48) as float64);
+			sum = sum * 10.0 + ((x.ch(i) - "0".code) as float64);
 		}
 		return sum;
 	}
@@ -117,10 +117,10 @@ function exponentValue(this x: Str, from: int32, out: float64[]): int32 {
 		i += 1;
 	}
 	let negative = false;
-	if (x.ch(i) == 45) {
+	if (x.ch(i) == "-".code) {
 		negative = true;
 		i += 1;
-	} else if (x.ch(i) == 43) {
+	} else if (x.ch(i) == "+".code) {
 		i += 1;
 	}
 	const end = x.digitsEnd(i);
@@ -143,9 +143,9 @@ function atof(this x: Str): float64 {
 	let hasInt = false;
 	let hasFrac = false;
 	const first = x.ch(0);
-	if (first == 43) {
+	if (first == "+".code) {
 		cur += 1;
-	} else if (first == 45) {
+	} else if (first == "-".code) {
 		sign = -1.0;
 		cur += 1;
 	}
@@ -155,7 +155,7 @@ function atof(this x: Str): float64 {
 		hasInt = true;
 		cur = end;
 	}
-	if (x.ch(cur) == 46) {
+	if (x.ch(cur) == ".".code) {
 		cur += 1;
 		if (isDigit(x.ch(cur))) {
 			const end = x.digitsEnd(cur);
@@ -168,7 +168,7 @@ function atof(this x: Str): float64 {
 		return 0.0;
 	}
 	const marker = x.ch(cur);
-	if (marker == 101 || marker == 69) {
+	if (marker == "e".code || marker == "E".code) {
 		const exponent: float64[] = [0.0];
 		const end = x.exponentValue(cur + 1, exponent);
 		if (end != cur + 1) {
@@ -186,13 +186,13 @@ export function atofFloat(this x: Str): float32 {
 export function numberEnd(this x: Str, from: int32): int32 {
 	let s = from;
 	const sign = x.ch(s);
-	if (sign == 45 || sign == 43) {
+	if (sign == "-".code || sign == "+".code) {
 		s += 1;
 	}
 	while (isDigit(x.ch(s))) {
 		s += 1;
 	}
-	if (x.ch(s) == 46) {
+	if (x.ch(s) == ".".code) {
 		s += 1;
 		while (isDigit(x.ch(s))) {
 			s += 1;
@@ -200,10 +200,11 @@ export function numberEnd(this x: Str, from: int32): int32 {
 	}
 	const marker = x.ch(s);
 	const after = x.ch(s + 1);
-	if ((marker == 101 || marker == 69) && after != 109 && after != 120) {
+	const exponent = marker == "e".code || marker == "E".code;
+	if (exponent && after != "m".code && after != "x".code) {
 		s += 1;
 		const expSign = x.ch(s);
-		if (expSign == 45 || expSign == 43) {
+		if (expSign == "-".code || expSign == "+".code) {
 			s += 1;
 		}
 		while (isDigit(x.ch(s))) {

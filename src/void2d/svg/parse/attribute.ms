@@ -123,17 +123,17 @@ function parseNameValue(
 	end: int32,
 ): boolean {
 	let at = start;
-	while (at < end && str.ch(at) != 58) {
+	while (at < end && str.ch(at) != ":".code) {
 		at += 1;
 	}
 	let val = at;
-	while (at > start && (str.ch(at) == 58 || isSpace(str.ch(at)))) {
+	while (at > start && (str.ch(at) == ":".code || isSpace(str.ch(at)))) {
 		at -= 1;
 	}
 	at += 1;
 	const nameLength = Math.min(at - start, NAME_VALUE_BYTES);
 	const name = str.sub(start, start + nameLength);
-	while (val < end && (str.ch(val) == 58 || isSpace(str.ch(val)))) {
+	while (val < end && (str.ch(val) == ":".code || isSpace(str.ch(val)))) {
 		val += 1;
 	}
 	const valueLength = Math.min(end - val, NAME_VALUE_BYTES);
@@ -155,11 +155,11 @@ function parseStyle(p: Parser, str: Str): void {
 			at += 1;
 		}
 		const start = at;
-		while (str.ch(at) != 0 && str.ch(at) != 59) {
+		while (str.ch(at) != 0 && str.ch(at) != ";".code) {
 			at += 1;
 		}
 		let end = at;
-		while (end > start && (str.ch(end) == 59 || isSpace(str.ch(end)))) {
+		while (end > start && (str.ch(end) == ";".code || isSpace(str.ch(end)))) {
 			end -= 1;
 		}
 		end += 1;

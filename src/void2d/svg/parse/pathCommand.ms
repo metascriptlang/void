@@ -8,14 +8,24 @@ export class Pen {
 	cpy2: float32 = 0.0;
 }
 
+const CASE_BIT: int32 = 32;
+
+export function lowerCase(cmd: int32): int32 {
+	return cmd | CASE_BIT;
+}
+
 export function argsPerElement(cmd: int32): int32 {
-	return match (cmd) {
-		118 | 86 | 104 | 72 => 1,
-		109 | 77 | 108 | 76 | 116 | 84 => 2,
-		113 | 81 | 115 | 83 => 4,
-		99 | 67 => 6,
-		97 | 65 => 7,
-		122 | 90 => 0,
+	return match (lowerCase(cmd)) {
+		"v".code => 1,
+		"h".code => 1,
+		"m".code => 2,
+		"l".code => 2,
+		"t".code => 2,
+		"q".code => 4,
+		"s".code => 4,
+		"c".code => 6,
+		"a".code => 7,
+		"z".code => 0,
 		_ => -1,
 	};
 }
