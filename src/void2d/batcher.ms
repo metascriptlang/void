@@ -34,6 +34,7 @@ import {
 	UI_STRIDE, SPRITE_STRIDE, REC_SPRITE_FLOATS, UI_WORDS,
 } from "./instanceLayout";
 import { floatBits } from "./floatBits";
+import { copyFloats, floatsMatch } from "./wordCopy";
 import { zeroFloats, zeroWords } from "./zeros";
 import { runningVulkan } from "../webgpu/running.ms";
 import { Mat4x4f, Vec2f, Vec4f, mat4x4f, vec4f } from "../shader/std";
@@ -234,6 +235,7 @@ let swapchainPass: boolean = false;
 let lastPipeline: uint32 = 0;
 let paramsValid: boolean = false;
 let fxValid: boolean = false;
+let drawnView: uint32 = 0;
 let shaderBlockValid: boolean = false;
 let lastShaderBlock: int32 = 0;
 let scissorApplied: boolean = false;
@@ -250,6 +252,7 @@ const UI_PARAMS_FLOATS: int32 = uniformSize<UiParams>() / 4;
 const UI_EFFECT_FLOATS: int32 = uniformSize<UiEffect>() / 4;
 const BLUR_PARAMS_FLOATS: int32 = uniformSize<BlurParams>() / 4;
 
+const drawnState: float32[] = zeroFloats(COMMAND_FLOATS);
 const vertexParams: float32[] = zeroFloats(BATCH_PARAMS_FLOATS);
 const lastVertexParams: float32[] = zeroFloats(BATCH_PARAMS_FLOATS);
 const vertexFx: float32[] = zeroFloats(BATCH_EFFECT_FLOATS);
@@ -1388,6 +1391,7 @@ function applySpriteState(
 		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
 		scissorApplied = true;
 	}
+	if (drawsLikeLast(cmd, view)) { return; }
 	const scale: float32 = deviceScaleOf(cmd, dpiScale);
 	const params: SpriteParams = {
 		viewport: vec4f(
@@ -1404,9 +1408,76 @@ function applySpriteState(
 	writeUniform<SpriteParams>(spriteParams, 0, params);
 	if (!paramsValid || !sameFloats(spriteParams, lastSpriteParams)) {
 		doorApplyUniformsOf(PARAMS_SLOT, spriteParams[0..SPRITE_PARAMS_FLOATS]);
-		copyFloats(lastSpriteParams, spriteParams);
+		copyFloats(lastSpriteParams, 0, spriteParams, 0, spriteParams.length as int32);
 		paramsValid = true;
 	}
+	keepDrawn(cmd, view);
+}
+
+function drawsLikeLast(
+	cmd: Readonly<Span<float32>>, view: uint32, effects: Readonly<Span<float32>> = [],
+): boolean {
+	if (!paramsValid || view != drawnView || !sameBits(cmd[CMD_SAMPLER], drawnState[CMD_SAMPLER]) ||
+		!sameBits(cmd[CMD_RT_MODE], drawnState[CMD_RT_MODE])) {
+		return false;
+	}
+	const rest: int32 = COMMAND_FLOATS - CMD_CLIP_U_X;
+	if (!floatsMatch(cmd, CMD_CLIP_U_X, drawnState, CMD_CLIP_U_X, rest)) { return false; }
+	return sameEffect(effects, field(cmd, CMD_EFFECT), field(drawnState, CMD_EFFECT));
+}
+
+// Nodes that ask for one effect each record a row of it.
+function sameEffect(effects: Readonly<Span<float32>>, a: int32, b: int32): boolean {
+	if (a == b) { return true; }
+	if (a < 0 || b < 0 || (Math.max(a, b) + 1) * EFFECT_FLOATS > (effects.length as int32)) { return false; }
+	return floatsMatch(effects, a * EFFECT_FLOATS, effects, b * EFFECT_FLOATS, EFFECT_FLOATS);
+}
+
+function keepDrawn(cmd: Readonly<Span<float32>>, view: uint32): void {
+	drawnView = view;
+	copyFloats(drawnState, 0, cmd, 0, cmd.length as int32);
+}
+
+function applyUiState(
+	cmd: Readonly<Span<float32>>, view: uint32, fbW: float32, fbH: float32,
+	scopes: Readonly<Span<float32>>, scopeCount: int32, effects: Readonly<Span<float32>>,
+	effectCount: int32,
+): void {
+	const scale: float32 = deviceScaleOf(cmd, dpiScale);
+	const params: UiParams = {
+		viewport: vec4f(fbW, fbH, flag(sampledTarget(view) && !originTopLeft), scale),
+		clipU: vec4At(cmd, CMD_CLIP_U_X),
+		clipV: vec4At(cmd, CMD_CLIP_U_X + 4),
+		clipRoundU: scaledVec4At(cmd, CMD_CLIP_ROUND_U, scale),
+		clipRoundV: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 4, scale),
+		clipRadii: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 8, scale),
+		shift: shiftOf(scopes, scopeAt(cmd, scopeCount, scopes.length > 0)),
+	};
+	writeUniform<UiParams>(uiParams, 0, params);
+	if (!paramsValid || !sameFloats(uiParams, lastUiParams)) {
+		doorApplyUniformsOf(PARAMS_SLOT, uiParams[0..UI_PARAMS_FLOATS]);
+		copyFloats(lastUiParams, 0, uiParams, 0, uiParams.length as int32);
+		paramsValid = true;
+	}
+	const effectIndex: int32 = field(cmd, CMD_EFFECT);
+	const hasFx: boolean = effectIndex >= 0 && effectIndex < effectCount;
+	const at: int32 = effectIndex * EFFECT_FLOATS;
+	const zero: Vec4f = vec4f(0.0);
+	const fx: UiEffect = {
+		gammaRatios: vec4At(textGamma[0..4], 0),
+		textParams: vec4f(textContrast, 0.0, 0.0, 0.0),
+		colorMatrix: hasFx ? matrixAt(effects, at) : mat4x4f(zero, zero, zero, zero),
+		colorAdd: hasFx ? vec4At(effects, at + 16) : zero,
+		colorKey: hasFx ? vec4At(effects, at + 20) : zero,
+		effectParams: vec4f(flag(hasFx), 0.0, 0.0, 0.0),
+	};
+	writeUniform<UiEffect>(uiFx, 0, fx);
+	if (!fxValid || !sameFloats(uiFx, lastUiFx)) {
+		doorApplyUniformsOf(EFFECT_SLOT, uiFx[0..UI_EFFECT_FLOATS]);
+		copyFloats(lastUiFx, 0, uiFx, 0, uiFx.length as int32);
+		fxValid = true;
+	}
+	keepDrawn(cmd, view);
 }
 
 function drawUiRun(
@@ -1427,39 +1498,8 @@ function drawUiRun(
 		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
 		scissorApplied = true;
 	}
-	const scale: float32 = deviceScaleOf(cmd, dpiScale);
-	const params: UiParams = {
-		viewport: vec4f(fbW, fbH, flag(sampledTarget(view) && !originTopLeft), scale),
-		clipU: vec4At(cmd, CMD_CLIP_U_X),
-		clipV: vec4At(cmd, CMD_CLIP_U_X + 4),
-		clipRoundU: scaledVec4At(cmd, CMD_CLIP_ROUND_U, scale),
-		clipRoundV: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 4, scale),
-		clipRadii: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 8, scale),
-		shift: shiftOf(scopes, scopeAt(cmd, scopeCount, scopes.length > 0)),
-	};
-	writeUniform<UiParams>(uiParams, 0, params);
-	if (!paramsValid || !sameFloats(uiParams, lastUiParams)) {
-		doorApplyUniformsOf(PARAMS_SLOT, uiParams[0..UI_PARAMS_FLOATS]);
-		copyFloats(lastUiParams, uiParams);
-		paramsValid = true;
-	}
-	const effectIndex: int32 = field(cmd, CMD_EFFECT);
-	const hasFx: boolean = effectIndex >= 0 && effectIndex < effectCount;
-	const at: int32 = effectIndex * EFFECT_FLOATS;
-	const zero: Vec4f = vec4f(0.0);
-	const fx: UiEffect = {
-		gammaRatios: vec4At(textGamma[0..4], 0),
-		textParams: vec4f(textContrast, 0.0, 0.0, 0.0),
-		colorMatrix: hasFx ? matrixAt(effects, at) : mat4x4f(zero, zero, zero, zero),
-		colorAdd: hasFx ? vec4At(effects, at + 16) : zero,
-		colorKey: hasFx ? vec4At(effects, at + 20) : zero,
-		effectParams: vec4f(flag(hasFx), 0.0, 0.0, 0.0),
-	};
-	writeUniform<UiEffect>(uiFx, 0, fx);
-	if (!fxValid || !sameFloats(uiFx, lastUiFx)) {
-		doorApplyUniformsOf(EFFECT_SLOT, uiFx[0..UI_EFFECT_FLOATS]);
-		copyFloats(lastUiFx, uiFx);
-		fxValid = true;
+	if (!drawsLikeLast(cmd, view, effects)) {
+		applyUiState(cmd, view, fbW, fbH, scopes, scopeCount, effects, effectCount);
 	}
 	applyShaderBlock(cmd, program, blocks);
 	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET));
@@ -1475,14 +1515,7 @@ function sameBits(a: float32, b: float32): boolean {
 }
 
 function sameFloats(a: float32[], b: float32[]): boolean {
-	for (let i: int32 = 0; i < (a.length as int32); i++) {
-		if (!sameBits(a[i], b[i])) { return false; }
-	}
-	return true;
-}
-
-function copyFloats(to: float32[], from: float32[]): void {
-	for (let i: int32 = 0; i < (from.length as int32); i++) { to[i] = from[i]; }
+	return floatsMatch(a, 0, b, 0, a.length as int32);
 }
 
 function identityMatrix(effects: Readonly<Span<float32>>, at: int32): boolean {
@@ -1493,24 +1526,11 @@ function identityMatrix(effects: Readonly<Span<float32>>, at: int32): boolean {
 	return true;
 }
 
-function drawVertexRun(
-	cmd: Readonly<Span<float32>>, blend: int32, rt: boolean, view: uint32, fbW: float32,
-	fbH: float32, scopes: Readonly<Span<float32>>, scopeCount: int32,
-	effects: Readonly<Span<float32>>, effectCount: int32, cpuVertices: Readonly<Span<float32>>,
-	blocks: Readonly<Span<float32>>,
+function applyVertexState(
+	cmd: Readonly<Span<float32>>, view: uint32, fbW: float32, fbH: float32,
+	scopes: Readonly<Span<float32>>, scopeCount: int32, effects: Readonly<Span<float32>>,
+	effectCount: int32,
 ): void {
-	const count: int32 = field(cmd, CMD_VERTEX_COUNT);
-	if (count <= 0) { return; }
-	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
-	pipelineChanged(commandPipeline(cmd, program, rt, blend));
-	applyBindings(
-		srcVertex, 0, srcVertexBase, 0,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], 0, cmd, program, blocks,
-	);
-	if (!scissorApplied) {
-		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
-		scissorApplied = true;
-	}
 	const effectIndex: int32 = field(cmd, CMD_EFFECT);
 	const hasFx: boolean = effectIndex >= 0 && effectIndex < effectCount;
 	const fx: int32 = effectIndex * EFFECT_FLOATS;
@@ -1543,7 +1563,7 @@ function drawVertexRun(
 	writeUniform<BatchParams>(vertexParams, 0, params);
 	if (!paramsValid || !sameFloats(vertexParams, lastVertexParams)) {
 		doorApplyUniformsOf(PARAMS_SLOT, vertexParams[0..BATCH_PARAMS_FLOATS]);
-		copyFloats(lastVertexParams, vertexParams);
+		copyFloats(lastVertexParams, 0, vertexParams, 0, vertexParams.length as int32);
 		paramsValid = true;
 	}
 
@@ -1569,8 +1589,32 @@ function drawVertexRun(
 	writeUniform<BatchEffect>(vertexFx, 0, effect);
 	if (!fxValid || !sameFloats(vertexFx, lastVertexFx)) {
 		doorApplyUniformsOf(EFFECT_SLOT, vertexFx[0..BATCH_EFFECT_FLOATS]);
-		copyFloats(lastVertexFx, vertexFx);
+		copyFloats(lastVertexFx, 0, vertexFx, 0, vertexFx.length as int32);
 		fxValid = true;
+	}
+	keepDrawn(cmd, view);
+}
+
+function drawVertexRun(
+	cmd: Readonly<Span<float32>>, blend: int32, rt: boolean, view: uint32, fbW: float32,
+	fbH: float32, scopes: Readonly<Span<float32>>, scopeCount: int32,
+	effects: Readonly<Span<float32>>, effectCount: int32, cpuVertices: Readonly<Span<float32>>,
+	blocks: Readonly<Span<float32>>,
+): void {
+	const count: int32 = field(cmd, CMD_VERTEX_COUNT);
+	if (count <= 0) { return; }
+	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
+	pipelineChanged(commandPipeline(cmd, program, rt, blend));
+	applyBindings(
+		srcVertex, 0, srcVertexBase, 0,
+		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], 0, cmd, program, blocks,
+	);
+	if (!scissorApplied) {
+		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
+		scissorApplied = true;
+	}
+	if (!drawsLikeLast(cmd, view, effects)) {
+		applyVertexState(cmd, view, fbW, fbH, scopes, scopeCount, effects, effectCount);
 	}
 	applyShaderBlock(cmd, program, blocks);
 
