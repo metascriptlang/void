@@ -5,13 +5,13 @@ import { Vec3, vec3 } from "../../math/math3d";
 import { FilterMode, Wrap } from "../../gpu/state";
 import { originTopLeft } from "../../gpu/door";
 import {
-	MeshData, MeshError, Rgba, Uv, addTexturedVertex, addTriangle, addTangents, addTexturedCube,
+	MeshData, Rgba, Uv, addTexturedVertex, addTriangle, addTangents, addTexturedCube,
 } from "../../void3d/meshData";
 import { TextureId } from "../../void3d/texture";
 import { MeshId } from "../../void3d/draw";
 import { ANCHOR_CENTER } from "../../void3d/billboard";
 import { labelQuad } from "../../void3d/worldLabel";
-import { mesh, texture } from "./table";
+import { made, mesh, texture } from "./table";
 
 const BOARD_HALF_X: float32 = 4.0;
 const BOARD_HALF_Z: float32 = 3.0;
@@ -32,10 +32,10 @@ function grain(x: int32, y: int32): int32 {
 
 // The board's felt: green, with a darker stitch line along the tile's first row and column.
 export function feltTile(): TextureId {
-	let pixels: uint32[] = [];
+	const pixels: uint32[] = [];
 	for (let y = 0; y < TILE; y++) {
 		for (let x = 0; x < TILE; x++) {
-			const noise: int32 = grain(x, y);
+			const noise = grain(x, y);
 			if (x == 0 || y == 0) {
 				pixels.push(texelOf(14, 60 + noise, 30));
 			} else {
@@ -49,7 +49,7 @@ export function feltTile(): TextureId {
 // A tangent-space normal map: flat, with the stitch line tilted each side of its groove, so the
 // light catches one edge of it. Bytes are (n * 0.5 + 0.5) * 255.
 export function stitchNormals(): TextureId {
-	let pixels: uint32[] = [];
+	const pixels: uint32[] = [];
 	for (let y = 0; y < TILE; y++) {
 		for (let x = 0; x < TILE; x++) {
 			let red: int32 = 128;
@@ -68,7 +68,7 @@ export function stitchNormals(): TextureId {
 // edge. Every column's grain stays under its 16-step, so a threshold between two columns cuts
 // exactly the columns below it.
 export function noiseRamp(): TextureId {
-	let pixels: uint32[] = [];
+	const pixels: uint32[] = [];
 	for (let y = 0; y < 16; y++) {
 		for (let x = 0; x < 16; x++) {
 			pixels.push(texelOf(x * 16 + 4 + grain(x, y) / 2, 0, 0));
@@ -79,8 +79,8 @@ export function noiseRamp(): TextureId {
 
 // The board lies in the xz plane facing +y and repeats its tile; the tangents follow the uvs.
 export function boardMesh(): MeshId {
-	let data: MeshData = MeshData.withUvs();
-	const normal: Vec3 = vec3(0.0, 1.0, 0.0);
+	let data = MeshData.withUvs();
+	const normal = vec3(0.0, 1.0, 0.0);
 	const corners: Vec<Vec3> = [
 		vec3(-BOARD_HALF_X, 0.0, BOARD_HALF_Z), vec3(BOARD_HALF_X, 0.0, BOARD_HALF_Z),
 		vec3(BOARD_HALF_X, 0.0, -BOARD_HALF_Z), vec3(-BOARD_HALF_X, 0.0, -BOARD_HALF_Z),
@@ -99,13 +99,11 @@ export function boardMesh(): MeshId {
 
 // A unit quad facing +z, centred, with v flipped where a target's rows run bottom-up.
 export function cardQuad(): MeshId {
-	const shape: Result<MeshData, MeshError> = labelQuad(ANCHOR_CENTER, !originTopLeft());
-	if (!shape.ok) { unreachable; }
-	return mesh(shape.value);
+	return mesh(made(labelQuad(ANCHOR_CENTER, !originTopLeft()), "the card's quad"));
 }
 
 export function cube(width: float32, height: float32, depth: float32): MeshId {
-	let data: MeshData = MeshData.withUvs();
+	let data = MeshData.withUvs();
 	if (!addTexturedCube(data, vec3(width, height, depth), true, WHITE).ok) { unreachable; }
 	return mesh(data);
 }

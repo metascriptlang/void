@@ -18,11 +18,11 @@
 // both. A featureless setup keeps every object and turns each feature off.
 
 import { gfxSetup } from "../host/gpu";
-import { Vec3, Vec4, Mat4, vec3, quatBetween } from "../math/math3d";
+import { Vec3, Vec4, vec3, quatBetween } from "../math/math3d";
 import { RenderState } from "../gpu/state";
 import { endPass, commit } from "../gpu/door";
 import { beginScreenPass } from "../gpu/target";
-import { Scene2D, NodeRef } from "../void2d/node";
+import { Scene2D } from "../void2d/node";
 import "../void2d/scene";
 import { setup2d } from "../void2d/draw";
 import { rgba, targetTile, whiteTile } from "../void2d/types";
@@ -33,15 +33,13 @@ import {
 	LIGHT_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
 import { Material, Phase, ShadowCasting } from "../void3d/material";
-import { DrawItem, MeshId, MaterialId } from "../void3d/draw";
+import { DrawItem } from "../void3d/draw";
 import {
 	Scene3D,
 	Transform3D,
 	NodeId3D,
-	SceneError,
 	LightKind,
 	LightInstance,
-	LightError,
 	NO_NODE_ID,
 	addLightNode,
 	addCameraAt,
@@ -61,10 +59,9 @@ import { layerBit } from "../void3d/layers";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
 import { ANCHOR_CENTER } from "../void3d/billboard";
 import { attachShadow, setCameraView } from "../void3d/renderer";
-import { DirShadowMap, ShadowError } from "../void3d/dirShadowMap";
+import { DirShadowMap } from "../void3d/dirShadowMap";
 import {
 	ForwardRenderer,
-	ForwardError,
 	prepareFrame as prepareForward,
 	endPrepared,
 	drawToScreen as drawForwardToScreen,
@@ -72,13 +69,12 @@ import {
 import {
 	WorldLabel,
 	WorldLabelStyle,
-	WorldLabelError,
 	faceCamera,
 	refreshLabel,
 } from "../void3d/worldLabel";
 import { discardCard, handCard, highlight, writeDissolve } from "./cardTable/cards";
 import { boardMesh, cardQuad, feltTile, stitchNormals } from "./cardTable/placeholders";
-import { HAND_SIZE, context, litBlock, material, place, scene, stop } from "./cardTable/table";
+import { HAND_SIZE, context, litBlock, made, material, place, scene } from "./cardTable/table";
 import { flicker, lightTorches, plantTorches, stepTorches } from "./cardTable/torches";
 
 export { HAND_SIZE } from "./cardTable/table";
@@ -119,9 +115,9 @@ const TRANSPARENT: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 const SCREEN_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
 let featureless: boolean = false;
-const forward: ForwardRenderer = makeForward(CLEAR);
-const overlay: ForwardRenderer = makeForward(TRANSPARENT);
-const shadow: DirShadowMap = makeShadow();
+const forward = made(ForwardRenderer.create(context, CLEAR), "a forward preset");
+const overlay = made(ForwardRenderer.create(context, TRANSPARENT), "a forward preset");
+const shadow = made(DirShadowMap.create(context, SHADOW_SIZE), "the shadow map");
 let items: Vec<DrawItem> = [];
 let overlayItems: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -132,35 +128,19 @@ let mainCamera: NodeId3D = NO_NODE_ID;
 let overlayCamera: NodeId3D = NO_NODE_ID;
 let handNodes: Vec<NodeId3D> = [];
 let discardNode: NodeId3D = NO_NODE_ID;
-let highlightNode: NodeId3D = NO_NODE_ID;
 let label: WorldLabel | null = null;
-const display: Scene2D = Scene2D.create(rgba(0.0, 0.0, 0.0, 0.0));
-const displaySprite: NodeRef = display.sprite(whiteTile(1.0, 1.0));
+const display = Scene2D.create(rgba(0.0, 0.0, 0.0, 0.0));
+const displaySprite = display.sprite(whiteTile(1.0, 1.0));
 let displayEpoch: int32 = 0;
 
-function makeForward(background: Vec4): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, background);
-	if (made.ok) { return made.value; }
-	stop(`a forward preset was refused: ${made.error.toString()}`);
-	unreachable;
-}
-
-function makeShadow(): DirShadowMap {
-	const made: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, SHADOW_SIZE);
-	if (made.ok) { return made.value; }
-	stop(`the shadow map was refused: ${made.error.toString()}`);
-	unreachable;
-}
-
 function board(): void {
-	const base: Material = Material.keyed(
+	const base = Material.keyed(
 		ProgramKey.of(Program.LitTextured).withNormalMap(), RenderState.defaults(), Phase.Opaque,
 	).withShadows(ShadowCasting.Off, true);
-	const made: MaterialId = material({
+	const felt = material({
 		...base, texture: feltTile(), normalTexture: stitchNormals(), uniforms: litBlock(),
 	});
-	const _board: NodeId3D = place(scene.rootId(), Transform3D.identity(), boardMesh(), made);
+	const _board = place(Transform3D.identity(), boardMesh(), felt);
 }
 
 function sun(): void {
@@ -168,8 +148,8 @@ function sun(): void {
 		kind: LightKind.Directional, color: vec3(1.0, 0.95, 0.85), radius: 0.0, power: 1.0,
 		priority: 0,
 	};
-	const front: Vec3 = vec3(0.0, 0.0, 0.0) - TO_LIGHT.normalized();
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
+	const front = vec3(0.0, 0.0, 0.0) - TO_LIGHT.normalized();
+	const _sun = addLightNode(scene, scene.rootId(), {
 		...Transform3D.identity(), rotation: quatBetween(vec3(0.0, 0.0, 1.0), front),
 	}, light);
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
@@ -191,6 +171,14 @@ function cameraNode(): NodeId3D {
 	return addCameraAt(scene, scene.rootId(), cameraRequest());
 }
 
+function turnLabel(): WorldLabel {
+	const style: WorldLabelStyle = {
+		...WorldLabelStyle.plainStyle(LABEL_PIXELS_PER_UNIT),
+		fontSize: 64.0, color: rgba(1.0, 1.0, 1.0, 1.0), anchor: ANCHOR_CENTER,
+	};
+	return made(WorldLabel.create(scene, scene.rootId(), "TURN 2", style), "the label");
+}
+
 // ---- Setup ---------------------------------------------------------------------------------
 
 export function setupCardTable(withoutFeatures: boolean): void {
@@ -203,23 +191,17 @@ export function setupCardTable(withoutFeatures: boolean): void {
 	setCameraLayers(scene, overlayCamera, layerBit(1));
 	board();
 	sun();
-	const shown: MeshId = cardQuad();
+	const shown = cardQuad();
 	for (let i = 0; i < HAND_SIZE; i++) { handNodes.push(handCard(i, shown)); }
 	discardNode = discardCard(shown);
-	highlightNode = highlight(shown);
+	highlight(shown);
 	plantTorches();
-	const style: WorldLabelStyle = {
-		...WorldLabelStyle.plainStyle(LABEL_PIXELS_PER_UNIT),
-		fontSize: 64.0, color: rgba(1.0, 1.0, 1.0, 1.0), anchor: ANCHOR_CENTER,
-	};
-	const made: Result<WorldLabel, WorldLabelError> =
-		WorldLabel.create(scene, scene.rootId(), "TURN 2", style);
-	if (!made.ok) { stop(`the label was refused: ${made.error.toString()}`); unreachable; }
-	label = made.value;
+	const turn = turnLabel();
+	label = turn;
 	display.add(displaySprite);
-	const _synced: int32 = syncWorld(scene);
+	const _synced = syncWorld(scene);
 	if (featureless) {
-		setVisible(scene, made.value.node, false);
+		setVisible(scene, turn.node, false);
 		return;
 	}
 	attachShadow(forward.core, shadow);
@@ -242,16 +224,19 @@ function writeOrders(frame: int32): void {
 	}
 }
 
+function viewFrom(
+	camera: NodeId3D, width: int32, height: int32,
+): Result<CameraView, CameraError> {
+	const request = try cameraViewOf(scene, camera);
+	return request.resolve(width, height);
+}
+
 export function tableView(width: int32, height: int32): Result<CameraView, CameraError> {
-	const request: Result<Camera3D, CameraError> = cameraViewOf(scene, mainCamera);
-	if (!request.ok) { return Result.err(request.error); }
-	return request.value.resolve(width, height);
+	return viewFrom(mainCamera, width, height);
 }
 
 function overlayView(width: int32, height: int32): Result<CameraView, CameraError> {
-	const request: Result<Camera3D, CameraError> = cameraViewOf(scene, overlayCamera);
-	if (!request.ok) { return Result.err(request.error); }
-	return request.value.resolve(width, height);
+	return viewFrom(overlayCamera, width, height);
 }
 
 // The overlay's target is made by the second preset's first prepare and made again when the
@@ -268,51 +253,59 @@ function showOverlay(width: int32, height: int32): void {
 	display.prepare(width as float32, height as float32, 1.0);
 }
 
+function stepFeatures(frame: int32): Result<void, CardTableError> {
+	writeOrders(frame);
+	if (!writeDissolve(frame)) { return Result.err(CardTableError.Camera); }
+	flicker(frame);
+	if (!stepTorches()) { return Result.err(CardTableError.Particles); }
+	return Result.ok(null);
+}
+
+function prepareOverlay(width: int32, height: int32): Result<void, CardTableError> {
+	const view = overlayView(width, height);
+	if (!view.ok) { return Result.err(CardTableError.Camera); }
+	const _items = refreshFor(scene, overlayCamera, overlayItems);
+	if (!collectLightsFor(scene, layerBit(1), overlayLights).ok) {
+		return Result.err(CardTableError.Lights);
+	}
+	view.value.writeCameraBlock(overlayValues);
+	setCameraView(overlay.core, view.value);
+	const prepared =
+		prepareForward(overlay, overlayItems, overlayValues, overlayLights, width, height);
+	if (!prepared.ok) { return Result.err(CardTableError.Overlay); }
+	showOverlay(width, height);
+	endPrepared(overlay);
+	return Result.ok(null);
+}
+
+// The number of draw items of the first view.
+function prepareTable(width: int32, height: int32): Result<int32, CardTableError> {
+	const view = tableView(width, height);
+	if (!view.ok) { return Result.err(CardTableError.Camera); }
+	const turn = label;
+	if (turn === null) { return Result.err(CardTableError.Label); }
+	faceCamera(turn, LABEL_POSITION, view.value.basis);
+	const _redrawn = refreshLabel(turn);
+	const drawn = refresh(scene, items);
+	if (!collectLights(scene, lights).ok) { return Result.err(CardTableError.Lights); }
+	view.value.writeCameraBlock(cameraValues);
+	setCameraView(forward.core, view.value);
+	const prepared = prepareForward(forward, items, cameraValues, lights, width, height);
+	if (!prepared.ok) { return Result.err(CardTableError.Forward); }
+	return Result.ok(drawn);
+}
+
 export function frameCardTable(
 	frame: int32,
 	width: int32,
 	height: int32,
 ): Result<int32, CardTableError> {
-	if (!featureless) {
-		writeOrders(frame);
-		if (!writeDissolve(frame)) { return Result.err(CardTableError.Camera); }
-		flicker(frame);
-		if (!stepTorches()) { return Result.err(CardTableError.Particles); }
-	}
-	const first: Result<CameraView, CameraError> = tableView(width, height);
-	if (!first.ok) { return Result.err(CardTableError.Camera); }
-	const own: WorldLabel | null = label;
-	if (own === null) { return Result.err(CardTableError.Label); }
-	faceCamera(own, LABEL_POSITION, first.value.basis);
-	const _redrawn: boolean = refreshLabel(own);
-	const drawn: int32 = refresh(scene, items);
-	const lit: Result<int32, LightError> = collectLights(scene, lights);
-	if (!lit.ok) { return Result.err(CardTableError.Lights); }
-	first.value.writeCameraBlock(cameraValues);
-	setCameraView(forward.core, first.value);
-	const prepared: Result<int32, ForwardError> =
-		prepareForward(forward, items, cameraValues, lights, width, height);
-	if (!prepared.ok) { return Result.err(CardTableError.Forward); }
-	if (!featureless) {
-		const second: Result<CameraView, CameraError> = overlayView(width, height);
-		if (!second.ok) { return Result.err(CardTableError.Camera); }
-		const _overlaid: int32 = refreshFor(scene, overlayCamera, overlayItems);
-		const overlit: Result<int32, LightError> =
-			collectLightsFor(scene, layerBit(1), overlayLights);
-		if (!overlit.ok) { return Result.err(CardTableError.Lights); }
-		second.value.writeCameraBlock(overlayValues);
-		setCameraView(overlay.core, second.value);
-		const prepared2: Result<int32, ForwardError> =
-			prepareForward(overlay, overlayItems, overlayValues, overlayLights, width, height);
-		if (!prepared2.ok) { return Result.err(CardTableError.Overlay); }
-		showOverlay(width, height);
-		endPrepared(overlay);
-	}
+	if (!featureless) { try stepFeatures(frame); }
+	const drawn = try prepareTable(width, height);
+	if (!featureless) { try prepareOverlay(width, height); }
 	beginScreenPass(SCREEN_CLEAR);
 	drawForwardToScreen(forward);
-	if (!featureless) {
-		display.drawScreen();
-	}
+	if (!featureless) { display.drawScreen(); }
 	endPass();
 	commit();
 	return Result.ok(drawn);
@@ -328,13 +321,11 @@ export function mainScene(): Scene3D { return scene; }
 // A point on a card, in the card's own unit coordinates: x across (-0.5 left, 0.5 right) and y up
 // (-0.5 at the lower edge, 0.5 at the upper one), in the world the last frame drew.
 export function cardPoint(node: NodeId3D, across: float32, up: float32): Vec3 {
-	const world: Result<Mat4, SceneError> = scene.worldOf(node);
-	if (!world.ok) { unreachable; }
-	return vec3(across, up, 0.0) * world.value;
+	return vec3(across, up, 0.0) * made(scene.worldOf(node), "a card's world");
 }
 
 // The point on the table the sun's ray from `point` reaches.
 export function shadowOf(point: Vec3): Vec3 {
-	const toLight: Vec3 = TO_LIGHT.normalized();
+	const toLight = TO_LIGHT.normalized();
 	return point - toLight.scaled(point.y / toLight.y);
 }

@@ -6,37 +6,34 @@ import { ProgramKey, Program, MATERIAL_UNIFORM_SLOT } from "../../void3d/gpu3d";
 import { FilterMode, Wrap } from "../../gpu/state";
 import { Material, UniformBlock } from "../../void3d/material";
 import { MeshData } from "../../void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../void3d/texture";
+import { TextureId } from "../../void3d/texture";
 import {
 	DrawContext,
 	MeshId,
 	MaterialId,
-	MaterialError,
-	MeshUploadError,
 	addMeshData,
 	addMaterial,
 	addTexture,
 	reserveUniforms,
 	writeUniforms,
 } from "../../void3d/draw";
-import { UniformError } from "../../void3d/uniformPool";
 import { uniformFloatsFor } from "../../void3d/uniformBudget";
-import { Scene3D, Transform3D, NodeId3D, SceneError, addMeshNode } from "../../void3d/scene";
+import { Scene3D, Transform3D, NodeId3D, addMeshNode } from "../../void3d/scene";
 import { labelKey } from "../../void3d/worldLabel";
 
 export const HAND_SIZE: int32 = 5;
 
-export const context: DrawContext = DrawContext.withUniformCapacity(
+export const context = DrawContext.withUniformCapacity(
 	uniformFloatsFor(2, 0, 1, poolKeys()),
 );
-export const scene: Scene3D = Scene3D.create(context);
+export const scene = Scene3D.create(context);
 
 // One key per material that reserves a block of its own, so the pool is exactly the presets,
 // the shadow map and these: the board, the discard, the highlight, five cards, two poles, two
 // bowls and the label. The dissolve key is spelled out: this runs before `dissolveKey` exists.
 function poolKeys(): Vec<ProgramKey> {
-	const lit: ProgramKey = ProgramKey.of(Program.LitTextured).withShadowed();
-	const card: ProgramKey = ProgramKey.of(Program.UnlitTextured).withPremultiplied();
+	const lit = ProgramKey.of(Program.LitTextured).withShadowed();
+	const card = ProgramKey.of(Program.UnlitTextured).withPremultiplied();
 	let keys: Vec<ProgramKey> = [
 		ProgramKey.of(Program.LitTextured).withNormalMap().withShadowed(),
 		ProgramKey.of(Program.UnlitTextured).withDissolve().withPremultiplied(),
@@ -48,8 +45,14 @@ function poolKeys(): Vec<ProgramKey> {
 	return keys;
 }
 
-export function stop(message: string): void {
+export function stop(message: string): never {
 	console.log(`card table: ${message}`);
+	unreachable;
+}
+
+export function made<T, E>(result: Result<T, E>, what: string): T {
+	if (!result.ok) { stop(`${what} was refused: ${result.error.toString()}`); }
+	return result.value;
 }
 
 export function texture(
@@ -59,31 +62,20 @@ export function texture(
 	filter: FilterMode,
 	wrap: Wrap,
 ): TextureId {
-	let data: TextureData = {
-		pixels: pixels, width: width, height: height, filter: filter, wrap: wrap,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	stop(`a texture was refused: ${uploaded.error.toString()}`);
-	unreachable;
+	return made(addTexture(context, { pixels, width, height, filter, wrap }), "a texture");
 }
 
 export function solid(texel: uint32): TextureId {
 	return texture([texel], 1, 1, FilterMode.Nearest, Wrap.Clamp);
 }
 
-export function block(values: Vec<float32>): UniformBlock {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) {
-		stop(`a uniform block was refused: ${reserved.error.toString()}`);
-		unreachable;
-	}
-	if (!writeUniforms(context, reserved.value, values).ok) {
-		stop("a uniform block was not written");
-		unreachable;
-	}
-	return reserved.value;
+export function block(values: Readonly<Span<float32>>): UniformBlock {
+	const length = values.length as int32;
+	const reserved = made(
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, length), "a uniform block",
+	);
+	if (!writeUniforms(context, reserved, values).ok) { stop("a uniform block was not written"); }
+	return reserved;
 }
 
 export function litBlock(): UniformBlock {
@@ -100,23 +92,14 @@ export function unlitBlock(): UniformBlock {
 	return block([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 }
 
-export function material(made: Material): MaterialId {
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, made);
-	if (added.ok) { return added.value; }
-	stop(`a material was refused: ${added.error.toString()}`);
-	unreachable;
+export function material(value: Material): MaterialId {
+	return made(addMaterial(context, value), "a material");
 }
 
 export function mesh(data: MeshData): MeshId {
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	stop(`a mesh was refused: ${uploaded.error.toString()}`);
-	unreachable;
+	return made(addMeshData(context, data), "a mesh");
 }
 
-export function place(parent: NodeId3D, at: Transform3D, shown: MeshId, made: MaterialId): NodeId3D {
-	const placed: Result<NodeId3D, SceneError> = addMeshNode(scene, parent, at, shown, made);
-	if (placed.ok) { return placed.value; }
-	stop(`a node was refused: ${placed.error.toString()}`);
-	unreachable;
+export function place(at: Transform3D, shown: MeshId, shownIn: MaterialId): NodeId3D {
+	return made(addMeshNode(scene, scene.rootId(), at, shown, shownIn), "a node");
 }
