@@ -7270,10 +7270,12 @@ every thread (`bevy_animation/src/lib.rs:1029-1041`), void on one. At 60 x 60 vo
 under 11.0 ms of CPU for 7473 draws. A new executable's first run on Windows took up to 1200 ms a frame and is not
 a measurement.
 
-With the two changes of 2026-12-23 above, same exe settings: void 7.09, 6.91 and 7.08 ms against 8.50, 7.32 and 7.38
-before them and 6.82, 6.41 and 6.58 for Bevy, so it trails by 4 to 8%. The first of each comes from a run beside one
-other job, the rest from a quiet window whose stalled runs are left out: every arm met stalls there, up to 712 ms in
-void and 59 ms in Bevy, while Windows' indexer and Defender ran outside the queue.
+Later on 2026-12-23, the first window d87 held with no other job on it (until then `desk.sh --quiet` started beside
+them, the rows above included): 8a04e719c, whose foxes share one bind mesh, 5.05, 5.07 and 5.11 ms; the same tree
+before the shared mesh 5.36, 5.34 and 5.34; Bevy 4.61, 4.76 and 4.80. So many_foxes trails by 6 to 10%, and the shared
+mesh is worth 5 to 6%. A run's seconds stay within 0.3 ms. The CPU still holds it: cpuFrame 5.23 ms, samplePose 1.78,
+prepareFrame 1.23, skinSync 1.01 and syncWorld 0.87. The rows of `many_materials` were not taken again; their margin of
+four to five times is past that noise.
 
 ### M8 delta
 
