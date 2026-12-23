@@ -1,4 +1,5 @@
 import { Program, ProgramKey, Preset, ProgramError, drawnIn, BILLBOARD_LIGHT } from "../gpu3d";
+import { blends } from "../../gpu/state";
 import { Material, Phase, UniformBlock } from "../material";
 import { DrawContext, DrawItem } from "../draw";
 import { PixelArtError } from "./state";
