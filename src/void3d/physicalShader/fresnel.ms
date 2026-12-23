@@ -33,7 +33,9 @@ function spectralSensitivity(difference: float32, shift: Vec3f): Vec3f {
 	);
 }
 
-export function filmFresnel(filmIor: float32, cosTheta1: float32, thickness: float32, baseF0: Vec3f): Vec3f {
+export function filmFresnel(
+	filmIor: float32, cosTheta1: float32, thickness: float32, baseF0: Vec3f,
+): Vec3f {
 	const ior = mix(1.0, filmIor, smoothstep(0.0, 0.03, thickness));
 	const cosTheta2Squared = 1.0 - squared(1.0 / ior) * (1.0 - squared(cosTheta1));
 	if (cosTheta2Squared < 0.0) {

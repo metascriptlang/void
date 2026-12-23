@@ -1,6 +1,7 @@
 import { Vec3f } from "../../shader/std";
 
-// PhysicalMaterial of lights_physical_pars_fragment.glsl.js, with what every light reads of the view.
+// PhysicalMaterial of lights_physical_pars_fragment.glsl.js, with what every light reads of the
+// view.
 export struct PhysicalSurface {
 	normal: Vec3f;
 	eye: Vec3f;

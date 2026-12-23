@@ -29,7 +29,8 @@ import { PhysicalSurface } from "./surface";
 export function beersLaw(distance: float32, color: Vec3f, inverseDistance: float32): Vec3f {
 	const kept = max(color, vec3f(1.0e-6));
 	const travelled = distance * inverseDistance;
-	return vec3f(exp(log(kept.x) * travelled), exp(log(kept.y) * travelled), exp(log(kept.z) * travelled));
+	return vec3f(exp(log(kept.x) * travelled), exp(log(kept.y) * travelled),
+		exp(log(kept.z) * travelled));
 }
 
 struct CubicWeights {
@@ -44,7 +45,9 @@ function cubicWeights(a: float32): CubicWeights {
 	const w1 = (a * a * (3.0 * a - 6.0) + 4.0) / 6.0;
 	const w2 = (a * (a * (-3.0 * a + 3.0) + 3.0) + 1.0) / 6.0;
 	const w3 = a * a * a / 6.0;
-	return { low: w0 + w1, high: w2 + w3, lowAt: w1 / (w0 + w1) - 1.0, highAt: 1.0 + w3 / (w2 + w3) };
+	return {
+		low: w0 + w1, high: w2 + w3, lowAt: w1 / (w0 + w1) - 1.0, highAt: 1.0 + w3 / (w2 + w3),
+	};
 }
 
 // transmission_pars_fragment.glsl.js bicubic, of the scene's copy at one whole level.
@@ -84,10 +87,12 @@ struct GlassRay {
 	travelled: float32;
 }
 
-// getVolumeTransmissionRay, then where its end shows on screen, counted from this fragment so that it
-// holds whichever way the target's rows run (clusterScreen.x is 1 where they run up).
-function glassRay(s: PhysicalSurface, input: PhysicalFragmentInput, b: LitBindings, thickness: float32,
-	ior: float32): GlassRay {
+// getVolumeTransmissionRay, then where its end shows on screen, counted from this fragment so that
+// it holds whichever way the target's rows run (clusterScreen.x is 1 where they run up).
+function glassRay(
+	s: PhysicalSurface, input: PhysicalFragmentInput, b: LitBindings, thickness: float32,
+	ior: float32,
+): GlassRay {
 	const ray = normalize(refract(-s.eye, s.normal, 1.0 / ior)) * thickness * input.physScale;
 	const from = vec4f(input.worldPosition, 1.0);
 	const to = vec4f(input.worldPosition + ray, 1.0);
@@ -100,8 +105,9 @@ function glassRay(s: PhysicalSurface, input: PhysicalFragmentInput, b: LitBindin
 }
 
 // getIBLVolumeRefraction. Dispersion reads the scene once per primary, each bent by its own index.
-export function transmittedLight(s: PhysicalSurface, input: PhysicalFragmentInput, b: LitBindings,
-	thickness: float32): Vec3f {
+export function transmittedLight(
+	s: PhysicalSurface, input: PhysicalFragmentInput, b: LitBindings, thickness: float32,
+): Vec3f {
 	const glass = b.physicalParams.physGlass;
 	const ior = max(b.physicalParams.physCoat.w, 1.0);
 	const color = b.physicalParams.physAttenuation.rgb;

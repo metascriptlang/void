@@ -47,7 +47,9 @@ export struct PhysicalFragmentInput {
 	@builtin(position) fragCoord: Vec4f;
 }
 
-export function physicalVs(input: TexturedAttributes, b: VertexBindings, key: LitKey): PhysicalVaryings {
+export function physicalVs(
+	input: TexturedAttributes, b: VertexBindings, key: LitKey,
+): PhysicalVaryings {
 	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
 	let color = input.color * input.instanceColor;
 	if (key.skinned) {
@@ -71,7 +73,8 @@ export function physicalVs(input: TexturedAttributes, b: VertexBindings, key: Li
 		worldNormal: skinNormal(matrix, input.normal),
 		surfaceUvs: vec4f(input.uv.x, input.uv.y, uvB.x, uvB.y),
 		vertexColor: color,
-		physScale: vec3f(length(linear.columns[0]), length(linear.columns[1]), length(linear.columns[2])),
+		physScale: vec3f(length(linear.columns[0]), length(linear.columns[1]),
+			length(linear.columns[2])),
 		clipX: rows.columns[0],
 		clipY: rows.columns[1],
 		clipW: rows.columns[3],

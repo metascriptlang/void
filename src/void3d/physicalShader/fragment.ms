@@ -91,7 +91,8 @@ export function physicalColor(
 	const tangents = frameOf(derived, outward, input.worldTangent, face);
 	let n = surfaceNormal;
 	if (roles0.z > 0.5) {
-		n = bentNormal(tangents, surfaceNormal, mapAt(texels, roles0.z).rgb, b.physicalParams.physEmissive.w);
+		n = bentNormal(tangents, surfaceNormal, mapAt(texels, roles0.z).rgb,
+			b.physicalParams.physEmissive.w);
 	}
 	let coatNormal = surfaceNormal;
 	if (roles1.w > 0.5) {
@@ -143,8 +144,10 @@ export function physicalColor(
 
 	const thickness = glass.y * mapAt(texels, roles3.y).g;
 	const through = grain.z * mapAt(texels, roles4.y).a;
-	const throughColor = b.physicalParams.physThrough.rgb * srgbToLinear(mapAt(texels, roles4.z).rgb) *
-		beersLaw(thickness * brightest(input.physScale), b.physicalParams.physAttenuation.rgb, glass.w);
+	const throughColor = b.physicalParams.physThrough.rgb *
+		srgbToLinear(mapAt(texels, roles4.z).rgb) *
+		beersLaw(thickness * brightest(input.physScale), b.physicalParams.physAttenuation.rgb,
+			glass.w);
 	const transmission = glass.x * mapAt(texels, roles3.x).r;
 	const surface: PhysicalSurface = {
 		normal: n,
@@ -161,7 +164,8 @@ export function physicalColor(
 		coat: saturate(coatParams.x * mapAt(texels, roles1.y).r),
 		coatRoughness: min(max(coatParams.y * mapAt(texels, roles1.z).g, 0.045) + curved, 1.0),
 		sheenColor: b.physicalParams.physSheen.rgb * srgbToLinear(mapAt(texels, roles2.x).rgb),
-		sheenRoughness: clamp(b.physicalParams.physSheen.w, 0.0001, 1.0) * mapAt(texels, roles2.y).a,
+		sheenRoughness: clamp(b.physicalParams.physSheen.w, 0.0001, 1.0) *
+			mapAt(texels, roles2.y).a,
 		film: film,
 		filmF: mix(filmDielectric, filmMetal, metalness),
 		filmDielectricF0: f0OfSchlick(filmDielectric, 1.0, nv),
@@ -219,15 +223,17 @@ export function physicalColor(
 		} else if (shape.w > 0.5) {
 			const second = litTexelOf(b, i, 3);
 			const third = litTexelOf(b, i, 4);
-			const sample = shapedSample(position, n, at, tint, shape, second, third, litTexelOf(b, i, 5));
+			const sample = shapedSample(position, n, at, tint, shape, second, third,
+				litTexelOf(b, i, 5));
 			toward = sample.xyz;
 			highlight = shapedSpecularDir(position, mirrored, sample.xyz, at, shape, second, third);
 			reach = sample.w;
 		}
 		if (reach > 0.0) {
 			const side: float32 = through > 0.0 && dot(surfaceNormal, toward) < 0.0 ? -1.0 : 1.0;
-			const lit = physicalDirect(surface, toward, highlight, srgbToLinear(tint.rgb) * cookie.rgb *
-				(reach * at.w * recordShadowAt(position, surfaceNormal * side, b, key, i)));
+			const lit = physicalDirect(surface, toward, highlight,
+				srgbToLinear(tint.rgb) * cookie.rgb *
+					(reach * at.w * recordShadowAt(position, surfaceNormal * side, b, key, i)));
 			under = under + lit.under;
 			coat = coat + lit.coat;
 		}
@@ -249,7 +255,8 @@ export function physicalShadowFs(input: PhysicalFragmentInput, b: LitBindings, k
 		if (b.physicalParams.roles0.x > 0.5) {
 			texel = textureSample(b.baseTexture, b.baseSampler, uvAt(b, input.surfaceUvs, 1.0));
 		}
-		if (b.physicalParams.physBase.a * input.vertexColor.a * texel.a < b.physicalParams.physSurface.w) {
+		if (b.physicalParams.physBase.a * input.vertexColor.a * texel.a <
+			b.physicalParams.physSurface.w) {
 			discard();
 		}
 	}

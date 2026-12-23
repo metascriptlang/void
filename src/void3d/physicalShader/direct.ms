@@ -73,9 +73,11 @@ function sheenBrdf(s: PhysicalSurface, l: Vec3f, toward: Vec3f): Vec3f {
 }
 
 // RE_Direct_Physical. `radiance` holds the light's shadow and falloff and not its N.L.
-// KHR_materials_diffuse_transmission: the share `through` of the diffuse light leaves the far side, so
-// it is the light that reaches the back of the surface.
-export function physicalDirect(s: PhysicalSurface, light: Vec3f, toward: Vec3f, radiance: Vec3f): PhysicalLight {
+// KHR_materials_diffuse_transmission: the share `through` of the diffuse light leaves the far side,
+// so it is the light that reaches the back of the surface.
+export function physicalDirect(
+	s: PhysicalSurface, light: Vec3f, toward: Vec3f, radiance: Vec3f,
+): PhysicalLight {
 	const l = normalize(light);
 	const highlight = normalize(toward);
 	const facing = dot(s.normal, l);
@@ -105,10 +107,12 @@ export function physicalDirect(s: PhysicalSurface, light: Vec3f, toward: Vec3f, 
 		const mirrored = reflect(-s.eye, s.normal);
 		const mirroredH = normalize(highlight + mirrored);
 		specular = mix(specular, specularBrdf(s, l, highlight, mirrored), s.retro);
-		fresnel = mix(fresnel, schlick(s.dielectric, s.f90, saturate(dot(mirrored, mirroredH))), s.retro);
+		fresnel = mix(fresnel, schlick(s.dielectric, s.f90, saturate(dot(mirrored, mirroredH))),
+			s.retro);
 	}
 	const reflected = irradiance * s.diffuse * (1.0 - s.through);
 	const passed = radiance * saturate(-facing) * s.throughColor * s.through;
-	const diffuse = (reflected + passed) * RECIPROCAL_PI * (vec3f(1.0) - fresnel) * (1.0 - s.transmission);
+	const diffuse = (reflected + passed) * RECIPROCAL_PI * (vec3f(1.0) - fresnel) *
+		(1.0 - s.transmission);
 	return { under: diffuse + irradiance * specular * s.compensation + sheen, coat: coat };
 }

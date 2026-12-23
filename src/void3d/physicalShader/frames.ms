@@ -22,8 +22,8 @@ export struct TangentFrame {
 
 // normal_pars_fragment.glsl.js getTangentFrame, which a mesh with no TANGENT takes: the directions
 // `uv` grows in over the surface. The screen's y runs up on GL and down elsewhere, which turns both
-// derivatives' cross product, so its side of `normal` says which way they run. glTF's v runs down the
-// image, so the bitangent is turned as GLTFLoader.js assignFinalMaterial turns normalScale.y.
+// derivatives' cross product, so its side of `normal` says which way they run. glTF's v runs down
+// the image, so the bitangent is turned as GLTFLoader.js assignFinalMaterial turns normalScale.y.
 function derivedFrame(position: Vec3f, normal: Vec3f, uv: Vec2f): TangentFrame {
 	const q0 = dpdx(position);
 	const q1 = dpdy(position);
@@ -39,9 +39,11 @@ function derivedFrame(position: Vec3f, normal: Vec3f, uv: Vec2f): TangentFrame {
 	return { along: t * scale, across: s * -scale };
 }
 
-// The mesh's own tangents when it has them (their w is never 0), and on a flipped back face the whole
-// frame turned, as normal_fragment_begin.glsl.js turns it.
-export function frameOf(derived: TangentFrame, normal: Vec3f, tangent: Vec4f, face: float32): TangentFrame {
+// The mesh's own tangents when it has them (their w is never 0), and on a flipped back face the
+// whole frame turned, as normal_fragment_begin.glsl.js turns it.
+export function frameOf(
+	derived: TangentFrame, normal: Vec3f, tangent: Vec4f, face: float32,
+): TangentFrame {
 	let along = derived.along;
 	let across = derived.across;
 	if (tangent.w != 0.0) {
@@ -51,7 +53,9 @@ export function frameOf(derived: TangentFrame, normal: Vec3f, tangent: Vec4f, fa
 	return { along: along * face, across: across * face };
 }
 
-export function bentNormal(frame: TangentFrame, normal: Vec3f, texel: Vec3f, scale: float32): Vec3f {
+export function bentNormal(
+	frame: TangentFrame, normal: Vec3f, texel: Vec3f, scale: float32,
+): Vec3f {
 	const mapped = unpackedNormal(texel);
 	return normalize(frame.along * (mapped.x * scale) + frame.across * (mapped.y * scale) +
 		normal * mapped.z);
@@ -74,7 +78,8 @@ export function slopesOf(input: PhysicalFragmentInput, b: LitBindings): Physical
 	const uvs = input.surfaceUvs;
 	const outward = normalize(input.worldNormal);
 	const facing = outward * faceOf(b.physicalParams.physGrain.w, input.frontFacing);
-	const normalUv = uvAt(b, uvs, roles0.z > 0.5 ? roles0.z : (roles1.w > 0.5 ? roles1.w : roles4.x));
+	const normalUv = uvAt(b, uvs,
+		roles0.z > 0.5 ? roles0.z : (roles1.w > 0.5 ? roles1.w : roles4.x));
 	const derived = derivedFrame(input.worldPosition, facing, normalUv);
 	const coatDerived = derivedFrame(input.worldPosition, facing, uvAt(b, uvs, roles1.w));
 	const slope = max(abs(dpdx(outward)), abs(dpdy(outward)));

@@ -48,16 +48,21 @@ function turnedToMap(d: Vec3f, turn: Vec4f): Vec3f {
 	return vec3f(d.x * turn.z - d.z * turn.w, d.y, d.x * turn.w + d.z * turn.z);
 }
 
-function environmentAlong(b: LitBindings, direction: Vec3f, normal: Vec3f, roughness: float32): Vec3f {
+function environmentAlong(
+	b: LitBindings, direction: Vec3f, normal: Vec3f, roughness: float32,
+): Vec3f {
 	const turn = b.frameParams.envParams;
 	const bent = normalize(mix(direction, normal, squared(squared(roughness))));
-	return textureSampleLevel(b.envSpecular, b.envSampler, turnedToMap(bent, turn), roughness * turn.y).rgb *
-		turn.x;
+	return textureSampleLevel(b.envSpecular, b.envSampler, turnedToMap(bent, turn),
+		roughness * turn.y).rgb * turn.x;
 }
 
-// RE_IndirectDiffuse_Physical and RE_IndirectSpecular_Physical under the attached environment, or the
-// flat ambient when none is, which is reflected too (lights_pars_begin.glsl.js getIndirectLightRadiance).
-export function physicalIndirect(s: PhysicalSurface, b: LitBindings, occlusion: float32): PhysicalLight {
+// RE_IndirectDiffuse_Physical and RE_IndirectSpecular_Physical under the attached environment, or
+// the flat ambient when none is, which is reflected too (lights_pars_begin.glsl.js
+// getIndirectLightRadiance).
+export function physicalIndirect(
+	s: PhysicalSurface, b: LitBindings, occlusion: float32,
+): PhysicalLight {
 	const turn = b.frameParams.envParams;
 	const nv = saturate(dot(s.normal, s.eye));
 	let irradiance = srgbToLinear(b.lightParams.ambient.rgb);
@@ -65,10 +70,10 @@ export function physicalIndirect(s: PhysicalSurface, b: LitBindings, occlusion: 
 	let radiance = irradiance;
 	let coatRadiance = irradiance;
 	if (turn.x > 0.0) {
-		irradiance = textureSampleLevel(b.envDiffuse, b.envSampler, turnedToMap(s.normal, turn), 0.0).rgb *
-			turn.x;
-		behind = textureSampleLevel(b.envDiffuse, b.envSampler, turnedToMap(-s.normal, turn), 0.0).rgb *
-			turn.x;
+		irradiance = textureSampleLevel(b.envDiffuse, b.envSampler, turnedToMap(s.normal, turn),
+			0.0).rgb * turn.x;
+		behind = textureSampleLevel(b.envDiffuse, b.envSampler, turnedToMap(-s.normal, turn),
+			0.0).rgb * turn.x;
 		// getIBLAnisotropyRadiance bends the normal the reflection is taken about.
 		let about = s.normal;
 		if (s.anisotropy > 0.0) {
@@ -81,7 +86,8 @@ export function physicalIndirect(s: PhysicalSurface, b: LitBindings, occlusion: 
 			radiance = mix(radiance, environmentAlong(b, s.eye, about, s.roughness), s.retro);
 		}
 		if (s.coat > 0.0) {
-			coatRadiance = environmentAlong(b, reflect(-s.eye, s.coatNormal), s.coatNormal, s.coatRoughness);
+			coatRadiance = environmentAlong(b, reflect(-s.eye, s.coatNormal), s.coatNormal,
+				s.coatRoughness);
 		}
 	}
 	const response = splitSum(s.roughness, nv);
@@ -96,9 +102,11 @@ export function physicalIndirect(s: PhysicalSurface, b: LitBindings, occlusion: 
 		sheen = irradiance * s.sheenColor * albedo;
 		shaded = 1.0 - sheened * albedo;
 	}
-	const diffuse = (irradiance * s.diffuse * (1.0 - s.through) + behind * s.throughColor * s.through) *
+	const diffuse = (irradiance * s.diffuse * (1.0 - s.through) +
+		behind * s.throughColor * s.through) *
 		kept * (shaded * (1.0 - s.transmission)) * bouncedOcclusion(occlusion, s.diffuse);
-	const scattered = mix(dielectric.single + dielectric.multiple, metal.single + metal.multiple, s.metalness);
+	const scattered = mix(dielectric.single + dielectric.multiple, metal.single + metal.multiple,
+		s.metalness);
 	const specular = radiance * scattered * shaded *
 		bouncedOcclusion(specularOcclusion(nv, occlusion, s.roughness), s.blended);
 	const coatNv = saturate(dot(s.coatNormal, s.eye));

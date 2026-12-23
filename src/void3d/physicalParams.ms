@@ -23,7 +23,8 @@ export struct PhysicalParams {
 	physSheen: Vec4f;
 	// Iridescence, its index of refraction, its thinnest and thickest layer in nanometres.
 	physFilm: Vec4f;
-	// Transmission, thickness, dispersion, one over the attenuation distance (0 for no attenuation).
+	// Transmission, thickness, dispersion, one over the attenuation distance (0 for no
+	// attenuation).
 	physGlass: Vec4f;
 	// The attenuation's colour; retroreflectivity.
 	physAttenuation: Vec4f;
