@@ -21,8 +21,6 @@ export struct ObjectAnimation {
 	hasSynced: boolean;
 }
 
-const UNBOUND: NodeId3D = NO_NODE_ID;
-
 // LinearAnimation.sync's blend: translation and scale as `f1 * k1 + f2 * k2`, rotation by
 // nearest-hemisphere lerp then normalize.
 export function blendTo(this a: Transform3D, b: Transform3D, weight: float32): Transform3D {
@@ -65,7 +63,7 @@ export function addTrack(
 		return Result.err(AnimationError.TrackLength);
 	}
 	for (const key of keys) { animation.keys.push(key); }
-	animation.tracks.push({ name: name, target: UNBOUND });
+	animation.tracks.push({ name: name, target: NO_NODE_ID });
 	animation.bound = false;
 	return Result.ok((animation.tracks.length as int32) - 1);
 }
@@ -103,7 +101,7 @@ export function createInstance(
 	base: NodeId3D,
 ): Result<ObjectAnimation, AnimationError> {
 	let tracks: Vec<ObjectTrack> = [];
-	for (const track of clip.tracks) { tracks.push({ name: track.name, target: UNBOUND }); }
+	for (const track of clip.tracks) { tracks.push({ name: track.name, target: NO_NODE_ID }); }
 	let instance: ObjectAnimation = {
 		clock: clip.clock,
 		tracks: tracks,

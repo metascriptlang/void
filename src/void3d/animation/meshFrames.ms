@@ -18,8 +18,6 @@ export interface MeshFrameAnimation {
 	closed: boolean;
 }
 
-const UNBOUND: NodeId3D = NO_NODE_ID;
-
 // Vertex-baked frames only step: blending two of them would mean writing vertices into a live
 // buffer every frame, and each frame is instead its own uploaded mesh. The animation holds every
 // frame, the ones off screen too, with a pin (draw.ms pinMesh), until closeMeshFrames.
@@ -54,7 +52,7 @@ export function forMeshes(
 		context: context,
 		clock: clock,
 		name: name,
-		target: UNBOUND,
+		target: NO_NODE_ID,
 		meshes: kept,
 		bound: false,
 		shown: NO_MESH,
