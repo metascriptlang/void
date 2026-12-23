@@ -102,13 +102,23 @@ function isWord(c: string): boolean {
 	return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_";
 }
 
-// msc writes an upper-case letter of a module's name as U and its hex code.
+// msc writes an upper-case letter of a module's name as U and its hex code, and a slash as Z.
+function emittedLetter(c: string): string {
+	if (c == "/") {
+		return "Z";
+	}
+	return c >= "A" && c <= "Z" ? `U${c.charCodeAt(0).toString(16).toUpperCase()}` : c;
+}
+
 function emittedName(module: string): string {
-	return [...module]
-		.map((c: string): string =>
-			c >= "A" && c <= "Z" ? `U${c.charCodeAt(0).toString(16).toUpperCase()}` : c,
-		)
-		.join("");
+	return [...module].map(emittedLetter).join("");
+}
+
+function holdsNoVec(struct: string): boolean {
+	return VEC_FREE.some((entry: string): boolean => {
+		const [module, name] = entry.split(":");
+		return `${emittedName(module)}:${name}` == struct;
+	});
 }
 
 function definesFunction(line: string, name: string): boolean {
@@ -148,7 +158,8 @@ function calledIn(line: string): string[] {
 	return names;
 }
 
-// `DrawItem__MsrcZvoid3dZdrawOmsCopy` is `draw:DrawItem`; anything that names no struct stays whole.
+// `DrawItem__MsrcZvoid3dZdrawZitemOmsCopy` is `drawZitem:DrawItem`, the module as msc writes it;
+// anything that names no struct stays whole.
 function copiedStruct(call: string): string | null {
 	const mangled = call.indexOf("Copy__M");
 	if (!call.endsWith("Copy") && mangled < 0) {
@@ -156,7 +167,8 @@ function copiedStruct(call: string): string | null {
 	}
 	const name = call.slice(0, mangled < 0 ? call.length - "Copy".length : mangled);
 	const split = name.lastIndexOf("__");
-	const file = name.slice(name.lastIndexOf("Z") + 1);
+	const path = name.slice(split + 2).split("Z");
+	const file = path.slice(Math.min(2, path.length - 1)).join("Z");
 	const end = file.lastIndexOf("O");
 	return split > 0 && end > 0 ? `${file.slice(0, end)}:${name.slice(0, split)}` : call;
 }
@@ -191,7 +203,7 @@ function check(dir: string): void {
 			for (const line of body) {
 				for (const call of calledIn(line)) {
 					const struct = copiedStruct(call);
-					if (struct != null && !VEC_FREE.includes(struct)) {
+					if (struct != null && !holdsNoVec(struct)) {
 						fail(`${module}:${name} copies ${struct}; index the field or take a Span`);
 					}
 				}
