@@ -1696,7 +1696,9 @@ export function acosh(x: float32): float32 {
 	return Math.acosh(x) as float32;
 }
 export function atanh(x: float32): float32 {
-	if (!(Math.abs(x) < 1.0)) { unreachable("atanh: the GPU result is undefined at or past -1 and 1"); }
+	if (!(Math.abs(x) < 1.0)) {
+		unreachable("atanh: the GPU result is undefined at or past -1 and 1");
+	}
 	return Math.atanh(x) as float32;
 }
 export function degrees(x: float32): float32 { return (x * 180.0 / Math.PI) as float32; }
@@ -1825,13 +1827,19 @@ export function tanh(v: Vec3f): Vec3f { return vec3f(tanh(v.x), tanh(v.y), tanh(
 export function tanh(v: Vec4f): Vec4f { return vec4f(tanh(v.x), tanh(v.y), tanh(v.z), tanh(v.w)); }
 export function asinh(v: Vec2f): Vec2f { return vec2f(asinh(v.x), asinh(v.y)); }
 export function asinh(v: Vec3f): Vec3f { return vec3f(asinh(v.x), asinh(v.y), asinh(v.z)); }
-export function asinh(v: Vec4f): Vec4f { return vec4f(asinh(v.x), asinh(v.y), asinh(v.z), asinh(v.w)); }
+export function asinh(v: Vec4f): Vec4f {
+	return vec4f(asinh(v.x), asinh(v.y), asinh(v.z), asinh(v.w));
+}
 export function acosh(v: Vec2f): Vec2f { return vec2f(acosh(v.x), acosh(v.y)); }
 export function acosh(v: Vec3f): Vec3f { return vec3f(acosh(v.x), acosh(v.y), acosh(v.z)); }
-export function acosh(v: Vec4f): Vec4f { return vec4f(acosh(v.x), acosh(v.y), acosh(v.z), acosh(v.w)); }
+export function acosh(v: Vec4f): Vec4f {
+	return vec4f(acosh(v.x), acosh(v.y), acosh(v.z), acosh(v.w));
+}
 export function atanh(v: Vec2f): Vec2f { return vec2f(atanh(v.x), atanh(v.y)); }
 export function atanh(v: Vec3f): Vec3f { return vec3f(atanh(v.x), atanh(v.y), atanh(v.z)); }
-export function atanh(v: Vec4f): Vec4f { return vec4f(atanh(v.x), atanh(v.y), atanh(v.z), atanh(v.w)); }
+export function atanh(v: Vec4f): Vec4f {
+	return vec4f(atanh(v.x), atanh(v.y), atanh(v.z), atanh(v.w));
+}
 
 // WGSL's ldexp: e1 * 2^e2. The specification leaves an e2 past 128 undefined.
 export function ldexp(x: float32, e: int32): float32 {
@@ -1839,8 +1847,12 @@ export function ldexp(x: float32, e: int32): float32 {
 	return (x * Math.pow(2.0, e as float64)) as float32;
 }
 export function ldexp(x: Vec2f, e: Vec2i): Vec2f { return vec2f(ldexp(x.x, e.x), ldexp(x.y, e.y)); }
-export function ldexp(x: Vec3f, e: Vec3i): Vec3f { return vec3f(ldexp(x.x, e.x), ldexp(x.y, e.y), ldexp(x.z, e.z)); }
-export function ldexp(x: Vec4f, e: Vec4i): Vec4f { return vec4f(ldexp(x.x, e.x), ldexp(x.y, e.y), ldexp(x.z, e.z), ldexp(x.w, e.w)); }
+export function ldexp(x: Vec3f, e: Vec3i): Vec3f {
+	return vec3f(ldexp(x.x, e.x), ldexp(x.y, e.y), ldexp(x.z, e.z));
+}
+export function ldexp(x: Vec4f, e: Vec4i): Vec4f {
+	return vec4f(ldexp(x.x, e.x), ldexp(x.y, e.y), ldexp(x.z, e.z), ldexp(x.w, e.w));
+}
 
 // WGSL's modf and frexp answer a struct whose fields the specification names: a fraction and the
 // whole part or the exponent. Each width of each is a ./std struct, as the atomic exchange results
@@ -2128,30 +2140,66 @@ export function fwidth(v: Vec3f): Vec3f { unreachable("fwidth: only a GPU fragme
 export function fwidth(v: Vec4f): Vec4f { unreachable("fwidth: only a GPU fragment has one"); }
 
 // The coarse and fine derivatives: a fragment quad's too, so they have no CPU meaning either.
-export function dpdxCoarse(v: float32): float32 { unreachable("dpdxCoarse: only a GPU fragment has one"); }
-export function dpdxCoarse(v: Vec2f): Vec2f { unreachable("dpdxCoarse: only a GPU fragment has one"); }
-export function dpdxCoarse(v: Vec3f): Vec3f { unreachable("dpdxCoarse: only a GPU fragment has one"); }
-export function dpdxCoarse(v: Vec4f): Vec4f { unreachable("dpdxCoarse: only a GPU fragment has one"); }
-export function dpdxFine(v: float32): float32 { unreachable("dpdxFine: only a GPU fragment has one"); }
+export function dpdxCoarse(v: float32): float32 {
+	unreachable("dpdxCoarse: only a GPU fragment has one");
+}
+export function dpdxCoarse(v: Vec2f): Vec2f {
+	unreachable("dpdxCoarse: only a GPU fragment has one");
+}
+export function dpdxCoarse(v: Vec3f): Vec3f {
+	unreachable("dpdxCoarse: only a GPU fragment has one");
+}
+export function dpdxCoarse(v: Vec4f): Vec4f {
+	unreachable("dpdxCoarse: only a GPU fragment has one");
+}
+export function dpdxFine(v: float32): float32 {
+	unreachable("dpdxFine: only a GPU fragment has one");
+}
 export function dpdxFine(v: Vec2f): Vec2f { unreachable("dpdxFine: only a GPU fragment has one"); }
 export function dpdxFine(v: Vec3f): Vec3f { unreachable("dpdxFine: only a GPU fragment has one"); }
 export function dpdxFine(v: Vec4f): Vec4f { unreachable("dpdxFine: only a GPU fragment has one"); }
-export function dpdyCoarse(v: float32): float32 { unreachable("dpdyCoarse: only a GPU fragment has one"); }
-export function dpdyCoarse(v: Vec2f): Vec2f { unreachable("dpdyCoarse: only a GPU fragment has one"); }
-export function dpdyCoarse(v: Vec3f): Vec3f { unreachable("dpdyCoarse: only a GPU fragment has one"); }
-export function dpdyCoarse(v: Vec4f): Vec4f { unreachable("dpdyCoarse: only a GPU fragment has one"); }
-export function dpdyFine(v: float32): float32 { unreachable("dpdyFine: only a GPU fragment has one"); }
+export function dpdyCoarse(v: float32): float32 {
+	unreachable("dpdyCoarse: only a GPU fragment has one");
+}
+export function dpdyCoarse(v: Vec2f): Vec2f {
+	unreachable("dpdyCoarse: only a GPU fragment has one");
+}
+export function dpdyCoarse(v: Vec3f): Vec3f {
+	unreachable("dpdyCoarse: only a GPU fragment has one");
+}
+export function dpdyCoarse(v: Vec4f): Vec4f {
+	unreachable("dpdyCoarse: only a GPU fragment has one");
+}
+export function dpdyFine(v: float32): float32 {
+	unreachable("dpdyFine: only a GPU fragment has one");
+}
 export function dpdyFine(v: Vec2f): Vec2f { unreachable("dpdyFine: only a GPU fragment has one"); }
 export function dpdyFine(v: Vec3f): Vec3f { unreachable("dpdyFine: only a GPU fragment has one"); }
 export function dpdyFine(v: Vec4f): Vec4f { unreachable("dpdyFine: only a GPU fragment has one"); }
-export function fwidthCoarse(v: float32): float32 { unreachable("fwidthCoarse: only a GPU fragment has one"); }
-export function fwidthCoarse(v: Vec2f): Vec2f { unreachable("fwidthCoarse: only a GPU fragment has one"); }
-export function fwidthCoarse(v: Vec3f): Vec3f { unreachable("fwidthCoarse: only a GPU fragment has one"); }
-export function fwidthCoarse(v: Vec4f): Vec4f { unreachable("fwidthCoarse: only a GPU fragment has one"); }
-export function fwidthFine(v: float32): float32 { unreachable("fwidthFine: only a GPU fragment has one"); }
-export function fwidthFine(v: Vec2f): Vec2f { unreachable("fwidthFine: only a GPU fragment has one"); }
-export function fwidthFine(v: Vec3f): Vec3f { unreachable("fwidthFine: only a GPU fragment has one"); }
-export function fwidthFine(v: Vec4f): Vec4f { unreachable("fwidthFine: only a GPU fragment has one"); }
+export function fwidthCoarse(v: float32): float32 {
+	unreachable("fwidthCoarse: only a GPU fragment has one");
+}
+export function fwidthCoarse(v: Vec2f): Vec2f {
+	unreachable("fwidthCoarse: only a GPU fragment has one");
+}
+export function fwidthCoarse(v: Vec3f): Vec3f {
+	unreachable("fwidthCoarse: only a GPU fragment has one");
+}
+export function fwidthCoarse(v: Vec4f): Vec4f {
+	unreachable("fwidthCoarse: only a GPU fragment has one");
+}
+export function fwidthFine(v: float32): float32 {
+	unreachable("fwidthFine: only a GPU fragment has one");
+}
+export function fwidthFine(v: Vec2f): Vec2f {
+	unreachable("fwidthFine: only a GPU fragment has one");
+}
+export function fwidthFine(v: Vec3f): Vec3f {
+	unreachable("fwidthFine: only a GPU fragment has one");
+}
+export function fwidthFine(v: Vec4f): Vec4f {
+	unreachable("fwidthFine: only a GPU fragment has one");
+}
 
 // WGSL's boolean vectors, and the componentwise tests and selects that make and take them.
 export struct Vec2b {
@@ -2618,12 +2666,14 @@ export function textureStore(
 	layer: int32,
 	value: Vec4f,
 ): void {
-	const first = texelFirst("textureStore", texture.width, texture.height, texture.layers, at.x, at.y, layer);
+	const first = texelFirst(
+		"textureStore", texture.width, texture.height, texture.layers, at.x, at.y, layer);
 	storeTexel(texture.texels, first, value);
 }
 
 export function textureLoad(texture: StorageTexture2dArray, at: Vec2i, layer: int32): Vec4f {
-	const first = texelFirst("textureLoad", texture.width, texture.height, texture.layers, at.x, at.y, layer);
+	const first = texelFirst(
+		"textureLoad", texture.width, texture.height, texture.layers, at.x, at.y, layer);
 	return loadTexel(texture.texels, first);
 }
 
@@ -2640,12 +2690,14 @@ export function textureDimensions(texture: StorageTexture3d): Vec3i {
 }
 
 export function textureStore(texture: StorageTexture3d, at: Vec3i, value: Vec4f): void {
-	const first = texelFirst("textureStore", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
+	const first = texelFirst(
+		"textureStore", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
 	storeTexel(texture.texels, first, value);
 }
 
 export function textureLoad(texture: StorageTexture3d, at: Vec3i): Vec4f {
-	const first = texelFirst("textureLoad", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
+	const first = texelFirst(
+		"textureLoad", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
 	return loadTexel(texture.texels, first);
 }
 
@@ -2708,12 +2760,14 @@ export function textureStore(
 	layer: int32,
 	value: Vec4u,
 ): void {
-	const first = texelFirst("textureStore", texture.width, texture.height, texture.layers, at.x, at.y, layer);
+	const first = texelFirst(
+		"textureStore", texture.width, texture.height, texture.layers, at.x, at.y, layer);
 	storeTexel(texture.texels, first, value);
 }
 
 export function textureLoad(texture: StorageTexture2dArrayU32, at: Vec2i, layer: int32): Vec4u {
-	const first = texelFirst("textureLoad", texture.width, texture.height, texture.layers, at.x, at.y, layer);
+	const first = texelFirst(
+		"textureLoad", texture.width, texture.height, texture.layers, at.x, at.y, layer);
 	return loadTexel(texture.texels, first);
 }
 
@@ -2729,12 +2783,14 @@ export function textureDimensions(texture: StorageTexture3dU32): Vec3i {
 }
 
 export function textureStore(texture: StorageTexture3dU32, at: Vec3i, value: Vec4u): void {
-	const first = texelFirst("textureStore", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
+	const first = texelFirst(
+		"textureStore", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
 	storeTexel(texture.texels, first, value);
 }
 
 export function textureLoad(texture: StorageTexture3dU32, at: Vec3i): Vec4u {
-	const first = texelFirst("textureLoad", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
+	const first = texelFirst(
+		"textureLoad", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
 	return loadTexel(texture.texels, first);
 }
 
@@ -2777,12 +2833,14 @@ export function textureStore(
 	layer: int32,
 	value: Vec4i,
 ): void {
-	const first = texelFirst("textureStore", texture.width, texture.height, texture.layers, at.x, at.y, layer);
+	const first = texelFirst(
+		"textureStore", texture.width, texture.height, texture.layers, at.x, at.y, layer);
 	storeTexel(texture.texels, first, value);
 }
 
 export function textureLoad(texture: StorageTexture2dArrayI32, at: Vec2i, layer: int32): Vec4i {
-	const first = texelFirst("textureLoad", texture.width, texture.height, texture.layers, at.x, at.y, layer);
+	const first = texelFirst(
+		"textureLoad", texture.width, texture.height, texture.layers, at.x, at.y, layer);
 	return loadTexel(texture.texels, first);
 }
 
@@ -2798,12 +2856,14 @@ export function textureDimensions(texture: StorageTexture3dI32): Vec3i {
 }
 
 export function textureStore(texture: StorageTexture3dI32, at: Vec3i, value: Vec4i): void {
-	const first = texelFirst("textureStore", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
+	const first = texelFirst(
+		"textureStore", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
 	storeTexel(texture.texels, first, value);
 }
 
 export function textureLoad(texture: StorageTexture3dI32, at: Vec3i): Vec4i {
-	const first = texelFirst("textureLoad", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
+	const first = texelFirst(
+		"textureLoad", texture.width, texture.height, texture.depth, at.x, at.y, at.z);
 	return loadTexel(texture.texels, first);
 }
 
@@ -3477,7 +3537,8 @@ export function textureSampleLevel(
 	level: int32,
 ): float32 {
 	const size: Vec2i = { x: texture.size, y: texture.size };
-	const colors = depthColor(texture.texels, cubeFaceIndex(dir) * texture.size * texture.size, size);
+	const colors = depthColor(
+		texture.texels, cubeFaceIndex(dir) * texture.size * texture.size, size);
 	const clamped: Sampler = { nearest: sampler.nearest, wrap: Wrap.Clamp };
 	return textureSample(colors, clamped, cubeFaceUv(dir)).x;
 }
@@ -3513,7 +3574,8 @@ export function textureSampleLevel(
 	level: float32,
 	offset: Vec2i,
 ): Vec4f {
-	return sampleAt(layerOf("textureSampleLevel", texture, layer), sampler, uv, checkedOffset(offset));
+	return sampleAt(layerOf("textureSampleLevel", texture, layer), sampler, uv,
+		checkedOffset(offset));
 }
 
 export function textureSampleLevel(
@@ -3544,7 +3606,8 @@ export function textureSampleBias(
 	bias: float32,
 	offset: Vec2i,
 ): Vec4f {
-	return sampleAt(layerOf("textureSampleBias", texture, layer), sampler, uv, checkedOffset(offset));
+	return sampleAt(layerOf("textureSampleBias", texture, layer), sampler, uv,
+		checkedOffset(offset));
 }
 
 export function textureSampleGrad(
@@ -3567,7 +3630,8 @@ export function textureSampleGrad(
 	ddy: Vec2f,
 	offset: Vec2i,
 ): Vec4f {
-	return sampleAt(layerOf("textureSampleGrad", texture, layer), sampler, uv, checkedOffset(offset));
+	return sampleAt(layerOf("textureSampleGrad", texture, layer), sampler, uv,
+		checkedOffset(offset));
 }
 
 export function textureSampleLevel(
@@ -3730,7 +3794,8 @@ export function extractBits(e: Vec2u, offset: uint32, count: uint32): Vec2u {
 	return vec2u(extractBits(e.x, offset, count), extractBits(e.y, offset, count));
 }
 export function insertBits(e: Vec2u, newBits: Vec2u, offset: uint32, count: uint32): Vec2u {
-	return vec2u(insertBits(e.x, newBits.x, offset, count), insertBits(e.y, newBits.y, offset, count));
+	return vec2u(insertBits(e.x, newBits.x, offset, count),
+		insertBits(e.y, newBits.y, offset, count));
 }
 export function countOneBits(v: Vec3u): Vec3u {
 	return vec3u(countOneBits(v.x), countOneBits(v.y), countOneBits(v.z));
@@ -3812,7 +3877,8 @@ export function extractBits(e: Vec2i, offset: uint32, count: uint32): Vec2i {
 	return vec2i(extractBits(e.x, offset, count), extractBits(e.y, offset, count));
 }
 export function insertBits(e: Vec2i, newBits: Vec2i, offset: uint32, count: uint32): Vec2i {
-	return vec2i(insertBits(e.x, newBits.x, offset, count), insertBits(e.y, newBits.y, offset, count));
+	return vec2i(insertBits(e.x, newBits.x, offset, count),
+		insertBits(e.y, newBits.y, offset, count));
 }
 export function countOneBits(v: Vec3i): Vec3i {
 	return vec3i(countOneBits(v.x), countOneBits(v.y), countOneBits(v.z));
@@ -3879,28 +3945,58 @@ export function insertBits(e: Vec4i, newBits: Vec4i, offset: uint32, count: uint
 	);
 }
 
-// WGSL's countLeadingZeros and countTrailingZeros: the full 32 for a zero, where firstLeadingBit and
-// firstTrailingBit answer -1.
+// WGSL's countLeadingZeros and countTrailingZeros: the full 32 for a zero, where firstLeadingBit
+// and firstTrailingBit answer -1.
 export function countLeadingZeros(x: uint32): uint32 { return (31 - highestBit(x)) as uint32; }
 export function countLeadingZeros(x: int32): int32 {
 	return int32Bits(countLeadingZeros(uint32Bits(x)));
 }
-export function countTrailingZeros(x: uint32): uint32 { return x == 0 ? 32 : lowestBit(x) as uint32; }
+export function countTrailingZeros(x: uint32): uint32 {
+	return x == 0 ? 32 : lowestBit(x) as uint32;
+}
 export function countTrailingZeros(x: int32): int32 {
 	return int32Bits(countTrailingZeros(uint32Bits(x)));
 }
-export function countLeadingZeros(v: Vec2u): Vec2u { return vec2u(countLeadingZeros(v.x), countLeadingZeros(v.y)); }
-export function countLeadingZeros(v: Vec3u): Vec3u { return vec3u(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z)); }
-export function countLeadingZeros(v: Vec4u): Vec4u { return vec4u(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z), countLeadingZeros(v.w)); }
-export function countLeadingZeros(v: Vec2i): Vec2i { return vec2i(countLeadingZeros(v.x), countLeadingZeros(v.y)); }
-export function countLeadingZeros(v: Vec3i): Vec3i { return vec3i(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z)); }
-export function countLeadingZeros(v: Vec4i): Vec4i { return vec4i(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z), countLeadingZeros(v.w)); }
-export function countTrailingZeros(v: Vec2u): Vec2u { return vec2u(countTrailingZeros(v.x), countTrailingZeros(v.y)); }
-export function countTrailingZeros(v: Vec3u): Vec3u { return vec3u(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z)); }
-export function countTrailingZeros(v: Vec4u): Vec4u { return vec4u(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z), countTrailingZeros(v.w)); }
-export function countTrailingZeros(v: Vec2i): Vec2i { return vec2i(countTrailingZeros(v.x), countTrailingZeros(v.y)); }
-export function countTrailingZeros(v: Vec3i): Vec3i { return vec3i(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z)); }
-export function countTrailingZeros(v: Vec4i): Vec4i { return vec4i(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z), countTrailingZeros(v.w)); }
+export function countLeadingZeros(v: Vec2u): Vec2u {
+	return vec2u(countLeadingZeros(v.x), countLeadingZeros(v.y));
+}
+export function countLeadingZeros(v: Vec3u): Vec3u {
+	return vec3u(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z));
+}
+export function countLeadingZeros(v: Vec4u): Vec4u {
+	return vec4u(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z),
+		countLeadingZeros(v.w));
+}
+export function countLeadingZeros(v: Vec2i): Vec2i {
+	return vec2i(countLeadingZeros(v.x), countLeadingZeros(v.y));
+}
+export function countLeadingZeros(v: Vec3i): Vec3i {
+	return vec3i(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z));
+}
+export function countLeadingZeros(v: Vec4i): Vec4i {
+	return vec4i(countLeadingZeros(v.x), countLeadingZeros(v.y), countLeadingZeros(v.z),
+		countLeadingZeros(v.w));
+}
+export function countTrailingZeros(v: Vec2u): Vec2u {
+	return vec2u(countTrailingZeros(v.x), countTrailingZeros(v.y));
+}
+export function countTrailingZeros(v: Vec3u): Vec3u {
+	return vec3u(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z));
+}
+export function countTrailingZeros(v: Vec4u): Vec4u {
+	return vec4u(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z),
+		countTrailingZeros(v.w));
+}
+export function countTrailingZeros(v: Vec2i): Vec2i {
+	return vec2i(countTrailingZeros(v.x), countTrailingZeros(v.y));
+}
+export function countTrailingZeros(v: Vec3i): Vec3i {
+	return vec3i(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z));
+}
+export function countTrailingZeros(v: Vec4i): Vec4i {
+	return vec4i(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z),
+		countTrailingZeros(v.w));
+}
 
 // WGSL's bitcast<T>(e) by source and target scalar, in TypeGPU's names.
 export function bitcastF32toU32(x: float32): uint32 { return floatToBits(x); }
@@ -3909,24 +4005,66 @@ export function bitcastI32toF32(x: int32): float32 { return bitsToFloat(uint32Bi
 export function bitcastI32toU32(x: int32): uint32 { return uint32Bits(x); }
 export function bitcastU32toF32(x: uint32): float32 { return bitsToFloat(x); }
 export function bitcastU32toI32(x: uint32): int32 { return int32Bits(x); }
-export function bitcastF32toU32(v: Vec2f): Vec2u { return vec2u(bitcastF32toU32(v.x), bitcastF32toU32(v.y)); }
-export function bitcastF32toU32(v: Vec3f): Vec3u { return vec3u(bitcastF32toU32(v.x), bitcastF32toU32(v.y), bitcastF32toU32(v.z)); }
-export function bitcastF32toU32(v: Vec4f): Vec4u { return vec4u(bitcastF32toU32(v.x), bitcastF32toU32(v.y), bitcastF32toU32(v.z), bitcastF32toU32(v.w)); }
-export function bitcastF32toI32(v: Vec2f): Vec2i { return vec2i(bitcastF32toI32(v.x), bitcastF32toI32(v.y)); }
-export function bitcastF32toI32(v: Vec3f): Vec3i { return vec3i(bitcastF32toI32(v.x), bitcastF32toI32(v.y), bitcastF32toI32(v.z)); }
-export function bitcastF32toI32(v: Vec4f): Vec4i { return vec4i(bitcastF32toI32(v.x), bitcastF32toI32(v.y), bitcastF32toI32(v.z), bitcastF32toI32(v.w)); }
-export function bitcastI32toF32(v: Vec2i): Vec2f { return vec2f(bitcastI32toF32(v.x), bitcastI32toF32(v.y)); }
-export function bitcastI32toF32(v: Vec3i): Vec3f { return vec3f(bitcastI32toF32(v.x), bitcastI32toF32(v.y), bitcastI32toF32(v.z)); }
-export function bitcastI32toF32(v: Vec4i): Vec4f { return vec4f(bitcastI32toF32(v.x), bitcastI32toF32(v.y), bitcastI32toF32(v.z), bitcastI32toF32(v.w)); }
-export function bitcastI32toU32(v: Vec2i): Vec2u { return vec2u(bitcastI32toU32(v.x), bitcastI32toU32(v.y)); }
-export function bitcastI32toU32(v: Vec3i): Vec3u { return vec3u(bitcastI32toU32(v.x), bitcastI32toU32(v.y), bitcastI32toU32(v.z)); }
-export function bitcastI32toU32(v: Vec4i): Vec4u { return vec4u(bitcastI32toU32(v.x), bitcastI32toU32(v.y), bitcastI32toU32(v.z), bitcastI32toU32(v.w)); }
-export function bitcastU32toF32(v: Vec2u): Vec2f { return vec2f(bitcastU32toF32(v.x), bitcastU32toF32(v.y)); }
-export function bitcastU32toF32(v: Vec3u): Vec3f { return vec3f(bitcastU32toF32(v.x), bitcastU32toF32(v.y), bitcastU32toF32(v.z)); }
-export function bitcastU32toF32(v: Vec4u): Vec4f { return vec4f(bitcastU32toF32(v.x), bitcastU32toF32(v.y), bitcastU32toF32(v.z), bitcastU32toF32(v.w)); }
-export function bitcastU32toI32(v: Vec2u): Vec2i { return vec2i(bitcastU32toI32(v.x), bitcastU32toI32(v.y)); }
-export function bitcastU32toI32(v: Vec3u): Vec3i { return vec3i(bitcastU32toI32(v.x), bitcastU32toI32(v.y), bitcastU32toI32(v.z)); }
-export function bitcastU32toI32(v: Vec4u): Vec4i { return vec4i(bitcastU32toI32(v.x), bitcastU32toI32(v.y), bitcastU32toI32(v.z), bitcastU32toI32(v.w)); }
+export function bitcastF32toU32(v: Vec2f): Vec2u {
+	return vec2u(bitcastF32toU32(v.x), bitcastF32toU32(v.y));
+}
+export function bitcastF32toU32(v: Vec3f): Vec3u {
+	return vec3u(bitcastF32toU32(v.x), bitcastF32toU32(v.y), bitcastF32toU32(v.z));
+}
+export function bitcastF32toU32(v: Vec4f): Vec4u {
+	return vec4u(bitcastF32toU32(v.x), bitcastF32toU32(v.y), bitcastF32toU32(v.z),
+		bitcastF32toU32(v.w));
+}
+export function bitcastF32toI32(v: Vec2f): Vec2i {
+	return vec2i(bitcastF32toI32(v.x), bitcastF32toI32(v.y));
+}
+export function bitcastF32toI32(v: Vec3f): Vec3i {
+	return vec3i(bitcastF32toI32(v.x), bitcastF32toI32(v.y), bitcastF32toI32(v.z));
+}
+export function bitcastF32toI32(v: Vec4f): Vec4i {
+	return vec4i(bitcastF32toI32(v.x), bitcastF32toI32(v.y), bitcastF32toI32(v.z),
+		bitcastF32toI32(v.w));
+}
+export function bitcastI32toF32(v: Vec2i): Vec2f {
+	return vec2f(bitcastI32toF32(v.x), bitcastI32toF32(v.y));
+}
+export function bitcastI32toF32(v: Vec3i): Vec3f {
+	return vec3f(bitcastI32toF32(v.x), bitcastI32toF32(v.y), bitcastI32toF32(v.z));
+}
+export function bitcastI32toF32(v: Vec4i): Vec4f {
+	return vec4f(bitcastI32toF32(v.x), bitcastI32toF32(v.y), bitcastI32toF32(v.z),
+		bitcastI32toF32(v.w));
+}
+export function bitcastI32toU32(v: Vec2i): Vec2u {
+	return vec2u(bitcastI32toU32(v.x), bitcastI32toU32(v.y));
+}
+export function bitcastI32toU32(v: Vec3i): Vec3u {
+	return vec3u(bitcastI32toU32(v.x), bitcastI32toU32(v.y), bitcastI32toU32(v.z));
+}
+export function bitcastI32toU32(v: Vec4i): Vec4u {
+	return vec4u(bitcastI32toU32(v.x), bitcastI32toU32(v.y), bitcastI32toU32(v.z),
+		bitcastI32toU32(v.w));
+}
+export function bitcastU32toF32(v: Vec2u): Vec2f {
+	return vec2f(bitcastU32toF32(v.x), bitcastU32toF32(v.y));
+}
+export function bitcastU32toF32(v: Vec3u): Vec3f {
+	return vec3f(bitcastU32toF32(v.x), bitcastU32toF32(v.y), bitcastU32toF32(v.z));
+}
+export function bitcastU32toF32(v: Vec4u): Vec4f {
+	return vec4f(bitcastU32toF32(v.x), bitcastU32toF32(v.y), bitcastU32toF32(v.z),
+		bitcastU32toF32(v.w));
+}
+export function bitcastU32toI32(v: Vec2u): Vec2i {
+	return vec2i(bitcastU32toI32(v.x), bitcastU32toI32(v.y));
+}
+export function bitcastU32toI32(v: Vec3u): Vec3i {
+	return vec3i(bitcastU32toI32(v.x), bitcastU32toI32(v.y), bitcastU32toI32(v.z));
+}
+export function bitcastU32toI32(v: Vec4u): Vec4i {
+	return vec4i(bitcastU32toI32(v.x), bitcastU32toI32(v.y), bitcastU32toI32(v.z),
+		bitcastU32toI32(v.w));
+}
 
 export function pack4x8unorm(e: Vec4f): uint32 {
 	return packedUnorm(e.x, 255.0) | (packedUnorm(e.y, 255.0) << 8) |
@@ -3954,9 +4092,13 @@ export function unpack4x8snorm(e: uint32): Vec4f {
 	return vec4f(snorm(e, 8, 0), snorm(e, 8, 8), snorm(e, 8, 16), snorm(e, 8, 24));
 }
 
-export function unpack2x16unorm(e: uint32): Vec2f { return vec2f(unorm(e, 16, 0), unorm(e, 16, 16)); }
+export function unpack2x16unorm(e: uint32): Vec2f {
+	return vec2f(unorm(e, 16, 0), unorm(e, 16, 16));
+}
 
-export function unpack2x16snorm(e: uint32): Vec2f { return vec2f(snorm(e, 16, 0), snorm(e, 16, 16)); }
+export function unpack2x16snorm(e: uint32): Vec2f {
+	return vec2f(snorm(e, 16, 0), snorm(e, 16, 16));
+}
 
 export function pack2x16float(e: Vec2f): uint32 { return halfBits(e.x) | (halfBits(e.y) << 16); }
 
