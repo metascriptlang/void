@@ -153,9 +153,8 @@ function attachQueries(descriptor: GPURenderPassDescriptor): void {
 }
 
 function resolveTexture(colorView: int32, resolveId: uint32): Ptr<MtlTextureImpl> {
-	if (viewRecords.slots[colorView].swapchain && resolveId == 0) { return views[colorView].swapchainResolve; }
-	if (resolveId == 0) { return NO_TEXTURE; }
-	return attachmentNative(viewRecords.slotIndex(resolveId));
+	if (resolveId != 0) { return attachmentNative(viewRecords.slotIndex(resolveId)); }
+	return viewRecords.slots[colorView].swapchain ? views[colorView].swapchainResolve : NO_TEXTURE;
 }
 
 export function endPass(): void {
@@ -177,7 +176,11 @@ export function setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat, offset
 	bound.indexBytes = bound.indexType == MTLIndexType.UInt16 ? 2 : 4;
 }
 
-export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+export function setBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 	if (bindGroup.id == 0) { return; }
 	let changed = bound.groupIds[index] != bindGroup.id;
 	bound.groupIds[index] = bindGroup.id;
@@ -198,7 +201,14 @@ export function setScissorRect(x: int32, y: int32, width: int32, height: int32):
 	mtlSetScissorRect(encoder, x, y, width, height);
 }
 
-export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
+export function setViewport(
+	x: float32,
+	y: float32,
+	width: float32,
+	height: float32,
+	minDepth: float32,
+	maxDepth: float32,
+): void {
 	mtlSetViewport(encoder, x, y, width, height, minDepth, maxDepth);
 }
 

@@ -281,7 +281,12 @@ export function loadAction(loadOp: string | null, slot: int32, member: string): 
 	};
 }
 
-export function storeAction(storeOp: string | null, resolve: boolean, slot: int32, member: string): MTLStoreAction {
+export function storeAction(
+	storeOp: string | null,
+	resolve: boolean,
+	slot: int32,
+	member: string,
+): MTLStoreAction {
 	const name = storeOp ?? "";
 	return match (name) {
 		"store" => resolve ? MTLStoreAction.StoreAndMultisampleResolve : MTLStoreAction.Store,

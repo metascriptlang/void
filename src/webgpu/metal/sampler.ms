@@ -16,10 +16,15 @@ export let samplers: Vec<SamplerSlot> = [{}];
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
 	const minFilter = filterMode(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter");
 	const magFilter = filterMode(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter");
-	const mipFilter = mipFilterMode(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter");
+	const mipFilter = mipFilterMode(
+		descriptor.mipmapFilter ?? "",
+		"GPUSamplerDescriptor.mipmapFilter",
+	);
 	const maxAnisotropy = clampedAnisotropy(descriptor.maxAnisotropy);
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
-	const compare = descriptor.compare;
+	const compare = descriptor.compare == null
+		? MTLCompareFunction.Never
+		: compareFunction(descriptor.compare, "GPUSamplerDescriptor.compare");
 	const native = mtlNewSampler(
 		device,
 		minFilter as int32,
@@ -31,10 +36,12 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 		descriptor.lodMinClamp,
 		maxLod,
 		maxAnisotropy,
-		(compare == null ? MTLCompareFunction.Never : compareFunction(compare, "GPUSamplerDescriptor.compare")) as int32,
+		compare as int32,
 		labelText(descriptor.label),
 	);
-	if (native == null) { stop(`newSamplerStateWithDescriptor failed for ${labelOf(descriptor.label)}`); }
+	if (native == null) {
+		stop(`newSamplerStateWithDescriptor failed for ${labelOf(descriptor.label)}`);
+	}
 	put(samplers, id, { native: native });
 }
 

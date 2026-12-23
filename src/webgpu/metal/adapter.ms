@@ -94,7 +94,13 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "metal", originTopLeft: true, depthZeroToOne: true, device: deviceName, isFallbackAdapter: false };
+	return {
+		backend: "metal",
+		originTopLeft: true,
+		depthZeroToOne: true,
+		device: deviceName,
+		isFallbackAdapter: false,
+	};
 }
 
 export function limits(): GPUSupportedLimits {
@@ -111,7 +117,10 @@ export function limits(): GPUSupportedLimits {
 		maxStorageBuffersPerShaderStage: GPU_MAX_STAGE_BINDINGS,
 		maxStorageBuffersInVertexStage: GPU_MAX_STAGE_BINDINGS,
 		maxStorageTexturesPerShaderStage: GPU_MAX_STAGE_BINDINGS,
-		maxUniformBuffersPerShaderStage: Math.min(MAX_STAGE_UNIFORM_BUFFERS, GPU_MAX_UNIFORM_BLOCKS),
+		maxUniformBuffersPerShaderStage: Math.min(
+			MAX_STAGE_UNIFORM_BUFFERS,
+			GPU_MAX_UNIFORM_BLOCKS,
+		),
 		maxUniformBufferBindingSize: maxBuffer,
 		maxStorageBufferBindingSize: maxBuffer,
 		maxVertexBuffers: GPU_MAX_VERTEX_BUFFERS,
@@ -132,7 +141,9 @@ export function features(): GPUSupportedFeatures {
 	if (mtlSupportsTimestamps(device) == 1) { bits |= featureBit("timestamp-query"); }
 	if (mtlSupportsFloat32Filtering(device) == 1) { bits |= featureBit("float32-filterable"); }
 	if (mtlSupportsRg11b10Render(device) == 1) { bits |= featureBit("rg11b10ufloat-renderable"); }
-	if (mtlSupportsIndirectBaseInstance(device) == 1) { bits |= featureBit("indirect-first-instance"); }
+	if (mtlSupportsIndirectBaseInstance(device) == 1) {
+		bits |= featureBit("indirect-first-instance");
+	}
 	if (mtlSupportsDepthClipControl(device) == 1) { bits |= featureBit("depth-clip-control"); }
 	if (mtlSupportsPolygonModeLine(device) == 1) { bits |= featureBit("polygon-mode-line"); }
 	if (mtlSupportsBc(device) == 1) { bits |= featureBit("texture-compression-bc"); }

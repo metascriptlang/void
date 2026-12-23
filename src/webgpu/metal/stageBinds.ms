@@ -65,7 +65,12 @@ export function clearBinds(): void {
 	boundSamplers.fill(NO_SAMPLER);
 }
 
-export function bindBuffer(stage: Stage, native: Ptr<MtlBufferImpl>, offset: int64, slot: int32): void {
+export function bindBuffer(
+	stage: Stage,
+	native: Ptr<MtlBufferImpl>,
+	offset: int64,
+	slot: int32,
+): void {
 	const i = (stage as int32) * MAX_STAGE_BUFFERS + slot;
 	if (boundBuffers[i] == native) {
 		if (boundOffsets[i] == offset) { return; }
@@ -119,11 +124,12 @@ export function noteLength(stage: Stage, slot: int32, bytes: int64): void {
 // The storage lengths MSL reads at GPU_MSL_LENGTHS_SLOT (Dawn's StorageBufferLengthTracker, set
 // with setBytes as Dawn's ImmediatesTracker uploads them).
 export function pushLengths(stage: Stage): void {
-	const at = (stage as int32) * GPU_MSL_LENGTHS_SLOT;
-	const bytes = (GPU_MSL_LENGTHS_SLOT * 4) as int64;
+	const slot = GPU_MSL_LENGTHS_SLOT;
+	const at = (stage as int32) * slot;
+	const bytes = (slot * 4) as int64;
 	match (stage) {
-		Stage.Vertex => { mtlSetVertexBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT); },
-		Stage.Fragment => { mtlSetFragmentBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT); },
-		Stage.Compute => { mtlComputeSetBytes(computeEncoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT); },
+		Stage.Vertex => { mtlSetVertexBytes(encoder, bufferLengths[at], bytes, slot); },
+		Stage.Fragment => { mtlSetFragmentBytes(encoder, bufferLengths[at], bytes, slot); },
+		Stage.Compute => { mtlComputeSetBytes(computeEncoder, bufferLengths[at], bytes, slot); },
 	}
 }

@@ -6,7 +6,7 @@ import {
 	checkedDepthTexelCopy,
 	checkedTexelBufferLayout,
 } from "../types.ms";
-import { bufferRecords, slotIndex, textureRecords } from "../pool.ms";
+import { TextureRecord, bufferRecords, slotIndex, textureRecords } from "../pool.ms";
 import { buffers, useBuffer } from "./buffer";
 import { formatInfo } from "./conv";
 import { beginFrame, commandBuffer } from "./frame";
@@ -26,23 +26,54 @@ function copyDestinationBuffer(buffer: GPUBuffer): int32 {
 
 function copyableTexture(info: GPUTexelCopyTextureInfo, member: string): int32 {
 	const index = textureRecords.slotIndex(info.texture.id);
-	if (textureRecords.slots[index].swapchainView != 0 && textures[index].native == null) { stop(`${member}: the swapchain texture has no back buffer to copy`); }
+	if (textureRecords.slots[index].swapchainView != 0 && textures[index].native == null) {
+		stop(`${member}: the swapchain texture has no back buffer to copy`);
+	}
 	return index;
 }
 
-function texelCopyBytes(index: int32, member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, size: GPUExtent3D): int32 {
-	const format = formatInfo(textureRecords.slots[index].format, "texture format");
+function texelCopyBytes(
+	texture: TextureRecord,
+	member: string,
+	writes: boolean,
+	copy: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): int32 {
+	const format = formatInfo(texture.format, "texture format");
 	if (format.depth) {
-		checkedDepthTexelCopy(member, textureRecords.slots[index].id, textureRecords.slots[index].format, format.stencil, writes, textureRecords.slots[index].width, textureRecords.slots[index].height, copy.mipLevel, size);
+		checkedDepthTexelCopy(
+			member,
+			texture.id,
+			texture.format,
+			format.stencil,
+			writes,
+			texture.width,
+			texture.height,
+			copy.mipLevel,
+			size,
+		);
 	}
 	return format.blockBytes;
 }
 
-export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, destination: GPUBuffer, destinationOffset: int64, size: int64): void {
+export function copyBufferToBuffer(
+	source: GPUBuffer,
+	sourceOffset: int64,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+	size: int64,
+): void {
 	const from = bufferRecords.slotIndex(source.id);
 	const to = copyDestinationBuffer(destination);
 	beginFrame();
-	mtlBlitBufferToBuffer(commandBuffer, useBuffer(from), sourceOffset, useBuffer(to), destinationOffset, size);
+	mtlBlitBufferToBuffer(
+		commandBuffer,
+		useBuffer(from),
+		sourceOffset,
+		useBuffer(to),
+		destinationOffset,
+		size,
+	);
 }
 
 export function copyTextureToBuffer(
@@ -52,7 +83,13 @@ export function copyTextureToBuffer(
 ): void {
 	const from = copyableTexture(source, "copyTextureToBuffer source");
 	const to = copyDestinationBuffer(destination.buffer);
-	const blockBytes = texelCopyBytes(from, "copyTextureToBuffer source", false, source, size);
+	const blockBytes = texelCopyBytes(
+		textureRecords.slots[from],
+		"copyTextureToBuffer source",
+		false,
+		source,
+		size,
+	);
 	const bytesPerRow = checkedTexelBufferLayout(
 		"copyTextureToBuffer destination",
 		blockBytes,
@@ -93,7 +130,7 @@ export function copyBufferToTexture(
 	const from = bufferRecords.slotIndex(source.buffer.id);
 	const to = copyableTexture(destination, "copyBufferToTexture destination");
 	const blockBytes = texelCopyBytes(
-		to,
+		textureRecords.slots[to],
 		"copyBufferToTexture destination",
 		true,
 		destination,

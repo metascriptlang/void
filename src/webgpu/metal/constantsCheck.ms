@@ -67,13 +67,21 @@ const CHECKED_TOPOLOGIES: string[] = [
 
 export function checkMirroredConstants(): void {
 	let values: Vec<int32> = [MTLPixelFormat.Invalid as int32];
-	for (const format of CHECKED_PIXEL_FORMATS) { values.push(formatInfo(format, "x").pixel as int32); }
-	for (const format of CHECKED_VERTEX_FORMATS) { values.push(vertexFormat(format) as int32); }
-	for (const factor of CHECKED_BLEND_FACTORS) { values.push(blendFactor(factor, "x") as int32); }
-	for (const operation of CHECKED_BLEND_OPERATIONS) { values.push(blendOperation(operation, "x") as int32); }
-	for (const operation of CHECKED_STENCIL_OPERATIONS) { values.push(stencilOperation(operation, "x") as int32); }
+	for (const name of CHECKED_PIXEL_FORMATS) {
+		values.push(formatInfo(name, "x").pixel as int32);
+	}
+	for (const name of CHECKED_VERTEX_FORMATS) { values.push(vertexFormat(name) as int32); }
+	for (const name of CHECKED_BLEND_FACTORS) { values.push(blendFactor(name, "x") as int32); }
+	for (const name of CHECKED_BLEND_OPERATIONS) {
+		values.push(blendOperation(name, "x") as int32);
+	}
+	for (const name of CHECKED_STENCIL_OPERATIONS) {
+		values.push(stencilOperation(name, "x") as int32);
+	}
 	values.push(MTLCompareFunction.Never as int32);
-	for (const compare of CHECKED_COMPARE_FUNCTIONS) { values.push(compareFunction(compare, "x") as int32); }
+	for (const name of CHECKED_COMPARE_FUNCTIONS) {
+		values.push(compareFunction(name, "x") as int32);
+	}
 	values.push(cullMode("none") as int32);
 	values.push(cullMode("front") as int32);
 	values.push(cullMode("back") as int32);
@@ -90,7 +98,7 @@ export function checkMirroredConstants(): void {
 	values.push(addressMode("clamp-to-edge", "x") as int32);
 	values.push(addressMode("repeat", "x") as int32);
 	values.push(addressMode("mirror-repeat", "x") as int32);
-	for (const topology of CHECKED_TOPOLOGIES) { values.push(primitiveType(topology) as int32); }
+	for (const name of CHECKED_TOPOLOGIES) { values.push(primitiveType(name) as int32); }
 	values.push(indexType("uint16") as int32);
 	values.push(indexType("uint32") as int32);
 	values.push(MTLTextureType.TwoD as int32);
@@ -105,6 +113,9 @@ export function checkMirroredConstants(): void {
 	values.push(MTLStoreAction.Store as int32);
 	values.push(MTLStoreAction.MultisampleResolve as int32);
 	values.push(MTLStoreAction.StoreAndMultisampleResolve as int32);
-	const disagreement: string = mtlConstantsDisagreement(values[0], values.length as int32) as string;
-	if (disagreement != "") { stop(`a constant of constants.ms disagrees with metal.m, ${disagreement}`); }
+	const count = values.length as int32;
+	const disagreement: string = mtlConstantsDisagreement(values[0], count) as string;
+	if (disagreement != "") {
+		stop(`a constant of constants.ms disagrees with metal.m, ${disagreement}`);
+	}
 }

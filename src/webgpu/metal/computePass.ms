@@ -48,9 +48,16 @@ import {
 
 let computeStale = false;
 
-export function beginComputePass(passEncoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+export function beginComputePass(
+	passEncoder: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
 	if (descriptor.timestampWrites.querySet.id != 0) {
-		stop("GPUComputePassDescriptor.timestampWrites is not ported to metal: a compute pass's counter sample is not written before a resolve that follows it in the same command buffer");
+		stop(
+			"GPUComputePassDescriptor.timestampWrites is not ported to metal: a compute pass's " +
+				"counter sample is not written before a resolve that follows it in the same " +
+				"command buffer",
+		);
 	}
 	beginFrame();
 	openComputeEncoder(descriptor.label);
@@ -64,22 +71,27 @@ export function setComputePipeline(pipeline: GPUComputePipeline): void {
 	computeStale = true;
 }
 
-export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+export function setComputeBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 	computeStale = true;
 }
 
 function applyCompute(): int32 {
 	const p = slotOf(boundFacts.pipeline);
 	const s = shaderRecords.slotIndex(pipelines[p].shader);
-	if (computeStale) {
-		computeStale = false;
-		mtlComputeSetPipeline(computeEncoder, pipelines[p].computeState);
-		if (shaders[s].uniformCount > 0) {
-			applyComputeUniforms(s, bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_UNIFORM_GROUP]));
-		}
-		if (shaders[s].resourceCount > 0) {
-			applyComputeResources(s, bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]));
-		}
+	if (!computeStale) { return s; }
+	computeStale = false;
+	mtlComputeSetPipeline(computeEncoder, pipelines[p].computeState);
+	if (shaders[s].uniformCount > 0) {
+		const group = boundFacts.bindGroups[GPU_UNIFORM_GROUP];
+		applyComputeUniforms(s, bindGroupRecords.slotIndex(group));
+	}
+	if (shaders[s].resourceCount > 0) {
+		const group = boundFacts.bindGroups[GPU_RESOURCE_GROUP];
+		applyComputeResources(s, bindGroupRecords.slotIndex(group));
 	}
 	return s;
 }
@@ -87,8 +99,10 @@ function applyCompute(): int32 {
 function applyComputeUniforms(s: int32, g: int32): void {
 	for (let u = 0; u < shaders[s].uniformCount; u++) {
 		const e = entryOf(bindGroups[g], shaders[s].uniforms[u].binding);
-		const offset = (boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]] as int64) + bindGroups[g].entries[e].offset;
-		const b = bufferRecords.slotIndex(bindGroups[g].entries[e].buffer.id);
+		const entry = bindGroups[g].entries[e];
+		const dynamicOffset = boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]];
+		const offset = (dynamicOffset as int64) + entry.offset;
+		const b = bufferRecords.slotIndex(entry.buffer.id);
 		bindBuffer(Stage.Compute, liveBuffer(b), offset, shaders[s].uniforms[u].nativeSlot);
 	}
 }
@@ -120,8 +134,9 @@ function applyComputeResources(s: int32, g: int32): void {
 	if (lengths) { pushLengths(Stage.Compute); }
 }
 
-// A pass's dispatches run side by side, but for one that reads what an earlier one wrote, or writes what
-// it read or wrote: that one waits for all before it, as WebGPU orders a dispatch's usage scope.
+// A pass's dispatches run side by side, but for one that reads what an earlier one wrote, or writes
+// what it read or wrote: that one waits for all before it, as WebGPU orders a dispatch's usage
+// scope.
 function waitForEarlier(s: int32, indirect: int32 | null): void {
 	let waits = indirect !== null && buffers[indirect].turns.meets(false);
 	const g = shaders[s].resourceCount > 0

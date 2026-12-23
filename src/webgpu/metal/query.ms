@@ -40,11 +40,17 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 		slot.samples = mtlNewSampleBuffer(device, descriptor.count, labelText(descriptor.label));
 		if (slot.samples == null) {
 			const log: string = mtlErrorLog() as string;
-			stop(`newCounterSampleBufferWithDescriptor failed for ${labelOf(descriptor.label)}:\n${log}`);
+			stop(
+				`newCounterSampleBufferWithDescriptor failed for ` +
+					`${labelOf(descriptor.label)}:\n${log}`,
+			);
 		}
 	} else {
-		slot.visibility = mtlNewMappableBuffer(device, (descriptor.count as int64) * QUERY_BYTES, 0);
-		if (slot.visibility == null) { stop(`newBufferWithLength failed for ${labelOf(descriptor.label)}`); }
+		const bytes = (descriptor.count as int64) * QUERY_BYTES;
+		slot.visibility = mtlNewMappableBuffer(device, bytes, 0);
+		if (slot.visibility == null) {
+			stop(`newBufferWithLength failed for ${labelOf(descriptor.label)}`);
+		}
 		mtlSetLabel(slot.visibility as Ptr<void>, labelText(descriptor.label));
 	}
 	put(querySets, id, slot);
@@ -62,15 +68,34 @@ export function destroyQuerySet(querySet: GPUQuerySet): void {
 
 // A timestamp resolves in the counters' own ticks, which are nanoseconds on the devices
 // features() reports timestamp-query for (an Intel GPU's tick is 83.333 ns and is refused).
-export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
+export function resolveQuerySet(
+	querySet: GPUQuerySet,
+	firstQuery: int32,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
 	const q = querySetRecords.slotIndex(querySet.id);
 	const b = bufferRecords.slotIndex(destination.id);
-	const bytes = (queryCount as int64) * QUERY_BYTES;
 	beginFrame();
 	if (querySetRecords.slots[q].timestamp) {
-		mtlResolveCounters(commandBuffer, querySets[q].samples, firstQuery, queryCount, useBuffer(b), destinationOffset);
+		mtlResolveCounters(
+			commandBuffer,
+			querySets[q].samples,
+			firstQuery,
+			queryCount,
+			useBuffer(b),
+			destinationOffset,
+		);
 	} else {
-		mtlBlitBufferToBuffer(commandBuffer, querySets[q].visibility, (firstQuery as int64) * QUERY_BYTES, useBuffer(b), destinationOffset, bytes);
+		mtlBlitBufferToBuffer(
+			commandBuffer,
+			querySets[q].visibility,
+			(firstQuery as int64) * QUERY_BYTES,
+			useBuffer(b),
+			destinationOffset,
+			(queryCount as int64) * QUERY_BYTES,
+		);
 	}
 }
 

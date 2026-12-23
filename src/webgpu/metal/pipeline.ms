@@ -165,7 +165,10 @@ function checkAttribute(shader: int32, location: int32): void {
 	for (let i = 0; i < GPU_MAX_VERTEX_ATTRIBUTES; i++) {
 		if (shaders[shader].attributes[i].location == location) { return; }
 	}
-	stopOnMember("vertex attribute shaderLocation (absent from the shader reflection)", `${location}`);
+	stopOnMember(
+		"vertex attribute shaderLocation (absent from the shader reflection)",
+		`${location}`,
+	);
 }
 
 function describeVertexLayout(
@@ -232,14 +235,24 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 	const state = mtlNewComputePipeline(device, shaders[s].compute, labelText(descriptor.label));
 	if (state == null) {
 		const log: string = mtlErrorLog() as string;
-		stop(`newComputePipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}:\n${log}`);
+		stop(
+			`newComputePipelineStateWithDescriptor failed for ` +
+				`${labelOf(descriptor.label)}:\n${log}`,
+		);
 	}
 	const size: int32[3] = shaders[s].workgroup;
 	const invocations = mtlComputeMaxThreads(state);
 	if (size[0] * size[1] * size[2] > invocations) {
-		stop(`workgroupSize ${size[0]}x${size[1]}x${size[2]} is over the ${invocations} invocations this compute pipeline can run`);
+		stop(
+			`workgroupSize ${size[0]}x${size[1]}x${size[2]} is over the ${invocations} ` +
+				`invocations this compute pipeline can run`,
+		);
 	}
-	const slot: PipelineSlot = { shader: descriptor.compute.module.id, compute: true, computeState: state };
+	const slot: PipelineSlot = {
+		shader: descriptor.compute.module.id,
+		compute: true,
+		computeState: state,
+	};
 	put(pipelines, id, slot);
 }
 

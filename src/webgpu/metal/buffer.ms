@@ -53,7 +53,9 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 	const slot: BufferSlot = {
 		natives: [native, NO_BUFFER],
 		active: 0,
-		inPlace: mapped || has(usage, GPUBufferUsage.STORAGE as int32) || has(usage, GPUBufferUsage.QUERY_RESOLVE as int32),
+		inPlace: mapped ||
+			has(usage, GPUBufferUsage.STORAGE as int32) ||
+			has(usage, GPUBufferUsage.QUERY_RESOLVE as int32),
 		gpuUseFrame: -1,
 		cpuWriteFrame: -1,
 	};
@@ -85,12 +87,18 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 		return;
 	}
 	const record = bufferRecords.slots[index];
-	if (!record.transient && buffers[index].cpuWriteFrame != currentFrame() && !replacesWrittenBytes(index, offset, bytes)) {
+	if (
+		!record.transient &&
+		buffers[index].cpuWriteFrame != currentFrame() &&
+		!replacesWrittenBytes(index, offset, bytes)
+	) {
 		uploadBuffer(index, offset, data, bytes);
 		return;
 	}
 	beginFrame();
-	if (record.writtenFrame >= 0 && record.writtenFrame != currentFrame()) { nextBufferCopy(index); }
+	if (record.writtenFrame >= 0 && record.writtenFrame != currentFrame()) {
+		nextBufferCopy(index);
+	}
 	buffers[index].cpuWriteFrame = currentFrame();
 	mtlWriteBuffer(liveBuffer(index), offset, data[0], bytes, sharedStorage ? 0 : 1);
 }
@@ -104,8 +112,18 @@ function uploadBuffer<T>(index: int32, offset: int64, data: Readonly<Span<T>>, b
 
 // A buffer a GPU copy writes, or a mappable one, keeps one live copy, so a CPU write joins the
 // frame's command buffer behind the earlier copies instead of landing before them.
-function writeBufferInPlace<T>(index: int32, offset: int64, data: Readonly<Span<T>>, bytes: int64): void {
-	if (renderPassOpen() || computePassOpen()) { stop(`writeBuffer on GPUBuffer ${bufferRecords.slots[index].id} inside a pass: its copies are GPU commands`); }
+function writeBufferInPlace<T>(
+	index: int32,
+	offset: int64,
+	data: Readonly<Span<T>>,
+	bytes: int64,
+): void {
+	if (renderPassOpen() || computePassOpen()) {
+		stop(
+			`writeBuffer on GPUBuffer ${bufferRecords.slots[index].id} inside a pass: ` +
+				`its copies are GPU commands`,
+		);
+	}
 	beginFrame();
 	useBuffer(index);
 	blitWrite(commandBuffer, index, offset, data, bytes);
@@ -131,8 +149,11 @@ function blitWrite<T>(
 function nextBufferCopy(index: int32): void {
 	const next = 1 - buffers[index].active;
 	if (buffers[index].natives[next] == null) {
-		buffers[index].natives[next] = mtlNewBuffer(device, bufferRecords.slots[index].size, sharedStorage ? 1 : 0);
-		if (buffers[index].natives[next] == null) { stop(`newBufferWithLength failed for GPUBuffer ${bufferRecords.slots[index].id}`); }
+		const size = bufferRecords.slots[index].size;
+		buffers[index].natives[next] = mtlNewBuffer(device, size, sharedStorage ? 1 : 0);
+		if (buffers[index].natives[next] == null) {
+			stop(`newBufferWithLength failed for GPUBuffer ${bufferRecords.slots[index].id}`);
+		}
 	}
 	buffers[index].active = next;
 	invalidateBindings();
@@ -143,23 +164,34 @@ function nextBufferCopy(index: int32): void {
 // later one, so a read a frame or more behind does not wait for the frames since.
 export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
 	const index = bufferRecords.slotIndex(buffer.id);
-	if (buffers[index].gpuUseFrame >= 0) {
-		if (commandBuffer != null && buffers[index].gpuUseFrame == currentFrame()) {
-			stop(`mapAsync on GPUBuffer ${buffer.id} would wait for the frame's command buffer, which is not committed: submit the copy first`);
-		}
-		if (mtlWaitFrame(buffers[index].gpuUseFrame) == 0) { stop(`mapAsync on GPUBuffer ${buffer.id}: the command buffer that wrote it failed`); }
+	const used = buffers[index].gpuUseFrame;
+	if (used < 0) { return; }
+	if (commandBuffer != null && used == currentFrame()) {
+		stop(
+			`mapAsync on GPUBuffer ${buffer.id} would wait for the frame's command buffer, ` +
+				`which is not committed: submit the copy first`,
+		);
+	}
+	if (mtlWaitFrame(used) == 0) {
+		stop(`mapAsync on GPUBuffer ${buffer.id}: the command buffer that wrote it failed`);
 	}
 }
 
 export function mapWaitedFrame(): int64 { return mtlWaitedFrame(); }
 
-// A copy of the mapped bytes: WebGPU's ArrayBuffer view has no MetaScript counterpart on a native pointer.
+// A copy of the mapped bytes: WebGPU's ArrayBuffer view has no MetaScript counterpart on a
+// native pointer.
 export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64): Vec<uint8> {
 	let bytes: Vec<uint8> = new Array(length);
 	mtlCopyOut(liveBuffer(bufferRecords.slotIndex(buffer.id)), offset, bytes[0], length);
 	return bytes;
 }
 
-export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
-	mtlCopyIn(liveBuffer(bufferRecords.slotIndex(buffer.id)), offset, data[0], (data.length as int64) * (sizeof T as int64));
+export function writeMappedRange<T>(
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): void {
+	const bytes = (data.length as int64) * (sizeof T as int64);
+	mtlCopyIn(liveBuffer(bufferRecords.slotIndex(buffer.id)), offset, data[0], bytes);
 }
