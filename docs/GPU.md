@@ -775,6 +775,11 @@ Each item is built once a probe shows the cost it removes; the A/B against main 
   target texture is created (`attachTexture` in `d3d12/backend.ms`; `docs/GPU-MS.md`
   2026-11-19). GL uses one shared framebuffer, re-attached on each target change
   (`GlDriver.hx:1842-1867`). Vulkan caches the render pass by key (Mach).
+- **Rows on GL:** a texture drawn into has its top row first, as on every other backend, so no
+  shader and no reader turns it. The printed GLSL turns the picture by a uniform the backend sets
+  for each program and pass (`GL_TARGET_ROWS`), as ANGLE does. Dawn and wgpu turn every pass and
+  blit the canvas back; drawing through a texture and blitting cost 0.18 ms a frame at 1800x1080 on
+  an M1 Pro (Chrome, 2026-12-24), and would take more of a phone.
 - **Draw order:** void3d sorts opaque draws by layer, shader and texture, using ids renumbered
   each frame. Alpha draws sort by layer, then depth back to front (Heaps `SortByMaterial.hx:15-29`,
   `scene/Renderer.hx:104-131`). Neither reference packs a radix key.
