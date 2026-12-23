@@ -10,6 +10,7 @@ import {
 	GPUBindGroup,
 	GPUComputePassEncoder,
 	GPUComputePipeline,
+	GPUShaderBinding,
 	GPUShaderModuleDescriptor,
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
@@ -74,6 +75,51 @@ function resourceSlot(program: int32, kind: string, group: int32, binding: int32
 	return binding;
 }
 
+function uniformSlot(program: int32, group: int32, binding: int32): int32 {
+	if (group != GPU_UNIFORM_GROUP || binding < 0 || binding >= DOOR_UNIFORM_SLOTS) {
+		stop(`compute program ${program} reads a uniform block at group ${group} ` +
+			`binding ${binding}; the door takes group ${GPU_UNIFORM_GROUP}, ` +
+			`slots 0..${DOOR_UNIFORM_SLOTS - 1}`);
+	}
+	return binding;
+}
+
+function samplerSlot(program: int32, group: int32, binding: int32): int32 {
+	const slot = binding - DOOR_SAMPLER_BINDING_BASE;
+	if (group != GPU_RESOURCE_GROUP || slot < 0 || slot >= DOOR_SAMPLER_SLOTS) {
+		stop(`compute program ${program} binds a sampler at group ${group} binding ` +
+			`${binding}; the door takes group ${GPU_RESOURCE_GROUP}, bindings ` +
+			`${DOOR_SAMPLER_BINDING_BASE}..${DOOR_SAMPLER_BINDING_BASE + DOOR_SAMPLER_SLOTS - 1}`);
+	}
+	return slot;
+}
+
+function takeBinding(this ref record: ComputeProgram, binding: GPUShaderBinding): void {
+	const kind = binding.kind;
+	if (kind == null) { return; }
+	match (kind) {
+		"uniform" => {
+			const slot = uniformSlot(record.index, binding.group, binding.binding);
+			record.uniforms |= bitOf(slot);
+			record.uniformBytes[slot] = binding.size;
+		},
+		"storage-buffer" => {
+			record.slots |=
+				bitOf(resourceSlot(record.index, kind, binding.group, binding.binding));
+		},
+		"texture" | "storage-texture" => {
+			record.views |=
+				bitOf(resourceSlot(record.index, kind, binding.group, binding.binding));
+		},
+		"sampler" => {
+			if (binding.binding != DUMMY_SAMPLER_BINDING) {
+				record.samplers |=
+					bitOf(samplerSlot(record.index, binding.group, binding.binding));
+			}
+		},
+	}
+}
+
 // `source(i)` builds the module of program i for i in 0..count. A compute program binds as a
 // render program does: uniform blocks in group 0, storage buffers, textures, storage textures
 // and samplers in group 1; any other binding is refused here.
@@ -94,60 +140,34 @@ export function registerComputePrograms(
 			uniformGroup: { id: 0 },
 			groupRing: 0,
 		};
-		for (const binding of reflected.bindings) {
-			const kind = binding.kind;
-			if (kind == null) { continue; }
-			if (kind == "uniform") {
-				if (binding.group != GPU_UNIFORM_GROUP || binding.binding < 0 ||
-					binding.binding >= DOOR_UNIFORM_SLOTS) {
-					stop(`compute program ${i} reads a uniform block at group ${binding.group} ` +
-						`binding ${binding.binding}; the door takes group ${GPU_UNIFORM_GROUP}, ` +
-						`slots 0..${DOOR_UNIFORM_SLOTS - 1}`);
-				}
-				record.uniforms |= bitOf(binding.binding);
-				record.uniformBytes[binding.binding] = binding.size;
-			} else if (kind == "storage-buffer") {
-				record.slots |= bitOf(resourceSlot(i, kind, binding.group, binding.binding));
-			} else if (kind == "texture" || kind == "storage-texture") {
-				record.views |= bitOf(resourceSlot(i, kind, binding.group, binding.binding));
-			} else if (binding.binding != DUMMY_SAMPLER_BINDING) {
-				const slot = binding.binding - DOOR_SAMPLER_BINDING_BASE;
-				if (binding.group != GPU_RESOURCE_GROUP || slot < 0 || slot >= DOOR_SAMPLER_SLOTS) {
-					stop(`compute program ${i} binds a sampler at group ${binding.group} binding ` +
-						`${binding.binding}; the door takes group ${GPU_RESOURCE_GROUP}, bindings ` +
-						`${DOOR_SAMPLER_BINDING_BASE}..` +
-						`${DOOR_SAMPLER_BINDING_BASE + DOOR_SAMPLER_SLOTS - 1}`);
-				}
-				record.samplers |= bitOf(slot);
-			}
-		}
+		for (const binding of reflected.bindings) { record.takeBinding(binding); }
 		programs.push(record);
 	}
 	return base;
 }
 
-function programAt(program: int32): ComputeProgram {
+function registered(program: int32): int32 {
 	if (program < 0 || program >= (programs.length as int32)) {
 		stop(`unregistered compute program id ${program}`);
 	}
-	return programs[program];
+	return program;
 }
 
 // Bit n set when `program` binds a storage buffer at slot n.
 export function computeSlotMask(program: int32): uint32 {
-	return programAt(program).slots;
+	return programs[registered(program)].slots;
 }
 
 export function computeViewMask(program: int32): uint32 {
-	return programAt(program).views;
+	return programs[registered(program)].views;
 }
 
 export function computeSamplerMask(program: int32): uint32 {
-	return programAt(program).samplers;
+	return programs[registered(program)].samplers;
 }
 
 export function computeUniformMask(program: int32): uint32 {
-	return programAt(program).uniforms;
+	return programs[registered(program)].uniforms;
 }
 
 // Pipelines belong to the device that made them; a new setup leaves the registrations and drops
@@ -168,10 +188,10 @@ function adoptContext(): void {
 
 export function computePipelineFor(program: int32): uint32 {
 	adoptContext();
-	const record = programAt(program);
-	if (record.pipeline.id != 0) { return record.pipeline.id; }
+	const at = registered(program);
+	if (programs[at].pipeline.id != 0) { return programs[at].pipeline.id; }
 	const device = doorDevice();
-	const descriptor = record.source(record.index);
+	const descriptor = programs[at].source(programs[at].index);
 	const module = device.createShaderModule(descriptor);
 	if (module.id == 0) { stop(`the device refused the compute shader of program ${program}`); }
 	const pipeline = device.createComputePipeline({
@@ -179,14 +199,14 @@ export function computePipelineFor(program: int32): uint32 {
 		compute: { module, entryPoint: descriptor.computeEntryPoint },
 	});
 	if (pipeline.id == 0) { stop(`the device refused the compute pipeline of program ${program}`); }
-	programs[program].pipeline = pipeline;
-	if (record.uniforms != 0) {
-		programs[program].uniformGroup = doorUniformGroup(
+	programs[at].pipeline = pipeline;
+	if (programs[at].uniforms != 0) {
+		programs[at].uniformGroup = doorUniformGroup(
 			pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP),
-			record.uniforms,
-			record.uniformBytes,
+			programs[at].uniforms,
+			programs[at].uniformBytes,
 		);
-		programs[program].groupRing = doorUniformRingId();
+		programs[at].groupRing = doorUniformRingId();
 	}
 	return pipeline.id;
 }
@@ -206,6 +226,10 @@ export function beginComputePass(): void {
 	appliedBlocks = 0;
 }
 
+function resourceMask(record: ComputeProgram): uint32 {
+	return record.slots | record.views | record.samplers;
+}
+
 export function applyComputePipeline(pipeline: uint32): void {
 	doorRequireComputePass("applyComputePipeline");
 	let found = -1;
@@ -217,8 +241,7 @@ export function applyComputePipeline(pipeline: uint32): void {
 	}
 	computePass.setPipeline({ id: pipeline });
 	applied = found;
-	const record = programs[found];
-	bound = (record.slots | record.views | record.samplers) == 0;
+	bound = resourceMask(programs[found]) == 0;
 	appliedBlocks = 0;
 	uniformOffsets = [0, 0, 0, 0, 0, 0, 0, 0];
 	uniformRings = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -239,7 +262,7 @@ export function applyComputeResources(
 ): void {
 	doorRequireComputePass("applyComputeBindings");
 	if (applied < 0) { stop("applyComputeBindings before applyComputePipeline"); }
-	const record = programs[applied];
+	const record: Borrow<ComputeProgram> = programs[applied];
 	for (let slot = 0; slot < DOOR_VIEW_SLOTS; slot++) {
 		if (((record.slots | record.views) & bitOf(slot)) == 0) { continue; }
 		if (slot >= (resources.length as int32) || resources[slot] == 0) {
@@ -254,7 +277,7 @@ export function applyComputeResources(
 				"the program binds");
 		}
 	}
-	if ((record.slots | record.views | record.samplers) != 0) {
+	if (resourceMask(record) != 0) {
 		computePass.setBindGroup(
 			GPU_RESOURCE_GROUP,
 			doorStorageGroup(
@@ -290,9 +313,15 @@ export function applyComputeUniformsOf<T>(slot: int32, data: Readonly<Span<T>>):
 function appliedUniformGroup(): GPUBindGroup {
 	const mask = programs[applied].uniforms;
 	const mixed = doorUniformRingsMixed(mask, uniformRings);
-	if (!mixed && programs[applied].groupRing == doorUniformRingId()) { return programs[applied].uniformGroup; }
+	if (!mixed && programs[applied].groupRing == doorUniformRingId()) {
+		return programs[applied].uniformGroup;
+	}
 	const layout = programs[applied].pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP);
-	if (mixed) { return doorUniformGroupThisFrame(layout, mask, programs[applied].uniformBytes, uniformRings); }
+	if (mixed) {
+		return doorUniformGroupThisFrame(
+			layout, mask, programs[applied].uniformBytes, uniformRings,
+		);
+	}
 	doorRetireUniformGroup(programs[applied].uniformGroup);
 	programs[applied].uniformGroup = doorUniformGroup(layout, mask, programs[applied].uniformBytes);
 	programs[applied].groupRing = doorUniformRingId();
