@@ -8,21 +8,18 @@ import {
 } from "../gpu3d";
 import { PixelFormat, PassState, passState, formatRenderable } from "../../gpu/door";
 import { BlendMode, FilterMode, Wrap } from "../../gpu/state";
-import { Material, Phase, UniformBlock } from "../material";
+import { UniformBlock } from "../material";
 import { RenderTarget, NO_DEPTH } from "../../gpu/target";
-import {
-	DrawContext,
-	MaterialId,
-	MaterialError,
-	HandleError,
-	addMaterial,
-	releaseMaterial,
-	reserveUniforms,
-} from "../draw";
-import { UniformError, fits } from "../uniformPool";
+import { DrawContext, MaterialId } from "../draw";
+import { fits } from "../uniformPool";
 import { LowResView } from "../blit";
 import { PaletteLut, PaletteError, DEFAULT_PALETTE_LEVELS, closePalette } from "../palette";
-import { screenState } from "../screenFx";
+import {
+	screenState,
+	addScreenProgram,
+	releaseScreenMaterial,
+	reserveScreenUniforms,
+} from "../screenFx";
 import { ToneMapPass, TONE_MAP_PASS_BLOCKS } from "../toneMap";
 import { Renderer, RendererError, closeRenderer, sceneDepthFormat } from "../renderer";
 import {
@@ -38,17 +35,6 @@ import { PixelArtSettings, planStages } from "./settings";
 import { PixelArtLook, hasValidRange } from "./look";
 
 const NO_VIEW: LowResView = { width: 0, height: 0, scale: 0, offsetX: 0.0, offsetY: 0.0 };
-
-// create checked that the pool fits every block before the first was reserved.
-function reserve(context: DrawContext, slot: int32, length: int32): UniformBlock {
-	const reserved: Result<UniformBlock, UniformError> = reserveUniforms(context, slot, length);
-	if (!reserved.ok) {
-		console.log(`void3d: PixelArtRenderer.create could not reserve block ${slot} that it ` +
-			"checked fits");
-		unreachable;
-	}
-	return reserved.value;
-}
 
 // Creates the core, reserves the post and blit blocks and adds their materials to `context`.
 // No GPU object is made here: the first prepareFrame makes them.
@@ -94,14 +80,9 @@ export function createHdrWhere(
 	return make(context, settings, look, true, stencil);
 }
 
-function make(
-	context: DrawContext,
-	settings: PixelArtSettings,
-	look: PixelArtLook,
-	hdr: boolean,
-	stencil: boolean,
-): Result<PixelArtRenderer, PixelArtError> {
-	if (!look.fog.hasValidRange()) { return Result.err(PixelArtError.FogRange); }
+const MAKE: string = "PixelArtRenderer.create";
+
+function blocksFit(context: DrawContext, hdr: boolean): boolean {
 	let blocks: Vec<int32> = [
 		VERTEX_UNIFORM_LENGTH,
 		LIGHT_UNIFORM_LENGTH,
@@ -114,40 +95,36 @@ function make(
 	if (hdr) {
 		for (const length of TONE_MAP_PASS_BLOCKS) { blocks.push(length); }
 	}
-	if (!context.uniforms.fits(blocks).ok) {
-		return Result.err(PixelArtError.UniformPoolFull);
-	}
+	return context.uniforms.fits(blocks).ok;
+}
+
+function make(
+	context: DrawContext,
+	settings: PixelArtSettings,
+	look: PixelArtLook,
+	hdr: boolean,
+	stencil: boolean,
+): Result<PixelArtRenderer, PixelArtError> {
+	if (!look.fog.hasValidRange()) { return Result.err(PixelArtError.FogRange); }
+	if (!blocksFit(context, hdr)) { return Result.err(PixelArtError.UniformPoolFull); }
 	const palette: Result<PaletteLut, PaletteError> = PaletteLut.withLevels(DEFAULT_PALETTE_LEVELS);
-	if (!palette.ok) {
-		return Result.err(PixelArtError.PaletteLevels);
-	}
+	if (!palette.ok) { return Result.err(PixelArtError.PaletteLevels); }
 	const core: Result<Renderer, RendererError> =
 		Renderer.createDrawing(context, Preset.PixelArt);
-	if (!core.ok) {
-		return Result.err(PixelArtError.UniformPoolFull);
-	}
-	const postBlock: UniformBlock = reserve(context, POST_UNIFORM_SLOT, POST_UNIFORM_LENGTH);
-	const blitBlock: UniformBlock = reserve(context, BLIT_UNIFORM_SLOT, BLIT_UNIFORM_LENGTH);
-	const overBlock: UniformBlock = reserve(context, BLIT_UNIFORM_SLOT, BLIT_UNIFORM_LENGTH);
-	const postMaterial: Material = {
-		...Material.keyed(ProgramKey.of(Program.Post).withPreset(Preset.PixelArt), screenState(),
-			Phase.Opaque),
-		uniforms: postBlock,
-	};
-	const blitMaterial: Material = {
-		...Material.keyed(ProgramKey.of(Program.Blit).withPreset(Preset.PixelArt), screenState(),
-			Phase.Opaque),
-		uniforms: blitBlock,
-	};
-	const overMaterial: Material = {
-		...blitMaterial,
-		pass: screenState().withBlendMode(BlendMode.AlphaAdd),
-		uniforms: overBlock,
-	};
-	const over: Result<MaterialId, MaterialError> = addMaterial(context, overMaterial);
-	const post: Result<MaterialId, MaterialError> = addMaterial(context, postMaterial);
-	const blit: Result<MaterialId, MaterialError> = addMaterial(context, blitMaterial);
-	if (!post.ok || !blit.ok || !over.ok) { unreachable; }
+	if (!core.ok) { return Result.err(PixelArtError.UniformPoolFull); }
+	const postBlock: UniformBlock =
+		reserveScreenUniforms(context, POST_UNIFORM_SLOT, POST_UNIFORM_LENGTH, MAKE);
+	const blitBlock: UniformBlock =
+		reserveScreenUniforms(context, BLIT_UNIFORM_SLOT, BLIT_UNIFORM_LENGTH, MAKE);
+	const overBlock: UniformBlock =
+		reserveScreenUniforms(context, BLIT_UNIFORM_SLOT, BLIT_UNIFORM_LENGTH, MAKE);
+	const posted: ProgramKey = ProgramKey.of(Program.Post).withPreset(Preset.PixelArt);
+	const blitted: ProgramKey = ProgramKey.of(Program.Blit).withPreset(Preset.PixelArt);
+	const over: MaterialId = addScreenProgram(
+		context, blitted, screenState().withBlendMode(BlendMode.AlphaAdd), overBlock, MAKE,
+	);
+	const post: MaterialId = addScreenProgram(context, posted, screenState(), postBlock, MAKE);
+	const blit: MaterialId = addScreenProgram(context, blitted, screenState(), blitBlock, MAKE);
 	const toneMap: ToneMapPass | null = hdr ? ToneMapPass.reserve(context) : null;
 	const made: PixelArtRenderer = {
 		core: core.value,
@@ -175,9 +152,9 @@ function make(
 		overBlock: overBlock,
 		postValues: new Array(POST_UNIFORM_LENGTH),
 		blitValues: new Array(BLIT_UNIFORM_LENGTH),
-		postMaterial: post.value,
-		blitMaterial: blit.value,
-		overMaterial: over.value,
+		postMaterial: post,
+		blitMaterial: blit,
+		overMaterial: over,
 		view: NO_VIEW,
 		closed: false,
 	};
@@ -200,13 +177,9 @@ export function closePixelArt(renderer: PixelArtRenderer): void {
 	renderer.overTarget.close();
 	renderer.sampler = renderer.sampler.released();
 	const context: DrawContext = renderer.core.context;
-	const post: Result<int32, HandleError> = releaseMaterial(context, renderer.postMaterial);
-	const blit: Result<int32, HandleError> = releaseMaterial(context, renderer.blitMaterial);
-	const over: Result<int32, HandleError> = releaseMaterial(context, renderer.overMaterial);
-	if (!post.ok || !blit.ok || !over.ok) {
-		console.log("void3d: closePixelArt found a screen material already released");
-		unreachable;
-	}
+	releaseScreenMaterial(context, renderer.postMaterial, "closePixelArt", "its post material");
+	releaseScreenMaterial(context, renderer.blitMaterial, "closePixelArt", "its blit material");
+	releaseScreenMaterial(context, renderer.overMaterial, "closePixelArt", "its over material");
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap !== null) { toneMap.close(context, "closePixelArt"); }
 	if (!renderer.palette.isClosed()) { closePalette(renderer.palette); }

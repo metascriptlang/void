@@ -4,33 +4,30 @@ import {
 	StoreAction,
 	endPass,
 	commit,
-	contextGeneration,
 	originTopLeft,
 	depthZeroToOne,
 } from "../../gpu/door";
-import { RenderTarget, Sampler, beginScreenPass } from "../../gpu/target";
+import { Sampler, beginScreenPass } from "../../gpu/target";
 import { DrawContext, DrawItem, writeUniforms } from "../draw";
 import { UniformError } from "../uniformPool";
 import { LowResView, ViewError, lowResView } from "../blit";
 import { PaletteError, fill, upload } from "../palette";
 import { BloomSettings } from "../bloom";
-import { ToneMapPass, toneMappedBackground } from "../toneMap";
+import { ToneMapPass, setPresetBloom, shownBackground } from "../toneMap";
 import {
-	Renderer,
 	RendererError,
 	beginFrame,
 	closePrepare,
 	releasePrepared,
 	drawShadowPass,
-	exposureMultiplier,
 	pickMeshLods,
 } from "../renderer";
-import { CameraView } from "../camera";
+import { cameraViewFits, isAllocatedAt } from "../screenPass";
 import { Stage, DepthSource, PixelArtSettings, planStages, postReadsDepth } from "./settings";
 import { PixelArtLook, hasValidRange, requireFogRange, OFF, flag, writePostParams } from "./look";
 import { PixelArtError, PixelArtRenderer, sceneColor, fromCore, stopOnClosed } from "./state";
 import { SCREEN_CLEAR, drawScene, drawPost, drawToneMap, drawToScreen } from "./passes";
-import { phasesFitTargets, rampsHaveLevels, screenMaterialError } from "./fits";
+import { phasesFitTargets, rampsHaveLevels } from "./fits";
 
 // Where nothing is drawn: a normal facing up, at the far plane (1 in the packed alpha).
 const NORMAL_CLEAR: Vec4 = { x: 0.5, y: 1.0, z: 0.5, w: 1.0 };
@@ -99,11 +96,7 @@ function adoptContext(renderer: PixelArtRenderer): void {
 }
 
 function resizeTargets(renderer: PixelArtRenderer, width: int32, height: int32): void {
-	const color: RenderTarget = renderer.colorTarget;
-	if (color.image != 0 && color.generation == contextGeneration() &&
-		color.width == width && color.height == height) {
-		return;
-	}
+	if (renderer.colorTarget.isAllocatedAt(width, height)) { return; }
 	renderer.colorTarget.resize(width, height);
 	renderer.normalTarget.resize(width, height);
 	renderer.coverageTarget.resize(width, height);
@@ -123,7 +116,8 @@ function resizeTargets(renderer: PixelArtRenderer, width: int32, height: int32):
 	renderer.sceneColors[2] = renderer.coverageTarget.asColor(LoadAction.Clear, UNUSED_CLEAR);
 	renderer.sceneDepth =
 		renderer.depthTarget.asDepth(
-			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare, renderer.core.depthStencil ? 0 : null,
+			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare,
+			renderer.core.depthStencil ? 0 : null,
 		);
 	renderer.translucentColors[0] = renderer.sceneColor(LoadAction.Load, UNUSED_CLEAR);
 	renderer.translucentDepth =
@@ -175,42 +169,14 @@ export function prepareFrame(
 	renderer.core.openPrepare();
 	if (!renderer.look.fog.hasValidRange()) { return Result.err(PixelArtError.FogRange); }
 	const context: DrawContext = renderer.core.context;
-	const screens: boolean =
-		context.hasMaterial(renderer.postMaterial) && context.hasMaterial(renderer.blitMaterial) &&
-		context.hasMaterial(renderer.overMaterial);
-	if (!screens) {
-		const issued: boolean = context.issuedMaterial(renderer.postMaterial) &&
-			context.issuedMaterial(renderer.blitMaterial) &&
-			context.issuedMaterial(renderer.overMaterial);
-		return Result.err(issued ? PixelArtError.StaleMaterial : PixelArtError.ForeignMaterial);
-	}
-	const kept: boolean = context.keepsItsTexture(renderer.postMaterial) &&
-		context.keepsItsTexture(renderer.blitMaterial) &&
-		context.keepsItsTexture(renderer.overMaterial);
-	if (!kept) { return Result.err(PixelArtError.TextureReplaced); }
-	const blocksKept: boolean = context.keepsItsUniforms(renderer.postMaterial) &&
-		context.keepsItsUniforms(renderer.blitMaterial) &&
-		context.keepsItsUniforms(renderer.overMaterial);
-	if (!blocksKept) { return Result.err(PixelArtError.UniformsReplaced); }
-	const toneMap: ToneMapPass | null = renderer.toneMap;
-	if (toneMap !== null) {
-		const toneMapError: PixelArtError | null = screenMaterialError(context, toneMap.material);
-		if (toneMapError !== null) { return Result.err(toneMapError); }
-		const first: PixelArtError | null = screenMaterialError(context, toneMap.bloom.first);
-		if (first !== null) { return Result.err(first); }
-		const down: PixelArtError | null = screenMaterialError(context, toneMap.bloom.down);
-		if (down !== null) { return Result.err(down); }
-		const up: PixelArtError | null = screenMaterialError(context, toneMap.bloom.up);
-		if (up !== null) { return Result.err(up); }
-	}
+	const refused: RendererError | null = screensRefusal(renderer);
+	if (refused !== null) { return Result.err(fromCore(refused)); }
 	const shadowed: boolean = renderer.core.shadow !== null;
 	if (!rampsHaveLevels(renderer.core.preset, shadowed, context, items)) {
 		return Result.err(PixelArtError.RampLevels);
 	}
 	const _phases = try phasesFitTargets(context, items, renderer.settings.postReadsDepth());
-	const clusterView: CameraView | null = renderer.core.cameraView;
-	if (clusterView !== null &&
-		(clusterView.texelWidth != view.width || clusterView.texelHeight != view.height)) {
+	if (!renderer.core.cameraViewFits(view.width, view.height)) {
 		return Result.err(PixelArtError.ClusterViewSize);
 	}
 	const picked: Result<void, RendererError> = pickMeshLods(renderer.core, items, camera);
@@ -218,18 +184,54 @@ export function prepareFrame(
 	const began: Result<boolean, RendererError> =
 		beginFrame(renderer.core, items, camera, lights);
 	if (!began.ok) { return Result.err(fromCore(began.error)); }
-	if (began.value) {
-		adoptContext(renderer);
-	}
+	if (began.value) { adoptContext(renderer); }
 	resizeTargets(renderer, view.width, view.height);
-	if (renderer.toneMap === null) {
-		const core: Renderer = renderer.core;
-		renderer.sceneColors[0].clear = toneMappedBackground(
-			renderer.look.background, exposureMultiplier(core.exposure), core.toneMode,
-		);
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	if (toneMap === null) {
+		renderer.sceneColors[0].clear =
+			shownBackground(renderer.core, renderer.look.background);
 	}
 	upload(renderer.palette);
 	bindScreenTextures(renderer);
+	if (!writeScreenBlocks(renderer, view)) {
+		return Result.err(PixelArtError.ScreenBlockLength);
+	}
+	if (toneMap !== null) { toneMap.prepare(renderer.core, renderer.sampler.asHandle()); }
+	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
+	drawStages(renderer, items);
+	renderer.view = view;
+	closePrepare(renderer.core);
+	return Result.ok((items.length as int32) - renderer.core.culledCount);
+}
+
+// All three materials are asked each question before the next, so a foreign or stale one answers
+// before a replaced texture of another.
+function screensRefusal(renderer: PixelArtRenderer): RendererError | null {
+	const context: DrawContext = renderer.core.context;
+	if (!context.hasMaterial(renderer.postMaterial) ||
+		!context.hasMaterial(renderer.blitMaterial) ||
+		!context.hasMaterial(renderer.overMaterial)) {
+		const issued: boolean = context.issuedMaterial(renderer.postMaterial) &&
+			context.issuedMaterial(renderer.blitMaterial) &&
+			context.issuedMaterial(renderer.overMaterial);
+		return issued ? RendererError.StaleMaterial : RendererError.ForeignMaterial;
+	}
+	if (!context.keepsItsTexture(renderer.postMaterial) ||
+		!context.keepsItsTexture(renderer.blitMaterial) ||
+		!context.keepsItsTexture(renderer.overMaterial)) {
+		return RendererError.TextureReplaced;
+	}
+	if (!context.keepsItsUniforms(renderer.postMaterial) ||
+		!context.keepsItsUniforms(renderer.blitMaterial) ||
+		!context.keepsItsUniforms(renderer.overMaterial)) {
+		return RendererError.UniformsReplaced;
+	}
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	return toneMap === null ? null : toneMap.refusal(context);
+}
+
+function writeScreenBlocks(renderer: PixelArtRenderer, view: LowResView): boolean {
+	const context: DrawContext = renderer.core.context;
 	renderer.look.writePostParams(
 		renderer.settings,
 		renderer.palette.levels,
@@ -248,15 +250,10 @@ export function prepareFrame(
 	renderer.blitValues[4] = flag(renderer.look.background.w < 1.0);
 	const over: Result<int32, UniformError> =
 		writeUniforms(context, renderer.overBlock, renderer.blitValues);
-	if (!post.ok || !blit.ok || !over.ok) {
-		return Result.err(PixelArtError.ScreenBlockLength);
-	}
+	return post.ok && blit.ok && over.ok;
+}
 
-	if (toneMap !== null) {
-		toneMap.prepare(renderer.core, renderer.sampler.asHandle());
-	}
-
-	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
+function drawStages(renderer: PixelArtRenderer, items: Readonly<Span<DrawItem>>): void {
 	for (const stage of renderer.stages) {
 		match (stage) {
 			Stage.Scene => { drawScene(renderer, items); },
@@ -265,9 +262,6 @@ export function prepareFrame(
 			Stage.Blit => {},
 		};
 	}
-	renderer.view = view;
-	closePrepare(renderer.core);
-	return Result.ok((items.length as int32) - renderer.core.culledCount);
 }
 
 // Ends a prepared frame whose output target the caller composites itself, in place of
@@ -295,12 +289,5 @@ export function renderFrame(
 // As ForwardRenderer's setBloom.
 export function setBloom(renderer: PixelArtRenderer, settings: BloomSettings | null): void {
 	if (renderer.closed) { stopOnClosed("setBloom"); }
-	const toneMap: ToneMapPass | null = renderer.toneMap;
-	if (toneMap !== null) {
-		toneMap.bloom.setSettings(renderer.core.context, settings);
-		renderer.core.changed = true;
-		return;
-	}
-	console.log("void3d: setBloom on a pixel-art preset made by create; bloom needs createHdr");
-	unreachable;
+	setPresetBloom(renderer.core, renderer.toneMap, settings, "pixel-art");
 }

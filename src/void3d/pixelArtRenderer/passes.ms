@@ -1,10 +1,11 @@
 import { Vec4 } from "../../math/math3d";
 import { StoreAction, endPass } from "../../gpu/door";
 import { Phase } from "../material";
-import { TargetLayout, NO_DEPTH, SWAPCHAIN_LAYOUT, beginPass } from "../../gpu/target";
-import { DrawItem, MaterialId } from "../draw";
+import { TargetLayout, beginPass } from "../../gpu/target";
+import { DrawItem } from "../draw";
 import { ToneMapPass } from "../toneMap";
-import { Renderer, RendererError, drawPhase, drawScreen, openScreen } from "../renderer";
+import { Renderer, drawPhase } from "../renderer";
+import { copyToScreen, drawScreenPass } from "../screenPass";
 import { PixelArtRenderer, POST_LAYOUT, sceneLayout, stopOnClosed } from "./state";
 import { postReadsDepth } from "./settings";
 
@@ -36,50 +37,23 @@ export function drawScene(renderer: PixelArtRenderer, items: Readonly<Span<DrawI
 // prepareFrame refused the frame before any pass if either screen material, its texture, its block
 // or the screen mesh were gone.
 export function drawPost(renderer: PixelArtRenderer): void {
-	beginPass(renderer.postColors, NO_DEPTH);
-	const drawn: Result<int32, RendererError> =
-		drawScreen(renderer.core, renderer.postMaterial, POST_LAYOUT);
-	if (!drawn.ok) { unreachable; }
-	endPass();
+	drawScreenPass(renderer.core, renderer.postMaterial, renderer.postColors, POST_LAYOUT);
 }
 
 // prepareFrame refused the frame before any pass if the tone map material was gone; Stage.ToneMap
 // is planned only for a preset with one.
 export function drawToneMap(renderer: PixelArtRenderer): void {
 	const toneMap: ToneMapPass | null = renderer.toneMap;
-	if (toneMap !== null) {
-		toneMap.draw(renderer.core, renderer.toneMapColors);
-		return;
-	}
-	unreachable;
+	if (toneMap === null) { unreachable; }
+	toneMap.draw(renderer.core, renderer.toneMapColors);
 }
 
-function drawBlit(renderer: PixelArtRenderer, material: MaterialId): void {
-	const drawn: Result<int32, RendererError> =
-		drawScreen(renderer.core, material, SWAPCHAIN_LAYOUT);
-	if (!drawn.ok) { stopOnScreenDraw(drawn.error); }
-}
-
-function stopOnScreenDraw(error: RendererError): void {
-	if (error == RendererError.ForeignMesh || error == RendererError.ForeignMaterial) {
-		console.log("void3d: drawToScreen with a blit material or screen mesh of another context");
-		unreachable;
-	}
-	console.log(
-		"void3d: drawToScreen after the preset's blit material, texture or screen mesh changed",
-	);
-	unreachable;
-}
-
-// Into the screen pass the caller has open: its pipelines are keyed on SWAPCHAIN_LAYOUT.
 export function drawToScreen(renderer: PixelArtRenderer): void {
 	if (renderer.closed) { stopOnClosed("drawToScreen"); }
-	openScreen(renderer.core);
-	drawBlit(renderer, renderer.blitMaterial);
+	copyToScreen(renderer.core, renderer.blitMaterial, "blit");
 }
 
 export function drawOverScreen(renderer: PixelArtRenderer): void {
 	if (renderer.closed) { stopOnClosed("drawOverScreen"); }
-	openScreen(renderer.core);
-	drawBlit(renderer, renderer.overMaterial);
+	copyToScreen(renderer.core, renderer.overMaterial, "blit");
 }

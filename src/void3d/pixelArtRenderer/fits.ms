@@ -1,6 +1,6 @@
 import { Program, ProgramKey, Preset, ProgramError, drawnIn, BILLBOARD_LIGHT } from "../gpu3d";
 import { Material, Phase, UniformBlock } from "../material";
-import { DrawContext, DrawItem, MaterialId } from "../draw";
+import { DrawContext, DrawItem } from "../draw";
 import { PixelArtError } from "./state";
 
 // The preset's own uniform blocks, from the `binding=` blocks in pixelArt3d.glsl. A lit
@@ -72,14 +72,4 @@ export function rampsHaveLevels(
 		if (!held) { return false; }
 	}
 	return true;
-}
-
-export function screenMaterialError(context: DrawContext, material: MaterialId): PixelArtError | null {
-	if (!context.hasMaterial(material)) {
-		const issued: boolean = context.issuedMaterial(material);
-		return issued ? PixelArtError.StaleMaterial : PixelArtError.ForeignMaterial;
-	}
-	if (!context.keepsItsTexture(material)) { return PixelArtError.TextureReplaced; }
-	if (!context.keepsItsUniforms(material)) { return PixelArtError.UniformsReplaced; }
-	return null;
 }
