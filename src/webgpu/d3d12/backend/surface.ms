@@ -183,6 +183,18 @@ export function closeSurface(id: uint32): void {
 }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
+	const at = surfaceOf(swapchain);
+	drained("getCurrentTexture");
+	bindBackBuffer(surfaces[at].chain);
+	const samples = swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount;
+	ran(
+		"getCurrentTexture",
+		sizeCanvas(surfaces[at].canvas, swapchain.width, swapchain.height, samples),
+	);
+	bindCanvas(surfaces[at].canvas);
+}
+
+function surfaceOf(swapchain: NativeSwapchain): int32 {
 	if (swapchain.resolveView !== null) {
 		stop(
 			"the backend owns the multisampled canvas and resolves it into the back buffer; " +
@@ -198,14 +210,17 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	let id: uint64 = 0;
 	commanded(dx12PointerBits(swapchain.renderView, id));
 	const at = surfaceAt(id as uint32, "getCurrentTexture");
-	const chain = surfaces[at].chain;
-	if (!surface.fits(chain, swapchain.width, swapchain.height)) {
+	if (!surface.fits(surfaces[at].chain, swapchain.width, swapchain.height)) {
 		stop(
 			`getCurrentTexture at ${swapchain.width}x${swapchain.height} on surface ${id} ` +
-				`of ${chain.width}x${chain.height}; fit the surface first`,
+				`of ${surfaces[at].chain.width}x${surfaces[at].chain.height}; ` +
+				"fit the surface first",
 		);
 	}
-	drained("getCurrentTexture");
+	return at;
+}
+
+function bindBackBuffer(chain: surface.Swapchain): void {
 	const index = surface.currentBuffer(chain);
 	const color = slotOf(swapchainColor);
 	const bound = natives.textures[color].tracked;
@@ -213,7 +228,7 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 		transition(natives.tracker, bound, STATE_PRESENT);
 		if (!settledAt(natives.tracker, bound, STATE_PRESENT)) {
 			stop(
-				`getCurrentTexture on surface ${id} while another surface's back buffer ` +
+				`getCurrentTexture on surface ${chain.id} while another surface's back buffer ` +
 					"holds drawing that was not submitted",
 			);
 		}
@@ -222,10 +237,4 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	natives.textures[color].tracked = chain.tracked[index];
 	natives.textures[color].target = chain.targets[index];
 	transition(natives.tracker, chain.tracked[index], STATE_RENDER_TARGET);
-	const samples = swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount;
-	ran(
-		"getCurrentTexture",
-		sizeCanvas(surfaces[at].canvas, swapchain.width, swapchain.height, samples),
-	);
-	bindCanvas(surfaces[at].canvas);
 }
