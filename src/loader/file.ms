@@ -210,7 +210,7 @@ when (emcc) {
 } else {
 	import { dataBytes } from "./file/dataUrl";
 	import {
-		LocalFile, RemoteFile, localPath, openRemoteFile, readShippedFile,
+		LocalFile, RemoteFile, localPath, openRemoteFile, openShippedFile,
 	} from "./file/native";
 	import { objectBytes } from "./file/objectUrl";
 	export { RemoteFile, readRemoteFilesWith, readShippedFilesWith } from "./file/native";
@@ -261,7 +261,10 @@ when (emcc) {
 			if (found === null) {
 				when (android) {
 					if (!localPath(source).startsWith("/")) {
-						this.take(readShippedFile(localPath(source)));
+						this.remote = openShippedFile(localPath(source));
+						if (this.remote === null) {
+							this.fail("a file of the APK needs readShippedFilesWith, such as Ion's readResource");
+						}
 						return;
 					}
 				}

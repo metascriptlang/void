@@ -4,6 +4,8 @@ import { LoadState } from "../load";
 import { percentDecoded } from "./percent";
 import { RequestLines, requestLines } from "./request";
 
+export type FileReader = Sendable<(path: string) => Result<Buffer, string>>;
+
 function localBytes(path: string): Result<Buffer, string> {
 	const read = readFileBytes(path);
 	return read.ok ? Result.ok(read.value) : Result.err(read.error.message);
@@ -34,8 +36,8 @@ struct LocalRead {
 	bytes: Buffer;
 }
 
-function readLocal(path: string): LocalRead {
-	const found = localBytes(path);
+function readLocal(path: string, read: FileReader): LocalRead {
+	const found = read(path);
 	return found.ok ? { error: "", bytes: found.value } : { error: found.error, bytes: Buffer.alloc(0) };
 }
 
@@ -43,23 +45,25 @@ function readLocal(path: string): LocalRead {
 // it (Bevy's FileAssetReader runs on its IO pool, as http.ms reads a kept file here).
 export class LocalFile extends RemoteFile {
 	private path: string;
+	private reader: FileReader;
 	private abandoned: boolean = false;
 
-	constructor(path: string) {
+	constructor(path: string, reader: FileReader = localBytes) {
 		super();
 		this.path = path;
-		this.readOnPool(path);
+		this.reader = reader;
+		this.readOnPool(path, reader);
 	}
 
 	abandon(): void { this.abandoned = true; }
 
 	finish(): void {
 		this.abandon();
-		this.take(readLocal(this.path));
+		this.take(readLocal(this.path, this.reader));
 	}
 
-	private async readOnPool(path: string): Promise<void> {
-		const done = await spawn((): LocalRead => readLocal(path));
+	private async readOnPool(path: string, reader: FileReader): Promise<void> {
+		const done = await spawn((): LocalRead => readLocal(path, reader));
 		if (!this.abandoned) { this.take(done); }
 	}
 
@@ -89,18 +93,17 @@ export function openRemoteFile(
 	return open === null ? null : open(url, queued, revalidate, requestLines(url));
 }
 
-let shippedReader: ((name: string) => Result<Buffer, string>) | null = null;
+let shippedReader: FileReader | null = null;
 
 // Reads the files an Android app ships, which stay inside its APK with no path: an Ion app passes
 // Ion's readResource, which reads them through AAssetManager, as Dioxus asset-resolver
-// native.rs:236 and Bevy io/android.rs:10-19 do. It runs on the thread that loads, since
-// readResource reports its status through one global.
-export function readShippedFilesWith(read: (name: string) => Result<Buffer, string>): void {
+// native.rs:236 and Bevy io/android.rs:10-19 do.
+export function readShippedFilesWith(read: FileReader): void {
 	shippedReader = read;
 }
 
-export function readShippedFile(name: string): Result<Buffer, string> {
+// Null when the app named no reader.
+export function openShippedFile(name: string): RemoteFile | null {
 	const read = shippedReader;
-	const missing = "a file of the APK needs readShippedFilesWith, such as Ion's readResource";
-	return read === null ? Result.err(missing) : read(name);
+	return read === null ? null : new LocalFile(name, read);
 }

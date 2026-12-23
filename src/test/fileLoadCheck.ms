@@ -164,6 +164,23 @@ test "reading a pending entry runs no timer of the app" {
 
 when (!emcc && !js) {
 	import { finishLoad } from "../loader/file";
+	import { openShippedFile, readShippedFilesWith } from "../loader/file/native";
+	import { sleepAsync } from "std/core/promise";
+
+	test "a file the app reads from its package is read beside the frame, on the spot when it cannot wait" {
+		assert openShippedFile("card.png") === null;
+		readShippedFilesWith((name: string): Result<Buffer, string> =>
+			name == "card.png" ? Result.ok(Buffer.fromString("PK", "utf8")) : Result.err("no such file"));
+		const card = openShippedFile("card.png")!;
+		const missing = openShippedFile("gone.png")!;
+		assert card.state == LoadState.Pending && missing.state == LoadState.Pending;
+		for (let i = 0; i < 2000 && (card.state == LoadState.Pending || missing.state == LoadState.Pending); i++) { await sleepAsync(1); }
+		assert card.state == LoadState.Ready && card.read[1] == (0x4B as uint8);
+		assert missing.state == LoadState.Failed && missing.error == "no such file";
+		const urgent = openShippedFile("card.png")!;
+		urgent.finish();
+		assert urgent.state == LoadState.Ready;
+	}
 
 	test "finishLoad settles a file before it returns and runs no timer of the app" {
 		let ran = 0;
