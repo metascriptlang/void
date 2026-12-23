@@ -56,6 +56,7 @@ export struct CommandQueue {
 	open: int32;
 	commands: uint64;
 	ahead: uint64;
+	drawn: boolean;
 	closed: Vec<uint64>;
 	transfer: uint64;
 	mark: uint64;
@@ -77,6 +78,7 @@ export function closedQueue(): CommandQueue {
 		open: -1,
 		commands: 0,
 		ahead: 0,
+		drawn: false,
 		closed: [],
 		transfer: 0,
 		mark: 0,
@@ -159,6 +161,7 @@ function flushFence(ref q: CommandQueue, ref fence: uint64): int32 {
 
 function staged(ref q: CommandQueue, commands: uint64): void {
 	q.commands = commands;
+	q.drawn = false;
 	vulkanRecordInto(commands, q.transfer);
 	q.mark = vulkanRecordCount();
 	q.callerMark = q.mark;
@@ -206,9 +209,7 @@ export function streamOpen(ref q: CommandQueue): int32 {
 	return vulkanQueueStream(1);
 }
 
-// wgpu-core's close_and_swap (command/mod.rs:576-655 @4fb3cca) and ANGLE's outside-render-pass commands: a
-// pass's barriers are known once its draws are recorded, so they go into the buffer submitted ahead of it.
-export function passBuffer(ref q: CommandQueue): int32 {
+function nextBuffer(ref q: CommandQueue): int32 {
 	let commands: uint64 = 0;
 	const taken = q.open >= 0 ? frameBuffer(q, commands) : outsideBuffer(q, commands);
 	if (taken != VULKAN_OK) { return taken; }
@@ -219,6 +220,26 @@ export function passBuffer(ref q: CommandQueue): int32 {
 	q.mark = vulkanRecordCount();
 	return VULKAN_OK;
 }
+
+// wgpu-core's close_and_swap (command/mod.rs:576-655 @4fb3cca) and ANGLE's outside-render-pass commands: a
+// pass's barriers are known once its draws are recorded, so they go into the buffer submitted ahead of it.
+export function passBuffer(ref q: CommandQueue): int32 {
+	const code = nextBuffer(q);
+	q.drawn = true;
+	return code;
+}
+
+// A compute pass recorded behind a render pass in one buffer "frequently causes a crash on Qualcomm GPUs"
+// (Dawn, PhysicalDeviceVk.cpp:1059-1064, CommandBufferVk.cpp:1390-1400 @da6952f30); no driver minds the split.
+export function computeBuffer(ref q: CommandQueue): int32 {
+	if (!q.drawn) { return VULKAN_OK; }
+	const code = nextBuffer(q);
+	if (code != VULKAN_OK) { return code; }
+	q.drawn = false;
+	return closeAhead(q);
+}
+
+export function closedBuffers(q: CommandQueue): int32 { return q.closed.length as int32; }
 
 export function recordAhead(q: CommandQueue): void { vulkanRecordInto(q.ahead, q.transfer); }
 

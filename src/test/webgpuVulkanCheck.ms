@@ -37,6 +37,7 @@ import {
 import { requestDevice } from "../webgpu/device.ms";
 import {
 	beginWindowFrame,
+	closedCommandBuffers,
 	endWindowFrame,
 	screenPassBegins,
 	submittedSerial,
@@ -1250,6 +1251,7 @@ test "a compute pass triples-plus-one 256 elements twice, the second dispatch in
 	const readback = readbackBuffer(device, 1024);
 	const noOffsets: Vec<uint32> = [];
 	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass(clearingPass(colourTarget(device, 1).createView({ label: null }), { id: 0 })).end();
 	const pass = encoder.beginComputePass({ label: null });
 	pass.setPipeline(pipeline);
 	pass.setBindGroup(GPU_RESOURCE_GROUP, device.createBindGroup(firstEntries), noOffsets);
@@ -1261,6 +1263,19 @@ test "a compute pass triples-plus-one 256 elements twice, the second dispatch in
 	device.queue.submit(encoder.finish());
 	const read = readBack(readback);
 	for (let i = 0; i < 256; i++) { assert wordAt(read, i) == ((i as uint32) * 3 + 1) * 3 + 1; }
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "a compute pass behind a render pass records into a command buffer of its own, one behind a compute pass does not" {
+	const device = openDevice();
+	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass(clearingPass(colourTarget(device, 1).createView({ label: null }), { id: 0 })).end();
+	const closed = closedCommandBuffers();
+	encoder.beginComputePass({ label: null }).end();
+	assert closedCommandBuffers() == closed + 1;
+	encoder.beginComputePass({ label: null }).end();
+	assert closedCommandBuffers() == closed + 1;
+	device.queue.submit(encoder.finish());
 	assert validationErrorsAfterClose(device) == 0;
 }
 

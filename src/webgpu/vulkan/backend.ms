@@ -20,7 +20,7 @@ import * as resources from "./resources";
 import * as pass from "./pass";
 import * as pipelines from "./pipeline";
 import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFrames } from "./frame";
-import { frameAcquireSemaphore, frameAcquired, frameUsed } from "./queue";
+import { closedBuffers, computeBuffer, frameAcquireSemaphore, frameAcquired, frameUsed } from "./queue";
 import { formatInfo } from "./conv";
 import {
 	KeptPipelines,
@@ -298,6 +298,9 @@ export function screenPassBegins(): void {
 
 export function submittedSerial(): uint64 { return r.commandQueue.submitted; }
 
+// The command buffers behind the one being recorded, not submitted yet.
+export function closedCommandBuffers(): int32 { return closedBuffers(r.commandQueue); }
+
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.resolveView !== null) {
 		stop("vulkan: the backend owns the multisampled canvas and resolves it into renderView; NativeSwapchain.resolveView stays null");
@@ -480,6 +483,7 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
 	resources.settle(r);
+	commanded(computeBuffer(r.commandQueue));
 	beginTimestamps(descriptor.timestampWrites);
 	pipelines.beginBindings(p, true);
 	return { id: 1 };
