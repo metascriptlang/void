@@ -37,20 +37,14 @@ import {
 	DOOR_BUFFER_INDEX, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, DoorLayout, DoorStorageBinding, LoadAction,
 	PixelFormat, doorApplyPipeline, doorApplyStorageBindings, doorApplyUniformsOf, doorDestroyBuffer, doorDraw,
 	doorDrawIndirect, doorLayout, doorMakeBufferOf, doorReadBuffer, doorShutdown, doorSubmitFrame,
-	doorUpdateBufferOf,
+	doorUpdateBufferOf, doorDevice,
 } from "../../src/gpu/doorGpu";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
 	computeDispatch, computePipelineFor, endComputePass,
 } from "../../src/gpu/doorCompute.ms";
-when (macos) {
-	import { doorSetup } from "../../src/gpu/doorGpu";
-	import { metalSystemDevice } from "../../src/test/metalDevice.h";
-	@compile("../../src/test/metalDevice.m");
-} else {
-	import { doorSetupWith } from "../../src/gpu/doorGpu.ms";
-	import { adapterDescription } from "../../src/webgpu/d3d12/backend.ms";
-}
+import { getAdapterInfo } from "../../src/webgpu/device.ms";
+import { openTargetDoor } from "../../src/test/targetDoor";
 
 const STEP: float32 = 1.0 / 60.0;
 const ROW_FLOATS: int32 = 36;
@@ -408,16 +402,9 @@ function sweep(name: string, systems: int32, live: int32): void {
 	for (const arm of cpus) { doorDestroyBuffer(arm.rows); }
 }
 
-function openDoor(): void {
-	when (macos) { doorSetup(metalSystemDevice(), null, 2, 0, 1); }
-	else {
-		doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
-		console.log(`target.adapter ${adapterDescription()}`);
-	}
-}
-
 function main(): void {
-	openDoor();
+	openTargetDoor(false, false);
+	console.log(`target.adapter ${doorDevice().getAdapterInfo().device}`);
 	targets.push(RenderTarget.allocate(WIDTH, HEIGHT, PixelFormat.Rgba8, false));
 	const layout = layoutOf([targets[0].asColor(LoadAction.Clear, CLEAR)], NO_DEPTH);
 	const cache = PipelineCache.empty();
