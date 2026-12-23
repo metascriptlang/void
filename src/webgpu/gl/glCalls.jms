@@ -1353,6 +1353,29 @@ function clearErrors(): void {
 	while (context.getError() != GL_NO_ERROR) {}
 }
 
+function readPixels(
+	x: int32,
+	y: int32,
+	width: int32,
+	height: int32,
+	format: int32,
+	type: int32,
+	rowLength: int32,
+	buffer: uint32,
+	offset: int64,
+): boolean {
+	context.pixelStorei(GL_PACK_ALIGNMENT, 1);
+	context.pixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+	context.bindBuffer(GL_PIXEL_PACK_BUFFER, handle(buffer));
+	clearErrors();
+	context.readPixels(x, y, width, height, format, type, num(offset));
+	const read = context.getError() == GL_NO_ERROR;
+	context.bindBuffer(GL_PIXEL_PACK_BUFFER, NONE);
+	context.pixelStorei(GL_PACK_ROW_LENGTH, 0);
+	context.pixelStorei(GL_PACK_ALIGNMENT, 4);
+	return read;
+}
+
 export function oglReadTexelsToBufferUncached(
 	readFramebuffer: uint32,
 	texture: uint32,
@@ -1386,17 +1409,8 @@ export function oglReadTexelsToBufferUncached(
 	) {
 		result = 0;
 	} else {
-		context.pixelStorei(GL_PACK_ALIGNMENT, 1);
-		context.pixelStorei(GL_PACK_ROW_LENGTH, rowLength);
-		context.bindBuffer(GL_PIXEL_PACK_BUFFER, handle(buffer));
-		clearErrors();
-		context.readPixels(x, y, width, height, format, type, num(offset));
-		if (context.getError() != GL_NO_ERROR) {
-			result = -1;
-		}
-		context.bindBuffer(GL_PIXEL_PACK_BUFFER, NONE);
-		context.pixelStorei(GL_PACK_ROW_LENGTH, 0);
-		context.pixelStorei(GL_PACK_ALIGNMENT, 4);
+		const read = readPixels(x, y, width, height, format, type, rowLength, buffer, offset);
+		result = read ? 1 : -1;
 	}
 	endTexelRead(attachment, previous);
 	return result;
@@ -1416,17 +1430,9 @@ export function oglReadScreenRectUncached(
 	const previous = parameterObject(context, GL_READ_FRAMEBUFFER_BINDING);
 	context.bindFramebuffer(GL_READ_FRAMEBUFFER, NONE);
 	context.readBuffer(GL_BACK);
-	context.pixelStorei(GL_PACK_ALIGNMENT, 1);
-	context.pixelStorei(GL_PACK_ROW_LENGTH, rowLength);
-	context.bindBuffer(GL_PIXEL_PACK_BUFFER, handle(buffer));
-	clearErrors();
-	context.readPixels(x, y, width, height, format, type, num(offset));
-	const result = context.getError() == GL_NO_ERROR ? 1 : 0;
-	context.bindBuffer(GL_PIXEL_PACK_BUFFER, NONE);
-	context.pixelStorei(GL_PACK_ROW_LENGTH, 0);
-	context.pixelStorei(GL_PACK_ALIGNMENT, 4);
+	const read = readPixels(x, y, width, height, format, type, rowLength, buffer, offset);
 	context.bindFramebuffer(GL_READ_FRAMEBUFFER, previous);
-	return result;
+	return read ? 1 : 0;
 }
 
 export function oglCopyTexels(
