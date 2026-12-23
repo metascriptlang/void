@@ -143,6 +143,8 @@ programTable() {
 IR=out/irModules
 DXBC=src/shader/dxbc
 METALLIB=src/shader/metallib
+# A blob's name does not say which fxc made it, and a stage that has one is not compiled again: after
+# changing the Kit here, delete src/shader/dxbc and print it anew.
 FXC="${FXC-/c/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe}"
 irModules() {
 	rm -rf "$IR"
@@ -153,6 +155,11 @@ irModules() {
 	"${MSC:-msc}" run --release tools/irPrograms.ms -- "$IR" "$DXBC" "$METALLIB" "${fxc[@]}" > "$SCRATCH/ir.log" 2>&1 ||
 		{ cat "$SCRATCH/ir.log"; echo "irPrograms failed"; exit 1; }
 	grep -e "^dxbc miss" -e "^metallib miss" "$SCRATCH/ir.log" || true
+	case "$CHECK $(uname -s)" in
+		"1 MINGW"* | "1 MSYS"*)
+			! grep -q "^dxbc miss" "$SCRATCH/ir.log" ||
+				{ echo "no fxc at $FXC, so no compiler has read the stages above"; exit 1; } ;;
+	esac
 }
 
 # Without fxc (macOS, Linux) a missing blob is reported, not stale, so a regen there stays usable:

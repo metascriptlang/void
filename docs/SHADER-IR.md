@@ -155,10 +155,12 @@ which the shader checks write. They are developer and CI tools: no binary carrie
 and an app's program is printed by `shaderProgram` while msc compiles it, then compiled by the
 driver as any source. `msc build validators` prints every stage of every program and gives each
 distinct text once to its language's compiler, on the system that has it: naga, spirv-val and
-glslang (`scripts/validateGlsl.sh`, GL semantics, GLSL 430 and ES 3.00) on Linux, fxc on Windows,
-and `xcrun metal -c` on a Mac (`scripts/validateMsl.sh`), the `_ios` stages against the iphoneos SDK
-and with the relaxed math `newLibraryWithSource` gets. The shader checks' own prints go with them:
-`out/spirvProbe/` on Linux and `out/mslProbe/` on a Mac.
+glslang (`scripts/validateGlsl.sh`, GL semantics, GLSL 430 and ES 3.00) on Linux, and
+`xcrun metal -c` on a Mac (`scripts/validateMsl.sh`), the `_ios` stages against the iphoneos SDK
+and with the relaxed math `newLibraryWithSource` gets. On Windows it is the `shaders` step, whose
+`regen-shaders.sh --check` hands fxc every stage the DXBC cache below holds no blob for: a blob is
+fxc's own answer to that text, profile and flags, so a stage that has one is not compiled again.
+The shader checks' own prints go with them: `out/spirvProbe/` on Linux and `out/mslProbe/` on a Mac.
 A missing compiler fails the step by name. Of 1869 stages a language, 493 texts are distinct
 (2026-12-23).
 

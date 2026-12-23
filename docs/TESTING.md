@@ -374,7 +374,8 @@ What the parts of `gate2d` hold:
 - `pictures`: the committed goldens against true coverage, Pillow's strokes and their own invariants, with
   no device. The font, shaping, Unicode and h2d oracles are tests of the index.
 - `validators`: every printed shader stage through its language's own compiler: naga, spirv-val and
-  glslang on Linux, fxc on Windows, `xcrun metal` on a Mac (docs/SHADER-IR.md "Validators"), and what the
+  glslang on Linux, `xcrun metal` on a Mac, and on Windows fxc for each stage with no kept DXBC, which is
+  the gate's `shaders` (docs/SHADER-IR.md "Validators"); and what the
   shader checks print themselves, SPIR-V on Linux and MSL on a Mac. The printed text is the same on every
   system, so a shader change runs the step on all three.
 - `records`: `tests/record/check.ms` ("The record checks itself") and two style rules of the sources.

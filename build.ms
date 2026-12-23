@@ -838,10 +838,10 @@ export const pictures = step({
 // programs of four print a stage another has printed. A name's first dot starts the kind that picks its rules.
 const VALIDATES =
 	'set -o pipefail; mkdir -p "$1" && work=$(cd "$1" && pwd) && script=$(cd "$(dirname "$3")" && pwd)/$(basename "$3") && cd "$2" && ' +
-	'ls > "$work/names" && git hash-object --no-filters --stdin-paths < "$work/names" | paste -d " " - "$work/names" | ' +
+	'ls | grep -E "$4" > "$work/names" && git hash-object --no-filters --stdin-paths < "$work/names" | paste -d " " - "$work/names" | ' +
 	'awk \'{ kind = $2; sub(/^[^.]*/, "", kind); if (!seen[$1 kind]++) print $2 }\' > "$work/once" && ' +
 	'[ -s "$work/once" ] && echo "$(grep -c . "$work/once") texts of $(grep -c . "$work/names") files" && ' +
-	'xargs -I{} cp {} "$work/" < "$work/once" && sh "$script" "$work"';
+	'xargs sh -c \'cp "$@" "$0/"\' "$work" < "$work/once" && sh "$script" "$work"';
 
 function printedStages(): BuildNode[] {
 	const printer = runArtifact(
@@ -857,9 +857,15 @@ function printedStages(): BuildNode[] {
 	printer.addArgs(["src/shader/dxbc", "src/shader/metallib", "--stages"]);
 	const stages = printer.addPrefixedOutputDirectoryArg("", "stages");
 	// The printed text is the same on every system, so each language is read where its compiler lives.
-	const languages =
-		hostOs == "windows" ? ["Hlsl"] : hostOs == "macos" ? ["Msl"] : ["Wgsl", "Spirv", "Glsl"];
-	return languages.map((language: string): BuildNode => {
+	const languages: [string, string][] =
+		hostOs == "macos"
+			? [["Msl", "[.]metal$"]]
+			: [
+					["Wgsl", "[.]wgsl$"],
+					["Spirv", "[.]spv$"],
+					["Glsl", "[.](vert|frag|comp)$"],
+				];
+	return languages.map(([language, printed]: [string, string]): BuildNode => {
 		const run = command(
 			["bash", "-c", VALIDATES, "validate"],
 			`the ${language} validator accepts every printed stage`,
@@ -868,6 +874,7 @@ function printedStages(): BuildNode[] {
 		const _work = run.addPrefixedOutputDirectoryArg("", "work");
 		run.addFileArg(stages);
 		run.addFileArg(path(`scripts/validate${language}.sh`));
+		run.addArgs([printed]);
 		return run;
 	});
 }
@@ -908,9 +915,10 @@ const probes =
 			? [probed("Spirv", "out/spirvProbe")]
 			: [];
 
+// HLSL needs no pass of its own: `shaders` gives fxc each printed text that src/shader/dxbc holds no blob for.
 export const validators = step({
 	description: "each language's own compiler accepts the printed shaders; it must be installed",
-	inputs: [...printedStages(), ...probes],
+	inputs: hostOs == "windows" ? [shaders] : [...printedStages(), ...probes],
 });
 
 const LITERALS = "find src tests -name '*.ms' -print0 | xargs -0 awk -f \"$1\"";
