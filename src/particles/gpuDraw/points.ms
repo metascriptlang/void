@@ -57,12 +57,15 @@ shaderCompute(simPointsProgram, simPointsCs, [64, 1, 1]);
 export function writePointsGpu(ref order: GpuOrder, sim: GpuSimState, view: DrawView, stream: GpuStream): void {
 	beginComputePass();
 	const listed = ordered(order, sim, view);
-	const params: PointParams = {
+	const params: PointParams[1] = [{
 		shape: vec4f(sim.stride as float32, listed.counter as float32, 0.0, 0.0),
 		toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
-	};
-	bindKernel(simPointsProgram, [sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record][0..5]);
-	applyComputeUniformsOf(0, [params][0..1]);
+	}];
+	const storage: uint32[5] = [
+		sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record,
+	];
+	bindKernel(simPointsProgram, storage[0..5]);
+	applyComputeUniformsOf(0, params[0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	endComputePass();
 }
