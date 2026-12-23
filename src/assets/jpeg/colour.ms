@@ -55,26 +55,60 @@ export function coloursOf(this j: JpegDecoder): Colours {
 	return j.rgb == 3 || (j.app14ColorTransform == 0 && !j.jfif) ? Colours.Rgb : Colours.Ycc;
 }
 
+function rgbRow(
+	out: Span<uint8>, red: Plane, green: Plane, blue: Plane, count: int32, step: int32,
+): void {
+	let o: int32 = 0;
+	for (let i: int32 = 0; i < count; i++) {
+		out[o] = red.sample(i) as uint8;
+		out[o + 1] = green.sample(i) as uint8;
+		out[o + 2] = blue.sample(i) as uint8;
+		if (step == 4) { out[o + 3] = 255; }
+		o += step;
+	}
+}
+
+function cmykRow(out: Span<uint8>, rows: Plane[], count: int32, step: int32): void {
+	const cyan = rows[0];
+	const magenta = rows[1];
+	const yellow = rows[2];
+	const black = rows[3];
+	let o: int32 = 0;
+	for (let i: int32 = 0; i < count; i++) {
+		const k = black.sample(i);
+		out[o] = blinn8x8(cyan.sample(i), k) as uint8;
+		out[o + 1] = blinn8x8(magenta.sample(i), k) as uint8;
+		out[o + 2] = blinn8x8(yellow.sample(i), k) as uint8;
+		if (step == 4) { out[o + 3] = 255; }
+		o += step;
+	}
+}
+
+// Turns the inks YCbCr gave into colours, darkened by the black plane.
+function invertByBlack(out: Span<uint8>, black: Plane, count: int32, step: int32): void {
+	let o: int32 = 0;
+	for (let i: int32 = 0; i < count; i++) {
+		const k = black.sample(i);
+		out[o] = blinn8x8(255 - (out[o] as int32), k) as uint8;
+		out[o + 1] = blinn8x8(255 - (out[o + 1] as int32), k) as uint8;
+		out[o + 2] = blinn8x8(255 - (out[o + 2] as int32), k) as uint8;
+		o += step;
+	}
+}
+
 // A row of texels of `n` channels, 3 or 4.
 export function colourRow(
 	out: Span<uint8>, colours: Colours, rows: Plane[], width: int32, n: int32,
 ): void {
-	if (colours == Colours.Ycc || colours == Colours.Ycck) {
-		ycbcrToRgbRow(out, rows[0], rows[1], rows[2], width, n);
-		if (colours == Colours.Ycc) { return; }
-	}
-	for (let i: int32 = 0; i < width; i++) {
-		const o = i * n;
-		for (let c: int32 = 0; c < 3; c++) {
-			const value: int32 = match (colours) {
-				Colours.Cmyk => blinn8x8(rows[c].sample(i), rows[3].sample(i)),
-				Colours.Ycck => blinn8x8(255 - (out[o + c] as int32), rows[3].sample(i)),
-				Colours.Grey => rows[0].sample(i),
-				_ => rows[c].sample(i),
-			};
-			out[o + c] = value as uint8;
-		}
-		if (n == 4) { out[o + 3] = 255; }
+	match (colours) {
+		Colours.Ycc => ycbcrToRgbRow(out, rows[0], rows[1], rows[2], width, n),
+		Colours.Ycck => {
+			ycbcrToRgbRow(out, rows[0], rows[1], rows[2], width, n);
+			invertByBlack(out, rows[3], width, n);
+		},
+		Colours.Cmyk => cmykRow(out, rows, width, n),
+		Colours.Rgb => rgbRow(out, rows[0], rows[1], rows[2], width, n),
+		Colours.Grey => rgbRow(out, rows[0], rows[0], rows[0], width, n),
 	}
 }
 
