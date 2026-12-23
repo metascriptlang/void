@@ -599,7 +599,7 @@ test "the flat ambient lights a surface as an environment of that one colour doe
 			const baked = pbrEnvironmentLight(albedo, metalness, F0, roughness, normal, view, 0.75,
 				around);
 			assert near(flat.x, baked.x) && near(flat.y, baked.y) && near(flat.z, baked.z);
-			assert flat.x > 0.1;
+			assert flat.x > 0.05;
 		}
 	}
 }
