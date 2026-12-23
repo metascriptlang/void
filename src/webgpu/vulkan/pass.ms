@@ -21,6 +21,7 @@ import { UPRIGHT, quarterTurn, turnWords } from "./turn";
 import { slotOf, textureRecords, viewRecords } from "../pool.ms";
 import {
 	ResourceError,
+	TextureNative,
 	VULKAN_OK,
 	VulkanResources,
 	checked,
@@ -28,7 +29,14 @@ import {
 	settle,
 	stopOnVulkan,
 } from "./resources";
-import { GPUExtent3D, GPU_MAX_COLOR_ATTACHMENTS, GPURenderPassDescriptor, stop } from "../types.ms";
+import {
+	GPUExtent3D,
+	GPU_MAX_COLOR_ATTACHMENTS,
+	GPURenderPassColorAttachment,
+	GPURenderPassDepthStencilAttachment,
+	GPURenderPassDescriptor,
+	stop,
+} from "../types.ms";
 
 @passC("-I../../../deps/vulkan-headers/include");
 
@@ -135,6 +143,84 @@ function attached(member: string, id: uint32): int32 {
 	return slotOf(view.texture);
 }
 
+struct PassAttachments {
+	key: Vec<uint32>;
+	views: Vec<uint64>;
+	clears: Vec<float32>;
+}
+
+function writesColor(ref r: VulkanResources, texture: TextureNative, mip: int32): void {
+	writeToTexture(r.tracker, texture.native, mip, texture.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
+}
+
+function unusedColor(ref pass: PassAttachments): void {
+	unusedColorKeyWords(pass.key);
+	for (let c = 0; c < 4; c++) { pass.clears.push(0.0); }
+}
+
+function attachColor(
+	ref r: VulkanResources,
+	ref pass: PassAttachments,
+	attachment: GPURenderPassColorAttachment,
+	i: int32,
+	extent: GPUExtent3D,
+): void {
+	const t = attached(`colorAttachments[${i}].view`, attachment.view.id);
+	const screen = viewRecords.record(attachment.view.id).swapchain;
+	if (screen) { r.passTurn = { degrees: r.canvasTurn, width: extent.width, height: extent.height }; }
+	const canvas = screen && r.canvasMsaa.native != 0;
+	const texture = canvas ? r.canvasMsaa : r.textures[t];
+	let resolveFormat: int32 = 0;
+	pass.views.push(canvas ? r.canvasMsaaView : r.views[slotOf(attachment.view.id)].native);
+	if (canvas) {
+		if (attachment.resolveTarget.id != 0) {
+			stop(`colorAttachments[${i}].resolveTarget is set on the multisampled canvas, which resolves into the swapchain image itself`);
+		}
+		const swapchain = r.textures[t];
+		resolveFormat = swapchain.info.native;
+		pass.views.push(r.views[slotOf(attachment.view.id)].native);
+		writesColor(r, swapchain, 0);
+	} else if (attachment.resolveTarget.id != 0) {
+		const resolve = r.textures[attached(`colorAttachments[${i}].resolveTarget`, attachment.resolveTarget.id)];
+		resolveFormat = resolve.info.native;
+		pass.views.push(r.views[slotOf(attachment.resolveTarget.id)].native);
+		writesColor(r, resolve, viewRecords.record(attachment.resolveTarget.id).baseMip);
+	}
+	colorKeyWords(
+		pass.key,
+		texture.info.native,
+		textureRecords.slots[t].sampleCount,
+		loadOp(attachment.loadOp, `colorAttachments[${i}].loadOp`),
+		storeOp(attachment.storeOp, `colorAttachments[${i}].storeOp`),
+		resolveFormat,
+	);
+	pass.clears.push(attachment.clearValue.r as float32);
+	pass.clears.push(attachment.clearValue.g as float32);
+	pass.clears.push(attachment.clearValue.b as float32);
+	pass.clears.push(attachment.clearValue.a as float32);
+	writesColor(r, texture, viewRecords.record(attachment.view.id).baseMip);
+}
+
+function attachDepth(ref r: VulkanResources, ref pass: PassAttachments, depth: GPURenderPassDepthStencilAttachment): void {
+	const t = attached("depthStencilAttachment.view", depth.view.id);
+	const texture = r.textures[t];
+	const stencil = (texture.info.aspect & ASPECT_STENCIL) != 0;
+	depthKeyWords(
+		pass.key,
+		texture.info.native,
+		textureRecords.slots[t].sampleCount,
+		loadOp(depth.depthLoadOp, "depthStencilAttachment.depthLoadOp"),
+		storeOp(depth.depthStoreOp, "depthStencilAttachment.depthStoreOp"),
+		stencil ? loadOp(depth.stencilLoadOp, "depthStencilAttachment.stencilLoadOp") : LOAD_OP_DONT_CARE,
+		stencil ? storeOp(depth.stencilStoreOp, "depthStencilAttachment.stencilStoreOp") : STORE_OP_DONT_CARE,
+		false,
+	);
+	pass.views.push(r.views[slotOf(depth.view.id)].native);
+	pass.clears.push(depth.depthClearValue);
+	pass.clears.push((depth.stencilClearValue & 0xFF) as float32);
+	writeToTexture(r.tracker, texture.native, viewRecords.record(depth.view.id).baseMip, texture.rest, DEPTH_STAGES, DEPTH_ACCESS, LAYOUT_DEPTH_STENCIL_ATTACHMENT);
+}
+
 export function beginRenderPass(
 	ref r: VulkanResources,
 	ref cache: RenderPassCache,
@@ -142,93 +228,39 @@ export function beginRenderPass(
 	extent: GPUExtent3D,
 ): Result<void, ResourceError> {
 	settle(r);
-	let key = newPassKey();
-	let views: Vec<uint64> = [];
-	let clears: Vec<float32> = [];
+	let pass: PassAttachments = { key: newPassKey(), views: [], clears: [] };
 	let colors: int32 = 0;
 	r.passTurn = UPRIGHT;
 	for (let i: int32 = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		if (descriptor.colorAttachments[i].view.id != 0) { colors = i + 1; }
 	}
 	for (let i: int32 = 0; i < colors; i++) {
-		const attachment = descriptor.colorAttachments[i];
-		if (attachment.view.id == 0) {
-			unusedColorKeyWords(key);
-			for (let c = 0; c < 4; c++) { clears.push(0.0); }
-			continue;
+		if (descriptor.colorAttachments[i].view.id == 0) {
+			unusedColor(pass);
+		} else {
+			attachColor(r, pass, descriptor.colorAttachments[i], i, extent);
 		}
-		const t = attached(`colorAttachments[${i}].view`, attachment.view.id);
-		const screen = viewRecords.record(attachment.view.id).swapchain;
-		if (screen) { r.passTurn = { degrees: r.canvasTurn, width: extent.width, height: extent.height }; }
-		const canvas = screen && r.canvasMsaa.native != 0;
-		const texture = canvas ? r.canvasMsaa : r.textures[t];
-		let resolveFormat: int32 = 0;
-		views.push(canvas ? r.canvasMsaaView : r.views[slotOf(attachment.view.id)].native);
-		if (canvas) {
-			if (attachment.resolveTarget.id != 0) {
-				stop(`colorAttachments[${i}].resolveTarget is set on the multisampled canvas, which resolves into the swapchain image itself`);
-			}
-			const swapchain = r.textures[t];
-			resolveFormat = swapchain.info.native;
-			views.push(r.views[slotOf(attachment.view.id)].native);
-			writeToTexture(r.tracker, swapchain.native, 0, swapchain.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
-		} else if (attachment.resolveTarget.id != 0) {
-			const resolve = r.textures[attached(`colorAttachments[${i}].resolveTarget`, attachment.resolveTarget.id)];
-			resolveFormat = resolve.info.native;
-			views.push(r.views[slotOf(attachment.resolveTarget.id)].native);
-			writeToTexture(r.tracker, resolve.native, viewRecords.record(attachment.resolveTarget.id).baseMip, resolve.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
-		}
-		colorKeyWords(
-			key,
-			texture.info.native,
-			textureRecords.slots[t].sampleCount,
-			loadOp(attachment.loadOp, `colorAttachments[${i}].loadOp`),
-			storeOp(attachment.storeOp, `colorAttachments[${i}].storeOp`),
-			resolveFormat,
-		);
-		clears.push(attachment.clearValue.r as float32);
-		clears.push(attachment.clearValue.g as float32);
-		clears.push(attachment.clearValue.b as float32);
-		clears.push(attachment.clearValue.a as float32);
-		writeToTexture(r.tracker, texture.native, viewRecords.record(attachment.view.id).baseMip, texture.rest, STAGE_COLOR_ATTACHMENT_OUTPUT, COLOR_ACCESS, LAYOUT_COLOR_ATTACHMENT);
 	}
-	const depth = descriptor.depthStencilAttachment;
-	if (depth.view.id != 0) {
-		const t = attached("depthStencilAttachment.view", depth.view.id);
-		const texture = r.textures[t];
-		const stencil = (texture.info.aspect & ASPECT_STENCIL) != 0;
-		depthKeyWords(
-			key,
-			texture.info.native,
-			textureRecords.slots[t].sampleCount,
-			loadOp(depth.depthLoadOp, "depthStencilAttachment.depthLoadOp"),
-			storeOp(depth.depthStoreOp, "depthStencilAttachment.depthStoreOp"),
-			stencil ? loadOp(depth.stencilLoadOp, "depthStencilAttachment.stencilLoadOp") : LOAD_OP_DONT_CARE,
-			stencil ? storeOp(depth.stencilStoreOp, "depthStencilAttachment.stencilStoreOp") : STORE_OP_DONT_CARE,
-			false,
-		);
-		views.push(r.views[slotOf(depth.view.id)].native);
-		clears.push(depth.depthClearValue);
-		clears.push((depth.stencilClearValue & 0xFF) as float32);
-		writeToTexture(r.tracker, texture.native, viewRecords.record(depth.view.id).baseMip, texture.rest, DEPTH_STAGES, DEPTH_ACCESS, LAYOUT_DEPTH_STENCIL_ATTACHMENT);
+	if (descriptor.depthStencilAttachment.view.id != 0) {
+		attachDepth(r, pass, descriptor.depthStencilAttachment);
 	} else {
-		noDepthKeyWords(key);
+		noDepthKeyWords(pass.key);
 	}
 	try flush(r);
-	const native = try renderPassFor(cache, key);
+	const native = try renderPassFor(cache, pass.key);
 	try checked(passBuffer(r.commandQueue));
 	let framebuffer: uint64 = 0;
 	const sideways = quarterTurn(r.passTurn.degrees);
 	try checked(vulkanPassBegin(
 		native,
-		key[0],
-		key.length as uint32,
-		views[0],
-		views.length as uint32,
+		pass.key[0],
+		pass.key.length as uint32,
+		pass.views[0],
+		pass.views.length as uint32,
 		(sideways ? extent.height : extent.width) as uint32,
 		(sideways ? extent.width : extent.height) as uint32,
-		clears[0],
-		clears.length as uint32,
+		pass.clears[0],
+		pass.clears.length as uint32,
 		framebuffer,
 	));
 	keepFramebuffer(r.commandQueue, framebuffer);
