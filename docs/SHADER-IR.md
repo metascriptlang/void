@@ -157,7 +157,8 @@ driver as any source. `msc build validators` prints every stage of every program
 distinct text once to its language's compiler, on the system that has it: naga, spirv-val and
 glslang (`scripts/validateGlsl.sh`, GL semantics, GLSL 430 and ES 3.00) on Linux, fxc on Windows,
 and `xcrun metal -c` on a Mac (`scripts/validateMsl.sh`), the `_ios` stages against the iphoneos SDK
-and with the relaxed math `newLibraryWithSource` gets, the shader checks' `out/mslProbe/` with them.
+and with the relaxed math `newLibraryWithSource` gets. The shader checks' own prints go with them:
+`out/spirvProbe/` on Linux and `out/mslProbe/` on a Mac.
 A missing compiler fails the step by name. Of 1869 stages a language, 493 texts are distinct
 (2026-12-23).
 

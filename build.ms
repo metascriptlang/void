@@ -863,30 +863,45 @@ function printedStages(): BuildNode[] {
 	});
 }
 
-// The shader checks print their own MSL into out/mslProbe on a Mac.
 const PROBES =
-	'rm -rf out/mslProbe; validate=$1 index=$2; shift 2; for f in "$@"; do ' +
-	'"$index" "--module=$f" > /dev/null || { echo "$f failed"; exit 1; }; done; sh "$validate" out/mslProbe';
+	'folder=$1 validate=$2 index=$3; shift 3; rm -rf "$folder"; for f in "$@"; do ' +
+	'"$index" "--module=$f" > /dev/null || { echo "$f failed"; exit 1; }; done; sh "$validate" "$folder"';
+const testHelpers = glob("src/test/*.ms").filter(
+	(file: LazyPath): boolean => !file.sub.endsWith("Check.ms"),
+);
 
-function probedMsl(): BuildNode {
+// The shader checks print into `folder` themselves or through a helper beside them.
+function probed(language: string, folder: string): BuildNode {
 	const run = command(
-		["bash", "-c", PROBES, "probes", path("scripts/validateMsl.sh")],
-		"Metal accepts what the shader checks print",
+		["bash", "-c", PROBES, "probes", folder, path(`scripts/validate${language}.sh`)],
+		`the ${language} validator accepts what the shader checks print`,
 	);
 	run.addArtifactArg(
 		testExecutable({ maxRss: 8e9, entry: index, args: [ownCache("modules-off")] }),
 	);
-	for (const file of testFiles.filter((f: LazyPath): boolean =>
-		text(f).includes("out/mslProbe/"),
-	)) {
-		run.addArgs([file.resolved()]);
+	const printers = testHelpers
+		.filter((file: LazyPath): boolean => text(file).includes(folder))
+		.map((file: LazyPath): string => `"./${basename(file.sub).replace(".ms", "")}"`);
+	const names = [folder, ...printers];
+	for (const file of testFiles) {
+		const source = text(file);
+		if (names.some((name: string): boolean => source.includes(name))) {
+			run.addArgs([file.resolved()]);
+		}
 	}
 	return run;
 }
 
+const probes =
+	hostOs == "macos"
+		? [probed("Msl", "out/mslProbe")]
+		: hostOs == "linux"
+			? [probed("Spirv", "out/spirvProbe")]
+			: [];
+
 export const validators = step({
 	description: "each language's own compiler accepts the printed shaders; it must be installed",
-	inputs: hostOs == "macos" ? [...printedStages(), probedMsl()] : printedStages(),
+	inputs: [...printedStages(), ...probes],
 });
 
 const LITERALS = "find src tests -name '*.ms' -print0 | xargs -0 awk -f \"$1\"";
