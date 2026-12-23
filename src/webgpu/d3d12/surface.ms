@@ -6,6 +6,7 @@ import {
 	dx12SwapchainRelease,
 	dx12SwapchainResize,
 } from "./d3d12.h";
+import * as dxgi from "./dxgiFormat.ms";
 import { DX12_OK, FRAME_LATENCY, NativeError, checked, stop, stopOnNative } from "./frame.ms";
 import { StateTracker, trackTexture, untrack } from "./tracker.ms";
 
@@ -16,10 +17,6 @@ const SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE: uint32 = 0x40;
 const SWAP_CHAIN_FLAG_ALLOW_TEARING: uint32 = 0x800;
 const PRESENT_ALLOW_TEARING: uint32 = 0x200;
 const PRESENT_DO_NOT_WAIT: uint32 = 0x8;
-const DXGI_R16G16B16A16_FLOAT: int32 = 10;
-const DXGI_R10G10B10A2_UNORM: int32 = 24;
-const DXGI_R8G8B8A8_UNORM: int32 = 28;
-const DXGI_B8G8R8A8_UNORM: int32 = 87;
 
 export struct PresentPlan {
 	bufferCount: uint32;
@@ -69,7 +66,7 @@ export function presentCall(plan: PresentPlan, modal: boolean): PresentCall {
 }
 
 export function flipFormat(format: int32): boolean {
-	return format == DXGI_B8G8R8A8_UNORM || format == DXGI_R8G8B8A8_UNORM || format == DXGI_R10G10B10A2_UNORM || format == DXGI_R16G16B16A16_FLOAT;
+	return format == dxgi.B8G8R8A8_UNORM || format == dxgi.R8G8B8A8_UNORM || format == dxgi.R10G10B10A2_UNORM || format == dxgi.R16G16B16A16_FLOAT;
 }
 
 export function fits(chain: Swapchain, width: int32, height: int32): boolean {

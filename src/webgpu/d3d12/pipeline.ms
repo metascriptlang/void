@@ -1,5 +1,6 @@
 import { dx12CompileLog, dx12ComputePipelineCreate, dx12MemoryRead, dx12Release, dx12RenderPipelineCreate, dx12ShaderCompile } from "./d3d12.h";
 import { formatInfo } from "./conv.ms";
+import * as dxgi from "./dxgiFormat.ms";
 import { DX12_OK, NativeError, checked, checkedFor, stop } from "./frame.ms";
 import {
 	GPU_MAX_COLOR_ATTACHMENTS,
@@ -24,43 +25,11 @@ import {
 import { checkedComputeModule, checkedRenderModule, colorWriteBits, stencil8Mask } from "../validate.ms";
 import { put, vacate } from "../pool.ms";
 
-const DXGI_R32G32B32A32_FLOAT = 2;
-const DXGI_R32G32B32A32_UINT = 3;
-const DXGI_R32G32B32A32_SINT = 4;
-const DXGI_R32G32B32_FLOAT = 6;
-const DXGI_R32G32B32_UINT = 7;
-const DXGI_R32G32B32_SINT = 8;
-const DXGI_R16G16B16A16_FLOAT = 10;
-const DXGI_R16G16B16A16_UNORM = 11;
-const DXGI_R16G16B16A16_UINT = 12;
-const DXGI_R16G16B16A16_SNORM = 13;
-const DXGI_R16G16B16A16_SINT = 14;
-const DXGI_R32G32_FLOAT = 16;
-const DXGI_R32G32_UINT = 17;
-const DXGI_R32G32_SINT = 18;
-const DXGI_R8G8B8A8_UNORM = 28;
-const DXGI_R8G8B8A8_UINT = 30;
-const DXGI_R8G8B8A8_SNORM = 31;
-const DXGI_R8G8B8A8_SINT = 32;
-const DXGI_R16G16_FLOAT = 34;
-const DXGI_R16G16_UNORM = 35;
-const DXGI_R16G16_UINT = 36;
-const DXGI_R16G16_SNORM = 37;
-const DXGI_R16G16_SINT = 38;
-const DXGI_R32_FLOAT = 41;
-const DXGI_R32_UINT = 42;
-const DXGI_R32_SINT = 43;
-const DXGI_R8G8_UNORM = 49;
-const DXGI_R8G8_UINT = 50;
-const DXGI_R8G8_SNORM = 51;
-const DXGI_R8G8_SINT = 52;
-const DXGI_UNKNOWN = 0;
-
 const VERTEX_FORMATS: int32[] = [
-	DXGI_R8G8_UINT, DXGI_R8G8B8A8_UINT, DXGI_R8G8_SINT, DXGI_R8G8B8A8_SINT, DXGI_R8G8_UNORM, DXGI_R8G8B8A8_UNORM, DXGI_R8G8_SNORM, DXGI_R8G8B8A8_SNORM,
-	DXGI_R16G16_UINT, DXGI_R16G16B16A16_UINT, DXGI_R16G16_SINT, DXGI_R16G16B16A16_SINT, DXGI_R16G16_UNORM, DXGI_R16G16B16A16_UNORM, DXGI_R16G16_SNORM, DXGI_R16G16B16A16_SNORM,
-	DXGI_R16G16_FLOAT, DXGI_R16G16B16A16_FLOAT, DXGI_R32_FLOAT, DXGI_R32G32_FLOAT, DXGI_R32G32B32_FLOAT, DXGI_R32G32B32A32_FLOAT, DXGI_R32_UINT, DXGI_R32G32_UINT,
-	DXGI_R32G32B32_UINT, DXGI_R32G32B32A32_UINT, DXGI_R32_SINT, DXGI_R32G32_SINT, DXGI_R32G32B32_SINT, DXGI_R32G32B32A32_SINT,
+	dxgi.R8G8_UINT, dxgi.R8G8B8A8_UINT, dxgi.R8G8_SINT, dxgi.R8G8B8A8_SINT, dxgi.R8G8_UNORM, dxgi.R8G8B8A8_UNORM, dxgi.R8G8_SNORM, dxgi.R8G8B8A8_SNORM,
+	dxgi.R16G16_UINT, dxgi.R16G16B16A16_UINT, dxgi.R16G16_SINT, dxgi.R16G16B16A16_SINT, dxgi.R16G16_UNORM, dxgi.R16G16B16A16_UNORM, dxgi.R16G16_SNORM, dxgi.R16G16B16A16_SNORM,
+	dxgi.R16G16_FLOAT, dxgi.R16G16B16A16_FLOAT, dxgi.R32_FLOAT, dxgi.R32G32_FLOAT, dxgi.R32G32B32_FLOAT, dxgi.R32G32B32A32_FLOAT, dxgi.R32_UINT, dxgi.R32G32_UINT,
+	dxgi.R32G32B32_UINT, dxgi.R32G32B32A32_UINT, dxgi.R32_SINT, dxgi.R32G32_SINT, dxgi.R32G32B32_SINT, dxgi.R32G32B32A32_SINT,
 ];
 
 const BLEND_ZERO = 1;
@@ -249,7 +218,7 @@ function pipelineWords(descriptor: GPURenderPipelineDescriptor, topology: int32)
 	words[PIPELINE_STENCIL_WRITE_MASK] = stencil8Mask(descriptor.depthStencil.stencilWriteMask);
 	stencilFace(words, PIPELINE_FRONT_FACE, descriptor.depthStencil.stencilFront, "stencilFront");
 	stencilFace(words, PIPELINE_BACK_FACE, descriptor.depthStencil.stencilBack, "stencilBack");
-	words[PIPELINE_DSV_FORMAT] = DXGI_UNKNOWN;
+	words[PIPELINE_DSV_FORMAT] = dxgi.UNKNOWN;
 	words[PIPELINE_DEPTH_FUNC] = COMPARE_ALWAYS;
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat == null) { return words; }
