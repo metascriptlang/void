@@ -9,7 +9,7 @@ import { untrack } from "../tracker.ms";
 import { descriptors, natives, ring } from "./device.ms";
 import { untarget } from "./texture.ms";
 
-struct Canvas {
+export struct Canvas {
 	depth: resources.TextureNative;
 	msaa: resources.TextureNative;
 	width: int32;
@@ -25,7 +25,6 @@ export const NO_CANVAS: Canvas = {
 	samples: 0,
 };
 
-export let canvases: Vec<Canvas> = [];
 export let canvasMsaa: resources.TextureNative = resources.NO_TEXTURE;
 export let setupSamples: int32 = 1;
 export let swapchainColor: uint32 = 0;
@@ -53,8 +52,7 @@ export function dropSwapchain(): void {
 	swapchainDepth = 0;
 }
 
-export function releaseCanvas(at: int32): void {
-	const canvas = canvases[at];
+export function releaseCanvas(ref canvas: Canvas): void {
 	if (
 		canvas.depth.native != 0 &&
 		natives.textures[slotOf(swapchainDepth)].native == canvas.depth.native
@@ -66,7 +64,7 @@ export function releaseCanvas(at: int32): void {
 	}
 	releaseTexture(canvas.depth);
 	releaseTexture(canvas.msaa);
-	canvases[at] = NO_CANVAS;
+	canvas = NO_CANVAS;
 }
 
 function releaseTexture(texture: resources.TextureNative): void {
@@ -77,30 +75,26 @@ function releaseTexture(texture: resources.TextureNative): void {
 }
 
 export function sizeCanvas(
-	at: int32,
+	ref canvas: Canvas,
 	width: int32,
 	height: int32,
 	samples: int32,
 ): Result<void, NativeError> {
-	if (
-		canvases[at].width == width &&
-		canvases[at].height == height &&
-		canvases[at].samples == samples
-	) {
+	if (canvas.width == width && canvas.height == height && canvas.samples == samples) {
 		return Result.ok(null);
 	}
-	releaseCanvas(at);
+	releaseCanvas(canvas);
 	if (swapchainDepth != 0) {
-		canvases[at].depth = try makeTarget(sized(swapchainDepth, width, height, samples));
+		canvas.depth = try makeTarget(sized(swapchainDepth, width, height, samples));
 	}
 	if (samples > 1) {
 		let color = sized(swapchainColor, width, height, samples);
 		color.usage = GPUTextureUsage.RENDER_ATTACHMENT as int32;
-		canvases[at].msaa = try makeTarget(color);
+		canvas.msaa = try makeTarget(color);
 	}
-	canvases[at].width = width;
-	canvases[at].height = height;
-	canvases[at].samples = samples;
+	canvas.width = width;
+	canvas.height = height;
+	canvas.samples = samples;
 	return Result.ok(null);
 }
 
@@ -123,7 +117,7 @@ function makeTarget(record: TextureRecord): Result<resources.TextureNative, Nati
 	return Result.ok(texture);
 }
 
-export function bindCanvas(at: int32): void {
-	if (swapchainDepth != 0) { put(natives.textures, swapchainDepth, canvases[at].depth); }
-	canvasMsaa = canvases[at].msaa;
+export function bindCanvas(canvas: Canvas): void {
+	if (swapchainDepth != 0) { put(natives.textures, swapchainDepth, canvas.depth); }
+	canvasMsaa = canvas.msaa;
 }

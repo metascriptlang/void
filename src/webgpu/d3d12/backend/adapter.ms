@@ -56,7 +56,8 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 export function shutdown(): void {
 	deviceName = "";
 	if (surfaces.length > 0) {
-		stop(`destroy while d3d12 surface ${surfaces[0].id} is open; close every surface first`);
+		const id = surfaces[0].chain.id;
+		stop(`destroy while d3d12 surface ${id} is open; close every surface first`);
 	}
 	dropSwapchain();
 	drained("destroy");

@@ -6,9 +6,9 @@ import * as resources from "../resources.ms";
 import * as surface from "../surface.ms";
 import { STATE_PRESENT, STATE_RENDER_TARGET, settledAt, transition } from "../tracker.ms";
 import {
+	Canvas,
 	NO_CANVAS,
 	bindCanvas,
-	canvases,
 	releaseCanvas,
 	setupSamples,
 	sizeCanvas,
@@ -39,12 +39,17 @@ export struct NativeSwapchain {
 	depthStencilView: Ptr<void> | null;
 }
 
-export let surfaces: Vec<surface.Swapchain> = [];
+struct OpenSurface {
+	chain: surface.Swapchain;
+	canvas: Canvas;
+}
+
+export let surfaces: Vec<OpenSurface> = [];
 let surfaceCount: uint32 = 0;
 
 function surfaceAt(id: uint32, call: string): int32 {
 	for (let i: int32 = 0; i < surfaces.length; i++) {
-		if (surfaces[i].id == id) { return i; }
+		if (surfaces[i].chain.id == id) { return i; }
 	}
 	stop(`${call} on d3d12 surface ${id}, which openSurface did not open or which was closed`);
 }
@@ -87,26 +92,26 @@ export function openSurface(
 	let chain = made.value;
 	chain.id = surfaceCount;
 	ran("openSurface", targetBuffers(chain));
-	surfaces.push(chain);
-	canvases.push(NO_CANVAS);
-	ran("openSurface", sizeCanvas(surfaces.length - 1, width, height, setupSamples));
+	surfaces.push({ chain: chain, canvas: NO_CANVAS });
+	const at = surfaces.length - 1;
+	ran("openSurface", sizeCanvas(surfaces[at].canvas, width, height, setupSamples));
 	return chain.id;
 }
 
 export function surfaceWaitable(id: uint32): uint64 {
-	return surfaces[surfaceAt(id, "surfaceWaitable")].waitable;
+	return surfaces[surfaceAt(id, "surfaceWaitable")].chain.waitable;
 }
 
 export function surfaceNative(id: uint32): uint64 {
-	return surfaces[surfaceAt(id, "surfaceNative")].native;
+	return surfaces[surfaceAt(id, "surfaceNative")].chain.native;
 }
 
 export function surfaceWidth(id: uint32): int32 {
-	return surfaces[surfaceAt(id, "surfaceWidth")].width;
+	return surfaces[surfaceAt(id, "surfaceWidth")].chain.width;
 }
 
 export function surfaceHeight(id: uint32): int32 {
-	return surfaces[surfaceAt(id, "surfaceHeight")].height;
+	return surfaces[surfaceAt(id, "surfaceHeight")].chain.height;
 }
 
 function unbindBackBuffer(): void {
@@ -143,23 +148,23 @@ function checkSubmitted(chain: surface.Swapchain, call: string): void {
 
 export function fitSurface(id: uint32, width: int32, height: int32): void {
 	const at = surfaceAt(id, "fitSurface");
-	if (surface.fits(surfaces[at], width, height)) { return; }
+	if (surface.fits(surfaces[at].chain, width, height)) { return; }
 	if (width <= 0 || height <= 0) { stopOnExtent("fitSurface", width, height); }
-	checkSubmitted(surfaces[at], "fitSurface");
+	checkSubmitted(surfaces[at].chain, "fitSurface");
 	unbindBackBuffer();
 	idleSerial();
-	untargetBuffers(surfaces[at]);
-	ran("fitSurface", surface.resizeSwapchain(natives.tracker, surfaces[at], width, height));
-	ran("fitSurface", targetBuffers(surfaces[at]));
-	ran("fitSurface", sizeCanvas(at, width, height, canvases[at].samples));
+	untargetBuffers(surfaces[at].chain);
+	ran("fitSurface", surface.resizeSwapchain(natives.tracker, surfaces[at].chain, width, height));
+	ran("fitSurface", targetBuffers(surfaces[at].chain));
+	ran("fitSurface", sizeCanvas(surfaces[at].canvas, width, height, surfaces[at].canvas.samples));
 }
 
 export function presentSurface(id: uint32, modal: boolean): int32 {
 	const at = surfaceAt(id, "presentSurface");
 	if (removed) { return DXGI_ERROR_DEVICE_REMOVED; }
-	checkSubmitted(surfaces[at], "presentSurface");
-	const call = surface.presentCall(surfaces[at].plan, modal);
-	commanded(dx12SubmitPresent(surfaces[at].native, call.interval, call.flags));
+	checkSubmitted(surfaces[at].chain, "presentSurface");
+	const call = surface.presentCall(surfaces[at].chain.plan, modal);
+	commanded(dx12SubmitPresent(surfaces[at].chain.native, call.interval, call.flags));
 	return 0;
 }
 
@@ -167,15 +172,14 @@ export function closeSurface(id: uint32): void {
 	const at = surfaceAt(id, "closeSurface");
 	drained("closeSurface");
 	if (!removed) {
-		checkSubmitted(surfaces[at], "closeSurface");
+		checkSubmitted(surfaces[at].chain, "closeSurface");
 		idleSerial();
 	}
 	unbindBackBuffer();
-	releaseCanvas(at);
-	untargetBuffers(surfaces[at]);
-	surface.closeSwapchain(natives.tracker, surfaces[at]);
+	releaseCanvas(surfaces[at].canvas);
+	untargetBuffers(surfaces[at].chain);
+	surface.closeSwapchain(natives.tracker, surfaces[at].chain);
 	surfaces.splice(at, 1);
-	canvases.splice(at, 1);
 }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
@@ -194,7 +198,7 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	let id: uint64 = 0;
 	commanded(dx12PointerBits(swapchain.renderView, id));
 	const at = surfaceAt(id as uint32, "getCurrentTexture");
-	const chain = surfaces[at];
+	const chain = surfaces[at].chain;
 	if (!surface.fits(chain, swapchain.width, swapchain.height)) {
 		stop(
 			`getCurrentTexture at ${swapchain.width}x${swapchain.height} on surface ${id} ` +
@@ -219,6 +223,9 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	natives.textures[color].target = chain.targets[index];
 	transition(natives.tracker, chain.tracked[index], STATE_RENDER_TARGET);
 	const samples = swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount;
-	ran("getCurrentTexture", sizeCanvas(at, swapchain.width, swapchain.height, samples));
-	bindCanvas(at);
+	ran(
+		"getCurrentTexture",
+		sizeCanvas(surfaces[at].canvas, swapchain.width, swapchain.height, samples),
+	);
+	bindCanvas(surfaces[at].canvas);
 }
