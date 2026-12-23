@@ -1,6 +1,9 @@
 import { CurveMode } from "../curve";
 import { CompiledCurves } from "../compiled";
-import { InheritVelocityMode, ParticleSystemAsset, SimulationSpace } from "../asset";
+import {
+	InheritVelocityMode, LimitVelocityOverLifetimeModule, NoiseModule,
+	ParticleSystemAsset, Range, SimulationSpace,
+} from "../asset";
 import {
 	DRAW_FORCE, DRAW_FRAME, DRAW_GRAVITY, DRAW_INHERIT, DRAW_LIFETIME, DRAW_LIFETIME_SPEED,
 	DRAW_LIMIT, DRAW_NOISE, DRAW_ROTATION, DRAW_ROTATION_LIFE, DRAW_ROTATION_SPEED, DRAW_ROTATION_Y,
@@ -55,128 +58,212 @@ export const EACH_STEP: float32 = 3.0;
 // The curves of `a`, which T0 compiled into `c`; an error names what overflows a table.
 export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<SimCurves, string> {
 	let s: TableWriter = tableWriter(START_VALUES);
-	const main = a.main;
+	const start: Vec4f = giveStart(s, a, c);
+	let w: TableWriter = tableWriter(SIM_VALUES);
+	giveForces(w, a, c);
+	const looks: Vec4f = giveLooks(w, a, c);
+	const motion: Vec4f = giveMotion(w, a, c);
+	const speedLooks: Vec4f = giveSpeedLooks(w, a, c);
+	const modules: Vec4f = giveModules(w, a, c);
+	const startTables = sealed(s);
+	const tables = sealed(w);
+	const used = s.used > w.used ? s.used : w.used;
+	if (used > SIM_TABLE_ROWS) {
+		return Result.err(
+			`the curves the GPU runs need ${used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`,
+		);
+	}
+	return Result.ok({ startTables, start, tables, looks, motion, speedLooks, modules });
+}
+
+// Puts a module's settings in a row of their own; answers the row.
+function putSettings(ref w: TableWriter, row: Vec4f): float32 {
+	const at = reserve(w, 1);
+	setRow(w, at, row);
+	return at as float32;
+}
+
+// The start values; answers SimCurves.start.
+function giveStart(
+	ref s: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): Vec4f {
 	give(s, AT_AGE, V_LIFETIME, c.startLifetime, 0, DRAW_LIFETIME);
 	give(s, AT_AGE, V_START_SPEED, c.startSpeed, 0, DRAW_SPEED);
-	give(s, AT_AGE, V_START_SIZE, c.startSizeX, 0, DRAW_SIZE, !main.startSize3D);
-	if (main.startSize3D) {
+	give(s, AT_AGE, V_START_SIZE, c.startSizeX, 0, DRAW_SIZE, !a.main.startSize3D);
+	if (a.main.startSize3D) {
 		give(s, AT_AGE, V_START_SIZE + 1, c.startSizeY, 0, DRAW_SIZE_Y);
 		give(s, AT_AGE, V_START_SIZE + 2, c.startSizeZ, 0, DRAW_SIZE_Z);
 	}
-	const turn = main.startRotationZ;
-	const turns = main.startRotation3D || turn.mode != CurveMode.Constant || turn.scalar != 0.0;
-	if (main.startRotation3D) {
+	const turns = a.main.startRotation3D || a.main.startRotationZ.mode != CurveMode.Constant
+		|| a.main.startRotationZ.scalar != 0.0;
+	if (a.main.startRotation3D) {
 		give(s, AT_AGE, V_START_ROTATION, c.startRotationX, 0, DRAW_ROTATION);
 		give(s, AT_AGE, V_START_ROTATION + 1, c.startRotationY, 0, DRAW_ROTATION_Y);
 	}
 	if (turns) { give(s, AT_AGE, V_START_ROTATION + 2, c.startRotationZ, 0, DRAW_ROTATION_Z); }
 	give(s, AT_AGE, V_ARC_SPEED, c.arcSpeed, 0, 0);
 	give(s, AT_AGE, V_RADIUS_SPEED, c.radiusSpeed, 0, 0);
-	const inherits = a.inheritVelocity.enabled && main.simulationSpace == SimulationSpace.World;
-	const atBirth = a.inheritVelocity.mode == InheritVelocityMode.Initial;
-	if (inherits && atBirth) { give(s, AT_AGE, V_START_INHERIT, c.inheritVelocity, 0, DRAW_INHERIT); }
+	if (inherits(a, InheritVelocityMode.Initial)) {
+		give(s, AT_AGE, V_START_INHERIT, c.inheritVelocity, 0, DRAW_INHERIT);
+	}
 	s.constants[V_LIFETIME_BY_SPEED] = 1.0;
 	if (a.lifetimeByEmitterSpeed.enabled) {
 		give(s, AT_AGE, V_LIFETIME_BY_SPEED, c.lifetimeByEmitterSpeed, 1, DRAW_LIFETIME_SPEED);
 	}
-	const start = vec4f(0.0, 0.0, putMinMaxGradient(s, main.startColor) as float32, (turns ? 1.0 : -1.0) as float32);
+	return vec4f(
+		0.0, 0.0, putMinMaxGradient(s, a.main.startColor) as float32,
+		(turns ? 1.0 : -1.0) as float32,
+	);
+}
 
-	let w: TableWriter = tableWriter(SIM_VALUES);
+function inherits(a: Borrow<ParticleSystemAsset>, mode: InheritVelocityMode): boolean {
+	return a.inheritVelocity.enabled && a.main.simulationSpace == SimulationSpace.World
+		&& a.inheritVelocity.mode == mode;
+}
+
+// What the update reads of every system, and the modules that have no settings beside their curves.
+function giveForces(
+	ref w: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): void {
 	w.constants[V_SPEED_SCALE] = 1.0;
 	w.constants[V_GRAVITY] = 1.0;
-	if (main.gravityModifier.mode != CurveMode.Constant) { give(w, AT_AGE, V_GRAVITY, c.gravityModifier, 2, DRAW_GRAVITY); }
+	if (a.main.gravityModifier.mode != CurveMode.Constant) {
+		give(w, AT_AGE, V_GRAVITY, c.gravityModifier, 2, DRAW_GRAVITY);
+	}
 	for (let k = 0; k < 3; k++) {
 		w.constants[V_SIZE + k] = 1.0;
 		w.constants[V_SPEED_SIZE + k] = 1.0;
 	}
-	if (inherits && !atBirth) { give(w, AT_AGE, V_INHERIT, c.inheritVelocity, 0, DRAW_INHERIT); }
-	if (a.externalForces.enabled) { give(w, AT_AGE, V_EXTERNAL, c.externalMultiplier, 0, DRAW_GRAVITY); }
+	if (inherits(a, InheritVelocityMode.Current)) {
+		give(w, AT_AGE, V_INHERIT, c.inheritVelocity, 0, DRAW_INHERIT);
+	}
+	if (a.externalForces.enabled) {
+		give(w, AT_AGE, V_EXTERNAL, c.externalMultiplier, 0, DRAW_GRAVITY);
+	}
 	if (a.accelerations.enabled) {
 		give(w, AT_AGE, V_ACCELERATION, c.linearAcceleration, 0, DRAW_LINEAR_ACCELERATION);
 		give(w, AT_AGE, V_ACCELERATION + 1, c.radialAcceleration, 0, DRAW_RADIAL_ACCELERATION);
-		give(w, AT_AGE, V_ACCELERATION + 2, c.tangentialAcceleration, 0, DRAW_TANGENTIAL_ACCELERATION);
+		give(
+			w, AT_AGE, V_ACCELERATION + 2, c.tangentialAcceleration, 0,
+			DRAW_TANGENTIAL_ACCELERATION,
+		);
 	}
 	if (a.collision.enabled) {
 		give(w, AT_AGE, V_BOUNCE, c.collisionBounce, 0, DRAW_COLLISION);
 		give(w, AT_AGE, V_DAMPEN, c.collisionDampen, 0, DRAW_COLLISION);
 		give(w, AT_AGE, V_LOSS, c.collisionLifetimeLoss, 0, DRAW_COLLISION);
 	}
+}
+
+// Answers SimCurves.looks.
+function giveLooks(
+	ref w: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): Vec4f {
 	let looks = vec4f(-1.0, -1.0, -1.0, -1.0);
 	if (a.sizeOverLifetime.enabled) {
 		looks.x = 1.0;
-		giveAxes(w, AT_AGE, V_SIZE, c.sizeX, c.sizeY, c.sizeZ, a.sizeOverLifetime.separateAxes, 0, DRAW_SIZE_LIFE);
+		giveAxes(
+			w, AT_AGE, V_SIZE, c.sizeX, c.sizeY, c.sizeZ, a.sizeOverLifetime.separateAxes, 0,
+			DRAW_SIZE_LIFE,
+		);
 	}
-	if (a.colorOverLifetime.enabled) { looks.w = putMinMaxGradient(w, a.colorOverLifetime.color) as float32; }
+	if (a.colorOverLifetime.enabled) {
+		looks.w = putMinMaxGradient(w, a.colorOverLifetime.color) as float32;
+	}
+	return looks;
+}
+
+// Answers SimCurves.motion.
+function giveMotion(
+	ref w: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): Vec4f {
 	let motion = vec4f(-1.0, -1.0, -1.0, -1.0);
 	if (a.turbulence.enabled) {
 		motion.x = 1.0;
 		give(w, AT_AGE, V_INFLUENCE, c.turbulenceInfluence, 0, DRAW_TURBULENCE);
 	}
 	if (a.forceOverLifetime.enabled) {
-		motion.y = reserve(w, 1) as float32;
-		setRow(w, motion.y as int32, vec4f(crosses(a, a.forceOverLifetime.space), 0.0, 0.0, 0.0));
+		motion.y = putSettings(
+			w, vec4f(crosses(a, a.forceOverLifetime.space), 0.0, 0.0, 0.0),
+		);
 		const when: int32 = a.forceOverLifetime.randomized ? EACH_STEP as int32 : 0;
 		giveAxes(w, AT_AGE, V_FORCE, c.forceX, c.forceY, c.forceZ, true, when, DRAW_FORCE);
 	}
-	if (a.velocityOverLifetime.enabled) {
-		motion.z = reserve(w, 1) as float32;
-		setRow(w, motion.z as int32, vec4f(crosses(a, a.velocityOverLifetime.space), 0.0, 0.0, 0.0));
-		giveAxes(w, AT_AGE, V_VELOCITY, c.velocityX, c.velocityY, c.velocityZ, true, 0, DRAW_VELOCITY);
-		giveAxes(w, AT_AGE, V_ORBITAL, c.orbitalX, c.orbitalY, c.orbitalZ, true, 0, DRAW_VELOCITY);
-		giveAxes(w, AT_AGE, V_OFFSET, c.orbitalOffsetX, c.orbitalOffsetY, c.orbitalOffsetZ, true, 0, DRAW_VELOCITY);
-		give(w, AT_AGE, V_RADIAL, c.radial, 0, DRAW_VELOCITY);
-		give(w, AT_AGE, V_SPEED_SCALE, c.speedModifier, 0, DRAW_VELOCITY);
+	if (a.velocityOverLifetime.enabled) { motion.z = giveVelocity(w, a, c); }
+	if (a.limitVelocityOverLifetime.enabled) { motion.w = giveLimit(w, a, c); }
+	return motion;
+}
+
+function giveVelocity(
+	ref w: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): float32 {
+	const at = putSettings(w, vec4f(crosses(a, a.velocityOverLifetime.space), 0.0, 0.0, 0.0));
+	giveAxes(
+		w, AT_AGE, V_VELOCITY, c.velocityX, c.velocityY, c.velocityZ, true, 0, DRAW_VELOCITY,
+	);
+	giveAxes(w, AT_AGE, V_ORBITAL, c.orbitalX, c.orbitalY, c.orbitalZ, true, 0, DRAW_VELOCITY);
+	giveAxes(
+		w, AT_AGE, V_OFFSET, c.orbitalOffsetX, c.orbitalOffsetY, c.orbitalOffsetZ, true, 0,
+		DRAW_VELOCITY,
+	);
+	give(w, AT_AGE, V_RADIAL, c.radial, 0, DRAW_VELOCITY);
+	give(w, AT_AGE, V_SPEED_SCALE, c.speedModifier, 0, DRAW_VELOCITY);
+	return at;
+}
+
+function limitSettings(
+	a: Borrow<ParticleSystemAsset>, limit: Borrow<LimitVelocityOverLifetimeModule>,
+): Vec4f {
+	return vec4f(
+		limit.separateAxes ? 1.0 + crosses(a, limit.space) : 0.0,
+		flag(limit.multiplyDragByParticleVelocity), flag(limit.multiplyDragByParticleSize),
+		limit.dampen,
+	);
+}
+
+function giveLimit(
+	ref w: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): float32 {
+	const separate: boolean = a.limitVelocityOverLifetime.separateAxes;
+	const at = putSettings(w, limitSettings(a, a.limitVelocityOverLifetime));
+	if (separate) {
+		giveAxes(w, AT_AGE, V_LIMIT, c.limitX, c.limitY, c.limitZ, true, 0, DRAW_LIMIT);
+	} else {
+		give(w, AT_AGE, V_LIMIT, c.limit, 0, DRAW_LIMIT);
 	}
-	if (a.limitVelocityOverLifetime.enabled) {
-		const limit = a.limitVelocityOverLifetime;
-		motion.w = reserve(w, 1) as float32;
-		setRow(w, motion.w as int32, vec4f(
-			limit.separateAxes ? 1.0 + crosses(a, limit.space) : 0.0, flag(limit.multiplyDragByParticleVelocity), flag(limit.multiplyDragByParticleSize),
-			limit.dampen,
-		));
-		if (limit.separateAxes) {
-			giveAxes(w, AT_AGE, V_LIMIT, c.limitX, c.limitY, c.limitZ, true, 0, DRAW_LIMIT);
-		} else {
-			give(w, AT_AGE, V_LIMIT, c.limit, 0, DRAW_LIMIT);
-		}
-		give(w, AT_AGE, V_DRAG, c.drag, 0, DRAW_LIMIT);
-	}
-	let speedLooks = vec4f(-1.0, -1.0, flag(drawsVelocity(a.renderer)), main.flipRotation);
+	give(w, AT_AGE, V_DRAG, c.drag, 0, DRAW_LIMIT);
+	return at;
+}
+
+// Answers SimCurves.speedLooks.
+function giveSpeedLooks(
+	ref w: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): Vec4f {
+	let speedLooks = vec4f(-1.0, -1.0, flag(drawsVelocity(a.renderer)), a.main.flipRotation);
 	if (a.sizeBySpeed.enabled) {
-		speedLooks.x = reserve(w, 1) as float32;
-		setRow(w, speedLooks.x as int32, vec4f(a.sizeBySpeed.range.min, a.sizeBySpeed.range.max, 0.0, 0.0));
+		const range: Range = a.sizeBySpeed.range;
+		speedLooks.x = putSettings(w, vec4f(range.min, range.max, 0.0, 0.0));
 		giveAxes(
-			w, AT_SPEED, V_SPEED_SIZE, c.sizeBySpeedX, c.sizeBySpeedY, c.sizeBySpeedZ, a.sizeBySpeed.separateAxes, 1,
-			DRAW_SIZE_SPEED,
+			w, AT_SPEED, V_SPEED_SIZE, c.sizeBySpeedX, c.sizeBySpeedY, c.sizeBySpeedZ,
+			a.sizeBySpeed.separateAxes, 1, DRAW_SIZE_SPEED,
 		);
 	}
 	if (a.colorBySpeed.enabled) {
-		speedLooks.y = reserve(w, 1) as float32;
-		setRow(w, speedLooks.y as int32, vec4f(
-			putMinMaxGradient(w, a.colorBySpeed.color) as float32, a.colorBySpeed.range.min, a.colorBySpeed.range.max, 0.0,
-		));
+		const range: Range = a.colorBySpeed.range;
+		const at = reserve(w, 1);
+		speedLooks.y = at as float32;
+		const gradient = putMinMaxGradient(w, a.colorBySpeed.color) as float32;
+		setRow(w, at, vec4f(gradient, range.min, range.max, 0.0));
 	}
+	return speedLooks;
+}
+
+// Answers SimCurves.modules.
+function giveModules(
+	ref w: TableWriter, a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): Vec4f {
 	let modules = vec4f(-1.0, -1.0, -1.0, -1.0);
-	const noise = a.noise;
-	if (noise.enabled) {
-		modules.x = reserve(w, 2) as float32;
-		const at = modules.x as int32;
-		setRow(w, at, vec4f(noise.frequency, noise.octaveCount as float32, noise.octaveMultiplier, noise.octaveScale));
-		setRow(w, at + 1, vec4f(
-			noise.damping ? 1.0 / noise.frequency : 1.0, (noise.quality as int32) as float32, flag(noise.remapEnabled), 0.0,
-		));
-		giveAxes(
-			w, AT_AGE, V_NOISE_STRENGTH, c.noiseStrengthX, c.noiseStrengthY, c.noiseStrengthZ, noise.separateAxes, 0, DRAW_NOISE,
-		);
-		give(w, AT_AGE, V_NOISE_POSITION, c.noisePosition, 0, DRAW_NOISE);
-		give(w, AT_AGE, V_NOISE_SPIN, c.noiseRotation, 0, DRAW_NOISE);
-		give(w, AT_AGE, V_NOISE_SIZE, c.noiseSize, 0, DRAW_NOISE);
-		if (noise.remapEnabled) {
-			give(w, AT_FIELD, V_REMAP, c.noiseRemapX, 0, DRAW_NOISE);
-			give(w, AT_FIELD, V_REMAP + 1, c.noiseRemapY, 1, DRAW_NOISE);
-			give(w, AT_FIELD, V_REMAP + 2, c.noiseRemapZ, 2, DRAW_NOISE);
-		}
-	}
+	if (a.noise.enabled) { modules.x = giveNoise(w, a.noise, c); }
 	if (a.rotationOverLifetime.enabled) {
 		modules.y = 1.0;
 		if (a.rotationOverLifetime.separateAxes) {
@@ -186,8 +273,8 @@ export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<Sim
 		give(w, AT_AGE, V_SPIN + 2, c.rotationZ, 0, DRAW_ROTATION_LIFE);
 	}
 	if (a.rotationBySpeed.enabled) {
-		modules.z = reserve(w, 1) as float32;
-		setRow(w, modules.z as int32, vec4f(a.rotationBySpeed.range.min, a.rotationBySpeed.range.max, 0.0, 0.0));
+		const range: Range = a.rotationBySpeed.range;
+		modules.z = putSettings(w, vec4f(range.min, range.max, 0.0, 0.0));
 		if (a.rotationBySpeed.separateAxes) {
 			give(w, AT_SPEED, V_SPEED_SPIN, c.rotationBySpeedX, 0, DRAW_ROTATION_SPEED);
 			give(w, AT_SPEED, V_SPEED_SPIN + 1, c.rotationBySpeedY, 0, DRAW_ROTATION_SPEED);
@@ -195,20 +282,37 @@ export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<Sim
 		give(w, AT_SPEED, V_SPEED_SPIN + 2, c.rotationBySpeedZ, 0, DRAW_ROTATION_SPEED);
 	}
 	if (a.textureSheetAnimation.enabled) {
-		modules.w = reserve(w, 3) as float32;
-		const at = modules.w as int32;
 		const sheet = sheetRows(a.textureSheetAnimation);
-		setRow(w, at, sheet.mode);
-		setRow(w, at + 1, sheet.tiles);
-		setRow(w, at + 2, sheet.speeds);
+		modules.w = putSettings(w, sheet.mode);
+		const _tiles = putSettings(w, sheet.tiles);
+		const _speeds = putSettings(w, sheet.speeds);
 		give(w, AT_AGE, V_FRAME, c.frameOverTime, 1, DRAW_FRAME);
 		give(w, AT_AGE, V_START_FRAME, c.startFrame, 2, DRAW_START_FRAME);
 	}
-	const startTables = sealed(s);
-	const tables = sealed(w);
-	const used = s.used > w.used ? s.used : w.used;
-	if (used > SIM_TABLE_ROWS) {
-		return Result.err(`the curves the GPU runs need ${used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`);
+	return modules;
+}
+
+function giveNoise(
+	ref w: TableWriter, n: Borrow<NoiseModule>, c: Borrow<CompiledCurves>,
+): float32 {
+	const at = putSettings(
+		w, vec4f(n.frequency, n.octaveCount as float32, n.octaveMultiplier, n.octaveScale),
+	);
+	const _response = putSettings(w, vec4f(
+		n.damping ? 1.0 / n.frequency : 1.0, (n.quality as int32) as float32,
+		flag(n.remapEnabled), 0.0,
+	));
+	giveAxes(
+		w, AT_AGE, V_NOISE_STRENGTH, c.noiseStrengthX, c.noiseStrengthY, c.noiseStrengthZ,
+		n.separateAxes, 0, DRAW_NOISE,
+	);
+	give(w, AT_AGE, V_NOISE_POSITION, c.noisePosition, 0, DRAW_NOISE);
+	give(w, AT_AGE, V_NOISE_SPIN, c.noiseRotation, 0, DRAW_NOISE);
+	give(w, AT_AGE, V_NOISE_SIZE, c.noiseSize, 0, DRAW_NOISE);
+	if (n.remapEnabled) {
+		give(w, AT_FIELD, V_REMAP, c.noiseRemapX, 0, DRAW_NOISE);
+		give(w, AT_FIELD, V_REMAP + 1, c.noiseRemapY, 1, DRAW_NOISE);
+		give(w, AT_FIELD, V_REMAP + 2, c.noiseRemapZ, 2, DRAW_NOISE);
 	}
-	return Result.ok({ startTables, start, tables, looks, motion, speedLooks, modules });
+	return at;
 }

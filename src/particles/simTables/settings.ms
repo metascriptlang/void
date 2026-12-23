@@ -27,6 +27,6 @@ export function flag(on: boolean): float32 {
 	return on ? 1.0 : 0.0;
 }
 
-export function crosses(a: ParticleSystemAsset, space: SimulationSpace): float32 {
+export function crosses(a: Borrow<ParticleSystemAsset>, space: SimulationSpace): float32 {
 	return flag(space != a.main.simulationSpace);
 }
