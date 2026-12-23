@@ -53,7 +53,7 @@ export function strokeRefuse(what: string): never {
 	unreachable;
 }
 
-export function pointCount(verb: PathVerb): int32 {
+@inline export function pointCount(verb: PathVerb): int32 {
 	return match (verb) {
 		PathVerb.Move => 1,
 		PathVerb.Line => 1,
@@ -63,6 +63,6 @@ export function pointCount(verb: PathVerb): int32 {
 	};
 }
 
-export function drawsSegment(verb: PathVerb): boolean {
+@inline export function drawsSegment(verb: PathVerb): boolean {
 	return verb != PathVerb.Move && verb != PathVerb.Close;
 }
