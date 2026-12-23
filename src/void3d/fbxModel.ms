@@ -4,7 +4,7 @@
 
 import { GltfImages, GltfMaterialImport } from "./gltf";
 import { childOf } from "./fbxNodes";
-import { FbxObject, FbxScene, readFbxScene, realProperty, realsIn } from "./fbxScene";
+import { FbxObject, FbxScene, readFbxScene, realProperty, realsIn, wholeProperty } from "./fbxScene";
 import { FbxCluster, FbxGeometry, geometryOf, shapeOf, skinOf } from "./fbxMesh";
 import { FbxSurface, surfaceOf } from "./fbxMaterials";
 import { FbxModel, modelsOf } from "./fbxHierarchy";
@@ -270,10 +270,35 @@ function addSkinned(bytes: Readonly<Span<uint8>>, build: FbxBuild, drawable: Fbx
 function noteAttribute(build: FbxBuild, object: FbxObject): void {
 	if (object.kind == "NodeAttribute" && object.subtype == "Light") { build.document.leaveOut("lights"); }
 	else if (object.kind == "NodeAttribute" && object.subtype == "Camera") { build.document.leaveOut("cameras"); }
-	else if (object.kind == "NodeAttribute" && object.subtype == "LodGroup") { build.document.leaveOut("levels of detail, all of which are drawn"); }
 	else if (object.kind == "Geometry" && object.subtype != "Mesh" && object.subtype != "Shape") { build.document.leaveOut(`${object.subtype} geometry`); }
 	else if (object.kind == "Constraint") { build.document.leaveOut("constraints"); }
 	else if (object.kind == "Deformer" && object.subtype == "VertexCacheDeformer") { build.document.leaveOut("vertex caches"); }
+}
+
+// ufbx.h ufbx_lod_group: a group's children are its levels in order, with a threshold between two, a
+// percentage of the screen or a distance.
+function addLevels(build: FbxBuild, model: FbxModel): void {
+	const scene = build.scene;
+	if (model.children.length < 2) { return; }
+	for (const link of scene.objects[model.object].sources) {
+		const group = scene.objects[link.object];
+		if (group.kind != "NodeAttribute" || group.subtype != "LodGroup") { continue; }
+		const finest = build.document.nodes[build.models[model.children[0]].inner];
+		let shares: Vec<float64> = [];
+		for (let level = 1; level < (model.children.length as int32); level++) {
+			finest.levels.push(build.models[model.children[level]].inner);
+			const threshold = realProperty(scene, group, `Thresholds|Level${level - 1}`, -1.0);
+			if (threshold >= 0.0) { shares.push(threshold / 100.0); }
+		}
+		if (shares.length == 0) { return; }
+		if (wholeProperty(scene, group, "ThresholdsUsedAsPercentage", 0) == 0) {
+			build.document.leaveOut("the distances its levels of detail change at");
+			return;
+		}
+		shares.push(0.0);
+		finest.coverage = shares;
+		return;
+	}
 }
 
 function addModel(bytes: Readonly<Span<uint8>>, build: FbxBuild, model: FbxModel): Result<void, string> {
@@ -303,6 +328,7 @@ function readModel(bytes: Readonly<Span<uint8>>, document: ModelDocument): Resul
 	for (const object of scene.objects) { noteAttribute(build, object); }
 	for (const model of models) {
 		const _added = try addModel(bytes, build, model);
+		addLevels(build, model);
 		if (!document.ok()) { return Result.ok(null); }
 	}
 	addClips(document, stacks, models, build.morphs);

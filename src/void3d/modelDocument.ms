@@ -111,10 +111,13 @@ export interface ModelNode {
 	skin: int32;
 	weights: Vec<float64>;
 	children: int32[];
+	// The nodes of the lower levels of detail, and MSFT_screencoverage's share of the screen by level.
+	levels: int32[];
+	coverage: Vec<float64>;
 }
 
 export function modelNode(name: string): ModelNode {
-	return { name: name, position: ZERO3, turn: NO_TURN, scale: ONE3, mesh: -1, skin: -1, weights: [], children: [] };
+	return { name: name, position: ZERO3, turn: NO_TURN, scale: ONE3, mesh: -1, skin: -1, weights: [], children: [], levels: [], coverage: [] };
 }
 
 interface Clip {
@@ -332,6 +335,11 @@ export class ModelDocument {
 		if (node.mesh >= 0) { fields.set("mesh", jsonInt(node.mesh as int64)); }
 		if (node.skin >= 0) { fields.set("skin", jsonInt(node.skin as int64)); }
 		if (node.weights.length > 0) { fields.set("weights", jsonReals(node.weights)); }
+		if (node.levels.length > 0) {
+			const ids = new Fields().set("ids", jsonInts(node.levels)).json();
+			fields.set("extensions", new Fields().set("MSFT_lod", ids).json());
+			fields.set("extras", new Fields().set("MSFT_screencoverage", jsonReals(node.coverage)).json());
+		}
 		return fields.json();
 	}
 

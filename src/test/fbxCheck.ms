@@ -185,6 +185,39 @@ test "a mirrored model keeps its place and faces out" {
 	assert Math.abs(volumeOf(corners) - 0.000001 / 3.0) < 0.00000001;
 }
 
+// Three models of one shape under a group with `thresholds`.
+function grouped(thresholds: string): ModelRead {
+	const models = `NodeAttribute: 5, "NodeAttribute::levels", "LodGroup" { Properties70: { ${thresholds} } }
+	Model: 1, "Model::levels", "LodGroup" { }
+	Model: 2, "Model::high", "Mesh" { Properties70: { ${vector("Lcl Translation", 3.0, 0.0, 0.0)} } }
+	Model: 3, "Model::middle", "Mesh" { Properties70: { ${vector("Lcl Translation", 3.0, 0.0, 0.0)} } }
+	Model: 4, "Model::low", "Mesh" { }`;
+	return opened(ascii("", models, 'C: "OO",1,0\nC: "OO",5,1\nC: "OO",2,1\nC: "OO",3,1\nC: "OO",4,1\n' +
+		'C: "OO",10,2\nC: "OO",10,3\nC: "OO",10,4'));
+}
+
+test "a group's children are levels of the first, changing at its percentages or at the reader's own" {
+	const percent = 'P: "ThresholdsUsedAsPercentage", "bool", "", "",1\n' +
+		'P: "Thresholds|Level0", "Distance", "", "",44.0, "cm"\nP: "Thresholds|Level1", "Distance", "", "",23.0, "cm"\n';
+	for (const thresholds of [percent, percent.replace(",1\n", ",0\n"), ""]) {
+		const model = grouped(thresholds);
+		const data = model.read.data;
+		let leveled: int32 = 0;
+		for (const node of data.nodes) {
+			const levels = node.levels;
+			if (levels === null) { continue; }
+			leveled += 1;
+			assert node.name == "high" && levels.nodes.length == 2 && levels.hiddenBelow == 0.0;
+			assert data.nodes[levels.nodes[0]].name == "middle" && data.nodes[levels.nodes[1]].name == "low";
+			assert Math.abs(levels.thresholds[0] - (thresholds == percent ? 0.44 : 0.5)) < 0.000001;
+			assert Math.abs(levels.thresholds[1] - (thresholds == percent ? 0.23 : 0.25)) < 0.000001;
+		}
+		assert leveled == 1;
+		const distances: boolean = thresholds != percent && thresholds != "";
+		assert model.leftOut.includes("the distances its levels of detail change at") == distances;
+	}
+}
+
 test "a left-handed scene is turned right-handed, facing out" {
 	const axes = `P: "UpAxis", "int", "Integer", "",1
 		P: "UpAxisSign", "int", "Integer", "",1
