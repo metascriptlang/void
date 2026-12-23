@@ -306,7 +306,6 @@ const NO_BUFFER = null as unknown as Ptr<MtlBufferImpl>;
 const NO_TEXTURE = null as unknown as Ptr<MtlTextureImpl>;
 const NO_COMMAND_BUFFER = null as unknown as Ptr<MtlCommandBufferImpl>;
 const NO_ENCODER = null as unknown as Ptr<MtlEncoderImpl>;
-const NO_COMPUTE_PIPELINE = null as unknown as Ptr<MtlComputePipelineImpl>;
 const NO_SAMPLE_BUFFER = null as unknown as Ptr<MtlSampleBufferImpl>;
 
 struct FormatInfo {
@@ -415,21 +414,11 @@ struct BindGroupSlot {
 	resolvedCount: int32;
 }
 
-struct PassState {
-	width: int32;
-	height: int32;
-	screen: boolean;
-}
-
 export struct BindStats {
 	buffers: int64;
 	offsets: int64;
 	textures: int64;
 	samplers: int64;
-}
-
-struct ComputeState {
-	dirty: boolean;
 }
 
 struct QuerySetSlot {
@@ -456,8 +445,8 @@ let sharedStorage = true;
 let commandBuffer: Ptr<MtlCommandBufferImpl> = NO_COMMAND_BUFFER;
 let uploads: Ptr<MtlCommandBufferImpl> = NO_COMMAND_BUFFER;
 let encoder: Ptr<MtlEncoderImpl> = NO_ENCODER;
-let pass: PassState = { width: 0 };
-let computeBound: ComputeState = { dirty: false };
+let passShowsScreen = false;
+let computeStale = false;
 let computeEncoder: Ptr<MtlEncoderImpl> = NO_ENCODER;
 // The next dispatch's number, and the last one everything after it waits for.
 let dispatchTurn: int64 = 1;
@@ -472,7 +461,6 @@ let bufferLengths: Vec<uint32> = [];
 let stats: BindStats = { buffers: 0 };
 let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;
-
 
 export const BACKEND = "metal";
 
@@ -821,8 +809,6 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	commandBuffer = NO_COMMAND_BUFFER;
 	uploads = NO_COMMAND_BUFFER;
 	encoder = NO_ENCODER;
-	pass = { width: 0 };
-	computeBound = { dirty: false };
 	computeEncoder = NO_ENCODER;
 	bound = { appliedPipeline: 0 };
 	const sampleCount = cachedCanvas().sampleCount;
@@ -1537,7 +1523,7 @@ function storeAction(storeOp: string | null, resolve: boolean, slot: int32, memb
 }
 
 export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
-	pass = { width: extent.width, height: extent.height };
+	passShowsScreen = false;
 	beginFrame();
 	mtlPassReset();
 	clearBinds();
@@ -1549,7 +1535,7 @@ export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPUR
 		const resolveId = descriptor.colorAttachments[i].resolveTarget.id;
 		const resolve = resolveTexture(v, resolveId);
 		const r = resolveId == 0 ? v : viewRecords.slotIndex(resolveId);
-		if (viewRecords.slots[v].swapchain) { pass.screen = true; }
+		if (viewRecords.slots[v].swapchain) { passShowsScreen = true; }
 		const color = descriptor.colorAttachments[i].clearValue;
 		mtlPassColor(
 			i,
@@ -1594,7 +1580,7 @@ export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPUR
 	encoder = mtlBeginPass(commandBuffer);
 	if (encoder == null) { stop("renderCommandEncoderWithDescriptor returned nil"); }
 	mtlSetLabel(encoder as Ptr<void>, labelText(descriptor.label));
-	mtlSetViewport(encoder, 0.0, 0.0, pass.width, pass.height, 0.0, 1.0);
+	mtlSetViewport(encoder, 0.0, 0.0, extent.width, extent.height, 0.0, 1.0);
 	bound.appliedPipeline = 0;
 	bound.vertexDirty = true;
 	bound.resourcesDirty = true;
@@ -1611,7 +1597,7 @@ function resolveTexture(colorView: int32, resolveId: uint32): Ptr<MtlTextureImpl
 export function endPass(): void {
 	mtlEndPass(encoder);
 	encoder = NO_ENCODER;
-	if (pass.screen) { mtlPresentDrawable(commandBuffer); }
+	if (passShowsScreen) { mtlPresentDrawable(commandBuffer); }
 }
 
 export function setPipeline(pipeline: GPURenderPipeline): void {}
@@ -2009,25 +1995,25 @@ export function beginComputePass(passEncoder: GPUCommandEncoder, descriptor: GPU
 	beginFrame();
 	computeEncoder = mtlBeginComputePass(commandBuffer, labelText(descriptor.label));
 	if (computeEncoder == null) { stop("computeCommandEncoder returned nil"); }
-	computeBound = { dirty: false };
+	computeStale = false;
 	settledTurn = dispatchTurn - 1;
 	clearBinds();
 	return { id: 1 };
 }
 
 export function setComputePipeline(pipeline: GPUComputePipeline): void {
-	computeBound.dirty = true;
+	computeStale = true;
 }
 
 export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
-	computeBound.dirty = true;
+	computeStale = true;
 }
 
 function applyCompute(): int32 {
 	const p = slotOf(boundFacts.pipeline);
 	const s = shaderRecords.slotIndex(pipelines[p].shader);
-	if (computeBound.dirty) {
-		computeBound.dirty = false;
+	if (computeStale) {
+		computeStale = false;
 		mtlComputeSetPipeline(computeEncoder, pipelines[p].computeState);
 		if (shaders[s].uniformCount > 0) {
 			applyComputeUniforms(s, bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_UNIFORM_GROUP]));
@@ -2114,7 +2100,6 @@ export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): vo
 export function endComputePass(): void {
 	mtlEndPass(computeEncoder);
 	computeEncoder = NO_ENCODER;
-	computeBound = { dirty: false };
 }
 
 export function limits(): GPUSupportedLimits {
