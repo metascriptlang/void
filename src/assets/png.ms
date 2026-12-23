@@ -42,19 +42,26 @@ const ZDIST_EXTRA: readonly int32[] = [
 	13,
 ];
 const LENGTH_DEZIGZAG: readonly int32[] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-const FIRST_ROW_FILTER: readonly int32[] = [0, 1, 0, 5, 1];
 const DEPTH_SCALE: readonly int32[] = [0, 0xff, 0x55, 0, 0x11, 0, 0, 0, 0x01];
 const XORIG: readonly int32[] = [0, 4, 0, 2, 0, 1, 0];
 const YORIG: readonly int32[] = [0, 0, 4, 0, 2, 0, 1];
 const XSPC: readonly int32[] = [8, 8, 4, 4, 2, 2, 1];
 const YSPC: readonly int32[] = [8, 8, 8, 4, 4, 2, 2];
 
-const FILTER_NONE: int32 = 0;
-const FILTER_SUB: int32 = 1;
-const FILTER_UP: int32 = 2;
-const FILTER_AVG: int32 = 3;
-const FILTER_PAETH: int32 = 4;
-const FILTER_AVG_FIRST: int32 = 5;
+enum Filter {
+	None,
+	Sub,
+	Up,
+	Avg,
+	Paeth,
+	AvgFirst,
+}
+
+// By the byte before a row; the first row of a pass has no row above it.
+const FILTERS: readonly Filter[] = [Filter.None, Filter.Sub, Filter.Up, Filter.Avg, Filter.Paeth];
+const FIRST_ROW_FILTERS: readonly Filter[] = [
+	Filter.None, Filter.Sub, Filter.None, Filter.AvgFirst, Filter.Sub,
+];
 
 enum Chunk {
 	Next,
@@ -443,7 +450,7 @@ class PngDecoder extends StbContext {
 	expanded: uint8[] = [];
 	expandedLen: int32 = 0;
 	out: Vec<uint8> = [];
-	out16: uint16[] = [];
+	out16: Vec<uint16> = [];
 
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
 		super(bytes);
@@ -471,17 +478,136 @@ function paeth(a: int32, b: int32, c: int32): int32 {
 	return thresh <= lo ? hi : t0;
 }
 
+// A row back from its steps from the texel `step` bytes to the left, the one above or both.
+function unfilterRow(
+	filter: Filter, row: Span<uint8>, prior: Readonly<Span<uint8>>, raw: Readonly<Span<uint8>>,
+	step: int32,
+): void {
+	const count = row.length;
+	match (filter) {
+		Filter.None => {
+			for (let k: int32 = 0; k < count; k++) { row[k] = raw[k]; }
+		},
+		Filter.Sub => {
+			for (let k: int32 = 0; k < step; k++) { row[k] = raw[k]; }
+			for (let k: int32 = step; k < count; k++) {
+				row[k] = (((raw[k] as int32) + (row[k - step] as int32)) & 255) as uint8;
+			}
+		},
+		Filter.Up => {
+			for (let k: int32 = 0; k < count; k++) {
+				row[k] = (((raw[k] as int32) + (prior[k] as int32)) & 255) as uint8;
+			}
+		},
+		Filter.Avg => {
+			for (let k: int32 = 0; k < step; k++) {
+				row[k] = (((raw[k] as int32) + ((prior[k] as int32) >> 1)) & 255) as uint8;
+			}
+			for (let k: int32 = step; k < count; k++) {
+				const sum = (prior[k] as int32) + (row[k - step] as int32);
+				row[k] = (((raw[k] as int32) + (sum >> 1)) & 255) as uint8;
+			}
+		},
+		Filter.Paeth => {
+			for (let k: int32 = 0; k < step; k++) {
+				row[k] = (((raw[k] as int32) + (prior[k] as int32)) & 255) as uint8;
+			}
+			for (let k: int32 = step; k < count; k++) {
+				const left = row[k - step] as int32;
+				const p = paeth(left, prior[k] as int32, prior[k - step] as int32);
+				row[k] = (((raw[k] as int32) + p) & 255) as uint8;
+			}
+		},
+		Filter.AvgFirst => {
+			for (let k: int32 = 0; k < step; k++) { row[k] = raw[k]; }
+			for (let k: int32 = step; k < count; k++) {
+				const half = (row[k - step] as int32) >> 1;
+				row[k] = (((raw[k] as int32) + half) & 255) as uint8;
+			}
+		},
+	};
+}
+
+// Samples of 1, 2 or 4 bits, the first in the top of its byte.
+function unpackSamples(
+	packed: Readonly<Span<uint8>>, out: Span<uint8>, count: int32, depth: int32, scale: int32,
+): void {
+	const inByte: int32 = 8 / depth - 1;
+	const top: int32 = 8 - depth;
+	let at: int32 = 0;
+	let byte: int32 = 0;
+	for (let i: int32 = 0; i < count; i++) {
+		if ((i & inByte) == 0) {
+			byte = packed[at] as int32;
+			at++;
+		}
+		out[i] = (scale * (byte >> top)) as uint8;
+		byte = (byte << depth) & 255;
+	}
+}
+
+// From the last texel back, since the row grows in its own place.
+function alphaExpand8InPlace(row: Span<uint8>, x: int32, imgN: int32): void {
+	if (imgN == 1) {
+		for (let i: int32 = x - 1; i >= 0; i--) {
+			row[i * 2 + 1] = 255;
+			row[i * 2] = row[i];
+		}
+	} else {
+		for (let i: int32 = x - 1; i >= 0; i--) {
+			row[i * 4 + 3] = 255;
+			row[i * 4 + 2] = row[i * 3 + 2];
+			row[i * 4 + 1] = row[i * 3 + 1];
+			row[i * 4] = row[i * 3];
+		}
+	}
+}
+
+// A row of bytes, each texel opaque when the output has a channel more.
+function copyRow8(
+	row: Readonly<Span<uint8>>, out: Span<uint8>, x: int32, imgN: int32, outN: int32,
+): void {
+	if (imgN == outN) {
+		for (let i: int32 = 0; i < x * imgN; i++) { out[i] = row[i]; }
+	} else if (imgN == 1) {
+		for (let i: int32 = 0; i < x; i++) {
+			out[i * 2] = row[i];
+			out[i * 2 + 1] = 255;
+		}
+	} else {
+		for (let i: int32 = 0; i < x; i++) {
+			out[i * 4] = row[i * 3];
+			out[i * 4 + 1] = row[i * 3 + 1];
+			out[i * 4 + 2] = row[i * 3 + 2];
+			out[i * 4 + 3] = 255;
+		}
+	}
+}
+
+// The same of samples of two bytes, the high one first.
+function copyRow16(
+	row: Readonly<Span<uint8>>, out: Span<uint16>, x: int32, imgN: int32, outN: int32,
+): void {
+	let from: int32 = 0;
+	let to: int32 = 0;
+	for (let i: int32 = 0; i < x; i++) {
+		for (let c: int32 = 0; c < imgN; c++) {
+			out[to + c] = (((row[from] as int32) << 8) | (row[from + 1] as int32)) as uint16;
+			from += 2;
+		}
+		if (outN > imgN) { out[to + imgN] = 0xffff; }
+		to += outN;
+	}
+}
+
 function createPngImageRaw(
 	this d: PngDecoder, raw: uint8[], rawStart: int32, rawLen: int64, outN: int32, x: int32,
 	y: int32,
 ): Result<void, string> {
 	const bytes: int32 = d.depth == 16 ? 2 : 1;
 	const imgN = d.imgN;
-	const outputBytes = outN * bytes;
 	const depth = d.depth;
-	let filterBytes = imgN * bytes;
-	let width = x;
-	if (!mad3Valid(x, y, outputBytes, 0)) { return Result.err("outofmem"); }
+	if (!mad3Valid(x, y, outN * bytes, 0)) { return Result.err("outofmem"); }
 	const pixelCount = x * y * outN;
 	if (depth == 16) {
 		d.out16 = new Array<uint16>(pixelCount);
@@ -494,159 +620,50 @@ function createPngImageRaw(
 	const imgLen = ((imgWidthBytes + 1) as int64) * (y as int64);
 	if (rawLen < imgLen) { return Result.err("not enough pixels"); }
 	const filterBuf: uint8[] = zeros8(imgWidthBytes * 2);
-	if (depth < 8) {
-		filterBytes = 1;
-		width = imgWidthBytes;
-	}
+	const filterBytes = depth < 8 ? 1 : imgN * bytes;
+	const scale: int32 = depth < 8 && d.color == 0 ? DEPTH_SCALE[depth] : 1;
+	const outRow = x * outN;
 	let rp: int32 = rawStart;
 	for (let j: int32 = 0; j < y; j++) {
 		const cur: int32 = (j & 1) * imgWidthBytes;
 		const prior: int32 = ((j + 1) & 1) * imgWidthBytes;
-		const dest: int32 = x * outN * j;
-		const nk = width * filterBytes;
-		let filter = raw[rp] as int32;
+		const dest: int32 = outRow * j;
+		const filter = raw[rp] as int32;
 		rp++;
 		if (filter > 4) { return Result.err("invalid filter"); }
-		if (j == 0) { filter = FIRST_ROW_FILTER[filter]; }
-		const curRow: Span<uint8> = filterBuf[cur..cur + nk];
-		const priorRow: Readonly<Span<uint8>> = filterBuf[prior..prior + nk];
-		const rawRow: Readonly<Span<uint8>> = raw[rp..rp + nk];
-		if (filter == FILTER_NONE) {
-			for (let k: int32 = 0; k < nk; k++) { curRow[k] = rawRow[k]; }
-		} else if (filter == FILTER_SUB) {
-			for (let k: int32 = 0; k < filterBytes; k++) { curRow[k] = rawRow[k]; }
-			for (let k: int32 = filterBytes; k < nk; k++) {
-				curRow[k] = (((rawRow[k] as int32) + (curRow[k - filterBytes] as int32)) & 255) as uint8;
-			}
-		} else if (filter == FILTER_UP) {
-			for (let k: int32 = 0; k < nk; k++) {
-				curRow[k] = (((rawRow[k] as int32) + (priorRow[k] as int32)) & 255) as uint8;
-			}
-		} else if (filter == FILTER_AVG) {
-			for (let k: int32 = 0; k < filterBytes; k++) {
-				curRow[k] = (((rawRow[k] as int32) + ((priorRow[k] as int32) >> 1)) & 255) as uint8;
-			}
-			for (let k: int32 = filterBytes; k < nk; k++) {
-				const sum = (priorRow[k] as int32) + (curRow[k - filterBytes] as int32);
-				curRow[k] = (((rawRow[k] as int32) + (sum >> 1)) & 255) as uint8;
-			}
-		} else if (filter == FILTER_PAETH) {
-			for (let k: int32 = 0; k < filterBytes; k++) {
-				curRow[k] = (((rawRow[k] as int32) + (priorRow[k] as int32)) & 255) as uint8;
-			}
-			for (let k: int32 = filterBytes; k < nk; k++) {
-				const p = paeth(
-					curRow[k - filterBytes] as int32, priorRow[k] as int32,
-					priorRow[k - filterBytes] as int32,
-				);
-				curRow[k] = (((rawRow[k] as int32) + p) & 255) as uint8;
-			}
-		} else {
-			for (let k: int32 = 0; k < filterBytes; k++) { curRow[k] = rawRow[k]; }
-			for (let k: int32 = filterBytes; k < nk; k++) {
-				const half = (curRow[k - filterBytes] as int32) >> 1;
-				curRow[k] = (((rawRow[k] as int32) + half) & 255) as uint8;
-			}
+		const row: Span<uint8> = filterBuf[cur..cur + imgWidthBytes];
+		unfilterRow(
+			j == 0 ? FIRST_ROW_FILTERS[filter] : FILTERS[filter], row,
+			filterBuf[prior..prior + imgWidthBytes], raw[rp..rp + imgWidthBytes], filterBytes,
+		);
+		rp += imgWidthBytes;
+		if (depth == 16) {
+			copyRow16(row, d.out16[dest..dest + outRow], x, imgN, outN);
+			continue;
 		}
-		rp += nk;
-		if (depth < 8) {
-			const scale: int32 = d.color == 0 ? DEPTH_SCALE[depth] : 1;
-			let inPos: int32 = cur;
-			let outPos: int32 = dest;
-			let inb: int32 = 0;
-			const nsmp = x * imgN;
-			if (depth == 4) {
-				for (let i: int32 = 0; i < nsmp; i++) {
-					if ((i & 1) == 0) {
-						inb = filterBuf[inPos] as int32;
-						inPos++;
-					}
-					d.out[outPos] = (scale * (inb >> 4)) as uint8;
-					outPos++;
-					inb = (inb << 4) & 255;
-				}
-			} else if (depth == 2) {
-				for (let i: int32 = 0; i < nsmp; i++) {
-					if ((i & 3) == 0) {
-						inb = filterBuf[inPos] as int32;
-						inPos++;
-					}
-					d.out[outPos] = (scale * (inb >> 6)) as uint8;
-					outPos++;
-					inb = (inb << 2) & 255;
-				}
-			} else {
-				for (let i: int32 = 0; i < nsmp; i++) {
-					if ((i & 7) == 0) {
-						inb = filterBuf[inPos] as int32;
-						inPos++;
-					}
-					d.out[outPos] = (scale * (inb >> 7)) as uint8;
-					outPos++;
-					inb = (inb << 1) & 255;
-				}
-			}
-			if (imgN != outN) { d.alphaExpand8InPlace(dest, x, imgN); }
-		} else if (depth == 8) {
-			const destRow: Span<uint8> = d.out[dest..dest + x * outN];
-			if (imgN == outN) {
-				for (let i: int32 = 0; i < nk; i++) { destRow[i] = curRow[i]; }
-			} else if (imgN == 1) {
-				for (let i: int32 = 0; i < x; i++) {
-					destRow[i * 2] = curRow[i];
-					destRow[i * 2 + 1] = 255;
-				}
-			} else {
-				for (let i: int32 = 0; i < x; i++) {
-					destRow[i * 4] = curRow[i * 3];
-					destRow[i * 4 + 1] = curRow[i * 3 + 1];
-					destRow[i * 4 + 2] = curRow[i * 3 + 2];
-					destRow[i * 4 + 3] = 255;
-				}
-			}
+		const out: Span<uint8> = d.out[dest..dest + outRow];
+		if (depth == 8) {
+			copyRow8(row, out, x, imgN, outN);
 		} else {
-			let src: int32 = cur;
-			let dst: int32 = dest;
-			if (imgN == outN) {
-				for (let i: int32 = 0; i < x * imgN; i++) {
-					d.out16[dst] = (((filterBuf[src] as int32) << 8) | (filterBuf[src + 1] as int32)) as uint16;
-					dst++;
-					src += 2;
-				}
-			} else if (imgN == 1) {
-				for (let i: int32 = 0; i < x; i++) {
-					d.out16[dst] = (((filterBuf[src] as int32) << 8) | (filterBuf[src + 1] as int32)) as uint16;
-					d.out16[dst + 1] = 0xffff;
-					dst += 2;
-					src += 2;
-				}
-			} else {
-				for (let i: int32 = 0; i < x; i++) {
-					d.out16[dst] = (((filterBuf[src] as int32) << 8) | (filterBuf[src + 1] as int32)) as uint16;
-					d.out16[dst + 1] = (((filterBuf[src + 2] as int32) << 8) | (filterBuf[src + 3] as int32)) as uint16;
-					d.out16[dst + 2] = (((filterBuf[src + 4] as int32) << 8) | (filterBuf[src + 5] as int32)) as uint16;
-					d.out16[dst + 3] = 0xffff;
-					dst += 4;
-					src += 6;
-				}
-			}
+			unpackSamples(row, out, x * imgN, depth, scale);
+			if (imgN != outN) { alphaExpand8InPlace(out, x, imgN); }
 		}
 	}
 	return Result.ok(null);
 }
 
-function alphaExpand8InPlace(this d: PngDecoder, dest: int32, x: int32, imgN: int32): void {
-	if (imgN == 1) {
-		for (let i: int32 = x - 1; i >= 0; i--) {
-			d.out[dest + i * 2 + 1] = 255;
-			d.out[dest + i * 2] = d.out[dest + i];
-		}
-	} else {
-		for (let i: int32 = x - 1; i >= 0; i--) {
-			d.out[dest + i * 4 + 3] = 255;
-			d.out[dest + i * 4 + 2] = d.out[dest + i * 3 + 2];
-			d.out[dest + i * 4 + 1] = d.out[dest + i * 3 + 1];
-			d.out[dest + i * 4] = d.out[dest + i * 3];
+// The texels of pass `p` of Adam7 into their places in the whole picture.
+function placePass<T>(
+	pass: Readonly<Span<T>>, whole: Span<T>, p: int32, x: int32, y: int32, width: int32,
+	outN: int32,
+): void {
+	for (let j: int32 = 0; j < y; j++) {
+		for (let i: int32 = 0; i < x; i++) {
+			const outY = j * YSPC[p] + YORIG[p];
+			const outX = i * XSPC[p] + XORIG[p];
+			const to = (outY * width + outX) * outN;
+			const from = (j * x + i) * outN;
+			for (let c: int32 = 0; c < outN; c++) { whole[to + c] = pass[from + c]; }
 		}
 	}
 }
@@ -658,9 +675,8 @@ function createPngImage(this d: PngDecoder, outN: int32): Result<void, string> {
 	const wide = d.depth == 16;
 	if (!mad3Valid(d.imgX, d.imgY, outN * (wide ? 2 : 1), 0)) { return Result.err("outofmem"); }
 	const finalCount = d.imgX * d.imgY * outN;
-	let final8: Vec<uint8> = [];
-	if (!wide) { final8 = new Array<uint8>(finalCount); }
-	const final16: uint16[] = wide ? new Array<uint16>(finalCount) : [];
+	let final8: Vec<uint8> = new Array<uint8>(wide ? 0 : finalCount);
+	let final16: Vec<uint16> = new Array<uint16>(wide ? finalCount : 0);
 	let dataStart: int32 = 0;
 	let dataLen: int64 = (d.expandedLen as int64);
 	for (let p: int32 = 0; p < 7; p++) {
@@ -669,64 +685,35 @@ function createPngImage(this d: PngDecoder, outN: int32): Result<void, string> {
 		if (x == 0 || y == 0) { continue; }
 		const imgLen = (((d.imgN * x * d.depth + 7) >> 3) + 1) * y;
 		try d.createPngImageRaw(d.expanded, dataStart, dataLen, outN, x, y);
-		for (let j: int32 = 0; j < y; j++) {
-			for (let i: int32 = 0; i < x; i++) {
-				const outY = j * YSPC[p] + YORIG[p];
-				const outX = i * XSPC[p] + XORIG[p];
-				const to = (outY * d.imgX + outX) * outN;
-				const from = (j * x + i) * outN;
-				for (let c: int32 = 0; c < outN; c++) {
-					if (wide) {
-						final16[to + c] = d.out16[from + c];
-					} else {
-						final8[to + c] = d.out[from + c];
-					}
-				}
-			}
+		if (wide) {
+			placePass<uint16>(d.out16, final16, p, x, y, d.imgX, outN);
+		} else {
+			placePass<uint8>(d.out, final8, p, x, y, d.imgX, outN);
 		}
 		dataStart += imgLen;
 		dataLen -= imgLen as int64;
 	}
 	if (wide) {
-		d.out16 = final16;
+		d.out16 = move final16;
 	} else {
 		d.out = move final8;
 	}
 	return Result.ok(null);
 }
 
-function computeTransparency(this d: PngDecoder, outN: int32): void {
-	const pixelCount = d.imgX * d.imgY;
-	let p: int32 = 0;
+// The one colour tRNS names is clear, and every other of a grey picture is opaque.
+function computeTransparency<T>(
+	out: Span<T>, clear: Readonly<Span<T>>, outN: int32, opaque: T,
+): void {
 	if (outN == 2) {
-		for (let i: int32 = 0; i < pixelCount; i++) {
-			d.out[p + 1] = d.out[p] == d.tc[0] ? 0 : 255;
-			p += 2;
+		for (let p: int32 = 0; p + 1 < out.length; p += 2) {
+			out[p + 1] = out[p] == clear[0] ? (0 as T) : opaque;
 		}
 	} else {
-		for (let i: int32 = 0; i < pixelCount; i++) {
-			if (d.out[p] == d.tc[0] && d.out[p + 1] == d.tc[1] && d.out[p + 2] == d.tc[2]) {
-				d.out[p + 3] = 0;
+		for (let p: int32 = 0; p + 3 < out.length; p += 4) {
+			if (out[p] == clear[0] && out[p + 1] == clear[1] && out[p + 2] == clear[2]) {
+				out[p + 3] = 0 as T;
 			}
-			p += 4;
-		}
-	}
-}
-
-function computeTransparency16(this d: PngDecoder, outN: int32): void {
-	const pixelCount = d.imgX * d.imgY;
-	let p: int32 = 0;
-	if (outN == 2) {
-		for (let i: int32 = 0; i < pixelCount; i++) {
-			d.out16[p + 1] = d.out16[p] == d.tc16[0] ? 0 : 65535;
-			p += 2;
-		}
-	} else {
-		for (let i: int32 = 0; i < pixelCount; i++) {
-			const matches = d.out16[p] == d.tc16[0] && d.out16[p + 1] == d.tc16[1] &&
-				d.out16[p + 2] == d.tc16[2];
-			if (matches) { d.out16[p + 3] = 0; }
-			p += 4;
 		}
 	}
 }
@@ -886,9 +873,9 @@ function chunkIend(this d: PngDecoder, reqComp: int32): Result<Chunk, string> {
 	try d.createPngImage(d.imgOutN);
 	if (d.hasTrans) {
 		if (d.depth == 16) {
-			d.computeTransparency16(d.imgOutN);
+			computeTransparency<uint16>(d.out16, d.tc16, d.imgOutN, 0xffff);
 		} else {
-			d.computeTransparency(d.imgOutN);
+			computeTransparency<uint8>(d.out, d.tc, d.imgOutN, 255);
 		}
 	}
 	if (d.palImgN != 0) {
@@ -941,116 +928,41 @@ function parsePngFile(this d: PngDecoder, reqComp: int32): Result<void, string> 
 	}
 }
 
-function convertFormat(
-	data: Readonly<Span<uint8>>, imgN: int32, reqComp: int32, x: int32, y: int32,
-): Vec<uint8> {
-	let good: Vec<uint8> = new Array<uint8>(reqComp * x * y);
-	for (let j: int32 = 0; j < y; j++) {
-		let src: int32 = j * x * imgN;
-		let dest: int32 = j * x * reqComp;
-		for (let i: int32 = 0; i < x; i++) {
-			if (imgN == 1) {
-				good[dest] = data[src];
-				if (reqComp == 2) {
-					good[dest + 1] = 255;
-				} else {
-					good[dest + 1] = data[src];
-					good[dest + 2] = data[src];
-					if (reqComp == 4) { good[dest + 3] = 255; }
-				}
-			} else if (imgN == 2) {
-				good[dest] = data[src];
-				if (reqComp == 3) {
-					good[dest + 1] = data[src];
-					good[dest + 2] = data[src];
-				} else if (reqComp == 4) {
-					good[dest + 1] = data[src];
-					good[dest + 2] = data[src];
-					good[dest + 3] = data[src + 1];
-				}
-			} else if (imgN == 3) {
-				if (reqComp == 4) {
-					good[dest] = data[src];
-					good[dest + 1] = data[src + 1];
-					good[dest + 2] = data[src + 2];
-					good[dest + 3] = 255;
-				} else {
-					const y8 = computeY(data[src] as int32, data[src + 1] as int32, data[src + 2] as int32);
-					good[dest] = y8 as uint8;
-					if (reqComp == 2) { good[dest + 1] = 255; }
-				}
-			} else {
-				if (reqComp == 3) {
-					good[dest] = data[src];
-					good[dest + 1] = data[src + 1];
-					good[dest + 2] = data[src + 2];
-				} else {
-					const y8 = computeY(data[src] as int32, data[src + 1] as int32, data[src + 2] as int32);
-					good[dest] = y8 as uint8;
-					if (reqComp == 2) { good[dest + 1] = data[src + 3]; }
-				}
-			}
-			src += imgN;
-			dest += reqComp;
+// Texels of imgN channels as texels of reqComp: grey is repeated or weighed out of the colour, and
+// alpha is the file's own or opaque.
+function convertFormat<T>(
+	data: Readonly<Span<T>>, imgN: int32, reqComp: int32, count: int32, opaque: T,
+): Vec<T> {
+	let good: Vec<T> = new Array<T>(reqComp * count);
+	const grey = imgN < 3;
+	const hasAlpha = (imgN & 1) == 0;
+	let src: int32 = 0;
+	let dest: int32 = 0;
+	for (let i: int32 = 0; i < count; i++) {
+		if (reqComp >= 3) {
+			good[dest] = data[src];
+			good[dest + 1] = data[grey ? src : src + 1];
+			good[dest + 2] = data[grey ? src : src + 2];
+		} else {
+			good[dest] = grey
+				? data[src]
+				: computeY(data[src] as int32, data[src + 1] as int32, data[src + 2] as int32) as T;
 		}
+		if ((reqComp & 1) == 0) {
+			good[dest + reqComp - 1] = hasAlpha ? data[src + imgN - 1] : opaque;
+		}
+		src += imgN;
+		dest += reqComp;
 	}
 	return move good;
 }
 
-function convertFormat16(
-	data: uint16[], imgN: int32, reqComp: int32, x: int32, y: int32,
-): uint16[] {
-	const good: uint16[] = new Array<uint16>(reqComp * x * y);
-	for (let j: int32 = 0; j < y; j++) {
-		let src: int32 = j * x * imgN;
-		let dest: int32 = j * x * reqComp;
-		for (let i: int32 = 0; i < x; i++) {
-			if (imgN == 1) {
-				good[dest] = data[src];
-				if (reqComp == 2) {
-					good[dest + 1] = 0xffff;
-				} else {
-					good[dest + 1] = data[src];
-					good[dest + 2] = data[src];
-					if (reqComp == 4) { good[dest + 3] = 0xffff; }
-				}
-			} else if (imgN == 2) {
-				good[dest] = data[src];
-				if (reqComp == 3) {
-					good[dest + 1] = data[src];
-					good[dest + 2] = data[src];
-				} else if (reqComp == 4) {
-					good[dest + 1] = data[src];
-					good[dest + 2] = data[src];
-					good[dest + 3] = data[src + 1];
-				}
-			} else if (imgN == 3) {
-				if (reqComp == 4) {
-					good[dest] = data[src];
-					good[dest + 1] = data[src + 1];
-					good[dest + 2] = data[src + 2];
-					good[dest + 3] = 0xffff;
-				} else {
-					const y16 = computeY(data[src] as int32, data[src + 1] as int32, data[src + 2] as int32);
-					good[dest] = y16 as uint16;
-					if (reqComp == 2) { good[dest + 1] = 0xffff; }
-				}
-			} else {
-				if (reqComp == 3) {
-					good[dest] = data[src];
-					good[dest + 1] = data[src + 1];
-					good[dest + 2] = data[src + 2];
-				} else {
-					const y16 = computeY(data[src] as int32, data[src + 1] as int32, data[src + 2] as int32);
-					good[dest] = y16 as uint16;
-					if (reqComp == 2) { good[dest + 1] = data[src + 3]; }
-				}
-			}
-			src += imgN;
-			dest += reqComp;
-		}
+function highBytes(samples: Readonly<Span<uint16>>): Vec<uint8> {
+	let reduced: Vec<uint8> = new Array<uint8>(samples.length);
+	for (let i: int32 = 0; i < reduced.length; i++) {
+		reduced[i] = ((samples[i] as int32) >> 8) as uint8;
 	}
-	return good;
+	return move reduced;
 }
 
 // stbi_load_from_memory for a PNG: channels is the file's, pixels hold reqComp channels per
@@ -1066,21 +978,16 @@ export function decodePng(
 	if (reqComp < 0 || reqComp > 4) { return Result.err("bad req_comp"); }
 	try d.parsePngFile(reqComp);
 	const convert = reqComp != 0 && reqComp != d.imgOutN;
-	const outN = reqComp != 0 ? reqComp : d.imgN;
+	const count = d.imgX * d.imgY;
 	let pixels: Vec<uint8>;
 	if (d.depth == 16) {
-		const wide = convert ? convertFormat16(d.out16, d.imgOutN, reqComp, d.imgX, d.imgY) : d.out16;
-		let reduced: Vec<uint8> = new Array<uint8>(d.imgX * d.imgY * outN);
-		for (let i: int32 = 0; i < reduced.length; i++) {
-			reduced[i] = (((wide[i] as int32) >> 8) & 255) as uint8;
-		}
-		pixels = move reduced;
+		pixels = convert
+			? highBytes(convertFormat<uint16>(d.out16, d.imgOutN, reqComp, count, 0xffff))
+			: highBytes(d.out16);
+	} else if (convert) {
+		pixels = convertFormat<uint8>(d.out, d.imgOutN, reqComp, count, 255);
 	} else {
-		if (convert) {
-			pixels = convertFormat(d.out, d.imgOutN, reqComp, d.imgX, d.imgY);
-		} else {
-			pixels = move d.out;
-		}
+		pixels = move d.out;
 	}
 	return Result.ok({ width: d.imgX, height: d.imgY, channels: d.imgN, pixels: pixels });
 }
