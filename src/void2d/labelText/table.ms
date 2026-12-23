@@ -108,7 +108,7 @@ export function allocateLabelText(): int32 {
 	return (labelTexts.length as int32) - 1;
 }
 
-export function releasePlacement(entry: LabelText): void {
+export function releasePlacement(this entry: LabelText): void {
 	for (const p of entry.placed) { glyphAtlas.release(p.tile); }
 	for (const p of entry.placedOutline) { glyphAtlas.release(p.tile); }
 	entry.placed.length = 0;
@@ -119,11 +119,11 @@ export function releasePlacement(entry: LabelText): void {
 }
 
 export function releaseLabelGlyphs(index: int32): void {
-	releasePlacement(labelTexts[index]);
+	labelTexts[index].releasePlacement();
 }
 
 export function releaseLabelText(index: int32): void {
-	releasePlacement(labelTexts[index]);
+	labelTexts[index].releasePlacement();
 	labelTexts[index].layout = emptyLayout();
 	labelTexts[index].lineShapes = emptyLineShapes(labelTexts[index].style);
 	freeLabelTexts.push(index);

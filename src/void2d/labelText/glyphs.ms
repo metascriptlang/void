@@ -1,20 +1,18 @@
-import {
-	ColourGlyph,
-	ColourTileBox,
-	colourTileBox,
-	hasColourTables,
-} from "../face";
+import { isSpriteFace } from "../face";
 import {
 	AtlasError,
 	GLYPH_PAGE_SIZE,
+	GlyphAtlas,
 	GlyphTile,
 	PageKind,
+	acquire,
+	quantizeX,
 	snapBaseline,
 	tile,
+	transientRefusal,
 } from "../glyphAtlas";
-import { LaidGlyph } from "../textLayout";
-import { glyphAtlas } from "./atlas";
-import { LabelText, PlacedGlyph } from "./records";
+import { LaidGlyph, NO_GLYPH } from "../textLayout";
+import { LabelText, PlacedGlyph, TextRegime } from "./records";
 
 when (voidSdfText) {
 	import { acquireSdf } from "../glyphAtlas";
@@ -22,16 +20,38 @@ when (voidSdfText) {
 }
 
 when (voidColourEmoji) {
+	import { ColourGlyph, ColourTileBox, colourTileBox, hasColourTables } from "../face";
 	import { acquireColour, colourBucket, colourKey } from "../glyphAtlas";
 }
 
 when (voidTextOutline) {
-	import { acquireOutline, COVERAGE_OUTLINE_PER_PX } from "../glyphAtlas";
-	import { outlineLane, deviceOutlineWidth } from "../textOutline";
+	import { COVERAGE_OUTLINE_PER_PX, acquireOutline, release } from "../glyphAtlas";
+	import { deviceOutlineWidth, outlineLane } from "../textOutline";
 }
 
 when (voidSdfText && voidTextOutline) {
-	import { acquireSdfOutline, SDF_OUTLINE_PER_TEXEL } from "../glyphAtlas";
+	import { SDF_OUTLINE_PER_TEXEL, acquireSdfOutline } from "../glyphAtlas";
+}
+
+export struct Placing {
+	regime: TextRegime;
+	devicePerLocal: float32;
+	fracX: float32;
+	fracY: float32;
+	bucketed: boolean;
+	outlineWidth: float32;
+	outlineLane: int32 | null;
+	refused: int32;
+	refusal: AtlasError | null;
+	retryable: boolean;
+	coverageInSdf: boolean;
+	colourGlyphs: int32;
+}
+
+struct DevicePen {
+	whole: int32;
+	variant: int32;
+	baseline: int32;
 }
 
 export function uvRect(this t: GlyphTile): [float32, float32, float32, float32] {
@@ -44,229 +64,333 @@ export function uvRect(this t: GlyphTile): [float32, float32, float32, float32] 
 	];
 }
 
-export function placedGlyph(
+export function placeGlyphs(
+	this entry: LabelText,
+	atlas: GlyphAtlas,
+	from: int32,
+	until: int32,
+	ref placing: Placing,
+): void {
+	for (let gi: int32 = from; gi < until; gi++) {
+		const g: LaidGlyph = entry.layout.glyphs[gi];
+		if (g.glyph == NO_GLYPH) { continue; }
+		const baseline: float32 = entry.layout.lines[g.line].baseline;
+		when (voidColourEmoji) {
+			if (placing.devicePerLocal > 0.0 && hasColourTables(g.face) &&
+				entry.placeColour(atlas, g, baseline, placing)) {
+				continue;
+			}
+		}
+		when (voidSdfText) {
+			if (placing.regime == TextRegime.Sdf && entry.placeSdf(atlas, g, baseline, placing)) {
+				continue;
+			}
+		}
+		entry.placeCoverage(atlas, g, baseline, placing);
+	}
+}
+
+function refuse(this ref placing: Placing, error: AtlasError): void {
+	placing.refused = placing.refused + 1;
+	placing.refusal = error;
+	placing.retryable = placing.retryable || transientRefusal(error);
+}
+
+function placeCoverage(
+	this entry: LabelText,
+	atlas: GlyphAtlas,
+	g: LaidGlyph,
+	baseline: float32,
+	ref placing: Placing,
+): void {
+	const pen: DevicePen = placing.penOf(g, baseline);
+	const acquired = atlas.acquire({
+		kind: PageKind.Coverage,
+		face: g.face,
+		glyph: g.glyph,
+		sizePx: g.size * placing.devicePerLocal,
+		variant: pen.variant,
+		outline: 0,
+	});
+	if (!acquired.ok) {
+		placing.refuse(acquired.error);
+		return;
+	}
+	const t: GlyphTile = atlas.tile(acquired.value);
+	entry.placed.push(placing.coverageQuad(g, acquired.value, t, baseline, pen));
+	when (voidTextOutline) {
+		if (placing.outlineWidth > 0.0) {
+			entry.placeOutline(atlas, g, t.width > 0, baseline, pen, placing);
+		}
+	}
+}
+
+function penOf(this placing: Placing, g: LaidGlyph, baseline: float32): DevicePen {
+	if (placing.regime != TextRegime.PixelExact) { return { whole: 0, variant: 0, baseline: 0 }; }
+	const x: float32 = placing.fracX + (g.x + g.offsetX) * placing.devicePerLocal;
+	const y: int32 = snapBaseline(
+		placing.fracY + (baseline + g.offsetY) * placing.devicePerLocal,
+	);
+	if (isSpriteFace(g.face)) { return { whole: snapBaseline(x), variant: 0, baseline: y }; }
+	const at = quantizeX(x);
+	return { whole: at.whole, variant: at.variant, baseline: y };
+}
+
+function coverageQuad(
+	this placing: Placing,
 	g: LaidGlyph,
 	tileIndex: int32,
 	t: GlyphTile,
 	baseline: float32,
-	devicePerLocal: float32,
-	pixelExact: boolean,
-	whole: int32,
-	baselineDevice: int32,
+	pen: DevicePen,
 ): PlacedGlyph {
-	const [u0, v0, u1, v1] = t.uvRect();
-	const w: float32 = t.width as float32;
-	const h: float32 = t.height as float32;
-	if (pixelExact) {
-		return {
-			tile: tileIndex, page: t.page,
-			x: (whole + t.left) as float32, y: (baselineDevice + t.top) as float32,
-			w: w, h: h, u0: u0, v0: v0, u1: u1, v1: v1, run: g.run,
-		};
+	if (placing.regime != TextRegime.PixelExact) {
+		return scaledQuad(g, tileIndex, t, baseline, placing.devicePerLocal);
 	}
+	const [u0, v0, u1, v1] = t.uvRect();
 	return {
-		tile: tileIndex, page: t.page,
-		x: g.x + g.offsetX + (t.left as float32) / devicePerLocal,
-		y: baseline + g.offsetY + (t.top as float32) / devicePerLocal,
-		w: w / devicePerLocal, h: h / devicePerLocal,
-		u0: u0, v0: v0, u1: u1, v1: v1, run: g.run,
+		tile: tileIndex,
+		page: t.page,
+		x: (pen.whole + t.left) as float32,
+		y: (pen.baseline + t.top) as float32,
+		w: t.width as float32,
+		h: t.height as float32,
+		u0: u0,
+		v0: v0,
+		u1: u1,
+		v1: v1,
+		run: g.run,
 	};
 }
 
-when (voidSdfText) {
-	export function sdfPlacedGlyph(g: LaidGlyph, baseline: float32): Result<PlacedGlyph, AtlasError> {
-		const acquired = glyphAtlas.acquireSdf(g.face, g.glyph);
-		if (!acquired.ok) { return Result.err(acquired.error); }
-		const t: GlyphTile = glyphAtlas.tile(acquired.value);
+function scaledQuad(
+	g: LaidGlyph,
+	tileIndex: int32,
+	t: GlyphTile,
+	baseline: float32,
+	texelsPerLocal: float32,
+): PlacedGlyph {
+	const [u0, v0, u1, v1] = t.uvRect();
+	return {
+		tile: tileIndex,
+		page: t.page,
+		x: g.x + g.offsetX + (t.left as float32) / texelsPerLocal,
+		y: baseline + g.offsetY + (t.top as float32) / texelsPerLocal,
+		w: (t.width as float32) / texelsPerLocal,
+		h: (t.height as float32) / texelsPerLocal,
+		u0: u0,
+		v0: v0,
+		u1: u1,
+		v1: v1,
+		run: g.run,
+	};
+}
+
+when (voidSdfText || voidColourEmoji) {
+	function stretchedQuad(
+		run: int32,
+		tileIndex: int32,
+		t: GlyphTile,
+		x: float32,
+		y: float32,
+		perTexel: float32,
+	): PlacedGlyph {
 		const [u0, v0, u1, v1] = t.uvRect();
-		const k: float32 = g.size / SDF_EM;
-		return Result.ok({
-			tile: acquired.value, page: t.page,
-			x: g.x + g.offsetX + (t.left as float32) * k,
-			y: baseline + g.offsetY + (t.top as float32) * k,
-			w: (t.width as float32) * k, h: (t.height as float32) * k,
-			u0: u0, v0: v0, u1: u1, v1: v1, run: g.run,
-		});
-	}
-} else {
-	export function sdfPlacedGlyph(g: LaidGlyph, baseline: float32): Result<PlacedGlyph, AtlasError> {
-		console.log("void2d: a label chose the SDF text regime in a build without -d:voidSdfText");
-		unreachable;
+		return {
+			tile: tileIndex,
+			page: t.page,
+			x: x + (t.left as float32) * perTexel,
+			y: y + (t.top as float32) * perTexel,
+			w: (t.width as float32) * perTexel,
+			h: (t.height as float32) * perTexel,
+			u0: u0,
+			v0: v0,
+			u1: u1,
+			v1: v1,
+			run: run,
+		};
 	}
 }
 
 when (voidTextOutline) {
-	export function outlineWidthOf(entry: LabelText): float32 {
-		return entry.outlineColor.a > 0.0 && entry.outlineWidth > 0.0 ? entry.outlineWidth : 0.0;
-	}
-
-	export function outlineLaneFor(
-		widthLocal: float32,
-		devicePerLocal: float32,
-		pixelExact: boolean,
-	): Result<int32, AtlasError> {
-		return outlineLane(
-			deviceOutlineWidth(widthLocal, devicePerLocal, pixelExact), COVERAGE_OUTLINE_PER_PX,
+	function coverageLane(this ref placing: Placing): int32 {
+		const measured = placing.outlineLane;
+		if (measured !== null) { return measured; }
+		const width: float32 = deviceOutlineWidth(
+			placing.outlineWidth,
+			placing.devicePerLocal,
+			placing.regime == TextRegime.PixelExact,
 		);
+		let lane: int32 = 0;
+		const fitted = outlineLane(width, COVERAGE_OUTLINE_PER_PX);
+		if (fitted.ok) { lane = fitted.value; } else { placing.refuse(fitted.error); }
+		placing.outlineLane = lane;
+		return lane;
 	}
 
-	export function outlinePlacedGlyph(
+	function placeOutline(
+		this entry: LabelText,
+		atlas: GlyphAtlas,
 		g: LaidGlyph,
+		inked: boolean,
 		baseline: float32,
-		devicePerLocal: float32,
-		pixelExact: boolean,
-		lane: int32,
-		variant: int32,
-		whole: int32,
-		baselineDevice: int32,
-	): Result<PlacedGlyph, AtlasError> {
-		const acquired = glyphAtlas.acquireOutline({
+		pen: DevicePen,
+		ref placing: Placing,
+	): void {
+		const lane: int32 = placing.coverageLane();
+		if (lane < 1 || !inked || isSpriteFace(g.face)) { return; }
+		const acquired = atlas.acquireOutline({
 			kind: PageKind.Coverage,
-			face: g.face, glyph: g.glyph, sizePx: g.size * devicePerLocal, variant: variant,
+			face: g.face,
+			glyph: g.glyph,
+			sizePx: g.size * placing.devicePerLocal,
+			variant: pen.variant,
 			outline: lane,
 		});
-		if (!acquired.ok) { return Result.err(acquired.error); }
-		return Result.ok(placedGlyph(
-			g, acquired.value, glyphAtlas.tile(acquired.value), baseline, devicePerLocal,
-			pixelExact, whole, baselineDevice,
-		));
-	}
-} else {
-	export function outlineWidthOf(entry: LabelText): float32 {
-		return 0.0;
+		if (!acquired.ok) {
+			placing.refuse(acquired.error);
+			return;
+		}
+		const t: GlyphTile = atlas.tile(acquired.value);
+		entry.keepOutline(atlas, placing.coverageQuad(g, acquired.value, t, baseline, pen));
 	}
 
-	export function outlineLaneFor(
-		widthLocal: float32,
-		devicePerLocal: float32,
-		pixelExact: boolean,
-	): Result<int32, AtlasError> {
-		return Result.ok(0);
+	function keepOutline(this entry: LabelText, atlas: GlyphAtlas, quad: PlacedGlyph): void {
+		if (quad.w > 0.0) {
+			entry.placedOutline.push(quad);
+		} else {
+			atlas.release(quad.tile);
+		}
 	}
+}
 
-	export function outlinePlacedGlyph(
+when (voidSdfText) {
+	function placeSdf(
+		this entry: LabelText,
+		atlas: GlyphAtlas,
 		g: LaidGlyph,
 		baseline: float32,
-		devicePerLocal: float32,
-		pixelExact: boolean,
-		lane: int32,
-		variant: int32,
-		whole: int32,
-		baselineDevice: int32,
-	): Result<PlacedGlyph, AtlasError> {
-		console.log(
-			"void2d text outline: a label placed an outline in a build without -d:voidTextOutline",
+		ref placing: Placing,
+	): boolean {
+		const acquired = atlas.acquireSdf(g.face, g.glyph);
+		if (!acquired.ok) {
+			if (acquired.error == AtlasError.SdfCubicOutline && placing.devicePerLocal > 0.0) {
+				placing.coverageInSdf = true;
+				return false;
+			}
+			placing.refuse(acquired.error);
+			return true;
+		}
+		entry.placed.push(sdfQuad(atlas, g, acquired.value, baseline));
+		when (voidTextOutline) {
+			if (placing.outlineWidth > 0.0) {
+				const outlined = sdfOutlineTile(atlas, g, placing.outlineWidth);
+				if (outlined.ok) {
+					entry.keepOutline(atlas, sdfQuad(atlas, g, outlined.value, baseline));
+				} else {
+					placing.refuse(outlined.error);
+				}
+			}
+		}
+		return true;
+	}
+
+	function sdfQuad(
+		atlas: GlyphAtlas,
+		g: LaidGlyph,
+		tileIndex: int32,
+		baseline: float32,
+	): PlacedGlyph {
+		const t: GlyphTile = atlas.tile(tileIndex);
+		return stretchedQuad(
+			g.run, tileIndex, t, g.x + g.offsetX, baseline + g.offsetY, g.size / SDF_EM,
 		);
-		unreachable;
 	}
 }
 
 when (voidSdfText && voidTextOutline) {
-	export function sdfOutlinePlacedGlyph(
+	function sdfOutlineTile(
+		atlas: GlyphAtlas,
 		g: LaidGlyph,
-		baseline: float32,
 		widthLocal: float32,
-	): Result<PlacedGlyph, AtlasError> {
-		const lane = outlineLane(widthLocal * SDF_EM / g.size, SDF_OUTLINE_PER_TEXEL);
-		if (!lane.ok) { return Result.err(lane.error); }
-		const acquired = glyphAtlas.acquireSdfOutline(g.face, g.glyph, lane.value);
-		if (!acquired.ok) { return Result.err(acquired.error); }
-		const t: GlyphTile = glyphAtlas.tile(acquired.value);
-		const [u0, v0, u1, v1] = t.uvRect();
-		const k: float32 = g.size / SDF_EM;
-		return Result.ok({
-			tile: acquired.value, page: t.page,
-			x: g.x + g.offsetX + (t.left as float32) * k,
-			y: baseline + g.offsetY + (t.top as float32) * k,
-			w: (t.width as float32) * k, h: (t.height as float32) * k,
-			u0: u0, v0: v0, u1: u1, v1: v1, run: g.run,
-		});
-	}
-} else {
-	export function sdfOutlinePlacedGlyph(
-		g: LaidGlyph,
-		baseline: float32,
-		widthLocal: float32,
-	): Result<PlacedGlyph, AtlasError> {
-		console.log(
-			"void2d text outline: a label chose the SDF outline without SDF text and outline both",
-		);
-		unreachable;
+	): Result<int32, AtlasError> {
+		const lane: int32 = try outlineLane(widthLocal * SDF_EM / g.size, SDF_OUTLINE_PER_TEXEL);
+		return atlas.acquireSdfOutline(g.face, g.glyph, lane);
 	}
 }
 
 when (voidColourEmoji) {
-	export function mayDrawColour(face: int32): boolean {
-		return hasColourTables(face);
-	}
-
-	export function colourTileSize(sizePx: float32, bucketed: boolean): float32 {
-		return bucketed ? colourBucket(sizePx) : sizePx;
-	}
-
-	export function colourBoxOf(g: LaidGlyph, tileSize: float32): ColourTileBox {
-		return colourTileBox(g.face, g.glyph, tileSize);
-	}
-
-	export function colourPlacedGlyph(
+	function placeColour(
+		this entry: LabelText,
+		atlas: GlyphAtlas,
 		g: LaidGlyph,
-		box: ColourTileBox,
-		tileSize: float32,
-		sizePx: float32,
 		baseline: float32,
-		devicePerLocal: float32,
-		pixelExact: boolean,
-		fracX: float32,
-		fracY: float32,
-	): Result<PlacedGlyph, AtlasError> {
-		const acquired = glyphAtlas.acquireColour(
-			colourKey(g.face, g.glyph, tileSize),
-			box.right - box.left, box.bottom - box.top, box.left, box.top,
-		);
-		if (!acquired.ok) { return Result.err(acquired.error); }
-		const t: GlyphTile = glyphAtlas.tile(acquired.value);
-		if (!pixelExact) {
-			return Result.ok(placedGlyph(
-				g, acquired.value, t, baseline, tileSize / g.size, false, 0, 0,
-			));
+		ref placing: Placing,
+	): boolean {
+		const sizePx: float32 = g.size * placing.devicePerLocal;
+		let tileSize: float32 = placing.bucketed ? colourBucket(sizePx) : sizePx;
+		let box: ColourTileBox = colourTileBox(g.face, g.glyph, tileSize);
+		if (box.glyph == ColourGlyph.Refused && tileSize != sizePx) {
+			tileSize = sizePx;
+			box = colourTileBox(g.face, g.glyph, sizePx);
 		}
-		const k: float32 = sizePx / tileSize;
-		const [u0, v0, u1, v1] = t.uvRect();
-		return Result.ok({
-			tile: acquired.value, page: t.page,
-			x: (snapBaseline(fracX + (g.x + g.offsetX) * devicePerLocal) as float32) +
-				(t.left as float32) * k,
-			y: (snapBaseline(fracY + (baseline + g.offsetY) * devicePerLocal) as float32) +
-				(t.top as float32) * k,
-			w: (t.width as float32) * k, h: (t.height as float32) * k,
-			u0: u0, v0: v0, u1: u1, v1: v1, run: g.run,
-		});
-	}
-} else {
-	export function mayDrawColour(face: int32): boolean {
-		return false;
-	}
-
-	export function colourTileSize(sizePx: float32, bucketed: boolean): float32 {
-		return sizePx;
-	}
-
-	export function colourBoxOf(g: LaidGlyph, tileSize: float32): ColourTileBox {
-		return { left: 0, top: 0, right: 0, bottom: 0, glyph: ColourGlyph.Absent, ppem: 0 };
+		if (box.glyph == ColourGlyph.Absent) { return false; }
+		if (box.glyph == ColourGlyph.Refused) {
+			placing.refuse(AtlasError.ColourRefused);
+			return true;
+		}
+		let acquired = colourTile(atlas, g, box, tileSize);
+		if (!acquired.ok && acquired.error == AtlasError.TooLarge && tileSize != sizePx) {
+			tileSize = sizePx;
+			box = colourTileBox(g.face, g.glyph, sizePx);
+			acquired = colourTile(atlas, g, box, sizePx);
+		}
+		if (!acquired.ok) {
+			placing.refuse(acquired.error);
+			return true;
+		}
+		const t: GlyphTile = atlas.tile(acquired.value);
+		entry.placed.push(placing.colourQuad(g, acquired.value, t, baseline, tileSize));
+		placing.colourGlyphs = placing.colourGlyphs + 1;
+		placing.coverageInSdf = placing.coverageInSdf || placing.regime == TextRegime.Sdf;
+		return true;
 	}
 
-	export function colourPlacedGlyph(
+	function colourTile(
+		atlas: GlyphAtlas,
 		g: LaidGlyph,
 		box: ColourTileBox,
 		tileSize: float32,
-		sizePx: float32,
+	): Result<int32, AtlasError> {
+		return atlas.acquireColour(
+			colourKey(g.face, g.glyph, tileSize),
+			box.right - box.left,
+			box.bottom - box.top,
+			box.left,
+			box.top,
+		);
+	}
+
+	function colourQuad(
+		this placing: Placing,
+		g: LaidGlyph,
+		tileIndex: int32,
+		t: GlyphTile,
 		baseline: float32,
-		devicePerLocal: float32,
-		pixelExact: boolean,
-		fracX: float32,
-		fracY: float32,
-	): Result<PlacedGlyph, AtlasError> {
-		console.log("void2d: a label placed a colour glyph in a build without -d:voidColourEmoji");
-		unreachable;
+		tileSize: float32,
+	): PlacedGlyph {
+		if (placing.regime != TextRegime.PixelExact) {
+			return scaledQuad(g, tileIndex, t, baseline, tileSize / g.size);
+		}
+		const sizePx: float32 = g.size * placing.devicePerLocal;
+		const x: int32 = snapBaseline(
+			placing.fracX + (g.x + g.offsetX) * placing.devicePerLocal,
+		);
+		const y: int32 = snapBaseline(
+			placing.fracY + (baseline + g.offsetY) * placing.devicePerLocal,
+		);
+		return stretchedQuad(
+			g.run, tileIndex, t, x as float32, y as float32, sizePx / tileSize,
+		);
 	}
 }
