@@ -36,6 +36,64 @@ export function wrapsAt(
 	return wrapping;
 }
 
+struct TextRange {
+	indexStart: int32;
+	indexEnd: int32;
+	byteStart: int32;
+	byteEnd: int32;
+}
+
+function rangeOf(shaped: ShapedText, start: int32, end: int32): TextRange {
+	const atEnd: boolean = start >= (shaped.glyphs.length as int32);
+	const indexStart: int32 = atEnd ? shaped.units : shaped.glyphs[start].index;
+	const byteStart: int32 = atEnd ? shaped.bytes : shaped.glyphs[start].byteStart;
+	return {
+		indexStart: indexStart,
+		indexEnd: end > start ? unitsTo(shaped, end) : indexStart,
+		byteStart: byteStart,
+		byteEnd: end > start ? shaped.glyphs[end - 1].byteEnd : byteStart,
+	};
+}
+
+function pushRow(
+	shaped: ShapedText,
+	start: int32,
+	end: int32,
+	firstGlyph: int32,
+	indent: float32,
+	width: float32,
+	style: TextStyle,
+	primary: int32,
+	onGrid: boolean,
+	into: LineWrap,
+): void {
+	const glyphEnd: int32 = into.glyphs.length as int32;
+	const fixed: boolean = style.lineHeight > 0.0;
+	const box: FaceMetrics = fixed || onGrid
+		? faceMetrics(primary, style.size)
+		: tallestFaces(into.glyphs[firstGlyph..glyphEnd], shaped.boxes, primary, style);
+	const height: float32 = rowHeight(style, box);
+	const leading: float32 = fixed ? (height - box.ascent - box.descent) * 0.5 : 0.0;
+	const range: TextRange = rangeOf(shaped, start, end);
+	into.rows.push({
+		firstGlyph: firstGlyph,
+		glyphCount: glyphEnd - firstGlyph,
+		x: indent,
+		top: into.top,
+		baseline: into.top + leading + box.ascent,
+		height: height,
+		width: width,
+		charStart: start,
+		charEnd: end,
+		indexStart: range.indexStart,
+		indexEnd: range.indexEnd,
+		byteStart: range.byteStart,
+		byteEnd: range.byteEnd,
+	});
+	if (indent + width > into.width) { into.width = indent + width; }
+	into.top = into.top + height + style.lineSpacing;
+}
+
 export function wrapParagraph(
 	shaped: ShapedText,
 	start: int32,
@@ -50,11 +108,11 @@ export function wrapParagraph(
 	primary: int32,
 	into: LineWrap,
 ): void {
-	if (options.forceWidth > 0.0 && (shaped.boxes.length as int32) > 0) {
+	const onGrid: boolean = options.forceWidth > 0.0;
+	if (onGrid && (shaped.boxes.length as int32) > 0) {
 		console.log("void2d: a text box has its own width and cannot sit on a cell grid");
 		unreachable;
 	}
-	const count: int32 = shaped.glyphs.length as int32;
 	const elides: boolean = options.truncate != Truncate.None;
 	let lineStart: int32 = start;
 	let row: int32 = 0;
@@ -63,7 +121,7 @@ export function wrapParagraph(
 		row = row + 1;
 		const last: boolean = row == limit.rows;
 		const truncating: boolean = elides &&
-			(last ? options.forceWidth <= 0.0 : limit.rows == 0 && style.maxWidth > 0.0);
+			(last ? !onGrid : limit.rows == 0 && style.maxWidth > 0.0);
 		const room: float32 = style.maxWidth > 0.0 ? style.maxWidth - indent : Infinity as float32;
 		const lineBreak: LineBreak = wrapping && !truncating
 			? breakAfter(shaped, lineStart, paragraphEnd, room, options, cellWidths)
@@ -79,43 +137,16 @@ export function wrapParagraph(
 		} else {
 			pushLine(shaped, lineStart, end, lineIndex, into.glyphs);
 		}
-		let lineWidth: float32 = options.forceWidth > 0.0
-			? forceCells(into.glyphs, firstGlyph, options.forceWidth, cellWidths, constraintWidths, cellBox)
+		const width: float32 = onGrid
+			? forceCells(
+				into.glyphs, firstGlyph, options.forceWidth, cellWidths, constraintWidths, cellBox,
+			)
 			: lineWidthOf(into.glyphs, firstGlyph);
-		reorderRow(shaped, lineStart, into.glyphs, firstGlyph, lineWidth, into.bidi);
+		reorderRow(shaped, lineStart, into.glyphs, firstGlyph, width, into.bidi);
 		for (let k = firstGlyph; k < (into.glyphs.length as int32); k++) {
 			into.glyphs[k].x = into.glyphs[k].x + indent;
 		}
-		const fixed: boolean = style.lineHeight > 0.0;
-		const box: FaceMetrics = fixed || options.forceWidth > 0.0
-			? faceMetrics(primary, style.size)
-			: tallestFaces(
-				into.glyphs[firstGlyph..(into.glyphs.length as int32)], shaped.boxes, primary, style,
-			);
-		const height: float32 = rowHeight(style, box);
-		const leading: float32 = fixed ? (height - box.ascent - box.descent) * 0.5 : 0.0;
-		const atEnd: boolean = lineStart >= count;
-		const indexStart: int32 = atEnd ? shaped.units : shaped.glyphs[lineStart].index;
-		const byteStart: int32 = atEnd ? shaped.bytes : shaped.glyphs[lineStart].byteStart;
-		const indexEnd: int32 = end > lineStart ? unitsTo(shaped, end) : indexStart;
-		const byteEnd: int32 = end > lineStart ? shaped.glyphs[end - 1].byteEnd : byteStart;
-		into.rows.push({
-			firstGlyph: firstGlyph,
-			glyphCount: (into.glyphs.length as int32) - firstGlyph,
-			x: indent,
-			top: into.top,
-			baseline: into.top + leading + box.ascent,
-			height: height,
-			width: lineWidth,
-			charStart: lineStart,
-			charEnd: end,
-			indexStart: indexStart,
-			indexEnd: indexEnd,
-			byteStart: byteStart,
-			byteEnd: byteEnd,
-		});
-		if (indent + lineWidth > into.width) { into.width = indent + lineWidth; }
-		into.top = into.top + height + style.lineSpacing;
+		pushRow(shaped, lineStart, end, firstGlyph, indent, width, style, primary, onGrid, into);
 		if (last || lineBreak.next >= paragraphEnd) { break; }
 		lineStart = lineBreak.next;
 	}
