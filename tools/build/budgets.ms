@@ -134,7 +134,7 @@ const MEASURE: [string, string][] = [
 // may run Texture.realloc, a closure that could write the borrowed source.
 const VEC_FREE =
 	"types:TextureSource types:Tile node:Content2D labelText:PlacedLine " +
-	"textLayout:WrapSlot font:LoadedPath font:PeekedPath";
+	"textLayout:WrapSlot fontZfiles:LoadedPath fontZfiles:PeekedPath";
 
 function keys(paths: [string, string][]): string {
 	return paths
