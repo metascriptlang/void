@@ -42,8 +42,12 @@ function carriedValue(m: ShaderModule, c: Carrier | null, type: ShaderType): Sha
 	return exprOf(ExprKind.Construct, type, -1, fields);
 }
 
-export function siteBody(m: ShaderModule, site: ShaderFunction, steps: int32[], carriers: Carrier[]):
-	ShaderStmt[] {
+export function siteBody(
+	m: ShaderModule,
+	site: ShaderFunction,
+	steps: int32[],
+	carriers: Carrier[],
+): ShaderStmt[] {
 	let body: ShaderStmt[] = [];
 	let value = exprOf(ExprKind.Param, site.result, 0, []);
 	for (const index of steps) {

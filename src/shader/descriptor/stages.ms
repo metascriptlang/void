@@ -5,6 +5,7 @@ import {
 	IoDirection,
 	ShaderExpr,
 	ShaderModule,
+	ShaderResource,
 	ShaderStage,
 	ShaderStmt,
 	ShaderType,
@@ -38,8 +39,7 @@ function sameResourceType(m: ShaderModule, a: ShaderType, b: ShaderType): boolea
 	return true;
 }
 
-function append(into: ShaderModule, from: ShaderModule): void {
-	const stage = from.entries[0].stage;
+function stageOffsets(into: ShaderModule, from: ShaderModule, stage: ShaderStage): Offsets {
 	let next = into.ios.length as int32;
 	let ios: int32[] = [];
 	for (const io of from.ios) {
@@ -50,7 +50,7 @@ function append(into: ShaderModule, from: ShaderModule): void {
 	for (let i = 0; i < from.structs.length; i++) {
 		structs.push((into.structs.length + i) as int32);
 	}
-	let o: Offsets = {
+	return {
 		structs,
 		constants: into.constants.length as int32,
 		resources: [],
@@ -58,6 +58,29 @@ function append(into: ShaderModule, from: ShaderModule): void {
 		functions: into.functions.length as int32,
 		workgroups: into.workgroups.length as int32,
 	};
+}
+
+function joinResource(into: ShaderModule, o: Offsets, r: ShaderResource): void {
+	shiftType(o, r.type);
+	const same = into.resources.findIndex((held) => held.name == r.name &&
+		held.kind == r.kind && held.group == r.group && held.binding == r.binding &&
+		sameResourceType(into, held.type, r.type));
+	if (same < 0) {
+		o.resources.push(into.resources.length as int32);
+		into.resources.push(r);
+		return;
+	}
+	o.resources.push(same as int32);
+	const held = into.resources[same];
+	if (held.condition.kind != ConditionKind.Always) {
+		held.condition = r.condition.kind == ConditionKind.Always ? r.condition :
+			conditionOf(ConditionKind.Any, [held.condition, r.condition]);
+	}
+}
+
+function append(into: ShaderModule, from: ShaderModule): void {
+	const stage = from.entries[0].stage;
+	const o = stageOffsets(into, from, stage);
 	for (const s of from.structs) {
 		for (const f of s.members) { shiftType(o, f.type); }
 		into.structs.push(s);
@@ -67,23 +90,7 @@ function append(into: ShaderModule, from: ShaderModule): void {
 		shiftExpr(o, c.value);
 		into.constants.push(c);
 	}
-	for (const r of from.resources) {
-		shiftType(o, r.type);
-		const same = into.resources.findIndex((held) => held.name == r.name &&
-			held.kind == r.kind && held.group == r.group && held.binding == r.binding &&
-			sameResourceType(into, held.type, r.type));
-		if (same < 0) {
-			o.resources.push(into.resources.length as int32);
-			into.resources.push(r);
-			continue;
-		}
-		o.resources.push(same as int32);
-		const held = into.resources[same];
-		if (held.condition.kind != ConditionKind.Always) {
-			held.condition = r.condition.kind == ConditionKind.Always ? r.condition :
-				conditionOf(ConditionKind.Any, [held.condition, r.condition]);
-		}
-	}
+	for (const r of from.resources) { joinResource(into, o, r); }
 	for (const io of from.ios) {
 		if (io.stage != stage) { continue; }
 		shiftType(o, io.type);

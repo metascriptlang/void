@@ -32,17 +32,8 @@ function mapCalls(e: ShaderExpr, functions: int32[]): void {
 	for (const o of e.operands) { mapCalls(o, functions); }
 }
 
-export function merge(into: ShaderModule, from: ShaderModule, effect: string): Result<int32, string> {
-	let o: Offsets = {
-		structs: [],
-		constants: into.constants.length as int32,
-		resources: [],
-		ios: [],
-		functions: 0,
-		workgroups: into.workgroups.length as int32,
-	};
-	const structsBefore = into.structs.length as int32;
-	const functionsBefore = into.functions.length as int32;
+function mergeStructs(into: ShaderModule, from: ShaderModule, o: Offsets, effect: string):
+	Result<void, string> {
 	for (let i = 0; i < from.structs.length; i++) {
 		const s = from.structs[i];
 		for (const f of s.members) { shiftType(o, f.type); }
@@ -58,12 +49,20 @@ export function merge(into: ShaderModule, from: ShaderModule, effect: string): R
 		}
 		o.structs.push(held as int32);
 	}
+	return Result.ok(null);
+}
+
+function mergeConstants(into: ShaderModule, from: ShaderModule, o: Offsets): void {
 	for (const c of from.constants) {
 		shiftType(o, c.type);
 		shiftExpr(o, c.value);
 		c.name = suffixed(c.name, into.constants.map((k) => k.name));
 		into.constants.push(c);
 	}
+}
+
+function mergeResources(into: ShaderModule, from: ShaderModule, o: Offsets, effect: string):
+	Result<void, string> {
 	for (const r of from.resources) {
 		shiftType(o, r.type);
 		const held = into.resources.findIndex((h) => h.name == r.name);
@@ -79,21 +78,44 @@ export function merge(into: ShaderModule, from: ShaderModule, effect: string): R
 		}
 		o.resources.push(held as int32);
 	}
-	let functions: int32[] = [];
+	return Result.ok(null);
+}
+
+function mergeFunctions(into: ShaderModule, from: ShaderModule, o: Offsets): int32[] {
+	let placed: int32[] = [];
 	for (const f of from.functions) {
 		shiftFunction(o, f);
-		stmtExprs(f.body, (e) => mapCalls(e, functions));
+		stmtExprs(f.body, (e) => mapCalls(e, placed));
 		const text = functionIdentity(f);
 		const held = into.functions.findIndex((g) => g.name == f.name &&
 			functionIdentity(g) == text);
 		if (held >= 0) {
-			functions.push(held as int32);
+			placed.push(held as int32);
 			continue;
 		}
-		functions.push(into.functions.length as int32);
+		placed.push(into.functions.length as int32);
 		f.name = suffixed(f.name, into.functions.map((g) => g.name));
 		into.functions.push(f);
 	}
+	return placed;
+}
+
+export function merge(into: ShaderModule, from: ShaderModule, effect: string):
+	Result<int32, string> {
+	const o: Offsets = {
+		structs: [],
+		constants: into.constants.length as int32,
+		resources: [],
+		ios: [],
+		functions: 0,
+		workgroups: into.workgroups.length as int32,
+	};
+	const structsBefore = into.structs.length as int32;
+	const functionsBefore = into.functions.length as int32;
+	try mergeStructs(into, from, o, effect);
+	mergeConstants(into, from, o);
+	try mergeResources(into, from, o, effect);
+	const functions = mergeFunctions(into, from, o);
 	for (const d of from.declarations) {
 		if (d.kind == DeclarationKind.Struct) {
 			if (o.structs[d.index] < structsBefore) { continue; }
