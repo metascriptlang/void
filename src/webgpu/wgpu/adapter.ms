@@ -14,22 +14,15 @@ import {
 	GPU_RESOURCE_GROUP,
 	featureBit,
 } from "../types.ms";
+import { NativeEnvironment } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
 import { Limit, WGPUFeatureName, checkMirroredConstants } from "./constants";
-import { formatInfo, hasFeature } from "./conv";
+import { formatInfo } from "./conv";
 import { stop, stopOnMember } from "./stop";
 import { wgAdapterIsFallback, wgHasFeature, wgLimit, wgSetup, wgShutdown } from "./wgpu.h";
 
 @passC("--use-port=emdawnwebgpu");
 @passL("--use-port=emdawnwebgpu");
-
-export struct NativeEnvironment {
-	device: Ptr<void> | null;
-	context: Ptr<void> | null;
-	colorFormat: GPUTextureFormat;
-	depthFormat: GPUTextureFormat | null;
-	sampleCount: int32;
-}
 
 export const BACKEND = "wgpu";
 
@@ -117,7 +110,7 @@ const FEATURE_TABLE: FeatureEntry[] = [
 export function features(): GPUSupportedFeatures {
 	let bits: uint32 = 0;
 	for (const entry of FEATURE_TABLE) {
-		if (hasFeature(entry.native)) { bits |= featureBit(entry.name); }
+		if (wgHasFeature(entry.native as int32) != 0) { bits |= featureBit(entry.name); }
 	}
 	return { bits: bits };
 }

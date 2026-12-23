@@ -14,6 +14,7 @@ import {
 	GPU_RESOURCE_GROUP,
 	featureBit,
 } from "../types.ms";
+import { NativeEnvironment } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
 import { lostAction } from "../wgpu/lost.ms";
 import { formatInfo } from "./conv";
@@ -30,14 +31,6 @@ import { dropPasses } from "./pass";
 import { dropCommands } from "./queue";
 import { stop, stopOnMember } from "./stop";
 import { reconfigureSurfaces } from "./surface";
-
-export struct NativeEnvironment {
-	device: Ptr<void> | null;
-	context: Ptr<void> | null;
-	colorFormat: GPUTextureFormat;
-	depthFormat: GPUTextureFormat | null;
-	sampleCount: int32;
-}
 
 extern function hasWebGpu(): boolean from "(typeof navigator !== 'undefined' && !!navigator.gpu)";
 extern function requestAdapter(): Promise<Js> from "navigator.gpu.requestAdapter()";

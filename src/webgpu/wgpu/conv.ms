@@ -20,7 +20,6 @@ import {
 	WGPUBufferBindingType,
 	WGPUCompareFunction,
 	WGPUCullMode,
-	WGPUFeatureName,
 	WGPUFilterMode,
 	WGPUFrontFace,
 	WGPUIndexFormat,
@@ -38,7 +37,6 @@ import {
 	WGPUVertexStepMode,
 } from "./constants";
 import { stopOnMember } from "./stop";
-import { wgHasFeature } from "./wgpu.h";
 
 export struct FormatInfo {
 	native: WGPUTextureFormat;
@@ -47,8 +45,6 @@ export struct FormatInfo {
 	depth: boolean;
 	stencil: boolean;
 }
-
-export function hasFeature(feature: WGPUFeatureName): boolean { return wgHasFeature(feature as int32) != 0; }
 
 const NATIVE_FORMATS: WGPUTextureFormat[] = [
 	WGPUTextureFormat.R8Unorm,

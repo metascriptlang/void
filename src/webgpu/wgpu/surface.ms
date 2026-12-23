@@ -1,17 +1,9 @@
+import { NativeSwapchain } from "../types/nativeHandles.ms";
 import { put, record, slotIndex, textureRecords, viewRecords } from "../pool.ms";
 import { formatInfo } from "./conv";
 import { stop } from "./stop";
 import { NO_TEXTURE, NO_VIEW, textures, views } from "./texture";
 import { wgViewFrom } from "./wgpu.h";
-
-export struct NativeSwapchain {
-	width: int32;
-	height: int32;
-	sampleCount: int32;
-	renderView: Ptr<void> | null;
-	resolveView: Ptr<void> | null;
-	depthStencilView: Ptr<void> | null;
-}
 
 let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;

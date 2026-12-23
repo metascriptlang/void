@@ -79,29 +79,12 @@ import {
 	wgSetViewport,
 } from "./wgpu.h";
 
-struct PassState {
-	timestampSet: uint32;
-	timestampEnd: int32;
-	width: int32;
-	height: int32;
-}
-
-struct ComputeState {
-	timestampSet: uint32;
-	timestampEnd: int32;
-}
-
-let pass: PassState = { timestampEnd: -1 };
-let computeBound: ComputeState = { timestampEnd: -1 };
-
 export function beginRenderPass(
 	encoder: GPUCommandEncoder,
 	descriptor: GPURenderPassDescriptor,
 	extent: GPUExtent3D,
 ): GPURenderPassEncoder {
 	const occlusionId = descriptor.occlusionQuerySet.id;
-	pass.width = extent.width;
-	pass.height = extent.height;
 	let count = 0;
 	let ints: int32[PASS_SIZE] = [0];
 	let reals: float64[PASS_STENCIL_CLEAR + 1] = [0];
@@ -147,8 +130,8 @@ export function beginRenderPass(
 	}
 	const writes = descriptor.timestampWrites;
 	ints[PASS_COLOR_COUNT] = count;
-	ints[PASS_WIDTH] = pass.width;
-	ints[PASS_HEIGHT] = pass.height;
+	ints[PASS_WIDTH] = extent.width;
+	ints[PASS_HEIGHT] = extent.height;
 	ints[PASS_TIMESTAMP_BEGIN] = writes.beginningOfPassWriteIndex;
 	ints[PASS_TIMESTAMP_END] = writes.endOfPassWriteIndex;
 	if (wgBeginPass(
@@ -163,8 +146,6 @@ export function beginRenderPass(
 	) == 0) {
 		stop("wgpuCommandEncoderBeginRenderPass failed");
 	}
-	pass.timestampSet = writes.querySet.id;
-	pass.timestampEnd = writes.endOfPassWriteIndex;
 	return { id: 1 };
 }
 
@@ -271,8 +252,6 @@ export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComp
 	) == 0) {
 		stop("wgpuCommandEncoderBeginComputePass failed");
 	}
-	computeBound.timestampSet = writes.querySet.id;
-	computeBound.timestampEnd = writes.endOfPassWriteIndex;
 	return { id: 1 };
 }
 

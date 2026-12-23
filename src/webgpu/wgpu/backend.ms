@@ -1,6 +1,5 @@
 export {
 	BACKEND,
-	NativeEnvironment,
 	adapterInfo,
 	beginUse,
 	endUse,
@@ -72,4 +71,5 @@ export {
 	copyTextureToBuffer,
 	copyTextureToTexture,
 } from "./copy";
-export { NativeSwapchain, acquireSwapchain, adoptSwapchain } from "./surface";
+export { acquireSwapchain, adoptSwapchain } from "./surface";
+export { NativeEnvironment, NativeSwapchain } from "../types/nativeHandles.ms";

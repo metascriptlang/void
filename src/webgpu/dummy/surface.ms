@@ -1,15 +1,7 @@
+import { NativeSwapchain } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
 import { formatInfo } from "./conv";
 import { stop } from "./stop";
-
-export struct NativeSwapchain {
-	width: int32;
-	height: int32;
-	sampleCount: int32;
-	renderView: Ptr<void> | null;
-	resolveView: Ptr<void> | null;
-	depthStencilView: Ptr<void> | null;
-}
 
 let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;

@@ -1,4 +1,5 @@
 import { GPUTextureUsage } from "../types.ms";
+import { NativeSwapchain } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
 import { put, slotIndex, textureRecords, viewRecords } from "../pool.ms";
 import { formatInfo } from "./conv";
@@ -6,15 +7,6 @@ import { device, deviceLive } from "./device";
 import { Js, NONE, extent3, isNone, jsNew, setNumber, setObject, setText } from "./native";
 import { stop } from "./stop";
 import { textures, views } from "./texture";
-
-export struct NativeSwapchain {
-	width: int32;
-	height: int32;
-	sampleCount: int32;
-	renderView: Ptr<void> | null;
-	resolveView: Ptr<void> | null;
-	depthStencilView: Ptr<void> | null;
-}
 
 extern function canvasContextOf(
 	selector: string,

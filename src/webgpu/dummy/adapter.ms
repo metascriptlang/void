@@ -11,6 +11,7 @@ import {
 	GPU_RESOURCE_GROUP,
 	featureBit,
 } from "../types.ms";
+import { NativeEnvironment } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
 import { formatInfo } from "./conv";
 import { resetPasses } from "./pass";
@@ -22,14 +23,6 @@ import {
 	MAX_STAGE_TEXTURES,
 } from "./shader";
 import { stopOnMember } from "./stop";
-
-export struct NativeEnvironment {
-	device: Ptr<void> | null;
-	context: Ptr<void> | null;
-	colorFormat: GPUTextureFormat;
-	depthFormat: GPUTextureFormat | null;
-	sampleCount: int32;
-}
 
 const UNIFORM_OFFSET_ALIGNMENT = 256;
 const STORAGE_OFFSET_ALIGNMENT = 256;
