@@ -10,9 +10,10 @@ import {
 	Intrinsic,
 	IoDirection,
 	ResourceKind,
-	SampleType,
 	SamplerType,
+	SampleType,
 	ScalarKind,
+	ShaderDeclaration,
 	ShaderEntry,
 	ShaderExpr,
 	ShaderField,
@@ -27,16 +28,37 @@ import {
 	TexelFormat,
 	TextureShape,
 	UnaryOp,
-	isAtomic,
 	hasOffset,
-	sampleBase,
+	isArrayTexture,
+	isAtomic,
+	isDepthShape,
 	isUniformLoad,
 	sameShaderType,
+	sampleBase,
 	texelScalar,
-	isDepthShape,
-	isArrayTexture,
 } from "./ir";
 import { splitResults } from "./irWalk";
+import {
+	binaryOperator,
+	exchangeSlot,
+	glslAccessWord,
+	glslAtomicName,
+	glslBitcast,
+	glslBits,
+	glslFunctions,
+	glslImageFormat,
+	glslInterpolation,
+	glslKeywords,
+	glslMathName,
+	glslSampling,
+	glslSplitTypes,
+	repeatedBitsOperand,
+	scalarName,
+	splitHelperName,
+	splitMember,
+	splitStructName,
+	vectorPrefix,
+} from "./spelling";
 import {
 	Names,
 	fieldNames,
@@ -47,27 +69,7 @@ import {
 	nameStruct,
 	suffixed,
 } from "./names";
-import {
-	binaryOperator,
-	exchangeSlot,
-	glslAtomicName,
-	glslBitcast,
-	glslAccessWord,
-	glslBits,
-	glslFunctions,
-	glslImageFormat,
-	glslInterpolation,
-	glslKeywords,
-	glslMathName,
-	glslSampling,
-	glslSplitTypes,
-	repeatedBitsOperand,
-	splitHelperName,
-	splitMember,
-	splitStructName,
-	scalarName,
-	vectorPrefix,
-} from "./spelling";
+import { assignOperator } from "./print/shaderPrinter";
 
 function glslReservedWords(): string[] {
 	let words = glslKeywords().concat(glslFunctions());
@@ -103,26 +105,6 @@ function glslReservedWords(): string[] {
 	return words;
 }
 
-class Glsl {
-	module: ShaderModule = new ShaderModule();
-	entry: ShaderEntry = new ShaderEntry();
-	ioNames: string[] = [];
-	structNames: string[] = [];
-	structFields: string[][] = [];
-	constantNames: string[] = [];
-	functionNames: string[] = [];
-	paramNames: string[][] = [];
-	localNames: string[][] = [];
-	workgroupNames: string[] = [];
-	exchangeNames: string[] = ["", ""];
-	exchangeMakers: string[] = ["", ""];
-	splits: ShaderType[] = [];
-	splitStructs: string[] = [];
-	splitHelpers: string[] = [];
-	fn: int32 = -1;
-	samplerless: boolean = false;
-}
-
 function isNever(c: FeatureCondition): boolean {
 	return c.kind == ConditionKind.Any && c.operands.length == 0;
 }
@@ -156,27 +138,47 @@ function gated(c: FeatureCondition, text: string): string {
 	return opening(c) + "\n" + text + "#endif\n";
 }
 
+class Glsl450 {
+	module: ShaderModule = new ShaderModule();
+	entry: ShaderEntry = new ShaderEntry();
+	ioNames: string[] = [];
+	structNames: string[] = [];
+	structFields: string[][] = [];
+	constantNames: string[] = [];
+	functionNames: string[] = [];
+	paramNames: string[][] = [];
+	localNames: string[][] = [];
+	workgroupNames: string[] = [];
+	exchangeNames: string[] = ["", ""];
+	exchangeMakers: string[] = ["", ""];
+	splits: ShaderType[] = [];
+	splitStructs: string[] = [];
+	splitHelpers: string[] = [];
+	fn: int32 = -1;
+	samplerless: boolean = false;
+}
+
 function broken(message: string): never {
 	throw new Error("printGlsl450: " + message);
 }
 
-function splitAt(p: Glsl, t: ShaderType): int32 {
+function splitAt(this p: Glsl450, t: ShaderType): int32 {
 	const at = p.splits.findIndex((s) => sameShaderType(s, t)) as int32;
 	if (at < 0) { broken("no struct is declared for a " + t.kind.toString()); }
 	return at;
 }
 
-function typeName(p: Glsl, t: ShaderType): string {
+function typeName(this p: Glsl450, t: ShaderType): string {
 	return match (t.kind) {
 		ShaderTypeKind.Scalar => scalarName(t.scalar),
 		ShaderTypeKind.Vector => vectorPrefix(t.scalar) + "vec" + String(t.rows),
 		ShaderTypeKind.Matrix => t.columns == t.rows ? "mat" + String(t.columns) :
 			"mat" + String(t.columns) + "x" + String(t.rows),
-		ShaderTypeKind.Array => typeName(p, t.element[0]) + "[" + String(t.length) + "]",
+		ShaderTypeKind.Array => p.typeName(t.element[0]) + "[" + String(t.length) + "]",
 		ShaderTypeKind.Struct => p.structNames[t.structIndex],
 		ShaderTypeKind.Atomic => scalarName(t.scalar),
 		ShaderTypeKind.ExchangeResult => p.exchangeNames[exchangeSlot(t.scalar)],
-		ShaderTypeKind.ModfResult | ShaderTypeKind.FrexpResult => p.splitStructs[splitAt(p, t)],
+		ShaderTypeKind.ModfResult | ShaderTypeKind.FrexpResult => p.splitStructs[p.splitAt(t)],
 		_ => { broken("a " + t.kind.toString() + " is no GLSL value type"); },
 	};
 }
@@ -189,63 +191,11 @@ function columnName(member: string, column: int32): string {
 	return member + "_col" + String(column);
 }
 
-function blockMemberText(p: Glsl, e: ShaderExpr): string {
-	const owner = p.module.structs[p.module.resources[e.index].type.structIndex];
-	const name = owner.members[e.member].name;
-	if (!isTwoRowMatrix(e.type)) { return name; }
-	let columns: string[] = [];
-	for (let c: int32 = 0; c < e.type.columns; c++) { columns.push(columnName(name, c)); }
-	return typeName(p, e.type) + "(" + columns.join(", ") + ")";
-}
-
-function blockMemberDeclarations(p: Glsl, f: ShaderField): string {
-	if (!isTwoRowMatrix(f.type)) { return "    " + declared(p, f.type, f.name) + ";\n"; }
-	let text = "";
-	for (let c: int32 = 0; c < f.type.columns; c++) {
-		text += "    vec2 " + columnName(f.name, c) + ";\n";
-	}
-	return text;
-}
-
-function splitField(e: ShaderExpr): boolean {
-	const kind = e.operands[0].type.kind;
-	return kind == ShaderTypeKind.ModfResult || kind == ShaderTypeKind.FrexpResult;
-}
-
-function atomicText(e: ShaderExpr, args: string[]): string {
-	const unsigned = e.operands[0].type.scalar == ScalarKind.U32;
-	const rest = match (e.intrinsic) {
-		Intrinsic.AtomicLoad => unsigned ? "0u" : "0",
-		Intrinsic.AtomicSub => "-(" + args[1] + ")",
-		Intrinsic.AtomicStore | Intrinsic.AtomicAdd | Intrinsic.AtomicMax | Intrinsic.AtomicMin |
-			Intrinsic.AtomicAnd | Intrinsic.AtomicOr | Intrinsic.AtomicXor |
-			Intrinsic.AtomicExchange =>
-			args.slice(1).join(", "),
-		_ => { broken(e.intrinsic.toString() + " is no GLSL atomic expression"); },
-	};
-	return glslAtomicName(e.intrinsic) + "(" + args[0] + ", " + rest + ")";
-}
-
-function exchangeLet(p: Glsl, s: ShaderStmt, indent: string): string {
-	const name = p.localNames[p.fn][s.local];
-	const slot = exchangeSlot(s.expr.operands[0].type.scalar);
-	const args = s.expr.operands.map((a) => expr(p, a));
-	return indent + p.exchangeNames[slot] + " " + name + " = " + p.exchangeNames[slot] + "(" +
-		value(p, s.expr.operands[1]) + ", false);\n" + indent + name + " = " +
-		p.exchangeMakers[slot] + "(" + name + ".old_value, atomicCompSwap(" + args[0] + ", " +
-		name + ".old_value, " + args[2] + "));\n";
-}
-
-function declared(p: Glsl, t: ShaderType, name: string): string {
+function declared(this p: Glsl450, t: ShaderType, name: string): string {
 	if (t.kind == ShaderTypeKind.Array) {
-		return typeName(p, t.element[0]) + " " + name + "[" + String(t.length) + "]";
+		return p.typeName(t.element[0]) + " " + name + "[" + String(t.length) + "]";
 	}
-	return typeName(p, t) + " " + name;
-}
-
-function isVarying(io: ShaderIo): boolean {
-	return io.builtin == Builtin.None && (io.stage == ShaderStage.Vertex ?
-		io.direction == IoDirection.Out : io.direction == IoDirection.In);
+	return p.typeName(t) + " " + name;
 }
 
 function builtinName(io: ShaderIo): string {
@@ -271,194 +221,9 @@ function builtinName(io: ShaderIo): string {
 	};
 }
 
-function ioName(p: Glsl, index: int32): string {
+function ioName(this p: Glsl450, index: int32): string {
 	const io = p.module.ios[index];
 	return io.builtin == Builtin.None ? p.ioNames[index] : builtinName(io);
-}
-
-function integerText(value: float64): string {
-	return String(value as int64);
-}
-
-function literalText(e: ShaderExpr): string {
-	if (e.type.scalar == ScalarKind.Bool) { return e.value != 0.0 ? "true" : "false"; }
-	if (e.type.scalar != ScalarKind.F32) { return integerText(e.value); }
-	const text = String(e.value);
-	return text.indexOf(".") >= 0 || text.indexOf("e") >= 0 ? text : text + ".0";
-}
-
-function isIntegerScalar(t: ShaderType): boolean {
-	return t.kind == ShaderTypeKind.Scalar &&
-		(t.scalar == ScalarKind.I32 || t.scalar == ScalarKind.U32);
-}
-
-function value(p: Glsl, e: ShaderExpr): string {
-	if (e.kind == ExprKind.Binary) {
-		const left = e.operands[0];
-		const right = e.operands[1];
-		if (e.binary == BinaryOp.Mod && !isIntegerScalar(left.type)) {
-			const leftText = expr(p, left);
-			const rightText = expr(p, right);
-			return leftText + " - " + rightText + " * trunc(" + leftText + " / " + rightText +
-				")";
-		}
-		return expr(p, left) + " " + binaryOperator(e.binary) + " " + expr(p, right);
-	}
-	if (e.kind == ExprKind.Unary) {
-		const operand = e.operands[0];
-		if (e.unary == UnaryOp.Not && operand.type.kind == ShaderTypeKind.Vector &&
-			operand.type.scalar == ScalarKind.Bool) {
-			return "not(" + expr(p, operand) + ")";
-		}
-		const op = e.unary == UnaryOp.Negate ? "-" :
-			operand.type.scalar == ScalarKind.Bool ? "!" : "~";
-		return op +
-			(operand.kind == ExprKind.Unary ? "(" + value(p, operand) + ")" : expr(p, operand));
-	}
-	if (e.kind == ExprKind.Conditional) {
-		return expr(p, e.operands[0]) + " ? " + expr(p, e.operands[1]) + " : " +
-			expr(p, e.operands[2]);
-	}
-	return expr(p, e);
-}
-
-function listed(p: Glsl, args: ShaderExpr[]): string {
-	return "(" + args.map((a) => expr(p, a)).join(", ") + ")";
-}
-
-const COMPONENTS = "xyzw";
-const COLOUR_COMPONENTS = "rgba";
-
-function swizzle(e: ShaderExpr): string {
-	const letters = e.rgba ? COLOUR_COMPONENTS : COMPONENTS;
-	let text = "";
-	for (const c of e.components) { text += letters.slice(c, c + 1); }
-	return text;
-}
-
-function expr(p: Glsl, e: ShaderExpr): string {
-	const m = p.module;
-	return match (e.kind) {
-		ExprKind.Literal => literalText(e),
-		ExprKind.Unary => e.unary == UnaryOp.Negate && e.operands[0].kind == ExprKind.Literal ?
-			"-" + literalText(e.operands[0]) : "(" + value(p, e) + ")",
-		ExprKind.Binary | ExprKind.Conditional => "(" + value(p, e) + ")",
-		ExprKind.Local => p.localNames[p.fn][e.index],
-		ExprKind.Param => p.paramNames[p.fn][e.index],
-		ExprKind.Constant => p.constantNames[e.index],
-		ExprKind.Io => ioName(p, e.index),
-		ExprKind.Resource => m.resources[e.index].name,
-		ExprKind.Workgroup => p.workgroupNames[e.index],
-		ExprKind.Private => {
-			broken("private variable '" + m.privates[e.index].name + "' has no GLSL 450 form");
-		},
-		ExprKind.BlockMember => blockMemberText(p, e),
-		ExprKind.Call => p.functionNames[e.index] + listed(p, e.operands),
-		ExprKind.Intrinsic => intrinsic(p, e),
-		ExprKind.Construct => typeName(p, e.type) + listed(p, e.operands),
-		ExprKind.Convert => e.type.kind == ShaderTypeKind.Scalar &&
-			e.type.scalar == ScalarKind.U32 && e.operands[0].kind == ExprKind.Literal ?
-			integerText(e.operands[0].value) + "u" :
-			typeName(p, e.type) + "(" + value(p, e.operands[0]) + ")",
-		ExprKind.Field => splitField(e) ?
-			expr(p, e.operands[0]) + "." + splitMember(e.operands[0].type, e.index) :
-			e.operands[0].type.kind == ShaderTypeKind.ExchangeResult ?
-			expr(p, e.operands[0]) + (e.index == 0 ? ".old_value" : ".exchanged") :
-			expr(p, e.operands[0]) + "." + p.structFields[e.operands[0].type.structIndex][e.index],
-		ExprKind.Swizzle => expr(p, e.operands[0]) + "." + swizzle(e),
-		ExprKind.Index => expr(p, e.operands[0]) + "[" + value(p, e.operands[1]) + "]",
-	};
-}
-
-function intrinsicName(op: Intrinsic): string {
-	return match (op) {
-		Intrinsic.Saturate => "clamp",
-		Intrinsic.Inverse => "inverse",
-		Intrinsic.UpperLeft3x3 => "mat3",
-		Intrinsic.Select => "mix",
-		Intrinsic.TextureSample => "texture",
-		Intrinsic.TextureLoad => "texelFetch",
-		Intrinsic.TextureStore => "imageStore",
-		Intrinsic.TextureDimensions => "textureSize",
-		Intrinsic.TextureNumSamples => "textureSamples",
-		Intrinsic.TextureSampleCompare => "texture",
-		Intrinsic.TextureSampleCompareLevel | Intrinsic.TextureSampleLevel => "textureLod",
-		Intrinsic.TextureSampleBias => "texture",
-		Intrinsic.TextureSampleGrad => "textureGrad",
-		Intrinsic.WorkgroupBarrier | Intrinsic.StorageBarrier => "barrier",
-		Intrinsic.AtomicLoad | Intrinsic.AtomicStore | Intrinsic.AtomicAdd | Intrinsic.AtomicSub |
-			Intrinsic.AtomicMax | Intrinsic.AtomicMin | Intrinsic.AtomicAnd | Intrinsic.AtomicOr |
-			Intrinsic.AtomicXor | Intrinsic.AtomicExchange |
-			Intrinsic.AtomicCompareExchangeWeak => glslAtomicName(op),
-		_ => glslMathName(op),
-	};
-}
-
-function callsFunction(e: ShaderExpr): boolean {
-	return e.kind == ExprKind.Call || e.operands.some((o) => callsFunction(o));
-}
-
-function bitsText(p: Glsl, e: ShaderExpr, args: string[]): string {
-	const at = repeatedBitsOperand(e.intrinsic);
-	if (at >= 0 && callsFunction(e.operands[at])) {
-		broken(e.intrinsic.toString() +
-			" prints its offset twice, and the offset calls a function");
-	}
-	return glslBits(e.intrinsic, args, typeName(p, e.type), e.type.scalar == ScalarKind.U32);
-}
-
-function intrinsic(p: Glsl, e: ShaderExpr): string {
-	const args = e.operands.map((a) => expr(p, a));
-	const all = "(" + args.join(", ") + ")";
-	const texture = e.operands.length > 0 ? e.operands[0].type : new ShaderType();
-	const layered = texture.kind == ShaderTypeKind.Texture && isArrayTexture(texture);
-	const cube = texture.kind == ShaderTypeKind.Texture &&
-		(texture.shape == TextureShape.Cube || texture.shape == TextureShape.DepthCube);
-	const isTexture = texture.kind == ShaderTypeKind.Texture;
-	const shape = isTexture && texture.scalar == ScalarKind.U32 ? "usampler2D(" :
-		isTexture && texture.scalar == ScalarKind.I32 ? "isampler2D(" :
-		isTexture && texture.shape == TextureShape.D3 ? "sampler3D(" :
-		isTexture && texture.shape == TextureShape.D1 ? "sampler1D(" :
-		layered ? "sampler2DArray(" : cube ? "samplerCube(" : "sampler2D(";
-	const sampled = args.length >= 2 ? shape + args[0] + ", " + args[1] + ")" : "";
-	return match (e.intrinsic) {
-		Intrinsic.CountOneBits | Intrinsic.FirstLeadingBit | Intrinsic.FirstTrailingBit |
-			Intrinsic.CountLeadingZeros | Intrinsic.CountTrailingZeros | Intrinsic.ExtractBits |
-			Intrinsic.InsertBits => bitsText(p, e, args),
-		Intrinsic.Bitcast => glslBitcast(e.operands[0].type.scalar, e.type.scalar,
-			typeName(p, e.type), args[0]),
-		Intrinsic.Saturate => "clamp(" + args[0] + ", 0.0, 1.0)",
-		Intrinsic.Modf | Intrinsic.Frexp => p.splitHelpers[splitAt(p, e.type)] + all,
-		Intrinsic.Select => e.operands[2].type.kind == ShaderTypeKind.Vector ? "mix" + all :
-			"(" + args[2] + " ? " + args[1] + " : " + args[0] + ")",
-		Intrinsic.TextureDimensions | Intrinsic.TextureLoad | Intrinsic.TextureNumSamples |
-			Intrinsic.TextureNumLevels | Intrinsic.TextureNumLayers =>
-			fetched(p, e, args),
-		Intrinsic.TextureStore => "imageStore(" + args[0] + ", " + imageAt(e, args) + ", " +
-			args[args.length - 1] + ")",
-		Intrinsic.TextureSample => "texture" + offsetSuffix(e) + "(" + sampled + ", " +
-			(layered ? "vec3(" + args[2] + ", float(" + args[3] + "))" : args[2]) +
-			offsetTail(e, args) + ")",
-		Intrinsic.TextureSampleCompare | Intrinsic.TextureSampleCompareLevel => compared(e, args),
-		Intrinsic.TextureSampleLevel | Intrinsic.TextureSampleBias | Intrinsic.TextureSampleGrad =>
-			intrinsicName(e.intrinsic) + offsetSuffix(e) + "(" + sampled + ", " + (layered ?
-				"vec3(" + args[2] + ", float(" + args[3] + "))" : args[2]) + ", " +
-				explicitTail(e, args, layered ? 4 : 3) + ")" +
-				(isDepthShape(texture.shape) ? ".x" : ""),
-		// A compute barrier() carries workgroup-memory semantics, while the OpMemoryBarrier
-		// of memoryBarrierShared() is refused by a WGSL reader (measured).
-		Intrinsic.WorkgroupBarrier => "barrier()",
-		Intrinsic.StorageBarrier => "memoryBarrierBuffer(); barrier()",
-		Intrinsic.TextureBarrier => "memoryBarrierImage(); barrier()",
-		Intrinsic.WorkgroupUniformLoad => args[0],
-		Intrinsic.ArrayLength => e.type.scalar == ScalarKind.I32 ? args[0] + ".length()" :
-			typeName(p, e.type) + "(" + args[0] + ".length())",
-		Intrinsic.AtomicCompareExchangeWeak => {
-			broken("AtomicCompareExchangeWeak outside a local's initializer or a statement of " +
-				"its own: atomicCompSwap returns only the old value");
-		},
-		_ => isAtomic(e.intrinsic) ? atomicText(e, args) : intrinsicName(e.intrinsic) + all,
-	};
 }
 
 function offsetSuffix(e: ShaderExpr): string {
@@ -482,7 +247,33 @@ function explicitTail(e: ShaderExpr, args: string[], from: int32): string {
 	return e.intrinsic == Intrinsic.TextureSampleBias ? offset + ", " + rest : rest + ", " + offset;
 }
 
-function fetched(p: Glsl, e: ShaderExpr, all: string[]): string {
+function combinedSampler(t: ShaderType, args: string[]): string {
+	const shape = t.scalar == ScalarKind.U32 ? "usampler2D(" :
+		t.scalar == ScalarKind.I32 ? "isampler2D(" :
+		t.shape == TextureShape.D3 ? "sampler3D(" :
+		t.shape == TextureShape.D1 ? "sampler1D(" :
+		isArrayTexture(t) ? "sampler2DArray(" :
+		t.shape == TextureShape.Cube || t.shape == TextureShape.DepthCube ? "samplerCube(" :
+		"sampler2D(";
+	return shape + args[0] + ", " + args[1] + ")";
+}
+
+function sampled(e: ShaderExpr, args: string[], name: string): string {
+	const texture = e.operands[0].type;
+	const layered = isArrayTexture(texture);
+	const at = layered ? "vec3(" + args[2] + ", float(" + args[3] + "))" : args[2];
+	const call = name + offsetSuffix(e) + "(" + combinedSampler(texture, args) + ", " + at;
+	if (e.intrinsic == Intrinsic.TextureSample) { return call + offsetTail(e, args) + ")"; }
+	return call + ", " + explicitTail(e, args, layered ? 4 : 3) + ")" +
+		(isDepthShape(texture.shape) ? ".x" : "");
+}
+
+function imageAt(e: ShaderExpr, args: string[]): string {
+	return e.operands[0].type.shape == TextureShape.D2Array ?
+		"ivec3(" + args[1] + ", " + args[2] + ")" : args[1];
+}
+
+function fetched(this p: Glsl450, e: ShaderExpr, all: string[]): string {
 	const args = all.filter((_, i) => e.operands[i].type.kind != ShaderTypeKind.Sampler);
 	const texture = e.operands[0].type;
 	if (texture.kind == ShaderTypeKind.StorageTexture) {
@@ -507,11 +298,6 @@ function fetched(p: Glsl, e: ShaderExpr, all: string[]): string {
 	return texture.shape == TextureShape.D2Array ?
 		"texelFetch(" + args[0] + ", ivec3(" + args[1] + ", " + args[2] + "), " + args[3] + ")" :
 		"texelFetch(" + args[0] + ", " + args[1] + ", " + args[2] + ")";
-}
-
-function imageAt(e: ShaderExpr, args: string[]): string {
-	return e.operands[0].type.shape == TextureShape.D2Array ?
-		"ivec3(" + args[1] + ", " + args[2] + ")" : args[1];
 }
 
 function imageName(t: ShaderType): string {
@@ -550,103 +336,295 @@ function compared(e: ShaderExpr, args: string[]): string {
 	};
 }
 
-function simple(p: Glsl, s: ShaderStmt): string {
-	if (s.kind == StmtKind.Let) {
-		const local = p.module.functions[p.fn].locals[s.local];
-		return typeName(p, local.type) + " " + p.localNames[p.fn][s.local] + " = " +
-			value(p, s.expr);
+function blockMemberText(this p: Glsl450, e: ShaderExpr): string {
+	const owner = p.module.structs[p.module.resources[e.index].type.structIndex];
+	const name = owner.members[e.member].name;
+	if (!isTwoRowMatrix(e.type)) { return name; }
+	let columns: string[] = [];
+	for (let c: int32 = 0; c < e.type.columns; c++) { columns.push(columnName(name, c)); }
+	return p.typeName(e.type) + "(" + columns.join(", ") + ")";
+}
+
+function splitField(e: ShaderExpr): boolean {
+	const kind = e.operands[0].type.kind;
+	return kind == ShaderTypeKind.ModfResult || kind == ShaderTypeKind.FrexpResult;
+}
+
+function atomicText(e: ShaderExpr, args: string[]): string {
+	const unsigned = e.operands[0].type.scalar == ScalarKind.U32;
+	const rest = match (e.intrinsic) {
+		Intrinsic.AtomicLoad => unsigned ? "0u" : "0",
+		Intrinsic.AtomicSub => "-(" + args[1] + ")",
+		Intrinsic.AtomicStore | Intrinsic.AtomicAdd | Intrinsic.AtomicMax | Intrinsic.AtomicMin |
+			Intrinsic.AtomicAnd | Intrinsic.AtomicOr | Intrinsic.AtomicXor |
+			Intrinsic.AtomicExchange =>
+			args.slice(1).join(", "),
+		_ => { broken(e.intrinsic.toString() + " is no GLSL atomic expression"); },
+	};
+	return glslAtomicName(e.intrinsic) + "(" + args[0] + ", " + rest + ")";
+}
+
+function integerText(value: float64): string {
+	return String(value as int64);
+}
+
+function literalText(e: ShaderExpr): string {
+	if (e.type.scalar == ScalarKind.Bool) { return e.value != 0.0 ? "true" : "false"; }
+	if (e.type.scalar != ScalarKind.F32) { return integerText(e.value); }
+	const text = String(e.value);
+	return text.indexOf(".") >= 0 || text.indexOf("e") >= 0 ? text : text + ".0";
+}
+
+function isIntegerScalar(t: ShaderType): boolean {
+	return t.kind == ShaderTypeKind.Scalar &&
+		(t.scalar == ScalarKind.I32 || t.scalar == ScalarKind.U32);
+}
+
+function value(this p: Glsl450, e: ShaderExpr): string {
+	if (e.kind == ExprKind.Binary) {
+		const left = e.operands[0];
+		const right = e.operands[1];
+		if (e.binary == BinaryOp.Mod && !isIntegerScalar(left.type)) {
+			const leftText = p.expr(left);
+			const rightText = p.expr(right);
+			return leftText + " - " + rightText + " * trunc(" + leftText + " / " + rightText +
+				")";
+		}
+		return p.expr(left) + " " + binaryOperator(e.binary) + " " + p.expr(right);
 	}
-	if (s.kind == StmtKind.Call) { return expr(p, s.expr); }
-	const target = expr(p, s.target);
-	return match (s.assign) {
-		AssignOp.Increment => target + "++",
-		AssignOp.Decrement => target + "--",
-		_ => target + " " + match (s.assign) {
-			AssignOp.Add => "+=",
-			AssignOp.Sub => "-=",
-			AssignOp.Mul => "*=",
-			AssignOp.Div => "/=",
-			AssignOp.Mod => "%=",
-			AssignOp.Set => "=",
-			_ => { broken(s.assign.toString() + " is no compound assignment"); },
-		} + " " + (s.target.kind == ExprKind.Io ? expr(p, s.expr) : value(p, s.expr)),
+	if (e.kind == ExprKind.Unary) {
+		const operand = e.operands[0];
+		if (e.unary == UnaryOp.Not && operand.type.kind == ShaderTypeKind.Vector &&
+			operand.type.scalar == ScalarKind.Bool) {
+			return "not(" + p.expr(operand) + ")";
+		}
+		const op = e.unary == UnaryOp.Negate ? "-" :
+			operand.type.scalar == ScalarKind.Bool ? "!" : "~";
+		return op +
+			(operand.kind == ExprKind.Unary ? "(" + p.value(operand) + ")" : p.expr(operand));
+	}
+	if (e.kind == ExprKind.Conditional) {
+		return p.expr(e.operands[0]) + " ? " + p.expr(e.operands[1]) + " : " +
+			p.expr(e.operands[2]);
+	}
+	return p.expr(e);
+}
+
+function listed(this p: Glsl450, args: ShaderExpr[]): string {
+	return "(" + args.map((a) => p.expr(a)).join(", ") + ")";
+}
+
+function swizzle(e: ShaderExpr): string {
+	const letters = e.rgba ? "rgba" : "xyzw";
+	let text = "";
+	for (const c of e.components) { text += letters.slice(c, c + 1); }
+	return text;
+}
+
+function expr(this p: Glsl450, e: ShaderExpr): string {
+	const m = p.module;
+	return match (e.kind) {
+		ExprKind.Literal => literalText(e),
+		ExprKind.Unary => e.unary == UnaryOp.Negate && e.operands[0].kind == ExprKind.Literal ?
+			"-" + literalText(e.operands[0]) : "(" + p.value(e) + ")",
+		ExprKind.Binary | ExprKind.Conditional => "(" + p.value(e) + ")",
+		ExprKind.Local => p.localNames[p.fn][e.index],
+		ExprKind.Param => p.paramNames[p.fn][e.index],
+		ExprKind.Constant => p.constantNames[e.index],
+		ExprKind.Io => p.ioName(e.index),
+		ExprKind.Resource => m.resources[e.index].name,
+		ExprKind.Workgroup => p.workgroupNames[e.index],
+		ExprKind.Private => {
+			broken("private variable '" + m.privates[e.index].name + "' has no GLSL 450 form");
+		},
+		ExprKind.BlockMember => p.blockMemberText(e),
+		ExprKind.Call => p.functionNames[e.index] + p.listed(e.operands),
+		ExprKind.Intrinsic => p.intrinsic(e),
+		ExprKind.Construct => p.typeName(e.type) + p.listed(e.operands),
+		ExprKind.Convert => e.type.kind == ShaderTypeKind.Scalar &&
+			e.type.scalar == ScalarKind.U32 && e.operands[0].kind == ExprKind.Literal ?
+			integerText(e.operands[0].value) + "u" :
+			p.typeName(e.type) + "(" + p.value(e.operands[0]) + ")",
+		ExprKind.Field => splitField(e) ?
+			p.expr(e.operands[0]) + "." + splitMember(e.operands[0].type, e.index) :
+			e.operands[0].type.kind == ShaderTypeKind.ExchangeResult ?
+			p.expr(e.operands[0]) + (e.index == 0 ? ".old_value" : ".exchanged") :
+			p.expr(e.operands[0]) + "." + p.structFields[e.operands[0].type.structIndex][e.index],
+		ExprKind.Swizzle => p.expr(e.operands[0]) + "." + swizzle(e),
+		ExprKind.Index => p.expr(e.operands[0]) + "[" + p.value(e.operands[1]) + "]",
 	};
 }
 
-function statements(p: Glsl, list: ShaderStmt[], indent: string): string {
-	let out = "";
-	for (const s of list) { out += stmt(p, s, indent); }
-	return out;
+function intrinsicName(op: Intrinsic): string {
+	return match (op) {
+		Intrinsic.Saturate => "clamp",
+		Intrinsic.Inverse => "inverse",
+		Intrinsic.UpperLeft3x3 => "mat3",
+		Intrinsic.Select => "mix",
+		Intrinsic.TextureSample => "texture",
+		Intrinsic.TextureLoad => "texelFetch",
+		Intrinsic.TextureStore => "imageStore",
+		Intrinsic.TextureDimensions => "textureSize",
+		Intrinsic.TextureNumSamples => "textureSamples",
+		Intrinsic.TextureSampleCompare => "texture",
+		Intrinsic.TextureSampleCompareLevel | Intrinsic.TextureSampleLevel => "textureLod",
+		Intrinsic.TextureSampleBias => "texture",
+		Intrinsic.TextureSampleGrad => "textureGrad",
+		Intrinsic.WorkgroupBarrier | Intrinsic.StorageBarrier => "barrier",
+		Intrinsic.AtomicLoad | Intrinsic.AtomicStore | Intrinsic.AtomicAdd | Intrinsic.AtomicSub |
+			Intrinsic.AtomicMax | Intrinsic.AtomicMin | Intrinsic.AtomicAnd | Intrinsic.AtomicOr |
+			Intrinsic.AtomicXor | Intrinsic.AtomicExchange |
+			Intrinsic.AtomicCompareExchangeWeak => glslAtomicName(op),
+		_ => glslMathName(op),
+	};
 }
 
-function branches(p: Glsl, s: ShaderStmt, indent: string): string {
+function callsFunction(e: ShaderExpr): boolean {
+	return e.kind == ExprKind.Call || e.operands.some((o) => callsFunction(o));
+}
+
+function bitsText(this p: Glsl450, e: ShaderExpr, args: string[]): string {
+	const at = repeatedBitsOperand(e.intrinsic);
+	if (at >= 0 && callsFunction(e.operands[at])) {
+		broken(e.intrinsic.toString() +
+			" prints its offset twice, and the offset calls a function");
+	}
+	return glslBits(e.intrinsic, args, p.typeName(e.type), e.type.scalar == ScalarKind.U32);
+}
+
+function intrinsic(this p: Glsl450, e: ShaderExpr): string {
+	const args = e.operands.map((a) => p.expr(a));
+	const all = "(" + args.join(", ") + ")";
+	return match (e.intrinsic) {
+		Intrinsic.CountOneBits | Intrinsic.FirstLeadingBit | Intrinsic.FirstTrailingBit |
+			Intrinsic.CountLeadingZeros | Intrinsic.CountTrailingZeros | Intrinsic.ExtractBits |
+			Intrinsic.InsertBits => p.bitsText(e, args),
+		Intrinsic.Bitcast => glslBitcast(e.operands[0].type.scalar, e.type.scalar,
+			p.typeName(e.type), args[0]),
+		Intrinsic.Saturate => "clamp(" + args[0] + ", 0.0, 1.0)",
+		Intrinsic.Modf | Intrinsic.Frexp => p.splitHelpers[p.splitAt(e.type)] + all,
+		Intrinsic.Select => e.operands[2].type.kind == ShaderTypeKind.Vector ? "mix" + all :
+			"(" + args[2] + " ? " + args[1] + " : " + args[0] + ")",
+		Intrinsic.TextureDimensions | Intrinsic.TextureLoad | Intrinsic.TextureNumSamples |
+			Intrinsic.TextureNumLevels | Intrinsic.TextureNumLayers => p.fetched(e, args),
+		Intrinsic.TextureStore => "imageStore(" + args[0] + ", " + imageAt(e, args) + ", " +
+			args[args.length - 1] + ")",
+		Intrinsic.TextureSampleCompare | Intrinsic.TextureSampleCompareLevel => compared(e, args),
+		Intrinsic.TextureSample | Intrinsic.TextureSampleLevel | Intrinsic.TextureSampleBias |
+			Intrinsic.TextureSampleGrad => sampled(e, args, intrinsicName(e.intrinsic)),
+		// A compute barrier() carries workgroup-memory semantics, while the OpMemoryBarrier
+		// of memoryBarrierShared() is refused by a WGSL reader (measured).
+		Intrinsic.WorkgroupBarrier => "barrier()",
+		Intrinsic.StorageBarrier => "memoryBarrierBuffer(); barrier()",
+		Intrinsic.TextureBarrier => "memoryBarrierImage(); barrier()",
+		Intrinsic.WorkgroupUniformLoad => args[0],
+		Intrinsic.ArrayLength => e.type.scalar == ScalarKind.I32 ? args[0] + ".length()" :
+			p.typeName(e.type) + "(" + args[0] + ".length())",
+		Intrinsic.AtomicCompareExchangeWeak => {
+			broken("AtomicCompareExchangeWeak outside a local's initializer or a statement of " +
+				"its own: atomicCompSwap returns only the old value");
+		},
+		_ => isAtomic(e.intrinsic) ? atomicText(e, args) : intrinsicName(e.intrinsic) + all,
+	};
+}
+
+function exchangeLet(this p: Glsl450, s: ShaderStmt, indent: string): string {
+	const name = p.localNames[p.fn][s.local];
+	const slot = exchangeSlot(s.expr.operands[0].type.scalar);
+	const args = s.expr.operands.map((a) => p.expr(a));
+	return indent + p.exchangeNames[slot] + " " + name + " = " + p.exchangeNames[slot] + "(" +
+		p.value(s.expr.operands[1]) + ", false);\n" + indent + name + " = " +
+		p.exchangeMakers[slot] + "(" + name + ".old_value, atomicCompSwap(" + args[0] + ", " +
+		name + ".old_value, " + args[2] + "));\n";
+}
+
+function simple(this p: Glsl450, s: ShaderStmt): string {
+	if (s.kind == StmtKind.Let) {
+		const local = p.module.functions[p.fn].locals[s.local];
+		return p.typeName(local.type) + " " + p.localNames[p.fn][s.local] + " = " +
+			p.value(s.expr);
+	}
+	if (s.kind == StmtKind.Call) { return p.expr(s.expr); }
+	const target = p.expr(s.target);
+	if (s.assign == AssignOp.Increment || s.assign == AssignOp.Decrement) {
+		return target + assignOperator(s.assign);
+	}
+	return target + " " + assignOperator(s.assign) + " " +
+		(s.target.kind == ExprKind.Io ? p.expr(s.expr) : p.value(s.expr));
+}
+
+function statements(this p: Glsl450, list: ShaderStmt[], indent: string): string {
+	return list.map((s) => p.stmt(s, indent)).join("");
+}
+
+function branches(this p: Glsl450, s: ShaderStmt, indent: string): string {
 	const inner = indent + "    ";
-	const out = "if (" + value(p, s.expr) + ") {\n" + statements(p, s.body, inner) + indent + "}";
+	const out = "if (" + p.value(s.expr) + ") {\n" + p.statements(s.body, inner) + indent + "}";
 	const other = s.otherwise;
 	if (other.length == 0) { return out; }
 	if (other.length == 1 && other[0].kind == StmtKind.If) {
-		return out + " else " + branches(p, other[0], indent);
+		return out + " else " + p.branches(other[0], indent);
 	}
 	const list = other.length == 1 && other[0].kind == StmtKind.Block ? other[0].body : other;
-	return out + " else {\n" + statements(p, list, inner) + indent + "}";
+	return out + " else {\n" + p.statements(list, inner) + indent + "}";
 }
 
-function caseText(p: Glsl, labels: string[], body: ShaderStmt[], indent: string): string {
+function caseText(this p: Glsl450, labels: string[], body: ShaderStmt[], indent: string): string {
 	const inner = indent + "    ";
-	let text = indent + labels.join(" ") + " {\n" + statements(p, body, inner);
+	let text = indent + labels.join(" ") + " {\n" + p.statements(body, inner);
 	const last = body.length > 0 ? body[body.length - 1].kind : StmtKind.Block;
 	if (last != StmtKind.Return && last != StmtKind.Continue) { text += inner + "break;\n"; }
 	return text + indent + "}\n";
 }
 
-function switchText(p: Glsl, s: ShaderStmt, indent: string): string {
-	let text = indent + "switch (" + value(p, s.expr) + ") {\n";
+function switchText(this p: Glsl450, s: ShaderStmt, indent: string): string {
+	let text = indent + "switch (" + p.value(s.expr) + ") {\n";
 	for (const arm of s.cases) {
 		let labels: string[] = arm.isDefault ? ["default:"] : [];
-		for (const label of arm.labels) { labels.push("case " + value(p, label) + ":"); }
-		text += caseText(p, labels, arm.body, indent + "    ");
+		for (const label of arm.labels) { labels.push("case " + p.value(label) + ":"); }
+		text += p.caseText(labels, arm.body, indent + "    ");
 	}
 	return text + indent + "}\n";
 }
 
-function outputName(p: Glsl): string {
+function outputName(this p: Glsl450): string {
 	for (let i = 0; i < p.module.ios.length; i++) {
 		const io = p.module.ios[i];
-		if (io.stage == p.entry.stage && io.direction == IoDirection.Out) { return ioName(p, i); }
+		if (io.stage == p.entry.stage && io.direction == IoDirection.Out) { return p.ioName(i); }
 	}
 	broken("the entry returns a value and has no output");
 }
 
-function stmt(p: Glsl, s: ShaderStmt, indent: string): string {
+function stmt(this p: Glsl450, s: ShaderStmt, indent: string): string {
 	const inner = indent + "    ";
 	const exchange = s.expr.kind == ExprKind.Intrinsic &&
 		s.expr.intrinsic == Intrinsic.AtomicCompareExchangeWeak;
 	if (s.kind == StmtKind.Let && isUniformLoad(s.expr)) {
-		return indent + "barrier();\n" + indent + simple(p, s) + ";\n" + indent + "barrier();\n";
+		return indent + "barrier();\n" + indent + p.simple(s) + ";\n" + indent + "barrier();\n";
 	}
-	if (exchange && s.kind == StmtKind.Let) { return exchangeLet(p, s, indent); }
+	if (exchange && s.kind == StmtKind.Let) { return p.exchangeLet(s, indent); }
 	if (exchange && s.kind == StmtKind.Call) {
-		return indent + atomicText(s.expr, s.expr.operands.map((a) => expr(p, a))) + ";\n";
+		return indent + atomicText(s.expr, s.expr.operands.map((a) => p.expr(a))) + ";\n";
 	}
 	return match (s.kind) {
-		StmtKind.Block => indent + "{\n" + statements(p, s.body, inner) + indent + "}\n",
-		StmtKind.FeatureIf => opening(s.condition) + "\n" + statements(p, s.body, indent) +
-			(s.otherwise.length > 0 ? "#else\n" + statements(p, s.otherwise, indent) : "") +
+		StmtKind.Block => indent + "{\n" + p.statements(s.body, inner) + indent + "}\n",
+		StmtKind.FeatureIf => opening(s.condition) + "\n" + p.statements(s.body, indent) +
+			(s.otherwise.length > 0 ? "#else\n" + p.statements(s.otherwise, indent) : "") +
 			"#endif\n",
-		StmtKind.If => indent + branches(p, s, indent) + "\n",
-		StmtKind.While => indent + "while (" + value(p, s.expr) + ") {\n" +
-			statements(p, s.body, inner) + indent + "}\n",
-		StmtKind.For => indent + "for (" + simple(p, s.init[0]) + "; " + value(p, s.expr) + "; " +
-			simple(p, s.update[0]) + ") {\n" + statements(p, s.body, inner) + indent + "}\n",
-		StmtKind.Switch => switchText(p, s, indent),
+		StmtKind.If => indent + p.branches(s, indent) + "\n",
+		StmtKind.While => indent + "while (" + p.value(s.expr) + ") {\n" +
+			p.statements(s.body, inner) + indent + "}\n",
+		StmtKind.For => indent + "for (" + p.simple(s.init[0]) + "; " + p.value(s.expr) + "; " +
+			p.simple(s.update[0]) + ") {\n" + p.statements(s.body, inner) + indent + "}\n",
+		StmtKind.Switch => p.switchText(s, indent),
 		StmtKind.Break => indent + "break;\n",
 		StmtKind.Continue => indent + "continue;\n",
 		StmtKind.Discard => indent + "discard;\n",
 		StmtKind.Return => p.fn != p.entry.functionIndex ?
-			indent + "return " + value(p, s.expr) + ";\n" :
+			indent + "return " + p.value(s.expr) + ";\n" :
 			s.expr.type.kind == ShaderTypeKind.Void ? indent + "return;\n" :
-			indent + outputName(p) + " = " + value(p, s.expr) + ";\n" + indent + "return;\n",
-		StmtKind.Let | StmtKind.Assign | StmtKind.Call => indent + simple(p, s) + ";\n",
+			indent + p.outputName() + " = " + p.value(s.expr) + ";\n" + indent + "return;\n",
+		StmtKind.Let | StmtKind.Assign | StmtKind.Call => indent + p.simple(s) + ";\n",
 	};
 }
 
@@ -678,13 +656,22 @@ function sampleTag(r: ShaderResource): string {
 		sampleTypeName(r.sampleType) + "\n";
 }
 
-function resourceText(p: Glsl, r: ShaderResource): string {
+function blockMemberDeclarations(this p: Glsl450, f: ShaderField): string {
+	if (!isTwoRowMatrix(f.type)) { return "    " + p.declared(f.type, f.name) + ";\n"; }
+	let text = "";
+	for (let c: int32 = 0; c < f.type.columns; c++) {
+		text += "    vec2 " + columnName(f.name, c) + ";\n";
+	}
+	return text;
+}
+
+function resourceText(this p: Glsl450, r: ShaderResource): string {
 	const at = "layout(binding=" + String(r.binding) + ")";
 	const slot = at + " uniform ";
 	return match (r.kind) {
 		ResourceKind.UniformBlock => slot + r.name + " {\n" +
 			p.module.structs[r.type.structIndex].members.map((f) =>
-				blockMemberDeclarations(p, f)).join("") + "};\n",
+				p.blockMemberDeclarations(f)).join("") + "};\n",
 		ResourceKind.Texture => match (r.type.shape) {
 			TextureShape.D2Array => sampleTag(r) + slot + vectorPrefix(r.type.scalar) +
 				"texture2DArray " + r.name + ";\n",
@@ -704,7 +691,7 @@ function resourceText(p: Glsl, r: ShaderResource): string {
 			r.name + " " + samplerTypeName(r.samplerType) + "\n") + slot + "sampler " + r.name +
 			";\n",
 		ResourceKind.StorageBuffer => at + " " + (r.access == Access.ReadWrite ? "" : "readonly ") +
-			"buffer " + r.name + "Buffer {\n    " + typeName(p, r.type.element[0]) + " " + r.name +
+			"buffer " + r.name + "Buffer {\n    " + p.typeName(r.type.element[0]) + " " + r.name +
 			"[];\n};\n",
 		ResourceKind.StorageTexture => "layout(binding=" + String(r.binding) + ", " +
 			formatName(r.type.format) + ") uniform " + glslAccessWord(r.type.access) +
@@ -712,9 +699,9 @@ function resourceText(p: Glsl, r: ShaderResource): string {
 	};
 }
 
-function ioText(p: Glsl, index: int32): string {
+function ioText(this p: Glsl450, index: int32): string {
 	const io = p.module.ios[index];
-	const spelled = declared(p, io.type, p.ioNames[index]);
+	const spelled = p.declared(io.type, p.ioNames[index]);
 	if (io.direction == IoDirection.Out && io.stage == ShaderStage.Fragment) {
 		return "layout(location=" + String(io.location) + ") out " + spelled + ";\n";
 	}
@@ -722,11 +709,13 @@ function ioText(p: Glsl, index: int32): string {
 		(io.direction == IoDirection.In ? "in " : "out ") + spelled + ";\n";
 }
 
-function nameDeclarations(p: Glsl): void {
+function isVarying(io: ShaderIo): boolean {
+	return io.builtin == Builtin.None && (io.stage == ShaderStage.Vertex ?
+		io.direction == IoDirection.Out : io.direction == IoDirection.In);
+}
+
+function nameGlobals(this p: Glsl450, names: Names): void {
 	const m = p.module;
-	let names = new Names();
-	names.reserved = glslReservedWords();
-	names.values = ["main", "fragColor"];
 	for (const r of m.resources) {
 		names.globals.push(r.name);
 		if (r.kind == ResourceKind.UniformBlock) {
@@ -753,22 +742,15 @@ function nameDeclarations(p: Glsl): void {
 			names.globals.push(p.ioNames[i]);
 		}
 	}
-	for (const s of m.structs) {
-		p.structNames.push("");
-		p.structFields.push([]);
-	}
-	for (const c of m.constants) { p.constantNames.push(""); }
-	for (const w of m.workgroups) { p.workgroupNames.push(""); }
-	for (const f of m.functions) {
-		p.functionNames.push("");
-		p.paramNames.push([]);
-		p.localNames.push([]);
-	}
+}
+
+function nameHelpers(this p: Glsl450, names: Names): void {
+	const m = p.module;
 	for (const f of m.functions) {
 		for (const l of f.locals) {
-			const slot = l.type.kind == ShaderTypeKind.ExchangeResult ?
-				exchangeSlot(l.type.scalar) : -1;
-			if (slot < 0 || p.exchangeNames[slot] != "") { continue; }
+			if (l.type.kind != ShaderTypeKind.ExchangeResult) { continue; }
+			const slot = exchangeSlot(l.type.scalar);
+			if (p.exchangeNames[slot] != "") { continue; }
 			const suffix = slot == 0 ? "I32" : "U32";
 			const scalar = scalarName(l.type.scalar);
 			p.exchangeNames[slot] = nameStruct(names, "AtomicExchange" + suffix);
@@ -776,56 +758,123 @@ function nameDeclarations(p: Glsl): void {
 				"(" + scalar + ", " + scalar + ")");
 		}
 	}
-	for (const t of splitResults(m, m.functions.map((f, i) => i as int32))) {
+	for (const t of splitResults(m, m.functions.map((_f, i) => i as int32))) {
 		const argType = glslSplitTypes(t)[0];
 		p.splits.push(t);
 		p.splitStructs.push(nameStruct(names, splitStructName(t)));
 		p.splitHelpers.push(nameFunction(names, splitHelperName(t), "(" + argType + ")"));
 	}
+}
+
+function nameFunctionParts(this p: Glsl450, names: Names, index: int32): void {
+	const f = p.module.functions[index];
+	if (index == p.entry.functionIndex) {
+		names.params = [];
+		names.locals = [];
+	} else {
+		const types = "(" + f.params.map((a) => p.typeName(a.type)).join(", ") + ")";
+		p.functionNames[index] = nameFunction(names, f.name, types);
+		p.paramNames[index] = f.params.map((a) => nameParam(names, a.name));
+	}
+	p.localNames[index] = f.locals.map((l) => nameLocal(names, l.name));
+}
+
+function nameDeclarations(this p: Glsl450): void {
+	const m = p.module;
+	let names = new Names();
+	names.reserved = glslReservedWords();
+	names.values = ["main", "fragColor"];
+	p.nameGlobals(names);
+	p.structNames = m.structs.map((_s) => "");
+	p.structFields = m.structs.map((_s) => []);
+	p.constantNames = m.constants.map((_c) => "");
+	p.workgroupNames = m.workgroups.map((_w) => "");
+	p.functionNames = m.functions.map((_f) => "");
+	p.paramNames = m.functions.map((_f) => []);
+	p.localNames = m.functions.map((_f) => []);
+	p.nameHelpers(names);
 	for (const d of m.declarations) {
 		const i = d.index;
-		if (d.kind == DeclarationKind.Struct) {
-			const s = m.structs[i];
-			p.structNames[i] = nameStruct(names, s.name);
-			p.structFields[i] = fieldNames(names.reserved, s.members.map((f) => f.name));
-			continue;
+		match (d.kind) {
+			DeclarationKind.Struct => {
+				p.structNames[i] = nameStruct(names, m.structs[i].name);
+				p.structFields[i] = fieldNames(names.reserved,
+					m.structs[i].members.map((f) => f.name));
+			},
+			DeclarationKind.Constant => {
+				p.constantNames[i] = nameConstant(names, m.constants[i].name);
+			},
+			DeclarationKind.Workgroup => {
+				p.workgroupNames[i] = nameConstant(names, m.workgroups[i].name);
+			},
+			DeclarationKind.Function => { p.nameFunctionParts(names, i); },
 		}
-		if (d.kind == DeclarationKind.Constant) {
-			p.constantNames[i] = nameConstant(names, m.constants[i].name);
-			continue;
-		}
-		if (d.kind == DeclarationKind.Workgroup) {
-			p.workgroupNames[i] = nameConstant(names, m.workgroups[i].name);
-			continue;
-		}
-		const f = m.functions[i];
-		if (i == p.entry.functionIndex) {
-			names.params = [];
-			names.locals = [];
-		} else {
-			const types = "(" + f.params.map((a) => typeName(p, a.type)).join(", ") + ")";
-			p.functionNames[i] = nameFunction(names, f.name, types);
-			p.paramNames[i] = f.params.map((a) => nameParam(names, a.name));
-		}
-		p.localNames[i] = f.locals.map((l) => nameLocal(names, l.name));
 	}
 }
 
+function recordText(name: string, members: string[]): string {
+	return "struct " + name + " {\n" + members.map((m) => "    " + m + ";\n").join("") + "};\n";
+}
+
+function structText(this p: Glsl450, index: int32): string {
+	return recordText(p.structNames[index], p.module.structs[index].members.map((f, k) =>
+		p.typeName(f.type) + " " + p.structFields[index][k]));
+}
+
+function exchangeText(this p: Glsl450, slot: int32): string {
+	const name = p.exchangeNames[slot];
+	if (name == "") { return ""; }
+	const scalar = slot == 0 ? "int" : "uint";
+	return recordText(name, [scalar + " old_value", "bool exchanged"]) + name + " " +
+		p.exchangeMakers[slot] + "(" + scalar + " compare, " + scalar + " old) {\n    return " +
+		name + "(old, old == compare);\n}\n";
+}
+
+function splitText(this p: Glsl450, index: int32): string {
+	const t = p.splits[index];
+	const name = p.splitStructs[index];
+	const [argType, otherType] = glslSplitTypes(t);
+	const call = t.kind == ShaderTypeKind.ModfResult ? "modf" : "frexp";
+	return recordText(name, [argType + " " + splitMember(t, 0), otherType + " " +
+		splitMember(t, 1)]) + name + " " + p.splitHelpers[index] + "(" + argType + " arg) {\n    " +
+		otherType + " other;\n    " + argType + " part = " + call + "(arg, other);\n    return " +
+		name + "(part, other);\n}\n";
+}
+
+function interfaceText(this p: Glsl450, direction: IoDirection): string {
+	return p.module.ios.map((io, i) => io.stage == p.entry.stage && io.direction == direction &&
+		io.builtin == Builtin.None ? gated(io.condition, p.ioText(i as int32)) : "").join("");
+}
+
+function functionText(this p: Glsl450, index: int32): string {
+	const f = p.module.functions[index];
+	p.fn = index;
+	const params = f.params.map((a, k) => p.typeName(a.type) + " " + p.paramNames[index][k]);
+	return gated(f.condition, p.typeName(f.result) + " " + p.functionNames[index] + "(" +
+		params.join(", ") + ") {\n" + p.statements(f.body, "    ") + "}\n");
+}
+
+function declarationText(this p: Glsl450, d: ShaderDeclaration): string {
+	const m = p.module;
+	return match (d.kind) {
+		DeclarationKind.Struct => "",
+		DeclarationKind.Constant => "const " + p.typeName(m.constants[d.index].type) + " " +
+			p.constantNames[d.index] + " = " + p.expr(m.constants[d.index].value) + ";\n",
+		DeclarationKind.Workgroup => "shared " + p.typeName(m.workgroups[d.index].type) + " " +
+			p.workgroupNames[d.index] + ";\n",
+		DeclarationKind.Function => d.index == p.entry.functionIndex ? "" :
+			p.functionText(d.index),
+	};
+}
+
 export function printGlsl450(m: ShaderModule): string {
-	let p = new Glsl();
+	let p = new Glsl450();
 	p.module = m;
 	p.entry = m.entries[0];
-	let attributes: string[] = [];
-	for (const io of m.ios) {
-		if (io.stage == ShaderStage.Vertex && io.direction == IoDirection.In &&
-			io.builtin == Builtin.None) {
-			attributes.push(io.name);
-		}
-	}
-	for (const io of m.ios) {
-		p.ioNames.push(isVarying(io) ? suffixed(io.name, attributes) : io.name);
-	}
-	nameDeclarations(p);
+	const attributes = m.ios.filter((io) => io.stage == ShaderStage.Vertex &&
+		io.direction == IoDirection.In && io.builtin == Builtin.None).map((io) => io.name);
+	p.ioNames = m.ios.map((io) => isVarying(io) ? suffixed(io.name, attributes) : io.name);
+	p.nameDeclarations();
 
 	let out = "";
 	if (p.entry.stage == ShaderStage.Compute) {
@@ -834,66 +883,15 @@ export function printGlsl450(m: ShaderModule): string {
 			", local_size_z=" + String(size[2]) + ") in;\n";
 	}
 	for (const d of m.declarations) {
-		if (d.kind != DeclarationKind.Struct) { continue; }
-		const s = m.structs[d.index];
-		out += "struct " + p.structNames[d.index] + " {\n";
-		for (let f = 0; f < s.members.length; f++) {
-			out += "    " + typeName(p, s.members[f].type) + " " + p.structFields[d.index][f] +
-				";\n";
-		}
-		out += "};\n";
+		if (d.kind == DeclarationKind.Struct) { out += p.structText(d.index); }
 	}
-	for (let slot = 0; slot < 2; slot++) {
-		if (p.exchangeNames[slot] == "") { continue; }
-		const t = p.exchangeNames[slot];
-		const scalar = slot == 0 ? "int" : "uint";
-		out += "struct " + t + " {\n    " + scalar + " old_value;\n    bool exchanged;\n};\n" + t +
-			" " + p.exchangeMakers[slot] + "(" + scalar + " compare, " + scalar + " old) {\n" +
-			"    return " + t + "(old, old == compare);\n}\n";
-	}
-	for (let i = 0; i < p.splits.length; i++) {
-		const t = p.splits[i];
-		const [argType, otherType] = glslSplitTypes(t);
-		const call = t.kind == ShaderTypeKind.ModfResult ? "modf" : "frexp";
-		out += "struct " + p.splitStructs[i] + " {\n    " + argType + " " + splitMember(t, 0) +
-			";\n    " + otherType + " " + splitMember(t, 1) + ";\n};\n" + p.splitStructs[i] + " " +
-			p.splitHelpers[i] + "(" + argType + " arg) {\n    " + otherType + " other;\n    " +
-			argType + " part = " + call + "(arg, other);\n    return " + p.splitStructs[i] +
-			"(part, other);\n}\n";
-	}
-	for (const r of m.resources) { out += gated(r.condition, resourceText(p, r)); }
-	for (const direction of [IoDirection.In, IoDirection.Out]) {
-		for (let i = 0; i < m.ios.length; i++) {
-			const io = m.ios[i];
-			if (io.stage == p.entry.stage && io.direction == direction &&
-				io.builtin == Builtin.None) {
-				out += gated(io.condition, ioText(p, i));
-			}
-		}
-	}
-	for (const d of m.declarations) {
-		if (d.kind == DeclarationKind.Constant) {
-			const c = m.constants[d.index];
-			out += "const " + typeName(p, c.type) + " " + p.constantNames[d.index] + " = " +
-				expr(p, c.value) + ";\n";
-		}
-		if (d.kind == DeclarationKind.Workgroup) {
-			out += "shared " + typeName(p, m.workgroups[d.index].type) + " " +
-				p.workgroupNames[d.index] + ";\n";
-		}
-		if (d.kind == DeclarationKind.Function && d.index != p.entry.functionIndex) {
-			const f = m.functions[d.index];
-			p.fn = d.index;
-			let params: string[] = [];
-			for (let a = 0; a < f.params.length; a++) {
-				params.push(typeName(p, f.params[a].type) + " " + p.paramNames[d.index][a]);
-			}
-			out += gated(f.condition, typeName(p, f.result) + " " + p.functionNames[d.index] + "(" +
-				params.join(", ") + ") {\n" + statements(p, f.body, "    ") + "}\n");
-		}
-	}
+	out += p.exchangeText(0) + p.exchangeText(1);
+	for (let i: int32 = 0; i < p.splits.length; i++) { out += p.splitText(i); }
+	for (const r of m.resources) { out += gated(r.condition, p.resourceText(r)); }
+	out += p.interfaceText(IoDirection.In) + p.interfaceText(IoDirection.Out);
+	for (const d of m.declarations) { out += p.declarationText(d); }
 	p.fn = p.entry.functionIndex;
-	out += "void main() {\n" + statements(p, m.functions[p.fn].body, "    ") + "}\n";
+	out += "void main() {\n" + p.statements(m.functions[p.fn].body, "    ") + "}\n";
 	return (p.samplerless ? "#extension GL_EXT_samplerless_texture_functions : require\n" : "") +
 		out;
 }
