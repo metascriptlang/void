@@ -170,10 +170,7 @@ export function lineTo(
 		((z as float64) - graphics.current.z) as float32,
 	);
 	if (!finiteVec(delta)) { return Result.err(GraphicsError.DeltaRange); }
-	if (!graphics.data.hasUvs || graphics.data.hasTangents || graphics.data.hasUvB ||
-		graphics.data.hasSkin ||
-		graphics.data.vertices.length % LIT_TEXTURED_VERTEX_STRIDE != 0 ||
-		!graphics.data.validIndexStorage() || graphics.data.vertexCount() % 4 != 0 ||
+	if (!graphics.data.holdsTexturedVertices() || graphics.data.vertexCount() % 4 != 0 ||
 		graphics.data.indexCount() / 6 != graphics.data.vertexCount() / 4 ||
 		graphics.data.indexCount() % 6 != 0) {
 		return Result.err(GraphicsError.Shape);
@@ -200,6 +197,11 @@ export function lineTo(
 	return Result.ok(null);
 }
 
+function holdsTexturedVertices(this data: MeshData): boolean {
+	return data.hasUvs && !data.hasTangents && !data.hasUvB && !data.hasSkin &&
+		data.vertices.length % LIT_TEXTURED_VERTEX_STRIDE == 0 && data.validIndexStorage();
+}
+
 function mirrored(at: Vec3, from: Vec3): Vec3 {
 	return vec3(at.x * 2 - from.x, at.y * 2 - from.y, at.z * 2 - from.z);
 }
@@ -215,9 +217,34 @@ export function flushGraphics(ref graphics: Graphics3D): Result<void, GraphicsEr
 		graphics.points = [];
 		return Result.ok(null);
 	}
+	const joints: MitredJoints | null = mitredJoints(graphics.points, graphics.lineSize);
+	if (joints === null) {
+		graphics.points = [];
+		return Result.err(GraphicsError.Degenerate);
+	}
+	if (!graphics.data.holdsTexturedVertices()) { return Result.err(GraphicsError.Shape); }
+	if (!graphics.data.hasRoomFor(joints.count * 2) ||
+		graphics.data.indexCount() > 2147483647 - joints.count * 6) {
+		return Result.err(GraphicsError.Capacity);
+	}
+	const _written = try writeStrip(graphics, joints);
+	graphics.points = [];
+	return Result.ok(null);
+}
+
+struct MitredJoints {
+	offsets: Vec<float32>;
+	count: int32;
+	closed: boolean;
+}
+
+function mitredJoints(
+	points: Readonly<Span<GraphicsPoint>>,
+	lineSize: float32,
+): MitredJoints | null {
 	let positions: Vec<Vec3> = [];
-	for (const point of graphics.points) { positions.push(point.position); }
-	let last: int32 = (positions.length as int32) - 1;
+	for (const point of points) { positions.push(point.position); }
+	const last: int32 = (positions.length as int32) - 1;
 	let prev: Vec3 = positions[last];
 	let p: Vec3 = positions[0];
 	const closed: boolean = p.x == prev.x && p.y == prev.y && p.z == prev.z;
@@ -227,8 +254,7 @@ export function flushGraphics(ref graphics: Graphics3D): Result<void, GraphicsEr
 		prev = mirrored(p, positions[1]);
 	} else if (count > 1) {
 		count -= 1;
-		last -= 1;
-		prev = positions[last];
+		prev = positions[last - 1];
 	}
 	let offsets: Vec<float32> = [];
 	for (let i = 0; i < count; i++) {
@@ -244,36 +270,28 @@ export function flushGraphics(ref graphics: Graphics3D): Result<void, GraphicsEr
 		const ns: float64 = 1 / Math.sqrt(nx * nx + nz * nz);
 		nx = nx * ns;
 		nz = nz * ns;
-		const d: float64 = graphics.lineSize * 0.5 / (nx * nx1 * ns1 + nz * nz1 * ns1);
+		const d: float64 = lineSize * 0.5 / (nx * nx1 * ns1 + nz * nz1 * ns1);
 		const ox: float32 = (nx * d) as float32;
 		const oz: float32 = (nz * d) as float32;
-		if (!Number.isFinite(ox) || !Number.isFinite(oz)) {
-			graphics.points = [];
-			return Result.err(GraphicsError.Degenerate);
-		}
+		if (!Number.isFinite(ox) || !Number.isFinite(oz)) { return null; }
 		offsets.push(ox);
 		offsets.push(oz);
 		prev = p;
 		p = next;
 	}
-	if (!graphics.data.hasUvs || graphics.data.hasTangents || graphics.data.hasUvB ||
-		graphics.data.hasSkin ||
-		graphics.data.vertices.length % LIT_TEXTURED_VERTEX_STRIDE != 0 ||
-		!graphics.data.validIndexStorage()) {
-		return Result.err(GraphicsError.Shape);
-	}
-	if (!graphics.data.hasRoomFor(count * 2) ||
-		graphics.data.indexCount() > 2147483647 - count * 6) {
-		return Result.err(GraphicsError.Capacity);
-	}
+	return { offsets: offsets, count: count, closed: closed };
+}
+
+function writeStrip(ref graphics: Graphics3D, joints: MitredJoints): Result<void, GraphicsError> {
+	const count: int32 = joints.count;
 	const start: int32 = graphics.data.vertexCount();
 	const up: Vec3 = vec3(0, 1, 0);
 	let v: float32 = 0;
 	for (let i = 0; i < count; i++) {
 		const point: GraphicsPoint = graphics.points[i];
 		const at: Vec3 = point.position;
-		const ox: float32 = offsets[i * 2];
-		const oz: float32 = offsets[i * 2 + 1];
+		const ox: float32 = joints.offsets[i * 2];
+		const oz: float32 = joints.offsets[i * 2 + 1];
 		const left = addTexturedVertex(
 			graphics.data,
 			vec3(at.x + ox, at.y, at.z + oz),
@@ -292,13 +310,12 @@ export function flushGraphics(ref graphics: Graphics3D): Result<void, GraphicsEr
 		v = 1 - v;
 	}
 	for (let i = 0; i < count; i++) {
-		if (i == count - 1 && !closed) { break; }
+		if (i == count - 1 && !joints.closed) { break; }
 		const base: int32 = start + i * 2;
-		const following: int32 = i == last ? start : base + 2;
+		const following: int32 = i == count - 1 ? start : base + 2;
 		const first = addTriangle(graphics.data, base, base + 1, following);
 		const second = addTriangle(graphics.data, following, base + 1, following + 1);
 		if (!first.ok || !second.ok) { return Result.err(GraphicsError.Capacity); }
 	}
-	graphics.points = [];
 	return Result.ok(null);
 }
