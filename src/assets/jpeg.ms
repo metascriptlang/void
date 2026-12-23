@@ -3,7 +3,10 @@
 // target. Arithmetic that stb leaves to int wrap-around (the IDCT on corrupt coefficients) is
 // done in uint32 so a hostile file cannot stop the program.
 
-import { INT_MAX, mad2Valid, mad3Valid, zeros16, zeros32, zeros8, zerosU32 } from "./stbCommon";
+import {
+	INT_MAX, StbContext, atEof, computeY, get16be, get8, mad2Valid, mad3Valid, skip, zeros16,
+	zeros32, zeros8, zerosU32,
+} from "./stbCommon";
 
 export struct JpegImage {
 	width: int32;
@@ -121,9 +124,7 @@ class Resample {
 	ypos: int32 = 0;
 }
 
-class JpegDecoder {
-	bytes: uint8[];
-	pos: int64 = 0;
+class JpegDecoder extends StbContext {
 	maxSide: int32;
 	imgX: int32 = 0;
 	imgY: int32 = 0;
@@ -161,36 +162,9 @@ class JpegDecoder {
 	idctOut: uint32[] = zerosU32(8);
 
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
-		this.bytes = bytes.slice();
+		super(bytes);
 		this.maxSide = maxSide;
 	}
-}
-
-function get8(this j: JpegDecoder): int32 {
-	if (j.pos < (j.bytes.length as int64)) {
-		const value = j.bytes[j.pos as int32] as int32;
-		j.pos++;
-		return value;
-	}
-	return 0;
-}
-
-function get16be(this j: JpegDecoder): int32 {
-	const z = j.get8();
-	return (z << 8) + j.get8();
-}
-
-function atEof(this j: JpegDecoder): boolean {
-	return j.pos >= (j.bytes.length as int64);
-}
-
-function skip(this j: JpegDecoder, n: int32): void {
-	if (n == 0) { return; }
-	if (n < 0) {
-		j.pos = j.bytes.length as int64;
-		return;
-	}
-	j.pos += n as int64;
 }
 
 function buildHuffman(this h: Huffman, count: int32[]): Result<void, string> {
@@ -1131,10 +1105,6 @@ function ycbcrToRgbRow(
 function blinn8x8(x: int32, y: int32): int32 {
 	const t = x * y + 128;
 	return (t + (t >> 8)) >> 8;
-}
-
-function computeY(r: int32, g: int32, b: int32): int32 {
-	return ((r * 77) + (g * 150) + (29 * b)) >> 8;
 }
 
 function pickResampler(hs: int32, vs: int32): Resampler {

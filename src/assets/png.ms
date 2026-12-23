@@ -2,7 +2,8 @@
 // Adam7, palettes, 1/2/4/8/16-bit depths, tRNS, the req_comp conversion), alike on every target.
 
 import {
-	INT_MAX, mad2Valid, mad3Valid, zeros16, zeros32, zeros8,
+	INT_MAX, StbContext, computeY, get16be, get32be, get8, mad2Valid, mad3Valid, skip, zeros16,
+	zeros32, zeros8,
 } from "./stbCommon";
 
 export struct PngImage {
@@ -419,9 +420,7 @@ export function zlibDecode(
 	return Result.ok({ bytes: z.zout, length: z.zoutPos });
 }
 
-class PngDecoder {
-	bytes: uint8[];
-	pos: int64 = 0;
+class PngDecoder extends StbContext {
 	maxSide: int32;
 	imgX: int32 = 0;
 	imgY: int32 = 0;
@@ -447,37 +446,9 @@ class PngDecoder {
 	out16: uint16[] = [];
 
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
-		this.bytes = bytes.slice();
+		super(bytes);
 		this.maxSide = maxSide;
 	}
-}
-
-function get8(this d: PngDecoder): int32 {
-	if (d.pos < (d.bytes.length as int64)) {
-		const value = d.bytes[d.pos as int32] as int32;
-		d.pos++;
-		return value;
-	}
-	return 0;
-}
-
-function get16be(this d: PngDecoder): int32 {
-	const z = d.get8();
-	return (z << 8) + d.get8();
-}
-
-function get32be(this d: PngDecoder): uint32 {
-	const z = d.get16be() as uint32;
-	return (z << 16) + (d.get16be() as uint32);
-}
-
-function skip(this d: PngDecoder, n: uint32): void {
-	if (n == 0) { return; }
-	if (n > 0x7FFFFFFF) {
-		d.pos = d.bytes.length as int64;
-		return;
-	}
-	d.pos += n as int64;
 }
 
 function skipCrc(this d: PngDecoder): void {
@@ -779,7 +750,7 @@ function expandPngPalette(this d: PngDecoder, palImgN: int32): Result<void, stri
 
 function chunkCgbi(this d: PngDecoder, length: uint32): Result<Chunk, string> {
 	d.isIphone = true;
-	d.skip(length);
+	d.skip(length as int64);
 	return Result.ok(Chunk.Next);
 }
 
@@ -941,7 +912,7 @@ function chunkOther(this d: PngDecoder, chunkType: uint32, length: uint32): Resu
 		}
 		return Result.err(untilNul(name + " PNG chunk not known"));
 	}
-	d.skip(length);
+	d.skip(length as int64);
 	return Result.ok(Chunk.Next);
 }
 
@@ -968,10 +939,6 @@ function parsePngFile(this d: PngDecoder, reqComp: int32): Result<void, string> 
 		if (step == Chunk.Done) { return Result.ok(null); }
 		d.skipCrc();
 	}
-}
-
-function computeY(r: int32, g: int32, b: int32): int32 {
-	return ((r * 77) + (g * 150) + (29 * b)) >> 8;
 }
 
 function convertFormat(

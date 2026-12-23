@@ -3,7 +3,7 @@
 // and Void's own scanner that counts the frames and finds what stb_image cannot decode. Alike
 // on every target. Pixels are one 0xAABBGGRR word each.
 
-import { mad3Valid, zeros32, zeros8 } from "./stbCommon";
+import { StbContext, get16le, get8, mad3Valid, skip, zeros32, zeros8 } from "./stbCommon";
 
 export struct GifFrames {
 	width: int32;
@@ -96,9 +96,7 @@ export function gifScan(bytes: Readonly<Span<uint8>>): Result<GifScan, GifScanEr
 	return Result.err(GifScanError.Undecodable);
 }
 
-class GifDecoder {
-	bytes: uint8[];
-	pos: int64 = 0;
+class GifDecoder extends StbContext {
 	maxSide: int32;
 	w: int32 = 0;
 	h: int32 = 0;
@@ -130,32 +128,9 @@ class GifDecoder {
 	delay: int32 = 0;
 
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
-		this.bytes = bytes.slice();
+		super(bytes);
 		this.maxSide = maxSide;
 	}
-}
-
-function get8(this g: GifDecoder): int32 {
-	if (g.pos < (g.bytes.length as int64)) {
-		const value = g.bytes[g.pos as int32] as int32;
-		g.pos++;
-		return value;
-	}
-	return 0;
-}
-
-function get16le(this g: GifDecoder): int32 {
-	const z = g.get8();
-	return z + (g.get8() << 8);
-}
-
-function skip(this g: GifDecoder, n: int32): void {
-	if (n == 0) { return; }
-	if (n < 0) {
-		g.pos = g.bytes.length as int64;
-		return;
-	}
-	g.pos += n as int64;
 }
 
 function parseColortable(this g: GifDecoder, pal: uint8[], numEntries: int32, transp: int32): void {
