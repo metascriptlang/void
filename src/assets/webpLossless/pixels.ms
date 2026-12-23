@@ -1,6 +1,6 @@
 // Copyright 2010 Google Inc., under libwebp-COPYING.txt.
 
-import { BitReader, ended, readBits } from "./bitReader";
+import { BitReader, ended, readBits } from "../bitReader";
 import { CACHE_CODES, LITERALS, LosslessDecoder, MAX_CACHE_BITS } from "./decoder";
 import {
 	ALPHA, BLUE, DISTANCE, GREEN, GroupKind, HuffmanGroup, RED, readGroup, readSymbol,

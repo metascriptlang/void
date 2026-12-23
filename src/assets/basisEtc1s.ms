@@ -7,6 +7,7 @@
 // MetaScript, without video, and a stream read past its end is refused.
 
 import { zeros32, zeros8, zerosU32 } from "./stbCommon";
+import { BitReader, consume, ended, fill, readBits } from "./bitReader";
 import { BlockBits } from "./basisBits";
 import { BC7_ALPHA, BC7_COLOUR, EAC_ALPHA, SOLID_5 } from "./basisTables";
 
@@ -81,46 +82,18 @@ class SymbolCode {
 	}
 }
 
-// Bits from the lowest of each byte. Those past the end are 0, and `whole` tells that some were taken.
-class SymbolReader {
-	private bytes: uint8[];
-	private at: int32 = 0;
-	private value: uint32 = 0;
-	private held: int32 = 0;
+class SymbolReader extends BitReader {
 	broken: boolean = false;
 
-	constructor(bytes: uint8[]) { this.bytes = bytes; }
+	constructor(bytes: uint8[]) { super(bytes, 0, bytes.length as int32); }
 
-	private fill(): void {
-		while (this.held <= 24) {
-			if (this.at < (this.bytes.length as int32)) {
-				this.value = this.value | ((this.bytes[this.at] as uint32) << (this.held as uint32));
-			}
-			this.at++;
-			this.held += 8;
-		}
-	}
-
-	private drop(count: int32): void {
-		this.value = this.value >> (count as uint32);
-		this.held -= count;
-	}
-
-	whole(): boolean { return !this.broken && this.at - (this.bytes.length as int32) <= this.held / 8; }
-
-	// At most 16.
-	take(count: int32): int32 {
-		if (this.held < count) { this.fill(); }
-		const bits = (this.value & (((1 as uint32) << (count as uint32)) - 1)) as int32;
-		this.drop(count);
-		return bits;
-	}
+	whole(): boolean { return !this.broken && !this.ended(); }
 
 	symbol(code: SymbolCode): int32 {
-		if (this.held < LONGEST_CODE) { this.fill(); }
+		if (this.bits < LONGEST_CODE) { this.fill(); }
 		const quick = code.quick[(this.value & 1023) as int32];
 		if (quick != 0) {
-			this.drop(quick & 31);
+			this.consume(quick & 31);
 			return quick >> 5;
 		}
 		let first: int32 = 0;
@@ -131,7 +104,7 @@ class SymbolReader {
 			first = first << 1;
 			const count = code.counts[n];
 			if (read - first < count) {
-				this.drop(n);
+				this.consume(n);
 				return code.sorted[next + read - first];
 			}
 			first += count;
@@ -145,7 +118,7 @@ class SymbolReader {
 	count(width: int32): int32 {
 		let value: int64 = 0;
 		for (let shift: int32 = 0; shift < 32; shift += width) {
-			const chunk = this.take(width + 1);
+			const chunk = this.readBits(width + 1);
 			value += ((chunk & ((1 << width) - 1)) as int64) << (shift as int64);
 			if (chunk >> width == 0) { return Math.min(value, MOST_COUNT as int64) as int32; }
 		}
@@ -155,11 +128,11 @@ class SymbolReader {
 
 	// read_huffman_table, or null when it holds none or a broken one.
 	code(): SymbolCode | null {
-		const symbols = this.take(SYMBOL_BITS);
-		const used = this.take(5);
+		const symbols = this.readBits(SYMBOL_BITS);
+		const used = this.readBits(5);
 		if (symbols == 0 || used < 1 || used > (LENGTH_CODES.length as int32)) { return null; }
 		const lengthLengths = zeros32(LENGTH_CODES.length as int32);
-		for (let i: int32 = 0; i < used; i++) { lengthLengths[LENGTH_CODES[i]] = this.take(3); }
+		for (let i: int32 = 0; i < used; i++) { lengthLengths[LENGTH_CODES[i]] = this.readBits(3); }
 		const lengthCode = new SymbolCode();
 		if (!lengthCode.build(lengthLengths)) { return null; }
 		const lengths = zeros32(symbols);
@@ -171,11 +144,13 @@ class SymbolReader {
 				lengths[at] = symbol;
 				at++;
 			} else if (symbol == SHORT_ZEROS) {
-				at += this.take(3) + 3;
+				at += this.readBits(3) + 3;
 			} else if (symbol == LONG_ZEROS) {
-				at += this.take(7) + 11;
+				at += this.readBits(7) + 11;
 			} else {
-				const repeats: int32 = symbol == SHORT_REPEAT ? this.take(2) + 3 : this.take(7) + 7;
+				const repeats: int32 = symbol == SHORT_REPEAT
+					? this.readBits(2) + 3
+					: this.readBits(7) + 7;
 				if (at == 0 || lengths[at - 1] == 0 || at + repeats > symbols) { return null; }
 				const length = lengths[at - 1];
 				for (let i: int32 = 0; i < repeats; i++) { lengths[at + i] = length; }
@@ -242,7 +217,7 @@ export class Etc1sCodebooks {
 		const high = reader.code();
 		const intensities = reader.code();
 		if (low === null || middle === null || high === null || intensities === null) { return false; }
-		const grey = reader.take(1) != 0;
+		const grey = reader.readBits(1) != 0;
 		const last: int32[] = [16, 16, 16];
 		let intensity: int32 = 0;
 		this.endpointCount = count;
@@ -262,8 +237,8 @@ export class Etc1sCodebooks {
 	// The first two bits ask for codebooks no file has: one shared by all files, and that with changes.
 	readSelectors(bytes: uint8[], count: int32): boolean {
 		const reader = new SymbolReader(bytes);
-		if (reader.take(2) != 0) { return false; }
-		const plain = reader.take(1) != 0;
+		if (reader.readBits(2) != 0) { return false; }
+		const plain = reader.readBits(1) != 0;
 		const deltas = plain ? null : reader.code();
 		if (!plain && deltas === null && count > 1) { return false; }
 		this.selectors = zerosU32(count);
@@ -271,7 +246,9 @@ export class Etc1sCodebooks {
 		for (let i: int32 = 0; i < count; i++) {
 			let rows: uint32 = 0;
 			for (let row: int32 = 0; row < 4; row++) {
-				const bits: int32 = i == 0 || deltas === null ? reader.take(8) : reader.symbol(deltas) & 255;
+				const bits: int32 = i == 0 || deltas === null
+					? reader.readBits(8)
+					: reader.symbol(deltas) & 255;
 				rows = rows | ((bits as uint32) << ((row * 8) as uint32));
 			}
 			last = plain ? rows : last ^ rows;
@@ -559,7 +536,7 @@ export function readEtc1sTables(bytes: uint8[]): Etc1sCodebooks | null {
 	const deltas = reader.code();
 	const selectors = reader.code();
 	const runs = reader.code();
-	const recent = reader.take(13);
+	const recent = reader.readBits(13);
 	if (predictions === null || deltas === null || selectors === null || runs === null) { return null; }
 	return recent > 0 && reader.whole() ? new Etc1sCodebooks(predictions, deltas, selectors, runs, recent) : null;
 }

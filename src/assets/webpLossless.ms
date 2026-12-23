@@ -4,7 +4,7 @@
 // Copyright 2010 Google Inc., under libwebp-COPYING.txt.
 
 import { Pixels } from "./imageTypes";
-import { ended, readBits } from "./webpLossless/bitReader";
+import { ended, readBits } from "./bitReader";
 import { LosslessDecoder } from "./webpLossless/decoder";
 import { decodeArgb } from "./webpLossless/pixels";
 export { decodeAlphaPlane } from "./webpLossless/alphaPlane";

@@ -1,7 +1,7 @@
 // Copyright 2010 Google Inc., under libwebp-COPYING.txt.
 
 import { zeros32 } from "../stbCommon";
-import { BitReader, consume, ended, fill, readBits } from "./bitReader";
+import { BitReader, consume, ended, fill, readBits } from "../bitReader";
 import { CACHE_CODES, LITERALS, LosslessDecoder } from "./decoder";
 
 const DISTANCE_CODES: int32 = 40;

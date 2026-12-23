@@ -1,7 +1,7 @@
 // Copyright 2010 Google Inc., under libwebp-COPYING.txt.
 
 import { zeros32 } from "../stbCommon";
-import { BitReader } from "./bitReader";
+import { BitReader } from "../bitReader";
 import { Transform, TransformKind } from "./transforms";
 
 export const LITERALS: int32 = 256;
@@ -21,6 +21,6 @@ export class LosslessDecoder {
 	sorted: int32[] = zeros32(CACHE_CODES + (1 << MAX_CACHE_BITS));
 
 	constructor(bytes: uint8[], start: int32, size: int32) {
-		this.br = new BitReader(bytes, start, size);
+		this.br = new BitReader(bytes, start, size, 8);
 	}
 }
