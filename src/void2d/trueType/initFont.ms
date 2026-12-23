@@ -90,41 +90,49 @@ when (voidCff) {
 		return value[0];
 	}
 
-	function readCff(ref info: FontInfo, cffTable: int32): boolean {
-		info.cff = { data: info.data, base: cffTable as int64, size: CFF_BUFFER_SIZE, cursor: 0 };
-		let b = info.cff;
+	struct CffTables {
+		cff: Buf;
+		charstrings: Buf;
+		gsubrs: Buf;
+		subrs: Buf;
+		fontdicts: Buf;
+		fdselect: Buf;
+	}
+
+	function readCff(data: Readonly<Span<uint8>>, cffTable: int32): CffTables | null {
+		if (cffTable == 0) { return null; }
+		const cff: Buf = { data: data, base: cffTable as int64, size: CFF_BUFFER_SIZE, cursor: 0 };
+		let b = cff;
 		b.skip(2);
 		b.seekTo(b.get8() as int64);
 		b.readIndex();
 		const topdict = indexGet(b.readIndex(), 0);
 		b.readIndex();
-		info.gsubrs = b.readIndex();
-		info.subrs = getSubrs(b, topdict);
+		const gsubrs = b.readIndex();
+		const subrs = getSubrs(b, topdict);
 
 		const charstrings = dictInt(topdict, CFF_CHAR_STRINGS, 0);
-		if (dictInt(topdict, CFF_CHARSTRING_TYPE, 2) != 2 || charstrings == 0) { return false; }
+		if (dictInt(topdict, CFF_CHARSTRING_TYPE, 2) != 2 || charstrings == 0) { return null; }
 		const fdarray = dictInt(topdict, CFF_FD_ARRAY, 0);
+		const fdselect = dictInt(topdict, CFF_FD_SELECT, 0);
+		if (fdarray != 0 && fdselect == 0) { return null; }
+		let tables: CffTables = {
+			cff,
+			charstrings: newBuf(data),
+			gsubrs,
+			subrs,
+			fontdicts: newBuf(data),
+			fdselect: newBuf(data),
+		};
 		if (fdarray != 0) {
-			const fdselect = dictInt(topdict, CFF_FD_SELECT, 0);
-			if (fdselect == 0) { return false; }
 			b.seekTo(fdarray as int64);
-			info.fontdicts = b.readIndex();
+			tables.fontdicts = b.readIndex();
 			const rest = asInt32((b.size as int64) - (fdselect as int64));
-			info.fdselect = b.range(fdselect, rest);
+			tables.fdselect = b.range(fdselect, rest);
 		}
 		b.seekTo(charstrings as int64);
-		info.charstrings = b.readIndex();
-		return true;
-	}
-}
-
-function readOutlines(ref info: FontInfo): boolean {
-	if (info.glyf != 0) { return info.loca != 0; }
-	when (voidCff) {
-		const cffTable = findTable(info.data, info.fontstart, "CFF ");
-		return cffTable != 0 && readCff(info, cffTable);
-	} else {
-		return false;
+		tables.charstrings = b.readIndex();
+		return tables;
 	}
 }
 
@@ -158,7 +166,22 @@ export function initFont(data: Readonly<Span<uint8>>, fontstart: int32): FontInf
 	info.kern = findTable(data, fontstart, "kern");
 	info.gpos = findTable(data, fontstart, "GPOS");
 	if (cmap == 0 || info.head == 0 || info.hhea == 0 || info.hmtx == 0) { return null; }
-	if (!readOutlines(info)) { return null; }
+	if (info.glyf != 0) {
+		if (info.loca == 0) { return null; }
+	} else {
+		when (voidCff) {
+			const tables = readCff(data, findTable(data, fontstart, "CFF "));
+			if (tables == null) { return null; }
+			info.cff = tables.cff;
+			info.charstrings = tables.charstrings;
+			info.gsubrs = tables.gsubrs;
+			info.subrs = tables.subrs;
+			info.fontdicts = tables.fontdicts;
+			info.fdselect = tables.fdselect;
+		} else {
+			return null;
+		}
+	}
 
 	const maxp = findTable(data, fontstart, "maxp");
 	info.numGlyphs = maxp != 0 ? data.u16At((maxp as int64) + 4) : 0xFFFF;
