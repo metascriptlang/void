@@ -4,7 +4,7 @@
 // velocity, then the system's render mode, which shader3d.ms particleVisualPoint reads).
 // Trails write the same instances, one view-facing quad per trail segment.
 
-import { Mat4, Vec3, vec3, transformDirection } from "../math/math3d";
+import { Mat4, Vec3, Vec4, vec3, transformDirection } from "../math/math3d";
 import {
 	ParticleSortMode, RenderMode, RenderAlignment, SimulationSpace, RendererModule,
 	TextureSheetAnimationModule, SimTarget,
@@ -23,6 +23,7 @@ import {
 import { VisualRows, visualRows } from "../particles/visual";
 import { vec3f, vec4f } from "../shader/std";
 import { AtlasTile } from "./billboard";
+import { Frustum3D } from "./frustum";
 import { sortKeyOf } from "./sortKey";
 
 // Floats per instance of the Particle layout (position, size, rgba) and of ParticleVisual
@@ -454,22 +455,28 @@ export function addParticleStream(
 	return Result.ok(made.value);
 }
 
+export function planesOf(view: Frustum3D | null): Vec<Vec4> {
+	return view === null ? [] : [view.left, view.right, view.bottom, view.top, view.nearPlane, view.farPlane];
+}
+
 const WHOLE_TEXTURE: AtlasTile = { u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 };
 
 // Draws this frame's particles of `sys` into `mesh` (addParticleStream) on whichever target runs it:
 // the CPU target writes them through `w` (writeParticles or writeParticlePoints, by the stream's
 // layout), the GPU target's kernels sort and write them and set how many are drawn, so the
 // count this returns is the capacity there. A ParticleVisual
-// stream lays the texture sheet's frames over `tile` and reads `cameraVelocity` for a stretch.
+// stream lays the texture sheet's frames over `tile` and reads `cameraVelocity` for a stretch. Given the
+// camera's `view`, a compute pass leaves out the particles it does not show, which pays in a large system
+// that surrounds the camera; the picture is the same without it, and on the targets that have no such pass.
 export function writeParticleStream(
 	context: DrawContext, mesh: MeshId, ref w: ParticleWriter3D, sys: ParticleSystem, eye: Vec3,
 	forward: Vec3, tile: AtlasTile = WHOLE_TEXTURE,
-	cameraVelocity: Vec3 = vec3(0.0, 0.0, 0.0),
+	cameraVelocity: Vec3 = vec3(0.0, 0.0, 0.0), view: Frustum3D | null = null,
 ): Result<int32, ParticleWriteError> {
 	const visual: boolean = streamLayout(context, mesh) == VertexLayout.ParticleVisual;
 	if (sys.simTarget == SimTarget.Gpu) {
 		const visible: boolean = try shown(sys, visual);
-		return writeGpuStream(context, mesh, sys, visual, visible, eye, forward, tile, cameraVelocity);
+		return writeGpuStream(context, mesh, sys, visual, visible, eye, forward, tile, cameraVelocity, view);
 	}
 	let floats: Vec<float32> = lentFloats(w, sys.count * (visual ? PARTICLE_VISUAL_INSTANCE_STRIDE : PARTICLE_INSTANCE_STRIDE));
 	const sheet: Borrow<TextureSheetAnimationModule> = sys.asset.textureSheetAnimation;
@@ -510,15 +517,17 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	function writeGpuStream(
 		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
-		tile: AtlasTile, cameraVelocity: Vec3,
+		tile: AtlasTile, cameraVelocity: Vec3, view: Frustum3D | null,
 	): Result<int32, ParticleWriteError> {
 		const buffers = gpuStreamBuffers(context, mesh);
 		if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
 		const stream = { instances: buffers.value.instances, record: buffers.value.record };
 		if (visible && visual) {
-			writeGpuTargetVisuals(sys, eye, forward, vec4f(tile.u, tile.v, tile.u2, tile.v2), cameraVelocity, stream);
+			writeGpuTargetVisuals(
+				sys, eye, forward, vec4f(tile.u, tile.v, tile.u2, tile.v2), cameraVelocity, stream, planesOf(view),
+			);
 		} else if (visible) {
-			writeGpuTargetPoints(sys, eye, forward, stream);
+			writeGpuTargetPoints(sys, eye, forward, stream, planesOf(view));
 		}
 		const drawn = drawGpuStream(context, mesh, visible);
 		if (!drawn.ok) { return Result.err(ParticleWriteError.StreamRefused); }
@@ -535,7 +544,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	function writeGpuStream(
 		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
-		tile: AtlasTile, cameraVelocity: Vec3,
+		tile: AtlasTile, cameraVelocity: Vec3, view: Frustum3D | null,
 	): Result<int32, ParticleWriteError> {
 		const buffers = gpuStreamBuffers(context, mesh);
 		if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
@@ -554,7 +563,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	function writeGpuStream(
 		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
-		tile: AtlasTile, cameraVelocity: Vec3,
+		tile: AtlasTile, cameraVelocity: Vec3, view: Frustum3D | null,
 	): Result<int32, ParticleWriteError> {
 		return Result.err(ParticleWriteError.GpuTarget);
 	}

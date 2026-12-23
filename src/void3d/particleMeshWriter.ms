@@ -14,10 +14,11 @@ import { vec3f } from "../shader/std";
 import {
 	DrawContext, InstanceRun, MeshId, StreamWriter, addStreamMesh, drawGpuStream, elementCount, gpuStreamBuffers, writeStream,
 } from "./draw";
-import { isEmpty } from "./bounds";
+import { boundingRadius, isEmpty } from "./bounds";
+import { Frustum3D } from "./frustum";
 import { VertexLayout } from "./gpu3d";
 import {
-	ParticleWriter3D, ParticleWriteError, PARTICLE_MESH_INSTANCE_STRIDE, drawOrder, lentFloats, placed, finite,
+	ParticleWriter3D, ParticleWriteError, PARTICLE_MESH_INSTANCE_STRIDE, drawOrder, lentFloats, placed, planesOf, finite,
 } from "./particleWriter";
 
 // How instances of several meshes are ordered: grouped by mesh for a depth-tested material, where
@@ -158,12 +159,12 @@ export function addParticleMeshes(
 }
 
 // Writes this frame's particles of `sys` on whichever target runs it; run m, given to
-// setMeshInstances, draws mesh m.
+// setMeshInstances, draws mesh m. `view` is writeParticleStream's.
 export function writeParticleMeshes(
 	context: DrawContext, drawn: ParticleMeshes, ref w: ParticleWriter3D, sys: ParticleSystem, eye: Vec3, forward: Vec3,
-	up: Vec3,
+	up: Vec3, view: Frustum3D | null = null,
 ): Result<Vec<InstanceRun>, ParticleWriteError> {
-	if (sys.simTarget == SimTarget.Gpu) { return writeGpuMeshes(context, drawn, sys, eye, forward, up); }
+	if (sys.simTarget == SimTarget.Gpu) { return writeGpuMeshes(context, drawn, sys, eye, forward, up, view); }
 	let sizes: Vec<Vec3> = [];
 	for (const mesh of drawn.meshes) { sizes.push(extentOf(context, mesh)); }
 	let runs: Vec<MeshRun> = new Array(drawn.meshes.length);
@@ -194,10 +195,13 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	function writeGpuMeshes(
 		context: DrawContext, drawn: ParticleMeshes, sys: ParticleSystem, eye: Vec3, forward: Vec3, up: Vec3,
+		view: Frustum3D | null,
 	): Result<Vec<InstanceRun>, ParticleWriteError> {
 		let streams: Vec<MeshStream> = [];
 		let out: Vec<InstanceRun> = [];
+		let farthest: float64 = 0.0;
 		for (let m = 0; m < drawn.meshes.length; m++) {
+			farthest = Math.max(farthest, context.meshData[drawn.meshes[m].index].bounds.boundingRadius());
 			const buffers = gpuStreamBuffers(context, drawn.streams[m]);
 			if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
 			streams.push({
@@ -208,12 +212,13 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			if (!drawGpuStream(context, drawn.streams[m], true).ok) { return Result.err(ParticleWriteError.StreamRefused); }
 			out.push({ stream: drawn.streams[m], first: 0, count: sys.capacity });
 		}
-		writeGpuTargetMeshes(sys, eye, forward, up, streams);
+		writeGpuTargetMeshes(sys, eye, forward, up, streams, planesOf(view), farthest as float32);
 		return Result.ok(out);
 	}
 } else {
 	function writeGpuMeshes(
 		context: DrawContext, drawn: ParticleMeshes, sys: ParticleSystem, eye: Vec3, forward: Vec3, up: Vec3,
+		view: Frustum3D | null,
 	): Result<Vec<InstanceRun>, ParticleWriteError> {
 		return Result.err(ParticleWriteError.GpuTarget);
 	}

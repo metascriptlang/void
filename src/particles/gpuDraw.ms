@@ -19,9 +19,10 @@ import { AxisRows } from "./spawnRun";
 import { VisualRows, visualUv } from "./visual";
 import { MeshPlace, MeshRows, meshOf, meshPlace } from "./meshBlock";
 import {
-	ALIVE_ARGS_OFFSET, GpuSimState, QUAD_INDICES, SORT_ARGS_OFFSET, SORT_BLOCK, SimInput, aliveArgs, aliveCounter,
-	aliveList, cell, columnsBuffer, countersBuffer, seedsBuffer,
+	ALIVE_ARGS_OFFSET, GpuSimState, QUAD_INDICES, SORT_ARGS_OFFSET, SORT_BLOCK, SimInput, aliveArgs, cell, columnsBuffer,
+	seedsBuffer,
 } from "./gpuExecutor";
+import { CullList, Listed, Seen, culled, destroy } from "./gpuCull";
 import { Counter } from "./stepBindings";
 import { shaderCompute } from "../shader/program";
 import {
@@ -412,19 +413,27 @@ shaderCompute(simMeshesProgram, simMeshesCs, [64, 1, 1]);
 
 // ---- recording ----
 
-// A sorted system's scratch: the keys and slots, and the other half a merge writes; 0 until a sort
-// first needs them, so an unsorted system holds none.
+// A drawn system's scratch: the keys and slots, and the other half a merge writes; 0 until a sort
+// first needs them, so an unsorted system holds none; and the list of what a camera sees.
 export struct GpuOrder {
 	keys: uint32[2];
 	slots: uint32[2];
 	capacity: int32;
+	seen: CullList;
 }
 
 export function none(this typeof GpuOrder): GpuOrder {
-	return { keys: [0, 0], slots: [0, 0], capacity: 0 };
+	return { keys: [0, 0], slots: [0, 0], capacity: 0, seen: CullList.none() };
 }
 
 export function destroy(this ref order: GpuOrder): void {
+	freeSort(order);
+	let seen = order.seen;
+	seen.destroy();
+	order.seen = seen;
+}
+
+function freeSort(ref order: GpuOrder): void {
 	for (let i = 0; i < 2; i++) {
 		if (order.keys[i] != 0) { doorDestroyBuffer(order.keys[i]); }
 		if (order.slots[i] != 0) { doorDestroyBuffer(order.slots[i]); }
@@ -440,6 +449,7 @@ export struct DrawView {
 	eye: Vec3;
 	forward: Vec3;
 	toWorld: AxisRows;
+	seen: Seen;
 }
 
 function apply(program: int32, resources: Readonly<Span<uint32>>): void {
@@ -447,29 +457,32 @@ function apply(program: int32, resources: Readonly<Span<uint32>>): void {
 	applyComputeResources(resources, [], [], []);
 }
 
-// Records the sort of `sim`'s alive list; answers the buffer that lists its slots in draw order.
-function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): uint32 {
-	if (view.sort == ParticleSortMode.None) { return sim.aliveList(); }
+// Records the cull and the sort of `sim`'s alive list; answers the slots to draw, in draw order.
+function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): Listed {
+	let list = order.seen;
+	const shown = culled(list, sim, view.toWorld, view.seen);
+	order.seen = list;
+	if (view.sort == ParticleSortMode.None) { return shown; }
 	if (order.capacity != sim.capacity) {
-		order.destroy();
+		freeSort(order);
 		for (let i = 0; i < 2; i++) {
 			order.keys[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (sim.capacity as int64) * 4);
 			order.slots[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (sim.capacity as int64) * 4);
 		}
 		order.capacity = sim.capacity;
 	}
-	const counter = sim.aliveCounter() as float32;
+	const counter = shown.counter as float32;
 	const keyParams: KeyParams = {
 		shape: vec4f(sim.stride as float32, counter, (view.sort as int32) as float32, 0.0),
 		toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 		eye: vec4f(view.eye.x, view.eye.y, view.eye.z, 0.0),
 		forward: vec4f(view.forward.x, view.forward.y, view.forward.z, 0.0),
 	};
-	apply(simKeysProgram, [sim.columnsBuffer(), sim.aliveList(), sim.countersBuffer(), order.keys[0], order.slots[0]][0..5]);
+	apply(simKeysProgram, [sim.columnsBuffer(), shown.slots, shown.counters, order.keys[0], order.slots[0]][0..5]);
 	applyComputeUniformsOf(0, [keyParams][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	const blocks: SortParams = { shape: vec4f(counter, SORT_BLOCK as float32, 0.0, 0.0) };
-	apply(simSortBlocksProgram, [sim.countersBuffer(), order.keys[0], order.slots[0]][0..3]);
+	apply(simSortBlocksProgram, [shown.counters, order.keys[0], order.slots[0]][0..3]);
 	applyComputeUniformsOf(0, [blocks][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), SORT_ARGS_OFFSET);
 	let from: int32 = 0;
@@ -477,13 +490,13 @@ function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): uint32 
 		const merge: SortParams = { shape: vec4f(counter, run as float32, 0.0, 0.0) };
 		const to: int32 = 1 - from;
 		apply(simMergeProgram, [
-			sim.countersBuffer(), order.keys[from], order.slots[from], order.keys[to], order.slots[to],
+			shown.counters, order.keys[from], order.slots[from], order.keys[to], order.slots[to],
 		][0..5]);
 		applyComputeUniformsOf(0, [merge][0..1]);
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 		from = to;
 	}
-	return order.slots[from];
+	return { ...shown, slots: order.slots[from] };
 }
 
 // The stream a pass fills: its instances and the indirect record whose instance count the pass sets.
@@ -495,19 +508,19 @@ export struct GpuStream {
 // The slots of `sim`'s alive list in `view`'s order, in a pass of its own.
 export function orderGpu(ref order: GpuOrder, sim: GpuSimState, view: DrawView): uint32 {
 	beginComputePass();
-	const slots = ordered(order, sim, view);
+	const listed = ordered(order, sim, view);
 	endComputePass();
-	return slots;
+	return listed.slots;
 }
 
 export function writePointsGpu(ref order: GpuOrder, sim: GpuSimState, view: DrawView, stream: GpuStream): void {
 	beginComputePass();
-	const slots = ordered(order, sim, view);
+	const listed = ordered(order, sim, view);
 	const params: PointParams = {
-		shape: vec4f(sim.stride as float32, sim.aliveCounter() as float32, 0.0, 0.0),
+		shape: vec4f(sim.stride as float32, listed.counter as float32, 0.0, 0.0),
 		toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 	};
-	apply(simPointsProgram, [sim.columnsBuffer(), slots, sim.countersBuffer(), stream.instances, stream.record][0..5]);
+	apply(simPointsProgram, [sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record][0..5]);
 	applyComputeUniformsOf(0, [params][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	endComputePass();
@@ -518,12 +531,12 @@ export function writeVisualsGpu(
 	ref order: GpuOrder, sim: GpuSimState, view: DrawView, rows: VisualRows, stream: GpuStream,
 ): void {
 	beginComputePass();
-	const slots = ordered(order, sim, view);
+	const listed = ordered(order, sim, view);
 	const params: VisualRows = {
-		...rows, shape: vec4f(sim.stride as float32, sim.aliveCounter() as float32, rows.shape.z, rows.shape.w),
+		...rows, shape: vec4f(sim.stride as float32, listed.counter as float32, rows.shape.z, rows.shape.w),
 	};
 	apply(simVisualsProgram, [
-		sim.columnsBuffer(), slots, sim.countersBuffer(), stream.instances, stream.record, sim.seedsBuffer(),
+		sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record, sim.seedsBuffer(),
 	][0..6]);
 	applyComputeUniformsOf(0, [params][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
@@ -544,16 +557,16 @@ export function writeMeshesGpu(
 	streams: Readonly<Span<MeshStream>>,
 ): void {
 	beginComputePass();
-	const slots = ordered(order, sim, view);
+	const listed = ordered(order, sim, view);
 	for (let m = 0; m < (streams.length as int32); m++) {
 		const params: MeshParams = {
-			shape: vec4f(sim.stride as float32, sim.aliveCounter() as float32, m as float32, streams[m].indices as float32),
+			shape: vec4f(sim.stride as float32, listed.counter as float32, m as float32, streams[m].indices as float32),
 			toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 			bounds: vec4f(streams[m].bounds.x, streams[m].bounds.y, streams[m].bounds.z, 0.0),
 			...rows,
 		};
 		apply(simMeshesProgram, [
-			sim.columnsBuffer(), slots, sim.countersBuffer(), streams[m].stream.instances, streams[m].stream.record, sim.seedsBuffer(),
+			sim.columnsBuffer(), listed.slots, listed.counters, streams[m].stream.instances, streams[m].stream.record, sim.seedsBuffer(),
 		][0..6]);
 		applyComputeUniformsOf(0, [params][0..1]);
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);

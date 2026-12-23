@@ -49,17 +49,20 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		SubEmitterProperty, SubEmitterType, TriggerAction,
 	} from "../particles/asset";
 	import { curveOf, key, twoConstants, twoCurves } from "../particles/curve";
-	import { AGE, PARTICLE_COLUMNS, POS_X, POS_Y, POS_Z } from "../particles/columns";
+	import { AGE, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y, SIZE_Z } from "../particles/columns";
 	import { COUNTERS, aliveCounter, aliveList, columnsBuffer, countersBuffer, seedsBuffer } from "../particles/gpuExecutor";
 	import { GpuOrder, MeshStream, orderGpu } from "../particles/gpuDraw";
-	import { closeGpuTarget, gpuTargetOf, writeGpuTargetMeshes } from "../particles/system";
+	import { everything } from "../particles/gpuCull";
+	import { closeGpuTarget, gpuTargetOf, writeGpuTargetMeshes, writeGpuTargetVisuals } from "../particles/system";
+	import { Camera3D, ProjectionKind } from "../void3d/camera";
+	import { Frustum3D, intersectsSphere } from "../void3d/frustum";
 	import { EffectInstance, closeEffect, playEffect, updateEffect } from "../particles/effect";
 	import { SceneDepth, depthCamera, noSceneDepth } from "../particles/sceneDepth";
 	import { axisRows } from "../particles/spawnRun";
 	import { placed as placedAt } from "../void3d/particleWriter";
 	import { MeshDrawOrder, MeshRun, meshIndexOf, writeMeshParticles } from "../void3d/particleMeshWriter";
-	import { PARTICLE_MESH_INSTANCE_STRIDE, PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, drawOrder, writeParticles } from "../void3d/particleWriter";
-	import { Mat4, Vec3, inverse, scaling, translation, vec3 } from "../math/math3d";
+	import { PARTICLE_MESH_INSTANCE_STRIDE, PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriter3D, drawOrder, planesOf, writeParticles } from "../void3d/particleWriter";
+	import { Mat4, Vec3, Vec4, inverse, scaling, transformDirection, translation, vec3 } from "../math/math3d";
 	import { bitcastU32toF32 } from "../shader/std";
 	import {
 		PixelFormat, doorDepthZeroToOne, doorDestroyImage, doorDestroyView, doorMakeDataImage, doorMakeTextureView,
@@ -459,7 +462,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		let pair = played(`sort ${mode}`, make, identity(), nothingAround());
 		const sim = gpuTargetOf(pair.gpu);
 		let order = GpuOrder.none();
-		const slots = orderGpu(order, sim, { sort: mode, eye: EYE, forward: FORWARD, toWorld: axisRows(identity()) });
+		const slots = orderGpu(order, sim, { sort: mode, eye: EYE, forward: FORWARD, toWorld: axisRows(identity()), seen: everything() });
 		doorSubmitFrame();
 		const count = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
 		const listed = words(slots, sim.capacity);
@@ -499,6 +502,68 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		]) {
 			assert sortsApart(mode) == 0;
 		}
+	}
+
+	// The particles a narrow view of half the system draws: every one of them the CPU's sphere test shows,
+	// give or take a border the width of the two targets' difference, and in the order of the sort.
+	function seenRight(what: string, stretch: boolean, sortMode: ParticleSortMode, scale: Mat4 | null = null): boolean {
+		const make = (target: SimTarget): ParticleSystemAsset => {
+			let a = emitting(ShapeType.Sphere, target);
+			if (scale !== null) { a.main.simulationSpace = SimulationSpace.Local; }
+			a.renderer = { ...a.renderer, sortMode, renderMode: stretch ? RenderMode.Stretch : RenderMode.Billboard, lengthScale: 0.3, velocityScale: 0.2 };
+			return a;
+		};
+		let pair = played(what, make, scale ?? identity(), nothingAround());
+		const emitter = pair.cpu.world;
+		const camera: Camera3D = {
+			position: scale === null ? EYE : vec3(emitter.m41 + 0.7, emitter.m42, 5.0), yaw: 0.0, pitch: 0.0, nearPlane: 0.1, farPlane: 30.0, projection: { kind: ProjectionKind.Perspective, fovY: 0.3 },
+		};
+		const resolved = camera.resolve(64, 64);
+		if (!resolved.ok) { throw new Error("particleParityCheck: the camera was refused"); }
+		const view = Frustum3D.fromMatrix(resolved.value.viewProj);
+		const sim = gpuTargetOf(pair.gpu);
+		const written = writable(sim.capacity * PARTICLE_VISUAL_INSTANCE_STRIDE);
+		const whole = vec4f(0.0, 0.0, 1.0, 1.0);
+		const drawn = (planes: Vec<Vec4>): int32 => {
+			writeGpuTargetVisuals(pair.gpu, EYE, FORWARD, whole, NO_BOX, { instances: written.instances, record: written.record }, planes);
+			doorSubmitFrame();
+			return words(written.record, 5)[1] as int32;
+		};
+		const all = drawn([]);
+		const count = drawn(planesOf(view));
+		const rows = words(written.instances, sim.capacity * PARTICLE_VISUAL_INSTANCE_STRIDE);
+		const cpu = pair.cpu;
+		let inside: int32 = 0;
+		let near: int32 = 0;
+		for (let i = 0; i < cpu.count; i++) {
+			const at = (c: int32): float32 => cpu.data[c * cpu.stride + i];
+			let reach: float32 = vec3(at(SIZE_X), at(SIZE_Y), at(SIZE_Z)).length() * 0.5;
+			const went = vec3(at(MOVE_X), at(MOVE_Y), at(MOVE_Z));
+			if (stretch) { reach += (Math.abs(at(SIZE_Y)) as float32) * 0.3 + (scale === null ? went : went.transformDirection(emitter)).length() * 0.2; }
+			const p = placedAt(cpu, i);
+			if (view.intersectsSphere(p, reach - 0.002)) { inside++; }
+			if (view.intersectsSphere(p, reach + 0.002)) { near++; }
+		}
+		let unordered: int32 = 0;
+		let before: float32 = 1e9;
+		for (let k = 0; k < count; k++) {
+			const at = (c: int32): float32 => bitcastU32toF32(rows[k * PARTICLE_VISUAL_INSTANCE_STRIDE + c]);
+			const away = (vec3(at(0), at(1), at(2)) - EYE).length();
+			if (sortMode == ParticleSortMode.Distance && away > before + 1e-4) { unordered++; }
+			before = away;
+		}
+		console.log(`particleParityCheck view ${what}: ${cpu.count} live, ${all} drawn without a view, ${count} with it, the CPU shows ${inside} to ${near}, ${unordered} out of order`);
+		dropped(written);
+		closeGpuTarget(pair.gpu);
+		return all == cpu.count && count >= inside && count <= near && count > 100 && count < cpu.count - 100 && unordered == 0;
+	}
+
+	test "a camera's view leaves out the particles it does not show and no other" {
+		openDoor();
+		assert seenRight("billboards", false, ParticleSortMode.None);
+		assert seenRight("sorted billboards", false, ParticleSortMode.Distance);
+		assert seenRight("stretched", true, ParticleSortMode.None);
+		assert seenRight("stretched in a scaled local system", true, ParticleSortMode.None, scaling(1.5, 0.75, 2.0));
 	}
 
 	function meshes(target: SimTarget, alignment: RenderAlignment): ParticleSystemAsset {
