@@ -1,25 +1,26 @@
-import { void2dGlyphSdfRasterize } from "../glyph";
+import {
+	SDF_BAD_HANDLE,
+	SDF_BOX_MISMATCH,
+	SDF_OUTSIDE_PAGE,
+	SDF_WRONG_PAGE_KIND,
+	void2dGlyphSdfRasterize,
+} from "../glyph";
 import { glyphSdfBox } from "../glyphBoxes";
 import { GlyphKey, packed } from "./acquire";
 import { GlyphAtlas, GlyphPage, NO_GLYPH_PAGE, PageKind } from "./atlas";
-import { AtlasError } from "./errors";
+import { AtlasError, RASTER_NO_MEMORY, unknownCode } from "./errors";
 import { allocate } from "./slots";
 import { record, refuseKey } from "./tiles";
 
-const SDF_RASTER_BAD_HANDLE: int32 = 1;
-const SDF_RASTER_WRONG_PAGE_KIND: int32 = 2;
-const SDF_RASTER_OUTSIDE_PAGE: int32 = 3;
-const SDF_RASTER_BOX_MISMATCH: int32 = 4;
-const SDF_RASTER_NO_MEMORY: int32 = 5;
-
 export function sdfRasterRefusal(code: int32): AtlasError {
-	if (code == SDF_RASTER_BAD_HANDLE) { return AtlasError.SdfBadHandle; }
-	if (code == SDF_RASTER_WRONG_PAGE_KIND) { return AtlasError.SdfWrongPageKind; }
-	if (code == SDF_RASTER_OUTSIDE_PAGE) { return AtlasError.SdfOutsidePage; }
-	if (code == SDF_RASTER_BOX_MISMATCH) { return AtlasError.SdfBoxMismatch; }
-	if (code == SDF_RASTER_NO_MEMORY) { return AtlasError.SdfNoMemory; }
-	console.log(`void2d: the SDF rasterizer returned the unknown code ${code}`);
-	unreachable;
+	return match (code) {
+		SDF_BAD_HANDLE => AtlasError.SdfBadHandle,
+		SDF_WRONG_PAGE_KIND => AtlasError.SdfWrongPageKind,
+		SDF_OUTSIDE_PAGE => AtlasError.SdfOutsidePage,
+		SDF_BOX_MISMATCH => AtlasError.SdfBoxMismatch,
+		RASTER_NO_MEMORY => AtlasError.SdfNoMemory,
+		_ => unknownCode("SDF rasterizer", code),
+	};
 }
 
 export function sdfKey(face: int32, glyph: int32): GlyphKey {

@@ -1,7 +1,13 @@
-import { void2dGlyphPageBlitMask, void2dGlyphPageKindBuilt } from "../glyph";
+import {
+	BLIT_BAD_HANDLE,
+	BLIT_OUTSIDE_PAGE,
+	BLIT_WRONG_PAGE_KIND,
+	void2dGlyphPageBlitMask,
+	void2dGlyphPageKindBuilt,
+} from "../glyph";
 import { GlyphKey, fitsKey, packed, retainKey } from "./acquire";
 import { GlyphAtlas, GlyphTile, PageKind } from "./atlas";
-import { AtlasError } from "./errors";
+import { AtlasError, unknownCode } from "./errors";
 import { allocate, discard } from "./slots";
 import { record } from "./tiles";
 
@@ -18,11 +24,12 @@ export function retainMask(this atlas: GlyphAtlas, key: GlyphKey): int32 {
 }
 
 function maskBlitRefusal(code: int32): AtlasError {
-	if (code == 1) { return AtlasError.MaskBadHandle; }
-	if (code == 2) { return AtlasError.MaskWrongPageKind; }
-	if (code == 3) { return AtlasError.MaskOutsidePage; }
-	console.log(`void2d: the mask blit returned the unknown code ${code}`);
-	unreachable;
+	return match (code) {
+		BLIT_BAD_HANDLE => AtlasError.MaskBadHandle,
+		BLIT_WRONG_PAGE_KIND => AtlasError.MaskWrongPageKind,
+		BLIT_OUTSIDE_PAGE => AtlasError.MaskOutsidePage,
+		_ => unknownCode("mask blit", code),
+	};
 }
 
 export function reserveMask(

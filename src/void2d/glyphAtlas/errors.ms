@@ -13,7 +13,6 @@ export enum AtlasError {
 	MaskWrongPageKind,
 	MaskOutsidePage,
 	MaskBadShape,
-
 	ColourRefused,
 	OutlineTooWide,
 	OutlineBadHandle,
@@ -32,6 +31,13 @@ export enum AtlasError {
 export function transientRefusal(error: AtlasError): boolean {
 	return error == AtlasError.Full || error == AtlasError.SdfNoMemory ||
 		error == AtlasError.OutlineNoMemory || error == AtlasError.ColourNoMemory;
+}
+
+export const RASTER_NO_MEMORY: int32 = 5;
+
+export function unknownCode(raster: string, code: int32): never {
+	console.log(`void2d: the ${raster} returned the unknown code ${code}`);
+	unreachable;
 }
 
 test "only capacity and allocation failures are transient glyph refusals" {

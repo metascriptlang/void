@@ -1,4 +1,4 @@
-import { void2dGlyphColourRasterize } from "../glyph";
+import { COLOUR_RASTER_NO_MEMORY, void2dGlyphColourRasterize } from "../glyph";
 import { GlyphKey, cached } from "./acquire";
 import { GlyphAtlas, GlyphTile, PageKind } from "./atlas";
 import { acquireBlank } from "./blank";
@@ -12,7 +12,9 @@ export function colourKey(face: int32, glyph: int32, sizePx: float32): GlyphKey 
 }
 
 function colourRasterRefusal(code: int32): AtlasError {
-	return code == 5 ? AtlasError.ColourNoMemory : AtlasError.ColourRefused;
+	return code == COLOUR_RASTER_NO_MEMORY
+		? AtlasError.ColourNoMemory
+		: AtlasError.ColourRefused;
 }
 
 test "colour raster allocation errors stay distinct from permanent refusals" {

@@ -1,4 +1,10 @@
-import { void2dGlyphOutlineRasterize } from "../glyph";
+import {
+	SDF_BAD_HANDLE,
+	SDF_BOX_MISMATCH,
+	SDF_OUTSIDE_PAGE,
+	SDF_WRONG_PAGE_KIND,
+	void2dGlyphOutlineRasterize,
+} from "../glyph";
 import { glyphOutlineBox } from "../glyphBoxes";
 import {
 	COVERAGE_OUTLINE_PER_PX,
@@ -9,18 +15,19 @@ import {
 	packed,
 } from "./acquire";
 import { GlyphAtlas, GlyphPage, NO_GLYPH_PAGE, PageKind } from "./atlas";
-import { AtlasError } from "./errors";
+import { AtlasError, RASTER_NO_MEMORY, unknownCode } from "./errors";
 import { allocate } from "./slots";
 import { record, refuseKey, retainEmpty } from "./tiles";
 
 function outlineRasterRefusal(code: int32): AtlasError {
-	if (code == 1) { return AtlasError.OutlineBadHandle; }
-	if (code == 2) { return AtlasError.OutlineWrongPageKind; }
-	if (code == 3) { return AtlasError.OutlineOutsidePage; }
-	if (code == 4) { return AtlasError.OutlineBoxMismatch; }
-	if (code == 5) { return AtlasError.OutlineNoMemory; }
-	console.log(`void2d: the outline rasterizer returned the unknown code ${code}`);
-	unreachable;
+	return match (code) {
+		SDF_BAD_HANDLE => AtlasError.OutlineBadHandle,
+		SDF_WRONG_PAGE_KIND => AtlasError.OutlineWrongPageKind,
+		SDF_OUTSIDE_PAGE => AtlasError.OutlineOutsidePage,
+		SDF_BOX_MISMATCH => AtlasError.OutlineBoxMismatch,
+		RASTER_NO_MEMORY => AtlasError.OutlineNoMemory,
+		_ => unknownCode("outline rasterizer", code),
+	};
 }
 
 export function acquireOutline(

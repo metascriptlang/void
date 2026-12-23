@@ -1,7 +1,13 @@
-import { void2dGlyphRasterize } from "../glyph";
+import {
+	COVERAGE_RASTER_BAD_HANDLE,
+	COVERAGE_RASTER_BOX_MISMATCH,
+	COVERAGE_RASTER_OUTSIDE_PAGE,
+	COVERAGE_RASTER_WRONG_PAGE_KIND,
+	void2dGlyphRasterize,
+} from "../glyph";
 import { glyphTileBox } from "../glyphBoxes";
 import { GlyphAtlas, GlyphPage, NO_GLYPH_PAGE, PageKind } from "./atlas";
-import { AtlasError } from "./errors";
+import { AtlasError, unknownCode } from "./errors";
 import { allocate } from "./slots";
 import { record, refuseKey, retainEmpty } from "./tiles";
 
@@ -91,18 +97,14 @@ export function retainKey(this atlas: GlyphAtlas, packedKey: uint64): int32 {
 	return hit;
 }
 
-const COVERAGE_RASTER_BAD_HANDLE: int32 = 1;
-const COVERAGE_RASTER_WRONG_PAGE_KIND: int32 = 2;
-const COVERAGE_RASTER_OUTSIDE_PAGE: int32 = 3;
-const COVERAGE_RASTER_BOX_MISMATCH: int32 = 4;
-
 function coverageRasterRefusal(code: int32): AtlasError {
-	if (code == COVERAGE_RASTER_BAD_HANDLE) { return AtlasError.CoverageBadHandle; }
-	if (code == COVERAGE_RASTER_WRONG_PAGE_KIND) { return AtlasError.CoverageWrongPageKind; }
-	if (code == COVERAGE_RASTER_OUTSIDE_PAGE) { return AtlasError.CoverageOutsidePage; }
-	if (code == COVERAGE_RASTER_BOX_MISMATCH) { return AtlasError.CoverageBoxMismatch; }
-	console.log(`void2d: the coverage rasterizer returned the unknown code ${code}`);
-	unreachable;
+	return match (code) {
+		COVERAGE_RASTER_BAD_HANDLE => AtlasError.CoverageBadHandle,
+		COVERAGE_RASTER_WRONG_PAGE_KIND => AtlasError.CoverageWrongPageKind,
+		COVERAGE_RASTER_OUTSIDE_PAGE => AtlasError.CoverageOutsidePage,
+		COVERAGE_RASTER_BOX_MISMATCH => AtlasError.CoverageBoxMismatch,
+		_ => unknownCode("coverage rasterizer", code),
+	};
 }
 
 export function acquire(this atlas: GlyphAtlas, key: Borrow<GlyphKey>): Result<int32, AtlasError> {
