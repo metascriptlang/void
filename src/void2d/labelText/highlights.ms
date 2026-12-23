@@ -56,7 +56,11 @@ function xOnRow(this layout: TextLayout, li: int32, index: int32): float32 {
 }
 
 function rowSpans(
-	entry: LabelText, li: int32, start: int32, end: int32, highlight: int32,
+	this entry: LabelText,
+	li: int32,
+	start: int32,
+	end: int32,
+	highlight: int32,
 	ref out: Vec<HighlightSpan>,
 ): void {
 	const count: int32 = entry.layout.lines.length as int32;
@@ -80,7 +84,7 @@ function rowSpans(
 	if (x1 > x0) { out.push({ highlight: highlight, row: li, x0: x0, x1: x1 }); }
 }
 
-function firstRowPast(layout: TextLayout, index: int32): int32 {
+function firstRowPast(this layout: TextLayout, index: int32): int32 {
 	let lo: int32 = 0;
 	let hi: int32 = layout.lines.length as int32;
 	while (lo < hi) {
@@ -91,13 +95,17 @@ function firstRowPast(layout: TextLayout, index: int32): int32 {
 }
 
 function spansOf(
-	entry: LabelText, range: TextHighlight, highlight: int32, ref out: Vec<HighlightSpan>,
+	this entry: LabelText,
+	range: TextHighlight,
+	highlight: int32,
+	ref out: Vec<HighlightSpan>,
 ): void {
 	if (range.length <= 0) { return; }
 	const end: int32 = range.start + range.length;
-	const past: int32 = firstRowPast(entry.layout, end - 1);
-	for (let li: int32 = Math.max(0, firstRowPast(entry.layout, range.start) - 1); li < past; li++) {
-		rowSpans(entry, li, range.start, end, highlight, out);
+	const from: int32 = Math.max(0, entry.layout.firstRowPast(range.start) - 1);
+	const past: int32 = entry.layout.firstRowPast(end - 1);
+	for (let li: int32 = from; li < past; li++) {
+		entry.rowSpans(li, range.start, end, highlight, out);
 	}
 }
 
@@ -107,8 +115,8 @@ export function refreshSelection(entry: LabelText): void {
 	const rows: int32 = entry.layout.lines.length as int32;
 	const count: int32 = entry.highlights.length as int32;
 	let spans: Vec<HighlightSpan> = new Array(0);
-	for (let h: int32 = 0; h < count; h++) { spansOf(entry, entry.highlights[h], h, spans); }
-	spansOf(entry, entry.selection, count, spans);
+	for (let h: int32 = 0; h < count; h++) { entry.spansOf(entry.highlights[h], h, spans); }
+	entry.spansOf(entry.selection, count, spans);
 	entry.highlightSpans = spans;
 	entry.cursorX = entry.cursorIndex == NO_CURSOR || rows == 0
 		? 0.0

@@ -170,7 +170,8 @@ export function decorationsDiffer(
 	runs: Readonly<Span<TextRun>>,
 ): boolean {
 	for (let r: int32 = 0; r < (runs.length as int32); r++) {
-		if (stored[r].background != runs[r].background || stored[r].underline != runs[r].underline ||
+		if (stored[r].background != runs[r].background ||
+			stored[r].underline != runs[r].underline ||
 			stored[r].underlineStyle != runs[r].underlineStyle ||
 			stored[r].strikethrough != runs[r].strikethrough ||
 			stored[r].overline != runs[r].overline) {

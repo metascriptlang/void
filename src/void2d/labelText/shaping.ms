@@ -18,10 +18,10 @@ export function fontsChanged(this entry: LabelText): boolean {
 	return entry.lineShapes.fontEpoch != fontResolutionEpoch();
 }
 
-function shapeStale(entry: LabelText, text: string, style: TextStyle): boolean {
+function shapeStale(this entry: LabelText, text: string, style: TextStyle): boolean {
 	const shapedWith: TextStyle = entry.lineShapes.style;
-	return entry.reshape || entry.fontsChanged() || (entry.lineShapes.lines.length as int32) == 0 ||
-		!text.equals(entry.shapedText) ||
+	return entry.reshape || entry.fontsChanged() ||
+		(entry.lineShapes.lines.length as int32) == 0 || !text.equals(entry.shapedText) ||
 		entry.shapedWithShaping != textShapingOn() || style.font != shapedWith.font ||
 		style.size != shapedWith.size || style.letterSpacing != shapedWith.letterSpacing;
 }
@@ -31,7 +31,7 @@ function shapeStale(entry: LabelText, text: string, style: TextStyle): boolean {
 export function shapeLabel(index: int32, text: string, style: TextStyle): void {
 	const entry: LabelText = labelTexts[index];
 	entry.placedValid = false;
-	if (shapeStale(entry, text, style)) {
+	if (entry.shapeStale(text, style)) {
 		const shaped = shapeLines(
 			text, style, entry.runs, entry.shapingBreaks, entry.direction, entry.lineShapes,
 		);
@@ -42,20 +42,29 @@ export function shapeLabel(index: int32, text: string, style: TextStyle): void {
 		if (!shaped.ok) {
 			entry.textRefusal = shaped.error;
 			console.log(`void2d: label text is not drawn: ${shaped.error.describe()}`);
-			const noRuns: Vec<TextRun> = new Array(0);
-			const noBreaks: Vec<int32> = new Array(0);
-			entry.lineShapes = emptyLineShapes(style);
-			const empty = shapeLines("", style, noRuns, noBreaks, entry.direction, entry.lineShapes);
-			if (!empty.ok) {
-				console.log(`void2d: the empty text was refused: ${empty.error.describe()}`);
-				unreachable;
-			}
+			entry.shapeNothing(style);
 		}
 	}
 	entry.style = style;
 	entry.selectionStale = true;
 	wrapLines(
-		entry.lineShapes, style, entry.options, entry.cellWidths, entry.constraintWidths, entry.layout,
+		entry.lineShapes,
+		style,
+		entry.options,
+		entry.cellWidths,
+		entry.constraintWidths,
+		entry.layout,
 	);
 	entry.decorations = entry.runDecorations();
+}
+
+function shapeNothing(this entry: LabelText, style: TextStyle): void {
+	const noRuns: Vec<TextRun> = new Array(0);
+	const noBreaks: Vec<int32> = new Array(0);
+	entry.lineShapes = emptyLineShapes(style);
+	const empty = shapeLines("", style, noRuns, noBreaks, entry.direction, entry.lineShapes);
+	if (!empty.ok) {
+		console.log(`void2d: the empty text was refused: ${empty.error.describe()}`);
+		unreachable;
+	}
 }

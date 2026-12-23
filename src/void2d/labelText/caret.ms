@@ -4,13 +4,17 @@ import { LabelText, NO_CURSOR } from "./records";
 import { labelTexts } from "./table";
 
 export function setLabelCursor(
-	index: int32, at: int32, color: Color, affinity: WrapAffinity,
+	index: int32,
+	at: int32,
+	color: Color,
+	affinity: WrapAffinity,
 ): void {
-	labelTexts[index].cursorIndex = at;
-	labelTexts[index].cursorAffinity = affinity;
-	labelTexts[index].cursorColor = color;
-	labelTexts[index].blinkClock = 0.0;
-	labelTexts[index].selectionStale = true;
+	const entry: LabelText = labelTexts[index];
+	entry.cursorIndex = at;
+	entry.cursorAffinity = affinity;
+	entry.cursorColor = color;
+	entry.blinkClock = 0.0;
+	entry.selectionStale = true;
 }
 
 export function setLabelBlinkTime(index: int32, seconds: float32): void {
@@ -35,11 +39,15 @@ function blinkPeriods(clock: float32, period: float32): int32 {
 
 // Seconds of advanceBlink after which cursorShown flips; Infinity for a caret that does not blink.
 export function blinkDueSeconds(entry: LabelText): float32 {
-	if (entry.cursorIndex == NO_CURSOR || entry.cursorBlinkTime <= 0.0) { return Infinity as float32; }
+	if (entry.cursorIndex == NO_CURSOR || entry.cursorBlinkTime <= 0.0) {
+		return Infinity as float32;
+	}
 	const clock: float32 = entry.blinkClock;
 	const period: float32 = entry.cursorBlinkTime;
 	const now: int32 = blinkPeriods(clock, period);
-	let due: float32 = (((now + 1) as float64) * (period as float64) - (clock as float64)) as float32;
+	let due: float32 = (
+		((now + 1) as float64) * (period as float64) - (clock as float64)
+	) as float32;
 	let nudge: float32 = (clock + due) * 0.0000001;
 	for (let k: int32 = 0; blinkPeriods(clock + due, period) == now; k++) {
 		if (k == 64) {

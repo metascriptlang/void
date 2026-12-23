@@ -10,6 +10,7 @@ import {
 	WrapAffinity,
 	emptyLineShapes,
 } from "../textLayout";
+import { Color } from "../types";
 import { glyphAtlas } from "./atlas";
 import {
 	CURSOR_BLINK_TIME,
@@ -23,11 +24,15 @@ import {
 export let labelTexts: Vec<LabelText> = [];
 let freeLabelTexts: Vec<int32> = [];
 
+const CLEAR: Color = { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
+
 function emptyLayout(): TextLayout {
 	return {
 		glyphs: new Array(0),
 		bidi: {
-			levels: new Array(0), resets: new Array(0), logicalX: new Array(0),
+			levels: new Array(0),
+			resets: new Array(0),
+			logicalX: new Array(0),
 			lineLevels: new Array(0),
 		},
 		lines: new Array(0),
@@ -81,10 +86,10 @@ export function allocateLabelText(): int32 {
 		cellWidths: new Array(0),
 		constraintWidths: new Array(0),
 		highlights: new Array(0),
-		selection: { start: 0, length: 0, color: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } },
+		selection: { start: 0, length: 0, color: CLEAR },
 		cursorIndex: NO_CURSOR,
 		cursorAffinity: WrapAffinity.Upstream,
-		cursorColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+		cursorColor: CLEAR,
 		cursorBlinkTime: CURSOR_BLINK_TIME,
 		blinkClock: 0.0,
 		rowsXMax: 0.0,
@@ -92,7 +97,7 @@ export function allocateLabelText(): int32 {
 		highlightSpans: new Array(0),
 		cursorX: 0.0,
 		outlineWidth: 0.0,
-		outlineColor: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+		outlineColor: CLEAR,
 		placedOutline: new Array(0),
 		placedLines: new Array(0),
 		emitKey: NO_LINE_EMIT_KEY,
@@ -123,8 +128,9 @@ export function releaseLabelGlyphs(index: int32): void {
 }
 
 export function releaseLabelText(index: int32): void {
-	labelTexts[index].releasePlacement();
-	labelTexts[index].layout = emptyLayout();
-	labelTexts[index].lineShapes = emptyLineShapes(labelTexts[index].style);
+	const entry: LabelText = labelTexts[index];
+	entry.releasePlacement();
+	entry.layout = emptyLayout();
+	entry.lineShapes = emptyLineShapes(entry.style);
 	freeLabelTexts.push(index);
 }
