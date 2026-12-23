@@ -42,22 +42,27 @@ export struct RunSegment {
 }
 
 export function runSegments(this l: TextLayout, li: int32): Vec<RunSegment> {
-	let out: Vec<RunSegment> = new Array(0);
 	const first: int32 = l.lines[li].firstGlyph;
 	const end: int32 = first + l.lines[li].glyphCount;
-	if (!l.lineIsBidi(li)) {
-		let k: int32 = first;
-		while (k < end) {
-			const run: int32 = l.glyphs[k].run;
-			let last: int32 = k;
-			while (last + 1 < end && l.glyphs[last + 1].run == run) { last = last + 1; }
-			out.push({
-				run: run, x0: l.glyphs[k].x, right: l.glyphs[last].x + l.glyphs[last].advance,
-			});
-			k = last + 1;
-		}
-		return out;
+	return l.lineIsBidi(li) ? l.segmentsByX(first, end) : l.segmentsInOrder(first, end);
+}
+
+function segmentsInOrder(this l: TextLayout, first: int32, end: int32): Vec<RunSegment> {
+	let out: Vec<RunSegment> = new Array(0);
+	let k: int32 = first;
+	while (k < end) {
+		const run: int32 = l.glyphs[k].run;
+		let last: int32 = k;
+		while (last + 1 < end && l.glyphs[last + 1].run == run) { last = last + 1; }
+		out.push({
+			run: run, x0: l.glyphs[k].x, right: l.glyphs[last].x + l.glyphs[last].advance,
+		});
+		k = last + 1;
 	}
+	return out;
+}
+
+function slotsByX(this l: TextLayout, first: int32, end: int32): Vec<int32> {
 	let order: Vec<int32> = new Array(0);
 	for (let k = first; k < end; k++) { order.push(k); }
 	for (let a = 1; a < (order.length as int32); a++) {
@@ -69,6 +74,12 @@ export function runSegments(this l: TextLayout, li: int32): Vec<RunSegment> {
 		}
 		order[b + 1] = held;
 	}
+	return order;
+}
+
+function segmentsByX(this l: TextLayout, first: int32, end: int32): Vec<RunSegment> {
+	const order: Vec<int32> = l.slotsByX(first, end);
+	let out: Vec<RunSegment> = new Array(0);
 	let p: int32 = 0;
 	while (p < (order.length as int32)) {
 		const run: int32 = l.glyphs[order[p]].run;
