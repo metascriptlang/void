@@ -85,13 +85,17 @@ export function writeParticles(
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	const world: Mat4 = sys.world;
 	const moves: boolean = drawsVelocity(sys.asset.renderer);
-	const rows: VisualRows = visualRows(sys.asset, sys.world, moves, vec4f(0.0, 0.0, 1.0, 1.0), cameraVelocity);
+	const rows: VisualRows = visualRows(
+		sys.asset, sys.world, moves, vec4f(0.0, 0.0, 1.0, 1.0), cameraVelocity,
+	);
 	const mirrors: boolean = rows.shape.z > 0.0 || rows.shape.w > 0.0;
 	const varies: boolean = sheet.enabled || mirrors;
 	let tile: AtlasTile = frames[0];
 	const shared: float32[PARTICLE_VISUAL_INSTANCE_STRIDE - OWN_FLOATS] = [
-		rows.look.x, rows.look.y, rows.look.z, rows.look.w, rows.scale.x, rows.scale.y, rows.scale.z, rows.scale.w,
-		rows.pull.x, rows.pull.y, rows.pull.z, rows.right.x, rows.right.y, rows.right.z, rows.up.x, rows.up.y, rows.up.z,
+		rows.look.x, rows.look.y, rows.look.z, rows.look.w, rows.scale.x, rows.scale.y,
+		rows.scale.z, rows.scale.w,
+		rows.pull.x, rows.pull.y, rows.pull.z, rows.right.x, rows.right.y, rows.right.z, rows.up.x,
+		rows.up.y, rows.up.z,
 	];
 	const posX = sys.data[POS_X * cap..POS_X * cap + count];
 	const posY = sys.data[POS_Y * cap..POS_Y * cap + count];
@@ -129,9 +133,14 @@ export function writeParticles(
 				let frame: int32 = sheet.enabled ? picked[i] as int32 : 0;
 				if (frame > last) { frame = last; }
 				const t: AtlasTile = frames[frame];
-				const mirrorU: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_U) < rows.shape.z;
-				const mirrorV: boolean = mirrors && unitDraw(sys.seeds[i], DRAW_FLIP_V) < rows.shape.w;
-				tile = { u: mirrorU ? t.u2 : t.u, v: mirrorV ? t.v2 : t.v, u2: mirrorU ? t.u : t.u2, v2: mirrorV ? t.v : t.v2 };
+				const mirrorU: boolean = mirrors &&
+					unitDraw(sys.seeds[i], DRAW_FLIP_U) < rows.shape.z;
+				const mirrorV: boolean = mirrors &&
+					unitDraw(sys.seeds[i], DRAW_FLIP_V) < rows.shape.w;
+				tile = {
+					u: mirrorU ? t.u2 : t.u, v: mirrorV ? t.v2 : t.v, u2: mirrorU ? t.u : t.u2,
+					v2: mirrorV ? t.v : t.v2,
+				};
 			}
 			row[8] = tile.u;
 			row[9] = tile.v;
@@ -146,7 +155,9 @@ export function writeParticles(
 			row[16] = velocity.x;
 			row[17] = velocity.y;
 			row[18] = velocity.z;
-			for (let c = OWN_FLOATS; c < PARTICLE_VISUAL_INSTANCE_STRIDE; c++) { row[c] = shared[c - OWN_FLOATS]; }
+			for (let c = OWN_FLOATS; c < PARTICLE_VISUAL_INSTANCE_STRIDE; c++) {
+				row[c] = shared[c - OWN_FLOATS];
+			}
 		}
 		if (!finite(block)) { return Result.err(ParticleWriteError.NonFinite); }
 	}

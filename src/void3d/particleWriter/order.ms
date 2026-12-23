@@ -7,8 +7,8 @@ import { ParticleWriteError } from "./instance";
 const RADIX_BITS: int32 = 11;
 const RADIX_BUCKETS: int32 = 2048;
 
-// Scratch for the sort and for a stream's instances, kept across frames so writing allocates only when
-// the count grows.
+// Scratch for the sort and for a stream's instances, kept across frames so writing allocates only
+// when the count grows.
 export struct ParticleWriter3D {
 	order: Vec<int32>;
 	scratch: Vec<int32>;
@@ -95,7 +95,8 @@ export function drawOrder(
 	if (mode == ParticleSortMode.None || count == 0) { return Result.ok(count); }
 	// Keys sort ascending, so whatever is drawn first gets the smallest key.
 	const sign: float32 = match (mode) {
-		ParticleSortMode.Distance | ParticleSortMode.Depth | ParticleSortMode.YoungestInFront => -1.0,
+		ParticleSortMode.Distance | ParticleSortMode.Depth |
+			ParticleSortMode.YoungestInFront => -1.0,
 		_ => 1.0,
 	};
 	const bits = w.bits[0..count];
@@ -104,7 +105,8 @@ export function drawOrder(
 		for (let i = 0; i < count; i++) { bits[i] = sortKeyOf(sign * ages[i]); }
 	} else {
 		const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
-		const byDepth: boolean = mode == ParticleSortMode.Depth || mode == ParticleSortMode.DepthReverse;
+		const byDepth: boolean = mode == ParticleSortMode.Depth ||
+			mode == ParticleSortMode.DepthReverse;
 		const world: Mat4 = sys.world;
 		const xs = sys.data[POS_X * cap..POS_X * cap + count];
 		const ys = sys.data[POS_Y * cap..POS_Y * cap + count];

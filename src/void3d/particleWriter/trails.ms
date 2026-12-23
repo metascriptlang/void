@@ -8,7 +8,9 @@ import { ParticleSystem } from "../../particles/system";
 import { vec3f, vec4f } from "../../shader/std";
 import { AtlasTile } from "../billboard";
 import { writeGpuTrails } from "./gpuStream";
-import { PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriteError, finite, streamed, uvRect } from "./instance";
+import {
+	PARTICLE_VISUAL_INSTANCE_STRIDE, ParticleWriteError, finite, streamed, uvRect,
+} from "./instance";
 import { WHOLE_TEXTURE, addParticleStream } from "./stream";
 
 function trailEnd(v: TrailVertex): TrailEnd {
@@ -37,7 +39,8 @@ export function writeTrails(
 			const a: TrailVertex = chains.vertices[v];
 			const b: TrailVertex = chains.vertices[v + 1];
 			const q: TrailQuad = trailQuad(
-				trailEnd(a), trailEnd(b), vec3f(right.x, right.y, right.z), vec3f(up.x, up.y, up.z), tile,
+				trailEnd(a), trailEnd(b), vec3f(right.x, right.y, right.z), vec3f(up.x, up.y, up.z),
+				tile,
 			);
 			const at: int32 = n * stride;
 			out[at] = q.middle.x;
@@ -72,24 +75,32 @@ export struct TrailStream {
 	floats: Vec<float32>;
 }
 
-export function addTrailStream(context: DrawContext, sys: ParticleSystem): Result<TrailStream, ParticleWriteError> {
+export function addTrailStream(
+	context: DrawContext, sys: ParticleSystem,
+): Result<TrailStream, ParticleWriteError> {
 	const mesh = try addParticleStream(context, sys, VertexLayout.ParticleVisual);
 	return Result.ok({ mesh, chains: TrailChains.create(), floats: [] });
 }
 
 // Draws this frame's trails of `sys` into `trails.mesh` on whichever target runs it, seen through a
-// camera whose view plane `right` and `up` span; the stream grows to the segments they need. Answers
-// how many it may draw: the segments on the CPU target, room for them on the GPU's.
+// camera whose view plane `right` and `up` span; the stream grows to the segments they need.
+// Answers how many it may draw: the segments on the CPU target, room for them on the GPU's.
 export function writeTrailStream(
 	context: DrawContext, ref trails: TrailStream, sys: ParticleSystem, right: Vec3, up: Vec3,
 	tile: AtlasTile = WHOLE_TEXTURE,
 ): Result<int32, ParticleWriteError> {
-	if (sys.simTarget == SimTarget.Gpu) { return writeGpuTrails(context, trails.mesh, sys, right, up, tile); }
+	if (sys.simTarget == SimTarget.Gpu) {
+		return writeGpuTrails(context, trails.mesh, sys, right, up, tile);
+	}
 	buildTrails(sys, trails.chains);
 	const segments: int32 = (trails.chains.vertices.length as int32) - trails.chains.chainCount();
-	while ((trails.floats.length as int32) < segments * PARTICLE_VISUAL_INSTANCE_STRIDE) { trails.floats.push(0.0); }
+	while ((trails.floats.length as int32) < segments * PARTICLE_VISUAL_INSTANCE_STRIDE) {
+		trails.floats.push(0.0);
+	}
 	const written: int32 = try writeTrails(trails.chains, tile, right, up, trails.floats);
-	if (written > 0) { const _reserved = try streamed(reserveStream(context, trails.mesh, written)); }
+	if (written > 0) {
+		const _reserved = try streamed(reserveStream(context, trails.mesh, written));
+	}
 	const _sent = try streamed(writeStream(context, trails.mesh, trails.floats, written));
 	return Result.ok(written);
 }
