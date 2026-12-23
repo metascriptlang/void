@@ -1,7 +1,8 @@
-// The browser's own faces on the JS target, as src/void2d/platformFaceWeb.c draws them under emcc: one
-// 2D canvas per face, the glyph id is the code point (0 when the browser draws it in colour or not at
-// all), and measures and coverage come from measureText and fillText. The canvas calls are the C file's
-// EM_JS bodies; the box and rounding arithmetic is its C, so a face measures alike on wasm and JS.
+// The browser's own faces on the JS target, as src/void2d/platformFaceWeb.c draws them under emcc:
+// one 2D canvas per face, the glyph id is the code point (0 when the browser draws it in colour or
+// not at all), and measures and coverage come from measureText and fillText. The canvas calls are
+// the C file's EM_JS bodies; the box and rounding arithmetic is its C, so a face measures alike on
+// wasm and JS.
 
 import { GlyphBox } from "../trueType/fontInfo";
 import { PlatformHandle } from "./platformHandle";
