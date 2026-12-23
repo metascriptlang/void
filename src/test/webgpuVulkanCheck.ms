@@ -101,7 +101,10 @@ const BLACK: uint32 = 0x000000FF;
 const ROW = SIZE * 4;
 const TINT_BLOCK = 32;
 
+function closeDeviceOfARedTest(): void { vulkanShutdown(); }
+
 function openDevice(): GPUDevice {
+	closeDeviceOfARedTest();
 	if (vulkanLoaderOpen() != 0 || vulkanInstanceCreate() != 0 || vulkanAdapterSelect(VULKAN_POWER_HIGH, 0) != 0 || vulkanDeviceCreate() != 0) {
 		console.log(`webgpuVulkanCheck: ${vulkanError() as string}`);
 		unreachable;
