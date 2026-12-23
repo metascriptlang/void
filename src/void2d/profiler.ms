@@ -53,15 +53,14 @@ export function ringAt(this r: DurationRing, i: int32): int64 {
 	return r.samples[(r.oldest + i) % r.ringCount()];
 }
 
-export function ringSorted(this r: DurationRing): number[] {
-	const sorted: number[] = new Array(0);
-	const n: int32 = r.ringCount();
-	for (let i: int32 = 0; i < n; i++) { sorted.push(r.samples[i] as number); }
+export function ringSorted(this r: DurationRing): float64[] {
+	const sorted: float64[] = new Array(0);
+	for (const sample of r.samples) { sorted.push(sample as float64); }
 	sorted.sort();
 	return sorted;
 }
 
-export function percentileOf(sorted: number[], numerator: int32): int64 {
+export function percentileOf(sorted: float64[], numerator: int32): int64 {
 	const n: int32 = sorted.length as int32;
 	if (n == 0) {
 		console.log("void2d profiler: a percentile of an empty ring has no value");
