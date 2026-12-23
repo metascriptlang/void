@@ -71,6 +71,8 @@ import {
 	GPUTextureUsage,
 	GPUTextureView,
 	GPUTextureViewDescriptor,
+	GPUVertexAttribute,
+	GPUVertexBufferLayout,
 	checkedDepthTexelCopy,
 	samplerMaxLod,
 	checkedTexelBufferLayout,
@@ -1767,7 +1769,6 @@ export function writeTexture<T>(
 	cacheRestoreUnit0();
 }
 
-// A cube map takes its images a face at a time, every other target all of them in one call.
 @inline function imageTarget(target: int32, layer: int32): int32 {
 	return target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : target;
 }
@@ -2158,12 +2159,15 @@ export function destroyShaderModule(module: GPUShaderModule): void {
 	vacate(shaders, module.id);
 }
 
-function attributeNameOf(shader: int32, location: int32): string | null {
+function attributeLocation(this shader: ShaderSlot, location: int32): int32 | null {
+	let native = location;
 	for (let i = 0; i < GPU_MAX_VERTEX_ATTRIBUTES; i++) {
-		const name = shaders[shader].attributes[i].nativeName;
-		if (name !== null && shaders[shader].attributes[i].location == location) { return name; }
+		const name = shader.attributes[i].nativeName;
+		if (name === null || shader.attributes[i].location != location) { continue; }
+		native = oglAttribLocation(shader.program, name);
+		break;
 	}
-	return null;
+	return native == -1 ? null : native;
 }
 
 // Only the program takes time here, and createShaderModule started it.
@@ -2181,7 +2185,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	finishProgram(descriptor.vertex.module.id);
 	let slot: PipelineSlot = { shader: descriptor.vertex.module.id };
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) { slot.blends[i] = defaultBlend(); }
-	describeAttributes(s, descriptor, slot);
+	describeAttributes(descriptor, shaders[s], slot);
 	describePrimitive(descriptor, slot);
 	slot.unclippedDepth = descriptor.primitive.unclippedDepth;
 	checkUnclippedDepth(slot.unclippedDepth);
@@ -2196,8 +2200,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 
 function describePrimitive(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
 	slot.primitive = primitiveMode(descriptor.primitive.topology);
-	const strip = slot.primitive == GL_LINE_STRIP || slot.primitive == GL_TRIANGLE_STRIP;
-	slot.stripRestart = strip;
+	slot.stripRestart = slot.primitive == GL_LINE_STRIP || slot.primitive == GL_TRIANGLE_STRIP;
 }
 
 function describeDepthStencil(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
@@ -2221,41 +2224,47 @@ function describeDepthStencil(descriptor: GPURenderPipelineDescriptor, ref slot:
 	slot.stencilBack = stencilFace(state.stencilBack, "depthStencil.stencilBack");
 }
 
-function describeAttributes(shader: int32, descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
+function describeAttributes(descriptor: GPURenderPipelineDescriptor, shader: ShaderSlot, ref slot: PipelineSlot): void {
 	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
-		const stepMode: string | null = descriptor.vertex.buffers[b].stepMode;
+		const layout: Borrow<GPUVertexBufferLayout> = descriptor.vertex.buffers[b];
+		const stepMode: string | null = layout.stepMode;
 		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") {
 			stopOnMember("vertex.buffers stepMode", stepMode);
 		}
-		const divisor = stepMode == "instance" ? 1 : 0;
-		const stride = descriptor.vertex.buffers[b].arrayStride;
 		for (let a = 0; a < GPU_MAX_VERTEX_ATTRIBUTES; a++) {
-			const format = descriptor.vertex.buffers[b].attributes[a].format;
-			if (format == null) { continue; }
-			if (stride <= 0) { stop(`vertex buffer ${b} has attributes and no arrayStride`); }
-			const shaderLocation = descriptor.vertex.buffers[b].attributes[a].shaderLocation;
-			const name = attributeNameOf(shader, shaderLocation);
-			const location = name === null ? shaderLocation : oglAttribLocation(shaders[shader].program, name);
-			if (location == -1) { continue; }
-			if (location < 0 || location >= maxVertexAttributes) {
-				stop(`vertex attribute at location ${location} is outside the ${maxVertexAttributes} GL attributes`);
-			}
-			if (slot.attributes[location].enabled) { stop(`two vertex attributes feed GL location ${location}`); }
-			const vertex = vertexFormatInfo(format);
-			slot.attributes[location] = {
-				enabled: true,
-				bufferSlot: b,
-				divisor: divisor,
-				stride: stride,
-				offset: descriptor.vertex.buffers[b].attributes[a].offset,
-				size: vertex.components,
-				attributeType: vertex.componentType,
-				normalized: vertex.normalized,
-				integer: vertex.integer,
-			};
-			if (divisor != 0) { slot.instanced = true; }
+			if (layout.attributes[a].format == null) { continue; }
+			if (layout.arrayStride <= 0) { stop(`vertex buffer ${b} has attributes and no arrayStride`); }
+			const location = shader.attributeLocation(layout.attributes[a].shaderLocation);
+			if (location !== null) { slot.addAttribute(location, b, layout, layout.attributes[a]); }
 		}
 	}
+}
+
+function addAttribute(
+	this ref slot: PipelineSlot,
+	location: int32,
+	bufferSlot: int32,
+	layout: GPUVertexBufferLayout,
+	attribute: GPUVertexAttribute,
+): void {
+	if (location < 0 || location >= maxVertexAttributes) {
+		stop(`vertex attribute at location ${location} is outside the ${maxVertexAttributes} GL attributes`);
+	}
+	if (slot.attributes[location].enabled) { stop(`two vertex attributes feed GL location ${location}`); }
+	const format = vertexFormatInfo(attribute.format ?? "");
+	const instanced = layout.stepMode == "instance";
+	slot.attributes[location] = {
+		enabled: true,
+		bufferSlot: bufferSlot,
+		divisor: instanced ? 1 : 0,
+		stride: layout.arrayStride,
+		offset: attribute.offset,
+		size: format.components,
+		attributeType: format.componentType,
+		normalized: format.normalized,
+		integer: format.integer,
+	};
+	if (instanced) { slot.instanced = true; }
 }
 
 function describeBlend(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
@@ -3261,28 +3270,64 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", info.blockBytes, bufferRecords.slots[to].size, destination, size);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
-	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (bytesPerRow as int64) * ((size.height - 1) as int64)
-		+ ((size.width * info.blockBytes) as int64);
+	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) +
+		(bytesPerRow as int64) * ((size.height - 1) as int64) +
+		((size.width * info.blockBytes) as int64);
 	claimBufferCopy(to, destination.offset, span, "copyTextureToBuffer");
 	deferGlErrorCheck("copyTextureToBuffer", null);
+	const rows: TexelRows = {
+		buffer: to,
+		offset: destination.offset,
+		bytesPerRow: bytesPerRow,
+		imageBytes: imageBytes,
+		span: span,
+	};
 	if (textureRecords.slots[from].swapchainView != 0) {
-		const format: string = textureRecords.slots[from].format;
-		if (format != "rgba8unorm") { stop(`copyTextureToBuffer: the default framebuffer reads as RGBA bytes, which the canvas format ${format} would mislabel`); }
-		const read = oglReadScreenRectUncached(
-			source.origin.x,
-			textureRecords.slots[from].height - (source.origin.y + size.height),
-			size.width,
-			size.height,
-			info.pixelFormat,
-			info.pixelType,
-			bytesPerRow / info.blockBytes,
-			bufferName(to),
-			destination.offset,
-		);
-		if (read == 0) { stop("copyTextureToBuffer: glReadPixels of the default framebuffer failed"); }
-		flipBufferRows(to, destination.offset, span, bytesPerRow, size.width * info.blockBytes, size.height);
-		return;
+		readCanvas(from, info, source, size, rows);
+	} else {
+		readTexels(from, info, source, size, rows);
 	}
+}
+
+struct TexelRows {
+	buffer: int32;
+	offset: int64;
+	bytesPerRow: int32;
+	imageBytes: int64;
+	span: int64;
+}
+
+function readCanvas(
+	from: int32,
+	info: FormatInfo,
+	source: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+	rows: TexelRows,
+): void {
+	const format: string = textureRecords.slots[from].format;
+	if (format != "rgba8unorm") { stop(`copyTextureToBuffer: the default framebuffer reads as RGBA bytes, which the canvas format ${format} would mislabel`); }
+	const read = oglReadScreenRectUncached(
+		source.origin.x,
+		textureRecords.slots[from].height - (source.origin.y + size.height),
+		size.width,
+		size.height,
+		info.pixelFormat,
+		info.pixelType,
+		rows.bytesPerRow / info.blockBytes,
+		bufferName(rows.buffer),
+		rows.offset,
+	);
+	if (read == 0) { stop("copyTextureToBuffer: glReadPixels of the default framebuffer failed"); }
+	flipBufferRows(rows.buffer, rows.offset, rows.span, rows.bytesPerRow, size.width * info.blockBytes, size.height);
+}
+
+function readTexels(
+	from: int32,
+	info: FormatInfo,
+	source: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+	rows: TexelRows,
+): void {
 	for (let i = 0; i < size.depthOrArrayLayers; i++) {
 		const read = oglReadTexelsToBufferUncached(
 			readFramebuffer,
@@ -3296,9 +3341,9 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 			size.height,
 			info.pixelFormat,
 			info.pixelType,
-			bytesPerRow / info.blockBytes,
-			bufferName(to),
-			destination.offset + imageBytes * (i as int64),
+			rows.bytesPerRow / info.blockBytes,
+			bufferName(rows.buffer),
+			rows.offset + rows.imageBytes * (i as int64),
 		);
 		if (read == 0) {
 			stop(`copyTextureToBuffer: ${textureRecords.slots[from].format} GPUTexture ${source.texture.id} is not color-renderable on this GL target, so it cannot be read back`);
@@ -3512,7 +3557,11 @@ export function limits(): GPUSupportedLimits {
 		minUniformBufferOffsetAlignment: UNIFORM_OFFSET_ALIGNMENT,
 		minStorageBufferOffsetAlignment: STORAGE_OFFSET_ALIGNMENT,
 	};
-	if (!computeSupported) { return value; }
+	if (computeSupported) { value.addComputeLimits(); }
+	return value;
+}
+
+function addComputeLimits(this ref value: GPUSupportedLimits): void {
 	value.maxStorageBuffersPerShaderStage = Math.min(Math.min(oglGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), maxStorageBindings), GPU_MAX_STAGE_BINDINGS);
 	value.maxStorageTexturesPerShaderStage = Math.min(Math.min(oglGetInteger(GL_MAX_COMPUTE_IMAGE_UNIFORMS), maxImageUnits), GPU_MAX_STAGE_BINDINGS);
 	value.maxStorageBuffersInVertexStage = Math.min(vertexStorageBlocks, value.maxStorageBuffersPerShaderStage);
@@ -3525,7 +3574,6 @@ export function limits(): GPUSupportedLimits {
 		Math.min(oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0), oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1)),
 		oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 2),
 	);
-	return value;
 }
 
 // A driver names an extension with GL_ in front, a WebGL context without.
