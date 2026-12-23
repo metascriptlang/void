@@ -1,12 +1,10 @@
-import { GlyphBox } from "../../trueType/fontInfo";
 import { getGlyphSDF } from "../../trueType/sdf";
-import { PAGE_SDF, SDF_OK, faceAt, state } from "../state";
-import { putBox } from "../spans";
-import { glyphShape, isSynthetic, validFace, void2dGlyphScale } from "../faces/lookup";
-import { markDirtyBox, validPage } from "../pages/table";
-import { SDF_DIST_SCALE, SDF_EDGE, SDF_EM, SDF_PAD, distanceFill } from "../distance";
-import { hasCubic } from "../outline";
-import { EMPTY_BOX, boxFault, clear5, sdfBitmapBox, tileFault } from "./tile";
+import { SDF_OK, faceAt, state } from "../state";
+import { isSynthetic, validFace, void2dGlyphScale } from "../faces/lookup";
+import { validPage } from "../pages/table";
+import { SDF_DIST_SCALE, SDF_EDGE, SDF_EM, SDF_PAD } from "../distance";
+import { drawField, measureField } from "./field";
+import { hasOutlines } from "./tile";
 
 export function void2dGlyphSdfGenerations(): uint32 {
 	return state.sdfGenerations;
@@ -17,26 +15,7 @@ export function void2dGlyphSdfBox(
 	glyph: int32,
 	out: Span<int32>,
 ): void {
-	clear5(out, "void2dGlyphSdfBox");
-	if (!validFace(face)) {
-		return;
-	}
-	const f = faceAt(face);
-	if (f.sprite || f.platform != null) {
-		out[4] = 1;
-		return;
-	}
-	const vertices = glyphShape(f, glyph);
-	if (vertices.length > 0) {
-		if (hasCubic(vertices)) {
-			out[4] = 1;
-		} else {
-			putBox(
-				out,
-				sdfBitmapBox(f, glyph, vertices, void2dGlyphScale(face, SDF_EM)),
-			);
-		}
-	}
+	measureField("void2dGlyphSdfBox", face, glyph, 0, out);
 }
 
 export function void2dGlyphSdfRasterize(
@@ -48,35 +27,11 @@ export function void2dGlyphSdfRasterize(
 	w: int32,
 	h: int32,
 ): int32 {
-	const tile = tileFault("SDF", face, page, PAGE_SDF, x, y, w, h);
-	if (tile != SDF_OK) {
-		return tile;
+	const fault = drawField("SDF", face, glyph, 0, 0.0, page, x, y, w, h);
+	if (fault == SDF_OK) {
+		state.sdfGenerations++;
 	}
-	const p = state.pages[page];
-	const f = faceAt(face);
-	const vertices = glyphShape(f, glyph);
-	let box: GlyphBox = EMPTY_BOX;
-	if (vertices.length > 0 && !hasCubic(vertices)) {
-		box = sdfBitmapBox(f, glyph, vertices, void2dGlyphScale(face, SDF_EM));
-	}
-	const fit = boxFault("SDF", box, w, h);
-	if (fit != SDF_OK) {
-		return fit;
-	}
-	const at: int32 = y * p.size + x;
-	distanceFill(
-		vertices,
-		void2dGlyphScale(face, SDF_EM),
-		0.0,
-		box,
-		false,
-		0.0,
-		p.texels[at .. p.texels.length],
-		p.size,
-	);
-	state.sdfGenerations++;
-	markDirtyBox(p, x, y, w, h);
-	return SDF_OK;
+	return fault;
 }
 
 export function void2dGlyphSdfStbDiff(
@@ -86,18 +41,16 @@ export function void2dGlyphSdfStbDiff(
 	x: int32,
 	y: int32,
 ): int32 {
-	if (
-		!validFace(face) ||
-		!validPage(page) ||
-		isSynthetic(state.faces[face]) ||
-		state.faces[face].sprite ||
-		state.faces[face].platform != null
-	) {
+	if (!validFace(face) || !validPage(page)) {
+		return -2;
+	}
+	const f = faceAt(face);
+	if (isSynthetic(f) || !f.hasOutlines()) {
 		return -2;
 	}
 	const p = state.pages[page];
 	const reference = getGlyphSDF(
-		state.faces[face].info,
+		f.info,
 		void2dGlyphScale(face, SDF_EM),
 		glyph,
 		SDF_PAD,

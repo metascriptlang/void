@@ -7,15 +7,17 @@ import {
 	SDF_OK,
 	SDF_OUTSIDE_PAGE,
 	SDF_WRONG_PAGE_KIND,
+	faceAt,
 	state,
 } from "../state";
 import { needSlots } from "../spans";
 import { isSynthetic, validFace } from "../faces/lookup";
-import { pageKindName, tileOutside, validPage } from "../pages/table";
-import { SDF_PAD } from "../distance";
+import { holdsBox, holdsKind, validPage } from "../pages/table";
 import { shapeBox } from "../outline";
 
 export const EMPTY_BOX: GlyphBox = { x0: 0, y0: 0, x1: 0, y1: 0 };
+// The fifth value of a box: 1 when no distance tile can draw the glyph.
+export const REFUSED: int32 = 4;
 
 export function paddedBox(box: GlyphBox, pad: int32): GlyphBox {
 	if (box.x0 == box.x1 || box.y0 == box.y1) {
@@ -42,28 +44,27 @@ export function bitmapBox(
 	return getGlyphBitmapBoxSubpixel(f.info, glyph, scale, scale, shiftX, 0.0);
 }
 
-function noTileKind(face: int32): boolean {
-	return (
-		!validFace(face) ||
-		state.faces[face].sprite ||
-		state.faces[face].platform != null
-	);
+export function hasOutlines(this f: GlyphFace): boolean {
+	return !f.sprite && f.platform == null;
 }
 
-export function sdfBitmapBox(
-	f: GlyphFace,
-	glyph: int32,
-	vertices: Readonly<Span<Vertex>>,
-	scale: float32,
-): GlyphBox {
-	return paddedBox(bitmapBox(f, glyph, vertices, scale, 0.0), SDF_PAD);
-}
-
-export function clear5(out: Span<int32>, op: string): void {
+// The face to measure a tile of, after clearing `out`; none when its glyphs have no outlines here.
+export function measuredFace(
+	op: string,
+	face: int32,
+	out: Span<int32>,
+): GlyphFace | null {
 	needSlots(op, out.length as int64, 5);
-	for (let i: int32 = 0; i < 5; i++) {
-		out[i] = 0;
+	out[0 .. 5].fill(0);
+	if (!validFace(face)) {
+		return null;
 	}
+	const f = faceAt(face);
+	if (!f.hasOutlines()) {
+		out[REFUSED] = 1;
+		return null;
+	}
+	return f;
 }
 
 export function tileFault(
@@ -76,32 +77,29 @@ export function tileFault(
 	w: int32,
 	h: int32,
 ): int32 {
-	if (noTileKind(face) || !validPage(page) || w <= 0 || h <= 0) {
+	if (
+		!validFace(face) ||
+		!faceAt(face).hasOutlines() ||
+		!validPage(page) ||
+		w <= 0 ||
+		h <= 0
+	) {
 		return SDF_BAD_HANDLE;
 	}
 	const p = state.pages[page];
-	if (p.kind != kind) {
-		console.error(
-			`void2d: an ${tile} tile was aimed at a ${pageKindName(p.kind)} page`,
-		);
+	if (!p.holdsKind(kind, "an", tile)) {
 		return SDF_WRONG_PAGE_KIND;
 	}
-	if (tileOutside(p, x, y, w, h)) {
-		console.error(
-			`void2d: ${tile} tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
-		);
-		return SDF_OUTSIDE_PAGE;
-	}
-	return SDF_OK;
+	return p.holdsBox(tile, x, y, w, h) ? SDF_OK : SDF_OUTSIDE_PAGE;
 }
 
 export function boxFault(tile: string, box: GlyphBox, w: int32, h: int32): int32 {
-	if (box.x1 - box.x0 != w || box.y1 - box.y0 != h) {
-		console.error(
-			`void2d: ${tile} tile ${w}x${h} does not match the glyph's ` +
-				`${box.x1 - box.x0}x${box.y1 - box.y0} box`,
-		);
-		return SDF_BOX_MISMATCH;
+	if (box.x1 - box.x0 == w && box.y1 - box.y0 == h) {
+		return SDF_OK;
 	}
-	return SDF_OK;
+	console.error(
+		`void2d: ${tile} tile ${w}x${h} does not match the glyph's ` +
+			`${box.x1 - box.x0}x${box.y1 - box.y0} box`,
+	);
+	return SDF_BOX_MISMATCH;
 }
