@@ -8,9 +8,11 @@ import {
 	breaksBefore,
 } from "../void2d/grapheme";
 import { lineBreaks } from "../void2d/lineBreak";
+import { WordSegment, wordSegments } from "../void2d/wordBreak";
 
 const GRAPHEME_ROWS: string = "tests/oracle/ucd/GraphemeBreakTest-18.0.0.txt";
 const LINE_ROWS: string = "tests/oracle/ucd/LineBreakTest-18.0.0.txt";
+const WORD_ROWS: string = "tests/oracle/ucd/WordBreakTest-18.0.0.txt";
 const EMOJI_PRESENTATION_RANGES: string = "tests/oracle/ucd/EmojiPresentation-18.0.0.txt";
 const BREAK: string = "÷";
 const SHOWN_FAILURES: int32 = 8;
@@ -68,6 +70,15 @@ function lineBreaksDisagree(row: Row): int32 {
 		if (ours[i] != row.breaks[i]) { disagree = disagree + 1; }
 	}
 	return disagree;
+}
+
+function wordsAgree(row: Row): boolean {
+	let ours: Vec<boolean> = new Array(0);
+	const found: Vec<WordSegment> = wordSegments(row.codepoints);
+	for (const w of found) {
+		for (let i = w.start; i < w.end; i++) { ours.push(i == w.start); }
+	}
+	return ours == row.breaks;
 }
 
 function described(row: Row): string {
@@ -137,6 +148,47 @@ test "line breaks agree with every row of the UCD's LineBreakTest" {
 		`${positions - wrong}/${positions} positions agree`,
 	);
 	assert (all.length as int32) > 0 && agreed == (all.length as int32);
+}
+
+test "word boundaries agree with every row of the UCD's WordBreakTest" {
+	const all = rows(WORD_ROWS);
+	let agreed: int32 = 0;
+	let shown: int32 = 0;
+	for (const row of all) {
+		if (wordsAgree(row)) {
+			agreed = agreed + 1;
+		} else if (shown < SHOWN_FAILURES) {
+			shown = shown + 1;
+			console.log(`ucd oracle: word row disagrees: ${described(row)}`);
+		}
+	}
+	console.log(`ucd oracle: WordBreakTest ${agreed}/${all.length} rows agree`);
+	assert (all.length as int32) > 0 && agreed == (all.length as int32);
+}
+
+// One letter for each codepoint: w in a word, a dot outside one, and a bar where a segment starts.
+function shape(codepoints: Readonly<Span<int32>>): string {
+	let out: string = "";
+	for (const w of wordSegments(codepoints)) {
+		out += "|";
+		for (let i = w.start; i < w.end; i++) { out += w.wordLike ? "w" : "."; }
+	}
+	return out;
+}
+
+function latin(text: string): Vec<int32> {
+	let out: Vec<int32> = new Array(0);
+	for (let i = 0; i < (text.byteLength as int32); i++) { out.push(text.byteAt(i) as int32); }
+	return out;
+}
+
+test "a segment is a word as Intl.Segmenter's isWordLike says it" {
+	assert shape(latin("can't stop, 3.14 ")) == "|wwwww|.|wwww|.|.|wwww|.", shape(latin("can't stop, 3.14 "));
+	assert shape(latin("a_b __ _ $5")) == "|www|.|ww|.|.|.|.|w", shape(latin("a_b __ _ $5"));
+	assert shape([0x4E2D, 0x6587, 0x3002]) == "|w|w|.", shape([0x4E2D, 0x6587, 0x3002]);
+	assert shape([0x3072, 0x3063, 0x30AB, 0x30CA, 0x21]) == "|w|w|ww|.";
+	assert shape([0x1F600, 0x20, 0x05D0, 0x0E2A, 0x0E04]) == "|.|.|w|w|w";
+	assert shape([]) == "";
 }
 
 test "Emoji_Presentation is set on the sampled codepoints and clear on their neighbours" {

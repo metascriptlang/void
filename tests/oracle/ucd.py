@@ -3,12 +3,14 @@
 Downloads one pinned Unicode version, then writes
   tests/oracle/ucd/GraphemeBreakTest-<v>.txt   the conformance rows, comments stripped
   tests/oracle/ucd/LineBreakTest-<v>.txt       the conformance rows, comments stripped
+  tests/oracle/ucd/WordBreakTest-<v>.txt       the conformance rows, comments stripped
   tests/oracle/ucd/EmojiPresentation-<v>.txt   the Emoji_Presentation ranges, first and last
   src/void2d/graphemeTable.ms                  Grapheme_Cluster_Break, Extended_Pictographic,
                                                Indic_Conjunct_Break and Emoji_Presentation,
                                                one packed range each
   src/void2d/lineBreakTable.ms                 Line_Break resolved by UAX #14 LB1, with the
                                                East Asian, Pi, Pf and unassigned-pictograph flags
+  src/void2d/wordBreakTable.ms                 Word_Break, and the letters UAX #29 gives no class
   src/void2d/bidiTable.ms                      Bidi_Class with the @missing defaults applied,
                                                Bidi_Paired_Bracket pairs and the exact
                                                Bidi_Mirroring_Glyph pairs (UAX #9)
@@ -28,6 +30,7 @@ BASE = f"https://www.unicode.org/Public/{VERSION}/ucd/"
 SOURCES = {
     "GraphemeBreakTest.txt": "auxiliary/GraphemeBreakTest.txt",
     "LineBreakTest.txt": "auxiliary/LineBreakTest.txt",
+    "WordBreakTest.txt": "auxiliary/WordBreakTest.txt",
     "GraphemeBreakProperty.txt": "auxiliary/GraphemeBreakProperty.txt",
     "emoji-data.txt": "emoji/emoji-data.txt",
     "DerivedCoreProperties.txt": "DerivedCoreProperties.txt",
@@ -37,6 +40,9 @@ SOURCES = {
     "DerivedBidiClass.txt": "extracted/DerivedBidiClass.txt",
     "BidiBrackets.txt": "BidiBrackets.txt",
     "BidiMirroring.txt": "BidiMirroring.txt",
+    "WordBreakProperty.txt": "auxiliary/WordBreakProperty.txt",
+    "PropList.txt": "PropList.txt",
+    "Scripts.txt": "Scripts.txt",
 }
 
 GCB = ["Other", "CR", "LF", "Control", "Extend", "ZWJ", "Regional_Indicator", "Prepend",
@@ -49,6 +55,10 @@ EMOJI_PRESENTATION = 128
 LB = ["AL", "BK", "CR", "LF", "NL", "SP", "ZW", "ZWJ", "CM", "WJ", "GL", "EX", "CL", "CP",
       "SY", "OP", "QU", "IS", "NS", "B2", "BA", "BB", "HY", "HH", "CB", "IN", "NU", "HL", "PR",
       "PO", "ID", "EB", "EM", "JL", "JV", "JT", "H2", "H3", "RI", "AK", "AP", "AS", "VF", "VI"]
+WB = ["Other", "CR", "LF", "Newline", "Extend", "ZWJ", "Format", "Katakana", "Hebrew_Letter",
+      "ALetter", "Single_Quote", "Double_Quote", "MidNumLet", "MidLetter", "MidNum", "Numeric",
+      "ExtendNumLet", "Regional_Indicator", "WSegSpace"]
+LETTER_WITHOUT_CLASS = 1 << 5
 EAST_ASIAN = 1 << 6
 INITIAL_PUNCTUATION = 1 << 7
 FINAL_PUNCTUATION = 1 << 8
@@ -155,6 +165,28 @@ def lineBreakClasses(paths):
     return table
 
 
+def wordBreakClasses(paths):
+    general = {}
+    for a, b, f in ranges(paths["DerivedGeneralCategory.txt"], everything):
+        for c in range(a, b + 1):
+            general[c] = f[1]
+    table = {}
+    for a, b, f in ranges(paths["WordBreakProperty.txt"], everything):
+        for c in range(a, b + 1):
+            table[c] = WB.index(f[1])
+    letters = set()
+    for a, b, f in ranges(paths["PropList.txt"], lambda f: f[1] == "Ideographic"):
+        letters.update(range(a, b + 1))
+    for a, b, f in ranges(paths["Scripts.txt"], lambda f: f[1] == "Hiragana"):
+        letters.update(c for c in range(a, b + 1) if general.get(c, "Cn")[0] == "L")
+    for a, b, f in ranges(paths["LineBreak.txt"], lambda f: f[1] == "SA"):
+        letters.update(c for c in range(a, b + 1) if general.get(c) not in ("Mn", "Mc"))
+    for c in letters:
+        if c not in table:
+            table[c] = LETTER_WITHOUT_CLASS
+    return table
+
+
 def bidiClasses(paths):
     table = {}
     for line in open(paths["DerivedBidiClass.txt"], encoding="utf-8"):
@@ -248,10 +280,15 @@ def packedRanges(table, hangul, computed):
     for c in range(HANGUL_FIRST, HANGUL_LAST + 1):
         if table.get(c, 0) != hangul(c):
             sys.exit(f"U+{c:04X} is not the Hangul syllable the lookup computes")
+        table[c] = computed
+    return plainRanges(table)
+
+
+def plainRanges(table):
     starts = []
     previous = None
     for c in range(0, 0x110000):
-        value = computed if HANGUL_FIRST <= c <= HANGUL_LAST else table.get(c, 0)
+        value = table.get(c, 0)
         if value != previous:
             starts.append((c, value))
             previous = value
@@ -329,6 +366,10 @@ LINE_BREAK_HEADER = [
     "Line_Break after LB1, bit 6 East_Asian_Width F/W/H, bit 7 gc=Pi, bit 8 gc=Pf,",
     "bit 9 Extended_Pictographic and gc=Cn. The Hangul syllables are computed: 0x7FF.",
 ]
+WORD_BREAK_HEADER = [
+    "(start << 6) | class, sorted; a range runs to the next start. Class: bits 0-4 Word_Break,",
+    "bit 5 a letter without one: Ideographic, Hiragana, and Line_Break SA but its marks.",
+]
 
 
 def regen():
@@ -340,11 +381,15 @@ def regen():
         writeTable(
             "src/void2d/lineBreakTable.ms", "LINE_BREAK_PACKED", 11, LINE_BREAK_HEADER,
             packedRanges(lineBreakClasses(paths), lineBreakHangul, 0x7FF))
+        writeTable(
+            "src/void2d/wordBreakTable.ms", "WORD_BREAK_PACKED", 6, WORD_BREAK_HEADER,
+            plainRanges(wordBreakClasses(paths)))
         writeBidiTable(
             "src/void2d/bidiTable.ms", bidiStarts(bidiClasses(paths)), bidiBrackets(paths),
             bidiMirrors(paths))
         writeRows(paths["GraphemeBreakTest.txt"], "GraphemeBreakTest")
         writeRows(paths["LineBreakTest.txt"], "LineBreakTest")
+        writeRows(paths["WordBreakTest.txt"], "WordBreakTest")
         writeEmojiPresentation(paths)
 
 
