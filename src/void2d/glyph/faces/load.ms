@@ -1,16 +1,15 @@
-import { FontInfo, findTable, getFontOffsetForIndex, initFont } from "../../trueType";
-import { fontOver, layoutOf } from "../../trueType/fontInfo";
+import { findTable, getFontOffsetForIndex, initFont } from "../../trueType";
+import { layoutOf } from "../../trueType/fontInfo";
 import { sfntSourceRead, sfntSourceSize } from "../../sfntSource";
 import {
 	FACE_NOT_A_FONT,
 	FACE_UNREADABLE,
 	FaceBytes,
 	GlyphFace,
+	addFace,
 	blankInfo,
-	state,
 } from "../state";
 import { findKernLookups } from "../gpos";
-import { PlatformHandle } from "../platformHandle";
 
 when (voidColourEmoji) {
 	import { colourInfo, colourOpen, colourRegister } from "../colour/faces";
@@ -43,6 +42,85 @@ function readWholeFile(path: string): uint8[] | null {
 	return bytes;
 }
 
+when (voidColourEmoji) {
+	function readColour(
+		this face: GlyphFace,
+		path: string,
+		offset: int32,
+		outlines: boolean,
+	): Result<void, int32> {
+		const opened = colourOpen(face.bytes.data, offset);
+		face.colourHandle = colourRegister(opened.face);
+		if (opened.status == COLOUR_OK) {
+			face.glyphCount = opened.numGlyphs;
+			if (!outlines) {
+				face.layout = layoutOf(colourInfo(
+					face.bytes.data,
+					offset,
+					opened.head,
+					opened.hhea,
+					opened.hmtx,
+				));
+				face.colourOnly = true;
+			}
+			return Result.ok(null);
+		}
+		if (opened.status == COLOUR_NONE) {
+			return Result.ok(null);
+		}
+		console.error(
+			`void2d: ${path}: colour tables refused: ${colourFaceReason()}`,
+		);
+		if (outlines) {
+			return Result.ok(null);
+		}
+		return Result.err(
+			opened.status == COLOUR_NO_MEMORY ? FACE_NO_MEMORY : FACE_BAD_COLOUR,
+		);
+	}
+}
+
+when (c && (macos || ios || emcc)) {
+	function openInSystem(
+		this face: GlyphFace,
+		path: string,
+		index: int32,
+		offset: int32,
+	): boolean {
+		const data = face.bytes.data;
+		const table = platformInfo(data, offset);
+		if (table == null) {
+			return false;
+		}
+		face.layout = table.layout;
+		face.glyphCount = table.glyphCount;
+		const name = postScriptName(data, offset);
+		if (name != "") {
+			face.platform = platformOpen(
+				path,
+				data,
+				name,
+				table.glyphCount,
+				table.unitsPerEm,
+			);
+		}
+		if (face.platform == null) {
+			console.error(
+				`void2d: ${path} has no outlines Void reads ` +
+					`and the OS does not open face ${index}`,
+			);
+			return false;
+		}
+		return true;
+	}
+}
+
+when (!voidCff) {
+	function holdsCff(data: Readonly<Span<uint8>>, offset: int32): boolean {
+		return findTable(data, offset, "glyf") == 0 && findTable(data, offset, "CFF ") != 0;
+	}
+}
+
 export function void2dGlyphFaceLoad(path: string, index: int32): int32 {
 	const bytes = readWholeFile(path);
 	if (bytes == null) {
@@ -52,105 +130,40 @@ export function void2dGlyphFaceLoad(path: string, index: int32): int32 {
 	const holder = new FaceBytes(bytes);
 	const face = new GlyphFace(holder, blankInfo(holder.data));
 	const offset = getFontOffsetForIndex(holder.data, index);
-	let colourHandle: int32 = -1;
-	let colourStatus: int32 = 1;
-	let colourGlyphs: int32 = 0;
-	let colourHead: int32 = 0;
-	let colourHhea: int32 = 0;
-	let colourHmtx: int32 = 0;
+	const found = offset >= 0 ? initFont(holder.data, offset) : null;
+	let drawable: boolean = found != null;
+	if (found != null) {
+		face.layout = layoutOf(found);
+	}
 	when (voidColourEmoji) {
 		if (offset >= 0) {
-			const opened = colourOpen(holder.data, offset);
-			colourStatus = opened.status;
-			colourGlyphs = opened.numGlyphs;
-			colourHead = opened.head;
-			colourHhea = opened.hhea;
-			colourHmtx = opened.hmtx;
-			colourHandle = colourRegister(opened.face);
+			const colour = face.readColour(path, offset, drawable);
+			if (!colour.ok) {
+				return colour.error;
+			}
+			drawable = drawable || face.colourOnly;
 		}
 	}
-	let found: FontInfo | null =
-		offset >= 0 ? initFont(holder.data, offset) : null;
-	let colourOnly: boolean = false;
-	let glyphCount: int32 = 0;
-	let outlines: boolean = found != null;
-	when (voidColourEmoji) {
-		if (colourStatus == COLOUR_OK) {
-			glyphCount = colourGlyphs;
-			if (!outlines) {
-				found = colourInfo(
-					holder.data,
-					offset,
-					colourHead,
-					colourHhea,
-					colourHmtx,
-				);
-				colourOnly = true;
-				outlines = true;
-			}
-		} else if (colourStatus != COLOUR_NONE) {
-			console.error(
-				`void2d: ${path}: colour tables refused: ${colourFaceReason()}`,
-			);
-			if (!outlines) {
-				return colourStatus == COLOUR_NO_MEMORY
-					? FACE_NO_MEMORY
-					: FACE_BAD_COLOUR;
-			}
-		}
-	}
-	let platform: PlatformHandle | null = null;
 	when (c && (macos || ios || emcc)) {
-		if (!outlines && offset >= 0) {
-			const table = platformInfo(holder.data, offset);
-			if (table != null) {
-				found = fontOver(holder.data, table.layout);
-				glyphCount = table.glyphCount;
-				const name = postScriptName(holder.data, offset);
-				if (name != "") {
-					platform = platformOpen(
-						path,
-						holder.data,
-						name,
-						glyphCount,
-						table.unitsPerEm,
-					);
-				}
-				if (platform == null) {
-					console.error(
-						`void2d: ${path} has no outlines Void reads and the OS does not open face ${index}`,
-					);
-				}
-				outlines = platform != null;
-			}
+		if (!drawable && offset >= 0) {
+			drawable = face.openInSystem(path, index, offset);
 		}
 	}
-	when (voidCff) {
-	} else {
-		if (
-			!outlines &&
-			offset >= 0 &&
-			findTable(holder.data, offset, "glyf") == 0 &&
-			findTable(holder.data, offset, "CFF ") != 0
-		) {
+	when (!voidCff) {
+		if (!drawable && offset >= 0 && holdsCff(holder.data, offset)) {
 			console.error(
-				`void2d: ${path} has CFF outlines, which need the CFF module (-d:voidCff); the font is refused`,
+				`void2d: ${path} has CFF outlines, which need the CFF module ` +
+					`(-d:voidCff); the font is refused`,
 			);
 			return FACE_NOT_A_FONT;
 		}
 	}
-	if (!outlines || found == null) {
+	if (!drawable) {
 		console.error(`void2d: ${path} is not a font stb_truetype can read`);
 		return FACE_NOT_A_FONT;
 	}
-	face.layout = layoutOf(found);
-	face.colourOnly = colourOnly;
-	face.platform = platform;
-	face.glyphCount = glyphCount;
-	face.kernLookups = findKernLookups(found);
-	face.colourHandle = colourHandle;
-	state.faces.push(face);
-	return (state.faces.length as int32) - 1;
+	face.kernLookups = findKernLookups(face.info);
+	return addFace(face);
 }
 
 when (emcc || js) {
@@ -167,7 +180,6 @@ when (emcc || js) {
 		face.platform = platform;
 		face.browser = true;
 		face.glyphCount = 0x110000;
-		state.faces.push(face);
-		return (state.faces.length as int32) - 1;
+		return addFace(face);
 	}
 }

@@ -1,4 +1,4 @@
-import { FACE_NO_BASE, GlyphFace, ITALIC_SKEW, faceAt, state } from "../state";
+import { FACE_NO_BASE, GlyphFace, ITALIC_SKEW, addFace, faceAt } from "../state";
 import { faceVMetrics, lineUnits, validFace } from "./lookup";
 
 when (c && (macos || ios || emcc)) {
@@ -44,8 +44,7 @@ export function void2dGlyphFaceSynthetic(
 	if (italic != 0) {
 		synthetic.skew = ITALIC_SKEW;
 	}
-	state.faces.push(synthetic);
-	return (state.faces.length as int32) - 1;
+	return addFace(synthetic);
 }
 
 when (c && (macos || ios || emcc)) {
@@ -80,8 +79,7 @@ when (c && (macos || ios || emcc)) {
 		face.platform = platform;
 		face.glyphCount = table.glyphCount;
 		face.measured = false;
-		state.faces.push(face);
-		return (state.faces.length as int32) - 1;
+		return addFace(face);
 	}
 }
 
@@ -101,7 +99,6 @@ when (voidSprites) {
 		sprite.sprite = true;
 		sprite.platform = null;
 		sprite.asciiUnits = 0.0;
-		state.faces.push(sprite);
-		return (state.faces.length as int32) - 1;
+		return addFace(sprite);
 	}
 }

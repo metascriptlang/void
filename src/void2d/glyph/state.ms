@@ -159,6 +159,11 @@ export function faceAt(face: int32): GlyphFace {
 	return state.faces[face];
 }
 
+export function addFace(face: GlyphFace): int32 {
+	state.faces.push(face);
+	return (state.faces.length as int32) - 1;
+}
+
 export function fixed(value: float32, digits: int32): string {
 	const scale: float64 = digits == 1 ? 10.0 : 100.0;
 	const magnitude: float64 = Math.abs(value as float64);
