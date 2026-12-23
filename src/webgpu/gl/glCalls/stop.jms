@@ -4,6 +4,7 @@ export function stop(message: string): never {
 
 export function unavailable(what: string): never {
 	return stop(
-		`${what} is not built into this GL target; the backend checks oglCapabilities before it calls`,
+		`${what} is not built into this GL target; the backend checks oglCapabilities before it ` +
+			"calls",
 	);
 }

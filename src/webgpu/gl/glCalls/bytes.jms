@@ -66,7 +66,8 @@ function checkAligned(
 	const size = KIND_SIZES[kind] as int64;
 	if (byteOffset % size != 0 || bytes % size != 0) {
 		stop(
-			`${call}: byte offset ${byteOffset} and size ${bytes} must be multiples of the ${size}-byte element`,
+			`${call}: byte offset ${byteOffset} and size ${bytes} must be multiples of the ` +
+				`${size}-byte element`,
 		);
 	}
 	return size;

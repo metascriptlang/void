@@ -142,7 +142,8 @@ export function oglTexSubImage<T>(
 	const pixelSize = KIND_SIZES[pixelKind] as int64;
 	if (offset % pixelSize != 0) {
 		stop(
-			`oglTexSubImage: byte offset ${offset} must be a multiple of the ${pixelSize}-byte pixel element`,
+			`oglTexSubImage: byte offset ${offset} must be a multiple of the ${pixelSize}-byte ` +
+				"pixel element",
 		);
 	}
 	const pixels = typedOver(asBytes(typedOf(tailAt(data), kind)), pixelKind);

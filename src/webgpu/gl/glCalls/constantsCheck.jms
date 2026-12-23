@@ -89,7 +89,8 @@ export function oglConstantsDisagreement(
 		const theirs = elementAt(values, i) as int32;
 		if (mine != theirs) {
 			return (
-				`entry ${i}: ${DRIVER_NAMES[i]} is ${mine} in glCalls.jms and ${theirs} in backend.ms`
+				`entry ${i}: ${DRIVER_NAMES[i]} is ${mine} in glCalls.jms and ${theirs} in ` +
+					"backend.ms"
 			);
 		}
 	}
