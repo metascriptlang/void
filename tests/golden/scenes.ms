@@ -1834,6 +1834,16 @@ function imageScaleGrid(): Scene2D {
 	return s;
 }
 
+// Edges that repeat beside a middle that stretches, and a middle that repeats, both cut at the end.
+function imageScaleGridRepeat(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const edges = s.add(s.scaleGrid(sheet(), 36.0, 36.0, 36.0, 36.0).at(10.0, 14.0));
+	edges.setSize(110.0, 130.0).setGridRepeat(true, false);
+	const all = s.add(s.scaleGrid(sheet(), 36.0, 36.0, 36.0, 36.0).at(134.0, 14.0));
+	all.setSize(110.0, 130.0).setGridRepeat(true, true);
+	return s;
+}
+
 function laneList(s: Scene2D, x: float32, promise: boolean): NodeRef {
 	const t = sheet();
 	const icon: Tile = { ...t.sub(0.0, 0.0, t.texW * 0.5, t.texH * 0.5), w: 14.0, h: 14.0 };
@@ -2062,6 +2072,39 @@ function shaderFilterOffsetsScene(): Scene2D {
 	writeUniform<GoldenOffset>(block, 0, params);
 	host.setFilter(shaderFilter(goldenOffset, block, [], 0));
 	s.add(host);
+	return s;
+}
+
+struct GoldenHaloBindings {
+	goldenOffset: GoldenOffset;
+	goldenHalo: Texture2d;
+	goldenHaloSmp: Sampler;
+	goldenSharp: Texture2d;
+	goldenSharpSmp: Sampler;
+}
+
+function goldenHaloed(pixel: PixelColor, b: GoldenHaloBindings): PixelColor {
+	const d: Vec4f = b.goldenOffset.step;
+	const halo: Vec4f = textureSample(b.goldenHalo, b.goldenHaloSmp, pixel.uv - vec2f(d.x, d.y));
+	const sharp: Vec4f = textureSample(b.goldenSharp, b.goldenSharpSmp, pixel.uv);
+	return { color: sharp + vec4f(halo.w, halo.w * 0.6, 0.0, halo.w) * (1.0 - sharp.w), uv: pixel.uv };
+}
+
+shader2d(goldenHalo, goldenHaloed);
+
+// A blurred copy thrown past the blur's own padding by the step's reach, under the unfiltered
+// picture. The left host has no reach, so its halo stops at the padding.
+function shaderFilterReachScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const params: GoldenOffset = { step: vec4f(0.12, 0.12, 0.0, 0.0) };
+	const block: float32[] = zeroFloats(uniformSize<GoldenOffset>() / 4);
+	writeUniform<GoldenOffset>(block, 0, params);
+	const near = filterHost(s, 20.0, 40.0);
+	near.setFilters([blurFilter(3.0), shaderFilter(goldenHalo, block, [], 0, [], 1)]);
+	s.add(near);
+	const far = filterHost(s, 140.0, 40.0);
+	far.setFilters([blurFilter(3.0), shaderFilter(goldenHalo, block, [], 0, [], 1).withReach(12.0)]);
+	s.add(far);
 	return s;
 }
 
@@ -2754,5 +2797,7 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "views/minimapHud", build: viewsMinimapHud },
 		{ name: "shader/filterOffsets", build: shaderFilterOffsetsScene },
 		{ name: "shader/texture", build: shaderTextureScene },
+		{ name: "image/scaleGridRepeat", build: imageScaleGridRepeat },
+		{ name: "shader/filterReach", build: shaderFilterReachScene },
 	];
 }
