@@ -64,9 +64,7 @@ function parseViewBox(p: Parser, x: Str): void {
 
 // nsvg__parseSVG: a viewBox that runs dry ends the whole attribute loop, as the C returns.
 export function parseSvg(p: Parser, attrs: Attr[]): void {
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		const name = attrs[i].name;
-		const value = attrs[i].value;
+	for (const { name, value } of attrs) {
 		if (!parseAttr(p, name, value)) {
 			if (name.eq("width")) {
 				p.imageWidth = parseCoordinate(p, value, 0.0, 0.0);
@@ -229,14 +227,12 @@ export function scaleToViewbox(p: Parser): void {
 	sy = sy * us;
 	const avgs: float32 = (sx + sy) / 2.0;
 	const t: float32[] = [0, 0, 0, 0, 0, 0];
-	for (let k: int32 = 0; k < (p.shapes.length as int32); k++) {
-		const shape = p.shapes[k];
+	for (const shape of p.shapes) {
 		shape.bounds[0] = (shape.bounds[0] + tx) * sx;
 		shape.bounds[1] = (shape.bounds[1] + ty) * sy;
 		shape.bounds[2] = (shape.bounds[2] + tx) * sx;
 		shape.bounds[3] = (shape.bounds[3] + ty) * sy;
-		for (let m: int32 = 0; m < (shape.paths.length as int32); m++) {
-			const path = shape.paths[m];
+		for (const path of shape.paths) {
 			path.bounds[0] = (path.bounds[0] + tx) * sx;
 			path.bounds[1] = (path.bounds[1] + ty) * sy;
 			path.bounds[2] = (path.bounds[2] + tx) * sx;

@@ -37,14 +37,8 @@ export function notePaintReference(sc: Scan, value: Str): void {
 }
 
 export function unresolvedPaintReference(sc: Scan): int32 {
-	for (let r: int32 = 0; r < (sc.paintRefs.length as int32); r++) {
-		const ref = sc.paintRefs[r];
-		let found = false;
-		for (let g: int32 = 0; g < (sc.gradientIds.length as int32) &&
-		!found; g++) {
-			found = sameBytes(sc.gradientIds[g], ref);
-		}
-		if (!found) {
+	for (const ref of sc.paintRefs) {
+		if (!sc.gradientIds.some((id) => sameBytes(id, ref))) {
 			return refuse(sc, SVG_REFUSED, "paint url(#", ref, ") names no gradient");
 		}
 	}

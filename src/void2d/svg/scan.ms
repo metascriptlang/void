@@ -33,7 +33,6 @@ export function scanSource(text: string, bytes: uint8[]): ScanResult {
 function scanAll(sc: Scan): int32 {
 	const s = sc.bytes;
 	const length = sc.length;
-	const cursor: int32[] = [0];
 	let i: int32 = 0;
 	while (i < length) {
 		if (s[i] != "<".code) {
@@ -81,12 +80,12 @@ function scanAll(sc: Scan): int32 {
 			}
 			i += 1;
 		} else {
-			cursor[0] = i;
-			const code = scanTag(sc, cursor);
+			sc.at = i;
+			const code = scanTag(sc);
 			if (code != 0) {
 				return code;
 			}
-			i = cursor[0];
+			i = sc.at;
 		}
 	}
 	if (sc.svgCount == 0) {

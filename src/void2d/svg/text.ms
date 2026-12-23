@@ -99,7 +99,7 @@ function digitsValue(this x: Str, from: int32, to: int32): float64 {
 	}
 	let acc: int64 = 0;
 	for (let i = from; i < to; i++) {
-		const d = (x.ch(i) - 48) as int64;
+		const d = (x.ch(i) - "0".code) as int64;
 		if (acc > (INT64_MAX - d) / 10) {
 			acc = INT64_MAX;
 			break;
@@ -110,8 +110,8 @@ function digitsValue(this x: Str, from: int32, to: int32): float64 {
 }
 
 // strtol(x + from, &end, 10) clamped to +-EXPONENT_LIMIT, where pow(10, n) is already 0 or inf;
-// returns the conversion's end, or `from` when nothing converts.
-function exponentValue(this x: Str, from: int32, out: float64[]): int32 {
+// null when nothing converts.
+function exponentValue(this x: Str, from: int32): float64 | null {
 	let i = from;
 	while (isSpace(x.ch(i)) && x.ch(i) != 0) {
 		i += 1;
@@ -125,14 +125,13 @@ function exponentValue(this x: Str, from: int32, out: float64[]): int32 {
 	}
 	const end = x.digitsEnd(i);
 	if (end == i) {
-		return from;
+		return null;
 	}
 	let value = x.digitsValue(i, end);
 	if (value > EXPONENT_LIMIT) {
 		value = EXPONENT_LIMIT;
 	}
-	out[0] = negative ? -value : value;
-	return end;
+	return negative ? -value : value;
 }
 
 // nsvg__atof, on the bytes of x up to its end.
@@ -169,10 +168,9 @@ function atof(this x: Str): float64 {
 	}
 	const marker = x.ch(cur);
 	if (marker == "e".code || marker == "E".code) {
-		const exponent: float64[] = [0.0];
-		const end = x.exponentValue(cur + 1, exponent);
-		if (end != cur + 1) {
-			res *= Math.pow(10.0, exponent[0]);
+		const exponent = x.exponentValue(cur + 1);
+		if (exponent !== null) {
+			res *= Math.pow(10.0, exponent);
 		}
 	}
 	return res * sign;

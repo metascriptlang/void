@@ -20,43 +20,47 @@ import {
 	xformSetTranslation,
 } from "../xform";
 
-// nsvg__parseTransformArgs: the argument count lands in na[0]; the result is the C's length.
+// What nsvg__parseTransformArgs read: its arguments' count, and the length it returns in C.
+struct TransformArgs {
+	count: int32;
+	length: int32;
+}
+
 function parseTransformArgs(
 	x: Str,
 	args: float32[],
 	maxNa: int32,
-	na: int32[],
-): int32 {
-	na[0] = 0;
+): TransformArgs {
+	let count: int32 = 0;
 	let ptr: int32 = 0;
 	while (x.ch(ptr) != 0 && x.ch(ptr) != "(".code) {
 		ptr += 1;
 	}
 	if (x.ch(ptr) == 0) {
-		return 1;
+		return { count, length: 1 };
 	}
 	let end = ptr;
 	while (x.ch(end) != 0 && x.ch(end) != ")".code) {
 		end += 1;
 	}
 	if (x.ch(end) == 0) {
-		return 1;
+		return { count, length: 1 };
 	}
 	while (ptr < end) {
 		const c = x.ch(ptr);
 		if (c == "-".code || c == "+".code || c == ".".code || isDigit(c)) {
-			if (na[0] >= maxNa) {
-				return 0;
+			if (count >= maxNa) {
+				return { count, length: 0 };
 			}
 			const stop = x.numberEnd(ptr);
-			args[na[0]] = x.numberItem(ptr, stop).atofFloat();
-			na[0] += 1;
+			args[count] = x.numberItem(ptr, stop).atofFloat();
+			count += 1;
 			ptr = stop;
 		} else {
 			ptr += 1;
 		}
 	}
-	return end;
+	return { count, length: end };
 }
 
 export function copySix(target: float32[], source: float32[]): void {
@@ -67,87 +71,81 @@ export function copySix(target: float32[], source: float32[]): void {
 
 function parseMatrix(xform: float32[], x: Str): int32 {
 	const t: float32[] = [0, 0, 0, 0, 0, 0];
-	const na: int32[] = [0];
-	const len = parseTransformArgs(x, t, 6, na);
-	if (na[0] != 6) {
-		return len;
+	const read = parseTransformArgs(x, t, 6);
+	if (read.count != 6) {
+		return read.length;
 	}
 	copySix(xform, t);
-	return len;
+	return read.length;
 }
 
 function parseTranslate(xform: float32[], x: Str): int32 {
 	const args: float32[] = [0, 0];
 	const t: float32[] = [0, 0, 0, 0, 0, 0];
-	const na: int32[] = [0];
-	const len = parseTransformArgs(x, args, 2, na);
-	if (na[0] == 1) {
+	const read = parseTransformArgs(x, args, 2);
+	if (read.count == 1) {
 		args[1] = 0.0;
 	}
 	xformSetTranslation(t, args[0], args[1]);
 	copySix(xform, t);
-	return len;
+	return read.length;
 }
 
 function parseScale(xform: float32[], x: Str): int32 {
 	const args: float32[] = [0, 0];
 	const t: float32[] = [0, 0, 0, 0, 0, 0];
-	const na: int32[] = [0];
-	const len = parseTransformArgs(x, args, 2, na);
-	if (na[0] == 1) {
+	const read = parseTransformArgs(x, args, 2);
+	if (read.count == 1) {
 		args[1] = args[0];
 	}
 	xformSetScale(t, args[0], args[1]);
 	copySix(xform, t);
-	return len;
+	return read.length;
 }
 
 function parseSkewX(xform: float32[], x: Str): int32 {
 	const args: float32[] = [0];
 	const t: float32[] = [0, 0, 0, 0, 0, 0];
-	const na: int32[] = [0];
-	const len = parseTransformArgs(x, args, 1, na);
+	const read = parseTransformArgs(x, args, 1);
 	const angle: float32 = (args[0] / 180.0) * NSVG_PI;
 	xformSetSkewX(t, angle);
 	copySix(xform, t);
-	return len;
+	return read.length;
 }
 
 function parseSkewY(xform: float32[], x: Str): int32 {
 	const args: float32[] = [0];
 	const t: float32[] = [0, 0, 0, 0, 0, 0];
-	const na: int32[] = [0];
-	const len = parseTransformArgs(x, args, 1, na);
+	const read = parseTransformArgs(x, args, 1);
 	const angle: float32 = (args[0] / 180.0) * NSVG_PI;
 	xformSetSkewY(t, angle);
 	copySix(xform, t);
-	return len;
+	return read.length;
 }
 
 function parseRotate(xform: float32[], x: Str): int32 {
 	const args: float32[] = [0, 0, 0];
 	const m: float32[] = [0, 0, 0, 0, 0, 0];
 	const t: float32[] = [0, 0, 0, 0, 0, 0];
-	const na: int32[] = [0];
-	const len = parseTransformArgs(x, args, 3, na);
-	if (na[0] == 1) {
+	const read = parseTransformArgs(x, args, 3);
+	if (read.count == 1) {
 		args[1] = 0.0;
 		args[2] = 0.0;
 	}
 	xformIdentity(m);
-	if (na[0] > 1) {
+	if (read.count > 1) {
 		xformSetTranslation(t, -args[1], -args[2]);
 		xformMultiply(m, t);
 	}
 	const angle: float32 = (args[0] / 180.0) * NSVG_PI;
 	xformSetRotation(t, angle);
 	xformMultiply(m, t);
-	if (na[0] > 1) {
+	if (read.count > 1) {
 		xformSetTranslation(t, args[1], args[2]);
 		xformMultiply(m, t);
 	}
 	copySix(xform, m);
-	return len;
+	return read.length;
 }
 
 // The C leaves `t` unset when matrix() has other than six numbers and reads whatever the last

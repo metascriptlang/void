@@ -34,11 +34,11 @@ const ELEMENTS: string[] = [
 	"metadata",
 ];
 
-// scanTag: the cursor sits on '<'; the result is the status, and the new cursor is left in cursor[0].
-export function scanTag(sc: Scan, cursor: int32[]): int32 {
+// scanTag: sc.at sits on '<' and moves past the tag; the result is the status.
+export function scanTag(sc: Scan): int32 {
 	const s = sc.bytes;
 	const length = sc.length;
-	let i = cursor[0] + 1;
+	let i = sc.at + 1;
 	const nameStart = i;
 	while (
 		i < length &&
@@ -163,6 +163,6 @@ export function scanTag(sc: Scan, cursor: int32[]): int32 {
 		}
 		i = close;
 	}
-	cursor[0] = i;
+	sc.at = i;
 	return 0;
 }

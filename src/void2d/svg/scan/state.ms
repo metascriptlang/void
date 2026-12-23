@@ -11,6 +11,7 @@ export class Scan {
 	bytes: uint8[] = [];
 	lowered: uint8[] = [];
 	length: int32 = 0;
+	at: int32 = 0;
 	reason: string = "";
 	svgCount: int32 = 0;
 	opacityRefusedAs: int32 = 0;
@@ -79,8 +80,8 @@ export function emptyAt(sc: Scan): Str {
 }
 
 export function inList(name: Str, list: string[]): boolean {
-	for (let i: int32 = 0; i < (list.length as int32); i++) {
-		if (name.eq(list[i])) {
+	for (const entry of list) {
+		if (name.eq(entry)) {
 			return true;
 		}
 	}
