@@ -150,7 +150,8 @@ export function nlerp(this a: Quat, b: Quat, k: float32): Quat {
 }
 
 // DirectXMath XMScalarAcos's 7-degree minimax polynomial, for a cosine in [0, 1]; Math.acos and
-// Math.sin made a slerp cost four times as much (0.70 against 0.17 ms for 24000, M3 Max, 2026-12-22).
+// Math.sin made a slerp cost four times as much (0.70 against 0.17 ms for 24000, M3 Max,
+// 2026-12-22).
 function acosOfPositive(x: float32): float32 {
 	const root: float32 = sqrtf(x < 1.0 ? 1.0 - x : 0.0);
 	return (((((((-0.0012624911 * x + 0.00667009) * x - 0.0170881256) * x + 0.030891881) * x -

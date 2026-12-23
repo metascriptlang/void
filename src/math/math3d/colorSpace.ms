@@ -1,4 +1,4 @@
-import { absf } from "../scalar";
+import { PI, TAU, absf } from "../scalar";
 import { Vec3, vec3 } from "./vector";
 
 export function linearToSrgb(channel: float32): float32 {
@@ -13,9 +13,6 @@ export function linearToSrgb(channel: float32): float32 {
 	const curved: float32 = Math.pow(channel, exponent) as float32;
 	return curveFactor * curved - curveOffset;
 }
-
-const PI: float32 = 3.14159265358979;
-const TAU: float32 = 6.28318530717959;
 
 // Hue in radians, wrapped into [0, 2π); saturation and lightness in [0, 1].
 export function hslToRgb(

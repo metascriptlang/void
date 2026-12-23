@@ -52,7 +52,8 @@ export function inverse(this m: Mat4): Mat4 {
 // positions scaled to 1e-4 is under; three.js (Matrix4.js:762 @61de141) and Godot (basis.cpp:47
 // @e7cfa29) take only 0.
 export function isSingular(determinant: float32): boolean {
-	return determinant == 0.0 || !Number.isFinite(determinant) || !Number.isFinite(1.0 / determinant);
+	return determinant == 0.0 || !Number.isFinite(determinant)
+		|| !Number.isFinite(1.0 / determinant);
 }
 
 function scaledBy(this m: Mat4, k: float32): Mat4 {
