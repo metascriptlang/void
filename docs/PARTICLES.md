@@ -135,9 +135,13 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   to an event list, a kernel turns each event into children by the child's bursts or rates, and the
   child's birth is dispatched indirectly over them (Unity `VFXGPUEvent.hlsl`, hanabi `event.rs`;
   Niagara GPU emitters have no events). A child's seed is T0's, so both targets bear the same children.
-  A whole effect runs on one target, the CPU under Auto: an effect is drawn with `writeParticles` today
-  (Neon's `Particles`), which a GPU system refuses, so it takes the GPU when a system asks. Manual and Trigger sub-emitters keep it on the CPU: the app picks
-  a particle for the one, and reads the other.
+  A whole effect runs on one target. Under Auto it takes the GPU on a single system's conditions, with the mean
+  of its systems' capacities against `GPU_SIM_MIN_CAPACITY`, because each system brings passes of its own; the
+  mean was reasoned from that, not timed. Neon's `Particles` draws either target through the streams (neon
+  a6158613), and a 2D scene keeps its effects on the CPU, whose columns it draws from. Manual and Trigger
+  sub-emitters keep an effect on the CPU: the app picks a particle for the one, and reads the other. The GPU
+  reads nothing back, so there `updateEffect` answers 0 and `events` stays empty: an app that reads either asks
+  for Cpu. On WebGL2 an effect stays on the CPU, a system of its own does not.
 - **Collision, triggers and fields** (`collisionBlock.ms`, `fieldBlock.ms`; ledger `interaction.md`)
   are one set of blocks: planes, spheres, boxes and capsules, triggers that kill, force fields,
   Godot's accelerations, and Unity's vector field, conform to a sphere and to a distance field, and
@@ -497,8 +501,10 @@ The CPU target there (`benchParticles.ms`, 2026-12-23, the step before it was re
 | sort by distance | 0.19 (0.23) | 1.5-2.0 (3.1) |
 | step and write, turbulence | 1.94-2.00 (7.7) | |
 
-So 100k cost the main thread about 2.15 ms, over the 2 asked. 17 of a row's 36 floats are the same for every particle of a
-system; without them the write takes 0.13 ms less, which waits for Neon to draw from the streams.
+So 100k cost the main thread about 2.15 ms, over the 2 asked. 17 of a row's 36 floats, and its anchor, are the same for
+every particle of a system. A row of 20 with those in a uniform block was timed (m1m, 2026-12-24; `vfx-graph-speed.md` R19):
+0.13 ms off the CPU's 100k, and 5 to 7% off a GPU frame from 262k up. It was not built, because it prints every particle
+program again on every backend for that.
 
 On Windows (d87, a Radeon RX Vega, 2026-12-23, 1M particles with turbulence, every one counted alive on the GPU; two rounds
 in turns, milliseconds; before the update walked its slots in order, and drawn from the columns):
