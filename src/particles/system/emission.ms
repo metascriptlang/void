@@ -158,19 +158,22 @@ function emitBursts(ref sys: ParticleSystem, a: float32, b: float32, after: floa
 // cycle, is placed at the start of the step that holds it (tests/unity/goldens/tie_burst_*, burst_cycles,
 // burst_loop_t0).
 function emitBurst(ref sys: ParticleSystem, index: int32, a: float32, b: float32, after: float32, h: float32): void {
-	const burst: Burst = sys.asset.emission.bursts[index];
-	const duration: float32 = sys.asset.main.duration;
+	const burst: Borrow<Burst> = sys.asset.emission.bursts[index];
+	const time: float32 = burst.time;
+	const cycles: int32 = burst.cycleCount;
 	const interval: float32 = burst.repeatInterval;
+	const probability: float32 = burst.probability;
+	const duration: float32 = sys.asset.main.duration;
 	let j: int32 = 0;
-	if (burst.cycleCount != 1 && a > burst.time) {
-		j = Math.ceil(((a - burst.time) / interval) as float64) as int32;
+	if (cycles != 1 && a > time) {
+		j = Math.ceil(((a - time) / interval) as float64) as int32;
 	}
-	while (burst.cycleCount == 0 || j < burst.cycleCount) {
-		const at: float32 = burst.time + (burst.cycleCount == 1 ? 0.0 : (j as float32) * interval);
+	while (cycles == 0 || j < cycles) {
+		const at: float32 = time + (cycles == 1 ? 0.0 : (j as float32) * interval);
 		if (!(at < b)) { return; }
 		if (at >= a) {
 			const key: uint32 = mix(mix(mix(sys.systemSeed, index as uint32), sys.cycle as uint32), j as uint32);
-			if (unitDraw(key, DRAW_BURST) < burst.probability) {
+			if (unitDraw(key, DRAW_BURST) < probability) {
 				const atN: float32 = saturate(at / duration);
 				const countValue: float32 =
 					sys.curves.burstCounts[index].evaluate(atN, unitDraw(key, DRAW_BURST_COUNT));
@@ -185,7 +188,7 @@ function emitBurst(ref sys: ParticleSystem, index: int32, a: float32, b: float32
 				}
 			}
 		}
-		if (burst.cycleCount == 1) { return; }
+		if (cycles == 1) { return; }
 		j = j + 1;
 	}
 }
