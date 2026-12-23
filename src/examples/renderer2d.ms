@@ -21,162 +21,183 @@ import {
 import { colorMatrixGrayscale } from "../void2d/effect";
 import { Align } from "../void2d/textLayout";
 import { add, present, tick } from "../void2d/scene";
-import { Tile, Vec2, rgba, tile, sub, flipX, vec2, Smooth, targetTile } from "../void2d/types";
+import {
+	Color, Tile, Vec2, rgba, tile, sub, flipX, vec2, Smooth, targetTile,
+} from "../void2d/types";
 import { BlendMode } from "../gpu/state";
 import { loadImageFile } from "../assets/imageFile";
 
-let sc: Scene2D | null = null;
-let panel: NodeRef | null = null;
-let logo: NodeRef | null = null;
-let green: NodeRef | null = null;
-let t: float32 = 0.0;
-let dir: float32 = 1.0;
+const SCENE_WIDTH: float32 = 980.0;
+const SCENE_HEIGHT: float32 = 720.0;
+const PAN_SPEED: float32 = 5.0;
+const FILTER_SIZE: float32 = 256.0;
+const TRANSPARENT: Color = rgba(0.0, 0.0, 0.0, 0.0);
+const WHITE: Color = rgba(1.0, 1.0, 1.0, 1.0);
+
+// The parts the frames move.
+interface Demo {
+	scene: Scene2D;
+	panel: NodeRef;
+	logo: NodeRef;
+	green: NodeRef;
+}
+
+struct Picture {
+	texture: Texture;
+	// The whole of it, at its own size.
+	sheet: Tile;
+}
+
+let demo: Demo | null = null;
+let slide: float32 = 0.0;
+let direction: float32 = 1.0;
 // The camera is recomputed from the surface size on every draw, so a pan cannot live in
 // cam.x/y — the fit would overwrite it. It accumulates here and the fit adds it.
 let panX: float32 = 0.0;
 let panY: float32 = 0.0;
-let rtSrc: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
-let rtA: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
-let rtB: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
-let rtGlow: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
-let rtShadow: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+const sharp = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+const blurred = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+const glow = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+const shadow = RenderTarget.unallocated(PixelFormat.Rgba8, true);
 
 export function init2d(): void {
 	gfxSetup();
 	setup2d();
 	const prepared: Vec<BlendMode> = [BlendMode.Alpha, BlendMode.Add, BlendMode.None];
 	preparePipelines(prepared);
-	const sceneObj = Scene2D.create(rgba(0.08, 0.09, 0.12, 1.0));
+	const s = Scene2D.create(rgba(0.08, 0.09, 0.12, 1.0));
+	const picture = loadPicture("assets/test.png");
+	demo = addPanel(s, picture);
+	addShapes(s);
+	addGradients(s);
+	addClipped(s);
+	addTiles(s, picture);
+	addText(s);
+	addTexturedArrow(s, picture.sheet);
+	addFilters(s);
+}
 
-	const img = loadImageFile("assets/test.png");
-	const iw: int32 = img.width;
-	const ih: int32 = img.height;
-	const logoImage: uint32 = makeImage(img.pixels as Readonly<Span<uint32>>, iw, ih);
-	const logoView: Texture = Texture.adopt(logoImage, makeView(logoImage), iw, ih);
-	const logoH: float32 = 180.0;
-	const logoW: float32 = logoH * (iw as float32) / (ih as float32);
+function loadPicture(path: string): Picture {
+	const image = loadImageFile(path);
+	const handle =
+		makeImage(image.pixels as Readonly<Span<uint32>>, image.width, image.height);
+	const texture = Texture.adopt(handle, makeView(handle), image.width, image.height);
+	return { texture, sheet: tile(texture, image.width as float32, image.height as float32) };
+}
 
-	const logoNode = sceneObj.sprite(tile(logoView, logoW, logoH)).at(30.0, 200.0);
+function addPanel(s: Scene2D, picture: Picture): Demo {
+	const sheet = picture.sheet;
+	const halfWidth = sheet.w * 0.5;
+	const halfHeight = sheet.h * 0.5;
+	const logoHeight: float32 = 180.0;
+	const logoTile = tile(picture.texture, logoHeight * sheet.w / sheet.h, logoHeight);
+	const logo = s.sprite(logoTile).at(30.0, 200.0);
 
-	const sheet = tile(logoView, iw as float32, ih as float32);
-	const cropNode = sceneObj.sprite(sheet.sub(0.0, 0.0, (iw as float32) * 0.5, (ih as float32) * 0.5))
-		.at(210.0, 30.0);
-	cropNode.setSize(120.0, 120.0).setColorAdd(rgba(0.35, 0.0, 0.0, 0.0));
+	const crop = s.sprite(sheet.sub(0.0, 0.0, halfWidth, halfHeight)).at(210.0, 30.0);
+	crop.setSize(120.0, 120.0).setColorAdd(rgba(0.35, 0.0, 0.0, 0.0));
 
-	const greenNode = sceneObj.rect(140.0, 140.0, rgba(0.35, 0.80, 0.45, 1.0)).at(180.0, 180.0);
-	greenNode.setAlpha(0.6).setBlend(BlendMode.Add).setPivot(70.0, 70.0).setZIndex(10);
+	const green = s.rect(140.0, 140.0, rgba(0.35, 0.80, 0.45, 1.0)).at(180.0, 180.0);
+	green.setAlpha(0.6).setBlend(BlendMode.Add).setPivot(70.0, 70.0).setZIndex(10);
 
-	const hw: float32 = (iw as float32) * 0.5;
-	const hh: float32 = (ih as float32) * 0.5;
 	const frames: Tile[] = [
-		sheet.sub(0.0, 0.0, hw, hh), sheet.sub(hw, 0.0, hw, hh),
-		sheet.sub(hw, hh, hw, hh), sheet.sub(0.0, hh, hw, hh),
+		sheet.sub(0.0, 0.0, halfWidth, halfHeight),
+		sheet.sub(halfWidth, 0.0, halfWidth, halfHeight),
+		sheet.sub(halfWidth, halfHeight, halfWidth, halfHeight),
+		sheet.sub(0.0, halfHeight, halfWidth, halfHeight),
 	];
-	const animNode = sceneObj.anim(frames, 6.0).at(250.0, 250.0);
-	animNode.setSize(90.0, 90.0);
+	const animated = s.anim(frames, 6.0).at(250.0, 250.0);
+	animated.setSize(90.0, 90.0);
 
-	const panelNode = sceneObj.rect(360.0, 380.0, rgba(0.16, 0.18, 0.24, 1.0)).at(60.0, 60.0);
-	const redNode = sceneObj.rect(160.0, 70.0, rgba(0.90, 0.30, 0.35, 1.0)).at(30.0, 30.0);
-	redNode.setColorMatrix(colorMatrixGrayscale(1.0));
-	panelNode.addChild(redNode);
-	panelNode.addChild(cropNode);
-	panelNode.addChild(greenNode);
-	panelNode.addChild(logoNode);
-	panelNode.addChild(animNode);
-	panelNode.addChild(
-		sceneObj.label("hello void2d", 40.0, rgba(0.95, 0.96, 1.0, 1.0)).at(20.0, 400.0),
-	);
+	const panel = s.rect(360.0, 380.0, rgba(0.16, 0.18, 0.24, 1.0)).at(60.0, 60.0);
+	const grey = s.rect(160.0, 70.0, rgba(0.90, 0.30, 0.35, 1.0)).at(30.0, 30.0);
+	grey.setColorMatrix(colorMatrixGrayscale(1.0));
+	for (const part of [grey, crop, green, logo, animated]) { panel.addChild(part); }
+	panel.addChild(s.label("hello void2d", 40.0, rgba(0.95, 0.96, 1.0, 1.0)).at(20.0, 400.0));
+	s.add(panel);
+	return { scene: s, panel, logo, green };
+}
 
-	const gfxNode = sceneObj.graphics().at(460.0, 40.0);
-	gfxNode.fillRoundedRect(0.0, 0.0, 170.0, 90.0, 22.0, rgba(0.30, 0.55, 0.85, 1.0));
-	gfxNode.strokeRect(0.0, 0.0, 170.0, 90.0, 4.0, rgba(0.85, 0.92, 1.0, 1.0));
-	gfxNode.fillEllipse(45.0, 165.0, 45.0, 28.0, rgba(0.95, 0.75, 0.25, 1.0));
-	gfxNode.fillPie(150.0, 165.0, 45.0, 0.0, 4.2, rgba(0.85, 0.40, 0.55, 1.0));
-	gfxNode.fillRing(255.0, 165.0, 45.0, 26.0, -1.2, 4.5, rgba(0.45, 0.80, 0.55, 1.0));
-	const curve: Vec2[] = cubicBezier(
+function addShapes(s: Scene2D): void {
+	const shapes = s.graphics().at(460.0, 40.0);
+	shapes.fillRoundedRect(0.0, 0.0, 170.0, 90.0, 22.0, rgba(0.30, 0.55, 0.85, 1.0));
+	shapes.strokeRect(0.0, 0.0, 170.0, 90.0, 4.0, rgba(0.85, 0.92, 1.0, 1.0));
+	shapes.fillEllipse(45.0, 165.0, 45.0, 28.0, rgba(0.95, 0.75, 0.25, 1.0));
+	shapes.fillPie(150.0, 165.0, 45.0, 0.0, 4.2, rgba(0.85, 0.40, 0.55, 1.0));
+	shapes.fillRing(255.0, 165.0, 45.0, 26.0, -1.2, 4.5, rgba(0.45, 0.80, 0.55, 1.0));
+	const curve = cubicBezier(
 		vec2(0.0, 250.0), vec2(80.0, 200.0), vec2(180.0, 320.0), vec2(280.0, 250.0), 40,
 	);
-	gfxNode.strokePoly(curve, 6.0, rgba(0.40, 0.75, 1.0, 1.0), false);
+	shapes.strokePoly(curve, 6.0, rgba(0.40, 0.75, 1.0, 1.0), false);
 	const arrow: Vec2[] = [
 		vec2(300.0, 60.0), vec2(345.0, 60.0), vec2(345.0, 35.0), vec2(390.0, 80.0),
 		vec2(345.0, 125.0), vec2(345.0, 100.0), vec2(300.0, 100.0),
 	];
-	gfxNode.fillPolygon(arrow, rgba(0.62, 0.50, 0.92, 1.0));
+	shapes.fillPolygon(arrow, rgba(0.62, 0.50, 0.92, 1.0));
+	s.add(shapes);
+}
 
-	const gradNode = sceneObj.graphics().at(40.0, 452.0);
-	gradNode.fillGradientRect(
+function addGradients(s: Scene2D): void {
+	const quarterTurn: float32 = 1.5708;
+	const gradients = s.graphics().at(40.0, 452.0);
+	gradients.fillGradientRect(
 		0.0, 0.0, 150.0, 95.0, rgba(0.20, 0.45, 0.95, 1.0), rgba(0.95, 0.30, 0.55, 1.0), 0.0,
 	);
-	gradNode.fillGradientRect(
+	gradients.fillGradientRect(
 		170.0, 0.0, 150.0, 95.0, rgba(0.15, 0.75, 0.55, 1.0), rgba(0.98, 0.85, 0.25, 1.0),
-		1.5708,
+		quarterTurn,
 	);
-	gradNode.fillRadialGradient(
-		385.0, 47.0, 42.0, rgba(1.0, 1.0, 1.0, 1.0), rgba(0.30, 0.15, 0.60, 1.0),
-	);
+	gradients.fillRadialGradient(385.0, 47.0, 42.0, WHITE, rgba(0.30, 0.15, 0.60, 1.0));
+	s.add(gradients);
+}
 
-	const maskNode = sceneObj.mask(150.0, 120.0).at(470.0, 380.0);
-	maskNode.addChild(sceneObj.rect(240.0, 240.0, rgba(0.92, 0.52, 0.20, 1.0)).at(-40.0, -40.0));
-	maskNode.addChild(sceneObj.label("clipped", 40.0, rgba(0.1, 0.1, 0.14, 1.0)).at(8.0, 50.0));
+function addClipped(s: Scene2D): void {
+	const mask = s.mask(150.0, 120.0).at(470.0, 380.0);
+	mask.addChild(s.rect(240.0, 240.0, rgba(0.92, 0.52, 0.20, 1.0)).at(-40.0, -40.0));
+	mask.addChild(s.label("clipped", 40.0, rgba(0.1, 0.1, 0.14, 1.0)).at(8.0, 50.0));
+	s.add(mask);
+}
 
-	const sgNode = sceneObj.scaleGrid(sheet, 36.0, 36.0, 36.0, 36.0).at(650.0, 380.0);
-	sgNode.setSize(270.0, 150.0);
+function addTiles(s: Scene2D, picture: Picture): void {
+	const sheet = picture.sheet;
+	const grid = s.scaleGrid(sheet, 36.0, 36.0, 36.0, 36.0).at(650.0, 380.0);
+	s.add(grid.setSize(270.0, 150.0));
 
-	const keyBg = sceneObj.rect(120.0, 120.0, rgba(0.20, 0.85, 0.85, 1.0)).at(470.0, 530.0);
-	const keyed = sceneObj.sprite(tile(logoView, 120.0, 120.0)).at(470.0, 530.0);
-	keyed.setColorKey(rgba(0.05, 0.05, 0.07, 1.0));
+	s.add(s.rect(120.0, 120.0, rgba(0.20, 0.85, 0.85, 1.0)).at(470.0, 530.0));
+	const keyed = s.sprite(tile(picture.texture, 120.0, 120.0)).at(470.0, 530.0);
+	s.add(keyed.setColorKey(rgba(0.05, 0.05, 0.07, 1.0)));
 
-	const flipped = sceneObj.sprite(tile(logoView, 90.0, 90.0).flipX()).at(610.0, 545.0);
-	const pixTile = sheet.sub((iw as float32) * 0.40, (ih as float32) * 0.38, 14.0, 14.0);
-	const nearestNode = sceneObj.sprite(pixTile).at(720.0, 555.0);
-	nearestNode.setSize(80.0, 80.0).setSmooth(Smooth.Off);
-	const linearNode = sceneObj.sprite(pixTile).at(810.0, 555.0);
-	linearNode.setSize(80.0, 80.0);
+	s.add(s.sprite(tile(picture.texture, 90.0, 90.0).flipX()).at(610.0, 545.0));
 
-	const ml = sceneObj.label("Void 2D\ncentered\nmulti-line", 34.0, rgba(0.92, 0.96, 1.0, 1.0))
-		.at(800.0, 285.0);
-	ml.setTextAlign(Align.Center);
+	const texels = sheet.sub(sheet.w * 0.40, sheet.h * 0.38, 14.0, 14.0);
+	s.add(s.sprite(texels).at(720.0, 555.0).setSize(80.0, 80.0).setSmooth(Smooth.Off));
+	s.add(s.sprite(texels).at(810.0, 555.0).setSize(80.0, 80.0));
+}
 
-	const para = sceneObj.label(
+function addText(s: Scene2D): void {
+	const centred = s.label("Void 2D\ncentered\nmulti-line", 34.0, rgba(0.92, 0.96, 1.0, 1.0));
+	s.add(centred.at(800.0, 285.0).setTextAlign(Align.Center));
+
+	const wrapped = s.label(
 		"The quick brown fox jumps over the lazy void dog.", 26.0, rgba(0.82, 0.88, 1.0, 1.0),
-	).at(40.0, 565.0);
-	para.setMaxWidth(330.0).setLineSpacing(5.0).setLetterSpacing(1.0);
+	);
+	s.add(wrapped.at(40.0, 565.0).setMaxWidth(330.0).setLineSpacing(5.0).setLetterSpacing(1.0));
+}
 
-	const texGfx = sceneObj.graphics().at(815.0, 170.0);
-	const texArrow: Vec2[] = [
+function addTexturedArrow(s: Scene2D, sheet: Tile): void {
+	const textured = s.graphics().at(815.0, 170.0);
+	const arrow: Vec2[] = [
 		vec2(0.0, 32.0), vec2(48.0, 32.0), vec2(48.0, 6.0), vec2(95.0, 52.0),
 		vec2(48.0, 98.0), vec2(48.0, 72.0), vec2(0.0, 72.0),
 	];
-	texGfx.fillTexPolygon(sheet, texArrow, 0.0, 0.0, 100.0, 100.0, rgba(1.0, 1.0, 1.0, 1.0));
+	textured.fillTexPolygon(sheet, arrow, 0.0, 0.0, 100.0, 100.0, WHITE);
+	s.add(textured);
+}
 
-	sceneObj.add(panelNode);
-	sceneObj.add(gfxNode);
-	sceneObj.add(gradNode);
-	sceneObj.add(maskNode);
-	sceneObj.add(sgNode);
-	sceneObj.add(keyBg);
-	sceneObj.add(keyed);
-	sceneObj.add(flipped);
-	sceneObj.add(nearestNode);
-	sceneObj.add(linearNode);
-	sceneObj.add(ml);
-	sceneObj.add(para);
-	sceneObj.add(texGfx);
-
-	rtSrc = RenderTarget.allocate(256, 256, PixelFormat.Rgba8, true);
-	rtA = RenderTarget.allocate(256, 256, PixelFormat.Rgba8, true);
-	rtB = RenderTarget.allocate(256, 256, PixelFormat.Rgba8, true);
-	rtGlow = RenderTarget.allocate(256, 256, PixelFormat.Rgba8, true);
-	rtShadow = RenderTarget.allocate(256, 256, PixelFormat.Rgba8, true);
-	const glowTile: Tile = targetTile(rtGlow, 120.0, 120.0).premultiplied();
-	sceneObj.add(sceneObj.sprite(glowTile).at(700.0, 262.0));
-	const shadowTile: Tile = targetTile(rtShadow, 120.0, 120.0).premultiplied();
-	sceneObj.add(sceneObj.sprite(shadowTile).at(828.0, 262.0));
-
-	logo = logoNode;
-	green = greenNode;
-	panel = panelNode;
-	sc = sceneObj;
+function addFilters(s: Scene2D): void {
+	const side = FILTER_SIZE as int32;
+	for (const target of [sharp, blurred, glow, shadow]) { target.resize(side, side); }
+	s.add(s.sprite(targetTile(glow, 120.0, 120.0).premultiplied()).at(700.0, 262.0));
+	s.add(s.sprite(targetTile(shadow, 120.0, 120.0).premultiplied()).at(828.0, 262.0));
 }
 
 // A frame is one step of the animation and then one draw of it. They are separate because
@@ -189,80 +210,83 @@ export function frame2d(): void {
 }
 
 export function step2d(dt: float32): void {
-	if (sc === null) { return; }
-	if (panel === null) { return; }
-	if (logo === null) { return; }
-	if (green === null) { return; }
+	const own = demo;
+	if (own === null) { return; }
 
-	t = t + dir * 1.6;
-	if (t > 140.0) { dir = -1.0; }
-	if (t < 0.0) { dir = 1.0; }
-	logo.setX(30.0 + t);
-	const s: float32 = 0.85 + t / 466.0;
-	panel.setScale(s);
-	green.setRotation(green.local().rotation + 0.03);
+	slide += direction * 1.6;
+	if (slide > 140.0) { direction = -1.0; }
+	if (slide < 0.0) { direction = 1.0; }
+	own.logo.setX(30.0 + slide);
+	own.panel.setScale(0.85 + slide / 466.0);
+	own.green.setRotation(own.green.local().rotation + 0.03);
 
-	const panSpeed: float32 = 5.0;
-	if (keyDown(KeyCode.D as int32)) { panX = panX + panSpeed; }
-	if (keyDown(KeyCode.A as int32)) { panX = panX - panSpeed; }
-	if (keyDown(KeyCode.S as int32)) { panY = panY + panSpeed; }
-	if (keyDown(KeyCode.W as int32)) { panY = panY - panSpeed; }
+	if (keyDown(KeyCode.D as int32)) { panX += PAN_SPEED; }
+	if (keyDown(KeyCode.A as int32)) { panX -= PAN_SPEED; }
+	if (keyDown(KeyCode.S as int32)) { panY += PAN_SPEED; }
+	if (keyDown(KeyCode.W as int32)) { panY -= PAN_SPEED; }
 
-	sc.tick(dt);
+	own.scene.tick(dt);
 }
 
 export function present2d(): void {
-	if (sc === null) { return; }
+	const own = demo;
+	if (own === null) { return; }
+	fitCamera(own.scene);
+	drawFilters();
+	own.scene.present();
+}
 
-	// Auto-fit the ~980x720 scene into whatever surface hosts it (embed views are
-	// smaller / different aspect than the 800x600 desktop window). Centered, zoom to fit.
-	const fw: float32 = fbWidth() as float32;
-	const fh: float32 = fbHeight() as float32;
-	const zx: float32 = fw / 980.0;
-	const zy: float32 = fh / 720.0;
-	sc.cam.zoom = zx < zy ? zx : zy;
-	sc.cam.x = 480.0 + panX;
-	sc.cam.y = 350.0 + panY;
-	sc.cam.anchorX = 0.5;
-	sc.cam.anchorY = 0.5;
+// Auto-fit the ~980x720 scene into whatever surface hosts it (embed views are
+// smaller / different aspect than the 800x600 desktop window). Centered, zoom to fit.
+function fitCamera(s: Scene2D): void {
+	const across = (fbWidth() as float32) / SCENE_WIDTH;
+	const down = (fbHeight() as float32) / SCENE_HEIGHT;
+	s.cam.zoom = Math.min(across, down);
+	s.cam.x = 480.0 + panX;
+	s.cam.y = 350.0 + panY;
+	s.cam.anchorX = 0.5;
+	s.cam.anchorY = 0.5;
+}
 
-	// F3 filters: render a bold gold plus once into rtSrc, blur it (preserving rtSrc), then
-	// composite a glow (additive halo) and a drop shadow (offset, behind) - each with the sharp
-	// original drawn on top. The blurred silhouette rtB is reused by both tiles.
-	//
-	// Since P1 none of this opens a pass. `begin2d` starts a display list, each `beginTarget`
-	// brackets a region of it, and `flushTargets` replays every one of those regions as its own
-	// pass with nothing else open. The swapchain list stays empty here - the visible frame is
-	// `sc.present()` just below, which starts its own list.
+// F3 filters: render a bold gold plus once into `sharp`, blur it (preserving `sharp`), then
+// composite a glow (additive halo) and a drop shadow (offset, behind) - each with the sharp
+// original drawn on top. The blurred silhouette is reused by both tiles.
+//
+// Since P1 none of this opens a pass. `begin2d` starts a display list, each `beginTarget`
+// brackets a region of it, and `flushTargets` replays every one of those regions as its own
+// pass with nothing else open. The swapchain list stays empty here - the visible frame is
+// the scene's own `present()`, which starts its own list.
+function drawFilters(): void {
 	const plus = rgba(1.0, 0.82, 0.35, 1.0);
-	const orig = targetTile(rtSrc, 256.0, 256.0).premultiplied();
-	const clearNone = rgba(0.0, 0.0, 0.0, 0.0);
-	begin2d(256.0, 256.0, 1.0);
-	beginTarget(rtSrc, 256.0, 256.0, 1.0, 0.0, 0.0, clearNone);
+	begin2d(FILTER_SIZE, FILTER_SIZE, 1.0);
+	openFilter(sharp, TRANSPARENT);
 	drawRect(vec2(108.0, 40.0), vec2(40.0, 176.0), plus, BlendMode.Alpha);
 	drawRect(vec2(40.0, 108.0), vec2(176.0, 40.0), plus, BlendMode.Alpha);
 	endTarget();
 
 	// 16, not 5: the old kernel turned a radius of 5 into a 16-texel spread, and the look the
 	// demo was tuned for is the one the corrected kernel reaches by being asked for it.
-	blurToTarget(rtSrc, rtB, 16.0, 256.0);
+	blurToTarget(sharp, blurred, 16.0, FILTER_SIZE);
 
-	beginTarget(
-		rtGlow, 256.0, 256.0, 1.0, 0.0, 0.0,
-		rgba(0.06, 0.07, 0.10, 1.0),
-	);
-	drawGlow(rtB, 0.0, 0.0, 256.0, 256.0, rgba(1.0, 0.70, 0.25, 1.0), 1.8);
-	drawImage(orig, vec2(0.0, 0.0), vec2(256.0, 256.0), rgba(1.0, 1.0, 1.0, 1.0), BlendMode.Alpha);
+	openFilter(glow, rgba(0.06, 0.07, 0.10, 1.0));
+	drawGlow(blurred, 0.0, 0.0, FILTER_SIZE, FILTER_SIZE, rgba(1.0, 0.70, 0.25, 1.0), 1.8);
+	drawSharp();
 	endTarget();
 
-	beginTarget(
-		rtShadow, 256.0, 256.0, 1.0, 0.0, 0.0,
-		rgba(0.88, 0.90, 0.94, 1.0),
+	openFilter(shadow, rgba(0.88, 0.90, 0.94, 1.0));
+	drawDropShadow(
+		blurred, 12.0, 14.0, FILTER_SIZE, FILTER_SIZE, rgba(0.08, 0.08, 0.14, 1.0), 1.0,
 	);
-	drawDropShadow(rtB, 12.0, 14.0, 256.0, 256.0, rgba(0.08, 0.08, 0.14, 1.0), 1.0);
-	drawImage(orig, vec2(0.0, 0.0), vec2(256.0, 256.0), rgba(1.0, 1.0, 1.0, 1.0), BlendMode.Alpha);
+	drawSharp();
 	endTarget();
 	flushTargets();
+}
 
-	sc.present();
+function openFilter(target: RenderTarget, clear: Color): void {
+	beginTarget(target, FILTER_SIZE, FILTER_SIZE, 1.0, 0.0, 0.0, clear);
+}
+
+function drawSharp(): void {
+	const original = targetTile(sharp, FILTER_SIZE, FILTER_SIZE).premultiplied();
+	drawImage(original, vec2(0.0, 0.0), vec2(FILTER_SIZE, FILTER_SIZE), WHITE, BlendMode.Alpha);
 }
