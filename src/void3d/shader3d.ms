@@ -2198,8 +2198,16 @@ export function dissolveEdgeOf(b: LitBindings, key: LitKey): Vec4f {
 export function dirShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings, key: LitKey): float32 {
 	const depth = cascadeDepthOf(position, b.frameParams.cameraPosition.xyz,
 		b.shadowParams.cascadeView);
+	const count = cascadeCountOf(b.shadowParams.cascadeInfo);
+	// A cascade known when the shader compiles: indexing the matrices by a value costs a Mali-G615 0.6 ms a frame.
+	if (count == 1) {
+		if (depth >= b.shadowParams.cascadeFar.x) {
+			return 1.0;
+		}
+		return cascadeShadowAt(position, normal, b, 0, key);
+	}
 	const cascade = cascadeIndexOf(depth, b.shadowParams.cascadeFar, b.shadowParams.cascadeInfo);
-	if (cascade >= cascadeCountOf(b.shadowParams.cascadeInfo)) {
+	if (cascade >= count) {
 		return 1.0;
 	}
 	const lit = cascadeShadowAt(position, normal, b, cascade, key);
@@ -2220,11 +2228,11 @@ export function cascadeShadowAt(
 ): float32 {
 	const at = cascadeReceiverOf(position, normal, b.shadowParams.cascadeMatrices[cascade],
 		b.shadowParams.cascadeView, b.shadowParams.cascadeFilter.y);
+	if (key.shadowPcf5) {
+		return cascadePcf5At(mapCoord(at, b.shadowParams.cascadeMatrices[cascade]), b, cascade);
+	}
 	const texel = cascadeTexelOf(at, b.shadowParams.cascadeMatrices[cascade],
 		b.shadowParams.cascadeView);
-	if (key.shadowPcf5) {
-		return cascadePcf5At(at, texel, b, cascade);
-	}
 	const scale = b.shadowParams.cascadeFilter.x;
 	let lit: float32 = 0.0;
 	if (texel.w < 0.5 || scale <= 0.0) {
@@ -2247,13 +2255,13 @@ export function cascadeShadowAt(
 // Godot's gl_compatibility SHADOW_MODE_PCF_5 (drivers/gles3/shaders/scene.glsl:1192-1199, Godot
 // 4.5): the receiver's point and four axial points a filter step away, each a bilinear hardware
 // comparison of 2x2 texels, where Pcf reads and compares PCF_SAMPLES texels in the shader.
-export function cascadePcf5At(at: Vec3f, texel: Vec4f, b: LitBindings, cascade: int32): float32 {
-	if (texel.w < 0.5) {
+export function cascadePcf5At(at: Vec4f, b: LitBindings, cascade: int32): float32 {
+	if (at.w < 0.5) {
 		return 1.0;
 	}
-	const uv = mapCoord(at, b.shadowParams.cascadeMatrices[cascade]).xy;
+	const uv = at.xy;
 	const step = b.shadowParams.cascadeFilter.x / b.shadowParams.cascadeView.w;
-	const reference = clamp(texel.z, 0.0, 1.0) - b.shadowParams.cascadeInfo.z;
+	const reference = clamp(at.z, 0.0, 1.0) - b.shadowParams.cascadeInfo.z;
 	let lit: float32 = textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler, uv,
 		cascade, reference);
 	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
@@ -2270,8 +2278,16 @@ export function cascadePcf5At(at: Vec3f, texel: Vec4f, b: LitBindings, cascade: 
 export function dirShadowAt(position: Vec3f, normal: Vec3f, b: UnlitBindings, key: LitKey): float32 {
 	const depth = cascadeDepthOf(position, b.frameParams.cameraPosition.xyz,
 		b.shadowParams.cascadeView);
+	const count = cascadeCountOf(b.shadowParams.cascadeInfo);
+	// A cascade known when the shader compiles: indexing the matrices by a value costs a Mali-G615 0.6 ms a frame.
+	if (count == 1) {
+		if (depth >= b.shadowParams.cascadeFar.x) {
+			return 1.0;
+		}
+		return cascadeShadowAt(position, normal, b, 0, key);
+	}
 	const cascade = cascadeIndexOf(depth, b.shadowParams.cascadeFar, b.shadowParams.cascadeInfo);
-	if (cascade >= cascadeCountOf(b.shadowParams.cascadeInfo)) {
+	if (cascade >= count) {
 		return 1.0;
 	}
 	const lit = cascadeShadowAt(position, normal, b, cascade, key);
@@ -2292,11 +2308,11 @@ export function cascadeShadowAt(
 ): float32 {
 	const at = cascadeReceiverOf(position, normal, b.shadowParams.cascadeMatrices[cascade],
 		b.shadowParams.cascadeView, b.shadowParams.cascadeFilter.y);
+	if (key.shadowPcf5) {
+		return cascadePcf5At(mapCoord(at, b.shadowParams.cascadeMatrices[cascade]), b, cascade);
+	}
 	const texel = cascadeTexelOf(at, b.shadowParams.cascadeMatrices[cascade],
 		b.shadowParams.cascadeView);
-	if (key.shadowPcf5) {
-		return cascadePcf5At(at, texel, b, cascade);
-	}
 	const scale = b.shadowParams.cascadeFilter.x;
 	let lit: float32 = 0.0;
 	if (texel.w < 0.5 || scale <= 0.0) {
@@ -2316,13 +2332,13 @@ export function cascadeShadowAt(
 	return lit;
 }
 
-export function cascadePcf5At(at: Vec3f, texel: Vec4f, b: UnlitBindings, cascade: int32): float32 {
-	if (texel.w < 0.5) {
+export function cascadePcf5At(at: Vec4f, b: UnlitBindings, cascade: int32): float32 {
+	if (at.w < 0.5) {
 		return 1.0;
 	}
-	const uv = mapCoord(at, b.shadowParams.cascadeMatrices[cascade]).xy;
+	const uv = at.xy;
 	const step = b.shadowParams.cascadeFilter.x / b.shadowParams.cascadeView.w;
-	const reference = clamp(texel.z, 0.0, 1.0) - b.shadowParams.cascadeInfo.z;
+	const reference = clamp(at.z, 0.0, 1.0) - b.shadowParams.cascadeInfo.z;
 	let lit: float32 = textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler, uv,
 		cascade, reference);
 	lit = lit + textureSampleCompareLevel(b.shadowDepthMap, b.shadowCompareSampler,
