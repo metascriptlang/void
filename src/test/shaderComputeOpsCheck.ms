@@ -286,6 +286,21 @@ test "every target declares workgroup memory, zeroed by one invocation behind a 
 	}
 }
 
+export function pickCs(input: TileInput, b: OpsBindings): void {
+	const pair = vec4f(1.25, 0.0, 0.0, 7.5);
+	const at = (input.local == 0 ? pair.w : pair.x) as int32;
+	textureStore(b.image, vec2i(at, 0), vec4f(1.0));
+}
+
+test "a conditional under a cast converts each arm, so both have the conditional's type" {
+	const b: OpsBindings = { image: blankImage() };
+	pickCs({ id: { x: 0, y: 0, z: 0 }, local: 1 }, b);
+	assert b.image.texels[4] == 1.0;
+	const bounds = ", -2147483648.0, 2147483520.0)";
+	assert glslCompute(pickCs, [1, 1, 1]).includes(
+		"    int at = int((gl_LocalInvocationIndex == 0) ? int(clamp(pair.w" + bounds + ") : int(clamp(pair.x" + bounds + "));\n");
+}
+
 export struct Cell {
 	hits: AtomicU32;
 	low: AtomicI32;

@@ -1935,6 +1935,16 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		return maskedShiftAmount(exprOf(ExprKind.Convert, type, -1, [e]));
 	}
 
+	// Under a cast the checker gives a conditional the cast's type and leaves its arms their own:
+	// `(a ? x : y) as int32` over two float32.
+	function armOf(arm: ShaderExpr, type: ShaderType): ShaderExpr {
+		if (arm.type.kind != ShaderTypeKind.Scalar || type.kind != ShaderTypeKind.Scalar || arm.type.scalar == type.scalar) {
+			return arm;
+		}
+		return arm.type.scalar == ScalarKind.F32 && arm.kind != ExprKind.Literal ?
+			saturatingToInt(arm, type.scalar) : exprOf(ExprKind.Convert, type, -1, [arm]);
+	}
+
 	function condition(n: Node): ShaderExpr {
 		if (kindOf(n) != TypeKind.Boolean) { fail(n, "a shader condition is a boolean"); }
 		return lower(n);
@@ -2189,9 +2199,10 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 					fail(n, "a shader condition is a boolean");
 				}
 				const test = lower(n.ternaryCondition);
-				const yes = lower(n.ternaryConsequent);
-				const no = lower(n.ternaryAlternate);
-				return exprOf(ExprKind.Conditional, looseType(getType(n)), -1, [test, yes, no]);
+				const type = looseType(getType(n));
+				const yes = armOf(lower(n.ternaryConsequent), type);
+				const no = armOf(lower(n.ternaryAlternate), type);
+				return exprOf(ExprKind.Conditional, type, -1, [test, yes, no]);
 			},
 			NodeKind.ArrayAccess => {
 				const array = lower(matrixColumns(n.array) ? n.array.object : n.array);
