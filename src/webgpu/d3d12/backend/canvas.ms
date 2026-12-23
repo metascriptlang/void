@@ -43,45 +43,49 @@ export function dropSwapchain(): void {
 
 export function releaseCanvas(at: int32): void {
 	const canvas = canvases[at];
-	untarget(canvas.depth);
-	untarget(canvas.msaa);
-	if (canvas.depth.native != 0) {
-		if (natives.textures[slotOf(swapchainDepth)].native == canvas.depth.native) { put(natives.textures, swapchainDepth, resources.NO_TEXTURE); }
-		retire(ring, canvas.depth.native);
-		untrack(natives.tracker, canvas.depth.tracked);
-	}
-	if (canvas.msaa.native != 0) {
-		if (canvasMsaa.native == canvas.msaa.native) { canvasMsaa = resources.NO_TEXTURE; }
-		retire(ring, canvas.msaa.native);
-		untrack(natives.tracker, canvas.msaa.tracked);
-	}
+	if (canvas.depth.native != 0 && natives.textures[slotOf(swapchainDepth)].native == canvas.depth.native) { put(natives.textures, swapchainDepth, resources.NO_TEXTURE); }
+	if (canvas.msaa.native != 0 && canvasMsaa.native == canvas.msaa.native) { canvasMsaa = resources.NO_TEXTURE; }
+	releaseTexture(canvas.depth);
+	releaseTexture(canvas.msaa);
 	canvases[at] = NO_CANVAS;
+}
+
+function releaseTexture(texture: resources.TextureNative): void {
+	untarget(texture);
+	if (texture.native == 0) { return; }
+	retire(ring, texture.native);
+	untrack(natives.tracker, texture.tracked);
 }
 
 export function sizeCanvas(at: int32, width: int32, height: int32, samples: int32): Result<void, NativeError> {
 	if (canvases[at].width == width && canvases[at].height == height && canvases[at].samples == samples) { return Result.ok(null); }
 	releaseCanvas(at);
 	if (swapchainDepth != 0) {
-		let record: TextureRecord = textureRecords.record(swapchainDepth);
-		record.width = width;
-		record.height = height;
-		record.sampleCount = samples;
-		canvases[at].depth = try resources.makeTexture(natives, record);
-		canvases[at].depth.target = try descriptor.makeAttachment(descriptors, canvases[at].depth.native, canvases[at].depth.info, samples > 1);
+		canvases[at].depth = try makeTarget(sized(swapchainDepth, width, height, samples));
 	}
 	if (samples > 1) {
-		let record: TextureRecord = textureRecords.record(swapchainColor);
-		record.width = width;
-		record.height = height;
-		record.sampleCount = samples;
-		record.usage = GPUTextureUsage.RENDER_ATTACHMENT as int32;
-		canvases[at].msaa = try resources.makeTexture(natives, record);
-		canvases[at].msaa.target = try descriptor.makeAttachment(descriptors, canvases[at].msaa.native, canvases[at].msaa.info, true);
+		let color = sized(swapchainColor, width, height, samples);
+		color.usage = GPUTextureUsage.RENDER_ATTACHMENT as int32;
+		canvases[at].msaa = try makeTarget(color);
 	}
 	canvases[at].width = width;
 	canvases[at].height = height;
 	canvases[at].samples = samples;
 	return Result.ok(null);
+}
+
+function sized(id: uint32, width: int32, height: int32, samples: int32): TextureRecord {
+	let record: TextureRecord = textureRecords.record(id);
+	record.width = width;
+	record.height = height;
+	record.sampleCount = samples;
+	return record;
+}
+
+function makeTarget(record: TextureRecord): Result<resources.TextureNative, NativeError> {
+	let texture = try resources.makeTexture(natives, record);
+	texture.target = try descriptor.makeAttachment(descriptors, texture.native, texture.info, record.sampleCount > 1);
+	return Result.ok(texture);
 }
 
 export function bindCanvas(at: int32): void {
