@@ -1357,6 +1357,20 @@ test "asked pipelines are all compiled while the drawing thread never turns its 
 	assert validationErrorsAfterClose(device) == 0;
 }
 
+test "nine render passes in one submit all draw" {
+	const device = openDevice();
+	const encoder = device.createCommandEncoder();
+	const targets: GPUTexture[] = [];
+	for (let i = 0; i < 9; i++) {
+		const target = clearTarget(device, "rgba8unorm");
+		targets.push(target);
+		encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 })).end();
+	}
+	device.queue.submit(encoder.finish());
+	for (const target of targets) { assert pixel(readTexture(device, target), 0, 0) == BLUE; }
+	assert validationErrorsAfterClose(device) == 0;
+}
+
 test "an asked pipeline is compiled into the device's cache on another thread, and making it then adds nothing" {
 	const device = openDevice();
 	const descriptor = flatDescriptor(flatShader(device), 1);

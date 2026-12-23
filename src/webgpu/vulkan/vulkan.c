@@ -1427,11 +1427,10 @@ void vulkanSemaphoreDestroy(uint64_t semaphore) {
 	vkd.vkDestroySemaphore(s_vk.device, HANDLE_IN(VkSemaphore, semaphore), NULL);
 }
 
-#define MAX_SUBMIT_COMMANDS 8
-
 int32_t vulkanQueueSubmit(const uint64_t *commands, uint32_t count, uint64_t wait, uint32_t waitStage, uint64_t signal, uint64_t fence) {
-	if (count > MAX_SUBMIT_COMMANDS) return fail(VULKAN_ERROR_ORDER, "vulkanQueueSubmit of %u command buffers, over %u", count, MAX_SUBMIT_COMMANDS);
-	VkCommandBuffer native[MAX_SUBMIT_COMMANDS];
+	VkCommandBuffer few[8];
+	VkCommandBuffer *native = count <= 8 ? few : malloc(count * sizeof(VkCommandBuffer));
+	if (native == NULL) return fail(VULKAN_OUT_OF_MEMORY, "vulkanQueueSubmit: no memory for %u command buffers", count);
 	for (uint32_t i = 0; i < count; i++) native[i] = COMMANDS_IN(commands[i]);
 	VkSemaphore waited = HANDLE_IN(VkSemaphore, wait);
 	VkSemaphore signalled = HANDLE_IN(VkSemaphore, signal);
@@ -1449,6 +1448,7 @@ int32_t vulkanQueueSubmit(const uint64_t *commands, uint32_t count, uint64_t wai
 		submit.pSignalSemaphores = &signalled;
 	}
 	VkResult result = vkd.vkQueueSubmit(s_vk.queue, 1, &submit, HANDLE_IN(VkFence, fence));
+	if (native != few) free(native);
 	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkQueueSubmit", result);
 }
 
