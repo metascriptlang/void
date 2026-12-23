@@ -25,7 +25,6 @@ const QUERY_HEAP_OCCLUSION: int32 = 0;
 const QUERY_HEAP_TIMESTAMP: int32 = 1;
 const QUERY_OCCLUSION: int32 = 0;
 const QUERY_TIMESTAMP: int32 = 2;
-const QUERY_BYTES: uint64 = 8;
 const NANOSECONDS: uint64 = 1000000000;
 
 struct QuerySetNative {
