@@ -325,7 +325,7 @@ another system compiles.
 | `gate` | what every land runs: the compiler names its commit, the test index with every module off and on (T0 and T1), the dummy device, the generated shaders are fresh, every backend type-checks, the JavaScript target, the Raiser guest, the tests that need a process of their own, the loaders and the script contracts | every host |
 | `gate2d` | void2d, the door, a backend or the host: `integration`, `demo`, `devices`, `stops2d`, `refusals`, `pictures`, `validators`, `records`, `budgets`, `goldens` | each part where its row below says |
 | `gate3d` | void3d: `readback`, `captures3d`, `rules3d`, `columns3d`, `entries`, `layers`, `stops3d`, `oracles3d`, `allocation3d` | each part where its row below says |
-| `web` | both web backends built, then the WebGL2 goldens, liveness, host views and the kept files in headless Chrome | a host with emsdk and Chrome |
+| `web` | both web backends built, then the WebGL2 goldens, liveness, host views and the kept files in headless Chrome | a Mac with emsdk and Chrome: the WebGL2 budgets are the Apple GPU's |
 | `ios` | the golden scenes, and a host view at 1, 2, 4 and 8 samples, on the attached device | a Mac with a paired, unlocked iPhone or iPad |
 | `androidLib` | the campfire linked for arm64, on Vulkan and on GLES | a host with the NDK |
 | `androidFrame` | the sample app on the attached device draws something (`tests/device/README.md`) | a host with the device attached |

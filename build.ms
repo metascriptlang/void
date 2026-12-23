@@ -989,11 +989,13 @@ const SAYS_PASS =
 
 function webChecks(): BuildNode[] {
 	const inputs = [path("scripts"), path("web"), ...evidence];
-	const built = command(
-		["sh", path("scripts/build-web.sh")],
-		"build the demo for both web backends",
-		inputs,
-	);
+	const demoFor = (backends: string, what: string): Command =>
+		command(
+			["env", `VOID_WEB_BACKENDS=${backends}`, "sh", path("scripts/build-web.sh")],
+			`build the demo for both web backends, ${what}`,
+			inputs,
+		);
+	const built = demoFor("wgpu gl", "in wasm");
 	const pages = ["web-liveness", "webViews"].map((name: string): BuildNode => {
 		const run = command(
 			["bash", "-c", SAYS_PASS, "page", path(`scripts/${name}.sh`)],
@@ -1010,18 +1012,22 @@ function webChecks(): BuildNode[] {
 	);
 	store.deps.push(built);
 	return [
-		command(
-			["bash", path("scripts/goldenJudge.sh"), "bound", "webgl2"],
-			"golden scenes on WebGL2",
-			inputs,
-		),
+		hostOs == "macos"
+			? command(
+					["bash", path("scripts/goldenJudge.sh"), "bound", "webgl2"],
+					"golden scenes on WebGL2",
+					inputs,
+				)
+			: fail("the WebGL2 scenes are held to budgets of the Apple GPU; run web on a Mac"),
+		demoFor("js-wgpu js-gl", "in JavaScript"),
 		...pages,
 		store,
 	];
 }
 
 export const web = step({
-	description: "both web backends built and seen in headless Chrome; needs emsdk and Chrome",
+	description:
+		"both web backends built and seen in headless Chrome; needs a Mac with emsdk and Chrome",
 	inputs: webChecks(),
 });
 
