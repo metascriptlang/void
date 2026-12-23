@@ -29,7 +29,7 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 	if (renderPassOpen() && !natives.rotating(buffer)) { invalidateBindings(); }
 }
 
-export function usedBuffer(id: uint32, state: uint32): BufferUse {
+@inline export function usedBuffer(id: uint32, state: uint32): BufferUse {
 	const b = bufferRecords.slotIndex(id);
 	resources.useBuffer(natives, id, b, state);
 	natives.buffers[b].lastUse = ring.recording();

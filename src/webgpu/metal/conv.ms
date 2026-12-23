@@ -259,7 +259,7 @@ export function primitiveType(topology: string | null): MTLPrimitiveType {
 	return topologyNative(PRIMITIVE_TYPES, topology, "primitive.topology", "metal");
 }
 
-export function indexType(format: GPUIndexFormat): MTLIndexType {
+@inline export function indexType(format: GPUIndexFormat): MTLIndexType {
 	const value: string = format;
 	return match (value) {
 		"uint16" => MTLIndexType.UInt16,
@@ -272,7 +272,11 @@ function attachmentMember(slot: int32, member: string): string {
 	return slot < 0 ? member : `colorAttachments[${slot}].${member}`;
 }
 
-export function loadAction(loadOp: string | null, slot: int32, member: string): MTLLoadAction {
+@inline export function loadAction(
+	loadOp: string | null,
+	slot: int32,
+	member: string,
+): MTLLoadAction {
 	const name = loadOp ?? "";
 	return match (name) {
 		"clear" => MTLLoadAction.Clear,
@@ -281,7 +285,7 @@ export function loadAction(loadOp: string | null, slot: int32, member: string): 
 	};
 }
 
-export function storeAction(
+@inline export function storeAction(
 	storeOp: string | null,
 	resolve: boolean,
 	slot: int32,

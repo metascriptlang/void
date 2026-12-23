@@ -38,7 +38,7 @@ export function setComputeBindGroup(
 	descriptor.setGroup(descriptors, index, bindGroup.id, dynamicOffsets);
 }
 
-export function applyBindings(pipeline: uint32): void {
+@inline export function applyBindings(pipeline: uint32): void {
 	ran(
 		"applyBindings",
 		descriptor.applyBindings(descriptors, natives, ring, layouts[slotOf(pipeline)]),

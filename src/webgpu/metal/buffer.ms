@@ -70,7 +70,7 @@ export function destroyBuffer(buffer: GPUBuffer): void {
 	vacate(buffers, buffer.id);
 }
 
-export function liveBuffer(index: int32): Ptr<MtlBufferImpl> {
+@inline export function liveBuffer(index: int32): Ptr<MtlBufferImpl> {
 	return buffers[index].natives[buffers[index].active];
 }
 

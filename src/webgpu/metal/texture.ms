@@ -284,12 +284,12 @@ export function destroyView(view: GPUTextureView): void {
 	vacate(views, view.id);
 }
 
-export function attachmentNative(v: int32): Ptr<MtlTextureImpl> {
+@inline export function attachmentNative(v: int32): Ptr<MtlTextureImpl> {
 	if (viewRecords.slots[v].swapchain) { return views[v].swapchainTexture; }
 	return useTexture(textureRecords.slotIndex(viewRecords.slots[v].texture));
 }
 
-export function viewNative(v: int32): Ptr<MtlTextureImpl> {
+@inline export function viewNative(v: int32): Ptr<MtlTextureImpl> {
 	const base = attachmentNative(v);
 	if (viewRecords.slots[v].swapchain || views[v].direct) { return base; }
 	if (views[v].native == null) {

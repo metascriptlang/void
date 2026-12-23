@@ -18,7 +18,7 @@ export let bound: BoundState = { appliedPipeline: 0 };
 
 export function resetBound(): void { bound = { appliedPipeline: 0 }; }
 
-export function invalidateBindings(): void {
+@inline export function invalidateBindings(): void {
 	bound.vertexDirty = true;
 	bound.resourcesDirty = true;
 	bound.uniformsDirty = true;

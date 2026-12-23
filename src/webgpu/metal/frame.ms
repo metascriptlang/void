@@ -28,32 +28,32 @@ export let computeEncoder: Ptr<MtlEncoderImpl> = NO_ENCODER;
 
 // A CPU write waits for the oldest frame in flight as a pass does (sokol _sg_mtl_begin_pass):
 // it lands in a copy the frame before last may still read.
-export function beginFrame(): void {
+@inline export function beginFrame(): void {
 	if (commandBuffer != null) { return; }
 	commandBuffer = mtlBeginCommandBuffer(queue);
 }
 
-export function openUploads(): void {
+@inline export function openUploads(): void {
 	if (uploads == null) { uploads = mtlBeginUploadCommandBuffer(queue); }
 }
 
-export function openRenderEncoder(label: string | null): void {
+@inline export function openRenderEncoder(label: string | null): void {
 	encoder = mtlBeginPass(commandBuffer);
 	if (encoder == null) { stop("renderCommandEncoderWithDescriptor returned nil"); }
 	mtlSetLabel(encoder as Ptr<void>, labelText(label));
 }
 
-export function closeRenderEncoder(): void {
+@inline export function closeRenderEncoder(): void {
 	mtlEndPass(encoder);
 	encoder = NO_ENCODER;
 }
 
-export function openComputeEncoder(label: string | null): void {
+@inline export function openComputeEncoder(label: string | null): void {
 	computeEncoder = mtlBeginComputePass(commandBuffer, labelText(label));
 	if (computeEncoder == null) { stop("computeCommandEncoder returned nil"); }
 }
 
-export function closeComputeEncoder(): void {
+@inline export function closeComputeEncoder(): void {
 	mtlEndPass(computeEncoder);
 	computeEncoder = NO_ENCODER;
 }

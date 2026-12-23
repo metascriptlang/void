@@ -8,13 +8,13 @@ export struct DispatchTurns {
 let dispatchTurn: int64 = 1;
 let settledTurn: int64 = 0;
 
-export function meets(this ref turns: DispatchTurns, writes: boolean): boolean {
+@inline export function meets(this ref turns: DispatchTurns, writes: boolean): boolean {
 	const met = turns.wrote > settledTurn && turns.wrote < dispatchTurn ||
 		writes && turns.read > settledTurn && turns.read < dispatchTurn;
 	if (writes) { turns.wrote = dispatchTurn; } else { turns.read = dispatchTurn; }
 	return met;
 }
 
-export function settleTurns(): void { settledTurn = dispatchTurn - 1; }
+@inline export function settleTurns(): void { settledTurn = dispatchTurn - 1; }
 
-export function nextTurn(): void { dispatchTurn += 1; }
+@inline export function nextTurn(): void { dispatchTurn += 1; }

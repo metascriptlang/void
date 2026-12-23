@@ -65,7 +65,7 @@ export function clearBinds(): void {
 	boundSamplers.fill(NO_SAMPLER);
 }
 
-export function bindBuffer(
+@inline export function bindBuffer(
 	stage: Stage,
 	native: Ptr<MtlBufferImpl>,
 	offset: int64,
@@ -93,7 +93,7 @@ export function bindBuffer(
 	stats.buffers += 1;
 }
 
-export function bindTexture(stage: Stage, texture: Ptr<MtlTextureImpl>, slot: int32): void {
+@inline export function bindTexture(stage: Stage, texture: Ptr<MtlTextureImpl>, slot: int32): void {
 	const i = (stage as int32) * MAX_STAGE_TEXTURES + slot;
 	if (boundTextures[i] == texture) { return; }
 	match (stage) {
@@ -105,7 +105,7 @@ export function bindTexture(stage: Stage, texture: Ptr<MtlTextureImpl>, slot: in
 	stats.textures += 1;
 }
 
-export function bindSampler(stage: Stage, sampler: Ptr<MtlSamplerImpl>, slot: int32): void {
+@inline export function bindSampler(stage: Stage, sampler: Ptr<MtlSamplerImpl>, slot: int32): void {
 	const i = (stage as int32) * MAX_STAGE_SAMPLERS + slot;
 	if (boundSamplers[i] == sampler) { return; }
 	match (stage) {
@@ -117,13 +117,13 @@ export function bindSampler(stage: Stage, sampler: Ptr<MtlSamplerImpl>, slot: in
 	stats.samplers += 1;
 }
 
-export function noteLength(stage: Stage, slot: int32, bytes: int64): void {
+@inline export function noteLength(stage: Stage, slot: int32, bytes: int64): void {
 	bufferLengths[(stage as int32) * GPU_MSL_LENGTHS_SLOT + slot] = bytes as uint32;
 }
 
 // The storage lengths MSL reads at GPU_MSL_LENGTHS_SLOT (Dawn's StorageBufferLengthTracker, set
 // with setBytes as Dawn's ImmediatesTracker uploads them).
-export function pushLengths(stage: Stage): void {
+@inline export function pushLengths(stage: Stage): void {
 	const slot = GPU_MSL_LENGTHS_SLOT;
 	const at = (stage as int32) * slot;
 	const bytes = (slot * 4) as int64;

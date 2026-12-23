@@ -16,7 +16,7 @@ struct PassState {
 
 export let pass: PassState = { labeled: false };
 
-export function openPass(labeled: boolean, writes: GPUPassTimestampWrites): void {
+@inline export function openPass(labeled: boolean, writes: GPUPassTimestampWrites): void {
 	if (writes.querySet.id != 0 && writes.beginningOfPassWriteIndex >= 0) {
 		writeTimestamp(writes.querySet.id, writes.beginningOfPassWriteIndex);
 	}
@@ -27,7 +27,7 @@ export function openPass(labeled: boolean, writes: GPUPassTimestampWrites): void
 	};
 }
 
-export function closePass(): void {
+@inline export function closePass(): void {
 	if (pass.timestampSet != 0 && pass.timestampEnd >= 0) {
 		writeTimestamp(pass.timestampSet, pass.timestampEnd);
 	}
@@ -35,7 +35,7 @@ export function closePass(): void {
 	pass = { labeled: false };
 }
 
-export function invalidateBindings(): void {
+@inline export function invalidateBindings(): void {
 	descriptors.bound.signature = 0;
 	pass.vertexDirty = true;
 	pass.indexDirty = true;

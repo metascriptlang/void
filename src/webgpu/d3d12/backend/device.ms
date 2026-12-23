@@ -32,7 +32,7 @@ export function opened(call: string): void {
 	if (device == 0) { stop(`${call} before requestDevice opened the D3D12 device`); }
 }
 
-export function commanded(code: int32): void {
+@inline export function commanded(code: int32): void {
 	if (code != DX12_OK) { stopOnNative(); }
 }
 
@@ -46,7 +46,7 @@ export function commanded(code: int32): void {
 	};
 }
 
-export function ran(call: string, result: Result<void, NativeError>): void {
+@inline export function ran(call: string, result: Result<void, NativeError>): void {
 	if (!result.ok) { stopOnFrame(call, result.error); }
 }
 
