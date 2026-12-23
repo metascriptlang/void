@@ -22,6 +22,7 @@ extern function voidRunConfigured(
 
 const STEPS: int32 = 150;
 const SLOT: int32 = 32;
+// Relative to a vector's length when that is above 1, as particlePairs.ms compareVec holds the other targets.
 const NEAR: float64 = 0.001;
 // A particle that grazes an edge an ulp from its twin takes another path.
 const STRAYS: float64 = 0.01;
@@ -31,6 +32,8 @@ const COLUMNS: int32[19] = [
 	COLOR_R, COLOR_G, COLOR_B, COLOR_A,
 ];
 const FLOATS: int32[19] = [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 24, 25, 26, 27];
+// The columns that are one vector: place, age, velocity, lifetime, size, frame, turn, colour, alpha.
+const VECTORS: int32[10] = [0, 3, 4, 7, 8, 11, 12, 15, 18, 19];
 const NAMES: string[] = [
 	"x", "y", "z", "age", "vx", "vy", "vz", "lifetime", "width", "height", "depth", "frame", "rx", "ry", "rz", "r", "g", "b", "a",
 ];
@@ -124,11 +127,17 @@ function held(name: string, make: (target: SimTarget) => ParticleSystemAsset): v
 		if (i == null) { continue; }
 		matched++;
 		let apart: float64 = 0.0;
-		for (let c = 0; c < COLUMNS.length; c++) {
-			const want = cpu.data[COLUMNS[c] * cpu.stride + i] as float64;
-			const off = Math.abs((slots[at + FLOATS[c]] as float64) - want) / Math.max(1.0, Math.abs(want));
-			if (off > apart) { apart = off; }
-			if (off > worstOf[c]) { worstOf[c] = off; }
+		for (let v = 0; v + 1 < VECTORS.length; v++) {
+			let off: float64 = 0.0;
+			let long: float64 = 0.0;
+			for (let c = VECTORS[v]; c < VECTORS[v + 1]; c++) {
+				const want = cpu.data[COLUMNS[c] * cpu.stride + i] as float64;
+				const d = Math.abs((slots[at + FLOATS[c]] as float64) - want);
+				off += d * d;
+				long += want * want;
+				worstOf[c] = Math.max(worstOf[c], d);
+			}
+			apart = Math.max(apart, Math.sqrt(off) / Math.max(1.0, Math.sqrt(long)));
 		}
 		if (apart > NEAR) { strays++; }
 		if (apart > worst) { worst = apart; }
