@@ -33,7 +33,7 @@ import {
 	vec2i, vec2u, vec3f, vec4f,
 } from "../shader/std";
 import {
-	DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBuffer, doorMakeBufferOf,
+	DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBuffer, doorMakeBufferOf,
 } from "../gpu/doorGpu.ms";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass, computeDispatch,
@@ -68,24 +68,19 @@ export const EVENT_DEATH: float32 = 3.0;
 // the event's children), (the parent's velocity, how many those are); its seed is a word of its own.
 export const BIRTH_ROWS: int32 = 5;
 
-// The args buffer: the update's three dispatch words, then from byte DRAW_RECORD_OFFSET the
-// indexed indirect draw record of one quad per alive particle (index count, instance count, first
-// index, base vertex, first instance), then the dispatches over the alive list the step wrote, one
-// group per 64 particles and one per SORT_BLOCK, at least one of each so an emptied system still
-// writes its draw's count, then the dispatches over its events and its births.
-export const QUAD_INDICES: uint32 = 6;
-export const DRAW_RECORD_OFFSET: int64 = 16;
-export const ALIVE_ARGS_OFFSET: int64 = 36;
-export const SORT_ARGS_OFFSET: int64 = 48;
+// The args buffer: the update's three dispatch words, then the dispatches over the alive list the
+// step wrote, one group per 64 particles and one per SORT_BLOCK, at least one of each so an emptied
+// system still writes its draw's count, then the dispatches over its events and its births.
+export const ALIVE_ARGS_OFFSET: int64 = 12;
+export const SORT_ARGS_OFFSET: int64 = 24;
 export const SORT_BLOCK: int32 = 1024;
-const DRAW_INSTANCES_WORD: int32 = 5;
-const ALIVE_WORD: int32 = 9;
-const SORT_WORD: int32 = 12;
-export const EVENT_ARGS_OFFSET: int64 = 60;
-export const BIRTH_ARGS_OFFSET: int64 = 72;
-const EVENT_WORD: int32 = 15;
-const BIRTH_WORD: int32 = 18;
-export const ARGS_WORDS: int32 = 21;
+const ALIVE_WORD: int32 = 3;
+const SORT_WORD: int32 = 6;
+export const EVENT_ARGS_OFFSET: int64 = 36;
+export const BIRTH_ARGS_OFFSET: int64 = 48;
+const EVENT_WORD: int32 = 9;
+const BIRTH_WORD: int32 = 12;
+const ARGS_WORDS: int32 = 15;
 
 // The colliders of the trigger a particle was in, one bit each: customData, whose columns these are,
 // keeps a system on the CPU.
@@ -490,7 +485,6 @@ export function simFinishCs(input: SimInput, b: FinishBindings): void {
 	const dead = atomicLoad(b.counters[COUNT_DEAD].v);
 	atomicStore(b.counters[COUNT_DEAD_SNAPSHOT].v, dead);
 	const written = atomicLoad(b.counters[COUNT_ALIVE].v);
-	b.args[DRAW_INSTANCES_WORD].v = written;
 	b.args[ALIVE_WORD].v = max(1, (written + 63) / 64);
 	b.args[SORT_WORD].v = max(1, (written + 1023) / 1024);
 	const events = atomicLoad(b.counters[COUNT_EVENTS].v);
@@ -529,7 +523,7 @@ export function create(
 	let zeros: Vec<uint32> = [];
 	zeros.length = capacity;
 	const counters: uint32[COUNTERS] = [capacity as uint32, 0, 0, capacity as uint32, 0, 0, 0];
-	const args: uint32[ARGS_WORDS] = [0, 1, 1, 0, QUAD_INDICES, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1];
+	const args: uint32[ARGS_WORDS] = [0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1];
 	let kinds: int32 = 0;
 	for (let bits = events; bits > 0; bits = bits / 2) { kinds = kinds + bits % 2; }
 	const rows: int64 = 16;
@@ -547,7 +541,7 @@ export function create(
 	buffers[SLOT_DEAD] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, dead[0..dead.length]);
 	buffers[SLOT_COUNTERS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, counters[0..COUNTERS]);
 	buffers[SLOT_ARGS] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_INDIRECT, args[0..ARGS_WORDS]);
-	buffers[SLOT_ALIVE] = doorMakeBufferOf(DOOR_BUFFER_STORAGE | DOOR_BUFFER_VERTEX, zeros[0..zeros.length]);
+	buffers[SLOT_ALIVE] = doorMakeBufferOf(DOOR_BUFFER_STORAGE, zeros[0..zeros.length]);
 	return { buffers, capacity, stride, spawned: 0, bears };
 }
 
@@ -566,8 +560,6 @@ export function eventsBuffer(this sim: GpuSimState): uint32 { return sim.buffers
 export function birthsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_BIRTHS]; }
 export function birthSeedsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_BIRTH_SEEDS]; }
 export function deadBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_DEAD]; }
-// Draw with doorDrawIndirect(sim.drawRecord(), DRAW_RECORD_OFFSET, 1) after the step's compute pass.
-export function drawRecord(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_ARGS]; }
 
 // Dispatch indirectly from ALIVE_ARGS_OFFSET or SORT_ARGS_OFFSET of it, in a later compute pass.
 export function aliveArgs(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_ARGS]; }

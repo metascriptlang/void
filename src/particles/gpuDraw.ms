@@ -19,7 +19,7 @@ import { AxisRows } from "./spawnRun";
 import { VisualRows, visualUv } from "./visual";
 import { MeshPlace, MeshRows, meshOf, meshPlace } from "./meshBlock";
 import {
-	ALIVE_ARGS_OFFSET, GpuSimState, QUAD_INDICES, SORT_ARGS_OFFSET, SORT_BLOCK, SimInput, aliveArgs, cell, columnsBuffer,
+	ALIVE_ARGS_OFFSET, GpuSimState, SORT_ARGS_OFFSET, SORT_BLOCK, SimInput, aliveArgs, cell, columnsBuffer,
 	seedsBuffer,
 } from "./gpuExecutor";
 import { CullList, Listed, Seen, culled, destroy } from "./gpuCull";
@@ -35,6 +35,7 @@ import {
 	computePipelineFor, endComputePass,
 } from "../gpu/doorCompute.ms";
 
+const QUAD_INDICES: uint32 = 6;
 const LAST_KEY: float32 = 3.4028234e38;
 const SORT_THREADS: int32 = 128;
 const PAIRS_PER_THREAD: int32 = 4;

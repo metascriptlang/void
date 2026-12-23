@@ -100,7 +100,9 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import { noDepth } from "../particles/collisionBlock";
 	import { bitcastU32toF32 } from "../shader/std";
 	import { doorSubmitFrame } from "../gpu/doorGpu";
-	import { ParticleSystem, closeGpuTarget, gpuTargetOf, playSystem, stopSystem, updateSystem } from "../particles/system";
+	import {
+		ParticleSystem, closeGpuTarget, gpuTargetOf, playSystem, stopSystem, updateSystem, writeGpuTargetPoints,
+	} from "../particles/system";
 	import { AUTO_GPU_BACKEND } from "../particles/simTarget";
 	import { onFallbackAdapter } from "../gpu/feature";
 	import {
@@ -109,8 +111,8 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	} from "../particles/asset";
 	import { scaling, vec3 } from "../math/math3d";
 	import {
-		EXACT, allWithin, bothTargets, closeDoor, compare, compareVec, differs, emitting, nothingAround, openDoor, percentile,
-		played, resetDiffs, words, worstDiff,
+		EXACT, allWithin, bothTargets, closeDoor, compare, compareVec, differs, dropped, emitting, nothingAround, openDoor,
+		percentile, played, resetDiffs, words, worstDiff, writable,
 	} from "./particlePairs";
 
 	// Checks the dead stack and the alive list partition the capacity, that the living lie in the slots the
@@ -353,7 +355,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		}
 	}
 
-	test "a GPU system that does not loop finishes, and a clearing stop empties it" {
+	test "a GPU system that does not loop finishes and draws nothing more, and a clearing stop empties it" {
 		openDoor();
 		let asset = emitting(ShapeType.Sphere, SimTarget.Gpu);
 		asset.main.loop = false;
@@ -364,10 +366,17 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 			const sim = gpuTargetOf(sys);
 			return words(sim.countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
 		};
+		const stream = writable(sys.capacity * 8);
+		const drawnNow = (): int32 => {
+			writeGpuTargetPoints(sys, vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, -1.0), { instances: stream.instances, record: stream.record });
+			doorSubmitFrame();
+			return words(stream.record, 5)[1] as int32;
+		};
 		playSystem(sys, identity());
 		for (let n = 0; n < 20; n++) { assert updateSystem(sys, STEP, identity()).ok; }
 		doorSubmitFrame();
 		assert aliveNow() > 100 && !sys.finished;
+		assert drawnNow() == aliveNow();
 		stopSystem(sys, true);
 		assert aliveNow() == 0;
 		playSystem(sys, identity());
@@ -376,6 +385,8 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		for (let n = 0; n < 45; n++) { assert updateSystem(sys, STEP, identity()).ok; }
 		doorSubmitFrame();
 		assert sys.finished && !sys.playing && aliveNow() == 0;
+		assert drawnNow() == 0;
+		dropped(stream);
 		closeGpuTarget(sys);
 	}
 

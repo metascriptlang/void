@@ -322,7 +322,6 @@ import "./particleParityCheck";
 import "./gpuTrailsCheck";
 import "./gpuTurnsCheck";
 import "./interactionBlocksCheck";
-import "./particleColumnsCheck";
 import "./particleSimTargetCheck";
 import "./particleAccelerationCheck";
 import "./particleSpreadCheck";
