@@ -43,11 +43,11 @@ export struct Vec4u {
 	get xyz(): Vec3u { return { x: this.x, y: this.y, z: this.z }; }
 }
 
-export function vec2f(x: float32, y: float32): Vec2f { return { x, y }; }
+@inline export function vec2f(x: float32, y: float32): Vec2f { return { x, y }; }
 export function vec2f(s: float32): Vec2f { return { x: s, y: s }; }
 export function vec2f(v: Vec2i): Vec2f { return { x: v.x as float32, y: v.y as float32 }; }
 export function vec2f(v: Vec2u): Vec2f { return { x: v.x as float32, y: v.y as float32 }; }
-export function vec3f(x: float32, y: float32, z: float32): Vec3f { return { x, y, z }; }
+@inline export function vec3f(x: float32, y: float32, z: float32): Vec3f { return { x, y, z }; }
 export function vec3f(s: float32): Vec3f { return { x: s, y: s, z: s }; }
 export function vec3f(v: Vec2f, z: float32): Vec3f { return { x: v.x, y: v.y, z }; }
 export function vec3f(v: Vec3i): Vec3f {
@@ -56,7 +56,7 @@ export function vec3f(v: Vec3i): Vec3f {
 export function vec3f(v: Vec3u): Vec3f {
 	return vec3f(v.x as float32, v.y as float32, v.z as float32);
 }
-export function vec4f(x: float32, y: float32, z: float32, w: float32): Vec4f {
+@inline export function vec4f(x: float32, y: float32, z: float32, w: float32): Vec4f {
 	return { x, y, z, w };
 }
 export function vec4f(s: float32): Vec4f { return { x: s, y: s, z: s, w: s }; }
