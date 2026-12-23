@@ -69,8 +69,8 @@ function dictGet(this ref b: Buf, key: int32): Buf {
 // Fills out[0..] with the operands of `key`, leaving the entries the dict lacks untouched.
 export function dictGetInts(this ref b: Buf, key: int32, out: int32[]): void {
 	let operands = b.dictGet(key);
-	for (let i: int32 = 0; i < (out.length as int32) &&
-	operands.cursor < operands.size; i++) {
+	const count = out.length as int32;
+	for (let i: int32 = 0; i < count && operands.cursor < operands.size; i++) {
 		out[i] = operands.readInt();
 	}
 }
