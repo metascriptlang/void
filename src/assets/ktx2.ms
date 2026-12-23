@@ -3,6 +3,7 @@
 // Universal and those packed with Zstandard are read after useBasis() (basis.ms).
 
 import { MAX_IMAGE_SIDE, isKtx2 } from "./imageTypes";
+import { lengthAt, longLengthAt } from "./littleEndian";
 
 when (emcc) {
 	// The page inflated the levels already (imageLoad.c), so what is still packed is broken.
@@ -106,23 +107,12 @@ const BASIS_LZ: int32 = 1;
 const ZSTANDARD: int32 = 2;
 const ZLIB: int32 = 3;
 const BLOCK_SIDE: int32 = 4;
-const OUT_OF_RANGE: int32 = -1;
 
 // Khronos Data Format colour models, and the length of a descriptor of one sample and of two.
 const MODEL_ETC1S: int32 = 163;
 const MODEL_UASTC: int32 = 166;
 const ONE_SAMPLE: int32 = 44;
 const TWO_SAMPLES: int32 = 60;
-
-export function word(bytes: Readonly<Span<uint8>>, at: int32): int32 {
-	const value = (bytes[at] as uint32) | ((bytes[at + 1] as uint32) << 8)
-		| ((bytes[at + 2] as uint32) << 16) | ((bytes[at + 3] as uint32) << 24);
-	return value > 2147483647 ? OUT_OF_RANGE : value as int32;
-}
-
-export function longWord(bytes: Readonly<Span<uint8>>, at: int32): int32 {
-	return word(bytes, at + 4) == 0 ? word(bytes, at) : OUT_OF_RANGE;
-}
 
 // VkFormat, 0 being none, which only Basis Universal has. An sRGB format is read as its unorm twin,
 // because Void's shaders decode the colour themselves, as they do for an RGBA8 image.
@@ -178,32 +168,32 @@ function fullChain(width: int32, height: int32): int32 {
 }
 
 function headerOf(file: Readonly<Span<uint8>>, inBlocks: boolean): Result<Ktx2Header, Ktx2Error> {
-	const width = word(file, 20);
-	const height = word(file, 24);
-	const depth = word(file, 28);
-	const layers = word(file, 32);
-	const faces = word(file, 36);
+	const width = lengthAt(file, 20);
+	const height = lengthAt(file, 24);
+	const depth = lengthAt(file, 28);
+	const layers = lengthAt(file, 32);
+	const faces = lengthAt(file, 36);
 	if (depth != 0 || layers < 0 || layers > 1 || faces != 1) { return Result.err(Ktx2Error.NotFlat); }
 	if (width <= 0 || height <= 0 || width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE ||
 		(inBlocks && !isWholeBlocks(width, height))) {
 		return Result.err(Ktx2Error.BadSize);
 	}
 	// 0 asks the reader to make the mips, which blocks do not allow.
-	const levels = Math.max(1, word(file, 40));
-	if (word(file, 40) < 0 || levels > fullChain(width, height) ||
+	const levels = Math.max(1, lengthAt(file, 40));
+	if (lengthAt(file, 40) < 0 || levels > fullChain(width, height) ||
 		LEVEL_INDEX + levels * LEVEL_ENTRY > (file.length as int32)) {
 		return Result.err(Ktx2Error.BadLevel);
 	}
-	return Result.ok({ width: width, height: height, levels: levels, scheme: word(file, 44) });
+	return Result.ok({ width: width, height: height, levels: levels, scheme: lengthAt(file, 44) });
 }
 
 // Null when the level is not all in the file.
 export function levelOf(file: Readonly<Span<uint8>>, level: int32): Ktx2Level | null {
 	const entry = LEVEL_INDEX + level * LEVEL_ENTRY;
-	const from = longWord(file, entry);
-	const stored = longWord(file, entry + 8);
+	const from = longLengthAt(file, entry);
+	const stored = longLengthAt(file, entry + 8);
 	if (from < 0 || stored < 0 || (from as int64) + (stored as int64) > (file.length as int64)) { return null; }
-	return { from: from, stored: stored, whole: longWord(file, entry + 16) };
+	return { from: from, stored: stored, whole: longLengthAt(file, entry + 16) };
 }
 
 // The blocks of every level, one after another, each level as long as its size asks.
@@ -245,8 +235,8 @@ function unpackedLevels(
 function readBasis(
 	file: Readonly<Span<uint8>>, header: Readonly<Ktx2Header>, codecs: Readonly<Ktx2Codecs>,
 ): Result<BlockImage, Ktx2Error> {
-	const from = word(file, 48);
-	const length = word(file, 52);
+	const from = lengthAt(file, 48);
+	const length = lengthAt(file, 52);
 	if (from < LEVEL_INDEX || length < ONE_SAMPLE || (from as int64) + (length as int64) > (file.length as int64)) {
 		return Result.err(Ktx2Error.BadBasis);
 	}
@@ -265,7 +255,7 @@ export function readKtx2(
 	file: Readonly<Span<uint8>>, codecs: Readonly<Ktx2Codecs> | null = null,
 ): Result<BlockImage, Ktx2Error> {
 	if (!isKtx2(file) || file.length < LEVEL_INDEX) { return Result.err(Ktx2Error.NotKtx2); }
-	const vkFormat = word(file, 12);
+	const vkFormat = lengthAt(file, 12);
 	const header = try headerOf(file, vkFormat != 0);
 	if (vkFormat == 0) {
 		return codecs === null ? Result.err(Ktx2Error.BasisUniversal) : readBasis(file, header, codecs);

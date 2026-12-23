@@ -10,8 +10,9 @@
 
 import {
 	BasisTargets, BlockFormat, BlockImage, Ktx2Codecs, Ktx2Error, Ktx2Header, LEVEL_INDEX, blocksAcross, chainBytes,
-	decodeKtx2With, isWholeBlocks, levelBytes, levelOf, longWord, mipSide, word,
+	decodeKtx2With, isWholeBlocks, levelBytes, levelOf, mipSide,
 } from "./ktx2";
+import { lengthAt, longLengthAt, uint16At } from "./littleEndian";
 import { zeros8 } from "./stbCommon";
 import { BLOCK_BYTES, BlockBits, putTexels } from "./basisBits";
 import { Bc7Block } from "./basisBc7";
@@ -105,17 +106,17 @@ struct Etc1sFile {
 }
 
 function openEtc1s(file: Readonly<Span<uint8>>, header: Readonly<Ktx2Header>): Etc1sFile | null {
-	const from = longWord(file, 64);
-	const length = longWord(file, 72);
+	const from = longLengthAt(file, 64);
+	const length = longLengthAt(file, 72);
 	if (from < LEVEL_INDEX || length < GLOBAL_HEADER ||
 		(from as int64) + (length as int64) > (file.length as int64)) {
 		return null;
 	}
-	const endpoints = (file[from] as int32) | ((file[from + 1] as int32) << 8);
-	const selectors = (file[from + 2] as int32) | ((file[from + 3] as int32) << 8);
-	const endpointBytes = word(file, from + 4);
-	const selectorBytes = word(file, from + 8);
-	const tableBytes = word(file, from + 12);
+	const endpoints = uint16At(file, from);
+	const selectors = uint16At(file, from + 2);
+	const endpointBytes = lengthAt(file, from + 4);
+	const selectorBytes = lengthAt(file, from + 8);
+	const tableBytes = lengthAt(file, from + 12);
 	if (endpoints == 0 || selectors == 0 || endpointBytes <= 0 || selectorBytes <= 0 || tableBytes <= 0) { return null; }
 	const books: int32 = GLOBAL_HEADER + LEVEL_SLICES * header.levels;
 	if ((books as int64) + (endpointBytes as int64) + (selectorBytes as int64) + (tableBytes as int64) > (length as int64)) { return null; }
@@ -135,8 +136,8 @@ function sliceOf(
 	file: Readonly<Span<uint8>>, books: Etc1sCodebooks, named: int32, level: int32, width: int32, height: int32,
 ): uint32[] | null {
 	const held = levelOf(file, level);
-	const at = word(file, named);
-	const length = word(file, named + 4);
+	const at = lengthAt(file, named);
+	const length = lengthAt(file, named + 4);
 	if (held === null || at < 0 || length <= 0 || (at as int64) + (length as int64) > (held.stored as int64)) { return null; }
 	const from = held.from + at;
 	return books.slice(file.slice(from, from + length), blocksAcross(width), blocksAcross(height));

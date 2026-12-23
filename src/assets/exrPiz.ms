@@ -2,7 +2,8 @@
 // (OpenEXRCore internal_piz.c, internal_huf.c @v3.4.6; three.js EXRLoader.js:178-796, 1421-1521
 // @61de141). Codes longer than the lookup are found by their length, as internal_huf.c's fast decoder does.
 
-import { BROKEN_CHUNK, ExrChunk, ExrPlane, lengthAt, uint16At, wordsEach } from "./exrChunk";
+import { lengthAt, uint16At } from "./littleEndian";
+import { BROKEN_CHUNK, ExrChunk, ExrPlane, wordsEach } from "./exrChunk";
 import { zeros16, zeros8 } from "./stbCommon";
 
 const SYMBOLS: int32 = 65537;

@@ -2,7 +2,8 @@
 // (OpenEXRCore internal_rle.c, internal_zip.c, internal_pxr24.c, internal_b44.c @v3.4.6; three.js
 // EXRLoader.js:808-881, 1391-1419, 1523-1792 @61de141). Every count is checked against the chunk first.
 
-import { BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, planeRow, uint16At, wordsEach } from "./exrChunk";
+import { uint16At } from "./littleEndian";
+import { BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, planeRow, wordsEach } from "./exrChunk";
 import { floatOf, halfOf } from "./hdrHalf";
 import { zlibDecode } from "./inflate";
 

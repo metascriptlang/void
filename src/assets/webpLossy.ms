@@ -6,6 +6,7 @@
 // Copyright 2010 Google Inc., under libwebp-COPYING.txt.
 
 import { Pixels } from "./imageTypes";
+import { uint16At, uint24At } from "./littleEndian";
 import { BitReader, getFlag, start } from "./webpLossy/boolReader";
 import { emitRow } from "./webpLossy/colour";
 import { FrameDecoder, Prediction } from "./webpLossy/decoder";
@@ -48,16 +49,15 @@ function parseFrame(this d: FrameDecoder): boolean {
 // VP8GetInfo and VP8Decode: the frame in bytes[start, start + size).
 export function decodeVp8(bytes: uint8[], start: int32, size: int32): Result<Pixels, string> {
 	if (size < FRAME_HEADER_SIZE) { return Result.err("truncated VP8 header"); }
-	const bits = (bytes[start] as int32) | ((bytes[start + 1] as int32) << 8)
-		| ((bytes[start + 2] as int32) << 16);
+	const bits = uint24At(bytes, start);
 	if (bytes[start + 3] != 0x9D || bytes[start + 4] != 0x01 || bytes[start + 5] != 0x2A) {
 		return Result.err("bad VP8 signature");
 	}
 	if ((bits & 1) != 0) { return Result.err("not a VP8 key frame"); }
 	if (((bits >> 1) & 7) > 3) { return Result.err("unknown VP8 profile"); }
 	if (((bits >> 4) & 1) == 0) { return Result.err("VP8 frame not displayable"); }
-	const width = ((bytes[start + 6] as int32) | ((bytes[start + 7] as int32) << 8)) & 0x3FFF;
-	const height = ((bytes[start + 8] as int32) | ((bytes[start + 9] as int32) << 8)) & 0x3FFF;
+	const width = uint16At(bytes, start + 6) & 0x3FFF;
+	const height = uint16At(bytes, start + 8) & 0x3FFF;
 	if (width == 0 || height == 0) { return Result.err("empty VP8 frame"); }
 	const modesSize = bits >> 5;
 	const modesStart = start + FRAME_HEADER_SIZE;

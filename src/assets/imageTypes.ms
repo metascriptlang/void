@@ -1,5 +1,7 @@
 // Void Asset — image formats, errors and pixels, alike on every target.
 
+import { spells } from "./littleEndian";
+
 export enum ImageFormat {
 	Png,
 	Jpeg,
@@ -48,17 +50,9 @@ export function floatSizeProblem(width: int64, height: int64): string {
 }
 export const MAX_ENCODED_LENGTH: int64 = 2147483647;
 
-function spells(bytes: Readonly<Span<uint8>>, text: string): boolean {
-	if (bytes.length < text.length) { return false; }
-	for (let i: int32 = 0; i < text.length; i++) {
-		if ((bytes[i] as int32) != text.charCodeAt(i)) { return false; }
-	}
-	return true;
-}
-
 // The two program names Godot takes (modules/hdr/image_loader_hdr.cpp:36 @e7cfa29).
 export function isHdr(bytes: Readonly<Span<uint8>>): boolean {
-	return spells(bytes, "#?RADIANCE") || spells(bytes, "#?RGBE");
+	return spells(bytes, 0, "#?RADIANCE") || spells(bytes, 0, "#?RGBE");
 }
 
 export function isExr(bytes: Readonly<Span<uint8>>): boolean {

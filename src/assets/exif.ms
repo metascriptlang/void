@@ -2,6 +2,7 @@
 // a PNG as Chrome's createImageBitmap applies it. Chrome ignores the one in a WebP, so this does too.
 
 import { ImageFormat, Pixels } from "./imageTypes";
+import { spells } from "./littleEndian";
 
 const ORIENTATION_TAG: int32 = 0x0112;
 const TYPE_SHORT: int32 = 3;
@@ -18,14 +19,6 @@ function long(bytes: Readonly<Span<uint8>>, at: int64, littleEndian: boolean): i
 	const first = word(bytes, at, littleEndian) as int64;
 	const second = word(bytes, at + 2, littleEndian) as int64;
 	return littleEndian ? first + second * 65536 : first * 65536 + second;
-}
-
-function spells(bytes: Readonly<Span<uint8>>, at: int64, text: string): boolean {
-	if (at + (text.length as int64) > (bytes.length as int64)) { return false; }
-	for (let i: int32 = 0; i < (text.length as int32); i++) {
-		if ((bytes[(at as int32) + i] as int32) != (text.charCodeAt(i) as int32)) { return false; }
-	}
-	return true;
 }
 
 // The tag in the first directory of the TIFF block at `start`, up to `end`.

@@ -14,9 +14,8 @@
 
 import { FloatPixels, MAX_IMAGE_SIDE, floatSizeProblem, isExr } from "./imageTypes";
 import { decodeExrWith } from "./exrDecoder";
-import {
-	ExrChunk, ExrPlane, ExrSample, int32At, lengthAt, longLengthAt, planeRow, samplesIn, uint32At, wordsEach,
-} from "./exrChunk";
+import { int32At, lengthAt, longLengthAt, spells, uint32At } from "./littleEndian";
+import { ExrChunk, ExrPlane, ExrSample, planeRow, samplesIn, wordsEach } from "./exrChunk";
 import { planarOf, readB44, readPxr24, readRle, readZip } from "./exrPacked";
 import { readPiz } from "./exrPiz";
 import { dwaCurve, readDwa } from "./exrDwa";
@@ -93,13 +92,6 @@ function nameAt(bytes: Readonly<Span<uint8>>, at: int32, limit: int32): Name | n
 		text += String.fromCharCode(bytes[i] as int32);
 	}
 	return null;
-}
-
-function spells(bytes: Readonly<Span<uint8>>, at: int32, text: string): boolean {
-	for (let i: int32 = 0; i < text.length; i++) {
-		if (at + i >= bytes.length || (bytes[at + i] as int32) != text.charCodeAt(i)) { return false; }
-	}
-	return true;
 }
 
 const CUT_HEADER = "its header is broken or cut short";

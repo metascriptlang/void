@@ -1,6 +1,7 @@
 // RFC 6386 §9.
 // Copyright 2010 Google Inc., under libwebp-COPYING.txt.
 
+import { uint24At } from "../littleEndian";
 import {
 	BitReader, getBit, getFlag, getOptionalSigned, getSignedValue, getValue, start,
 } from "./boolReader";
@@ -49,8 +50,7 @@ export function parsePartitions(this d: FrameDecoder, at: int32, end: int32): bo
 	let start = at + 3 * last;
 	for (let p: int32 = 0; p < last; p++) {
 		const s = at + 3 * p;
-		const declared = (d.bytes[s] as int32) | ((d.bytes[s + 1] as int32) << 8)
-			| ((d.bytes[s + 2] as int32) << 16);
+		const declared = uint24At(d.bytes, s);
 		const size = Math.min(declared, end - start);
 		const part = new BitReader(d.bytes, start, size);
 		if (!part.start()) { return false; }

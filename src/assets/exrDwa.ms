@@ -2,9 +2,8 @@
 // zipped (OpenEXRCore internal_dwa_compressor.h, internal_dwa_decoder.h, internal_dwa_classifier.h,
 // internal_dwa_table_init.c @v3.4.6; three.js EXRLoader.js:883-1383, 1794-2024 @61de141).
 
-import {
-	BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, longLengthAt, uint16At, wordsEach,
-} from "./exrChunk";
+import { longLengthAt, uint16At } from "./littleEndian";
+import { BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, wordsEach } from "./exrChunk";
 import { floatBitsOf, floatOf, halfOf } from "./hdrHalf";
 import { unrun, unstepped, unzipped } from "./exrPacked";
 import { unhuffed } from "./exrPiz";
