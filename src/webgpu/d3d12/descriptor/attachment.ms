@@ -10,11 +10,11 @@ import { VIEW_2D } from "./view.ms";
 export function makeAttachment(ref d: Descriptors, resource: uint64, info: FormatInfo, multisampled: boolean): Result<int32, NativeError> {
 	if (info.depth) {
 		const index = try allocateIn(d.device, d.depthAttachments);
-		try checked(dx12DepthStencilView(d.device, resource, info.depthStencil, VIEW_2D, multisampled ? 1 : 0, 0, 0, handleAt(d.depthAttachments.heap, index)));
+		try checked(dx12DepthStencilView(d.device, resource, info.depthStencil, VIEW_2D, multisampled ? 1 : 0, 0, 0, d.depthAttachments.heap.handleAt(index)));
 		return Result.ok(index);
 	}
 	const index = try allocateIn(d.device, d.attachments);
-	try checked(dx12RenderTargetView(d.device, resource, info.renderTarget, VIEW_2D, multisampled ? 1 : 0, 0, 0, handleAt(d.attachments.heap, index)));
+	try checked(dx12RenderTargetView(d.device, resource, info.renderTarget, VIEW_2D, multisampled ? 1 : 0, 0, 0, d.attachments.heap.handleAt(index)));
 	return Result.ok(index);
 }
 

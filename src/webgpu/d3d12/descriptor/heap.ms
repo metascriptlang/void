@@ -38,7 +38,7 @@ export function descriptorHeap(device: uint64, heapType: DescriptorHeapType, cap
 	return Result.ok({ heapType: heapType, native: native, start: start, gpu: gpu, increment: increment, capacity: capacity });
 }
 
-@inline export function handleAt(heap: DescriptorHeap, index: int32): uint64 {
+@inline export function handleAt(this heap: DescriptorHeap, index: int32): uint64 {
 	return heap.start + (index as uint64) * (heap.increment as uint64);
 }
 
@@ -93,5 +93,5 @@ export function scratchHandle(device: uint64, ref ring: FrameRing, ref scratch: 
 	}
 	const index = scratch.cursor;
 	scratch.cursor += 1;
-	return Result.ok(handleAt(scratch.heap, index));
+	return Result.ok(scratch.heap.handleAt(index));
 }

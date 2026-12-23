@@ -55,7 +55,7 @@ export function createView(ref d: Descriptors, r: Resources, view: ViewRecord): 
 			view.mipCount as uint32,
 			view.baseLayer as uint32,
 			view.layerCount as uint32,
-			handleAt(d.views.heap, native.shaderResource),
+			d.views.heap.handleAt(native.shaderResource),
 		));
 	}
 	if (has(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32) && view.mipCount == 1) {
@@ -69,7 +69,7 @@ export function createView(ref d: Descriptors, r: Resources, view: ViewRecord): 
 			view.baseMip as uint32,
 			view.baseLayer as uint32,
 			view.layerCount as uint32,
-			handleAt(d.views.heap, native.unordered),
+			d.views.heap.handleAt(native.unordered),
 		));
 	}
 	put(d.viewNatives, view.id, native);

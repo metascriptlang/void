@@ -152,7 +152,7 @@ function visibilityOf(stage: int32): int32 {
 	return VISIBILITY_ALL;
 }
 
-function rangeTypeOf(slot: TableSlot): uint32 {
+function rangeType(this slot: TableSlot): uint32 {
 	if (slot.kind == BindingKind.Sampler) { return RANGE_SAMPLER; }
 	return slot.writable ? RANGE_UAV : RANGE_SRV;
 }
@@ -182,7 +182,7 @@ export function serializeRootSignature(layout: ShaderLayout): Result<SerializedR
 		parameters[p + 4] = table.slots.length as uint32;
 		for (let i: int32 = 0; i < table.slots.length; i++) {
 			const w = range * ROOT_RANGE_WORDS;
-			ranges[w] = rangeTypeOf(table.slots[i]);
+			ranges[w] = table.slots[i].rangeType();
 			ranges[w + 1] = table.slots[i].register as uint32;
 			ranges[w + 2] = i as uint32;
 			range += 1;

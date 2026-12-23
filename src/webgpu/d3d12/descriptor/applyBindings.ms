@@ -28,7 +28,7 @@ struct Counts {
 	samplers: int32;
 }
 
-function tableCounts(native: GroupNative, layout: ShaderLayout): Counts {
+function tableCounts(this native: GroupNative, layout: ShaderLayout): Counts {
 	let counts: Counts = { views: 0, samplers: 0 };
 	for (let t: int32 = 0; t < layout.tables.length; t++) {
 		const count = native.tables[t].descriptors.length as int32;
@@ -42,7 +42,7 @@ function placeTable(device: uint64, ref visible: VisibleHeap, source: Descriptor
 	const count = table.descriptors.length as int32;
 	const first = allocate(visible.ring, count, serial);
 	if (first == RING_FULL) { return Result.ok(false); }
-	try checked(dx12DescriptorsGather(device, count as uint32, handleAt(visible.heap, first), source.start, source.increment as uint32, table.descriptors[0], visible.heap.heapType as int32));
+	try checked(dx12DescriptorsGather(device, count as uint32, visible.heap.handleAt(first), source.start, source.increment as uint32, table.descriptors[0], visible.heap.heapType as int32));
 	table.gpu = visible.heap.gpu + (first as uint64) * (visible.heap.increment as uint64);
 	table.generation = visible.generation;
 	stats.tableCopies += 1;
@@ -111,7 +111,7 @@ function applyTables(ref d: Descriptors, ref r: Resources, ref ring: FrameRing, 
 	const serial = ring.recording();
 	const full = try placeTables(d, g, layout.shader, serial);
 	if (full.views || full.samplers) {
-		const all = tableCounts(d.groups[g], layout.shader);
+		const all = d.groups[g].tableCounts(layout.shader);
 		if (full.views) { try switchVisible(d.device, ring, d.visibleViews, d.stats, all.views); }
 		if (full.samplers) { try switchVisible(d.device, ring, d.visibleSamplers, d.stats, all.samplers); }
 		d.stats.heapSwitches += 1;

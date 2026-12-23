@@ -99,10 +99,10 @@ function zeroTexture(ref r: Resources, ring: FrameRing, texture: TextureRecord):
 				ring.list,
 				1,
 				r.textures[index].native,
-				subresourceOf(texture, mip, z),
+				texture.subresourceOf(mip, z),
 				0,
 				0,
-				sliceOf(texture, z),
+				texture.sliceOf(z),
 				staged.native,
 				staged.offset,
 				format,
@@ -130,11 +130,11 @@ export function useSubresources(ref r: Resources, texture: TextureRecord, range:
 	transitionRange(r.tracker, r.textures[slotOf(texture.id)].tracked, state, range);
 }
 
-export function subresourceOf(texture: TextureRecord, mipLevel: int32, z: int32): uint32 {
+export function subresourceOf(this texture: TextureRecord, mipLevel: int32, z: int32): uint32 {
 	return (texture.volume ? mipLevel : mipLevel + z * texture.mipLevels) as uint32;
 }
 
-export function sliceOf(texture: TextureRecord, z: int32): uint32 {
+export function sliceOf(this texture: TextureRecord, z: int32): uint32 {
 	return (texture.volume ? z : 0) as uint32;
 }
 

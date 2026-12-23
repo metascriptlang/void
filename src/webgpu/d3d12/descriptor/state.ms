@@ -202,15 +202,15 @@ export function beginFrame(ref d: Descriptors, ring: FrameRing): void {
 
 export function viewHandle(this d: Descriptors, id: uint32): uint64 {
 	const index = d.viewNatives[slotOf(id)].shaderResource;
-	return index == NO_DESCRIPTOR ? 0 : handleAt(d.views.heap, index);
+	return index == NO_DESCRIPTOR ? 0 : d.views.heap.handleAt(index);
 }
 
 export function samplerHandle(this d: Descriptors, id: uint32): uint64 {
-	return handleAt(d.samplers, d.samplerNatives[slotOf(id)]);
+	return d.samplers.handleAt(d.samplerNatives[slotOf(id)]);
 }
 
 export function attachmentHandle(this d: Descriptors, depth: boolean, index: int32): uint64 {
-	return handleAt(depth ? d.depthAttachments.heap : d.attachments.heap, index);
+	return (depth ? d.depthAttachments.heap : d.attachments.heap).handleAt(index);
 }
 
 export function stats(this d: Descriptors): DescriptorStats { return d.stats; }

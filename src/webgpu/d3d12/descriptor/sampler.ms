@@ -45,14 +45,9 @@ export function samplerKeyOf(descriptor: GPUSamplerDescriptor): SamplerKey {
 	};
 }
 
-function sameSampler(a: SamplerKey, b: SamplerKey): boolean {
-	return a.filter == b.filter && a.addressU == b.addressU && a.addressV == b.addressV && a.addressW == b.addressW
-		&& a.maxAnisotropy == b.maxAnisotropy && a.compare == b.compare && a.minLod == b.minLod && a.maxLod == b.maxLod;
-}
-
 function samplerIndex(ref d: Descriptors, key: SamplerKey): Result<int32, NativeError> {
 	for (let i: int32 = 0; i < d.samplerKeys.length; i++) {
-		if (sameSampler(d.samplerKeys[i], key)) { return Result.ok(i); }
+		if (d.samplerKeys[i] == key) { return Result.ok(i); }
 	}
 	const index = d.samplerKeys.length as int32;
 	if (index == MAX_SAMPLER_COUNT) { stop(`more than ${MAX_SAMPLER_COUNT} distinct samplers`); }
@@ -67,7 +62,7 @@ function samplerIndex(ref d: Descriptors, key: SamplerKey): Result<int32, Native
 		key.compare,
 		key.minLod as float64,
 		key.maxLod as float64,
-		handleAt(d.samplers, index),
+		d.samplers.handleAt(index),
 	));
 	d.samplerKeys.push(key);
 	return Result.ok(index);

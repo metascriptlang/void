@@ -75,7 +75,7 @@ export function resolveQueries(ref r: Resources, ring: FrameRing, heap: uint64, 
 	return Result.ok(null);
 }
 
-function rangeOf(texture: TextureRecord, mipLevel: int32, z: int32, images: int32): SubresourceRange {
+function rangeOf(this texture: TextureRecord, mipLevel: int32, z: int32, images: int32): SubresourceRange {
 	return texture.volume
 		? { baseMip: mipLevel, mips: 1, baseLayer: 0, layers: 1 }
 		: { baseMip: mipLevel, mips: 1, baseLayer: z, layers: images };
@@ -121,7 +121,7 @@ export function writeTexture<T>(
 	const index = slotOf(texture.id);
 	const format = copyableFormat(info);
 	const footprint = try footprintOf(r, format, size.width, size.height);
-	useSubresources(r, texture, rangeOf(texture, mip, destination.origin.z, size.depthOrArrayLayers), STATE_COPY_DEST);
+	useSubresources(r, texture, texture.rangeOf(mip, destination.origin.z, size.depthOrArrayLayers), STATE_COPY_DEST);
 	try checked(flushTransitions(r.tracker, ring.list));
 	for (let image: int32 = 0; image < size.depthOrArrayLayers; image++) {
 		const staged = try upload(r, ring.slot(), footprint.bytes, TEXTURE_DATA_PLACEMENT_ALIGNMENT);
@@ -140,10 +140,10 @@ export function writeTexture<T>(
 			ring.list,
 			1,
 			r.textures[index].native,
-			subresourceOf(texture, mip, z),
+			texture.subresourceOf(mip, z),
 			destination.origin.x as uint32,
 			destination.origin.y as uint32,
-			sliceOf(texture, z),
+			texture.sliceOf(z),
 			staged.native,
 			staged.offset,
 			format,
@@ -258,10 +258,10 @@ function copyBufferTexture(
 				ring.list,
 				toTexture ? 1 : 0,
 				r.textures[index].native,
-				subresourceOf(texture, copy.mipLevel, z),
+				texture.subresourceOf(copy.mipLevel, z),
 				split.textureX as uint32,
 				copy.origin.y as uint32,
-				sliceOf(texture, z),
+				texture.sliceOf(z),
 				buffer,
 				split.alignedOffset,
 				copyableFormat(info),
@@ -291,7 +291,7 @@ export function copyBufferToTexture(
 	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", info.blockBytes, bufferRecords.slots[from].size, source, size);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
 	useBuffer(r, source.buffer.id, from, STATE_COPY_SOURCE);
-	useSubresources(r, texture, rangeOf(texture, destination.mipLevel, destination.origin.z, size.depthOrArrayLayers), STATE_COPY_DEST);
+	useSubresources(r, texture, texture.rangeOf(destination.mipLevel, destination.origin.z, size.depthOrArrayLayers), STATE_COPY_DEST);
 	const native = r.buffers[from].native;
 	try copyBufferTexture(r, ring, true, native, (r.buffers[from].frameBase(ring) as int64) + source.offset, bytesPerRow, rowsPerImage, texture, info, destination, size);
 	r.buffers[from].lastUse = ring.recording();
@@ -316,7 +316,7 @@ export function copyTextureToBuffer(
 		size,
 	);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
-	useSubresources(r, texture, rangeOf(texture, source.mipLevel, source.origin.z, size.depthOrArrayLayers), STATE_COPY_SOURCE);
+	useSubresources(r, texture, texture.rangeOf(source.mipLevel, source.origin.z, size.depthOrArrayLayers), STATE_COPY_SOURCE);
 	useBuffer(r, destination.buffer.id, target, STATE_COPY_DEST);
 	const native = r.buffers[target].native;
 	try copyBufferTexture(r, ring, false, native, destination.offset, bytesPerRow, rowsPerImage, texture, info, source, size);
@@ -336,8 +336,8 @@ export function copyTextureToTexture(
 	const from = slotOf(fromRecord.id);
 	const to = slotOf(toRecord.id);
 	const images = fromRecord.volume ? 1 : size.depthOrArrayLayers;
-	const read = rangeOf(fromRecord, source.mipLevel, source.origin.z, images);
-	const written = rangeOf(toRecord, destination.mipLevel, destination.origin.z, images);
+	const read = fromRecord.rangeOf(source.mipLevel, source.origin.z, images);
+	const written = toRecord.rangeOf(destination.mipLevel, destination.origin.z, images);
 	if (
 		from == to && read.baseMip == written.baseMip
 			&& read.baseLayer < written.baseLayer + written.layers && written.baseLayer < read.baseLayer + read.layers
@@ -352,15 +352,15 @@ export function copyTextureToTexture(
 		try checked(dx12CopyTexture(
 			ring.list,
 			r.textures[to].native,
-			subresourceOf(toRecord, destination.mipLevel, destination.origin.z + image),
+			toRecord.subresourceOf(destination.mipLevel, destination.origin.z + image),
 			destination.origin.x as uint32,
 			destination.origin.y as uint32,
-			sliceOf(toRecord, destination.origin.z),
+			toRecord.sliceOf(destination.origin.z),
 			r.textures[from].native,
-			subresourceOf(fromRecord, source.mipLevel, source.origin.z + image),
+			fromRecord.subresourceOf(source.mipLevel, source.origin.z + image),
 			source.origin.x as uint32,
 			source.origin.y as uint32,
-			sliceOf(fromRecord, source.origin.z),
+			fromRecord.sliceOf(source.origin.z),
 			size.width as uint32,
 			size.height as uint32,
 			depth as uint32,
