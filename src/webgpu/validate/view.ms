@@ -67,10 +67,13 @@ export function resolvedViewRange(descriptor: GPUTextureViewDescriptor, mipLevel
 	const dimension = resolvedViewDimension(descriptor.dimension, volume, layers);
 	const baseMip = descriptor.baseMipLevel;
 	const mipCount = descriptor.mipLevelCount == 0 ? mipLevels - baseMip : descriptor.mipLevelCount;
-	let layerCount = descriptor.arrayLayerCount;
-	if (dimension == "2d" || dimension == "3d") { layerCount = 1; }
-	if (dimension == "cube") { layerCount = 6; }
-	if (layerCount == 0) { layerCount = layers - descriptor.baseArrayLayer; }
+	const layerCount = match (dimension) {
+		"2d" | "3d" => 1,
+		"cube" => 6,
+		_ => descriptor.arrayLayerCount == 0
+			? layers - descriptor.baseArrayLayer
+			: descriptor.arrayLayerCount,
+	};
 	const baseLayer = dimension == "3d" ? 0 : descriptor.baseArrayLayer;
 	return { dimension: dimension, baseMip: baseMip, mipCount: mipCount, baseLayer: baseLayer, layerCount: layerCount };
 }

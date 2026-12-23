@@ -29,12 +29,10 @@ when (!voidDummy && !js && (voidVulkan || (android && !voidGles3) || (windows &&
 let requested: GPUDevice = { id: 0, queue: { id: 0 } };
 export let timestampPipeline: uint32 = 0;
 let timestampScale: uint32 = 0;
-let timestampModule: uint32 = 0;
 
 export function forgetTimestampPipeline(): void {
 	timestampPipeline = 0;
 	timestampScale = 0;
-	timestampModule = 0;
 }
 
 export function convertTimestampsOn(device: GPUDevice): void {
@@ -49,7 +47,6 @@ export function convertTimestamps(encoder: GPUCommandEncoder, queryCount: int32,
 		if (timestampPipeline == 0) {
 			const module = requested.createShaderModule(timestampsToNanosecondsShaderModule());
 			timestampPipeline = requested.createComputePipeline({ label: "timestampsToNanoseconds", compute: { module } }).id;
-			timestampModule = module.id;
 			const scale = timestampScaleOf(backend.timestampPeriod());
 			const values: Vec<uint32> = [scale.multiplier, scale.rightShift];
 			timestampScale = requested.createBuffer({ label: "timestampScale", size: 8, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32) }).id;

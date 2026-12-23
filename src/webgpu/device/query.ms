@@ -8,6 +8,7 @@ import {
 } from "../types.ms";
 import { has } from "../types/deviceInfo.ms";
 import {
+	cachedFeatures,
 	checkedOutsidePass,
 	checkedQuerySet,
 	checkedResolveQueries,
@@ -20,7 +21,7 @@ import { convertTimestamps } from "./timestamps";
 @inline export function createQuerySet(this self: GPUDevice, descriptor: GPUQuerySetDescriptor): GPUQuerySet {
 	useDevice("GPUDevice.createQuerySet");
 	defer backend.endUse();
-	checkedQuerySet(descriptor, backend.features().has("timestamp-query"));
+	checkedQuerySet(descriptor, cachedFeatures().has("timestamp-query"));
 	const id = allocate(querySetRecords);
 	const kind: string = descriptor.type ?? "";
 	store(querySetRecords, { id: id, timestamp: kind == "timestamp", count: descriptor.count, state: new Array(descriptor.count), usedPass: new Array(descriptor.count) });
