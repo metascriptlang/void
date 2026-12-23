@@ -1,0 +1,41 @@
+--- a/examples/stress_tests/bevymark.rs
++++ b/examples/stress_tests/bevymark.rs
+@@ -122,13 +122,28 @@
+ 
+ const FIXED_TIMESTEP: f32 = 0.2;
+ 
++#[cfg(target_arch = "wasm32")]
++mod page {
++    use wasm_bindgen::prelude::*;
++
++    #[wasm_bindgen]
++    extern "C" {
++        #[wasm_bindgen(js_name = bevymarkArgs)]
++        pub fn bevymark_args() -> String;
++    }
++}
++
+ fn main() {
+     // `from_env` panics on the web
+     #[cfg(not(target_arch = "wasm32"))]
+     let args: Args = argh::from_env();
+     #[cfg(target_arch = "wasm32")]
+-    let args = Args::from_args(&[], &[]).unwrap();
++    let args = {
++        let line = page::bevymark_args();
++        let words: Vec<&str> = line.split_whitespace().collect();
++        Args::from_args(&["bevymark"], &words).unwrap()
++    };
+ 
+     App::new()
+         .add_plugins((
+             DefaultPlugins.set(WindowPlugin {
+@@ -260,6 +275,8 @@
+     };
+ 
+     commands.spawn((Camera2d, bevy::render::view::Msaa::Off));
++    // The page draws the birds alone, as Void's does.
++    #[cfg(not(target_arch = "wasm32"))]
+     commands
+         .spawn((
+             Node {

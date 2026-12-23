@@ -1,7 +1,7 @@
 // Builds every implementation of a bench scene, runs each in headless Chrome, and writes what it
 // measured to bench/web/baseline/. bench/web/README.md says what is measured and how to read it.
 //
-//   node bench/web/run.mjs [--scene sprites] [--only void-js-webgpu,pixi-webgl] [--runs 3] [--no-build]
+//   node bench/web/run.mjs [--scene sprites] [--only void-js-webgpu,pixi-webgl] [--runs 3] [--count 10000] [--frames 600] [--no-build]
 import { execFileSync, spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -19,16 +19,30 @@ const benchDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(benchDir, '..', '..');
 const outDir = join(root, 'out', 'bench');
 const runTimeoutMs = 90000;
+const args = process.argv.slice(2);
+const option = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args[i + 1]; };
+const birds = Number(option('--count', '10000'));
+const frames = Number(option('--frames', '600'));
 const scenes = {
 	sprites: `bench.scene sprites count=${COUNT} size=${SIZE}`,
 	spritesMixed: `bench.scene spritesMixed count=${COUNT} size=${SIZE} textures=${TEXTURES}`,
+	birds: `bench.scene birds count=${birds}`,
+	appShader: 'bench.scene appShader',
 };
 
-const args = process.argv.slice(2);
-const option = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args[i + 1]; };
 const scene = option('--scene', 'sprites');
 const runs = Number(option('--runs', '3'));
 if (!(scene in scenes)) throw new Error(`no scene ${scene}; scenes: ${Object.keys(scenes).join(', ')}`);
+
+// Bevy's half of a scene, and where both halves draw it from their first frame on.
+const bevyPair = {
+	birds: { example: 'bevymark', region: { x: 0, y: 0, w: 400, h: 400 }, env: { BENCH_COUNT: `${birds}` }, flags: '' },
+	appShader: {
+		example: 'shader_material_2d', region: { x: 0, y: 0, w: 1280, h: 720 },
+		env: { BENCH_COUNT: '1', BENCH_BIRD_TENTHS: '1280' }, flags: ' -d:benchMaterial',
+	},
+}[scene] ?? null;
+const [width, height] = bevyPair === null ? [1280, 720] : [1800, 1080];
 
 // One entry per library and backend. `dir` is what the page downloads, `page` the tags that load it.
 const voidWasm = (backend) => ({
@@ -44,8 +58,27 @@ const library = (name) => (backend) => ({
 	page: `<script type="module" src="${scene}.js"></script>`,
 	bundle: { entry: join(benchDir, 'cases', scene, `${name}.js`), backend },
 });
+// The page configures a scene paired with Bevy, since a wasm program has no command line or environment.
+const said = `console.log(${JSON.stringify(scenes[scene])});`;
+const voidOfPair = (backend) => ({
+	dir: voidWasm(backend).dir,
+	page: `<script>${said}
+window.Module = { canvas: document.getElementById('canvas'), preRun: [(m) => {
+	Object.assign(m.ENV, ${JSON.stringify({ ...bevyPair.env, BENCH_IMAGE: 'icon.png', BENCH_SECONDS: '600' })});
+}] };</script><script src="${scene}.js"></script>`,
+});
+const bevyOfPair = (backend) => ({
+	dir: join(outDir, `bevy-${backend}`), bevy: backend, ownCanvas: true,
+	page: `<script>${said}
+globalThis.bevymarkArgs = () => '--benchmark --waves 1 --ordered-z --per-wave ${birds}';</script>
+<script type="module">import init from './${scene}.js'; await init();</script>`,
+});
 const implementations = {};
-for (const backend of ['webgpu', 'webgl']) {
+for (const backend of bevyPair === null ? [] : ['webgpu', 'webgl']) {
+	implementations[`void-wasm-${backend}`] = voidOfPair(backend);
+	implementations[`bevy-${backend}`] = bevyOfPair(backend);
+}
+for (const backend of bevyPair === null ? ['webgpu', 'webgl'] : []) {
 	implementations[`void-wasm-${backend}`] = voidWasm(backend);
 	implementations[`void-js-${backend}`] = voidJs(backend);
 	implementations[`pixi-${backend}`] = library('pixi')(backend);
@@ -61,15 +94,21 @@ const voidBackends = { 'void-wasm-webgpu': 'wgpu', 'void-wasm-webgl': 'gl', 'voi
 async function buildOne(name) {
 	const impl = implementations[name];
 	rmSync(impl.dir, { recursive: true, force: true });
+	if (impl.bevy) {
+		execFileSync('sh', [join(benchDir, 'cases', 'buildBevy.sh'), impl.bevy, impl.dir, bevyPair.example, scene], { cwd: root, stdio: 'inherit' });
+		return;
+	}
 	if (name in voidBackends) {
 		const logs = join(outDir, 'logs');
 		mkdirSync(logs, { recursive: true });
 		execFileSync('sh', ['scripts/build-web.sh'], {
 			cwd: root, stdio: 'inherit',
 			env: {
-				...process.env, VOID_WEB_MSCFLAGS: process.env.BENCH_VOID_MSCFLAGS || '--release', VOID_WEB_ENTRY: `bench/web/cases/${scene}/void/${scene}.ms`,
+				...process.env, VOID_WEB_MSCFLAGS: (process.env.BENCH_VOID_MSCFLAGS || '--release') + (bevyPair?.flags ?? ''), VOID_WEB_ENTRY: `bench/web/cases/${scene}/void/${scene}.ms`,
 				VOID_WEB_JS_ENTRY: `bench/web/cases/${scene}/void/${scene}Web.jms`, VOID_WEB_DEST: join(outDir, 'void'), VOID_WEB_LOGDIR: logs,
-				VOID_WEB_PRELOAD: '', VOID_WEB_JS_ASSETS: '', VOID_WEB_BACKENDS: voidBackends[name],
+				VOID_WEB_PRELOAD: bevyPair !== null
+					? `--preload-file ${process.env.BEVY_SRC}/assets/branding/icon.png@icon.png -sEXPORTED_RUNTIME_METHODS=ENV`
+					: '', VOID_WEB_JS_ASSETS: '', VOID_WEB_BACKENDS: voidBackends[name],
 			},
 		});
 		return;
@@ -112,9 +151,10 @@ function bytes(dir) {
 	return { raw, gzip };
 }
 
-const types = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html' };
+const types = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html', '.png': 'image/png' };
 const page = (impl) => `<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;background:#000">
-<canvas id="canvas" width="1280" height="720" style="display:block;width:1280px;height:720px"></canvas>
+${impl.ownCanvas ? '' : `<canvas id="canvas" width="${width}" height="${height}" style="display:block;width:${width}px;height:${height}px"></canvas>`}
+<script>window.benchSpan = { warmup: ${Math.round(frames / 5)}, frames: ${frames}, region: ${JSON.stringify(bevyPair?.region ?? null)} };</script>
 <script src="/driver.js"></script>
 ${impl.page}`;
 
@@ -143,7 +183,7 @@ async function runOnce(impl) {
 	const profile = mkdtempSync(join(tmpdir(), 'void-bench-'));
 	const chrome = spawn(chromeBinary, [
 		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
-		'--password-store=basic', '--force-device-scale-factor=1', '--window-size=1280,720', '--enable-precise-memory-info',
+		'--password-store=basic', '--force-device-scale-factor=1', `--window-size=${width},${height}`, '--enable-precise-memory-info',
 		'--disable-gpu-vsync', '--disable-frame-rate-limit', 'about:blank',
 	], { stdio: 'ignore' });
 	try {
@@ -168,6 +208,7 @@ async function runOnce(impl) {
 		const send = (method, params = {}) => new Promise((done) => { const id = next++; pending.set(id, done); ws.send(JSON.stringify({ id, method, params })); });
 		await new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; });
 		await send('Runtime.enable');
+		await send('Performance.enable');
 		const profileMs = Number(process.env.BENCH_PROFILE_MS || 0);
 		if (profileMs > 0) { await send('Profiler.enable'); await send('Profiler.start'); }
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
@@ -179,9 +220,16 @@ async function runOnce(impl) {
 			mkdirSync(join(outDir, 'profiles'), { recursive: true });
 			writeFileSync(join(outDir, 'profiles', `${scene}-${impl.name}.cpuprofile`), JSON.stringify(cpu));
 		}
+		// The main thread's whole time a frame, the page's own tasks beside its frame callbacks included.
+		const busyAt = async () => {
+			const { metrics } = (await send('Performance.getMetrics')).result;
+			return { frames: await evaluate('window.benchProgress().seen'), seconds: metrics.find((m) => m.name === 'TaskDuration').value };
+		};
+		let warm = null;
 		let result = null;
 		while (result === null && Date.now() - started < runTimeoutMs) {
 			await sleep(250);
+			if (warm === null && await evaluate('window.benchProgress().warm')) warm = await busyAt();
 			result = await evaluate('window.benchResult');
 			const errors = (await evaluate('window.benchErrors')) ?? [];
 			const thrown = logs.filter((l) => l.startsWith('EXCEPTION'));
@@ -191,6 +239,9 @@ async function runOnce(impl) {
 			const progress = await evaluate('JSON.stringify(window.benchProgress())');
 			return { stopped: `no result after ${runTimeoutMs} ms, progress ${progress}; console: ${logs.slice(-3).join(' | ')}` };
 		}
+		const end = await busyAt();
+		result.mainThreadMs = warm === null || end.frames === warm.frames
+			? null : (end.seconds - warm.seconds) * 1000 / (end.frames - warm.frames);
 		const shot = (await send('Page.captureScreenshot', { format: 'png' })).result?.data;
 		if (shot) { mkdirSync(join(outDir, 'shots'), { recursive: true }); writeFileSync(join(outDir, 'shots', `${impl.name}.png`), Buffer.from(shot, 'base64')); }
 		if (!logs.includes(scenes[scene])) return { stopped: `scene row missing or different; want "${scenes[scene]}", console: ${logs.filter((l) => l.startsWith('bench.')).join(' | ')}` };
@@ -206,21 +257,29 @@ async function runOnce(impl) {
 const median = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 
 if (!args.includes('--no-build')) await buildAll();
-const rows = [];
-for (const name of chosen) {
+// Rounds, each in the other order from the one before, so a load that drifts falls on every implementation alike.
+const taken = new Map(chosen.map((name) => {
 	const impl = { ...implementations[name], name };
 	const size = existsSync(impl.dir) ? bytes(impl.dir) : null;
-	const samples = [];
-	let stopped = buildErrors[name] ?? (size === null ? `not built: ${impl.dir}` : null);
-	for (let i = 0; i < runs && stopped === null; i++) {
-		const r = await runOnce(impl);
-		if (r.stopped) stopped = r.stopped; else samples.push(r);
+	return [name, { impl, size, samples: [], stopped: buildErrors[name] ?? (size === null ? `not built: ${impl.dir}` : null) }];
+}));
+for (let round = 0; round < runs; round++) {
+	for (const name of round % 2 === 0 ? chosen : [...chosen].reverse()) {
+		const side = taken.get(name);
+		if (side.stopped !== null) continue;
+		const r = await runOnce(side.impl);
+		if (r.stopped) side.stopped = r.stopped; else side.samples.push(r);
 	}
+}
+const rows = [];
+for (const [name, { size, samples, stopped }] of taken) {
 	const row = { implementation: name, bytes: size, stopped };
 	if (stopped === null) {
-		for (const key of ['firstFrameMs', 'cpuMedianMs', 'cpuP95Ms', 'intervalMedianMs', 'intervalP95Ms', 'jsHeapMB']) {
+		for (const key of ['firstFrameMs', 'firstSceneMs', 'cpuMedianMs', 'cpuP95Ms', 'mainThreadMs', 'intervalMedianMs', 'intervalP95Ms', 'jsHeapMB']) {
 			row[key] = samples[0][key] === null ? null : median(samples.map((s) => s[key]));
 		}
+		row.cpuRunsMs = samples.map((s) => s.cpuMedianMs);
+		row.intervalRunsMs = samples.map((s) => s.intervalMedianMs);
 		row.isolated = samples.every((s) => s.isolated);
 		row.loadMax = Math.max(...samples.map((s) => s.load));
 	}
@@ -232,19 +291,19 @@ const pkg = JSON.parse(readFileSync(join(benchDir, 'package.json'), 'utf8')).dev
 let msc = null;
 try { msc = execFileSync('msc', ['--version'], { encoding: 'utf8' }).replace(/\x1b\[[0-9;]*m/g, '').trim(); } catch {}
 const record = {
-	scene, date: new Date().toISOString(), host: process.env.BENCH_HOST || hostname(), cores: cpus().length, chrome: chromeVersion, runs,
+	scene, frames, count: { birds, appShader: 1 }[scene] ?? COUNT, date: new Date().toISOString(), host: process.env.BENCH_HOST || hostname(), cores: cpus().length, chrome: chromeVersion, runs,
 	void: process.env.BENCH_VOID_COMMIT || null, msc: process.env.BENCH_MSC || msc, three: pkg.three, pixi: pkg['pixi.js'], rows,
 };
 mkdirSync(join(benchDir, 'baseline'), { recursive: true });
-const file = join(benchDir, 'baseline', `${scene}-${record.host}-${record.date.slice(0, 10)}.json`);
+const file = join(benchDir, 'baseline', `${scene === 'birds' ? `birds${birds}` : scene}-${record.host}-${record.date.slice(0, 10)}.json`);
 writeFileSync(file, JSON.stringify(record, null, '\t') + '\n');
 
 const fmt = (v, d = 2) => v === null || v === undefined ? '—' : v.toFixed(d);
-console.log(`\n${scene} on ${record.host}, ${record.chrome}, ${runs} runs, medians`);
-console.log('| implementation | gzip KB | first frame ms | CPU/frame ms (p95) | frame interval ms (p95) | JS heap MB | load |');
-console.log('|---|---|---|---|---|---|---|');
+console.log(`\n${scene} of ${record.count} on ${record.host}, ${record.chrome}, ${runs} runs, medians`);
+console.log('| implementation | gzip KB | first frame ms | first scene ms | CPU/frame ms (p95) | main thread ms | frame interval ms (p95) | JS heap MB | load |');
+console.log('|---|---|---|---|---|---|---|---|---|');
 for (const r of rows) {
-	if (r.stopped) { console.log(`| ${r.implementation} | ${r.bytes ? fmt(r.bytes.gzip / 1024, 1) : '—'} | stopped: ${r.stopped} | | | |`); continue; }
-	console.log(`| ${r.implementation} | ${fmt(r.bytes.gzip / 1024, 1)} | ${fmt(r.firstFrameMs, 0)} | ${fmt(r.cpuMedianMs)} (${fmt(r.cpuP95Ms)}) | ${fmt(r.intervalMedianMs)} (${fmt(r.intervalP95Ms)}) | ${fmt(r.jsHeapMB, 1)} | ${fmt(r.loadMax, 1)} |`);
+	if (r.stopped) { console.log(`| ${r.implementation} | ${r.bytes ? fmt(r.bytes.gzip / 1024, 1) : '—'} | stopped: ${r.stopped} | | | | | | |`); continue; }
+	console.log(`| ${r.implementation} | ${fmt(r.bytes.gzip / 1024, 1)} | ${fmt(r.firstFrameMs, 0)} | ${fmt(r.firstSceneMs, 0)} | ${fmt(r.cpuMedianMs)} (${fmt(r.cpuP95Ms)}) | ${fmt(r.mainThreadMs)} | ${fmt(r.intervalMedianMs)} (${fmt(r.intervalP95Ms)}) | ${fmt(r.jsHeapMB, 1)} | ${fmt(r.loadMax, 1)} |`);
 }
 console.log(`\nwritten ${file}`);

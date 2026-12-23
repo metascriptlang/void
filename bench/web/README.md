@@ -50,6 +50,23 @@ version and the msc build.
   binding several textures per draw; Three, one `InstancedMesh` per texture, which draws the sprites grouped by
   texture rather than in painter's order.
 
+### `birds`
+
+- Bevy's bevymark on the web, closure rows S3 and C3 of docs/VOID2D.md: `--count` birds (10 000 unless given)
+  of one 256×256 texture drawn at 38.4 px on an 1800×1080 canvas, falling under gravity, in the order they were added.
+- Two implementations only, each on both backends. `void-wasm-*` is `tests/bench/benchSpritesMoving.ms`, the native
+  half of the same pair. `bevy-*` is `examples/stress_tests/bevymark.rs` of the checkout `BEVY_SRC` names, built by
+  `cases/buildBevy.sh`, which patches it to read its arguments from the page. The checkout needs the patches of
+  `tests/bench/bevyBase` first.
+- The patch also leaves out Bevy's text (bird count, frame rate), which its native half draws, so both pages show the birds alone.
+- `BEVY_SRC` must be set for either side, because both draw Bevy's own bird picture.
+
+### `appShader`
+
+- One 128 px picture under an app's own fragment shader that samples it, the web half of closure row F2: Void's
+  `benchSpritesMoving.ms` built with `-d:benchMaterial` beside Bevy's `shader_material_2d`. Read its first scene and its
+  bytes; one quad says nothing about a frame. Void's canvas is 1800×1080 and Bevy's its own 1280×720.
+
 ## What is measured, and how to read it
 
 `driver.js` loads before any library. It wraps `requestAnimationFrame`, so one clock measures
@@ -61,9 +78,14 @@ timer.
   has no assets.
 - **first frame ms**: from navigation start to the end of the first animation-frame callback. It
   includes download from localhost, compile, and setup.
+- **first scene ms**: from navigation start to the first frame whose canvas shows the scene, because a page that waits
+  for its picture or its pipelines clears the canvas until then. The two scenes paired with Bevy have it. `driver.js`
+  reads a region of the canvas after each frame until it holds two colours, and leaves its own reading time out.
 - **CPU/frame ms**: time spent inside the animation-frame callbacks of one frame, median and p95 over 600
-  frames after 120 warm-up frames. This is main-thread JS and wasm work only. The GPU, and the browser's
+  frames after 120 warm-up frames (`--frames` sets the first number, and a fifth of it warms up). This is main-thread JS and wasm work only. The GPU, and the browser's
   own compositing work, are not in it.
+- **main thread ms**: all the time the page's main thread was busy, per frame, from DevTools' `TaskDuration`. It is
+  above CPU/frame by what a library does outside its frame callback.
 - **frame interval ms**: time between frames, with Chrome's frame limit and vsync turned off
   (`--disable-frame-rate-limit --disable-gpu-vsync`). It is the throughput the whole pipeline sustains,
   GPU included: 1000 / interval is the frame rate.
@@ -87,6 +109,7 @@ the Mac the person works on:
 
 - `--only void-js-webgpu,pixi-webgl` picks implementations.
 - `--no-build` reuses `out/bench/`.
+- `--count <n>` sets the number of birds; the other scenes keep theirs.
 - `BENCH_PROFILE_MS=<ms>` records a DevTools CPU profile of each page's first `<ms>` into
   `out/bench/profiles/<scene>-<implementation>.cpuprofile`. A page that times out reports how many frames ran
   and their median CPU.
