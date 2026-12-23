@@ -1265,6 +1265,17 @@ function cacheInvalidateProgram(program: uint32): void {
 	}
 }
 
+@inline function sameFactors(this a: BlendState, b: BlendState): boolean {
+	return a.sourceColor == b.sourceColor &&
+		a.destinationColor == b.destinationColor &&
+		a.sourceAlpha == b.sourceAlpha &&
+		a.destinationAlpha == b.destinationAlpha;
+}
+
+@inline function sameOperations(this a: BlendState, b: BlendState): boolean {
+	return a.operationColor == b.operationColor && a.operationAlpha == b.operationAlpha;
+}
+
 function defaultBlend(): BlendState {
 	return {
 		enabled: false,
@@ -2237,20 +2248,10 @@ function describeBlend(descriptor: GPURenderPipelineDescriptor, ref slot: Pipeli
 				i,
 				first,
 				slot.writeMasks[i] == slot.writeMasks[first],
-				sameBlend(slot.blends[i], slot.blends[first]),
+				slot.blends[i] == slot.blends[first],
 			);
 		}
 	}
-}
-
-function sameBlend(a: BlendState, b: BlendState): boolean {
-	return a.enabled == b.enabled &&
-		a.sourceColor == b.sourceColor &&
-		a.destinationColor == b.destinationColor &&
-		a.operationColor == b.operationColor &&
-		a.sourceAlpha == b.sourceAlpha &&
-		a.destinationAlpha == b.destinationAlpha &&
-		a.operationAlpha == b.operationAlpha;
 }
 
 export function destroyRenderPipeline(pipeline: GPURenderPipeline): void {
@@ -2801,23 +2802,6 @@ function applyBlendState(p: int32): void {
 	}
 }
 
-function applyBlendAll(next: BlendState, current: BlendState): void {
-	if (next.enabled != current.enabled) {
-		if (next.enabled) { oglEnable(GL_BLEND); } else { oglDisable(GL_BLEND); }
-	}
-	if (
-		next.sourceColor != current.sourceColor ||
-		next.destinationColor != current.destinationColor ||
-		next.sourceAlpha != current.sourceAlpha ||
-		next.destinationAlpha != current.destinationAlpha
-	) {
-		oglBlendFuncSeparate(next.sourceColor, next.destinationColor, next.sourceAlpha, next.destinationAlpha);
-	}
-	if (next.operationColor != current.operationColor || next.operationAlpha != current.operationAlpha) {
-		oglBlendEquationSeparate(next.operationColor, next.operationAlpha);
-	}
-}
-
 when (webgl2 || android || (linux && voidGles3)) {
 	const PROFILE: GPUBackend = "gles3";
 	const COMPUTE_CONTEXT_VERSION = 310;
@@ -2927,7 +2911,14 @@ when (webgl2 || android || (linux && voidGles3)) {
 	}
 
 	function applyBlend(i: int32, next: BlendState, current: BlendState): void {
-		if (i == 0) { applyBlendAll(next, current); }
+		if (i != 0) { return; }
+		if (next.enabled != current.enabled) { setCapability(GL_BLEND, next.enabled); }
+		if (!next.sameFactors(current)) {
+			oglBlendFuncSeparate(next.sourceColor, next.destinationColor, next.sourceAlpha, next.destinationAlpha);
+		}
+		if (!next.sameOperations(current)) {
+			oglBlendEquationSeparate(next.operationColor, next.operationAlpha);
+		}
 	}
 
 	function applyWriteMask(i: int32, mask: int32): void {
@@ -3028,15 +3019,10 @@ when (webgl2 || android || (linux && voidGles3)) {
 		if (next.enabled != current.enabled) {
 			if (next.enabled) { oglEnablei(GL_BLEND, i); } else { oglDisablei(GL_BLEND, i); }
 		}
-		if (
-			next.sourceColor != current.sourceColor ||
-			next.destinationColor != current.destinationColor ||
-			next.sourceAlpha != current.sourceAlpha ||
-			next.destinationAlpha != current.destinationAlpha
-		) {
+		if (!next.sameFactors(current)) {
 			oglBlendFuncSeparatei(i, next.sourceColor, next.destinationColor, next.sourceAlpha, next.destinationAlpha);
 		}
-		if (next.operationColor != current.operationColor || next.operationAlpha != current.operationAlpha) {
+		if (!next.sameOperations(current)) {
 			oglBlendEquationSeparatei(i, next.operationColor, next.operationAlpha);
 		}
 	}
