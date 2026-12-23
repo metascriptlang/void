@@ -93,7 +93,8 @@ function calls(t: TriggerModule): boolean {
 
 // Whether Auto may take the GPU on this build's backend: Metal (m1m, 2026-12-21) and D3D12 (a Radeon
 // RX Vega, d87, 2026-12-22) have run particleExecutorCheck. A backend joins once that check passes on
-// it; a forced Gpu runs on any.
+// it and benchParticlesTarget.ms gives its threshold: GL core passes the check (the same Radeon,
+// 2026-12-23) and is not timed. A forced Gpu runs on GL as well.
 when ((macos || ios || windows) && !js && !voidDummy && !voidVulkan && !voidGlCore) {
 	export const AUTO_GPU_BACKEND: boolean = true;
 } else {
