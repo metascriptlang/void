@@ -15,18 +15,23 @@
 
 import { Vec3, vec3 } from "../math/math3d";
 import {
-	Range, ParticleSystemAsset, ParticleEffect, SimulationSpace, GravitySource, ScalingMode,
-	EmitterVelocityMode, StopAction, CullingMode, RingBufferMode, Burst, ShapeType,
-	MeshShapeType, ShapeMultiModeValue, InheritVelocityMode, NoiseQuality, CollisionType, CollisionMode,
-	CollisionPlane, TriggerAction, SubEmitter, SubEmitterType, SubEmitterProperty, TextureSheetMode,
-	TextureSheetAnimationType, TextureSheetRowMode, TextureSheetTimeMode, TrailMode,
-	TrailTextureMode, CustomDataMode, CustomDataStream, RenderMode, RenderAlignment,
-	ParticleSortMode,
+	CollisionMode, CollisionModule, CollisionPlane, CollisionType, ColorBySpeedModule,
+	ColorOverLifetimeModule, CullingMode, CustomDataMode, CustomDataModule, CustomDataStream,
+	EmissionModule, EmitterVelocityMode, ExternalForcesModule, ForceOverLifetimeModule,
+	GravitySource, InheritVelocityMode, InheritVelocityModule, LifetimeByEmitterSpeedModule,
+	LightsModule, LimitVelocityOverLifetimeModule, MainModule, MeshShapeType, NoiseModule,
+	NoiseQuality, ParticleEffect, ParticleSortMode, ParticleSystemAsset, Range, RenderAlignment,
+	RendererModule, RenderMode, RingBufferMode, RotationBySpeedModule, RotationOverLifetimeModule,
+	ScalingMode, ShapeModule, ShapeMultiModeValue, ShapeType, SimulationSpace, SizeBySpeedModule,
+	SizeOverLifetimeModule, StopAction, SubEmitterProperty, SubEmittersModule, SubEmitterType,
+	TextureSheetAnimationModule, TextureSheetAnimationType, TextureSheetMode, TextureSheetRowMode,
+	TextureSheetTimeMode, TrailMode, TrailModule, TrailTextureMode, TriggerAction, TriggerModule,
+	VelocityOverLifetimeModule,
 } from "./asset";
 import {
-	MinMaxCurve, MinMaxGradient, ParticleColor, AnimationCurve, CurveKey, CurveMode, WeightedMode,
-	Gradient, GradientMode, GradientKind, ParticleColorSpace, ColorKey, AlphaKey, rgbaColor,
-	WHITE, MAX_GRADIENT_KEYS,
+	AlphaKey, AnimationCurve, ColorKey, CurveKey, CurveMode, Gradient, GradientKind, GradientMode,
+	MAX_GRADIENT_KEYS, MinMaxCurve, MinMaxGradient, ParticleColor, ParticleColorSpace, rgbaColor,
+	WeightedMode, WHITE,
 } from "./curve";
 
 export enum PrefabErrorKind {
@@ -43,25 +48,38 @@ export enum PrefabErrorKind {
 	NoParticleSystem,
 }
 
-// `path` is the first failing field, such as `ParticleSystem[1].InitialModule.startLifetime.minMaxState`.
+// `path` is the first failing field, such as
+// `ParticleSystem[1].InitialModule.startLifetime.minMaxState`.
 export struct PrefabError {
 	kind: PrefabErrorKind;
 	path: string;
 	detail: string;
 }
 
-enum YKind {
+enum YamlKind {
 	Scalar,
 	Map,
-	Seq,
+	Sequence,
 }
 
-// A node of the parsed YAML. A Map pairs keys[i] with kids[i]; a Seq has kids only.
-struct YNode {
-	kind: YKind;
+// A node of the parsed YAML. A Map pairs keys[i] with kids[i]; a Sequence has kids only.
+struct YamlNode {
+	kind: YamlKind;
 	text: string;
 	keys: Vec<string>;
 	kids: Vec<int32>;
+}
+
+struct PrefabDocument {
+	classId: int32;
+	fileId: string;
+	// The map under the document's type name, null when the document is stripped.
+	body: int32 | null;
+}
+
+class PrefabFile {
+	nodes: Vec<YamlNode> = [];
+	documents: Vec<PrefabDocument> = [];
 }
 
 struct Line {
@@ -69,46 +87,17 @@ struct Line {
 	text: string;
 }
 
-struct Doc {
-	classId: int32;
-	fileId: string;
-	// The map under the document's type name, or -1 for a stripped document.
-	body: int32;
-}
-
-struct Reader {
-	nodes: Vec<YNode>;
-	docs: Vec<Doc>;
+struct BlockParser {
+	file: PrefabFile;
 	lines: Vec<Line>;
 	pos: int32;
-	psIds: Vec<string>;
-	systemScope: string;
-	scope: string;
-	hasRigidbody: boolean;
-	failed: boolean;
-	error: PrefabError;
 }
 
-const PARTICLE_SYSTEM: int32 = 198;
-const PARTICLE_RENDERER: int32 = 199;
-const TRANSFORM: int32 = 4;
-const RECT_TRANSFORM: int32 = 224;
-const LIGHT: int32 = 108;
-const PREFAB_INSTANCE: int32 = 1001;
-const RIGIDBODY: int32 = 54;
-const RIGIDBODY_2D: int32 = 50;
-const SERIALIZED_VERSION: int32 = 8;
 const MAX_DEPTH: int32 = 64;
-const GRADIENT_TIME: float32 = 65535.0;
-const ONE_THIRD: float32 = (1.0 / 3.0) as float32;
 
-function fail(ref r: Reader, kind: PrefabErrorKind, path: string, detail: string): void {
-	if (r.failed) { return; }
-	r.failed = true;
-	r.error = { kind: kind, path: path, detail: detail };
+function syntaxError(detail: string): PrefabError {
+	return { kind: PrefabErrorKind.Syntax, path: "yaml", detail };
 }
-
-// ---- YAML ----
 
 function indentOf(text: string): int32 {
 	let n: int32 = 0;
@@ -116,66 +105,61 @@ function indentOf(text: string): int32 {
 	return n;
 }
 
-function isSeqItem(text: string): boolean {
+function isSequenceItem(text: string): boolean {
 	return text == "-" || text.startsWith("- ");
 }
 
-// The index of the colon that ends a block mapping key, or -1.
-function keyEnd(text: string): int32 {
+// The index of the colon that ends a block mapping key.
+function keyEnd(text: string): int32 | null {
 	const first: string = text.charAt(0);
-	if (first == "{" || first == "[" || first == "'" || first == "\"") { return -1; }
+	if (first == "{" || first == "[" || first == "'" || first == "\"") { return null; }
 	const at: int32 = text.indexOf(": ") as int32;
 	if (at >= 0) { return at; }
 	if (text.endsWith(":")) { return (text.length as int32) - 1; }
-	return -1;
+	return null;
 }
 
-function unquote(text: string): string {
+function unquoted(text: string): string {
 	const n: int32 = text.length as int32;
-	if (n >= 2) {
-		const first: string = text.charAt(0);
-		if ((first == "'" || first == "\"") && text.charAt(n - 1) == first) {
-			return text.substring(1, n - 1);
-		}
-	}
-	return text;
+	if (n < 2) { return text; }
+	const first: string = text.charAt(0);
+	const quoted: boolean = (first == "'" || first == "\"") && text.charAt(n - 1) == first;
+	return quoted ? text.substring(1, n - 1) : text;
 }
 
-function newNode(ref r: Reader, kind: YKind, text: string): int32 {
-	r.nodes.push({ kind: kind, text: text, keys: [], kids: [] });
-	return (r.nodes.length as int32) - 1;
+function addNode(file: PrefabFile, kind: YamlKind, text: string): int32 {
+	file.nodes.push({ kind, text, keys: [], kids: [] });
+	return (file.nodes.length as int32) - 1;
 }
 
-function addFlowPart(ref r: Reader, node: int32, part: string): void {
-	if (r.nodes[node].kind == YKind.Seq) {
-		const child: int32 = parseInline(r, part);
-		r.nodes[node].kids.push(child);
-		return;
+function addFlowPart(file: PrefabFile, node: int32, part: string): Result<void, PrefabError> {
+	if (file.nodes[node].kind == YamlKind.Sequence) {
+		const item: int32 = try parseInline(file, part);
+		file.nodes[node].kids.push(item);
+		return Result.ok(null);
 	}
 	const colon: int32 = part.indexOf(":") as int32;
 	if (colon < 0) {
-		fail(r, PrefabErrorKind.Syntax, "yaml", "flow mapping entry without a colon: " + part);
-		return;
+		return Result.err(syntaxError("flow mapping entry without a colon: " + part));
 	}
-	const key: string = part.substring(0, colon).trim();
-	const child: int32 = parseInline(r, part.substring(colon + 1, part.length as int32).trim());
-	r.nodes[node].keys.push(key);
-	r.nodes[node].kids.push(child);
+	const rest: string = part.substring(colon + 1, part.length as int32).trim();
+	const value: int32 = try parseInline(file, rest);
+	file.nodes[node].keys.push(part.substring(0, colon).trim());
+	file.nodes[node].kids.push(value);
+	return Result.ok(null);
 }
 
 // A flow mapping or sequence on one line: `{fileID: 5, guid: ab}`, `[]`.
-function parseFlow(ref r: Reader, text: string): int32 {
+function parseFlow(file: PrefabFile, text: string): Result<int32, PrefabError> {
 	const n: int32 = text.length as int32;
-	const open: string = text.charAt(0);
-	const close: string = open == "{" ? "}" : "]";
-	if (n < 2 || text.charAt(n - 1) != close) {
-		fail(r, PrefabErrorKind.Syntax, "yaml", "unterminated flow collection: " + text);
-		return newNode(r, YKind.Scalar, "");
+	const mapping: boolean = text.charAt(0) == "{";
+	if (n < 2 || text.charAt(n - 1) != (mapping ? "}" : "]")) {
+		return Result.err(syntaxError("unterminated flow collection: " + text));
 	}
-	const node: int32 = newNode(r, open == "{" ? YKind.Map : YKind.Seq, "");
+	const node: int32 = addNode(file, mapping ? YamlKind.Map : YamlKind.Sequence, "");
 	const inner: string = text.substring(1, n - 1).trim();
 	const length: int32 = inner.length as int32;
-	if (length == 0) { return node; }
+	if (length == 0) { return Result.ok(node); }
 	let depth: int32 = 0;
 	let start: int32 = 0;
 	for (let i = 0; i <= length; i++) {
@@ -185,470 +169,610 @@ function parseFlow(ref r: Reader, text: string): int32 {
 		} else if (ch == "}" || ch == "]") {
 			depth = depth - 1;
 		} else if (ch == "," && depth == 0) {
-			addFlowPart(r, node, inner.substring(start, i).trim());
+			try addFlowPart(file, node, inner.substring(start, i).trim());
 			start = i + 1;
 		}
 	}
-	return node;
+	return Result.ok(node);
 }
 
-function parseInline(ref r: Reader, text: string): int32 {
-	const t: string = text.trim();
-	if (t.length > 0 && (t.charAt(0) == "{" || t.charAt(0) == "[")) { return parseFlow(r, t); }
-	return newNode(r, YKind.Scalar, unquote(t));
+function parseInline(file: PrefabFile, text: string): Result<int32, PrefabError> {
+	const trimmed: string = text.trim();
+	if (trimmed.startsWith("{") || trimmed.startsWith("[")) { return parseFlow(file, trimmed); }
+	return Result.ok(addNode(file, YamlKind.Scalar, unquoted(trimmed)));
 }
 
-function parseBlock(ref r: Reader, depth: int32): int32 {
-	if (r.pos >= (r.lines.length as int32) || depth > MAX_DEPTH) {
-		fail(r, PrefabErrorKind.Syntax, "yaml", "unexpected end or depth of the document");
-		return newNode(r, YKind.Scalar, "");
+function atEnd(this p: BlockParser): boolean {
+	return p.pos >= (p.lines.length as int32);
+}
+
+function parseBlock(this ref p: BlockParser, depth: int32): Result<int32, PrefabError> {
+	if (p.atEnd() || depth > MAX_DEPTH) {
+		return Result.err(syntaxError("unexpected end or depth of the document"));
 	}
-	const line: Line = r.lines[r.pos];
-	if (isSeqItem(line.text)) { return parseSeq(r, line.indent, depth + 1); }
-	if (keyEnd(line.text) >= 0) { return parseMap(r, line.indent, depth + 1); }
-	r.pos = r.pos + 1;
-	return parseInline(r, line.text);
+	const line: Line = p.lines[p.pos];
+	if (isSequenceItem(line.text)) { return p.parseSequence(line.indent, depth + 1); }
+	if (keyEnd(line.text) != null) { return p.parseMap(line.indent, depth + 1); }
+	p.pos = p.pos + 1;
+	return parseInline(p.file, line.text);
 }
 
-function parseMap(ref r: Reader, indent: int32, depth: int32): int32 {
-	const node: int32 = newNode(r, YKind.Map, "");
-	while (!r.failed && r.pos < (r.lines.length as int32)) {
-		const line: Line = r.lines[r.pos];
-		if (line.indent < indent || isSeqItem(line.text)) { break; }
+// The value of a key with nothing after its colon: the block below it, or an empty scalar.
+function parseValueBelow(
+	this ref p: BlockParser, indent: int32, depth: int32,
+): Result<int32, PrefabError> {
+	if (!p.atEnd()) {
+		const next: Line = p.lines[p.pos];
+		if (next.indent > indent || (next.indent == indent && isSequenceItem(next.text))) {
+			return p.parseBlock(depth);
+		}
+	}
+	return Result.ok(addNode(p.file, YamlKind.Scalar, ""));
+}
+
+function parseMap(
+	this ref p: BlockParser, indent: int32, depth: int32,
+): Result<int32, PrefabError> {
+	const node: int32 = addNode(p.file, YamlKind.Map, "");
+	while (!p.atEnd()) {
+		const line: Line = p.lines[p.pos];
+		if (line.indent < indent || isSequenceItem(line.text)) { break; }
 		if (line.indent > indent) {
-			fail(r, PrefabErrorKind.Syntax, "yaml", "unexpected indent at: " + line.text);
-			break;
+			return Result.err(syntaxError("unexpected indent at: " + line.text));
 		}
-		const at: int32 = keyEnd(line.text);
-		if (at < 0) {
-			fail(r, PrefabErrorKind.Syntax, "yaml", "expected key: value at: " + line.text);
-			break;
-		}
-		const key: string = line.text.substring(0, at).trim();
+		const at: int32 | null = keyEnd(line.text);
+		if (at == null) { return Result.err(syntaxError("expected key: value at: " + line.text)); }
 		const rest: string = line.text.substring(at + 1, line.text.length as int32).trim();
-		r.pos = r.pos + 1;
-		let child: int32 = -1;
+		p.pos = p.pos + 1;
+		let value: int32 = 0;
 		if (rest.length == 0) {
-			if (r.pos < (r.lines.length as int32)) {
-				const next: Line = r.lines[r.pos];
-				if (next.indent > indent || (next.indent == indent && isSeqItem(next.text))) {
-					child = parseBlock(r, depth);
-				}
-			}
-			if (child < 0) { child = newNode(r, YKind.Scalar, ""); }
+			value = try p.parseValueBelow(indent, depth);
 		} else {
-			child = parseInline(r, rest);
+			value = try parseInline(p.file, rest);
 		}
-		r.nodes[node].keys.push(key);
-		r.nodes[node].kids.push(child);
+		p.file.nodes[node].keys.push(line.text.substring(0, at).trim());
+		p.file.nodes[node].kids.push(value);
 	}
-	return node;
+	return Result.ok(node);
 }
 
-// Unity writes a sequence at its key's indent, and an item's map continues at the item's text column.
-function parseSeq(ref r: Reader, indent: int32, depth: int32): int32 {
-	const node: int32 = newNode(r, YKind.Seq, "");
-	while (!r.failed && r.pos < (r.lines.length as int32)) {
-		const line: Line = r.lines[r.pos];
-		if (line.indent != indent || !isSeqItem(line.text)) { break; }
-		const rest: string = line.text.substring(1, line.text.length as int32);
-		const pad: int32 = indentOf(rest);
-		const content: string = rest.substring(pad, rest.length as int32);
-		let child: int32 = -1;
-		if (content.length == 0) {
-			r.pos = r.pos + 1;
-			if (r.pos < (r.lines.length as int32) && r.lines[r.pos].indent > indent) {
-				child = parseBlock(r, depth);
-			} else {
-				child = newNode(r, YKind.Scalar, "");
-			}
-		} else {
-			r.lines[r.pos] = { indent: indent + 1 + pad, text: content };
-			child = parseBlock(r, depth);
-		}
-		r.nodes[node].kids.push(child);
+// Unity writes a sequence at its key's indent, and an item's map continues at the item's text
+// column.
+function parseSequence(
+	this ref p: BlockParser, indent: int32, depth: int32,
+): Result<int32, PrefabError> {
+	const node: int32 = addNode(p.file, YamlKind.Sequence, "");
+	while (!p.atEnd()) {
+		const line: Line = p.lines[p.pos];
+		if (line.indent != indent || !isSequenceItem(line.text)) { break; }
+		const item: int32 = try p.parseSequenceItem(line, depth);
+		p.file.nodes[node].kids.push(item);
 	}
-	return node;
+	return Result.ok(node);
+}
+
+function parseSequenceItem(
+	this ref p: BlockParser, line: Line, depth: int32,
+): Result<int32, PrefabError> {
+	const rest: string = line.text.substring(1, line.text.length as int32);
+	const pad: int32 = indentOf(rest);
+	const content: string = rest.substring(pad, rest.length as int32);
+	if (content.length > 0) {
+		p.lines[p.pos] = { indent: line.indent + 1 + pad, text: content };
+		return p.parseBlock(depth);
+	}
+	p.pos = p.pos + 1;
+	if (!p.atEnd() && p.lines[p.pos].indent > line.indent) { return p.parseBlock(depth); }
+	return Result.ok(addNode(p.file, YamlKind.Scalar, ""));
+}
+
+// The map under the type name of a document whose lines are `lines`.
+function parseBody(file: PrefabFile, header: string, lines: Vec<Line>): Result<int32, PrefabError> {
+	if (lines.length == 0) { return Result.err(syntaxError("empty document: " + header)); }
+	let parser: BlockParser = { file, lines, pos: 0 };
+	const top: int32 = try parser.parseBlock(0);
+	const node: Borrow<YamlNode> = file.nodes[top];
+	if (!parser.atEnd() || node.kind != YamlKind.Map || node.kids.length != 1) {
+		return Result.err(syntaxError("document is not one typed object: " + header));
+	}
+	return Result.ok(node.kids[0]);
 }
 
 // `--- !u!198 &2953250315399755358`, optionally followed by `stripped`.
-function finishDoc(ref r: Reader, header: string, lines: Vec<Line>): void {
+function addDocument(
+	file: PrefabFile, header: string, lines: Vec<Line>,
+): Result<void, PrefabError> {
 	const bang: int32 = header.indexOf("!u!") as int32;
 	const amp: int32 = header.indexOf(" &") as int32;
 	if (bang < 0 || amp < bang) {
-		fail(r, PrefabErrorKind.Syntax, "yaml", "bad document header: " + header);
-		return;
+		return Result.err(syntaxError("bad document header: " + header));
 	}
 	const classId: float64 = Number(header.substring(bang + 3, amp));
 	const tail: string = header.substring(amp + 2, header.length as int32);
 	const space: int32 = tail.indexOf(" ") as int32;
 	const fileId: string = space < 0 ? tail : tail.substring(0, space);
 	if (Number.isNaN(classId) || fileId.length == 0) {
-		fail(r, PrefabErrorKind.Syntax, "yaml", "bad document header: " + header);
-		return;
+		return Result.err(syntaxError("bad document header: " + header));
 	}
-	let body: int32 = -1;
-	if (tail.indexOf("stripped") < 0) {
-		r.lines = lines;
-		r.pos = 0;
-		if (lines.length == 0) {
-			fail(r, PrefabErrorKind.Syntax, "yaml", "empty document: " + header);
-			return;
-		}
-		const top: int32 = parseBlock(r, 0);
-		if (r.failed) { return; }
-		if (r.pos != (r.lines.length as int32) || r.nodes[top].kind != YKind.Map || r.nodes[top].kids.length != 1) {
-			fail(r, PrefabErrorKind.Syntax, "yaml", "document is not one typed object: " + header);
-			return;
-		}
-		body = r.nodes[top].kids[0];
-	}
-	r.docs.push({ classId: classId as int32, fileId: fileId, body: body });
+	let body: int32 | null = null;
+	if (tail.indexOf("stripped") < 0) { body = try parseBody(file, header, lines); }
+	file.documents.push({ classId: classId as int32, fileId, body });
+	return Result.ok(null);
 }
 
-function parseStream(ref r: Reader, text: string): void {
-	let current: Vec<Line> = [];
-	let header: string = "";
-	let have: boolean = false;
+function parsePrefab(text: string): Result<PrefabFile, PrefabError> {
+	const file = new PrefabFile();
+	let header: string | null = null;
+	let lines: Vec<Line> = [];
 	for (const raw of text.split("\n")) {
-		let line: string = raw;
-		if (line.endsWith("\r")) { line = line.substring(0, (line.length as int32) - 1); }
+		const line: string = raw.endsWith("\r") ? raw.substring(0, (raw.length as int32) - 1) : raw;
 		if (line.startsWith("--- ")) {
-			if (have) { finishDoc(r, header, current); }
+			if (header != null) { try addDocument(file, header, lines); }
 			header = line;
-			current = [];
-			have = true;
+			lines = [];
 			continue;
 		}
 		if (line.trim().length == 0 || line.startsWith("%") || line.startsWith("#")) { continue; }
-		if (!have) {
-			fail(r, PrefabErrorKind.Syntax, "yaml", "content before the first document: " + line);
-			return;
+		if (header == null) {
+			return Result.err(syntaxError("content before the first document: " + line));
 		}
-		if (line.indexOf("\t") >= 0) {
-			fail(r, PrefabErrorKind.Syntax, "yaml", "tab in: " + line);
-			return;
-		}
+		if (line.indexOf("\t") >= 0) { return Result.err(syntaxError("tab in: " + line)); }
 		const indent: int32 = indentOf(line);
-		current.push({ indent: indent, text: line.substring(indent, line.length as int32) });
-		if (r.failed) { return; }
+		lines.push({ indent, text: line.substring(indent, line.length as int32) });
 	}
-	if (have) { finishDoc(r, header, current); }
-	if (!have) { fail(r, PrefabErrorKind.Syntax, "yaml", "no document"); }
+	if (header == null) { return Result.err(syntaxError("no document")); }
+	try addDocument(file, header, lines);
+	return Result.ok(file);
 }
 
-// ---- field access ----
+// A node of the file and the path an error in it names. A stripped document has no node, so every
+// field of it is missing.
+struct Place {
+	file: PrefabFile;
+	node: int32 | null;
+	path: string;
+}
 
-function find(r: Reader, n: int32, key: string): int32 {
-	if (n < 0 || r.nodes[n].kind != YKind.Map) { return -1; }
-	for (let i = 0; i < (r.nodes[n].keys.length as int32); i++) {
-		if (r.nodes[n].keys[i] == key) { return r.nodes[n].kids[i]; }
+function errorAt(this at: Place, key: string, kind: PrefabErrorKind, detail: string): PrefabError {
+	return { kind, path: `${at.path}.${key}`, detail };
+}
+
+function unsupported(this at: Place, key: string, detail: string): PrefabError {
+	return at.errorAt(key, PrefabErrorKind.Unsupported, detail);
+}
+
+function childOf(this at: Place, key: string): Result<int32, PrefabError> {
+	if (at.node != null) {
+		const node: Borrow<YamlNode> = at.file.nodes[at.node];
+		for (let i = 0; node.kind == YamlKind.Map && i < (node.keys.length as int32); i++) {
+			if (node.keys[i] == key) { return Result.ok(node.kids[i]); }
+		}
 	}
-	return -1;
+	return Result.err(at.errorAt(key, PrefabErrorKind.MissingField, ""));
 }
 
-function pathOf(r: Reader, key: string): string {
-	return r.scope + "." + key;
+function field(this at: Place, key: string): Result<Place, PrefabError> {
+	const node: int32 = try at.childOf(key);
+	return Result.ok({ file: at.file, node, path: `${at.path}.${key}` });
 }
 
-function field(ref r: Reader, n: int32, key: string): int32 {
-	const k: int32 = find(r, n, key);
-	if (k < 0) { fail(r, PrefabErrorKind.MissingField, pathOf(r, key), ""); }
-	return k;
-}
-
-function enter(ref r: Reader, key: string): string {
-	const saved: string = r.scope;
-	r.scope = saved + "." + key;
-	return saved;
-}
-
-function scalarOf(ref r: Reader, n: int32, key: string): string {
-	const k: int32 = field(r, n, key);
-	if (k < 0) { return ""; }
-	if (r.nodes[k].kind != YKind.Scalar) {
-		fail(r, PrefabErrorKind.Syntax, pathOf(r, key), "expected a scalar");
-		return "";
+function text(this at: Place, key: string): Result<string, PrefabError> {
+	const child: int32 = try at.childOf(key);
+	const node: Borrow<YamlNode> = at.file.nodes[child];
+	if (node.kind != YamlKind.Scalar) {
+		return Result.err(at.errorAt(key, PrefabErrorKind.Syntax, "expected a scalar"));
 	}
-	return r.nodes[k].text;
+	return Result.ok(node.text);
 }
 
-function numberOf(ref r: Reader, text: string, path: string): float64 {
-	const v: float64 = text.length == 0 ? Number("x") : Number(text);
-	if (Number.isNaN(v)) {
-		fail(r, PrefabErrorKind.BadNumber, path, text);
-		return 0.0;
+function parsed(this at: Place, key: string): Result<float64, PrefabError> {
+	const written: string = try at.text(key);
+	const value: float64 = Number(written);
+	if (written.length == 0 || Number.isNaN(value)) {
+		return Result.err(at.errorAt(key, PrefabErrorKind.BadNumber, written));
 	}
-	return v;
+	return Result.ok(value);
 }
 
-function num(ref r: Reader, n: int32, key: string): float32 {
-	const text: string = scalarOf(r, n, key);
-	if (r.failed) { return 0.0; }
-	return numberOf(r, text, pathOf(r, key)) as float32;
+function number(this at: Place, key: string): Result<float32, PrefabError> {
+	const value: float64 = try at.parsed(key);
+	return Result.ok(value as float32);
 }
 
-function intOf(ref r: Reader, n: int32, key: string): int32 {
-	const text: string = scalarOf(r, n, key);
-	if (r.failed) { return 0; }
-	const v: float64 = numberOf(r, text, pathOf(r, key));
-	if (v != Math.floor(v) || v < -2147483648.0 || v > 2147483647.0) {
-		fail(r, PrefabErrorKind.BadNumber, pathOf(r, key), text);
-		return 0;
+function whole(
+	this at: Place, key: string, low: float64, high: float64,
+): Result<float64, PrefabError> {
+	const value: float64 = try at.parsed(key);
+	if (value != Math.floor(value) || value < low || value > high) {
+		const written: string = try at.text(key);
+		return Result.err(at.errorAt(key, PrefabErrorKind.BadNumber, written));
 	}
-	return v as int32;
+	return Result.ok(value);
 }
 
-function uintOf(ref r: Reader, n: int32, key: string): uint32 {
-	const text: string = scalarOf(r, n, key);
-	if (r.failed) { return 0; }
-	const v: float64 = numberOf(r, text, pathOf(r, key));
-	if (v != Math.floor(v) || v < 0.0 || v > 4294967295.0) {
-		fail(r, PrefabErrorKind.BadNumber, pathOf(r, key), text);
-		return 0;
+function integer(this at: Place, key: string): Result<int32, PrefabError> {
+	const value: float64 = try at.whole(key, -2147483648.0, 2147483647.0);
+	return Result.ok(value as int32);
+}
+
+function natural(this at: Place, key: string): Result<uint32, PrefabError> {
+	const value: float64 = try at.whole(key, 0.0, 4294967295.0);
+	return Result.ok(value as uint32);
+}
+
+function flag(this at: Place, key: string): Result<boolean, PrefabError> {
+	const written: string = try at.text(key);
+	if (written != "0" && written != "1") {
+		return Result.err(at.errorAt(key, PrefabErrorKind.BadNumber, written));
 	}
-	return v as uint32;
+	return Result.ok(written == "1");
 }
 
-function flag(ref r: Reader, n: int32, key: string): boolean {
-	const text: string = scalarOf(r, n, key);
-	if (r.failed) { return false; }
-	if (text != "0" && text != "1") {
-		fail(r, PrefabErrorKind.BadNumber, pathOf(r, key), text);
+// An enum Unity writes as an integer in [0, count).
+function oneOf(this at: Place, key: string, count: int32): Result<int32, PrefabError> {
+	const value: int32 = try at.integer(key);
+	if (value < 0 || value >= count) {
+		return Result.err(at.errorAt(key, PrefabErrorKind.BadEnum, value.toString()));
 	}
-	return text == "1";
+	return Result.ok(value);
 }
 
-// An enum written as an integer in [0, count).
-function pick(ref r: Reader, n: int32, key: string, count: int32): int32 {
-	const v: int32 = intOf(r, n, key);
-	if (!r.failed && (v < 0 || v >= count)) {
-		fail(r, PrefabErrorKind.BadEnum, pathOf(r, key), v.toString());
-		return 0;
+function vector(this at: Place, key: string): Result<Vec3, PrefabError> {
+	const v: Place = try at.field(key);
+	return Result.ok(vec3(try v.number("x"), try v.number("y"), try v.number("z")));
+}
+
+// A Vector2, its ends in x and y.
+function range(this at: Place, key: string): Result<Range, PrefabError> {
+	const v: Place = try at.field(key);
+	return Result.ok({ min: try v.number("x"), max: try v.number("y") });
+}
+
+function color(this at: Place, key: string): Result<ParticleColor, PrefabError> {
+	const c: Place = try at.field(key);
+	return Result.ok(rgbaColor(
+		try c.number("r"), try c.number("g"), try c.number("b"), try c.number("a"),
+	));
+}
+
+function items(this at: Place, key: string): Result<Vec<Place>, PrefabError> {
+	const child: int32 = try at.childOf(key);
+	if (at.file.nodes[child].kind != YamlKind.Sequence) {
+		return Result.err(at.errorAt(key, PrefabErrorKind.Syntax, "expected a sequence"));
 	}
-	return v;
-}
-
-function vec3Of(ref r: Reader, n: int32, key: string): Vec3 {
-	const k: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
-	const v: Vec3 = vec3(num(r, k, "x"), num(r, k, "y"), num(r, k, "z"));
-	r.scope = saved;
-	return v;
-}
-
-// The fields of a Vector2 are x and y.
-function rangeOf(ref r: Reader, n: int32, key: string): Range {
-	const k: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
-	const v: Range = { min: num(r, k, "x"), max: num(r, k, "y") };
-	r.scope = saved;
-	return v;
-}
-
-function colorOf(ref r: Reader, n: int32, key: string): ParticleColor {
-	const k: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
-	const c: ParticleColor = rgbaColor(num(r, k, "r"), num(r, k, "g"), num(r, k, "b"), num(r, k, "a"));
-	r.scope = saved;
-	return c;
-}
-
-// The sequence under `key`, or -1 after a failure.
-function seqOf(ref r: Reader, n: int32, key: string): int32 {
-	const k: int32 = field(r, n, key);
-	if (k >= 0 && r.nodes[k].kind != YKind.Seq) {
-		fail(r, PrefabErrorKind.Syntax, pathOf(r, key), "expected a sequence");
-		return -1;
+	const kids: Vec<int32> = at.file.nodes[child].kids;
+	let found: Vec<Place> = [];
+	for (let i = 0; i < (kids.length as int32); i++) {
+		found.push({ file: at.file, node: kids[i], path: `${at.path}.${key}[${i}]` });
 	}
-	return k;
+	return Result.ok(found);
 }
 
 // The fileID of a `{fileID: ...}` reference; "0" is the null reference.
-function refOf(ref r: Reader, n: int32, key: string): string {
-	const k: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
-	const id: string = k < 0 ? "0" : scalarOf(r, k, "fileID");
-	r.scope = saved;
-	return id;
+function reference(this at: Place, key: string): Result<string, PrefabError> {
+	const v: Place = try at.field(key);
+	return v.text("fileID");
 }
 
-function docOf(r: Reader, fileId: string): int32 {
-	for (let i = 0; i < (r.docs.length as int32); i++) {
-		if (r.docs[i].fileId == fileId) { return i; }
-	}
-	return -1;
+function layerMask(this at: Place, key: string): Result<uint32, PrefabError> {
+	const mask: Place = try at.field(key);
+	return mask.natural("m_Bits");
 }
 
-// ---- curves and gradients ----
+const GRADIENT_TIME: float32 = 65535.0;
+const ONE_THIRD: float32 = (1.0 / 3.0) as float32;
+const CLAMP: int32 = 2;
 
-function animationCurve(ref r: Reader, n: int32, key: string): AnimationCurve {
-	const c: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
+function curveKey(item: Place): Result<CurveKey, PrefabError> {
+	const mode: WeightedMode = (try item.oneOf("weightedMode", 4)) as WeightedMode;
+	const inWeight: float32 = try item.number("inWeight");
+	const outWeight: float32 = try item.number("outWeight");
+	const readsIn: boolean = mode == WeightedMode.In || mode == WeightedMode.Both;
+	const readsOut: boolean = mode == WeightedMode.Out || mode == WeightedMode.Both;
+	return Result.ok({
+		time: try item.number("time"),
+		value: try item.number("value"),
+		inSlope: try item.number("inSlope"),
+		outSlope: try item.number("outSlope"),
+		weightedMode: mode,
+		inWeight: readsIn ? inWeight : ONE_THIRD,
+		outWeight: readsOut ? outWeight : ONE_THIRD,
+	});
+}
+
+function animationCurve(this at: Place, key: string): Result<AnimationCurve, PrefabError> {
+	const c: Place = try at.field(key);
 	let keys: Vec<CurveKey> = [];
-	const list: int32 = seqOf(r, c, "m_Curve");
-	if (list >= 0) {
-		for (let i = 0; i < (r.nodes[list].kids.length as int32); i++) {
-			const item: int32 = r.nodes[list].kids[i];
-			const outer: string = enter(r, `m_Curve[${i}]`);
-			const mode: int32 = pick(r, item, "weightedMode", 4);
-			const inWeighted: boolean = mode == (WeightedMode.In as int32) || mode == (WeightedMode.Both as int32);
-			const outWeighted: boolean = mode == (WeightedMode.Out as int32) || mode == (WeightedMode.Both as int32);
-			const inWeight: float32 = num(r, item, "inWeight");
-			const outWeight: float32 = num(r, item, "outWeight");
-			keys.push({
-				time: num(r, item, "time"), value: num(r, item, "value"),
-				inSlope: num(r, item, "inSlope"), outSlope: num(r, item, "outSlope"),
-				weightedMode: mode as WeightedMode,
-				inWeight: inWeighted ? inWeight : ONE_THIRD, outWeight: outWeighted ? outWeight : ONE_THIRD,
-			});
-			r.scope = outer;
+	for (const item of try c.items("m_Curve")) { keys.push(try curveKey(item)); }
+	for (const infinity of ["m_PreInfinity", "m_PostInfinity"]) {
+		if ((try c.integer(infinity)) != CLAMP) {
+			return Result.err(c.unsupported(infinity, "only Clamp is read"));
 		}
 	}
-	if (intOf(r, c, "m_PreInfinity") != 2) { fail(r, PrefabErrorKind.Unsupported, pathOf(r, "m_PreInfinity"), "only Clamp is read"); }
-	if (intOf(r, c, "m_PostInfinity") != 2) { fail(r, PrefabErrorKind.Unsupported, pathOf(r, "m_PostInfinity"), "only Clamp is read"); }
-	r.scope = saved;
-	return { keys: keys };
+	return Result.ok({ keys });
 }
 
-function minMaxCurve(ref r: Reader, n: int32, key: string): MinMaxCurve {
-	const c: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
-	const state: int32 = pick(r, c, "minMaxState", 4);
-	const scalar: float32 = num(r, c, "scalar");
-	const minScalar: float32 = num(r, c, "minScalar");
-	const maxCurve: AnimationCurve = animationCurve(r, c, "maxCurve");
-	const minCurve: AnimationCurve = animationCurve(r, c, "minCurve");
-	r.scope = saved;
-	return { mode: state as CurveMode, scalar: scalar, minScalar: minScalar, maxCurve: maxCurve, minCurve: minCurve };
+function curve(this at: Place, key: string): Result<MinMaxCurve, PrefabError> {
+	const c: Place = try at.field(key);
+	return Result.ok({
+		mode: (try c.oneOf("minMaxState", 4)) as CurveMode,
+		scalar: try c.number("scalar"),
+		minScalar: try c.number("minScalar"),
+		maxCurve: try c.animationCurve("maxCurve"),
+		minCurve: try c.animationCurve("minCurve"),
+	});
 }
 
-function gradient(ref r: Reader, n: int32, key: string): Gradient {
-	const g: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
-	const mode: int32 = pick(r, g, "m_Mode", 3);
+function checkKeyCount(g: Place, key: string, count: int32): Result<void, PrefabError> {
+	if (count < 1 || count > MAX_GRADIENT_KEYS) {
+		return Result.err(g.errorAt(key, PrefabErrorKind.BadNumber, count.toString()));
+	}
+	return Result.ok(null);
+}
+
+function plainGradient(this at: Place, key: string): Result<Gradient, PrefabError> {
+	const g: Place = try at.field(key);
+	const mode: GradientMode = (try g.oneOf("m_Mode", 3)) as GradientMode;
 	// -1 is Unity's "project colour space", which a prefab does not carry.
-	const space: int32 = intOf(r, g, "m_ColorSpace");
-	if (space < -1 || space > 1) { fail(r, PrefabErrorKind.BadEnum, pathOf(r, "m_ColorSpace"), space.toString()); }
-	const colorCount: int32 = intOf(r, g, "m_NumColorKeys");
-	const alphaCount: int32 = intOf(r, g, "m_NumAlphaKeys");
-	if (colorCount < 1 || colorCount > MAX_GRADIENT_KEYS) { fail(r, PrefabErrorKind.BadNumber, pathOf(r, "m_NumColorKeys"), colorCount.toString()); }
-	if (alphaCount < 1 || alphaCount > MAX_GRADIENT_KEYS) { fail(r, PrefabErrorKind.BadNumber, pathOf(r, "m_NumAlphaKeys"), alphaCount.toString()); }
+	const space: int32 = try g.integer("m_ColorSpace");
+	if (space < -1 || space > 1) {
+		return Result.err(g.errorAt("m_ColorSpace", PrefabErrorKind.BadEnum, space.toString()));
+	}
+	const colorCount: int32 = try g.integer("m_NumColorKeys");
+	const alphaCount: int32 = try g.integer("m_NumAlphaKeys");
+	try checkKeyCount(g, "m_NumColorKeys", colorCount);
+	try checkKeyCount(g, "m_NumAlphaKeys", alphaCount);
 	let colorKeys: Vec<ColorKey> = [];
+	for (let i = 0; i < colorCount; i++) {
+		const c: ParticleColor = try g.color(`key${i}`);
+		const time: float32 = try g.number(`ctime${i}`);
+		colorKeys.push({ color: rgbaColor(c.r, c.g, c.b, 1.0), time: time / GRADIENT_TIME });
+	}
 	let alphaKeys: Vec<AlphaKey> = [];
-	if (!r.failed) {
-		for (let i = 0; i < colorCount; i++) {
-			const c: ParticleColor = colorOf(r, g, `key${i}`);
-			colorKeys.push({ color: rgbaColor(c.r, c.g, c.b, 1.0), time: num(r, g, `ctime${i}`) / GRADIENT_TIME });
-		}
-		for (let i = 0; i < alphaCount; i++) {
-			const c: ParticleColor = colorOf(r, g, `key${i}`);
-			alphaKeys.push({ alpha: c.a, time: num(r, g, `atime${i}`) / GRADIENT_TIME });
+	for (let i = 0; i < alphaCount; i++) {
+		const c: ParticleColor = try g.color(`key${i}`);
+		const time: float32 = try g.number(`atime${i}`);
+		alphaKeys.push({ alpha: c.a, time: time / GRADIENT_TIME });
+	}
+	const colorSpace: ParticleColorSpace = space == 1
+		? ParticleColorSpace.Linear
+		: ParticleColorSpace.Gamma;
+	return Result.ok({ colorKeys, alphaKeys, mode, colorSpace });
+}
+
+function gradient(this at: Place, key: string): Result<MinMaxGradient, PrefabError> {
+	const c: Place = try at.field(key);
+	return Result.ok({
+		mode: (try c.oneOf("minMaxState", 5)) as GradientKind,
+		minColor: try c.color("minColor"),
+		maxColor: try c.color("maxColor"),
+		maxGradient: try c.plainGradient("maxGradient"),
+		minGradient: try c.plainGradient("minGradient"),
+	});
+}
+
+const TRANSFORM: int32 = 4;
+const RIGIDBODY_2D: int32 = 50;
+const RIGIDBODY: int32 = 54;
+const PARTICLE_SYSTEM: int32 = 198;
+const RECT_TRANSFORM: int32 = 224;
+const PREFAB_INSTANCE: int32 = 1001;
+
+// The path of an error in the prefab's own tree.
+const HIERARCHY: string = "hierarchy";
+
+function documentOf(this file: PrefabFile, fileId: string): int32 | null {
+	for (let i = 0; i < (file.documents.length as int32); i++) {
+		if (file.documents[i].fileId == fileId) { return i; }
+	}
+	return null;
+}
+
+function placeOf(this file: PrefabFile, document: int32, path: string): Place {
+	return { file, node: file.documents[document].body, path };
+}
+
+function isTransform(this document: PrefabDocument): boolean {
+	return document.classId == TRANSFORM || document.classId == RECT_TRANSFORM;
+}
+
+function hasRigidbody(this file: PrefabFile): boolean {
+	for (let i = 0; i < (file.documents.length as int32); i++) {
+		const classId: int32 = file.documents[i].classId;
+		if (classId == RIGIDBODY || classId == RIGIDBODY_2D) { return true; }
+	}
+	return false;
+}
+
+// The document of class `classId` among the components of the GameObject of document `document`. An
+// error names a field of `path`.
+function componentOf(
+	this file: PrefabFile, document: int32, classId: int32, path: string,
+): Result<int32 | null, PrefabError> {
+	const object: int32 | null = file.documentOf(
+		try file.placeOf(document, path).reference("m_GameObject"),
+	);
+	if (object == null) { return Result.ok(null); }
+	for (const item of try file.placeOf(object, path).items("m_Component")) {
+		const entry: Place = { ...item, path };
+		const component: int32 | null = file.documentOf(try entry.reference("component"));
+		if (component != null && file.documents[component].classId == classId) {
+			return Result.ok(component);
 		}
 	}
-	r.scope = saved;
-	return {
-		colorKeys: colorKeys, alphaKeys: alphaKeys, mode: mode as GradientMode,
-		colorSpace: space == 1 ? ParticleColorSpace.Linear : ParticleColorSpace.Gamma,
-	};
+	return Result.ok(null);
 }
 
-function minMaxGradient(ref r: Reader, n: int32, key: string): MinMaxGradient {
-	const c: int32 = field(r, n, key);
-	const saved: string = enter(r, key);
-	const state: int32 = pick(r, c, "minMaxState", 5);
-	const minColor: ParticleColor = colorOf(r, c, "minColor");
-	const maxColor: ParticleColor = colorOf(r, c, "maxColor");
-	const maxGradient: Gradient = gradient(r, c, "maxGradient");
-	const minGradient: Gradient = gradient(r, c, "minGradient");
-	r.scope = saved;
-	return {
-		mode: state as GradientKind, minColor: minColor, maxColor: maxColor,
-		maxGradient: maxGradient, minGradient: minGradient,
-	};
+// Depth-first from a transform: the particle systems on its GameObject, then its children's.
+function collect(
+	file: PrefabFile, transform: int32, depth: int32, ref order: Vec<int32>,
+): Result<void, PrefabError> {
+	if (depth > MAX_DEPTH) {
+		return Result.err({
+			kind: PrefabErrorKind.Syntax,
+			path: HIERARCHY,
+			detail: `transform hierarchy deeper than ${MAX_DEPTH}`,
+		});
+	}
+	const system: int32 | null = try file.componentOf(transform, PARTICLE_SYSTEM, HIERARCHY);
+	if (system != null) { order.push(system); }
+	for (const item of try file.placeOf(transform, HIERARCHY).items("m_Children")) {
+		const entry: Place = { ...item, path: HIERARCHY };
+		const child: int32 | null = file.documentOf(try entry.text("fileID"));
+		if (child == null) {
+			return Result.err({
+				kind: PrefabErrorKind.BadReference,
+				path: HIERARCHY,
+				detail: "a child transform is not in the prefab",
+			});
+		}
+		try collect(file, child, depth + 1, order);
+	}
+	return Result.ok(null);
 }
 
-// ---- modules ----
+// The documents of the prefab's particle systems, in hierarchy order.
+function systemsOf(file: PrefabFile): Result<Vec<int32>, PrefabError> {
+	for (let d = 0; d < (file.documents.length as int32); d++) {
+		if (file.documents[d].classId == PREFAB_INSTANCE) {
+			return Result.err({
+				kind: PrefabErrorKind.Unsupported,
+				path: "PrefabInstance",
+				detail: "a nested or variant prefab has overrides to resolve",
+			});
+		}
+	}
+	let order: Vec<int32> = [];
+	for (let d = 0; d < (file.documents.length as int32); d++) {
+		if (!file.documents[d].isTransform() || file.documents[d].body == null) { continue; }
+		const father: string = try file.placeOf(d, HIERARCHY).reference("m_Father");
+		if (father == "0") { try collect(file, d, 0, order); }
+	}
+	if (order.length == 0) {
+		return Result.err({
+			kind: PrefabErrorKind.NoParticleSystem,
+			path: "ParticleSystem",
+			detail: "the prefab has no ParticleSystem component",
+		});
+	}
+	return Result.ok(order);
+}
 
-// Opens module `name` of the ParticleSystem body `ps`; fields are then read under its path.
-function block(ref r: Reader, ps: int32, name: string): int32 {
-	r.scope = r.systemScope;
-	const m: int32 = field(r, ps, name);
-	r.scope = r.systemScope + "." + name;
-	return m;
+function rotate(q: Vec3, w: float32, v: Vec3): Vec3 {
+	const t: Vec3 = vec3(
+		2.0 * (q.y * v.z - q.z * v.y), 2.0 * (q.z * v.x - q.x * v.z), 2.0 * (q.x * v.y - q.y * v.x),
+	);
+	return vec3(
+		v.x + w * t.x + (q.y * t.z - q.z * t.y),
+		v.y + w * t.y + (q.z * t.x - q.x * t.z),
+		v.z + w * t.z + (q.x * t.y - q.y * t.x),
+	);
+}
+
+// A collision plane from a Transform document: its world position and its up axis, with the
+// prefab root at the origin.
+function planeOf(
+	file: PrefabFile, transform: int32, path: string,
+): Result<CollisionPlane, PrefabError> {
+	let next: int32 | null = transform;
+	let point: Vec3 = vec3(0.0, 0.0, 0.0);
+	let normal: Vec3 = vec3(0.0, 1.0, 0.0);
+	for (let depth = 0; depth < MAX_DEPTH; depth++) {
+		if (next == null) { break; }
+		const at: Place = file.placeOf(next, path);
+		const turn: Place = { ...(try at.field("m_LocalRotation")), path };
+		const q: Vec3 = vec3(try turn.number("x"), try turn.number("y"), try turn.number("z"));
+		const w: float32 = try turn.number("w");
+		const position: Vec3 = try at.vector("m_LocalPosition");
+		const scale: Vec3 = try at.vector("m_LocalScale");
+		if (depth == 0) {
+			point = position;
+		} else {
+			const scaled: Vec3 = vec3(point.x * scale.x, point.y * scale.y, point.z * scale.z);
+			const turned: Vec3 = rotate(q, w, scaled);
+			point = vec3(position.x + turned.x, position.y + turned.y, position.z + turned.z);
+		}
+		normal = rotate(q, w, normal);
+		const father: string = try at.reference("m_Father");
+		next = father == "0" ? null : file.documentOf(father);
+	}
+	return Result.ok({ point, normal });
 }
 
 function spaceOf(world: boolean): SimulationSpace {
 	return world ? SimulationSpace.World : SimulationSpace.Local;
 }
 
-function readMain(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
-	r.scope = r.systemScope;
-	a.main.duration = num(r, ps, "lengthInSec");
-	a.main.loop = flag(r, ps, "looping");
-	a.main.prewarm = flag(r, ps, "prewarm");
-	a.main.playOnAwake = flag(r, ps, "playOnAwake");
-	a.main.startDelay = minMaxCurve(r, ps, "startDelay");
-	a.main.simulationSpeed = num(r, ps, "simulationSpeed");
-	a.main.stopAction = pick(r, ps, "stopAction", 4) as StopAction;
-	a.main.cullingMode = pick(r, ps, "cullingMode", 4) as CullingMode;
-	a.main.ringBufferMode = pick(r, ps, "ringBufferMode", 3) as RingBufferMode;
-	a.main.ringBufferLoopRange = rangeOf(r, ps, "ringBufferLoopRange");
-	a.main.useAutoRandomSeed = flag(r, ps, "autoRandomSeed");
-	a.main.randomSeed = uintOf(r, ps, "randomSeed");
-	a.main.scalingMode = pick(r, ps, "scalingMode", 3) as ScalingMode;
-	if (flag(r, ps, "useUnscaledTime")) {
-		fail(r, PrefabErrorKind.Unsupported, pathOf(r, "useUnscaledTime"), "the asset has no unscaled time");
+function readMain(
+	ps: Place, hasRigidbody: boolean, ref main: MainModule,
+): Result<void, PrefabError> {
+	main.duration = try ps.number("lengthInSec");
+	main.loop = try ps.flag("looping");
+	main.prewarm = try ps.flag("prewarm");
+	main.playOnAwake = try ps.flag("playOnAwake");
+	main.startDelay = try ps.curve("startDelay");
+	main.simulationSpeed = try ps.number("simulationSpeed");
+	main.stopAction = (try ps.oneOf("stopAction", 4)) as StopAction;
+	main.cullingMode = (try ps.oneOf("cullingMode", 4)) as CullingMode;
+	main.ringBufferMode = (try ps.oneOf("ringBufferMode", 3)) as RingBufferMode;
+	main.ringBufferLoopRange = try ps.range("ringBufferLoopRange");
+	main.useAutoRandomSeed = try ps.flag("autoRandomSeed");
+	main.randomSeed = try ps.natural("randomSeed");
+	main.scalingMode = (try ps.oneOf("scalingMode", 3)) as ScalingMode;
+	if (try ps.flag("useUnscaledTime")) {
+		return Result.err(ps.unsupported("useUnscaledTime", "the asset has no unscaled time"));
 	}
 	// moveWithTransform holds ParticleSystemSimulationSpace: 0 Local, 1 World, 2 Custom.
-	const space: int32 = pick(r, ps, "moveWithTransform", 3);
-	if (space == 2) { fail(r, PrefabErrorKind.Unsupported, pathOf(r, "moveWithTransform"), "custom simulation space"); }
-	a.main.simulationSpace = spaceOf(space == 1);
-	const velocityMode: int32 = pick(r, ps, "emitterVelocityMode", 3);
-	if (velocityMode == 1 && r.hasRigidbody) {
-		fail(r, PrefabErrorKind.Unsupported, pathOf(r, "emitterVelocityMode"), "Rigidbody emitter velocity");
+	const space: int32 = try ps.oneOf("moveWithTransform", 3);
+	if (space == 2) {
+		return Result.err(ps.unsupported("moveWithTransform", "custom simulation space"));
 	}
-	a.main.emitterVelocityMode = velocityMode == 2 ? EmitterVelocityMode.Custom : EmitterVelocityMode.Transform;
-
-	const m: int32 = block(r, ps, "InitialModule");
-	a.main.startLifetime = minMaxCurve(r, m, "startLifetime");
-	a.main.startSpeed = minMaxCurve(r, m, "startSpeed");
-	a.main.startSize3D = flag(r, m, "size3D");
-	a.main.startSizeX = minMaxCurve(r, m, "startSize");
-	a.main.startSizeY = minMaxCurve(r, m, "startSizeY");
-	a.main.startSizeZ = minMaxCurve(r, m, "startSizeZ");
-	a.main.startRotation3D = flag(r, m, "rotation3D");
-	a.main.startRotationX = minMaxCurve(r, m, "startRotationX");
-	a.main.startRotationY = minMaxCurve(r, m, "startRotationY");
-	a.main.startRotationZ = minMaxCurve(r, m, "startRotation");
-	a.main.flipRotation = num(r, m, "randomizeRotationDirection");
-	a.main.startColor = minMaxGradient(r, m, "startColor");
-	a.main.gravitySource = pick(r, m, "gravitySource", 2) as GravitySource;
-	a.main.gravityModifier = minMaxCurve(r, m, "gravityModifier");
-	a.main.maxParticles = intOf(r, m, "maxNumParticles");
-	a.main.emitterVelocity = vec3Of(r, m, "customEmitterVelocity");
+	main.simulationSpace = spaceOf(space == 1);
+	const velocityMode: int32 = try ps.oneOf("emitterVelocityMode", 3);
+	if (velocityMode == 1 && hasRigidbody) {
+		return Result.err(ps.unsupported("emitterVelocityMode", "Rigidbody emitter velocity"));
+	}
+	main.emitterVelocityMode = velocityMode == 2
+		? EmitterVelocityMode.Custom
+		: EmitterVelocityMode.Transform;
+	return readInitial(try ps.field("InitialModule"), main);
 }
 
-function readEmission(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
-	const m: int32 = block(r, ps, "EmissionModule");
-	a.emission.enabled = flag(r, m, "enabled");
-	a.emission.rateOverTime = minMaxCurve(r, m, "rateOverTime");
-	a.emission.rateOverDistance = minMaxCurve(r, m, "rateOverDistance");
-	const list: int32 = seqOf(r, m, "m_Bursts");
-	let bursts: Vec<Burst> = [];
-	if (list >= 0) {
-		for (let i = 0; i < (r.nodes[list].kids.length as int32); i++) {
-			const item: int32 = r.nodes[list].kids[i];
-			const saved: string = enter(r, `m_Bursts[${i}]`);
-			bursts.push({
-				time: num(r, item, "time"), count: minMaxCurve(r, item, "countCurve"),
-				cycleCount: intOf(r, item, "cycleCount"), repeatInterval: num(r, item, "repeatInterval"),
-				probability: num(r, item, "probability"),
-			});
-			r.scope = saved;
-		}
+function readInitial(m: Place, ref main: MainModule): Result<void, PrefabError> {
+	main.startLifetime = try m.curve("startLifetime");
+	main.startSpeed = try m.curve("startSpeed");
+	main.startSize3D = try m.flag("size3D");
+	main.startSizeX = try m.curve("startSize");
+	main.startSizeY = try m.curve("startSizeY");
+	main.startSizeZ = try m.curve("startSizeZ");
+	main.startRotation3D = try m.flag("rotation3D");
+	main.startRotationX = try m.curve("startRotationX");
+	main.startRotationY = try m.curve("startRotationY");
+	main.startRotationZ = try m.curve("startRotation");
+	main.flipRotation = try m.number("randomizeRotationDirection");
+	main.startColor = try m.gradient("startColor");
+	main.gravitySource = (try m.oneOf("gravitySource", 2)) as GravitySource;
+	main.gravityModifier = try m.curve("gravityModifier");
+	main.maxParticles = try m.integer("maxNumParticles");
+	main.emitterVelocity = try m.vector("customEmitterVelocity");
+	return Result.ok(null);
+}
+
+function readEmission(m: Place, ref emission: EmissionModule): Result<void, PrefabError> {
+	emission.enabled = try m.flag("enabled");
+	emission.rateOverTime = try m.curve("rateOverTime");
+	emission.rateOverDistance = try m.curve("rateOverDistance");
+	emission.bursts = [];
+	for (const item of try m.items("m_Bursts")) {
+		emission.bursts.push({
+			time: try item.number("time"),
+			count: try item.curve("countCurve"),
+			cycleCount: try item.integer("cycleCount"),
+			repeatInterval: try item.number("repeatInterval"),
+			probability: try item.number("probability"),
+		});
 	}
-	a.emission.bursts = bursts;
+	return Result.ok(null);
 }
 
 // Unity's shape numbering; the shell variants (1, 3, 7, 9, 11) are the base shape at thickness 0.
@@ -673,499 +797,460 @@ function shapeTypeOf(v: int32): ShapeType {
 	};
 }
 
-function readShape(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
-	const m: int32 = block(r, ps, "ShapeModule");
-	a.shape.enabled = flag(r, m, "enabled");
-	const unityType: int32 = pick(r, m, "type", 21);
-	a.shape.shapeType = shapeTypeOf(unityType);
-	a.shape.radiusThickness = num(r, m, "radiusThickness");
-	if (unityType == 1 || unityType == 3 || unityType == 7 || unityType == 9 || unityType == 11) {
-		a.shape.radiusThickness = 0.0;
-	}
-	a.shape.angle = num(r, m, "angle");
-	a.shape.length = num(r, m, "length");
-	a.shape.boxThickness = vec3Of(r, m, "boxThickness");
-	a.shape.donutRadius = num(r, m, "donutRadius");
-	a.shape.meshShapeType = pick(r, m, "placementMode", 3) as MeshShapeType;
-	a.shape.normalOffset = num(r, m, "m_MeshNormalOffset");
-	a.shape.position = vec3Of(r, m, "m_Position");
-	a.shape.rotation = vec3Of(r, m, "m_Rotation");
-	a.shape.scale = vec3Of(r, m, "m_Scale");
-	a.shape.alignToDirection = flag(r, m, "alignToDirection");
-	a.shape.randomDirectionAmount = num(r, m, "randomDirectionAmount");
-	a.shape.sphericalDirectionAmount = num(r, m, "sphericalDirectionAmount");
-	a.shape.randomPositionAmount = num(r, m, "randomPositionAmount");
-	if (refOf(r, m, "m_Texture") != "0") {
-		fail(r, PrefabErrorKind.Unsupported, pathOf(r, "m_Texture"), "shape texture tint and clip");
-	}
-	const radius: int32 = field(r, m, "radius");
-	let saved: string = enter(r, "radius");
-	a.shape.radius = num(r, radius, "value");
-	a.shape.radiusMode = pick(r, radius, "mode", 4) as ShapeMultiModeValue;
-	a.shape.radiusSpread = num(r, radius, "spread");
-	a.shape.radiusSpeed = minMaxCurve(r, radius, "speed");
-	r.scope = saved;
-	const arc: int32 = field(r, m, "arc");
-	saved = enter(r, "arc");
-	a.shape.arc = num(r, arc, "value");
-	a.shape.arcMode = pick(r, arc, "mode", 4) as ShapeMultiModeValue;
-	a.shape.arcSpread = num(r, arc, "spread");
-	a.shape.arcSpeed = minMaxCurve(r, arc, "speed");
-	r.scope = saved;
-}
-
-function readVelocity(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
-	let m: int32 = block(r, ps, "VelocityModule");
-	a.velocityOverLifetime.enabled = flag(r, m, "enabled");
-	a.velocityOverLifetime.x = minMaxCurve(r, m, "x");
-	a.velocityOverLifetime.y = minMaxCurve(r, m, "y");
-	a.velocityOverLifetime.z = minMaxCurve(r, m, "z");
-	a.velocityOverLifetime.space = spaceOf(flag(r, m, "inWorldSpace"));
-	a.velocityOverLifetime.orbitalX = minMaxCurve(r, m, "orbitalX");
-	a.velocityOverLifetime.orbitalY = minMaxCurve(r, m, "orbitalY");
-	a.velocityOverLifetime.orbitalZ = minMaxCurve(r, m, "orbitalZ");
-	a.velocityOverLifetime.orbitalOffsetX = minMaxCurve(r, m, "orbitalOffsetX");
-	a.velocityOverLifetime.orbitalOffsetY = minMaxCurve(r, m, "orbitalOffsetY");
-	a.velocityOverLifetime.orbitalOffsetZ = minMaxCurve(r, m, "orbitalOffsetZ");
-	a.velocityOverLifetime.radial = minMaxCurve(r, m, "radial");
-	a.velocityOverLifetime.speedModifier = minMaxCurve(r, m, "speedModifier");
-
-	m = block(r, ps, "ClampVelocityModule");
-	a.limitVelocityOverLifetime.enabled = flag(r, m, "enabled");
-	a.limitVelocityOverLifetime.separateAxes = flag(r, m, "separateAxis");
-	a.limitVelocityOverLifetime.limit = minMaxCurve(r, m, "magnitude");
-	a.limitVelocityOverLifetime.limitX = minMaxCurve(r, m, "x");
-	a.limitVelocityOverLifetime.limitY = minMaxCurve(r, m, "y");
-	a.limitVelocityOverLifetime.limitZ = minMaxCurve(r, m, "z");
-	a.limitVelocityOverLifetime.space = spaceOf(flag(r, m, "inWorldSpace"));
-	a.limitVelocityOverLifetime.dampen = num(r, m, "dampen");
-	a.limitVelocityOverLifetime.drag = minMaxCurve(r, m, "drag");
-	a.limitVelocityOverLifetime.multiplyDragByParticleSize = flag(r, m, "multiplyDragByParticleSize");
-	a.limitVelocityOverLifetime.multiplyDragByParticleVelocity = flag(r, m, "multiplyDragByParticleVelocity");
-
-	m = block(r, ps, "InheritVelocityModule");
-	a.inheritVelocity.enabled = flag(r, m, "enabled");
-	a.inheritVelocity.mode = pick(r, m, "m_Mode", 2) as InheritVelocityMode;
-	a.inheritVelocity.curve = minMaxCurve(r, m, "m_Curve");
-
-	m = block(r, ps, "LifetimeByEmitterSpeedModule");
-	a.lifetimeByEmitterSpeed.enabled = flag(r, m, "enabled");
-	a.lifetimeByEmitterSpeed.curve = minMaxCurve(r, m, "m_Curve");
-	a.lifetimeByEmitterSpeed.range = rangeOf(r, m, "m_Range");
-
-	m = block(r, ps, "ForceModule");
-	a.forceOverLifetime.enabled = flag(r, m, "enabled");
-	a.forceOverLifetime.x = minMaxCurve(r, m, "x");
-	a.forceOverLifetime.y = minMaxCurve(r, m, "y");
-	a.forceOverLifetime.z = minMaxCurve(r, m, "z");
-	a.forceOverLifetime.space = spaceOf(flag(r, m, "inWorldSpace"));
-	a.forceOverLifetime.randomized = flag(r, m, "randomizePerFrame");
-
-	m = block(r, ps, "ExternalForcesModule");
-	a.externalForces.enabled = flag(r, m, "enabled");
-	a.externalForces.multiplier = minMaxCurve(r, m, "multiplierCurve");
-	if (pick(r, m, "influenceFilter", 3) != 0) {
-		fail(r, PrefabErrorKind.Unsupported, pathOf(r, "influenceFilter"), "force field lists are references");
-	}
-	const mask: int32 = field(r, m, "influenceMask");
-	const saved: string = enter(r, "influenceMask");
-	a.externalForces.influenceMask = uintOf(r, mask, "m_Bits");
-	r.scope = saved;
-}
-
-function readAppearance(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
-	let m: int32 = block(r, ps, "ColorModule");
-	a.colorOverLifetime.enabled = flag(r, m, "enabled");
-	a.colorOverLifetime.color = minMaxGradient(r, m, "gradient");
-
-	m = block(r, ps, "ColorBySpeedModule");
-	a.colorBySpeed.enabled = flag(r, m, "enabled");
-	a.colorBySpeed.color = minMaxGradient(r, m, "gradient");
-	a.colorBySpeed.range = rangeOf(r, m, "range");
-
-	m = block(r, ps, "SizeModule");
-	a.sizeOverLifetime.enabled = flag(r, m, "enabled");
-	a.sizeOverLifetime.separateAxes = flag(r, m, "separateAxes");
-	a.sizeOverLifetime.x = minMaxCurve(r, m, "curve");
-	a.sizeOverLifetime.y = minMaxCurve(r, m, "y");
-	a.sizeOverLifetime.z = minMaxCurve(r, m, "z");
-
-	m = block(r, ps, "SizeBySpeedModule");
-	a.sizeBySpeed.enabled = flag(r, m, "enabled");
-	a.sizeBySpeed.separateAxes = flag(r, m, "separateAxes");
-	a.sizeBySpeed.x = minMaxCurve(r, m, "curve");
-	a.sizeBySpeed.y = minMaxCurve(r, m, "y");
-	a.sizeBySpeed.z = minMaxCurve(r, m, "z");
-	a.sizeBySpeed.range = rangeOf(r, m, "range");
-
-	// Radians per second in the file and in the asset.
-	m = block(r, ps, "RotationModule");
-	a.rotationOverLifetime.enabled = flag(r, m, "enabled");
-	a.rotationOverLifetime.separateAxes = flag(r, m, "separateAxes");
-	a.rotationOverLifetime.x = minMaxCurve(r, m, "x");
-	a.rotationOverLifetime.y = minMaxCurve(r, m, "y");
-	a.rotationOverLifetime.z = minMaxCurve(r, m, "curve");
-
-	m = block(r, ps, "RotationBySpeedModule");
-	a.rotationBySpeed.enabled = flag(r, m, "enabled");
-	a.rotationBySpeed.separateAxes = flag(r, m, "separateAxes");
-	a.rotationBySpeed.x = minMaxCurve(r, m, "x");
-	a.rotationBySpeed.y = minMaxCurve(r, m, "y");
-	a.rotationBySpeed.z = minMaxCurve(r, m, "curve");
-	a.rotationBySpeed.range = rangeOf(r, m, "range");
-
-	m = block(r, ps, "NoiseModule");
-	a.noise.enabled = flag(r, m, "enabled");
-	a.noise.separateAxes = flag(r, m, "separateAxes");
-	a.noise.strengthX = minMaxCurve(r, m, "strength");
-	a.noise.strengthY = minMaxCurve(r, m, "strengthY");
-	a.noise.strengthZ = minMaxCurve(r, m, "strengthZ");
-	a.noise.frequency = num(r, m, "frequency");
-	a.noise.scrollSpeed = minMaxCurve(r, m, "scrollSpeed");
-	a.noise.damping = flag(r, m, "damping");
-	a.noise.octaveCount = intOf(r, m, "octaves");
-	a.noise.octaveMultiplier = num(r, m, "octaveMultiplier");
-	a.noise.octaveScale = num(r, m, "octaveScale");
-	a.noise.quality = pick(r, m, "quality", 3) as NoiseQuality;
-	a.noise.remapEnabled = flag(r, m, "remapEnabled");
-	a.noise.remapX = minMaxCurve(r, m, "remap");
-	a.noise.remapY = minMaxCurve(r, m, "remapY");
-	a.noise.remapZ = minMaxCurve(r, m, "remapZ");
-	a.noise.positionAmount = minMaxCurve(r, m, "positionAmount");
-	a.noise.rotationAmount = minMaxCurve(r, m, "rotationAmount");
-	a.noise.sizeAmount = minMaxCurve(r, m, "sizeAmount");
-
-	m = block(r, ps, "UVModule");
-	a.textureSheetAnimation.enabled = flag(r, m, "enabled");
-	a.textureSheetAnimation.mode = pick(r, m, "mode", 2) as TextureSheetMode;
-	a.textureSheetAnimation.numTilesX = intOf(r, m, "tilesX");
-	a.textureSheetAnimation.numTilesY = intOf(r, m, "tilesY");
-	a.textureSheetAnimation.animation = pick(r, m, "animationType", 2) as TextureSheetAnimationType;
-	const rowMode: int32 = pick(r, m, "rowMode", 3);
-	if (rowMode == 2) { fail(r, PrefabErrorKind.Unsupported, pathOf(r, "rowMode"), "mesh index rows"); }
-	a.textureSheetAnimation.rowMode = rowMode == 1 ? TextureSheetRowMode.Random : TextureSheetRowMode.Custom;
-	a.textureSheetAnimation.rowIndex = intOf(r, m, "rowIndex");
-	a.textureSheetAnimation.timeMode = pick(r, m, "timeMode", 3) as TextureSheetTimeMode;
-	a.textureSheetAnimation.frameOverTime = minMaxCurve(r, m, "frameOverTime");
-	a.textureSheetAnimation.startFrame = minMaxCurve(r, m, "startFrame");
-	a.textureSheetAnimation.fps = num(r, m, "fps");
-	a.textureSheetAnimation.speedRange = rangeOf(r, m, "speedRange");
-	a.textureSheetAnimation.cycleCount = intOf(r, m, "cycles");
-	a.textureSheetAnimation.flipU = num(r, m, "flipU");
-	a.textureSheetAnimation.flipV = num(r, m, "flipV");
-	const sprites: int32 = seqOf(r, m, "sprites");
-	if (sprites >= 0) { a.textureSheetAnimation.spriteCount = r.nodes[sprites].kids.length as int32; }
-}
-
-// A Light component's colour for the Lights module, or white when the module names none.
-function lightColor(ref r: Reader, m: int32): ParticleColor {
-	const id: string = refOf(r, m, "light");
-	if (id == "0" || r.failed) { return WHITE; }
-	const d: int32 = docOf(r, id);
-	if (d < 0 || r.docs[d].classId != LIGHT) {
-		fail(r, PrefabErrorKind.BadReference, pathOf(r, "light"), id);
-		return WHITE;
-	}
-	return colorOf(r, r.docs[d].body, "m_Color");
-}
-
-function readLightsTrailsData(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
-	let m: int32 = block(r, ps, "LightsModule");
-	a.lights.enabled = flag(r, m, "enabled");
-	a.lights.ratio = num(r, m, "ratio");
-	a.lights.useRandomDistribution = flag(r, m, "randomDistribution");
-	a.lights.useParticleColor = flag(r, m, "color");
-	a.lights.sizeAffectsRange = flag(r, m, "range");
-	a.lights.alphaAffectsIntensity = flag(r, m, "intensity");
-	a.lights.range = minMaxCurve(r, m, "rangeCurve");
-	a.lights.intensity = minMaxCurve(r, m, "intensityCurve");
-	a.lights.maxLights = intOf(r, m, "maxLights");
-	a.lights.color = lightColor(r, m);
-
-	m = block(r, ps, "TrailModule");
-	a.trails.enabled = flag(r, m, "enabled");
-	a.trails.mode = pick(r, m, "mode", 2) as TrailMode;
-	a.trails.ratio = num(r, m, "ratio");
-	a.trails.lifetime = minMaxCurve(r, m, "lifetime");
-	a.trails.minVertexDistance = num(r, m, "minVertexDistance");
-	a.trails.textureMode = pick(r, m, "textureMode", 5) as TrailTextureMode;
-	const scale: int32 = field(r, m, "textureScale");
-	const saved: string = enter(r, "textureScale");
-	a.trails.textureScale = vec3(num(r, scale, "x"), num(r, scale, "y"), 0.0);
-	r.scope = saved;
-	a.trails.worldSpace = flag(r, m, "worldSpace");
-	a.trails.dieWithParticles = flag(r, m, "dieWithParticles");
-	a.trails.sizeAffectsWidth = flag(r, m, "sizeAffectsWidth");
-	a.trails.sizeAffectsLifetime = flag(r, m, "sizeAffectsLifetime");
-	a.trails.inheritParticleColor = flag(r, m, "inheritParticleColor");
-	a.trails.colorOverLifetime = minMaxGradient(r, m, "colorOverLifetime");
-	a.trails.widthOverTrail = minMaxCurve(r, m, "widthOverTrail");
-	a.trails.colorOverTrail = minMaxGradient(r, m, "colorOverTrail");
-	a.trails.ribbonCount = intOf(r, m, "ribbonCount");
-	a.trails.splitSubEmitterRibbons = flag(r, m, "splitSubEmitterRibbons");
-	a.trails.attachRibbonsToTransform = flag(r, m, "attachRibbonsToTransform");
-
-	m = block(r, ps, "CustomDataModule");
-	a.customData.enabled = flag(r, m, "enabled");
-	a.customData.first = customStream(r, m, 0);
-	a.customData.second = customStream(r, m, 1);
-}
-
-function customStream(ref r: Reader, m: int32, i: int32): CustomDataStream {
-	return {
-		mode: pick(r, m, `mode${i}`, 3) as CustomDataMode,
-		vectorComponentCount: intOf(r, m, `vectorComponentCount${i}`),
-		x: minMaxCurve(r, m, `vector${i}_0`), y: minMaxCurve(r, m, `vector${i}_1`),
-		z: minMaxCurve(r, m, `vector${i}_2`), w: minMaxCurve(r, m, `vector${i}_3`),
-		color: minMaxGradient(r, m, `color${i}`),
+function isShell(v: int32): boolean {
+	return match (v) {
+		1 | 3 | 7 | 9 | 11 => true,
+		_ => false,
 	};
 }
 
-// ---- hierarchy ----
-
-function rotate(q: Vec3, w: float32, v: Vec3): Vec3 {
-	const t: Vec3 = vec3(
-		2.0 * (q.y * v.z - q.z * v.y), 2.0 * (q.z * v.x - q.x * v.z), 2.0 * (q.x * v.y - q.y * v.x));
-	return vec3(
-		v.x + w * t.x + (q.y * t.z - q.z * t.y),
-		v.y + w * t.y + (q.z * t.x - q.x * t.z),
-		v.z + w * t.z + (q.x * t.y - q.y * t.x));
+function readShape(m: Place, ref shape: ShapeModule): Result<void, PrefabError> {
+	shape.enabled = try m.flag("enabled");
+	const unityType: int32 = try m.oneOf("type", 21);
+	shape.shapeType = shapeTypeOf(unityType);
+	const thickness: float32 = try m.number("radiusThickness");
+	shape.radiusThickness = isShell(unityType) ? 0.0 : thickness;
+	shape.angle = try m.number("angle");
+	shape.length = try m.number("length");
+	shape.boxThickness = try m.vector("boxThickness");
+	shape.donutRadius = try m.number("donutRadius");
+	shape.meshShapeType = (try m.oneOf("placementMode", 3)) as MeshShapeType;
+	shape.normalOffset = try m.number("m_MeshNormalOffset");
+	shape.position = try m.vector("m_Position");
+	shape.rotation = try m.vector("m_Rotation");
+	shape.scale = try m.vector("m_Scale");
+	shape.alignToDirection = try m.flag("alignToDirection");
+	shape.randomDirectionAmount = try m.number("randomDirectionAmount");
+	shape.sphericalDirectionAmount = try m.number("sphericalDirectionAmount");
+	shape.randomPositionAmount = try m.number("randomPositionAmount");
+	if ((try m.reference("m_Texture")) != "0") {
+		return Result.err(m.unsupported("m_Texture", "shape texture tint and clip"));
+	}
+	const radius: Place = try m.field("radius");
+	shape.radius = try radius.number("value");
+	shape.radiusMode = (try radius.oneOf("mode", 4)) as ShapeMultiModeValue;
+	shape.radiusSpread = try radius.number("spread");
+	shape.radiusSpeed = try radius.curve("speed");
+	const arc: Place = try m.field("arc");
+	shape.arc = try arc.number("value");
+	shape.arcMode = (try arc.oneOf("mode", 4)) as ShapeMultiModeValue;
+	shape.arcSpread = try arc.number("spread");
+	shape.arcSpeed = try arc.curve("speed");
+	return Result.ok(null);
 }
 
-// The document of class `classId` among the components of document `d`'s GameObject, or -1.
-function componentOf(ref r: Reader, d: int32, classId: int32): int32 {
-	const object: int32 = docOf(r, refOf(r, r.docs[d].body, "m_GameObject"));
-	if (object < 0) { return -1; }
-	const list: int32 = seqOf(r, r.docs[object].body, "m_Component");
-	if (list < 0) { return -1; }
-	for (let i = 0; i < (r.nodes[list].kids.length as int32); i++) {
-		const c: int32 = docOf(r, refOf(r, r.nodes[list].kids[i], "component"));
-		if (c >= 0 && r.docs[c].classId == classId) { return c; }
-	}
-	return -1;
+function readVelocity(
+	m: Place, ref velocity: VelocityOverLifetimeModule,
+): Result<void, PrefabError> {
+	velocity.enabled = try m.flag("enabled");
+	velocity.x = try m.curve("x");
+	velocity.y = try m.curve("y");
+	velocity.z = try m.curve("z");
+	velocity.space = spaceOf(try m.flag("inWorldSpace"));
+	velocity.orbitalX = try m.curve("orbitalX");
+	velocity.orbitalY = try m.curve("orbitalY");
+	velocity.orbitalZ = try m.curve("orbitalZ");
+	velocity.orbitalOffsetX = try m.curve("orbitalOffsetX");
+	velocity.orbitalOffsetY = try m.curve("orbitalOffsetY");
+	velocity.orbitalOffsetZ = try m.curve("orbitalOffsetZ");
+	velocity.radial = try m.curve("radial");
+	velocity.speedModifier = try m.curve("speedModifier");
+	return Result.ok(null);
 }
 
-// A collision plane from a Transform document: its world position and its up axis, with the
-// prefab root at the origin.
-function planeOf(ref r: Reader, transform: int32): CollisionPlane {
-	let t: int32 = transform;
-	let point: Vec3 = vec3(0.0, 0.0, 0.0);
-	let normal: Vec3 = vec3(0.0, 1.0, 0.0);
-	let first: boolean = true;
-	for (let depth = 0; t >= 0 && depth < MAX_DEPTH; depth++) {
-		const body: int32 = r.docs[t].body;
-		const rot: int32 = field(r, body, "m_LocalRotation");
-		const q: Vec3 = vec3(num(r, rot, "x"), num(r, rot, "y"), num(r, rot, "z"));
-		const w: float32 = num(r, rot, "w");
-		const pos: Vec3 = vec3Of(r, body, "m_LocalPosition");
-		const scale: Vec3 = vec3Of(r, body, "m_LocalScale");
-		if (first) {
-			point = pos;
-			first = false;
-		} else {
-			const scaled: Vec3 = vec3(point.x * scale.x, point.y * scale.y, point.z * scale.z);
-			const turned: Vec3 = rotate(q, w, scaled);
-			point = vec3(pos.x + turned.x, pos.y + turned.y, pos.z + turned.z);
-		}
-		normal = rotate(q, w, normal);
-		const father: string = refOf(r, body, "m_Father");
-		t = father == "0" ? -1 : docOf(r, father);
-		if (r.failed) { break; }
-	}
-	return { point: point, normal: normal };
+function readLimitVelocity(
+	m: Place, ref limit: LimitVelocityOverLifetimeModule,
+): Result<void, PrefabError> {
+	limit.enabled = try m.flag("enabled");
+	limit.separateAxes = try m.flag("separateAxis");
+	limit.limit = try m.curve("magnitude");
+	limit.limitX = try m.curve("x");
+	limit.limitY = try m.curve("y");
+	limit.limitZ = try m.curve("z");
+	limit.space = spaceOf(try m.flag("inWorldSpace"));
+	limit.dampen = try m.number("dampen");
+	limit.drag = try m.curve("drag");
+	limit.multiplyDragByParticleSize = try m.flag("multiplyDragByParticleSize");
+	limit.multiplyDragByParticleVelocity = try m.flag("multiplyDragByParticleVelocity");
+	return Result.ok(null);
 }
 
-function readCollision(ref r: Reader, ps: int32, ref a: ParticleSystemAsset): void {
-	let m: int32 = block(r, ps, "CollisionModule");
-	a.collision.enabled = flag(r, m, "enabled");
-	a.collision.collisionType = pick(r, m, "type", 2) as CollisionType;
-	a.collision.mode = pick(r, m, "collisionMode", 2) as CollisionMode;
-	a.collision.dampen = minMaxCurve(r, m, "m_Dampen");
-	a.collision.bounce = minMaxCurve(r, m, "m_Bounce");
-	a.collision.lifetimeLoss = minMaxCurve(r, m, "m_EnergyLossOnCollision");
-	a.collision.minKillSpeed = num(r, m, "minKillSpeed");
-	a.collision.maxKillSpeed = num(r, m, "maxKillSpeed");
-	a.collision.radiusScale = num(r, m, "radiusScale");
-	a.collision.sendCollisionMessages = flag(r, m, "collisionMessages");
-	const mask: int32 = field(r, m, "collidesWith");
-	let saved: string = enter(r, "collidesWith");
-	a.collision.collidesWith = uintOf(r, mask, "m_Bits");
-	r.scope = saved;
-	const list: int32 = seqOf(r, m, "m_Planes");
-	let planes: Vec<CollisionPlane> = [];
-	if (list >= 0) {
-		for (let i = 0; i < (r.nodes[list].kids.length as int32); i++) {
-			saved = enter(r, `m_Planes[${i}]`);
-			const id: string = scalarOf(r, r.nodes[list].kids[i], "fileID");
-			if (id != "0" && !r.failed) {
-				const t: int32 = docOf(r, id);
-				if (t < 0 || (r.docs[t].classId != TRANSFORM && r.docs[t].classId != RECT_TRANSFORM)) {
-					fail(r, PrefabErrorKind.BadReference, r.scope, id);
-				} else {
-					planes.push(planeOf(r, t));
-				}
-			}
-			r.scope = saved;
-		}
-	}
-	a.collision.planes = planes;
-
-	m = block(r, ps, "TriggerModule");
-	a.trigger.enabled = flag(r, m, "enabled");
-	a.trigger.inside = pick(r, m, "inside", 3) as TriggerAction;
-	a.trigger.outside = pick(r, m, "outside", 3) as TriggerAction;
-	a.trigger.enter = pick(r, m, "enter", 3) as TriggerAction;
-	a.trigger.exit = pick(r, m, "exit", 3) as TriggerAction;
-	a.trigger.radiusScale = num(r, m, "radiusScale");
-	const primitives: int32 = seqOf(r, m, "primitives");
-	if (primitives >= 0) {
-		for (let i = 0; i < (r.nodes[primitives].kids.length as int32); i++) {
-			saved = enter(r, `primitives[${i}]`);
-			if (scalarOf(r, r.nodes[primitives].kids[i], "fileID") != "0") {
-				fail(r, PrefabErrorKind.Unsupported, r.scope, "trigger colliders are scene references");
-			}
-			r.scope = saved;
-		}
-	}
+function readInheritVelocity(
+	m: Place, ref inherit: InheritVelocityModule,
+): Result<void, PrefabError> {
+	inherit.enabled = try m.flag("enabled");
+	inherit.mode = (try m.oneOf("m_Mode", 2)) as InheritVelocityMode;
+	inherit.curve = try m.curve("m_Curve");
+	return Result.ok(null);
 }
 
-function readSubEmitters(ref r: Reader, ps: int32, index: int32, ref a: ParticleSystemAsset): void {
-	const m: int32 = block(r, ps, "SubModule");
-	a.subEmitters.enabled = flag(r, m, "enabled");
-	const list: int32 = seqOf(r, m, "subEmitters");
-	let entries: Vec<SubEmitter> = [];
-	if (list >= 0 && a.subEmitters.enabled) {
-		for (let i = 0; i < (r.nodes[list].kids.length as int32); i++) {
-			const item: int32 = r.nodes[list].kids[i];
-			const saved: string = enter(r, `subEmitters[${i}]`);
-			const id: string = refOf(r, item, "emitter");
-			const kind: int32 = pick(r, item, "type", 5);
-			const bits: int32 = intOf(r, item, "properties");
-			const probability: float32 = num(r, item, "emitProbability");
-			if (bits < 0 || bits > 31) { fail(r, PrefabErrorKind.BadEnum, pathOf(r, "properties"), bits.toString()); }
-			if (id != "0" && !r.failed) {
-				let child: int32 = -1;
-				for (let s = 0; s < (r.psIds.length as int32); s++) {
-					if (r.psIds[s] == id) { child = s; }
-				}
-				if (child < 0) {
-					fail(r, PrefabErrorKind.BadReference, pathOf(r, "emitter"), id);
-				} else if (child <= index) {
-					fail(r, PrefabErrorKind.SubEmitterOrder, pathOf(r, "emitter"), `child ${child} is not after parent ${index}`);
-				} else {
-					entries.push({
-						system: child, subEmitterType: kind as SubEmitterType,
-						properties: (bits as uint8) as BitSet<SubEmitterProperty>, emitProbability: probability,
-					});
-				}
-			}
-			r.scope = saved;
-		}
-	}
-	a.subEmitters.subEmitters = entries;
+function readLifetimeBySpeed(
+	m: Place, ref lifetime: LifetimeByEmitterSpeedModule,
+): Result<void, PrefabError> {
+	lifetime.enabled = try m.flag("enabled");
+	lifetime.curve = try m.curve("m_Curve");
+	lifetime.range = try m.range("m_Range");
+	return Result.ok(null);
 }
 
-function readRenderer(ref r: Reader, renderer: int32, ref a: ParticleSystemAsset): void {
-	if (renderer < 0) {
-		a.renderer.renderMode = RenderMode.None;
-		return;
-	}
-	const m: int32 = renderer;
-	r.scope = r.systemScope + ".ParticleSystemRenderer";
-	const enabled: boolean = flag(r, m, "m_Enabled");
-	a.renderer.renderMode = pick(r, m, "m_RenderMode", 6) as RenderMode;
-	if (!enabled) { a.renderer.renderMode = RenderMode.None; }
-	a.renderer.alignment = pick(r, m, "m_RenderAlignment", 5) as RenderAlignment;
-	a.renderer.sortMode = pick(r, m, "m_SortMode", 7) as ParticleSortMode;
-	a.renderer.sortingFudge = num(r, m, "m_SortingFudge");
-	a.renderer.sortingOrder = intOf(r, m, "m_SortingOrder");
-	a.renderer.minParticleSize = num(r, m, "m_MinParticleSize");
-	a.renderer.maxParticleSize = num(r, m, "m_MaxParticleSize");
-	a.renderer.lengthScale = num(r, m, "m_LengthScale");
-	a.renderer.velocityScale = num(r, m, "m_VelocityScale");
-	a.renderer.cameraVelocityScale = num(r, m, "m_CameraVelocityScale");
-	a.renderer.normalDirection = num(r, m, "m_NormalDirection");
-	a.renderer.pivot = vec3Of(r, m, "m_Pivot");
-	a.renderer.flip = vec3Of(r, m, "m_Flip");
-	a.renderer.allowRoll = flag(r, m, "m_AllowRoll");
-	a.renderer.freeformStretching = flag(r, m, "m_FreeformStretching");
-	a.renderer.rotateWithStretchDirection = flag(r, m, "m_RotateWithStretchDirection");
+function readForce(m: Place, ref force: ForceOverLifetimeModule): Result<void, PrefabError> {
+	force.enabled = try m.flag("enabled");
+	force.x = try m.curve("x");
+	force.y = try m.curve("y");
+	force.z = try m.curve("z");
+	force.space = spaceOf(try m.flag("inWorldSpace"));
+	force.randomized = try m.flag("randomizePerFrame");
+	return Result.ok(null);
 }
 
-// Depth-first from a transform: the particle systems on its GameObject, then its children's.
-function collect(ref r: Reader, transform: int32, depth: int32, ref order: Vec<int32>): void {
-	if (depth > MAX_DEPTH) {
-		fail(r, PrefabErrorKind.Syntax, "hierarchy", "transform hierarchy deeper than " + MAX_DEPTH.toString());
-		return;
+function readExternalForces(
+	m: Place, ref external: ExternalForcesModule,
+): Result<void, PrefabError> {
+	external.enabled = try m.flag("enabled");
+	external.multiplier = try m.curve("multiplierCurve");
+	if ((try m.oneOf("influenceFilter", 3)) != 0) {
+		return Result.err(m.unsupported("influenceFilter", "force field lists are references"));
 	}
-	const body: int32 = r.docs[transform].body;
-	const system: int32 = componentOf(r, transform, PARTICLE_SYSTEM);
-	if (system >= 0) { order.push(system); }
-	const children: int32 = seqOf(r, body, "m_Children");
-	if (children < 0) { return; }
-	for (let i = 0; i < (r.nodes[children].kids.length as int32); i++) {
-		const child: int32 = docOf(r, scalarOf(r, r.nodes[children].kids[i], "fileID"));
-		if (child < 0) {
-			fail(r, PrefabErrorKind.BadReference, "hierarchy", "a child transform is not in the prefab");
-			return;
-		}
-		collect(r, child, depth + 1, order);
-	}
+	external.influenceMask = try m.layerMask("influenceMask");
+	return Result.ok(null);
 }
 
-function assemble(ref r: Reader): ParticleEffect {
-	let systems: Vec<ParticleSystemAsset> = [];
-	let order: Vec<int32> = [];
-	for (let d = 0; d < (r.docs.length as int32); d++) {
-		const classId: int32 = r.docs[d].classId;
-		if (classId == PREFAB_INSTANCE) {
-			fail(r, PrefabErrorKind.Unsupported, "PrefabInstance", "a nested or variant prefab has overrides to resolve");
+function readColor(m: Place, ref color: ColorOverLifetimeModule): Result<void, PrefabError> {
+	color.enabled = try m.flag("enabled");
+	color.color = try m.gradient("gradient");
+	return Result.ok(null);
+}
+
+function readColorBySpeed(m: Place, ref color: ColorBySpeedModule): Result<void, PrefabError> {
+	color.enabled = try m.flag("enabled");
+	color.color = try m.gradient("gradient");
+	color.range = try m.range("range");
+	return Result.ok(null);
+}
+
+function readSize(m: Place, ref size: SizeOverLifetimeModule): Result<void, PrefabError> {
+	size.enabled = try m.flag("enabled");
+	size.separateAxes = try m.flag("separateAxes");
+	size.x = try m.curve("curve");
+	size.y = try m.curve("y");
+	size.z = try m.curve("z");
+	return Result.ok(null);
+}
+
+function readSizeBySpeed(m: Place, ref size: SizeBySpeedModule): Result<void, PrefabError> {
+	size.enabled = try m.flag("enabled");
+	size.separateAxes = try m.flag("separateAxes");
+	size.x = try m.curve("curve");
+	size.y = try m.curve("y");
+	size.z = try m.curve("z");
+	size.range = try m.range("range");
+	return Result.ok(null);
+}
+
+// Radians per second in the file and in the asset.
+function readRotation(
+	m: Place, ref rotation: RotationOverLifetimeModule,
+): Result<void, PrefabError> {
+	rotation.enabled = try m.flag("enabled");
+	rotation.separateAxes = try m.flag("separateAxes");
+	rotation.x = try m.curve("x");
+	rotation.y = try m.curve("y");
+	rotation.z = try m.curve("curve");
+	return Result.ok(null);
+}
+
+function readRotationBySpeed(
+	m: Place, ref rotation: RotationBySpeedModule,
+): Result<void, PrefabError> {
+	rotation.enabled = try m.flag("enabled");
+	rotation.separateAxes = try m.flag("separateAxes");
+	rotation.x = try m.curve("x");
+	rotation.y = try m.curve("y");
+	rotation.z = try m.curve("curve");
+	rotation.range = try m.range("range");
+	return Result.ok(null);
+}
+
+function readNoise(m: Place, ref noise: NoiseModule): Result<void, PrefabError> {
+	noise.enabled = try m.flag("enabled");
+	noise.separateAxes = try m.flag("separateAxes");
+	noise.strengthX = try m.curve("strength");
+	noise.strengthY = try m.curve("strengthY");
+	noise.strengthZ = try m.curve("strengthZ");
+	noise.frequency = try m.number("frequency");
+	noise.scrollSpeed = try m.curve("scrollSpeed");
+	noise.damping = try m.flag("damping");
+	noise.octaveCount = try m.integer("octaves");
+	noise.octaveMultiplier = try m.number("octaveMultiplier");
+	noise.octaveScale = try m.number("octaveScale");
+	noise.quality = (try m.oneOf("quality", 3)) as NoiseQuality;
+	noise.remapEnabled = try m.flag("remapEnabled");
+	noise.remapX = try m.curve("remap");
+	noise.remapY = try m.curve("remapY");
+	noise.remapZ = try m.curve("remapZ");
+	noise.positionAmount = try m.curve("positionAmount");
+	noise.rotationAmount = try m.curve("rotationAmount");
+	noise.sizeAmount = try m.curve("sizeAmount");
+	return Result.ok(null);
+}
+
+function readTextureSheet(
+	m: Place, ref sheet: TextureSheetAnimationModule,
+): Result<void, PrefabError> {
+	sheet.enabled = try m.flag("enabled");
+	sheet.mode = (try m.oneOf("mode", 2)) as TextureSheetMode;
+	sheet.numTilesX = try m.integer("tilesX");
+	sheet.numTilesY = try m.integer("tilesY");
+	sheet.animation = (try m.oneOf("animationType", 2)) as TextureSheetAnimationType;
+	const rowMode: int32 = try m.oneOf("rowMode", 3);
+	if (rowMode == 2) { return Result.err(m.unsupported("rowMode", "mesh index rows")); }
+	sheet.rowMode = rowMode == 1 ? TextureSheetRowMode.Random : TextureSheetRowMode.Custom;
+	sheet.rowIndex = try m.integer("rowIndex");
+	sheet.timeMode = (try m.oneOf("timeMode", 3)) as TextureSheetTimeMode;
+	sheet.frameOverTime = try m.curve("frameOverTime");
+	sheet.startFrame = try m.curve("startFrame");
+	sheet.fps = try m.number("fps");
+	sheet.speedRange = try m.range("speedRange");
+	sheet.cycleCount = try m.integer("cycles");
+	sheet.flipU = try m.number("flipU");
+	sheet.flipV = try m.number("flipV");
+	const sprites: Vec<Place> = try m.items("sprites");
+	sheet.spriteCount = sprites.length as int32;
+	return Result.ok(null);
+}
+
+function readCollision(m: Place, ref collision: CollisionModule): Result<void, PrefabError> {
+	collision.enabled = try m.flag("enabled");
+	collision.collisionType = (try m.oneOf("type", 2)) as CollisionType;
+	collision.mode = (try m.oneOf("collisionMode", 2)) as CollisionMode;
+	collision.dampen = try m.curve("m_Dampen");
+	collision.bounce = try m.curve("m_Bounce");
+	collision.lifetimeLoss = try m.curve("m_EnergyLossOnCollision");
+	collision.minKillSpeed = try m.number("minKillSpeed");
+	collision.maxKillSpeed = try m.number("maxKillSpeed");
+	collision.radiusScale = try m.number("radiusScale");
+	collision.sendCollisionMessages = try m.flag("collisionMessages");
+	collision.collidesWith = try m.layerMask("collidesWith");
+	collision.planes = [];
+	for (const item of try m.items("m_Planes")) {
+		const id: string = try item.text("fileID");
+		if (id == "0") { continue; }
+		const transform: int32 | null = m.file.documentOf(id);
+		if (transform == null || !m.file.documents[transform].isTransform()) {
+			return Result.err({ kind: PrefabErrorKind.BadReference, path: item.path, detail: id });
 		}
-		if (classId == RIGIDBODY || classId == RIGIDBODY_2D) { r.hasRigidbody = true; }
+		collision.planes.push(try planeOf(m.file, transform, item.path));
 	}
-	for (let d = 0; d < (r.docs.length as int32) && !r.failed; d++) {
-		const isTransform: boolean = r.docs[d].classId == TRANSFORM || r.docs[d].classId == RECT_TRANSFORM;
-		if (!isTransform || r.docs[d].body < 0) { continue; }
-		r.scope = "hierarchy";
-		if (refOf(r, r.docs[d].body, "m_Father") == "0") { collect(r, d, 0, order); }
-	}
-	if (!r.failed && order.length == 0) {
-		fail(r, PrefabErrorKind.NoParticleSystem, "ParticleSystem", "the prefab has no ParticleSystem component");
-	}
-	for (const d of order) { r.psIds.push(r.docs[d].fileId); }
-	for (let i = 0; i < (order.length as int32) && !r.failed; i++) {
-		const d: int32 = order[i];
-		r.systemScope = `ParticleSystem[${i}]`;
-		r.scope = r.systemScope;
-		const ps: int32 = r.docs[d].body;
-		const version: int32 = intOf(r, ps, "serializedVersion");
-		if (!r.failed && version != SERIALIZED_VERSION) {
-			fail(r, PrefabErrorKind.UnsupportedVersion, pathOf(r, "serializedVersion"), version.toString());
+	return Result.ok(null);
+}
+
+function readTrigger(m: Place, ref trigger: TriggerModule): Result<void, PrefabError> {
+	trigger.enabled = try m.flag("enabled");
+	trigger.inside = (try m.oneOf("inside", 3)) as TriggerAction;
+	trigger.outside = (try m.oneOf("outside", 3)) as TriggerAction;
+	trigger.enter = (try m.oneOf("enter", 3)) as TriggerAction;
+	trigger.exit = (try m.oneOf("exit", 3)) as TriggerAction;
+	trigger.radiusScale = try m.number("radiusScale");
+	for (const item of try m.items("primitives")) {
+		if ((try item.text("fileID")) != "0") {
+			return Result.err({
+				kind: PrefabErrorKind.Unsupported,
+				path: item.path,
+				detail: "trigger colliders are scene references",
+			});
 		}
-		const rendererDoc: int32 = componentOf(r, d, PARTICLE_RENDERER);
-		let a: ParticleSystemAsset = ParticleSystemAsset.defaults();
-		readMain(r, ps, a);
-		readEmission(r, ps, a);
-		readShape(r, ps, a);
-		readVelocity(r, ps, a);
-		readAppearance(r, ps, a);
-		readCollision(r, ps, a);
-		readSubEmitters(r, ps, i, a);
-		readLightsTrailsData(r, ps, a);
-		readRenderer(r, rendererDoc < 0 ? -1 : r.docs[rendererDoc].body, a);
-		systems.push(a);
 	}
-	return { systems: systems };
+	return Result.ok(null);
+}
+
+// The last system whose component is `id`.
+function systemOf(ids: Vec<string>, id: string): int32 | null {
+	for (let s = (ids.length as int32) - 1; s >= 0; s--) {
+		if (ids[s] == id) { return s; }
+	}
+	return null;
+}
+
+// `ids` are the components of the prefab's systems in hierarchy order, `parent` this one's index.
+function readSubEmitters(
+	m: Place, ids: Vec<string>, parent: int32, ref links: SubEmittersModule,
+): Result<void, PrefabError> {
+	links.enabled = try m.flag("enabled");
+	links.subEmitters = [];
+	const entries: Vec<Place> = try m.items("subEmitters");
+	if (!links.enabled) { return Result.ok(null); }
+	for (const item of entries) {
+		const id: string = try item.reference("emitter");
+		const kind: int32 = try item.oneOf("type", 5);
+		const bits: int32 = try item.integer("properties");
+		const emitProbability: float32 = try item.number("emitProbability");
+		if (bits < 0 || bits > 31) {
+			return Result.err(item.errorAt("properties", PrefabErrorKind.BadEnum, bits.toString()));
+		}
+		if (id == "0") { continue; }
+		const child: int32 | null = systemOf(ids, id);
+		if (child == null) {
+			return Result.err(item.errorAt("emitter", PrefabErrorKind.BadReference, id));
+		}
+		if (child <= parent) {
+			const detail: string = `child ${child} is not after parent ${parent}`;
+			return Result.err(item.errorAt("emitter", PrefabErrorKind.SubEmitterOrder, detail));
+		}
+		links.subEmitters.push({
+			system: child,
+			subEmitterType: kind as SubEmitterType,
+			properties: (bits as uint8) as BitSet<SubEmitterProperty>,
+			emitProbability,
+		});
+	}
+	return Result.ok(null);
+}
+
+const LIGHT: int32 = 108;
+
+// A Light component's colour for the Lights module, or white when the module names none.
+function lightColor(m: Place): Result<ParticleColor, PrefabError> {
+	const id: string = try m.reference("light");
+	if (id == "0") { return Result.ok(WHITE); }
+	const light: int32 | null = m.file.documentOf(id);
+	if (light == null || m.file.documents[light].classId != LIGHT) {
+		return Result.err(m.errorAt("light", PrefabErrorKind.BadReference, id));
+	}
+	return m.file.placeOf(light, m.path).color("m_Color");
+}
+
+function readLights(m: Place, ref lights: LightsModule): Result<void, PrefabError> {
+	lights.enabled = try m.flag("enabled");
+	lights.ratio = try m.number("ratio");
+	lights.useRandomDistribution = try m.flag("randomDistribution");
+	lights.useParticleColor = try m.flag("color");
+	lights.sizeAffectsRange = try m.flag("range");
+	lights.alphaAffectsIntensity = try m.flag("intensity");
+	lights.range = try m.curve("rangeCurve");
+	lights.intensity = try m.curve("intensityCurve");
+	lights.maxLights = try m.integer("maxLights");
+	lights.color = try lightColor(m);
+	return Result.ok(null);
+}
+
+function readTrails(m: Place, ref trails: TrailModule): Result<void, PrefabError> {
+	trails.enabled = try m.flag("enabled");
+	trails.mode = (try m.oneOf("mode", 2)) as TrailMode;
+	trails.ratio = try m.number("ratio");
+	trails.lifetime = try m.curve("lifetime");
+	trails.minVertexDistance = try m.number("minVertexDistance");
+	trails.textureMode = (try m.oneOf("textureMode", 5)) as TrailTextureMode;
+	const scale: Place = try m.field("textureScale");
+	trails.textureScale = vec3(try scale.number("x"), try scale.number("y"), 0.0);
+	trails.worldSpace = try m.flag("worldSpace");
+	trails.dieWithParticles = try m.flag("dieWithParticles");
+	trails.sizeAffectsWidth = try m.flag("sizeAffectsWidth");
+	trails.sizeAffectsLifetime = try m.flag("sizeAffectsLifetime");
+	trails.inheritParticleColor = try m.flag("inheritParticleColor");
+	trails.colorOverLifetime = try m.gradient("colorOverLifetime");
+	trails.widthOverTrail = try m.curve("widthOverTrail");
+	trails.colorOverTrail = try m.gradient("colorOverTrail");
+	trails.ribbonCount = try m.integer("ribbonCount");
+	trails.splitSubEmitterRibbons = try m.flag("splitSubEmitterRibbons");
+	trails.attachRibbonsToTransform = try m.flag("attachRibbonsToTransform");
+	return Result.ok(null);
+}
+
+function customStream(m: Place, i: int32): Result<CustomDataStream, PrefabError> {
+	return Result.ok({
+		mode: (try m.oneOf(`mode${i}`, 3)) as CustomDataMode,
+		vectorComponentCount: try m.integer(`vectorComponentCount${i}`),
+		x: try m.curve(`vector${i}_0`),
+		y: try m.curve(`vector${i}_1`),
+		z: try m.curve(`vector${i}_2`),
+		w: try m.curve(`vector${i}_3`),
+		color: try m.gradient(`color${i}`),
+	});
+}
+
+function readCustomData(m: Place, ref data: CustomDataModule): Result<void, PrefabError> {
+	data.enabled = try m.flag("enabled");
+	data.first = try customStream(m, 0);
+	data.second = try customStream(m, 1);
+	return Result.ok(null);
+}
+
+function readRenderer(m: Place, ref renderer: RendererModule): Result<void, PrefabError> {
+	const enabled: boolean = try m.flag("m_Enabled");
+	const mode: RenderMode = (try m.oneOf("m_RenderMode", 6)) as RenderMode;
+	renderer.renderMode = enabled ? mode : RenderMode.None;
+	renderer.alignment = (try m.oneOf("m_RenderAlignment", 5)) as RenderAlignment;
+	renderer.sortMode = (try m.oneOf("m_SortMode", 7)) as ParticleSortMode;
+	renderer.sortingFudge = try m.number("m_SortingFudge");
+	renderer.sortingOrder = try m.integer("m_SortingOrder");
+	renderer.minParticleSize = try m.number("m_MinParticleSize");
+	renderer.maxParticleSize = try m.number("m_MaxParticleSize");
+	renderer.lengthScale = try m.number("m_LengthScale");
+	renderer.velocityScale = try m.number("m_VelocityScale");
+	renderer.cameraVelocityScale = try m.number("m_CameraVelocityScale");
+	renderer.normalDirection = try m.number("m_NormalDirection");
+	renderer.pivot = try m.vector("m_Pivot");
+	renderer.flip = try m.vector("m_Flip");
+	renderer.allowRoll = try m.flag("m_AllowRoll");
+	renderer.freeformStretching = try m.flag("m_FreeformStretching");
+	renderer.rotateWithStretchDirection = try m.flag("m_RotateWithStretchDirection");
+	return Result.ok(null);
+}
+
+const PARTICLE_RENDERER: int32 = 199;
+const SERIALIZED_VERSION: int32 = 8;
+
+// The system of the ParticleSystem component `ids[index]`, whose document is `document`.
+function systemAsset(
+	file: PrefabFile, document: int32, ids: Vec<string>, index: int32,
+): Result<ParticleSystemAsset, PrefabError> {
+	const ps: Place = file.placeOf(document, `ParticleSystem[${index}]`);
+	const version: int32 = try ps.integer("serializedVersion");
+	if (version != SERIALIZED_VERSION) {
+		const kind = PrefabErrorKind.UnsupportedVersion;
+		return Result.err(ps.errorAt("serializedVersion", kind, version.toString()));
+	}
+	const renderer: int32 | null = try file.componentOf(document, PARTICLE_RENDERER, ps.path);
+	let a: ParticleSystemAsset = ParticleSystemAsset.defaults();
+	try readMain(ps, file.hasRigidbody(), a.main);
+	try readEmission(try ps.field("EmissionModule"), a.emission);
+	try readShape(try ps.field("ShapeModule"), a.shape);
+	try readVelocity(try ps.field("VelocityModule"), a.velocityOverLifetime);
+	try readLimitVelocity(try ps.field("ClampVelocityModule"), a.limitVelocityOverLifetime);
+	try readInheritVelocity(try ps.field("InheritVelocityModule"), a.inheritVelocity);
+	try readLifetimeBySpeed(try ps.field("LifetimeByEmitterSpeedModule"), a.lifetimeByEmitterSpeed);
+	try readForce(try ps.field("ForceModule"), a.forceOverLifetime);
+	try readExternalForces(try ps.field("ExternalForcesModule"), a.externalForces);
+	try readColor(try ps.field("ColorModule"), a.colorOverLifetime);
+	try readColorBySpeed(try ps.field("ColorBySpeedModule"), a.colorBySpeed);
+	try readSize(try ps.field("SizeModule"), a.sizeOverLifetime);
+	try readSizeBySpeed(try ps.field("SizeBySpeedModule"), a.sizeBySpeed);
+	try readRotation(try ps.field("RotationModule"), a.rotationOverLifetime);
+	try readRotationBySpeed(try ps.field("RotationBySpeedModule"), a.rotationBySpeed);
+	try readNoise(try ps.field("NoiseModule"), a.noise);
+	try readTextureSheet(try ps.field("UVModule"), a.textureSheetAnimation);
+	try readCollision(try ps.field("CollisionModule"), a.collision);
+	try readTrigger(try ps.field("TriggerModule"), a.trigger);
+	try readSubEmitters(try ps.field("SubModule"), ids, index, a.subEmitters);
+	try readLights(try ps.field("LightsModule"), a.lights);
+	try readTrails(try ps.field("TrailModule"), a.trails);
+	try readCustomData(try ps.field("CustomDataModule"), a.customData);
+	a.renderer.renderMode = RenderMode.None;
+	if (renderer != null && file.documents[renderer].body != null) {
+		const path: string = ps.path + ".ParticleSystemRenderer";
+		try readRenderer(file.placeOf(renderer, path), a.renderer);
+	}
+	return Result.ok(a);
 }
 
 export function importUnityPrefab(text: string): Result<ParticleEffect, PrefabError> {
-	let r: Reader = {
-		nodes: [], docs: [], lines: [], pos: 0, psIds: [], systemScope: "", scope: "",
-		hasRigidbody: false, failed: false, error: { kind: PrefabErrorKind.Syntax, path: "", detail: "" },
-	};
-	parseStream(r, text);
-	if (r.failed) { return Result.err(r.error); }
-	const effect: ParticleEffect = assemble(r);
-	if (r.failed) { return Result.err(r.error); }
-	return Result.ok(effect);
+	const file: PrefabFile = try parsePrefab(text);
+	const order: Vec<int32> = try systemsOf(file);
+	let ids: Vec<string> = [];
+	for (const document of order) { ids.push(file.documents[document].fileId); }
+	let systems: Vec<ParticleSystemAsset> = [];
+	for (let i = 0; i < (order.length as int32); i++) {
+		systems.push(try systemAsset(file, order[i], ids, i));
+	}
+	return Result.ok({ systems });
 }
