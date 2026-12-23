@@ -4,6 +4,7 @@ export struct Point {
 	x: float32;
 	y: float32;
 }
+
 const MAX_TESSELLATION_DEPTH: int32 = 16;
 
 function addCurvePoint(ref points: Vec<Point>, x: float32, y: float32): void {
@@ -137,79 +138,73 @@ export struct Flattened {
 	lengths: Vec<int32>;
 }
 
+function hasMove(vertices: Readonly<Span<Vertex>>): boolean {
+	for (let i = 0; i < vertices.length; i++) {
+		if (vertices[i].kind == VERTEX_MOVE) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // stbtt_FlattenCurves: the contours' points and their lengths; no lengths when there is no move.
 export function flattenCurves(
 	vertices: Readonly<Span<Vertex>>,
 	flatness: float32,
 ): Flattened {
 	let flat: Flattened = { points: [], lengths: [] };
-	let moves: int32 = 0;
-	for (let i: int32 = 0; i < (vertices.length as int32); i++) {
-		if (vertices[i].kind == VERTEX_MOVE) {
-			moves += 1;
-		}
-	}
-	if (moves == 0) {
+	if (!hasMove(vertices)) {
 		return flat;
 	}
 	const flatnessSquared: float32 = flatness * flatness;
+	let started = false;
 	let start: int32 = 0;
-	let n: int32 = -1;
 	let x: float32 = 0;
 	let y: float32 = 0;
-	for (let i: int32 = 0; i < (vertices.length as int32); i++) {
+	for (let i = 0; i < vertices.length; i++) {
 		const v = vertices[i];
+		const toX = v.x as float32;
+		const toY = v.y as float32;
+		const cx = v.cx as float32;
+		const cy = v.cy as float32;
 		match (v.kind) {
 			VERTEX_MOVE => {
-				if (n >= 0) {
+				if (started) {
 					flat.lengths.push((flat.points.length as int32) - start);
 				}
-				n += 1;
+				started = true;
 				start = flat.points.length as int32;
-				x = v.x as float32;
-				y = v.y as float32;
-				addCurvePoint(flat.points, x, y);
+				addCurvePoint(flat.points, toX, toY);
 			},
 			VERTEX_LINE => {
-				x = v.x as float32;
-				y = v.y as float32;
-				addCurvePoint(flat.points, x, y);
+				addCurvePoint(flat.points, toX, toY);
 			},
 			VERTEX_CURVE => {
-				tesselateCurve(
-					flat.points,
-					x,
-					y,
-					v.cx as float32,
-					v.cy as float32,
-					v.x as float32,
-					v.y as float32,
-					flatnessSquared,
-					0,
-				);
-				x = v.x as float32;
-				y = v.y as float32;
+				tesselateCurve(flat.points, x, y, cx, cy, toX, toY, flatnessSquared, 0);
 			},
 			VERTEX_CUBIC => {
+				const cx1 = v.cx1 as float32;
+				const cy1 = v.cy1 as float32;
 				tesselateCubic(
 					flat.points,
 					x,
 					y,
-					v.cx as float32,
-					v.cy as float32,
-					v.cx1 as float32,
-					v.cy1 as float32,
-					v.x as float32,
-					v.y as float32,
+					cx,
+					cy,
+					cx1,
+					cy1,
+					toX,
+					toY,
 					flatnessSquared,
 					0,
 				);
-				x = v.x as float32;
-				y = v.y as float32;
 			},
 			_ => {
+				continue;
 			},
 		};
+		x = toX;
+		y = toY;
 	}
 	flat.lengths.push((flat.points.length as int32) - start);
 	return flat;

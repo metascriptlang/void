@@ -21,39 +21,30 @@ export function getGlyphBitmapBoxSubpixel(
 	if (box == null) {
 		return { x0: 0, y0: 0, x1: 0, y1: 0 };
 	}
+	const left = (box.x0 as float32) * scaleX + shiftX;
+	const top = ((0 - box.y1) as float32) * scaleY + shiftY;
+	const right = (box.x1 as float32) * scaleX + shiftX;
+	const bottom = ((0 - box.y0) as float32) * scaleY + shiftY;
 	return {
-		x0: truncInt(
-			Math.floor(((box.x0 as float32) * scaleX + shiftX) as float64),
-		),
-		y0: truncInt(
-			Math.floor((((0 - box.y1) as float32) * scaleY + shiftY) as float64),
-		),
-		x1: truncInt(Math.ceil(((box.x1 as float32) * scaleX + shiftX) as float64)),
-		y1: truncInt(
-			Math.ceil((((0 - box.y0) as float32) * scaleY + shiftY) as float64),
-		),
+		x0: truncInt(Math.floor(left as float64)),
+		y0: truncInt(Math.floor(top as float64)),
+		x1: truncInt(Math.ceil(right as float64)),
+		y1: truncInt(Math.ceil(bottom as float64)),
 	};
 }
 
-function rasterizeContours(
-	pixels: Span<uint8>,
-	width: int32,
-	height: int32,
-	stride: int32,
+function contourEdges(
 	flat: Flattened,
 	scaleX: float32,
 	scaleY: float32,
 	shiftX: float32,
 	shiftY: float32,
-	offX: int32,
-	offY: int32,
 	invert: boolean,
-): void {
+): Edge[] {
 	const yScaleInv: float32 = invert ? -scaleY : scaleY;
 	const edges: Edge[] = [];
 	let m: int32 = 0;
-	for (let i: int32 = 0; i < (flat.lengths.length as int32); i++) {
-		const count = flat.lengths[i];
+	for (const count of flat.lengths) {
 		let j = count - 1;
 		for (let k: int32 = 0; k < count; k++) {
 			const pj = flat.points[m + j];
@@ -75,6 +66,18 @@ function rasterizeContours(
 		}
 		m += count;
 	}
+	return edges;
+}
+
+function rasterizeEdges(
+	pixels: Span<uint8>,
+	width: int32,
+	height: int32,
+	stride: int32,
+	edges: Edge[],
+	offX: int32,
+	offY: int32,
+): void {
 	const n = edges.length as int32;
 	edges.push({ x0: 0, y0: 0, x1: 0, y1: 0, invert: false });
 	quicksortEdges(edges, 0, n);
@@ -106,7 +109,8 @@ export function rasterizeTriangles(
 		flat.lengths.push(3);
 	}
 	if (flat.lengths.length == 0) { return; }
-	rasterizeContours(pixels, width, height, width, flat, scale, scale, shiftX, shiftY, 0, 0, false);
+	const edges = contourEdges(flat, scale, scale, shiftX, shiftY, false);
+	rasterizeEdges(pixels, width, height, width, edges, 0, 0);
 }
 
 // stbtt_Rasterize: coverage of `vertices` into a width x height window of `pixels`.
@@ -130,20 +134,8 @@ export function rasterize(
 	if (flat.lengths.length == 0) {
 		return;
 	}
-	rasterizeContours(
-		pixels,
-		width,
-		height,
-		stride,
-		flat,
-		scaleX,
-		scaleY,
-		shiftX,
-		shiftY,
-		offX,
-		offY,
-		invert,
-	);
+	const edges = contourEdges(flat, scaleX, scaleY, shiftX, shiftY, invert);
+	rasterizeEdges(pixels, width, height, stride, edges, offX, offY);
 }
 
 // stbtt_MakeGlyphBitmapSubpixel: the rasterizer glyph.c runs on a glyph's own outline.
@@ -160,14 +152,7 @@ export function makeGlyphBitmapSubpixel(
 	glyph: int32,
 ): void {
 	const vertices = getGlyphShape(info, glyph);
-	const box = getGlyphBitmapBoxSubpixel(
-		info,
-		glyph,
-		scaleX,
-		scaleY,
-		shiftX,
-		shiftY,
-	);
+	const box = getGlyphBitmapBoxSubpixel(info, glyph, scaleX, scaleY, shiftX, shiftY);
 	if (outWidth != 0 && outHeight != 0) {
 		rasterize(
 			pixels,
