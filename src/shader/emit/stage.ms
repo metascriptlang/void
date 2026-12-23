@@ -162,6 +162,50 @@ function featureIf(gate: FeatureCondition, body: ShaderStmt[]): ShaderStmt {
 	return s;
 }
 
+struct Keyed {
+	key: string;
+	index: int32;
+}
+
+function indexOfKey(list: Keyed[], key: string): int32 {
+	const found = list.find((k) => k.key == key);
+	return found == null ? -1 : found.index;
+}
+
+enum ReadKind {
+	Resource,
+	Io,
+	Function,
+}
+
+struct Read {
+	kind: ReadKind;
+	index: int32;
+	gates: FeatureCondition[];
+	site: Node;
+}
+
+struct ConstLocal {
+	index: int32;
+	value: ShaderExpr;
+}
+
+struct StructNode {
+	type: Node;
+	index: int32;
+}
+
+struct StorageElement {
+	resource: int32;
+	type: Node;
+	site: Node;
+}
+
+struct AuthorFunction {
+	index: int32;
+	site: Node;
+}
+
 export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Node): Node {
 	function fail(n: Node, msg: string): never {
 		error("glsl: " + msg, n);
@@ -401,20 +445,12 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		vertex ? ShaderStage.Vertex : ShaderStage.Fragment;
 	let features: FeatureCondition[] = [];
 	let globals: string[] = [];
-	let memberNames: string[] = [];
-	let memberSlots: int32[] = [];
+	let blockMembers: Keyed[] = [];
 	let resourceContexts: FeatureCondition[][][] = [];
-	let ioFixed: FeatureCondition[] = [];
 	let functionContexts: FeatureCondition[][][] = [];
-	let storageResources: int32[] = [];
-	let storageElements: Node[] = [];
-	let storageSites: Node[] = [];
+	let storageElements: StorageElement[] = [];
 	let hookedStructs: int32[] = [];
-	let authorFunctions: int32[] = [];
-	let authorSites: Node[] = [];
-	const resourceRead = 0;
-	const ioRead = 1;
-	const callRead = 2;
+	let authorFunctions: AuthorFunction[] = [];
 
 	function claim(name: string, at: Node): void {
 		if (globals.indexOf(name) >= 0) {
@@ -424,11 +460,9 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	}
 
 	function claimMember(name: string, slot: int32, at: Node): void {
-		const seen = memberNames.indexOf(name);
-		if (seen >= 0 && memberSlots[seen] == slot) { return; }
+		if (blockMembers.some((b) => b.key == name && b.index == slot)) { return; }
 		claim(name, at);
-		memberNames.push(name);
-		memberSlots.push(slot);
+		blockMembers.push({ key: name, index: slot });
 	}
 
 	function noted(c: FeatureCondition): FeatureCondition {
@@ -460,7 +494,6 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		io.builtin = builtin;
 		io.condition = condition;
 		m.ios.push(io);
-		ioFixed.push(condition);
 		return (m.ios.length - 1) as int32;
 	}
 
@@ -585,9 +618,11 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 					fail(access, "storage buffer '" + name +
 						"' is written only in a compute entry");
 				}
-				storageResources.push(m.resources.length as int32);
-				storageElements.push(shape.typExprElement);
-				storageSites.push(binding);
+				storageElements.push({
+					resource: m.resources.length as int32,
+					type: shape.typExprElement,
+					site: binding,
+				});
 				const r = addResource(ResourceKind.StorageBuffer, name, slot,
 					arrayType(structType(-1), -1), binding);
 				r.access = writes ? Access.ReadWrite : Access.Read;
@@ -660,40 +695,26 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	}
 
 	const inputs = fieldsOf(inputType);
-	let builtinInputNames: string[] = [];
-	let builtinInputIos: int32[] = [];
-	let inputNames: string[] = [];
-	let inputIos: int32[] = [];
+	let inputIos: Keyed[] = [];
 	let attributeNames: string[] = [];
 	const feederType = getType(feeder);
-	let outputNames: string[] = [];
-	let outputIos: int32[] = [];
-	let outputFeatures: FeatureCondition[] = [];
+	let outputIos: Keyed[] = [];
 	const noOutput = outputType != null && typeKind(outputType) == TypeKind.Void;
 
-	let structTypes: Node[] = [];
-	let structIndices: int32[] = [];
+	let structNodes: StructNode[] = [];
 
-	let recordKinds: int32[][] = [];
-	let recordIndices: int32[][] = [];
-	let recordGates: FeatureCondition[][][] = [];
-	let recordReads: Node[][] = [];
+	let helperReads: Read[][] = [];
 	let recording = -1;
 
-	let functionKeys: string[] = [];
-	let functionIndices: int32[] = [];
+	let functions: Keyed[] = [];
 	let openKeys: string[] = [];
-	let constantKeys: string[] = [];
-	let constantIndices: int32[] = [];
-	let workgroupKeys: string[] = [];
-	let workgroupIndices: int32[] = [];
+	let constants: Keyed[] = [];
+	let workgroups: Keyed[] = [];
 	let scopeModule = "";
 	let current = new ShaderFunction();
 	let paramNames: string[] = [];
-	let localKeys: string[] = [];
-	let localIndices: int32[] = [];
-	let constLocalIndices: int32[] = [];
-	let constLocalValues: ShaderExpr[] = [];
+	let localIndices: Keyed[] = [];
+	let constLocals: ConstLocal[] = [];
 	let inHelper = false;
 	let breakOwners: string[] = [];
 	let locals: string[] = [];
@@ -768,10 +789,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	}
 
 	function knownStruct(t: Node): int32 {
-		for (let i = 0; i < structTypes.length; i++) {
-			if (sameType(t, structTypes[i])) { return structIndices[i]; }
-		}
-		return -1;
+		const known = structNodes.find((s) => sameType(t, s.type));
+		return known == null ? -1 : known.index;
 	}
 
 	function valueType(t: Node | null, at: Node): ShaderType {
@@ -809,8 +828,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		const index = m.structs.length as int32;
 		m.structs.push(s);
 		declare(DeclarationKind.Struct, index);
-		structTypes.push(t);
-		structIndices.push(index);
+		structNodes.push({ type: t, index: index });
 		return index;
 	}
 
@@ -884,10 +902,10 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		return exprOf(ExprKind.Construct, type, -1, args);
 	}
 
-	function useUnder(kind: int32, index: int32, gates: FeatureCondition[], read: Node,
+	function useUnder(kind: ReadKind, index: int32, gates: FeatureCondition[], read: Node,
 		call: Node | null): void {
-		if (kind == ioRead) {
-			const fixed = ioFixed[index];
+		if (kind == ReadKind.Io) {
+			const fixed = m.ios[index].condition;
 			if (fixed.kind == ConditionKind.Always) { return; }
 			const alternatives = fixed.kind == ConditionKind.Any ? fixed.operands : [fixed];
 			for (const g of gates) {
@@ -902,29 +920,29 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			if (call == null) { fail(read, message + "this read runs" + advice); }
 			fail(call, message + "this call reads it" + advice);
 		}
-		const contexts = kind == resourceRead ? resourceContexts[index] : functionContexts[index];
+		const contexts = kind == ReadKind.Resource ? resourceContexts[index] : functionContexts[index];
 		if (!contexts.some((c) => sameProduct(c, gates))) { contexts.push(gates.slice(0)); }
 	}
 
-	function use(kind: int32, index: int32, read: Node): void {
+	function use(kind: ReadKind, index: int32, site: Node): void {
+		const gates = features.slice(0);
 		if (recording >= 0) {
-			recordKinds[recording].push(kind);
-			recordIndices[recording].push(index);
-			recordGates[recording].push(features.slice(0));
-			recordReads[recording].push(read);
-			return;
+			helperReads[recording].push({ kind: kind, index: index, gates: gates, site: site });
+		} else if (kind == ReadKind.Function) {
+			replay(index, gates, site);
+		} else {
+			useUnder(kind, index, gates, site, null);
 		}
-		useUnder(kind, index, features.slice(0), read, null);
 	}
 
 	function replay(f: int32, gates: FeatureCondition[], call: Node): void {
-		useUnder(callRead, f, gates, call, call);
-		for (let k = 0; k < recordKinds[f].length; k++) {
-			const under = union(gates, recordGates[f][k]);
-			if (recordKinds[f][k] == callRead) {
-				replay(recordIndices[f][k], under, call);
+		useUnder(ReadKind.Function, f, gates, call, call);
+		for (const read of helperReads[f]) {
+			const under = union(gates, read.gates);
+			if (read.kind == ReadKind.Function) {
+				replay(read.index, under, call);
 			} else {
-				useUnder(recordKinds[f][k], recordIndices[f][k], under, recordReads[f][k], call);
+				useUnder(read.kind, read.index, under, read.site, call);
 			}
 		}
 	}
@@ -934,10 +952,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		m.functions.push(f);
 		declare(DeclarationKind.Function, index);
 		functionContexts.push([]);
-		recordKinds.push([]);
-		recordIndices.push([]);
-		recordGates.push([]);
-		recordReads.push([]);
+		helperReads.push([]);
 		return index;
 	}
 
@@ -964,7 +979,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		const decl = declaration(n);
 		const module = n.resolvedSym.modulePath;
 		const key = declKey(module, decl);
-		if (constantKeys.includes(key) || workgroupKeys.includes(key)) { return; }
+		if (indexOfKey(constants, key) >= 0 || indexOfKey(workgroups, key) >= 0) { return; }
 		if (decl.declKind != DeclKind.Const) {
 			if (!compute) {
 				fail(n, "'" + n.name + "' is a module variable: a shader reads only module " +
@@ -982,8 +997,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		declare(DeclarationKind.Constant, index);
 		c.type = valueType(getType(n), n);
 		c.value = lower(decl.initializer);
-		constantKeys.push(key);
-		constantIndices.push(index);
+		constants.push({ key: key, index: index });
 	}
 
 	function defineWorkgroup(n: Node, decl: Node, key: string): void {
@@ -995,8 +1009,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		const index = m.workgroups.length as int32;
 		m.workgroups.push(shaderField(decl.declName, valueType(getType(n), n)));
 		declare(DeclarationKind.Workgroup, index);
-		workgroupKeys.push(key);
-		workgroupIndices.push(index);
+		workgroups.push({ key: key, index: index });
 	}
 
 	function workgroupOf(n: Node): int32 {
@@ -1004,8 +1017,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			n.resolvedSym == null) {
 			return -1;
 		}
-		const at = workgroupKeys.indexOf(declKey(n.resolvedSym.modulePath, declaration(n)));
-		return at < 0 ? -1 : workgroupIndices[at];
+		return indexOfKey(workgroups, declKey(n.resolvedSym.modulePath, declaration(n)));
 	}
 
 	function zeroed(place: ShaderExpr): ShaderStmt {
@@ -1060,10 +1072,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		scopeModule = module;
 		current = f;
 		paramNames = [];
-		localKeys = [];
 		localIndices = [];
-		constLocalIndices = [];
-		constLocalValues = [];
+		constLocals = [];
 	}
 
 	function defineFunction(callee: Node): void {
@@ -1078,7 +1088,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		if (openKeys.includes(key)) {
 			fail(callee, "'" + helper.fnName + "' calls itself, and GLSL has no recursion");
 		}
-		if (functionKeys.includes(key)) { return; }
+		if (indexOfKey(functions, key) >= 0) { return; }
 		openKeys.push(key);
 		gather(helper.fnBody, module, [], null);
 		openKeys.pop();
@@ -1093,10 +1103,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		let f = new ShaderFunction();
 		f.name = helper.fnName;
 		const index = addFunction(f);
-		authorFunctions.push(index);
-		authorSites.push(callee);
-		functionKeys.push(key);
-		functionIndices.push(index);
+		authorFunctions.push({ index: index, site: callee });
+		functions.push({ key: key, index: index });
 
 		enterScope(module, f);
 		for (const p of params) {
@@ -1119,12 +1127,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		checkName(name, n);
 		const index = current.locals.length as int32;
 		current.locals.push(shaderField(name, type));
-		localKeys.push(declKey(scopeModule, n));
-		localIndices.push(index);
-		if (n.declKind == DeclKind.Const) {
-			constLocalIndices.push(index);
-			constLocalValues.push(value);
-		}
+		localIndices.push({ key: declKey(scopeModule, n), index: index });
+		if (n.declKind == DeclKind.Const) { constLocals.push({ index: index, value: value }); }
 		return index;
 	}
 
@@ -1136,14 +1140,10 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		}
 		if (kind == SymbolKind.Variable && n.resolvedSym != null) {
 			const key = declKey(n.resolvedSym.modulePath, declaration(n));
-			if (localKeys.includes(key)) {
-				const i = localIndices[localKeys.indexOf(key)];
-				return exprOf(ExprKind.Local, current.locals[i].type, i, []);
-			}
-			if (constantKeys.includes(key)) {
-				const i = constantIndices[constantKeys.indexOf(key)];
-				return exprOf(ExprKind.Constant, m.constants[i].type, i, []);
-			}
+			const l = indexOfKey(localIndices, key);
+			if (l >= 0) { return exprOf(ExprKind.Local, current.locals[l].type, l, []); }
+			const c = indexOfKey(constants, key);
+			if (c >= 0) { return exprOf(ExprKind.Constant, m.constants[c].type, c, []); }
 			const w = workgroupOf(n);
 			if (w >= 0) { return exprOf(ExprKind.Workgroup, m.workgroups[w].type, w, []); }
 		}
@@ -1152,18 +1152,9 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 
 	function call(n: Node, callee: Node, impl: Node): ShaderExpr {
 		const key = declKey(callee.resolvedSym.modulePath, impl);
-		if (callee.kind != NodeKind.Identifier || !functionKeys.includes(key)) {
-			fail(n, "method calls have no GLSL form yet");
-		}
-		const f = functionIndices[functionKeys.indexOf(key)];
-		if (recording >= 0) {
-			recordKinds[recording].push(callRead);
-			recordIndices[recording].push(f);
-			recordGates[recording].push(features.slice(0));
-			recordReads[recording].push(n);
-		} else {
-			replay(f, features.slice(0), n);
-		}
+		const f = callee.kind == NodeKind.Identifier ? indexOfKey(functions, key) : -1;
+		if (f < 0) { fail(n, "method calls have no GLSL form yet"); }
+		use(ReadKind.Function, f, n);
 		let args: ShaderExpr[] = [];
 		for (const a of n.arguments) {
 			if (!isInterface(getType(a))) { args.push(lower(a)); }
@@ -1322,7 +1313,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		f.result = type;
 		f.body = [stmtOf(StmtKind.Return, exprOf(ExprKind.Param, type, 0, []), [])];
 		const index = addFunction(f);
-		use(callRead, index, n);
+		use(ReadKind.Function, index, n);
 		return exprOf(ExprKind.Call, type, index, args);
 	}
 
@@ -1380,10 +1371,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 
 	function folded(e: ShaderExpr): ShaderExpr {
 		if (e.kind == ExprKind.Constant) { return folded(m.constants[e.index].value); }
-		if (e.kind == ExprKind.Local && constLocalIndices.includes(e.index)) {
-			return folded(constLocalValues[constLocalIndices.indexOf(e.index)]);
-		}
-		return e;
+		const known = e.kind == ExprKind.Local ? constLocals.find((c) => c.index == e.index) : null;
+		return known == null ? e : folded(known.value);
 	}
 
 	function integerConstant(e: ShaderExpr): ShaderExpr | null {
@@ -1545,10 +1534,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			NodeKind.MemberExpr => {
 				const object = n.object;
 				if (isType(object, inputType)) {
-					const b = builtinInputNames.indexOf(n.property);
-					const io = b >= 0 ? builtinInputIos[b] :
-						inputIos[inputNames.indexOf(n.property)];
-					if (b < 0) { use(ioRead, io, n); }
+					const io = indexOfKey(inputIos, n.property);
+					if (m.ios[io].builtin == Builtin.None) { use(ReadKind.Io, io, n); }
 					return exprOf(ExprKind.Io, m.ios[io].type, io, []);
 				}
 				if (isType(object, bindingsType)) {
@@ -1558,12 +1545,12 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 							"not a value of the block");
 					}
 					const r = resourceNamed(n.property);
-					use(resourceRead, r, n);
+					use(ReadKind.Resource, r, n);
 					return exprOf(ExprKind.Resource, m.resources[r].type, r, []);
 				}
 				if (object.kind == NodeKind.MemberExpr && isType(object.object, bindingsType)) {
 					const r = resourceNamed(object.property);
-					use(resourceRead, r, n);
+					use(ReadKind.Resource, r, n);
 					if (m.resources[r].kind == ResourceKind.StorageBuffer &&
 						n.property == "length") {
 						return intrinsicOf(Intrinsic.ArrayLength, looseType(getType(n)),
@@ -1623,9 +1610,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	}
 
 	function output(name: string, value: Node): ShaderStmt {
-		const o = outputNames.indexOf(name);
-		const io = outputIos[o];
-		const gate = outputFeatures[o];
+		const io = indexOfKey(outputIos, name);
+		const gate = m.ios[io].condition;
 		const gated = gate.kind != ConditionKind.Always;
 		if (gated) { features.push(gate); }
 		const write = assignOf(exprOf(ExprKind.Io, m.ios[io].type, io, []), lower(value));
@@ -1644,7 +1630,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			fail(target, "storage buffer '" + target.property + "' is read-only: declare it " +
 				"@access(read_write) to write it, as WGSL's");
 		}
-		use(resourceRead, r, target);
+		use(ReadKind.Resource, r, target);
 		return exprOf(ExprKind.Resource, m.resources[r].type, r, []);
 	}
 
@@ -1944,8 +1930,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 				m.ios[io].interpolation = interpolation;
 				m.ios[io].sampling = vertex ? Sampling.Center :
 					samplingOf(inputs.typExprFieldDecorators[f]);
-				inputNames.push(name);
-				inputIos.push(io);
+				inputIos.push({ key: name, index: io });
 				continue;
 			}
 			noInterpolate(inputs.typExprFieldDecorators[f], "a builtin");
@@ -1957,9 +1942,9 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 					(which == "primitiveIndex" ? "is read in a fragment entry, as WGSL's is" :
 					"has no GLSL form yet"));
 			}
-			builtinInputNames.push(name);
-			builtinInputIos.push(addIo(stage, name, IoDirection.In, looseType(t), kind,
-				new FeatureCondition()));
+			const io = addIo(stage, name, IoDirection.In, looseType(t), kind,
+				new FeatureCondition());
+			inputIos.push({ key: name, index: io });
 		}
 	}
 
@@ -1978,8 +1963,6 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			const decorators = outputs.typExprFieldDecorators[f];
 			const site = fieldSite(decorators);
 			const gate = featureCondition(decorators);
-			outputNames.push(name);
-			outputFeatures.push(gate);
 			const builtin = decorator(decorators, "builtin");
 			const t = outputs.typExprFieldTypes[f];
 			if (builtin != null) {
@@ -1990,7 +1973,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 						"@builtin(position), a fragment entry @builtin(fragDepth)");
 				}
 				const kind = vertex ? Builtin.Position : Builtin.FragDepth;
-				outputIos.push(addIo(stage, name, IoDirection.Out, looseType(t), kind, gate));
+				const io = addIo(stage, name, IoDirection.Out, looseType(t), kind, gate);
+				outputIos.push({ key: name, index: io });
 				continue;
 			}
 			if (vertex) {
@@ -2002,7 +1986,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 				const io = addIo(stage, name, IoDirection.Out, type, Builtin.None, gate);
 				m.ios[io].interpolation = interpolation;
 				m.ios[io].sampling = samplingOf(decorators);
-				outputIos.push(io);
+				outputIos.push({ key: name, index: io });
 				continue;
 			}
 			noInterpolate(decorators, "a fragment output");
@@ -2019,7 +2003,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			claim(name, site);
 			const io = addIo(stage, name, IoDirection.Out, type, Builtin.None, gate);
 			m.ios[io].location = slot;
-			outputIos.push(io);
+			outputIos.push({ key: name, index: io });
 		}
 	}
 
@@ -2040,27 +2024,25 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		main.params.push(shaderField(carriedName, valueType(carriedType, fn)));
 	}
 	const mainIndex = addFunction(main);
-	authorFunctions.push(mainIndex);
-	authorSites.push(fn);
+	authorFunctions.push({ index: mainIndex, site: fn });
 	enterScope(entry.resolvedSym.modulePath, main);
 	for (const p of main.params) { paramNames.push(p.name); }
 	inHelper = segment;
 	main.body = lowerBody(fn.fnBody);
 	inHelper = false;
 	if (m.workgroups.length > 0) { main.body = zeroedWorkgroups(main).concat(main.body); }
-	for (let s = 0; s < storageResources.length; s++) {
-		const element = storageElements[s];
-		if (!isAuthorStruct(element)) {
-			fail(storageSites[s], "storage buffer '" + m.resources[storageResources[s]].name +
+	for (const held of storageElements) {
+		const resource = m.resources[held.resource];
+		if (!isAuthorStruct(held.type)) {
+			fail(held.site, "storage buffer '" + resource.name +
 				"' holds no author struct: a storage buffer is one flexible array of structs");
 		}
-		m.resources[storageResources[s]].type.element[0].structIndex =
-			structIndex(element, storageSites[s]);
+		resource.type.element[0].structIndex = structIndex(held.type, held.site);
 	}
-	for (let k = 0; k < authorFunctions.length; k++) {
-		const name = m.functions[authorFunctions[k]].name;
+	for (const own of authorFunctions) {
+		const name = m.functions[own.index].name;
 		if (m.structs.some((s) => s.name == name)) {
-			fail(authorSites[k], "function '" + name + "' is named as the struct '" + name +
+			fail(own.site, "function '" + name + "' is named as the struct '" + name +
 				"'; a struct's name is its hook site's");
 		}
 	}
