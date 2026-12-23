@@ -1,4 +1,3 @@
-import { vulkanRenderPassCreate } from "../vulkan.h";
 import {
 	ASPECT_STENCIL,
 	LOAD_OP_DONT_CARE,
@@ -19,15 +18,14 @@ import {
 } from "../conv";
 import {
 	RenderPassCache,
-	cachedPass,
 	colorKeyWords,
 	depthKeyWords,
 	newPassKey,
 	noDepthKeyWords,
-	rememberPass,
+	renderPassFor,
 	unusedColorKeyWords,
 } from "../pass";
-import { ResourceError, VulkanResources, checked } from "../resources";
+import { ResourceError, VulkanResources } from "../resources";
 import { PipelineWords } from "../warmPipelines";
 import {
 	GPURenderPipelineDescriptor,
@@ -45,8 +43,6 @@ import {
 } from "../../validate.ms";
 import { slotOf } from "../../pool.ms";
 import { VulkanPipelines } from "./state";
-
-@passC("-I../../../../deps/vulkan-headers/include");
 
 const VERTEX_BUFFER_WORDS: int32 = 3;
 const VERTEX_ATTRIBUTE_WORDS: int32 = 4;
@@ -185,12 +181,7 @@ function compatiblePass(
 		noDepthKeyWords(key);
 	}
 	if (targets.length == 0) { targets.push(0); }
-	let native = cache.cachedPass(key);
-	if (native == 0) {
-		try checked(vulkanRenderPassCreate(key[0], key.length as uint32, native));
-		rememberPass(cache, key, native);
-	}
-	return Result.ok(native);
+	return renderPassFor(cache, key);
 }
 
 export function pipelineWords(

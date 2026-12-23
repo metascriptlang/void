@@ -110,6 +110,15 @@ export function rememberPass(ref cache: RenderPassCache, key: Readonly<Span<uint
 	for (const word of key) { cache.keys.push(word); }
 }
 
+export function renderPassFor(ref cache: RenderPassCache, key: Readonly<Span<uint32>>): Result<uint64, ResourceError> {
+	let native = cache.cachedPass(key);
+	if (native == 0) {
+		try checked(vulkanRenderPassCreate(key[0], key.length as uint32, native));
+		rememberPass(cache, key, native);
+	}
+	return Result.ok(native);
+}
+
 export function closeRenderPasses(ref cache: RenderPassCache): void {
 	for (const pass of cache.passes) { vulkanRenderPassDestroy(pass.native); }
 	cache.passes.length = 0;
@@ -206,11 +215,7 @@ export function beginRenderPass(
 		noDepthKeyWords(key);
 	}
 	try flush(r);
-	let native = cache.cachedPass(key);
-	if (native == 0) {
-		try checked(vulkanRenderPassCreate(key[0], key.length as uint32, native));
-		rememberPass(cache, key, native);
-	}
+	const native = try renderPassFor(cache, key);
 	try checked(passBuffer(r.commandQueue));
 	let framebuffer: uint64 = 0;
 	const sideways = quarterTurn(r.passTurn.degrees);
