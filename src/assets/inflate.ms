@@ -35,6 +35,40 @@ function bitReverse(value: int32, bits: int32): int32 {
 	return n >> (16 - bits);
 }
 
+enum InflateError {
+	BadSizes,
+	BadCodeLengths,
+	OutOfMemory,
+	OutputLimit,
+	BadCode,
+	UnexpectedEnd,
+	BadDistance,
+	Corrupt,
+	PastBuffer,
+	BadHeader,
+	PresetDictionary,
+	BadCompression,
+	BadBlockType,
+}
+
+function reason(this error: InflateError): string {
+	return match (error) {
+		InflateError.BadSizes => "bad sizes",
+		InflateError.BadCodeLengths => "bad codelengths",
+		InflateError.OutOfMemory => "outofmem",
+		InflateError.OutputLimit => "output limit",
+		InflateError.BadCode => "bad huffman code",
+		InflateError.UnexpectedEnd => "unexpected end",
+		InflateError.BadDistance => "bad dist",
+		InflateError.Corrupt => "zlib corrupt",
+		InflateError.PastBuffer => "read past buffer",
+		InflateError.BadHeader => "bad zlib header",
+		InflateError.PresetDictionary => "no preset dict",
+		InflateError.BadCompression => "bad compression",
+		InflateError.BadBlockType => "invalid block type",
+	};
+}
+
 class ZHuffman {
 	fast: uint16[ZFAST_SIZE] = [];
 	firstcode: uint16[16] = [];
@@ -46,14 +80,14 @@ class ZHuffman {
 
 function buildHuffman(
 	this z: ZHuffman, sizelist: uint8[], offset: int32, num: int32,
-): Result<void, string> {
+): Result<void, InflateError> {
 	const nextCode: int32[] = zeros32(16);
 	const sizes: int32[] = zeros32(17);
 	for (let i: int32 = 0; i < (1 << ZFAST_BITS); i++) { z.fast[i] = 0; }
 	for (let i: int32 = 0; i < num; i++) { sizes[sizelist[offset + i] as int32]++; }
 	sizes[0] = 0;
 	for (let i: int32 = 1; i < 16; i++) {
-		if (sizes[i] > (1 << i)) { return Result.err("bad sizes"); }
+		if (sizes[i] > (1 << i)) { return Result.err(InflateError.BadSizes); }
 	}
 	let code: int32 = 0;
 	let k: int32 = 0;
@@ -62,7 +96,7 @@ function buildHuffman(
 		z.firstcode[i] = (code & 0xFFFF) as uint16;
 		z.firstsymbol[i] = k as uint16;
 		code = code + sizes[i];
-		if (sizes[i] != 0 && code - 1 >= (1 << i)) { return Result.err("bad codelengths"); }
+		if (sizes[i] != 0 && code - 1 >= (1 << i)) { return Result.err(InflateError.BadCodeLengths); }
 		z.maxcode[i] = code << (16 - i);
 		code = code << 1;
 		k += sizes[i];
@@ -174,17 +208,17 @@ function huffmanDecode(this a: ZBuf, z: ZHuffman): int32 {
 	return a.huffmanDecodeSlow(z);
 }
 
-function zexpand(this z: ZBuf, n: int32): Result<void, string> {
+function zexpand(this z: ZBuf, n: int32): Result<void, InflateError> {
 	const cur = z.zoutPos as int64;
 	let limit = z.zoutEnd as int64;
-	if (UINT_MAX - cur < (n as int64)) { return Result.err("outofmem"); }
-	if (cur + (n as int64) > z.zoutMost) { return Result.err("output limit"); }
+	if (UINT_MAX - cur < (n as int64)) { return Result.err(InflateError.OutOfMemory); }
+	if (cur + (n as int64) > z.zoutMost) { return Result.err(InflateError.OutputLimit); }
 	while (cur + (n as int64) > limit) {
-		if (limit > UINT_MAX / 2) { return Result.err("outofmem"); }
+		if (limit > UINT_MAX / 2) { return Result.err(InflateError.OutOfMemory); }
 		limit *= 2;
 	}
 	limit = Math.min(limit, z.zoutMost);
-	if (limit > INT_MAX) { return Result.err("outofmem"); }
+	if (limit > INT_MAX) { return Result.err(InflateError.OutOfMemory); }
 	const grown: uint8[] = new Array<uint8>(limit as int32);
 	const kept: Readonly<Span<uint8>> = z.zout[0..z.zoutPos];
 	const into: Span<uint8> = grown[0..z.zoutPos];
@@ -194,12 +228,12 @@ function zexpand(this z: ZBuf, n: int32): Result<void, string> {
 	return Result.ok(null);
 }
 
-function parseHuffmanBlock(this a: ZBuf): Result<void, string> {
+function parseHuffmanBlock(this a: ZBuf): Result<void, InflateError> {
 	let pos = a.zoutPos;
 	while (true) {
 		let z = a.huffmanDecode(a.zLength);
 		if (z < 256) {
-			if (z < 0) { return Result.err("bad huffman code"); }
+			if (z < 0) { return Result.err(InflateError.BadCode); }
 			if (pos >= a.zoutEnd) {
 				a.zoutPos = pos;
 				try a.zexpand(1);
@@ -210,18 +244,18 @@ function parseHuffmanBlock(this a: ZBuf): Result<void, string> {
 		} else {
 			if (z == 256) {
 				a.zoutPos = pos;
-				if (a.hitZeofOnce && a.numBits < 16) { return Result.err("unexpected end"); }
+				if (a.hitZeofOnce && a.numBits < 16) { return Result.err(InflateError.UnexpectedEnd); }
 				return Result.ok(null);
 			}
-			if (z >= 286) { return Result.err("bad huffman code"); }
+			if (z >= 286) { return Result.err(InflateError.BadCode); }
 			z -= 257;
 			let len = ZLENGTH_BASE[z];
 			if (ZLENGTH_EXTRA[z] != 0) { len += a.zreceive(ZLENGTH_EXTRA[z]); }
 			z = a.huffmanDecode(a.zDistance);
-			if (z < 0 || z >= 30) { return Result.err("bad huffman code"); }
+			if (z < 0 || z >= 30) { return Result.err(InflateError.BadCode); }
 			let dist = ZDIST_BASE[z];
 			if (ZDIST_EXTRA[z] != 0) { dist += a.zreceive(ZDIST_EXTRA[z]); }
-			if (pos < dist) { return Result.err("bad dist"); }
+			if (pos < dist) { return Result.err(InflateError.BadDistance); }
 			if (len > a.zoutEnd - pos) {
 				a.zoutPos = pos;
 				try a.zexpand(len);
@@ -238,7 +272,7 @@ function parseHuffmanBlock(this a: ZBuf): Result<void, string> {
 	}
 }
 
-function computeHuffmanCodes(this a: ZBuf): Result<void, string> {
+function computeHuffmanCodes(this a: ZBuf): Result<void, InflateError> {
 	const hlit = a.zreceive(5) + 257;
 	const hdist = a.zreceive(5) + 1;
 	const hclen = a.zreceive(4) + 4;
@@ -254,7 +288,7 @@ function computeHuffmanCodes(this a: ZBuf): Result<void, string> {
 	let n: int32 = 0;
 	while (n < ntot) {
 		let c = a.huffmanDecode(zCodelength);
-		if (c < 0 || c >= 19) { return Result.err("bad codelengths"); }
+		if (c < 0 || c >= 19) { return Result.err(InflateError.BadCodeLengths); }
 		if (c < 16) {
 			lencodes[n] = c as uint8;
 			n++;
@@ -262,27 +296,27 @@ function computeHuffmanCodes(this a: ZBuf): Result<void, string> {
 			let fill: uint8 = 0;
 			if (c == 16) {
 				c = a.zreceive(2) + 3;
-				if (n == 0) { return Result.err("bad codelengths"); }
+				if (n == 0) { return Result.err(InflateError.BadCodeLengths); }
 				fill = lencodes[n - 1];
 			} else if (c == 17) {
 				c = a.zreceive(3) + 3;
 			} else if (c == 18) {
 				c = a.zreceive(7) + 11;
 			} else {
-				return Result.err("bad codelengths");
+				return Result.err(InflateError.BadCodeLengths);
 			}
-			if (ntot - n < c) { return Result.err("bad codelengths"); }
+			if (ntot - n < c) { return Result.err(InflateError.BadCodeLengths); }
 			for (let i: int32 = 0; i < c; i++) { lencodes[n + i] = fill; }
 			n += c;
 		}
 	}
-	if (n != ntot) { return Result.err("bad codelengths"); }
+	if (n != ntot) { return Result.err(InflateError.BadCodeLengths); }
 	try a.zLength.buildHuffman(lencodes, 0, hlit);
 	try a.zDistance.buildHuffman(lencodes, hlit, hdist);
 	return Result.ok(null);
 }
 
-function parseUncompressedBlock(this a: ZBuf): Result<void, string> {
+function parseUncompressedBlock(this a: ZBuf): Result<void, InflateError> {
 	const header: uint8[] = zeros8(4);
 	if ((a.numBits & 7) != 0) { a.zreceive(a.numBits & 7); }
 	let k: int32 = 0;
@@ -292,15 +326,15 @@ function parseUncompressedBlock(this a: ZBuf): Result<void, string> {
 		a.codeBuffer = a.codeBuffer >> 8;
 		a.numBits -= 8;
 	}
-	if (a.numBits < 0) { return Result.err("zlib corrupt"); }
+	if (a.numBits < 0) { return Result.err(InflateError.Corrupt); }
 	while (k < 4) {
 		header[k] = a.zget8();
 		k++;
 	}
 	const len = (header[1] as int32) * 256 + (header[0] as int32);
 	const nlen = (header[3] as int32) * 256 + (header[2] as int32);
-	if (nlen != (len ^ 0xffff)) { return Result.err("zlib corrupt"); }
-	if (a.zbuffer + len > a.zbufferEnd) { return Result.err("read past buffer"); }
+	if (nlen != (len ^ 0xffff)) { return Result.err(InflateError.Corrupt); }
+	if (a.zbuffer + len > a.zbufferEnd) { return Result.err(InflateError.PastBuffer); }
 	if (a.zoutPos + len > a.zoutEnd) { try a.zexpand(len); }
 	for (let i: int32 = 0; i < len; i++) { a.zout[a.zoutPos + i] = a.input[a.zbuffer + i]; }
 	a.zbuffer += len;
@@ -308,14 +342,14 @@ function parseUncompressedBlock(this a: ZBuf): Result<void, string> {
 	return Result.ok(null);
 }
 
-function parseZlibHeader(this a: ZBuf): Result<void, string> {
+function parseZlibHeader(this a: ZBuf): Result<void, InflateError> {
 	const cmf = a.zget8() as int32;
 	const cm = cmf & 15;
 	const flg = a.zget8() as int32;
-	if (a.zeof()) { return Result.err("bad zlib header"); }
-	if ((cmf * 256 + flg) % 31 != 0) { return Result.err("bad zlib header"); }
-	if ((flg & 32) != 0) { return Result.err("no preset dict"); }
-	if (cm != 8) { return Result.err("bad compression"); }
+	if (a.zeof()) { return Result.err(InflateError.BadHeader); }
+	if ((cmf * 256 + flg) % 31 != 0) { return Result.err(InflateError.BadHeader); }
+	if ((flg & 32) != 0) { return Result.err(InflateError.PresetDictionary); }
+	if (cm != 8) { return Result.err(InflateError.BadCompression); }
 	return Result.ok(null);
 }
 
@@ -333,7 +367,7 @@ function fixedDistanceSizes(): uint8[] {
 	return sizes;
 }
 
-function parseZlib(this a: ZBuf, parseHeader: boolean): Result<void, string> {
+function parseZlib(this a: ZBuf, parseHeader: boolean): Result<void, InflateError> {
 	if (parseHeader) { try a.parseZlibHeader(); }
 	a.numBits = 0;
 	a.codeBuffer = 0;
@@ -345,7 +379,7 @@ function parseZlib(this a: ZBuf, parseHeader: boolean): Result<void, string> {
 		if (blockType == 0) {
 			try a.parseUncompressedBlock();
 		} else if (blockType == 3) {
-			return Result.err("invalid block type");
+			return Result.err(InflateError.BadBlockType);
 		} else {
 			if (blockType == 1) {
 				try a.zLength.buildHuffman(fixedLengthSizes(), 0, ZNSYMS);
@@ -376,6 +410,7 @@ export function zlibDecode(
 	z.zbufferEnd = inputLength;
 	z.zout = new Array<uint8>(initialSize);
 	z.zoutEnd = initialSize;
-	try z.parseZlib(parseHeader);
+	const parsed = z.parseZlib(parseHeader);
+	if (!parsed.ok) { return Result.err(parsed.error.reason()); }
 	return Result.ok({ bytes: z.zout, length: z.zoutPos });
 }
