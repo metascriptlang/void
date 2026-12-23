@@ -1,7 +1,7 @@
 import { TextStyle } from "../textStyle";
 import { glyphInkBox } from "../face";
 import { isWhitespace } from "./codepoints";
-import { NO_GLYPH, LaidGlyph, LineBox, LayoutBidi } from "./layout";
+import { NO_GLYPH, LaidGlyph, LineBox, LayoutBidi, emptyLayoutBidi } from "./layout";
 import { LineOptions, PLAIN_LINES } from "./lineOptions";
 
 export struct RowLimit {
@@ -41,6 +41,7 @@ export interface LineWrap {
 }
 
 export const NO_INK: float32 = 1e30;
+
 export const UNWRAPPED: LineWrap = emptyWrap();
 
 export function emptyWrap(): LineWrap {
@@ -50,10 +51,7 @@ export function emptyWrap(): LineWrap {
 			limit: NO_ROW_LIMIT, cells: new Array(0), constraints: new Array(0), bidi: false,
 		},
 		glyphs: new Array(0),
-		bidi: {
-			levels: new Array(0), resets: new Array(0), logicalX: new Array(0),
-			lineLevels: new Array(0),
-		},
+		bidi: emptyLayoutBidi(),
 		rows: new Array(0),
 		ink: new Array(0),
 		width: 0.0,

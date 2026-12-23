@@ -52,6 +52,24 @@ export struct LayoutBidi {
 	lineLevels: Vec<int32>;
 }
 
+export function emptyBidiRuns(): BidiRuns {
+	return { levels: new Array(0), resets: new Array(0), paragraphs: new Array(0) };
+}
+
+export function emptyLayoutBidi(): LayoutBidi {
+	return {
+		levels: new Array(0), resets: new Array(0), logicalX: new Array(0),
+		lineLevels: new Array(0),
+	};
+}
+
+export function clear(this ref bidi: LayoutBidi): void {
+	bidi.levels.length = 0;
+	bidi.resets.length = 0;
+	bidi.logicalX.length = 0;
+	bidi.lineLevels.length = 0;
+}
+
 export struct TextLayout {
 	glyphs: Vec<LaidGlyph>;
 	bidi: LayoutBidi;

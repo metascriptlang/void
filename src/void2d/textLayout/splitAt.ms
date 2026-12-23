@@ -1,5 +1,5 @@
 import { reflectLine } from "./bidiRows";
-import { LaidGlyph, LineBox, LayoutBidi, TextLayout } from "./layout";
+import { LaidGlyph, LineBox, LayoutBidi, TextLayout, emptyLayoutBidi } from "./layout";
 import { lineWidthOf } from "./rowGlyphs";
 
 // GPUI's ShapedLine::split_at (line.rs:193-380): one line cut in two at `index` without being
@@ -69,10 +69,7 @@ export function splitAt(this l: TextLayout, index: int32): [TextLayout, TextLayo
 }
 
 function splitBidi(whole: LayoutBidi, from: int32, to: int32, origin: float32): LayoutBidi {
-	let part: LayoutBidi = {
-		levels: new Array(0), resets: new Array(0), logicalX: new Array(0),
-		lineLevels: new Array(0),
-	};
+	let part: LayoutBidi = emptyLayoutBidi();
 	part.lineLevels.push(whole.lineLevels[0]);
 	for (let k = from; k < to; k++) {
 		part.levels.push(whole.levels[k]);

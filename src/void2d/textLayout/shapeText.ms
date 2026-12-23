@@ -17,7 +17,7 @@ import {
 	hasTab,
 } from "./codepoints";
 import { assignFaces } from "./graphemeFaces";
-import { NO_GLYPH, LaidGlyph, BidiRuns, ShapedText } from "./layout";
+import { NO_GLYPH, LaidGlyph, BidiRuns, ShapedText, emptyBidiRuns } from "./layout";
 import { TextError, refusedText } from "./refusal";
 import { NO_RUN, TextRun, boxesOf } from "./runs";
 import { Cell, Extra, UNSHAPED, shapeGroups } from "./shaperCells";
@@ -143,7 +143,7 @@ export function shapeText(
 	if (runs.length > 0) { assignRuns(cps, runs, units); }
 	markShapingBreaks(cps, shapingBreaks);
 	assignFaces(cps);
-	let bidi: BidiRuns = { levels: new Array(0), resets: new Array(0), paragraphs: new Array(0) };
+	let bidi: BidiRuns = emptyBidiRuns();
 	resolveBidi(cps, direction, bidi);
 	const stop: float32 = hasTab(cps) ? style.tabStop() : 0.0;
 	let cells: Vec<Cell> = new Array(0);

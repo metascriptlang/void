@@ -4,7 +4,15 @@ import { faceMetrics, decorationMetrics } from "../face";
 import { fontFace } from "../font";
 import { resolveText } from "../bidiLayout";
 import { constraintBox, mismatchedCells, mismatchedConstraints } from "./cellGrid";
-import { LaidGlyph, LineBox, BidiRuns, TextLayout, ShapedText } from "./layout";
+import {
+	LaidGlyph,
+	LineBox,
+	BidiRuns,
+	TextLayout,
+	ShapedText,
+	clear,
+	emptyBidiRuns,
+} from "./layout";
 import { LineOptions } from "./lineOptions";
 import { LineShapes, WrittenLine } from "./lineShapes";
 import {
@@ -45,9 +53,9 @@ function wrapLine(
 	primary: int32,
 	rows: LineWrap,
 ): void {
-	let held: BidiRuns = { levels: new Array(0), resets: new Array(0), paragraphs: new Array(0) };
+	let held: BidiRuns = emptyBidiRuns();
 	if (bidi) {
-		let resolved: BidiRuns = { levels: new Array(0), resets: new Array(0), paragraphs: new Array(0) };
+		let resolved: BidiRuns = emptyBidiRuns();
 		resolveText(
 			lineValues(shaped), direction, resolved.levels, resolved.resets, resolved.paragraphs,
 		);
@@ -55,10 +63,7 @@ function wrapLine(
 		shaped.bidi = move resolved;
 	}
 	rows.glyphs.length = 0;
-	rows.bidi.levels.length = 0;
-	rows.bidi.resets.length = 0;
-	rows.bidi.logicalX.length = 0;
-	rows.bidi.lineLevels.length = 0;
+	rows.bidi.clear();
 	rows.rows.length = 0;
 	rows.ink.length = 0;
 	rows.width = 0.0;
@@ -143,10 +148,7 @@ export function wrapLines(
 	const constrained: boolean = !mismatchedConstraints(total, constraintWidths) &&
 		(constraintWidths.length as int32) > 0;
 	const primary: int32 = fontFace(style.font);
-	out.bidi.levels.length = 0;
-	out.bidi.resets.length = 0;
-	out.bidi.logicalX.length = 0;
-	out.bidi.lineLevels.length = 0;
+	out.bidi.clear();
 	out.width = 0.0;
 	shapes.glyphStarts.length = 0;
 	shapes.rowStarts.length = 0;
