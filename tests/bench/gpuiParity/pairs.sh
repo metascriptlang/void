@@ -15,4 +15,4 @@ for r in $(seq 1 "$rounds"); do
 		echo "round $r $c done $(uptime | sed 's/.*averages: //')"
 	done
 done
-for f in "$out"/void-*.log "$out"/gpui-*.log; do echo "=== $(basename "$f")"; grep -E '^(SAMPLE|CPU_NS_WITH_HARNESS |FRAMEBUFFER|PLATFORM|FAIL|DONE)' "$f" || true; done
+for f in "$out"/void-*.log "$out"/gpui-*.log; do echo "=== $(basename "$f")"; grep -E '^(SAMPLE|CPU_NS_WITH_HARNESS |CPU_CYCLES_WITH_HARNESS |FRAMEBUFFER|PLATFORM|FAIL|DONE)' "$f" || true; done
