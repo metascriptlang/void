@@ -103,7 +103,7 @@ export function setLayoutIndex(ref cache: DescriptorCache, key: Readonly<Span<ui
 		}
 	}
 	const count = key.length / SET_LAYOUT_ENTRY_WORDS;
-	if (count > MAX_SET_BINDINGS) { return refuseBindings(count); }
+	if (count > MAX_SET_BINDINGS) { refuseBindings(count); }
 	let words: uint32[MAX_SET_BINDINGS * SET_LAYOUT_ENTRY_WORDS] = [0];
 	for (let i = 0; i < key.length; i++) { words[i] = key[i]; }
 	let native: uint64 = 0;
@@ -126,7 +126,7 @@ export function setLayoutIndex(ref cache: DescriptorCache, key: Readonly<Span<ui
 	return VULKAN_OK;
 }
 
-@noinline function refuseBindings(count: int32): int32 {
+@noinline function refuseBindings(count: int32): never {
 	console.log(`webgpu vulkan: a bind group of ${count} bindings is over ${MAX_SET_BINDINGS}`);
 	unreachable;
 }
@@ -153,29 +153,35 @@ export function pipelineLayoutFor(ref cache: DescriptorCache, first: uint64, sec
 	return VULKAN_OK;
 }
 
-function growPool(ref cache: DescriptorCache, layout: int32): int32 {
-	const maxSets = cache.layouts[layout].maxSets;
-	const sizeWords = cache.layouts[layout].sizes.length;
+function growPool(ref layout: SetLayout): int32 {
 	let words: uint32[MAX_POOL_SIZES * 2] = [0];
-	for (let i = 0; i < sizeWords; i++) { words[i] = cache.layouts[layout].sizes[i]; }
+	for (let i = 0; i < layout.sizes.length; i++) { words[i] = layout.sizes[i]; }
 	let native: uint64 = 0;
 	const status = vulkanDescriptorPoolCreate(
 		words[0],
-		(sizeWords / 2) as uint32,
-		maxSets as uint32,
-		cache.layouts[layout].native,
+		(layout.sizes.length / 2) as uint32,
+		layout.maxSets as uint32,
+		layout.native,
 		native,
 	);
 	if (status != VULKAN_OK) { return status; }
 	let sets: Vec<uint64> = [];
 	let freeSets: Vec<int32> = [];
-	for (let i = 0; i < maxSets; i++) {
+	for (let i = 0; i < layout.maxSets; i++) {
 		sets.push(vulkanDescriptorPoolSet(i as uint32));
-		freeSets.push(maxSets - 1 - i);
+		freeSets.push(layout.maxSets - 1 - i);
 	}
-	cache.layouts[layout].available.push(cache.layouts[layout].pools.length);
-	cache.layouts[layout].pools.push({ native: native, sets: sets, freeSets: freeSets });
+	layout.available.push(layout.pools.length);
+	layout.pools.push({ native: native, sets: sets, freeSets: freeSets });
 	return VULKAN_OK;
+}
+
+function takeSet(ref layout: SetLayout, index: int32): SetAllocation {
+	const pool = layout.available[layout.available.length - 1];
+	const set = layout.pools[pool].freeSets[layout.pools[pool].freeSets.length - 1];
+	layout.pools[pool].freeSets.pop();
+	if (layout.pools[pool].freeSets.length == 0) { layout.available.pop(); }
+	return { set: layout.pools[pool].sets[set], layout: index, pool: pool, index: set };
 }
 
 export function allocateSet(ref cache: DescriptorCache, layout: int32, ref allocation: SetAllocation): int32 {
@@ -184,14 +190,10 @@ export function allocateSet(ref cache: DescriptorCache, layout: int32, ref alloc
 		unreachable;
 	}
 	if (cache.layouts[layout].available.length == 0) {
-		const status = growPool(cache, layout);
+		const status = growPool(cache.layouts[layout]);
 		if (status != VULKAN_OK) { return status; }
 	}
-	const pool = cache.layouts[layout].available[cache.layouts[layout].available.length - 1];
-	const index = cache.layouts[layout].pools[pool].freeSets[cache.layouts[layout].pools[pool].freeSets.length - 1];
-	cache.layouts[layout].pools[pool].freeSets.pop();
-	if (cache.layouts[layout].pools[pool].freeSets.length == 0) { cache.layouts[layout].available.pop(); }
-	allocation = { set: cache.layouts[layout].pools[pool].sets[index], layout: layout, pool: pool, index: index };
+	allocation = takeSet(cache.layouts[layout], layout);
 	return VULKAN_OK;
 }
 
@@ -201,19 +203,22 @@ export function deallocateSet(ref cache: DescriptorCache, allocation: SetAllocat
 	cache.layouts[allocation.layout].pending.push({ serial: serial, pool: allocation.pool, set: allocation.index });
 }
 
+function finishLayout(ref layout: SetLayout, completed: uint64): void {
+	let kept: Vec<Deallocation> = [];
+	for (const pending of layout.pending) {
+		if (pending.serial > completed) {
+			kept.push(pending);
+			continue;
+		}
+		if (layout.pools[pending.pool].freeSets.length == 0) { layout.available.push(pending.pool); }
+		layout.pools[pending.pool].freeSets.push(pending.set);
+	}
+	layout.pending = kept;
+}
+
 export function finishDeallocations(ref cache: DescriptorCache, completed: uint64): void {
 	for (let l = 0; l < cache.layouts.length; l++) {
-		if (cache.layouts[l].pending.length == 0) { continue; }
-		let kept: Vec<Deallocation> = [];
-		for (const pending of cache.layouts[l].pending) {
-			if (pending.serial > completed) {
-				kept.push(pending);
-				continue;
-			}
-			if (cache.layouts[l].pools[pending.pool].freeSets.length == 0) { cache.layouts[l].available.push(pending.pool); }
-			cache.layouts[l].pools[pending.pool].freeSets.push(pending.set);
-		}
-		cache.layouts[l].pending = kept;
+		if (cache.layouts[l].pending.length > 0) { finishLayout(cache.layouts[l], completed); }
 	}
 }
 
