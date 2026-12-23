@@ -39,7 +39,7 @@ interface Drawn {
 // up, and 2 more for the two roundings to 8 bits.
 const MATERIALS: Compared[] = [
 	{ name: "control", within: 3, because: "the stock program's visibility term and no multiple scattering" },
-	{ name: "metal", within: 52, because: "the stock program's visibility term and no multiple scattering" },
+	{ name: "metal", within: 23, because: "the stock program's visibility term and no multiple scattering" },
 	{ name: "clearcoat", within: 3, because: "a curve in place of the DFG table" },
 	{ name: "sheen", within: 3, because: "a curve in place of the DFG table" },
 	{ name: "specular", within: 3, because: "a curve in place of the DFG table" },
