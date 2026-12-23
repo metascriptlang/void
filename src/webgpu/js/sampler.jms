@@ -1,0 +1,71 @@
+import { GPUSampler, GPUSamplerDescriptor, samplerMaxLod } from "../types.ms";
+import { clampedAnisotropy } from "../validate.ms";
+import { put, vacate } from "../pool.ms";
+import { addressMode, compareFunction, filterMode } from "./conv";
+import { device } from "./device";
+import { Js, NONE, jsNew, labelled, setNumber, setText } from "./native";
+
+struct SamplerSlot {
+	native: Js;
+}
+
+export let samplers: Vec<SamplerSlot> = [{ native: NONE }];
+
+export function createSampler(
+	id: uint32,
+	descriptor: GPUSamplerDescriptor,
+): void {
+	const native = jsNew();
+	const addressModeU = addressMode(
+		descriptor.addressModeU ?? "",
+		"GPUSamplerDescriptor.addressModeU",
+	);
+	const addressModeV = addressMode(
+		descriptor.addressModeV ?? "",
+		"GPUSamplerDescriptor.addressModeV",
+	);
+	const addressModeW = addressMode(
+		descriptor.addressModeW ?? "",
+		"GPUSamplerDescriptor.addressModeW",
+	);
+	const magFilter = filterMode(
+		descriptor.magFilter ?? "",
+		"GPUSamplerDescriptor.magFilter",
+	);
+	const minFilter = filterMode(
+		descriptor.minFilter ?? "",
+		"GPUSamplerDescriptor.minFilter",
+	);
+	const mipmapFilter = filterMode(
+		descriptor.mipmapFilter ?? "",
+		"GPUSamplerDescriptor.mipmapFilter",
+	);
+	setText(native, "addressModeU", addressModeU);
+	setText(native, "addressModeV", addressModeV);
+	setText(native, "addressModeW", addressModeW);
+	setText(native, "magFilter", magFilter);
+	setText(native, "minFilter", minFilter);
+	setText(native, "mipmapFilter", mipmapFilter);
+	setNumber(native, "lodMinClamp", descriptor.lodMinClamp);
+	setNumber(native, "lodMaxClamp", samplerMaxLod(descriptor.lodMaxClamp));
+	const compare = descriptor.compare;
+	if (compare != null) {
+		setText(
+			native,
+			"compare",
+			compareFunction(compare, "GPUSamplerDescriptor.compare"),
+		);
+	}
+	setNumber(
+		native,
+		"maxAnisotropy",
+		clampedAnisotropy(descriptor.maxAnisotropy),
+	);
+	put(samplers, id, {
+		native: device.createSampler(labelled(native, descriptor.label)),
+	});
+}
+
+export function destroySampler(sampler: GPUSampler): void {
+	vacate(samplers, sampler.id);
+}

@@ -1,0 +1,66 @@
+import { GPUBuffer, GPUPassTimestampWrites, GPUQuerySet, GPUQuerySetDescriptor } from "../types.ms";
+import { bufferRecords, put, querySetRecords, slotIndex, vacate } from "../pool.ms";
+import { buffers } from "./buffer";
+import { device } from "./device";
+import { Js, NONE, jsNew, labelled, num, setNumber, setObject, setText } from "./native";
+import { encoder } from "./queue";
+
+struct QuerySetSlot {
+	native: Js;
+}
+
+export let querySets: Vec<QuerySetSlot> = [{ native: NONE }];
+
+export function toJs(this writes: GPUPassTimestampWrites): Js {
+	const native = jsNew();
+	setObject(
+		native,
+		"querySet",
+		querySets[querySetRecords.slotIndex(writes.querySet.id)].native,
+	);
+	if (writes.beginningOfPassWriteIndex >= 0) {
+		setNumber(
+			native,
+			"beginningOfPassWriteIndex",
+			writes.beginningOfPassWriteIndex,
+		);
+	}
+	if (writes.endOfPassWriteIndex >= 0) {
+		setNumber(native, "endOfPassWriteIndex", writes.endOfPassWriteIndex);
+	}
+	return native;
+}
+
+export function createQuerySet(
+	id: uint32,
+	descriptor: GPUQuerySetDescriptor,
+): void {
+	const kind: string = descriptor.type ?? "";
+	const native = jsNew();
+	setText(native, "type", kind == "timestamp" ? "timestamp" : "occlusion");
+	setNumber(native, "count", descriptor.count);
+	put(querySets, id, {
+		native: device.createQuerySet(labelled(native, descriptor.label)),
+	});
+}
+
+export function destroyQuerySet(querySet: GPUQuerySet): void {
+	querySets[querySetRecords.slotIndex(querySet.id)].native.destroy();
+	vacate(querySets, querySet.id);
+}
+
+export function resolveQuerySet(
+	querySet: GPUQuerySet,
+	firstQuery: int32,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
+	encoder.resolveQuerySet(
+		querySets[querySetRecords.slotIndex(querySet.id)].native,
+		firstQuery,
+		queryCount,
+		buffers[bufferRecords.slotIndex(destination.id)].native,
+		num(destinationOffset),
+	);
+}

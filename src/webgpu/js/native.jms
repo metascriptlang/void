@@ -1,0 +1,148 @@
+import { GPUColor, GPUExtent3D } from "../types.ms";
+
+export extern class Js {
+	length: number;
+	extern destroy(): void;
+	extern has(name: string): boolean;
+	extern createBuffer(descriptor: Js): Js;
+	extern createTexture(descriptor: Js): Js;
+	extern createView(descriptor: Js): Js;
+	extern createSampler(descriptor: Js): Js;
+	extern createShaderModule(descriptor: Js): Js;
+	extern createBindGroupLayout(descriptor: Js): Js;
+	extern createPipelineLayout(descriptor: Js): Js;
+	extern createRenderPipeline(descriptor: Js): Js;
+	extern createComputePipeline(descriptor: Js): Js;
+	extern createBindGroup(descriptor: Js): Js;
+	extern createQuerySet(descriptor: Js): Js;
+	extern createCommandEncoder(): Js;
+	extern beginRenderPass(descriptor: Js): Js;
+	extern beginComputePass(descriptor: Js): Js;
+	extern finish(): Js;
+	extern end(): void;
+	extern submit(commands: Js): void;
+	extern writeBuffer(buffer: Js, offset: number, data: Js): void;
+	extern writeTexture(destination: Js, data: Js, layout: Js, size: Js): void;
+	extern copyBufferToBuffer(
+		source: Js,
+		sourceOffset: number,
+		destination: Js,
+		destinationOffset: number,
+		size: number,
+	): void;
+	extern copyBufferToTexture(source: Js, destination: Js, size: Js): void;
+	extern copyTextureToBuffer(source: Js, destination: Js, size: Js): void;
+	extern copyTextureToTexture(source: Js, destination: Js, size: Js): void;
+	extern resolveQuerySet(
+		querySet: Js,
+		first: number,
+		count: number,
+		destination: Js,
+		offset: number,
+	): void;
+	extern pushDebugGroup(label: string): void;
+	extern popDebugGroup(): void;
+	extern insertDebugMarker(label: string): void;
+	extern setPipeline(pipeline: Js): void;
+	extern setVertexBuffer(slot: number, buffer: Js, offset: number): void;
+	extern setIndexBuffer(buffer: Js, format: string, offset: number): void;
+	extern setBindGroup(index: number, group: Js, offsets: Js): void;
+	extern setScissorRect(
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+	): void;
+	extern setViewport(
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+		minDepth: number,
+		maxDepth: number,
+	): void;
+	extern setBlendConstant(color: Js): void;
+	extern setStencilReference(reference: number): void;
+	extern draw(
+		vertexCount: number,
+		instanceCount: number,
+		firstVertex: number,
+		firstInstance: number,
+	): void;
+	extern drawIndexed(
+		indexCount: number,
+		instanceCount: number,
+		firstIndex: number,
+		baseVertex: number,
+		firstInstance: number,
+	): void;
+	extern drawIndexedIndirect(buffer: Js, offset: number): void;
+	extern dispatchWorkgroups(x: number, y: number, z: number): void;
+	extern dispatchWorkgroupsIndirect(buffer: Js, offset: number): void;
+	extern beginOcclusionQuery(index: number): void;
+	extern endOcclusionQuery(): void;
+	extern getCurrentTexture(): Js;
+	extern configure(descriptor: Js): void;
+	extern unconfigure(): void;
+	extern push(value: Js): void;
+	extern requestDevice(descriptor: Js): Promise<Js>;
+}
+
+export extern function isNone(value: Js): boolean from "(# == null)";
+
+export extern function same(a: Js, b: Js): boolean from "(# === #)";
+extern function jsNull(): Js from "(null)";
+export extern function jsNew(): Js from "({})";
+export extern function jsList(): Js from "([])";
+export extern function setText(
+	target: Js,
+	key: string,
+	value: string,
+): void from "((o,k,v)=>{o[k]=v})(#,#,#)";
+export extern function setNumber(
+	target: Js,
+	key: string,
+	value: number,
+): void from "((o,k,v)=>{o[k]=v})(#,#,#)";
+export extern function setFlag(
+	target: Js,
+	key: string,
+	value: boolean,
+): void from "((o,k,v)=>{o[k]=v})(#,#,#)";
+export extern function setObject(
+	target: Js,
+	key: string,
+	value: Js,
+): void from "((o,k,v)=>{o[k]=v})(#,#,#)";
+export extern function num(value: int64): number from "Number(#)";
+export extern function extent3(a: number, b: number, c: number): Js from "[#,#,#]";
+
+export extern function padded(
+	data: Js,
+): Js from "((t)=>{const b=t.byteLength;if(!(b&3))return t;const u=new Uint8Array((b+3)&~3);u.set(new Uint8Array(t.buffer,t.byteOffset,b));return u;})(#)";
+export extern function typedElements<T>(
+	data: Readonly<Span<T>>,
+	kind: int32,
+): Js from "((d,k)=>{const b=d.base,o=d.off,n=d.len,K=[Float32Array,Float64Array,Int8Array,Uint8Array,Int16Array,Uint16Array,Int32Array,Uint32Array,BigInt64Array,BigUint64Array][k];if(b instanceof K)return new K(b.buffer,b.byteOffset+o*K.BYTES_PER_ELEMENT,n);const t=new K(n);if(k<8){for(let i=0;i<n;i++)t[i]=b[o+i];return t;}const f=k===8?(v)=>BigInt.asIntN(64,BigInt(v)):(v)=>BigInt.asUintN(64,BigInt(v));for(let i=0;i<n;i++)t[i]=f(b[o+i]);return t;})(#,#)";
+
+export const NONE: Js = jsNull();
+
+export function labelled(descriptor: Js, label: string | null): Js {
+	if (label !== null) {
+		setText(descriptor, "label", label);
+	}
+	return descriptor;
+}
+
+export function toJs(this size: GPUExtent3D): Js {
+	return extent3(size.width, size.height, size.depthOrArrayLayers);
+}
+
+export function toJs(this color: GPUColor): Js {
+	const native = jsNew();
+	setNumber(native, "r", color.r);
+	setNumber(native, "g", color.g);
+	setNumber(native, "b", color.b);
+	setNumber(native, "a", color.a);
+	return native;
+}

@@ -1,0 +1,260 @@
+import {
+	BindingKind,
+	GPUShaderBinding,
+	GPUShaderModule,
+	GPUShaderModuleDescriptor,
+	GPUShaderStage,
+	GPU_MAX_SHADER_BINDINGS,
+	bindingKind,
+	stopOnUnportedShaderBindings,
+	stopOnUnportedShaderBytecode,
+} from "../types.ms";
+import { put, vacate } from "../pool.ms";
+import {
+	bindingViewDimension,
+	sampleType,
+	samplerType,
+	storageAccess,
+	storageBufferType,
+} from "./conv";
+import { device } from "./device";
+import {
+	Js,
+	NONE,
+	jsList,
+	jsNew,
+	labelled,
+	setFlag,
+	setNumber,
+	setObject,
+	setText,
+} from "./native";
+import { stop } from "./stop";
+import { storageFormatOf } from "./texture";
+
+struct ShaderBinding {
+	binding: int32;
+	kind: BindingKind;
+	visibility: int32;
+	bindingType: string;
+	viewDimension: string;
+	storageFormat: string;
+	size: int32;
+	writable: boolean;
+}
+
+export struct ShaderSlot {
+	vertex: Js;
+	fragment: Js;
+	compute: Js;
+	isCompute: boolean;
+	vertexEntry: string;
+	fragmentEntry: string;
+	computeEntry: string;
+	uniformLayout: Js;
+	resourceLayout: Js;
+	uniforms: ShaderBinding[8];
+	uniformCount: int32;
+	resources: ShaderBinding[GPU_MAX_SHADER_BINDINGS];
+	resourceCount: int32;
+}
+
+export let shaders: Vec<ShaderSlot> = [
+	{
+		vertex: NONE,
+		fragment: NONE,
+		compute: NONE,
+		isCompute: false,
+		vertexEntry: "",
+		fragmentEntry: "",
+		computeEntry: "",
+		uniformLayout: NONE,
+		resourceLayout: NONE,
+	},
+];
+
+export function entryPoint(name: string): string {
+	return name == "" ? "main" : name;
+}
+
+function createModule(code: string, label: string | null): Js {
+	const native = jsNew();
+	setText(native, "code", code);
+	return device.createShaderModule(labelled(native, label));
+}
+
+function bindingType(
+	this binding: GPUShaderBinding,
+	kind: BindingKind,
+): string {
+	return match (kind) {
+		BindingKind.Uniform => "uniform",
+		BindingKind.Texture => sampleType(binding.sampleType ?? ""),
+		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering"),
+		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? ""),
+		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? ""),
+	};
+}
+
+const MAX_UNIFORM_WGSL_BINDING = 16;
+const MAX_RESOURCE_WGSL_BINDING = 128;
+
+@noinline
+function checkBinding(this binding: ShaderBinding, group: int32): void {
+	const limit =
+		binding.kind == BindingKind.Uniform
+			? MAX_UNIFORM_WGSL_BINDING
+			: MAX_RESOURCE_WGSL_BINDING;
+	if (binding.binding < 0 || binding.binding >= limit) {
+		const last = limit - 1;
+		stop(
+			`shader binding ${binding.binding} is outside the WGSL group ${group} ` +
+				`range 0..${last}`,
+		);
+	}
+	if (
+		binding.writable &&
+		(binding.visibility & (GPUShaderStage.VERTEX as int32)) != 0
+	) {
+		stop(
+			`shader binding ${binding.binding} is writable storage in the vertex stage, ` +
+				"which WebGPU does not allow",
+		);
+	}
+	const cube =
+		binding.viewDimension == "cube" || binding.viewDimension == "cube-array";
+	if (binding.kind == BindingKind.StorageTexture && cube) {
+		stop(
+			`shader binding ${binding.binding} is a storage texture with a cube viewDimension, ` +
+				"which WebGPU does not allow",
+		);
+	}
+}
+
+function layoutEntry(this binding: ShaderBinding): Js {
+	const entry = jsNew();
+	setNumber(entry, "binding", binding.binding);
+	setNumber(entry, "visibility", binding.visibility);
+	const detail = jsNew();
+	match (binding.kind) {
+		BindingKind.Uniform => {
+			setText(detail, "type", "uniform");
+			setFlag(detail, "hasDynamicOffset", true);
+			setObject(entry, "buffer", detail);
+		},
+		BindingKind.Texture => {
+			setText(detail, "sampleType", binding.bindingType);
+			setText(detail, "viewDimension", binding.viewDimension);
+			setObject(entry, "texture", detail);
+		},
+		BindingKind.StorageBuffer => {
+			setText(detail, "type", binding.bindingType);
+			setObject(entry, "buffer", detail);
+		},
+		BindingKind.StorageTexture => {
+			setText(detail, "access", binding.bindingType);
+			setText(detail, "format", binding.storageFormat);
+			setText(detail, "viewDimension", binding.viewDimension);
+			setObject(entry, "storageTexture", detail);
+		},
+		BindingKind.Sampler => {
+			setText(detail, "type", binding.bindingType);
+			setObject(entry, "sampler", detail);
+		},
+	};
+	return entry;
+}
+
+function layoutOf(
+	bindings: Readonly<Span<ShaderBinding>>,
+	count: int32,
+	label: string | null,
+): Js {
+	const entries = jsList();
+	for (let i = 0; i < count; i++) {
+		entries.push(bindings[i].layoutEntry());
+	}
+	const descriptor = jsNew();
+	setObject(descriptor, "entries", entries);
+	return device.createBindGroupLayout(labelled(descriptor, label));
+}
+
+export function createShaderModule(
+	id: uint32,
+	descriptor: GPUShaderModuleDescriptor,
+): void {
+	stopOnUnportedShaderBindings("js", descriptor);
+	stopOnUnportedShaderBytecode("js", descriptor);
+	let slot: ShaderSlot = {
+		vertex: NONE,
+		fragment: NONE,
+		compute: NONE,
+		isCompute: descriptor.computeCode != "",
+		vertexEntry: "",
+		fragmentEntry: "",
+		computeEntry: "",
+		uniformLayout: NONE,
+		resourceLayout: NONE,
+	};
+	for (const source of descriptor.bindings) {
+		const kindName = source.kind;
+		if (kindName == null) {
+			continue;
+		}
+		const kind = bindingKind(kindName, "js");
+		const type = source.bindingType(kind);
+		const native: ShaderBinding = {
+			binding: source.binding,
+			kind: kind,
+			visibility: source.visibility,
+			bindingType: type,
+			viewDimension: bindingViewDimension(source.viewDimension ?? ""),
+			storageFormat:
+				kind == BindingKind.StorageTexture
+					? storageFormatOf(
+							source.storageFormat,
+							"GPUShaderBinding.storageFormat",
+						)
+					: "",
+			size: source.size,
+			writable:
+				(kind == BindingKind.StorageBuffer && type == "storage") ||
+				(kind == BindingKind.StorageTexture && type != "read-only"),
+		};
+		native.checkBinding(source.group);
+		if (kind == BindingKind.Uniform) {
+			slot.uniforms[slot.uniformCount] = native;
+			slot.uniformCount += 1;
+		} else {
+			if (slot.resourceCount == GPU_MAX_SHADER_BINDINGS) {
+				stop(`shader '${descriptor.label ?? ""}' has over ${GPU_MAX_SHADER_BINDINGS} resource bindings (binding ${native.binding})`);
+			}
+			slot.resources[slot.resourceCount] = native;
+			slot.resourceCount += 1;
+		}
+	}
+	if (slot.isCompute) {
+		slot.compute = createModule(descriptor.computeCode, descriptor.label);
+		slot.computeEntry = entryPoint(descriptor.computeEntryPoint);
+	} else {
+		slot.vertex = createModule(descriptor.vertexCode, descriptor.label);
+		slot.fragment = createModule(descriptor.fragmentCode, descriptor.label);
+		slot.vertexEntry = entryPoint(descriptor.vertexEntryPoint);
+		slot.fragmentEntry = entryPoint(descriptor.fragmentEntryPoint);
+	}
+	slot.uniformLayout = layoutOf(
+		slot.uniforms,
+		slot.uniformCount,
+		descriptor.label,
+	);
+	slot.resourceLayout = layoutOf(
+		slot.resources,
+		slot.resourceCount,
+		descriptor.label,
+	);
+	put(shaders, id, slot);
+}
+
+export function destroyShaderModule(module: GPUShaderModule): void {
+	vacate(shaders, module.id);
+}

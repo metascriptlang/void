@@ -1,0 +1,241 @@
+import {
+	GPUIndexFormat,
+	GPUTextureFormat,
+	TextureFormatFacts,
+	addressModeNative,
+	blendFactorNative,
+	blendOperationNative,
+	compareNative,
+	stencilOperationNative,
+	textureFormatFacts,
+} from "../types.ms";
+import { stopOnMember } from "./stop";
+
+export function formatInfo(
+	format: GPUTextureFormat,
+	member: string,
+): TextureFormatFacts {
+	return textureFormatFacts(format, member, "js");
+}
+
+export function viewDimensionOf(name: string): string {
+	return match (name) {
+		"2d" | "2d-array" | "cube" | "cube-array" | "3d" => name,
+		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
+	};
+}
+
+const ADDRESS_MODES: string[] = ["clamp-to-edge", "repeat", "mirror-repeat"];
+const COMPARE_FUNCTIONS: string[] = [
+	"never",
+	"less",
+	"equal",
+	"less-equal",
+	"greater",
+	"not-equal",
+	"greater-equal",
+	"always",
+];
+const BLEND_FACTORS: string[] = [
+	"zero",
+	"one",
+	"src",
+	"one-minus-src",
+	"src-alpha",
+	"one-minus-src-alpha",
+	"dst",
+	"one-minus-dst",
+	"dst-alpha",
+	"one-minus-dst-alpha",
+	"src-alpha-saturated",
+	"constant",
+	"one-minus-constant",
+];
+const BLEND_OPERATIONS: string[] = [
+	"add",
+	"subtract",
+	"reverse-subtract",
+	"min",
+	"max",
+];
+const STENCIL_OPERATIONS: string[] = [
+	"keep",
+	"zero",
+	"replace",
+	"invert",
+	"increment-clamp",
+	"decrement-clamp",
+	"increment-wrap",
+	"decrement-wrap",
+];
+export const TOPOLOGIES: string[] = [
+	"point-list",
+	"line-list",
+	"line-strip",
+	"triangle-list",
+	"triangle-strip",
+];
+export const VERTEX_FORMATS: string[] = [
+	"uint8x2",
+	"uint8x4",
+	"sint8x2",
+	"sint8x4",
+	"unorm8x2",
+	"unorm8x4",
+	"snorm8x2",
+	"snorm8x4",
+	"uint16x2",
+	"uint16x4",
+	"sint16x2",
+	"sint16x4",
+	"unorm16x2",
+	"unorm16x4",
+	"snorm16x2",
+	"snorm16x4",
+	"float16x2",
+	"float16x4",
+	"float32",
+	"float32x2",
+	"float32x3",
+	"float32x4",
+	"uint32",
+	"uint32x2",
+	"uint32x3",
+	"uint32x4",
+	"sint32",
+	"sint32x2",
+	"sint32x3",
+	"sint32x4",
+];
+
+export function compareFunction(compare: string | null, member: string): string {
+	return compareNative(COMPARE_FUNCTIONS, compare, member, "js");
+}
+
+export function blendFactor(factor: string | null, member: string): string {
+	return blendFactorNative(BLEND_FACTORS, factor, member, "js");
+}
+
+export function destinationFactor(factor: string | null, member: string): string {
+	if (factor == null) {
+		return "zero";
+	}
+	return blendFactor(factor, member);
+}
+
+export function blendOperation(operation: string, member: string): string {
+	return blendOperationNative(BLEND_OPERATIONS, operation, member, "js");
+}
+
+export function stencilOperation(operation: string, member: string): string {
+	return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "js");
+}
+
+export function addressMode(mode: string, member: string): string {
+	return addressModeNative(ADDRESS_MODES, mode, member, "js");
+}
+
+export function filterMode(filter: string, member: string): string {
+	return match (filter) {
+		"" | "nearest" => "nearest",
+		"linear" => "linear",
+		_ => stopOnMember(member, filter),
+	};
+}
+
+export function indexFormat(format: GPUIndexFormat): string {
+	const value: string = format;
+	return match (value) {
+		"uint16" | "uint32" => value,
+		_ => stopOnMember("setIndexBuffer indexFormat", value),
+	};
+}
+
+export function cullMode(cull: string): string {
+	return match (cull) {
+		"none" => "none",
+		"front" | "back" => cull,
+		_ => stopOnMember("primitive.cullMode", cull),
+	};
+}
+
+export function frontFace(face: string): string {
+	return match (face) {
+		"ccw" => "ccw","cw" => "cw",_ => stopOnMember("primitive.frontFace", face),
+	};
+}
+
+export function stepMode(mode: string): string {
+	return match (mode) {
+		"vertex" => "vertex",
+		"instance" => "instance",
+		_ => stopOnMember("vertex.buffers stepMode", mode),
+	};
+}
+
+function attachmentMember(index: int32, field: string): string {
+	return index < 0
+		? `depthStencilAttachment.${field}`
+		: `colorAttachments[${index}].${field}`;
+}
+
+export function loadOp(op: string | null, index: int32, field: string): string {
+	const value = op ?? "";
+	return match (value) {
+		"clear" | "load" => value,
+		_ => stopOnMember(attachmentMember(index, field), value),
+	};
+}
+
+export function storeOp(op: string | null, index: int32, field: string): string {
+	const name = op ?? "";
+	return match (name) {
+		"store" | "discard" => name,
+		_ => stopOnMember(attachmentMember(index, field), name),
+	};
+}
+
+export function sampleType(sample: string): string {
+	return match (sample) {
+		"" | "float" => "float",
+		"unfilterable-float" | "sint" | "uint" => sample,
+		_ => stopOnMember("GPUShaderBinding.sampleType", sample),
+	};
+}
+
+export function bindingViewDimension(dimension: string): string {
+	return match (dimension) {
+		"" | "2d" => "2d",
+		"2d-array" | "cube" | "cube-array" | "3d" => dimension,
+		_ => stopOnMember("GPUShaderBinding.viewDimension", dimension),
+	};
+}
+
+export function samplerType(sampler: string): string {
+	return match (sampler) {
+		"filtering" => "filtering",
+		"non-filtering" => "non-filtering",
+		_ => stopOnMember("GPUShaderBinding.samplerType", sampler),
+	};
+}
+
+export function storageBufferType(type: string): string {
+	return match (type) {
+		"storage" | "read-only-storage" => type,
+		_ => stopOnMember("GPUShaderBinding.bufferType", type),
+	};
+}
+
+export function storageAccess(access: string): string {
+	return match (access) {
+		"write-only" | "read-only" | "read-write" => access,
+		_ => stopOnMember("GPUShaderBinding.storageAccess", access),
+	};
+}
+
+export function isFloat32Format(format: GPUTextureFormat): boolean {
+	return match (format) {
+		"r32float" | "rg32float" | "rgba32float" => true,
+		_ => false,
+	};
+}

@@ -1,0 +1,247 @@
+import {
+	DeviceLoss,
+	GPUAdapterInfo,
+	GPUDevice,
+	GPUFeatureName,
+	GPUSupportedFeatures,
+	GPUSupportedLimits,
+	GPUTextureFormat,
+	GPU_MAX_COLOR_ATTACHMENTS,
+	GPU_MAX_STAGE_BINDINGS,
+	GPU_MAX_UNIFORM_BLOCKS,
+	GPU_MAX_VERTEX_ATTRIBUTES,
+	GPU_MAX_VERTEX_BUFFERS,
+	GPU_RESOURCE_GROUP,
+	featureBit,
+} from "../types.ms";
+import { cachedCanvas } from "../validate.ms";
+import { lostAction } from "../wgpu/lost.ms";
+import { formatInfo } from "./conv";
+import {
+	device,
+	deviceLive,
+	hasFeature,
+	holdDevice,
+	isFallbackAdapter,
+	loseDevice,
+} from "./device";
+import { Js, isNone, same } from "./native";
+import { dropPasses } from "./pass";
+import { dropCommands } from "./queue";
+import { stop, stopOnMember } from "./stop";
+import { reconfigureSurfaces } from "./surface";
+
+export struct NativeEnvironment {
+	device: Ptr<void> | null;
+	context: Ptr<void> | null;
+	colorFormat: GPUTextureFormat;
+	depthFormat: GPUTextureFormat | null;
+	sampleCount: int32;
+}
+
+extern function hasWebGpu(): boolean from "(typeof navigator !== 'undefined' && !!navigator.gpu)";
+extern function requestAdapter(): Promise<Js> from "navigator.gpu.requestAdapter()";
+
+extern function limitInt(
+	limits: Js,
+	name: string,
+): int32 from "((l,k)=>l[k]|0)(#,#)";
+extern function limitBig(
+	limits: Js,
+	name: string,
+): int64 from "((l,k)=>BigInt(l[k]))(#,#)";
+
+extern function deviceDescriptor(
+	adapter: Js,
+): Js from "((a)=>({requiredFeatures:['depth32float-stencil8','texture-compression-bc','texture-compression-etc2','texture-compression-astc','dual-source-blending','shader-f16','float32-filterable','float32-blendable','texture-formats-tier2','timestamp-query','rg11b10ufloat-renderable','bgra8unorm-storage','depth-clip-control'].filter((f)=>f==='depth32float-stencil8'||a.features.has(f)),requiredLimits:{maxColorAttachments:a.limits.maxColorAttachments,maxSampledTexturesPerShaderStage:a.limits.maxSampledTexturesPerShaderStage,maxStorageBuffersPerShaderStage:a.limits.maxStorageBuffersPerShaderStage,maxStorageTexturesPerShaderStage:a.limits.maxStorageTexturesPerShaderStage}}))(#)";
+extern function watchDevice(
+	device: Js,
+	onLost: (reason: int32, message: string) => void,
+): void from "((d,h)=>{d.lost.then((i)=>h(i.reason==='destroyed'?2:1,i.message));d.addEventListener('uncapturederror',(e)=>console.log('webgpu js: WebGPU error: '+e.error.message));})(#,#)";
+
+extern function limitsOf(device: Js): Js from "#.limits";
+
+export const BACKEND = "js";
+
+export function beginUse(): void {}
+export function endUse(): void {}
+
+let onDeviceLost: () => void = () => {};
+
+let pendingDevice: Promise<void> | null = null;
+
+// Await this before requestDevice. onLost runs on a recoverable device loss,
+// when a new device can be asked for.
+export async function acquireDevice(onLost: () => void): Promise<void> {
+	onDeviceLost = onLost;
+	if (deviceLive) {
+		return;
+	}
+	if (pendingDevice === null) {
+		pendingDevice = openDevice();
+	}
+	await pendingDevice;
+}
+
+async function openDevice(): Promise<void> {
+	try {
+		if (!hasWebGpu()) {
+			stop("navigator.gpu is absent: this browser has no WebGPU");
+		}
+		const adapter = await requestAdapter();
+		if (isNone(adapter)) {
+			stop("navigator.gpu.requestAdapter gave no adapter");
+		}
+		const opened = await adapter.requestDevice(deviceDescriptor(adapter));
+		holdDevice(opened);
+		watchDevice(opened, (reason: int32, message: string): void => {
+			const action = lostAction(reason);
+			if (action == (DeviceLoss.None as int32) || !same(opened, device)) {
+				return;
+			}
+			console.log(`webgpu js: the WebGPU device was lost: ${message}`);
+			if (action == (DeviceLoss.Recover as int32)) {
+				loseDevice();
+				onDeviceLost();
+			} else {
+				stop(
+					`the WebGPU device was lost with reason ${reason}, ` +
+						"which Void does not recover from",
+				);
+			}
+		});
+		reconfigureSurfaces();
+	} finally {
+		pendingDevice = null;
+	}
+}
+
+export function setup(environment: NativeEnvironment): GPUDevice {
+	if (isNone(device)) {
+		stop("requestDevice needs the device acquireDevice opens; await it first");
+	}
+	const canvas = cachedCanvas();
+	const sampleCount = canvas.sampleCount;
+	if (sampleCount != 1 && sampleCount != 4) {
+		stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`);
+	}
+	shutdown();
+	return { id: 1, queue: { id: 1 } };
+}
+
+export function formatRenderable(format: GPUTextureFormat): boolean {
+	formatInfo(format, "formatRenderable format");
+	return true;
+}
+
+export function shutdown(): void {
+	dropCommands();
+	dropPasses();
+}
+
+export function adapterInfo(): GPUAdapterInfo {
+	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "", isFallbackAdapter };
+}
+
+export function limits(): GPUSupportedLimits {
+	const native = limitsOf(device);
+	return {
+		maxTextureDimension1D: limitInt(native, "maxTextureDimension1D"),
+		maxTextureDimension2D: limitInt(native, "maxTextureDimension2D"),
+		maxTextureDimension3D: limitInt(native, "maxTextureDimension3D"),
+		maxTextureArrayLayers: limitInt(native, "maxTextureArrayLayers"),
+		maxBindGroups: Math.min(
+			limitInt(native, "maxBindGroups"),
+			GPU_RESOURCE_GROUP + 1,
+		),
+		maxSampledTexturesPerShaderStage: Math.min(
+			limitInt(native, "maxSampledTexturesPerShaderStage"),
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxSamplersPerShaderStage: Math.min(
+			limitInt(native, "maxSamplersPerShaderStage"),
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxStorageBuffersPerShaderStage: Math.min(
+			limitInt(native, "maxStorageBuffersPerShaderStage"),
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxStorageBuffersInVertexStage: Math.min(
+			limitInt(native, "maxStorageBuffersPerShaderStage"),
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxStorageTexturesPerShaderStage: Math.min(
+			limitInt(native, "maxStorageTexturesPerShaderStage"),
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxUniformBuffersPerShaderStage: Math.min(
+			limitInt(native, "maxUniformBuffersPerShaderStage"),
+			GPU_MAX_UNIFORM_BLOCKS,
+		),
+		maxUniformBufferBindingSize: limitBig(
+			native,
+			"maxUniformBufferBindingSize",
+		),
+		maxStorageBufferBindingSize: limitBig(
+			native,
+			"maxStorageBufferBindingSize",
+		),
+		maxVertexBuffers: Math.min(
+			limitInt(native, "maxVertexBuffers"),
+			GPU_MAX_VERTEX_BUFFERS,
+		),
+		maxVertexAttributes: Math.min(
+			limitInt(native, "maxVertexAttributes"),
+			GPU_MAX_VERTEX_ATTRIBUTES,
+		),
+		maxColorAttachments: Math.min(
+			limitInt(native, "maxColorAttachments"),
+			GPU_MAX_COLOR_ATTACHMENTS,
+		),
+		maxComputeWorkgroupSizeX: limitInt(native, "maxComputeWorkgroupSizeX"),
+		maxComputeWorkgroupSizeY: limitInt(native, "maxComputeWorkgroupSizeY"),
+		maxComputeWorkgroupSizeZ: limitInt(native, "maxComputeWorkgroupSizeZ"),
+		maxComputeInvocationsPerWorkgroup: limitInt(
+			native,
+			"maxComputeInvocationsPerWorkgroup",
+		),
+		maxComputeWorkgroupsPerDimension: limitInt(
+			native,
+			"maxComputeWorkgroupsPerDimension",
+		),
+		minUniformBufferOffsetAlignment: limitInt(
+			native,
+			"minUniformBufferOffsetAlignment",
+		),
+		minStorageBufferOffsetAlignment: limitInt(
+			native,
+			"minStorageBufferOffsetAlignment",
+		),
+	};
+}
+
+const FEATURE_NAMES: GPUFeatureName[] = [
+	"timestamp-query",
+	"texture-compression-bc",
+	"texture-compression-etc2",
+	"texture-compression-astc",
+	"depth32float-stencil8",
+	"depth-clip-control",
+	"float32-filterable",
+	"float32-blendable",
+	"rg11b10ufloat-renderable",
+	"bgra8unorm-storage",
+	"indirect-first-instance",
+	"shader-f16",
+	"dual-source-blending",
+];
+
+export function features(): GPUSupportedFeatures {
+	let bits: uint32 = 0;
+	for (const name of FEATURE_NAMES) {
+		if (hasFeature(name)) {
+			bits = bits | featureBit(name);
+		}
+	}
+	return { bits: bits };
+}

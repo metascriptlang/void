@@ -1,0 +1,369 @@
+import {
+	GPUBindGroup,
+	GPUBuffer,
+	GPUColor,
+	GPUCommandEncoder,
+	GPUComputePassDescriptor,
+	GPUComputePassEncoder,
+	GPUComputePipeline,
+	GPUExtent3D,
+	GPUIndexFormat,
+	GPURenderPassDescriptor,
+	GPURenderPassEncoder,
+	GPURenderPipeline,
+	GPU_DRAW_INDEXED_INDIRECT_STRIDE,
+	GPU_MAX_COLOR_ATTACHMENTS,
+} from "../types.ms";
+import {
+	bindGroupRecords,
+	bufferRecords,
+	pipelineRecords,
+	querySetRecords,
+	slotIndex,
+	slotOf,
+	textureRecords,
+	viewRecords,
+} from "../pool.ms";
+import { bindGroups } from "./bindGroup";
+import { buffers } from "./buffer";
+import { indexFormat, loadOp, storeOp } from "./conv";
+import {
+	Js,
+	NONE,
+	isNone,
+	jsList,
+	jsNew,
+	labelled,
+	num,
+	setNumber,
+	setObject,
+	setText,
+	toJs,
+} from "./native";
+import { pipelines } from "./pipeline";
+import { querySets, toJs } from "./query";
+import { encoder } from "./queue";
+import { textures, views } from "./texture";
+
+extern function offsetsOf(
+	offsets: Readonly<Span<uint32>>,
+	count: int32,
+): Js from "((s,n)=>s.base.slice(s.off,s.off+n))(#,#)";
+
+let renderPass: Js = NONE;
+let computePass: Js = NONE;
+let passWidth: int32 = 0;
+let passHeight: int32 = 0;
+
+export function beginRenderPass(
+	passEncoder: GPUCommandEncoder,
+	descriptor: GPURenderPassDescriptor,
+	extent: GPUExtent3D,
+): GPURenderPassEncoder {
+	passWidth = extent.width;
+	passHeight = extent.height;
+	const colors = jsList();
+	let count = 0;
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		if (descriptor.colorAttachments[i].view.id != 0) {
+			count = i + 1;
+		}
+	}
+	for (let i = 0; i < count; i++) {
+		const attachment = descriptor.colorAttachments[i];
+		if (attachment.view.id == 0) {
+			colors.push(NONE);
+			continue;
+		}
+		const viewIndex = viewRecords.slotIndex(attachment.view.id);
+		const resolve =
+			attachment.resolveTarget.id != 0
+				? views[viewRecords.slotIndex(attachment.resolveTarget.id)].native
+				: views[viewIndex].swapchainResolve;
+		const native = jsNew();
+		setObject(native, "view", views[viewIndex].native);
+		if (!isNone(resolve)) {
+			setObject(native, "resolveTarget", resolve);
+		}
+		if (views[viewIndex].dimension == "3d") {
+			setNumber(native, "depthSlice", attachment.depthSlice);
+		}
+		setObject(native, "clearValue", attachment.clearValue.toJs());
+		setText(native, "loadOp", loadOp(attachment.loadOp, i, "loadOp"));
+		setText(native, "storeOp", storeOp(attachment.storeOp, i, "storeOp"));
+		colors.push(native);
+	}
+	const pass = jsNew();
+	setObject(pass, "colorAttachments", colors);
+	const depthId = descriptor.depthStencilAttachment.view.id;
+	if (depthId != 0) {
+		const viewIndex = viewRecords.slotIndex(depthId);
+		const depth = descriptor.depthStencilAttachment;
+		const native = jsNew();
+		setObject(native, "view", views[viewIndex].native);
+		setText(
+			native,
+			"depthLoadOp",
+			loadOp(depth.depthLoadOp, -1, "depthLoadOp"),
+		);
+		setText(
+			native,
+			"depthStoreOp",
+			storeOp(depth.depthStoreOp, -1, "depthStoreOp"),
+		);
+		setNumber(native, "depthClearValue", depth.depthClearValue);
+		const textureIndex = textureRecords.slotIndex(
+			viewRecords.slots[viewIndex].texture,
+		);
+		if (textures[textureIndex].info.stencil) {
+			setText(
+				native,
+				"stencilLoadOp",
+				loadOp(depth.stencilLoadOp, -1, "stencilLoadOp"),
+			);
+			setText(
+				native,
+				"stencilStoreOp",
+				storeOp(depth.stencilStoreOp, -1, "stencilStoreOp"),
+			);
+			setNumber(native, "stencilClearValue", depth.stencilClearValue);
+		}
+		setObject(pass, "depthStencilAttachment", native);
+	}
+	if (descriptor.occlusionQuerySet.id != 0) {
+		const querySetIndex = querySetRecords.slotIndex(
+			descriptor.occlusionQuerySet.id,
+		);
+		setObject(pass, "occlusionQuerySet", querySets[querySetIndex].native);
+	}
+	if (descriptor.timestampWrites.querySet.id != 0) {
+		setObject(pass, "timestampWrites", descriptor.timestampWrites.toJs());
+	}
+	renderPass = encoder.beginRenderPass(labelled(pass, descriptor.label));
+	return { id: 1 };
+}
+
+export function dropPasses(): void {
+	renderPass = NONE;
+	computePass = NONE;
+}
+
+export function endPass(): void {
+	renderPass.end();
+	renderPass = NONE;
+}
+
+export function setPipeline(pipeline: GPURenderPipeline): void {
+	renderPass.setPipeline(
+		pipelines[pipelineRecords.slotIndex(pipeline.id)].native,
+	);
+}
+
+export function setVertexBuffer(
+	slot: int32,
+	buffer: GPUBuffer,
+	offset: int64,
+): void {
+	renderPass.setVertexBuffer(
+		slot,
+		buffers[bufferRecords.slotIndex(buffer.id)].native,
+		num(offset),
+	);
+}
+
+export function setIndexBuffer(
+	buffer: GPUBuffer,
+	format: GPUIndexFormat,
+	offset: int64,
+): void {
+	renderPass.setIndexBuffer(
+		buffers[bufferRecords.slotIndex(buffer.id)].native,
+		indexFormat(format),
+		num(offset),
+	);
+}
+
+function stageBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+	compute: boolean,
+): void {
+	const target = compute ? computePass : renderPass;
+	if (bindGroup.id == 0) {
+		target.setBindGroup(index, NONE, jsList());
+		return;
+	}
+	const groupIndex = bindGroupRecords.slotIndex(bindGroup.id);
+	target.setBindGroup(
+		index,
+		bindGroups[groupIndex].native,
+		offsetsOf(dynamicOffsets, bindGroupRecords.slots[groupIndex].dynamicCount),
+	);
+}
+
+export function setBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
+	stageBindGroup(index, bindGroup, dynamicOffsets, false);
+}
+
+export function setScissorRect(
+	x: int32,
+	y: int32,
+	width: int32,
+	height: int32,
+): void {
+	const left = x < 0 ? 0 : x > passWidth - 1 ? passWidth - 1 : x;
+	const top = y < 0 ? 0 : y > passHeight - 1 ? passHeight - 1 : y;
+	let scissorWidth = width;
+	let scissorHeight = height;
+	if (left + scissorWidth > passWidth) {
+		scissorWidth = passWidth - left;
+	}
+	if (top + scissorHeight > passHeight) {
+		scissorHeight = passHeight - top;
+	}
+	if (scissorWidth < 1) {
+		scissorWidth = 1;
+	}
+	if (scissorHeight < 1) {
+		scissorHeight = 1;
+	}
+	renderPass.setScissorRect(left, top, scissorWidth, scissorHeight);
+}
+
+export function setViewport(
+	x: float32,
+	y: float32,
+	width: float32,
+	height: float32,
+	minDepth: float32,
+	maxDepth: float32,
+): void {
+	renderPass.setViewport(x, y, width, height, minDepth, maxDepth);
+}
+
+export function setBlendConstant(color: GPUColor): void {
+	renderPass.setBlendConstant(color.toJs());
+}
+
+export function setStencilReference(reference: uint32): void {
+	renderPass.setStencilReference(reference);
+}
+
+export function draw(
+	vertexCount: int32,
+	instanceCount: int32,
+	firstVertex: int32,
+	firstInstance: int32,
+): void {
+	renderPass.draw(vertexCount, instanceCount, firstVertex, firstInstance);
+}
+
+export function drawIndexed(
+	indexCount: int32,
+	instanceCount: int32,
+	firstIndex: int32,
+	baseVertex: int32,
+	firstInstance: int32,
+): void {
+	renderPass.drawIndexed(
+		indexCount,
+		instanceCount,
+		firstIndex,
+		baseVertex,
+		firstInstance,
+	);
+}
+
+export function multiDrawIndexedIndirect(
+	buffer: GPUBuffer,
+	offset: int64,
+	drawCount: int32,
+): void {
+	const native = buffers[slotOf(buffer.id)].native;
+	for (let i = 0; i < drawCount; i++) {
+		renderPass.drawIndexedIndirect(
+			native,
+			num(offset + (i as int64) * GPU_DRAW_INDEXED_INDIRECT_STRIDE),
+		);
+	}
+}
+
+export function beginComputePass(
+	passEncoder: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
+	const pass = jsNew();
+	if (descriptor.timestampWrites.querySet.id != 0) {
+		setObject(pass, "timestampWrites", descriptor.timestampWrites.toJs());
+	}
+	computePass = encoder.beginComputePass(labelled(pass, descriptor.label));
+	return { id: 1 };
+}
+
+export function setComputePipeline(pipeline: GPUComputePipeline): void {
+	computePass.setPipeline(
+		pipelines[pipelineRecords.slotIndex(pipeline.id)].native,
+	);
+}
+
+export function setComputeBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
+	stageBindGroup(index, bindGroup, dynamicOffsets, true);
+}
+
+export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
+	computePass.dispatchWorkgroups(x, y, z);
+}
+
+export function dispatchWorkgroupsIndirect(
+	buffer: GPUBuffer,
+	offset: int64,
+): void {
+	computePass.dispatchWorkgroupsIndirect(
+		buffers[slotOf(buffer.id)].native,
+		num(offset),
+	);
+}
+
+export function endComputePass(): void {
+	computePass.end();
+	computePass = NONE;
+}
+
+export function beginOcclusionQuery(queryIndex: int32): void {
+	renderPass.beginOcclusionQuery(queryIndex);
+}
+
+export function endOcclusionQuery(): void {
+	renderPass.endOcclusionQuery();
+}
+
+function debugTarget(): Js {
+	if (!isNone(renderPass)) {
+		return renderPass;
+	}
+	if (!isNone(computePass)) {
+		return computePass;
+	}
+	return encoder;
+}
+
+export function pushDebugGroup(label: string): void {
+	debugTarget().pushDebugGroup(label);
+}
+
+export function popDebugGroup(): void {
+	debugTarget().popDebugGroup();
+}
+
+export function insertDebugMarker(label: string): void {
+	debugTarget().insertDebugMarker(label);
+}

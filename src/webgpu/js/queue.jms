@@ -1,0 +1,33 @@
+import { GPUCommandBuffer, GPUCommandEncoder } from "../types.ms";
+import { device, queue } from "./device";
+import { Js, NONE, isNone } from "./native";
+import { stop } from "./stop";
+
+extern function commandList(commands: Js): Js from "[#]";
+
+export let encoder: Js = NONE;
+let commands: Js = NONE;
+
+export function dropCommands(): void {
+	encoder = NONE;
+	commands = NONE;
+}
+
+export function createCommandEncoder(): GPUCommandEncoder {
+	if (!isNone(encoder)) {
+		stop("wgpuDeviceCreateCommandEncoder: an encoder is already open");
+	}
+	encoder = device.createCommandEncoder();
+	return { id: 1 };
+}
+
+export function finish(commandEncoder: GPUCommandEncoder): GPUCommandBuffer {
+	commands = encoder.finish();
+	encoder = NONE;
+	return { id: 1 };
+}
+
+export function submit(submitted: GPUCommandBuffer): void {
+	queue.submit(commandList(commands));
+	commands = NONE;
+}

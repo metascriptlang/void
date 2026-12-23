@@ -1,0 +1,228 @@
+import {
+	GPUExtent3D,
+	GPUTexelCopyBufferLayout,
+	GPUTexelCopyTextureInfo,
+	GPUTexture,
+	GPUTextureDescriptor,
+	GPUTextureFormat,
+	GPUTextureUsage,
+	GPUTextureView,
+	GPUTextureViewDescriptor,
+	TextureFormatFacts,
+	checkedTexelWritePitch,
+} from "../types.ms";
+import { TextureRecord, ViewRecord, put, slotIndex, textureRecords, vacate } from "../pool.ms";
+import { formatInfo, viewDimensionOf } from "./conv";
+import { device, hasFeature, queue } from "./device";
+import { elementKind } from "./elementKind";
+import {
+	Js,
+	NONE,
+	extent3,
+	jsNew,
+	labelled,
+	num,
+	setNumber,
+	setObject,
+	setText,
+	toJs,
+	typedElements,
+} from "./native";
+import { has, stop, stopOnMember } from "./stop";
+
+struct TextureSlot {
+	info: TextureFormatFacts;
+	native: Js;
+}
+struct ViewSlot {
+	native: Js;
+	binding: Js;
+	swapchainResolve: Js;
+	dimension: string;
+}
+
+export let textures: Vec<TextureSlot> = [
+	{
+		info: { index: 0, blockBytes: 0, blockSide: 1, depth: false, stencil: false },
+		native: NONE,
+	},
+];
+export let views: Vec<ViewSlot> = [
+	{ native: NONE, binding: NONE, swapchainResolve: NONE, dimension: "" },
+];
+
+export function createTexture(
+	texture: TextureRecord,
+	descriptor: GPUTextureDescriptor,
+): void {
+	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
+	const dimension: string | null = descriptor.dimension;
+	if (dimension != null && dimension != "2d" && dimension != "3d") {
+		stopOnMember("GPUTextureDescriptor.dimension", dimension);
+	}
+	const sampleCount = texture.sampleCount;
+	if (sampleCount != 1 && sampleCount != 4) {
+		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
+	}
+	const usage = texture.usage;
+	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
+		storageFormatOf(descriptor.format, "GPUTextureDescriptor.format");
+	}
+	if (sampleCount > 1 && has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
+		stop("a multisampled texture cannot be STORAGE_BINDING");
+	}
+	if (
+		has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32) &&
+		descriptor.format == "rg11b10ufloat" &&
+		!hasFeature("rg11b10ufloat-renderable")
+	) {
+		stop(
+			"rg11b10ufloat as RENDER_ATTACHMENT needs the device feature " +
+				"rg11b10ufloat-renderable, which this device was not created with",
+		);
+	}
+	const native = jsNew();
+	setObject(
+		native,
+		"size",
+		extent3(texture.width, texture.height, texture.layers),
+	);
+	setText(native, "dimension", texture.volume ? "3d" : "2d");
+	setText(native, "format", descriptor.format);
+	setNumber(native, "mipLevelCount", texture.mipLevels);
+	setNumber(native, "sampleCount", sampleCount);
+	setNumber(native, "usage", usage);
+	put(textures, texture.id, {
+		info: info,
+		native: device.createTexture(labelled(native, descriptor.label)),
+	});
+}
+
+export function destroyTexture(texture: GPUTexture): void {
+	textures[textureRecords.slotIndex(texture.id)].native.destroy();
+	vacate(textures, texture.id);
+}
+
+export function writeTexture<T>(
+	destination: GPUTexelCopyTextureInfo,
+	data: Readonly<Span<T>>,
+	layout: GPUTexelCopyBufferLayout,
+	size: GPUExtent3D,
+): void {
+	const index = textureRecords.slotIndex(destination.texture.id);
+	const bytes = (data.length as int64) * (sizeof (T) as int64);
+	const record = textureRecords.slots[index];
+	if (!has(record.usage, GPUTextureUsage.COPY_DST as int32)) {
+		stop(
+			`writeTexture on GPUTexture ${destination.texture.id}, created without COPY_DST`,
+		);
+	}
+	const mip = destination.mipLevel;
+	const depth =
+		record.volume && mip >= 0 && mip < record.mipLevels
+			? Math.max(1, record.layers >> mip)
+			: record.layers;
+	const bytesPerRow = checkedTexelWritePitch(
+		record.width,
+		record.height,
+		record.mipLevels,
+		depth,
+		textures[index].info.blockBytes,
+		textures[index].info.blockSide,
+		bytes,
+		destination,
+		layout,
+		size,
+	);
+	if (data.length == 0) {
+		return;
+	}
+	const shape = jsNew();
+	setNumber(shape, "offset", num(layout.offset));
+	setNumber(shape, "bytesPerRow", bytesPerRow);
+	setNumber(
+		shape,
+		"rowsPerImage",
+		layout.rowsPerImage == 0 ? size.height / textures[index].info.blockSide : layout.rowsPerImage,
+	);
+	queue.writeTexture(
+		destination.toJs(index),
+		typedElements(data, elementKind(data[0])),
+		shape,
+		size.toJs(),
+	);
+}
+
+export function createView(
+	view: ViewRecord,
+	descriptor: GPUTextureViewDescriptor,
+): void {
+	const textureIndex = textureRecords.slotIndex(view.texture);
+	const dimension = viewDimensionOf(view.dimension);
+	const native = jsNew();
+	setText(native, "dimension", dimension);
+	setNumber(native, "baseMipLevel", view.baseMip);
+	setNumber(native, "mipLevelCount", view.mipCount);
+	setNumber(native, "baseArrayLayer", view.baseLayer);
+	setNumber(native, "arrayLayerCount", view.layerCount);
+	labelled(native, descriptor.label);
+	const created = textures[textureIndex].native.createView(native);
+	let binding = NONE;
+	const usage = textureRecords.slots[textureIndex].usage;
+	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
+		binding = created;
+		if (textures[textureIndex].info.stencil) {
+			setText(native, "aspect", "depth-only");
+			binding = textures[textureIndex].native.createView(native);
+		}
+	}
+	put(views, view.id, {
+		native: created,
+		binding: binding,
+		swapchainResolve: NONE,
+		dimension: dimension,
+	});
+}
+
+export function destroyView(view: GPUTextureView): void {
+	vacate(views, view.id);
+}
+
+function storageCapable(format: string): boolean {
+	return match (format) {
+		"bgra8unorm" => hasFeature("bgra8unorm-storage"),
+		"rgba8unorm" | "rgba8uint" | "rgba8sint" | "rgba16uint" | "rgba16float" => true,
+		"r32uint" | "r32float" | "rg32float" | "rgba32float" => true,
+		_ => false,
+	};
+}
+
+export function storageFormatOf(
+	format: GPUTextureFormat | null,
+	member: string,
+): string {
+	if (format == null) {
+		stop(`${member} is required for a storage-texture binding`);
+	}
+	const name: string = format;
+	formatInfo(format, member);
+	if (!storageCapable(name)) {
+		stop(
+			`${member} '${name}' is not a WebGPU storage texture format ` +
+				"(bgra8unorm needs the device feature bgra8unorm-storage)",
+		);
+	}
+	return name;
+}
+
+export function toJs(this info: GPUTexelCopyTextureInfo, index: int32): Js {
+	const native = jsNew();
+	setObject(native, "texture", textures[index].native);
+	setNumber(native, "mipLevel", info.mipLevel);
+	setObject(
+		native,
+		"origin",
+		extent3(info.origin.x, info.origin.y, info.origin.z),
+	);
+	return native;
+}

@@ -1,0 +1,139 @@
+import {
+	BindingKind,
+	GPUBindGroup,
+	GPUBindGroupDescriptor,
+	GPUBindGroupEntry,
+	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPU_UNIFORM_GROUP,
+} from "../types.ms";
+import { addressesBinding, entryBytes } from "../validate.ms";
+import {
+	bufferRecords,
+	layoutRecords,
+	pipelineRecords,
+	put,
+	samplerRecords,
+	shaderRecords,
+	slotIndex,
+	vacate,
+	viewRecords,
+} from "../pool.ms";
+import { buffers } from "./buffer";
+import { device } from "./device";
+import { Js, NONE, jsList, jsNew, labelled, num, setNumber, setObject } from "./native";
+import { pipelines } from "./pipeline";
+import { samplers } from "./sampler";
+import { shaders } from "./shader";
+import { stop } from "./stop";
+import { views } from "./texture";
+
+struct BindGroupSlot {
+	group: int32;
+	native: Js;
+}
+
+export let bindGroups: Vec<BindGroupSlot> = [{ group: 0, native: NONE }];
+
+function uniformEntrySize(shader: int32, entry: GPUBindGroupEntry): int64 {
+	for (let uniformIndex = 0; uniformIndex <
+	shaders[shader].uniformCount; uniformIndex++) {
+		const binding = shaders[shader].uniforms[uniformIndex];
+		if (
+			addressesBinding(
+				GPU_UNIFORM_GROUP,
+				entry.binding,
+				binding.binding,
+				BindingKind.Uniform,
+			)
+		) {
+			return entry.size == 0 ? binding.size as int64 : entry.size;
+		}
+	}
+	stop(
+		`bind group entry ${entry.binding} (Uniform) ` +
+			"is not a binding of the pipeline's shader",
+	);
+}
+
+function resourceIndex(shader: int32, group: int32, binding: int32): int32 {
+	for (let index = 0; index < shaders[shader].resourceCount; index++) {
+		const resource = shaders[shader].resources[index];
+		if (addressesBinding(group, binding, resource.binding, resource.kind)) {
+			return index;
+		}
+	}
+	return -1;
+}
+
+export function createBindGroup(
+	id: uint32,
+	descriptor: GPUBindGroupDescriptor,
+): void {
+	const layoutIndex = layoutRecords.slotIndex(descriptor.layout.id);
+	const group = layoutRecords.slots[layoutIndex].group;
+	const pipelineIndex = pipelineRecords.slotIndex(
+		layoutRecords.slots[layoutIndex].pipeline,
+	);
+	const shader = shaderRecords.slotIndex(pipelines[pipelineIndex].shader);
+	const entries = jsList();
+	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
+		const entry: GPUBindGroupEntry = descriptor.entries[i];
+		if (
+			entry.buffer.id == 0 && entry.textureView.id == 0 && entry.sampler.id == 0
+		) {
+			continue;
+		}
+		const native = jsNew();
+		setNumber(native, "binding", entry.binding);
+		if (entry.buffer.id != 0) {
+			const bufferIndex = bufferRecords.slotIndex(entry.buffer.id);
+			const range = jsNew();
+			setObject(range, "buffer", buffers[bufferIndex].native);
+			setNumber(range, "offset", num(entry.offset));
+			const size =
+				group == GPU_UNIFORM_GROUP
+					? uniformEntrySize(shader, entry)
+					: entryBytes(entry, bufferRecords.slots[bufferIndex].size);
+			setNumber(range, "size", num(size));
+			setObject(native, "resource", range);
+		} else if (entry.textureView.id != 0) {
+			const viewIndex = viewRecords.slotIndex(entry.textureView.id);
+			const resourceAt = resourceIndex(shader, group, entry.binding);
+			if (
+				resourceAt >= 0 &&
+				shaders[shader].resources[resourceAt].kind == BindingKind.StorageTexture
+			) {
+				const expected = shaders[shader].resources[resourceAt].viewDimension;
+				if (views[viewIndex].dimension != expected) {
+					stop(
+						`bind group entry ${entry.binding}: ` +
+							`the view dimension ${views[viewIndex].dimension} ` +
+							`differs from the shader's ${expected}`,
+					);
+				}
+				setObject(native, "resource", views[viewIndex].native);
+			} else {
+				setObject(native, "resource", views[viewIndex].binding);
+			}
+		} else {
+			const samplerIndex = samplerRecords.slotIndex(entry.sampler.id);
+			setObject(native, "resource", samplers[samplerIndex].native);
+		}
+		entries.push(native);
+	}
+	const native = jsNew();
+	const layout =
+		group == GPU_UNIFORM_GROUP
+			? shaders[shader].uniformLayout
+			: shaders[shader].resourceLayout;
+	setObject(native, "layout", layout);
+	setObject(native, "entries", entries);
+	put(bindGroups, id, {
+		group: group,
+		native: device.createBindGroup(labelled(native, descriptor.label)),
+	});
+}
+
+export function destroyBindGroup(bindGroup: GPUBindGroup): void {
+	vacate(bindGroups, bindGroup.id);
+}

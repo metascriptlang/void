@@ -1,0 +1,86 @@
+import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage } from "../types.ms";
+import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
+import { device, queue } from "./device";
+import { elementKind } from "./elementKind";
+import { Js, NONE, jsNew, labelled, num, padded, setNumber, typedElements } from "./native";
+import { has, stop } from "./stop";
+
+struct BufferSlot {
+	native: Js;
+}
+
+export let buffers: Vec<BufferSlot> = [{ native: NONE }];
+
+export function createBuffer(
+	id: uint32,
+	descriptor: GPUBufferDescriptor,
+): void {
+	const usage = descriptor.usage;
+	if (
+		has(
+			usage,
+			(GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.MAP_WRITE as int32),
+		)
+	) {
+		stop(
+			"GPUBufferUsage MAP_READ and MAP_WRITE are not ported to js: " +
+				"GPUBuffer.mapAsync returns a Promise the event loop settles later, " +
+				"and this surface maps synchronously",
+		);
+	}
+	const native = jsNew();
+	setNumber(native, "size", num(descriptor.size));
+	setNumber(native, "usage", usage);
+	put(buffers, id, {
+		native: device.createBuffer(labelled(native, descriptor.label)),
+	});
+}
+
+export function destroyBuffer(buffer: GPUBuffer): void {
+	buffers[bufferRecords.slotIndex(buffer.id)].native.destroy();
+	vacate(buffers, buffer.id);
+}
+
+export function writeBuffer<T>(
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): void {
+	if (data.length == 0) {
+		return;
+	}
+	const elements = typedElements(data, elementKind(data[0]));
+	queue.writeBuffer(
+		buffers[bufferRecords.slotIndex(buffer.id)].native,
+		num(offset),
+		padded(elements),
+	);
+}
+
+export function mapAsync(
+	buffer: GPUBuffer,
+	mode: int32,
+	offset: int64,
+	length: int64,
+): void {
+	stop(
+		"mapAsync is not ported to js: GPUBuffer.mapAsync returns a Promise " +
+			"the event loop settles later, and this surface maps synchronously",
+	);
+}
+
+export function getMappedRange(
+	buffer: GPUBuffer,
+	offset: int64,
+	length: int64,
+): Vec<uint8> {
+	stop("getMappedRange is not ported to js: it needs mapAsync");
+}
+
+export function writeMappedRange<T>(
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): void {
+	stop("writeMappedRange is not ported to js: it needs mapAsync");
+}

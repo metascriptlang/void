@@ -1,0 +1,28 @@
+import { Js, NONE } from "./native";
+
+extern function onFallbackAdapter(device: Js): boolean from "(!!#.adapterInfo?.isFallbackAdapter)";
+
+extern function queueOf(device: Js): Js from "#.queue";
+
+extern function featuresOf(device: Js): Js from "#.features";
+
+export let device: Js = NONE;
+export let queue: Js = NONE;
+
+export let deviceLive = false;
+export let isFallbackAdapter = false;
+
+export function holdDevice(opened: Js): void {
+	device = opened;
+	queue = queueOf(opened);
+	isFallbackAdapter = onFallbackAdapter(opened);
+	deviceLive = true;
+}
+
+export function loseDevice(): void {
+	deviceLive = false;
+}
+
+export function hasFeature(name: string): boolean {
+	return featuresOf(device).has(name);
+}
