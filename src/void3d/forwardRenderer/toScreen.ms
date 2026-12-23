@@ -1,39 +1,20 @@
 import { FilterMode } from "../../gpu/state";
 import { Sampler, SWAPCHAIN_LAYOUT } from "../../gpu/target";
-import { MaterialId } from "../draw";
 import { drawScaledCopy } from "../screenFx";
-import { RendererError, drawScreen, openScreen } from "../renderer";
+import { openScreen } from "../renderer";
+import { copyToScreen } from "../screenPass";
 import { ForwardRenderer, screenTriangle, stopOnClosed } from "./state";
 
-function stopOnScreenDraw(error: RendererError): void {
-	if (error == RendererError.ForeignMesh || error == RendererError.ForeignMaterial) {
-		console.log("void3d: drawToScreen with a copy material or screen mesh of another context");
-		unreachable;
-	}
-	console.log(
-		"void3d: drawToScreen after the preset's copy material, texture or screen mesh changed",
-	);
-	unreachable;
-}
-
-// Into the screen pass the caller has open: its pipelines are keyed on SWAPCHAIN_LAYOUT.
 // Copy preserves the final premultiplied RGBA, including an outlined transparent clear.
 export function drawToScreen(renderer: ForwardRenderer): void {
 	if (renderer.closed) { stopOnClosed("drawToScreen"); }
-	copyToScreen(renderer, renderer.copyMaterial);
+	copyToScreen(renderer.core, renderer.copyMaterial, "copy");
 }
 
 // Heaps' Copy.run with a blend (h3d/pass/Copy.hx), premultiplied over the screen pass.
 export function drawOverScreen(renderer: ForwardRenderer): void {
 	if (renderer.closed) { stopOnClosed("drawOverScreen"); }
-	copyToScreen(renderer, renderer.overMaterial);
-}
-
-function copyToScreen(renderer: ForwardRenderer, material: MaterialId): void {
-	openScreen(renderer.core);
-	const copied: Result<int32, RendererError> =
-		drawScreen(renderer.core, material, SWAPCHAIN_LAYOUT);
-	if (!copied.ok) { stopOnScreenDraw(copied.error); }
+	copyToScreen(renderer.core, renderer.overMaterial, "copy");
 }
 
 // drawToScreen and drawOverScreen stretching the target over a screen pass of `screenWidth` x

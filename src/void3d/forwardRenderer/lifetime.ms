@@ -7,17 +7,16 @@ import {
 } from "../gpu3d";
 import { PixelFormat, formatRenderable, PassState, passState } from "../../gpu/door";
 import { BlendMode, FilterMode, Wrap } from "../../gpu/state";
-import { Material, Phase } from "../material";
+import { NO_UNIFORMS } from "../material";
 import { RenderTarget, NO_DEPTH } from "../../gpu/target";
+import { DrawContext, MaterialId } from "../draw";
 import {
-	DrawContext,
-	MaterialId,
-	MaterialError,
-	HandleError,
-	addMaterial,
-	releaseMaterial,
-} from "../draw";
-import { ScaledCopy, screenState, closeScaledCopy } from "../screenFx";
+	ScaledCopy,
+	screenState,
+	addScreenMaterial,
+	releaseScreenMaterial,
+	closeScaledCopy,
+} from "../screenFx";
 import { SkyPass, closeSky } from "../sky";
 import { ForwardOutlineSettings, ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, TONE_MAP_PASS_BLOCKS } from "../toneMap";
@@ -71,6 +70,8 @@ export function createHdrWhere(
 	return make(context, background, true, stencil);
 }
 
+const MAKE: string = "ForwardRenderer.create";
+
 function make(
 	context: DrawContext,
 	background: Vec4,
@@ -87,13 +88,11 @@ function make(
 	if (!core.ok) {
 		return Result.err(fromCore(core.error));
 	}
-	const copy: Result<MaterialId, MaterialError> =
-		addMaterial(context, Material.plain(Program.Copy, screenState(), Phase.Opaque));
-	if (!copy.ok) { unreachable; }
-	const over: Result<MaterialId, MaterialError> = addMaterial(context, Material.plain(
-		Program.Copy, screenState().withBlendMode(BlendMode.AlphaAdd), Phase.Opaque,
-	));
-	if (!over.ok) { unreachable; }
+	const copy: MaterialId =
+		addScreenMaterial(context, Program.Copy, screenState(), NO_UNIFORMS, MAKE);
+	const over: MaterialId = addScreenMaterial(
+		context, Program.Copy, screenState().withBlendMode(BlendMode.AlphaAdd), NO_UNIFORMS, MAKE,
+	);
 	const toneMap: ToneMapPass | null = hdr ? ToneMapPass.reserve(context) : null;
 	let made: ForwardRenderer = {
 		core: core.value,
@@ -112,8 +111,8 @@ function make(
 		toneMappedColors: new Array(1),
 		outlineLitColors: new Array(1),
 		outlineToneColors: new Array(1),
-		copyMaterial: copy.value,
-		overMaterial: over.value,
+		copyMaterial: copy,
+		overMaterial: over,
 		outlineBlend: 0.0,
 		outlineSettings: ForwardOutlineSettings.defaults(),
 		outline: null,
@@ -148,20 +147,11 @@ export function closeForward(renderer: ForwardRenderer): void {
 	closeScaledCopy(renderer.scaledCopy);
 	const outline: ForwardOutlinePass | null = renderer.outline;
 	if (outline !== null) { outline.close(renderer.core.context); }
-	const copy: Result<int32, HandleError> =
-		releaseMaterial(renderer.core.context, renderer.copyMaterial);
-	if (!copy.ok) {
-		console.log(`void3d: closeForward found its copy material ${copy.error.toString()}`);
-		unreachable;
-	}
-	const over: Result<int32, HandleError> =
-		releaseMaterial(renderer.core.context, renderer.overMaterial);
-	if (!over.ok) {
-		console.log(`void3d: closeForward found its over material ${over.error.toString()}`);
-		unreachable;
-	}
+	const context: DrawContext = renderer.core.context;
+	releaseScreenMaterial(context, renderer.copyMaterial, "closeForward", "its copy material");
+	releaseScreenMaterial(context, renderer.overMaterial, "closeForward", "its over material");
 	const toneMap: ToneMapPass | null = renderer.toneMap;
-	if (toneMap !== null) { toneMap.close(renderer.core.context, "closeForward"); }
+	if (toneMap !== null) { toneMap.close(context, "closeForward"); }
 	if (!renderer.core.isClosed()) { closeRenderer(renderer.core); }
 	renderer.closed = true;
 }

@@ -7,7 +7,7 @@ import {
 	ForwardOutlinePass,
 	FORWARD_OUTLINE_BLOCKS,
 } from "../forwardOutline";
-import { ToneMapPass } from "../toneMap";
+import { setPresetBloom } from "../toneMap";
 import { ForwardRenderer, stopOnClosed } from "./state";
 import { fits } from "../uniformPool";
 
@@ -36,14 +36,7 @@ export function setSky(renderer: ForwardRenderer, mode: SkyMode, blur: float32 =
 // mips. An LDR preset has no HDR target to bloom.
 export function setBloom(renderer: ForwardRenderer, settings: BloomSettings | null): void {
 	if (renderer.closed) { stopOnClosed("setBloom"); }
-	const toneMap: ToneMapPass | null = renderer.toneMap;
-	if (toneMap !== null) {
-		toneMap.bloom.setSettings(renderer.core.context, settings);
-		renderer.core.changed = true;
-		return;
-	}
-	console.log("void3d: setBloom on a forward preset made by create; bloom needs createHdr");
-	unreachable;
+	setPresetBloom(renderer.core, renderer.toneMap, settings, "forward");
 }
 
 // Per-frame scalar, like setExposure. Zero uses the original pass and program keys exactly.

@@ -15,10 +15,10 @@ const SOFT_DEPTH_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, color0: PixelFormat
 
 // The core's three lists, with the sky after the opaque one, so only what nothing opaque covered
 // shows it and translucent items blend over it. One pass, or two in a frame with soft particles or
-// with a translucent item that looks through to what is behind it. Soft particles read the depth the
-// first one left, copied between them after the sky as URP's DepthCopySchedule.AfterSkybox does
-// (UniversalRendererRenderGraph.cs:1281), because WebGL2 refuses to sample the depth a pass attaches;
-// `behind` is the colour the first one drew, which is copied there too (sceneCopy.ms).
+// with a translucent item that looks through to what is behind it. Soft particles read the depth
+// the first one left, copied between them after the sky as URP's DepthCopySchedule.AfterSkybox does
+// (UniversalRendererRenderGraph.cs:1281), because WebGL2 refuses to sample the depth a pass
+// attaches; `behind` is the colour the first one drew, which is copied there too (sceneCopy.ms).
 export function drawSceneLists(
 	renderer: ForwardRenderer,
 	items: Readonly<Span<DrawItem>>,

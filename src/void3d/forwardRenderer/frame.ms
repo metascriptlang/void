@@ -4,18 +4,17 @@ import {
 	StoreAction,
 	endPass,
 	commit,
-	contextGeneration,
 	depthZeroToOne,
 	originTopLeft,
 	viewAlive,
 } from "../../gpu/door";
 import { Phase } from "../material";
 import { RenderTarget, Sampler, beginScreenPass } from "../../gpu/target";
-import { DrawContext, DrawItem, MaterialId, closePrecompile, openPrecompile } from "../draw";
+import { DrawContext, DrawItem, closePrecompile, openPrecompile } from "../draw";
 import { writeSkyParams } from "../sky";
 import { Environment } from "../environment";
 import { ForwardOutlinePass } from "../forwardOutline";
-import { ToneMapPass, linearBackground, toneMappedBackground } from "../toneMap";
+import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
 import {
 	Renderer,
 	RendererError,
@@ -23,11 +22,10 @@ import {
 	closePrepare,
 	releasePrepared,
 	drawShadowPass,
-	exposureMultiplier,
 	pickMeshLods,
 	keepPrepared,
 } from "../renderer";
-import { CameraView } from "../camera";
+import { cameraViewFits, isAllocatedAt, screenRefusal } from "../screenPass";
 import { SceneDepth, depthCamera, noSceneDepth } from "../../particles/sceneDepth";
 import { ItemCulls } from "../itemCull";
 import {
@@ -61,18 +59,15 @@ function adoptContext(renderer: ForwardRenderer): void {
 }
 
 function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): void {
-	const color: RenderTarget = renderer.colorTarget;
-	if (color.image != 0 && color.generation == contextGeneration() &&
-		color.width == width && color.height == height) {
-		return;
-	}
+	if (renderer.colorTarget.isAllocatedAt(width, height)) { return; }
 	renderer.colorTarget.resize(width, height);
 	renderer.depthTarget.resize(width, height);
 	renderer.targetEpoch = renderer.targetEpoch + 1;
 	renderer.sceneColors[0] = renderer.colorTarget.asColor(LoadAction.Clear, renderer.background);
 	renderer.sceneDepth =
 		renderer.depthTarget.asDepth(
-			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare, renderer.core.depthStencil ? 0 : null,
+			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare,
+			renderer.core.depthStencil ? 0 : null,
 		);
 	renderer.toneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store);
@@ -88,19 +83,33 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 	renderer.toneMapColors[0] = renderer.colorTarget.asColor(LoadAction.DontCare, SCREEN_CLEAR);
 }
 
-function screenMaterialError(renderer: ForwardRenderer, material: MaterialId): ForwardError | null {
+function requireOutlineState(renderer: ForwardRenderer): void {
+	if (!Number.isFinite(renderer.outlineBlend) ||
+		renderer.outlineBlend < 0.0 || renderer.outlineBlend > 1.0) {
+		console.log("void3d: prepareFrame needs a finite outlineBlend in [0,1]; " +
+			"setOutlineBlend validates it");
+		unreachable;
+	}
+	if (renderer.outlineBlend > 0.0 &&
+		(renderer.outline === null || !renderer.outlineSettings.valid())) {
+		console.log("void3d: prepareFrame needs outline holders and valid outlineSettings; " +
+			"setOutlineBlend and setOutlineSettings validate them");
+		unreachable;
+	}
+}
+
+function screensRefusal(
+	renderer: ForwardRenderer,
+	outline: ForwardOutlinePass | null,
+): RendererError | null {
 	const context: DrawContext = renderer.core.context;
-	if (!context.hasMaterial(material)) {
-		const issued: boolean = context.issuedMaterial(material);
-		return issued ? ForwardError.StaleMaterial : ForwardError.ForeignMaterial;
-	}
-	if (!context.keepsItsTexture(material)) {
-		return ForwardError.TextureReplaced;
-	}
-	if (!context.keepsItsUniforms(material)) {
-		return ForwardError.UniformsReplaced;
-	}
-	return null;
+	const copies: RendererError | null = context.screenRefusal(renderer.copyMaterial) ??
+		context.screenRefusal(renderer.overMaterial);
+	if (copies !== null) { return copies; }
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	const toned: RendererError | null = toneMap === null ? null : toneMap.refusal(context);
+	if (toned !== null) { return toned; }
+	return outline === null ? null : outline.refusal(context);
 }
 
 // One frame at the framebuffer's `width` × `height`: `items` index the meshes and materials of
@@ -118,61 +127,50 @@ export function prepareFrame(
 	culls: ItemCulls | null = null,
 ): Result<int32, ForwardError> {
 	if (renderer.closed) { stopOnClosed("prepareFrame"); }
-	if (!Number.isFinite(renderer.outlineBlend) ||
-		renderer.outlineBlend < 0.0 || renderer.outlineBlend > 1.0) {
-		console.log("void3d: prepareFrame needs a finite outlineBlend in [0,1]; " +
-			"setOutlineBlend validates it");
-		unreachable;
-	}
-	if (renderer.outlineBlend > 0.0 &&
-		(renderer.outline === null || !renderer.outlineSettings.valid())) {
-		console.log("void3d: prepareFrame needs outline holders and valid outlineSettings; " +
-			"setOutlineBlend and setOutlineSettings validate them");
-		unreachable;
-	}
+	requireOutlineState(renderer);
 	renderer.core.openPrepare();
-	const context: DrawContext = renderer.core.context;
-	if (width <= 0 || height <= 0) {
-		return Result.err(ForwardError.TargetSize);
-	}
-	const copyError: ForwardError | null = screenMaterialError(renderer, renderer.copyMaterial);
-	if (copyError !== null) { return Result.err(copyError); }
-	const overError: ForwardError | null = screenMaterialError(renderer, renderer.overMaterial);
-	if (overError !== null) { return Result.err(overError); }
-	const toneMap: ToneMapPass | null = renderer.toneMap;
-	if (toneMap !== null) {
-		const toneMapError: ForwardError | null = screenMaterialError(renderer, toneMap.material);
-		if (toneMapError !== null) { return Result.err(toneMapError); }
-		const first: ForwardError | null = screenMaterialError(renderer, toneMap.bloom.first);
-		if (first !== null) { return Result.err(first); }
-		const down: ForwardError | null = screenMaterialError(renderer, toneMap.bloom.down);
-		if (down !== null) { return Result.err(down); }
-		const up: ForwardError | null = screenMaterialError(renderer, toneMap.bloom.up);
-		if (up !== null) { return Result.err(up); }
-	}
-	const outline: ForwardOutlinePass | null = renderer.outline;
-	const outlined: boolean = renderer.outlineBlend > 0.0 && outline !== null;
-	if (outlined && outline !== null) {
-		const maskError: ForwardError | null = screenMaterialError(renderer, outline.maskMaterial);
-		if (maskError !== null) { return Result.err(maskError); }
-		const mixError: ForwardError | null = screenMaterialError(renderer, outline.mixMaterial);
-		if (mixError !== null) { return Result.err(mixError); }
-		const widthError: ForwardError | null =
-			screenMaterialError(renderer, outline.widthMaterial);
-		if (widthError !== null) { return Result.err(widthError); }
+	if (width <= 0 || height <= 0) { return Result.err(ForwardError.TargetSize); }
+	const outline: ForwardOutlinePass | null =
+		renderer.outlineBlend > 0.0 ? renderer.outline : null;
+	const refused: RendererError | null = screensRefusal(renderer, outline);
+	if (refused !== null) { return Result.err(fromCore(refused)); }
+	if (outline !== null) {
 		const phases: ForwardError | null = outlinePhases(renderer.core.context, items);
 		if (phases !== null) { return Result.err(phases); }
 	}
-	const environment: Environment | null = renderer.core.environment;
-	if (renderer.sky.shows() && environment === null) {
+	if (renderer.sky.shows() && renderer.core.environment === null) {
 		return Result.err(ForwardError.SkyWithoutEnvironment);
 	}
-	renderer.core.normalMrt = outlined;
-	const clusterView: CameraView | null = renderer.core.cameraView;
-	if (clusterView !== null &&
-		(clusterView.texelWidth != width || clusterView.texelHeight != height)) {
+	renderer.core.normalMrt = outline !== null;
+	if (!renderer.core.cameraViewFits(width, height)) {
 		return Result.err(ForwardError.ClusterViewSize);
 	}
+	const _begun = try beginScene(renderer, items, camera, lights, culls);
+	prepareTargets(renderer, camera, width, height);
+	const shadowStart: float64 = stepClock();
+	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
+	const _shadowed: float64 = endStep(STEP_SHADOW_PASS, shadowStart);
+	drawFrame(renderer, outline, items, width, height);
+	if (renderer.keepsSeen) {
+		const depth: RenderTarget = outline !== null ? outline.depth : renderer.depthTarget;
+		renderer.seen = {
+			view: depth.asTexture(),
+			camera: depthCamera(
+				viewProjOf(camera), width, height, originTopLeft(), depthZeroToOne(),
+			),
+		};
+	}
+	closePrepare(renderer.core);
+	return Result.ok((items.length as int32) - renderer.core.culledCount);
+}
+
+function beginScene(
+	renderer: ForwardRenderer,
+	ref items: Vec<DrawItem>,
+	camera: Readonly<Span<float32>>,
+	lights: Readonly<Span<float32>>,
+	culls: ItemCulls | null,
+): Result<void, ForwardError> {
 	const pickStart: float64 = stepClock();
 	const picked: Result<void, RendererError> = pickMeshLods(renderer.core, items, camera, culls);
 	const _picked: float64 = endStep(STEP_PICK_LODS, pickStart);
@@ -182,64 +180,68 @@ export function prepareFrame(
 		beginFrame(renderer.core, items, camera, lights, culls);
 	const _begun: float64 = endStep(STEP_BEGIN_FRAME, beginStart);
 	if (!began.ok) { return Result.err(fromCore(began.error)); }
-	if (began.value) {
-		adoptContext(renderer);
-	}
+	if (began.value) { adoptContext(renderer); }
+	return Result.ok(null);
+}
+
+function prepareTargets(
+	renderer: ForwardRenderer,
+	camera: Readonly<Span<float32>>,
+	width: int32,
+	height: int32,
+): void {
 	resizeTargets(renderer, width, height);
-	if (renderer.toneMap === null) {
-		const core: Renderer = renderer.core;
-		renderer.sceneColors[0].clear = toneMappedBackground(
-			renderer.background, exposureMultiplier(core.exposure), core.toneMode,
-		);
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	if (toneMap === null) {
+		renderer.sceneColors[0].clear = shownBackground(renderer.core, renderer.background);
 	} else {
 		renderer.hdrColors[0].clear = linearBackground(renderer.background);
 	}
+	const environment: Environment | null = renderer.core.environment;
 	if (renderer.sky.shows() && environment !== null) {
 		writeSkyParams(renderer.sky, environment, camera, renderer.core.frameValues);
 	}
+	const context: DrawContext = renderer.core.context;
 	context.materials[renderer.copyMaterial.index].texture0 = renderer.colorTarget.asTexture();
 	context.materials[renderer.copyMaterial.index].sampler0 = renderer.sampler.asHandle();
 	context.materials[renderer.overMaterial.index].texture0 = renderer.colorTarget.asTexture();
 	context.materials[renderer.overMaterial.index].sampler0 = renderer.sampler.asHandle();
-	if (toneMap !== null) {
-		toneMap.prepare(renderer.core, renderer.sampler.asHandle());
-	}
-
-	const shadowStart: float64 = stepClock();
-	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
-	const _shadowed: float64 = endStep(STEP_SHADOW_PASS, shadowStart);
-	const keepsDepth: boolean = renderer.keepsSeen || renderer.core.phaseCount(Phase.Decal) +
-		renderer.core.phaseCount(Phase.DecalAfterToneMap) + renderer.core.phaseCount(Phase.BeforeToneMap) +
-		renderer.core.phaseCount(Phase.AfterToneMap) + renderer.core.phaseCount(Phase.Overlay) > 0;
-	const lookedThrough: boolean = !outlined && looksThrough(renderer.core, items);
-	renderer.sceneDepth.store = keepsDepth || renderer.core.softParticles || lookedThrough ?
-		StoreAction.Store : StoreAction.DontCare;
-	renderer.blendedDepth.store = keepsDepth ? StoreAction.Store : StoreAction.DontCare;
-	if (outlined && outline !== null) {
-		drawOutlined(renderer, outline, items, width, height);
-	} else if (toneMap !== null) {
-		drawSceneLists(renderer, items, renderer.hdrColors, lookedThrough ? toneMap.target : null);
-		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
-			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
-	} else {
-		drawSceneLists(renderer, items, renderer.sceneColors, lookedThrough ? renderer.colorTarget : null);
-		drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
-			renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
-	}
-	if (renderer.keepsSeen) {
-		const depth: RenderTarget = outlined && outline !== null ? outline.depth : renderer.depthTarget;
-		renderer.seen = {
-			view: depth.asTexture(),
-			camera: depthCamera(viewProjOf(camera), width, height, originTopLeft(), depthZeroToOne()),
-		};
-	}
-	closePrepare(renderer.core);
-	return Result.ok((items.length as int32) - renderer.core.culledCount);
+	if (toneMap !== null) { toneMap.prepare(renderer.core, renderer.sampler.asHandle()); }
 }
 
-// The last prepared frame's depth and camera, for a particle system that collides with what was drawn
-// (ParticleSystem.sceneDepth); it holds no depth until the frame after the first call. A frame stores
-// its depth from then on, which a tiled GPU otherwise skips.
+function drawFrame(
+	renderer: ForwardRenderer,
+	outline: ForwardOutlinePass | null,
+	items: Readonly<Span<DrawItem>>,
+	width: int32,
+	height: int32,
+): void {
+	const core: Renderer = renderer.core;
+	const lookedThrough: boolean = outline === null && looksThrough(core, items);
+	const keepsDepth: boolean = renderer.keepsSeen || core.phaseCount(Phase.Decal) +
+		core.phaseCount(Phase.DecalAfterToneMap) + core.phaseCount(Phase.BeforeToneMap) +
+		core.phaseCount(Phase.AfterToneMap) + core.phaseCount(Phase.Overlay) > 0;
+	renderer.sceneDepth.store = keepsDepth || core.softParticles || lookedThrough ?
+		StoreAction.Store : StoreAction.DontCare;
+	renderer.blendedDepth.store = keepsDepth ? StoreAction.Store : StoreAction.DontCare;
+	if (outline !== null) {
+		drawOutlined(renderer, outline, items, width, height);
+		return;
+	}
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	if (toneMap === null) {
+		drawSceneLists(renderer, items, renderer.sceneColors,
+			lookedThrough ? renderer.colorTarget : null);
+	} else {
+		drawSceneLists(renderer, items, renderer.hdrColors, lookedThrough ? toneMap.target : null);
+	}
+	drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
+		renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
+}
+
+// The last prepared frame's depth and camera, for a particle system that collides with what was
+// drawn (ParticleSystem.sceneDepth); it holds no depth until the frame after the first call. A
+// frame stores its depth from then on, which a tiled GPU otherwise skips.
 export function depthSeen(this renderer: ForwardRenderer): SceneDepth {
 	renderer.keepsSeen = true;
 	return viewAlive(renderer.seen.view) ? renderer.seen : noSceneDepth();
@@ -259,10 +261,7 @@ function viewProjOf(camera: Readonly<Span<float32>>): Mat4 {
 // GPU context and nothing the prepare read has changed (needsFrame). False means call prepareFrame.
 export function recompose(renderer: ForwardRenderer, width: int32, height: int32): boolean {
 	if (renderer.closed) { stopOnClosed("recompose"); }
-	const target: RenderTarget = renderer.colorTarget;
-	const current: boolean = target.image != 0 && target.generation == contextGeneration() &&
-		target.width == width && target.height == height;
-	return current && keepPrepared(renderer.core);
+	return renderer.colorTarget.isAllocatedAt(width, height) && keepPrepared(renderer.core);
 }
 
 // Ends a prepared frame whose `colorTarget` the caller composites itself, in place of
@@ -287,7 +286,8 @@ export function precompileFrame(
 	budgetMs: float64,
 ): Result<int32, ForwardError> {
 	openPrecompile(budgetMs);
-	const frame: Result<int32, ForwardError> = prepareFrame(renderer, items, camera, lights, width, height);
+	const frame: Result<int32, ForwardError> =
+		prepareFrame(renderer, items, camera, lights, width, height);
 	const held: int32 = closePrecompile();
 	if (!frame.ok) { return Result.err(frame.error); }
 	endPrepared(renderer);
