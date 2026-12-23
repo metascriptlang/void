@@ -93,15 +93,11 @@ export function track(
 	state: uint32,
 	tracking: Tracking,
 ): int32 {
-	return place(t, {
-		native: native,
-		tracking: tracking,
-		whole: { state: state, target: state, decays: tracking == Tracking.Buffer },
-		subs: [],
-		mips: 1,
-		layers: 1,
-		planes: 1,
-	});
+	let tracked = untracked();
+	tracked.native = native;
+	tracked.tracking = tracking;
+	tracked.whole = { state: state, target: state, decays: tracking == Tracking.Buffer };
+	return place(t, tracked);
 }
 
 export function trackTexture(
@@ -111,15 +107,13 @@ export function trackTexture(
 	layers: int32,
 	planes: int32,
 ): int32 {
-	return place(t, {
-		native: native,
-		tracking: Tracking.Texture,
-		whole: { state: STATE_COMMON, target: STATE_COMMON, decays: false },
-		subs: [],
-		mips: mips,
-		layers: layers,
-		planes: planes,
-	});
+	let tracked = untracked();
+	tracked.native = native;
+	tracked.tracking = Tracking.Texture;
+	tracked.mips = mips;
+	tracked.layers = layers;
+	tracked.planes = planes;
+	return place(t, tracked);
 }
 
 export function untrack(ref t: StateTracker, index: int32): void {
