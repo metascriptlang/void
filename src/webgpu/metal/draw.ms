@@ -1,0 +1,162 @@
+import {
+	BindingKind,
+	GPUBuffer,
+	GPU_DRAW_INDEXED_INDIRECT_STRIDE,
+	GPU_MAX_VERTEX_BUFFERS,
+	GPU_RESOURCE_GROUP,
+	GPU_UNIFORM_GROUP,
+} from "../types.ms";
+import {
+	bindGroupRecords,
+	bufferRecords,
+	samplerRecords,
+	shaderRecords,
+	slotIndex,
+	slotOf,
+	viewRecords,
+} from "../pool.ms";
+import { boundFacts, entryBytes, entryOf } from "../validate.ms";
+import { bindGroups } from "./bindGroup";
+import { bound, invalidateBindings } from "./bound";
+import { buffers, liveBuffer } from "./buffer";
+import { encoder } from "./frame";
+import { VERTEX_BUFFER_BASE, pipelines } from "./pipeline";
+import { samplers } from "./sampler";
+import { shaders } from "./shader";
+import {
+	STAGE_FRAGMENT,
+	STAGE_VERTEX,
+	bindBuffer,
+	bindSampler,
+	bindTexture,
+	noteLength,
+	pushLengths,
+} from "./stageBinds";
+import { viewNative } from "./texture";
+import { mtlDraw, mtlDrawIndexed, mtlDrawIndexedIndirect, mtlSetPipeline } from "./metal.h";
+
+export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
+	if (instanceCount == 0) { return; }
+	flush();
+	mtlDraw(encoder, pipelines[slotOf(boundFacts.pipeline)].primitive as int32, vertexCount, instanceCount, firstVertex, firstInstance);
+}
+
+export function drawIndexed(
+	indexCount: int32,
+	instanceCount: int32,
+	firstIndex: int32,
+	baseVertex: int32,
+	firstInstance: int32,
+): void {
+	if (instanceCount == 0) { return; }
+	flush();
+	const primitive = pipelines[slotOf(boundFacts.pipeline)].primitive as int32;
+	const b = bufferRecords.slotIndex(boundFacts.indexBuffer);
+	mtlDrawIndexed(
+		encoder,
+		primitive,
+		buffers[b].natives[buffers[b].active],
+		bound.indexType as int32,
+		boundFacts.indexOffset + (firstIndex as int64) * bound.indexBytes,
+		indexCount,
+		instanceCount,
+		baseVertex,
+		firstInstance,
+	);
+}
+
+export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawCount: int32): void {
+	flush();
+	const primitive = pipelines[slotOf(boundFacts.pipeline)].primitive as int32;
+	const indices = liveBuffer(bufferRecords.slotIndex(boundFacts.indexBuffer));
+	const records = liveBuffer(slotOf(buffer.id));
+	for (let i = 0; i < drawCount; i++) {
+		mtlDrawIndexedIndirect(
+			encoder,
+			primitive,
+			indices,
+			bound.indexType as int32,
+			boundFacts.indexOffset,
+			records,
+			offset + (i as int64) * GPU_DRAW_INDEXED_INDIRECT_STRIDE,
+		);
+	}
+}
+
+function flush(): void {
+	if (bound.appliedPipeline != boundFacts.pipeline) { applyPipeline(); }
+	if (bound.vertexDirty) { applyVertexBuffers(); }
+	if (bound.resourcesDirty) { applyResources(); }
+	if (bound.uniformsDirty) { applyUniforms(); }
+}
+
+function applyPipeline(): void {
+	const p = slotOf(boundFacts.pipeline);
+	mtlSetPipeline(encoder, pipelines[p].state, pipelines[p].depth, pipelines[p].cullMode as int32, pipelines[p].winding as int32, pipelines[p].depthBias, pipelines[p].depthBiasSlope, pipelines[p].depthBiasClamp, pipelines[p].depthClamp, pipelines[p].wireframe);
+	bound.appliedPipeline = boundFacts.pipeline;
+	invalidateBindings();
+}
+
+function applyVertexBuffers(): void {
+	const p = slotOf(boundFacts.pipeline);
+	for (let slot = 0; slot < GPU_MAX_VERTEX_BUFFERS; slot++) {
+		if (pipelines[p].strides[slot] == 0) { continue; }
+		if (boundFacts.vertexBuffers[slot] == 0) { continue; }
+		const b = bufferRecords.slotIndex(boundFacts.vertexBuffers[slot]);
+		bindBuffer(STAGE_VERTEX, buffers[b].natives[buffers[b].active], boundFacts.vertexOffsets[slot], VERTEX_BUFFER_BASE + slot);
+	}
+	bound.vertexDirty = false;
+}
+
+function applyResources(): void {
+	const s = shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
+	bound.resourcesDirty = false;
+	if (shaders[s].resourceCount == 0) { return; }
+	const g = bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]);
+	let vertexLengths = false;
+	let fragmentLengths = false;
+	for (let r = 0; r < bindGroups[g].resolvedCount; r++) {
+		const binding = bindGroups[g].resolved[r];
+		if (binding.entry < 0) { entryOf(bindGroups[g], binding.binding); }
+		if (binding.kind == BindingKind.Texture) {
+			const texture = viewNative(viewRecords.slotIndex(binding.id));
+			if (binding.vertexStage) { bindTexture(STAGE_VERTEX, texture, binding.nativeSlot); }
+			if (binding.fragmentStage) { bindTexture(STAGE_FRAGMENT, texture, binding.nativeSlot); }
+		} else if (binding.kind == BindingKind.StorageBuffer) {
+			const b = bufferRecords.slotIndex(binding.id);
+			const native = liveBuffer(b);
+			const bytes = entryBytes(bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)], bufferRecords.slots[b].size);
+			if (binding.vertexStage) {
+				bindBuffer(STAGE_VERTEX, native, binding.offset, binding.nativeSlot);
+				noteLength(STAGE_VERTEX, binding.nativeSlot, bytes);
+				vertexLengths = true;
+			}
+			if (binding.fragmentStage) {
+				bindBuffer(STAGE_FRAGMENT, native, binding.offset, binding.nativeSlot);
+				noteLength(STAGE_FRAGMENT, binding.nativeSlot, bytes);
+				fragmentLengths = true;
+			}
+		} else {
+			const sampler = samplers[samplerRecords.slotIndex(binding.id)].native;
+			if (binding.vertexStage) { bindSampler(STAGE_VERTEX, sampler, binding.nativeSlot); }
+			if (binding.fragmentStage) { bindSampler(STAGE_FRAGMENT, sampler, binding.nativeSlot); }
+		}
+	}
+	if (vertexLengths) { pushLengths(STAGE_VERTEX); }
+	if (fragmentLengths) { pushLengths(STAGE_FRAGMENT); }
+}
+
+function applyUniforms(): void {
+	const s = shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
+	bound.uniformsDirty = false;
+	if (shaders[s].uniformCount == 0) { return; }
+	const g = bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_UNIFORM_GROUP]);
+	for (let u = 0; u < bindGroups[g].resolvedCount; u++) {
+		const binding = bindGroups[g].resolved[u];
+		if (binding.entry < 0) { entryOf(bindGroups[g], binding.binding); }
+		const offset = (boundFacts.dynamicOffsets[binding.dynamicIndex] as int64) + binding.offset;
+		const native = liveBuffer(bufferRecords.slotIndex(binding.id));
+		if (binding.vertexStage) { bindBuffer(STAGE_VERTEX, native, offset, binding.nativeSlot); }
+		if (binding.fragmentStage) { bindBuffer(STAGE_FRAGMENT, native, offset, binding.nativeSlot); }
+	}
+}

@@ -1,0 +1,147 @@
+import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage, labelOf, labelText } from "../types.ms";
+import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
+import {
+	computePassOpen,
+	currentFrame,
+	renderPassOpen,
+	replacesWrittenBytes,
+} from "../validate.ms";
+import { invalidateBindings } from "./bound";
+import { has } from "./conv";
+import { device, sharedStorage } from "./device";
+import { DispatchTurns } from "./dispatchTurns";
+import { FRAMES_IN_FLIGHT, beginFrame, commandBuffer, openUploads, uploads } from "./frame";
+import { stop } from "./stop";
+import {
+	MtlBufferImpl,
+	mtlBlitBufferToBuffer,
+	mtlCopyIn,
+	mtlCopyOut,
+	mtlNewBuffer,
+	mtlNewMappableBuffer,
+	mtlNewStagingBuffer,
+	mtlReleaseBuffer,
+	mtlSetLabel,
+	mtlWaitFrame,
+	mtlWaitedFrame,
+	mtlWriteBuffer,
+} from "./metal.h";
+
+export const NO_BUFFER = null as unknown as Ptr<MtlBufferImpl>;
+
+struct BufferSlot {
+	natives: Ptr<MtlBufferImpl>[2];
+	active: int32;
+	inPlace: boolean;
+	gpuUseFrame: int64;
+	cpuWriteFrame: int64;
+	turns: DispatchTurns;
+}
+
+export let buffers: Vec<BufferSlot> = [{}];
+
+export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
+	const usage = descriptor.usage;
+	const mapWrite = has(usage, GPUBufferUsage.MAP_WRITE as int32);
+	const mapped = mapWrite || has(usage, GPUBufferUsage.MAP_READ as int32);
+	const native = mapped
+		? mtlNewMappableBuffer(device, descriptor.size, mapWrite ? 1 : 0)
+		: mtlNewBuffer(device, descriptor.size, sharedStorage ? 1 : 0);
+	if (native == null) { stop(`newBufferWithLength failed for ${labelOf(descriptor.label)}`); }
+	mtlSetLabel(native as Ptr<void>, labelText(descriptor.label));
+	const slot: BufferSlot = {
+		natives: [native, NO_BUFFER],
+		active: 0,
+		inPlace: mapped || has(usage, GPUBufferUsage.STORAGE as int32) || has(usage, GPUBufferUsage.QUERY_RESOLVE as int32),
+		gpuUseFrame: -1,
+		cpuWriteFrame: -1,
+	};
+	put(buffers, id, slot);
+}
+
+export function destroyBuffer(buffer: GPUBuffer): void {
+	const index = bufferRecords.slotIndex(buffer.id);
+	for (let s = 0; s < FRAMES_IN_FLIGHT; s++) {
+		if (buffers[index].natives[s] != null) { mtlReleaseBuffer(buffers[index].natives[s]); }
+	}
+	vacate(buffers, buffer.id);
+}
+
+export function liveBuffer(index: int32): Ptr<MtlBufferImpl> { return buffers[index].natives[buffers[index].active]; }
+
+export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
+	const bytes = (data.length as int64) * (sizeof T as int64);
+	const index = bufferRecords.slotIndex(buffer.id);
+	if (buffers[index].inPlace) {
+		writeBufferInPlace(index, offset, data, bytes);
+		return;
+	}
+	const record = bufferRecords.slots[index];
+	if (!record.transient && buffers[index].cpuWriteFrame != currentFrame() && !replacesWrittenBytes(index, offset, bytes)) {
+		uploadBuffer(index, offset, data, bytes);
+		return;
+	}
+	beginFrame();
+	if (record.writtenFrame >= 0 && record.writtenFrame != currentFrame()) { nextBufferCopy(index); }
+	buffers[index].cpuWriteFrame = currentFrame();
+	const native = buffers[index].natives[buffers[index].active];
+	mtlWriteBuffer(native, offset, data[0], bytes, sharedStorage ? 0 : 1);
+}
+
+// Committed ahead of the frame's command buffer, so the write lands before every command of the
+// frame, as WebGPU orders queue.writeBuffer before the submit that follows it.
+function uploadBuffer<T>(index: int32, offset: int64, data: Readonly<Span<T>>, bytes: int64): void {
+	openUploads();
+	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
+	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`); }
+	mtlBlitBufferToBuffer(uploads, staging, 0, buffers[index].natives[buffers[index].active], offset, bytes);
+	mtlReleaseBuffer(staging);
+}
+
+// A buffer a GPU copy writes, or a mappable one, keeps one live copy, so a CPU write joins the
+// frame's command buffer behind the earlier copies instead of landing before them.
+function writeBufferInPlace<T>(index: int32, offset: int64, data: Readonly<Span<T>>, bytes: int64): void {
+	if (renderPassOpen() || computePassOpen()) { stop(`writeBuffer on GPUBuffer ${bufferRecords.slots[index].id} inside a pass: its copies are GPU commands`); }
+	beginFrame();
+	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
+	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`); }
+	mtlBlitBufferToBuffer(commandBuffer, staging, 0, buffers[index].natives[buffers[index].active], offset, bytes);
+	mtlReleaseBuffer(staging);
+	buffers[index].gpuUseFrame = currentFrame();
+}
+
+function nextBufferCopy(index: int32): void {
+	const next = 1 - buffers[index].active;
+	if (buffers[index].natives[next] == null) {
+		buffers[index].natives[next] = mtlNewBuffer(device, bufferRecords.slots[index].size, sharedStorage ? 1 : 0);
+		if (buffers[index].natives[next] == null) { stop(`newBufferWithLength failed for GPUBuffer ${bufferRecords.slots[index].id}`); }
+	}
+	buffers[index].active = next;
+	invalidateBindings();
+}
+
+// A mappable buffer is shared storage, so a mapped range is the buffer's own bytes once the GPU
+// work that wrote them is done. The wait is on the frame that last used the buffer, never on a
+// later one, so a read a frame or more behind does not wait for the frames since.
+export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
+	const index = bufferRecords.slotIndex(buffer.id);
+	if (buffers[index].gpuUseFrame >= 0) {
+		if (commandBuffer != null && buffers[index].gpuUseFrame == currentFrame()) {
+			stop(`mapAsync on GPUBuffer ${buffer.id} would wait for the frame's command buffer, which is not committed: submit the copy first`);
+		}
+		if (mtlWaitFrame(buffers[index].gpuUseFrame) == 0) { stop(`mapAsync on GPUBuffer ${buffer.id}: the command buffer that wrote it failed`); }
+	}
+}
+
+export function mapWaitedFrame(): int64 { return mtlWaitedFrame(); }
+
+// A copy of the mapped bytes: WebGPU's ArrayBuffer view has no MetaScript counterpart on a native pointer.
+export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64): Vec<uint8> {
+	let bytes: Vec<uint8> = new Array(length);
+	mtlCopyOut(liveBuffer(bufferRecords.slotIndex(buffer.id)), offset, bytes[0], length);
+	return bytes;
+}
+
+export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
+	mtlCopyIn(liveBuffer(bufferRecords.slotIndex(buffer.id)), offset, data[0], (data.length as int64) * (sizeof T as int64));
+}
