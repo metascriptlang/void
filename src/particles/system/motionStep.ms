@@ -7,7 +7,8 @@ import { noiseDrift, shaderNoiseScale, turbulenceDrift } from "../noise";
 import { NoiseRead } from "../noiseRange";
 import { Vec4f, vec4f } from "../../shader/std";
 import {
-	conformSphere, forceFieldRows, readsDistanceField, sdfPull, sdfRows, spherePull, vectorFieldRows,
+	conformSphere, forceFieldRows, readsDistanceField, sdfPull, sdfRows, spherePull,
+	vectorFieldRows,
 } from "../collision";
 import { ForceFieldRows, SdfRows, VectorFieldRows } from "../fieldBlock";
 import { ParticleSystem } from "./state";

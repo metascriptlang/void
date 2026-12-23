@@ -1,4 +1,5 @@
-// No thread pool runs here (emscripten), so the step reads the noise itself; noiseFanOut.cms shares it.
+// No thread pool runs here (emscripten), so the step reads the noise itself; noiseFanOut.cms shares
+// it.
 
 import { NoiseRead } from "./noiseRange";
 

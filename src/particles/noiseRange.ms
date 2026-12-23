@@ -1,5 +1,5 @@
-// A share of the noise a step reads: the field at the start positions of a range of particles, which is
-// all of a step a thread can work out alone (noiseFanOut.cms).
+// A share of the noise a step reads: the field at the start positions of a range of particles,
+// which is all of a step a thread can work out alone (noiseFanOut.cms).
 
 import { AxesBatch, axesBatch, batchSize, readAxes, writeAxes } from "./columnBatch";
 import { POS_X } from "./columns";

@@ -1,5 +1,6 @@
-// What the motion of a step leaves for the passes after it, a column each: the velocity set anew each
-// step, the speed modifier, the noise's spin and size, and the age fraction the step began its modules at.
+// What the motion of a step leaves for the passes after it, a column each: the velocity set anew
+// each step, the speed modifier, the noise's spin and size, and the age fraction the step began its
+// modules at.
 export const KEPT_X: int32 = 0;
 export const KEPT_Y: int32 = 1;
 export const KEPT_Z: int32 = 2;

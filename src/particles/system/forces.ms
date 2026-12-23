@@ -65,8 +65,8 @@ export function accelerate(
 	}
 }
 
-// Godot's linear, radial and tangential accelerations of a particle `diff` from the emitter's origin,
-// read from the velocity before this step's gravity (cpp:965-985).
+// Godot's linear, radial and tangential accelerations of a particle `diff` from the emitter's
+// origin, read from the velocity before this step's gravity (cpp:965-985).
 function accelerationAt(
 	sys: Borrow<ParticleSystem>, seed: uint32, tN: float32, vel: Vec3, diff: Vec3, gravity: Vec3,
 ): Vec3 {

@@ -41,8 +41,9 @@ export enum ParticleSystemError {
 	GpuTargetCannotRun,
 	// The CPU target for an asset with a part only the GPU runs; cpuSimGap (collision.ms) names it.
 	CpuTargetCannotRun,
-	// A module or the shape reads vectorField or distanceField, and the app placed no texture there, or
-	// one whose texels do not fill it; or the shape is a mesh and placeSpawnMesh gave none.
+	// A module or the shape reads vectorField or distanceField, and the app placed no texture
+	// there, or one whose texels do not fill it; or the shape is a mesh and placeSpawnMesh gave
+	// none.
 	MissingVolume,
 	// asset.modules names a number no particleModule declared.
 	UnknownModule,
@@ -92,7 +93,9 @@ export function validateAsset(asset: ParticleSystemAsset): Result<int32, Particl
 	}
 	if (!asset.shape.validate().ok) { return Result.err(ParticleSystemError.InvalidShape); }
 	const jitter: float32 = asset.emission.phaseRandomness;
-	if (!(jitter >= 0.0 && jitter <= 1.0)) { return Result.err(ParticleSystemError.PhaseRandomnessOutOfRange); }
+	if (!(jitter >= 0.0 && jitter <= 1.0)) {
+		return Result.err(ParticleSystemError.PhaseRandomnessOutOfRange);
+	}
 	if (asset.turbulence.enabled && !(asset.turbulence.noiseStrength > 0.0)) {
 		return Result.err(ParticleSystemError.TurbulenceWithoutStrength);
 	}
@@ -101,7 +104,8 @@ export function validateAsset(asset: ParticleSystemAsset): Result<int32, Particl
 			return Result.err(ParticleSystemError.EndlessBurst);
 		}
 	}
-	const rangesOk: boolean = okRange(asset.lifetimeByEmitterSpeed.enabled, asset.lifetimeByEmitterSpeed.range)
+	const rangesOk: boolean =
+		okRange(asset.lifetimeByEmitterSpeed.enabled, asset.lifetimeByEmitterSpeed.range)
 		&& okRange(asset.colorBySpeed.enabled, asset.colorBySpeed.range)
 		&& okRange(asset.sizeBySpeed.enabled, asset.sizeBySpeed.range)
 		&& okRange(asset.rotationBySpeed.enabled, asset.rotationBySpeed.range)
@@ -109,22 +113,27 @@ export function validateAsset(asset: ParticleSystemAsset): Result<int32, Particl
 			&& asset.textureSheetAnimation.timeMode == TextureSheetTimeMode.Speed,
 			asset.textureSheetAnimation.speedRange);
 	if (!rangesOk) { return Result.err(ParticleSystemError.EmptyRange); }
-	if (asset.trigger.enabled && (asset.trigger.colliders.length as int32) > MAX_TRIGGER_COLLIDERS) {
+	if (asset.trigger.enabled
+		&& (asset.trigger.colliders.length as int32) > MAX_TRIGGER_COLLIDERS) {
 		return Result.err(ParticleSystemError.TooManyTriggerColliders);
 	}
 	for (const use of asset.modules) {
-		if (use.module < 0 || use.module >= particleModuleCount()) { return Result.err(ParticleSystemError.UnknownModule); }
+		if (use.module < 0 || use.module >= particleModuleCount()) {
+			return Result.err(ParticleSystemError.UnknownModule);
+		}
 	}
 	const sheet: Borrow<TextureSheetAnimationModule> = asset.textureSheetAnimation;
 	if (sheet.enabled && (sheet.numTilesX <= 0 || sheet.numTilesY <= 0)) {
 		return Result.err(ParticleSystemError.NoTiles);
 	}
-	const gradientsOk: boolean = gradientOk(m.startColor) && gradientOk(asset.colorOverLifetime.color)
+	const gradientsOk: boolean = gradientOk(m.startColor)
+		&& gradientOk(asset.colorOverLifetime.color)
 		&& gradientOk(asset.trails.colorOverLifetime) && gradientOk(asset.trails.colorOverTrail)
 		&& gradientOk(asset.colorBySpeed.color) && streamOk(asset.customData.first)
 		&& streamOk(asset.customData.second);
 	if (!gradientsOk) { return Result.err(ParticleSystemError.InvalidGradient); }
-	if (asset.trails.enabled && asset.trails.mode == TrailMode.Ribbon && asset.trails.splitSubEmitterRibbons) {
+	if (asset.trails.enabled && asset.trails.mode == TrailMode.Ribbon
+		&& asset.trails.splitSubEmitterRibbons) {
 		return Result.err(ParticleSystemError.SplitSubEmitterRibbons);
 	}
 	const meshes = validateMeshes(asset.renderer);

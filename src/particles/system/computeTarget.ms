@@ -38,8 +38,8 @@ export function eventsOf(sys: ParticleSystem): int32 {
 		(sys.wantDeath ? WANTS_DEATH : 0);
 }
 
-// Makes the GPU target's buffers for a system that has none. The caller keeps the number, so a system
-// held in an array gives no reference to itself across the device.
+// Makes the GPU target's buffers for a system that has none. The caller keeps the number, so a
+// system held in an array gives no reference to itself across the device.
 export function gpuTargetFor(sys: ParticleSystem): int32 {
 	const looks = simCurves(sys.asset, sys.curves);
 	if (!looks.ok) {
@@ -70,7 +70,8 @@ function openTrails(sys: ParticleSystem): int32 {
 	const gap = trailGap(asset, c, sys.capacity, trailStep(sys));
 	if (gap != "") {
 		console.log(
-			`particles: the GPU target opened for ${gap}; its fixedStep changed after the target was chosen`,
+			`particles: the GPU target opened for ${gap}; `
+				+ "its fixedStep changed after the target was chosen",
 		);
 		unreachable;
 	}
@@ -98,8 +99,8 @@ export function releaseTarget(at: int32): void {
 	freeTargets.push(at);
 }
 
-// Gives target `at` buffers of the live context when a loss took its own, and its particles with them;
-// the system then starts again empty.
+// Gives target `at` buffers of the live context when a loss took its own, and its particles with
+// them; the system then starts again empty.
 export function renewTarget(at: int32, events: int32): void {
 	if (targets[at].madeIn == contextGeneration()) { return; }
 	const lost: GpuSimState = targets[at].sim;

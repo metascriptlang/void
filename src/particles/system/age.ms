@@ -11,9 +11,9 @@ import { endTrail } from "./trails";
 // A step takes the dead out by looking over this many ages at once.
 const DEATH_SCAN: int32 = 16;
 
-// Ages every particle by the step, a newborn by the part of it since its birth, and frees the slots of
-// the dead, unless visitParticles must: their events are wanted, or a trigger kills in the same pass.
-// Returns the live count. As in Unity, the last particle takes a dead one's slot.
+// Ages every particle by the step, a newborn by the part of it since its birth, and frees the slots
+// of the dead, unless visitParticles must: their events are wanted, or a trigger kills in the same
+// pass. Returns the live count. As in Unity, the last particle takes a dead one's slot.
 export function ageParticles(ref sys: ParticleSystem, h: float32): int32 {
 	const stride: int32 = sys.stride;
 	let live: int32 = sys.count;

@@ -61,8 +61,8 @@ export function inheritCurrent(
 	}
 }
 
-// The noise at the start places of the batch at `at`: from the ranges the threads read, or read here
-// when one walk is as fast.
+// The noise at the start places of the batch at `at`: from the ranges the threads read, or read
+// here when one walk is as fast.
 export function readNoise(
 	ranges: Borrow<Vec<float32>[]>, read: Borrow<NoiseRead>, p: Borrow<AxesBatch>, at: int32,
 	m: int32, ref out: AxesBatch,
@@ -87,8 +87,8 @@ export function noiseLooks(): NoiseLooks {
 	return looks;
 }
 
-// What the Noise module gives a batch where its field reads `v`, remapped by its curves when they are
-// on: the velocity in place of the field, the spin and the factor of the size.
+// What the Noise module gives a batch where its field reads `v`, remapped by its curves when they
+// are on: the velocity in place of the field, the spin and the factor of the size.
 export function noisePushes(
 	sys: Borrow<ParticleSystem>, b: Borrow<MotionBatch>, m: int32, ref v: AxesBatch,
 	ref looks: NoiseLooks,
@@ -119,8 +119,8 @@ export function noisePushes(
 	evaluateBatch(c.noisePosition, b.tNs, rs, m, places);
 	evaluateBatch(c.noiseRotation, b.tNs, rs, m, looks.spins);
 	evaluateBatch(c.noiseSize, b.tNs, rs, m, looks.swells);
-	// Damping keeps the displacement of the field the same at any frequency (measured 2x the undamped
-	// amplitude at frequency 0.5, tests/unity/goldens/noise_*).
+	// Damping keeps the displacement of the field the same at any frequency (measured 2x the
+	// undamped amplitude at frequency 0.5, tests/unity/goldens/noise_*).
 	const damp: float32 = n.damping ? 1.0 / n.frequency : 1.0;
 	for (let k = 0; k < m; k++) {
 		const push: NoisePush = noisePush(

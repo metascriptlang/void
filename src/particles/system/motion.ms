@@ -1,5 +1,5 @@
-// One step of a system the CPU runs: every particle aged, its modules run a batch at a time, then the
-// passes that see one particle at a time and those that write its looks.
+// One step of a system the CPU runs: every particle aged, its modules run a batch at a time, then
+// the passes that see one particle at a time and those that write its looks.
 
 import { Vec3 } from "../../math/math3d";
 import { InheritVelocityMode } from "../asset";
@@ -36,7 +36,8 @@ export function updateParticles(ref sys: ParticleSystem, h: float32): void {
 	const s: MotionStep = motionStep(sys, h);
 	const met: Encounters = encounters(sys);
 	const aged: int32 = ageParticles(sys, h);
-	// Collisions, triggers, events and trails see one particle at a time, in the order removal leaves them.
+	// Collisions, triggers, events and trails see one particle at a time, in the order removal
+	// leaves them.
 	const visits: boolean = sys.asset.collision.enabled || sys.asset.trigger.enabled ||
 		sys.wantDeath || sys.births.length > 0 ||
 		sys.trails.perSlot > 0 && sys.asset.modules.length == 0;

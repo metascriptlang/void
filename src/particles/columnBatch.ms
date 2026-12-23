@@ -19,7 +19,8 @@ export function axesBatch(): AxesBatch {
 
 // Particles [at, at + m) of column `c`, where a column holds `stride`.
 @inline export function readColumn(
-	columns: Borrow<Vec<float32>>, stride: int32, c: int32, at: int32, m: int32, ref to: float32[BATCH],
+	columns: Borrow<Vec<float32>>, stride: int32, c: int32, at: int32, m: int32,
+	ref to: float32[BATCH],
 ): void {
 	const from = columns[c * stride + at..c * stride + at + m];
 	for (let k = 0; k < m; k++) { to[k] = from[k]; }
@@ -43,7 +44,8 @@ export function axesBatch(): AxesBatch {
 }
 
 @inline export function writeAxes(
-	ref columns: Vec<float32>, stride: int32, c: int32, at: int32, m: int32, from: Borrow<AxesBatch>,
+	ref columns: Vec<float32>, stride: int32, c: int32, at: int32, m: int32,
+	from: Borrow<AxesBatch>,
 ): void {
 	writeColumn(columns, stride, c, at, m, from.x);
 	writeColumn(columns, stride, c + 1, at, m, from.y);

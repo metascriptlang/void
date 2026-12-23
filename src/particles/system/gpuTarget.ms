@@ -2,8 +2,8 @@
 
 import { ParticleSystem } from "./state";
 
-// A build whose deviceCompute is constantly false (simTarget.ms, the same condition) carries nothing of
-// the first.
+// A build whose deviceCompute is constantly false (simTarget.ms, the same condition) carries
+// nothing of the first.
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
 	import { gpuTargetFor } from "./computeTarget";
 	import { freeGpuTarget } from "./computeTurns";

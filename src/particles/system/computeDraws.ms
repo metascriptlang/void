@@ -30,14 +30,15 @@ function drawViewOf(
 	};
 }
 
-// What a view whose six planes face in shows of particles that reach `reach` around their place, all of
-// them when it gives none.
+// What a view whose six planes face in shows of particles that reach `reach` around their place,
+// all of them when it gives none.
 function seenWithin(sink planes: Vec<Vec4>, reach: Vec4f): Seen {
 	return planes.length == 0 ? everything() : { planes, reach };
 }
 
-// How far a particle's quad reaches: the pivot moves it by its sizes, a stretch draws it out behind the
-// particle. A least size on screen reaches as far as the camera is away, so nothing is left out then.
+// How far a particle's quad reaches: the pivot moves it by its sizes, a stretch draws it out behind
+// the particle. A least size on screen reaches as far as the camera is away, so nothing is left out
+// then.
 function seenBy(sys: ParticleSystem, sink planes: Vec<Vec4>, cameraVelocity: Vec3): Seen {
 	const renderer: Borrow<RendererModule> = sys.asset.renderer;
 	if (planes.length == 0 || renderer.minParticleSize > 0.0) { return everything(); }
@@ -54,8 +55,8 @@ function seenBy(sys: ParticleSystem, sink planes: Vec<Vec4>, cameraVelocity: Vec
 }
 
 // Writes the GPU target's particles into `stream` as Program.Particle instances, in the order
-// sortMode draws them seen from `eye` along `forward`; a view's six `planes`, facing in, leave out what
-// none of it shows.
+// sortMode draws them seen from `eye` along `forward`; a view's six `planes`, facing in, leave out
+// what none of it shows.
 export function writeGpuTargetPoints(
 	sys: ParticleSystem, eye: Vec3, forward: Vec3, stream: GpuStream, sink planes: Vec<Vec4> = [],
 ): void {
@@ -84,12 +85,16 @@ export function writeGpuTargetVisuals(
 
 // The segments the system's trails can draw, 0 without trails.
 export function gpuTrailSegments(sys: ParticleSystem): int32 {
-	return sys.gpuSim < 0 || targets[sys.gpuSim].trails < 0 ? 0 : gpuTrails[targets[sys.gpuSim].trails].segmentCapacity();
+	if (sys.gpuSim < 0 || targets[sys.gpuSim].trails < 0) { return 0; }
+	return gpuTrails[targets[sys.gpuSim].trails].segmentCapacity();
 }
 
-// Writes the trails into `stream`, which holds gpuTrailSegments ParticleVisual instances, a quad per
-// segment as particleWriter.ms writeTrails writes them; a ribbon joins its particles oldest first.
-export function writeGpuTargetTrails(sys: ParticleSystem, right: Vec3, up: Vec3, tile: Vec4f, stream: GpuStream): void {
+// Writes the trails into `stream`, which holds gpuTrailSegments ParticleVisual instances, a quad
+// per segment as particleWriter.ms writeTrails writes them; a ribbon joins its particles oldest
+// first.
+export function writeGpuTargetTrails(
+	sys: ParticleSystem, right: Vec3, up: Vec3, tile: Vec4f, stream: GpuStream,
+): void {
 	if (sys.gpuSim < 0 || targets[sys.gpuSim].trails < 0) { return; }
 	recordWaiting();
 	const trails = gpuTrails[targets[sys.gpuSim].trails];
@@ -106,8 +111,8 @@ export function writeGpuTargetTrails(sys: ParticleSystem, right: Vec3, up: Vec3,
 	writeTrailsGpu(trails, targets[sys.gpuSim].sim, view, stream.instances, slots, stream.record);
 }
 
-// The same as instances of the renderer's meshes, one stream each; `farthest` is the greatest distance of a
-// vertex from its mesh's origin.
+// The same as instances of the renderer's meshes, one stream each; `farthest` is the greatest
+// distance of a vertex from its mesh's origin.
 export function writeGpuTargetMeshes(
 	sys: ParticleSystem, eye: Vec3, forward: Vec3, up: Vec3, streams: Readonly<Span<MeshStream>>,
 	sink planes: Vec<Vec4> = [], farthest: float32 = 0.0,
@@ -120,7 +125,7 @@ export function writeGpuTargetMeshes(
 	let widest: float32 = 0.0;
 	for (const mesh of streams) { widest = Math.max(widest, mesh.bounds.length()); }
 	const reach: float32 = 2.0 * (farthest + renderer.pivot.length() * widest);
-	const seen: Seen = seenWithin(planes, vec4f(reach, 0.0, 0.0, 0.0));
-	writeMeshesGpu(order, targets[sys.gpuSim].sim, drawViewOf(sys, eye, forward, seen), rows, streams);
+	const view = drawViewOf(sys, eye, forward, seenWithin(planes, vec4f(reach, 0.0, 0.0, 0.0)));
+	writeMeshesGpu(order, targets[sys.gpuSim].sim, view, rows, streams);
 	targets[sys.gpuSim].order = order;
 }

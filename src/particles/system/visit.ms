@@ -47,14 +47,15 @@ export function encounters(sys: Borrow<ParticleSystem>): Encounters {
 			collision.minKillSpeed, collision.maxKillSpeed,
 			sys.asset.space2D ? 1.0 as float32 : 0.0, 0.0,
 		),
-		sdf: sdfRows(readsDistanceField(sys.asset), sys.distanceField), side: sdfSide(collision.sdf),
+		sdf: sdfRows(readsDistanceField(sys.asset), sys.distanceField),
+		side: sdfSide(collision.sdf),
 		triggers: triggered ? colliderRows(sys.asset.trigger.colliders) : [],
 		triggerAll: triggered ? allBits(sys.asset.trigger.colliders.length as int32) : 0,
 	};
 }
 
-// A particle between the ends of its step: where it starts, how it goes, and what a collision and its
-// triggers leave of it.
+// A particle between the ends of its step: where it starts, how it goes, and what a collision and
+// its triggers leave of it.
 struct Mover {
 	start: Vec3;
 	displacement: Vec3;
@@ -90,8 +91,8 @@ function moverAt(sys: Borrow<ParticleSystem>, i: int32, h: float32): Mover {
 	};
 }
 
-// Moves each particle and lets it meet what is counted one at a time: surfaces, triggers, the births
-// it bears, its death and its trail. Returns the live count.
+// Moves each particle and lets it meet what is counted one at a time: surfaces, triggers, the
+// births it bears, its death and its trail. Returns the live count.
 export function visitParticles(
 	ref sys: ParticleSystem, h: float32, aged: int32, met: Borrow<Encounters>,
 ): int32 {

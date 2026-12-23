@@ -9,7 +9,8 @@ const PREWARM_MAX_STEP: float32 = 0.03;
 // (tests/unity/goldens/prewarm_rate10_life1); none without prewarm.
 export function prewarmSteps(sys: ParticleSystem): FrameSteps {
 	const duration: float32 = sys.asset.main.duration;
-	const count: int32 = sys.asset.main.prewarm ? Math.ceil((duration / PREWARM_MAX_STEP) as float64) as int32 : 0;
+	const count: int32 = sys.asset.main.prewarm
+		? Math.ceil((duration / PREWARM_MAX_STEP) as float64) as int32 : 0;
 	const h: float64 = count > 0 ? (duration / (count as float32)) as float64 : 0.0;
 	return { count, h, before: 0.0, dt: h };
 }

@@ -8,8 +8,8 @@ import { forBlock, ofBlock, saturate } from "./values";
 import { recordTrail } from "./trails";
 import { moduleTime } from "./clock";
 
-// The app's modules over the particles the asset's own left alive. One they age past its lifetime leaves
-// on the next step.
+// The app's modules over the particles the asset's own left alive. One they age past its lifetime
+// leaves on the next step.
 export function runModules(ref sys: ParticleSystem, h: float32): void {
 	for (const use of sys.asset.modules) {
 		for (let i = 0; i < sys.count; i++) {

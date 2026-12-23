@@ -18,7 +18,7 @@ import {
 	FIELD_STEPS, FieldSpot, PATCH_ROWS, Patch, fieldStart, fieldStep, patchDrawn, patchKept,
 	patchSpot,
 } from "../surfaceBlock";
-import { vec3f } from "../../shader/std";
+import { Vec4f, vec3f } from "../../shader/std";
 import { sdfRows, sdfTexels } from "../collision";
 import { SdfRows } from "../fieldBlock";
 import {
@@ -68,7 +68,9 @@ function spotOnPlaced(
 			unreachable("ShapeType.Mesh spawns on the mesh placeSpawnMesh gives, and the app gave none");
 		}
 		let at: int32 = patchDrawn(seed, shape.kind.w) * PATCH_ROWS;
-		if (!patchKept(seed, sys.patches[at].w)) { at = (sys.patches[at + 1].w as int32) * PATCH_ROWS; }
+		if (!patchKept(seed, sys.patches[at].w)) {
+			at = (sys.patches[at + 1].w as int32) * PATCH_ROWS;
+		}
 		const patch: Patch = {
 			corner: sys.patches[at], across: sys.patches[at + 1], along: sys.patches[at + 2],
 			normal: sys.patches[at + 3], normalAcross: sys.patches[at + 4],
@@ -79,7 +81,8 @@ function spotOnPlaced(
 	const f: SdfRows = sdfRows(true, sys.distanceField);
 	let spot: FieldSpot = { at: fieldStart(seed, f), out: vec3f(0.0, 0.0, 0.0) };
 	for (let k = 0; k < FIELD_STEPS; k++) {
-		spot = fieldStep(spot.at, sdfTexels(spot.at, sys.distanceField.texture, f), f, shape.kind.z);
+		const texels: Vec4f = sdfTexels(spot.at, sys.distanceField.texture, f);
+		spot = fieldStep(spot.at, texels, f, shape.kind.z);
 	}
 	return placedSpot(shape, seed, { position: spot.at, direction: spot.out });
 }
@@ -124,8 +127,8 @@ function spawnAt(
 	return i;
 }
 
-// Where in its shape a particle born `age` seconds before the end of the step starts, and the way it
-// goes.
+// Where in its shape a particle born `age` seconds before the end of the step starts, and the way
+// it goes.
 function startPlace(
 	sys: Borrow<ParticleSystem>, shape: ShapeRows, seed: uint32, age: float32, cycleN: float32,
 	slot: ShapeSlot,

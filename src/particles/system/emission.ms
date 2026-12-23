@@ -216,7 +216,8 @@ function emitBurst(
 	}
 }
 
-// The `j`-th occurrence of a burst in this cycle, at cycle time `at`, when its probability draws it.
+// The `j`-th occurrence of a burst in this cycle, at cycle time `at`, when its probability draws
+// it.
 function emitOccurrence(
 	ref sys: ParticleSystem, index: int32, j: int32, at: float32, age: float32,
 ): void {

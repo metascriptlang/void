@@ -35,8 +35,8 @@ export const COLOR_A: int32 = 27;
 export const FRAME: int32 = 28;
 export const CUSTOM1_X: int32 = 29;
 export const CUSTOM2_X: int32 = 33;
-// The seconds a particle born this step still has to simulate; -1 once it has, and on the GPU target
-// NO_PARTICLE in a slot that holds none.
+// The seconds a particle born this step still has to simulate; -1 once it has, and on the GPU
+// target NO_PARTICLE in a slot that holds none.
 export const PENDING: int32 = 37;
 export const NO_PARTICLE: float32 = -2.0;
 // Each Birth sub-emitter's emission carry for this parent particle (Unity's m_EmitAccumulator0/1).
@@ -50,8 +50,9 @@ export const COLUMN_PAD: int32 = 32;
 // (velocity, kind), colour, (size, slot), (rotation, seed's low half), (normal, seed's high half).
 export const EVENT_ROWS: int32 = 7;
 
-// A capacity rounded to a 64-byte line, moved off a multiple of 256 floats: 41 columns that each start
-// at one 4 KiB page offset ran the update 3x slower on Zen2 (capacity 110592, measured 2026-10-29).
+// A capacity rounded to a 64-byte line, moved off a multiple of 256 floats: 41 columns that each
+// start at one 4 KiB page offset ran the update 3x slower on Zen2 (capacity 110592, measured
+// 2026-10-29).
 export function columnStride(capacity: int32): int32 {
 	const lined: int32 = (capacity + 15) & ~15;
 	return lined % 256 == 0 ? lined + 16 : lined;

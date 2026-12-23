@@ -1,5 +1,5 @@
-// One step of a system on the GPU: its emitter advanced and its inputs gathered on the CPU, then the
-// work its kernels wait for.
+// One step of a system on the GPU: its emitter advanced and its inputs gathered on the CPU, then
+// the work its kernels wait for.
 
 import { Mat4, identity } from "../../math/math3d";
 import { ModuleUse, SimulationSpace, TrailMode, TrailModule } from "../asset";
@@ -50,8 +50,8 @@ function gpuStepOf(ref sys: ParticleSystem, h: float32): GpuStep {
 	return { sim: at, step, modules: sys.asset.modules, time: moduleTime(sys), trailPlace };
 }
 
-// Gathers what the particles of target `at` meet this step, and places the mesh and the textures the
-// target lacks.
+// Gathers what the particles of target `at` meet this step, and places the mesh and the textures
+// the target lacks.
 function meetSurroundings(sys: Borrow<ParticleSystem>, at: int32): void {
 	requireVolumes(sys.asset, sys.vectorField, sys.distanceField);
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
@@ -102,7 +102,8 @@ export function stepGpuTarget(ref sys: ParticleSystem, h: float32): void {
 	runGpuStep(gpuStepOf(sys, h));
 }
 
-// The frame's step `k` of a GPU-target system, its emitter advanced on the CPU; runGpuStep records it.
+// The frame's step `k` of a GPU-target system, its emitter advanced on the CPU; runGpuStep records
+// it.
 export function advanceForGpu(ref sys: ParticleSystem, frame: FrameSteps, k: int32): GpuStep {
 	const h: float64 = enterStep(sys, frame, k);
 	advanceEmitter(sys, h);

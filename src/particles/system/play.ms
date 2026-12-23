@@ -78,9 +78,9 @@ export function stopOnCpu(ref sys: ParticleSystem, clear: boolean): void {
 	}
 }
 
-// Runs the frame's step `k` of a system the CPU runs, but for its app modules; answers its seconds. An
-// effect runs those itself: msc cannot prove a call through a function value leaves the array that
-// holds its systems in place.
+// Runs the frame's step `k` of a system the CPU runs, but for its app modules; answers its seconds.
+// An effect runs those itself: msc cannot prove a call through a function value leaves the array
+// that holds its systems in place.
 export function stepWithin(ref sys: ParticleSystem, frame: FrameSteps, k: int32): float32 {
 	const h: float64 = enterStep(sys, frame, k);
 	stepBy(sys, h);

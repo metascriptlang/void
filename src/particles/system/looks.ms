@@ -37,7 +37,8 @@ struct LooksBatch {
 	rs: float32[BATCH];
 }
 
-// The angles, size, colour, sheet frame and custom data of every live particle at its age and speed.
+// The angles, size, colour, sheet frame and custom data of every live particle at its age and
+// speed.
 export function writeLooks(ref sys: ParticleSystem, h: float32): void {
 	const live: int32 = sys.count;
 	const readsSpeed: boolean = sys.asset.rotationBySpeed.enabled || sys.asset.sizeBySpeed.enabled
@@ -102,9 +103,11 @@ export function writeLooks(ref sys: ParticleSystem, h: float32): void {
 	for (let k = 0; k < m; k++) { b.us[k] = within(range, b.speeds[k]); }
 }
 
-// Turns the batch at `at` by the noise's spins, radians a second about z, and the angular velocities
-// of rotation over lifetime and by speed, integrated per step.
-function turnBatch(ref sys: ParticleSystem, at: int32, m: int32, h: float32, ref b: LooksBatch): void {
+// Turns the batch at `at` by the noise's spins, radians a second about z, and the angular
+// velocities of rotation over lifetime and by speed, integrated per step.
+function turnBatch(
+	ref sys: ParticleSystem, at: int32, m: int32, h: float32, ref b: LooksBatch,
+): void {
 	const stride: int32 = sys.stride;
 	let spin: AxesBatch = axesBatch();
 	if (sys.asset.noise.enabled) { readColumn(sys.kept, stride, KEPT_SPIN, at, m, spin.z); }
@@ -177,15 +180,16 @@ function sizeBatch(ref sys: ParticleSystem, at: int32, m: int32, ref b: LooksBat
 	if (sys.asset.sizeOverLifetime.enabled) {
 		draw(b, DRAW_SIZE_LIFE, m);
 		scaleBatch(
-			c.sizeX, c.sizeY, c.sizeZ, sys.asset.sizeOverLifetime.separateAxes, b.tNs, b.rs, m, size,
+			c.sizeX, c.sizeY, c.sizeZ, sys.asset.sizeOverLifetime.separateAxes, b.tNs, b.rs, m,
+			size,
 		);
 	}
 	if (sys.asset.sizeBySpeed.enabled) {
 		draw(b, DRAW_SIZE_SPEED, m);
 		timeBySpeed(b, sys.asset.sizeBySpeed.range, m);
 		scaleBatch(
-			c.sizeBySpeedX, c.sizeBySpeedY, c.sizeBySpeedZ, sys.asset.sizeBySpeed.separateAxes, b.us,
-			b.rs, m, size,
+			c.sizeBySpeedX, c.sizeBySpeedY, c.sizeBySpeedZ, sys.asset.sizeBySpeed.separateAxes,
+			b.us, b.rs, m, size,
 		);
 	}
 	writeAxes(sys.data, stride, SIZE_X, at, m, size);
@@ -244,36 +248,44 @@ function multiplyColor(
 
 // Texture Sheet Animation: the frame over lifetime, by speed or at a frame rate, offset by the
 // start frame and confined to one row in SingleRow mode.
-function frameAt(sys: ParticleSystem, seed: uint32, tN: float32, age: float32, speed: float32): float32 {
+function frameAt(
+	sys: ParticleSystem, seed: uint32, tN: float32, age: float32, speed: float32,
+): float32 {
 	const c: Borrow<CompiledCurves> = sys.curves;
 	const module: Borrow<TextureSheetAnimationModule> = sys.asset.textureSheetAnimation;
 	const sheet: SheetRows = sheetRows(module);
 	return sheetFrame(
-		sheet, seed, c.frameOverTime.evaluate(sheetTime(tN, sheet.mode.y), unitDraw(seed, DRAW_FRAME)),
+		sheet, seed,
+		c.frameOverTime.evaluate(sheetTime(tN, sheet.mode.y), unitDraw(seed, DRAW_FRAME)),
 		c.startFrame.evaluate(0.0, unitDraw(seed, DRAW_START_FRAME)), age, speed,
 	);
 }
 
 // Custom data stream one, or two when `second`.
-function writeCustom(ref sys: ParticleSystem, i: int32, second: boolean, tN: float32, seed: uint32): void {
-	const mode: CustomDataMode = second ? sys.asset.customData.second.mode : sys.asset.customData.first.mode;
+function writeCustom(
+	ref sys: ParticleSystem, i: int32, second: boolean, tN: float32, seed: uint32,
+): void {
+	const mode: CustomDataMode = second
+		? sys.asset.customData.second.mode : sys.asset.customData.first.mode;
 	if (mode == CustomDataMode.Disabled) { return; }
+	const c: Borrow<CompiledCurves> = sys.curves;
 	const r: float32 = unitDraw(seed, DRAW_CUSTOM);
 	const first: int32 = second ? CUSTOM2_X : CUSTOM1_X;
 	let v: Vec4f = vec4f(0.0, 0.0, 0.0, 0.0);
 	if (mode == CustomDataMode.Color) {
-		const color: ParticleColor = second ?
-			sys.asset.customData.second.color.evaluate(tN, r) : sys.asset.customData.first.color.evaluate(tN, r);
+		const color: ParticleColor = second
+			? sys.asset.customData.second.color.evaluate(tN, r)
+			: sys.asset.customData.first.color.evaluate(tN, r);
 		v = vec4f(color.r, color.g, color.b, color.a);
 	} else if (second) {
 		v = vec4f(
-			sys.curves.custom2X.evaluate(tN, r), sys.curves.custom2Y.evaluate(tN, r), sys.curves.custom2Z.evaluate(tN, r),
-			sys.curves.custom2W.evaluate(tN, r),
+			c.custom2X.evaluate(tN, r), c.custom2Y.evaluate(tN, r), c.custom2Z.evaluate(tN, r),
+			c.custom2W.evaluate(tN, r),
 		);
 	} else {
 		v = vec4f(
-			sys.curves.custom1X.evaluate(tN, r), sys.curves.custom1Y.evaluate(tN, r), sys.curves.custom1Z.evaluate(tN, r),
-			sys.curves.custom1W.evaluate(tN, r),
+			c.custom1X.evaluate(tN, r), c.custom1Y.evaluate(tN, r), c.custom1Z.evaluate(tN, r),
+			c.custom1W.evaluate(tN, r),
 		);
 	}
 	put(sys, first, i, v.x);
