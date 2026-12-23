@@ -339,8 +339,9 @@ Read against Heaps at `25f9a88f` and void2d at `ba6d38a2`; ranked by how often a
 
 Disposition under VOID2D.md "The rule" (2026-12-04; the person asked the arc to decide): a capability void2d lacks is built, a convenience over a reachable capability is cut.
 - Built: (2) an app shader on a drawable and as a filter; (3) several views of one tree; (7, the capability half) an Anim's completed cycles and a one-shot's end as data (`AnimFrames.cycles`, `ended`), which keeps every loop h2d's `onAnimEnd` drops on a long tick (`h2d/Anim.hx:116-121` fires once per sync).
-- Cut, reachable today: (1) capture, through `beginTarget`/`drawTarget` and the door's `doorReadTexture`; (5) text drop shadow, a second label (its shape is shared by the cross-label cache); (4) the five filters, an app filter shader once (2) exists; (7, the convenience half) `Tile.split`/`grid`, over `tile.sub`; (8) named layers, `zIndex`.
+- Cut, reachable today: (1) capture, through `beginTarget`/`drawTarget` and the door's `doorReadTexture`; (5) text drop shadow, a second label (its shape is shared by the cross-label cache); (4) the five filters, an app filter shader (`shaderFilter`), which draws past its box with `withReach` and reads the unfiltered picture through `sourceParam`; (7, the convenience half) `Tile.split`/`grid`, over `tile.sub`; (8) named layers, `zIndex`.
 - Neon's (N): (6) markup text with inline images.
+- Built after the audit of 2026-12-23: `setHitShape`, a polygon `hitTest` answers by (`Interactive.shape`), and rounded boxes and Masks hit by their corners; `setGridRepeat`, nine-slice edges and middle that repeat (`ScaleGrid.tileBorders`, `tileCenter`); `setParticleBlend`, a blend per system of a 2D effect (`Particles.hx` `blendMode`); `wordSegments`, UAX #29 word boundaries.
 
 ### Do not copy from h2d
 
