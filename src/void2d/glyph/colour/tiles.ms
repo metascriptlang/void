@@ -66,9 +66,11 @@ export function void2dGlyphColourBox(
 		colourFaceHasLayers(colourOf(f))
 	) {
 		const layered = colourLayerBox(f, glyph, sizePx);
-		status = layered.status;
-		if (status == COLOUR_PRESENT) {
-			putBox(box, layered.box);
+		if (layered.ok) {
+			putBox(box, layered.value);
+			status = COLOUR_PRESENT;
+		} else {
+			status = layered.error;
 		}
 	}
 	box[4] = status;

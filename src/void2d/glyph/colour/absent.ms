@@ -16,9 +16,7 @@ export function void2dGlyphColourBox(
 	box: Span<int32>,
 ): void {
 	needSlots("void2dGlyphColourBox", box.length as int64, 6);
-	for (let i: int32 = 0; i < 6; i++) {
-		box[i] = 0;
-	}
+	box[0 .. 6].fill(0);
 }
 
 export function void2dGlyphColourRasterize(

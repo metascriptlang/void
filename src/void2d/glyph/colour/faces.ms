@@ -20,6 +20,8 @@ export class ColourOpened {
 	hmtx: int32 = 0;
 }
 
+const colourTable: ColourFace[] = [];
+
 export function colourFaceGlyphIndex(
 	handle: int32,
 	bytes: uint8[],
@@ -31,8 +33,6 @@ export function colourFaceGlyphIndex(
 		codepoint,
 	);
 }
-
-const colourTable: ColourFace[] = [];
 
 export function colourRegister(face: ColourFace | null): int32 {
 	if (face == null) {
