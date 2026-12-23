@@ -60,7 +60,7 @@ export function moduleOf(functionName) {
 }
 
 const FLOWS = [
-	['walk', /^src\/void2d\/(scene|node|render|draw|displayList|graphics|instance|effect|snap|filter|filterPlan|coverage|boxStyle|imageStyle|programs|fillTessellator|icon|zeros|frameMarks|profiler|types)\./],
+	['walk', /^src\/void2d\/(scene|node|render|draw|displayList|graphics|instance|effect|snap|filter|filterPlan|coverage|boxStyle|imageStyle|programs|fillTessellator|icon|zeros|frameMarks|profiler|types)[./]/],
 	['layout', /^src\/void2d\/(textLayout|lineBreak|bidi|bidiLayout|grapheme|labelText|textDirection|unicodeRanges)\.|^(\.\.\/)*yoga\//],
 	['shaping', /^src\/void2d\/(trueType\/|glyph\/|glyphAtlas|font|face|sfnt|sfntSource|fontBytes|nerdFont|shaper|textGamma)/],
 	['upload', /^src\/(void2d\/batcher|gpu\/|webgpu\/|shader\/|host\/|platform\/)/],

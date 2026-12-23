@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$PWD/out/uploadMergeAb"
 mkdir -p "$OUT"
 clang -dynamiclib -fobjc-arc -framework Foundation -framework Metal -framework QuartzCore "$HERE/bevyBase/probe.m" -o "$OUT/probe.dylib"
-GAP=src/void2d/batcher.ms
+GAP=src/void2d/batcher/lists.ms
 BENCHES="benchUiGrid benchEditorTyping benchScroll"
 for v in cand base; do
 	[ "$v" = base ] && sed -i '' 's/UI_RANGE_MERGE_GAP: int32 = [0-9]*;/UI_RANGE_MERGE_GAP: int32 = 0;/' "$GAP"
