@@ -1147,6 +1147,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 	const keeps: boolean = entry.refused == 0 && regime != TextRegime.Sdf && outlineWidth == 0.0 &&
 		entry.regime == regime && sameKey(entry.key, key) && (entry.placedLines.length as int32) > 0;
 	const shapes: LineShapes = entry.lineShapes;
+	const atlas: GlyphAtlas = glyphAtlas;
 	const lineCount: int32 = shapes.glyphStarts.length as int32;
 	let from: int32 = 0;
 	let until: int32 = lineCount;
@@ -1282,7 +1283,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 							} else if (outlined.value.w > 0.0) {
 								entry.placedOutline.push(outlined.value);
 							} else {
-								glyphAtlas.release(outlined.value.tile);
+								atlas.release(outlined.value.tile);
 							}
 						}
 						continue;
@@ -1309,7 +1310,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 					}
 					baselineDevice = snapBaseline(fracY + (baseline + g.offsetY) * devicePerLocal);
 				}
-				const acquired = glyphAtlas.acquire({
+				const acquired = atlas.acquire({
 					kind: PageKind.Coverage,
 					face: g.face, glyph: g.glyph, sizePx: g.size * devicePerLocal, variant: variant,
 					outline: 0,
@@ -1321,7 +1322,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 					continue;
 				}
 				const tileIndex: int32 = acquired.value;
-				const t: GlyphTile = glyphAtlas.tile(tileIndex);
+				const t: GlyphTile = atlas.tile(tileIndex);
 				entry.placed.push(placedGlyph(
 					g, tileIndex, t, baseline, devicePerLocal, pixelExact, whole, baselineDevice,
 				));
@@ -1348,7 +1349,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 					} else if (outlined.value.w > 0.0) {
 						entry.placedOutline.push(outlined.value);
 					} else {
-						glyphAtlas.release(outlined.value.tile);
+						atlas.release(outlined.value.tile);
 					}
 				}
 			}
@@ -1362,7 +1363,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 	for (const old of previousLines) {
 		if (old.first == NOT_KEPT) { continue; }
 		for (let k: int32 = old.first - oldStart; k < old.first - oldStart + old.count; k++) {
-			glyphAtlas.release(previousPlaced[k].tile);
+			atlas.release(previousPlaced[k].tile);
 		}
 	}
 	previousLines.length = 0;
