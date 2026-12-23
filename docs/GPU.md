@@ -457,7 +457,8 @@ What they agree on, and where Void stands:
   within the frame's budget. UnderRealm's
   longest launch frame with no kept file, on the Seeker: 2018 ms before, 1038 to 1063 ms after in four
   launches, 1038 with the file (2026-12-23, void tree of b3509efeb). The thread
-  sanitizer is clean on Mesa's lavapipe; NVIDIA's driver crashes under it with or without the worker.
+  sanitizer reports no access of Void's on Mesa's lavapipe (2026-12-23), only the driver's own between two
+  `vkCreateGraphicsPipelines` at once; NVIDIA's driver crashes under it with or without the worker.
 - **void2d asks for its own pipelines at start**, the plain programs first (`draw.ms` `preparePipelines`), as
   Impeller lists the pipelines it will need. UnderRealm's launcher after an install, no kept file, on the
   Seeker (2026-12-23, one game on two Voids, by turns): the first picture 1194, 1161, 1175 ms after the
