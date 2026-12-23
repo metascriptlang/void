@@ -1,6 +1,7 @@
-// A decoded document as it leaves a pool thread. GltfData shares its curves and morphs read-only with
-// every pose drawn from them; what crosses to another thread is owned, and shared again there. Each literal
-// here `satisfies` its type, so a field added to a document and not carried across stops the build.
+// A decoded document as it leaves a pool thread. GltfData shares its curves and morphs read-only
+// with every pose drawn from them; what crosses to another thread is owned, and shared again there.
+// Each literal here `satisfies` its type, so a field added to a document and not carried across
+// stops the build.
 
 import { GltfCurve, GltfPoseTrack, GltfWeightCurve, GltfWeightTrack } from "./gltfCurve";
 import { GltfPointer, GltfPointerTrack } from "./gltfPointer";
@@ -8,7 +9,15 @@ import { MorphData, MorphPrimitiveData, copiedMesh } from "./morphGeometry";
 import { MeshData } from "./meshData";
 import { TextureData } from "./texture";
 import {
-	GltfAnimation, GltfData, GltfImageSource, GltfMaterial, GltfMorph, GltfNode, GltfRead, GltfSkin, GltfSkinMesh,
+	GltfAnimation,
+	GltfData,
+	GltfImageSource,
+	GltfMaterial,
+	GltfMorph,
+	GltfNode,
+	GltfRead,
+	GltfSkin,
+	GltfSkinMesh,
 } from "./gltf";
 
 struct OwnedTrack {
@@ -36,7 +45,8 @@ struct OwnedAnimation {
 
 function ownedCurve(curve: Readonly<GltfWeightCurve>): GltfWeightCurve {
 	return {
-		mode: curve.mode, targetCount: curve.targetCount, times: [...curve.times], values: [...curve.values],
+		mode: curve.mode, targetCount: curve.targetCount,
+		times: [...curve.times], values: [...curve.values],
 	} satisfies GltfWeightCurve;
 }
 
@@ -95,10 +105,13 @@ function ownedSkin(skin: Readonly<GltfSkin>): GltfSkin {
 function ownedMorph(morph: Readonly<GltfMorph>): OwnedMorph {
 	let primitives: Vec<MorphPrimitiveData> = [];
 	for (const primitive of morph.data.primitives) {
-		primitives.push({ base: copiedMesh(primitive.base), targetVertexXyz: [...primitive.targetVertexXyz] });
+		primitives.push({
+			base: copiedMesh(primitive.base), targetVertexXyz: [...primitive.targetVertexXyz],
+		});
 	}
 	return {
-		meshIndex: morph.meshIndex, firstPrimitive: morph.firstPrimitive, targetCount: morph.targetCount,
+		meshIndex: morph.meshIndex, firstPrimitive: morph.firstPrimitive,
+		targetCount: morph.targetCount,
 		primitives: move primitives, meshWeights: [...morph.meshWeights],
 	};
 }
@@ -115,7 +128,8 @@ export function owned(ref read: GltfRead): GltfCrossing {
 		morphs: move morphs, animations: move animations,
 		skins: move skins, skinMeshes: move read.data.skinMeshes, meshes: move read.data.meshes,
 		meshMaterials: move read.data.meshMaterials, materials: move read.data.materials,
-		textures: move read.data.textures, nodes: move read.data.nodes, sceneRoots: move read.data.sceneRoots,
+		textures: move read.data.textures, nodes: move read.data.nodes,
+		sceneRoots: move read.data.sceneRoots,
 		left: move read.left, binaryStart: read.binaryStart,
 	} satisfies GltfCrossing;
 }
@@ -127,11 +141,15 @@ function sharedAnimation(clip: OwnedAnimation): GltfAnimation {
 	}
 	let weightTracks: Vec<GltfWeightTrack> = [];
 	for (let i = 0; i < clip.weightTracks.length; i++) {
-		weightTracks.push({ sourceNode: clip.weightTracks[i].sourceNode, curve: clip.weightTracks[i].curve });
+		weightTracks.push({
+			sourceNode: clip.weightTracks[i].sourceNode, curve: clip.weightTracks[i].curve,
+		});
 	}
 	let pointerTracks: Vec<GltfPointerTrack> = [];
 	for (let i = 0; i < clip.pointerTracks.length; i++) {
-		pointerTracks.push({ pointer: clip.pointerTracks[i].pointer, curve: clip.pointerTracks[i].curve });
+		pointerTracks.push({
+			pointer: clip.pointerTracks[i].pointer, curve: clip.pointerTracks[i].curve,
+		});
 	}
 	return {
 		name: clip.name, tracks: move tracks, weightTracks: move weightTracks,
@@ -142,7 +160,8 @@ function sharedAnimation(clip: OwnedAnimation): GltfAnimation {
 function sharedMorph(ref morph: OwnedMorph): GltfMorph {
 	const data: MorphData = { targetCount: morph.targetCount, primitives: move morph.primitives };
 	return {
-		meshIndex: morph.meshIndex, firstPrimitive: morph.firstPrimitive, targetCount: morph.targetCount,
+		meshIndex: morph.meshIndex, firstPrimitive: morph.firstPrimitive,
+		targetCount: morph.targetCount,
 		data: data, meshWeights: move morph.meshWeights,
 	} satisfies GltfMorph;
 }
@@ -150,15 +169,21 @@ function sharedMorph(ref morph: OwnedMorph): GltfMorph {
 // Takes everything out of `crossing` and copies nothing.
 export function shared(ref crossing: GltfCrossing): GltfRead {
 	let morphs: Vec<GltfMorph> = [];
-	for (let i = 0; i < crossing.morphs.length; i++) { morphs.push(sharedMorph(crossing.morphs[i])); }
+	for (let i = 0; i < crossing.morphs.length; i++) {
+		morphs.push(sharedMorph(crossing.morphs[i]));
+	}
 	let animations: Vec<GltfAnimation> = [];
-	for (let i = 0; i < crossing.animations.length; i++) { animations.push(sharedAnimation(crossing.animations[i])); }
+	for (let i = 0; i < crossing.animations.length; i++) {
+		animations.push(sharedAnimation(crossing.animations[i]));
+	}
 	return {
 		data: {
 			morphs: move morphs, animations: move animations,
-			skins: move crossing.skins, skinMeshes: move crossing.skinMeshes, meshes: move crossing.meshes,
+			skins: move crossing.skins, skinMeshes: move crossing.skinMeshes,
+			meshes: move crossing.meshes,
 			meshMaterials: move crossing.meshMaterials, materials: move crossing.materials,
-			textures: move crossing.textures, nodes: move crossing.nodes, sceneRoots: move crossing.sceneRoots,
+			textures: move crossing.textures, nodes: move crossing.nodes,
+			sceneRoots: move crossing.sceneRoots,
 			textureImages: null,
 		} satisfies GltfData,
 		left: move crossing.left, binaryStart: crossing.binaryStart,
