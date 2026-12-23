@@ -3,7 +3,7 @@ import { faceMetrics, FaceMetrics } from "../face";
 import { CellMetrics } from "../nerdFont";
 import { lineBreaks } from "../lineBreak";
 import { reorderRow } from "./bidiRows";
-import { NEWLINE } from "./codepoints";
+import { NEWLINE, unitsOfCodepoint } from "./codepoints";
 import { LaidGlyph, ShapedText } from "./layout";
 import { Truncate, LineOptions } from "./lineOptions";
 import { RowLimit, LineWrap } from "./lineWrap";
@@ -130,5 +130,5 @@ export function paragraphEndFrom(shaped: ShapedText, start: int32): int32 {
 
 function unitsTo(shaped: ShapedText, end: int32): int32 {
 	const last: LaidGlyph = shaped.glyphs[end - 1];
-	return last.index + (last.codepoint >= 0x10000 ? 2 : 1);
+	return last.index + unitsOfCodepoint(last.codepoint);
 }

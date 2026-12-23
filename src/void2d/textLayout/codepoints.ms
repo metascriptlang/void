@@ -57,7 +57,7 @@ export function decodeUtf8(text: string, style: TextStyle): Vec<Codepoint> {
 			byteEnd: i + length, font: style.font, size: style.size,
 			run: NO_RUN, box: false, face: -1, scale: 1.0, clusterStart: false, shapingBreak: false,
 		});
-		index = index + (value >= 0x10000 ? 2 : 1);
+		index = index + unitsOfCodepoint(value);
 		i = i + length;
 	}
 	return out;
@@ -72,8 +72,12 @@ export function isJoiner(codepoint: int32): boolean {
 		codepoint == TEXT_PRESENTATION || codepoint == EMOJI_PRESENTATION;
 }
 
+export function unitsOfCodepoint(codepoint: int32): int32 {
+	return codepoint >= 0x10000 ? 2 : 1;
+}
+
 export function unitEnd(this cp: Codepoint): int32 {
-	return cp.index + (cp.value >= 0x10000 ? 2 : 1);
+	return cp.index + unitsOfCodepoint(cp.value);
 }
 
 export function assignRuns(cps: Span<Codepoint>, runs: Readonly<Span<TextRun>>, units: int32): void {
