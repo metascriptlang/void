@@ -833,6 +833,23 @@ test "a click past a row that wraps with no separator keeps the caret on that ro
 	assert l.xForIndex(index, WrapAffinity.Downstream) == l.lines[1].x;
 }
 
+test "the row under a click tells the affinity of an index two rows share" {
+	const l = wrapped("well-known", widthOf("well-", style()) + 1.0, PLAIN_LINES);
+	const lower: float32 = l.lineBoxAt(5, WrapAffinity.Downstream).top;
+	assert l.indexAt(1000.0, 1.0) == 5 && 1.0 < lower;
+	assert l.indexAt(0.0, lower + 1.0) == 5;
+}
+
+test "the index past a last separator is on the empty row below it" {
+	const l = laid("a\n", style());
+	assert (l.lines.length as int32) == 2;
+	for (const affinity of [WrapAffinity.Upstream, WrapAffinity.Downstream]) {
+		assert l.lineBoxAt(1, affinity).top == l.lines[0].top;
+		assert l.lineBoxAt(2, affinity).top == l.lines[1].top;
+	}
+	assert l.xForIndex(2) == l.lines[1].x;
+}
+
 test "a wrap affinity moves only an index two rows share" {
 	const l = wrapped("aa bb\ncc", widthOf("aa", style()) + 1.0, PLAIN_LINES);
 	assert (l.lines.length as int32) == 3;
