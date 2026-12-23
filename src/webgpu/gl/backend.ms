@@ -1117,6 +1117,10 @@ const ADDRESS_MODES: int32[] = [GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT]
 
 function addressMode(mode: string, member: string): int32 { return addressModeNative(ADDRESS_MODES, mode, member, "gl"); }
 
+@inline function setCapability(capability: int32, on: boolean): void {
+	if (on) { oglEnable(capability); } else { oglDisable(capability); }
+}
+
 function cacheBindBuffer(target: int32, name: uint32): void {
 	if (target == GL_ARRAY_BUFFER) {
 		if (cache.vertexBuffer != name) {
@@ -2738,9 +2742,7 @@ function applyTargetRows(s: int32): void {
 
 // WebGL2 always restarts a strip at the all-ones index and refuses the capability's enum.
 function setPrimitiveRestart(on: boolean): void {
-	when (!webgl2) {
-		if (on) { oglEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX); } else { oglDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX); }
-	}
+	when (!webgl2) { setCapability(GL_PRIMITIVE_RESTART_FIXED_INDEX, on); }
 }
 
 function applyDepthState(p: int32): void {
@@ -2762,22 +2764,16 @@ function applyDepthState(p: int32): void {
 	const offset = slope != 0 || units != 0;
 	if (offset != cache.polygonOffset) {
 		cache.polygonOffset = offset;
-		if (offset) { oglEnable(GL_POLYGON_OFFSET_FILL); } else { oglDisable(GL_POLYGON_OFFSET_FILL); }
+		setCapability(GL_POLYGON_OFFSET_FILL, offset);
 	}
 }
 
 function applyStencilState(p: int32): void {
-	if (!pipelines[p].stencil) {
-		if (cache.stencilEnabled) {
-			cache.stencilEnabled = false;
-			oglDisable(GL_STENCIL_TEST);
-		}
-		return;
+	if (pipelines[p].stencil != cache.stencilEnabled) {
+		cache.stencilEnabled = pipelines[p].stencil;
+		setCapability(GL_STENCIL_TEST, cache.stencilEnabled);
 	}
-	if (!cache.stencilEnabled) {
-		cache.stencilEnabled = true;
-		oglEnable(GL_STENCIL_TEST);
-	}
+	if (!pipelines[p].stencil) { return; }
 	if (pipelines[p].stencilWriteMask != cache.stencilMask) {
 		cache.stencilMask = pipelines[p].stencilWriteMask;
 		oglStencilMask(cache.stencilMask);
@@ -2974,9 +2970,7 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	@inline function checkUnclippedDepth(on: boolean): void {}
 
-	function setDepthClamp(on: boolean): void {
-		if (on) { oglEnable(GL_DEPTH_CLAMP); } else { oglDisable(GL_DEPTH_CLAMP); }
-	}
+	function setDepthClamp(on: boolean): void { setCapability(GL_DEPTH_CLAMP, on); }
 
 	function setPolygonLine(on: boolean): void { oglPolygonMode(on ? GL_LINE : GL_FILL); }
 
@@ -2988,13 +2982,9 @@ when (webgl2 || android || (linux && voidGles3)) {
 		oglTexStorage2DMultisample(target, sampleCount, internalFormat, width, height);
 	}
 
-	function setMultisample(sampleCount: int32): void {
-		if (sampleCount > 1) { oglEnable(GL_MULTISAMPLE); } else { oglDisable(GL_MULTISAMPLE); }
-	}
+	function setMultisample(sampleCount: int32): void { setCapability(GL_MULTISAMPLE, sampleCount > 1); }
 
-	function setFramebufferSrgb(on: boolean): void {
-		if (on) { oglEnable(GL_FRAMEBUFFER_SRGB); } else { oglDisable(GL_FRAMEBUFFER_SRGB); }
-	}
+	function setFramebufferSrgb(on: boolean): void { setCapability(GL_FRAMEBUFFER_SRGB, on); }
 
 	function setSamplerBorderColor(native: uint32): void { oglSamplerBorderColor(native, 0, 0, 0, 1); }
 
