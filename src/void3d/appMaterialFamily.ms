@@ -162,7 +162,7 @@ export struct RowStages {
 export function rowStages(rowName: string): Result<RowStages, string> {
 	const at = rowIndexOf(rowName);
 	if (at < 0) { return Result.err("programKeys.txt has no row '" + rowName + "'"); }
-	const row = programRow(at);
+	const row = try programRow(at);
 	if (row.needsVertexStorage) {
 		return Result.err("row '" + rowName + "' needs VERTEX_STORAGE, which an app family does " +
 			"not build yet");

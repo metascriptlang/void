@@ -18,7 +18,9 @@ export function programModuleFor(
 	if (index < 0 || index >= (PROGRAM_IR_ROWS.length as int32)) {
 		stop("no keyed program at index " + String(index));
 	}
-	const row = programRow(index);
+	const read = programRow(index);
+	if (!read.ok) { stop(read.error); }
+	const row = read.value;
 	const features = row.features.concat(added);
 	const linked = linkedProgram(
 		programStageText(row.source, row.vertex),
