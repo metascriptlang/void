@@ -81,7 +81,7 @@ export function rowInk(ref wrap: LineWrap): void {
 	}
 }
 
-function sameCells(a: Readonly<Span<uint8>>, b: Readonly<Span<uint8>>): boolean {
+export function sameItems<T>(a: Readonly<Span<T>>, b: Readonly<Span<T>>): boolean {
 	if (a.length != b.length) { return false; }
 	for (let k: int32 = 0; k < (a.length as int32); k++) {
 		if (a[k] != b[k]) { return false; }
@@ -101,5 +101,5 @@ export function wrapHolds(
 	return key.valid && key.maxWidth == style.maxWidth && key.lineSpacing == style.lineSpacing &&
 		key.lineHeight == style.lineHeight &&
 		key.options == options && key.limit == limit && key.bidi == bidi &&
-		sameCells(key.cells, cells) && sameCells(key.constraints, constraints);
+		sameItems(key.cells, cells) && sameItems(key.constraints, constraints);
 }

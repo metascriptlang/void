@@ -3,7 +3,7 @@ import { TextDirection } from "../textDirection";
 import { FontId, fontResolutionEpoch } from "../font";
 import { ShapedText } from "./layout";
 import { LineOptions } from "./lineOptions";
-import { RowLimit, LineWrap, wrapHolds } from "./lineWrap";
+import { RowLimit, LineWrap, sameItems, wrapHolds } from "./lineWrap";
 import { TextError } from "./refusal";
 import { TextRun, RunShape } from "./runs";
 import { shapeText } from "./shapeText";
@@ -57,22 +57,6 @@ function syncShapeEpoch(): void {
 	}
 }
 
-function sameInts(a: Readonly<Span<int32>>, b: Readonly<Span<int32>>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let k: int32 = 0; k < (a.length as int32); k++) {
-		if (a[k] != b[k]) { return false; }
-	}
-	return true;
-}
-
-function sameShapes(a: Readonly<Span<RunShape>>, b: Readonly<Span<RunShape>>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let k: int32 = 0; k < (a.length as int32); k++) {
-		if (a[k] != b[k]) { return false; }
-	}
-	return true;
-}
-
 function findShape(
 	table: Map<string, CachedShape[]>,
 	lineText: string,
@@ -88,8 +72,8 @@ function findShape(
 	for (const c of bucket) {
 		if ((c.font as int32) == (style.font as int32) && c.size == style.size &&
 			c.letterSpacing == style.letterSpacing && c.direction == direction &&
-			c.shaping == shaping && sameInts(c.runLens, runLens) && sameShapes(c.runShapes, runShapes) &&
-			sameInts(c.breaks, breaks)) {
+			c.shaping == shaping && sameItems(c.runLens, runLens) &&
+			sameItems(c.runShapes, runShapes) && sameItems(c.breaks, breaks)) {
 			return c;
 		}
 	}
