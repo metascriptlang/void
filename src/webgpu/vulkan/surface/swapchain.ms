@@ -33,6 +33,22 @@ import {
 	planSwapchain,
 } from "./plan";
 
+// VULKAN_SURFACE_* of vulkan.h, in its order.
+enum SurfaceCapability {
+	MinImages,
+	MaxImages,
+	CurrentWidth,
+	CurrentHeight,
+	MinWidth,
+	MinHeight,
+	MaxWidth,
+	MaxHeight,
+	CurrentTransform,
+	Transforms,
+	CompositeAlpha,
+	Usage,
+}
+
 export struct SwapchainImage {
 	image: uint64;
 	view: uint64;
@@ -60,22 +76,26 @@ function surfaceChecked(code: int32): Result<void, SurfaceError> {
 	return Result.ok(null);
 }
 
+function capability(surface: uint64, field: SurfaceCapability): uint32 {
+	return vulkanSurfaceCapability(surface, field as int32);
+}
+
 export function querySurface(surface: uint64): Result<SurfaceInfo, SurfaceError> {
 	try surfaceChecked(vulkanSurfaceQuery(surface));
 	let info: SurfaceInfo = {
 		caps: {
-			minImages: vulkanSurfaceCapability(surface, 0),
-			maxImages: vulkanSurfaceCapability(surface, 1),
-			currentWidth: vulkanSurfaceCapability(surface, 2),
-			currentHeight: vulkanSurfaceCapability(surface, 3),
-			minWidth: vulkanSurfaceCapability(surface, 4),
-			minHeight: vulkanSurfaceCapability(surface, 5),
-			maxWidth: vulkanSurfaceCapability(surface, 6),
-			maxHeight: vulkanSurfaceCapability(surface, 7),
-			currentTransform: vulkanSurfaceCapability(surface, 8),
-			transforms: vulkanSurfaceCapability(surface, 9),
-			compositeAlpha: vulkanSurfaceCapability(surface, 10),
-			usage: vulkanSurfaceCapability(surface, 11),
+			minImages: capability(surface, SurfaceCapability.MinImages),
+			maxImages: capability(surface, SurfaceCapability.MaxImages),
+			currentWidth: capability(surface, SurfaceCapability.CurrentWidth),
+			currentHeight: capability(surface, SurfaceCapability.CurrentHeight),
+			minWidth: capability(surface, SurfaceCapability.MinWidth),
+			minHeight: capability(surface, SurfaceCapability.MinHeight),
+			maxWidth: capability(surface, SurfaceCapability.MaxWidth),
+			maxHeight: capability(surface, SurfaceCapability.MaxHeight),
+			currentTransform: capability(surface, SurfaceCapability.CurrentTransform),
+			transforms: capability(surface, SurfaceCapability.Transforms),
+			compositeAlpha: capability(surface, SurfaceCapability.CompositeAlpha),
+			usage: capability(surface, SurfaceCapability.Usage),
 		},
 		formats: [],
 		presentModes: [],

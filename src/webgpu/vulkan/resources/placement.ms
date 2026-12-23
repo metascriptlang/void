@@ -1,5 +1,4 @@
 import {
-	vulkanAdapterLimit,
 	vulkanBufferBind,
 	vulkanBufferRequirements,
 	vulkanImageBind,
@@ -12,6 +11,7 @@ import {
 	vulkanMemoryType,
 	vulkanMemoryTypeCount,
 } from "../vulkan.h";
+import { AdapterLimit, adapterLimit } from "../limits";
 import {
 	DedicatedOwner,
 	Dedication,
@@ -30,16 +30,14 @@ import { ResourceError, VULKAN_OK, VULKAN_OUT_OF_MEMORY, failure, stopOnVulkan }
 import { stop } from "../../types.ms";
 import { VulkanResources } from "./state";
 
-const LIMIT_NON_COHERENT_ATOM_SIZE: int32 = 22;
-const LIMIT_MEMORY_ALLOCATION_COUNT: int32 = 23;
 const NO_BLOCK: OpenedBlock = { memory: 0, mapped: 0 };
 
 export function memoryDevice(): MemoryDevice {
 	let device: MemoryDevice = {
 		types: [],
 		heapSizes: [],
-		nonCoherentAtomSize: vulkanAdapterLimit(LIMIT_NON_COHERENT_ATOM_SIZE) as uint64,
-		maxAllocationCount: vulkanAdapterLimit(LIMIT_MEMORY_ALLOCATION_COUNT) as uint32,
+		nonCoherentAtomSize: adapterLimit(AdapterLimit.NonCoherentAtomSize) as uint64,
+		maxAllocationCount: adapterLimit(AdapterLimit.MemoryAllocationCount) as uint32,
 		openBlock: (typeIndex: int32, size: uint64, owner: DedicatedOwner, map: boolean): OpenedBlock => {
 			let memory: uint64 = 0;
 			const allocated = vulkanMemoryAllocate(typeIndex, size, owner.buffer, owner.image, memory);
