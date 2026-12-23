@@ -5915,6 +5915,8 @@ a few dozen.
 
 - **API, Heaps.** `Environment.fromPanorama(texture, diffSize = 64, specSize = 512)` with `power`,
   `rotation`, `hdrMax` 10, `threshold`/`scale` (`Environment.hx:216-245`, `equiToCube` :273-292);
+  `Environment.fromCube(cubeTarget)` takes a cube in linear light instead, as `new` does (:235-251),
+  for a reflection probe (2026-12-23); a cube of `makeCubeImage` is not taken, its 8 bits are encoded.
   `specLevels()` is `Environment.specLevels` with `ignoredSpecLevels` 1 (:390-399). The renderer
   loads `power * power`, `specLevels` and the rotation's cosine and sine into the frame block
   (`FRAME_ENV_*`), as `Renderer.hx:715-723` loads `pbrIndirect`. A frame bakes an environment that
@@ -7996,7 +7998,16 @@ it stops by name on pbr and on the colour transform. Pinned by `cubeReflectionCh
 `doorLastSlotCheck` (red with the limit back at 15), and read back by
 `tests/integration/cubeReflection.ms` on Metal (m1m), D3D12 (d87) and WebGL2 (headless Chrome, in
 the web3d matrix): normal and reflected colours equal their references, and the control fails on
-each. Not built: unlit, pbr, normal-MRT and pixel-art rows. Heaps' `SpecularTexture` takes the same slots (below).
+each. Heaps' `SpecularTexture` takes the same slots (below).
+
+**Cube maps on every surface program (2026-12-23).** `withCubeMap` also takes UnlitTextured and the pbr Lit and
+LitTextured keys, and the pixel-art preset and a frame with a normal target draw all of them but pbr: 54 rows more in
+`programKeys.txt`, plain, shadowed and Pcf5. An unlit program multiplies its texel before the colour is decoded, where the lit
+ones multiply the tinted surface, so each equals the same program over a colour multiplied beforehand; pbr multiplies
+its base colour, as Heaps' shader multiplies `pixelColor`. `UnlitBindings` reads the cube at the slots `LitBindings` does.
+`cubeReflectionCheck` runs both presets' fragment stages on the CPU; `cubeReflection.ms` draws a lit, a pbr (a plain textured
+one in pixel-art) and an unlit surface beside their references in both presets, and is a row of `msc build readback`. Not
+built: skinned, cutout, moving, emissive and normal-mapped keys with a cube.
 
 **Specular texture (2026-12-05).** `ProgramKey.withSpecularTexture()` (bit 25) scales a textured pbr
 key's specular tint by a texel of the material's 2d texture at view slot 15 and sampler 8, the

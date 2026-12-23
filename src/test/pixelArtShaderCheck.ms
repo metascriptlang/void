@@ -174,6 +174,7 @@ test "a solid surface writes alpha 1 to the pixel-art colour target, the post pa
 			shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 			baseTexture: faint, baseSampler: { nearest: true }, backTexture: white,
 			dissolveTexture: white, dissolveSampler: { nearest: true },
+			reflectionTexture: { size: 0, texels: [] },
 		};
 		const plain = pixelArtLitFs({
 			worldPosition: vec3f(0.0), worldNormal: up, baseColor: colour, depth01: 0.25, frontFacing: true,

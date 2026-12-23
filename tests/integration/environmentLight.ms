@@ -2,6 +2,9 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, translation } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
 import { Texture, TextureError } from "../../src/gpu/texture";
+import { LoadAction, PixelFormat, endPass } from "../../src/gpu/door";
+import { NO_DEPTH, beginPass } from "../../src/gpu/target";
+import { CUBE_FACES, CubeTarget } from "../../src/gpu/cubeTarget";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
@@ -42,6 +45,8 @@ const HEIGHT: int32 = 120;
 // The bake reads the panorama through fp16 cubes and the shader writes 8 bits.
 const TOLERANCE: float32 = 3.0;
 const PANORAMA_BYTE: int32 = 128;
+// Linear light, brighter than the panorama's byte decodes to.
+const CUBE_VALUE: float32 = 0.5;
 const METALNESS: float32 = 0.0;
 const ROUGHNESS: float32 = 0.5;
 const GREY: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 1.0 };
@@ -53,6 +58,7 @@ let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let environment: Environment | null = null;
+let probe: Environment | null = null;
 let stage: int32 = 0;
 
 function fail(message: string): void {
@@ -107,6 +113,19 @@ function greyPanorama(): Texture {
 	unreachable;
 }
 
+// Six faces an app drew, each here by its clear alone.
+function greyCube(): CubeTarget {
+	const cube: CubeTarget = CubeTarget.unallocated(32, 1, PixelFormat.Rgba16f);
+	cube.allocate();
+	for (let face = 0; face < CUBE_FACES; face++) {
+		beginPass([cube.asColor(face, 0, LoadAction.Clear, {
+			x: CUBE_VALUE, y: CUBE_VALUE, z: CUBE_VALUE, w: 1.0,
+		})], NO_DEPTH);
+		endPass();
+	}
+	return cube;
+}
+
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
@@ -117,6 +136,9 @@ function init(): void {
 		Environment.fromPanorama(greyPanorama(), 16, 32);
 	if (!made.ok) { fail(`fromPanorama refused: ${made.error.toString()}`); }
 	if (made.ok) { environment = made.value; }
+	const fromProbe: Result<Environment, EnvironmentError> = Environment.fromCube(greyCube(), 16, 32);
+	if (!fromProbe.ok) { fail(`fromCube refused: ${fromProbe.error.toString()}`); }
+	if (fromProbe.ok) { probe = fromProbe.value; }
 }
 
 function viewOf(): CameraView {
@@ -141,10 +163,9 @@ function constantCube(value: float32): TextureCube {
 	return { size: 1, texels };
 }
 
-// The centre pixel as the CPU runs pbrEnvironmentLight: a constant panorama bakes to constant
-// cubes, so the irradiance and every specular mip hold its linear value.
-function expectedByte(power: float32): float32 {
-	const value: float32 = srgbToLinear(vec3f((PANORAMA_BYTE as float32) / 255.0)).x;
+// The centre pixel as the CPU runs pbrEnvironmentLight: a constant source of linear `value` bakes
+// to constant cubes, so the irradiance and every specular mip hold it.
+function expectedByte(value: float32, power: float32): float32 {
 	const empty: TextureCube = { size: 0, texels: [] };
 	const b: LitBindings = {
 		frameParams: { envParams: vec4f(power * power, 5.0, 1.0, 0.0) },
@@ -180,7 +201,7 @@ function red(x: int32, y: int32): int32 {
 
 function frame(): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("the framebuffer size changed"); }
-	const env: Environment | null = environment;
+	const env: Environment | null = stage == 3 ? probe : environment;
 	if (env === null) { unreachable; }
 	const power: float32 = stage == 2 ? 2.0 : 1.0;
 	env.power = power;
@@ -192,7 +213,9 @@ function frame(): void {
 	if (!drawn.ok) { fail(`forward refused: ${drawn.error.toString()}`); }
 	if (voidCaptureGrab(0) == 0) { fail("readback failed"); }
 	const got: int32 = red(WIDTH / 2, HEIGHT / 2);
-	const want: float32 = stage == 0 ? 0.0 : expectedByte(power);
+	const value: float32 = stage == 3
+		? CUBE_VALUE : srgbToLinear(vec3f((PANORAMA_BYTE as float32) / 255.0)).x;
+	const want: float32 = stage == 0 ? 0.0 : expectedByte(value, power);
 	const centre: uint32 = voidCapturePixel(0, WIDTH / 2, HEIGHT / 2) as uint32;
 	const corner: uint32 = voidCapturePixel(0, 0, 0) as uint32;
 	console.log(`environmentLight: stage ${stage} power ${power} centre ${got} (want ${want}) ` +
@@ -201,9 +224,9 @@ function frame(): void {
 		fail(`the centre drew ${got}, not ${want}`);
 	}
 	stage = stage + 1;
-	if (stage < 3) { return; }
+	if (stage < 4) { return; }
 	console.log("PASS environmentLight: a pbr key is black with no environment and lit by the " +
-		"baked panorama as the CPU shader predicts, scaled by the power squared");
+		"baked panorama as the CPU shader predicts, scaled by the power squared, and by a cube's");
 	voidCaptureExit(0);
 }
 

@@ -162,6 +162,7 @@ function unlitBindings(matrix: Mat4x4f, add: Vec4f): UnlitBindings {
 		backTexture: white(),
 		dissolveTexture: white(),
 		dissolveSampler: { nearest: true },
+		reflectionTexture: { size: 0, texels: [] },
 	};
 }
 

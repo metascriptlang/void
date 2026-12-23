@@ -1,16 +1,19 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
+import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { makeCubeImage, makeSampler, makeTextureView } from "../../src/gpu/door";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
+import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
+import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	MeshData, MeshError, Rgba, addQuad, addTexturedQuad, withUvs,
+} from "../../src/void3d/meshData";
+import {
+	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, VERTEX_UNIFORM_LENGTH,
+	LIGHT_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
 import {
@@ -23,6 +26,10 @@ import { setCameraPosition } from "../../src/void3d/renderer";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
+import {
+	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, PIXEL_ART_UNIFORM_LENGTH,
+	renderFrame as renderPixelArt,
+} from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
@@ -40,10 +47,10 @@ const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
 const SCREEN: LowResView = { width: 320, height: 240, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 const EYE: Vec3 = { x: 0.0, y: 0.0, z: 4.0 };
 const HALF: float32 = 0.5;
-const NORMAL_AT: Vec3 = { x: -1.2, y: 0.6, z: 0.0 };
-const REFLECT_AT: Vec3 = { x: 1.2, y: 0.6, z: 0.0 };
-const NORMAL_REFERENCE_AT: Vec3 = { x: -1.2, y: -0.6, z: 0.0 };
-const REFLECT_REFERENCE_AT: Vec3 = { x: 1.2, y: -0.6, z: 0.0 };
+// The columns of a row: the cube along the normal, along the reflected view, then what each must
+// equal, the same program over a colour multiplied beforehand.
+const COLUMNS: float32[] = [-2.1, -0.7, 0.7, 2.1];
+const ROWS: float32[] = [1.4, 0.0, -1.4];
 const BASE: Vec3 = { x: 0.8, y: 0.6, z: 0.9 };
 const FACE_PLUS_X: Vec3 = { x: 128.0 / 255.0, y: 64.0 / 255.0, z: 32.0 / 255.0 };
 const FACE_MINUS_Z: Vec3 = { x: 32.0 / 255.0, y: 128.0 / 255.0, z: 1.0 };
@@ -51,11 +58,19 @@ const TOLERANCE: int64 = 3;
 const DISTINCT: int64 = 12;
 const FRAMES: int32 = 2;
 const control: boolean = voidCaptureEnvInt("VOID_CUBE_CONTROL", 0) != 0;
+const pixelArt: boolean = voidCaptureEnvInt("VOID_CUBE_PIXEL_ART", 0) != 0;
+// One row each; the pixel-art preset draws no pbr.
+const KEYS: ProgramKey[] = [
+	ProgramKey.of(Program.Lit),
+	pixelArt ? ProgramKey.of(Program.LitTextured) : ProgramKey.of(Program.LitTextured).withPbr(),
+	ProgramKey.of(Program.UnlitTextured),
+];
 const context: DrawContext = DrawContext.withUniformCapacity(
-	FORWARD_UNIFORM_LENGTH + 4 * MATERIAL_UNIFORM_LENGTH,
+	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + 12 * PBR_MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
 const forward: ForwardRenderer = makeForward();
+const preset: PixelArtRenderer = makePreset();
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -63,7 +78,8 @@ let stage: int32 = 0;
 let failures: int32 = 0;
 
 function fail(message: string): void {
-	console.log(`FAIL cube reflection: frame ${stage}: ${message}`);
+	const presetName: string = pixelArt ? "pixel-art" : "forward";
+	console.log(`FAIL cube reflection: ${presetName}: frame ${stage}: ${message}`);
 	failures = failures + 1;
 }
 
@@ -78,35 +94,58 @@ function makeForward(): ForwardRenderer {
 	unreachable;
 }
 
-function added(material: Material): MaterialId {
-	let values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+function makePreset(): PixelArtRenderer {
+	const settings: PixelArtSettings = {
+		...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: false,
+	};
+	const look: PixelArtLook = {
+		background: GREY,
+		outline: {
+			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
+		},
+		fog: { start: 0.0, end: 1.0, strength: 0.0, color: GREY },
+		saturation: 0.0,
+	};
+	const made: Result<PixelArtRenderer, PixelArtError> =
+		PixelArtRenderer.create(context, settings, look);
+	if (made.ok) { return made.value; }
+	unreachable;
+}
+
+function blockOf(key: ProgramKey): Vec<float32> {
+	if (!key.pbr) { return [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]; }
+	const block = pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
+	if (block.ok) { return block.value; }
+	unreachable;
+}
+
+function whiteTexture(): TextureId {
+	const data: TextureData = {
+		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
+	};
+	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
+	if (uploaded.ok) { return uploaded.value; }
+	unreachable;
+}
+
+function added(key: ProgramKey, white: TextureId, cube: uint32, sampler: uint32): MaterialId {
+	const values: Vec<float32> = blockOf(key);
 	const reserved: Result<UniformBlock, UniformError> =
 		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
 	if (!reserved.ok) { unreachable; }
 	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
-	const made: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...material, uniforms: reserved.value });
+	let material: Material = {
+		...Material.keyed(key, RenderState.defaults(), Phase.Opaque), uniforms: reserved.value,
+	};
+	if (key.program != Program.Lit) { material.texture = white; }
+	if (key.cubeMap) {
+		material.texture15 = cube;
+		material.sampler8 = sampler;
+	}
+	const made: Result<MaterialId, MaterialError> = addMaterial(context, material);
 	if (made.ok) { return made.value; }
 	stop(`a material was refused: ${made.error.toString()}`);
 	unreachable;
-}
-
-function cubeMaterial(reflection: boolean): MaterialId {
-	const key: ProgramKey = control ? ProgramKey.of(Program.Lit) :
-		ProgramKey.of(Program.Lit).withCubeMap(reflection);
-	const plain: Material = Material.keyed(key, RenderState.defaults(), Phase.Opaque);
-	if (control) { return added(plain); }
-	const other: uint32 = 0xFF404040;
-	const faces: uint32[] = [0xFF204080, other, other, other, other, 0xFFFF8020];
-	return added({
-		...plain,
-		texture15: makeTextureView(makeCubeImage(faces, 1)),
-		sampler8: makeSampler(FilterMode.Nearest, Wrap.Clamp),
-	});
-}
-
-function referenceMaterial(): MaterialId {
-	return added(Material.keyed(ProgramKey.of(Program.Lit), RenderState.defaults(), Phase.Opaque));
 }
 
 function rgba(color: Vec3): Rgba {
@@ -117,12 +156,16 @@ function times(face: Vec3): Vec3 {
 	return vec3(BASE.x * face.x, BASE.y * face.y, BASE.z * face.z);
 }
 
-function facing(at: Vec3, color: Vec3, made: MaterialId): void {
-	let mesh: MeshData = MeshData.empty();
-	const built: Result<int32, MeshError> = addQuad(
-		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0), vec3(HALF, HALF, 0.0),
-		vec3(-HALF, HALF, 0.0), vec3(1.0, 0.0, 0.0), rgba(color),
-	);
+function facing(at: Vec3, color: Vec3, textured: boolean, made: MaterialId): void {
+	let mesh: MeshData = textured ? MeshData.withUvs() : MeshData.empty();
+	const a: Vec3 = vec3(-HALF, -HALF, 0.0);
+	const b: Vec3 = vec3(HALF, -HALF, 0.0);
+	const c: Vec3 = vec3(HALF, HALF, 0.0);
+	const d: Vec3 = vec3(-HALF, HALF, 0.0);
+	const normal: Vec3 = vec3(1.0, 0.0, 0.0);
+	const built: Result<int32, MeshError> = textured
+		? addTexturedQuad(mesh, a, b, c, d, normal, rgba(color))
+		: addQuad(mesh, a, b, c, d, normal, rgba(color));
 	if (!built.ok) { unreachable; }
 	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
 	if (!uploaded.ok) { unreachable; }
@@ -133,10 +176,23 @@ function facing(at: Vec3, color: Vec3, made: MaterialId): void {
 
 function init(): void {
 	gfxSetup();
-	facing(NORMAL_AT, BASE, cubeMaterial(false));
-	facing(REFLECT_AT, BASE, cubeMaterial(true));
-	facing(NORMAL_REFERENCE_AT, times(FACE_PLUS_X), referenceMaterial());
-	facing(REFLECT_REFERENCE_AT, times(FACE_MINUS_Z), referenceMaterial());
+	const other: uint32 = 0xFF404040;
+	const faces: uint32[] = [0xFF204080, other, other, other, other, 0xFFFF8020];
+	const cube: uint32 = makeTextureView(makeCubeImage(faces, 1));
+	const sampler: uint32 = makeSampler(FilterMode.Nearest, Wrap.Clamp);
+	const white: TextureId = whiteTexture();
+	for (let row = 0; row < KEYS.length; row++) {
+		const plain: ProgramKey = KEYS[row];
+		const along: ProgramKey = control ? plain : plain.withCubeMap(false);
+		const reflecting: ProgramKey = control ? plain : plain.withCubeMap(true);
+		const textured: boolean = plain.program != Program.Lit;
+		const reference: MaterialId = added(plain, white, cube, sampler);
+		const y: float32 = ROWS[row];
+		facing(vec3(COLUMNS[0], y, 0.0), BASE, textured, added(along, white, cube, sampler));
+		facing(vec3(COLUMNS[1], y, 0.0), BASE, textured, added(reflecting, white, cube, sampler));
+		facing(vec3(COLUMNS[2], y, 0.0), times(FACE_PLUS_X), textured, reference);
+		facing(vec3(COLUMNS[3], y, 0.0), times(FACE_MINUS_Z), textured, reference);
+	}
 	setAmbient(scene, vec3(1.0, 1.0, 1.0));
 	setCameraPosition(forward.core, EYE);
 }
@@ -168,38 +224,47 @@ function same(a: int64, b: int64, by: int64): boolean {
 		apart((a >> 8) & 0xFF, (b >> 8) & 0xFF) <= by && apart(a & 0xFF, b & 0xFF) <= by;
 }
 
-function check(view: CameraView): void {
-	const normal: int64 = rgbAt(view, NORMAL_AT);
-	const reflected: int64 = rgbAt(view, REFLECT_AT);
-	const normalReference: int64 = rgbAt(view, NORMAL_REFERENCE_AT);
-	const reflectedReference: int64 = rgbAt(view, REFLECT_REFERENCE_AT);
-	console.log(`cube reflection: frame ${stage} normal ${normal} (reference ${normalReference}), ` +
-		`reflected ${reflected} (reference ${reflectedReference})`);
+function check(view: CameraView, row: int32): void {
+	const name: string = KEYS[row].describe();
+	const normal: int64 = rgbAt(view, vec3(COLUMNS[0], ROWS[row], 0.0));
+	const reflected: int64 = rgbAt(view, vec3(COLUMNS[1], ROWS[row], 0.0));
+	const normalReference: int64 = rgbAt(view, vec3(COLUMNS[2], ROWS[row], 0.0));
+	const reflectedReference: int64 = rgbAt(view, vec3(COLUMNS[3], ROWS[row], 0.0));
+	console.log(`cube reflection: ${name}: frame ${stage} normal ${normal} ` +
+		`(reference ${normalReference}), reflected ${reflected} (reference ${reflectedReference})`);
 	if (!same(normal, normalReference, TOLERANCE)) {
-		fail(`the cube map along the normal drew ${normal}, not the +X texel times the colour, ${normalReference}`);
+		fail(`${name}: along the normal it drew ${normal}, not the +X texel times the colour, ` +
+			`${normalReference}`);
 	}
 	if (!same(reflected, reflectedReference, TOLERANCE)) {
-		fail(`the reflecting cube map drew ${reflected}, not the -Z texel times the colour, ${reflectedReference}`);
+		fail(`${name}: along the reflected view it drew ${reflected}, not the -Z texel times the ` +
+			`colour, ${reflectedReference}`);
 	}
-	if (same(normal, reflected, DISTINCT)) {
-		fail(`the normal and reflected variants drew one colour: ${normal} and ${reflected}`);
+	if (same(normalReference, reflectedReference, DISTINCT)) {
+		fail(`${name}: the two references drew one colour: ${normalReference}`);
 	}
 }
 
 function frame(): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("the framebuffer size changed"); }
-	if (refresh(scene, items) != 4) { fail("the scene does not draw its four quads"); }
+	if (refresh(scene, items) != 12) { fail("the scene does not draw its twelve quads"); }
 	const collected: Result<int32, LightError> = collectLights(scene, lights);
 	if (!collected.ok) { unreachable; }
 	const view: CameraView = viewOf();
 	view.writeCameraBlock(cameraValues);
-	const drawn: Result<int32, ForwardError> =
-		renderForward(forward, items, cameraValues, lights, WIDTH, HEIGHT);
-	if (!drawn.ok) { fail(`forward refused: ${drawn.error.toString()}`); }
+	if (pixelArt) {
+		const drawn: Result<int32, PixelArtError> =
+			renderPixelArt(preset, items, cameraValues, lights, SCREEN);
+		if (!drawn.ok) { fail(`refused: ${drawn.error.toString()}`); }
+	} else {
+		const drawn: Result<int32, ForwardError> =
+			renderForward(forward, items, cameraValues, lights, WIDTH, HEIGHT);
+		if (!drawn.ok) { fail(`refused: ${drawn.error.toString()}`); }
+	}
 	const readable: boolean = voidCaptureBackend() != 0;
 	if (readable) {
 		if (voidCaptureGrab(0) == 0) { fail("readback failed"); }
-		check(view);
+		for (let row = 0; row < KEYS.length; row++) { check(view, row as int32); }
 	}
 	stage = stage + 1;
 	if (stage < FRAMES) { return; }

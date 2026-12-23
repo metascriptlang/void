@@ -218,16 +218,16 @@ export struct LitTexturedFragmentInput {
 }
 
 export struct UnlitTexturedVaryings {
-	@feature(NORMAL_MRT, SHADOWED) worldNormal: Vec3f;
-	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
+	@feature(NORMAL_MRT, SHADOWED, CUBE_MAP) worldNormal: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED, CUBE_MAP) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	@builtin(position) clip: Vec4f;
 }
 
 export struct UnlitTexturedFragmentInput {
-	@feature(NORMAL_MRT, SHADOWED) worldNormal: Vec3f;
-	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
+	@feature(NORMAL_MRT, SHADOWED, CUBE_MAP) worldNormal: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED, CUBE_MAP) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	@builtin(frontFacing) frontFacing: boolean;
@@ -497,6 +497,8 @@ export struct UnlitBindings {
 	@binding(1) backTexture: Texture2d;
 	@binding(2) dissolveTexture: Texture2d;
 	@binding(1) dissolveSampler: Sampler;
+	@binding(15) reflectionTexture: TextureCube;
+	@binding(8) reflectionSampler: Sampler;
 }
 
 export struct LitKey {
@@ -2917,12 +2919,28 @@ export function cubeMapped(
 	n: Vec3f,
 	position: Vec3f,
 ): Vec4f {
-	let at = n;
-	if (key.cubeReflection) {
-		at = reflect(-normalize(b.frameParams.cameraPosition.xyz - position), n);
-	}
+	const at = cubeDirection(key, n, position, b.frameParams.cameraPosition.xyz);
 	return vec4f(color.rgb * textureSample(b.reflectionTexture, b.reflectionSampler, at).rgb,
 		color.a);
+}
+
+export function cubeMapped(
+	b: UnlitBindings,
+	key: LitKey,
+	color: Vec4f,
+	n: Vec3f,
+	position: Vec3f,
+): Vec4f {
+	const at = cubeDirection(key, n, position, b.frameParams.cameraPosition.xyz);
+	return vec4f(color.rgb * textureSample(b.reflectionTexture, b.reflectionSampler, at).rgb,
+		color.a);
+}
+
+function cubeDirection(key: LitKey, n: Vec3f, position: Vec3f, eye: Vec3f): Vec3f {
+	if (key.cubeReflection) {
+		return reflect(-normalize(eye - position), n);
+	}
+	return n;
 }
 
 // PENDING3D: material-saturation-only
@@ -3132,7 +3150,7 @@ export function unlitShade(texel: Vec4f, baseColor: Vec4f, materialColor: Vec4f,
 	return vec4f(linearToSrgb(surface), baseColor.a * materialColor.a * texel.a);
 }
 
-// Read only for the normal target, the one place an unlit program has a normal.
+// Read for the normal target, a shadow and a cube map.
 function unlitNormal(input: UnlitTexturedFragmentInput, params: Vec4f): Vec3f {
 	return facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
 }
@@ -3195,6 +3213,9 @@ export function unlitTexturedFs(
 	}
 	if (key.premultiplied) {
 		texel = straightTexel(texel);
+	}
+	if (key.cubeMap) {
+		texel = cubeMapped(b, key, texel, unlitNormal(input, params), input.worldPosition);
 	}
 	let shadow: float32 = 1.0;
 	if (key.shadowed) {

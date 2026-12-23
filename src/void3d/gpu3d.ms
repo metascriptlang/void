@@ -310,8 +310,9 @@ export function withLodBias(this key: ProgramKey): ProgramKey {
 }
 
 export function withCubeMap(this key: ProgramKey, reflection: boolean): ProgramKey {
-	const surface: boolean = key.program == Program.Lit || key.program == Program.LitTextured;
-	if (!surface || key.pbr || key.colorTransform || key.specularTexture) {
+	const surface: boolean = key.program == Program.Lit || key.program == Program.LitTextured ||
+		key.program == Program.UnlitTextured;
+	if (!surface || key.colorTransform || key.specularTexture) {
 		return key.stopOnFeature("cube map");
 	}
 	return { ...key, cubeMap: true, cubeReflection: reflection };

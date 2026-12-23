@@ -129,6 +129,7 @@ function plainUnlitBindings(): UnlitBindings {
 		backTexture: white(),
 		dissolveTexture: white(),
 		dissolveSampler: { nearest: true },
+		reflectionTexture: { size: 0, texels: [] },
 	};
 }
 

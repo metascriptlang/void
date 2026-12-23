@@ -59,6 +59,7 @@ import {
 	colorKeyed,
 	colorMatrixOf,
 	colorTransformed,
+	cubeMapped,
 	sinusDeformOf,
 	sinusUv,
 	dirShadowAt,
@@ -148,7 +149,7 @@ export struct PixelArtLitTexturedFragmentInput {
 
 export struct PixelArtUnlitTexturedVaryings {
 	worldNormal: Vec3f;
-	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED, CUBE_MAP) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	depth01: float32;
@@ -157,7 +158,7 @@ export struct PixelArtUnlitTexturedVaryings {
 
 export struct PixelArtUnlitTexturedFragmentInput {
 	worldNormal: Vec3f;
-	@feature(UV_TRANSFORM, SHADOWED) worldPosition: Vec3f;
+	@feature(UV_TRANSFORM, SHADOWED, CUBE_MAP) worldPosition: Vec3f;
 	surfaceUv: Vec2f;
 	baseColor: Vec4f;
 	depth01: float32;
@@ -316,6 +317,9 @@ export function pixelArtLitFs(
 	const params = materialOf(b, key);
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
 	let surfaceColor = tintedSurface(b, key, input.baseColor);
+	if (key.cubeMap) {
+		surfaceColor = cubeMapped(b, key, surfaceColor, n, input.worldPosition);
+	}
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}
@@ -424,6 +428,9 @@ export function pixelArtLitTexturedFs(
 	let surfaceColor = tintedSurface(
 		b, key, vec4f(input.baseColor.rgb * texel.rgb, input.baseColor.a * texel.a),
 	);
+	if (key.cubeMap) {
+		surfaceColor = cubeMapped(b, key, surfaceColor, n, input.worldPosition);
+	}
 	if (key.colorTransform) {
 		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
 	}
@@ -540,6 +547,9 @@ export function pixelArtUnlitTexturedFs(
 		texel = straightTexel(texel);
 	}
 	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
+	if (key.cubeMap) {
+		texel = cubeMapped(b, key, texel, n, input.worldPosition);
+	}
 	let shadow: float32 = 1.0;
 	if (key.shadowed) {
 		shadow = dirShadowAt(input.worldPosition, n, b, key);

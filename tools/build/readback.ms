@@ -395,6 +395,16 @@ const CHECKS: Check[] = [
 		),
 	},
 	{
+		name: "cubeReflection",
+		runs: [
+			...passes("cube reflection", bothPresets("VOID_CUBE_PIXEL_ART")),
+			...bothPresets("VOID_CUBE_PIXEL_ART", ["VOID_CUBE_CONTROL=1"]).map(
+				(env: string[]): Run =>
+					refused(["along the normal it drew", "along the reflected view it drew"], env),
+			),
+		],
+	},
+	{
 		name: "meshInstances",
 		runs: oneControl(
 			"mesh instances",

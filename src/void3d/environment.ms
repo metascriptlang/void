@@ -66,7 +66,9 @@ export enum EnvironmentError {
 }
 
 export interface Environment {
-	source: Texture;
+	// The picture is a panorama or, when that is null, the first mip of a cube in linear light.
+	source: Texture | null;
+	sourceCube: CubeTarget | null;
 	diffSize: int32;
 	specSize: int32;
 	// Heaps' IrradShader.hdrMax: no source texel is brighter in the bake.
@@ -110,10 +112,31 @@ export function fromPanorama(
 	specSize: int32 = 512,
 ): Result<Environment, EnvironmentError> {
 	if (source.width != source.height * 2) { return Result.err(EnvironmentError.NotPanorama); }
+	return unbaked(source, null, source.height, diffSize, specSize);
+}
+
+// Environment.new given a cube, which its owner has drawn or draws again before each compute, as
+// a reflection probe does; one that a lost context emptied is drawn before the next frame.
+export function fromCube(
+	this typeof Environment,
+	source: CubeTarget,
+	diffSize: int32 = 64,
+	specSize: int32 = 512,
+): Result<Environment, EnvironmentError> {
+	return unbaked(null, source, source.size, diffSize, specSize);
+}
+
+function unbaked(
+	source: Texture | null,
+	sourceCube: CubeTarget | null,
+	size: int32,
+	diffSize: int32,
+	specSize: int32,
+): Result<Environment, EnvironmentError> {
 	if (!formatRenderable(BAKE_FORMAT)) { return Result.err(EnvironmentError.NotRenderable); }
-	const size: int32 = source.height;
 	return Result.ok({
 		source: source,
+		sourceCube: sourceCube,
 		diffSize: diffSize,
 		specSize: specSize,
 		hdrMax: 10.0,
@@ -150,8 +173,15 @@ export function specLevels(this environment: Environment): int32 {
 // after context loss, or once a source that loads its file again has it, compute bakes them again.
 export function isCurrent(this environment: Environment): boolean {
 	if (environment.closed) { stopOnClosedEnvironment("isCurrent"); }
-	const source: Texture = environment.source;
-	if (!source.isClosed() && source.currentView() != environment.bakedView) { return false; }
+	const source = environment.source;
+	if (source !== null && !source.isClosed() && source.currentView() != environment.bakedView) {
+		return false;
+	}
+	const cube = environment.sourceCube;
+	if (cube !== null && !cube.closed &&
+		(!cube.isCurrent() || cube.asTexture() != environment.bakedView)) {
+		return false;
+	}
 	return environment.diffuse.isCurrent() && environment.specular.isCurrent();
 }
 
@@ -245,22 +275,32 @@ function allocateGpu(environment: Environment): void {
 	environment.specular.allocate();
 }
 
+function sourceView(environment: Environment): uint32 {
+	const source = environment.source;
+	if (source !== null) { return source.asView(); }
+	const cube = environment.sourceCube;
+	if (cube !== null) { return cube.asTexture(); }
+	unreachable;
+}
+
 // Environment.compute with equiToCube before it; call outside any pass, before the frame's draws.
 export function compute(this environment: Environment): void {
 	if (environment.closed) { stopOnClosedEnvironment("compute"); }
 	allocateGpu(environment);
 	const env: CubeTarget = environment.env;
 	const size: int32 = env.size;
-	const source: Texture = environment.source;
-	const panorama: uint32 = source.asView();
+	const source = environment.source;
+	const encoded: boolean = source !== null && environment.srgb && !source.linear;
 	environment.params[PARAM_SOURCE] = environment.threshold;
 	environment.params[PARAM_SOURCE + 1] = environment.scale;
 	environment.params[PARAM_SOURCE + 2] = environment.hdrMax;
-	environment.params[PARAM_SOURCE + 3] = environment.srgb && !source.linear ? 1.0 : 0.0;
+	environment.params[PARAM_SOURCE + 3] = encoded ? 1.0 : 0.0;
 
 	writeBake(environment, 0.0, 0.0, size, size);
-	bakeCube(environment, EnvironmentProgram.Panorama, env, 0, panorama);
-	environment.bakedView = panorama;
+	environment.bakedView = sourceView(environment);
+	const first: EnvironmentProgram =
+		source !== null ? EnvironmentProgram.Panorama : EnvironmentProgram.Resample;
+	bakeCube(environment, first, env, 0, environment.bakedView);
 
 	// A cube cannot be read while one of its own mips is drawn, so each mip goes through the
 	// scratch cube, whose mip k - 1 is the env's mip k.
