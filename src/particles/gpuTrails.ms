@@ -23,7 +23,7 @@ import { CompiledCurves } from "./compiled";
 import { unitDraw } from "./curve";
 import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
 import {
-	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, POS_X, POS_Y, POS_Z, RIBBON, SIZE_X, START_SIZE_X,
+	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, NO_PARTICLE, PENDING, POS_X, POS_Y, POS_Z, RIBBON, SIZE_X, START_SIZE_X,
 } from "./columns";
 import { ALIVE_ARGS_OFFSET, COUNT_ALIVE, GpuSimState } from "./gpuExecutor";
 import { Counter } from "./stepBindings";
@@ -188,7 +188,7 @@ export function trailRecordCs(input: TrailInput, b: TrailBindings): void {
 	const age = columnAt(b, AGE, slot);
 	const lifetime = columnAt(b, LIFETIME, slot);
 	const seed = b.seeds[slot].v;
-	const alive = lifetime > 0.0 && age <= lifetime;
+	const alive = columnAt(b, PENDING, slot) != NO_PARTICLE;
 	let turn = b.turns[slot].v;
 	let ring = slot * each + turn;
 	const owned = b.rings[ring].state == RING_LIVE;

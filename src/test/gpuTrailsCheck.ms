@@ -3,7 +3,7 @@
 // asset on T0 and on the GPU, whose rings are compared by particle seed and whose quads must be the
 // ones writeTrails makes, segment by segment.
 
-import { ParticleSystemAsset, SimulationSpace, TrailMode } from "../particles/asset";
+import { ColliderShape, ParticleSystemAsset, SimulationSpace, TrailMode, TriggerAction } from "../particles/asset";
 import { CompiledCurves, compileCurves } from "../particles/compiled";
 import {
 	GradientKind, GradientMode, MinMaxGradient, ParticleColorSpace, constantCurve, curveOf, key, rgbaColor, twoConstants,
@@ -12,6 +12,7 @@ import {
 import { trailGap } from "../particles/trailTables";
 import { TrailEnd, pointTravel, trailQuad, trailShare, trailU } from "../particles/trailBlock";
 import { vec3f, vec4f } from "../shader/std";
+import { vec3 } from "../math/math3d";
 
 const STEP: float32 = 1.0 / 60.0;
 
@@ -108,6 +109,23 @@ function outliving(space: SimulationSpace): ParticleSystemAsset {
 	return a;
 }
 
+// Particles that outlive the check and fall onto a floor that kills them, from an emitter that stops: no
+// trail ends here but by the trigger, and no newborn takes the slot it leaves.
+function killed(outlive: boolean): ParticleSystemAsset {
+	let a = outlive ? outliving(SimulationSpace.Local) : trailed(SimulationSpace.Local);
+	a.main.loop = false;
+	a.main.duration = 0.6;
+	a.main.startLifetime = constantCurve(1.2);
+	a.trigger = {
+		...a.trigger, enabled: true, inside: TriggerAction.Ignore, enter: TriggerAction.Kill,
+		colliders: [{
+			shape: ColliderShape.Box, center: vec3(0.0, -5.2, 0.0), extents: vec3(20.0, 2.0, 20.0), end: vec3(0.0, 0.0, 0.0),
+			radius: 0.0, layer: 0,
+		}],
+	};
+	return a;
+}
+
 function ribboned(attached: boolean): ParticleSystemAsset {
 	let a = trailed(SimulationSpace.Local);
 	a.trails.mode = TrailMode.Ribbon;
@@ -134,7 +152,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import {
 		DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBuffer, doorMakeBufferOf, doorSubmitFrame, doorUpdateBufferOf,
 	} from "../gpu/doorGpu";
-	import { Mat4, identity, rotationY, scaling, translation, vec3 } from "../math/math3d";
+	import { Mat4, identity, rotationY, scaling, translation } from "../math/math3d";
 	import { bitcastU32toF32 } from "../shader/std";
 
 	import { closeDoor, openDoor, words } from "./particlePairs";
@@ -368,6 +386,12 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		let kept = outliving(SimulationSpace.Local);
 		kept.trails.worldSpace = true;
 		assert trailsBroke("outliving, points in the world", kept, true) == "";
+	}
+
+	test "a trail whose particle a trigger kills goes or drains on the GPU as T0's does" {
+		openDoor();
+		assert trailsBroke("killed", killed(false), false) == "";
+		assert trailsBroke("killed, outliving", killed(true), true) == "";
 	}
 
 	struct Aged {
