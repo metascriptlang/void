@@ -62,8 +62,8 @@ export function patchSpot(p: Patch, seed: uint32, offset: float32): ShapeSpot {
 
 // ---- a distance field ----
 
-// How often a start is moved by the distance it reads: once lands on the surface of a true distance.
-export const FIELD_STEPS: int32 = 4;
+// How often a start is moved by the distance it reads: VFX Graph's projectionSteps (PositionShape.cs:240 @09e812d).
+export const FIELD_STEPS: int32 = 2;
 
 // The simulation's way across the field's box along the axis whose row is `to`.
 function boxWay(to: Vec4f): Vec3f {
