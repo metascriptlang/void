@@ -131,9 +131,8 @@ function dispatchEvent(): void {
 	if (handler === null) {
 		console.log("window: an event arrived with no handler; onAppEvent sets it");
 		unreachable;
-	} else {
-		handler(currentEvent());
 	}
+	handler(currentEvent());
 }
 
 // Every window event reaches `handler`, Escape included: once one is set, Escape no
