@@ -12,8 +12,7 @@ is an AmbientLight and no HemisphereLight.
 Not equal, and so in the bounds of physicalMaterials.ms:
 - three.js reads what a rough surface returns (DFG) from a table; Void takes Karis's curve for it.
 - "control" and "metal" have no extension, so Void draws them with its stock program: Schlick-GGX
-  visibility for three.js's height-correlated Smith, no light from multiple scattering, and with no
-  environment no reflection of the ambient light, which three.js reflects.
+  visibility for three.js's height-correlated Smith, and no light from multiple scattering.
 - Glass reads a copy of what is behind it. Both copies are 320x240 with mips; three.js's holds linear
   half floats and is multisampled, Void's the 8-bit encoded frame. The backdrop's edge lies between two
   pixels, so no pixel's samples differ.
