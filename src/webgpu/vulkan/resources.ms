@@ -12,7 +12,6 @@ import {
 	vulkanCopyBufferToImage,
 	vulkanCopyImage,
 	vulkanCopyImageToBuffer,
-	vulkanError,
 	vulkanFormatOptimalFeatures,
 	vulkanImageBind,
 	vulkanImageCreate,
@@ -118,6 +117,14 @@ import {
 } from "./tracker";
 import { ScreenTurn, UPRIGHT, quarterTurn } from "./turn";
 import {
+	ResourceError,
+	VULKAN_OK,
+	VULKAN_OUT_OF_MEMORY,
+	checked,
+	failure,
+	stopOnVulkan,
+} from "./status";
+import {
 	GPUBuffer,
 	GPUBufferDescriptor,
 	GPUBufferUsage,
@@ -149,19 +156,8 @@ import {
 	viewRecords,
 } from "../pool.ms";
 
-@passC("-I../../../deps/vulkan-headers/include");
-when (linux) {
-	@passL("-ldl");
-}
+export { ResourceError, VULKAN_OK, checked, failure, stopOnVulkan } from "./status";
 
-export enum ResourceError {
-	OutOfMemory,
-	DeviceLost,
-}
-
-export const VULKAN_OK: int32 = 0;
-const VULKAN_OUT_OF_MEMORY: int32 = 10;
-const VULKAN_DEVICE_LOST: int32 = 11;
 const LIMIT_NON_COHERENT_ATOM_SIZE: int32 = 22;
 const LIMIT_MEMORY_ALLOCATION_COUNT: int32 = 23;
 const UPLOAD_PAGE_SIZE: uint64 = 4 * 1024 * 1024;
@@ -279,21 +275,6 @@ const NO_VIEW: ViewNative = { native: 0, binding: 0 };
 
 function alignUp(value: uint64, alignment: uint64): uint64 {
 	return (value + alignment - 1) / alignment * alignment;
-}
-
-@noinline export function stopOnVulkan(): never {
-	stop(`vulkan: ${vulkanError() as string}`);
-}
-
-export function failure(code: int32): ResourceError {
-	if (code == VULKAN_OUT_OF_MEMORY) { return ResourceError.OutOfMemory; }
-	if (code == VULKAN_DEVICE_LOST) { return ResourceError.DeviceLost; }
-	stopOnVulkan();
-}
-
-export function checked(code: int32): Result<void, ResourceError> {
-	if (code != VULKAN_OK) { return Result.err(failure(code)); }
-	return Result.ok(null);
 }
 
 function memoryDevice(): MemoryDevice {

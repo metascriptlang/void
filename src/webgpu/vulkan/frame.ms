@@ -1,7 +1,6 @@
 import { queueFrameBegin, queueFramesCreate } from "./queue";
-import { FRAME_SLOTS, ResourceError, VulkanResources, checked, collect, closeFrame, submit } from "./resources";
-
-@passC("-I../../../deps/vulkan-headers/include");
+import { FRAME_SLOTS, VulkanResources, collect, closeFrame, submit } from "./resources";
+import { ResourceError, checked } from "./status";
 
 export const FRAMES_IN_FLIGHT: int32 = FRAME_SLOTS as int32;
 

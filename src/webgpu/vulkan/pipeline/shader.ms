@@ -8,16 +8,8 @@ import {
 	shaderStages,
 } from "../conv";
 import { pipelineLayoutFor, setLayoutIndex } from "../descriptor";
-import {
-	NO_ALLOCATION,
-	ResourceError,
-	RetiredKind,
-	VULKAN_OK,
-	VulkanResources,
-	checked,
-	failure,
-	retire,
-} from "../resources";
+import { NO_ALLOCATION, RetiredKind, VulkanResources, retire } from "../resources";
+import { ResourceError, VULKAN_OK, checked, failure } from "../status";
 import { giveUpPipelines } from "../warmPipelines";
 import {
 	BindingKind,
@@ -31,8 +23,6 @@ import {
 } from "../../types.ms";
 import { put, slotOf, vacate } from "../../pool.ms";
 import { GROUPS, ShaderBinding, ShaderNative, VulkanPipelines } from "./state";
-
-@passC("-I../../../../deps/vulkan-headers/include");
 
 function bindingWritable(binding: GPUShaderBinding): boolean {
 	if (binding.kind == "storage-buffer") {

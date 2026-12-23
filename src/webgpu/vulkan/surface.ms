@@ -16,10 +16,16 @@ import {
 	vulkanSwapchainView,
 } from "./vulkan.h";
 import { formatInfo, imageUsageBits } from "./conv";
-import { ResourceError, VULKAN_OK, failure, stopOnVulkan } from "./resources";
+import {
+	ResourceError,
+	VULKAN_OK,
+	VULKAN_OUT_OF_DATE,
+	VULKAN_SUBOPTIMAL,
+	VULKAN_SURFACE_LOST,
+	failure,
+	stopOnVulkan,
+} from "./status";
 import { GPUTextureFormat, stop } from "../types.ms";
-
-@passC("-I../../../deps/vulkan-headers/include");
 
 export type PresentMode = "fifo" | "fifo-relaxed" | "immediate" | "mailbox";
 
@@ -48,10 +54,6 @@ export const ALPHA_INHERIT: uint32 = 0x8;
 
 export const UNDEFINED_EXTENT: uint32 = 0xFFFFFFFF;
 export const COLOR_SPACE_SRGB_NONLINEAR: uint32 = 0;
-
-const VULKAN_SUBOPTIMAL: int32 = 7;
-const VULKAN_OUT_OF_DATE: int32 = 8;
-const VULKAN_SURFACE_LOST: int32 = 9;
 
 export struct SurfaceCaps {
 	minImages: uint32;

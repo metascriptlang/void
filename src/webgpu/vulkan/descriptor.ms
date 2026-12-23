@@ -7,10 +7,8 @@ import {
 	vulkanSetLayoutCreate,
 	vulkanSetLayoutDestroy,
 } from "./vulkan.h";
+import { VULKAN_OK } from "./status";
 
-@passC("-I../../../deps/vulkan-headers/include");
-
-const VULKAN_OK: int32 = 0;
 const MAX_DESCRIPTORS_PER_POOL: int32 = 512;
 const MAX_SET_BINDINGS: int32 = 32;
 const MAX_POOL_SIZES: int32 = 11;

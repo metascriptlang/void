@@ -2,7 +2,8 @@ import { vulkanDescriptorSetWrite } from "../vulkan.h";
 import { recordingSerial } from "../queue";
 import { LAYOUT_GENERAL, LAYOUT_SHADER_READ_ONLY, samplingStages } from "../conv";
 import { NO_SET, SetAllocation, allocateSet, deallocateSet } from "../descriptor";
-import { ResourceError, VULKAN_OK, VulkanResources, failure } from "../resources";
+import { VulkanResources } from "../resources";
+import { ResourceError, VULKAN_OK, failure } from "../status";
 import {
 	BindingKind,
 	GPUBindGroupDescriptor,
@@ -23,8 +24,6 @@ import {
 } from "../../pool.ms";
 import { descriptorType } from "./shader";
 import { BindGroupNative, GroupAccess, ShaderBinding, VulkanPipelines } from "./state";
-
-@passC("-I../../../../deps/vulkan-headers/include");
 
 function entryEmpty(this entry: GPUBindGroupEntry): boolean {
 	return entry.buffer.id == 0 && entry.textureView.id == 0 && entry.sampler.id == 0;

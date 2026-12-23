@@ -1,21 +1,13 @@
 import { vulkanComputePipelineCreate, vulkanRenderPipelineCreate } from "../vulkan.h";
 import { RenderPassCache } from "../pass";
-import {
-	NO_ALLOCATION,
-	ResourceError,
-	RetiredKind,
-	VulkanResources,
-	checked,
-	retire,
-} from "../resources";
+import { NO_ALLOCATION, RetiredKind, VulkanResources, retire } from "../resources";
+import { ResourceError, checked } from "../status";
 import { GPUComputePipelineDescriptor, GPURenderPipelineDescriptor } from "../../types.ms";
 import { checkedComputeModule } from "../../validate.ms";
 import { put, slotOf, vacate } from "../../pool.ms";
 import { entryName } from "./shader";
 import { VulkanPipelines } from "./state";
 import { pipelineWords } from "./words";
-
-@passC("-I../../../../deps/vulkan-headers/include");
 
 export function createRenderPipeline(
 	ref p: VulkanPipelines,

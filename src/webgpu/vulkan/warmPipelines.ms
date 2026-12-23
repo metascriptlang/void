@@ -1,8 +1,6 @@
 import { Atomic } from "std/atomic";
 import { vulkanRenderPipelineWarm, vulkanWarmGeneration, vulkanWarmStop } from "./vulkan.h";
 
-@passC("-I../../../deps/vulkan-headers/include");
-
 // What vkCreateGraphicsPipelines reads: handles and plain words, so a thread needs no table of the backend.
 export struct PipelineWords {
 	layout: uint64;

@@ -6,9 +6,7 @@ import {
 	vulkanPipelineCacheRead,
 	vulkanPipelineCacheSize,
 } from "./vulkan.h";
-import { ResourceError, checked } from "./resources";
-
-@passC("-I../../../deps/vulkan-headers/include");
+import { ResourceError, checked } from "./status";
 
 const HEADER_BYTES: int32 = 32;
 export const QUIET_FRAMES: int32 = 120;

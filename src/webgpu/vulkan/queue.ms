@@ -25,12 +25,9 @@ import { STAGE_COLOR_ATTACHMENT_OUTPUT } from "./conv";
 import {
 	FrameTime, closeFrameTime, noFrameTime, openFrameTime, readFrameTime, stampEnd, stampStart, takeFrameMs,
 } from "./frameTime";
+import { VULKAN_NOT_READY, VULKAN_OK } from "./status";
 import { stop } from "../types.ms";
 
-@passC("-I../../../deps/vulkan-headers/include");
-
-const VULKAN_OK: int32 = 0;
-const VULKAN_NOT_READY: int32 = 12;
 const MAX_FRAMES: int32 = 8;
 
 export struct FrameSlot {

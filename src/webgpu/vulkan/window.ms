@@ -22,8 +22,6 @@ import { quarterTurn } from "./turn";
 import { cachedCanvas } from "../validate.ms";
 import { GPUTextureUsage, stop } from "../types.ms";
 
-@passC("-I../../../deps/vulkan-headers/include");
-
 @include("../../host/appWindow.h");
 extern function voidPresentMode(): int32;
 

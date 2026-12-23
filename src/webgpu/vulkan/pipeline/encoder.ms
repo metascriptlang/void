@@ -22,16 +22,8 @@ import {
 	indexType,
 } from "../conv";
 import { readFromBuffer, sampleTexture, writeToBuffer, writeToTexture } from "../tracker";
-import {
-	FRAME_SLOTS,
-	ResourceError,
-	VULKAN_OK,
-	VulkanResources,
-	checked,
-	flush,
-	frameBase,
-	stopOnVulkan,
-} from "../resources";
+import { FRAME_SLOTS, VulkanResources, flush, frameBase } from "../resources";
+import { ResourceError, checked, commanded } from "../status";
 import { ScreenTurn, turned } from "../turn";
 import {
 	BindingKind,
@@ -46,14 +38,8 @@ import { boundFacts } from "../../validate.ms";
 import { bindGroupRecords, bufferRecords, pipelineRecords, slotOf } from "../../pool.ms";
 import { BindGroupNative, GROUPS, GroupAccess, VulkanPipelines } from "./state";
 
-@passC("-I../../../../deps/vulkan-headers/include");
-
 export function beginBindings(ref p: VulkanPipelines, compute: boolean): void {
 	p.bound = { compute: compute };
-}
-
-function commanded(code: int32): void {
-	if (code != VULKAN_OK) { stopOnVulkan(); }
 }
 
 export function setPipeline(ref p: VulkanPipelines, id: uint32): void {

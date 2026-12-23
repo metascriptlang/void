@@ -25,7 +25,8 @@ import {
 	renderPassFor,
 	unusedColorKeyWords,
 } from "../pass";
-import { ResourceError, VulkanResources } from "../resources";
+import { VulkanResources } from "../resources";
+import { ResourceError } from "../status";
 import { PipelineWords } from "../warmPipelines";
 import {
 	GPURenderPipelineDescriptor,

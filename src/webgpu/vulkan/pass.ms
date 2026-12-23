@@ -29,16 +29,8 @@ import { writeToTexture } from "./tracker";
 import { keepFramebuffer, passBuffer } from "./queue";
 import { UPRIGHT, quarterTurn, turnWords } from "./turn";
 import { slotOf, textureRecords, viewRecords } from "../pool.ms";
-import {
-	ResourceError,
-	TextureNative,
-	VULKAN_OK,
-	VulkanResources,
-	checked,
-	flush,
-	settle,
-	stopOnVulkan,
-} from "./resources";
+import { TextureNative, VulkanResources, flush, settle } from "./resources";
+import { ResourceError, checked, commanded } from "./status";
 import {
 	GPUExtent3D,
 	GPU_MAX_COLOR_ATTACHMENTS,
@@ -47,8 +39,6 @@ import {
 	GPURenderPassDescriptor,
 	stop,
 } from "../types.ms";
-
-@passC("-I../../../deps/vulkan-headers/include");
 
 export const COLOR_KEY_WORDS: int32 = 5;
 export const DEPTH_KEY_WORDS: int32 = 8;
@@ -335,8 +325,8 @@ export function beginRenderPass(
 
 export function endRenderPass(ref cache: RenderPassCache, drew: boolean): void {
 	if (cache.resolves && !drew) {
-		if (vulkanCmdEmptyQuery(cache.work, 0) != VULKAN_OK) { stopOnVulkan(); }
+		commanded(vulkanCmdEmptyQuery(cache.work, 0));
 		cache.workSpent = true;
 	}
-	if (vulkanPassEnd() != VULKAN_OK) { stopOnVulkan(); }
+	commanded(vulkanPassEnd());
 }

@@ -19,6 +19,7 @@ import { TextureRecord, ViewRecord, put, slotOf, vacate } from "../pool.ms";
 import * as resources from "./resources";
 import * as pass from "./pass";
 import * as pipelines from "./pipeline";
+import { ResourceError, commanded } from "./status";
 import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFrames } from "./frame";
 import { closedBuffers, computeBuffer, frameAcquireSemaphore, frameAcquired, frameUsed, queueFrameMs } from "./queue";
 import { QUERY_TIMESTAMP, formatInfo } from "./conv";
@@ -78,8 +79,6 @@ import {
 	featureBit,
 	stop,
 } from "../types.ms";
-
-@passC("-I../../../deps/vulkan-headers/include");
 
 export struct NativeEnvironment {
 	device: Ptr<void> | null;
@@ -147,19 +146,15 @@ function keptPipelinesPath(): string {
 	}
 }
 
-@noinline function stopOnResource(call: string, error: resources.ResourceError): never {
+@noinline function stopOnResource(call: string, error: ResourceError): never {
 	match (error) {
-		resources.ResourceError.DeviceLost => stop(`vulkan: ${call} lost the device; recovering it needs the Vulkan window host, not built yet`),
-		resources.ResourceError.OutOfMemory => stop(`vulkan: ${call} ran out of device memory`),
+		ResourceError.DeviceLost => stop(`vulkan: ${call} lost the device; recovering it needs the Vulkan window host, not built yet`),
+		ResourceError.OutOfMemory => stop(`vulkan: ${call} ran out of device memory`),
 	};
 }
 
-function ran(call: string, result: Result<void, resources.ResourceError>): void {
+function ran(call: string, result: Result<void, ResourceError>): void {
 	if (!result.ok) { stopOnResource(call, result.error); }
-}
-
-function commanded(code: int32): void {
-	if (code != resources.VULKAN_OK) { resources.stopOnVulkan(); }
 }
 
 @noinline function refuseOcclusion(): never {
