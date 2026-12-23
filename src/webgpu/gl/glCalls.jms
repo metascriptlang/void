@@ -1291,6 +1291,10 @@ export function oglReadBuffer(attachment: int32): void {
 	context.readBuffer(attachment);
 }
 
+function faceOf(target: int32, layer: int32): int32 {
+	return target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : target;
+}
+
 function attachTexel(
 	texture: uint32,
 	target: int32,
@@ -1298,19 +1302,11 @@ function attachTexel(
 	layer: int32,
 	attachment: int32,
 ): void {
-	if (target == GL_TEXTURE_2D) {
+	if (target == GL_TEXTURE_2D || target == GL_TEXTURE_CUBE_MAP) {
 		context.framebufferTexture2D(
 			GL_READ_FRAMEBUFFER,
 			attachment,
-			GL_TEXTURE_2D,
-			handle(texture),
-			level,
-		);
-	} else if (target == GL_TEXTURE_CUBE_MAP) {
-		context.framebufferTexture2D(
-			GL_READ_FRAMEBUFFER,
-			attachment,
-			GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer,
+			faceOf(target, layer),
 			handle(texture),
 			level,
 		);
@@ -1476,20 +1472,9 @@ export function oglCopyTexels(
 					GL_COLOR_ATTACHMENT0,
 				);
 			}
-			if (destinationTarget == GL_TEXTURE_2D) {
+			if (destinationTarget == GL_TEXTURE_2D || destinationTarget == GL_TEXTURE_CUBE_MAP) {
 				context.copyTexSubImage2D(
-					GL_TEXTURE_2D,
-					destinationLevel,
-					destinationX,
-					destinationY,
-					sourceX,
-					sourceY,
-					width,
-					height,
-				);
-			} else if (destinationTarget == GL_TEXTURE_CUBE_MAP) {
-				context.copyTexSubImage2D(
-					GL_TEXTURE_CUBE_MAP_POSITIVE_X + destinationLayer + i,
+					faceOf(destinationTarget, destinationLayer + i),
 					destinationLevel,
 					destinationX,
 					destinationY,
