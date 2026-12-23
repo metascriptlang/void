@@ -114,15 +114,10 @@ export function syncInstanceBounds(scene: Scene3D): void {
 		if (run === null || !scene.context.hasMesh(run.stream)) { continue; }
 		const local: Bounds3D = scene.context.meshData[scene.meshes[row].mesh.index].bounds;
 		if (scene.context.streamRevisions[run.stream.index] == scene.meshes[row].instanceRevision &&
-			sameBounds(local, scene.meshes[row].instanceLocal)) {
+			local == scene.meshes[row].instanceLocal) {
 			continue;
 		}
 		countInstances(scene, row);
 		scene.markItemDirty(node);
 	}
-}
-
-function sameBounds(a: Readonly<Bounds3D>, b: Readonly<Bounds3D>): boolean {
-	return a.min.x == b.min.x && a.min.y == b.min.y && a.min.z == b.min.z &&
-		a.max.x == b.max.x && a.max.y == b.max.y && a.max.z == b.max.z;
 }

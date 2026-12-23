@@ -62,10 +62,7 @@ export function setActiveCamera(scene: Scene3D, id: NodeId3D | null): void {
 		const _camera: int32 = cameraRow(scene, id, "setActiveCamera");
 	}
 	const active: NodeId3D | null = scene.activeCamera;
-	if (id === null ? active === null : active !== null && active.index == id.index &&
-		active.generation == id.generation) {
-		return;
-	}
+	if (id === null ? active === null : active !== null && active == id) { return; }
 	scene.activeCamera = id;
 	markStructureChanged(scene);
 }

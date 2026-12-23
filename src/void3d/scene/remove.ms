@@ -10,59 +10,63 @@ import { unlink, collectSubtree } from "./tree";
 import { checkPins } from "./pins";
 import { forgetFollows } from "./placement";
 
-// A mesh node unpins its mesh and material; remove checked the pins first (checkPins). A freed id
-// holds no pin: whoever freed it took the node's.
 export function releasePayload(scene: Scene3D, index: int32): void {
-	const context: DrawContext = scene.context;
 	const row: int32 = scene.nodes[index].payload;
 	match (scene.nodes[index].kind) {
 		NodeKind.Mesh => {
-			const instance: MeshInstance = scene.meshes[row];
-			const skin = instance.skinGeometry;
-			if (skin !== null) {
-				scene.skinNodes -= 1;
-				skin.pose.detachSkin();
-			}
-			if (context.hasMesh(instance.mesh) && !unpinMesh(context, instance.mesh).ok) {
-				unreachable;
-			}
-			const run = instance.instances;
-			if (run !== null && context.hasMesh(run.stream) && !unpinMesh(context, run.stream).ok) {
-				unreachable;
-			}
-			if (run !== null) {
-				scene.instancedNodes.splice(scene.instancedNodes.indexOf(index) as int32, 1);
-			}
-			if (instance.morph !== null) {
-				scene.morphNodes -= 1;
-				if (context.hasMesh(instance.mesh) && !releaseMesh(context, instance.mesh).ok) {
-					unreachable;
-				}
-			}
-			const material: MaterialId = instance.material;
-			if (context.hasMaterial(material) && !unpinMaterial(context, material).ok) {
-				unreachable;
-			}
-			const last: int32 = (scene.meshes.length as int32) - 1;
-			const mover: int32 = scene.meshOwners[last];
-			scene.meshes[row] = scene.meshes[last];
-			scene.meshOwners[row] = mover;
-			scene.nodes[mover].payload = row;
-			scene.meshes.pop();
-			scene.meshOwners.pop();
+			releaseMeshHolds(scene, index, row);
+			dropMeshRow(scene, row);
 		},
-		NodeKind.Light => {
-			const last: int32 = (scene.lights.length as int32) - 1;
-			const mover: int32 = scene.lightOwners[last];
-			scene.lights[row] = scene.lights[last];
-			scene.lightOwners[row] = mover;
-			scene.nodes[mover].payload = row;
-			scene.lights.pop();
-			scene.lightOwners.pop();
-		},
+		NodeKind.Light => { dropLightRow(scene, row); },
 		NodeKind.Group => { forgetCamera(scene, index); },
 	};
 	scene.nodes[index].payload = NO_NODE_3D;
+}
+
+// A mesh node unpins its mesh and material; remove checked the pins first (checkPins). A freed id
+// holds no pin: whoever freed it took the node's.
+function releaseMeshHolds(scene: Scene3D, index: int32, row: int32): void {
+	const context: DrawContext = scene.context;
+	const instance: MeshInstance = scene.meshes[row];
+	const skin = instance.skinGeometry;
+	if (skin !== null) {
+		scene.skinNodes -= 1;
+		skin.pose.detachSkin();
+	}
+	if (context.hasMesh(instance.mesh) && !unpinMesh(context, instance.mesh).ok) { unreachable; }
+	const run = instance.instances;
+	if (run !== null) {
+		if (context.hasMesh(run.stream) && !unpinMesh(context, run.stream).ok) { unreachable; }
+		scene.instancedNodes.splice(scene.instancedNodes.indexOf(index) as int32, 1);
+	}
+	if (instance.morph !== null) {
+		scene.morphNodes -= 1;
+		if (context.hasMesh(instance.mesh) && !releaseMesh(context, instance.mesh).ok) {
+			unreachable;
+		}
+	}
+	const material: MaterialId = instance.material;
+	if (context.hasMaterial(material) && !unpinMaterial(context, material).ok) { unreachable; }
+}
+
+function dropMeshRow(scene: Scene3D, row: int32): void {
+	const last: int32 = (scene.meshes.length as int32) - 1;
+	const mover: int32 = scene.meshOwners[last];
+	scene.meshes[row] = scene.meshes[last];
+	scene.meshOwners[row] = mover;
+	scene.nodes[mover].payload = row;
+	scene.meshes.pop();
+	scene.meshOwners.pop();
+}
+
+function dropLightRow(scene: Scene3D, row: int32): void {
+	const last: int32 = (scene.lights.length as int32) - 1;
+	const mover: int32 = scene.lightOwners[last];
+	scene.lights[row] = scene.lights[last];
+	scene.lightOwners[row] = mover;
+	scene.nodes[mover].payload = row;
+	scene.lights.pop();
+	scene.lightOwners.pop();
 }
 
 // Frees `id` and everything under it; their ids go stale (slots.ms), and each mesh node unpins its

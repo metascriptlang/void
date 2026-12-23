@@ -1,10 +1,11 @@
 import { SkinGeometry } from "../skinGeometry";
 import { DrawContext, DrawRange, MeshId, MaterialId } from "../draw";
-import { MeshLod, MeshLodRange, MeshLodRanges, MeshLodPick } from "../meshLod";
+import { MeshLod, MeshLodRanges, MeshLodPick } from "../meshLod";
 import { boundingRadius } from "../bounds";
 import { NodeKind, Transform3D, NodeId3D } from "./node";
-import { SceneError, Scene3D, kindRow, requireOpen } from "./state";
-import { meshError, addMeshNode, validateSkinNode, addSkinMeshNode } from "./meshNodes";
+import { SceneError, Scene3D, meshError, payloadRow, requireOpen } from "./state";
+import { validateSkinNode } from "./skinCheck";
+import { addMeshNode, addSkinMeshNode } from "./meshNodes";
 
 export function addLodMeshNode(
 	scene: Scene3D, parent: NodeId3D | null, local: Transform3D,
@@ -57,19 +58,9 @@ function lodPickOf(
 	const first = ranges.rangeAt(slot, 0);
 	if (!first.ok) { return Result.err(SceneError.MeshLod); }
 	if (!config.select(0.0).ok) { return Result.err(SceneError.MeshLod); }
-	let thresholds: Vec<float64> = [];
-	for (const threshold of config.thresholds) { thresholds.push(threshold); }
-	let levels: Vec<MeshLodRange> = [];
-	for (const range of ranges.ranges) { levels.push(range); }
 	return Result.ok({
-		config: {
-			lodCount: config.lodCount, thresholds: move thresholds,
-			cullingScreenRatio: config.cullingScreenRatio,
-		},
-		ranges: {
-			lodCount: ranges.lodCount, materialCount: ranges.materialCount,
-			elementCount: ranges.elementCount, ranges: move levels,
-		},
+		config: { ...config, thresholds: [...config.thresholds] },
+		ranges: { ...ranges, ranges: [...ranges.ranges] },
 		material: slot,
 		localOriginRadius: context.meshData[mesh.index].bounds.boundingRadius(),
 		forcedLod: -1,
@@ -78,8 +69,7 @@ function lodPickOf(
 }
 
 export function setForcedLod(scene: Scene3D, id: NodeId3D, level: int32): Result<void, SceneError> {
-	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setForcedLod");
-	const lod = scene.meshes[scene.nodes[node].payload].lod;
+	const lod = scene.meshes[scene.payloadRow(id, NodeKind.Mesh, "setForcedLod")].lod;
 	if (lod === null || level < -1) { return Result.err(SceneError.MeshLod); }
 	lod.forcedLod = level;
 	return Result.ok(null);
@@ -88,8 +78,7 @@ export function setForcedLod(scene: Scene3D, id: NodeId3D, level: int32): Result
 export function setInheritLod(
 	scene: Scene3D, id: NodeId3D, inherit: boolean,
 ): Result<void, SceneError> {
-	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setInheritLod");
-	const lod = scene.meshes[scene.nodes[node].payload].lod;
+	const lod = scene.meshes[scene.payloadRow(id, NodeKind.Mesh, "setInheritLod")].lod;
 	if (lod === null) { return Result.err(SceneError.MeshLod); }
 	lod.inheritLod = inherit;
 	scene.structureChanged = true;

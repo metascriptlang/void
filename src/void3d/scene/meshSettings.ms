@@ -9,8 +9,8 @@ import {
 	unpinMaterial,
 } from "../draw";
 import { NodeKind, NodeId3D } from "./node";
-import { SceneError, Scene3D, kindRow, requireOpen } from "./state";
-import { meshError, materialError, validateSkinNode, validateSkinMesh } from "./meshNodes";
+import { SceneError, Scene3D, meshError, materialError, kindRow, requireOpen } from "./state";
+import { validateSkinNode, validateSkinMesh } from "./skinCheck";
 import { stopOnPinTaken } from "./pins";
 import { takesInstances } from "./instances";
 import { markItemDirty } from "./changes";

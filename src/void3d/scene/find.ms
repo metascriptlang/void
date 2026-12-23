@@ -13,6 +13,16 @@ export function nameOf(this scene: Scene3D, id: NodeId3D): Result<string, SceneE
 	return Result.ok(scene.nodes[id.index].name);
 }
 
+// Takes the last row off the stack of a depth-first walk and leaves its children there, the first on
+// top.
+function nextInTree(this scene: Scene3D, ref stack: Vec<int32>): int32 {
+	const index: int32 = stack[(stack.length as int32) - 1];
+	stack.pop();
+	const count: int32 = scene.nodes[index].children.length as int32;
+	for (let i = count - 1; i >= 0; i--) { stack.push(scene.nodes[index].children[i]); }
+	return index;
+}
+
 // h3d.scene.Object.getObjectByName: self first, then children in order, depth-first. A miss is
 // an error rather than a null id, so a caller cannot quietly address the root by accident.
 export function findByName(
@@ -23,16 +33,8 @@ export function findByName(
 	if (!scene.isLive(from)) { return Result.err(SceneError.StaleNode); }
 	let stack: Vec<int32> = [from.index];
 	while ((stack.length as int32) > 0) {
-		const last: int32 = (stack.length as int32) - 1;
-		const index: int32 = stack[last];
-		stack.pop();
-		if (scene.nodes[index].name == name) {
-			return Result.ok(scene.nodeIdAt(index));
-		}
-		const count: int32 = scene.nodes[index].children.length as int32;
-		for (let i = count - 1; i >= 0; i--) {
-			stack.push(scene.nodes[index].children[i]);
-		}
+		const index: int32 = scene.nextInTree(stack);
+		if (scene.nodes[index].name == name) { return Result.ok(scene.nodeIdAt(index)); }
 	}
 	return Result.err(SceneError.NodeNotFound);
 }
@@ -45,16 +47,8 @@ export function getMeshes(
 	let found: Vec<NodeId3D> = [];
 	let stack: Vec<int32> = [from.index];
 	while ((stack.length as int32) > 0) {
-		const last: int32 = (stack.length as int32) - 1;
-		const index: int32 = stack[last];
-		stack.pop();
-		if (scene.nodes[index].kind == NodeKind.Mesh) {
-			found.push(scene.nodeIdAt(index));
-		}
-		const count: int32 = scene.nodes[index].children.length as int32;
-		for (let i = count - 1; i >= 0; i--) {
-			stack.push(scene.nodes[index].children[i]);
-		}
+		const index: int32 = scene.nextInTree(stack);
+		if (scene.nodes[index].kind == NodeKind.Mesh) { found.push(scene.nodeIdAt(index)); }
 	}
 	return Result.ok(found);
 }
@@ -75,15 +69,7 @@ export function getMaterials(
 	const nodes: Vec<NodeId3D> = try scene.getMeshes(from);
 	for (const node of nodes) {
 		const material: MaterialId = scene.meshes[scene.nodes[node.index].payload].material;
-		let present: boolean = false;
-		for (const earlier of found) {
-			if (earlier.store == material.store && earlier.index == material.index
-				&& earlier.generation == material.generation) {
-				present = true;
-				break;
-			}
-		}
-		if (!present) { found.push(material); }
+		if (!found.includes(material)) { found.push(material); }
 	}
 	return Result.ok(found);
 }

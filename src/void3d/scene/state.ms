@@ -1,5 +1,5 @@
 import { Vec3, Mat4 } from "../../math/math3d";
-import { DrawContext } from "../draw";
+import { DrawContext, MeshId, MaterialId } from "../draw";
 import { Slots } from "../slots";
 import { CullingCollider } from "../frustum";
 import { ItemCulls } from "../itemCull";
@@ -19,6 +19,14 @@ export enum SceneError {
 	SkinMesh,
 	DrawRange,
 	MeshLod,
+}
+
+export function meshError(context: DrawContext, mesh: MeshId): SceneError {
+	return context.issuedMesh(mesh) ? SceneError.StaleMesh : SceneError.ForeignMesh;
+}
+
+export function materialError(context: DrawContext, material: MaterialId): SceneError {
+	return context.issuedMaterial(material) ? SceneError.StaleMaterial : SceneError.ForeignMaterial;
 }
 
 export interface Scene3D {
@@ -124,6 +132,11 @@ export function kindRow(this scene: Scene3D, id: NodeId3D, kind: NodeKind, call:
 	const row: int32 = scene.liveRow(id, call);
 	if (scene.nodes[row].kind == kind) { return row; }
 	return scene.stopOnWrongKind(row, kind, call);
+}
+
+// The row of `id` in the side table of its kind.
+export function payloadRow(this scene: Scene3D, id: NodeId3D, kind: NodeKind, call: string): int32 {
+	return scene.nodes[scene.kindRow(id, kind, call)].payload;
 }
 
 export function stopOnClosed(call: string): void {

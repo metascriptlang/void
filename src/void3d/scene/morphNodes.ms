@@ -1,5 +1,4 @@
 import { SkinGeometry } from "../skinGeometry";
-import { attachSkin } from "../skinPose";
 import {
 	MorphData,
 	MorphGeometry,
@@ -7,12 +6,13 @@ import {
 	bind as bindMorphGeometry,
 	publishMorphGeometry,
 } from "../morphGeometry";
-import { indexCount } from "../meshData";
 import { DrawRange, MeshId, MaterialId, VertexStorage } from "../draw";
 import { SceneError, Scene3D, requireOpen } from "./state";
 import { Transform3D, NodeId3D } from "./node";
 import { SceneMorph } from "./tables";
-import { addMeshNode, validateSkinMesh } from "./meshNodes";
+import { laidOutAlike, sameIndices } from "./meshMatch";
+import { validateSkinMesh } from "./skinCheck";
+import { addMeshNode, drawWithSkin } from "./meshNodes";
 
 export enum MorphNodeError {
 	StaleMesh,
@@ -67,18 +67,9 @@ function validateMorphMesh(
 	}
 	if (context.meshStorage[index] == VertexStorage.Immutable ||
 		context.meshHolders[index] != 1 || context.meshPins[index] != 0 ||
-		context.meshData[index].vertices.length !=
-			morph.geometry.meshes[primitive].vertices.length ||
-		context.meshData[index].indexCount() != morph.geometry.meshes[primitive].indexCount() ||
-		context.meshData[index].hasUvs != morph.geometry.meshes[primitive].hasUvs ||
-		context.meshData[index].hasTangents != morph.geometry.meshes[primitive].hasTangents ||
-		context.meshData[index].hasUvB != morph.geometry.meshes[primitive].hasUvB) {
+		!laidOutAlike(context.meshData[index], morph.geometry.meshes[primitive]) ||
+		!sameIndices(context.meshData[index], morph.geometry.meshes[primitive])) {
 		return Result.err(MorphNodeError.Mesh);
-	}
-	for (let i = 0; i < morph.geometry.meshes[primitive].indexCount(); i++) {
-		if (context.meshData[index].indexAt(i) != morph.geometry.meshes[primitive].indexAt(i)) {
-			return Result.err(MorphNodeError.Mesh);
-		}
 	}
 	return Result.ok(index);
 }
@@ -95,11 +86,17 @@ export function addMorphMeshNode(
 	const added: Result<NodeId3D, SceneError> = addMeshNode(scene, parent, local, mesh, material);
 	if (!added.ok) { return Result.err(MorphNodeError.Scene); }
 	const node: NodeId3D = added.value;
+	drawWithMorph(scene, node, morph, primitive);
+	return Result.ok(node);
+}
+
+function drawWithMorph(
+	scene: Scene3D, node: NodeId3D, morph: SceneMorph, primitive: int32,
+): void {
 	const row: int32 = scene.nodes[node.index].payload;
 	scene.meshes[row].morph = morph;
 	scene.meshes[row].morphPrimitive = primitive;
 	scene.morphNodes += 1;
-	return Result.ok(node);
 }
 
 // A morph node whose private dynamic mesh has the skin layout: the CPU deforms the primitive by
@@ -124,14 +121,7 @@ export function addSkinMorphMeshNode(
 	const added: Result<NodeId3D, SceneError> = addMeshNode(scene, parent, local, mesh, material);
 	if (!added.ok) { return Result.err(MorphNodeError.Scene); }
 	const node: NodeId3D = added.value;
-	const row: int32 = scene.nodes[node.index].payload;
-	scene.meshes[row].skinGeometry = geometry;
-	scene.meshes[row].skinPalette = palette;
-	scene.meshes[row].range = range;
-	scene.meshes[row].morph = morph;
-	scene.meshes[row].morphPrimitive = primitive;
-	geometry.pose.attachSkin();
-	scene.skinNodes += 1;
-	scene.morphNodes += 1;
+	drawWithSkin(scene, node, geometry, palette, range);
+	drawWithMorph(scene, node, morph, primitive);
 	return Result.ok(node);
 }
