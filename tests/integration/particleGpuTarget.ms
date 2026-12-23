@@ -18,7 +18,7 @@ import { FilterMode, Wrap } from "../../src/gpu/state";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { ParticleSystemAsset, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve, constantColor, rgbaColor } from "../../src/particles/curve";
-import { AUTO_GPU_BACKEND } from "../../src/particles/simTarget";
+import { AUTO_GPU_BACKEND, GPU_SIM_MIN_CAPACITY } from "../../src/particles/simTarget";
 import { ParticleSystem, playSystem, updateSystem } from "../../src/particles/system";
 import {
 	ParticleWriter3D, addParticleStream, writeParticleStream,
@@ -59,11 +59,11 @@ function fail(message: string): void {
 	voidCaptureExit(1);
 }
 
-// A torch with nothing the GPU blocks lack, 512 slots: above GPU_SIM_MIN_CAPACITY.
+// A torch with nothing the GPU blocks lack.
 function torch(target: SimTarget): ParticleSystemAsset {
 	let a = ParticleSystemAsset.defaults();
 	a.simTarget = target;
-	a.main.maxParticles = 512;
+	a.main.maxParticles = GPU_SIM_MIN_CAPACITY * 2;
 	a.main.startLifetime = constantCurve(1.0);
 	a.main.startSpeed = constantCurve(0.4);
 	a.main.startSizeX = constantCurve(0.2);
@@ -83,7 +83,7 @@ function torch(target: SimTarget): ParticleSystemAsset {
 function bar(target: SimTarget): ParticleSystemAsset {
 	let a = ParticleSystemAsset.defaults();
 	a.simTarget = target;
-	a.main.maxParticles = 512;
+	a.main.maxParticles = GPU_SIM_MIN_CAPACITY * 2;
 	a.main.startLifetime = constantCurve(10.0);
 	a.main.startSpeed = constantCurve(0.0);
 	a.main.startSize3D = true;

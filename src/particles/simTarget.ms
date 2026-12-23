@@ -20,8 +20,9 @@ import { trailGap } from "./trailTables";
 // CPU work (m1m, Metal, 2026-12-21: one system of 128 to 256 live particles costs the same frame
 // on both targets; 64 systems of 256 cost 0.1 ms of GPU each; sim-target.md R5). D3D12 agrees; GL core
 // draws the CPU's rows sooner, and at 512 turbulent particles costs 0.32 ms there against 0.42 on the
-// GPU, at 1024 0.50 against 0.37 (a Radeon RX Vega, d87, 2026-12-23).
-when (voidGlCore) {
+// GPU, at 1024 0.50 against 0.37 (a Radeon RX Vega, d87, 2026-12-23). Chrome agrees with GL core on both
+// of its backends (m1m, 2026-12-23; sim-target.md R15).
+when (voidGlCore || webgl2 || webgpu) {
 	export const GPU_SIM_MIN_CAPACITY: int32 = 1024;
 } else {
 	export const GPU_SIM_MIN_CAPACITY: int32 = 256;
@@ -121,9 +122,10 @@ function calls(t: TriggerModule): boolean {
 
 // Whether Auto may take the GPU on this build's backend: Metal (m1m, 2026-12-21) and D3D12 (a Radeon
 // RX Vega, d87, 2026-12-22) have run particleExecutorCheck, and so has GL core on the same Radeon under
-// Windows (2026-12-23). A backend joins once that check passes on it and benchParticlesTarget.ms gives
+// Windows (2026-12-23). A browser reads no buffer back at once, so there tests/integration/particleScene.ms
+// holds the two targets' pictures together. A backend joins once its check passes on it and a bench gives
 // its threshold. A forced Gpu runs on every GL with compute.
-when (((macos && !voidGlCore) || ios || windows) && !js && !voidDummy && !voidVulkan) {
+when (((macos && !voidGlCore) || ios || windows || webgl2 || webgpu) && !js && !voidDummy && !voidVulkan) {
 	export const AUTO_GPU_BACKEND: boolean = true;
 } else {
 	export const AUTO_GPU_BACKEND: boolean = false;
@@ -134,11 +136,11 @@ when (((macos && !voidGlCore) || ios || windows) && !js && !voidDummy && !voidVu
 // runs no kernels and a Raiser guest has no device. The answer is a constant there and the GPU target
 // is never chosen; system.ms and particleWriter.ms leave it out under the same condition.
 when (webgl2 && !js) {
-	import { hasDevice } from "../gpu/feature";
+	import { hasDevice, onFallbackAdapter } from "../gpu/feature";
 	export function deviceCompute(): boolean { return false; }
 	// The WebGL2 build steps a system by transform feedback (gpuFeedback.ms).
 	export function deviceSimulates(): boolean { return hasDevice(); }
-	export function autoGpu(): boolean { return false; }
+	export function autoGpu(): boolean { return AUTO_GPU_BACKEND && hasDevice() && !onFallbackAdapter(); }
 	function deviceGap(a: ParticleSystemAsset): string {
 		if (interacts(a)) { return "collisions, triggers and fields, which WebGL2's stages do not read"; }
 		if (onPlaced(a.shape)) { return "a spawn on a mesh, a distance field or depth, which WebGL2's stages do not read"; }
