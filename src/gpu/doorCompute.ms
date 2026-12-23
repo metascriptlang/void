@@ -252,17 +252,13 @@ export function applyComputeBindings(buffers: Readonly<Span<uint32>>): void {
 	applyComputeResources(buffers, [], [], []);
 }
 
-// `resources[slot]` is the storage buffer or texture view of each slot the applied program
-// binds, a buffer bound from byte `offsets[slot]` over `sizes[slot]` bytes or, for 0, the rest.
-export function applyComputeResources(
+function bindResources(
+	record: ComputeProgram,
 	resources: Readonly<Span<uint32>>,
 	offsets: Readonly<Span<int64>>,
 	sizes: Readonly<Span<int64>>,
 	samplers: Readonly<Span<uint32>>,
 ): void {
-	doorRequireComputePass("applyComputeBindings");
-	if (applied < 0) { stop("applyComputeBindings before applyComputePipeline"); }
-	const record: Borrow<ComputeProgram> = programs[applied];
 	for (let slot = 0; slot < DOOR_VIEW_SLOTS; slot++) {
 		if (((record.slots | record.views) & bitOf(slot)) == 0) { continue; }
 		if (slot >= (resources.length as int32) || resources[slot] == 0) {
@@ -287,6 +283,19 @@ export function applyComputeResources(
 			[],
 		);
 	}
+}
+
+// `resources[slot]` is the storage buffer or texture view of each slot the applied program
+// binds, a buffer bound from byte `offsets[slot]` over `sizes[slot]` bytes or, for 0, the rest.
+export function applyComputeResources(
+	resources: Readonly<Span<uint32>>,
+	offsets: Readonly<Span<int64>>,
+	sizes: Readonly<Span<int64>>,
+	samplers: Readonly<Span<uint32>>,
+): void {
+	doorRequireComputePass("applyComputeBindings");
+	if (applied < 0) { stop("applyComputeBindings before applyComputePipeline"); }
+	bindResources(programs[applied], resources, offsets, sizes, samplers);
 	bound = true;
 }
 
