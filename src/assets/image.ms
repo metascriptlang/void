@@ -28,6 +28,29 @@ function packRgba(rgba: Readonly<Span<uint8>>): uint32[] {
 	return pixels;
 }
 
+struct Size {
+	width: int32;
+	height: int32;
+}
+
+function sizeOf(bytes: Readonly<Span<uint8>>, format: ImageFormat): Result<Size, string> {
+	if (format == ImageFormat.Png) {
+		const info = try pngInfo(bytes, STB_MAX_DIMENSIONS);
+		return Result.ok({ width: info.width, height: info.height });
+	}
+	const info = try jpegInfo(bytes, STB_MAX_DIMENSIONS);
+	return Result.ok({ width: info.width, height: info.height });
+}
+
+function rgbaOf(bytes: Readonly<Span<uint8>>, format: ImageFormat): Result<uint32[], string> {
+	if (format == ImageFormat.Png) {
+		const image = try decodePng(bytes, 4, MAX_IMAGE_SIDE);
+		return Result.ok(packRgba(image.pixels));
+	}
+	const image = try decodeJpeg(bytes, 4, MAX_IMAGE_SIDE);
+	return Result.ok(packRgba(image.pixels));
+}
+
 export function decodeImage(bytes: Readonly<Span<uint8>>): Result<Pixels, ImageError> {
 	const format: ImageFormat = try imageFormatOf(bytes);
 	if (format == ImageFormat.Ktx2) { return Result.err(ImageError.UnknownFormat); }
@@ -38,40 +61,19 @@ export function decodeImage(bytes: Readonly<Span<uint8>>): Result<Pixels, ImageE
 		if (!decoded.ok) { return Result.err(ImageError.Undecodable); }
 		return Result.ok(decoded.value);
 	}
-	let width: int32;
-	let height: int32;
-	if (format == ImageFormat.Png) {
-		const info = pngInfo(bytes, STB_MAX_DIMENSIONS);
-		if (!info.ok) { return Result.err(ImageError.Undecodable); }
-		width = info.value.width;
-		height = info.value.height;
-	} else {
-		const info = jpegInfo(bytes, STB_MAX_DIMENSIONS);
-		if (!info.ok) { return Result.err(ImageError.Undecodable); }
-		width = info.value.width;
-		height = info.value.height;
-	}
+	const size = sizeOf(bytes, format);
+	if (!size.ok) { return Result.err(ImageError.Undecodable); }
+	const { width, height } = size.value;
 	if (width <= 0 || height <= 0) { return Result.err(ImageError.Undecodable); }
 	if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
 		return Result.err(ImageError.TooLarge);
 	}
-	let packed: uint32[];
-	if (format == ImageFormat.Png) {
-		const decoded = decodePng(bytes, 4, MAX_IMAGE_SIDE);
-		if (!decoded.ok) { return Result.err(ImageError.Undecodable); }
-		if (decoded.value.pixels.length != width * height * 4) {
-			return Result.err(ImageError.Undecodable);
-		}
-		packed = packRgba(decoded.value.pixels);
-	} else {
-		const decoded = decodeJpeg(bytes, 4, MAX_IMAGE_SIDE);
-		if (!decoded.ok) { return Result.err(ImageError.Undecodable); }
-		if (decoded.value.pixels.length != width * height * 4) {
-			return Result.err(ImageError.Undecodable);
-		}
-		packed = packRgba(decoded.value.pixels);
+	let decoded = rgbaOf(bytes, format);
+	if (!decoded.ok || decoded.value.length != width * height) {
+		return Result.err(ImageError.Undecodable);
 	}
-	return Result.ok(turnedUpright({ pixels: move packed, width: width, height: height }, orientationOf(bytes, format)));
+	const image: Pixels = { pixels: move decoded.value, width: width, height: height };
+	return Result.ok(turnedUpright(image, orientationOf(bytes, format)));
 }
 
 // Disposal method 3 is refused: stb_image reads its "two frames back" canvas from before the
