@@ -123,10 +123,6 @@ export class GlyphState {
 	glyphLookups: uint32 = 0;
 	sdfGenerations: uint32 = 0;
 	outlineGenerations: uint32 = 0;
-	cellFace: int32 = -1;
-	cellSize: float32 = 0.0;
-	cellValue: int32[] = [0, 0, 0, 0];
-	cellOk: boolean = false;
 }
 
 export const state: GlyphState = new GlyphState();

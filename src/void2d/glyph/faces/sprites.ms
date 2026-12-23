@@ -1,26 +1,38 @@
-import { GlyphBox, getFontVMetrics } from "../../trueType";
+import { GlyphBox } from "../../trueType";
 import { truncInt } from "../../trueType/fontInfo";
 import { spriteCanvasInk } from "../../spriteGlyph";
 import { faceAt, fixed, state } from "../state";
 import { needSlots } from "../spans";
 import { void2dGlyphDecoration } from "./heights";
-import { spriteAsciiUnits, validFace, void2dGlyphScale } from "./lookup";
+import {
+	faceVMetrics,
+	lineUnits,
+	spriteAsciiUnits,
+	validFace,
+	void2dGlyphScale,
+} from "./lookup";
 
-function spriteCellCompute(
-	face: int32,
-	sizePx: float32,
-	cell: int32[],
-): boolean {
+struct Cell {
+	width: int32;
+	height: int32;
+	baseline: int32;
+	line: int32;
+}
+
+let heldFace: int32 = -1;
+let heldSize: float32 = 0.0;
+let heldCell: Cell | null = null;
+
+function measureCell(face: int32, sizePx: float32): Cell | null {
 	const f = faceAt(face);
 	const scale = void2dGlyphScale(face, sizePx);
-	const vertical = getFontVMetrics(f.info);
+	const vertical = faceVMetrics(f);
 	const faceHeight: float64 =
-		((vertical.ascent - vertical.descent + vertical.lineGap) as float64) *
-		(scale as float64);
+		(vertical.lineUnits() as float64) * (scale as float64);
 	const faceWidth: float64 =
 		(spriteAsciiUnits(f) as float64) * (scale as float64);
 	if (!(faceHeight > 0.0) || !(faceWidth > 0.0)) {
-		return false;
+		return null;
 	}
 	const cellHeight: float64 = Math.floor(faceHeight + 0.5);
 	const halfGap: float64 =
@@ -33,29 +45,21 @@ function spriteCellCompute(
 	let decoration: Vec<float32> = [0.0, 0.0, 0.0, 0.0];
 	void2dGlyphDecoration(face, sizePx, decoration);
 	const thickness: float64 = Math.ceil(decoration[1] as float64);
-	cell[0] = truncInt(Math.floor(faceWidth + 0.5));
-	cell[1] = truncInt(cellHeight);
-	cell[2] = truncInt(cellHeight) - truncInt(cellBaseline);
-	cell[3] = thickness > 1.0 ? truncInt(thickness) : 1;
-	if (cell[0] < 1) {
-		cell[0] = 1;
-	}
-	if (cell[1] < 1) {
-		cell[1] = 1;
-	}
-	return true;
+	return {
+		width: Math.max(truncInt(Math.floor(faceWidth + 0.5)), 1),
+		height: Math.max(truncInt(cellHeight), 1),
+		baseline: truncInt(cellHeight) - truncInt(cellBaseline),
+		line: thickness > 1.0 ? truncInt(thickness) : 1,
+	};
 }
 
-function spriteCell(face: int32, sizePx: float32, cell: int32[]): boolean {
-	if (face != state.cellFace || sizePx != state.cellSize) {
-		state.cellOk = spriteCellCompute(face, sizePx, state.cellValue);
-		state.cellFace = face;
-		state.cellSize = sizePx;
+function cellOf(face: int32, sizePx: float32): Cell | null {
+	if (face != heldFace || sizePx != heldSize) {
+		heldCell = measureCell(face, sizePx);
+		heldFace = face;
+		heldSize = sizePx;
 	}
-	for (let k: int32 = 0; k < 4; k++) {
-		cell[k] = state.cellValue[k];
-	}
-	return state.cellOk;
+	return heldCell;
 }
 
 export function void2dGlyphFaceIsSprite(face: int32): int32 {
@@ -68,19 +72,18 @@ export function void2dGlyphSpriteCell(
 	out: Span<int32>,
 ): void {
 	needSlots("void2dGlyphSpriteCell", out.length as int64, 4);
-	out[0] = 0;
-	out[1] = 0;
-	out[2] = 0;
-	out[3] = 0;
+	out[0 .. 4].fill(0);
 	if (void2dGlyphFaceIsSprite(face) == 0 || !(sizePx > 0.0)) {
 		return;
 	}
-	const cell: int32[] = [0, 0, 0, 0];
-	if (spriteCell(face, sizePx, cell)) {
-		for (let k: int32 = 0; k < 4; k++) {
-			out[k] = cell[k];
-		}
+	const cell = cellOf(face, sizePx);
+	if (cell == null) {
+		return;
 	}
+	out[0] = cell.width;
+	out[1] = cell.height;
+	out[2] = cell.baseline;
+	out[3] = cell.line;
 }
 
 export struct SpriteRows {
@@ -95,17 +98,19 @@ export function spriteInk(
 	glyph: int32,
 	sizePx: float32,
 ): SpriteRows | null {
-	const cell: int32[] = [0, 0, 0, 0];
-	if (!spriteCell(face, sizePx, cell)) {
+	const cell = cellOf(face, sizePx);
+	if (cell == null) {
 		console.error(
-			`void2d: sprite face ${face} has no cell at ${fixed(sizePx, 2)} px, its glyph is not drawn`,
+			`void2d: sprite face ${face} has no cell at ${fixed(sizePx, 2)} px, ` +
+				`its glyph is not drawn`,
 		);
 		return null;
 	}
-	const ink = spriteCanvasInk(glyph, cell[0], cell[1], cell[3]);
+	const ink = spriteCanvasInk(glyph, cell.width, cell.height, cell.line);
 	if (!ink.ok) {
 		console.error(
-			`void2d: sprite glyph ${glyph} at ${fixed(sizePx, 2)} px (cell ${cell[0]}x${cell[1]}, line ${cell[3]}) ` +
+			`void2d: sprite glyph ${glyph} at ${fixed(sizePx, 2)} px ` +
+				`(cell ${cell.width}x${cell.height}, line ${cell.line}) ` +
 				`is refused with ${ink.error.toString()}, it is not drawn`,
 		);
 		return null;
@@ -113,9 +118,9 @@ export function spriteInk(
 	return {
 		box: {
 			x0: ink.value.left,
-			y0: ink.value.top - cell[2],
+			y0: ink.value.top - cell.baseline,
 			x1: ink.value.right,
-			y1: ink.value.bottom - cell[2],
+			y1: ink.value.bottom - cell.baseline,
 		},
 		pixels: ink.value.pixels,
 		origin: ink.value.origin,
