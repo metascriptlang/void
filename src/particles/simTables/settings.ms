@@ -12,7 +12,8 @@ export function drawsVelocity(r: Borrow<RendererModule>): boolean {
 export function sheetRows(sheet: Borrow<TextureSheetAnimationModule>): SheetRows {
 	return {
 		mode: vec4f(
-			(sheet.timeMode as int32) as float32, sheet.cycleCount > 0 ? sheet.cycleCount as float32 : 1.0, sheet.fps,
+			(sheet.timeMode as int32) as float32,
+			sheet.cycleCount > 0 ? sheet.cycleCount as float32 : 1.0, sheet.fps,
 			flag(sheet.animation == TextureSheetAnimationType.SingleRow),
 		),
 		tiles: vec4f(

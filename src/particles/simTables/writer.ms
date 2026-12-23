@@ -16,11 +16,12 @@ export struct SimTables {
 	rows: Vec4f[SIM_TABLE_ROWS];
 }
 
-// Both tables open with ASK_HEADER, (the first ask, then where the asks of the particle's age, of the
-// remapped noise and of its speed end), then the values' constants, four a row. An ask is (the curve's
-// row, the value it gives, the time it is read at, twice its draw's salt plus 1 when it gives all
-// three axes). The first loop's times are (the particle's age, the sheet's, the emitter's) and
-// EACH_STEP, the age with a draw made anew each step; salt 0 draws 0, for a curve of the emitter.
+// Both tables open with ASK_HEADER, (the first ask, then where the asks of the particle's age, of
+// the remapped noise and of its speed end), then the values' constants, four a row. An ask is (the
+// curve's row, the value it gives, the time it is read at, twice its draw's salt plus 1 when it
+// gives all three axes). The first loop's times are (the particle's age, the sheet's, the
+// emitter's) and EACH_STEP, the age with a draw made anew each step; salt 0 draws 0, for a curve of
+// the emitter.
 export const ASK_HEADER: int32 = 0;
 export const ASK_CONSTANTS: int32 = 1;
 
@@ -41,12 +42,15 @@ export struct TableWriter {
 export function tableWriter(values: int32): TableWriter {
 	let constants: Vec<float32> = [];
 	constants.length = values;
-	return { tables: { rows: [] }, used: ASK_CONSTANTS + values / 4, constants, asks: [], loops: [] };
+	return {
+		tables: { rows: [] }, used: ASK_CONSTANTS + values / 4, constants, asks: [], loops: [],
+	};
 }
 
 // The value `to` from `c`: its constant, or an ask of loop `when` at that loop's time `time`.
 export function give(
-	ref w: TableWriter, when: int32, to: int32, c: CompiledMinMaxCurve, time: int32, salt: uint32, all: boolean = false,
+	ref w: TableWriter, when: int32, to: int32, c: Borrow<CompiledMinMaxCurve>, time: int32,
+	salt: uint32, all: boolean = false,
 ): void {
 	if (c.mode == CurveMode.Constant) {
 		w.constants[to] = c.scalar;
@@ -58,13 +62,15 @@ export function give(
 	}
 	const row = putMinMaxCurve(w, c);
 	w.loops.push(when);
-	w.asks.push(vec4f(row as float32, to as float32, time as float32, (salt * 2 + ((all ? 1 : 0) as uint32)) as float32));
+	const draw: uint32 = salt * 2 + ((all ? 1 : 0) as uint32);
+	w.asks.push(vec4f(row as float32, to as float32, time as float32, draw as float32));
 }
 
 // Three axes' values, `x`'s for all three when `separate` is false.
 export function giveAxes(
-	ref w: TableWriter, when: int32, to: int32, x: CompiledMinMaxCurve, y: CompiledMinMaxCurve, z: CompiledMinMaxCurve,
-	separate: boolean, time: int32, salt: uint32,
+	ref w: TableWriter, when: int32, to: int32, x: Borrow<CompiledMinMaxCurve>,
+	y: Borrow<CompiledMinMaxCurve>, z: Borrow<CompiledMinMaxCurve>, separate: boolean, time: int32,
+	salt: uint32,
 ): void {
 	give(w, when, to, x, time, salt, !separate);
 	if (separate) {
@@ -76,7 +82,9 @@ export function giveAxes(
 // Lays the asks after the curves and the constants before them.
 export function sealed(ref w: TableWriter): SimTables {
 	for (let i = 0; i < (w.constants.length as int32); i += 4) {
-		setRow(w, ASK_CONSTANTS + i / 4, vec4f(w.constants[i], w.constants[i + 1], w.constants[i + 2], w.constants[i + 3]));
+		setRow(w, ASK_CONSTANTS + i / 4, vec4f(
+			w.constants[i], w.constants[i + 1], w.constants[i + 2], w.constants[i + 3],
+		));
 	}
 	let header = vec4f(w.used as float32, 0.0, 0.0, 0.0);
 	putAsks(w, AT_AGE);
@@ -110,7 +118,7 @@ export function setRow(ref w: TableWriter, at: int32, row: Vec4f): void {
 	if (at < SIM_TABLE_ROWS) { w.tables.rows[at] = row; }
 }
 
-function putCurve(ref w: TableWriter, c: CompiledCurve): void {
+function putCurve(ref w: TableWriter, c: Borrow<CompiledCurve>): void {
 	put(w, vec4f(c.first, c.firstValue, c.last, c.lastValue));
 	put(w, vec4f(c.empty ? 0.0 : c.segments.length as float32, 0.0, 0.0, 0.0));
 	if (c.empty) { return; }
@@ -121,7 +129,7 @@ function putCurve(ref w: TableWriter, c: CompiledCurve): void {
 	}
 }
 
-export function putMinMaxCurve(ref w: TableWriter, c: CompiledMinMaxCurve): int32 {
+export function putMinMaxCurve(ref w: TableWriter, c: Borrow<CompiledMinMaxCurve>): int32 {
 	const at = w.used;
 	put(w, vec4f(0.0, 0.0, 0.0, 0.0));
 	const usesMax = c.mode == CurveMode.Curve || c.mode == CurveMode.TwoCurves;
@@ -129,12 +137,14 @@ export function putMinMaxCurve(ref w: TableWriter, c: CompiledMinMaxCurve): int3
 	const minAt = c.mode == CurveMode.TwoCurves ? w.used : -1;
 	if (minAt >= 0) { putCurve(w, c.minCurve); }
 	if (at < SIM_TABLE_ROWS) {
-		w.tables.rows[at] = vec4f((c.mode as int32) as float32, c.scalar, c.minScalar, minAt as float32);
+		w.tables.rows[at] = vec4f(
+			(c.mode as int32) as float32, c.scalar, c.minScalar, minAt as float32,
+		);
 	}
 	return at;
 }
 
-function putGradient(ref w: TableWriter, g: Gradient): void {
+function putGradient(ref w: TableWriter, g: Borrow<Gradient>): void {
 	put(w, vec4f(
 		g.colorKeys.length as float32, g.alphaKeys.length as float32,
 		(g.mode as int32) as float32, (g.colorSpace as int32) as float32,
@@ -143,7 +153,7 @@ function putGradient(ref w: TableWriter, g: Gradient): void {
 	for (const k of g.alphaKeys) { put(w, vec4f(k.alpha, k.time, 0.0, 0.0)); }
 }
 
-export function putMinMaxGradient(ref w: TableWriter, g: MinMaxGradient): int32 {
+export function putMinMaxGradient(ref w: TableWriter, g: Borrow<MinMaxGradient>): int32 {
 	const at = w.used;
 	put(w, vec4f(0.0, 0.0, 0.0, 0.0));
 	put(w, vec4f(g.minColor.r, g.minColor.g, g.minColor.b, g.minColor.a));
@@ -155,7 +165,9 @@ export function putMinMaxGradient(ref w: TableWriter, g: MinMaxGradient): int32 
 	const minAt = g.mode == GradientKind.TwoGradients ? w.used : -1;
 	if (minAt >= 0) { putGradient(w, g.minGradient); }
 	if (at < SIM_TABLE_ROWS) {
-		w.tables.rows[at] = vec4f((g.mode as int32) as float32, maxAt as float32, minAt as float32, 0.0);
+		w.tables.rows[at] = vec4f(
+			(g.mode as int32) as float32, maxAt as float32, minAt as float32, 0.0,
+		);
 	}
 	return at;
 }

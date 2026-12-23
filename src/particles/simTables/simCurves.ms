@@ -29,13 +29,13 @@ import {
 	START_VALUES,
 } from "./values";
 
-// The tables of a system's curves. `start`: z startColor's gradient, x and y unused, w 1 when a start
-// rotation is drawn or -1. The rest is in `tables`, -1 when off: `looks` x sizeOverLifetime,
-// w colorOverLifetime's gradient; `motion` x turbulence, y forceOverLifetime, z velocityOverLifetime
-// and w limitVelocityOverLifetime; `speedLooks` x sizeBySpeed, y colorBySpeed, z 1 when the draw reads
-// the MOVE columns or 0, w main.flipRotation; `modules` x noise, y rotationOverLifetime,
-// z rotationBySpeed, w textureSheetAnimation. Where a module has settings beside its curves, its
-// number is the row they start at:
+// The tables of a system's curves. `start`: z startColor's gradient, x and y unused, w 1 when a
+// start rotation is drawn or -1. The rest is in `tables`, -1 when off: `looks` x sizeOverLifetime,
+// w colorOverLifetime's gradient; `motion` x turbulence, y forceOverLifetime, z
+// velocityOverLifetime and w limitVelocityOverLifetime; `speedLooks` x sizeBySpeed, y colorBySpeed,
+// z 1 when the draw reads the MOVE columns or 0, w main.flipRotation; `modules` x noise, y
+// rotationOverLifetime, z rotationBySpeed, w textureSheetAnimation. Where a module has settings
+// beside its curves, its number is the row they start at:
 //   force     (crosses, 0, 0, 0), crosses 1 when the module's space is not the simulation's
 //   velocity  (crosses, 0, 0, 0)
 //   limit     (1 per axis, 2 per axis of the other space or 0, drag by speed, by size, dampen)
@@ -56,7 +56,9 @@ export struct SimCurves {
 export const EACH_STEP: float32 = 3.0;
 
 // The curves of `a`, which T0 compiled into `c`; an error names what overflows a table.
-export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<SimCurves, string> {
+export function simCurves(
+	a: Borrow<ParticleSystemAsset>, c: Borrow<CompiledCurves>,
+): Result<SimCurves, string> {
 	let s: TableWriter = tableWriter(START_VALUES);
 	const start: Vec4f = giveStart(s, a, c);
 	let w: TableWriter = tableWriter(SIM_VALUES);
@@ -70,7 +72,8 @@ export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<Sim
 	const used = s.used > w.used ? s.used : w.used;
 	if (used > SIM_TABLE_ROWS) {
 		return Result.err(
-			`the curves the GPU runs need ${used} table rows, past the GPU table's ${SIM_TABLE_ROWS}`,
+			`the curves the GPU runs need ${used} table rows, `
+				+ `past the GPU table's ${SIM_TABLE_ROWS}`,
 		);
 	}
 	return Result.ok({ startTables, start, tables, looks, motion, speedLooks, modules });

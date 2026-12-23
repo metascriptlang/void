@@ -2,7 +2,7 @@ import { vec3, identity } from "../../math/math3d";
 import { ParticleSystemAsset, SimTarget, noVolume } from "../asset";
 import { SimTargetError, autoGpu, chooseSimTarget, deviceSimulates, gpuSimGap } from "../simTarget";
 import { unitDraw } from "../curve";
-import { compileCurves } from "../compiled";
+import { CompiledCurves, compileCurves } from "../compiled";
 import { cpuSimGap } from "../collision";
 import { noSceneDepth } from "../sceneDepth";
 import { TrailRings } from "../trailRing";
@@ -21,23 +21,9 @@ export function create(
 	const compiled = compileCurves(asset);
 	if (!compiled.ok) { return Result.err(ParticleSystemError.InvalidCurve); }
 	const capacity: int32 = asset.main.maxParticles;
-	const target = chooseSimTarget({
-		asked: asset.simTarget,
-		gap: asset.simTarget == SimTarget.Cpu ? "" : gpuSimGap(asset, compiled.value),
-		cpuGap: cpuSimGap(asset),
-		compute: asset.simTarget != SimTarget.Cpu && deviceSimulates(),
-		autoGpu: autoGpu(),
-		capacity,
-	});
-	if (!target.ok) {
-		return Result.err(match (target.error) {
-			SimTargetError.GpuWithoutCompute => ParticleSystemError.GpuTargetWithoutCompute,
-			SimTargetError.GpuCannotRun => ParticleSystemError.GpuTargetCannotRun,
-			SimTargetError.CpuCannotRun => ParticleSystemError.CpuTargetCannotRun,
-		});
-	}
+	const target: SimTarget = try targetOf(asset, compiled.value);
 	const stride: int32 = columnStride(capacity);
-	const slotsHere: int32 = target.value == SimTarget.Gpu ? 0 : capacity;
+	const slotsHere: int32 = target == SimTarget.Gpu ? 0 : capacity;
 	const cells: int32 = slotsHere > 0 ? stride * PARTICLE_COLUMNS : 0;
 	let data: Vec<float32> = new Array(cells);
 	for (let i = 0; i < cells; i++) { data[i] = 0.0; }
@@ -49,16 +35,16 @@ export function create(
 	}
 	const systemSeed: uint32 = asset.main.useAutoRandomSeed ? seed : asset.main.randomSeed;
 	return Result.ok({
-		asset: asset,
-		simTarget: target.value,
+		asset,
+		simTarget: target,
 		gpuSim: -1,
 		curves: compiled.value,
-		data: data,
-		seeds: seeds,
+		data,
+		seeds,
 		count: 0,
-		capacity: capacity,
-		stride: stride,
-		systemSeed: systemSeed,
+		capacity,
+		stride,
+		systemSeed,
 		spawned: 0,
 		playing: false,
 		emitting: false,
@@ -93,7 +79,7 @@ export function create(
 		patches: [],
 		patchesAt: 0,
 		sceneDepth: noSceneDepth(),
-		inside: inside,
+		inside,
 		kept: [],
 		events: [],
 		births: [],
@@ -101,5 +87,25 @@ export function create(
 		wantCollision: asset.collision.enabled && asset.collision.sendCollisionMessages,
 		wantTrigger: false,
 		bears: false,
+	});
+}
+
+// The target that runs the asset, whose curves T0 compiled into `curves`.
+function targetOf(
+	asset: Borrow<ParticleSystemAsset>, curves: Borrow<CompiledCurves>,
+): Result<SimTarget, ParticleSystemError> {
+	const target = chooseSimTarget({
+		asked: asset.simTarget,
+		gap: asset.simTarget == SimTarget.Cpu ? "" : gpuSimGap(asset, curves),
+		cpuGap: cpuSimGap(asset),
+		compute: asset.simTarget != SimTarget.Cpu && deviceSimulates(),
+		autoGpu: autoGpu(),
+		capacity: asset.main.maxParticles,
+	});
+	if (target.ok) { return Result.ok(target.value); }
+	return Result.err(match (target.error) {
+		SimTargetError.GpuWithoutCompute => ParticleSystemError.GpuTargetWithoutCompute,
+		SimTargetError.GpuCannotRun => ParticleSystemError.GpuTargetCannotRun,
+		SimTargetError.CpuCannotRun => ParticleSystemError.CpuTargetCannotRun,
 	});
 }
