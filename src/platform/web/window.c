@@ -413,6 +413,7 @@ EM_JS(void, voidJsRemoveClipboardListener, (void), {
 });
 
 EM_JS(void, voidJsWriteClipboard, (const char *utf8), {
+	const focused = document.activeElement;
 	const ta = document.createElement('textarea');
 	for (const [name, value] of [['autocomplete', 'off'], ['autocorrect', 'off'], ['autocapitalize', 'off'], ['spellcheck', 'false']]) {
 		ta.setAttribute(name, value);
@@ -425,6 +426,7 @@ EM_JS(void, voidJsWriteClipboard, (const char *utf8), {
 	document.body.appendChild(ta);
 	ta.select();
 	document.execCommand('copy');
+	if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
 	document.body.removeChild(ta);
 });
 
@@ -736,8 +738,10 @@ static void setEventHandlers(bool on) {
 		voidJsRemoveClipboardListener();
 		voidJsRemoveDropListeners();
 	}
-	emscripten_set_focus_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, on ? focusCallback : NULL);
-	emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, on ? focusCallback : NULL);
+	// Not in the capture phase, where the window also hears every element of the page (SDL 21fc76c
+	// SDL_emscriptenevents.c:1423).
+	emscripten_set_focus_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, false, on ? focusCallback : NULL);
+	emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, false, on ? focusCallback : NULL);
 	emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, false, on ? sizeChangedCallback : NULL);
 #if defined(VOID_GLES3)
 	emscripten_set_webglcontextlost_callback(CANVAS, 0, true, on ? webglContextChanged : NULL);

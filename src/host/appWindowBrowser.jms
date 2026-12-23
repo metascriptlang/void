@@ -14,7 +14,7 @@ import { AppWindow, AppWindowPlatform } from "./appWindow";
 extern function setDocumentTitle(title: string): void from "(document.title=#)";
 extern function writeClipboard(
 	text: string,
-): void from "((text)=>{const ta=document.createElement('textarea');for(const [name,value] of [['autocomplete','off'],['autocorrect','off'],['autocapitalize','off'],['spellcheck','false']]){ta.setAttribute(name,value);}ta.style.left='-100px';ta.style.top='-100px';ta.style.height='1px';ta.style.width='1px';ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);})(#)";
+): void from "((text)=>{const focused=document.activeElement;const ta=document.createElement('textarea');for(const [name,value] of [['autocomplete','off'],['autocorrect','off'],['autocapitalize','off'],['spellcheck','false']]){ta.setAttribute(name,value);}ta.style.left='-100px';ta.style.top='-100px';ta.style.height='1px';ta.style.width='1px';ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand('copy');if(focused instanceof HTMLElement)focused.focus({preventScroll:true});document.body.removeChild(ta);})(#)";
 
 class BrowserWindow extends AppWindowPlatform {
 	live: WindowEvents | null = null;

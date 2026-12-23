@@ -1,7 +1,8 @@
 #!/bin/sh
 # Void's web host views (docs/EMBED.md "Web"): src/examples/webViews.ms built for both browser
 # backends, and its --target=js twin webViewsWeb.jms for both, then started, stopped and started again on a second canvas in one document by
-# scripts/webViews.mjs in headless Chrome.
+# scripts/webViews.mjs in headless Chrome. The same script then types into the window of
+# tests/web/textFocus.ms, built for the same four.
 #
 #   sh scripts/webViews.sh          build, then run both backends
 #   sh scripts/webViews.sh --run    run what out/webViews already holds
@@ -26,6 +27,11 @@ if [ "${1:-}" != "--run" ]; then
 		cp tests/web/views.html "$OUT/$backend/views.html"
 		mv "$OUT/$backend/webViewsWeb.js" "$OUT/$backend/webViews.js"
 	done
+	VOID_WEB_ENTRY=tests/web/textFocus.ms VOID_WEB_JS_ENTRY=tests/web/textFocus.ms VOID_WEB_DEST="$OUT" \
+		VOID_WEB_PRELOAD= VOID_WEB_JS_ASSETS= \
+		sh scripts/build-web.sh > "$OUT.typing.log" 2>&1 \
+		|| { echo "FAIL webViews: tests/web/textFocus.ms does not build — see $OUT.typing.log"; exit 1; }
+	for backend in wgpu gl js-wgpu js-gl; do cp tests/web/textFocus.html "$OUT/$backend/"; done
 	root=$(pwd)
 	outside=$(mktemp -d)
 	if (. "${EMSDK_DIR:-$HOME/projects/emsdk}/emsdk_env.sh" >/dev/null 2>&1; cd "$outside" && "${MSC:-msc}" build "$root/src/examples/webViews.ms" --os=emcc -d:webgl2 \

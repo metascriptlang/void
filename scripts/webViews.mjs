@@ -25,7 +25,7 @@ const browser = spawn(chrome, [
 ], { stdio: 'ignore' });
 
 async function waitForBrowser() {
-	for (let i = 0; i < 100; i++) {
+	for (let waited = 0; waited < 30000; waited += 100) {
 		try {
 			if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) return;
 		} catch {}
@@ -253,9 +253,54 @@ async function refused(backend) {
 	}
 }
 
+// tests/web/textFocus.ms: a copy from a key event leaves the hidden textarea, the one an IME composes
+// into, focused, and the app hears of no focus change; a blur of the window itself still reaches it.
+async function typing(backend) {
+	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+	const s = session(created.webSocketDebuggerUrl);
+	await s.open;
+	await s.send('Runtime.enable');
+	await s.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+	await s.send('Browser.grantPermissions', { origin: baseUrl, permissions: ['clipboardReadWrite'] });
+	const says = (what, right, found) => {
+		if (right) console.log(`PASS ${backend} ${what}`);
+		else { console.log(`FAIL ${backend} ${what}: ${found}`); process.exitCode = 1; }
+	};
+	const heard = (from) => s.logs.slice(from).filter((line) => line.startsWith('typing:')).join(', ');
+	const press = (type, key, code, modifiers) => s.send('Input.dispatchKeyEvent', {
+		type, key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers,
+	});
+	try {
+		await s.send('Page.navigate', { url: `${baseUrl}/${backend}/textFocus.html` });
+		for (let waited = 0; waited < 30000 && !s.logs.includes('typing: ready'); waited += 100) await sleep(100);
+		if (!s.logs.includes('typing: ready')) return says('typing page starts', false, s.logs.join('; '));
+		await evaluate(s, `window.composing = document.activeElement; true`);
+		const start = await evaluate(s, `document.activeElement.tagName`);
+		says('text input focuses the hidden textarea', start === 'TEXTAREA', start);
+
+		const copy = s.logs.length;
+		await press('rawKeyDown', 'c', 67, 2);
+		const after = await evaluate(s, `document.activeElement === window.composing ? 'kept' : document.activeElement.tagName`);
+		says('a copy keeps the focus of the hidden textarea', after === 'kept', after);
+		says('a copy tells the app of no focus change', heard(copy) === '', heard(copy));
+		const text = await evaluate(s, `navigator.clipboard.readText()`);
+		says('a copy reaches the clipboard', text === 'copied', text);
+		await press('keyUp', 'c', 67, 2);
+
+		await press('rawKeyDown', 'b', 66, 0);
+		const blur = s.logs.length;
+		await evaluate(s, `window.dispatchEvent(new FocusEvent('blur')); true`);
+		says('a blur of the window releases the held key and is told', heard(blur) === 'typing: key 66 up, typing: unfocused', heard(blur));
+	} finally {
+		s.close();
+		await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`);
+	}
+}
+
 try {
 	await waitForBrowser();
 	for (const backend of backends) await run(backend);
+	for (const backend of backends) await typing(backend);
 	for (const backend of backends.filter((b) => api(b) === 'wgpu')) await refused(backend);
 } catch (error) {
 	console.log(`FAIL webViews: ${error.message}`);

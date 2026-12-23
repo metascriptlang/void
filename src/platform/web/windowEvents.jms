@@ -447,8 +447,8 @@ export class WindowEvents {
 			this.drop(event),
 		);
 		this.ime.open();
-		this.add(windowTarget(), "focus", (event: Js): boolean => this.focus(true));
-		this.add(windowTarget(), "blur", (event: Js): boolean => this.focus(false));
+		this.addBubble(windowTarget(), "focus", (event: Js): boolean => this.focus(true));
+		this.addBubble(windowTarget(), "blur", (event: Js): boolean => this.focus(false));
 	}
 
 	addBubble(target: Js, name: string, handler: (event: Js) => boolean): void {
