@@ -41,6 +41,7 @@ if (panorama.ok) { const light = Environment.fromPanorama(panorama.value.texture
 loadImage(textureVariant({ bc: asset("./wall.bc.ktx2"), astc: asset("./wall.astc.ktx2"), other: asset("./wall.webp") }));
 
 loadImage("photos/4000x3000.jpg", { maxWidth: 400 });    // decoded to 400x300, 0.5 MB in place of 48
+loadImage("photos/4000x1000.jpg", { maxWidth: 400, maxHeight: 400, fit: "cover" });   // 1600x400, to fill the box
 
 imageCache().limitIdle(64 * 1048576);
 imageCache().clearIdle();                  // on a memory warning
@@ -97,7 +98,7 @@ await config.loaded;                       // rejects with the entry's error
 | Float colour drawn as a picture is encoded as 8-bit colour is and goes on past white; `panoramaTexture` and data texels keep the file's own values | three.js `LinearSRGBColorSpace` on both loaders; void3d's own `srgbToLinear` |
 | A picture longer than the device's textures is drawn from a smaller copy and says so; its `width` and `height` stay the file's | three.js `resizeImage`, WebGLTextures.js:49-91; Babylon thinEngine.pure.ts:3366-3368 |
 | A JPEG or PNG stands as its Exif orientation says, natively too | Chrome's `createImageBitmap`, all eight compared; a WebP's is ignored, as there |
-| `maxWidth` and `maxHeight` of `loadImage`: the picture keeps its shape and is never enlarged, each size is an entry of its own, and an entry of the whole image serves every size. A KTX2 file is drawn as it is | Coil's `Precision.INEXACT`, MemoryCacheService.kt:126 @e297601; Expo `ImageLoadOptions`, Image.types.ts:930-939 @cb88164; Flutter `ResizeImageKey`, image_provider.dart:801 @f101991 |
+| `maxWidth` and `maxHeight` of `loadImage`: the picture keeps its shape and is never enlarged, inside the box they make or, with `fit: "cover"`, just large enough to fill it (Coil `Scale.FILL`, DecodeUtils.kt:64-67 @e297601), each size is an entry of its own, and an entry of the whole image serves every size. A KTX2 file is drawn as it is | Coil's `Precision.INEXACT`, MemoryCacheService.kt:126 @e297601; Expo `ImageLoadOptions`, Image.types.ts:930-939 @cb88164; Flutter `ResizeImageKey`, image_provider.dart:801 @f101991 |
 | `data:` URLs, broken base64 refused | WHATWG fetch "data: URL processor"; eleven spellings compared with Chrome |
 | A draw is skipped until its own image is there | Bevy `RetryNextUpdate`, render_asset.rs:22; Babylon mesh.pure.ts:4023 @dafb8b0 |
 | A 2D texture is clear until its image arrives | three.js default texture, renderers/common/Textures.js:475-480 |
