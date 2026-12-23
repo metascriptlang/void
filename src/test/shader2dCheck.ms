@@ -152,6 +152,57 @@ test "an app's shader reads 0 to 1 over a box and the texture's rect over an ima
 	}
 }
 
+const LEFT_TOP = vec2f(0.0, 0.0);
+const RIGHT_BOTTOM = vec2f(1.0, 1.0);
+
+function clippedBox(corner: Vec2f, affine: Vec4f, clipU: Vec4f, clip: Vec4f): UiVaryings {
+	return uiVs({
+		corner,
+		iAffine: affine,
+		iOriginSize: vec4f(10.0, 20.0, 40.0, 20.0),
+		iUvRadii: vec4f(0.0),
+		iBorders: vec4f(0.0),
+		iParams0: vec4f(0.0),
+		iParams1: vec4f(0.0),
+		iColorFill: vec4f(1.0),
+		iColorBorder: vec4f(1.0),
+		iColorExtra: vec4f(0.0),
+		iClipRect: clip,
+	}, {
+		ui_params: {
+			viewport: vec4f(200.0, 200.0, 0.0, 1.0),
+			clipU,
+			clipV: vec4f(0.0, 1.0, 0.0, 200.0),
+			clipRoundU: vec4f(0.0),
+			clipRoundV: vec4f(0.0),
+			clipRadii: vec4f(0.0),
+			shift: vec4f(4.0, 0.0, 0.0, 0.0),
+		},
+	});
+}
+
+test "an upright quad is cut to its clip rect, and every point keeps its place in the box" {
+	const upright = vec4f(2.0, 0.0, 0.0, 2.0);
+	const clip = vec4f(30.0, 0.0, 60.0, 40.0);
+	const near0 = clippedBox(LEFT_TOP, upright, vec4f(0.0), clip);
+	const far0 = clippedBox(RIGHT_BOTTOM, upright, vec4f(0.0), clip);
+	assert near0.vPixel == vec2f(34.0, 19.0) && far0.vPixel == vec2f(64.0, 40.0);
+	assert near0.vLocalHalf == vec4f(-10.0, -10.5, 20.0, 10.0);
+	assert far0.vLocalHalf == vec4f(5.0, 0.0, 20.0, 10.0);
+	assert near0.clipDistance.x == 0.0 && far0.clipDistance.y == 0.0;
+	const gone = vec4f(150.0, 0.0, 180.0, 40.0);
+	assert clippedBox(LEFT_TOP, upright, vec4f(0.0), gone).vPixel.x ==
+		clippedBox(RIGHT_BOTTOM, upright, vec4f(0.0), gone).vPixel.x;
+}
+
+test "a turned quad, and any quad under a clip on turned axes, keeps its corners" {
+	const clip = vec4f(30.0, 0.0, 60.0, 40.0);
+	const turned = clippedBox(LEFT_TOP, vec4f(0.0, 2.0, -2.0, 0.0), vec4f(0.0), clip);
+	assert turned.vLocalHalf == vec4f(-20.5, -10.5, 20.0, 10.0);
+	const under = clippedBox(LEFT_TOP, vec4f(2.0, 0.0, 0.0, 2.0), vec4f(1.0, 0.0, 0.0, 200.0), clip);
+	assert under.vLocalHalf == vec4f(-20.5, -10.5, 20.0, 10.0);
+}
+
 function spriteOf(premultiplied: float32): Vec4f {
 	return spriteAt(premultiplied, vec4f(0.0), vec4f(0.0));
 }

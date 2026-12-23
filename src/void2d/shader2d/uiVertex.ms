@@ -4,6 +4,7 @@ import {
 	Vec4f,
 	binding,
 	builtin,
+	clamp,
 	length,
 	max,
 	mix,
@@ -81,6 +82,8 @@ function dilateStroke(width: float32, pixelsPerLocal: float32): float32 {
 // or the coverage ramp would be clipped by the geometry it softens. One device pixel across an
 // edge is the geometric mean of the two affine-axis lengths times the target's pixel scale; a
 // glyph keeps aa at zero, its atlas texel already antialiased, so its quad is the bitmap's rect.
+// An upright quad is cut to its clip rect here, as GPUI's clip_to_mask does (shaders.wgsl:225
+// @a923622): a pixel the fragment stage discards has already been shaded.
 export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 	const viewport = b.ui_params.viewport;
 	const mode = input.iParams0.x;
@@ -90,14 +93,21 @@ export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 	const aa: float32 = mode == 2.0 ? 0.0 : (s > 0.0 ? 1.0 / s : 0.0);
 	const size = input.iOriginSize.zw;
 	const inflate = mode == 5.0 ? vec2f(aa, 0.0) : vec2f(aa);
-	const local = input.corner * (size + 2.0 * inflate) - inflate;
-	const world = vec2f(
-		input.iAffine.x * local.x + input.iAffine.z * local.y + input.iOriginSize.x,
-		input.iAffine.y * local.x + input.iAffine.w * local.y + input.iOriginSize.y,
+	const whole = input.corner * (size + 2.0 * inflate) - inflate;
+	const placed = vec2f(
+		input.iAffine.x * whole.x + input.iAffine.z * whole.y + input.iOriginSize.x,
+		input.iAffine.y * whole.x + input.iAffine.w * whole.y + input.iOriginSize.y,
+	);
+	const box = input.iClipRect;
+	const turnedClip = b.ui_params.clipU.w > b.ui_params.clipU.z;
+	const upright = input.iAffine.y == 0.0 && input.iAffine.z == 0.0;
+	const world = upright && !turnedClip ? clamp(placed, box.xy, box.zw) : placed;
+	const local = vec2f(
+		world.x == placed.x ? whole.x : (world.x - input.iOriginSize.x) / input.iAffine.x,
+		world.y == placed.y ? whole.y : (world.y - input.iOriginSize.y) / input.iAffine.w,
 	);
 	const moved = world + b.ui_params.shift.xy;
-	const box = input.iClipRect;
-	const clipDistance = b.ui_params.clipU.w > b.ui_params.clipU.z
+	const clipDistance = turnedClip
 		? clipEdgeDistance(world, b.ui_params.clipU, b.ui_params.clipV)
 		: vec4f(world.x - box.x, box.z - world.x, world.y - box.y, box.w - world.y);
 	const clipRadii = b.ui_params.clipRadii;
