@@ -121,6 +121,11 @@ void oglDeleteSampler(uint32_t sampler);
 
 uint32_t oglCompileShader(int32_t stage, const char *source);
 uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader);
+// Compiles and links without waiting for either, for a context with KHR_parallel_shader_compile:
+// oglProgramReady asks whether the driver is done, and oglProgramLinked waits for the answer.
+uint32_t oglStartProgram(const char *vertexSource, const char *fragmentSource);
+int32_t oglProgramReady(uint32_t program);
+int32_t oglProgramLinked(uint32_t program);
 // WebGL2 alone: a program whose vertex stage writes `varyings`, names a space apart, one after the other.
 // oglCapturePoints runs it over the points from `first` on into `bytes` of a buffer, and draws nothing.
 uint32_t oglLinkFeedbackProgram(uint32_t vertexShader, uint32_t fragmentShader, const char *varyings);

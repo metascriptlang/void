@@ -351,6 +351,9 @@ const GL_UNPACK_ROW_LENGTH = 0x0CF2;
 const GL_UNPACK_IMAGE_HEIGHT = 0x806E;
 const GL_COMPILE_STATUS = 0x8B81;
 const GL_LINK_STATUS = 0x8B82;
+const GL_COMPLETION_STATUS_KHR = 0x91B1;
+const GL_VERTEX_SHADER = 0x8B31;
+const GL_FRAGMENT_SHADER = 0x8B30;
 const GL_QUERY_RESULT = 0x8866;
 const GL_QUERY_RESULT_AVAILABLE = 0x8867;
 const GL_CURRENT_PROGRAM = 0x8B8D;
@@ -1052,6 +1055,30 @@ export function oglLinkProgram(
 		return 0;
 	}
 	return register(objects, program);
+}
+
+function startStage(program: Js, stage: int32, source: string): void {
+	const shader = context.createShader(stage);
+	context.shaderSource(shader, source);
+	context.compileShader(shader);
+	context.attachShader(program, shader);
+	context.deleteShader(shader);
+}
+
+export function oglStartProgram(vertexSource: string, fragmentSource: string): uint32 {
+	const program = context.createProgram();
+	startStage(program, GL_VERTEX_SHADER, vertexSource);
+	startStage(program, GL_FRAGMENT_SHADER, fragmentSource);
+	context.linkProgram(program);
+	return register(objects, program);
+}
+
+export function oglProgramReady(program: uint32): int32 {
+	return context.getProgramParameter(handle(program), GL_COMPLETION_STATUS_KHR) ? 1 : 0;
+}
+
+export function oglProgramLinked(program: uint32): int32 {
+	return context.getProgramParameter(handle(program), GL_LINK_STATUS) ? 1 : 0;
 }
 
 export function oglLinkComputeProgram(computeShader: uint32): uint32 {

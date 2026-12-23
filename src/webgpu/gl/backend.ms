@@ -193,6 +193,7 @@ import {
 	oglInvalidateAttachment,
 	oglLinkComputeProgram,
 	oglLinkProgram,
+	oglProgramLinked,
 	oglLoad,
 	oglLoadMissing,
 	oglLog,
@@ -210,6 +211,7 @@ import {
 	oglReadTexelsToBufferUncached,
 	oglSamplerParameterf,
 	oglSamplerParameteri,
+	oglStartProgram,
 	oglScissor,
 	oglStencilFunc,
 	oglStencilFuncSeparate,
@@ -234,6 +236,7 @@ import {
 	oglVertexAttribPointer,
 	oglViewport,
 } from "./glCalls";
+import { askStarted, forgetStarted, keepStarted, startedWaits, takeStarted } from "./startedPrograms";
 when (android) {
 	import { keepProgram, keptProgram, keptProgramPath } from "./keptPrograms";
 }
@@ -779,6 +782,7 @@ let computeSupported = false;
 let debugSupported = false;
 let timerSupported = false;
 let exactSamples = false;
+let compilesInParallel = false;
 let maxStorageBindings: int32 = 0;
 let vertexStorageBlocks: int32 = 0;
 let fragmentStorageBlocks: int32 = 0;
@@ -1302,6 +1306,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	debugSupported = (capabilities & OGL_CAPABILITY_DEBUG) != 0 && version >= DEBUG_CONTEXT_VERSION;
 	timerSupported = (capabilities & OGL_CAPABILITY_TIMER) != 0 && oglQueryCounterBits() > 0;
 	exactSamples = (capabilities & OGL_CAPABILITY_EXACT_SAMPLES) != 0;
+	compilesInParallel = extensionOn("KHR_parallel_shader_compile") || extensionOn("ARB_parallel_shader_compile");
 	if (computeSupported) {
 		maxStorageBindings = oglGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
 		maxImageUnits = oglGetInteger(GL_MAX_IMAGE_UNITS);
@@ -1360,6 +1365,7 @@ export function shutdown(): void {
 	framebuffer = 0;
 	readFramebuffer = 0;
 	vertexArray = 0;
+	forgetStarted();
 	oglUnload();
 }
 
@@ -1810,10 +1816,14 @@ export function destroySampler(sampler: GPUSampler): void {
 	vacate(samplers, sampler.id);
 }
 
-function compileStage(stage: int32, code: string, entryPoint: string, label: string | null): uint32 {
+function checkEntryPoint(entryPoint: string, label: string | null): void {
 	if (entryPoint != "" && entryPoint != "main") {
 		stop(`GLSL enters at main, not '${entryPoint}', in ${labelOf(label)}`);
 	}
+}
+
+function compileStage(stage: int32, code: string, entryPoint: string, label: string | null): uint32 {
+	checkEntryPoint(entryPoint, label);
 	const shader = oglCompileShader(stage, code);
 	if (shader == 0) {
 		const log: string = oglLog() as string;
@@ -1899,19 +1909,51 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		readDeferredGlError();
 		slot.program = keptProgram(path);
 		if (slot.program == 0) {
+			if (compilesInParallel && !slot.compute) { startProgram(id, slot, descriptor); return; }
 			link(slot, descriptor);
 			keepProgram(folder, path, slot.program);
 		}
 	} else {
+		if (compilesInParallel && !slot.compute) { startProgram(id, slot, descriptor); return; }
 		link(slot, descriptor);
 	}
+	resolveProgram(slot, descriptor);
+	put(shaders, id, slot);
+}
+
+// Where the driver compiles on threads of its own, what a render module holds is started and the
+// module finished when a pipeline is made of it (PlayCanvas webgl-shader.js:316-466 @e8346e7).
+function startProgram(id: uint32, slot: ShaderSlot, descriptor: GPUShaderModuleDescriptor): void {
+	checkEntryPoint(descriptor.vertexEntryPoint, descriptor.label);
+	checkEntryPoint(descriptor.fragmentEntryPoint, descriptor.label);
+	let started = slot;
+	started.program = oglStartProgram(descriptor.vertexCode, descriptor.fragmentCode);
+	keepStarted(id, started.program, descriptor);
+	put(shaders, id, started);
+}
+
+function finishProgram(id: uint32): void {
+	const descriptor = takeStarted(id);
+	if (descriptor === null) { return; }
+	const s = slotOf(id);
+	if (oglProgramLinked(shaders[s].program) == 0) {
+		oglDeleteProgram(shaders[s].program);
+		link(shaders[s], descriptor);
+	}
+	when (android) {
+		const folder = "glPrograms";
+		keepProgram(folder, keptProgramPath(folder, [descriptor.vertexCode, descriptor.fragmentCode, descriptor.computeCode]), shaders[s].program);
+	}
+	resolveProgram(shaders[s], descriptor);
+}
+
+function resolveProgram(ref slot: ShaderSlot, descriptor: GPUShaderModuleDescriptor): void {
 	resolveUniforms(slot, descriptor);
 	resolveTextureUnits(slot, descriptor);
 	slot.rows = oglUniformLocation(slot.program, GL_TARGET_ROWS);
 	slot.rowsHeight = -1;
 	nameObject(GL_PROGRAM, slot.program, descriptor.label);
 	deferGlErrorCheck("createShaderModule", descriptor.label);
-	put(shaders, id, slot);
 }
 
 function link(ref slot: ShaderSlot, descriptor: GPUShaderModuleDescriptor): void {
@@ -2000,6 +2042,7 @@ function resolveTextureUnits(ref slot: ShaderSlot, descriptor: GPUShaderModuleDe
 
 export function destroyShaderModule(module: GPUShaderModule): void {
 	const index = shaderRecords.slotIndex(module.id);
+	const _unfinished = takeStarted(module.id);
 	cacheInvalidateProgram(shaders[index].program);
 	oglDeleteProgram(shaders[index].program);
 	vacate(shaders, module.id);
@@ -2013,16 +2056,19 @@ function attributeNameOf(shader: int32, location: int32): string | null {
 	return null;
 }
 
-// Pipelines are made at createRenderPipeline here, so no draw waits for one.
-export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int32 { return 0; }
+// Only the program takes time here, and createShaderModule started it.
+export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
+	return askStarted(descriptor.vertex.module.id);
+}
 
 export function startAskedPipelines(): void {}
 
-export function renderPipelineWaits(_ticket: int32): boolean { return false; }
+export function renderPipelineWaits(ticket: int32): boolean { return startedWaits(ticket); }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
 	checkedRenderModule(shaders[s].compute);
+	finishProgram(descriptor.vertex.module.id);
 	let slot: PipelineSlot = { shader: descriptor.vertex.module.id };
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) { slot.blends[i] = defaultBlend(); }
 	describeAttributes(s, descriptor, slot);

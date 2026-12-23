@@ -87,6 +87,8 @@ typedef int GLint;
 #define GL_TEXTURE_CUBE_MAP_POSITIVE_X 0x8515
 #define GL_COMPILE_STATUS 0x8B81
 #define GL_LINK_STATUS 0x8B82
+#define GL_VERTEX_SHADER 0x8B31
+#define GL_FRAGMENT_SHADER 0x8B30
 #define GL_INFO_LOG_LENGTH 0x8B84
 
 #define OGL_FUNCS \
@@ -293,6 +295,9 @@ void oglUnload(void) {
 #endif
 #ifndef GL_UNSIGNED_BYTE
 #define GL_UNSIGNED_BYTE 0x1401
+#endif
+#ifndef GL_COMPLETION_STATUS_KHR
+#define GL_COMPLETION_STATUS_KHR 0x91B1
 #endif
 #ifndef GL_NUM_EXTENSIONS
 #define GL_NUM_EXTENSIONS 0x821D
@@ -579,6 +584,34 @@ static uint32_t linkStages(GLuint program, uint32_t vertexShader, uint32_t fragm
 		return 0;
 	}
 	return program;
+}
+
+static void startStage(GLuint program, GLenum stage, const char *source) {
+	GLuint shader = glCreateShader(stage);
+	glShaderSource(shader, 1, &source, NULL);
+	glCompileShader(shader);
+	glAttachShader(program, shader);
+	glDeleteShader(shader);
+}
+
+uint32_t oglStartProgram(const char *vertexSource, const char *fragmentSource) {
+	GLuint program = glCreateProgram();
+	startStage(program, GL_VERTEX_SHADER, vertexSource);
+	startStage(program, GL_FRAGMENT_SHADER, fragmentSource);
+	glLinkProgram(program);
+	return program;
+}
+
+int32_t oglProgramReady(uint32_t program) {
+	GLint ready = GL_TRUE;
+	glGetProgramiv(program, GL_COMPLETION_STATUS_KHR, &ready);
+	return ready != 0;
+}
+
+int32_t oglProgramLinked(uint32_t program) {
+	GLint status = 0;
+	glGetProgramiv(program, GL_LINK_STATUS, &status);
+	return status != 0;
 }
 
 uint32_t oglLinkProgram(uint32_t vertexShader, uint32_t fragmentShader) {
