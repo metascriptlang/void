@@ -130,9 +130,9 @@ export const BACKEND = "vulkan";
 export function beginUse(): void {}
 export function endUse(): void {}
 
-let r: resources.VulkanResources = resources.closedResources();
-let p: pipelines.VulkanPipelines = pipelines.openPipelines();
-let cache: pass.RenderPassCache = pass.newRenderPassCache();
+let natives: resources.VulkanResources = resources.closedResources();
+let programs: pipelines.VulkanPipelines = pipelines.openPipelines();
+let renderPasses: pass.RenderPassCache = pass.newRenderPassCache();
 let ring: FrameRing = newFrameRing(0);
 let kept: KeptPipelines = noKeptPipelines();
 
@@ -172,21 +172,29 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	}
 	commanded(vulkanDeviceReady());
 	deviceName = vulkanAdapterName() as string;
-	r = resources.openResources();
-	p = pipelines.openPipelines();
-	cache = pass.newRenderPassCache();
-	const opened = openKeptPipelines(keptPipelinesPath());
-	if (!opened.ok) { stopOnResource("the pipeline cache", opened.error); }
-	kept = opened.value;
+	openStores();
+	openPipelineCache();
 	return { id: 1, queue: { id: 1 } };
 }
 
+function openStores(): void {
+	natives = resources.openResources();
+	programs = pipelines.openPipelines();
+	renderPasses = pass.newRenderPassCache();
+}
+
+function openPipelineCache(): void {
+	const opened = openKeptPipelines(keptPipelinesPath());
+	if (!opened.ok) { stopOnResource("the pipeline cache", opened.error); }
+	kept = opened.value;
+}
+
 export function adoptSwapchain(color: uint32, depth: uint32): void {
-	resources.adoptSwapchain(r, color, depth);
+	resources.adoptSwapchain(natives, color, depth);
 }
 
 export function formatRenderable(format: GPUTextureFormat): boolean {
-	const info = formatInfo(format, r.depthStencil, "formatRenderable format");
+	const info = formatInfo(format, natives.depthStencil, "formatRenderable format");
 	const features = vulkanFormatOptimalFeatures(info.native);
 	return (features & (info.depth ? FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT : FORMAT_FEATURE_COLOR_ATTACHMENT)) != 0;
 }
@@ -194,54 +202,70 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 export function shutdown(): void {
 	giveUpPipelines();
 	deviceName = "";
+	closePipelineCache();
+	closePrograms();
+	retireQuerySets();
+	dropFrames();
+	closeStores();
+}
+
+function closePipelineCache(): void {
 	if (kept.grew && kept.path != "") { writeKept(kept.path, takePipelines(kept), vulkanAdapterDriverVersion()); }
 	kept = noKeptPipelines();
-	pipelines.closePipelines(p);
+}
+
+function closePrograms(): void { pipelines.closePipelines(programs); }
+
+function retireQuerySets(): void {
 	for (const pool of queryPools) {
-		if (pool != 0) { resources.retire(r, resources.RetiredKind.QueryPool, pool, resources.NO_ALLOCATION); }
+		if (pool != 0) { resources.retire(natives, resources.RetiredKind.QueryPool, pool, resources.NO_ALLOCATION); }
 	}
 	queryPools = [0];
-	if (cache.work != 0) { resources.retire(r, resources.RetiredKind.QueryPool, cache.work, resources.NO_ALLOCATION); }
-	const closed = resources.closeResources(r);
-	pass.closeRenderPasses(cache);
-	cache = pass.newRenderPassCache();
-	r = resources.closedResources();
-	ring = newFrameRing(0);
+}
+
+function dropFrames(): void { ring = newFrameRing(0); }
+
+function closeStores(): void {
+	if (renderPasses.work != 0) { resources.retire(natives, resources.RetiredKind.QueryPool, renderPasses.work, resources.NO_ALLOCATION); }
+	const closed = resources.closeResources(natives);
+	pass.closeRenderPasses(renderPasses);
+	renderPasses = pass.newRenderPassCache();
+	natives = resources.closedResources();
 	if (!closed.ok) { stopOnResource("destroy", closed.error); }
 }
 
 export function beginWindowFrame(): void {
 	if (ring.serials.length == 0) {
-		const opened = openFrames(r, FRAMES_IN_FLIGHT);
+		const opened = openFrames(natives, FRAMES_IN_FLIGHT);
 		if (!opened.ok) { stopOnResource("the window's frame ring", opened.error); }
 		ring = opened.value;
 	}
-	const begun = beginFrame(r, ring);
+	const begun = beginFrame(natives, ring);
 	if (!begun.ok) { stopOnResource("the window's frame", begun.error); }
 }
 
 export function acquireSemaphore(): uint64 {
-	return frameAcquireSemaphore(r.commandQueue);
+	return frameAcquireSemaphore(natives.commandQueue);
 }
 
 export function imageAcquired(): void {
-	frameAcquired(r.commandQueue);
+	frameAcquired(natives.commandQueue);
 }
 
 // The quarter turn (VkSwapchainCreateInfoKHR.preTransform) of the canvas getCurrentTexture hands out next.
-export function turnCanvas(degrees: int32): void { r.canvasTurn = degrees; }
+export function turnCanvas(degrees: int32): void { natives.canvasTurn = degrees; }
 
 export function endWindowFrame(image: uint64, present: uint64): void {
-	if (image != 0) { resources.presentSwapchain(r, image); }
-	const ended = endFrame(r, ring, present);
+	if (image != 0) { resources.presentSwapchain(natives, image); }
+	const ended = endFrame(natives, ring, present);
 	if (!ended.ok) { stopOnResource("the window's frame", ended.error); }
 }
 
 // Whether the open window frame has work of its own, submitted or still to submit.
-export function windowFrameUsed(): boolean { return frameUsed(r.commandQueue); }
+export function windowFrameUsed(): boolean { return frameUsed(natives.commandQueue); }
 
 // GPU time of the window frames finished since the last call, 0 where the device cannot tell.
-export function takeWindowFrameMs(): float64 { return queueFrameMs(r.commandQueue); }
+export function takeWindowFrameMs(): float64 { return queueFrameMs(natives.commandQueue); }
 
 // Once per frame the host offers, drawn or not, so a still screen counts as quiet too.
 export function keepQuietPipelines(): void {
@@ -256,23 +280,23 @@ export function adapterInfo(): GPUAdapterInfo {
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
-	ran("createBuffer", resources.createBuffer(r, id, descriptor));
+	ran("createBuffer", resources.createBuffer(natives, id, descriptor));
 }
 
 export function destroyBuffer(buffer: GPUBuffer): void {
-	resources.destroyBuffer(r, buffer.id);
+	resources.destroyBuffer(natives, buffer.id);
 }
 
 export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
-	ran("writeBuffer", resources.writeBuffer(r, buffer, offset, data));
+	ran("writeBuffer", resources.writeBuffer(natives, buffer, offset, data));
 }
 
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
-	ran("createTexture", resources.createTexture(r, texture, descriptor));
+	ran("createTexture", resources.createTexture(natives, texture, descriptor));
 }
 
 export function destroyTexture(texture: GPUTexture): void {
-	resources.destroyTexture(r, texture.id);
+	resources.destroyTexture(natives, texture.id);
 }
 
 export function writeTexture<T>(
@@ -281,27 +305,27 @@ export function writeTexture<T>(
 	layout: GPUTexelCopyBufferLayout,
 	size: GPUExtent3D,
 ): void {
-	ran("writeTexture", resources.writeTexture(r, destination, data, layout, size));
+	ran("writeTexture", resources.writeTexture(natives, destination, data, layout, size));
 }
 
 export function createView(view: ViewRecord, descriptor: GPUTextureViewDescriptor): void {
-	ran("createView", resources.createView(r, view, descriptor));
+	ran("createView", resources.createView(natives, view, descriptor));
 }
 
 export function destroyView(view: GPUTextureView): void {
-	resources.destroyView(r, view.id);
+	resources.destroyView(natives, view.id);
 }
 
 export function screenPassBegins(): void {
-	ran("getCurrentTexture", resources.screenPass(r));
+	ran("getCurrentTexture", resources.screenPass(natives));
 }
 
-export function submittedSerial(): uint64 { return r.commandQueue.submitted; }
+export function submittedSerial(): uint64 { return natives.commandQueue.submitted; }
 
 // The command buffers behind the one being recorded, not submitted yet.
-export function closedCommandBuffers(): int32 { return closedBuffers(r.commandQueue); }
+export function closedCommandBuffers(): int32 { return closedBuffers(natives.commandQueue); }
 
-export function emptyPassWorked(): boolean { return cache.workSpent; }
+export function emptyPassWorked(): boolean { return renderPasses.workSpent; }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.resolveView !== null) {
@@ -315,32 +339,32 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	let view: uint64 = 0;
 	screenPassBegins();
 	commanded(vulkanSwapchainTarget(swapchain.renderView, image, view));
-	ran("getCurrentTexture", resources.acquireSwapchain(r, swapchain.width, swapchain.height, image, view));
+	ran("getCurrentTexture", resources.acquireSwapchain(natives, swapchain.width, swapchain.height, image, view));
 }
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	ran("createSampler", resources.createSampler(r, id, descriptor));
+	ran("createSampler", resources.createSampler(natives, id, descriptor));
 }
 
 export function destroySampler(sampler: GPUSampler): void {
-	resources.destroySampler(r, sampler.id);
+	resources.destroySampler(natives, sampler.id);
 }
 
 export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescriptor): void {
-	ran("createShaderModule", pipelines.createShaderModule(p, r, id, descriptor));
+	ran("createShaderModule", pipelines.createShaderModule(programs, natives, id, descriptor));
 }
 
 export function destroyShaderModule(module: GPUShaderModule): void {
-	pipelines.destroyShaderModule(p, r, module.id);
+	pipelines.destroyShaderModule(programs, natives, module.id);
 }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
-	ran("createRenderPipeline", pipelines.createRenderPipeline(p, r, cache, id, descriptor));
+	ran("createRenderPipeline", pipelines.createRenderPipeline(programs, natives, renderPasses, id, descriptor));
 	pipelineMade(kept);
 }
 
 export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
-	const words = pipelines.pipelineWords(p, r, cache, descriptor);
+	const words = pipelines.pipelineWords(programs, natives, renderPasses, descriptor);
 	if (!words.ok) { stopOnResource("askRenderPipeline", words.error); }
 	return askPipeline(words.value);
 }
@@ -350,15 +374,15 @@ export function startAskedPipelines(): void { startWarming(); }
 export function renderPipelineWaits(ticket: int32): boolean { return pipelineWaits(ticket); }
 
 export function destroyRenderPipeline(pipeline: GPURenderPipeline): void {
-	pipelines.destroyPipeline(p, r, pipeline.id);
+	pipelines.destroyPipeline(programs, natives, pipeline.id);
 }
 
 export function createBindGroup(id: uint32, descriptor: GPUBindGroupDescriptor): void {
-	ran("createBindGroup", pipelines.createBindGroup(p, r, id, descriptor));
+	ran("createBindGroup", pipelines.createBindGroup(programs, natives, id, descriptor));
 }
 
 export function destroyBindGroup(bindGroup: GPUBindGroup): void {
-	pipelines.destroyBindGroup(p, r, bindGroup.id);
+	pipelines.destroyBindGroup(programs, natives, bindGroup.id);
 }
 
 export function createCommandEncoder(): GPUCommandEncoder { return { id: 1 }; }
@@ -368,10 +392,10 @@ export function finish(encoder: GPUCommandEncoder): GPUCommandBuffer {
 }
 
 export function submit(commandBuffer: GPUCommandBuffer): void {
-	const submitted = resources.callerSubmit(r);
+	const submitted = resources.callerSubmit(natives);
 	if (!submitted.ok) { stopOnResource("submit", submitted.error); }
-	resources.frameSubmitted(r, submitted.value);
-	const collected = resources.collect(r);
+	resources.frameSubmitted(natives, submitted.value);
+	const collected = resources.collect(natives);
 	if (!collected.ok) { stopOnResource("submit", collected.error); }
 }
 
@@ -391,41 +415,41 @@ function endTimestamps(): void {
 
 export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
 	beginTimestamps(descriptor.timestampWrites);
-	ran("beginRenderPass", pass.beginRenderPass(r, cache, descriptor, extent));
-	pipelines.beginBindings(p, false);
+	ran("beginRenderPass", pass.beginRenderPass(natives, renderPasses, descriptor, extent));
+	pipelines.beginBindings(programs, false);
 	return { id: 1 };
 }
 
 export function endPass(): void {
-	pass.endRenderPass(cache, p.bound.drew);
-	ran("endPass", resources.flushAhead(r));
+	pass.endRenderPass(renderPasses, programs.bound.drew);
+	ran("endPass", resources.flushAhead(natives));
 	endTimestamps();
-	resources.settle(r);
-	ran("endPass", resources.passEnded(r));
+	resources.settle(natives);
+	ran("endPass", resources.passEnded(natives));
 }
 
 export function setPipeline(pipeline: GPURenderPipeline): void {
-	pipelines.setPipeline(p, pipeline.id);
+	pipelines.setPipeline(programs, pipeline.id);
 }
 
 export function setVertexBuffer(slot: int32, buffer: GPUBuffer, offset: int64): void {
-	pipelines.setVertexBuffer(r, slot, buffer, offset);
+	pipelines.setVertexBuffer(natives, slot, buffer, offset);
 }
 
 export function setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat, offset: int64): void {
-	pipelines.setIndexBuffer(r, buffer, format, offset);
+	pipelines.setIndexBuffer(natives, buffer, format, offset);
 }
 
 export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
-	pipelines.setBindGroup(p, index);
+	pipelines.setBindGroup(programs, index);
 }
 
 export function setScissorRect(x: int32, y: int32, width: int32, height: int32): void {
-	pipelines.setScissorRect(r.passTurn, x, y, width, height);
+	pipelines.setScissorRect(natives.passTurn, x, y, width, height);
 }
 
 export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
-	pipelines.setViewport(r.passTurn, x, y, width, height, minDepth, maxDepth);
+	pipelines.setViewport(natives.passTurn, x, y, width, height, minDepth, maxDepth);
 }
 
 export function setBlendConstant(color: GPUColor): void {
@@ -437,79 +461,79 @@ export function setStencilReference(reference: uint32): void {
 }
 
 export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
-	pipelines.draw(p, r, vertexCount, instanceCount, firstVertex, firstInstance);
+	pipelines.draw(programs, natives, vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
 export function drawIndexed(indexCount: int32, instanceCount: int32, firstIndex: int32, baseVertex: int32, firstInstance: int32): void {
-	pipelines.drawIndexed(p, r, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+	pipelines.drawIndexed(programs, natives, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
 }
 
 export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawCount: int32): void {
-	pipelines.multiDrawIndexedIndirect(p, r, buffer, offset, drawCount);
+	pipelines.multiDrawIndexedIndirect(programs, natives, buffer, offset, drawCount);
 }
 
 export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, destination: GPUBuffer, destinationOffset: int64, size: int64): void {
-	ran("copyBufferToBuffer", resources.copyBufferToBuffer(r, source, sourceOffset, destination, destinationOffset, size));
+	ran("copyBufferToBuffer", resources.copyBufferToBuffer(natives, source, sourceOffset, destination, destinationOffset, size));
 }
 
 export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
-	ran("copyTextureToBuffer", resources.copyTextureToBuffer(r, source, destination, size));
+	ran("copyTextureToBuffer", resources.copyTextureToBuffer(natives, source, destination, size));
 }
 
 export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
-	ran("copyBufferToTexture", resources.copyBufferToTexture(r, source, destination, size));
+	ran("copyBufferToTexture", resources.copyBufferToTexture(natives, source, destination, size));
 }
 
 export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
-	ran("copyTextureToTexture", resources.copyTextureToTexture(r, source, destination, size));
+	ran("copyTextureToTexture", resources.copyTextureToTexture(natives, source, destination, size));
 }
 
 export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
-	ran("mapAsync", resources.mapAsync(r, buffer));
+	ran("mapAsync", resources.mapAsync(natives, buffer));
 }
 
 export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64): Vec<uint8> {
-	const read = resources.readMapped(r, buffer, offset, length);
+	const read = resources.readMapped(natives, buffer, offset, length);
 	if (!read.ok) { stopOnResource("getMappedRange", read.error); }
 	return read.value;
 }
 
 export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
-	ran("writeMappedRange", resources.writeMapped(r, buffer, offset, data));
+	ran("writeMappedRange", resources.writeMapped(natives, buffer, offset, data));
 }
 
 export function createComputePipeline(id: uint32, descriptor: GPUComputePipelineDescriptor): void {
-	ran("createComputePipeline", pipelines.createComputePipeline(p, id, descriptor));
+	ran("createComputePipeline", pipelines.createComputePipeline(programs, id, descriptor));
 	pipelineMade(kept);
 }
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
-	resources.settle(r);
-	commanded(computeBuffer(r.commandQueue));
+	resources.settle(natives);
+	commanded(computeBuffer(natives.commandQueue));
 	beginTimestamps(descriptor.timestampWrites);
-	pipelines.beginBindings(p, true);
+	pipelines.beginBindings(programs, true);
 	return { id: 1 };
 }
 
 export function setComputePipeline(pipeline: GPUComputePipeline): void {
-	pipelines.setPipeline(p, pipeline.id);
+	pipelines.setPipeline(programs, pipeline.id);
 }
 
 export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
-	pipelines.setBindGroup(p, index);
+	pipelines.setBindGroup(programs, index);
 }
 
 export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
-	ran("dispatchWorkgroups", pipelines.dispatchWorkgroups(p, r, x, y, z));
+	ran("dispatchWorkgroups", pipelines.dispatchWorkgroups(programs, natives, x, y, z));
 }
 
 export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): void {
-	ran("dispatchWorkgroupsIndirect", pipelines.dispatchWorkgroupsIndirect(p, r, buffer, offset));
+	ran("dispatchWorkgroupsIndirect", pipelines.dispatchWorkgroupsIndirect(programs, natives, buffer, offset));
 }
 
 export function endComputePass(): void {
 	endTimestamps();
-	resources.settle(r);
+	resources.settle(natives);
 }
 
 function capped(limit: int32, ceiling: int64): int32 {
@@ -545,7 +569,7 @@ export function limits(): GPUSupportedLimits {
 }
 
 function formatFeatures(format: GPUTextureFormat): uint32 {
-	return vulkanFormatOptimalFeatures(formatInfo(format, r.depthStencil, "features format").native);
+	return vulkanFormatOptimalFeatures(formatInfo(format, natives.depthStencil, "features format").native);
 }
 
 export function features(): GPUSupportedFeatures {
@@ -582,12 +606,12 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 }
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
-	resources.retire(r, resources.RetiredKind.QueryPool, queryPools[slotOf(querySet.id)], resources.NO_ALLOCATION);
+	resources.retire(natives, resources.RetiredKind.QueryPool, queryPools[slotOf(querySet.id)], resources.NO_ALLOCATION);
 	vacate(queryPools, querySet.id);
 }
 
 export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
-	ran("resolveQuerySet", resources.copyQueryResults(r, queryPools[slotOf(querySet.id)], firstQuery, queryCount, destination, destinationOffset));
+	ran("resolveQuerySet", resources.copyQueryResults(natives, queryPools[slotOf(querySet.id)], firstQuery, queryCount, destination, destinationOffset));
 }
 
 export function timestampPeriod(): float32 {
