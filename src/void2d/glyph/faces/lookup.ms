@@ -90,7 +90,7 @@ export function findGlyph(face: GlyphFace, codepoint: int32): int32 {
 		}
 	}
 	const hit = face.glyphIndices.get(codepoint);
-	if (hit !== null) {
+	if (hit != null) {
 		return hit;
 	}
 	const glyph = findGlyphIndex(face.info, codepoint);
@@ -118,7 +118,7 @@ export function advanceUnits(face: GlyphFace, glyph: int32): int32 {
 		}
 	}
 	const hit = face.advanceUnits.get(glyph);
-	if (hit !== null) {
+	if (hit != null) {
 		return hit;
 	}
 	const advance = getGlyphHMetrics(face.info, glyph).advance;
@@ -198,7 +198,7 @@ export function void2dGlyphKern(
 	const key: uint64 =
 		(((left as uint32) as uint64) << 32) | ((right as uint32) as uint64);
 	const hit = f.kernUnits.get(key);
-	if (hit !== null) {
+	if (hit != null) {
 		return (hit as float32) * void2dGlyphScale(face, sizePx);
 	}
 	const units =
@@ -251,9 +251,7 @@ export function void2dGlyphFaceMetrics(
 	out: Span<float32>,
 ): void {
 	needSlots("void2dGlyphFaceMetrics", out.length as int64, 3);
-	out[0] = 0.0;
-	out[1] = 0.0;
-	out[2] = 0.0;
+	out[0 .. 3].fill(0.0);
 	if (!validFace(face)) {
 		return;
 	}

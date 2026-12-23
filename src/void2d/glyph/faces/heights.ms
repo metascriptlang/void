@@ -1,4 +1,4 @@
-import { getGlyphBox, i16At, u16At, u32At } from "../../trueType";
+import { GlyphBox, getGlyphBox, i16At, u16At, u32At } from "../../trueType";
 import { asInt32, hasTag, truncInt } from "../../trueType/fontInfo";
 import { FaceHeights, GlyphFace, faceAt } from "../state";
 import { needSlots } from "../spans";
@@ -20,10 +20,10 @@ struct TableSlice {
 	length: int32;
 }
 
-function findTableSlice(face: GlyphFace, tag: string): TableSlice {
+function tableSlice(this face: GlyphFace, tag: string): TableSlice | null {
 	when (emcc || js) {
 		if (face.browser) {
-			return { offset: -1, length: 0 };
+			return null;
 		}
 	}
 	const data = face.info.data;
@@ -39,24 +39,18 @@ function findTableSlice(face: GlyphFace, tag: string): TableSlice {
 			length: asInt32(data.u32At(record + 12)),
 		};
 	}
-	return { offset: -1, length: 0 };
+	return null;
 }
 
-struct Ink {
-	present: boolean;
-	x0: int32;
-	y0: int32;
-	x1: int32;
-	y1: int32;
-}
-
-function glyphInk(face: GlyphFace, glyph: int32): Ink {
+function glyphInk(face: GlyphFace, glyph: int32): GlyphBox | null {
 	when (js || (c && (macos || ios || emcc))) {
 		const platform = face.platform;
 		if (platform != null) {
 			const box = platformUnitsBox(platform, glyph);
+			if (!(box[2] > box[0]) || !(box[3] > box[1])) {
+				return null;
+			}
 			return {
-				present: box[2] > box[0] && box[3] > box[1],
 				x0: truncInt(Math.floor(box[0] as float64)),
 				y0: truncInt(Math.floor(box[1] as float64)),
 				x1: truncInt(Math.ceil(box[2] as float64)),
@@ -64,11 +58,7 @@ function glyphInk(face: GlyphFace, glyph: int32): Ink {
 			};
 		}
 	}
-	const box = getGlyphBox(face.info, glyph);
-	if (box == null) {
-		return { present: false, x0: 0, y0: 0, x1: 0, y1: 0 };
-	}
-	return { present: true, x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 };
+	return getGlyphBox(face.info, glyph);
 }
 
 function glyphHeight(face: GlyphFace, codepoint: int32): float32 {
@@ -77,10 +67,7 @@ function glyphHeight(face: GlyphFace, codepoint: int32): float32 {
 		return 0.0;
 	}
 	const ink = glyphInk(face, glyph);
-	if (!ink.present) {
-		return 0.0;
-	}
-	return (ink.y1 - ink.y0) as float32;
+	return ink == null ? 0.0 : ((ink.y1 - ink.y0) as float32);
 }
 
 struct AsciiExtent {
@@ -97,18 +84,11 @@ function asciiExtent(face: GlyphFace): AsciiExtent {
 		if (glyph == 0) {
 			continue;
 		}
-		const advance = advanceUnits(face, glyph);
-		if (advance > widest) {
-			widest = advance;
-		}
+		widest = Math.max(widest, advanceUnits(face, glyph));
 		const ink = glyphInk(face, glyph);
-		if (ink.present) {
-			if (ink.y1 > top) {
-				top = ink.y1;
-			}
-			if (ink.y0 < bottom) {
-				bottom = ink.y0;
-			}
+		if (ink != null) {
+			top = Math.max(top, ink.y1);
+			bottom = Math.min(bottom, ink.y0);
 		}
 	}
 	return { height: (top - bottom) as float32, cellWidth: widest as float32 };
@@ -121,7 +101,7 @@ function ideographWidth(face: GlyphFace): float32 {
 	}
 	const advance = advanceUnits(face, glyph);
 	const ink = glyphInk(face, glyph);
-	if (ink.present && ink.x1 - ink.x0 > advance) {
+	if (ink != null && ink.x1 - ink.x0 > advance) {
 		return 0.0;
 	}
 	return advance as float32;
@@ -130,11 +110,11 @@ function ideographWidth(face: GlyphFace): float32 {
 function measureHeights(face: GlyphFace): FaceHeights {
 	const vertical = faceVMetrics(face);
 	const ascent = vertical.ascent;
-	const os2 = findTableSlice(face, "OS/2");
+	const os2 = face.tableSlice("OS/2");
 	const data = face.info.data;
 	let ex: float32 = 0.0;
 	let cap: float32 = 0.0;
-	if (os2.offset >= 0 && data.u16At(os2.offset) >= 2 && os2.length >= 90) {
+	if (os2 != null && data.u16At(os2.offset) >= 2 && os2.length >= 90) {
 		ex = data.i16At(os2.offset + 86) as float32;
 		cap = data.i16At(os2.offset + 88) as float32;
 	} else {
@@ -153,13 +133,57 @@ function measureHeights(face: GlyphFace): FaceHeights {
 	const icEstimate: float32 =
 		ic > 0.0 ? ic : asciiHeight < twoCells ? asciiHeight : twoCells;
 	return {
-		cap: cap,
-		ex: ex,
-		ic: ic,
-		capEstimate: capEstimate,
-		exEstimate: exEstimate,
-		icEstimate: icEstimate,
+		cap,
+		ex,
+		ic,
+		capEstimate,
+		exEstimate,
+		icEstimate,
 		lineHeight: vertical.lineUnits() as float32,
+	};
+}
+
+struct Bar {
+	top: float32;
+	thickness: float32;
+}
+
+function underlineOf(face: GlyphFace): Bar {
+	const estimate: float32 = 0.15 * face.heights.exEstimate;
+	const post = face.tableSlice("post");
+	if (post == null || post.length < 12) {
+		return { top: -estimate, thickness: estimate };
+	}
+	const data = face.info.data;
+	const position = data.i16At(post.offset + 8);
+	const size = data.i16At(post.offset + 10);
+	const thickness: float32 = size > 0 ? (size as float32) : estimate;
+	return {
+		top: size != 0 || position != 0 ? (position as float32) : -thickness,
+		thickness,
+	};
+}
+
+function strikeOf(face: GlyphFace, underline: Bar): Bar {
+	const exHeight: float32 = face.heights.exEstimate;
+	const os2 = face.tableSlice("OS/2");
+	if (os2 == null || os2.length < 30) {
+		return {
+			top: (exHeight + underline.thickness) * 0.5,
+			thickness: underline.thickness,
+		};
+	}
+	const data = face.info.data;
+	const size = data.i16At(os2.offset + 26);
+	const position = data.i16At(os2.offset + 28);
+	const thickness: float32 =
+		size > 0 ? (size as float32) : underline.thickness;
+	return {
+		top:
+			size != 0 || position != 0
+				? (position as float32)
+				: (exHeight + thickness) * 0.5,
+		thickness,
 	};
 }
 
@@ -168,36 +192,18 @@ function measureFace(face: GlyphFace): void {
 		return;
 	}
 	face.heights = measureHeights(face);
-	const post = findTableSlice(face, "post");
-	const os2 = findTableSlice(face, "OS/2");
-	const data = face.info.data;
-	const hasPost = post.offset >= 0 && post.length >= 12;
-	const hasOs2 = os2.offset >= 0 && os2.length >= 30;
-	const exHeight: float32 = face.heights.exEstimate;
-	const underlinePosition = hasPost ? data.i16At(post.offset + 8) : 0;
-	const underlineSize = hasPost ? data.i16At(post.offset + 10) : 0;
-	face.underlineThickness =
-		underlineSize > 0 ? (underlineSize as float32) : 0.15 * exHeight;
-	face.underlineTop =
-		hasPost && (underlineSize != 0 || underlinePosition != 0)
-			? (underlinePosition as float32)
-			: -face.underlineThickness;
-	const strikeSize = hasOs2 ? data.i16At(os2.offset + 26) : 0;
-	const strikePosition = hasOs2 ? data.i16At(os2.offset + 28) : 0;
-	face.strikeThickness =
-		strikeSize > 0 ? (strikeSize as float32) : face.underlineThickness;
-	face.strikeTop =
-		hasOs2 && (strikeSize != 0 || strikePosition != 0)
-			? (strikePosition as float32)
-			: (exHeight + face.strikeThickness) * 0.5;
+	const underline = underlineOf(face);
+	const strike = strikeOf(face, underline);
+	face.underlineTop = underline.top;
+	face.underlineThickness = underline.thickness;
+	face.strikeTop = strike.top;
+	face.strikeThickness = strike.thickness;
 	face.measured = true;
 }
 
 export function void2dGlyphFaceHeights(face: int32, out: Span<float32>): void {
 	needSlots("void2dGlyphFaceHeights", out.length as int64, 7);
-	for (let i: int32 = 0; i < 7; i++) {
-		out[i] = 0.0;
-	}
+	out[0 .. 7].fill(0.0);
 	if (!validFace(face)) {
 		return;
 	}
@@ -220,10 +226,7 @@ export function void2dGlyphDecoration(
 	out: Span<float32>,
 ): void {
 	needSlots("void2dGlyphDecoration", out.length as int64, 4);
-	out[0] = 0.0;
-	out[1] = 0.0;
-	out[2] = 0.0;
-	out[3] = 0.0;
+	out[0 .. 4].fill(0.0);
 	if (!validFace(face)) {
 		return;
 	}

@@ -26,10 +26,7 @@ export function void2dGlyphBox(
 	out: Span<int32>,
 ): void {
 	needSlots("void2dGlyphBox", out.length as int64, 4);
-	out[0] = 0;
-	out[1] = 0;
-	out[2] = 0;
-	out[3] = 0;
+	out[0 .. 4].fill(0);
 	if (!validFace(face)) {
 		return;
 	}
@@ -72,8 +69,8 @@ export function void2dGlyphBox(
 	);
 }
 
-// CoreText and the browser antialias up to a pixel past the ink box they report (GPUI's raster_bounds,
-// gpui_platform_apple/src/text_system.rs:649).
+// CoreText and the browser antialias up to a pixel past the ink box they report (GPUI's
+// raster_bounds, gpui_platform_apple/src/text_system.rs:649).
 const PLATFORM_TILE_MARGIN: int32 = 1;
 
 export function void2dGlyphTileBox(
