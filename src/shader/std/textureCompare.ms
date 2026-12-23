@@ -42,9 +42,7 @@ export function textureSampleCompare(
 	uv: Vec2f,
 	reference: float32,
 ): float32 {
-	const size: Vec2i = { x: texture.width, y: texture.height };
-	const compared = comparedTexels(sampler, reference, texture.texels, 0, size);
-	return textureSample(compared, plainSampler(sampler), uv).x;
+	return textureSampleCompare(texture, sampler, uv, reference, { x: 0, y: 0 });
 }
 
 export function textureSampleCompare(
@@ -54,11 +52,7 @@ export function textureSampleCompare(
 	layer: int32,
 	reference: float32,
 ): float32 {
-	checkedLayer("textureSampleCompare", layer, texture.layers);
-	const size: Vec2i = { x: texture.width, y: texture.height };
-	const compared = comparedTexels(sampler, reference, texture.texels,
-		layer * texture.width * texture.height, size);
-	return textureSample(compared, plainSampler(sampler), uv).x;
+	return textureSampleCompare(texture, sampler, uv, layer, reference, { x: 0, y: 0 });
 }
 
 export function textureSampleCompare(

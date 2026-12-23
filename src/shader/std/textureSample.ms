@@ -179,8 +179,7 @@ export function textureSampleLevel(
 	uv: Vec2f,
 	level: int32,
 ): float32 {
-	const size: Vec2i = { x: texture.width, y: texture.height };
-	return textureSample(depthColor(texture.texels, 0, size), sampler, uv).x;
+	return textureSampleLevel(texture, sampler, uv, level, { x: 0, y: 0 });
 }
 
 export function textureSampleLevel(
@@ -190,10 +189,7 @@ export function textureSampleLevel(
 	layer: int32,
 	level: int32,
 ): float32 {
-	checkedLayer("textureSampleLevel", layer, texture.layers);
-	const size: Vec2i = { x: texture.width, y: texture.height };
-	const colors = depthColor(texture.texels, layer * texture.width * texture.height, size);
-	return textureSample(colors, sampler, uv).x;
+	return textureSampleLevel(texture, sampler, uv, layer, level, { x: 0, y: 0 });
 }
 
 export function textureSampleLevel(
