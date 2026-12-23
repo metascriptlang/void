@@ -28,17 +28,18 @@ function uploadPage(ref r: Resources, capacity: uint64): Result<UploadPage, Nati
 
 export function upload(ref r: Resources, frame: int32, bytes: uint64, alignment: uint64): Result<Staged, NativeError> {
 	const size = alignUp(bytes, UPLOAD_ALIGNMENT);
-	const pages = r.uploads[frame].pages;
-	for (let i: int32 = 0; i < pages.length; i++) {
-		const offset = alignUp(pages[i].offset, alignment);
-		if (offset + size <= pages[i].capacity) {
+	const count = r.uploads[frame].pages.length as int32;
+	for (let i: int32 = 0; i < count; i++) {
+		const page = r.uploads[frame].pages[i];
+		const offset = alignUp(page.offset, alignment);
+		if (offset + size <= page.capacity) {
 			r.uploads[frame].pages[i].offset = offset + size;
-			return Result.ok({ native: pages[i].native, offset: offset, pointer: pages[i].pointer + offset });
+			return Result.ok({ native: page.native, offset: offset, pointer: page.pointer + offset });
 		}
 	}
-	const capacity = pages.length == 0
+	const capacity = count == 0
 		? Math.max(UPLOAD_FIRST_PAGE, size)
-		: Math.max(pages[pages.length - 1].capacity / 2 * 3, size);
+		: Math.max(r.uploads[frame].pages[count - 1].capacity / 2 * 3, size);
 	let page = try uploadPage(r, capacity);
 	page.offset = size;
 	r.uploads[frame].pages.push(page);
