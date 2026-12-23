@@ -58,9 +58,16 @@ export function makeStreamBuffer(floats: int32): uint32 {
 	return doorMakeBuffer(DOOR_BUFFER_VERTEX, [], (floats as int64) * 4);
 }
 
-// A stream a compute pass writes and a draw reads as instances.
-export function makeGpuStreamBuffer(floats: int32): uint32 {
-	return doorMakeBuffer(DOOR_BUFFER_VERTEX | DOOR_BUFFER_STORAGE, [], (floats as int64) * 4);
+// A stream a GPU pass writes and a draw reads as instances. WebGL2 captures into a vertex buffer and has no
+// indirect draw, so its stream draws every instance it has room for.
+when (webgl2) {
+	export const GPU_STREAM_HAS_RECORD: boolean = false;
+	export function makeGpuStreamBuffer(floats: int32): uint32 { return makeStreamBuffer(floats); }
+} else {
+	export const GPU_STREAM_HAS_RECORD: boolean = true;
+	export function makeGpuStreamBuffer(floats: int32): uint32 {
+		return doorMakeBuffer(DOOR_BUFFER_VERTEX | DOOR_BUFFER_STORAGE, [], (floats as int64) * 4);
+	}
 }
 
 // The indexed indirect draw record a compute pass fills for such a stream.

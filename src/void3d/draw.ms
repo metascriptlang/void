@@ -32,6 +32,7 @@ import {
 	makeVertexBuffer,
 	makeIndexBuffer,
 	makeIndexBuffer32,
+	GPU_STREAM_HAS_RECORD,
 	makeDrawRecord,
 	makeGpuStreamBuffer,
 	makeStreamBuffer,
@@ -1004,7 +1005,7 @@ function remakeStream(context: DrawContext, index: int32): Result<int32, StreamE
 		return Result.err(StreamError.BufferRefused);
 	}
 	context.meshes[index] = GpuMesh.streamMesh(capacity, instances, contextGeneration(), layout);
-	if (context.streamOnGpu[index]) {
+	if (context.streamOnGpu[index] && GPU_STREAM_HAS_RECORD) {
 		context.meshes[index].indexBuffer = makeIndexBuffer(QUAD_INDICES[0..QUAD_VERTEX_COUNT]);
 		context.meshes[index].indexCount = QUAD_VERTEX_COUNT;
 		context.meshes[index].drawRecord = makeDrawRecord();

@@ -1041,6 +1041,7 @@ export function pipelineFor(
 
 
 export {
+	GPU_STREAM_HAS_RECORD,
 	makeVertexBuffer,
 	makeIndexBuffer,
 	makeIndexBuffer32,
