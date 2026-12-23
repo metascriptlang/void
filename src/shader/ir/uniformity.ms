@@ -10,15 +10,21 @@ import {
 	ShaderResource,
 	ShaderStage,
 } from "./module";
-import { Checker, noted } from "./checker";
+import { noted } from "./checker";
 
 class Frame {
 	nu: string[] = [];
 	flow: string = "";
 }
 
+class Uniformity {
+	module: ShaderModule = new ShaderModule();
+	errors: string[] = [];
+	sites: ShaderExpr[] = [];
+}
+
 class Walk {
-	c: Checker = new Checker();
+	c: Uniformity = new Uniformity();
 	index: int32 = -1;
 	entry: string = "";
 	root: boolean = true;
@@ -85,8 +91,8 @@ function operandsSource(w: Walk, fr: Frame, e: ShaderExpr, from: int32): string 
 }
 
 function checkUniformFlow(w: Walk, fr: Frame, site: ShaderExpr): void {
-	if (fr.flow == "" || w.c.nonUniformSites.includes(site)) { return; }
-	w.c.nonUniformSites.push(site);
+	if (fr.flow == "" || w.c.sites.includes(site)) { return; }
+	w.c.sites.push(site);
 	const op = site.intrinsic;
 	const via = w.root ? "" : " (called from entry '" + w.entry + "')";
 	noted(w.c.errors, "function '" + w.c.module.functions[w.index].name + "'" + via + ": " +
@@ -122,29 +128,20 @@ function callSource(w: Walk, fr: Frame, e: ShaderExpr): string {
 
 function sourceOf(w: Walk, fr: Frame, e: ShaderExpr): string {
 	const m = w.c.module;
-	const f = m.functions[w.index];
-	if (e.kind == ExprKind.Literal || e.kind == ExprKind.Constant) { return ""; }
-	if (e.kind == ExprKind.Local) { return fr.nu[e.index]; }
-	if (e.kind == ExprKind.Param) { return fr.nu[f.locals.length + e.index]; }
-	if (e.kind == ExprKind.Io) { return ioSource(m.ios[e.index]); }
-	if (e.kind == ExprKind.Resource || e.kind == ExprKind.BlockMember) {
-		return resourceSource(m.resources[e.index]);
-	}
-	if (e.kind == ExprKind.Workgroup) {
-		return "workgroup variable '" + m.workgroups[e.index].name + "'";
-	}
-	if (e.kind == ExprKind.Private) {
-		return "private variable '" + m.privates[e.index].name + "'";
-	}
-	if (e.kind == ExprKind.Call) { return callSource(w, fr, e); }
-	if (e.kind == ExprKind.Intrinsic) { return intrinsicSource(w, fr, e); }
-	const plain = e.kind == ExprKind.Unary || e.kind == ExprKind.Binary ||
-		e.kind == ExprKind.Conditional || e.kind == ExprKind.Construct ||
-		e.kind == ExprKind.Convert || e.kind == ExprKind.Field || e.kind == ExprKind.Swizzle ||
-		e.kind == ExprKind.Index;
-	if (plain) { return operandsSource(w, fr, e, 0); }
-	const unhandled: never = e.kind;
-	throw new Error("internal: the uniformity of an unhandled expression kind");
+	return match (e.kind) {
+		ExprKind.Literal | ExprKind.Constant => "",
+		ExprKind.Local => fr.nu[e.index],
+		ExprKind.Param => fr.nu[m.functions[w.index].locals.length + e.index],
+		ExprKind.Io => ioSource(m.ios[e.index]),
+		ExprKind.Resource | ExprKind.BlockMember => resourceSource(m.resources[e.index]),
+		ExprKind.Workgroup => "workgroup variable '" + m.workgroups[e.index].name + "'",
+		ExprKind.Private => "private variable '" + m.privates[e.index].name + "'",
+		ExprKind.Call => callSource(w, fr, e),
+		ExprKind.Intrinsic => intrinsicSource(w, fr, e),
+		ExprKind.Unary | ExprKind.Binary | ExprKind.Conditional | ExprKind.Construct |
+			ExprKind.Convert | ExprKind.Field | ExprKind.Swizzle | ExprKind.Index =>
+			operandsSource(w, fr, e, 0),
+	};
 }
 
 // The non-uniform value among a place's index operands, which choose where a write lands.
@@ -226,47 +223,51 @@ function walkAssign(w: Walk, fr: Frame, s: ShaderStmt): void {
 	if (whole || fr.nu[slot] == "") { fr.nu[slot] = incoming; }
 }
 
+function walkReturn(w: Walk, fr: Frame, s: ShaderStmt): void {
+	const value = sourceOf(w, fr, s.expr);
+	if (w.result == "") {
+		w.result = value != "" || fr.flow == "" ? value : "a result returned in " + fr.flow;
+	}
+	leaveFunction(w, fr, "return");
+}
+
+function leaveFunction(w: Walk, fr: Frame, what: string): void {
+	if (fr.flow != "" && w.fnExit == "") { w.fnExit = "an earlier " + what + " in " + fr.flow; }
+}
+
 function walkStmt(w: Walk, fr: Frame, s: ShaderStmt): void {
 	if (fr.flow == "") { fr.flow = w.fnExit != "" ? w.fnExit : w.loopExit; }
-	if (s.kind == StmtKind.Block) {
-		walkStmts(w, fr, s.body);
-	} else if (s.kind == StmtKind.Let) {
-		const value = sourceOf(w, fr, s.expr);
-		fr.nu[s.local] = value != "" || fr.flow == "" ? value : "a value set in " + fr.flow;
-	} else if (s.kind == StmtKind.Assign) {
-		walkAssign(w, fr, s);
-	} else if (s.kind == StmtKind.Call) {
-		sourceOf(w, fr, s.expr);
-	} else if (s.kind == StmtKind.If) {
-		const flow = branchFlow(fr, "an if", sourceOf(w, fr, s.expr));
-		walkBranches(w, fr, flow, [s.body, s.otherwise]);
-	} else if (s.kind == StmtKind.FeatureIf) {
-		walkBranches(w, fr, fr.flow, [s.body, s.otherwise]);
-	} else if (s.kind == StmtKind.Switch) {
-		const flow = branchFlow(fr, "a switch", sourceOf(w, fr, s.expr));
-		let lists = s.cases.map((k): ShaderStmt[] => k.body);
-		if (!s.cases.some((k) => k.isDefault)) { lists.push([]); }
-		walkBranches(w, fr, flow, lists);
-	} else if (s.kind == StmtKind.While) {
-		walkLoop(w, fr, s);
-	} else if (s.kind == StmtKind.For) {
-		walkStmts(w, fr, s.init);
-		walkLoop(w, fr, s);
-	} else if (s.kind == StmtKind.Break || s.kind == StmtKind.Continue) {
-		if (fr.flow != "" && w.loopExit == "") {
-			w.loopExit = "an earlier break or continue in " + fr.flow;
-		}
-	} else if (s.kind == StmtKind.Return) {
-		const value = sourceOf(w, fr, s.expr);
-		if (w.result == "") {
-			w.result = value != "" || fr.flow == "" ? value : "a result returned in " + fr.flow;
-		}
-		if (fr.flow != "" && w.fnExit == "") { w.fnExit = "an earlier return in " + fr.flow; }
-	} else if (s.kind == StmtKind.Discard) {
-		if (fr.flow != "" && w.fnExit == "") { w.fnExit = "an earlier discard in " + fr.flow; }
-	} else {
-		const unhandled: never = s.kind;
-		throw new Error("internal: the uniformity of an unhandled statement kind");
+	match (s.kind) {
+		StmtKind.Block => { walkStmts(w, fr, s.body); },
+		StmtKind.Let => {
+			const value = sourceOf(w, fr, s.expr);
+			fr.nu[s.local] = value != "" || fr.flow == "" ? value : "a value set in " + fr.flow;
+		},
+		StmtKind.Assign => { walkAssign(w, fr, s); },
+		StmtKind.Call => { sourceOf(w, fr, s.expr); },
+		StmtKind.If => {
+			const flow = branchFlow(fr, "an if", sourceOf(w, fr, s.expr));
+			walkBranches(w, fr, flow, [s.body, s.otherwise]);
+		},
+		StmtKind.FeatureIf => { walkBranches(w, fr, fr.flow, [s.body, s.otherwise]); },
+		StmtKind.Switch => {
+			const flow = branchFlow(fr, "a switch", sourceOf(w, fr, s.expr));
+			let lists = s.cases.map((k): ShaderStmt[] => k.body);
+			if (!s.cases.some((k) => k.isDefault)) { lists.push([]); }
+			walkBranches(w, fr, flow, lists);
+		},
+		StmtKind.While => { walkLoop(w, fr, s); },
+		StmtKind.For => {
+			walkStmts(w, fr, s.init);
+			walkLoop(w, fr, s);
+		},
+		StmtKind.Break | StmtKind.Continue => {
+			if (fr.flow != "" && w.loopExit == "") {
+				w.loopExit = "an earlier break or continue in " + fr.flow;
+			}
+		},
+		StmtKind.Return => { walkReturn(w, fr, s); },
+		StmtKind.Discard => { leaveFunction(w, fr, "discard"); },
 	}
 }
 
@@ -282,7 +283,7 @@ function walkStmts(w: Walk, fr: Frame, stmts: ShaderStmt[]): void {
 // reads as non-uniform, a conservative ceiling that workgroupUniformLoad lifts for a workgroup
 // variable. Returns the first non-uniform value the function returns.
 function walkFunction(
-	c: Checker,
+	c: Uniformity,
 	index: int32,
 	entry: string,
 	root: boolean,
@@ -303,7 +304,7 @@ function walkFunction(
 }
 
 export function uniformityErrors(m: ShaderModule): string[] {
-	let c = new Checker();
+	let c = new Uniformity();
 	c.module = m;
 	for (const e of c.module.entries) {
 		if (e.stage != ShaderStage.Compute) { continue; }

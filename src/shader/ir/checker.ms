@@ -1,6 +1,5 @@
 import { ScalarKind, ShaderType, ShaderTypeKind } from "./shaderType";
 import { ConditionKind, FeatureCondition } from "./condition";
-import { ShaderExpr } from "./expression";
 import { ShaderModule } from "./module";
 
 export function holdsAtomic(m: ShaderModule, t: ShaderType): boolean {
@@ -36,7 +35,6 @@ export class Checker {
 	fragmentOnly: string[][] = [];
 	computeOnly: string[][] = [];
 	uniformLoads: int32 = 0;
-	nonUniformSites: ShaderExpr[] = [];
 }
 
 export function noted(list: string[], what: string): void {
