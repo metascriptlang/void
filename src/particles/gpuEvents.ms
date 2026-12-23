@@ -16,7 +16,7 @@ import {
 import { bindKernel } from "./gpuKernel";
 import { LINK_BURSTS, LinkParams, StepBindings } from "./stepBindings";
 import { asked } from "./moduleValues";
-import { ASK_CONSTANTS, ASK_HEADER, SIM_TABLE_ROWS, SimTables, V_RATE, rateTables } from "./simTables";
+import { ASK_CONSTANTS, ASK_HEADER, SIM_TABLE_ROWS, SimTables, V_RATE, flag, rateTables } from "./simTables";
 import { shaderCompute } from "../shader/program";
 import { Vec4f, atomicAdd, atomicLoad, floor, length, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 import {
@@ -104,8 +104,6 @@ export struct GpuLink {
 	params: LinkParams;
 	rates: SimTables;
 }
-
-function flag(on: boolean): float32 { return on ? 1.0 : 0.0; }
 
 // Why the GPU target cannot run a sub-emitter, or "".
 export function gpuLinkGap(entry: SubEmitter, bursts: int32): string {
