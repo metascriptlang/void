@@ -11,6 +11,18 @@ const BLOCK_MOST: int32 = 131072;
 const LONGEST_CODE: int32 = 11;
 const WEIGHTS_MOST: int32 = 255;
 
+const RAW_BLOCK: int32 = 0;
+const RUN_BLOCK: int32 = 1;
+const PACKED_BLOCK: int32 = 2;
+
+const RAW_LITERALS: int32 = 0;
+const RUN_LITERALS: int32 = 1;
+const CODED_LITERALS: int32 = 2;
+
+const USUAL_TABLE: int32 = 0;
+const ONE_SYMBOL: int32 = 1;
+const REPEATED_TABLE: int32 = 3;
+
 const LITERAL_BASES: readonly int32[] = [
 	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64, 128, 256, 512, 1024,
 	2048, 4096, 8192, 16384, 32768, 65536,
@@ -146,6 +158,104 @@ class BackwardBits {
 	spent(): boolean { return this.held == 0 && this.at == this.from; }
 }
 
+// The bits of an odds table, from the lowest of the byte at `at`; those past `end` are 0.
+class OddsBits {
+	private bytes: uint8[];
+	private bit: int64;
+	private limit: int64;
+
+	constructor(bytes: uint8[], at: int32, end: int32) {
+		this.bytes = bytes;
+		this.bit = (at as int64) * 8;
+		this.limit = (end as int64) * 8;
+	}
+
+	take(count: int32): int32 {
+		let value: int32 = 0;
+		for (let i: int32 = 0; i < count; i++) {
+			const index = this.bit + (i as int64);
+			if (index >= this.limit) { break; }
+			value = value | ((((this.bytes[(index / 8) as int32] as int32) >> ((index % 8) as int32)) & 1) << i);
+		}
+		this.bit += count as int64;
+		return value;
+	}
+
+	back(): void { this.bit--; }
+
+	// Where the next whole byte starts, or -1 past the end.
+	after(): int32 { return this.bit > this.limit ? -1 : ((this.bit + 7) / 8) as int32; }
+}
+
+struct Odds {
+	odds: int32[];
+	log: int32;
+	// Where the bytes after them start.
+	end: int32;
+}
+
+// FSE_readNCount: the odds of a table's symbols, or null when they are broken.
+function readOdds(
+	bytes: uint8[], at: int32, end: int32, longest: int32, symbols: int32,
+): Odds | null {
+	const bits = new OddsBits(bytes, at, end);
+	const log = bits.take(4) + 5;
+	if (log > longest) { return null; }
+	const odds: int32[] = [];
+	let left: int32 = 1 << log;
+	while (left > 0 && (odds.length as int32) < symbols) {
+		const width = highestBit(left + 1) + 1;
+		let value = bits.take(width);
+		const low: int32 = (1 << (width - 1)) - 1;
+		const short: int32 = (1 << width) - 2 - left;
+		if ((value & low) < short) {
+			value = value & low;
+			bits.back();
+		} else if (value > low) {
+			value -= short;
+		}
+		const odd = value - 1;
+		left -= odd < 0 ? 1 : odd;
+		odds.push(odd);
+		if (odd != 0) { continue; }
+		let zeros: int32 = 3;
+		while (zeros == 3) {
+			zeros = bits.take(2);
+			if ((odds.length as int32) + zeros > symbols) { return null; }
+			for (let i: int32 = 0; i < zeros; i++) { odds.push(0); }
+		}
+	}
+	const after = bits.after();
+	return left == 0 && after >= 0 ? { odds: odds, log: log, end: after } : null;
+}
+
+// Two states take turns until the bits run out; answers how many weights there are, or 0 when they are
+// broken.
+function packedWeights(bytes: uint8[], at: int32, end: int32, weights: int32[]): int32 {
+	const read = readOdds(bytes, at, end, 6, WEIGHTS_MOST + 1);
+	if (read === null) { return 0; }
+	const table = stateTable(read.odds, read.log);
+	const bits = new BackwardBits(bytes);
+	if (table === null || !bits.open(read.end, end)) { return 0; }
+	let state = bits.first(table);
+	let other = bits.first(table);
+	if (bits.held < 0) { return 0; }
+	let count: int32 = 0;
+	while (count < WEIGHTS_MOST - 1) {
+		const entry = table.states[state];
+		weights[count] = (entry & 255) as int32;
+		count++;
+		const next = bits.next(entry);
+		state = other;
+		if (bits.held < 0) {
+			weights[count] = (table.states[state] & 255) as int32;
+			return count + 1;
+		}
+		other = next;
+	}
+	return 0;
+}
+
 class ZstdStream {
 	private bytes: uint8[];
 	private at: int32 = 0;
@@ -162,10 +272,6 @@ class ZstdStream {
 	private offsetTable: StateTable | null = null;
 	private matchTable: StateTable | null = null;
 	private recent: int64[] = [1, 4, 8];
-	// Read by oddsOf: the odds of a table, and their log.
-	private odds: int32[] = [];
-	private oddsLog: int32 = 0;
-	private bit: int64 = 0;
 
 	constructor(bytes: uint8[], expected: int32) {
 		this.bytes = bytes;
@@ -239,7 +345,7 @@ class ZstdStream {
 	private block(kind: int32, size: int32): boolean {
 		if (size > BLOCK_MOST) { return false; }
 		const room = (this.out.length as int32) - this.written;
-		if (kind == 1) {
+		if (kind == RUN_BLOCK) {
 			if (this.left() < 1 || size > room) { return false; }
 			const value = this.bytes[this.at];
 			this.at++;
@@ -248,14 +354,14 @@ class ZstdStream {
 			return true;
 		}
 		if (size > this.left()) { return false; }
-		if (kind == 0) {
+		if (kind == RAW_BLOCK) {
 			if (size > room) { return false; }
 			for (let i: int32 = 0; i < size; i++) { this.out[this.written + i] = this.bytes[this.at + i]; }
 			this.written += size;
 			this.at += size;
 			return true;
 		}
-		if (kind != 2) { return false; }
+		if (kind != PACKED_BLOCK) { return false; }
 		const until = this.at + size;
 		return this.literalSection(until) && this.sequences(until) && this.at == until;
 	}
@@ -266,13 +372,15 @@ class ZstdStream {
 		const kind: int32 = first & 3;
 		const shape: int32 = (first >> 2) & 3;
 		if (this.literals.length == 0) { this.literals = zeros8(BLOCK_MOST); }
-		if (kind < 2) {
+		if (kind == RAW_LITERALS || kind == RUN_LITERALS) {
 			const header: int32 = match (shape) { 1 => 2, 3 => 3, _ => 1 };
 			if (until - this.at < header) { return false; }
 			const count = (this.little(header) >> (header == 1 ? 3 as uint32 : 4 as uint32)) as int32;
-			const stored: int32 = kind == 0 ? count : 1;
+			const stored: int32 = kind == RAW_LITERALS ? count : 1;
 			if (count > BLOCK_MOST || until - this.at < stored) { return false; }
-			for (let i: int32 = 0; i < count; i++) { this.literals[i] = this.bytes[this.at + (kind == 0 ? i : 0)]; }
+			for (let i: int32 = 0; i < count; i++) {
+				this.literals[i] = this.bytes[this.at + (kind == RAW_LITERALS ? i : 0)];
+			}
 			this.literalCount = count;
 			this.at += stored;
 			return true;
@@ -287,7 +395,7 @@ class ZstdStream {
 		const stored = ((sizes >> (width as uint64)) & mask) as int32;
 		if (count > BLOCK_MOST || stored > until - this.at) { return false; }
 		const end = this.at + stored;
-		if (kind == 2 && !this.readCodes(end)) { return false; }
+		if (kind == CODED_LITERALS && !this.readCodes(end)) { return false; }
 		if (this.codeBits == 0) { return false; }
 		this.literalCount = count;
 		const read = shape == 0 ? this.literalStream(this.at, end, 0, count) : this.fourStreams(end, count);
@@ -334,7 +442,7 @@ class ZstdStream {
 		let count: int32 = 0;
 		if (header < 128) {
 			if (header > end - this.at) { return false; }
-			count = this.packedWeights(this.at + header, weights);
+			count = packedWeights(this.bytes, this.at, this.at + header, weights);
 			this.at += header;
 		} else {
 			count = header - 127;
@@ -375,96 +483,21 @@ class ZstdStream {
 		}
 	}
 
-	// Two states take turns until the bits run out; answers how many weights there are, or 0 when they are
-	// broken.
-	private packedWeights(end: int32, weights: int32[]): int32 {
-		const from = this.oddsOf(end, 6, WEIGHTS_MOST + 1);
-		if (from < 0) { return 0; }
-		const table = stateTable(this.odds, this.oddsLog);
-		const bits = this.bits;
-		if (table === null || !bits.open(from, end)) { return 0; }
-		let state = bits.first(table);
-		let other = bits.first(table);
-		if (bits.held < 0) { return 0; }
-		let count: int32 = 0;
-		while (count < WEIGHTS_MOST - 1) {
-			const entry = table.states[state];
-			weights[count] = (entry & 255) as int32;
-			count++;
-			const next = bits.next(entry);
-			state = other;
-			if (bits.held < 0) {
-				weights[count] = (table.states[state] & 255) as int32;
-				return count + 1;
-			}
-			other = next;
-		}
-		return 0;
-	}
-
-	// `count` bits from the lowest, those at `limit` and past it 0.
-	private taken(count: int32, limit: int64): int32 {
-		let value: int32 = 0;
-		for (let i: int32 = 0; i < count; i++) {
-			const index = this.bit + (i as int64);
-			if (index >= limit) { break; }
-			value = value | ((((this.bytes[(index / 8) as int32] as int32) >> ((index % 8) as int32)) & 1) << i);
-		}
-		this.bit += count as int64;
-		return value;
-	}
-
-	// FSE_readNCount: the odds of a table's symbols, from the lowest bit of the byte at `at`. Answers where
-	// the bytes after them start, or -1.
-	private oddsOf(end: int32, longest: int32, symbols: int32): int32 {
-		const limit: int64 = (end as int64) * 8;
-		this.bit = (this.at as int64) * 8;
-		this.oddsLog = this.taken(4, limit) + 5;
-		if (this.oddsLog > longest) { return -1; }
-		const odds: int32[] = [];
-		let left: int32 = 1 << this.oddsLog;
-		while (left > 0 && (odds.length as int32) < symbols) {
-			const width = highestBit(left + 1) + 1;
-			let value = this.taken(width, limit);
-			const low: int32 = (1 << (width - 1)) - 1;
-			const short: int32 = (1 << width) - 2 - left;
-			if ((value & low) < short) {
-				value = value & low;
-				this.bit--;
-			} else if (value > low) {
-				value -= short;
-			}
-			const odd = value - 1;
-			left -= odd < 0 ? 1 : odd;
-			odds.push(odd);
-			if (odd != 0) { continue; }
-			let zeros: int32 = 3;
-			while (zeros == 3) {
-				zeros = this.taken(2, limit);
-				if ((odds.length as int32) + zeros > symbols) { return -1; }
-				for (let i: int32 = 0; i < zeros; i++) { odds.push(0); }
-			}
-		}
-		if (left != 0 || this.bit > limit) { return -1; }
-		this.odds = odds;
-		return ((this.bit + 7) / 8) as int32;
-	}
-
 	// Null when the block's table is broken or it repeats one there is not.
 	private tableOf(
 		mode: int32, end: int32, known: StateTable | null, usual: readonly int32[], usualLog: int32, longest: int32, symbols: int32,
 	): StateTable | null {
-		if (mode == 0) { return stateTable(usual, usualLog); }
-		if (mode == 3) { return known; }
+		if (mode == USUAL_TABLE) { return stateTable(usual, usualLog); }
+		if (mode == REPEATED_TABLE) { return known; }
 		if (this.at >= end) { return null; }
-		if (mode == 1) {
+		if (mode == ONE_SYMBOL) {
 			const symbol = this.little(1);
 			return symbol < (symbols as uint32) ? new StateTable(0, [symbol]) : null;
 		}
-		const after = this.oddsOf(end, longest, symbols);
-		if (after < 0) { return null; }
-		this.at = after;
-		return stateTable(this.odds, this.oddsLog);
+		const read = readOdds(this.bytes, this.at, end, longest, symbols);
+		if (read === null) { return null; }
+		this.at = read.end;
+		return stateTable(read.odds, read.log);
 	}
 
 	private sequences(until: int32): boolean {
