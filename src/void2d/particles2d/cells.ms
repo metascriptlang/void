@@ -35,7 +35,6 @@ function sizeFit(w: float32, h: float32, lo: float32, hi: float32): float32 {
 }
 
 struct ParticleQuad {
-	tile: Tile;
 	color: Color;
 	x: float32;
 	y: float32;
@@ -55,9 +54,9 @@ struct ParticleQuad {
 // velocity by (size.y * lengthScale + speed * velocityScale) / size.y. That is one affine
 // of the particle's own axes; the cell holds it as rotate * shear * scale.
 function pushFreeform(
-	cells: TileCell[], q: ParticleQuad, renderer: Borrow<RendererModule>, nodeTurned: float32,
+	cells: TileCell[], sink t: Tile, q: ParticleQuad, renderer: Borrow<RendererModule>,
+	nodeTurned: float32,
 ): void {
-	const t: Tile = q.tile;
 	const pivot = renderer.pivot;
 	const speed: float32 = Math.sqrt((q.vx * q.vx + q.vy * q.vy) as float64) as float32;
 	if (speed == 0.0 || q.height == 0.0) { return; }
@@ -83,16 +82,18 @@ function pushFreeform(
 	cells.push({
 		x: q.x + (a * pivot.x * t.w - c * pivot.y * t.h),
 		y: q.y + (b * pivot.x * t.w - d * pivot.y * t.h),
-		tile: t, color: q.color,
 		scaleX: across * q.fit, scaleY: det / across * q.fit,
 		rotation: Math.atan2(b as float64, a as float64) as float32,
 		skew: (a * c + b * d) / det,
+		tile: t, color: q.color,
 	});
 }
 
 // Unity's stretched quad (tests/unity/goldens/stretch_*): its head at the particle, its
 // tail behind along the total velocity; the particle's rotation is ignored.
-function pushStretched(cells: TileCell[], q: ParticleQuad, renderer: Borrow<RendererModule>): void {
+function pushStretched(
+	cells: TileCell[], sink t: Tile, q: ParticleQuad, renderer: Borrow<RendererModule>,
+): void {
 	const pivot = renderer.pivot;
 	const w: float32 = q.width * q.fit;
 	const h: float32 = q.height;
@@ -105,9 +106,9 @@ function pushStretched(cells: TileCell[], q: ParticleQuad, renderer: Borrow<Rend
 	cells.push({
 		x: q.x + pivot.x * w * dy + ahead * dx,
 		y: q.y + pivot.x * w * dx - ahead * dy,
-		tile: q.tile, color: q.color,
-		scaleX: along / q.tile.w, scaleY: w / q.tile.h,
+		scaleX: along / t.w, scaleY: w / t.h,
 		rotation: Math.atan2(dy as float64, -dx as float64) as float32, skew: 0.0,
+		tile: t, color: q.color,
 	});
 }
 
@@ -131,7 +132,8 @@ function billboardTurn(
 }
 
 function pushBillboard(
-	cells: TileCell[], q: ParticleQuad, renderer: Borrow<RendererModule>, rotation: float32,
+	cells: TileCell[], sink t: Tile, q: ParticleQuad, renderer: Borrow<RendererModule>,
+	rotation: float32,
 ): void {
 	const pivot = renderer.pivot;
 	const w: float32 = q.width * q.fit;
@@ -145,8 +147,8 @@ function pushBillboard(
 		y = y + pivot.x * w * si - pivot.y * h * co;
 	}
 	cells.push({
-		x, y, tile: q.tile, color: q.color,
-		scaleX: w / q.tile.w, scaleY: h / q.tile.h, rotation, skew: 0.0,
+		x, y, scaleX: w / t.w, scaleY: h / t.h, rotation, skew: 0.0,
+		tile: t, color: q.color,
 	});
 }
 
@@ -189,7 +191,6 @@ export function redraw(
 			const width: float32 = sys.data[SIZE_X * cap + i];
 			const height: float32 = sys.data[SIZE_Y * cap + i];
 			const q: ParticleQuad = {
-				tile: t,
 				color: rgba(
 					sys.data[COLOR_R * cap + i], sys.data[COLOR_G * cap + i],
 					sys.data[COLOR_B * cap + i], sys.data[COLOR_A * cap + i],
@@ -200,12 +201,12 @@ export function redraw(
 				width, height, fit: sizeFit(width, height, lo, hi),
 			};
 			if (freeform) {
-				pushFreeform(e.cells, q, renderer, nodeTurned);
+				pushFreeform(e.cells, t, q, renderer, nodeTurned);
 			} else if (stretch) {
-				pushStretched(e.cells, q, renderer);
+				pushStretched(e.cells, t, q, renderer);
 			} else {
 				pushBillboard(
-					e.cells, q, renderer,
+					e.cells, t, q, renderer,
 					billboardTurn(q, renderer, worldSpace ? emitterTurned : null, nodeTurned),
 				);
 			}
