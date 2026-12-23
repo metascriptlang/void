@@ -1172,8 +1172,12 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 		keptEnd = entry.placed.length as int32;
 		oldStart = from < held ? entry.placedLines[from].first : keptEnd;
 		oldEnd = heldUntil < held ? entry.placedLines[heldUntil].first : keptEnd;
-		previousPlaced.length = 0;
-		for (let k: int32 = oldStart; k < oldEnd; k++) { previousPlaced.push(entry.placed[k]); }
+		if (oldStart == 0 && !keepsBelow) {
+			swap(previousPlaced, entry.placed);
+		} else {
+			previousPlaced.length = 0;
+			for (let k: int32 = oldStart; k < oldEnd; k++) { previousPlaced.push(entry.placed[k]); }
+		}
 		previousLines.length = 0;
 		for (let li: int32 = from; li < heldUntil; li++) { previousLines.push(entry.placedLines[li]); }
 		if (!keepsBelow) {
