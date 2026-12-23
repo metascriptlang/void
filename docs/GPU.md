@@ -482,6 +482,9 @@ What they agree on, and where Void stands:
   at shutdown, so an app killed before that keeps nothing. `glPrograms/` is never cleaned: an update
   that changes shaders leaves the old files. Not checked: a Void view inside another app's activity,
   where the files folder may not be the working folder.
+- **A damaged file of compiled shaders is not given to the driver** (`src/webgpu/keptFile.ms`): a CRC-32 ends the
+  file and starts from the driver's version on Vulkan, as Godot, Dawn and ANGLE guard theirs. Such a file reads as
+  absent and its pipelines are compiled again, as they are once after the update that brought the checksum.
   Not taken to the other platforms: bgfx, Dawn and O3DE keep D3D12 pipelines where Godot and wgpu do
   not, only O3DE keeps Metal's, and D3D12's driver already does (24 ms on the first run, 2.7 ms after,
   on d87).
@@ -718,6 +721,11 @@ from it (`~/metascript/.wt/traces/void-vulkan/vulkan-gpu-refs.md`):
   a fence and no wait; the caller's `submit` inside a frame rides the frame's last submit, made at
   present, which waits on the acquire, signals the present semaphore and the frame fence
   (`src/webgpu/vulkan/queue.ms`). Mach submits once at present with no wait on the acquire.
+- **Two of Dawn's workarounds for Qualcomm's drivers run on every device** (`PhysicalDeviceVk.cpp:1059-1074`
+  @da6952f30), because they cost nothing where they are not needed and a device at hand can then test them: a compute
+  pass behind a render pass gets a command buffer of its own (`queue.ms` `computeBuffer`), and a pass that draws
+  nothing into a multisampled target runs an occlusion query, or the driver skips its resolve (`pass.ms` `readyWork`).
+  No Adreno has run either; the tests prove the split and the query, not that the driver is cured.
 - **Lifecycle:** Void's own Android host owns it (`bridgeAndroidApp.c:277-298`). The swapchain
   and surface go down in `nativeSurfaceGone`, before the window is released.
 
