@@ -1568,12 +1568,27 @@ export function scaleGrid(
 	borderR: float32,
 	borderB: float32,
 ): NodeRef {
-	const i: int32 = s.newRow(DrawKind.ScaleGrid, NO_PAYLOAD);
+	const i: int32 = s.newRow(DrawKind.ScaleGrid, 0);
 	s.contents[i] = {
 		w: t.w, h: t.h, tile: t, borderL: borderL, borderT: borderT, borderR: borderR,
 		borderB: borderB,
 	};
 	return s.refOf(i);
+}
+
+export const GRID_REPEATS_BORDERS: int32 = 1;
+export const GRID_REPEATS_CENTER: int32 = 2;
+
+// h2d.ScaleGrid.tileBorders and tileCenter: the edges, and the middle, repeat at the picture's own
+// size and are cut at the end, instead of stretching.
+export function setGridRepeat(this n: NodeRef, borders: boolean, center: boolean): NodeRef {
+	const i: int32 = n.liveRow("setGridRepeat");
+	requireKind(n, i, DrawKind.ScaleGrid, "setGridRepeat", "a border that repeats");
+	const repeats: int32 = (borders ? GRID_REPEATS_BORDERS : 0) | (center ? GRID_REPEATS_CENTER : 0);
+	if (n.scene.payloads[i] == repeats) { return n; }
+	n.scene.payloads[i] = repeats;
+	n.scene.markChanged(i, Changed.Content);
+	return n;
 }
 
 export function underline(

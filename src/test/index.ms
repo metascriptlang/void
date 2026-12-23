@@ -17,6 +17,7 @@ import "./viewsCheck";
 import "./hiddenChangeCheck";
 import "./effectCheck";
 import "./filterPlanCheck";
+import "./scaleGridCheck";
 import "./faceCheck";
 import "./glyphAtlasCheck";
 import "./glyphPageReleaseCheck";

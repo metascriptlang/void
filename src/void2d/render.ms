@@ -7,6 +7,8 @@ import { Picture } from "./pictureData";
 import {
 	Scene2D, View2D, NodeRef, DrawKind, Changed, Content2D, GraphicsMesh, Scroll2D, TileCell, NO_SLOT,
 	NO_NODE_2D, Enclosure, LaneFrame, NO_FRAME,
+	GRID_REPEATS_BORDERS,
+	GRID_REPEATS_CENTER,
 } from "./node";
 import { sinf, cosf } from "../math/mat4";
 import { Homography2D, clippedBounds, homographyOf, identityHomography } from "./homography";
@@ -405,11 +407,35 @@ function boxRenderBounds(s: Scene2D, i: int32, world: Transform2D, lb: Bounds2D)
 }
 
 function renderScaleGrid(s: Scene2D, i: int32, world: Transform2D, col: Color): void {
-	drawScaleGrid(s.contents[i], s.contents[i].tile, world, col, s.paints[i].blend);
+	drawScaleGrid(s.contents[i], s.payloads[i], s.contents[i].tile, world, col, s.paints[i].blend);
+}
+
+struct GridSpan {
+	to0: float32;
+	to1: float32;
+	from0: float32;
+	from1: float32;
+}
+
+const GRID_SEAM: float32 = 0.001;
+
+function gridPieces(cell: GridSpan, repeats: boolean): int32 {
+	const step: float32 = cell.from1 - cell.from0;
+	if (!repeats) { return 1; }
+	if (step <= 0.0 || cell.to1 <= cell.to0) { return 0; }
+	return Math.ceil(((cell.to1 - cell.to0) / step - GRID_SEAM) as float64) as int32;
+}
+
+function gridPiece(cell: GridSpan, repeats: boolean, k: int32, count: int32): GridSpan {
+	if (!repeats) { return cell; }
+	const step: float32 = cell.from1 - cell.from0;
+	const start: float32 = cell.to0 + (k as float32) * step;
+	const end: float32 = k + 1 == count ? cell.to1 : start + step;
+	return { to0: start, to1: end, from0: cell.from0, from1: cell.from0 + end - start };
 }
 
 function drawScaleGrid(
-	grid: Content2D, t: Tile, world: Transform2D, col: Color, blend: BlendMode,
+	grid: Content2D, repeats: int32, t: Tile, world: Transform2D, col: Color, blend: BlendMode,
 ): void {
 	const srcW: float32 = t.w;
 	const srcH: float32 = t.h;
@@ -424,15 +450,27 @@ function drawScaleGrid(
 	const dv: float32 = t.v1 - t.v0;
 	for (let cj: int32 = 0; cj < 3; cj++) {
 		for (let ci: int32 = 0; ci < 3; ci++) {
-			const u0: float32 = t.u0 + (sx[ci] / srcW) * du;
-			const u1: float32 = t.u0 + (sx[ci + 1] / srcW) * du;
-			const v0: float32 = t.v0 + (sy[cj] / srcH) * dv;
-			const v1: float32 = t.v0 + (sy[cj + 1] / srcH) * dv;
-			const a = vec2(dx[ci], dy[cj]) * world;
-			const b = vec2(dx[ci + 1], dy[cj]) * world;
-			const c = vec2(dx[ci + 1], dy[cj + 1]) * world;
-			const d = vec2(dx[ci], dy[cj + 1]) * world;
-			imageQuadUV(t.source.view(), t.alphaPremultiplied, u0, v0, u1, v1, a, b, c, d, col, blend);
+			const on: boolean =
+				(repeats & (ci == 1 && cj == 1 ? GRID_REPEATS_CENTER : GRID_REPEATS_BORDERS)) != 0;
+			const wide: GridSpan = { to0: dx[ci], to1: dx[ci + 1], from0: sx[ci], from1: sx[ci + 1] };
+			const tall: GridSpan = { to0: dy[cj], to1: dy[cj + 1], from0: sy[cj], from1: sy[cj + 1] };
+			const across: boolean = on && ci == 1;
+			const down: boolean = on && cj == 1;
+			const columns: int32 = gridPieces(wide, across);
+			const rows: int32 = gridPieces(tall, down);
+			for (let r: int32 = 0; r < rows; r++) {
+				const y: GridSpan = gridPiece(tall, down, r, rows);
+				for (let k: int32 = 0; k < columns; k++) {
+					const x: GridSpan = gridPiece(wide, across, k, columns);
+					imageQuadUV(
+						t.source.view(), t.alphaPremultiplied,
+						t.u0 + (x.from0 / srcW) * du, t.v0 + (y.from0 / srcH) * dv,
+						t.u0 + (x.from1 / srcW) * du, t.v0 + (y.from1 / srcH) * dv,
+						vec2(x.to0, y.to0) * world, vec2(x.to1, y.to0) * world,
+						vec2(x.to1, y.to1) * world, vec2(x.to0, y.to1) * world, col, blend,
+					);
+				}
+			}
 		}
 	}
 }
