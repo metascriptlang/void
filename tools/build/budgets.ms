@@ -116,7 +116,7 @@ const FRAME: [string, string][] = [
 	],
 	["snap", "snapBoxEdges"],
 	["boxInterior", "boxInterior stripsAround overlap"],
-	["textLayout", "lineBoxAt lineOfIndex"],
+	["textLayoutZcaret", "lineBoxAt lineOfIndex"],
 ];
 const REBUILD: [string, string][] = [
 	["render", "shapeIfChanged drawFiltered"],
@@ -125,11 +125,13 @@ const REBUILD: [string, string][] = [
 		"placeLabel shapeLabel releasePlacement runDecorations lineDecorations " +
 			"refreshSelection rowSpans rowEnd xOnRow",
 	],
-	[
-		"textLayout",
-		"layout shapeText wrapText pushLine pushTruncated forceCells decodeUtf8 " +
-			"assignFaces assignGrapheme graphemeFace breakAfter step tallestFaces",
-	],
+	["textLayoutZlayoutText", "layout wrapText"],
+	["textLayoutZshapeText", "shapeText step"],
+	["textLayoutZrowGlyphs", "pushLine forceCells breakAfter"],
+	["textLayoutZtruncate", "pushTruncated"],
+	["textLayoutZcodepoints", "decodeUtf8"],
+	["textLayoutZgraphemeFaces", "assignFaces assignGrapheme graphemeFace"],
+	["textLayoutZrowMetrics", "tallestFaces"],
 	["grapheme", "breaksBefore"],
 	["lineBreak", "lineBreaks unitBreak"],
 	["glyphAtlas", "acquire allocate placeOnPage ensurePage reclaimPage release"],
@@ -142,7 +144,7 @@ const MEASURE: [string, string][] = [
 // may run Texture.realloc, a closure that could write the borrowed source.
 const VEC_FREE =
 	"types:TextureSource types:Tile node:Content2D labelText:PlacedLine " +
-	"textLayout:WrapSlot fontZfiles:LoadedPath fontZfiles:PeekedPath";
+	"textLayoutZshapeStore:WrapSlot fontZfiles:LoadedPath fontZfiles:PeekedPath";
 
 function keys(paths: [string, string][]): string {
 	return paths
