@@ -6,7 +6,12 @@ import { oglDebugMarker, oglObjectLabel, oglPopDebugGroup, oglPushDebugGroup } f
 const MAX_DEBUG_GROUPS = 63;
 
 export function pushDebugGroup(label: string): void {
-	if (openDebugGroups() > MAX_DEBUG_GROUPS) { stop(`pushDebugGroup nested over ${MAX_DEBUG_GROUPS} deep, the minimum GL_MAX_DEBUG_GROUP_STACK_DEPTH leaves`); }
+	if (openDebugGroups() > MAX_DEBUG_GROUPS) {
+		stop(
+			`pushDebugGroup nested over ${MAX_DEBUG_GROUPS} deep, the minimum ` +
+				"GL_MAX_DEBUG_GROUP_STACK_DEPTH leaves",
+		);
+	}
 	if (debugSupported) { oglPushDebugGroup(label); }
 }
 

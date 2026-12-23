@@ -19,7 +19,11 @@ let started: Vec<StartedModule> = [];
 let asked: Vec<AskedModule> = [];
 let issued: int32 = 0;
 
-export function keepStarted(id: uint32, program: uint32, descriptor: GPUShaderModuleDescriptor): void {
+export function keepStarted(
+	id: uint32,
+	program: uint32,
+	descriptor: GPUShaderModuleDescriptor,
+): void {
 	started.push({ id: id, program: program, descriptor: descriptor });
 }
 
@@ -43,7 +47,9 @@ export function startedWaits(ticket: int32): boolean {
 	const at = asked.findIndex((one) => one.ticket == ticket);
 	if (at < 0) { return false; }
 	const id = asked[at].id;
-	if (started.some((module) => module.id == id && oglProgramReady(module.program) == 0)) { return true; }
+	if (started.some((module) => module.id == id && oglProgramReady(module.program) == 0)) {
+		return true;
+	}
 	asked.splice(at, 1);
 	return false;
 }

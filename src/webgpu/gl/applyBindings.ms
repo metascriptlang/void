@@ -40,7 +40,10 @@ export function boundShader(): int32 {
 
 export function applyResources(shader: ShaderSlot): void {
 	if (shader.pairCount == 0 && shader.storageCount == 0) { return; }
-	bindResources(shader, bindGroups[bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP])]);
+	bindResources(
+		shader,
+		bindGroups[bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP])],
+	);
 }
 
 function bindResources(shader: ShaderSlot, group: BindGroupSlot): void {
@@ -82,7 +85,13 @@ function bindStorageBuffer(resource: ResourceBinding, group: BindGroupSlot): voi
 	const entry: Borrow<GPUBindGroupEntry> = group.entries[entryOf(group, resource.binding)];
 	const b = bufferRecords.slotIndex(entry.buffer.id);
 	const bytes = entryBytes(entry, bufferRecords.slots[b].size);
-	oglBindBufferRange(GL_SHADER_STORAGE_BUFFER, resource.nativeSlot as uint32, bufferName(b), entry.offset, bytes);
+	oglBindBufferRange(
+		GL_SHADER_STORAGE_BUFFER,
+		resource.nativeSlot as uint32,
+		bufferName(b),
+		entry.offset,
+		bytes,
+	);
 }
 
 function bindStorageTexture(resource: ResourceBinding, group: BindGroupSlot): void {
@@ -108,7 +117,8 @@ export function applyUniforms(shader: ShaderSlot): void {
 	for (let u = 0; u < shader.uniformCount; u++) {
 		const uniform: Borrow<UniformBinding> = shader.uniforms[u];
 		const e = entryOf(bindGroups[g], uniform.binding);
-		const offset = (boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]] as int64) + bindGroups[g].entries[e].offset;
+		const dynamic = boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]];
+		const offset = (dynamic as int64) + bindGroups[g].entries[e].offset;
 		const b = bufferRecords.slotIndex(bindGroups[g].entries[e].buffer.id);
 		if (uniform.location == -1) { continue; }
 		growUniformShadowTo(b, offset + (uniform.count as int64) * 16);

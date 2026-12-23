@@ -52,13 +52,20 @@ import {
 	oglViewport,
 } from "./glCalls";
 
-export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
+export function beginRenderPass(
+	encoder: GPUCommandEncoder,
+	descriptor: GPURenderPassDescriptor,
+	extent: GPUExtent3D,
+): GPURenderPassEncoder {
 	openPass(extent);
 	openMarks(descriptor.label, descriptor.timestampWrites);
 	attachColors(descriptor);
 	attachDepthStencil(descriptor.depthStencilAttachment);
 	if (pass.swapchain && pass.offscreen) {
-		stop("a render pass mixes the canvas with offscreen attachments; GL draws the canvas through framebuffer 0");
+		stop(
+			"a render pass mixes the canvas with offscreen attachments; GL draws the canvas " +
+				"through framebuffer 0",
+		);
 	}
 	if (pass.swapchain) {
 		setFramebufferSrgb(false);
@@ -81,9 +88,14 @@ function attachColors(descriptor: GPURenderPassDescriptor): void {
 		const attachment: Borrow<GPURenderPassColorAttachment> = descriptor.colorAttachments[i];
 		if (attachment.view.id == 0) { continue; }
 		if (viewRecords.slots[viewRecords.slotIndex(attachment.view.id)].swapchain) {
-			if (i != 0) { stop(`colorAttachments[${i}] is the canvas, which GL draws only as attachment 0`); }
+			if (i != 0) {
+				stop(`colorAttachments[${i}] is the canvas, which GL draws only as attachment 0`);
+			}
 			if (attachment.resolveTarget.id != 0) {
-				stop("colorAttachments[0] is the canvas, whose multisampled default framebuffer resolves itself on GL");
+				stop(
+					"colorAttachments[0] is the canvas, whose multisampled default framebuffer " +
+						"resolves itself on GL",
+				);
 			}
 			pass.swapchain = true;
 		} else {
@@ -102,9 +114,12 @@ function attachDepthStencil(attachment: GPURenderPassDepthStencilAttachment): vo
 	const v = viewRecords.slotIndex(attachment.view.id);
 	if (viewRecords.slots[v].swapchain) { pass.swapchain = true; } else { pass.offscreen = true; }
 	pass.depthView = attachment.view.id;
-	pass.depthStencil = textures[textureRecords.slotIndex(viewRecords.slots[v].texture)].info.stencil;
+	const t = textureRecords.slotIndex(viewRecords.slots[v].texture);
+	pass.depthStencil = textures[t].info.stencil;
 	pass.discardDepth = isDiscard(attachment.depthStoreOp, -1, "depthStoreOp");
-	if (pass.depthStencil) { pass.discardStencil = isDiscard(attachment.stencilStoreOp, -1, "stencilStoreOp"); }
+	if (pass.depthStencil) {
+		pass.discardStencil = isDiscard(attachment.stencilStoreOp, -1, "stencilStoreOp");
+	}
 }
 
 function resetDrawState(): void {
@@ -122,10 +137,12 @@ function resetDrawState(): void {
 }
 
 function clearAttachments(descriptor: GPURenderPassDescriptor): void {
-	const attachment: Borrow<GPURenderPassDepthStencilAttachment> = descriptor.depthStencilAttachment;
+	const attachment: Borrow<GPURenderPassDepthStencilAttachment> =
+		descriptor.depthStencilAttachment;
 	const clearColors = colorsToClear(descriptor);
 	const clearDepth = pass.depthView != 0 && isClear(attachment.depthLoadOp, -1, "depthLoadOp");
-	const clearStencil = pass.depthStencil && isClear(attachment.stencilLoadOp, -1, "stencilLoadOp");
+	const clearStencil = pass.depthStencil &&
+		isClear(attachment.stencilLoadOp, -1, "stencilLoadOp");
 	if (clearColors != 0) { cacheUnmaskColors(); }
 	if (clearDepth) { cacheUnmaskDepth(); }
 	if (clearStencil) { cacheUnmaskStencil(); }
@@ -152,7 +169,12 @@ function clearAttachments(descriptor: GPURenderPassDescriptor): void {
 function colorsToClear(descriptor: GPURenderPassDescriptor): int32 {
 	let mask = 0;
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		if (pass.colorViews[i] != 0 && isClear(descriptor.colorAttachments[i].loadOp, i, "loadOp")) { mask |= 1 << i; }
+		if (
+			pass.colorViews[i] != 0 &&
+			isClear(descriptor.colorAttachments[i].loadOp, i, "loadOp")
+		) {
+			mask |= 1 << i;
+		}
 	}
 	return mask;
 }
@@ -168,7 +190,9 @@ function isClear(loadOp: string | null, index: int32, field: string): boolean {
 
 function isDiscard(storeOp: string | null, index: int32, field: string): boolean {
 	const name = storeOp ?? "";
-	if (name != "store" && name != "discard") { stopOnMember(attachmentMember(index, field), name); }
+	if (name != "store" && name != "discard") {
+		stopOnMember(attachmentMember(index, field), name);
+	}
 	return name == "discard";
 }
 
@@ -200,7 +224,9 @@ function resolveColors(): boolean {
 
 function discardAttachments(): void {
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		if ((pass.discardColors & (1 << i)) != 0) { oglInvalidateAttachment(GL_COLOR_ATTACHMENT0 + i); }
+		if ((pass.discardColors & (1 << i)) != 0) {
+			oglInvalidateAttachment(GL_COLOR_ATTACHMENT0 + i);
+		}
 	}
 	if (pass.discardDepth) { oglInvalidateAttachment(GL_DEPTH_ATTACHMENT); }
 	if (pass.discardStencil) { oglInvalidateAttachment(GL_STENCIL_ATTACHMENT); }
@@ -223,7 +249,11 @@ export function setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat, offset
 	bound.indexDirty = true;
 }
 
-export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+export function setBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 	if (bindGroup.id == 0) { return; }
 	if (index == GPU_UNIFORM_GROUP) {
 		bound.uniformsDirty = true;
@@ -236,15 +266,34 @@ export function setScissorRect(x: int32, y: int32, width: int32, height: int32):
 	oglScissor(x, pass.swapchain ? pass.height - (y + height) : y, width, height);
 }
 
-export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
+export function setViewport(
+	x: float32,
+	y: float32,
+	width: float32,
+	height: float32,
+	minDepth: float32,
+	maxDepth: float32,
+): void {
 	const left = x as int32;
 	const top = y as int32;
 	const viewWidth = width as int32;
 	const viewHeight = height as int32;
-	if ((left as float32) != x || (top as float32) != y || (viewWidth as float32) != width || (viewHeight as float32) != height) {
-		stop(`setViewport ${x},${y} ${width}x${height} is fractional: glViewport takes whole pixels`);
+	if (
+		(left as float32) != x ||
+		(top as float32) != y ||
+		(viewWidth as float32) != width ||
+		(viewHeight as float32) != height
+	) {
+		stop(
+			`setViewport ${x},${y} ${width}x${height} is fractional: glViewport takes whole pixels`,
+		);
 	}
-	oglViewport(left, pass.swapchain ? pass.height - (top + viewHeight) : top, viewWidth, viewHeight);
+	oglViewport(
+		left,
+		pass.swapchain ? pass.height - (top + viewHeight) : top,
+		viewWidth,
+		viewHeight,
+	);
 	oglDepthRange(minDepth, maxDepth);
 	cache.depthRangeSet = true;
 }

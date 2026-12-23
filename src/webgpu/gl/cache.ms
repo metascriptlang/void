@@ -197,7 +197,10 @@ export function cacheUnpack(target: int32, rowLength: int32, imageHeight: int32)
 		cache.unpackRowLength = rowLength;
 		oglPixelStore(GL_UNPACK_ROW_LENGTH, rowLength);
 	}
-	if ((target == GL_TEXTURE_3D || target == GL_TEXTURE_2D_ARRAY) && cache.unpackImageHeight != imageHeight) {
+	if (
+		(target == GL_TEXTURE_3D || target == GL_TEXTURE_2D_ARRAY) &&
+		cache.unpackImageHeight != imageHeight
+	) {
 		cache.unpackImageHeight = imageHeight;
 		oglPixelStore(GL_UNPACK_IMAGE_HEIGHT, imageHeight);
 	}
@@ -226,7 +229,12 @@ export function cacheClearUnits(force: boolean): void {
 	}
 }
 
-export function cacheBindTextureSampler(unit: int32, target: int32, texture: uint32, sampler: uint32): void {
+export function cacheBindTextureSampler(
+	unit: int32,
+	target: int32,
+	texture: uint32,
+	sampler: uint32,
+): void {
 	if (unit >= maxTextureUnits) { return; }
 	const slot = cachedUnits[unit];
 	if (slot.target != target || slot.texture != texture || slot.sampler != sampler) {
@@ -255,7 +263,8 @@ export function cacheRestoreUnit0(): void {
 export function cacheInvalidateTextureSampler(texture: uint32, sampler: uint32): void {
 	for (let i = 0; i < maxTextureUnits; i++) {
 		const slot = cachedUnits[i];
-		const matches = (texture != 0 && slot.texture == texture) || (sampler != 0 && slot.sampler == sampler);
+		const matches = (texture != 0 && slot.texture == texture) ||
+			(sampler != 0 && slot.sampler == sampler);
 		if (slot.target != 0 && matches) {
 			cacheActiveTexture(i);
 			oglBindTexture(slot.target, 0);
@@ -264,7 +273,10 @@ export function cacheInvalidateTextureSampler(texture: uint32, sampler: uint32):
 		}
 	}
 	const stored = cache.storedUnit;
-	if ((texture != 0 && stored.texture == texture) || (sampler != 0 && stored.sampler == sampler)) {
+	if (
+		(texture != 0 && stored.texture == texture) ||
+		(sampler != 0 && stored.sampler == sampler)
+	) {
 		cache.storedUnit = { target: 0, texture: 0, sampler: 0 };
 	}
 }
@@ -313,7 +325,9 @@ export function resetStateCache(): void {
 	cache = { program: 0 };
 	cachedAttributes = [];
 	cachedUnits = [];
-	for (let i = 0; i < GPU_MAX_VERTEX_ATTRIBUTES; i++) { cachedAttributes.push({ enabled: false, divisor: -1 }); }
+	for (let i = 0; i < GPU_MAX_VERTEX_ATTRIBUTES; i++) {
+		cachedAttributes.push({ enabled: false, divisor: -1 });
+	}
 	for (let i = 0; i < MAX_TEXTURE_UNITS; i++) { cachedUnits.push({ target: 0 }); }
 	cacheClearBuffers(true);
 	cacheClearUnits(true);

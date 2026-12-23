@@ -48,7 +48,9 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	clearEarlierErrors();
 	checkMirroredConstants();
 	readContext();
-	if (cachedCanvas().sampleCount > oglGetInteger(GL_MAX_SAMPLES)) { stopOnMember("NativeEnvironment.sampleCount", `${cachedCanvas().sampleCount}`); }
+	if (cachedCanvas().sampleCount > oglGetInteger(GL_MAX_SAMPLES)) {
+		stopOnMember("NativeEnvironment.sampleCount", `${cachedCanvas().sampleCount}`);
+	}
 	deviceName = oglRenderer() as string;
 	const renderer = deviceName.toLowerCase();
 	rendersOnCpu = CPU_RENDERERS.some((name) => renderer.includes(name));

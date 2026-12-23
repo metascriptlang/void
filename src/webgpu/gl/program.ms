@@ -28,12 +28,19 @@ export function checkEntryPoint(entryPoint: string, label: string | null): void 
 	}
 }
 
-function compileStage(stage: int32, code: string, entryPoint: string, label: string | null): uint32 {
+function compileStage(
+	stage: int32,
+	code: string,
+	entryPoint: string,
+	label: string | null,
+): uint32 {
 	checkEntryPoint(entryPoint, label);
 	const shader = oglCompileShader(stage, code);
 	if (shader == 0) {
 		const log: string = oglLog() as string;
-		const stageName = stage == GL_VERTEX_SHADER ? "vertex" : (stage == GL_COMPUTE_SHADER ? "compute" : "fragment");
+		const stageName = stage == GL_VERTEX_SHADER
+			? "vertex"
+			: (stage == GL_COMPUTE_SHADER ? "compute" : "fragment");
 		stop(`compiling the ${stageName} shader of ${labelOf(label)} failed:\n${log}`);
 	}
 	return shader;
@@ -41,11 +48,26 @@ function compileStage(stage: int32, code: string, entryPoint: string, label: str
 
 export function link(ref slot: ShaderSlot, descriptor: GPUShaderModuleDescriptor): void {
 	if (slot.compute) {
-		const shader = compileStage(GL_COMPUTE_SHADER, descriptor.computeCode, descriptor.computeEntryPoint, descriptor.label);
+		const shader = compileStage(
+			GL_COMPUTE_SHADER,
+			descriptor.computeCode,
+			descriptor.computeEntryPoint,
+			descriptor.label,
+		);
 		slot.program = oglLinkComputeProgram(shader);
 	} else {
-		const vertex = compileStage(GL_VERTEX_SHADER, descriptor.vertexCode, descriptor.vertexEntryPoint, descriptor.label);
-		const fragment = compileStage(GL_FRAGMENT_SHADER, descriptor.fragmentCode, descriptor.fragmentEntryPoint, descriptor.label);
+		const vertex = compileStage(
+			GL_VERTEX_SHADER,
+			descriptor.vertexCode,
+			descriptor.vertexEntryPoint,
+			descriptor.label,
+		);
+		const fragment = compileStage(
+			GL_FRAGMENT_SHADER,
+			descriptor.fragmentCode,
+			descriptor.fragmentEntryPoint,
+			descriptor.label,
+		);
 		slot.program = oglLinkProgram(vertex, fragment);
 	}
 	if (slot.program == 0) {
@@ -65,7 +87,10 @@ export function resolveProgram(ref slot: ShaderSlot, descriptor: GPUShaderModule
 
 function resolveUniforms(ref slot: ShaderSlot, descriptor: GPUShaderModuleDescriptor): void {
 	for (let u = 0; u < slot.uniformCount; u++) {
-		const name = nativeNameOf(uniformNameOf(descriptor, slot.uniforms[u].binding), `uniform binding ${slot.uniforms[u].binding}`);
+		const name = nativeNameOf(
+			uniformNameOf(descriptor, slot.uniforms[u].binding),
+			`uniform binding ${slot.uniforms[u].binding}`,
+		);
 		slot.uniforms[u].location = oglUniformLocation(slot.program, name);
 	}
 }
@@ -73,7 +98,9 @@ function resolveUniforms(ref slot: ShaderSlot, descriptor: GPUShaderModuleDescri
 function uniformNameOf(descriptor: GPUShaderModuleDescriptor, binding: int32): string | null {
 	for (let i = 0; i < descriptor.bindings.length; i++) {
 		const kindName = descriptor.bindings[i].kind;
-		if (kindName == "uniform" && descriptor.bindings[i].binding == binding) { return descriptor.bindings[i].nativeName; }
+		if (kindName == "uniform" && descriptor.bindings[i].binding == binding) {
+			return descriptor.bindings[i].nativeName;
+		}
 	}
 	return null;
 }
@@ -85,12 +112,17 @@ function resolveTextureUnits(ref slot: ShaderSlot, descriptor: GPUShaderModuleDe
 	for (let i = 0; i < descriptor.bindings.length; i++) {
 		const kindName = descriptor.bindings[i].kind;
 		if (kindName != "sampler") { continue; }
-		const name = nativeNameOf(descriptor.bindings[i].nativeName, `sampler binding ${descriptor.bindings[i].binding}`);
+		const name = nativeNameOf(
+			descriptor.bindings[i].nativeName,
+			`sampler binding ${descriptor.bindings[i].binding}`,
+		);
 		const location = oglUniformLocation(slot.program, name);
 		slot.pairs[p].levels = oglUniformLocation(slot.program, name + GL_LEVELS_SUFFIX);
 		slot.pairs[p].samples = oglUniformLocation(slot.program, name + GL_SAMPLES_SUFFIX);
 		if (location != -1) {
-			if (unit == maxTextureUnits) { stop(`a shader module samples over ${maxTextureUnits} textures`); }
+			if (unit == maxTextureUnits) {
+				stop(`a shader module samples over ${maxTextureUnits} textures`);
+			}
 			oglUniform1i(location, unit);
 			slot.pairs[p].unit = unit;
 			unit += 1;

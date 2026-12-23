@@ -19,7 +19,9 @@ export function forgetTargetsOf(view: uint32): void {
 	let kept: Vec<FramebufferTargets> = [];
 	for (const known of completeTargets) {
 		let uses = known.depth == view;
-		for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) { uses = uses || known.colors[i] == view; }
+		for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+			uses = uses || known.colors[i] == view;
+		}
 		if (!uses) { kept.push(known); }
 	}
 	completeTargets = kept;
@@ -35,7 +37,9 @@ export function checkedComplete(targets: FramebufferTargets): boolean {
 function sameTargets(a: FramebufferTargets, b: FramebufferTargets): boolean {
 	if (a.depth != b.depth || a.depthStencil != b.depthStencil) { return false; }
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		if (a.colors[i] != b.colors[i] || (a.colors[i] != 0 && a.slices[i] != b.slices[i])) { return false; }
+		if (a.colors[i] != b.colors[i] || (a.colors[i] != 0 && a.slices[i] != b.slices[i])) {
+			return false;
+		}
 	}
 	return true;
 }

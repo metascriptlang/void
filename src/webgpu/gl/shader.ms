@@ -25,8 +25,14 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	if (compute) { stopOnNoCompute("a compute GPUShaderModule"); }
 	let slot: ShaderSlot = { attributes: descriptor.attributes, compute: compute };
 	for (const binding of descriptor.bindings) { slot.addBinding(binding, descriptor.label); }
-	for (let p = 0; p < slot.pairCount; p++) { checkPairTexture(slot, slot.pairs[p].textureBinding); }
-	if (compute) { slot.computeEntry = descriptor.computeEntryPoint == "" ? "main" : descriptor.computeEntryPoint; }
+	for (let p = 0; p < slot.pairCount; p++) {
+		checkPairTexture(slot, slot.pairs[p].textureBinding);
+	}
+	if (compute) {
+		slot.computeEntry = descriptor.computeEntryPoint == ""
+			? "main"
+			: descriptor.computeEntryPoint;
+	}
 	when (android) {
 		readDeferredGlError();
 		slot.program = keptProgram(keptPathOf(descriptor));
@@ -47,7 +53,10 @@ when (android) {
 	const KEPT_PROGRAMS = "glPrograms";
 
 	function keptPathOf(descriptor: GPUShaderModuleDescriptor): string {
-		return keptProgramPath(KEPT_PROGRAMS, [descriptor.vertexCode, descriptor.fragmentCode, descriptor.computeCode]);
+		return keptProgramPath(
+			KEPT_PROGRAMS,
+			[descriptor.vertexCode, descriptor.fragmentCode, descriptor.computeCode],
+		);
 	}
 
 	function keepLinked(program: uint32, descriptor: GPUShaderModuleDescriptor): void {

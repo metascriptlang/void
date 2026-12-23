@@ -28,24 +28,62 @@ import {
 
 function copyableBuffer(buffer: GPUBuffer, member: string): int32 {
 	const index = bufferRecords.slotIndex(buffer.id);
-	if (buffers[index].uniform) { stop(`${member}: GPUBuffer ${buffer.id} is a CPU shadow uniform block on gl and cannot be copied`); }
+	if (buffers[index].uniform) {
+		stop(
+			`${member}: GPUBuffer ${buffer.id} is a CPU shadow uniform block on gl and cannot be ` +
+				"copied",
+		);
+	}
 	return index;
 }
 
-function texelFormatOf(index: int32, member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, size: GPUExtent3D): FormatInfo {
+function texelFormatOf(
+	index: int32,
+	member: string,
+	writes: boolean,
+	copy: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): FormatInfo {
 	const info = textures[index].info;
 	if (info.depth) {
-		checkedDepthTexelCopy(member, textureRecords.slots[index].id, textureRecords.slots[index].format, info.stencil, writes, textureRecords.slots[index].width, textureRecords.slots[index].height, copy.mipLevel, size);
+		checkedDepthTexelCopy(
+			member,
+			textureRecords.slots[index].id,
+			textureRecords.slots[index].format,
+			info.stencil,
+			writes,
+			textureRecords.slots[index].width,
+			textureRecords.slots[index].height,
+			copy.mipLevel,
+			size,
+		);
 	}
 	return info;
 }
 
-export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, destination: GPUBuffer, destinationOffset: int64, size: int64): void {
+export function copyBufferToBuffer(
+	source: GPUBuffer,
+	sourceOffset: int64,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+	size: int64,
+): void {
 	const from = copyableBuffer(source, "copyBufferToBuffer source");
 	const to = copyableBuffer(destination, "copyBufferToBuffer destination");
-	if (from == to) { stop(`copyBufferToBuffer inside GPUBuffer ${source.id} is not ported to gl yet: a written buffer rotates its in-flight copies`); }
+	if (from == to) {
+		stop(
+			`copyBufferToBuffer inside GPUBuffer ${source.id} is not ported to gl yet: a written ` +
+				"buffer rotates its in-flight copies",
+		);
+	}
 	claimBufferCopy(to, destinationOffset, size, "copyBufferToBuffer");
-	oglCopyBufferDataUncached(bufferName(from), sourceOffset, bufferName(to), destinationOffset, size);
+	oglCopyBufferDataUncached(
+		bufferName(from),
+		sourceOffset,
+		bufferName(to),
+		destinationOffset,
+		size,
+	);
 	deferGlErrorCheck("copyBufferToBuffer", null);
 }
 
@@ -57,12 +95,22 @@ struct TexelRows {
 	span: int64;
 }
 
-export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
+export function copyTextureToBuffer(
+	source: GPUTexelCopyTextureInfo,
+	destination: GPUTexelCopyBufferInfo,
+	size: GPUExtent3D,
+): void {
 	const from = textureRecords.slotIndex(source.texture.id);
 	const to = copyableBuffer(destination.buffer, "copyTextureToBuffer destination");
 	const info = texelFormatOf(from, "copyTextureToBuffer source", false, source, size);
 	checkDepthReadback(info);
-	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", info.blockBytes, bufferRecords.slots[to].size, destination, size);
+	const bytesPerRow = checkedTexelBufferLayout(
+		"copyTextureToBuffer destination",
+		info.blockBytes,
+		bufferRecords.slots[to].size,
+		destination,
+		size,
+	);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) +
@@ -92,7 +140,12 @@ function readCanvas(
 	rows: TexelRows,
 ): void {
 	const format: string = textureRecords.slots[from].format;
-	if (format != "rgba8unorm") { stop(`copyTextureToBuffer: the default framebuffer reads as RGBA bytes, which the canvas format ${format} would mislabel`); }
+	if (format != "rgba8unorm") {
+		stop(
+			"copyTextureToBuffer: the default framebuffer reads as RGBA bytes, which the canvas " +
+				`format ${format} would mislabel`,
+		);
+	}
 	const read = oglReadScreenRectUncached(
 		source.origin.x,
 		textureRecords.slots[from].height - (source.origin.y + size.height),
@@ -105,7 +158,14 @@ function readCanvas(
 		rows.offset,
 	);
 	if (read == 0) { stop("copyTextureToBuffer: glReadPixels of the default framebuffer failed"); }
-	flipBufferRows(rows.buffer, rows.offset, rows.span, rows.bytesPerRow, size.width * info.blockBytes, size.height);
+	flipBufferRows(
+		rows.buffer,
+		rows.offset,
+		rows.span,
+		rows.bytesPerRow,
+		size.width * info.blockBytes,
+		size.height,
+	);
 }
 
 function readTexels(
@@ -133,19 +193,36 @@ function readTexels(
 			rows.offset + rows.imageBytes * (i as int64),
 		);
 		if (read == 0) {
-			stop(`copyTextureToBuffer: ${textureRecords.slots[from].format} GPUTexture ${source.texture.id} is not color-renderable on this GL target, so it cannot be read back`);
+			stop(
+				`copyTextureToBuffer: ${textureRecords.slots[from].format} GPUTexture ` +
+					`${source.texture.id} is not color-renderable on this GL target, so it ` +
+					"cannot be read back",
+			);
 		}
 		if (read < 0) {
-			stop(`copyTextureToBuffer: this GL target has no read format for ${textureRecords.slots[from].format} GPUTexture ${source.texture.id}`);
+			stop(
+				"copyTextureToBuffer: this GL target has no read format for " +
+					`${textureRecords.slots[from].format} GPUTexture ${source.texture.id}`,
+			);
 		}
 	}
 }
 
-function flipBufferRows(index: int32, offset: int64, span: int64, rowStride: int32, rowBytes: int32, rows: int32): void {
+function flipBufferRows(
+	index: int32,
+	offset: int64,
+	span: int64,
+	rowStride: int32,
+	rowBytes: int32,
+	rows: int32,
+): void {
 	if (rows < 2) { return; }
 	let bytes: Vec<uint8> = new Array(span);
 	if (oglGetBufferDataUncached(bufferName(index), offset, bytes[0], span) == 0) {
-		stop("copyTextureToBuffer: this GL target cannot read the default framebuffer rows back to flip them");
+		stop(
+			"copyTextureToBuffer: this GL target cannot read the default framebuffer rows back " +
+				"to flip them",
+		);
 	}
 	let swap: Vec<uint8> = new Array(rowBytes);
 	for (let top = 0; top < rows - 1 - top; top++) {
@@ -158,11 +235,21 @@ function flipBufferRows(index: int32, offset: int64, span: int64, rowStride: int
 	uploadBytes(index, offset, bytes);
 }
 
-export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+export function copyBufferToTexture(
+	source: GPUTexelCopyBufferInfo,
+	destination: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): void {
 	const from = copyableBuffer(source.buffer, "copyBufferToTexture source");
 	const to = textureRecords.slotIndex(destination.texture.id);
 	const info = texelFormatOf(to, "copyBufferToTexture destination", true, destination, size);
-	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", info.blockBytes, bufferRecords.slots[from].size, source, size);
+	const bytesPerRow = checkedTexelBufferLayout(
+		"copyBufferToTexture source",
+		info.blockBytes,
+		bufferRecords.slots[from].size,
+		source,
+		size,
+	);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
 	rotateOnWholeWrite(to, size);
@@ -193,11 +280,22 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 	deferGlErrorCheck("copyBufferToTexture", null);
 }
 
-export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+export function copyTextureToTexture(
+	source: GPUTexelCopyTextureInfo,
+	destination: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): void {
 	const from = textureRecords.slotIndex(source.texture.id);
 	const to = textureRecords.slotIndex(destination.texture.id);
-	if (textures[from].info.depth) { stop("copyTextureToTexture of a depth GPUTexture is not ported to gl yet"); }
-	if (textureRecords.slots[from].swapchainView != 0) { stop("copyTextureToTexture from the swapchain texture: the default framebuffer reads only into a buffer on gl"); }
+	if (textures[from].info.depth) {
+		stop("copyTextureToTexture of a depth GPUTexture is not ported to gl yet");
+	}
+	if (textureRecords.slots[from].swapchainView != 0) {
+		stop(
+			"copyTextureToTexture from the swapchain texture: the default framebuffer reads only " +
+				"into a buffer on gl",
+		);
+	}
 	if (from != to) { rotateOnWholeWrite(to, size); }
 	const fromFormat: string = textureRecords.slots[from].format;
 	deferGlErrorCheck("copyTextureToTexture", null);
@@ -221,6 +319,16 @@ export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destinatio
 		size.depthOrArrayLayers,
 	);
 	cacheRestoreUnit0();
-	if (copied == 0) { stop(`copyTextureToTexture: ${fromFormat} GPUTexture ${source.texture.id} is not color-renderable on this GL target, so it cannot be copied`); }
-	if (copied < 0) { stop(`copyTextureToTexture: this GL target refused the copy between ${fromFormat} GPUTexture ${source.texture.id} and ${destination.texture.id}`); }
+	if (copied == 0) {
+		stop(
+			`copyTextureToTexture: ${fromFormat} GPUTexture ${source.texture.id} is not ` +
+				"color-renderable on this GL target, so it cannot be copied",
+		);
+	}
+	if (copied < 0) {
+		stop(
+			`copyTextureToTexture: this GL target refused the copy between ${fromFormat} ` +
+				`GPUTexture ${source.texture.id} and ${destination.texture.id}`,
+		);
+	}
 }

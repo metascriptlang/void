@@ -60,8 +60,14 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 
 export function limits(): GPUSupportedLimits {
 	const textureSize = oglGetInteger(GL_MAX_TEXTURE_SIZE);
-	const units = Math.min(Math.min(oglGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS), maxTextureUnits), GPU_MAX_STAGE_BINDINGS);
-	const uniformComponents = Math.min(oglGetInteger(GL_MAX_VERTEX_UNIFORM_COMPONENTS), oglGetInteger(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS));
+	const units = Math.min(
+		Math.min(oglGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS), maxTextureUnits),
+		GPU_MAX_STAGE_BINDINGS,
+	);
+	const uniformComponents = Math.min(
+		oglGetInteger(GL_MAX_VERTEX_UNIFORM_COMPONENTS),
+		oglGetInteger(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS),
+	);
 	let value: GPUSupportedLimits = {
 		maxTextureDimension1D: textureSize,
 		maxTextureDimension2D: textureSize,
@@ -78,7 +84,10 @@ export function limits(): GPUSupportedLimits {
 		maxStorageBufferBindingSize: 0,
 		maxVertexBuffers: GPU_MAX_VERTEX_BUFFERS,
 		maxVertexAttributes: maxVertexAttributes,
-		maxColorAttachments: Math.min(oglGetInteger(GL_MAX_COLOR_ATTACHMENTS), GPU_MAX_COLOR_ATTACHMENTS),
+		maxColorAttachments: Math.min(
+			oglGetInteger(GL_MAX_COLOR_ATTACHMENTS),
+			GPU_MAX_COLOR_ATTACHMENTS,
+		),
 		maxComputeWorkgroupSizeX: 0,
 		maxComputeWorkgroupSizeY: 0,
 		maxComputeWorkgroupSizeZ: 0,
@@ -92,16 +101,28 @@ export function limits(): GPUSupportedLimits {
 }
 
 function addComputeLimits(this ref value: GPUSupportedLimits): void {
-	value.maxStorageBuffersPerShaderStage = Math.min(Math.min(oglGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), maxStorageBindings), GPU_MAX_STAGE_BINDINGS);
-	value.maxStorageTexturesPerShaderStage = Math.min(Math.min(oglGetInteger(GL_MAX_COMPUTE_IMAGE_UNIFORMS), maxImageUnits), GPU_MAX_STAGE_BINDINGS);
-	value.maxStorageBuffersInVertexStage = Math.min(vertexStorageBlocks, value.maxStorageBuffersPerShaderStage);
+	value.maxStorageBuffersPerShaderStage = Math.min(
+		Math.min(oglGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS), maxStorageBindings),
+		GPU_MAX_STAGE_BINDINGS,
+	);
+	value.maxStorageTexturesPerShaderStage = Math.min(
+		Math.min(oglGetInteger(GL_MAX_COMPUTE_IMAGE_UNIFORMS), maxImageUnits),
+		GPU_MAX_STAGE_BINDINGS,
+	);
+	value.maxStorageBuffersInVertexStage = Math.min(
+		vertexStorageBlocks,
+		value.maxStorageBuffersPerShaderStage,
+	);
 	value.maxStorageBufferBindingSize = oglGetInteger64(GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
 	value.maxComputeWorkgroupSizeX = oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_SIZE, 0);
 	value.maxComputeWorkgroupSizeY = oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_SIZE, 1);
 	value.maxComputeWorkgroupSizeZ = oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_SIZE, 2);
 	value.maxComputeInvocationsPerWorkgroup = oglGetInteger(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS);
 	value.maxComputeWorkgroupsPerDimension = Math.min(
-		Math.min(oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0), oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1)),
+		Math.min(
+			oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0),
+			oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1),
+		),
 		oglGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 2),
 	);
 }

@@ -1,13 +1,34 @@
-// Transform feedback, what the WebGL2 build has in place of compute: a vertex stage runs over points and its
-// outputs are captured into a buffer. It has no counterpart in WebGPU, so it is no part of the device, and
-// every other build leaves this file empty.
+// Transform feedback, what the WebGL2 build has in place of compute: a vertex stage runs over
+// points and its outputs are captured into a buffer. It has no counterpart in WebGPU, so it is no
+// part of the device, and every other build leaves this file empty.
 
 when (webgl2 && !js) {
 	import {
-		oglActiveTexture, oglBindBuffer, oglBindTexture, oglBindVertexArray, oglBufferData, oglCapturePoints, oglCompileShader,
-		oglCreateBuffer, oglCreateTexture, oglCreateVertexArray, oglDeleteBuffer, oglDeleteTexture, oglDeleteVertexArray,
-		oglEnableVertexAttribArray, oglGetBufferDataUncached, oglLinkFeedbackProgram, oglLog, oglTexParameteri, oglTexStorage, oglTexSubImage,
-		oglUniform1i, oglUniform4fv, oglUniformLocation, oglUseProgram, oglVertexAttribPointer,
+		oglActiveTexture,
+		oglBindBuffer,
+		oglBindTexture,
+		oglBindVertexArray,
+		oglBufferData,
+		oglCapturePoints,
+		oglCompileShader,
+		oglCreateBuffer,
+		oglCreateTexture,
+		oglCreateVertexArray,
+		oglDeleteBuffer,
+		oglDeleteTexture,
+		oglDeleteVertexArray,
+		oglEnableVertexAttribArray,
+		oglGetBufferDataUncached,
+		oglLinkFeedbackProgram,
+		oglLog,
+		oglTexParameteri,
+		oglTexStorage,
+		oglTexSubImage,
+		oglUniform1i,
+		oglUniform4fv,
+		oglUniformLocation,
+		oglUseProgram,
+		oglVertexAttribPointer,
 	} from "./gl.h";
 	import {
 		GL_ARRAY_BUFFER,
@@ -40,7 +61,9 @@ when (webgl2 && !js) {
 		const vertex = oglCompileShader(GL_VERTEX_SHADER, m.vertexCode);
 		const fragment = vertex == 0 ? 0 : oglCompileShader(GL_FRAGMENT_SHADER, m.fragmentCode);
 		const program = fragment == 0 ? 0 : oglLinkFeedbackProgram(vertex, fragment, varyings);
-		if (program == 0) { stop(`the capture program ${labelText(m.label)} failed:\n${oglLog() as string}`); }
+		if (program == 0) {
+			stop(`the capture program ${labelText(m.label)} failed:\n${oglLog() as string}`);
+		}
 		let made: CaptureProgram = { program, blocks: [-1, -1] };
 		oglUseProgram(program);
 		for (const b of m.bindings) {
@@ -86,14 +109,28 @@ when (webgl2 && !js) {
 		oglTexStorage(GL_TEXTURE_2D, 1, GL_RGBA32F, rows.length as int32, 1, 1);
 		oglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		oglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		oglTexSubImage(GL_TEXTURE_2D, 0, 0, 0, 0, rows.length as int32, 1, 1, GL_RGBA, GL_FLOAT, rows[0], 0);
+		oglTexSubImage(
+			GL_TEXTURE_2D,
+			0,
+			0,
+			0,
+			0,
+			rows.length as int32,
+			1,
+			1,
+			GL_RGBA,
+			GL_FLOAT,
+			rows[0],
+			0,
+		);
 		restoreAfterCapture();
 		return name;
 	}
 
 	export function dropRowTexture(name: uint32): void { oglDeleteTexture(name); }
 
-	// Binds `p`, the buffer its points come from and the texture of its rows, 0 for none. Between this and endCaptures the backend's cached state does not hold.
+	// Binds `p`, the buffer its points come from and the texture of its rows, 0 for none. Between
+	// this and endCaptures the backend's cached state does not hold.
 	export function beginCaptures(p: CaptureProgram, from: PointBuffer, rows: uint32): void {
 		oglUseProgram(p.program);
 		oglBindVertexArray(from.vertexArray);
@@ -102,12 +139,25 @@ when (webgl2 && !js) {
 		oglBindTexture(GL_TEXTURE_2D, rows);
 	}
 
-	export function captureBlock<T>(p: CaptureProgram, block: int32, data: Readonly<Span<T>>): void {
-		if (p.blocks[block] != -1) { oglUniform4fv(p.blocks[block], (sizeof(T) as int32) / 16, data[0], 0); }
+	export function captureBlock<T>(
+		p: CaptureProgram,
+		block: int32,
+		data: Readonly<Span<T>>,
+	): void {
+		if (p.blocks[block] != -1) {
+			oglUniform4fv(p.blocks[block], (sizeof(T) as int32) / 16, data[0], 0);
+		}
 	}
 
-	// Captures points `first` to `first + count`, `stride` bytes each, from byte `offset` of `into` on.
-	export function capture(into: uint32, offset: int64, stride: int32, first: int32, count: int32): void {
+	// Captures points `first` to `first + count`, `stride` bytes each, from byte `offset` of
+	// `into` on.
+	export function capture(
+		into: uint32,
+		offset: int64,
+		stride: int32,
+		first: int32,
+		count: int32,
+	): void {
 		if (count > 0) { oglCapturePoints(into, offset, (count as int64) * stride, first, count); }
 	}
 
@@ -117,7 +167,9 @@ when (webgl2 && !js) {
 	export function readPoints(b: PointBuffer, floats: int32): Vec<float32> {
 		let out: Vec<float32> = [];
 		out.length = floats;
-		if (oglGetBufferDataUncached(b.name, 0, out[0], (floats as int64) * 4) != 1) { stop("readPoints: the buffer was not read"); }
+		if (oglGetBufferDataUncached(b.name, 0, out[0], (floats as int64) * 4) != 1) {
+			stop("readPoints: the buffer was not read");
+		}
 		return out;
 	}
 

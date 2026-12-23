@@ -149,7 +149,9 @@ function floatTarget(internalFormat: int32, pixelFormat: int32, pixelType: int32
 	};
 }
 
-function compressedFormat(internalFormat: int32): GlFormat { return glFormat(internalFormat, 0, 0); }
+function compressedFormat(internalFormat: int32): GlFormat {
+	return glFormat(internalFormat, 0, 0);
+}
 
 const NO_GL_FORMAT: GlFormat = glFormat(0, 0, 0);
 
@@ -206,9 +208,20 @@ export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo
 	};
 }
 
-const COMPARE_FUNCTIONS: int32[] = [GL_NEVER, GL_LESS, GL_EQUAL, GL_LEQUAL, GL_GREATER, GL_NOTEQUAL, GL_GEQUAL, GL_ALWAYS];
+const COMPARE_FUNCTIONS: int32[] = [
+	GL_NEVER,
+	GL_LESS,
+	GL_EQUAL,
+	GL_LEQUAL,
+	GL_GREATER,
+	GL_NOTEQUAL,
+	GL_GEQUAL,
+	GL_ALWAYS,
+];
 
-export function compareFunction(compare: string | null, member: string): int32 { return compareNative(COMPARE_FUNCTIONS, compare, member, "gl"); }
+export function compareFunction(compare: string | null, member: string): int32 {
+	return compareNative(COMPARE_FUNCTIONS, compare, member, "gl");
+}
 
 export function cullFace(cull: string): int32 {
 	return match (cull) {
@@ -228,20 +241,41 @@ export function frontFace(face: string): int32 {
 }
 
 const BLEND_FACTORS: int32[] = [
-	GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_COLOR, GL_ONE_MINUS_DST_COLOR,
-	GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA, GL_SRC_ALPHA_SATURATE, GL_CONSTANT_COLOR, GL_ONE_MINUS_CONSTANT_COLOR,
+	GL_ZERO,
+	GL_ONE,
+	GL_SRC_COLOR,
+	GL_ONE_MINUS_SRC_COLOR,
+	GL_SRC_ALPHA,
+	GL_ONE_MINUS_SRC_ALPHA,
+	GL_DST_COLOR,
+	GL_ONE_MINUS_DST_COLOR,
+	GL_DST_ALPHA,
+	GL_ONE_MINUS_DST_ALPHA,
+	GL_SRC_ALPHA_SATURATE,
+	GL_CONSTANT_COLOR,
+	GL_ONE_MINUS_CONSTANT_COLOR,
 ];
 
-export function blendFactor(factor: string | null, member: string): int32 { return blendFactorNative(BLEND_FACTORS, factor, member, "gl"); }
+export function blendFactor(factor: string | null, member: string): int32 {
+	return blendFactorNative(BLEND_FACTORS, factor, member, "gl");
+}
 
 export function destinationFactor(factor: string | null, member: string): int32 {
 	if (factor == null) { return GL_ZERO; }
 	return blendFactor(factor, member);
 }
 
-const BLEND_OPERATIONS: int32[] = [GL_FUNC_ADD, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT, GL_MIN, GL_MAX];
+const BLEND_OPERATIONS: int32[] = [
+	GL_FUNC_ADD,
+	GL_FUNC_SUBTRACT,
+	GL_FUNC_REVERSE_SUBTRACT,
+	GL_MIN,
+	GL_MAX,
+];
 
-export function blendOperation(operation: string, member: string): int32 { return blendOperationNative(BLEND_OPERATIONS, operation, member, "gl"); }
+export function blendOperation(operation: string, member: string): int32 {
+	return blendOperationNative(BLEND_OPERATIONS, operation, member, "gl");
+}
 
 struct VertexFormatInfo {
 	components: int32;
@@ -250,8 +284,18 @@ struct VertexFormatInfo {
 	integer: boolean;
 }
 
-function vertexFormat(components: int32, componentType: int32, normalized: int32, integer: boolean): VertexFormatInfo {
-	return { components: components, componentType: componentType, normalized: normalized, integer: integer };
+function vertexFormat(
+	components: int32,
+	componentType: int32,
+	normalized: int32,
+	integer: boolean,
+): VertexFormatInfo {
+	return {
+		components: components,
+		componentType: componentType,
+		normalized: normalized,
+		integer: integer,
+	};
 }
 
 const VERTEX_FORMATS: VertexFormatInfo[] = [
@@ -287,15 +331,36 @@ const VERTEX_FORMATS: VertexFormatInfo[] = [
 	vertexFormat(4, GL_INT, 0, true),
 ];
 
-export function vertexFormatInfo(format: string): VertexFormatInfo { return vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "gl"); }
+export function vertexFormatInfo(format: string): VertexFormatInfo {
+	return vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "gl");
+}
 
-const PRIMITIVE_MODES: int32[] = [GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP];
+const PRIMITIVE_MODES: int32[] = [
+	GL_POINTS,
+	GL_LINES,
+	GL_LINE_STRIP,
+	GL_TRIANGLES,
+	GL_TRIANGLE_STRIP,
+];
 
-export function primitiveMode(topology: string | null): int32 { return topologyNative(PRIMITIVE_MODES, topology, "primitive.topology", "gl"); }
+export function primitiveMode(topology: string | null): int32 {
+	return topologyNative(PRIMITIVE_MODES, topology, "primitive.topology", "gl");
+}
 
-const STENCIL_OPERATIONS: int32[] = [GL_KEEP, GL_ZERO, GL_REPLACE, GL_INVERT, GL_INCR, GL_DECR, GL_INCR_WRAP, GL_DECR_WRAP];
+const STENCIL_OPERATIONS: int32[] = [
+	GL_KEEP,
+	GL_ZERO,
+	GL_REPLACE,
+	GL_INVERT,
+	GL_INCR,
+	GL_DECR,
+	GL_INCR_WRAP,
+	GL_DECR_WRAP,
+];
 
-function stencilOperation(operation: string, member: string): int32 { return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "gl"); }
+function stencilOperation(operation: string, member: string): int32 {
+	return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "gl");
+}
 
 export struct StencilFace {
 	compare: int32;
@@ -315,4 +380,6 @@ export function stencilFace(face: GPUStencilFaceState, member: string): StencilF
 
 const ADDRESS_MODES: int32[] = [GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT];
 
-export function addressMode(mode: string, member: string): int32 { return addressModeNative(ADDRESS_MODES, mode, member, "gl"); }
+export function addressMode(mode: string, member: string): int32 {
+	return addressModeNative(ADDRESS_MODES, mode, member, "gl");
+}

@@ -22,6 +22,8 @@ export function openMarks(label: string | null, writes: GPUPassTimestampWrites):
 }
 
 export function closeMarks(): void {
-	if (marks.timestampSet != 0 && marks.timestampEnd >= 0) { writeTimestamp(marks.timestampSet, marks.timestampEnd); }
+	if (marks.timestampSet != 0 && marks.timestampEnd >= 0) {
+		writeTimestamp(marks.timestampSet, marks.timestampEnd);
+	}
 	if (marks.labeled) { endLabel(); }
 }

@@ -6,7 +6,8 @@ import { oglProgramBinary, oglProgramBinaryLength, oglProgramFromBinary } from "
 const FORMAT_BYTES: int32 = 4;
 
 // A linked program's binary, one file a program named by its sources, as Filament keeps them
-// (OpenGLBlobCache.cpp:41-140, BlobCacheKey.cpp @0c00399). A driver that refuses the file links the sources again.
+// (OpenGLBlobCache.cpp:41-140, BlobCacheKey.cpp @0c00399). A driver that refuses the file links the
+// sources again.
 export function keptProgramPath(folder: string, stages: Readonly<Span<string>>): string {
 	let all = "";
 	for (const stage of stages) { all += `${stage.length}:${stage}`; }

@@ -57,7 +57,10 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 	const t = textureRecords.slotIndex(view.texture);
 	const dimension = viewDimensionOf(view.dimension);
 	if (dimension == ViewDimension.Cube && !textures[t].cubeMap) {
-		stop(`a cube view needs GPUTexture ${textureRecords.slots[t].id} created square with exactly 6 layers and TEXTURE_BINDING: gl makes it a cube map`);
+		stop(
+			`a cube view needs GPUTexture ${textureRecords.slots[t].id} created square with ` +
+				"exactly 6 layers and TEXTURE_BINDING: gl makes it a cube map",
+		);
 	}
 	put(views, view.id, {
 		resolveFramebuffer: 0,
@@ -86,7 +89,11 @@ function coversLayers(this view: ViewRecord, texture: TextureRecord): boolean {
 	if (target == GL_TEXTURE_2D_ARRAY && dimension == ViewDimension.TwoDArray && whole) { return; }
 	if (target == GL_TEXTURE_2D && dimension == ViewDimension.TwoD) { return; }
 	if (target == GL_TEXTURE_2D_MULTISAMPLE && dimension == ViewDimension.TwoD) { return; }
-	stop(`bind group entry ${binding}: a ${viewDimensionName(dimension)} view of ${layersName(t)} GPUTexture ${textureRecords.slots[t].id} cannot be sampled on gl without texture views (GL 4.3 glTextureView, absent in GLES3)`);
+	stop(
+		`bind group entry ${binding}: a ${viewDimensionName(dimension)} view of ${layersName(t)} ` +
+			`GPUTexture ${textureRecords.slots[t].id} cannot be sampled on gl without texture ` +
+			"views (GL 4.3 glTextureView, absent in GLES3)",
+	);
 }
 
 @noinline export function checkStorageView(entry: GPUBindGroupEntry, v: int32): void {
@@ -94,7 +101,11 @@ function coversLayers(this view: ViewRecord, texture: TextureRecord): boolean {
 	const dimension = views[v].dimension;
 	if (dimension == ViewDimension.TwoD || dimension == ViewDimension.ThreeD) { return; }
 	if (!viewRecords.slots[v].coversLayers(textureRecords.slots[t])) {
-		stop(`bind group entry ${entry.binding}: a ${viewDimensionName(dimension)} storage view must cover the whole GPUTexture on gl, because glBindImageTexture binds one layer or all of them`);
+		stop(
+			`bind group entry ${entry.binding}: a ${viewDimensionName(dimension)} storage view ` +
+				"must cover the whole GPUTexture on gl, because glBindImageTexture binds one " +
+				"layer or all of them",
+		);
 	}
 }
 

@@ -34,7 +34,9 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
 	const index = querySetRecords.slotIndex(querySet.id);
-	for (let i = 0; i < querySets[index].names.length; i++) { oglDeleteQuery(querySets[index].names[i]); }
+	for (let i = 0; i < querySets[index].names.length; i++) {
+		oglDeleteQuery(querySets[index].names[i]);
+	}
 	vacate(querySets, querySet.id);
 }
 
@@ -43,7 +45,13 @@ export function writeTimestamp(querySet: uint32, queryIndex: int32): void {
 	oglQueryCounter(querySets[q].names[queryIndex]);
 }
 
-export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
+export function resolveQuerySet(
+	querySet: GPUQuerySet,
+	firstQuery: int32,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
 	const q = querySetRecords.slotIndex(querySet.id);
 	const b = bufferRecords.slotIndex(destination.id);
 	let values: Vec<uint64> = new Array(queryCount);
@@ -51,7 +59,11 @@ export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryC
 		const name = querySets[q].names[firstQuery + i];
 		when (webgl2) {
 			if (oglQueryAvailable(name) == 0) {
-				stop(`resolveQuerySet: query ${firstQuery + i} is not ready, because WebGL2 delivers query results only after the page returns to the event loop: resolve it in a later task than the pass that wrote it`);
+				stop(
+					`resolveQuerySet: query ${firstQuery + i} is not ready, because WebGL2 ` +
+						"delivers query results only after the page returns to the event loop: " +
+						"resolve it in a later task than the pass that wrote it",
+				);
 			}
 		}
 		values[i] = oglQueryResult(name);

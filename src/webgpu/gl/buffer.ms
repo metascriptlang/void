@@ -50,7 +50,9 @@ struct BufferSlot {
 
 export let buffers: Vec<BufferSlot> = [{}];
 
-@inline export function bufferName(index: int32): uint32 { return buffers[index].names[buffers[index].activeSlot]; }
+@inline export function bufferName(index: int32): uint32 {
+	return buffers[index].names[buffers[index].activeSlot];
+}
 
 const VERTEX_OR_INDEX = (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.INDEX as int32);
 
@@ -96,7 +98,9 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 	let slot: BufferSlot = {
 		uniform: uniform,
 		mapRead: mapRead,
-		target: hasFlag(usage, GPUBufferUsage.INDEX as int32) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER,
+		target: hasFlag(usage, GPUBufferUsage.INDEX as int32)
+			? GL_ELEMENT_ARRAY_BUFFER
+			: GL_ARRAY_BUFFER,
 		slotCount: writable && !mapRead && !storage && !indirect && !resolve ? INFLIGHT_SLOTS : 1,
 	};
 	if (!uniform) {
@@ -106,9 +110,16 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 			slot.names[s] = name;
 			cacheStoreBuffer(slot.target);
 			cacheBindBuffer(slot.target, name);
-			// Keep a kernel's buffer STATIC, as Dawn makes every buffer (BufferGL.cpp:81-87 @da6952f30): DYNAMIC took
-			// 1M particles from 5.0 to 35 ms a frame on a Radeon RX Vega (d87, 2026-12-23).
-			oglBufferData(slot.target, descriptor.size, mapRead ? GL_STREAM_READ : (!storage && (writable || resolve) ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW));
+			// Keep a kernel's buffer STATIC, as Dawn makes every buffer (BufferGL.cpp:81-87
+			// @da6952f30): DYNAMIC took 1M particles from 5.0 to 35 ms a frame on a Radeon RX
+			// Vega (d87, 2026-12-23).
+			oglBufferData(
+				slot.target,
+				descriptor.size,
+				mapRead
+					? GL_STREAM_READ
+					: (!storage && (writable || resolve) ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW),
+			);
 			cacheRestoreBuffer(slot.target);
 			nameObject(GL_BUFFER, name, descriptor.label);
 		}
@@ -141,7 +152,9 @@ export function growUniformShadowTo(index: int32, end: int64): void {
 export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	const index = bufferRecords.slotIndex(buffer.id);
-	if (bufferRecords.slots[index].transient || replacesWrittenBytes(index, offset, bytes)) { rotateOnFirstWrite(index); }
+	if (bufferRecords.slots[index].transient || replacesWrittenBytes(index, offset, bytes)) {
+		rotateOnFirstWrite(index);
+	}
 	if (buffers[index].uniform) {
 		growUniformShadowTo(index, offset + bytes);
 		oglCopyBytes(buffers[index].shadow[0], offset, data[0], bytes);
@@ -160,7 +173,9 @@ export function uploadBytes<T>(index: int32, offset: int64, data: Readonly<Span<
 }
 
 function rotateOnFirstWrite(index: int32): void {
-	if (buffers[index].uniform || bufferRecords.slots[index].writtenFrame == currentFrame()) { return; }
+	if (buffers[index].uniform || bufferRecords.slots[index].writtenFrame == currentFrame()) {
+		return;
+	}
 	buffers[index].activeSlot = (buffers[index].activeSlot + 1) % buffers[index].slotCount;
 	bound.vertexDirty = true;
 	bound.indexDirty = true;
@@ -169,15 +184,25 @@ function rotateOnFirstWrite(index: int32): void {
 export function claimBufferCopy(index: int32, offset: int64, bytes: int64, member: string): void {
 	if (buffers[index].mapRead) { return; }
 	checkedBufferRewrite(index, member, offset);
-	if (bufferRecords.slots[index].transient || replacesWrittenBytes(index, offset, bytes)) { rotateOnFirstWrite(index); }
+	if (bufferRecords.slots[index].transient || replacesWrittenBytes(index, offset, bytes)) {
+		rotateOnFirstWrite(index);
+	}
 	markBufferWritten(index, offset, bytes);
 }
 
 export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
 	const index = bufferRecords.slotIndex(buffer.id);
 	if (mode == (GPUMapMode.READ as int32)) {
-		if (oglGetBufferDataUncached(bufferName(index), offset, buffers[index].shadow[offset], length) == 0) {
-			stop(`mapAsync READ of GPUBuffer ${buffer.id}: this GL target cannot read a buffer back`);
+		const read = oglGetBufferDataUncached(
+			bufferName(index),
+			offset,
+			buffers[index].shadow[offset],
+			length,
+		);
+		if (read == 0) {
+			stop(
+				`mapAsync READ of GPUBuffer ${buffer.id}: this GL target cannot read a buffer back`,
+			);
 		}
 		deferGlErrorCheck("mapAsync", null);
 		readDeferredGlError();
@@ -190,7 +215,11 @@ export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64):
 	return bytes;
 }
 
-export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
+export function writeMappedRange<T>(
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): void {
 	uploadBytes(bufferRecords.slotIndex(buffer.id), offset, data);
 }
 

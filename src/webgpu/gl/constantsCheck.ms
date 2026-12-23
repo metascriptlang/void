@@ -50,6 +50,10 @@ export function checkMirroredConstants(): void {
 		GL_DEPTH_ATTACHMENT,
 		GL_FRAMEBUFFER_COMPLETE,
 	];
-	const disagreement: string = oglConstantsDisagreement(values[0], values.length as int32) as string;
-	if (disagreement != "") { stop(`a constant of backend.ms disagrees with gl.c, ${disagreement}`); }
+	const disagreement: string = oglConstantsDisagreement(
+		values[0], values.length as int32,
+	) as string;
+	if (disagreement != "") {
+		stop(`a constant of backend.ms disagrees with gl.c, ${disagreement}`);
+	}
 }

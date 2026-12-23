@@ -47,11 +47,19 @@ struct TextureSlot {
 
 export let textures: Vec<TextureSlot> = [{}];
 
-@inline export function textureName(index: int32): uint32 { return textures[index].names[textures[index].activeSlot]; }
+@inline export function textureName(index: int32): uint32 {
+	return textures[index].names[textures[index].activeSlot];
+}
 
-function checkTextureDescriptor(texture: TextureRecord, descriptor: GPUTextureDescriptor, info: FormatInfo): void {
+function checkTextureDescriptor(
+	texture: TextureRecord,
+	descriptor: GPUTextureDescriptor,
+	info: FormatInfo,
+): void {
 	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") { stopOnMember("GPUTextureDescriptor.dimension", dimension); }
+	if (dimension != null && dimension != "2d" && dimension != "3d") {
+		stopOnMember("GPUTextureDescriptor.dimension", dimension);
+	}
 	if (texture.sampleCount != 1 && texture.sampleCount != 4) {
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${texture.sampleCount}`);
 	}
@@ -63,10 +71,16 @@ function checkTextureDescriptor(texture: TextureRecord, descriptor: GPUTextureDe
 	}
 	if (!hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { return; }
 	if (info.integer) {
-		stop(`${descriptor.format} as RENDER_ATTACHMENT is not ported to gl: clearing an integer target needs glClearBufferuiv or glClearBufferiv`);
+		stop(
+			`${descriptor.format} as RENDER_ATTACHMENT is not ported to gl: clearing an integer ` +
+				"target needs glClearBufferuiv or glClearBufferiv",
+		);
 	}
 	if (lacksColorBufferFloat(info)) {
-		stop(`${descriptor.format} as RENDER_ATTACHMENT needs EXT_color_buffer_float, which the GLES backend does not query yet`);
+		stop(
+			`${descriptor.format} as RENDER_ATTACHMENT needs EXT_color_buffer_float, which the ` +
+				"GLES backend does not query yet",
+		);
 	}
 }
 
@@ -88,15 +102,33 @@ function rotates(this texture: TextureRecord): boolean {
 
 function newStorage(texture: TextureRecord, target: int32, internalFormat: int32): uint32 {
 	if (target == GL_RENDERBUFFER) {
-		return oglCreateRenderbufferUncached(texture.sampleCount, internalFormat, texture.width, texture.height);
+		return oglCreateRenderbufferUncached(
+			texture.sampleCount,
+			internalFormat,
+			texture.width,
+			texture.height,
+		);
 	}
 	const name = oglCreateTexture();
 	cacheStoreUnit0();
 	cacheBindTextureSampler(0, target, name, 0);
 	if (texture.sampleCount > 1) {
-		storeMultisampleTexture(target, texture.sampleCount, internalFormat, texture.width, texture.height);
+		storeMultisampleTexture(
+			target,
+			texture.sampleCount,
+			internalFormat,
+			texture.width,
+			texture.height,
+		);
 	} else {
-		oglTexStorage(target, texture.mipLevels, internalFormat, texture.width, texture.height, texture.layers);
+		oglTexStorage(
+			target,
+			texture.mipLevels,
+			internalFormat,
+			texture.width,
+			texture.height,
+			texture.layers,
+		);
 	}
 	cacheRestoreUnit0();
 	return name;
@@ -115,7 +147,11 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	};
 	for (let s = 0; s < slot.slotCount; s++) {
 		slot.names[s] = newStorage(texture, slot.target, info.internalFormat);
-		nameObject(slot.target == GL_RENDERBUFFER ? GL_RENDERBUFFER : GL_TEXTURE, slot.names[s], descriptor.label);
+		nameObject(
+			slot.target == GL_RENDERBUFFER ? GL_RENDERBUFFER : GL_TEXTURE,
+			slot.names[s],
+			descriptor.label,
+		);
 	}
 	deferGlErrorCheck("createTexture", descriptor.label);
 	put(textures, texture.id, slot);
@@ -137,12 +173,16 @@ export function destroyTexture(texture: GPUTexture): void {
 
 export function nativeTexture(texture: GPUTexture): Ptr<void> {
 	const t = textureRecords.slotIndex(texture.id);
-	if (textureRecords.slots[t].swapchainView != 0) { stop("the swapchain texture is the default framebuffer and has no GL texture"); }
+	if (textureRecords.slots[t].swapchainView != 0) {
+		stop("the swapchain texture is the default framebuffer and has no GL texture");
+	}
 	return oglTextureNative(textureName(t));
 }
 
 export function rotateOnWholeWrite(index: int32, size: GPUExtent3D): void {
-	const wholeTexture = textures[index].slotCount > 1 && size.width == textureRecords.slots[index].width && size.height == textureRecords.slots[index].height;
+	const wholeTexture = textures[index].slotCount > 1 &&
+		size.width == textureRecords.slots[index].width &&
+		size.height == textureRecords.slots[index].height;
 	if (wholeTexture) {
 		textures[index].activeSlot = (textures[index].activeSlot + 1) % textures[index].slotCount;
 		bound.resourcesDirty = true;

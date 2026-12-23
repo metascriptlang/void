@@ -35,7 +35,12 @@ import {
 	oglVertexAttribPointer,
 } from "./glCalls";
 
-export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
+export function draw(
+	vertexCount: int32,
+	instanceCount: int32,
+	firstVertex: int32,
+	firstInstance: int32,
+): void {
 	if (instanceCount == 0) { return; }
 	shiftVertexFetch(0, firstInstance);
 	flush(false);
@@ -72,19 +77,39 @@ export function drawIndexed(
 		}
 		return;
 	}
-	drawElementsBaseVertex(mode, indexCount, indexType, offset, instanceCount, baseVertex, firstInstance);
+	drawElementsBaseVertex(
+		mode,
+		indexCount,
+		indexType,
+		offset,
+		instanceCount,
+		baseVertex,
+		firstInstance,
+	);
 }
 
 export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawCount: int32): void {
 	if (boundFacts.indexOffset != 0) {
-		stop(`multiDrawIndexedIndirect with the index buffer set at offset ${boundFacts.indexOffset}: a GL indirect draw reads indices from offset 0, so set it there`);
+		stop(
+			"multiDrawIndexedIndirect with the index buffer set at offset " +
+				`${boundFacts.indexOffset}: a GL indirect draw reads indices from offset 0, so ` +
+				"set it there",
+		);
 	}
 	flush(true);
-	multiDrawElementsIndirect(pipelines[slotOf(boundFacts.pipeline)].primitive, bound.indexType, bufferName(slotOf(buffer.id)), offset, drawCount);
+	multiDrawElementsIndirect(
+		pipelines[slotOf(boundFacts.pipeline)].primitive,
+		bound.indexType,
+		bufferName(slotOf(buffer.id)),
+		offset,
+		drawCount,
+	);
 }
 
 function flush(indexed: boolean): void {
-	if (bound.appliedPipeline != boundFacts.pipeline) { applyPipeline(pipelines[slotOf(boundFacts.pipeline)]); }
+	if (bound.appliedPipeline != boundFacts.pipeline) {
+		applyPipeline(pipelines[slotOf(boundFacts.pipeline)]);
+	}
 	if (bound.vertexDirty) { applyVertexBuffers(pipelines[slotOf(boundFacts.pipeline)]); }
 	if (indexed && bound.indexDirty) { applyIndexBuffer(); }
 	if (bound.resourcesDirty) {
@@ -123,8 +148,15 @@ function applyVertexBuffers(pipeline: PipelineSlot): void {
 		const b = bufferRecords.slotIndex(boundFacts.vertexBuffers[attribute.bufferSlot]);
 		const name = bufferName(b);
 		const shift = attribute.divisor != 0 ? bound.firstInstance : bound.baseVertex;
-		const offset = boundFacts.vertexOffsets[attribute.bufferSlot] + (attribute.offset as int64) + (shift as int64) * (attribute.stride as int64);
-		if (offset < 0) { stop(`baseVertex ${bound.baseVertex} moves vertex attribute ${i} before the start of its buffer`); }
+		const offset = boundFacts.vertexOffsets[attribute.bufferSlot] +
+			(attribute.offset as int64) +
+			(shift as int64) * (attribute.stride as int64);
+		if (offset < 0) {
+			stop(
+				`baseVertex ${bound.baseVertex} moves vertex attribute ${i} before the start of ` +
+					"its buffer",
+			);
+		}
 		if (
 			name != cached.buffer ||
 			attribute.size != cached.size ||
@@ -137,9 +169,22 @@ function applyVertexBuffers(pipeline: PipelineSlot): void {
 		) {
 			cacheBindBuffer(GL_ARRAY_BUFFER, name);
 			if (attribute.integer) {
-				oglVertexAttribIPointer(i, attribute.size, attribute.attributeType, attribute.stride, offset);
+				oglVertexAttribIPointer(
+					i,
+					attribute.size,
+					attribute.attributeType,
+					attribute.stride,
+					offset,
+				);
 			} else {
-				oglVertexAttribPointer(i, attribute.size, attribute.attributeType, attribute.normalized, attribute.stride, offset);
+				oglVertexAttribPointer(
+					i,
+					attribute.size,
+					attribute.attributeType,
+					attribute.normalized,
+					attribute.stride,
+					offset,
+				);
 			}
 			stats.vertexBuffers += 1;
 			oglVertexAttribDivisor(i, attribute.divisor);

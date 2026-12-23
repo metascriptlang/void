@@ -64,9 +64,21 @@ export function closeDummySampler(): void {
 }
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	const minLinear = linearFilter(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter", "gl");
-	const magLinear = linearFilter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter", "gl");
-	const mipLinear = linearFilter(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter", "gl");
+	const minLinear = linearFilter(
+		descriptor.minFilter ?? "",
+		"GPUSamplerDescriptor.minFilter",
+		"gl",
+	);
+	const magLinear = linearFilter(
+		descriptor.magFilter ?? "",
+		"GPUSamplerDescriptor.magFilter",
+		"gl",
+	);
+	const mipLinear = linearFilter(
+		descriptor.mipmapFilter ?? "",
+		"GPUSamplerDescriptor.mipmapFilter",
+		"gl",
+	);
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
 	const native = oglCreateSampler();
 	let minFilter = minLinear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
@@ -75,16 +87,32 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 	oglSamplerParameteri(native, GL_TEXTURE_MAG_FILTER, magLinear ? GL_LINEAR : GL_NEAREST);
 	oglSamplerParameterf(native, GL_TEXTURE_MIN_LOD, descriptor.lodMinClamp);
 	oglSamplerParameterf(native, GL_TEXTURE_MAX_LOD, maxLod);
-	oglSamplerParameteri(native, GL_TEXTURE_WRAP_S, addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"));
-	oglSamplerParameteri(native, GL_TEXTURE_WRAP_T, addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"));
-	oglSamplerParameteri(native, GL_TEXTURE_WRAP_R, addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"));
+	oglSamplerParameteri(
+		native,
+		GL_TEXTURE_WRAP_S,
+		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
+	);
+	oglSamplerParameteri(
+		native,
+		GL_TEXTURE_WRAP_T,
+		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
+	);
+	oglSamplerParameteri(
+		native,
+		GL_TEXTURE_WRAP_R,
+		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
+	);
 	setSamplerBorderColor(native);
 	const compare = descriptor.compare;
 	if (compare == null) {
 		oglSamplerParameteri(native, GL_TEXTURE_COMPARE_MODE, 0);
 	} else {
 		oglSamplerParameteri(native, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-		oglSamplerParameteri(native, GL_TEXTURE_COMPARE_FUNC, compareFunction(compare, "GPUSamplerDescriptor.compare"));
+		oglSamplerParameteri(
+			native,
+			GL_TEXTURE_COMPARE_FUNC,
+			compareFunction(compare, "GPUSamplerDescriptor.compare"),
+		);
 	}
 	setSamplerAnisotropy(native, clampedAnisotropy(descriptor.maxAnisotropy));
 	nameObject(GL_SAMPLER, native, descriptor.label);
@@ -95,8 +123,16 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 
 // A driver without the extension draws as if the author had asked for 1.
 function setSamplerAnisotropy(native: uint32, maxAnisotropy: int32): void {
-	if (maxAnisotropy > 1 && (extensionOn("EXT_texture_filter_anisotropic") || extensionOn("ARB_texture_filter_anisotropic"))) {
-		oglSamplerParameteri(native, GL_TEXTURE_MAX_ANISOTROPY, Math.min(maxAnisotropy, oglGetInteger(GL_MAX_TEXTURE_MAX_ANISOTROPY)));
+	if (
+		maxAnisotropy > 1 &&
+		(extensionOn("EXT_texture_filter_anisotropic") ||
+			extensionOn("ARB_texture_filter_anisotropic"))
+	) {
+		oglSamplerParameteri(
+			native,
+			GL_TEXTURE_MAX_ANISOTROPY,
+			Math.min(maxAnisotropy, oglGetInteger(GL_MAX_TEXTURE_MAX_ANISOTROPY)),
+		);
 	}
 }
 

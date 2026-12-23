@@ -25,7 +25,10 @@ import {
 const BARRIER_BETWEEN_DISPATCHES = 0x2068;
 const BARRIER_ALL = -1;
 
-export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+export function beginComputePass(
+	encoder: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
 	resetComputeBound();
 	openMarks(descriptor.label, descriptor.timestampWrites);
 	return { id: 1 };
@@ -36,7 +39,11 @@ export function setComputePipeline(pipeline: GPUComputePipeline): void {
 	bound.uniformsDirty = true;
 }
 
-export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+export function setComputeBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 	if (index == GPU_UNIFORM_GROUP) { bound.uniformsDirty = true; }
 	if (index == GPU_RESOURCE_GROUP) { computeBound.dirty = true; }
 }

@@ -113,8 +113,18 @@ export function applyStencilState(pipeline: PipelineSlot): void {
 
 export function applyStencilFaces(pipeline: PipelineSlot): void {
 	const reference = bound.stencilReference;
-	oglStencilFuncSeparate(GL_FRONT, pipeline.stencilFront.compare, reference, pipeline.stencilReadMask);
-	oglStencilFuncSeparate(GL_BACK, pipeline.stencilBack.compare, reference, pipeline.stencilReadMask);
+	oglStencilFuncSeparate(
+		GL_FRONT,
+		pipeline.stencilFront.compare,
+		reference,
+		pipeline.stencilReadMask,
+	);
+	oglStencilFuncSeparate(
+		GL_BACK,
+		pipeline.stencilBack.compare,
+		reference,
+		pipeline.stencilReadMask,
+	);
 }
 
 export function applyBlendState(pipeline: PipelineSlot): void {

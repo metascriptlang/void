@@ -26,13 +26,18 @@ export function writeTexture<T>(
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	if (!hasFlag(textureRecords.slots[index].usage, GPUTextureUsage.COPY_DST as int32)) {
-		stop(`writeTexture on GPUTexture ${textureRecords.slots[index].id}, created without COPY_DST`);
+		stop(
+			`writeTexture on GPUTexture ${textureRecords.slots[index].id}, created without ` +
+				"COPY_DST",
+		);
 	}
 	const info = textures[index].info;
 	const mip = destination.mipLevel;
 	const mips = textureRecords.slots[index].mipLevels;
 	const volume = textureRecords.slots[index].volume;
-	const depth = volume && mip >= 0 && mip < mips ? Math.max(1, textureRecords.slots[index].layers >> mip) : textureRecords.slots[index].layers;
+	const depth = volume && mip >= 0 && mip < mips
+		? Math.max(1, textureRecords.slots[index].layers >> mip)
+		: textureRecords.slots[index].layers;
 	const rowPitch = checkedTexelWritePitch(
 		textureRecords.slots[index].width,
 		textureRecords.slots[index].height,
@@ -93,9 +98,18 @@ function writeBlocks<T>(
 	const rows = size.height / info.blockSide;
 	const images = size.depthOrArrayLayers;
 	if (rowPitch != rowBytes || (images > 1 && layout.rowsPerImage != rows)) {
-		stop(`writeTexture on GPUTexture ${textureRecords.slots[index].id}, a compressed one: gl takes its blocks tightly packed, ${rowBytes} bytes a row and ${rows} rows an image`);
+		stop(
+			`writeTexture on GPUTexture ${textureRecords.slots[index].id}, a compressed one: gl ` +
+				`takes its blocks tightly packed, ${rowBytes} bytes a row and ${rows} rows an ` +
+				"image",
+		);
 	}
-	const inside = sizeInsideMip(size, textureRecords.slots[index].width, textureRecords.slots[index].height, destination);
+	const inside = sizeInsideMip(
+		size,
+		textureRecords.slots[index].width,
+		textureRecords.slots[index].height,
+		destination,
+	);
 	const imageBytes = rowBytes * rows;
 	for (let z = 0; z < images; z++) {
 		const layer = destination.origin.z + z;
@@ -119,7 +133,11 @@ function writeBlocks<T>(
 when (emcc) {
 	import { voidExternalImageCopyGl } from "../externalImage.h";
 
-	export function copyExternalImageToTexture(source: GPUExternalImage, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+	export function copyExternalImageToTexture(
+		source: GPUExternalImage,
+		destination: GPUTexelCopyTextureInfo,
+		size: GPUExtent3D,
+	): void {
 		const index = textureRecords.slotIndex(destination.texture.id);
 		const info = textures[index].info;
 		rotateOnWholeWrite(index, size);
@@ -127,7 +145,18 @@ when (emcc) {
 		cacheStoreUnit0();
 		cacheBindTextureSampler(0, target, textureName(index), 0);
 		cacheUnpack(target, size.width, size.height);
-		voidExternalImageCopyGl(source.id, target, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z, size.width, size.height, info.pixelFormat, info.pixelType);
+		voidExternalImageCopyGl(
+			source.id,
+			target,
+			destination.mipLevel,
+			destination.origin.x,
+			destination.origin.y,
+			destination.origin.z,
+			size.width,
+			size.height,
+			info.pixelFormat,
+			info.pixelType,
+		);
 		deferGlErrorCheck("copyExternalImageToTexture", null);
 	}
 }

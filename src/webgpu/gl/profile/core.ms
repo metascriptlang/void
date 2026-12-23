@@ -47,7 +47,10 @@ export function contextNameOf(version: int32): string { return `GL context versi
 export function checkContext(version: int32): void {
 	if (version < 430) { stop(`the current context is GL ${version}; the GL backend needs 430`); }
 	if ((oglGetInteger(GL_CONTEXT_FLAGS) & GL_CONTEXT_FLAG_ROBUST_ACCESS_BIT) == 0) {
-		stop("the current GL context lacks robust buffer access; create it with the robust access flag");
+		stop(
+			"the current GL context lacks robust buffer access; create it with the robust access " +
+				"flag",
+		);
 	}
 }
 
@@ -58,8 +61,12 @@ export function profileFeatureBits(): uint32 {
 	let bits = featureBit("float32-filterable") | featureBit("float32-blendable") |
 		featureBit("rg11b10ufloat-renderable") | featureBit("depth-clip-control") |
 		featureBit("polygon-mode-line");
-	if (extensionOn("EXT_texture_compression_s3tc")) { bits |= featureBit("texture-compression-bc"); }
-	if (extensionOn("KHR_texture_compression_astc_ldr")) { bits |= featureBit("texture-compression-astc"); }
+	if (extensionOn("EXT_texture_compression_s3tc")) {
+		bits |= featureBit("texture-compression-bc");
+	}
+	if (extensionOn("KHR_texture_compression_astc_ldr")) {
+		bits |= featureBit("texture-compression-astc");
+	}
 	return bits;
 }
 
@@ -76,7 +83,9 @@ export function resetDesktopState(): void {
 
 export function setDepthClamp(on: boolean): void { setCapability(GL_DEPTH_CLAMP, on); }
 
-export function setPrimitiveRestart(on: boolean): void { setCapability(GL_PRIMITIVE_RESTART_FIXED_INDEX, on); }
+export function setPrimitiveRestart(on: boolean): void {
+	setCapability(GL_PRIMITIVE_RESTART_FIXED_INDEX, on);
+}
 
 export function setPolygonLine(on: boolean): void { oglPolygonMode(on ? GL_LINE : GL_FILL); }
 
@@ -84,24 +93,52 @@ export function enableSeamlessCubemaps(): void { oglEnable(GL_TEXTURE_CUBE_MAP_S
 
 export function unbindMultisampleTexture(): void { oglBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0); }
 
-export function storeMultisampleTexture(target: int32, sampleCount: int32, internalFormat: int32, width: int32, height: int32): void {
+export function storeMultisampleTexture(
+	target: int32,
+	sampleCount: int32,
+	internalFormat: int32,
+	width: int32,
+	height: int32,
+): void {
 	oglTexStorage2DMultisample(target, sampleCount, internalFormat, width, height);
 }
 
-export function setMultisample(sampleCount: int32): void { setCapability(GL_MULTISAMPLE, sampleCount > 1); }
+export function setMultisample(sampleCount: int32): void {
+	setCapability(GL_MULTISAMPLE, sampleCount > 1);
+}
 
 export function setFramebufferSrgb(on: boolean): void { setCapability(GL_FRAMEBUFFER_SRGB, on); }
 
-export function setSamplerBorderColor(native: uint32): void { oglSamplerBorderColor(native, 0, 0, 0, 1); }
+export function setSamplerBorderColor(native: uint32): void {
+	oglSamplerBorderColor(native, 0, 0, 0, 1);
+}
 
-@inline export function checkTargetsAlike(target: int32, first: int32, sameMask: boolean, sameBlending: boolean): void {}
+@inline export function checkTargetsAlike(
+	target: int32,
+	first: int32,
+	sameMask: boolean,
+	sameBlending: boolean,
+): void {
+}
 
 @inline export function checkDepthReadback(info: FormatInfo): void {}
 
 @inline export function shiftVertexFetch(baseVertex: int32, firstInstance: int32): void {}
 
-export function drawArraysBaseInstance(mode: int32, firstVertex: int32, vertexCount: int32, instanceCount: int32, firstInstance: int32): void {
-	oglDrawArraysInstancedBaseInstance(mode, firstVertex, vertexCount, instanceCount, firstInstance);
+export function drawArraysBaseInstance(
+	mode: int32,
+	firstVertex: int32,
+	vertexCount: int32,
+	instanceCount: int32,
+	firstInstance: int32,
+): void {
+	oglDrawArraysInstancedBaseInstance(
+		mode,
+		firstVertex,
+		vertexCount,
+		instanceCount,
+		firstInstance,
+	);
 }
 
 export function drawElementsBaseVertex(
@@ -115,9 +152,24 @@ export function drawElementsBaseVertex(
 ): void {
 	if (instanceCount > 1 || bound.instanced) {
 		if (firstInstance == 0) {
-			oglDrawElementsInstancedBaseVertex(mode, indexCount, indexType, offset, instanceCount, baseVertex);
+			oglDrawElementsInstancedBaseVertex(
+				mode,
+				indexCount,
+				indexType,
+				offset,
+				instanceCount,
+				baseVertex,
+			);
 		} else {
-			oglDrawElementsInstancedBaseVertexBaseInstance(mode, indexCount, indexType, offset, instanceCount, baseVertex, firstInstance);
+			oglDrawElementsInstancedBaseVertexBaseInstance(
+				mode,
+				indexCount,
+				indexType,
+				offset,
+				instanceCount,
+				baseVertex,
+				firstInstance,
+			);
 		}
 	} else {
 		oglDrawElementsBaseVertex(mode, indexCount, indexType, offset, baseVertex);
@@ -126,7 +178,13 @@ export function drawElementsBaseVertex(
 
 export function indirectFeatureBits(): uint32 { return featureBit("indirect-first-instance"); }
 
-export function multiDrawElementsIndirect(mode: int32, indexType: int32, buffer: uint32, offset: int64, drawCount: int32): void {
+export function multiDrawElementsIndirect(
+	mode: int32,
+	indexType: int32,
+	buffer: uint32,
+	offset: int64,
+	drawCount: int32,
+): void {
 	oglMultiDrawElementsIndirectUncached(mode, indexType, buffer, offset, drawCount);
 }
 
@@ -135,7 +193,13 @@ export function applyBlend(i: int32, next: BlendState, current: BlendState): voi
 		if (next.enabled) { oglEnablei(GL_BLEND, i); } else { oglDisablei(GL_BLEND, i); }
 	}
 	if (!next.sameFactors(current)) {
-		oglBlendFuncSeparatei(i, next.sourceColor, next.destinationColor, next.sourceAlpha, next.destinationAlpha);
+		oglBlendFuncSeparatei(
+			i,
+			next.sourceColor,
+			next.destinationColor,
+			next.sourceAlpha,
+			next.destinationAlpha,
+		);
 	}
 	if (!next.sameOperations(current)) {
 		oglBlendEquationSeparatei(i, next.operationColor, next.operationAlpha);

@@ -20,4 +20,6 @@ export let pass: PassState = { width: 0 };
 
 export function resetPass(): void { pass = { width: 0 }; }
 
-export function openPass(extent: GPUExtent3D): void { pass = { width: extent.width, height: extent.height }; }
+export function openPass(extent: GPUExtent3D): void {
+	pass = { width: extent.width, height: extent.height };
+}
