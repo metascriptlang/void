@@ -103,7 +103,9 @@ export function emitterRows(world: Mat4, velocity: Vec3, timers: Vec4f): Emitter
 }
 
 // The table of the step's runs from run `first` on, after `before` spawns of its earlier tables.
-export function spawnTable(s: StepSpawns, first: int32, before: float32): SpawnTable {
+export function spawnTable(
+	s: Borrow<StepSpawns>, first: int32, before: float32,
+): SpawnTable {
 	let table: SpawnTable = {
 		kind: s.shape.kind, cone: s.shape.cone, modes: s.shape.modes, blend: s.shape.blend,
 		shapeX: s.shape.toX, shapeY: s.shape.toY, shapeZ: s.shape.toZ,
