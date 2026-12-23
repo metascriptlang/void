@@ -41,6 +41,8 @@ function session(url) {
 			pending.delete(msg.id);
 		} else if (msg.method === 'Runtime.consoleAPICalled') {
 			logs.push(msg.params.args.map((a) => a.value ?? '').join(' '));
+		} else if (msg.method === 'Log.entryAdded') {
+			logs.push(`BROWSER ${msg.params.entry.text}`);
 		} else if (msg.method === 'Runtime.exceptionThrown') {
 			const details = msg.params.exceptionDetails;
 			logs.push(`EXCEPTION ${details.text} ${details.exception?.description ?? ''}`);
@@ -69,6 +71,7 @@ async function run(spec) {
 	const s = session(created.webSocketDebuggerUrl);
 	await s.open;
 	await s.send('Runtime.enable');
+	await s.send('Log.enable');
 	await s.send('Page.navigate', { url: `${baseUrl}/${name}/${backend}/runner3d.html?${query}` });
 	let done = null;
 	for (let waited = 0; waited < runTimeoutMs && done === null; waited += 100) {
