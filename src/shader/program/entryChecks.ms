@@ -48,9 +48,11 @@ export macro vertexFormats(vertex: Node, fragment: Node): Node {
 			sameType(impl, getTypeImpl(Vec3u)) || sameType(impl, getTypeImpl(Vec4u));
 		if (integer) {
 			error("shaderProgram: an int32 or integer vector vertex attribute has no door vertex " +
-				"format (src/gpu/doorGpu.ms formatBytes); take uint32, float32 or a ./std float vector", at);
+				"format (src/gpu/doorGpu.ms formatBytes); take uint32, float32 or a ./std float " +
+				"vector", at);
 		}
-		error("shaderProgram: a vertex attribute is uint32, float32 or a ./std float vector of it", at);
+		error("shaderProgram: a vertex attribute is uint32, float32 or a ./std float vector of it",
+			at);
 	}
 
 	const signature = getType(vertex);
