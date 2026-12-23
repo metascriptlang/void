@@ -22,9 +22,8 @@ export {
 	openGpuTarget, gpuTargetFor, closeGpuTarget, leaveGpuTarget, freeGpuTarget,
 } from "./system/gpuTarget";
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
-	export {
-		GpuStep, recordWaiting, runGpuStep, advanceForGpu, emitWithinGpu,
-	} from "./system/computeTarget";
+	export { recordWaiting } from "./system/computeTurns";
+	export { GpuStep, runGpuStep, advanceForGpu, emitWithinGpu } from "./system/computeStep";
 	export {
 		gpuTargetOf, writeGpuTargetPoints, writeGpuTargetVisuals, gpuTrailSegments,
 		writeGpuTargetTrails, writeGpuTargetMeshes,

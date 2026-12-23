@@ -18,8 +18,6 @@ struct Held {
 let held: Vec<Held> = [];
 let heldFree: Vec<int32> = [];
 
-export function openGpuTarget(ref sys: ParticleSystem): void { sys.gpuSim = gpuTargetFor(sys); }
-
 export function gpuTargetFor(sys: ParticleSystem): int32 {
 	const curves = simCurves(sys.asset, sys.curves);
 	if (!curves.ok) {
@@ -37,14 +35,6 @@ export function gpuTargetFor(sys: ParticleSystem): int32 {
 	}
 	held.push(one);
 	return (held.length as int32) - 1;
-}
-
-export function closeGpuTarget(ref sys: ParticleSystem): void { freeGpuTarget(leaveGpuTarget(sys)); }
-
-export function leaveGpuTarget(ref sys: ParticleSystem): int32 {
-	const at: int32 = sys.gpuSim;
-	sys.gpuSim = -1;
-	return at;
 }
 
 export function freeGpuTarget(at: int32): void {

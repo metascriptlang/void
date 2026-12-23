@@ -11,14 +11,13 @@ import { TrailView, writeTrailsGpu } from "../gpuTrails";
 import { meshRows } from "../meshBlock";
 import { visualRows } from "../visual";
 import { ParticleSystem } from "./state";
-import {
-	gpuSims, gpuSimCurves, gpuSimOrders, gpuSimTrails, gpuTrails, recordWaiting,
-} from "./computeTarget";
+import { gpuTrails, targets } from "./computeTarget";
+import { recordWaiting } from "./computeTurns";
 
 // The executor holding a GPU-target system's particles.
 export function gpuTargetOf(sys: ParticleSystem): GpuSimState {
 	recordWaiting();
-	return gpuSims[sys.gpuSim];
+	return targets[sys.gpuSim].sim;
 }
 
 function drawViewOf(sys: ParticleSystem, eye: Vec3, forward: Vec3, seen: Seen = everything()): DrawView {
@@ -52,10 +51,10 @@ export function writeGpuTargetPoints(
 ): void {
 	if (sys.gpuSim < 0) { return; }
 	recordWaiting();
-	let order = gpuSimOrders[sys.gpuSim];
+	let order = targets[sys.gpuSim].order;
 	const seen: Seen = planes.length == 0 ? everything() : { planes, reach: vec4f(1.0, 0.0, 0.0, 0.0) };
-	writePointsGpu(order, gpuSims[sys.gpuSim], drawViewOf(sys, eye, forward, seen), stream);
-	gpuSimOrders[sys.gpuSim] = order;
+	writePointsGpu(order, targets[sys.gpuSim].sim, drawViewOf(sys, eye, forward, seen), stream);
+	targets[sys.gpuSim].order = order;
 }
 
 // The same as Program.ParticleVisual instances, the sheet's frames laid over `tile`.
@@ -65,35 +64,35 @@ export function writeGpuTargetVisuals(
 ): void {
 	if (sys.gpuSim < 0) { return; }
 	recordWaiting();
-	const readsMove: boolean = gpuSimCurves[sys.gpuSim].speedLooks.z == 1.0;
+	const readsMove: boolean = targets[sys.gpuSim].curves.speedLooks.z == 1.0;
 	const rows = visualRows(sys.asset, sys.world, readsMove, tile, cameraVelocity);
-	let order = gpuSimOrders[sys.gpuSim];
-	writeVisualsGpu(order, gpuSims[sys.gpuSim], drawViewOf(sys, eye, forward, seenBy(sys, planes, cameraVelocity)), rows, stream);
-	gpuSimOrders[sys.gpuSim] = order;
+	let order = targets[sys.gpuSim].order;
+	writeVisualsGpu(order, targets[sys.gpuSim].sim, drawViewOf(sys, eye, forward, seenBy(sys, planes, cameraVelocity)), rows, stream);
+	targets[sys.gpuSim].order = order;
 }
 
 // The segments the system's trails can draw, 0 without trails.
 export function gpuTrailSegments(sys: ParticleSystem): int32 {
-	return sys.gpuSim < 0 || gpuSimTrails[sys.gpuSim] < 0 ? 0 : gpuTrails[gpuSimTrails[sys.gpuSim]].segmentCapacity();
+	return sys.gpuSim < 0 || targets[sys.gpuSim].trails < 0 ? 0 : gpuTrails[targets[sys.gpuSim].trails].segmentCapacity();
 }
 
 // Writes the trails into `stream`, which holds gpuTrailSegments ParticleVisual instances, a quad per
 // segment as particleWriter.ms writeTrails writes them; a ribbon joins its particles oldest first.
 export function writeGpuTargetTrails(sys: ParticleSystem, right: Vec3, up: Vec3, tile: Vec4f, stream: GpuStream): void {
-	if (sys.gpuSim < 0 || gpuSimTrails[sys.gpuSim] < 0) { return; }
+	if (sys.gpuSim < 0 || targets[sys.gpuSim].trails < 0) { return; }
 	recordWaiting();
-	const trails = gpuTrails[gpuSimTrails[sys.gpuSim]];
+	const trails = gpuTrails[targets[sys.gpuSim].trails];
 	let slots: uint32 = 0;
 	if (trails.isRibbon()) {
 		const zero = vec3(0.0, 0.0, 0.0);
-		let order = gpuSimOrders[sys.gpuSim];
-		slots = orderGpu(order, gpuSims[sys.gpuSim], {
+		let order = targets[sys.gpuSim].order;
+		slots = orderGpu(order, targets[sys.gpuSim].sim, {
 			...drawViewOf(sys, zero, zero), sort: ParticleSortMode.OldestInFront,
 		});
-		gpuSimOrders[sys.gpuSim] = order;
+		targets[sys.gpuSim].order = order;
 	}
 	const view: TrailView = { world: sys.world, right, up, tile };
-	writeTrailsGpu(trails, gpuSims[sys.gpuSim], view, stream.instances, slots, stream.record);
+	writeTrailsGpu(trails, targets[sys.gpuSim].sim, view, stream.instances, slots, stream.record);
 }
 
 // The same as instances of the renderer's meshes, one stream each; `farthest` is the greatest distance of a
@@ -106,11 +105,11 @@ export function writeGpuTargetMeshes(
 	recordWaiting();
 	const renderer: Borrow<RendererModule> = sys.asset.renderer;
 	const rows = meshRows(renderer, sys.world, eye, forward, up);
-	let order = gpuSimOrders[sys.gpuSim];
+	let order = targets[sys.gpuSim].order;
 	let widest: float32 = 0.0;
 	for (const mesh of streams) { widest = Math.max(widest, mesh.bounds.length()); }
 	const reach: float32 = 2.0 * (farthest + renderer.pivot.length() * widest);
 	const seen: Seen = planes.length == 0 ? everything() : { planes, reach: vec4f(reach, 0.0, 0.0, 0.0) };
-	writeMeshesGpu(order, gpuSims[sys.gpuSim], drawViewOf(sys, eye, forward, seen), rows, streams);
-	gpuSimOrders[sys.gpuSim] = order;
+	writeMeshesGpu(order, targets[sys.gpuSim].sim, drawViewOf(sys, eye, forward, seen), rows, streams);
+	targets[sys.gpuSim].order = order;
 }
