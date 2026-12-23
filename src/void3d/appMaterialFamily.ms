@@ -11,7 +11,8 @@ import { SegmentModule, runningModule, shaderBuild } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
 import { stop } from "../gpu/stop";
 import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
-import { PROGRAM_STAGES } from "./programStages";
+import { programRow } from "./programRow";
+import { stageText } from "./programStages";
 import { PROGRAM_LAYOUTS } from "./programTableData.ms";
 import { programEffects } from "./programEffects";
 import { VertexLayout, doorLayout, doorProgramOfRow } from "./gpu3d";
@@ -30,10 +31,7 @@ export class AppMaterialFamily {
 }
 
 export function rowIndexOf(name: string): int32 {
-	for (let i = 0; i < (PROGRAM_IR_ROWS.length as int32); i++) {
-		if (PROGRAM_IR_ROWS[i].split(" ")[0] == name) { return i; }
-	}
-	return -1;
+	return PROGRAM_IR_ROWS.findIndex((row) => row.startsWith(name + " ")) as int32;
 }
 
 // Registers one module per row on that row's stock vertex layout. `appMaterial` calls it.
@@ -161,30 +159,22 @@ export struct RowStages {
 	effects: string[];
 }
 
-function stageText(source: string, stage: string): string {
-	for (const entry of PROGRAM_STAGES) {
-		if (entry[0] == source && entry[1] == stage) { return entry[2]; }
-	}
-	return "";
-}
-
 export function rowStages(rowName: string): Result<RowStages, string> {
-	const row = rowIndexOf(rowName);
-	if (row < 0) { return Result.err("programKeys.txt has no row '" + rowName + "'"); }
-	const columns = PROGRAM_IR_ROWS[row].split(" ");
-	if (columns[5] != "-") {
-		return Result.err("row '" + rowName + "' needs " + columns[5] +
-			", which an app family does not build yet");
+	const at = rowIndexOf(rowName);
+	if (at < 0) { return Result.err("programKeys.txt has no row '" + rowName + "'"); }
+	const row = programRow(at);
+	if (row.needsVertexStorage) {
+		return Result.err("row '" + rowName + "' needs VERTEX_STORAGE, which an app family does " +
+			"not build yet");
 	}
-	const vertexText = stageText(columns[1], columns[2]);
-	const fragmentText = stageText(columns[1], columns[3]);
-	if (vertexText == "" || fragmentText == "") {
+	const vertexText = stageText(row.source, row.vertex);
+	const fragmentText = stageText(row.source, row.fragment);
+	if (vertexText === null || fragmentText === null) {
 		return Result.err("row '" + rowName + "' has no stage text");
 	}
-	const features: string[] = columns[4] == "-" ? [] : columns[4].split(":");
 	return Result.ok({
-		vertexText: vertexText, fragmentText: fragmentText, features: features,
-		effects: programEffects(columns[1], columns[3], features),
+		vertexText: vertexText, fragmentText: fragmentText, features: row.features,
+		effects: programEffects(row.source, row.fragment, row.features),
 	});
 }
 

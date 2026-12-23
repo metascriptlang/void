@@ -5,6 +5,7 @@ import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { stop } from "../gpu/stop";
 import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
 import { programEffects } from "./programEffects";
+import { programRow } from "./programRow";
 import { programStageText } from "./programStages";
 
 // Program `index` of programKeys.txt, linked and printed for `target` from its stage IR, with the
@@ -17,22 +18,21 @@ export function programModuleFor(
 	if (index < 0 || index >= (PROGRAM_IR_ROWS.length as int32)) {
 		stop("no keyed program at index " + String(index));
 	}
-	const columns = PROGRAM_IR_ROWS[index].split(" ");
-	if (columns.length != 6) { stop("program row " + String(index) + " has " + String(columns.length) + " columns"); }
-	const features = (columns[4] == "-" ? [] : columns[4].split(":")).concat(added);
+	const row = programRow(index);
+	const features = row.features.concat(added);
 	const linked = linkedProgram(
-		programStageText(columns[1], columns[2]),
-		programStageText(columns[1], columns[3]),
+		programStageText(row.source, row.vertex),
+		programStageText(row.source, row.fragment),
 		features,
-		programEffects(columns[1], columns[3], features),
+		programEffects(row.source, row.fragment, features),
 	);
-	if (!linked.ok) { stop("program " + columns[0] + ": " + linked.error); }
-	const source = programSourceOrAbsent(linked.value, target, columns[5] == "VERTEX_STORAGE");
-	if (!source.ok) { stop("program " + columns[0] + ": " + source.error); }
-	if (source.value.refusal != "" && columns[5] != "VERTEX_STORAGE") {
-		stop("program " + columns[0] + ": " + source.value.refusal);
+	if (!linked.ok) { stop("program " + row.name + ": " + linked.error); }
+	const source = programSourceOrAbsent(linked.value, target, row.needsVertexStorage);
+	if (!source.ok) { stop("program " + row.name + ": " + source.error); }
+	if (source.value.refusal != "" && !row.needsVertexStorage) {
+		stop("program " + row.name + ": " + source.value.refusal);
 	}
-	return shaderModuleDescriptor(columns[0], source.value);
+	return shaderModuleDescriptor(row.name, source.value);
 }
 
 let built: Map<int32, GPUShaderModuleDescriptor> = new Map();

@@ -114,9 +114,15 @@ export const PROGRAM_STAGES: string[][] = [
 		pixelArtUnlitTexturedVs)],
 ];
 
-export function programStageText(source: string, name: string): string {
+export function stageText(source: string, name: string): string | null {
 	for (const stage of PROGRAM_STAGES) {
 		if (stage[0] == source && stage[1] == name) { return stage[2]; }
 	}
-	stop("no " + source + " stage '" + name + "'");
+	return null;
+}
+
+export function programStageText(source: string, name: string): string {
+	const text = stageText(source, name);
+	if (text === null) { stop("no " + source + " stage '" + name + "'"); }
+	return text;
 }
