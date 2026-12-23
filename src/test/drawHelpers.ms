@@ -202,5 +202,5 @@ export function collect(
 
 // A field of the first joint of the pose's run for `part`, as the joint buffer uploads it.
 export function storedJoint(pose: SkinPose, part: int32, field: int32): float32 {
-	return pose.scene.context.joints.floats[pose.jointBases[part] * SKIN_JOINT_FLOATS + field];
+	return pose.scene.context.joints.rows.values[pose.jointBases[part] * SKIN_JOINT_FLOATS + field];
 }

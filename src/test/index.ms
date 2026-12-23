@@ -77,6 +77,7 @@ import "./h2dOracleCheck";
 import "./math3dCheck";
 import "./skinPaletteCheck";
 import "./skinPoseCheck";
+import "./storedRowsCheck";
 import "./skinJointsCheck";
 import "./skinMeshCheck";
 import "./skinTangentCheck";

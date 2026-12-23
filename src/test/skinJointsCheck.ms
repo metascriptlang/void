@@ -4,7 +4,6 @@ import {
 	Scene3D, Transform3D, NodeId3D, addGroup, addSkinMeshNode, closeScene, refreshChecked, remove,
 } from "../void3d/scene";
 import { SkinPose, bind as bindPose, syncSkinPose } from "../void3d/skinPose";
-import { SkinJoints, allocateJoints, freeJoints } from "../void3d/skinJoints";
 import { meshInputOfItem, viewWorkOf } from "../void3d/gpuWork";
 import { CullWork, CullRun } from "../void3d/gpuCull";
 import { SkinGeometry, bind as bindGeometry } from "../void3d/skinGeometry";
@@ -50,15 +49,15 @@ test "each skin takes its own run of the joint buffer, and a sync fills it as th
 	const first = poseAt(scene, 3.0, 1.0);
 	const second = poseAt(scene, 8.0, 2.0);
 	const joints = scene.context.joints;
-	assert first.jointBases[0] == 0 && second.jointBases[0] == 2 && joints.count == 4;
+	assert first.jointBases[0] == 0 && second.jointBases[0] == 2 && joints.rows.count == 4;
 	for (const pose of [first, second]) {
 		let block = paletteBlock();
 		pose.palettes[0].writePalette(pose.jointMatrices, block);
 		for (let f = 0; f < 2 * SKIN_JOINT_FLOATS; f++) {
-			assert joints.floats[pose.jointBases[0] * SKIN_JOINT_FLOATS + f] == block[f];
+			assert joints.rows.values[pose.jointBases[0] * SKIN_JOINT_FLOATS + f] == block[f];
 		}
 	}
-	assert joints.floats[2 * SKIN_JOINT_FLOATS + 3] == 8.0 && joints.floats[3] == 3.0;
+	assert joints.rows.values[2 * SKIN_JOINT_FLOATS + 3] == 8.0 && joints.rows.values[3] == 3.0;
 }
 
 function identity4(): Mat4x4f {
@@ -79,9 +78,9 @@ test "the joint-storage vertex stage poses a vertex as the palette block does, b
 	const second = poseAt(scene, 8.0, 2.0);
 	const joints = scene.context.joints;
 	let rows: JointRow[] = [];
-	for (let joint = 0; joint < joints.count; joint++) {
+	for (let joint = 0; joint < joints.rows.count; joint++) {
 		const at: int32 = joint * SKIN_JOINT_FLOATS;
-		const f = joints.floats;
+		const f = joints.rows.values;
 		rows.push({
 			row0: vec4f(f[at], f[at + 1], f[at + 2], f[at + 3]),
 			row1: vec4f(f[at + 4], f[at + 5], f[at + 6], f[at + 7]),
@@ -168,21 +167,21 @@ test "a skin's run is given back with its last node and the next skin reuses it"
 	const keptNode = nodeOf(fixture, scene, keep);
 	const second = geometryAt(fixture, scene, 8.0);
 	const first = nodeOf(fixture, scene, second);
-	assert second.pose.jointBases[0] == 2 && joints.count == 4;
-	const staged: int32 = joints.floats.length as int32;
+	assert second.pose.jointBases[0] == 2 && joints.rows.count == 4;
+	const staged: int32 = joints.rows.values.length as int32;
 	assert remove(scene, first) == 1;
-	assert second.pose.jointBases[0] < 0 && joints.count == 2;
+	assert second.pose.jointBases[0] < 0 && joints.rows.count == 2;
 	for (let cycle = 0; cycle < 50; cycle++) {
 		const again = geometryAt(fixture, scene, (cycle + 10) as float32);
 		const node = nodeOf(fixture, scene, again);
-		assert again.pose.jointBases[0] == 2 && joints.count == 4;
+		assert again.pose.jointBases[0] == 2 && joints.rows.count == 4;
 		assert remove(scene, node) == 1;
-		assert joints.count == 2;
+		assert joints.rows.count == 2;
 	}
-	assert joints.floats.length as int32 == staged && keep.pose.jointBases[0] == 0;
+	assert joints.rows.values.length as int32 == staged && keep.pose.jointBases[0] == 0;
 	const reused = nodeOf(fixture, scene, second);
-	assert second.pose.jointBases[0] == 2 && joints.count == 4;
-	assert joints.floats[2 * SKIN_JOINT_FLOATS + 3] == second.pose.jointMatrices[0].m41;
+	assert second.pose.jointBases[0] == 2 && joints.rows.count == 4;
+	assert joints.rows.values[2 * SKIN_JOINT_FLOATS + 3] == second.pose.jointMatrices[0].m41;
 }
 
 test "a pose drawn by two nodes keeps its run until both are removed" {
@@ -193,26 +192,9 @@ test "a pose drawn by two nodes keeps its run until both are removed" {
 	const a = nodeOf(fixture, scene, geometry);
 	const b = nodeOf(fixture, scene, geometry);
 	assert remove(scene, a) == 1;
-	assert geometry.pose.jointBases[0] == 0 && scene.context.joints.count == 2;
+	assert geometry.pose.jointBases[0] == 0 && scene.context.joints.rows.count == 2;
 	assert remove(scene, b) == 1;
-	assert geometry.pose.jointBases[0] < 0 && scene.context.joints.count == 0;
-}
-
-test "freed runs are reused first-fit and merge with their neighbours" {
-	let joints = SkinJoints.empty();
-	const a = allocateJoints(joints, 4);
-	const b = allocateJoints(joints, 3);
-	const c = allocateJoints(joints, 5);
-	const d = allocateJoints(joints, 2);
-	assert a == 0 && b == 4 && c == 7 && d == 12 && joints.count == 14;
-	freeJoints(joints, b, 3);
-	freeJoints(joints, a, 4);
-	assert joints.free.length == 1 && joints.free[0].first == 0 && joints.free[0].count == 7;
-	assert allocateJoints(joints, 5) == 0 && allocateJoints(joints, 2) == 5;
-	assert joints.free.length == 0 && joints.count == 14;
-	freeJoints(joints, c, 5);
-	freeJoints(joints, d, 2);
-	assert joints.free.length == 0 && joints.count == 7;
+	assert geometry.pose.jointBases[0] < 0 && scene.context.joints.rows.count == 0;
 }
 
 test "every skinned program has its joint-storage twin, so no skin falls back to a palette a draw" {

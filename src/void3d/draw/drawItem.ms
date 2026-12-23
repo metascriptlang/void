@@ -229,7 +229,7 @@ function drawStaged(
 	if (!texturesReady(context, material, program, declared, colored)) { return; }
 	const doorId: int32 =
 		material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
-	if (program.jointStorage && context.joints.buffer == 0) { stopOnNoJointBuffer(program); }
+	if (program.jointStorage && context.joints.rows.buffer == 0) { stopOnNoJointBuffer(program); }
 	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
 	applyPipeline(context.pipelineOf(doorId, mesh, layout, state, targets));
 	if (state.stencil != null) { applyStencilReference(state.stencil.reference); }
@@ -326,7 +326,7 @@ function bindRows(
 		bindItem(context, mesh, 0, 0, material, scene, doorId);
 		return;
 	}
-	const joints: uint32 = program.jointStorage ? context.joints.buffer : 0;
+	const joints: uint32 = program.jointStorage ? context.joints.rows.buffer : 0;
 	if (rowOffset != NOT_STAGED) {
 		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, doorId, joints);
 		return;
