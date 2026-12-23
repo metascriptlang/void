@@ -19,7 +19,7 @@ import {
 	CommandKind, Pipeline, Program2D, PROGRAMS_2D, BLEND_MODES, EFFECT_FLOATS, VERTEX_FLOATS,
 	EFFECT_GRADIENT_STOPS, EFFECT_GRADIENT_RAMP,
 	contextCount, setContextIssuedHook, spriteRunsJoin, commandProgram, shaderPipelineSlot,
-	SHADER_BLOCK_FLOATS, commandHomography, readAppTexture, AppTexture,
+	SHADER_BLOCK_FLOATS, commandHomography, readAppTexture, AppTexture, samplerIndex,
 } from "./displayList";
 import { Homography2D } from "./homography";
 import {
@@ -86,6 +86,7 @@ const PROGRAM_UI: int32 = Program2D.Ui as int32;
 const PROGRAM_BLUR: int32 = Program2D.Blur as int32;
 const PROGRAM_SPRITE_MULTI: int32 = Program2D.SpriteMulti as int32;
 
+const BLUR_SAMPLER: int32 = samplerIndex(true, false);
 const SAMPLER_NEAREST: int32 = 0;
 const SAMPLER_LINEAR: int32 = 1;
 const SAMPLER_CLAMP: int32 = 0;
@@ -134,18 +135,25 @@ class JoinPlan {
 	joined: int32 = 0;
 }
 
+// The buffer each stream of a replay is read from, and the byte its data starts at.
+struct ReplaySources {
+	vertex: uint32;
+	vertexBase: int32;
+	sprite: uint32;
+	spriteBase: int32;
+	ui: uint32;
+	uiBase: int32;
+	slot: uint32;
+	slotBase: int32;
+}
+
+const NO_SOURCES: ReplaySources = {
+	vertex: 0, vertexBase: 0, sprite: 0, spriteBase: 0, ui: 0, uiBase: 0, slot: 0, slotBase: 0,
+};
+
 class PreparedContext {
 	plan: JoinPlan = new JoinPlan();
-	srcSlot: uint32 = 0;
-	srcSlotBase: int32 = 0;
-	srcVertex: uint32 = 0;
-	srcSprite: uint32 = 0;
-	srcUi: uint32 = 0;
-	srcVertexBase: int32 = 0;
-	srcSpriteBase: int32 = 0;
-	srcUiBase: int32 = 0;
-	spriteInstanceCount: int32 = 0;
-	uiInstanceCount: int32 = 0;
+	sources: ReplaySources = NO_SOURCES;
 	frameUploaded: boolean = false;
 	frameSerial: int32 = 0;
 	prepared: boolean = false;
@@ -165,38 +173,48 @@ function fail(message: string): never {
 	unreachable;
 }
 
-function clearWords(values: uint32[]): void {
-	while ((values.length as int32) > 0) { values.pop(); }
+// What one frame has done so far, and the scale it draws at.
+class BatchFrame {
+	open: boolean = false;
+	serial: int32 = 0;
+	dpiScale: float32 = 1.0;
+	vertexBytes: int32 = 0;
+	draws: int32 = 0;
+	uploads: int32 = 0;
+	uploadBytes: int32 = 0;
+	dropped: int32 = 0;
 }
+
+const frame: BatchFrame = new BatchFrame();
+
+// What the batcher makes once on a device and every replay binds.
+class DeviceResources {
+	originTopLeft: boolean = false;
+	unitQuad: uint32 = 0;
+	unitQuadIndices: uint32 = 0;
+	fsQuad: uint32 = 0;
+	whiteView: uint32 = 0;
+	samplers: uint32[] = zeroWords(SAMPLER_COUNT);
+	pipelines: uint32[] = zeroWords(PROGRAMS_2D * 2 * BLEND_MODES);
+}
+
+const device: DeviceResources = new DeviceResources();
+
+// What the next replay reads: the streams, the joins planned for each command list, and the slot
+// of every joined sprite instance.
+class ReplayInput {
+	sources: ReplaySources = NO_SOURCES;
+	uploaded: boolean = false;
+	screenPlan: JoinPlan = new JoinPlan();
+	pendingPlan: JoinPlan = new JoinPlan();
+	targetPlan: JoinPlan = new JoinPlan();
+	slots: Vec<float32> = [];
+}
+
+const replay: ReplayInput = new ReplayInput();
 
 let vbuf: uint32 = 0;
 let vbufBytes: int32 = 0;
-let frameBaseOffset: int32 = 0;
-let frameUploaded: boolean = false;
-let uiInstanceBase: int32 = 0;
-let uiInstanceCount: int32 = 0;
-let unitQuad: uint32 = 0;
-let unitQuadIndices: uint32 = 0;
-let spriteInstanceBase: int32 = 0;
-let spriteInstanceCount: int32 = 0;
-let srcVertex: uint32 = 0;
-let srcSlot: uint32 = 0;
-let srcSlotBase: int32 = 0;
-let screenPlan: JoinPlan = new JoinPlan();
-let pendingPlan: JoinPlan = new JoinPlan();
-const targetPlan: JoinPlan = new JoinPlan();
-let slotScratch: Vec<float32> = [];
-let srcSprite: uint32 = 0;
-let srcUi: uint32 = 0;
-let srcVertexBase: int32 = 0;
-let srcSpriteBase: int32 = 0;
-let srcUiBase: int32 = 0;
-let originTopLeft: boolean = false;
-let dpiScale: float32 = 1.0;
-let fsQuad: uint32 = 0;
-let whiteView: uint32 = 0;
-const samplers: uint32[] = zeroWords(SAMPLER_COUNT);
-let pipelines: uint32[] = zeroWords(PROGRAMS_2D * 2 * BLEND_MODES);
 const pageImg: uint32[] = zeroWords(MAX_GLYPH_PAGES);
 const pageView: uint32[] = zeroWords(MAX_GLYPH_PAGES);
 const pageGen: uint32[] = zeroWords(MAX_GLYPH_PAGES);
@@ -207,30 +225,28 @@ let textContrast: float32 = 1.0;
 let glyphUploadBytes: int32 = 0;
 let buffersMade: int32 = 0;
 let buffersFreed: int32 = 0;
-let frameOpen: boolean = false;
 // The device frame a void2d frame opened in: a bracket that finds the device past it means a
 // frame was submitted without void2dFrameEnd.
 let frameOpenedAt: uint32 = 0;
 let frameEndMissingReported: boolean = false;
-let frameSerial: int32 = 0;
-let frameVertexBytes: int32 = 0;
 const retiredBuf: uint32[] = [];
 const closedBuf: uint32[] = [];
-let drawCallCount: int32 = 0;
-let uploadCount: int32 = 0;
-let uploadBytes: int32 = 0;
-let droppedFrames: int32 = 0;
 let generation: int32 = 0;
 const contexts: PreparedContext[] = [];
 const lists: DisplayList[] = [];
 
-let frameUiInstances: int32 = 0;
-let frameSpriteInstances: int32 = 0;
-let coveredSwapchain: float64 = 0.0;
-let coveredTargets: float64 = 0.0;
-let coveredOpaque: float64 = 0.0;
-let swapchainPixels: int32 = 0;
-let swapchainPass: boolean = false;
+// The device pixels one frame covers, and the instances that cover them.
+class CoveredPixels {
+	uiInstances: int32 = 0;
+	spriteInstances: int32 = 0;
+	swapchain: float64 = 0.0;
+	targets: float64 = 0.0;
+	opaque: float64 = 0.0;
+	swapchainPixels: int32 = 0;
+	swapchainPass: boolean = false;
+}
+
+const covered: CoveredPixels = new CoveredPixels();
 
 let lastPipeline: uint32 = 0;
 let paramsValid: boolean = false;
@@ -264,20 +280,20 @@ const lastSpriteParams: float32[] = zeroFloats(SPRITE_PARAMS_FLOATS);
 const lastUiParams: float32[] = zeroFloats(UI_PARAMS_FLOATS);
 const lastUiFx: float32[] = zeroFloats(UI_EFFECT_FLOATS);
 const blurParams: float32[] = zeroFloats(BLUR_PARAMS_FLOATS);
-const bindWords: uint32[] = [];
+const bindWords: uint32[] = zeroWords(DOOR_BINDING_LENGTH);
 const bindOffsets: int32[] = [0, 0];
 
-export function void2dDrawCallCount(): int32 { return drawCallCount; }
-export function void2dUploadCount(): int32 { return uploadCount; }
-export function void2dUploadBytes(): int32 { return uploadBytes; }
+export function void2dDrawCallCount(): int32 { return frame.draws; }
+export function void2dUploadCount(): int32 { return frame.uploads; }
+export function void2dUploadBytes(): int32 { return frame.uploadBytes; }
 export function void2dVertexBufferBytes(): int32 { return vbufBytes; }
-export function void2dDroppedFrames(): int32 { return droppedFrames; }
+export function void2dDroppedFrames(): int32 { return frame.dropped; }
 export function void2dBuffersAlive(): int32 { return buffersMade - buffersFreed; }
 export function void2dAtlasImagesAlive(): int32 { return atlasMade; }
 export function void2dGlyphUploadCount(): int32 { return glyphUploads; }
 export function void2dGlyphUploadBytes(): int32 { return glyphUploadBytes; }
-export function void2dFrameSerial(): int32 { return frameSerial; }
-export function void2dWhiteView(): uint32 { return whiteView; }
+export function void2dFrameSerial(): int32 { return frame.serial; }
+export function void2dWhiteView(): uint32 { return device.whiteView; }
 
 export function void2dFailPendingTargets(): never {
 	fail("void2d: end2d with render-target commands pending; call flushTargets first");
@@ -293,68 +309,95 @@ export function void2dSetTextGamma(
 	textContrast = contrast;
 }
 
+function gammaRatios(): Vec4f { return vec4At(textGamma[0..4], 0); }
+
+function textParams(): Vec4f { return vec4f(textContrast, 0.0, 0.0, 0.0); }
+
 export function void2dSetDpiScale(scale: float32): void {
-	if (scale > 0.0) { dpiScale = scale; }
+	if (scale > 0.0) { frame.dpiScale = scale; }
 }
 
 function field(cmd: Readonly<Span<float32>>, index: int32): int32 {
 	return truncated(cmd[index] as float64);
 }
 
-function releaseRetiredBuffers(): void {
-	for (let i: int32 = 0; i < (retiredBuf.length as int32); i++) {
-		doorDestroyBuffer(retiredBuf[i]);
-		buffersFreed++;
-	}
-	clearWords(retiredBuf);
-	for (let i: int32 = 0; i < (closedBuf.length as int32); i++) {
-		doorDestroyBuffer(closedBuf[i]);
-		buffersFreed++;
-	}
-	clearWords(closedBuf);
+function destroyBuffers(buffers: uint32[]): void {
+	for (const buffer of buffers) { destroyBuffer(buffer); }
+	buffers.length = 0;
 }
+
+function destroyBuffer(buffer: uint32): void {
+	doorDestroyBuffer(buffer);
+	buffersFreed++;
+}
+
+function releaseRetiredBuffers(): void {
+	destroyBuffers(retiredBuf);
+	destroyBuffers(closedBuf);
+}
+
+// Keeps a buffer this frame may still read until the next one; false when too many wait already.
+function retireBuffer(buffer: uint32): boolean {
+	if ((retiredBuf.length as int32) >= MAX_RETIRED_BUFFERS) { return false; }
+	retiredBuf.push(buffer);
+	return true;
+}
+
+function closeBuffer(buffer: uint32): void {
+	if (frame.open) { closedBuf.push(buffer); } else { destroyBuffer(buffer); }
+}
+
+function forgetBuffers(): void {
+	vbuf = 0;
+	vbufBytes = 0;
+	retiredBuf.length = 0;
+	closedBuf.length = 0;
+	buffersMade = 0;
+	buffersFreed = 0;
+}
+
+function frameBuffer(): uint32 { return vbuf; }
 
 function makeBuffer(usage: int32, bytes: int32, what: string): uint32 {
 	const id: uint32 = doorMakeBuffer(usage, [], bytes as int64);
 	if (id == 0) { fail(`void2d: the door made no ${bytes}-byte ${what} buffer`); }
+	buffersMade++;
 	return id;
 }
 
-function makeStaticBuffer(data: Readonly<Span<float32>>, what: string): uint32 {
-	const id: uint32 = doorMakeBufferOf(DOOR_BUFFER_VERTEX, data);
-	if (id == 0) { fail(`void2d: the door made no ${data.length * 4}-byte ${what} buffer`); }
+function makeStaticBuffer<T>(usage: int32, data: Readonly<Span<T>>, what: string): uint32 {
+	const id: uint32 = doorMakeBufferOf(usage, data);
+	if (id == 0) { fail(`void2d: the door made no ${what} buffer of ${data.length} elements`); }
+	buffersMade++;
 	return id;
 }
 
 function ensureVertexBuffer(bytes: int32): boolean {
 	const want: int32 = growthTarget(vbufBytes, bytes);
 	if (want <= vbufBytes) { return true; }
-	if (vbuf != 0) {
-		if ((retiredBuf.length as int32) >= MAX_RETIRED_BUFFERS) {
-			console.error(
-				`void2d: more than ${MAX_RETIRED_BUFFERS} vertex-buffer growths in one frame — frame dropped`,
-			);
-			return false;
-		}
-		retiredBuf.push(vbuf);
+	if (vbuf != 0 && !retireBuffer(vbuf)) {
+		console.error(
+			`void2d: more than ${MAX_RETIRED_BUFFERS} vertex-buffer growths in one frame — frame dropped`,
+		);
+		return false;
 	}
 	vbuf = makeBuffer(DOOR_BUFFER_VERTEX | DOOR_BUFFER_TRANSIENT, want, "frame vertex");
-	buffersMade++;
 	vbufBytes = want;
 	return true;
 }
 
 export function void2dSetPipeline(slot: int32, pipeline: uint32): void {
 	if (slot < 0) { fail(`void2d: no pipeline slot ${slot}`); }
-	while ((pipelines.length as int32) <= slot) { pipelines.push(0); }
-	pipelines[slot] = pipeline;
+	while ((device.pipelines.length as int32) <= slot) { device.pipelines.push(0); }
+	device.pipelines[slot] = pipeline;
 }
 
 function pipelineAt(shader: int32, program: int32, target: int32, blend: int32): uint32 {
 	const inRange: boolean = shader >= 0 && program >= 0 && program < PROGRAMS_2D &&
 		target >= 0 && target <= 1 && blend >= 0 && blend < BLEND_MODES;
 	const slot: int32 = inRange ? shaderPipelineSlot(shader, program, target, blend) : -1;
-	const id: uint32 = inRange && slot < (pipelines.length as int32) ? pipelines[slot] : 0;
+	const made: boolean = inRange && slot < (device.pipelines.length as int32);
+	const id: uint32 = made ? device.pipelines[slot] : 0;
 	if (id == 0) {
 		fail(
 			`void2d: replay reached shader ${shader} program ${program}, ` +
@@ -385,9 +428,9 @@ export function writeAppTextures(
 			fail(`void2d: a draw names shader block ${row}, past the ${blocks.length} floats recorded`);
 		}
 		const bound: AppTexture = readAppTexture(blocks, row, count, t);
-		words[DOOR_BINDING_VIEW + viewSlot] = bound.view == 0 ? whiteView : bound.view;
+		words[DOOR_BINDING_VIEW + viewSlot] = bound.view == 0 ? device.whiteView : bound.view;
 		words[DOOR_BINDING_SAMPLER + shaderSamplerSlot(shader, program, t) - DOOR_SAMPLER_BINDING_BASE] =
-			samplers[bound.sampler];
+			device.samplers[bound.sampler];
 	}
 }
 
@@ -426,30 +469,42 @@ function premultipliedSource(cmd: Readonly<Span<float32>>): boolean {
 
 function sampledTarget(view: uint32): boolean { return doorViewIsColorAttachment(view) != 0; }
 
-function makeContextResources(): void {
-	ensureVertexBuffer(INITIAL_BUFFER_BYTES);
-	originTopLeft = doorOriginTopLeft() != 0;
-	unitQuad = makeStaticBuffer(UNIT_QUAD, "unit quad");
-	buffersMade++;
-	unitQuadIndices = doorMakeBufferOf(DOOR_BUFFER_INDEX, UNIT_QUAD_INDICES);
-	if (unitQuadIndices == 0) { fail("void2d: the door made no unit quad index buffer"); }
-	buffersMade++;
-	fsQuad = makeStaticBuffer(FULLSCREEN_QUAD, "fullscreen quad");
-	buffersMade++;
-	whiteView = doorMakeTextureView(doorMakeTexture(1, 1, RGBA8, WHITE_TEXEL));
+function makeDeviceResources(): void {
+	device.originTopLeft = doorOriginTopLeft() != 0;
+	device.unitQuad = makeStaticBuffer(DOOR_BUFFER_VERTEX, UNIT_QUAD, "unit quad");
+	device.unitQuadIndices = makeStaticBuffer(DOOR_BUFFER_INDEX, UNIT_QUAD_INDICES, "unit quad index");
+	device.fsQuad = makeStaticBuffer(DOOR_BUFFER_VERTEX, FULLSCREEN_QUAD, "fullscreen quad");
+	device.whiteView = doorMakeTextureView(doorMakeTexture(1, 1, RGBA8, WHITE_TEXEL));
 	for (let i: int32 = 0; i < SAMPLER_COUNT; i++) {
 		const smooth: boolean = (i & 2) != 0;
 		const wrap: boolean = (i & 1) != 0;
-		samplers[i] = doorMakeSampler(
+		device.samplers[i] = doorMakeSampler(
 			smooth ? SAMPLER_LINEAR : SAMPLER_NEAREST, wrap ? SAMPLER_REPEAT : SAMPLER_CLAMP,
 		);
 	}
+}
+
+function forgetPipelines(): void {
+	for (let i: int32 = 0; i < (device.pipelines.length as int32); i++) { device.pipelines[i] = 0; }
+}
+
+function forgetDeviceResources(): void {
+	device.unitQuad = 0;
+	device.unitQuadIndices = 0;
+	device.fsQuad = 0;
+	device.whiteView = 0;
+	for (let i: int32 = 0; i < SAMPLER_COUNT; i++) { device.samplers[i] = 0; }
+}
+
+function makeContextResources(): void {
+	ensureVertexBuffer(INITIAL_BUFFER_BYTES);
+	makeDeviceResources();
 	generation = doorContextGeneration();
 }
 
 export function void2dSetup(): void {
-	setContextIssuedHook(reserveContext);
-	reserveContext(contextCount() - 1);
+	setContextIssuedHook(reserveIssued);
+	reserveIssued(contextCount() - 1);
 	if (generation != 0) { forgetContextResources(); }
 	makeContextResources();
 }
@@ -511,18 +566,26 @@ function applyScissor(
 	fbW: float32, fbH: float32,
 ): void {
 	const rect: ScissorRect = scissorRectOf(
-		cmd, scopes, scopeAt(cmd, scopeCount, scopes.length > 0), dpiScale, fbW, fbH,
+		cmd, scopes, scopeAt(cmd, scopeCount, scopes.length > 0), frame.dpiScale, fbW, fbH,
 	);
 	doorApplyScissor(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
+	scissorApplied = true;
+}
+
+function ensureScissor(
+	cmd: Readonly<Span<float32>>, scopes: Readonly<Span<float32>>, scopeCount: int32,
+	fbW: float32, fbH: float32,
+): void {
+	if (!scissorApplied) { applyScissor(cmd, scopes, scopeCount, fbW, fbH); }
 }
 
 when (voidProfiler) {
 	function addCoverage(area: float64, opaque: boolean): void {
-		if (swapchainPass) {
-			coveredSwapchain += area;
-			if (opaque) { coveredOpaque += area; }
+		if (covered.swapchainPass) {
+			covered.swapchain += area;
+			if (opaque) { covered.opaque += area; }
 		} else {
-			coveredTargets += area;
+			covered.targets += area;
 		}
 	}
 
@@ -538,7 +601,7 @@ when (voidProfiler) {
 		const shiftY: float64 = scope >= 0 ? scopes[scope + 1] as float64 : 0.0;
 		const area: float64 = quadClippedArea(
 			affine, at, ox + shiftX, oy + shiftY, lx0, ly0, lx1, ly1,
-			deviceScaleOf(cmd, dpiScale) as float64, rect,
+			deviceScaleOf(cmd, frame.dpiScale) as float64, rect,
 		);
 		addCoverage(area, opaque && opaqueBlend(blend));
 	}
@@ -575,8 +638,8 @@ when (voidProfiler) {
 	): void {
 		if (cpuUi.length == 0) { return; }
 		const scope: int32 = scopeAt(cmd, scopeCount, scopes.length > 0);
-		const rect: ScissorRect = scissorRectOf(cmd, scopes, scope, dpiScale, fbW, fbH);
-		const scale: float64 = deviceScaleOf(cmd, dpiScale) as float64;
+		const rect: ScissorRect = scissorRectOf(cmd, scopes, scope, frame.dpiScale, fbW, fbH);
+		const scale: float64 = deviceScaleOf(cmd, frame.dpiScale) as float64;
 		const shiftX: float64 = scope >= 0 ? scopes[scope] as float64 : 0.0;
 		const shiftY: float64 = scope >= 0 ? scopes[scope + 1] as float64 : 0.0;
 		const effected: boolean = field(cmd, CMD_EFFECT) >= 0;
@@ -611,7 +674,7 @@ when (voidProfiler) {
 	): void {
 		if (cpuSprites.length == 0) { return; }
 		const scope: int32 = scopeAt(cmd, scopeCount, scopes.length > 0);
-		const rect: ScissorRect = scissorRectOf(cmd, scopes, scope, dpiScale, fbW, fbH);
+		const rect: ScissorRect = scissorRectOf(cmd, scopes, scope, frame.dpiScale, fbW, fbH);
 		for (let i: int32 = 0; i < count; i++) {
 			const at: int32 = (field(cmd, CMD_INSTANCE_OFFSET) + i) * REC_SPRITE_FLOATS;
 			coverAffineQuad(
@@ -629,12 +692,13 @@ when (voidProfiler) {
 	): void {
 		if (cpuVertices.length == 0) { return; }
 		const scope: int32 = scopeAt(cmd, scopeCount, scopes.length > 0);
-		const rect: ScissorRect = scissorRectOf(cmd, scopes, scope, dpiScale, fbW, fbH);
-		const scale: float64 = deviceScaleOf(cmd, dpiScale) as float64;
+		const rect: ScissorRect = scissorRectOf(cmd, scopes, scope, frame.dpiScale, fbW, fbH);
+		const scale: float64 = deviceScaleOf(cmd, frame.dpiScale) as float64;
 		const shiftX: float64 = scope >= 0 ? scopes[scope] as float64 : 0.0;
 		const shiftY: float64 = scope >= 0 ? scopes[scope + 1] as float64 : 0.0;
 		const first: int32 = field(cmd, CMD_VERTEX_OFFSET) * VERTEX_FLOATS;
-		const plain: boolean = view == whiteView && field(cmd, CMD_EFFECT) < 0 && opaqueBlend(blend);
+		const plain: boolean = view == device.whiteView && field(cmd, CMD_EFFECT) < 0 &&
+			opaqueBlend(blend);
 		const m: Homography2D = commandHomography(cmd, 0);
 		let triangle: float64[6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 		for (let i: int32 = 0; i + 2 < count; i += 3) {
@@ -662,7 +726,7 @@ when (voidProfiler) {
 }
 
 export function void2dFrameBegin(): void {
-	if (frameOpen) {
+	if (frame.open) {
 		if (!frameEndMissingReported && doorValid() != 0 && doorFrameIndex() != frameOpenedAt) {
 			frameEndMissingReported = true;
 			console.error(
@@ -672,25 +736,24 @@ export function void2dFrameBegin(): void {
 		}
 		return;
 	}
-	frameOpen = true;
+	frame.open = true;
 	frameOpenedAt = doorValid() != 0 ? doorFrameIndex() : 0;
 	when (voidProfiler) {
 		profileBegin();
-		frameUiInstances = 0;
-		frameSpriteInstances = 0;
-		coveredSwapchain = 0.0;
-		coveredTargets = 0.0;
-		coveredOpaque = 0.0;
-		swapchainPixels = 0;
+		covered.uiInstances = 0;
+		covered.spriteInstances = 0;
+		covered.swapchain = 0.0;
+		covered.targets = 0.0;
+		covered.opaque = 0.0;
+		covered.swapchainPixels = 0;
 	}
 	adoptContext();
 	releaseRetiredBuffers();
-	drawCallCount = 0;
-	uploadCount = 0;
-	uploadBytes = 0;
-	glyphUploads = 0;
-	glyphUploadBytes = 0;
-	frameVertexBytes = 0;
+	frame.draws = 0;
+	frame.uploads = 0;
+	frame.uploadBytes = 0;
+	frame.vertexBytes = 0;
+	startPageUploads();
 }
 
 // Whether a frame was seen submitted without void2dFrameEnd (reported once, on the console).
@@ -699,21 +762,21 @@ export function void2dFrameEndMissed(): boolean {
 }
 
 export function void2dFrameEnd(): void {
-	frameOpen = false;
-	frameSerial++;
+	frame.open = false;
+	frame.serial++;
 	when (voidProfiler) {
 		let counters: int32[9] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-		counters[COUNTER_DRAWS] = drawCallCount;
-		counters[COUNTER_UI_INSTANCES] = frameUiInstances;
-		counters[COUNTER_SPRITE_INSTANCES] = frameSpriteInstances;
-		counters[COUNTER_UPLOAD_BYTES] = uploadBytes;
-		counters[COUNTER_UPLOADS] = uploadCount;
-		counters[COUNTER_COVERED_PIXELS] = coveredInt(coveredSwapchain);
-		counters[COUNTER_TARGET_PIXELS] = coveredInt(coveredTargets);
-		counters[COUNTER_OPAQUE_PIXELS] = coveredInt(coveredOpaque);
-		counters[COUNTER_FRAME_PIXELS] = swapchainPixels;
+		counters[COUNTER_DRAWS] = frame.draws;
+		counters[COUNTER_UI_INSTANCES] = covered.uiInstances;
+		counters[COUNTER_SPRITE_INSTANCES] = covered.spriteInstances;
+		counters[COUNTER_UPLOAD_BYTES] = frame.uploadBytes;
+		counters[COUNTER_UPLOADS] = frame.uploads;
+		counters[COUNTER_COVERED_PIXELS] = coveredInt(covered.swapchain);
+		counters[COUNTER_TARGET_PIXELS] = coveredInt(covered.targets);
+		counters[COUNTER_OPAQUE_PIXELS] = coveredInt(covered.opaque);
+		counters[COUNTER_FRAME_PIXELS] = covered.swapchainPixels;
 		const valid: boolean = doorValid() != 0;
-		frameClock.commit(clockNow(), frameSerial, counters[0..VOID2D_COUNTER_SLOTS], {
+		frameClock.commit(clockNow(), frame.serial, counters[0..VOID2D_COUNTER_SLOTS], {
 			valid,
 			draws: valid ? doorFrameStat(DOOR_STAT_DRAWS) : 0,
 			pipelines: valid ? doorFrameStat(DOOR_STAT_PIPELINES) : 0,
@@ -726,7 +789,19 @@ export function void2dFrameEnd(): void {
 
 function reserveContext(id: int32): void {
 	while ((contexts.length as int32) <= id) { contexts.push(new PreparedContext()); }
+}
+
+function reserveList(id: int32): void {
 	while ((lists.length as int32) <= id) { lists.push(new DisplayList()); }
+}
+
+function reserveIssued(id: int32): void {
+	reserveContext(id);
+	reserveList(id);
+}
+
+function releaseContext(id: int32): void {
+	if (id < (contexts.length as int32)) { contexts[id] = new PreparedContext(); }
 }
 
 function contextAt(id: int32): PreparedContext {
@@ -738,20 +813,11 @@ export function void2dRememberContext(id: int32, live: boolean): void {
 	if (id < 0) { fail(`void2d: cannot remember context ${id} — invalid id`); }
 	const c: PreparedContext = contextAt(id);
 	const held: JoinPlan = c.plan;
-	c.plan = pendingPlan;
-	pendingPlan = held;
-	c.srcSlot = srcSlot;
-	c.srcSlotBase = srcSlotBase;
-	c.srcVertex = srcVertex;
-	c.srcSprite = srcSprite;
-	c.srcUi = srcUi;
-	c.srcVertexBase = srcVertexBase;
-	c.srcSpriteBase = srcSpriteBase;
-	c.srcUiBase = srcUiBase;
-	c.spriteInstanceCount = spriteInstanceCount;
-	c.uiInstanceCount = uiInstanceCount;
-	c.frameUploaded = frameUploaded;
-	c.frameSerial = frameSerial;
+	c.plan = replay.pendingPlan;
+	replay.pendingPlan = held;
+	c.sources = replay.sources;
+	c.frameUploaded = replay.uploaded;
+	c.frameSerial = frame.serial;
 	c.prepared = true;
 	c.live = live;
 }
@@ -761,55 +827,72 @@ export function void2dActivateContext(id: int32): boolean {
 		fail(`void2d: cannot activate context ${id} — never prepared`);
 	}
 	const c: PreparedContext = contexts[id];
-	if (c.frameSerial != frameSerial) {
+	if (c.frameSerial != frame.serial) {
 		fail(
 			`void2d: cannot activate context ${id} — prepared frame ${c.frameSerial} expired ` +
-			`(current ${frameSerial})`,
+			`(current ${frame.serial})`,
 		);
 	}
 	if (c.live && !c.frameUploaded) {
 		fail(`void2d: cannot activate context ${id} — prepared draw has no uploaded sources`);
 	}
-	screenPlan = c.plan;
-	srcSlot = c.srcSlot;
-	srcSlotBase = c.srcSlotBase;
-	srcVertex = c.srcVertex;
-	srcSprite = c.srcSprite;
-	srcUi = c.srcUi;
-	srcVertexBase = c.srcVertexBase;
-	srcSpriteBase = c.srcSpriteBase;
-	srcUiBase = c.srcUiBase;
-	spriteInstanceCount = c.spriteInstanceCount;
-	uiInstanceCount = c.uiInstanceCount;
-	frameUploaded = c.live ? c.frameUploaded : false;
+	replay.screenPlan = c.plan;
+	replay.sources = c.sources;
+	replay.uploaded = c.live ? c.frameUploaded : false;
 	return c.live;
 }
 
-function applyBindings(
-	vertex0: uint32, vertex1: uint32, offset0: int32, offset1: int32, viewSlot: int32, view: uint32,
-	samplerSlot: int32, sampler: uint32, indices: uint32 = 0, appCmd: Readonly<Span<float32>> = [],
-	program: int32 = 0, blocks: Readonly<Span<float32>> = [],
+function startBindings(
+	vertex0: uint32, offset0: int32, vertex1: uint32, offset1: int32, indices: uint32,
 ): void {
-	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
 	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
 	bindOffsets[0] = offset0;
 	bindOffsets[1] = offset1;
 	bindWords[0] = vertex0;
 	bindWords[1] = vertex1;
 	bindWords[DOOR_BINDING_INDEX_BUFFER] = indices;
-	bindWords[DOOR_BINDING_VIEW + viewSlot] = view;
-	bindWords[DOOR_BINDING_SAMPLER + samplerSlot] = sampler;
-	if (appCmd.length > 0) { writeAppTextures(bindWords, appCmd, program, blocks); }
+}
+
+function bindSource(view: uint32, sampler: uint32): void {
+	bindWords[DOOR_BINDING_VIEW + VIEW_SLOT] = view;
+	bindWords[DOOR_BINDING_SAMPLER + SAMPLER_SLOT] = sampler;
+}
+
+// The views spriteMulti reads by slot, the first one again past the last.
+function bindTable(views: Readonly<Span<uint32>>): void {
+	const count: int32 = views.length as int32;
+	for (let k: int32 = 0; k < SPRITE_MULTI_SLOTS; k++) {
+		bindWords[DOOR_BINDING_VIEW + k] = views[k < count ? k : 0];
+	}
+}
+
+function applyBindings(): void {
 	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
+}
+
+// The bindings of one run: its source, then the views and samplers its app shader reads.
+function applyRunBindings(
+	cmd: Readonly<Span<float32>>, program: int32, view: uint32, blocks: Readonly<Span<float32>>,
+): void {
+	bindSource(view, device.samplers[samplerOf(cmd)]);
+	writeAppTextures(bindWords, cmd, program, blocks);
+	applyBindings();
 }
 
 function void2dBlur(srcView: uint32, dirX: float32, dirY: float32, blend: int32): void {
 	doorApplyPipeline(pipelineAt(NO_SHADER, PROGRAM_BLUR, 1, blend));
-	applyBindings(fsQuad, 0, 0, 0, VIEW_SLOT, srcView, SAMPLER_SLOT, samplers[2]);
+	startBindings(device.fsQuad, 0, 0, 0, 0);
+	bindSource(srcView, device.samplers[BLUR_SAMPLER]);
+	applyBindings();
 	const params: BlurParams = { dir: vec4f(dirX, dirY, 0.0, 0.0) };
 	writeUniform<BlurParams>(blurParams, 0, params);
 	doorApplyUniformsOf(PARAMS_SLOT, blurParams[0..BLUR_PARAMS_FLOATS]);
 	doorDraw(0, 6, 1);
+}
+
+function startPageUploads(): void {
+	glyphUploads = 0;
+	glyphUploadBytes = 0;
 }
 
 function uploadGlyphPages(): void {
@@ -837,21 +920,27 @@ function uploadGlyphPages(): void {
 	}
 }
 
-function appendFrame<T>(data: Readonly<Span<T>>): int64 {
+// The byte of the frame's vertex buffer `data` landed at, 0 for none; null drops the frame.
+function appendFrame<T>(data: Readonly<Span<T>>): int32 | null {
+	if (data.length == 0) { return 0; }
+	const bytes: int64 = (data.length as int64) * (sizeof(T) as int64);
 	const at: int64 = doorAppendBufferOf(vbuf, data);
 	if (at < 0) {
-		droppedFrames++;
+		frame.dropped++;
 		console.error(
-			`void2d: ${(data.length as int64) * (sizeof(T) as int64)} bytes did not fit the ` +
-			`${vbufBytes}-byte vertex buffer after ${frameVertexBytes} this frame — frame dropped`,
+			`void2d: ${bytes} bytes did not fit the ` +
+			`${vbufBytes}-byte vertex buffer after ${frame.vertexBytes} this frame — frame dropped`,
 		);
+		return null;
 	}
-	return at;
+	frame.uploads++;
+	frame.uploadBytes += bytes as int32;
+	return at as int32;
 }
 
 function replayView(cmds: Readonly<Span<float32>>, base: int32): uint32 {
 	const view: uint32 = commandViewOf(cmds[base..base + COMMAND_FLOATS]);
-	return view == 0 ? whiteView : view;
+	return view == 0 ? device.whiteView : view;
 }
 
 function slotIn(views: Readonly<Span<uint32>>, from: int32, view: uint32): int32 {
@@ -866,7 +955,7 @@ function isSpriteDraw(cmds: Readonly<Span<float32>>, base: int32): boolean {
 		field(cmds[base..base + COMMAND_FLOATS], CMD_PIPELINE) == PIPELINE_SPRITE;
 }
 
-// Fills `plan` for `count` commands and writes each joined instance's slot into slotScratch,
+// Fills `plan` for `count` commands and writes each joined instance's slot into replay.slots,
 // which holds one float per instance of the sprite stream; an instance drawn alone keeps whatever
 // its float held, because only spriteMulti reads the stream.
 function planJoins(cmds: Readonly<Span<float32>>, count: int32, plan: JoinPlan, sprites: int32): void {
@@ -906,9 +995,9 @@ function planJoins(cmds: Readonly<Span<float32>>, count: int32, plan: JoinPlan, 
 			if (offset < 0 || offset + instances > sprites) {
 				fail(`void2d: sprite run ${c} reads instances ${offset}..${offset + instances} of ${sprites}`);
 			}
-			while ((slotScratch.length as int32) < sprites) { slotScratch.push(0.0); }
+			while ((replay.slots.length as int32) < sprites) { replay.slots.push(0.0); }
 			const slot: float32 = slotIn(plan.views, at, replayView(cmds, base)) as float32;
-			for (let k: int32 = offset; k < offset + instances; k++) { slotScratch[k] = slot; }
+			for (let k: int32 = offset; k < offset + instances; k++) { replay.slots[k] = slot; }
 			plan.joined += instances;
 		}
 		i = j + 1;
@@ -919,21 +1008,11 @@ function planFrame(
 	screen: Readonly<Span<float32>>, screenCount: int32,
 	targets: Readonly<Span<float32>>, targetCount: int32, sprites: int32,
 ): int64 {
-	planJoins(screen, screenCount, pendingPlan, sprites);
-	planJoins(targets, targetCount, targetPlan, sprites);
-	srcSlot = 0;
-	srcSlotBase = 0;
-	return pendingPlan.joined + targetPlan.joined > 0 ? (sprites as int64) * 4 : 0;
-}
-
-function uploadSlots(sprites: int32): boolean {
-	const at: int64 = appendFrame(slotScratch[0..sprites]);
-	if (at < 0) { return false; }
-	srcSlot = vbuf;
-	srcSlotBase = at as int32;
-	uploadCount++;
-	uploadBytes += sprites * 4;
-	return true;
+	planJoins(screen, screenCount, replay.pendingPlan, sprites);
+	planJoins(targets, targetCount, replay.targetPlan, sprites);
+	replay.sources.slot = 0;
+	replay.sources.slotBase = 0;
+	return replay.pendingPlan.joined + replay.targetPlan.joined > 0 ? (sprites as int64) * 4 : 0;
 }
 
 export function void2dReplayTargets(
@@ -945,23 +1024,17 @@ export function void2dReplayTargets(
 	spriteInstances: Readonly<Span<float32>>, spriteCount: int32,
 	uiInstances: Readonly<Span<uint32>>, uiCount: int32,
 ): boolean {
-	frameUploaded = false;
-	frameBaseOffset = 0;
-	spriteInstanceBase = 0;
-	spriteInstanceCount = spriteCount;
-	uiInstanceBase = 0;
-	uiInstanceCount = uiCount;
-
+	replay.uploaded = false;
 	const vertexBytes: int64 = (vertexCount as int64) * VERTEX_FLOATS * 4;
 	const spriteBytes: int64 = (spriteCount as int64) * SPRITE_STRIDE;
 	const uiBytes: int64 = (uiCount as int64) * UI_STRIDE;
 	const slotBytes: int64 = planFrame(
 		screenCommands, screenCommandCount, targetCommands, targetCommandCount, spriteCount,
 	);
-	const frameBytes: int64 = (frameVertexBytes as int64) + vertexBytes + spriteBytes + uiBytes +
+	const frameBytes: int64 = (frame.vertexBytes as int64) + vertexBytes + spriteBytes + uiBytes +
 		slotBytes;
 	if (frameBytes > (MAX_BUFFER_BYTES as int64)) {
-		droppedFrames++;
+		frame.dropped++;
 		console.error(
 			`void2d: frame needs ${frameBytes} bytes of geometry, cap is ${MAX_BUFFER_BYTES} — ` +
 			"frame dropped",
@@ -969,46 +1042,32 @@ export function void2dReplayTargets(
 		return false;
 	}
 	if (!ensureVertexBuffer(frameBytes as int32)) {
-		droppedFrames++;
+		frame.dropped++;
 		return false;
 	}
 	uploadGlyphPages();
 
-	if (vertexBytes > 0) {
-		const at: int64 = appendFrame(vertices[0..vertexCount * VERTEX_FLOATS]);
-		if (at < 0) { return false; }
-		frameBaseOffset = at as int32;
-		uploadCount++;
-		uploadBytes += vertexBytes as int32;
+	const vertexBase = appendFrame(vertices[0..vertexCount * VERTEX_FLOATS]);
+	if (vertexBase === null) { return false; }
+	const spriteBase = appendFrame(spriteInstances[0..spriteCount * REC_SPRITE_FLOATS]);
+	if (spriteBase === null) { return false; }
+	const uiBase = appendFrame(uiInstances[0..uiCount * UI_WORDS]);
+	if (uiBase === null) { return false; }
+	if (slotBytes > 0) {
+		const slotBase = appendFrame(replay.slots[0..spriteCount]);
+		if (slotBase === null) { return false; }
+		replay.sources.slot = frameBuffer();
+		replay.sources.slotBase = slotBase;
 	}
-	if (spriteBytes > 0) {
-		const at: int64 = appendFrame(spriteInstances[0..spriteCount * REC_SPRITE_FLOATS]);
-		if (at < 0) { return false; }
-		spriteInstanceBase = at as int32;
-		uploadCount++;
-		uploadBytes += spriteBytes as int32;
-	}
-	if (uiBytes > 0) {
-		const at: int64 = appendFrame(uiInstances[0..uiCount * UI_WORDS]);
-		if (at < 0) { return false; }
-		uiInstanceBase = at as int32;
-		uploadCount++;
-		uploadBytes += uiBytes as int32;
-	}
-	if (slotBytes > 0 && !uploadSlots(spriteCount)) { return false; }
-	if (vertexBytes > 0 || spriteBytes > 0 || uiBytes > 0 || slotBytes > 0) {
-		frameVertexBytes = frameBytes as int32;
-	}
-	srcVertex = vbuf;
-	srcSprite = vbuf;
-	srcUi = vbuf;
-	srcVertexBase = frameBaseOffset;
-	srcSpriteBase = spriteInstanceBase;
-	srcUiBase = uiInstanceBase;
-	frameUploaded = true;
+	frame.vertexBytes = frameBytes as int32;
+	const buffer: uint32 = frameBuffer();
+	replay.sources = {
+		...replay.sources, vertex: buffer, vertexBase, sprite: buffer, spriteBase, ui: buffer, uiBase,
+	};
+	replay.uploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, blocks, scopes,
+			targetCommands, targetCommandCount, replay.targetPlan, 0, effects, effectCount, blocks, scopes,
 			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
 		);
 	}
@@ -1022,61 +1081,55 @@ function listAt(id: int32): DisplayList {
 
 export function void2dReleaseList(id: int32): void {
 	if (id < 0) { fail(`void2d: cannot release list ${id} — invalid id`); }
-	if (id < (contexts.length as int32)) { contexts[id] = new PreparedContext(); }
+	releaseContext(id);
 	if (id >= (lists.length as int32)) { return; }
 	const l: DisplayList = lists[id];
 	for (let i: int32 = 0; i < LIST_BUFFERS; i++) {
-		if (l.buf[i] == 0) { continue; }
-		if (frameOpen) {
-			closedBuf.push(l.buf[i]);
-		} else {
-			doorDestroyBuffer(l.buf[i]);
-			buffersFreed++;
-		}
+		if (l.buf[i] != 0) { closeBuffer(l.buf[i]); }
 	}
 	lists[id] = new DisplayList();
 }
 
-function forgetContextResources(): void {
-	vbuf = 0;
-	vbufBytes = 0;
-	for (let i: int32 = 0; i < (pipelines.length as int32); i++) { pipelines[i] = 0; }
+function forgetPageImages(): void {
 	for (let i: int32 = 0; i < MAX_GLYPH_PAGES; i++) {
 		pageImg[i] = 0;
 		pageView[i] = 0;
 	}
 	for (const page of state.pages) { page.image = 0; }
-	clearWords(retiredBuf);
-	clearWords(closedBuf);
-	for (let i: int32 = 0; i < (lists.length as int32); i++) {
-		for (let which: int32 = 0; which < LIST_BUFFERS; which++) {
-			lists[i].buf[which] = 0;
-			lists[i].cap[which] = 0;
-		}
-		lists[i].stale = true;
-	}
-	for (let i: int32 = 0; i < (contexts.length as int32); i++) {
-		contexts[i].srcVertex = 0;
-		contexts[i].srcSprite = 0;
-		contexts[i].srcSlot = 0;
-		contexts[i].srcUi = 0;
-		contexts[i].prepared = false;
-	}
-	buffersMade = 0;
-	buffersFreed = 0;
 	atlasMade = 0;
 	void2dGlyphPagesMarkDirty();
+}
+
+function forgetLists(): void {
+	for (const l of lists) {
+		for (let which: int32 = 0; which < LIST_BUFFERS; which++) {
+			l.buf[which] = 0;
+			l.cap[which] = 0;
+		}
+		l.stale = true;
+	}
+}
+
+function forgetContexts(): void {
+	for (const c of contexts) {
+		c.sources = NO_SOURCES;
+		c.prepared = false;
+	}
+}
+
+function forgetContextResources(): void {
+	forgetBuffers();
+	forgetPipelines();
+	forgetPageImages();
+	forgetLists();
+	forgetContexts();
 }
 
 function adoptContext(): void {
 	if (generation == 0) { return; }
 	if (doorValid() == 0) {
 		forgetContextResources();
-		unitQuad = 0;
-		unitQuadIndices = 0;
-		fsQuad = 0;
-		whiteView = 0;
-		for (let i: int32 = 0; i < SAMPLER_COUNT; i++) { samplers[i] = 0; }
+		forgetDeviceResources();
 		generation = 0;
 		return;
 	}
@@ -1089,12 +1142,8 @@ function ensureListBuffer(l: DisplayList, which: int32, bytes: int32): boolean {
 	if (l.buf[which] != 0 && bytes <= l.cap[which]) { return true; }
 	const want: int32 = growthTarget(l.cap[which], bytes);
 	if (want == 0) { return false; }
-	if (l.buf[which] != 0) {
-		if ((retiredBuf.length as int32) >= MAX_RETIRED_BUFFERS) { return false; }
-		retiredBuf.push(l.buf[which]);
-	}
+	if (l.buf[which] != 0 && !retireBuffer(l.buf[which])) { return false; }
 	l.buf[which] = makeBuffer(DOOR_BUFFER_VERTEX, want, "display list");
-	buffersMade++;
 	l.cap[which] = want;
 	return true;
 }
@@ -1104,8 +1153,8 @@ function writeListBuffer<T>(l: DisplayList, which: int32, data: Readonly<Span<T>
 	if (bytes == 0) { return true; }
 	if (!ensureListBuffer(l, which, bytes as int32)) { return false; }
 	if (doorUpdateBufferOf(l.buf[which], data) == 0) { return false; }
-	uploadCount++;
-	uploadBytes += bytes as int32;
+	frame.uploads++;
+	frame.uploadBytes += bytes as int32;
 	return true;
 }
 
@@ -1142,8 +1191,8 @@ function writeUiRanges(
 		if (from >= to) { continue; }
 		const words = uiInstances[from * UI_WORDS..to * UI_WORDS];
 		if (doorUpdateBufferRangeOf(l.buf[LIST_UI], (from * UI_STRIDE) as int64, words) == 0) { return false; }
-		uploadCount++;
-		uploadBytes += (to - from) * UI_STRIDE;
+		frame.uploads++;
+		frame.uploadBytes += (to - from) * UI_STRIDE;
 	}
 	return true;
 }
@@ -1152,14 +1201,14 @@ function writeUiRanges(
 // differ from the ones it holds, so a clean frame uploads nothing.
 function writeListSlots(l: DisplayList, sprites: int32, stale: boolean): boolean {
 	let same: boolean = !stale && l.buf[LIST_SLOT] != 0 && (l.slots.length as int32) == sprites;
-	for (let i: int32 = 0; same && i < sprites; i++) { same = l.slots[i] == slotScratch[i]; }
+	for (let i: int32 = 0; same && i < sprites; i++) { same = l.slots[i] == replay.slots[i]; }
 	if (!same) {
-		if (!writeListBuffer(l, LIST_SLOT, slotScratch[0..sprites])) { return false; }
+		if (!writeListBuffer(l, LIST_SLOT, replay.slots[0..sprites])) { return false; }
 		l.slots.length = 0;
-		for (let i: int32 = 0; i < sprites; i++) { l.slots.push(slotScratch[i]); }
+		for (let i: int32 = 0; i < sprites; i++) { l.slots.push(replay.slots[i]); }
 	}
-	srcSlot = l.buf[LIST_SLOT];
-	srcSlotBase = 0;
+	replay.sources.slot = l.buf[LIST_SLOT];
+	replay.sources.slotBase = 0;
 	return true;
 }
 
@@ -1184,7 +1233,7 @@ export function void2dReplayList(
 		uiRangeCount = -1;
 	}
 	const dirty: boolean = vertexDirty || spriteDirty || uiRangeCount != 0;
-	if (dirty && l.updatedFrame == frameSerial) {
+	if (dirty && l.updatedFrame == frame.serial) {
 		l.stale = true;
 		return void2dReplayTargets(
 			screenCommands, screenCommandCount, targetCommands, targetCommandCount, effects, effectCount,
@@ -1192,27 +1241,25 @@ export function void2dReplayList(
 			vertexCount, spriteInstances, spriteCount, uiInstances, uiCount,
 		);
 	}
-	frameUploaded = false;
-	spriteInstanceCount = spriteCount;
-	uiInstanceCount = uiCount;
+	replay.uploaded = false;
 	const slotBytes: int64 = planFrame(
 		screenCommands, screenCommandCount, targetCommands, targetCommandCount, spriteCount,
 	);
 	if (slotBytes > 0 && !writeListSlots(l, spriteCount, l.stale)) {
 		l.stale = true;
-		droppedFrames++;
+		frame.dropped++;
 		return false;
 	}
 	uploadGlyphPages();
 	if (vertexDirty && !writeListBuffer(l, LIST_VERTEX, vertices[0..vertexCount * VERTEX_FLOATS])) {
 		l.stale = true;
-		droppedFrames++;
+		frame.dropped++;
 		return false;
 	}
 	if (spriteDirty &&
 		!writeListBuffer(l, LIST_SPRITE, spriteInstances[0..spriteCount * REC_SPRITE_FLOATS])) {
 		l.stale = true;
-		droppedFrames++;
+		frame.dropped++;
 		return false;
 	}
 	if (uiRangeCount != 0 && uiCount > 0) {
@@ -1223,22 +1270,20 @@ export function void2dReplayList(
 			? writeListBuffer(l, LIST_UI, uiInstances[0..uiCount * UI_WORDS])
 			: writeUiRanges(l, uiInstances, uiRanges, uiRangeCount, uiCount))) {
 			l.stale = true;
-			droppedFrames++;
+			frame.dropped++;
 			return false;
 		}
 	}
-	if (dirty) { l.updatedFrame = frameSerial; }
+	if (dirty) { l.updatedFrame = frame.serial; }
 	l.stale = false;
-	srcVertex = l.buf[LIST_VERTEX];
-	srcSprite = l.buf[LIST_SPRITE];
-	srcUi = l.buf[LIST_UI];
-	srcVertexBase = 0;
-	srcSpriteBase = 0;
-	srcUiBase = 0;
-	frameUploaded = true;
+	replay.sources = {
+		...replay.sources, vertex: l.buf[LIST_VERTEX], vertexBase: 0, sprite: l.buf[LIST_SPRITE],
+		spriteBase: 0, ui: l.buf[LIST_UI], uiBase: 0,
+	};
+	replay.uploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, targetPlan, 0, effects, effectCount, blocks, scopes,
+			targetCommands, targetCommandCount, replay.targetPlan, 0, effects, effectCount, blocks, scopes,
 			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
 		);
 	}
@@ -1254,9 +1299,9 @@ export function void2dReplay(
 	uiInstances: Readonly<Span<uint32>>,
 	fbW: float32, fbH: float32,
 ): void {
-	if (commandCount <= 0 || !frameUploaded) { return; }
+	if (commandCount <= 0 || !replay.uploaded) { return; }
 	runCommands(
-		commands, commandCount, screenPlan, first, effects, effectCount, blocks, scopes, scopeCount,
+		commands, commandCount, replay.screenPlan, first, effects, effectCount, blocks, scopes, scopeCount,
 		vertices, spriteInstances, uiInstances, fbW, fbH,
 	);
 }
@@ -1323,16 +1368,17 @@ function drawSpriteRun(
 	if (count <= 0) { return; }
 	const program: int32 = commandProgram(PROGRAM_SPRITE, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
-	applyBindings(
-		unitQuad, srcSprite, 0, srcSpriteBase,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices, cmd, program, blocks,
+	const from: ReplaySources = replay.sources;
+	startBindings(
+		device.unitQuad, 0, from.sprite, from.spriteBase, device.unitQuadIndices,
 	);
+	applyRunBindings(cmd, program, view, blocks);
 	applySpriteState(cmd, view, fbW, fbH, scopes, scopeCount);
 	applyShaderBlock(cmd, program, blocks);
 	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET));
-	drawCallCount++;
+	frame.draws++;
 	when (voidProfiler) {
-		frameSpriteInstances += count;
+		covered.spriteInstances += count;
 		coverSpriteRun(cmd, count, blend, fbW, fbH, scopes, scopeCount, cpuSprites);
 	}
 }
@@ -1352,29 +1398,20 @@ function drawSpriteGroup(
 		count += field(commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS], CMD_INSTANCE_COUNT);
 	}
 	if (count <= 0) { return; }
-	if (srcSlot == 0) { fail("void2d: a joined sprite run reached the replay with no slot stream"); }
+	const from: ReplaySources = replay.sources;
+	if (from.slot == 0) { fail("void2d: a joined sprite run reached the replay with no slot stream"); }
 	const program: int32 = commandProgram(PROGRAM_SPRITE_MULTI, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
-	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
-	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
-	bindOffsets[0] = srcSlotBase;
-	bindOffsets[1] = srcSpriteBase;
-	bindWords[0] = srcSlot;
-	bindWords[1] = srcSprite;
-	const n: int32 = plan.tableCount[at];
+	startBindings(from.slot, from.slotBase, from.sprite, from.spriteBase, 0);
 	const table: int32 = plan.tableAt[at];
-	for (let k: int32 = 0; k < SPRITE_MULTI_SLOTS; k++) {
-		bindWords[DOOR_BINDING_VIEW + k] = plan.views[table + (k < n ? k : 0)];
-	}
-	bindWords[DOOR_BINDING_SAMPLER + SAMPLER_SLOT] = samplers[samplerOf(cmd)];
-	writeAppTextures(bindWords, cmd, program, blocks);
-	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
+	bindTable(plan.views[table..table + plan.tableCount[at]]);
+	applyRunBindings(cmd, program, plan.views[table], blocks);
 	applySpriteState(cmd, plan.views[table], fbW, fbH, scopes, scopeCount);
 	applyShaderBlock(cmd, program, blocks);
 	doorDraw(0, 6, count, offset);
-	drawCallCount++;
+	frame.draws++;
 	when (voidProfiler) {
-		frameSpriteInstances += count;
+		covered.spriteInstances += count;
 		for (let c: int32 = first; c <= last; c++) {
 			const member: Readonly<Span<float32>> = commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS];
 			coverSpriteRun(member, field(member, CMD_INSTANCE_COUNT), blend, fbW, fbH, scopes,
@@ -1387,15 +1424,12 @@ function applySpriteState(
 	cmd: Readonly<Span<float32>>, view: uint32, fbW: float32, fbH: float32,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 ): void {
-	if (!scissorApplied) {
-		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
-		scissorApplied = true;
-	}
+	ensureScissor(cmd, scopes, scopeCount, fbW, fbH);
 	if (drawsLikeLast(cmd, view)) { return; }
-	const scale: float32 = deviceScaleOf(cmd, dpiScale);
+	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const params: SpriteParams = {
 		viewport: vec4f(
-			fbW, fbH, flag(sampledTarget(view) && !originTopLeft),
+			fbW, fbH, flag(sampledTarget(view) && !device.originTopLeft),
 			flag(premultipliedSource(cmd)),
 		),
 		clipU: vec4At(cmd, CMD_CLIP_U_X),
@@ -1406,11 +1440,7 @@ function applySpriteState(
 		shift: shiftOf(scopes, scopeAt(cmd, scopeCount, scopes.length > 0)),
 	};
 	writeUniform<SpriteParams>(spriteParams, 0, params);
-	if (!paramsValid || !sameFloats(spriteParams, lastSpriteParams)) {
-		doorApplyUniformsOf(PARAMS_SLOT, spriteParams[0..SPRITE_PARAMS_FLOATS]);
-		copyFloats(lastSpriteParams, 0, spriteParams, 0, spriteParams.length as int32);
-		paramsValid = true;
-	}
+	applyParams(spriteParams, lastSpriteParams);
 	keepDrawn(cmd, view);
 }
 
@@ -1443,9 +1473,9 @@ function applyUiState(
 	scopes: Readonly<Span<float32>>, scopeCount: int32, effects: Readonly<Span<float32>>,
 	effectCount: int32,
 ): void {
-	const scale: float32 = deviceScaleOf(cmd, dpiScale);
+	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const params: UiParams = {
-		viewport: vec4f(fbW, fbH, flag(sampledTarget(view) && !originTopLeft), scale),
+		viewport: vec4f(fbW, fbH, flag(sampledTarget(view) && !device.originTopLeft), scale),
 		clipU: vec4At(cmd, CMD_CLIP_U_X),
 		clipV: vec4At(cmd, CMD_CLIP_U_X + 4),
 		clipRoundU: scaledVec4At(cmd, CMD_CLIP_ROUND_U, scale),
@@ -1454,29 +1484,21 @@ function applyUiState(
 		shift: shiftOf(scopes, scopeAt(cmd, scopeCount, scopes.length > 0)),
 	};
 	writeUniform<UiParams>(uiParams, 0, params);
-	if (!paramsValid || !sameFloats(uiParams, lastUiParams)) {
-		doorApplyUniformsOf(PARAMS_SLOT, uiParams[0..UI_PARAMS_FLOATS]);
-		copyFloats(lastUiParams, 0, uiParams, 0, uiParams.length as int32);
-		paramsValid = true;
-	}
+	applyParams(uiParams, lastUiParams);
 	const effectIndex: int32 = field(cmd, CMD_EFFECT);
 	const hasFx: boolean = effectIndex >= 0 && effectIndex < effectCount;
 	const at: int32 = effectIndex * EFFECT_FLOATS;
 	const zero: Vec4f = vec4f(0.0);
 	const fx: UiEffect = {
-		gammaRatios: vec4At(textGamma[0..4], 0),
-		textParams: vec4f(textContrast, 0.0, 0.0, 0.0),
+		gammaRatios: gammaRatios(),
+		textParams: textParams(),
 		colorMatrix: hasFx ? matrixAt(effects, at) : mat4x4f(zero, zero, zero, zero),
 		colorAdd: hasFx ? vec4At(effects, at + 16) : zero,
 		colorKey: hasFx ? vec4At(effects, at + 20) : zero,
 		effectParams: vec4f(flag(hasFx), 0.0, 0.0, 0.0),
 	};
 	writeUniform<UiEffect>(uiFx, 0, fx);
-	if (!fxValid || !sameFloats(uiFx, lastUiFx)) {
-		doorApplyUniformsOf(EFFECT_SLOT, uiFx[0..UI_EFFECT_FLOATS]);
-		copyFloats(lastUiFx, 0, uiFx, 0, uiFx.length as int32);
-		fxValid = true;
-	}
+	applyEffect(uiFx, lastUiFx);
 	keepDrawn(cmd, view);
 }
 
@@ -1490,22 +1512,18 @@ function drawUiRun(
 	if (count <= 0) { return; }
 	const program: int32 = commandProgram(PROGRAM_UI, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
-	applyBindings(
-		unitQuad, srcUi, 0, srcUiBase,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices, cmd, program, blocks,
-	);
-	if (!scissorApplied) {
-		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
-		scissorApplied = true;
-	}
+	const from: ReplaySources = replay.sources;
+	startBindings(device.unitQuad, 0, from.ui, from.uiBase, device.unitQuadIndices);
+	applyRunBindings(cmd, program, view, blocks);
+	ensureScissor(cmd, scopes, scopeCount, fbW, fbH);
 	if (!drawsLikeLast(cmd, view, effects)) {
 		applyUiState(cmd, view, fbW, fbH, scopes, scopeCount, effects, effectCount);
 	}
 	applyShaderBlock(cmd, program, blocks);
 	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET));
-	drawCallCount++;
+	frame.draws++;
 	when (voidProfiler) {
-		frameUiInstances += count;
+		covered.uiInstances += count;
 		coverUiRun(cmd, count, blend, fbW, fbH, scopes, scopeCount, cpuUi);
 	}
 }
@@ -1516,6 +1534,23 @@ function sameBits(a: float32, b: float32): boolean {
 
 function sameFloats(a: float32[], b: float32[]): boolean {
 	return floatsMatch(a, 0, b, 0, a.length as int32);
+}
+
+function applyBlock(slot: int32, words: float32[], last: float32[]): void {
+	doorApplyUniformsOf(slot, words[0..words.length as int32]);
+	copyFloats(last, 0, words, 0, words.length as int32);
+}
+
+function applyParams(words: float32[], last: float32[]): void {
+	if (paramsValid && sameFloats(words, last)) { return; }
+	applyBlock(PARAMS_SLOT, words, last);
+	paramsValid = true;
+}
+
+function applyEffect(words: float32[], last: float32[]): void {
+	if (fxValid && sameFloats(words, last)) { return; }
+	applyBlock(EFFECT_SLOT, words, last);
+	fxValid = true;
 }
 
 function identityMatrix(effects: Readonly<Span<float32>>, at: int32): boolean {
@@ -1543,11 +1578,11 @@ function applyVertexState(
 	const noEffect: boolean = (!hasFx || identityMatrix(effects, fx)) && addR == 0.0 && addG == 0.0 &&
 		addB == 0.0 && addA == 0.0 && (!hasFx || effects[fx + 23] <= 0.5);
 	const premultiplied: boolean = premultipliedSource(cmd);
-	const scale: float32 = deviceScaleOf(cmd, dpiScale);
+	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const m: Homography2D = commandHomography(cmd, 0);
 	const params: BatchParams = {
 		viewport: vec4f(
-			fbW, fbH, flag(isRT && !originTopLeft), flag(premultiplied && noEffect),
+			fbW, fbH, flag(isRT && !device.originTopLeft), flag(premultiplied && noEffect),
 		),
 		model0: vec4f(m.a, m.b, m.c, m.d),
 		model1: vec4f(m.tx, m.ty, glyphPageViewMode(view), scale),
@@ -1561,11 +1596,7 @@ function applyVertexState(
 		projective: vec4f(m.g, m.h, m.i, 0.0),
 	};
 	writeUniform<BatchParams>(vertexParams, 0, params);
-	if (!paramsValid || !sameFloats(vertexParams, lastVertexParams)) {
-		doorApplyUniformsOf(PARAMS_SLOT, vertexParams[0..BATCH_PARAMS_FLOATS]);
-		copyFloats(lastVertexParams, 0, vertexParams, 0, vertexParams.length as int32);
-		paramsValid = true;
-	}
+	applyParams(vertexParams, lastVertexParams);
 
 	const zero: Vec4f = vec4f(0.0);
 	const effect: BatchEffect = {
@@ -1580,18 +1611,14 @@ function applyVertexState(
 		gradientColor0: hasFx ? vec4At(effects, fx + 32) : zero,
 		gradientColor1: hasFx ? vec4At(effects, fx + 36) : zero,
 		gradientColor2: hasFx ? vec4At(effects, fx + 40) : zero,
-		gammaRatios: vec4At(textGamma[0..4], 0),
-		textParams: vec4f(textContrast, 0.0, 0.0, 0.0),
+		gammaRatios: gammaRatios(),
+		textParams: textParams(),
 		sourceParams: vec4f(flag(premultiplied && !noEffect), 0.0, 0.0, 0.0),
 		gradientStops: hasFx ? rampStopsAt(effects, fx + EFFECT_GRADIENT_STOPS) : NO_RAMP_STOPS,
 		gradientRamp: hasFx ? rampColorsAt(effects, fx + EFFECT_GRADIENT_RAMP) : NO_RAMP_COLORS,
 	};
 	writeUniform<BatchEffect>(vertexFx, 0, effect);
-	if (!fxValid || !sameFloats(vertexFx, lastVertexFx)) {
-		doorApplyUniformsOf(EFFECT_SLOT, vertexFx[0..BATCH_EFFECT_FLOATS]);
-		copyFloats(lastVertexFx, 0, vertexFx, 0, vertexFx.length as int32);
-		fxValid = true;
-	}
+	applyEffect(vertexFx, lastVertexFx);
 	keepDrawn(cmd, view);
 }
 
@@ -1605,25 +1632,23 @@ function drawVertexRun(
 	if (count <= 0) { return; }
 	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
-	applyBindings(
-		srcVertex, 0, srcVertexBase, 0,
-		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], 0, cmd, program, blocks,
-	);
-	if (!scissorApplied) {
-		applyScissor(cmd, scopes, scopeCount, fbW, fbH);
-		scissorApplied = true;
-	}
+	const from: ReplaySources = replay.sources;
+	startBindings(from.vertex, from.vertexBase, 0, 0, 0);
+	applyRunBindings(cmd, program, view, blocks);
+	ensureScissor(cmd, scopes, scopeCount, fbW, fbH);
 	if (!drawsLikeLast(cmd, view, effects)) {
 		applyVertexState(cmd, view, fbW, fbH, scopes, scopeCount, effects, effectCount);
 	}
 	applyShaderBlock(cmd, program, blocks);
 
 	doorDraw(field(cmd, CMD_VERTEX_OFFSET), count, 1);
-	drawCallCount++;
+	frame.draws++;
 	when (voidProfiler) {
 		coverVertexRun(cmd, count, blend, view, fbW, fbH, scopes, scopeCount, cpuVertices);
 	}
 }
+
+function forgetScissor(): void { scissorApplied = false; }
 
 function resetBound(): void {
 	lastPipeline = 0;
@@ -1650,9 +1675,10 @@ function runCommands(
 	let sizeDepth: int32 = 0;
 	const baseTarget: boolean = doorPassState() == TARGET_PASS;
 	when (voidProfiler) {
-		swapchainPass = !baseTarget;
-		if (swapchainPass && fbW > 0.0 && fbH > 0.0) {
-			swapchainPixels = scissorMax(fbW, dpiScale) * scissorMax(fbH, dpiScale);
+		covered.swapchainPass = !baseTarget;
+		if (covered.swapchainPass && fbW > 0.0 && fbH > 0.0) {
+			const scale: float32 = frame.dpiScale;
+			covered.swapchainPixels = scissorMax(fbW, scale) * scissorMax(fbH, scale);
 		}
 	}
 	resetBound();
@@ -1663,11 +1689,10 @@ function runCommands(
 		const scope: int32 = field(cmd, CMD_SCOPE);
 		if (scope != lastScope) {
 			lastScope = scope;
-			scissorApplied = false;
+			forgetScissor();
 		}
 		if (kind == KIND_SCISSOR) {
 			applyScissor(cmd, scopes, scopeCount, fbW, fbH);
-			scissorApplied = true;
 			continue;
 		}
 		if (kind == KIND_BLUR) {
@@ -1687,7 +1712,7 @@ function runCommands(
 			sizeDepth++;
 			fbW = cmd[CMD_ARG0];
 			fbH = cmd[CMD_ARG1];
-			when (voidProfiler) { swapchainPass = false; }
+			when (voidProfiler) { covered.swapchainPass = false; }
 			doorBeginColorPass(
 				commandViewOf(cmd), cmd[CMD_CLEAR_R], cmd[CMD_CLEAR_R + 1], cmd[CMD_CLEAR_R + 2],
 				cmd[CMD_CLEAR_R + 3],
@@ -1702,7 +1727,7 @@ function runCommands(
 				fbW = sizeStack[sizeDepth * 2];
 				fbH = sizeStack[sizeDepth * 2 + 1];
 			}
-			when (voidProfiler) { swapchainPass = sizeDepth == 0 && !baseTarget; }
+			when (voidProfiler) { covered.swapchainPass = sizeDepth == 0 && !baseTarget; }
 			resetBound();
 			continue;
 		}
@@ -1710,7 +1735,7 @@ function runCommands(
 
 		const blend: int32 = field(cmd, CMD_BLEND);
 		let view: uint32 = commandViewOf(cmd);
-		if (view == 0) { view = whiteView; }
+		if (view == 0) { view = device.whiteView; }
 		const rt: boolean = baseTarget || cmd[CMD_RT_MODE] != 0.0;
 		const pipeline: int32 = field(cmd, CMD_PIPELINE);
 		if (pipeline == PIPELINE_SPRITE) {
