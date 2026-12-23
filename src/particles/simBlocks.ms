@@ -305,11 +305,19 @@ export function within(low: float32, high: float32, v: float32): float32 {
 	return saturate((v - low) / (high - low));
 }
 
+// sin to its last bits near 0. A shader's own is held to an absolute error only (Vulkan allows 2^-11), and a
+// particle just born turns by a few millionths, which orbitVelocity divides by as short a time.
+function sineOf(x: float32): float32 {
+	if (x > 1.0 || x < -1.0) { return sin(x); }
+	const q: float32 = x * x;
+	return x * (1.0 - q / 6.0 * (1.0 - q / 20.0 * (1.0 - q / 42.0 * (1.0 - q / 72.0))));
+}
+
 // How far turning `v` about X, then Y, then Z by the angles of `turn` moves it.
 function turnOffset(v: Vec3f, turn: Vec3f): Vec3f {
-	const half: Vec3f = vec3f(sin(turn.x * 0.5), sin(turn.y * 0.5), sin(turn.z * 0.5));
+	const half: Vec3f = vec3f(sineOf(turn.x * 0.5), sineOf(turn.y * 0.5), sineOf(turn.z * 0.5));
 	const cosLess1: Vec3f = vec3f(-2.0 * half.x * half.x, -2.0 * half.y * half.y, -2.0 * half.z * half.z);
-	const sine: Vec3f = vec3f(sin(turn.x), sin(turn.y), sin(turn.z));
+	const sine: Vec3f = vec3f(sineOf(turn.x), sineOf(turn.y), sineOf(turn.z));
 	const x: Vec3f = vec3f(0.0, v.y * cosLess1.x - v.z * sine.x, v.y * sine.x + v.z * cosLess1.x);
 	const a: Vec3f = v + x;
 	const y: Vec3f = x + vec3f(a.x * cosLess1.y + a.z * sine.y, 0.0, a.z * cosLess1.y - a.x * sine.y);
