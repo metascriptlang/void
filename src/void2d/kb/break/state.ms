@@ -11,11 +11,6 @@ export const BREAK_STATE_FLAG_SAW_R_AFTER_L: uint32 = 8;
 export const BREAK_STATE_FLAG_SAW_AL_AFTER_LR: uint32 = 0x10;
 export const BREAK_STATE_FLAG_LAST_WAS_BRACKET: uint32 = 0x20;
 
-export const FLUSH_SCRIPT: uint32 = 1;
-export const FLUSH_DIRECTION_2: uint32 = 2;
-export const FLUSH_DIRECTION_1: uint32 = 4;
-export const FLUSH_DIRECTION_PARAGRAPH: uint32 = 8;
-
 const BREAK_CAPACITY: uint32 = 8;
 export const BRACKET_CAPACITY: uint32 = 64;
 
@@ -78,16 +73,20 @@ export struct KbBreakState {
 }
 
 export struct Pending {
+	endOfText: boolean;
+	startOfText: boolean;
+	flags: uint32;
 	flagState: uint32;
-	flushFlags: uint32;
+	flushScript: boolean;
+	flushDirections: boolean;
 	hardLineBreak: boolean;
 	scriptCount: uint32;
+	bidirectionalClass: uint8;
+	bidirectional1: uint8;
 	positionOffset2: int32;
 	positionOffset3: int32;
 	lineBreak2PositionOffset: int32;
 	lineBreak3PositionOffset: int32;
-	endOfText: boolean;
-	startOfText: boolean;
 }
 
 export function wrapInt16(value: int32): int32 {
@@ -106,75 +105,65 @@ export function graphemeFlags(position: uint32): uint32 {
 	return KB_BREAK_FLAG_GRAPHEME << (8 * position);
 }
 
-export function doBreak(
+function rescriptBrackets(
 	this ref state: KbBreakState,
-	position: int32,
-	flags: uint32,
-	direction: uint32,
-	paragraphDirection: uint32,
-	script: uint32,
+	breakPosition: uint32,
+	script: uint8,
 ): void {
-	const breakPosition: uint32 = state.currentPosition + (position as uint32);
-	if (flags == 0 || breakPosition > state.currentPosition) {
-		return;
-	}
-	let found: KbBreak = {
-		position: int32Of(breakPosition),
-		flags: flags,
-		direction: direction,
-		paragraphDirection: paragraphDirection,
-		script: script,
-	};
-	if ((flags & KB_BREAK_FLAG_SCRIPT) != 0 && state.lastScriptBreakScript != 0) {
-		const lastPosition = state.lastScriptBreakPosition;
-		const lastScript = state.lastScriptBreakScript;
-		let index = state.bracketCount as int32;
-		while (index != 0) {
-			if (state.brackets[index - 1].position >= breakPosition) {
-				state.brackets[index - 1].script = script as uint8;
-			} else if (state.brackets[index - 1].position >= lastPosition) {
-				state.brackets[index - 1].script = lastScript;
-			} else {
-				break;
-			}
-			index--;
+	const lastPosition = state.lastScriptBreakPosition;
+	const lastScript = state.lastScriptBreakScript;
+	for (let index = (state.bracketCount as int32) - 1; index >= 0; index--) {
+		if (state.brackets[index].position >= breakPosition) {
+			state.brackets[index].script = script;
+		} else if (state.brackets[index].position >= lastPosition) {
+			state.brackets[index].script = lastScript;
+		} else {
+			break;
 		}
-		state.lastScriptBreakPosition = breakPosition;
-		state.lastScriptBreakScript = script as uint8;
 	}
-	if (
-		(flags & KB_BREAK_FLAG_DIRECTION) != 0 &&
-		state.lastDirectionBreakDirection != 0
-	) {
-		const lastPosition = state.lastDirectionBreakPosition;
-		const lastDirection = state.lastDirectionBreakDirection;
-		let index = state.bracketCount as int32;
-		while (index != 0) {
-			if (state.brackets[index - 1].position >= breakPosition) {
-				state.brackets[index - 1].direction = direction as uint8;
-			} else if (state.brackets[index - 1].position >= lastPosition) {
-				state.brackets[index - 1].direction = lastDirection;
-			} else {
-				break;
-			}
-			index--;
+	state.lastScriptBreakPosition = breakPosition;
+	state.lastScriptBreakScript = script;
+}
+
+function redirectBrackets(
+	this ref state: KbBreakState,
+	breakPosition: uint32,
+	direction: uint8,
+): void {
+	const lastPosition = state.lastDirectionBreakPosition;
+	const lastDirection = state.lastDirectionBreakDirection;
+	for (let index = (state.bracketCount as int32) - 1; index >= 0; index--) {
+		if (state.brackets[index].position >= breakPosition) {
+			state.brackets[index].direction = direction;
+		} else if (state.brackets[index].position >= lastPosition) {
+			state.brackets[index].direction = lastDirection;
+		} else {
+			break;
 		}
-		state.lastDirectionBreakPosition = breakPosition;
-		state.lastDirectionBreakDirection = direction as uint8;
 	}
+	state.lastDirectionBreakPosition = breakPosition;
+	state.lastDirectionBreakDirection = direction;
+}
+
+function mergeBreak(this ref into: KbBreak, found: KbBreak): void {
+	into.flags |= found.flags;
+	if ((found.flags & KB_BREAK_FLAG_DIRECTION) != 0) {
+		into.direction = found.direction;
+	}
+	if ((found.flags & KB_BREAK_FLAG_PARAGRAPH_DIRECTION) != 0) {
+		into.paragraphDirection = found.paragraphDirection;
+	}
+	if ((found.flags & KB_BREAK_FLAG_SCRIPT) != 0) {
+		into.script = found.script;
+	}
+}
+
+function insertBreak(this ref state: KbBreakState, inserted: KbBreak): void {
+	let found = inserted;
 	let matched = false;
 	for (let i: int32 = 0; i < (state.breakCount as int32); i++) {
 		if (state.breaks[i].position == found.position) {
-			state.breaks[i].flags |= found.flags;
-			if ((found.flags & KB_BREAK_FLAG_DIRECTION) != 0) {
-				state.breaks[i].direction = found.direction;
-			}
-			if ((found.flags & KB_BREAK_FLAG_PARAGRAPH_DIRECTION) != 0) {
-				state.breaks[i].paragraphDirection = found.paragraphDirection;
-			}
-			if ((found.flags & KB_BREAK_FLAG_SCRIPT) != 0) {
-				state.breaks[i].script = found.script;
-			}
+			state.breaks[i].mergeBreak(found);
 			matched = true;
 			break;
 		} else if (state.breaks[i].position < found.position) {
@@ -198,4 +187,31 @@ export function doBreak(
 	if (!matched) {
 		state.breakCount += 1;
 	}
+}
+
+export function doBreak(
+	this ref state: KbBreakState,
+	position: int32,
+	flags: uint32,
+	direction: uint32,
+	paragraphDirection: uint32,
+	script: uint32,
+): void {
+	const breakPosition: uint32 = state.currentPosition + (position as uint32);
+	if (flags == 0 || breakPosition > state.currentPosition) {
+		return;
+	}
+	if ((flags & KB_BREAK_FLAG_SCRIPT) != 0 && state.lastScriptBreakScript != 0) {
+		state.rescriptBrackets(breakPosition, script as uint8);
+	}
+	if ((flags & KB_BREAK_FLAG_DIRECTION) != 0 && state.lastDirectionBreakDirection != 0) {
+		state.redirectBrackets(breakPosition, direction as uint8);
+	}
+	state.insertBreak({
+		position: int32Of(breakPosition),
+		flags,
+		direction,
+		paragraphDirection,
+		script,
+	});
 }

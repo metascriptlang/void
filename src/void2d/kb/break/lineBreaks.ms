@@ -9,7 +9,6 @@ import {
 	KB_LINE_BREAK_CLASS_CLEA,
 	KB_LINE_BREAK_CLASS_CLNEA,
 	KB_LINE_BREAK_CLASS_CM,
-	KB_LINE_BREAK_CLASS_COUNT,
 	KB_LINE_BREAK_CLASS_CPEA,
 	KB_LINE_BREAK_CLASS_CPNEA,
 	KB_LINE_BREAK_CLASS_CR,
@@ -48,10 +47,6 @@ import {
 } from "../breakTables";
 import { KB_BREAK_FLAG_LINE_HARD, KB_BREAK_FLAG_LINE_SOFT } from "../shapeTables";
 import {
-	FLUSH_SCRIPT,
-	FLUSH_DIRECTION_2,
-	FLUSH_DIRECTION_1,
-	FLUSH_DIRECTION_PARAGRAPH,
 	KbBreakState,
 	Pending,
 	wrapInt16,
@@ -60,6 +55,7 @@ import {
 } from "./state";
 
 const KB_JAPANESE_LINE_BREAK_STYLE_STRICT: uint8 = 0;
+export const KB_JAPANESE_LINE_BREAK_STYLE_NORMAL: uint8 = 1;
 
 const KB_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK: uint32 = 1;
 
@@ -89,152 +85,126 @@ function doLineBreak(
 	state.doBreak(position, lineBreakFlags(effective), 0, 0, 0);
 }
 
-export function lineBreakStage(
-	this ref state: KbBreakState,
+function marksStandAloneAfter(lastLineBreakClass: uint8): boolean {
+	return match (lastLineBreakClass) {
+		KB_LINE_BREAK_CLASS_SOT |
+			KB_LINE_BREAK_CLASS_BK |
+			KB_LINE_BREAK_CLASS_CR |
+			KB_LINE_BREAK_CLASS_LF |
+			KB_LINE_BREAK_CLASS_NL |
+			KB_LINE_BREAK_CLASS_SP |
+			KB_LINE_BREAK_CLASS_ZW => true,
+		_ => false,
+	};
+}
+
+function resolveLineBreakClass(this state: KbBreakState, lineBreakClass: uint8): uint8 {
+	return match (lineBreakClass) {
+		KB_LINE_BREAK_CLASS_CM | KB_LINE_BREAK_CLASS_ZWJ => KB_LINE_BREAK_CLASS_ALNEA,
+		KB_LINE_BREAK_CLASS_CJ =>
+			state.japaneseLineBreakStyle == KB_JAPANESE_LINE_BREAK_STYLE_STRICT
+				? KB_LINE_BREAK_CLASS_NSEA
+				: KB_LINE_BREAK_CLASS_IDEA,
+		_ => lineBreakClass,
+	};
+}
+
+function absorbIntoLast(this ref state: KbBreakState, pending: Pending): void {
+	state.lineBreak2PositionOffset = wrapInt16(
+		state.lineBreak2PositionOffset + pending.positionOffset2,
+	);
+	state.lineBreak3PositionOffset = wrapInt16(
+		state.lineBreak3PositionOffset +
+			wrapInt16(pending.positionOffset3 - pending.positionOffset2),
+	);
+}
+
+function kbLineRules1(
+	ref rules: KbLineRules,
 	ref pending: Pending,
-	lineBreakClassIn: uint8,
-	lastLineBreakClass: uint8,
+	lineBreakClass: uint8,
 ): void {
-	let lineBreakClass = lineBreakClassIn;
-	let lineBreaks: uint64 = state.lineBreaks << 16;
-	let lineUnbreaks: uint64 = state.lineUnbreaks << 16;
-	let lineUnbreaksAsync: uint64 = state.lineUnbreaksAsync << 16;
-	let history = state.lineBreakHistory;
-	if (pending.startOfText) {
-		history = KB_LINE_BREAK_CLASS_SOT as uint32;
-	}
-	let absorb = false;
-	if (pending.endOfText) {
-		lineBreakClass = KB_LINE_BREAK_CLASS_ONEA;
-	} else if (lineBreakClass > KB_LINE_BREAK_CLASS_COUNT) {
-		match (lineBreakClass) {
-			KB_LINE_BREAK_CLASS_CM | KB_LINE_BREAK_CLASS_ZWJ => {
-				if (lineBreakClass == KB_LINE_BREAK_CLASS_ZWJ) {
-					lineUnbreaksAsync |= kbLineRequired(3, 0);
-				}
-				match (lastLineBreakClass) {
-					KB_LINE_BREAK_CLASS_SOT | KB_LINE_BREAK_CLASS_BK | KB_LINE_BREAK_CLASS_CR | KB_LINE_BREAK_CLASS_LF | KB_LINE_BREAK_CLASS_NL | KB_LINE_BREAK_CLASS_SP | KB_LINE_BREAK_CLASS_ZW => {
-						lineBreakClass = KB_LINE_BREAK_CLASS_ALNEA;
-					},
-					_ => {
-						absorb = true;
-					},
-				};
-			},
-			KB_LINE_BREAK_CLASS_CJ => {
-				lineBreakClass =
-					state.japaneseLineBreakStyle == KB_JAPANESE_LINE_BREAK_STYLE_STRICT
-						? KB_LINE_BREAK_CLASS_NSEA
-						: KB_LINE_BREAK_CLASS_IDEA;
-			},
-			_ => {
-			},
-		};
-	}
-	if (
-		!absorb &&
-		lastLineBreakClass == lineBreakClass &&
-		lineBreakClass == KB_LINE_BREAK_CLASS_SP
-	) {
-		absorb = true;
-	}
-	if (absorb) {
-		state.lineBreak2PositionOffset = wrapInt16(
-			state.lineBreak2PositionOffset + pending.positionOffset2,
-		);
-		state.lineBreak3PositionOffset = wrapInt16(
-			state.lineBreak3PositionOffset +
-				wrapInt16(pending.positionOffset3 - pending.positionOffset2),
-		);
-		state.lineUnbreaksAsync = lineUnbreaksAsync;
-		return;
-	}
-	history = (history << 8) | (lineBreakClass as uint32);
-	if (
-		pending.endOfText &&
-		(state.configFlags &
-			KB_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK) !=
-			0
-	) {
-		lineBreaks |= kbLineRequired(5, 1);
-		if ((history & 0xFF00) == (KB_LINE_BREAK_CLASS_QUPF as uint32) << 8) {
-			lineUnbreaks |= kbLineRequired(3, 2);
-		}
-	}
-	lineBreaks |= kbLineAllowed(0, 0);
-	lineBreaks |= kbLineAllowed(0, 1);
+	rules.breaks |= kbLineAllowed(0, 0);
+	rules.breaks |= kbLineAllowed(0, 1);
 	match (lineBreakClass) {
-		KB_LINE_BREAK_CLASS_BK | KB_LINE_BREAK_CLASS_CR | KB_LINE_BREAK_CLASS_LF | KB_LINE_BREAK_CLASS_NL => {
-			lineUnbreaks |= kbLineRequired(4, 1);
-			pending.flushFlags |=
-				FLUSH_SCRIPT |
-				FLUSH_DIRECTION_2 |
-				FLUSH_DIRECTION_1 |
-				FLUSH_DIRECTION_PARAGRAPH;
+		KB_LINE_BREAK_CLASS_BK |
+			KB_LINE_BREAK_CLASS_CR |
+			KB_LINE_BREAK_CLASS_LF |
+			KB_LINE_BREAK_CLASS_NL => {
+			rules.unbreaks |= kbLineRequired(4, 1);
+			pending.flushScript = true;
+			pending.flushDirections = true;
 			pending.scriptCount = 0;
 			pending.hardLineBreak = true;
-			lineBreaks |= kbLineRequired(5, 0);
+			rules.breaks |= kbLineRequired(5, 0);
 		},
 		KB_LINE_BREAK_CLASS_ZW => {
-			lineBreaks |= kbLineAllowed(4, 0);
-			lineUnbreaks |= kbLineRequired(4, 1);
+			rules.breaks |= kbLineAllowed(4, 0);
+			rules.unbreaks |= kbLineRequired(4, 1);
 		},
 		KB_LINE_BREAK_CLASS_BB => {
-			lineUnbreaks |= kbLineRequired(0, 0);
+			rules.unbreaks |= kbLineRequired(0, 0);
 		},
-		KB_LINE_BREAK_CLASS_GLEA | KB_LINE_BREAK_CLASS_GLNEA | KB_LINE_BREAK_CLASS_OPEA | KB_LINE_BREAK_CLASS_OPNEA => {
-			lineUnbreaks |= kbLineRequired(3, 0);
+		KB_LINE_BREAK_CLASS_GLEA |
+			KB_LINE_BREAK_CLASS_GLNEA |
+			KB_LINE_BREAK_CLASS_OPEA |
+			KB_LINE_BREAK_CLASS_OPNEA => {
+			rules.unbreaks |= kbLineRequired(3, 0);
 		},
 		KB_LINE_BREAK_CLASS_WJ => {
-			lineUnbreaks |= kbLineRequired(3, 0);
-			lineUnbreaks |= kbLineRequired(3, 1);
+			rules.unbreaks |= kbLineRequired(3, 0);
+			rules.unbreaks |= kbLineRequired(3, 1);
 		},
-		KB_LINE_BREAK_CLASS_CLEA | KB_LINE_BREAK_CLASS_CLNEA | KB_LINE_BREAK_CLASS_CPEA | KB_LINE_BREAK_CLASS_CPNEA | KB_LINE_BREAK_CLASS_EXEA | KB_LINE_BREAK_CLASS_EXNEA | KB_LINE_BREAK_CLASS_SY => {
-			lineUnbreaks |= kbLineRequired(3, 1);
+		KB_LINE_BREAK_CLASS_CLEA |
+			KB_LINE_BREAK_CLASS_CLNEA |
+			KB_LINE_BREAK_CLASS_CPEA |
+			KB_LINE_BREAK_CLASS_CPNEA |
+			KB_LINE_BREAK_CLASS_EXEA |
+			KB_LINE_BREAK_CLASS_EXNEA |
+			KB_LINE_BREAK_CLASS_SY => {
+			rules.unbreaks |= kbLineRequired(3, 1);
 		},
 		KB_LINE_BREAK_CLASS_IS => {
-			lineUnbreaks |= kbLineRequired(2, 1);
+			rules.unbreaks |= kbLineRequired(2, 1);
 		},
 		KB_LINE_BREAK_CLASS_SP => {
-			lineUnbreaks |= kbLineRequired(4, 1);
-			lineBreaks |= kbLineAllowed(2, 0);
+			rules.unbreaks |= kbLineRequired(4, 1);
+			rules.breaks |= kbLineAllowed(2, 0);
 		},
 		KB_LINE_BREAK_CLASS_QU => {
-			lineUnbreaks |= kbLineRequired(1, 1);
-			lineUnbreaks |= kbLineRequired(1, 0);
+			rules.unbreaks |= kbLineRequired(1, 1);
+			rules.unbreaks |= kbLineRequired(1, 0);
 		},
 		KB_LINE_BREAK_CLASS_QUPI => {
-			lineUnbreaks |= kbLineRequired(1, 0);
+			rules.unbreaks |= kbLineRequired(1, 0);
 		},
 		KB_LINE_BREAK_CLASS_QUPF => {
-			lineUnbreaks |= kbLineRequired(1, 1);
+			rules.unbreaks |= kbLineRequired(1, 1);
 		},
 		KB_LINE_BREAK_CLASS_CB => {
-			lineBreaks |= kbLineAllowed(1, 0);
-			lineBreaks |= kbLineAllowed(1, 1);
+			rules.breaks |= kbLineAllowed(1, 0);
+			rules.breaks |= kbLineAllowed(1, 1);
 		},
-		KB_LINE_BREAK_CLASS_BANEA | KB_LINE_BREAK_CLASS_BAEA | KB_LINE_BREAK_CLASS_HYPHEN | KB_LINE_BREAK_CLASS_HY | KB_LINE_BREAK_CLASS_NSNEA | KB_LINE_BREAK_CLASS_NSEA | KB_LINE_BREAK_CLASS_INNEA | KB_LINE_BREAK_CLASS_INEA => {
-			lineUnbreaks |= kbLineRequired(0, 1);
+		KB_LINE_BREAK_CLASS_BANEA |
+			KB_LINE_BREAK_CLASS_BAEA |
+			KB_LINE_BREAK_CLASS_HYPHEN |
+			KB_LINE_BREAK_CLASS_HY |
+			KB_LINE_BREAK_CLASS_NSNEA |
+			KB_LINE_BREAK_CLASS_NSEA |
+			KB_LINE_BREAK_CLASS_INNEA |
+			KB_LINE_BREAK_CLASS_INEA => {
+			rules.unbreaks |= kbLineRequired(0, 1);
 		},
 		_ => {
 		},
 	};
-	let rules: KbLineRules = {
-		breaks: lineBreaks,
-		unbreaks: lineUnbreaks,
-		history: history,
-	};
-	kbLineRules2(rules);
-	kbLineRules3(rules);
-	kbLineRules4(rules);
-	lineBreaks = rules.breaks;
-	lineUnbreaks = rules.unbreaks;
-	history = rules.history;
-	if (pending.startOfText) {
-		lineUnbreaks |= kbLineRequired(5, 1);
-		pending.flagState |= graphemeFlags(1);
-	}
-	const effective: uint64 = lineBreaks & ~(lineUnbreaks | lineUnbreaksAsync);
+}
+
+function flushLineBreaks(
+	this ref state: KbBreakState,
+	ref pending: Pending,
+	effective: uint64,
+): void {
 	state.doLineBreak(
 		pending.positionOffset3 + pending.lineBreak3PositionOffset,
 		effective >> 48,
@@ -246,11 +216,61 @@ export function lineBreakStage(
 		);
 		pending.flagState |= lineBreakFlags(effective >> 16) << 8;
 	}
-	state.lineBreaks = lineBreaks;
-	state.lineUnbreaks = lineUnbreaks;
+}
+
+export function lineBreakStage(
+	this ref state: KbBreakState,
+	ref pending: Pending,
+	codepointClass: uint8,
+	lastLineBreakClass: uint8,
+): void {
+	const rawClass = pending.endOfText ? KB_LINE_BREAK_CLASS_ONEA : codepointClass;
+	const isMark = rawClass == KB_LINE_BREAK_CLASS_CM || rawClass == KB_LINE_BREAK_CLASS_ZWJ;
+
+	state.lineUnbreaksAsync = state.lineUnbreaksAsync << 16;
+	if (rawClass == KB_LINE_BREAK_CLASS_ZWJ) {
+		state.lineUnbreaksAsync |= kbLineRequired(3, 0);
+	}
+	if (
+		(isMark && !marksStandAloneAfter(lastLineBreakClass)) ||
+		(rawClass == KB_LINE_BREAK_CLASS_SP && lastLineBreakClass == KB_LINE_BREAK_CLASS_SP)
+	) {
+		state.absorbIntoLast(pending);
+		return;
+	}
+
+	const lineBreakClass = state.resolveLineBreakClass(rawClass);
+	const lastHistory = pending.startOfText
+		? (KB_LINE_BREAK_CLASS_SOT as uint32)
+		: state.lineBreakHistory;
+	let rules: KbLineRules = {
+		breaks: state.lineBreaks << 16,
+		unbreaks: state.lineUnbreaks << 16,
+		history: (lastHistory << 8) | (lineBreakClass as uint32),
+	};
+	if (
+		pending.endOfText &&
+		(state.configFlags & KB_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK) != 0
+	) {
+		rules.breaks |= kbLineRequired(5, 1);
+		if ((rules.history & 0xFF00) == (KB_LINE_BREAK_CLASS_QUPF as uint32) << 8) {
+			rules.unbreaks |= kbLineRequired(3, 2);
+		}
+	}
+	kbLineRules1(rules, pending, lineBreakClass);
+	kbLineRules2(rules);
+	kbLineRules3(rules);
+	kbLineRules4(rules);
+	if (pending.startOfText) {
+		rules.unbreaks |= kbLineRequired(5, 1);
+		pending.flagState |= graphemeFlags(1);
+	}
+
+	state.flushLineBreaks(pending, rules.breaks & ~(rules.unbreaks | state.lineUnbreaksAsync));
+	state.lineBreaks = rules.breaks;
+	state.lineUnbreaks = rules.unbreaks;
+	state.lineBreakHistory = rules.history;
 	state.lineBreak2PositionOffset = 0;
 	state.lineBreak3PositionOffset = pending.lineBreak2PositionOffset;
 	state.lastLineBreakClass = lineBreakClass;
-	state.lineBreakHistory = history;
-	state.lineUnbreaksAsync = lineUnbreaksAsync;
 }
