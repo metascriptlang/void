@@ -507,7 +507,7 @@ function evictForRoom(
 	return Result.err(AtlasError.Full);
 }
 
-export function acquire(this atlas: GlyphAtlas, key: GlyphKey): Result<int32, AtlasError> {
+export function acquire(this atlas: GlyphAtlas, key: Borrow<GlyphKey>): Result<int32, AtlasError> {
 	if (key.kind != PageKind.Coverage) { return Result.err(AtlasError.KindNotBuilt); }
 	if (key.variant < 0 || key.variant >= SUBPIXEL_VARIANTS) {
 		return Result.err(AtlasError.VariantOutOfRange);
