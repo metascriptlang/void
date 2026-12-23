@@ -26,11 +26,12 @@ const VERTEX: DoorAttribute[3] = [
 
 // The corner, then the instance lanes scripts/instanceLayout.ms generates: formats and locations.
 function instanced(
+	corner: GPUVertexFormat,
 	formats: Readonly<Span<GPUVertexFormat>>,
 	locations: Readonly<Span<int32>>,
 ): DoorAttribute[] {
 	const attributes: DoorAttribute[] = [
-		{ location: INSTANCE_CORNER_LOCATION, format: "float32x2", buffer: 0 },
+		{ location: INSTANCE_CORNER_LOCATION, format: corner, buffer: 0 },
 	];
 	for (let i = 0; i < formats.length; i++) {
 		attributes.push({ location: locations[i], format: formats[i], buffer: 1 });
@@ -39,23 +40,17 @@ function instanced(
 }
 
 export function spriteAttributes(): DoorAttribute[] {
-	return instanced(SPRITE_FORMATS, SPRITE_LOCATIONS);
+	return instanced("float32x2", SPRITE_FORMATS, SPRITE_LOCATIONS);
 }
 
 // spriteMulti's slot stream owns vertex buffer 0, so the sprite lanes keep buffer 1 and the corner
 // comes from the vertex index (shader2d.ms SPRITE_CORNERS).
 export function spriteMultiAttributes(): DoorAttribute[] {
-	const attributes: DoorAttribute[] = [
-		{ location: INSTANCE_CORNER_LOCATION, format: "float32", buffer: 0 },
-	];
-	for (let i = 0; i < SPRITE_FORMATS.length; i++) {
-		attributes.push({ location: SPRITE_LOCATIONS[i], format: SPRITE_FORMATS[i], buffer: 1 });
-	}
-	return attributes;
+	return instanced("float32", SPRITE_FORMATS, SPRITE_LOCATIONS);
 }
 
 export function uiAttributes(): DoorAttribute[] {
-	return instanced(UI_FORMATS, UI_LOCATIONS);
+	return instanced("float32x2", UI_FORMATS, UI_LOCATIONS);
 }
 
 const BLUR: DoorAttribute[2] = [
