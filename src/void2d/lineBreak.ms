@@ -219,6 +219,27 @@ function aksaraBreak(units: Readonly<Span<Unit>>, j: int32, count: int32): boole
 	return true;
 }
 
+function koreanBreak(a: LineClass, b: LineClass): boolean {
+	const hangul: boolean = b == LineClass.JV || b == LineClass.H2 || b == LineClass.H3;
+	if (a == LineClass.JL && (b == LineClass.JL || hangul)) { return false; }
+	const vowel: boolean = a == LineClass.JV || a == LineClass.H2;
+	if (vowel && (b == LineClass.JV || b == LineClass.JT)) { return false; }
+	if ((a == LineClass.JT || a == LineClass.H3) && b == LineClass.JT) { return false; }
+	if (isKorean(a) && b == LineClass.PO) { return false; }
+	if (a == LineClass.PR && isKorean(b)) { return false; }
+	return true;
+}
+
+function regionalBreak(units: Readonly<Span<Unit>>, j: int32): boolean {
+	let run: int32 = 0;
+	let at: int32 = j - 1;
+	while (at >= 0 && classAt(units, at) == LineClass.RI) {
+		run = run + 1;
+		at = at - 1;
+	}
+	return run % 2 == 0;
+}
+
 // UAX #14 LB11-LB31 between units j - 1 and j, in the order the standard applies them.
 function unitBreak(units: Readonly<Span<Unit>>, j: int32, count: int32): boolean {
 	const a: LineClass = classAt(units, j - 1);
@@ -270,13 +291,7 @@ function unitBreak(units: Readonly<Span<Unit>>, j: int32, count: int32): boolean
 	if (affix && isAlphabetic(b)) { return false; }
 	if (isAlphabetic(a) && (b == LineClass.PR || b == LineClass.PO)) { return false; }
 	if (!numericBreak(units, j, count)) { return false; }
-	const hangul: boolean = b == LineClass.JV || b == LineClass.H2 || b == LineClass.H3;
-	if (a == LineClass.JL && (b == LineClass.JL || hangul)) { return false; }
-	const vowel: boolean = a == LineClass.JV || a == LineClass.H2;
-	if (vowel && (b == LineClass.JV || b == LineClass.JT)) { return false; }
-	if ((a == LineClass.JT || a == LineClass.H3) && b == LineClass.JT) { return false; }
-	if (isKorean(a) && b == LineClass.PO) { return false; }
-	if (a == LineClass.PR && isKorean(b)) { return false; }
+	if (!koreanBreak(a, b)) { return false; }
 	if (isAlphabetic(a) && isAlphabetic(b)) { return false; }
 	if (!aksaraBreak(units, j, count)) { return false; }
 	if (a == LineClass.IS && isAlphabetic(b)) { return false; }
@@ -284,15 +299,7 @@ function unitBreak(units: Readonly<Span<Unit>>, j: int32, count: int32): boolean
 	if (word && b == LineClass.OP && !eastAsianAt(units, j)) { return false; }
 	const closedWord: boolean = isAlphabetic(b) || b == LineClass.NU;
 	if (a == LineClass.CP && !eastAsianAt(units, j - 1) && closedWord) { return false; }
-	if (a == LineClass.RI && b == LineClass.RI) {
-		let run: int32 = 0;
-		let at: int32 = j - 1;
-		while (at >= 0 && classAt(units, at) == LineClass.RI) {
-			run = run + 1;
-			at = at - 1;
-		}
-		return run % 2 == 0;
-	}
+	if (a == LineClass.RI && b == LineClass.RI) { return regionalBreak(units, j); }
 	const emojiBase: boolean = a == LineClass.EB || units[j - 1].property.unassignedPictograph;
 	if (b == LineClass.EM && emojiBase) { return false; }
 	return true;
