@@ -279,13 +279,20 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 		stop("requestDevice opens its own ID3D12Device; NativeEnvironment.device and .context stay null");
 	}
 	if (device != 0) { stop("requestDevice while a D3D12 device is open; destroy that device first"); }
-	let opened: uint64 = 0;
+	openDevice(environment.warp, environment.debug);
+	holdSamples(environment.sampleCount);
+	openSignatures();
+	deviceName = adapterDescription();
+	return { id: 1, queue: { id: 1 } };
+}
+
+function openDevice(warp: boolean, debug: boolean): void {
+	let made: uint64 = 0;
 	let chosen: uint64 = 0;
-	commanded(dx12DeviceCreate(environment.warp ? 1 : 0, environment.debug ? 1 : 0, opened, chosen));
-	device = opened;
+	commanded(dx12DeviceCreate(warp ? 1 : 0, debug ? 1 : 0, made, chosen));
+	device = made;
 	adapter = chosen;
 	removed = false;
-	setupSamples = environment.sampleCount == 0 ? 1 : environment.sampleCount;
 	let direct: uint64 = 0;
 	commanded(dx12QueueCreate(device, direct));
 	queue = direct;
@@ -296,10 +303,18 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	const heaps = descriptor.openDescriptors(device);
 	if (!heaps.ok) { stopOnFrame("requestDevice", heaps.error); }
 	d = heaps.value;
+}
+
+function openSignatures(): void {
 	drawIndexedSignature = commandSignature(ARGUMENT_DRAW_INDEXED, GPU_DRAW_INDEXED_INDIRECT_STRIDE as uint32);
 	dispatchSignature = commandSignature(ARGUMENT_DISPATCH, DISPATCH_INDIRECT_STRIDE);
-	deviceName = adapterDescription();
-	return { id: 1, queue: { id: 1 } };
+}
+
+function closeSignatures(): void {
+	dx12Release(drawIndexedSignature);
+	dx12Release(dispatchSignature);
+	drawIndexedSignature = 0;
+	dispatchSignature = 0;
 }
 
 function commandSignature(argument: int32, stride: uint32): uint64 {
@@ -344,10 +359,10 @@ export function openSurface(window: uint64, composition: boolean, width: int32, 
 	}
 	let tearing: int32 = 0;
 	if (presentMode == surface.PRESENT_MODE_IMMEDIATE) { commanded(dx12TearingSupported(adapter, tearing)); }
-	const opened = surface.openSwapchain(r.tracker, adapter, queue, window, composition, width, height, format, surface.planPresent(presentMode, tearing != 0));
-	if (!opened.ok) { stopOnFrame("openSurface", opened.error); }
+	const made = surface.openSwapchain(r.tracker, adapter, queue, window, composition, width, height, format, surface.planPresent(presentMode, tearing != 0));
+	if (!made.ok) { stopOnFrame("openSurface", made.error); }
 	surfaceCount += 1;
-	let chain = opened.value;
+	let chain = made.value;
 	chain.id = surfaceCount;
 	ran("openSurface", targetBuffers(chain));
 	surfaces.push(chain);
@@ -500,26 +515,33 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 export function shutdown(): void {
 	deviceName = "";
 	if (surfaces.length > 0) { stop(`destroy while d3d12 surface ${surfaces[0].id} is open; close every surface first`); }
+	dropSwapchain();
+	drained("destroy");
+	closeStores();
+	dropPipelines();
+	dropQuerySets();
+	closeSignatures();
+	dropEncoder();
+	releaseDevice();
+}
+
+function holdSamples(count: int32): void { setupSamples = count == 0 ? 1 : count; }
+
+function dropSwapchain(): void {
 	canvasMsaa = resources.NO_TEXTURE;
 	swapchainColor = 0;
 	swapchainDepth = 0;
-	drained("destroy");
+}
+
+function closeStores(): void {
 	const closed = closeFrames(ring, device);
 	ring = closedFrames();
 	if (!closed.ok && !(removed && closed.error == NativeError.DeviceRemoved)) { stopOnFrame("destroy", closed.error); }
 	resources.closeResources(r);
 	descriptor.closeDescriptors(d);
-	for (const layout of layouts) { dx12Release(layout.signature); }
-	layouts = [descriptor.NO_LAYOUT];
-	for (const native of pipelines) { dx12Release(native.state); }
-	pipelines = [pipeline.NO_PIPELINE];
-	shaders = [pipeline.NO_SHADER];
-	querySets = [NO_QUERY_SET];
-	dx12Release(drawIndexedSignature);
-	dx12Release(dispatchSignature);
-	drawIndexedSignature = 0;
-	dispatchSignature = 0;
-	encoding = false;
+}
+
+function releaseDevice(): void {
 	dx12Release(queue);
 	dx12Release(device);
 	dx12Release(adapter);
@@ -527,6 +549,18 @@ export function shutdown(): void {
 	device = 0;
 	adapter = 0;
 }
+
+function dropPipelines(): void {
+	for (const layout of layouts) { dx12Release(layout.signature); }
+	layouts = [descriptor.NO_LAYOUT];
+	for (const native of pipelines) { dx12Release(native.state); }
+	pipelines = [pipeline.NO_PIPELINE];
+	shaders = [pipeline.NO_SHADER];
+}
+
+function dropQuerySets(): void { querySets = [NO_QUERY_SET]; }
+
+function dropEncoder(): void { encoding = false; }
 
 export function adapterInfo(): GPUAdapterInfo {
 	return {
@@ -572,8 +606,10 @@ function drained(call: string): void {
 	const settled = drainSubmits();
 	if (settled.ok) { return; }
 	if (settled.error != NativeError.DeviceRemoved) { stopOnFrame(call, settled.error); }
-	removed = true;
+	noteRemoved();
 }
+
+function noteRemoved(): void { removed = true; }
 
 function submitted(call: string): void {
 	if (swapchainColor != 0 && r.textures[slotOf(swapchainColor)].tracked != resources.NO_TRACKING) {
@@ -583,7 +619,7 @@ function submitted(call: string): void {
 	const serial = submitFrame(ring, r.tracker);
 	if (!serial.ok) {
 		if (serial.error != NativeError.DeviceRemoved || ring.submitted == before) { stopOnFrame(call, serial.error); }
-		removed = true;
+		noteRemoved();
 	}
 	resources.resetUploads(r, ring.slot());
 	descriptor.beginFrame(d, ring);
@@ -777,7 +813,7 @@ export function submit(commandBuffer: GPUCommandBuffer): void {
 }
 
 export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
-	pass = openPass(passDescriptor.label != null, passDescriptor.timestampWrites);
+	openPass(passDescriptor.label != null, passDescriptor.timestampWrites);
 	let targets: uint64[GPU_MAX_COLOR_ATTACHMENTS] = [0];
 	let targetCount: int32 = 0;
 	for (let i: int32 = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
@@ -928,9 +964,9 @@ export function endPass(): void {
 	closePass();
 }
 
-function openPass(labeled: boolean, writes: GPUPassTimestampWrites): PassState {
+function openPass(labeled: boolean, writes: GPUPassTimestampWrites): void {
 	if (writes.querySet.id != 0 && writes.beginningOfPassWriteIndex >= 0) { writeTimestamp(writes.querySet.id, writes.beginningOfPassWriteIndex); }
-	return { labeled: labeled, timestampSet: writes.querySet.id, timestampEnd: writes.endOfPassWriteIndex };
+	pass = { labeled: labeled, timestampSet: writes.querySet.id, timestampEnd: writes.endOfPassWriteIndex };
 }
 
 function closePass(): void {
@@ -1084,7 +1120,7 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 }
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
-	pass = openPass(descriptor.label != null, descriptor.timestampWrites);
+	openPass(descriptor.label != null, descriptor.timestampWrites);
 	d.bound.signature = 0;
 	const label = descriptor.label;
 	if (label != null) { commanded(dx12Event(ring.list, EVENT_BEGIN, label)); }
