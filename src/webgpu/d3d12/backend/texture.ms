@@ -10,6 +10,7 @@ import {
 	GPUTextureViewDescriptor,
 } from "../../types.ms";
 import { renderPassOpen } from "../../validate.ms";
+import { has } from "../conv.ms";
 import * as descriptor from "../descriptor.ms";
 import { NativeError } from "../frame.ms";
 import * as resources from "../resources.ms";
@@ -21,7 +22,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	ran("createTexture", resources.createTexture(natives, ring, texture));
 	const slot = slotOf(texture.id);
 	setLabel(natives.textures[slot].native, descriptor.label);
-	if ((texture.usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) != 0 && !texture.volume && texture.layers == 1 && texture.mipLevels == 1) {
+	if (has(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32) && !texture.volume && texture.layers == 1 && texture.mipLevels == 1) {
 		ran("createTexture", attachTexture(slot, texture.sampleCount > 1));
 	}
 }
