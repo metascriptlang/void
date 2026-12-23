@@ -14,6 +14,7 @@ import { FRAMES_IN_FLIGHT, beginFrame, commandBuffer, openUploads, uploads } fro
 import { stop } from "./stop";
 import {
 	MtlBufferImpl,
+	MtlCommandBufferImpl,
 	mtlBlitBufferToBuffer,
 	mtlCopyIn,
 	mtlCopyOut,
@@ -98,10 +99,7 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 // frame, as WebGPU orders queue.writeBuffer before the submit that follows it.
 function uploadBuffer<T>(index: int32, offset: int64, data: Readonly<Span<T>>, bytes: int64): void {
 	openUploads();
-	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
-	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`); }
-	mtlBlitBufferToBuffer(uploads, staging, 0, liveBuffer(index), offset, bytes);
-	mtlReleaseBuffer(staging);
+	blitWrite(uploads, index, offset, data, bytes);
 }
 
 // A buffer a GPU copy writes, or a mappable one, keeps one live copy, so a CPU write joins the
@@ -109,9 +107,24 @@ function uploadBuffer<T>(index: int32, offset: int64, data: Readonly<Span<T>>, b
 function writeBufferInPlace<T>(index: int32, offset: int64, data: Readonly<Span<T>>, bytes: int64): void {
 	if (renderPassOpen() || computePassOpen()) { stop(`writeBuffer on GPUBuffer ${bufferRecords.slots[index].id} inside a pass: its copies are GPU commands`); }
 	beginFrame();
+	useBuffer(index);
+	blitWrite(commandBuffer, index, offset, data, bytes);
+}
+
+function blitWrite<T>(
+	commands: Ptr<MtlCommandBufferImpl>,
+	index: int32,
+	offset: int64,
+	data: Readonly<Span<T>>,
+	bytes: int64,
+): void {
 	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
-	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`); }
-	mtlBlitBufferToBuffer(commandBuffer, staging, 0, useBuffer(index), offset, bytes);
+	if (staging == null) {
+		stop(
+			`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`,
+		);
+	}
+	mtlBlitBufferToBuffer(commands, staging, 0, liveBuffer(index), offset, bytes);
 	mtlReleaseBuffer(staging);
 }
 

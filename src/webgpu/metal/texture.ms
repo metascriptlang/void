@@ -29,6 +29,8 @@ import { DispatchTurns } from "./dispatchTurns";
 import { beginFrame, commandBuffer, openUploads, uploads } from "./frame";
 import { stop, stopOnMember } from "./stop";
 import {
+	MtlBufferImpl,
+	MtlCommandBufferImpl,
 	MtlTextureImpl,
 	mtlBlitBufferToTexture,
 	mtlNewStagingBuffer,
@@ -55,6 +57,13 @@ struct ViewSlot {
 	native: Ptr<MtlTextureImpl>;
 	swapchainTexture: Ptr<MtlTextureImpl>;
 	swapchainResolve: Ptr<MtlTextureImpl>;
+}
+
+export struct TexelSource {
+	buffer: Ptr<MtlBufferImpl>;
+	offset: int64;
+	bytesPerRow: int32;
+	bytesPerImage: int64;
 }
 
 export let textures: Vec<TextureSlot> = [{}];
@@ -135,35 +144,78 @@ export function writeTexture<T>(
 ): void {
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof T as int64);
-	const rowPitch = textureCopyPitch(index, bytes, destination, layout, size);
-	const imageBytes = (rowPitch as int64) * (layout.rowsPerImage as int64);
+	const bytesPerRow = textureCopyPitch(index, bytes, destination, layout, size);
+	const bytesPerImage = (bytesPerRow as int64) * (layout.rowsPerImage as int64);
 	const info = formatInfo(textureRecords.slots[index].format, "texture format");
 	const rows = size.height / info.blockSide;
 	const rowBytes = size.width / info.blockSide * info.blockBytes;
-	const span = imageBytes * ((size.depthOrArrayLayers - 1) as int64) + (rowPitch as int64) * ((rows - 1) as int64) + (rowBytes as int64);
-	const inside = sizeInsideMip(size, textureRecords.slots[index].width, textureRecords.slots[index].height, destination);
-	let target = uploads;
-	if (textures[index].gpuUseFrame == currentFrame()) {
-		if (renderPassOpen() || computePassOpen()) {
-			stop(`writeTexture of ${size.width}x${size.height} on GPUTexture ${textureRecords.slots[index].id} inside a pass: a command of this frame already uses it, and a blit cannot join the frame inside a pass`);
-		}
-		beginFrame();
-		target = commandBuffer;
-	} else {
-		openUploads();
-		target = uploads;
-	}
+	const span = bytesPerImage * ((size.depthOrArrayLayers - 1) as int64) +
+		(bytesPerRow as int64) * ((rows - 1) as int64) +
+		(rowBytes as int64);
+	const commands = writeCommands(index, size);
 	const staging = mtlNewStagingBuffer(device, data[0], layout.offset, span);
-	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUTexture ${textureRecords.slots[index].id}`); }
-	const native = textures[index].native;
-	if (textureRecords.slots[index].volume) {
-		mtlBlitBufferToTexture(target, staging, 0, rowPitch, imageBytes as int32, inside.width, inside.height, size.depthOrArrayLayers, native, 0, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z);
-	} else {
-		for (let i = 0; i < size.depthOrArrayLayers; i++) {
-			mtlBlitBufferToTexture(target, staging, imageBytes * (i as int64), rowPitch, 0, inside.width, inside.height, 1, native, destination.origin.z + i, destination.mipLevel, destination.origin.x, destination.origin.y, 0);
-		}
+	if (staging == null) {
+		stop(`newBufferWithBytes failed for the write to GPUTexture ${textureRecords.slots[index].id}`);
 	}
+	const inside = sizeInsideMip(
+		size,
+		textureRecords.slots[index].width,
+		textureRecords.slots[index].height,
+		destination,
+	);
+	const texels: TexelSource = {
+		buffer: staging,
+		offset: 0,
+		bytesPerRow: bytesPerRow,
+		bytesPerImage: bytesPerImage,
+	};
+	blitIntoTexture(commands, texels, index, destination, inside);
 	mtlReleaseBuffer(staging);
+}
+
+function writeCommands(index: int32, size: GPUExtent3D): Ptr<MtlCommandBufferImpl> {
+	if (textures[index].gpuUseFrame != currentFrame()) {
+		openUploads();
+		return uploads;
+	}
+	if (renderPassOpen() || computePassOpen()) {
+		stop(
+			`writeTexture of ${size.width}x${size.height} on GPUTexture ` +
+				`${textureRecords.slots[index].id} inside a pass: a command of this frame already ` +
+				`uses it, and a blit cannot join the frame inside a pass`,
+		);
+	}
+	beginFrame();
+	return commandBuffer;
+}
+
+export function blitIntoTexture(
+	commands: Ptr<MtlCommandBufferImpl>,
+	source: TexelSource,
+	index: int32,
+	destination: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): void {
+	const volume = textureRecords.slots[index].volume;
+	const images = volume ? 1 : size.depthOrArrayLayers;
+	for (let i = 0; i < images; i++) {
+		mtlBlitBufferToTexture(
+			commands,
+			source.buffer,
+			source.offset + source.bytesPerImage * (i as int64),
+			source.bytesPerRow,
+			volume ? source.bytesPerImage as int32 : 0,
+			size.width,
+			size.height,
+			volume ? size.depthOrArrayLayers : 1,
+			textures[index].native,
+			volume ? 0 : destination.origin.z + i,
+			destination.mipLevel,
+			destination.origin.x,
+			destination.origin.y,
+			volume ? destination.origin.z : 0,
+		);
+	}
 }
 
 function textureCopyPitch(
