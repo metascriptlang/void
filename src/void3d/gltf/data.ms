@@ -20,8 +20,8 @@ export struct GltfTransform {
 	scale: Vec3;
 }
 
-// A primitive as KHR_materials_variants' `variant` shows it: `mesh` in place of its node's own, a mesh
-// of its own because a material decides how its vertices are laid out.
+// A primitive as KHR_materials_variants' `variant` shows it: `mesh` in place of its node's own, a
+// mesh of its own because a material decides how its vertices are laid out.
 export struct GltfVariantMesh {
 	variant: string;
 	mesh: int32;
@@ -42,8 +42,6 @@ export struct GltfNode {
 	children: Vec<int32>;
 }
 
-// The base colour factor is already in the vertex colours of every mesh that names this
-// material: a glTF primitive has one material, and the lit block carries no colour.
 // glTF 2.0 §3.9.4 alphaMode; the decoder stays free of the renderer, gltfScene.ms maps it.
 export enum GltfAlphaMode {
 	Opaque,
@@ -69,6 +67,17 @@ export struct GltfPbrMaps {
 	occlusionUvB: boolean;
 }
 
+// The base colour factor is already in the vertex colours of every mesh that names this
+// material: a glTF primitive has one material, and the lit block carries no colour.
+// `alphaKill` is `alphaCutoff` under MASK, 0 otherwise. `emissiveTexture` names a texture exactly
+// when the material emits (a non-zero `emissive` and `emissiveStrength`); one with no emissive
+// map of its own names the loader's 1x1 white texture, as M37's emissive key requires a map. The
+// same white stands in for a base colour texture when an emitting or normal-mapped material has
+// none, so `texture` is a texture whenever either role is. A material's textures share one filter
+// and wrap, because the renderer reads its emissive and normal maps with the base texture's
+// sampler (draw.ms textureFits); a white is made with the sampler its material's textures use.
+// `emissive` is glTF's linear `emissiveFactor`; `emissiveStrength` is
+// KHR_materials_emissive_strength's, default 1.
 export struct GltfMaterial {
 	name: string;
 	texture: int32;
@@ -83,8 +92,8 @@ export struct GltfMaterial {
 	pbr: GltfPbr | null;
 	pbrMaps: GltfPbrMaps | null;
 	unlit: boolean;
-	// What a stock key cannot draw, read under the Physical import: the scene draws the material from
-	// it alone, and the texture and pbr fields above name nothing.
+	// What a stock key cannot draw, read under the Physical import: the scene draws the material
+	// from it alone, and the texture and pbr fields above name nothing.
 	physical: GltfPhysical | null;
 	// A POINTS or LINES primitive's: unlit, one pixel wide, coloured by its vertices.
 	lines: boolean;
@@ -138,6 +147,17 @@ export struct GltfData {
 	nodes: Vec<GltfNode>;
 	sceneRoots: Vec<int32>;
 	animations: Vec<GltfAnimation>;
+}
+
+// The index of a mesh added with what is known of it in the lists beside `meshes`.
+export function addMesh(
+	ref data: GltfData, sink mesh: MeshData, material: int32, skin: GltfSkinMesh | null = null,
+): int32 {
+	const index: int32 = data.meshes.length as int32;
+	data.meshes.push(mesh);
+	data.skinMeshes.push(skin);
+	data.meshMaterials.push(material);
+	return index;
 }
 
 export function identityTransform(): GltfTransform {

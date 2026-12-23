@@ -54,7 +54,8 @@ function whiteFor(ref data: GltfData, ref whites: Vec<int32>, sampling: Sampling
 	}
 	const index: int32 = data.textures.length as int32;
 	data.textures.push({
-		pixels: [WHITE_TEXEL], width: 1, height: 1, filter: sampling.filter, minFilter: sampling.minFilter,
+		pixels: [WHITE_TEXEL], width: 1, height: 1,
+		filter: sampling.filter, minFilter: sampling.minFilter,
 		wrap: sampling.wrap, wrapV: sampling.wrapV,
 		mipFilter: sampling.mipFilter,
 	});
@@ -63,7 +64,8 @@ function whiteFor(ref data: GltfData, ref whites: Vec<int32>, sampling: Sampling
 }
 
 const PLAIN_SAMPLING: Sampling = {
-	filter: FilterMode.Linear, minFilter: null, wrap: Wrap.Repeat, wrapV: null, mipFilter: TextureMipFilter.None,
+	filter: FilterMode.Linear, minFilter: null, wrap: Wrap.Repeat, wrapV: null,
+	mipFilter: TextureMipFilter.None,
 };
 
 // Gives a material the white texture for each role it needs and has no image for: the emissive
@@ -106,7 +108,9 @@ export function substituteWhites(
 	return Result.ok(null);
 }
 
-function markPhysical(ref data: GltfData, material: Readonly<GltfMaterial>, colours: boolean): void {
+function markPhysical(
+	ref data: GltfData, material: Readonly<GltfMaterial>, colours: boolean,
+): void {
 	const physical = material.physical;
 	if (physical === null) { return; }
 	for (let role = 0; role < physical.roles.length; role++) {

@@ -2,7 +2,7 @@ import { Vec3 } from "../../math/math3d";
 import { GltfError } from "../gltfJson";
 import { rebased } from "../morphGeometry";
 import { MeshData, addTriangle, vertexCount, indexAt, indexCount, copy } from "../meshData";
-import { DEFAULT_MATERIAL, GltfData } from "./data";
+import { DEFAULT_MATERIAL, GltfData, addMesh } from "./data";
 
 // The front of a triangle under a mirroring node is its back, so such a node draws a copy whose
 // triangles run the other way (PlayCanvas e8346e7 flips the cull mode per node instead,
@@ -27,25 +27,30 @@ export function turnMirrored(ref data: GltfData): Result<void, GltfError> {
 		if (!mirrors[node] || done[node]) { continue; }
 		const morph = data.nodes[node].morph;
 		if (morph !== null) {
-			if (data.nodes[node].skin === null) { const _turned = try turnMorphNode(data, node, morph, morphs, done); }
+			if (data.nodes[node].skin === null) {
+				const _turned = try turnMorphNode(data, node, morph, morphs, done);
+			}
 			continue;
 		}
-		if (data.nodes[node].mesh >= 0) { data.nodes[node].mesh = try turnedMesh(data, turned, data.nodes[node].mesh); }
+		const own: int32 = data.nodes[node].mesh;
+		if (own >= 0) { data.nodes[node].mesh = try turnedMesh(data, turned, own); }
 		for (let i = 0; i < data.nodes[node].variants.length; i++) {
-			data.nodes[node].variants[i].mesh = try turnedMesh(data, turned, data.nodes[node].variants[i].mesh);
+			const shown: int32 = data.nodes[node].variants[i].mesh;
+			data.nodes[node].variants[i].mesh = try turnedMesh(data, turned, shown);
 		}
 	}
 	return Result.ok(null);
 }
 
-function turnedMesh(ref data: GltfData, ref turned: Vec<int32>, mesh: int32): Result<int32, GltfError> {
+function turnedMesh(
+	ref data: GltfData, ref turned: Vec<int32>, mesh: int32,
+): Result<int32, GltfError> {
 	const material: int32 = data.meshMaterials[mesh];
-	if (material != DEFAULT_MATERIAL && data.materials[material].lines) { return Result.ok(mesh); }
-	if (mesh >= turned.length || turned[mesh] >= 0) { return Result.ok(mesh >= turned.length ? mesh : turned[mesh]); }
-	turned[mesh] = data.meshes.length as int32;
-	data.meshes.push(try turnedOver(data.meshes[mesh]));
-	data.skinMeshes.push(null);
-	data.meshMaterials.push(material);
+	const drawsLines: boolean = material != DEFAULT_MATERIAL && data.materials[material].lines;
+	if (drawsLines || mesh >= turned.length) { return Result.ok(mesh); }
+	if (turned[mesh] < 0) {
+		turned[mesh] = addMesh(data, try turnedOver(data.meshes[mesh]), material);
+	}
 	return Result.ok(turned[mesh]);
 }
 
@@ -74,9 +79,7 @@ function turnMorphNode(
 		let bases: Vec<MeshData> = [];
 		for (let i = 0; i < count; i++) {
 			bases.push(try turnedOver(data.meshes[first + i]));
-			data.meshes.push(bases[i]);
-			data.skinMeshes.push(null);
-			data.meshMaterials.push(data.meshMaterials[first + i]);
+			const _mesh = addMesh(data, bases[i], data.meshMaterials[first + i]);
 		}
 		const rebuilt = data.morphs[morph].data.rebased(bases);
 		if (!rebuilt.ok) { return Result.err(GltfError.Unsupported); }

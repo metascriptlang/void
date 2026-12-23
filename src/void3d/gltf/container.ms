@@ -83,7 +83,8 @@ export function openGlb(
 		chunk += 1;
 	}
 	return Result.ok({
-		root: try parsedGltf(json, source), fromGlb: true, binaryStart: binaryStart, binaryEnd: binaryEnd,
+		root: try parsedGltf(json, source), fromGlb: true,
+		binaryStart: binaryStart, binaryEnd: binaryEnd,
 	});
 }
 

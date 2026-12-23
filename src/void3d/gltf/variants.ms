@@ -1,45 +1,83 @@
 import { at } from "std/serialize/json/accessors";
 import { JsonValue } from "std/serialize/json/types";
-import { GltfError, countOf, fieldOf, intField, intValue, stringField } from "../gltfJson";
-import { GltfAccessorBuffer, GltfAccessorView } from "../gltfAccessor";
-import { MeshData } from "../meshData";
-import { GltfVariantMesh, GltfData } from "./data";
+import {
+	GltfError,
+	arrayOf,
+	countOf,
+	fieldOf,
+	hasField,
+	intField,
+	intValue,
+	stringField,
+} from "../gltfJson";
+import { GltfDiagnostic, gltfFailure, sourceName } from "./diagnostic";
+import { AccessorTable } from "./accessors";
+import { GltfVariantMesh, GltfData, addMesh } from "./data";
+import { lineModeOf } from "./lines";
 import { MaterialRead } from "./materialRead";
-import { loadMesh } from "./meshes";
+import { PrimitiveRun } from "./primitives";
+import { PrimitiveMesh, loadTriangles } from "./triangles";
 
 export const VARIANTS = "KHR_materials_variants";
 
-// A mesh of `base`'s primitive for each other material a KHR_materials_variants variant gives it.
+// By mesh of `data`, those that KHR_materials_variants shows in its place. A variant of a skinned
+// or morphing primitive is not made: its node draws a mesh of its own.
 export function loadVariants(
-	ref data: GltfData, reads: Readonly<Span<MaterialRead>>, primitive: JsonValue, base: int32,
-	names: Readonly<Span<string>>, accessors: JsonValue, views: JsonValue,
-	ref buffers: Vec<GltfAccessorBuffer>, ref accessorViews: Vec<GltfAccessorView>,
+	ref data: GltfData, root: JsonValue, runs: Readonly<Span<PrimitiveRun>>,
+	reads: Readonly<Span<MaterialRead>>, table: AccessorTable, source: string,
+): Result<Vec<Vec<GltfVariantMesh>>, GltfDiagnostic> {
+	const names: string[] = variantNames(root);
+	const meshes: JsonValue = arrayOf(root, "meshes");
+	let shownAs: Vec<Vec<GltfVariantMesh>> = [];
+	for (let i = 0; i < countOf(meshes); i++) {
+		const primitives: JsonValue = arrayOf(meshes.at(i), "primitives");
+		for (let p = 0; p < countOf(primitives); p++) {
+			const primitive: JsonValue = primitives.at(p);
+			const whole: boolean = names.length > 0 && runs[i].morph < 0 &&
+				lineModeOf(primitive) === null &&
+				!hasField(fieldOf(primitive, "attributes"), "JOINTS_0");
+			if (!whole) { shownAs.push([]); continue; }
+			let shown = primitiveVariants(data, primitive, runs[i].first + p, names, reads, table);
+			if (!shown.ok) {
+				return Result.err(gltfFailure(shown.error, source,
+					`$.meshes[${i}].primitives[${p}].extensions.${VARIANTS}`,
+					sourceName(meshes.at(i))));
+			}
+			shownAs.push(move shown.value);
+		}
+	}
+	return Result.ok(move shownAs);
+}
+
+// A mesh of `base`'s primitive for each other material a variant gives it.
+function primitiveVariants(
+	ref data: GltfData, primitive: JsonValue, base: int32, names: Readonly<Span<string>>,
+	reads: Readonly<Span<MaterialRead>>, table: AccessorTable,
 ): Result<Vec<GltfVariantMesh>, GltfError> {
 	let shown: Vec<GltfVariantMesh> = [];
-	const mappings: JsonValue = fieldOf(fieldOf(fieldOf(primitive, "extensions"), VARIANTS), "mappings");
+	const extension: JsonValue = fieldOf(fieldOf(primitive, "extensions"), VARIANTS);
+	const mappings: JsonValue = fieldOf(extension, "mappings");
 	for (let i = 0; i < countOf(mappings); i++) {
 		const material: int32 = intField(mappings.at(i), "material", -1);
 		const variants: JsonValue = fieldOf(mappings.at(i), "variants");
-		if (material < 0 || material >= reads.length) { return Result.err(GltfError.BadReference); }
+		if (material < 0 || material >= reads.length) {
+			return Result.err(GltfError.BadReference);
+		}
 		if (material == data.meshMaterials[base]) { continue; }
-		let sources: Vec<int32> = [];
-		let count: int32 = 0;
-		const mesh: MeshData =
-			try loadMesh(primitive, reads[material], accessors, views, buffers, accessorViews, sources, count);
-		const at: int32 = data.meshes.length as int32;
-		data.meshes.push(mesh);
-		data.skinMeshes.push(null);
-		data.meshMaterials.push(material);
+		let drawn: PrimitiveMesh = try loadTriangles(primitive, reads[material], table);
+		const mesh: int32 = addMesh(data, move drawn.mesh, material);
 		for (let v = 0; v < countOf(variants); v++) {
 			const variant: int32 = intValue(variants.at(v));
-			if (variant < 0 || variant >= names.length) { return Result.err(GltfError.BadReference); }
-			shown.push({ variant: names[variant], mesh: at });
+			if (variant < 0 || variant >= names.length) {
+				return Result.err(GltfError.BadReference);
+			}
+			shown.push({ variant: names[variant], mesh: mesh });
 		}
 	}
 	return Result.ok(move shown);
 }
 
-export function variantNames(root: JsonValue): string[] {
+function variantNames(root: JsonValue): string[] {
 	const names: string[] = [];
 	const list: JsonValue = fieldOf(fieldOf(fieldOf(root, "extensions"), VARIANTS), "variants");
 	for (let i = 0; i < countOf(list); i++) { names.push(stringField(list.at(i), "name")); }
@@ -50,7 +88,9 @@ export function variantNames(root: JsonValue): string[] {
 export function gltfVariants(data: Readonly<GltfData>): string[] {
 	const names: string[] = [];
 	for (const node of data.nodes) {
-		for (const shown of node.variants) { if (!names.includes(shown.variant)) { names.push(shown.variant); } }
+		for (const shown of node.variants) {
+			if (!names.includes(shown.variant)) { names.push(shown.variant); }
+		}
 	}
 	return names;
 }

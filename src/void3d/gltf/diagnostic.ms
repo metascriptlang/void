@@ -48,6 +48,19 @@ export function gltfFailure(
 	};
 }
 
+// What of a document is being read: where it stands in which file, and the name the file gives it.
+export struct GltfPlace {
+	source: string;
+	location: string;
+	name: string;
+}
+
+export function failure(
+	this place: GltfPlace, code: GltfError, within: string = "", cause: string = "",
+): GltfDiagnostic {
+	return gltfFailure(code, place.source, place.location + within, place.name, cause);
+}
+
 export function sourceName(value: JsonValue): string {
 	const name = fieldOf(value, "name");
 	return name.kind == JsonKind.String ? name.strVal : "";

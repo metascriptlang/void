@@ -9,23 +9,91 @@ import {
 	isNull,
 	numberAt,
 } from "../gltfJson";
-import { GltfAccessorBuffer, GltfAccessorView, GltfAccessorShape } from "../gltfAccessor";
-import { MorphTarget } from "../morphGeometry";
-import { MeshData } from "../meshData";
-import { GltfDiagnostic, gltfFailure } from "./diagnostic";
+import { GltfAccessorShape } from "../gltfAccessor";
+import { MorphData, MorphGeometryError, MorphPrimitiveInput, MorphTarget } from "../morphGeometry";
+import { GltfDiagnostic, GltfPlace, failure, gltfFailure } from "./diagnostic";
 import { GltfData } from "./data";
 import { PrimitiveRun } from "./primitives";
-import { accessorSource, geometryAttribute } from "./accessors";
+import { AccessorTable, accessorSource, geometryAttribute } from "./accessors";
+import { PrimitiveMesh } from "./triangles";
 
-export function loadMorphTargets(
-	primitive: JsonValue,
-	base: Readonly<MeshData>,
-	original: int32,
-	accessors: JsonValue,
-	views: JsonValue,
-	ref accessorBuffers: Vec<GltfAccessorBuffer>,
-	ref accessorViews: Vec<GltfAccessorView>,
-	generatesTangents: boolean,
+// What the primitives of one mesh give for the morph its nodes weigh, when any of them has targets.
+export struct MorphRead {
+	wanted: boolean;
+	targetCount: int32;
+	primitives: Vec<MorphPrimitiveInput>;
+}
+
+export function hasMorphTargets(primitives: JsonValue): boolean {
+	for (let p = 0; p < countOf(primitives); p++) {
+		if (!isNull(fieldOf(primitives.at(p), "targets"))) { return true; }
+	}
+	return false;
+}
+
+// `physical`: its material is drawn by the physical program, which needs no tangents.
+export function addMorphPrimitive(
+	ref morph: MorphRead, primitive: JsonValue, drawn: PrimitiveMesh, physical: boolean,
+	table: AccessorTable, place: GltfPlace,
+): Result<void, GltfDiagnostic> {
+	let cause: string = "";
+	let targets = loadMorphTargets(primitive, drawn, physical, table, cause);
+	if (!targets.ok) { return Result.err(place.failure(targets.error, ".targets", cause)); }
+	const count: int32 = targets.value.length as int32;
+	if (count == 0) {
+		return Result.err(place.failure(GltfError.CountMismatch, ".targets",
+			"primitive has no morph targets while its siblings have them"));
+	}
+	if (morph.targetCount > 0 && count != morph.targetCount) {
+		return Result.err(place.failure(GltfError.CountMismatch, ".targets",
+			`primitive has ${count} morph targets, its siblings ${morph.targetCount}`));
+	}
+	morph.targetCount = count;
+	morph.primitives.push({
+		base: drawn.mesh, sourceVertexCount: drawn.sourceCount,
+		sourceVertices: [...drawn.vertexSources], targets: move targets.value,
+	});
+	return Result.ok(null);
+}
+
+// The index of the morph that mesh `index`, drawn from `first` on, gives its nodes; -1 for none.
+export function addMorph(
+	ref data: GltfData, mesh: JsonValue, index: int32, first: int32, morph: MorphRead,
+	place: GltfPlace,
+): Result<int32, GltfDiagnostic> {
+	const weights = weightsField(mesh);
+	if (!weights.ok) { return Result.err(place.failure(weights.error, ".weights")); }
+	const given: int32 = weights.value.length as int32;
+	if (!morph.wanted) {
+		if (given == 0) { return Result.ok(-1); }
+		return Result.err(place.failure(GltfError.CountMismatch, ".weights",
+			"mesh weights need morph targets"));
+	}
+	if (given > 0 && given != morph.targetCount) {
+		return Result.err(place.failure(GltfError.CountMismatch, ".weights",
+			`mesh weights hold ${given} values for ${morph.targetCount} morph targets`));
+	}
+	let defaults: Vec<float32> = [];
+	for (let target = 0; target < morph.targetCount; target++) {
+		defaults.push(given > 0 ? weights.value[target] : 0.0);
+	}
+	const created = MorphData.create(morph.primitives, morph.targetCount);
+	if (!created.ok) {
+		return Result.err(place.failure(match (created.error) {
+			MorphGeometryError.Shape | MorphGeometryError.SourceVertex => GltfError.CountMismatch,
+			MorphGeometryError.NonFinite => GltfError.OutOfRange,
+			_ => GltfError.Unsupported,
+		}, "", "morph data: " + created.error.toString()));
+	}
+	data.morphs.push({
+		meshIndex: index, firstPrimitive: first, targetCount: morph.targetCount,
+		data: created.value, meshWeights: move defaults,
+	});
+	return Result.ok((data.morphs.length as int32) - 1);
+}
+
+function loadMorphTargets(
+	primitive: JsonValue, drawn: PrimitiveMesh, physical: boolean, table: AccessorTable,
 	ref cause: string,
 ): Result<Vec<MorphTarget>, GltfError> {
 	let result: Vec<MorphTarget> = [];
@@ -36,7 +104,7 @@ export function loadMorphTargets(
 		return Result.err(GltfError.Unsupported);
 	}
 	const attributes: JsonValue = fieldOf(primitive, "attributes");
-	if (generatesTangents && !hasField(attributes, "TANGENT")) {
+	if (drawn.mesh.hasTangents && !physical && !hasField(attributes, "TANGENT")) {
 		cause = "morph targets on a primitive whose tangents are generated need tangents " +
 			"recomputed from each morphed position; supply a TANGENT attribute";
 		return Result.err(GltfError.Unsupported);
@@ -59,18 +127,18 @@ export function loadMorphTargets(
 					`morph target ${index} displaces ${key}, which the primitive does not carry`;
 				return Result.err(GltfError.BadReference);
 			}
-			const source = try accessorSource(accessors, try checkedIntField(target, key, -1));
-			const decoded = try source.geometryAttribute(GltfAccessorShape.Vec3, original,
-				views, accessorBuffers, accessorViews);
+			const source = try table.accessorSource(try checkedIntField(target, key, -1));
+			const decoded =
+				try table.geometryAttribute(source, GltfAccessorShape.Vec3, drawn.sourceCount);
 			let values: Vec<float32> = [];
 			for (const value of decoded.values) { values.push(value as float32); }
 			if (key == "POSITION") { morph.positions = move values; }
 			else if (key == "NORMAL") { morph.normals = move values; }
-			else if (base.hasTangents) { morph.tangents = move values; }
+			else if (drawn.mesh.hasTangents) { morph.tangents = move values; }
 		}
 		if (morph.positions.length == 0 && morph.normals.length == 0 &&
 			morph.tangents.length == 0) {
-			for (let at = 0; at < original * 3; at++) { morph.positions.push(0.0); }
+			for (let at = 0; at < drawn.sourceCount * 3; at++) { morph.positions.push(0.0); }
 		}
 		result.push(move morph);
 	}

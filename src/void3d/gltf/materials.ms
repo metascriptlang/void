@@ -1,7 +1,9 @@
+import { at } from "std/serialize/json/accessors";
 import { JsonKind, JsonValue } from "std/serialize/json/types";
 import {
 	GltfError,
 	INVALID_INT,
+	arrayOf,
 	countOf,
 	fieldOf,
 	hasField,
@@ -10,19 +12,27 @@ import {
 	numberOf,
 	unitNumberAt,
 } from "../gltfJson";
-import { GltfPhysical, readsUvSet } from "../gltfPhysical";
+import { GltfPhysical, PHYSICAL_CAUSE, readsUvSet } from "../gltfPhysical";
 import {
 	MIN_ROUGHNESS,
+	MovedMaterial,
 	PhysicalSource,
 	fitsStock,
 	readPhysical,
 	undrawnOf,
 } from "../gltfPhysicalRead";
 import { TextureData } from "../texture";
-import { sourceName } from "./diagnostic";
-import { DEFAULT_MATERIAL, GltfAlphaMode, GLTF_DEFAULT_CUTOFF, GLTF_DEFAULT_PBR } from "./data";
+import { movedMaterials } from "./animations";
+import { GltfDiagnostic, gltfFailure, sourceName } from "./diagnostic";
+import {
+	DEFAULT_MATERIAL,
+	GltfAlphaMode,
+	GltfData,
+	GLTF_DEFAULT_CUTOFF,
+	GLTF_DEFAULT_PBR,
+} from "./data";
 import { GltfMaterialImport } from "./inputs";
-import { MaterialRead, defaultRead } from "./materialRead";
+import { MaterialRead, MaterialReads, defaultRead } from "./materialRead";
 import {
 	readSetOf,
 	textureInfoIndex,
@@ -33,7 +43,61 @@ import {
 	loadOcclusion,
 } from "./materialMaps";
 
-export function materialIndexOf(primitive: JsonValue, materialCount: int32): Result<int32, GltfError> {
+// The document's materials, read into `data.materials` in its order.
+export function loadMaterials(
+	ref data: GltfData, root: JsonValue, model: GltfMaterialImport, required: string[],
+	source: string,
+): Result<MaterialReads, GltfDiagnostic> {
+	const materials: JsonValue = arrayOf(root, "materials");
+	const count: int32 = countOf(materials);
+	const moved: Vec<MovedMaterial> = movedMaterials(root, count);
+	let reads: Vec<MaterialRead> = [];
+	for (let i = 0; i < count; i++) {
+		const from: PhysicalSource = {
+			textureCount: data.textures.length as int32, required: required, moved: moved[i],
+		};
+		let cause: string = "";
+		let read = loadMaterial(materials.at(i), data.textures, model, from, false, cause);
+		if (!read.ok && read.error == GltfError.UnsupportedMaterial &&
+			!required.includes(TEXTURE_TRANSFORM)) {
+			const still = loadMaterial(materials.at(i), data.textures, model, from, true, cause);
+			if (still.ok) { read = still; }
+		}
+		if (!read.ok) {
+			const wide: boolean = read.error == GltfError.UnsupportedMaterial &&
+				model == GltfMaterialImport.Pbr && cause == "";
+			return Result.err(gltfFailure(read.error, source, `$.materials[${i}]`,
+				sourceName(materials.at(i)), wide ? PHYSICAL_CAUSE : cause));
+		}
+		reads.push(read.value);
+		data.materials.push(read.value.material);
+	}
+	return Result.ok({
+		reads: move reads, model: model, named: count, unnamed: DEFAULT_MATERIAL,
+		lines: new Map<int32, int32>(),
+	});
+}
+
+// The material of a primitive that names `named`: a lit model makes one for those that name none.
+export function drawnMaterial(
+	ref data: GltfData, ref materials: MaterialReads, named: int32,
+): int32 {
+	if (named != DEFAULT_MATERIAL || materials.model == GltfMaterialImport.Legacy) {
+		return named;
+	}
+	if (materials.unnamed == DEFAULT_MATERIAL) {
+		let read: MaterialRead = defaultRead();
+		read.material.pbr = GLTF_DEFAULT_PBR;
+		materials.unnamed = materials.reads.length as int32;
+		data.materials.push(read.material);
+		materials.reads.push(read);
+	}
+	return materials.unnamed;
+}
+
+export function materialIndexOf(
+	primitive: JsonValue, materialCount: int32,
+): Result<int32, GltfError> {
 	if (isNull(fieldOf(primitive, "material"))) { return Result.ok(DEFAULT_MATERIAL); }
 	const index: int32 = intField(primitive, "material", INVALID_INT);
 	if (index < 0 || index >= materialCount) { return Result.err(GltfError.BadReference); }
@@ -90,13 +154,16 @@ function loadSurface(material: JsonValue, ref read: MaterialRead): Result<void, 
 }
 
 // The stock key reads every map of a material but occlusion through the base texture's sampler.
-function sharesSampling(textures: Readonly<Span<TextureData>>, physical: Readonly<GltfPhysical>): boolean {
+function sharesSampling(
+	textures: Readonly<Span<TextureData>>, physical: Readonly<GltfPhysical>,
+): boolean {
 	for (let i = 1; i < physical.maps.length; i++) {
 		const first: int32 = physical.maps[0].texture;
 		const other: int32 = physical.maps[i].texture;
 		if (textures[first].filter != textures[other].filter ||
 			textures[first].minFilter != textures[other].minFilter ||
-			textures[first].wrap != textures[other].wrap || textures[first].wrapV != textures[other].wrapV) {
+			textures[first].wrap != textures[other].wrap ||
+			textures[first].wrapV != textures[other].wrapV) {
 			return false;
 		}
 	}
@@ -110,7 +177,9 @@ function physicalMaterial(
 	const _surface = try loadSurface(material, read);
 	let physical: GltfPhysical = whole;
 	physical.alphaCutoff = read.material.alphaKill;
-	read.material.pbr = { metallic: physical.metallic, roughness: Math.max(physical.roughness, MIN_ROUGHNESS) };
+	read.material.pbr = {
+		metallic: physical.metallic, roughness: Math.max(physical.roughness, MIN_ROUGHNESS),
+	};
 	read.material.emissive = physical.emissive;
 	read.material.emissiveStrength = physical.emissiveStrength;
 	read.factor = {
@@ -122,7 +191,7 @@ function physicalMaterial(
 	return Result.ok(read);
 }
 
-export function loadMaterial(
+function loadMaterial(
 	material: JsonValue,
 	textures: Readonly<Span<TextureData>>,
 	materials: GltfMaterialImport,
@@ -146,7 +215,8 @@ export function loadMaterial(
 	if (materials == GltfMaterialImport.Physical && !unlit) {
 		const wide = try readPhysical(material, source, cause);
 		read.material.undrawn = wide.undrawn;
-		if (source.moved.moved || !fitsStock(wide.physical) || !sharesSampling(textures, wide.physical)) {
+		if (source.moved.moved || !fitsStock(wide.physical) ||
+			!sharesSampling(textures, wide.physical)) {
 			return physicalMaterial(material, wide.physical, read);
 		}
 	} else {
@@ -155,9 +225,9 @@ export function loadMaterial(
 	}
 	if (!unlit) {
 		if (lit) { read.material.pbr = GLTF_DEFAULT_PBR; }
-		const _emits: boolean = try loadEmission(material, textureCount, read);
-		const _normals: boolean = try loadNormalTexture(material, textureCount, read);
-		const _occludes: boolean = try loadOcclusion(material, textureCount, read, cause);
+		const _emission = try loadEmission(material, textureCount, read);
+		const _normals = try loadNormalTexture(material, textureCount, read);
+		const _occlusion = try loadOcclusion(material, textureCount, read, cause);
 	}
 	const _surface = try loadSurface(material, read);
 	const pbr: JsonValue = fieldOf(material, "pbrMetallicRoughness");

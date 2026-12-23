@@ -77,7 +77,7 @@ export function loadEmission(
 	material: JsonValue,
 	textureCount: int32,
 	ref read: MaterialRead,
-): Result<boolean, GltfError> {
+): Result<void, GltfError> {
 	let factor: Vec3 = vec3(0.0, 0.0, 0.0);
 	const field: JsonValue = fieldOf(material, "emissiveFactor");
 	if (hasField(material, "emissiveFactor")) {
@@ -92,9 +92,11 @@ export function loadEmission(
 	const strength: float32 = try emissiveStrengthOf(material);
 	let index: int32 = NO_TEXTURE_INDEX;
 	const info: JsonValue = fieldOf(material, "emissiveTexture");
-	if (hasField(material, "emissiveTexture")) { index = try textureInfoIndex(info, textureCount, read.stillUvs); }
+	if (hasField(material, "emissiveTexture")) {
+		index = try textureInfoIndex(info, textureCount, read.stillUvs);
+	}
 	const lit: boolean = factor.x != 0.0 || factor.y != 0.0 || factor.z != 0.0;
-	if (!lit || strength == 0.0) { return Result.ok(false); }
+	if (!lit || strength == 0.0) { return Result.ok(null); }
 	read.material.emissive = factor;
 	read.material.emissiveStrength = strength;
 	read.material.emissiveTexture = index;
@@ -103,19 +105,19 @@ export function loadEmission(
 		read.realUvs = true;
 		const _shared = try shareTransform(info, read);
 	}
-	return Result.ok(true);
+	return Result.ok(null);
 }
 
 // glTF 2.0 §3.9.3 normalTexture: `scale` multiplies the map's xy (three.js GLTFLoader.js:3747-3756
-// sets normalScale from it). The normal-map key has no scale, so one other than 1 is refused here and
-// drawn under the Physical import.
+// sets normalScale from it). The normal-map key has no scale, so one other than 1 is refused here
+// and drawn under the Physical import.
 export function loadNormalTexture(
 	material: JsonValue,
 	textureCount: int32,
 	ref read: MaterialRead,
-): Result<boolean, GltfError> {
+): Result<void, GltfError> {
 	const info: JsonValue = fieldOf(material, "normalTexture");
-	if (!hasField(material, "normalTexture")) { return Result.ok(false); }
+	if (!hasField(material, "normalTexture")) { return Result.ok(null); }
 	const index: int32 = try textureInfoIndex(info, textureCount, read.stillUvs);
 	const scale: JsonValue = fieldOf(info, "scale");
 	if (hasField(info, "scale")) {
@@ -125,7 +127,7 @@ export function loadNormalTexture(
 	read.material.normalTexture = index;
 	read.realUvs = true;
 	const _shared = try shareTransform(info, read);
-	return Result.ok(true);
+	return Result.ok(null);
 }
 
 function pbrFactor(
@@ -178,8 +180,8 @@ export function loadOcclusion(
 	textureCount: int32,
 	ref read: MaterialRead,
 	ref cause: string,
-): Result<boolean, GltfError> {
-	if (!hasField(material, "occlusionTexture")) { return Result.ok(false); }
+): Result<void, GltfError> {
+	if (!hasField(material, "occlusionTexture")) { return Result.ok(null); }
 	const info: JsonValue = fieldOf(material, "occlusionTexture");
 	let maps: GltfPbrMaps = read.heldPbrMaps();
 	maps.occlusion = try textureInfoIndex(info, textureCount, read.stillUvs, 2);
@@ -195,5 +197,5 @@ export function loadOcclusion(
 	read.material.pbrMaps = maps;
 	read.realUvs = true;
 	const _shared = try shareTransform(info, read);
-	return Result.ok(true);
+	return Result.ok(null);
 }

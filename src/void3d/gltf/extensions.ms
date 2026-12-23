@@ -15,11 +15,15 @@ const ALWAYS_READ: readonly string[] = [
 	"KHR_mesh_quantization", LIGHTS, "KHR_node_visibility", POINTER, VARIANTS, INSTANCING,
 ];
 
-export function reads(extension: string, materials: GltfMaterialImport, inputs: Readonly<GltfInputs>): boolean {
+export function reads(
+	extension: string, materials: GltfMaterialImport, inputs: Readonly<GltfInputs>,
+): boolean {
 	if (extension == BASIS_TEXTURES) { return inputs.images != GltfImages.Decoded; }
 	if (extension == DRACO) { return inputs.draco !== null; }
 	if (isMeshopt(extension)) { return inputs.meshopt !== null; }
-	if (PHYSICAL_EXTENSIONS.includes(extension)) { return materials == GltfMaterialImport.Physical; }
+	if (PHYSICAL_EXTENSIONS.includes(extension)) {
+		return materials == GltfMaterialImport.Physical;
+	}
 	return ALWAYS_READ.includes(extension);
 }
 

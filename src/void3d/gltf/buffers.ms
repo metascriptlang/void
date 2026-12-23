@@ -35,7 +35,9 @@ export function loadBuffer(
 		if (inputs.meshopt !== null) {
 			return Result.ok({ bytes: [], byteLength: intField(info, "byteLength", -1) });
 		}
-		if (isNull(uri)) { return Result.err(gltfFailure(GltfError.Unsupported, source, path, "", MESHOPT_CAUSE)); }
+		if (isNull(uri)) {
+			return Result.err(gltfFailure(GltfError.Unsupported, source, path, "", MESHOPT_CAUSE));
+		}
 	}
 	const embedded: boolean =
 		!isNull(uri) && uri.kind == JsonKind.String && uri.strVal.startsWith("data:");
@@ -101,15 +103,18 @@ export function base64Bytes(payload: string, malformed: GltfError): Result<Vec<u
 }
 
 // The files the document's buffers name, as written.
-export function bufferUris(document: GltfDocument, meshopt: MeshoptDecoder | null = meshoptDecoder()): string[] {
+export function bufferUris(
+	document: GltfDocument, meshopt: MeshoptDecoder | null = meshoptDecoder(),
+): string[] {
 	const uris: string[] = [];
 	const buffers: JsonValue = arrayOf(document.root, "buffers");
 	if (isNull(buffers) || buffers.kind != JsonKind.Array) { return uris; }
 	for (let i = 0; i < countOf(buffers); i++) {
-		// Nothing reads a fallback once its views are decoded (PlayCanvas meshopt-compression.js:28-33).
+		// Nothing reads a fallback once its views are decoded (PlayCanvas
+		// meshopt-compression.js:28-33).
 		if (meshopt !== null && isFallback(buffers.at(i))) { continue; }
 		const uri: JsonValue = fieldOf(buffers.at(i), "uri");
-		if (isNull(uri) || uri.kind != JsonKind.String || uri.strVal.startsWith("data:")) { continue; }
+		if (uri.kind != JsonKind.String || uri.strVal.startsWith("data:")) { continue; }
 		if (!uris.includes(uri.strVal)) { uris.push(uri.strVal); }
 	}
 	return uris;

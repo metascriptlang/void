@@ -6,15 +6,6 @@ import { percentDecoded } from "../../loader/file";
 import { ktx2Codec } from "../../assets/ktx2";
 import { GltfData } from "./data";
 
-// `alphaKill` is `alphaCutoff` under MASK, 0 otherwise. `emissiveTexture` names a texture exactly
-// when the material emits (a non-zero `emissive` and `emissiveStrength`); one with no emissive
-// map of its own names the loader's 1x1 white texture, as M37's emissive key requires a map. The
-// same white stands in for a base colour texture when an emitting or normal-mapped material has
-// none, so `texture` is a texture whenever either role is. A material's textures share one filter
-// and wrap, because the renderer reads its emissive and normal maps with the base texture's
-// sampler (draw.ms textureFits); a white is made with the sampler its material's textures use.
-// `emissive` is glTF's linear `emissiveFactor`; `emissiveStrength` is
-// KHR_materials_emissive_strength's, default 1.
 // Which material model an import produces. Legacy keeps the forward looks (the base colour and
 // the emissive and normal maps); Pbr also reads pbrMetallicRoughness' factors into
 // GltfMaterial.pbr, so the scene can light the material with the direct BRDF. Physical reads the
@@ -26,7 +17,8 @@ export enum GltfMaterialImport {
 }
 
 export function importOf(materials: GltfMaterialImport): GltfMaterialImport {
-	return materials == GltfMaterialImport.Pbr && readsPhysical() ? GltfMaterialImport.Physical : materials;
+	return materials == GltfMaterialImport.Pbr && readsPhysical() ?
+		GltfMaterialImport.Physical : materials;
 }
 
 // A file a .gltf names by URI, handed in by the caller as Heaps' hxd.res.Loader takes an
@@ -54,8 +46,13 @@ export struct GltfInputs {
 	basis: boolean;
 }
 
-export function gltfInputs(files: Vec<GltfFile> | null, images: GltfImages = GltfImages.Decoded): GltfInputs {
-	return { files: files, images: images, draco: dracoDecoder(), meshopt: meshoptDecoder(), basis: ktx2Codec() !== null };
+export function gltfInputs(
+	files: Vec<GltfFile> | null, images: GltfImages = GltfImages.Decoded,
+): GltfInputs {
+	return {
+		files: files, images: images, draco: dracoDecoder(), meshopt: meshoptDecoder(),
+		basis: ktx2Codec() !== null,
+	};
 }
 
 // A decoded document, and by texture the image it left to the caller. One in the .glb itself lies
@@ -77,10 +74,12 @@ export struct GltfImageSource {
 	mime: string;
 }
 
-export function fileBytes(files: Readonly<Span<GltfFile>>, uri: string): Result<Vec<uint8>, GltfError> {
+export function fileBytes(
+	files: Readonly<Span<GltfFile>>, uri: string,
+): Result<Vec<uint8>, GltfError> {
 	const path: string = percentDecoded(uri);
-	for (let i = 0; i < files.length; i++) {
-		if (files[i].name == path) { return Result.ok([...files[i].bytes]); }
+	for (const file of files) {
+		if (file.name == path) { return Result.ok([...file.bytes]); }
 	}
 	return Result.err(GltfError.FileNotFound);
 }

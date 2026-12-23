@@ -1,7 +1,6 @@
 import { asString, at } from "std/serialize/json/accessors";
 import { JsonKind, JsonValue } from "std/serialize/json/types";
 import {
-	vec3,
 	Vec3,
 	Quat,
 	Mat4,
@@ -12,6 +11,7 @@ import {
 } from "../../math/math3d";
 import {
 	GltfError,
+	arrayOf,
 	countOf,
 	fieldOf,
 	hasField,
@@ -19,11 +19,12 @@ import {
 	isNull,
 	numberAt,
 	optionalIntField,
+	vec3Field,
 } from "../gltfJson";
 import { GltfLight, LIGHTS, lightAt } from "../gltfLight";
 import { GltfCurve, GltfCurvePath, GltfCurveMode, forValues } from "../gltfCurve";
-import { GltfDiagnostic, gltfFailure, sourceName } from "./diagnostic";
-import { NO_MESH, GltfTransform, GltfNode, identityTransform } from "./data";
+import { GltfDiagnostic, GltfPlace, failure, gltfFailure, sourceName } from "./diagnostic";
+import { NO_MESH, GltfData, GltfTransform, GltfNode, identityTransform } from "./data";
 import { weightsField } from "./morphs";
 
 const MATRIX_ROUNDTRIP_TOLERANCE: float32 = 0.00001;
@@ -93,29 +94,72 @@ function lightOf(
 	return Result.ok(lights[index] as (GltfLight | null));
 }
 
-export function loadNode(
+// The document's nodes, read into `data.nodes` in its order.
+export function loadNodes(
+	ref data: GltfData, root: JsonValue, source: string,
+): Result<void, GltfDiagnostic> {
+	const lights: Vec<GltfLight> = try documentLights(root, source);
+	const nodes: JsonValue = arrayOf(root, "nodes");
+	const skinCount: int32 = countOf(arrayOf(root, "skins"));
+	for (let i = 0; i < countOf(nodes); i++) {
+		const place: GltfPlace = {
+			source: source, location: `$.nodes[${i}]`, name: sourceName(nodes.at(i)),
+		};
+		let cause: string = "";
+		const node = loadNode(nodes.at(i), lights, cause);
+		if (!node.ok) { return Result.err(place.failure(node.error, "", cause)); }
+		const skin = node.value.skin;
+		if (skin !== null && (skin < 0 || skin >= skinCount || node.value.mesh < 0)) {
+			return Result.err(place.failure(GltfError.BadNode, "",
+				"skin node requires a mesh and a valid skin reference"));
+		}
+		data.nodes.push(node.value);
+	}
+	return Result.ok(null);
+}
+
+function loadNode(
 	node: JsonValue, lights: Readonly<Span<GltfLight>>, ref cause: string,
 ): Result<GltfNode, GltfError> {
 	if (node === null || node.kind != JsonKind.Object) {
 		return Result.err(GltfError.Unsupported);
 	}
-	const nodeWeights = try weightsField(node);
-	const hasMatrix: boolean = hasField(node, "matrix");
-	if (hasMatrix && (hasField(node, "translation") || hasField(node, "rotation") ||
-		hasField(node, "scale"))) {
+	let weights: Vec<float32> = try weightsField(node);
+	const local: GltfTransform = try localOf(node, cause);
+	let children: Vec<int32> = try childrenOf(node);
+	const nameField: JsonValue = fieldOf(node, "name");
+	if (!isNull(nameField) && nameField.kind != JsonKind.String) {
 		return Result.err(GltfError.Unsupported);
 	}
+	const meshField: JsonValue = fieldOf(node, "mesh");
+	let mesh: int32 = NO_MESH;
+	if (!isNull(meshField)) {
+		mesh = intValue(meshField);
+		if (mesh < 0) { return Result.err(GltfError.Unsupported); }
+	}
+	return Result.ok({
+		name: isNull(nameField) ? "" : nameField.asString(),
+		hidden: !(try visibleOf(node)), light: try lightOf(node, lights, cause), variants: [],
+		mesh: mesh,
+		skin: try optionalIntField(node, "skin"), skinMeshes: [],
+		morph: null, weights: move weights,
+		local: local,
+		children: move children,
+	});
+}
+
+// A field that is null counts as absent.
+function localOf(node: JsonValue, ref cause: string): Result<GltfTransform, GltfError> {
 	let local: GltfTransform = identityTransform();
-	if (hasMatrix) { local = try matrixTransform(fieldOf(node, "matrix")); }
-	const translation: JsonValue = fieldOf(node, "translation");
-	if (!isNull(translation)) {
-		if (translation.kind != JsonKind.Array || countOf(translation) != 3) {
+	if (hasField(node, "matrix")) {
+		if (hasField(node, "translation") || hasField(node, "rotation") ||
+			hasField(node, "scale")) {
 			return Result.err(GltfError.Unsupported);
 		}
-		const x: float32 = try numberAt(translation, 0);
-		const y: float32 = try numberAt(translation, 1);
-		const z: float32 = try numberAt(translation, 2);
-		local.position = vec3(x, y, z);
+		local = try matrixTransform(fieldOf(node, "matrix"));
+	}
+	if (!isNull(fieldOf(node, "translation"))) {
+		local.position = try vec3Field(node, "translation", local.position);
 	}
 	const rotation: JsonValue = fieldOf(node, "rotation");
 	if (!isNull(rotation)) {
@@ -133,66 +177,42 @@ export function loadNode(
 		}
 		local.rotation = rest;
 	}
-	const scale: JsonValue = fieldOf(node, "scale");
-	if (!isNull(scale)) {
-		if (scale.kind != JsonKind.Array || countOf(scale) != 3) {
-			return Result.err(GltfError.Unsupported);
-		}
-		const x: float32 = try numberAt(scale, 0);
-		const y: float32 = try numberAt(scale, 1);
-		const z: float32 = try numberAt(scale, 2);
-		const determinant: float32 = x * y * z;
+	if (!isNull(fieldOf(node, "scale"))) {
+		const scale: Vec3 = try vec3Field(node, "scale", local.scale);
+		const determinant: float32 = scale.x * scale.y * scale.z;
 		if (!Number.isFinite(determinant) || determinant == 0.0) {
-			cause = `scale [${x}, ${y}, ${z}] has no inverse`;
+			cause = `scale [${scale.x}, ${scale.y}, ${scale.z}] has no inverse`;
 			return Result.err(GltfError.BadNode);
 		}
-		local.scale = vec3(x, y, z);
+		local.scale = scale;
 	}
-	let children: Vec<int32> = [];
-	const childField: JsonValue = fieldOf(node, "children");
-	if (!isNull(childField)) {
-		if (childField.kind != JsonKind.Array) {
-			return Result.err(GltfError.Unsupported);
-		}
-		const childCount: int32 = countOf(childField);
-		for (let i = 0; i < childCount; i++) {
-			const childIndex: int32 = intValue(at(childField, i));
-			if (childIndex < 0) {
-				return Result.err(GltfError.Unsupported);
-			}
-			children.push(childIndex);
-		}
-	}
-	const nameField: JsonValue = fieldOf(node, "name");
-	if (!isNull(nameField) && nameField.kind != JsonKind.String) {
-		return Result.err(GltfError.Unsupported);
-	}
-	const meshField: JsonValue = fieldOf(node, "mesh");
-	let mesh: int32 = NO_MESH;
-	if (!isNull(meshField)) {
-		mesh = intValue(meshField);
-		if (mesh < 0) { return Result.err(GltfError.Unsupported); }
-	}
-	return Result.ok({
-		name: isNull(nameField) ? "" : nameField.asString(),
-		hidden: !(try visibleOf(node)), light: try lightOf(node, lights, cause), variants: [],
-		mesh: mesh,
-		skin: try optionalIntField(node, "skin"), skinMeshes: [],
-		morph: null, weights: move nodeWeights,
-		local: local,
-		children: children,
-	});
+	return Result.ok(local);
 }
 
-export function documentLights(root: JsonValue, source: string): Result<Vec<GltfLight>, GltfDiagnostic> {
+function childrenOf(node: JsonValue): Result<Vec<int32>, GltfError> {
+	let children: Vec<int32> = [];
+	const field: JsonValue = fieldOf(node, "children");
+	if (isNull(field)) { return Result.ok(move children); }
+	if (field.kind != JsonKind.Array) { return Result.err(GltfError.Unsupported); }
+	for (let i = 0; i < countOf(field); i++) {
+		const child: int32 = intValue(field.at(i));
+		if (child < 0) { return Result.err(GltfError.Unsupported); }
+		children.push(child);
+	}
+	return Result.ok(move children);
+}
+
+function documentLights(
+	root: JsonValue, source: string,
+): Result<Vec<GltfLight>, GltfDiagnostic> {
 	let lights: Vec<GltfLight> = [];
 	const list: JsonValue = fieldOf(fieldOf(fieldOf(root, "extensions"), LIGHTS), "lights");
 	for (let i = 0; i < countOf(list); i++) {
 		let cause: string = "";
 		const light = lightAt(list.at(i), i, cause);
 		if (!light.ok) {
-			return Result.err(gltfFailure(light.error, source, `$.extensions.${LIGHTS}.lights[${i}]`,
-				sourceName(list.at(i)), cause));
+			return Result.err(gltfFailure(light.error, source,
+				`$.extensions.${LIGHTS}.lights[${i}]`, sourceName(list.at(i)), cause));
 		}
 		lights.push(light.value);
 	}

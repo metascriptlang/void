@@ -31,20 +31,26 @@ function formatForMime(mime: string): Result<ImageFormat, GltfError> {
 	};
 }
 
+// Refuses `image` when it names another format than its bytes have.
+function checkDeclared(image: JsonValue, format: ImageFormat): Result<void, GltfError> {
+	if (!hasField(image, "mimeType")) { return Result.ok(null); }
+	const declared: ImageFormat = try formatForMime(fieldOf(image, "mimeType").asString());
+	if (declared != format) { return Result.err(GltfError.BadImage); }
+	return Result.ok(null);
+}
+
 function loadInlineImage(uri: string, image: JsonValue): Result<ImageView, GltfError> {
 	const comma: int32 = uri.indexOf(",") as int32;
 	if (comma < 5) { return Result.err(GltfError.BadImage); }
 	const header: string = uri.substring(5, comma);
 	if (!header.endsWith(";base64")) { return Result.err(GltfError.Unsupported); }
 	const format: ImageFormat = try formatForMime(header.substring(0, header.length - 7));
-	if (hasField(image, "mimeType")) {
-		const declared: ImageFormat = try formatForMime(fieldOf(image, "mimeType").asString());
-		if (declared != format) { return Result.err(GltfError.BadImage); }
-	}
+	const _declared = try checkDeclared(image, format);
 	let inlineBytes: Vec<uint8> = try base64Bytes(uri.substring(comma + 1), GltfError.BadImage);
 	const count: int32 = inlineBytes.length as int32;
 	return Result.ok({
-		buffer: -1, offset: 0, length: count, format: format, inlineBytes: move inlineBytes, uri: uri,
+		buffer: -1, offset: 0, length: count, format: format, inlineBytes: move inlineBytes,
+		uri: uri,
 	});
 }
 
@@ -55,10 +61,7 @@ function fileImage(
 	const sniffed: Result<ImageFormat, ImageError> = imageFormatOf(bytes);
 	if (!sniffed.ok) { return Result.err(GltfError.BadImage); }
 	const format: ImageFormat = sniffed.value;
-	if (hasField(image, "mimeType")) {
-		const declared: ImageFormat = try formatForMime(fieldOf(image, "mimeType").asString());
-		if (declared != format) { return Result.err(GltfError.BadImage); }
-	}
+	const _declared = try checkDeclared(image, format);
 	const count: int32 = bytes.length as int32;
 	return Result.ok({
 		buffer: -1, offset: 0, length: count, format: format, inlineBytes: move bytes, uri: uri,
@@ -103,7 +106,8 @@ export function loadImageView(
 	return Result.ok(out);
 }
 
-// The images a caller opens lie in a file of their own, in the .glb's binary chunk, or in a data: URI.
+// The images a caller opens lie in a file of their own, in the .glb's binary chunk, or in a data:
+// URI.
 function leaves(images: GltfImages, image: GltfImageSource, fromGlb: boolean): boolean {
 	if (images == GltfImages.Decoded) { return false; }
 	if (image.uri.startsWith("data:")) { return images == GltfImages.Left; }
@@ -119,10 +123,13 @@ export function readImage(
 	fromGlb: boolean,
 ): Result<ImageRead, GltfError> {
 	const source: GltfImageSource = {
-		index: index, uri: named.uri, buffer: named.buffer, offset: named.offset, length: named.length,
+		index: index, uri: named.uri, buffer: named.buffer, offset: named.offset,
+		length: named.length,
 		mime: hasField(image, "mimeType") ? fieldOf(image, "mimeType").asString() : "",
 	};
-	if (leaves(images, source, fromGlb)) { return Result.ok({ left: source, pixels: { pixels: [], width: 0, height: 0 } }); }
+	if (leaves(images, source, fromGlb)) {
+		return Result.ok({ left: source, pixels: { pixels: [], width: 0, height: 0 } });
+	}
 	return Result.ok({ left: null, pixels: try decodeView(named, buffers) });
 }
 

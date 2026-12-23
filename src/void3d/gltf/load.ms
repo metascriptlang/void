@@ -23,7 +23,8 @@ export function loadGltfDetailed(
 	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 	files: Vec<GltfFile> | null = null,
 ): Result<GltfData, GltfDiagnostic> {
-	let read = try decodeGltf(try parsedGltf(json, source), buffer, false, source, importOf(materials), gltfInputs(files));
+	let read = try decodeGltf(try parsedGltf(json, source), buffer, false, source,
+		importOf(materials), gltfInputs(files));
 	return Result.ok(move read.data);
 }
 
@@ -44,8 +45,8 @@ export function readDocument(
 	materials: GltfMaterialImport,
 	inputs: Readonly<GltfInputs>,
 ): Result<GltfRead, GltfDiagnostic> {
-	let read = try decodeGltf(document.root, bytes[document.binaryStart..document.binaryEnd], document.fromGlb,
-		source, materials, inputs);
+	let read = try decodeGltf(document.root, bytes[document.binaryStart..document.binaryEnd],
+		document.fromGlb, source, materials, inputs);
 	read.binaryStart = document.binaryStart;
 	return Result.ok(move read);
 }
