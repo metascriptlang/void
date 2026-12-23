@@ -26,11 +26,28 @@ import {
 	memoryFree,
 	memoryPropertiesOf,
 } from "../memory";
-import { ResourceError, VULKAN_OK, VULKAN_OUT_OF_MEMORY, failure, stopOnVulkan } from "../status";
+import { ResourceError, VULKAN_OUT_OF_MEMORY, checked, commanded } from "../status";
 import { stop } from "../../types.ms";
 import { VulkanResources } from "./state";
 
 const NO_BLOCK: OpenedBlock = { memory: 0, mapped: 0 };
+
+function openBlock(typeIndex: int32, size: uint64, owner: DedicatedOwner, map: boolean): OpenedBlock {
+	let memory: uint64 = 0;
+	const allocated = vulkanMemoryAllocate(typeIndex, size, owner.buffer, owner.image, memory);
+	if (allocated == VULKAN_OUT_OF_MEMORY) { return NO_BLOCK; }
+	commanded(allocated);
+	let mapped: uint64 = 0;
+	if (map) {
+		const mapping = vulkanMemoryMap(memory, mapped);
+		if (mapping == VULKAN_OUT_OF_MEMORY) {
+			vulkanMemoryFree(memory);
+			return NO_BLOCK;
+		}
+		commanded(mapping);
+	}
+	return { memory: memory, mapped: mapped };
+}
 
 export function memoryDevice(): MemoryDevice {
 	let device: MemoryDevice = {
@@ -38,31 +55,18 @@ export function memoryDevice(): MemoryDevice {
 		heapSizes: [],
 		nonCoherentAtomSize: adapterLimit(AdapterLimit.NonCoherentAtomSize) as uint64,
 		maxAllocationCount: adapterLimit(AdapterLimit.MemoryAllocationCount) as uint32,
-		openBlock: (typeIndex: int32, size: uint64, owner: DedicatedOwner, map: boolean): OpenedBlock => {
-			let memory: uint64 = 0;
-			const allocated = vulkanMemoryAllocate(typeIndex, size, owner.buffer, owner.image, memory);
-			if (allocated == VULKAN_OUT_OF_MEMORY) { return NO_BLOCK; }
-			if (allocated != VULKAN_OK) { stopOnVulkan(); }
-			let mapped: uint64 = 0;
-			if (map) {
-				const mapping = vulkanMemoryMap(memory, mapped);
-				if (mapping == VULKAN_OUT_OF_MEMORY) {
-					vulkanMemoryFree(memory);
-					return NO_BLOCK;
-				}
-				if (mapping != VULKAN_OK) { stopOnVulkan(); }
-			}
-			return { memory: memory, mapped: mapped };
-		},
+		openBlock: openBlock,
 		closeBlock: (memory: uint64): void => { vulkanMemoryFree(memory); },
 	};
 	for (let i: int32 = 0; i < vulkanMemoryTypeCount(); i++) {
 		let flags: uint32 = 0;
 		let heap: int32 = 0;
-		if (vulkanMemoryType(i, flags, heap) != VULKAN_OK) { stopOnVulkan(); }
+		commanded(vulkanMemoryType(i, flags, heap));
 		device.types.push({ properties: memoryPropertiesOf(flags), heap: heap });
 	}
-	for (let i: int32 = 0; i < vulkanMemoryHeapCount(); i++) { device.heapSizes.push(vulkanMemoryHeapSize(i)); }
+	for (let i: int32 = 0; i < vulkanMemoryHeapCount(); i++) {
+		device.heapSizes.push(vulkanMemoryHeapSize(i));
+	}
 	return device;
 }
 
@@ -76,8 +80,8 @@ export function closedMemory(): MemoryDevice {
 		heapSizes: [],
 		nonCoherentAtomSize: 1,
 		maxAllocationCount: 0,
-		openBlock: (typeIndex: int32, size: uint64, owner: DedicatedOwner, map: boolean): OpenedBlock => { refuseClosed(); },
-		closeBlock: (memory: uint64): void => { refuseClosed(); },
+		openBlock: (typeIndex, size, owner, map): OpenedBlock => { refuseClosed(); },
+		closeBlock: (memory): void => { refuseClosed(); },
 	};
 }
 
@@ -90,68 +94,84 @@ function dedicationOf(code: int32): Dedication {
 	};
 }
 
-function place(ref r: VulkanResources, request: MemoryRequest): Result<MemoryAllocation, ResourceError> {
-	const placed = memoryAllocate(r.memory, request);
-	if (placed.ok) { return Result.ok(placed.value); }
-	return match (placed.error) {
-		MemoryError.OutOfMemory | MemoryError.AllocationCountExceeded | MemoryError.BlockAllocationFailed =>
-			Result.err(ResourceError.OutOfMemory),
+function allocate(
+	ref r: VulkanResources,
+	request: MemoryRequest,
+): Result<MemoryAllocation, ResourceError> {
+	const allocated = memoryAllocate(r.memory, request);
+	if (allocated.ok) { return Result.ok(allocated.value); }
+	return match (allocated.error) {
+		MemoryError.OutOfMemory |
+		MemoryError.AllocationCountExceeded |
+		MemoryError.BlockAllocationFailed => Result.err(ResourceError.OutOfMemory),
 		MemoryError.NoCompatibleMemory => {
-			stop(`vulkan: no memory type in memoryTypeBits ${request.typeBits} is ${request.kind.toString()}`);
+			stop(
+				`vulkan: no memory type in memoryTypeBits ${request.typeBits} is ` +
+					request.kind.toString(),
+			);
 		},
-		MemoryError.InvalidAllocation => { stop("vulkan: memoryAllocate answered InvalidAllocation"); },
+		MemoryError.InvalidAllocation => {
+			stop("vulkan: memoryAllocate answered InvalidAllocation");
+		},
 	};
 }
 
 export function freeMemory(ref r: VulkanResources, allocation: MemoryAllocation): void {
 	const freed = memoryFree(r.memory, allocation);
 	if (!freed.ok) {
-		stop(`vulkan: freeing ${allocation.size} bytes at ${allocation.offset} answered ${freed.error.toString()}`);
+		stop(
+			`vulkan: freeing ${allocation.size} bytes at ${allocation.offset} answered ` +
+				freed.error.toString(),
+		);
 	}
 }
 
-export function placeBuffer(ref r: VulkanResources, native: uint64, kind: MemoryKind): Result<MemoryAllocation, ResourceError> {
+function place(
+	ref r: VulkanResources,
+	owner: DedicatedOwner,
+	kind: MemoryKind,
+): Result<MemoryAllocation, ResourceError> {
+	const image = owner.image != 0;
 	let size: uint64 = 0;
 	let alignment: uint64 = 0;
 	let typeBits: uint32 = 0;
 	let dedication: int32 = 0;
-	vulkanBufferRequirements(native, size, alignment, typeBits, dedication);
-	const placed = try place(r, {
+	if (image) {
+		vulkanImageRequirements(owner.image, size, alignment, typeBits, dedication);
+	} else {
+		vulkanBufferRequirements(owner.buffer, size, alignment, typeBits, dedication);
+	}
+	const placed = try allocate(r, {
 		size: size,
 		alignment: alignment,
 		typeBits: typeBits,
 		kind: kind,
-		tiling: Tiling.Linear,
+		tiling: image ? Tiling.Optimal : Tiling.Linear,
 		dedication: dedicationOf(dedication),
-		owner: { buffer: native, image: 0 },
+		owner: owner,
 	});
-	const bound = vulkanBufferBind(native, placed.memory, placed.offset);
-	if (bound != VULKAN_OK) {
+	const bound = checked(image
+		? vulkanImageBind(owner.image, placed.memory, placed.offset)
+		: vulkanBufferBind(owner.buffer, placed.memory, placed.offset));
+	if (!bound.ok) {
 		freeMemory(r, placed);
-		return Result.err(failure(bound));
+		return Result.err(bound.error);
 	}
 	return Result.ok(placed);
 }
 
-export function placeImage(ref r: VulkanResources, native: uint64, kind: MemoryKind): Result<MemoryAllocation, ResourceError> {
-	let size: uint64 = 0;
-	let alignment: uint64 = 0;
-	let typeBits: uint32 = 0;
-	let dedication: int32 = 0;
-	vulkanImageRequirements(native, size, alignment, typeBits, dedication);
-	const placed = try place(r, {
-		size: size,
-		alignment: alignment,
-		typeBits: typeBits,
-		kind: kind,
-		tiling: Tiling.Optimal,
-		dedication: dedicationOf(dedication),
-		owner: { buffer: 0, image: native },
-	});
-	const bound = vulkanImageBind(native, placed.memory, placed.offset);
-	if (bound != VULKAN_OK) {
-		freeMemory(r, placed);
-		return Result.err(failure(bound));
-	}
-	return Result.ok(placed);
+export function placeBuffer(
+	ref r: VulkanResources,
+	native: uint64,
+	kind: MemoryKind,
+): Result<MemoryAllocation, ResourceError> {
+	return place(r, { buffer: native, image: 0 }, kind);
+}
+
+export function placeImage(
+	ref r: VulkanResources,
+	native: uint64,
+	kind: MemoryKind,
+): Result<MemoryAllocation, ResourceError> {
+	return place(r, { buffer: 0, image: native }, kind);
 }
