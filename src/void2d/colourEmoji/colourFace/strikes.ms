@@ -1,5 +1,12 @@
 import { clearReason } from "./reason";
-import { COLOUR_ABSENT, COLOUR_PRESENT, KIND_SBIX, Strike, Bitmap, ColourFace } from "./face";
+import {
+	COLOUR_ABSENT,
+	COLOUR_PRESENT,
+	Bitmap,
+	ColourFace,
+	Strike,
+	StrikeTable,
+} from "./face";
 import { findCbdt } from "./cbdt";
 import { findSbix } from "./sbix";
 
@@ -11,10 +18,10 @@ function findBitmap(
 	out: Bitmap,
 ): int32 {
 	clearReason();
-	if (strike.kind == KIND_SBIX) {
-		return findSbix(face, bytes, strike, glyph, 0, out);
-	}
-	return findCbdt(face, bytes, strike, glyph, out);
+	return match (strike.table) {
+		StrikeTable.Cbdt => findCbdt(face, bytes, strike, glyph, out),
+		StrikeTable.Sbix => findSbix(face, bytes, strike, glyph, 0, out),
+	};
 }
 
 class Choice {
@@ -33,8 +40,7 @@ export function chooseStrike(
 	let hasBest = false;
 	let bestPpem: int32 = 0;
 	let refusal = COLOUR_ABSENT;
-	for (let i: int32 = 0; i < face.strikes.length; i++) {
-		const strike = face.strikes[i];
+	for (const strike of face.strikes) {
 		const found = new Bitmap();
 		const code = findBitmap(face, bytes, strike, glyph, found);
 		if (code == COLOUR_PRESENT) {

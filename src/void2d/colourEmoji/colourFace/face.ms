@@ -10,8 +10,6 @@ export const COLOUR_REFUSED: int32 = -1;
 export const MAX_STRIKES: int32 = 64;
 export const MAX_SIDE: int32 = 4096;
 const REFUSED_SLOTS: int32 = 64;
-export const KIND_CBDT: int32 = 0;
-export const KIND_SBIX: int32 = 1;
 const MAX_REFUSED_TAGS: int32 = 8;
 const MAX_REPORTED: int32 = 64;
 
@@ -23,8 +21,13 @@ export struct Table {
 
 export const NO_TABLE: Table = { offset: 0, length: 0, found: false };
 
+export enum StrikeTable {
+	Cbdt,
+	Sbix,
+}
+
 export class Strike {
-	kind: int32 = KIND_CBDT;
+	table: StrikeTable = StrikeTable.Cbdt;
 	arrayAt: int64 = 0;
 	subtables: int64 = 0;
 	ppemX: int32 = 0;
@@ -73,9 +76,6 @@ export class ColourFace {
 
 	constructor(length: int64) {
 		this.length = length;
-		for (let i: int32 = 0; i < REFUSED_SLOTS; i++) {
-			this.refused[i] = false;
-		}
 	}
 }
 
@@ -88,10 +88,8 @@ export function refusedBefore(face: ColourFace, slot: int32): boolean {
 }
 
 export function tagRefusedBefore(face: ColourFace, tag: int64): boolean {
-	for (let i: int32 = 0; i < face.refusedTags.length; i++) {
-		if (face.refusedTags[i] == tag) {
-			return true;
-		}
+	if (face.refusedTags.includes(tag)) {
+		return true;
 	}
 	if (face.refusedTags.length < MAX_REFUSED_TAGS) {
 		face.refusedTags.push(tag);
@@ -100,12 +98,10 @@ export function tagRefusedBefore(face: ColourFace, tag: int64): boolean {
 }
 
 export function reportedBefore(face: ColourFace, glyph: int32): boolean {
-	for (let i: int32 = 0; i < face.reported.length; i++) {
-		if (face.reported[i] == glyph) {
-			return true;
-		}
-	}
-	if (face.reported.length == MAX_REPORTED) {
+	if (
+		face.reported.includes(glyph) ||
+		face.reported.length == MAX_REPORTED
+	) {
 		return true;
 	}
 	face.reported.push(glyph);
