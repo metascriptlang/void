@@ -10,6 +10,7 @@ import {
 import { MaterialId } from "../draw";
 import { ScaledCopy } from "../screenFx";
 import { SkyPass } from "../sky";
+import { FxaaPass } from "../fxaa";
 import {
 	ForwardOutlineSettings,
 	ForwardOutlinePass,
@@ -55,6 +56,11 @@ export interface ForwardRenderer {
 	toneMap: ToneMapPass | null;
 	hdrColors: Vec<ColorAttachment>;
 	toneMapColors: Vec<ColorAttachment>;
+	// FXAA when setFxaa turned it on, and the frame it reads: `colorTarget` then gets its result.
+	fxaa: FxaaPass | null;
+	aliased: RenderTarget;
+	// Whether the attachments above are of the targets the next frame draws into.
+	attached: boolean;
 	// How many times the colour and depth targets were made: the first prepare, a new size or a
 	// new GPU context each add one. A caller holding the target's view (a void2d tile of
 	// `colorTarget`) renews it when this differs from the value it saw, in place of a poll of
@@ -191,6 +197,11 @@ export function fromCore(error: RendererError): ForwardError {
 		RendererError.SoftParticlePhase => ForwardError.SoftParticlePhase,
 		RendererError.SoftParticleBlend => ForwardError.SoftParticleBlend,
 	};
+}
+
+// The target a frame's last pass before FXAA draws into.
+export function drawnTarget(this renderer: ForwardRenderer): RenderTarget {
+	return renderer.fxaa === null ? renderer.colorTarget : renderer.aliased;
 }
 
 export function screenTriangle(renderer: ForwardRenderer): uint32 {

@@ -507,6 +507,14 @@ const CHECKS: Check[] = [
 		name: "anisotropy",
 		runs: [...passes("anisotropy:"), refused(["blurred together"], ["VOID_ANISOTROPY=1"])],
 	},
+	{
+		name: "fxaaForward",
+		runs: [
+			...passes("forward FXAA:", ["0", "1", "2"].map((kind: string): string[] => [`VOID_FXAA_CASE=${kind}`])),
+			refused(["are between black and white"], ["VOID_FXAA_CONTROL=1"]),
+			refused(["it does not draw the first frame"], ["VOID_FXAA_CONTROL=2"]),
+		],
+	},
 	{ name: "meshLod", runs: meshLod() },
 	{
 		name: "gltfLevels",

@@ -19,6 +19,7 @@ export {
 	setBackground,
 	setSky,
 	setBloom,
+	setFxaa,
 	setOutlineBlend,
 	setOutlineSettings,
 } from "./forwardRenderer/settings";

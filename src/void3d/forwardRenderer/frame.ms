@@ -14,6 +14,7 @@ import { DrawContext, DrawItem, closePrecompile, openPrecompile } from "../draw"
 import { writeSkyParams } from "../sky";
 import { Environment } from "../environment";
 import "../bloom";
+import { FxaaPass } from "../fxaa";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
 import {
@@ -42,6 +43,7 @@ import {
 	FAR_DEPTH,
 	SCREEN_CLEAR,
 	fromCore,
+	drawnTarget,
 	stopOnClosed,
 } from "./state";
 import { drawSceneLists, looksThrough } from "./scenePasses";
@@ -57,14 +59,21 @@ function adoptContext(renderer: ForwardRenderer): void {
 	if (toneMap !== null) { toneMap.bloom.adoptContext(); }
 	const outline: ForwardOutlinePass | null = renderer.outline;
 	if (outline !== null) { outline.adoptContext(); }
+	const fxaa: FxaaPass | null = renderer.fxaa;
+	if (fxaa !== null) { fxaa.adoptContext(); }
 }
 
 function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): void {
-	if (renderer.colorTarget.isAllocatedAt(width, height)) { return; }
-	renderer.colorTarget.resize(width, height);
-	renderer.depthTarget.resize(width, height);
-	renderer.targetEpoch = renderer.targetEpoch + 1;
-	renderer.sceneColors[0] = renderer.colorTarget.asColor(LoadAction.Clear, renderer.background);
+	const kept: boolean = renderer.colorTarget.isAllocatedAt(width, height);
+	if (kept && renderer.attached) { return; }
+	if (!kept) {
+		renderer.colorTarget.resize(width, height);
+		renderer.depthTarget.resize(width, height);
+		renderer.targetEpoch = renderer.targetEpoch + 1;
+	}
+	const drawn: RenderTarget = renderer.drawnTarget();
+	drawn.resize(width, height);
+	renderer.sceneColors[0] = drawn.asColor(LoadAction.Clear, renderer.background);
 	renderer.sceneDepth =
 		renderer.depthTarget.asDepth(
 			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare,
@@ -73,15 +82,16 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 	renderer.toneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store);
 	renderer.blendedDepth = renderer.toneDepth;
-	renderer.decalColors[0] = renderer.colorTarget.asColor(LoadAction.Load, SCREEN_CLEAR);
-	renderer.toneMappedColors[0] = renderer.colorTarget.asColor(LoadAction.Load, SCREEN_CLEAR);
+	renderer.decalColors[0] = drawn.asColor(LoadAction.Load, SCREEN_CLEAR);
+	renderer.toneMappedColors[0] = drawn.asColor(LoadAction.Load, SCREEN_CLEAR);
+	renderer.attached = true;
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap === null) { return; }
 	toneMap.target.resize(width, height);
 	renderer.decalColors[0] = toneMap.target.asColor(LoadAction.Load, SCREEN_CLEAR);
 	renderer.hdrColors[0] =
 		toneMap.target.asColor(LoadAction.Clear, linearBackground(renderer.background));
-	renderer.toneMapColors[0] = renderer.colorTarget.asColor(LoadAction.DontCare, SCREEN_CLEAR);
+	renderer.toneMapColors[0] = drawn.asColor(LoadAction.DontCare, SCREEN_CLEAR);
 }
 
 function requireOutlineState(renderer: ForwardRenderer): void {
@@ -110,6 +120,10 @@ function screensRefusal(
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	const toned: RendererError | null = toneMap === null ? null : toneMap.refusal(context);
 	if (toned !== null) { return toned; }
+	const fxaa: FxaaPass | null = renderer.fxaa;
+	const smoothed: RendererError | null =
+		fxaa === null ? null : context.screenRefusal(fxaa.material);
+	if (smoothed !== null) { return smoothed; }
 	return outline === null ? null : outline.refusal(context);
 }
 
@@ -152,6 +166,11 @@ export function prepareFrame(
 	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
 	const _shadowed: float64 = endStep(STEP_SHADOW_PASS, shadowStart);
 	drawFrame(renderer, outline, items, width, height);
+	const fxaa: FxaaPass | null = renderer.fxaa;
+	if (fxaa !== null) {
+		if (fxaa.sampler.handle == 0) { fxaa.adoptContext(); }
+		fxaa.draw(renderer.core, renderer.aliased, renderer.colorTarget);
+	}
 	if (renderer.keepsSeen) {
 		const depth: RenderTarget = outline !== null ? outline.depth : renderer.depthTarget;
 		renderer.seen = {
@@ -232,7 +251,7 @@ function drawFrame(
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap === null) {
 		drawSceneLists(renderer, items, renderer.sceneColors,
-			lookedThrough ? renderer.colorTarget : null);
+			lookedThrough ? renderer.drawnTarget() : null);
 	} else {
 		drawSceneLists(renderer, items, renderer.hdrColors, lookedThrough ? toneMap.target : null);
 	}

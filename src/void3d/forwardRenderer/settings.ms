@@ -2,6 +2,9 @@ import { Vec4 } from "../../math/math3d";
 import { DrawContext } from "../draw";
 import { BloomSettings } from "../bloom";
 import { SkyMode } from "../sky";
+import { FxaaPass } from "../fxaa";
+import { PixelFormat } from "../../gpu/door";
+import { RenderTarget } from "../../gpu/target";
 import {
 	ForwardOutlineSettings,
 	ForwardOutlinePass,
@@ -37,6 +40,27 @@ export function setSky(renderer: ForwardRenderer, mode: SkyMode, blur: float32 =
 export function setBloom(renderer: ForwardRenderer, settings: BloomSettings | null): void {
 	if (renderer.closed) { stopOnClosed("setBloom"); }
 	setPresetBloom(renderer.core, renderer.toneMap, settings, "forward");
+}
+
+// Smooths the edges of the finished frame, the overlay's too, h3d.scene.pbr.Renderer's enableFXAA;
+// off as made. It takes a colour target of the frame's size, released when it is turned off. An edge
+// against a transparent background keeps its own alpha.
+export function setFxaa(renderer: ForwardRenderer, on: boolean): void {
+	if (renderer.closed) { stopOnClosed("setFxaa"); }
+	const context: DrawContext = renderer.core.context;
+	const pass: FxaaPass | null = renderer.fxaa;
+	if (on == (pass !== null)) { return; }
+	context.requireOpen("setFxaa");
+	if (pass === null) {
+		renderer.fxaa = FxaaPass.reserve(context);
+	} else {
+		pass.close(context, "setFxaa");
+		renderer.aliased.close();
+		renderer.aliased = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+		renderer.fxaa = null;
+	}
+	renderer.attached = false;
+	renderer.core.changed = true;
 }
 
 // Per-frame scalar, like setExposure. Zero uses the original pass and program keys exactly.

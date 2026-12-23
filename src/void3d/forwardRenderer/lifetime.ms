@@ -18,6 +18,7 @@ import {
 	closeScaledCopy,
 } from "../screenFx";
 import { SkyPass, closeSky } from "../sky";
+import { FxaaPass } from "../fxaa";
 import { ForwardOutlineSettings, ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, TONE_MAP_PASS_BLOCKS } from "../toneMap";
 import { Renderer, RendererError, closeRenderer, sceneDepthFormat } from "../renderer";
@@ -123,6 +124,9 @@ function make(
 		toneMap: toneMap,
 		hdrColors: new Array(1),
 		toneMapColors: new Array(1),
+		fxaa: null,
+		aliased: RenderTarget.unallocated(PixelFormat.Rgba8, true),
+		attached: false,
 		targetEpoch: 0,
 		closed: false,
 	};
@@ -139,6 +143,7 @@ export function closeForward(renderer: ForwardRenderer): void {
 	}
 	renderer.colorTarget.close();
 	renderer.depthTarget.close();
+	renderer.aliased.close();
 	renderer.softDepth.close();
 	closeDepthCopy(renderer.softDepthCopy);
 	renderer.sampler = renderer.sampler.released();
@@ -152,6 +157,8 @@ export function closeForward(renderer: ForwardRenderer): void {
 	releaseScreenMaterial(context, renderer.overMaterial, "closeForward", "its over material");
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap !== null) { toneMap.close(context, "closeForward"); }
+	const fxaa: FxaaPass | null = renderer.fxaa;
+	if (fxaa !== null) { fxaa.close(context, "closeForward"); }
 	if (!renderer.core.isClosed()) { closeRenderer(renderer.core); }
 	renderer.closed = true;
 }
