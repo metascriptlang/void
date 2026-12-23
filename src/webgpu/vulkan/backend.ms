@@ -29,7 +29,7 @@ import {
 	quietEnough,
 	takePipelines,
 } from "./pipelineCache";
-import { askPipeline, giveUpPipelines, pipelineWaits } from "./warmPipelines";
+import { askPipeline, giveUpPipelines, pipelineWaits, startAskedPipelines as startWarming } from "./warmPipelines";
 import { writeKept, writeKeptOnPool } from "../keptFile";
 import {
 	GPU_MAX_STAGE_BINDINGS,
@@ -338,6 +338,8 @@ export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int3
 	if (!words.ok) { stopOnResource("askRenderPipeline", words.error); }
 	return askPipeline(words.value);
 }
+
+export function startAskedPipelines(): void { startWarming(); }
 
 export function renderPipelineWaits(ticket: int32): boolean { return pipelineWaits(ticket); }
 

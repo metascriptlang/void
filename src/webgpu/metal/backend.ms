@@ -1319,6 +1319,8 @@ function checkAttribute(shader: int32, location: int32): void {
 // Pipelines are made at createRenderPipeline here, so no draw waits for one.
 export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int32 { return 0; }
 
+export function startAskedPipelines(): void {}
+
 export function renderPipelineWaits(_ticket: int32): boolean { return false; }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {

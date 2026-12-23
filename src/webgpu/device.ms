@@ -378,6 +378,9 @@ export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { useDevice
 	return backend.askRenderPipeline(resolvedRenderPipeline(descriptor));
 }
 
+// Starts compiling every pipeline asked for so far, in that order.
+@inline export function startAskedPipelines(this self: GPUDevice): void { backend.startAskedPipelines(); }
+
 @inline export function renderPipelineWaits(this self: GPUDevice, ticket: int32): boolean {
 	return backend.renderPipelineWaits(ticket);
 }

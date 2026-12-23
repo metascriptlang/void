@@ -141,6 +141,10 @@ export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int3
 	return runningVulkan() ? vulkan.askRenderPipeline(descriptor) : gl.askRenderPipeline(descriptor);
 }
 
+export function startAskedPipelines(): void {
+	if (runningVulkan()) { vulkan.startAskedPipelines(); } else { gl.startAskedPipelines(); }
+}
+
 export function renderPipelineWaits(ticket: int32): boolean {
 	return runningVulkan() ? vulkan.renderPipelineWaits(ticket) : gl.renderPipelineWaits(ticket);
 }

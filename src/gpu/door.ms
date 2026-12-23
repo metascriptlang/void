@@ -23,6 +23,7 @@ import {
 	doorAskPipeline,
 	doorMakePipeline,
 	doorPipelineWaits,
+	doorStartAskedPipelines,
 	doorMakeImage,
 	doorMakeHalfImage,
 	doorMakeImageMips,
@@ -136,6 +137,8 @@ export function makePipeline(descriptor: PipelineDescriptor): uint32 {
 }
 
 export function askPipeline(descriptor: PipelineDescriptor): int32 { return doorAskPipeline(descriptor); }
+
+export function startAskedPipelines(): void { doorStartAskedPipelines(); }
 
 export function pipelineWaits(ticket: int32): boolean { return doorPipelineWaits(ticket); }
 

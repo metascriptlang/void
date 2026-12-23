@@ -987,6 +987,8 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 	return device.askRenderPipeline(pipelineDescriptorOf(description));
 }
 
+export function doorStartAskedPipelines(): void { device.startAskedPipelines(); }
+
 export function doorPipelineWaits(ticket: int32): boolean { return device.renderPipelineWaits(ticket); }
 
 @noinline export function doorMakePipeline(description: PipelineDescriptor): uint32 {

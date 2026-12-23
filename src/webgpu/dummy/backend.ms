@@ -467,17 +467,23 @@ export function destroyShaderModule(module: GPUShaderModule): void {
 	vacate(shaders, module.id);
 }
 
-// Off, pipelines are made in place; on, an asked one waits until finishAskedPipelines.
+// Off, pipelines are made in place; on, an asked one waits until finishAskedPipelines finds it started.
 let asks: boolean = false;
 let asked: int32 = 0;
+let started: int32 = 0;
 let finished: int32 = 0;
 
 export function holdAskedPipelines(on: boolean): void {
 	asks = on;
+	started = asked;
 	finished = asked;
 }
 
-export function finishAskedPipelines(): void { finished = asked; }
+export function finishAskedPipelines(): void { finished = started; }
+
+export function askedPipelinesFinished(): boolean { return finished == asked; }
+
+export function startAskedPipelines(): void { started = asked; }
 
 export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int32 {
 	if (!asks) { return 0; }
@@ -485,7 +491,10 @@ export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int
 	return asked;
 }
 
-export function renderPipelineWaits(ticket: int32): boolean { return ticket > finished; }
+export function renderPipelineWaits(ticket: int32): boolean {
+	startAskedPipelines();
+	return ticket > finished;
+}
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);

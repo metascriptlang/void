@@ -1,3 +1,4 @@
+import { Atomic } from "std/atomic";
 import { vulkanRenderPipelineWarm, vulkanWarmGeneration, vulkanWarmStop } from "./vulkan.h";
 
 @passC("-I../../../deps/vulkan-headers/include");
@@ -20,22 +21,14 @@ export struct PipelineWords {
 	depthBiasClamp: float32;
 }
 
-struct Waiting {
-	ticket: int32;
-	words: PipelineWords;
-}
+const TICKET_SLOTS: int32 = 256;
 
-// Pipelines asked for ahead of their draw, made one after another on the pool as Filament's one
-// compiler thread makes them (VulkanPipelineCache.cpp:219-232, 346-385 @0c00399). A ticket at or
-// under `done` needs no more waiting: its pipeline is in the cache, or was given up.
-class WarmQueue {
-	waiting: Vec<Waiting> = [];
-	issued: int32 = 0;
-	done: int32 = 0;
-	draining: boolean = false;
-}
+struct TicketSlot { newest: Atomic<int32>; }
 
-const queue = new WarmQueue();
+// The newest ticket compiled in each slot. One that a later ticket's slot covers reads as compiled, so its draw makes it in place.
+let compiled: TicketSlot[256];
+let givenUp: int32 = 0;
+let issued: int32 = 0;
 
 function warm(generation: uint32, words: Readonly<PipelineWords>): void {
 	vulkanRenderPipelineWarm(
@@ -57,36 +50,50 @@ function warm(generation: uint32, words: Readonly<PipelineWords>): void {
 	);
 }
 
-async function warmOne(next: Waiting): Promise<void> {
-	const generation = vulkanWarmGeneration();
-	await spawn((): void => warm(generation, next.words));
-	if (generation == vulkanWarmGeneration()) { queue.done = next.ticket; }
+struct Asked {
+	ticket: int32;
+	words: PipelineWords;
 }
 
-async function drain(): Promise<void> {
-	queue.draining = true;
-	while (queue.waiting.length > 0) {
-		const next = queue.waiting[0];
-		queue.waiting.splice(0, 1);
-		await warmOne(next);
-	}
-	queue.draining = false;
+let waiting: Asked[] = [];
+
+// One job for the batch, first asked first compiled, as Filament's one compiler thread
+// (VulkanPipelineCache.cpp:219-232 @0c00399): more jobs bring the first picture later (docs/GPU.md, void2d asks).
+// Not an actor: one the drawing thread makes runs only when that thread yields.
+async function compileWaiting(): Promise<void> {
+	const generation = vulkanWarmGeneration();
+	const batch = [...waiting];
+	waiting = [];
+	await spawn((): void => {
+		for (const asked of batch) {
+			warm(generation, asked.words);
+			compiled[asked.ticket % TICKET_SLOTS].newest.store(asked.ticket);
+		}
+	}, { move: [batch] });
 }
 
 export function askPipeline(words: PipelineWords): int32 {
-	queue.issued++;
-	queue.waiting.push({ ticket: queue.issued, words: words });
-	if (!queue.draining) { drain(); }
-	return queue.issued;
+	issued++;
+	waiting.push({ ticket: issued, words: words });
+	return issued;
 }
 
-export function pipelineWaits(ticket: int32): boolean { return ticket > queue.done; }
+export function startAskedPipelines(): void {
+	if (waiting.length > 0) { compileWaiting(); }
+}
+
+// Starts what nobody started yet, so a wait always ends.
+export function pipelineWaits(ticket: int32): boolean {
+	if (ticket <= givenUp) { return false; }
+	startAskedPipelines();
+	return ticket > compiled[ticket % TICKET_SLOTS].newest.load();
+}
 
 // Before a handle a waiting pipeline names is destroyed: whatever is still waiting is given up, so
 // its draw makes it in place.
 export function giveUpPipelines(): void {
-	if (queue.done == queue.issued) { return; }
-	queue.waiting = [];
+	if (givenUp == issued) { return; }
+	waiting = [];
 	vulkanWarmStop();
-	queue.done = queue.issued;
+	givenUp = issued;
 }

@@ -1346,12 +1346,23 @@ test "pipelines made on this driver are kept once 120 frames made no other, and 
 	assert validationErrorsAfterClose(device) == 0;
 }
 
+test "asked pipelines are all compiled while the drawing thread never turns its loop" {
+	const device = openDevice();
+	const shader = flatShader(device);
+	const _one = device.askRenderPipeline(flatDescriptor(shader, 1));
+	const last = device.askRenderPipeline(flatDescriptor(shader, 4));
+	const started = performance.now();
+	while (device.renderPipelineWaits(last) && performance.now() - started < 10000) {}
+	assert !device.renderPipelineWaits(last);
+	assert validationErrorsAfterClose(device) == 0;
+}
+
 test "an asked pipeline is compiled into the device's cache on another thread, and making it then adds nothing" {
 	const device = openDevice();
 	const descriptor = flatDescriptor(flatShader(device), 1);
 	const empty = vulkanPipelineCacheSize();
 	const ticket = device.askRenderPipeline(descriptor);
-	assert ticket > 0 && device.renderPipelineWaits(ticket);
+	assert ticket > 0;
 	for (let i = 0; i < 5000 && device.renderPipelineWaits(ticket); i++) { await sleepAsync(1); }
 	assert !device.renderPipelineWaits(ticket);
 	const compiled = vulkanPipelineCacheSize();
