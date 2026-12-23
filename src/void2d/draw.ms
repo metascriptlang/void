@@ -65,6 +65,7 @@ import { sqrtf } from "../math/mat4";
 import { NO_COLOR_MATRIX } from "./effect";
 import {
 	PassState, PixelFormat, passState, frameIndex, contextGeneration, endPass, imageAlive, viewAlive,
+	startAskedPipelines,
 } from "../gpu/door";
 import { doorBeginColorPass } from "../gpu/doorGpu.ms";
 import {
@@ -73,7 +74,7 @@ import {
 when (voidProfiler) {
 	import { profilerSetup, profilerCollect, profilerFrameOpened } from "./frameMarks";
 }
-import { PipelineCache, pipelineFor } from "../gpu/pipeline";
+import { PipelineCache, PipelineStanding, pipelineAhead, pipelineFor } from "../gpu/pipeline";
 import { RenderState, Face, Compare, Blend, BlendMode } from "../gpu/state";
 import { RenderTarget, TargetLayout, SWAPCHAIN_LAYOUT } from "../gpu/target";
 import { fbWidth, fbHeight } from "../host/gpu";
@@ -113,43 +114,68 @@ function readsUnitQuad(program: int32): boolean {
 		program == (Program2D.SpritePlain as int32) || program == (Program2D.UiPlain as int32);
 }
 
+struct SlotPipeline {
+	program: int32;
+	layout: int32;
+	indexed: boolean;
+	state: RenderState;
+	targets: TargetLayout;
+}
+
+function slotPipeline(slot: int32): SlotPipeline {
+	const program: int32 = (slot % PIPELINE_SLOTS) / (BLEND_MODES * 2);
+	return {
+		program: shaderProgramBase(slot / PIPELINE_SLOTS) + program,
+		layout: layoutBase + program,
+		indexed: readsUnitQuad(program),
+		state: premultipliedBlend((slot % BLEND_MODES) as BlendMode),
+		targets: (slot / BLEND_MODES) % 2 == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
+	};
+}
+
+function forgetLostPipelines(): void {
+	if (contextGeneration() == pipelines.generation) { return; }
+	for (let slot: int32 = 0; slot < (resolvedPipelines.length as int32); slot++) { resolvedPipelines[slot] = false; }
+}
+
 function resolvePipelines(): void {
-	const generation: int32 = contextGeneration();
 	const slots: int32 = wantedPipelineSlots();
 	while ((resolvedPipelines.length as int32) < slots) { resolvedPipelines.push(false); }
-	if (generation != pipelines.generation) {
-		for (let slot: int32 = 0; slot < slots; slot++) { resolvedPipelines[slot] = false; }
-	}
+	forgetLostPipelines();
 	for (let slot: int32 = 0; slot < slots; slot++) {
 		if (resolvedPipelines[slot] || !pipelineWanted(slot)) { continue; }
-		const blend: int32 = slot % BLEND_MODES;
-		const target: int32 = (slot / BLEND_MODES) % 2;
-		const program: int32 = (slot % PIPELINE_SLOTS) / (BLEND_MODES * 2);
-		const shader: int32 = slot / PIPELINE_SLOTS;
-		const pipeline: uint32 = pipelineFor(
-			pipelines,
-			shaderProgramBase(shader) + program,
-			layoutBase + program,
-			readsUnitQuad(program),
-			premultipliedBlend(blend as BlendMode),
-			target == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
-		);
-		void2dSetPipeline(slot, pipeline);
+		const p = slotPipeline(slot);
+		void2dSetPipeline(slot, pipelineFor(pipelines, p.program, p.layout, p.indexed, p.state, p.targets));
 		resolvedPipelines[slot] = true;
 	}
 }
 
+// Whether the slot's pipeline is left to be made here, by resolvePipelines.
+function prepareSlot(slot: int32): boolean {
+	const p = slotPipeline(slot);
+	if (pipelineAhead(pipelines, p.program, p.layout, p.indexed, p.state, p.targets) == PipelineStanding.Waits) { return false; }
+	wantPipelineSlot(slot);
+	return true;
+}
 
+const PREPARED_PROGRAMS: Vec<Program2D> = [
+	Program2D.UiPlain, Program2D.VertexPlain, Program2D.SpritePlain,
+	Program2D.Vertex, Program2D.Sprite, Program2D.Ui,
+];
 
 export function preparePipelines(modes: Readonly<Span<BlendMode>>): void {
-	for (const mode of modes) {
-		for (let program: int32 = 0; program < (Program2D.Blur as int32); program++) {
-			wantPipelineSlot(pipelineSlot(program, 0, mode as int32));
-			wantPipelineSlot(pipelineSlot(program, 1, mode as int32));
+	forgetLostPipelines();
+	let left = false;
+	for (let target: int32 = 0; target < 2; target++) {
+		for (const program of PREPARED_PROGRAMS) {
+			for (const mode of modes) {
+				if (prepareSlot(pipelineSlot(program as int32, target, mode as int32))) { left = true; }
+			}
 		}
 	}
-	wantPipelineSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32));
-	resolvePipelines();
+	if (prepareSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32))) { left = true; }
+	startAskedPipelines();
+	if (left) { resolvePipelines(); }
 }
 
 function pushVertex(
