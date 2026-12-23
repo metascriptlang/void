@@ -1913,7 +1913,7 @@ changes described above on today's compiler; the P4 web archive also takes its r
   for host-supplied fonts, the trust stb_truetype already gets, and a build that loads
   user-uploaded fonts is the case to watch.
 
-  **Diverges from upstream v2.28e: the cmap pick.** `selectCmapSubtable` in `src/void2d/kb/font.ms`
+  **Diverges from upstream v2.28e: the cmap pick.** `selectCmapSubtable` in `src/void2d/kb/font/cmap.ms`
   takes the last Unicode-platform or Microsoft (3,1)/(3,10) subtable of format below 14, the pick
   of `trueType.ms` `findGlyphIndex`'s reader, and only a font with none keeps upstream's rule.
   Upstream (`kb_text_shape.h:27552`, `27584-27597`) compares each subtable against a constant
