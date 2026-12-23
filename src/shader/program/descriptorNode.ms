@@ -9,7 +9,7 @@ import {
 	objectNode,
 	textNode,
 	trueNode,
-} from "./nodes";
+} from "../nodes";
 
 function bindingNode(b: GPUShaderBinding, at: Node): Node {
 	const fields = new ObjectFields();

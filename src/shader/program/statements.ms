@@ -2,7 +2,7 @@ import { DeclKind, Node, NodeKind, bindSym, createNodeAt } from "std/meta";
 import { glslComputeIr, glslIr, glslLinkedIr, glslSegmentIr } from "../emit";
 import { oneProgram, vertexFormats } from "./entryChecks";
 import { shaderBuild } from "./build";
-import { arrayNode, callNode, textNode } from "./nodes";
+import { arrayNode, callNode, textNode } from "../nodes";
 
 function constantNode(name: string, type: string, initializer: Node, at: Node): Node {
 	const declaration: Node = createNodeAt(NodeKind.VariableDecl, {

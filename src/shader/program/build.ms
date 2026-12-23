@@ -32,7 +32,7 @@ import {
 	integerNode,
 	objectNode,
 	textNode,
-} from "./nodes";
+} from "../nodes";
 import { blobBase64, stageBlob } from "./stageBlob";
 
 function buildArmIndex(): int32 {

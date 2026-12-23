@@ -19,16 +19,10 @@ import {
 import { ShaderTypeRegistry, uniformBlockOf } from "./emit";
 import { ShaderModule, ShaderType, ShaderTypeKind } from "./ir";
 import { columnStride, uniformArrayStride, uniformBlockLayout } from "./layout";
+import { integerNode } from "./nodes";
 
 function component(k: int32): string {
 	return "xyzw".slice(k, k + 1);
-}
-
-function integer(value: int32, at: Node): Node {
-	return createNodeAt(NodeKind.NumberLiteral, {
-		value: value as number, isFloat: false, intVal: value as int64,
-		outOfRangeText: "", isBitPattern: false,
-	}, at.location);
 }
 
 function member(value: Node, name: string): Node {
@@ -42,7 +36,7 @@ function member(value: Node, name: string): Node {
 function index(value: Node, i: int32): Node {
 	return createNodeAt(
 		NodeKind.ArrayAccess,
-		{ array: value, index: integer(i, value) },
+		{ array: value, index: integerNode(i, value) },
 		value.location,
 	);
 }
@@ -65,7 +59,7 @@ class Stores {
 function store(s: Stores, values: Node, at: Node, floatIndex: int32, value: Node): void {
 	const slot: Node = createNodeAt(
 		NodeKind.BinaryExpr,
-		{ operator: "+", left: at, right: integer(floatIndex, at) },
+		{ operator: "+", left: at, right: integerNode(floatIndex, at) },
 		at.location,
 	);
 	const target: Node = createNodeAt(
@@ -139,7 +133,7 @@ export macro writeUniform(values: Node, at: Node, value: Node): Node {
 		storeMember(s, m, values, at, layout.value.offsets[i] / 4, members[i].type,
 			member(value, members[i].name));
 	}
-	const zero = integer(0, value);
+	const zero = integerNode(0, value);
 	for (let i = 0; i < s.covered.length; i += 1) {
 		if (!s.covered[i]) { store(s, values, at, i, zero); }
 	}
@@ -153,5 +147,5 @@ export macro uniformSize(): Node {
 	if (!block.ok) { error("uniformSize: " + block.error, type); }
 	const layout = uniformBlockLayout(block.value, 0);
 	if (!layout.ok) { error("uniformSize: " + layout.error, type); }
-	return integer(layout.value.size, type);
+	return integerNode(layout.value.size, type);
 }
