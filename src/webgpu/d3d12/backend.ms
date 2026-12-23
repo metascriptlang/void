@@ -150,7 +150,11 @@ const MAX_STAGE_SAMPLERS = 16;
 const MAX_STAGE_UNORDERED_ACCESS_VIEWS = 8;
 const MAX_ROOT_CONSTANT_BUFFERS = 8;
 const MAX_UNIFORM_BUFFER_BINDING_SIZE: int64 = 65536;
-const MAX_STORAGE_BUFFER_BINDING_SIZE: int64 = 134217728;
+// D3D12 documents no limit: Dawn assumes 2 GiB, and 2^28 on a Qualcomm adapter, whose raw buffers address
+// no more (PhysicalDeviceD3D12.cpp:427-435 @da6952f30, which spares Adreno 8xx).
+const MAX_STORAGE_BUFFER_BINDING_SIZE: int64 = 2147483648;
+const QUALCOMM_STORAGE_BUFFER_BINDING_SIZE: int64 = 268435456;
+const QUALCOMM_ACPI: uint32 = 0x4D4F4351;
 const MAX_WORKGROUP_SIZE_X = 1024;
 const MAX_WORKGROUP_SIZE_Y = 1024;
 const MAX_WORKGROUP_SIZE_Z = 64;
@@ -1119,6 +1123,9 @@ export function endComputePass(): void {
 }
 
 export function limits(): GPUSupportedLimits {
+	let vendorId: uint32 = 0;
+	let deviceId: uint32 = 0;
+	commanded(dx12AdapterDescribe(adapter, vendorId, deviceId));
 	return {
 		maxTextureDimension1D: MAX_TEXTURE_DIMENSION_1D,
 		maxTextureDimension2D: MAX_TEXTURE_DIMENSION_2D,
@@ -1132,7 +1139,7 @@ export function limits(): GPUSupportedLimits {
 		maxStorageTexturesPerShaderStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_STAGE_BINDINGS),
 		maxUniformBuffersPerShaderStage: Math.min(MAX_ROOT_CONSTANT_BUFFERS, GPU_MAX_UNIFORM_BLOCKS),
 		maxUniformBufferBindingSize: MAX_UNIFORM_BUFFER_BINDING_SIZE,
-		maxStorageBufferBindingSize: MAX_STORAGE_BUFFER_BINDING_SIZE,
+		maxStorageBufferBindingSize: vendorId == QUALCOMM_ACPI ? QUALCOMM_STORAGE_BUFFER_BINDING_SIZE : MAX_STORAGE_BUFFER_BINDING_SIZE,
 		maxVertexBuffers: GPU_MAX_VERTEX_BUFFERS,
 		maxVertexAttributes: GPU_MAX_VERTEX_ATTRIBUTES,
 		maxColorAttachments: GPU_MAX_COLOR_ATTACHMENTS,

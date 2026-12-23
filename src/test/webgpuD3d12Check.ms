@@ -2221,7 +2221,7 @@ test "the limits are the constants the backend enforces, and the features say wh
 	assert limits.maxStorageBuffersPerShaderStage > 0 && limits.maxStorageTexturesPerShaderStage > 0;
 	assert limits.maxStorageBuffersInVertexStage > 0 && limits.maxStorageBuffersInVertexStage <= limits.maxStorageBuffersPerShaderStage;
 	assert limits.maxUniformBuffersPerShaderStage > 0 && limits.maxUniformBufferBindingSize == 65536;
-	assert limits.maxStorageBufferBindingSize > 0 && limits.maxVertexBuffers == 2 && limits.maxVertexAttributes == 16;
+	assert limits.maxStorageBufferBindingSize >= 268435456 && limits.maxVertexBuffers == 2 && limits.maxVertexAttributes == 16;
 	assert limits.maxColorAttachments == 4 && limits.maxComputeWorkgroupSizeX == 1024 && limits.maxComputeWorkgroupSizeY == 1024;
 	assert limits.maxComputeWorkgroupSizeZ == 64 && limits.maxComputeInvocationsPerWorkgroup == 1024;
 	assert limits.maxComputeWorkgroupsPerDimension == 65535;
