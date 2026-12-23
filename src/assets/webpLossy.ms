@@ -17,16 +17,19 @@ const WORK_SIZE: int32 = BPS * 26;
 const FRAME_HEADER_SIZE: int32 = 10;
 const SEGMENTS: int32 = 4;
 
-const DC_PRED: int32 = 0;
-const TM_PRED: int32 = 1;
-const V_PRED: int32 = 2;
-const H_PRED: int32 = 3;
-const B_RD_PRED: int32 = 4;
-const B_VR_PRED: int32 = 5;
-const B_LD_PRED: int32 = 6;
-const B_VL_PRED: int32 = 7;
-const B_HD_PRED: int32 = 8;
-const B_HU_PRED: int32 = 9;
+// The order the probabilities of BMODES_PROBA have. A macroblock takes one of the first four.
+enum Prediction {
+	Dc,
+	TrueMotion,
+	Vertical,
+	Horizontal,
+	RightDown,
+	VerticalRight,
+	LeftDown,
+	VerticalLeft,
+	HorizontalDown,
+	HorizontalUp,
+}
 
 const PROBAS: int32 = 11;
 const BAND_PROBAS: int32 = 3 * PROBAS;
@@ -341,6 +344,12 @@ function getOptionalSigned(this br: BitReader, bits: int32): int32 {
 	return br.getFlag() ? br.getSignedValue(bits) : 0;
 }
 
+function predictions(count: int32): Prediction[] {
+	const modes: Prediction[] = new Array<Prediction>(count);
+	for (let i: int32 = 0; i < count; i++) { modes[i] = Prediction.Dc; }
+	return modes;
+}
+
 class FrameDecoder {
 	bytes: uint8[];
 	width: int32;
@@ -375,13 +384,13 @@ class FrameDecoder {
 	strengthInner: int32[] = zeros32(2 * SEGMENTS);
 	strengthHev: int32[] = zeros32(2 * SEGMENTS);
 
-	topModes: int32[];
-	leftModes: int32[] = zeros32(4);
+	topModes: Prediction[];
+	leftModes: Prediction[] = predictions(4);
 	segment: int32[];
 	skip: boolean[];
 	isI4x4: boolean[];
-	lumaModes: int32[];
-	chromaMode: int32[];
+	lumaModes: Prediction[];
+	chromaMode: Prediction[];
 
 	topNz: int32[];
 	topNzDc: int32[];
@@ -417,12 +426,12 @@ class FrameDecoder {
 		this.height = height;
 		this.mbW = mbW;
 		this.mbH = mbH;
-		this.topModes = zeros32(4 * mbW);
+		this.topModes = predictions(4 * mbW);
 		this.segment = zeros32(mbW);
 		this.skip = new Array<boolean>(mbW);
 		this.isI4x4 = new Array<boolean>(mbW);
-		this.lumaModes = zeros32(16 * mbW);
-		this.chromaMode = zeros32(mbW);
+		this.lumaModes = predictions(16 * mbW);
+		this.chromaMode = predictions(mbW);
 		this.topNz = zeros32(mbW);
 		this.topNzDc = zeros32(mbW);
 		this.limit = zeros32(mbW);
@@ -560,17 +569,19 @@ function precomputeFilterStrengths(this d: FrameDecoder): void {
 	}
 }
 
-function readBlockMode(br: BitReader, p: int32): int32 {
-	if (br.getBit(BMODES_PROBA[p]) == 0) { return DC_PRED; }
-	if (br.getBit(BMODES_PROBA[p + 1]) == 0) { return TM_PRED; }
-	if (br.getBit(BMODES_PROBA[p + 2]) == 0) { return V_PRED; }
+function readBlockMode(br: BitReader, p: int32): Prediction {
+	if (br.getBit(BMODES_PROBA[p]) == 0) { return Prediction.Dc; }
+	if (br.getBit(BMODES_PROBA[p + 1]) == 0) { return Prediction.TrueMotion; }
+	if (br.getBit(BMODES_PROBA[p + 2]) == 0) { return Prediction.Vertical; }
 	if (br.getBit(BMODES_PROBA[p + 3]) == 0) {
-		if (br.getBit(BMODES_PROBA[p + 4]) == 0) { return H_PRED; }
-		return br.getBit(BMODES_PROBA[p + 5]) == 0 ? B_RD_PRED : B_VR_PRED;
+		if (br.getBit(BMODES_PROBA[p + 4]) == 0) { return Prediction.Horizontal; }
+		if (br.getBit(BMODES_PROBA[p + 5]) == 0) { return Prediction.RightDown; }
+		return Prediction.VerticalRight;
 	}
-	if (br.getBit(BMODES_PROBA[p + 6]) == 0) { return B_LD_PRED; }
-	if (br.getBit(BMODES_PROBA[p + 7]) == 0) { return B_VL_PRED; }
-	return br.getBit(BMODES_PROBA[p + 8]) == 0 ? B_HD_PRED : B_HU_PRED;
+	if (br.getBit(BMODES_PROBA[p + 6]) == 0) { return Prediction.LeftDown; }
+	if (br.getBit(BMODES_PROBA[p + 7]) == 0) { return Prediction.VerticalLeft; }
+	if (br.getBit(BMODES_PROBA[p + 8]) == 0) { return Prediction.HorizontalDown; }
+	return Prediction.HorizontalUp;
 }
 
 function parseIntraMode(this d: FrameDecoder, mbX: int32): void {
@@ -585,11 +596,11 @@ function parseIntraMode(this d: FrameDecoder, mbX: int32): void {
 	d.isI4x4[mbX] = br.getBit(145) == 0;
 	const luma = 16 * mbX;
 	if (!d.isI4x4[mbX]) {
-		let mode = DC_PRED;
+		let mode = Prediction.Dc;
 		if (br.getBit(156) != 0) {
-			mode = br.getBit(128) != 0 ? TM_PRED : H_PRED;
+			mode = br.getBit(128) != 0 ? Prediction.TrueMotion : Prediction.Horizontal;
 		} else if (br.getBit(163) != 0) {
-			mode = V_PRED;
+			mode = Prediction.Vertical;
 		}
 		d.lumaModes[luma] = mode;
 		for (let i: int32 = 0; i < 4; i++) {
@@ -600,7 +611,8 @@ function parseIntraMode(this d: FrameDecoder, mbX: int32): void {
 		for (let y: int32 = 0; y < 4; y++) {
 			let mode = d.leftModes[y];
 			for (let x: int32 = 0; x < 4; x++) {
-				mode = readBlockMode(br, (d.topModes[top + x] * 10 + mode) * 9);
+				const above = d.topModes[top + x] as int32;
+				mode = readBlockMode(br, (above * 10 + (mode as int32)) * 9);
 				d.topModes[top + x] = mode;
 				d.lumaModes[luma + 4 * y + x] = mode;
 			}
@@ -608,11 +620,11 @@ function parseIntraMode(this d: FrameDecoder, mbX: int32): void {
 		}
 	}
 	if (br.getBit(142) == 0) {
-		d.chromaMode[mbX] = DC_PRED;
+		d.chromaMode[mbX] = Prediction.Dc;
 	} else if (br.getBit(114) == 0) {
-		d.chromaMode[mbX] = V_PRED;
+		d.chromaMode[mbX] = Prediction.Vertical;
 	} else {
-		d.chromaMode[mbX] = br.getBit(183) != 0 ? TM_PRED : H_PRED;
+		d.chromaMode[mbX] = br.getBit(183) != 0 ? Prediction.TrueMotion : Prediction.Horizontal;
 	}
 }
 
@@ -913,36 +925,42 @@ function predictTrueMotion(dst: uint8[], at: int32, size: int32): void {
 	}
 }
 
-// A macroblock of luma (16) or chroma (8). A sample outside the picture stays out of the DC.
-function predictBlock(
-	dst: uint8[], at: int32, size: int32, mode: int32, hasLeft: boolean, hasTop: boolean,
-): void {
-	if (mode == TM_PRED) {
-		predictTrueMotion(dst, at, size);
-	} else if (mode == V_PRED) {
-		for (let y: int32 = 0; y < size; y++) {
-			const row = at + y * BPS;
-			for (let x: int32 = 0; x < size; x++) { dst[row + x] = dst[at - BPS + x]; }
-		}
-	} else if (mode == H_PRED) {
-		for (let y: int32 = 0; y < size; y++) {
-			const row = at + y * BPS;
-			const v = dst[row - 1];
-			for (let x: int32 = 0; x < size; x++) { dst[row + x] = v; }
-		}
-	} else {
-		if (!hasLeft && !hasTop) {
-			fillBlock(dst, at, size, 0x80);
-			return;
-		}
-		let sum: int32 = 0;
-		for (let i: int32 = 0; i < size; i++) {
-			if (hasTop) { sum += dst[at - BPS + i] as int32; }
-			if (hasLeft) { sum += dst[at - 1 + i * BPS] as int32; }
-		}
-		const count = hasLeft && hasTop ? 2 * size : size;
-		fillBlock(dst, at, size, (sum + count / 2) / count);
+// A sample outside the picture stays out of the mean.
+function predictDc(dst: uint8[], at: int32, size: int32, hasLeft: boolean, hasTop: boolean): void {
+	if (!hasLeft && !hasTop) {
+		fillBlock(dst, at, size, 0x80);
+		return;
 	}
+	let sum: int32 = 0;
+	for (let i: int32 = 0; i < size; i++) {
+		if (hasTop) { sum += dst[at - BPS + i] as int32; }
+		if (hasLeft) { sum += dst[at - 1 + i * BPS] as int32; }
+	}
+	const count = hasLeft && hasTop ? 2 * size : size;
+	fillBlock(dst, at, size, (sum + count / 2) / count);
+}
+
+// A macroblock of luma (16) or chroma (8).
+function predictBlock(
+	dst: uint8[], at: int32, size: int32, mode: Prediction, hasLeft: boolean, hasTop: boolean,
+): void {
+	match (mode) {
+		Prediction.TrueMotion => predictTrueMotion(dst, at, size),
+		Prediction.Vertical => {
+			for (let y: int32 = 0; y < size; y++) {
+				const row = at + y * BPS;
+				for (let x: int32 = 0; x < size; x++) { dst[row + x] = dst[at - BPS + x]; }
+			}
+		},
+		Prediction.Horizontal => {
+			for (let y: int32 = 0; y < size; y++) {
+				const row = at + y * BPS;
+				const v = dst[row - 1];
+				for (let x: int32 = 0; x < size; x++) { dst[row + x] = v; }
+			}
+		},
+		_ => predictDc(dst, at, size, hasLeft, hasTop),
+	};
 }
 
 function avg3(a: int32, b: int32, c: int32): uint8 {
@@ -955,188 +973,285 @@ function avg2(a: int32, b: int32): uint8 {
 
 // The 4x4 predictors, named as in RFC 6386 §12.3: a..h the row above, i..l the left column, x the
 // corner; r0 to r3 are the rows.
-function predict4x4(dst: uint8[], r0: int32, mode: int32): void {
-	if (mode == TM_PRED) {
-		predictTrueMotion(dst, r0, 4);
-		return;
-	}
-	const top = r0 - BPS;
+@inline
+function above(dst: uint8[], r0: int32, n: int32): int32 {
+	return dst[r0 - BPS + n] as int32;
+}
+
+@inline
+function left(dst: uint8[], r0: int32, n: int32): int32 {
+	return dst[r0 + n * BPS - 1] as int32;
+}
+
+function predictMean4(dst: uint8[], r0: int32): void {
+	let sum: int32 = 4;
+	for (let n: int32 = 0; n < 4; n++) { sum += above(dst, r0, n) + left(dst, r0, n); }
+	fillBlock(dst, r0, 4, sum >> 3);
+}
+
+function predictVertical4(dst: uint8[], r0: int32): void {
 	const r1 = r0 + BPS;
 	const r2 = r1 + BPS;
 	const r3 = r2 + BPS;
-	const x = dst[top - 1] as int32;
-	const a = dst[top] as int32;
-	const b = dst[top + 1] as int32;
-	const c = dst[top + 2] as int32;
-	const d = dst[top + 3] as int32;
-	const i = dst[r0 - 1] as int32;
-	const j = dst[r1 - 1] as int32;
-	const k = dst[r2 - 1] as int32;
-	const l = dst[r3 - 1] as int32;
-	if (mode == DC_PRED) {
-		fillBlock(dst, r0, 4, (a + b + c + d + i + j + k + l + 4) >> 3);
-	} else if (mode == V_PRED) {
-		const e = dst[top + 4] as int32;
-		const v0 = avg3(x, a, b);
-		const v1 = avg3(a, b, c);
-		const v2 = avg3(b, c, d);
-		const v3 = avg3(c, d, e);
-		for (let row = r0; row <= r3; row += BPS) {
-			dst[row] = v0;
-			dst[row + 1] = v1;
-			dst[row + 2] = v2;
-			dst[row + 3] = v3;
-		}
-	} else if (mode == H_PRED) {
-		const v0 = avg3(x, i, j);
-		const v1 = avg3(i, j, k);
-		const v2 = avg3(j, k, l);
-		const v3 = avg3(k, l, l);
-		for (let n: int32 = 0; n < 4; n++) {
-			dst[r0 + n] = v0;
-			dst[r1 + n] = v1;
-			dst[r2 + n] = v2;
-			dst[r3 + n] = v3;
-		}
-	} else if (mode == B_RD_PRED) {
-		dst[r3] = avg3(j, k, l);
-		const v1 = avg3(i, j, k);
-		dst[r3 + 1] = v1;
-		dst[r2] = v1;
-		const v2 = avg3(x, i, j);
-		dst[r3 + 2] = v2;
-		dst[r2 + 1] = v2;
-		dst[r1] = v2;
-		const v3 = avg3(a, x, i);
-		dst[r3 + 3] = v3;
-		dst[r2 + 2] = v3;
-		dst[r1 + 1] = v3;
-		dst[r0] = v3;
-		const v4 = avg3(b, a, x);
-		dst[r2 + 3] = v4;
-		dst[r1 + 2] = v4;
-		dst[r0 + 1] = v4;
-		const v5 = avg3(c, b, a);
-		dst[r1 + 3] = v5;
-		dst[r0 + 2] = v5;
-		dst[r0 + 3] = avg3(d, c, b);
-	} else if (mode == B_VR_PRED) {
-		const v0 = avg2(x, a);
-		dst[r0] = v0;
-		dst[r2 + 1] = v0;
-		const v1 = avg2(a, b);
-		dst[r0 + 1] = v1;
-		dst[r2 + 2] = v1;
-		const v2 = avg2(b, c);
-		dst[r0 + 2] = v2;
-		dst[r2 + 3] = v2;
-		dst[r0 + 3] = avg2(c, d);
-		dst[r3] = avg3(k, j, i);
-		dst[r2] = avg3(j, i, x);
-		const v3 = avg3(i, x, a);
-		dst[r1] = v3;
-		dst[r3 + 1] = v3;
-		const v4 = avg3(x, a, b);
-		dst[r1 + 1] = v4;
-		dst[r3 + 2] = v4;
-		const v5 = avg3(a, b, c);
-		dst[r1 + 2] = v5;
-		dst[r3 + 3] = v5;
-		dst[r1 + 3] = avg3(b, c, d);
-	} else if (mode == B_HD_PRED) {
-		const v0 = avg2(i, x);
-		dst[r0] = v0;
-		dst[r1 + 2] = v0;
-		const v1 = avg2(j, i);
-		dst[r1] = v1;
-		dst[r2 + 2] = v1;
-		const v2 = avg2(k, j);
-		dst[r2] = v2;
-		dst[r3 + 2] = v2;
-		dst[r3] = avg2(l, k);
-		dst[r0 + 3] = avg3(a, b, c);
-		dst[r0 + 2] = avg3(x, a, b);
-		const v3 = avg3(i, x, a);
-		dst[r0 + 1] = v3;
-		dst[r1 + 3] = v3;
-		const v4 = avg3(j, i, x);
-		dst[r1 + 1] = v4;
-		dst[r2 + 3] = v4;
-		const v5 = avg3(k, j, i);
-		dst[r2 + 1] = v5;
-		dst[r3 + 3] = v5;
-		dst[r3 + 1] = avg3(l, k, j);
-	} else if (mode == B_HU_PRED) {
-		dst[r0] = avg2(i, j);
-		const v0 = avg2(j, k);
-		dst[r0 + 2] = v0;
-		dst[r1] = v0;
-		const v1 = avg2(k, l);
-		dst[r1 + 2] = v1;
-		dst[r2] = v1;
-		dst[r0 + 1] = avg3(i, j, k);
-		const v2 = avg3(j, k, l);
-		dst[r0 + 3] = v2;
-		dst[r1 + 1] = v2;
-		const v3 = avg3(k, l, l);
-		dst[r1 + 3] = v3;
-		dst[r2 + 1] = v3;
-		const last = l as uint8;
-		dst[r2 + 2] = last;
-		dst[r2 + 3] = last;
-		for (let n: int32 = 0; n < 4; n++) { dst[r3 + n] = last; }
-	} else {
-		const e = dst[top + 4] as int32;
-		const f = dst[top + 5] as int32;
-		const g = dst[top + 6] as int32;
-		const h = dst[top + 7] as int32;
-		if (mode == B_LD_PRED) {
-			dst[r0] = avg3(a, b, c);
-			const v1 = avg3(b, c, d);
-			dst[r0 + 1] = v1;
-			dst[r1] = v1;
-			const v2 = avg3(c, d, e);
-			dst[r0 + 2] = v2;
-			dst[r1 + 1] = v2;
-			dst[r2] = v2;
-			const v3 = avg3(d, e, f);
-			dst[r0 + 3] = v3;
-			dst[r1 + 2] = v3;
-			dst[r2 + 1] = v3;
-			dst[r3] = v3;
-			const v4 = avg3(e, f, g);
-			dst[r1 + 3] = v4;
-			dst[r2 + 2] = v4;
-			dst[r3 + 1] = v4;
-			const v5 = avg3(f, g, h);
-			dst[r2 + 3] = v5;
-			dst[r3 + 2] = v5;
-			dst[r3 + 3] = avg3(g, h, h);
-		} else {
-			dst[r0] = avg2(a, b);
-			const v0 = avg2(b, c);
-			dst[r0 + 1] = v0;
-			dst[r2] = v0;
-			const v1 = avg2(c, d);
-			dst[r0 + 2] = v1;
-			dst[r2 + 1] = v1;
-			const v2 = avg2(d, e);
-			dst[r0 + 3] = v2;
-			dst[r2 + 2] = v2;
-			dst[r1] = avg3(a, b, c);
-			const v3 = avg3(b, c, d);
-			dst[r1 + 1] = v3;
-			dst[r3] = v3;
-			const v4 = avg3(c, d, e);
-			dst[r1 + 2] = v4;
-			dst[r3 + 1] = v4;
-			const v5 = avg3(d, e, f);
-			dst[r1 + 3] = v5;
-			dst[r3 + 2] = v5;
-			dst[r2 + 3] = avg3(e, f, g);
-			dst[r3 + 3] = avg3(f, g, h);
-		}
+	const x = above(dst, r0, -1);
+	const a = above(dst, r0, 0);
+	const b = above(dst, r0, 1);
+	const c = above(dst, r0, 2);
+	const d = above(dst, r0, 3);
+	const e = above(dst, r0, 4);
+	const v0 = avg3(x, a, b);
+	const v1 = avg3(a, b, c);
+	const v2 = avg3(b, c, d);
+	const v3 = avg3(c, d, e);
+	for (let row = r0; row <= r3; row += BPS) {
+		dst[row] = v0;
+		dst[row + 1] = v1;
+		dst[row + 2] = v2;
+		dst[row + 3] = v3;
 	}
+}
+
+function predictHorizontal4(dst: uint8[], r0: int32): void {
+	const r1 = r0 + BPS;
+	const r2 = r1 + BPS;
+	const r3 = r2 + BPS;
+	const x = above(dst, r0, -1);
+	const i = left(dst, r0, 0);
+	const j = left(dst, r0, 1);
+	const k = left(dst, r0, 2);
+	const l = left(dst, r0, 3);
+	const v0 = avg3(x, i, j);
+	const v1 = avg3(i, j, k);
+	const v2 = avg3(j, k, l);
+	const v3 = avg3(k, l, l);
+	for (let n: int32 = 0; n < 4; n++) {
+		dst[r0 + n] = v0;
+		dst[r1 + n] = v1;
+		dst[r2 + n] = v2;
+		dst[r3 + n] = v3;
+	}
+}
+
+function predictRightDown(dst: uint8[], r0: int32): void {
+	const r1 = r0 + BPS;
+	const r2 = r1 + BPS;
+	const r3 = r2 + BPS;
+	const x = above(dst, r0, -1);
+	const a = above(dst, r0, 0);
+	const b = above(dst, r0, 1);
+	const c = above(dst, r0, 2);
+	const d = above(dst, r0, 3);
+	const i = left(dst, r0, 0);
+	const j = left(dst, r0, 1);
+	const k = left(dst, r0, 2);
+	const l = left(dst, r0, 3);
+	dst[r3] = avg3(j, k, l);
+	const v1 = avg3(i, j, k);
+	dst[r3 + 1] = v1;
+	dst[r2] = v1;
+	const v2 = avg3(x, i, j);
+	dst[r3 + 2] = v2;
+	dst[r2 + 1] = v2;
+	dst[r1] = v2;
+	const v3 = avg3(a, x, i);
+	dst[r3 + 3] = v3;
+	dst[r2 + 2] = v3;
+	dst[r1 + 1] = v3;
+	dst[r0] = v3;
+	const v4 = avg3(b, a, x);
+	dst[r2 + 3] = v4;
+	dst[r1 + 2] = v4;
+	dst[r0 + 1] = v4;
+	const v5 = avg3(c, b, a);
+	dst[r1 + 3] = v5;
+	dst[r0 + 2] = v5;
+	dst[r0 + 3] = avg3(d, c, b);
+}
+
+function predictVerticalRight(dst: uint8[], r0: int32): void {
+	const r1 = r0 + BPS;
+	const r2 = r1 + BPS;
+	const r3 = r2 + BPS;
+	const x = above(dst, r0, -1);
+	const a = above(dst, r0, 0);
+	const b = above(dst, r0, 1);
+	const c = above(dst, r0, 2);
+	const d = above(dst, r0, 3);
+	const i = left(dst, r0, 0);
+	const j = left(dst, r0, 1);
+	const k = left(dst, r0, 2);
+	const v0 = avg2(x, a);
+	dst[r0] = v0;
+	dst[r2 + 1] = v0;
+	const v1 = avg2(a, b);
+	dst[r0 + 1] = v1;
+	dst[r2 + 2] = v1;
+	const v2 = avg2(b, c);
+	dst[r0 + 2] = v2;
+	dst[r2 + 3] = v2;
+	dst[r0 + 3] = avg2(c, d);
+	dst[r3] = avg3(k, j, i);
+	dst[r2] = avg3(j, i, x);
+	const v3 = avg3(i, x, a);
+	dst[r1] = v3;
+	dst[r3 + 1] = v3;
+	const v4 = avg3(x, a, b);
+	dst[r1 + 1] = v4;
+	dst[r3 + 2] = v4;
+	const v5 = avg3(a, b, c);
+	dst[r1 + 2] = v5;
+	dst[r3 + 3] = v5;
+	dst[r1 + 3] = avg3(b, c, d);
+}
+
+function predictLeftDown(dst: uint8[], r0: int32): void {
+	const r1 = r0 + BPS;
+	const r2 = r1 + BPS;
+	const r3 = r2 + BPS;
+	const a = above(dst, r0, 0);
+	const b = above(dst, r0, 1);
+	const c = above(dst, r0, 2);
+	const d = above(dst, r0, 3);
+	const e = above(dst, r0, 4);
+	const f = above(dst, r0, 5);
+	const g = above(dst, r0, 6);
+	const h = above(dst, r0, 7);
+	dst[r0] = avg3(a, b, c);
+	const v1 = avg3(b, c, d);
+	dst[r0 + 1] = v1;
+	dst[r1] = v1;
+	const v2 = avg3(c, d, e);
+	dst[r0 + 2] = v2;
+	dst[r1 + 1] = v2;
+	dst[r2] = v2;
+	const v3 = avg3(d, e, f);
+	dst[r0 + 3] = v3;
+	dst[r1 + 2] = v3;
+	dst[r2 + 1] = v3;
+	dst[r3] = v3;
+	const v4 = avg3(e, f, g);
+	dst[r1 + 3] = v4;
+	dst[r2 + 2] = v4;
+	dst[r3 + 1] = v4;
+	const v5 = avg3(f, g, h);
+	dst[r2 + 3] = v5;
+	dst[r3 + 2] = v5;
+	dst[r3 + 3] = avg3(g, h, h);
+}
+
+function predictVerticalLeft(dst: uint8[], r0: int32): void {
+	const r1 = r0 + BPS;
+	const r2 = r1 + BPS;
+	const r3 = r2 + BPS;
+	const a = above(dst, r0, 0);
+	const b = above(dst, r0, 1);
+	const c = above(dst, r0, 2);
+	const d = above(dst, r0, 3);
+	const e = above(dst, r0, 4);
+	const f = above(dst, r0, 5);
+	const g = above(dst, r0, 6);
+	const h = above(dst, r0, 7);
+	dst[r0] = avg2(a, b);
+	const v0 = avg2(b, c);
+	dst[r0 + 1] = v0;
+	dst[r2] = v0;
+	const v1 = avg2(c, d);
+	dst[r0 + 2] = v1;
+	dst[r2 + 1] = v1;
+	const v2 = avg2(d, e);
+	dst[r0 + 3] = v2;
+	dst[r2 + 2] = v2;
+	dst[r1] = avg3(a, b, c);
+	const v3 = avg3(b, c, d);
+	dst[r1 + 1] = v3;
+	dst[r3] = v3;
+	const v4 = avg3(c, d, e);
+	dst[r1 + 2] = v4;
+	dst[r3 + 1] = v4;
+	const v5 = avg3(d, e, f);
+	dst[r1 + 3] = v5;
+	dst[r3 + 2] = v5;
+	dst[r2 + 3] = avg3(e, f, g);
+	dst[r3 + 3] = avg3(f, g, h);
+}
+
+function predictHorizontalDown(dst: uint8[], r0: int32): void {
+	const r1 = r0 + BPS;
+	const r2 = r1 + BPS;
+	const r3 = r2 + BPS;
+	const x = above(dst, r0, -1);
+	const a = above(dst, r0, 0);
+	const b = above(dst, r0, 1);
+	const c = above(dst, r0, 2);
+	const i = left(dst, r0, 0);
+	const j = left(dst, r0, 1);
+	const k = left(dst, r0, 2);
+	const l = left(dst, r0, 3);
+	const v0 = avg2(i, x);
+	dst[r0] = v0;
+	dst[r1 + 2] = v0;
+	const v1 = avg2(j, i);
+	dst[r1] = v1;
+	dst[r2 + 2] = v1;
+	const v2 = avg2(k, j);
+	dst[r2] = v2;
+	dst[r3 + 2] = v2;
+	dst[r3] = avg2(l, k);
+	dst[r0 + 3] = avg3(a, b, c);
+	dst[r0 + 2] = avg3(x, a, b);
+	const v3 = avg3(i, x, a);
+	dst[r0 + 1] = v3;
+	dst[r1 + 3] = v3;
+	const v4 = avg3(j, i, x);
+	dst[r1 + 1] = v4;
+	dst[r2 + 3] = v4;
+	const v5 = avg3(k, j, i);
+	dst[r2 + 1] = v5;
+	dst[r3 + 3] = v5;
+	dst[r3 + 1] = avg3(l, k, j);
+}
+
+function predictHorizontalUp(dst: uint8[], r0: int32): void {
+	const r1 = r0 + BPS;
+	const r2 = r1 + BPS;
+	const r3 = r2 + BPS;
+	const i = left(dst, r0, 0);
+	const j = left(dst, r0, 1);
+	const k = left(dst, r0, 2);
+	const l = left(dst, r0, 3);
+	dst[r0] = avg2(i, j);
+	const v0 = avg2(j, k);
+	dst[r0 + 2] = v0;
+	dst[r1] = v0;
+	const v1 = avg2(k, l);
+	dst[r1 + 2] = v1;
+	dst[r2] = v1;
+	dst[r0 + 1] = avg3(i, j, k);
+	const v2 = avg3(j, k, l);
+	dst[r0 + 3] = v2;
+	dst[r1 + 1] = v2;
+	const v3 = avg3(k, l, l);
+	dst[r1 + 3] = v3;
+	dst[r2 + 1] = v3;
+	const last = l as uint8;
+	dst[r2 + 2] = last;
+	dst[r2 + 3] = last;
+	for (let n: int32 = 0; n < 4; n++) { dst[r3 + n] = last; }
+}
+
+function predict4x4(dst: uint8[], r0: int32, mode: Prediction): void {
+	match (mode) {
+		Prediction.Dc => predictMean4(dst, r0),
+		Prediction.TrueMotion => predictTrueMotion(dst, r0, 4),
+		Prediction.Vertical => predictVertical4(dst, r0),
+		Prediction.Horizontal => predictHorizontal4(dst, r0),
+		Prediction.RightDown => predictRightDown(dst, r0),
+		Prediction.VerticalRight => predictVerticalRight(dst, r0),
+		Prediction.LeftDown => predictLeftDown(dst, r0),
+		Prediction.VerticalLeft => predictVerticalLeft(dst, r0),
+		Prediction.HorizontalDown => predictHorizontalDown(dst, r0),
+		Prediction.HorizontalUp => predictHorizontalUp(dst, r0),
+	};
 }
 
 function copySamples(dst: uint8[], to: int32, src: uint8[], from: int32, count: int32): void {
@@ -1374,7 +1489,7 @@ function filterComplex(this d: FrameDecoder, mbX: int32, mbY: int32): void {
 function parseFrame(this d: FrameDecoder): boolean {
 	for (let mbY: int32 = 0; mbY < d.mbH; mbY++) {
 		const part = d.parts[mbY & (d.parts.length - 1)];
-		for (let i: int32 = 0; i < 4; i++) { d.leftModes[i] = DC_PRED; }
+		for (let i: int32 = 0; i < 4; i++) { d.leftModes[i] = Prediction.Dc; }
 		for (let mbX: int32 = 0; mbX < d.mbW; mbX++) { d.parseIntraMode(mbX); }
 		if (d.modes.eof) { return false; }
 		d.leftNz = 0;
