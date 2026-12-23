@@ -1,4 +1,4 @@
-import { contextGeneration, makeSampler, makeSamplerEx } from "../../gpu/door";
+import { contextGeneration, destroySampler, makeSampler, makeSamplerEx } from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
 import {
 	MAX_TEXTURE_MIP_LEVELS,
@@ -10,11 +10,11 @@ import { TextureData } from "../texture";
 import { DrawContext, SAMPLER_SETTINGS } from "./context";
 
 export function samplerSlot(filter: FilterMode, wrap: Wrap): int32 {
-	let row: int32 = match (filter) {
+	const row: int32 = match (filter) {
 		FilterMode.Nearest => 0,
 		FilterMode.Linear => 3,
 	};
-	let column: int32 = match (wrap) {
+	const column: int32 = match (wrap) {
 		Wrap.Clamp => 0,
 		Wrap.Repeat => 1,
 		Wrap.Mirror => 2,
@@ -25,17 +25,30 @@ export function samplerSlot(filter: FilterMode, wrap: Wrap): int32 {
 // Heaps' DirectXDriver shares one sampler state per setting (`samplerStates`), as PipelineCache
 // shares a pipeline per key, and like it the cache belongs to one GPU context.
 function refreshSamplers(context: DrawContext): void {
-	let generation: int32 = contextGeneration();
-	if (context.samplerGeneration != generation) {
-		for (let i = 0; i < SAMPLER_SETTINGS; i++) { context.samplers[i] = 0; }
-		while ((context.mipSamplers.length as int32) > 0) { context.mipSamplers.pop(); }
-		context.samplerGeneration = generation;
-	}
+	const generation: int32 = contextGeneration();
+	if (context.samplerGeneration == generation) { return; }
+	forgetSamplers(context);
+	context.samplerGeneration = generation;
 }
 
-export function samplerFor(context: DrawContext, filter: FilterMode, wrap: Wrap): uint32 {
+function forgetSamplers(context: DrawContext): void {
+	for (let i = 0; i < SAMPLER_SETTINGS; i++) { context.samplers[i] = 0; }
+	context.mipSamplers.shrink(0);
+}
+
+export function closeSamplers(context: DrawContext): void {
+	if (context.samplerGeneration == contextGeneration()) {
+		for (const sampler of context.samplers) {
+			if (sampler != 0) { destroySampler(sampler); }
+		}
+		for (const entry of context.mipSamplers) { destroySampler(entry.id); }
+	}
+	forgetSamplers(context);
+}
+
+function samplerFor(context: DrawContext, filter: FilterMode, wrap: Wrap): uint32 {
 	refreshSamplers(context);
-	let at: int32 = samplerSlot(filter, wrap);
+	const at: int32 = samplerSlot(filter, wrap);
 	if (context.samplers[at] == 0) { context.samplers[at] = makeSampler(filter, wrap); }
 	return context.samplers[at];
 }
@@ -71,12 +84,15 @@ export function samplerAt(context: DrawContext, index: int32): uint32 {
 	const data: TextureData = context.textureData[index];
 	const minFilter: FilterMode = data.minFilter ?? data.filter;
 	const wrapV: Wrap = data.wrapV ?? data.wrap;
-	if (data.mipFilter == TextureMipFilter.None && minFilter == data.filter && wrapV == data.wrap) {
+	const unmipped: boolean = data.mipFilter == TextureMipFilter.None;
+	if (unmipped && minFilter == data.filter && wrapV == data.wrap) {
 		return samplerFor(context, data.filter, data.wrap);
 	}
-	if (data.mipFilter == TextureMipFilter.None) {
+	if (unmipped) {
 		return mipSamplerFor(context, {
-			...TextureSampler2D.unmipped(data.filter, data.wrap), minFilter: minFilter, wrapV: wrapV,
+			...TextureSampler2D.unmipped(data.filter, data.wrap),
+			minFilter: minFilter,
+			wrapV: wrapV,
 		});
 	}
 	return mipSamplerFor(context, {

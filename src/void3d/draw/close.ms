@@ -1,10 +1,11 @@
 import { releaseSkinJoints } from "../skinJoints";
-import { PassState, contextGeneration, destroySampler, passState } from "../../gpu/door";
+import { PassState, contextGeneration, passState } from "../../gpu/door";
 import { closeUniformPool, liveRanges } from "../uniformPool";
-import { DrawContext, SAMPLER_SETTINGS, requireOpen } from "./context";
+import { DrawContext, requireOpen } from "./context";
 import { liveMeshes, liveMaterials, liveTextures } from "./handles";
 import { doom, buryDoomed } from "./doomed";
 import { closeStandIns } from "./bindings";
+import { closeSamplers } from "./samplers";
 
 export function closeContext(context: DrawContext): void {
 	context.requireOpen("closeContext");
@@ -19,22 +20,12 @@ export function closeContext(context: DrawContext): void {
 	if (meshes + materials + textures + ranges > 0) {
 		stopOnLiveHolds(context, meshes, materials, textures, ranges);
 	}
-	const generation: int32 = contextGeneration();
 	doom(context, context.rowBuffer, context.rowGeneration);
 	context.rowBuffer = 0;
 	releaseSkinJoints(context.joints);
-	const _buried: int32 = buryDoomed(context, generation);
+	const _buried: int32 = buryDoomed(context, contextGeneration());
 	closeStandIns(context);
-	if (context.samplerGeneration == generation) {
-		for (const sampler of context.samplers) {
-			if (sampler != 0) { destroySampler(sampler); }
-		}
-	}
-	for (let i = 0; i < SAMPLER_SETTINGS; i++) { context.samplers[i] = 0; }
-	if (context.samplerGeneration == generation) {
-		for (const entry of context.mipSamplers) { destroySampler(entry.id); }
-	}
-	while ((context.mipSamplers.length as int32) > 0) { context.mipSamplers.pop(); }
+	closeSamplers(context);
 	if (!context.uniforms.closed) { closeUniformPool(context.uniforms); }
 	context.closed = true;
 }

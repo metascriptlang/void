@@ -68,7 +68,7 @@ export function appendListRows(context: DrawContext, count: int32): void {
 
 export function endListRows(context: DrawContext): void {
 	context.listActive = false;
-	while ((context.listCounts.length as int32) > 0) { context.listCounts.pop(); }
+	context.listCounts.shrink(0);
 }
 
 export function takeListRows(this context: DrawContext, count: int32): int32 {

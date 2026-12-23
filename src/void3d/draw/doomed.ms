@@ -40,15 +40,15 @@ export function buryDoomed(context: DrawContext, generation: int32): int32 {
 		destroyBuffer(doomed.buffer);
 		destroyed = destroyed + 1;
 	}
-	while ((context.doomed.length as int32) > 0) { context.doomed.pop(); }
+	context.doomed.shrink(0);
 	for (const doomed of context.doomedTextures) {
 		if (doomed.generation != generation) { continue; }
 		destroyView(doomed.view);
 		destroyImage(doomed.image);
 		destroyed = destroyed + 1;
 	}
-	while ((context.doomedTextures.length as int32) > 0) { context.doomedTextures.pop(); }
+	context.doomedTextures.shrink(0);
 	for (const image of context.doomedImages) { image.releaseImage(); }
-	while ((context.doomedImages.length as int32) > 0) { context.doomedImages.pop(); }
+	context.doomedImages.shrink(0);
 	return destroyed;
 }
