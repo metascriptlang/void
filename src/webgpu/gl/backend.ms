@@ -1880,88 +1880,108 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	stopOnUnportedMultisampledBindings("gl", descriptor);
 	stopOnUnportedShaderBytecode("gl", descriptor);
 	const compute = descriptor.computeCode != "";
-	if (compute) {
-		stopOnNoCompute("a compute GPUShaderModule");
-	}
-	let slot: ShaderSlot = {};
-	for (let i = 0; i < descriptor.bindings.length; i++) {
-		const kindName = descriptor.bindings[i].kind;
-		if (kindName == null) { continue; }
-		const kind = bindingKind(kindName, "gl");
-		const binding = descriptor.bindings[i].binding;
-		const writable = bindingWritable(descriptor.bindings[i]);
-		if (writable && !compute) {
-			stop(`shader binding ${binding} is writable storage in a render stage, which gl does not port: bind it read-only or write it from a compute pass`);
-		}
-		if (kind == BindingKind.StorageBuffer && !compute) { stopOnRenderStorage(descriptor.bindings[i]); }
-		if (kind == BindingKind.Uniform) {
-			const size = descriptor.bindings[i].size;
-			if (size % 16 != 0) { stop(`uniform binding ${binding} needs a block size in whole vec4s, not ${size}`); }
-			slot.uniforms[slot.uniformCount] = { binding: binding, size: size, location: -1, count: size / 16 };
-			slot.uniformCount += 1;
-			continue;
-		}
-		let resource: ResourceBinding = { binding: binding, kind: kind, writable: writable };
-		if (kind == BindingKind.StorageBuffer || kind == BindingKind.StorageTexture) {
-			resource.nativeSlot = descriptor.bindings[i].nativeSlot;
-			const limit = kind == BindingKind.StorageBuffer ? maxStorageBindings : maxImageUnits;
-			if (resource.nativeSlot < 0 || resource.nativeSlot >= limit) {
-				stop(`shader binding ${binding} has binding point ${resource.nativeSlot}, outside 0..${limit - 1} of this context`);
-			}
-			for (let r = 0; r < slot.resourceCount; r++) {
-				if (slot.resources[r].kind == kind && slot.resources[r].nativeSlot == resource.nativeSlot) {
-					stop(`shader bindings ${slot.resources[r].binding} and ${binding} share binding point ${resource.nativeSlot}`);
-				}
-			}
-			if (kind == BindingKind.StorageTexture) {
-				const accessName: string = descriptor.bindings[i].storageAccess ?? "";
-				resource.access = match (accessName) {
-					"write-only" => GL_WRITE_ONLY,
-					"read-write" => GL_READ_WRITE,
-					_ => GL_READ_ONLY,
-				};
-				resource.storageFormat = descriptor.bindings[i].storageFormat;
-			}
-			slot.storageCount += 1;
-			if (writable) { slot.writes = true; }
-		}
-		const dummy = kind == BindingKind.Sampler && binding == DUMMY_SAMPLER_BINDING;
-		if (!dummy) { addResource(slot, resource); }
-		if (kind == BindingKind.Sampler) {
-			if (descriptor.bindings[i].textureBinding < 0) {
-				stop(`sampler binding ${binding} names no texture binding; GL samples through combined pairs`);
-			}
-			if (slot.pairCount == MAX_TEXTURE_PAIRS) { stop(`shader ${labelOf(descriptor.label)} has over ${MAX_TEXTURE_PAIRS} texture-sampler pairs (sampler binding ${binding})`); }
-			slot.pairs[slot.pairCount] = {
-				samplerBinding: binding,
-				textureBinding: descriptor.bindings[i].textureBinding,
-				unit: -1,
-				levels: -1,
-				samples: -1,
-			};
-			slot.pairCount += 1;
-		}
-	}
+	if (compute) { stopOnNoCompute("a compute GPUShaderModule"); }
+	let slot: ShaderSlot = { attributes: descriptor.attributes, compute: compute };
+	for (const binding of descriptor.bindings) { slot.addBinding(binding, descriptor.label); }
 	for (let p = 0; p < slot.pairCount; p++) { checkPairTexture(slot, slot.pairs[p].textureBinding); }
-	slot.attributes = descriptor.attributes;
-	slot.compute = compute;
 	if (compute) { slot.computeEntry = descriptor.computeEntryPoint == "" ? "main" : descriptor.computeEntryPoint; }
 	when (android) {
-		const folder = "glPrograms";
-		const path = keptProgramPath(folder, [descriptor.vertexCode, descriptor.fragmentCode, descriptor.computeCode]);
 		readDeferredGlError();
-		slot.program = keptProgram(path);
-		if (slot.program == 0) {
-			if (compilesInParallel && !slot.compute) { startProgram(id, slot, descriptor); return; }
-			link(slot, descriptor);
-			keepProgram(folder, path, slot.program);
+		slot.program = keptProgram(keptPathOf(descriptor));
+	}
+	if (slot.program == 0) {
+		if (compilesInParallel && !compute) {
+			startProgram(id, slot, descriptor);
+			return;
 		}
-	} else {
-		if (compilesInParallel && !slot.compute) { startProgram(id, slot, descriptor); return; }
 		link(slot, descriptor);
+		keepLinked(slot.program, descriptor);
 	}
 	resolveProgram(slot, descriptor);
 	put(shaders, id, slot);
+}
+
+when (android) {
+	const KEPT_PROGRAMS = "glPrograms";
+
+	function keptPathOf(descriptor: GPUShaderModuleDescriptor): string {
+		return keptProgramPath(KEPT_PROGRAMS, [descriptor.vertexCode, descriptor.fragmentCode, descriptor.computeCode]);
+	}
+
+	function keepLinked(program: uint32, descriptor: GPUShaderModuleDescriptor): void {
+		keepProgram(KEPT_PROGRAMS, keptPathOf(descriptor), program);
+	}
+} else {
+	@inline function keepLinked(program: uint32, descriptor: GPUShaderModuleDescriptor): void {}
+}
+
+function addBinding(this ref slot: ShaderSlot, binding: GPUShaderBinding, label: string | null): void {
+	const kindName = binding.kind;
+	if (kindName == null) { return; }
+	const kind = bindingKind(kindName, "gl");
+	const writable = bindingWritable(binding);
+	if (writable && !slot.compute) {
+		stop(`shader binding ${binding.binding} is writable storage in a render stage, which gl does not port: bind it read-only or write it from a compute pass`);
+	}
+	if (kind == BindingKind.StorageBuffer && !slot.compute) { stopOnRenderStorage(binding); }
+	match (kind) {
+		BindingKind.Uniform => slot.addUniform(binding),
+		BindingKind.Texture => slot.addResource({ binding: binding.binding, kind: kind }),
+		BindingKind.Sampler => slot.addSampler(binding, label),
+		BindingKind.StorageBuffer | BindingKind.StorageTexture => slot.addStorage(binding, kind, writable),
+	}
+}
+
+function addUniform(this ref slot: ShaderSlot, binding: GPUShaderBinding): void {
+	const size = binding.size;
+	if (size % 16 != 0) { stop(`uniform binding ${binding.binding} needs a block size in whole vec4s, not ${size}`); }
+	slot.uniforms[slot.uniformCount] = { binding: binding.binding, size: size, location: -1, count: size / 16 };
+	slot.uniformCount += 1;
+}
+
+function addStorage(this ref slot: ShaderSlot, binding: GPUShaderBinding, kind: BindingKind, writable: boolean): void {
+	const nativeSlot = binding.nativeSlot;
+	const limit = kind == BindingKind.StorageBuffer ? maxStorageBindings : maxImageUnits;
+	if (nativeSlot < 0 || nativeSlot >= limit) {
+		stop(`shader binding ${binding.binding} has binding point ${nativeSlot}, outside 0..${limit - 1} of this context`);
+	}
+	for (let r = 0; r < slot.resourceCount; r++) {
+		if (slot.resources[r].kind == kind && slot.resources[r].nativeSlot == nativeSlot) {
+			stop(`shader bindings ${slot.resources[r].binding} and ${binding.binding} share binding point ${nativeSlot}`);
+		}
+	}
+	let resource: ResourceBinding = { binding: binding.binding, kind: kind, writable: writable, nativeSlot: nativeSlot };
+	if (kind == BindingKind.StorageTexture) {
+		const accessName: string = binding.storageAccess ?? "";
+		resource.access = match (accessName) {
+			"write-only" => GL_WRITE_ONLY,
+			"read-write" => GL_READ_WRITE,
+			_ => GL_READ_ONLY,
+		};
+		resource.storageFormat = binding.storageFormat;
+	}
+	slot.storageCount += 1;
+	if (writable) { slot.writes = true; }
+	slot.addResource(resource);
+}
+
+function addSampler(this ref slot: ShaderSlot, binding: GPUShaderBinding, label: string | null): void {
+	const sampler = binding.binding;
+	if (sampler != DUMMY_SAMPLER_BINDING) { slot.addResource({ binding: sampler, kind: BindingKind.Sampler }); }
+	if (binding.textureBinding < 0) {
+		stop(`sampler binding ${sampler} names no texture binding; GL samples through combined pairs`);
+	}
+	if (slot.pairCount == MAX_TEXTURE_PAIRS) {
+		stop(`shader ${labelOf(label)} has over ${MAX_TEXTURE_PAIRS} texture-sampler pairs (sampler binding ${sampler})`);
+	}
+	slot.pairs[slot.pairCount] = {
+		samplerBinding: sampler,
+		textureBinding: binding.textureBinding,
+		unit: -1,
+		levels: -1,
+		samples: -1,
+	};
+	slot.pairCount += 1;
 }
 
 // Where the driver compiles on threads of its own, what a render module holds is started and the
@@ -1983,10 +2003,7 @@ function finishProgram(id: uint32): void {
 		oglDeleteProgram(shaders[s].program);
 		link(shaders[s], descriptor);
 	}
-	when (android) {
-		const folder = "glPrograms";
-		keepProgram(folder, keptProgramPath(folder, [descriptor.vertexCode, descriptor.fragmentCode, descriptor.computeCode]), shaders[s].program);
-	}
+	keepLinked(shaders[s].program, descriptor);
 	resolveProgram(shaders[s], descriptor);
 }
 
@@ -2031,7 +2048,7 @@ function bindingWritable(binding: GPUShaderBinding): boolean {
 	return false;
 }
 
-function addResource(ref slot: ShaderSlot, resource: ResourceBinding): void {
+function addResource(this ref slot: ShaderSlot, resource: ResourceBinding): void {
 	for (let r = 0; r < slot.resourceCount; r++) {
 		if (slot.resources[r].binding == resource.binding && slot.resources[r].kind == resource.kind) { return; }
 	}
