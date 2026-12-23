@@ -41,7 +41,7 @@ import {
 	toJs,
 } from "./native";
 import { pipelines } from "./pipeline";
-import { querySets, toJs } from "./query";
+import { querySets } from "./query";
 import { encoder } from "./queue";
 import { textures, views } from "./texture";
 

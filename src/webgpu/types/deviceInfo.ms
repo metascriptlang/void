@@ -77,3 +77,5 @@ export struct GPULiveCounts {
 	shaderModules: int32;
 	pipelines: int32;
 }
+
+@inline export function has(this self: GPUSupportedFeatures, name: GPUFeatureName): boolean { return (self.bits & featureBit(name)) != 0; }

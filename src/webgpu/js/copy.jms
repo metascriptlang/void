@@ -12,7 +12,7 @@ import { buffers } from "./buffer";
 import { Js, jsNew, num, setNumber, setObject, toJs } from "./native";
 import { encoder } from "./queue";
 import { stop } from "./stop";
-import { textures, toJs } from "./texture";
+import { textures } from "./texture";
 
 function copyableTexture(info: GPUTexelCopyTextureInfo, member: string): int32 {
 	const index = textureRecords.slotIndex(info.texture.id);
