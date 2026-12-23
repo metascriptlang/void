@@ -572,7 +572,7 @@ function notAShaderValue(): string {
 }
 
 export class ShaderTypeNodes {
-	stdModule: string = "";
+	vocabulary: string = "";
 	atomics: Node[] = [];
 	exchanges: Node[] = [];
 	modfs: Node[] = [];
@@ -620,6 +620,22 @@ export struct ShaderTypeRegistry {
 	mat4x3f: Mat4x3f;
 }
 
+// The folder std/ beside std.ms, whose modules are the vocabulary with std.ms itself. A module path
+// is written with '/' on every host.
+function vocabularyOf(modulePath: string): string {
+	const folder = modulePath.endsWith("/std.ms") ?
+		modulePath.slice(0, modulePath.length - ".ms".length) :
+		modulePath.slice(0, modulePath.lastIndexOf("/"));
+	if (!folder.endsWith("/std")) {
+		throw new Error("internal: a shader std type is declared in " + modulePath);
+	}
+	return folder;
+}
+
+function inVocabulary(this nodes: ShaderTypeNodes, modulePath: string): boolean {
+	return modulePath == nodes.vocabulary + ".ms" || modulePath.startsWith(nodes.vocabulary + "/");
+}
+
 function typesFrom(types: Node[], first: int32, count: int32): Node[] {
 	let out: Node[] = [];
 	for (let i = first; i < first + count; i++) { out.push(types[i]); }
@@ -647,7 +663,7 @@ export function shaderTypeNodes(registry: Node): ShaderTypeNodes {
 		throw new Error("internal: ShaderTypeRegistry groups are out of order");
 	}
 	let nodes = new ShaderTypeNodes();
-	nodes.stdModule = types[0].resolvedSym!.modulePath;
+	nodes.vocabulary = vocabularyOf(types[0].resolvedSym!.modulePath);
 	nodes.atomics = typesFrom(types, atomics, exchanges - atomics);
 	nodes.exchanges = typesFrom(types, exchanges, modfs - exchanges);
 	nodes.modfs = typesFrom(types, modfs, frexps - modfs);
@@ -722,16 +738,16 @@ function objectFields(t: Node | null): TypeObjectData | null {
 	return fields != null && fields.kind == NodeKind.TypeObject ? fields as TypeObjectData : null;
 }
 
-function isAuthorStructOf(stdModule: string, t: Node | null): boolean {
+function isAuthorStructOf(nodes: ShaderTypeNodes, t: Node | null): boolean {
 	if (t == null || objectFields(t) == null) { return false; }
-	return t.resolvedSym != null && t.resolvedSym.modulePath != stdModule;
+	return t.resolvedSym != null && !nodes.inVocabulary(t.resolvedSym.modulePath);
 }
 
 // The type of a field of an interface struct: a uniform block member, attribute, varying or output.
 export function interfaceMemberType(nodes: ShaderTypeNodes, t: Node, name: string):
 	Result<ShaderType, string> {
 	const array = t.kind == NodeKind.TypeArray ? t as TypeArrayData : null;
-	if (isAuthorStructOf(nodes.stdModule, array == null ? t : array.typExprElement)) {
+	if (isAuthorStructOf(nodes, array == null ? t : array.typExprElement)) {
 		return Result.err("interface field '" + name + "' is a struct: a uniform block member, " +
 			"attribute, varying or output is a scalar, vector or matrix");
 	}
@@ -787,7 +803,6 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	const segment = formName == "segment";
 
 	const typeNodes = shaderTypeNodes(getTypeImpl(ShaderTypeRegistry)!);
-	const stdModule = typeNodes.stdModule;
 	const textureNode = getTypeImpl(Texture2d);
 	const samplerNode = getTypeImpl(Sampler);
 	const hookDecl = getImpl(bindSym("hook"))!;
@@ -904,7 +919,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	}
 
 	function isAuthorStruct(t: Node | null): boolean {
-		return isAuthorStructOf(stdModule, t);
+		return isAuthorStructOf(typeNodes, t);
 	}
 
 	const fn = getImpl(entry);
@@ -1633,7 +1648,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	function gather(n: Node, module: string, locals: string[], constant: Node | null): void {
 		if (n.kind == NodeKind.VariableDecl) { locals.push(declKey(module, n)); }
 		if (n.kind == NodeKind.Identifier && n.resolvedSym != null &&
-			n.resolvedSym.modulePath != stdModule) {
+			!typeNodes.inVocabulary(n.resolvedSym.modulePath)) {
 			const kind = symKind(n);
 			if (kind == SymbolKind.Function) {
 				if (constant != null) {
@@ -2301,7 +2316,9 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 					impl.kind != NodeKind.FunctionDecl) {
 					fail(n, "a shader calls only functions");
 				}
-				if (callee.resolvedSym.modulePath != stdModule) { return call(n, callee, impl); }
+				if (!typeNodes.inVocabulary(callee.resolvedSym.modulePath)) {
+					return call(n, callee, impl);
+				}
 				if (callee.kind == NodeKind.MemberExpr) {
 					if (!impl.fnName.startsWith("get_")) {
 						fail(n, "method calls have no GLSL form yet");
@@ -2397,7 +2414,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 
 	function stdFunctionName(callee: Node): string {
 		const impl = getImpl(callee);
-		const inStd = callee.resolvedSym != null && callee.resolvedSym.modulePath == stdModule;
+		const inStd = callee.resolvedSym != null &&
+			typeNodes.inVocabulary(callee.resolvedSym.modulePath);
 		return inStd && impl != null ? impl.fnName : "";
 	}
 
