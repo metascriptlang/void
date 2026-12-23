@@ -107,9 +107,9 @@ export function void2dReplayList(
 	if (dirty && l.updatedFrame == frame.serial) {
 		l.stale = true;
 		return void2dReplayTargets(
-			screenCommands, screenCommandCount, targetCommands, targetCommandCount, effects, effectCount,
-			blocks, scopes, scopeCount, vertices,
-			vertexCount, spriteInstances, spriteCount, uiInstances, uiCount,
+			screenCommands, screenCommandCount, targetCommands, targetCommandCount,
+			effects, effectCount, blocks, scopes, scopeCount, vertices, vertexCount,
+			spriteInstances, spriteCount, uiInstances, uiCount,
 		);
 	}
 	replay.uploaded = false;

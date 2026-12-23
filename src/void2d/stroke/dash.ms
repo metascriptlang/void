@@ -27,13 +27,16 @@ function segmentPoint(path: Path, verb: int32, point: int32, t: float32): Vec2 {
 		PathVerb.Line => t == 1.0 ? p1 : lerp(p0, p1, t),
 		PathVerb.Quad => quadAt(p0, p1, path.pts[point + 1], t),
 		PathVerb.Cubic => cubicAt(p0, p1, path.pts[point + 1], path.pts[point + 2], t),
-		PathVerb.Move | PathVerb.Close => strokeRefuse("a move or a close holds no point between its ends"),
+		PathVerb.Move | PathVerb.Close =>
+			strokeRefuse("a move or a close holds no point between its ends"),
 	};
 }
 
 function segmentCount(path: Path, verb: PathVerb, at: int32, tolerance: float32): int32 {
 	const p0: Vec2 = path.pts[at - 1];
-	if (verb == PathVerb.Quad) { return quadSegments(p0, path.pts[at], path.pts[at + 1], tolerance); }
+	if (verb == PathVerb.Quad) {
+		return quadSegments(p0, path.pts[at], path.pts[at + 1], tolerance);
+	}
 	if (verb == PathVerb.Cubic) {
 		return cubicSegments(p0, path.pts[at], path.pts[at + 1], path.pts[at + 2], tolerance);
 	}
@@ -151,7 +154,9 @@ function segTo(path: Path, verb: int32, point: int32, t0: float32, t1: float32, 
 }
 
 // SkContourMeasure::getSegment.
-function getSegment(path: Path, c: Contour, startIn: float32, stopIn: float32, startWithMoveTo: boolean, dst: Path): void {
+function getSegment(
+	path: Path, c: Contour, startIn: float32, stopIn: float32, startWithMoveTo: boolean, dst: Path,
+): void {
 	const startD: float32 = startIn < 0.0 ? 0.0 : startIn;
 	const stopD: float32 = stopIn > c.length ? c.length : stopIn;
 	if (!(startD <= stopD) || (c.segments.length as int32) == 0) { return; }
@@ -183,10 +188,14 @@ export function checkDashes(dashes: float32[]): float32 {
 	if (count % 2 != 0) { strokeRefuse(`a dash array needs an even count, got ${count}`); }
 	let sum: float32 = 0.0;
 	for (const d of dashes) {
-		if (!(d >= 0.0) || !Number.isFinite(d)) { strokeRefuse(`a dash length must be finite and not negative, got ${d}`); }
+		if (!(d >= 0.0) || !Number.isFinite(d)) {
+			strokeRefuse(`a dash length must be finite and not negative, got ${d}`);
+		}
 		sum += d;
 	}
-	if (!(sum > 0.0) || !Number.isFinite(sum)) { strokeRefuse(`dash lengths must sum above zero, got ${sum}`); }
+	if (!(sum > 0.0) || !Number.isFinite(sum)) {
+		strokeRefuse(`dash lengths must sum above zero, got ${sum}`);
+	}
 	return sum;
 }
 
@@ -224,7 +233,9 @@ export function dashPath(path: Path, dashes: float32[], offset: float32, toleran
 		let index: int32 = initialIndex;
 		dashCount += c.length * ((count / 2) as float32) / intervalLength;
 		if (dashCount > MAX_DASH_COUNT) {
-			strokeRefuse(`the dash pattern makes over ${MAX_DASH_COUNT} dashes (SkDashPath kMaxDashCount)`);
+			strokeRefuse(
+				`the dash pattern makes over ${MAX_DASH_COUNT} dashes (SkDashPath kMaxDashCount)`,
+			);
 		}
 		let distance: float64 = 0.0;
 		let dlen: float64 = initialLength as float64;

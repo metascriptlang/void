@@ -57,7 +57,10 @@ function paintFlat(flat: FlatDraw, paint: Paint, drawMatrix: Transform2D): boole
 		const dy: float32 = g[3] - g[1];
 		const len2: float32 = dx * dx + dy * dy;
 		if (len2 > 0.0) {
-			unit = { a: dx / len2, b: 0.0, c: dy / len2, d: 0.0, tx: -(g[0] * dx + g[1] * dy) / len2, ty: 0.0 };
+			unit = {
+				a: dx / len2, b: 0.0, c: dy / len2, d: 0.0,
+				tx: -(g[0] * dx + g[1] * dy) / len2, ty: 0.0,
+			};
 		}
 	} else if (g[2] > 0.0) {
 		const r: float32 = g[2];
@@ -68,7 +71,9 @@ function paintFlat(flat: FlatDraw, paint: Paint, drawMatrix: Transform2D): boole
 		flat.color = paint.stops[n - 1].color;
 		return true;
 	}
-	flat.gradient = { kind: paint.kind, map: unit * toGradient, focal: focal, count: n, ramp: rampOf(paint.stops) };
+	flat.gradient = {
+		kind: paint.kind, map: unit * toGradient, focal: focal, count: n, ramp: rampOf(paint.stops),
+	};
 	return true;
 }
 
@@ -130,7 +135,9 @@ function userPath(p: Picture, d: PictureDraw, inv: Transform2D): Path {
 
 function strokeDraw(p: Picture, d: PictureDraw, style: StrokeStyle, tolerance: float32): FlatDraw {
 	const m: Transform2D = d.matrix;
-	const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: FillRule.NonZero, gradient: null };
+	const flat: FlatDraw = {
+		points: [], loopEnds: [], color: d.paint.color, rule: FillRule.NonZero, gradient: null,
+	};
 	if (m.a * m.d - m.b * m.c == 0.0 || !paintFlat(flat, d.paint, m)) { return flat; }
 	const userTolerance: float32 = tolerance / maxStretch(m);
 	let path: Path = userPath(p, d, inverse2d(m));
@@ -144,7 +151,9 @@ function strokeDraw(p: Picture, d: PictureDraw, style: StrokeStyle, tolerance: f
 }
 
 function fillDraw(p: Picture, d: PictureDraw, tolerance: float32): FlatDraw {
-	const flat: FlatDraw = { points: [], loopEnds: [], color: d.paint.color, rule: d.rule, gradient: null };
+	const flat: FlatDraw = {
+		points: [], loopEnds: [], color: d.paint.color, rule: d.rule, gradient: null,
+	};
 	if (!paintFlat(flat, d.paint, d.matrix)) { return flat; }
 	let at: int32 = d.pointStart;
 	let loopStart: int32 = 0;

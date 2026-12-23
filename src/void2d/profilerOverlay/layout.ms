@@ -50,7 +50,9 @@ function textRects(
 				while (column < GLYPH_WIDTH && (bits & (1 << (GLYPH_WIDTH - 1 - column))) != 0) {
 					column = column + 1;
 				}
-				rects.push({ x: glyphLeft + start, y: top + row, w: column - start, h: 1, ink: ink });
+				rects.push({
+					x: glyphLeft + start, y: top + row, w: column - start, h: 1, ink: ink,
+				});
 			}
 		}
 	}

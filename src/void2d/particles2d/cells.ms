@@ -21,7 +21,9 @@ function nodeTurn(n: NodeRef): float32 {
 	const origin: Vec2 = n.localToGlobal(vec2(0.0, 0.0));
 	const across: Vec2 = n.localToGlobal(vec2(1.0, 0.0));
 	if (across.y == origin.y) { return across.x >= origin.x ? 0.0 : 3.1415927; }
-	return Math.atan2((across.y - origin.y) as float64, (across.x - origin.x) as float64) as float32;
+	return Math.atan2(
+		(across.y - origin.y) as float64, (across.x - origin.x) as float64,
+	) as float32;
 }
 
 // The factor that brings a quad of size w x h whose larger side lies outside [lo, hi] to the limit.
@@ -113,7 +115,10 @@ function billboardTurn(
 	q: ParticleQuad, renderer: Borrow<RendererModule>, emitterTurned: float32 | null,
 	nodeTurned: float32,
 ): float32 {
-	if (renderer.renderMode == RenderMode.Billboard && renderer.alignment == RenderAlignment.Velocity) {
+	if (
+		renderer.renderMode == RenderMode.Billboard &&
+		renderer.alignment == RenderAlignment.Velocity
+	) {
 		return Math.atan2(-q.vy as float64, q.vx as float64) as float32;
 	}
 	if (renderer.alignment == RenderAlignment.Local) {
@@ -150,7 +155,8 @@ export function redraw(
 ): void {
 	e.cells.length = 0;
 	const nodeTurned: float32 = nodeTurn(e.node);
-	const emitterTurned: float32 = Math.atan2(emitter.b as float64, emitter.a as float64) as float32;
+	const emitterTurned: float32 =
+		Math.atan2(emitter.b as float64, emitter.a as float64) as float32;
 	let run: int32 = 0;
 	for (let k = 0; k < (e.effect.systems.length as int32); k++) {
 		if (k == e.runEnds[run]) {

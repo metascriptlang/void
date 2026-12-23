@@ -201,6 +201,8 @@ export function outlineFill(
 		return;
 	}
 	const resolved: ResolvedFill = fillBoundary(fill);
-	const limit: EdgeLimit = (resolved.loopEnds.length as int32) == 1 ? EdgeLimit.Convex : EdgeLimit.Ring;
+	const limit: EdgeLimit = (resolved.loopEnds.length as int32) == 1
+		? EdgeLimit.Convex
+		: EdgeLimit.Ring;
 	contourFill(n, counted, resolved.points, resolved.loopEnds, resolved.tris, map, color, limit);
 }

@@ -73,7 +73,8 @@ export function ensureVertexBuffer(bytes: int32): boolean {
 	if (want <= vbufBytes) { return true; }
 	if (vbuf != 0 && !retireBuffer(vbuf)) {
 		console.error(
-			`void2d: more than ${MAX_RETIRED_BUFFERS} vertex-buffer growths in one frame — frame dropped`,
+			`void2d: more than ${MAX_RETIRED_BUFFERS} vertex-buffer growths in one frame — ` +
+			"frame dropped",
 		);
 		return false;
 	}

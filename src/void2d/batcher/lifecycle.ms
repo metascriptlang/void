@@ -51,8 +51,9 @@ export function void2dFrameBegin(): void {
 		if (!frameEndMissingReported && doorValid() != 0 && doorFrameIndex() != frameOpenedAt) {
 			frameEndMissingReported = true;
 			console.error(
-				"void2d: a frame was submitted without void2dFrameEnd - is it being called after the " +
-				"submit? until it is, the glyph atlas will not upload and retired resources will not be freed",
+				"void2d: a frame was submitted without void2dFrameEnd - is it being called after " +
+				"the submit? until it is, the glyph atlas will not upload and retired resources " +
+				"will not be freed",
 			);
 		}
 		return;

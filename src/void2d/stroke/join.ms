@@ -95,7 +95,8 @@ export function roundJoin(s: Stroker, beforeUnit: Vec2, pivot: Vec2, afterUnit: 
 }
 
 function miterJoin(
-	s: Stroker, beforeUnit: Vec2, pivot: Vec2, afterUnit: Vec2, prevIsLine: boolean, currIsLineIn: boolean,
+	s: Stroker, beforeUnit: Vec2, pivot: Vec2, afterUnit: Vec2, prevIsLine: boolean,
+	currIsLineIn: boolean,
 ): void {
 	const dotProd: float32 = dot(beforeUnit, afterUnit);
 	if (nearlyLine(dotProd)) { return; }
@@ -125,13 +126,19 @@ function miterJoin(
 				currIsLine = false;
 				miter = false;
 			} else {
-				mid = dotProd < 0.0 ? vec2(after.y - before.y, before.x - after.x) : add(before, after);
+				mid = dotProd < 0.0
+					? vec2(after.y - before.y, before.x - after.x)
+					: add(before, after);
 				if (dotProd < 0.0 && ccw) { mid = scale(mid, -1.0); }
 				mid = scale(mid, s.radius / sinHalfAngle / length(mid));
 			}
 		}
 		if (miter) {
-			if (prevIsLine) { setLast(outer, add(pivot, mid)); } else { outer.push(add(pivot, mid)); }
+			if (prevIsLine) {
+				setLast(outer, add(pivot, mid));
+			} else {
+				outer.push(add(pivot, mid));
+			}
 		}
 	}
 	const afterScaled: Vec2 = scale(after, s.radius);
@@ -139,7 +146,10 @@ function miterJoin(
 	handleInnerJoin(inner, pivot, afterScaled);
 }
 
-export function joiner(s: Stroker, beforeUnit: Vec2, pivot: Vec2, afterUnit: Vec2, prevIsLine: boolean, currIsLine: boolean): void {
+export function joiner(
+	s: Stroker, beforeUnit: Vec2, pivot: Vec2, afterUnit: Vec2, prevIsLine: boolean,
+	currIsLine: boolean,
+): void {
 	if (s.join == StrokeJoin.Miter) {
 		miterJoin(s, beforeUnit, pivot, afterUnit, prevIsLine, currIsLine);
 	} else if (s.join == StrokeJoin.Round) {
@@ -149,7 +159,9 @@ export function joiner(s: Stroker, beforeUnit: Vec2, pivot: Vec2, afterUnit: Vec
 	}
 }
 
-export function capper(s: Stroker, pivot: Vec2, normal: Vec2, stop: Vec2, extendLastPt: boolean): void {
+export function capper(
+	s: Stroker, pivot: Vec2, normal: Vec2, stop: Vec2, extendLastPt: boolean,
+): void {
 	const parallel: Vec2 = vec2(-normal.y, normal.x);
 	if (s.cap == StrokeCap.Butt) {
 		s.outer.push(stop);

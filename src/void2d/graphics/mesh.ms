@@ -48,7 +48,9 @@ function rawVtx(n: GraphicsMesh, x: float32, y: float32, u: float32, v: float32,
 	for (let k: int32 = 0; k < EDGE_FLOATS; k++) { n.edges.push(0.0 as float32); }
 }
 
-export function vtx(n: GraphicsMesh, x: float32, y: float32, u: float32, v: float32, c: Color): void {
+export function vtx(
+	n: GraphicsMesh, x: float32, y: float32, u: float32, v: float32, c: Color,
+): void {
 	beginMeshVertex(n);
 	rawVtx(n, x, y, u, v, c);
 }

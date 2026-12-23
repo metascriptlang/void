@@ -82,8 +82,8 @@ let uiRangeOrder: Vec<int32> = [];
 const UI_RANGE_MERGE_GAP: int32 = 32;
 
 export function writeUiRanges(
-	l: DisplayList, uiInstances: Readonly<Span<uint32>>, ranges: Readonly<Span<int32>>, count: int32,
-	uiCount: int32,
+	l: DisplayList, uiInstances: Readonly<Span<uint32>>, ranges: Readonly<Span<int32>>,
+	count: int32, uiCount: int32,
 ): boolean {
 	uiRangeOrder.length = 0;
 	for (let r: int32 = 0; r < count; r++) {
@@ -107,7 +107,9 @@ export function writeUiRanges(
 		to = Math.min(to, uiCount);
 		if (from >= to) { continue; }
 		const words = uiInstances[from * UI_WORDS..to * UI_WORDS];
-		if (doorUpdateBufferRangeOf(l.buf[LIST_UI], (from * UI_STRIDE) as int64, words) == 0) { return false; }
+		if (doorUpdateBufferRangeOf(l.buf[LIST_UI], (from * UI_STRIDE) as int64, words) == 0) {
+			return false;
+		}
 		frame.uploads++;
 		frame.uploadBytes += (to - from) * UI_STRIDE;
 	}

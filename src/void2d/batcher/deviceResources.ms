@@ -84,7 +84,9 @@ export function commandPipeline(
 export function makeDeviceResources(): void {
 	device.originTopLeft = doorOriginTopLeft() != 0;
 	device.unitQuad = makeStaticBuffer(DOOR_BUFFER_VERTEX, UNIT_QUAD, "unit quad");
-	device.unitQuadIndices = makeStaticBuffer(DOOR_BUFFER_INDEX, UNIT_QUAD_INDICES, "unit quad index");
+	device.unitQuadIndices = makeStaticBuffer(
+		DOOR_BUFFER_INDEX, UNIT_QUAD_INDICES, "unit quad index",
+	);
 	device.fsQuad = makeStaticBuffer(DOOR_BUFFER_VERTEX, FULLSCREEN_QUAD, "fullscreen quad");
 	device.whiteView = doorMakeTextureView(doorMakeTexture(1, 1, RGBA8, WHITE_TEXEL));
 	for (let i: int32 = 0; i < SAMPLER_COUNT; i++) {

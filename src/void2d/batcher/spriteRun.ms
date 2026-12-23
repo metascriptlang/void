@@ -45,14 +45,17 @@ export function drawSpriteGroup(
 	commands: Readonly<Span<float32>>, first: int32, last: int32,
 	views: Readonly<Span<uint32>>, pass: ReplayPass, data: RecordedFrame,
 ): void {
-	const cmd: Readonly<Span<float32>> = commands[first * COMMAND_FLOATS..(first + 1) * COMMAND_FLOATS];
+	const cmd: Readonly<Span<float32>> =
+		commands[first * COMMAND_FLOATS..(first + 1) * COMMAND_FLOATS];
 	let count: int32 = 0;
 	for (let c: int32 = first; c <= last; c++) {
 		count += field(commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS], CMD_INSTANCE_COUNT);
 	}
 	if (count <= 0) { return; }
 	const from: ReplaySources = replay.sources;
-	if (from.slot == 0) { fail("void2d: a joined sprite run reached the replay with no slot stream"); }
+	if (from.slot == 0) {
+		fail("void2d: a joined sprite run reached the replay with no slot stream");
+	}
 	const program: int32 = commandProgram(PROGRAM_SPRITE_MULTI, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	startBindings(from.slot, from.slotBase, from.sprite, from.spriteBase, 0);
@@ -61,7 +64,8 @@ export function drawSpriteGroup(
 	drawSprites(cmd, program, pass, views[0], count, data);
 	when (voidProfiler) {
 		for (let c: int32 = first; c <= last; c++) {
-			const member: Readonly<Span<float32>> = commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS];
+			const member: Readonly<Span<float32>> =
+				commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS];
 			coverSpriteRun(member, field(member, CMD_INSTANCE_COUNT), pass, data);
 		}
 	}

@@ -52,12 +52,16 @@ export function writeAppTextures(
 		const viewSlot: int32 = shaderViewSlot(shader, program, t);
 		if (viewSlot == NO_BLOCK_SLOT) { continue; }
 		if (row < 0 || (row + 1) * SHADER_BLOCK_FLOATS > (blocks.length as int32)) {
-			fail(`void2d: a draw names shader block ${row}, past the ${blocks.length} floats recorded`);
+			fail(
+				`void2d: a draw names shader block ${row}, past the ${blocks.length} floats ` +
+				"recorded",
+			);
 		}
 		const bound: AppTexture = readAppTexture(blocks, row, count, t);
 		words[DOOR_BINDING_VIEW + viewSlot] = bound.view == 0 ? device.whiteView : bound.view;
-		words[DOOR_BINDING_SAMPLER + shaderSamplerSlot(shader, program, t) - DOOR_SAMPLER_BINDING_BASE] =
-			device.samplers[bound.sampler];
+		words[
+			DOOR_BINDING_SAMPLER + shaderSamplerSlot(shader, program, t) - DOOR_SAMPLER_BINDING_BASE
+		] = device.samplers[bound.sampler];
 	}
 }
 

@@ -25,8 +25,12 @@ function normalOf(a: Vec2, b: Vec2): Vec2 {
 // two segments.
 function offsetAt(chains: TrailChains, start: int32, end: int32, k: int32): Vec2 {
 	const p: Vec2 = flat(chains.vertices[k].position);
-	const before: Vec2 = k > start ? normalOf(flat(chains.vertices[k - 1].position), p) : vec2(0.0, 0.0);
-	const after: Vec2 = k + 1 < end ? normalOf(p, flat(chains.vertices[k + 1].position)) : vec2(0.0, 0.0);
+	const before: Vec2 = k > start
+		? normalOf(flat(chains.vertices[k - 1].position), p)
+		: vec2(0.0, 0.0);
+	const after: Vec2 = k + 1 < end
+		? normalOf(p, flat(chains.vertices[k + 1].position))
+		: vec2(0.0, 0.0);
 	let mx: float32 = before.x + after.x;
 	let my: float32 = before.y + after.y;
 	const len: float32 = Math.sqrt(mx * mx + my * my) as float32;

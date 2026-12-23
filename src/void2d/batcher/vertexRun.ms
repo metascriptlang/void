@@ -112,8 +112,12 @@ function applyVertexEffect(
 		gammaRatios: gammaRatios(),
 		textParams: textParams(),
 		sourceParams: vec4f(flag(unpremultiply), 0.0, 0.0, 0.0),
-		gradientStops: at !== null ? rampStopsAt(effects, at + EFFECT_GRADIENT_STOPS) : NO_RAMP_STOPS,
-		gradientRamp: at !== null ? rampColorsAt(effects, at + EFFECT_GRADIENT_RAMP) : NO_RAMP_COLORS,
+		gradientStops: at !== null
+			? rampStopsAt(effects, at + EFFECT_GRADIENT_STOPS)
+			: NO_RAMP_STOPS,
+		gradientRamp: at !== null
+			? rampColorsAt(effects, at + EFFECT_GRADIENT_RAMP)
+			: NO_RAMP_COLORS,
 	};
 	writeUniform<BatchEffect>(vertexFx, 0, effect);
 	applyEffect(vertexFx, lastVertexFx);

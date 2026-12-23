@@ -35,7 +35,9 @@ export function run(this sweep: FillTessellator): void {
 		sweep.currentEventId = sweep.events.events[sweep.currentEventId].nextEvent;
 	}
 	if ((sweep.active.length as int32) != 0 || (sweep.spans.length as int32) != 0) {
-		refuse(`ended with ${sweep.active.length} active edges and ${sweep.spans.length} open spans`);
+		refuse(
+			`ended with ${sweep.active.length} active edges and ${sweep.spans.length} open spans`,
+		);
 	}
 }
 

@@ -23,8 +23,9 @@ export interface Picture {
 	points: Vec<float32>;
 	draws: Vec<PictureDraw>;
 	hash: uint64;
-	// The colour a mask of the whole picture is tinted with, or null when its draws differ in colour.
-	// Over one draw it carries the draw's alpha; over several it is opaque and the mask holds theirs.
+	// The colour a mask of the whole picture is tinted with, or null when its draws differ in
+	// colour. Over one draw it carries the draw's alpha; over several it is opaque and the mask
+	// holds theirs.
 	tint: Color | null;
 }
 
@@ -75,7 +76,9 @@ export function moveTo(this r: PictureRecorder, x: float32, y: float32): void {
 
 function needsStart(r: PictureRecorder, call: string): void {
 	open(r, call);
-	if ((r.verbs.length as int32) == r.drawVerbStart) { refuse(call, "the path has no moveTo to start from"); }
+	if ((r.verbs.length as int32) == r.drawVerbStart) {
+		refuse(call, "the path has no moveTo to start from");
+	}
 }
 
 export function lineTo(this r: PictureRecorder, x: float32, y: float32): void {
@@ -84,7 +87,9 @@ export function lineTo(this r: PictureRecorder, x: float32, y: float32): void {
 	point(r, x, y);
 }
 
-export function quadTo(this r: PictureRecorder, x1: float32, y1: float32, x: float32, y: float32): void {
+export function quadTo(
+	this r: PictureRecorder, x1: float32, y1: float32, x: float32, y: float32,
+): void {
 	needsStart(r, "quadTo");
 	r.verbs.push(PathVerb.Quad as int32);
 	point(r, x1, y1);
@@ -92,7 +97,8 @@ export function quadTo(this r: PictureRecorder, x1: float32, y1: float32, x: flo
 }
 
 export function cubicTo(
-	this r: PictureRecorder, x1: float32, y1: float32, x2: float32, y2: float32, x: float32, y: float32,
+	this r: PictureRecorder, x1: float32, y1: float32, x2: float32, y2: float32,
+	x: float32, y: float32,
 ): void {
 	needsStart(r, "cubicTo");
 	r.verbs.push(PathVerb.Cubic as int32);
@@ -109,7 +115,10 @@ export function close(this r: PictureRecorder): void {
 function finite(v: float32): boolean { return Number.isFinite(v); }
 
 function checkMatrix(m: Transform2D, what: string): void {
-	if (!finite(m.a) || !finite(m.b) || !finite(m.c) || !finite(m.d) || !finite(m.tx) || !finite(m.ty)) {
+	if (
+		!finite(m.a) || !finite(m.b) || !finite(m.c) || !finite(m.d) ||
+		!finite(m.tx) || !finite(m.ty)
+	) {
 		refuse("drawPath", `the ${what} gradient's matrix must be finite`);
 	}
 }
@@ -124,21 +133,33 @@ function checkPaint(paint: Paint, what: string): void {
 	}
 	checkMatrix(paint.matrix, what);
 	for (const g of paint.geometry) {
-		if (!finite(g)) { refuse("drawPath", `the ${what} gradient's geometry must be finite, got ${g}`); }
+		if (!finite(g)) {
+			refuse("drawPath", `the ${what} gradient's geometry must be finite, got ${g}`);
+		}
 	}
 	let previous: float32 = 0.0;
 	for (const stop of paint.stops) {
 		if (!(stop.offset >= previous) || !(stop.offset <= 1.0)) {
-			refuse("drawPath", `a ${what} gradient's stop offsets must rise within 0 to 1, got ${stop.offset} after ${previous}`);
+			refuse(
+				"drawPath",
+				`a ${what} gradient's stop offsets must rise within 0 to 1, ` +
+				`got ${stop.offset} after ${previous}`,
+			);
 		}
 		previous = stop.offset;
 	}
 	if (paint.kind == PaintKind.Radial) {
 		const r: float32 = paint.geometry[2];
-		if (!(r >= 0.0)) { refuse("drawPath", `a ${what} radial gradient's radius must not be negative, got ${r}`); }
+		if (!(r >= 0.0)) {
+			refuse("drawPath", `a ${what} radial gradient's radius must not be negative, got ${r}`);
+		}
 		const focal: Vec2 = unitFocal(paint.geometry);
 		if (r > 0.0 && !(focal.x * focal.x + focal.y * focal.y < 1.0)) {
-			refuse("drawPath", `a ${what} radial gradient's focal point must lie inside its circle (two-point conical is not built)`);
+			refuse(
+				"drawPath",
+				`a ${what} radial gradient's focal point must lie inside its circle ` +
+				"(two-point conical is not built)",
+			);
 		}
 	}
 }
@@ -148,15 +169,20 @@ function checkStyle(style: StrokeStyle): void {
 		refuse("drawPath", `a stroke width must be finite and not negative, got ${style.width}`);
 	}
 	if (!(style.miterLimit >= 0.0) || !Number.isFinite(style.miterLimit)) {
-		refuse("drawPath", `a miter limit must be finite and not negative, got ${style.miterLimit}`);
+		refuse(
+			"drawPath", `a miter limit must be finite and not negative, got ${style.miterLimit}`,
+		);
 	}
-	if (!Number.isFinite(style.dashOffset)) { refuse("drawPath", `a dash offset must be finite, got ${style.dashOffset}`); }
+	if (!Number.isFinite(style.dashOffset)) {
+		refuse("drawPath", `a dash offset must be finite, got ${style.dashOffset}`);
+	}
 	if ((style.dashes.length as int32) > 0) { checkDashes(style.dashes); }
 }
 
 // Fills, then strokes, the current path and starts a new one.
 export function drawPath(
-	this r: PictureRecorder, fill: Paint | null, stroke: Paint | null, rule: FillRule, style: StrokeStyle,
+	this r: PictureRecorder, fill: Paint | null, stroke: Paint | null, rule: FillRule,
+	style: StrokeStyle,
 ): void {
 	open(r, "drawPath");
 	const hasPath: boolean = (r.verbs.length as int32) > r.drawVerbStart;
@@ -164,8 +190,9 @@ export function drawPath(
 		checkPaint(fill, "fill");
 		if (hasPath) {
 			r.draws.push({
-				verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32, pointStart: r.drawPointStart,
-				paint: fill, rule: rule, stroke: null, matrix: r.matrix,
+				verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32,
+				pointStart: r.drawPointStart, paint: fill, rule: rule, stroke: null,
+				matrix: r.matrix,
 			});
 		}
 	}
@@ -174,8 +201,9 @@ export function drawPath(
 		checkStyle(style);
 		if (hasPath && style.width > 0.0) {
 			r.draws.push({
-				verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32, pointStart: r.drawPointStart,
-				paint: stroke, rule: FillRule.NonZero, stroke: { ...style, dashes: [...style.dashes] }, matrix: r.matrix,
+				verbStart: r.drawVerbStart, verbEnd: r.verbs.length as int32,
+				pointStart: r.drawPointStart, paint: stroke, rule: FillRule.NonZero,
+				stroke: { ...style, dashes: [...style.dashes] }, matrix: r.matrix,
 			});
 		}
 	}
@@ -196,7 +224,9 @@ function oneTint(draws: Readonly<Span<PictureDraw>>): Color | null {
 	const first: Color = draws[0].paint.color;
 	for (const d of draws) {
 		const c: Color = d.paint.color;
-		if (d.paint.kind != PaintKind.Solid || c.r != first.r || c.g != first.g || c.b != first.b) { return null; }
+		if (d.paint.kind != PaintKind.Solid || c.r != first.r || c.g != first.g || c.b != first.b) {
+			return null;
+		}
 	}
 	return draws.length == 1 ? first : { ...first, a: 1.0 };
 }
@@ -214,7 +244,9 @@ export function finish(this r: PictureRecorder): Picture {
 		if (gradient) {
 			h = mixMatrix(h, d.paint.matrix);
 			for (const g of d.paint.geometry) { h = mix(h, floatBits(g)); }
-			for (const stop of d.paint.stops) { h = mixColor(mix(h, floatBits(stop.offset)), stop.color); }
+			for (const stop of d.paint.stops) {
+				h = mixColor(mix(h, floatBits(stop.offset)), stop.color);
+			}
 		}
 		const style: StrokeStyle | null = d.stroke;
 		if (style != null) {

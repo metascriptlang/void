@@ -13,5 +13,11 @@ export function mixColor(h: uint64, c: Color): uint64 {
 }
 
 export function mixMatrix(h: uint64, m: Transform2D): uint64 {
-	return mix(mix(mix(mix(mix(mix(h, floatBits(m.a)), floatBits(m.b)), floatBits(m.c)), floatBits(m.d)), floatBits(m.tx)), floatBits(m.ty));
+	return mix(
+		mix(
+			mix(mix(mix(mix(h, floatBits(m.a)), floatBits(m.b)), floatBits(m.c)), floatBits(m.d)),
+			floatBits(m.tx),
+		),
+		floatBits(m.ty),
+	);
 }

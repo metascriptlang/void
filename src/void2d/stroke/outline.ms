@@ -13,7 +13,10 @@ function emitLoop(out: Loops, pts: Vec2[]): void {
 		if (n > start && same(out.points[n - 1], p)) { continue; }
 		out.points.push(p);
 	}
-	while ((out.points.length as int32) - start > 1 && same(out.points[(out.points.length as int32) - 1], out.points[start])) {
+	while (
+		(out.points.length as int32) - start > 1 &&
+		same(out.points[(out.points.length as int32) - 1], out.points[start])
+	) {
 		out.points.pop();
 	}
 	if ((out.points.length as int32) - start < 3) {
@@ -59,12 +62,16 @@ function finishContour(s: Stroker, close: boolean, currIsLine: boolean): void {
 			joiner(s, s.prevUnitNormal, s.prevPt, s.firstUnitNormal, s.prevIsLine, currIsLine);
 			emitLoop(s.out, s.outer);
 			const reversed: Vec2[] = [];
-			for (let i: int32 = (s.inner.length as int32) - 1; i >= 0; i--) { reversed.push(s.inner[i]); }
+			for (let i: int32 = (s.inner.length as int32) - 1; i >= 0; i--) {
+				reversed.push(s.inner[i]);
+			}
 			emitLoop(s.out, reversed);
 		} else {
 			const innerLast: Vec2 = s.inner[(s.inner.length as int32) - 1];
 			capper(s, s.prevPt, s.prevNormal, innerLast, currIsLine);
-			for (let i: int32 = (s.inner.length as int32) - 2; i >= 0; i--) { s.outer.push(s.inner[i]); }
+			for (let i: int32 = (s.inner.length as int32) - 2; i >= 0; i--) {
+				s.outer.push(s.inner[i]);
+			}
 			capper(s, s.firstPt, scale(s.firstNormal, -1.0), s.firstOuterPt, s.prevIsLine);
 			emitLoop(s.out, s.outer);
 		}
@@ -131,7 +138,9 @@ function curveTo(s: Stroker, ctrl: Vec2[], laterTangent: boolean): void {
 	let prevUnit: Vec2 = startUnit;
 	for (let i: int32 = 1; i <= count; i++) {
 		const t: float32 = (i as float32) / (count as float32);
-		const cur: Vec2 = i == count ? end : (last == 1 ? quadAt(p0, ctrl[0], end, t) : cubicAt(p0, ctrl[0], ctrl[1], end, t));
+		const cur: Vec2 = i == count
+			? end
+			: (last == 1 ? quadAt(p0, ctrl[0], end, t) : cubicAt(p0, ctrl[0], ctrl[1], end, t));
 		let curUnit: Vec2 = prevUnit;
 		if (i == count) {
 			curUnit = endUnit;
@@ -192,17 +201,24 @@ export function strokePath(path: Path, style: StrokeStyle, tolerance: float32): 
 	let join: StrokeJoin = style.join;
 	let invMiterLimit: float32 = 0.0;
 	if (join == StrokeJoin.Miter) {
-		if (style.miterLimit <= 1.0) { join = StrokeJoin.Bevel; } else { invMiterLimit = 1.0 / style.miterLimit; }
+		if (style.miterLimit <= 1.0) {
+			join = StrokeJoin.Bevel;
+		} else {
+			invMiterLimit = 1.0 / style.miterLimit;
+		}
 	}
 	const ratio: float32 = tolerance >= radius ? 0.0 : 1.0 - tolerance / radius;
 	const turnPerTolerance: float32 = 2.0 * (Math.acos(ratio as float64) as float32);
-	const arcStep: float32 = tolerance >= radius || turnPerTolerance > PI / 2.0 ? PI / 2.0 : turnPerTolerance;
+	const arcStep: float32 = tolerance >= radius || turnPerTolerance > PI / 2.0
+		? PI / 2.0
+		: turnPerTolerance;
 	const origin: Vec2 = vec2(0.0, 0.0);
 	const s: Stroker = {
-		radius: radius, invMiterLimit: invMiterLimit, join: join, cap: style.cap, tolerance: tolerance,
-		arcStep: arcStep, outer: [], inner: [], out: out, firstNormal: origin, firstUnitNormal: origin,
-		prevNormal: origin, prevUnitNormal: origin, firstPt: origin, prevPt: origin, firstOuterPt: origin,
-		segmentCount: -1, prevIsLine: false, joinCompleted: false,
+		radius: radius, invMiterLimit: invMiterLimit, join: join, cap: style.cap,
+		tolerance: tolerance, arcStep: arcStep, outer: [], inner: [], out: out,
+		firstNormal: origin, firstUnitNormal: origin, prevNormal: origin, prevUnitNormal: origin,
+		firstPt: origin, prevPt: origin, firstOuterPt: origin, segmentCount: -1, prevIsLine: false,
+		joinCompleted: false,
 	};
 	let lastIsLine: boolean = false;
 	let at: int32 = 0;

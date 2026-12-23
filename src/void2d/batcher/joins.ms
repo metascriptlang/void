@@ -43,8 +43,12 @@ function planJoins(
 			const first: uint32 = replayView(cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS]);
 			const flipped: boolean = sampledTarget(first);
 			plan.views.push(first);
-			while (j + 1 < count && spriteRunsJoin(cmds, j * COMMAND_FLOATS, (j + 1) * COMMAND_FLOATS)) {
-				const next: uint32 = replayView(cmds[(j + 1) * COMMAND_FLOATS..(j + 2) * COMMAND_FLOATS]);
+			while (
+				j + 1 < count && spriteRunsJoin(cmds, j * COMMAND_FLOATS, (j + 1) * COMMAND_FLOATS)
+			) {
+				const next: uint32 = replayView(
+					cmds[(j + 1) * COMMAND_FLOATS..(j + 2) * COMMAND_FLOATS],
+				);
 				if (sampledTarget(next) != flipped) { break; }
 				if (slotIn(plan.views, at, next) < 0) {
 					if ((plan.views.length as int32) - at == SPRITE_MULTI_SLOTS) { break; }
@@ -64,7 +68,10 @@ function planJoins(
 			const offset: int32 = field(cmd, CMD_INSTANCE_OFFSET);
 			const instances: int32 = field(cmd, CMD_INSTANCE_COUNT);
 			if (offset < 0 || offset + instances > sprites) {
-				fail(`void2d: sprite run ${c} reads instances ${offset}..${offset + instances} of ${sprites}`);
+				fail(
+					`void2d: sprite run ${c} reads instances ${offset}..${offset + instances} ` +
+					`of ${sprites}`,
+				);
 			}
 			while ((replay.slots.length as int32) < sprites) { replay.slots.push(0.0); }
 			const slot: float32 = slotIn(plan.views, at, replayView(cmd)) as float32;

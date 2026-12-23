@@ -101,7 +101,9 @@ export function uploadGlyphPages(): void {
 			const stride: int32 = size * bytesPerPixel;
 			const first: int32 = box[1] * stride + box[0] * bytesPerPixel;
 			bytes = (h - 1) * stride + w * bytesPerPixel;
-			doorUpdateTextureRect(pageImg[page], box[0], box[1], w, h, stride, texels[first..first + bytes]);
+			doorUpdateTextureRect(
+				pageImg[page], box[0], box[1], w, h, stride, texels[first..first + bytes],
+			);
 		}
 		glyphUploads++;
 		glyphUploadBytes += bytes;

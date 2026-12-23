@@ -41,7 +41,9 @@ export function cornerArc(
 	}
 }
 
-export function ellipsePoints(cx: float32, cy: float32, rx: float32, ry: float32, seg: int32): Vec2[] {
+export function ellipsePoints(
+	cx: float32, cy: float32, rx: float32, ry: float32, seg: int32,
+): Vec2[] {
 	const pts: Vec2[] = [];
 	const step: float32 = TAU / (seg as float32);
 	for (let i: int32 = 0; i < seg; i++) {

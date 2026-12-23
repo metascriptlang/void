@@ -11,7 +11,9 @@ function crossOf(a: Vec2, b: Vec2): float32 { return a.x * b.y - a.y * b.x; }
 
 function triangleSign(p: Readonly<Span<Vec2>>, a: int32, b: int32, c: int32): int32 {
 	const pa: Vec2 = p[a];
-	const area: float32 = crossOf(vec2(p[b].x - pa.x, p[b].y - pa.y), vec2(p[c].x - pa.x, p[c].y - pa.y));
+	const area: float32 = crossOf(
+		vec2(p[b].x - pa.x, p[b].y - pa.y), vec2(p[c].x - pa.x, p[c].y - pa.y),
+	);
 	return area > 0.0 ? 1 : (area < 0.0 ? -1 : 0);
 }
 
@@ -35,7 +37,9 @@ function turnAngle(p: Readonly<Span<Vec2>>, e: BoundaryEdge, next: BoundaryEdge)
 }
 
 function positiveSweepBetween(from: Vec2, to: Vec2): float64 {
-	const a: float64 = Math.atan2(crossOf(from, to) as float64, (from.x * to.x + from.y * to.y) as float64);
+	const a: float64 = Math.atan2(
+		crossOf(from, to) as float64, (from.x * to.x + from.y * to.y) as float64,
+	);
 	return a < 0.0 ? a + 6.283185307179586 : a;
 }
 
@@ -202,8 +206,12 @@ export function fillBoundary(fill: FillTessellation): ResolvedFill {
 				const b: Vec2 = p[fill.triangles[t * 3 + (c + 2) % 3]];
 				const toward: Vec2 = vec2((a.x + b.x) * 0.5 - p[v].x, (a.y + b.y) * 0.5 - p[v].y);
 				for (const corner of own) {
-					const out: Vec2 = vec2(p[nextOf[corner]].x - p[v].x, p[nextOf[corner]].y - p[v].y);
-					const back: Vec2 = vec2(p[prevOf[corner]].x - p[v].x, p[prevOf[corner]].y - p[v].y);
+					const out: Vec2 = vec2(
+						p[nextOf[corner]].x - p[v].x, p[nextOf[corner]].y - p[v].y,
+					);
+					const back: Vec2 = vec2(
+						p[prevOf[corner]].x - p[v].x, p[prevOf[corner]].y - p[v].y,
+					);
 					if (positiveSweepBetween(out, toward) <= positiveSweepBetween(out, back)) {
 						pick = corner;
 						break;

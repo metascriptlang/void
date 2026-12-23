@@ -30,7 +30,10 @@ export interface StrokeStyle {
 }
 
 export function solidLine(this typeof StrokeStyle, width: float32): StrokeStyle {
-	return { width: width, cap: StrokeCap.Butt, join: StrokeJoin.Miter, miterLimit: 4.0, dashes: [], dashOffset: 0.0 };
+	return {
+		width: width, cap: StrokeCap.Butt, join: StrokeJoin.Miter, miterLimit: 4.0, dashes: [],
+		dashOffset: 0.0,
+	};
 }
 
 // A path in one space: each verb takes its points from `pts` in order (Move and Line one, Quad

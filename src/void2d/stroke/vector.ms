@@ -4,7 +4,9 @@ export function add(a: Vec2, b: Vec2): Vec2 { return vec2(a.x + b.x, a.y + b.y);
 export function sub(a: Vec2, b: Vec2): Vec2 { return vec2(a.x - b.x, a.y - b.y); }
 export function scale(a: Vec2, s: float32): Vec2 { return vec2(a.x * s, a.y * s); }
 export function dot(a: Vec2, b: Vec2): float32 { return a.x * b.x + a.y * b.y; }
-export function lerp(a: Vec2, b: Vec2, t: float32): Vec2 { return vec2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t); }
+export function lerp(a: Vec2, b: Vec2, t: float32): Vec2 {
+	return vec2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+}
 export function same(a: Vec2, b: Vec2): boolean { return a.x == b.x && a.y == b.y; }
 export function length(a: Vec2): float32 { return Math.sqrt(a.x * a.x + a.y * a.y) as float32; }
 
