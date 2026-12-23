@@ -3071,9 +3071,7 @@ export function textureSampleLevel(
 }
 
 function texelAt(texture: Texture2d, x: int32, y: int32): Vec4f {
-	const first = (y * texture.width + x) * 4;
-	const texels = texture.texels;
-	return { x: texels[first], y: texels[first + 1], z: texels[first + 2], w: texels[first + 3] };
+	return loadTexel(texture.texels, (y * texture.width + x) * 4);
 }
 
 function lerp(a: Vec4f, b: Vec4f, t: float32): Vec4f {

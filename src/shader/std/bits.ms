@@ -69,7 +69,9 @@ export function floatToBits(x: float32): uint32 {
 
 export function bitsToFloat(bits: uint32): float32 {
 	const exponent = (bits >> 23) & 255;
-	if (exponent == 255) { unreachable("bitcast: bits of an infinity or NaN are indeterminate in WGSL"); }
+	if (exponent == 255) {
+		unreachable("bitcast: bits of an infinity or NaN are indeterminate in WGSL");
+	}
 	const fraction = (bits & 0x7FFFFF) as float64;
 	const magnitude = exponent == 0 ? fraction * Math.pow(2.0, -149.0) :
 		(1.0 + fraction / 8388608.0) * Math.pow(2.0, (exponent as float64) - 127.0);
@@ -101,7 +103,8 @@ export function unorm(bits: uint32, width: uint32, shift: uint32): float32 {
 
 export function snorm(bits: uint32, width: uint32, shift: uint32): float32 {
 	const top = (1 << (width - 1)) - 1;
-	return Math.max(signedField(bits >> shift, width) as float32 / (top as float32), -1.0) as float32;
+	return Math.max(
+		signedField(bits >> shift, width) as float32 / (top as float32), -1.0) as float32;
 }
 
 function nearestEven(x: float64): float64 {
