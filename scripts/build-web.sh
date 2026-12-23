@@ -39,6 +39,7 @@ case " $BACKENDS " in
 		repo=$PWD
 		cd "$EMSDK_DIR"
 		. ./emsdk_env.sh >/dev/null 2>&1
+		EMSDK_DIR=$PWD
 		cd "$repo"
 		;;
 	esac

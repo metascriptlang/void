@@ -37,7 +37,7 @@ cat > "$tmp/scripts/jsMinify.sh" <<'EOF'
 set -eu
 cp "$1" "$2"
 EOF
-printf '[ ! -f emsdk_env.sh ] || { : > "$SDK_USED"; PATH=$PWD/upstream/emscripten:$PATH; }\n' > "$tmp/sdk/emsdk_env.sh"
+printf '[ ! -f emsdk_env.sh ] || { : > "$SDK_USED"; PATH=$PWD/upstream/emscripten:$PATH; unset EMSDK_DIR; }\n' > "$tmp/sdk/emsdk_env.sh"
 printf '#!/bin/sh\n' > "$tmp/sdk/upstream/emscripten/emcc"
 chmod +x "$tmp/sdk/upstream/emscripten/emcc"
 cp .emscripten-version "$tmp/sdk/upstream/emscripten/emscripten-version.txt"
