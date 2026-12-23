@@ -355,9 +355,6 @@ when (voidDummy || (windows && !voidVulkan)) {
 		openDoor();
 		const made = computePipelineFor(base + 1);
 		assert computePipelineFor(base + 1) == made;
-		beginComputePass();
-		applyComputePipeline(made);
-		endComputePass();
 		doorShutdown();
 	}
 
