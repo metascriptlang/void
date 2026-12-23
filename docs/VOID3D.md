@@ -3796,9 +3796,10 @@ the scene's and is only read: `Readonly` is deep, so a frame that wrote the resu
 A culled pick leaves the pass lists through `filterFrustum`, and the shadow casters run the same
 filter on the same items, so a shadow follows the main camera's level as Heaps' `emit` does
 (`Mesh.hx` 86-166 calls `getLodIndex` once, with the main camera). `setForcedLod` is Heaps'
-`forcedLod`; a level at or past the count hides the mesh. The radius is the mesh data's
-`boundingRadius`, Heaps' `getBoundingRadius`; a mirrored world is refused
-(`RendererError.MeshLod`), as the caller-owned path already refused it.
+`forcedLod`; a level at or past the count hides the mesh. The size is the sphere around the mesh
+data's bounds, measured from that sphere's centre in the world and scaled by the largest axis, so a
+mesh whose pivot lies outside it and a mirrored one pick as any other (Heaps `Mesh.hx` `screenRatio`
+since `0ea3b019` and `1b59812c`; the pivot and a refused mirror until 2026-12-23).
 
 Not offered: a pick per instance row of an `InstanceRun`, and LOD
 on morphed nodes. Proved on CPU by `src/test/meshLodSceneCheck.ms`, and on D3D11 by
