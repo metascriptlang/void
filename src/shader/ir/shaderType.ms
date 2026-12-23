@@ -58,23 +58,15 @@ export enum TexelFormat {
 // The scalar of a storage texel: WGSL's texel format table gives each format the channel type
 // textureLoad returns and textureStore takes, a vec4 of it.
 export function texelScalar(format: TexelFormat): ScalarKind {
-	if (format == TexelFormat.Rgba8uint || format == TexelFormat.Rgba16uint ||
-		format == TexelFormat.R32uint || format == TexelFormat.Rg32uint ||
-		format == TexelFormat.Rgba32uint) {
-		return ScalarKind.U32;
-	}
-	if (format == TexelFormat.Rgba8sint || format == TexelFormat.Rgba16sint ||
-		format == TexelFormat.R32sint || format == TexelFormat.Rg32sint ||
-		format == TexelFormat.Rgba32sint) {
-		return ScalarKind.I32;
-	}
-	if (format == TexelFormat.Rgba8unorm || format == TexelFormat.Rgba8snorm ||
-		format == TexelFormat.Rgba16float || format == TexelFormat.Rgba32float ||
-		format == TexelFormat.R32float || format == TexelFormat.Rg32float ||
-		format == TexelFormat.Bgra8unorm) {
-		return ScalarKind.F32;
-	}
-	throw new Error("texelScalar: a texel format with no channel type");
+	return match (format) {
+		TexelFormat.Rgba8uint | TexelFormat.Rgba16uint | TexelFormat.R32uint |
+			TexelFormat.Rg32uint | TexelFormat.Rgba32uint => ScalarKind.U32,
+		TexelFormat.Rgba8sint | TexelFormat.Rgba16sint | TexelFormat.R32sint |
+			TexelFormat.Rg32sint | TexelFormat.Rgba32sint => ScalarKind.I32,
+		TexelFormat.Rgba8unorm | TexelFormat.Rgba8snorm | TexelFormat.Rgba16float |
+			TexelFormat.Rgba32float | TexelFormat.R32float | TexelFormat.Rg32float |
+			TexelFormat.Bgra8unorm => ScalarKind.F32,
+	};
 }
 
 export enum Access {
