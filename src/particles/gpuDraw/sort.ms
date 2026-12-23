@@ -12,8 +12,6 @@ import {
 import { asCount } from "./shared";
 
 const LAST_KEY: float32 = 3.4028234e38;
-const SORT_THREADS: int32 = 128;
-const PAIRS_PER_THREAD: int32 = 4;
 
 export struct SortParams {
 	// x the alive list's counter, y the length of the runs a merge joins, zw unused.
