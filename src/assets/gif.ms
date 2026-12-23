@@ -27,16 +27,6 @@ export enum GifScanError {
 const GIF_SCAN_MAX_FRAMES: int32 = 0xFFFFFFF;
 const LZW_CODES: int32 = 8192;
 
-// stbi_failure_reason, held per decode: set by every failure, never cleared.
-class Failure {
-	reason: string | null = null;
-}
-
-function fail(failure: Failure, reason: string): boolean {
-	failure.reason = reason;
-	return false;
-}
-
 function isGifSignature(b: Readonly<Span<uint8>>): boolean {
 	return b.length >= 6 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38
 		&& (b[4] == 0x37 || b[4] == 0x39) && b[5] == 0x61;
@@ -139,8 +129,6 @@ class GifDecoder {
 	lineSize: int32 = 0;
 	delay: int32 = 0;
 
-	failure: Failure = new Failure();
-
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
 		this.bytes = bytes.slice();
 		this.maxSide = maxSide;
@@ -179,15 +167,14 @@ function parseColortable(this g: GifDecoder, pal: uint8[], numEntries: int32, tr
 	}
 }
 
-function gifHeader(this g: GifDecoder): boolean {
+function gifHeader(this g: GifDecoder): Result<void, string> {
 	if (g.get8() != 0x47 || g.get8() != 0x49 || g.get8() != 0x46 || g.get8() != 0x38) {
-		return fail(g.failure, "not GIF");
+		return Result.err("not GIF");
 	}
 	const version = g.get8();
-	if (version != 0x37 && version != 0x39) { return fail(g.failure, "not GIF"); }
-	if (g.get8() != 0x61) { return fail(g.failure, "not GIF"); }
+	if (version != 0x37 && version != 0x39) { return Result.err("not GIF"); }
+	if (g.get8() != 0x61) { return Result.err("not GIF"); }
 
-	g.failure.reason = "";
 	g.w = g.get16le();
 	g.h = g.get16le();
 	g.flags = g.get8();
@@ -195,11 +182,11 @@ function gifHeader(this g: GifDecoder): boolean {
 	g.ratio = g.get8();
 	g.transparent = -1;
 
-	if (g.w > g.maxSide) { return fail(g.failure, "too large"); }
-	if (g.h > g.maxSide) { return fail(g.failure, "too large"); }
+	if (g.w > g.maxSide) { return Result.err("too large"); }
+	if (g.h > g.maxSide) { return Result.err("too large"); }
 
 	if ((g.flags & 0x80) != 0) { g.parseColortable(g.pal, 2 << (g.flags & 7), -1); }
-	return true;
+	return Result.ok(null);
 }
 
 function outGifCode(this g: GifDecoder, code: int32): void {
@@ -232,9 +219,9 @@ function outGifCode(this g: GifDecoder, code: int32): void {
 	}
 }
 
-function processGifRaster(this g: GifDecoder): boolean {
+function processGifRaster(this g: GifDecoder): Result<void, string> {
 	const lzwCs = g.get8();
-	if (lzwCs > 12) { return false; }
+	if (lzwCs > 12) { return Result.err(""); }
 	const clear = 1 << lzwCs;
 	let first: boolean = true;
 	let codesize = lzwCs + 1;
@@ -255,7 +242,7 @@ function processGifRaster(this g: GifDecoder): boolean {
 		if (validBits < codesize) {
 			if (len == 0) {
 				len = g.get8();
-				if (len == 0) { return true; }
+				if (len == 0) { return Result.ok(null); }
 			}
 			len--;
 			bits = bits | (g.get8() << validBits);
@@ -277,20 +264,20 @@ function processGifRaster(this g: GifDecoder): boolean {
 					g.skip(len);
 					len = g.get8();
 				}
-				return true;
+				return Result.ok(null);
 			} else if (code <= avail) {
-				if (first) { return fail(g.failure, "no clear code"); }
+				if (first) { return Result.err("no clear code"); }
 
 				if (oldcode >= 0) {
 					const p = avail;
 					avail++;
-					if (avail > 8192) { return fail(g.failure, "too many codes"); }
+					if (avail > 8192) { return Result.err("too many codes"); }
 
 					g.codePrefix[p] = oldcode;
 					g.codeFirst[p] = g.codeFirst[oldcode];
 					g.codeSuffix[p] = code == avail ? g.codeFirst[p] : g.codeFirst[code];
 				} else if (code == avail) {
-					return fail(g.failure, "illegal code in raster");
+					return Result.err("illegal code in raster");
 				}
 
 				g.outGifCode(code);
@@ -302,7 +289,7 @@ function processGifRaster(this g: GifDecoder): boolean {
 
 				oldcode = code;
 			} else {
-				return fail(g.failure, "illegal code in raster");
+				return Result.err("illegal code in raster");
 			}
 		}
 	}
@@ -311,19 +298,17 @@ function processGifRaster(this g: GifDecoder): boolean {
 enum Frame {
 	Next,
 	End,
-	Failed,
 }
 
 // The next frame composed on g.out: Next when there is one, End on the stream terminator.
 // A disposal method 3 on a frame past the first would read before stb_image's buffer, so
-// it is Failed here, which gifScan refuses first.
-function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Frame {
+// it is refused here, which gifScan refuses first.
+function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Result<Frame, string> {
 	let firstFrame: boolean = false;
 	if (!g.started) {
-		if (!g.gifHeader()) { return Frame.Failed; }
+		try g.gifHeader();
 		if (!mad3Valid(4, g.w, g.h, 0)) {
-			fail(g.failure, "GIF image is too large");
-			return Frame.Failed;
+			return Result.err("GIF image is too large");
 		}
 		const pcount = g.w * g.h;
 		g.out = zeros8(4 * pcount);
@@ -338,8 +323,7 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Frame {
 		if (dispose == 3 && !hasTwoBack) { dispose = 2; }
 
 		if (dispose == 3) {
-			fail(g.failure, "GIF disposal method 3");
-			return Frame.Failed;
+			return Result.err("GIF disposal method 3");
 		} else if (dispose == 2) {
 			for (let pi: int32 = 0; pi < pcount; pi++) {
 				if (g.history[pi] != 0) {
@@ -361,8 +345,7 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Frame {
 			const w = g.get16le();
 			const h = g.get16le();
 			if (((x + w) > g.w) || ((y + h) > g.h)) {
-				fail(g.failure, "bad Image Descriptor");
-				return Frame.Failed;
+				return Result.err("bad Image Descriptor");
 			}
 
 			g.lineSize = g.w * 4;
@@ -393,11 +376,10 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Frame {
 			} else if ((g.flags & 0x80) != 0) {
 				g.localTable = false;
 			} else {
-				fail(g.failure, "missing color table");
-				return Frame.Failed;
+				return Result.err("missing color table");
 			}
 
-			if (!g.processGifRaster()) { return Frame.Failed; }
+			try g.processGifRaster();
 
 			const pcount = g.w * g.h;
 			if (firstFrame && g.bgindex > 0) {
@@ -409,7 +391,7 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Frame {
 				}
 			}
 
-			return Frame.Next;
+			return Result.ok(Frame.Next);
 		} else if (tag == 0x21) {
 			const ext = g.get8();
 			if (ext == 0xF9) {
@@ -437,10 +419,9 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Frame {
 				len = g.get8();
 			}
 		} else if (tag == 0x3B) {
-			return Frame.End;
+			return Result.ok(Frame.End);
 		} else {
-			fail(g.failure, "unknown code");
-			return Frame.Failed;
+			return Result.err("unknown code");
 		}
 	}
 }
@@ -451,15 +432,15 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Frame {
 export function decodeGif(bytes: Readonly<Span<uint8>>, maxSide: int32): Result<GifFrames, string> {
 	const g = new GifDecoder(bytes, maxSide);
 	if (!isGifSignature(bytes)) {
-		fail(g.failure, "not GIF");
-		return Result.err(g.failure.reason ?? "");
+		return Result.err("not GIF");
 	}
 	let pixels: uint32[] = [];
 	let delays: Vec<int32> = [];
 	let layers: int32 = 0;
 	while (true) {
 		const frame = g.gifLoadNext(layers >= 2);
-		if (frame != Frame.Next) { break; }
+		if (!frame.ok && layers == 0) { return Result.err(frame.error); }
+		if (!frame.ok || frame.value == Frame.End) { break; }
 		layers++;
 		const pcount = g.w * g.h;
 		for (let pi: int32 = 0; pi < pcount; pi++) {
@@ -471,7 +452,7 @@ export function decodeGif(bytes: Readonly<Span<uint8>>, maxSide: int32): Result<
 		}
 		delays.push(g.delay);
 	}
-	if (layers == 0) { return Result.err(g.failure.reason ?? ""); }
+	if (layers == 0) { return Result.err(""); }
 	return Result.ok({
 		width: g.w, height: g.h, frameCount: layers, pixels: move pixels, delays: move delays,
 	});

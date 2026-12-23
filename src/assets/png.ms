@@ -58,18 +58,6 @@ const FILTER_AVG_FIRST: int32 = 5;
 enum Chunk {
 	Next,
 	Done,
-	Failed,
-}
-
-// stbi_failure_reason, held per decode: set by every failure, never cleared, so a failure that
-// sets none keeps the decode's previous one.
-class Failure {
-	reason: string | null = null;
-}
-
-function fail(failure: Failure, reason: string): boolean {
-	failure.reason = reason;
-	return false;
 }
 
 function untilNul(text: string): string {
@@ -95,14 +83,16 @@ class ZHuffman {
 	value: uint16[ZNSYMS] = [];
 }
 
-function buildHuffman(failure: Failure, z: ZHuffman, sizelist: uint8[], offset: int32, num: int32): boolean {
+function buildHuffman(
+	this z: ZHuffman, sizelist: uint8[], offset: int32, num: int32,
+): Result<void, string> {
 	const nextCode: int32[] = zeros32(16);
 	const sizes: int32[] = zeros32(17);
 	for (let i: int32 = 0; i < (1 << ZFAST_BITS); i++) { z.fast[i] = 0; }
 	for (let i: int32 = 0; i < num; i++) { sizes[sizelist[offset + i] as int32]++; }
 	sizes[0] = 0;
 	for (let i: int32 = 1; i < 16; i++) {
-		if (sizes[i] > (1 << i)) { return fail(failure, "bad sizes"); }
+		if (sizes[i] > (1 << i)) { return Result.err("bad sizes"); }
 	}
 	let code: int32 = 0;
 	let k: int32 = 0;
@@ -111,7 +101,7 @@ function buildHuffman(failure: Failure, z: ZHuffman, sizelist: uint8[], offset: 
 		z.firstcode[i] = (code & 0xFFFF) as uint16;
 		z.firstsymbol[i] = k as uint16;
 		code = code + sizes[i];
-		if (sizes[i] != 0 && code - 1 >= (1 << i)) { return fail(failure, "bad codelengths"); }
+		if (sizes[i] != 0 && code - 1 >= (1 << i)) { return Result.err("bad codelengths"); }
 		z.maxcode[i] = code << (16 - i);
 		code = code << 1;
 		k += sizes[i];
@@ -133,7 +123,7 @@ function buildHuffman(failure: Failure, z: ZHuffman, sizelist: uint8[], offset: 
 		}
 		nextCode[s]++;
 	}
-	return true;
+	return Result.ok(null);
 }
 
 class ZBuf {
@@ -149,7 +139,6 @@ class ZBuf {
 	zoutMost: int64 = INT_MAX;
 	zLength: ZHuffman = new ZHuffman();
 	zDistance: ZHuffman = new ZHuffman();
-	failure: Failure = new Failure();
 }
 
 @inline
@@ -224,35 +213,35 @@ function huffmanDecode(this a: ZBuf, z: ZHuffman): int32 {
 	return a.huffmanDecodeSlow(z);
 }
 
-function zexpand(this z: ZBuf, n: int32): boolean {
+function zexpand(this z: ZBuf, n: int32): Result<void, string> {
 	const cur = z.zoutPos as int64;
 	let limit = z.zoutEnd as int64;
-	if (UINT_MAX - cur < (n as int64)) { return fail(z.failure, "outofmem"); }
-	if (cur + (n as int64) > z.zoutMost) { return fail(z.failure, "output limit"); }
+	if (UINT_MAX - cur < (n as int64)) { return Result.err("outofmem"); }
+	if (cur + (n as int64) > z.zoutMost) { return Result.err("output limit"); }
 	while (cur + (n as int64) > limit) {
-		if (limit > UINT_MAX / 2) { return fail(z.failure, "outofmem"); }
+		if (limit > UINT_MAX / 2) { return Result.err("outofmem"); }
 		limit *= 2;
 	}
 	limit = Math.min(limit, z.zoutMost);
-	if (limit > INT_MAX) { return fail(z.failure, "outofmem"); }
+	if (limit > INT_MAX) { return Result.err("outofmem"); }
 	const grown: uint8[] = new Array<uint8>(limit as int32);
 	const kept: Readonly<Span<uint8>> = z.zout[0..z.zoutPos];
 	const into: Span<uint8> = grown[0..z.zoutPos];
 	for (let i: int32 = 0; i < z.zoutPos; i++) { into[i] = kept[i]; }
 	z.zout = grown;
 	z.zoutEnd = limit as int32;
-	return true;
+	return Result.ok(null);
 }
 
-function parseHuffmanBlock(this a: ZBuf): boolean {
+function parseHuffmanBlock(this a: ZBuf): Result<void, string> {
 	let pos = a.zoutPos;
 	while (true) {
 		let z = a.huffmanDecode(a.zLength);
 		if (z < 256) {
-			if (z < 0) { return fail(a.failure, "bad huffman code"); }
+			if (z < 0) { return Result.err("bad huffman code"); }
 			if (pos >= a.zoutEnd) {
 				a.zoutPos = pos;
-				if (!a.zexpand(1)) { return false; }
+				try a.zexpand(1);
 			}
 			const zout: Span<uint8> = a.zout;
 			zout[pos] = z as uint8;
@@ -260,21 +249,21 @@ function parseHuffmanBlock(this a: ZBuf): boolean {
 		} else {
 			if (z == 256) {
 				a.zoutPos = pos;
-				if (a.hitZeofOnce && a.numBits < 16) { return fail(a.failure, "unexpected end"); }
-				return true;
+				if (a.hitZeofOnce && a.numBits < 16) { return Result.err("unexpected end"); }
+				return Result.ok(null);
 			}
-			if (z >= 286) { return fail(a.failure, "bad huffman code"); }
+			if (z >= 286) { return Result.err("bad huffman code"); }
 			z -= 257;
 			let len = ZLENGTH_BASE[z];
 			if (ZLENGTH_EXTRA[z] != 0) { len += a.zreceive(ZLENGTH_EXTRA[z]); }
 			z = a.huffmanDecode(a.zDistance);
-			if (z < 0 || z >= 30) { return fail(a.failure, "bad huffman code"); }
+			if (z < 0 || z >= 30) { return Result.err("bad huffman code"); }
 			let dist = ZDIST_BASE[z];
 			if (ZDIST_EXTRA[z] != 0) { dist += a.zreceive(ZDIST_EXTRA[z]); }
-			if (pos < dist) { return fail(a.failure, "bad dist"); }
+			if (pos < dist) { return Result.err("bad dist"); }
 			if (len > a.zoutEnd - pos) {
 				a.zoutPos = pos;
-				if (!a.zexpand(len)) { return false; }
+				try a.zexpand(len);
 			}
 			const run: Span<uint8> = a.zout[pos - dist..pos + len];
 			if (dist == 1) {
@@ -288,7 +277,7 @@ function parseHuffmanBlock(this a: ZBuf): boolean {
 	}
 }
 
-function computeHuffmanCodes(this a: ZBuf): boolean {
+function computeHuffmanCodes(this a: ZBuf): Result<void, string> {
 	const hlit = a.zreceive(5) + 257;
 	const hdist = a.zreceive(5) + 1;
 	const hclen = a.zreceive(4) + 4;
@@ -299,12 +288,12 @@ function computeHuffmanCodes(this a: ZBuf): boolean {
 		codelengthSizes[LENGTH_DEZIGZAG[i]] = s as uint8;
 	}
 	const zCodelength = new ZHuffman();
-	if (!buildHuffman(a.failure, zCodelength, codelengthSizes, 0, 19)) { return false; }
+	try zCodelength.buildHuffman(codelengthSizes, 0, 19);
 	const lencodes: uint8[] = zeros8(286 + 32 + 137);
 	let n: int32 = 0;
 	while (n < ntot) {
 		let c = a.huffmanDecode(zCodelength);
-		if (c < 0 || c >= 19) { return fail(a.failure, "bad codelengths"); }
+		if (c < 0 || c >= 19) { return Result.err("bad codelengths"); }
 		if (c < 16) {
 			lencodes[n] = c as uint8;
 			n++;
@@ -312,27 +301,27 @@ function computeHuffmanCodes(this a: ZBuf): boolean {
 			let fill: uint8 = 0;
 			if (c == 16) {
 				c = a.zreceive(2) + 3;
-				if (n == 0) { return fail(a.failure, "bad codelengths"); }
+				if (n == 0) { return Result.err("bad codelengths"); }
 				fill = lencodes[n - 1];
 			} else if (c == 17) {
 				c = a.zreceive(3) + 3;
 			} else if (c == 18) {
 				c = a.zreceive(7) + 11;
 			} else {
-				return fail(a.failure, "bad codelengths");
+				return Result.err("bad codelengths");
 			}
-			if (ntot - n < c) { return fail(a.failure, "bad codelengths"); }
+			if (ntot - n < c) { return Result.err("bad codelengths"); }
 			for (let i: int32 = 0; i < c; i++) { lencodes[n + i] = fill; }
 			n += c;
 		}
 	}
-	if (n != ntot) { return fail(a.failure, "bad codelengths"); }
-	if (!buildHuffman(a.failure, a.zLength, lencodes, 0, hlit)) { return false; }
-	if (!buildHuffman(a.failure, a.zDistance, lencodes, hlit, hdist)) { return false; }
-	return true;
+	if (n != ntot) { return Result.err("bad codelengths"); }
+	try a.zLength.buildHuffman(lencodes, 0, hlit);
+	try a.zDistance.buildHuffman(lencodes, hlit, hdist);
+	return Result.ok(null);
 }
 
-function parseUncompressedBlock(this a: ZBuf): boolean {
+function parseUncompressedBlock(this a: ZBuf): Result<void, string> {
 	const header: uint8[] = zeros8(4);
 	if ((a.numBits & 7) != 0) { a.zreceive(a.numBits & 7); }
 	let k: int32 = 0;
@@ -342,33 +331,31 @@ function parseUncompressedBlock(this a: ZBuf): boolean {
 		a.codeBuffer = a.codeBuffer >> 8;
 		a.numBits -= 8;
 	}
-	if (a.numBits < 0) { return fail(a.failure, "zlib corrupt"); }
+	if (a.numBits < 0) { return Result.err("zlib corrupt"); }
 	while (k < 4) {
 		header[k] = a.zget8();
 		k++;
 	}
 	const len = (header[1] as int32) * 256 + (header[0] as int32);
 	const nlen = (header[3] as int32) * 256 + (header[2] as int32);
-	if (nlen != (len ^ 0xffff)) { return fail(a.failure, "zlib corrupt"); }
-	if (a.zbuffer + len > a.zbufferEnd) { return fail(a.failure, "read past buffer"); }
-	if (a.zoutPos + len > a.zoutEnd) {
-		if (!a.zexpand(len)) { return false; }
-	}
+	if (nlen != (len ^ 0xffff)) { return Result.err("zlib corrupt"); }
+	if (a.zbuffer + len > a.zbufferEnd) { return Result.err("read past buffer"); }
+	if (a.zoutPos + len > a.zoutEnd) { try a.zexpand(len); }
 	for (let i: int32 = 0; i < len; i++) { a.zout[a.zoutPos + i] = a.input[a.zbuffer + i]; }
 	a.zbuffer += len;
 	a.zoutPos += len;
-	return true;
+	return Result.ok(null);
 }
 
-function parseZlibHeader(this a: ZBuf): boolean {
+function parseZlibHeader(this a: ZBuf): Result<void, string> {
 	const cmf = a.zget8() as int32;
 	const cm = cmf & 15;
 	const flg = a.zget8() as int32;
-	if (a.zeof()) { return fail(a.failure, "bad zlib header"); }
-	if ((cmf * 256 + flg) % 31 != 0) { return fail(a.failure, "bad zlib header"); }
-	if ((flg & 32) != 0) { return fail(a.failure, "no preset dict"); }
-	if (cm != 8) { return fail(a.failure, "bad compression"); }
-	return true;
+	if (a.zeof()) { return Result.err("bad zlib header"); }
+	if ((cmf * 256 + flg) % 31 != 0) { return Result.err("bad zlib header"); }
+	if ((flg & 32) != 0) { return Result.err("no preset dict"); }
+	if (cm != 8) { return Result.err("bad compression"); }
+	return Result.ok(null);
 }
 
 function fixedLengthSizes(): uint8[] {
@@ -385,10 +372,8 @@ function fixedDistanceSizes(): uint8[] {
 	return sizes;
 }
 
-function parseZlib(this a: ZBuf, parseHeader: boolean): boolean {
-	if (parseHeader) {
-		if (!a.parseZlibHeader()) { return false; }
-	}
+function parseZlib(this a: ZBuf, parseHeader: boolean): Result<void, string> {
+	if (parseHeader) { try a.parseZlibHeader(); }
 	a.numBits = 0;
 	a.codeBuffer = 0;
 	a.hitZeofOnce = false;
@@ -397,20 +382,20 @@ function parseZlib(this a: ZBuf, parseHeader: boolean): boolean {
 		final = a.zreceive(1);
 		const blockType = a.zreceive(2);
 		if (blockType == 0) {
-			if (!a.parseUncompressedBlock()) { return false; }
+			try a.parseUncompressedBlock();
 		} else if (blockType == 3) {
-			return fail(a.failure, "invalid block type");
+			return Result.err("invalid block type");
 		} else {
 			if (blockType == 1) {
-				if (!buildHuffman(a.failure, a.zLength, fixedLengthSizes(), 0, ZNSYMS)) { return false; }
-				if (!buildHuffman(a.failure, a.zDistance, fixedDistanceSizes(), 0, 32)) { return false; }
+				try a.zLength.buildHuffman(fixedLengthSizes(), 0, ZNSYMS);
+				try a.zDistance.buildHuffman(fixedDistanceSizes(), 0, 32);
 			} else {
-				if (!a.computeHuffmanCodes()) { return false; }
+				try a.computeHuffmanCodes();
 			}
-			if (!a.parseHuffmanBlock()) { return false; }
+			try a.parseHuffmanBlock();
 		}
 	} while (final == 0);
-	return true;
+	return Result.ok(null);
 }
 
 export struct ZlibOutput {
@@ -430,7 +415,7 @@ export function zlibDecode(
 	z.zbufferEnd = inputLength;
 	z.zout = new Array<uint8>(initialSize);
 	z.zoutEnd = initialSize;
-	if (!z.parseZlib(parseHeader)) { return Result.err(z.failure.reason ?? ""); }
+	try z.parseZlib(parseHeader);
 	return Result.ok({ bytes: z.zout, length: z.zoutPos });
 }
 
@@ -460,7 +445,6 @@ class PngDecoder {
 	expandedLen: int32 = 0;
 	out: Vec<uint8> = [];
 	out16: uint16[] = [];
-	failure: Failure = new Failure();
 
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
 		this.bytes = bytes.slice();
@@ -500,12 +484,12 @@ function skipCrc(this d: PngDecoder): void {
 	d.get32be();
 }
 
-function checkPngHeader(this d: PngDecoder): boolean {
+function checkPngHeader(this d: PngDecoder): Result<void, string> {
 	const signature: int32[] = [137, 80, 78, 71, 13, 10, 26, 10];
 	for (let i: int32 = 0; i < 8; i++) {
-		if (d.get8() != signature[i]) { return fail(d.failure, "bad png sig"); }
+		if (d.get8() != signature[i]) { return Result.err("bad png sig"); }
 	}
-	return true;
+	return Result.ok(null);
 }
 
 function paeth(a: int32, b: int32, c: int32): int32 {
@@ -519,32 +503,31 @@ function paeth(a: int32, b: int32, c: int32): int32 {
 function createPngImageRaw(
 	this d: PngDecoder, raw: uint8[], rawStart: int32, rawLen: int64, outN: int32, x: int32,
 	y: int32,
-): boolean {
+): Result<void, string> {
 	const bytes: int32 = d.depth == 16 ? 2 : 1;
 	const imgN = d.imgN;
 	const outputBytes = outN * bytes;
 	const depth = d.depth;
 	let filterBytes = imgN * bytes;
 	let width = x;
-	if (!mad3Valid(x, y, outputBytes, 0)) { return fail(d.failure, "outofmem"); }
+	if (!mad3Valid(x, y, outputBytes, 0)) { return Result.err("outofmem"); }
 	const pixelCount = x * y * outN;
 	if (depth == 16) {
 		d.out16 = new Array<uint16>(pixelCount);
 	} else {
 		d.out = new Array<uint8>(pixelCount);
 	}
-	if (!mad3Valid(imgN, x, depth, 7)) { return fail(d.failure, "too large"); }
+	if (!mad3Valid(imgN, x, depth, 7)) { return Result.err("too large"); }
 	const imgWidthBytes = (imgN * x * depth + 7) >> 3;
-	if (!mad2Valid(imgWidthBytes, y, imgWidthBytes)) { return fail(d.failure, "too large"); }
+	if (!mad2Valid(imgWidthBytes, y, imgWidthBytes)) { return Result.err("too large"); }
 	const imgLen = ((imgWidthBytes + 1) as int64) * (y as int64);
-	if (rawLen < imgLen) { return fail(d.failure, "not enough pixels"); }
+	if (rawLen < imgLen) { return Result.err("not enough pixels"); }
 	const filterBuf: uint8[] = zeros8(imgWidthBytes * 2);
 	if (depth < 8) {
 		filterBytes = 1;
 		width = imgWidthBytes;
 	}
 	let rp: int32 = rawStart;
-	let allOk = true;
 	for (let j: int32 = 0; j < y; j++) {
 		const cur: int32 = (j & 1) * imgWidthBytes;
 		const prior: int32 = ((j + 1) & 1) * imgWidthBytes;
@@ -552,10 +535,7 @@ function createPngImageRaw(
 		const nk = width * filterBytes;
 		let filter = raw[rp] as int32;
 		rp++;
-		if (filter > 4) {
-			allOk = fail(d.failure, "invalid filter");
-			break;
-		}
+		if (filter > 4) { return Result.err("invalid filter"); }
 		if (j == 0) { filter = FIRST_ROW_FILTER[filter]; }
 		const curRow: Span<uint8> = filterBuf[cur..cur + nk];
 		const priorRow: Readonly<Span<uint8>> = filterBuf[prior..prior + nk];
@@ -681,7 +661,7 @@ function createPngImageRaw(
 			}
 		}
 	}
-	return allOk;
+	return Result.ok(null);
 }
 
 function alphaExpand8InPlace(this d: PngDecoder, dest: int32, x: int32, imgN: int32): void {
@@ -700,12 +680,12 @@ function alphaExpand8InPlace(this d: PngDecoder, dest: int32, x: int32, imgN: in
 	}
 }
 
-function createPngImage(this d: PngDecoder, outN: int32): boolean {
+function createPngImage(this d: PngDecoder, outN: int32): Result<void, string> {
 	if (d.interlace == 0) {
 		return d.createPngImageRaw(d.expanded, 0, (d.expandedLen as int64), outN, d.imgX, d.imgY);
 	}
 	const wide = d.depth == 16;
-	if (!mad3Valid(d.imgX, d.imgY, outN * (wide ? 2 : 1), 0)) { return fail(d.failure, "outofmem"); }
+	if (!mad3Valid(d.imgX, d.imgY, outN * (wide ? 2 : 1), 0)) { return Result.err("outofmem"); }
 	const finalCount = d.imgX * d.imgY * outN;
 	let final8: Vec<uint8> = [];
 	if (!wide) { final8 = new Array<uint8>(finalCount); }
@@ -717,7 +697,7 @@ function createPngImage(this d: PngDecoder, outN: int32): boolean {
 		const y = (d.imgY - YORIG[p] + YSPC[p] - 1) / YSPC[p];
 		if (x == 0 || y == 0) { continue; }
 		const imgLen = (((d.imgN * x * d.depth + 7) >> 3) + 1) * y;
-		if (!d.createPngImageRaw(d.expanded, dataStart, dataLen, outN, x, y)) { return false; }
+		try d.createPngImageRaw(d.expanded, dataStart, dataLen, outN, x, y);
 		for (let j: int32 = 0; j < y; j++) {
 			for (let i: int32 = 0; i < x; i++) {
 				const outY = j * YSPC[p] + YORIG[p];
@@ -741,7 +721,7 @@ function createPngImage(this d: PngDecoder, outN: int32): boolean {
 	} else {
 		d.out = move final8;
 	}
-	return true;
+	return Result.ok(null);
 }
 
 function computeTransparency(this d: PngDecoder, outN: int32): void {
@@ -780,9 +760,9 @@ function computeTransparency16(this d: PngDecoder, outN: int32): void {
 	}
 }
 
-function expandPngPalette(this d: PngDecoder, palImgN: int32): boolean {
+function expandPngPalette(this d: PngDecoder, palImgN: int32): Result<void, string> {
 	const pixelCount = d.imgX * d.imgY;
-	if (!mad2Valid(pixelCount, palImgN, 0)) { return fail(d.failure, "outofmem"); }
+	if (!mad2Valid(pixelCount, palImgN, 0)) { return Result.err("outofmem"); }
 	let expanded: Vec<uint8> = new Array<uint8>(pixelCount * palImgN);
 	let p: int32 = 0;
 	for (let i: int32 = 0; i < pixelCount; i++) {
@@ -794,87 +774,88 @@ function expandPngPalette(this d: PngDecoder, palImgN: int32): boolean {
 		p += palImgN;
 	}
 	d.out = move expanded;
-	return true;
+	return Result.ok(null);
 }
 
-function failed(failure: Failure, reason: string): Chunk {
-	fail(failure, reason);
-	return Chunk.Failed;
+function chunkCgbi(this d: PngDecoder, length: uint32): Result<Chunk, string> {
+	d.isIphone = true;
+	d.skip(length);
+	return Result.ok(Chunk.Next);
 }
 
-function chunkIhdr(this d: PngDecoder, length: uint32): Chunk {
-	if (!d.first) { return failed(d.failure, "multiple IHDR"); }
+function chunkIhdr(this d: PngDecoder, length: uint32): Result<Chunk, string> {
+	if (!d.first) { return Result.err("multiple IHDR"); }
 	d.first = false;
-	if (length != 13) { return failed(d.failure, "bad IHDR len"); }
+	if (length != 13) { return Result.err("bad IHDR len"); }
 	const width = d.get32be();
 	const height = d.get32be();
 	const limit = d.maxSide as uint32;
-	if (height > limit) { return failed(d.failure, "too large"); }
-	if (width > limit) { return failed(d.failure, "too large"); }
+	if (height > limit) { return Result.err("too large"); }
+	if (width > limit) { return Result.err("too large"); }
 	d.imgX = width as int32;
 	d.imgY = height as int32;
 	d.depth = d.get8();
 	if (d.depth != 1 && d.depth != 2 && d.depth != 4 && d.depth != 8 && d.depth != 16) {
-		return failed(d.failure, "1/2/4/8/16-bit only");
+		return Result.err("1/2/4/8/16-bit only");
 	}
 	d.color = d.get8();
-	if (d.color > 6) { return failed(d.failure, "bad ctype"); }
-	if (d.color == 3 && d.depth == 16) { return failed(d.failure, "bad ctype"); }
+	if (d.color > 6) { return Result.err("bad ctype"); }
+	if (d.color == 3 && d.depth == 16) { return Result.err("bad ctype"); }
 	if (d.color == 3) {
 		d.palImgN = 3;
 	} else if ((d.color & 1) != 0) {
-		return failed(d.failure, "bad ctype");
+		return Result.err("bad ctype");
 	}
-	if (d.get8() != 0) { return failed(d.failure, "bad comp method"); }
-	if (d.get8() != 0) { return failed(d.failure, "bad filter method"); }
+	if (d.get8() != 0) { return Result.err("bad comp method"); }
+	if (d.get8() != 0) { return Result.err("bad filter method"); }
 	d.interlace = d.get8();
-	if (d.interlace > 1) { return failed(d.failure, "bad interlace method"); }
-	if (d.imgX == 0 || d.imgY == 0) { return failed(d.failure, "0-pixel image"); }
+	if (d.interlace > 1) { return Result.err("bad interlace method"); }
+	if (d.imgX == 0 || d.imgY == 0) { return Result.err("0-pixel image"); }
 	if (d.palImgN == 0) {
 		d.imgN = ((d.color & 2) != 0 ? 3 : 1) + ((d.color & 4) != 0 ? 1 : 0);
-		if ((1 << 30) / d.imgX / d.imgN < d.imgY) { return failed(d.failure, "too large"); }
+		if ((1 << 30) / d.imgX / d.imgN < d.imgY) { return Result.err("too large"); }
 	} else {
 		d.imgN = 1;
-		if ((1 << 30) / d.imgX / 4 < d.imgY) { return failed(d.failure, "too large"); }
+		if ((1 << 30) / d.imgX / 4 < d.imgY) { return Result.err("too large"); }
 	}
-	return Chunk.Next;
+	return Result.ok(Chunk.Next);
 }
 
-function chunkPlte(this d: PngDecoder, length: uint32): Chunk {
-	if (d.first) { return failed(d.failure, "first not IHDR"); }
-	if (length > 256 * 3) { return failed(d.failure, "invalid PLTE"); }
+function chunkPlte(this d: PngDecoder, length: uint32): Result<Chunk, string> {
+	if (d.first) { return Result.err("first not IHDR"); }
+	if (length > 256 * 3) { return Result.err("invalid PLTE"); }
 	d.palLen = (length / 3) as int32;
-	if ((d.palLen as uint32) * 3 != length) { return failed(d.failure, "invalid PLTE"); }
+	if ((d.palLen as uint32) * 3 != length) { return Result.err("invalid PLTE"); }
 	for (let i: int32 = 0; i < d.palLen; i++) {
 		d.palette[i * 4] = d.get8() as uint8;
 		d.palette[i * 4 + 1] = d.get8() as uint8;
 		d.palette[i * 4 + 2] = d.get8() as uint8;
 		d.palette[i * 4 + 3] = 255;
 	}
-	return Chunk.Next;
+	return Result.ok(Chunk.Next);
 }
 
-function chunkTrns(this d: PngDecoder, length: uint32): Chunk {
-	if (d.first) { return failed(d.failure, "first not IHDR"); }
-	if (d.ioff > 0) { return failed(d.failure, "tRNS after IDAT"); }
+function chunkTrns(this d: PngDecoder, length: uint32): Result<Chunk, string> {
+	if (d.first) { return Result.err("first not IHDR"); }
+	if (d.ioff > 0) { return Result.err("tRNS after IDAT"); }
 	if (d.palImgN != 0) {
 		if (d.headerOnly) {
 			d.imgN = 4;
-			return Chunk.Done;
+			return Result.ok(Chunk.Done);
 		}
-		if (d.palLen == 0) { return failed(d.failure, "tRNS before PLTE"); }
-		if (length > (d.palLen as uint32)) { return failed(d.failure, "bad tRNS len"); }
+		if (d.palLen == 0) { return Result.err("tRNS before PLTE"); }
+		if (length > (d.palLen as uint32)) { return Result.err("bad tRNS len"); }
 		d.palImgN = 4;
 		for (let i: int32 = 0; i < (length as int32); i++) {
 			d.palette[i * 4 + 3] = d.get8() as uint8;
 		}
 	} else {
-		if ((d.imgN & 1) == 0) { return failed(d.failure, "tRNS with alpha"); }
-		if (length != ((d.imgN * 2) as uint32)) { return failed(d.failure, "bad tRNS len"); }
+		if ((d.imgN & 1) == 0) { return Result.err("tRNS with alpha"); }
+		if (length != ((d.imgN * 2) as uint32)) { return Result.err("bad tRNS len"); }
 		d.hasTrans = true;
 		if (d.headerOnly) {
 			d.imgN++;
-			return Chunk.Done;
+			return Result.ok(Chunk.Done);
 		}
 		for (let k: int32 = 0; k < d.imgN && k < 3; k++) {
 			if (d.depth == 16) {
@@ -884,20 +865,20 @@ function chunkTrns(this d: PngDecoder, length: uint32): Chunk {
 			}
 		}
 	}
-	return Chunk.Next;
+	return Result.ok(Chunk.Next);
 }
 
-function chunkIdat(this d: PngDecoder, length: uint32): Chunk {
-	if (d.first) { return failed(d.failure, "first not IHDR"); }
-	if (d.palImgN != 0 && d.palLen == 0) { return failed(d.failure, "no PLTE"); }
+function chunkIdat(this d: PngDecoder, length: uint32): Result<Chunk, string> {
+	if (d.first) { return Result.err("first not IHDR"); }
+	if (d.palImgN != 0 && d.palLen == 0) { return Result.err("no PLTE"); }
 	if (d.headerOnly) {
 		if (d.palImgN != 0) { d.imgN = d.palImgN; }
-		return Chunk.Done;
+		return Result.ok(Chunk.Done);
 	}
-	if (length > ((1 as uint32) << 30)) { return failed(d.failure, "IDAT size limit"); }
-	if ((d.ioff as int64) + (length as int64) > INT_MAX) { return Chunk.Failed; }
+	if (length > ((1 as uint32) << 30)) { return Result.err("IDAT size limit"); }
+	if ((d.ioff as int64) + (length as int64) > INT_MAX) { return Result.err(""); }
 	const count = length as int32;
-	if (d.pos + (count as int64) > (d.bytes.length as int64)) { return failed(d.failure, "outofdata"); }
+	if (d.pos + (count as int64) > (d.bytes.length as int64)) { return Result.err("outofdata"); }
 	if (d.ioff + count > d.idata.length) {
 		let limit: int64 = d.idata.length == 0 ? (count > 4096 ? count : 4096) : d.idata.length;
 		while ((d.ioff + count) as int64 > limit) { limit *= 2; }
@@ -912,30 +893,26 @@ function chunkIdat(this d: PngDecoder, length: uint32): Chunk {
 	for (let i: int32 = 0; i < count; i++) { into[i] = from[i]; }
 	d.pos += count as int64;
 	d.ioff += count;
-	return Chunk.Next;
+	return Result.ok(Chunk.Next);
 }
 
-function chunkIend(this d: PngDecoder, reqComp: int32): Chunk {
-	if (d.first) { return failed(d.failure, "first not IHDR"); }
-	if (d.headerOnly) { return Chunk.Done; }
-	if (d.ioff == 0) { return failed(d.failure, "no IDAT"); }
+function chunkIend(this d: PngDecoder, reqComp: int32): Result<Chunk, string> {
+	if (d.first) { return Result.err("first not IHDR"); }
+	if (d.headerOnly) { return Result.ok(Chunk.Done); }
+	if (d.ioff == 0) { return Result.err("no IDAT"); }
 	const bytesPerLine = ((d.imgX as int64) * (d.depth as int64) + 7) / 8;
 	const guess = bytesPerLine * (d.imgY as int64) * (d.imgN as int64) + (d.imgY as int64);
-	if (guess > INT_MAX) { return Chunk.Failed; }
-	const inflated = zlibDecode(d.idata, d.ioff, guess as int32, !d.isIphone);
-	if (!inflated.ok) {
-		if (inflated.error != "") { d.failure.reason = inflated.error; }
-		return Chunk.Failed;
-	}
-	d.expanded = inflated.value.bytes;
-	d.expandedLen = inflated.value.length;
+	if (guess > INT_MAX) { return Result.err(""); }
+	const inflated = try zlibDecode(d.idata, d.ioff, guess as int32, !d.isIphone);
+	d.expanded = inflated.bytes;
+	d.expandedLen = inflated.length;
 	d.idata = [];
 	if ((reqComp == d.imgN + 1 && reqComp != 3 && d.palImgN == 0) || d.hasTrans) {
 		d.imgOutN = d.imgN + 1;
 	} else {
 		d.imgOutN = d.imgN;
 	}
-	if (!d.createPngImage(d.imgOutN)) { return Chunk.Failed; }
+	try d.createPngImage(d.imgOutN);
 	if (d.hasTrans) {
 		if (d.depth == 16) {
 			d.computeTransparency16(d.imgOutN);
@@ -947,51 +924,48 @@ function chunkIend(this d: PngDecoder, reqComp: int32): Chunk {
 		d.imgN = d.palImgN;
 		d.imgOutN = d.palImgN;
 		if (reqComp >= 3) { d.imgOutN = reqComp; }
-		if (!d.expandPngPalette(d.imgOutN)) { return Chunk.Failed; }
+		try d.expandPngPalette(d.imgOutN);
 	} else if (d.hasTrans) {
 		d.imgN++;
 	}
 	d.expanded = [];
-	return Chunk.Done;
+	return Result.ok(Chunk.Done);
 }
 
-function chunkOther(this d: PngDecoder, chunkType: uint32, length: uint32): Chunk {
-	if (d.first) { return failed(d.failure, "first not IHDR"); }
+function chunkOther(this d: PngDecoder, chunkType: uint32, length: uint32): Result<Chunk, string> {
+	if (d.first) { return Result.err("first not IHDR"); }
 	if ((chunkType & ((1 as uint32) << 29)) == 0) {
 		let name = "";
 		for (let i: int32 = 0; i < 4; i++) {
 			name += String.fromCharCode(((chunkType >> ((24 - 8 * i) as uint32)) & 255) as int32);
 		}
-		return failed(d.failure, untilNul(name + " PNG chunk not known"));
+		return Result.err(untilNul(name + " PNG chunk not known"));
 	}
 	d.skip(length);
-	return Chunk.Next;
+	return Result.ok(Chunk.Next);
 }
 
-function parsePngFile(this d: PngDecoder, reqComp: int32): boolean {
-	if (!d.checkPngHeader()) { return false; }
+function readChunk(
+	this d: PngDecoder, chunkType: uint32, length: uint32, reqComp: int32,
+): Result<Chunk, string> {
+	return match (chunkType) {
+		CHUNK_CGBI => d.chunkCgbi(length),
+		CHUNK_IHDR => d.chunkIhdr(length),
+		CHUNK_PLTE => d.chunkPlte(length),
+		CHUNK_TRNS => d.chunkTrns(length),
+		CHUNK_IDAT => d.chunkIdat(length),
+		CHUNK_IEND => d.chunkIend(reqComp),
+		_ => d.chunkOther(chunkType, length),
+	};
+}
+
+function parsePngFile(this d: PngDecoder, reqComp: int32): Result<void, string> {
+	try d.checkPngHeader();
 	while (true) {
 		const length = d.get32be();
 		const chunkType = d.get32be();
-		let step = Chunk.Next;
-		if (chunkType == CHUNK_CGBI) {
-			d.isIphone = true;
-			d.skip(length);
-		} else if (chunkType == CHUNK_IHDR) {
-			step = d.chunkIhdr(length);
-		} else if (chunkType == CHUNK_PLTE) {
-			step = d.chunkPlte(length);
-		} else if (chunkType == CHUNK_TRNS) {
-			step = d.chunkTrns(length);
-		} else if (chunkType == CHUNK_IDAT) {
-			step = d.chunkIdat(length);
-		} else if (chunkType == CHUNK_IEND) {
-			step = d.chunkIend(reqComp);
-		} else {
-			step = d.chunkOther(chunkType, length);
-		}
-		if (step == Chunk.Failed) { return false; }
-		if (step == Chunk.Done) { return true; }
+		const step = try d.readChunk(chunkType, length, reqComp);
+		if (step == Chunk.Done) { return Result.ok(null); }
 		d.skipCrc();
 	}
 }
@@ -1120,16 +1094,10 @@ export function decodePng(
 ): Result<PngImage, string> {
 	if (maxSide < 1 || maxSide > 16384) { throw new Error("png: maxSide must be 1 to 16384"); }
 	const d = new PngDecoder(bytes, maxSide);
-	if (!d.checkPngHeader()) {
-		fail(d.failure, "unknown image type");
-		return Result.err(d.failure.reason ?? "");
-	}
+	if (!d.checkPngHeader().ok) { return Result.err("unknown image type"); }
 	d.pos = 0;
-	if (reqComp < 0 || reqComp > 4) {
-		fail(d.failure, "bad req_comp");
-		return Result.err(d.failure.reason ?? "");
-	}
-	if (!d.parsePngFile(reqComp)) { return Result.err(d.failure.reason ?? ""); }
+	if (reqComp < 0 || reqComp > 4) { return Result.err("bad req_comp"); }
+	try d.parsePngFile(reqComp);
 	const convert = reqComp != 0 && reqComp != d.imgOutN;
 	const outN = reqComp != 0 ? reqComp : d.imgN;
 	let pixels: Vec<uint8>;
@@ -1161,6 +1129,6 @@ export struct PngInfo {
 export function pngInfo(bytes: Readonly<Span<uint8>>, maxSide: int32): Result<PngInfo, string> {
 	const d = new PngDecoder(bytes, maxSide);
 	d.headerOnly = true;
-	if (!d.parsePngFile(0)) { return Result.err(d.failure.reason ?? ""); }
+	try d.parsePngFile(0);
 	return Result.ok({ width: d.imgX, height: d.imgY, channels: d.imgN });
 }

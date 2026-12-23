@@ -55,16 +55,6 @@ enum Resampler {
 	Generic,
 }
 
-// stbi_failure_reason, held per decode: set by every failure, never cleared.
-class Failure {
-	reason: string | null = null;
-}
-
-function fail(failure: Failure, reason: string): boolean {
-	failure.reason = reason;
-	return false;
-}
-
 // (short) of an int.
 function wrapShort(value: int32): int32 {
 	return ((value & 0xFFFF) ^ 0x8000) - 0x8000;
@@ -170,8 +160,6 @@ class JpegDecoder {
 	idctVal: uint32[] = zerosU32(64);
 	idctOut: uint32[] = zerosU32(8);
 
-	failure: Failure = new Failure();
-
 	constructor(bytes: Readonly<Span<uint8>>, maxSide: int32) {
 		this.bytes = bytes.slice();
 		this.maxSide = maxSide;
@@ -205,13 +193,13 @@ function skip(this j: JpegDecoder, n: int32): void {
 	j.pos += n as int64;
 }
 
-function buildHuffman(failure: Failure, h: Huffman, count: int32[]): boolean {
+function buildHuffman(this h: Huffman, count: int32[]): Result<void, string> {
 	let k: int32 = 0;
 	for (let i: int32 = 0; i < 16; i++) {
 		for (let j: int32 = 0; j < count[i]; j++) {
 			h.size[k] = (i + 1) as uint8;
 			k++;
-			if (k >= 257) { return fail(failure, "bad size list"); }
+			if (k >= 257) { return Result.err("bad size list"); }
 		}
 	}
 	h.size[k] = 0;
@@ -227,7 +215,9 @@ function buildHuffman(failure: Failure, h: Huffman, count: int32[]): boolean {
 				k++;
 				code++;
 			}
-			if (code - 1 >= ((1 as uint32) << (j as uint32))) { return fail(failure, "bad code lengths"); }
+			if (code - 1 >= ((1 as uint32) << (j as uint32))) {
+				return Result.err("bad code lengths");
+			}
 		}
 		h.maxcode[j] = code << ((16 - j) as uint32);
 		code = code << 1;
@@ -243,7 +233,7 @@ function buildHuffman(failure: Failure, h: Huffman, count: int32[]): boolean {
 			for (let n: int32 = 0; n < m; n++) { h.fast[c + n] = i as uint8; }
 		}
 	}
-	return true;
+	return Result.ok(null);
 }
 
 // A table that decodes both magnitude and value of small ACs in one go.
@@ -346,19 +336,19 @@ function getBit(this j: JpegDecoder): boolean {
 function decodeBlock(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hdc: Huffman, hac: Huffman, fac: int32,
 	b: int32, dq: int32,
-): boolean {
+): Result<void, string> {
 	if (j.codeBits < 16) { j.growBuffer(); }
 	const t = j.huffDecode(hdc);
-	if (t < 0 || t > 15) { return fail(j.failure, "bad huffman code"); }
+	if (t < 0 || t > 15) { return Result.err("bad huffman code"); }
 
 	for (let i: int32 = 0; i < 64; i++) { data[dataOff + i] = 0; }
 
 	const diff = t != 0 ? j.extendReceive(t) : 0;
 	const comp = j.comps[b];
-	if (!addintsValid(comp.dcPred, diff)) { return fail(j.failure, "bad delta"); }
+	if (!addintsValid(comp.dcPred, diff)) { return Result.err("bad delta"); }
 	const dc = comp.dcPred + diff;
 	comp.dcPred = dc;
-	if (!mul2shortsValid(dc, j.dequant[dq])) { return fail(j.failure, "can't merge dc and ac"); }
+	if (!mul2shortsValid(dc, j.dequant[dq])) { return Result.err("can't merge dc and ac"); }
 	data[dataOff] = wrapShort(dc * j.dequant[dq]);
 
 	let k: int32 = 1;
@@ -369,7 +359,7 @@ function decodeBlock(
 		if (r != 0) {
 			k += (r >> 4) & 15;
 			const s = r & 15;
-			if (s > j.codeBits) { return fail(j.failure, "bad huffman code"); }
+			if (s > j.codeBits) { return Result.err("bad huffman code"); }
 			j.codeBuffer = j.codeBuffer << (s as uint32);
 			j.codeBits -= s;
 			const zig = DEZIGZAG[k];
@@ -377,7 +367,7 @@ function decodeBlock(
 			data[dataOff + zig] = wrapShort((r >> 8) * j.dequant[dq + zig]);
 		} else {
 			const rs = j.huffDecode(hac);
-			if (rs < 0) { return fail(j.failure, "bad huffman code"); }
+			if (rs < 0) { return Result.err("bad huffman code"); }
 			const s = rs & 15;
 			r = rs >> 4;
 			if (s == 0) {
@@ -391,32 +381,32 @@ function decodeBlock(
 			}
 		}
 	} while (k < 64);
-	return true;
+	return Result.ok(null);
 }
 
 function decodeBlockProgDc(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hdc: Huffman, b: int32,
-): boolean {
-	if (j.specEnd != 0) { return fail(j.failure, "can't merge dc and ac"); }
+): Result<void, string> {
+	if (j.specEnd != 0) { return Result.err("can't merge dc and ac"); }
 
 	if (j.codeBits < 16) { j.growBuffer(); }
 
 	if (j.succHigh == 0) {
 		for (let i: int32 = 0; i < 64; i++) { data[dataOff + i] = 0; }
 		const t = j.huffDecode(hdc);
-		if (t < 0 || t > 15) { return fail(j.failure, "can't merge dc and ac"); }
+		if (t < 0 || t > 15) { return Result.err("can't merge dc and ac"); }
 		const diff = t != 0 ? j.extendReceive(t) : 0;
 
 		const comp = j.comps[b];
-		if (!addintsValid(comp.dcPred, diff)) { return fail(j.failure, "bad delta"); }
+		if (!addintsValid(comp.dcPred, diff)) { return Result.err("bad delta"); }
 		const dc = comp.dcPred + diff;
 		comp.dcPred = dc;
-		if (!mul2shortsValid(dc, 1 << j.succLow)) { return fail(j.failure, "can't merge dc and ac"); }
+		if (!mul2shortsValid(dc, 1 << j.succLow)) { return Result.err("can't merge dc and ac"); }
 		data[dataOff] = wrapShort(dc * (1 << j.succLow));
 	} else {
 		if (j.getBit()) { data[dataOff] = wrapShort(data[dataOff] + (1 << j.succLow)); }
 	}
-	return true;
+	return Result.ok(null);
 }
 
 // Adds or subtracts one refinement bit to a nonzero coefficient that does not yet carry it.
@@ -434,15 +424,15 @@ function refine(this j: JpegDecoder, data: int32[], at: int32, bit: int32): void
 
 function decodeBlockProgAc(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hac: Huffman, fac: int32,
-): boolean {
-	if (j.specStart == 0) { return fail(j.failure, "can't merge dc and ac"); }
+): Result<void, string> {
+	if (j.specStart == 0) { return Result.err("can't merge dc and ac"); }
 
 	if (j.succHigh == 0) {
 		const shift = j.succLow;
 
 		if (j.eobRun != 0) {
 			j.eobRun--;
-			return true;
+			return Result.ok(null);
 		}
 
 		let k = j.specStart;
@@ -453,7 +443,7 @@ function decodeBlockProgAc(
 			if (r != 0) {
 				k += (r >> 4) & 15;
 				const s = r & 15;
-				if (s > j.codeBits) { return fail(j.failure, "bad huffman code"); }
+				if (s > j.codeBits) { return Result.err("bad huffman code"); }
 				j.codeBuffer = j.codeBuffer << (s as uint32);
 				j.codeBits -= s;
 				const zig = DEZIGZAG[k];
@@ -461,7 +451,7 @@ function decodeBlockProgAc(
 				data[dataOff + zig] = wrapShort((r >> 8) * (1 << shift));
 			} else {
 				const rs = j.huffDecode(hac);
-				if (rs < 0) { return fail(j.failure, "bad huffman code"); }
+				if (rs < 0) { return Result.err("bad huffman code"); }
 				const s = rs & 15;
 				r = rs >> 4;
 				if (s == 0) {
@@ -495,7 +485,7 @@ function decodeBlockProgAc(
 				let s: int32;
 				let r: int32;
 				const rs = j.huffDecode(hac);
-				if (rs < 0) { return fail(j.failure, "bad huffman code"); }
+				if (rs < 0) { return Result.err("bad huffman code"); }
 				s = rs & 15;
 				r = rs >> 4;
 				if (s == 0) {
@@ -505,7 +495,7 @@ function decodeBlockProgAc(
 						r = 64;
 					}
 				} else {
-					if (s != 1) { return fail(j.failure, "bad huffman code"); }
+					if (s != 1) { return Result.err("bad huffman code"); }
 					if (j.getBit()) {
 						s = bit;
 					} else {
@@ -529,7 +519,7 @@ function decodeBlockProgAc(
 			} while (k <= j.specEnd);
 		}
 	}
-	return true;
+	return Result.ok(null);
 }
 
 // Arithmetic shift right of a wrapped int.
@@ -681,7 +671,7 @@ function mcuDone(this j: JpegDecoder): boolean {
 	return false;
 }
 
-function parseEntropyCodedData(this j: JpegDecoder): boolean {
+function parseEntropyCodedData(this j: JpegDecoder): Result<void, string> {
 	j.jpegReset();
 	if (!j.progressive) {
 		if (j.scanN == 1) {
@@ -693,14 +683,14 @@ function parseEntropyCodedData(this j: JpegDecoder): boolean {
 			for (let y: int32 = 0; y < h; y++) {
 				for (let x: int32 = 0; x < w; x++) {
 					const ha = comp.ha;
-					if (!j.decodeBlock(data, 0, j.huffDc[comp.hd], j.huffAc[ha], ha * FAST_SIZE, n, comp.tq * 64)) {
-						return false;
-					}
+					try j.decodeBlock(
+						data, 0, j.huffDc[comp.hd], j.huffAc[ha], ha * FAST_SIZE, n, comp.tq * 64,
+					);
 					j.idctBlock(comp.data, comp.w2 * y * 8 + x * 8, comp.w2, data, 0);
-					if (j.mcuDone()) { return true; }
+					if (j.mcuDone()) { return Result.ok(null); }
 				}
 			}
-			return true;
+			return Result.ok(null);
 		} else {
 			const data = j.block;
 			for (let y: int32 = 0; y < j.imgMcuY; y++) {
@@ -713,19 +703,17 @@ function parseEntropyCodedData(this j: JpegDecoder): boolean {
 								const x2 = (x * comp.h + cx) * 8;
 								const y2 = (y * comp.v + cy) * 8;
 								const ha = comp.ha;
-								if (!j.decodeBlock(
+								try j.decodeBlock(
 									data, 0, j.huffDc[comp.hd], j.huffAc[ha], ha * FAST_SIZE, n, comp.tq * 64,
-								)) {
-									return false;
-								}
+								);
 								j.idctBlock(comp.data, comp.w2 * y2 + x2, comp.w2, data, 0);
 							}
 						}
 					}
-					if (j.mcuDone()) { return true; }
+					if (j.mcuDone()) { return Result.ok(null); }
 				}
 			}
-			return true;
+			return Result.ok(null);
 		}
 	} else {
 		if (j.scanN == 1) {
@@ -737,17 +725,15 @@ function parseEntropyCodedData(this j: JpegDecoder): boolean {
 				for (let x: int32 = 0; x < w; x++) {
 					const at = 64 * (x + y * comp.coeffW);
 					if (j.specStart == 0) {
-						if (!j.decodeBlockProgDc(comp.coeff, at, j.huffDc[comp.hd], n)) { return false; }
+						try j.decodeBlockProgDc(comp.coeff, at, j.huffDc[comp.hd], n);
 					} else {
 						const ha = comp.ha;
-						if (!j.decodeBlockProgAc(comp.coeff, at, j.huffAc[ha], ha * FAST_SIZE)) {
-							return false;
-						}
+						try j.decodeBlockProgAc(comp.coeff, at, j.huffAc[ha], ha * FAST_SIZE);
 					}
-					if (j.mcuDone()) { return true; }
+					if (j.mcuDone()) { return Result.ok(null); }
 				}
 			}
-			return true;
+			return Result.ok(null);
 		} else {
 			for (let y: int32 = 0; y < j.imgMcuY; y++) {
 				for (let x: int32 = 0; x < j.imgMcuX; x++) {
@@ -759,14 +745,14 @@ function parseEntropyCodedData(this j: JpegDecoder): boolean {
 								const x2 = x * comp.h + cx;
 								const y2 = y * comp.v + cy;
 								const at = 64 * (x2 + y2 * comp.coeffW);
-								if (!j.decodeBlockProgDc(comp.coeff, at, j.huffDc[comp.hd], n)) { return false; }
+								try j.decodeBlockProgDc(comp.coeff, at, j.huffDc[comp.hd], n);
 							}
 						}
 					}
-					if (j.mcuDone()) { return true; }
+					if (j.mcuDone()) { return Result.ok(null); }
 				}
 			}
-			return true;
+			return Result.ok(null);
 		}
 	}
 }
@@ -790,30 +776,30 @@ function jpegFinish(this j: JpegDecoder): void {
 	}
 }
 
-function markerDri(this j: JpegDecoder): boolean {
-	if (j.get16be() != 4) { return fail(j.failure, "bad DRI len"); }
+function markerDri(this j: JpegDecoder): Result<void, string> {
+	if (j.get16be() != 4) { return Result.err("bad DRI len"); }
 	j.restartInterval = j.get16be();
-	return true;
+	return Result.ok(null);
 }
 
-function markerDqt(this j: JpegDecoder): boolean {
+function markerDqt(this j: JpegDecoder): Result<void, string> {
 	let l = j.get16be() - 2;
 	while (l > 0) {
 		const q = j.get8();
 		const p = q >> 4;
 		const sixteen = p != 0;
 		const t = q & 15;
-		if (p != 0 && p != 1) { return fail(j.failure, "bad DQT type"); }
-		if (t > 3) { return fail(j.failure, "bad DQT table"); }
+		if (p != 0 && p != 1) { return Result.err("bad DQT type"); }
+		if (t > 3) { return Result.err("bad DQT table"); }
 		for (let i: int32 = 0; i < 64; i++) {
 			j.dequant[t * 64 + DEZIGZAG[i]] = (sixteen ? j.get16be() : j.get8()) & 0xFFFF;
 		}
 		l -= sixteen ? 129 : 65;
 	}
-	return l == 0;
+	return l == 0 ? Result.ok(null) : Result.err("");
 }
 
-function markerDht(this j: JpegDecoder): boolean {
+function markerDht(this j: JpegDecoder): Result<void, string> {
 	let l = j.get16be() - 2;
 	while (l > 0) {
 		const sizes: int32[] = zeros32(16);
@@ -821,26 +807,26 @@ function markerDht(this j: JpegDecoder): boolean {
 		const q = j.get8();
 		const tc = q >> 4;
 		const th = q & 15;
-		if (tc > 1 || th > 3) { return fail(j.failure, "bad DHT header"); }
+		if (tc > 1 || th > 3) { return Result.err("bad DHT header"); }
 		for (let i: int32 = 0; i < 16; i++) {
 			sizes[i] = j.get8();
 			n += sizes[i];
 		}
-		if (n > 256) { return fail(j.failure, "bad DHT header"); }
+		if (n > 256) { return Result.err("bad DHT header"); }
 		l -= 17;
 		const h = tc == 0 ? j.huffDc[th] : j.huffAc[th];
-		if (!buildHuffman(j.failure, h, sizes)) { return false; }
+		try h.buildHuffman(sizes);
 		for (let i: int32 = 0; i < n; i++) { h.values[i] = j.get8() as uint8; }
 		if (tc != 0) { buildFastAc(j.fastAc, th * FAST_SIZE, h); }
 		l -= n;
 	}
-	return l == 0;
+	return l == 0 ? Result.ok(null) : Result.err("");
 }
 
-function markerApp(this j: JpegDecoder, m: int32): boolean {
+function markerApp(this j: JpegDecoder, m: int32): Result<void, string> {
 	if ((m >= 0xE0 && m <= 0xEF) || m == 0xFE) {
 		let l = j.get16be();
-		if (l < 2) { return m == 0xFE ? fail(j.failure, "bad COM len") : fail(j.failure, "bad APP len"); }
+		if (l < 2) { return Result.err(m == 0xFE ? "bad COM len" : "bad APP len"); }
 		l -= 2;
 
 		if (m == 0xE0 && l >= 5) {
@@ -868,14 +854,14 @@ function markerApp(this j: JpegDecoder, m: int32): boolean {
 		}
 
 		j.skip(l);
-		return true;
+		return Result.ok(null);
 	}
-	return fail(j.failure, "unknown marker");
+	return Result.err("unknown marker");
 }
 
-function processMarker(this j: JpegDecoder, m: int32): boolean {
+function processMarker(this j: JpegDecoder, m: int32): Result<void, string> {
 	return match (m) {
-		0xFF => fail(j.failure, "expected marker"),
+		0xFF => Result.err("expected marker"),
 		0xDD => j.markerDri(),
 		0xDB => j.markerDqt(),
 		0xC4 => j.markerDht(),
@@ -884,11 +870,13 @@ function processMarker(this j: JpegDecoder, m: int32): boolean {
 }
 
 // After we see SOS.
-function processScanHeader(this j: JpegDecoder): boolean {
+function processScanHeader(this j: JpegDecoder): Result<void, string> {
 	const ls = j.get16be();
 	j.scanN = j.get8();
-	if (j.scanN < 1 || j.scanN > 4 || j.scanN > j.imgN) { return fail(j.failure, "bad SOS component count"); }
-	if (ls != 6 + 2 * j.scanN) { return fail(j.failure, "bad SOS len"); }
+	if (j.scanN < 1 || j.scanN > 4 || j.scanN > j.imgN) {
+		return Result.err("bad SOS component count");
+	}
+	if (ls != 6 + 2 * j.scanN) { return Result.err("bad SOS len"); }
 	for (let i: int32 = 0; i < j.scanN; i++) {
 		const id = j.get8();
 		const q = j.get8();
@@ -897,11 +885,11 @@ function processScanHeader(this j: JpegDecoder): boolean {
 			if (j.comps[which].id == id) { break; }
 			which++;
 		}
-		if (which == j.imgN) { return false; }
+		if (which == j.imgN) { return Result.err(""); }
 		j.comps[which].hd = q >> 4;
-		if (j.comps[which].hd > 3) { return fail(j.failure, "bad DC huff"); }
+		if (j.comps[which].hd > 3) { return Result.err("bad DC huff"); }
 		j.comps[which].ha = q & 15;
-		if (j.comps[which].ha > 3) { return fail(j.failure, "bad AC huff"); }
+		if (j.comps[which].ha > 3) { return Result.err("bad AC huff"); }
 		j.order[i] = which;
 	}
 
@@ -913,34 +901,34 @@ function processScanHeader(this j: JpegDecoder): boolean {
 	if (j.progressive) {
 		if (j.specStart > 63 || j.specEnd > 63 || j.specStart > j.specEnd || j.succHigh > 13
 			|| j.succLow > 13) {
-			return fail(j.failure, "bad SOS");
+			return Result.err("bad SOS");
 		}
 	} else {
-		if (j.specStart != 0) { return fail(j.failure, "bad SOS"); }
-		if (j.succHigh != 0 || j.succLow != 0) { return fail(j.failure, "bad SOS"); }
+		if (j.specStart != 0) { return Result.err("bad SOS"); }
+		if (j.succHigh != 0 || j.succLow != 0) { return Result.err("bad SOS"); }
 		j.specEnd = 63;
 	}
-	return true;
+	return Result.ok(null);
 }
 
-function processFrameHeader(this j: JpegDecoder, scan: Scan): boolean {
+function processFrameHeader(this j: JpegDecoder, scan: Scan): Result<void, string> {
 	let hMax: int32 = 1;
 	let vMax: int32 = 1;
 	const lf = j.get16be();
-	if (lf < 11) { return fail(j.failure, "bad SOF len"); }
+	if (lf < 11) { return Result.err("bad SOF len"); }
 	const p = j.get8();
-	if (p != 8) { return fail(j.failure, "only 8-bit"); }
+	if (p != 8) { return Result.err("only 8-bit"); }
 	j.imgY = j.get16be();
-	if (j.imgY == 0) { return fail(j.failure, "no header height"); }
+	if (j.imgY == 0) { return Result.err("no header height"); }
 	j.imgX = j.get16be();
-	if (j.imgX == 0) { return fail(j.failure, "0 width"); }
-	if (j.imgY > j.maxSide) { return fail(j.failure, "too large"); }
-	if (j.imgX > j.maxSide) { return fail(j.failure, "too large"); }
+	if (j.imgX == 0) { return Result.err("0 width"); }
+	if (j.imgY > j.maxSide) { return Result.err("too large"); }
+	if (j.imgX > j.maxSide) { return Result.err("too large"); }
 	const c = j.get8();
-	if (c != 3 && c != 1 && c != 4) { return fail(j.failure, "bad component count"); }
+	if (c != 3 && c != 1 && c != 4) { return Result.err("bad component count"); }
 	j.imgN = c;
 
-	if (lf != 8 + 3 * j.imgN) { return fail(j.failure, "bad SOF len"); }
+	if (lf != 8 + 3 * j.imgN) { return Result.err("bad SOF len"); }
 
 	const rgbTag: int32[] = [82, 71, 66];
 	j.rgb = 0;
@@ -950,16 +938,16 @@ function processFrameHeader(this j: JpegDecoder, scan: Scan): boolean {
 		if (j.imgN == 3 && comp.id == rgbTag[i]) { j.rgb++; }
 		const q = j.get8();
 		comp.h = q >> 4;
-		if (comp.h == 0 || comp.h > 4) { return fail(j.failure, "bad H"); }
+		if (comp.h == 0 || comp.h > 4) { return Result.err("bad H"); }
 		comp.v = q & 15;
-		if (comp.v == 0 || comp.v > 4) { return fail(j.failure, "bad V"); }
+		if (comp.v == 0 || comp.v > 4) { return Result.err("bad V"); }
 		comp.tq = j.get8();
-		if (comp.tq > 3) { return fail(j.failure, "bad TQ"); }
+		if (comp.tq > 3) { return Result.err("bad TQ"); }
 	}
 
-	if (scan != Scan.Load) { return true; }
+	if (scan != Scan.Load) { return Result.ok(null); }
 
-	if (!mad3Valid(j.imgX, j.imgY, j.imgN, 0)) { return fail(j.failure, "too large"); }
+	if (!mad3Valid(j.imgX, j.imgY, j.imgN, 0)) { return Result.err("too large"); }
 
 	for (let i: int32 = 0; i < j.imgN; i++) {
 		if (j.comps[i].h > hMax) { hMax = j.comps[i].h; }
@@ -967,8 +955,8 @@ function processFrameHeader(this j: JpegDecoder, scan: Scan): boolean {
 	}
 
 	for (let i: int32 = 0; i < j.imgN; i++) {
-		if (hMax % j.comps[i].h != 0) { return fail(j.failure, "bad H"); }
-		if (vMax % j.comps[i].v != 0) { return fail(j.failure, "bad V"); }
+		if (hMax % j.comps[i].h != 0) { return Result.err("bad H"); }
+		if (vMax % j.comps[i].v != 0) { return Result.err("bad V"); }
 	}
 
 	j.imgHMax = hMax;
@@ -984,37 +972,36 @@ function processFrameHeader(this j: JpegDecoder, scan: Scan): boolean {
 		comp.y = (j.imgY * comp.v + vMax - 1) / vMax;
 		comp.w2 = j.imgMcuX * comp.h * 8;
 		comp.h2 = j.imgMcuY * comp.v * 8;
-		if (!mad2Valid(comp.w2, comp.h2, 15)) { return fail(j.failure, "outofmem"); }
+		if (!mad2Valid(comp.w2, comp.h2, 15)) { return Result.err("outofmem"); }
 		comp.data = zeros8(comp.w2 * comp.h2);
 		if (j.progressive) {
 			comp.coeffW = comp.w2 / 8;
 			comp.coeffH = comp.h2 / 8;
-			if (!mad3Valid(comp.w2, comp.h2, 2, 15)) { return fail(j.failure, "outofmem"); }
+			if (!mad3Valid(comp.w2, comp.h2, 2, 15)) { return Result.err("outofmem"); }
 			comp.coeff = zeros32(comp.w2 * comp.h2);
 		}
 	}
-	return true;
+	return Result.ok(null);
 }
 
-function decodeJpegHeader(this j: JpegDecoder, scan: Scan): boolean {
+function decodeJpegHeader(this j: JpegDecoder, scan: Scan): Result<void, string> {
 	j.jfif = false;
 	j.app14ColorTransform = -1;
 	j.marker = MARKER_NONE;
 	let m = j.getMarker();
-	if (m != 0xD8) { return fail(j.failure, "no SOI"); }
-	if (scan == Scan.Type) { return true; }
+	if (m != 0xD8) { return Result.err("no SOI"); }
+	if (scan == Scan.Type) { return Result.ok(null); }
 	m = j.getMarker();
 	while (!(m == 0xC0 || m == 0xC1 || m == 0xC2)) {
-		if (!j.processMarker(m)) { return false; }
+		try j.processMarker(m);
 		m = j.getMarker();
 		while (m == MARKER_NONE) {
-			if (j.atEof()) { return fail(j.failure, "no SOF"); }
+			if (j.atEof()) { return Result.err("no SOF"); }
 			m = j.getMarker();
 		}
 	}
 	j.progressive = m == 0xC2;
-	if (!j.processFrameHeader(scan)) { return false; }
-	return true;
+	return j.processFrameHeader(scan);
 }
 
 function skipJunkAtEnd(this j: JpegDecoder): int32 {
@@ -1030,30 +1017,30 @@ function skipJunkAtEnd(this j: JpegDecoder): int32 {
 }
 
 // Decode the image to YCbCr.
-function decodeJpegImage(this j: JpegDecoder): boolean {
+function decodeJpegImage(this j: JpegDecoder): Result<void, string> {
 	j.restartInterval = 0;
-	if (!j.decodeJpegHeader(Scan.Load)) { return false; }
+	try j.decodeJpegHeader(Scan.Load);
 	let m = j.getMarker();
 	while (m != 0xD9) {
 		if (m == 0xDA) {
-			if (!j.processScanHeader()) { return false; }
-			if (!j.parseEntropyCodedData()) { return false; }
+			try j.processScanHeader();
+			try j.parseEntropyCodedData();
 			if (j.marker == MARKER_NONE) { j.marker = j.skipJunkAtEnd(); }
 			m = j.getMarker();
 			if (isRestart(m)) { m = j.getMarker(); }
 		} else if (m == 0xDC) {
 			const ld = j.get16be();
 			const nl = j.get16be();
-			if (ld != 4) { return fail(j.failure, "bad DNL len"); }
-			if (nl != j.imgY) { return fail(j.failure, "bad DNL height"); }
+			if (ld != 4) { return Result.err("bad DNL len"); }
+			if (nl != j.imgY) { return Result.err("bad DNL height"); }
 			m = j.getMarker();
 		} else {
-			if (!j.processMarker(m)) { return true; }
+			if (!j.processMarker(m).ok) { return Result.ok(null); }
 			m = j.getMarker();
 		}
 	}
 	j.jpegFinish();
-	return true;
+	return Result.ok(null);
 }
 
 function div4(x: int32): uint8 {
@@ -1188,12 +1175,9 @@ function resampleRow(this j: JpegDecoder, k: int32, r: Resample, plane: Plane): 
 function loadJpegImage(this j: JpegDecoder, reqComp: int32): Result<JpegImage, string> {
 	j.imgN = 0;
 
-	if (reqComp < 0 || reqComp > 4) {
-		fail(j.failure, "bad req_comp");
-		return Result.err(j.failure.reason ?? "");
-	}
+	if (reqComp < 0 || reqComp > 4) { return Result.err("bad req_comp"); }
 
-	if (!j.decodeJpegImage()) { return Result.err(j.failure.reason ?? ""); }
+	try j.decodeJpegImage();
 
 	const n = reqComp != 0 ? reqComp : j.imgN >= 3 ? 3 : 1;
 
@@ -1201,7 +1185,7 @@ function loadJpegImage(this j: JpegDecoder, reqComp: int32): Result<JpegImage, s
 
 	const decodeN = j.imgN == 3 && n < 3 && !isRgb ? 1 : j.imgN;
 
-	if (decodeN <= 0) { return Result.err(j.failure.reason ?? ""); }
+	if (decodeN <= 0) { return Result.err(""); }
 
 	const res: Resample[] = [new Resample(), new Resample(), new Resample(), new Resample()];
 	const coutput: Plane[] = [new Plane(), new Plane(), new Plane(), new Plane()];
@@ -1220,10 +1204,7 @@ function loadJpegImage(this j: JpegDecoder, reqComp: int32): Result<JpegImage, s
 		r.kind = pickResampler(r.hs, r.vs);
 	}
 
-	if (!mad3Valid(n, j.imgX, j.imgY, 1)) {
-		fail(j.failure, "outofmem");
-		return Result.err(j.failure.reason ?? "");
-	}
+	if (!mad3Valid(n, j.imgX, j.imgY, 1)) { return Result.err("outofmem"); }
 	let output: uint8[] = zeros8(n * j.imgX * j.imgY);
 
 	for (let row: int32 = 0; row < j.imgY; row++) {
@@ -1347,6 +1328,6 @@ export function decodeJpeg(
 // stbi_info_from_memory for a JPEG: the header up to the frame header.
 export function jpegInfo(bytes: Readonly<Span<uint8>>, maxSide: int32): Result<JpegInfo, string> {
 	const j = new JpegDecoder(bytes, maxSide);
-	if (!j.decodeJpegHeader(Scan.Header)) { return Result.err(j.failure.reason ?? ""); }
+	try j.decodeJpegHeader(Scan.Header);
 	return Result.ok({ width: j.imgX, height: j.imgY, channels: j.imgN >= 3 ? 3 : 1 });
 }
