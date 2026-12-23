@@ -73,6 +73,12 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		worldAt, writable,
 	} from "./particlePairs";
 	import { STEP } from "./particlePairs";
+	import { GPU_SIM_MIN_CAPACITY, autoGpu } from "../particles/simTarget";
+	import { Scene2D } from "../void2d/node";
+	import "../void2d/scene";
+	import { particles, play, update } from "../void2d/particles2d";
+	import { rgba } from "../void2d/color";
+	import { identity2d, whiteTile } from "../void2d/types";
 	import { FIELD_TOLERANCE, sphereField, twoTriangles } from "./particleVolumes";
 
 	const NO_BOX: Vec3 = vec3(0.0, 0.0, 0.0);
@@ -713,21 +719,54 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		return [parent, childOf(target, 15.0), childOf(target, 0.0), childOf(target, 0.0)];
 	}
 
-	test "an effect under Auto stays where writeParticles can draw it, however large" {
+	function sized(maxParticles: int32): ParticleSystemAsset {
+		let a = emitting(ShapeType.Sphere, SimTarget.Auto);
+		a.main.maxParticles = maxParticles;
+		return a;
+	}
+
+	function targetOf(systems: Vec<ParticleSystemAsset>): SimTarget {
+		const made = EffectInstance.create({ systems }, 5);
+		if (!made.ok) { throw new Error(`particleParityCheck: effect ${made.error.kind} ${made.error.cause}`); }
+		return made.value.simTarget;
+	}
+
+	test "an effect under Auto takes the GPU where its systems hold enough particles on average and none needs the CPU" {
 		openDoor();
-		let large = emitting(ShapeType.Sphere, SimTarget.Auto);
-		large.main.maxParticles = 4096;
-		const made = EffectInstance.create({ systems: [large] }, 5);
+		const least = GPU_SIM_MIN_CAPACITY;
+		const picked = autoGpu() ? SimTarget.Gpu : SimTarget.Cpu;
+		assert targetOf([sized(least)]) == picked && targetOf([sized(least * 2 - 16), sized(16)]) == picked;
+		assert targetOf([sized(least - 1)]) == SimTarget.Cpu && targetOf([sized(least * 2 - 17), sized(16)]) == SimTarget.Cpu;
+		assert targetOf([sized(least), { ...sized(least), simTarget: SimTarget.Cpu }]) == SimTarget.Cpu;
+		let read = sized(least);
+		read.customData.enabled = true;
+		assert targetOf([sized(least), read]) == SimTarget.Cpu;
+	}
+
+	test "an effect on the GPU steps only while it is played, and plays again after it is closed" {
+		openDoor();
+		const made = EffectInstance.create({ systems: family(SimTarget.Gpu) }, 5);
 		if (!made.ok) { throw new Error(`particleParityCheck: effect ${made.error.kind} ${made.error.cause}`); }
 		let effect = made.value;
-		playEffect(effect, identity());
-		for (let n = 0; n < 3; n++) { assert updateEffect(effect, STEP, identity()).ok; }
-		let writer = ParticleWriter3D.create();
-		let rows: Vec<float32> = new Array(4096 * PARTICLE_VISUAL_INSTANCE_STRIDE);
-		const written = writeParticles(
-			writer, effect.systems[0], [{ u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 }], vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 0.0, 0.0), rows,
-		);
-		assert written.ok && written.value > 0;
+		const alive = (): int32 => words(gpuTargetOf(effect.systems[1]).countersBuffer(), COUNTERS)[COUNT_ALIVE] as int32;
+		assert updateEffect(effect, STEP, identity()).ok;
+		for (let round = 0; round < 2; round++) {
+			playEffect(effect, identity());
+			for (let n = 0; n < 20; n++) { assert updateEffect(effect, STEP, identity()).ok; }
+			assert alive() > 0;
+			closeEffect(effect);
+			assert updateEffect(effect, STEP, identity()).ok;
+		}
+	}
+
+	test "a 2D scene keeps an effect on the CPU, whose particles it draws, however large" {
+		openDoor();
+		const made = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0)).particles({ systems: [sized(4096)] }, [whiteTile(1.0, 1.0)], 3);
+		if (!made.ok) { throw new Error(`particleParityCheck: 2D effect ${made.error.kind}`); }
+		let emitter = made.value;
+		emitter.play(identity2d());
+		for (let n = 0; n < 3; n++) { assert emitter.update(STEP as float64, identity2d(), 0.0).ok; }
+		assert emitter.effect.simTarget == SimTarget.Cpu && emitter.cells.length > 0;
 	}
 
 	test "an effect's birth, death and collision sub-emitters bear the same children on both targets" {

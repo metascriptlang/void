@@ -10,7 +10,7 @@ import { runParticleModule } from "./particleModule";
 import { SimParticle } from "./simBlocks";
 import { CompiledMinMaxCurve, CurveMode, unitDraw } from "./curve";
 import { CompiledCurves, compileCurves } from "./compiled";
-import { deviceCompute, gpuSimGap } from "./simTarget";
+import { GPU_SIM_MIN_CAPACITY, autoGpu, deviceCompute, gpuSimGap } from "./simTarget";
 import {
 	ParticleSystem, ParticleSystemError, ParticleEvent, StepClock, FrameSteps, MAX_BIRTH_LINKS,
 	DRAW_SUB_EMITTER, frameSteps, beginFrame, stepBy, stepWithin, stopOnCpu, prewarmSteps, spawnFromEvent,
@@ -58,7 +58,7 @@ export struct EffectInstance {
 	cursors: Vec<int32>;
 	// The target every system runs on: events pass between systems of one target only.
 	simTarget: SimTarget;
-	// Its links' kernels on the GPU target (openEffectLinks), else -1.
+	// Its links' kernels while the GPU target plays it (openEffectLinks), else -1.
 	gpuLinks: int32;
 	// On the GPU target: seconds since the last root stopped, and how long its children can outlive it.
 	quiet: float64;
@@ -85,22 +85,28 @@ export function gpuEffectGap(effect: ParticleEffect): string {
 }
 
 // Gpu when a system asks for it or only the GPU runs it, which every part of the effect must then
-// allow. Auto stays on the CPU: Neon draws an effect with writeParticles, which a GPU system refuses.
+// allow. Auto takes it under a single system's conditions, its capacity then the mean of the effect's,
+// since each system brings passes of its own.
 function effectTarget(effect: ParticleEffect): Result<SimTarget, EffectError> {
 	let asked: int32 = -1;
 	let cpu: boolean = false;
 	let gpuOnly: int32 = -1;
+	let capacity: int64 = 0;
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
 		const asset: Borrow<ParticleSystemAsset> = effect.systems[s];
 		if (asset.simTarget == SimTarget.Gpu && asked < 0) { asked = s; }
 		if (asset.simTarget == SimTarget.Cpu) { cpu = true; }
 		if (gpuOnly < 0 && cpuSimGap(asset) != "") { gpuOnly = s; }
+		capacity += asset.main.maxParticles;
 	}
 	if (cpu && gpuOnly >= 0) {
 		return Result.err({ kind: EffectErrorKind.System, system: gpuOnly, cause: ParticleSystemError.CpuTargetCannotRun });
 	}
 	if (asked < 0) { asked = gpuOnly; }
-	if (asked < 0) { return Result.ok(SimTarget.Cpu); }
+	if (asked < 0) {
+		const pays: boolean = capacity >= (GPU_SIM_MIN_CAPACITY as int64) * effect.systems.length;
+		return Result.ok(!cpu && pays && deviceCompute() && autoGpu() && gpuEffectGap(effect) == "" ? SimTarget.Gpu : SimTarget.Cpu);
+	}
 	if (deviceCompute() && !cpu && gpuEffectGap(effect) == "") { return Result.ok(SimTarget.Gpu); }
 	return Result.err({
 		kind: EffectErrorKind.System, system: asked,
@@ -171,7 +177,6 @@ export function create(this typeof EffectInstance, effect: ParticleEffect, seed:
 	for (let s = 0; s < (systems.length as int32); s++) {
 		if (!roots[s]) { outlives = outlives + systems[s].curves.startLifetime.maxValue(); }
 	}
-	const gpuLinks: int32 = target == SimTarget.Gpu ? openEffectLinks(links, systems) : -1;
 	return Result.ok({
 		systems: systems,
 		clock: { fixedStep: 1.0 / 60.0, maxSubSteps: 8, maxFrameTime: 0.1, remainder: 0.0 },
@@ -179,7 +184,7 @@ export function create(this typeof EffectInstance, effect: ParticleEffect, seed:
 		roots: roots,
 		cursors: cursors,
 		simTarget: target,
-		gpuLinks,
+		gpuLinks: -1,
 		quiet: 0.0,
 		outlives,
 	});
@@ -216,6 +221,8 @@ export function stopEffect(ref effect: EffectInstance, clear: boolean): void {
 // CPU target.
 export function closeEffect(ref effect: EffectInstance): void {
 	for (let s = 0; s < (effect.systems.length as int32); s++) { freeGpuTarget(leaveGpuTarget(effect.systems[s])); }
+	closeEffectLinks(effect.gpuLinks);
+	effect.gpuLinks = -1;
 }
 
 export function isAlive(this effect: EffectInstance): boolean {
@@ -319,6 +326,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	import { GpuStep, advanceForGpu, emitWithinGpu, runGpuStep } from "./system";
 
 	let effectLinks: Vec<Vec<GpuLink>> = [];
+	let effectLinksFree: Vec<int32> = [];
 
 	function linkGap(entry: SubEmitter, bursts: int32): string { return gpuLinkGap(entry, bursts); }
 
@@ -335,12 +343,25 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			}
 			made.push(one.value);
 		}
+		if (effectLinksFree.length > 0) {
+			const at = effectLinksFree[effectLinksFree.length - 1];
+			effectLinksFree.length = effectLinksFree.length - 1;
+			effectLinks[at] = made;
+			return at;
+		}
 		effectLinks.push(made);
 		return (effectLinks.length as int32) - 1;
 	}
 
+	function closeEffectLinks(at: int32): void {
+		if (at < 0) { return; }
+		effectLinks[at] = [];
+		effectLinksFree.push(at);
+	}
+
 	function playEffectOnGpu(ref effect: EffectInstance, world: Mat4): void {
 		effect.quiet = 0.0;
+		if (effect.gpuLinks < 0) { effect.gpuLinks = openEffectLinks(effect.links, effect.systems); }
 		for (let s = 0; s < (effect.systems.length as int32); s++) {
 			let sys = effect.systems[s];
 			freeGpuTarget(leaveGpuTarget(sys));
@@ -357,6 +378,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		let systems: Vec<ParticleSystem> = move effect.systems;
 		for (let k = 0; k < frame.count; k++) {
 			for (let s = 0; s < (systems.length as int32); s++) {
+				if (systems[s].gpuSim < 0) { continue; }
 				const step: GpuStep = advanceForGpu(systems[s], frame, k);
 				runGpuStep(step);
 				for (let l = 0; l < (effect.links.length as int32); l++) {
@@ -375,7 +397,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	}
 } else {
 	function linkGap(entry: SubEmitter, bursts: int32): string { return "the GPU target in a build with no compute backend"; }
-	function openEffectLinks(links: Vec<EffectLink>, systems: Vec<ParticleSystem>): int32 { return -1; }
+	function closeEffectLinks(at: int32): void {}
 	function playEffectOnGpu(ref effect: EffectInstance, world: Mat4): void {}
 	function stepEffectOnGpu(ref effect: EffectInstance, frame: FrameSteps): void {}
 }
