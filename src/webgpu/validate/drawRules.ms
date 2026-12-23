@@ -1,4 +1,5 @@
 import { GPUBufferUsage, GPU_DRAW_INDEXED_INDIRECT_STRIDE } from "../types/constants.ms";
+import { hasFlag } from "../types/flags.ms";
 import { GPUIndexFormat } from "../types/names.ms";
 import { labelOf, refuse } from "../types/stop.ms";
 import { PipelineRecord, VertexBufferRecord } from "../pool/records.ms";
@@ -12,7 +13,7 @@ export function vertexOffsetRefusal(call: string, pipeline: string, member: stri
 }
 
 export function dispatchIndirectRefusal(id: uint32, usage: int32, bufferSize: int64, offset: int64): string {
-	if ((usage & (GPUBufferUsage.INDIRECT as int32)) == 0) { return `dispatchWorkgroupsIndirect: GPUBuffer ${id} was created without INDIRECT`; }
+	if (!hasFlag(usage, GPUBufferUsage.INDIRECT as int32)) { return `dispatchWorkgroupsIndirect: GPUBuffer ${id} was created without INDIRECT`; }
 	if (offset < 0 || offset % 4 != 0 || offset + 12 > bufferSize) {
 		return `dispatchWorkgroupsIndirect offset ${offset} is not a multiple of 4 with 12 bytes inside GPUBuffer ${id} of ${bufferSize}`;
 	}
@@ -53,7 +54,7 @@ export function indexRangeRefusal(call: string, format: GPUIndexFormat | null, b
 }
 
 export function drawIndirectRefusal(call: string, buffer: uint32, usage: int32, bufferSize: int64, offset: int64, drawCount: int32): string {
-	if ((usage & (GPUBufferUsage.INDIRECT as int32)) == 0) { return `${call}: GPUBuffer ${buffer} was created without INDIRECT`; }
+	if (!hasFlag(usage, GPUBufferUsage.INDIRECT as int32)) { return `${call}: GPUBuffer ${buffer} was created without INDIRECT`; }
 	if (drawCount < 0) { return `${call} with maxDrawCount ${drawCount}: the count cannot be negative`; }
 	if (offset < 0 || offset % 4 != 0 || offset + (drawCount as int64) * GPU_DRAW_INDEXED_INDIRECT_STRIDE > bufferSize) {
 		return `${call} offset ${offset} is not a multiple of 4 with ${drawCount} records of ${GPU_DRAW_INDEXED_INDIRECT_STRIDE} bytes inside GPUBuffer ${buffer} of ${bufferSize}`;

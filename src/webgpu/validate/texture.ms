@@ -1,10 +1,11 @@
 import { GPUTextureUsage } from "../types/constants.ms";
 import { GPUTextureDescriptor } from "../types/descriptors.ms";
-import { GPUSupportedFeatures, GPUSupportedLimits, featureBit } from "../types/deviceInfo.ms";
+import { GPUSupportedFeatures, GPUSupportedLimits, has } from "../types/deviceInfo.ms";
+import { hasFlag } from "../types/flags.ms";
 import { compressionFeature, isDepthFormat, textureFormatFacts } from "../types/formats.ms";
 import { refuse } from "../types/stop.ms";
 import { TextureRecord } from "../pool/records.ms";
-import { deviceFeatures } from "./deviceFacts.ms";
+import { cachedFeatures } from "./deviceFacts.ms";
 
 // `limits` is the backend's own query. The rules run in the order a descriptor is read: size,
 // layers, the mip chain the largest side allows, multisample, then format against dimension.
@@ -31,7 +32,7 @@ export function textureRefusal(descriptor: GPUTextureDescriptor, limits: GPUSupp
 	if (sampleCount > 1 && (volume || layers > 1 || mipLevels > 1)) {
 		return "WebGPU allows a multisampled texture only as a 2d texture with one mip level and one array layer";
 	}
-	if (sampleCount > 1 && (descriptor.usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) == 0) {
+	if (sampleCount > 1 && !hasFlag(descriptor.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) {
 		return "a multisampled texture must be a RENDER_ATTACHMENT";
 	}
 	if (volume && isDepthFormat(descriptor.format)) { return "WebGPU allows a depth or stencil format only on a 2d texture"; }
@@ -71,7 +72,7 @@ export function compressedTextureRefusal(descriptor: GPUTextureDescriptor, featu
 	const format: string = descriptor.format;
 	const feature = compressionFeature(format);
 	if (feature == null) { return ""; }
-	if ((features.bits & featureBit(feature)) == 0) { return `texture format ${format} needs the feature ${feature}, which this device does not have`; }
+	if (!features.has(feature)) { return `texture format ${format} needs the feature ${feature}, which this device does not have`; }
 	const block = textureFormatFacts(format, "GPUTextureDescriptor.format", "device").blockSide;
 	const width = descriptor.size.width;
 	const height = descriptor.size.height;
@@ -85,9 +86,10 @@ export function compressedTextureRefusal(descriptor: GPUTextureDescriptor, featu
 
 export function checkedTexture(descriptor: GPUTextureDescriptor, limits: GPUSupportedLimits): void {
 	refuse(textureRefusal(descriptor, limits));
-	refuse(compressedTextureRefusal(descriptor, deviceFeatures));
+	refuse(compressedTextureRefusal(descriptor, cachedFeatures()));
 }
 
 export function cubeCapable(volume: boolean, layers: int32, width: int32, height: int32, usage: int32, sampleCount: int32): boolean {
-	return !volume && layers % 6 == 0 && width == height && (usage & (GPUTextureUsage.TEXTURE_BINDING as int32)) != 0 && sampleCount == 1;
+	const sampled = hasFlag(usage, GPUTextureUsage.TEXTURE_BINDING as int32);
+	return !volume && layers % 6 == 0 && width == height && sampled && sampleCount == 1;
 }

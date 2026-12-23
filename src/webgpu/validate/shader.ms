@@ -9,6 +9,7 @@ import {
 } from "../types/constants.ms";
 import { GPUShaderBinding, GPUShaderModuleDescriptor } from "../types/descriptors.ms";
 import { GPUSupportedLimits } from "../types/deviceInfo.ms";
+import { hasFlag } from "../types/flags.ms";
 import { refuse, stopOnUnported } from "../types/stop.ms";
 
 export function entryPoint(name: string): string { return name == "" ? "main" : name; }
@@ -23,7 +24,7 @@ function visibilityRefusal(binding: GPUShaderBinding, compute: boolean): string 
 }
 
 function vertexWriteRefusal(binding: GPUShaderBinding): string {
-	if ((binding.visibility & (GPUShaderStage.VERTEX as int32)) == 0) { return ""; }
+	if (!hasFlag(binding.visibility, GPUShaderStage.VERTEX as int32)) { return ""; }
 	const kind = binding.kind;
 	const bufferType: string = binding.bufferType ?? "";
 	const access: string = binding.storageAccess ?? "";

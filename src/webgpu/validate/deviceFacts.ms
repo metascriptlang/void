@@ -8,7 +8,7 @@ import { GPUTextureFormat } from "../types/names.ms";
 import { refuse } from "../types/stop.ms";
 
 let deviceLimits: GPUSupportedLimits = { maxBindGroups: 0 };
-export let deviceFeatures: GPUSupportedFeatures = { bits: 0 };
+let deviceFeatures: GPUSupportedFeatures = { bits: 0 };
 let canvas: GPUCanvasConfiguration = { format: "rgba8unorm", depthFormat: "depth32float", sampleCount: 1 };
 
 @inline export function cachedLimits(): GPUSupportedLimits { return deviceLimits; }

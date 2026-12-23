@@ -7,7 +7,8 @@ import {
 	GPU_UNIFORM_GROUP,
 } from "../types/constants.ms";
 import { GPUBindGroupDescriptor, GPUBindGroupEntry } from "../types/descriptors.ms";
-import { featureBit } from "../types/deviceInfo.ms";
+import { has } from "../types/deviceInfo.ms";
+import { hasFlag } from "../types/flags.ms";
 import { isDepthFormat } from "../types/formats.ms";
 import { GPUTextureFormat } from "../types/names.ms";
 import { BindingKind } from "../types/nativeTables.ms";
@@ -15,7 +16,7 @@ import { refuse, stop } from "../types/stop.ms";
 import { bufferRecords, samplerRecords, textureRecords, viewRecords } from "../pool.ms";
 import { record, slotIndex } from "../pool/handles.ms";
 import { BindGroupRecord, ShaderRecord } from "../pool/records.ms";
-import { cachedLimits, deviceFeatures } from "./deviceFacts.ms";
+import { cachedFeatures, cachedLimits } from "./deviceFacts.ms";
 
 // A shader binding lives in the group its kind names, so a bind group entry addresses only the
 // bindings of its own group: group 1 binding 0 is not the uniform block at binding 0.
@@ -215,13 +216,13 @@ export function checkedBindGroupEntry(entry: GPUBindGroupEntry, group: int32, sh
 		const b = bufferRecords.slotIndex(entry.buffer.id);
 		const u = shaderBindingAt(shader, group, entry.binding, BindingKind.Uniform);
 		if (u >= 0) {
-			const usage = (bufferRecords.slots[b].usage & (GPUBufferUsage.UNIFORM as int32)) != 0;
+			const usage = hasFlag(bufferRecords.slots[b].usage, GPUBufferUsage.UNIFORM as int32);
 			checkedUniformEntry(entry, usage, bufferRecords.slots[b].size, shader.bindings[u].size, limits.minUniformBufferOffsetAlignment as int64);
 			return u;
 		}
 		const s = shaderBindingAt(shader, group, entry.binding, BindingKind.StorageBuffer);
 		if (s < 0) { notABinding(group, entry, "buffer"); }
-		const usage = (bufferRecords.slots[b].usage & (GPUBufferUsage.STORAGE as int32)) != 0;
+		const usage = hasFlag(bufferRecords.slots[b].usage, GPUBufferUsage.STORAGE as int32);
 		checkedStorageEntry(entry, usage, bufferRecords.slots[b].size, limits.minStorageBufferOffsetAlignment as int64, limits.maxStorageBufferBindingSize);
 		return s;
 	}
@@ -230,8 +231,8 @@ export function checkedBindGroupEntry(entry: GPUBindGroupEntry, group: int32, sh
 		const t = shaderBindingAt(shader, group, entry.binding, BindingKind.Texture);
 		if (t >= 0) {
 			const sampled = textureRecords.record(viewRecords.slots[v].texture);
-			checkedSampledView(entry.binding, (sampled.usage & (GPUTextureUsage.TEXTURE_BINDING as int32)) != 0);
-			refuse(float32FilterableRefusal(entry.binding, shader.bindings[t].sampleType ?? "", sampled.format, (deviceFeatures.bits & featureBit("float32-filterable")) != 0));
+			checkedSampledView(entry.binding, hasFlag(sampled.usage, GPUTextureUsage.TEXTURE_BINDING as int32));
+			refuse(float32FilterableRefusal(entry.binding, shader.bindings[t].sampleType ?? "", sampled.format, cachedFeatures().has("float32-filterable")));
 			refuse(depthViewRefusal(entry.binding, shader.bindings[t].sampleType ?? "", sampled.format));
 			return t;
 		}
@@ -282,7 +283,7 @@ export function float32FilterableRefusal(
 export function checkedSampledView(binding: int32, textureIsSampled: boolean): void { refuse(sampledViewRefusal(binding, textureIsSampled)); }
 export function checkedStorageView(binding: int32, v: int32, declared: GPUTextureFormat | null): void {
 	const texture = textureRecords.record(viewRecords.slots[v].texture);
-	const storage = (texture.usage & (GPUTextureUsage.STORAGE_BINDING as int32)) != 0;
+	const storage = hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32);
 	refuse(storageViewRefusal(binding, storage, viewRecords.slots[v].mipCount, declared, texture.format));
 }
 

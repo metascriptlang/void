@@ -9,13 +9,13 @@ import {
 	GPURenderPipelineDescriptor,
 	GPUVertexBufferLayout,
 } from "../types/descriptors.ms";
-import { featureBit } from "../types/deviceInfo.ms";
+import { has } from "../types/deviceInfo.ms";
 import { isIntegerFormat, vertexFormatBaseType, vertexFormatSize } from "../types/formats.ms";
 import { refuse } from "../types/stop.ms";
 import { shaderRecords } from "../pool.ms";
 import { record } from "../pool/handles.ms";
 import { ShaderRecord, VertexBufferRecord } from "../pool/records.ms";
-import { deviceFeatures } from "./deviceFacts.ms";
+import { cachedFeatures } from "./deviceFacts.ms";
 
 export function vertexBufferRecordOf(layout: GPUVertexBufferLayout): VertexBufferRecord {
 	let lastStride = 0;
@@ -105,9 +105,9 @@ export function renderPipelineRefusal(descriptor: GPURenderPipelineDescriptor): 
 	}
 	const bias = depthBiasRefusal(descriptor);
 	if (bias != "") { return bias; }
-	const clip = unclippedDepthRefusal(descriptor.primitive, (deviceFeatures.bits & featureBit("depth-clip-control")) != 0);
+	const clip = unclippedDepthRefusal(descriptor.primitive, cachedFeatures().has("depth-clip-control"));
 	if (clip != "") { return clip; }
-	const polygon = polygonModeRefusal(descriptor.primitive, (deviceFeatures.bits & featureBit("polygon-mode-line")) != 0);
+	const polygon = polygonModeRefusal(descriptor.primitive, cachedFeatures().has("polygon-mode-line"));
 	if (polygon != "") { return polygon; }
 	return primitiveRefusal(descriptor.primitive);
 }

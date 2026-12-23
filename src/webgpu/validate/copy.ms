@@ -4,6 +4,7 @@ import {
 	GPUTexelCopyBufferLayout,
 	GPUTexelCopyTextureInfo,
 } from "../types/descriptors.ms";
+import { hasFlag } from "../types/flags.ms";
 import { isCompressedFormat, isDepthFormat } from "../types/formats.ms";
 import { GPUBuffer } from "../types/handles.ms";
 import { refuse, stop } from "../types/stop.ms";
@@ -84,7 +85,7 @@ export function checkedExternalImageCopy(sourceId: int32, sourceWidth: int32, so
 	const call = "copyExternalImageToTexture";
 	checkedCopyTexture(call, destination, false, size);
 	const texture = textureRecords.slots[textureRecords.slotIndex(destination.texture.id)];
-	if ((texture.usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) == 0) { stop(`${call} destination: GPUTexture ${texture.id} was created without RENDER_ATTACHMENT`); }
+	if (!hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { stop(`${call} destination: GPUTexture ${texture.id} was created without RENDER_ATTACHMENT`); }
 	if (texture.volume || texture.cube) { stop(`${call} destination: GPUTexture ${texture.id} is not a 2d texture`); }
 	const format = texture.format;
 	if (format != "rgba8unorm" && format != "rgba8unorm-srgb" && format != "bgra8unorm" && format != "bgra8unorm-srgb") {

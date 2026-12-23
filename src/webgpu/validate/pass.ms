@@ -1,5 +1,6 @@
 import { GPUTextureUsage, GPU_MAX_COLOR_ATTACHMENTS } from "../types/constants.ms";
 import { GPUExtent3D, GPURenderPassDescriptor } from "../types/descriptors.ms";
+import { hasFlag } from "../types/flags.ms";
 import { isDepthFormat, isStencilFormat } from "../types/formats.ms";
 import { refuse } from "../types/stop.ms";
 import { TextureRecord, ViewRecord } from "../pool/records.ms";
@@ -98,8 +99,8 @@ export function attachmentFactsOf(view: ViewRecord, texture: TextureRecord): Att
 		texture: texture.id,
 		depth: isDepthFormat(texture.format),
 		stencil: isStencilFormat(texture.format),
-		renderable: (texture.usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) != 0,
-		transient: (texture.usage & (GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) != 0,
+		renderable: hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32),
+		transient: hasFlag(texture.usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32),
 		single: view.attachable,
 		volume: view.dimension == "3d",
 		baseMip: view.baseMip,

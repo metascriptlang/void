@@ -3,13 +3,13 @@ import {
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
 } from "../types/constants.ms";
-import { featureBit } from "../types/deviceInfo.ms";
+import { has } from "../types/deviceInfo.ms";
 import { labelOf, refuse, stop } from "../types/stop.ms";
 import { bindGroupRecords, bufferRecords, pipelineRecords, shaderRecords } from "../pool.ms";
 import { alive, slotIndex } from "../pool/handles.ms";
 import { PipelineRecord, VertexBufferRecord } from "../pool/records.ms";
 import { ASPECT_ALL, ASPECT_GROUPS, ASPECT_INDEX, ASPECT_VERTEX, boundFacts } from "./bound.ms";
-import { deviceFeatures } from "./deviceFacts.ms";
+import { cachedFeatures } from "./deviceFacts.ms";
 import {
 	dispatchRefusal,
 	drawIndirectRefusal,
@@ -177,7 +177,7 @@ export function checkedDrawCounted(call: string, buffer: uint32, offset: int64, 
 export function checkedDrawIndirect(call: string, buffer: uint32, offset: int64, drawCount: int32): void {
 	checkedDrawCounted(call, buffer, offset, drawCount);
 	refuse(indirectPipelineRefusal(pipelineRecords.slots[pipelineRecords.slotIndex(boundFacts.pipeline)], call));
-	refuse(indirectFeatureRefusal(call, (deviceFeatures.bits & featureBit("indirect-first-instance")) != 0));
+	refuse(indirectFeatureRefusal(call, cachedFeatures().has("indirect-first-instance")));
 }
 
 // `matches` is whether the pipeline's strip index format is the bound index format; none never matches.

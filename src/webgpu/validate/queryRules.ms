@@ -1,5 +1,6 @@
 import { GPUBufferUsage } from "../types/constants.ms";
 import { GPUPassTimestampWrites, GPUQuerySetDescriptor } from "../types/descriptors.ms";
+import { hasFlag } from "../types/flags.ms";
 import { refuse, stop } from "../types/stop.ms";
 import { QuerySetRecord, QueryState } from "../pool/records.ms";
 
@@ -40,7 +41,7 @@ export function timestampScaleOf(periodNs: float32): TimestampScale {
 	if (firstQuery < 0 || queryCount < 0 || firstQuery + queryCount > setCount) {
 		stop(`resolveQuerySet ${firstQuery}+${queryCount} overruns the query set of ${setCount}`);
 	}
-	if ((destinationUsage & (GPUBufferUsage.QUERY_RESOLVE as int32)) == 0) {
+	if (!hasFlag(destinationUsage, GPUBufferUsage.QUERY_RESOLVE as int32)) {
 		stop(`resolveQuerySet: GPUBuffer ${destinationId} was created without QUERY_RESOLVE`);
 	}
 	if (destinationOffset < 0 || destinationOffset % 256 != 0) {
