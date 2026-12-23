@@ -548,7 +548,8 @@ export function resolveLevels(
 	let runs: Vec<LevelRun> = levelRuns(kept, explicit, runOf);
 	joinIsolatedRuns(runs, kept, runOf, classes, matching);
 
-	let resolved: Vec<int32> = [...explicit];
+	let resolved: Vec<int32> = new Array(0);
+	for (let i = 0; i < count; i++) { resolved.push(explicit[i]); }
 	for (let r = 0; r < (runs.length as int32); r++) {
 		if (runs[r].follows) { continue; }
 		const positions: Vec<int32> = sequenceFrom(r, runs, kept);
