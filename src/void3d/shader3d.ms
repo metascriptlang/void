@@ -2566,25 +2566,6 @@ export function pbrDirectSpecular(
 	return (diffuse + specular) * radiance * reach;
 }
 
-// h3d.shader.pbr.Indirect's diffuse half with a flat ambient as the irradiance (Lighting.hx:78-99,
-// drawIndirectDiffuse): the specular half needs an environment map, which void3d has none of.
-export function pbrAmbient(
-	albedo: Vec3f,
-	metalness: float32,
-	dielectric: Vec3f,
-	roughness: float32,
-	normal: Vec3f,
-	view: Vec3f,
-	ambient: Vec3f,
-	occlusion: float32,
-): Vec3f {
-	const nv = max(dot(normalize(normal), normalize(view)), 0.0);
-	const f0 = mix(dielectric, albedo, metalness);
-	const fresnel =
-		f0 + (max(vec3f(1.0 - roughness), f0) - f0) * exp2((-5.55473 * nv - 6.98316) * nv);
-	return ambient * albedo * (1.0 - metalness) * (1.0 - fresnel) * occlusion;
-}
-
 // Bevy pbr_lighting.wesl:527-538, the analytic split sum standing in for Heaps' irrLut: the
 // scale and bias of F0 in the specular response.
 export function splitSum(roughness: float32, nv: float32): Vec2f {
@@ -2602,9 +2583,44 @@ function envTurned(d: Vec3f, turn: Vec4f): Vec3f {
 	return vec3f(d.x * turn.z - d.z * turn.w, d.y, d.x * turn.w + d.z * turn.z);
 }
 
-// h3d.shader.pbr.Indirect without the sky and emissive terms (Lighting.hx:85-99): the baked
-// irradiance and the specular cube at roughness * irrSpecularLevels, both turned, times irrPower
-// and the occlusion. envParams holds irrPower, irrSpecularLevels and the turn's cosine and sine.
+// h3d.shader.pbr.Indirect without the sky and emissive terms (Lighting.hx:85-99): `irradiance`
+// falls about the normal, `radiance` comes along the reflection.
+export function pbrIndirectLight(
+	albedo: Vec3f,
+	metalness: float32,
+	dielectric: Vec3f,
+	roughness: float32,
+	nv: float32,
+	irradiance: Vec3f,
+	radiance: Vec3f,
+): Vec3f {
+	const f0 = mix(dielectric, albedo, metalness);
+	const fresnel =
+		f0 + (max(vec3f(1.0 - roughness), f0) - f0) * exp2((-5.55473 * nv - 6.98316) * nv);
+	const lut = splitSum(roughness, nv);
+	return irradiance * albedo * (1.0 - metalness) * (1.0 - fresnel) +
+		radiance * (fresnel * lut.x + lut.y);
+}
+
+// The flat ambient as an environment of one colour, so a metal reflects it.
+export function pbrAmbient(
+	albedo: Vec3f,
+	metalness: float32,
+	dielectric: Vec3f,
+	roughness: float32,
+	normal: Vec3f,
+	view: Vec3f,
+	ambient: Vec3f,
+	occlusion: float32,
+): Vec3f {
+	const nv = max(dot(normalize(normal), normalize(view)), 0.0);
+	return pbrIndirectLight(albedo, metalness, dielectric, roughness, nv, ambient, ambient) *
+		occlusion;
+}
+
+// pbrIndirectLight under an environment: the baked irradiance and the specular cube at
+// roughness * irrSpecularLevels, both turned, times irrPower and the occlusion. envParams holds
+// irrPower, irrSpecularLevels and the turn's cosine and sine.
 export function pbrEnvironmentLight(
 	albedo: Vec3f,
 	metalness: float32,
@@ -2618,16 +2634,11 @@ export function pbrEnvironmentLight(
 	const n = normalize(normal);
 	const v = normalize(view);
 	const nv = max(dot(n, v), 0.0);
-	const f0 = mix(dielectric, albedo, metalness);
-	const fresnel =
-		f0 + (max(vec3f(1.0 - roughness), f0) - f0) * exp2((-5.55473 * nv - 6.98316) * nv);
 	const turn = b.frameParams.envParams;
 	const irradiance = textureSampleLevel(b.envDiffuse, b.envSampler, envTurned(n, turn), 0.0).rgb;
 	const radiance = textureSampleLevel(b.envSpecular, b.envSampler,
 		envTurned(reflect(-v, n), turn), roughness * turn.y).rgb;
-	const lut = splitSum(roughness, nv);
-	const specular = radiance * (fresnel * lut.x + lut.y);
-	return (irradiance * albedo * (1.0 - metalness) * (1.0 - fresnel) + specular) *
+	return pbrIndirectLight(albedo, metalness, dielectric, roughness, nv, irradiance, radiance) *
 		(turn.x * occlusion);
 }
 

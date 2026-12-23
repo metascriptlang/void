@@ -9,6 +9,7 @@ import {
 	LitBindings, LitKey, LitShaded, LitTexturedFragmentInput, emissive, linearToSrgb,
 	litTexturedFs, parallaxUv, parallaxLayers, parallaxStepsOf, srgbToLinear,
 } from "../void3d/shader3d";
+import { splitSumAnalytic } from "../void3d/pbrEnvironment";
 import { PbrDirectInput, PbrSurface, pbrDefaultDielectricF0 } from "../void3d/pbrResponse";
 import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
@@ -111,7 +112,10 @@ function ambientChannel(
 	const f0: float64 = (0.04 * (1.0 - metalness) + albedo * metalness) as float64;
 	const gloss: float64 = (1.0 - roughness) as float64;
 	const fresnel: float64 = f0 + (Math.max(gloss, f0) - f0) * weight;
-	return (sky * albedo * (1.0 - metalness) * (1.0 - fresnel) * occlusion) as float32;
+	const response = splitSumAnalytic(roughness, nv as float32);
+	if (!response.ok) { unreachable; }
+	const reflected: float64 = fresnel * response.value.scale + response.value.bias;
+	return (sky * (albedo * (1.0 - metalness) * (1.0 - fresnel) + reflected) * occlusion) as float32;
 }
 
 function expectedColor(metalness: float32, roughness: float32, occlusion: float32): Vec3f {

@@ -43,6 +43,7 @@ import {
 	litVs,
 	dielectricF0,
 	pbrDirect,
+	pbrAmbient,
 	pbrEnvironmentLight,
 	splitSum,
 	srgbToLinear,
@@ -232,7 +233,10 @@ function ambientChannel(
 	const f0: float64 = (dielectric * (1.0 - metalness) + albedo * metalness) as float64;
 	const gloss: float64 = (1.0 - roughness) as float64;
 	const fresnel: float64 = f0 + (Math.max(gloss, f0) - f0) * weight;
-	return (sky * albedo * (1.0 - metalness) * (1.0 - fresnel) * occlusion) as float32;
+	const response = splitSumAnalytic(roughness, nv as float32);
+	if (!response.ok) { unreachable; }
+	const reflected: float64 = fresnel * response.value.scale + response.value.bias;
+	return (sky * (albedo * (1.0 - metalness) * (1.0 - fresnel) + reflected) * occlusion) as float32;
 }
 
 function litColor(
@@ -580,7 +584,22 @@ test "the environment turns about the up axis, +X reading +Z a quarter turn on" 
 	assert near(up.x / still.x, 3.0);
 }
 
-test "a pbr key with no environment is lit by the flat ambient, as before" {
-	const b = bindingsAt(CAMERA, 0.3, 0.5, 1.0, 1.0);
-	assert b.frameParams.envParams.x == 0.0;
+test "the flat ambient lights a surface as an environment of that one colour does, a metal too" {
+	assert bindingsAt(CAMERA, 0.3, 0.5, 1.0, 1.0).frameParams.envParams.x == 0.0;
+	const sky = vec3f(0.3, 0.4, 0.5);
+	const albedo = vec3f(0.8, 0.5, 0.2);
+	const normal = vec3f(0.0, 0.0, 1.0);
+	const view = vec3f(0.3, 0.1, 0.9);
+	const around = environmentAt(constantCube(sky), constantCube(sky), 1.0, 9.0, 0.7);
+	const metals: float32[] = [0.0, 0.4, 1.0];
+	const roughs: float32[] = [0.089, 0.5, 1.0];
+	for (const metalness of metals) {
+		for (const roughness of roughs) {
+			const flat = pbrAmbient(albedo, metalness, F0, roughness, normal, view, sky, 0.75);
+			const baked = pbrEnvironmentLight(albedo, metalness, F0, roughness, normal, view, 0.75,
+				around);
+			assert near(flat.x, baked.x) && near(flat.y, baked.y) && near(flat.z, baked.z);
+			assert flat.x > 0.1;
+		}
+	}
 }
