@@ -346,6 +346,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		tolerance = allowed.near;
 		let matched = 0;
 		let strays = 0;
+		let strayed: Vec<uint32> = [];
 		// A frame index is a ceiling, so two targets an ulp apart at a boundary show adjacent frames.
 		let slips = 0;
 		for (let k = 0; k < alive; k++) {
@@ -384,7 +385,10 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 					compare(row(c), wanted(c));
 				}
 			}
-			if (!allNear) { strays++; }
+			if (!allNear) {
+				strays++;
+				strayed.push(seeds[slot]);
+			}
 		}
 		console.log(`particlePairs ${what}: T0 ${cpu.count} GPU ${alive} matched ${matched}, strays ${strays}, frame slips ${slips}, p50 ${percentile(0.5)} p99 ${percentile(0.99)} worst ${worst}`);
 		const lost = (allowed.strays * (cpu.count as float32)) as int32 + 1;
@@ -395,7 +399,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		tolerance = 0.001;
 		dropped(drawn);
 		dropped(pictured);
-		if (held != "") { console.log(`particlePairs: ${what} broke ${held}`); }
+		if (held != "") { console.log(`particlePairs: ${what} broke ${held}, seeds apart ${strayed.join(" ")}`); }
 		return held;
 	}
 
