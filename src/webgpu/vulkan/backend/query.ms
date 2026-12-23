@@ -10,10 +10,14 @@ import {
 	stop,
 } from "../../types.ms";
 import { put, slotOf, vacate } from "../../pool.ms";
-import { natives, ran } from "./device";
+import { natives, ran, retireQueryPool } from "./device";
 
 let queryPools: Vec<uint64> = [0];
-let passEnd: GPUPassTimestampWrites = { querySet: { id: 0 }, beginningOfPassWriteIndex: -1, endOfPassWriteIndex: -1 };
+let passEnd: GPUPassTimestampWrites = {
+	querySet: { id: 0 },
+	beginningOfPassWriteIndex: -1,
+	endOfPassWriteIndex: -1,
+};
 
 export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): void {
 	const kind: string = descriptor.type ?? "";
@@ -24,36 +28,53 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 }
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
-	resources.retire(natives, resources.RetiredKind.QueryPool, queryPools[slotOf(querySet.id)], resources.NO_ALLOCATION);
+	retireQueryPool(queryPools[slotOf(querySet.id)]);
 	vacate(queryPools, querySet.id);
 }
 
 export function retireQuerySets(): void {
 	for (const pool of queryPools) {
-		if (pool != 0) { resources.retire(natives, resources.RetiredKind.QueryPool, pool, resources.NO_ALLOCATION); }
+		if (pool != 0) { retireQueryPool(pool); }
 	}
 	queryPools = [0];
 }
 
-export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
-	ran("resolveQuerySet", resources.copyQueryResults(natives, queryPools[slotOf(querySet.id)], firstQuery, queryCount, destination, destinationOffset));
+export function resolveQuerySet(
+	querySet: GPUQuerySet,
+	firstQuery: int32,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
+	ran(
+		"resolveQuerySet",
+		resources.copyQueryResults(
+			natives,
+			queryPools[slotOf(querySet.id)],
+			firstQuery,
+			queryCount,
+			destination,
+			destinationOffset,
+		),
+	);
 }
 
 export function timestampPeriod(): float32 {
 	return vulkanTimestampPeriod();
 }
 
+function timestamp(querySet: GPUQuerySet, index: int32, atEnd: uint32): void {
+	if (querySet.id == 0 || index < 0) { return; }
+	commanded(vulkanCmdTimestamp(queryPools[slotOf(querySet.id)], index as uint32, atEnd));
+}
+
 export function beginTimestamps(writes: GPUPassTimestampWrites): void {
-	if (writes.querySet.id != 0 && writes.beginningOfPassWriteIndex >= 0) {
-		commanded(vulkanCmdTimestamp(queryPools[slotOf(writes.querySet.id)], writes.beginningOfPassWriteIndex as uint32, 0));
-	}
+	timestamp(writes.querySet, writes.beginningOfPassWriteIndex, 0);
 	passEnd = writes;
 }
 
 export function endTimestamps(): void {
-	if (passEnd.querySet.id != 0 && passEnd.endOfPassWriteIndex >= 0) {
-		commanded(vulkanCmdTimestamp(queryPools[slotOf(passEnd.querySet.id)], passEnd.endOfPassWriteIndex as uint32, 1));
-	}
+	timestamp(passEnd.querySet, passEnd.endOfPassWriteIndex, 1);
 	passEnd.querySet = { id: 0 };
 }
 

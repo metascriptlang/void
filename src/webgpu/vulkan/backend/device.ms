@@ -10,7 +10,10 @@ export let renderPasses: pass.RenderPassCache = pass.newRenderPassCache();
 
 @noinline export function stopOnResource(call: string, error: ResourceError): never {
 	match (error) {
-		ResourceError.DeviceLost => stop(`vulkan: ${call} lost the device; recovering it needs the Vulkan window host, not built yet`),
+		ResourceError.DeviceLost => stop(
+			`vulkan: ${call} lost the device; recovering it needs the Vulkan window host, not ` +
+				"built yet",
+		),
 		ResourceError.OutOfMemory => stop(`vulkan: ${call} ran out of device memory`),
 	};
 }
@@ -27,8 +30,12 @@ export function openStores(): void {
 
 export function closePrograms(): void { pipelines.closePipelines(programs); }
 
+export function retireQueryPool(native: uint64): void {
+	resources.retire(natives, resources.RetiredKind.QueryPool, native, resources.NO_ALLOCATION);
+}
+
 export function closeStores(): void {
-	if (renderPasses.work != 0) { resources.retire(natives, resources.RetiredKind.QueryPool, renderPasses.work, resources.NO_ALLOCATION); }
+	if (renderPasses.work != 0) { retireQueryPool(renderPasses.work); }
 	const closed = resources.closeResources(natives);
 	pass.closeRenderPasses(renderPasses);
 	renderPasses = pass.newRenderPassCache();
