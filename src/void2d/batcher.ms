@@ -1321,12 +1321,12 @@ function drawSpriteRun(
 	const program: int32 = commandProgram(PROGRAM_SPRITE, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
-		unitQuad, srcSprite, 0, srcSpriteBase + field(cmd, CMD_INSTANCE_OFFSET) * SPRITE_STRIDE,
+		unitQuad, srcSprite, 0, srcSpriteBase,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices, cmd, program, blocks,
 	);
 	applySpriteState(cmd, view, fbW, fbH, scopes, scopeCount);
 	applyShaderBlock(cmd, program, blocks);
-	doorDraw(0, 6, count);
+	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET));
 	drawCallCount++;
 	when (voidProfiler) {
 		frameSpriteInstances += count;
@@ -1354,8 +1354,8 @@ function drawSpriteGroup(
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	while ((bindWords.length as int32) < DOOR_BINDING_LENGTH) { bindWords.push(0); }
 	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
-	bindOffsets[0] = srcSlotBase + offset * 4;
-	bindOffsets[1] = srcSpriteBase + offset * SPRITE_STRIDE;
+	bindOffsets[0] = srcSlotBase;
+	bindOffsets[1] = srcSpriteBase;
 	bindWords[0] = srcSlot;
 	bindWords[1] = srcSprite;
 	const n: int32 = plan.tableCount[at];
@@ -1368,7 +1368,7 @@ function drawSpriteGroup(
 	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
 	applySpriteState(cmd, plan.views[table], fbW, fbH, scopes, scopeCount);
 	applyShaderBlock(cmd, program, blocks);
-	doorDraw(0, 6, count);
+	doorDraw(0, 6, count, offset);
 	drawCallCount++;
 	when (voidProfiler) {
 		frameSpriteInstances += count;
@@ -1420,7 +1420,7 @@ function drawUiRun(
 	const program: int32 = commandProgram(PROGRAM_UI, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
-		unitQuad, srcUi, 0, srcUiBase + field(cmd, CMD_INSTANCE_OFFSET) * UI_STRIDE,
+		unitQuad, srcUi, 0, srcUiBase,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], unitQuadIndices, cmd, program, blocks,
 	);
 	if (!scissorApplied) {
@@ -1462,7 +1462,7 @@ function drawUiRun(
 		fxValid = true;
 	}
 	applyShaderBlock(cmd, program, blocks);
-	doorDraw(0, 6, count);
+	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET));
 	drawCallCount++;
 	when (voidProfiler) {
 		frameUiInstances += count;
@@ -1504,7 +1504,7 @@ function drawVertexRun(
 	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, rt, blend));
 	applyBindings(
-		srcVertex, 0, srcVertexBase + field(cmd, CMD_VERTEX_OFFSET) * VERTEX_FLOATS * 4, 0,
+		srcVertex, 0, srcVertexBase, 0,
 		VIEW_SLOT, view, SAMPLER_SLOT, samplers[samplerOf(cmd)], 0, cmd, program, blocks,
 	);
 	if (!scissorApplied) {
@@ -1574,7 +1574,7 @@ function drawVertexRun(
 	}
 	applyShaderBlock(cmd, program, blocks);
 
-	doorDraw(0, count, 1);
+	doorDraw(field(cmd, CMD_VERTEX_OFFSET), count, 1);
 	drawCallCount++;
 	when (voidProfiler) {
 		coverVertexRun(cmd, count, blend, view, fbW, fbH, scopes, scopeCount, cpuVertices);

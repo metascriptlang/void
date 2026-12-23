@@ -2278,15 +2278,15 @@ function requireAppliedBlocks(): void {
 	}
 }
 
-export function doorDraw(base: int32, count: int32, instances: int32): void {
+export function doorDraw(base: int32, count: int32, instances: int32, firstInstance: int32 = 0): void {
 	stopInComputePass("draw");
 	if (screenDropped) { return; }
 	frameStats[DOOR_STAT_DRAWS]++;
 	if (current >= 0) { requireAppliedBlocks(); }
 	if (current >= 0 && pipelines[current].indexed) {
-		pass.drawIndexed(count, instances, base, 0, 0);
+		pass.drawIndexed(count, instances, base, 0, firstInstance);
 	} else {
-		pass.draw(count, instances, base, 0);
+		pass.draw(count, instances, base, firstInstance);
 	}
 }
 
