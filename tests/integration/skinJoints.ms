@@ -45,10 +45,11 @@ const SIDE: int32 = 3;
 const HALF: float32 = 0.5;
 const EYE: Vec3 = { x: 0.0, y: 5.0, z: 5.0 };
 const CUBES: int32 = SIDE * SIDE;
+const MOVED_STAGE: int32 = 1;
 const MORPH_STAGE: int32 = 3;
 const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
-// 1 moves a joint of a skinned cube, 2 leaves the morphs half way.
+// 1 leaves the moved joint where frame 1 put it, 2 leaves the morphs half way.
 const control: int32 = voidCaptureEnvInt("VOID_SKIN_JOINTS_CONTROL", 0);
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH * 2,
@@ -232,7 +233,8 @@ function frame(): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("the framebuffer size changed"); }
 	const skins: boolean = stage == 1 || stage == 2;
 	const morphing: boolean = stage == MORPH_STAGE;
-	if (control == 1 && stage == 1) { setLocal(scene, joints[4], placedAt(4, 0.7)); }
+	if (stage == MOVED_STAGE) { setLocal(scene, joints[4], placedAt(4, 0.7)); }
+	if (stage == MOVED_STAGE + 1 && control != 1) { setLocal(scene, joints[4], placedAt(4, 0.0)); }
 	if (morphing && control != 2) {
 		for (const morph of morphs) { if (!setMorphWeights(morph, [1.0]).ok) { fail("a morph refused its weight"); } }
 	}
@@ -258,7 +260,11 @@ function frame(): void {
 		if (stage == 0 && voidCaptureUniform(0) != 0) { fail("the rigid frame drew nothing"); }
 		if (stage > 0) {
 			const differ: int32 = voidCaptureSlotsDiffer();
-			if (differ != 0) { fail(`${differ} pixels differ from the rigid frame 0`); }
+			if (stage == MOVED_STAGE) {
+				if (differ == 0) { fail("one moved joint left the picture as it was"); }
+			} else if (differ != 0) {
+				fail(`${differ} pixels differ from the rigid frame 0`);
+			}
 		}
 	}
 	if (stage == 0) { rigidDraws = draws; }
