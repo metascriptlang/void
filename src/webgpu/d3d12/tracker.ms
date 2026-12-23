@@ -2,10 +2,18 @@ import { dx12BarrierFlush, dx12BarrierTransition } from "./d3d12.h";
 import { stop } from "../types.ms";
 
 export const STATE_COMMON: uint32 = 0;
+export const STATE_PRESENT: uint32 = 0;
+export const STATE_VERTEX_AND_CONSTANT_BUFFER: uint32 = 0x1;
+export const STATE_INDEX_BUFFER: uint32 = 0x2;
+export const STATE_RENDER_TARGET: uint32 = 0x4;
 export const STATE_UNORDERED_ACCESS: uint32 = 0x8;
+export const STATE_DEPTH_WRITE: uint32 = 0x10;
+export const STATE_INDIRECT_ARGUMENT: uint32 = 0x200;
 export const STATE_COPY_DEST: uint32 = 0x400;
 export const STATE_COPY_SOURCE: uint32 = 0x800;
 export const STATE_GENERIC_READ: uint32 = 0xac3;
+export const STATE_RESOLVE_DEST: uint32 = 0x1000;
+export const STATE_RESOLVE_SOURCE: uint32 = 0x2000;
 const STATE_ALL_SHADER_RESOURCE: uint32 = 0xc0;
 const TEXTURE_PROMOTABLE_READS: uint32 = STATE_COPY_SOURCE | STATE_ALL_SHADER_RESOURCE;
 const ALL_SUBRESOURCES: uint32 = 0xffffffff;
