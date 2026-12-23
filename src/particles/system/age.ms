@@ -1,10 +1,11 @@
 import { RingBufferMode, MainModule } from "../asset";
 import { BATCH } from "../curve";
+import { batchSize, readColumn } from "../columnBatch";
 import { AGE, LIFETIME, PENDING, PARTICLE_COLUMNS } from "../columns";
-import { TrailRings } from "../trailRing";
+import { moveSlot } from "../trailRing";
 import { ParticleSystem, put, get } from "./state";
 import { fract } from "./values";
-import { KEPT_COLUMNS, batchSize } from "./batch";
+import { KEPT_COLUMNS } from "./kept";
 import { endTrail } from "./trails";
 
 // A step takes the dead out by looking over this many ages at once.
@@ -19,16 +20,15 @@ export function ageParticles(ref sys: ParticleSystem, h: float32): int32 {
 	let pending: float32[BATCH] = [0.0];
 	for (let at = 0; at < live; at += BATCH) {
 		const m: int32 = batchSize(live, at);
-		{
-			const from = sys.data[PENDING * stride + at..PENDING * stride + at + m];
-			for (let k = 0; k < m; k++) { pending[k] = from[k]; }
-		}
+		readColumn(sys.data, stride, PENDING, at, m, pending);
 		let age = sys.data[AGE * stride + at..AGE * stride + at + m];
 		for (let k = 0; k < m; k++) { age[k] = age[k] + (pending[k] >= 0.0 ? pending[k] : h); }
 	}
 	const ring: RingBufferMode = sys.asset.main.ringBufferMode;
 	if (ring != RingBufferMode.Disabled) {
-		for (let i = 0; i < live; i++) { put(sys, AGE, i, ringAge(sys, get(sys, AGE, i), get(sys, LIFETIME, i))); }
+		for (let i = 0; i < live; i++) {
+			put(sys, AGE, i, ringAge(sys, get(sys, AGE, i), get(sys, LIFETIME, i)));
+		}
 	}
 	if (sys.wantDeath || sys.asset.trigger.enabled) { return live; }
 	let i: int32 = 0;
@@ -44,7 +44,7 @@ export function ageParticles(ref sys: ParticleSystem, h: float32): int32 {
 		if (!(age > get(sys, LIFETIME, i))) { i = i + 1; continue; }
 		endTrail(sys, i, age);
 		live = live - 1;
-		moveSlot(sys, live, i);
+		refillSlot(sys, live, i);
 	}
 	return live;
 }
@@ -52,14 +52,17 @@ export function ageParticles(ref sys: ParticleSystem, h: float32): int32 {
 // Where a ring buffer holds the age of a particle past its end.
 function ringAge(sys: ParticleSystem, age: float32, lifetime: float32): float32 {
 	const main: Borrow<MainModule> = sys.asset.main;
-	if (main.ringBufferMode == RingBufferMode.PauseUntilReplaced) { return age >= lifetime ? lifetime * 0.99999 : age; }
+	if (main.ringBufferMode == RingBufferMode.PauseUntilReplaced) {
+		return age >= lifetime ? lifetime * 0.99999 : age;
+	}
 	if (!(age >= lifetime * main.ringBufferLoopRange.max)) { return age; }
 	const lo: float32 = lifetime * main.ringBufferLoopRange.min;
 	const span: float32 = lifetime * main.ringBufferLoopRange.max - lo;
 	return span > 0.0 ? lo + fract((age - lo) / span) * span : lo;
 }
 
-export function moveSlot(ref sys: ParticleSystem, from: int32, to: int32): void {
+// Gives the slot `to` the particle at `from`.
+export function refillSlot(ref sys: ParticleSystem, from: int32, to: int32): void {
 	const stride: int32 = sys.stride;
 	let column = sys.data[0..PARTICLE_COLUMNS * stride];
 	let base: int32 = 0;

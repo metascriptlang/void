@@ -8,6 +8,7 @@ import {
 import { sheetRows } from "../simTables";
 import { BATCH, ColorBatch, ParticleColor, CurveMode, evaluateBatch, unitDraw } from "../curve";
 import { CompiledCurves } from "../compiled";
+import { batchSize } from "../columnBatch";
 import { Vec3f, Vec4f, vec3f, vec4f } from "../../shader/std";
 import {
 	MOVE_X, MOVE_Y, MOVE_Z, AGE, LIFETIME, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, SIZE_X, SIZE_Y,
@@ -17,7 +18,7 @@ import {
 import { ParticleSystem, put } from "./state";
 import { DRAW_CUSTOM } from "./draws";
 import { saturate, within } from "./values";
-import { KEPT_SPIN, KEPT_SIZE, KEPT_LIFE, batchSize } from "./batch";
+import { KEPT_SPIN, KEPT_SIZE, KEPT_LIFE } from "./kept";
 
 // The angles, size, colour, sheet frame and custom data of every live particle at its age and speed.
 export function writeLooks(ref sys: ParticleSystem, h: float32): void {

@@ -14,7 +14,8 @@ const LANES: int32 = 32;
 // noiseField of `m` particles, the same to the bit: the three sheets read one cell at one place, so its
 // corners' weights and offsets serve them all.
 export function noiseFields(
-	px: float32[BATCH], py: float32[BATCH], pz: float32[BATCH], m: int32, octaves: Vec4f, quality: float32, drift: NoiseDrift,
+	px: Borrow<float32[BATCH]>, py: Borrow<float32[BATCH]>, pz: Borrow<float32[BATCH]>, m: int32,
+	octaves: Vec4f, quality: float32, drift: NoiseDrift,
 	ref outX: float32[BATCH], ref outY: float32[BATCH], ref outZ: float32[BATCH],
 ): void {
 	const sheets: int32 = quality == 0.0 ? 1 : (quality == 1.0 ? 2 : 3);
@@ -135,7 +136,8 @@ export function noiseFields(
 // share are walked once for all of them, so the hash and the sums vectorize over the particles. One
 // whose samples lie in two cells takes noiseDirection. A pair of halves holds each corner's two sides.
 export function noiseDirections(
-	px: float32[BATCH], py: float32[BATCH], pz: float32[BATCH], m: int32, strength: float32, scale: float32, drift: NoiseDrift,
+	px: Borrow<float32[BATCH]>, py: Borrow<float32[BATCH]>, pz: Borrow<float32[BATCH]>, m: int32,
+	strength: float32, scale: float32, drift: NoiseDrift,
 	ref outX: float32[BATCH], ref outY: float32[BATCH], ref outZ: float32[BATCH],
 ): void {
 	const excess: float32 = strength > 1.0 ? strength - 1.0 : 0.0;

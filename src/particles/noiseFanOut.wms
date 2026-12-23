@@ -4,6 +4,8 @@ import { NoiseRead } from "./noiseRange";
 
 export const NOISE_RANGE: int32 = 1024;
 
-export function noiseRanges(columns: Readonly<Vec<float32>>, stride: int32, count: int32, read: NoiseRead): Vec<float32>[] {
+export function noiseRanges(
+	columns: Borrow<Vec<float32>>, stride: int32, count: int32, read: NoiseRead,
+): Vec<float32>[] {
 	return [];
 }
