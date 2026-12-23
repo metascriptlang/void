@@ -45,35 +45,43 @@ export function kbSwapArray32Context(
 	return ok;
 }
 
-export function kbAlreadyVisited(c: KbSwapContext, pointer: int64): boolean {
-	let result = pointer == 0 || c.error;
-	if (!result) {
-		const pointer32 = pointer & 0xFFFFFFFF;
-		let index: int64 = 0;
-		if (c.pointerCount != 0) {
-			let pointerCount = c.pointerCount;
-			while (pointerCount > 1) {
-				const halfCount = pointerCount / 2;
-				index =
-					(c.pointers[index + halfCount - 1] as int64) < pointer32
-						? index + halfCount
-						: index;
-				pointerCount -= halfCount;
-			}
-			result = pointer32 == (c.pointers[index] as int64);
-		}
-		if (!result && c.pointerCount < c.pointerCapacity) {
-			while (
-				index < c.pointerCount && (c.pointers[index] as int64) < pointer32
-			) {
-				index++;
-			}
-			for (let grow = c.pointerCount; grow > index; grow--) {
-				c.pointers[grow] = c.pointers[grow - 1];
-			}
-			c.pointers[index] = pointer32 as uint32;
-			c.pointerCount += 1;
+// A count at `at` and the u16s after it. Callers read the count again from the table, because what
+// they swap next may overlap it in a broken font.
+export function kbSwapCountedArray16(m: Span<uint8>, c: KbSwapContext, at: int64): void {
+	m.kbSwapU16At(at);
+	kbSwapArray16Context(m, c, at + 2, m.kbUn16(at));
+}
+
+function lowerBound(c: KbSwapContext, pointer: int64): int64 {
+	let index: int64 = 0;
+	let count = c.pointerCount;
+	while (count > 0) {
+		const half = count / 2;
+		if ((c.pointers[index + half] as int64) < pointer) {
+			index += half + 1;
+			count -= half + 1;
+		} else {
+			count = half;
 		}
 	}
-	return result;
+	return index;
+}
+
+export function kbAlreadyVisited(c: KbSwapContext, pointer: int64): boolean {
+	if (pointer == 0 || c.error) {
+		return true;
+	}
+	const pointer32 = pointer & 0xFFFFFFFF;
+	const index = lowerBound(c, pointer32);
+	if (index < c.pointerCount && (c.pointers[index] as int64) == pointer32) {
+		return true;
+	}
+	if (c.pointerCount < c.pointerCapacity) {
+		for (let grow = c.pointerCount; grow > index; grow--) {
+			c.pointers[grow] = c.pointers[grow - 1];
+		}
+		c.pointers[index] = pointer32 as uint32;
+		c.pointerCount += 1;
+	}
+	return false;
 }
