@@ -2207,7 +2207,7 @@ function describeAttributes(shader: int32, descriptor: GPURenderPipelineDescript
 }
 
 function describeBlend(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
-	let first = -1;
+	let first: int32 | null = null;
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		const format = descriptor.fragment.targets[i].format;
 		if (format == null) { continue; }
@@ -2228,8 +2228,16 @@ function describeBlend(descriptor: GPURenderPipelineDescriptor, ref slot: Pipeli
 			destinationAlpha: destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor"),
 			operationAlpha: blendOperation(alpha.operation ?? "", "blend.alpha.operation"),
 		};
-		checkTargetsAlike(slot, i, first);
-		if (first == -1) { first = i; }
+		if (first === null) {
+			first = i;
+		} else {
+			checkTargetsAlike(
+				i,
+				first,
+				slot.writeMasks[i] == slot.writeMasks[first],
+				sameBlend(slot.blends[i], slot.blends[first]),
+			);
+		}
 	}
 }
 
@@ -2879,12 +2887,12 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	@inline function setSamplerBorderColor(native: uint32): void {}
 
-	function checkTargetsAlike(ref slot: PipelineSlot, i: int32, first: int32): void {
-		if (first != -1 && slot.writeMasks[i] != slot.writeMasks[first]) {
-			stop(`fragment.targets[${i}].writeMask differs from target ${first}; GLES3 masks every target alike`);
+	function checkTargetsAlike(target: int32, first: int32, sameMask: boolean, sameBlending: boolean): void {
+		if (!sameMask) {
+			stop(`fragment.targets[${target}].writeMask differs from target ${first}; GLES3 masks every target alike`);
 		}
-		if (first != -1 && !sameBlend(slot.blends[i], slot.blends[first])) {
-			stop(`fragment.targets[${i}].blend differs from target ${first}; GLES3 blends every target alike`);
+		if (!sameBlending) {
+			stop(`fragment.targets[${target}].blend differs from target ${first}; GLES3 blends every target alike`);
 		}
 	}
 
@@ -2996,7 +3004,7 @@ when (webgl2 || android || (linux && voidGles3)) {
 
 	function setSamplerBorderColor(native: uint32): void { oglSamplerBorderColor(native, 0, 0, 0, 1); }
 
-	@inline function checkTargetsAlike(ref slot: PipelineSlot, i: int32, first: int32): void {}
+	@inline function checkTargetsAlike(target: int32, first: int32, sameMask: boolean, sameBlending: boolean): void {}
 
 	@inline function checkDepthReadback(info: FormatInfo): void {}
 
