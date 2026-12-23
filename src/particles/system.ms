@@ -2388,7 +2388,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		gpuSimOrders[sys.gpuSim] = order;
 	}
 } else when (webgl2 && !js) {
-	import { FeedbackSim, destroy, stepped, writeInstances } from "./feedbackSim";
+	import { FeedbackSim, destroy, slots, stepped, writeInstances } from "./feedbackSim";
 	import { visualRows } from "./visual";
 	import { contextGeneration } from "../gpu/door";
 
@@ -2453,6 +2453,8 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		one.sim = sim;
 		held[sys.gpuSim] = one;
 	}
+
+	export function capturedSlots(sys: ParticleSystem): Vec<float32> { return held[sys.gpuSim].sim.slots(); }
 
 	// Fills the instances of a stream of ParticleVisual, the sheet's frames laid over `tile`, or of Particle.
 	export function writeCaptured(

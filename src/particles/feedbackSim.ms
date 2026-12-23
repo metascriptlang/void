@@ -4,7 +4,7 @@
 when (webgl2 && !js) {
 	import {
 		CaptureProgram, PointBuffer, beginCaptures, capture, captureBlock, captureProgram, capturedName, destroy,
-		dropRowTexture, endCaptures, pointBuffer, rowTexture,
+		dropRowTexture, endCaptures, pointBuffer, readPoints, rowTexture,
 	} from "../webgpu/gl/feedback.ms";
 	import { POINT_VARYINGS, SLOT_VARYINGS, VISUAL_VARYINGS, bornStage, pointStage, stepStage, visualStage } from "./gpuFeedback";
 	import { SPAWN_TABLE_RUNS, spawnTable } from "./spawnRun";
@@ -99,6 +99,11 @@ when (webgl2 && !js) {
 		const stale = sim.now;
 		sim.now = sim.next;
 		sim.next = stale;
+	}
+
+	// Every slot's floats as SlotOutput captures them, read back for a check.
+	export function slots(this sim: FeedbackSim): Vec<float32> {
+		return readPoints(sim.now, sim.capacity * SLOT_VEC4S * 4);
 	}
 
 	// Writes every slot into the instances of a stream (makeGpuStreamBuffer) of ParticleVisual, or of Particle.

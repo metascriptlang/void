@@ -6,7 +6,7 @@ when (webgl2 && !js) {
 	import {
 		oglActiveTexture, oglBindBuffer, oglBindTexture, oglBindVertexArray, oglBufferData, oglCapturePoints, oglCompileShader,
 		oglCreateBuffer, oglCreateTexture, oglCreateVertexArray, oglDeleteBuffer, oglDeleteTexture, oglDeleteVertexArray,
-		oglEnableVertexAttribArray, oglLinkFeedbackProgram, oglLog, oglTexParameteri, oglTexStorage, oglTexSubImage,
+		oglEnableVertexAttribArray, oglGetBufferDataUncached, oglLinkFeedbackProgram, oglLog, oglTexParameteri, oglTexStorage, oglTexSubImage,
 		oglUniform1i, oglUniform4fv, oglUniformLocation, oglUseProgram, oglVertexAttribPointer,
 	} from "./gl.h";
 	import { bufferNameOf, restoreAfterCapture } from "./backend.ms";
@@ -108,6 +108,14 @@ when (webgl2 && !js) {
 	}
 
 	export function endCaptures(): void { restoreAfterCapture(); }
+
+	// Waits for the captures and reads `floats` of `b` back: for checks.
+	export function readPoints(b: PointBuffer, floats: int32): Vec<float32> {
+		let out: Vec<float32> = [];
+		out.length = floats;
+		if (oglGetBufferDataUncached(b.name, 0, out[0], (floats as int64) * 4) != 1) { stop("readPoints: the buffer was not read"); }
+		return out;
+	}
 
 	export function capturedName(buffer: GPUBuffer): uint32 { return bufferNameOf(buffer); }
 }
