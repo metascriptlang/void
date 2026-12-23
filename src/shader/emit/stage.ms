@@ -83,7 +83,6 @@ import {
 	ShaderTypeKind,
 	ScalarKind,
 	StmtKind,
-	TexelFormat,
 	TextureShape,
 	UnaryOp,
 	arrayType,
@@ -97,6 +96,7 @@ import {
 	holds,
 	intrinsicOf,
 	shapeErrors,
+	isDerivative,
 	isSampling,
 	literal,
 	maskedShiftAmount,
@@ -116,11 +116,14 @@ import {
 	vectorType,
 	zeroOf,
 } from "../ir";
+import { isComputeOnly } from "../ir/intrinsic";
 import { workgroupBytes } from "../layout";
 import { readsFrom } from "../specialize";
 import { suffixed } from "../names";
 import { irText } from "../irText";
 import { printGlsl450 } from "../printGlsl450";
+import { BindingNodes, defaultSample, rowOf, storageFormats, textureNode } from "./bindingNodes";
+import { computeInput, fragmentInput, vertexInput } from "./builtinInputs";
 import {
 	conjunctOf,
 	declarationCondition,
@@ -129,7 +132,9 @@ import {
 	sameProduct,
 	union,
 } from "./featureGate";
+import { intrinsicNamed } from "./intrinsicNames";
 import { blockMemberOf, interfaceMemberType, shaderField } from "./members";
+import { assignNamed, binaryNamed } from "./operatorNames";
 import {
 	ShaderTypeRegistry,
 	inVocabulary,
@@ -169,49 +174,46 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	const segment = formName == "segment";
 
 	const typeNodes = shaderTypeNodes(getTypeImpl(ShaderTypeRegistry)!);
-	const textureNode = getTypeImpl(Texture2d);
-	const samplerNode = getTypeImpl(Sampler);
+	const bindingNodes = new BindingNodes(getTypeImpl(Texture2d)!, getTypeImpl(Sampler)!,
+		getTypeImpl(SamplerComparison)!);
+	bindingNodes.textures = [
+		textureNode(getTypeImpl(Texture2d), TextureShape.D2, ScalarKind.F32),
+		textureNode(getTypeImpl(Texture2dU32), TextureShape.D2, ScalarKind.U32),
+		textureNode(getTypeImpl(Texture2dArray), TextureShape.D2Array, ScalarKind.F32),
+		textureNode(getTypeImpl(TextureCube), TextureShape.Cube, ScalarKind.F32),
+		textureNode(getTypeImpl(Texture2dI32), TextureShape.D2, ScalarKind.I32),
+		textureNode(getTypeImpl(Texture3d), TextureShape.D3, ScalarKind.F32),
+		textureNode(getTypeImpl(TextureDepth2d), TextureShape.Depth2d, ScalarKind.F32),
+		textureNode(getTypeImpl(TextureDepth2dArray), TextureShape.Depth2dArray, ScalarKind.F32),
+		textureNode(getTypeImpl(TextureDepthCube), TextureShape.DepthCube, ScalarKind.F32),
+		textureNode(
+			getTypeImpl(TextureMultisampled2d),
+			TextureShape.Multisampled2d,
+			ScalarKind.F32,
+		),
+		textureNode(getTypeImpl(Texture2dArrayU32), TextureShape.D2Array, ScalarKind.U32),
+		textureNode(getTypeImpl(Texture2dArrayI32), TextureShape.D2Array, ScalarKind.I32),
+		textureNode(getTypeImpl(Texture3dU32), TextureShape.D3, ScalarKind.U32),
+		textureNode(getTypeImpl(Texture3dI32), TextureShape.D3, ScalarKind.I32),
+		textureNode(getTypeImpl(Texture1d), TextureShape.D1, ScalarKind.F32),
+	];
+	bindingNodes.storageTextures = [
+		textureNode(getTypeImpl(StorageTexture2d), TextureShape.D2, ScalarKind.F32),
+		textureNode(getTypeImpl(StorageTexture2dArray), TextureShape.D2Array, ScalarKind.F32),
+		textureNode(getTypeImpl(StorageTexture3d), TextureShape.D3, ScalarKind.F32),
+		textureNode(getTypeImpl(StorageTexture2dU32), TextureShape.D2, ScalarKind.U32),
+		textureNode(getTypeImpl(StorageTexture2dArrayU32), TextureShape.D2Array, ScalarKind.U32),
+		textureNode(getTypeImpl(StorageTexture3dU32), TextureShape.D3, ScalarKind.U32),
+		textureNode(getTypeImpl(StorageTexture2dI32), TextureShape.D2, ScalarKind.I32),
+		textureNode(getTypeImpl(StorageTexture2dArrayI32), TextureShape.D2Array, ScalarKind.I32),
+		textureNode(getTypeImpl(StorageTexture3dI32), TextureShape.D3, ScalarKind.I32),
+		textureNode(getTypeImpl(StorageTexture1d), TextureShape.D1, ScalarKind.F32),
+	];
 	const hookDecl = getImpl(bindSym("hook"))!;
-	const storageTextureNodes = [getTypeImpl(StorageTexture2d),
-		getTypeImpl(StorageTexture2dArray), getTypeImpl(StorageTexture3d),
-		getTypeImpl(StorageTexture2dU32), getTypeImpl(StorageTexture2dArrayU32),
-		getTypeImpl(StorageTexture3dU32), getTypeImpl(StorageTexture2dI32),
-		getTypeImpl(StorageTexture2dArrayI32), getTypeImpl(StorageTexture3dI32),
-		getTypeImpl(StorageTexture1d)];
-	const storageShapes = [TextureShape.D2, TextureShape.D2Array, TextureShape.D3,
-		TextureShape.D2, TextureShape.D2Array, TextureShape.D3,
-		TextureShape.D2, TextureShape.D2Array, TextureShape.D3, TextureShape.D1];
-	const storageChannels = [ScalarKind.F32, ScalarKind.F32, ScalarKind.F32,
-		ScalarKind.U32, ScalarKind.U32, ScalarKind.U32,
-		ScalarKind.I32, ScalarKind.I32, ScalarKind.I32, ScalarKind.F32];
 	function channelName(s: ScalarKind): string {
 		return s == ScalarKind.F32 ? "f32" : s == ScalarKind.U32 ? "u32" : "i32";
 	}
-	const viewNodes = [getTypeImpl(Texture2dU32), getTypeImpl(Texture2dArray),
-		getTypeImpl(TextureCube), getTypeImpl(Texture2dI32), getTypeImpl(Texture3d),
-		getTypeImpl(TextureDepth2d), getTypeImpl(TextureDepth2dArray),
-		getTypeImpl(TextureDepthCube), getTypeImpl(TextureMultisampled2d),
-		getTypeImpl(Texture2dArrayU32), getTypeImpl(Texture2dArrayI32),
-		getTypeImpl(Texture3dU32), getTypeImpl(Texture3dI32), getTypeImpl(Texture1d)];
-	const viewShapes = [TextureShape.D2, TextureShape.D2Array, TextureShape.Cube, TextureShape.D2,
-		TextureShape.D3, TextureShape.Depth2d, TextureShape.Depth2dArray, TextureShape.DepthCube,
-		TextureShape.Multisampled2d, TextureShape.D2Array, TextureShape.D2Array, TextureShape.D3,
-		TextureShape.D3, TextureShape.D1];
-	const viewTexels = [ScalarKind.U32, ScalarKind.F32, ScalarKind.F32, ScalarKind.I32,
-		ScalarKind.F32, ScalarKind.F32, ScalarKind.F32, ScalarKind.F32, ScalarKind.F32,
-		ScalarKind.U32, ScalarKind.I32, ScalarKind.U32, ScalarKind.I32, ScalarKind.F32];
-	const viewSamples = [SampleType.Uint, SampleType.Float, SampleType.Float, SampleType.Sint,
-		SampleType.Float, SampleType.Depth, SampleType.Depth, SampleType.Depth,
-		SampleType.UnfilterableFloat, SampleType.Uint, SampleType.Sint, SampleType.Uint,
-		SampleType.Sint, SampleType.Float];
-	const comparisonNode = getTypeImpl(SamplerComparison);
 	const vectorTypes = typeNodes.vectors;
-	const constructors = [
-		"vec2f", "vec3f", "vec4f", "vec2i", "vec3i", "vec4i", "vec2u", "vec3u", "vec4u",
-		"vec2b", "vec3b", "vec4b",
-		"mat2x2f", "mat3x3f", "mat4x4f",
-		"mat2x3f", "mat2x4f", "mat3x2f", "mat3x4f", "mat4x2f", "mat4x3f",
-	];
 	function matrixColumns(n: Node): boolean {
 		if (n.kind != NodeKind.MemberExpr || n.property != "columns") { return false; }
 		const t = getType(n.object);
@@ -305,10 +307,6 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	const vectorOutput = vectorTypes.some((v) => outputType != null && sameType(outputType, v));
 	const outputs = vectorOutput || segment ? null : fieldsOf(outputType);
 	const vertex = outputs != null && hasPosition(outputs);
-	const computeBuiltins = ["globalInvocationId", "localInvocationId", "localInvocationIndex",
-		"workgroupId", "numWorkgroups"];
-	const computeKinds = [Builtin.GlobalInvocationId, Builtin.LocalInvocationId,
-		Builtin.LocalInvocationIndex, Builtin.WorkgroupId, Builtin.NumWorkgroups];
 	let compute = workgroupSize.elements.length > 0;
 
 	let inputType: Node | null = null;
@@ -361,7 +359,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		}
 		for (const decorators of fields.typExprFieldDecorators) {
 			const builtin = decorator(decorators, "builtin");
-			if (builtin != null && computeBuiltins.indexOf(argumentName(builtin)) >= 0) {
+			if (builtin != null && computeInput(argumentName(builtin)) != Builtin.None) {
 				if (!compute) {
 					fail(entry, "a compute entry is written glslCompute(entry, [x, y, z]), " +
 						"with its workgroup size");
@@ -533,22 +531,23 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	}
 
 	function sampleTypeOf(d: Node): SampleType {
-		const spelled = argumentName(d);
-		const names = ["float", "unfilterable_float", "depth", "sint", "uint"];
-		const kinds = [SampleType.Float, SampleType.UnfilterableFloat, SampleType.Depth,
-			SampleType.Sint, SampleType.Uint];
-		const at = names.indexOf(spelled);
-		if (at < 0) { fail(d, "@sampleType is float, unfilterable_float, depth, sint or uint"); }
-		return kinds[at];
+		return match (argumentName(d)) {
+			"float" => SampleType.Float,
+			"unfilterable_float" => SampleType.UnfilterableFloat,
+			"depth" => SampleType.Depth,
+			"sint" => SampleType.Sint,
+			"uint" => SampleType.Uint,
+			_ => fail(d, "@sampleType is float, unfilterable_float, depth, sint or uint"),
+		};
 	}
 
 	function samplerTypeOf(d: Node): SamplerType {
-		const spelled = argumentName(d);
-		const names = ["filtering", "nonfiltering", "comparison"];
-		const kinds = [SamplerType.Filtering, SamplerType.NonFiltering, SamplerType.Comparison];
-		const at = names.indexOf(spelled);
-		if (at < 0) { fail(d, "@samplerType is filtering, nonfiltering or comparison"); }
-		return kinds[at];
+		return match (argumentName(d)) {
+			"filtering" => SamplerType.Filtering,
+			"nonfiltering" => SamplerType.NonFiltering,
+			"comparison" => SamplerType.Comparison,
+			_ => fail(d, "@samplerType is filtering, nonfiltering or comparison"),
+		};
 	}
 
 	const bindings = fieldsOf(bindingsType);
@@ -594,8 +593,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 				r.access = writes ? Access.ReadWrite : Access.Read;
 				continue;
 			}
-			const storageShape = storageTextureNodes.findIndex((n) => sameType(t, n));
-			if (storageShape >= 0) {
+			const storage = rowOf(bindingNodes.storageTextures, t);
+			if (storage != null) {
 				if (!compute) {
 					fail(binding, "storage texture '" + name + "' is a compute binding");
 				}
@@ -604,51 +603,38 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 					fail(binding, "storage texture '" + name + "' has no @format(texel format)");
 				}
 				const texel = argumentName(format);
-				const formats = ["rgba8unorm", "rgba8snorm", "rgba8uint", "rgba8sint",
-					"rgba16uint", "rgba16sint", "rgba16float", "r32uint", "r32sint", "r32float",
-					"rg32uint", "rg32sint", "rg32float", "rgba32uint", "rgba32sint", "rgba32float",
-					"bgra8unorm"];
-				const texels = [TexelFormat.Rgba8unorm, TexelFormat.Rgba8snorm,
-					TexelFormat.Rgba8uint, TexelFormat.Rgba8sint, TexelFormat.Rgba16uint,
-					TexelFormat.Rgba16sint, TexelFormat.Rgba16float, TexelFormat.R32uint,
-					TexelFormat.R32sint, TexelFormat.R32float, TexelFormat.Rg32uint,
-					TexelFormat.Rg32sint, TexelFormat.Rg32float, TexelFormat.Rgba32uint,
-					TexelFormat.Rgba32sint, TexelFormat.Rgba32float, TexelFormat.Bgra8unorm];
-				const at = formats.indexOf(texel);
-				if (at < 0) {
+				const formats = storageFormats();
+				const core = formats.find((f) => f.name == texel);
+				if (core == null) {
 					fail(format, "storage texture format '" + texel + "' is none of WGSL's core " +
-						"storage texel formats: " + formats.join(", "));
+						"storage texel formats: " + formats.map((f) => f.name).join(", "));
 				}
-				if (texelScalar(texels[at]) != storageChannels[storageShape]) {
+				if (texelScalar(core.format) != storage.texel) {
 					fail(format, "storage texture '" + name + "' holds " +
-						channelName(storageChannels[storageShape]) + " texels, and @format(" +
-						texel + ") gives " + channelName(texelScalar(texels[at])) +
+						channelName(storage.texel) + " texels, and @format(" + texel + ") gives " +
+						channelName(texelScalar(core.format)) +
 						": its type is the StorageTexture of that channel type");
 				}
 				const writeOnly = access == null || argumentName(access) == "write";
 				const mode = writeOnly ? Access.Write : writes ? Access.ReadWrite : Access.Read;
 				const r = addResource(ResourceKind.StorageTexture, name, slot,
-					storageTextureType(texels[at], mode, storageShapes[storageShape]), binding);
+					storageTextureType(core.format, mode, storage.shape), binding);
 				r.access = mode;
 				continue;
 			}
-			const view = viewNodes.findIndex((n) => sameType(t, n));
-			if (view >= 0) {
+			const texture = rowOf(bindingNodes.textures, t);
+			if (texture != null) {
 				const r = addResource(ResourceKind.Texture, name, slot,
-					textureType(viewShapes[view], viewTexels[view]), binding);
-				r.sampleType = viewSamples[view] != SampleType.Float ? viewSamples[view] :
-					sampleType == null ? SampleType.Float : sampleTypeOf(sampleType);
-			} else if (sameType(t, textureNode)) {
-				const kind = sampleType == null ? SampleType.Float : sampleTypeOf(sampleType);
-				const r = addResource(ResourceKind.Texture, name, slot,
-					textureType(TextureShape.D2, ScalarKind.F32), binding);
-				r.sampleType = kind;
-			} else if (sameType(t, samplerNode)) {
+					textureType(texture.shape, texture.texel), binding);
+				const unnamed = defaultSample(texture);
+				r.sampleType = unnamed != SampleType.Float || sampleType == null ? unnamed :
+					sampleTypeOf(sampleType);
+			} else if (sameType(t, bindingNodes.sampler)) {
 				const kind = samplerKind == null ? SamplerType.Filtering :
 					samplerTypeOf(samplerKind);
 				const r = addResource(ResourceKind.Sampler, name, slot, samplerType(), binding);
 				r.samplerType = kind;
-			} else if (sameType(t, comparisonNode)) {
+			} else if (sameType(t, bindingNodes.comparison)) {
 				const r = addResource(ResourceKind.Sampler, name, slot, samplerType(), binding);
 				r.samplerType = SamplerType.Comparison;
 			} else {
@@ -712,65 +698,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	let breakOwners: string[] = [];
 	let locals: string[] = [];
 
-	const binaryTexts = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "&&", "||", "==", "!=",
-		"<", "<=", ">", ">="];
-	const binaryOps = [BinaryOp.Add, BinaryOp.Sub, BinaryOp.Mul, BinaryOp.Div, BinaryOp.Mod,
-		BinaryOp.BitAnd, BinaryOp.BitOr, BinaryOp.BitXor, BinaryOp.ShiftLeft, BinaryOp.ShiftRight,
-		BinaryOp.LogicalAnd, BinaryOp.LogicalOr, BinaryOp.Equal,
-		BinaryOp.NotEqual, BinaryOp.Less, BinaryOp.LessEqual, BinaryOp.Greater,
-		BinaryOp.GreaterEqual];
 
-	const intrinsicNames = [
-		"abs", "sign", "floor", "ceil", "trunc", "fract", "sqrt", "exp", "exp2", "log", "log2",
-		"sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "degrees", "radians",
-		"max", "min", "clamp", "mix", "step", "smoothstep", "fma", "pow", "dot", "cross", "length",
-		"distance", "normalize", "reflect", "refract", "transpose", "determinant", "inverse",
-		"round", "inverseSqrt", "atan2", "faceForward", "saturate", "upperLeft3x3", "select", "le",
-		"lt", "gt", "ge", "eq", "ne", "any", "all",
-		"textureDimensions", "textureStore", "textureLoad", "atomicLoad", "atomicStore",
-		"atomicAdd", "atomicSub", "atomicMax", "atomicMin", "atomicAnd", "atomicOr", "atomicXor",
-		"atomicExchange", "atomicCompareExchangeWeak",
-		"countOneBits", "reverseBits", "firstLeadingBit", "firstTrailingBit", "extractBits",
-		"insertBits", "pack4x8unorm", "pack4x8snorm", "pack2x16unorm", "pack2x16snorm",
-		"pack2x16float", "unpack4x8unorm", "unpack4x8snorm", "unpack2x16unorm", "unpack2x16snorm",
-		"unpack2x16float", "asinh", "acosh", "atanh", "ldexp", "countLeadingZeros",
-		"countTrailingZeros", "bitcastF32toU32", "bitcastF32toI32", "bitcastI32toF32",
-		"bitcastI32toU32", "bitcastU32toF32", "bitcastU32toI32", "modf", "frexp",
-		"textureNumSamples",
-	];
-	const intrinsics = [
-		Intrinsic.Abs, Intrinsic.Sign, Intrinsic.Floor, Intrinsic.Ceil, Intrinsic.Trunc,
-		Intrinsic.Fract, Intrinsic.Sqrt, Intrinsic.Exp, Intrinsic.Exp2, Intrinsic.Log,
-		Intrinsic.Log2, Intrinsic.Sin, Intrinsic.Cos, Intrinsic.Tan, Intrinsic.Asin,
-		Intrinsic.Acos, Intrinsic.Atan, Intrinsic.Sinh, Intrinsic.Cosh, Intrinsic.Tanh,
-		Intrinsic.Degrees, Intrinsic.Radians, Intrinsic.Max, Intrinsic.Min, Intrinsic.Clamp,
-		Intrinsic.Mix, Intrinsic.Step, Intrinsic.Smoothstep, Intrinsic.Fma, Intrinsic.Pow,
-		Intrinsic.Dot, Intrinsic.Cross, Intrinsic.Length, Intrinsic.Distance, Intrinsic.Normalize,
-		Intrinsic.Reflect, Intrinsic.Refract, Intrinsic.Transpose, Intrinsic.Determinant,
-		Intrinsic.Inverse, Intrinsic.Round, Intrinsic.InverseSqrt, Intrinsic.Atan2,
-		Intrinsic.FaceForward, Intrinsic.Saturate, Intrinsic.UpperLeft3x3, Intrinsic.Select,
-		Intrinsic.LessThanEqual, Intrinsic.LessThan, Intrinsic.GreaterThan,
-		Intrinsic.GreaterThanEqual, Intrinsic.Equal, Intrinsic.NotEqual, Intrinsic.Any,
-		Intrinsic.All, Intrinsic.TextureDimensions, Intrinsic.TextureStore,
-		Intrinsic.TextureLoad, Intrinsic.AtomicLoad, Intrinsic.AtomicStore, Intrinsic.AtomicAdd,
-		Intrinsic.AtomicSub, Intrinsic.AtomicMax, Intrinsic.AtomicMin, Intrinsic.AtomicAnd,
-		Intrinsic.AtomicOr, Intrinsic.AtomicXor, Intrinsic.AtomicExchange,
-		Intrinsic.AtomicCompareExchangeWeak, Intrinsic.CountOneBits, Intrinsic.ReverseBits,
-		Intrinsic.FirstLeadingBit, Intrinsic.FirstTrailingBit, Intrinsic.ExtractBits,
-		Intrinsic.InsertBits, Intrinsic.Pack4x8Unorm, Intrinsic.Pack4x8Snorm,
-		Intrinsic.Pack2x16Unorm, Intrinsic.Pack2x16Snorm, Intrinsic.Pack2x16Float,
-		Intrinsic.Unpack4x8Unorm, Intrinsic.Unpack4x8Snorm, Intrinsic.Unpack2x16Unorm,
-		Intrinsic.Unpack2x16Snorm, Intrinsic.Unpack2x16Float, Intrinsic.Asinh, Intrinsic.Acosh,
-		Intrinsic.Atanh, Intrinsic.Ldexp, Intrinsic.CountLeadingZeros, Intrinsic.CountTrailingZeros,
-		Intrinsic.Bitcast, Intrinsic.Bitcast, Intrinsic.Bitcast, Intrinsic.Bitcast,
-		Intrinsic.Bitcast, Intrinsic.Bitcast, Intrinsic.Modf, Intrinsic.Frexp,
-		Intrinsic.TextureNumSamples,
-	];
-	const derivativeNames = ["dpdx", "dpdy", "fwidth", "dpdxCoarse", "dpdxFine", "dpdyCoarse",
-		"dpdyFine", "fwidthCoarse", "fwidthFine"];
-	const derivatives = [Intrinsic.Dpdx, Intrinsic.Dpdy, Intrinsic.Fwidth, Intrinsic.DpdxCoarse,
-		Intrinsic.DpdxFine, Intrinsic.DpdyCoarse, Intrinsic.DpdyFine, Intrinsic.FwidthCoarse,
-		Intrinsic.FwidthFine];
 
 	function looseType(t: Node | null): ShaderType {
 		if (t == null) { return new ShaderType(); }
@@ -787,10 +715,11 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		for (let i = 0; i < vectorTypes.length; i++) {
 			if (sameType(t, vectorTypes[i])) { return vectorAt(typeNodes, i); }
 		}
-		if (sameType(t, textureNode)) { return textureType(TextureShape.D2, ScalarKind.F32); }
-		const view = viewNodes.findIndex((n) => sameType(t, n));
-		if (view >= 0) { return textureType(viewShapes[view], viewTexels[view]); }
-		if (sameType(t, samplerNode) || sameType(t, comparisonNode)) { return samplerType(); }
+		const texture = rowOf(bindingNodes.textures, t);
+		if (texture != null) { return textureType(texture.shape, texture.texel); }
+		if (sameType(t, bindingNodes.sampler) || sameType(t, bindingNodes.comparison)) {
+			return samplerType();
+		}
 		const predeclared = predeclaredType(t);
 		if (predeclared != null) { return predeclared; }
 		if (isAuthorStruct(t)) {
@@ -866,7 +795,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			const name = fields.typExprFieldNames[f];
 			const ft = fields.typExprFieldTypes[f];
 			const element = ft.kind == NodeKind.TypeArray ? ft.typExprElement : ft;
-			if (sameType(element, textureNode) || sameType(element, samplerNode)) {
+			if (sameType(element, bindingNodes.texture2d) ||
+				sameType(element, bindingNodes.sampler)) {
 				fail(at, "struct '" + typeName + "' holds the texture or sampler '" + name +
 					"': a GLSL struct holds values, so a binding is passed on its own");
 			}
@@ -1332,6 +1262,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 
 	function binary(n: Node): ShaderExpr {
 		const op = n.operator == "===" ? "==" : n.operator == "!==" ? "!=" : n.operator;
+		const operator = binaryNamed(op);
+		if (operator == null) { fail(n, "operator '" + op + "' has no GLSL form yet"); }
 		match (op) {
 			"&&" | "||" => {
 				if (kindOf(n.left) != TypeKind.Boolean || kindOf(n.right) != TypeKind.Boolean) {
@@ -1355,8 +1287,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			"&" | "|" | "^" | "<<" | ">>" => {
 				if (!integral(n.left)) { fail(n, "'" + op + "' takes integers in a shader"); }
 			},
-			"+" | "-" | "*" => {},
-			_ => { fail(n, "operator '" + op + "' has no GLSL form yet"); },
+			_ => {},
 		}
 		const left = lower(n.left);
 		const right = op == "<<" || op == ">>" ? shiftAmount(n.right) : lower(n.right);
@@ -1370,7 +1301,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		}
 		const guarded = (op == "/" || op == "%") && type.scalar == ScalarKind.U32 &&
 			!(constantExpr(right) && !zeroComponent(right)) ? definedUnsignedDivisor(right) : right;
-		return binaryOf(binaryOps[binaryTexts.indexOf(op)], type, left, guarded);
+		return binaryOf(operator, type, left, guarded);
 	}
 
 	function hookSite(n: Node, args: ShaderExpr[]): ShaderExpr {
@@ -1403,7 +1334,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			return hookSite(n, args);
 		}
 		const type = looseType(getType(n));
-		const made = constructors.indexOf(name);
+		const made = typeNodes.vectorNames.indexOf(name);
 		if (name != "" && made >= 0) {
 			const madeType = vectorAt(typeNodes, made);
 			if (madeType.scalar == ScalarKind.I32 || madeType.scalar == ScalarKind.U32) {
@@ -1417,49 +1348,34 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			}
 			return exprOf(ExprKind.Construct, madeType, -1, args);
 		}
-		const direct = intrinsicNames.indexOf(name);
-		if (direct >= 0) { return intrinsicOf(intrinsics[direct], type, args); }
 		if (name == "not") {
 			let negated = exprOf(ExprKind.Unary, type, -1, args);
 			negated.unary = UnaryOp.Not;
 			return negated;
 		}
-		const outsideFragment = vertex || compute;
-		const derivative = derivativeNames.indexOf(name);
-		if (derivative >= 0) {
-			return outsideFragment ?
-				fail(n, name + " exists only in a fragment entry, as WGSL's does") :
-				intrinsicOf(derivatives[derivative], type, args);
+		const intrinsic = intrinsicNamed(name);
+		if (intrinsic == null) { fail(n, "./std's '" + name + "' has no GLSL spelling"); }
+		refuseOutsideStage(n, name, intrinsic);
+		return withConstantOffset(n, name, intrinsicOf(intrinsic, type, args));
+	}
+
+	function refuseOutsideStage(n: Node, name: string, intrinsic: Intrinsic): void {
+		const fragment = !vertex && !compute;
+		if (isDerivative(intrinsic) && !fragment) {
+			fail(n, name + " exists only in a fragment entry, as WGSL's does");
 		}
-		const computeOnly = ["workgroupBarrier", "storageBarrier", "textureBarrier",
-			"workgroupUniformLoad"];
-		if (!compute && computeOnly.includes(name)) {
+		if (isComputeOnly(intrinsic) && !compute) {
 			fail(n, name + " exists only in a compute entry, as WGSL's does");
 		}
-		const fragmentSamples = ["textureSample", "textureSampleBias", "textureSampleCompare"];
-		if (outsideFragment && fragmentSamples.includes(name)) {
+		const byDerivative = intrinsic == Intrinsic.TextureSample ||
+			intrinsic == Intrinsic.TextureSampleBias || intrinsic == Intrinsic.TextureSampleCompare;
+		if (byDerivative && !fragment) {
 			fail(n, name + " samples only in a fragment entry, as WGSL's does");
 		}
-		return withConstantOffset(n, name, match (name) {
-			"workgroupBarrier" | "storageBarrier" =>
-				intrinsicOf(name == "workgroupBarrier" ? Intrinsic.WorkgroupBarrier :
-					Intrinsic.StorageBarrier, type, args),
-			"textureBarrier" => intrinsicOf(Intrinsic.TextureBarrier, type, args),
-			"workgroupUniformLoad" => n != uniformLoadSite ?
-				fail(n, name + " is the initializer of a const or let of its own, because the " +
-					"barriers around it sit between two statements") :
-				intrinsicOf(Intrinsic.WorkgroupUniformLoad, type, args),
-			"textureSample" | "textureSampleBias" =>
-				intrinsicOf(name == "textureSample" ? Intrinsic.TextureSample :
-					Intrinsic.TextureSampleBias, type, args),
-			"textureSampleCompare" =>
-				intrinsicOf(Intrinsic.TextureSampleCompare, type, args),
-			"textureSampleCompareLevel" =>
-				intrinsicOf(Intrinsic.TextureSampleCompareLevel, type, args),
-			"textureSampleLevel" => intrinsicOf(Intrinsic.TextureSampleLevel, type, args),
-			"textureSampleGrad" => intrinsicOf(Intrinsic.TextureSampleGrad, type, args),
-			_ => { fail(n, "./std's '" + name + "' has no GLSL spelling"); },
-		});
+		if (intrinsic == Intrinsic.WorkgroupUniformLoad && n != uniformLoadSite) {
+			fail(n, name + " is the initializer of a const or let of its own, because the " +
+				"barriers around it sit between two statements");
+		}
 	}
 
 	function folded(e: ShaderExpr): ShaderExpr {
@@ -1766,15 +1682,10 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			fail(n, "'%=' has a GLSL form for uint32 operands only: GLSL leaves a negative " +
 				"int32 operand undefined and has no float '%'");
 		}
-		const operators = ["=", "+=", "-=", "*=", "/=", "%="];
-		const ops = [AssignOp.Set, AssignOp.Add, AssignOp.Sub, AssignOp.Mul, AssignOp.Div,
-			AssignOp.Mod];
-		const at = operators.indexOf(n.operator);
-		if (at < 0) {
-			fail(n, "operator '" + n.operator + "' has no GLSL form yet");
-		}
+		const assign = assignNamed(n.operator);
+		if (assign == null) { fail(n, "operator '" + n.operator + "' has no GLSL form yet"); }
 		let s = assignOf(goal, lower(n.right));
-		s.assign = ops[at];
+		s.assign = assign;
 		return s;
 	}
 
@@ -2039,13 +1950,8 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 			}
 			noInterpolate(inputs.typExprFieldDecorators[f], "a builtin");
 			const which = argumentName(builtin);
-			const computeAt = computeBuiltins.indexOf(which);
-			const kind = compute ? (computeAt >= 0 ? computeKinds[computeAt] : Builtin.None) :
-				vertex ? (which == "vertexIndex" ? Builtin.VertexIndex :
-					which == "instanceIndex" ? Builtin.InstanceIndex : Builtin.None) :
-				which == "position" ? Builtin.Position :
-				which == "frontFacing" ? Builtin.FrontFacing :
-				which == "primitiveIndex" ? Builtin.PrimitiveIndex : Builtin.None;
+			const kind = compute ? computeInput(which) : vertex ? vertexInput(which) :
+				fragmentInput(which);
 			if (kind == Builtin.None) {
 				fail(builtin, "input field '" + name + "': @builtin(" + which + ") " +
 					(which == "primitiveIndex" ? "is read in a fragment entry, as WGSL's is" :
