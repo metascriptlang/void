@@ -204,194 +204,269 @@ export struct NativeSwapchain {
 const MAX_UNIFORM_WGSL_BINDING = 16;
 const MAX_RESOURCE_WGSL_BINDING = 128;
 
-const FORMAT_R8_UNORM = 0x01;
-const FORMAT_R16_FLOAT = 0x09;
-const FORMAT_RG8_UNORM = 0x0A;
-const FORMAT_R32_FLOAT = 0x0E;
-const FORMAT_R32_UINT = 0x0F;
-const FORMAT_RG16_FLOAT = 0x15;
-const FORMAT_RGBA8_UNORM = 0x16;
-const FORMAT_RGBA8_UNORM_SRGB = 0x17;
-const FORMAT_RGBA8_UINT = 0x19;
-const FORMAT_RGBA8_SINT = 0x1A;
-const FORMAT_BGRA8_UNORM = 0x1B;
-const FORMAT_BGRA8_UNORM_SRGB = 0x1C;
-const FORMAT_RGB10A2_UNORM = 0x1E;
-const FORMAT_RG11B10_UFLOAT = 0x1F;
-const FORMAT_RG32_FLOAT = 0x21;
-const FORMAT_RGBA16_UINT = 0x26;
-const FORMAT_RGBA16_FLOAT = 0x28;
-const FORMAT_RGBA32_FLOAT = 0x29;
-const FORMAT_RGBA32_UINT = 0x2A;
-const FORMAT_DEPTH16_UNORM = 0x2D;
-const FORMAT_DEPTH24_PLUS_STENCIL8 = 0x2F;
-const FORMAT_DEPTH32_FLOAT = 0x30;
-const FORMAT_BC1_RGBA_UNORM = 0x32;
-const FORMAT_BC3_RGBA_UNORM = 0x36;
-const FORMAT_BC4_R_UNORM = 0x38;
-const FORMAT_BC5_RG_UNORM = 0x3A;
-const FORMAT_BC7_RGBA_UNORM = 0x3E;
-const FORMAT_ETC2_RGB8_UNORM = 0x40;
-const FORMAT_ETC2_RGBA8_UNORM = 0x44;
-const FORMAT_EAC_R11_UNORM = 0x46;
-const FORMAT_EAC_RG11_UNORM = 0x48;
-const FORMAT_ASTC_4X4_UNORM = 0x4A;
-
-const FEATURE_DEPTH_CLIP_CONTROL = 0x02;
-const FEATURE_DEPTH32_FLOAT_STENCIL8 = 0x03;
-const FEATURE_TEXTURE_COMPRESSION_BC = 0x04;
-const FEATURE_TEXTURE_COMPRESSION_ETC2 = 0x06;
-const FEATURE_TEXTURE_COMPRESSION_ASTC = 0x07;
-const FEATURE_TIMESTAMP_QUERY = 0x09;
-const FEATURE_INDIRECT_FIRST_INSTANCE = 0x0A;
-const FEATURE_SHADER_F16 = 0x0B;
-const FEATURE_RG11B10_UFLOAT_RENDERABLE = 0x0C;
-const FEATURE_BGRA8_UNORM_STORAGE = 0x0D;
-const FEATURE_FLOAT32_FILTERABLE = 0x0E;
-const FEATURE_FLOAT32_BLENDABLE = 0x0F;
-const FEATURE_DUAL_SOURCE_BLENDING = 0x11;
-
-const LIMIT_TEXTURE_DIMENSION_1D = 0;
-const LIMIT_TEXTURE_DIMENSION_2D = 1;
-const LIMIT_TEXTURE_DIMENSION_3D = 2;
-const LIMIT_TEXTURE_ARRAY_LAYERS = 3;
-const LIMIT_BIND_GROUPS = 4;
-const LIMIT_SAMPLED_TEXTURES = 5;
-const LIMIT_SAMPLERS = 6;
-const LIMIT_STORAGE_BUFFERS = 7;
-const LIMIT_STORAGE_TEXTURES = 8;
-const LIMIT_UNIFORM_BUFFERS = 9;
-const LIMIT_UNIFORM_BINDING_SIZE = 10;
-const LIMIT_STORAGE_BINDING_SIZE = 11;
-const LIMIT_VERTEX_BUFFERS = 12;
-const LIMIT_VERTEX_ATTRIBUTES = 13;
-const LIMIT_COLOR_ATTACHMENTS = 14;
-const LIMIT_WORKGROUP_SIZE_X = 15;
-const LIMIT_WORKGROUP_SIZE_Y = 16;
-const LIMIT_WORKGROUP_SIZE_Z = 17;
-const LIMIT_WORKGROUP_INVOCATIONS = 18;
-const LIMIT_WORKGROUPS_PER_DIMENSION = 19;
-const LIMIT_UNIFORM_ALIGNMENT = 20;
-const LIMIT_STORAGE_ALIGNMENT = 21;
-
-
-const TOPOLOGY_POINT_LIST = 1;
-const TOPOLOGY_LINE_LIST = 2;
-const TOPOLOGY_LINE_STRIP = 3;
-const TOPOLOGY_TRIANGLE_LIST = 4;
-const TOPOLOGY_TRIANGLE_STRIP = 5;
-const DIMENSION_2D = 2;
-const DIMENSION_3D = 3;
-const VIEW_2D = 2;
-const VIEW_2D_ARRAY = 3;
-const VIEW_CUBE = 4;
-const VIEW_CUBE_ARRAY = 5;
-const VIEW_3D = 6;
-const MIPMAP_NEAREST = 1;
-const MIPMAP_LINEAR = 2;
-
-const LAYOUT_UNIFORM = 0;
-const LAYOUT_TEXTURE = 1;
-const LAYOUT_SAMPLER = 2;
-const LAYOUT_STORAGE_BUFFER = 3;
-const LAYOUT_STORAGE_TEXTURE = 4;
-const BUFFER_STORAGE = 3;
-const BUFFER_READ_ONLY_STORAGE = 4;
-const ACCESS_WRITE_ONLY = 2;
-const ACCESS_READ_ONLY = 3;
-const ACCESS_READ_WRITE = 4;
-const SAMPLE_FLOAT = 2;
-const SAMPLE_UNFILTERABLE_FLOAT = 3;
-const SAMPLE_SINT = 5;
-const SAMPLE_UINT = 6;
-const SAMPLER_FILTERING = 2;
-const SAMPLER_NON_FILTERING = 3;
-const ASPECT_ALL = 1;
-const ASPECT_DEPTH_ONLY = 3;
-const LOAD_LOAD = 1;
-const LOAD_CLEAR = 2;
-const STORE_STORE = 1;
-const STORE_DISCARD = 2;
-const STEP_VERTEX = 1;
-const STEP_INSTANCE = 2;
-const CULL_NONE = 1;
-const CULL_FRONT = 2;
-const CULL_BACK = 3;
-const FRONT_CCW = 1;
-const FRONT_CW = 2;
 // Values of the WGPU enums in webgpu.h, the emdawnwebgpu port header.
-const COMPARE_NEVER = 1;
-const COMPARE_LESS = 2;
-const COMPARE_EQUAL = 3;
-const COMPARE_LESS_EQUAL = 4;
-const COMPARE_GREATER = 5;
-const COMPARE_NOT_EQUAL = 6;
-const COMPARE_GREATER_EQUAL = 7;
-const COMPARE_ALWAYS = 8;
-const BLEND_ZERO = 1;
-const BLEND_ONE = 2;
-const BLEND_SRC = 3;
-const BLEND_ONE_MINUS_SRC = 4;
-const BLEND_SRC_ALPHA = 5;
-const BLEND_ONE_MINUS_SRC_ALPHA = 6;
-const BLEND_DST = 7;
-const BLEND_ONE_MINUS_DST = 8;
-const BLEND_DST_ALPHA = 9;
-const BLEND_ONE_MINUS_DST_ALPHA = 10;
-const BLEND_SRC_ALPHA_SATURATED = 11;
-const BLEND_CONSTANT = 12;
-const BLEND_ONE_MINUS_CONSTANT = 13;
-const BLEND_OP_ADD = 1;
-const BLEND_OP_SUBTRACT = 2;
-const BLEND_OP_REVERSE_SUBTRACT = 3;
-const BLEND_OP_MIN = 4;
-const BLEND_OP_MAX = 5;
-const STENCIL_OP_KEEP = 1;
-const STENCIL_OP_ZERO = 2;
-const STENCIL_OP_REPLACE = 3;
-const STENCIL_OP_INVERT = 4;
-const STENCIL_OP_INCREMENT_CLAMP = 5;
-const STENCIL_OP_DECREMENT_CLAMP = 6;
-const STENCIL_OP_INCREMENT_WRAP = 7;
-const STENCIL_OP_DECREMENT_WRAP = 8;
-const VERTEX_FLOAT32 = 0x1C;
-const VERTEX_FLOAT32X2 = 0x1D;
-const VERTEX_FLOAT32X3 = 0x1E;
-const VERTEX_FLOAT32X4 = 0x1F;
-const VERTEX_UINT32 = 0x20;
-const VERTEX_UINT32X2 = 0x21;
-const VERTEX_UINT32X3 = 0x22;
-const VERTEX_UINT32X4 = 0x23;
-const VERTEX_SINT32 = 0x24;
-const VERTEX_SINT32X2 = 0x25;
-const VERTEX_SINT32X3 = 0x26;
-const VERTEX_SINT32X4 = 0x27;
-const VERTEX_UINT8X2 = 0x02;
-const VERTEX_UINT8X4 = 0x03;
-const VERTEX_SINT8X2 = 0x05;
-const VERTEX_SINT8X4 = 0x06;
-const VERTEX_UNORM8X2 = 0x08;
-const VERTEX_UNORM8X4 = 0x09;
-const VERTEX_SNORM8X2 = 0x0B;
-const VERTEX_SNORM8X4 = 0x0C;
-const VERTEX_UINT16X2 = 0x0E;
-const VERTEX_UINT16X4 = 0x0F;
-const VERTEX_SINT16X2 = 0x11;
-const VERTEX_SINT16X4 = 0x12;
-const VERTEX_UNORM16X2 = 0x14;
-const VERTEX_UNORM16X4 = 0x15;
-const VERTEX_SNORM16X2 = 0x17;
-const VERTEX_SNORM16X4 = 0x18;
-const VERTEX_FLOAT16X2 = 0x1A;
-const VERTEX_FLOAT16X4 = 0x1B;
-const ADDRESS_CLAMP = 1;
-const ADDRESS_REPEAT = 2;
-const ADDRESS_MIRROR = 3;
-const FILTER_NEAREST = 1;
-const FILTER_LINEAR = 2;
-const INDEX_UINT16 = 1;
-const INDEX_UINT32 = 2;
-const COLOR_WRITE_ALL = 0xF;
+enum WGPUTextureFormat {
+	R8Unorm = 0x01,
+	R16Float = 0x09,
+	RG8Unorm = 0x0A,
+	R32Float = 0x0E,
+	R32Uint = 0x0F,
+	RG16Float = 0x15,
+	RGBA8Unorm = 0x16,
+	RGBA8UnormSrgb = 0x17,
+	RGBA8Uint = 0x19,
+	RGBA8Sint = 0x1A,
+	BGRA8Unorm = 0x1B,
+	BGRA8UnormSrgb = 0x1C,
+	RGB10A2Unorm = 0x1E,
+	RG11B10Ufloat = 0x1F,
+	RG32Float = 0x21,
+	RGBA16Uint = 0x26,
+	RGBA16Float = 0x28,
+	RGBA32Float = 0x29,
+	RGBA32Uint = 0x2A,
+	Depth16Unorm = 0x2D,
+	Depth24PlusStencil8 = 0x2F,
+	Depth32Float = 0x30,
+	BC1RGBAUnorm = 0x32,
+	BC3RGBAUnorm = 0x36,
+	BC4RUnorm = 0x38,
+	BC5RGUnorm = 0x3A,
+	BC7RGBAUnorm = 0x3E,
+	ETC2RGB8Unorm = 0x40,
+	ETC2RGBA8Unorm = 0x44,
+	EACR11Unorm = 0x46,
+	EACRG11Unorm = 0x48,
+	ASTC4x4Unorm = 0x4A,
+}
+
+enum WGPUFeatureName {
+	DepthClipControl = 0x02,
+	Depth32FloatStencil8 = 0x03,
+	TextureCompressionBC = 0x04,
+	TextureCompressionETC2 = 0x06,
+	TextureCompressionASTC = 0x07,
+	TimestampQuery = 0x09,
+	IndirectFirstInstance = 0x0A,
+	ShaderF16 = 0x0B,
+	RG11B10UfloatRenderable = 0x0C,
+	BGRA8UnormStorage = 0x0D,
+	Float32Filterable = 0x0E,
+	Float32Blendable = 0x0F,
+	DualSourceBlending = 0x11,
+}
+
+enum WGPUPrimitiveTopology {
+	PointList = 1,
+	LineList = 2,
+	LineStrip = 3,
+	TriangleList = 4,
+	TriangleStrip = 5,
+}
+
+enum WGPUTextureDimension {
+	TwoD = 2,
+	ThreeD = 3,
+}
+
+enum WGPUTextureViewDimension {
+	TwoD = 2,
+	TwoDArray = 3,
+	Cube = 4,
+	CubeArray = 5,
+	ThreeD = 6,
+}
+
+enum WGPUMipmapFilterMode {
+	Nearest = 1,
+	Linear = 2,
+}
+
+enum WGPUBufferBindingType {
+	Storage = 3,
+	ReadOnlyStorage = 4,
+}
+
+enum WGPUStorageTextureAccess {
+	WriteOnly = 2,
+	ReadOnly = 3,
+	ReadWrite = 4,
+}
+
+enum WGPUTextureSampleType {
+	Float = 2,
+	UnfilterableFloat = 3,
+	Sint = 5,
+	Uint = 6,
+}
+
+enum WGPUSamplerBindingType {
+	Filtering = 2,
+	NonFiltering = 3,
+}
+
+enum WGPUTextureAspect {
+	All = 1,
+	DepthOnly = 3,
+}
+
+enum WGPULoadOp {
+	Load = 1,
+	Clear = 2,
+}
+
+enum WGPUStoreOp {
+	Store = 1,
+	Discard = 2,
+}
+
+enum WGPUVertexStepMode {
+	Vertex = 1,
+	Instance = 2,
+}
+
+enum WGPUCullMode {
+	None = 1,
+	Front = 2,
+	Back = 3,
+}
+
+enum WGPUFrontFace {
+	CCW = 1,
+	CW = 2,
+}
+
+enum WGPUCompareFunction {
+	Never = 1,
+	Less = 2,
+	Equal = 3,
+	LessEqual = 4,
+	Greater = 5,
+	NotEqual = 6,
+	GreaterEqual = 7,
+	Always = 8,
+}
+
+enum WGPUBlendFactor {
+	Zero = 1,
+	One = 2,
+	Src = 3,
+	OneMinusSrc = 4,
+	SrcAlpha = 5,
+	OneMinusSrcAlpha = 6,
+	Dst = 7,
+	OneMinusDst = 8,
+	DstAlpha = 9,
+	OneMinusDstAlpha = 10,
+	SrcAlphaSaturated = 11,
+	Constant = 12,
+	OneMinusConstant = 13,
+}
+
+enum WGPUBlendOperation {
+	Add = 1,
+	Subtract = 2,
+	ReverseSubtract = 3,
+	Min = 4,
+	Max = 5,
+}
+
+enum WGPUStencilOperation {
+	Keep = 1,
+	Zero = 2,
+	Replace = 3,
+	Invert = 4,
+	IncrementClamp = 5,
+	DecrementClamp = 6,
+	IncrementWrap = 7,
+	DecrementWrap = 8,
+}
+
+enum WGPUVertexFormat {
+	Float32 = 0x1C,
+	Float32x2 = 0x1D,
+	Float32x3 = 0x1E,
+	Float32x4 = 0x1F,
+	Uint32 = 0x20,
+	Uint32x2 = 0x21,
+	Uint32x3 = 0x22,
+	Uint32x4 = 0x23,
+	Sint32 = 0x24,
+	Sint32x2 = 0x25,
+	Sint32x3 = 0x26,
+	Sint32x4 = 0x27,
+	Uint8x2 = 0x02,
+	Uint8x4 = 0x03,
+	Sint8x2 = 0x05,
+	Sint8x4 = 0x06,
+	Unorm8x2 = 0x08,
+	Unorm8x4 = 0x09,
+	Snorm8x2 = 0x0B,
+	Snorm8x4 = 0x0C,
+	Uint16x2 = 0x0E,
+	Uint16x4 = 0x0F,
+	Sint16x2 = 0x11,
+	Sint16x4 = 0x12,
+	Unorm16x2 = 0x14,
+	Unorm16x4 = 0x15,
+	Snorm16x2 = 0x17,
+	Snorm16x4 = 0x18,
+	Float16x2 = 0x1A,
+	Float16x4 = 0x1B,
+}
+
+enum WGPUAddressMode {
+	ClampToEdge = 1,
+	Repeat = 2,
+	MirrorRepeat = 3,
+}
+
+enum WGPUFilterMode {
+	Nearest = 1,
+	Linear = 2,
+}
+
+enum WGPUIndexFormat {
+	Uint16 = 1,
+	Uint32 = 2,
+}
+
+enum WGPUColorWriteMask {
+	All = 0xF,
+}
+
+enum Limit {
+	TextureDimension1D,
+	TextureDimension2D,
+	TextureDimension3D,
+	TextureArrayLayers,
+	BindGroups,
+	SampledTextures,
+	Samplers,
+	StorageBuffers,
+	StorageTextures,
+	UniformBuffers,
+	UniformBindingSize,
+	StorageBindingSize,
+	VertexBuffers,
+	VertexAttributes,
+	ColorAttachments,
+	WorkgroupSizeX,
+	WorkgroupSizeY,
+	WorkgroupSizeZ,
+	WorkgroupInvocations,
+	WorkgroupsPerDimension,
+	UniformAlignment,
+	StorageAlignment,
+}
+
+enum LayoutKind {
+	Uniform,
+	Texture,
+	Sampler,
+	StorageBuffer,
+	StorageTexture,
+}
 
 const LAYOUT_STRIDE = 6;
 const PL_BUFFER_COUNT = 0;
@@ -439,7 +514,7 @@ const NO_BIND_GROUP = null as unknown as Ptr<WgBindGroupImpl>;
 const NO_QUERY_SET = null as unknown as Ptr<WgQuerySetImpl>;
 
 struct FormatInfo {
-	native: int32;
+	native: WGPUTextureFormat;
 	blockBytes: int32;
 	blockSide: int32;
 	depth: boolean;
@@ -459,7 +534,7 @@ struct ViewSlot {
 	native: Ptr<WgViewImpl>;
 	binding: Ptr<WgViewImpl>;
 	swapchainResolve: Ptr<WgViewImpl>;
-	dimension: int32;
+	dimension: WGPUTextureViewDimension;
 }
 
 struct SamplerSlot {
@@ -471,7 +546,7 @@ struct ShaderBinding {
 	kind: BindingKind;
 	visibility: int32;
 	bindingType: int32;
-	viewDimension: int32;
+	viewDimension: WGPUTextureViewDimension;
 	storageFormat: int32;
 	size: int32;
 	format: GPUTextureFormat | null;
@@ -542,22 +617,48 @@ let bindGroups: Vec<BindGroupSlot> = [{}];
 	unreachable;
 }
 
-@noinline function stopOnMember(member: string, value: string): int32 {
+@noinline function stopOnMember(member: string, value: string): never {
 	console.log(`webgpu wgpu: ${member} '${value}' is not supported`);
 	unreachable;
 }
 
 @inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
-const NATIVE_FORMATS: int32[] = [
-	FORMAT_R8_UNORM, FORMAT_RG8_UNORM, FORMAT_RGBA8_UNORM, FORMAT_RGBA8_UNORM_SRGB,
-	FORMAT_BGRA8_UNORM, FORMAT_BGRA8_UNORM_SRGB, FORMAT_RGBA8_UINT, FORMAT_RGBA8_SINT,
-	FORMAT_R16_FLOAT, FORMAT_RG16_FLOAT, FORMAT_RGBA16_FLOAT, FORMAT_RGBA16_UINT,
-	FORMAT_R32_FLOAT, FORMAT_RG32_FLOAT, FORMAT_RGBA32_FLOAT, FORMAT_RGBA32_UINT, FORMAT_R32_UINT,
-	FORMAT_RGB10A2_UNORM, FORMAT_RG11B10_UFLOAT,
-	FORMAT_DEPTH16_UNORM, FORMAT_DEPTH32_FLOAT, FORMAT_DEPTH24_PLUS_STENCIL8,
-	FORMAT_BC1_RGBA_UNORM, FORMAT_BC3_RGBA_UNORM, FORMAT_BC4_R_UNORM, FORMAT_BC5_RG_UNORM, FORMAT_BC7_RGBA_UNORM,
-	FORMAT_ETC2_RGB8_UNORM, FORMAT_ETC2_RGBA8_UNORM, FORMAT_EAC_R11_UNORM, FORMAT_EAC_RG11_UNORM, FORMAT_ASTC_4X4_UNORM,
+function hasFeature(feature: WGPUFeatureName): boolean { return wgHasFeature(feature as int32) != 0; }
+
+const NATIVE_FORMATS: WGPUTextureFormat[] = [
+	WGPUTextureFormat.R8Unorm,
+	WGPUTextureFormat.RG8Unorm,
+	WGPUTextureFormat.RGBA8Unorm,
+	WGPUTextureFormat.RGBA8UnormSrgb,
+	WGPUTextureFormat.BGRA8Unorm,
+	WGPUTextureFormat.BGRA8UnormSrgb,
+	WGPUTextureFormat.RGBA8Uint,
+	WGPUTextureFormat.RGBA8Sint,
+	WGPUTextureFormat.R16Float,
+	WGPUTextureFormat.RG16Float,
+	WGPUTextureFormat.RGBA16Float,
+	WGPUTextureFormat.RGBA16Uint,
+	WGPUTextureFormat.R32Float,
+	WGPUTextureFormat.RG32Float,
+	WGPUTextureFormat.RGBA32Float,
+	WGPUTextureFormat.RGBA32Uint,
+	WGPUTextureFormat.R32Uint,
+	WGPUTextureFormat.RGB10A2Unorm,
+	WGPUTextureFormat.RG11B10Ufloat,
+	WGPUTextureFormat.Depth16Unorm,
+	WGPUTextureFormat.Depth32Float,
+	WGPUTextureFormat.Depth24PlusStencil8,
+	WGPUTextureFormat.BC1RGBAUnorm,
+	WGPUTextureFormat.BC3RGBAUnorm,
+	WGPUTextureFormat.BC4RUnorm,
+	WGPUTextureFormat.BC5RGUnorm,
+	WGPUTextureFormat.BC7RGBAUnorm,
+	WGPUTextureFormat.ETC2RGB8Unorm,
+	WGPUTextureFormat.ETC2RGBA8Unorm,
+	WGPUTextureFormat.EACR11Unorm,
+	WGPUTextureFormat.EACRG11Unorm,
+	WGPUTextureFormat.ASTC4x4Unorm,
 ];
 
 function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
@@ -571,93 +672,178 @@ function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
 	};
 }
 
-const COMPARE_FUNCTIONS: int32[] = [COMPARE_NEVER, COMPARE_LESS, COMPARE_EQUAL, COMPARE_LESS_EQUAL, COMPARE_GREATER, COMPARE_NOT_EQUAL, COMPARE_GREATER_EQUAL, COMPARE_ALWAYS];
+const COMPARE_FUNCTIONS: WGPUCompareFunction[] = [
+	WGPUCompareFunction.Never,
+	WGPUCompareFunction.Less,
+	WGPUCompareFunction.Equal,
+	WGPUCompareFunction.LessEqual,
+	WGPUCompareFunction.Greater,
+	WGPUCompareFunction.NotEqual,
+	WGPUCompareFunction.GreaterEqual,
+	WGPUCompareFunction.Always,
+];
 
-function compareFunction(compare: string | null, member: string): int32 { return compareNative(COMPARE_FUNCTIONS, compare, member, "wgpu"); }
+function compareFunction(compare: string | null, member: string): WGPUCompareFunction {
+	return compareNative(COMPARE_FUNCTIONS, compare, member, "wgpu");
+}
 
-function cullMode(cull: string): int32 {
+function cullMode(cull: string): WGPUCullMode {
 	return match (cull) {
-		"none" => CULL_NONE,
-		"front" => CULL_FRONT,
-		"back" => CULL_BACK,
+		"none" => WGPUCullMode.None,
+		"front" => WGPUCullMode.Front,
+		"back" => WGPUCullMode.Back,
 		_ => stopOnMember("primitive.cullMode", cull),
 	};
 }
 
-function frontFace(face: string): int32 {
+function frontFace(face: string): WGPUFrontFace {
 	return match (face) {
-		"ccw" => FRONT_CCW,
-		"cw" => FRONT_CW,
+		"ccw" => WGPUFrontFace.CCW,
+		"cw" => WGPUFrontFace.CW,
 		_ => stopOnMember("primitive.frontFace", face),
 	};
 }
 
-const BLEND_FACTORS: int32[] = [
-	BLEND_ZERO, BLEND_ONE, BLEND_SRC, BLEND_ONE_MINUS_SRC, BLEND_SRC_ALPHA, BLEND_ONE_MINUS_SRC_ALPHA, BLEND_DST, BLEND_ONE_MINUS_DST,
-	BLEND_DST_ALPHA, BLEND_ONE_MINUS_DST_ALPHA, BLEND_SRC_ALPHA_SATURATED, BLEND_CONSTANT, BLEND_ONE_MINUS_CONSTANT,
+const BLEND_FACTORS: WGPUBlendFactor[] = [
+	WGPUBlendFactor.Zero,
+	WGPUBlendFactor.One,
+	WGPUBlendFactor.Src,
+	WGPUBlendFactor.OneMinusSrc,
+	WGPUBlendFactor.SrcAlpha,
+	WGPUBlendFactor.OneMinusSrcAlpha,
+	WGPUBlendFactor.Dst,
+	WGPUBlendFactor.OneMinusDst,
+	WGPUBlendFactor.DstAlpha,
+	WGPUBlendFactor.OneMinusDstAlpha,
+	WGPUBlendFactor.SrcAlphaSaturated,
+	WGPUBlendFactor.Constant,
+	WGPUBlendFactor.OneMinusConstant,
 ];
 
-function blendFactor(factor: string | null, member: string): int32 { return blendFactorNative(BLEND_FACTORS, factor, member, "wgpu"); }
+function blendFactor(factor: string | null, member: string): WGPUBlendFactor {
+	return blendFactorNative(BLEND_FACTORS, factor, member, "wgpu");
+}
 
-function destinationFactor(factor: string | null, member: string): int32 {
-	if (factor == null) { return BLEND_ZERO; }
+function destinationFactor(factor: string | null, member: string): WGPUBlendFactor {
+	if (factor == null) { return WGPUBlendFactor.Zero; }
 	return blendFactor(factor, member);
 }
 
-const BLEND_OPERATIONS: int32[] = [BLEND_OP_ADD, BLEND_OP_SUBTRACT, BLEND_OP_REVERSE_SUBTRACT, BLEND_OP_MIN, BLEND_OP_MAX];
-
-function blendOperation(operation: string, member: string): int32 { return blendOperationNative(BLEND_OPERATIONS, operation, member, "wgpu"); }
-
-const VERTEX_FORMATS: int32[] = [
-	VERTEX_UINT8X2, VERTEX_UINT8X4, VERTEX_SINT8X2, VERTEX_SINT8X4, VERTEX_UNORM8X2, VERTEX_UNORM8X4, VERTEX_SNORM8X2, VERTEX_SNORM8X4,
-	VERTEX_UINT16X2, VERTEX_UINT16X4, VERTEX_SINT16X2, VERTEX_SINT16X4, VERTEX_UNORM16X2, VERTEX_UNORM16X4, VERTEX_SNORM16X2, VERTEX_SNORM16X4,
-	VERTEX_FLOAT16X2, VERTEX_FLOAT16X4, VERTEX_FLOAT32, VERTEX_FLOAT32X2, VERTEX_FLOAT32X3, VERTEX_FLOAT32X4, VERTEX_UINT32, VERTEX_UINT32X2,
-	VERTEX_UINT32X3, VERTEX_UINT32X4, VERTEX_SINT32, VERTEX_SINT32X2, VERTEX_SINT32X3, VERTEX_SINT32X4,
+const BLEND_OPERATIONS: WGPUBlendOperation[] = [
+	WGPUBlendOperation.Add,
+	WGPUBlendOperation.Subtract,
+	WGPUBlendOperation.ReverseSubtract,
+	WGPUBlendOperation.Min,
+	WGPUBlendOperation.Max,
 ];
 
-function vertexFormat(format: string): int32 { return vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "wgpu"); }
+function blendOperation(operation: string, member: string): WGPUBlendOperation {
+	return blendOperationNative(BLEND_OPERATIONS, operation, member, "wgpu");
+}
 
-const PRIMITIVE_TOPOLOGIES: int32[] = [TOPOLOGY_POINT_LIST, TOPOLOGY_LINE_LIST, TOPOLOGY_LINE_STRIP, TOPOLOGY_TRIANGLE_LIST, TOPOLOGY_TRIANGLE_STRIP];
+const VERTEX_FORMATS: WGPUVertexFormat[] = [
+	WGPUVertexFormat.Uint8x2,
+	WGPUVertexFormat.Uint8x4,
+	WGPUVertexFormat.Sint8x2,
+	WGPUVertexFormat.Sint8x4,
+	WGPUVertexFormat.Unorm8x2,
+	WGPUVertexFormat.Unorm8x4,
+	WGPUVertexFormat.Snorm8x2,
+	WGPUVertexFormat.Snorm8x4,
+	WGPUVertexFormat.Uint16x2,
+	WGPUVertexFormat.Uint16x4,
+	WGPUVertexFormat.Sint16x2,
+	WGPUVertexFormat.Sint16x4,
+	WGPUVertexFormat.Unorm16x2,
+	WGPUVertexFormat.Unorm16x4,
+	WGPUVertexFormat.Snorm16x2,
+	WGPUVertexFormat.Snorm16x4,
+	WGPUVertexFormat.Float16x2,
+	WGPUVertexFormat.Float16x4,
+	WGPUVertexFormat.Float32,
+	WGPUVertexFormat.Float32x2,
+	WGPUVertexFormat.Float32x3,
+	WGPUVertexFormat.Float32x4,
+	WGPUVertexFormat.Uint32,
+	WGPUVertexFormat.Uint32x2,
+	WGPUVertexFormat.Uint32x3,
+	WGPUVertexFormat.Uint32x4,
+	WGPUVertexFormat.Sint32,
+	WGPUVertexFormat.Sint32x2,
+	WGPUVertexFormat.Sint32x3,
+	WGPUVertexFormat.Sint32x4,
+];
 
-function primitiveTopology(topology: string | null): int32 { return topologyNative(PRIMITIVE_TOPOLOGIES, topology, "primitive.topology", "wgpu"); }
+function vertexFormat(format: string): WGPUVertexFormat {
+	return vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "wgpu");
+}
 
-const STENCIL_OPERATIONS: int32[] = [STENCIL_OP_KEEP, STENCIL_OP_ZERO, STENCIL_OP_REPLACE, STENCIL_OP_INVERT, STENCIL_OP_INCREMENT_CLAMP, STENCIL_OP_DECREMENT_CLAMP, STENCIL_OP_INCREMENT_WRAP, STENCIL_OP_DECREMENT_WRAP];
+const PRIMITIVE_TOPOLOGIES: WGPUPrimitiveTopology[] = [
+	WGPUPrimitiveTopology.PointList,
+	WGPUPrimitiveTopology.LineList,
+	WGPUPrimitiveTopology.LineStrip,
+	WGPUPrimitiveTopology.TriangleList,
+	WGPUPrimitiveTopology.TriangleStrip,
+];
 
-function stencilOperation(operation: string, member: string): int32 { return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "wgpu"); }
+function primitiveTopology(topology: string | null): WGPUPrimitiveTopology {
+	return topologyNative(PRIMITIVE_TOPOLOGIES, topology, "primitive.topology", "wgpu");
+}
 
-function mipmapFilterMode(filter: string): int32 {
+const STENCIL_OPERATIONS: WGPUStencilOperation[] = [
+	WGPUStencilOperation.Keep,
+	WGPUStencilOperation.Zero,
+	WGPUStencilOperation.Replace,
+	WGPUStencilOperation.Invert,
+	WGPUStencilOperation.IncrementClamp,
+	WGPUStencilOperation.DecrementClamp,
+	WGPUStencilOperation.IncrementWrap,
+	WGPUStencilOperation.DecrementWrap,
+];
+
+function stencilOperation(operation: string, member: string): WGPUStencilOperation {
+	return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "wgpu");
+}
+
+function mipmapFilterMode(filter: string): WGPUMipmapFilterMode {
 	return match (filter) {
-		"" | "nearest" => MIPMAP_NEAREST,
-		"linear" => MIPMAP_LINEAR,
+		"" | "nearest" => WGPUMipmapFilterMode.Nearest,
+		"linear" => WGPUMipmapFilterMode.Linear,
 		_ => stopOnMember("GPUSamplerDescriptor.mipmapFilter", filter),
 	};
 }
 
-function stepMode(mode: string): int32 {
+function stepMode(mode: string): WGPUVertexStepMode {
 	return match (mode) {
-		"vertex" => STEP_VERTEX,
-		"instance" => STEP_INSTANCE,
+		"vertex" => WGPUVertexStepMode.Vertex,
+		"instance" => WGPUVertexStepMode.Instance,
 		_ => stopOnMember("vertex.buffers stepMode", mode),
 	};
 }
 
-const ADDRESS_MODES: int32[] = [ADDRESS_CLAMP, ADDRESS_REPEAT, ADDRESS_MIRROR];
+const ADDRESS_MODES: WGPUAddressMode[] = [
+	WGPUAddressMode.ClampToEdge,
+	WGPUAddressMode.Repeat,
+	WGPUAddressMode.MirrorRepeat,
+];
 
-function addressMode(mode: string, member: string): int32 { return addressModeNative(ADDRESS_MODES, mode, member, "wgpu"); }
+function addressMode(mode: string, member: string): WGPUAddressMode {
+	return addressModeNative(ADDRESS_MODES, mode, member, "wgpu");
+}
 
-function filterMode(filter: string, member: string): int32 {
+function filterMode(filter: string, member: string): WGPUFilterMode {
 	return match (filter) {
-		"" | "nearest" => FILTER_NEAREST,
-		"linear" => FILTER_LINEAR,
+		"" | "nearest" => WGPUFilterMode.Nearest,
+		"linear" => WGPUFilterMode.Linear,
 		_ => stopOnMember(member, filter),
 	};
 }
 
-function indexFormat(format: GPUIndexFormat): int32 {
+function indexFormat(format: GPUIndexFormat): WGPUIndexFormat {
 	const value: string = format;
 	return match (value) {
-		"uint16" => INDEX_UINT16,
-		"uint32" => INDEX_UINT32,
+		"uint16" => WGPUIndexFormat.Uint16,
+		"uint32" => WGPUIndexFormat.Uint32,
 		_ => stopOnMember("setIndexBuffer indexFormat", value),
 	};
 }
@@ -666,66 +852,66 @@ function attachmentMember(index: int32, field: string): string {
 	return index < 0 ? `depthStencilAttachment.${field}` : `colorAttachments[${index}].${field}`;
 }
 
-function loadOp(op: string | null, index: int32, field: string): int32 {
+function loadOp(op: string | null, index: int32, field: string): WGPULoadOp {
 	const name = op ?? "";
 	return match (name) {
-		"clear" => LOAD_CLEAR,
-		"load" => LOAD_LOAD,
+		"clear" => WGPULoadOp.Clear,
+		"load" => WGPULoadOp.Load,
 		_ => stopOnMember(attachmentMember(index, field), name),
 	};
 }
 
-function storeOp(op: string | null, index: int32, field: string): int32 {
+function storeOp(op: string | null, index: int32, field: string): WGPUStoreOp {
 	const name = op ?? "";
 	return match (name) {
-		"store" => STORE_STORE,
-		"discard" => STORE_DISCARD,
+		"store" => WGPUStoreOp.Store,
+		"discard" => WGPUStoreOp.Discard,
 		_ => stopOnMember(attachmentMember(index, field), name),
 	};
 }
 
-function sampleType(sample: string): int32 {
+function sampleType(sample: string): WGPUTextureSampleType {
 	return match (sample) {
-		"" | "float" => SAMPLE_FLOAT,
-		"unfilterable-float" => SAMPLE_UNFILTERABLE_FLOAT,
-		"sint" => SAMPLE_SINT,
-		"uint" => SAMPLE_UINT,
+		"" | "float" => WGPUTextureSampleType.Float,
+		"unfilterable-float" => WGPUTextureSampleType.UnfilterableFloat,
+		"sint" => WGPUTextureSampleType.Sint,
+		"uint" => WGPUTextureSampleType.Uint,
 		_ => stopOnMember("GPUShaderBinding.sampleType", sample),
 	};
 }
 
-function bindingViewDimension(dimension: string): int32 {
+function bindingViewDimension(dimension: string): WGPUTextureViewDimension {
 	return match (dimension) {
-		"" | "2d" => VIEW_2D,
-		"2d-array" => VIEW_2D_ARRAY,
-		"cube" => VIEW_CUBE,
-		"cube-array" => VIEW_CUBE_ARRAY,
-		"3d" => VIEW_3D,
+		"" | "2d" => WGPUTextureViewDimension.TwoD,
+		"2d-array" => WGPUTextureViewDimension.TwoDArray,
+		"cube" => WGPUTextureViewDimension.Cube,
+		"cube-array" => WGPUTextureViewDimension.CubeArray,
+		"3d" => WGPUTextureViewDimension.ThreeD,
 		_ => stopOnMember("GPUShaderBinding.viewDimension", dimension),
 	};
 }
 
-function samplerType(sampler: string): int32 {
+function samplerType(sampler: string): WGPUSamplerBindingType {
 	return match (sampler) {
-		"filtering" => SAMPLER_FILTERING,
-		"non-filtering" => SAMPLER_NON_FILTERING,
+		"filtering" => WGPUSamplerBindingType.Filtering,
+		"non-filtering" => WGPUSamplerBindingType.NonFiltering,
 		_ => stopOnMember("GPUShaderBinding.samplerType", sampler),
 	};
 }
 
-function storageBufferType(type: string): int32 {
+function storageBufferType(type: string): WGPUBufferBindingType {
 	return match (type) {
-		"storage" => BUFFER_STORAGE,
-		"read-only-storage" => BUFFER_READ_ONLY_STORAGE,
+		"storage" => WGPUBufferBindingType.Storage,
+		"read-only-storage" => WGPUBufferBindingType.ReadOnlyStorage,
 		_ => stopOnMember("GPUShaderBinding.bufferType", type),
 	};
 }
 
-function storageAccess(access: string): int32 {
+function storageAccess(access: string): WGPUStorageTextureAccess {
 	return match (access) {
-		"write-only" => ACCESS_WRITE_ONLY,
-		"read-only" => ACCESS_READ_ONLY,
-		"read-write" => ACCESS_READ_WRITE,
+		"write-only" => WGPUStorageTextureAccess.WriteOnly,
+		"read-only" => WGPUStorageTextureAccess.ReadOnly,
+		"read-write" => WGPUStorageTextureAccess.ReadWrite,
 		_ => stopOnMember("GPUShaderBinding.storageAccess", access),
 	};
 }
@@ -733,21 +919,25 @@ function storageAccess(access: string): int32 {
 function bindingType(binding: GPUShaderBinding, kind: BindingKind): int32 {
 	return match (kind) {
 		BindingKind.Uniform => 0,
-		BindingKind.Texture => sampleType(binding.sampleType ?? ""),
-		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering"),
-		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? ""),
-		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? ""),
+		BindingKind.Texture => sampleType(binding.sampleType ?? "") as int32,
+		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering") as int32,
+		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? "") as int32,
+		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? "") as int32,
 	};
 }
 
-function storageCapable(native: int32): boolean {
-	if (native == FORMAT_BGRA8_UNORM) { return wgHasFeature(FEATURE_BGRA8_UNORM_STORAGE) != 0; }
-	return native == FORMAT_RGBA8_UNORM || native == FORMAT_RGBA8_UINT || native == FORMAT_RGBA8_SINT
-		|| native == FORMAT_RGBA16_UINT || native == FORMAT_RGBA16_FLOAT || native == FORMAT_R32_UINT
-		|| native == FORMAT_R32_FLOAT || native == FORMAT_RG32_FLOAT || native == FORMAT_RGBA32_FLOAT;
+function storageCapable(native: WGPUTextureFormat): boolean {
+	return match (native) {
+		WGPUTextureFormat.BGRA8Unorm => hasFeature(WGPUFeatureName.BGRA8UnormStorage),
+		WGPUTextureFormat.RGBA8Unorm | WGPUTextureFormat.RGBA8Uint | WGPUTextureFormat.RGBA8Sint => true,
+		WGPUTextureFormat.RGBA16Uint | WGPUTextureFormat.RGBA16Float => true,
+		WGPUTextureFormat.R32Uint | WGPUTextureFormat.R32Float => true,
+		WGPUTextureFormat.RG32Float | WGPUTextureFormat.RGBA32Float => true,
+		_ => false,
+	};
 }
 
-function storageFormatOf(format: GPUTextureFormat | null, member: string): int32 {
+function storageFormatOf(format: GPUTextureFormat | null, member: string): WGPUTextureFormat {
 	if (format == null) { stop(`${member} is required for a storage-texture binding`); }
 	const name: string = format;
 	const info = formatInfo(format, member);
@@ -757,188 +947,188 @@ function storageFormatOf(format: GPUTextureFormat | null, member: string): int32
 
 function checkMirroredConstants(): void {
 	const values: int32[] = [
-		FORMAT_R8_UNORM,
-		FORMAT_R16_FLOAT,
-		FORMAT_RG8_UNORM,
-		FORMAT_R32_FLOAT,
-		FORMAT_R32_UINT,
-		FORMAT_RG16_FLOAT,
-		FORMAT_RGBA8_UNORM,
-		FORMAT_RGBA8_UNORM_SRGB,
-		FORMAT_RGBA8_UINT,
-		FORMAT_RGBA8_SINT,
-		FORMAT_BGRA8_UNORM,
-		FORMAT_BGRA8_UNORM_SRGB,
-		FORMAT_RGB10A2_UNORM,
-		FORMAT_RG11B10_UFLOAT,
-		FORMAT_RG32_FLOAT,
-		FORMAT_RGBA16_UINT,
-		FORMAT_RGBA16_FLOAT,
-		FORMAT_RGBA32_FLOAT,
-		FORMAT_RGBA32_UINT,
-		FORMAT_DEPTH16_UNORM,
-		FORMAT_DEPTH24_PLUS_STENCIL8,
-		FORMAT_DEPTH32_FLOAT,
-		FORMAT_BC1_RGBA_UNORM,
-		FORMAT_BC3_RGBA_UNORM,
-		FORMAT_BC4_R_UNORM,
-		FORMAT_BC5_RG_UNORM,
-		FORMAT_BC7_RGBA_UNORM,
-		FORMAT_ETC2_RGB8_UNORM,
-		FORMAT_ETC2_RGBA8_UNORM,
-		FORMAT_EAC_R11_UNORM,
-		FORMAT_EAC_RG11_UNORM,
-		FORMAT_ASTC_4X4_UNORM,
-		FEATURE_DEPTH_CLIP_CONTROL,
-		FEATURE_DEPTH32_FLOAT_STENCIL8,
-		FEATURE_TEXTURE_COMPRESSION_BC,
-		FEATURE_TEXTURE_COMPRESSION_ETC2,
-		FEATURE_TEXTURE_COMPRESSION_ASTC,
-		FEATURE_TIMESTAMP_QUERY,
-		FEATURE_INDIRECT_FIRST_INSTANCE,
-		FEATURE_SHADER_F16,
-		FEATURE_RG11B10_UFLOAT_RENDERABLE,
-		FEATURE_BGRA8_UNORM_STORAGE,
-		FEATURE_FLOAT32_FILTERABLE,
-		FEATURE_FLOAT32_BLENDABLE,
-		FEATURE_DUAL_SOURCE_BLENDING,
-		TOPOLOGY_POINT_LIST,
-		TOPOLOGY_LINE_LIST,
-		TOPOLOGY_LINE_STRIP,
-		TOPOLOGY_TRIANGLE_LIST,
-		TOPOLOGY_TRIANGLE_STRIP,
-		DIMENSION_2D,
-		DIMENSION_3D,
-		VIEW_2D,
-		VIEW_2D_ARRAY,
-		VIEW_CUBE,
-		VIEW_CUBE_ARRAY,
-		VIEW_3D,
-		MIPMAP_NEAREST,
-		MIPMAP_LINEAR,
-		BUFFER_STORAGE,
-		BUFFER_READ_ONLY_STORAGE,
-		ACCESS_WRITE_ONLY,
-		ACCESS_READ_ONLY,
-		ACCESS_READ_WRITE,
-		SAMPLE_FLOAT,
-		SAMPLE_UNFILTERABLE_FLOAT,
-		SAMPLE_SINT,
-		SAMPLE_UINT,
-		SAMPLER_FILTERING,
-		SAMPLER_NON_FILTERING,
-		ASPECT_ALL,
-		ASPECT_DEPTH_ONLY,
-		LOAD_LOAD,
-		LOAD_CLEAR,
-		STORE_STORE,
-		STORE_DISCARD,
-		STEP_VERTEX,
-		STEP_INSTANCE,
-		CULL_NONE,
-		CULL_FRONT,
-		CULL_BACK,
-		FRONT_CCW,
-		FRONT_CW,
-		COMPARE_NEVER,
-		COMPARE_LESS,
-		COMPARE_EQUAL,
-		COMPARE_LESS_EQUAL,
-		COMPARE_GREATER,
-		COMPARE_NOT_EQUAL,
-		COMPARE_GREATER_EQUAL,
-		COMPARE_ALWAYS,
-		BLEND_ZERO,
-		BLEND_ONE,
-		BLEND_SRC,
-		BLEND_ONE_MINUS_SRC,
-		BLEND_SRC_ALPHA,
-		BLEND_ONE_MINUS_SRC_ALPHA,
-		BLEND_DST,
-		BLEND_ONE_MINUS_DST,
-		BLEND_DST_ALPHA,
-		BLEND_ONE_MINUS_DST_ALPHA,
-		BLEND_SRC_ALPHA_SATURATED,
-		BLEND_CONSTANT,
-		BLEND_ONE_MINUS_CONSTANT,
-		BLEND_OP_ADD,
-		BLEND_OP_SUBTRACT,
-		BLEND_OP_REVERSE_SUBTRACT,
-		BLEND_OP_MIN,
-		BLEND_OP_MAX,
-		STENCIL_OP_KEEP,
-		STENCIL_OP_ZERO,
-		STENCIL_OP_REPLACE,
-		STENCIL_OP_INVERT,
-		STENCIL_OP_INCREMENT_CLAMP,
-		STENCIL_OP_DECREMENT_CLAMP,
-		STENCIL_OP_INCREMENT_WRAP,
-		STENCIL_OP_DECREMENT_WRAP,
-		VERTEX_FLOAT32,
-		VERTEX_FLOAT32X2,
-		VERTEX_FLOAT32X3,
-		VERTEX_FLOAT32X4,
-		VERTEX_UINT32,
-		VERTEX_UINT32X2,
-		VERTEX_UINT32X3,
-		VERTEX_UINT32X4,
-		VERTEX_SINT32,
-		VERTEX_SINT32X2,
-		VERTEX_SINT32X3,
-		VERTEX_SINT32X4,
-		VERTEX_UINT8X2,
-		VERTEX_UINT8X4,
-		VERTEX_SINT8X2,
-		VERTEX_SINT8X4,
-		VERTEX_UNORM8X2,
-		VERTEX_UNORM8X4,
-		VERTEX_SNORM8X2,
-		VERTEX_SNORM8X4,
-		VERTEX_UINT16X2,
-		VERTEX_UINT16X4,
-		VERTEX_SINT16X2,
-		VERTEX_SINT16X4,
-		VERTEX_UNORM16X2,
-		VERTEX_UNORM16X4,
-		VERTEX_SNORM16X2,
-		VERTEX_SNORM16X4,
-		VERTEX_FLOAT16X2,
-		VERTEX_FLOAT16X4,
-		ADDRESS_CLAMP,
-		ADDRESS_REPEAT,
-		ADDRESS_MIRROR,
-		FILTER_NEAREST,
-		FILTER_LINEAR,
-		INDEX_UINT16,
-		INDEX_UINT32,
-		COLOR_WRITE_ALL,
-		LIMIT_TEXTURE_DIMENSION_1D,
-		LIMIT_TEXTURE_DIMENSION_2D,
-		LIMIT_TEXTURE_DIMENSION_3D,
-		LIMIT_TEXTURE_ARRAY_LAYERS,
-		LIMIT_BIND_GROUPS,
-		LIMIT_SAMPLED_TEXTURES,
-		LIMIT_SAMPLERS,
-		LIMIT_STORAGE_BUFFERS,
-		LIMIT_STORAGE_TEXTURES,
-		LIMIT_UNIFORM_BUFFERS,
-		LIMIT_UNIFORM_BINDING_SIZE,
-		LIMIT_STORAGE_BINDING_SIZE,
-		LIMIT_VERTEX_BUFFERS,
-		LIMIT_VERTEX_ATTRIBUTES,
-		LIMIT_COLOR_ATTACHMENTS,
-		LIMIT_WORKGROUP_SIZE_X,
-		LIMIT_WORKGROUP_SIZE_Y,
-		LIMIT_WORKGROUP_SIZE_Z,
-		LIMIT_WORKGROUP_INVOCATIONS,
-		LIMIT_WORKGROUPS_PER_DIMENSION,
-		LIMIT_UNIFORM_ALIGNMENT,
-		LIMIT_STORAGE_ALIGNMENT,
-		LAYOUT_UNIFORM,
-		LAYOUT_TEXTURE,
-		LAYOUT_SAMPLER,
-		LAYOUT_STORAGE_BUFFER,
-		LAYOUT_STORAGE_TEXTURE,
+		WGPUTextureFormat.R8Unorm as int32,
+		WGPUTextureFormat.R16Float as int32,
+		WGPUTextureFormat.RG8Unorm as int32,
+		WGPUTextureFormat.R32Float as int32,
+		WGPUTextureFormat.R32Uint as int32,
+		WGPUTextureFormat.RG16Float as int32,
+		WGPUTextureFormat.RGBA8Unorm as int32,
+		WGPUTextureFormat.RGBA8UnormSrgb as int32,
+		WGPUTextureFormat.RGBA8Uint as int32,
+		WGPUTextureFormat.RGBA8Sint as int32,
+		WGPUTextureFormat.BGRA8Unorm as int32,
+		WGPUTextureFormat.BGRA8UnormSrgb as int32,
+		WGPUTextureFormat.RGB10A2Unorm as int32,
+		WGPUTextureFormat.RG11B10Ufloat as int32,
+		WGPUTextureFormat.RG32Float as int32,
+		WGPUTextureFormat.RGBA16Uint as int32,
+		WGPUTextureFormat.RGBA16Float as int32,
+		WGPUTextureFormat.RGBA32Float as int32,
+		WGPUTextureFormat.RGBA32Uint as int32,
+		WGPUTextureFormat.Depth16Unorm as int32,
+		WGPUTextureFormat.Depth24PlusStencil8 as int32,
+		WGPUTextureFormat.Depth32Float as int32,
+		WGPUTextureFormat.BC1RGBAUnorm as int32,
+		WGPUTextureFormat.BC3RGBAUnorm as int32,
+		WGPUTextureFormat.BC4RUnorm as int32,
+		WGPUTextureFormat.BC5RGUnorm as int32,
+		WGPUTextureFormat.BC7RGBAUnorm as int32,
+		WGPUTextureFormat.ETC2RGB8Unorm as int32,
+		WGPUTextureFormat.ETC2RGBA8Unorm as int32,
+		WGPUTextureFormat.EACR11Unorm as int32,
+		WGPUTextureFormat.EACRG11Unorm as int32,
+		WGPUTextureFormat.ASTC4x4Unorm as int32,
+		WGPUFeatureName.DepthClipControl as int32,
+		WGPUFeatureName.Depth32FloatStencil8 as int32,
+		WGPUFeatureName.TextureCompressionBC as int32,
+		WGPUFeatureName.TextureCompressionETC2 as int32,
+		WGPUFeatureName.TextureCompressionASTC as int32,
+		WGPUFeatureName.TimestampQuery as int32,
+		WGPUFeatureName.IndirectFirstInstance as int32,
+		WGPUFeatureName.ShaderF16 as int32,
+		WGPUFeatureName.RG11B10UfloatRenderable as int32,
+		WGPUFeatureName.BGRA8UnormStorage as int32,
+		WGPUFeatureName.Float32Filterable as int32,
+		WGPUFeatureName.Float32Blendable as int32,
+		WGPUFeatureName.DualSourceBlending as int32,
+		WGPUPrimitiveTopology.PointList as int32,
+		WGPUPrimitiveTopology.LineList as int32,
+		WGPUPrimitiveTopology.LineStrip as int32,
+		WGPUPrimitiveTopology.TriangleList as int32,
+		WGPUPrimitiveTopology.TriangleStrip as int32,
+		WGPUTextureDimension.TwoD as int32,
+		WGPUTextureDimension.ThreeD as int32,
+		WGPUTextureViewDimension.TwoD as int32,
+		WGPUTextureViewDimension.TwoDArray as int32,
+		WGPUTextureViewDimension.Cube as int32,
+		WGPUTextureViewDimension.CubeArray as int32,
+		WGPUTextureViewDimension.ThreeD as int32,
+		WGPUMipmapFilterMode.Nearest as int32,
+		WGPUMipmapFilterMode.Linear as int32,
+		WGPUBufferBindingType.Storage as int32,
+		WGPUBufferBindingType.ReadOnlyStorage as int32,
+		WGPUStorageTextureAccess.WriteOnly as int32,
+		WGPUStorageTextureAccess.ReadOnly as int32,
+		WGPUStorageTextureAccess.ReadWrite as int32,
+		WGPUTextureSampleType.Float as int32,
+		WGPUTextureSampleType.UnfilterableFloat as int32,
+		WGPUTextureSampleType.Sint as int32,
+		WGPUTextureSampleType.Uint as int32,
+		WGPUSamplerBindingType.Filtering as int32,
+		WGPUSamplerBindingType.NonFiltering as int32,
+		WGPUTextureAspect.All as int32,
+		WGPUTextureAspect.DepthOnly as int32,
+		WGPULoadOp.Load as int32,
+		WGPULoadOp.Clear as int32,
+		WGPUStoreOp.Store as int32,
+		WGPUStoreOp.Discard as int32,
+		WGPUVertexStepMode.Vertex as int32,
+		WGPUVertexStepMode.Instance as int32,
+		WGPUCullMode.None as int32,
+		WGPUCullMode.Front as int32,
+		WGPUCullMode.Back as int32,
+		WGPUFrontFace.CCW as int32,
+		WGPUFrontFace.CW as int32,
+		WGPUCompareFunction.Never as int32,
+		WGPUCompareFunction.Less as int32,
+		WGPUCompareFunction.Equal as int32,
+		WGPUCompareFunction.LessEqual as int32,
+		WGPUCompareFunction.Greater as int32,
+		WGPUCompareFunction.NotEqual as int32,
+		WGPUCompareFunction.GreaterEqual as int32,
+		WGPUCompareFunction.Always as int32,
+		WGPUBlendFactor.Zero as int32,
+		WGPUBlendFactor.One as int32,
+		WGPUBlendFactor.Src as int32,
+		WGPUBlendFactor.OneMinusSrc as int32,
+		WGPUBlendFactor.SrcAlpha as int32,
+		WGPUBlendFactor.OneMinusSrcAlpha as int32,
+		WGPUBlendFactor.Dst as int32,
+		WGPUBlendFactor.OneMinusDst as int32,
+		WGPUBlendFactor.DstAlpha as int32,
+		WGPUBlendFactor.OneMinusDstAlpha as int32,
+		WGPUBlendFactor.SrcAlphaSaturated as int32,
+		WGPUBlendFactor.Constant as int32,
+		WGPUBlendFactor.OneMinusConstant as int32,
+		WGPUBlendOperation.Add as int32,
+		WGPUBlendOperation.Subtract as int32,
+		WGPUBlendOperation.ReverseSubtract as int32,
+		WGPUBlendOperation.Min as int32,
+		WGPUBlendOperation.Max as int32,
+		WGPUStencilOperation.Keep as int32,
+		WGPUStencilOperation.Zero as int32,
+		WGPUStencilOperation.Replace as int32,
+		WGPUStencilOperation.Invert as int32,
+		WGPUStencilOperation.IncrementClamp as int32,
+		WGPUStencilOperation.DecrementClamp as int32,
+		WGPUStencilOperation.IncrementWrap as int32,
+		WGPUStencilOperation.DecrementWrap as int32,
+		WGPUVertexFormat.Float32 as int32,
+		WGPUVertexFormat.Float32x2 as int32,
+		WGPUVertexFormat.Float32x3 as int32,
+		WGPUVertexFormat.Float32x4 as int32,
+		WGPUVertexFormat.Uint32 as int32,
+		WGPUVertexFormat.Uint32x2 as int32,
+		WGPUVertexFormat.Uint32x3 as int32,
+		WGPUVertexFormat.Uint32x4 as int32,
+		WGPUVertexFormat.Sint32 as int32,
+		WGPUVertexFormat.Sint32x2 as int32,
+		WGPUVertexFormat.Sint32x3 as int32,
+		WGPUVertexFormat.Sint32x4 as int32,
+		WGPUVertexFormat.Uint8x2 as int32,
+		WGPUVertexFormat.Uint8x4 as int32,
+		WGPUVertexFormat.Sint8x2 as int32,
+		WGPUVertexFormat.Sint8x4 as int32,
+		WGPUVertexFormat.Unorm8x2 as int32,
+		WGPUVertexFormat.Unorm8x4 as int32,
+		WGPUVertexFormat.Snorm8x2 as int32,
+		WGPUVertexFormat.Snorm8x4 as int32,
+		WGPUVertexFormat.Uint16x2 as int32,
+		WGPUVertexFormat.Uint16x4 as int32,
+		WGPUVertexFormat.Sint16x2 as int32,
+		WGPUVertexFormat.Sint16x4 as int32,
+		WGPUVertexFormat.Unorm16x2 as int32,
+		WGPUVertexFormat.Unorm16x4 as int32,
+		WGPUVertexFormat.Snorm16x2 as int32,
+		WGPUVertexFormat.Snorm16x4 as int32,
+		WGPUVertexFormat.Float16x2 as int32,
+		WGPUVertexFormat.Float16x4 as int32,
+		WGPUAddressMode.ClampToEdge as int32,
+		WGPUAddressMode.Repeat as int32,
+		WGPUAddressMode.MirrorRepeat as int32,
+		WGPUFilterMode.Nearest as int32,
+		WGPUFilterMode.Linear as int32,
+		WGPUIndexFormat.Uint16 as int32,
+		WGPUIndexFormat.Uint32 as int32,
+		WGPUColorWriteMask.All as int32,
+		Limit.TextureDimension1D as int32,
+		Limit.TextureDimension2D as int32,
+		Limit.TextureDimension3D as int32,
+		Limit.TextureArrayLayers as int32,
+		Limit.BindGroups as int32,
+		Limit.SampledTextures as int32,
+		Limit.Samplers as int32,
+		Limit.StorageBuffers as int32,
+		Limit.StorageTextures as int32,
+		Limit.UniformBuffers as int32,
+		Limit.UniformBindingSize as int32,
+		Limit.StorageBindingSize as int32,
+		Limit.VertexBuffers as int32,
+		Limit.VertexAttributes as int32,
+		Limit.ColorAttachments as int32,
+		Limit.WorkgroupSizeX as int32,
+		Limit.WorkgroupSizeY as int32,
+		Limit.WorkgroupSizeZ as int32,
+		Limit.WorkgroupInvocations as int32,
+		Limit.WorkgroupsPerDimension as int32,
+		Limit.UniformAlignment as int32,
+		Limit.StorageAlignment as int32,
+		LayoutKind.Uniform as int32,
+		LayoutKind.Texture as int32,
+		LayoutKind.Sampler as int32,
+		LayoutKind.StorageBuffer as int32,
+		LayoutKind.StorageTexture as int32,
 		LAYOUT_STRIDE,
 		PL_BUFFER_COUNT,
 		PL_TARGET_COUNT,
@@ -1061,7 +1251,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	const usage = texture.usage & ~(GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
 	const attachment = has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	if (sampleCount > 1 && has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { stop("a multisampled texture cannot be STORAGE_BINDING"); }
-	if (attachment && info.native == FORMAT_RG11B10_UFLOAT && wgHasFeature(FEATURE_RG11B10_UFLOAT_RENDERABLE) == 0) {
+	if (attachment && info.native == WGPUTextureFormat.RG11B10Ufloat && !hasFeature(WGPUFeatureName.RG11B10UfloatRenderable)) {
 		stop("rg11b10ufloat as RENDER_ATTACHMENT needs the device feature rg11b10ufloat-renderable, which this device was not created with");
 	}
 	const label = labelText(descriptor.label);
@@ -1070,8 +1260,8 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 		height,
 		layers,
 		mipLevels,
-		volume ? DIMENSION_3D : DIMENSION_2D,
-		info.native,
+		(volume ? WGPUTextureDimension.ThreeD : WGPUTextureDimension.TwoD) as int32,
+		info.native as int32,
 		usage,
 		sampleCount,
 		label,
@@ -1139,13 +1329,15 @@ export function writeTexture<T>(
 	);
 }
 
-function viewDimensionOf(name: string): int32 {
-	if (name == "2d") { return VIEW_2D; }
-	if (name == "2d-array") { return VIEW_2D_ARRAY; }
-	if (name == "cube") { return VIEW_CUBE; }
-	if (name == "cube-array") { return VIEW_CUBE_ARRAY; }
-	if (name == "3d") { return VIEW_3D; }
-	return stopOnMember("GPUTextureViewDescriptor.dimension", name);
+function viewDimensionOf(name: string): WGPUTextureViewDimension {
+	return match (name) {
+		"2d" => WGPUTextureViewDimension.TwoD,
+		"2d-array" => WGPUTextureViewDimension.TwoDArray,
+		"cube" => WGPUTextureViewDimension.Cube,
+		"cube-array" => WGPUTextureViewDimension.CubeArray,
+		"3d" => WGPUTextureViewDimension.ThreeD,
+		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
+	};
 }
 
 export function createView(view: ViewRecord, descriptor: GPUTextureViewDescriptor): void {
@@ -1157,13 +1349,13 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 	const baseLayer = view.baseLayer;
 	const layerCount = view.layerCount;
 	const dimension = viewDimensionOf(view.dimension);
-	const native = wgCreateView(textures[t].native, ASPECT_ALL, dimension, baseMip, mipCount, baseLayer, layerCount, label);
+	const native = wgCreateView(textures[t].native, WGPUTextureAspect.All as int32, dimension as int32, baseMip, mipCount, baseLayer, layerCount, label);
 	if (native == null) { stop(`wgpuTextureCreateView failed for ${labelOf(descriptor.label)}`); }
 	let binding = NO_VIEW;
 	if (has(textureRecords.slots[t].usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
 		binding = native;
 		if (info.stencil) {
-			binding = wgCreateView(textures[t].native, ASPECT_DEPTH_ONLY, dimension, baseMip, mipCount, baseLayer, layerCount, label);
+			binding = wgCreateView(textures[t].native, WGPUTextureAspect.DepthOnly as int32, dimension as int32, baseMip, mipCount, baseLayer, layerCount, label);
 		}
 		if (binding == null) {
 			stop(`wgpuTextureCreateView (depth aspect) failed for ${labelOf(descriptor.label)}`);
@@ -1200,15 +1392,15 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
 	const compare = descriptor.compare;
 	const native = wgCreateSampler(
-		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
-		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
-		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
-		magFilter,
-		minFilter,
-		mipmapFilter,
+		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU") as int32,
+		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV") as int32,
+		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW") as int32,
+		magFilter as int32,
+		minFilter as int32,
+		mipmapFilter as int32,
 		descriptor.lodMinClamp,
 		maxLod,
-		compare == null ? 0 : compareFunction(compare, "GPUSamplerDescriptor.compare"),
+		compare == null ? 0 : compareFunction(compare, "GPUSamplerDescriptor.compare") as int32,
 		clampedAnisotropy(descriptor.maxAnisotropy),
 		labelText(descriptor.label),
 	);
@@ -1245,7 +1437,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 			visibility: descriptor.bindings[i].visibility,
 			bindingType: bindingType(descriptor.bindings[i], kind),
 			viewDimension: bindingViewDimension(descriptor.bindings[i].viewDimension ?? ""),
-			storageFormat: kind == BindingKind.StorageTexture ? storageFormatOf(descriptor.bindings[i].storageFormat, "GPUShaderBinding.storageFormat") : 0,
+			storageFormat: kind == BindingKind.StorageTexture ? storageFormatOf(descriptor.bindings[i].storageFormat, "GPUShaderBinding.storageFormat") as int32 : 0,
 			size: descriptor.bindings[i].size,
 			format: descriptor.bindings[i].storageFormat,
 		};
@@ -1273,18 +1465,18 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	const uniformEntries = new Array<int32>(GPU_MAX_SHADER_BINDINGS * LAYOUT_STRIDE);
 	for (let u = 0; u < slot.uniformCount; u++) {
 		const binding = slot.uniforms[u];
-		packLayoutEntry(uniformEntries, u, binding.binding, binding.visibility, LAYOUT_UNIFORM, 0, VIEW_2D, 0);
+		packLayoutEntry(uniformEntries, u, binding.binding, binding.visibility, LayoutKind.Uniform, 0, WGPUTextureViewDimension.TwoD, 0);
 	}
 	slot.groupLayouts[GPU_UNIFORM_GROUP] = wgCreateLayout(uniformEntries[0], slot.uniformCount, labelText(descriptor.label));
 	const resourceEntries = new Array<int32>(GPU_MAX_SHADER_BINDINGS * LAYOUT_STRIDE);
 	for (let r = 0; r < slot.resourceCount; r++) {
 		const binding = slot.resources[r];
 		const layoutKind = match (binding.kind) {
-			BindingKind.Texture => LAYOUT_TEXTURE,
-			BindingKind.Sampler => LAYOUT_SAMPLER,
-			BindingKind.StorageBuffer => LAYOUT_STORAGE_BUFFER,
-			BindingKind.StorageTexture => LAYOUT_STORAGE_TEXTURE,
-			BindingKind.Uniform => LAYOUT_UNIFORM,
+			BindingKind.Texture => LayoutKind.Texture,
+			BindingKind.Sampler => LayoutKind.Sampler,
+			BindingKind.StorageBuffer => LayoutKind.StorageBuffer,
+			BindingKind.StorageTexture => LayoutKind.StorageTexture,
+			BindingKind.Uniform => LayoutKind.Uniform,
 		};
 		packLayoutEntry(resourceEntries, r, binding.binding, binding.visibility, layoutKind, binding.bindingType, binding.viewDimension, binding.storageFormat);
 	}
@@ -1301,17 +1493,17 @@ function packLayoutEntry(
 	index: int32,
 	binding: int32,
 	visibility: int32,
-	kind: int32,
+	kind: LayoutKind,
 	bindingType: int32,
-	viewDimension: int32,
+	viewDimension: WGPUTextureViewDimension,
 	storageFormat: int32,
 ): void {
 	const at = index * LAYOUT_STRIDE;
 	entries[at] = binding;
 	entries[at + 1] = visibility;
-	entries[at + 2] = kind;
+	entries[at + 2] = kind as int32;
 	entries[at + 3] = bindingType;
-	entries[at + 4] = viewDimension;
+	entries[at + 4] = viewDimension as int32;
 	entries[at + 5] = storageFormat;
 }
 
@@ -1324,12 +1516,12 @@ function packLayoutEntry(
 		const binding = native.binding;
 		stop(`shader binding ${binding} is outside the WGSL group ${group} range 0..${last}`);
 	}
-	const writable = (native.kind == BindingKind.StorageBuffer && native.bindingType == BUFFER_STORAGE)
-		|| (native.kind == BindingKind.StorageTexture && native.bindingType != ACCESS_READ_ONLY);
+	const writable = (native.kind == BindingKind.StorageBuffer && native.bindingType == (WGPUBufferBindingType.Storage as int32))
+		|| (native.kind == BindingKind.StorageTexture && native.bindingType != (WGPUStorageTextureAccess.ReadOnly as int32));
 	if (writable && (native.visibility & (GPUShaderStage.VERTEX as int32)) != 0) {
 		stop(`shader binding ${native.binding} is writable storage in the vertex stage, which WebGPU does not allow`);
 	}
-	if (native.kind == BindingKind.StorageTexture && (native.viewDimension == VIEW_CUBE || native.viewDimension == VIEW_CUBE_ARRAY)) {
+	if (native.kind == BindingKind.StorageTexture && (native.viewDimension == WGPUTextureViewDimension.Cube || native.viewDimension == WGPUTextureViewDimension.CubeArray)) {
 		stop(`shader binding ${native.binding} is a storage texture with a cube viewDimension, which WebGPU does not allow`);
 	}
 }
@@ -1364,9 +1556,9 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		const info = formatInfo(depthFormat, "depthStencil.format");
 		if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
 		const ds = descriptor.depthStencil;
-		state[PL_DEPTH_FORMAT] = info.native;
+		state[PL_DEPTH_FORMAT] = info.native as int32;
 		state[PL_DEPTH_WRITE] = ds.depthWriteEnabled ? 1 : 0;
-		state[PL_DEPTH_COMPARE] = compareFunction(ds.depthCompare, "depthStencil.depthCompare");
+		state[PL_DEPTH_COMPARE] = compareFunction(ds.depthCompare, "depthStencil.depthCompare") as int32;
 		state[PL_STENCIL_READ_MASK] = stencil8Mask(ds.stencilReadMask);
 		state[PL_STENCIL_WRITE_MASK] = stencil8Mask(ds.stencilWriteMask);
 		state[PL_DEPTH_BIAS] = ds.depthBias;
@@ -1376,10 +1568,10 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		packStencilFace(state, PL_STENCIL_BACK, ds.stencilBack, "depthStencil.stencilBack");
 	}
 	state[PL_TARGET_COUNT] = describeColorTargets(descriptor, state);
-	state[PL_TOPOLOGY] = topology;
+	state[PL_TOPOLOGY] = topology as int32;
 	state[PL_STRIP_INDEX_FORMAT] = stripIndexFormat;
-	state[PL_CULL_MODE] = cullMode(descriptor.primitive.cullMode ?? "none");
-	state[PL_FRONT_FACE] = frontFace(descriptor.primitive.frontFace ?? "ccw");
+	state[PL_CULL_MODE] = cullMode(descriptor.primitive.cullMode ?? "none") as int32;
+	state[PL_FRONT_FACE] = frontFace(descriptor.primitive.frontFace ?? "ccw") as int32;
 	state[PL_UNCLIPPED_DEPTH] = descriptor.primitive.unclippedDepth ? 1 : 0;
 	state[PL_SAMPLE_COUNT] = descriptor.multisample.count;
 	const native = wgCreatePipeline(
@@ -1404,16 +1596,16 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 }
 
 function packStencilFace(state: int32[], at: int32, face: GPUStencilFaceState, member: string): void {
-	state[at] = compareFunction(face.compare, `${member}.compare`);
-	state[at + 1] = stencilOperation(face.failOp ?? "", `${member}.failOp`);
-	state[at + 2] = stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`);
-	state[at + 3] = stencilOperation(face.passOp ?? "", `${member}.passOp`);
+	state[at] = compareFunction(face.compare, `${member}.compare`) as int32;
+	state[at + 1] = stencilOperation(face.failOp ?? "", `${member}.failOp`) as int32;
+	state[at + 2] = stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`) as int32;
+	state[at + 3] = stencilOperation(face.passOp ?? "", `${member}.passOp`) as int32;
 }
 
 function stripIndexFormatOf(state: GPUPrimitiveState): int32 {
 	const format = state.stripIndexFormat;
 	if (format == null) { return 0; }
-	return indexFormat(format);
+	return indexFormat(format) as int32;
 }
 
 function describeVertexBuffers(descriptor: GPURenderPipelineDescriptor, state: int32[]): int32 {
@@ -1427,13 +1619,13 @@ function describeVertexBuffers(descriptor: GPURenderPipelineDescriptor, state: i
 		if (!used) { continue; }
 		const at = PL_BUFFERS + b * PL_BUFFER_STRIDE;
 		state[at] = stride;
-		state[at + 1] = stepMode(descriptor.vertex.buffers[b].stepMode ?? "vertex");
+		state[at + 1] = stepMode(descriptor.vertex.buffers[b].stepMode ?? "vertex") as int32;
 		let attributes = 0;
 		for (let a = 0; a < GPU_MAX_VERTEX_ATTRIBUTES; a++) {
 			const format = descriptor.vertex.buffers[b].attributes[a].format;
 			if (format == null) { continue; }
 			const to = at + 3 + attributes * 3;
-			state[to] = vertexFormat(format);
+			state[to] = vertexFormat(format) as int32;
 			state[to + 1] = descriptor.vertex.buffers[b].attributes[a].offset;
 			state[to + 2] = descriptor.vertex.buffers[b].attributes[a].shaderLocation;
 			attributes += 1;
@@ -1452,22 +1644,22 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor, state: in
 		const member = `fragment.targets[${i}].format`;
 		const info = formatInfo(format, member);
 		if (info.depth) { stopOnMember(member, format); }
-		const float32 = info.native == FORMAT_R32_FLOAT || info.native == FORMAT_RG32_FLOAT || info.native == FORMAT_RGBA32_FLOAT;
-		if (float32 && descriptor.fragment.targets[i].blendEnabled && wgHasFeature(FEATURE_FLOAT32_BLENDABLE) == 0) {
+		const float32 = info.native == WGPUTextureFormat.R32Float || info.native == WGPUTextureFormat.RG32Float || info.native == WGPUTextureFormat.RGBA32Float;
+		if (float32 && descriptor.fragment.targets[i].blendEnabled && !hasFeature(WGPUFeatureName.Float32Blendable)) {
 			stop(`fragment.targets[${i}] blends a ${format} target, which needs the device feature float32-blendable`);
 		}
 		const color: GPUBlendComponent = descriptor.fragment.targets[i].blend.color;
 		const alpha: GPUBlendComponent = descriptor.fragment.targets[i].blend.alpha;
 		const writeMask = descriptor.fragment.targets[i].writeMask;
 		const at = PL_TARGETS + i * PL_TARGET_STRIDE;
-		state[at] = info.native;
+		state[at] = info.native as int32;
 		state[at + 1] = descriptor.fragment.targets[i].blendEnabled ? 1 : 0;
-		state[at + 2] = blendOperation(color.operation ?? "", "blend.color.operation");
-		state[at + 3] = blendFactor(color.srcFactor, "blend.color.srcFactor");
-		state[at + 4] = destinationFactor(color.dstFactor, "blend.color.dstFactor");
-		state[at + 5] = blendOperation(alpha.operation ?? "", "blend.alpha.operation");
-		state[at + 6] = blendFactor(alpha.srcFactor, "blend.alpha.srcFactor");
-		state[at + 7] = destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor");
+		state[at + 2] = blendOperation(color.operation ?? "", "blend.color.operation") as int32;
+		state[at + 3] = blendFactor(color.srcFactor, "blend.color.srcFactor") as int32;
+		state[at + 4] = destinationFactor(color.dstFactor, "blend.color.dstFactor") as int32;
+		state[at + 5] = blendOperation(alpha.operation ?? "", "blend.alpha.operation") as int32;
+		state[at + 6] = blendFactor(alpha.srcFactor, "blend.alpha.srcFactor") as int32;
+		state[at + 7] = destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor") as int32;
 		state[at + 9] = colorWriteBits(writeMask);
 		count = i + 1;
 	}
@@ -1620,9 +1812,9 @@ export function beginRenderPass(
 		const color = attachment.clearValue;
 		colorViews[i] = views[v].native;
 		resolveViews[i] = resolve;
-		ints[op] = loadOp(attachment.loadOp, i, "loadOp");
-		ints[op + 1] = storeOp(attachment.storeOp, i, "storeOp");
-		ints[op + 2] = views[v].dimension == VIEW_3D ? slice : -1;
+		ints[op] = loadOp(attachment.loadOp, i, "loadOp") as int32;
+		ints[op + 1] = storeOp(attachment.storeOp, i, "storeOp") as int32;
+		ints[op + 2] = views[v].dimension == WGPUTextureViewDimension.ThreeD ? slice : -1;
 		reals[i * 4] = color.r;
 		reals[i * 4 + 1] = color.g;
 		reals[i * 4 + 2] = color.b;
@@ -1635,13 +1827,13 @@ export function beginRenderPass(
 		const info = textures[textureRecords.slotIndex(viewRecords.slots[v].texture)].info;
 		const depth = descriptor.depthStencilAttachment;
 		depthNative = views[v].native;
-		ints[PASS_DEPTH_LOAD] = loadOp(depth.depthLoadOp, -1, "depthLoadOp");
-		ints[PASS_DEPTH_STORE] = storeOp(depth.depthStoreOp, -1, "depthStoreOp");
+		ints[PASS_DEPTH_LOAD] = loadOp(depth.depthLoadOp, -1, "depthLoadOp") as int32;
+		ints[PASS_DEPTH_STORE] = storeOp(depth.depthStoreOp, -1, "depthStoreOp") as int32;
 		ints[PASS_DEPTH_STENCIL] = info.stencil ? 1 : 0;
 		reals[PASS_DEPTH_CLEAR] = depth.depthClearValue;
 		if (info.stencil) {
-			ints[PASS_STENCIL_LOAD] = loadOp(depth.stencilLoadOp, -1, "stencilLoadOp");
-			ints[PASS_STENCIL_STORE] = storeOp(depth.stencilStoreOp, -1, "stencilStoreOp");
+			ints[PASS_STENCIL_LOAD] = loadOp(depth.stencilLoadOp, -1, "stencilLoadOp") as int32;
+			ints[PASS_STENCIL_STORE] = storeOp(depth.stencilStoreOp, -1, "stencilStoreOp") as int32;
 			reals[PASS_STENCIL_CLEAR] = depth.stencilClearValue as float64;
 		}
 	}
@@ -1686,7 +1878,7 @@ export function endPass(): void {
 	format: GPUIndexFormat,
 	offset: int64,
 ): void {
-	wgSetIndexBuffer(buffers[bufferRecords.slotIndex(buffer.id)].native, indexFormat(format), offset);
+	wgSetIndexBuffer(buffers[bufferRecords.slotIndex(buffer.id)].native, indexFormat(format) as int32, offset);
 }
 
 export function setBindGroup(
@@ -1737,7 +1929,6 @@ export function setStencilReference(reference: uint32): void {
 	wgSetStencilReference(reference);
 }
 
-
 @inline export function draw(
 	vertexCount: int32,
 	instanceCount: int32,
@@ -1767,7 +1958,6 @@ function copyableTexture(info: GPUTexelCopyTextureInfo, member: string): int32 {
 	if (textureRecords.slots[index].swapchainView != 0) { stop(`${member}: the swapchain texture belongs to the platform`); }
 	return index;
 }
-
 
 function texelFormatOf(index: int32, member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, size: GPUExtent3D): FormatInfo {
 	const info = textures[index].info;
@@ -1952,65 +2142,62 @@ export function endOcclusionQuery(): void {
 	wgEndOcclusionQuery();
 }
 
-function limitOf(which: int32): int32 { return wgLimit(which) as int32; }
+function limitOf(which: Limit): int32 { return wgLimit(which as int32) as int32; }
 
 export function limits(): GPUSupportedLimits {
 	return {
-		maxTextureDimension1D: limitOf(LIMIT_TEXTURE_DIMENSION_1D),
-		maxTextureDimension2D: limitOf(LIMIT_TEXTURE_DIMENSION_2D),
-		maxTextureDimension3D: limitOf(LIMIT_TEXTURE_DIMENSION_3D),
-		maxTextureArrayLayers: limitOf(LIMIT_TEXTURE_ARRAY_LAYERS),
-		maxBindGroups: Math.min(limitOf(LIMIT_BIND_GROUPS), GPU_RESOURCE_GROUP + 1),
-		maxSampledTexturesPerShaderStage: Math.min(limitOf(LIMIT_SAMPLED_TEXTURES), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxSamplersPerShaderStage: Math.min(limitOf(LIMIT_SAMPLERS), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageBuffersPerShaderStage: Math.min(limitOf(LIMIT_STORAGE_BUFFERS), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageBuffersInVertexStage: Math.min(limitOf(LIMIT_STORAGE_BUFFERS), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageTexturesPerShaderStage: Math.min(limitOf(LIMIT_STORAGE_TEXTURES), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxUniformBuffersPerShaderStage: Math.min(limitOf(LIMIT_UNIFORM_BUFFERS), GPU_MAX_UNIFORM_BLOCKS),
-		maxUniformBufferBindingSize: wgLimit(LIMIT_UNIFORM_BINDING_SIZE),
-		maxStorageBufferBindingSize: wgLimit(LIMIT_STORAGE_BINDING_SIZE),
-		maxVertexBuffers: Math.min(limitOf(LIMIT_VERTEX_BUFFERS), GPU_MAX_VERTEX_BUFFERS),
-		maxVertexAttributes: Math.min(limitOf(LIMIT_VERTEX_ATTRIBUTES), GPU_MAX_VERTEX_ATTRIBUTES),
-		maxColorAttachments: Math.min(limitOf(LIMIT_COLOR_ATTACHMENTS), GPU_MAX_COLOR_ATTACHMENTS),
-		maxComputeWorkgroupSizeX: limitOf(LIMIT_WORKGROUP_SIZE_X),
-		maxComputeWorkgroupSizeY: limitOf(LIMIT_WORKGROUP_SIZE_Y),
-		maxComputeWorkgroupSizeZ: limitOf(LIMIT_WORKGROUP_SIZE_Z),
-		maxComputeInvocationsPerWorkgroup: limitOf(LIMIT_WORKGROUP_INVOCATIONS),
-		maxComputeWorkgroupsPerDimension: limitOf(LIMIT_WORKGROUPS_PER_DIMENSION),
-		minUniformBufferOffsetAlignment: limitOf(LIMIT_UNIFORM_ALIGNMENT),
-		minStorageBufferOffsetAlignment: limitOf(LIMIT_STORAGE_ALIGNMENT),
+		maxTextureDimension1D: limitOf(Limit.TextureDimension1D),
+		maxTextureDimension2D: limitOf(Limit.TextureDimension2D),
+		maxTextureDimension3D: limitOf(Limit.TextureDimension3D),
+		maxTextureArrayLayers: limitOf(Limit.TextureArrayLayers),
+		maxBindGroups: Math.min(limitOf(Limit.BindGroups), GPU_RESOURCE_GROUP + 1),
+		maxSampledTexturesPerShaderStage: Math.min(limitOf(Limit.SampledTextures), GPU_MAX_BIND_GROUP_ENTRIES),
+		maxSamplersPerShaderStage: Math.min(limitOf(Limit.Samplers), GPU_MAX_BIND_GROUP_ENTRIES),
+		maxStorageBuffersPerShaderStage: Math.min(limitOf(Limit.StorageBuffers), GPU_MAX_BIND_GROUP_ENTRIES),
+		maxStorageBuffersInVertexStage: Math.min(limitOf(Limit.StorageBuffers), GPU_MAX_BIND_GROUP_ENTRIES),
+		maxStorageTexturesPerShaderStage: Math.min(limitOf(Limit.StorageTextures), GPU_MAX_BIND_GROUP_ENTRIES),
+		maxUniformBuffersPerShaderStage: Math.min(limitOf(Limit.UniformBuffers), GPU_MAX_UNIFORM_BLOCKS),
+		maxUniformBufferBindingSize: wgLimit(Limit.UniformBindingSize as int32),
+		maxStorageBufferBindingSize: wgLimit(Limit.StorageBindingSize as int32),
+		maxVertexBuffers: Math.min(limitOf(Limit.VertexBuffers), GPU_MAX_VERTEX_BUFFERS),
+		maxVertexAttributes: Math.min(limitOf(Limit.VertexAttributes), GPU_MAX_VERTEX_ATTRIBUTES),
+		maxColorAttachments: Math.min(limitOf(Limit.ColorAttachments), GPU_MAX_COLOR_ATTACHMENTS),
+		maxComputeWorkgroupSizeX: limitOf(Limit.WorkgroupSizeX),
+		maxComputeWorkgroupSizeY: limitOf(Limit.WorkgroupSizeY),
+		maxComputeWorkgroupSizeZ: limitOf(Limit.WorkgroupSizeZ),
+		maxComputeInvocationsPerWorkgroup: limitOf(Limit.WorkgroupInvocations),
+		maxComputeWorkgroupsPerDimension: limitOf(Limit.WorkgroupsPerDimension),
+		minUniformBufferOffsetAlignment: limitOf(Limit.UniformAlignment),
+		minStorageBufferOffsetAlignment: limitOf(Limit.StorageAlignment),
 	};
 }
 
-
-function featureBits(bits: uint32, native: int32, name: GPUFeatureName): uint32 {
-	return wgHasFeature(native) != 0 ? bits | featureBit(name) : bits;
-}
-
 struct FeatureEntry {
-	native: int32;
+	native: WGPUFeatureName;
 	name: GPUFeatureName;
 }
 
 const FEATURE_TABLE: FeatureEntry[] = [
-	{ native: FEATURE_TIMESTAMP_QUERY, name: "timestamp-query" },
-	{ native: FEATURE_TEXTURE_COMPRESSION_BC, name: "texture-compression-bc" },
-	{ native: FEATURE_TEXTURE_COMPRESSION_ETC2, name: "texture-compression-etc2" },
-	{ native: FEATURE_TEXTURE_COMPRESSION_ASTC, name: "texture-compression-astc" },
-	{ native: FEATURE_DEPTH32_FLOAT_STENCIL8, name: "depth32float-stencil8" },
-	{ native: FEATURE_DEPTH_CLIP_CONTROL, name: "depth-clip-control" },
-	{ native: FEATURE_FLOAT32_FILTERABLE, name: "float32-filterable" },
-	{ native: FEATURE_FLOAT32_BLENDABLE, name: "float32-blendable" },
-	{ native: FEATURE_RG11B10_UFLOAT_RENDERABLE, name: "rg11b10ufloat-renderable" },
-	{ native: FEATURE_BGRA8_UNORM_STORAGE, name: "bgra8unorm-storage" },
-	{ native: FEATURE_INDIRECT_FIRST_INSTANCE, name: "indirect-first-instance" },
-	{ native: FEATURE_SHADER_F16, name: "shader-f16" },
-	{ native: FEATURE_DUAL_SOURCE_BLENDING, name: "dual-source-blending" },
+	{ native: WGPUFeatureName.TimestampQuery, name: "timestamp-query" },
+	{ native: WGPUFeatureName.TextureCompressionBC, name: "texture-compression-bc" },
+	{ native: WGPUFeatureName.TextureCompressionETC2, name: "texture-compression-etc2" },
+	{ native: WGPUFeatureName.TextureCompressionASTC, name: "texture-compression-astc" },
+	{ native: WGPUFeatureName.Depth32FloatStencil8, name: "depth32float-stencil8" },
+	{ native: WGPUFeatureName.DepthClipControl, name: "depth-clip-control" },
+	{ native: WGPUFeatureName.Float32Filterable, name: "float32-filterable" },
+	{ native: WGPUFeatureName.Float32Blendable, name: "float32-blendable" },
+	{ native: WGPUFeatureName.RG11B10UfloatRenderable, name: "rg11b10ufloat-renderable" },
+	{ native: WGPUFeatureName.BGRA8UnormStorage, name: "bgra8unorm-storage" },
+	{ native: WGPUFeatureName.IndirectFirstInstance, name: "indirect-first-instance" },
+	{ native: WGPUFeatureName.ShaderF16, name: "shader-f16" },
+	{ native: WGPUFeatureName.DualSourceBlending, name: "dual-source-blending" },
 ];
 
 export function features(): GPUSupportedFeatures {
 	let bits: uint32 = 0;
-	for (const entry of FEATURE_TABLE) { bits = featureBits(bits, entry.native, entry.name); }
+	for (const entry of FEATURE_TABLE) {
+		if (hasFeature(entry.native)) { bits |= featureBit(entry.name); }
+	}
 	return { bits: bits };
 }
 
