@@ -274,12 +274,12 @@ when (voidSdfText) {
 	): boolean {
 		const acquired = atlas.acquireSdf(g.face, g.glyph);
 		if (!acquired.ok) {
-			if (acquired.error == AtlasError.SdfCubicOutline && placing.devicePerLocal > 0.0) {
-				placing.coverageInSdf = true;
-				return false;
+			if (acquired.error != AtlasError.SdfCubicOutline || placing.devicePerLocal <= 0.0) {
+				placing.refuse(acquired.error);
+				return true;
 			}
-			placing.refuse(acquired.error);
-			return true;
+			placing.coverageInSdf = true;
+			return false;
 		}
 		entry.placed.push(sdfQuad(atlas, g, acquired.value, baseline));
 		when (voidTextOutline) {
