@@ -34,7 +34,7 @@ import {
 	oglUniform4fv,
 } from "./glCalls";
 
-export function boundShader(): int32 {
+@inline export function boundShader(): int32 {
 	return shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
 }
 

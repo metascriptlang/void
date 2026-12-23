@@ -141,7 +141,7 @@ export function destroyBuffer(buffer: GPUBuffer): void {
 
 @inline function roundUp16(bytes: int64): int64 { return (bytes + 15) & ~(15 as int64); }
 
-export function growUniformShadowTo(index: int32, end: int64): void {
+@inline export function growUniformShadowTo(index: int32, end: int64): void {
 	const have = buffers[index].shadow.length as int64;
 	if (have >= end) { return; }
 	const whole = roundUp16(bufferRecords.slots[index].size);

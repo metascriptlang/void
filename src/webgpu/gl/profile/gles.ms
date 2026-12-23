@@ -134,7 +134,7 @@ export function checkDepthReadback(info: FormatInfo): void {
 
 // GLES3 has no base vertex or base instance draw, so the attribute pointers start that many
 // elements in instead (Dawn CommandBufferGL.cpp VertexStateBufferBindingTracker::Apply).
-export function shiftVertexFetch(baseVertex: int32, firstInstance: int32): void {
+@inline export function shiftVertexFetch(baseVertex: int32, firstInstance: int32): void {
 	if (baseVertex == bound.baseVertex && firstInstance == bound.firstInstance) { return; }
 	bound.baseVertex = baseVertex;
 	bound.firstInstance = firstInstance;
