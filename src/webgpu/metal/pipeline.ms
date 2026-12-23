@@ -43,10 +43,12 @@ import {
 	MtlComputePipelineImpl,
 	MtlDepthStateImpl,
 	MtlPipelineImpl,
+	mtlAskPipeline,
 	mtlComputeMaxThreads,
 	mtlNewComputePipeline,
 	mtlNewDepthState,
 	mtlNewPipeline,
+	mtlPipelineAsked,
 	mtlPipelineAttribute,
 	mtlPipelineColor,
 	mtlPipelineLabel,
@@ -78,42 +80,72 @@ export struct PipelineSlot {
 
 export let pipelines: Vec<PipelineSlot> = [{}];
 
-// Pipelines are made at createRenderPipeline here, so no draw waits for one.
-export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int32 { return 0; }
+struct DepthPixels {
+	depth: MTLPixelFormat;
+	stencil: MTLPixelFormat;
+}
+
+function depthPixelsOf(descriptor: GPURenderPipelineDescriptor): DepthPixels {
+	const depthFormat = descriptor.depthStencil.format;
+	if (depthFormat == null) { return { depth: MTLPixelFormat.Invalid, stencil: MTLPixelFormat.Invalid }; }
+	const info = formatInfo(depthFormat, "depthStencil.format");
+	if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
+	return { depth: info.pixel, stencil: info.stencil ? info.pixel : MTLPixelFormat.Invalid };
+}
+
+// Fills metal.m's pipeline descriptor but for its functions and depth formats.
+function describe(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
+	mtlPipelineReset();
+	mtlPipelineLabel(labelText(descriptor.label));
+	describeVertexLayout(shaderRecords.slotIndex(descriptor.vertex.module.id), descriptor, slot);
+	describeColorTargets(descriptor);
+}
+
+let issued: int32 = 0;
+
+// Metal starts at once and answers on a thread of its own; createRenderPipeline then finds the
+// binaries it kept.
+export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
+	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
+	checkedRenderModule(shaders[s].compute != null);
+	let slot: PipelineSlot = { shader: descriptor.vertex.module.id };
+	describe(descriptor, slot);
+	const pixels = depthPixelsOf(descriptor);
+	issued++;
+	mtlAskPipeline(
+		device,
+		shaders[s].vertex,
+		shaders[s].fragment,
+		pixels.depth as int32,
+		pixels.stencil as int32,
+		descriptor.multisample.count,
+		issued,
+	);
+	return issued;
+}
 
 export function startAskedPipelines(): void {}
 
-export function renderPipelineWaits(_ticket: int32): boolean { return false; }
+export function renderPipelineWaits(ticket: int32): boolean { return mtlPipelineAsked(ticket) == 0; }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
 	checkedRenderModule(shaders[s].compute != null);
 	let slot: PipelineSlot = { shader: descriptor.vertex.module.id };
-	mtlPipelineReset();
-	mtlPipelineLabel(labelText(descriptor.label));
-	describeVertexLayout(s, descriptor, slot);
-	describeColorTargets(descriptor);
-	const depthFormat = descriptor.depthStencil.format;
-	let depthPixel = MTLPixelFormat.Invalid;
-	let stencilPixel = MTLPixelFormat.Invalid;
-	if (depthFormat != null) {
-		const info = formatInfo(depthFormat, "depthStencil.format");
-		if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
-		depthPixel = info.pixel;
-		if (info.stencil) { stencilPixel = info.pixel; }
-	}
+	describe(descriptor, slot);
+	const pixels = depthPixelsOf(descriptor);
 	slot.state = mtlNewPipeline(
 		device,
 		shaders[s].vertex,
 		shaders[s].fragment,
-		depthPixel as int32,
-		stencilPixel as int32,
+		pixels.depth as int32,
+		pixels.stencil as int32,
 		descriptor.multisample.count,
 	);
 	if (slot.state == null) {
 		stopWithLog(`newRenderPipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}`);
 	}
-	slot.depth = newDepthState(descriptor, stencilPixel != MTLPixelFormat.Invalid);
+	slot.depth = newDepthState(descriptor, pixels.stencil != MTLPixelFormat.Invalid);
 	slot.depthBias = descriptor.depthStencil.depthBias as float32;
 	slot.depthBiasSlope = descriptor.depthStencil.depthBiasSlopeScale;
 	slot.depthBiasClamp = descriptor.depthStencil.depthBiasClamp;

@@ -162,6 +162,17 @@ MtlPipeline mtlNewPipeline(
 	int32_t depthFormat,
 	int32_t stencilFormat,
 	int32_t sampleCount);
+// Compiles what mtlNewPipeline(the same) will ask for on a thread of Metal's, which keeps the
+// binaries; mtlPipelineAsked answers 1 from then on for `ticket`, which counts up from 1.
+void mtlAskPipeline(
+	MtlDevice device,
+	MtlFunction vertex,
+	MtlFunction fragment,
+	int32_t depthFormat,
+	int32_t stencilFormat,
+	int32_t sampleCount,
+	int32_t ticket);
+int32_t mtlPipelineAsked(int32_t ticket);
 void mtlReleasePipeline(MtlPipeline pipeline);
 MtlDepthState mtlNewDepthState(
 	MtlDevice device,

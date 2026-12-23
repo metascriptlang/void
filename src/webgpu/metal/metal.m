@@ -1,5 +1,6 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -509,6 +510,40 @@ void mtlPipelineColor(
 	color.alphaBlendOperation = (MTLBlendOperation)operationAlpha;
 }
 
+static void finishPipeline(MtlFunction vertex, MtlFunction fragment, int32_t depthFormat, int32_t stencilFormat, int32_t sampleCount) {
+	s_pipeline.vertexFunction = (id<MTLFunction>)vertex;
+	s_pipeline.fragmentFunction = (id<MTLFunction>)fragment;
+	s_pipeline.rasterSampleCount = (NSUInteger)sampleCount;
+	s_pipeline.depthAttachmentPixelFormat = (MTLPixelFormat)depthFormat;
+	s_pipeline.stencilAttachmentPixelFormat = (MTLPixelFormat)stencilFormat;
+}
+
+enum { TICKET_SLOTS = 256 };
+
+// The newest ticket compiled in each slot. One that a later ticket's slot covers reads as compiled, so its draw makes it in place.
+static _Atomic int32_t s_compiled[TICKET_SLOTS];
+
+void mtlAskPipeline(
+	MtlDevice device,
+	MtlFunction vertex,
+	MtlFunction fragment,
+	int32_t depthFormat,
+	int32_t stencilFormat,
+	int32_t sampleCount,
+	int32_t ticket) {
+	finishPipeline(vertex, fragment, depthFormat, stencilFormat, sampleCount);
+	[(id<MTLDevice>)device newRenderPipelineStateWithDescriptor:s_pipeline
+		completionHandler:^(id<MTLRenderPipelineState> state, NSError *error) {
+			_Atomic int32_t *slot = &s_compiled[ticket % TICKET_SLOTS];
+			int32_t newest = atomic_load(slot);
+			while (newest < ticket && !atomic_compare_exchange_weak(slot, &newest, ticket)) {}
+		}];
+	[s_pipeline release];
+	s_pipeline = nil;
+}
+
+int32_t mtlPipelineAsked(int32_t ticket) { return atomic_load(&s_compiled[ticket % TICKET_SLOTS]) >= ticket; }
+
 MtlPipeline mtlNewPipeline(
 	MtlDevice device,
 	MtlFunction vertex,
@@ -516,11 +551,7 @@ MtlPipeline mtlNewPipeline(
 	int32_t depthFormat,
 	int32_t stencilFormat,
 	int32_t sampleCount) {
-	s_pipeline.vertexFunction = (id<MTLFunction>)vertex;
-	s_pipeline.fragmentFunction = (id<MTLFunction>)fragment;
-	s_pipeline.rasterSampleCount = (NSUInteger)sampleCount;
-	s_pipeline.depthAttachmentPixelFormat = (MTLPixelFormat)depthFormat;
-	s_pipeline.stencilAttachmentPixelFormat = (MTLPixelFormat)stencilFormat;
+	finishPipeline(vertex, fragment, depthFormat, stencilFormat, sampleCount);
 	NSError *error = nil;
 	id<MTLRenderPipelineState> state = [(id<MTLDevice>)device newRenderPipelineStateWithDescriptor:s_pipeline error:&error];
 	if (state == nil) keepLog(error);

@@ -91,7 +91,7 @@ function flatShader(device: GPUDevice): GPUShaderModule {
 	return device.createShaderModule(descriptor);
 }
 
-function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
+function flatDescriptor(module: GPUShaderModule, sampleCount: int32): GPURenderPipelineDescriptor {
 	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
 	descriptor.vertex.module = module;
 	descriptor.vertex.buffers[0].arrayStride = 8;
@@ -99,7 +99,11 @@ function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: i
 	descriptor.fragment.module = module;
 	descriptor.fragment.targets[0].format = "rgba8unorm";
 	descriptor.multisample.count = sampleCount;
-	return device.createRenderPipeline(descriptor);
+	return descriptor;
+}
+
+function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
+	return device.createRenderPipeline(flatDescriptor(module, sampleCount));
 }
 
 function colourUniforms(device: GPUDevice): GPUBuffer {
@@ -223,6 +227,25 @@ function clearFrame(device: GPUDevice, view: GPUTextureView): void {
 	const encoder = device.createCommandEncoder();
 	encoder.beginRenderPass(clearingPass(view, { id: 0 })).end();
 	device.queue.submit(encoder.finish());
+}
+
+test "pipelines asked for are compiled on another thread, and are made from what it left" {
+	const device = openDevice();
+	const module = flatShader(device);
+	let tickets: int32[] = [];
+	for (const count of [1, 4]) { tickets.push(device.askRenderPipeline(flatDescriptor(module, count))); }
+	device.startAskedPipelines();
+	assert tickets[0] > 0 && tickets[1] > tickets[0];
+	let turns: int32 = 0;
+	while (tickets.some((ticket) => device.renderPipelineWaits(ticket))) {
+		turns++;
+		assert turns < 2000;
+		await sleepAsync(1);
+	}
+	for (const count of [1, 4]) { assert flatPipeline(device, module, count).id != 0; }
+	const late = device.askRenderPipeline(flatDescriptor(module, 1));
+	assert late > tickets[1];
+	device.destroy();
 }
 
 test "a buffer and a texture destroyed while a frame reads them are released once that frame completes" {
