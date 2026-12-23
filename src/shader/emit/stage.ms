@@ -253,7 +253,6 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		textureNode(getTypeImpl(StorageTexture3dI32), TextureShape.D3, ScalarKind.I32),
 		textureNode(getTypeImpl(StorageTexture1d), TextureShape.D1, ScalarKind.F32),
 	];
-	const hookDecl = getImpl(bindSym("hook"))!;
 	function channelName(s: ScalarKind): string {
 		return s == ScalarKind.F32 ? "f32" : s == ScalarKind.U32 ? "u32" : "i32";
 	}
@@ -449,6 +448,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	let resourceContexts: FeatureCondition[][][] = [];
 	let functionContexts: FeatureCondition[][][] = [];
 	let storageElements: StorageElement[] = [];
+	let hookKey = "";
 	let hookedStructs: int32[] = [];
 	let authorFunctions: AuthorFunction[] = [];
 
@@ -1320,8 +1320,7 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 	function builtinCall(n: Node, name: string): ShaderExpr {
 		let args: ShaderExpr[] = [];
 		for (const a of n.arguments) { args.push(lower(a)); }
-		const impl = getImpl(n.callee)!;
-		if (impl.line == hookDecl.line && impl.column == hookDecl.column) {
+		if (declKey(n.callee.resolvedSym.modulePath, getImpl(n.callee)!) == hookKey) {
 			return hookSite(n, args);
 		}
 		const type = looseType(getType(n));
@@ -1882,6 +1881,9 @@ export macro glslStage(entry: Node, workgroupSize: Node, feeder: Node, form: Nod
 		}
 		return [simple(n, true)];
 	}
+
+	const hook = bindSym("hook")!;
+	hookKey = declKey(hook.resolvedSym!.modulePath, getImpl(hook)!);
 
 	if (feederType != null && feederType.kind == NodeKind.TypeFunction) {
 		const fedOutputs = fieldsOf(feederType.typExprReturn);
