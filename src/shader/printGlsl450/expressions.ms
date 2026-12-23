@@ -42,7 +42,7 @@ export function atomicText(e: ShaderExpr, args: string[]): string {
 		Intrinsic.AtomicSub => "-(" + args[1] + ")",
 		Intrinsic.AtomicStore | Intrinsic.AtomicAdd | Intrinsic.AtomicMax | Intrinsic.AtomicMin |
 			Intrinsic.AtomicAnd | Intrinsic.AtomicOr | Intrinsic.AtomicXor |
-			Intrinsic.AtomicExchange =>
+			Intrinsic.AtomicExchange | Intrinsic.AtomicCompareExchangeWeak =>
 			args.slice(1).join(", "),
 		_ => { broken(e.intrinsic.toString() + " is no GLSL atomic expression"); },
 	};

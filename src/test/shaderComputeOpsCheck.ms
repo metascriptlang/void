@@ -442,6 +442,26 @@ test "workgroup atomics print on every target" {
 	assert msl.includes("  (void)atomic_fetch_add_explicit(&total, 1u, memory_order_relaxed);\n");
 }
 
+export function claimCs(input: OpsInput, b: CountBindings): void {
+	const i = input.id.x;
+	atomicCompareExchangeWeak(b.cells[i].hits, 0, 9);
+}
+
+test "an exchange whose result nobody reads is a statement of its own on every target" {
+	const m = computeOf(glslComputeIr(claimCs, [64, 1, 1]));
+	assert printedFor(m, ShaderTarget.Wgsl, "claim").includes("  _ = atomicCompareExchangeWeak(" +
+		"&cells[min(i, (arrayLength(&cells) - 1u))].hits, 0u, 9u);\n");
+	assert printedFor(m, ShaderTarget.Hlsl5, "claim").includes("    InterlockedCompareStore(" +
+		"cells[min(i, arrayLength(cells) - 1u)].hits, 0u, 9u);\n");
+	assert printedFor(m, ShaderTarget.Glsl430, "claim").includes("    atomicCompSwap(" +
+		"cells.data[min(i, uint(cells.data.length()) - 1u)].hits, 0u, 9u);\n");
+	assert printedFor(m, ShaderTarget.Msl, "claim").includes("  (void)atomicCompareExchangeWeakU32(" +
+		"&cells[min(i, ((bufferLengths[8] / 8u) - 1u))].hits, 0u, 9u);\n");
+	assert glslCompute(claimCs, [64, 1, 1]).endsWith("void main() {\n" +
+		"    uint i = gl_GlobalInvocationID.x;\n" +
+		"    atomicCompSwap(cells[i].hits, 0, 9);\n}\n");
+}
+
 test "an atomic stays in a read_write buffer, and HLSL refuses one nested in an expression" {
 	let readOnly = computeOf(glslComputeIr(countCs, [64, 1, 1]));
 	readOnly.resources[0].access = Access.Read;

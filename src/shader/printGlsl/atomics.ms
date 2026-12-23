@@ -11,7 +11,7 @@ export function atomicText(this p: GlslPrinter, e: ShaderExpr): string {
 		Intrinsic.AtomicSub => "-" + p.operand(o[1]),
 		Intrinsic.AtomicStore | Intrinsic.AtomicAdd | Intrinsic.AtomicMax | Intrinsic.AtomicMin |
 			Intrinsic.AtomicAnd | Intrinsic.AtomicOr | Intrinsic.AtomicXor |
-			Intrinsic.AtomicExchange => p.args(o.slice(1)),
+			Intrinsic.AtomicExchange | Intrinsic.AtomicCompareExchangeWeak => p.args(o.slice(1)),
 		_ => p.fail(e.intrinsic.toString() + " is no GLSL atomic expression"),
 	};
 	return glslAtomicName(e.intrinsic) + "(" + p.expr(o[0]) + ", " + value + ")";
