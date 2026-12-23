@@ -3,13 +3,14 @@
 // internal_dwa_table_init.c @v3.4.6; three.js EXRLoader.js:883-1383, 1794-2024 @61de141).
 
 import { longLengthAt, uint16At } from "./littleEndian";
-import { BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, wordsEach } from "./exrChunk";
+import {
+	BROKEN_CHUNK, EXR_SAMPLES, ExrChunk, ExrPlane, ExrSample, copyWords, wordsEach,
+} from "./exrChunk";
 import { floatBitsOf, floatOf, halfOf } from "./hdrHalf";
 import { unrun, unstepped, unzipped } from "./exrPacked";
 import { unhuffed } from "./exrPiz";
 
-const SIZES: int32 = 11;
-const SIZES_BYTES: int32 = SIZES * 8;
+const SIZES_BYTES: int32 = 11 * 8;
 const AC_BY_HUFFMAN: int32 = 0;
 const AC_BY_ZLIB: int32 = 1;
 const BLOCK: int32 = 64;
@@ -19,7 +20,6 @@ const ALONE: int32 = -1;
 enum DwaScheme { Zipped, Cosine, Runs }
 
 const SCHEMES: readonly DwaScheme[] = [DwaScheme.Zipped, DwaScheme.Cosine, DwaScheme.Runs];
-const SAMPLES: readonly ExrSample[] = [ExrSample.Uint, ExrSample.Half, ExrSample.Float];
 
 // How the channels of one name and type are packed; `part` is 0, 1 or 2 for the red, green and blue
 // that are turned into luma and chroma together.
@@ -80,9 +80,10 @@ function readRules(source: Readonly<Span<uint8>>, from: int32): DwaRules | null 
 		const sample = source[at + 2] as int32;
 		const scheme: int32 = (kind >> 2) & 3;
 		const part: int32 = (kind >> 4) - 1;
-		if (scheme >= SCHEMES.length || sample >= SAMPLES.length || part > 2) { return null; }
+		if (scheme >= SCHEMES.length || sample >= EXR_SAMPLES.length || part > 2) { return null; }
 		rules.push({
-			suffix: suffix, anyCase: (kind & 1) != 0, sample: SAMPLES[sample], scheme: SCHEMES[scheme], part: part,
+			suffix: suffix, anyCase: (kind & 1) != 0, sample: EXR_SAMPLES[sample],
+			scheme: SCHEMES[scheme], part: part,
 		});
 		at += 3;
 	}
@@ -229,94 +230,161 @@ function putFloat(words: Span<uint16>, at: int32, bits: uint32): void {
 
 function wordsOf(bytes: Readonly<Span<uint8>>): uint16[] {
 	const words: uint16[] = new Array<uint16>(bytes.length / 2);
-	for (let i: int32 = 0; i < words.length; i++) { words[i] = uint16At(bytes, i * 2) as uint16; }
+	copyWords(bytes, 0, words, 0, words.length);
 	return words;
 }
 
 // Where the part of a channel's name after its last dot starts; what comes before it is its layer.
 function suffixAt(name: string): int32 { return (name.lastIndexOf(".") as int32) + 1; }
 
+// How many bytes and coefficients the parts of a chunk have, packed and unpacked.
+struct DwaSizes {
+	zippedOut: int32;
+	zippedIn: int32;
+	othersIn: int32;
+	firstIn: int32;
+	runsIn: int32;
+	runsOut: int32;
+	runsRaw: int32;
+	othersCount: int32;
+	firstCount: int32;
+	othersBy: int32;
+}
+
+function sizesOf(source: Readonly<Span<uint8>>): Result<DwaSizes, string> {
+	if (source.length < SIZES_BYTES) { return Result.err(BROKEN_CHUNK); }
+	for (let at: int32 = 0; at < SIZES_BYTES; at += 8) {
+		if (longLengthAt(source, at) < 0) { return Result.err(BROKEN_CHUNK); }
+	}
+	const version = longLengthAt(source, 0);
+	if (version != 2) { return Result.err(`version ${version} of DWA compression is not read, only 2`); }
+	return Result.ok({
+		zippedOut: longLengthAt(source, 8), zippedIn: longLengthAt(source, 16),
+		othersIn: longLengthAt(source, 24), firstIn: longLengthAt(source, 32),
+		runsIn: longLengthAt(source, 40), runsOut: longLengthAt(source, 48),
+		runsRaw: longLengthAt(source, 56), othersCount: longLengthAt(source, 64),
+		firstCount: longLengthAt(source, 72), othersBy: longLengthAt(source, 80),
+	});
+}
+
+// How each plane is packed, and what that takes in all.
+struct DwaPlan {
+	schemes: Vec<DwaScheme>;
+	part: Vec<int32>;
+	zippedBytes: int64;
+	runBytes: int64;
+	blocks: int64;
+}
+
+function planOf(chunk: Readonly<ExrChunk>, rules: Readonly<Span<DwaRule>>): DwaPlan {
+	let plan: DwaPlan = { schemes: [], part: [], zippedBytes: 0, runBytes: 0, blocks: 0 };
+	for (let c: int32 = 0; c < chunk.planes.length; c++) {
+		const plane: Borrow<ExrPlane> = chunk.planes[c];
+		const suffix = plane.name.substring(suffixAt(plane.name));
+		let scheme = DwaScheme.Zipped;
+		let part = ALONE;
+		for (const rule of rules) {
+			if (matches(rule, suffix, plane.sample)) { scheme = rule.scheme; part = rule.part; }
+		}
+		plan.schemes.push(scheme);
+		plan.part.push(part);
+		const samples: int64 = (plane.width as int64) * (plane.height as int64);
+		const bytes: int64 = samples * ((wordsEach(plane.sample) * 2) as int64);
+		match (scheme) {
+			DwaScheme.Zipped => { plan.zippedBytes += bytes; },
+			DwaScheme.Runs => { plan.runBytes += bytes; },
+			DwaScheme.Cosine => {
+				const across: int32 = (plane.width + 7) / 8;
+				const down: int32 = (plane.height + 7) / 8;
+				plan.blocks += (across as int64) * (down as int64);
+			},
+		};
+	}
+	return plan;
+}
+
+function holds(plan: Readonly<DwaPlan>, sizes: Readonly<DwaSizes>, left: int32): boolean {
+	const packed: int64 = (sizes.zippedIn as int64) + (sizes.othersIn as int64)
+		+ (sizes.firstIn as int64) + (sizes.runsIn as int64);
+	return packed <= (left as int64)
+		&& (sizes.zippedOut as int64) == plan.zippedBytes
+		&& (sizes.runsRaw as int64) == plan.runBytes
+		&& (sizes.runsOut as int64) <= plan.runBytes * 2
+		&& (sizes.firstCount as int64) <= plan.blocks
+		&& (sizes.othersCount as int64) <= plan.blocks * 63;
+}
+
+function coefficientsOf(
+	first: Readonly<Span<uint8>>, others: Readonly<Span<uint8>>, sizes: Readonly<DwaSizes>,
+): Coefficients | null {
+	const cosines = new Coefficients();
+	if (sizes.othersCount > 0) {
+		const words: uint16[] | null = match (sizes.othersBy) {
+			AC_BY_HUFFMAN => unhuffed(others, sizes.othersCount),
+			AC_BY_ZLIB => unzippedWords(others, sizes.othersCount),
+			_ => null,
+		};
+		if (words === null) { return null; }
+		cosines.others = words;
+	}
+	if (sizes.firstCount > 0) {
+		const steps = unzipped(first, sizes.firstCount * 2);
+		if (steps === null) { return null; }
+		cosines.first = wordsOf(unstepped(steps));
+	}
+	return cosines;
+}
+
+function unpackedRuns(packed: Readonly<Span<uint8>>, sizes: Readonly<DwaSizes>): uint8[] | null {
+	const runs = unzipped(packed, sizes.runsOut);
+	return runs === null ? null : unrun(runs, sizes.runsRaw);
+}
+
+// Runs keep the bytes of a plane apart: every sample's first, then every sample's second.
+function placeRuns(
+	loose: Readonly<Span<uint8>>, from: int32, plane: Readonly<ExrPlane>, words: Span<uint16>,
+): void {
+	const each: int32 = wordsEach(plane.sample);
+	const samples: int32 = plane.width * plane.height;
+	for (let i: int32 = 0; i < samples; i++) {
+		for (let k: int32 = 0; k < each; k++) {
+			const low = loose[from + samples * k * 2 + i] as int32;
+			const high = loose[from + samples * (k * 2 + 1) + i] as int32;
+			words[plane.start + i * each + k] = (low | (high << 8)) as uint16;
+		}
+	}
+}
+
 export function readDwa(
 	source: Readonly<Span<uint8>>, chunk: Readonly<ExrChunk>, curve: Readonly<Span<uint16>>,
 ): Result<uint16[], string> {
-	if (source.length < SIZES_BYTES) { return Result.err(BROKEN_CHUNK); }
-	let sizes: Vec<int32> = new Array(SIZES);
-	for (let i: int32 = 0; i < SIZES; i++) {
-		sizes[i] = longLengthAt(source, i * 8);
-		if (sizes[i] < 0) { return Result.err(BROKEN_CHUNK); }
-	}
-	const [version, zippedOut, zippedIn, othersIn, firstIn, runsIn, runsOut, runsRaw, othersCount, firstCount, othersBy] = [
-		sizes[0], sizes[1], sizes[2], sizes[3], sizes[4], sizes[5], sizes[6], sizes[7], sizes[8], sizes[9], sizes[10],
-	];
-	if (version != 2) { return Result.err(`version ${version} of DWA compression is not read, only 2`); }
+	const sizes = try sizesOf(source);
 	const read = readRules(source, SIZES_BYTES);
 	if (read === null) { return Result.err(BROKEN_CHUNK); }
+	const plan = planOf(chunk, read.rules);
+	if (!holds(plan, sizes, source.length - read.end)) { return Result.err(BROKEN_CHUNK); }
+
+	const othersAt: int32 = read.end + sizes.zippedIn;
+	const firstAt: int32 = othersAt + sizes.othersIn;
+	const runsAt: int32 = firstAt + sizes.firstIn;
+	const cosines = coefficientsOf(source[firstAt..runsAt], source[othersAt..firstAt], sizes);
+	const plain: uint8[] | null = sizes.zippedOut > 0
+		? unzipped(source[read.end..othersAt], sizes.zippedOut)
+		: [];
+	const loose: uint8[] | null = sizes.runsRaw > 0
+		? unpackedRuns(source[runsAt..runsAt + sizes.runsIn], sizes)
+		: [];
+	if (cosines === null || plain === null || loose === null) { return Result.err(BROKEN_CHUNK); }
 
 	const planes: int32 = chunk.planes.length;
-	let schemes: Vec<DwaScheme> = new Array(planes);
-	let part: Vec<int32> = new Array(planes);
-	let zippedBytes: int64 = 0;
-	let runBytes: int64 = 0;
-	let blocks: int64 = 0;
-	for (let c: int32 = 0; c < planes; c++) {
-		const plane: Borrow<ExrPlane> = chunk.planes[c];
-		const suffix = plane.name.substring(suffixAt(plane.name));
-		schemes[c] = DwaScheme.Zipped;
-		part[c] = ALONE;
-		for (const rule of read.rules) {
-			if (matches(rule, suffix, plane.sample)) { schemes[c] = rule.scheme; part[c] = rule.part; }
-		}
-		const bytes: int64 = (plane.width as int64) * (plane.height as int64) * ((wordsEach(plane.sample) * 2) as int64);
-		if (schemes[c] == DwaScheme.Zipped) { zippedBytes += bytes; }
-		else if (schemes[c] == DwaScheme.Runs) { runBytes += bytes; }
-		else { blocks += (((plane.width + 7) / 8) as int64) * (((plane.height + 7) / 8) as int64); }
-	}
-	const zippedAt: int32 = read.end;
-	const packed: int64 = (zippedIn as int64) + (othersIn as int64) + (firstIn as int64) + (runsIn as int64);
-	if (packed > ((source.length - zippedAt) as int64) || (zippedOut as int64) != zippedBytes || (runsRaw as int64) != runBytes ||
-		(firstCount as int64) > blocks || (othersCount as int64) > blocks * 63 || (runsOut as int64) > runBytes * 2) {
-		return Result.err(BROKEN_CHUNK);
-	}
-	const othersAt: int32 = zippedAt + zippedIn;
-	const firstAt: int32 = othersAt + othersIn;
-	const runsAt: int32 = firstAt + firstIn;
-
-	const cosines = new Coefficients();
-	if (othersCount > 0) {
-		const coded = source[othersAt..firstAt];
-		const others = othersBy == AC_BY_HUFFMAN ? unhuffed(coded, othersCount)
-			: othersBy == AC_BY_ZLIB ? unzippedWords(coded, othersCount)
-			: null;
-		if (others === null) { return Result.err(BROKEN_CHUNK); }
-		cosines.others = others;
-	}
-	if (firstCount > 0) {
-		const first = unzipped(source[firstAt..runsAt], firstCount * 2);
-		if (first === null) { return Result.err(BROKEN_CHUNK); }
-		cosines.first = wordsOf(unstepped(first));
-	}
-	let plain: uint8[] = [];
-	if (zippedOut > 0) {
-		const out = unzipped(source[zippedAt..othersAt], zippedOut);
-		if (out === null) { return Result.err(BROKEN_CHUNK); }
-		plain = out;
-	}
-	let loose: uint8[] = [];
-	if (runsRaw > 0) {
-		const runs = unzipped(source[runsAt..runsAt + runsIn], runsOut);
-		const out = runs === null ? null : unrun(runs, runsRaw);
-		if (out === null) { return Result.err(BROKEN_CHUNK); }
-		loose = out;
-	}
-
 	const words: uint16[] = new Array<uint16>(chunk.words);
 	let done: Vec<boolean> = new Array(planes);
 	for (let c: int32 = 0; c < planes; c++) { done[c] = false; }
 	for (let c: int32 = 0; c < planes; c++) {
-		const members = colourOf(chunk, c, part);
+		const members = colourOf(chunk, c, plan.part);
 		if (members === null || done[members[0]]) { continue; }
 		for (const member of members) {
-			if (schemes[member] != DwaScheme.Cosine) { return Result.err(BROKEN_CHUNK); }
+			if (plan.schemes[member] != DwaScheme.Cosine) { return Result.err(BROKEN_CHUNK); }
 			done[member] = true;
 		}
 		if (!readCosines(cosines, chunk, members, curve, words)) { return Result.err(BROKEN_CHUNK); }
@@ -325,26 +393,24 @@ export function readDwa(
 	let looseAt: int32 = 0;
 	for (let c: int32 = 0; c < planes; c++) {
 		const plane: Borrow<ExrPlane> = chunk.planes[c];
-		const samples: int32 = plane.width * plane.height;
-		if (done[c] || samples == 0) { continue; }
-		const each: int32 = wordsEach(plane.sample);
-		const bytes: int32 = each * 2;
-		if (schemes[c] == DwaScheme.Cosine) {
-			const alone: int32[] = [c];
-			if (!readCosines(cosines, chunk, alone, curve, words)) { return Result.err(BROKEN_CHUNK); }
-		} else if (schemes[c] == DwaScheme.Zipped) {
-			for (let i: int32 = 0; i < samples * each; i++) { words[plane.start + i] = uint16At(plain, plainAt + i * 2) as uint16; }
-			plainAt += samples * bytes;
-		} else {
-			for (let i: int32 = 0; i < samples; i++) {
-				for (let k: int32 = 0; k < each; k++) {
-					const low = loose[looseAt + samples * k * 2 + i] as int32;
-					const high = loose[looseAt + samples * (k * 2 + 1) + i] as int32;
-					words[plane.start + i * each + k] = (low | (high << 8)) as uint16;
+		const count: int32 = plane.width * plane.height * wordsEach(plane.sample);
+		if (done[c] || count == 0) { continue; }
+		match (plan.schemes[c]) {
+			DwaScheme.Cosine => {
+				const alone: int32[] = [c];
+				if (!readCosines(cosines, chunk, alone, curve, words)) {
+					return Result.err(BROKEN_CHUNK);
 				}
-			}
-			looseAt += samples * bytes;
-		}
+			},
+			DwaScheme.Zipped => {
+				copyWords(plain, plainAt, words, plane.start, count);
+				plainAt += count * 2;
+			},
+			DwaScheme.Runs => {
+				placeRuns(loose, looseAt, plane, words);
+				looseAt += count * 2;
+			},
+		};
 	}
 	return Result.ok(words);
 }

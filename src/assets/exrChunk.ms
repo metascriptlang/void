@@ -1,6 +1,11 @@
 // What one chunk of an OpenEXR file holds, for the decoders of its compressions.
 
+import { uint16At } from "./littleEndian";
+
 export enum ExrSample { Uint, Half, Float }
+
+// By their number in a file.
+export const EXR_SAMPLES: readonly ExrSample[] = [ExrSample.Uint, ExrSample.Half, ExrSample.Float];
 
 // One channel's samples in a chunk, row after row, from `start` in the chunk's words. A channel may
 // have a sample at every other column or row only.
@@ -38,4 +43,11 @@ export function samplesIn(every: int32, from: int32, count: int32): int32 {
 @inline
 export function planeRow(every: int32, top: int32, y: int32): int32 {
 	return y % every != 0 ? -1 : y / every - (top + every - 1) / every;
+}
+
+// `count` little-endian words of `bytes`, from `at` on, into `words`.
+export function copyWords(
+	bytes: Readonly<Span<uint8>>, at: int32, words: Span<uint16>, to: int32, count: int32,
+): void {
+	for (let i: int32 = 0; i < count; i++) { words[to + i] = uint16At(bytes, at + i * 2) as uint16; }
 }

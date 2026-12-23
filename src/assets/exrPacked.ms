@@ -2,8 +2,9 @@
 // (OpenEXRCore internal_rle.c, internal_zip.c, internal_pxr24.c, internal_b44.c @v3.4.6; three.js
 // EXRLoader.js:808-881, 1391-1419, 1523-1792 @61de141). Every count is checked against the chunk first.
 
-import { uint16At } from "./littleEndian";
-import { BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, planeRow, wordsEach } from "./exrChunk";
+import {
+	BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, copyWords, planeRow, wordsEach,
+} from "./exrChunk";
 import { floatOf, halfOf } from "./hdrHalf";
 import { zlibDecode } from "./inflate";
 
@@ -61,7 +62,7 @@ export function planarOf(bytes: Readonly<Span<uint8>>, chunk: Readonly<ExrChunk>
 			if (row < 0) { continue; }
 			const count: int32 = plane.width * wordsEach(plane.sample);
 			const to: int32 = plane.start + row * count;
-			for (let i: int32 = 0; i < count; i++) { words[to + i] = uint16At(bytes, at + i * 2) as uint16; }
+			copyWords(bytes, at, words, to, count);
 			at += count * 2;
 		}
 	}
@@ -169,7 +170,7 @@ export function readB44(source: Readonly<Span<uint8>>, chunk: Readonly<ExrChunk>
 		if (plane.sample != ExrSample.Half) {
 			const count: int32 = plane.width * plane.height * 2;
 			if (count * 2 > source.length - at) { return Result.err(BROKEN_CHUNK); }
-			for (let i: int32 = 0; i < count; i++) { words[plane.start + i] = uint16At(source, at + i * 2) as uint16; }
+			copyWords(source, at, words, plane.start, count);
 			at += count * 2;
 			continue;
 		}

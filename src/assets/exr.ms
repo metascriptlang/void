@@ -15,7 +15,9 @@
 import { FloatPixels, MAX_IMAGE_SIDE, floatSizeProblem, isExr } from "./imageTypes";
 import { decodeExrWith } from "./exrDecoder";
 import { int32At, lengthAt, longLengthAt, spells, uint32At } from "./littleEndian";
-import { ExrChunk, ExrPlane, ExrSample, planeRow, samplesIn, wordsEach } from "./exrChunk";
+import {
+	EXR_SAMPLES, ExrChunk, ExrPlane, ExrSample, planeRow, samplesIn, wordsEach,
+} from "./exrChunk";
 import { planarOf, readB44, readPxr24, readRle, readZip } from "./exrPacked";
 import { readPiz } from "./exrPiz";
 import { dwaCurve, readDwa } from "./exrDwa";
@@ -34,7 +36,6 @@ const MULTI_PART: int32 = 0x10;
 const HEADER_AT: int32 = 8;
 const LONGEST_NAME: int32 = 255;
 const MOST_CHUNK_BYTES: int64 = 1073741824;
-const SAMPLES: readonly ExrSample[] = [ExrSample.Uint, ExrSample.Half, ExrSample.Float];
 
 enum Compression { None, Rle, Zips, Zip, Piz, Pxr24, B44, B44a, Dwaa, Dwab }
 
@@ -105,10 +106,10 @@ function channelsIn(bytes: Readonly<Span<uint8>>, from: int32, end: int32): Vec<
 		const sample = lengthAt(bytes, name.end);
 		const across = lengthAt(bytes, name.end + 8);
 		const down = lengthAt(bytes, name.end + 12);
-		if (sample < 0 || sample >= SAMPLES.length) { return null; }
+		if (sample < 0 || sample >= EXR_SAMPLES.length) { return null; }
 		if (across < 1 || across > MAX_IMAGE_SIDE || down < 1 || down > MAX_IMAGE_SIDE) { return null; }
 		channels.push({
-			name: name.text, sample: SAMPLES[sample], linear: bytes[name.end + 4] != 0,
+			name: name.text, sample: EXR_SAMPLES[sample], linear: bytes[name.end + 4] != 0,
 			acrossEvery: across, downEvery: down, slot: -1,
 		});
 		at = name.end + 16;
@@ -144,81 +145,125 @@ function placed(ref header: ExrHeader): string {
 	return "";
 }
 
+// What the attributes of a part say, before any of it is held to be right.
+struct Attributes {
+	channels: Vec<Channel>;
+	compression: int32;
+	left: int32;
+	top: int32;
+	width: int64;
+	height: int64;
+	tiled: boolean;
+	tileWidth: int32;
+	tileHeight: int32;
+	deep: boolean;
+	end: int32;
+}
+
+// One attribute of `size` bytes at `at`; one Void has no use for is passed over.
+function readAttribute(
+	ref found: Attributes, attribute: string, bytes: Readonly<Span<uint8>>, at: int32, size: int32,
+): Result<void, string> {
+	match (attribute) {
+		"channels chlist" => {
+			const channels = channelsIn(bytes, at, at + size);
+			if (channels === null) { return Result.err("its list of channels is broken"); }
+			found.channels = channels;
+		},
+		"compression compression" when size >= 1 => { found.compression = bytes[at] as int32; },
+		"dataWindow box2i" when size >= 16 => {
+			found.left = int32At(bytes, at);
+			found.top = int32At(bytes, at + 4);
+			found.width = (int32At(bytes, at + 8) as int64) - (found.left as int64) + 1;
+			found.height = (int32At(bytes, at + 12) as int64) - (found.top as int64) + 1;
+		},
+		"tiles tiledesc" when size >= 9 => {
+			found.tileWidth = lengthAt(bytes, at);
+			found.tileHeight = lengthAt(bytes, at + 4);
+		},
+		"type string" => {
+			found.tiled = spells(bytes, at, "tiledimage") || spells(bytes, at, "deeptile");
+			found.deep = spells(bytes, at, "deep");
+		},
+		_ => {},
+	};
+	return Result.ok(null);
+}
+
+function attributesOf(bytes: Readonly<Span<uint8>>, flags: int32): Result<Attributes, string> {
+	let found: Attributes = {
+		channels: [], compression: -1, left: 0, top: 0, width: 0, height: 0,
+		tiled: (flags & TILED) != 0, tileWidth: 0, tileHeight: 0, deep: (flags & DEEP) != 0,
+		end: HEADER_AT,
+	};
+	while (true) {
+		const name = nameAt(bytes, found.end, bytes.length);
+		if (name === null) { return Result.err(CUT_HEADER); }
+		found.end = name.end;
+		if (name.text == "") { return Result.ok(found); }
+		const kind = nameAt(bytes, name.end, bytes.length);
+		if (kind === null || bytes.length - kind.end < 4) { return Result.err(CUT_HEADER); }
+		const size = lengthAt(bytes, kind.end);
+		const at: int32 = kind.end + 4;
+		if (size < 0 || size > bytes.length - at) { return Result.err(CUT_HEADER); }
+		try readAttribute(found, `${name.text} ${kind.text}`, bytes, at, size);
+		found.end = at + size;
+	}
+}
+
+// Why Void does not draw a picture of these attributes, or "".
+function refusalOf(found: Readonly<Attributes>): string {
+	if (found.deep) {
+		return "it is a deep picture, with several samples a pixel; flatten it first";
+	}
+	if (found.channels.length == 0 || found.compression < 0) { return CUT_HEADER; }
+	const problem = floatSizeProblem(found.width, found.height);
+	if (problem != "") { return problem; }
+	if (found.compression >= COMPRESSIONS.length) {
+		const name = compressionName(found.compression);
+		return `its compression, ${name}, is not read; save it with ZIP, PIZ or DWAA`;
+	}
+	if (found.tiled && (found.tileWidth < 1 || found.tileHeight < 1)) {
+		return "its tiles have no size";
+	}
+	for (const channel of found.channels) {
+		const thinned = channel.acrossEvery != 1 || channel.downEvery != 1;
+		const outOfStep = found.left % channel.acrossEvery != 0
+			|| found.top % channel.downEvery != 0;
+		if (thinned && (found.tiled || outOfStep)) {
+			return `its channel ${channel.name} is thinned out of step with the picture`;
+		}
+	}
+	return "";
+}
+
 // The attributes of the first part, and where the chunks of its largest level are listed.
 function headerOf(bytes: Readonly<Span<uint8>>): Result<ExrHeader, string> {
 	if (!isExr(bytes) || bytes.length < HEADER_AT) { return Result.err("not an OpenEXR picture"); }
 	if (bytes[4] != 2) { return Result.err(`version ${bytes[4]} of OpenEXR is not read, only 2`); }
 	const flags = bytes[5] as int32;
-	let tiled = (flags & TILED) != 0;
-	let deep = (flags & DEEP) != 0;
-	const severalParts = (flags & MULTI_PART) != 0;
-	let channels: Vec<Channel> | null = null;
-	let compression: int32 = -1;
-	let width: int64 = 0;
-	let height: int64 = 0;
-	let left: int32 = 0;
-	let top: int32 = 0;
-	let tileWidth: int32 = 0;
-	let tileHeight: int32 = 0;
-	let at: int32 = HEADER_AT;
-	while (true) {
-		const name = nameAt(bytes, at, bytes.length);
-		if (name === null) { return Result.err(CUT_HEADER); }
-		at = name.end;
-		if (name.text == "") { break; }
-		const kind = nameAt(bytes, at, bytes.length);
-		if (kind === null || bytes.length - kind.end < 4) { return Result.err(CUT_HEADER); }
-		const size = lengthAt(bytes, kind.end);
-		at = kind.end + 4;
-		if (size < 0 || size > bytes.length - at) { return Result.err(CUT_HEADER); }
-		const attribute = `${name.text} ${kind.text}`;
-		if (attribute == "channels chlist") {
-			channels = channelsIn(bytes, at, at + size);
-			if (channels === null) { return Result.err("its list of channels is broken"); }
-		} else if (attribute == "compression compression" && size >= 1) {
-			compression = bytes[at] as int32;
-		} else if (attribute == "dataWindow box2i" && size >= 16) {
-			left = int32At(bytes, at);
-			top = int32At(bytes, at + 4);
-			width = (int32At(bytes, at + 8) as int64) - (left as int64) + 1;
-			height = (int32At(bytes, at + 12) as int64) - (top as int64) + 1;
-		} else if (attribute == "tiles tiledesc" && size >= 9) {
-			tileWidth = lengthAt(bytes, at);
-			tileHeight = lengthAt(bytes, at + 4);
-		} else if (attribute == "type string") {
-			tiled = spells(bytes, at, "tiledimage") || spells(bytes, at, "deeptile");
-			deep = spells(bytes, at, "deep");
-		}
-		at += size;
-	}
-	if (deep) { return Result.err("it is a deep picture, with several samples a pixel; flatten it first"); }
-	if (channels === null || compression < 0) { return Result.err(CUT_HEADER); }
-	const problem = floatSizeProblem(width, height);
-	if (problem != "") { return Result.err(problem); }
-	if (compression >= COMPRESSIONS.length) {
-		return Result.err(`its compression, ${compressionName(compression)}, is not read; save it with ZIP, PIZ or DWAA`);
-	}
-	if (tiled && (tileWidth < 1 || tileHeight < 1)) { return Result.err("its tiles have no size"); }
-	for (const channel of channels) {
-		const thinned = channel.acrossEvery != 1 || channel.downEvery != 1;
-		if (thinned && (tiled || left % channel.acrossEvery != 0 || top % channel.downEvery != 0)) {
-			return Result.err(`its channel ${channel.name} is thinned out of step with the picture`);
-		}
-	}
-	let header: ExrHeader = {
-		width: width as int32, height: height as int32, top: top, channels: move channels,
-		compression: COMPRESSIONS[compression],
-		tileWidth: tiled ? Math.min(tileWidth, width as int32) : 0, tileHeight: tiled ? Math.min(tileHeight, height as int32) : 0,
-		severalParts: severalParts, chroma: false, grey: false, chunks: 0, table: 0,
-	};
-	const refusal = placed(header);
+	const found = try attributesOf(bytes, flags);
+	const refusal = refusalOf(found);
 	if (refusal != "") { return Result.err(refusal); }
-	if (severalParts) { at = afterOtherParts(bytes, at); }
-	header.table = at;
-	header.chunks = tiled
-		? piecesOf(header.width, header.tileWidth) * piecesOf(header.height, header.tileHeight)
-		: piecesOf(header.height, linesEach(header.compression));
-	if (at < 0 || (header.chunks as int64) * 8 > ((bytes.length - at) as int64)) { return Result.err("its list of blocks is cut short"); }
+	const width = found.width as int32;
+	const height = found.height as int32;
+	const severalParts = (flags & MULTI_PART) != 0;
+	const table = severalParts ? afterOtherParts(bytes, found.end) : found.end;
+	let header: ExrHeader = {
+		width: width, height: height, top: found.top, channels: found.channels,
+		compression: COMPRESSIONS[found.compression],
+		tileWidth: found.tiled ? Math.min(found.tileWidth, width) : 0,
+		tileHeight: found.tiled ? Math.min(found.tileHeight, height) : 0,
+		severalParts: severalParts, chroma: false, grey: false, chunks: 0, table: table,
+	};
+	const misplaced = placed(header);
+	if (misplaced != "") { return Result.err(misplaced); }
+	header.chunks = found.tiled
+		? piecesOf(width, header.tileWidth) * piecesOf(height, header.tileHeight)
+		: piecesOf(height, linesEach(header.compression));
+	if (table < 0 || (header.chunks as int64) * 8 > ((bytes.length - table) as int64)) {
+		return Result.err("its list of blocks is cut short");
+	}
 	return Result.ok(header);
 }
 
