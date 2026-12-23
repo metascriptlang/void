@@ -42,7 +42,7 @@ function placeTable(device: uint64, ref visible: VisibleHeap, source: Descriptor
 	const count = table.descriptors.length as int32;
 	const first = allocate(visible.ring, count, serial);
 	if (first == RING_FULL) { return Result.ok(false); }
-	try checked(dx12DescriptorsGather(device, count as uint32, handleAt(visible.heap, first), source.start, source.increment as uint32, table.descriptors[0], visible.heap.kind));
+	try checked(dx12DescriptorsGather(device, count as uint32, handleAt(visible.heap, first), source.start, source.increment as uint32, table.descriptors[0], visible.heap.heapType as int32));
 	table.gpu = visible.heap.gpu + (first as uint64) * (visible.heap.increment as uint64);
 	table.generation = visible.generation;
 	stats.tableCopies += 1;
@@ -64,7 +64,7 @@ function placeTables(ref d: Descriptors, g: int32, layout: ShaderLayout, serial:
 			full.samplers = !placed;
 		} else {
 			if (full.views) { continue; }
-			const placed = try placeTable(d.device, d.visibleViews, d.views, d.stats, d.groups[g].tables[t], serial);
+			const placed = try placeTable(d.device, d.visibleViews, d.views.heap, d.stats, d.groups[g].tables[t], serial);
 			full.views = !placed;
 		}
 	}

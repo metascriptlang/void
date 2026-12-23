@@ -1,6 +1,6 @@
 import { dx12Release } from "../d3d12.h";
 import { FrameRing, NativeError, retire, stop } from "../frame.ms";
-import { DescriptorHeap, NO_HEAP, descriptorHeap } from "./heap.ms";
+import { DescriptorHeap, DescriptorHeapType, NO_HEAP, descriptorHeap } from "./heap.ms";
 
 export const VISIBLE_VIEW_MINIMUM: int32 = 4096;
 export const VISIBLE_VIEW_MAXIMUM: int32 = 1000000;
@@ -87,14 +87,14 @@ export function closedVisible(): VisibleHeap {
 	return { heap: NO_HEAP, ring: newRing(0), generation: 1, maximum: 0, pool: [] };
 }
 
-export function openVisible(device: uint64, kind: int32, minimum: int32, maximum: int32): Result<VisibleHeap, NativeError> {
-	const heap = try descriptorHeap(device, kind, minimum, true);
+export function openVisible(device: uint64, heapType: DescriptorHeapType, minimum: int32, maximum: int32): Result<VisibleHeap, NativeError> {
+	const heap = try descriptorHeap(device, heapType, minimum, true);
 	return Result.ok({ heap: heap, ring: newRing(minimum), generation: 1, maximum: maximum, pool: [] });
 }
 
 export function switchVisible(device: uint64, ref frames: FrameRing, ref visible: VisibleHeap, ref stats: DescriptorStats, needed: int32): Result<void, NativeError> {
 	if (needed > visible.maximum) {
-		stop(`one bind group needs ${needed} descriptors, over the ${visible.maximum} a shader-visible heap of kind ${visible.heap.kind} holds`);
+		stop(`one bind group needs ${needed} descriptors, over the ${visible.maximum} a shader-visible heap of type ${visible.heap.heapType as int32} holds`);
 	}
 	let capacity = visible.heap.capacity * 2;
 	if (capacity < needed) { capacity = needed; }
@@ -104,7 +104,7 @@ export function switchVisible(device: uint64, ref frames: FrameRing, ref visible
 		next = visible.pool[0].heap;
 		visible.pool.splice(0, 1);
 	} else {
-		next = try descriptorHeap(device, visible.heap.kind, capacity, true);
+		next = try descriptorHeap(device, visible.heap.heapType, capacity, true);
 		stats.visibleHeapsMade += 1;
 	}
 	if (visible.heap.capacity == visible.maximum) {

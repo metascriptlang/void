@@ -5,15 +5,17 @@ import { GPU_MAX_UNIFORM_BLOCKS } from "../../types.ms";
 import { slotOf } from "../../pool.ms";
 import {
 	DescriptorHeap,
-	HEAP_DEPTHS,
-	HEAP_SAMPLERS,
-	HEAP_TARGETS,
-	HEAP_VIEWS,
+	DescriptorHeapType,
+	FreeListHeap,
 	NO_HEAP,
+	ScratchHeap,
 	allocateIn,
+	closedFreeList,
+	closedScratch,
 	descriptorHeap,
-	freeAll,
 	handleAt,
+	openFreeList,
+	openScratch,
 } from "./heap.ms";
 import {
 	DescriptorStats,
@@ -91,19 +93,14 @@ struct Bound {
 
 export struct Descriptors {
 	device: uint64;
-	views: DescriptorHeap;
-	freeViews: Vec<int32>;
+	views: FreeListHeap;
 	retiredViews: Vec<RetiredDescriptor>;
 	samplers: DescriptorHeap;
 	samplerKeys: Vec<SamplerKey>;
-	targets: DescriptorHeap;
-	targetCursor: int32;
-	depths: DescriptorHeap;
-	depthCursor: int32;
-	attachments: DescriptorHeap;
-	freeAttachments: Vec<int32>;
-	depthAttachments: DescriptorHeap;
-	freeDepthAttachments: Vec<int32>;
+	targets: ScratchHeap;
+	depths: ScratchHeap;
+	attachments: FreeListHeap;
+	depthAttachments: FreeListHeap;
 	visibleViews: VisibleHeap;
 	visibleSamplers: VisibleHeap;
 	heapsSet: boolean;
@@ -121,19 +118,14 @@ const NO_GROUP: GroupNative = { uniforms: [], tables: [], owned: [], uses: [] };
 export function closedDescriptors(): Descriptors {
 	return {
 		device: 0,
-		views: NO_HEAP,
-		freeViews: [],
+		views: closedFreeList(),
 		retiredViews: [],
 		samplers: NO_HEAP,
 		samplerKeys: [],
-		targets: NO_HEAP,
-		targetCursor: 0,
-		depths: NO_HEAP,
-		depthCursor: 0,
-		attachments: NO_HEAP,
-		freeAttachments: [],
-		depthAttachments: NO_HEAP,
-		freeDepthAttachments: [],
+		targets: closedScratch(),
+		depths: closedScratch(),
+		attachments: closedFreeList(),
+		depthAttachments: closedFreeList(),
 		visibleViews: closedVisible(),
 		visibleSamplers: closedVisible(),
 		heapsSet: false,
@@ -157,34 +149,31 @@ export function openDescriptors(device: uint64): Result<Descriptors, NativeError
 }
 
 function makeHeaps(ref d: Descriptors): Result<void, NativeError> {
-	d.views = try descriptorHeap(d.device, HEAP_VIEWS, INITIAL_VIEW_COUNT, false);
-	freeAll(d.views, 0, d.freeViews);
-	d.samplers = try descriptorHeap(d.device, HEAP_SAMPLERS, INITIAL_SAMPLER_COUNT, false);
-	d.targets = try descriptorHeap(d.device, HEAP_TARGETS, INITIAL_TARGET_COUNT, false);
-	d.depths = try descriptorHeap(d.device, HEAP_DEPTHS, INITIAL_TARGET_COUNT, false);
-	d.attachments = try descriptorHeap(d.device, HEAP_TARGETS, INITIAL_ATTACHMENT_COUNT, false);
-	freeAll(d.attachments, 0, d.freeAttachments);
-	d.depthAttachments = try descriptorHeap(d.device, HEAP_DEPTHS, INITIAL_ATTACHMENT_COUNT, false);
-	freeAll(d.depthAttachments, 0, d.freeDepthAttachments);
-	d.visibleViews = try openVisible(d.device, HEAP_VIEWS, VISIBLE_VIEW_MINIMUM, VISIBLE_VIEW_MAXIMUM);
-	d.visibleSamplers = try openVisible(d.device, HEAP_SAMPLERS, VISIBLE_SAMPLER_MINIMUM, VISIBLE_SAMPLER_MAXIMUM);
+	d.views = try openFreeList(d.device, DescriptorHeapType.View, INITIAL_VIEW_COUNT);
+	d.samplers = try descriptorHeap(d.device, DescriptorHeapType.Sampler, INITIAL_SAMPLER_COUNT, false);
+	d.targets = try openScratch(d.device, DescriptorHeapType.RenderTarget, INITIAL_TARGET_COUNT);
+	d.depths = try openScratch(d.device, DescriptorHeapType.DepthStencil, INITIAL_TARGET_COUNT);
+	d.attachments = try openFreeList(d.device, DescriptorHeapType.RenderTarget, INITIAL_ATTACHMENT_COUNT);
+	d.depthAttachments = try openFreeList(d.device, DescriptorHeapType.DepthStencil, INITIAL_ATTACHMENT_COUNT);
+	d.visibleViews = try openVisible(d.device, DescriptorHeapType.View, VISIBLE_VIEW_MINIMUM, VISIBLE_VIEW_MAXIMUM);
+	d.visibleSamplers = try openVisible(d.device, DescriptorHeapType.Sampler, VISIBLE_SAMPLER_MINIMUM, VISIBLE_SAMPLER_MAXIMUM);
 	return Result.ok(null);
 }
 
 export function closeDescriptors(ref d: Descriptors): void {
-	dx12Release(d.views.native);
+	dx12Release(d.views.heap.native);
 	dx12Release(d.samplers.native);
-	dx12Release(d.targets.native);
-	dx12Release(d.depths.native);
-	dx12Release(d.attachments.native);
-	dx12Release(d.depthAttachments.native);
+	dx12Release(d.targets.heap.native);
+	dx12Release(d.depths.heap.native);
+	dx12Release(d.attachments.heap.native);
+	dx12Release(d.depthAttachments.heap.native);
 	releaseVisible(d.visibleViews);
 	releaseVisible(d.visibleSamplers);
 	d = closedDescriptors();
 }
 
 export function allocateView(ref d: Descriptors): Result<int32, NativeError> {
-	return allocateIn(d.device, d.views, d.freeViews);
+	return allocateIn(d.device, d.views);
 }
 
 export function retireView(ref d: Descriptors, ref ring: FrameRing, index: int32): void {
@@ -192,8 +181,8 @@ export function retireView(ref d: Descriptors, ref ring: FrameRing, index: int32
 }
 
 export function beginFrame(ref d: Descriptors, ref ring: FrameRing): void {
-	d.targetCursor = 0;
-	d.depthCursor = 0;
+	d.targets.cursor = 0;
+	d.depths.cursor = 0;
 	d.heapsSet = false;
 	d.visibleViews.generation += 1;
 	d.visibleSamplers.generation += 1;
@@ -205,7 +194,7 @@ export function beginFrame(ref d: Descriptors, ref ring: FrameRing): void {
 		if (retired.serial > ring.completed) {
 			kept.push(retired);
 		} else {
-			d.freeViews.push(retired.index);
+			d.views.free.push(retired.index);
 		}
 	}
 	d.retiredViews = kept;
@@ -213,7 +202,7 @@ export function beginFrame(ref d: Descriptors, ref ring: FrameRing): void {
 
 export function viewHandle(this d: Descriptors, id: uint32): uint64 {
 	const index = d.viewNatives[slotOf(id)].shaderResource;
-	return index == NO_DESCRIPTOR ? 0 : handleAt(d.views, index);
+	return index == NO_DESCRIPTOR ? 0 : handleAt(d.views.heap, index);
 }
 
 export function samplerHandle(this d: Descriptors, id: uint32): uint64 {
@@ -221,7 +210,7 @@ export function samplerHandle(this d: Descriptors, id: uint32): uint64 {
 }
 
 export function attachmentHandle(this d: Descriptors, depth: boolean, index: int32): uint64 {
-	return handleAt(depth ? d.depthAttachments : d.attachments, index);
+	return handleAt(depth ? d.depthAttachments.heap : d.attachments.heap, index);
 }
 
 export function stats(this d: Descriptors): DescriptorStats { return d.stats; }

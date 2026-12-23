@@ -92,7 +92,7 @@ function storageBufferView(ref d: Descriptors, ref r: Resources, entry: GPUBindG
 	const b = bufferRecords.slotIndex(entry.buffer.id);
 	const bytes = entryBytes(entry, bufferRecords.slots[b].size) as uint64;
 	const index = try allocateView(d);
-	const handle = handleAt(d.views, index);
+	const handle = handleAt(d.views.heap, index);
 	const native = r.buffers[b].native;
 	const offset = entry.offset as uint64;
 	try checked(isWritable ? dx12BufferUav(d.device, native, offset, bytes, stride as uint32, handle) : dx12BufferSrv(d.device, native, offset, bytes, stride as uint32, handle));
