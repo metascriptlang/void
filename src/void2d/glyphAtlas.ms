@@ -161,10 +161,13 @@ export function sizeQuanta(this key: GlyphKey): int32 {
 	return Math.floor(scaled + 0.5) as int32;
 }
 
-export function fitsKey(this key: GlyphKey): boolean {
-	const quanta: int32 = key.sizeQuanta();
+function quantaFit(key: GlyphKey, quanta: int32): boolean {
 	return quanta >= 0 && quanta <= SIZE_QUANTA_MAX && key.outline >= 0 &&
 		key.outline <= OUTLINE_LANE_MAX;
+}
+
+export function fitsKey(this key: GlyphKey): boolean {
+	return quantaFit(key, key.sizeQuanta());
 }
 
 function onlyOversize(key: GlyphKey): boolean {
@@ -186,8 +189,18 @@ function retainEmpty(this atlas: GlyphAtlas): int32 {
 	return atlas.emptyTile;
 }
 
+function packWith(key: GlyphKey, quanta: int32): uint64 {
+	return ((key.face as uint64) << 48) |
+		((key.glyph as uint64) << 32) |
+		((key.outline as uint64) << 24) |
+		((quanta as uint64) << 8) |
+		(((key.kind as int32) as uint64) << 4) |
+		(key.variant as uint64);
+}
+
 export function packed(this key: GlyphKey): uint64 {
-	if (!key.fitsKey()) {
+	const quanta: int32 = key.sizeQuanta();
+	if (!quantaFit(key, quanta)) {
 		console.log(
 			`void2d glyph atlas: a key of size ${key.sizePx} px and outline lane ${key.outline} ` +
 			`does not fit the packed key (size quanta 0..${SIZE_QUANTA_MAX}, ` +
@@ -195,13 +208,7 @@ export function packed(this key: GlyphKey): uint64 {
 		);
 		unreachable;
 	}
-	const sizeQ: uint64 = (key.sizeQuanta()) as uint64;
-	return ((key.face as uint64) << 48) |
-		((key.glyph as uint64) << 32) |
-		((key.outline as uint64) << 24) |
-		(sizeQ << 8) |
-		(((key.kind as int32) as uint64) << 4) |
-		(key.variant as uint64);
+	return packWith(key, quanta);
 }
 
 export function maskKey(icon: int32, width: int32, height: int32): GlyphKey {
@@ -506,13 +513,14 @@ export function acquire(this atlas: GlyphAtlas, key: GlyphKey): Result<int32, At
 		return Result.err(AtlasError.VariantOutOfRange);
 	}
 	if (key.outline != 0) { return Result.err(AtlasError.KindNotBuilt); }
-	if (!key.fitsKey()) {
+	const quanta: int32 = key.sizeQuanta();
+	if (!quantaFit(key, quanta)) {
 		if (!onlyOversize(key)) { return Result.err(AtlasError.TooLarge); }
 		const huge = glyphTileBox(key.face, key.glyph, key.sizePx, 0.0);
 		if (huge[2] > huge[0] && huge[3] > huge[1]) { return Result.err(AtlasError.TooLarge); }
 		return Result.ok(atlas.retainEmpty());
 	}
-	const packedKey: uint64 = key.packed();
+	const packedKey: uint64 = packWith(key, quanta);
 	const hit = atlas.index.get(packedKey);
 	if (hit !== null) {
 		atlas.tiles[hit].refs = atlas.tiles[hit].refs + 1;
