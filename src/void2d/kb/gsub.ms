@@ -46,7 +46,6 @@ import {
 	KB_GLYPH_FLAG_MULTIPLE_SUBSTITUTION,
 	KB_SUBSTITUTION_RESULT_FLAG_MATCHED_SUBSTITUTION,
 	KB_SUBSTITUTION_RESULT_FLAG_TRIED_TO_INSERT_WHILE_CHECK_ONLY,
-	KB_UNICODE_FLAG_DEFAULT_IGNORABLE,
 } from "./shapeTables";
 
 const SUBTABLE_DONE: int32 = 0xFFFE;
@@ -76,7 +75,6 @@ function formLigature(
 	sequentialLookupIndex: int32,
 	generatedGlyphFlags: uint32,
 	regularSkipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): int32 {
 	const glyphs = s.storage.glyphs;
 	const componentIds = ligature + 4;
@@ -122,7 +120,6 @@ function formLigature(
 				ligatureGlyphCursor,
 				lookup,
 				regularSkipFlags,
-				skipUnicodeFlags,
 			)
 		) {
 			glyphs[ligatureGlyphCursor].ligatureComponentIndexPlusOne =
@@ -229,7 +226,6 @@ function substitution(
 	generatedGlyphFlagsIn: uint32,
 ): uint32 {
 	let result: uint32 = 0;
-	const skipUnicodeFlags = KB_UNICODE_FLAG_DEFAULT_IGNORABLE as uint32;
 	const regularSkipFlags = kbSkipFlagsGsubRegular(requestedSkipFlags);
 	const sequenceSkipFlags = kbSkipFlagsGsubSequence(requestedSkipFlags);
 	const generatedGlyphFlags =
@@ -304,7 +300,6 @@ function substitution(
 							coverIndex,
 							currentGlyph,
 							sequenceSkipFlags,
-							skipUnicodeFlags,
 						);
 
 						if (sequenceLookup.matched) {
@@ -471,7 +466,6 @@ function substitution(
 											ligatureGlyphCursor,
 											lookup,
 											regularSkipFlags,
-											skipUnicodeFlags,
 										)
 									) {
 										break;
@@ -496,7 +490,6 @@ function substitution(
 										sequentialLookupIndex,
 										generatedGlyphFlags,
 										regularSkipFlags,
-										skipUnicodeFlags,
 									);
 								}
 
@@ -516,7 +509,6 @@ function substitution(
 								s,
 								lookup,
 								regularSkipFlags,
-								skipUnicodeFlags,
 								subtable,
 								unpacked.backtrackCoverageOffsets,
 								unpacked.backtrackCount,
@@ -527,7 +519,6 @@ function substitution(
 								s,
 								lookup,
 								regularSkipFlags,
-								skipUnicodeFlags,
 								subtable,
 								unpacked.lookaheadCoverageOffsets,
 								unpacked.lookaheadCount,
@@ -594,7 +585,7 @@ function substitution(
 				let sequenceInputIndex = 0;
 				let filterGlyph = glyphs[s.frames[frameIndex].inputGlyph].next;
 				while (filterGlyph != KB_GLYPH_SENTINEL) {
-					if (!kbSkipGlyph(s, filterGlyph, lookup, 0, skipUnicodeFlags)) {
+					if (!kbSkipGlyph(s, filterGlyph, lookup, 0)) {
 						sequenceInputIndex += 1;
 
 						if (sequenceInputIndex == sequenceIndex) {

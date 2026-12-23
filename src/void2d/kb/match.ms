@@ -21,6 +21,7 @@ import {
 	KB_SKIP_FLAG_DEFAULT_IGNORABLES_NOT_SKIPPED_BY_GSUB,
 	KB_SKIP_FLAG_ZWJ,
 	KB_SKIP_FLAG_ZWNJ,
+	KB_UNICODE_FLAG_DEFAULT_IGNORABLE,
 } from "./shapeTables";
 
 export const KB_LOOKUP_FLAG_RIGHT_TO_LEFT: int32 = 1 << 0;
@@ -116,7 +117,6 @@ export function kbSkipGlyph(
 	glyph: int32,
 	lookup: KbUnpackedLookup,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): boolean {
 	let result = false;
 	if (!kbGlyphPassesLookupFilter(s, glyph, lookup)) {
@@ -124,8 +124,7 @@ export function kbSkipGlyph(
 	} else {
 		const skipDefaultIgnorable =
 			(s.storage.glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
-			((s.storage.glyphs[glyph].unicodeFlags as uint32) & skipUnicodeFlags) !=
-				0;
+			(s.storage.glyphs[glyph].unicodeFlags & KB_UNICODE_FLAG_DEFAULT_IGNORABLE) != 0;
 		if (skipDefaultIgnorable) {
 			const codepoint = s.storage.glyphs[glyph].codepoint;
 			if (codepoint >= 0xE0020 && codepoint <= 0xE007F) {
@@ -152,12 +151,11 @@ export function kbNextGlyph(
 	lookup: KbUnpackedLookup,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 	backward: boolean,
 ): int32 {
 	let current = atGlyph;
 	while (current != KB_GLYPH_SENTINEL) {
-		if (!kbSkipGlyph(s, current, lookup, skipFlags, skipUnicodeFlags)) {
+		if (!kbSkipGlyph(s, current, lookup, skipFlags)) {
 			return current;
 		}
 		current = backward
@@ -171,7 +169,6 @@ export function kbMatchCoverageSequence(
 	s: KbScratch,
 	lookup: KbUnpackedLookup,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 	base: int64,
 	coverageOffsets: int64,
 	coverageCount: int64,
@@ -185,7 +182,7 @@ export function kbMatchCoverageSequence(
 	while (atGlyph != KB_GLYPH_SENTINEL && coverageIndex < coverageCount) {
 		const coverage = base + m.kbU16(coverageOffsets + coverageIndex * 2);
 
-		if (!kbSkipGlyph(s, atGlyph, lookup, skipFlags, skipUnicodeFlags)) {
+		if (!kbSkipGlyph(s, atGlyph, lookup, skipFlags)) {
 			const cover = kbCoverGlyph(
 				m,
 				coverage,
@@ -263,7 +260,6 @@ function sequenceContext1(
 	coverIndex: int64,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): KbSequenceLookupResult {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	let result = emptyResult(s, atGlyph);
@@ -290,7 +286,7 @@ function sequenceContext1(
 			}
 
 			while (inputGlyph != KB_GLYPH_SENTINEL && ids.length + 1 < glyphCount) {
-				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags, skipUnicodeFlags)) {
+				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags)) {
 					pushChecked(inputGlyphOffsets, inputGlyphsTraversed & 0xFFFF);
 					pushChecked(inputGlyphs, inputGlyph);
 					pushChecked(ids, s.storage.glyphs[inputGlyph].id as int32);
@@ -327,7 +323,6 @@ function sequenceContext2(
 	base: int64,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): KbSequenceLookupResult {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	let result = emptyResult(s, atGlyph);
@@ -366,7 +361,7 @@ function sequenceContext2(
 			while (
 				inputGlyph != KB_GLYPH_SENTINEL && inputClasses.length + 1 < glyphCount
 			) {
-				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags, skipUnicodeFlags)) {
+				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags)) {
 					pushChecked(inputOffsets, inputGlyphsTraversed & 0xFFFF);
 					pushChecked(inputGlyphs, inputGlyph);
 					pushChecked(
@@ -410,7 +405,6 @@ function sequenceContext3(
 	base: int64,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): KbSequenceLookupResult {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	let result = emptyResult(s, atGlyph);
@@ -421,7 +415,6 @@ function sequenceContext3(
 		s,
 		lookup,
 		skipFlags,
-		skipUnicodeFlags,
 		base,
 		coverageOffsets,
 		glyphCount,
@@ -447,7 +440,6 @@ function chainedSequenceContext1(
 	coverIndex: int64,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): KbSequenceLookupResult {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	let result = emptyResult(s, atGlyph);
@@ -475,7 +467,7 @@ function chainedSequenceContext1(
 				backtrackIds.length < unpacked.backtrackCount
 			) {
 				if (
-					!kbSkipGlyph(s, backtrackGlyph, lookup, skipFlags, skipUnicodeFlags)
+					!kbSkipGlyph(s, backtrackGlyph, lookup, skipFlags)
 				) {
 					pushChecked(
 						backtrackIds,
@@ -491,7 +483,7 @@ function chainedSequenceContext1(
 				inputGlyph != KB_GLYPH_SENTINEL &&
 				inputIds.length < totalInputGlyphsRequired
 			) {
-				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags, skipUnicodeFlags)) {
+				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags)) {
 					pushChecked(inputGlyphs, inputGlyph);
 					pushChecked(inputOffsets, inputGlyphsTraversed & 0xFFFF);
 					pushChecked(inputIds, s.storage.glyphs[inputGlyph].id as int32);
@@ -543,7 +535,6 @@ function chainedSequenceContext2(
 	base: int64,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): KbSequenceLookupResult {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	let result = emptyResult(s, atGlyph);
@@ -589,7 +580,7 @@ function chainedSequenceContext2(
 				backtrackClasses.length < unpacked.backtrackCount
 			) {
 				if (
-					!kbSkipGlyph(s, backtrackGlyph, lookup, skipFlags, skipUnicodeFlags)
+					!kbSkipGlyph(s, backtrackGlyph, lookup, skipFlags)
 				) {
 					pushChecked(
 						backtrackClasses,
@@ -609,7 +600,7 @@ function chainedSequenceContext2(
 				inputGlyph != KB_GLYPH_SENTINEL &&
 				inputClasses.length < inputClassCountRequired
 			) {
-				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags, skipUnicodeFlags)) {
+				if (!kbSkipGlyph(s, inputGlyph, lookup, skipFlags)) {
 					const id = s.storage.glyphs[inputGlyph].id as int32;
 					const inputClass = classDefinitionClass(m, inputClassDefinition, id);
 					let lookaheadClass = inputClass;
@@ -682,7 +673,6 @@ function chainedSequenceContext3(
 	base: int64,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): KbSequenceLookupResult {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	let result = emptyResult(s, atGlyph);
@@ -706,7 +696,6 @@ function chainedSequenceContext3(
 			s,
 			lookup,
 			skipFlags,
-			skipUnicodeFlags,
 			base,
 			unpacked.backtrackCoverageOffsets,
 			unpacked.backtrackCount,
@@ -717,7 +706,6 @@ function chainedSequenceContext3(
 			s,
 			lookup,
 			skipFlags,
-			skipUnicodeFlags,
 			base,
 			unpacked.inputCoverageOffsets + 2,
 			unpacked.inputCount - 1,
@@ -730,7 +718,6 @@ function chainedSequenceContext3(
 			s,
 			lookup,
 			skipFlags,
-			skipUnicodeFlags,
 			base,
 			unpacked.lookaheadCoverageOffsets,
 			unpacked.lookaheadCount,
@@ -768,7 +755,6 @@ export function kbDoSequenceLookup(
 	coverIndex: int64,
 	atGlyph: int32,
 	skipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): KbSequenceLookupResult {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	const key = (lookup.type << 16) | m.kbU16(base);
@@ -780,7 +766,6 @@ export function kbDoSequenceLookup(
 			coverIndex,
 			atGlyph,
 			skipFlags,
-			skipUnicodeFlags,
 		),
 		0x50002 | 0x70002 => sequenceContext2(
 			s,
@@ -788,7 +773,6 @@ export function kbDoSequenceLookup(
 			base,
 			atGlyph,
 			skipFlags,
-			skipUnicodeFlags,
 		),
 		0x50003 | 0x70003 => sequenceContext3(
 			s,
@@ -796,7 +780,6 @@ export function kbDoSequenceLookup(
 			base,
 			atGlyph,
 			skipFlags,
-			skipUnicodeFlags,
 		),
 		0x60001 | 0x80001 => chainedSequenceContext1(
 			s,
@@ -805,7 +788,6 @@ export function kbDoSequenceLookup(
 			coverIndex,
 			atGlyph,
 			skipFlags,
-			skipUnicodeFlags,
 		),
 		0x60002 | 0x80002 => chainedSequenceContext2(
 			s,
@@ -813,7 +795,6 @@ export function kbDoSequenceLookup(
 			base,
 			atGlyph,
 			skipFlags,
-			skipUnicodeFlags,
 		),
 		0x60003 | 0x80003 => chainedSequenceContext3(
 			s,
@@ -821,7 +802,6 @@ export function kbDoSequenceLookup(
 			base,
 			atGlyph,
 			skipFlags,
-			skipUnicodeFlags,
 		),
 		_ => unhandledSequenceLookup(key, base),
 	};

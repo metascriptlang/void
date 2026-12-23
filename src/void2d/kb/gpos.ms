@@ -52,7 +52,6 @@ import {
 	KB_SHAPER_ARABIC,
 	KB_SHAPER_DEFAULT,
 	KB_SHAPER_HEBREW,
-	KB_UNICODE_FLAG_DEFAULT_IGNORABLE,
 } from "./shapeTables";
 
 const CURSIVE_FLAG_START: uint8 = 1 << 0;
@@ -180,7 +179,6 @@ function pairAdjustment(
 	coverIndex: int64,
 	glyph: int32,
 	regularSkipFlags: uint32,
-	skipUnicodeFlags: uint32,
 	outcome: KbAdjustOutcome,
 ): boolean {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
@@ -189,7 +187,6 @@ function pairAdjustment(
 		lookup,
 		s.storage.glyphs[glyph].next,
 		regularSkipFlags,
-		skipUnicodeFlags,
 		false,
 	);
 	if (nextGlyph == KB_GLYPH_SENTINEL) {
@@ -290,7 +287,6 @@ function cursiveAdjustment(
 	coverIndex: int64,
 	glyph: int32,
 	regularSkipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): boolean {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	const coverage = base + m.kbU16(base + 2);
@@ -301,7 +297,6 @@ function cursiveAdjustment(
 		lookup,
 		s.storage.glyphs[glyph].prev,
 		regularSkipFlags,
-		skipUnicodeFlags,
 		true,
 	);
 	if (prev == KB_GLYPH_SENTINEL) {
@@ -431,7 +426,6 @@ function markToBaseAdjustment(
 	coverIndex: int64,
 	glyph: int32,
 	regularSkipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): boolean {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	const countMarkAdvances = !shaperClearsMarkAdvancesInPostGposFixup(s.shaper);
@@ -457,7 +451,7 @@ function markToBaseAdjustment(
 		}
 
 		if (
-			!kbSkipGlyph(s, prevGlyph, lookup, regularSkipFlags, skipUnicodeFlags)
+			!kbSkipGlyph(s, prevGlyph, lookup, regularSkipFlags)
 		) {
 			if ((classBit(prevClass) & baseClasses) != 0) {
 				const prevFlags = s.storage.glyphs[prevGlyph].flags;
@@ -543,7 +537,6 @@ function markToLigatureAdjustment(
 	coverIndex: int64,
 	glyph: int32,
 	regularSkipFlags: uint32,
-	skipUnicodeFlags: uint32,
 ): boolean {
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	let advanceSinceBaseX: int32 = 0;
@@ -561,7 +554,7 @@ function markToLigatureAdjustment(
 		advanceSinceBaseY += s.storage.glyphs[prevGlyph].advanceY;
 
 		if (
-			!kbSkipGlyph(s, prevGlyph, lookup, regularSkipFlags, skipUnicodeFlags) &&
+			!kbSkipGlyph(s, prevGlyph, lookup, regularSkipFlags) &&
 			(classBit(s.storage.glyphs[prevGlyph].classValue as int32) &
 				baseClasses) !=
 				0
@@ -672,7 +665,6 @@ function contextualAdjustment(
 	startIndex: int64,
 	requestedSkipFlags: uint32,
 	sequenceSkipFlags: uint32,
-	skipUnicodeFlags: uint32,
 	outcome: KbAdjustOutcome,
 ): boolean {
 	const sequenceLookup = kbDoSequenceLookup(
@@ -682,7 +674,6 @@ function contextualAdjustment(
 		coverIndex,
 		glyph,
 		sequenceSkipFlags,
-		skipUnicodeFlags,
 	);
 	if (sequenceLookup.recordCount == 0) {
 		return false;
@@ -707,7 +698,7 @@ function contextualAdjustment(
 		let sequenceIndex: int32 = 0;
 		let at = glyph;
 		while (at != KB_GLYPH_SENTINEL) {
-			if (!kbSkipGlyph(s, at, lookup, sequenceSkipFlags, skipUnicodeFlags)) {
+			if (!kbSkipGlyph(s, at, lookup, sequenceSkipFlags)) {
 				if (sequenceIndex == recordSequenceIndex) {
 					nestedCurrentGlyph = at;
 					break;
@@ -761,7 +752,6 @@ export function kbDoSingleAdjustment(
 	startIndex: int64,
 	requestedSkipFlags: uint32,
 ): boolean {
-	const skipUnicodeFlags = KB_UNICODE_FLAG_DEFAULT_IGNORABLE as uint32;
 	const regularSkipFlags = kbSkipFlagsGposRegular(requestedSkipFlags);
 	const sequenceSkipFlags = kbSkipFlagsGposSequence(requestedSkipFlags);
 
@@ -816,7 +806,6 @@ export function kbDoSingleAdjustment(
 				coverIndex,
 				currentGlyph,
 				regularSkipFlags,
-				skipUnicodeFlags,
 				outcome,
 			),
 			3 => cursiveAdjustment(
@@ -826,7 +815,6 @@ export function kbDoSingleAdjustment(
 				coverIndex,
 				currentGlyph,
 				regularSkipFlags,
-				skipUnicodeFlags,
 			),
 			4 | 6 => markToBaseAdjustment(
 				s,
@@ -835,7 +823,6 @@ export function kbDoSingleAdjustment(
 				coverIndex,
 				currentGlyph,
 				regularSkipFlags,
-				skipUnicodeFlags,
 			),
 			5 => markToLigatureAdjustment(
 				s,
@@ -844,7 +831,6 @@ export function kbDoSingleAdjustment(
 				coverIndex,
 				currentGlyph,
 				regularSkipFlags,
-				skipUnicodeFlags,
 			),
 			7 | 8 => contextualAdjustment(
 				s,
@@ -857,7 +843,6 @@ export function kbDoSingleAdjustment(
 				startIndex,
 				requestedSkipFlags,
 				sequenceSkipFlags,
-				skipUnicodeFlags,
 				outcome,
 			),
 			_ => unhandledAdjustmentType(lookup.type, base),
