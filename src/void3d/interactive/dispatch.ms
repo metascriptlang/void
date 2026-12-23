@@ -106,17 +106,7 @@ function emit(
 	input: Readonly<PointerInput>,
 	ref events: Vec<InteractiveEvent>,
 ): Result<void, PickError> {
-	const focusable: boolean = kind == InteractiveEventKind.Wheel ||
-		kind == InteractiveEventKind.KeyDown || kind == InteractiveEventKind.KeyUp ||
-		kind == InteractiveEventKind.TextInput;
-	if (focusable && interactives.focused.index != NO_NODE_3D) {
-		const settings: InteractiveSettings = interactives.settingsOf(interactives.focused);
-		events.push({
-			...state.eventOf(kind, interactives.focused, input.button),
-			wheelDelta: input.wheelDelta,
-		});
-		if (!settings.propagateEvents && !settings.cancelEvents) { return Result.ok(null); }
-	}
+	if (interactives.consumedByFocus(state, kind, input, events)) { return Result.ok(null); }
 	const hits: Vec<PickHit> = try interactives.rankedHits(scene, camera, input.x, input.y);
 	let cancelFocus: boolean = kind == InteractiveEventKind.Push;
 	const checkOver: boolean =
@@ -131,13 +121,8 @@ function emit(
 		if (cancelFocus && interactives.hasFocus(hit.owner)) { cancelFocus = false; }
 		if (checkOver && fillOver) {
 			const at: int32 = indexOfNode(state.over, hit.owner);
-			if (at < 0) {
-				entered.push(hit);
-				state.over.splice(overIndex, 0, hit.owner);
-			} else {
-				state.over.splice(at, 1);
-				state.over.splice(overIndex, 0, hit.owner);
-			}
+			if (at < 0) { entered.push(hit); } else { state.over.splice(at, 1); }
+			state.over.splice(overIndex, 0, hit.owner);
 			overIndex = overIndex + 1;
 			fillOver = settings.propagateEvents;
 		} else if (kind == InteractiveEventKind.Push) {
@@ -159,24 +144,50 @@ function emit(
 		}
 	}
 	if (kind == InteractiveEventKind.Release) {
-		for (const node of state.pushed) {
-			const settings: InteractiveSettings = interactives.settingsOf(node);
-			if (settings.enableRightButton || input.button == MouseButton.Left) {
-				events.push({
-					...state.eventOf(InteractiveEventKind.Release, node, input.button),
-					outside: true,
-				});
-				if (state.pressedButton(node) == input.button) {
-					events.push(state.eventOf(
-						InteractiveEventKind.ReleaseOutside, node, input.button,
-					));
-				}
-			}
-			state.release(node);
-		}
-		state.pushed = [];
+		interactives.releaseOutside(state, input.button, events);
 	}
 	return Result.ok(null);
+}
+
+function consumedByFocus(
+	this interactives: Interactives,
+	state: PointerState,
+	kind: InteractiveEventKind,
+	input: Readonly<PointerInput>,
+	ref events: Vec<InteractiveEvent>,
+): boolean {
+	const focusable: boolean = kind == InteractiveEventKind.Wheel ||
+		kind == InteractiveEventKind.KeyDown || kind == InteractiveEventKind.KeyUp ||
+		kind == InteractiveEventKind.TextInput;
+	if (!focusable || interactives.focused.index == NO_NODE_3D) { return false; }
+	events.push({
+		...state.eventOf(kind, interactives.focused, input.button),
+		wheelDelta: input.wheelDelta,
+	});
+	const settings: InteractiveSettings = interactives.settingsOf(interactives.focused);
+	return !settings.propagateEvents && !settings.cancelEvents;
+}
+
+function releaseOutside(
+	this interactives: Interactives,
+	state: PointerState,
+	button: MouseButton,
+	ref events: Vec<InteractiveEvent>,
+): void {
+	for (const node of state.pushed) {
+		const settings: InteractiveSettings = interactives.settingsOf(node);
+		if (settings.enableRightButton || button == MouseButton.Left) {
+			events.push({
+				...state.eventOf(InteractiveEventKind.Release, node, button),
+				outside: true,
+			});
+			if (state.pressedButton(node) == button) {
+				events.push(state.eventOf(InteractiveEventKind.ReleaseOutside, node, button));
+			}
+		}
+		state.release(node);
+	}
+	state.pushed = [];
 }
 
 function deliver(
@@ -209,19 +220,13 @@ function deliver(
 			}
 			state.release(hit.owner);
 		},
-		InteractiveEventKind.Move => { events.push(event); },
-		InteractiveEventKind.Check => { events.push(event); },
-		InteractiveEventKind.Wheel => { events.push(event); },
-		InteractiveEventKind.KeyDown => { events.push(event); },
-		InteractiveEventKind.KeyUp => { events.push(event); },
-		InteractiveEventKind.TextInput => { events.push(event); },
-		InteractiveEventKind.Focus => { stopOnKind(kind); },
-		InteractiveEventKind.FocusLost => { stopOnKind(kind); },
-		InteractiveEventKind.CaptureCancel => { stopOnKind(kind); },
-		InteractiveEventKind.Over => { stopOnKind(kind); },
-		InteractiveEventKind.Out => { stopOnKind(kind); },
-		InteractiveEventKind.ReleaseOutside => { stopOnKind(kind); },
-		InteractiveEventKind.Click => { stopOnKind(kind); },
+		InteractiveEventKind.Move | InteractiveEventKind.Check | InteractiveEventKind.Wheel |
+			InteractiveEventKind.KeyDown | InteractiveEventKind.KeyUp |
+			InteractiveEventKind.TextInput => { events.push(event); },
+		InteractiveEventKind.Focus | InteractiveEventKind.FocusLost |
+			InteractiveEventKind.CaptureCancel | InteractiveEventKind.Over |
+			InteractiveEventKind.Out | InteractiveEventKind.ReleaseOutside |
+			InteractiveEventKind.Click => { stopOnKind(kind); },
 	}
 }
 
