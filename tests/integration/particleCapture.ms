@@ -31,6 +31,9 @@ const COLUMNS: int32[19] = [
 	COLOR_R, COLOR_G, COLOR_B, COLOR_A,
 ];
 const FLOATS: int32[19] = [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 24, 25, 26, 27];
+const NAMES: string[] = [
+	"x", "y", "z", "age", "vx", "vy", "vz", "lifetime", "width", "height", "depth", "frame", "rx", "ry", "rz", "r", "g", "b", "a",
+];
 
 let failed: boolean = false;
 
@@ -111,6 +114,8 @@ function held(name: string, make: (target: SimTarget) => ParticleSystemAsset): v
 	let matched = 0;
 	let strays = 0;
 	let worst: float64 = 0.0;
+	let worstOf: Vec<float64> = [];
+	for (const _ of COLUMNS) { worstOf.push(0.0); }
 	for (let at = 0; at < (slots.length as int32); at += SLOT) {
 		if (!(slots[at + 7] > 0.0)) { continue; }
 		alive++;
@@ -123,11 +128,13 @@ function held(name: string, make: (target: SimTarget) => ParticleSystemAsset): v
 			const want = cpu.data[COLUMNS[c] * cpu.stride + i] as float64;
 			const off = Math.abs((slots[at + FLOATS[c]] as float64) - want) / Math.max(1.0, Math.abs(want));
 			if (off > apart) { apart = off; }
+			if (off > worstOf[c]) { worstOf[c] = off; }
 		}
 		if (apart > NEAR) { strays++; }
 		if (apart > worst) { worst = apart; }
 	}
 	console.log(`particle capture ${name}: CPU ${cpu.count}, GPU ${alive}, matched ${matched}, strays ${strays}, worst ${worst}, spawned ${gpu.spawned}`);
+	console.log(`particle capture ${name}: ${NAMES.map((n, c) => `${n} ${worstOf[c].toFixed(5)}`).join(" ")}`);
 	if (gpu.spawned != cpu.spawned || gpu.spawned <= 2048) { fail(`${name}: spawned ${gpu.spawned} beside ${cpu.spawned}`); }
 	if (cpu.count < 500 || matched < cpu.count - 2 || alive > matched + 2) { fail(`${name}: the live particles differ`); }
 	if ((strays as float64) > STRAYS * (matched as float64)) { fail(`${name}: ${strays} of ${matched} apart`); }
