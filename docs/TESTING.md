@@ -424,6 +424,7 @@ Windows the first compile of the index is not stored, because `stageBlob` writes
 | step | red | record |
 |---|---|---|
 | `captures3d` | `m14forward` and `m16anchor`, whose frames have no committed golden: msc 0.3.0 draws them otherwise and no commit explains the bytes | `.inbox/compiler/2026-10-03-msc-030-renders-void3d-campfire-captures-differently.md` |
+| `readback` | the three runs of `skinJoints`, which msc e1992b52a72d and later do not build | `.inbox/compiler/2026-12-24-a-macro-run-while-an-import-cycle-is-unfinished-stops-or-crashes-msc.md` |
 | `pictures` | `text/filteredDpi125`, one level off on d87's GPU | `.inbox/void/2026-11-08-filtered-text-off-by-one-on-amd.md` |
 | `goldens` on d87 | `text/sdfRotated`, `text/outlineSdfRotated`, `text/outlineSdfZoom4` | "Guardrail 9" below |
 | `columns3d` | lines over 100 columns | `.inbox/void/2026-12-22-gate3d-bindings-short-expects-an-old-length.md` |
