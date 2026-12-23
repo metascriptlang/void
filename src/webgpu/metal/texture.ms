@@ -16,13 +16,14 @@ import {
 	TextureRecord,
 	ViewRecord,
 	put,
+	record,
 	slotIndex,
 	textureRecords,
 	vacate,
 	viewRecords,
 } from "../pool.ms";
 import { computePassOpen, currentFrame, renderPassOpen } from "../validate.ms";
-import { MTLPixelFormat, MTLTextureType } from "./constants";
+import { MTLTextureType } from "./constants";
 import { formatInfo, has } from "./conv";
 import { device } from "./device";
 import { DispatchTurns } from "./dispatchTurns";
@@ -80,41 +81,27 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	const attachment = has(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	const storage = has(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32);
 	if (storage && (sampleCount != 1 || info.depth)) { stop("GPUTextureUsage.STORAGE_BINDING takes a single-sample colour texture"); }
-	const native = newTexture(texture.width, texture.height, texture.layers, texture.mipLevels, texture.volume, info.pixel, sampleCount, attachment, storage);
+	const native = mtlNewTexture(
+		device,
+		texture.width,
+		texture.height,
+		texture.layers,
+		texture.mipLevels,
+		texture.naturalType() as int32,
+		info.pixel as int32,
+		sampleCount,
+		attachment ? 1 : 0,
+		storage ? 1 : 0,
+	);
 	if (native == null) { stop(`newTextureWithDescriptor failed for ${labelOf(descriptor.label)}`); }
 	mtlSetLabel(native as Ptr<void>, labelText(descriptor.label));
 	put(textures, texture.id, { native: native, gpuUseFrame: -1 });
 }
 
-function naturalType(volume: boolean, layers: int32, sampleCount: int32): MTLTextureType {
-	if (volume) { return MTLTextureType.ThreeD; }
-	if (sampleCount > 1) { return MTLTextureType.TwoDMultisample; }
-	return layers > 1 ? MTLTextureType.TwoDArray : MTLTextureType.TwoD;
-}
-
-function newTexture(
-	width: int32,
-	height: int32,
-	layers: int32,
-	mipLevels: int32,
-	volume: boolean,
-	pixel: MTLPixelFormat,
-	sampleCount: int32,
-	attachment: boolean,
-	storage: boolean,
-): Ptr<MtlTextureImpl> {
-	return mtlNewTexture(
-		device,
-		width,
-		height,
-		layers,
-		mipLevels,
-		naturalType(volume, layers, sampleCount) as int32,
-		pixel as int32,
-		sampleCount,
-		attachment ? 1 : 0,
-		storage ? 1 : 0,
-	);
+function naturalType(this texture: TextureRecord): MTLTextureType {
+	if (texture.volume) { return MTLTextureType.ThreeD; }
+	if (texture.sampleCount > 1) { return MTLTextureType.TwoDMultisample; }
+	return texture.layers > 1 ? MTLTextureType.TwoDArray : MTLTextureType.TwoD;
 }
 
 export function destroyTexture(texture: GPUTexture): void {
@@ -250,24 +237,32 @@ function textureCopyPitch(
 	);
 }
 
-function viewTypeOf(name: string, t: int32): MTLTextureType {
-	return match (name) {
-		"2d" => textureRecords.slots[t].sampleCount > 1 ? MTLTextureType.TwoDMultisample : MTLTextureType.TwoD,
+function viewTypeOf(dimension: string, sampleCount: int32): MTLTextureType {
+	return match (dimension) {
+		"2d" => sampleCount > 1 ? MTLTextureType.TwoDMultisample : MTLTextureType.TwoD,
 		"2d-array" => MTLTextureType.TwoDArray,
 		"cube" => MTLTextureType.Cube,
 		"cube-array" => MTLTextureType.CubeArray,
 		"3d" => MTLTextureType.ThreeD,
-		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
+		_ => stopOnMember("GPUTextureViewDescriptor.dimension", dimension),
 	};
 }
 
 export function createView(view: ViewRecord, descriptor: GPUTextureViewDescriptor): void {
-	const t = textureRecords.slotIndex(view.texture);
-	const texture = textureRecords.slots[t];
-	const viewType = viewTypeOf(view.dimension, t);
-	const direct = viewType == naturalType(texture.volume, texture.layers, texture.sampleCount)
-		&& view.baseMip == 0 && view.mipCount == texture.mipLevels && view.baseLayer == 0 && (texture.volume || view.layerCount == texture.layers);
-	put(views, view.id, { viewType: viewType, direct: direct, native: NO_TEXTURE, swapchainTexture: NO_TEXTURE, swapchainResolve: NO_TEXTURE });
+	const texture = textureRecords.record(view.texture);
+	const viewType = viewTypeOf(view.dimension, texture.sampleCount);
+	const direct = viewType == texture.naturalType() &&
+		view.baseMip == 0 &&
+		view.mipCount == texture.mipLevels &&
+		view.baseLayer == 0 &&
+		(texture.volume || view.layerCount == texture.layers);
+	put(views, view.id, {
+		viewType: viewType,
+		direct: direct,
+		native: NO_TEXTURE,
+		swapchainTexture: NO_TEXTURE,
+		swapchainResolve: NO_TEXTURE,
+	});
 }
 
 export function destroyView(view: GPUTextureView): void {
