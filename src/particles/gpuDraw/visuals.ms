@@ -89,13 +89,16 @@ export function writeVisualsGpu(
 ): void {
 	beginComputePass();
 	const listed = ordered(order, sim, view);
-	const params: VisualRows = {
-		...rows, shape: vec4f(sim.stride as float32, listed.counter as float32, rows.shape.z, rows.shape.w),
-	};
-	bindKernel(simVisualsProgram, [
-		sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record, sim.seedsBuffer(),
-	][0..6]);
-	applyComputeUniformsOf(0, [params][0..1]);
+	const params: VisualRows[1] = [{
+		...rows,
+		shape: vec4f(sim.stride as float32, listed.counter as float32, rows.shape.z, rows.shape.w),
+	}];
+	const storage: uint32[6] = [
+		sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record,
+		sim.seedsBuffer(),
+	];
+	bindKernel(simVisualsProgram, storage[0..6]);
+	applyComputeUniformsOf(0, params[0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	endComputePass();
 }
