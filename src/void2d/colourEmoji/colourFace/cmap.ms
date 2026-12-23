@@ -1,6 +1,6 @@
 import { fail } from "./reason";
 import { COLOUR_OK, ColourFace } from "./face";
-import { rd16, rd32, tableSpan } from "./reader";
+import { Rd, firstNotBelow, rd16, rd32, tableSpan } from "./reader";
 
 export function chooseIndex(face: ColourFace, bytes: uint8[]): int32 {
 	const c = tableSpan(bytes, face.cmap);
@@ -52,6 +52,55 @@ export function chooseIndex(face: ColourFace, bytes: uint8[]): int32 {
 	return COLOUR_OK;
 }
 
+function segmentGlyph(c: Rd, at: int64, codepoint: int32): int64 {
+	if (codepoint > 0xFFFF) {
+		return 0;
+	}
+	const count: int64 = rd16(c, at + 6) / 2;
+	const ends = at + 14;
+	const starts = ends + 2 * count + 2;
+	const deltas = starts + 2 * count;
+	const ranges = deltas + 2 * count;
+	const segment = firstNotBelow(c, ends, 2, count, codepoint);
+	if (segment == count) {
+		return 0;
+	}
+	const start = rd16(c, starts + 2 * segment);
+	if (codepoint < start) {
+		return 0;
+	}
+	const delta = rd16(c, deltas + 2 * segment);
+	const range = rd16(c, ranges + 2 * segment);
+	if (range == 0) {
+		return (codepoint + delta) & 0xFFFF;
+	}
+	const raw = rd16(c, ranges + 2 * segment + range + 2 * (codepoint - start));
+	return raw != 0 ? (raw + delta) & 0xFFFF : 0;
+}
+
+function groupGlyph(c: Rd, at: int64, codepoint: int32): int64 {
+	const groups = rd32(c, at + 12);
+	let lo: int64 = 0;
+	let hi: int64 = groups;
+	while (lo < hi) {
+		const mid = lo + (hi - lo) / 2;
+		if (rd32(c, at + 16 + 12 * mid + 4) < codepoint) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	if (lo == groups) {
+		return 0;
+	}
+	const group = at + 16 + 12 * lo;
+	const start = rd32(c, group);
+	if (codepoint < start) {
+		return 0;
+	}
+	return (rd32(c, group + 8) + (codepoint - start)) & 0xFFFFFFFF;
+}
+
 export function colourFaceGlyphIndex(
 	face: ColourFace | null,
 	bytes: uint8[],
@@ -61,68 +110,9 @@ export function colourFaceGlyphIndex(
 		return 0;
 	}
 	const c = tableSpan(bytes, face.cmap);
-	const at = face.index;
-	let glyph: int64 = 0;
-	if (face.indexFormat == 4) {
-		if (codepoint > 0xFFFF) {
-			return 0;
-		}
-		const count: int64 = rd16(c, at + 6) / 2;
-		const ends = at + 14;
-		const starts = ends + 2 * count + 2;
-		const deltas = starts + 2 * count;
-		const ranges = deltas + 2 * count;
-		let lo: int64 = 0;
-		let hi: int64 = count;
-		while (lo < hi) {
-			const mid = (lo + hi) / 2;
-			if (rd16(c, ends + 2 * mid) < codepoint) {
-				lo = mid + 1;
-			} else {
-				hi = mid;
-			}
-		}
-		if (lo == count) {
-			return 0;
-		}
-		const start = rd16(c, starts + 2 * lo);
-		if (codepoint < start) {
-			return 0;
-		}
-		const delta = rd16(c, deltas + 2 * lo);
-		const range = rd16(c, ranges + 2 * lo);
-		if (range == 0) {
-			glyph = (codepoint + delta) & 0xFFFF;
-		} else {
-			const slot = ranges + 2 * lo + range + 2 * (codepoint - start);
-			const raw = rd16(c, slot);
-			glyph = raw != 0 ? (raw + delta) & 0xFFFF : 0;
-		}
-	} else {
-		const groups = rd32(c, at + 12);
-		let lo: int64 = 0;
-		let hi: int64 = groups;
-		while (lo < hi) {
-			const mid = lo + (hi - lo) / 2;
-			const group = at + 16 + 12 * mid;
-			if (rd32(c, group + 4) < codepoint) {
-				lo = mid + 1;
-			} else {
-				hi = mid;
-			}
-		}
-		if (lo == groups) {
-			return 0;
-		}
-		const group = at + 16 + 12 * lo;
-		const start = rd32(c, group);
-		if (codepoint < start) {
-			return 0;
-		}
-		glyph = (rd32(c, group + 8) + (codepoint - start)) & 0xFFFFFFFF;
-	}
-	if (c.bad || glyph >= face.numGlyphs) {
-		return 0;
-	}
-	return glyph as int32;
+	const glyph =
+		face.indexFormat == 4
+			? segmentGlyph(c, face.index, codepoint)
+			: groupGlyph(c, face.index, codepoint);
+	return c.bad || glyph >= face.numGlyphs ? 0 : (glyph as int32);
 }

@@ -31,6 +31,11 @@ export class Rd {
 	return ((s.p[i] as int32) << 8) | (s.p[i + 1] as int32);
 }
 
+export function rdI16(s: Rd, at: int64): int32 {
+	const v = rd16(s, at);
+	return v >= 32768 ? v - 65536 : v;
+}
+
 export function rdI8(s: Rd, at: int64): int32 {
 	const v = rd8(s, at);
 	return v >= 128 ? v - 256 : v;
@@ -48,6 +53,28 @@ export function rdI8(s: Rd, at: int64): int32 {
 		((s.p[i + 2] as int64) << 8) |
 		(s.p[i + 3] as int64)
 	);
+}
+
+// The first of `count` records, `stride` bytes apart from `at`, whose leading uint16 is not below
+// `key`; the records are sorted by it.
+export function firstNotBelow(
+	s: Rd,
+	at: int64,
+	stride: int64,
+	count: int64,
+	key: int32,
+): int64 {
+	let lo: int64 = 0;
+	let hi: int64 = count;
+	while (lo < hi) {
+		const mid = (lo + hi) / 2;
+		if (rd16(s, at + stride * mid) < key) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	return lo;
 }
 
 export function tableSpan(bytes: uint8[], t: Table): Rd {

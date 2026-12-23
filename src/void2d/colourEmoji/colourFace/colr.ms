@@ -1,8 +1,10 @@
 import { colourFaceReason, clearReason, fail } from "./reason";
 import { COLOUR_OK, ColourFace, reportedBefore } from "./face";
-import { rd8, rd16, rd32, tableSpan } from "./reader";
+import { Rd, firstNotBelow, rd8, rd16, rd32, tableSpan } from "./reader";
 
 export const COLOUR_MAX_LAYERS: int32 = 256;
+
+const FOREGROUND: int32 = 0xFFFF;
 
 export struct ColourLayer {
 	glyph: int32;
@@ -41,8 +43,16 @@ export function openColr(face: ColourFace, bytes: uint8[]): int32 {
 	) {
 		return fail("COLR records run past the table");
 	}
+	face.colrBases = basesAt;
+	face.colrBaseCount = bases;
+	face.colrLayers = layersAt;
+	face.colrLayerCount = layers;
+	return openCpal(face, bytes);
+}
+
+function openCpal(face: ColourFace, bytes: uint8[]): int32 {
 	const p = tableSpan(bytes, face.cpal);
-	const cpalVersion = rd16(p, 0);
+	const version = rd16(p, 0);
 	const entries = rd16(p, 2);
 	const palettes = rd16(p, 4);
 	const records = rd16(p, 6);
@@ -51,8 +61,8 @@ export function openColr(face: ColourFace, bytes: uint8[]): int32 {
 	if (p.bad) {
 		return fail("CPAL is shorter than its header");
 	}
-	if (cpalVersion > 1) {
-		return fail(`CPAL version ${cpalVersion} is not 0 or 1`);
+	if (version > 1) {
+		return fail(`CPAL version ${version} is not 0 or 1`);
 	}
 	if (palettes == 0 || entries == 0) {
 		return fail("CPAL holds no palette");
@@ -60,10 +70,6 @@ export function openColr(face: ColourFace, bytes: uint8[]): int32 {
 	if (first + entries > records || recordsAt + 4 * (records as int64) > p.n) {
 		return fail("CPAL palette 0 runs past its colour records");
 	}
-	face.colrBases = basesAt;
-	face.colrBaseCount = bases;
-	face.colrLayers = layersAt;
-	face.colrLayerCount = layers;
 	face.paletteAt = recordsAt + 4 * (first as int64);
 	face.paletteEntries = entries;
 	return COLOUR_OK;
@@ -71,6 +77,73 @@ export function openColr(face: ColourFace, bytes: uint8[]): int32 {
 
 export function colourFaceHasLayers(face: ColourFace): boolean {
 	return face.colr.found;
+}
+
+function baseRecord(face: ColourFace, c: Rd, glyph: int32): int64 | null {
+	const base = firstNotBelow(c, face.colrBases, 6, face.colrBaseCount, glyph);
+	if (base == face.colrBaseCount) {
+		return null;
+	}
+	const record = face.colrBases + 6 * base;
+	return rd16(c, record) == glyph ? record : null;
+}
+
+function paletteColour(
+	face: ColourFace,
+	palette: Rd,
+	entry: int32,
+	glyph: int32,
+): ColourLayer {
+	const at = face.paletteAt + 4 * (entry as int64);
+	return {
+		glyph,
+		b: rd8(palette, at) as uint8,
+		g: rd8(palette, at + 1) as uint8,
+		r: rd8(palette, at + 2) as uint8,
+		a: rd8(palette, at + 3) as uint8,
+	};
+}
+
+function readLayers(
+	face: ColourFace,
+	bytes: uint8[],
+	c: Rd,
+	glyph: int32,
+	first: int32,
+	count: int32,
+	out: ColourLayer[],
+): int32 {
+	const palette = tableSpan(bytes, face.cpal);
+	for (let i: int32 = 0; i < count; i++) {
+		const layer = face.colrLayers + 4 * ((first as int64) + (i as int64));
+		const layerGlyph = rd16(c, layer);
+		const entry = rd16(c, layer + 2);
+		if (c.bad) {
+			return fail("COLR is cut off inside its layer records");
+		}
+		if (layerGlyph >= face.numGlyphs) {
+			return fail(
+				`COLR glyph ${glyph} layer ${i} names glyph ${layerGlyph} of ${face.numGlyphs}`,
+			);
+		}
+		if (entry == FOREGROUND) {
+			return fail(
+				`COLR glyph ${glyph} layer ${i} uses the foreground colour ` +
+					`(palette index 0xFFFF), which a colour tile cannot hold`,
+			);
+		}
+		if (entry >= face.paletteEntries) {
+			return fail(
+				`COLR glyph ${glyph} layer ${i} uses palette index ${entry} ` +
+					`of ${face.paletteEntries}`,
+			);
+		}
+		out[i] = paletteColour(face, palette, entry, layerGlyph);
+		if (palette.bad) {
+			return fail("CPAL is cut off inside palette 0");
+		}
+	}
+	return count;
 }
 
 function layersOf(
@@ -85,21 +158,8 @@ function layersOf(
 		return 0;
 	}
 	const c = tableSpan(bytes, face.colr);
-	let lo: int64 = 0;
-	let hi: int64 = face.colrBaseCount;
-	while (lo < hi) {
-		const mid = (lo + hi) / 2;
-		if (rd16(c, face.colrBases + 6 * mid) < glyph) {
-			lo = mid + 1;
-		} else {
-			hi = mid;
-		}
-	}
-	if (lo == face.colrBaseCount) {
-		return 0;
-	}
-	const record = face.colrBases + 6 * lo;
-	if (rd16(c, record) != glyph) {
+	const record = baseRecord(face, c, glyph);
+	if (record == null) {
 		return 0;
 	}
 	const first = rd16(c, record + 2);
@@ -118,46 +178,7 @@ function layersOf(
 	if (first + count > face.colrLayerCount) {
 		return fail(`COLR glyph ${glyph} layers run past the layer records`);
 	}
-	const p = tableSpan(bytes, face.cpal);
-	for (let i: int32 = 0; i < count; i++) {
-		const layer = face.colrLayers + 4 * ((first as int64) + (i as int64));
-		const layerGlyph = rd16(c, layer);
-		const index = rd16(c, layer + 2);
-		if (c.bad) {
-			return fail("COLR is cut off inside its layer records");
-		}
-		if (layerGlyph >= face.numGlyphs) {
-			return fail(
-				`COLR glyph ${glyph} layer ${i} names glyph ${layerGlyph} of ${face.numGlyphs}`,
-			);
-		}
-		if (index == 0xFFFF) {
-			return fail(
-				`COLR glyph ${glyph} layer ${i} uses the foreground colour (palette index 0xFFFF), which a colour tile cannot hold`,
-			);
-		}
-		if (index >= face.paletteEntries) {
-			return fail(
-				`COLR glyph ${glyph} layer ${i} uses palette index ${index} of ${face.paletteEntries}`,
-			);
-		}
-		const at = face.paletteAt + 4 * (index as int64);
-		const b = rd8(p, at);
-		const g = rd8(p, at + 1);
-		const r = rd8(p, at + 2);
-		const a = rd8(p, at + 3);
-		out[i] = {
-			glyph: layerGlyph,
-			r: r as uint8,
-			g: g as uint8,
-			b: b as uint8,
-			a: a as uint8,
-		};
-		if (p.bad) {
-			return fail("CPAL is cut off inside palette 0");
-		}
-	}
-	return count;
+	return readLayers(face, bytes, c, glyph, first, count, out);
 }
 
 export function colourGlyphLayers(
