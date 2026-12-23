@@ -3,21 +3,25 @@
 // is an ordinary RGB input to Heaps pass/FXAA; only the final mix supplies canvas alpha.
 
 import { Vec4 } from "../math/math3d";
-import { PixelFormat, LoadAction, StoreAction, endPass } from "../gpu/door";
+import { PixelFormat, LoadAction, StoreAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
 import {
-	RenderTarget, Sampler, ColorAttachment, DepthAttachment, TargetLayout, NO_DEPTH, beginPass,
+	RenderTarget, Sampler, ColorAttachment, DepthAttachment, TargetLayout, NO_DEPTH,
 } from "../gpu/target";
 import { Program } from "./gpu3d";
 import { TypedBlock } from "./material";
-import {
-	DrawContext, MaterialId, HandleError, releaseMaterial, writeBlock,
-} from "./draw";
+import { DrawContext, MaterialId, writeBlock } from "./draw";
 import { OutlineMaskParams, OutlineMixParams, OutlineWidthParams } from "./post3d";
 import { stopOnFailedWrite } from "./uniformPool";
 import { uniformSize } from "../shader/uniform";
-import { Renderer, RendererError, drawScreen } from "./renderer";
-import { screenState, reserveScreenBlock, addScreenMaterial } from "./screenFx";
+import { Renderer } from "./renderer";
+import {
+	screenState,
+	addScreenMaterial,
+	releaseScreenMaterial,
+	reserveScreenBlock,
+} from "./screenFx";
+import { NO_CLEAR, drawScreenPass } from "./screenPass";
 
 export struct ForwardOutlineSettings {
 	// Straight RGBA in [0,1]; premultiplied once after the coverage filter.
@@ -143,7 +147,6 @@ export const OUTLINE_SCREEN_LAYOUT: TargetLayout = {
 	color2: PixelFormat.None, color3: PixelFormat.None,
 	depth: PixelFormat.None, sampleCount: 1,
 };
-const ZERO: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 const NORMAL_CLEAR: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 0.0 };
 
 export interface ForwardOutlinePass {
@@ -211,12 +214,12 @@ export function resize(
 	pass.mask.resize(width, height);
 	if (widthPass) {
 		pass.width.resize(width, height);
-		pass.widthColors[0] = pass.width.asColor(LoadAction.DontCare, ZERO);
+		pass.widthColors[0] = pass.width.asColor(LoadAction.DontCare, NO_CLEAR);
 	}
-	pass.sceneColors[0] = pass.lit.asColor(LoadAction.Clear, ZERO);
+	pass.sceneColors[0] = pass.lit.asColor(LoadAction.Clear, NO_CLEAR);
 	pass.sceneColors[1] = pass.normal.asColor(LoadAction.Clear, NORMAL_CLEAR);
-	pass.translucentColors[0] = pass.lit.asColor(LoadAction.Load, ZERO);
-	pass.maskColors[0] = pass.mask.asColor(LoadAction.DontCare, ZERO);
+	pass.translucentColors[0] = pass.lit.asColor(LoadAction.Load, NO_CLEAR);
+	pass.maskColors[0] = pass.mask.asColor(LoadAction.DontCare, NO_CLEAR);
 	pass.sceneDepth = pass.depth.asDepth(LoadAction.Clear, 1.0, StoreAction.Store);
 	pass.translucentDepth = pass.depth.asDepth(LoadAction.Load, 1.0, StoreAction.Store);
 }
@@ -283,19 +286,12 @@ export function prepare(
 	context.materials[pass.mixMaterial.index].sampler1 = pass.linearSampler.asHandle();
 }
 
-function drawScreenPass(core: Renderer, material: MaterialId, colors: Vec<ColorAttachment>): void {
-	beginPass(colors, NO_DEPTH);
-	const drawn: Result<int32, RendererError> = drawScreen(core, material, OUTLINE_SCREEN_LAYOUT);
-	if (!drawn.ok) { unreachable; }
-	endPass();
-}
-
 export function drawMask(this pass: ForwardOutlinePass, core: Renderer): void {
-	drawScreenPass(core, pass.maskMaterial, pass.maskColors);
+	drawScreenPass(core, pass.maskMaterial, pass.maskColors, OUTLINE_SCREEN_LAYOUT);
 }
 
 export function drawWidth(this pass: ForwardOutlinePass, core: Renderer): void {
-	drawScreenPass(core, pass.widthMaterial, pass.widthColors);
+	drawScreenPass(core, pass.widthMaterial, pass.widthColors, OUTLINE_SCREEN_LAYOUT);
 }
 
 export function drawMix(
@@ -303,7 +299,7 @@ export function drawMix(
 	core: Renderer,
 	colors: Vec<ColorAttachment>,
 ): void {
-	drawScreenPass(core, pass.mixMaterial, colors);
+	drawScreenPass(core, pass.mixMaterial, colors, OUTLINE_SCREEN_LAYOUT);
 }
 
 export function close(this pass: ForwardOutlinePass, context: DrawContext): void {
@@ -313,8 +309,8 @@ export function close(this pass: ForwardOutlinePass, context: DrawContext): void
 	pass.mask.close();
 	pass.width.close();
 	pass.linearSampler = pass.linearSampler.released();
-	const mask: Result<int32, HandleError> = releaseMaterial(context, pass.maskMaterial);
-	const mix: Result<int32, HandleError> = releaseMaterial(context, pass.mixMaterial);
-	const width: Result<int32, HandleError> = releaseMaterial(context, pass.widthMaterial);
-	if (!mask.ok || !mix.ok || !width.ok) { unreachable; }
+	const call: string = "ForwardOutlinePass.close";
+	releaseScreenMaterial(context, pass.maskMaterial, call, "its mask material");
+	releaseScreenMaterial(context, pass.mixMaterial, call, "its mix material");
+	releaseScreenMaterial(context, pass.widthMaterial, call, "its width material");
 }

@@ -4,7 +4,7 @@
 // it goes through the same pipeline cache as the scene.
 
 import { identity } from "../math/math3d";
-import { Program, makeVertexBuffer } from "./gpu3d";
+import { Program, ProgramKey, makeVertexBuffer } from "./gpu3d";
 import { RenderState, Face, Compare, BlendMode } from "../gpu/state";
 import { TargetLayout } from "../gpu/target";
 import { PipelineCache, devicePipelines, pipelineFor } from "../gpu/pipeline";
@@ -30,7 +30,17 @@ import {
 import { PostInput, fullscreenVs } from "./post3d";
 import { Material, Phase, TypedBlock, UniformBlock } from "./material";
 import {
-	GpuMesh, DrawItem, DrawContext, MeshId, MaterialId, MaterialError, addMaterial, reserveBlock,
+	GpuMesh,
+	DrawItem,
+	DrawContext,
+	MeshId,
+	MaterialId,
+	MaterialError,
+	HandleError,
+	addMaterial,
+	releaseMaterial,
+	reserveBlock,
+	reserveUniforms,
 } from "./draw";
 import { UniformError } from "./uniformPool";
 
@@ -66,8 +76,23 @@ export function reserveScreenBlock<T>(
 ): TypedBlock<T> {
 	const reserved: Result<TypedBlock<T>, UniformError> = reserveBlock<T>(context, slot);
 	if (reserved.ok) { return reserved.value; }
+	stopOnNoRoom(call, reserved.error);
+}
+
+export function reserveScreenUniforms(
+	context: DrawContext,
+	slot: int32,
+	length: int32,
+	call: string,
+): UniformBlock {
+	const reserved: Result<UniformBlock, UniformError> = reserveUniforms(context, slot, length);
+	if (reserved.ok) { return reserved.value; }
+	stopOnNoRoom(call, reserved.error);
+}
+
+function stopOnNoRoom(call: string, error: UniformError): never {
 	console.log(`void3d: ${call} found no room for a block it was checked to fit: ` +
-		`${reserved.error.toString()}`);
+		`${error.toString()}`);
 	unreachable;
 }
 
@@ -78,13 +103,36 @@ export function addScreenMaterial(
 	block: UniformBlock,
 	call: string,
 ): MaterialId {
+	return addScreenProgram(context, ProgramKey.of(program), state, block, call);
+}
+
+export function addScreenProgram(
+	context: DrawContext,
+	program: ProgramKey,
+	state: RenderState,
+	block: UniformBlock,
+	call: string,
+): MaterialId {
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.plain(program, state, Phase.Opaque),
+		...Material.keyed(program, state, Phase.Opaque),
 		uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	console.log(`void3d: ${call} could not add its screen material: ${added.error.toString()}`);
 	unreachable;
+}
+
+export function releaseScreenMaterial(
+	context: DrawContext,
+	material: MaterialId,
+	call: string,
+	name: string,
+): void {
+	const released: Result<int32, HandleError> = releaseMaterial(context, material);
+	if (!released.ok) {
+		console.log(`void3d: ${call} found ${name} ${released.error.toString()}`);
+		unreachable;
+	}
 }
 
 // scaledCopySize.xy: the pixel size of the pass the copy fills.

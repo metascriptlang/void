@@ -4,22 +4,22 @@
 
 import { Vec4, srgbToLinear, linearToSrgb } from "../math/math3d";
 import { Program } from "./gpu3d";
-import { PixelFormat, endPass } from "../gpu/door";
+import { PixelFormat } from "../gpu/door";
 import { TypedBlock } from "./material";
 import { ToneMapParams } from "./post3d";
 import { uniformSize } from "../shader/uniform";
-import { RenderTarget, ColorAttachment, TargetLayout, NO_DEPTH, beginPass } from "../gpu/target";
-import {
-	DrawContext,
-	MaterialId,
-	HandleError,
-	releaseMaterial,
-	writeBlock,
-} from "./draw";
+import { RenderTarget, ColorAttachment, TargetLayout } from "../gpu/target";
+import { DrawContext, MaterialId, writeBlock } from "./draw";
 import { UniformError, stopOnFailedWrite } from "./uniformPool";
 import { BloomPass, BLOOM_UNIFORM_LENGTH, BLOOM_PASS_UNIFORM_LENGTH } from "./bloom";
-import { screenState, reserveScreenBlock, addScreenMaterial } from "./screenFx";
-import { Renderer, RendererError, ToneMode, drawScreen, exposureMultiplier } from "./renderer";
+import {
+	screenState,
+	addScreenMaterial,
+	releaseScreenMaterial,
+	reserveScreenBlock,
+} from "./screenFx";
+import { drawScreenPass } from "./screenPass";
+import { Renderer, ToneMode, exposureMultiplier } from "./renderer";
 
 export const TONE_MAP_UNIFORM_SLOT: int32 = 0;
 export const TONE_MAP_UNIFORM_LENGTH: int32 = uniformSize<ToneMapParams>() / 4;
@@ -184,18 +184,11 @@ export function draw(
 	colors: Readonly<Span<ColorAttachment>>,
 ): void {
 	pass.bloom.draw(core, pass.target);
-	beginPass(colors, NO_DEPTH);
-	const drawn: Result<int32, RendererError> = drawScreen(core, pass.material, TONE_MAP_LAYOUT);
-	if (!drawn.ok) { unreachable; }
-	endPass();
+	drawScreenPass(core, pass.material, colors, TONE_MAP_LAYOUT);
 }
 
 export function close(this pass: ToneMapPass, context: DrawContext, call: string): void {
 	pass.bloom.close(context, call);
 	pass.target.close();
-	const released: Result<int32, HandleError> = releaseMaterial(context, pass.material);
-	if (!released.ok) {
-		console.log(`void3d: ${call} found its tone map material ${released.error.toString()}`);
-		unreachable;
-	}
+	releaseScreenMaterial(context, pass.material, call, "its tone map material");
 }

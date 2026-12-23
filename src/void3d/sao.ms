@@ -4,7 +4,6 @@
 
 import {
 	Program,
-	ProgramKey,
 	SAO_EYE,
 	SAO_FADE,
 	SAO_INVERSE_VIEW_PROJ,
@@ -15,32 +14,21 @@ import {
 	SAO_UNIFORM_SLOT,
 	SAO_VIEW_DEPTH,
 } from "./gpu3d";
-import { PixelFormat, LoadAction, depthZeroToOne, endPass } from "../gpu/door";
+import { PixelFormat, LoadAction, depthZeroToOne } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
 import { Texture, TextureError } from "../gpu/texture";
+import { RenderTarget, ColorAttachment, TargetLayout, Sampler } from "../gpu/target";
+import { UniformBlock } from "./material";
+import { DrawContext, MaterialId, writeUniforms } from "./draw";
+import { UniformError, stopOnFailedWrite } from "./uniformPool";
 import {
-	RenderTarget,
-	ColorAttachment,
-	TargetLayout,
-	Sampler,
-	NO_DEPTH,
-	beginPass,
-} from "../gpu/target";
-import { Material, Phase, UniformBlock } from "./material";
-import { Vec4 } from "../math/math3d";
-import {
-	DrawContext,
-	MaterialId,
-	MaterialError,
-	HandleError,
-	addMaterial,
-	releaseMaterial,
-	reserveUniforms,
-	writeUniforms,
-} from "./draw";
-import { UniformError } from "./uniformPool";
-import { screenState } from "./screenFx";
-import { Renderer, RendererError, drawScreen } from "./renderer";
+	screenState,
+	addScreenMaterial,
+	releaseScreenMaterial,
+	reserveScreenUniforms,
+} from "./screenFx";
+import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { Renderer } from "./renderer";
 import { Camera3D, CameraView, ProjectionKind } from "./camera";
 import { pcgHash } from "../particles/curve";
 
@@ -165,8 +153,6 @@ export const SAO_LAYOUT: TargetLayout = {
 	sampleCount: 1,
 };
 
-const NO_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
-
 export interface ScalableAoPass {
 	settings: ScalableAoSettings | null;
 	occlusion: RenderTarget;
@@ -182,25 +168,19 @@ export interface ScalableAoPass {
 // Reserves the block and adds the material to `context`, whose pool the caller checked fits
 // SAO_UNIFORM_LENGTH. Off until setSettings; no GPU object is made here.
 export function reserve(this typeof ScalableAoPass, context: DrawContext): ScalableAoPass {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, SAO_UNIFORM_SLOT, SAO_UNIFORM_LENGTH);
-	if (!reserved.ok) {
-		console.log("void3d: ScalableAoPass.reserve found no room for its checked block");
-		unreachable;
-	}
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(ProgramKey.of(Program.Sao), screenState(), Phase.Opaque),
-		uniforms: reserved.value,
-	});
-	if (!added.ok) { unreachable; }
+	const block: UniformBlock = reserveScreenUniforms(
+		context, SAO_UNIFORM_SLOT, SAO_UNIFORM_LENGTH, "ScalableAoPass.reserve",
+	);
+	const material: MaterialId =
+		addScreenMaterial(context, Program.Sao, screenState(), block, "ScalableAoPass.reserve");
 	return {
 		settings: null,
 		occlusion: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		noise: null,
 		pointSampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0, generation: 0 },
 		noiseSampler: { filter: FilterMode.Linear, wrap: Wrap.Repeat, handle: 0, generation: 0 },
-		block: reserved.value,
-		material: added.value,
+		block: block,
+		material: material,
 		values: new Array(SAO_UNIFORM_LENGTH),
 		colors: new Array(1),
 	};
@@ -277,12 +257,9 @@ export function draw(
 	context.materials[index].sampler1 = pass.noiseSampler.asHandle();
 	writeSaoBlock(settings, camera, view, depthZeroToOne(), pass.values);
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
-	if (!written.ok) { unreachable; }
+	if (!written.ok) { stopOnFailedWrite("ScalableAoPass.draw", written.error); }
 	pass.colors[0] = pass.occlusion.asColor(LoadAction.DontCare, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
-	const drawn: Result<int32, RendererError> = drawScreen(core, pass.material, SAO_LAYOUT);
-	if (!drawn.ok) { unreachable; }
-	endPass();
+	drawScreenPass(core, pass.material, pass.colors, SAO_LAYOUT);
 }
 
 export function close(this pass: ScalableAoPass, context: DrawContext, call: string): void {
@@ -292,9 +269,5 @@ export function close(this pass: ScalableAoPass, context: DrawContext, call: str
 	pass.noise = null;
 	pass.pointSampler = pass.pointSampler.released();
 	pass.noiseSampler = pass.noiseSampler.released();
-	const released: Result<int32, HandleError> = releaseMaterial(context, pass.material);
-	if (!released.ok) {
-		console.log(`void3d: ${call} found the SAO material ${released.error.toString()}`);
-		unreachable;
-	}
+	releaseScreenMaterial(context, pass.material, call, "the SAO material");
 }

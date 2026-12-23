@@ -1,32 +1,21 @@
 // Heaps' h3d.pass.Blur: a separable blur whose taps fall between texels, so the linear filter
 // reads two texels per tap. docs/VOID3D.md "Ambient occlusion".
 
-import { Program, ProgramKey } from "./gpu3d";
-import { PixelFormat, LoadAction, endPass } from "../gpu/door";
+import { Program } from "./gpu3d";
+import { PixelFormat, LoadAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
+import { RenderTarget, ColorAttachment, Sampler, NO_DEPTH, layoutOf } from "../gpu/target";
+import { UniformBlock } from "./material";
+import { DrawContext, MaterialId, writeUniforms } from "./draw";
+import { UniformError, stopOnFailedWrite } from "./uniformPool";
 import {
-	RenderTarget,
-	ColorAttachment,
-	Sampler,
-	NO_DEPTH,
-	beginPass,
-	layoutOf,
-} from "../gpu/target";
-import { Material, Phase, UniformBlock } from "./material";
-import { Vec4 } from "../math/math3d";
-import {
-	DrawContext,
-	MaterialId,
-	MaterialError,
-	HandleError,
-	addMaterial,
-	releaseMaterial,
-	reserveUniforms,
-	writeUniforms,
-} from "./draw";
-import { UniformError } from "./uniformPool";
-import { screenState } from "./screenFx";
-import { Renderer, RendererError, drawScreen } from "./renderer";
+	screenState,
+	addScreenMaterial,
+	releaseScreenMaterial,
+	reserveScreenUniforms,
+} from "./screenFx";
+import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { Renderer } from "./renderer";
 
 // Blur's radius, gain, linear and quality, defaulting as `new Blur()` does.
 export struct BlurSettings {
@@ -129,8 +118,6 @@ export function valid(this settings: BlurSettings): boolean {
 		blurKernel(settings).values.length <= BLUR_MAX_TAPS;
 }
 
-const NO_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
-
 export interface BlurPass {
 	settings: BlurSettings;
 	kernel: BlurKernel;
@@ -157,24 +144,17 @@ export function reserve(
 	settings: BlurSettings,
 ): BlurPass {
 	if (!settings.valid()) { stopOnSettings(settings); }
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, BLUR_UNIFORM_SLOT, BLUR_UNIFORM_LENGTH);
-	if (!reserved.ok) {
-		console.log("void3d: BlurPass.reserve found no room for its checked block");
-		unreachable;
-	}
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(ProgramKey.of(Program.Blur), screenState(), Phase.Opaque),
-		uniforms: reserved.value,
-	});
-	if (!added.ok) { unreachable; }
+	const block: UniformBlock =
+		reserveScreenUniforms(context, BLUR_UNIFORM_SLOT, BLUR_UNIFORM_LENGTH, "BlurPass.reserve");
+	const material: MaterialId =
+		addScreenMaterial(context, Program.Blur, screenState(), block, "BlurPass.reserve");
 	return {
 		settings: settings,
 		kernel: blurKernel(settings),
 		temporary: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0, generation: 0 },
-		block: reserved.value,
-		material: added.value,
+		block: block,
+		material: material,
 		values: new Array(BLUR_UNIFORM_LENGTH),
 		colors: new Array(1),
 	};
@@ -224,13 +204,9 @@ function blurInto(
 	context.materials[pass.material.index].sampler0 = pass.sampler.asHandle();
 	writeBlurBlock(pass.kernel, stepX, stepY, pass.values);
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
-	if (!written.ok) { unreachable; }
+	if (!written.ok) { stopOnFailedWrite("BlurPass.draw", written.error); }
 	pass.colors[0] = target.asColor(LoadAction.DontCare, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
-	const drawn: Result<int32, RendererError> =
-		drawScreen(core, pass.material, layoutOf(pass.colors, NO_DEPTH));
-	if (!drawn.ok) { unreachable; }
-	endPass();
+	drawScreenPass(core, pass.material, pass.colors, layoutOf(pass.colors, NO_DEPTH));
 }
 
 // Blur.apply with no output: `target` blurred across into a temporary of its size and format,
@@ -249,9 +225,5 @@ export function draw(this pass: BlurPass, core: Renderer, target: RenderTarget):
 export function close(this pass: BlurPass, context: DrawContext, call: string): void {
 	pass.temporary.close();
 	pass.sampler = pass.sampler.released();
-	const released: Result<int32, HandleError> = releaseMaterial(context, pass.material);
-	if (!released.ok) {
-		console.log(`void3d: ${call} found the blur material ${released.error.toString()}`);
-		unreachable;
-	}
+	releaseScreenMaterial(context, pass.material, call, "the blur material");
 }

@@ -1,30 +1,14 @@
 // Heaps' h3d.pass.FXAA: post3d.ms fxaaFs drawn from a texture into a target of its size.
 
 import { Program } from "./gpu3d";
-import { LoadAction, endPass } from "../gpu/door";
+import { LoadAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
-import {
-	RenderTarget,
-	ColorAttachment,
-	Sampler,
-	NO_DEPTH,
-	beginPass,
-	layoutOf,
-} from "../gpu/target";
-import { Material, Phase } from "./material";
-import { Vec4 } from "../math/math3d";
-import {
-	DrawContext,
-	MaterialId,
-	MaterialError,
-	HandleError,
-	addMaterial,
-	releaseMaterial,
-} from "./draw";
-import { screenState } from "./screenFx";
-import { Renderer, RendererError, drawScreen } from "./renderer";
-
-const NO_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+import { RenderTarget, ColorAttachment, Sampler, NO_DEPTH, layoutOf } from "../gpu/target";
+import { NO_UNIFORMS } from "./material";
+import { DrawContext, MaterialId } from "./draw";
+import { screenState, addScreenMaterial, releaseScreenMaterial } from "./screenFx";
+import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { Renderer } from "./renderer";
 
 export interface FxaaPass {
 	sampler: Sampler;
@@ -34,12 +18,11 @@ export interface FxaaPass {
 
 // Adds the material to `context`; no GPU object is made here.
 export function reserve(this typeof FxaaPass, context: DrawContext): FxaaPass {
-	const added: Result<MaterialId, MaterialError> =
-		addMaterial(context, Material.plain(Program.Fxaa, screenState(), Phase.Opaque));
-	if (!added.ok) { unreachable; }
 	return {
 		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0, generation: 0 },
-		material: added.value,
+		material: addScreenMaterial(
+			context, Program.Fxaa, screenState(), NO_UNIFORMS, "FxaaPass.reserve",
+		),
 		colors: new Array(1),
 	};
 }
@@ -68,18 +51,10 @@ export function draw(
 	context.materials[pass.material.index].texture0 = source.asTexture();
 	context.materials[pass.material.index].sampler0 = pass.sampler.asHandle();
 	pass.colors[0] = target.asColor(LoadAction.DontCare, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
-	const drawn: Result<int32, RendererError> =
-		drawScreen(core, pass.material, layoutOf(pass.colors, NO_DEPTH));
-	if (!drawn.ok) { unreachable; }
-	endPass();
+	drawScreenPass(core, pass.material, pass.colors, layoutOf(pass.colors, NO_DEPTH));
 }
 
 export function close(this pass: FxaaPass, context: DrawContext, call: string): void {
 	pass.sampler = pass.sampler.released();
-	const released: Result<int32, HandleError> = releaseMaterial(context, pass.material);
-	if (!released.ok) {
-		console.log(`void3d: ${call} found the FXAA material ${released.error.toString()}`);
-		unreachable;
-	}
+	releaseScreenMaterial(context, pass.material, call, "the FXAA material");
 }

@@ -5,31 +5,23 @@
 // h2d.filter.Bloom): docs/VOID3D.md "Bloom, as built".
 
 import { Program } from "./gpu3d";
-import { PixelFormat, LoadAction, endPass } from "../gpu/door";
+import { PixelFormat, LoadAction } from "../gpu/door";
 import { Blend, FilterMode, RenderState, Wrap } from "../gpu/state";
 import { TypedBlock } from "./material";
-import { Vec4 } from "../math/math3d";
 import { Vec4f } from "../shader/std";
 import { BloomParams } from "./post3d";
 import { uniformSize } from "../shader/uniform";
-import {
-	RenderTarget,
-	ColorAttachment,
-	TargetLayout,
-	Sampler,
-	NO_DEPTH,
-	beginPass,
-} from "../gpu/target";
-import {
-	DrawContext,
-	MaterialId,
-	HandleError,
-	releaseMaterial,
-	writeBlock,
-} from "./draw";
+import { RenderTarget, ColorAttachment, TargetLayout, Sampler } from "../gpu/target";
+import { DrawContext, MaterialId, writeBlock } from "./draw";
 import { UniformError, stopOnFailedWrite } from "./uniformPool";
-import { screenState, reserveScreenBlock, addScreenMaterial } from "./screenFx";
-import { Renderer, RendererError, drawScreen } from "./renderer";
+import {
+	screenState,
+	addScreenMaterial,
+	releaseScreenMaterial,
+	reserveScreenBlock,
+} from "./screenFx";
+import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { Renderer } from "./renderer";
 
 // settings.rs BloomCompositeMode.
 export enum BloomCompositeMode {
@@ -80,8 +72,6 @@ export const BLOOM_LAYOUT: TargetLayout = {
 	depth: PixelFormat.None,
 	sampleCount: 1,
 };
-
-const NO_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
 // mod.rs:326, `max_mip_dimension.ilog2().max(2) - 1`.
 export function bloomMipCount(maxMipDimension: int32): int32 {
@@ -292,10 +282,7 @@ function drawMip(
 		paramsOf(source.width, source.height, target.width, target.height, blend, threshold));
 	if (!written.ok) { stopOnFailedWrite("BloomPass.draw", written.error); }
 	pass.colors[0] = target.asColor(load, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
-	const drawn: Result<int32, RendererError> = drawScreen(core, material, BLOOM_LAYOUT);
-	if (!drawn.ok) { unreachable; }
-	endPass();
+	drawScreenPass(core, material, pass.colors, BLOOM_LAYOUT);
 }
 
 // mod.rs:184-270: the first downsample from `hdr`, the downsamples, the upsamples, and the final
@@ -325,10 +312,6 @@ export function close(this pass: BloomPass, context: DrawContext, call: string):
 	pass.closeMips();
 	pass.sampler = pass.sampler.released();
 	for (const material of [pass.first, pass.down, pass.up]) {
-		const released: Result<int32, HandleError> = releaseMaterial(context, material);
-		if (!released.ok) {
-			console.log(`void3d: ${call} found a bloom material ${released.error.toString()}`);
-			unreachable;
-		}
+		releaseScreenMaterial(context, material, call, "a bloom material");
 	}
 }
