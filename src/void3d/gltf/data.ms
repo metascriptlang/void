@@ -41,6 +41,8 @@ export struct GltfNode {
 	weights: Vec<float32>;
 	local: GltfTransform;
 	children: Vec<int32>;
+	// How many of its first children draw its own mesh, one per primitive; 0 when `mesh` does.
+	primitives: int32;
 	// The lower levels of detail stand among the children, for the graph to be one tree.
 	levels: GltfLevels | null;
 }

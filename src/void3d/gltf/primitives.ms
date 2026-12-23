@@ -72,5 +72,6 @@ export function placePrimitives(
 		for (const child of data.nodes[i].children) { children.push(child); }
 		data.nodes[i].mesh = NO_MESH;
 		data.nodes[i].children = children;
+		data.nodes[i].primitives = run.count;
 	}
 }

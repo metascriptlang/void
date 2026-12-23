@@ -55,6 +55,7 @@ import "./fontArrivalCheck";
 import "./fontLoadCheck";
 import "./ktx2Check";
 import "./meshoptCheck";
+import "./meshSimplifyCheck";
 import "./dracoCheck";
 import "./liveCheck";
 import "./sfntBoundsCheck";
