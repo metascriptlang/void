@@ -148,6 +148,7 @@ function clampIndex(m: ShaderModule, c: ShaderExpr): void {
 		}
 	} else if (base.kind == ExprKind.Resource &&
 		m.resources[base.index].kind == ResourceKind.StorageBuffer) {
+		// WebGPU binds at least one element, so the length less one is an index.
 		c.operands[1] = below(c.operands[1], lastOf(countOf(Intrinsic.ArrayLength, base)));
 	}
 }
