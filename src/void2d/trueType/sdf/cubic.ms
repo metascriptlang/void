@@ -43,7 +43,7 @@ export function solveCubic(
 	return 3;
 }
 
-export function squaredDistance(
+@inline export function squaredDistance(
 	px: float32,
 	py: float32,
 	sx: float32,

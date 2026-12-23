@@ -14,7 +14,7 @@ export class Rd {
 	}
 }
 
-export function rd8(s: Rd, at: int64): int32 {
+@inline export function rd8(s: Rd, at: int64): int32 {
 	if (at < 0 || at >= s.n) {
 		s.bad = true;
 		return 0;
@@ -22,7 +22,7 @@ export function rd8(s: Rd, at: int64): int32 {
 	return s.p[(s.base + at) as int32] as int32;
 }
 
-export function rd16(s: Rd, at: int64): int32 {
+@inline export function rd16(s: Rd, at: int64): int32 {
 	if (at < 0 || at > s.n || s.n - at < 2) {
 		s.bad = true;
 		return 0;
@@ -36,7 +36,7 @@ export function rdI8(s: Rd, at: int64): int32 {
 	return v >= 128 ? v - 256 : v;
 }
 
-export function rd32(s: Rd, at: int64): int64 {
+@inline export function rd32(s: Rd, at: int64): int64 {
 	if (at < 0 || at > s.n || s.n - at < 4) {
 		s.bad = true;
 		return 0;

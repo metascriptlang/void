@@ -1,10 +1,10 @@
 import { Vertex, VERTEX_CURVE, VERTEX_LINE } from "../fontInfo";
 
-export function minF(a: float32, b: float32): float32 {
+@inline export function minF(a: float32, b: float32): float32 {
 	return a < b ? a : b;
 }
 
-export function maxF(a: float32, b: float32): float32 {
+@inline export function maxF(a: float32, b: float32): float32 {
 	return a < b ? b : a;
 }
 
