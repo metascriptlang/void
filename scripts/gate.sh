@@ -1171,14 +1171,17 @@ for validator in Hlsl Wgsl Msl Spirv Glsl; do
 		*) fail "printed $validator: $verdict — see out/gate-validate$validator.log" ;;
 	esac
 done
-status=0
-sh scripts/validateMsl.sh out/mslProbe > out/gate-validateMslProbe.log 2>&1 || status=$?
-verdict=$(grep "^validate" out/gate-validateMslProbe.log | tail -1)
-case "$status" in
-	0) pass "probed MSL: $verdict" ;;
-	2) skip "probed MSL: $verdict" ;;
-	*) fail "probed MSL: $verdict — see out/gate-validateMslProbe.log" ;;
-esac
+for validator in Msl Spirv; do
+	probes="out/$(echo "$validator" | tr 'MS' 'ms')Probe"
+	status=0
+	sh "scripts/validate$validator.sh" "$probes" > "out/gate-validate${validator}Probe.log" 2>&1 || status=$?
+	verdict=$(grep "^validate" "out/gate-validate${validator}Probe.log" | tail -1)
+	case "$status" in
+		0) pass "probed $validator: $verdict" ;;
+		2) skip "probed $validator: $verdict" ;;
+		*) fail "probed $validator: $verdict — see out/gate-validate${validator}Probe.log" ;;
+	esac
+done
 t3_report="$((passes - t3_pass_before)) wired, $((skips - t3_skip_before)) not"
 
 echo
