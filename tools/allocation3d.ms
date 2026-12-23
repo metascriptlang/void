@@ -25,6 +25,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["skinPose", "syncSkinPose"],
 	["skinGeometry", "syncBounds"],
 	["skinPalette", "writePalette"],
+	["skinJoints", "writeJoints uploadSkinJoints"],
 	["draw/context", "requireOpen"],
 	["draw/streams", "writeStream"],
 	["draw/meshHolders", "pinMesh unpinMesh letGoOfMesh meshPinned"],
@@ -62,7 +63,9 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["pixelArtRenderer/fits", "rampsHaveLevels levelsAt billboardLevels phasesFitTargets"],
 	["pixelArtRenderer/settings", "postReadsDepth"],
 	["state/renderState", "blends"],
-	["forwardRenderer/frame", "renderFrame prepareFrame resizeTargets"],
+	["forwardRenderer/frame", "renderFrame prepareFrame resizeTargets placeColours effectsReadDepth"],
+	["forwardRenderer/tail", "drawTail drawEffects"],
+	["forwardRenderer/state", "effectsAt shownPasses litColours"],
 	["forwardRenderer/toScreen", "drawToScreen"],
 	["camera/resolve", "resolve writeCameraBlock"],
 	[
