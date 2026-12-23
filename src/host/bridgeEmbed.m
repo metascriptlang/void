@@ -12,6 +12,7 @@
 #include "viewsExports.h"
 #include "../gpu/door.h"
 #include "../webgpu/metal/metal.h"
+#include "drawableRequest.h"
 #include "metalSurface.h"
 #include "appWindow.h"
 #include "../platform/macos/window.h"
@@ -26,7 +27,9 @@ static int s_frames = 0;
 
 static void tick(void) {
 	voidRestoreContextIfLost(voidWindowDoorSetup);
-	id<CAMetalDrawable> drawable = [g_layer nextDrawable];
+	id<CAMetalDrawable> drawable = s_window.gate
+		? (id<CAMetalDrawable>)CFBridgingRelease(voidDrawableRequestTake(s_window.gate))
+		: [g_layer nextDrawable];
 	if (!drawable) return;
 	s_window.drawable = (__bridge void *)drawable;
 	mtlSetDrawable(s_window.drawable);
@@ -36,6 +39,7 @@ static void tick(void) {
 	voidFrameWorkEnd(started);
 	s_frames++;
 	s_window.drawable = NULL;
+	if (s_window.gate) voidDrawableRequestNext(s_window.gate);
 }
 
 static int s_reqW = 0;
@@ -57,6 +61,7 @@ static void windowInit(void) {
 	s_window.h = voidWindowHeight();
 	g_layer.drawableSize = CGSizeMake(s_window.w, s_window.h);
 	g_layer.maximumDrawableCount = VOID_DRAWABLE_COUNT;
+	if (g_layer.displaySyncEnabled) s_window.gate = voidDrawableRequestCreate((__bridge void *)g_layer);
 	[view setLayer:g_layer];
 	voidCallClosure(s_init);
 }
@@ -162,7 +167,7 @@ static int windowIsVisible(VoidMetalSurface *s) {
 
 int voidPlatformSurfaceReady(void *surface) {
 	VoidMetalSurface *s = (VoidMetalSurface *)surface;
-	return windowIsVisible(s);
+	return windowIsVisible(s) && (!s->gate || voidDrawableRequestReady(s->gate));
 }
 
 long long voidPlatformSurfaceNative(void *surface) { return (long long)(intptr_t)((VoidMetalSurface *)surface)->layer; }

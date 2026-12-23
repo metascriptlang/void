@@ -7,6 +7,8 @@
 #include "bridge.h"
 #if TARGET_OS_IOS
 #include "presentGate.h"
+#else
+#include "drawableRequest.h"
 #endif
 #include "viewsExports.h"
 #include "../gpu/door.h"
@@ -77,6 +79,7 @@ VoidMetalSurface *voidMetalSurfaceMake(void *native, int w, int h) {
 	s->gate = voidPresentGateCreate(s->layer);
 #else
 	layer.maximumDrawableCount = VOID_DRAWABLE_COUNT;
+	if (layer.displaySyncEnabled) s->gate = voidDrawableRequestCreate(s->layer);
 #endif
 	voidMetalSurfaceSize(s, w, h);
 	return s;
@@ -94,23 +97,31 @@ void voidMetalSurfaceSize(VoidMetalSurface *s, int w, int h) {
 // window's does, so a capture after commit() reads the frame it showed.
 static VoidMetalSurface *s_presented;
 
+static void *nextDrawable(VoidMetalSurface *s) {
+#if !TARGET_OS_IOS
+	if (s->gate) return voidDrawableRequestTake(s->gate);
+#endif
+	return (void *)CFBridgingRetain([(__bridge CAMetalLayer *)s->layer nextDrawable]);
+}
+
 int voidPlatformSurfaceAcquire(void *surface) {
 	voidRestoreContextIfLost(viewsDoorSetup);
 	VoidMetalSurface *s = (VoidMetalSurface *)surface;
 	if (s->drawable) CFRelease(s->drawable);
-	s->drawable = NULL;
-	id<CAMetalDrawable> drawable = [(__bridge CAMetalLayer *)s->layer nextDrawable];
-	if (!drawable) return 0;
+	s->drawable = nextDrawable(s);
+	if (!s->drawable) return 0;
 #if TARGET_OS_IOS
-	voidPresentGateTrack(s->gate, (__bridge void *)drawable);
+	voidPresentGateTrack(s->gate, s->drawable);
 #endif
-	s->drawable = (void *)CFBridgingRetain(drawable);
 	mtlSetDrawable(s->drawable);
 	return 1;
 }
 
 int voidPlatformSurfacePresent(void *surface) {
 	s_presented = (VoidMetalSurface *)surface;
+#if !TARGET_OS_IOS
+	if (s_presented->gate) voidDrawableRequestNext(s_presented->gate);
+#endif
 	return 1;
 }
 
@@ -125,6 +136,8 @@ void voidPlatformSurfaceDestroy(void *surface) {
 	}
 #if TARGET_OS_IOS
 	voidPresentGateRelease(s->gate);
+#else
+	voidDrawableRequestRelease(s->gate);
 #endif
 	CFRelease(s->layer);
 	free(s);

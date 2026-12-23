@@ -11,8 +11,8 @@ static const NSUInteger VOID_DRAWABLE_COUNT = 3;
 
 typedef struct {
 	void *layer;
-	// iOS only: macOS lets nextDrawable hold the frame back, as wgpu-hal and sokol_app do
-	// (the person, 2026-12-13; .inbox/void/2026-10-23-metal-display-link-under-frame-admission.md).
+	// What admits a frame: on iOS the count of presentGate.h; on macOS the request of drawableRequest.h, or NULL
+	// when frames do not wait for the display, since they then have to wait for the layer.
 	void *gate;
 	void *view;
 	void *drawable;

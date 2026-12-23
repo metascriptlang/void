@@ -14,6 +14,7 @@ when (macos && !voidDummy) {
 	@passL("-framework MetalKit");
 	@compile("../platform/macos/window.m", "-fobjc-arc");
 	@compile("./bridgeEmbed.m");
+	@compile("./drawableRequest.m", "-fobjc-arc");
 	@compile("./metalSurface.m", "-fobjc-arc");
 }
 
