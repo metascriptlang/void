@@ -402,6 +402,13 @@ const CHECKS: Check[] = [
 		),
 	},
 	{
+		name: "keptRows",
+		runs: [
+			...passes("kept rows:", [[], ["VOID_KEPT_ROWS_PBR=1"]]),
+			refused(["pixels differ from the kept frame 0"], ["VOID_KEPT_ROWS_CONTROL=1"], "1"),
+		],
+	},
+	{
 		name: "skinJoints",
 		runs: [
 			...oneControl(
