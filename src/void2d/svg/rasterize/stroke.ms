@@ -1,6 +1,7 @@
 import { LineCap, LineJoin, Shape } from "../image";
 import { floatToInt } from "../text";
-import { NSVG_PI, sqrtf } from "../xform";
+import { sqrtf } from "../../../math/mat4";
+import { NSVG_PI } from "../xform";
 import { CORNER, PointFlag, Rasterizer, SMOOTH } from "./state";
 import { acosf, ceilf, fmodf } from "./float";
 import {

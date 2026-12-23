@@ -1,6 +1,6 @@
 import { Paint, PaintKind } from "../image";
 import { floatToInt } from "../text";
-import { sqrtf } from "../xform";
+import { sqrtf } from "../../../math/mat4";
 import { Rasterizer } from "./state";
 import { clampf } from "./float";
 

@@ -1,3 +1,5 @@
+import { cosf, sinf } from "../../math/mat4";
+
 export const NSVG_PI: float32 = 3.14159265358979323846;
 export const NSVG_KAPPA90: float32 = 0.5522847493;
 
@@ -45,8 +47,8 @@ export function xformSetSkewY(t: float32[], a: float32): void {
 }
 
 export function xformSetRotation(t: float32[], a: float32): void {
-	const cs: float32 = Math.cos(a as float64) as float32;
-	const sn: float32 = Math.sin(a as float64) as float32;
+	const cs: float32 = cosf(a);
+	const sn: float32 = sinf(a);
 	setXform(t, cs, sn, -sn, cs, 0.0, 0.0);
 }
 
@@ -190,10 +192,6 @@ export function curveBounds(
 			bounds[2 + i] = maxf(bounds[2 + i], v);
 		}
 	}
-}
-
-export function sqrtf(x: float32): float32 {
-	return Math.sqrt(x as float64) as float32;
 }
 
 export function absf(x: float32): float32 {

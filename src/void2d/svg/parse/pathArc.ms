@@ -1,5 +1,6 @@
 import { floatToInt } from "../text";
-import { absf, NSVG_PI, sqrtf } from "../xform";
+import { cosf, sinf, sqrtf } from "../../../math/mat4";
+import { absf, NSVG_PI } from "../xform";
 import { Parser } from "./state";
 import { lineTo, cubicBezTo } from "./outline";
 import { Pen } from "./pathCommand";
@@ -42,8 +43,8 @@ function arcKappa(da: float32, ndivs: int32): float32 {
 	if (hda < 0.001 && hda > -0.001) {
 		hda = hda * 0.5;
 	} else {
-		const cosHda: float32 = Math.cos(hda as float64) as float32;
-		const sinHda: float32 = Math.sin(hda as float64) as float32;
+		const cosHda: float32 = cosf(hda);
+		const sinHda: float32 = sinf(hda);
 		hda = (1.0 - cosHda) / sinHda;
 	}
 	const kappa: float32 = absf((4.0 / 3.0) * hda);
@@ -68,8 +69,8 @@ function arcCurves(
 	for (let i: int32 = 0; i <= ndivs; i++) {
 		const fraction: float32 = (i as float32) / (ndivs as float32);
 		const a: float32 = a1 + da * fraction;
-		const dx: float32 = Math.cos(a as float64) as float32;
-		const dy: float32 = Math.sin(a as float64) as float32;
+		const dx: float32 = cosf(a);
+		const dy: float32 = sinf(a);
 		const ex: float32 = dx * rx;
 		const ey: float32 = dy * ry;
 		const x: float32 = ex * t[0] + ey * t[2] + t[4];
@@ -116,8 +117,8 @@ export function pathArcTo(p: Parser, pen: Pen, args: float32[], rel: boolean): v
 		return;
 	}
 
-	const sinrx: float32 = Math.sin(rotx as float64) as float32;
-	const cosrx: float32 = Math.cos(rotx as float64) as float32;
+	const sinrx: float32 = sinf(rotx);
+	const cosrx: float32 = cosf(rotx);
 
 	const x1p: float32 = (cosrx * dx) / 2.0 + (sinrx * dy) / 2.0;
 	const y1p: float32 = (-sinrx * dx) / 2.0 + (cosrx * dy) / 2.0;

@@ -1,5 +1,5 @@
 import { Str, atofFloat, ch, isDigit, numberEnd, numberItem } from "../text";
-import { sqrtf } from "../xform";
+import { sqrtf } from "../../../math/mat4";
 import { Coord, CoordUnits, Parser, curAttr } from "./state";
 
 export function diagonalLength(width: float32, height: float32): float32 {

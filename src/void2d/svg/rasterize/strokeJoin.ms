@@ -1,7 +1,8 @@
 import { floatToInt } from "../text";
 import { NSVG_PI, absf } from "../xform";
 import { PointFlag, Rasterizer } from "./state";
-import { cosf, sinf, atan2f, ceilf } from "./float";
+import { cosf, sinf } from "../../../math/mat4";
+import { atan2f, ceilf } from "./float";
 import { addEdge } from "./flatten";
 import { Corner } from "./strokeCap";
 

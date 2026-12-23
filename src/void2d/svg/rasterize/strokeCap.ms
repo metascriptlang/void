@@ -1,7 +1,7 @@
 import { LineCap } from "../image";
 import { NSVG_PI } from "../xform";
 import { Rasterizer } from "./state";
-import { cosf, sinf } from "./float";
+import { cosf, sinf } from "../../../math/mat4";
 import { addEdge } from "./flatten";
 
 export class Corner {

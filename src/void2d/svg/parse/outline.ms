@@ -1,10 +1,10 @@
+import { sqrtf } from "../../../math/mat4";
 import { Paint, PaintKind, Path, Shape } from "../image";
 import { floatToByte } from "../text";
 import {
 	curveBounds,
 	maxf,
 	minf,
-	sqrtf,
 	xformPointX,
 	xformPointY,
 } from "../xform";

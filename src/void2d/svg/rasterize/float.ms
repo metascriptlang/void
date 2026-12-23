@@ -1,11 +1,3 @@
-export function cosf(x: float32): float32 {
-	return Math.cos(x as float64) as float32;
-}
-
-export function sinf(x: float32): float32 {
-	return Math.sin(x as float64) as float32;
-}
-
 export function atan2f(y: float32, x: float32): float32 {
 	return Math.atan2(y as float64, x as float64) as float32;
 }
