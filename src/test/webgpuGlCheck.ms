@@ -160,7 +160,7 @@ function fullScreenQuad(device: GPUDevice): GPUBuffer {
 	return vertices;
 }
 
-function readPixelsBottomUp(texture: GPUTexture): Vec<uint8> {
+function readPixels(texture: GPUTexture): Vec<uint8> {
 	let pixels: Vec<uint8> = new Array(SIZE * SIZE * 4);
 	if (glWindowReadback(nativeTexture(texture), pixels[0], SIZE, SIZE) != 1) { stopOnGl("the glReadPixels readback failed"); }
 	return pixels;
@@ -191,12 +191,12 @@ function drawTriangle(device: GPUDevice, sampleCount: int32, dynamicOffset: uint
 	pass.draw(3, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	return readPixelsBottomUp(readTexture);
+	return readPixels(readTexture);
 }
 
 test "a GL triangle takes its colour from the uniform block at the dynamic offset" {
 	const device = openDevice();
-	assert device.getAdapterInfo().originTopLeft == false;
+	assert device.getAdapterInfo().originTopLeft;
 	assert device.frameIndex() == 1;
 	const pixels = drawTriangle(device, 1, 256);
 	assert device.frameIndex() == 2;
@@ -220,7 +220,7 @@ test "two direct indexed draws honour firstIndex, baseVertex and firstInstance" 
 	const device = openDevice();
 	const target = colourTarget(device, 1);
 	drawDirectRows(device, colouredShader(device), target);
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 2, 32) == GREEN;
 	assert pixel(pixels, 61, 32) == RED;
 	assert pixel(pixels, 32, 32) == BLUE;
@@ -257,7 +257,7 @@ test "an indexed uint16 quad draws from a vertex buffer written twice in one fra
 	pass.drawIndexed(6, 1, 0, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 4, 4) == BLUE;
 	assert pixel(pixels, 20, 20) == RED;
 	assert pixel(pixels, 44, 44) == RED;
@@ -306,7 +306,7 @@ test "a texture-sampler pair samples the last write of a 2x2 texture, row 0 at u
 	pass.draw(6, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 16, 16) == RED;
 	assert pixel(pixels, 48, 16) == GREEN;
 	assert pixel(pixels, 16, 48) == BLUE;
@@ -348,7 +348,7 @@ test "a comparison sampler reads a depth texture lit, shadowed and half of each 
 	pass.draw(6, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const centre = pixel(readPixelsBottomUp(target), 32, 32);
+	const centre = pixel(readPixels(target), 32, 32);
 	const half = ((centre >> 8) & 0xFF) as int32;
 	assert (centre & 0xFFFF00FF) == 0xFF0000FF;
 	assert half >= 124 && half <= 132;
@@ -388,7 +388,7 @@ test "a texel-fetching stage binds the backend dummy sampler, which has no bind 
 	pass.draw(6, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 16, 16) == RED;
 	assert pixel(pixels, 48, 16) == GREEN;
 	assert pixel(pixels, 16, 48) == BLUE;
@@ -443,14 +443,14 @@ test "an rgba32uint texture fetches exact integers through a uint binding and th
 	pass.draw(6, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	const YELLOW: uint32 = 0xFFFF00FF;
 	assert pixel(pixels, 16, 16) == YELLOW;
 	assert pixel(pixels, 48, 48) == YELLOW;
 	device.destroy();
 }
 
-test "a top-left scissor rect covers the top rows, which GL stores last" {
+test "a scissor rect from the top left covers the first rows of a texture" {
 	const device = openDevice();
 	const module = flatShader(device);
 	const pipeline = flatPipeline(device, module, 1);
@@ -468,9 +468,9 @@ test "a top-left scissor rect covers the top rows, which GL stores last" {
 	pass.draw(6, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const pixels = readPixelsBottomUp(target);
-	assert pixel(pixels, 16, 48) == RED;
-	assert pixel(pixels, 16, 16) == BLUE;
+	const pixels = readPixels(target);
+	assert pixel(pixels, 16, 16) == RED;
+	assert pixel(pixels, 16, 48) == BLUE;
 	assert pixel(pixels, 48, 48) == BLUE;
 	device.destroy();
 }
@@ -509,7 +509,7 @@ test "a partial writeTexture changes only its sub-rect, read from an offset with
 		{ offset: 8, bytesPerRow: 24, rowsPerImage: 2 },
 		{ width: 4, height: 2, depthOrArrayLayers: 1 },
 	);
-	const pixels = readPixelsBottomUp(texture);
+	const pixels = readPixels(texture);
 	const GREY: uint32 = 0x090909FF;
 	for (let y = 20; y < 22; y++) {
 		for (let x = 10; x < 14; x++) { assert pixel(pixels, x, y) == RED; }
@@ -566,7 +566,7 @@ test "a bind that did not change issues no native call, and the next frame's pas
 	assert now.shaderResources == first.shaderResources && now.samplers == first.samplers;
 	pass.end();
 	device.queue.submit(encoder.finish());
-	assert pixel(readPixelsBottomUp(target), 32, 32) == RED;
+	assert pixel(readPixels(target), 32, 32) == RED;
 	const green: Vec<uint8> = [0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255];
 	device.queue.writeTexture({ texture: texture }, green, { offset: 0, bytesPerRow: 8, rowsPerImage: 2 }, { width: 2, height: 2, depthOrArrayLayers: 1 });
 	const written = bindStats();
@@ -580,7 +580,7 @@ test "a bind that did not change issues no native call, and the next frame's pas
 	now = bindStats();
 	assert now.shaderResources > written.shaderResources;
 	device.queue.submit(encoder.finish());
-	assert pixel(readPixelsBottomUp(target), 32, 32) == GREEN;
+	assert pixel(readPixels(target), 32, 32) == GREEN;
 	device.destroy();
 }
 
@@ -1074,7 +1074,7 @@ test "a fragment shader reads a read-only storage buffer" {
 	pass.draw(3, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 0, 0) == BLUE;
 	assert pixel(pixels, 32, 32) == RED;
 	device.destroy();
@@ -1129,7 +1129,7 @@ test "a vertex shader reads a read-only storage buffer through a binding at an o
 	pass.draw(3, 1, 0, 0);
 	pass.end();
 	device.queue.submit(encoder.finish());
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 0, 0) == BLUE;
 	assert pixel(pixels, 32, 32) == RED;
 	device.destroy();
@@ -1261,7 +1261,7 @@ test "a stencil cleared to 1 and stored is loaded by the next pass while that pa
 	const device = openDevice();
 	const target = colourTarget(device, 1);
 	drawOverLoadedStencil(device, stencilPipeline(device, flatShader(device), "equal", "keep"), target);
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 0, 0) == GREEN && pixel(pixels, 63, 63) == GREEN;
 	device.destroy();
 }
@@ -1270,7 +1270,7 @@ test "a stencil cleared to 1 while the depth is loaded is loaded by the next pas
 	const device = openDevice();
 	const target = colourTarget(device, 1);
 	drawOverLoadedStencil(device, stencilPipeline(device, flatShader(device), "equal", "keep"), target, "load");
-	const pixels = readPixelsBottomUp(target);
+	const pixels = readPixels(target);
 	assert pixel(pixels, 0, 0) == GREEN && pixel(pixels, 63, 63) == GREEN;
 	device.destroy();
 }
