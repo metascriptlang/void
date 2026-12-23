@@ -210,94 +210,108 @@ function strokeSegment(
 	expandStroke(r, r.npoints, false, lineJoin, lineCap, lineWidth);
 }
 
-export function flattenShapeStroke(r: Rasterizer, shape: Shape, scale: float32): void {
+// Strokes the flattened path a dash at a time, each as an open path.
+function strokeDashes(
+	r: Rasterizer,
+	shape: Shape,
+	scale: float32,
+	closed: boolean,
+	lineWidth: float32,
+): void {
 	const miterLimit = shape.miterLimit;
 	const lineJoin = shape.strokeLineJoin;
 	const lineCap = shape.strokeLineCap;
-	const lineWidth: float32 = shape.strokeWidth * scale;
+	const count = shape.strokeDashCount;
+	let idash: int32 = 0;
+	let dashState = true;
+	let totalDist: float32 = 0.0;
+	if (closed) {
+		appendPathPoint(r, r.px[0], r.py[0], r.pflags[0]);
+	}
+	duplicatePoints(r);
+	r.npoints = 0;
+	let curX: float32 = r.qx[0];
+	let curY: float32 = r.qy[0];
+	appendPathPoint(r, curX, curY, r.qflags[0]);
 
-	for (let k: int32 = 0; k < (shape.paths.length as int32); k++) {
-		const path = shape.paths[k];
+	let allDashLen: float32 = 0.0;
+	for (let j: int32 = 0; j < count; j++) {
+		allDashLen = allDashLen + shape.strokeDashArray[j];
+	}
+	if ((count & 1) != 0) {
+		allDashLen = allDashLen * 2.0;
+	}
+	let dashOffset: float32 = fmodf(shape.strokeDashOffset, allDashLen);
+	if (dashOffset < 0.0) {
+		dashOffset = dashOffset + allDashLen;
+	}
+	while (dashOffset > shape.strokeDashArray[idash]) {
+		dashOffset = dashOffset - shape.strokeDashArray[idash];
+		idash = (idash + 1) % count;
+	}
+	let dashLen: float32 = (shape.strokeDashArray[idash] - dashOffset) * scale;
+
+	let j: int32 = 1;
+	while (j < r.nq) {
+		const dx: float32 = r.qx[j] - curX;
+		const dy: float32 = r.qy[j] - curY;
+		const dsq: float32 = dx * dx + dy * dy;
+		const dist: float32 = sqrtf(dsq);
+		const reach: float32 = totalDist + dist;
+		if (reach > dashLen) {
+			const d: float32 = (dashLen - totalDist) / dist;
+			const x: float32 = curX + dx * d;
+			const y: float32 = curY + dy * d;
+			addPathPoint(r, x, y, PT_CORNER);
+			if (r.npoints > 1 && dashState) {
+				strokeSegment(r, miterLimit, lineJoin, lineCap, lineWidth);
+			}
+			dashState = !dashState;
+			idash = (idash + 1) % count;
+			dashLen = shape.strokeDashArray[idash] * scale;
+			curX = x;
+			curY = y;
+			totalDist = 0.0;
+			r.npoints = 0;
+			appendPathPoint(r, curX, curY, PT_CORNER);
+		} else {
+			totalDist = totalDist + dist;
+			curX = r.qx[j];
+			curY = r.qy[j];
+			appendPathPoint(r, curX, curY, r.qflags[j]);
+			j += 1;
+		}
+	}
+	if (r.npoints > 1 && dashState) {
+		strokeSegment(r, miterLimit, lineJoin, lineCap, lineWidth);
+	}
+}
+
+export function flattenShapeStroke(
+	r: Rasterizer,
+	shape: Shape,
+	scale: float32,
+): void {
+	const lineJoin = shape.strokeLineJoin;
+	const lineCap = shape.strokeLineCap;
+	const lineWidth: float32 = shape.strokeWidth * scale;
+	for (const path of shape.paths) {
 		flattenPath(r, path.pts, path.npts, scale, PT_CORNER);
 		if (r.npoints < 2) {
 			continue;
 		}
 
 		let closed = path.closed;
-		let last = r.npoints - 1;
+		const last = r.npoints - 1;
 		if (ptEquals(r.px[last], r.py[last], r.px[0], r.py[0], r.distTol)) {
 			r.npoints -= 1;
-			last = r.npoints - 1;
 			closed = true;
 		}
 
 		if (shape.strokeDashCount > 0) {
-			let idash: int32 = 0;
-			let dashState = true;
-			let totalDist: float32 = 0.0;
-			if (closed) {
-				appendPathPoint(r, r.px[0], r.py[0], r.pflags[0]);
-			}
-			duplicatePoints(r);
-			r.npoints = 0;
-			let curX: float32 = r.qx[0];
-			let curY: float32 = r.qy[0];
-			appendPathPoint(r, curX, curY, r.qflags[0]);
-
-			let allDashLen: float32 = 0.0;
-			for (let j: int32 = 0; j < shape.strokeDashCount; j++) {
-				allDashLen = allDashLen + shape.strokeDashArray[j];
-			}
-			if ((shape.strokeDashCount & 1) != 0) {
-				allDashLen = allDashLen * 2.0;
-			}
-			let dashOffset: float32 = fmodf(shape.strokeDashOffset, allDashLen);
-			if (dashOffset < 0.0) {
-				dashOffset = dashOffset + allDashLen;
-			}
-			while (dashOffset > shape.strokeDashArray[idash]) {
-				dashOffset = dashOffset - shape.strokeDashArray[idash];
-				idash = (idash + 1) % shape.strokeDashCount;
-			}
-			let dashLen: float32 =
-				(shape.strokeDashArray[idash] - dashOffset) * scale;
-
-			let j: int32 = 1;
-			while (j < r.nq) {
-				const dx: float32 = r.qx[j] - curX;
-				const dy: float32 = r.qy[j] - curY;
-				const dsq: float32 = dx * dx + dy * dy;
-				const dist: float32 = sqrtf(dsq);
-				const reach: float32 = totalDist + dist;
-				if (reach > dashLen) {
-					const d: float32 = (dashLen - totalDist) / dist;
-					const x: float32 = curX + dx * d;
-					const y: float32 = curY + dy * d;
-					addPathPoint(r, x, y, PT_CORNER);
-					if (r.npoints > 1 && dashState) {
-						strokeSegment(r, miterLimit, lineJoin, lineCap, lineWidth);
-					}
-					dashState = !dashState;
-					idash = (idash + 1) % shape.strokeDashCount;
-					dashLen = shape.strokeDashArray[idash] * scale;
-					curX = x;
-					curY = y;
-					totalDist = 0.0;
-					r.npoints = 0;
-					appendPathPoint(r, curX, curY, PT_CORNER);
-				} else {
-					totalDist = totalDist + dist;
-					curX = r.qx[j];
-					curY = r.qy[j];
-					appendPathPoint(r, curX, curY, r.qflags[j]);
-					j += 1;
-				}
-			}
-			if (r.npoints > 1 && dashState) {
-				strokeSegment(r, miterLimit, lineJoin, lineCap, lineWidth);
-			}
+			strokeDashes(r, shape, scale, closed, lineWidth);
 		} else {
-			prepareStroke(r, miterLimit, lineJoin);
+			prepareStroke(r, shape.miterLimit, lineJoin);
 			expandStroke(r, r.npoints, closed, lineJoin, lineCap, lineWidth);
 		}
 	}

@@ -9,6 +9,7 @@ import {
 } from "../xform";
 import {
 	Attr,
+	Coord,
 	CoordUnits,
 	GradientData,
 	GradientUnits,
@@ -26,6 +27,7 @@ import { ID_BYTES, bytesOf } from "./styleValue";
 import { parseAttr } from "./attribute";
 
 const COORD_SLOTS: int32 = 5;
+const MAX_LINKS: int32 = 32;
 
 function bytesEqual(a: uint8[], b: uint8[]): boolean {
 	if (a.length != b.length) {
@@ -51,6 +53,62 @@ function findGradientData(p: Parser, id: uint8[]): GradientData | null {
 	return null;
 }
 
+// The stops of `data`, or of the first gradient its links reach that has any.
+function stopsOf(p: Parser, data: GradientData): GradientStop[] | null {
+	let ref = data;
+	for (let refIter: int32 = 0; refIter <= MAX_LINKS; refIter++) {
+		if (ref.stops.length > 0) {
+			return ref.stops;
+		}
+		const next = findGradientData(p, ref.ref);
+		if (next == null || next == ref) {
+			return null;
+		}
+		ref = next;
+	}
+	return null;
+}
+
+// The box a gradient's percentages are of: x, y, width, height.
+function unitBox(
+	p: Parser,
+	data: GradientData,
+	localBounds: float32[],
+): float32[] {
+	return match (data.units) {
+		GradientUnits.ObjectSpace => [
+			localBounds[0],
+			localBounds[1],
+			localBounds[2] - localBounds[0],
+			localBounds[3] - localBounds[1],
+		],
+		GradientUnits.UserSpace => [
+			p.viewMinx,
+			p.viewMiny,
+			p.viewWidth,
+			p.viewHeight,
+		],
+	};
+}
+
+function linearXform(p: Parser, c: Coord[], box: float32[]): float32[] {
+	const x1 = convertToPixels(p, c[0].value, c[0].units, box[0], box[2]);
+	const y1 = convertToPixels(p, c[1].value, c[1].units, box[1], box[3]);
+	const x2 = convertToPixels(p, c[2].value, c[2].units, box[0], box[2]);
+	const y2 = convertToPixels(p, c[3].value, c[3].units, box[1], box[3]);
+	const dx: float32 = x2 - x1;
+	const dy: float32 = y2 - y1;
+	return [dy, -dx, dx, dy, x1, y1];
+}
+
+function radialXform(p: Parser, c: Coord[], box: float32[]): float32[] {
+	const sl = diagonalLength(box[2], box[3]);
+	const cx = convertToPixels(p, c[0].value, c[0].units, box[0], box[2]);
+	const cy = convertToPixels(p, c[1].value, c[1].units, box[1], box[3]);
+	const r = convertToPixels(p, c[2].value, c[2].units, 0.0, sl);
+	return [r, 0.0, 0.0, r, cx, cy];
+}
+
 function createGradient(
 	p: Parser,
 	id: uint8[],
@@ -61,78 +119,20 @@ function createGradient(
 	if (data == null) {
 		return null;
 	}
-	let ref: GradientData | null = data;
-	let stops: GradientStop[] | null = null;
-	let refIter: int32 = 0;
-	while (ref != null) {
-		if (stops == null && ref.stops.length > 0) {
-			stops = ref.stops;
-			break;
-		}
-		const nextRef = findGradientData(p, ref.ref);
-		if (nextRef == ref) {
-			break;
-		}
-		ref = nextRef;
-		refIter += 1;
-		if (refIter > 32) {
-			break;
-		}
-	}
+	const stops = stopsOf(p, data);
 	if (stops == null) {
 		return null;
 	}
-
-	let ox: float32 = 0.0;
-	let oy: float32 = 0.0;
-	let sw: float32 = 0.0;
-	let sh: float32 = 0.0;
-	if (data.units == GradientUnits.ObjectSpace) {
-		ox = localBounds[0];
-		oy = localBounds[1];
-		sw = localBounds[2] - localBounds[0];
-		sh = localBounds[3] - localBounds[1];
-	} else {
-		ox = p.viewMinx;
-		oy = p.viewMiny;
-		sw = p.viewWidth;
-		sh = p.viewHeight;
-	}
-	const sl = diagonalLength(sw, sh);
-
+	const box = unitBox(p, data, localBounds);
 	const grad = new Gradient();
-	const c = data.coords;
-	if (data.kind == PaintKind.LinearGradient) {
-		const x1 = convertToPixels(p, c[0].value, c[0].units, ox, sw);
-		const y1 = convertToPixels(p, c[1].value, c[1].units, oy, sh);
-		const x2 = convertToPixels(p, c[2].value, c[2].units, ox, sw);
-		const y2 = convertToPixels(p, c[3].value, c[3].units, oy, sh);
-		const dx: float32 = x2 - x1;
-		const dy: float32 = y2 - y1;
-		grad.xform[0] = dy;
-		grad.xform[1] = -dx;
-		grad.xform[2] = dx;
-		grad.xform[3] = dy;
-		grad.xform[4] = x1;
-		grad.xform[5] = y1;
-	} else {
-		const cx = convertToPixels(p, c[0].value, c[0].units, ox, sw);
-		const cy = convertToPixels(p, c[1].value, c[1].units, oy, sh);
-		const r = convertToPixels(p, c[2].value, c[2].units, 0.0, sl);
-		grad.xform[0] = r;
-		grad.xform[1] = 0.0;
-		grad.xform[2] = 0.0;
-		grad.xform[3] = r;
-		grad.xform[4] = cx;
-		grad.xform[5] = cy;
-	}
+	grad.xform =
+		data.kind == PaintKind.LinearGradient
+			? linearXform(p, data.coords, box)
+			: radialXform(p, data.coords, box);
 	xformMultiply(grad.xform, data.xform);
 	xformMultiply(grad.xform, xform);
-	for (let i: int32 = 0; i < (stops.length as int32); i++) {
-		const stop = new GradientStop();
-		stop.alpha = stops[i].alpha;
-		stop.offset = stops[i].offset;
-		grad.stops.push(stop);
+	for (const stop of stops) {
+		grad.stops.push({ ...stop });
 	}
 	return grad;
 }
@@ -146,8 +146,7 @@ function getLocalBounds(
 	const curve: float32[] = [0, 0, 0, 0, 0, 0, 0, 0];
 	const box: float32[] = [0, 0, 0, 0];
 	let first = true;
-	for (let k: int32 = 0; k < (shape.paths.length as int32); k++) {
-		const path = shape.paths[k];
+	for (const path of shape.paths) {
 		curve[0] = xformPointX(path.pts[0], path.pts[1], xform);
 		curve[1] = xformPointY(path.pts[0], path.pts[1], xform);
 		for (let i: int32 = 0; i < path.npts - 1; i += 3) {
@@ -192,9 +191,7 @@ export function newGradient(p: Parser, attrs: Attr[], kind: PaintKind): void {
 		grad.coords[1] = { value: 50.0, units: CoordUnits.Percent };
 		grad.coords[2] = { value: 50.0, units: CoordUnits.Percent };
 	}
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		const name = attrs[i].name;
-		const value = attrs[i].value;
+	for (const { name, value } of attrs) {
 		if (name.eq("id")) {
 			grad.id = bytesOf(value, ID_BYTES);
 		} else if (!parseAttr(p, name, value)) {
@@ -226,8 +223,8 @@ export function parseGradientStop(p: Parser, attrs: Attr[]): void {
 	const cur = curAttr(p);
 	cur.stopOffset = 0.0;
 	cur.stopOpacity = 1.0;
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		parseAttr(p, attrs[i].name, attrs[i].value);
+	for (const { name, value } of attrs) {
+		parseAttr(p, name, value);
 	}
 	if (p.gradients.length == 0) {
 		return;
@@ -248,8 +245,7 @@ export function parseGradientStop(p: Parser, attrs: Attr[]): void {
 }
 
 export function createGradients(p: Parser): void {
-	for (let k: int32 = 0; k < (p.shapes.length as int32); k++) {
-		const shape = p.shapes[k];
+	for (const shape of p.shapes) {
 		resolveGradient(p, shape, shape.fill, shape.fillGradient);
 		resolveGradient(p, shape, shape.stroke, shape.strokeGradient);
 	}
