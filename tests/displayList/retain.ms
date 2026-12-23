@@ -498,6 +498,35 @@ test "dirty descendants below a clean intermediate keep their changes in either 
 	}
 }
 
+test "a fade that reaches 0 or leaves it changes what is recorded, and a fade between patches" {
+	const c: Corpus = corpus();
+	const s: Scene2D = c.s;
+	const dot = s.sprite(whiteTile(8.0, 8.0)).at(30.0, 0.0);
+	c.group.addChild(dot);
+	frame(s);
+	assert check(s, "a still frame", "patch");
+	for (const fading of [c.group, c.label, c.editor]) {
+		fading.setAlpha(0.5);
+		assert check(s, "a fade", "patch");
+		fading.setAlpha(0.0);
+		assert check(s, "a fade to 0", "splice");
+		assert check(s, "a still frame at 0", "patch");
+		fading.setX(12.0);
+		assert check(s, "a move at 0", "patch");
+		fading.setAlpha(0.25);
+		assert check(s, "a fade from 0", "splice");
+	}
+	c.group.setAlpha(0.0);
+	dot.setX(31.0);
+	assert check(s, "a sprite moved as its parent reaches 0", "splice");
+	c.editor.setAlpha(0.0);
+	assert check(s, "a label at 0", "splice");
+	c.editor.setText("changed while unseen");
+	assert check(s, "text set at 0", "patch");
+	c.editor.setAlpha(1.0);
+	assert check(s, "that text shown", "splice");
+}
+
 test "reverse-ordered local and inherited-alpha changes propagate in preorder" {
 	const c: DirtyChain = dirtyChain(32, false);
 	for (let i: int32 = 31; i >= 0; i--) {

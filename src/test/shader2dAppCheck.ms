@@ -226,6 +226,18 @@ test "a node's shader reaches the draws of its own content" {
 	frameEnd();
 }
 
+test "a node of alpha 0 keeps its draw when an app shader decides its colour" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	s.add(s.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0)).setAlpha(0.0));
+	s.paint(200.0, 100.0, 1.0);
+	assert commandCount() == 0;
+	frameEnd();
+	s.add(s.rect(20.0, 20.0, rgba(1.0, 0.0, 0.0, 1.0)).setAlpha(0.0).setShader(appInvert, []));
+	s.paint(200.0, 100.0, 1.0);
+	assert commandCount() == 1 && shaderOf(0) == appInvert.index;
+	frameEnd();
+}
+
 test "a Shader filter step names its shader and keeps a copy of its block" {
 	const block: float32[] = tintBlock(0.0, 1.0);
 	const f: Filter = shaderFilter(appTint, block);

@@ -1,5 +1,5 @@
 import {
-	Scene2D, NodeRef, setFilter, group, move, rect, addChild, addChildAt, remove, at, setColor, refOf,
+	Scene2D, NodeRef, setFilter, group, move, rect, addChild, addChildAt, remove, at, setAlpha, setColor, refOf,
 	clearChanges, retryRefused, mask, scrollTo, setTransform3d,
 } from "../void2d/node";
 import { add, paint, close } from "../void2d/scene";
@@ -8,7 +8,8 @@ import { void2dGlyphPageView } from "../void2d/batcher";
 import { viewAlive } from "../gpu/door";
 import { targetCommandCount, COMMAND_FLOATS } from "../void2d/displayList";
 import { CMD_VERTEX_COUNT, CMD_INSTANCE_COUNT } from "../void2d/commandFields";
-import { rgba, blurFilter } from "../void2d/types";
+import { NO_COLOR_MATRIX } from "../void2d/effect";
+import { rgba, blurFilter, colorMatrixFilter } from "../void2d/types";
 
 import { doorSetup, doorShutdown } from "../gpu/doorGpu";
 
@@ -151,6 +152,33 @@ when (voidDummy) {
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.splices == splices + 1;
 		assert !h.scene.view.context.targetsPending;
+		retire(h);
+	}
+
+	test "a filtered subtree of alpha 0 takes no target pass until it is seen again" {
+		const h = held();
+		settle(h.scene);
+		assert targetCommandCount() > 0;
+		h.holder.setAlpha(0.0);
+		settle(h.scene);
+		assert targetCommandCount() == 0;
+		h.inner.setColor(rgba(1.0, 1.0, 1.0, 1.0));
+		settle(h.scene);
+		assert targetCommandCount() == 0;
+		h.holder.setAlpha(0.5);
+		h.scene.paint(W, H, 1.0);
+		assert targetCommandCount() > 0 && h.scene.view.context.targetsPending;
+		retire(h);
+	}
+
+	test "a filtered subtree of alpha 0 is composited when its last step raises alpha" {
+		const h = held();
+		h.filtered.setFilter(colorMatrixFilter(NO_COLOR_MATRIX, rgba(0.0, 0.0, 0.0, 0.5))).setAlpha(0.0);
+		settle(h.scene);
+		assert targetCommandCount() > 0;
+		h.filtered.setFilter(colorMatrixFilter(NO_COLOR_MATRIX, rgba(0.5, 0.0, 0.0, 0.0)));
+		settle(h.scene);
+		assert targetCommandCount() == 0;
 		retire(h);
 	}
 
