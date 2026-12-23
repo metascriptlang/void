@@ -1,4 +1,5 @@
 import {
+	Buf,
 	FontInfo,
 	asInt32,
 	findTable,
@@ -22,6 +23,10 @@ when (voidCff) {
 	} from "./cff";
 }
 
+const CFF_CHAR_STRINGS: int32 = 17;
+const CFF_CHARSTRING_TYPE: int32 = 0x100 | 6;
+const CFF_FD_ARRAY: int32 = 0x100 | 36;
+const CFF_FD_SELECT: int32 = 0x100 | 37;
 const PLATFORM_ID_UNICODE: int32 = 0;
 const PLATFORM_ID_MICROSOFT: int32 = 3;
 const MS_EID_UNICODE_BMP: int32 = 1;
@@ -53,9 +58,8 @@ export function getFontOffsetForIndex(data: Readonly<Span<uint8>>, index: int32)
 	return -1;
 }
 
-// stbtt_InitFont: null where stb returns 0.
-export function initFont(data: Readonly<Span<uint8>>, fontstart: int32): FontInfo | null {
-	let info: FontInfo = {
+function emptyFont(data: Readonly<Span<uint8>>, fontstart: int32): FontInfo {
+	return {
 		data: data,
 		fontstart: fontstart,
 		numGlyphs: 0,
@@ -76,6 +80,75 @@ export function initFont(data: Readonly<Span<uint8>>, fontstart: int32): FontInf
 		fontdicts: newBuf(data),
 		fdselect: newBuf(data),
 	};
+}
+
+when (voidCff) {
+	function dictInt(dict: Buf, key: int32, absent: int32): int32 {
+		let source = dict;
+		let value: int32[] = [absent];
+		source.dictGetInts(key, value);
+		return value[0];
+	}
+
+	function readCff(ref info: FontInfo, cffTable: int32): boolean {
+		info.cff = { data: info.data, base: cffTable as int64, size: CFF_BUFFER_SIZE, cursor: 0 };
+		let b = info.cff;
+		b.skip(2);
+		b.seekTo(b.get8() as int64);
+		b.readIndex();
+		const topdict = indexGet(b.readIndex(), 0);
+		b.readIndex();
+		info.gsubrs = b.readIndex();
+		info.subrs = getSubrs(b, topdict);
+
+		const charstrings = dictInt(topdict, CFF_CHAR_STRINGS, 0);
+		if (dictInt(topdict, CFF_CHARSTRING_TYPE, 2) != 2 || charstrings == 0) { return false; }
+		const fdarray = dictInt(topdict, CFF_FD_ARRAY, 0);
+		if (fdarray != 0) {
+			const fdselect = dictInt(topdict, CFF_FD_SELECT, 0);
+			if (fdselect == 0) { return false; }
+			b.seekTo(fdarray as int64);
+			info.fontdicts = b.readIndex();
+			const rest = asInt32((b.size as int64) - (fdselect as int64));
+			info.fdselect = b.range(fdselect, rest);
+		}
+		b.seekTo(charstrings as int64);
+		info.charstrings = b.readIndex();
+		return true;
+	}
+}
+
+function readOutlines(ref info: FontInfo): boolean {
+	if (info.glyf != 0) { return info.loca != 0; }
+	when (voidCff) {
+		const cffTable = findTable(info.data, info.fontstart, "CFF ");
+		return cffTable != 0 && readCff(info, cffTable);
+	} else {
+		return false;
+	}
+}
+
+function unicodeIndexMap(data: Readonly<Span<uint8>>, cmap: int64): int32 {
+	let indexMap: int32 = 0;
+	const tables = data.u16At(cmap + 2);
+	for (let i: int32 = 0; i < tables; i++) {
+		const record: int64 = cmap + 4 + 8 * (i as int64);
+		const platform = data.u16At(record);
+		const encoding = data.u16At(record + 2);
+		if (
+			platform == PLATFORM_ID_UNICODE ||
+			(platform == PLATFORM_ID_MICROSOFT &&
+				(encoding == MS_EID_UNICODE_BMP || encoding == MS_EID_UNICODE_FULL))
+		) {
+			indexMap = asInt32(cmap + data.u32At(record + 4));
+		}
+	}
+	return indexMap;
+}
+
+// stbtt_InitFont: null where stb returns 0.
+export function initFont(data: Readonly<Span<uint8>>, fontstart: int32): FontInfo | null {
+	let info = emptyFont(data, fontstart);
 	const cmap = findTable(data, fontstart, "cmap");
 	info.loca = findTable(data, fontstart, "loca");
 	info.head = findTable(data, fontstart, "head");
@@ -85,64 +158,12 @@ export function initFont(data: Readonly<Span<uint8>>, fontstart: int32): FontInf
 	info.kern = findTable(data, fontstart, "kern");
 	info.gpos = findTable(data, fontstart, "GPOS");
 	if (cmap == 0 || info.head == 0 || info.hhea == 0 || info.hmtx == 0) { return null; }
-	if (info.glyf != 0) {
-		if (info.loca == 0) { return null; }
-	} else {
-		when (voidCff) {
-			const cffTable = findTable(data, fontstart, "CFF ");
-			if (cffTable == 0) { return null; }
-			info.cff = { data: data, base: cffTable as int64, size: CFF_BUFFER_SIZE, cursor: 0 };
-			let b = info.cff;
-			b.skip(2);
-			b.seekTo(b.get8() as int64);
-			b.readIndex();
-			let topdictIndex = b.readIndex();
-			let topdict = indexGet(topdictIndex, 0);
-			b.readIndex();
-			info.gsubrs = b.readIndex();
-			let charstrings: int32[] = [0];
-			let charstringType: int32[] = [2];
-			let fdarrayOffset: int32[] = [0];
-			let fdselectOffset: int32[] = [0];
-			topdict.dictGetInts(17, charstrings);
-			topdict.dictGetInts(0x100 | 6, charstringType);
-			topdict.dictGetInts(0x100 | 36, fdarrayOffset);
-			topdict.dictGetInts(0x100 | 37, fdselectOffset);
-			info.subrs = getSubrs(b, topdict);
-			if (charstringType[0] != 2) { return null; }
-			if (charstrings[0] == 0) { return null; }
-			if (fdarrayOffset[0] != 0) {
-				if (fdselectOffset[0] == 0) { return null; }
-				b.seekTo(fdarrayOffset[0] as int64);
-				info.fontdicts = b.readIndex();
-				info.fdselect = b.range(
-					fdselectOffset[0],
-					asInt32((b.size as int64) - (fdselectOffset[0] as int64)),
-				);
-			}
-			b.seekTo(charstrings[0] as int64);
-			info.charstrings = b.readIndex();
-		} else {
-			return null;
-		}
-	}
+	if (!readOutlines(info)) { return null; }
+
 	const maxp = findTable(data, fontstart, "maxp");
 	info.numGlyphs = maxp != 0 ? data.u16At((maxp as int64) + 4) : 0xFFFF;
 	info.svg = -1;
-	const tables = data.u16At((cmap as int64) + 2);
-	info.indexMap = 0;
-	for (let i: int32 = 0; i < tables; i++) {
-		const record: int64 = (cmap as int64) + 4 + 8 * (i as int64);
-		const platform = data.u16At(record);
-		if (platform == PLATFORM_ID_MICROSOFT) {
-			const encoding = data.u16At(record + 2);
-			if (encoding == MS_EID_UNICODE_BMP || encoding == MS_EID_UNICODE_FULL) {
-				info.indexMap = asInt32((cmap as int64) + data.u32At(record + 4));
-			}
-		} else if (platform == PLATFORM_ID_UNICODE) {
-			info.indexMap = asInt32((cmap as int64) + data.u32At(record + 4));
-		}
-	}
+	info.indexMap = unicodeIndexMap(data, cmap as int64);
 	if (info.indexMap == 0) { return null; }
 	info.indexToLocFormat = data.u16At((info.head as int64) + 50);
 	return info;
