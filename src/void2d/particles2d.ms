@@ -4,7 +4,7 @@
 // A system's trails draw as triangle strips into a Graphics node under its particles.
 
 import { Mat4 } from "../math/math3d";
-import { ParticleEffect, RenderMode, TextureSheetAnimationModule } from "../particles/asset";
+import { ParticleEffect, ParticleSystemAsset, RenderMode, SimTarget, TextureSheetAnimationModule } from "../particles/asset";
 import {
 	EffectInstance, EffectError, EffectErrorKind, playEffect, stopEffect, updateEffect,
 } from "../particles/effect";
@@ -24,6 +24,8 @@ export enum Particles2DErrorKind {
 	RenderModeNeedsThirdAxis,
 	// A Stretch system's cameraVelocityScale needs a camera velocity, and the 2D scene supplies none.
 	CameraVelocity,
+	// A system asks for the GPU target: a 2D scene draws its particles as nodes, from the CPU's columns.
+	GpuTarget,
 }
 
 // `effect` is meaningful only for the Effect kind.
@@ -81,7 +83,10 @@ export function particles(
 		console.log(`void2d: particles got ${tiles.length} tiles for ${effect.systems.length} systems; give one tile per system`);
 		unreachable;
 	}
+	let systems: Vec<ParticleSystemAsset> = [];
 	for (let k = 0; k < (effect.systems.length as int32); k++) {
+		if (effect.systems[k].simTarget == SimTarget.Gpu) { return Result.err(refused(Particles2DErrorKind.GpuTarget, k)); }
+		systems.push({ ...effect.systems[k], simTarget: SimTarget.Cpu });
 		const r = effect.systems[k].renderer;
 		if (r.renderMode == RenderMode.HorizontalBillboard || r.renderMode == RenderMode.VerticalBillboard || r.renderMode == RenderMode.Mesh) {
 			return Result.err(refused(Particles2DErrorKind.RenderModeNeedsThirdAxis, k));
@@ -90,7 +95,7 @@ export function particles(
 			return Result.err(refused(Particles2DErrorKind.CameraVelocity, k));
 		}
 	}
-	const made = EffectInstance.create(effect, seed);
+	const made = EffectInstance.create({ systems }, seed);
 	if (!made.ok) { return Result.err({ kind: Particles2DErrorKind.Effect, system: made.error.system, effect: made.error }); }
 	let frames: Vec<Vec<Tile>> = [];
 	for (let k = 0; k < (tiles.length as int32); k++) { frames.push(sheetFrames(tiles[k], made.value.systems[k])); }

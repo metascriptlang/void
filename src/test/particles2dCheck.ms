@@ -3,7 +3,7 @@ import { JsonValue } from "std/serialize/json/types";
 import { vec3 } from "../math/math3d";
 import { sinf, cosf } from "../math/mat4";
 import {
-	ParticleSystemAsset, ParticleEffect, RenderMode, RenderAlignment, SimulationSpace,
+	ParticleSystemAsset, ParticleEffect, RenderMode, RenderAlignment, SimTarget, SimulationSpace,
 } from "../particles/asset";
 import { constantCurve, constantColor, rgbaColor, curveOf, linearCurve, key } from "../particles/curve";
 import { NodeRef, Scene2D, TileCell } from "../void2d/node";
@@ -403,6 +403,11 @@ test "a render mode with a third axis is refused by name" {
 	assert refusal(RenderMode.HorizontalBillboard, 0.0) == Particles2DErrorKind.RenderModeNeedsThirdAxis;
 	assert refusal(RenderMode.VerticalBillboard, 0.0) == Particles2DErrorKind.RenderModeNeedsThirdAxis;
 	assert refusal(RenderMode.Mesh, 0.0) == Particles2DErrorKind.RenderModeNeedsThirdAxis;
+}
+
+test "a system that asks for the GPU is refused by name" {
+	const made = fresh().particles({ systems: [{ ...single(), simTarget: SimTarget.Gpu }] }, [tile(fakeTexture(5), 16.0, 16.0)], 3);
+	assert !made.ok && made.error.kind == Particles2DErrorKind.GpuTarget;
 }
 
 test "cameraVelocityScale is refused on a stretched system and ignored where it does nothing" {
