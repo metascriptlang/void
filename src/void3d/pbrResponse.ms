@@ -14,7 +14,8 @@ export struct PbrProperties {
 	occlusion: float32;
 }
 
-// Bevy's StandardMaterial reflectance default (pbr_material.rs:879), Heaps' 0.04 under a white tint.
+// Bevy's StandardMaterial reflectance default (pbr_material.rs:879), Heaps' 0.04 under a white
+// tint.
 export const PBR_DEFAULT_REFLECTANCE: float32 = 0.5;
 
 export struct PbrSurface {
@@ -52,8 +53,10 @@ function unitInterval(value: float32): boolean {
 	return value >= 0.0 && value <= 1.0;
 }
 
-function unitColor(this value: Vec3): boolean {
-	return unitInterval(value.x) && unitInterval(value.y) && unitInterval(value.z);
+function unitRefusal(values: float32[]): PbrResponseError | null {
+	if (!values.every((v) => Number.isFinite(v))) { return PbrResponseError.NonFinite; }
+	if (!values.every((v) => unitInterval(v))) { return PbrResponseError.OutOfRange; }
+	return null;
 }
 
 export function heapsValues(
@@ -62,12 +65,8 @@ export function heapsValues(
 	roughness: float32 = 1.0,
 	occlusion: float32 = 1.0,
 ): Result<PbrProperties, PbrResponseError> {
-	if (!Number.isFinite(metalness) || !Number.isFinite(roughness) || !Number.isFinite(occlusion)) {
-		return Result.err(PbrResponseError.NonFinite);
-	}
-	if (!unitInterval(metalness) || !unitInterval(roughness) || !unitInterval(occlusion)) {
-		return Result.err(PbrResponseError.OutOfRange);
-	}
+	const refusal = unitRefusal([metalness, roughness, occlusion]);
+	if (refusal !== null) { return Result.err(refusal); }
 	return Result.ok({ metalness: metalness, roughness: roughness, occlusion: occlusion });
 }
 
@@ -75,8 +74,8 @@ export function heapsMap(
 	this typeof PbrProperties,
 	sample: Vec3,
 ): Result<PbrProperties, PbrResponseError> {
-	if (!sample.finiteVector()) { return Result.err(PbrResponseError.NonFinite); }
-	if (!sample.unitColor()) { return Result.err(PbrResponseError.OutOfRange); }
+	const refusal = unitRefusal([sample.x, sample.y, sample.z]);
+	if (refusal !== null) { return Result.err(refusal); }
 	return Result.ok({
 		metalness: sample.x,
 		roughness: 1.0 - sample.y * sample.y,
@@ -94,17 +93,11 @@ export function gltfMap(
 	occlusionStrength: float32 = 1.0,
 	occlusionRed: float32 = 1.0,
 ): Result<PbrProperties, PbrResponseError> {
-	if (!Number.isFinite(metallicFactor) || !Number.isFinite(roughnessFactor) ||
-		!Number.isFinite(metallicRoughnessSample.y) ||
-		!Number.isFinite(metallicRoughnessSample.z) ||
-		!Number.isFinite(occlusionStrength) || !Number.isFinite(occlusionRed)) {
-		return Result.err(PbrResponseError.NonFinite);
-	}
-	if (!unitInterval(metallicFactor) || !unitInterval(roughnessFactor) ||
-		!unitInterval(metallicRoughnessSample.y) || !unitInterval(metallicRoughnessSample.z) ||
-		!unitInterval(occlusionStrength) || !unitInterval(occlusionRed)) {
-		return Result.err(PbrResponseError.OutOfRange);
-	}
+	const refusal = unitRefusal([
+		metallicFactor, roughnessFactor, metallicRoughnessSample.y, metallicRoughnessSample.z,
+		occlusionStrength, occlusionRed,
+	]);
+	if (refusal !== null) { return Result.err(refusal); }
 	return Result.ok({
 		metalness: metallicFactor * metallicRoughnessSample.z,
 		roughness: roughnessFactor * metallicRoughnessSample.y,
@@ -117,14 +110,12 @@ export function gltfLinearAlbedo(
 	linearFactor: Vec3 = vec3(1.0, 1.0, 1.0),
 	linearVertexColor: Vec3 = vec3(1.0, 1.0, 1.0),
 ): Result<Vec3, PbrResponseError> {
-	if (!encodedTexture.finiteVector() || !linearFactor.finiteVector() ||
-		!linearVertexColor.finiteVector()) {
-		return Result.err(PbrResponseError.NonFinite);
-	}
-	if (!encodedTexture.unitColor() || !linearFactor.unitColor() ||
-		!linearVertexColor.unitColor()) {
-		return Result.err(PbrResponseError.OutOfRange);
-	}
+	const refusal = unitRefusal([
+		encodedTexture.x, encodedTexture.y, encodedTexture.z,
+		linearFactor.x, linearFactor.y, linearFactor.z,
+		linearVertexColor.x, linearVertexColor.y, linearVertexColor.z,
+	]);
+	if (refusal !== null) { return Result.err(refusal); }
 	return Result.ok(vec3(
 		srgbToLinear(encodedTexture.x) * linearFactor.x * linearVertexColor.x,
 		srgbToLinear(encodedTexture.y) * linearFactor.y * linearVertexColor.y,
@@ -168,18 +159,17 @@ export function direct(
 	input: PbrDirectInput,
 ): Result<Vec3, PbrResponseError> {
 	const properties: PbrProperties = surface.properties;
-	if (!surface.linearAlbedo.finiteVector() || !input.radiance.finiteVector() ||
-		!surface.dielectricF0.finiteVector() ||
-		!Number.isFinite(properties.metalness) || !Number.isFinite(properties.roughness) ||
-		!Number.isFinite(properties.occlusion) || !Number.isFinite(input.shadow) ||
-		!Number.isFinite(input.directOcclusionFactor)) {
-		return Result.err(PbrResponseError.NonFinite);
-	}
-	if (!surface.linearAlbedo.unitColor() || !surface.dielectricF0.unitColor() ||
-		!unitInterval(properties.metalness) ||
-		!unitInterval(properties.roughness) || !unitInterval(properties.occlusion) ||
-		!unitInterval(input.shadow) || !unitInterval(input.directOcclusionFactor) ||
-		input.radiance.x < 0.0 || input.radiance.y < 0.0 || input.radiance.z < 0.0) {
+	const albedo: Vec3 = surface.linearAlbedo;
+	const f0: Vec3 = surface.dielectricF0;
+	const radiance: Vec3 = input.radiance;
+	if (!radiance.finiteVector()) { return Result.err(PbrResponseError.NonFinite); }
+	const refusal = unitRefusal([
+		albedo.x, albedo.y, albedo.z, f0.x, f0.y, f0.z,
+		properties.metalness, properties.roughness, properties.occlusion,
+		input.shadow, input.directOcclusionFactor,
+	]);
+	if (refusal !== null) { return Result.err(refusal); }
+	if (radiance.x < 0.0 || radiance.y < 0.0 || radiance.z < 0.0) {
 		return Result.err(PbrResponseError.OutOfRange);
 	}
 	if (properties.roughness == 0.0) { return Result.err(PbrResponseError.ZeroRoughness); }
@@ -187,7 +177,7 @@ export function direct(
 	const view: Vec3 = try input.view.direction();
 	const light: Vec3 = try input.light.direction();
 	const normalLight: float32 = facing(normal.dot(light));
-	const energySquared: float32 = input.radiance.dot(input.radiance);
+	const energySquared: float32 = radiance.dot(radiance);
 	if (!Number.isFinite(energySquared)) {
 		return Result.err(PbrResponseError.Unrepresentable);
 	}
@@ -215,16 +205,14 @@ export function direct(
 	const fresnelWeight: float32 = Math.pow(2.0, exponent as float64) as float32;
 	const occlusion: float32 = 1.0 + input.directOcclusionFactor * (properties.occlusion - 1.0);
 	const attenuation: float32 = normalLight * input.shadow * occlusion;
-	const albedo: Vec3 = surface.linearAlbedo;
-	const f0: Vec3 = surface.dielectricF0;
 	const metalness: float32 = properties.metalness;
 	const result: Vec3 = vec3(
 		channelResponse(albedo.x, metalness, f0.x, distribution, visibility, fresnelWeight) *
-			input.radiance.x * attenuation,
+			radiance.x * attenuation,
 		channelResponse(albedo.y, metalness, f0.y, distribution, visibility, fresnelWeight) *
-			input.radiance.y * attenuation,
+			radiance.y * attenuation,
 		channelResponse(albedo.z, metalness, f0.z, distribution, visibility, fresnelWeight) *
-			input.radiance.z * attenuation,
+			radiance.z * attenuation,
 	);
 	if (!Number.isFinite(distribution) || !Number.isFinite(visibility) || !result.finiteVector()) {
 		return Result.err(PbrResponseError.Unrepresentable);
