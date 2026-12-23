@@ -11,9 +11,10 @@ import { BIRTH_CARRY } from "./columns";
 import { DRAW_BURST_COUNT, DRAW_SUB_EMITTER } from "./simBlocks";
 import {
 	COUNT_BIRTHS, COUNT_EVENTS, EVENT_ARGS_OFFSET, EVENT_BIRTH, EVENT_BORN, EVENT_COLLISION, EVENT_DEATH, GpuSimState,
-	LINK_BURSTS, LinkParams, SimInput, StepBindings, aliveArgs, asked, birthSeedsBuffer, birthsBuffer, cell, columnsBuffer,
-	countersBuffer, eventsBuffer,
+	SimInput, aliveArgs, birthSeedsBuffer, birthsBuffer, cell, columnsBuffer, countersBuffer, eventsBuffer,
 } from "./gpuExecutor";
+import { LINK_BURSTS, LinkParams, StepBindings } from "./stepBindings";
+import { asked } from "./moduleValues";
 import { ASK_CONSTANTS, ASK_HEADER, SimTables, V_RATE, rateTables } from "./simTables";
 import { shaderCompute } from "../shader/program";
 import { Vec4f, atomicAdd, atomicLoad, floor, length, vec2i, vec2u, vec3f, vec4f } from "../shader/std";

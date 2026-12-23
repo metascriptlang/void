@@ -73,9 +73,9 @@ test "a newborn moves only for the part of the step after its birth" {
 }
 
 when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
-	import {
-		COUNTERS, COUNT_DEAD, GpuSimState, StepBindings, stepGpu, tableMinMaxCurve, tableMinMaxGradient,
-	} from "../particles/gpuExecutor";
+	import { COUNTERS, COUNT_DEAD, GpuSimState, stepGpu } from "../particles/gpuExecutor";
+	import { StepBindings } from "../particles/stepBindings";
+	import { tableMinMaxCurve, tableMinMaxGradient } from "../particles/moduleValues";
 	import {
 		AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, PENDING, POS_X, POS_Y, POS_Z, SIZE_X, SIZE_Y, SIZE_Z, START_A,
 		START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z,

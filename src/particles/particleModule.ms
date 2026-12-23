@@ -65,7 +65,8 @@ export struct ModuleParams {
 }
 
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
-	import { ALIVE_ARGS_OFFSET, Counter, GpuSimState, SimInput, cell } from "./gpuExecutor";
+	import { ALIVE_ARGS_OFFSET, GpuSimState, SimInput, cell } from "./gpuExecutor";
+	import { Counter } from "./stepBindings";
 	import { shaderCompute } from "../shader/program";
 	import { access, atomicLoad, binding } from "../shader/std";
 	import {

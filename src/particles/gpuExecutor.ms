@@ -8,40 +8,34 @@
 // dead count, empty the list the next step writes, and set the draw's instance count to the alive
 // list's length, so the draw reads the count where the GPU wrote it, as Unity's output does).
 
+import { Counter, StepBindings } from "./stepBindings";
+import { ModuleValues, modulesOf, movesOf, sheetFrameOf, speedValuesOf, startOf, tintOf } from "./moduleValues";
 import {
-	Column, DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, MoveValues, NoisePush, SheetRows, SimParams, SimParticle, SimStep,
-	StartValues, Word, ageParticle, dragBySize, emitted, inheriting, initParticle, intoSimulation, isDead, moveParticle, noisePush, orbitVelocity,
-	particleStep, rotationSign, sheetFrame, sheetTime, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot, spawnBase, spawnPlace, spawnSeed,
-	turned, within,
+	SimParams, SimParticle, SimStep, StartValues, Word, ageParticle, emitted, inheriting, initParticle, isDead,
+	moveParticle, particleStep, rotationSign, simParams, simReadSlot, simSpawnCount, simStride, simWriteSlot,
+	spawnBase, spawnPlace, spawnSeed, turned,
 } from "./simBlocks";
-import { NoiseDrift, noiseField } from "./noise";
 import {
-	AGE, BIRTH_CARRY, COLOR_A, COLOR_B, COLOR_G, COLOR_R, CUSTOM1_X, EVENT_ROWS, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, PENDING, POS_X,
-	POS_Y, POS_Z, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y,
-	SIZE_Z, START_A, START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z,
-	RIBBON, columnStride,
+	AGE, BIRTH_CARRY, COLOR_A, COLOR_B, COLOR_G, COLOR_R, CUSTOM1_X, EVENT_ROWS, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z,
+	PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, RIBBON, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y, SIZE_Z, START_A,
+	START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z, columnStride,
 } from "./columns";
-import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
-import { mix, unitDraw } from "./curve";
-import {
-	ASK_CONSTANTS, ASK_HEADER, EACH_STEP, SIM_VALUES, SIM_VALUE_ROWS, SPEED_VALUE_ROW, START_VALUES, START_VALUE_ROWS, SimCurves, SimTables, V_ACCELERATION, V_ARC_SPEED, V_BOUNCE, V_DAMPEN, V_DRAG, V_EXTERNAL, V_FORCE, V_FRAME, V_GRAVITY, V_INFLUENCE, V_INHERIT, V_LIFETIME,
-	V_LIFETIME_BY_SPEED, V_LOSS,
-	V_LIMIT, V_NOISE_POSITION, V_NOISE_SIZE, V_NOISE_SPIN, V_NOISE_STRENGTH, V_OFFSET, V_ORBITAL, V_RADIAL, V_RADIUS_SPEED, V_REMAP, V_SIZE,
-	V_SPEED_SCALE, V_SPEED_SPIN, V_SPIN, V_START_FRAME, V_START_INHERIT, V_START_ROTATION, V_START_SIZE, V_START_SPEED, V_VELOCITY,
-} from "./simTables";
+import { SimCurves } from "./simTables";
 import { ColliderTable, DepthRows } from "./collisionBlock";
 import { FieldTable } from "./fieldBlock";
 import { SHAPE_FIELD, SHAPE_MESH, ShapeRows, ShapeSpot, shapeSpot } from "./shapeBlock";
 import { EmitterRows, SPAWN_TABLE_RUNS, SpawnInstant, SpawnRun, SpawnTable, runInstant, spawnTable } from "./spawnRun";
 import { shaderCompute } from "../shader/program";
 import {
-	AtomicU32, Sampler, Texture2d, Texture3d, Vec3f, Vec3u, Vec4f, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, max, min,
-	sampleType, saturate, sqrt, vec2i, vec2u, vec3f, vec4f,
+	Vec3f, Vec3u, access, atomicAdd, atomicLoad, atomicStore, atomicSub, binding, builtin, max, min, saturate, sqrt,
+	vec2i, vec2u, vec3f, vec4f,
 } from "../shader/std";
-import { DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBuffer, doorMakeBufferOf } from "../gpu/doorGpu.ms";
 import {
-	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
-	computeDispatch, computeDispatchIndirect, computePipelineFor, endComputePass,
+	DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, DOOR_BUFFER_VERTEX, doorDestroyBuffer, doorMakeBuffer, doorMakeBufferOf,
+} from "../gpu/doorGpu.ms";
+import {
+	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass, computeDispatch,
+	computeDispatchIndirect, computePipelineFor, endComputePass,
 } from "../gpu/doorCompute.ms";
 
 export const SIM_WORKGROUP: int32 = 64;
@@ -115,58 +109,6 @@ export struct SimInput {
 	@builtin(globalInvocationId) id: Vec3u;
 }
 
-export struct Counter {
-	v: AtomicU32;
-}
-
-// What init and update bind; a program declares only what its kernel reads.
-export struct StepBindings {
-	@binding(0) params: SimParams;
-	// Init's runs, and the step's curves: the start tables for init, the lifetime tables for update.
-	@binding(1) table: SpawnTable;
-	@binding(2) tables: SimTables;
-	@binding(3) link: LinkParams;
-	// What gpuInteract.ms's update reads beside them.
-	@binding(4) colliders: ColliderTable;
-	@binding(5) fields: FieldTable;
-	@binding(6) view: DepthRows;
-	@binding(0) @access(read_write) columns: Column[];
-	@binding(1) @access(read_write) seeds: Word[];
-	@binding(2) @access(read_write) dead: Word[];
-	@binding(3) @access(read_write) counters: Counter[];
-	@binding(4) @access(read_write) readList: Word[];
-	@binding(5) @access(read_write) writeList: Word[];
-	@binding(7) @access(read_write) events: Row[];
-	@binding(8) @access(read_write) births: Row[];
-	@binding(9) @access(read_write) birthSeeds: Word[];
-	@binding(10) @access(read_write) childCounters: Counter[];
-	@binding(11) vectorField: Texture3d;
-	@binding(12) distanceField: Texture3d;
-	@binding(13) @sampleType(unfilterable_float) sceneDepth: Texture2d;
-	// The mesh a spawn stands on (gpuSpawnOn.ms).
-	@binding(14) @access(read) patches: Row[];
-	@binding(0) repeats: Sampler;
-	@binding(1) held: Sampler;
-}
-
-// One sub-emitter of a parent, for the kernel of gpuEvents.ms.
-export const LINK_BURSTS: int32 = 8;
-
-export struct LinkParams {
-	// x the parent's stride, y the child's capacity, z the EVENT_ kind it waits for, w its Birth link.
-	shape: Vec4f;
-	// x emitProbability, y the link's number in the effect, z the step's number, w the bursts.
-	entry: Vec4f;
-	// 1 when the child inherits the colour, size, rotation and what is left of the lifetime.
-	inherit: Vec4f;
-	// Each burst's count between x and y.
-	bursts: Vec4f[LINK_BURSTS];
-}
-
-export struct Row {
-	v: Vec4f;
-}
-
 export struct ArgsBindings {
 	@binding(0) params: SimParams;
 	@binding(3) @access(read_write) counters: Counter[];
@@ -181,40 +123,6 @@ export struct FinishBindings {
 
 export function cell(column: int32, stride: uint32, slot: uint32): uint32 {
 	return vec2u(vec2i(column, 0)).x * stride + slot;
-}
-
-// The start values of a particle at its birth's cycle time, T0's spawnAt draws.
-function startOf(b: StepBindings, s: SimParams, seed: uint32, cycleN: float32): StartValues {
-	let v: float32[START_VALUES] = [0.0];
-	for (let i = 0; i < START_VALUE_ROWS; i++) {
-		const row = b.tables.rows[ASK_CONSTANTS + i];
-		v[i * 4] = row.x;
-		v[i * 4 + 1] = row.y;
-		v[i * 4 + 2] = row.z;
-		v[i * 4 + 3] = row.w;
-	}
-	const asks = b.tables.rows[ASK_HEADER];
-	for (let i = asks.x as int32; i < (asks.y as int32); i++) {
-		const q = b.tables.rows[i];
-		const to = q.y as int32;
-		const value = asked(b, q, seed, seed, vec3f(cycleN, s.emitter.w, 0.0));
-		v[to] = value;
-		if (givesAll(q)) {
-			v[to + 1] = value;
-			v[to + 2] = value;
-		}
-	}
-	const sign: float32 = s.start.w >= 0.0 ? rotationSign(seed, s.speedLooks.w) : 0.0;
-	return {
-		lifetime: v[V_LIFETIME] * v[V_LIFETIME_BY_SPEED],
-		inherit: v[V_START_INHERIT],
-		speed: v[V_START_SPEED],
-		size: vec3f(max(0.0, v[V_START_SIZE]), max(0.0, v[V_START_SIZE + 1]), max(0.0, v[V_START_SIZE + 2])),
-		rotation: vec3f(v[V_START_ROTATION] * sign, v[V_START_ROTATION + 1] * sign, v[V_START_ROTATION + 2] * sign),
-		arcSpeed: v[V_ARC_SPEED],
-		radiusSpeed: v[V_RADIUS_SPEED],
-		color: tableMinMaxGradient(b, s.start.z as int32, cycleN, unitDraw(seed, DRAW_COLOR)),
-	};
 }
 
 // Fills `slot` with a newborn, the system's `number`-th from 1, and lists it among the particles this step updates; answers its place.
@@ -410,230 +318,6 @@ export function simArgsCs(input: SimInput, b: ArgsBindings): void {
 	atomicStore(b.counters[COUNT_BIRTHS].v, 0);
 }
 
-// The tables of simTables.ms, read as curve.ms evaluates T0's compiled curves and gradients, row
-// for row.
-function tableCurve(b: StepBindings, at: int32, t: float32): float32 {
-	const head = b.tables.rows[at];
-	if (!(t > head.x)) { return head.y; }
-	if (!(t < head.z)) { return head.w; }
-	const n = b.tables.rows[at + 1].x as int32;
-	let i: int32 = 0;
-	while (i + 1 < n && b.tables.rows[at + 5 + i * 3].x <= t) { i = i + 1; }
-	const k = at + 2 + i * 3;
-	return segmentValue(b.tables.rows[k], b.tables.rows[k + 1], b.tables.rows[k + 2], t);
-}
-
-// MinMaxCurve.Evaluate (curve.ms) over CurveMode's numbers.
-export function tableMinMaxCurve(b: StepBindings, at: int32, t: float32, r: float32): float32 {
-	const head = b.tables.rows[at];
-	if (head.x == 0.0) { return head.y; }
-	if (head.x == 3.0) { return head.z + (head.y - head.z) * r; }
-	let high: float32 = 0.0;
-	let low: float32 = 0.0;
-	const curves: int32 = head.x == 1.0 ? 1 : 2;
-	for (let i = 0; i < curves; i++) {
-		const v = tableCurve(b, i == 0 ? at + 1 : head.w as int32, t);
-		if (i == 0) { high = v; } else { low = v; }
-	}
-	if (head.x == 1.0) { return high * head.y; }
-	return (low + (high - low) * r) * head.y;
-}
-
-function tableGradient(b: StepBindings, at: int32, t: float32): Vec4f {
-	const head = b.tables.rows[at];
-	const colors = head.x as int32;
-	let rgb = vec3f(1.0, 1.0, 1.0);
-	if (colors > 0) {
-		const first = b.tables.rows[at + 1];
-		rgb = first.xyz;
-		if (t > first.w) {
-			rgb = b.tables.rows[at + colors].xyz;
-			for (let i = 1; i < colors; i++) {
-				const right = b.tables.rows[at + 1 + i];
-				if (t <= right.w) {
-					const left = b.tables.rows[at + i];
-					const span = right.w - left.w;
-					const u: float32 = span > 0.0 ? (t - left.w) / span : 1.0;
-					if (head.z == GRADIENT_FIXED) { rgb = right.xyz; } else { rgb = keyColorMix(left.xyz, right.xyz, u, head.z, head.w); }
-					break;
-				}
-			}
-		}
-	}
-	const alphas = head.y as int32;
-	const base = at + 1 + colors;
-	let alpha: float32 = 1.0;
-	if (alphas > 0) {
-		const first = b.tables.rows[base];
-		alpha = first.x;
-		if (t > first.y) {
-			alpha = b.tables.rows[base + alphas - 1].x;
-			for (let i = 1; i < alphas; i++) {
-				const right = b.tables.rows[base + i];
-				if (t <= right.y) {
-					const left = b.tables.rows[base + i - 1];
-					const span = right.y - left.y;
-					const u: float32 = span > 0.0 ? (t - left.y) / span : 1.0;
-					alpha = head.z == GRADIENT_FIXED ? right.x : left.x + (right.x - left.x) * u;
-					break;
-				}
-			}
-		}
-	}
-	return vec4f(rgb.x, rgb.y, rgb.z, alpha);
-}
-
-function lerp4(a: Vec4f, c: Vec4f, u: float32): Vec4f {
-	return vec4f(a.x + (c.x - a.x) * u, a.y + (c.y - a.y) * u, a.z + (c.z - a.z) * u, a.w + (c.w - a.w) * u);
-}
-
-// MinMaxGradient.Evaluate (curve.ms) over GradientKind's numbers.
-export function tableMinMaxGradient(b: StepBindings, at: int32, t: float32, r: float32): Vec4f {
-	const head = b.tables.rows[at];
-	if (head.x == 0.0) { return b.tables.rows[at + 2]; }
-	if (head.x == 2.0) { return lerp4(b.tables.rows[at + 1], b.tables.rows[at + 2], r); }
-	let high = vec4f(0.0, 0.0, 0.0, 0.0);
-	let low = vec4f(0.0, 0.0, 0.0, 0.0);
-	const gradients: int32 = head.x == 3.0 ? 2 : 1;
-	for (let i = 0; i < gradients; i++) {
-		const c = tableGradient(b, (i == 0 ? head.y : head.z) as int32, head.x == 4.0 ? r : t);
-		if (i == 0) { high = c; } else { low = c; }
-	}
-	return head.x == 3.0 ? lerp4(low, high, r) : high;
-}
-
-// The value of ask `q` (simTables.ms), read at the one of the loop's `times` it names; `fresh` seeds
-// a draw made anew each step.
-export function asked(b: StepBindings, q: Vec4f, seed: uint32, fresh: uint32, times: Vec3f): float32 {
-	const t: float32 = q.z == 1.0 ? times.y : (q.z == 2.0 ? times.z : times.x);
-	const salt = vec2u(vec2i(q.w as int32, 0)).x / 2;
-	let r: float32 = 0.0;
-	if (salt > 0) { r = unitDraw(q.z == EACH_STEP ? fresh : seed, salt); }
-	return tableMinMaxCurve(b, q.x as int32, t, r);
-}
-
-function givesAll(q: Vec4f): boolean {
-	return vec2u(vec2i(q.w as int32, 0)).x % 2 == 1;
-}
-
-// The values of a particle's modules at its age, a module that is off at what leaves the particle
-// alone, and its noise. Named, because no shader language returns an array alike.
-export struct ModuleValues {
-	influence: float32;
-	gravity: float32;
-	inherit: float32;
-	speedScale: float32;
-	force: Vec3f;
-	velocity: Vec3f;
-	orbital: Vec3f;
-	offset: Vec3f;
-	radial: float32;
-	limit: Vec3f;
-	drag: float32;
-	spin: Vec3f;
-	size: Vec3f;
-	frame: float32;
-	startFrame: float32;
-	external: float32;
-	acceleration: Vec3f;
-	// Collision's bounce, dampen and lifetimeLoss.
-	collision: Vec3f;
-	noise: NoisePush;
-}
-
-export function modulesOf(b: StepBindings, s: SimParams, seed: uint32, aged: SimParticle, tN: float32): ModuleValues {
-	let v: float32[SIM_VALUES] = [0.0];
-	for (let i = 0; i < SIM_VALUE_ROWS; i++) {
-		const row = b.tables.rows[ASK_CONSTANTS + i];
-		v[i * 4] = row.x;
-		v[i * 4 + 1] = row.y;
-		v[i * 4 + 2] = row.z;
-		v[i * 4 + 3] = row.w;
-	}
-	const asks = b.tables.rows[ASK_HEADER];
-	const fresh = mix(seed, vec2u(vec2i(s.origin.w as int32, 0)).x);
-	let sheetT: float32 = 0.0;
-	if (s.modules.w >= 0.0) { sheetT = sheetTime(tN, b.tables.rows[s.modules.w as int32].y); }
-	for (let i = asks.x as int32; i < (asks.y as int32); i++) {
-		const q = b.tables.rows[i];
-		const to = q.y as int32;
-		const value = asked(b, q, seed, fresh, vec3f(tN, sheetT, s.turbulence.w));
-		v[to] = value;
-		if (givesAll(q)) {
-			v[to + 1] = value;
-			v[to + 2] = value;
-		}
-	}
-	let noise: NoisePush = { velocity: vec3f(0.0, 0.0, 0.0), spin: 0.0, size: 1.0 };
-	if (s.modules.x >= 0.0) {
-		const at = s.modules.x as int32;
-		const settings = b.tables.rows[at + 1];
-		const drift: NoiseDrift = { cell: s.noiseCell, fraction: s.noiseFraction };
-		let field = noiseField(aged.position, b.tables.rows[at], settings.y, drift);
-		if (settings.z == 1.0) {
-			const times = vec3f((field.x + 1.0) * 0.5, (field.y + 1.0) * 0.5, (field.z + 1.0) * 0.5);
-			for (let i = asks.y as int32; i < (asks.z as int32); i++) {
-				const q = b.tables.rows[i];
-				v[q.y as int32] = asked(b, q, seed, seed, times);
-			}
-			field = vec3f(v[V_REMAP], v[V_REMAP + 1], v[V_REMAP + 2]);
-		}
-		noise = noisePush(
-			field, vec3f(v[V_NOISE_STRENGTH], v[V_NOISE_STRENGTH + 1], v[V_NOISE_STRENGTH + 2]),
-			v[V_NOISE_POSITION] * settings.x, v[V_NOISE_SPIN], v[V_NOISE_SIZE],
-		);
-	}
-	return {
-		influence: s.motion.x >= 0.0 ? v[V_INFLUENCE] : s.turbulence.z,
-		gravity: v[V_GRAVITY],
-		inherit: v[V_INHERIT],
-		speedScale: v[V_SPEED_SCALE],
-		force: vec3f(v[V_FORCE], v[V_FORCE + 1], v[V_FORCE + 2]),
-		velocity: vec3f(v[V_VELOCITY], v[V_VELOCITY + 1], v[V_VELOCITY + 2]),
-		orbital: vec3f(v[V_ORBITAL], v[V_ORBITAL + 1], v[V_ORBITAL + 2]),
-		offset: vec3f(v[V_OFFSET], v[V_OFFSET + 1], v[V_OFFSET + 2]),
-		radial: v[V_RADIAL],
-		limit: vec3f(v[V_LIMIT], v[V_LIMIT + 1], v[V_LIMIT + 2]),
-		drag: v[V_DRAG],
-		spin: vec3f(v[V_SPIN], v[V_SPIN + 1], v[V_SPIN + 2]),
-		size: vec3f(v[V_SIZE], v[V_SIZE + 1], v[V_SIZE + 2]),
-		frame: v[V_FRAME],
-		startFrame: v[V_START_FRAME],
-		external: v[V_EXTERNAL],
-		acceleration: vec3f(v[V_ACCELERATION], v[V_ACCELERATION + 1], v[V_ACCELERATION + 2]),
-		collision: vec3f(v[V_BOUNCE], v[V_DAMPEN], v[V_LOSS]),
-		noise,
-	};
-}
-
-export function movesOf(
-	b: StepBindings, s: SimParams, slot: uint32, aged: SimParticle, values: ModuleValues, dt: float32,
-): MoveValues {
-	const stride = simStride(s);
-	let m: MoveValues = {
-		gravity: values.gravity,
-		influence: saturate(values.influence),
-		force: vec3f(0.0, 0.0, 0.0), animated: values.noise.velocity + s.emitter.xyz * values.inherit,
-		speedScale: values.speedScale,
-		drag: 0.0, dragBySpeed: 0.0, cap: vec4f(0.0, 0.0, 0.0, -1.0), dampen: 0.0,
-	};
-	if (s.motion.y >= 0.0) { m.force = intoSimulation(s, values.force, b.tables.rows[s.motion.y as int32].x); }
-	if (s.motion.z >= 0.0) {
-		const from = aged.position - (s.origin.xyz + values.offset);
-		const linear = intoSimulation(s, values.velocity, b.tables.rows[s.motion.z as int32].x);
-		m.animated = linear + orbitVelocity(from, values.orbital, values.radial, dt) + m.animated;
-	}
-	if (s.motion.w >= 0.0) {
-		const limit = b.tables.rows[s.motion.w as int32];
-		m.drag = values.drag;
-		if (limit.z == 1.0) { m.drag = dragBySize(values.drag, b.columns[cell(SIZE_X, stride, slot)].v); }
-		m.dragBySpeed = limit.y;
-		m.cap = vec4f(values.limit.x, values.limit.y, values.limit.z, limit.x);
-		m.dampen = limit.w;
-	}
-	return m;
-}
-
 // What a particle met in the step, for the event it records.
 export struct Struck {
 	met: boolean;
@@ -653,7 +337,6 @@ export function kept(
 	const stride = simStride(s);
 	const tN = saturate(aged.age / aged.lifetime);
 	const noise = values.noise;
-	const asks = b.tables.rows[ASK_HEADER];
 	if (wants > 0) {
 		for (let i = 0; i < 3; i++) {
 			let kind: float32 = aged.pending >= 0.0 ? EVENT_BORN : EVENT_BIRTH;
@@ -723,39 +406,12 @@ export function kept(
 		b.columns[cell(MOVE_Z, stride, slot)].v = p.move.z;
 	}
 	const speed = sqrt(p.move.x * p.move.x + p.move.y * p.move.y + p.move.z * p.move.z);
-	let bySpeed = vec3f(0.0, 0.0, 0.0);
-	if (s.modules.z >= 0.0) {
-		const range = b.tables.rows[s.modules.z as int32];
-		bySpeed.x = within(range.x, range.y, speed);
-	}
-	if (s.speedLooks.x >= 0.0) {
-		const range = b.tables.rows[s.speedLooks.x as int32];
-		bySpeed.y = within(range.x, range.y, speed);
-	}
-	// V_SPEED_SPIN's three values and V_SPEED_SIZE's.
-	let fast: float32[8] = [0.0];
-	for (let i = 0; i < 2; i++) {
-		const row = b.tables.rows[ASK_CONSTANTS + SPEED_VALUE_ROW + i];
-		fast[i * 4] = row.x;
-		fast[i * 4 + 1] = row.y;
-		fast[i * 4 + 2] = row.z;
-		fast[i * 4 + 3] = row.w;
-	}
-	for (let i = asks.z as int32; i < (asks.w as int32); i++) {
-		const q = b.tables.rows[i];
-		const to = q.y as int32;
-		const value = asked(b, q, seed, seed, bySpeed);
-		fast[to - V_SPEED_SPIN] = value;
-		if (givesAll(q)) {
-			fast[to - V_SPEED_SPIN + 1] = value;
-			fast[to - V_SPEED_SPIN + 2] = value;
-		}
-	}
+	const fast = speedValuesOf(b, s, seed, speed);
 	if (s.modules.x >= 0.0 || s.modules.y >= 0.0 || s.modules.z >= 0.0) {
 		const from = vec3f(b.columns[cell(ROT_X, stride, slot)].v, b.columns[cell(ROT_Y, stride, slot)].v, b.columns[cell(ROT_Z, stride, slot)].v);
 		const spin = vec3f(
-			values.spin.x + fast[0], values.spin.y + fast[1],
-			noise.spin + values.spin.z + fast[2],
+			values.spin.x + fast.spin.x, values.spin.y + fast.spin.y,
+			noise.spin + values.spin.z + fast.spin.z,
 		);
 		const angles = turned(from, spin, rotationSign(seed, s.speedLooks.w), dt);
 		b.columns[cell(ROT_X, stride, slot)].v = angles.x;
@@ -763,35 +419,18 @@ export function kept(
 		b.columns[cell(ROT_Z, stride, slot)].v = angles.z;
 	}
 	if (s.modules.w >= 0.0) {
-		const at = s.modules.w as int32;
-		const sheet: SheetRows = { mode: b.tables.rows[at], tiles: b.tables.rows[at + 1], speeds: b.tables.rows[at + 2] };
-		b.columns[cell(FRAME, stride, slot)].v = sheetFrame(sheet, seed, values.frame, values.startFrame, p.age, speed);
+		b.columns[cell(FRAME, stride, slot)].v = sheetFrameOf(b, s, seed, values, p.age, speed);
 	}
 	if (s.looks.x >= 0.0 || s.speedLooks.x >= 0.0 || s.modules.x >= 0.0) {
 		b.columns[cell(SIZE_X, stride, slot)].v =
-			b.columns[cell(START_SIZE_X, stride, slot)].v * values.size.x * fast[3] * noise.size;
+			b.columns[cell(START_SIZE_X, stride, slot)].v * values.size.x * fast.size.x * noise.size;
 		b.columns[cell(SIZE_Y, stride, slot)].v =
-			b.columns[cell(START_SIZE_Y, stride, slot)].v * values.size.y * fast[4] * noise.size;
+			b.columns[cell(START_SIZE_Y, stride, slot)].v * values.size.y * fast.size.y * noise.size;
 		b.columns[cell(SIZE_Z, stride, slot)].v =
-			b.columns[cell(START_SIZE_Z, stride, slot)].v * values.size.z * fast[5] * noise.size;
+			b.columns[cell(START_SIZE_Z, stride, slot)].v * values.size.z * fast.size.z * noise.size;
 	}
 	if (s.looks.w >= 0.0 || s.speedLooks.y >= 0.0) {
-		let c = vec4f(1.0, 1.0, 1.0, 1.0);
-		for (let i = 0; i < 2; i++) {
-			let gradient: float32 = s.looks.w;
-			let t: float32 = tN;
-			let salt: uint32 = DRAW_COLOR_LIFE;
-			if (i == 1) {
-				gradient = -1.0;
-				salt = DRAW_COLOR_SPEED;
-				if (s.speedLooks.y >= 0.0) {
-					const at = b.tables.rows[s.speedLooks.y as int32];
-					gradient = at.x;
-					t = within(at.y, at.z, speed);
-				}
-			}
-			if (gradient >= 0.0) { c = c * tableMinMaxGradient(b, gradient as int32, t, unitDraw(seed, salt)); }
-		}
+		const c = tintOf(b, s, seed, tN, speed);
 		b.columns[cell(COLOR_R, stride, slot)].v = b.columns[cell(START_R, stride, slot)].v * c.x;
 		b.columns[cell(COLOR_G, stride, slot)].v = b.columns[cell(START_G, stride, slot)].v * c.y;
 		b.columns[cell(COLOR_B, stride, slot)].v = b.columns[cell(START_B, stride, slot)].v * c.z;
@@ -841,7 +480,9 @@ export function simUpdateCs(input: SimInput, b: StepBindings): void {
 	const seed = b.seeds[slot].v;
 	const dt = particleStep(aged, s);
 	const values = modulesOf(b, s, seed, aged, saturate(aged.age / aged.lifetime));
-	const p = moveParticle(aged, s, movesOf(b, s, slot, aged, values, dt));
+	let width: float32 = 0.0;
+	if (s.motion.w >= 0.0) { width = b.columns[cell(SIZE_X, stride, slot)].v; }
+	const p = moveParticle(aged, s, movesOf(b, s, aged, values, width, dt));
 	const struck: Struck = { met: false, at: p.position, normal: vec3f(0.0, 1.0, 0.0), left: 0.0 };
 	const _listed = kept(b, s, slot, seed, aged, p, values, struck, dead, dt);
 }

@@ -25,7 +25,8 @@ import { GRADIENT_FIXED, keyColorMix, segmentValue } from "./curveRows";
 import {
 	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, LIFETIME, POS_X, POS_Y, POS_Z, RIBBON, SIZE_X, START_SIZE_X,
 } from "./columns";
-import { ALIVE_ARGS_OFFSET, Counter, GpuSimState } from "./gpuExecutor";
+import { ALIVE_ARGS_OFFSET, GpuSimState } from "./gpuExecutor";
+import { Counter } from "./stepBindings";
 import { Column, Word } from "./simBlocks";
 import { SimTables, flag } from "./simTables";
 import { axisRows } from "./spawnRun";

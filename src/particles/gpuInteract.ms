@@ -15,9 +15,9 @@ import {
 	FieldTable, SdfRows, VectorFieldRows, accelerations, conformToSdf, conformToSphere, sdfPoint, sdfTap, throughForceField,
 	throughVectorField, vectorFieldPoint,
 } from "./fieldBlock";
-import {
-	COUNT_DEAD, GpuUpdate, INSIDE, SimInput, StepBindings, Struck, cell, kept, modulesOf, movesOf,
-} from "./gpuExecutor";
+import { COUNT_DEAD, GpuUpdate, INSIDE, SimInput, Struck, cell, kept } from "./gpuExecutor";
+import { StepBindings } from "./stepBindings";
+import { modulesOf, movesOf } from "./moduleValues";
 import {
 	SimParams, SimParticle, ageParticle, fallen, forced, isDead, particleStep, settled, simReadSlot, simStride,
 } from "./simBlocks";
@@ -158,8 +158,8 @@ export function simInteractCs(input: SimInput, b: StepBindings): void {
 	const seed = b.seeds[slot].v;
 	const dt = particleStep(aged, s);
 	const values = modulesOf(b, s, seed, aged, saturate(aged.age / aged.lifetime));
-	const m = movesOf(b, s, slot, aged, values, dt);
 	const size = b.columns[cell(SIZE_X, stride, slot)].v;
+	const m = movesOf(b, s, aged, values, size, dt);
 	let v: Vec3f = forced(aged.velocity, m, dt);
 	v = v + accelerations(
 		v, aged.position - s.origin.xyz, s.gravity.xyz * m.gravity, values.acceleration, b.colliders.surfaceResponse.z == 1.0,

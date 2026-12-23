@@ -20,9 +20,10 @@ import { VisualRows } from "./visual";
 import { MeshPlace, MeshRows, meshOf, meshPlace } from "./meshBlock";
 import { unitDraw } from "./curve";
 import {
-	ALIVE_ARGS_OFFSET, Counter, GpuSimState, QUAD_INDICES, SORT_ARGS_OFFSET, SORT_BLOCK, SimInput, aliveArgs, aliveCounter, aliveList, cell,
-	columnsBuffer, countersBuffer, seedsBuffer,
+	ALIVE_ARGS_OFFSET, GpuSimState, QUAD_INDICES, SORT_ARGS_OFFSET, SORT_BLOCK, SimInput, aliveArgs, aliveCounter,
+	aliveList, cell, columnsBuffer, countersBuffer, seedsBuffer,
 } from "./gpuExecutor";
+import { Counter } from "./stepBindings";
 import { shaderCompute } from "../shader/program";
 import {
 	Vec3f, Vec3u, Vec4f, access, atomicLoad, binding, builtin, dot, length, max, min, vec2i, vec2u, vec3f, vec4f,

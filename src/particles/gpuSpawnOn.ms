@@ -4,7 +4,8 @@
 
 import { DepthRows } from "./collisionBlock";
 import { SdfRows, sdfPoint, sdfTap } from "./fieldBlock";
-import { SimInput, StepBindings, bear, shapeAsked, spawns } from "./gpuExecutor";
+import { SimInput, bear, shapeAsked, spawns } from "./gpuExecutor";
+import { StepBindings } from "./stepBindings";
 import { SHAPE_FIELD, SHAPE_MESH, ShapeSpot, placedSpot } from "./shapeBlock";
 import { SimParams, spawnSeed } from "./simBlocks";
 import {
