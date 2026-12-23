@@ -32,9 +32,6 @@ export const MAX_DEPTH: int32 = 125;
 export const MAX_BRACKET_STACK: int32 = 63;
 
 const NO_MATCH: int32 = -1;
-const NEUTRAL: int32 = 0;
-const OVERRIDE_L: int32 = 1;
-const OVERRIDE_R: int32 = 2;
 
 export function bidiClassOf(codepoint: int32): BidiClass {
 	if (codepoint < 0 || codepoint > 0x10FFFF) { return BidiClass.L; }
@@ -105,41 +102,88 @@ function firstStrong(
 	return BidiClass.BN;
 }
 
+enum Override { Neutral, Left, Right }
+
 struct Status {
-	level: Vec<int32>;
-	override: Vec<int32>;
-	isolate: Vec<boolean>;
+	level: int32;
+	override: Override;
+	isolate: boolean;
 }
 
-function pushStatus(ref s: Status, level: int32, override: int32, isolate: boolean): void {
-	s.level.push(level);
-	s.override.push(override);
-	s.isolate.push(isolate);
+struct ExplicitState {
+	stack: Vec<Status>;
+	overflowIsolates: int32;
+	overflowEmbeddings: int32;
+	validIsolates: int32;
 }
 
-function popStatus(ref s: Status): void {
-	s.level.pop();
-	s.override.pop();
-	s.isolate.pop();
+function top(this s: ExplicitState): Status {
+	return s.stack[(s.stack.length as int32) - 1];
 }
 
-function topLevel(s: Status): int32 {
-	return s.level[(s.level.length as int32) - 1];
+function nextLevel(this s: ExplicitState, odd: boolean): int32 {
+	const level: int32 = s.top().level;
+	return ((level & 1) == 1) == odd ? level + 2 : level + 1;
 }
 
-function topOverride(s: Status): int32 {
-	return s.override[(s.override.length as int32) - 1];
+function overridden(this s: ExplicitState, c: BidiClass): BidiClass {
+	return match (s.top().override) {
+		Override.Left => BidiClass.L,
+		Override.Right => BidiClass.R,
+		Override.Neutral => c,
+	};
 }
 
-function nextLevel(top: int32, odd: boolean): int32 {
-	if (odd) { return (top & 1) == 1 ? top + 2 : top + 1; }
-	return (top & 1) == 1 ? top + 1 : top + 2;
+function hasRoomFor(this s: ExplicitState, level: int32): boolean {
+	return level <= MAX_DEPTH && s.overflowIsolates == 0 && s.overflowEmbeddings == 0;
 }
 
-function overridden(c: BidiClass, override: int32): BidiClass {
-	if (override == OVERRIDE_L) { return BidiClass.L; }
-	if (override == OVERRIDE_R) { return BidiClass.R; }
-	return c;
+function embed(this ref s: ExplicitState, odd: boolean, override: Override): void {
+	const level: int32 = s.nextLevel(odd);
+	if (s.hasRoomFor(level)) {
+		s.stack.push({ level, override, isolate: false });
+	} else if (s.overflowIsolates == 0) {
+		s.overflowEmbeddings += 1;
+	}
+}
+
+function isolate(this ref s: ExplicitState, odd: boolean): void {
+	const level: int32 = s.nextLevel(odd);
+	if (s.hasRoomFor(level)) {
+		s.validIsolates += 1;
+		s.stack.push({ level, override: Override.Neutral, isolate: true });
+	} else {
+		s.overflowIsolates += 1;
+	}
+}
+
+function endIsolate(this ref s: ExplicitState): void {
+	if (s.overflowIsolates > 0) {
+		s.overflowIsolates -= 1;
+	} else if (s.validIsolates > 0) {
+		s.overflowEmbeddings = 0;
+		while (!s.top().isolate) { s.stack.pop(); }
+		s.stack.pop();
+		s.validIsolates -= 1;
+	}
+}
+
+function endEmbedding(this ref s: ExplicitState): void {
+	if (s.overflowIsolates > 0) { return; }
+	if (s.overflowEmbeddings > 0) {
+		s.overflowEmbeddings -= 1;
+	} else if (!s.top().isolate && (s.stack.length as int32) >= 2) {
+		s.stack.pop();
+	}
+}
+
+function explicitStart(paragraph: int32): ExplicitState {
+	return {
+		stack: [{ level: paragraph, override: Override.Neutral, isolate: false }],
+		overflowIsolates: 0,
+		overflowEmbeddings: 0,
+		validIsolates: 0,
+	};
 }
 
 function explicitLevels(
@@ -150,110 +194,72 @@ function explicitLevels(
 	ref types: Vec<BidiClass>,
 ): void {
 	const count: int32 = classes.length as int32;
-	let status: Status = { level: new Array(0), override: new Array(0), isolate: new Array(0) };
-	pushStatus(status, paragraph, NEUTRAL, false);
-	let overflowIsolates: int32 = 0;
-	let overflowEmbeddings: int32 = 0;
-	let validIsolates: int32 = 0;
+	let state: ExplicitState = explicitStart(paragraph);
 	for (let i = 0; i < count; i++) {
 		const c: BidiClass = classes[i];
-		if (c == BidiClass.RLE || c == BidiClass.LRE || c == BidiClass.RLO || c == BidiClass.LRO) {
-			levels.push(topLevel(status));
-			types.push(c);
-			const odd: boolean = c == BidiClass.RLE || c == BidiClass.RLO;
-			const level: int32 = nextLevel(topLevel(status), odd);
-			if (level <= MAX_DEPTH && overflowIsolates == 0 && overflowEmbeddings == 0) {
-				const override: int32 = c == BidiClass.RLO
-					? OVERRIDE_R
-					: (c == BidiClass.LRO ? OVERRIDE_L : NEUTRAL);
-				pushStatus(status, level, override, false);
-			} else if (overflowIsolates == 0) {
-				overflowEmbeddings = overflowEmbeddings + 1;
-			}
-		} else if (isolateInitiator(c)) {
-			levels.push(topLevel(status));
-			types.push(overridden(c, topOverride(status)));
-			let odd: boolean = c == BidiClass.RLI;
-			if (c == BidiClass.FSI) {
+		if (c == BidiClass.PDI) { state.endIsolate(); }
+		if (c == BidiClass.B) { state = explicitStart(paragraph); }
+		levels.push(state.top().level);
+		types.push(removedByX9(c) || c == BidiClass.B ? c : state.overridden(c));
+		match (c) {
+			BidiClass.RLE => { state.embed(true, Override.Neutral); },
+			BidiClass.LRE => { state.embed(false, Override.Neutral); },
+			BidiClass.RLO => { state.embed(true, Override.Right); },
+			BidiClass.LRO => { state.embed(false, Override.Left); },
+			BidiClass.RLI => { state.isolate(true); },
+			BidiClass.LRI => { state.isolate(false); },
+			BidiClass.FSI => {
 				const end: int32 = matching[i] == NO_MATCH ? count : matching[i];
-				odd = firstStrong(classes, matching, i + 1, end) == BidiClass.R;
-			}
-			const level: int32 = nextLevel(topLevel(status), odd);
-			if (level <= MAX_DEPTH && overflowIsolates == 0 && overflowEmbeddings == 0) {
-				validIsolates = validIsolates + 1;
-				pushStatus(status, level, NEUTRAL, true);
-			} else {
-				overflowIsolates = overflowIsolates + 1;
-			}
-		} else if (c == BidiClass.PDI) {
-			if (overflowIsolates > 0) {
-				overflowIsolates = overflowIsolates - 1;
-			} else if (validIsolates > 0) {
-				overflowEmbeddings = 0;
-				while (!status.isolate[(status.isolate.length as int32) - 1]) { popStatus(status); }
-				popStatus(status);
-				validIsolates = validIsolates - 1;
-			}
-			levels.push(topLevel(status));
-			types.push(overridden(c, topOverride(status)));
-		} else if (c == BidiClass.PDF) {
-			levels.push(topLevel(status));
-			types.push(c);
-			if (overflowIsolates == 0 && overflowEmbeddings > 0) {
-				overflowEmbeddings = overflowEmbeddings - 1;
-			} else if (overflowIsolates == 0 &&
-				!status.isolate[(status.isolate.length as int32) - 1] &&
-				(status.level.length as int32) >= 2) {
-				popStatus(status);
-			}
-		} else if (c == BidiClass.B) {
-			levels.push(paragraph);
-			types.push(c);
-			while ((status.level.length as int32) > 1) { popStatus(status); }
-			overflowIsolates = 0;
-			overflowEmbeddings = 0;
-			validIsolates = 0;
-		} else if (c == BidiClass.BN) {
-			levels.push(topLevel(status));
-			types.push(c);
-		} else {
-			levels.push(topLevel(status));
-			types.push(overridden(c, topOverride(status)));
-		}
+				state.isolate(firstStrong(classes, matching, i + 1, end) == BidiClass.R);
+			},
+			BidiClass.PDF => { state.endEmbedding(); },
+			_ => {},
+		};
 	}
 }
 
-function resolveWeak(ref t: Vec<BidiClass>, sos: BidiClass): void {
-	const m: int32 = t.length as int32;
-	for (let i = 0; i < m; i++) {
+function lastStrongBefore(t: Readonly<Span<BidiClass>>, from: int32, sos: BidiClass): BidiClass {
+	for (let j = from - 1; j >= 0; j--) {
+		if (t[j] == BidiClass.L || t[j] == BidiClass.R || t[j] == BidiClass.AL) { return t[j]; }
+	}
+	return sos;
+}
+
+function applyW1(ref t: Vec<BidiClass>, sos: BidiClass): void {
+	for (let i = 0; i < (t.length as int32); i++) {
 		if (t[i] != BidiClass.NSM) { continue; }
 		const previous: BidiClass = i == 0 ? sos : t[i - 1];
 		t[i] = isolateInitiator(previous) || previous == BidiClass.PDI ? BidiClass.ON : previous;
 	}
-	for (let i = 0; i < m; i++) {
-		if (t[i] != BidiClass.EN) { continue; }
-		for (let j = i - 1; j >= 0; j--) {
-			if (t[j] == BidiClass.AL) {
-				t[i] = BidiClass.AN;
-				break;
-			}
-			if (t[j] == BidiClass.L || t[j] == BidiClass.R) { break; }
+}
+
+function applyW2(ref t: Vec<BidiClass>, sos: BidiClass): void {
+	for (let i = 0; i < (t.length as int32); i++) {
+		if (t[i] == BidiClass.EN && lastStrongBefore(t, i, sos) == BidiClass.AL) {
+			t[i] = BidiClass.AN;
 		}
 	}
-	for (let i = 0; i < m; i++) {
+}
+
+function applyW3(ref t: Vec<BidiClass>): void {
+	for (let i = 0; i < (t.length as int32); i++) {
 		if (t[i] == BidiClass.AL) { t[i] = BidiClass.R; }
 	}
-	for (let i = 1; i + 1 < m; i++) {
-		if (t[i] == BidiClass.ES && t[i - 1] == BidiClass.EN && t[i + 1] == BidiClass.EN) {
-			t[i] = BidiClass.EN;
-		} else if (t[i] == BidiClass.CS) {
-			if (t[i - 1] == BidiClass.EN && t[i + 1] == BidiClass.EN) {
-				t[i] = BidiClass.EN;
-			} else if (t[i - 1] == BidiClass.AN && t[i + 1] == BidiClass.AN) {
-				t[i] = BidiClass.AN;
-			}
+}
+
+function applyW4(ref t: Vec<BidiClass>): void {
+	for (let i = 1; i + 1 < (t.length as int32); i++) {
+		const before: BidiClass = t[i - 1];
+		if (before != t[i + 1]) { continue; }
+		if ((before == BidiClass.EN && (t[i] == BidiClass.ES || t[i] == BidiClass.CS)) ||
+			(before == BidiClass.AN && t[i] == BidiClass.CS)) {
+			t[i] = before;
 		}
 	}
+}
+
+function applyW5(ref t: Vec<BidiClass>): void {
+	const m: int32 = t.length as int32;
 	let at: int32 = 0;
 	while (at < m) {
 		if (t[at] != BidiClass.ET) {
@@ -269,22 +275,32 @@ function resolveWeak(ref t: Vec<BidiClass>, sos: BidiClass): void {
 		}
 		at = end;
 	}
-	for (let i = 0; i < m; i++) {
+}
+
+function applyW6(ref t: Vec<BidiClass>): void {
+	for (let i = 0; i < (t.length as int32); i++) {
 		if (t[i] == BidiClass.ES || t[i] == BidiClass.ET || t[i] == BidiClass.CS) {
 			t[i] = BidiClass.ON;
 		}
 	}
-	for (let i = 0; i < m; i++) {
-		if (t[i] != BidiClass.EN) { continue; }
-		let strong: BidiClass = sos;
-		for (let j = i - 1; j >= 0; j--) {
-			if (t[j] == BidiClass.L || t[j] == BidiClass.R) {
-				strong = t[j];
-				break;
-			}
+}
+
+function applyW7(ref t: Vec<BidiClass>, sos: BidiClass): void {
+	for (let i = 0; i < (t.length as int32); i++) {
+		if (t[i] == BidiClass.EN && lastStrongBefore(t, i, sos) == BidiClass.L) {
+			t[i] = BidiClass.L;
 		}
-		if (strong == BidiClass.L) { t[i] = BidiClass.L; }
 	}
+}
+
+function resolveWeak(ref t: Vec<BidiClass>, sos: BidiClass): void {
+	applyW1(t, sos);
+	applyW2(t, sos);
+	applyW3(t);
+	applyW4(t);
+	applyW5(t);
+	applyW6(t);
+	applyW7(t, sos);
 }
 
 struct BracketPair {
@@ -334,6 +350,30 @@ function followNsm(
 	}
 }
 
+function strongOrNumber(c: BidiClass): boolean {
+	return c == BidiClass.L || c == BidiClass.R || c == BidiClass.EN || c == BidiClass.AN;
+}
+
+function directionBefore(t: Readonly<Span<BidiClass>>, from: int32, sos: BidiClass): BidiClass {
+	for (let k = from - 1; k >= 0; k--) {
+		if (strongOrNumber(t[k])) { return strongDirection(t[k]); }
+	}
+	return sos;
+}
+
+function pairDirection(
+	t: Readonly<Span<BidiClass>>, pair: BracketPair, embedding: BidiClass, sos: BidiClass,
+): BidiClass | null {
+	let foundOpposite: boolean = false;
+	for (let k = pair.open + 1; k < pair.close; k++) {
+		if (strongOrNumber(t[k])) {
+			if (strongDirection(t[k]) == embedding) { return embedding; }
+			foundOpposite = true;
+		}
+	}
+	return foundOpposite ? directionBefore(t, pair.open, sos) : null;
+}
+
 function resolveBrackets(
 	ref t: Vec<BidiClass>,
 	codes: Readonly<Span<int32>>,
@@ -345,39 +385,13 @@ function resolveBrackets(
 	pairBrackets(t, codes, pairs);
 	const embedding: BidiClass = directionOfLevel(level);
 	for (const pair of pairs) {
-		let foundEmbedding: boolean = false;
-		let foundOpposite: boolean = false;
-		for (let k = pair.open + 1; k < pair.close; k++) {
-			const c: BidiClass = t[k];
-			if (c != BidiClass.L && c != BidiClass.R && c != BidiClass.EN && c != BidiClass.AN) {
-				continue;
-			}
-			if (strongDirection(c) == embedding) {
-				foundEmbedding = true;
-			} else {
-				foundOpposite = true;
-			}
+		const resolved = pairDirection(t, pair, embedding, sos);
+		if (resolved != null) {
+			t[pair.open] = resolved;
+			t[pair.close] = resolved;
+			followNsm(t, nsm, pair.open, resolved);
+			followNsm(t, nsm, pair.close, resolved);
 		}
-		let resolved: BidiClass = BidiClass.ON;
-		if (foundEmbedding) {
-			resolved = embedding;
-		} else if (foundOpposite) {
-			let context: BidiClass = sos;
-			for (let k = pair.open - 1; k >= 0; k--) {
-				const c: BidiClass = t[k];
-				if (c == BidiClass.L || c == BidiClass.R || c == BidiClass.EN ||
-					c == BidiClass.AN) {
-					context = strongDirection(c);
-					break;
-				}
-			}
-			resolved = context;
-		}
-		if (resolved == BidiClass.ON) { continue; }
-		t[pair.open] = resolved;
-		t[pair.close] = resolved;
-		followNsm(t, nsm, pair.open, resolved);
-		followNsm(t, nsm, pair.close, resolved);
 	}
 }
 
@@ -412,20 +426,101 @@ function implicitLevel(c: BidiClass, level: int32): int32 {
 	return level;
 }
 
-function filled(count: int32, value: int32): Vec<int32> {
-	let out: Vec<int32> = new Array(0);
-	for (let i = 0; i < count; i++) { out.push(value); }
-	return out;
+function paragraphOf(
+	classes: Readonly<Span<BidiClass>>,
+	matching: Readonly<Span<int32>>,
+	direction: TextDirection,
+): int32 {
+	return match (direction) {
+		TextDirection.Ltr => 0,
+		TextDirection.Rtl => 1,
+		TextDirection.Auto =>
+			firstStrong(classes, matching, 0, classes.length as int32) == BidiClass.R ? 1 : 0,
+	};
 }
 
 export function paragraphLevel(
 	classes: Readonly<Span<BidiClass>>, direction: TextDirection,
 ): int32 {
-	if (direction == TextDirection.Ltr) { return 0; }
-	if (direction == TextDirection.Rtl) { return 1; }
 	let matching: Vec<int32> = new Array(0);
-	matchIsolates(classes, matching);
-	return firstStrong(classes, matching, 0, classes.length as int32) == BidiClass.R ? 1 : 0;
+	if (direction == TextDirection.Auto) { matchIsolates(classes, matching); }
+	return paragraphOf(classes, matching, direction);
+}
+
+struct LevelRun {
+	start: int32;
+	end: int32;
+	following: int32;
+	follows: boolean;
+}
+
+function levelRuns(
+	kept: Readonly<Span<int32>>, explicit: Readonly<Span<int32>>, ref runOf: Vec<int32>,
+): Vec<LevelRun> {
+	let runs: Vec<LevelRun> = new Array(0);
+	for (let k = 0; k < (kept.length as int32); k++) {
+		if (k == 0 || explicit[kept[k]] != explicit[kept[k - 1]]) {
+			runs.push({ start: k, end: k, following: NO_MATCH, follows: false });
+		}
+		const run: int32 = (runs.length as int32) - 1;
+		runs[run].end = k + 1;
+		runOf[kept[k]] = run;
+	}
+	return runs;
+}
+
+function joinIsolatedRuns(
+	ref runs: Vec<LevelRun>,
+	kept: Readonly<Span<int32>>,
+	runOf: Readonly<Span<int32>>,
+	classes: Readonly<Span<BidiClass>>,
+	matching: Readonly<Span<int32>>,
+): void {
+	for (let r = 0; r < (runs.length as int32); r++) {
+		const last: int32 = kept[runs[r].end - 1];
+		if (!isolateInitiator(classes[last]) || matching[last] == NO_MATCH) { continue; }
+		const target: int32 = runOf[matching[last]];
+		if (kept[runs[target].start] != matching[last]) { continue; }
+		runs[r].following = target;
+		runs[target].follows = true;
+	}
+}
+
+function sequenceFrom(
+	first: int32, runs: Readonly<Span<LevelRun>>, kept: Readonly<Span<int32>>,
+): Vec<int32> {
+	let positions: Vec<int32> = new Array(0);
+	let run: int32 = first;
+	while (run != NO_MATCH) {
+		for (let k = runs[run].start; k < runs[run].end; k++) { positions.push(kept[k]); }
+		run = runs[run].following;
+	}
+	return positions;
+}
+
+function resolveSequence(
+	positions: Readonly<Span<int32>>,
+	types: Readonly<Span<BidiClass>>,
+	brackets: Readonly<Span<int32>>,
+	level: int32,
+	sos: BidiClass,
+	eos: BidiClass,
+	ref levels: Vec<int32>,
+): void {
+	let t: Vec<BidiClass> = new Array(0);
+	let nsm: Vec<boolean> = new Array(0);
+	let codes: Vec<int32> = new Array(0);
+	for (const p of positions) {
+		t.push(types[p]);
+		nsm.push(types[p] == BidiClass.NSM);
+		codes.push(brackets.length > 0 ? brackets[p] : 0);
+	}
+	resolveWeak(t, sos);
+	if (brackets.length > 0) { resolveBrackets(t, codes, nsm, level, sos); }
+	resolveNeutrals(t, level, sos, eos);
+	for (let k = 0; k < (positions.length as int32); k++) {
+		levels[positions[k]] = implicitLevel(t[k], level);
+	}
 }
 
 // A character X9 removes takes the level of the one before it, or the paragraph level when it
@@ -439,90 +534,41 @@ export function resolveLevels(
 	const count: int32 = classes.length as int32;
 	let matching: Vec<int32> = new Array(0);
 	matchIsolates(classes, matching);
-	let paragraph: int32 = 0;
-	if (direction == TextDirection.Rtl) {
-		paragraph = 1;
-	} else if (direction == TextDirection.Auto) {
-		paragraph = firstStrong(classes, matching, 0, count) == BidiClass.R ? 1 : 0;
-	}
+	const paragraph: int32 = paragraphOf(classes, matching, direction);
 	let explicit: Vec<int32> = new Array(0);
 	let types: Vec<BidiClass> = new Array(0);
 	explicitLevels(classes, matching, paragraph, explicit, types);
 
 	let kept: Vec<int32> = new Array(0);
+	let runOf: Vec<int32> = new Array(0);
 	for (let i = 0; i < count; i++) {
 		if (!removedByX9(classes[i])) { kept.push(i); }
+		runOf.push(NO_MATCH);
 	}
-	const keptCount: int32 = kept.length as int32;
-	let runStart: Vec<int32> = new Array(0);
-	let runEnd: Vec<int32> = new Array(0);
-	let runOf: Vec<int32> = filled(count, NO_MATCH);
-	for (let k = 0; k < keptCount; k++) {
-		if (k == 0 || explicit[kept[k]] != explicit[kept[k - 1]]) {
-			runStart.push(k);
-			runEnd.push(k + 1);
-		} else {
-			runEnd[(runEnd.length as int32) - 1] = k + 1;
-		}
-		runOf[kept[k]] = (runStart.length as int32) - 1;
-	}
-	const runCount: int32 = runStart.length as int32;
-	let following: Vec<int32> = filled(runCount, NO_MATCH);
-	let hasPrevious: Vec<boolean> = new Array(0);
-	for (let r = 0; r < runCount; r++) { hasPrevious.push(false); }
-	for (let r = 0; r < runCount; r++) {
-		const last: int32 = kept[runEnd[r] - 1];
-		if (!isolateInitiator(classes[last]) || matching[last] == NO_MATCH) { continue; }
-		const target: int32 = runOf[matching[last]];
-		if (kept[runStart[target]] != matching[last]) { continue; }
-		following[r] = target;
-		hasPrevious[target] = true;
-	}
+	let runs: Vec<LevelRun> = levelRuns(kept, explicit, runOf);
+	joinIsolatedRuns(runs, kept, runOf, classes, matching);
 
-	let resolved: Vec<int32> = new Array(0);
-	for (let i = 0; i < count; i++) { resolved.push(explicit[i]); }
-	for (let r = 0; r < runCount; r++) {
-		if (hasPrevious[r]) { continue; }
-		let positions: Vec<int32> = new Array(0);
-		let run: int32 = r;
-		while (run != NO_MATCH) {
-			for (let k = runStart[run]; k < runEnd[run]; k++) { positions.push(kept[k]); }
-			run = following[run];
-		}
-		const m: int32 = positions.length as int32;
+	let resolved: Vec<int32> = [...explicit];
+	for (let r = 0; r < (runs.length as int32); r++) {
+		if (runs[r].follows) { continue; }
+		const positions: Vec<int32> = sequenceFrom(r, runs, kept);
 		const level: int32 = explicit[positions[0]];
-		const last: int32 = positions[m - 1];
-		let before: int32 = paragraph;
-		const firstKept: int32 = runStart[r];
-		if (firstKept > 0) { before = explicit[kept[firstKept - 1]]; }
-		let after: int32 = paragraph;
-		if (!(isolateInitiator(classes[last]) && matching[last] == NO_MATCH)) {
-			const lastKept: int32 = runEnd[runOf[last]] - 1;
-			if (lastKept + 1 < keptCount) { after = explicit[kept[lastKept + 1]]; }
-		}
+		const last: int32 = positions[(positions.length as int32) - 1];
+		const start: int32 = runs[r].start;
+		const end: int32 = runs[runOf[last]].end;
+		const unmatched: boolean = isolateInitiator(classes[last]) && matching[last] == NO_MATCH;
+		const before: int32 = start > 0 ? explicit[kept[start - 1]] : paragraph;
+		const after: int32 =
+			unmatched || end == (kept.length as int32) ? paragraph : explicit[kept[end]];
 		const sos: BidiClass = directionOfLevel(Math.max(level, before));
 		const eos: BidiClass = directionOfLevel(Math.max(level, after));
-		let t: Vec<BidiClass> = new Array(0);
-		let nsm: Vec<boolean> = new Array(0);
-		let codes: Vec<int32> = new Array(0);
-		for (const p of positions) {
-			t.push(types[p]);
-			nsm.push(types[p] == BidiClass.NSM);
-			codes.push(brackets.length > 0 ? brackets[p] : 0);
-		}
-		resolveWeak(t, sos);
-		if (brackets.length > 0) { resolveBrackets(t, codes, nsm, level, sos); }
-		resolveNeutrals(t, level, sos, eos);
-		for (let k = 0; k < m; k++) { resolved[positions[k]] = implicitLevel(t[k], level); }
+		resolveSequence(positions, types, brackets, level, sos, eos, resolved);
 	}
+
 	let carried: int32 = paragraph;
 	for (let i = 0; i < count; i++) {
-		if (removedByX9(classes[i])) {
-			resolved[i] = carried;
-		} else {
-			carried = resolved[i];
-		}
-		levels.push(resolved[i]);
+		carried = removedByX9(classes[i]) ? carried : resolved[i];
+		levels.push(carried);
 	}
 	return paragraph;
 }
@@ -550,10 +596,22 @@ export function resetLineEnds(
 	}
 }
 
+function reverseWithin(ref order: Vec<int32>, first: int32, last: int32): void {
+	let a: int32 = first;
+	let b: int32 = last;
+	while (a < b) {
+		const held: int32 = order[a];
+		order[a] = order[b];
+		order[b] = held;
+		a = a + 1;
+		b = b - 1;
+	}
+}
+
 export function reorderLine(
 	levels: Readonly<Span<int32>>, from: int32, to: int32, ref order: Vec<int32>,
 ): void {
-	const base: int32 = order.length as int32;
+	const base: int32 = (order.length as int32) - from;
 	let highest: int32 = 0;
 	let lowestOdd: int32 = MAX_DEPTH + 2;
 	for (let i = from; i < to; i++) {
@@ -570,15 +628,7 @@ export function reorderLine(
 			}
 			let end: int32 = i;
 			while (end < to && levels[end] >= level) { end = end + 1; }
-			let a: int32 = base + i - from;
-			let b: int32 = base + end - 1 - from;
-			while (a < b) {
-				const held: int32 = order[a];
-				order[a] = order[b];
-				order[b] = held;
-				a = a + 1;
-				b = b - 1;
-			}
+			reverseWithin(order, base + i, base + end - 1);
 			i = end;
 		}
 	}
