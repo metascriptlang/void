@@ -4,6 +4,7 @@ import { KbShapeConfig } from "../config";
 import { kbDllistSort, kbDllistSwap } from "../dllist";
 import {
 	KB_GLYPH_SENTINEL,
+	KB_NO_GLYPH,
 	KbGlyph,
 	KbGlyphStorage,
 	kbInsertGlyphBefore,
@@ -39,7 +40,7 @@ import {
 	KB_SYLLABIC_POSITION_POSTBASE_CONSONANT,
 	KB_SYLLABIC_POSITION_SYLLABLE_BASE,
 } from "../shapeTables";
-import { NO_GLYPH, JOINER_CLASSES, CONSONANT_CLASSES } from "./classes";
+import { JOINER_CLASSES, CONSONANT_CLASSES } from "./classes";
 import {
 	positionReph,
 	positionBase,
@@ -195,7 +196,7 @@ function findBase(
 				syllabicPosition = sectionPosition;
 			}
 
-			if (syllable.lastConsonant == NO_GLYPH) {
+			if (syllable.lastConsonant == KB_NO_GLYPH) {
 				syllable.lastConsonant = glyph;
 				syllable.lastConsonantPosition = syllabicPosition;
 			}
@@ -251,12 +252,12 @@ function flagPostBaseGlyphs(
 ): void {
 	const g = s.storage.glyphs;
 	const scratch: KbGlyph[] = [kbZeroGlyph(), kbZeroGlyph()];
-	let lastGlyph = NO_GLYPH;
+	let lastGlyph = KB_NO_GLYPH;
 	let glyph = g[syllable.base].next;
 	while (glyph != syllable.onePastLast) {
 		scratch[1] = g[glyph];
 		if (kbWouldSubstitute(s, lookupList, pref, 0, scratch, 0, 2)) {
-			if (lastGlyph == NO_GLYPH) {
+			if (lastGlyph == KB_NO_GLYPH) {
 				throw kbBoundsFail("pref matched before any post-base glyph", glyph);
 			}
 			g[lastGlyph].flags |= KB_GLYPH_FLAG_PREF;

@@ -1,5 +1,5 @@
 import { kbBoundsFail } from "../blob";
-import { KB_GLYPH_SENTINEL } from "../glyph";
+import { KB_GLYPH_SENTINEL, KB_NO_GLYPH } from "../glyph";
 import { kbInSet32, kbSet32 } from "../inset";
 import { KbScratch } from "../scratch";
 import {
@@ -15,7 +15,6 @@ import {
 	KB_INDIC_TRANSITION,
 	KB_SYLLABIC_POSITION_SYLLABLE_BASE,
 } from "../shapeTables";
-import { NO_GLYPH } from "./classes";
 
 const BROKEN_CLEARING_CLASSES: uint32 = kbSet32([
 	KB_INDIC_SYLLABIC_CLASS_RA,
@@ -51,7 +50,7 @@ function indicTransition(classValue: int64, state: int64): int64 {
 export function scanSyllable(s: KbScratch, start: int32): KbSyllable {
 	const g = s.storage.glyphs;
 	const stateCount = KB_INDIC_SYLLABIC_STATE_COUNT as int64;
-	let firstGlyphs: int32[3] = [NO_GLYPH, NO_GLYPH, NO_GLYPH];
+	let firstGlyphs: int32[3] = [KB_NO_GLYPH, KB_NO_GLYPH, KB_NO_GLYPH];
 
 	let glyph = start;
 	let glyphCount: int64 = 0;
@@ -106,7 +105,7 @@ export function scanSyllable(s: KbScratch, start: int32): KbSyllable {
 		rephGlyphCount: 0,
 		onePastReph: firstGlyphs[0],
 		base: glyph,
-		lastConsonant: NO_GLYPH,
+		lastConsonant: KB_NO_GLYPH,
 		lastConsonantPosition: KB_SYLLABIC_POSITION_SYLLABLE_BASE,
 	};
 }

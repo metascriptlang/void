@@ -8,7 +8,6 @@ import {
 	KB_INDIC_SYLLABIC_CLASS_ZWNJ,
 } from "../shapeTables";
 
-export const NO_GLYPH: int32 = -1;
 export const JOINER_CLASSES: uint32 = kbSet32([
 	KB_INDIC_SYLLABIC_CLASS_ZWJ,
 	KB_INDIC_SYLLABIC_CLASS_ZWNJ,

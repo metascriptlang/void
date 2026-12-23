@@ -1,7 +1,7 @@
 import { kbBoundsFail } from "../blob";
 import { KbShapeConfig } from "../config";
 import { kbDllistInsertAfter, kbDllistInsertBefore, kbDllistRemove } from "../dllist";
-import { KB_GLYPH_SENTINEL, KbGlyph, KbGlyphStorage } from "../glyph";
+import { KB_GLYPH_SENTINEL, KB_NO_GLYPH, KbGlyph, KbGlyphStorage } from "../glyph";
 import { kbInSet32, kbSet32 } from "../inset";
 import { KbScratch } from "../scratch";
 import {
@@ -31,7 +31,7 @@ import {
 	KB_SYLLABIC_POSITION_SMVD,
 	KB_SYLLABIC_POSITION_SYLLABLE_BASE,
 } from "../shapeTables";
-import { NO_GLYPH, JOINER_CLASSES, CONSONANT_CLASSES } from "./classes";
+import { JOINER_CLASSES, CONSONANT_CLASSES } from "./classes";
 
 const NUKTA_OR_HALANT_CLASSES: uint32 = kbSet32([
 	KB_INDIC_SYLLABIC_CLASS_NUKTA,
@@ -264,7 +264,7 @@ function halantBeforeBase(g: KbGlyph[], first: int32, base: int32): int32 {
 
 		glyph = next;
 	}
-	return NO_GLYPH;
+	return KB_NO_GLYPH;
 }
 
 function rephTargetByPosition(g: KbGlyph[], base: int32, rephPosition: uint8): int32 {
@@ -284,7 +284,7 @@ function rephTargetByPosition(g: KbGlyph[], base: int32, rephPosition: uint8): i
 		}
 		glyph = g[glyph].next;
 	}
-	return NO_GLYPH;
+	return KB_NO_GLYPH;
 }
 
 function rephTargetAtSyllableEnd(g: KbGlyph[], base: int32): int32 {
@@ -323,10 +323,10 @@ function reorderReph(storage: KbGlyphStorage, base: int32, rephPosition: uint8):
 	}
 
 	let to = halantBeforeBase(g, first, base);
-	if (to == NO_GLYPH) {
+	if (to == KB_NO_GLYPH) {
 		to = rephTargetByPosition(g, base, rephPosition);
 	}
-	if (to == NO_GLYPH) {
+	if (to == KB_NO_GLYPH) {
 		to = rephTargetAtSyllableEnd(g, base);
 	}
 

@@ -1,5 +1,5 @@
 import { kbDllistSwap } from "../dllist";
-import { KbGlyph, KbGlyphStorage } from "../glyph";
+import { KB_NO_GLYPH, KbGlyph, KbGlyphStorage } from "../glyph";
 import { kbInSet32, kbInSet64, kbSet32, kbSet64 } from "../inset";
 import {
 	KB_INDIC_SYLLABIC_CLASS_COUNT,
@@ -16,7 +16,7 @@ import {
 	KB_SYLLABIC_POSITION_RA_TO_BECOME_REPH,
 	KB_SYLLABIC_POSITION_SYLLABLE_BASE,
 } from "../shapeTables";
-import { NO_GLYPH, CONSONANT_CLASSES } from "./classes";
+import { CONSONANT_CLASSES } from "./classes";
 import { KbSyllable } from "./syllable";
 
 const HALANT_OR_VEDIC_CLASSES: uint32 = kbSet32([
@@ -59,7 +59,7 @@ export function positionBase(this ref syllable: KbSyllable, g: KbGlyph[]): void 
 	}
 	g[syllable.base].syllabicPosition = KB_SYLLABIC_POSITION_SYLLABLE_BASE;
 
-	if (syllable.lastConsonant == NO_GLYPH) {
+	if (syllable.lastConsonant == KB_NO_GLYPH) {
 		syllable.lastConsonant = syllable.base;
 	}
 }
@@ -175,7 +175,7 @@ function attachNext(this ref range: KbAttachRange, g: KbGlyph[]): void {
 
 export function attachToTheRight(this syllable: KbSyllable, g: KbGlyph[]): void {
 	const afterLastConsonant =
-		syllable.lastConsonant != NO_GLYPH
+		syllable.lastConsonant != KB_NO_GLYPH
 			? g[syllable.lastConsonant].next
 			: syllable.onePastLast;
 	let preBase = attachRangeFrom(

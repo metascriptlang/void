@@ -5,11 +5,12 @@ import { kbCodepointToGlyphId } from "./font";
 import {
 	KB_FREE_GLYPH_SENTINEL,
 	KB_GLYPH_SENTINEL,
+	KB_NO_GLYPH,
 	KbGlyph,
-	KbGlyphStorage,
 	kbCodepointToGlyph,
 	kbInsertGlyphAfter,
 	kbInsertGlyphBefore,
+	kbSetGlyphPreserveLinksAndUserId,
 	kbZeroGlyph,
 } from "./glyph";
 import { KbScratch, kbFreeGlyph, kbNextGlyphUid } from "./scratch";
@@ -66,29 +67,11 @@ import {
 } from "./unicode";
 import { KB_PARENT_DELTAS } from "./unicodeTables";
 
-const NO_GLYPH: int32 = -1;
 const REMAPPED_CCC_33: int32 = 27;
 
 struct KbParent {
 	codepoint: uint32;
 	codepoint1: uint32;
-}
-
-// kbts__SetGlyphPreserveLinksAndUserId: the new glyph keeps the old links and user id, and nothing else.
-export function kbSetGlyphPreserveLinksAndUserId(
-	storage: KbGlyphStorage,
-	dest: int32,
-	source: KbGlyph,
-): void {
-	const prev = storage.glyphs[dest].prev;
-	const next = storage.glyphs[dest].next;
-	const userId = storage.glyphs[dest].userIdOrCodepointIndex;
-
-	storage.glyphs[dest] = source;
-
-	storage.glyphs[dest].prev = prev;
-	storage.glyphs[dest].next = next;
-	storage.glyphs[dest].userIdOrCodepointIndex = userId;
 }
 
 function kbLoadParents(glyph: KbGlyph): KbParent[] {
@@ -201,12 +184,12 @@ function recompose(s: KbScratch, config: KbShapeConfig): void {
 	const storage = s.storage;
 	const font = config.font;
 
-	let lastBase: int32 = NO_GLYPH;
+	let lastBase: int32 = KB_NO_GLYPH;
 	let lastBaseParents: KbParent[] = [];
 	let parentsPending = false;
 	let preSlashDecimalDigitCount: int64 = 0;
-	let preSlashGlyph: int32 = NO_GLYPH;
-	let digitGlyph: int32 = NO_GLYPH;
+	let preSlashGlyph: int32 = KB_NO_GLYPH;
+	let digitGlyph: int32 = KB_NO_GLYPH;
 	let decimalDigitCount: int64 = 0;
 	let inFraction = false;
 
@@ -476,14 +459,14 @@ function isAboveBaseThaiLaoMark(codepoint: uint32): boolean {
 
 function decomposeSaraAms(s: KbScratch, config: KbShapeConfig): void {
 	const storage = s.storage;
-	let aboveBaseGlyph: int32 = NO_GLYPH;
+	let aboveBaseGlyph: int32 = KB_NO_GLYPH;
 
 	let glyph = storage.glyphs[KB_GLYPH_SENTINEL].next;
 	while (glyph != KB_GLYPH_SENTINEL) {
 		const codepoint = storage.glyphs[glyph].codepoint;
 
 		if (codepoint == 0xE33 || codepoint == 0xEB3) {
-			if (aboveBaseGlyph == NO_GLYPH) {
+			if (aboveBaseGlyph == KB_NO_GLYPH) {
 				aboveBaseGlyph = glyph;
 			}
 
@@ -502,13 +485,13 @@ function decomposeSaraAms(s: KbScratch, config: KbShapeConfig): void {
 			kbSetGlyphPreserveLinksAndUserId(storage, glyph, config.saraAa);
 			storage.glyphs[glyph].configPlusOne = glyphConfig;
 
-			aboveBaseGlyph = NO_GLYPH;
+			aboveBaseGlyph = KB_NO_GLYPH;
 		} else if (isAboveBaseThaiLaoMark(codepoint)) {
-			if (aboveBaseGlyph == NO_GLYPH) {
+			if (aboveBaseGlyph == KB_NO_GLYPH) {
 				aboveBaseGlyph = glyph;
 			}
 		} else {
-			aboveBaseGlyph = NO_GLYPH;
+			aboveBaseGlyph = KB_NO_GLYPH;
 		}
 		glyph = storage.glyphs[glyph].next;
 	}
@@ -767,7 +750,7 @@ export function kbFlagJoiningLetters(s: KbScratch): void {
 			(8 * (KB_JOINING_FEATURE_MED2 as uint64)));
 
 	// The C starts from a zeroed glyph that is not in the list: it never matches and takes no writes.
-	let previous: int32 = NO_GLYPH;
+	let previous: int32 = KB_NO_GLYPH;
 
 	let glyph = storage.glyphs[KB_GLYPH_SENTINEL].next;
 	while (glyph != KB_GLYPH_SENTINEL) {
@@ -775,7 +758,7 @@ export function kbFlagJoiningLetters(s: KbScratch): void {
 			storage.glyphs[glyph].joiningType != KB_UNICODE_JOINING_TYPE_TRANSPARENT
 		) {
 			const previousJoiningType =
-				previous == NO_GLYPH
+				previous == KB_NO_GLYPH
 					? 0
 					: storage.glyphs[previous].joiningType as int32;
 

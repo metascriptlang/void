@@ -5,8 +5,8 @@ import {
 	KB_GLYPH_SENTINEL,
 	KbGlyph,
 	kbIsDefaultIgnorable,
+	kbSetGlyphPreserveLinksAndUserId,
 } from "../glyph";
-import { kbSetGlyphPreserveLinksAndUserId } from "../normalize";
 import { KbScratch, kbFreeGlyph } from "../scratch";
 import { KB_DIRECTION_RTL } from "../shapeTables";
 

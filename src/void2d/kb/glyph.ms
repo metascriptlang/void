@@ -23,6 +23,8 @@ import {
 	KB_UNICODE_FLAG_NON_SPACING_MARK,
 } from "./shapeTables";
 
+export const KB_NO_GLYPH: int32 = -1;
+
 export const KB_GLYPH_CLASS_BASE: int32 = 1;
 export const KB_GLYPH_CLASS_LIGATURE: int32 = 2;
 export const KB_GLYPH_CLASS_MARK: int32 = 3;
@@ -339,4 +341,21 @@ export function kbClearActiveGlyphs(storage: KbGlyphStorage): void {
 		(glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
 		(glyphs[glyph].unicodeFlags & KB_UNICODE_FLAG_DEFAULT_IGNORABLE) != 0
 	);
+}
+
+// kbts__SetGlyphPreserveLinksAndUserId: the new glyph keeps the old links and user id, and nothing else.
+export function kbSetGlyphPreserveLinksAndUserId(
+	storage: KbGlyphStorage,
+	dest: int32,
+	source: KbGlyph,
+): void {
+	const prev = storage.glyphs[dest].prev;
+	const next = storage.glyphs[dest].next;
+	const userId = storage.glyphs[dest].userIdOrCodepointIndex;
+
+	storage.glyphs[dest] = source;
+
+	storage.glyphs[dest].prev = prev;
+	storage.glyphs[dest].next = next;
+	storage.glyphs[dest].userIdOrCodepointIndex = userId;
 }
