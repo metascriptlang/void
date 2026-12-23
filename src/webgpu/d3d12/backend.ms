@@ -204,8 +204,8 @@ let device: uint64 = 0;
 let adapter: uint64 = 0;
 let queue: uint64 = 0;
 let ring: FrameRing = closedFrames();
-let r: resources.Resources = resources.closedResources();
-let d: descriptor.Descriptors = descriptor.closedDescriptors();
+let natives: resources.Resources = resources.closedResources();
+let descriptors: descriptor.Descriptors = descriptor.closedDescriptors();
 let layouts: Vec<descriptor.PipelineLayout> = [descriptor.NO_LAYOUT];
 let encoding = false;
 let swapchainColor: uint32 = 0;
@@ -299,10 +299,10 @@ function openDevice(warp: boolean, debug: boolean): void {
 	const frames = openFrames(device, queue, FRAMES_IN_FLIGHT);
 	if (!frames.ok) { stopOnFrame("requestDevice", frames.error); }
 	ring = frames.value;
-	r = resources.openResources(device, FRAMES_IN_FLIGHT);
+	natives = resources.openResources(device, FRAMES_IN_FLIGHT);
 	const heaps = descriptor.openDescriptors(device);
 	if (!heaps.ok) { stopOnFrame("requestDevice", heaps.error); }
-	d = heaps.value;
+	descriptors = heaps.value;
 }
 
 function openSignatures(): void {
@@ -327,8 +327,8 @@ export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainColor = color;
 	swapchainDepth = depth;
 	const info = formatInfo(textureRecords.record(color).format, "NativeEnvironment.colorFormat");
-	put(r.textures, color, { native: 0, placement: COMMITTED, info: info, tracked: resources.NO_TRACKING, target: resources.NO_TARGET });
-	if (depth != 0) { put(r.textures, depth, resources.NO_TEXTURE); }
+	put(natives.textures, color, { native: 0, placement: COMMITTED, info: info, tracked: resources.NO_TRACKING, target: resources.NO_TARGET });
+	if (depth != 0) { put(natives.textures, depth, resources.NO_TEXTURE); }
 }
 
 export function removedReason(): int32 {
@@ -352,14 +352,14 @@ function surfaceAt(id: uint32, call: string): int32 {
 export function openSurface(window: uint64, composition: boolean, width: int32, height: int32, presentMode: int32): uint32 {
 	if (device == 0) { stop("openSurface before requestDevice opened the D3D12 device"); }
 	if (width <= 0 || height <= 0) { stopOnExtent("openSurface", width, height); }
-	const format = r.textures[slotOf(swapchainColor)].info.renderTarget;
+	const format = natives.textures[slotOf(swapchainColor)].info.renderTarget;
 	if (!surface.flipFormat(format)) {
 		const canvas: string = textureRecords.record(swapchainColor).format;
 		stop(`a flip swapchain cannot present the canvas format '${canvas}'`);
 	}
 	let tearing: int32 = 0;
 	if (presentMode == surface.PRESENT_MODE_IMMEDIATE) { commanded(dx12TearingSupported(adapter, tearing)); }
-	const made = surface.openSwapchain(r.tracker, adapter, queue, window, composition, width, height, format, surface.planPresent(presentMode, tearing != 0));
+	const made = surface.openSwapchain(natives.tracker, adapter, queue, window, composition, width, height, format, surface.planPresent(presentMode, tearing != 0));
 	if (!made.ok) { stopOnFrame("openSurface", made.error); }
 	surfaceCount += 1;
 	let chain = made.value;
@@ -381,24 +381,24 @@ export function surfaceHeight(id: uint32): int32 { return surfaces[surfaceAt(id,
 
 function unbindBackBuffer(): void {
 	const color = slotOf(swapchainColor);
-	r.textures[color].native = 0;
-	r.textures[color].tracked = resources.NO_TRACKING;
-	r.textures[color].target = resources.NO_TARGET;
+	natives.textures[color].native = 0;
+	natives.textures[color].tracked = resources.NO_TRACKING;
+	natives.textures[color].target = resources.NO_TARGET;
 }
 
 function targetBuffers(ref chain: surface.Swapchain): Result<void, NativeError> {
-	const info = r.textures[slotOf(swapchainColor)].info;
-	for (const buffer of chain.buffers) { chain.targets.push(try descriptor.makeAttachment(d, buffer, info, false)); }
+	const info = natives.textures[slotOf(swapchainColor)].info;
+	for (const buffer of chain.buffers) { chain.targets.push(try descriptor.makeAttachment(descriptors, buffer, info, false)); }
 	return Result.ok(null);
 }
 
 function untargetBuffers(ref chain: surface.Swapchain): void {
-	for (const target of chain.targets) { descriptor.freeAttachment(d, false, target); }
+	for (const target of chain.targets) { descriptor.freeAttachment(descriptors, false, target); }
 	chain.targets.length = 0;
 }
 
 function untarget(native: resources.TextureNative): void {
-	if (native.target != resources.NO_TARGET) { descriptor.freeAttachment(d, native.info.depth, native.target); }
+	if (native.target != resources.NO_TARGET) { descriptor.freeAttachment(descriptors, native.info.depth, native.target); }
 }
 
 @noinline function stopOnUnsubmitted(call: string, id: uint32): never {
@@ -407,7 +407,7 @@ function untarget(native: resources.TextureNative): void {
 
 function checkSubmitted(chain: surface.Swapchain, call: string): void {
 	for (const tracked of chain.tracked) {
-		if (!settledAt(r.tracker, tracked, STATE_PRESENT)) { stopOnUnsubmitted(call, chain.id); }
+		if (!settledAt(natives.tracker, tracked, STATE_PRESENT)) { stopOnUnsubmitted(call, chain.id); }
 	}
 }
 
@@ -419,7 +419,7 @@ export function fitSurface(id: uint32, width: int32, height: int32): void {
 	unbindBackBuffer();
 	idleSerial();
 	untargetBuffers(surfaces[at]);
-	ran("fitSurface", surface.resizeSwapchain(r.tracker, surfaces[at], width, height));
+	ran("fitSurface", surface.resizeSwapchain(natives.tracker, surfaces[at], width, height));
 	ran("fitSurface", targetBuffers(surfaces[at]));
 	ran("fitSurface", sizeCanvas(at, width, height, canvases[at].samples));
 }
@@ -445,7 +445,7 @@ export function closeSurface(id: uint32): void {
 	unbindBackBuffer();
 	releaseCanvas(at);
 	untargetBuffers(surfaces[at]);
-	surface.closeSwapchain(r.tracker, surfaces[at]);
+	surface.closeSwapchain(natives.tracker, surfaces[at]);
 	surfaces.splice(at, 1);
 	canvases.splice(at, 1);
 }
@@ -455,14 +455,14 @@ function releaseCanvas(at: int32): void {
 	untarget(canvas.depth);
 	untarget(canvas.msaa);
 	if (canvas.depth.native != 0) {
-		if (r.textures[slotOf(swapchainDepth)].native == canvas.depth.native) { put(r.textures, swapchainDepth, resources.NO_TEXTURE); }
+		if (natives.textures[slotOf(swapchainDepth)].native == canvas.depth.native) { put(natives.textures, swapchainDepth, resources.NO_TEXTURE); }
 		retire(ring, canvas.depth.native);
-		untrack(r.tracker, canvas.depth.tracked);
+		untrack(natives.tracker, canvas.depth.tracked);
 	}
 	if (canvas.msaa.native != 0) {
 		if (canvasMsaa.native == canvas.msaa.native) { canvasMsaa = resources.NO_TEXTURE; }
 		retire(ring, canvas.msaa.native);
-		untrack(r.tracker, canvas.msaa.tracked);
+		untrack(natives.tracker, canvas.msaa.tracked);
 	}
 	canvases[at] = NO_CANVAS;
 }
@@ -475,8 +475,8 @@ function sizeCanvas(at: int32, width: int32, height: int32, samples: int32): Res
 		record.width = width;
 		record.height = height;
 		record.sampleCount = samples;
-		canvases[at].depth = try resources.makeTexture(r, record);
-		canvases[at].depth.target = try descriptor.makeAttachment(d, canvases[at].depth.native, canvases[at].depth.info, samples > 1);
+		canvases[at].depth = try resources.makeTexture(natives, record);
+		canvases[at].depth.target = try descriptor.makeAttachment(descriptors, canvases[at].depth.native, canvases[at].depth.info, samples > 1);
 	}
 	if (samples > 1) {
 		let record: TextureRecord = textureRecords.record(swapchainColor);
@@ -484,8 +484,8 @@ function sizeCanvas(at: int32, width: int32, height: int32, samples: int32): Res
 		record.height = height;
 		record.sampleCount = samples;
 		record.usage = GPUTextureUsage.RENDER_ATTACHMENT as int32;
-		canvases[at].msaa = try resources.makeTexture(r, record);
-		canvases[at].msaa.target = try descriptor.makeAttachment(d, canvases[at].msaa.native, canvases[at].msaa.info, true);
+		canvases[at].msaa = try resources.makeTexture(natives, record);
+		canvases[at].msaa.target = try descriptor.makeAttachment(descriptors, canvases[at].msaa.native, canvases[at].msaa.info, true);
 	}
 	canvases[at].width = width;
 	canvases[at].height = height;
@@ -494,7 +494,7 @@ function sizeCanvas(at: int32, width: int32, height: int32, samples: int32): Res
 }
 
 function bindCanvas(at: int32): void {
-	if (swapchainDepth != 0) { put(r.textures, swapchainDepth, canvases[at].depth); }
+	if (swapchainDepth != 0) { put(natives.textures, swapchainDepth, canvases[at].depth); }
 	canvasMsaa = canvases[at].msaa;
 }
 
@@ -537,8 +537,8 @@ function closeStores(): void {
 	const closed = closeFrames(ring, device);
 	ring = closedFrames();
 	if (!closed.ok && !(removed && closed.error == NativeError.DeviceRemoved)) { stopOnFrame("destroy", closed.error); }
-	resources.closeResources(r);
-	descriptor.closeDescriptors(d);
+	resources.closeResources(natives);
+	descriptor.closeDescriptors(descriptors);
 }
 
 function releaseDevice(): void {
@@ -612,25 +612,25 @@ function drained(call: string): void {
 function noteRemoved(): void { removed = true; }
 
 function submitted(call: string): void {
-	if (swapchainColor != 0 && r.textures[slotOf(swapchainColor)].tracked != resources.NO_TRACKING) {
-		transition(r.tracker, r.textures[slotOf(swapchainColor)].tracked, STATE_PRESENT);
+	if (swapchainColor != 0 && natives.textures[slotOf(swapchainColor)].tracked != resources.NO_TRACKING) {
+		transition(natives.tracker, natives.textures[slotOf(swapchainColor)].tracked, STATE_PRESENT);
 	}
 	const before = ring.submitted;
-	const serial = submitFrame(ring, r.tracker);
+	const serial = submitFrame(ring, natives.tracker);
 	if (!serial.ok) {
 		if (serial.error != NativeError.DeviceRemoved || ring.submitted == before) { stopOnFrame(call, serial.error); }
 		noteRemoved();
 	}
-	resources.resetUploads(r, ring.slot());
-	descriptor.beginFrame(d, ring);
-	resources.reclaim(r, ring.completed);
+	resources.resetUploads(natives, ring.slot());
+	descriptor.beginFrame(descriptors, ring);
+	resources.reclaim(natives, ring.completed);
 	encoding = false;
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
 	opened("createBuffer");
-	ran("createBuffer", resources.createBuffer(r, ring, id, descriptor));
-	setLabel(r.buffers[slotOf(id)].native, descriptor.label);
+	ran("createBuffer", resources.createBuffer(natives, ring, id, descriptor));
+	setLabel(natives.buffers[slotOf(id)].native, descriptor.label);
 }
 
 function setLabel(object: uint64, label: string | null): void {
@@ -639,34 +639,34 @@ function setLabel(object: uint64, label: string | null): void {
 }
 
 export function destroyBuffer(buffer: GPUBuffer): void {
-	resources.destroyBuffer(r, ring, buffer.id);
+	resources.destroyBuffer(natives, ring, buffer.id);
 }
 
 export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
-	ran("writeBuffer", resources.writeBuffer(r, ring, buffer, offset, data));
-	if (renderPassOpen() && !r.rotating(buffer)) { invalidateBindings(); }
+	ran("writeBuffer", resources.writeBuffer(natives, ring, buffer, offset, data));
+	if (renderPassOpen() && !natives.rotating(buffer)) { invalidateBindings(); }
 }
 
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
 	opened("createTexture");
-	ran("createTexture", resources.createTexture(r, ring, texture));
+	ran("createTexture", resources.createTexture(natives, ring, texture));
 	const slot = slotOf(texture.id);
-	setLabel(r.textures[slot].native, descriptor.label);
+	setLabel(natives.textures[slot].native, descriptor.label);
 	if ((texture.usage & (GPUTextureUsage.RENDER_ATTACHMENT as int32)) != 0 && !texture.volume && texture.layers == 1 && texture.mipLevels == 1) {
 		ran("createTexture", attachTexture(slot, texture.sampleCount > 1));
 	}
 }
 
 function attachTexture(slot: int32, multisampled: boolean): Result<void, NativeError> {
-	r.textures[slot].target = try descriptor.makeAttachment(d, r.textures[slot].native, r.textures[slot].info, multisampled);
+	natives.textures[slot].target = try descriptor.makeAttachment(descriptors, natives.textures[slot].native, natives.textures[slot].info, multisampled);
 	return Result.ok(null);
 }
 
-export function nativeTexture(texture: GPUTexture): uint64 { return r.textures[slotOf(texture.id)].native; }
+export function nativeTexture(texture: GPUTexture): uint64 { return natives.textures[slotOf(texture.id)].native; }
 
 export function destroyTexture(texture: GPUTexture): void {
-	untarget(r.textures[slotOf(texture.id)]);
-	resources.destroyTexture(r, ring, texture.id);
+	untarget(natives.textures[slotOf(texture.id)]);
+	resources.destroyTexture(natives, ring, texture.id);
 }
 
 export function writeTexture<T>(
@@ -675,20 +675,20 @@ export function writeTexture<T>(
 	layout: GPUTexelCopyBufferLayout,
 	size: GPUExtent3D,
 ): void {
-	ran("writeTexture", resources.writeTexture(r, ring, destination, data, layout, size));
+	ran("writeTexture", resources.writeTexture(natives, ring, destination, data, layout, size));
 	if (renderPassOpen()) { invalidateBindings(); }
 }
 
 export function createView(view: ViewRecord, viewDescriptor: GPUTextureViewDescriptor): void {
 	opened("createView");
-	ran("createView", descriptor.createView(d, r, view));
+	ran("createView", descriptor.createView(descriptors, natives, view));
 }
 
 export function destroyView(view: GPUTextureView): void {
-	descriptor.destroyView(d, ring, view.id);
+	descriptor.destroyView(descriptors, ring, view.id);
 }
 
-export function viewDescriptor(view: GPUTextureView): uint64 { return d.viewHandle(view.id); }
+export function viewDescriptor(view: GPUTextureView): uint64 { return descriptors.viewHandle(view.id); }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.resolveView !== null) {
@@ -708,31 +708,31 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	drained("getCurrentTexture");
 	const index = surface.currentBuffer(chain);
 	const color = slotOf(swapchainColor);
-	const bound = r.textures[color].tracked;
+	const bound = natives.textures[color].tracked;
 	if (bound != resources.NO_TRACKING && bound != chain.tracked[index]) {
-		transition(r.tracker, bound, STATE_PRESENT);
-		if (!settledAt(r.tracker, bound, STATE_PRESENT)) {
+		transition(natives.tracker, bound, STATE_PRESENT);
+		if (!settledAt(natives.tracker, bound, STATE_PRESENT)) {
 			stop(`getCurrentTexture on surface ${id} while another surface's back buffer holds drawing that was not submitted`);
 		}
 	}
-	r.textures[color].native = chain.buffers[index];
-	r.textures[color].tracked = chain.tracked[index];
-	r.textures[color].target = chain.targets[index];
-	transition(r.tracker, chain.tracked[index], STATE_RENDER_TARGET);
+	natives.textures[color].native = chain.buffers[index];
+	natives.textures[color].tracked = chain.tracked[index];
+	natives.textures[color].target = chain.targets[index];
+	transition(natives.tracker, chain.tracked[index], STATE_RENDER_TARGET);
 	ran("getCurrentTexture", sizeCanvas(at, swapchain.width, swapchain.height, swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount));
 	bindCanvas(at);
 }
 
 export function createSampler(id: uint32, samplerDescriptor: GPUSamplerDescriptor): void {
 	opened("createSampler");
-	ran("createSampler", descriptor.createSampler(d, id, samplerDescriptor));
+	ran("createSampler", descriptor.createSampler(descriptors, id, samplerDescriptor));
 }
 
 export function destroySampler(sampler: GPUSampler): void {
-	descriptor.destroySampler(d, sampler.id);
+	descriptor.destroySampler(descriptors, sampler.id);
 }
 
-export function samplerDescriptor(sampler: GPUSampler): uint64 { return d.samplerHandle(sampler.id); }
+export function samplerDescriptor(sampler: GPUSampler): uint64 { return descriptors.samplerHandle(sampler.id); }
 
 export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescriptor): void {
 	pipeline.createShaderModule(shaders, id, descriptor);
@@ -765,7 +765,7 @@ export function destroyRenderPipeline(destroyed: GPURenderPipeline): void {
 
 export function adoptPipelineLayout(pipeline: uint32, bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean): void {
 	opened("createPipelineLayout");
-	const layout = descriptor.createPipelineLayout(d, bindings, compute);
+	const layout = descriptor.createPipelineLayout(descriptors, bindings, compute);
 	if (!layout.ok) { stopOnFrame("createPipelineLayout", layout.error); }
 	put(layouts, pipeline, layout.value);
 }
@@ -780,21 +780,21 @@ export function createBindGroup(id: uint32, groupDescriptor: GPUBindGroupDescrip
 	const pipeline = bindGroupRecords.record(id).pipeline;
 	const layout = layouts[slotOf(pipeline)];
 	if (layout.signature == 0) { stop(`createBindGroup: pipeline ${pipeline} has no d3d12 root signature`); }
-	ran("createBindGroup", descriptor.createGroup(d, r, id, layout.shader, groupDescriptor));
+	ran("createBindGroup", descriptor.createGroup(descriptors, natives, id, layout.shader, groupDescriptor));
 }
 
 export function destroyBindGroup(bindGroup: GPUBindGroup): void {
-	descriptor.destroyGroup(d, ring, bindGroup.id);
+	descriptor.destroyGroup(descriptors, ring, bindGroup.id);
 }
 
 export function applyBindings(pipeline: uint32): void {
-	ran("applyBindings", descriptor.applyBindings(d, r, ring, layouts[slotOf(pipeline)]));
+	ran("applyBindings", descriptor.applyBindings(descriptors, natives, ring, layouts[slotOf(pipeline)]));
 }
 
-export function descriptorStats(): descriptor.DescriptorStats { return d.stats(); }
+export function descriptorStats(): descriptor.DescriptorStats { return descriptors.stats(); }
 
-export function bufferHeapCount(): int32 { return r.memory.heapCount(HeapKind.Buffers); }
-export function textureHeapCount(): int32 { return r.memory.heapCount(HeapKind.Textures); }
+export function bufferHeapCount(): int32 { return natives.memory.heapCount(HeapKind.Buffers); }
+export function textureHeapCount(): int32 { return natives.memory.heapCount(HeapKind.Textures); }
 
 export function createCommandEncoder(): GPUCommandEncoder {
 	opened("createCommandEncoder");
@@ -829,12 +829,12 @@ export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPUR
 	let depth: uint64 = 0;
 	let stencil = false;
 	if (depthAttachment.view.id != 0) {
-		stencil = r.textures[textureRecords.slotIndex(viewRecords.record(depthAttachment.view.id).texture)].info.stencil;
+		stencil = natives.textures[textureRecords.slotIndex(viewRecords.record(depthAttachment.view.id).texture)].info.stencil;
 		checkStoreOp(depthAttachment.depthStoreOp, -1, "depthStoreOp");
 		if (stencil) { checkStoreOp(depthAttachment.stencilStoreOp, -1, "stencilStoreOp"); }
 		depth = attachmentTarget(depthAttachment.view.id, 0, true);
 	}
-	commanded(flushTransitions(r.tracker, ring.list));
+	commanded(flushTransitions(natives.tracker, ring.list));
 	commanded(dx12SetRenderTargets(ring.list, targets[0], targetCount as uint32, depth));
 	for (let i: int32 = 0; i < targetCount; i++) {
 		if (pass.colorViews[i] == 0 || !isClear(passDescriptor.colorAttachments[i].loadOp, i, "loadOp")) { continue; }
@@ -860,7 +860,7 @@ export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPUR
 }
 
 function invalidateBindings(): void {
-	d.bound.signature = 0;
+	descriptors.bound.signature = 0;
 	pass.vertexDirty = true;
 	pass.indexDirty = true;
 }
@@ -870,7 +870,7 @@ function invalidateBindings(): void {
 }
 
 function attachedNative(texture: uint32, slot: int32): resources.TextureNative {
-	const native = texture == swapchainColor && textureRecords.slots[slot].sampleCount > 1 ? canvasMsaa : r.textures[slot];
+	const native = texture == swapchainColor && textureRecords.slots[slot].sampleCount > 1 ? canvasMsaa : natives.textures[slot];
 	if (native.native == 0) { stopOnUnboundSwapchain(texture); }
 	return native;
 }
@@ -884,9 +884,9 @@ function attachmentTarget(view: uint32, depthSlice: int32, depthStencil: boolean
 	const layer = texture.volume ? depthSlice : record.baseLayer;
 	const multisampled = texture.sampleCount > 1 ? 1 : 0;
 	const range: SubresourceRange = { baseMip: record.baseMip, mips: 1, baseLayer: texture.volume ? 0 : record.baseLayer, layers: 1 };
-	transitionRange(r.tracker, native.tracked, depthStencil ? STATE_DEPTH_WRITE : STATE_RENDER_TARGET, range);
-	if (native.target != resources.NO_TARGET) { return d.attachmentHandle(depthStencil, native.target); }
-	const handle = depthStencil ? descriptor.depthStencilHandle(d, ring) : descriptor.renderTargetHandle(d, ring);
+	transitionRange(natives.tracker, native.tracked, depthStencil ? STATE_DEPTH_WRITE : STATE_RENDER_TARGET, range);
+	if (native.target != resources.NO_TARGET) { return descriptors.attachmentHandle(depthStencil, native.target); }
+	const handle = depthStencil ? descriptor.depthStencilHandle(descriptors, ring) : descriptor.renderTargetHandle(descriptors, ring);
 	if (!handle.ok) { stopOnFrame("beginRenderPass", handle.error); }
 	if (depthStencil) {
 		commanded(dx12DepthStencilView(device, native.native, native.info.depthStencil, dimension, multisampled, record.baseMip as uint32, layer as uint32, handle.value));
@@ -934,9 +934,9 @@ function resolveInto(
 	targetView: ViewRecord,
 	targetTexture: TextureRecord,
 ): void {
-	transitionRange(r.tracker, source.tracked, STATE_RESOLVE_SOURCE, resolveRange(sourceView));
-	transitionRange(r.tracker, target.tracked, STATE_RESOLVE_DEST, resolveRange(targetView));
-	commanded(flushTransitions(r.tracker, ring.list));
+	transitionRange(natives.tracker, source.tracked, STATE_RESOLVE_SOURCE, resolveRange(sourceView));
+	transitionRange(natives.tracker, target.tracked, STATE_RESOLVE_DEST, resolveRange(targetView));
+	commanded(flushTransitions(natives.tracker, ring.list));
 	commanded(dx12ResolveSubresource(
 		ring.list,
 		target.native,
@@ -954,7 +954,7 @@ export function endPass(): void {
 		const s = textureRecords.slotIndex(sourceView.texture);
 		const source = attachedNative(sourceView.texture, s);
 		if (sourceView.texture == swapchainColor && textureRecords.slots[s].sampleCount > 1) {
-			resolveInto(source, sourceView, textureRecords.slots[s], r.textures[s], sourceView, textureRecords.slots[s]);
+			resolveInto(source, sourceView, textureRecords.slots[s], natives.textures[s], sourceView, textureRecords.slots[s]);
 		}
 		if (pass.resolveViews[i] == 0) { continue; }
 		const targetView = viewRecords.record(pass.resolveViews[i]);
@@ -990,7 +990,7 @@ export function setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat, offset
 }
 
 export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
-	descriptor.setGroup(d, index, bindGroup.id, dynamicOffsets);
+	descriptor.setGroup(descriptors, index, bindGroup.id, dynamicOffsets);
 }
 
 export function setScissorRect(x: int32, y: int32, width: int32, height: int32): void {
@@ -1017,10 +1017,10 @@ export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int3
 
 function usedBuffer(id: uint32, state: uint32): BufferUse {
 	const b = bufferRecords.slotIndex(id);
-	resources.useBuffer(r, id, b, state);
-	r.buffers[b].lastUse = ring.recording();
-	const base = r.buffers[b].frameBase(ring);
-	return { native: r.buffers[b].native, address: r.buffers[b].address + base, base: base, size: bufferRecords.slots[b].size };
+	resources.useBuffer(natives, id, b, state);
+	natives.buffers[b].lastUse = ring.recording();
+	const base = natives.buffers[b].frameBase(ring);
+	return { native: natives.buffers[b].native, address: natives.buffers[b].address + base, base: base, size: bufferRecords.slots[b].size };
 }
 
 function prepareDraw(indexed: boolean): void {
@@ -1042,7 +1042,7 @@ function prepareDraw(indexed: boolean): void {
 		pass.indexDirty = false;
 	}
 	applyBindings(boundFacts.pipeline);
-	commanded(flushTransitions(r.tracker, ring.list));
+	commanded(flushTransitions(natives.tracker, ring.list));
 }
 
 @noinline function stopOnIndexFormat(format: string): never {
@@ -1072,23 +1072,23 @@ export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawC
 }
 
 export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, destination: GPUBuffer, destinationOffset: int64, size: int64): void {
-	ran("copyBufferToBuffer", resources.copyBufferToBuffer(r, ring, source, sourceOffset, destination, destinationOffset, size));
+	ran("copyBufferToBuffer", resources.copyBufferToBuffer(natives, ring, source, sourceOffset, destination, destinationOffset, size));
 }
 
 export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
-	ran("copyTextureToBuffer", resources.copyTextureToBuffer(r, ring, source, destination, size));
+	ran("copyTextureToBuffer", resources.copyTextureToBuffer(natives, ring, source, destination, size));
 }
 
 export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
-	ran("copyBufferToTexture", resources.copyBufferToTexture(r, ring, source, destination, size));
+	ran("copyBufferToTexture", resources.copyBufferToTexture(natives, ring, source, destination, size));
 }
 
 export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
-	ran("copyTextureToTexture", resources.copyTextureToTexture(r, ring, source, destination, size));
+	ran("copyTextureToTexture", resources.copyTextureToTexture(natives, ring, source, destination, size));
 }
 
 export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
-	const lastUse = r.lastUse(buffer);
+	const lastUse = natives.lastUse(buffer);
 	if (lastUse > ring.submitted) {
 		if (encoding) {
 			stop(`mapAsync: GPUBuffer ${buffer.id} has work that was not submitted while a command encoder records; submit the encoder first`);
@@ -1102,13 +1102,13 @@ export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: 
 }
 
 export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64): Vec<uint8> {
-	const read = resources.readMapped(r, buffer, offset, length);
+	const read = resources.readMapped(natives, buffer, offset, length);
 	if (!read.ok) { stopOnFrame("getMappedRange", read.error); }
 	return read.value;
 }
 
 export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
-	ran("writeMappedRange", resources.writeMapped(r, buffer, offset, data));
+	ran("writeMappedRange", resources.writeMapped(natives, buffer, offset, data));
 }
 
 export function createComputePipeline(id: uint32, descriptor: GPUComputePipelineDescriptor): void {
@@ -1121,7 +1121,7 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
 	openPass(descriptor.label != null, descriptor.timestampWrites);
-	d.bound.signature = 0;
+	descriptors.bound.signature = 0;
 	const label = descriptor.label;
 	if (label != null) { commanded(dx12Event(ring.list, EVENT_BEGIN, label)); }
 	return { id: 1 };
@@ -1132,28 +1132,28 @@ export function setComputePipeline(bound: GPUComputePipeline): void {
 }
 
 export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
-	descriptor.setGroup(d, index, bindGroup.id, dynamicOffsets);
+	descriptor.setGroup(descriptors, index, bindGroup.id, dynamicOffsets);
 }
 
 function prepareDispatch(): void {
-	d.bound.dirty[GPU_UNIFORM_GROUP] = true;
-	d.bound.dirty[GPU_RESOURCE_GROUP] = true;
+	descriptors.bound.dirty[GPU_UNIFORM_GROUP] = true;
+	descriptors.bound.dirty[GPU_RESOURCE_GROUP] = true;
 	applyBindings(boundFacts.pipeline);
-	commanded(flushTransitions(r.tracker, ring.list));
+	commanded(flushTransitions(natives.tracker, ring.list));
 }
 
 export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 	if (x == 0 || y == 0 || z == 0) { return; }
 	prepareDispatch();
 	commanded(dx12Dispatch(ring.list, x as uint32, y as uint32, z as uint32));
-	countDispatch(r.tracker);
+	countDispatch(natives.tracker);
 }
 
 export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): void {
 	const used = usedBuffer(buffer.id, STATE_INDIRECT_ARGUMENT);
 	prepareDispatch();
 	commanded(dx12ExecuteIndirect(ring.list, dispatchSignature, 1, used.native, used.base + (offset as uint64)));
-	countDispatch(r.tracker);
+	countDispatch(natives.tracker);
 }
 
 export function endComputePass(): void {
@@ -1251,7 +1251,7 @@ function writeTimestamp(querySet: uint32, queryIndex: int32): void {
 export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
 	const set = querySets[slotOf(querySet.id)];
 	const kind = set.timestamp ? QUERY_TIMESTAMP : QUERY_OCCLUSION;
-	ran("resolveQuerySet", resources.resolveQueries(r, ring, set.heap, kind, firstQuery, queryCount, destination, destinationOffset));
+	ran("resolveQuerySet", resources.resolveQueries(natives, ring, set.heap, kind, firstQuery, queryCount, destination, destinationOffset));
 }
 
 export function timestampPeriod(): float32 {
