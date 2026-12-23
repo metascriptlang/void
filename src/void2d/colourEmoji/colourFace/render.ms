@@ -50,6 +50,36 @@ function reset(this box: ColourBox): void {
 	box.ppem = 0;
 }
 
+function placeGlyph(
+	face: ColourFace,
+	bytes: uint8[],
+	glyph: int32,
+	sizePx: float32,
+	box: ColourBox,
+): int32 {
+	clearReason();
+	if (!(sizePx <= MAX_SIZE_PX)) {
+		return fail(
+			`a size of ${gText(sizePx as float64)} px is over ` +
+				`the ${gText(MAX_SIZE_PX as float64)} px limit`,
+		);
+	}
+	const choice = chooseStrike(face, bytes, glyph, sizePx);
+	if (choice.status != COLOUR_PRESENT) {
+		return choice.status;
+	}
+	boxOf(choice.bitmap, sizePx, box);
+	if ((box.width as int64) * (box.height as int64) > COLOUR_MAX_TEXELS) {
+		const status = fail(
+			`colour glyph ${glyph} is ${box.width}x${box.height} at ${fixed1(sizePx)} px, ` +
+				`over the ${COLOUR_MAX_TEXELS} texel limit`,
+		);
+		box.reset();
+		return status;
+	}
+	return COLOUR_PRESENT;
+}
+
 export function colourGlyphBox(
 	face: ColourFace,
 	bytes: uint8[],
@@ -61,40 +91,74 @@ export function colourGlyphBox(
 	if (glyph <= 0 || glyph >= 0x10000 || !(sizePx > 0.0)) {
 		return COLOUR_ABSENT;
 	}
-	clearReason();
-	let status = COLOUR_ABSENT;
-	let bitmap = new Bitmap();
-	if (!(sizePx <= MAX_SIZE_PX)) {
-		fail(
-			`a size of ${gText(sizePx as float64)} px is over the ${gText(MAX_SIZE_PX as float64)} px limit`,
-		);
-		status = COLOUR_REFUSED;
-	} else {
-		const choice = chooseStrike(face, bytes, glyph, sizePx);
-		status = choice.status;
-		bitmap = choice.bitmap;
+	const status = placeGlyph(face, bytes, glyph, sizePx, box);
+	if (status == COLOUR_PRESENT || status == COLOUR_ABSENT) {
+		return status;
 	}
-	if (status == COLOUR_PRESENT) {
-		boxOf(bitmap, sizePx, box);
-		if ((box.width as int64) * (box.height as int64) > COLOUR_MAX_TEXELS) {
-			fail(
-				`colour glyph ${glyph} is ${box.width}x${box.height} at ${fixed1(sizePx)} px, over the ${COLOUR_MAX_TEXELS} texel limit`,
-			);
-			box.reset();
-			status = COLOUR_REFUSED;
-		}
+	if (colourFaceReason() != "" && !reportedBefore(face, glyph)) {
+		console.error(`void2d: colour glyph ${glyph} refused: ${colourFaceReason()}`);
 	}
-	if (status != COLOUR_PRESENT && status != COLOUR_ABSENT) {
-		if (colourFaceReason() != "" && !reportedBefore(face, glyph)) {
-			console.error(`void2d: colour glyph ${glyph} refused: ${colourFaceReason()}`);
-		}
-		return COLOUR_REFUSED;
-	}
-	return status;
+	return COLOUR_REFUSED;
+}
+
+struct Picture {
+	texels: uint32[];
+	width: int32;
+	height: int32;
 }
 
 function premultiplied(c: uint32, a: uint32): uint32 {
 	return (c * a + 127) / 255;
+}
+
+function premultipliedTexels(
+	pixels: Readonly<Span<uint8>>,
+	count: int32,
+): uint32[] {
+	const texels: uint32[] = new Array<uint32>(count);
+	for (let i: int32 = 0; i < count; i++) {
+		const a: uint32 = pixels[4 * i + 3] as uint32;
+		texels[i] =
+			premultiplied(pixels[4 * i] as uint32, a) |
+			(premultiplied(pixels[4 * i + 1] as uint32, a) << 8) |
+			(premultiplied(pixels[4 * i + 2] as uint32, a) << 16) |
+			(a << 24);
+	}
+	return texels;
+}
+
+function decodeBitmap(
+	bytes: uint8[],
+	glyph: int32,
+	bitmap: Bitmap,
+): Result<Picture, int32> {
+	const from = bitmap.pngAt as int32;
+	const decoded = decodePng(
+		bytes[from .. (from + (bitmap.pngLength as int32))],
+		4,
+		MAX_SIDE,
+	);
+	if (!decoded.ok) {
+		console.error(
+			`void2d: colour glyph ${glyph}: the PNG does not decode: ${pngReason(decoded.error)}`,
+		);
+		return Result.err(
+			decoded.error == "outofmem" ? COLOUR_NO_MEMORY : COLOUR_REFUSED,
+		);
+	}
+	const width = decoded.value.width;
+	const height = decoded.value.height;
+	if (width != bitmap.width || height != bitmap.height) {
+		console.error(
+			`void2d: colour glyph ${glyph}: the PNG does not decode: the decoded size changed`,
+		);
+		return Result.err(COLOUR_REFUSED);
+	}
+	return Result.ok({
+		texels: premultipliedTexels(decoded.value.pixels, width * height),
+		width,
+		height,
+	});
 }
 
 export function colourGlyphRender(
@@ -108,13 +172,14 @@ export function colourGlyphRender(
 	height: int32,
 ): int32 {
 	const box = new ColourBox();
-	let status = colourGlyphBox(face, bytes, glyph, sizePx, box);
+	const status = colourGlyphBox(face, bytes, glyph, sizePx, box);
 	if (status != COLOUR_PRESENT) {
 		return status;
 	}
 	if (box.width != width || box.height != height || strideTexels < width) {
 		console.error(
-			`void2d: colour tile ${width}x${height} does not match the glyph's ${box.width}x${box.height} box`,
+			`void2d: colour tile ${width}x${height} does not match ` +
+				`the glyph's ${box.width}x${box.height} box`,
 		);
 		return COLOUR_REFUSED;
 	}
@@ -122,41 +187,17 @@ export function colourGlyphRender(
 	if (choice.status != COLOUR_PRESENT) {
 		return COLOUR_REFUSED;
 	}
-	const bitmap = choice.bitmap;
-	const from = bitmap.pngAt as int32;
-	const decoded = decodePng(
-		bytes[from .. (from + (bitmap.pngLength as int32))],
-		4,
-		MAX_SIDE,
-	);
-	if (
-		!decoded.ok ||
-		decoded.value.width != bitmap.width ||
-		decoded.value.height != bitmap.height
-	) {
-		console.error(
-			`void2d: colour glyph ${glyph}: the PNG does not decode: ${decoded.ok ? "the decoded size changed" : pngReason(decoded.error)}`,
-		);
-		return !decoded.ok && decoded.error == "outofmem"
-			? COLOUR_NO_MEMORY
-			: COLOUR_REFUSED;
+	const decoded = decodeBitmap(bytes, glyph, choice.bitmap);
+	if (!decoded.ok) {
+		return decoded.error;
 	}
-	const w = decoded.value.width;
-	const h = decoded.value.height;
-	const pixels = decoded.value.pixels;
-	const source: uint32[] = new Array<uint32>(w * h);
-	for (let i: int32 = 0; i < w * h; i++) {
-		const a: uint32 = pixels[4 * i + 3] as uint32;
-		source[i] =
-			premultiplied(pixels[4 * i] as uint32, a) |
-			(premultiplied(pixels[4 * i + 1] as uint32, a) << 8) |
-			(premultiplied(pixels[4 * i + 2] as uint32, a) << 16) |
-			(a << 24);
-	}
+	const source = decoded.value;
+	const w = source.width;
+	const h = source.height;
 	if (width > w || height > h) {
-		enlarge(source, w, h, dst, strideTexels, width, height);
+		enlarge(source.texels, w, h, dst, strideTexels, width, height);
 	} else {
-		areaAverage(source, w, h, dst, strideTexels, width, height);
+		areaAverage(source.texels, w, h, dst, strideTexels, width, height);
 	}
 	return COLOUR_PRESENT;
 }

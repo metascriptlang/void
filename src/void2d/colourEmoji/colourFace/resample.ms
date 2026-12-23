@@ -1,3 +1,19 @@
+function averaged(
+	r: int64,
+	g: int64,
+	b: int64,
+	a: int64,
+	total: int64,
+): uint32 {
+	const half = total / 2;
+	return (
+		(((r + half) / total) as uint32) |
+		((((g + half) / total) as uint32) << 8) |
+		((((b + half) / total) as uint32) << 16) |
+		((((a + half) / total) as uint32) << 24)
+	);
+}
+
 export function areaAverage(
 	src: uint32[],
 	sw: int32,
@@ -40,12 +56,7 @@ export function areaAverage(
 					s3 += weight * (((texel >> 24) & 255) as int64);
 				}
 			}
-			const half = total / 2;
-			const r = ((s0 + half) / total) as uint32;
-			const g = ((s1 + half) / total) as uint32;
-			const b = ((s2 + half) / total) as uint32;
-			const a = ((s3 + half) / total) as uint32;
-			dst[oy * stride + ox] = r | (g << 8) | (b << 16) | (a << 24);
+			dst[oy * stride + ox] = averaged(s0, s1, s2, s3, total);
 		}
 	}
 }
@@ -59,8 +70,8 @@ struct EnlargeTaps {
 	total: int32[];
 }
 
-// swash's Mitchell filter (0.2.10 scale/bitmap/mod.rs:394), whose negative lobes are folded up: a premultiplied
-// colour never passes its alpha and an edge never rings.
+// swash's Mitchell filter (0.2.10 scale/bitmap/mod.rs:394), whose negative lobes are folded up: a
+// premultiplied colour never passes its alpha and an edge never rings.
 function mitchell(distance: float64): float64 {
 	const x = Math.abs(distance);
 	const weight = x < 1.0
@@ -71,7 +82,9 @@ function mitchell(distance: float64): float64 {
 
 function enlargeTaps(from: int32, to: int32): EnlargeTaps {
 	const taps: EnlargeTaps = {
-		first: new Array<int32>(to), weight: new Array<int32>(to * ENLARGE_TAPS), total: new Array<int32>(to),
+		first: new Array<int32>(to),
+		weight: new Array<int32>(to * ENLARGE_TAPS),
+		total: new Array<int32>(to),
 	};
 	for (let o: int32 = 0; o < to; o++) {
 		const centre = (((2 * o + 1) as float64) * (from as float64)) / ((2 * to) as float64) - 0.5;
@@ -79,7 +92,9 @@ function enlargeTaps(from: int32, to: int32): EnlargeTaps {
 		for (let t: int32 = 0; t < ENLARGE_TAPS; t++) {
 			const at: int32 = taps.first[o] + t;
 			if (at < 0 || at >= from) { continue; }
-			const weight = Math.floor(mitchell((at as float64) - centre) * ENLARGE_UNIT + 0.5) as int32;
+			const weight = Math.floor(
+				mitchell((at as float64) - centre) * ENLARGE_UNIT + 0.5,
+			) as int32;
 			taps.weight[o * ENLARGE_TAPS + t] = weight;
 			taps.total[o] += weight;
 		}
@@ -129,12 +144,7 @@ export function enlarge(
 				s3 += weight * (rows[from + 3] as int64);
 			}
 			const total: int64 = (down.total[oy] as int64) * (across.total[ox] as int64);
-			const half = total / 2;
-			const r = ((s0 + half) / total) as uint32;
-			const g = ((s1 + half) / total) as uint32;
-			const b = ((s2 + half) / total) as uint32;
-			const a = ((s3 + half) / total) as uint32;
-			dst[oy * stride + ox] = r | (g << 8) | (b << 16) | (a << 24);
+			dst[oy * stride + ox] = averaged(s0, s1, s2, s3, total);
 		}
 	}
 }
