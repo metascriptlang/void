@@ -1,6 +1,8 @@
 import { fakeTexture } from "../../src/test/helpers";
 import { add } from "../../src/void2d/scene";
-import { Scene2D, NodeRef, TileCell, NO_SLOT } from "../../src/void2d/node";
+import { fillGradientRectStops } from "../../src/void2d/graphics";
+import { GradientSpace } from "../../src/void2d/gradient";
+import { Scene2D, NodeRef, TileCell, NO_SLOT, clear } from "../../src/void2d/node";
 import { paint, isDirty, tick } from "../../src/void2d/scene";
 import { refreshScopes } from "../../src/void2d/render";
 import { sync, draw, syncOrder, drawOrder } from "../../src/void2d/render";
@@ -252,7 +254,7 @@ function check(s: Scene2D, what: string, path: string): boolean {
 			return false;
 		}
 	}
-	if (!taken.equals(path)) {
+	if (!path.equals("") && !taken.equals(path)) {
 		console.log(`${what}: took the ${taken} path, expected the ${path} path`);
 		return false;
 	}
@@ -307,6 +309,40 @@ function corpus(): Corpus {
 	return {
 		s: s, card: card, label: label, group: group, editor: editor, mask: mask, other: other,
 	};
+}
+
+function gradientShape(n: NodeRef, last: Color): NodeRef {
+	return n.clear().fillGradientRectStops(0.0, 0.0, 16.0, 8.0, rgba(1.0, 0.0, 0.0, 1.0),
+		rgba(0.0, 1.0, 0.0, 1.0), last, 0.35, 0.0, GradientSpace.Srgb);
+}
+
+test "shapes sharing one gradient's run record what a full frame records as one of them changes" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const blue: Color = rgba(0.0, 0.0, 1.0, 1.0);
+	const shapes: NodeRef[] = [];
+	for (let k: int32 = 0; k < 4; k++) {
+		shapes.push(gradientShape(s.graphics().at((k as float32) * 20.0, 10.0), blue));
+		s.add(shapes[k]);
+	}
+	frame(s);
+	assert commandCount() == 1;
+	shapes[1].setX(25.0);
+	assert check(s, "a move inside a shared run", "patch");
+	assert commandCount() == 1;
+	gradientShape(shapes[2], rgba(1.0, 1.0, 1.0, 1.0));
+	assert check(s, "a gradient of its own", "");
+	assert commandCount() == 3;
+	shapes[3].setX(70.0);
+	assert check(s, "a move after it", "");
+	shapes[0].setVisible(false);
+	assert check(s, "the run's first shape hidden", "");
+	shapes[0].setVisible(true).setColorAdd(rgba(0.2, 0.0, 0.0, 0.0));
+	assert check(s, "a colour added to the first", "");
+	shapes[0].setColorAdd(rgba(0.0, 0.0, 0.0, 0.0));
+	gradientShape(shapes[2], blue);
+	assert check(s, "the shared gradient back", "");
+	fullFrame(s);
+	assert commandCount() == 1;
 }
 
 test "a retained frame records what a full frame records, write by write" {

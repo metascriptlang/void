@@ -1301,6 +1301,24 @@ test "T1 a Graphics with antialias off draws its body and nothing else" {
 	assert vertexCount() == 6;
 }
 
+function gradientBars(last: Color): NodeRef {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const bars: NodeRef = s.add(s.group());
+	for (let k: int32 = 0; k < 3; k++) {
+		bars.addChild(s.graphics().at((k as float32) * 20.0, 0.0).fillGradientRectStops(
+			0.0, 0.0, 16.0, 8.0, rgba(1.0, 0.0, 0.0, 1.0), rgba(0.0, 1.0, 0.0, 1.0),
+			k == 2 ? last : rgba(0.0, 0.0, 1.0, 1.0), 0.35, 0.0, GradientSpace.Srgb));
+	}
+	return bars;
+}
+
+test "shapes under one gradient draw as one command, and another gradient starts its own" {
+	record(gradientBars(rgba(0.0, 0.0, 1.0, 1.0)), 128.0, 64.0, 1.0);
+	assert drawCommandCount() == 1 && effectCount() == 1;
+	record(gradientBars(rgba(1.0, 1.0, 1.0, 1.0)), 128.0, 64.0, 1.0);
+	assert drawCommandCount() == 2 && effectCount() == 2;
+}
+
 test "T1 snapshot: gradients and patterns keep draw order and effect records" {
 	assert snapshot("gradients", record(gradientScene(), 128.0, 64.0, 1.0));
 }

@@ -1,6 +1,6 @@
 import { fakeTexture } from "../../src/test/helpers";
 import { DrawKind, NodeRef, Scene2D } from "../../src/void2d/node";
-import { fillRect } from "../../src/void2d/graphics";
+import { fillGradientRect, fillRect } from "../../src/void2d/graphics";
 import { add, paint, tick } from "../../src/void2d/scene";
 import { frameEnd } from "../../src/void2d/draw";
 import { BorderWidths, BoxStyle, CornerRadii, castShadow } from "../../src/void2d/boxStyle";
@@ -78,7 +78,9 @@ function made(s: Scene2D, a: int32): NodeRef {
 		case 1: return s.label(TEXTS[a % (TEXTS.length as int32)], 8.0, WHITE);
 		case 2: return s.mask(size * 2.0, size);
 		case 3: return s.sprite(tile(fakeTexture(11 + ((a / 8 % 2) as uint32)), size, size));
-		case 4: return s.graphics().fillRect(0.0, 0.0, size, 4.0, colourOf(a));
+		case 4: return a % 16 == 4
+			? s.graphics().fillRect(0.0, 0.0, size, 4.0, colourOf(a))
+			: s.graphics().fillGradientRect(0.0, 0.0, size, 4.0, WHITE, colourOf(a / 16 % 2), 0.0);
 		case 5: return s.tileGroup().setTiles([tileCell(0.0, 0.0, 11), tileCell(8.0, 0.0, 12)]);
 		default: return s.rect(size, size, colourOf(a));
 	}
@@ -167,7 +169,12 @@ function apply(w: World, e: Edit): void {
 		case EditKind.Redraw:
 			if (kind == DrawKind.Graphics) {
 				if (e.a % 3 == 0) { n.clear(); }
-				n.fillRect((e.a % 20) as float32, (e.b % 20) as float32, 6.0, 3.0, colourOf(e.b));
+				if (e.a % 2 == 0) {
+					n.fillRect((e.a % 20) as float32, (e.b % 20) as float32, 6.0, 3.0, colourOf(e.b));
+				} else {
+					n.fillGradientRect((e.a % 20) as float32, (e.b % 20) as float32, 6.0, 3.0, WHITE,
+						colourOf(e.b % 2), 0.0);
+				}
 			}
 			break;
 		case EditKind.Retile:

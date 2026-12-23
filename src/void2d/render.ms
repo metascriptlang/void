@@ -1420,7 +1420,10 @@ function emitNode(
 ): void {
 	const blend: BlendMode = s.paints[i].blend;
 	const payload: int32 = s.payloads[i];
-	setEffect(s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey);
+	// A shape of operations sets an effect for each; one here would part it from an equal gradient before it.
+	const ownEffects: boolean = s.kinds[i] === DrawKind.Graphics &&
+		s.meshes[payload].picture == null && (s.meshes[payload].records.length as int32) > 0;
+	if (!ownEffects) { setEffect(s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey); }
 	const shader: int32 = s.shaderOf(i);
 	const blockAt: int32 = s.shaderBlockAt(i);
 	const block = s.shaderBlocks[blockAt..blockAt + shaderBlockFloats(shader)];
