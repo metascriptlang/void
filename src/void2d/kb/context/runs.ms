@@ -1,14 +1,14 @@
 import { kbBreakEnd } from "../break";
 import { KbShapeConfig } from "../config";
+import { kbShapeDirect } from "../engine";
 import {
+	KB_GLYPH_SENTINEL,
 	KbGlyph,
 	KbGlyphStorage,
-	KB_GLYPH_SENTINEL,
 	kbClearActiveGlyphs,
 	kbPushGlyph,
 	kbZeroGlyph,
 } from "../glyph";
-import { kbShapeDirect } from "../engine";
 import { kbPlaceShapeScratch } from "../scratch";
 import { kbNormalizeVariationVector } from "../shapeConfig";
 import {
@@ -20,29 +20,28 @@ import {
 	KB_SHAPER_ARABIC,
 	KB_SHAPER_HEBREW,
 } from "../shapeTables";
-import {
-	FLAG_MANUAL_SEGMENTATION,
-	KbGlyphIterator,
-	KbRun,
-	KbShapeContext,
-	zeroInput,
-	ensureInput,
-} from "./state";
+import { findOrCreateGlyphConfig, findOrCreateShapeConfig, runFontEntry } from "./runConfigs";
 import { updateBreaks } from "./segmentation";
-import { runFontEntry, findOrCreateShapeConfig, findOrCreateGlyphConfig } from "./runConfigs";
+import {
+	KbContextFlag,
+	KbContextFont,
+	KbGlyphIterator,
+	KbInputCodepoint,
+	KbRun,
+	KbRunAttributes,
+	KbShapeContext,
+	ensureInput,
+	noRunAttributes,
+	zeroInput,
+} from "./state";
 
 function beginParagraph(ctx: KbShapeContext): void {
-	let fontPlusOne: int32 = 0;
+	ctx.run = noRunAttributes();
 	if (ctx.fonts.length > 0) {
-		fontPlusOne =
-			(ctx.flags & FLAG_MANUAL_SEGMENTATION) == 0
-				? (ctx.fonts.length as int32)
-				: 1;
+		ctx.run.fontPlusOne = ctx.flags.has(KbContextFlag.ManualSegmentation)
+			? 1
+			: (ctx.fonts.length as int32);
 	}
-	ctx.runFont = fontPlusOne;
-	ctx.runScript = 0;
-	ctx.runParagraphDirection = 0;
-	ctx.runDirection = 0;
 }
 
 export function kbShapeEnd(ctx: KbShapeContext): void {
@@ -62,19 +61,50 @@ function pushRunGlyph(
 	index: int32,
 ): void {
 	const item = ctx.input[index];
-	const glyphConfig = findOrCreateGlyphConfig(
-		ctx,
-		config,
-		item.overrides,
-		item.overrideCount,
+	const glyphConfig =
+		item.overrideCount > 0
+			? findOrCreateGlyphConfig(ctx, config, ctx.hoisted[item.overrides])
+			: 0;
+	const font = runFontEntry(ctx, fontPlusOne).font;
+	kbPushGlyph(ctx.storage, font, item.codepoint, glyphConfig, index);
+}
+
+function differsFrom(
+	this run: Readonly<KbRunAttributes>,
+	item: Readonly<KbInputCodepoint>,
+): boolean {
+	return (
+		(item.fontPlusOne != 0 && item.fontPlusOne != run.fontPlusOne) ||
+		(item.script != 0 && item.script != run.script) ||
+		(item.direction != 0 && item.direction != run.direction) ||
+		(item.paragraphDirection != 0 && item.paragraphDirection != run.paragraphDirection)
 	);
-	kbPushGlyph(
-		ctx.storage,
-		runFontEntry(ctx, fontPlusOne).font,
-		item.codepoint,
-		glyphConfig,
-		index,
-	);
+}
+
+function adoptFrom(this ref run: KbRunAttributes, item: Readonly<KbInputCodepoint>): void {
+	if (item.fontPlusOne != 0) {
+		run.fontPlusOne = item.fontPlusOne;
+	}
+	if (item.script != 0) {
+		run.script = item.script;
+	}
+	if (item.direction != 0) {
+		run.direction = item.direction;
+	}
+	if (item.paragraphDirection != 0) {
+		run.paragraphDirection = item.paragraphDirection;
+	}
+}
+
+function normalizedVector(entry: KbContextFont): int32[] {
+	const known = entry.normalized;
+	if (known != null) {
+		return known;
+	}
+	const fresh = new Array<int32>(entry.variationVector.length);
+	kbNormalizeVariationVector(entry.font, entry.variationVector, fresh);
+	entry.normalized = fresh;
+	return fresh;
 }
 
 function shapeGlyphs(
@@ -87,160 +117,102 @@ function shapeGlyphs(
 	kbShapeDirect(kbPlaceShapeScratch(config, storage), m, direction, normalized);
 }
 
+function newRun(
+	ctx: KbShapeContext,
+	attributes: Readonly<KbRunAttributes>,
+	flags: uint32,
+	config: KbShapeConfig | null,
+): KbRun {
+	const run = new KbRun(
+		runFontEntry(ctx, attributes.fontPlusOne).font,
+		new KbGlyphIterator(ctx.storage),
+	);
+	run.script = attributes.script;
+	run.paragraphDirection = attributes.paragraphDirection;
+	run.direction = attributes.direction;
+	run.flags = flags;
+	run.config = config;
+	return run;
+}
+
+function closingLineBreak(ctx: KbShapeContext): KbRun | null {
+	ctx.doneShapingRuns = true;
+	ensureInput(ctx, ctx.inputCount);
+	const flags = ctx.input[ctx.inputCount].breakFlags;
+	return (flags & KB_BREAK_FLAG_LINE_HARD) != 0 ? newRun(ctx, ctx.run, flags, null) : null;
+}
+
 // kbts_ShapeRun: the next run of the text given since kbShapeBegin, shaped, or null when every run
 // has been returned. Its glyphs stay valid until the next call.
 export function kbShapeRun(ctx: KbShapeContext): KbRun | null {
 	if (ctx.doneShapingRuns) {
 		return null;
 	}
-	let runFont = ctx.runFont;
-	let runScript = ctx.runScript;
-	let runParagraphDirection = ctx.runParagraphDirection;
-	let runDirection = ctx.runDirection;
-	const language = ctx.language;
-	let config: KbShapeConfig | null = null;
-	let flags: uint32 = 0;
-	let result = false;
-
 	kbClearActiveGlyphs(ctx.storage);
 
-	let initialized = true;
+	let initialized = ctx.runStarted;
 	if (!ctx.runStarted) {
 		ctx.runStarted = ctx.inputCount > 0;
 		ctx.runNext = 0;
 		ctx.runEnd = ctx.inputCount;
-		initialized = false;
+	}
+	if (!ctx.runStarted || ctx.runNext >= ctx.runEnd) {
+		return closingLineBreak(ctx);
 	}
 
-	if (ctx.runStarted && ctx.runNext < ctx.runEnd) {
-		while (ctx.runNext < ctx.runEnd) {
-			const index = ctx.runNext;
-			ctx.runNext += 1;
-
-			if (
-				(ctx.input[index].breakFlags & KB_BREAK_FLAG_DIRECTION) != 0 &&
-				ctx.input[index].direction == 0
-			) {
-				ctx.input[index].direction = runParagraphDirection;
-			}
-
-			const first = !result;
-			result = true;
-
-			const item = ctx.input[index];
-			const newLine =
-				!first &&
-				(item.breakFlags & (KB_BREAK_FLAG_LINE_HARD | KB_BREAK_FLAG_MANUAL)) !=
-					0;
-
-			if (first) {
-				flags = item.breakFlags;
-				if ((item.breakFlags & KB_BREAK_FLAG_LINE_HARD) != 0) {
-					beginParagraph(ctx);
-					runFont = ctx.runFont;
-					runScript = 0;
-					runDirection = 0;
-					initialized = false;
-				}
-			}
-
-			if (
-				(item.fontPlusOne != 0 && item.fontPlusOne != runFont) ||
-				(item.script != 0 && item.script != runScript) ||
-				(item.direction != 0 && item.direction != runDirection) ||
-				(item.paragraphDirection != 0 &&
-					item.paragraphDirection != runParagraphDirection) ||
-				newLine
-			) {
-				if (item.fontPlusOne != 0) {
-					ctx.runFont = item.fontPlusOne;
-				}
-				if (item.script != 0) {
-					ctx.runScript = item.script;
-				}
-				if (item.direction != 0) {
-					ctx.runDirection = item.direction;
-				}
-				if (item.paragraphDirection != 0) {
-					ctx.runParagraphDirection = item.paragraphDirection;
-				}
-
-				if (initialized || newLine) {
-					ctx.runNext -= 1;
-					break;
-				}
-				runFont = ctx.runFont;
-				runScript = ctx.runScript;
-				runDirection = ctx.runDirection;
-				runParagraphDirection = ctx.runParagraphDirection;
-				const created = findOrCreateShapeConfig(
-					ctx,
-					runFont,
-					runScript,
-					language,
-				);
-				config = created;
-				pushRunGlyph(ctx, runFont, created, index);
-				initialized = true;
-			} else {
-				const existing =
-					config ?? findOrCreateShapeConfig(ctx, runFont, runScript, language);
-				config = existing;
-				pushRunGlyph(ctx, runFont, existing, index);
-			}
+	const firstIndex = ctx.runNext;
+	const flags = ctx.input[firstIndex].breakFlags;
+	let run = ctx.run;
+	let config: KbShapeConfig | null = null;
+	while (ctx.runNext < ctx.runEnd) {
+		const index = ctx.runNext;
+		if (
+			(ctx.input[index].breakFlags & KB_BREAK_FLAG_DIRECTION) != 0 &&
+			ctx.input[index].direction == 0
+		) {
+			ctx.input[index].direction = run.paragraphDirection;
 		}
 
-		if (result) {
-			const runConfig = config;
-			if (runConfig == null) {
-				throw new Error("kb shape context: a run broke before its first glyph");
-			}
-			if (runDirection == 0) {
-				runDirection = KB_DIRECTION_LTR;
-				if (
-					runConfig.shaper == KB_SHAPER_ARABIC ||
-					runConfig.shaper == KB_SHAPER_HEBREW
-				) {
-					runDirection = KB_DIRECTION_RTL;
-				}
-			}
-			const entry = runFontEntry(ctx, runFont);
-			let normalized = entry.normalized;
-			if (normalized == null) {
-				const fresh: int32[] = [];
-				for (let i: int32 = 0; i <
-				(entry.variationVector.length as int32); i++) {
-					fresh.push(0);
-				}
-				kbNormalizeVariationVector(entry.font, entry.variationVector, fresh);
-				entry.normalized = fresh;
-				normalized = fresh;
-			}
-			const m: Span<uint8> = entry.font.blob[0 .. entry.font.blob.length];
-			shapeGlyphs(m, runConfig, ctx.storage, runDirection, normalized);
+		const item = ctx.input[index];
+		if (index == firstIndex && (flags & KB_BREAK_FLAG_LINE_HARD) != 0) {
+			const paragraphDirection = run.paragraphDirection;
+			beginParagraph(ctx);
+			run = ctx.run;
+			run.paragraphDirection = paragraphDirection;
+			initialized = false;
 		}
-	} else {
-		ensureInput(ctx, ctx.inputCount);
-		if ((ctx.input[ctx.inputCount].breakFlags & KB_BREAK_FLAG_LINE_HARD) != 0) {
-			flags = ctx.input[ctx.inputCount].breakFlags;
-			result = true;
+
+		const newLine =
+			index != firstIndex &&
+			(item.breakFlags & (KB_BREAK_FLAG_LINE_HARD | KB_BREAK_FLAG_MANUAL)) != 0;
+		if (newLine || run.differsFrom(item)) {
+			ctx.run.adoptFrom(item);
+			if (initialized || newLine) {
+				break;
+			}
+			run = ctx.run;
+			config = findOrCreateShapeConfig(ctx, run);
+			initialized = true;
 		}
-		ctx.doneShapingRuns = true;
+
+		const runConfig = config ?? findOrCreateShapeConfig(ctx, run);
+		config = runConfig;
+		pushRunGlyph(ctx, run.fontPlusOne, runConfig, index);
+		ctx.runNext += 1;
 	}
 
-	if (!result) {
-		return null;
+	if (config == null) {
+		throw new Error("kb shape context: a run broke before its first glyph");
 	}
-	const run = new KbRun(
-		runFontEntry(ctx, runFont).font,
-		new KbGlyphIterator(ctx.storage),
-	);
-	run.script = runScript;
-	run.paragraphDirection = runParagraphDirection;
-	run.direction = runDirection;
-	run.flags = flags;
-	run.config = config;
-	return run;
+	if (run.direction == 0) {
+		const rightToLeft =
+			config.shaper == KB_SHAPER_ARABIC || config.shaper == KB_SHAPER_HEBREW;
+		run.direction = rightToLeft ? KB_DIRECTION_RTL : KB_DIRECTION_LTR;
+	}
+	const entry = runFontEntry(ctx, run.fontPlusOne);
+	const normalized = normalizedVector(entry);
+	shapeGlyphs(entry.font.blob, config, ctx.storage, run.direction, normalized);
+	return newRun(ctx, run, flags, config);
 }
 
 export function kbGlyphIteratorNext(

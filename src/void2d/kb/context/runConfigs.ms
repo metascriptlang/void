@@ -1,12 +1,17 @@
 import { KbFeatureOverride, KbShapeConfig } from "../config";
 import { kbPlaceGlyphConfig, kbPlaceShapeConfig } from "../shapeConfig";
-import { KbContextFont, KbExistingShapeConfig, KbShapeContext } from "./state";
+import {
+	KbContextFont,
+	KbExistingShapeConfig,
+	KbRunAttributes,
+	KbShapeContext,
+} from "./state";
 
 function sameVector(a: float32[], b: float32[]): boolean {
 	if (a.length != b.length) {
 		return false;
 	}
-	for (let i: int32 = 0; i < (a.length as int32); i++) {
+	for (let i: int32 = 0; i < a.length; i++) {
 		if (a[i] != b[i]) {
 			return false;
 		}
@@ -16,25 +21,21 @@ function sameVector(a: float32[], b: float32[]): boolean {
 
 export function runFontEntry(ctx: KbShapeContext, fontPlusOne: int32): KbContextFont {
 	if (fontPlusOne == 0) {
-		throw new Error(
-			"kb shape context: a run has no font; push one before shaping",
-		);
+		throw new Error("kb shape context: a run has no font; push one before shaping");
 	}
 	return ctx.fonts[fontPlusOne - 1];
 }
 
 export function findOrCreateShapeConfig(
 	ctx: KbShapeContext,
-	fontPlusOne: int32,
-	script: uint32,
-	language: uint32,
+	run: Readonly<KbRunAttributes>,
 ): KbShapeConfig {
-	const entry = runFontEntry(ctx, fontPlusOne);
+	const entry = runFontEntry(ctx, run.fontPlusOne);
 	for (const existing of ctx.shapeConfigs) {
 		if (
 			existing.serial == entry.serial &&
-			existing.script == script &&
-			existing.language == language &&
+			existing.script == run.script &&
+			existing.language == ctx.language &&
 			sameVector(existing.vector, entry.variationVector)
 		) {
 			return existing.config;
@@ -42,8 +43,8 @@ export function findOrCreateShapeConfig(
 	}
 	const config = kbPlaceShapeConfig(
 		entry.font,
-		script,
-		language,
+		run.script,
+		ctx.language,
 		entry.variationVector,
 		entry.serial as int64,
 	);
@@ -51,49 +52,39 @@ export function findOrCreateShapeConfig(
 		new KbExistingShapeConfig(
 			entry.serial,
 			entry.variationVector,
-			script,
-			language,
+			run.script,
+			ctx.language,
 			config,
 		),
 	);
 	return config;
 }
 
+function sameOverrides(a: KbFeatureOverride[], b: KbFeatureOverride[]): boolean {
+	if (a.length != b.length) {
+		return false;
+	}
+	for (let i: int32 = 0; i < a.length; i++) {
+		if (a[i].tag != b[i].tag || a[i].value != b[i].value) {
+			return false;
+		}
+	}
+	return true;
+}
+
 export function findOrCreateGlyphConfig(
 	ctx: KbShapeContext,
 	config: KbShapeConfig,
-	overrides: int32,
-	count: int32,
+	overrides: KbFeatureOverride[],
 ): int32 {
-	if (count <= 0) {
-		return 0;
-	}
-	const list = ctx.hoisted[overrides];
 	const uid = config.uid[0] ^ config.uid[1] ^ config.uid[2] ^ config.uid[3];
 	for (const existing of ctx.glyphConfigs) {
-		if (existing.uid != uid || (existing.overrides.length as int32) != count) {
-			continue;
-		}
-		let same = true;
-		for (let i: int32 = 0; i < count; i++) {
-			if (
-				existing.overrides[i].tag != list[i].tag ||
-				existing.overrides[i].value != list[i].value
-			) {
-				same = false;
-				break;
-			}
-		}
-		if (same) {
+		if (existing.uid == uid && sameOverrides(existing.overrides, overrides)) {
 			return existing.configPlusOne;
 		}
 	}
-	const used: KbFeatureOverride[] = [];
-	for (let i: int32 = 0; i < count; i++) {
-		used.push(list[i]);
-	}
-	ctx.storage.configs.push(kbPlaceGlyphConfig(config, used));
+	ctx.storage.configs.push(kbPlaceGlyphConfig(config, overrides));
 	const configPlusOne = ctx.storage.configs.length as int32;
-	ctx.glyphConfigs.push({ uid, overrides: used, configPlusOne });
+	ctx.glyphConfigs.push({ uid, overrides, configPlusOne });
 	return configPlusOne;
 }

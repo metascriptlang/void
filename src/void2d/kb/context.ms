@@ -1,19 +1,17 @@
 import { kbBreakBegin, KB_JAPANESE_LINE_BREAK_STYLE_NORMAL, kbBreakAddCodepoint } from "./break";
-import { KbFeatureOverride } from "./config";
+import { KbVariationAxisInfo } from "./config";
 import { KbFont } from "./font";
 import { kbClearActiveGlyphs } from "./glyph";
 import { kbGetVariationAxisInfo, kbGetVariationInfo } from "./shapeConfig";
 import { KB_BREAK_FLAG_LINE, KB_BREAK_FLAG_MANUAL } from "./shapeTables";
 import {
 	MAX_SIMULTANEOUS_FEATURES,
-	FLAG_MANUAL_SEGMENTATION,
-	FLAG_START_OF_MANUAL_RUN,
-	FLAG_USE_MANUAL_BREAK_INFO,
-	FLAG_FEATURE_OVERRIDES_DIRTY,
+	KbContextFlag,
 	KbContextFont,
 	KbShapeContext,
-	zeroInput,
 	ensureInput,
+	noRunAttributes,
+	zeroInput,
 } from "./context/state";
 import { updateBreaks } from "./context/segmentation";
 export { KbGlyphIterator, KbRun, KbShapeContext } from "./context/state";
@@ -41,30 +39,25 @@ export class KbShapeCodepoint {
 	paragraphDirection: uint32 = 0;
 }
 
+function axisValue(axis: Readonly<KbVariationAxisInfo>, variations: KbVariation[]): float32 {
+	for (const variation of variations) {
+		if (variation.tag == axis.tag) {
+			return variation.value;
+		}
+	}
+	return axis.defaultValue;
+}
+
 export function kbShapePushFont(
 	ctx: KbShapeContext,
 	font: KbFont,
 	variations: KbVariation[],
 ): void {
-	let serial = ctx.fonts.length as int32;
-	for (const existing of ctx.fonts) {
-		if (existing.font === font) {
-			serial = existing.serial;
-			break;
-		}
-	}
-	const entry = new KbContextFont(font, serial);
+	const same = ctx.fonts.find((existing) => existing.font === font);
+	const entry = new KbContextFont(font, same?.serial ?? (ctx.fonts.length as int32));
 	const axisCount = kbGetVariationInfo(font).axisCount;
 	for (let axisIndex: int32 = 0; axisIndex < axisCount; axisIndex++) {
-		const axis = kbGetVariationAxisInfo(font, axisIndex);
-		let value = axis.defaultValue;
-		for (const variation of variations) {
-			if (variation.tag == axis.tag) {
-				value = variation.value;
-				break;
-			}
-		}
-		entry.variationVector.push(value);
+		entry.variationVector.push(axisValue(kbGetVariationAxisInfo(font, axisIndex), variations));
 	}
 	ctx.fonts.push(entry);
 }
@@ -82,15 +75,13 @@ export function kbShapeBegin(
 	ctx.breakStartIndex = 0;
 	ctx.currentFeatureOverrides = -1;
 	ctx.currentFeatureOverrideCount = 0;
-	ctx.flags |= FLAG_FEATURE_OVERRIDES_DIRTY;
+	ctx.flags |= KbContextFlag.FeatureOverridesDirty;
 	ctx.paragraphDirection = paragraphDirection;
 	ctx.language = language;
 	ctx.inputCount = 0;
 	ctx.lastGraphemeBreak = -1;
 	ctx.lastLineBreakIndex = 0;
-	ctx.runFont = 0;
-	ctx.runScript = 0;
-	ctx.runDirection = 0;
+	ctx.run = noRunAttributes();
 	ctx.breakState = kbBreakBegin(
 		paragraphDirection,
 		KB_JAPANESE_LINE_BREAK_STYLE_NORMAL,
@@ -101,26 +92,19 @@ export function kbShapeBegin(
 // The hoisted list copies the first UniqueCount pushed overrides, not the deduplicated ones, as the
 // C does.
 function hoistFeatureOverrides(ctx: KbShapeContext): void {
-	const scratchCount = ctx.scratchFeatureOverrides.length as int32;
-	let newCount = scratchCount;
-	if (scratchCount > 0) {
-		const uniqueTags: uint32[] = [];
-		for (let i = scratchCount; i > 0; i--) {
-			const tag = ctx.scratchFeatureOverrides[i - 1].tag;
-			if (uniqueTags.indexOf(tag) < 0) {
-				uniqueTags.push(tag);
-			}
+	const pushed = ctx.scratchFeatureOverrides;
+	const uniqueTags: uint32[] = [];
+	for (const feature of pushed) {
+		if (!uniqueTags.includes(feature.tag)) {
+			uniqueTags.push(feature.tag);
 		}
-		const hoisted: KbFeatureOverride[] = [];
-		for (let i: int32 = 0; i < (uniqueTags.length as int32); i++) {
-			hoisted.push(ctx.scratchFeatureOverrides[i]);
-		}
-		ctx.currentFeatureOverrides = ctx.hoisted.length as int32;
-		ctx.hoisted.push(hoisted);
-		newCount = uniqueTags.length as int32;
 	}
-	ctx.currentFeatureOverrideCount = newCount;
-	ctx.flags &= ~FLAG_FEATURE_OVERRIDES_DIRTY;
+	if (pushed.length > 0) {
+		ctx.currentFeatureOverrides = ctx.hoisted.length as int32;
+		ctx.hoisted.push(pushed.slice(0, uniqueTags.length));
+	}
+	ctx.currentFeatureOverrideCount = uniqueTags.length as int32;
+	ctx.flags = ctx.flags.excl(KbContextFlag.FeatureOverridesDirty);
 }
 
 export function kbShapeCodepointWithUserId(
@@ -128,7 +112,7 @@ export function kbShapeCodepointWithUserId(
 	codepoint: int32,
 	userId: int32,
 ): void {
-	if ((ctx.flags & FLAG_FEATURE_OVERRIDES_DIRTY) != 0) {
+	if (ctx.flags.has(KbContextFlag.FeatureOverridesDirty)) {
 		hoistFeatureOverrides(ctx);
 	}
 
@@ -141,13 +125,13 @@ export function kbShapeCodepointWithUserId(
 	if (flatIndex != 0 && flatIndex == ctx.lastLineBreakIndex) {
 		entry.breakFlags |= KB_BREAK_FLAG_LINE;
 	}
-	if ((ctx.flags & FLAG_START_OF_MANUAL_RUN) != 0) {
+	if (ctx.flags.has(KbContextFlag.StartOfManualRun)) {
 		entry.breakFlags |= KB_BREAK_FLAG_MANUAL;
-		if ((ctx.flags & FLAG_USE_MANUAL_BREAK_INFO) != 0) {
+		if (ctx.flags.has(KbContextFlag.UseManualBreakInfo)) {
 			entry.direction = ctx.manualRunDirection;
 			entry.script = ctx.manualRunScript;
 		}
-		ctx.flags &= ~FLAG_START_OF_MANUAL_RUN;
+		ctx.flags = ctx.flags.excl(KbContextFlag.StartOfManualRun);
 	}
 	ensureInput(ctx, flatIndex);
 	ctx.input[flatIndex] = entry;
@@ -156,7 +140,7 @@ export function kbShapeCodepointWithUserId(
 	}
 	ctx.inputCount += 1;
 
-	if ((ctx.flags & FLAG_MANUAL_SEGMENTATION) == 0) {
+	if (!ctx.flags.has(KbContextFlag.ManualSegmentation)) {
 		ctx.breakState.kbBreakAddCodepoint(codepoint, 1, false);
 		updateBreaks(ctx);
 	}
@@ -167,11 +151,9 @@ export function kbShapePushFeature(
 	tag: uint32,
 	value: int32,
 ): void {
-	if (
-		(ctx.scratchFeatureOverrides.length as int32) < MAX_SIMULTANEOUS_FEATURES
-	) {
+	if (ctx.scratchFeatureOverrides.length < MAX_SIMULTANEOUS_FEATURES) {
 		ctx.scratchFeatureOverrides.push({ tag, value });
-		ctx.flags |= FLAG_FEATURE_OVERRIDES_DIRTY;
+		ctx.flags |= KbContextFlag.FeatureOverridesDirty;
 	}
 }
 
@@ -179,7 +161,7 @@ export function kbShapePopFeature(ctx: KbShapeContext, tag: uint32): boolean {
 	for (let i = (ctx.scratchFeatureOverrides.length as int32) - 1; i >= 0; i--) {
 		if (ctx.scratchFeatureOverrides[i].tag == tag) {
 			ctx.scratchFeatureOverrides.splice(i, 1);
-			ctx.flags |= FLAG_FEATURE_OVERRIDES_DIRTY;
+			ctx.flags |= KbContextFlag.FeatureOverridesDirty;
 			return true;
 		}
 	}

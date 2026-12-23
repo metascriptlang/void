@@ -5,10 +5,12 @@ import { KbGlyphStorage, KB_GLYPH_SENTINEL } from "../glyph";
 
 export const MAX_SIMULTANEOUS_FEATURES: int32 = 32;
 
-export const FLAG_MANUAL_SEGMENTATION: uint32 = 1;
-export const FLAG_START_OF_MANUAL_RUN: uint32 = 2;
-export const FLAG_USE_MANUAL_BREAK_INFO: uint32 = 4;
-export const FLAG_FEATURE_OVERRIDES_DIRTY: uint32 = 8;
+export enum KbContextFlag {
+	ManualSegmentation,
+	StartOfManualRun,
+	UseManualBreakInfo,
+	FeatureOverridesDirty,
+}
 
 export struct KbInputCodepoint {
 	fontPlusOne: int32;
@@ -62,6 +64,17 @@ struct KbExistingGlyphConfig {
 	configPlusOne: int32;
 }
 
+export struct KbRunAttributes {
+	fontPlusOne: int32;
+	script: uint32;
+	direction: uint32;
+	paragraphDirection: uint32;
+}
+
+export function noRunAttributes(): KbRunAttributes {
+	return { fontPlusOne: 0, script: 0, direction: 0, paragraphDirection: 0 };
+}
+
 export class KbGlyphIterator {
 	storage: KbGlyphStorage;
 	current: int32;
@@ -99,7 +112,7 @@ export class KbShapeContext {
 	lastLineBreakIndex: int32 = 0;
 	breakStartIndex: int32 = 0;
 	storage: KbGlyphStorage = new KbGlyphStorage();
-	flags: uint32 = 0;
+	flags: BitSet<KbContextFlag> = 0 as BitSet<KbContextFlag>;
 	manualRunDirection: uint32 = 0;
 	manualRunScript: uint32 = 0;
 	hoisted: KbFeatureOverride[][] = [];
@@ -107,10 +120,7 @@ export class KbShapeContext {
 	currentFeatureOverrideCount: int32 = 0;
 	paragraphDirection: uint32 = 0;
 	language: uint32 = 0;
-	runFont: int32 = 0;
-	runScript: uint32 = 0;
-	runParagraphDirection: uint32 = 0;
-	runDirection: uint32 = 0;
+	run: KbRunAttributes = noRunAttributes();
 	runStarted: boolean = false;
 	runNext: int32 = 0;
 	runEnd: int32 = 0;

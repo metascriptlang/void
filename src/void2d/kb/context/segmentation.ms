@@ -15,9 +15,7 @@ import {
 } from "../shapeTables";
 import { kbCombiningClass } from "../unicode";
 import {
-	FLAG_MANUAL_SEGMENTATION,
-	FLAG_START_OF_MANUAL_RUN,
-	FLAG_USE_MANUAL_BREAK_INFO,
+	KbContextFlag,
 	KbInputCodepoint,
 	KbShapeContext,
 	ensureInput,
@@ -45,8 +43,44 @@ function fontCovers(
 	return !(currentBaseError || error);
 }
 
+function coveringFontPlusOne(ctx: KbShapeContext, position: int32): int32 {
+	for (let index = (ctx.fonts.length as int32) - 1; index >= 0; index--) {
+		if (fontCovers(ctx.fonts[index].font, ctx.input, ctx.lastGraphemeBreakIndex, position)) {
+			return index + 1;
+		}
+	}
+	return 0;
+}
+
+function applyBreak(ctx: KbShapeContext, found: KbBreak): void {
+	const position = found.position + ctx.breakStartIndex;
+	ensureInput(ctx, position);
+
+	if ((found.flags & KB_BREAK_FLAG_LINE_HARD) != 0) {
+		ctx.lastLineBreakIndex = position;
+	}
+	if ((found.flags & KB_BREAK_FLAG_GRAPHEME) != 0) {
+		if (ctx.lastGraphemeBreak >= 0) {
+			ctx.input[ctx.lastGraphemeBreak].fontPlusOne = coveringFontPlusOne(ctx, position);
+		}
+		ctx.lastGraphemeBreak = position;
+		ctx.lastGraphemeBreakIndex = position;
+	}
+
+	ctx.input[position].breakFlags |= found.flags;
+	if ((found.flags & KB_BREAK_FLAG_SCRIPT) != 0) {
+		ctx.input[position].script = found.script;
+	}
+	if ((found.flags & KB_BREAK_FLAG_DIRECTION) != 0) {
+		ctx.input[position].direction = found.direction;
+	}
+	if ((found.flags & KB_BREAK_FLAG_PARAGRAPH_DIRECTION) != 0) {
+		ctx.input[position].paragraphDirection = found.paragraphDirection;
+	}
+}
+
 export function updateBreaks(ctx: KbShapeContext): void {
-	if ((ctx.flags & FLAG_MANUAL_SEGMENTATION) != 0) {
+	if (ctx.flags.has(KbContextFlag.ManualSegmentation)) {
 		return;
 	}
 	let found: KbBreak = {
@@ -57,46 +91,7 @@ export function updateBreaks(ctx: KbShapeContext): void {
 		script: 0,
 	};
 	while (ctx.breakState.kbBreakNext(out found)) {
-		const position = found.position + ctx.breakStartIndex;
-		ensureInput(ctx, position);
-
-		if ((found.flags & KB_BREAK_FLAG_LINE_HARD) != 0) {
-			ctx.lastLineBreakIndex = position;
-		}
-
-		if ((found.flags & KB_BREAK_FLAG_GRAPHEME) != 0) {
-			let coveringFontPlusOne: int32 = 0;
-			for (let fontIndex = (ctx.fonts.length as int32) - 1; fontIndex >=
-			0; fontIndex--) {
-				if (
-					fontCovers(
-						ctx.fonts[fontIndex].font,
-						ctx.input,
-						ctx.lastGraphemeBreakIndex,
-						position,
-					)
-				) {
-					coveringFontPlusOne = fontIndex + 1;
-					break;
-				}
-			}
-			if (ctx.lastGraphemeBreak >= 0) {
-				ctx.input[ctx.lastGraphemeBreak].fontPlusOne = coveringFontPlusOne;
-			}
-			ctx.lastGraphemeBreak = position;
-			ctx.lastGraphemeBreakIndex = position;
-		}
-
-		ctx.input[position].breakFlags |= found.flags;
-		if ((found.flags & KB_BREAK_FLAG_SCRIPT) != 0) {
-			ctx.input[position].script = found.script;
-		}
-		if ((found.flags & KB_BREAK_FLAG_DIRECTION) != 0) {
-			ctx.input[position].direction = found.direction;
-		}
-		if ((found.flags & KB_BREAK_FLAG_PARAGRAPH_DIRECTION) != 0) {
-			ctx.input[position].paragraphDirection = found.paragraphDirection;
-		}
+		applyBreak(ctx, found);
 	}
 }
 
@@ -105,7 +100,7 @@ export function kbShapeBeginManualRuns(ctx: KbShapeContext): void {
 		ctx.breakState.kbBreakEnd();
 		updateBreaks(ctx);
 	}
-	ctx.flags |= FLAG_MANUAL_SEGMENTATION;
+	ctx.flags |= KbContextFlag.ManualSegmentation;
 }
 
 export function kbShapeNextManualRun(
@@ -113,16 +108,17 @@ export function kbShapeNextManualRun(
 	direction: uint32,
 	script: uint32,
 ): void {
-	if ((ctx.flags & FLAG_MANUAL_SEGMENTATION) != 0) {
-		ctx.flags |= FLAG_START_OF_MANUAL_RUN | FLAG_USE_MANUAL_BREAK_INFO;
+	if (ctx.flags.has(KbContextFlag.ManualSegmentation)) {
+		ctx.flags |= KbContextFlag.StartOfManualRun;
+		ctx.flags |= KbContextFlag.UseManualBreakInfo;
 		ctx.manualRunDirection = direction;
 		ctx.manualRunScript = script;
 	}
 }
 
 export function kbShapeEndManualRuns(ctx: KbShapeContext): void {
-	if ((ctx.flags & FLAG_MANUAL_SEGMENTATION) != 0) {
-		ctx.flags &= ~FLAG_MANUAL_SEGMENTATION;
+	if (ctx.flags.has(KbContextFlag.ManualSegmentation)) {
+		ctx.flags = ctx.flags.excl(KbContextFlag.ManualSegmentation);
 		if (ctx.inputCount > 0) {
 			ctx.breakState = kbBreakBegin(
 				ctx.paragraphDirection,
@@ -136,6 +132,6 @@ export function kbShapeEndManualRuns(ctx: KbShapeContext): void {
 
 export function kbShapeManualBreak(ctx: KbShapeContext): void {
 	kbShapeBeginManualRuns(ctx);
-	ctx.flags |= FLAG_START_OF_MANUAL_RUN;
+	ctx.flags |= KbContextFlag.StartOfManualRun;
 	kbShapeEndManualRuns(ctx);
 }
