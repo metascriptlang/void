@@ -111,8 +111,8 @@ export struct ProgramKey {
 	emissive: boolean;
 	normalMap: boolean;
 	skinned: boolean;
-	// The skin's joints are read from one storage buffer at the instance's joint offset, in place of
-	// the per-draw palette block.
+	// The skin's joints are read from one storage buffer at the instance's joint offset, in place
+	// of the per-draw palette block.
 	jointStorage: boolean;
 	normalMrt: boolean;
 	// Lights the surface with Heaps' direct BRDF (pbrDirect in shader3d.ms) from the material's
@@ -154,7 +154,8 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		shadowPcf5: false, noRecordMaps: false, pointLightsOnly: false,
 		uvTransform: false, backTexture: false,
 		dissolve: false, emissive: false,
-		normalMap: false, skinned: false, jointStorage: false, normalMrt: false, pbr: false, pbrMaps: false,
+		normalMap: false, skinned: false, jointStorage: false, normalMrt: false,
+		pbr: false, pbrMaps: false,
 		occlusionUvB: false, parallax: false, colorTransform: false, cubeMap: false,
 		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
 	};
@@ -346,7 +347,8 @@ export function describe(this key: ProgramKey): string {
 	const dissolve: string = key.dissolve ? " dissolve" : "";
 	const emissive: string = key.emissive ? " emissive" : "";
 	const normalMap: string = key.normalMap ? " normal-map" : "";
-	const skin: string = (key.skinned ? " skinned" : "") + (key.jointStorage ? " joint-storage" : "");
+	const skin: string =
+		(key.skinned ? " skinned" : "") + (key.jointStorage ? " joint-storage" : "");
 	const normalMrt: string = key.normalMrt ? " normal-MRT" : "";
 	const pbr: string = (key.pbr ? " pbr" : "") + (key.pbrMaps ? " pbr-maps" : "") +
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");

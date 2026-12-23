@@ -42,7 +42,9 @@ function registerPrograms(): int32 {
 		layouts.push(layoutBase + PROGRAM_LAYOUTS[i]);
 	}
 	when (webgpu || webgl2) {
-		return doorRegisterReflectedPrograms(gpu3dShaderModule, gpu3dShaderModuleReflection, layouts);
+		return doorRegisterReflectedPrograms(
+			gpu3dShaderModule, gpu3dShaderModuleReflection, layouts,
+		);
 	} else {
 		return doorRegisterPrograms(gpu3dShaderModule, layouts);
 	}

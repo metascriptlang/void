@@ -73,8 +73,8 @@ export const EMISSIVE_LENGTH: int32 = 4;
 // metalness, roughness and occlusion, all in 0..1, at PBR_VALUES = MATERIAL_UNIFORM_LENGTH for
 // every pbr key, then the UV transform laid out as MOVING_UV_*, which every pbr key reads as
 // Bevy's StandardMaterial reads its uv_transform, then a parallax key's step count at
-// PBR_PARALLAX_STEPS, then the specular response at PBR_SPECULAR. It is part of the key's own block, so
-// emissiveBase starts after it: an emitting key adds the emissive vec4 at emissiveBase
+// PBR_PARALLAX_STEPS, then the specular response at PBR_SPECULAR. It is part of the key's own
+// block, so emissiveBase starts after it: an emitting key adds the emissive vec4 at emissiveBase
 // (pbrEmissiveMaterialParams).
 // Heaps' defaults (PbrMaterial props): 0, 1 and 1; a block is zero-filled,
 // so material.ms pbrDefaults writes them, because roughness 0 has no valid BRDF.
