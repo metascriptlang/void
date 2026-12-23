@@ -15,12 +15,12 @@ export function markStructureChanged(scene: Scene3D): void {
 }
 
 // A node outside the drawn tree stands at the origin; the pass after this one is the change's.
-export function resetWorld(this scene: Scene3D, row: int32): void {
+@inline export function resetWorld(this scene: Scene3D, row: int32): void {
 	scene.worlds[row] = identity();
 	scene.worldChanges[row] = scene.worldPass + 1;
 }
 
-export function markItemDirty(this scene: Scene3D, index: int32): void {
+@inline export function markItemDirty(this scene: Scene3D, index: int32): void {
 	scene.queueItemWrite(index, ItemWrite.Whole);
 }
 

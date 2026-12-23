@@ -52,7 +52,7 @@ export function linkChild(scene: Scene3D, parent: int32, child: int32): void {
 	markStructureChanged(scene);
 }
 
-export function connectedRow(scene: Scene3D, index: int32): boolean {
+@inline export function connectedRow(scene: Scene3D, index: int32): boolean {
 	let at: int32 = index;
 	while (at != NO_NODE_3D) {
 		if (at == scene.root) { return true; }

@@ -78,7 +78,7 @@ export function fromTranslation(this typeof Transform3D, position: Vec3): Transf
 	return !flags.has(NodeFlag.Culled);
 }
 
-export function withFlag(
+@inline export function withFlag(
 	this flags: BitSet<NodeFlag>, flag: NodeFlag, on: boolean,
 ): BitSet<NodeFlag> {
 	return on ? flags.incl(flag) : flags.excl(flag);
