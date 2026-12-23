@@ -85,22 +85,22 @@ function storeVector(s: Stores, values: Node, at: Node, floatIndex: int32, rows:
 
 function storeMember(s: Stores, m: ShaderModule, values: Node, at: Node, floatIndex: int32,
 	t: ShaderType, value: Node): void {
-	if (t.kind == ShaderTypeKind.Scalar) {
-		store(s, values, at, floatIndex, value);
-	} else if (t.kind == ShaderTypeKind.Vector) {
-		storeVector(s, values, at, floatIndex, t.rows, value);
-	} else if (t.kind == ShaderTypeKind.Matrix) {
-		for (let c = 0; c < t.columns; c += 1) {
-			storeVector(s, values, at, floatIndex + c * columnStride(t.rows) / 4, t.rows,
-				index(member(value, "columns"), c));
-		}
-	} else if (t.kind == ShaderTypeKind.Array) {
-		for (let i = 0; i < t.length; i += 1) {
-			storeMember(s, m, values, at, floatIndex + i * uniformArrayStride(m, t) / 4,
-				t.element[0], index(value, i));
-		}
-	} else {
-		throw new Error("writeUniform: unreachable member kind " + t.kind.toString());
+	match (t.kind) {
+		ShaderTypeKind.Scalar => { store(s, values, at, floatIndex, value); },
+		ShaderTypeKind.Vector => { storeVector(s, values, at, floatIndex, t.rows, value); },
+		ShaderTypeKind.Matrix => {
+			for (let c = 0; c < t.columns; c += 1) {
+				storeVector(s, values, at, floatIndex + c * columnStride(t.rows) / 4, t.rows,
+					index(member(value, "columns"), c));
+			}
+		},
+		ShaderTypeKind.Array => {
+			for (let i = 0; i < t.length; i += 1) {
+				storeMember(s, m, values, at, floatIndex + i * uniformArrayStride(m, t) / 4,
+					t.element[0], index(value, i));
+			}
+		},
+		_ => { throw new Error("writeUniform: unreachable member kind " + t.kind.toString()); },
 	}
 }
 
