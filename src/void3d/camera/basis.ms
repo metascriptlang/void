@@ -1,8 +1,6 @@
 import { EPSILON, Mat4, Quat, Vec3, normalized, quatOfRotation, vec3 } from "../../math/math3d";
+import { cosf, sinf } from "../../math/scalar";
 import { Camera3D, CameraBasis, CameraError } from "./view";
-
-function sine(a: float32): float32 { return Math.sin(a) as float32; }
-function cosine(a: float32): float32 { return Math.cos(a) as float32; }
 
 function finiteWorld(world: Mat4): boolean {
 	return Number.isFinite(world.m11) && Number.isFinite(world.m12) &&
@@ -77,10 +75,10 @@ export function validOrientation(basis: CameraBasis): boolean {
 export function basisOf(this camera: Camera3D): CameraBasis {
 	const orientation: CameraBasis | null = camera.orientation;
 	if (orientation !== null) { return orientation; }
-	const yawSin: float32 = sine(camera.yaw);
-	const yawCos: float32 = cosine(camera.yaw);
-	const pitchSin: float32 = sine(camera.pitch);
-	const pitchCos: float32 = cosine(camera.pitch);
+	const yawSin: float32 = sinf(camera.yaw);
+	const yawCos: float32 = cosf(camera.yaw);
+	const pitchSin: float32 = sinf(camera.pitch);
+	const pitchCos: float32 = cosf(camera.pitch);
 	return {
 		right: vec3(yawCos, 0.0, -yawSin),
 		up: vec3(-yawSin * pitchSin, pitchCos, -yawCos * pitchSin),
