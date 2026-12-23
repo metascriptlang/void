@@ -14,14 +14,14 @@ import { DrawContext, MaterialId, writeBlock } from "./draw";
 import { OutlineMaskParams, OutlineMixParams, OutlineWidthParams } from "./post3d";
 import { stopOnFailedWrite } from "./uniformPool";
 import { uniformSize } from "../shader/uniform";
-import { Renderer } from "./renderer";
+import { Renderer, RendererError } from "./renderer";
 import {
 	screenState,
 	addScreenMaterial,
 	releaseScreenMaterial,
 	reserveScreenBlock,
 } from "./screenFx";
-import { NO_CLEAR, drawScreenPass } from "./screenPass";
+import { NO_CLEAR, drawScreenPass, screenRefusal } from "./screenPass";
 
 export struct ForwardOutlineSettings {
 	// Straight RGBA in [0,1]; premultiplied once after the coverage filter.
@@ -284,6 +284,11 @@ export function prepare(
 	context.materials[pass.widthMaterial.index].sampler0 = pass.linearSampler.asHandle();
 	context.materials[pass.mixMaterial.index].sampler0 = pointSampler;
 	context.materials[pass.mixMaterial.index].sampler1 = pass.linearSampler.asHandle();
+}
+
+export function refusal(this pass: ForwardOutlinePass, context: DrawContext): RendererError | null {
+	return context.screenRefusal(pass.maskMaterial) ?? context.screenRefusal(pass.mixMaterial) ??
+		context.screenRefusal(pass.widthMaterial);
 }
 
 export function drawMask(this pass: ForwardOutlinePass, core: Renderer): void {

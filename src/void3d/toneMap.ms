@@ -11,15 +11,20 @@ import { uniformSize } from "../shader/uniform";
 import { RenderTarget, ColorAttachment, TargetLayout } from "../gpu/target";
 import { DrawContext, MaterialId, writeBlock } from "./draw";
 import { UniformError, stopOnFailedWrite } from "./uniformPool";
-import { BloomPass, BLOOM_UNIFORM_LENGTH, BLOOM_PASS_UNIFORM_LENGTH } from "./bloom";
+import {
+	BloomPass,
+	BloomSettings,
+	BLOOM_UNIFORM_LENGTH,
+	BLOOM_PASS_UNIFORM_LENGTH,
+} from "./bloom";
 import {
 	screenState,
 	addScreenMaterial,
 	releaseScreenMaterial,
 	reserveScreenBlock,
 } from "./screenFx";
-import { drawScreenPass } from "./screenPass";
-import { Renderer, ToneMode, exposureMultiplier } from "./renderer";
+import { drawScreenPass, screenRefusal } from "./screenPass";
+import { Renderer, RendererError, ToneMode, exposureMultiplier } from "./renderer";
 
 export const TONE_MAP_UNIFORM_SLOT: int32 = 0;
 export const TONE_MAP_UNIFORM_LENGTH: int32 = uniformSize<ToneMapParams>() / 4;
@@ -77,6 +82,10 @@ export function toneMappedBackground(background: Vec4, multiplier: float32, mode
 		z: linearToSrgb(curved.z) * alpha,
 		w: background.w,
 	};
+}
+
+export function shownBackground(core: Renderer, background: Vec4): Vec4 {
+	return toneMappedBackground(background, exposureMultiplier(core.exposure), core.toneMode);
 }
 
 // shader3d.ms toneCurved on the CPU, line for line: an exposed linear colour through
@@ -162,6 +171,24 @@ export function reserve(this typeof ToneMapPass, context: DrawContext): ToneMapP
 		block: block,
 		material: material,
 	};
+}
+
+export function refusal(this pass: ToneMapPass, context: DrawContext): RendererError | null {
+	return context.screenRefusal(pass.material) ?? pass.bloom.refusal(context);
+}
+
+export function setPresetBloom(
+	core: Renderer,
+	toneMap: ToneMapPass | null,
+	settings: BloomSettings | null,
+	preset: string,
+): void {
+	if (toneMap === null) {
+		console.log(`void3d: setBloom on a ${preset} preset made by create; bloom needs createHdr`);
+		unreachable;
+	}
+	toneMap.bloom.setSettings(core.context, settings);
+	core.changed = true;
 }
 
 // Binds `target` and `sampler` to the material and writes the core's exposure and curve; the

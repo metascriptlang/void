@@ -20,8 +20,8 @@ import {
 	releaseScreenMaterial,
 	reserveScreenBlock,
 } from "./screenFx";
-import { NO_CLEAR, drawScreenPass } from "./screenPass";
-import { Renderer } from "./renderer";
+import { NO_CLEAR, drawScreenPass, screenRefusal } from "./screenPass";
+import { Renderer, RendererError } from "./renderer";
 
 // settings.rs BloomCompositeMode.
 export enum BloomCompositeMode {
@@ -212,6 +212,11 @@ export function bloomSettingsValid(settings: BloomSettings): boolean {
 		Number.isFinite(settings.thresholdSoftness) &&
 		settings.maxMipDimension >= 8 && settings.highPassFrequency > 0.0 &&
 		settings.lowFrequencyBoostCurvature < 1.0;
+}
+
+export function refusal(this pass: BloomPass, context: DrawContext): RendererError | null {
+	return context.screenRefusal(pass.first) ?? context.screenRefusal(pass.down) ??
+		context.screenRefusal(pass.up);
 }
 
 // Turns bloom on with `settings`, or off with null, which releases the mips.
