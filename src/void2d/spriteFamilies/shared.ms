@@ -1,4 +1,4 @@
-import { Painter, Pt, fillBox, minDouble, strokeLine } from "../spriteDraw";
+import { Painter, Pt, fillBox, strokeLine } from "../spriteDraw";
 import { truncInt } from "../trueType/fontInfo";
 
 export enum Align {
@@ -40,8 +40,8 @@ export function blockShade(
 export function diagonalUpperRightToLowerLeft(p: Painter): void {
 	const w: float64 = p.cellWidth as float64;
 	const h: float64 = p.cellHeight as float64;
-	const slopeX: float64 = minDouble(1.0, w / h);
-	const slopeY: float64 = minDouble(1.0, h / w);
+	const slopeX: float64 = Math.min(1.0, w / h);
+	const slopeY: float64 = Math.min(1.0, h / w);
 	const a: Pt = pt(w + 0.5 * slopeX, -0.5 * slopeY);
 	const b: Pt = pt(-0.5 * slopeX, h + 0.5 * slopeY);
 	strokeLine(p, a, b, p.boxThickness as float64);
@@ -50,8 +50,8 @@ export function diagonalUpperRightToLowerLeft(p: Painter): void {
 export function diagonalUpperLeftToLowerRight(p: Painter): void {
 	const w: float64 = p.cellWidth as float64;
 	const h: float64 = p.cellHeight as float64;
-	const slopeX: float64 = minDouble(1.0, w / h);
-	const slopeY: float64 = minDouble(1.0, h / w);
+	const slopeX: float64 = Math.min(1.0, w / h);
+	const slopeY: float64 = Math.min(1.0, h / w);
 	const a: Pt = pt(-0.5 * slopeX, -0.5 * slopeY);
 	const b: Pt = pt(w + 0.5 * slopeX, h + 0.5 * slopeY);
 	strokeLine(p, a, b, p.boxThickness as float64);

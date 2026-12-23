@@ -4,7 +4,6 @@ import {
 	fillPolygon,
 	fillTriangle,
 	flipHorizontal,
-	minDouble,
 	offsetSide,
 	pathAdd,
 	pathCubic,
@@ -22,7 +21,7 @@ function powerlineRound(p: Painter, stroked: boolean): void {
 	const w: float64 = p.cellWidth as float64;
 	const h: float64 = p.cellHeight as float64;
 	const k: float64 = (1.4142135623730951 - 1.0) * 4.0 / 3.0;
-	const r: float64 = minDouble(w, h / 2.0);
+	const r: float64 = Math.min(w, h / 2.0);
 	pathReset(p.flat);
 	pathAdd(p.flat, 0.0, 0.0);
 	if (stroked) { pathAdd(p.flat, 1.0, 0.0); }

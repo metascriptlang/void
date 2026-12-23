@@ -2,7 +2,6 @@ import {
 	Painter,
 	Pt,
 	fillBox,
-	minDouble,
 	pathAdd,
 	pathCubic,
 	pathReset,
@@ -60,7 +59,7 @@ function drawArc(p: Painter, corner: Corner): void {
 	const t: float64 = p.boxThickness as float64;
 	const centerX: float64 = (subSat(p.cellWidth, p.boxThickness) / 2) as float64 + t / 2.0;
 	const centerY: float64 = (subSat(p.cellHeight, p.boxThickness) / 2) as float64 + t / 2.0;
-	const r: float64 = minDouble(w, h) / 2.0;
+	const r: float64 = Math.min(w, h) / 2.0;
 	const s: float64 = 0.25;
 	const signX: float64 = (corner == Corner.TopLeft || corner == Corner.BottomLeft) ? -1.0 : 1.0;
 	const signY: float64 = (corner == Corner.TopLeft || corner == Corner.TopRight) ? -1.0 : 1.0;

@@ -36,15 +36,9 @@ export class Painter {
 		this.cellWidth = cellWidth;
 		this.cellHeight = cellHeight;
 		this.boxThickness = boxThickness;
-		this.pixels = zeroed(this.width * this.height);
-		this.scratch = zeroed(this.width * this.height);
+		this.pixels = new Array<uint8>(this.width * this.height);
+		this.scratch = new Array<uint8>(this.width * this.height);
 	}
-}
-
-function zeroed(count: int32): uint8[] {
-	const bytes: uint8[] = new Array<uint8>(count);
-	for (let i: int32 = 0; i < count; i++) { bytes[i] = 0; }
-	return bytes;
 }
 
 export function spritePadding(cellSize: int32): int32 {
@@ -100,7 +94,7 @@ export function fillFractions(
 	);
 }
 
-function pathPush(path: Path, x: float64, y: float64): void {
+export function pathAdd(path: Path, x: float64, y: float64): void {
 	if (path.n > 0 && Math.abs(path.xy[2 * (path.n - 1)] - x) < 1e-9 &&
 		Math.abs(path.xy[2 * (path.n - 1) + 1] - y) < 1e-9) {
 		return;
@@ -119,10 +113,6 @@ export function pathReset(path: Path): void {
 	path.n = 0;
 }
 
-export function pathAdd(path: Path, x: float64, y: float64): void {
-	pathPush(path, x, y);
-}
-
 export function distance(a: Pt, b: Pt): float64 {
 	return Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
 }
@@ -139,11 +129,17 @@ export function pathCubic(path: Path, p0: Pt, p1: Pt, p2: Pt, p3: Pt): void {
 		const b: float64 = 3.0 * u * u * t;
 		const c: float64 = 3.0 * u * t * t;
 		const d: float64 = t * t * t;
-		pathPush(
+		pathAdd(
 			path, a * p0.x + b * p1.x + c * p2.x + d * p3.x,
 			a * p0.y + b * p1.y + c * p2.y + d * p3.y,
 		);
 	}
+}
+
+function pointCount(counts: Readonly<Span<int32>>): int32 {
+	let total: int32 = 0;
+	for (const count of counts) { total += count; }
+	return total;
 }
 
 // Coverage of the polygons in `xy` (x, y pairs; `counts` points per contour), quantized to the
@@ -152,8 +148,7 @@ export function polygonCoverage(
 	coverage: Span<uint8>, width: int32, height: int32,
 	xy: Readonly<Span<float64>>, counts: Readonly<Span<int32>>,
 ): boolean {
-	let total: int32 = 0;
-	for (let i: int32 = 0; i < (counts.length as int32); i++) { total += counts[i]; }
+	const total: int32 = pointCount(counts);
 	let reach: float64 = 1.0;
 	for (let i: int32 = 0; i < total * 2; i++) {
 		const magnitude: float64 = Math.abs(xy[i]);
@@ -184,8 +179,7 @@ export function polygonCoverage(
 }
 
 export function fillContours(p: Painter, xy: float64[], counts: int32[], color: uint8): void {
-	let total: int32 = 0;
-	for (let i: int32 = 0; i < (counts.length as int32); i++) { total += counts[i]; }
+	const total: int32 = pointCount(counts);
 	let shifted: float64[] = new Array<float64>(total * 2);
 	for (let i: int32 = 0; i < total; i++) {
 		shifted[2 * i] = xy[2 * i] + (p.padX as float64);
@@ -241,7 +235,7 @@ export function offsetSide(path: Path, offset: float64, out: Path): void {
 		const n1: Pt = { x: -unit1.y, y: unit1.x };
 		if (!hasBefore || !hasAfter) {
 			const edge: Pt = hasBefore ? n0 : n1;
-			pathPush(out, here.x + edge.x * offset, here.y + edge.y * offset);
+			pathAdd(out, here.x + edge.x * offset, here.y + edge.y * offset);
 			continue;
 		}
 		const dot: float64 = before.x * after.x + before.y * after.y;
@@ -249,12 +243,12 @@ export function offsetSide(path: Path, offset: float64, out: Path): void {
 		const along: float64 = 1.0 + dot;
 		const outer: boolean = cross * offset < 0.0;
 		if (outer && (along < 0.02 || Math.sqrt(2.0 / along) > 10.0)) {
-			pathPush(out, here.x + n0.x * offset, here.y + n0.y * offset);
-			pathPush(out, here.x + n1.x * offset, here.y + n1.y * offset);
+			pathAdd(out, here.x + n0.x * offset, here.y + n0.y * offset);
+			pathAdd(out, here.x + n1.x * offset, here.y + n1.y * offset);
 		} else if (along < 1e-9) {
-			pathPush(out, here.x + n0.x * offset, here.y + n0.y * offset);
+			pathAdd(out, here.x + n0.x * offset, here.y + n0.y * offset);
 		} else {
-			pathPush(
+			pathAdd(
 				out, here.x + (n0.x + n1.x) * offset / along,
 				here.y + (n0.y + n1.y) * offset / along,
 			);
@@ -267,18 +261,18 @@ export function strokePath(p: Painter, path: Path, width: float64, color: uint8)
 	offsetSide(path, -width / 2.0, p.right);
 	pathReset(p.poly);
 	for (let i: int32 = 0; i < p.left.n; i++) {
-		pathPush(p.poly, p.left.xy[2 * i], p.left.xy[2 * i + 1]);
+		pathAdd(p.poly, p.left.xy[2 * i], p.left.xy[2 * i + 1]);
 	}
 	for (let i: int32 = p.right.n - 1; i >= 0; i--) {
-		pathPush(p.poly, p.right.xy[2 * i], p.right.xy[2 * i + 1]);
+		pathAdd(p.poly, p.right.xy[2 * i], p.right.xy[2 * i + 1]);
 	}
 	if (p.poly.n >= 3) { fillPolygon(p, p.poly.xy, p.poly.n, color); }
 }
 
 export function strokeLine(p: Painter, a: Pt, b: Pt, width: float64): void {
 	pathReset(p.flat);
-	pathPush(p.flat, a.x, a.y);
-	pathPush(p.flat, b.x, b.y);
+	pathAdd(p.flat, a.x, a.y);
+	pathAdd(p.flat, b.x, b.y);
 	strokePath(p, p.flat, width, 255);
 }
 
@@ -316,8 +310,4 @@ export function flipHorizontal(p: Painter): void {
 			p.pixels[row + p.width - 1 - x] = t;
 		}
 	}
-}
-
-export function minDouble(a: float64, b: float64): float64 {
-	return a < b ? a : b;
 }
