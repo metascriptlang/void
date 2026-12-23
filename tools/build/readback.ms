@@ -504,6 +504,14 @@ const CHECKS: Check[] = [
 		]),
 	},
 	{ name: "meshLod", runs: meshLod() },
+	{
+		name: "gltfLevels",
+		runs: [
+			...passes("gltf levels:"),
+			refused(["stage 0: the halves are red and yellow"], ["VOID_GLTF_LEVELS_CONTROL=1"]),
+			refused(["stage 3: the halves are nothing and blue"], ["VOID_GLTF_LEVELS_CONTROL=2"]),
+		],
+	},
 	{ name: "storeIdentity", release: true, runs: passes("store identity:") },
 	{ name: "viewTeardown", release: true, runs: passes("view teardown:") },
 	{
