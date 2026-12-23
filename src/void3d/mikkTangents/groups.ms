@@ -1,4 +1,4 @@
-import { GROUP_WITH_ANY, ORIENT_PRESERVING, TriInfos } from "./triangles";
+import { GROUP_WITH_ANY, ORIENT_PRESERVING, TriInfos, cornerHolding } from "./triangles";
 
 export struct Groups {
 	start: Vec<int32>;
@@ -21,14 +21,7 @@ function assignRecur(
 	g: int32,
 ): boolean {
 	const vertRep = groups.representative[g];
-	let i = -1;
-	if (triList[3 * myTri] == vertRep) {
-		i = 0;
-	} else if (triList[3 * myTri + 1] == vertRep) {
-		i = 1;
-	} else if (triList[3 * myTri + 2] == vertRep) {
-		i = 2;
-	}
+	const i = cornerHolding(triList, myTri, vertRep);
 	if (i < 0) { throw new Error("mikkTangents: a group's vertex is not on its triangle"); }
 
 	if (tris.assigned[myTri * 3 + i] == g) { return true; }

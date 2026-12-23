@@ -1,6 +1,6 @@
 import { Groups } from "./groups";
 import { SORT_SEED, nextSeed } from "./random";
-import { GROUP_WITH_ANY, TriInfos } from "./triangles";
+import { GROUP_WITH_ANY, TriInfos, cornerHolding } from "./triangles";
 import {
 	MikkVec3, normalOf, normalizedIfNotZero, positionOf, projectedOff, vadd, vdot, veq, vscale,
 	vsub,
@@ -71,14 +71,7 @@ function evalTSpace(
 		const f = faceIndices[face];
 		if ((tris.flags[f] & GROUP_WITH_ANY) != 0) { continue; }
 
-		let i = -1;
-		if (triList[3 * f] == vertexRepresentative) {
-			i = 0;
-		} else if (triList[3 * f + 1] == vertexRepresentative) {
-			i = 1;
-		} else if (triList[3 * f + 2] == vertexRepresentative) {
-			i = 2;
-		}
+		const i = cornerHolding(triList, f, vertexRepresentative);
 		if (i < 0) { throw new Error("mikkTangents: a subgroup's vertex is not on its triangle"); }
 
 		const n = normalOf(attributes, triList[3 * f + i]);
@@ -145,14 +138,7 @@ export function generateTSpaces(
 
 		for (let i = 0; i < groupCount; i++) {
 			const f = groups.members[groupStart + i];
-			let index = -1;
-			if (tris.assigned[f * 3] == g) {
-				index = 0;
-			} else if (tris.assigned[f * 3 + 1] == g) {
-				index = 1;
-			} else if (tris.assigned[f * 3 + 2] == g) {
-				index = 2;
-			}
+			const index = cornerHolding(tris.assigned, f, g);
 			if (index < 0) {
 				throw new Error("mikkTangents: a group's triangle does not belong to it");
 			}

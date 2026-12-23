@@ -24,6 +24,15 @@ struct EdgeRef {
 	edge: int32;
 }
 
+// The corner, 0 to 2, at which `triangle` holds `value`, or -1.
+@inline export function cornerHolding(
+	corners: Readonly<Span<int32>>, triangle: int32, value: int32,
+): int32 {
+	if (corners[3 * triangle] == value) { return 0; }
+	if (corners[3 * triangle + 1] == value) { return 1; }
+	return corners[3 * triangle + 2] == value ? 2 : -1;
+}
+
 export function newTriInfos(count: int32): TriInfos {
 	let tris: TriInfos = {
 		neighbors: new Array(count * 3),
