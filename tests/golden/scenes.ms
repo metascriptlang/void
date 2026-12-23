@@ -53,6 +53,7 @@ import { FillRule } from "../../src/void2d/fillTessellator";
 import { colorMatrixGrayscale } from "../../src/void2d/effect";
 import { ObjectFit, imageStyle } from "../../src/void2d/imageStyle";
 import { add, setScaleMode, addView, setViewport, setLayers } from "../../src/void2d/scene";
+import { textBox } from "../../src/void2d/render";
 import { IconId, registerIcon } from "../../src/void2d/icon";
 when (voidProfiler) {
 	import { OverlayMode } from "../../src/void2d/profiler";
@@ -63,6 +64,7 @@ when (voidProfiler) {
 	import { fixtureProfiler, FIXTURE_BACKEND } from "../harness/profilerFixture";
 }
 import {
+	Bounds2D,
 	Tile,
 	Vec2,
 	Color,
@@ -1092,6 +1094,47 @@ function textUnderlineStyles(): Scene2D {
 		{ ...decoratedRun(8, plain), overline: rgba(0.95, 0.60, 0.40, 1.0) },
 	];
 	s.add(s.label("the overline", 16.0, white).setTextRuns(over).at(10.0, 104.0));
+	return s;
+}
+
+function sizedRun(len: int32, size: float32, color: Color): TextRun {
+	return { ...decoratedRun(len, color), size: size };
+}
+
+// Sizes on one baseline, a line of text around two boxes with a child drawn in each, and two
+// highlights that cross where the text wraps.
+function textRunSizes(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const ink: Color = rgba(0.86, 0.90, 0.98, 1.0);
+	const teal: Color = rgba(0.30, 0.75, 0.70, 1.0);
+	s.add(s.label("small LARGE tiny", 16.0, ink).setTextRuns([
+		sizedRun(6, 0.0, ink),
+		{ ...sizedRun(5, 30.0, rgba(0.98, 0.85, 0.45, 1.0)), underline: rgba(0.95, 0.60, 0.40, 1.0) },
+		sizedRun(5, 11.0, ink),
+	]).at(10.3, 6.0));
+	const boxed: NodeRef = s.label("press \u{FFFC} or \u{FFFC} to go", 16.0, ink).setTextRuns([
+		sizedRun(6, 0.0, ink),
+		{ ...sizedRun(1, 0.0, ink), box: { width: 34.0, ascent: 14.0, descent: 5.0 } },
+		sizedRun(4, 0.0, ink),
+		{ ...sizedRun(1, 0.0, ink), box: { width: 18.0, ascent: 22.0, descent: 2.0 } },
+		sizedRun(6, 0.0, ink),
+	]).at(10.0, 46.0);
+	s.add(boxed);
+	for (const run of [1, 3]) {
+		const room: Bounds2D | null = boxed.textBox(run);
+		if (room !== null) {
+			boxed.addChild(s.rect(room.xMax - room.xMin, room.yMax - room.yMin, teal).at(room.xMin, room.yMin));
+		}
+	}
+	const found: NodeRef = s.label("two people mark the same words here", 16.0, ink).setTextRuns([
+		sizedRun(11, 0.0, ink), sizedRun(4, 22.0, ink), sizedRun(20, 0.0, ink),
+	]).at(10.0, 80.0);
+	found.setMaxWidth(190.0);
+	found.setHighlights([
+		{ start: 4, length: 20, color: rgba(0.20, 0.45, 0.85, 0.6) },
+		{ start: 16, length: 14, color: rgba(0.85, 0.35, 0.45, 0.5) },
+	]);
+	s.add(found);
 	return s;
 }
 
@@ -2811,5 +2854,6 @@ export function sceneBuilders(): SceneBuilder[] {
 		{ name: "image/scaleGridRepeat", build: imageScaleGridRepeat },
 		{ name: "shader/filterReach", build: shaderFilterReachScene },
 		{ name: "order/openingFill", build: orderOpeningFill },
+		{ name: "text/runSizes", build: textRunSizes },
 	];
 }
