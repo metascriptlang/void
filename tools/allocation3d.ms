@@ -40,7 +40,10 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["animation/meshFrames", "requirePaired syncMeshFrame"],
 	["animation/clock", "update keys"],
 	["animation/objectTracks", "blendTo syncPose"],
-	["particleWriter", "writeParticlePoints drawOrder sortOrder scatter finite"],
+	[
+		"particleWriter",
+		"writeParticlePoints writeParticleStream writeGpuStream planesOf drawOrder sortOrder scatter finite",
+	],
 	["slots", "isCurrent"],
 	["door", "frameIndex passState beginPassWith beginScreenPassWith endPass passAttachesView"],
 	[
