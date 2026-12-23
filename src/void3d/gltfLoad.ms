@@ -2,69 +2,43 @@
 // name is (Bevy's recursive_dependency_load_state, server/mod.rs:1129). Its meshes need not wait:
 // `data` is set once the document is decoded, and a draw that samples an image still loading is
 // skipped (draw.ms addImageTexture), as Bevy prepares each mesh by its own material. Each image is
-// an entry of its own, decoded once however many textures share it (Babylon glTFLoader.pure.ts:2799), so a
-// browser decodes it and the frame does not.
+// an entry of its own, decoded once however many textures share it (Babylon
+// glTFLoader.pure.ts:2799), so a browser decodes it and the frame does not.
 
-import { FileEntry, evictFile, loadFile, percentDecoded, prefetchFile, releaseFile } from "../loader/file";
-import { LoadEntry, LoadState, LoadTable } from "../loader/load";
-import { ImageEntry, imageCache, loadImage, loadImageIn, prefetchImages, releaseImage } from "../assets/imageLoad";
 import {
-	GltfData, GltfDocument, GltfFile, GltfImageSource, GltfImages, GltfMaterialImport, GltfRead, bufferUris, describe,
-	gltfInputs, importOf, openDocument, readDocument,
+	FileEntry,
+	loadFile,
+	percentDecoded,
+	prefetchFile,
+	releaseFile,
+} from "../loader/file";
+import { LoadEntry, LoadState, LoadTable } from "../loader/load";
+import {
+	ImageEntry,
+	loadImage,
+	loadImageIn,
+	prefetchImages,
+	releaseImage,
+} from "../assets/imageLoad";
+import {
+	GltfData,
+	GltfDocument,
+	GltfFile,
+	GltfImageSource,
+	GltfImages,
+	GltfMaterialImport,
+	GltfRead,
+	bufferUris,
+	describe,
+	gltfInputs,
+	importOf,
+	openDocument,
+	readDocument,
 } from "./gltf";
 import { shared } from "./gltfCrossing";
+import { besideOf } from "./gltfLoad/beside";
+import { imagesArrived, meshBytes, outdateFile } from "./gltfLoad/entry";
 import { Pooled, pooled } from "./gltfPooled";
-
-// A URI of the document at `url`, resolved beside it (RFC 3986 §5.3, for the forms glTF writes).
-function besideOf(url: string, uri: string): string {
-	if (namesPaths(url)) { return besidePath(url, percentDecoded(uri)); }
-	return besidePath(url, uri);
-}
-
-// Whether a URL's siblings are looked up by name, where a fetched one is sent as it is written.
-when (emcc || js) {
-	function namesPaths(url: string): boolean { return false; }
-} else {
-	function namesPaths(url: string): boolean {
-		return !url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("file://");
-	}
-}
-
-// A URI that starts with "/" stays on the document's own server (three.js LoaderUtils.js:36-41 @61de141).
-function besidePath(url: string, uri: string): string {
-	if (uri.indexOf("://") > 0 || uri.startsWith("data:") || uri.startsWith("blob:")) { return uri; }
-	const scheme: int32 = url.indexOf("://") as int32;
-	const origin: int32 = scheme < 0 ? 0 : originEnd(url, scheme + 3);
-	if (uri.startsWith("//")) { return scheme < 0 ? uri : url.substring(0, scheme + 1) + uri; }
-	if (uri.startsWith("/")) { return url.substring(0, origin) + withoutDots(uri); }
-	const query: int32 = url.indexOf("?") as int32;
-	const path: string = url.substring(origin, query < 0 ? url.length as int32 : query);
-	return url.substring(0, origin) + withoutDots(path.substring(0, (path.lastIndexOf("/") as int32) + 1) + uri);
-}
-
-function originEnd(url: string, host: int32): int32 {
-	const slash = url.indexOf("/", host) as int32;
-	return slash < 0 ? url.length as int32 : slash;
-}
-
-// RFC 3986 §5.2.4; a ".." with nothing before it stays, since a path may lead above the working
-// directory.
-function withoutDots(path: string): string {
-	const parts = path.split("/");
-	const kept: string[] = [];
-	for (let i = 0; i < (parts.length as int32); i++) {
-		const part = parts[i];
-		const last = i == (parts.length as int32) - 1;
-		if (part == "." && !last) { continue; }
-		const above = kept.length > 0 ? kept[kept.length - 1] : "..";
-		if (part == ".." && above != "..") {
-			if (above != "") { kept.pop(); }
-			continue;
-		}
-		kept.push(part);
-	}
-	return kept.join("/");
-}
 
 struct GltfBufferFile {
 	uri: string;
@@ -84,17 +58,21 @@ when (emcc) {
 // A --target=js program has no Worker to decode in: the packaging step cannot ship one with it.
 when (js) { const ON_FRAME = true; } else { const ON_FRAME = false; }
 
-function openedImage(file: FileEntry, url: string, image: GltfImageSource, binaryStart: int32, queued: boolean): ImageEntry {
+function openedImage(
+	file: FileEntry, url: string, image: GltfImageSource, binaryStart: int32, queued: boolean,
+): ImageEntry {
 	if (image.uri.startsWith("data:")) { return loadImage(image.uri); }
 	if (image.uri.length > 0) {
 		const beside = besideOf(url, image.uri);
 		return queued ? prefetchImages([beside])[0] : loadImage(beside);
 	}
-	return loadImageIn(file, `${url}#Image${image.index}`, binaryStart + image.offset, image.length, image.mime);
+	return loadImageIn(file, `${url}#Image${image.index}`, binaryStart + image.offset,
+		image.length, image.mime);
 }
 
 when (hcr || voidLiveAssets) {
 	import { keepLive } from "../loader/live";
+	import { imageCache } from "../assets/imageLoad";
 
 	// The buffer files each document names, since a change of one changes the document (Bevy
 	// loader_dependents, server/mod.rs:1957-1967).
@@ -108,10 +86,10 @@ when (hcr || voidLiveAssets) {
 }
 
 export class GltfEntry extends LoadEntry {
-	// Set once the document is decoded, which may be before the entry is Ready, and still there when
-	// an image of it failed, so the rest is drawn (Bevy, server/mod.rs:1597-1655). Its textures name
-	// images the entry holds, so whoever keeps a texture of them past the entry's release holds it
-	// through addGltfAssets.
+	// Set once the document is decoded, which may be before the entry is Ready, and still there
+	// when an image of it failed, so the rest is drawn (Bevy, server/mod.rs:1597-1655). Its
+	// textures name images the entry holds, so whoever keeps a texture of them past the entry's
+	// release holds it through addGltfAssets.
 	data: GltfData | null = null;
 	materials: GltfMaterialImport;
 	private queued: boolean;
@@ -138,11 +116,7 @@ export class GltfEntry extends LoadEntry {
 			if (!this.decode(file)) { return; }
 		}
 		let missing: string = "";
-		for (const image of this.images) {
-			const state = image.loadState();
-			if (state == LoadState.Pending) { return; }
-			if (state == LoadState.Failed && missing == "") { missing = `${image.url}: ${image.error}`; }
-		}
+		if (!imagesArrived(this.images, missing)) { return; }
 		this.error = missing;
 		this.state = missing == "" ? LoadState.Ready : LoadState.Failed;
 	}
@@ -160,14 +134,7 @@ export class GltfEntry extends LoadEntry {
 		return 0.5 + sum / (this.images.length as float32) * 0.5;
 	}
 
-	// What its meshes take; its images count in their own cache.
-	byteSize(): int64 {
-		let bytes: int64 = 0;
-		for (const mesh of this.data?.meshes ?? []) { 
-			bytes += (mesh.vertices.length as int64) * 4 + (mesh.indices.length as int64) * 2;
-		}
-		return bytes;
-	}
+	byteSize(): int64 { return meshBytes(this.data); }
 
 	letGo(): void { gltfCache(this.materials).release(this); }
 
@@ -190,12 +157,14 @@ export class GltfEntry extends LoadEntry {
 	// False while `file` is pending, and after its failure, which fails the entry.
 	private arrived(file: FileEntry): boolean {
 		const state = file.loadState();
-		if (state == LoadState.Failed) { this.fail(file === this.file ? file.error : `${file.url}: ${file.error}`); }
+		if (state == LoadState.Failed) {
+			this.fail(file === this.file ? file.error : `${file.url}: ${file.error}`);
+		}
 		return state == LoadState.Ready;
 	}
 
-	// Answers whether the document is decoded: not while another thread has it, nor while a buffer it names
-	// is on its way.
+	// Answers whether the document is decoded: not while another thread has it, nor while a buffer
+	// it names is on its way.
 	private decode(file: FileEntry): boolean {
 		when (emcc) {
 			this.hear();
@@ -253,7 +222,8 @@ export class GltfEntry extends LoadEntry {
 			const bytes = file.bytes();
 			const document = this.document ?? this.open(bytes);
 			if (document === null || !this.buffersArrived()) { return false; }
-			let read = readDocument(document, bytes, this.url, this.materials, gltfInputs(this.bufferFiles(), LEFT));
+			const inputs = gltfInputs(this.bufferFiles(), LEFT);
+			let read = readDocument(document, bytes, this.url, this.materials, inputs);
 			if (!read.ok) { this.fail(read.error.describe()); return false; }
 			this.take(read.value, file);
 			return true;
@@ -262,8 +232,8 @@ export class GltfEntry extends LoadEntry {
 		}
 	}
 
-	// The task has a copy of its own, since the file's other holders share its bytes (Bevy decodes in
-	// its load task, server/mod.rs:418 @451aa55b1).
+	// The task has a copy of its own, since the file's other holders share its bytes (Bevy decodes
+	// in its load task, server/mod.rs:418 @451aa55b1).
 	private async readOnPool(file: FileEntry, files: Vec<GltfFile> | null): Promise<void> {
 		when (!emcc && !js) {
 			const own = Buffer.from(file.bytes());
@@ -303,17 +273,21 @@ export class GltfEntry extends LoadEntry {
 
 	private bufferFiles(): Vec<GltfFile> {
 		let files: Vec<GltfFile> = [];
-		for (const buffer of this.buffers) { files.push({ name: buffer.uri, bytes: [...buffer.file.bytes()] }); }
+		for (const buffer of this.buffers) {
+			files.push({ name: buffer.uri, bytes: [...buffer.file.bytes()] });
+		}
 		return files;
 	}
 
-	// Takes the data out of `read`, and opens each image it left once, however many textures share it.
+	// Takes the data out of `read`, and opens each image it left once, however many textures share
+	// it.
 	private take(ref read: GltfRead, file: FileEntry): void {
 		const opened = new Map<int32, ImageEntry>();
 		let textureImages: Vec<ImageEntry | null> = [];
 		for (const image of read.left) {
 			if (image === null) { textureImages.push(null); continue; }
-			const entry = opened.get(image.index) ?? openedImage(file, this.url, image, read.binaryStart, this.queued);
+			const entry = opened.get(image.index) ??
+				openedImage(file, this.url, image, read.binaryStart, this.queued);
 			if (!opened.has(image.index)) {
 				opened.set(image.index, entry);
 				this.images.push(entry);
@@ -349,17 +323,14 @@ export class GltfEntry extends LoadEntry {
 }
 
 // Nothing unheld is kept: its images stay by their own idle limit, and the file by the browser's.
-const legacy = new LoadTable<GltfEntry>(0, outdateDocument);
-const pbr = new LoadTable<GltfEntry>(0, outdateDocument);
+const legacy = new LoadTable<GltfEntry>(0, outdateFile);
+const pbr = new LoadTable<GltfEntry>(0, outdateFile);
 
-// The images inside a .glb go with it (Bevy replaces the labelled parts of a file, server/info.rs:452-470).
-function outdateDocument(url: string): void {
-	evictFile(url);
-	imageCache().evictInside(url);
-}
-
-// The loaded documents of one material import by URL: peek, evict, limitIdle (0 at first), clearIdle.
-export function gltfCache(materials: GltfMaterialImport = GltfMaterialImport.Legacy): LoadTable<GltfEntry> {
+// The loaded documents of one material import by URL: peek, evict, limitIdle (0 at first),
+// clearIdle.
+export function gltfCache(
+	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
+): LoadTable<GltfEntry> {
 	return materials == GltfMaterialImport.Legacy ? legacy : pbr;
 }
 

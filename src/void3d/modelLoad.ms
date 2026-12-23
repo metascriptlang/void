@@ -1,18 +1,26 @@
 // OBJ and FBX models by URL, over the same table a glTF is (gltfLoad.ms): one entry per URL and
-// material import, decoded on the pool, ready once every file it names is. Its `data` is a glTF's, so
-// addGltfAssets, addGltfNodes and the rest draw it.
+// material import, decoded on the pool, ready once every file it names is. Its `data` is a glTF's,
+// so addGltfAssets, addGltfNodes and the rest draw it.
 
-import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
+import { FileEntry, loadFile, prefetchFile, releaseFile } from "../loader/file";
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
-import { ImageEntry, imageCache, loadImage, loadImageIn, prefetchImages, releaseImage } from "../assets/imageLoad";
+import {
+	ImageEntry,
+	loadImage,
+	loadImageIn,
+	prefetchImages,
+	releaseImage,
+} from "../assets/imageLoad";
 import { GltfData, GltfFile, GltfImages, GltfMaterialImport } from "./gltf";
 import { GltfCrossing, owned, shared } from "./gltfCrossing";
+import { imagesArrived, meshBytes, outdateFile } from "./gltfLoad/entry";
 import { EMBEDDED, EmbeddedImage, ModelRead, ModelReaders, modelReaders } from "./modelDocument";
 import { besideModel, elsewhere } from "./modelPath";
 import { isFbx } from "./modelText";
 import { objLibraries, readObj } from "./objModel";
 
-// The page decodes an image an ASCII FBX spells as base64 too; elsewhere it is decoded with the model.
+// The page decodes an image an ASCII FBX spells as base64 too; elsewhere it is decoded with the
+// model.
 when (emcc) {
 	const LEFT = GltfImages.Left;
 } else {
@@ -34,12 +42,15 @@ function without(why: string, libraries: string[]): PooledModel {
 }
 
 function pooledModel(
-	bytes: Readonly<Span<uint8>>, url: string, materials: GltfMaterialImport, libraries: Readonly<Vec<GltfFile> | null>,
-	readers: Readonly<ModelReaders>,
+	bytes: Readonly<Span<uint8>>, url: string, materials: GltfMaterialImport,
+	libraries: Readonly<Vec<GltfFile> | null>, readers: Readonly<ModelReaders>,
 ): PooledModel {
 	if (isFbx(bytes)) {
 		const fbx = readers.fbx;
-		if (fbx === null) { return without(`${url}: it is an FBX; call useFbx() from src/void3d/fbx before loading it`, []); }
+		if (fbx === null) {
+			return without(`${url}: it is an FBX; ` +
+				"call useFbx() from src/void3d/fbx before loading it", []);
+		}
 		let model = fbx(bytes, url, materials, LEFT);
 		return pooledRead(model);
 	}
@@ -54,7 +65,8 @@ function pooledModel(
 function pooledRead(ref model: Result<ModelRead, string>): PooledModel {
 	if (!model.ok) { return without(model.error, []); }
 	return {
-		why: "", libraries: [], crossing: owned(model.value.read), embedded: model.value.embedded, leftOut: model.value.leftOut,
+		why: "", libraries: [], crossing: owned(model.value.read),
+		embedded: model.value.embedded, leftOut: model.value.leftOut,
 	};
 }
 
@@ -71,6 +83,7 @@ struct ModelImage {
 
 when (hcr || voidLiveAssets) {
 	import { keepLive } from "../loader/live";
+	import { imageCache } from "../assets/imageLoad";
 
 	const librariesOf: Map<string, string[]> = new Map<string, string[]>();
 
@@ -82,9 +95,9 @@ when (hcr || voidLiveAssets) {
 }
 
 export class ModelEntry extends LoadEntry {
-	// Set once the model is decoded and every place an image may lie is known, which may be before the
-	// entry is Ready, and still there when a library or an image of it failed. Whoever keeps a texture of
-	// it past the entry's release holds it through addGltfAssets.
+	// Set once the model is decoded and every place an image may lie is known, which may be before
+	// the entry is Ready, and still there when a library or an image of it failed. Whoever keeps a
+	// texture of it past the entry's release holds it through addGltfAssets.
 	data: GltfData | null = null;
 	// What the file holds and `data` does not, by name.
 	leftOut: string[] = [];
@@ -118,11 +131,7 @@ export class ModelEntry extends LoadEntry {
 		}
 		if (this.read !== null && !this.publish()) { return; }
 		let missing = this.missing;
-		for (const image of this.images) {
-			const state = image.loadState();
-			if (state == LoadState.Pending) { return; }
-			if (state == LoadState.Failed && missing == "") { missing = `${image.url}: ${image.error}`; }
-		}
+		if (!imagesArrived(this.images, missing)) { return; }
 		this.error = missing;
 		this.state = missing == "" ? LoadState.Ready : LoadState.Failed;
 	}
@@ -141,14 +150,7 @@ export class ModelEntry extends LoadEntry {
 		return 0.5 + sum / count * 0.5;
 	}
 
-	// What its meshes take; its images count in their own cache.
-	byteSize(): int64 {
-		let bytes: int64 = 0;
-		for (const mesh of this.data?.meshes ?? []) {
-			bytes += (mesh.vertices.length as int64) * 4 + (mesh.indices.length as int64) * 2;
-		}
-		return bytes;
-	}
+	byteSize(): int64 { return meshBytes(this.data); }
 
 	letGo(): void { modelCache(this.materials).release(this); }
 
@@ -194,7 +196,9 @@ export class ModelEntry extends LoadEntry {
 
 	private send(file: FileEntry): void {
 		when (emcc || js) {
-			this.pooled = pooledModel(file.bytes(), this.url, this.materials, this.libraryFiles(), modelReaders());
+			this.pooled = pooledModel(
+				file.bytes(), this.url, this.materials, this.libraryFiles(), modelReaders(),
+			);
 		} else {
 			this.readOnPool(file);
 		}
@@ -209,7 +213,9 @@ export class ModelEntry extends LoadEntry {
 			const materials = this.materials;
 			const libraries = this.libraryFiles();
 			const readers = modelReaders();
-			const done = await spawn((): PooledModel => pooledModel(own, url, materials, libraries, readers));
+			const done = await spawn(
+				(): PooledModel => pooledModel(own, url, materials, libraries, readers),
+			);
 			this.away = false;
 			if (this.file !== null) { this.pooled = done; }
 		}
@@ -242,10 +248,14 @@ export class ModelEntry extends LoadEntry {
 		return this.queued ? prefetchImages([url])[0] : loadImage(url);
 	}
 
-	private openEmbedded(file: FileEntry, uri: string, embedded: Readonly<Span<EmbeddedImage>>): ImageEntry {
+	private openEmbedded(
+		file: FileEntry, uri: string, embedded: Readonly<Span<EmbeddedImage>>,
+	): ImageEntry {
 		const index = parseInt(uri.substring(EMBEDDED.length as int32)) as int32;
 		const image = embedded[index];
-		return loadImageIn(file, `${this.url}#Image${index}`, image.offset, image.length, image.mime);
+		return loadImageIn(
+			file, `${this.url}#Image${index}`, image.offset, image.length, image.mime,
+		);
 	}
 
 	// Opens each image once, however many textures share it.
@@ -260,7 +270,8 @@ export class ModelEntry extends LoadEntry {
 			const inside = image.uri.startsWith(EMBEDDED);
 			const place = this.opened.length as int32;
 			this.opened.push({
-				entry: inside ? this.openEmbedded(file, image.uri, done.embedded) : this.open(image.uri),
+				entry: inside
+					? this.openEmbedded(file, image.uri, done.embedded) : this.open(image.uri),
 				instead: inside ? "" : elsewhere(image.uri),
 			});
 			places.set(image.index, place);
@@ -271,7 +282,8 @@ export class ModelEntry extends LoadEntry {
 		this.letGoOfFiles();
 	}
 
-	// Answers whether `data` is there: not while an image may still have to be looked for elsewhere.
+	// Answers whether `data` is there: not while an image may still have to be looked for
+	// elsewhere.
 	private publish(): boolean {
 		for (let i = 0; i < (this.opened.length as int32); i++) {
 			const image = this.opened[i];
@@ -289,14 +301,17 @@ export class ModelEntry extends LoadEntry {
 		let data = move this.read;
 		if (data === null) { unreachable; }
 		let textureImages: Vec<ImageEntry | null> = [];
-		for (const place of this.imageOf) { textureImages.push(place < 0 ? null : this.opened[place].entry); }
+		for (const place of this.imageOf) {
+			textureImages.push(place < 0 ? null : this.opened[place].entry);
+		}
 		for (const image of this.opened) { this.images.push(image.entry); }
 		data.textureImages = textureImages;
 		this.data = move data;
 		return true;
 	}
 
-	// Takes the place of what it loaded for a newer reading of its file, which leaves with the old one.
+	// Takes the place of what it loaded for a newer reading of its file, which leaves with the old
+	// one.
 	become(fresh: ModelEntry): void {
 		const opened = this.opened;
 		this.opened = fresh.opened;
@@ -323,16 +338,13 @@ export class ModelEntry extends LoadEntry {
 	}
 }
 
-const legacy = new LoadTable<ModelEntry>(0, outdateModel);
-const pbr = new LoadTable<ModelEntry>(0, outdateModel);
-
-function outdateModel(url: string): void {
-	evictFile(url);
-	imageCache().evictInside(url);
-}
+const legacy = new LoadTable<ModelEntry>(0, outdateFile);
+const pbr = new LoadTable<ModelEntry>(0, outdateFile);
 
 // The loaded models of one material import by URL: peek, evict, limitIdle (0 at first), clearIdle.
-export function modelCache(materials: GltfMaterialImport = GltfMaterialImport.Legacy): LoadTable<ModelEntry> {
+export function modelCache(
+	materials: GltfMaterialImport = GltfMaterialImport.Legacy,
+): LoadTable<ModelEntry> {
 	return materials == GltfMaterialImport.Pbr ? pbr : legacy;
 }
 
@@ -360,9 +372,11 @@ function held(url: string, materials: GltfMaterialImport, queued: boolean): Mode
 }
 
 // The entry for the .obj or .fbx at `url`, held once more, starting its load the first time; one a
-// prefetch still holds back starts now. What it is, its bytes say; an FBX needs useFbx(). Each call is
-// paired with a releaseModel.
-export function loadModelFile(url: string, materials: GltfMaterialImport = GltfMaterialImport.Legacy): ModelEntry {
+// prefetch still holds back starts now. What it is, its bytes say; an FBX needs useFbx(). Each call
+// is paired with a releaseModel.
+export function loadModelFile(
+	url: string, materials: GltfMaterialImport = GltfMaterialImport.Legacy,
+): ModelEntry {
 	const entry = held(url, materials, false);
 	if (entry.state == LoadState.Pending) { entry.hurry(); }
 	return entry;
@@ -377,4 +391,6 @@ export function prefetchModelFiles(
 	return entries;
 }
 
-export function releaseModel(this entry: ModelEntry): void { modelCache(entry.materials).release(entry); }
+export function releaseModel(this entry: ModelEntry): void {
+	modelCache(entry.materials).release(entry);
+}
