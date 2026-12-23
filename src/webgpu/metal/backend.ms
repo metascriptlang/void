@@ -798,19 +798,25 @@ export function mapWaitedFrame(): int64 { return mtlWaitedFrame(); }
 
 let deviceName: string = "";
 
+function holdDevice(native: Ptr<void>): void {
+	device = mtlDeviceFrom(native);
+	queue = mtlNewCommandQueue(device);
+	sharedStorage = mtlUsesSharedStorage(device) == 1;
+}
+
+function releaseDevice(): void {
+	mtlReleaseQueue(queue);
+	mtlReleaseDevice(device);
+}
+
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device === null) { stop("requestDevice needs the native MTLDevice"); }
 	checkMirroredConstants();
-	device = mtlDeviceFrom(environment.device);
-	queue = mtlNewCommandQueue(device);
-	sharedStorage = mtlUsesSharedStorage(device) == 1;
+	holdDevice(environment.device);
 	deviceName = mtlDeviceName(device) as string;
 	mtlFrameSemaphoreCreate(FRAMES_IN_FLIGHT);
-	commandBuffer = NO_COMMAND_BUFFER;
-	uploads = NO_COMMAND_BUFFER;
-	encoder = NO_ENCODER;
-	computeEncoder = NO_ENCODER;
-	bound = { appliedPipeline: 0 };
+	dropCommands();
+	resetBound();
 	const sampleCount = cachedCanvas().sampleCount;
 	if (mtlSupportsSampleCount(device, sampleCount) == 0) {
 		stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`);
@@ -842,8 +848,7 @@ export function shutdown(): void {
 	mtlFrameSemaphoreWaitAll();
 	mtlForgetSubmitted();
 	mtlReleaseAllPending();
-	mtlReleaseQueue(queue);
-	mtlReleaseDevice(device);
+	releaseDevice();
 }
 
 export function adapterInfo(): GPUAdapterInfo {
@@ -863,6 +868,38 @@ export function nativeCommandBuffer(): Ptr<void> { return mtlCommandBufferNative
 function beginFrame(): void {
 	if (commandBuffer != null) { return; }
 	commandBuffer = mtlBeginCommandBuffer(queue);
+}
+
+function openUploads(): void {
+	if (uploads == null) { uploads = mtlBeginUploadCommandBuffer(queue); }
+}
+
+function openRenderEncoder(label: string | null): void {
+	encoder = mtlBeginPass(commandBuffer);
+	if (encoder == null) { stop("renderCommandEncoderWithDescriptor returned nil"); }
+	mtlSetLabel(encoder as Ptr<void>, labelText(label));
+}
+
+function closeRenderEncoder(): void {
+	mtlEndPass(encoder);
+	encoder = NO_ENCODER;
+}
+
+function openComputeEncoder(label: string | null): void {
+	computeEncoder = mtlBeginComputePass(commandBuffer, labelText(label));
+	if (computeEncoder == null) { stop("computeCommandEncoder returned nil"); }
+}
+
+function closeComputeEncoder(): void {
+	mtlEndPass(computeEncoder);
+	computeEncoder = NO_ENCODER;
+}
+
+function dropCommands(): void {
+	commandBuffer = NO_COMMAND_BUFFER;
+	uploads = NO_COMMAND_BUFFER;
+	encoder = NO_ENCODER;
+	computeEncoder = NO_ENCODER;
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
@@ -914,7 +951,7 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 // Committed ahead of the frame's command buffer, so the write lands before every command of the
 // frame, as WebGPU orders queue.writeBuffer before the submit that follows it.
 function uploadBuffer<T>(index: int32, offset: int64, data: Readonly<Span<T>>, bytes: int64): void {
-	if (uploads == null) { uploads = mtlBeginUploadCommandBuffer(queue); }
+	openUploads();
 	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
 	if (staging == null) { stop(`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`); }
 	mtlBlitBufferToBuffer(uploads, staging, 0, buffers[index].natives[buffers[index].active], offset, bytes);
@@ -940,6 +977,12 @@ function nextBufferCopy(index: int32): void {
 		if (buffers[index].natives[next] == null) { stop(`newBufferWithLength failed for GPUBuffer ${bufferRecords.slots[index].id}`); }
 	}
 	buffers[index].active = next;
+	invalidateBindings();
+}
+
+function resetBound(): void { bound = { appliedPipeline: 0 }; }
+
+function invalidateBindings(): void {
 	bound.vertexDirty = true;
 	bound.resourcesDirty = true;
 	bound.uniformsDirty = true;
@@ -1025,8 +1068,8 @@ export function writeTexture<T>(
 		}
 		beginFrame();
 		target = commandBuffer;
-	} else if (uploads == null) {
-		uploads = mtlBeginUploadCommandBuffer(queue);
+	} else {
+		openUploads();
 		target = uploads;
 	}
 	const staging = mtlNewStagingBuffer(device, data[0], layout.offset, span);
@@ -1577,14 +1620,10 @@ export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPUR
 		mtlPassSamples(querySets[q].samples, descriptor.timestampWrites.beginningOfPassWriteIndex, descriptor.timestampWrites.endOfPassWriteIndex);
 	}
 	if (descriptor.occlusionQuerySet.id != 0) { mtlPassVisibility(querySets[querySetRecords.slotIndex(descriptor.occlusionQuerySet.id)].visibility); }
-	encoder = mtlBeginPass(commandBuffer);
-	if (encoder == null) { stop("renderCommandEncoderWithDescriptor returned nil"); }
-	mtlSetLabel(encoder as Ptr<void>, labelText(descriptor.label));
+	openRenderEncoder(descriptor.label);
 	mtlSetViewport(encoder, 0.0, 0.0, extent.width, extent.height, 0.0, 1.0);
 	bound.appliedPipeline = 0;
-	bound.vertexDirty = true;
-	bound.resourcesDirty = true;
-	bound.uniformsDirty = true;
+	invalidateBindings();
 	return { id: 1 };
 }
 
@@ -1595,8 +1634,7 @@ function resolveTexture(colorView: int32, resolveId: uint32): Ptr<MtlTextureImpl
 }
 
 export function endPass(): void {
-	mtlEndPass(encoder);
-	encoder = NO_ENCODER;
+	closeRenderEncoder();
 	if (passShowsScreen) { mtlPresentDrawable(commandBuffer); }
 }
 
@@ -1707,9 +1745,7 @@ function applyPipeline(): void {
 	const p = slotOf(boundFacts.pipeline);
 	mtlSetPipeline(encoder, pipelines[p].state, pipelines[p].depth, pipelines[p].cullMode as int32, pipelines[p].winding as int32, pipelines[p].depthBias, pipelines[p].depthBiasSlope, pipelines[p].depthBiasClamp, pipelines[p].depthClamp, pipelines[p].wireframe);
 	bound.appliedPipeline = boundFacts.pipeline;
-	bound.vertexDirty = true;
-	bound.resourcesDirty = true;
-	bound.uniformsDirty = true;
+	invalidateBindings();
 }
 
 function clearBinds(): void {
@@ -1993,10 +2029,9 @@ export function beginComputePass(passEncoder: GPUCommandEncoder, descriptor: GPU
 		stop("GPUComputePassDescriptor.timestampWrites is not ported to metal: a compute pass's counter sample is not written before a resolve that follows it in the same command buffer");
 	}
 	beginFrame();
-	computeEncoder = mtlBeginComputePass(commandBuffer, labelText(descriptor.label));
-	if (computeEncoder == null) { stop("computeCommandEncoder returned nil"); }
+	openComputeEncoder(descriptor.label);
 	computeStale = false;
-	settledTurn = dispatchTurn - 1;
+	settleTurns();
 	clearBinds();
 	return { id: 1 };
 }
@@ -2060,6 +2095,10 @@ function meets(ref turns: DispatchTurns, writes: boolean): boolean {
 	return met;
 }
 
+function settleTurns(): void { settledTurn = dispatchTurn - 1; }
+
+function nextTurn(): void { dispatchTurn += 1; }
+
 // A pass's dispatches run side by side, but for one that reads what an earlier one wrote, or writes what
 // it read or wrote: that one waits for all before it, as WebGPU orders a dispatch's usage scope.
 function waitForEarlier(s: int32, indirect: int32): void {
@@ -2076,9 +2115,9 @@ function waitForEarlier(s: int32, indirect: int32): void {
 	}
 	if (waits) {
 		mtlComputeBarrier(computeEncoder);
-		settledTurn = dispatchTurn - 1;
+		settleTurns();
 	}
-	dispatchTurn += 1;
+	nextTurn();
 }
 
 export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
@@ -2097,10 +2136,7 @@ export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): vo
 	mtlDispatchIndirect(computeEncoder, liveBuffer(b), offset, size[0], size[1], size[2]);
 }
 
-export function endComputePass(): void {
-	mtlEndPass(computeEncoder);
-	computeEncoder = NO_ENCODER;
-}
+export function endComputePass(): void { closeComputeEncoder(); }
 
 export function limits(): GPUSupportedLimits {
 	const maxBuffer = mtlMaxBufferLength(device);
