@@ -25,8 +25,21 @@ export struct TableEntries {
 	entries: Vec<int32>;
 }
 
-@noinline function stopOnMissingEntry(group: int32, slot: TableSlot): never {
-	stop(`bind group ${group} has no entry for shader binding ${slot.binding}`);
+function filled(this entry: GPUBindGroupEntry): boolean {
+	return entry.buffer.id != 0 || entry.textureView.id != 0 || entry.sampler.id != 0;
+}
+
+function entryFor(
+	descriptor: GPUBindGroupDescriptor,
+	group: int32,
+	binding: int32,
+	kind: BindingKind,
+): int32 {
+	for (let e: int32 = 0; e < GPU_MAX_BIND_GROUP_ENTRIES; e++) {
+		const entry: GPUBindGroupEntry = descriptor.entries[e];
+		if (entry.filled() && addressesBinding(group, entry.binding, binding, kind)) { return e; }
+	}
+	stop(`bind group ${group} has no entry for shader binding ${binding}`);
 }
 
 export function tableEntries(layout: ShaderLayout, group: int32, descriptor: GPUBindGroupDescriptor): Vec<TableEntries> {
@@ -34,14 +47,7 @@ export function tableEntries(layout: ShaderLayout, group: int32, descriptor: GPU
 	for (const table of layout.tables) {
 		let entries: Vec<int32> = [];
 		for (const slot of table.slots) {
-			let found: int32 = -1;
-			for (let e: int32 = 0; e < GPU_MAX_BIND_GROUP_ENTRIES && found < 0; e++) {
-				const entry: GPUBindGroupEntry = descriptor.entries[e];
-				const used = entry.buffer.id != 0 || entry.textureView.id != 0 || entry.sampler.id != 0;
-				if (used && addressesBinding(group, entry.binding, slot.binding, slot.kind)) { found = e; }
-			}
-			if (found < 0) { stopOnMissingEntry(group, slot); }
-			entries.push(found);
+			entries.push(entryFor(descriptor, group, slot.binding, slot.kind));
 		}
 		tables.push({ entries: entries });
 	}
@@ -52,7 +58,7 @@ function compactIndex(descriptor: GPUBindGroupDescriptor, e: int32): int32 {
 	let compact: int32 = 0;
 	for (let i: int32 = 0; i < e; i++) {
 		const entry: GPUBindGroupEntry = descriptor.entries[i];
-		if (entry.buffer.id != 0 || entry.textureView.id != 0 || entry.sampler.id != 0) { compact += 1; }
+		if (entry.filled()) { compact += 1; }
 	}
 	return compact;
 }
@@ -60,18 +66,13 @@ function compactIndex(descriptor: GPUBindGroupDescriptor, e: int32): int32 {
 function uniformsOf(ref r: Resources, ref native: GroupNative, layout: ShaderLayout, id: uint32, descriptor: GPUBindGroupDescriptor): void {
 	const record = bindGroupRecords.record(id);
 	for (const uniform of layout.uniforms) {
-		let found: int32 = -1;
-		for (let e: int32 = 0; e < GPU_MAX_BIND_GROUP_ENTRIES && found < 0; e++) {
-			const entry: GPUBindGroupEntry = descriptor.entries[e];
-			if (entry.buffer.id != 0 && addressesBinding(GPU_UNIFORM_GROUP, entry.binding, uniform.binding, BindingKind.Uniform)) { found = e; }
-		}
-		if (found < 0) { stop(`bind group ${GPU_UNIFORM_GROUP} has no entry for uniform binding ${uniform.binding}`); }
-		const entry: GPUBindGroupEntry = descriptor.entries[found];
+		const e = entryFor(descriptor, GPU_UNIFORM_GROUP, uniform.binding, BindingKind.Uniform);
+		const entry: GPUBindGroupEntry = descriptor.entries[e];
 		const b = bufferRecords.slotIndex(entry.buffer.id);
 		native.uniforms.push({
 			buffer: entry.buffer.id,
 			address: r.buffers[b].address + (entry.offset as uint64),
-			dynamicIndex: record.dynamicIndex[compactIndex(descriptor, found)],
+			dynamicIndex: record.dynamicIndex[compactIndex(descriptor, e)],
 		});
 		native.uses.push({ buffer: entry.buffer.id, view: 0, state: STATE_CONSTANT_BUFFER });
 	}
