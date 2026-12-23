@@ -31,10 +31,12 @@ function paeth(a: int32, b: int32, c: int32): int32 {
 
 // A row back from its steps from the texel `step` bytes to the left, the one above or both.
 function unfilterRow(
-	filter: Filter, row: Span<uint8>, prior: Readonly<Span<uint8>>, raw: Readonly<Span<uint8>>,
-	step: int32,
+	filter: Filter, row: Span<uint8>, priorRow: Readonly<Span<uint8>>,
+	rawRow: Readonly<Span<uint8>>, step: int32,
 ): void {
 	const count = row.length;
+	const prior: Readonly<Span<uint8>> = priorRow[0..count];
+	const raw: Readonly<Span<uint8>> = rawRow[0..count];
 	match (filter) {
 		Filter.None => {
 			for (let k: int32 = 0; k < count; k++) { row[k] = raw[k]; }
@@ -80,6 +82,7 @@ function unfilterRow(
 }
 
 // Samples of 1, 2 or 4 bits, the first in the top of its byte.
+@inline
 function unpackSamples(
 	packed: Readonly<Span<uint8>>, out: Span<uint8>, count: int32, depth: int32, scale: int32,
 ): void {
@@ -119,7 +122,9 @@ function copyRow8(
 	row: Readonly<Span<uint8>>, out: Span<uint8>, x: int32, imgN: int32, outN: int32,
 ): void {
 	if (imgN == outN) {
-		for (let i: int32 = 0; i < x * imgN; i++) { out[i] = row[i]; }
+		const count = out.length;
+		const from: Readonly<Span<uint8>> = row[0..count];
+		for (let i: int32 = 0; i < count; i++) { out[i] = from[i]; }
 	} else if (imgN == 1) {
 		for (let i: int32 = 0; i < x; i++) {
 			out[i * 2] = row[i];
@@ -196,7 +201,12 @@ function createPngImageRaw(
 		if (depth == 8) {
 			copyRow8(row, out, x, imgN, outN);
 		} else {
-			unpackSamples(row, out, x * imgN, depth, scale);
+			// clang folds the shifts of the inlined loop only for a constant depth: keep one call a depth.
+			match (depth) {
+				1 => unpackSamples(row, out, x * imgN, 1, scale),
+				2 => unpackSamples(row, out, x * imgN, 2, scale),
+				_ => unpackSamples(row, out, x * imgN, 4, scale),
+			}
 			if (imgN != outN) { alphaExpand8InPlace(out, x, imgN); }
 		}
 	}
