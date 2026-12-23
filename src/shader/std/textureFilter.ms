@@ -4,14 +4,14 @@ import { checkedLayer, loadTexel, sliceTexels, texelIndex, wrapped } from "./tex
 import { Sampler, Texture1d, Texture2d, Texture2dArray, Texture3d, TextureCube } from "./textures";
 import { Vec2i, Vec3i } from "./vectors";
 
+function imageOf(texels: float32[], width: int32, height: int32, at: int32): Texture2d {
+	const size = width * height * 4;
+	return { width, height, texels: sliceTexels(texels, at * size, size) };
+}
+
 export function layerOf(op: string, texture: Texture2dArray, layer: int32): Texture2d {
 	checkedLayer(op, layer, texture.layers);
-	const size = texture.width * texture.height * 4;
-	return {
-		width: texture.width,
-		height: texture.height,
-		texels: sliceTexels(texture.texels, layer * size, size),
-	};
+	return imageOf(texture.texels, texture.width, texture.height, layer);
 }
 
 // The face a direction reads and where on it, by the OpenGL specification's cube map table
@@ -25,13 +25,7 @@ export function cubeFaceIndex(dir: Vec3f): int32 {
 }
 
 export function cubeFaceOf(texture: TextureCube, dir: Vec3f): Texture2d {
-	const face = cubeFaceIndex(dir);
-	const size = texture.size * texture.size * 4;
-	return {
-		width: texture.size,
-		height: texture.size,
-		texels: sliceTexels(texture.texels, face * size, size),
-	};
+	return imageOf(texture.texels, texture.size, texture.size, cubeFaceIndex(dir));
 }
 
 export function cubeFaceUv(dir: Vec3f): Vec2f {
@@ -109,12 +103,7 @@ export function rowOf(texture: Texture1d): Texture2d {
 }
 
 export function sliceOf(texture: Texture3d, z: int32): Texture2d {
-	const size = texture.width * texture.height * 4;
-	return {
-		width: texture.width,
-		height: texture.height,
-		texels: sliceTexels(texture.texels, z * size, size),
-	};
+	return imageOf(texture.texels, texture.width, texture.height, z);
 }
 
 // Trilinear on a texture of one level: each of the two slices around the coordinate is sampled
