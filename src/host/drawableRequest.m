@@ -10,8 +10,11 @@
 
 typedef enum { IDLE, QUEUED, ACQUIRING, COMPLETE } RequestState;
 
-// How long a frame after a rest waits for the layer, which then answers at once; no frame of a run ever waits.
-static const NSTimeInterval AFTER_REST_WAIT = 0.002;
+// How long a frame waits for its drawable, and the seconds between two skipped ticks: at first, and at most
+// (docs/EMBED.md "Frame admission").
+static const NSTimeInterval DRAWABLE_WAIT = 0.004;
+static const CFTimeInterval FIRST_PAUSE = 0.25;
+static const CFTimeInterval LONGEST_PAUSE = 64;
 
 @interface VoidDrawableRequest : NSObject {
 @public
@@ -21,6 +24,8 @@ static const NSTimeInterval AFTER_REST_WAIT = 0.002;
 	RequestState state;
 	CGSize size;
 	id<CAMetalDrawable> drawable;
+	CFTimeInterval skipAgainAt;
+	CFTimeInterval pause;
 }
 @end
 
@@ -50,14 +55,24 @@ static const NSTimeInterval AFTER_REST_WAIT = 0.002;
 
 - (BOOL)resizedLocked { return state != IDLE && !CGSizeEqualToSize(size, layer.drawableSize); }
 
+// A tick that finds no drawable has one frame too many queued, which only a skipped tick takes out again: Chromium's
+// ShouldRecoverImplLatency (cc/scheduler/scheduler.cc:780 @60.0.3112.113), which skips when its estimates say the frame
+// after will keep up. Here a queue that fills again before the pause has passed twice makes the next pause twice as long.
+- (BOOL)skipsToDrainLocked {
+	const CFTimeInterval now = CACurrentMediaTime();
+	if (now < skipAgainAt) return NO;
+	pause = now < skipAgainAt + pause ? MIN(pause * 2, LONGEST_PAUSE) : FIRST_PAUSE;
+	skipAgainAt = now + pause;
+	return YES;
+}
+
 // A resized layer needs its new size in this refresh, so that frame waits for the layer as it did before.
 - (BOOL)readyLocked {
 	if ([self resizedLocked]) return YES;
-	if (state == IDLE) {
-		[self queueLocked];
-		NSDate *until = [NSDate dateWithTimeIntervalSinceNow:AFTER_REST_WAIT];
-		while (state != COMPLETE && [changed waitUntilDate:until]) {}
-	}
+	if (state == IDLE) [self queueLocked];
+	else if (state != COMPLETE && [self skipsToDrainLocked]) return NO;
+	NSDate *until = [NSDate dateWithTimeIntervalSinceNow:DRAWABLE_WAIT];
+	while (state != COMPLETE && [changed waitUntilDate:until]) {}
 	return state == COMPLETE;
 }
 

@@ -1,5 +1,5 @@
 // A host view under continuous frames never waits for a drawable: a burst of frames in one
-// vsync is refused once the layer's drawables are all in flight, the refusal returns at once,
+// vsync is refused once the layer's drawables are all in flight, the refusal comes within one refresh, 4 ms of it the wait every frame has,
 // and the frames after it keep one per vsync without a call that waits for the display. A hidden
 // window refuses frames instead of waiting in nextDrawable, and draws again once shown.
 
@@ -28,7 +28,7 @@ const STEADY_TICKS: int32 = 240 as int32;
 const BURST_LIMIT: int32 = 8 as int32;
 const DRAWABLES: int32 = 3 as int32;
 const WAITING_MS: float64 = 4.0;
-const REFUSAL_MS: float64 = 1.0;
+const REFUSAL_MS: float64 = 8.0;
 const HIDDEN_MS: float64 = 1000.0;
 const SHOWN_WITHIN_MS: float64 = 1000.0;
 
