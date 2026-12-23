@@ -23,8 +23,9 @@ export function outOfSimulation(s: SimParams, v: Vec3f): Vec3f {
 	);
 }
 
-// sin to its last bits near 0. A shader's own is held to an absolute error only (Vulkan allows 2^-11), and a
-// particle just born turns by a few millionths, which orbitVelocity divides by as short a time.
+// sin to its last bits near 0. A shader's own is held to an absolute error only (Vulkan allows
+// 2^-11), and a particle just born turns by a few millionths, which orbitVelocity divides by as
+// short a time.
 function sineOf(x: float32): float32 {
 	if (x > 1.0 || x < -1.0) { return sin(x); }
 	const q: float32 = x * x;
@@ -34,17 +35,20 @@ function sineOf(x: float32): float32 {
 // How far turning `v` about X, then Y, then Z by the angles of `turn` moves it.
 function turnOffset(v: Vec3f, turn: Vec3f): Vec3f {
 	const half: Vec3f = vec3f(sineOf(turn.x * 0.5), sineOf(turn.y * 0.5), sineOf(turn.z * 0.5));
-	const cosLess1: Vec3f = vec3f(-2.0 * half.x * half.x, -2.0 * half.y * half.y, -2.0 * half.z * half.z);
+	const cosLess1: Vec3f = vec3f(
+		-2.0 * half.x * half.x, -2.0 * half.y * half.y, -2.0 * half.z * half.z,
+	);
 	const sine: Vec3f = vec3f(sineOf(turn.x), sineOf(turn.y), sineOf(turn.z));
 	const x: Vec3f = vec3f(0.0, v.y * cosLess1.x - v.z * sine.x, v.y * sine.x + v.z * cosLess1.x);
 	const a: Vec3f = v + x;
-	const y: Vec3f = x + vec3f(a.x * cosLess1.y + a.z * sine.y, 0.0, a.z * cosLess1.y - a.x * sine.y);
+	const y: Vec3f = x
+		+ vec3f(a.x * cosLess1.y + a.z * sine.y, 0.0, a.z * cosLess1.y - a.x * sine.y);
 	const c: Vec3f = v + y;
 	return y + vec3f(c.x * cosLess1.z - c.y * sine.z, c.x * sine.z + c.y * cosLess1.z, 0.0);
 }
 
-// A particle born on a step's edge has none of the step left on one target and an ulp of it on the other.
-// It turns as fast on both.
+// A particle born on a step's edge has none of the step left on one target and an ulp of it on the
+// other. It turns as fast on both.
 const SHORTEST_TURN: float32 = 1e-6;
 
 // velocityOverLifetime's orbital and radial parts for a particle `from` the orbit's centre: Godot's
@@ -87,10 +91,12 @@ function excess(v: float32, cap: float32): float32 {
 	return 0.0;
 }
 
-// `velocity` after limitVelocityOverLifetime clamps its sum with `animated`: a cap on each axis when
-// cap.w is 1, else cap.x on the speed. The excess decays by (1 - dampen) every 1/30 s at any step
-// size (tests/unity/goldens/limit_velocity_dampen05_dt30, _dt60).
-export function limited(velocity: Vec3f, animated: Vec3f, cap: Vec4f, dampen: float32, dt: float32): Vec3f {
+// `velocity` after limitVelocityOverLifetime clamps its sum with `animated`: a cap on each axis
+// when cap.w is 1, else cap.x on the speed. The excess decays by (1 - dampen) every 1/30 s at any
+// step size (tests/unity/goldens/limit_velocity_dampen05_dt30, _dt60).
+export function limited(
+	velocity: Vec3f, animated: Vec3f, cap: Vec4f, dampen: float32, dt: float32,
+): Vec3f {
 	if (!(dt > 0.0)) { return velocity; }
 	const removed: float32 = 1.0 - pow(1.0 - dampen, 30.0 * dt);
 	const total: Vec3f = velocity + animated;
@@ -112,9 +118,11 @@ export struct NoisePush {
 	size: float32;
 }
 
-// The push of the field value `n`, already remapped, with the module's curves at the particle's age:
-// `strength` per axis, `position` the damped position amount, `spin` degrees a second, `grow`.
-export function noisePush(n: Vec3f, strength: Vec3f, position: float32, spin: float32, grow: float32): NoisePush {
+// The push of the field value `n`, already remapped, with the module's curves at the particle's
+// age: `strength` per axis, `position` the damped position amount, `spin` degrees a second, `grow`.
+export function noisePush(
+	n: Vec3f, strength: Vec3f, position: float32, spin: float32, grow: float32,
+): NoisePush {
 	return {
 		velocity: scaled(vec3f(n.x * strength.x, n.y * strength.y, n.z * strength.z), position),
 		spin: n.x * spin * DEGREE,

@@ -65,7 +65,9 @@ function spotOnPlaced(
 ): ShapeSpot {
 	if (shape.kind.x == SHAPE_MESH) {
 		if (sys.patches.length == 0) {
-			unreachable("ShapeType.Mesh spawns on the mesh placeSpawnMesh gives, and the app gave none");
+			unreachable(
+				"ShapeType.Mesh spawns on the mesh placeSpawnMesh gives, and the app gave none"
+			);
 		}
 		let at: int32 = patchDrawn(seed, shape.kind.w) * PATCH_ROWS;
 		if (!patchKept(seed, sys.patches[at].w)) {

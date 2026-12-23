@@ -58,10 +58,12 @@ export function linearCurve(points: Span<CurveKey>): AnimationCurve {
 	const n: int32 = keys.length as int32;
 	for (let i = 0; i < n; i++) {
 		if (i > 0) {
-			keys[i].inSlope = (keys[i].value - keys[i - 1].value) / (keys[i].time - keys[i - 1].time);
+			keys[i].inSlope = (keys[i].value - keys[i - 1].value)
+				/ (keys[i].time - keys[i - 1].time);
 		}
 		if (i + 1 < n) {
-			keys[i].outSlope = (keys[i + 1].value - keys[i].value) / (keys[i + 1].time - keys[i].time);
+			keys[i].outSlope = (keys[i + 1].value - keys[i].value)
+				/ (keys[i + 1].time - keys[i].time);
 		}
 	}
 	return { keys: keys };
@@ -88,7 +90,9 @@ export function curveOf(multiplier: float32, curve: AnimationCurve): MinMaxCurve
 	};
 }
 
-export function twoCurves(multiplier: float32, min: AnimationCurve, max: AnimationCurve): MinMaxCurve {
+export function twoCurves(
+	multiplier: float32, min: AnimationCurve, max: AnimationCurve,
+): MinMaxCurve {
 	return {
 		mode: CurveMode.TwoCurves, scalar: multiplier, minScalar: 0.0,
 		maxCurve: max, minCurve: min,

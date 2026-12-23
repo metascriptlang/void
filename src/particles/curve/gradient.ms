@@ -105,9 +105,12 @@ export function validate(this gradient: Gradient): Result<int32, CurveError> {
 	return Result.ok(colors);
 }
 
-@inline export function mixRgb(a: ParticleColor, b: ParticleColor, u: float32, g: Gradient): ParticleColor {
+@inline export function mixRgb(
+	a: ParticleColor, b: ParticleColor, u: float32, g: Gradient,
+): ParticleColor {
 	const c = keyColorMix(
-		vec3f(a.r, a.g, a.b), vec3f(b.r, b.g, b.b), u, (g.mode as int32) as float32, (g.colorSpace as int32) as float32,
+		vec3f(a.r, a.g, a.b), vec3f(b.r, b.g, b.b), u, (g.mode as int32) as float32,
+		(g.colorSpace as int32) as float32,
 	);
 	return { r: c.x, g: c.y, b: c.z, a: 1.0 };
 }

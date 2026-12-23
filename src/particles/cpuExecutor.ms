@@ -3,20 +3,20 @@
 // through the blocks of simBlocks.ms that the GPU target's kernels call.
 
 import {
-	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, DRAW_FORCE, DRAW_LIFETIME, DRAW_LIMIT, DRAW_SIZE, DRAW_SIZE_LIFE,
-	DRAW_SIZE_SPEED, DRAW_SIZE_Y, DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE, DRAW_VELOCITY, DRAW_FRAME, DRAW_GRAVITY, DRAW_NOISE, DRAW_ROTATION,
-	DRAW_ROTATION_LIFE, DRAW_ROTATION_SPEED, DRAW_ROTATION_Y, DRAW_ROTATION_Z, DRAW_START_FRAME, MoveValues, NoisePush,
-	SheetRows, SimParams, SimParticle, SimStep, StartValues, ageParticle, dragBySize, initParticle, intoSimulation, isDead,
-	moveParticle, noisePush, orbitVelocity, particleStep, rotationSign, sheetFrame, sheetTime, simParams, spawnSeed, turned,
-	within,
+	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, DRAW_FORCE, DRAW_LIFETIME, DRAW_LIMIT, DRAW_SIZE,
+	DRAW_SIZE_LIFE, DRAW_SIZE_SPEED, DRAW_SIZE_Y, DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE,
+	DRAW_VELOCITY, DRAW_FRAME, DRAW_GRAVITY, DRAW_NOISE, DRAW_ROTATION, DRAW_ROTATION_LIFE,
+	DRAW_ROTATION_SPEED, DRAW_ROTATION_Y, DRAW_ROTATION_Z, DRAW_START_FRAME, MoveValues, NoisePush,
+	SheetRows, SimParams, SimParticle, SimStep, StartValues, ageParticle, dragBySize, initParticle,
+	intoSimulation, isDead, moveParticle, noisePush, orbitVelocity, particleStep, rotationSign,
+	sheetFrame, sheetTime, simParams, spawnSeed, turned, within,
 } from "./simBlocks";
 import { noiseField } from "./noise";
 import { sheetRows } from "./simTables";
 import {
-	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, FRAME, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X, POS_Y, POS_Z, ROT_X, ROT_Y,
-	ROT_Z, SIZE_X, SIZE_Y,
-	SIZE_Z, START_A, START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z,
-	columnStride,
+	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, FRAME, LIFETIME, PARTICLE_COLUMNS, PENDING, POS_X,
+	POS_Y, POS_Z, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y, SIZE_Z, START_A, START_B, START_G, START_R,
+	START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z, columnStride,
 } from "./columns";
 import { EmitterRows, SpawnInstant, runInstant } from "./spawnRun";
 import { LimitVelocityOverLifetimeModule, ParticleSystemAsset, SimulationSpace } from "./asset";
@@ -43,7 +43,9 @@ export function create(this typeof CpuSimState, capacity: int32): CpuSimState {
 	return { columns, seeds, count: 0, capacity, stride, spawned: 0 };
 }
 
-function cellOf(sim: CpuSimState, c: int32, i: int32): float32 { return sim.columns[c * sim.stride + i]; }
+function cellOf(sim: CpuSimState, c: int32, i: int32): float32 {
+	return sim.columns[c * sim.stride + i];
+}
 
 export function loadParticle(sim: CpuSimState, i: int32): SimParticle {
 	return {
@@ -70,7 +72,9 @@ function storeParticle(ref sim: CpuSimState, i: int32, p: SimParticle): void {
 }
 
 // T0's spawnAt draws of the start values.
-function startValues(a: ParticleSystemAsset, c: CompiledCurves, seed: uint32, cycleN: float32): StartValues {
+function startValues(
+	a: ParticleSystemAsset, c: CompiledCurves, seed: uint32, cycleN: float32,
+): StartValues {
 	const x = max(0.0, c.startSizeX.evaluate(cycleN, unitDraw(seed, DRAW_SIZE)));
 	const separate = a.main.startSize3D;
 	const color = a.main.startColor.evaluate(cycleN, unitDraw(seed, DRAW_COLOR));
@@ -110,14 +114,17 @@ function storeStart(ref sim: CpuSimState, i: int32, start: StartValues): void {
 }
 
 function axes(
-	x: CompiledMinMaxCurve, y: CompiledMinMaxCurve, z: CompiledMinMaxCurve, separate: boolean, t: float32, r: float32,
+	x: CompiledMinMaxCurve, y: CompiledMinMaxCurve, z: CompiledMinMaxCurve, separate: boolean,
+	t: float32, r: float32,
 ): Vec3f {
 	const along = x.evaluate(t, r);
 	return separate ? vec3f(along, y.evaluate(t, r), z.evaluate(t, r)) : vec3f(along, along, along);
 }
 
 // The Noise module's push, as the GPU target's noiseValues reads it from its tables.
-function noiseValues(s: SimParams, p: SimParticle, seed: uint32, a: ParticleSystemAsset, c: CompiledCurves): NoisePush {
+function noiseValues(
+	s: SimParams, p: SimParticle, seed: uint32, a: ParticleSystemAsset, c: CompiledCurves,
+): NoisePush {
 	const n = a.noise;
 	if (!n.enabled) { return { velocity: vec3f(0.0, 0.0, 0.0), spin: 0.0, size: 1.0 }; }
 	const tN = saturate(p.age / p.lifetime);
@@ -128,7 +135,8 @@ function noiseValues(s: SimParams, p: SimParticle, seed: uint32, a: ParticleSyst
 	);
 	if (n.remapEnabled) {
 		field = vec3f(
-			c.noiseRemapX.evaluate((field.x + 1.0) * 0.5, r), c.noiseRemapY.evaluate((field.y + 1.0) * 0.5, r),
+			c.noiseRemapX.evaluate((field.x + 1.0) * 0.5, r),
+			c.noiseRemapY.evaluate((field.y + 1.0) * 0.5, r),
 			c.noiseRemapZ.evaluate((field.z + 1.0) * 0.5, r),
 		);
 	}
@@ -140,19 +148,24 @@ function noiseValues(s: SimParams, p: SimParticle, seed: uint32, a: ParticleSyst
 }
 
 // 1 when a module's vector in `space` crosses into the simulation's.
-function crosses(space: SimulationSpace, simulated: SimulationSpace): float32 { return space == simulated ? 0.0 : 1.0; }
+function crosses(space: SimulationSpace, simulated: SimulationSpace): float32 {
+	return space == simulated ? 0.0 : 1.0;
+}
 
 // The modules the step's motion names, as the GPU target's moveValues reads them from its tables.
 function moveValues(
-	s: SimParams, p: SimParticle, seed: uint32, width: float32, noise: Vec3f, a: ParticleSystemAsset, c: CompiledCurves,
+	s: SimParams, p: SimParticle, seed: uint32, width: float32, noise: Vec3f,
+	a: ParticleSystemAsset, c: CompiledCurves,
 ): MoveValues {
 	const tN = saturate(p.age / p.lifetime);
 	const simulated: SimulationSpace = a.main.simulationSpace;
 	const falls = a.main.gravityModifier.mode != CurveMode.Constant;
 	let m: MoveValues = {
-		gravity: falls ? c.gravityModifier.evaluate(s.turbulence.w, unitDraw(seed, DRAW_GRAVITY)) : 1.0,
-		influence: s.motion.x >= 0.0 ?
-			saturate(c.turbulenceInfluence.evaluate(tN, unitDraw(seed, DRAW_TURBULENCE))) : saturate(s.turbulence.z),
+		gravity: falls
+			? c.gravityModifier.evaluate(s.turbulence.w, unitDraw(seed, DRAW_GRAVITY)) : 1.0,
+		influence: s.motion.x >= 0.0
+			? saturate(c.turbulenceInfluence.evaluate(tN, unitDraw(seed, DRAW_TURBULENCE)))
+			: saturate(s.turbulence.z),
 		force: vec3f(0.0, 0.0, 0.0), animated: vec3f(0.0, 0.0, 0.0), speedScale: 1.0,
 		drag: 0.0, dragBySpeed: 0.0, cap: vec4f(0.0, 0.0, 0.0, -1.0), dampen: 0.0,
 	};
@@ -163,10 +176,13 @@ function moveValues(
 	}
 	if (s.motion.z >= 0.0) {
 		const r = unitDraw(seed, DRAW_VELOCITY);
-		const from = p.position - (s.origin.xyz + axes(c.orbitalOffsetX, c.orbitalOffsetY, c.orbitalOffsetZ, true, tN, r));
+		const from = p.position - (s.origin.xyz
+			+ axes(c.orbitalOffsetX, c.orbitalOffsetY, c.orbitalOffsetZ, true, tN, r));
 		const linear = axes(c.velocityX, c.velocityY, c.velocityZ, true, tN, r);
-		m.animated = intoSimulation(s, linear, crosses(a.velocityOverLifetime.space, simulated)) + orbitVelocity(
-			from, axes(c.orbitalX, c.orbitalY, c.orbitalZ, true, tN, r), c.radial.evaluate(tN, r), particleStep(p, s),
+		const flow = intoSimulation(s, linear, crosses(a.velocityOverLifetime.space, simulated));
+		m.animated = flow + orbitVelocity(
+			from, axes(c.orbitalX, c.orbitalY, c.orbitalZ, true, tN, r), c.radial.evaluate(tN, r),
+			particleStep(p, s),
 		);
 		m.speedScale = c.speedModifier.evaluate(tN, r);
 	}
@@ -177,8 +193,12 @@ function moveValues(
 		const drag = c.drag.evaluate(tN, r);
 		m.drag = limit.multiplyDragByParticleSize ? dragBySize(drag, width) : drag;
 		m.dragBySpeed = limit.multiplyDragByParticleVelocity ? 1.0 : 0.0;
-		m.cap = limit.separateAxes ? vec4f(axes(c.limitX, c.limitY, c.limitZ, true, tN, r), 1.0 + crosses(limit.space, simulated)) :
-			vec4f(c.limit.evaluate(tN, r), 0.0, 0.0, 0.0);
+		m.cap = limit.separateAxes
+			? vec4f(
+				axes(c.limitX, c.limitY, c.limitZ, true, tN, r),
+				1.0 + crosses(limit.space, simulated),
+			)
+			: vec4f(c.limit.evaluate(tN, r), 0.0, 0.0, 0.0);
 		m.dampen = limit.dampen;
 	}
 	return m;
@@ -186,7 +206,8 @@ function moveValues(
 
 // The angles of slot i after `dt`, as T0's integrateRotation.
 function turn(
-	ref sim: CpuSimState, i: int32, p: SimParticle, dt: float32, noiseSpin: float32, a: ParticleSystemAsset, c: CompiledCurves,
+	ref sim: CpuSimState, i: int32, p: SimParticle, dt: float32, noiseSpin: float32,
+	a: ParticleSystemAsset, c: CompiledCurves,
 ): void {
 	const st = sim.stride;
 	const seed = sim.seeds[i];
@@ -211,7 +232,10 @@ function turn(
 		spin.z = spin.z + c.rotationBySpeedZ.evaluate(u, r);
 	}
 	const angles = turned(
-		vec3f(sim.columns[ROT_X * st + i], sim.columns[ROT_Y * st + i], sim.columns[ROT_Z * st + i]), spin,
+		vec3f(
+			sim.columns[ROT_X * st + i], sim.columns[ROT_Y * st + i], sim.columns[ROT_Z * st + i],
+		),
+		spin,
 		rotationSign(seed, a.main.flipRotation), dt,
 	);
 	sim.columns[ROT_X * st + i] = angles.x;
@@ -219,10 +243,11 @@ function turn(
 	sim.columns[ROT_Z * st + i] = angles.z;
 }
 
-// The size, colour and sheet frame of slot i at its age and speed, as T0's writeAppearance evaluates
-// the modules of `a` from its compiled curves `c`.
+// The size, colour and sheet frame of slot i at its age and speed, as T0's writeAppearance
+// evaluates the modules of `a` from its compiled curves `c`.
 function writeLooks(
-	ref sim: CpuSimState, i: int32, p: SimParticle, noiseSize: float32, a: ParticleSystemAsset, c: CompiledCurves,
+	ref sim: CpuSimState, i: int32, p: SimParticle, noiseSize: float32, a: ParticleSystemAsset,
+	c: CompiledCurves,
 ): void {
 	const st = sim.stride;
 	const seed = sim.seeds[i];
@@ -242,7 +267,8 @@ function writeLooks(
 	if (a.sizeBySpeed.enabled) {
 		const k = axes(
 			c.sizeBySpeedX, c.sizeBySpeedY, c.sizeBySpeedZ, a.sizeBySpeed.separateAxes,
-			within(a.sizeBySpeed.range.min, a.sizeBySpeed.range.max, speed), unitDraw(seed, DRAW_SIZE_SPEED),
+			within(a.sizeBySpeed.range.min, a.sizeBySpeed.range.max, speed),
+			unitDraw(seed, DRAW_SIZE_SPEED),
 		);
 		sx = sx * k.x;
 		sy = sy * k.y;
@@ -256,7 +282,9 @@ function writeLooks(
 		b: sim.columns[START_B * st + i], a: sim.columns[START_A * st + i],
 	};
 	if (a.colorOverLifetime.enabled) {
-		color = color.times(a.colorOverLifetime.color.evaluate(tN, unitDraw(seed, DRAW_COLOR_LIFE)));
+		color = color.times(
+			a.colorOverLifetime.color.evaluate(tN, unitDraw(seed, DRAW_COLOR_LIFE)),
+		);
 	}
 	if (a.colorBySpeed.enabled) {
 		const u = within(a.colorBySpeed.range.min, a.colorBySpeed.range.max, speed);
@@ -269,7 +297,8 @@ function writeLooks(
 	if (a.textureSheetAnimation.enabled) {
 		const sheet: SheetRows = sheetRows(a.textureSheetAnimation);
 		sim.columns[FRAME * st + i] = sheetFrame(
-			sheet, seed, c.frameOverTime.evaluate(sheetTime(tN, sheet.mode.y), unitDraw(seed, DRAW_FRAME)),
+			sheet, seed,
+			c.frameOverTime.evaluate(sheetTime(tN, sheet.mode.y), unitDraw(seed, DRAW_FRAME)),
 			c.startFrame.evaluate(0.0, unitDraw(seed, DRAW_START_FRAME)), p.age, speed,
 		);
 	}
@@ -278,7 +307,8 @@ function writeLooks(
 function moveLooks(ref sim: CpuSimState, to: int32, from: int32): void {
 	for (const col of [
 		SIZE_X, SIZE_Y, SIZE_Z, COLOR_R, COLOR_G, COLOR_B, COLOR_A,
-		START_SIZE_X, START_SIZE_Y, START_SIZE_Z, START_R, START_G, START_B, START_A, ROT_X, ROT_Y, ROT_Z, FRAME,
+		START_SIZE_X, START_SIZE_Y, START_SIZE_Z, START_R, START_G, START_B, START_A, ROT_X, ROT_Y,
+		ROT_Z, FRAME,
 	]) {
 		sim.columns[col * sim.stride + to] = sim.columns[col * sim.stride + from];
 	}
@@ -286,8 +316,12 @@ function moveLooks(ref sim: CpuSimState, to: int32, from: int32): void {
 
 // One step: the spawns that fit, then every live particle aged, killed or moved, its modules over
 // the curves T0 compiled into `c`.
-export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAsset, c: CompiledCurves): void {
-	const s: SimParams = simParams(step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0);
+export function stepCpu(
+	ref sim: CpuSimState, step: SimStep, a: ParticleSystemAsset, c: CompiledCurves,
+): void {
+	const s: SimParams = simParams(
+		step, sim.stride as uint32, sim.capacity as uint32, sim.spawned, 0,
+	);
 	let spawned: uint32 = 0;
 	for (const run of step.spawns.runs) {
 		for (let k = 0; k < (run.cycle.x as int32); k++) {
@@ -323,7 +357,10 @@ export function stepCpu(ref sim: CpuSimState, step: SimStep, a: ParticleSystemAs
 		}
 		const noise = noiseValues(s, aged, sim.seeds[i], a, c);
 		const moved = moveParticle(
-			aged, s, moveValues(s, aged, sim.seeds[i], sim.columns[SIZE_X * sim.stride + i], noise.velocity, a, c),
+			aged, s,
+			moveValues(
+				s, aged, sim.seeds[i], sim.columns[SIZE_X * sim.stride + i], noise.velocity, a, c,
+			),
 		);
 		storeParticle(sim, i, moved);
 		turn(sim, i, moved, particleStep(aged, s), noise.spin, a, c);

@@ -19,7 +19,9 @@ function curveBatch(
 		const seg: CurveSegment = curve.segments[i];
 		const from: float32 = i == 0 ? Number.NEGATIVE_INFINITY as float32 : seg.a.x;
 		if (seg.a.z != SEGMENT_CUBIC) {
-			for (let k = 0; k < m; k++) { out[k] = from <= t[k] ? segmentValue(seg.a, seg.b, seg.c, t[k]) : out[k]; }
+			for (let k = 0; k < m; k++) {
+				out[k] = from <= t[k] ? segmentValue(seg.a, seg.b, seg.c, t[k]) : out[k];
+			}
 			continue;
 		}
 		for (let k = 0; k < m; k++) {
@@ -51,7 +53,9 @@ export function evaluateBatch(
 		return;
 	}
 	if (value.mode == CurveMode.TwoConstants) {
-		for (let k = 0; k < m; k++) { out[k] = value.minScalar + (scalar - value.minScalar) * r[k]; }
+		for (let k = 0; k < m; k++) {
+			out[k] = value.minScalar + (scalar - value.minScalar) * r[k];
+		}
 		return;
 	}
 	curveBatch(value.maxCurve, t, m, out);
@@ -115,7 +119,9 @@ function gradientBatch(
 		}
 		for (let k = 0; !steady && k < m; k++) {
 			if (!(t[k] > left.time && t[k] <= right.time)) { continue; }
-			const mixed: ParticleColor = mixRgb(left.color, right.color, (t[k] - left.time) / span, g);
+			const mixed: ParticleColor = mixRgb(
+				left.color, right.color, (t[k] - left.time) / span, g,
+			);
 			out.r[k] = mixed.r;
 			out.g[k] = mixed.g;
 			out.b[k] = mixed.b;
@@ -143,7 +149,8 @@ export function evaluateBatch(
 	ref out: ColorBatch,
 ): void {
 	if (value.mode == GradientKind.Color || value.mode == GradientKind.TwoColors) {
-		const low: ParticleColor = value.mode == GradientKind.Color ? value.maxColor : value.minColor;
+		const low: ParticleColor = value.mode == GradientKind.Color
+			? value.maxColor : value.minColor;
 		const high: ParticleColor = value.maxColor;
 		for (let k = 0; k < m; k++) {
 			const u: float32 = value.mode == GradientKind.Color ? 0.0 : r[k];

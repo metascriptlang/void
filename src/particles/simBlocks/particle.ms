@@ -31,7 +31,8 @@ export struct StartValues {
 
 export function inheriting(p: SimParticle, velocity: Vec3f, share: float32): SimParticle {
 	return {
-		position: p.position, velocity: p.velocity + scaled(velocity, share), move: p.move, age: p.age, lifetime: p.lifetime,
+		position: p.position, velocity: p.velocity + scaled(velocity, share), move: p.move,
+		age: p.age, lifetime: p.lifetime,
 		pending: p.pending,
 	};
 }
@@ -47,14 +48,20 @@ export function initParticle(
 
 // What shapeSpot reads of the run's k-th spawn beside its seed.
 export function spawnPlace(e: EmitterRows, run: SpawnRun, born: SpawnInstant, k: float32): Vec4f {
-	return vec4f(run.place.x + k, run.place.y, e.timers.x - e.timers.y * born.age, e.timers.z - e.timers.w * born.age);
+	return vec4f(
+		run.place.x + k, run.place.y, e.timers.x - e.timers.y * born.age,
+		e.timers.z - e.timers.w * born.age,
+	);
 }
 
 // The newborn `spot` makes, moved by the emitter as it stood at the birth.
-export function emitted(e: EmitterRows, spot: ShapeSpot, born: SpawnInstant, start: StartValues): SimParticle {
+export function emitted(
+	e: EmitterRows, spot: ShapeSpot, born: SpawnInstant, start: StartValues,
+): SimParticle {
 	const p: Vec3f = spot.position;
 	const v: Vec3f = vec3f(
-		spot.direction.x * start.speed, spot.direction.y * start.speed, spot.direction.z * start.speed,
+		spot.direction.x * start.speed, spot.direction.y * start.speed,
+		spot.direction.z * start.speed,
 	);
 	return {
 		position: vec3f(
@@ -82,7 +89,8 @@ export function particleStep(p: SimParticle, s: SimParams): float32 {
 // Ages the particle by its step; one older than its lifetime is dead and nothing else moves.
 export function ageParticle(p: SimParticle, s: SimParams): SimParticle {
 	return {
-		position: p.position, velocity: p.velocity, move: p.move, age: p.age + particleStep(p, s), lifetime: p.lifetime,
+		position: p.position, velocity: p.velocity, move: p.move, age: p.age + particleStep(p, s),
+		lifetime: p.lifetime,
 		pending: p.pending,
 	};
 }

@@ -30,8 +30,8 @@ function steered(v: Vec3f, toward: Vec3f, influence: float32): Vec3f {
 	);
 }
 
-// `v` after the particle's own force, then the share of gravity it feels: the first of the move, which
-// a step with fields (interactBlock.ms) splits to put them between and after the two.
+// `v` after the particle's own force, then the share of gravity it feels: the first of the move,
+// which a step with fields (interactBlock.ms) splits to put them between and after the two.
 export function forced(v: Vec3f, m: MoveValues, dt: float32): Vec3f {
 	return v + scaled(m.force, dt);
 }
@@ -49,13 +49,17 @@ export function moveParticle(p: SimParticle, s: SimParams, m: MoveValues): SimPa
 }
 
 // The rest of the move, from the velocity `pushed` its forces left.
-export function settled(p: SimParticle, s: SimParams, m: MoveValues, pushed: Vec3f, dt: float32): SimParticle {
+export function settled(
+	p: SimParticle, s: SimParams, m: MoveValues, pushed: Vec3f, dt: float32,
+): SimParticle {
 	let v: Vec3f = pushed;
 	if (m.drag > 0.0) { v = dragged(v, m.drag, m.dragBySpeed, dt); }
 	let animated: Vec3f = m.animated;
 	if (m.influence > 0.0) {
 		const drift: NoiseDrift = { cell: s.driftCell, fraction: s.driftFraction };
-		const toward: Vec3f = turbulenceDirection(p.position, s.turbulence.x, s.turbulence.y, drift);
+		const toward: Vec3f = turbulenceDirection(
+			p.position, s.turbulence.x, s.turbulence.y, drift,
+		);
 		v = steered(v, toward, m.influence);
 		animated = steered(animated, toward, m.influence);
 	}

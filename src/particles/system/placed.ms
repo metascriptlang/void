@@ -29,5 +29,7 @@ export function requireVolumes(
 	asset: ParticleSystemAsset, vectorField: ParticleVolume, distanceField: ParticleVolume,
 ): void {
 	if (volumesPlaced(asset, vectorField, distanceField)) { return; }
-	unreachable("a particle module reads vectorField or distanceField, and the app placed no texture there");
+	unreachable(
+		"a particle module reads vectorField or distanceField, and the app placed no texture there"
+	);
 }

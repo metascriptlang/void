@@ -21,17 +21,18 @@ export struct SimParams {
 	counts: Vec4f;
 	// The spawns before the dispatch (xy) and the system's seed (zw), each as low and high halves.
 	words: Vec4f;
-	// The table rows of the system's curves (simTables.ms SimCurves); start's x is the events the step
-	// records (gpuEvents.ms), its y the ribbons a newborn joins one of.
+	// The table rows of the system's curves (simTables.ms SimCurves); start's x is the events the
+	// step records (gpuEvents.ms), its y the ribbons a newborn joins one of.
 	start: Vec4f;
 	looks: Vec4f;
 	motion: Vec4f;
 	speedLooks: Vec4f;
 	modules: Vec4f;
-	// xyz the emitter in the simulation's space, w the step's number for a draw made anew each step.
+	// xyz the emitter in the simulation's space, w the step's number for a draw made anew each
+	// step.
 	origin: Vec4f;
-	// xyz the velocity a particle inherits, w where the emitter's speed lies in lifetimeByEmitterSpeed's
-	// range.
+	// xyz the velocity a particle inherits, w where the emitter's speed lies in
+	// lifetimeByEmitterSpeed's range.
 	emitter: Vec4f;
 	// Turns a direction of the other space into the simulation's, and back.
 	acrossX: Vec4f;
@@ -88,7 +89,12 @@ export struct Word {
 export const SIM_COUNT_LIMIT: uint32 = 16777216;
 
 function exact(name: string, v: uint32): float32 {
-	if (v >= SIM_COUNT_LIMIT) { throw new Error(`simParams: ${name} ${v} is past ${SIM_COUNT_LIMIT}, the largest a float row carries exactly`); }
+	if (v >= SIM_COUNT_LIMIT) {
+		throw new Error(
+			`simParams: ${name} ${v} is past ${SIM_COUNT_LIMIT}, `
+				+ "the largest a float row carries exactly",
+		);
+	}
 	return v as float32;
 }
 
@@ -97,7 +103,8 @@ export function simParams(
 ): SimParams {
 	const t: float64 = step.turbulenceTime;
 	const drift: NoiseDrift = noiseDrift(
-		t * step.turbulenceSpeed.x, t * step.turbulenceSpeed.y, t * step.turbulenceSpeed.z, t * step.turbulenceSpeed.w,
+		t * step.turbulenceSpeed.x, t * step.turbulenceSpeed.y, t * step.turbulenceSpeed.z,
+		t * step.turbulenceSpeed.w,
 	);
 	const noise: NoiseDrift = noiseDrift(step.noiseOffset, 0.0, 0.0, step.noiseScroll);
 	return {
@@ -107,7 +114,10 @@ export function simParams(
 		driftFraction: drift.fraction,
 		noiseCell: noise.cell,
 		noiseFraction: noise.fraction,
-		counts: vec4f(exact("stride", stride), exact("capacity", capacity), exact("spawnCount", spawnCount), 0.0),
+		counts: vec4f(
+			exact("stride", stride), exact("capacity", capacity), exact("spawnCount", spawnCount),
+			0.0,
+		),
 		words: vec4f(
 			(spawnBase & 0xFFFF) as float32, (spawnBase >> 16) as float32,
 			(step.systemSeed & 0xFFFF) as float32, (step.systemSeed >> 16) as float32,

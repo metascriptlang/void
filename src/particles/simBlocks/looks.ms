@@ -16,7 +16,8 @@ export function rotationSign(seed: uint32, proportion: float32): float32 {
 // Unity's AngularEulerIntegration.cs does (@09e812d).
 export function turned(rotation: Vec3f, spin: Vec3f, sign: float32, dt: float32): Vec3f {
 	return vec3f(
-		rotation.x + spin.x * sign * dt, rotation.y + spin.y * sign * dt, rotation.z + spin.z * sign * dt,
+		rotation.x + spin.x * sign * dt, rotation.y + spin.y * sign * dt,
+		rotation.z + spin.z * sign * dt,
 	);
 }
 
@@ -34,8 +35,8 @@ export function sheetTime(tN: float32, cycles: float32): float32 {
 	return tN >= 1.0 ? 1.0 : fract(tN * cycles);
 }
 
-// a % b of whole numbers. Not a - floor(a / b) * b: a graphics card divides by a rounded reciprocal, and
-// a Radeon makes 12 / 12 less than 1.
+// a % b of whole numbers. Not a - floor(a / b) * b: a graphics card divides by a rounded
+// reciprocal, and a Radeon makes 12 / 12 less than 1.
 export function wrapped(a: float32, b: float32): float32 {
 	const whole = vec2u(vec2i(a as int32, b as int32));
 	return (whole.x % whole.y) as float32;
@@ -56,6 +57,7 @@ export function sheetFrame(
 	if (index >= frames) { index = wrapped(index, frames); }
 	if (index < 0.0) { index = 0.0; }
 	if (!oneRow) { return index; }
-	const row: float32 = sheet.tiles.z < 0.0 ? floor(unitDraw(seed, DRAW_ROW) * sheet.tiles.y) : sheet.tiles.z;
+	const row: float32 = sheet.tiles.z < 0.0
+		? floor(unitDraw(seed, DRAW_ROW) * sheet.tiles.y) : sheet.tiles.z;
 	return index + row * sheet.tiles.x;
 }

@@ -53,7 +53,9 @@ export function compile(this curve: AnimationCurve): Result<CompiledCurve, Curve
 		if (!Number.isFinite(k.time) || !Number.isFinite(k.value)) {
 			return Result.err(CurveError.NonFiniteKey);
 		}
-		if (i > 0 && !(k.time > curve.keys[i - 1].time)) { return Result.err(CurveError.UnorderedKeys); }
+		if (i > 0 && !(k.time > curve.keys[i - 1].time)) {
+			return Result.err(CurveError.UnorderedKeys);
+		}
 	}
 	for (let i = 0; i + 1 < n; i++) {
 		const k0: CurveKey = curve.keys[i];
@@ -70,8 +72,14 @@ export function compile(this curve: AnimationCurve): Result<CompiledCurve, Curve
 		const m0: float32 = step ? 0.0 : k0.outSlope * span;
 		const m1: float32 = step ? 0.0 : k1.inSlope * span;
 		segments.push({
-			a: vec4f(k0.time, 1.0 / span, step ? SEGMENT_STEP : bezier ? SEGMENT_BEZIER : SEGMENT_CUBIC, w0),
-			b: vec4f(2.0 * k0.value + m0 - 2.0 * k1.value + m1, -3.0 * k0.value - 2.0 * m0 + 3.0 * k1.value - m1, m0, k0.value),
+			a: vec4f(
+				k0.time, 1.0 / span,
+				step ? SEGMENT_STEP : bezier ? SEGMENT_BEZIER : SEGMENT_CUBIC, w0,
+			),
+			b: vec4f(
+				2.0 * k0.value + m0 - 2.0 * k1.value + m1,
+				-3.0 * k0.value - 2.0 * m0 + 3.0 * k1.value - m1, m0, k0.value,
+			),
 			c: vec4f(1.0 - w1, k0.value + w0 * m0, k1.value - w1 * m1, k1.value),
 		});
 	}

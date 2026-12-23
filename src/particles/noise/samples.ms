@@ -78,7 +78,8 @@ struct PrimedCell {
 	return corner * weight;
 }
 
-// `noise(vec4)` of the point already skewed to `s`: gradient noise on the 16 corners of its 4D cell.
+// `noise(vec4)` of the point already skewed to `s`: gradient noise on the 16 corners of its 4D
+// cell.
 function noiseSkewed(s: Vec4f, drift: NoiseDrift, salt: uint32): float32 {
 	const cell: Vec4f = cellOf(s);
 	const d: Vec4f = vec4f(s.x - cell.x, s.y - cell.y, s.z - cell.z, s.w - cell.w);
@@ -100,7 +101,9 @@ export function noise3(p: Vec4f, drift: NoiseDrift): Vec3f {
 	const s: Vec4f = skewed(p, drift);
 	let v: Vec3f = vec3f(0.0, 0.0, 0.0);
 	for (let i: int32 = 0; i < 3; i++) {
-		const n: float32 = noiseSkewed(s, drift, i == 0 ? 0 : (i == 1 ? SHEET_SALT_1 : SHEET_SALT_2));
+		const n: float32 = noiseSkewed(
+			s, drift, i == 0 ? 0 : (i == 1 ? SHEET_SALT_1 : SHEET_SALT_2),
+		);
 		if (i == 0) { v.x = n; } else if (i == 1) { v.y = n; } else { v.z = n; }
 	}
 	return v;
@@ -116,7 +119,9 @@ export function noiseField(p: Vec3f, octaves: Vec4f, quality: float32, drift: No
 	let total: float32 = 0.0;
 	const count: int32 = octaves.y as int32;
 	for (let o: int32 = 0; o < count; o++) {
-		const v: Vec3f = noise3(vec4f(p.x * frequency, p.y * frequency, p.z * frequency, 0.0), drift);
+		const v: Vec3f = noise3(
+			vec4f(p.x * frequency, p.y * frequency, p.z * frequency, 0.0), drift,
+		);
 		sum = vec3f(sum.x + v.x * amplitude, sum.y + v.y * amplitude, sum.z + v.z * amplitude);
 		total = total + amplitude;
 		amplitude = amplitude * octaves.z;
@@ -139,7 +144,9 @@ export function noiseField(p: Vec3f, octaves: Vec4f, quality: float32, drift: No
 // 0.001 apart, they nearly always share a lattice cell, and then each corner's gradient is computed
 // once for all four (3x faster on the CPU than per sample, measured 261 against 770-822 ns per curl
 // at -O2); a sample in another cell is taken on its own, with the same result.
-function sheetSamples(p: Vec4f, a: Vec4f, b: Vec4f, e: float32, drift: NoiseDrift, salt: uint32): Vec4f {
+function sheetSamples(
+	p: Vec4f, a: Vec4f, b: Vec4f, e: float32, drift: NoiseDrift, salt: uint32,
+): Vec4f {
 	const s0: Vec4f = skewed(vec4f(p.x + a.x * e, p.y + a.y * e, p.z + a.z * e, p.w), drift);
 	const s1: Vec4f = skewed(vec4f(p.x - a.x * e, p.y - a.y * e, p.z - a.z * e, p.w), drift);
 	const s2: Vec4f = skewed(vec4f(p.x + b.x * e, p.y + b.y * e, p.z + b.z * e, p.w), drift);
@@ -196,10 +203,12 @@ export function curlNoise(p: Vec4f, c: float32, drift: NoiseDrift): Vec3f {
 	const alongY: Vec4f = vec4f(0.0, 1.0, 0.0, 0.0);
 	const alongZ: Vec4f = vec4f(0.0, 0.0, 1.0, 0.0);
 	let sheets: float32[12] = [0.0];
-	// A loop, because a shader compiler inlines each call: three would make its program three times as long.
+	// A loop, because a shader compiler inlines each call: three would make its program three times
+	// as long.
 	for (let i: int32 = 0; i < 3; i++) {
 		const v: Vec4f = sheetSamples(
-			p, i == 0 ? alongY : alongX, i == 2 ? alongY : alongZ, e, drift, i == 0 ? 0 : (i == 1 ? SHEET_SALT_1 : SHEET_SALT_2),
+			p, i == 0 ? alongY : alongX, i == 2 ? alongY : alongZ, e, drift,
+			i == 0 ? 0 : (i == 1 ? SHEET_SALT_1 : SHEET_SALT_2),
 		);
 		sheets[i * 4] = v.x - v.y;
 		sheets[i * 4 + 1] = v.z - v.w;
@@ -223,11 +232,17 @@ export function turbulenceDirection(
 	let excess: float32 = 0.0;
 	if (strength > 1.0) { excess = strength - 1.0; }
 	const contrast: float32 = excess * 70.0;
-	return curlNoise(vec4f(position.x * scale, position.y * scale, position.z * scale, 0.0), contrast, drift);
+	return curlNoise(
+		vec4f(position.x * scale, position.y * scale, position.z * scale, 0.0), contrast, drift,
+	);
 }
 
-export function noiseDirection(position: Vec3, strength: float32, scale: float32, drift: NoiseDrift): Vec3 {
-	const d: Vec3f = turbulenceDirection(vec3f(position.x, position.y, position.z), strength, scale, drift);
+export function noiseDirection(
+	position: Vec3, strength: float32, scale: float32, drift: NoiseDrift,
+): Vec3 {
+	const d: Vec3f = turbulenceDirection(
+		vec3f(position.x, position.y, position.z), strength, scale, drift,
+	);
 	return vec3(d.x, d.y, d.z);
 }
 

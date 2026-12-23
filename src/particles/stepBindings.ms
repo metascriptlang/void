@@ -6,7 +6,8 @@ import { ColliderTable, DepthRows } from "./collisionBlock";
 import { FieldTable } from "./fieldBlock";
 import { SpawnTable } from "./spawnRun";
 import {
-	AtomicU32, Sampler, Texture2d, Texture3d, Vec4f, access, binding, sampleType, textureLoad, vec2i,
+	AtomicU32, Sampler, Texture2d, Texture3d, Vec4f, access, binding, sampleType, textureLoad,
+	vec2i,
 } from "../shader/std";
 
 export struct Counter {
@@ -17,7 +18,8 @@ export struct Counter {
 export const LINK_BURSTS: int32 = 8;
 
 export struct LinkParams {
-	// x the parent's stride, y the child's capacity, z the EVENT_ kind it waits for, w its Birth link.
+	// x the parent's stride, y the child's capacity, z the EVENT_ kind it waits for, w its Birth
+	// link.
 	shape: Vec4f;
 	// x emitProbability, y the link's number in the effect, z the step's number, w the bursts.
 	entry: Vec4f;
@@ -32,20 +34,23 @@ export struct Row {
 }
 
 when (webgl2) {
-	// WebGL2 has no storage: the curve tables are a texture a texel a row, and a particle's state is its
-	// vertex (gpuFeedback.ms).
+	// WebGL2 has no storage: the curve tables are a texture a texel a row, and a particle's state
+	// is its vertex (gpuFeedback.ms).
 	export struct StepBindings {
 		@binding(0) params: SimParams;
 		@binding(1) table: SpawnTable;
 		@binding(0) @sampleType(unfilterable_float) tables: Texture2d;
 	}
 
-	export function tableRow(b: StepBindings, at: int32): Vec4f { return textureLoad(b.tables, vec2i(at, 0), 0); }
+	export function tableRow(b: StepBindings, at: int32): Vec4f {
+		return textureLoad(b.tables, vec2i(at, 0), 0);
+	}
 } else {
 	// What init and update bind; a program declares only what its kernel reads.
 	export struct StepBindings {
 		@binding(0) params: SimParams;
-		// Init's runs, and the step's curves: the start tables for init, the lifetime tables for update.
+		// Init's runs, and the step's curves: the start tables for init, the lifetime tables for
+		// update.
 		@binding(1) table: SpawnTable;
 		@binding(2) tables: SimTables;
 		@binding(3) link: LinkParams;
