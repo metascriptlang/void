@@ -73,16 +73,9 @@ function openedImage(
 when (hcr || voidLiveAssets) {
 	import { keepLive } from "../loader/live";
 	import { imageCache } from "../assets/imageLoad";
+	import { noteNamed } from "./gltfLoad/entry";
 
-	// The buffer files each document names, since a change of one changes the document (Bevy
-	// loader_dependents, server/mod.rs:1957-1967).
 	const buffersOf: Map<string, string[]> = new Map<string, string[]>();
-
-	function noteBuffer(document: string, buffer: string): void {
-		const known = buffersOf.get(document);
-		if (known === null) { buffersOf.set(document, [buffer]); return; }
-		if (!known.includes(buffer)) { known.push(buffer); }
-	}
 }
 
 export class GltfEntry extends LoadEntry {
@@ -259,7 +252,7 @@ export class GltfEntry extends LoadEntry {
 		for (const uri of uris) {
 			const beside = besideOf(this.url, uri);
 			this.buffers.push({ uri: percentDecoded(uri), file: loadFile(beside) });
-			when (hcr || voidLiveAssets) { noteBuffer(this.url, beside); }
+			when (hcr || voidLiveAssets) { noteNamed(buffersOf, this.url, beside); }
 		}
 	}
 

@@ -33,3 +33,15 @@ export function outdateFile(url: string): void {
 	evictFile(url);
 	imageCache().evictInside(url);
 }
+
+when (hcr || voidLiveAssets) {
+	// Keeps in `named` that `document` names `file`, since a change of one changes the document
+	// (Bevy loader_dependents, server/mod.rs:1957-1967).
+	export function noteNamed(
+		named: Map<string, string[]>, document: string, file: string,
+	): void {
+		const known = named.get(document);
+		if (known === null) { named.set(document, [file]); return; }
+		if (!known.includes(file)) { known.push(file); }
+	}
+}
