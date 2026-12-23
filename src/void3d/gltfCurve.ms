@@ -309,27 +309,16 @@ export function sampleWeightsInto(
 		return Result.err(GltfCurveError.Shape);
 	}
 	if (!curve.mode.isKnown()) { return Result.err(GltfCurveError.Mode); }
-	const last: int32 = (curve.times.length as int32) - 1;
+	const span: KeySpan = try spanAt(curve.times, seconds);
 	const offset: int32 = curve.mode == GltfCurveMode.CubicSpline ? width : 0;
-	let left: int32 = 0;
-	let right: int32 = last;
-	if (seconds <= curve.times[0]) { right = 0; }
-	else if (seconds >= curve.times[last]) { left = last; }
-	else {
-		left = bracketStart(curve.times, seconds);
-		right = left + 1;
-	}
-	const firstAt: int32 = left * stride + offset;
-	const secondAt: int32 = right * stride + offset;
-	if (left == right || seconds == curve.times[left] || curve.mode == GltfCurveMode.Step) {
+	const firstAt: int32 = span.left * stride + offset;
+	const secondAt: int32 = firstAt + stride;
+	if (span.onKey || curve.mode == GltfCurveMode.Step) {
 		for (let target = 0; target < width; target++) {
 			out[target] = curve.values[firstAt + target];
 		}
 		return Result.ok(null);
 	}
-	const duration: float64 = (curve.times[right] as float64) - (curve.times[left] as float64);
-	if (duration <= 0.0) { return Result.err(GltfCurveError.TimeOrder); }
-	const u: float64 = (seconds - (curve.times[left] as float64)) / duration;
 	for (let target = 0; target < width; target++) {
 		const first: float32 = curve.values[firstAt + target];
 		const second: float32 = curve.values[secondAt + target];
@@ -339,10 +328,10 @@ export function sampleWeightsInto(
 				curve.values[firstAt + width + target],
 				curve.values[secondAt - width + target],
 				second,
-				u,
-				duration,
+				span.u,
+				span.duration,
 			)
-			: linear(first, second, u);
+			: linear(first, second, span.u);
 		if (!Number.isFinite(value)) { return Result.err(GltfCurveError.NonFinite); }
 		out[target] = value;
 	}
