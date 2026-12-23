@@ -1,0 +1,119 @@
+import { SimParams, SimStep } from "../simBlocks";
+import { SimCurves } from "../simTables";
+import { ColliderTable, DepthRows } from "../collisionBlock";
+import { FieldTable } from "../fieldBlock";
+import { shaderCompute } from "../../shader/program";
+import {
+	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
+	computeDispatch, computeDispatchIndirect, computePipelineFor, endComputePass,
+} from "../../gpu/doorCompute.ms";
+import { BIRTH_ARGS_OFFSET, simArgsCs, simBirthArgsCs, simFinishCs } from "./dispatchArgs";
+import { simBirthCs, simInitCs } from "./init";
+import { GpuStepPlan, PART_BIRTH, PART_INIT, endPart, firstPart, planStep } from "./plan";
+import { GpuSimState, SLOTS, SLOT_ARGS } from "./state";
+import { simUpdateCs } from "./update";
+
+export const SIM_WORKGROUP: int32 = 64;
+
+const SLOT_VECTOR_FIELD: int32 = 11;
+const SLOT_PATCHES: int32 = 14;
+const BOUND_SLOTS: int32 = 15;
+
+shaderCompute(simInitProgram, simInitCs, [64, 1, 1]);
+shaderCompute(simBirthProgram, simBirthCs, [64, 1, 1]);
+shaderCompute(simBirthArgsProgram, simBirthArgsCs, [1, 1, 1]);
+shaderCompute(simArgsProgram, simArgsCs, [1, 1, 1]);
+shaderCompute(simUpdateProgram, simUpdateCs, [64, 1, 1]);
+shaderCompute(simFinishProgram, simFinishCs, [1, 1, 1]);
+
+function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>>): void {
+	applyComputePipeline(computePipelineFor(program) as uint32);
+	applyComputeResources(resources, [], [], []);
+	applyComputeUniformsOf(0, [params][0..1]);
+}
+
+// The update another module gives a system in place of simUpdateProgram, and what it binds beside a
+// step's buffers.
+export struct GpuUpdate {
+	// -1 keeps simUpdateProgram, or simInitProgram.
+	program: int32;
+	init: int32;
+	patches: uint32;
+	colliders: ColliderTable;
+	fields: FieldTable;
+	view: DepthRows;
+	vectorField: uint32;
+	distanceField: uint32;
+	sceneDepth: uint32;
+	repeats: uint32;
+	held: uint32;
+}
+
+// `program` with a step's buffers and what the app placed around the system.
+function bindPlaced(program: int32, params: SimParams, buffers: uint32[SLOTS], placed: GpuUpdate): void {
+	let bound: uint32[BOUND_SLOTS] = [0];
+	for (let i = 0; i < SLOTS; i++) { bound[i] = buffers[i]; }
+	bound[SLOT_VECTOR_FIELD] = placed.vectorField;
+	bound[SLOT_VECTOR_FIELD + 1] = placed.distanceField;
+	bound[SLOT_VECTOR_FIELD + 2] = placed.sceneDepth;
+	bound[SLOT_PATCHES] = placed.patches;
+	applyComputePipeline(computePipelineFor(program) as uint32);
+	applyComputeResources(bound[0..BOUND_SLOTS], [], [], [placed.repeats, placed.held][0..2]);
+	applyComputeUniformsOf(0, [params][0..1]);
+	applyComputeUniformsOf(5, [placed.fields][0..1]);
+	applyComputeUniformsOf(6, [placed.view][0..1]);
+}
+
+// Records dispatch `part` of `plan`; init reads the start values' curves from `curves.startTables`, the
+// update the modules' from `curves.tables`.
+export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, update: GpuUpdate | null = null): void {
+	const init: int32 = part - PART_INIT;
+	const after: int32 = init - (plan.tables.length as int32);
+	const args: uint32 = plan.resources[SLOT_ARGS];
+	if (init < 0) {
+		run(part == PART_BIRTH ? simBirthProgram : simBirthArgsProgram, plan.params, plan.resources[0..SLOTS]);
+		if (part != PART_BIRTH) { computeDispatch(1, 1, 1); return; }
+		applyComputeUniformsOf(1, [plan.births[0]][0..1]);
+		applyComputeUniformsOf(2, [curves.startTables][0..1]);
+		computeDispatchIndirect(args, BIRTH_ARGS_OFFSET);
+		return;
+	}
+	if (after < 0) {
+		if (update !== null && update.init >= 0) {
+			bindPlaced(update.init, plan.inits[init], plan.resources, update);
+		} else {
+			run(simInitProgram, plan.inits[init], plan.resources[0..SLOTS]);
+		}
+		applyComputeUniformsOf(1, [plan.tables[init]][0..1]);
+		applyComputeUniformsOf(2, [curves.startTables][0..1]);
+		computeDispatch(((plan.tables[init].batch.y as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
+		return;
+	}
+	if (after == 0) {
+		run(simArgsProgram, plan.params, plan.resources[0..SLOTS]);
+		computeDispatch(1, 1, 1);
+		return;
+	}
+	if (after == 2) {
+		applyComputePipeline(computePipelineFor(simFinishProgram) as uint32);
+		applyComputeResources(plan.resources[0..SLOTS], [], [], []);
+		computeDispatch(1, 1, 1);
+		return;
+	}
+	if (update !== null && update.program >= 0) {
+		bindPlaced(update.program, plan.params, plan.resources, update);
+		applyComputeUniformsOf(4, [update.colliders][0..1]);
+	} else {
+		run(simUpdateProgram, plan.params, plan.resources[0..SLOTS]);
+	}
+	applyComputeUniformsOf(2, [curves.tables][0..1]);
+	computeDispatchIndirect(args, 0);
+}
+
+// One step of `step`'s spawns and every live particle, recorded into the frame's encoder.
+export function stepGpu(ref sim: GpuSimState, step: SimStep, curves: SimCurves, update: GpuUpdate | null = null): void {
+	const plan: GpuStepPlan = planStep(sim, step);
+	beginComputePass();
+	for (let part = plan.firstPart(); part < plan.endPart(); part++) { recordPart(plan, part, curves, update); }
+	endComputePass();
+}
