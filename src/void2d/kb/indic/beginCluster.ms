@@ -1,5 +1,6 @@
 import { kbGetLookupList } from "../access";
 import { KB_BLOB_TABLE_ID_GSUB, kbBoundsFail, kbBlobTableData } from "../blob";
+import { kbSkipNonCluster } from "../cluster/syllables";
 import { KbShapeConfig } from "../config";
 import { kbDllistSort, kbDllistSwap } from "../dllist";
 import {
@@ -23,7 +24,6 @@ import {
 	KB_INDIC_SYLLABIC_CLASS_DOTTED_CIRCLE,
 	KB_INDIC_SYLLABIC_CLASS_HALANT,
 	KB_INDIC_SYLLABIC_CLASS_NUKTA,
-	KB_INDIC_SYLLABIC_CLASS_OTHER,
 	KB_INDIC_SYLLABIC_CLASS_PLACEHOLDER,
 	KB_INDIC_SYLLABIC_CLASS_RA,
 	KB_INDIC_SYLLABIC_CLASS_REPHA,
@@ -280,14 +280,7 @@ export function kbIndicBeginCluster(
 	const storage = s.storage;
 	const g = storage.glyphs;
 
-	let onePastNonCluster = start;
-	while (
-		onePastNonCluster != KB_GLYPH_SENTINEL &&
-		(g[onePastNonCluster].syllabicClass == KB_INDIC_SYLLABIC_CLASS_OTHER ||
-			g[onePastNonCluster].syllabicClass >= KB_INDIC_SYLLABIC_CLASS_COUNT)
-	) {
-		onePastNonCluster = g[onePastNonCluster].next;
-	}
+	const onePastNonCluster = kbSkipNonCluster(g, start, KB_INDIC_SYLLABIC_CLASS_COUNT);
 	if (onePastNonCluster != start) {
 		return onePastNonCluster;
 	}

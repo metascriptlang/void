@@ -1,6 +1,11 @@
 import { KbShapeConfig } from "../config";
 import { kbDllistInsertAfter, kbDllistInsertBefore, kbDllistRemove } from "../dllist";
-import { KB_GLYPH_SENTINEL, kbInsertGlyphBefore } from "../glyph";
+import {
+	KB_GLYPH_SENTINEL,
+	KbGlyph,
+	KbGlyphStorage,
+	kbInsertGlyphBefore,
+} from "../glyph";
 import { kbInSet64, kbSet64 } from "../inset";
 import { KbScratch } from "../scratch";
 import {
@@ -39,7 +44,7 @@ import {
 	KB_USE_SYLLABIC_CLASS_ZWNJ,
 	KB_USE_TRANSITION,
 } from "../shapeTables";
-import { transition } from "./syllables";
+import { KbSyllableMachine, endOfSyllable } from "./syllables";
 
 const USE_POST_BASE_CLASSES: uint64 = kbSet64([
 	KB_USE_SYLLABIC_CLASS_CONS_FINAL_ABOVE,
@@ -75,86 +80,92 @@ const USE_PRE_BASE_CLASSES: uint64 = kbSet64([
 	KB_USE_SYLLABIC_CLASS_VOWEL_MOD_PRE,
 ]);
 
-const USE_STATE_COUNT: int64 = KB_USE_STATE_s0 as int64;
 const USE_PRE_BASE_VOWEL_CAPACITY: int32 = 16;
+
+const USE_MACHINE: KbSyllableMachine = {
+	name: "USE",
+	classCount: KB_USE_SYLLABIC_CLASS_COUNT,
+	stateCount: KB_USE_STATE_s0 as int64,
+	readsUseClass: true,
+};
 
 export function useBeginCluster(s: KbScratch, start: int32): int32 {
 	const glyphs = s.storage.glyphs;
 
 	let glyph = start;
-	let nonCluster = false;
 	while (
 		glyph != KB_GLYPH_SENTINEL &&
 		(glyphs[glyph].useClass == KB_USE_SYLLABIC_CLASS_OTHER ||
 			glyphs[glyph].useClass == KB_USE_SYLLABIC_CLASS_CONS_FINAL_MOD_POST)
 	) {
-		nonCluster = true;
-
 		glyph = glyphs[glyph].next;
 	}
-
-	if (!nonCluster) {
-		let state: int64 = 0;
-
-		const startGlyph = glyph;
-		while (glyph != KB_GLYPH_SENTINEL && state < USE_STATE_COUNT) {
-			state =
-				(transition(
-					KB_USE_TRANSITION,
-					glyphs[glyph].useClass,
-					KB_USE_SYLLABIC_CLASS_COUNT as int64,
-					USE_STATE_COUNT,
-					state,
-					"USE class outside the transition table",
-				) -
-					1) &
-				0xFF;
-			glyph = glyphs[glyph].next;
-		}
-
-		if (state >= USE_STATE_COUNT) {
-			glyph = glyphs[glyph].prev;
-		}
-		if (
-			glyph != KB_GLYPH_SENTINEL &&
-			glyphs[glyph].useClass == KB_USE_SYLLABIC_CLASS_ZWNJ
-		) {
-			glyph = glyphs[glyph].next;
-		}
-		if (glyph == startGlyph) {
-			glyph = glyphs[glyph].next;
-		}
-
-		s.realCluster = true;
+	if (glyph != start) {
+		return glyph;
 	}
 
-	return glyph;
+	glyph = endOfSyllable(USE_MACHINE, KB_USE_TRANSITION, glyphs, start);
+	if (glyph != KB_GLYPH_SENTINEL && glyphs[glyph].useClass == KB_USE_SYLLABIC_CLASS_ZWNJ) {
+		glyph = glyphs[glyph].next;
+	}
+	s.realCluster = true;
+	return glyph == start ? glyphs[start].next : glyph;
+}
+
+function isUnligatedHalant(glyphs: KbGlyph[], glyph: int32): boolean {
+	return (
+		(glyphs[glyph].flags & KB_GLYPH_FLAG_LIGATURE) == 0 &&
+		kbInSet64(glyphs[glyph].useClass, USE_HALANT_CLASSES)
+	);
+}
+
+function moveRepha(storage: KbGlyphStorage): void {
+	const glyphs = storage.glyphs;
+	const repha = glyphs[KB_GLYPH_SENTINEL].next;
+	if (
+		glyphs[repha].useClass != KB_USE_SYLLABIC_CLASS_REPHA &&
+		(glyphs[repha].flags & KB_GLYPH_FLAG_RPHF) == 0
+	) {
+		return;
+	}
+
+	let to = glyphs[repha].next;
+	while (
+		to != KB_GLYPH_SENTINEL &&
+		!kbInSet64(glyphs[to].useClass, USE_POST_BASE_CLASSES) &&
+		!isUnligatedHalant(glyphs, to)
+	) {
+		to = glyphs[to].next;
+	}
+	kbDllistRemove(storage, repha);
+	kbDllistInsertBefore(storage, repha, to);
+}
+
+function isPreBase(glyphs: KbGlyph[], glyph: int32): boolean {
+	const flags = glyphs[glyph].flags;
+	const startsSubstitution =
+		(flags & KB_GLYPH_FLAG_FIRST_IN_MULTIPLE_SUBSTITUTION) != 0 ||
+		(flags & KB_GLYPH_FLAG_MULTIPLE_SUBSTITUTION) == 0;
+	return (
+		startsSubstitution &&
+		(kbInSet64(glyphs[glyph].useClass, USE_PRE_BASE_CLASSES) ||
+			(flags & KB_GLYPH_FLAG_PREF) != 0)
+	);
+}
+
+function moveAfter(storage: KbGlyphStorage, movedGlyphs: int32[], anchor: int32): void {
+	let insertAfter = anchor;
+	for (const moved of movedGlyphs) {
+		kbDllistRemove(storage, moved);
+		kbDllistInsertAfter(storage, moved, insertAfter);
+		insertAfter = moved;
+	}
 }
 
 export function useEndCluster(s: KbScratch, config: KbShapeConfig): void {
 	const storage = s.storage;
 	const glyphs = storage.glyphs;
-
-	const repha = glyphs[KB_GLYPH_SENTINEL].next;
-	if (
-		glyphs[repha].useClass == KB_USE_SYLLABIC_CLASS_REPHA ||
-		(glyphs[repha].flags & KB_GLYPH_FLAG_RPHF) != 0
-	) {
-		let to = glyphs[repha].next;
-		while (to != KB_GLYPH_SENTINEL) {
-			if (
-				kbInSet64(glyphs[to].useClass, USE_POST_BASE_CLASSES) ||
-				((glyphs[to].flags & KB_GLYPH_FLAG_LIGATURE) == 0 &&
-					kbInSet64(glyphs[to].useClass, USE_HALANT_CLASSES))
-			) {
-				break;
-			}
-			to = glyphs[to].next;
-		}
-
-		kbDllistRemove(storage, repha);
-		kbDllistInsertBefore(storage, repha, to);
-	}
+	moveRepha(storage);
 
 	let preBaseVowels: int32[] = [];
 	let sawBase = false;
@@ -162,43 +173,20 @@ export function useEndCluster(s: KbScratch, config: KbShapeConfig): void {
 	while (glyph != KB_GLYPH_SENTINEL) {
 		sawBase = sawBase || kbInSet64(glyphs[glyph].useClass, USE_BASE_CLASSES);
 
-		const flags = glyphs[glyph].flags;
-		if (
-			((flags & KB_GLYPH_FLAG_FIRST_IN_MULTIPLE_SUBSTITUTION) != 0 ||
-				(flags & KB_GLYPH_FLAG_MULTIPLE_SUBSTITUTION) == 0) &&
-			(kbInSet64(glyphs[glyph].useClass, USE_PRE_BASE_CLASSES) ||
-				(flags & KB_GLYPH_FLAG_PREF) != 0)
-		) {
+		if (isPreBase(glyphs, glyph)) {
 			if (preBaseVowels.length < USE_PRE_BASE_VOWEL_CAPACITY) {
 				preBaseVowels.push(glyph);
 			}
-		} else if (
-			(glyphs[glyph].flags & KB_GLYPH_FLAG_LIGATURE) == 0 &&
-			kbInSet64(glyphs[glyph].useClass, USE_HALANT_CLASSES)
-		) {
-			let insertAfter = glyph;
-			for (const preBaseVowel of preBaseVowels) {
-				kbDllistRemove(storage, preBaseVowel);
-				kbDllistInsertAfter(storage, preBaseVowel, insertAfter);
-				insertAfter = preBaseVowel;
-			}
+		} else if (isUnligatedHalant(glyphs, glyph)) {
+			moveAfter(storage, preBaseVowels, glyph);
 			preBaseVowels = [];
-
 			sawBase = false;
 		}
-
 		glyph = glyphs[glyph].prev;
 	}
 
 	const dottedCircleInsertBefore = glyphs[KB_GLYPH_SENTINEL].next;
-
-	let insertAfter = KB_GLYPH_SENTINEL;
-	for (const preBaseVowel of preBaseVowels) {
-		kbDllistRemove(storage, preBaseVowel);
-		kbDllistInsertAfter(storage, preBaseVowel, insertAfter);
-
-		insertAfter = preBaseVowel;
-	}
+	moveAfter(storage, preBaseVowels, KB_GLYPH_SENTINEL);
 
 	if (s.realCluster && !sawBase && config.dottedCircle.id != 0) {
 		const dottedCircle = kbInsertGlyphBefore(
@@ -206,7 +194,6 @@ export function useEndCluster(s: KbScratch, config: KbShapeConfig): void {
 			dottedCircleInsertBefore,
 			config.dottedCircle,
 		);
-
 		glyphs[dottedCircle].userIdOrCodepointIndex =
 			glyphs[dottedCircleInsertBefore].userIdOrCodepointIndex;
 	}
