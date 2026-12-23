@@ -14,6 +14,8 @@ import {
 } from "../trueType/sdf";
 import { sqrtf } from "../../math/mat4";
 
+export { Flattened, flattenCubics } from "./flatten";
+
 export const SDF_EM: float32 = 32.0;
 export const SDF_PAD: int32 = 4;
 export const SDF_EDGE: int32 = 191;
