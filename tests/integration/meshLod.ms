@@ -5,7 +5,7 @@ import { IndexType, devicePipelines, releasePipelines } from "../../src/gpu/pipe
 import {
 	liveBuffers, liveImages, liveViews, liveSamplers, liveShaders, livePipelines, contextGeneration,
 } from "../../src/gpu/door";
-import { boundingRadius } from "../../src/void3d/bounds";
+import { boundingSphereRadius } from "../../src/void3d/bounds";
 import { MeshData, Rgba, addVertex, addTriangle } from "../../src/void3d/meshData";
 import { Material, Phase, UniformBlock } from "../../src/void3d/material";
 import {
@@ -152,7 +152,7 @@ function init(): void {
 		const base: int32 = (control == 7 ? 0 : vertexBase) + group * 3;
 		if (!addTriangle(data, base, base + 1, base + 2).ok) { unreachable; }
 	}
-	radius = data.bounds.boundingRadius();
+	radius = data.bounds.boundingSphereRadius() as float64;
 	const uploaded = addMeshData(context, data);
 	if (!uploaded.ok) { fail(`mesh upload ${uploaded.error.toString()}`); unreachable; }
 	mesh = uploaded.value;
@@ -176,7 +176,7 @@ function init(): void {
 }
 
 function cameraAt(): Camera3D {
-	const distance: float32 = stage == 0 ? 4.0 : (stage == 4 ? 128.0 : 32.0);
+	const distance: float32 = stage == 0 ? 4.0 : (stage == 4 ? 128.0 : 16.0);
 	return {
 		position: vec3(0.0, 0.0, distance), yaw: 0.0, pitch: 0.0,
 		nearPlane: 0.1, farPlane: 256.0,
@@ -194,9 +194,9 @@ function selectItems(camera: Camera3D): void {
 	}
 	const projection = camera.orthoBounds(WIDTH, HEIGHT).projectionMatrix();
 	const size: MeshLodProjectedSize = {
-		localOriginRadius: radius,
-		worldScaleX: 1.0, worldScaleY: 1.0, worldScaleZ: 1.0, worldMirrored: false,
-		cameraDistanceFromWorldOrigin: camera.position.z as float64,
+		boundsRadius: radius,
+		worldScaleX: 1.0, worldScaleY: 1.0, worldScaleZ: 1.0,
+		cameraDistance: camera.position.z as float64,
 		projectionDiagonalX: projection.m11 as float64,
 		projectionDiagonalY: projection.m22 as float64,
 		nearPlane: camera.nearPlane as float64, meshLodScale: 1.0,
