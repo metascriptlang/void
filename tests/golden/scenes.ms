@@ -1915,7 +1915,7 @@ function orderNoOverlapLanes(): Scene2D {
 // colour and draws neither; the translucent one blends over that clear.
 function orderOpeningFill(): Scene2D {
 	const s = Scene2D.create(DARK);
-	s.add(s.rect(256.0, 160.0, rgba(0.86, 0.24, 0.22, 1.0)));
+	s.add(s.mask(256.0, 160.0)).addChild(s.rect(256.0, 160.0, rgba(0.86, 0.24, 0.22, 1.0)));
 	s.add(s.rect(264.0, 168.0, rgba(0.07, 0.45, 0.61, 1.0)).at(-4.0, -4.0));
 	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(20.0, 20.0));
 	s.add(s.rect(150.0, 80.0, rgba(0.95, 0.78, 0.30, 0.37)).at(60.5, 50.5));
