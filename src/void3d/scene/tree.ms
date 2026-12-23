@@ -7,7 +7,8 @@ import { markStructureChanged, markMoved, resetWorld } from "./changes";
 
 function freshNode(kind: NodeKind, payload: int32): Object3D {
 	return {
-		kind: kind, layers: DEFAULT_LAYERS, renderOrder: 0, payload: payload, name: "", children: [],
+		kind: kind, layers: DEFAULT_LAYERS, renderOrder: 0, payload: payload, name: "",
+		children: [],
 	};
 }
 

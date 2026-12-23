@@ -50,9 +50,10 @@ export struct LightInstance {
 	kind: LightKind;
 	color: Vec3;
 	radius: float32;
-	// Its light falls with the square of the distance, `power` in candela, and ends at `radius`, as a
-	// glTF light does (KHR_lights_punctual); without it the light is `power` at its node and fades to
-	// nothing at `radius`. The records keep it as a negative range. A pixel-art renderer reads no flag.
+	// Its light falls with the square of the distance, `power` in candela, and ends at `radius`,
+	// as a glTF light does (KHR_lights_punctual); without it the light is `power` at its node and
+	// fades to nothing at `radius`. The records keep it as a negative range. A pixel-art renderer
+	// reads no flag.
 	inverseSquare: boolean;
 	power: float32;
 	priority: int32;

@@ -63,7 +63,7 @@ export function collectLights(
 // The visible light nodes in tree order, whatever their layers: only a structural change moves
 // them, so `collectLightsFor` walks the tree once per change rather than once per call.
 function keepLightNodes(scene: Scene3D): void {
-	while ((scene.lightNodes.length as int32) > 0) { scene.lightNodes.pop(); }
+	scene.lightNodes.length = 0;
 	scene.lightNodesRevision = scene.structureRevision;
 	if (scene.root == NO_NODE_3D) { return; }
 	let top: int32 = 0;
@@ -84,92 +84,143 @@ function keepLightNodes(scene: Scene3D): void {
 	}
 }
 
+// `fills` holds two quads a light after the first, its direction with its power, then its colour.
+struct DirectionalLights {
+	seen: boolean;
+	toward: Vec3;
+	sunPower: float32;
+	sunColor: Vec3;
+	fills: Vec<Vec4>;
+}
+
+const NO_LIGHT: int32 = -1;
+
+// The places in `scene.lightOrder` of the lights with a map or a cookie, NO_LIGHT for none.
+struct LightRoles {
+	spotCaster: int32;
+	cubeCaster: int32;
+	cookieSpot: int32;
+	cookie: TextureId;
+}
+
 export function collectLightsFor(
 	scene: Scene3D, layers: uint32, ref out: Vec<float32>, view: CameraView | null = null,
 ): Result<int32, LightError> {
 	if (scene.closed) { stopOnClosed("collectLightsFor"); }
 	const _synced: int32 = syncWorld(scene);
 	out.length = 0;
-	while ((scene.lightOrder.length as int32) > 0) { scene.lightOrder.pop(); }
-	let seenDirectional: boolean = false;
-	let toward: Vec3 = vec3(0.0, 0.0, 0.0);
-	let sunPower: float32 = 0.0;
-	let sunColor: Vec3 = vec3(0.0, 0.0, 0.0);
-	let fills: Vec<Vec4> = [];
 	if (scene.lightNodesRevision != scene.structureRevision) { keepLightNodes(scene); }
+	let directional: DirectionalLights = {
+		seen: false, toward: vec3(0.0, 0.0, 0.0), sunPower: 0.0, sunColor: vec3(0.0, 0.0, 0.0),
+		fills: [],
+	};
+	const _sorted = try sortLights(scene, layers, directional);
+	const roles: LightRoles = try lightRoles(scene);
+	writeLightBlock(out, scene.ambientLight, directional, roles.cookie);
+	return writeLightRecords(scene, roles, out, view);
+}
+
+function sortLights(
+	scene: Scene3D, layers: uint32, ref directional: DirectionalLights,
+): Result<void, LightError> {
+	scene.lightOrder.length = 0;
 	const visible: int32 = scene.lightNodes.length as int32;
 	for (let at = 0; at < visible; at++) {
 		const index: int32 = scene.lightNodes[at];
 		if (!layersTest(scene.nodes[index].layers, layers)) { continue; }
 		const light: LightInstance = scene.lights[scene.nodes[index].payload];
-		if (light.kind == LightKind.Directional) {
-			if (light.shadows) { return Result.err(LightError.UnshadowableLight); }
-			if (light.cookie.isTexture()) { return Result.err(LightError.UncookableLight); }
-			// fwd.DirLight.emit reads absPos.front() normalized; the shader wants the vector
-			// pointing at the light, which is the front vector negated.
-			const forward: Vec3 = vec3(0.0, 0.0, 1.0);
-			const front: Vec3 = transformDirection(forward, scene.worlds[index]);
-			const at: Vec3 = front.scaled(-1.0).normalized();
-			// The first directional in scene order is the sun the attached map shadows, as Heaps'
-			// default shadowLight (h3d/scene/LightSystem.hx:18-27); the rest are unshadowed fills,
-			// up to Godot's eight directional lights (renderer_scene_render.h:48).
-			if (!seenDirectional) {
-				seenDirectional = true;
-				toward = at;
-				sunPower = light.power;
-				sunColor = light.color;
-			} else {
-				if (fills.length as int32 >= LIGHT_FILL_MAX * 2) {
-					return Result.err(LightError.TooManyDirectionalLights);
-				}
-				fills.push(vec4(at.x, at.y, at.z, light.power));
-				fills.push(vec4(light.color.x, light.color.y, light.color.z, 0.0));
-			}
-		} else {
+		if (light.kind != LightKind.Directional) {
 			scene.lightOrder.push(index);
+			continue;
 		}
+		const _added = try addDirectional(directional, light, scene.worlds[index]);
 	}
+	return Result.ok(null);
+}
+
+function addDirectional(
+	ref lights: DirectionalLights, light: LightInstance, world: Mat4,
+): Result<void, LightError> {
+	if (light.shadows) { return Result.err(LightError.UnshadowableLight); }
+	if (light.cookie.isTexture()) { return Result.err(LightError.UncookableLight); }
+	// fwd.DirLight.emit reads absPos.front() normalized; the shader wants the vector
+	// pointing at the light, which is the front vector negated.
+	const front: Vec3 = transformDirection(vec3(0.0, 0.0, 1.0), world);
+	const toward: Vec3 = front.scaled(-1.0).normalized();
+	// The first directional in scene order is the sun the attached map shadows, as Heaps'
+	// default shadowLight (h3d/scene/LightSystem.hx:18-27); the rest are unshadowed fills,
+	// up to Godot's eight directional lights (renderer_scene_render.h:48).
+	if (!lights.seen) {
+		lights.seen = true;
+		lights.toward = toward;
+		lights.sunPower = light.power;
+		lights.sunColor = light.color;
+		return Result.ok(null);
+	}
+	if (lights.fills.length as int32 >= LIGHT_FILL_MAX * 2) {
+		return Result.err(LightError.TooManyDirectionalLights);
+	}
+	lights.fills.push(vec4(toward.x, toward.y, toward.z, light.power));
+	lights.fills.push(vec4(light.color.x, light.color.y, light.color.z, 0.0));
+	return Result.ok(null);
+}
+
+function lightRoles(scene: Scene3D): Result<LightRoles, LightError> {
+	let roles: LightRoles = {
+		spotCaster: NO_LIGHT, cubeCaster: NO_LIGHT, cookieSpot: NO_LIGHT, cookie: NO_TEXTURE,
+	};
 	const found: int32 = scene.lightOrder.length as int32;
-	let spotCaster: int32 = -1;
-	let cubeCaster: int32 = -1;
-	let cookieSpot: int32 = -1;
-	let cookie: TextureId = NO_TEXTURE;
 	for (let i = 0; i < found; i++) {
 		const light: LightInstance = scene.lights[scene.nodes[scene.lightOrder[i]].payload];
 		if (light.cookie.isTexture()) {
 			if (light.kind != LightKind.Spot) { return Result.err(LightError.UncookableLight); }
-			if (cookieSpot >= 0) { return Result.err(LightError.TooManyCookieSpots); }
+			if (roles.cookieSpot != NO_LIGHT) { return Result.err(LightError.TooManyCookieSpots); }
 			if (!floatExact(light.cookie.store) || !floatExact(light.cookie.index) ||
 				!floatExact(light.cookie.generation)) {
 				return Result.err(LightError.CookieIdPastFloat);
 			}
-			cookieSpot = i;
-			cookie = light.cookie;
+			roles.cookieSpot = i;
+			roles.cookie = light.cookie;
 		}
 		if (!light.shadows) { continue; }
 		if (light.kind == LightKind.Spot) {
-			if (spotCaster >= 0) { return Result.err(LightError.TooManyShadowedSpots); }
-			spotCaster = i;
+			if (roles.spotCaster != NO_LIGHT) {
+				return Result.err(LightError.TooManyShadowedSpots);
+			}
+			roles.spotCaster = i;
 		} else {
-			if (cubeCaster >= 0) { return Result.err(LightError.TooManyCubeCasters); }
-			cubeCaster = i;
+			if (roles.cubeCaster != NO_LIGHT) { return Result.err(LightError.TooManyCubeCasters); }
+			roles.cubeCaster = i;
 		}
 	}
-	const ambient: Vec3 = scene.ambientLight;
+	return Result.ok(roles);
+}
+
+function writeLightBlock(
+	ref out: Vec<float32>, ambient: Vec3, directional: DirectionalLights, cookie: TextureId,
+): void {
 	growZeroed(out, LIGHT_UNIFORM_LENGTH);
+	const toward: Vec3 = directional.toward;
+	const sunColor: Vec3 = directional.sunColor;
 	putQuad(out, 0, vec4(ambient.x, ambient.y, ambient.z, 0.0));
-	putQuad(out, 4, vec4(toward.x, toward.y, toward.z, sunPower));
+	putQuad(out, 4, vec4(toward.x, toward.y, toward.z, directional.sunPower));
 	putQuad(out, 8, vec4(sunColor.x, sunColor.y, sunColor.z, 0.0));
-	const fillCount: int32 = (fills.length as int32) / 2;
+	const fillCount: int32 = (directional.fills.length as int32) / 2;
 	out[LIGHT_DIR_COUNT] = fillCount as float32;
 	for (let k = 0; k < fillCount; k++) {
-		putQuad(out, LIGHT_FILL_LIGHTS + k * 4, fills[k * 2]);
-		putQuad(out, LIGHT_FILL_COLORS + k * 4, fills[k * 2 + 1]);
+		putQuad(out, LIGHT_FILL_LIGHTS + k * 4, directional.fills[k * 2]);
+		putQuad(out, LIGHT_FILL_COLORS + k * 4, directional.fills[k * 2 + 1]);
 	}
 	out[LIGHT_COOKIE + 1] = cookie.store as float32;
 	out[LIGHT_COOKIE + 2] = cookie.index as float32;
 	out[LIGHT_COOKIE + 3] = cookie.generation as float32;
+}
+
+function writeLightRecords(
+	scene: Scene3D, roles: LightRoles, ref out: Vec<float32>, view: CameraView | null,
+): Result<int32, LightError> {
 	const frustum: Frustum3D | null = view === null ? null : Frustum3D.fromMatrix(view.viewProj);
+	const found: int32 = scene.lightOrder.length as int32;
 	let written: int32 = 0;
 	for (let i = 0; i < found; i++) {
 		const index: int32 = scene.lightOrder[i];
@@ -197,9 +248,9 @@ export function collectLightsFor(
 			}
 		}
 		written = written + 1;
-		if (i == spotCaster) { out[LIGHT_SPOT_CASTER] = written as float32; }
-		if (i == cubeCaster) { out[LIGHT_CUBE_CASTER] = written as float32; }
-		if (i == cookieSpot) { out[LIGHT_COOKIE] = written as float32; }
+		if (i == roles.spotCaster) { out[LIGHT_SPOT_CASTER] = written as float32; }
+		if (i == roles.cubeCaster) { out[LIGHT_CUBE_CASTER] = written as float32; }
+		if (i == roles.cookieSpot) { out[LIGHT_COOKIE] = written as float32; }
 	}
 	return Result.ok(written);
 }
@@ -221,8 +272,8 @@ function putQuad(ref out: Vec<float32>, at: int32, v: Vec4): void {
 	out[at + 3] = v.w;
 }
 
-// One record's shapes, written into `out` at `at` (gpu3d.ms LIGHT_RECORD_SHAPE): shapeA the forward or axis
-// and the kind, B, C and D what shader3d.ms's samplers read. The cosines are
+// One record's shapes, written into `out` at `at` (gpu3d.ms LIGHT_RECORD_SHAPE): shapeA the
+// forward or axis and the kind, B, C and D what shader3d.ms's samplers read. The cosines are
 // lightShape.ms's, so a shape it refuses is refused here, and the node's own axes must stay
 // orthogonal (a shear is BadAxes). The half sizes take the node's scale as RectangleLight.hx:81
 // does; a capsule's length does not (CapsuleLight.hx:69).

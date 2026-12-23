@@ -69,6 +69,17 @@ export function collectDrawListFor(
 	return fillDrawList(scene, cameraLayersOf(scene, camera), items, false);
 }
 
+function emptyKeptList(scene: Scene3D): void {
+	scene.drawNodes.length = 0;
+	scene.dirtySlots.length = 0;
+	scene.lodSlots.length = 0;
+	scene.itemCulls.clearItemCulls();
+	for (let row = 0; row < (scene.meshes.length as int32); row++) {
+		scene.meshes[row].drawSlot = -1;
+		scene.meshes[row].itemWrite = ItemWrite.None;
+	}
+}
+
 function fillDrawList(
 	scene: Scene3D, layers: uint32, ref items: Vec<DrawItem>, keep: boolean,
 ): int32 {
@@ -76,16 +87,7 @@ function fillDrawList(
 	// drop the capacity this list already has. Collect runs only on a structural change, but
 	// keeping it allocation-free means the claim does not depend on how often that is.
 	while ((items.length as int32) > 0) { items.pop(); }
-	if (keep) {
-		while ((scene.drawNodes.length as int32) > 0) { scene.drawNodes.pop(); }
-		while ((scene.dirtySlots.length as int32) > 0) { scene.dirtySlots.pop(); }
-		while ((scene.lodSlots.length as int32) > 0) { scene.lodSlots.pop(); }
-		scene.itemCulls.clearItemCulls();
-		for (let row = 0; row < (scene.meshes.length as int32); row++) {
-			scene.meshes[row].drawSlot = -1;
-			scene.meshes[row].itemWrite = ItemWrite.None;
-		}
-	}
+	if (keep) { emptyKeptList(scene); }
 	if (scene.root == NO_NODE_3D) { return 0; }
 	let top: int32 = 0;
 	scene.stack[top] = scene.root;
@@ -185,7 +187,7 @@ function refreshItemsSynced(scene: Scene3D, ref items: Vec<DrawItem>): int32 {
 			scene.rewriteItem(items, at);
 		}
 	}
-	while ((scene.dirtySlots.length as int32) > 0) { scene.dirtySlots.pop(); }
+	scene.dirtySlots.length = 0;
 	for (const at of scene.lodSlots) { scene.rewriteItem(items, at); }
 	return count;
 }

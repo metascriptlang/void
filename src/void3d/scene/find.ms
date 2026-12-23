@@ -13,8 +13,8 @@ export function nameOf(this scene: Scene3D, id: NodeId3D): Result<string, SceneE
 	return Result.ok(scene.nodes[id.index].name);
 }
 
-// Takes the last row off the stack of a depth-first walk and leaves its children there, the first on
-// top.
+// Takes the last row off the stack of a depth-first walk and leaves its children there, the first
+// on top.
 function nextInTree(this scene: Scene3D, ref stack: Vec<int32>): int32 {
 	const index: int32 = stack[(stack.length as int32) - 1];
 	stack.pop();
