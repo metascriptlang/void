@@ -4,7 +4,7 @@ import {
 	ANY_POINTER, InteractiveEvent, InteractiveEventKind, InteractiveSettings, PointerInput,
 	plainEvent,
 } from "./events";
-import { PointerState, indexOfNode, sameNode, stillPickable } from "./pointerState";
+import { PointerState, stillPickable } from "./pointerState";
 
 struct InteractiveEntry {
 	node: NodeId3D;
@@ -55,16 +55,16 @@ export function removeInteractive(
 	const at: int32 = interactives.entryOf(node);
 	if (at >= 0) { interactives.entries.splice(at, 1); }
 	for (const state of interactives.pointers) { state.forget(node); }
-	if (sameNode(interactives.focused, node)) { interactives.focused = NO_NODE_ID; }
-	if (sameNode(interactives.capture, node)) { interactives.capture = NO_NODE_ID; }
+	if (interactives.focused == node) { interactives.focused = NO_NODE_ID; }
+	if (interactives.capture == node) { interactives.capture = NO_NODE_ID; }
 }
 
 export function hasFocus(this interactives: Interactives, node: NodeId3D): boolean {
-	return interactives.focused.index != NO_NODE_3D && sameNode(interactives.focused, node);
+	return interactives.focused.index != NO_NODE_3D && interactives.focused == node;
 }
 
 export function isCapturing(this interactives: Interactives, node: NodeId3D): boolean {
-	return interactives.capture.index != NO_NODE_3D && sameNode(interactives.capture, node);
+	return interactives.capture.index != NO_NODE_3D && interactives.capture == node;
 }
 
 export function focus(
@@ -124,7 +124,7 @@ export function cursorOf(this interactives: Interactives, pointer: int32): Mouse
 
 export function isOver(this interactives: Interactives, pointer: int32, node: NodeId3D): boolean {
 	for (const state of interactives.pointers) {
-		if (state.pointer == pointer) { return indexOfNode(state.over, node) >= 0; }
+		if (state.pointer == pointer) { return state.over.includes(node); }
 	}
 	return false;
 }
@@ -202,7 +202,7 @@ export function settingsOf(this interactives: Interactives, node: NodeId3D): Int
 
 function entryOf(this interactives: Interactives, node: NodeId3D): int32 {
 	for (let i = 0; i < (interactives.entries.length as int32); i++) {
-		if (sameNode(interactives.entries[i].node, node)) { return i; }
+		if (interactives.entries[i].node == node) { return i; }
 	}
 	return -1;
 }

@@ -52,7 +52,7 @@ export function press(this state: PointerState, node: NodeId3D, button: MouseBut
 
 export function release(this state: PointerState, node: NodeId3D): void {
 	for (let i = 0; i < (state.pressed.length as int32); i++) {
-		if (sameNode(state.pressed[i].node, node)) {
+		if (state.pressed[i].node == node) {
 			state.pressed.splice(i, 1);
 			return;
 		}
@@ -61,15 +61,15 @@ export function release(this state: PointerState, node: NodeId3D): void {
 
 export function pressedButton(this state: PointerState, node: NodeId3D): MouseButton {
 	for (const pressed of state.pressed) {
-		if (sameNode(pressed.node, node)) { return pressed.button; }
+		if (pressed.node == node) { return pressed.button; }
 	}
 	return MouseButton.Invalid;
 }
 
 export function forget(this state: PointerState, node: NodeId3D): void {
-	const over: int32 = indexOfNode(state.over, node);
+	const over: int32 = state.over.indexOf(node) as int32;
 	if (over >= 0) { state.over.splice(over, 1); }
-	const pushed: int32 = indexOfNode(state.pushed, node);
+	const pushed: int32 = state.pushed.indexOf(node) as int32;
 	if (pushed >= 0) { state.pushed.splice(pushed, 1); }
 	state.release(node);
 }
@@ -90,15 +90,4 @@ export function forgetGone(this state: PointerState, scene: Scene3D): void {
 
 export function stillPickable(scene: Scene3D, node: NodeId3D): boolean {
 	return scene.isLive(node) && scene.flags[node.index].has(NodeFlag.Pickable);
-}
-
-export function indexOfNode(nodes: Readonly<Span<NodeId3D>>, node: NodeId3D): int32 {
-	for (let i = 0; i < (nodes.length as int32); i++) {
-		if (sameNode(nodes[i], node)) { return i; }
-	}
-	return -1;
-}
-
-export function sameNode(a: NodeId3D, b: NodeId3D): boolean {
-	return a.scene == b.scene && a.index == b.index && a.generation == b.generation;
 }

@@ -8,7 +8,7 @@ import {
 	InteractiveEvent, InteractiveEventKind, InteractiveSettings, KeyAction, KeyInput, PointerAction,
 	PointerCamera, PointerInput,
 } from "./events";
-import { PointerState, indexOfNode } from "./pointerState";
+import { PointerState } from "./pointerState";
 import { Interactives } from "./registry";
 
 // PENDING3D: interactive-state-per-pointer
@@ -120,7 +120,7 @@ function emit(
 		if (settings.cancelEvents) { continue; }
 		if (cancelFocus && interactives.hasFocus(hit.owner)) { cancelFocus = false; }
 		if (checkOver && fillOver) {
-			const at: int32 = indexOfNode(state.over, hit.owner);
+			const at: int32 = state.over.indexOf(hit.owner) as int32;
 			if (at < 0) { entered.push(hit); } else { state.over.splice(at, 1); }
 			state.over.splice(overIndex, 0, hit.owner);
 			overIndex = overIndex + 1;
@@ -128,7 +128,7 @@ function emit(
 		} else if (kind == InteractiveEventKind.Push) {
 			state.pushed.push(hit.owner);
 		} else if (kind == InteractiveEventKind.Release) {
-			const at: int32 = indexOfNode(state.pushed, hit.owner);
+			const at: int32 = state.pushed.indexOf(hit.owner) as int32;
 			if (at >= 0) { state.pushed.splice(at, 1); }
 		}
 		if (!settings.propagateEvents) { break; }
