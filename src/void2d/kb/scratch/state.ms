@@ -20,6 +20,26 @@ export struct KbGsubFrame {
 	recordIndex: int32;
 }
 
+export function kbLookupFrame(inputGlyph: int32, lookupIndex: int32): KbGsubFrame {
+	return {
+		inputGlyph,
+		startIndex: 0,
+		lookupIndex,
+		subtableIndex: 0,
+		records: 0,
+		recordCount: 0,
+		recordIndex: 0,
+	};
+}
+
+function emptyLookupStack(): KbGsubFrame[] {
+	const frames: KbGsubFrame[] = [];
+	for (let i = 0; i < KB_LOOKUP_STACK_SIZE; i++) {
+		frames.push(kbLookupFrame(0, 0));
+	}
+	return frames;
+}
+
 export class KbScratch {
 	font: KbFont;
 	storage: KbGlyphStorage;
@@ -53,7 +73,7 @@ export class KbScratch {
 	lookupOnePastLastGlyphIndex: uint32 = 0;
 	nextGlyphUid: uint32 = 0;
 
-	frames: KbGsubFrame[] = [];
+	frames: KbGsubFrame[] = emptyLookupStack();
 	frameCount: int32 = 0;
 
 	config: KbShapeConfig | null = null;

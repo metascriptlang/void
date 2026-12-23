@@ -78,6 +78,54 @@ export function kbGetVariationAxisInfo(
 	return result;
 }
 
+function normalizedCoordinate(m: Readonly<Span<uint8>>, axis: int64, value: float32): float32 {
+	const axisMin = fixed16_16ToFloat(kbS32(m, axis + 4));
+	const axisDefault = fixed16_16ToFloat(kbS32(m, axis + 8));
+	const axisMax = fixed16_16ToFloat(kbS32(m, axis + 12));
+
+	let inputCoord = value;
+	if (inputCoord < axisMin) {
+		inputCoord = axisMin;
+	} else if (inputCoord > axisMax) {
+		inputCoord = axisMax;
+	}
+
+	let normalized: float32 = 0;
+	if (inputCoord < axisDefault) {
+		normalized = -(axisDefault - inputCoord) / (axisDefault - axisMin);
+	} else if (inputCoord > axisDefault) {
+		normalized = (inputCoord - axisDefault) / (axisMax - axisDefault);
+	}
+	return (floor32(normalized * FIXED_ONE + HALF) as float32) / FIXED_ONE;
+}
+
+function fixed2_14(value: float32): int32 {
+	return kbWrapS16(((value * FIXED_ONE) as int32 + 2) >> 2);
+}
+
+function remappedCoordinate(
+	m: Readonly<Span<uint8>>,
+	valueMaps: int64,
+	positionMapCount: int32,
+	coordinate: float32,
+): float32 | null {
+	let last = valueMaps;
+	let from0 = kbFixed2_14ToFloat(m.kbS16(last));
+	for (let index = 1; index < positionMapCount; index++) {
+		const current = valueMaps + (index as int64) * 4;
+		const from1 = kbFixed2_14ToFloat(m.kbS16(current));
+		if (from1 >= coordinate) {
+			const to0 = kbFixed2_14ToFloat(m.kbS16(last + 2));
+			const to1 = kbFixed2_14ToFloat(m.kbS16(current + 2));
+			const lerpFactor = (coordinate - from0) / (from1 - from0);
+			return to0 + (to1 - to0) * lerpFactor;
+		}
+		from0 = from1;
+		last = current;
+	}
+	return null;
+}
+
 export function kbNormalizeVariationVector(
 	font: KbFont,
 	variationVector: float32[],
@@ -93,63 +141,23 @@ export function kbNormalizeVariationVector(
 	const axes = fvar + m.kbU16(fvar + 4);
 	const axisCount = m.kbU16(fvar + 8);
 	let segmentMaps: int64 = avar != 0 ? avar + KB_SIZE_AVAR : 0;
-
 	for (let axisIndex = 0; axisIndex < axisCount; axisIndex++) {
 		const axis = axes + (axisIndex as int64) * 20;
+		const coordinate = normalizedCoordinate(m, axis, variationVector[axisIndex]);
 		const positionMapCount = avar != 0 ? m.kbU16(segmentMaps) : 0;
-		const valueMaps = segmentMaps + 2;
-
-		const axisMin = fixed16_16ToFloat(kbS32(m, axis + 4));
-		const axisDefault = fixed16_16ToFloat(kbS32(m, axis + 8));
-		const axisMax = fixed16_16ToFloat(kbS32(m, axis + 12));
-
-		let inputCoord = variationVector[axisIndex];
-		if (inputCoord < axisMin) {
-			inputCoord = axisMin;
-		} else if (inputCoord > axisMax) {
-			inputCoord = axisMax;
-		}
-
-		let normalizedFloat: float32 = 0;
-		if (inputCoord < axisDefault) {
-			normalizedFloat = -(axisDefault - inputCoord) / (axisDefault - axisMin);
-		} else if (inputCoord > axisDefault) {
-			normalizedFloat = (inputCoord - axisDefault) / (axisMax - axisDefault);
-		}
-
-		normalizedFloat =
-			(floor32(normalizedFloat * FIXED_ONE + HALF) as float32) / FIXED_ONE;
-		const normalizedFixed = kbWrapS16(
-			((normalizedFloat * FIXED_ONE) as int32 + 2) >> 2,
-		);
-
-		if (positionMapCount != 0) {
-			let last = valueMaps;
-			let from0 = kbFixed2_14ToFloat(m.kbS16(last));
-			for (let positionMapIndex = 1; positionMapIndex <
-			positionMapCount; positionMapIndex++) {
-				const current = valueMaps + (positionMapIndex as int64) * 4;
-				const from1 = kbFixed2_14ToFloat(m.kbS16(current));
-
-				if (from1 >= normalizedFloat) {
-					const to0 = kbFixed2_14ToFloat(m.kbS16(last + 2));
-					const to1 = kbFixed2_14ToFloat(m.kbS16(current + 2));
-					const lerpFactor = (normalizedFloat - from0) / (from1 - from0);
-					let remappedFloat = to0 + (to1 - to0) * lerpFactor;
-					remappedFloat = kbRound32(remappedFloat * FIXED_ONE) as float32;
-					normalized[axisIndex] = kbWrapS16(
-						((remappedFloat as int32) + 2) >> 2,
-					);
-					break;
-				}
-
-				from0 = from1;
-				last = current;
-			}
+		if (positionMapCount == 0) {
+			normalized[axisIndex] = fixed2_14(coordinate);
 		} else {
-			normalized[axisIndex] = normalizedFixed;
+			const remapped = remappedCoordinate(
+				m,
+				segmentMaps + 2,
+				positionMapCount,
+				coordinate,
+			);
+			if (remapped != null) {
+				normalized[axisIndex] = kbWrapS16((kbRound32(remapped * FIXED_ONE) + 2) >> 2);
+			}
 		}
-
-		segmentMaps = avar != 0 ? valueMaps + (positionMapCount as int64) * 4 : 0;
+		segmentMaps = avar != 0 ? segmentMaps + 2 + (positionMapCount as int64) * 4 : 0;
 	}
 }

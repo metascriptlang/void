@@ -217,35 +217,46 @@ export function kbCodepointToGlyph(
 	return result;
 }
 
+export function kbTakeGlyphSlot(storage: KbGlyphStorage): int32 {
+	const glyphs = storage.glyphs;
+	const free = glyphs[KB_FREE_GLYPH_SENTINEL].next;
+	if (free == KB_FREE_GLYPH_SENTINEL) {
+		glyphs.push(kbZeroGlyph());
+		return (glyphs.length as int32) - 1;
+	}
+	glyphs[glyphs[free].prev].next = glyphs[free].next;
+	glyphs[glyphs[free].next].prev = glyphs[free].prev;
+	return free;
+}
+
+export function kbReleaseGlyphSlot(storage: KbGlyphStorage, slot: int32): void {
+	const glyphs = storage.glyphs;
+	glyphs[slot].next = KB_FREE_GLYPH_SENTINEL;
+	glyphs[slot].prev = glyphs[KB_FREE_GLYPH_SENTINEL].prev;
+	glyphs[glyphs[slot].prev].next = slot;
+	glyphs[KB_FREE_GLYPH_SENTINEL].prev = slot;
+}
+
 function insertGlyph(
 	storage: KbGlyphStorage,
 	anchor: int32,
 	insertBeforeAnchor: boolean,
 	base: KbGlyph,
 ): int32 {
-	let result = storage.glyphs[KB_FREE_GLYPH_SENTINEL].next;
-	if (result != KB_FREE_GLYPH_SENTINEL) {
-		storage.glyphs[storage.glyphs[result].prev].next =
-			storage.glyphs[result].next;
-		storage.glyphs[storage.glyphs[result].next].prev =
-			storage.glyphs[result].prev;
-	} else {
-		result = storage.glyphs.length as int32;
-		storage.glyphs.push(kbZeroGlyph());
-	}
-
-	storage.glyphs[result] = base;
-	storage.glyphs[result].bucketedPlusOne = 0;
+	const glyphs = storage.glyphs;
+	const result = kbTakeGlyphSlot(storage);
+	glyphs[result] = base;
+	glyphs[result].bucketedPlusOne = 0;
 
 	if (insertBeforeAnchor) {
-		storage.glyphs[result].next = anchor;
-		storage.glyphs[result].prev = storage.glyphs[anchor].prev;
+		glyphs[result].next = anchor;
+		glyphs[result].prev = glyphs[anchor].prev;
 	} else {
-		storage.glyphs[result].prev = anchor;
-		storage.glyphs[result].next = storage.glyphs[anchor].next;
+		glyphs[result].prev = anchor;
+		glyphs[result].next = glyphs[anchor].next;
 	}
-	storage.glyphs[storage.glyphs[result].prev].next = result;
-	storage.glyphs[storage.glyphs[result].next].prev = result;
+	glyphs[glyphs[result].prev].next = result;
+	glyphs[glyphs[result].next].prev = result;
 	return result;
 }
 

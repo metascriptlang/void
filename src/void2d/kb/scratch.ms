@@ -11,12 +11,19 @@ import {
 	kbU32,
 } from "./blob";
 import { KbShapeConfig } from "./config";
+import { kbDllistRemove } from "./dllist";
 import { KbFont } from "./font";
-import { KB_FREE_GLYPH_SENTINEL, KbGlyphStorage, kbGlyphClasses } from "./glyph";
+import { KbGlyphStorage, kbGlyphClasses, kbReleaseGlyphSlot } from "./glyph";
 import { KB_GLYPH_FLAG_FIRST_IN_MULTIPLE_SUBSTITUTION } from "./shapeTables";
-import { KB_LOOKUP_STACK_SIZE, KbScratch } from "./scratch/state";
+import { KbScratch } from "./scratch/state";
 import { kbUnbucketGlyph, kbBucketGlyph } from "./scratch/buckets";
-export { KB_LOOKUP_STACK_SIZE, KbBucketed, KbGsubFrame, KbScratch } from "./scratch/state";
+export {
+	KB_LOOKUP_STACK_SIZE,
+	KbBucketed,
+	KbGsubFrame,
+	KbScratch,
+	kbLookupFrame,
+} from "./scratch/state";
 export {
 	KB_BUCKETED_GLYPHS_PER_BLOCK,
 	kbUnbucketGlyph,
@@ -65,20 +72,8 @@ export function kbPlaceScratch(
 		result.gdefItemVariationStore = gdef + m.kbU32(gdef + 14);
 	}
 
-	for (let bucketIndex = 0; bucketIndex <
-	sequentialLookupCount; bucketIndex++) {
+	for (let bucketIndex = 0; bucketIndex < sequentialLookupCount; bucketIndex++) {
 		result.bucketBlocks.push([]);
-	}
-	for (let frameIndex = 0; frameIndex < KB_LOOKUP_STACK_SIZE; frameIndex++) {
-		result.frames.push({
-			inputGlyph: 0,
-			startIndex: 0,
-			lookupIndex: 0,
-			subtableIndex: 0,
-			records: 0,
-			recordCount: 0,
-			recordIndex: 0,
-		});
 	}
 	return result;
 }
@@ -192,14 +187,7 @@ export function kbFreeGlyph(s: KbScratch, glyph: int32): int32 {
 
 	kbUnbucketGlyph(s, glyph);
 
-	s.storage.glyphs[s.storage.glyphs[glyph].prev].next =
-		s.storage.glyphs[glyph].next;
-	s.storage.glyphs[s.storage.glyphs[glyph].next].prev =
-		s.storage.glyphs[glyph].prev;
-
-	s.storage.glyphs[glyph].next = KB_FREE_GLYPH_SENTINEL;
-	s.storage.glyphs[glyph].prev = s.storage.glyphs[KB_FREE_GLYPH_SENTINEL].prev;
-	s.storage.glyphs[s.storage.glyphs[glyph].prev].next = glyph;
-	s.storage.glyphs[KB_FREE_GLYPH_SENTINEL].prev = glyph;
+	kbDllistRemove(s.storage, glyph);
+	kbReleaseGlyphSlot(s.storage, glyph);
 	return glyph;
 }

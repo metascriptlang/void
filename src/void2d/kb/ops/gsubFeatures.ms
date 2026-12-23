@@ -13,6 +13,7 @@ import {
 	kbBucketedGlyphIsValid,
 	kbEndLookupApplication,
 	kbFreeGlyphBucket,
+	kbLookupFrame,
 	kbSortGlyphBucket,
 } from "../scratch";
 import {
@@ -48,15 +49,7 @@ function substituteAt(
 	sequentialLookup: Readonly<KbSequentialLookup>,
 	entry: Readonly<KbBucketed>,
 ): void {
-	s.frames[0] = {
-		inputGlyph: entry.glyph,
-		startIndex: 0,
-		lookupIndex: sequentialLookup.lookupIndex as int32,
-		subtableIndex: 0,
-		records: 0,
-		recordCount: 0,
-		recordIndex: 0,
-	};
+	s.frames[0] = kbLookupFrame(entry.glyph, sequentialLookup.lookupIndex as int32);
 	s.frameCount = 1;
 
 	while (s.frameCount != 0) {

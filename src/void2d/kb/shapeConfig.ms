@@ -13,6 +13,7 @@ import {
 } from "./fontTables";
 import { KbFont } from "./font";
 import { KbGlyph, KbGlyphStorage, kbCodepointToGlyph, kbZeroGlyph } from "./glyph";
+import { KbScratch } from "./scratch";
 import {
 	KB_INDIC_SCRIPT_ABOVE_BASE_MATRA_POSITION,
 	KB_INDIC_SCRIPT_BELOW_BASE_MATRA_POSITION,
@@ -37,7 +38,7 @@ import {
 import { kbGetVariationInfo, kbNormalizeVariationVector } from "./shapeConfig/variations";
 import { KbMurmur, murmurBegin, murmurFinalize, hashFontName } from "./shapeConfig/murmur";
 import { enabledFeatureHits } from "./shapeConfig/features";
-import { kbDummyScratch, kbSubstitute1 } from "./shapeConfig/trialSubstitution";
+import { kbSubstitute1 } from "./shapeConfig/trialSubstitution";
 import { KB_SHAPING_TABLE_GSUB, chooseLangsys } from "./shapeConfig/langsys";
 import { bakeSequentialLookups } from "./shapeConfig/sequentialLookups";
 export {
@@ -128,7 +129,7 @@ function localVirama(font: KbFont, viramaCodepoint: uint32, locl: int64): KbGlyp
 		return kbZeroGlyph();
 	}
 	return kbSubstitute1(
-		kbDummyScratch(font, new KbGlyphStorage()),
+		new KbScratch(font, new KbGlyphStorage()),
 		gsubLookupList(font),
 		locl,
 		KB_SKIP_FLAG_ZWNJ | KB_SKIP_FLAG_ZWJ,
