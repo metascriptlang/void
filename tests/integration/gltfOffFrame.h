@@ -8,7 +8,7 @@ const char *voidCheckLargeGlb(int32_t meshes, int32_t side);
 // The URL of a .glb whose document ends before its JSON does.
 const char *voidCheckCutGlb(void);
 void voidCheckWatchWarnings(void);
-// How often the page was told that glTF files are decoded on the frame.
+// How often the page was told that files are decoded on the frame.
 int32_t voidCheckFrameWarnings(void);
 int32_t voidCheckGltfWorkers(void);
 // Fails the Worker at work on a document as the browser does, if there is one.

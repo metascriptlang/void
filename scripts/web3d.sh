@@ -34,7 +34,7 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:- physicalMaterials:- particleGpuTarget:- particleCapture:-"
+	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:- pictureOffFrame:- physicalMaterials:- particleGpuTarget:- particleCapture:-"
 WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials particleGpuTarget"
 # name:file, a file a check fetches from beside its page.
 WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
@@ -49,6 +49,10 @@ WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	gltfOffFrame:tests/fixtures/gltf/meshopt/morphXor.glb
 	gltfOffFrame:tests/fixtures/gltf/draco/sequentialRaw.gltf
 	gltfOffFrame:tests/fixtures/gltf/draco/sequentialRaw.drc
+	pictureOffFrame:tests/fixtures/ktx2/basis/uastcModes.ktx2 pictureOffFrame:tests/fixtures/ktx2/basis/uastcZstd.ktx2
+	pictureOffFrame:tests/fixtures/ktx2/basis/etc1sAlpha.ktx2 pictureOffFrame:tests/fixtures/ktx2/basis/etc1sOdd.ktx2
+	pictureOffFrame:tests/fixtures/ktx2/basis/bc7Zstd.ktx2 pictureOffFrame:tests/fixtures/exr/dwaa.exr
+	pictureOffFrame:tests/fixtures/hdr/runs.hdr
 	physicalMaterials:tests/fixtures/gltf/physicalPanels.gltf physicalThree:tests/fixtures/gltf/physicalPanels.gltf"
 # The checkout physicalThree.html draws with, at the commit physicalMaterials.ms's table is for.
 THREE="${VOID_THREE:-$HOME/projects/three.js}"

@@ -16,7 +16,7 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 	const spelled = (text) => Array.from(text, (letter) => letter.charCodeAt(0));
 	const floats = [spelled('#?RADIANCE'), spelled('#?RGBE'), [0x76, 0x2F, 0x31, 0x01]];
 	const startsWith = (file, bytes) => bytes.every((byte, i) => file[i] == byte);
-	const keepFile = (file) => { if (decodes.has(id)) { blocks.set(id, file.slice()); decodes.set(id, 3); } };
+	const keepFile = (file) => { if (decodes.has(id)) { blocks.set(id, file.slice()); decodes.set(id, 4); } };
 	const levelsUnpacked = async (file) => {
 		const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
 		const count = file.length < 80 ? 0 : Math.max(1, view.getUint32(40, true));
@@ -45,7 +45,11 @@ EM_JS(int32_t, jsVoidImageDecode, (int32_t file, int32_t offset, int32_t length,
 		return out;
 	};
 	const readBlocks = (file) => levelsUnpacked(file).catch(() => file.slice()).then((unpacked) => {
-		if (decodes.has(id)) { blocks.set(id, unpacked); decodes.set(id, 3); }
+		if (!decodes.has(id)) return;
+		const view = new DataView(unpacked.buffer);
+		const slow = unpacked.length >= 48 && (view.getUint32(12, true) == 0 || view.getUint32(44, true) == 2);
+		blocks.set(id, unpacked);
+		decodes.set(id, slow ? 4 : 3);
 	});
 	const asStored = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
 	const within = (whole) => {
@@ -90,6 +94,14 @@ EM_JS(void, jsVoidImageBlocksTake, (int32_t id, uint8_t *bytes), {
 	Module.voidImageBlocks.delete(id);
 });
 void voidImageBlocksTake(int32_t id, uint8_t *bytes) { jsVoidImageBlocksTake(id, bytes); }
+
+EM_JS(void, jsVoidImageBlocksAdd, (int32_t id, int32_t job), {
+	Module.voidJobs.get(job).parts.push(Module.voidImageBlocks.get(id).buffer);
+});
+void voidImageBlocksAdd(int32_t id, int32_t job) { jsVoidImageBlocksAdd(id, job); }
+
+EM_JS(void, jsVoidImageBlocksForget, (int32_t id), { Module.voidImageBlocks.delete(id); });
+void voidImageBlocksForget(int32_t id) { jsVoidImageBlocksForget(id); }
 
 EM_JS(void, jsVoidImageDrop, (int32_t id), {
 	Module.voidImageDecodes.delete(id);

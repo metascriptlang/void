@@ -22,7 +22,12 @@ import { readPiz } from "./exrPiz";
 import { dwaCurve, readDwa } from "./exrDwa";
 import { HALF_ONE, finite, floatOf, halfOf, halfOfBits } from "./hdrHalf";
 
-export function useExr(): void { decodeExrWith(decodeExr); }
+when (emcc && !voidWorker) { import { decodeBesideFrame } from "./pictureWorkers"; }
+
+export function useExr(): void {
+	decodeExrWith(decodeExr);
+	when (emcc && !voidWorker) { decodeBesideFrame("pictureWorker.ms -d:voidPictureExr"); }
+}
 
 const TILED: int32 = 0x02;
 const DEEP: int32 = 0x08;

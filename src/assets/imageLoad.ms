@@ -8,13 +8,11 @@
 
 import { LoadEntry, LoadState, LoadTable, whenSettled } from "../loader/load";
 import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
-import {
-	FLOAT_TEXEL_BYTES, FloatPixels, ImageError, MAX_IMAGE_SIDE, Pixels, isExr, isHdr, isKtx2,
-} from "./imageTypes";
-import { BlockImage, Ktx2Codecs, describe, ktx2Codecs, readKtx2 } from "./ktx2";
-import { decodeHdr } from "./hdr";
-import { ExrDecoder, exrDecoder } from "./exrDecoder";
-import { shrunk, shrunkHalves, within } from "./shrink";
+import { FLOAT_TEXEL_BYTES, FloatPixels, ImageError, MAX_IMAGE_SIDE, isExr, isHdr, isKtx2 } from "./imageTypes";
+import { BlockImage, ktx2Codecs } from "./ktx2";
+import { exrDecoder } from "./exrDecoder";
+import { DecodeAsked, DecodedImage, PictureAnswer, keptOf, pictureOpener } from "./pictureDecode";
+import { shrunk, within } from "./shrink";
 
 // Flutter's ImageCache default (image_cache.dart:19).
 const IDLE_IMAGE_BYTES: int64 = 104857600;
@@ -29,7 +27,11 @@ export interface ImageLoadOptions {
 }
 
 when (emcc) {
-	import { voidImageBlocksSize, voidImageBlocksTake, voidImageDecode, voidImageDecodeState, voidImageDrop } from "./imageLoad.h";
+	import {
+		voidImageBlocksForget, voidImageBlocksSize, voidImageBlocksTake, voidImageDecode, voidImageDecodeState, voidImageDrop,
+	} from "./imageLoad.h";
+	import { wireRead } from "../loader/wire";
+	import { JobState, answerOf, dropJob, jobError, jobState } from "../loader/workers";
 	import { voidExternalImageWidth, voidExternalImageHeight } from "../webgpu/externalImage.h";
 } else {
 	import { decodeImage } from "./image";
@@ -48,48 +50,6 @@ when (emcc) {
 		const pixels = shrunk(whole.pixels, whole.width, whole.height, size.width, size.height);
 		return Result.ok({ pixels: { pixels: pixels, width: size.width, height: size.height }, blocks: null, floats: null });
 	}
-}
-
-struct DecodedImage {
-	pixels: Pixels;
-	blocks: BlockImage | null;
-	floats: FloatPixels | null;
-}
-
-function blocksOf(file: Readonly<Span<uint8>>, codecs: Readonly<Ktx2Codecs> | null): Result<DecodedImage, string> {
-	const read = readKtx2(file, codecs);
-	if (!read.ok) { return Result.err(read.error.describe()); }
-	return Result.ok({ pixels: { pixels: [], width: 0, height: 0 }, blocks: read.value, floats: null });
-}
-
-// What a decode needs besides the file, read before it goes to the pool.
-struct DecodeAsked {
-	maxWidth: int32;
-	maxHeight: int32;
-	exr: ExrDecoder | null;
-	ktx2: Ktx2Codecs | null;
-}
-
-const EXR_CAUSE = "call useExr() from src/assets/exr before loading an OpenEXR picture";
-
-function floatsOf(file: Readonly<Span<uint8>>, exr: ExrDecoder | null): Result<FloatPixels, string> {
-	if (isHdr(file)) { return decodeHdr(file); }
-	return exr !== null ? exr(file) : Result.err(EXR_CAUSE);
-}
-
-// A file no browser decodes, whose bytes the page hands over as they are.
-function keptOf(file: Readonly<Span<uint8>>, asked: Readonly<DecodeAsked>): Result<DecodedImage, string> {
-	if (isKtx2(file)) { return blocksOf(file, asked.ktx2); }
-	const whole = floatsOf(file, asked.exr);
-	if (!whole.ok) { return Result.err(whole.error); }
-	const size = within(whole.value.width, whole.value.height, asked.maxWidth, asked.maxHeight);
-	const same = size.width == whole.value.width && size.height == whole.value.height;
-	const halves = same ? whole.value.halves
-		: shrunkHalves(whole.value.halves, whole.value.width, whole.value.height, size.width, size.height);
-	return Result.ok({
-		pixels: { pixels: [], width: 0, height: 0 }, blocks: null,
-		floats: { halves: halves, width: size.width, height: size.height },
-	});
 }
 
 function refusal(error: ImageError): string {
@@ -121,6 +81,8 @@ export class ImageEntry extends LoadEntry {
 	// True while loadAgain is on its way; the entry stays Ready.
 	returning: boolean = false;
 	private decoding: boolean = false;
+	private job: int32 = 0;
+	private onFrame: boolean = false;
 	private decoded: Result<DecodedImage, string> | null = null;
 
 	constructor(url: string, options: ImageLoadOptions = {}) {
@@ -164,10 +126,13 @@ export class ImageEntry extends LoadEntry {
 					this.width = voidExternalImageWidth(this.externalImage);
 					this.height = voidExternalImageHeight(this.externalImage);
 					this.state = LoadState.Ready;
-				} else if (decoded == 3) {
-					const read: uint8[] = new Array<uint8>(voidImageBlocksSize(this.externalImage));
-					voidImageBlocksTake(this.externalImage, read[0]);
-					this.take(keptOf(read, this.asked()));
+				} else if (decoded == 3 || decoded == 4) {
+					if (decoded == 4 && this.beside()) { return; }
+					if (this.state == LoadState.Pending) {
+						const read: uint8[] = new Array<uint8>(voidImageBlocksSize(this.externalImage));
+						voidImageBlocksTake(this.externalImage, read[0]);
+						this.take(keptOf(read, this.asked()));
+					}
 				} else {
 					this.error = "the browser cannot decode it";
 					this.state = LoadState.Failed;
@@ -180,6 +145,36 @@ export class ImageEntry extends LoadEntry {
 	}
 
 	private asked(): DecodeAsked { return { maxWidth: this.maxWidth, maxHeight: this.maxHeight, exr: exrDecoder(), ktx2: ktx2Codecs() }; }
+
+	// True while a Worker of the page has the picture. The entry is still Pending afterwards when the frame
+	// has to decode it.
+	private beside(): boolean {
+		when (emcc) {
+			const open = pictureOpener();
+			if (open === null || this.onFrame) { return false; }
+			if (this.job == 0) { this.job = open(this.externalImage, this.asked()); }
+			const job = this.job;
+			const state = jobState(job);
+			if (state == JobState.OnItsWay) { return true; }
+			if (state == JobState.OnFrame) { this.onFrame = true; }
+			if (state == JobState.Answered) {
+				const from = answerOf(job);
+				const answer: PictureAnswer = wireRead(from, null as PictureAnswer | null);
+				this.take(answer.image !== null ? Result.ok(answer.image) : Result.err(answer.why));
+			}
+			if (state == JobState.Stopped) { this.take(Result.err(`its decoder stopped: ${jobError(job)}`)); }
+			this.letGoOfJob();
+			if (!this.onFrame) { voidImageBlocksForget(this.externalImage); }
+		}
+		return false;
+	}
+
+	private letGoOfJob(): void {
+		when (emcc) {
+			if (this.job != 0) { dropJob(this.job); }
+			this.job = 0;
+		}
+	}
 
 	// The task has a copy of its own, since the file's other holders share its bytes.
 	private async decodeOnPool(own: uint8[]): Promise<void> {
@@ -284,6 +279,7 @@ export class ImageEntry extends LoadEntry {
 
 	drop(): void {
 		dropDrawn(this);
+		this.letGoOfJob();
 		when (emcc) { voidImageDrop(this.externalImage); }
 		this.externalImage = 0;
 		this.pixels = [];

@@ -8,9 +8,6 @@
 // textureVariant.ms gives. It comes out as RGBA8 texels where the device samples none of them, where its
 // sides are not whole blocks, and while there is no device yet.
 
-import { hasDevice } from "../gpu/feature";
-import { PixelFormat } from "../gpu/door";
-import { blockFormatOn } from "../gpu/doorGpu.ms";
 import {
 	BasisTargets, BlockFormat, BlockImage, Ktx2Codecs, Ktx2Error, Ktx2Header, LEVEL_INDEX, blocksAcross, chainBytes,
 	decodeKtx2With, isWholeBlocks, levelBytes, levelOf, longWord, mipSide, word,
@@ -22,17 +19,26 @@ import { Etc1sCodebooks, readEtc1sTables } from "./basisEtc1s";
 import { UastcBlock } from "./basisUastc";
 import { zstdDecode } from "./zstd";
 
-export function useBasis(): void {
-	decodeKtx2With((): Ktx2Codecs => basisCodecs(targetsOfDevice()), "gltfWorker.ms -d:voidGltfBasis");
-}
+// A Worker is told which blocks to make, and links no GPU.
+when (!voidWorker) {
+	import { hasDevice } from "../gpu/feature";
+	import { PixelFormat } from "../gpu/door";
+	import { blockFormatOn } from "../gpu/doorGpu.ms";
+	when (emcc) { import { decodeBesideFrame } from "./pictureWorkers"; }
 
-function targetsOfDevice(): BasisTargets {
-	if (!hasDevice()) { return { bc7: false, astc4x4: false, etc2: false }; }
-	return {
-		bc7: blockFormatOn(PixelFormat.Bc7),
-		astc4x4: blockFormatOn(PixelFormat.Astc4x4),
-		etc2: blockFormatOn(PixelFormat.Etc2Rgba8),
-	};
+	export function useBasis(): void {
+		decodeKtx2With((): Ktx2Codecs => basisCodecs(targetsOfDevice()), "gltfWorker.ms -d:voidGltfBasis");
+		when (emcc) { decodeBesideFrame("pictureWorker.ms -d:voidPictureBasis"); }
+	}
+
+	function targetsOfDevice(): BasisTargets {
+		if (!hasDevice()) { return { bc7: false, astc4x4: false, etc2: false }; }
+		return {
+			bc7: blockFormatOn(PixelFormat.Bc7),
+			astc4x4: blockFormatOn(PixelFormat.Astc4x4),
+			etc2: blockFormatOn(PixelFormat.Etc2Rgba8),
+		};
+	}
 }
 
 export function basisCodecs(targets: BasisTargets): Ktx2Codecs {

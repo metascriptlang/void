@@ -70,7 +70,7 @@ EM_JS(void, voidCheckWatchWarnings, (void), {
 	const warn = console.warn;
 	window.voidCheckFrameWarnings = 0;
 	console.warn = (...said) => {
-		if (String(said[0]).startsWith('void: glTF files are decoded on the frame')) window.voidCheckFrameWarnings++;
+		if (String(said[0]).includes(' are decoded on the frame, ')) window.voidCheckFrameWarnings++;
 		warn.apply(console, said);
 	};
 });
