@@ -6,51 +6,50 @@ import { ViewRecord, put, textureRecords, vacate, viewRecords } from "../../pool
 import { retire } from "./retire";
 import { NO_ALLOCATION, RetiredKind, TextureNative, ViewNative, VulkanResources } from "./state";
 
-export function createNativeView(
+function newView(
 	texture: TextureNative,
-	dimension: string,
-	baseMip: int32,
-	mipCount: int32,
-	baseLayer: int32,
-	layerCount: int32,
-): Result<ViewNative, ResourceError> {
+	aspect: uint32,
+	view: ViewRecord,
+): Result<uint64, ResourceError> {
 	let native: uint64 = 0;
 	try checked(vulkanViewCreate(
 		texture.native,
-		viewType(dimension),
+		viewType(view.dimension),
 		texture.info.native,
-		texture.info.aspect,
-		baseMip as uint32,
-		mipCount as uint32,
-		baseLayer as uint32,
-		layerCount as uint32,
+		aspect,
+		view.baseMip as uint32,
+		view.mipCount as uint32,
+		view.baseLayer as uint32,
+		view.layerCount as uint32,
 		native,
 	));
-	let binding = native;
-	if (texture.info.aspect == (ASPECT_DEPTH | ASPECT_STENCIL) && texture.rest.layout == LAYOUT_SHADER_READ_ONLY) {
-		const depthOnly = checked(vulkanViewCreate(
-			texture.native,
-			viewType(dimension),
-			texture.info.native,
-			ASPECT_DEPTH,
-			baseMip as uint32,
-			mipCount as uint32,
-			baseLayer as uint32,
-			layerCount as uint32,
-			binding,
-		));
-		if (!depthOnly.ok) {
-			vulkanViewDestroy(native);
-			return Result.err(depthOnly.error);
-		}
-	}
-	return Result.ok({ native: native, binding: binding });
+	return Result.ok(native);
 }
 
-export function createView(ref r: VulkanResources, view: ViewRecord, descriptor: GPUTextureViewDescriptor): Result<void, ResourceError> {
+export function createNativeView(
+	texture: TextureNative,
+	view: ViewRecord,
+): Result<ViewNative, ResourceError> {
+	const native = try newView(texture, texture.info.aspect, view);
+	const bothAspects = texture.info.aspect == (ASPECT_DEPTH | ASPECT_STENCIL);
+	if (!bothAspects || texture.rest.layout != LAYOUT_SHADER_READ_ONLY) {
+		return Result.ok({ native: native, binding: native });
+	}
+	const depthOnly = newView(texture, ASPECT_DEPTH, view);
+	if (!depthOnly.ok) {
+		vulkanViewDestroy(native);
+		return Result.err(depthOnly.error);
+	}
+	return Result.ok({ native: native, binding: depthOnly.value });
+}
+
+export function createView(
+	ref r: VulkanResources,
+	view: ViewRecord,
+	descriptor: GPUTextureViewDescriptor,
+): Result<void, ResourceError> {
 	const texture = r.textures[textureRecords.slotIndex(view.texture)];
-	const native = try createNativeView(texture, view.dimension, view.baseMip, view.mipCount, view.baseLayer, view.layerCount);
-	put(r.views, view.id, native);
+	put(r.views, view.id, try createNativeView(texture, view));
 	return Result.ok(null);
 }
 
