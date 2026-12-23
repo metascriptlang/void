@@ -76,8 +76,11 @@ export function gpuEffectGap(effect: ParticleEffect): string {
 		if (!asset.subEmitters.enabled) { continue; }
 		for (const entry of asset.subEmitters.subEmitters) {
 			if (entry.system <= s || entry.system >= (effect.systems.length as int32)) { continue; }
-			if (onPlaced(effect.systems[entry.system].shape)) { return `system ${entry.system}: a sub-emitter that spawns on what the app placed`; }
-			const link = linkGap(entry, effect.systems[entry.system].emission.bursts.length as int32);
+			const child: Borrow<ParticleSystemAsset> = effect.systems[entry.system];
+			if (onPlaced(child.shape)) {
+				return `system ${entry.system}: a sub-emitter that spawns on what the app placed`;
+			}
+			const link = linkGap(entry, child.emission.bursts.length as int32);
 			if (link != "") { return `system ${s}: ${link}`; }
 		}
 	}
@@ -114,7 +117,7 @@ function effectTarget(effect: ParticleEffect): Result<SimTarget, EffectError> {
 	});
 }
 
-function fail(kind: EffectErrorKind, system: int32): EffectError {
+function effectError(kind: EffectErrorKind, system: int32): EffectError {
 	return { kind: kind, system: system, cause: ParticleSystemError.EmptyRange };
 }
 
@@ -122,67 +125,109 @@ function emitsNothing(c: CompiledMinMaxCurve): boolean {
 	return c.scalar == 0.0 && (c.mode != CurveMode.TwoConstants || c.minScalar == 0.0);
 }
 
-export function create(this typeof EffectInstance, effect: ParticleEffect, seed: uint32): Result<EffectInstance, EffectError> {
-	const target: SimTarget = try effectTarget(effect);
+function systemsFor(
+	effect: ParticleEffect, target: SimTarget, seed: uint32,
+): Result<Vec<ParticleSystem>, EffectError> {
 	let systems: Vec<ParticleSystem> = [];
-	let roots: Vec<boolean> = [];
-	let cursors: Vec<int32> = [];
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
 		let asset = effect.systems[s];
 		asset.simTarget = target;
 		const made = ParticleSystem.create(asset, mix(seed, s as uint32));
-		if (!made.ok) { return Result.err({ kind: EffectErrorKind.System, system: s, cause: made.error }); }
+		if (!made.ok) {
+			return Result.err({ kind: EffectErrorKind.System, system: s, cause: made.error });
+		}
 		systems.push(made.value);
+	}
+	return Result.ok(systems);
+}
+
+// Refuses what a sub-emitter cannot be to its parent, `curves` the child's.
+function checkChild(
+	parent: ParticleSystemAsset, child: ParticleSystemAsset, entry: SubEmitter, curves: CompiledCurves,
+): Result<void, EffectError> {
+	if (child.main.simulationSpace != parent.main.simulationSpace) {
+		return Result.err(effectError(EffectErrorKind.SpaceMismatch, entry.system));
+	}
+	for (const burst of child.emission.bursts) {
+		if (burst.time != 0.0) {
+			return Result.err(effectError(EffectErrorKind.ChildEmission, entry.system));
+		}
+	}
+	const emits: boolean =
+		!emitsNothing(curves.rateOverTime) || !emitsNothing(curves.rateOverDistance);
+	if (entry.subEmitterType != SubEmitterType.Birth && emits) {
+		return Result.err(effectError(EffectErrorKind.ChildEmission, entry.system));
+	}
+	return Result.ok(null);
+}
+
+// Has a parent keep the events its sub-emitter of `kind` is born from.
+function wantEvents(ref parent: ParticleSystem, kind: SubEmitterType): void {
+	match (kind) {
+		SubEmitterType.Death => { parent.wantDeath = true; },
+		SubEmitterType.Collision => { parent.wantCollision = true; },
+		SubEmitterType.Trigger => { parent.wantTrigger = true; },
+		SubEmitterType.Birth => {},
+		SubEmitterType.Manual => {},
+	}
+}
+
+function linkSystems(
+	effect: ParticleEffect, target: SimTarget, ref systems: Vec<ParticleSystem>,
+	ref roots: Vec<boolean>,
+): Result<Vec<EffectLink>, EffectError> {
+	let links: Vec<EffectLink> = [];
+	for (let p = 0; p < (systems.length as int32); p++) {
+		const parent: ParticleSystemAsset = effect.systems[p];
+		if (!parent.subEmitters.enabled) { continue; }
+		for (const entry of parent.subEmitters.subEmitters) {
+			const child: int32 = entry.system;
+			if (child <= p || child >= (systems.length as int32)) {
+				return Result.err(effectError(EffectErrorKind.ChildOrder, p));
+			}
+			try checkChild(parent, effect.systems[child], entry, systems[child].curves);
+			roots[child] = false;
+			systems[child].bears = target == SimTarget.Gpu;
+			let birth: int32 = -1;
+			if (entry.subEmitterType == SubEmitterType.Birth) {
+				birth = systems[p].births.length as int32;
+				if (birth >= MAX_BIRTH_LINKS) {
+					return Result.err(effectError(EffectErrorKind.TooManyBirthLinks, p));
+				}
+				systems[p].births.push({
+					rate: systems[child].curves.rateOverTime,
+					distanceRate: systems[child].curves.rateOverDistance,
+				});
+			}
+			wantEvents(systems[p], entry.subEmitterType);
+			links.push({ parent: p, entry, birth });
+		}
+	}
+	return Result.ok(links);
+}
+
+export function create(
+	this typeof EffectInstance, effect: ParticleEffect, seed: uint32,
+): Result<EffectInstance, EffectError> {
+	const target: SimTarget = try effectTarget(effect);
+	let systems: Vec<ParticleSystem> = try systemsFor(effect, target, seed);
+	let roots: Vec<boolean> = [];
+	let cursors: Vec<int32> = [];
+	for (let s = 0; s < (systems.length as int32); s++) {
 		roots.push(true);
 		cursors.push(0);
 	}
-	let links: Vec<EffectLink> = [];
-	for (let p = 0; p < (systems.length as int32); p++) {
-		const parentAsset = effect.systems[p];
-		if (!parentAsset.subEmitters.enabled) { continue; }
-		for (const entry of parentAsset.subEmitters.subEmitters) {
-			const child: int32 = entry.system;
-			if (child <= p || child >= (systems.length as int32)) { return Result.err(fail(EffectErrorKind.ChildOrder, p)); }
-			const childAsset = effect.systems[child];
-			if (childAsset.main.simulationSpace != parentAsset.main.simulationSpace) {
-				return Result.err(fail(EffectErrorKind.SpaceMismatch, child));
-			}
-			const curves = systems[child].curves;
-			for (const burst of childAsset.emission.bursts) {
-				if (burst.time != 0.0) { return Result.err(fail(EffectErrorKind.ChildEmission, child)); }
-			}
-			const birth: boolean = entry.subEmitterType == SubEmitterType.Birth;
-			if (!birth && (!emitsNothing(curves.rateOverTime) || !emitsNothing(curves.rateOverDistance))) {
-				return Result.err(fail(EffectErrorKind.ChildEmission, child));
-			}
-			roots[child] = false;
-			systems[child].bears = target == SimTarget.Gpu;
-			let birthIndex: int32 = -1;
-			if (birth) {
-				birthIndex = systems[p].births.length as int32;
-				if (birthIndex >= MAX_BIRTH_LINKS) { return Result.err(fail(EffectErrorKind.TooManyBirthLinks, p)); }
-				systems[p].births.push({ rate: curves.rateOverTime, distanceRate: curves.rateOverDistance });
-			}
-			match (entry.subEmitterType) {
-				SubEmitterType.Death => { systems[p].wantDeath = true; },
-				SubEmitterType.Collision => { systems[p].wantCollision = true; },
-				SubEmitterType.Trigger => { systems[p].wantTrigger = true; },
-				SubEmitterType.Birth => {},
-				SubEmitterType.Manual => {},
-			}
-			links.push({ parent: p, entry: entry, birth: birthIndex });
-		}
-	}
+	const links: Vec<EffectLink> = try linkSystems(effect, target, systems, roots);
 	let outlives: float64 = 0.0;
 	for (let s = 0; s < (systems.length as int32); s++) {
 		if (!roots[s]) { outlives = outlives + systems[s].curves.startLifetime.maxValue(); }
 	}
 	return Result.ok({
-		systems: systems,
+		systems,
 		clock: { fixedStep: 1.0 / 60.0, maxSubSteps: 8, maxFrameTime: 0.1, remainder: 0.0 },
-		links: links,
-		roots: roots,
-		cursors: cursors,
+		links,
+		roots,
+		cursors,
 		simTarget: target,
 		gpuLinks: -1,
 		quiet: 0.0,
@@ -207,13 +252,15 @@ export function playEffect(ref effect: EffectInstance, world: Mat4): void {
 	}
 }
 
+function renewGpuTarget(ref effect: EffectInstance, s: int32): void {
+	freeGpuTarget(leaveGpuTarget(effect.systems[s]));
+	effect.systems[s].gpuSim = gpuTargetFor(effect.systems[s]);
+}
+
 export function stopEffect(ref effect: EffectInstance, clear: boolean): void {
 	for (let s = 0; s < (effect.systems.length as int32); s++) {
 		stopOnCpu(effect.systems[s], clear);
-		if (clear && effect.systems[s].gpuSim >= 0) {
-			freeGpuTarget(leaveGpuTarget(effect.systems[s]));
-			effect.systems[s].gpuSim = gpuTargetFor(effect.systems[s]);
-		}
+		if (clear && effect.systems[s].gpuSim >= 0) { renewGpuTarget(effect, s); }
 	}
 }
 
@@ -263,11 +310,12 @@ export function updateEffect(ref effect: EffectInstance, frameTime: float64, wor
 }
 
 function runModules(ref effect: EffectInstance, s: int32, h: float32): void {
-	const uses: Vec<ModuleUse> = effect.systems[s].asset.modules;
-	for (const use of uses) {
+	for (let u = 0; u < (effect.systems[s].asset.modules.length as int32); u++) {
+		const use: ModuleUse = effect.systems[s].asset.modules[u];
 		for (let i = 0; i < effect.systems[s].count; i++) {
 			const p: SimParticle = moduleParticle(effect.systems[s], i);
-			const after: SimParticle = runParticleModule(use.module, p, moduleInput(effect.systems[s], use, i, p, h));
+			const input = moduleInput(effect.systems[s], use, i, p, h);
+			const after: SimParticle = runParticleModule(use.module, p, input);
 			keepModule(effect.systems[s], i, after);
 		}
 	}
@@ -296,27 +344,41 @@ function emitChild(ref effect: EffectInstance, link: EffectLink, l: int32, event
 	spawnFromEvent(effect.systems[link.entry.system], event, link.entry.properties, key);
 }
 
+function manualEvent(sys: ParticleSystem, particle: int32): ParticleEvent {
+	const cap: int32 = sys.stride;
+	const position: Vec3 = vec3(
+		sys.data[POS_X * cap + particle], sys.data[POS_Y * cap + particle],
+		sys.data[POS_Z * cap + particle],
+	);
+	const velocity: Vec3 = vec3(
+		sys.data[VEL_X * cap + particle], sys.data[VEL_Y * cap + particle],
+		sys.data[VEL_Z * cap + particle],
+	);
+	return eventOf(sys, particle, SubEmitterType.Manual, position, velocity, 0.0, 0.0);
+}
+
 // ParticleSystem.TriggerSubEmitter: runs every Manual entry `entry` of system `parent` for its
 // particle `particle` now, at the particle's position.
-export function triggerSubEmitter(ref effect: EffectInstance, parent: int32, entry: int32, particle: int32): Result<int32, EffectError> {
+export function triggerSubEmitter(
+	ref effect: EffectInstance, parent: int32, entry: int32, particle: int32,
+): Result<int32, EffectError> {
 	let seen: int32 = 0;
 	for (let l = 0; l < (effect.links.length as int32); l++) {
 		const link: EffectLink = effect.links[l];
 		if (link.parent != parent) { continue; }
-		if (seen == entry) {
-			if (link.entry.subEmitterType != SubEmitterType.Manual) { return Result.err(fail(EffectErrorKind.NotASubEmitter, parent)); }
-			const sys = effect.systems[parent];
-			if (particle < 0 || particle >= sys.count) { return Result.err(fail(EffectErrorKind.NoParticle, parent)); }
-			const cap: int32 = sys.stride;
-			const position: Vec3 = vec3(sys.data[POS_X * cap + particle], sys.data[POS_Y * cap + particle], sys.data[POS_Z * cap + particle]);
-			const velocity: Vec3 = vec3(sys.data[VEL_X * cap + particle], sys.data[VEL_Y * cap + particle], sys.data[VEL_Z * cap + particle]);
-			const event: ParticleEvent = eventOf(sys, particle, SubEmitterType.Manual, position, velocity, 0.0, 0.0);
-			emitChild(effect, link, l, event, sys.stepIndex);
-			return Result.ok(effect.systems[link.entry.system].count);
+		if (seen != entry) {
+			seen = seen + 1;
+			continue;
 		}
-		seen = seen + 1;
+		if (link.entry.subEmitterType != SubEmitterType.Manual) { break; }
+		if (particle < 0 || particle >= effect.systems[parent].count) {
+			return Result.err(effectError(EffectErrorKind.NoParticle, parent));
+		}
+		const event: ParticleEvent = manualEvent(effect.systems[parent], particle);
+		emitChild(effect, link, l, event, effect.systems[parent].stepIndex);
+		return Result.ok(effect.systems[link.entry.system].count);
 	}
-	return Result.err(fail(EffectErrorKind.NotASubEmitter, parent));
+	return Result.err(effectError(EffectErrorKind.NotASubEmitter, parent));
 }
 
 // ---- the GPU target ----
@@ -336,7 +398,9 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			const link: EffectLink = links[l];
 			const child = link.entry.system;
 			const curves: CompiledCurves = systems[child].curves;
-			const one = gpuLink(link.entry, l, link.birth, systems[link.parent].stride, systems[child].capacity, curves);
+			const one = gpuLink(
+				link.entry, l, link.birth, systems[link.parent].stride, systems[child].capacity, curves,
+			);
 			if (!one.ok) {
 				console.log(`particles: ${one.error}`);
 				unreachable;
@@ -363,13 +427,10 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		effect.quiet = 0.0;
 		if (effect.gpuLinks < 0) { effect.gpuLinks = openEffectLinks(effect.links, effect.systems); }
 		for (let s = 0; s < (effect.systems.length as int32); s++) {
-			let sys = effect.systems[s];
-			freeGpuTarget(leaveGpuTarget(sys));
-			sys.gpuSim = gpuTargetFor(sys);
-			sys.world = world;
-			sys.placed = true;
-			if (effect.roots[s]) { startPlaying(sys, world); }
-			effect.systems[s] = sys;
+			renewGpuTarget(effect, s);
+			effect.systems[s].world = world;
+			effect.systems[s].placed = true;
+			if (effect.roots[s]) { startPlaying(effect.systems[s], world); }
 		}
 	}
 
