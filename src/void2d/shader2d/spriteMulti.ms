@@ -77,7 +77,9 @@ export struct SpriteMultiBindings {
 	@binding(0) spriteSmp: Sampler;
 }
 
-export function spriteMultiVs(input: SpriteMultiAttributes, b: SpriteVertexBindings): SpriteMultiVaryings {
+export function spriteMultiVs(
+	input: SpriteMultiAttributes, b: SpriteVertexBindings,
+): SpriteMultiVaryings {
 	const v = spriteVs({
 		corner: SPRITE_CORNERS[input.index % 6],
 		iAffine: input.iAffine,

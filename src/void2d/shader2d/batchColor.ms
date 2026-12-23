@@ -98,8 +98,12 @@ export function gradientRampAt(b: BatchBindings, t: float32): Vec4f {
 				color = b.void2d_fx.gradientRamp[i];
 				if (t <= hi) {
 					const span = hi - lo;
-					color = mixGradient(b, b.void2d_fx.gradientRamp[i - 1], b.void2d_fx.gradientRamp[i],
-						span > 0.0 ? (t - lo) / span : 1.0);
+					color = mixGradient(
+						b,
+						b.void2d_fx.gradientRamp[i - 1],
+						b.void2d_fx.gradientRamp[i],
+						span > 0.0 ? (t - lo) / span : 1.0,
+					);
 					open = false;
 				}
 				lo = hi;

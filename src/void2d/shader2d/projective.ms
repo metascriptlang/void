@@ -18,8 +18,8 @@ import { BatchBindings, batchColor } from "./batchColor";
 
 // The batch program through a plane homography (render.ms drawProjected): model0, model1.xy and
 // projective.xyz are its rows, so uv interpolates perspective-correct and the GPU clips w <= 0
-// away. Clip, rounded clip and pixel are screen-space, so they leave multiplied by w and are divided
-// by the interpolated w per fragment, because GLSL ES 3.00 has no noperspective.
+// away. Clip, rounded clip and pixel are screen-space, so they leave multiplied by w and are
+// divided by the interpolated w per fragment, because GLSL ES 3.00 has no noperspective.
 export struct BatchProjectiveVaryings {
 	uv: Vec2f;
 	color: Vec4f;
@@ -45,7 +45,9 @@ export struct BatchProjectiveInput {
 	planeW: float32;
 }
 
-export function projectiveVs(input: BatchAttributes, b: BatchVertexBindings): BatchProjectiveVaryings {
+export function projectiveVs(
+	input: BatchAttributes, b: BatchVertexBindings,
+): BatchProjectiveVaryings {
 	const model0 = b.void2d_params.model0;
 	const model1 = b.void2d_params.model1;
 	const row = b.void2d_params.projective;
@@ -62,15 +64,20 @@ export function projectiveVs(input: BatchAttributes, b: BatchVertexBindings): Ba
 	if (clipU.w > clipU.z) {
 		const cu = dot(world, clipU.xy);
 		const cv = dot(world, clipV.xy);
-		clipDistance = vec4f(cu - clipU.z * w, clipU.w * w - cu, cv - clipV.z * w, clipV.w * w - cv);
+		clipDistance = vec4f(
+			cu - clipU.z * w, clipU.w * w - cu, cv - clipV.z * w, clipV.w * w - cv);
 	}
 	const clipRadii = b.void2d_params.clipRadii;
 	const roundU = b.void2d_params.clipRoundU;
 	const roundV = b.void2d_params.clipRoundV;
 	let clipRound = vec4f(0.0);
 	if (dot(clipRadii, vec4f(1.0)) > 0.0) {
-		clipRound = vec4f(dot(world, roundU.xy) - roundU.z * w, dot(world, roundV.xy) - roundV.z * w,
-			roundU.w * w, roundV.w * w);
+		clipRound = vec4f(
+			dot(world, roundU.xy) - roundU.z * w,
+			dot(world, roundV.xy) - roundV.z * w,
+			roundU.w * w,
+			roundV.w * w,
+		);
 	}
 	return {
 		uv: viewport.z > 0.5 ? vec2f(input.uv0.x, 1.0 - input.uv0.y) : input.uv0,

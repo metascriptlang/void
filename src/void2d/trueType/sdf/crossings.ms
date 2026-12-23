@@ -195,8 +195,8 @@ export struct Crossing {
 	winding: int32;
 }
 
-// Where the outline crosses the row `yIn` in glyph units, so the winding of computeCrossingsX is a sum over
-// a few numbers for each pixel of the row instead of a walk over every segment.
+// Where the outline crosses the row `yIn` in glyph units, so the winding of computeCrossingsX is a
+// sum over a few numbers for each pixel of the row instead of a walk over every segment.
 export function crossingsOfRow(
 	yIn: float32,
 	verts: Vec<Vertex>,
@@ -232,7 +232,8 @@ function pushLineCrossing(y: float32, a: Vertex, b: Vertex, ref into: Vec<Crossi
 	const y0: float32 = a.y as float32;
 	const y1: float32 = b.y as float32;
 	if (y <= minF(y0, y1) || y >= maxF(y0, y1)) { return; }
-	const x: float32 = ((y - y0) / (y1 - y0)) * ((b.x as float32) - (a.x as float32)) + (a.x as float32);
+	const x: float32 =
+		((y - y0) / (y1 - y0)) * ((b.x as float32) - (a.x as float32)) + (a.x as float32);
 	into.push({ x, winding: y0 < y1 ? 1 : -1 });
 }
 

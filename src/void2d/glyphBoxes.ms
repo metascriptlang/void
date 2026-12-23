@@ -8,7 +8,9 @@ export function glyphBox(face: int32, glyph: int32, sizePx: float32, shiftX: flo
 	return box;
 }
 
-export function glyphTileBox(face: int32, glyph: int32, sizePx: float32, shiftX: float32): Vec<int32> {
+export function glyphTileBox(
+	face: int32, glyph: int32, sizePx: float32, shiftX: float32,
+): Vec<int32> {
 	let box: Vec<int32> = [0, 0, 0, 0];
 	void2dGlyphTileBox(face, glyph, sizePx, shiftX, box);
 	return box;

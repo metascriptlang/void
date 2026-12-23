@@ -1,5 +1,10 @@
 // void2d's programs written as MetaScript shader functions. tools/irPrograms.ms prints them into
 // shader2dModules.ms; src/test/shader2dCheck.ms runs them on the CPU.
+//
+// sprite, spriteMulti, batch and ui each have a plain twin without the rounded clip, for a draw
+// whose clip radii are all zero: no clipRound or clipCorners varyings and no roundClipCoverage. A
+// twin's vertex stage is its program's own with those two outputs dropped, its fragment stage its
+// program's with them zero.
 
 export {
 	BlurAttributes,

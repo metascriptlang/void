@@ -241,9 +241,10 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 			dInner = sides.x == sides.y ? length(q) - bend.x : ellipseDistance(q, bend);
 		}
 	}
-	// Area fractions, not a blend factor: the border covers the ring between the outer and the inner
-	// edge, so a zero-width border has zero area (snap/zeroBorder: zero stays zero), and the fill the
-	// inner rect plus what a dash gap or a translucent border colour lets through of the ring.
+	// Area fractions, not a blend factor: the border covers the ring between the outer and the
+	// inner edge, so a zero-width border has zero area (snap/zeroBorder: zero stays zero), and the
+	// fill the inner rect plus what a dash gap or a translucent border colour lets through of the
+	// ring.
 	const outer = coverageFromDistance(dOuter, aa);
 	const inner = coverageFromDistance(dInner, aa);
 	let ring = max(outer - inner, 0.0);

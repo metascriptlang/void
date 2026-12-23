@@ -120,9 +120,6 @@ export function spriteShade(sampled: Vec4f, tint: Vec4f, srcPremult: float32): V
 	return mix(premult, straight, srcPremult);
 }
 
-// The same four programs without the rounded clip, for a draw whose clip radii are all zero: no
-// clipRound or clipCorners varyings and no roundClipCoverage. Each vertex stage is its program's
-// own with those two outputs dropped, each fragment stage its program's with them zero.
 export struct SpritePlainVaryings {
 	uv: Vec2f;
 	color: Vec4f;
@@ -138,7 +135,9 @@ export struct SpritePlainInput {
 	clipDistance: Vec4f;
 }
 
-export function spritePlainVs(input: SpriteAttributes, b: SpriteVertexBindings): SpritePlainVaryings {
+export function spritePlainVs(
+	input: SpriteAttributes, b: SpriteVertexBindings,
+): SpritePlainVaryings {
 	const v = spriteVs(input, b);
 	return {
 		uv: v.uv,
